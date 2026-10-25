@@ -199,6 +199,8 @@ internal static class EvalCommand
         Console.WriteLine(
             $"lead-time {report.Scope}: n={stats.N} p50={stats.P50:0.##}ms p90={stats.P90:0.##}ms "
             + $"p99={stats.P99:0.##}ms min={stats.Min}ms max={stats.Max}ms "
+            + $"finalP50={report.FinalLeadStats.P50:0.##}ms finalP90={report.FinalLeadStats.P90:0.##}ms "
+            + $"finalP99={report.FinalLeadStats.P99:0.##}ms "
             + $"truncated={report.Truncated.ToString().ToLowerInvariant()} "
             + $"speed-changed={report.SpeedChangedSamples} exclusions={exclusions}");
     }

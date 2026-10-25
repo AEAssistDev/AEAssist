@@ -4,7 +4,7 @@
   "schemaVersion": 3,
   "tableHash": "123d0cab24789575870e44083316f2835b10bab7eb36108706eeb056ef16ae0c",
   "facts": {
-    "factsHash": "71b971d403b7f598da35e7c6a4b33bf81dacfa4d66e80daa70b1d17a9c1811b9",
+    "factsHash": "9e2ae5d21977ca1976e6cf94aa482d60592c7c6b892618e77c89104c3bdfe7a1",
     "actions": 40,
     "statuses": 15
   },
@@ -67,6 +67,12 @@
       "question": "Does one 45 s song produce 14 or 15 repertoire judgement opportunities?",
       "currentDefault": "Song's own 3 s timer (BardGaugeModel.AdvanceTime / JudgeRepertoire, BardGaugeModel.cs:295) judges at elapsed 3, 6, ..., 42 s: 14 judgements in a 45 s song (the 45.0 s expiry itself is not judged), 14 when switching at 43 s, and 11 in 34 s; the first judgement is at 3 s. The phase resets on every SetSong.",
       "probe": "WORLD songProc: checkIndex, repBefore/repAfter, soulBefore/soulAfter for one full song"
+    },
+    {
+      "id": "song-proc-rolls",
+      "question": "Does one song judgement roll once for a single Repertoire stack, or once per stack (and per DoT) at 80%?",
+      "currentDefault": "The world uses a deterministic 4/5 cadence per song judgement, granting one Repertoire stack when the judgement lands (BardGaugeModel.cs); it does not model multiple independent 80% rolls per judgement or per DoT.",
+      "probe": "WORLD songProc: record the raw per-judgement roll sequence and multi-stack/multi-DoT grants, compare against the 4/5 deterministic approximation"
     },
     {
       "id": "dot-tick-phase",

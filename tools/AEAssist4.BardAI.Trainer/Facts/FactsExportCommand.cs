@@ -111,7 +111,9 @@ public static class FactsExportCommand
                 ["wanderersMinuet"] = 3,
             },
             0.8);
-        var payload = new FactsPayload(actions, statuses, gauge);
+        // B5b：gauge 当前没有消费方，且与 BardGaugeModel 私有常量脱钩；不纳入 factsHash。
+        // 契约明确 gauge 不参与本版哈希/校验。
+        var payload = new FactsPayload(actions, statuses);
         var canonical = JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonOptions) { WriteIndented = false });
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
         return new FactsDocument(
@@ -246,7 +248,7 @@ public sealed record FactsDocument(
     FactsGauge Gauge,
     FactsEvidence[] Evidence);
 
-public sealed record FactsPayload(FactsAction[] Actions, FactsStatus[] Statuses, FactsGauge Gauge);
+public sealed record FactsPayload(FactsAction[] Actions, FactsStatus[] Statuses);
 
 public sealed record FactsAction(
     uint Id,

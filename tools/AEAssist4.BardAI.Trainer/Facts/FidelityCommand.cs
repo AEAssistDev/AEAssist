@@ -234,6 +234,7 @@ public static class FidelityCommand
             {
                 accepted = rows.Sum(row => row.Direct?.Accepted ?? 0),
                 rejected = rows.Sum(row => row.Direct?.Rejected ?? 0),
+                queued = rows.Sum(row => row.Direct?.Queued ?? 0),
                 reasons = directReasons,
                 firstTen = rows.FirstOrDefault()?.Direct?.FirstTen ?? [],
             },
@@ -244,6 +245,7 @@ public static class FidelityCommand
             {
                 accepted = rows.Sum(row => row.Scripted?.Accepted ?? 0),
                 rejected = rows.Sum(row => row.Scripted?.Rejected ?? 0),
+                queued = rows.Sum(row => row.Scripted?.Queued ?? 0),
                 reasons = scriptedReasons,
                 castAt100 = new { matched = scriptedMatched, rate = Rate(scriptedMatched, castTotal) },
                 castAt20 = new { matched = scriptedFastMatched, rate = Rate(scriptedFastMatched, castTotal) },
@@ -445,6 +447,7 @@ public static class FidelityCommand
             worldTicks.Length,
             accepted.Length,
             direct100.Attempts.Count - accepted.Length,
+            direct100.Attempts.Count(item => item.QueuedMs > 0),
             reasons,
             direct20 is null ? 0 : MatchDirect(casts, fastAccepted),
             direct20 is null ? 0 : MatchTicks(logTicks, fastTicks),
@@ -750,6 +753,7 @@ public static class FidelityCommand
         int DotWorldTicks,
         int Accepted,
         int Rejected,
+        int Queued,
         IReadOnlyDictionary<string, int> Reasons,
         int FastCastMatched,
         int FastDotMatched,

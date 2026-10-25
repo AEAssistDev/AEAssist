@@ -24,7 +24,7 @@ public class MechanicsProfileManifestTests
         Assert.Equal(40, manifest.FactActions);
         Assert.Equal(15, manifest.FactStatuses);
         Assert.False(manifest.Deployable);
-        Assert.Equal(6, manifest.Unresolved.Count);
+        Assert.Equal(7, manifest.Unresolved.Count);
         Assert.Equal(4, manifest.Evidence.Count(item => item.Kind == "owner"));
         Assert.All(
             manifest.Evidence.Where(item => item.Kind == "owner"),

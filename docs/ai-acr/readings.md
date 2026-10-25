@@ -375,6 +375,9 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data facts `
 `counterexamples[]`。判定：**`global-clock`**（规则 `sharedTickRatio ≥ 0.90` ∧ 首跳延迟不同值 ≥ 2 ∧
 min 首跳延迟 ≤ 2 800 ms，写死在 [brd-facts-v1.md](../contracts/brd-facts-v1.md) 的附录）。
 两跑逐字节相同：`E2837A23…A34C61C`。
+**反例裁决**：10 条集中在目标段尾部/切换点（首例 `Htn37jDFTxrQgRBv:f2 target7 1200 @161922 ms`，
+其余同一模式），段内没有首跳早于 3 000 ms 的反证；这些是目标不可选中/切换造成的正常晚跳，不是
+时钟相位反例。报告没有保留未解释的 `first-tick-later`。
 
 # B3 诗心判定改挂歌自己的 3 秒计时器（2026-10-26 本机）
 
@@ -449,6 +452,9 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 | lindwurm | 152 | 500 | 2 400 | 2 400 | 400 / 2 400 | final-mismatch=5, first-cycle=1, gap=1 |
 | **selection** | **355** | **500** | **2 400** | **2 400** | **300 / 2 400** | final-mismatch=12, first-cycle=5, gap=1 |
 
+`finalLeadMs`（`gcdReady − finalDecision`）同一分析器/排除：**n=355，p50=100 ms、p90=100 ms、p99=100 ms**；
+JSON 里是 `finalLeadStats`。
+
 **门**：p99 = 2 400 ms ≥ 200 ms，B4 只保留测量，不改执行面。JSON 在
 `artifacts/reports/lead-time/selection.json`（`--lead-time-json=` 可改）。
 
@@ -481,10 +487,17 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 | 直接重放 cast：GCD / oGCD | — | 2 300 / 2 164 | — | — | — |
 | 直接重放 DoT @100 / @20 ms | 4 876 | 1 267 / 1 267 | **26.0% / 26.0%** | ≥95% | **未过**（世界 1 324，少 3 552 跳） |
 | 直接重放 + 派生 proc 脚本 DoT | 4 876 | 1 307 / 1 307 | **26.8% / 26.8%** | ≥95% | **未过**（世界 1 601） |
+| 直接重放 + proc + 500 ms 队列 cast | 5 943 | 5 049 / 5 049 | **85.0% / 85.0%** | ≥99% | **未过** |
+| 直接重放 + proc + 500 ms 队列 DoT | 4 876 | 3 604 / 3 604 | **73.9% / 73.9%** | ≥95% | **未过**（世界 3 992） |
 | 调度器臂 cast @100 / @20 ms（对照） | 5 943 | 3 638 / 3 002 | 61.2% / 50.5% | ≥99% | **未过** |
 | 调度器臂 DoT @100 / @20 ms（对照） | 4 876 | 2 860 / 1 606 | 58.7% / 32.9% | ≥95% | **未过** |
 | 伤害逐 parse 离散度 | 20 | 24.2% | — | <50% | 过 |
 | buff ±300 ms | — | — | — | ≥95% | **未测** |
+
+**500 ms 输入队列**：脚本臂 queued **997**，accepted **5 111**、rejected **895**；cast 从 76.0% 升到
+**85.0%**，DoT 从 26.8% 升到 **73.9%**。队列是测量假设（来自 `CombatScheduler.ActionQueueWindowMs`
+与真机输入队列未决项），不是世界改动。first parse 的 1200/1201 覆盖率变为 **123→127 / 124→128**
+（103%），20731 的 Iron Jaws 现在被队列吸收并续上。
 
 **直接臂**：accepted **4 464**、rejected **1 542**、skipped **67**。拒绝原因前几项：
 `16495 当前不就绪 352`、`7409 前提不满足（3861/128）253`、`36975 当前不就绪 204`、
@@ -502,11 +515,11 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 Before/After 都为空，DoT 已过期，`RefreshOnly` 判 false，所以 accepted 但没有续上。世界只跳 15 次/状态
 （一个 45 s 周期），日志 123/124；20731 的漏续导致后段全失。
 
-**最终判定：B6 不通过**。派生 proc 脚本已接（cast **76.0%**、DoT **26.8%**，100/20 ms 同），
-仍远低于 99%/95%；脚本只把 7409 前提拒绝从 253 降到 270（未消），真正 DoT 主因是上面这条：
-日志刷新在 20731 被世界 GCD 拒绝 → 状态在 45 s 到期 → 后续 Iron Jaws 只做 `RefreshOnly` 判 false。
-不再找输入，按世界时序差距停在第 5 步，不翻 `deployable`，未放宽窗口/阈值。
-调度器臂 61.2%/58.7% 的差异来自队列/重试；`intent-match` 是策略一致率，不是本表的世界保真度。
+**最终判定：B6 不通过**。脚本 + 500 ms 输入队列后 cast **85.0%**、DoT **73.9%**（100/20 ms 同），
+仍低于 99%/95%；队列解释了 Iron Jaws 在 20731 的漏续（first parse 覆盖回到 103%），但剩余拒绝
+（7409 前提 173、36975 162、3558 134 等）仍是世界时序差距。按计划停在第 5 步，不翻 `deployable`，
+未放宽窗口/阈值。**覆盖边界**：只测了 `lindwurm`（`fidelity --fight=lindwurm` 只读该集序列）；
+`m1s` / `m2s` 的参考序列与缓存都在，但命令没有 `--set`，本轮**未测**；buff 与量谱**未测**。
 `intent-match` 是策略一致率，不是本表的世界保真度。
 
 # 重放说明

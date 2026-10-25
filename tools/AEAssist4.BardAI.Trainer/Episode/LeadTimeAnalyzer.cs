@@ -27,6 +27,7 @@ public sealed record LeadTimeReport(
     string Definition,
     bool Truncated,
     LeadTimeStats Stats,
+    LeadTimeStats FinalLeadStats,
     IReadOnlyList<LeadTimeSample> Samples,
     IReadOnlyDictionary<string, int> Exclusions,
     int SpeedChangedSamples);
@@ -56,6 +57,7 @@ public static class LeadTimeReportMerge
             definition,
             truncated,
             LeadTimeAnalyzer.Stats(samples.Select(sample => sample.LeadMs)),
+            LeadTimeAnalyzer.Stats(samples.Select(sample => sample.FinalLeadMs)),
             samples,
             exclusions,
             speedChanged);
@@ -97,7 +99,7 @@ public static class LeadTimeAnalyzer
         {
             if (gcds.Length == 1)
                 Count(exclusions, "first-cycle");
-            return new LeadTimeReport(scope, Definition, decisionsTruncated, Stats([]), samples, exclusions, 0);
+            return new LeadTimeReport(scope, Definition, decisionsTruncated, Stats([]), Stats([]), samples, exclusions, 0);
         }
 
         Count(exclusions, "first-cycle");
@@ -185,6 +187,7 @@ public static class LeadTimeAnalyzer
             Definition,
             decisionsTruncated,
             Stats(samples.Select(sample => sample.LeadMs)),
+            Stats(samples.Select(sample => sample.FinalLeadMs)),
             samples,
             exclusions,
             speedChanged);

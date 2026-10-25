@@ -367,3 +367,7 @@ dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=ar
 来源 schema/version 与 `factsHash`；`--verify` 不一致退出 1，没有输入退出 0。
 
 **X3 边界**：B5 只生成与对账，`SimulatedActionSpecs.BardDefaults` 仍是世界手写源；动作表替换不在本轮。
+
+**B5b gauge 边界**：`gauge` 仍出现在 facts JSON / `Facts.g.cs` 里，但**不进 `factsHash`、B5 不消费**；
+它的每一项尚未从 `BardGaugeModel` 常量/规则读取（当前是导出器手写值）。收窄原因与后续接法记在
+`FactsExportCommand` 注释与 B5 对账报告；在接世界常量之前不要把它当校验面。

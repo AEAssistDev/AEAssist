@@ -47,13 +47,24 @@ public static class DirectWorldReplay
                 ? ResolvedActionTarget.ForObjectId(TrainingWorld.MainTargetObjectId)
                 : ResolvedActionTarget.ForObjectId(TrainingWorld.PartyMemberObjectId);
             var result = world.TryUseAction((uint)row.Id, ActionKind.Action, target);
+            var queuedMs = 0L;
+            if (!result.Succeeded && result.FailureReason?.Contains("当前不就绪", StringComparison.Ordinal) == true)
+            {
+                var wait = (long)Math.Max(world.GetRemainingGCDMs(), world.GetCooldownMs((uint)row.Id));
+                if (wait is > 0 and <= 500)
+                {
+                    world.Advance(wait);
+                    queuedMs = wait;
+                    result = world.TryUseAction((uint)row.Id, ActionKind.Action, target);
+                }
+            }
             if (probe)
                 probes.Add(new StatusProbe(row.T, world.MonotonicTimeMs, (uint)row.Id,
                     row.Kind == "gcd" ? ResolverLane.Gcd : ResolverLane.Ogcd, result.Succeeded, target.ObjectId,
                     before, Snapshot(world)));
             attempts.Add(new Attempt(row.T, world.MonotonicTimeMs, (uint)row.Id,
                 row.Kind == "gcd" ? ResolverLane.Gcd : ResolverLane.Ogcd,
-                result.Succeeded, result.Succeeded ? "accepted" : result.FailureReason ?? result.FailureKind.ToString()));
+                result.Succeeded, result.Succeeded ? "accepted" : result.FailureReason ?? result.FailureKind.ToString(), queuedMs));
         }
 
         var tail = parse.DurationMs - world.MonotonicTimeMs;
@@ -96,7 +107,8 @@ public static class DirectWorldReplay
         uint ActionId,
         ResolverLane Lane,
         bool Accepted,
-        string Reason);
+        string Reason,
+        long QueuedMs = 0);
 
     public sealed record Result(
         IReadOnlyList<Attempt> Attempts,
