@@ -38,6 +38,9 @@ internal sealed class BardReferenceKpiActionSummary
     /// <summary>p90（nearest-rank）。</summary>
     public required double? P90 { get; init; }
 
+    /// <summary>逐份 measured 值（升序、6 位取整）；与指标行同一套取整。字段名 `values`。</summary>
+    public IReadOnlyList<double> Values { get; init; } = [];
+
     /// <summary>从一组值算这一行；统计口径复用 <see cref="BardReferenceKpiMetricSummary"/>（同一份取整）。</summary>
     public static BardReferenceKpiActionSummary From(string metric, string action, string unit, List<double> values)
     {
@@ -57,6 +60,7 @@ internal sealed class BardReferenceKpiActionSummary
             Median = stats.Median,
             P10 = stats.P10,
             P90 = stats.P90,
+            Values = stats.Values,
         };
     }
 }

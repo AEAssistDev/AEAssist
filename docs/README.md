@@ -73,6 +73,7 @@
   - [trajectory-v1.md](contracts/trajectory-v1.md) — episode JSONL 字段、seed/split 分区、配对 bootstrap。
   - [observation-v1.md](contracts/observation-v1.md) — 观察层的在途/新鲜度投影。
   - [brd-kpi-v1.md](contracts/brd-kpi-v1.md) — 五原则 KPI 的机读契约：指标 id、公式、分母、采样时机与未测写法。
+  - [brd-thresholds-v1.md](contracts/brd-thresholds-v1.md) — 相对门槛 JSON：`R`、样本下限、判定粒度、bootstrap 与刷新流程。
   - [fight-schedule.md](contracts/fight-schedule.md) — boss 轴 JSON 格式与边界规则。
 
 ## 规范与图

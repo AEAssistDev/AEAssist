@@ -44,7 +44,7 @@
 | `idle-free` | 自由技能（九天连箭、侧风诱导箭、碎心箭/死亡箭雨）每发之间「满层等待」的累计毫秒 ÷ 有效复唱 | **≤ 同副本 top-20 均值**；没有参考样本时退到 `< 1` | 原则 2 + FFLogs 前 20（见「相对门槛」） |
 | `idle-aligned` | 对齐型技能（猛者、战斗之声、纷乱箭、三首歌）的同类读数 | **≤ 同副本 top-20 均值**；没有样本时退到「≤ 到下一个爆发窗起点的等待，光明神额外 10 000 ms」 | 同上 + `OGCDDowntime.ts` |
 | `empyreal-drift` | 每次九天连箭相对「上次施放 + 15 000 ms」的超出量 | 单次 **> 2 000 ms** 才计；停手 ≥ 15 000 ms 之后的重开允许 **4 000 ms**。**这是诊断线，不单独判红**——判据随 `idle-free` | `DriftingEa.tsx` |
-| `first-use-offset` | 每个被跟踪技能的第一发相对战斗开始的时刻上限 | 九天 4 000；战斗之声/光明神 7 500；猛者 2 500；纷乱箭/侧风 12 000。**诊断线，不判红** | `OGCDDowntime.ts` |
+| `first-use-offset` | 每个被跟踪技能的第一发相对战斗开始的时刻上限 | 九天 4 000；战斗之声/光明神 7 500；猛者 2 500；纷乱箭/侧风 12 000。**诊断线，不判红**；A6 的 `judge = none`，读数保留（`status = measured`、`r` / CI 照出），覆盖由 `idle-free` / `idle-aligned` 承担 | `OGCDDowntime.ts` |
 
 **绝对门槛只当参考线，不当放行条件**。xivanalysis 给的数字是「一个人打得好不好」的通用分档，不是「这台机器该达到多少」；玩家侧的实际水平按副本、按版本、按队伍配置差得很远。空转这一类指标的判据因此改成**相对同副本 top-20**（下一节），xivanalysis 的数字留在报告里做对照。
 
@@ -63,6 +63,8 @@
 | 适用面 | 只对**真实副本轴**（来自 FFLogs 的场景）生效；`free` / `burst-locked` / `dot-locked` / `banned` 是合成场景，没有参考集，一律只用绝对门槛或只报读数 |
 | 侧向一致性 | 参考侧与线上侧用**同一个公式**算（见下），所以近似误差同向，比值可比 |
 | 更新时机 | 每次拉新一批 parse 就重算 `R`；`R` 落盘成 JSON，带副本 id、样本数、日期与公式版本 |
+
+**A6 的落盘形状**：`eval kpi-thresholds --summary=<参考侧汇总 v2> --version=7.5 --generated-on=<日期>` 生成 `brd-thresholds-v1`（工作副本 `artifacts/reports/kpi/thresholds-<version>.json`，镜像 `config/thresholds-<version>.json` 进 git）。每行带 `n`、`r`、`min`/`max`、`ci95Low`/`ci95High`、`judge` 与 `status`；`n < 10` 写 `insufficient-samples` 且读数全 null，掩码 / 不适用 / 只报各有一个状态，从不补 0。判定粒度由契约的 `judge` 表固定：`burst-window-actions` / `own-buff-align-share` / `dot-uptime` / `dot-snapshot-net` 按指标比，`idle-free` / `idle-aligned` / `dot-clip-per-min` 按动作比，`empyreal-drift` / `first-use-offset`（两条诊断线，读数保留）与其余不判；`heartbreak-shot` / `rain-of-death` 保留读数但降成 `none`。`--against` 只报差异（旧 v2 汇总走两样本 bootstrap，旧 v1 汇总或旧 thresholds 只报点差并标 `no-samples`）。字段与刷新流程见 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)。
 
 参考侧怎么算（与线上同一份实现）：
 
@@ -129,7 +131,7 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 | `control-violations`、`wasted-burst-ms` | **已能测**（线上侧） | 参考侧掩码：日志没有合成免疫窗 / 外部控制面 |
 | `abc-uptime` | **已能测**（线上侧，逐帧积世界有效 GCD 复唱） | 读数可超过 1；参考侧掩码：日志不带宽度的有效 GCD 复唱，用玩家自己的间隔反推是自指（稳定 3.4 s 一发也读 1.0），要重建得先有技能速度模型 |
 | `idle-free` / `idle-aligned` | **已能测**（满层等待 ÷ 有效复唱） | `idle-aligned` 的无参考兜底门槛未实现，等 A6 的 `R`；`idle-free` 在参考侧被「本场不该按的技能」占住，必须**逐动作**比 |
-| `empyreal-drift`、`first-use-offset` | **已能测**（诊断线，不单独判红） | 上限沿用 xivanalysis 的通用分档 |
+| `empyreal-drift`、`first-use-offset` | **已能测**（诊断线，不单独判红） | 上限沿用 xivanalysis 的通用分档；A6 的 `judge = none`（读数保留，不进判红） |
 | `burst-window-actions` | **已能测**（两侧；三 buff 交叠窗 + 逐动作期望） | 8 GCD 的军神变体未测（Army's Muse 状态不在采样面）；参考侧的窗边界已按 cast 的时钟平移（`burstLag`） |
 | `burst-overlap-gcds` | **已能测**（线上侧） | 参考侧掩码：20 s 完整 buff 段在 2.49 s GCD 下能装 8 发，契约 `expected=7` 且 8 发变体未测，跨侧比是定义差 |
 | `party-align-share` | **已能测**（线上侧，威力加权） | 参考侧掩码：世界的队友支援窗是合成相位，日志里是真实团辅 |
@@ -140,10 +142,10 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 | `aoe-choice`、`resource-waste` | **已能测**（线上侧） | 参考侧掩码：v2 没有目标数 / 量谱字段（`data1..4`）还没解码，cast 时刻的灵魂之声与诗心读不到 |
 | `muse-gcds`、`control-blocked-gcds` | **不能测** | 前者缺 Army's Muse 状态（日志里有 1932，世界侧读不到）；后者要反事实通道 |
 
-`eval kpi` 的读数落在 [readings.md](readings.md) 的 KPI 基线一节，参考侧落在同一篇的「KPI 参考侧基线（A5）」一节（三个集都是 20/20）。**相对门槛还没有**：A6 用 FFLogs 同副本前 20 的均值 `R` 判「不劣于均值」，在此之前这些数只做审计，不许写进验收结论。
+`eval kpi` 的读数落在 [readings.md](readings.md) 的 KPI 基线一节，参考侧落在同一篇的「KPI 参考侧基线（A5）」一节（三个集都是 20/20）。**A6 已有 `R`**：`eval kpi-thresholds` 把参考侧均值、样本数与 95 % bootstrap 区间落成 `brd-thresholds-v1`，镜像进 `config/thresholds-<version>.json` 供 A7 的 CI 只读（契约 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)）；**判红在 A7**，在此之前这些数只做审计，不许写进验收结论。
 空转类指标会跳过**本场被控制关掉 / 禁用的动作**（`BlockedActions`）：玩家按不出来的技能不算「本来可以按却没按」，否则 `banned` / `burst-locked` 这类场景会把控制记成操作失误。
 
-**相对门槛按动作比，不只按指标**：`idle-free` 的指标级读数在真副本上被「本场不该按的技能」占住（单体 parse 里的死亡箭雨满层等待），所以 `eval kpi-reference` 的汇总 JSON 带 `perAction`（逐指标 × 逐动作的 n / 均值 / 范围）。A6 判空转时用动作级的 `R`；`first-use-offset` / `dot-clip-per-min` 也按动作读。
+**相对门槛按动作比，不只按指标**：`idle-free` 的指标级读数在真副本上被「本场不该按的技能」占住（单体 parse 里的死亡箭雨满层等待），所以 `eval kpi-reference` 的汇总 JSON 带 `perAction`（逐指标 × 逐动作的 n / 均值 / 范围）。A6 判空转时用动作级的 `R`；`dot-clip-per-min` 按动作判；`first-use-offset` 只保留逐动作读数，`judge = none`（诊断线）。
 
 # 三个必须先钉住的口径
 

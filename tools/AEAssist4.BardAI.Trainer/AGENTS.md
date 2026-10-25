@@ -6,7 +6,7 @@
 
 ## 目录
 
-- `Commands/` — 按命令域拆的 static 类 + `CliOptions`：每个命令一个类（`EvalCommand` / `BenchmarkCommand` / `DiagnosticCommands` / `EpisodeCommands` / `TrainCommand` / `KpiCommand` / `ReferenceKpiCommand`），共享的 episode 评估与权重装载各归一处（`EpisodeEvaluation` / `GenomeLoader` / `Stats`）；`Program` 只留 `Main`/分发/`Help`。
+- `Commands/` — 按命令域拆的 static 类 + `CliOptions`：每个命令一个类（`EvalCommand` / `BenchmarkCommand` / `DiagnosticCommands` / `EpisodeCommands` / `TrainCommand` / `KpiCommand` / `ReferenceKpiCommand` / `ThresholdsCommand`），共享的 episode 评估与权重装载各归一处（`EpisodeEvaluation` / `GenomeLoader` / `Stats`）；`Program` 只留 `Main`/分发/`Help`。
 - `Benchmark/` — FFLogs 重放、`intent-match`、`window-order`、`dot-timing`、`buff-coverage`；只做诊断，不进 fitness。
 - `Interventions/` — W1/E2 的实验钩子（窗内序号强制 / 时段禁用）与候选观测面快照；只服务 `dot-timing` / `window-order`。
 - `Dataset/` — 参考循环行形状与 v2 导入共用的死亡/停手类型。
@@ -16,6 +16,7 @@
 - `Fflogs/` — v2（OAuth + GraphQL）网络通道；`fflogs-v2-schedule` 草稿。
 - `Kpi/` — 五原则 KPI：只读采样环与计算器（`BardKpiCalculator`、`BardKpiJson`、`BardKpiTable`）；`eval kpi` 消费，不改决策/读数。
 - `Kpi/Reference/` — 参考侧 KPI：v2 事件 + 重放铺同一个 `BardKpiInput`；事件流只由 `BardReferenceKpiFactReader` 读，`eval kpi-reference` 消费。
+- `Kpi/Thresholds/` — A6 相对门槛：`BardThresholdsCalculator`（汇总 → `brd-thresholds-v1`）+ `BardThresholdsJudge`（判定粒度 / 不可比动作表）+ `BardBootstrap` / `BardDeterministicRandom`（逐份值重采样的确定性 CI）；`eval kpi-thresholds` 消费。
 - `OgcdLoss/` — P4 `ogcd-loss`：跑默认臂、统计 `SecondOgcd` 的计划/兑现/替换/丢失与逐动作分桶，写 `report.md`/`report.json`。**`BardOgcdCommitDiagnostics` 也在这里**——包内只留 `IBardOgcdCommitObserver` 接缝与一个恒 `null` 的挂点；记账口径未改。
 
 ## 直属类型
@@ -55,6 +56,7 @@ dotnet run --project tools/AEAssist4.BardAI.Trainer -- death-recovery --allow-re
 - `--fail-below=<score>`（只 `eval` 收）：报完分数之后判门，分数**严格小于**它 → 退出码 1（相等通过）；不给就仍恒 0。`eval` 判 average objective、`eval --suite=...` 判 aggregate objective；其它子命令传它会抛 `ArgumentException`（退出码 2）。
 - `eval kpi [--json=path] [--tag=name]`：强制 `CollectKpi`，跑选中场景，打印五原则表与未测清单；`--json` 落 `brd-kpi-v1` JSON。拒绝 `--rotation=handwritten` 与 `--fail-below`。
 - `eval kpi-reference [--sets=a,b,c] [--out=…] [--json=path] [--limit=N] [--require-full]`：参考侧同一套 KPI（v2 事件 + 重放，不建世界；缓存要过序列身份校验 ≥99%）。逐份 `<out>/<set>/kpi-<code>-f<fight>.json` + 汇总 JSON；缺数据逐条报原因（不补 0），有缺失且 `--require-full` → 退出码 1、某集 measured=0 → 2。口径见 `brd-kpi-v1.md` 的「参考侧输入（A5）」。
+- `eval kpi-thresholds --summary=<path> --version=7.5 --generated-on=YYYY-MM-DD [--sets=a,b,c] [--fight-map=set=fight,…] [--out=…] [--config-out=…] [--against=<old summary|old thresholds>]`：把参考侧汇总（version 2，带逐份 `values`）折成相对门槛 `brd-thresholds-v1`（`R`、`n`、95 % bootstrap CI、`judge` / `status`）。`n ≥ 10` 才出线，掩码 / 不适用 / 只报各写状态、不补 0；`--generated-on` 必填且不读墙钟，同输入两跑逐字节相同；同一段文本写 `--out` 与 `--config-out`（后者进 git，A7 的 CI 只读）。`--against` 只打控制台。字段与刷新流程见 `docs/contracts/brd-thresholds-v1.md`。
 
 ## 评估口径
 

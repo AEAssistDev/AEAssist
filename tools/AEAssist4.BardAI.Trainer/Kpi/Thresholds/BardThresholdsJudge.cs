@@ -1,0 +1,59 @@
+namespace AEAssist4.BardAI.Trainer;
+
+/// <summary>
+/// 相对门槛的**判定粒度表**（A6）：哪些指标的 `R` 按指标比、哪些必须按动作比、哪些不判。
+/// 这张表是代码常量，不从汇总 JSON 推——出处是 `docs/ai-acr/evaluation.md` 的「相对门槛」一节与
+/// `docs/contracts/brd-kpi-v1.md` 的「读数怎么用」：空转类必须逐动作读，诊断线不单独判红。
+/// </summary>
+internal static class BardThresholdsJudge
+{
+    /// <summary>按指标比：参考侧读数与世界的量同口径（对齐 / 爆发 / DoT）。</summary>
+    public const string Metric = "metric";
+
+    /// <summary>按动作比：指标级读数会被「本场不该按的技能」占住（单体场次里的死亡箭雨）。</summary>
+    public const string PerAction = "per-action";
+
+    /// <summary>不判：诊断线或报告类指标，`R` 只作读数。</summary>
+    public const string None = "none";
+
+    /// <summary>
+    /// 不可比动作：`heartbreak-shot`（36975）与 `rain-of-death`（117）共用复唱组 9，
+    /// 且那一组每吃一次诗心就减 7 500 ms；参考侧逐动作独立重放、只用静态 15 s。
+    /// 两边的「满层等待」不是同一个量，所以它们**保留读数**但 `judge = none`。
+    /// 出处：复唱组与加速在 `test/AEAssist4.Simulation/SimulatedActionSpec.cs`（`RecastGroup = 9` 的
+    /// bloodletter / rain-of-death / heartbreak-shot）与 `test/AEAssist4.Simulation/BardGaugeModel.cs`
+    /// （`HeartbreakRecastGroup = 9`、`BalladRecastReductionMs = 7_500`）——`BardActions` 表没有复唱组字段；
+    /// 读法见 `docs/ai-acr/evaluation.md`「相对门槛」第 1 条与 `docs/contracts/brd-kpi-v1.md`
+    /// 「动作行是逐动作独立重放的，不模拟复唱组共享」。
+    /// </summary>
+    public static readonly IReadOnlyList<string> IncomparableActions = ["heartbreak-shot", "rain-of-death"];
+
+    /// <summary>不可比动作的固定原因（进 thresholds JSON 的 `reason`；沿用契约措辞，不编新文案）。</summary>
+    public const string IncomparableActionReason =
+        "shares a charge group with heartbreak-shot (RecastGroup 9) and is hasted per Repertoire; "
+        + "the reference replays the static 15 s recast";
+
+    /// <summary>
+    /// 指标 → 判定粒度。四个按指标比、三个按动作比，其余（含两条诊断线）不判：
+    /// `empyreal-drift` 与 `first-use-offset` 都是诊断线，`evaluation.md` 明确「不单独判红」，
+    /// 判据随 `idle-free` / `idle-aligned`——读数保留（`status = measured`、`r` / CI 照出），只是不进 A7 判红。
+    /// </summary>
+    public static string ForMetric(string id) => id switch
+    {
+        "burst-window-actions" or "own-buff-align-share" or "dot-uptime" or "dot-snapshot-net" => Metric,
+        "idle-free" or "idle-aligned" or "dot-clip-per-min" => PerAction,
+        _ => None,
+    };
+
+    /// <summary>动作是否在不可比清单里（ordinal 比较；动作键是 `BardActions` 的 `Key`）。</summary>
+    public static bool IsIncomparableAction(string action)
+    {
+        for (var index = 0; index < IncomparableActions.Count; index++)
+        {
+            if (string.Equals(IncomparableActions[index], action, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+}

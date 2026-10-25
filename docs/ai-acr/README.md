@@ -48,6 +48,7 @@
 |---|---|---|
 | 五条原则、指标定义与门槛 | [evaluation.md](evaluation.md) | `AGENTS.md`、本索引只给链接 |
 | KPI 的指标 id、公式、分母、采样时机与 JSON | [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) | [evaluation.md](evaluation.md) 只写人读定义 |
+| 相对门槛阈值 JSON（`R`、样本下限、bootstrap） | [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) | [readings.md](readings.md) 只抄 `R`，[evaluation.md](evaluation.md) 只写判定规则 |
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
 | 效用函数的形式与五项组成 | [utility-model.md](utility-model.md)「效用函数的形式」 | 计划与目标架构只给链接 |
 | 负结果的「否定 / 未否定」对照 | [utility-model.md](utility-model.md)「负结果的正确读法」 | [negative-results.md](negative-results.md) 只留假设 / 读数 / 结论 |

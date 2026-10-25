@@ -208,7 +208,7 @@
 ## 产物
 
 - 逐份：`<root>/<set>/kpi-<reportCode>-f<fightId>.json`（`BardKpiJson`，`schemaVersion = 2`，tag = `a5-<set>`）。只落 measured 的 parse。
-- 汇总：`--json`（默认 `artifacts/reports/kpi/reference-summary.json`，schema `brd-kpi-reference-summary`、version 1）。字段：`schema / version / formulaVersion / formulaHash / resolutionMs / sets[]`；每个集 `name / parses / considered / measured / missing / skipped[] / metrics[] / perAction[]`。`parses` 是序列总条数、`considered` 是 `--limit` 之后实际跑过的条数、`missing = parses − measured`（**含没跑的**，所以 `--require-full --limit=1` 不会假绿）、`skipped[]` 只列跑过且跳过的。`metrics[]` 按契约顺序，每行 `id / unit / direction / n / measured / untested / notApplicable / mean / min / max / median / p10 / p90`（`n` 只数 measured；`n = 0` 时统计量是 null；浮点按 6 位取整；`p10/p90` 用 nearest-rank）。`perAction[]` 先按指标顺序、再按动作键 ordinal，每行 `metric / action / unit / n / mean / min / max / median / p10 / p90`。
+- 汇总：`--json`（默认 `artifacts/reports/kpi/reference-summary.json`，schema `brd-kpi-reference-summary`、version 2）。字段：`schema / version / formulaVersion / formulaHash / resolutionMs / sets[]`；每个集 `name / parses / considered / measured / missing / skipped[] / metrics[] / perAction[]`。`parses` 是序列总条数、`considered` 是 `--limit` 之后实际跑过的条数、`missing = parses − measured`（**含没跑的**，所以 `--require-full --limit=1` 不会假绿）、`skipped[]` 只列跑过且跳过的。`metrics[]` 按契约顺序，每行 `id / unit / direction / n / measured / untested / notApplicable / mean / min / max / median / p10 / p90 / values[]`（`n` 只数 measured；`n = 0` 时统计量是 null、`values` 是空数组；浮点按 6 位取整；`p10/p90` 用 nearest-rank）。`perAction[]` 先按指标顺序、再按动作键 ordinal，每行 `metric / action / unit / n / mean / min / max / median / p10 / p90 / values[]`。**version 2 起带 `values`**：逐份 measured 值（升序、6 位取整），是相对门槛 bootstrap 的**唯一**样本来源——不许从均值或分位数反推假样本。
 - **`formulaHash`**：`sha256(formulaVersion + 每个指标的 "\n" + id + "|" + direction + "|" + unit)`（direction 取枚举名 `Higher`/`Lower`/`Report`，按报告顺序）的小写十六进制。它证明的是**行集一致**（同 id / direction / unit 三元组），**不证明算术同源**——算术同源由"两侧都调同一个 `BardKpiCalculator`"保证。同一批 parse 之间出现两个哈希 = 装配 bug，命令当场抛。
 - **证据（readings）只在内存里**：`BardReferenceKpiFacts.Readings` 逐条记录证据等级（哪个缓存、命中率、采信的诗人 actor、burstLag、DoT 覆盖 / 跳数 / 快照回落、不可选中窗），**不写进 JSON**；其中身份三项与 `droppedCasts` 同时打进控制台行 / stderr，A3 的"每个数可追到哪一场"靠 `report`+`f`+`cache`+`hitRate`+`bard` 这一行。
 - 退出码：任何集 `measured = 0` → 2；`--require-full` 且 `missing > 0` → 1；否则 0。
@@ -289,7 +289,7 @@
 2. **未测不补零**：`untested` 的价值在于它说「这条现在不能判」；补 0 会让门静默放行。
 3. **同 seed 两次采样逐位相同**：世界无随机、采样无墙钟、帧按时间排序。
 4. **参考侧同一计算器**：参考侧从 FFLogs v2 事件 + 重放重建同一个 `KpiInput`，调用同一个 `BardKpiCalculator`；参考侧的复唱/充能是重放近似，报告里标 `approximate`，不用线上值顶替。拿不到的事实掩码成 `untested`（见「参考侧输入（A5）」），不补 0。
-5. **门槛不在这里**：相对门槛 `R`（每副本、每指标、样本数、日期）由 A6 落 `artifacts/fflogs/reference*/thresholds-<version>.json` 并镜像进 `config/thresholds-<version>.json`；本文只定义指标与方向。
+5. **门槛不在这里**：相对门槛 `R`（每副本、每指标、样本数、日期）由 A6 落 `artifacts/reports/kpi/thresholds-<version>.json`（一份文件含三个副本）并镜像进 `config/thresholds-<version>.json`，字段与规则见 [brd-thresholds-v1.md](brd-thresholds-v1.md)；本文只定义指标与方向。
 6. **口径改动要升版本**：分母、窗口、加权方式任一项变化 = `brd-kpi-v2`，旧读数保留并标旧版本。
 
 # 不做什么

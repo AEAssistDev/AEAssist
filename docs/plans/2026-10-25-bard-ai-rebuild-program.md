@@ -132,7 +132,7 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## A6 相对门槛落盘
 
-- **产物**：`artifacts/fflogs/reference*/thresholds-<version>.json`（每副本每指标的 `R`、样本数、公式版本、日期）；**镜像一份到 `config/thresholds-<version>.json` 进 git**，供 CI。
+- **产物**：`artifacts/reports/kpi/thresholds-<version>.json`（一份文件含三个副本，每副本每指标的 `R`、样本数、公式版本、日期）；**镜像一份到 `config/thresholds-<version>.json` 进 git**，供 CI。
 - **规则**：`n ≥ 10` 才出线；空转类 `our ≤ R`，对齐类 `our ≥ R`；单侧；合成场景不适用。
 - **门**：同一批 20 份 parse 重跑两次逐位一致；换一批 parse 时用 bootstrap CI 报告差异，不用 0.3 % 当硬门。
 

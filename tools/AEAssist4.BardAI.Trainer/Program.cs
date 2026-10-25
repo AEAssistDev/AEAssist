@@ -22,7 +22,9 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 internal static class Program
 {
-    private static int Main(string[] args)
+    // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
+    // 缺 `--generated-on` 必须是 2），只放行测试程序集，入口行为不变。
+    internal static int Main(string[] args)
     {
         var mode = args.Length > 0 ? args[0] : "help";
         if (args.Length == 0 || mode is "help" or "--help" or "-h")
@@ -51,6 +53,20 @@ internal static class Program
             try
             {
                 return ReferenceKpiCommand.Run(options);
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
+            {
+                Console.Error.WriteLine(exception.Message);
+                return 2;
+            }
+        }
+
+        // 相对门槛（A6）同样只读汇总 JSON / 不建世界：与 `eval kpi-reference` 同一条分发点。
+        if (mode == "eval" && args.Length > 1 && args[1].Equals("kpi-thresholds", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                return ThresholdsCommand.Run(options);
             }
             catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
             {
@@ -159,6 +175,22 @@ internal static class Program
                        cannot carry (hostile count, snapshot multipliers, gauges) are masked as untested
                        with a fixed reason, never filled with 0. Skipped parses are listed per rank.
                        Exit: 0 ok / 1 missing with --require-full / 2 a set measured nothing.
+               eval kpi-thresholds --summary=<path> --version=7.5 --generated-on=YYYY-MM-DD
+                       [--sets=reference,reference-101,reference-102]
+                       [--fight-map=reference=lindwurm,reference-101=m1s,reference-102=m2s]
+                       [--out=artifacts/reports/kpi/thresholds-7.5.json]
+                       [--config-out=config/thresholds-7.5.json] [--against=<old summary|old thresholds>]
+                       Turns the reference summary (version 2, per-parse values) into the relative
+                       thresholds contract (brd-thresholds-v1): per fight x metric / per-action R,
+                       sample count, and a deterministic 95% bootstrap CI over the per-parse values.
+                       n >= 10 is required (otherwise insufficient-samples, all readings null);
+                       masked / not-applicable / report-only rows carry a status, never a fake 0.
+                       Writes the same bytes to --out and --config-out (the latter is committed for
+                       A7's CI). --generated-on is required and never read from the clock, so two
+                       runs are byte-identical. --against only prints: an old v2 summary gives a
+                       two-sample mean-difference CI; a v1 summary or an old thresholds JSON gives
+                       point differences labelled no-samples. Exit: 0 ok / 2 bad arguments or input
+                       (summary version != 2, formulaHash mismatch, values disagree with mean).
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                        [--trace-jsonl=path] [--bootstrap] [--against=path] [--episode-ms=...]
                        [--opener=...] [--runway=...] [--weights=path]

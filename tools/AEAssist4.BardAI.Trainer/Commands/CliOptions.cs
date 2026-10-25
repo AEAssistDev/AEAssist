@@ -41,6 +41,24 @@ internal sealed class CliOptions
     /// <summary>`eval kpi-reference --require-full`：有被跳过的 parse 时退出码 1（默认只报不判）。</summary>
     public bool RequireFull { get; private set; }
 
+    /// <summary>`--sets` 是否被显式给过：`eval kpi-thresholds` 不给时默认用汇总里的全部集。</summary>
+    public bool SetsSpecified { get; private set; }
+
+    /// <summary>`eval kpi-thresholds --summary=<path>`：输入参考侧汇总（必填，version 2）。</summary>
+    public string? SummaryPath { get; private set; }
+
+    /// <summary>`eval kpi-thresholds --version=7.5`：只用于文件名与 JSON 的 `gameVersion`（必填）。</summary>
+    public string? ThresholdVersion { get; private set; }
+
+    /// <summary>`eval kpi-thresholds --generated-on=YYYY-MM-DD`：生成日期（必填，不读墙钟）。</summary>
+    public string? GeneratedOn { get; private set; }
+
+    /// <summary>`eval kpi-thresholds --config-out=<path>`：进 git 的镜像路径（默认 `config/thresholds-*.json`）。</summary>
+    public string? ConfigOutPath { get; private set; }
+
+    /// <summary>`eval kpi-thresholds --fight-map=set=fight,...`：集 → 副本 id；null = 计算器的默认表。</summary>
+    public IReadOnlyDictionary<string, string>? FightMap { get; private set; }
+
     private static readonly string[] DefaultReferenceSets = ["reference", "reference-101", "reference-102"];
 
     /// <summary>
@@ -263,9 +281,18 @@ internal sealed class CliOptions
                 case "json": options.JsonPath = CliOptionParsing.Require(key, value); break;
                 case "tag": options.Tag = CliOptionParsing.Require(key, value); break;
                 // eval kpi-reference：参考集列表 / 每集条数上限 / 缺失即判红。
-                case "sets": options.Sets = CliOptionParsing.ParseSetList(CliOptionParsing.Require(key, value)); break;
+                case "sets":
+                    options.Sets = CliOptionParsing.ParseSetList(CliOptionParsing.Require(key, value));
+                    options.SetsSpecified = true;
+                    break;
                 case "limit": options.Limit = CliOptionParsing.ParseInt(key, value); break;
                 case "require-full": options.RequireFull = true; break;
+                // eval kpi-thresholds：输入汇总 / 版本 / 生成日期 / git 镜像路径 / 集到副本的映射。
+                case "summary": options.SummaryPath = CliOptionParsing.Require(key, value); break;
+                case "version": options.ThresholdVersion = CliOptionParsing.Require(key, value); break;
+                case "generated-on": options.GeneratedOn = CliOptionParsing.Require(key, value); break;
+                case "config-out": options.ConfigOutPath = CliOptionParsing.Require(key, value); break;
+                case "fight-map": options.FightMap = CliOptionParsing.ParseFightMap(CliOptionParsing.Require(key, value)); break;
                 case "in": options.InputPath = CliOptionParsing.Require(key, value); break;
                 case "axis": options.AxisName = CliOptionParsing.Require(key, value); break;
                 case "windows": options.DotTimingWindows = CliOptionParsing.ParseInt(key, value); break;

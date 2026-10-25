@@ -120,6 +120,29 @@ internal static class CliOptionParsing
         return sets;
     }
 
+    // `--fight-map`：逗号分隔的 `set=fight` 对（例如 `reference=lindwurm`）。空表 / 重复集 / 缺 `=` 当场抛——
+    // 猜一个副本会把门槛挂到错的轴上。
+    internal static IReadOnlyDictionary<string, string> ParseFightMap(string text)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var separator = entry.IndexOf('=');
+            if (separator <= 0 || separator == entry.Length - 1)
+                throw new ArgumentException($"--fight-map entry '{entry}' must be written as <set>=<fight>.");
+            var setName = entry[..separator].Trim();
+            var fight = entry[(separator + 1)..].Trim();
+            if (setName.Length == 0 || fight.Length == 0)
+                throw new ArgumentException($"--fight-map entry '{entry}' must be written as <set>=<fight>.");
+            if (!map.TryAdd(setName, fight))
+                throw new ArgumentException($"--fight-map has duplicate set '{setName}'.");
+        }
+
+        if (map.Count == 0)
+            throw new ArgumentException("--fight-map needs at least one <set>=<fight> pair.");
+        return map;
+    }
+
     internal static int ParseInt(string key, string? value) =>
         int.TryParse(Require(key, value), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
             ? parsed

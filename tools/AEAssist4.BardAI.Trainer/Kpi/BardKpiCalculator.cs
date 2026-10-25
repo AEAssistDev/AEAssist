@@ -37,6 +37,74 @@ public static class BardKpiCalculator
     internal const int ExpectedGcdsPerBurstWindow = 7;
 
     /// <summary>
+    /// 契约指标面：id / direction / unit 与**顺序**的唯一源。无采样路径按它写未测行，
+    /// <see cref="FormulaSurfaceHash"/> 也按它算公式面哈希——两处读同一张表，指标集合不会各写一份。
+    /// 改这里的顺序或三元组 = 改公式面（<c>formulaHash</c> 会变），契约 <c>brd-kpi-v1.md</c> 要同批改。
+    /// </summary>
+    private static readonly MetricSurfaceRow[] MetricSurface =
+    [
+        new("burst-overlap-gcds", BardKpiDirection.Higher, "count", null),
+        new("burst-window-actions", BardKpiDirection.Lower, "count", null),
+        new("party-align-share", BardKpiDirection.Higher, "ratio", null),
+        new("own-buff-align-share", BardKpiDirection.Higher, "ratio", null),
+        new("muse-gcds", BardKpiDirection.Higher, "count", MuseGcdsReason),
+        new("abc-uptime", BardKpiDirection.Higher, "ratio", null),
+        new("idle-free", BardKpiDirection.Lower, "casts", null),
+        new("idle-aligned", BardKpiDirection.Lower, "casts", null),
+        new("empyreal-drift", BardKpiDirection.Lower, "count", null),
+        new("first-use-offset", BardKpiDirection.Lower, "count", null),
+        new("dot-uptime", BardKpiDirection.Higher, "ratio", null),
+        new("dot-clip-per-min", BardKpiDirection.Lower, "seconds/min", null),
+        new("dot-snapshot-net", BardKpiDirection.Higher, "potency", null),
+        new("refulgent-proc-waste", BardKpiDirection.Lower, "count", null),
+        new("aoe-choice", BardKpiDirection.Lower, "count", null),
+        new("resource-waste", BardKpiDirection.Report, "count", null),
+        new("wasted-burst-ms", BardKpiDirection.Lower, "ms", null),
+        new("control-violations", BardKpiDirection.Lower, "count", null),
+        new("control-blocked-gcds", BardKpiDirection.Lower, "count", ControlBlockedGcdsReason),
+    ];
+
+    /// <summary>
+    /// 当前公式面哈希（与报告里的 <see cref="BardKpiReport.FormulaHash"/> 同源、同一算法）：
+    /// 只读契约指标面的 id / direction / unit 三元组，不跑算术。外部 JSON（参考侧汇总）靠它校验
+    /// "这份汇总是不是当前计算器算出来的"。
+    /// </summary>
+    public static string FormulaSurfaceHash()
+    {
+        var metrics = new List<BardKpiMetric>(MetricSurface.Length);
+        foreach (var row in MetricSurface)
+            metrics.Add(BardKpiMetric.Untested(row.Id, row.Direction, row.Unit, string.Empty));
+        return ComputeFormulaHash(metrics);
+    }
+
+    // 公式面哈希：用**报告自己的指标行**（不是常量表），所以掩码不会改变它，
+    // 而"两侧指标集合漂了"会立刻表现为两个不同的哈希。
+    private static string ComputeFormulaHash(IReadOnlyList<BardKpiMetric> metrics)
+    {
+        var text = new StringBuilder(FormulaVersion.Length + (metrics.Count * 32));
+        text.Append(FormulaVersion);
+        for (var index = 0; index < metrics.Count; index++)
+        {
+            text.Append('\n')
+                .Append(metrics[index].Id)
+                .Append('|')
+                .Append(metrics[index].Direction.ToString())
+                .Append('|')
+                .Append(metrics[index].Unit);
+        }
+
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));
+        return Convert.ToHexStringLower(digest);
+    }
+
+    // 指标面的一行：未测原因固定为 null 时用通用原因（无采样）。
+    private readonly record struct MetricSurfaceRow(
+        string Id,
+        BardKpiDirection Direction,
+        string Unit,
+        string? FixedReason);
+
+    /// <summary>
     /// 计算一场 episode 的五原则报告。各原则的读数分别由
     /// <see cref="BardKpiBurstCalculator"/> / <see cref="BardKpiIdleCalculator"/> /
     /// <see cref="BardKpiDotCalculator"/> / <see cref="BardKpiDetailCalculator"/> 产出，
@@ -67,25 +135,12 @@ public static class BardKpiCalculator
     // 两条本来就未测的指标保留契约原因。顺序与正常路径一致，报告 diff 才可比。
     private static void AddNoSamples(Draft draft)
     {
-        draft.AddMetric(BardKpiMetric.Untested("burst-overlap-gcds", BardKpiDirection.Higher, "count", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("burst-window-actions", BardKpiDirection.Lower, "count", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("party-align-share", BardKpiDirection.Higher, "ratio", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("own-buff-align-share", BardKpiDirection.Higher, "ratio", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("muse-gcds", BardKpiDirection.Higher, "count", MuseGcdsReason));
-        draft.AddMetric(BardKpiMetric.Untested("abc-uptime", BardKpiDirection.Higher, "ratio", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("idle-free", BardKpiDirection.Lower, "casts", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("idle-aligned", BardKpiDirection.Lower, "casts", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("empyreal-drift", BardKpiDirection.Lower, "count", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("first-use-offset", BardKpiDirection.Lower, "count", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("dot-uptime", BardKpiDirection.Higher, "ratio", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("dot-clip-per-min", BardKpiDirection.Lower, "seconds/min", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("dot-snapshot-net", BardKpiDirection.Higher, "potency", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("refulgent-proc-waste", BardKpiDirection.Lower, "count", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("aoe-choice", BardKpiDirection.Lower, "count", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("resource-waste", BardKpiDirection.Report, "count", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("wasted-burst-ms", BardKpiDirection.Lower, "ms", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("control-violations", BardKpiDirection.Lower, "count", NoSamplesReason));
-        draft.AddMetric(BardKpiMetric.Untested("control-blocked-gcds", BardKpiDirection.Lower, "count", ControlBlockedGcdsReason));
+        foreach (var row in MetricSurface)
+        {
+            draft.AddMetric(BardKpiMetric.Untested(
+                row.Id, row.Direction, row.Unit, row.FixedReason ?? NoSamplesReason));
+        }
+
         draft.AddUntestedReason(MuseGcdVariantReason);
         draft.AddUntestedReason(IdleAlignedFallbackReason);
     }
@@ -201,7 +256,7 @@ public static class BardKpiCalculator
                 GapCount = Input.Samples.GapCount,
                 MaxGapMs = Input.Samples.MaxGapMs,
                 FormulaVersion = FormulaVersion,
-                FormulaHash = ComputeFormulaHash(metrics),
+                FormulaHash = BardKpiCalculator.ComputeFormulaHash(metrics),
                 Metrics = metrics,
                 PerAction = perAction,
                 Windows = Windows.ToArray(),
@@ -257,24 +312,7 @@ public static class BardKpiCalculator
             return false;
         }
 
-        // 公式面哈希：用**报告自己的指标行**（不是常量表），所以掩码不会改变它，
-        // 而"两侧指标集合漂了"会立刻表现为两个不同的哈希。
-        private static string ComputeFormulaHash(IReadOnlyList<BardKpiMetric> metrics)
-        {
-            var text = new StringBuilder(FormulaVersion.Length + (metrics.Count * 32));
-            text.Append(FormulaVersion);
-            for (var index = 0; index < metrics.Count; index++)
-            {
-                text.Append('\n')
-                    .Append(metrics[index].Id)
-                    .Append('|')
-                    .Append(metrics[index].Direction.ToString())
-                    .Append('|')
-                    .Append(metrics[index].Unit);
-            }
-
-            var digest = SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));
-            return Convert.ToHexStringLower(digest);
-        }
+        // 公式面哈希在外层算：契约指标面（<see cref="MetricSurface"/>）与报告指标行同源，
+        // 无采样路径的 <see cref="FormulaSurfaceHash"/> 复用同一个方法。
     }
 }

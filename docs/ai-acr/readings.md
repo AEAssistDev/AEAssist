@@ -213,15 +213,17 @@ JSON 与逐场明细是本地证据（`artifacts/` gitignored），下表取同�
 ```powershell
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi-reference `
   --sets=reference,reference-101,reference-102 --require-full `
-  --json=artifacts/reports/kpi/reference-all-20.json
+  --json=artifacts/reports/kpi/reference-all-20-v2.json
 ```
 
 口径：FFLogs v2 事件 + 100 ms 重放帧，调**同一个** `BardKpiCalculator`（`formulaVersion = brd-kpi-v1`，
-`formulaHash = f77bfe78…402fa`，与线上侧逐字相同）。三个集各 20 条序列，全部 **20/20**、`skipped[]` 为空，
+`formulaHash = f77bfe78…402fa`，与线上侧逐字相同）。汇总 schema `brd-kpi-reference-summary` **version 2**，
+每个指标 / 逐动作行带逐份 `values`（升序、6 位）。三个集各 20 条序列，全部 **20/20**、`skipped[]` 为空，
 `--require-full` 的退出码是 0。rank 18 的诗人 actor 取自 `actors.json` 的 241，不是 meta 里那个 0 cast 的 9。
 逐份 JSON 落在 `artifacts/fflogs/<set>/kpi-<code>-f<fight>.json`，汇总在 `artifacts/reports/kpi/`（都是 gitignored 本地证据）。
-同一份输入重复运行逐位相同：`--sets=reference` 两次落盘 `reference-20-a.json` / `reference-20-b.json`，
-`Get-FileHash` 的 SHA256 都是 `7152603D…E12478`。
+同一份输入重复运行逐位相同：`--sets=reference` 两次落盘 `reference-20-v2-a.json` / `reference-20-v2-b.json`，
+`Get-FileHash` 的 SHA256 都是 `199966EE…4D139F`；三集汇总两次落盘 `reference-all-20-v2.json` / `…-v2b.json`，
+SHA256 都是 `BEBCD3F5…33AD0`。
 
 | 指标 | `reference` n=20 均值 [范围] | `reference-101` n=20 | `reference-102` n=20 |
 |---|---:|---:|---:|
@@ -275,6 +277,54 @@ n/均值/范围），按动作比。这不是可以修正的错：top parse 在�
 rank 1 的缓存在 `v2-www/`，其余 19 条在 `v2/`；20 条的身份校验命中率都是 1。
 rank 18（`7wbB8qYNGMHTkWjx|30`）那份缓存的 `meta.bardActorId=9` 一条 cast 都没有，
 定位器按身份校验从 `actors.json` 的 Bard 里取命中率最高的 241。
+
+# 阈值基线（A6，2026-10-26 本机）
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi-reference `
+  --require-full --json=artifacts/reports/kpi/reference-all-20-v2.json
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi-thresholds `
+  --summary=artifacts/reports/kpi/reference-all-20-v2.json --version=7.5 --generated-on=2026-10-26
+```
+
+范围：三个参考集各 20 条（`n = 20`，fight 状态都是 `measured`），`formulaHash = f77bfe78…402fa`。
+产物：`artifacts/reports/kpi/thresholds-7.5.json`（gitignored）与 `config/thresholds-7.5.json`（进 git，逐字节相同）。
+下表只抄 `R`（参考侧均值，6 位）；每行的 95 % bootstrap 区间、`min`/`max` 与逐动作全表在 JSON 的
+`ci95Low` / `ci95High` / `perAction[]`，本目录不再抄第二份。
+
+| 指标 | `lindwurm`（`reference`） | `m1s`（`reference-101`） | `m2s`（`reference-102`） |
+|---|---:|---:|---:|
+| `burst-window-actions` | 1.6 | 2.15 | 5.05 |
+| `own-buff-align-share` | 0.77085 | 0.744898 | 0.731348 |
+| `idle-free` | 27.251263 | 32.102918 | 23.973063 |
+| `idle-aligned` | 1.797364 | 1.949451 | 3.350606 |
+| `empyreal-drift` | 1.15 | 0.45 | 3.05 |
+| `first-use-offset` | 2.5 | 2.7 | 2.2 |
+| `dot-uptime` | 0.988038 | 0.962295 | 0.96251 |
+| `dot-clip-per-min` | 20.875153 | 20.885496 | 16.651168 |
+| `dot-snapshot-net` | 653.677701 | 610.723861 | 241.685182 |
+
+按动作比的 11 行（A7 判空转时用这些，不判指标级；`judge = per-action`；`idle-free` 2 + `idle-aligned` 7 + `dot-clip-per-min` 2）：
+
+| 指标 / 动作 | `lindwurm` | `m1s` | `m2s` |
+|---|---:|---:|---:|
+| `idle-free` / `empyreal-arrow` | 0.862473 | 0.968333 | 1.371 |
+| `idle-free` / `sidewinder` | 0.27825 | 0.314337 | 0.53 |
+| `idle-aligned` / `armys-paeon` | 0.751333 | 0.750583 | 0.92202 |
+| `idle-aligned` / `barrage` | 0.12325 | 0.133667 | 0.350917 |
+| `idle-aligned` / `battle-voice` | 0.063917 | 0.078167 | 0.309292 |
+| `idle-aligned` / `mages-ballad` | 0.399083 | 0.40786 | 0.553192 |
+| `idle-aligned` / `radiant-finale` | 0.348364 | 0.452591 | 0.673227 |
+| `idle-aligned` / `raging-strikes` | 0.072875 | 0.078667 | 0.320042 |
+| `idle-aligned` / `wanderers-minuet` | 0.038542 | 0.047917 | 0.221917 |
+| `dot-clip-per-min` / `caustic-bite` | 10.665579 | 10.839141 | 8.835979 |
+| `dot-clip-per-min` / `stormbite` | 10.209574 | 10.046356 | 7.81519 |
+
+`first-use-offset` 是诊断线：指标行与它的 6 个逐动作行**读数都在 JSON 里**（`status = measured`、`r` / CI 照出），
+但 `judge = none`，所以不进上表。同理 `idle-free/heartbreak-shot`、`idle-free/rain-of-death`
+（共用复唱组 9 + 诗心加速）与 `dot-snapshot-net` 的两个逐动作行也保留读数、`judge = none`
+（原因见 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) 的「不可比动作」）。
+9 条掩码指标与 `resource-waste`（`report-only`）不出门槛。
 
 # 重放说明
 
