@@ -1,6 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答五原则 KPI 的**机读形状**——指标 id、公式、分母、采样时机、未测怎么写、JSON 字段；读者是改采集器、写报告、接相对门槛的人。不回答「为什么这么判」（见 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）、不回答分数与读数（见 [ai-acr/readings.md](../ai-acr/readings.md)）、不回答目标函数（见 [objective-v2.md](objective-v2.md)）。
 
-> 状态：v1。`schemaVersion = 1`，`formulaVersion = "brd-kpi-v1"`。人读定义与外部裁定在 [ai-acr/evaluation.md](../ai-acr/evaluation.md)；本文只把同一批指标钉成可解析的字段。公式版本只随**定义**（分母、窗口、加权方式）变，不随实现重构变。
+> 状态：v1。`schemaVersion = 2`，`formulaVersion = "brd-kpi-v1"`。人读定义与外部裁定在 [ai-acr/evaluation.md](../ai-acr/evaluation.md)；本文只把同一批指标钉成可解析的字段。公式版本只随**定义**（分母、窗口、加权方式）变，不随实现重构变；`schemaVersion` 随 JSON 字段形状变（v2 起顶层带 `formulaHash`）。
 
 # 一句话
 
@@ -147,6 +147,74 @@
 
 - **为什么 `control-blocked-gcds` 未测**：它要求同一状态下的反事实（关掉时策略会选什么），采样集里没有第二条决策通道；v1 不虚构 0。
 
+# 参考侧输入（A5）
+
+同一份计算器、同一个 `BardKpiInput` 形状，输入改由**FFLogs v2 事件 + 重放**铺出来：不建世界、不跑 KPI 采样器、不读 `Output/`。命令 `eval kpi-reference`。
+
+## 数据与定位
+
+- 序列：`artifacts/fflogs/<set>/reference-sequences.jsonl`（一行一条 parse，按 `rank`）。三个集：`reference`（lindwurm 老集）、`reference-101`、`reference-102`。
+- 缓存：`artifacts/fflogs/**/<reportCode>/f<fightId>/{meta.json,actors.json,events.jsonl}`。三个根都在用（纯 `v2`、`v2-101-a<actor>.<code>`、`v2-102-a<actor>.<code>`），所以定位器**递归枚举** `<reportCode>/f<fightId>`，不假设只有一层。
+- **目录名不可信**：`v2-101-a<actor>` 里的 actor 只是下载参数，同一份报告同一场可能有多份缓存，其中有的诗人 actor 是错的（0 条 cast）。定位器对每个 meta 对得上的候选做**序列身份校验**：把候选诗人 actor 的 `cast` 建成 `(floor((timestamp − startTime)/100), ability.guid)` 集合，数序列里 `gcd`/`ogcd` 行命中多少，命中率 **≥ 99 %** 才算同一份数据；多个候选都过时按命中率降序、相对路径升序取第一个。
+- **诗人 actor 不止 `meta.bardActorId` 一个候选**：同一份报告里可能有两个诗人，`meta` 那个可能没有 cast（`reference` 的 rank 18 就是：`meta.bardActorId=9` 一条 cast 都没有，真正在打的是 `actors.json` 里的 241）。定位器遍历 `meta.bardActorId` 与 `actors.json` 中所有 `subType == "Bard"` 的 id，各自做一次身份校验，取命中率最高的那个（并列时 meta 优先），并把 `bardActorId` 与 `pickedFrom=meta|actors` 记进读数与控制台行。
+- 跳过原因分三种，逐条落在汇总 JSON 的 `skipped[]`：`no v2 cache under the data root`（没有 meta 对得上的目录）、`cached dataset has no cast events for bardActorId=<n>`（缓存里所有候选诗人都没有 cast）、`no cached v2 dataset matches the reference sequence`（有 cast 但动作序列对不上）。
+- 其余跳过条件：非击杀（`kill=false`）、诗人在战斗中死过、没有能映射到 `BardAction` 的 GCD、GCD 间隔样本 < 10（估不出复唱）。
+
+## 帧网格与输入面
+
+- 帧时刻 `0, 100, 200, …, DurationMs`；**末帧必须落在 `DurationMs`**（不整除 100 时它是额外一帧）。`truncated = false`、`gapCount = 0`、`maxGapMs = 100`。
+- `ForcedIdleMs` 是**累计值**（计算器用相邻帧差分）。**被迫空转 = 没有任何 boss 可选中 ∧ 这段时间诗人一个 GCD 都没打**：只满足前者的是"boss 撤退、adds 可打"，玩家照常输出，不算停手（与 [evaluation.md](../ai-acr/evaluation.md) 的"停手 = 不可选中 + 锁行动"同口径；参考侧只有"不可选中"可观测，所以再加"零 GCD"这个必要条件）。逐帧网格取 100 ms 对齐、合并相邻段。
+- `ActiveMs = DurationMs − Σ forcedIdleMs`。
+- 爆发三 buff 的 `*RemainingMs`：落在对应 span 内时 = `span.EndMs − AtMs`，否则 0；`HasHawksEye` = 落在鹰眼 span 内。span 由 `targetID == 诗人` 的 `applybuff`/`refreshbuff` 开、`removebuff` 关；没有 `removebuff` 时用事件带的 `duration`（缺字段才回落到常量，并记 `readings`）。
+- **爆发 buff 的投影差校正**：FFLogs 的 `applybuff` 比触发它的 `cast` 晚 0.5–1.3 s，而 GCD 用的是 `cast` 时刻——不校正整窗后移、窗内多算一发。每个 buff 用 `median(apply 时刻 − 最近一次对应 cast 的时刻)`（只取 |lag| ≤ 1500 ms 的样本；样本 < 3 时取 0 并记 `readings` 的 `burstLag … samples=`）把 span 的起止一起平移；三个触发动作是猛者 101 / 战斗之声 118 / 光明神 25785。
+- 两条 DoT 的 `*RemainingMs`：span 由诗人对**本场 boss** 的 `applydebuff`/`refreshdebuff`（`时刻 + duration`，缺失 45 000）开、`removedebuff` 提前关。**段的终点不夹到战斗结束**（覆盖率那边自己夹）：最后 45 s 里的刷新若被夹到 `DurationMs`，帧上剩余会掉到 44 000 以下，计算器就认不出这是一次刷新。帧上的剩余只跟**主目标**（本场施加次数最多的那个 boss，并列取 id 小的）：双目标场次里两个 boss 交替续 DoT，两边都摊进帧会把另一边的施加算成"提前刷新"。
+- **DoT 快照倍率**：每段施加从它自己的跳伤事件里取 `multiplier`——优先取 `[施加, 施加 + 3 s]` 内的中位数，其次整段中位数，都没有则 1.0 并计一次回落（`readings` 的 `snapshotFallbacks`）。实测同一段内恒定、切段点与 `applydebuff` 对齐，与世界的 `BardDamageModel.CurrentMultiplier` 是同类量（都含猛者 / 团辅 / 药）。
+- 拿不到或不该用的字段一律中性值并**掩码**：歌 / 量谱 / 尾声 / proc / 目标数 / 团队窗 / 决策面（`HasGcd` 等）填 0 或 false，`Song` = `None`，`InCombat = true`、`IsDead = false`、两个候选 = `null`。`PartyBuffActive` 恒 false、`HostileCount` 恒 0、`SoulVoice`/`Repertoire` 恒 0。
+- 动作行（每帧 28 行）：`MaxCharges` 与 oGCD 的 `RecastMs` 取 `BardActions` 的静态表；**所有 GCD 行的 `RecastMs` 用逐帧的局部复唱**——取跨越该帧的那一对相邻 GCD 的间隔（1500–3500 ms 之外回落到本场正常间隔的中位数，中位数再夹到 1800–2800）。充能按施法序列逐帧重放：每帧先补 `AtMs` 前完成的充能，再消耗 `castAt ≤ AtMs` 的施法；`Ready = Charges > 0 && CooldownRemainingMs ≤ 0`。
+- **施法永远要消耗**：`charges == 0` 时按"这一发确实打了"处理（层数保持 0、复唱从这一发起算），不把这一发丢掉——丢掉会让这段一直停在满层、凭空记出整段空转。这类到达会记 `castReplayDropped`：静态复唱表**没有**建模"诗心对碎心箭 / 死亡箭雨复唱 −7.5 s"，所以它在这批数据上不是 0（101 平均每份 ~40 次，绝大多数是碎心箭），命令逐份打一行 stderr、并进 `readings`；它**不再**影响层数（丢发作废的旧行为已删）。
+
+## 掩码（拿不到就 untested，不补 0）
+
+| 指标 | 原因 |
+|---|---|
+| `abc-uptime` | `the log does not carry the game's effective GCD recast; inferring it from the player's own GCD intervals makes abc self-referential (a steady 3.4 s cadence reads 1.0). Reconstructing it needs the skill-speed / haste model (C stage)` |
+| `burst-overlap-gcds` | `the reference window is the full 20 s buff span and holds up to 8 GCDs at 2.49 s, while the contract's expected=7 (the 8-GCD variant is untested) and the world's 17.5 s effective window make a cross-side comparison a definition gap, not a reading (B-stage window faithfulness owns this)` |
+| `party-align-share` | `the world's party-support window is a synthetic phase (BardRolloutRules.PartyBuffPhase); v2 logs carry real party buffs, so the two are not the same quantity (C3 owns this)` |
+| `aoe-choice` | `HostileCount is not in the v2 event stream; target counting is C1/C2 work` |
+| `resource-waste` | `the gauge fields (data1..4 of the gaugeupdate stream) are not decoded yet, so Soul Voice and Repertoire at cast time are unavailable (B2 owns the decode)` |
+| `wasted-burst-ms` | `the world's ledger counts the scenario's synthetic immune windows; v2 exposes targetability, not immunity` |
+| `control-violations` | `v2 events have no external-control surface` |
+| `refulgent-proc-waste` | `the v1 overwrote rule counts any non-consuming GCD cast while Hawk's Eye is up, which is not waste; this metric needs a definition fix before it can be thresholded` |
+
+`muse-gcds` 不掩码（本来两侧都 `untested`），但参考侧的未测清单补一句：日志里其实有 Army's Muse（1932），世界侧读不到，单侧读数不能当门槛。合计：19 条指标里 **9 条 measured**（`burst-window-actions` / `own-buff-align-share` / `idle-free` / `idle-aligned` / `empyreal-drift` / `first-use-offset` / `dot-uptime` / `dot-clip-per-min` / `dot-snapshot-net`）、**8 条掩码**、`muse-gcds` 与 `control-blocked-gcds` 本来就 untested。掩码只改状态与 detail，**不动 id / direction / unit**，所以两侧的 `formulaHash` 仍然相等（见「产物」）。
+
+## 近似（逐字进报告的 `sampling.approximate`）
+
+- `reference gcd recast is the observed GCD interval that spans each frame (clamped to 1500-3500 ms), with the fight's median as fallback; the world integrates the effective recast per frame`
+- `reference action charges are replayed from the cast sequence with the static recast table; the world reads live charges`
+- `reference DoT remaining comes from applydebuff/refreshdebuff/removedebuff spans; the world reads the live aura clock`
+- `reference forced idle is "no boss targetable" windows; the world also counts timeline action locks and deaths`
+
+## 读数怎么用
+
+- **`idle-free` 的指标级读数在真副本上被"本场不该按的技能"占住**：`rain-of-death`（117，3 充能 / 15 s）在 `reference-101` 那批**单体** parse 里几乎不按（与碎心箭同格、威力更低），它的"满层等待"占 `idle-free` 总量的大头（30.0 / 32.1）。这不是失误——**指标级 `R` 不可比，要判空转必须逐动作比**（汇总 JSON 的 `perAction` 就是为此留的）。`reference-102` 是 20/20 双 boss，死亡箭雨每份 12–34 发，这项在那边正常。
+- **动作行是逐动作独立重放的，不模拟复唱组共享**：世界里 `heartbreak-shot`（36975）与 `rain-of-death`（117）共用一组充能（`RecastGroup = 9`），而且碎心箭那一组每吃一次诗心就减 7 500 ms 复唱；参考侧各算各的、且只用静态 15 s。所以这一对（以及任何受 proc 加速的动作）的逐动作读数**不可跨侧比**，参考侧把它们记成偏高的满层等待。其余被跟踪动作各有自己的复唱组，逐动作可比。
+- `dot-uptime` 的分子是两条 DoT 在**任意 boss** 身上的并集覆盖，分子与分母都扣**不可选中**的并集（boss 不在时 DoT 也不可能跳）；**不能用被迫空转当排除集**——"boss 撤退、诗人在打 adds" 的那几十秒会被算成漏挂。adds 身上的 DoT 不算覆盖，多目标场次读数偏低。剩余缺口是真实损失：起手前 2 s、boss 回来后重新上 DoT 的 0–6 s、以及战斗中 `removedebuff` 把两条 DoT 一起清掉（debuff 清除机制）后 8–10 s 才补。
+- `dot-clip-per-min` 的"刷新"判据是帧上剩余抬升（同 [原则 3](#原则-3dot)）；参考侧的剩余只跟主目标，所以它是"主目标上的裁剪"。**末段的刷新也算**（DoT 段不夹到战斗结束，见上节）。
+- `dot-snapshot-net` 的倍率来自跳伤事件的 `multiplier`（同段恒定），所以它和世界侧是同类量；`drop` 的判定同 [原则 3](#原则-3dot)。
+- `burst-window-actions` 的窗边界已按 cast 的时钟平移（见上节 `burstLag`）；`burst-overlap-gcds` 在参考侧仍被掩码：20 s 的完整 buff 段在 2.49 s GCD 下能装 8 发，契约的 `expected=7` 与世界的 17.5 s 有效窗让"跨侧比"变成定义差而不是读数。
+- `abc-uptime` 在参考侧被掩码：用玩家自己的 GCD 间隔反推"有效复唱"是**自指**（稳定 3.4 s 一发的节奏也会读成 1.0，实测 46/46 落在 0.9794–1.0049、17 份 > 1）。控制台行仍打印这个值（诊断用），但它不进 `metrics` 的 measured。
+
+## 产物
+
+- 逐份：`<root>/<set>/kpi-<reportCode>-f<fightId>.json`（`BardKpiJson`，`schemaVersion = 2`，tag = `a5-<set>`）。只落 measured 的 parse。
+- 汇总：`--json`（默认 `artifacts/reports/kpi/reference-summary.json`，schema `brd-kpi-reference-summary`、version 1）。字段：`schema / version / formulaVersion / formulaHash / resolutionMs / sets[]`；每个集 `name / parses / considered / measured / missing / skipped[] / metrics[] / perAction[]`。`parses` 是序列总条数、`considered` 是 `--limit` 之后实际跑过的条数、`missing = parses − measured`（**含没跑的**，所以 `--require-full --limit=1` 不会假绿）、`skipped[]` 只列跑过且跳过的。`metrics[]` 按契约顺序，每行 `id / unit / direction / n / measured / untested / notApplicable / mean / min / max / median / p10 / p90`（`n` 只数 measured；`n = 0` 时统计量是 null；浮点按 6 位取整；`p10/p90` 用 nearest-rank）。`perAction[]` 先按指标顺序、再按动作键 ordinal，每行 `metric / action / unit / n / mean / min / max / median / p10 / p90`。
+- **`formulaHash`**：`sha256(formulaVersion + 每个指标的 "\n" + id + "|" + direction + "|" + unit)`（direction 取枚举名 `Higher`/`Lower`/`Report`，按报告顺序）的小写十六进制。它证明的是**行集一致**（同 id / direction / unit 三元组），**不证明算术同源**——算术同源由"两侧都调同一个 `BardKpiCalculator`"保证。同一批 parse 之间出现两个哈希 = 装配 bug，命令当场抛。
+- **证据（readings）只在内存里**：`BardReferenceKpiFacts.Readings` 逐条记录证据等级（哪个缓存、命中率、采信的诗人 actor、burstLag、DoT 覆盖 / 跳数 / 快照回落、不可选中窗），**不写进 JSON**；其中身份三项与 `droppedCasts` 同时打进控制台行 / stderr，A3 的"每个数可追到哪一场"靠 `report`+`f`+`cache`+`hitRate`+`bard` 这一行。
+- 退出码：任何集 `measured = 0` → 2；`--require-full` 且 `missing > 0` → 1；否则 0。
+- **base 集（`reference`，lindwurm）7/20**：13 条没有任何 `v2/**` 缓存（旧 v1 序列），其余 7 条（rank 1–6 与 18）都跑通了（rank 18 的诗人 actor 取自 `actors.json` 的 241）。命令如实报 `parses=20 measured=7 missing=13` 并逐条列原因，不把这 13 条算成 20。
+
+
 # 未测与近似（必须显式写出）
 
 | 项 | 状态 | 原因 |
@@ -155,20 +223,21 @@
 | `burst-overlap-gcds` 的 8 GCD 变体 | untested | 同上 |
 | `control-blocked-gcds` | untested | 需要反事实通道 |
 | `idle-aligned` 的无参考兜底 | untested（阈值） | 「到下一个爆发窗起点的等待」不在采样面里；A6 有参考集后改用 `R` |
-| `abc-uptime` 的参考侧 | approximate | 线上取世界的有效 GCD 复唱；参考侧在 A5 由重放的 GCD 间隔推，报告标注 |
-| 多目标轴的 DoT 刷新判定 | approximate | 帧行只带**当前目标**的两条 DoT 剩余，不带目标身份；换当前目标造成的剩余抬升会被当成刷新。v1 的 `eval kpi` 默认四场都是单目标；多目标轴（C 阶段）之前不拿它判红 |
-| 参考侧（FFLogs）读数 | 未接 | A5 用同一 `KpiInput` 形状重建；在它落地之前只报线上侧 |
+| `abc-uptime` 的参考侧 | untested（掩码） | 用玩家自己的 GCD 间隔反推有效复唱是自指（稳定 3.4 s 一发也读 1.0）；要重建得先有技能速度 / 加速模型（C 阶段）。线上侧不受影响 |
+| 多目标轴的 DoT 刷新判定 | approximate | 帧行只带**当前目标**的两条 DoT 剩余，不带目标身份；换当前目标造成的剩余抬升会被当成刷新。v1 的 `eval kpi` 默认四场都是单目标；多目标轴（C 阶段）之前不拿它判红。参考侧的帧只跟"施加次数最多的那个 boss"（主目标），见「参考侧输入（A5）」 |
+| 参考侧（FFLogs）读数 | 已接 | A5：v2 事件 + 重放铺同一 `KpiInput` 形状、调同一个计算器。参考侧拿不到的事实逐条掩码成 `untested`（见下节），不补 0 |
 
 **未测的写法**：`status = "untested"`，`value = null`，`detail` 写原因。**不许写 0**，也不许把近似值标成 measured。
 
 # JSON 形状
 
-`eval kpi --json=<path>` 落盘；同一份输入重复运行逐位相同（不含墙钟、路径、随机数）。
+`eval kpi --json=<path>` 落盘（参考侧是 `eval kpi-reference --json=<path>`，逐份报告同一形状）；同一份输入重复运行逐位相同（不含墙钟、路径、随机数）。
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "formulaVersion": "brd-kpi-v1",
+  "formulaHash": "f77bfe782670d859e4a4906837ab9c1a9f6a6ad03553c34e83aef921a53402fa",
   "tag": "a1",
   "episodes": [
     {
@@ -209,6 +278,7 @@
 ```
 
 - `metrics[]` 每项必须有 `id / status / value / unit / detail`；`value` 仅当 `status = "measured"` 时非 `null`，`detail` 写这个数的分子分母或未测 / 不适用原因。
+- `formulaHash` 只在顶层：`sha256(formulaVersion + 每个指标的 "\n" + id + "|" + direction + "|" + unit)`（按报告顺序）的小写十六进制；参考侧与线上侧必须相等（见「参考侧输入（A5）」）。
 - `perAction[]` 的 `metric` 指它在 `metrics` 里的父指标（`idle-free` / `idle-aligned` / `first-use-offset` / `resource-waste`）。
 - `windows[]` 只由爆发类指标产出；没有窗的场次是空数组，不是缺失。
 - 打印表只在**显示层**取整；JSON 保留全精度。
@@ -218,7 +288,7 @@
 1. **不进目标**：任何 KPI 值都不参与 `ObjectiveValue`、搜索、候选门或训练。KPI 只做门与审计。
 2. **未测不补零**：`untested` 的价值在于它说「这条现在不能判」；补 0 会让门静默放行。
 3. **同 seed 两次采样逐位相同**：世界无随机、采样无墙钟、帧按时间排序。
-4. **参考侧同一计算器**：A5 从 FFLogs v2 事件 + 重放重建同一个 `KpiInput`，调用同一个 `BardKpiCalculator`；参考侧的复唱/充能是重放近似，报告里标 `approximate`，不用线上值顶替。
+4. **参考侧同一计算器**：参考侧从 FFLogs v2 事件 + 重放重建同一个 `KpiInput`，调用同一个 `BardKpiCalculator`；参考侧的复唱/充能是重放近似，报告里标 `approximate`，不用线上值顶替。拿不到的事实掩码成 `untested`（见「参考侧输入（A5）」），不补 0。
 5. **门槛不在这里**：相对门槛 `R`（每副本、每指标、样本数、日期）由 A6 落 `artifacts/fflogs/reference*/thresholds-<version>.json` 并镜像进 `config/thresholds-<version>.json`；本文只定义指标与方向。
 6. **口径改动要升版本**：分母、窗口、加权方式任一项变化 = `brd-kpi-v2`，旧读数保留并标旧版本。
 
@@ -227,3 +297,7 @@
 - 不在 JSON 里存逐帧原始采样（帧是训练器内存里的采样环；报告只存聚合与逐窗/逐技能行）。
 - 不把 KPI 表做成第二条排序通道。
 - 不用「我们自己的世界」当参考侧：参考侧必须来自日志事件或重放。
+
+# v1 已知缺陷（待 `brd-kpi-v2`）
+
+- `refulgent-proc-waste` 的 `overwrote` 口径把"延迟消费"算成浪费（鹰眼 30 秒内打任何非辉煌箭 GCD 都记一次）。真日志上 top parse 因此被记 14–31 次，世界侧恒为 2（我们的策略总是立刻消费），两侧不可比。修法：`overwrote` 应改为"新 proc 落在旧 proc 还活着的时候"，需要帧面新增一条 `HawksEyeGrantedThisFrame` 或 proc 授予事件；`dropped` 保持现状。这条在下次公式版本（`brd-kpi-v2`）处理，A6 不出 `R`。

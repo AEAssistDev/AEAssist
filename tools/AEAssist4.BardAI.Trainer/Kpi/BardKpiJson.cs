@@ -5,13 +5,17 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// KPI 报告的确定性 JSON（契约 <c>docs/contracts/brd-kpi-v1.md</c> §JSON 形状）：
-/// <c>{ schemaVersion: 1, formulaVersion: "brd-kpi-v1", tag, episodes: [...] }</c>，字段名 camelCase。
+/// <c>{ schemaVersion: 2, formulaVersion: "brd-kpi-v1", formulaHash, tag, episodes: [...] }</c>，字段名 camelCase。
 /// 不含墙钟、路径、随机数或 GUID；同一份报告列表重复调用逐位相同。
 /// 字段以契约示例为骨架：窗口行额外带 <c>opening</c>（开场豁免的可追溯性），
 /// 未测清单额外列"没有独立指标行"的变体 / 兜底原因。显示层的取整不写进 JSON。
+/// <c>schemaVersion = 2</c> 起顶层带 <c>formulaHash</c>（A5 起参考侧与线上侧比对的就是它）。
 /// </summary>
 public static class BardKpiJson
 {
+    /// <summary>落盘 schema 版本；加 <c>formulaHash</c> 时从 1 升到 2。</summary>
+    public const int SchemaVersion = 2;
+
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
@@ -22,22 +26,31 @@ public static class BardKpiJson
     /// <summary>
     /// 把一组报告写成契约 JSON 文本。场景顺序 = <paramref name="reports"/> 的顺序（不排序）；
     /// <paramref name="tag"/> 只原样写进顶层 <c>tag</c> 字段。
+    /// 顶层 <c>formulaHash</c> 只能有一份：同一批报告里出现两个不同的哈希 = 装配 bug，当场抛。
     /// </summary>
     public static string Build(IReadOnlyList<BardKpiReport> reports, string tag)
     {
         ArgumentNullException.ThrowIfNull(reports);
         var episodes = new EpisodeDto[reports.Count];
+        var formulaHash = string.Empty;
         for (var index = 0; index < reports.Count; index++)
         {
             if (reports[index] is null)
                 throw new ArgumentException("KPI report list contains a null report.", nameof(reports));
             reports[index].Validate();
+            if (index == 0)
+                formulaHash = reports[index].FormulaHash;
+            else if (!string.Equals(formulaHash, reports[index].FormulaHash, StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    "KPI reports in one document carry different formula hashes (assembly bug).");
             episodes[index] = EpisodeDto.From(reports[index]);
         }
+
         var root = new RootDto
         {
-            SchemaVersion = 1,
+            SchemaVersion = SchemaVersion,
             FormulaVersion = BardKpiCalculator.FormulaVersion,
+            FormulaHash = formulaHash,
             Tag = tag ?? string.Empty,
             Episodes = episodes,
         };
@@ -67,6 +80,9 @@ public static class BardKpiJson
         public int SchemaVersion { get; init; }
 
         public string FormulaVersion { get; init; } = string.Empty;
+
+        // 公式面哈希：两侧必须相等；掩码不改变 id/direction/unit 三元组，所以它是一次真实比对。
+        public string FormulaHash { get; init; } = string.Empty;
 
         public string Tag { get; init; } = string.Empty;
 

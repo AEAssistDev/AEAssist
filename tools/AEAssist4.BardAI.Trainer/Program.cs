@@ -44,6 +44,21 @@ internal static class Program
             return 2;
         }
 
+        // 参考侧 KPI 只读 v2 事件缓存，不建世界、不碰机制 profile：在 `TrainingWorld.Configure`
+        // 之前分发，免得被研究口径门拦住（它的输入里没有任何世界读数）。
+        if (mode == "eval" && args.Length > 1 && args[1].Equals("kpi-reference", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                return ReferenceKpiCommand.Run(options);
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
+            {
+                Console.Error.WriteLine(exception.Message);
+                return 2;
+            }
+        }
+
         // 机制 profile 是**训练口径的一部分**：研究 profile 只有显式 --allow-research 才放行，
         // 哈希与技能表对不上时连研究模式也不放行（见 `docs/contracts/mechanics.md`）。
         // 读不到 profile（源码树不在）也走同一个出口，不把栈打给用户。
@@ -135,6 +150,15 @@ internal static class Program
                        --json writes the deterministic brd-kpi-v1 contract JSON; --tag labels a
                        baseline round. Rejects --rotation=handwritten (no KPI observation) and
                        --fail-below (KPI gating arrives in A7).
+              eval kpi-reference [--sets=reference,reference-101,reference-102] [--out=artifacts/fflogs]
+                       [--json=artifacts/reports/kpi/reference-summary.json] [--limit=N] [--require-full]
+                       Reference side of the same five-principles KPI: FFLogs v2 events + a frame replay
+                       feed the SAME BardKpiCalculator and BardKpiInput shape (no world, no sampler).
+                       Each measured parse writes <out>/<set>/kpi-<code>-f<fight>.json; the summary
+                       JSON carries per-metric n/mean/range for A6. Params without the facts the logs
+                       cannot carry (hostile count, snapshot multipliers, gauges) are masked as untested
+                       with a fixed reason, never filled with 0. Skipped parses are listed per rank.
+                       Exit: 0 ok / 1 missing with --require-full / 2 a set measured nothing.
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                        [--trace-jsonl=path] [--bootstrap] [--against=path] [--episode-ms=...]
                        [--opener=...] [--runway=...] [--weights=path]

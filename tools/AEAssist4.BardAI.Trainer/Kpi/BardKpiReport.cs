@@ -40,6 +40,13 @@ public sealed class BardKpiReport
     /// <summary>公式版本；每个数字都能追到这一版公式。</summary>
     public string FormulaVersion { get; init; } = BardKpiCalculator.FormulaVersion;
 
+    /// <summary>
+    /// 公式面哈希：<c>sha256(FormulaVersion + 每个指标的 "\n" + id + "|" + direction + "|" + unit)</c>（按报告顺序）的小写十六进制。
+    /// 参考侧把某条指标掩码成 untested 不会改变这三个字段，所以两侧哈希相等是一次**真实比对**：
+    /// 它证明两份报告用的是同一批指标、同一方向、同一单位。
+    /// </summary>
+    public string FormulaHash { get; init; } = string.Empty;
+
     /// <summary>指标行（按契约顺序；未测 / 不适用也在里面，Value 为 null）。</summary>
     public IReadOnlyList<BardKpiMetric> Metrics { get; init; } = [];
 
@@ -74,6 +81,8 @@ public sealed class BardKpiReport
     /// </summary>
     internal void Validate()
     {
+        if (string.IsNullOrEmpty(FormulaHash))
+            throw new InvalidOperationException("KPI report carries no formula hash.");
         for (var index = 0; index < Metrics.Count; index++)
         {
             var metric = Metrics[index];

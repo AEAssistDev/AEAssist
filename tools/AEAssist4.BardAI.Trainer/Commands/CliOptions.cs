@@ -32,6 +32,17 @@ internal sealed class CliOptions
     /// <summary>`eval kpi --tag=name`：写进 JSON 顶层 <c>tag</c> 的基线轮次标签（默认空串）。</summary>
     public string? Tag { get; private set; }
 
+    /// <summary>`eval kpi-reference --sets=a,b,c`：要跑的参考集（默认三个）。顺序 = 报告顺序。</summary>
+    public IReadOnlyList<string> Sets { get; private set; } = DefaultReferenceSets;
+
+    /// <summary>`eval kpi-reference --limit=N`：每个集只算前 N 条（0 = 全部；调试用）。</summary>
+    public int Limit { get; private set; }
+
+    /// <summary>`eval kpi-reference --require-full`：有被跳过的 parse 时退出码 1（默认只报不判）。</summary>
+    public bool RequireFull { get; private set; }
+
+    private static readonly string[] DefaultReferenceSets = ["reference", "reference-101", "reference-102"];
+
     /// <summary>
     /// `--proc-script`：运气脚本的来源。`fflogs-benchmark` 收 `derived`（默认，逐 parse 从记录推）/ `off` /
     /// 显式 JSON 路径；`eval` 只收路径或 `off`（没有记录序列可推）。见 `ProcScriptDeriver`。
@@ -251,6 +262,10 @@ internal sealed class CliOptions
                 // eval kpi：契约 JSON 路径 + 基线轮次标签（只被 KpiCommand 消费）。
                 case "json": options.JsonPath = CliOptionParsing.Require(key, value); break;
                 case "tag": options.Tag = CliOptionParsing.Require(key, value); break;
+                // eval kpi-reference：参考集列表 / 每集条数上限 / 缺失即判红。
+                case "sets": options.Sets = CliOptionParsing.ParseSetList(CliOptionParsing.Require(key, value)); break;
+                case "limit": options.Limit = CliOptionParsing.ParseInt(key, value); break;
+                case "require-full": options.RequireFull = true; break;
                 case "in": options.InputPath = CliOptionParsing.Require(key, value); break;
                 case "axis": options.AxisName = CliOptionParsing.Require(key, value); break;
                 case "windows": options.DotTimingWindows = CliOptionParsing.ParseInt(key, value); break;
@@ -386,6 +401,8 @@ internal sealed class CliOptions
             throw new ArgumentException("--death-ms must be positive.");
         if (options.OgcdLossTargets is not (1 or 2))
             throw new ArgumentException("--targets must be 1 or 2.");
+        if (options.Limit < 0)
+            throw new ArgumentException("--limit must not be negative (0 = all).");
 
         // 时间轴在最后统一解析：`--episode-ms` 没给时按它推一个够用的长度（否则十分钟的战斗
         // 只跑前 120 秒，"窗口一个都没走到"而读数看着正常）。boss 轴是 `Schedules/*.json`

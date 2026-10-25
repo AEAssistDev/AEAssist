@@ -401,8 +401,9 @@ public class BardKpiCalculatorTests
             [Calculate(Input(Samples(frames), durationMs: 2_000, trace: trace))], "a1");
 
         Assert.Equal(first, second);
-        Assert.Contains("\"schemaVersion\": 1", first);
+        Assert.Contains("\"schemaVersion\": 2", first);
         Assert.Contains("\"formulaVersion\": \"brd-kpi-v1\"", first);
+        Assert.Contains("\"formulaHash\": ", first);
     }
 
     [Fact]
@@ -423,8 +424,9 @@ public class BardKpiCalculatorTests
 
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             var root = document.RootElement;
-            Assert.Equal(1, root.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(2, root.GetProperty("schemaVersion").GetInt32());
             Assert.Equal("brd-kpi-v1", root.GetProperty("formulaVersion").GetString());
+            Assert.Equal(64, root.GetProperty("formulaHash").GetString()!.Length);
 
             var metrics = root.GetProperty("episodes")[0].GetProperty("metrics");
             var foundDotUptime = false;
@@ -684,6 +686,51 @@ public class BardKpiCalculatorTests
         Assert.Throws<ArgumentException>(() => EvalCommand.ResolveSuite(options, "bogus"));
     }
 
+    [Fact]
+    public void AnUnmeasuredIdThatIsNotAMetricThrows()
+    {
+        // 掩码表里拼错一个 id 必须当场抛：静默丢掉一条掩码 = 那条指标悄悄回到 measured。
+        var frames = FrameRun(10);
+        var masked = Input(
+            Samples(frames),
+            durationMs: 1_000,
+            unmeasured: new SortedDictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["party-align-shaer"] = "typo",
+            });
+
+        var exception = Assert.Throws<ArgumentException>(() => BardKpiCalculator.Calculate(masked));
+        Assert.Contains("party-align-shaer", exception.Message);
+    }
+
+    [Fact]
+    public void AnUnmeasuredMetricBecomesUntestedAndDropsItsPerActionRows()
+    {
+        // 掩码机制本身：原地换成 untested（direction / unit 位置不变）、逐动作行丢掉、
+        // 原因进未测清单，报告仍能通过 Validate（value 非 null ⇔ measured）。
+        var frames = FrameRun(20);
+        var masked = Input(
+            Samples(frames),
+            durationMs: 2_000,
+            unmeasured: new SortedDictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["idle-free"] = "no idle surface in this source",
+            },
+            approximateNotes: ["input note"]);
+
+        var report = BardKpiCalculator.Calculate(masked);
+        var idle = report.Metric("idle-free")!.Value;
+        Assert.Equal(BardKpiStatus.Untested, idle.Status);
+        Assert.Null(idle.Value);
+        Assert.Equal("no idle surface in this source", idle.Detail);
+        Assert.Equal(BardKpiDirection.Lower, idle.Direction);   // 方向不变：公式面哈希才没变
+        Assert.Equal("casts", idle.Unit);
+        Assert.DoesNotContain(report.PerAction, row => row.Metric == "idle-free");
+        Assert.Contains("no idle surface in this source", report.UntestedReasons);
+        Assert.Contains("input note", report.Approximate);
+        report.Validate();
+    }
+
     // ── 合成输入 ────────────────────────────────────────────────────────────
 
     private static BardKpiReport Calculate(BardKpiInput input) => BardKpiCalculator.Calculate(input);
@@ -698,7 +745,9 @@ public class BardKpiCalculatorTests
         long wastedBurstMs = 0,
         int controlViolations = 0,
         IReadOnlyList<EpisodeTrace>? trace = null,
-        ulong blockedActions = 0) => new()
+        ulong blockedActions = 0,
+        IReadOnlyDictionary<string, string>? unmeasured = null,
+        IReadOnlyList<string>? approximateNotes = null) => new()
     {
         Scenario = "free",
         Schedule = "free (no windows)",
@@ -713,6 +762,8 @@ public class BardKpiCalculatorTests
         Trace = trace ?? [],
         Samples = samples,
         BlockedActions = blockedActions,
+        Unmeasured = unmeasured ?? new SortedDictionary<string, string>(StringComparer.Ordinal),
+        ApproximateNotes = approximateNotes ?? [],
     };
 
     private static BardKpiSamples Samples(

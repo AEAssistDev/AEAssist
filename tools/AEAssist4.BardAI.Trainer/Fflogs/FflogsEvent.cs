@@ -101,6 +101,14 @@ public sealed record FflogsEvent
     [JsonPropertyName("auras")]
     public List<FflogsAura>? Auras { get; init; }
 
+    /// <summary>
+    /// `targetabilityupdate` 的可选中标志（0 / 1；其他类型没有这个键）。
+    /// 参考侧 KPI 用它算"没有任何 boss 可选中"的区间——不读 <see cref="Extra"/> 是因为
+    /// 这是唯一一条需要逐事件判真假的可选字段，藏在扩展字段里会让调用点散开。
+    /// </summary>
+    [JsonPropertyName("targetable")]
+    public long? Targetable { get; init; }
+
     /// <summary>没被建模的字段。留着是为了让"多了一个键"不变成解码失败。</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; init; }

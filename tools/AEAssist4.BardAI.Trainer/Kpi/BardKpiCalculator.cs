@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -28,7 +31,7 @@ public static class BardKpiCalculator
         "no reference set (A6); wait-to-next-burst-window fallback not implemented";
 
     internal const string AbcUptimeApproximation =
-        "abc-uptime uses the world's effective GCD recast; the reference side will infer recast from replayed GCD intervals";
+        "abc-uptime uses the world's effective GCD recast; the reference side derives it from the replayed GCD intervals";
 
     // 每个爆发窗期望的 GCD 数（契约 v1 恒 7；8 GCD 的军神变体未测）。
     internal const int ExpectedGcdsPerBurstWindow = 7;
@@ -174,6 +177,17 @@ public static class BardKpiCalculator
 
         internal BardKpiReport Build()
         {
+            // 输入面自带的两条清单在这里合并（**只有这一处**，四个子计算器各写一份就必然漂）：
+            //   1. 掩码：把该指标原地换成 untested（direction / unit 不动）、丢掉它的逐动作行；
+            //   2. 近似：计算器自己的笔记在前，输入自带的追加在后（去重、保序）。
+            ApplyUnmeasured();
+            for (var index = 0; index < Input.ApproximateNotes.Count; index++)
+                AddApproximate(Input.ApproximateNotes[index]);
+            for (var index = 0; index < Input.UntestedNotes.Count; index++)
+                AddUntestedReason(Input.UntestedNotes[index]);
+
+            var metrics = Metrics.ToArray();
+            var perAction = PerAction.ToArray();
             var report = new BardKpiReport
             {
                 Scenario = Input.Scenario,
@@ -187,14 +201,80 @@ public static class BardKpiCalculator
                 GapCount = Input.Samples.GapCount,
                 MaxGapMs = Input.Samples.MaxGapMs,
                 FormulaVersion = FormulaVersion,
-                Metrics = Metrics.ToArray(),
-                PerAction = PerAction.ToArray(),
+                FormulaHash = ComputeFormulaHash(metrics),
+                Metrics = metrics,
+                PerAction = perAction,
                 Windows = Windows.ToArray(),
                 Approximate = Approximate.ToArray(),
                 UntestedReasons = _untestedReasons.ToArray(),
             };
             report.Validate();
             return report;
+        }
+
+        // 掩码：id 必须真的在报告里（拼错当场抛，不能静默丢掉一条掩码）。
+        // 位置不变、direction / unit 不变——这样两侧的 formulaHash 仍然相等。
+        private void ApplyUnmeasured()
+        {
+            var unmeasured = Input.Unmeasured;
+            if (unmeasured.Count == 0)
+                return;
+
+            foreach (var pair in unmeasured)
+            {
+                if (!ContainsMetric(pair.Key))
+                {
+                    throw new ArgumentException(
+                        $"Unmeasured id '{pair.Key}' is not a metric of this report.", nameof(Input.Unmeasured));
+                }
+            }
+
+            for (var index = 0; index < Metrics.Count; index++)
+            {
+                var metric = Metrics[index];
+                if (!unmeasured.TryGetValue(metric.Id, out var reason))
+                    continue;
+                Metrics[index] = BardKpiMetric.Untested(metric.Id, metric.Direction, metric.Unit, reason);
+                AddUntestedReason(reason);
+            }
+
+            // 逐动作行全部丢掉：掩码之后这些行没有父指标，留着会让 perAction 指向一条不存在的读数。
+            for (var index = PerAction.Count - 1; index >= 0; index--)
+            {
+                if (unmeasured.ContainsKey(PerAction[index].Metric))
+                    PerAction.RemoveAt(index);
+            }
+        }
+
+        private bool ContainsMetric(string id)
+        {
+            for (var index = 0; index < Metrics.Count; index++)
+            {
+                if (string.Equals(Metrics[index].Id, id, StringComparison.Ordinal))
+                    return true;
+            }
+
+            return false;
+        }
+
+        // 公式面哈希：用**报告自己的指标行**（不是常量表），所以掩码不会改变它，
+        // 而"两侧指标集合漂了"会立刻表现为两个不同的哈希。
+        private static string ComputeFormulaHash(IReadOnlyList<BardKpiMetric> metrics)
+        {
+            var text = new StringBuilder(FormulaVersion.Length + (metrics.Count * 32));
+            text.Append(FormulaVersion);
+            for (var index = 0; index < metrics.Count; index++)
+            {
+                text.Append('\n')
+                    .Append(metrics[index].Id)
+                    .Append('|')
+                    .Append(metrics[index].Direction.ToString())
+                    .Append('|')
+                    .Append(metrics[index].Unit);
+            }
+
+            var digest = SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));
+            return Convert.ToHexStringLower(digest);
         }
     }
 }

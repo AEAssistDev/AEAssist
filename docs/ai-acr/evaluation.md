@@ -59,6 +59,7 @@
 | 判定 | 空转类（越小越好）：`our ≤ R` 通过；对齐类（越大越好）：`our ≥ R` 通过 |
 | 单侧 | 只判「不劣于均值」，不判「好多少」；比均值更好不额外加分 |
 | 样本下限 | `n ≥ 10` 才出相对门槛；`n < 10` 的副本只报绝对值，不判红 |
+| 判定粒度 | 空转类按**动作**比（指标级读数被「本场不该按的技能」占住，见下节）；其余按指标比 |
 | 适用面 | 只对**真实副本轴**（来自 FFLogs 的场景）生效；`free` / `burst-locked` / `dot-locked` / `banned` 是合成场景，没有参考集，一律只用绝对门槛或只报读数 |
 | 侧向一致性 | 参考侧与线上侧用**同一个公式**算（见下），所以近似误差同向，比值可比 |
 | 更新时机 | 每次拉新一批 parse 就重算 `R`；`R` 落盘成 JSON，带副本 id、样本数、日期与公式版本 |
@@ -66,14 +67,15 @@
 参考侧怎么算（与线上同一份实现）：
 
 ```
-active      = 战斗时长 − 停手（不可选中 + 锁行动）
-maxCasts    = floor(active / 有效复唱) + 初始层数
-idleCasts   = maxCasts − 实际施放数
+active      = 战斗时长 − 停手（世界记「不可选中 + 锁行动」；参考侧只看得见「不可选中 ∧ 诗人零 GCD」）
+idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // 逐动作，两侧同一公式
 ```
+
+参考侧的充能与复唱是重放近似（静态复唱表 + 施法序列），报告标 `approximate`；世界侧读实时充能。
 
 两点必须写清：
 
-1. **被诗心加速的技能，绝对值没有意义，比值有意义**。碎心箭那一组每吃一次贤者的诗心就减 7 500 ms，静态表算出的 `maxCasts` 会把两侧一起算小；因为两侧用同一公式，`idleCasts / maxCasts` 的**相对高低仍然可比**。报告里要标注「该技能受 proc 加速，只看相对值」。
+1. **被诗心加速的技能，两侧的输入不一样，逐动作不可跨侧比**。碎心箭那一组每吃一次贤者的诗心就减 7 500 ms：世界侧用实时充能（复唱真的变短），参考侧只有静态 15 s 表。所以世界侧读得出「该按而没按」，参考侧会把一部分「按不出来」记成满层等待——碎心箭 / 死亡箭雨这一对**只作参考**，A6 判空转时用其余动作的 `perAction`。
 2. **停手必须扣**。两侧都扣 `active`；不扣的话「被机制按住」会被算成空转，而机制时长与队伍水平无关，会污染比较。
 
 ## 原则 2 的门槛为什么从 `< 1` 改成相对值
@@ -111,7 +113,7 @@ idleCasts   = maxCasts − 实际施放数
 
 # 与 xivanalysis 的口径差异（必须记录，别改回去）
 
-1. **GCD 覆盖率的分母不是「总时长」**。xivanalysis 的诗人版 `AlwaysBeCasting` 把军神与军神之 Muse 期间整段排除——因为那段时间的 GCD 速度不可合成。本仓的主口径不整段扣：逐帧积**世界的有效 GCD 复唱**（`Σ activeDt / gcdRecastMs`，见 `brd-kpi-v1.md`），速度变化直接进分母，歌段里的 GCD 也照常进分子；读数可以超过 1，超过是口径或执行的信号，不夹到 100 %。参考侧（A5）用重放的 GCD 间隔推有效复唱，报告标注近似。
+1. **GCD 覆盖率的分母不是「总时长」**。xivanalysis 的诗人版 `AlwaysBeCasting` 把军神与军神之 Muse 期间整段排除——因为那段时间的 GCD 速度不可合成。本仓的主口径不整段扣：逐帧积**世界的有效 GCD 复唱**（`Σ activeDt / gcdRecastMs`，见 `brd-kpi-v1.md`），速度变化直接进分母，歌段里的 GCD 也照常进分子；读数可以超过 1，超过是口径或执行的信号，不夹到 100 %。参考侧逐帧取「跨越该帧的那一对相邻 GCD 的间隔」当有效复唱（范围外回落到本场中位数），报告标注近似。
 2. **DoT 分档从宽**。见上节：10 s/分才提示。本仓不把「每 120 秒裁 15 秒」当缺陷。
 3. **xivanalysis 的爆发窗不检查完美音调**。它的 oGCD 期望只有九天连箭（≥ 1）与侧风诱导箭（1），完美音调只出现在 `Repertoire.tsx` 的量谱里、没有判定。所以「完美音调该在什么时机打」没有外部裁定可抄；本仓的 `PitchPerfectDue` 是候选资格门，不要因为「外部没提」就去掉它（去掉它的读数见 [negative-results.md](negative-results.md) §10）。
 4. **两处豁免必须照抄**。开场：`window.start − 60 000 ≤ 战斗开始` 的窗把绝峰箭/爆破箭的期望减 1（初窗没有灵魂之声可花）；收尾：`isRushedEndOfPullWindow` 的窗把伶牙俐齿、纷乱箭、九天/侧风、返场/共鸣的期望整体下调。漏掉这两条，开场窗与收尾窗会被判成缺陷。
@@ -123,18 +125,25 @@ idleCasts   = maxCasts − 实际施放数
 
 | 指标 | 现状 | 缺口 |
 |---|---|---|
-| `dot-uptime`、`control-violations`、`wasted-burst-ms` | **已能测** | — |
-| `abc-uptime` | **已能测**（逐帧积世界有效 GCD 复唱） | 读数可超过 1；参考侧在 A5 用重放间隔推复唱 |
-| `idle-free` / `idle-aligned` | **已能测**（满层等待 ÷ 世界有效复唱） | `idle-aligned` 的无参考兜底门槛未实现，等 A6 的 `R` |
+| `dot-uptime` | **已能测**（两侧；世界 ledger / 参考侧 boss 覆盖并集） | 参考侧分子分母都扣「没有任何 boss 可选中」的并集（不是被迫空转：那段时间诗人在打 adds）；剩余缺口是起手、boss 回来后补 DoT、debuff 清除机制 |
+| `control-violations`、`wasted-burst-ms` | **已能测**（线上侧） | 参考侧掩码：日志没有合成免疫窗 / 外部控制面 |
+| `abc-uptime` | **已能测**（线上侧，逐帧积世界有效 GCD 复唱） | 读数可超过 1；参考侧掩码：日志不带宽度的有效 GCD 复唱，用玩家自己的间隔反推是自指（稳定 3.4 s 一发也读 1.0），要重建得先有技能速度模型 |
+| `idle-free` / `idle-aligned` | **已能测**（满层等待 ÷ 有效复唱） | `idle-aligned` 的无参考兜底门槛未实现，等 A6 的 `R`；`idle-free` 在参考侧被「本场不该按的技能」占住，必须**逐动作**比 |
 | `empyreal-drift`、`first-use-offset` | **已能测**（诊断线，不单独判红） | 上限沿用 xivanalysis 的通用分档 |
-| `burst-overlap-gcds`、`burst-window-actions` | **已能测**（三 buff 交叠窗 + 逐动作期望） | 8 GCD 的军神变体未测（Army's Muse 状态不在采样面） |
-| `party-align-share`、`own-buff-align-share` | **已能测**（威力加权） | 参考侧未接（A5） |
-| `dot-clip-per-min`、`dot-snapshot-net` | **已能测**（按 DoT 剩余抬升判刷新） | 参考侧未接（A5） |
-| `refulgent-proc-waste`、`aoe-choice`、`resource-waste` | **已能测** | — |
-| `muse-gcds`、`control-blocked-gcds` | **不能测** | 前者缺 Army's Muse 状态；后者要反事实通道 |
+| `burst-window-actions` | **已能测**（两侧；三 buff 交叠窗 + 逐动作期望） | 8 GCD 的军神变体未测（Army's Muse 状态不在采样面）；参考侧的窗边界已按 cast 的时钟平移（`burstLag`） |
+| `burst-overlap-gcds` | **已能测**（线上侧） | 参考侧掩码：20 s 完整 buff 段在 2.49 s GCD 下能装 8 发，契约 `expected=7` 且 8 发变体未测，跨侧比是定义差 |
+| `party-align-share` | **已能测**（线上侧，威力加权） | 参考侧掩码：世界的队友支援窗是合成相位，日志里是真实团辅 |
+| `own-buff-align-share` | **已能测**（两侧；威力加权） | — |
+| `dot-clip-per-min` | **已能测**（两侧；按 DoT 剩余抬升判刷新） | 参考侧只跟主目标（多目标场次的当前目标不可知） |
+| `dot-snapshot-net` | **已能测**（两侧） | 参考侧的倍率取自 DoT 跳伤事件的 `multiplier`（同段恒定），与世界的快照倍率同类量 |
+| `refulgent-proc-waste` | **已能测**（线上侧） | 参考侧掩码：v1 的 `overwrote` 把「延迟消费」算成浪费（鹰眼 30 秒内打任何非辉煌箭 GCD 都记一次），真日志上被记 14–31 次、世界侧恒为 2，两侧不可比；修法见 `brd-kpi-v1.md` 的「v1 已知缺陷」 |
+| `aoe-choice`、`resource-waste` | **已能测**（线上侧） | 参考侧掩码：v2 没有目标数 / 量谱字段（`data1..4`）还没解码，cast 时刻的灵魂之声与诗心读不到 |
+| `muse-gcds`、`control-blocked-gcds` | **不能测** | 前者缺 Army's Muse 状态（日志里有 1932，世界侧读不到）；后者要反事实通道 |
 
-`eval kpi` 的读数落在 [readings.md](readings.md) 的 KPI 基线一节。**相对门槛还没有**：A6 用 FFLogs 同副本前 20 的均值 `R` 判「不劣于均值」，在此之前这些数只做审计，不许写进验收结论。
+`eval kpi` 的读数落在 [readings.md](readings.md) 的 KPI 基线一节，参考侧落在同一篇的「KPI 参考侧基线（A5）」一节（三个集：`reference-101` / `reference-102` 各 20/20，`reference` 7/20）。**相对门槛还没有**：A6 用 FFLogs 同副本前 20 的均值 `R` 判「不劣于均值」，在此之前这些数只做审计，不许写进验收结论。
 空转类指标会跳过**本场被控制关掉 / 禁用的动作**（`BlockedActions`）：玩家按不出来的技能不算「本来可以按却没按」，否则 `banned` / `burst-locked` 这类场景会把控制记成操作失误。
+
+**相对门槛按动作比，不只按指标**：`idle-free` 的指标级读数在真副本上被「本场不该按的技能」占住（单体 parse 里的死亡箭雨满层等待），所以 `eval kpi-reference` 的汇总 JSON 带 `perAction`（逐指标 × 逐动作的 n / 均值 / 范围）。A6 判空转时用动作级的 `R`；`first-use-offset` / `dot-clip-per-min` 也按动作读。
 
 # 三个必须先钉住的口径
 

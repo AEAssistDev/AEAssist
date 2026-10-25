@@ -30,8 +30,14 @@ public sealed class BardKpiInput
     /// <summary>GCD 成功提交数（abc-uptime 的分子）。</summary>
     public required int GcdSubmissions { get; init; }
 
-    /// <summary>世界 DoT ledger 的覆盖率（0..1，按理论满跳数折算）。</summary>
+    /// <summary>DoT 覆盖率（0..1，按理论满跳数折算）；来源见 <see cref="DotUptimeSource"/>。</summary>
     public required double DotUptime { get; init; }
+
+    /// <summary>
+    /// DoT 覆盖率这条读数的来源（写进报告的 <c>detail</c>）。世界侧是 episode 的 DoT ledger；
+    /// 参考侧是"boss 可选中的时间上的跳伤区间覆盖"。默认值就是世界侧，读数不变。
+    /// </summary>
+    public string DotUptimeSource { get; init; } = "world DoT ledger";
 
     /// <summary>爆发 buff 落在免疫窗里的毫秒数。</summary>
     public required long WastedBurstMs { get; init; }
@@ -50,6 +56,23 @@ public sealed class BardKpiInput
     /// 空转类指标必须跳过它们：玩家按不出来的技能不算"本来可以按"。
     /// </summary>
     public ulong BlockedActions { get; init; }
+
+    /// <summary>
+    /// 本输入算不了的指标：id → 原因。参考侧用它声明"这类事实日志里没有"，
+    /// 计算器把该指标换成 <see cref="BardKpiStatus.Untested"/> 并丢掉它的逐动作行——**不补 0**。
+    /// 顺序无关（按 id 查表）；出现报告里没有的 id 时 <see cref="BardKpiCalculator"/> 当场抛。
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Unmeasured { get; init; } =
+        new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>本输入自带的近似说明（与计算器自己产的近似清单合并、去重、保序）。</summary>
+    public IReadOnlyList<string> ApproximateNotes { get; init; } = [];
+
+    /// <summary>
+    /// 本输入自带的未测说明：**不进指标行**，只追加到报告的未测清单。
+    /// 用于"这一条本来两侧都未测，但参考侧还知道一个世界侧读不到的事"（例如 Army's Muse 在日志里存在）。
+    /// </summary>
+    public IReadOnlyList<string> UntestedNotes { get; init; } = [];
 
     /// <summary>
     /// 从一场 episode 结果装配输入。没有 KPI 采样（手写 / 重放臂，或没开 <c>CollectKpi</c>）时

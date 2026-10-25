@@ -24,7 +24,7 @@ internal static class BardKpiDotCalculator
             BardKpiDirection.Higher,
             input.DotUptime,
             "ratio",
-            "world DoT ledger"));
+            input.DotUptimeSource));
         ReportRefreshes(input, draft);
     }
 

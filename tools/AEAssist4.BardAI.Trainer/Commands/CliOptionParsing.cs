@@ -104,6 +104,22 @@ internal static class CliOptionParsing
         return bosses;
     }
 
+    // `--sets`：逗号分隔的参考集名（目录名）。去重但保留命令行顺序；空表当场抛——
+    // 空集列表会一条都不跑却"退出码 0"，那是最糟的假绿。
+    internal static IReadOnlyList<string> ParseSetList(string text)
+    {
+        var sets = new List<string>();
+        foreach (var name in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!sets.Contains(name, StringComparer.Ordinal))
+                sets.Add(name);
+        }
+
+        if (sets.Count == 0)
+            throw new ArgumentException("--sets needs at least one reference set name.");
+        return sets;
+    }
+
     internal static int ParseInt(string key, string? value) =>
         int.TryParse(Require(key, value), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
             ? parsed

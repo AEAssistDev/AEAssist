@@ -42,4 +42,16 @@ public static class FflogsEventType
 
     /// <summary>量谱变化（`gaugeID` + `data1..4`）：诗心的希望所在，形状待实测。</summary>
     public const string GaugeUpdate = "gaugeupdate";
+
+    /// <summary>目标可选中状态变化（带 `targetable`：0 / 1）；参考侧 KPI 的停手判据用它。</summary>
+    public const string TargetabilityUpdate = "targetabilityupdate";
+
+    /// <summary>目标身上的 debuff 被施加（参考侧两条 DoT 的区间起点）。</summary>
+    public const string ApplyDebuff = "applydebuff";
+
+    /// <summary>目标身上的 debuff 被刷新（区间继续，旧段在此关闭）。</summary>
+    public const string RefreshDebuff = "refreshdebuff";
+
+    /// <summary>目标身上的 debuff 被移除（区间提前收口；没有它时按 `duration` 到期）。</summary>
+    public const string RemoveDebuff = "removedebuff";
 }
