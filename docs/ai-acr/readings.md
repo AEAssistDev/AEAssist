@@ -185,6 +185,10 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow
 `a1.json` 是 **schema 1（A5 之前）**：没有 `formulaHash`，也没有参考侧字段；读数本身与 A5 之后的同口径。
 JSON 与逐场明细是本地证据（`artifacts/` gitignored），下表取同一份读数。`n/a` = 该场没有可判实例（例如关爆发时没有交叠窗）。
 
+> **下表是 A4 之后、B3 之前的读数（旧口径）**。B3 改了诗心判定与 rollout，世界侧 KPI 现值已经不同（例如 free 的
+> `abc-uptime` 101.2 %、`idle-free` 1.297、`idle-aligned` 1.54、`party-align` 65.7 %、`dot-clip/min` 104.56、`refulgent-waste` 4）；
+> 重跑 `eval kpi --allow-research --suite=selection --tag=a4b` 即得。旧值保留只为对照 A4 的口径变化，**不要当当前读数**。
+
 | 场景 | abc-uptime | idle-free | idle-aligned | burst-overlap-gcds | burst-window-actions | party-align | own-buff-align | dot-uptime | dot-clip/min | dot-snapshot-net | refulgent-waste | aoe-choice | resource-waste |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `free` | 100.8 % | 1.245 | 1.499 | 7（2 窗） | 2 | 82.8 % | 82.8 % | 100.0 % | 54.0 | 405.1 | 2 | 0 | 2 |

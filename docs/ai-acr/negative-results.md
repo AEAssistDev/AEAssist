@@ -1,4 +1,4 @@
-﻿> 回答什么问题 / 读者 / 不回答什么：回答哪些方向试过、读数是多少、为什么不再试；读者是准备提新方案或调参的人；不回答现行实现（见 [decision-path.md](decision-path.md)）与当前读数（见 [readings.md](readings.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答哪些方向试过、读数是多少、为什么不再试；读者是准备提新方案或调参的人；不回答现行实现（见 [decision-path.md](decision-path.md)）与当前读数（见 [readings.md](readings.md)）。
 
 > 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
@@ -126,6 +126,6 @@
 - **假设**：把 FFLogs 的动作序列强制重放进模拟世界，cast 能按 ±100 ms 对齐到 ≥99%，DoT 跳能按 ±1 跳/±100 ms 对齐到 ≥95%，于是世界可以被当作训练与决策的可信来源。
 - **方法**：`fidelity --fight=lindwurm`，20 份 parse；直接驱动世界（不经 `CombatScheduler`），按记录时刻提交、不排队/不重试，喂入本 parse 的 GCD 与 `ProcScriptDeriver` 派生的 proc 脚本；100 ms 与 20 ms 两档步长；比对 cast / DoT tick / 伤害离散度（buff 未测）。
 - **读数**：cast **76.0%**（4 518/5 943，100/20 ms 相同）< 阈值 99%；DoT **26.8%**（1 307/4 876）< 阈值 95%，世界只有 1 601 跳（日志 4 876）；伤害逐 parse 离散度 24.2%（过）；buff **未测**。首份 parse 对账：DoT 施加/刷新 accepted，但世界只有 **15 跳/状态**（恰好一个 45 s 周期）；cast 拒绝集中在「不就绪」与 Refulgent Arrow 前提。
-- **结论**：差距不在缺输入（GCD 与 proc 脚本都喂了、率没变），在世界复唱/动画锁与 DoT 刷新/时钟语义。「DoT 刷新 accepted 但仅 15 跳」仍是未定因的异常，优先查它是不是世界刷新/目标语义的 bug；即使修好，cast 76% 距 99% 仍远。
+- **结论（2026-10-26 探针后）**：差距不在缺输入（GCD 与 proc 脚本都喂了、率没变）。DoT 覆灭的链条已定位：首份 parse 的 Iron Jaws 记录在 20 731 ms，世界此时 GCD `ready=20 732`（**早 1 ms**），`TryUseAction` 判「当前不就绪」→ 1200/1201 在 45 s 后过期 → 63 344 ms 再刷时 `RefreshOnly` 为 false → 后段全失（15 跳/状态 vs 日志 123/124）。**DoT 不是独立的时钟 bug**；26.8 % 是「测量臂没有 500 ms 输入队列」的产物——真机的队列会吸收这 1 ms。cast 76.0 % 同理是 no-queue/no-lock 的下界（1 048/1 542 拒绝是「不就绪」，427 是前提/资产差异）；**即使所有 not-ready 都算接受，上限 92.75 % 仍 < 99 %，B6 不通过不变**。下一步先修测量臂（500 ms 队列或 retry-until-ready）再重跑，再决定是否做世界时序 overhaul。
 - **处置**：按计划 B6「中止与回滚」——停在第 5 步，只出研究报告，**不翻 `deployable`**，B7 与依赖 B6 的 C/D/E 不推进；未放宽窗口/阈值。解除二选一：① 世界时序保真度 overhaul（oGCD 锁内接受、GCD/技能速度逐动作、DoT 刷新语义）；② owner 依据本轮证据重新校准 B6 阈值（含 buff 未测是否计入）。
 - **出处**：2026-10-26 本机；commit `c0ad1be`；报告 `artifacts/reports/fidelity/lindwurm.json`；读数见 [readings.md](readings.md) 的「B6 事件级保真度」。

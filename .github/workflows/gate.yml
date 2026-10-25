@@ -126,11 +126,12 @@ jobs:
       # **排除两条既有红**：PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety
       # 与 DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements
       # 是既有失败、计划 D8/A7 明确「不计入验收」。排除只为让门禁能绿；本地仍按全量跑（见发布基线）。
+      # **必须按完整方法名过滤**：按类名会连带排掉同类的 11 条绿测试（2026-10-26 复核发现）。
       - name: Test
         shell: powershell
         env:
           DOC_REFERENCE_SOFT: "1"
-        run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --filter "FullyQualifiedName!~PriorityRequestTests&FullyQualifiedName!~DetachedSettlementClockTests"
+        run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --filter "FullyQualifiedName!~PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety&FullyQualifiedName!~DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements"
 
       # B0.5：Fidelity 工程的边界与 Codegen smoke（Data 只引用 BCL；Codegen 空输入 → 0）。
       # 与 CombatRoutine.Tests 是两个工程，必须单独跑。
