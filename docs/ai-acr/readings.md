@@ -421,6 +421,43 @@ B3 前（旧口径）：诗心判定跟目标身上的全局 DoT 3 秒节拍；B
 DoT 只结算伤害；修完后上述读数又重钉了一次）。
 `dotUptime` 没有下降（lindwurm 98.7 % → 100.0 %）。
 
+# B4 提交提前量（2026-10-26 本机）
+
+命令：
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection --allow-research --lead-time
+```
+
+**定义**（报告与 `LeadTimeAnalyzer.Definition` 同口径）：以每个 GCD 周期（两次成功 GCD 提交之间）为单位；
+`gcdReadyMs` 用该周期最后一帧的 `AtMs + GcdRemainingMs`（若因加速变化取最后一个值并标 `speedChanged`）；
+`decisionReadyMs` 是最终提交那发首次被选中且到提交前保持同一候选的最后一段稳定区间的第一帧；
+`finalDecisionMs` 是提交前最后一帧；`leadMs = gcdReadyMs − decisionReadyMs`，`finalLeadMs = gcdReadyMs − finalDecisionMs`。
+排除首个周期、空档 >5 000 ms、复活、缺决策/窗口、定稿候选与提交不一致、动作 id 解析失败；全部打印计数。
+
+| 场景 | n | p50 | p90 | p99 | min / max | 排除 |
+|---|---|---|---|---|---|---|
+| free | 58 | 500 | 2 400 | 2 400 | 500 / 2 400 | final-mismatch=4, first-cycle=1 |
+| burst-locked | 49 | 500 | 2 400 | 2 400 | 300 / 2 400 | final-mismatch=1, first-cycle=1 |
+| dot-locked | 48 | 500 | 2 400 | 2 400 | 500 / 2 400 | final-mismatch=1, first-cycle=1 |
+| banned | 48 | 500 | 2 400 | 2 400 | 300 / 2 400 | final-mismatch=1, first-cycle=1 |
+| lindwurm | 152 | 500 | 2 400 | 2 400 | 400 / 2 400 | final-mismatch=5, first-cycle=1, gap=1 |
+| **selection** | **355** | **500** | **2 400** | **2 400** | **300 / 2 400** | final-mismatch=12, first-cycle=5, gap=1 |
+
+**门**：p99 = 2 400 ms ≥ 200 ms，B4 只保留测量，不改执行面。JSON 在
+`artifacts/reports/lead-time/selection.json`（`--lead-time-json=` 可改）。
+
+**容量**：决策轨迹按 episode 规模分配（`duration / step * evaluations + 余量`，上限 32 768，
+列表初始容量仍小）；截断会在 `EpisodeResult.DecisionsTruncated` / `LeadTimeReport.Truncated`
+显式标记并打印。本轮所有场次 `truncated=false`，lindwurm 的 `missing-decisions` 从 72 降到 0；
+总周期数 = n + 各项排除（例如 lindwurm 159 GCD − 1 首周期 − 5 定稿不匹配 − 1 gap = 152）。
+
+**`--ai-run` 未接**：它走真实 Core 管线，`BardPolicy` 没有把逐帧候选暴露给 Simulator 的只读面；在
+不改 `CombatFrame`/Contracts 的前提下要么加 `SchedulerDiagnostics.Enabled` 门控的结构化只读环形，
+要么加 Contracts 字段——两者都不是本批「只测量」的范围。因此 `--ai-run` 本轮没有同口径读数，
+也没有另写第二套定义。接法需要：Core 诊断环（关时零分配/零行为）+ `--ai-run` 打开 + 复用
+`LeadTimeAnalyzer`。
+
 # 重放说明
 
 - 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。

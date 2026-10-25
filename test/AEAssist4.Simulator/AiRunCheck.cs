@@ -190,6 +190,8 @@ internal static class AiRunCheck
         Console.WriteLine($"ai-run ok: potency={free.Potency:0} damage={free.Damage} gcd={free.GcdCount} "
                           + $"first={free.FirstGcdMs} dot={free.DotPotency:0} party={free.PartyDamage:0} | burst-off={burstOff.Potency:0} "
                           + $"dot-off={dotOff.Potency:0} banned={banned.Potency:0} timed={timed.Potency:0}");
+        Console.WriteLine("ai-run lead-time: not connected (no per-frame GCD candidate trace in the production "
+                          + "pipeline without a Contracts/SchedulerDiagnostics change; B4 measures via eval only).");
         Console.WriteLine("actions: " + string.Join(" ",
             free.UsedActions.OrderByDescending(pair => pair.Value)
                 .Select(pair => $"{ActionNames.Of(pair.Key)}={pair.Value}")));

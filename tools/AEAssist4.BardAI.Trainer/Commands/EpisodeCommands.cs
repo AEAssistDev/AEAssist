@@ -28,13 +28,16 @@ internal static class EpisodeCommands
         return 0;
     }
 
+    // `trace` 只打印前这么多条决策（诊断命令；B4 把轨迹容量按场次放大后，这个上限保持不变）。
+    private const int TraceDecisionLimit = 4_096;
+
     internal static int Trace(CliOptions options)
     {
         var scenario = options.ResolveScenarios(allWhenUnspecified: false)[0];
         var result = EpisodeEvaluation.Evaluate(GenomeLoader.LoadWeightsOrPrior(options), options.Episode, scenario);
         Console.WriteLine(result.Summary());
         Console.WriteLine($"-- decisions ({scenario.Name}) --");
-        foreach (var decision in result.Decisions)
+        foreach (var decision in result.Decisions.Take(TraceDecisionLimit))
         {
             var gcd = decision.GcdCandidate is { } gcdAction ? $"{gcdAction}:{decision.GcdScore:0.00}" : "-";
             var ogcd = decision.OgcdCandidate is { } ogcdAction ? $"{ogcdAction}:{decision.OgcdScore:0.00}" : "-";

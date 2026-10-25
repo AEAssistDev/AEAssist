@@ -80,9 +80,12 @@ public sealed class BardEpisodeRunner
     // 满了就静默不记（不抛）——它们只影响报告，不影响推演与得分。
     private const int TraceCapacity = 2_048;
     private const int GcdCapacity = 1_024;
-    // 决策快照容量：`trace` 只打印前这么多条。**一次求值一条**（一场 120 秒 = 2400 条），
-    // 所以 4096 能看完整场；十分钟的场次仍只看得到前 1/3，这是有意的上限。
-    private const int DecisionCapacity = 4_096;
+    // 决策快照容量：按这一场的规模算（`duration / step * evaluations + 余量`），上限 32 768。
+    // 列表初始容量仍然很小、按需增长；短场次不会预分配大数组。
+    private const int MinDecisionCapacity = 4_096;
+    private const int MaxDecisionCapacity = 32_768;
+    private int _decisionCapacity = MinDecisionCapacity;
+    private bool _decisionsTruncated;
 
     // 一次爆发包覆盖的时长（与包内 `BardPolicy.BurstWindowMs` 同口径：猛者/战斗之声/光明神都是 20 秒）。
     private const int BurstWindowMs = 20_000;
@@ -252,6 +255,11 @@ public sealed class BardEpisodeRunner
         // 场景可以自带时间轴与时长：木桩（120 秒、无窗口）与十分钟的窗口场次必须能同代一起训。
         var schedule = scenario.Schedule ?? options.Schedule ?? FightSchedule.Free;
         var durationMs = scenario.DurationMs ?? options.DurationMs;
+        // B4：决策轨迹按本场规模分配，避免 378 s 的 lindwurm 在 ~205 s 处被 4096 条截断。
+        var expectedDecisions = (long)Math.Ceiling((double)durationMs / options.StepMs) * options.EvaluationsPerStep;
+        _decisionCapacity = (int)Math.Clamp(expectedDecisions + 256, MinDecisionCapacity, MaxDecisionCapacity);
+        _decisions.Clear();
+        _decisionsTruncated = false;
 
         _scenario = scenario;
         _control.ApplySettings(scenario.BurstBlocked, scenario.DotBlocked, scenario.BannedActions);
@@ -354,12 +362,20 @@ public sealed class BardEpisodeRunner
         }
 
         _intentCounts[(int)_policy.CurrentIntent]++;
-        if (_decisions.Count < DecisionCapacity)
+        if (_decisions.Count < _decisionCapacity)
         {
+            // B4：训练器的 `CombatFrame.ExecutionWindow` 在这条跑道上没有填 `GcdRemainingMs`；
+            // 就绪时刻用世界同一时刻的读数（`AtMs + GcdRemainingMs` 的定义不变）。
+            var gcdRemaining = (long)_world.GetRemainingGCDMs();
             _decisions.Add(new DecisionTrace(
                 _world.MonotonicTimeMs, _policy.CurrentIntent,
                 _policy.HasGcd, _policy.LastGcdCandidate, _policy.LastGcdScore,
-                _policy.HasOgcd, _policy.LastOgcdCandidate, _policy.LastOgcdScore));
+                _policy.HasOgcd, _policy.LastOgcdCandidate, _policy.LastOgcdScore,
+                gcdRemaining, -1));
+        }
+        else
+        {
+            _decisionsTruncated = true;
         }
     }
 
@@ -660,6 +676,7 @@ public sealed class BardEpisodeRunner
             UsedActions = used,
             Failures = _failures,
             Decisions = _decisions,
+            DecisionsTruncated = _decisionsTruncated,
             // A2：采样只在 `--kpi` 打开的场次存在；`Build` 拷出定长副本，之后与采样器解耦。
             KpiSamples = _kpi?.Build(),
         };

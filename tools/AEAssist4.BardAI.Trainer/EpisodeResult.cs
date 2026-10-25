@@ -165,6 +165,9 @@ public sealed class EpisodeResult
     /// <summary>前若干次求值的决策快照（`trace` 子命令打印）。</summary>
     public required IReadOnlyList<DecisionTrace> Decisions { get; init; }
 
+    /// <summary>决策轨迹是否因容量上限被截断；true 时 B4 的分位数只覆盖前段。</summary>
+    public bool DecisionsTruncated { get; init; }
+
     /// <summary>
     /// A2 的 KPI 采样集（`--kpi` 打开时才有）：每帧一条 <see cref="BardKpiFrame"/> + 全部动作行。
     /// null = 这一场没开采样（默认）。**采样只读**：开与不开的读数逐位相同，A3 才消费它算指标。
@@ -244,4 +247,6 @@ public readonly record struct DecisionTrace(
     float GcdScore,
     bool HasOgcd,
     BardAction? OgcdCandidate,
-    float OgcdScore);
+    float OgcdScore,
+    long GcdRemainingMs = -1,
+    long GcdCycle = -1);

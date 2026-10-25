@@ -110,6 +110,8 @@ internal static class Program
             // 的失败格、`window-order` 的不可评），收下这个开关只会让人以为门生效了。
             if (options.FailBelow is not null && mode is not "eval")
                 throw new ArgumentException("--fail-below is only supported by eval.");
+            if (options.LeadTime && mode is not "eval")
+                throw new ArgumentException("--lead-time is only supported by eval.");
 
             // `eval kpi` 是 eval 域下的独立命令：它需要强制 CollectKpi 并改走 KPI 计算器，
             // 不跑 EvalCommand 的分数路径。`kpi` 只认第二个参数，避免把权重文件叫 kpi 时误分发；
@@ -165,12 +167,15 @@ internal static class Program
                        [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
                        [--suite=train|heldout|selection|death] [--against=path]
-                       [--proc-script=path] [--fail-below=<score>]
+                       [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
                        [--lookahead=beam]
                        [--beam-depth=N] [--beam-width=N]
                         --fail-below=<score>：可选门（opt-in），报完分数之后再判（eval 判 average objective，
                         --suite 判 aggregate objective）；分数严格小于它 -> 退出码 1（相等通过），并在退出前
                         打一行原因；不给这个开关时 eval 仍恒返回 0。
+                        --lead-time：打印 B4 提交提前量表（gcdReady − decisionReady / finalDecision），
+                        并落 artifacts/reports/lead-time/<scope>.json；不给时输出逐字节不变。
+                        --lead-time-json=<path>：改报告落点。
               eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression]
                        Five-principles KPI table for the AI policy (forces CollectKpi): per-episode
                        metrics, per-action idle rows, burst windows, and explicit untested items

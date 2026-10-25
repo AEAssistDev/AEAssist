@@ -12,6 +12,7 @@
 | 只做包类型检查 | `dotnet build src/AEAssist.ACR.BardAI` |
 | 行为门（六阶段，含倒计时） | `dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run` |
 | 回归读数 | `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection --allow-research` |
+| B4 提交提前量 | `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection --allow-research --lead-time` |
 | 死亡恢复矩阵 | `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll death-recovery --allow-research --out=artifacts/reports/death-recovery` |
 | 等价基线采集 / 对比 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/bard-baseline.ps1 -Tag a0` / `... -Diff -Against a0` |
 

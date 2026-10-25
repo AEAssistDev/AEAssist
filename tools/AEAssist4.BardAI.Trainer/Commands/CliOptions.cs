@@ -133,6 +133,12 @@ internal sealed class CliOptions
     /// <summary>`--trace-jsonl`：单场轨迹落盘路径（一行一条记录）。</summary>
     public string? TraceJsonlPath { get; private set; }
 
+    /// <summary>`--lead-time`：打印 B4 提交提前量表（默认关，关闭时输出逐字节不变）。</summary>
+    public bool LeadTime { get; private set; }
+
+    /// <summary>`--lead-time-json=path`：B4 报告的落盘路径；null = `artifacts/reports/lead-time/&lt;scope&gt;.json`。</summary>
+    public string? LeadTimeJsonPath { get; private set; }
+
     /// <summary>`--bootstrap`：同一批 seed 上的配对差值做置信区间。</summary>
     public bool Bootstrap { get; private set; }
 
@@ -323,6 +329,8 @@ internal sealed class CliOptions
                 case "against": options.AgainstPath = CliOptionParsing.Require(key, value); break;
                 case "split": options.SplitName = CliOptionParsing.Require(key, value); break;
                 case "trace-jsonl": options.TraceJsonlPath = CliOptionParsing.Require(key, value); break;
+            case "lead-time": options.LeadTime = true; break;
+            case "lead-time-json": options.LeadTimeJsonPath = CliOptionParsing.Require(key, value); break;
                 case "bootstrap": options.Bootstrap = true; break;
                 case "ruler": options.Ruler = CliOptionParsing.Require(key, value); break;
                 case "sigma-scale": options.SigmaScale = CliOptionParsing.Require(key, value).Trim(); break;

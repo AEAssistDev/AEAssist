@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
@@ -65,6 +66,7 @@ internal static class EvalCommand
         var scenarios = options.ResolveScenarios(allWhenUnspecified: true);
         var total = 0d;
         var runs = 0;
+        var leadReports = options.LeadTime ? new List<LeadTimeReport>() : null;
         for (var repeat = 0; repeat < options.Repeats; repeat++)
         {
             foreach (var scenario in scenarios)
@@ -77,11 +79,24 @@ internal static class EvalCommand
                     Console.WriteLine($"  schedule: {result.Schedule}");
                 Console.WriteLine($"  objective={result.ObjectiveValue:0}  actions: {result.DescribeActions()}");
                 EpisodeEvaluation.ReportViolations(result);
+                if (leadReports is not null)
+                {
+                    var report = LeadTimeAnalyzer.Analyze(
+                        scenario.Name, result.Decisions, result.Trace, result.ResurrectedAtMs, result.DecisionsTruncated);
+                    leadReports.Add(report);
+                    PrintLeadTime(report);
+                }
             }
         }
 
         var average = total / runs;
         Console.WriteLine($"average objective={average:0.##}");
+        if (leadReports is not null)
+        {
+            var merged = LeadTimeReportMerge.Merge(options.ScheduleName ?? "single", LeadTimeAnalyzer.Definition, leadReports);
+            PrintLeadTime(merged);
+            WriteLeadTimeJson(options, merged);
+        }
         // 门在**报完分数之后**判：先让人看见数，再看退出码。
         return ReportFailBelow(options, "average objective", average);
     }
@@ -117,6 +132,7 @@ internal static class EvalCommand
         var objectives = new List<double>(scenarios.Length);
         var partyBuff = new List<double>(scenarios.Length);
         var deltaObjective = new List<double>(scenarios.Length);
+        var leadReports = options.LeadTime ? new List<LeadTimeReport>() : null;
         for (var index = 0; index < scenarios.Length; index++)
         {
             var scenario = scenarios[index];
@@ -142,6 +158,13 @@ internal static class EvalCommand
 
             Console.WriteLine(line);
             EpisodeEvaluation.ReportViolations(result);
+            if (leadReports is not null)
+            {
+                var report = LeadTimeAnalyzer.Analyze(
+                    scenario.Name, result.Decisions, result.Trace, result.ResurrectedAtMs, result.DecisionsTruncated);
+                leadReports.Add(report);
+                PrintLeadTime(report);
+            }
         }
 
         Console.WriteLine($"mean   potency={Stats.Mean(potencies),7:0} [{Stats.Min(potencies):0}..{Stats.Max(potencies):0}] "
@@ -154,7 +177,46 @@ internal static class EvalCommand
             Console.WriteLine($"delta  objective mean={Stats.Mean(deltaObjective):+0.0%;-0.0%;0.0%} "
                               + $"[worst {Stats.Min(deltaObjective):+0.0%;-0.0%} / best {Stats.Max(deltaObjective):+0.0%;-0.0%}]");
 
+        if (leadReports is not null)
+        {
+            var merged = LeadTimeReportMerge.Merge(suiteName, LeadTimeAnalyzer.Definition, leadReports);
+            PrintLeadTime(merged);
+            WriteLeadTimeJson(options, merged);
+        }
+
         // `eval --suite=...` 的门判的是**聚合分**（`--fail-below` 与单个场景的 average 无关）。
         return ReportFailBelow(options, "aggregate objective", aggregate);
     }
+
+    // ---- B4：提交提前量 ----
+
+    private static void PrintLeadTime(LeadTimeReport report)
+    {
+        var stats = report.Stats;
+        var exclusions = report.Exclusions.Count == 0
+            ? "none"
+            : string.Join(",", report.Exclusions.Select(pair => $"{pair.Key}={pair.Value}"));
+        Console.WriteLine(
+            $"lead-time {report.Scope}: n={stats.N} p50={stats.P50:0.##}ms p90={stats.P90:0.##}ms "
+            + $"p99={stats.P99:0.##}ms min={stats.Min}ms max={stats.Max}ms "
+            + $"truncated={report.Truncated.ToString().ToLowerInvariant()} "
+            + $"speed-changed={report.SpeedChangedSamples} exclusions={exclusions}");
+    }
+
+    private static void WriteLeadTimeJson(CliOptions options, LeadTimeReport report)
+    {
+        var path = options.LeadTimeJsonPath
+                   ?? Path.Combine("artifacts", "reports", "lead-time", report.Scope + ".json");
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        File.WriteAllText(path, JsonSerializer.Serialize(report, LeadTimeJsonOptions));
+        Console.WriteLine($"lead-time report: {path}");
+    }
+
+    private static readonly JsonSerializerOptions LeadTimeJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+    };
 }
