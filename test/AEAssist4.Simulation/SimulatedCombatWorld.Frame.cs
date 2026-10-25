@@ -82,6 +82,22 @@ public sealed partial class SimulatedCombatWorld
         return true;
     }
 
+    /// <summary>B6 诊断：按目标 + 状态 id 读剩余毫秒；不改任何状态/顺序。</summary>
+    public bool TryGetStatus(uint statusId, uint targetObjectId, out long remainingMs)
+    {
+        for (var index = 0; index < _statusCount; index++)
+        {
+            if (_statuses[index].TargetObjectId == targetObjectId && _statuses[index].StatusId == statusId)
+            {
+                remainingMs = _statuses[index].RemainingMs ?? 0;
+                return true;
+            }
+        }
+
+        remainingMs = 0;
+        return false;
+    }
+
     public bool TryReadGauge(out JobGaugePayload gauge)
     {
         gauge = CurrentGauge;

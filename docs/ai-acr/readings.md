@@ -458,6 +458,53 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 也没有另写第二套定义。接法需要：Core 诊断环（关时零分配/零行为）+ `--ai-run` 打开 + 复用
 `LeadTimeAnalyzer`。
 
+# B6 事件级保真度（2026-10-26 本机，lindwurm）
+
+命令：
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight=lindwurm
+```
+
+20 份参考 parse（`artifacts/fflogs/reference/reference-sequences.jsonl`），报告
+`artifacts/reports/fidelity/lindwurm.json`。
+
+| 项 | n | 对齐 | 率 | 门 | 结论 |
+|---|---|---|---|---|---|
+| **直接重放** cast @100 / @20 ms | 5 943 | 4 464 / 4 464 | **75.1% / 75.1%** | ≥99% | **未过** |
+| 直接重放 + 派生 proc 脚本 cast | 5 943 | 4 518 / 4 518 | **76.0% / 76.0%** | ≥99% | **未过** |
+| 直接重放 cast：GCD / oGCD | — | 2 300 / 2 164 | — | — | — |
+| 直接重放 DoT @100 / @20 ms | 4 876 | 1 267 / 1 267 | **26.0% / 26.0%** | ≥95% | **未过**（世界 1 324，少 3 552 跳） |
+| 直接重放 + 派生 proc 脚本 DoT | 4 876 | 1 307 / 1 307 | **26.8% / 26.8%** | ≥95% | **未过**（世界 1 601） |
+| 调度器臂 cast @100 / @20 ms（对照） | 5 943 | 3 638 / 3 002 | 61.2% / 50.5% | ≥99% | **未过** |
+| 调度器臂 DoT @100 / @20 ms（对照） | 4 876 | 2 860 / 1 606 | 58.7% / 32.9% | ≥95% | **未过** |
+| 伤害逐 parse 离散度 | 20 | 24.2% | — | <50% | 过 |
+| buff ±300 ms | — | — | — | ≥95% | **未测** |
+
+**直接臂**：accepted **4 464**、rejected **1 542**、skipped **67**。拒绝原因前几项：
+`16495 当前不就绪 352`、`7409 前提不满足（3861/128）253`、`36975 当前不就绪 204`、
+`3558 当前不就绪 138`、`7409 当前不就绪 108`、`25784 前提不满足（2692）80`、`7404 前提不满足（活动歌）64`。
+**派生 proc 脚本后**：accepted **4 518**、rejected **1 488**；拒绝前 5 项变为
+`16495 337`、`7409 前提不满足 270`、`36975 154`、`3558 139`、`7409 不就绪 107`；cast 只从 75.1% 升到 76.0%。
+调度器臂的 `late` p50 **2 146 ms** / p99 **14 164 ms** / max **16 869 ms**，not-ready 的
+`readyAtSubmit − recordedAt` p50 **59 ms** / p99 **6 572 ms**；这是队列/重试行为，**不是世界机制**。
+
+**DoT 归因**：直接臂只有 1 324 跳（日志 4 876，少 3 552）；DoT 施加 46/46 accepted、late 0。
+但 `46` 只数了 7406/7407 的 accepted，**不含 3560 Iron Jaws 的刷新**；第一份 parse 实际是
+1200 apply1+refresh9、1201 apply1+refresh9，直接臂 accepted apply1+refresh7（每状态）。
+日志 DoT 跳按 `damage` 事件 `ability.guid=1000000+status`（1200/1201），按 timestamp/status/target
+去重，`calculateddamage` 不取；`DamageLog` 记录所有状态、无目标/状态过滤。
+第一份 parse 覆盖：1200 日志 123 跳 / 世界 15 跳（12.2%），1201 124/15（12.1%）；施加/刷新
+accepted 后世界仍只跳 15，说明差距在**世界状态覆盖/刷新语义**，不是 `DamageLog` 只采了部分状态。
+
+**账对平（first parse）**：`logCasts=290`，`attempted=287`，`skipped=3`，`290=287+3`；
+逐动作表在报告 `firstParseReconciliation`。
+
+**最终判定：B6 不通过**。派生 proc 脚本已接（cast **76.0%**、DoT **26.8%**，100/20 ms 同），
+仍远低于 99%/95%；不再找输入，差距归因到世界复唱/动画锁与 DoT 覆盖/刷新语义。按计划停在第 5 步、
+只留研究报告、不翻 `deployable`，未放宽窗口/阈值。调度器臂 61.2%/58.7% 的差异来自队列/重试；
+`intent-match` 是策略一致率，不是本表的世界保真度。
+
 # 重放说明
 
 - 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。

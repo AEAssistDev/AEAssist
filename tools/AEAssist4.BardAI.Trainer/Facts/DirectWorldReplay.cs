@@ -1,0 +1,69 @@
+using AEAssist.ACR.BardAI.Ai;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Simulation;
+using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
+
+namespace AEAssist4.BardAI.Trainer;
+
+/// <summary>
+/// B6 直接世界重放：不建调度器、不走 resolver，按记录时刻推进 world 后直接 `TryUseAction`。
+/// 被拒就记原因，下一条仍按自己的记录时刻推进，不排队/不重试。
+/// </summary>
+public static class DirectWorldReplay
+{
+    public static Result Run(
+        FflogsReferenceSequence parse,
+        FightSchedule schedule,
+        long? gcdDurationMs,
+        long dotPhaseMs,
+        int stepMs,
+        SimulatedProcScript? procScript = null)
+    {
+        var world = TrainingWorld.Create(pullReady: true, gcdDurationMs);
+        world.SetSchedule(schedule);
+        world.SetDotTickPhaseForDiagnostics(dotPhaseMs);
+        world.DeclareProcScript(procScript);
+        var attempts = new List<Attempt>();
+        foreach (var row in parse.Actions.OrderBy(action => action.T))
+        {
+            if (!row.Mapped || row.Kind is not ("gcd" or "ogcd") || row.Id is <= 0 or > uint.MaxValue
+                || !SimulatedActionSpecs.TryGetBardActionKey((uint)row.Id, out var key)
+                || !BardActions.TryParseKey(key, out var action))
+            {
+                attempts.Add(new Attempt(row.T, world.MonotonicTimeMs, (uint)Math.Max(0, row.Id),
+                    row.Kind == "gcd" ? ResolverLane.Gcd : ResolverLane.Ogcd, false, "skipped"));
+                continue;
+            }
+
+            var delta = row.T - world.MonotonicTimeMs;
+            if (delta > 0)
+                world.Advance(delta);
+            ref readonly var definition = ref BardActions.Of(action);
+            var target = definition.Target == ActionTargetCompatibility.Hostile
+                ? ResolvedActionTarget.ForObjectId(TrainingWorld.MainTargetObjectId)
+                : ResolvedActionTarget.ForObjectId(TrainingWorld.PartyMemberObjectId);
+            var result = world.TryUseAction((uint)row.Id, ActionKind.Action, target);
+            attempts.Add(new Attempt(row.T, world.MonotonicTimeMs, (uint)row.Id,
+                row.Kind == "gcd" ? ResolverLane.Gcd : ResolverLane.Ogcd,
+                result.Succeeded, result.Succeeded ? "accepted" : result.FailureReason ?? result.FailureKind.ToString()));
+        }
+
+        var tail = parse.DurationMs - world.MonotonicTimeMs;
+        if (tail > 0)
+            world.Advance(tail);
+        return new Result(attempts, world.DamageLog);
+    }
+
+    public readonly record struct Attempt(
+        long RecordedAtMs,
+        long SubmittedAtMs,
+        uint ActionId,
+        ResolverLane Lane,
+        bool Accepted,
+        string Reason);
+
+    public sealed record Result(
+        IReadOnlyList<Attempt> Attempts,
+        IReadOnlyList<DiagnosticDamageEvent> DamageLog);
+}

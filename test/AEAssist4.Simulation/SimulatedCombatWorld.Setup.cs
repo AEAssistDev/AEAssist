@@ -146,6 +146,7 @@ public sealed partial class SimulatedCombatWorld
         PostResurrectionGcds = 0;
         // 这两个也是声明，跟着一起回到默认值（场景要改就在 Reset 之后的 setup 里改）。
         _gcdDurationMs = DefaultGcdDurationMs;
+        _gcdDurationOverrideMs = null;
         _dotSpeedMultiplier = 1.0;
         _potionItemId = 0;
         _nextExclusiveRecastGroup = SimulatedActionSpecs.GcdRecastGroup + 1;
@@ -380,7 +381,11 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>声明 GCD 基准时长：GCD 复唱组还没有过条目时，`GetGCDDurationMs` 报它。</summary>
-    public void SetGcdDurationMs(long durationMs) => _gcdDurationMs = Math.Max(1, durationMs);
+    public void SetGcdDurationMs(long durationMs)
+    {
+        _gcdDurationMs = Math.Max(1, durationMs);
+        _gcdDurationOverrideMs = _gcdDurationMs;
+    }
 
     /// <summary>
     /// 按满级技能速度改写 GCD 复唱的基准（见 `SimulatedActionSpecs.GcdMsForSkillSpeed`），

@@ -125,6 +125,9 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private uint _castingActionId;
     private long _castRemainingMs;
     private long _gcdDurationMs = DefaultGcdDurationMs;
+    // 声明的 GCD 有效复唱（`SetGcdDurationMs`）；null = 用各 GCD spec 的常规复唱。
+    // 默认值等于 spec 的 GCD 复唱，既有场景读数不变；fidelity 重放用它喂日志那场的 GCD。
+    private long? _gcdDurationOverrideMs;
     // 满级技能速度覆盖；null = 沿用 2500ms 基准。只在 Declare 时作用于仍用基准的 GCD。
     private uint? _skillSpeed;
     // 满级咏唱速度倍率；1 = 无修正。读条时长 = spec.CastMs × 这个 × 量谱动作速度倍率。

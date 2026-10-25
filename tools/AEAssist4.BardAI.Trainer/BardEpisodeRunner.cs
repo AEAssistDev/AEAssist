@@ -190,11 +190,11 @@ public sealed class BardEpisodeRunner
     public BardEpisodeRunner(
         Func<SimulatedCombatWorld, IRotationCallbackHost> createRotation,
         bool pullReady = true,
-        GcdInterventions? interventions = null)
-        : this(null, null, new BardControl(), pullReady, null, createRotation, interventions)
+        GcdInterventions? interventions = null,
+        long? gcdDurationMs = null)
+        : this(null, null, new BardControl(), pullReady, null, createRotation, interventions, gcdDurationMs)
     {
     }
-
     // 两个公开构造的公共部分。`policy` 为 null = 这一场的决策不由 `BardPolicy` 做
     // （手写规则表 / 重放序列），于是策略侧的诊断（意图/相位）全部跳过，场景控制仍走同一份 `BardControl`。
     private BardEpisodeRunner(
@@ -204,7 +204,8 @@ public sealed class BardEpisodeRunner
         bool pullReady,
         string? openerPlanKey = null,
         Func<SimulatedCombatWorld, IRotationCallbackHost>? createRotation = null,
-        GcdInterventions? interventions = null)
+        GcdInterventions? interventions = null,
+        long? gcdDurationMs = null)
     {
         _policy = policy;
         _control = control;
@@ -214,7 +215,7 @@ public sealed class BardEpisodeRunner
         // 场景只由 ApplySettings 那三个参数描述。
         control.ClearTimedSuppression();
 
-        _world = TrainingWorld.Create(pullReady);
+        _world = TrainingWorld.Create(pullReady, gcdDurationMs);
         var resolved = ResolveRotation(policy, rotation, openerPlanKey, createRotation, interventions);
         _pump = new WorldFramePump(_world, resolved);
         _callback = Evaluate;

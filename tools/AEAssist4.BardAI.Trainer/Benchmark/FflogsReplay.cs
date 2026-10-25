@@ -20,8 +20,49 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 public static class FflogsReplay
 {
+    /// <summary>B6 强制时刻重放：到点就交、不等待；返回每次尝试与世界的 DoT 日志。</summary>
+    public static ForceResult RunForce(
+        FflogsReferenceSequence parse,
+        FightSchedule schedule,
+        long dotPhaseMs = 0,
+        long? gcdDurationMs = null,
+        int stepMs = 100,
+        SimulatedProcScript? procScript = null)
+    {
+        ArgumentNullException.ThrowIfNull(parse);
+        ArgumentNullException.ThrowIfNull(schedule);
+        var durationMs = checked((int)Math.Min(int.MaxValue, Math.Max(1L, parse.DurationMs)));
+        var scenario = EpisodeScenario.Free with { DurationMs = durationMs };
+        var options = new EpisodeOptions(DurationMs: durationMs, StepMs: stepMs, EvaluationsPerStep: 2, Schedule: schedule);
+        FidelityRotationHost? host = null;
+        SimulatedCombatWorld? world = null;
+        var runner = new BardEpisodeRunner(w =>
+        {
+            world = w;
+            w.SetDotTickPhaseForDiagnostics(dotPhaseMs);
+            w.DeclareProcScript(procScript);
+            host = new FidelityRotationHost(parse.Actions, w.IsReady);
+            return host;
+        }, gcdDurationMs: gcdDurationMs);
+        var episode = runner.Run(options, scenario);
+        if (host is null || world is null)
+            throw new InvalidOperationException("The fidelity runner did not build its host.");
+        return new ForceResult(episode, host.Attempts, host.Skipped, world.DamageLog, world.GetGCDDurationMs());
+    }
+
+    public sealed record ForceResult(
+        EpisodeResult Episode,
+        IReadOnlyList<FidelityRotationHost.Attempt> Attempts,
+        int Skipped,
+        IReadOnlyList<DiagnosticDamageEvent> DamageLog,
+        float GcdDurationMs);
+
     /// <summary>跑一条 parse 并返回读数。<paramref name="procScript"/> 为 null = 用世界的内置 proc 节拍。</summary>
-    public static Result Run(FflogsReferenceSequence parse, FightSchedule schedule, SimulatedProcScript? procScript = null)
+    public static Result Run(
+        FflogsReferenceSequence parse,
+        FightSchedule schedule,
+        SimulatedProcScript? procScript = null,
+        long dotPhaseMs = 0)
     {
         ArgumentNullException.ThrowIfNull(parse);
         ArgumentNullException.ThrowIfNull(schedule);
@@ -34,8 +75,11 @@ public static class FflogsReplay
         // host 的就绪读数必须来自**本场那个世界**，所以由跑步器把世界交给工厂再构造。
         // 脚本也在这里落地：工厂拿到的是本场的世界，此刻还没推进过时间（setup 阶段）。
         SequenceRotationHost? sequence = null;
+        SimulatedCombatWorld? capturedWorld = null;
         var runner = new BardEpisodeRunner(world =>
         {
+            capturedWorld = world;
+            world.SetDotTickPhaseForDiagnostics(dotPhaseMs);
             world.DeclareProcScript(procScript);
             sequence = new SequenceRotationHost(parse.Actions, world.IsReady);
             return sequence;
@@ -70,7 +114,8 @@ public static class FflogsReplay
             ADps: parse.ADps,
             RDps: parse.RDps,
             SubmittedActionIds: submittedIds,
-            Trace: episode.Trace);
+            Trace: episode.Trace,
+            DamageLog: capturedWorld?.DamageLog ?? []);
     }
 
     /// <summary>一组 parse 时长的中位数（AI 臂就在这个时长上跑；偶数取中间两个的平均）。</summary>
@@ -141,7 +186,8 @@ public static class FflogsReplay
         double ADps,
         double RDps,
         IReadOnlyList<uint> SubmittedActionIds,
-        IReadOnlyList<EpisodeTrace> Trace)
+        IReadOnlyList<EpisodeTrace> Trace,
+        IReadOnlyList<DiagnosticDamageEvent> DamageLog)
     {
         /// <summary>提交率（分母含不可重放的 item/unknown）。</summary>
         public double SubmissionRate => TotalActions == 0 ? 0d : (double)Submitted / TotalActions;

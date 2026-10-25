@@ -43,6 +43,7 @@ dotnet run --project tools/AEAssist4.BardAI.Trainer -- train --generations=200 -
 dotnet run --project tools/AEAssist4.BardAI.Trainer -- eval --weights=artifacts/bard-ai/genome-plan.json --suite=selection
 dotnet run --project tools/AEAssist4.BardAI.Trainer -- eval --suite=selection --against=old.json
 dotnet run --project tools/AEAssist4.BardAI.Trainer -- death-recovery --allow-research --out=artifacts/reports/death-recovery
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight=lindwurm
 ```
 
 - `death-recovery`：默认矩阵 = 3 boss（lindwurm/m1s/m2s）× 死亡时刻 0/30/60/100/120/130/180/300 秒 × 1/2 目标；`--bosses=` / `--death-ms=8000`。每格死亡场 `[t, t+death-ms)` + 同 boss/目标数/时长的无死亡基线，复活后跑 125 秒；门 = 恢复在 120 秒预算内完成、`BurstJustOpened` 的 `reopenedBurst == 0`、`DeathCount == 1 && ResurrectionCount == 1`，任何失败格退出码 1；`recoveryGcds` 只作诊断。报告写到 `--out`（默认 `artifacts/reports/death-recovery`）。

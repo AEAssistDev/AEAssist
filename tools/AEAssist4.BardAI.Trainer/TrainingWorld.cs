@@ -74,7 +74,7 @@ public static class TrainingWorld
     /// ——`--opener=3g100` 在旧跑道上会静默退化成"没有起手"。opener 对照必须用 pull 跑道。
     /// </para>
     /// </summary>
-    public static SimulatedCombatWorld Create(bool pullReady = true)
+    public static SimulatedCombatWorld Create(bool pullReady = true, long? gcdDurationMs = null)
     {
         // 每次建世界都核：这是训练/评测的唯一入口，profile 漂了必须在这里停，
         // 而不是等读数异常再有人怀疑"机制口径换了"。
@@ -84,6 +84,9 @@ public static class TrainingWorld
         world.Reset();
         world.SetPlayerLevel(Level);
         world.SetCombatStats(SimulatedCombatStats.Level100Base);
+        // B6 fidelity：把日志那场的 GCD 喂进世界；默认 null 保持 2500ms。
+        if (gcdDurationMs is { } gcd)
+            world.SetGcdDurationMs(gcd);
         // 药水：`SimulatedActionSpecs.BardPotion` 那唯一一份共享 spec（1500ms 动画锁 + 状态 49 的
         // ×1.10/30s 增伤 + 270 秒 HQ 复唱），并把"用户配了这瓶药"铺进去——帧上的药水条目声明的
         // CanonicalId 是 0，靠 `SetPotionItemId` 解析出物品 id，解析不出就报 Unavailable

@@ -28,6 +28,9 @@ public sealed partial class SimulatedCombatWorld
     // 两张表分开是因为同一个数字域里两种 id 会撞（动作 1200 与状态 1200 不是一回事）。
     private readonly Dictionary<uint, double> _potencyByAction = [];
     private readonly Dictionary<uint, double> _potencyByStatus = [];
+    // B6 诊断：逐次 DoT 跳的绝对时刻/来源/目标；只读，不参与结算、不影响读数。
+    private readonly List<DiagnosticDamageEvent> _damageLog = new(4_096);
+    public IReadOnlyList<DiagnosticDamageEvent> DamageLog => _damageLog;
 
     /// <summary>整场累计伤害（威力 × 增伤 × 信念 × 暴击/直击，逐段）；换场景时随其余战斗态归零。</summary>
     public long TotalDamageDealt { get; private set; }
@@ -266,7 +269,8 @@ public sealed partial class SimulatedCombatWorld
     // 伤害事件的核心：发动率/倍率由调用方给——直伤传当下，DoT 传**施加那一刻的快照**（`StatusRuntime`）。
     // 分成两个入口而不是加个 bool：读错来源是这一块最容易犯的错，而它不会抛，只会让数字悄悄变小。
     private void DealDamage(uint sourceId, float potency, float multiplier, bool isDot,
-        double criticalRate, double criticalMultiplier, double directHitRate, double directHitMultiplier)
+        double criticalRate, double criticalMultiplier, double directHitRate, double directHitMultiplier,
+        ulong? targetObjectId = null, long? atMs = null)
     {
         if (potency <= 0f)
             return;
@@ -331,6 +335,16 @@ public sealed partial class SimulatedCombatWorld
         {
             DotPotency += potency;
             _potencyByStatus[sourceId] = _potencyByStatus.GetValueOrDefault(sourceId) + potency;
+        if (isDot)
+        {
+            _damageLog.Add(new DiagnosticDamageEvent(
+                atMs ?? _clock.ElapsedMs,
+                sourceId,
+                targetObjectId ?? 0,
+                potency));
+            if (_damageLog.Count > 65_536)
+                _damageLog.RemoveAt(0);
+        }
         }
         else
         {
@@ -370,6 +384,7 @@ public sealed partial class SimulatedCombatWorld
         TotalAdjustedPotency = 0;
         TotalExpectedDamage = 0;
         DamageEvents = 0;
+        _damageLog.Clear();
         _potencyByAction.Clear();
         _potencyByStatus.Clear();
         LastDamageAmount = 0;
@@ -384,3 +399,6 @@ public sealed partial class SimulatedCombatWorld
         _directHitAccumulator = 0;
     }
 }
+
+/// <summary>B6 只读诊断：一次 DoT 跳的绝对时刻、状态 id、目标与原始威力；不参与结算。</summary>
+public readonly record struct DiagnosticDamageEvent(long AtMs, uint SourceId, ulong TargetObjectId, float Potency);

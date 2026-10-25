@@ -30,6 +30,11 @@ internal static class Program
         // B5：构建期导出只读动作表，不建世界、不读 profile，先于 CLI/训练器初始化接走。
         if (string.Equals(mode, "facts-export", StringComparison.Ordinal))
             return FactsExportCommand.Run(args[1..]);
+        if (string.Equals(mode, "fidelity", StringComparison.Ordinal))
+        {
+            TrainingWorld.Configure(allowResearch: true);
+            return FidelityCommand.Run(args[1..]);
+        }
         if (args.Length == 0 || mode is "help" or "--help" or "-h")
             return Help();
 
@@ -166,6 +171,9 @@ internal static class Program
                        [--ruler=off|from:to] [--sigma-scale=off|auto|path]
                        [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
                        [--out=artifacts/bard-ai/genome.json] [--export=path]
+              fidelity  [--fight=lindwurm] [--out=artifacts/reports/fidelity/lindwurm.json]
+              Replay reference parses and pair casts / DoT ticks against the log.
+
               eval     --weights=path [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
                        [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]

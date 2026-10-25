@@ -57,7 +57,9 @@ public sealed partial class SimulatedCombatWorld
     /// 这个乘法的取值点就在"用掉一层"之前，所以这一发自己不会被它刚获得的层数加速。</summary>
     private long PerChargeOf(in SimulatedActionSpec spec)
     {
-        var recast = spec.RecastMs;
+        var recast = spec.Kind == SimulatedActionKind.Gcd && _gcdDurationOverrideMs is { } overrideMs
+            ? overrideMs
+            : spec.RecastMs;
         if (spec.Kind == SimulatedActionKind.Gcd)
             recast *= _gaugeModel?.ActionSpeedMultiplier ?? 1f;
         return Math.Max(1, (long)recast);

@@ -119,6 +119,15 @@ public sealed partial class SimulatedCombatWorld
         return index >= 0 ? _itemRecasts[index].ElapsedMs : null;
     }
 
+    /// <summary>B6 诊断：把 DoT 全局相位设到日志首跳的相位；只允许在推演前调用，默认 0 不变。</summary>
+    public void SetDotTickPhaseForDiagnostics(long phaseMs)
+    {
+        var normalized = phaseMs % DotTickIntervalMs;
+        if (normalized < 0)
+            normalized += DotTickIntervalMs;
+        _dotTickPhaseMs = normalized;
+    }
+
     // 倒计时递减，到期的整条删掉（`TryCopyStatuses` 里不能出现"剩余为 0"的状态，否则 ACR 会在
     // 真机永远不会出现的状态上做判断）。剩余读不到（null）表示"不知道什么时候到期"，不动它。
     private void AdvanceStatuses(long deltaMs)
@@ -152,7 +161,8 @@ public sealed partial class SimulatedCombatWorld
                 // 源头记的是**状态 id**：跳伤害的是这条 DoT，动作只管把它挂上去（刷新可能换动作）。
                 DealDamage(_statuses[index].StatusId, runtime.Potency, runtime.SnapshotMultiplier, isDot: true,
                     runtime.CriticalHitRate, runtime.CriticalHitMultiplier,
-                    runtime.DirectHitRate, runtime.DirectHitMultiplier);
+                    runtime.DirectHitRate, runtime.DirectHitMultiplier,
+                    targetObjectId: _statuses[index].TargetObjectId, atMs: tickAtMs);
             }
         }
         _dotTickPhaseMs = total % DotTickIntervalMs;
