@@ -227,6 +227,8 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## B6 事件级保真度（**硬闸，先定义阈值**）
 
+> 状态（2026-10-26）：首轮测量**未通过**——lindwurm 20 份 parse 的强制重放 cast 76.0 %、DoT 26.8 %、buff 未测（阈值 99 % / 95 % / 95 %）。按本节的「中止与回滚」停在第 5 步：`deployable` 保持 false，B7 与依赖 B6 的 C/D/E 不推进。读数见 [readings.md](../ai-acr/readings.md) 的「B6 事件级保真度」，负结果与解除条件见 [negative-results.md](../ai-acr/negative-results.md) §13。
+
 - **产物**：`test/AEAssist4.BardAI.Fidelity` 工程 + 日志事件重放 + 对齐报告；复用 `FflogsReplay` / `ProcScriptDeriver`，不另起一套重放。
 - **比什么**：
 
