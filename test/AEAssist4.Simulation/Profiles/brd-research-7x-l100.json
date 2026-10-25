@@ -1,7 +1,7 @@
 {
   "id": "brd-research-7x-l100",
   "title": "Bard 7.x level-100 research profile (non-deployable)",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "tableHash": "123d0cab24789575870e44083316f2835b10bab7eb36108706eeb056ef16ae0c",
   "deployable": false,
   "evidence": [
@@ -34,6 +34,26 @@
       "kind": "external",
       "reference": "https://na.finalfantasyxiv.com/jobguide/bard/",
       "claim": "Official job guide (last update 2026-10-13, all descriptions at level 100) is the source for potencies, recast times, DoT and Ready durations, and for the two items resolved in 2026-10-20: Soul Voice +5 per Repertoire granted, Army's Muse 1/2/4/12 %."
+    },
+    {
+      "kind": "owner",
+      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
+      "claim": "owner: all DoTs share one global 3 s tick clock anchored at Reset; refreshing a DoT never re-phases the clock."
+    },
+    {
+      "kind": "owner",
+      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
+      "claim": "owner: effects settle on the submit path; this job has no cast actions, so cast-end application is not observable."
+    },
+    {
+      "kind": "owner",
+      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
+      "claim": "owner: a self-buff or gauge change lands before the same action's direct damage."
+    },
+    {
+      "kind": "owner",
+      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
+      "claim": "owner: auto-attack is not modeled on either side and never enters any score."
     }
   ],
   "unresolved": [

@@ -18,10 +18,14 @@ public class MechanicsProfileManifestTests
         var manifest = MechanicsProfileManifest.Load(ProfilePath);
 
         Assert.Equal("brd-research-7x-l100", manifest.Id);
+        Assert.Equal(2, manifest.SchemaVersion);
         Assert.Equal(MechanicsProfileManifest.CurrentSchemaVersion, manifest.SchemaVersion);
         Assert.False(manifest.Deployable);
-        Assert.NotEmpty(manifest.Evidence);
-        Assert.NotEmpty(manifest.Unresolved);
+        Assert.Equal(6, manifest.Unresolved.Count);
+        Assert.Equal(4, manifest.Evidence.Count(item => item.Kind == "owner"));
+        Assert.All(
+            manifest.Evidence.Where(item => item.Kind == "owner"),
+            item => Assert.True(item.Claim.StartsWith("owner:", StringComparison.Ordinal), $"owner claim must start with 'owner:': {item.Claim}"));
     }
 
     [Fact]
@@ -133,12 +137,60 @@ public class MechanicsProfileManifestTests
     }
 
     [Fact]
-    public void ADeployableProfileNeedsProbeEvidence()
+    public void ADeployableProfileMayUseOwnerAndLogWithoutProbe()
+    {
+        var manifest = MechanicsProfileManifest.Parse(
+            Json(evidence: OwnerAndLogEvidence(), unresolved: "[]", deployable: true));
+
+        Assert.True(manifest.Deployable);
+        manifest.RequireDeployable(manifest.TableHash);
+    }
+
+    [Fact]
+    public void ADeployableProfileNeedsProbeOrOwnerAndLog()
     {
         var exception = Assert.Throws<ProfileNotCalibratedException>(
             () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: "[]", deployable: true)));
+        Assert.Contains("owner+log", exception.Message);
 
-        Assert.Contains("no probe evidence", exception.Message);
+        var ownerOnly = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: OwnerEvidence(), unresolved: "[]", deployable: true)));
+        Assert.Contains("owner+log", ownerOnly.Message);
+
+        var logOnly = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: LogEvidence(), unresolved: "[]", deployable: true)));
+        Assert.Contains("owner+log", logOnly.Message);
+    }
+
+    [Fact]
+    public void AnOwnerClaimMustNameTheOwner()
+    {
+        var evidence = """[{"kind":"owner","reference":"docs/plans/x.md","claim":"a decision"}]""";
+
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: evidence, unresolved: Unresolved("still-open"))));
+
+        Assert.Contains("owner:", exception.Message);
+    }
+
+    [Fact]
+    public void ALogReferenceMustDeclareItsSampleCount()
+    {
+        var evidence = """[{"kind":"log","reference":"artifacts/fflogs/x","claim":"cached logs"}]""";
+
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: evidence, unresolved: Unresolved("still-open"))));
+
+        Assert.Contains("n=<count>", exception.Message);
+    }
+
+    [Fact]
+    public void ALogReferenceWithFewerThanTenSamplesIsRejected()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: LogEvidence(9), unresolved: Unresolved("still-open"))));
+
+        Assert.Contains("n=<count>", exception.Message);
     }
 
     [Fact]
@@ -183,7 +235,7 @@ public class MechanicsProfileManifestTests
     public void ASchemaVersionMismatchIsRejected()
     {
         var exception = Assert.Throws<ProfileNotCalibratedException>(
-            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: Unresolved("still-open"), schemaVersion: 2)));
+            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: Unresolved("still-open"), schemaVersion: 3)));
 
         Assert.Contains("schemaVersion", exception.Message);
     }
@@ -266,6 +318,15 @@ public class MechanicsProfileManifestTests
     private static string ProbeEvidence() =>
         """[{"kind":"probe","reference":"docs/world-probe.md","claim":"real-machine probe"}]""";
 
+    private static string OwnerEvidence() =>
+        """[{"kind":"owner","reference":"docs/plans/x.md (B0)","claim":"owner: a recorded decision"}]""";
+
+    private static string LogEvidence(int samples = 20) =>
+        $$"""[{"kind":"log","reference":"artifacts/fflogs/x n={{samples}}","claim":"cached log review"}]""";
+
+    private static string OwnerAndLogEvidence() =>
+        "[" + OwnerEvidence()[1..^1] + "," + LogEvidence()[1..^1] + "]";
+
     private static string Unresolved(params string[] ids) =>
         "[" + string.Join(",", ids.Select(id => $$"""{"id":"{{id}}","question":"q","currentDefault":"d","probe":"p"}""")) + "]";
 
@@ -273,7 +334,7 @@ public class MechanicsProfileManifestTests
         string evidence,
         string unresolved,
         bool deployable = false,
-        int schemaVersion = 1,
+        int schemaVersion = 2,
         string? tableHash = null,
         string extra = "")
     {

@@ -1,8 +1,8 @@
 > 回答什么问题 / 读者 / 不回答什么：回答机制 profile 的**机读形状**——`schemaVersion`、`tableHash` 算法、证据等级（`probe` / `code` / `external` / `owner` / `log`）与部署门；读者是改 profile、补证据、接研究口径的人。不回答世界怎么跑（见 [combat-simulation-dynamics](../../openspec/specs/combat-simulation-dynamics/spec.md) 与 `test/AEAssist4.Simulation/`）、不回答职业事实表（见 [brd-facts-v1.md](brd-facts-v1.md)）、不回答读数（见 [ai-acr/readings.md](../ai-acr/readings.md)）。
 
-> 版本：本文定义 **v2** 的证据词汇（`owner` / `log`）。**代码当前仍是 v1**：`MechanicsProfileManifest.CurrentSchemaVersion = 1`、`EvidenceKinds` 只有 `probe|code|external`；B1a 把它切到 2 并同步测试。在 B1a 之前，本文的 v2 字段是**契约**，不是现有 JSON 已经接受的值。
+> 版本：**v2 已实装**。`MechanicsProfileManifest.CurrentSchemaVersion = 2`、`EvidenceKinds` 含 `probe|code|external|owner|log`；`owner` / `log` 的校验（claim 前缀、`n ≥ 10`、部署门）在 `Load`/`Parse` 里。`owner` 只替代 `probe` 的证明力，**不能替代 B6 的保真度**（日志动作重放逐事件对账）。
 
-# 机制 profile 契约（mechanics v1 → v2）
+# 机制 profile 契约（mechanics v2）
 
 `test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json` 是**研究口径的机读摘要**：
 它说"这份研究对应哪张技能表、依据是什么、还有哪些机制没确认"。
@@ -17,7 +17,7 @@
 | `test/AEAssist4.Simulation/Profiles/MechanicsProfileManifest.cs` | `MechanicsProfileManifest` | `Load`/`Parse` + 校验 + `RequireDeployable` |
 | `test/AEAssist4.Simulation/Profiles/MechanicsProfileHash.cs` | `MechanicsProfileHash` | 对技能表算规范 SHA-256 |
 | `test/AEAssist4.Simulation/Profiles/ProfileNotCalibratedException.cs` | `ProfileNotCalibratedException` | 不可部署/哈希不匹配的唯一失败类型 |
-| `test/AEAssist4.Simulation/Profiles/MechanicsEvidence.cs` | `MechanicsEvidence` | 一条依据（`probe`/`code`/`external`） |
+| `test/AEAssist4.Simulation/Profiles/MechanicsEvidence.cs` | `MechanicsEvidence` | 一条依据（`probe`/`code`/`external`/`owner`/`log`） |
 | `test/AEAssist4.Simulation/Profiles/MechanicsUnresolved.cs` | `MechanicsUnresolved` | 一条未确认机制 |
 | `test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json` | 数据 | 诗人 7.x 满级研究口径 |
 
@@ -27,10 +27,10 @@
 |---|---|---|
 | `id` | string | 非空、稳定；报告的 `profileId` 用它 |
 | `title` | string | 可选，仅人读；出现时必须是字符串，内容不参与校验 |
-| `schemaVersion` | int | 必须等于 `MechanicsProfileManifest.CurrentSchemaVersion`（B1a 起为 2；当前代码仍是 1） |
+| `schemaVersion` | int | 必须等于 `MechanicsProfileManifest.CurrentSchemaVersion`（当前 2） |
 | `tableHash` | string | 64 位十六进制，`MechanicsProfileHash.Compute` 的输出 |
 | `deployable` | bool | `true` 时 `unresolved` 必须为空 |
-| `evidence[]` | object[] | 至少一条；每条 `kind` ∈ `probe|code|external|owner|log`（`owner` / `log` 是 v2 词汇，B1a 实装），`reference`、`claim` 非空 |
+| `evidence[]` | object[] | 至少一条；每条 `kind` ∈ `probe|code|external|owner|log`，`reference`、`claim` 非空 |
 | `unresolved[]` | object[] | `deployable=false` 时至少一条；每条 `id` 唯一，`question`/`currentDefault`/`probe` 非空 |
 
 `unresolved.currentDefault` 写**模拟器当前实际在跑什么**（含 `文件:行号`），不写"应该是"。
@@ -44,7 +44,7 @@
 | `probe` | 真机 `WORLD` 探针实测 | `reference` 写日志 / 提交；可单独支持 `deployable` |
 | `code` | 代码或技能表里的事实 | `reference` 写 `文件:行号` 或符号 |
 | `external` | 外部研究 / 攻略 / 数据站 | 约束力低于 `owner` 与 `probe`，只能当假设 |
-| `owner` | 项目 owner 的机制裁决：**约束力高于 `external`，不等于真机实测** | `claim` 必须以 `owner:` 开头；**必须与至少一条 `log` 同时存在**才能支持 `deployable`（B1a 校验） |
+| `owner` | 项目 owner 的机制裁决：**约束力高于 `external`，不等于真机实测** | `claim` 必须以 `owner:` 开头；**必须与至少一条 `log` 同时存在**才能支持 `deployable`（已实装校验） |
 | `log` | 缓存日志复核（不是实时探针） | `reference` 写缓存路径与样本数（形如 `artifacts/fflogs/...` + `n=20`）；**样本数 `n ≥ 10`**（与 A6 同口径） |
 
 **部署门（v2）**：
@@ -53,15 +53,15 @@
 deployable = (unresolved 为空) ∧ ( ≥1 probe ∨ (≥1 owner ∧ ≥1 log) )
 ```
 
-`owner` 可以替代 `probe` 的证明力，但**必须配至少一条 `log`**；`log` 的 `n < 10` 不能当证据。B1a 实装这条校验，**B7 才使用**（B1a 不翻 `deployable`）。
+`owner` 可以替代 `probe` 的证明力，但**必须配至少一条 `log`**；`log` 的 `n < 10` 不能当证据。校验已实装；**B7 才使用**（B1a 只加证据，不翻 `deployable`）。`owner` 不能替代 B6 的保真度。
 
-`owner` 与 `log` 是 **B0.5 定义的 v2 契约**，代码在 **B1a** 实装：`MechanicsProfileManifest.EvidenceKinds` 加这两个值、`CurrentSchemaVersion` 从 1 升到 2，并给上面两条约束加 `Load`/`Parse` 校验与测试。在那之前，现有研究 profile 的 `schemaVersion` 仍是 1、只接受 `probe|code|external`。
+`owner` / `log` 的校验在 `MechanicsProfileManifest.Parse`：`EvidenceKinds` 加这两个值、`CurrentSchemaVersion = 2`，并校验 claim 前缀与 `log` 的样本数。现有研究 profile 已迁到 `schemaVersion: 2`。
 
 ## 校验（`Load`/`Parse` 必抛，不返回半份清单）
 
 - JSON 非法、根不是对象、缺字段、类型不对 → `ProfileNotCalibratedException`。
 - `schemaVersion` 不匹配 → 抛；**不做兼容猜测**。
-- **v2（B1a 实装）**：`kind=owner` 的 `claim` 不以 `owner:` 开头 → 抛；`kind=log` 的 `reference` 不写样本数（形如 `n=<整数>`）或 `n < 10` → 抛。
+- **v2**：`kind=owner` 的 `claim` 不以 `owner:` 开头 → 抛；`kind=log` 的 `reference` 不写样本数（形如 `n=<整数>`）或 `n < 10` → 抛。
 - `tableHash` 不是 64 位十六进制 → 抛。
 - 没有 `evidence`（字段缺失或空数组）→ 抛。"没有依据的 profile 什么也证明不了"。
 - `deployable=true` 但不满足 v2 部署门 `(≥1 probe) ∨ (≥1 owner ∧ ≥1 log)` → 抛。外部资料按定义是假设，不能单独把 profile 抬成可部署。

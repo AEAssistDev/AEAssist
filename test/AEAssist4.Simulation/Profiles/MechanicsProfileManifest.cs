@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace AEAssist4.Simulation;
 
@@ -18,14 +19,19 @@ namespace AEAssist4.Simulation;
 public sealed class MechanicsProfileManifest
 {
     /// <summary>本代码认识的 schema 版本；不匹配直接拒绝，不做兼容猜测。</summary>
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     private static readonly HashSet<string> EvidenceKinds = new(StringComparer.Ordinal)
     {
         "probe",
         "code",
         "external",
+        "owner",
+        "log",
     };
+
+    /// <summary>`log` 证据的样本数写法：`n=20`（与 A6 同口径，至少 10 条）。</summary>
+    private static readonly Regex LogSampleCount = new(@"\bn=(\d+)\b", RegexOptions.CultureInvariant);
 
     private MechanicsProfileManifest(
         string id,
@@ -122,10 +128,13 @@ public sealed class MechanicsProfileManifest
 
             if (evidence.Count == 0)
                 throw new ProfileNotCalibratedException($"Mechanics profile {origin} lists no evidence; a profile without evidence proves nothing.");
-            if (deployable && !evidence.Any(item => item.Kind == "probe"))
+            var hasProbe = evidence.Any(item => item.Kind == "probe");
+            var hasOwner = evidence.Any(item => item.Kind == "owner");
+            var hasLog = evidence.Any(item => item.Kind == "log");
+            if (deployable && !(hasProbe || (hasOwner && hasLog)))
             {
                 throw new ProfileNotCalibratedException(
-                    $"Mechanics profile {origin} is deployable but has no probe evidence; external research is a hypothesis, not a calibration.");
+                    $"Mechanics profile {origin} is deployable but has no probe evidence and no owner+log pair; external research is a hypothesis, not a calibration.");
             }
 
             if (deployable && unresolved.Count > 0)
@@ -181,9 +190,28 @@ public sealed class MechanicsProfileManifest
 
             var kind = RequiredString(entry, "kind", origin);
             if (!EvidenceKinds.Contains(kind))
-                throw new ProfileNotCalibratedException($"Mechanics profile {origin} has evidence kind '{kind}' (expected probe|code|external).");
+                throw new ProfileNotCalibratedException($"Mechanics profile {origin} has evidence kind '{kind}' (expected probe|code|external|owner|log).");
 
-            evidence.Add(new MechanicsEvidence(kind, RequiredString(entry, "reference", origin), RequiredString(entry, "claim", origin)));
+            var reference = RequiredString(entry, "reference", origin);
+            var claim = RequiredString(entry, "claim", origin);
+            if (kind == "owner" && !claim.StartsWith("owner:", StringComparison.Ordinal))
+            {
+                throw new ProfileNotCalibratedException(
+                    $"Mechanics profile {origin} has an owner evidence whose claim does not start with 'owner:'.");
+            }
+
+            if (kind == "log")
+            {
+                var match = LogSampleCount.Match(reference);
+                var samples = match.Success && int.TryParse(match.Groups[1].Value, out var parsed) ? parsed : 0;
+                if (!match.Success || samples < 10)
+                {
+                    throw new ProfileNotCalibratedException(
+                        $"Mechanics profile {origin} has a log evidence whose reference does not contain n=<count> with count >= 10.");
+                }
+            }
+
+            evidence.Add(new MechanicsEvidence(kind, reference, claim));
         }
 
         return evidence;
