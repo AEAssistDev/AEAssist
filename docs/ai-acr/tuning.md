@@ -4,6 +4,8 @@
 
 > 目标态：唯一可训参数集是 `BardTuning`（10 维，不含安全参数）。**2026-10-25 已接线**：字段表里的"现值"就是 `BardTuning.Prior`，每一维在决策侧都有消费者；传先验时读数与改造前逐位相同（`-Diff -Against b5` 18/18 + `eval --suite=selection` 29 614.02）。
 
+> **本文只写现行基因组。** 目标态下可拟合的不止这十维——影子价格 `Π` 与续期价值 `V` 都是拟合出来的，收益类五维迁走之后 `BardTuning` 只剩运维开关。形式与「哪一项用什么方法拟合」见 [utility-model.md](utility-model.md)。
+
 # `BardTuning` 字段表
 
 目标：一个 `BardTuning` 收掉全部收益类参数；安全参数与本表分开（见下节）。范围取自方案 §4.4。
@@ -55,9 +57,9 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
   --against=old.json --allow-research
 
-# 配对 seed 的换人判据
+# 配对 seed 的换人判据（run 不读 --ruler；用 --against + --bootstrap 取 95% 下界）
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll run --seeds=0:20 `
-  --schedule=lindwurm --ruler=0:20 --allow-research
+  --against=<incumbent-genome.json> --bootstrap --allow-research
 
 # 死亡恢复矩阵（失败格退出码 1）
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll death-recovery `

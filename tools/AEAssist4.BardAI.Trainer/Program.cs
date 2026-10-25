@@ -69,6 +69,11 @@ internal static class Program
             if (options.FailBelow is not null && mode is not "eval")
                 throw new ArgumentException("--fail-below is only supported by eval.");
 
+            // `eval kpi` 是 eval 域下的独立命令：它需要强制 CollectKpi 并改走 KPI 计算器，
+            // 不跑 EvalCommand 的分数路径。`kpi` 只认第二个参数，避免把权重文件叫 kpi 时误分发。
+            if (mode == "eval" && args.Length > 1 && args[1].Equals("kpi", StringComparison.OrdinalIgnoreCase))
+                return KpiCommand.Run(options);
+
             var exitCode = mode switch
             {
                 "baseline" => EvalCommand.Baseline(options),
@@ -123,6 +128,13 @@ internal static class Program
                         --fail-below=<score>：可选门（opt-in），报完分数之后再判（eval 判 average objective，
                         --suite 判 aggregate objective）；分数严格小于它 -> 退出码 1（相等通过），并在退出前
                         打一行原因；不给这个开关时 eval 仍恒返回 0。
+              eval kpi [--json=path] [--tag=name]
+                       Five-principles KPI table for the AI policy (forces CollectKpi): per-episode
+                       metrics, per-action idle rows, burst windows, and explicit untested items
+                       (muse-gcds / control-blocked-gcds / threshold fallbacks are never written as 0).
+                       --json writes the deterministic brd-kpi-v1 contract JSON; --tag labels a
+                       baseline round. Rejects --rotation=handwritten (no KPI observation) and
+                       --fail-below (KPI gating arrives in A7).
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                        [--trace-jsonl=path] [--bootstrap] [--against=path] [--episode-ms=...]
                        [--opener=...] [--runway=...] [--weights=path]

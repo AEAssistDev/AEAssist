@@ -26,6 +26,12 @@ internal sealed class CliOptions
     public string? WeightsPath { get; private set; }
     public string? OutputPath { get; private set; }
 
+    /// <summary>`eval kpi --json=path`：契约 JSON 的落盘路径（不给时只打印控制台表）。</summary>
+    public string? JsonPath { get; private set; }
+
+    /// <summary>`eval kpi --tag=name`：写进 JSON 顶层 <c>tag</c> 的基线轮次标签（默认空串）。</summary>
+    public string? Tag { get; private set; }
+
     /// <summary>
     /// `--proc-script`：运气脚本的来源。`fflogs-benchmark` 收 `derived`（默认，逐 parse 从记录推）/ `off` /
     /// 显式 JSON 路径；`eval` 只收路径或 `off`（没有记录序列可推）。见 `ProcScriptDeriver`。
@@ -242,6 +248,9 @@ internal sealed class CliOptions
                 case "proc-script": options.ProcScriptPath = CliOptionParsing.Require(key, value); break;
                 case "fail-below": options.FailBelow = CliOptionParsing.ParseDouble(key, value); break;
                 case "out": options.OutputPath = CliOptionParsing.Require(key, value); break;
+                // eval kpi：契约 JSON 路径 + 基线轮次标签（只被 KpiCommand 消费）。
+                case "json": options.JsonPath = CliOptionParsing.Require(key, value); break;
+                case "tag": options.Tag = CliOptionParsing.Require(key, value); break;
                 case "in": options.InputPath = CliOptionParsing.Require(key, value); break;
                 case "axis": options.AxisName = CliOptionParsing.Require(key, value); break;
                 case "windows": options.DotTimingWindows = CliOptionParsing.ParseInt(key, value); break;
@@ -254,6 +263,10 @@ internal sealed class CliOptions
                 case "lock-dot": options.LockDot = true; break;
                 case "ban": options.BanKeys = CliOptionParsing.Require(key, value); break;
                 case "allow-research": options.AllowResearch = true; break;
+                case "kpi":
+                    // A2：打开只读 KPI 采样（`EpisodeOptions.CollectKpi`）。默认关，关掉时读数逐位不变。
+                    options.Episode = options.Episode with { CollectKpi = true };
+                    break;
                 case "no-timeline": options.NoTimeline = true; break;
                 case "suite": options.SuiteName = CliOptionParsing.Require(key, value); break;
                 case "against": options.AgainstPath = CliOptionParsing.Require(key, value); break;

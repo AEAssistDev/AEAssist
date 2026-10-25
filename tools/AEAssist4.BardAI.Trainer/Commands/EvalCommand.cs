@@ -86,12 +86,10 @@ internal static class EvalCommand
         return ReportFailBelow(options, "average objective", average);
     }
 
-    // 场次族评测：**报均值与跨度，不报单点**。一个改进如果在某一场上赚 2%、另一场上亏 1.9%，
-    // 单点报告会把它写成"赚 2%"；这里给的是"平均 + 最差"，那才是一个策略的属性。
-    // `--against=path` 做**配对**比较（同一批场次、同一顺序），差值比绝对值更能说明问题。
-    private static int Suite(CliOptions options, string suiteName, SimulatedProcScript? procScript)
-    {
-        var scenarios = suiteName.Trim().ToLowerInvariant() switch
+    // `--suite` 的场次解析是 `eval` 与 `eval kpi` 的**同一份**映射：两边各写一份会让同名的
+    // "selection" 跑出不同的场次。未知名字当场抛，不静默退回默认集。
+    internal static EpisodeScenario[] ResolveSuite(CliOptions options, string suiteName) =>
+        suiteName.Trim().ToLowerInvariant() switch
         {
             "train" => EpisodeScenarios.Training(0, options.Seed).Where(s => s.Schedule is not null).ToArray(),
             "heldout" or "held-out" or "test" => EpisodeScenarios.HeldOut.ToArray(),
@@ -99,6 +97,13 @@ internal static class EvalCommand
             "death" => EpisodeScenarios.Death(),
             _ => throw new ArgumentException($"Unknown --suite '{suiteName}' (expected train|heldout|selection|death)."),
         };
+
+    // 场次族评测：**报均值与跨度，不报单点**。一个改进如果在某一场上赚 2%、另一场上亏 1.9%，
+    // 单点报告会把它写成"赚 2%"；这里给的是"平均 + 最差"，那才是一个策略的属性。
+    // `--against=path` 做**配对**比较（同一批场次、同一顺序），差值比绝对值更能说明问题。
+    private static int Suite(CliOptions options, string suiteName, SimulatedProcScript? procScript)
+    {
+        var scenarios = ResolveSuite(options, suiteName);
         var weights = GenomeLoader.LoadWeightsOrPrior(options);
         var against = options.AgainstPath is { } other ? GenomeLoader.LoadWeights(other) : null;
         var episode = GenomeLoader.WithProcScript(options.Episode, procScript);

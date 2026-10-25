@@ -6,7 +6,7 @@
 
 ## 目录
 
-- `Commands/` — 按命令域拆的 static 类 + `CliOptions`：每个命令一个类（`EvalCommand` / `BenchmarkCommand` / `DiagnosticCommands` / `EpisodeCommands` / `TrainCommand`），共享的 episode 评估与权重装载各归一处（`EpisodeEvaluation` / `GenomeLoader` / `Stats`）；`Program` 只留 `Main` / 分发 / `Help`。
+- `Commands/` — 按命令域拆的 static 类 + `CliOptions`：每个命令一个类（`EvalCommand` / `BenchmarkCommand` / `DiagnosticCommands` / `EpisodeCommands` / `TrainCommand` / `KpiCommand`），共享的 episode 评估与权重装载各归一处（`EpisodeEvaluation` / `GenomeLoader` / `Stats`）；`Program` 只留 `Main` / 分发 / `Help`。
 - `Benchmark/` — FFLogs 重放、`intent-match`、`window-order`、`dot-timing`、`buff-coverage`；只做诊断，不进 fitness。
 - `Interventions/` — W1/E2 的实验钩子（窗内序号强制 / 时段禁用）与候选观测面快照；只服务 `dot-timing` / `window-order`。
 - `Dataset/` — 参考循环行形状与 v2 导入共用的死亡/停手类型。
@@ -14,6 +14,7 @@
 - `Episode/` — episode 分区、套件、轨迹、配对统计；`EpisodePolicyOptions` 是 `EpisodeOptions` → `BardPolicyOptions` 的唯一映射。
 - `Export/` — `PolicyBundle`、`CsvTable`（列名 + 行，RFC 4180 转义）与候选 schema 哈希。
 - `Fflogs/` — v2（OAuth + GraphQL）网络通道；`fflogs-v2-schedule` 的单数据集草稿。
+- `Kpi/` — 五原则 KPI：逐帧只读采样环与计算器（`BardKpiCalculator`、`BardKpiJson`、`BardKpiTable`）；`eval kpi` 消费，不改决策/读数。
 - `OgcdLoss/` — P4 `ogcd-loss`：跑默认臂、统计 `SecondOgcd` 的计划/兑现/替换/丢失与逐动作分桶，写 `report.md` / `report.json`。**`BardOgcdCommitDiagnostics`（含报告类型）也在这里**——它从发布包迁入（T3），包内只留 `IBardOgcdCommitObserver` 接缝与一个恒 `null` 的挂点；记账口径未改。
 
 ## 直属类型
@@ -47,9 +48,11 @@ dotnet run --project tools/AEAssist4.BardAI.Trainer -- death-recovery --allow-re
 - `--weights=path`：10 维 `BardTuning` 基因组（`ToWeights()` 顺序）；旧 388 维文件由 `GenomeLoader.LoadWeights` 解码成 10 维，其它长度抛。
 - `--schedule=free|demo|immune|mix1..mix8|<boss轴id>`；`--rotation=handwritten` 是对照臂。
 - `--window-plan=off|auto`（默认 auto）；`--song-plan=off|auto`（默认 auto）。
+- `--kpi`：打开只读 KPI 采样（`EpisodeOptions.CollectKpi`，默认关；`EpisodeResult.KpiSamples`）。每帧一条 `BardKpiFrame` + 28 条动作行，同刻去重、容量 8192 帧；只采样，不参与决策，关掉时读数逐位不变。
 - **已删除的开关**：`--policy` / `--terminal-value` / `--ogcd-hold` / `--ogcd-commit` / `--plans` / `--gcd-arbitration` / `--dot-pricing` / `--legacy-pad` 一律抛 `NotSupportedException`（`--lookahead=greedy` 同样）；逐条决定与读数见 [negative-results.md](../../docs/ai-acr/negative-results.md) §4/§11/§12。`--lookahead=beam` 仍接受（只为旧脚本不炸）。
 - `--beam-depth=N` / `--beam-width=N`（默认 8/8）；`--ruler=off|from:to`。
 - `--fail-below=<score>`（只 `eval` 收，S6b）：报完分数之后判门，分数**严格小于**它 → 退出码 1（相等通过）并打一行原因；不给就仍恒 0（opt-in）。`eval` 判 average objective、`eval --suite=...` 判 aggregate objective；其它子命令传它会抛 `ArgumentException`（退出码 2）。训练日志 CSV 由 `Export/CsvTable`（列名 + 行，RFC 4180 转义，行少一列当场抛）序列化，列名在 `TrainCommand.TrainLogColumns`。
+- `eval kpi [--json=path] [--tag=name]`：强制 `CollectKpi`，跑选中场景，打印五原则表与未测清单；`--json` 落 `brd-kpi-v1` JSON。拒绝 `--rotation=handwritten` 与 `--fail-below`。
 
 ## 评估口径
 
@@ -65,6 +68,8 @@ dotnet run --project tools/AEAssist4.BardAI.Trainer -- death-recovery --allow-re
 dotnet build tools/AEAssist4.BardAI.Trainer
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
   --allow-research
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research `
+  --tag=a1 --json=artifacts/reports/kpi/a1.json
 ```
 
 现行参考：`docs/ai-acr/README.md`；上一份计划（已完成）：`docs/archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md`。

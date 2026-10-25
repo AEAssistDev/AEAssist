@@ -54,7 +54,10 @@ public readonly record struct EpisodeOptions(
     BardSongPlan SongPlan = BardPolicy.DefaultSongPlan,
     // 诊断（P2b-fix3）：把某一轮爆发窗钉死在指定绝对时刻（毫秒，0 = 关）。
     // 训练器 --force-window-ms=（要 --allow-research），只给 free 第二窗的强制对照实验用。
-    long ForceWindowMs = 0);
+    long ForceWindowMs = 0,
+    // A2：KPI 采样（`--kpi`，默认 false）。**关掉时行为与读数逐位不变**；打开只是多记一份只读采样环，
+    // 不参与决策、不进目标。手写/重放臂没有策略观测面，开了也采不到（`EpisodeResult.KpiSamples` 为 null）。
+    bool CollectKpi = false);
 
 /// <summary>
 /// 用**生产调度器**跑一场诗人战斗：`CombatFramePublisher` 发帧 → `CombatScheduler.ExecuteFrame` →
@@ -97,6 +100,18 @@ public sealed class BardEpisodeRunner
     // 这里把"世界真的接受了这一发"的回执喂给计划（resolve 侧不能代替，见计划里的注释）。
     // null = 与没有这段代码时逐位相同。
     private readonly GcdInterventions? _interventions;
+
+    // A2 的 KPI 采样器：由 `Run` 按这一场的开关落地（同一个 runner 会被连跑几场），关掉或没有策略
+    // 观测面时为 null。**不是 readonly**：`Run` 是它唯一的赋值点，C# 的 readonly 字段只能构造函数赋值。
+    private BardKpiSampler? _kpi;
+
+    // A2 的 KPI 专用观测层（另一份对象，只给采样读）：策略自己那份只在某条 lane 打开时才刷新
+    //（动画锁里两条 lane 都关），拿它的 `State` 当逐帧事实会停在最多一两秒之前。这里每帧刷新，
+    // 与 `_kpi` 同生同死；它只读帧、不碰策略，对决策与读数没有任何影响。
+    private BardObservation? _kpiObservation;
+
+    // A2 的 DoT 快照追踪（采样器自己逐帧判施加/刷新帧；策略那份只在其 lane 刷新时才更新）。
+    private readonly BardKpiDotSnapshotTracker _kpiDotSnapshots = new();
 
     private readonly List<EpisodeTrace> _trace = new(256);
     private readonly List<long> _gcdTimes = new(128);
@@ -227,6 +242,13 @@ public sealed class BardEpisodeRunner
         if (options.DurationMs <= 0 || options.StepMs <= 0 || options.EvaluationsPerStep <= 0)
             throw new ArgumentOutOfRangeException(nameof(options));
 
+        // A2：采样器按这一场的开关在这里落地（不是构造函数：同一个 runner 会按不同 options 连跑几场）。
+        // 手写/重放臂没有策略观测面（`_policy is null`），开了也采不到，于是保持 null；
+        // 关掉时它与没有这段代码逐位相同。
+        _kpi = options.CollectKpi && _policy is not null ? new BardKpiSampler() : null;
+        _kpiObservation = null;
+        _kpiDotSnapshots.Reset();
+
         // 场景可以自带时间轴与时长：木桩（120 秒、无窗口）与十分钟的窗口场次必须能同代一起训。
         var schedule = scenario.Schedule ?? options.Schedule ?? FightSchedule.Free;
         var durationMs = scenario.DurationMs ?? options.DurationMs;
@@ -249,6 +271,17 @@ public sealed class BardEpisodeRunner
         // 手写对照组没有时间轴输入（规则表只看帧），所以这里为空。
         if (_policy is not null)
             _policy.Timeline = options.FeedTimeline ? ToTimeline(schedule) : BardTimeline.Empty;
+        // A2：KPI 专用的第二份观测层（只在开采样且有策略时建）。估值与时间轴按这一场的策略配置投影，
+        // 采到的事实口径才与策略一致；它在 `SampleKpi` 里每帧刷新，**不与策略共享任何状态**。
+        if (_kpi is not null && _policy is not null)
+        {
+            _kpiObservation = new BardObservation
+            {
+                Valuation = BardValuation.FromTuning(_policy.Tuning),
+                Timeline = _policy.Timeline,
+            };
+        }
+
         _lastIntentAtMs = _world.MonotonicTimeMs;
 
         // E1：观察窗在开跑前落地（起点 ≤ 0 的窗从"开打前"起算，第一帧的提交属于它）。
@@ -305,6 +338,7 @@ public sealed class BardEpisodeRunner
     {
         ObserveSubmissions();
         SampleWatchWindows();
+        SampleKpi(frame);
         if (_policy is null)
             return;
 
@@ -420,6 +454,60 @@ public sealed class BardEpisodeRunner
                 _windowEndPotency[index] = potency;
             }
         }
+    }
+
+    // A2：把这一帧的只读事实收进采样环（只有 `--kpi` 打开的场次才走这里）。
+    // 事实面来自**专用的第二份观测层**并逐帧刷新：策略自己那份只在 GCD/oGCD lane 打开时刷新
+    //（动画锁里两条 lane 都关），拿它当逐帧事实的话，buff/DoT 剩余、队友窗相位与动作可用性会停在
+    // 最多一两秒之前。这份观测层是另一个对象，只读帧、不碰策略，对决策与读数没有任何影响。
+    // `HasGcd` / `HasOgcd` 等"上一次决策"字段仍取策略读数（它们本来就只有 lane 跑过才有值）。
+    private void SampleKpi(CombatFrame frame)
+    {
+        if (_kpi is null || _kpiObservation is null || _policy is null)
+            return;
+
+        // 用调度器的 `LastFrame`（= 发布帧 + 本帧执行窗口/历史）：原始发布帧的 `ExecutionWindow` 是空的，
+        // 而 `GcdRemainingMs` / `RemainingWeaveCapacity` 就在那里。`Refresh` 收接口，所以这里有一次装箱
+        //（诊断路径；采样器内部仍然零分配）。
+        _kpiObservation.Refresh(_pump.Scheduler.LastFrame);
+        var state = _kpiObservation.State;
+        // DoT 快照按**帧**判：剩余升到满档那一帧就是施加/刷新，把当时的增伤倍率记成新快照。
+        // 策略自己那份只在 lane 刷新时才更新（最多晚一两秒），不能当采样口径。
+        _kpiDotSnapshots.Observe(in state);
+        _kpiObservation.SetDotSnapshotMultipliers(
+            _kpiDotSnapshots.CausticSnapshotMultiplier, _kpiDotSnapshots.StormSnapshotMultiplier);
+        state = _kpiObservation.State;
+
+        var row = BardKpiFrame.Create(
+            // 行时刻 = 这一帧的发布时刻（与采样器的去重键同源，严格递增）。
+            frame.Header.SampledAtMs,
+            in state,
+            state.CausticSnapshotMultiplier,
+            state.StormSnapshotMultiplier,
+            _policy.HasGcd,
+            _policy.HasOgcd,
+            _policy.LastGcdCandidate,
+            _policy.LastOgcdCandidate,
+            _policy.LastGcdScore,
+            _policy.LastOgcdScore,
+            _world.ForcedIdleMs,
+            _world.InvulnerableMs);
+
+        // 动作行按 catalog 下标走（与观测层的 `_views` 同一顺序）：栈上开一格，帧内零分配。
+        Span<BardKpiActionSample> samples = stackalloc BardKpiActionSample[BardActions.Count];
+        for (var index = 0; index < samples.Length; index++)
+        {
+            ref readonly var view = ref _kpiObservation.View((BardAction)index);
+            var canonicalId = BardActions.Defs[index].CanonicalId;
+            samples[index] = new BardKpiActionSample(
+                view.Ready,
+                view.CooldownRemainingMs,
+                (byte)_world.CurrentCharges(canonicalId),
+                (byte)_world.MaxCharges(canonicalId),
+                (float)_world.GetRecastTime(canonicalId).TotalMilliseconds);
+        }
+
+        _kpi.Capture(frame.Header.SampledAtMs, in row, samples);
     }
 
     // 落在免疫窗口里的爆发开关发数：那几发按下去，整段 buff 窗口都在白打。
@@ -572,6 +660,8 @@ public sealed class BardEpisodeRunner
             UsedActions = used,
             Failures = _failures,
             Decisions = _decisions,
+            // A2：采样只在 `--kpi` 打开的场次存在；`Build` 拷出定长副本，之后与采样器解耦。
+            KpiSamples = _kpi?.Build(),
         };
     }
 

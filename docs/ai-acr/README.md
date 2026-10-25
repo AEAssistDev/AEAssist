@@ -6,12 +6,15 @@
 
 # AI 诗人 ACR 文档索引
 
-`AEAssist.ACR.BardAI` 的现行参考。`RotationId = "ai.bard"`（`BardAiRotationEntry.RotationId`）。十份文档各回答一个问题；同一事实只在一处定义，其余位置给链接。
+`AEAssist.ACR.BardAI` 的现行参考。`RotationId = "ai.bard"`（`BardAiRotationEntry.RotationId`）。十三份文档各回答一个问题；同一事实只在一处定义，其余位置给链接。
 
 ## 读者与入口
 
 | 你要做的事 | 先读 |
 |---|---|
+| 判断这一版打得好不好、缺口在哪 | [evaluation.md](evaluation.md) |
+| 看彻底改造之后的形状（含训练器工程） | [target-architecture.md](target-architecture.md) |
+| 决定「这条规则要不要改成效用值、能不能学」 | [utility-model.md](utility-model.md) |
 | 改一帧决策、加一条判据 | [decision-path.md](decision-path.md) |
 | 查伤害 / DoT / 歌 / 开窗为什么这样算 | [valuation.md](valuation.md) |
 | 调参数、跑训练、判「是不是杠杆」 | [tuning.md](tuning.md) |
@@ -26,6 +29,9 @@
 
 | 文档 | 一句话职责 | 回答的问题 |
 |---|---|---|
+| [evaluation.md](evaluation.md) | 五条原则、逐项指标与门槛、可测性缺口 | 这版打得好不好、哪一项还没测 |
+| [target-architecture.md](target-architecture.md) | 目标态分层、工程拆分、构建期生成、训练器模块与命令 | 改造之后长什么样、数据怎么流 |
+| [utility-model.md](utility-model.md) | 规则的五类分诊、效用函数 `U = Exact + Π + V − Mask`、option 尺度、负结果的读法、不退化四道锁 | 哪条规则能改成效用值、哪一项能学、学坏了怎么退 |
 | [overview.md](overview.md) | 范围、非目标、一帧流程图、名词表 | 这个包做什么、不做啥、一帧里谁先谁后 |
 | [decision-path.md](decision-path.md) | 目标模块、判据归属、不变量 | 一条判据写在哪、为什么在那层 |
 | [valuation.md](valuation.md) | 伤害 / DoT / 歌 / 窗的公式、单位、边界 | 这个数怎么来的、单位是什么 |
@@ -40,7 +46,11 @@
 
 | 事实 | 唯一定义处 | 其它位置 |
 |---|---|---|
+| 五条原则、指标定义与门槛 | [evaluation.md](evaluation.md) | `AGENTS.md`、本索引只给链接 |
+| KPI 的指标 id、公式、分母、采样时机与 JSON | [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) | [evaluation.md](evaluation.md) 只写人读定义 |
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
+| 效用函数的形式与五项组成 | [utility-model.md](utility-model.md)「效用函数的形式」 | 计划与目标架构只给链接 |
+| 负结果的「否定 / 未否定」对照 | [utility-model.md](utility-model.md)「负结果的正确读法」 | [negative-results.md](negative-results.md) 只留假设 / 读数 / 结论 |
 | 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md`、计划文档只给链接 |
 | 团辅权重 θ | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 θ |
 | DoT 倍率比阈值 R | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 R |

@@ -1,0 +1,269 @@
+using System.Globalization;
+using System.Text;
+using AEAssist.ACR.BardAI.Ai;
+
+namespace AEAssist4.BardAI.Trainer;
+
+/// <summary>
+/// 原则 2（空转）：<c>abc-uptime</c> 的 GCD 覆盖率（分母 = 世界有效 GCD 复唱积分）、自由 / 对齐技能的
+/// "满层等待 ÷ 世界有效复唱"、九天连箭的偏移诊断，以及六件被跟踪技能的首发时刻。
+/// 空转只在 <c>activeDt</c> 上积（被时间轴按住的时间不算空转），复唱与充能取世界读数，
+/// 不用静态表反算；<c>idle-aligned</c> 的"到下一个爆发窗"兜底门槛 v1 不实现（A6 才有参考集）。
+/// </summary>
+internal static class BardKpiIdleCalculator
+{
+    private const long EmpyrealRecastMs = 15_000;
+    private const long DriftThresholdMs = 2_000;
+    private const long DriftAllowanceMs = 4_000;
+
+    // 两次九天之间被迫空转 ≥ 15 秒才给 4 秒重开宽容（DriftingEa.tsx）。
+    private const long ForcedIdleAllowanceThresholdMs = 15_000;
+
+    private static readonly BardAction[] FreeActions =
+    [
+        BardAction.EmpyrealArrow,
+        BardAction.Sidewinder,
+        BardAction.HeartbreakShot,
+        BardAction.RainOfDeath,
+    ];
+
+    private static readonly BardAction[] AlignedActions =
+    [
+        BardAction.RagingStrikes,
+        BardAction.BattleVoice,
+        BardAction.RadiantFinale,
+        BardAction.Barrage,
+        BardAction.WanderersMinuet,
+        BardAction.MagesBallad,
+        BardAction.ArmysPaeon,
+    ];
+
+    // 首发时刻上限（毫秒）：九天 4 000、战斗之声 / 光明神 7 500、猛者 2 500、纷乱箭 / 侧风 12 000。
+    private static readonly (BardAction Action, long LimitMs)[] FirstUseLimits =
+    [
+        (BardAction.EmpyrealArrow, 4_000),
+        (BardAction.BattleVoice, 7_500),
+        (BardAction.RadiantFinale, 7_500),
+        (BardAction.RagingStrikes, 2_500),
+        (BardAction.Barrage, 12_000),
+        (BardAction.Sidewinder, 12_000),
+    ];
+
+    internal static void Calculate(BardKpiInput input, BardKpiCalculator.Draft draft)
+    {
+        ReportAbcUptime(input, draft);
+        ReportIdle("idle-free", FreeActions, input, draft);
+        ReportIdle("idle-aligned", AlignedActions, input, draft);
+        // 对齐类的**读数**是 measured；它的无参考兜底门槛（"≤ 到下一个爆发窗起点的等待"）v1 没实现。
+        draft.AddUntestedReason(BardKpiCalculator.IdleAlignedFallbackReason);
+        ReportEmpyrealDrift(input, draft);
+        ReportFirstUseOffset(input, draft);
+    }
+
+    // abc-uptime：gcdSubmissions / Σ(activeDt / 世界有效 GCD 复唱)。分母积分世界每一帧真正在用的
+    // GCD 复唱（`BurstShot` 的动作行，含动作速度与军神加速），所以分子里的 GCD 与分母同一口径，
+    // 军神段不需要另扣。**不夹上界**：> 1 是"提交数超过这一场的复唱预算"的信号，夹掉就看不见了。
+    private static void ReportAbcUptime(BardKpiInput input, BardKpiCalculator.Draft draft)
+    {
+        var frames = input.Samples.Frames;
+        var samples = input.Samples;
+        var budget = 0d;
+        for (var index = 0; index < frames.Count; index++)
+        {
+            var recastMs = samples.ActionSample(index, BardAction.BurstShot).RecastMs;
+            if (recastMs <= 0f)
+                continue;
+            budget += BardKpiCalculator.ActiveDt(frames, index) / (double)recastMs;
+        }
+
+        if (budget <= 0d)
+        {
+            draft.AddMetric(BardKpiMetric.NotApplicable(
+                "abc-uptime",
+                BardKpiDirection.Higher,
+                "ratio",
+                "no frame carries a positive effective GCD recast"));
+            return;
+        }
+
+        var value = Math.Max(0d, input.GcdSubmissions / budget);
+        draft.AddMetric(BardKpiMetric.Measured(
+            "abc-uptime",
+            BardKpiDirection.Higher,
+            value,
+            "ratio",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"gcds={input.GcdSubmissions} budget={budget:0.###}")));
+        draft.AddApproximate(BardKpiCalculator.AbcUptimeApproximation);
+    }
+
+    // 逐动作 Σ activeDt / recastMs，只在"满层且世界给了有效复唱"的帧上积；不要求 Ready
+    //（Ready 会被动画锁 / 资源 / 前提压低，空转问的是"本来可以按却一直满层")。
+    private static void ReportIdle(
+        string metric, IReadOnlyList<BardAction> actions, BardKpiInput input, BardKpiCalculator.Draft draft)
+    {
+        var total = 0d;
+        var blocked = 0;
+        for (var index = 0; index < actions.Count; index++)
+        {
+            var action = actions[index];
+            if (IsBlocked(input, action))
+                blocked++;
+            var value = IdleCasts(input, action);
+            total += value;
+            draft.AddAction(metric, BardActions.Of(action).Key.Value, value, "casts");
+        }
+
+        draft.AddMetric(BardKpiMetric.Measured(
+            metric,
+            BardKpiDirection.Lower,
+            total,
+            "casts",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"actions={actions.Count} blocked={blocked} idleCasts={total:0.###}")));
+    }
+
+    private static double IdleCasts(BardKpiInput input, BardAction action)
+    {
+        // 本场被关掉 / 禁用的动作按住不算空转：那是外部控制，不是"本来可以按却没按"。
+        if (IsBlocked(input, action))
+            return 0d;
+
+        var frames = input.Samples.Frames;
+        var samples = input.Samples;
+        var total = 0d;
+        for (var index = 0; index < frames.Count; index++)
+        {
+            var sample = samples.ActionSample(index, action);
+            // Do NOT require Ready: 满层 + 世界有效复唱 > 0 就是"这一帧本来可以按"。
+            if (sample.MaxCharges == 0 || sample.Charges != sample.MaxCharges || sample.RecastMs <= 0f)
+                continue;
+            total += BardKpiCalculator.ActiveDt(frames, index) / (double)sample.RecastMs;
+        }
+
+        return total;
+    }
+
+    // 九天连箭的偏移：gap − 15000，中间被迫空转 ≥ 15s 时允许 4000；只把 > 2000ms 的单次计进 count。
+    private static void ReportEmpyrealDrift(BardKpiInput input, BardKpiCalculator.Draft draft)
+    {
+        var frames = input.Samples.Frames;
+        var trace = input.Trace;
+        var casts = 0;
+        var count = 0;
+        var totalDrift = 0L;
+        var maxDrift = 0L;
+        var previousAtMs = 0L;
+        var hasPrevious = false;
+
+        foreach (var entry in trace)
+        {
+            if (!BardActions.TryFindByCanonicalId(entry.ActionId, out var action)
+                || action != BardAction.EmpyrealArrow)
+                continue;
+
+            casts++;
+            if (hasPrevious)
+            {
+                var gap = entry.AtMs - previousAtMs;
+                var forcedBetween = frames[BardKpiCalculator.FrameIndexAt(frames, entry.AtMs)].ForcedIdleMs
+                                    - frames[BardKpiCalculator.FrameIndexAt(frames, previousAtMs)].ForcedIdleMs;
+                var allowance = forcedBetween >= ForcedIdleAllowanceThresholdMs ? DriftAllowanceMs : 0L;
+                var drift = Math.Max(0L, gap - EmpyrealRecastMs - allowance);
+                totalDrift += drift;
+                if (drift > maxDrift)
+                    maxDrift = drift;
+                if (drift > DriftThresholdMs)
+                    count++;
+            }
+
+            previousAtMs = entry.AtMs;
+            hasPrevious = true;
+        }
+
+        if (casts < 2)
+        {
+            draft.AddMetric(BardKpiMetric.NotApplicable(
+                "empyreal-drift",
+                BardKpiDirection.Lower,
+                "count",
+                string.Create(CultureInfo.InvariantCulture, $"casts={casts}; need at least two casts to measure a gap")));
+            return;
+        }
+
+        draft.AddMetric(BardKpiMetric.Measured(
+            "empyreal-drift",
+            BardKpiDirection.Lower,
+            count,
+            "count",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"casts={casts} count={count} maxDriftMs={maxDrift} totalDriftMs={totalDrift}")));
+    }
+
+    // 场景 / 手动控制关掉的动作在位图里；位序号就是 `BardAction`。
+    private static bool IsBlocked(BardKpiInput input, BardAction action) =>
+        (input.BlockedActions & (1UL << (int)action)) != 0;
+
+    // 首发偏移：每个被跟踪技能的第一发时刻 vs 上限；没出手过的技能**不出逐动作行**、不算违规。
+    private static void ReportFirstUseOffset(BardKpiInput input, BardKpiCalculator.Draft draft)
+    {
+        var limits = FirstUseLimits;
+        var firstUse = new long[limits.Length];
+        Array.Fill(firstUse, -1L);
+
+        foreach (var entry in input.Trace)
+        {
+            if (!BardActions.TryFindByCanonicalId(entry.ActionId, out var action))
+                continue;
+            for (var index = 0; index < limits.Length; index++)
+            {
+                if (limits[index].Action == action && firstUse[index] < 0)
+                    firstUse[index] = entry.AtMs;
+            }
+        }
+
+        var castSkills = 0;
+        var violations = 0;
+        var detail = new StringBuilder();
+        for (var index = 0; index < limits.Length; index++)
+        {
+            if (IsBlocked(input, limits[index].Action))
+                continue;
+            var action = limits[index].Action;
+            if (firstUse[index] < 0)
+                continue;
+            castSkills++;
+            var limit = limits[index].LimitMs;
+            draft.AddAction("first-use-offset", BardActions.Of(action).Key.Value, firstUse[index], "ms");
+            if (firstUse[index] <= limit)
+                continue;
+            violations++;
+            detail.Append(' ')
+                .Append(BardActions.Of(action).Key.Value)
+                .Append('=')
+                .Append(firstUse[index])
+                .Append('/')
+                .Append(limit);
+        }
+
+        if (castSkills == 0)
+        {
+            draft.AddMetric(BardKpiMetric.NotApplicable(
+                "first-use-offset",
+                BardKpiDirection.Lower,
+                "count",
+                "no tracked skill was cast in this fight"));
+            return;
+        }
+
+        draft.AddMetric(BardKpiMetric.Measured(
+            "first-use-offset",
+            BardKpiDirection.Lower,
+            violations,
+            "count",
+            string.Create(CultureInfo.InvariantCulture, $"casts={castSkills} violations={violations}{detail}")));
+    }
+}

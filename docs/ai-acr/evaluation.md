@@ -1,0 +1,184 @@
+> 回答什么问题 / 读者 / 不回答什么：回答「BardAI 打得算不算好」按什么判、每个判据的指标怎么算、门槛从哪来、哪些指标已经能测；读者是改策略、跑训练、验收版本的人；不回答数值事实（见 [世界机制的外部核对表](../ffxiv-mechanics-crosscheck.md)）、不回答读数（见 [readings.md](readings.md)）、不回答训练流程（见 [tuning.md](tuning.md)）。
+
+> **判据的优先级：五条原则（纲） > xivanalysis 的诗人裁定（目） > 本仓实现（现值）。** 原则与外部裁定冲突时以原则为准；原则没覆盖的细节以 xivanalysis 同版本裁定为准；三者与代码冲突时当场改代码或改本文，不留第三种说法。
+
+> 外部裁定的版本锚点：xivanalysis 提交 `f532855e635bdfb4211cec8128d582dadfdc6a75`（分支 `dawntrail`，2026-09-25），与 [世界机制的外部核对表](../ffxiv-mechanics-crosscheck.md) 用的是同一棵树；本仓的校验副本在 `artifacts/ref/xivanalysis`（gitignored）。**升级客户端版本时，这份锚点与外部的裁定表要一起重核。**
+
+# 五条原则与指标族
+
+判定一个 ACR 打得好不好，看的是下面五条，不是单个总分。每条对应一组指标；指标只做**审计**，不进训练目标（理由见本文末「为什么不进目标」）。
+
+| # | 原则 | 指标族 | 主要裁定来源 |
+|---|---|---|---|
+| 1 | 高威力技能对齐队友爆发；自己有 buff 时让更多高威力技能吃到自己的 buff | `burst-window-*`（自己三 buff 交叠窗内的动作与 GCD 数）、`party-align-*`（高威力落在队友支援窗） | xivanalysis `BuffWindows/BurstWindow.tsx`、`MuseBuffWindow.tsx` |
+| 2 | 降低独立复唱技能的空转；自由技能累计空转 < 1 个 | `idle-free`、`idle-aligned`、`empyreal-drift` | xivanalysis `OGCDDowntime.ts`、`DriftingEa.tsx` |
+| 3 | DoT 的快照机制与覆盖收益计算 | `dot-uptime`、`dot-clip-per-min`、`dot-snapshot-net` | xivanalysis `DoTs.tsx` |
+| 4 | 机制细节做到极致，用细项指标而不是全局威力期望 | `burst-window-actions` 的逐动作项、`refulgent-proc-waste`、`aoe-choice`、`resource-waste` | xivanalysis `BurstWindow.tsx`、`RefulgentProcs.tsx`、`MultiHitSkills.ts` |
+| 5 | 外部控制（关爆发 / 关某类技能） | `control-violations`、`control-blocked-*` | 本仓 [BardControl](../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardControl.cs) |
+
+# 逐指标定义
+
+单位与分母写死在定义里：口径一变，历史读数就不可比，所以每个指标只在这里定义一次。
+
+## 1 爆发与对齐
+
+| 指标 | 定义 | 门槛 | 来源 |
+|---|---|---|---|
+| `burst-overlap-gcds` | 「三 buff 交叠窗」= 猛者、战斗之声、光明神**同时**在身上的区间；每窗内成功 GCD 数 | 期望 **7**；窗内军神 GCD ≥ 2 时期望 **8** | `BurstWindow.tsx` 的 `requiredGcds: 7` + `adjustMuseGcdCount` |
+| `burst-window-actions` | 每个交叠窗内逐动作期望：纷乱箭 1、伶牙俐齿 1、绝峰箭 1、爆破箭 1、返场余音 1、共鸣箭 1、九天连箭 ≥ 1、侧风诱导箭 1、碎心箭或死亡箭雨合计 3 | 逐项按缺 1 / 3 / 5 分档报告 | `BurstWindow.tsx` 的五个 `ExpectedActionsEvaluator` |
+| `party-align-share` | 高威力 GCD（威力 ≥ 600：爆破箭、共鸣箭、返场余音）的**威力加权**占比，落在队友支援窗内 | 越高越好；非回归 | 本仓原则 1；窗口相位见 [valuation.md](valuation.md) |
+| `own-buff-align-share` | 同上，落在自己 20 秒增伤窗内 | 越高越好；非回归 | 本仓原则 1 |
+| `muse-gcds` | 每个军神之 Muse 窗内 GCD 数 | 期望 **5** | `ArmysMuse.tsx` 的 `requiredGcds: 5` |
+
+两条口径必须钉住：
+
+1. **「交叠窗」与「队友支援窗」是两个对象**，不许合并成一个指标。前者是玩家自己三件爆发 buff 的交叠（xivanalysis 用来数 GCD 与逐动作），后者是队友给玩家的 +15 %（本仓 `SimulatedPartySpec` 的相位）。原则 1 两件事都要，所以两个指标都留。
+2. **加权用威力，不用发数**。按发数计时，一发 220 的爆发射击与一发 700 的爆破箭权重相同，正好与原则 1 的「更多高威力技能」相反。现值按发数（见下节「现状」）。
+
+## 2 空转
+
+空转的单位是「个」：`累计等待毫秒 ÷ 该技能的有效复唱`。**有效复唱**指世界此刻真的在用的那个值——带充能的技能、被诗心减复唱的碎心箭，都不能用静态表反算（理由见下节）。
+
+| 指标 | 定义 | 门槛 | 来源 |
+|---|---|---|---|
+| `idle-free` | 自由技能（九天连箭、侧风诱导箭、碎心箭/死亡箭雨）每发之间「满层等待」的累计毫秒 ÷ 有效复唱 | **≤ 同副本 top-20 均值**；没有参考样本时退到 `< 1` | 原则 2 + FFLogs 前 20（见「相对门槛」） |
+| `idle-aligned` | 对齐型技能（猛者、战斗之声、纷乱箭、三首歌）的同类读数 | **≤ 同副本 top-20 均值**；没有样本时退到「≤ 到下一个爆发窗起点的等待，光明神额外 10 000 ms」 | 同上 + `OGCDDowntime.ts` |
+| `empyreal-drift` | 每次九天连箭相对「上次施放 + 15 000 ms」的超出量 | 单次 **> 2 000 ms** 才计；停手 ≥ 15 000 ms 之后的重开允许 **4 000 ms**。**这是诊断线，不单独判红**——判据随 `idle-free` | `DriftingEa.tsx` |
+| `first-use-offset` | 每个被跟踪技能的第一发相对战斗开始的时刻上限 | 九天 4 000；战斗之声/光明神 7 500；猛者 2 500；纷乱箭/侧风 12 000。**诊断线，不判红** | `OGCDDowntime.ts` |
+
+**绝对门槛只当参考线，不当放行条件**。xivanalysis 给的数字是「一个人打得好不好」的通用分档，不是「这台机器该达到多少」；玩家侧的实际水平按副本、按版本、按队伍配置差得很远。空转这一类指标的判据因此改成**相对同副本 top-20**（下一节），xivanalysis 的数字留在报告里做对照。
+
+## 相对门槛：以 FFLogs 同副本前 20 为尺
+
+一句话：**定义取 xivanalysis，门槛取数据。**
+
+| 项 | 规则 |
+|---|---|
+| 参考集 | 同一副本（同一 `fightId` 语义）的 top-20 parse，取自 `artifacts/fflogs/reference-<fight>/`；每份一行 `reference-sequences.jsonl` |
+| 参考值 `R` | 该 20 份 parse 在**同一指标、同一公式**上的均值 |
+| 判定 | 空转类（越小越好）：`our ≤ R` 通过；对齐类（越大越好）：`our ≥ R` 通过 |
+| 单侧 | 只判「不劣于均值」，不判「好多少」；比均值更好不额外加分 |
+| 样本下限 | `n ≥ 10` 才出相对门槛；`n < 10` 的副本只报绝对值，不判红 |
+| 适用面 | 只对**真实副本轴**（来自 FFLogs 的场景）生效；`free` / `burst-locked` / `dot-locked` / `banned` 是合成场景，没有参考集，一律只用绝对门槛或只报读数 |
+| 侧向一致性 | 参考侧与线上侧用**同一个公式**算（见下），所以近似误差同向，比值可比 |
+| 更新时机 | 每次拉新一批 parse 就重算 `R`；`R` 落盘成 JSON，带副本 id、样本数、日期与公式版本 |
+
+参考侧怎么算（与线上同一份实现）：
+
+```
+active      = 战斗时长 − 停手（不可选中 + 锁行动）
+maxCasts    = floor(active / 有效复唱) + 初始层数
+idleCasts   = maxCasts − 实际施放数
+```
+
+两点必须写清：
+
+1. **被诗心加速的技能，绝对值没有意义，比值有意义**。碎心箭那一组每吃一次贤者的诗心就减 7 500 ms，静态表算出的 `maxCasts` 会把两侧一起算小；因为两侧用同一公式，`idleCasts / maxCasts` 的**相对高低仍然可比**。报告里要标注「该技能受 proc 加速，只看相对值」。
+2. **停手必须扣**。两侧都扣 `active`；不扣的话「被机制按住」会被算成空转，而机制时长与队伍水平无关，会污染比较。
+
+## 原则 2 的门槛为什么从 `< 1` 改成相对值
+
+`< 1` 来自 xivanalysis 给九天连箭的 `allowedAverageDowntime: 1`——那是「一个周期的平均空转」的通用容忍度，在**没有**参考数据时仍然是最好的兜底。但同一个副本里，top-20 的实际空转可能只有 0.3 个（打得紧）也可能是 0.9 个（机制挤压多）：固定门槛要么太松、要么太严。因此：
+
+- **有参考样本**（`n ≥ 10`）：判 `our ≤ R`，`< 1` 只作对照；
+- **没有参考样本**：退到 `< 1`，并在报告里写明「无参考，用兜底门槛」。
+
+## 3 DoT
+
+| 指标 | 定义 | 门槛 | 来源 |
+|---|---|---|---|
+| `dot-uptime` | 两条 DoT 的覆盖率（按理论满跳数折算） | ≥ 95 % | 现有结构门；`DoTs.tsx` 的 Checklist |
+| `dot-clip-per-min` | 两条 DoT 提前刷新造成的裁剪秒数的**均值**，折算到每分钟 | 10 s/分 → 轻微，15 → 中，20 → 重 | `DoTs.tsx` 的 `SEVERITIES.CLIPPING` |
+| `dot-snapshot-net` | 刷新净收益 = 新快照下剩余跳数的增量 − 被裁掉的跳数 | ≥ 0；为负即缺陷 | 本仓原则 3；公式见 [valuation.md](valuation.md) 的 ΔDoT |
+
+**裁剪量不是缺陷指标**。xivanalysis 的注释写明「诗人每 120 秒常规裁 ~15 秒」，它的分级从 10 s/分才起算；本仓的估值也承认「往更好的快照里重拍可能是负收益」。所以：`dot-clip-per-min` 只当**异常探测**（突然翻倍说明刷新逻辑坏了），判缺陷用 `dot-snapshot-net`。
+
+## 4 机制细节
+
+| 指标 | 定义 | 门槛 | 来源 |
+|---|---|---|---|
+| `refulgent-proc-waste` | 鹰眼被「本可以用辉煌箭却打了别的武器技能」覆盖的次数；以及鹰眼过期未用次数 | 0 | `RefulgentProcs.tsx` 的 `overwroteProc` / `droppedProc` |
+| `aoe-choice` | 目标数 ≥ 2 时是否改用百首龙牙箭 / 影噬箭 / 死亡箭雨 | 违规次数 0 | `MultiHitSkills.ts` 的 `minTargets: 2` |
+| `resource-waste` | 绝峰箭施放时的灵魂之声、完美音调施放时的诗心层数、纷乱箭之后的接续 | 逐项报告，不设单一门槛 | 原则 4 |
+| `wasted-burst-ms` | 爆发 buff 时长落在免疫窗里的毫秒数 | 0 | 现有读数 `WastedBurstMs` |
+
+## 5 外部控制
+
+| 指标 | 定义 | 门槛 | 来源 |
+|---|---|---|---|
+| `control-violations` | 违反本场限制（关爆发 / 关 DoT / 禁用清单）的提交次数 | **0** | 现有结构门 |
+| `control-blocked-gcds` | 被关掉的类别在关闭期间「本来会出手」的次数 | 只报告 | 原则 5 |
+
+# 与 xivanalysis 的口径差异（必须记录，别改回去）
+
+1. **GCD 覆盖率的分母不是「总时长」**。xivanalysis 的诗人版 `AlwaysBeCasting` 把军神与军神之 Muse 期间整段排除——因为那段时间的 GCD 速度不可合成。本仓的主口径不整段扣：逐帧积**世界的有效 GCD 复唱**（`Σ activeDt / gcdRecastMs`，见 `brd-kpi-v1.md`），速度变化直接进分母，歌段里的 GCD 也照常进分子；读数可以超过 1，超过是口径或执行的信号，不夹到 100 %。参考侧（A5）用重放的 GCD 间隔推有效复唱，报告标注近似。
+2. **DoT 分档从宽**。见上节：10 s/分才提示。本仓不把「每 120 秒裁 15 秒」当缺陷。
+3. **xivanalysis 的爆发窗不检查完美音调**。它的 oGCD 期望只有九天连箭（≥ 1）与侧风诱导箭（1），完美音调只出现在 `Repertoire.tsx` 的量谱里、没有判定。所以「完美音调该在什么时机打」没有外部裁定可抄；本仓的 `PitchPerfectDue` 是候选资格门，不要因为「外部没提」就去掉它（去掉它的读数见 [negative-results.md](negative-results.md) §10）。
+4. **两处豁免必须照抄**。开场：`window.start − 60 000 ≤ 战斗开始` 的窗把绝峰箭/爆破箭的期望减 1（初窗没有灵魂之声可花）；收尾：`isRushedEndOfPullWindow` 的窗把伶牙俐齿、纷乱箭、九天/侧风、返场/共鸣的期望整体下调。漏掉这两条，开场窗与收尾窗会被判成缺陷。
+5. **伶牙俐齿的期望随目标数上升**。窗内出现过的敌对目标数每多一个，期望 +1（基线 1）；单目标时恒为 1。
+
+# 现状：哪些能测、哪些不能
+
+`eval kpi` 按 [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) 逐帧采 `BardState` + 全部动作行，产出下表读数；JSON 里 `value = null` 的项就是"不能测"。
+
+| 指标 | 现状 | 缺口 |
+|---|---|---|
+| `dot-uptime`、`control-violations`、`wasted-burst-ms` | **已能测** | — |
+| `abc-uptime` | **已能测**（逐帧积世界有效 GCD 复唱） | 读数可超过 1；参考侧在 A5 用重放间隔推复唱 |
+| `idle-free` / `idle-aligned` | **已能测**（满层等待 ÷ 世界有效复唱） | `idle-aligned` 的无参考兜底门槛未实现，等 A6 的 `R` |
+| `empyreal-drift`、`first-use-offset` | **已能测**（诊断线，不单独判红） | 上限沿用 xivanalysis 的通用分档 |
+| `burst-overlap-gcds`、`burst-window-actions` | **已能测**（三 buff 交叠窗 + 逐动作期望） | 8 GCD 的军神变体未测（Army's Muse 状态不在采样面） |
+| `party-align-share`、`own-buff-align-share` | **已能测**（威力加权） | 参考侧未接（A5） |
+| `dot-clip-per-min`、`dot-snapshot-net` | **已能测**（按 DoT 剩余抬升判刷新） | 参考侧未接（A5） |
+| `refulgent-proc-waste`、`aoe-choice`、`resource-waste` | **已能测** | — |
+| `muse-gcds`、`control-blocked-gcds` | **不能测** | 前者缺 Army's Muse 状态；后者要反事实通道 |
+
+`eval kpi` 的读数落在 [readings.md](readings.md) 的 KPI 基线一节。**相对门槛还没有**：A6 用 FFLogs 同副本前 20 的均值 `R` 判「不劣于均值」，在此之前这些数只做审计，不许写进验收结论。
+空转类指标会跳过**本场被控制关掉 / 禁用的动作**（`BlockedActions`）：玩家按不出来的技能不算「本来可以按却没按」，否则 `banned` / `burst-locked` 这类场景会把控制记成操作失误。
+
+# 三个必须先钉住的口径
+
+这三条都是**定义级**的决定，`eval kpi` 按此实现；改动任何一条都会让历史读数不可比。
+
+1. **空转的分母是有效复唱，读数来自世界**。带充能的技能共用一个复唱组，碎心箭那一组每吃一次贤者的诗心就减 7 500 ms（[`AdvanceRecastGroup`](../../test/AEAssist4.Simulation/SimulatedCombatWorld.Gauge.cs:94)）。用静态 15 秒 × 3 层反算，会把一次 378 秒的战斗算成「最多 28 发」，而实际可以打到 46 发——`idle-free` 因此逐帧读世界充能与 `recastMs`。
+2. **覆盖率的分母是世界此刻的有效 GCD 复唱，不是总时长**。`abc-uptime` 逐帧积 `activeDt / gcdRecastMs`，军神/Muse 的加速直接进分母，歌段里的 GCD 也照常进分子；读数可以超过 1，超过是信号，不夹到 100 %。旧字段（`EpisodeResult.EmpyrealCoverage` 那类按总时长推期望的读数）保留原样，只作旧口径对照。
+3. **对齐按威力加权**。旧字段 `BuffCoveredDamageRatio` 是「命中发数之比」（`BardEpisodeRunner.cs:557`），对原则 1 不成立；KPI 的 `party-align-share` / `own-buff-align-share` 用「威力 × 窗内 / 威力总和」，且把"队友支援窗"与"自己增伤窗"分开算。
+
+# 为什么不进目标
+
+指标只做**门**与审计，不做奖励项。理由是仓库自己的实测：训练目标一旦加入塑形项，优化器会去刷那个项而不是把循环打对——学习版终端价值把 DoT 覆盖率从 98.7 % 拉低到 90.6 % 同时总分掉了 3.01 %（[negative-results.md](negative-results.md) §11）。`ObjectiveValue` 的注释也明确写了「没有塑形项」（`EpisodeResult.cs:179`）。
+
+因此判据的形态是：
+
+```
+fitness = ExpectedDamage + PartyBuffDamage        // 不变
+gate    = 五条原则各自逐项非回归；任一硬项劣化即否决
+```
+
+# 单一出处
+
+| 事实 | 唯一定义处 | 其它位置 |
+|---|---|---|
+| 五条原则与门槛 | 本文 | `AGENTS.md`、README 只给链接 |
+| 指标 id、公式、分母、采样时机与未测写法 | [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) | 本文只写人读定义；实现见 `tools/AEAssist4.BardAI.Trainer/Kpi/` |
+| 世界机制的数值与外部对照 | [世界机制的外部核对表](../ffxiv-mechanics-crosscheck.md) | 本文只引裁定，不抄数值 |
+| 当前读数 | [readings.md](readings.md) | 本文不抄任何分数 |
+| 训练门与噪声线 | [tuning.md](tuning.md) | 本文只给指标门槛 |
+| 训练目标与计分口径 | [objective-v2.md](../contracts/objective-v2.md) | — |
+
+# 附录：xivanalysis 引用清单
+
+前缀 `https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/`：
+
+| 模块 | 用途 |
+|---|---|
+| [BuffWindows/BurstWindow.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/BuffWindows/BurstWindow.tsx) | 三 buff 交叠窗、7/8 GCD、逐动作期望、失败交叠 |
+| [BuffWindows/MuseBuffWindow.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/BuffWindows/MuseBuffWindow.tsx) | 单 buff 窗期望 8 GCD（军神交叠 +1） |
+| [BuffWindows/ArmysMuse.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/BuffWindows/ArmysMuse.tsx) | 军神之 Muse 期望 5 GCD |
+| [OGCDDowntime.ts](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/OGCDDowntime.ts) | 六个被跟踪技能的首发时刻与允许空转 |
+| [DriftingEa.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/DriftingEa.tsx) | 九天连箭单次偏移的宽容值 |
+| [DoTs.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/DoTs.tsx) | 双 DoT 覆盖率与裁剪分档 |
+| [RefulgentProcs.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/RefulgentProcs.tsx) | 鹰眼被覆盖 / 过期未用 |
+| [MultiHitSkills.ts](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/MultiHitSkills.ts) | AoE 与单体替换的目标数门槛 |
+| [AlwaysBeCasting.ts](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/AlwaysBeCasting.ts) | GCD 覆盖率的分母与军神例外 |
+| [Repertoire.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/Repertoire.tsx) / [SoulVoice.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/SoulVoice.tsx) / [Coda.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/Coda.tsx) | 三个量谱的上限与重置语义（只作参考，无判定） |

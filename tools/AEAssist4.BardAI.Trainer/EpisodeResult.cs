@@ -166,6 +166,12 @@ public sealed class EpisodeResult
     public required IReadOnlyList<DecisionTrace> Decisions { get; init; }
 
     /// <summary>
+    /// A2 的 KPI 采样集（`--kpi` 打开时才有）：每帧一条 <see cref="BardKpiFrame"/> + 全部动作行。
+    /// null = 这一场没开采样（默认）。**采样只读**：开与不开的读数逐位相同，A3 才消费它算指标。
+    /// </summary>
+    public BardKpiSamples? KpiSamples { get; init; }
+
+    /// <summary>
     /// 唯一目标：**期望贡献 = 自己的期望伤害 + 团辅给队友的增量伤害**
     /// （`docs/contracts/objective-v2.md` §1）。
     ///

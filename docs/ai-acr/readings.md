@@ -2,7 +2,7 @@
 
 > 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 目标态：本文含 A0（重构前）、B 阶段、接线后与本轮四组读数，逐节标注口径、日期与构建来源。A8 删除 Learned / 388 维后，A0 表仍是等价重构的对照尺。全目录只此一处抄分数。
+> 目标态：本文含 A0（重构前）、B 阶段、接线后、本轮四组读数与 A4 的 KPI 基线，逐节标注口径、日期与构建来源。A8 删除 Learned / 388 维后，A0 表仍是等价重构的对照尺。全目录只此一处抄分数。
 
 # 当前基线（A0，2026-10-25 本机）
 
@@ -172,6 +172,41 @@ R10 的门是 `songCycleMs ∈ [117, 123]` 秒 ⇒ 三轴都过：我们 120.2�
 
 发布包 47 个 `.cs` / 7 355 非空行 / 注释 32.74 % / 最大文件 775（`BardRollout`）/ `BardPolicy` 323；
 训练器 `Program.cs` 1 871 → **283** 非空行，`Commands/` 10 个文件（最大 349 非空行）。
+
+# KPI 基线（A4，2026-10-25 本机）
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research `
+  --tag=a1 --json=artifacts/reports/kpi/a1.json
+```
+
+范围：`free` 150 s + `burst-locked` / `dot-locked` / `banned` 各 120 s（4 场，510 模拟秒）；`formulaVersion = brd-kpi-v1`。
+JSON 与逐场明细是本地证据（`artifacts/` gitignored），下表取同一份读数。`n/a` = 该场没有可判实例（例如关爆发时没有交叠窗）。
+
+| 场景 | abc-uptime | idle-free | idle-aligned | burst-overlap-gcds | burst-window-actions | party-align | own-buff-align | dot-uptime | dot-clip/min | dot-snapshot-net | refulgent-waste | aoe-choice | resource-waste |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `free` | 100.8 % | 1.245 | 1.499 | 7（2 窗） | 2 | 82.8 % | 82.8 % | 100.0 % | 54.0 | 405.1 | 2 | 0 | 2 |
+| `burst-locked` | 100.9 % | 0.790 | 1.021 | n/a | n/a | 0.0 % | 0.0 % | 98.9 % | 42.7 | 49.2 | 2 | 0 | 0 |
+| `dot-locked` | 100.3 % | 2.222 | 1.248 | 7（1 窗） | 3 | 65.7 % | 65.7 % | 0.0 %（DoT 关） | 0 | 0 | 0 | 0 | 1 |
+| `banned` | 100.3 % | 0.920 | 1.218 | 7（1 窗） | 4 | 50.0 % | 50.0 % | 98.6 % | 84.55 | 52.1 | 4 | 0 | 0 |
+
+其余读数（同一次运行）：`empyreal-drift` 在 free / burst-locked / dot-locked 是 0 次，`banned` 没有九天连箭、记 `not-applicable`；
+`first-use-offset` 违规数 5 / 0 / 2 / 1；`wasted-burst-ms` 与 `control-violations` 四场都是 0；`muse-gcds`、`control-blocked-gcds`
+是 `untested`（`value = null`，见 [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) 的未测清单）。这些数**没有绝对门槛**：相对门槛 `R`
+要等 A6 的参考集。空转已排除本场被控制关掉的动作（`burst-locked` 的四件爆发开关、`banned` 的九天连箭与纷乱箭），
+否则控制会被记成操作失误。
+
+## A4 口径变化（旧读数保留原样，只标「旧口径」）
+
+| 项 | 旧口径（`EpisodeResult.Summary`） | 新口径（`eval kpi`） | 差异原因 |
+|---|---|---|---|
+| GCD 覆盖率 | `gap` / `ExpectedGcds`（`activeMs / 2500`，free 期望 60 发、实打 63 发） | `abc-uptime` 100.8 %（逐帧积世界有效 GCD 复唱） | 旧口径把军神/Muse 加速算成"多打"，不扣停手的期望；新口径的分母就是世界此刻的有效复唱 |
+| 对齐 | `BuffCoveredDamageRatio` free 33.3 %（直伤发数落在任一爆发 buff 窗） | `party-align-share` / `own-buff-align-share` 82.8 %（高威力 GCD 的威力加权落在队友支援窗 / 猛者窗） | 旧口径按**发数**且窗是玩家自己的 buff；新口径按**威力**且分开"队友支援窗"与"自己增伤窗" |
+| 空转 | `EmpyrealCoverage` 90.9 %（`duration / 15 s + 1` 推期望发数） | `idle-free` 1.245（满层等待 ÷ 世界有效复唱） | 旧口径用总时长推期望，停手/歌段会污染；新口径取世界充能与有效复唱 |
+| DoT | `dotUptime` 100.0 % | `dot-uptime` 100.0 %；新增 `dot-clip/min` 54.0、`dot-snapshot-net` 405.1 | 覆盖率定义未动；裁剪与快照净收益是新增读数（裁剪只当异常探测，缺陷判据是 `dot-snapshot-net < 0`） |
+
+旧字段仍在 `EpisodeResult.Summary` 里原样输出，**不改写、不重算**；KPI 表的数字是 A4 之后的口径。
+`eval kpi` 目前不设门（A7 才加 `--fail-on-regression`）。
 
 # 重放说明
 

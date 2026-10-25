@@ -36,7 +36,7 @@
 
 ## 现行参考
 
-- [ai-acr/README.md](ai-acr/README.md) — AI 诗人 ACR 的索引：范围、判据归属、估值、调参、目标/时间轴、恢复、验证、读数与负结果（10 份单一职责文档）。
+- [ai-acr/README.md](ai-acr/README.md) — AI 诗人 ACR 的索引：范围、判据归属、估值、调参、目标/时间轴、恢复、验证、读数、负结果、效果评估、目标架构与效用面（13 份单一职责文档）。
 - [architecture.md](architecture.md) — 三条接入路径、DI 组合根、每帧管线、游戏数据访问层。
 - [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 发布门禁命令与 CI、ACR 支持范围。
 - [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式。
@@ -49,7 +49,7 @@
 
 ## 当前计划
 
-无。上一份计划（BardAI 结构与遗留项收敛）已执行完毕并归档，见下方「归档」。
+- [2026-10-25-bard-ai-rebuild-program.md](plans/2026-10-25-bard-ai-rebuild-program.md) — 评估面（采集器、相对门槛、CI 门）→ 事实层（六条机制裁决的编码与复核、歌尾判定、提交提前量）→ 环境层 → **D0 天花板测量** → 训练与价值（价格、续期价值、门槛兜底）→ 版本升级演练；含「训什么 / 不训什么」与重训流程。上一份计划（BardAI 结构与遗留项收敛）已执行完毕并归档，见下方「归档」。
 
 ## 归档（非现行）
 
@@ -72,6 +72,7 @@
   - [mechanics.md](contracts/mechanics.md) — 机制 profile 的 JSON schema、`tableHash` 算法、部署门。
   - [trajectory-v1.md](contracts/trajectory-v1.md) — episode JSONL 字段、seed/split 分区、配对 bootstrap。
   - [observation-v1.md](contracts/observation-v1.md) — 观察层的在途/新鲜度投影。
+  - [brd-kpi-v1.md](contracts/brd-kpi-v1.md) — 五原则 KPI 的机读契约：指标 id、公式、分母、采样时机与未测写法。
   - [fight-schedule.md](contracts/fight-schedule.md) — boss 轴 JSON 格式与边界规则。
 
 ## 规范与图
