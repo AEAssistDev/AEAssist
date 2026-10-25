@@ -299,3 +299,55 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 - 不做价格与门槛：那是 [brd-prices-v1.md](brd-prices-v1.md) 与 [brd-thresholds-v1.md](brd-thresholds-v1.md)。
 - 不记录策略偏好、训练参数或 `BardTuning`：facts 是职业事实，不是可调项。
 - 不搬 `BardPotencyScalings` / `BardLinearPotencyScalings` / `BardHitScalings` / `BardDamageModifiers` / `BardRateModifiers` / `BardGaugeRules` 这六张表（见「事实源范围」）。
+
+# 附录：B2 DoT 全局时钟复核报告（`brd-facts-dot-clock-v1`）
+
+`data facts --corpus=artifacts/fflogs --report=artifacts/reports/data/facts-dot-clock.json` 的产物，
+用 v2 缓存回答「所有 DoT 是否共用一条全局 3 秒跳伤钟」。只读缓存；不建世界。
+
+## 事件面
+
+| 事件 | 字段 | 用法 |
+|---|---|---|
+| `applydebuff` / `refreshdebuff` | `sourceID` = 诗人，`targetID` = 目标，`ability.guid = 1_000_000 + statusId` | 开一个新段（刷新切段） |
+| `removedebuff` | 同 ability / target | 提前结束当前段 |
+| `damage` | 同 ability / source / target，`timestamp` 绝对 | 段内跳伤；`calculateddamage` 不取 |
+
+状态 id：`1001200` = Caustic Bite、`1001201` = Stormbite。跳伤按
+`(packetID, timestamp, ability, source, target)` 去重（同一次跳会在 `damage` / `calculateddamage`
+各出现一次）；只取 `damage` 已足够，去重是第二道保险。诗人 actor 由 `meta.bardActorId` 给出；
+该 actor 在 events 里 0 条 `cast` 时整场跳过并记 `skippedParses[]`，不猜 actor。
+
+## 字段
+
+| 字段 | 含义 |
+|---|---|
+| `schema` / `version` | `brd-facts-dot-clock-v1` / 1 |
+| `corpus` | 命令行传入的语料根（相对路径原样） |
+| `parses` / `applications` | 参与分析的 parse 数 / 施加段数 |
+| `skippedParses[]` | `{report, fight, reason}` |
+| `statuses[]` | `{status, name, applications, ticks}`（1200/1201） |
+| `segments[]` | 每次施加：`{report, fight, target, status, startMs, endMs, endedBy, ticks, firstTickDelayMs}`；`endedBy ∈ refresh / removedebuff / fight-end` |
+| `tickCountHistogram` | 段跳数 → 段数 |
+| `firstTickDelayHistogram` | 首跳延迟 ms → 段数（绝对时间转 `timestamp − meta.startTime`） |
+| `uniqueTickTimestamps` | 去重后的 `(target, timestamp)` 数 |
+| `sharedTickTimestamps` | 同一 `(target, timestamp)` 上 **≥2 条 DoT** 同时跳的数量 |
+| `sharedTickRatio` | `sharedTickTimestamps / uniqueTickTimestamps` |
+| `firstTickDelayDistinct` | 首跳延迟的不同取值数 |
+| `counterexamples[]` | `{report, fight, target, status, startMs, reason}`；已知 reason：`first-tick-later-than-3000ms`、`more-than-15-ticks` |
+| `conclusion` | `global-clock` / `inconclusive`（`per-dot-phase` 保留给未来更强的判据） |
+| `conclusionBasis` | 判定依据的文本（含 ratio / distinct / min delay 与规则） |
+
+## 判定规则（写死）
+
+1. `uniqueTickTimestamps` 与 `sharedTickTimestamps` 都按 `(target, timestamp)` 计；同一目标上两条 DoT
+   在同一 timestamp 各跳一次才算一个共享时刻。
+2. `global-clock` **当且仅当** `sharedTickRatio >= 0.90` **且** `firstTickDelayDistinct >= 2`
+   **且** 最小首跳延迟 `<= 2 800 ms`。
+3. 否则 `inconclusive`，并在 `conclusionBasis` 与 `counterexamples[]` 里给依据/反例；不把「看起来像」
+   写成结论，不为结论改判据。
+
+## 确定性
+
+解析结果按 `(report, fight, target, status, startMs)` 排序；直方图键升序；报告不含墙钟、不含绝对路径
+（`corpus` 是命令行原样值，语料内的路径不写进报告）。同一语料两跑逐字节相同。

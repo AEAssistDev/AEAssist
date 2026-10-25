@@ -354,6 +354,22 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow
 `--fail-on-regression` 只在 `REGRESSION` 或硬项失败时退出 1：同一命令加 flag 退 1（7 条回归逐条列出），
 `--schedule=free`（四场合成场景）加 flag 退 0。CI 的 `KPI read-only` 步骤只读、不带这个 flag。
 
+# B2 DoT 全局时钟复核（2026-10-26 本机）
+
+```powershell
+dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data facts `
+  --corpus=artifacts/fflogs --report=artifacts/reports/data/facts-dot-clock.json
+```
+
+范围：`artifacts/fflogs` 下全部 v2 缓存（**71 场**有诗人 cast 的 parse；10 场诗人 actor 0 cast 跳过，
+原因逐条在报告的 `skippedParses[]`）。读数：**2143 段** DoT（1200 1068 / 1201 1075）、约 2.4 万跳；
+唯一跳伤时刻 **12 107**，其中 **11 772** 个是同一目标两条 DoT 同时跳（**97.2 %**）；首跳延迟有
+**597** 个不同取值（min 0），不是恒定 3 000 ms；跳数直方图以 **14 / 15** 为主（516 / 387 段）。
+反例 **10** 条，全部是 `first-tick-later-than-3000ms`（目标不可选中 / 切换等），明细在
+`counterexamples[]`。判定：**`global-clock`**（规则 `sharedTickRatio ≥ 0.90` ∧ 首跳延迟不同值 ≥ 2 ∧
+min 首跳延迟 ≤ 2 800 ms，写死在 [brd-facts-v1.md](../contracts/brd-facts-v1.md) 的附录）。
+两跑逐字节相同：`E2837A23…A34C61C`。
+
 # 重放说明
 
 - 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。

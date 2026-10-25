@@ -1,18 +1,17 @@
+using AEAssist4.BardAI.Data.Facts;
+
 namespace AEAssist4.BardAI.Data;
 
 /// <summary>
-/// `AEAssist4.BardAI.Data` 的命令入口（B0.5 工程脚手架）：数据管道负责把 FFLogs v2 事件归一、
+/// `AEAssist4.BardAI.Data` 的命令入口：数据管道负责把 FFLogs v2 事件归一、
 /// 推导 facts 草案、生成共识轴与参考集清单。**不引用世界**——facts 与轴不能用我们自己的模拟器当证据，
 /// 否则是循环论证（见 `docs/ai-acr/target-architecture.md` 的「两条边界」）。
 ///
-/// 这一轮只有骨架：`data --help` 列出四个子命令，四个子命令都只报「B2/B5 落地」并以退出码 2 结束。
-/// 不做静默 0：一个还没实现的管道打 0 会让 CI 与脚本以为数据已经产出。
+/// `data facts` 已落 B2 的 DoT 全局时钟复核；`ingest` / `axes` / `reference` 仍只报「B2/B5 落地」
+/// 并以退出码 2 结束。不做静默 0：一个还没实现的管道打 0 会让 CI 与脚本以为数据已经产出。
 /// </summary>
 public static class Program
 {
-    /// <summary>四个计划中的子命令。</summary>
-    private static readonly string[] Subcommands = ["ingest", "facts", "axes", "reference"];
-
     /// <summary>入口：`data --help` / `data &lt;subcommand&gt;`。</summary>
     public static int Main(string[] args)
     {
@@ -35,12 +34,14 @@ public static class Program
         }
 
         var subcommand = args[1];
-        for (var index = 0; index < Subcommands.Length; index++)
+        if (string.Equals(subcommand, "facts", StringComparison.Ordinal))
+            return FactsDotClockCommand.Run(args[2..]);
+
+        if (string.Equals(subcommand, "ingest", StringComparison.Ordinal)
+            || string.Equals(subcommand, "axes", StringComparison.Ordinal)
+            || string.Equals(subcommand, "reference", StringComparison.Ordinal))
         {
-            if (!string.Equals(Subcommands[index], subcommand, StringComparison.Ordinal))
-                continue;
-            Console.Error.WriteLine(
-                $"data {subcommand}: lands with B2/B5 (not implemented in the B0.5 scaffold).");
+            Console.Error.WriteLine($"data {subcommand}: lands with B2/B5 (not implemented yet).");
             return 2;
         }
 
@@ -62,14 +63,15 @@ public static class Program
               data ingest     [--corpus=<dir>] [--report=<path>]
                               Pull / normalize FFLogs v2 events into artifacts/fflogs/**.
               data facts      [--corpus=<dir>] [--report=<path>] [--fight=<id>]
-                              Derive a facts draft (actions / statuses / gauge) from cached events.
+                              Recheck the DoT global tick clock from cached v2 events.
               data axes       [--corpus=<dir>] [--report=<dir>] [--min-parses=<n>]
                               Build consensus boss axes from a reference set.
               data reference  [--corpus=<dir>] [--report=<dir>] [--min-parses=<n>]
                               Build the reference sequence list used by kpi-reference / thresholds.
 
-            This is the B0.5 scaffold: every subcommand currently reports "lands with B2/B5"
-            and exits 2. It never exits 0 without producing its declared output.
+            `data facts` reads v2 caches and writes the dot-clock report; it never writes the cache.
+            `ingest` / `axes` / `reference` still report "lands with B2/B5" and exit 2. None of them
+            exit 0 without producing its declared output.
 
             Boundary: this assembly references the BCL only. It must not reference
             AEAssist4 / AEAssist4.Simulation / AEAssist.ACR.BardAI (cycle argument), enforced by
