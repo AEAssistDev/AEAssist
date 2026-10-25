@@ -27,11 +27,14 @@
 | `src/AEAssist4.CombatRoutine.Contracts/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.Contracts/AGENTS.md) |
 | `src/AEAssist4.ImGuiEx/` | [AGENTS.md](../src/AEAssist4.ImGuiEx/AGENTS.md) |
 | `src/AEAssist4.Analyzers/` | [AGENTS.md](../src/AEAssist4.Analyzers/AGENTS.md) |
+| `src/AEAssist4.BardAI.Codegen/` | [AGENTS.md](../src/AEAssist4.BardAI.Codegen/AGENTS.md) |
 | `src/AEAssist4.Loader/` | [AGENTS.md](../src/AEAssist4.Loader/AGENTS.md) |
 | `src/AEAssist.ACR.BardAI/` | [AGENTS.md](../src/AEAssist.ACR.BardAI/AGENTS.md) |
 | `test/AEAssist4.Simulation/` | [AGENTS.md](../test/AEAssist4.Simulation/AGENTS.md) |
 | `test/AEAssist4.Simulator/` | [AGENTS.md](../test/AEAssist4.Simulator/AGENTS.md) |
 | `test/AEAssist4.CombatRoutine.Tests/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Tests/AGENTS.md) |
+| `test/AEAssist4.BardAI.Fidelity/` | [AGENTS.md](../test/AEAssist4.BardAI.Fidelity/AGENTS.md) |
+| `tools/AEAssist4.BardAI.Data/` | [AGENTS.md](../tools/AEAssist4.BardAI.Data/AGENTS.md) |
 | `tools/AEAssist4.BardAI.Trainer/` | [AGENTS.md](../tools/AEAssist4.BardAI.Trainer/AGENTS.md) |
 
 ## 现行参考
@@ -74,6 +77,8 @@
   - [observation-v1.md](contracts/observation-v1.md) — 观察层的在途/新鲜度投影。
   - [brd-kpi-v1.md](contracts/brd-kpi-v1.md) — 五原则 KPI 的机读契约：指标 id、公式、分母、采样时机与未测写法。
   - [brd-thresholds-v1.md](contracts/brd-thresholds-v1.md) — 相对门槛 JSON：`R`、样本下限、判定粒度、bootstrap 与刷新流程。
+  - [brd-facts-v1.md](contracts/brd-facts-v1.md) — 职业事实 JSON：动作 / 状态 / 量谱字段、`factsHash` 与 `BardJobFacts` / `SimulatedActionSpec` 的对账。
+  - [brd-prices-v1.md](contracts/brd-prices-v1.md) — 影子价格 JSON：五个系数、NNLS 拟合、`tableHash` / `pricesHash`。
   - [fight-schedule.md](contracts/fight-schedule.md) — boss 轴 JSON 格式与边界规则。
 
 ## 规范与图

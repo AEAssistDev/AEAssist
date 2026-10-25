@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- B6 的重放工程：这一轮只要边界与 Codegen smoke。Simulation 是将来重放的对象；
+         Data 是被断言"不引用世界"的那个程序集；Codegen 只为 verify 空输入 smoke 而引用。 -->
+    <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
+    <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Data\AEAssist4.BardAI.Data.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.BardAI.Codegen\AEAssist4.BardAI.Codegen.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Simulation 的对象层要实现 Dalamud 接口；引用它就要让类型加载找得到那套 DLL（与其它测试工程同口径）。 -->
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina">
+      <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina.Excel">
+      <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

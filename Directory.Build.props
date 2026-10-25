@@ -47,9 +47,8 @@
     <WarningsAsErrors>$(WarningsAsErrors);CS0105</WarningsAsErrors>
   </PropertyGroup>
 
-  <!-- 测试工程：MSBuildProjectName 以 .Tests 结尾同时命中 AEAssist4.CombatRoutine.Tests
-       与 AEAssist4.Analyzers.Tests；比按目录判更稳（不依赖路径分隔符）。 -->
-  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+  <!-- 测试工程：MSBuildProjectName 以 .Tests / .Fidelity 结尾；比按目录判更稳（不依赖路径分隔符）。 -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) Or $(MSBuildProjectName.EndsWith('.Fidelity'))">
     <WarningsAsErrors>$(WarningsAsErrors);xUnit1051;xUnit1031;xUnit2013;xUnit2029</WarningsAsErrors>
   </PropertyGroup>
 

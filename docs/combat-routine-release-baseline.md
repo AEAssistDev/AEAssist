@@ -90,18 +90,22 @@ dotnet build AEAssist4.sln -c Experimental
 
 门禁的自动化版本是 `.github/workflows/gate.yml`（GitHub Actions，唯一的 job 名 `gate`）。**本节是 CI 故事的唯一出处**；那份 YAML 顶部的注释与本节的取舍一致。
 
-**在 CI 里的是上面第 1、2、4、6、7 条，外加 A7 的 KPI 只读步骤**，命令**逐字照抄**、一个开关都不加（要改判定口径就三处一起改：本节、YAML、本地）：
+**在 CI 里的是上面第 1、2、4、6、7 条，外加 A7 的 KPI 只读与 B0.5 的 Codegen / Fidelity 两个步骤**，命令**逐字照抄**、一个开关都不加（要改判定口径就三处一起改：本节、YAML、本地）：
 
 | 门禁第几条 | 步骤名 |
 |---|---|
 | 第 1 条 构建 | `Build` |
+| B0.5 Codegen 空输入 verify | `Codegen verify` |
 | A7 KPI 只读（`eval kpi --thresholds=config/thresholds-7.5.json`） | `KPI read-only` |
 | 第 2 条 测试（含 `-p:Platform=x64`，排除两条既有红） | `Test` |
+| B0.5 Fidelity 边界与 Codegen smoke | `Fidelity` |
 | 第 4 条 benchmark 阈值 | `Benchmark gate` |
 | 第 6 条 分析器测试 | `Analyzer tests` |
 | 第 7 条 实验臂构建 | `Build experimental arms` |
 
-各步骤之间 fail-fast：前一条红了后面不跑。**实验臂构建必须排最后**：ACR 落点与 `-c` 无关，先跑 Experimental 会把 Release 包覆盖成实验版。**KPI 只读必须排在 Test 之前**：Test 里有两条既有红，fail-fast 之后 KPI 步骤就不可达了；它只依赖 `Build` 的产物。
+各步骤之间 fail-fast：前一条红了后面不跑。**实验臂构建必须排最后**：ACR 落点与 `-c` 无关，先跑 Experimental 会把 Release 包覆盖成实验版。**KPI 只读必须排在 Test 之前**：Test 里有两条既有红，fail-fast 之后 KPI 步骤就不可达了；它只依赖 `Build` 的产物。**Codegen verify 紧跟 Build**（它只依赖构建产物与 JSON 输入，空输入是 B0.5 的门）；**Fidelity 紧跟 Test**（独立测试工程，与 `CombatRoutine.Tests` 无引用关系）。
+
+**B0.5 的两个脚手架步骤**：`Codegen verify` 跑 `dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify`（OutputPath 与 `-c` 无关，直接用 `Build` 的产物），默认 `--in=artifacts/codegen` 不存在 = 空输入 = 打印 `nothing to verify` 并退出 0；有输入而生成器未落地（B5 之前）退出 2。**B5 之后**真实输入根是 `config/thresholds-*.json` + `artifacts/codegen/{facts,prices}.json`，必须显式传 `--in=`（或多根参数）覆盖，不许永远空转。`Fidelity` 跑 `dotnet test test/AEAssist4.BardAI.Fidelity -c Release -p:Platform=x64`，断言 `AEAssist4.BardAI.Data` 的程序集引用 ⊆ BCL 白名单、csproj 无 ProjectReference / 无外部 `Compile Include`，并跑 Codegen 的空输入 smoke。
 
 **A7 的 KPI 门现在只读**：`eval kpi --allow-research --suite=selection --thresholds=config/thresholds-7.5.json --json=artifacts/reports/kpi/ci.json`，逐行打印 `PASS` / `BELOW-MEAN` / `REGRESSION` / `SKIP` / `MISSING`，汇总行记 `gate rows=… pass=… below-mean=… regression=… skip=… no-reference=… missing=… mode=read-only`，退出码恒 0。判定界是 `R` 的 95 % CI：比 `R` 差但仍在 CI 内只报 `BELOW-MEAN`，超出 CI 才是 `REGRESSION`。**不要加 `--fail-on-regression`**：计划 A7 写明 B6 通过前只读并标注「世界未过保真度」；当前基线在 `lindwurm` 上有回归，加了会让 CI 立刻红。B6 之后改成带这个 flag，并在同一次改动里同步本节与 YAML。判红项只含硬项（`control-violations > 0`、`dot-uptime < 0.95` 且该场没关 DoT）与相对门槛；两条既有调度红测试不在本门内。合成场景（`free` / `burst-locked` / `dot-locked` / `banned`）只打 `no-reference`，硬项照判。
 
@@ -119,7 +123,7 @@ dotnet build AEAssist4.sln -c Experimental
 
 `TermGlossaryTests` 本来就是硬的；`DocReferenceTests` 的软项（标识符落在标称行 ±15 行内）因 Test 步骤带 `DOC_REFERENCE_SOFT: "1"` 也按硬项判。它红了只有一种解释——**代码改了、文档没改**。
 
-七个 `run` 步骤（runner 前置检查 / 构建 / KPI 只读 / 测试 / benchmark / 分析器测试 / 实验臂构建）都显式写 `shell: powershell`（Windows PowerShell 5.1，不是 `pwsh`）：Actions 在 Windows 上的默认 shell 是 PowerShell 7，自建 Windows 机器上不保证装了它。
+九个 `run` 步骤（runner 前置检查 / 构建 / Codegen verify / KPI 只读 / 测试 / Fidelity / benchmark / 分析器测试 / 实验臂构建）都显式写 `shell: powershell`（Windows PowerShell 5.1，不是 `pwsh`）：Actions 在 Windows 上的默认 shell 是 PowerShell 7，自建 Windows 机器上不保证装了它。
 
 **没有进 CI 的是第 3 条与第 5 条**：
 

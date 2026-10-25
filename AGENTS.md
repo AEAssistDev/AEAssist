@@ -10,6 +10,7 @@
 | `src/AEAssist4.Loader` | 实际的 Dalamud 插件，不引用 Core：按类型名 `AEAssist4.CoreEntry` + Dalamud 签名反射调用 `CoreEntry.Initialize`；`OnResolving` 优先复用已加载的 Dalamud/Lumina/ImGui。 |
 | `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` 配对的裸调用替换）、`Layout/`、`Controls/`、`Safety/`。不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 9 条诊断（`AEAS0001`–`AEAS0009`）+ 3 个 `IIncrementalGenerator`，产出 DI 注册与每帧注册。 |
+| `src/AEAssist4.BardAI.Codegen` | 构建期生成（B0.5 桩）：`--verify` 空输入门；只认 JSON，不引用业务程序集。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果；不引用 Core。没有 ABI 版本号与校验，兼容性由共享源码、编译期与 `ContractsSurface.txt` 保证。 |
 | `src/AEAssist.ACR.Shared` | `BardOpeners` / `PlanSequence` / `SequenceStep` / `BardJobFacts` 源码，以 `<Compile Include>` 链接进包与模拟世界；ACR 包必须是单 DLL。`BardJobFacts` 是职业事实的唯一源。 |
 | `src/AEAssist.ACR.BardAI` | 默认诗人包：`Model + Beam + WindowPlan.Auto + SongPlan.Auto`；可训参数是 10 维 `BardTuning`，388 维只作旧文件解码。手动控制层走标准控件与 mutation。 |
@@ -19,6 +20,8 @@
 | `test/AEAssist4.Analyzers.Tests` | 分析器/生成器的 behavioral 测试：内存里搭编译，9 条诊断各有“会报 + 不报”，3 个生成器各有断言。 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 发布门禁的每帧分配基准。 |
 | `tools/AEAssist4.BardAI.Trainer` | 离线训练与评估，复用 `CombatScheduler` + `CombatFramePublisher` + `SimulatedCombatWorld`；不引用 Simulator。 |
+| `tools/AEAssist4.BardAI.Data` | 数据管道（B0.5 桩）：`ingest` / `facts` / `axes` / `reference`；只 BCL，不引用世界。 |
+| `test/AEAssist4.BardAI.Fidelity` | 事件级保真度（B0.5 桩）：Data 引用边界 + Codegen 空输入 smoke。 |
 
 ## 构建
 
@@ -31,7 +34,7 @@ dotnet run --project test/AEAssist4.Simulator   # 启动模拟器
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头六阶段验收
 ```
 
-发布门禁的自动化版本是 `.github/workflows/gate.yml`：构建 → 测试 → benchmark 阈值 → 分析器测试 → 实验臂构建。命令与阈值见 `docs/combat-routine-release-baseline.md`。
+发布门禁的自动化版本是 `.github/workflows/gate.yml`：构建 → Codegen verify → KPI 只读 → 测试 → Fidelity → benchmark 阈值 → 分析器测试 → 实验臂构建。命令与阈值见 `docs/combat-routine-release-baseline.md`。
 
 ## 环境要求
 

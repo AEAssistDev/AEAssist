@@ -1,0 +1,92 @@
+> 回答什么问题 / 读者 / 不回答什么：回答「影子价格」的**机读形状**——`prices.json` 的五个系数、单位、拟合方法（NNLS）、样本 / 日期 / `factsHash` 出处与 `pricesHash` 规则；读者是写 B5 价格拟合、B5 生成器与求解器叶分的人。不回答职业事实（见 [brd-facts-v1.md](brd-facts-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答续期价值 `V` 本身（见 [ai-acr/target-architecture.md](../ai-acr/target-architecture.md) 的分层）。
+
+> 状态：**B0.5 桩，B5 落地**。`schema = "brd-prices-v1"`、`version = 1`；`Prices.g.cs` 与真实 `prices.json` 都还没有产物。**v1 固定 5 个系数**；扩展（第 6、7 个）走 v2，不在 v1 加可选键。
+
+# 一句话
+
+价格层回答「这些东西值多少」：每点灵魂之声、每层诗心、每 3 秒 DoT 剩余、每个窗口秒、一个 GCD 机会成本，各折成**威力**。它拟合的是**价值对状态的偏导 `∂V/∂x`**，不是 `V` 的水平；所以**没有截距、没有基线项**，叶分 = `Exact + Π + Σ price·x`，GCD 机会成本单独减。
+
+# 文件与形状
+
+```json
+{
+  "schema": "brd-prices-v1",
+  "version": 1,
+  "gameVersion": "7.5",
+  "pricesHash": "0123…（64 位小写十六进制）",
+  "factsHash": "（facts 的 factsHash；价格只对这张事实表有效）",
+  "fittedOn": "2026-10-26",
+  "samples": 4800,
+  "method": "nnls",
+  "coefficients": {
+    "soulVoicePoint": 0.42,
+    "repertoireStack": 1.7,
+    "dotThreeSecondRemaining": 0.9,
+    "windowSecond": 12.3,
+    "gcdOpportunity": 850.0
+  },
+  "diagnostics": {
+    "r2": 0.93,
+    "activeSet": ["soulVoicePoint", "dotThreeSecondRemaining", "gcdOpportunity"],
+    "unfitted": []
+  }
+}
+```
+
+# `coefficients`（五个键固定；值可为 null）
+
+| 字段 | 单位 | 含义（∂V/∂x） | 来源特征 |
+|---|---|---|---|
+| `soulVoicePoint` | 威力 / 点 | 灵魂之声每一点的价值 | 配对扰动 `SoulVoice ± 1` |
+| `repertoireStack` | 威力 / 层 | 诗心每层的价值 | 配对扰动 `Repertoire ± 1` |
+| `dotThreeSecondRemaining` | 威力 / 3 秒 | **标准 20 威力跳伤**每 3 秒剩余的价值；求解器对实际 DoT 按 `实际跳伤 / 20` 缩放 | 配对扰动 DoT 剩余 `± 3 000 ms` |
+| `windowSecond` | 威力 / 秒 | 一个爆发 / 团辅窗每多一秒覆盖的价值 | 配对扰动窗口剩余 `± 1 000 ms` |
+| `gcdOpportunity` | 威力 / GCD | 一个 GCD 槽的机会成本 | 配对移除 / 加入一个 GCD 槽 |
+
+- **未拟合写 `null`，不写 0**：0 是"这一项没有价值"的读数，`null` 是"还没有价格"。`null` 必须同时出现在 `diagnostics.unfitted[]`。
+- 任何系数为 `null` → B5 生成器**拒绝出包**；`Codegen --verify` 报红。
+- 五个键必须都在 `coefficients` 里（值可为 `null`）；不能新增第 6 个键（v1 固定 5 个，扩展走 v2）。
+
+# `pricesHash`
+
+1. 覆盖 `{schema, version, factsHash, coefficients}` 四个键（不含 `gameVersion` / `fittedOn` / `samples` / `method` / `diagnostics` / `pricesHash`）。
+2. **`coefficients` 里值为 `null` 的键不参与规范 JSON**（`null` 是"没有价格"，不是 0）；非 null 的键按上表固定顺序写出。
+3. 规范 JSON：无空白、键按本文件顺序、浮点写 IEEE **双精度**位模式的 16 位十六进制（`BitConverter.DoubleToInt64Bits` 的 `X16`）、整数按 `InvariantCulture`、字符串最小转义。
+4. 对 UTF-8 字节取 SHA-256，小写十六进制。
+5. **`factsHash` 进哈希**：换一张事实表，同一组系数不再是同一份价格。`fittedOn` / `samples` / `diagnostics` 是证据，不进哈希。
+6. 生成器（B5）比对 `pricesHash` 与 `Prices.g.cs`；不一致即红。
+
+# 拟合方法（NNLS，v1 逐特征回归）
+
+- **样本**：训练器的配对 rollout——同一状态、同一 seed，只把**一个**目标特征扰动 `ε`，两侧的 `ObjectiveValue` 差 `ΔV`；该行特征 `Δx` 就是这次扰动的实际变化（单特征中心差分为 `2ε`）。
+- **回归式**：`y = ΔV`（**不除 `2ε`**），设计矩阵行 `A = Δx`（不是 1），解 `min_β ||Aβ − y||₂`、`β ≥ 0`（Lawson–Hanson）。这样 `β` 直接是斜率 `∂V/∂x`；若把 `y` 除以 `2ε` 再配 `A=1`，系数会差 `2ε` 倍。
+- **v1 是逐特征回归**：每行只有一列非零，`A` 是五个对角块；**没有跨特征信息**（不做联合最小二乘）。同时扰动多个特征的样本只作交叉验证，不进拟合。
+- **报告**：`samples`、逐特征 `ε`、`r2`、`activeSet`（非零系数）、`unfitted`（`null` 的系数）、`factsHash`、`fittedOn`。`r2` / `activeSet` 只是诊断，不参与哈希。
+- **可复现**：同一批 rollout、同一 `factsHash`、同一 ε，两次拟合逐位相同（训练器无随机数；排序/求和顺序固定）。
+- **不做**：不用 Python / PyTorch；不把 `V` 的水平、常数项或"训练奖励"混进价格。
+
+# 使用方式（B5 之后）
+
+求解器叶分：
+
+```
+Exact + Π + Σ price·x − gcdOpportunity × 已用 GCD 槽
+```
+
+其中 `x` 是**当前状态的可兑现量**：灵魂之声、诗心层数、DoT 剩余 / 3 000（按标准 20 威力缩放）、窗口剩余 / 1 000。`gcdOpportunity` 不放进 `Σ`，而是按**已经用掉的 GCD 槽**单独扣（或等价地把 `x` 定义成"将被消耗的槽"——两种写法只选一种，`Prices.g.cs` 里写死）。
+
+`dotThreeSecondRemaining` 的单位固定为「标准 20 威力跳伤 / 3 秒」：求解器对每条具体 DoT 乘 `实际跳伤 / 20`，不把不同 DoT 的跳伤混进价格本身。
+
+价格只做排序项，**不写进 KPI、不作为训练奖励**（`ObjectiveValue` 不变）。
+
+# 出处与失效
+
+- 一份 `prices.json` 只对一份 `factsHash` 有效；facts 改了必须重拟合。
+- 版本变化（`gameVersion`）、机制改动（B3/B4/B7）都会让旧价格失效；`fittedOn` 记录日期，读的人自己判断是否过期。
+- 样本不足或某特征从未被扰动 → 该键写 `null` 并进 `unfitted[]`，B5 拒绝出包；不写 0 冒充价格。
+
+# 不做什么
+
+- 不拟合 `V` 的水平，不写截距，不做值迭代的替代品。
+- 不定义事实（[brd-facts-v1.md](brd-facts-v1.md)）或门槛（[brd-thresholds-v1.md](brd-thresholds-v1.md)）。
+- 不作为奖励或验收读数：价格是求解器的叶分，KPI 在 [brd-kpi-v1.md](brd-kpi-v1.md)。
