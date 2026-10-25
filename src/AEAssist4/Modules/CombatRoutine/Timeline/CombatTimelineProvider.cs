@@ -1,0 +1,15 @@
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Di;
+
+namespace AEAssist4.CombatRoutine;
+
+/// <summary>
+/// 把 Core 内部的 <see cref="CombatTimelineService"/> 暴露成 ACR 可解析的 <see cref="ICombatTimeline"/>。
+/// 单独一层是为了让写入面只留在 Core，ACR 拿到的接口没有 setter。
+/// </summary>
+[Service(typeof(ICombatTimeline))]
+public sealed class CombatTimelineProvider(CombatTimelineService source) : ICombatTimeline
+{
+    /// <summary>当前生效的时间轴；null = 没有。</summary>
+    public TimelineSchedule? Current => source.Current;
+}

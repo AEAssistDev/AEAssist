@@ -1,0 +1,21 @@
+namespace AEAssist4.Framework.MemApi;
+// 游戏数据（技能/物品名）MemApi 接口。
+
+public interface IMemApiData
+{
+    /// <summary>获取技能名称 (来自 Lumina 数据表)</summary>
+    string? GetActionName(uint actionId);
+
+    /// <summary>读取技能名、客户端 tooltip 的说明原文，以及说明的宏表示。
+    /// 威力只写在说明里（`Action` 表没有威力列），所以这是取威力的唯一数据源；
+    /// 中文说明里的数字常常是 SeString 参数，`ToString()` 会留下空位，`ToMacroString()` 保留占位结构。
+    /// 技能表里没有这一行时返回 <c>false</c>，三个输出参数为空串。</summary>
+    bool TryGetActionText(uint actionId, out string name, out string description, out string macro);
+
+    /// <summary>获取物品名称 (来自 Lumina 数据表)</summary>
+    string? GetItemName(uint itemId);
+
+    /// <summary>列出全部爆发药，按物品品级降序（新的在前）。供宿主设置界面按属性展示可选药水。
+    /// 判定依据是物品表自己的字段（FilterGroup / ItemAction / ItemFood），不是硬编码 id 清单。</summary>
+    IReadOnlyList<PotionItemInfo> GetPotionItems();
+}

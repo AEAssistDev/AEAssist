@@ -1,0 +1,39 @@
+schema: spec-driven
+
+context: |
+  AEAssist4 是 FFXIV 的 Dalamud 插件（.NET 10 / C#，仅本地开发，不发布到公共插件仓库）。
+
+  ## 架构
+  - Core（`src/AEAssist4/`）是单一程序集，内部分层：顶层入口 → `Framework/`（机制）→ `Modules/`（业务功能）。
+    注意 `Framework/` 与 `Modules/` 是同一程序集里的文件夹，不是两个程序集。
+  - `src/AEAssist4.CombatRoutine.Contracts/` 是独立 ABI 程序集，零反向依赖，是 ACR 包作者可见的稳定契约，不得引用 Core 实现。
+  - `src/AEAssist4.Loader/` 是可卸载 ALC 的薄加载器，对 Core 零编译期依赖（纯反射）。
+  - 游戏数据、状态、方法的访问统一经 `Framework/MemApi/` 的 `IMemApiXxx` 接口与适配器。
+  - DI 注册主要由 Roslyn 源生成器产出，覆盖四类：Dalamud 单服务、`[Service]` 标注的服务、`[Module]` 标注的模块、每帧 `IFrameworkUpdate`。
+    少数无法用标记表达的注册（典型是"让接口解析到那个已注册的具体单例"，避免同一服务出现两个实例）由组合根 `Framework/Di/ServiceRegistrar.cs` 手写，这是有意保留的，不要试图消除。
+
+  ## 文档分层（本仓库的核心约定）
+  - `openspec/specs/` 只描述**系统该怎样表现**，一律能写成 WHEN/THEN。
+  - `AGENTS.md` 只放在重要目录（工程根、框架机制层、主要子系统），描述目录结构与本地约定，不复述行为契约；其余目录由父级目录表、代码地图与代码注释覆盖。
+  - `docs/` 只放跨领域的现行参考（架构、发布基线、格式、性能、术语、开发规范），不设按日期归档的计划、设计稿或历史目录。
+  - 变更过程与设计史留在 git 历史与 `openspec/changes/archive/`。
+
+  ## 语言与风格
+  - 仓库文档、注释、提交信息用中文。
+  - 注释里的技术名词拿不准就保留英文原词（lane / epoch / generation / attempt / ledger 等）。
+  - 字符串字面量不得含中文（AEAS0001 强制），所有中文文案走 i18n。
+
+rules:
+  specs:
+    - 只描述可验收的行为，必须能写成 WHEN/THEN 形式。
+    - 结构性落位属于实现外貌，不要写进 specs：某文件必须叫什么名字、必须画几张图、某类必须拆成几个文件、某集合必须有多少条目。这些归各目录 AGENTS.md 或 docs/。
+    - 点名公开契约类型**不算**实现外貌——包入口、ABI 类型名、作者可见的枚举与结构是契约本身，该保留。
+    - 发现存量 spec 夹带实现外貌时单独开一次变更清理，不要在与文档无关的变更里顺手改——那会静默改动权威规范。
+  proposal:
+    - 用中文写。
+    - 必须包含 Non-goals 一节。
+  design:
+    - 用中文写。
+    - 涉及代码位置的主张附 `文件:行号` 出处。
+  tasks:
+    - 每个任务必须可独立验收，给出验收命令。

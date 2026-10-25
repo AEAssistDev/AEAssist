@@ -1,0 +1,594 @@
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Di;
+
+namespace AEAssist4.CombatRoutine;
+
+/// <summary>
+/// 时间轴解释器：发布一棵节点树，逐帧推进它。
+///
+/// 推进是**同步、每帧重入**的显式状态机，不是 async 协程——宿主里裸 `await` 会让 ACR 热重载在框架线程死锁
+/// （见根 AGENTS.md 约定 4）。节点树在 <see cref="Publish(TimelinePublication, PackageSessionKey)"/> 时被
+/// 编译成扁平的深度优先数组（一个节点的整棵子树占 `[index, SubtreeEnd[index])`，但**子节点之间隔着
+/// 各自的子树**，所以子节点下标要查 `_childIndices`，不能按偏移算），运行状态是几张同长的
+/// 预分配数组，稳态推进不分配。
+///
+/// 生命周期：装载即复位；"战斗相关"（在战斗中或倒计时进行中）时启动一次，脱战复位。树的自带生命周期
+/// 替代了旧表模型的 scope 机制——所以这一层没有 mode / repeat / scope / 身份簿记。
+/// </summary>
+[Service]
+public sealed class TimelineInterpreter(
+    int nodeCapacity = TimelineLimits.NodeCapacity,
+    int actionCapacity = TimelineLimits.ActionCapacity,
+    int variableCapacity = TimelineLimits.VariableCapacity)
+{
+
+    // 编译产物：DFS 前序的扁平数组。一个节点的整棵子树占 [index, SubtreeEnd[index])，
+    // 但**子节点之间隔着它们各自的子树**，所以不能按下标偏移算，要经 _childIndices 查。
+    private NodeKind[] _kinds = [];
+    private int[] _childStarts = [];
+    private int[] _childCounts = [];
+    private int[] _childIndices = [];
+    private int[] _subtreeEnds = [];
+    private int[] _loopTimes = [];
+    private TimelineParallelMode[] _parallelModes = [];
+    private long[] _delayMs = [];
+    private int[] _payloadIndex = [];
+    private int[] _payloadCounts = [];
+    private TimelineCondition[] _conditions = [];
+    private TimelineTriggerAction[] _actions = [];
+    private TimelineVariableDefinition[] _variables = [];
+
+    // 运行状态：与 _kinds 同长，Publish/reset 时整体复位。
+    private bool[] _done = [];
+    private int[] _cursor = [];
+    private long[] _deadlineMs = [];
+    // 阻塞型叶子（wait / delay）在哪一帧里已经完成过：存完成时的帧号，-1 表示还没完成过。
+    // 它是一条**重入守卫**——同一个节点在一次推进里不许完成两次——"一次推进"的边界是帧。
+    // 两个构造对它的要求不同，别搞混：
+    //   - `wait` 是**电平触发的闸门**：条件成立期间每帧最多完成一次，这正是旧表模型 WhileTrue
+    //     的语义，本字段就是它的落点；
+    //   - `delay` 是**带时长的阻塞节点**：它的契约是"进入该节点之后经过指定毫秒"，在 loop 的
+    //     每一轮都要重新成立，所以 loop 翻轮时只对 Delay 槽位清本字段（见 Loop 那一支）。
+    // 换句话说本字段**不是**"翻轮要烧一帧"——那正是本次修的 bug。
+    private long[] _firedFrame = [];
+    private long _frameIndex;
+    private long _stepsThisFrame;
+    // 本帧的 ACR 事实来源；只在一次 Tick 内有效。
+    private ITimelineFactSource? _facts;
+    private ulong _lastRuntimeSessionId;
+    // run 的 generation：每复位一次 +1。命名事实按它判定"这条事实是不是本次 run 报的"。
+    private long _runGeneration;
+
+    // 待派发缓冲：按 actionCapacity 预分配，计数消费。
+    private TimelineTriggerAction[] _dispatched = [];
+    private int _dispatchedCount;
+
+    // 待落地的变量变更：本轮 Tick 写入、下一次 Tick 生效。
+    private readonly List<(string Name, TimelineValue Value)> _pendingVariables = [];
+    private readonly Dictionary<string, TimelineValue> _variableValues = new(StringComparer.Ordinal);
+
+    private PackageSessionKey _ownerSessionKey;
+    private bool _paused;
+    private bool _running;
+
+    /// <summary>当前变量表（只读视图）。生产代码里没有读取方，供诊断与测试用。</summary>
+    public IReadOnlyDictionary<string, TimelineValue> Variables => _variableValues;
+
+    /// <summary>
+    /// 当前 run 的 generation：每次 <see cref="ResetRun"/> 递增一次。
+    ///
+    /// 它是"这条事实是不是本次 run 报的"的唯一判据——命名事实表（<see cref="RotationFactStore"/>）
+    /// 在写入时记下这个值、读取时与它比对。事实与时间轴变量一样属于**一次 run**，不是属于一次包加载：
+    /// 存储跨过每一场战斗活着，而 run 在脱战 / 换运行时会话 / 重新发布时结束。
+    /// </summary>
+    public long RunGeneration => _runGeneration;
+
+    /// <summary>装载一份发布：编译节点树、校验结构与规模、复位全部运行状态与变量。</summary>
+    public TimelineRejectionReason Publish(TimelinePublication publication, PackageSessionKey currentSessionKey)
+    {
+        if (publication.OwnerSessionKey != currentSessionKey)
+            return TimelineRejectionReason.StaleOwner;
+        if (publication.Variables.Length > variableCapacity || !ValidateVariables(publication.Variables))
+            return TimelineRejectionReason.InvalidValue;
+
+        // 声明名单只在编译期用一次，用来挡"写一个没声明过的变量名"。
+        var declaredVariables = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < publication.Variables.Length; index++)
+            declaredVariables.Add(publication.Variables[index].Name);
+
+        var rejection = Compile(publication.Root, declaredVariables, nodeCapacity, actionCapacity, out var program);
+        if (rejection != TimelineRejectionReason.None)
+            return rejection;
+
+        _kinds = program.Kinds;
+        _childStarts = program.ChildStarts;
+        _childCounts = program.ChildCounts;
+        _childIndices = program.ChildIndices;
+        _subtreeEnds = program.SubtreeEnds;
+        _loopTimes = program.LoopTimes;
+        _parallelModes = program.ParallelModes;
+        _delayMs = program.DelayMs;
+        _payloadIndex = program.PayloadIndex;
+        _payloadCounts = program.PayloadCounts;
+        _conditions = program.Conditions;
+        _actions = program.Actions;
+        // 状态数组与派发缓冲一次分配到位：之后逐帧推进只做下标读写。
+        _done = new bool[program.NodeCount];
+        _cursor = new int[program.NodeCount];
+        _deadlineMs = new long[program.NodeCount];
+        _firedFrame = new long[program.NodeCount];
+        _dispatched = new TimelineTriggerAction[actionCapacity];
+        _frameIndex = 0;
+        _variables = publication.Variables;
+        _ownerSessionKey = currentSessionKey;
+        ResetRun();
+        return TimelineRejectionReason.None;
+    }
+
+    /// <summary>设置暂停。暂停期间不推进，恢复后也不重放——树是阻塞的，错过的边沿天然不存在。</summary>
+    public void SetPaused(bool paused) => _paused = paused;
+
+    /// <summary>
+    /// 推进一帧。战斗相关（在战斗中或倒计时进行中）时自动启动；脱战自动复位，下次进战斗从头跑。
+    /// </summary>
+    public void Tick(in CombatFrame frame, ITimelineFactSource? facts = null)
+    {
+        if (_kinds.Length == 0)
+            return;
+
+        if (!IsCombatRelevant(frame))
+        {
+            if (_running)
+                ResetRun();
+            return;
+        }
+        if (_paused)
+            return;
+
+        // 换运行时会话（换号 / 宿主重启）等于换一场：旧 run 的状态与变量全部作废。
+        if (_running && frame.Header.RuntimeSessionId != _lastRuntimeSessionId)
+            ResetRun();
+        _lastRuntimeSessionId = frame.Header.RuntimeSessionId;
+
+        _facts = facts;
+        _running = true;
+        _frameIndex++;
+        _stepsThisFrame = 0;
+        ApplyPendingVariables();
+        Advance(0, frame, frame.Header.SampledAtMs);
+    }
+
+    /// <summary>
+    /// 取走本帧派发的动作。返回的 span 只在本次调用到下一次调用之间有效。
+    /// 变量变更不走这里——它们在写入的下一帧直接生效。
+    /// </summary>
+    public ReadOnlySpan<TimelineTriggerAction> DrainDispatched()
+    {
+        var result = _dispatched.AsSpan(0, _dispatchedCount);
+        _dispatchedCount = 0;
+        return result;
+    }
+
+    // 战斗相关 = 在战斗中，或倒计时进行中。两个事实都读不到时按"不相关"处理（保守）。
+    private static bool IsCombatRelevant(in CombatFrame frame) =>
+        frame.Encounter.InCombat == true || frame.Encounter.CountdownRemainingMs is not null;
+
+    // 推进一个节点；返回 true 表示该节点（含整棵子树）已完成。
+    // 返回 false 表示它停在某个等待上——调用方必须立刻停止推进，否则同一条链会把后续节点提前跑掉。
+    private bool Advance(int index, in CombatFrame frame, long nowMs)
+    {
+        if (_done[index])
+            return true;
+        // 步数兜底：正常树每帧只走活跃路径上的几个节点，触顶说明树里有不等待的循环。
+        if (++_stepsThisFrame > TimelineLimits.MaxStepsPerFrame)
+            return false;
+
+        switch (_kinds[index])
+        {
+            case NodeKind.Sequence:
+            {
+                for (; _cursor[index] < _childCounts[index]; _cursor[index]++)
+                {
+                    if (!Advance(Child(index, _cursor[index]), frame, nowMs))
+                        return false;
+                }
+                return _done[index] = true;
+            }
+
+            case NodeKind.Parallel:
+            {
+                for (var offset = 0; offset < _childCounts[index]; offset++)
+                {
+                    var child = Child(index, offset);
+                    if (_done[child])
+                        continue;
+                    if (!Advance(child, frame, nowMs))
+                        continue;
+                    // FirstWins：整体当场完成，其余分支不再推进（作废）。
+                    if (_parallelModes[index] == TimelineParallelMode.FirstWins)
+                        return _done[index] = true;
+                }
+                for (var offset = 0; offset < _childCounts[index]; offset++)
+                {
+                    if (!_done[Child(index, offset)])
+                        return false;
+                }
+                return _done[index] = true;
+            }
+
+            case NodeKind.Loop:
+            {
+                var times = _loopTimes[index];
+                // times 为 0 是无限循环，靠子树里的阻塞型叶子（wait / delay）让步：它每帧最多
+                // 完成一次（重入守卫），所以无限循环的一个轮次恰好占一帧，不会同帧自旋。
+                while (times == 0 || _cursor[index] < times)
+                {
+                    for (var offset = 0; offset < _childCounts[index]; offset++)
+                    {
+                        if (!Advance(Child(index, offset), frame, nowMs))
+                            return false;
+                    }
+                    // 一轮走完，整棵子树进入下一轮。复位分两半，**只有 `delay` 槽位**多走一步：
+                    //   1. 所有节点：清完成位、游标、截止时刻（ResetNode 的常规三件事）；
+                    //   2. `delay` 槽位额外清"本帧已触发"标记——`delay` 是**带时长的阻塞节点**，
+                    //      "进入该节点之后经过指定毫秒"要在每一轮都成立，所以每一轮的 deadline 与
+                    //      "本轮有没有触发过"都得重新起算。不清的话第 2 轮起会被上一轮的标记挡下：
+                    //      `delay 0` 的三轮循环要烧 3 帧，`delay(50)` 的 deadline 从第 2 轮起根本
+                    //      不参与判断（与 `docs/combat-routine-timeline-format.md:17` 对不上）。
+                    // **`wait` 槽位不许动这个标记**：`wait` 是电平触发的闸门，不是时长——
+                    // "条件成立期间每帧最多一次"就是它该有的样子（`WaitIsLevelTriggered...` 那条
+                    // 测试钉的就是它）。清了它，`loop(0)[wait true, action]` 会在一次 Tick 里把
+                    // 动作派发到步数上限。
+                    // **`times == 0` 的循环对 `delay` 也一样不清**：无限循环的翻轮不是"进入新的
+                    // 一轮"，而是"同一轮里再进一次"，清了两条无限循环的守卫就都没了。
+                    var finiteRepeat = times != 0;
+                    for (var slot = index + 1; slot < _subtreeEnds[index]; slot++)
+                    {
+                        ResetNode(slot);
+                        if (finiteRepeat && _kinds[slot] == NodeKind.Delay)
+                            _firedFrame[slot] = -1;
+                    }
+                    _cursor[index]++;
+                }
+                return _done[index] = true;
+            }
+
+            case NodeKind.Wait:
+                // 本帧已经完成过一次就不再重入——这是 WhileTrue 语义与防自旋的共同落点。
+                if (_firedFrame[index] == _frameIndex)
+                    return false;
+                if (TimelineConditionEvaluator.Evaluate(_conditions[_payloadIndex[index]], frame, _variableValues, _facts) != TimelineTruth.True)
+                    return false;
+                _firedFrame[index] = _frameIndex;
+                return _done[index] = true;
+
+            case NodeKind.Delay:
+                // 顺序不能反：先记截止时刻、再判"本帧已完成过"。反过来就是"进入即判定不通过"，
+                // 进入的那一帧白丢（截止时刻没记上，下一帧才从头起算）。这里的 `Unset` 判定是
+                // "本轮还没进过这个节点"，而复位点（loop 翻轮或 ResetRun）会把它清掉，所以第 2 轮
+                // 起会重新起算自己的毫秒数，而不是继承上一轮的截止时刻。
+                if (_deadlineMs[index] == Unset)
+                    _deadlineMs[index] = nowMs + _delayMs[index];
+                // 到点 + 本帧没触发过才完成。前半是延迟语义，后半是重入守卫：`delay(0)` 的
+                // 无限循环靠它做到每帧最多一轮，而不是在一次 Tick 里自旋。
+                if (nowMs < _deadlineMs[index] || _firedFrame[index] == _frameIndex)
+                    return false;
+                _firedFrame[index] = _frameIndex;
+                return _done[index] = true;
+
+            case NodeKind.Action:
+                // 一个动作节点的动作要么整批入队、要么整批留到下一帧。发布期只保证"整棵树的动作
+                // 总数 ≤ ActionCapacity"，管不住队列长度——没有让步点的有限循环会在一帧里跑完所有
+                // 轮次，每轮都入队一次，于是队列长度可以远超动作总数。所以这里必须自己兜底：
+                // 中途截断会把节点标成完成、剩下的动作永久丢掉，所以宁可整批推迟一帧。
+                // 空队列一定装得下（单节点动作数 ≤ ActionCount ≤ ActionCapacity），不会活锁。
+                if (_dispatchedCount + _payloadCounts[index] > _dispatched.Length)
+                    return false;
+                for (var offset = 0; offset < _payloadCounts[index]; offset++)
+                    Queue(_actions[_payloadIndex[index] + offset]);
+                return _done[index] = true;
+
+            default:
+                return _done[index] = true;
+        }
+    }
+
+    // 取某个复合节点的第 offset 个子节点。子节点在扁平数组里不是按偏移排的（中间隔着各自的子树），
+    // 所以要经 _childIndices 查一次。
+    private int Child(int index, int offset) => _childIndices[_childStarts[index] + offset];
+
+    private void Queue(TimelineTriggerAction action)
+    {
+        if (action is TimelineVariableMutationAction mutation)
+        {
+            _pendingVariables.Add((mutation.Name, mutation.Value));
+            return;
+        }
+        // 容量在 Publish 就保证了一个 Tick 内不可能超过 actionCapacity。
+        _dispatched[_dispatchedCount++] = action;
+    }
+
+    private void ApplyPendingVariables()
+    {
+        // 这里的名字一定在 _variableValues 里：Publish 的编译期已经挡掉了没声明过的写入目标
+        // （见 ProgramBuilder.Emit 的 TimelineVariableMutationAction 分支）。
+        for (var index = 0; index < _pendingVariables.Count; index++)
+        {
+            var (name, value) = _pendingVariables[index];
+            _variableValues[name] = value;
+        }
+        _pendingVariables.Clear();
+    }
+
+    private void ResetRun()
+    {
+        // 换 generation 必须在这里、且只有这里：脱战、换运行时会话、重新发布三条复位路径全部收口在本方法，
+        // 于是"事实属于一次 run"与"树/变量属于一次 run"是同一个边界，不多一个也不少一个。
+        // 上一次 run 报过的事实整体作废——只报真值的 ACR 因此不会把上一场的 true 留到新一场的第一帧。
+        _runGeneration++;
+        _running = false;
+        // 事实来源也属于这一次 run：run 结束后不再保留上一次的引用，下一次 run 只能读它自己被告知的那份。
+        _facts = null;
+        _dispatchedCount = 0;
+        _pendingVariables.Clear();
+        // 树在这一次 run 里整体重来：每个节点的完成位、游标与截止时刻都清掉。`_firedFrame`
+        // 不在其中——它存的是帧号，而 `_frameIndex` 只增不减（Publish 之外没有重置点），
+        // 所以上一个 run 留下的帧号在新 run 里天然不再相等，清了反而是多此一举。
+        for (var index = 0; index < _kinds.Length; index++)
+            ResetNode(index);
+        // 变量回默认值：变量属于这一次 run。
+        _variableValues.Clear();
+        for (var index = 0; index < _variables.Length; index++)
+            _variableValues[_variables[index].Name] = _variables[index].DefaultValue;
+    }
+
+    private void ResetNode(int index)
+    {
+        _done[index] = false;
+        _cursor[index] = 0;
+        // 这里**故意不动 `_firedFrame`**：它存的是"完成时的帧号"，本方法在两条路径上都被调用，
+        // 而两条路径对它的要求不同——
+        //   - `ResetRun`（脱战 / 换会话 / 重新发布）不需要清它：`_frameIndex` 只增不减，
+        //     新 run 的第一帧必然是新帧号，旧值天然不再相等（见 `Tick` 的 `_frameIndex++`）；
+        //   - loop 翻轮只对 **Delay 槽位**清它（见 Loop 那一支），因为"每一轮都按自己的毫秒数
+        //     阻塞"是 `delay` 的契约，而"每帧最多一次"是 `wait` 的契约。
+        // 在这里无条件清掉就等于把两条守卫一起放掉：实测过这一版，`loop(0)[wait true]` 与
+        // `loop(0)[delay 0]` 在第一帧各派出上百个动作（Step 上限 512 是唯一的拦阻）。
+        _deadlineMs[index] = Unset;
+    }
+
+    private const long Unset = long.MinValue;
+
+    private static bool ValidateVariables(TimelineVariableDefinition[] definitions)
+    {
+        for (var index = 0; index < definitions.Length; index++)
+        {
+            var definition = definitions[index];
+            if (string.IsNullOrWhiteSpace(definition.Name) || !Enum.IsDefined(definition.Kind) || definition.DefaultValue.Kind != definition.Kind)
+                return false;
+            for (var other = index + 1; other < definitions.Length; other++)
+                if (string.Equals(definitions[other].Name, definition.Name, StringComparison.Ordinal))
+                    return false;
+        }
+        return true;
+    }
+
+    // ─────────────────────────── 编译 ───────────────────────────
+    // 把节点树按 DFS 前序摊平。父节点写完立刻写它的整棵子树，所以子区间恒为 [index+1, SubtreeEnd[index])。
+
+    private enum NodeKind : byte { Sequence, Parallel, Loop, Wait, Delay, Action }
+
+    private readonly record struct Program(
+        NodeKind[] Kinds,
+        int[] ChildStarts,
+        int[] ChildCounts,
+        int[] ChildIndices,
+        int[] SubtreeEnds,
+        int[] LoopTimes,
+        TimelineParallelMode[] ParallelModes,
+        long[] DelayMs,
+        int[] PayloadIndex,
+        int[] PayloadCounts,
+        TimelineCondition[] Conditions,
+        TimelineTriggerAction[] Actions,
+        int NodeCount,
+        int ActionCount);
+
+    // 编译整棵树。规模上限在这里当**早停条件**：一旦顶到上限立刻收手，不把一棵注定被拒的树
+    // 先摊平成数组再判——拒得早，峰值内存也就止步在容量附近。
+    // 拒绝原因要分得开：形状非法是 InvalidValue，纯规模超限是 CapacityExceeded（spec 分开要求）。
+    private static TimelineRejectionReason Compile(
+        TimelineNode root,
+        IReadOnlySet<string> declaredVariables,
+        int nodeCapacity,
+        int actionCapacity,
+        out Program program)
+    {
+        var builder = new ProgramBuilder(declaredVariables, nodeCapacity, actionCapacity);
+        if (!builder.Emit(root) || builder.NodeCount == 0)
+        {
+            program = default;
+            return builder.TooLarge ? TimelineRejectionReason.CapacityExceeded : TimelineRejectionReason.InvalidValue;
+        }
+
+        program = new Program(
+            builder.Kinds.ToArray(),
+            builder.ChildStarts.ToArray(),
+            builder.ChildCounts.ToArray(),
+            builder.ChildIndices.ToArray(),
+            builder.SubtreeEnds.ToArray(),
+            builder.LoopTimes.ToArray(),
+            builder.ParallelModes.ToArray(),
+            builder.DelayMs.ToArray(),
+            builder.PayloadIndex.ToArray(),
+            builder.PayloadCounts.ToArray(),
+            builder.Conditions.ToArray(),
+            builder.Actions.ToArray(),
+            builder.NodeCount,
+            builder.ActionCount);
+        return TimelineRejectionReason.None;
+    }
+
+    private sealed class ProgramBuilder(IReadOnlySet<string> declaredVariables, int nodeCapacity, int actionCapacity)
+    {
+        public readonly List<NodeKind> Kinds = [];
+        public readonly List<int> ChildStarts = [];
+        public readonly List<int> ChildCounts = [];
+        public readonly List<int> ChildIndices = [];
+        public readonly List<int> SubtreeEnds = [];
+        public readonly List<int> LoopTimes = [];
+        public readonly List<TimelineParallelMode> ParallelModes = [];
+        public readonly List<long> DelayMs = [];
+        public readonly List<int> PayloadIndex = [];
+        public readonly List<int> PayloadCounts = [];
+        public readonly List<TimelineCondition> Conditions = [];
+        public readonly List<TimelineTriggerAction> Actions = [];
+        public int NodeCount => Kinds.Count;
+        public int ActionCount { get; private set; }
+
+        /// <summary>是不是因为顶到规模上限才失败的——调用方据此返回 CapacityExceeded 而不是 InvalidValue。</summary>
+        public bool TooLarge { get; private set; }
+
+        // 写一个节点占位，返回它的下标；随后再回填 SubtreeEnd 与子索引。
+        private int Reserve(NodeKind kind)
+        {
+            var index = Kinds.Count;
+            Kinds.Add(kind);
+            ChildStarts.Add(0);
+            ChildCounts.Add(0);
+            SubtreeEnds.Add(0);
+            LoopTimes.Add(0);
+            ParallelModes.Add(TimelineParallelMode.WaitAll);
+            DelayMs.Add(0);
+            PayloadIndex.Add(0);
+            PayloadCounts.Add(0);
+            return index;
+        }
+
+        // 复合节点：先给自己这组子节点占好连续的槽位，再逐个递归写子、回填子根下标。
+        // 必须"先占位后回填"——内层 EmitChildren 会往同一个 ChildIndices 里追加，
+        // 边递归边追加会让父节点这组槽位被内层的条目挤开，取到的就是别人的子节点。
+        private bool EmitChildren(int index, TimelineNode[] children)
+        {
+            if (children.Length == 0)
+                return false;
+            ChildStarts[index] = ChildIndices.Count;
+            ChildCounts[index] = children.Length;
+            for (var offset = 0; offset < children.Length; offset++)
+                ChildIndices.Add(0);
+
+            for (var offset = 0; offset < children.Length; offset++)
+            {
+                // Emit 的第一件事就是 Reserve，所以 Kinds.Count 正是这个子节点将要占的下标。
+                var childIndex = Kinds.Count;
+                if (!Emit(children[offset]))
+                    return false;
+                ChildIndices[ChildStarts[index] + offset] = childIndex;
+            }
+            SubtreeEnds[index] = Kinds.Count;
+            return true;
+        }
+
+        public bool Emit(TimelineNode node)
+        {
+            // 早停：节点数已经顶到上限，再往下摊平只会白白把数组撑大，而结果注定是拒。
+            if (Kinds.Count >= nodeCapacity)
+            {
+                TooLarge = true;
+                return false;
+            }
+
+            switch (node)
+            {
+                case TimelineSequenceNode sequence:
+                    return EmitChildren(Reserve(NodeKind.Sequence), sequence.Children);
+
+                case TimelineParallelNode parallel:
+                    if (!Enum.IsDefined(parallel.Mode))
+                        return false;
+                    var parallelIndex = Reserve(NodeKind.Parallel);
+                    ParallelModes[parallelIndex] = parallel.Mode;
+                    return EmitChildren(parallelIndex, parallel.Children);
+
+                case TimelineLoopNode loop:
+                    // Times = 0 是无限循环；正数则限 1..MaxLoopTimes。
+                    if (loop.Times < 0 || loop.Times > TimelineLimits.MaxLoopTimes)
+                        return false;
+                    var loopIndex = Reserve(NodeKind.Loop);
+                    LoopTimes[loopIndex] = loop.Times;
+                    if (!EmitChildren(loopIndex, loop.Children))
+                        return false;
+                    // 无限循环必须有让步点，否则一帧内会无限重入。有 wait/delay 时
+                    // _firedFrame 保证每帧最多一轮；没有就是作者写错了，装载期直接拒。
+                    return loop.Times != 0 || HasBlockingLeaf(loopIndex);
+
+                case TimelineWaitNode wait:
+                    if (!TimelineConditionEvaluator.Validate(wait.Condition))
+                        return false;
+                    var waitIndex = Reserve(NodeKind.Wait);
+                    PayloadIndex[waitIndex] = Conditions.Count;
+                    Conditions.Add(wait.Condition);
+                    SubtreeEnds[waitIndex] = Kinds.Count;
+                    return true;
+
+                case TimelineDelayNode delay:
+                    if (delay.DurationMs < 0 || delay.DurationMs > TimelineLimits.MaxDelayMs)
+                        return false;
+                    var delayIndex = Reserve(NodeKind.Delay);
+                    DelayMs[delayIndex] = delay.DurationMs;
+                    SubtreeEnds[delayIndex] = Kinds.Count;
+                    return true;
+
+                case TimelineActionNode action:
+                    if (action.Actions.Length == 0)
+                        return false;
+                    // 同样是早停：动作总数超了就不必再往下走。
+                    if (ActionCount + action.Actions.Length > actionCapacity)
+                    {
+                        TooLarge = true;
+                        return false;
+                    }
+                    for (var offset = 0; offset < action.Actions.Length; offset++)
+                    {
+                        var item = action.Actions[offset];
+                        if (!IsValidAction(item))
+                            return false;
+                        // 写变量必须写这份发布自己声明过的名字。不校验的话，未声明的名字会被
+                        // ApplyPendingVariables 塞进 _variableValues，而那张表经 RotationFactStore.TryGet
+                        // 是对 ACR 可读的——等于凭一个动作节点就能给 ACR 凭空造一个"时间轴变量"。
+                        // 读变量那边不需要校验：读不到就是 Unknown，本来就安全。
+                        if (item is TimelineVariableMutationAction mutation && !declaredVariables.Contains(mutation.Name))
+                            return false;
+                    }
+                    var actionIndex = Reserve(NodeKind.Action);
+                    PayloadIndex[actionIndex] = Actions.Count;
+                    PayloadCounts[actionIndex] = action.Actions.Length;
+                    Actions.AddRange(action.Actions);
+                    ActionCount += action.Actions.Length;
+                    SubtreeEnds[actionIndex] = Kinds.Count;
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        // 这棵子树里有没有会阻塞的叶子（wait / delay）。无限循环必须至少有一个。
+        private bool HasBlockingLeaf(int index)
+        {
+            for (var slot = index + 1; slot < SubtreeEnds[index]; slot++)
+                if (Kinds[slot] is NodeKind.Wait or NodeKind.Delay)
+                    return true;
+            return false;
+        }
+
+        private static bool IsValidAction(TimelineTriggerAction action) => action switch
+        {
+            NamedCommandInvocationAction value => !string.IsNullOrWhiteSpace(value.Name),
+            TimelineVariableMutationAction value => !string.IsNullOrWhiteSpace(value.Name),
+            SettingMutationAction value => !string.IsNullOrWhiteSpace(value.MutationKey),
+            HotkeyInvocationAction value => !string.IsNullOrWhiteSpace(value.HotkeyKey),
+            _ => false
+        };
+    }
+}

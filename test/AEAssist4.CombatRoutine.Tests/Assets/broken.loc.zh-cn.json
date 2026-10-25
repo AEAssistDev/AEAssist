@@ -1,0 +1,4 @@
+{
+  "acr.broken.self_note": "This file is deliberately invalid JSON: the trailing comma below makes System.Text.Json throw. ProductionAcceptanceTests.ABrokenLocalizationResourceDoesNotPinThePackageAlc asserts that, so do not fix it.",
+  "acr.broken.key": "broken localized text",
+}

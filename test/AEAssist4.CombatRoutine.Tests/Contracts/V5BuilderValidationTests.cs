@@ -1,0 +1,38 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+// V5BuilderValidation相关测试。
+public sealed class V5BuilderValidationTests
+{
+    [Fact]
+    public void PlanDefinitionWithoutCallbackIsRejectedAtFreeze()
+    {
+        var plan = PlanDefinition.Create("plan", PlanKind.Sequence, PlanActivationPolicy.Explicit)
+            .WithSteps([new("step")]);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            Rotation.Create()
+                .Resolver(ResolverLane.Always, (_, _) => ResolverResult.NoDecision)
+                .Plans([plan])
+                .Freeze());
+    }
+
+    [Fact]
+    public void HotkeyBindingWithoutMatchingDeclarationIsRejectedAtFreeze()
+    {
+        var hotkey = new RotationHotkey("hk.bad", "label", new(VirtualKeys.VK_A), new Binding(BindingKind.Command, "nonexistent"));
+        var ui = new RotationUi([], [], [hotkey]);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            Rotation.Create()
+                .Resolver(ResolverLane.Always, (_, _) => ResolverResult.NoDecision)
+                .Command((_, _) => NamedCommandResult.Completed)
+                .Ui(ui)
+                .Freeze());
+    }
+
+
+}

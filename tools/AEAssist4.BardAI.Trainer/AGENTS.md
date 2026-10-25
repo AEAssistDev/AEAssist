@@ -1,0 +1,70 @@
+# AEAssist4.BardAI.Trainer — 离线训练与评估
+
+不开游戏与窗口：把 `SimulatedCombatWorld` 与 Core 的生产调度器（`CombatScheduler` + `CombatFramePublisher`）接起来，补一个 `IActionExecutionHost`；产物是 JSON，编译进包。排两条决策 lane；起手 plan 由 `--opener=` 选（`none` = 交给策略）。`net10.0-windows`，输出 `Output/Tools/BardAI.Trainer/`，引用 Core + Simulation + BardAI，不引用 Simulator 工程。
+
+训练器铺“开打那一刻”（GCD 就绪）并声明起手 plan；`--ai-run` 铺“战斗中途”（历史非空 → 起手不触发），两边读数不逐位相同。
+
+## 目录
+
+- `Commands/` — 按命令域拆的 static 类 + `CliOptions`：每个命令一个类（`EvalCommand` / `BenchmarkCommand` / `DiagnosticCommands` / `EpisodeCommands` / `TrainCommand`），共享的 episode 评估与权重装载各归一处（`EpisodeEvaluation` / `GenomeLoader` / `Stats`）；`Program` 只留 `Main` / 分发 / `Help`。
+- `Benchmark/` — FFLogs 重放、`intent-match`、`window-order`、`dot-timing`、`buff-coverage`；只做诊断，不进 fitness。
+- `Interventions/` — W1/E2 的实验钩子（窗内序号强制 / 时段禁用）与候选观测面快照；只服务 `dot-timing` / `window-order`。
+- `Dataset/` — 参考循环行形状与 v2 导入共用的死亡/停手类型。
+- `DeathRecovery/` — P2.5 `death-recovery` 矩阵：boss × 死亡时刻 × 目标数的死亡场 + 同窗无死亡基线，门与 `report.md` / `report.json`。
+- `Episode/` — episode 分区、套件、轨迹、配对统计；`EpisodePolicyOptions` 是 `EpisodeOptions` → `BardPolicyOptions` 的唯一映射。
+- `Export/` — `PolicyBundle`、`CsvTable`（列名 + 行，RFC 4180 转义）与候选 schema 哈希。
+- `Fflogs/` — v2（OAuth + GraphQL）网络通道；`fflogs-v2-schedule` 的单数据集草稿。
+- `OgcdLoss/` — P4 `ogcd-loss`：跑默认臂、统计 `SecondOgcd` 的计划/兑现/替换/丢失与逐动作分桶，写 `report.md` / `report.json`。**`BardOgcdCommitDiagnostics`（含报告类型）也在这里**——它从发布包迁入（T3），包内只留 `IBardOgcdCommitObserver` 接缝与一个恒 `null` 的挂点；记账口径未改。
+
+## 直属类型
+
+`Program`、`TrainingWorld`、`BardEpisodeRunner`、`WorldFramePump`、`PolicyRotationHost`、`HandwrittenBardRotation`、`WorldExecutionHost`、`RepositoryRoot`、`DecisionTrace`、`TrainerRotation`、`EpisodeScenario`、`EpisodeScenarios`、`EpisodeResult`、`EpisodeOptions`、`EpisodeTrace`、`EpisodeSuiteResult`、`EvolutionStrategy`、`SigmaScale`。
+
+## 不变量
+
+1. profile 门：`TrainingWorld.Configure` / `Create` 先过 `Profile.RequireDeployable`；研究口径要 `--allow-research`；`tableHash` 不符不放行。
+2. 确定性：同 seed 两跑逐位相同；世界不用 `Random`；episode 100ms 一步、同帧求值两次；每个候选一个实例。
+3. 场景分区：`Training`（11 场，按 generation 轮换）/ `Selection`（5 场固定）/ `HeldOut`（mix5..8）/ `Death` / `TrainingWithDeaths`。`Selection` 是唯一跨代尺子；`mix5..8` 永不参与选优。
+4. 目标：`ObjectiveValue = ExpectedDamage + PartyBuffDamage`，没有塑形项；聚合按 120 秒折算，权重 2:1:1:1 + 窗口场次 1.5。
+5. 跨代比大小只用 `Selection()`；0.3% 以下不作结论；`--ruler` 配对 seed 只有 95% 下界 > 0 才换。
+6. bundle 拒绝：候选空间哈希、构造期长度（`BardTuning.Count`）、显式哈希；基因组字段顺序/动作序号/长度同批改。
+7. plan 不走策略候选集；请求前先问 `BardAiRotationEntry.OpenerAllowedBy`。
+8. 时间轴交给两处（世界 `SetSchedule` 与策略 `ToTimeline`）；`--no-timeline` 只拿掉策略输入。
+9. 不在此引用 Simulator 工程；训练器不改包行为，只换基因组/开关。
+
+## 命令与开关
+
+```powershell
+dotnet run --project tools/AEAssist4.BardAI.Trainer -- train --generations=200 --population=24 --opener=3g100 --runway=pull --out=artifacts/bard-ai/genome-plan.json
+dotnet run --project tools/AEAssist4.BardAI.Trainer -- eval --weights=artifacts/bard-ai/genome-plan.json --suite=selection
+dotnet run --project tools/AEAssist4.BardAI.Trainer -- eval --suite=selection --against=old.json
+dotnet run --project tools/AEAssist4.BardAI.Trainer -- death-recovery --allow-research --out=artifacts/reports/death-recovery
+```
+
+- `death-recovery`：默认矩阵 = 3 boss（lindwurm/m1s/m2s）× 死亡时刻 0/30/60/100/120/130/180/300 秒 × 1/2 目标；`--bosses=a,b,c` 换 boss 列表、`--death-ms=8000` 换死亡窗长度。每格死亡场 `[t, t+death-ms)` + 同 boss/目标数/时长的无死亡基线，复活后跑 125 秒；门 = **恢复在 120 秒预算内完成**、结束时爆发门已释放、`BurstJustOpened` 的 `reopenedBurst == 0`、`DeathCount == 1 && ResurrectionCount == 1`，任何失败格退出码 1；30 秒 post/baseline 与 `recoveryGcds` 只作诊断。报告（含逐 boss+相位的均值/最差、`recoveryElapsedMs`、`songDeferred`）写到 `--out`（默认 `artifacts/reports/death-recovery`）。
+- `ogcd-loss`：P4 只读探针。每 boss 跑一场默认臂，统计 `SecondOgcd` 的 planned/recovered/replaced/lost、damage/utility 两栏，以及第一发之后的剩余插槽；`--bosses=` / `--targets=1|2`。默认 `OgcdPerSlot=2` 时 `planned` 应大于 0；报告写到 `--out`（默认 `artifacts/reports/ogcd-loss`），不改决策。
+- `--suite=train|heldout|selection|death`；`run` 另有 `--seeds=`、`--split=`、`--bootstrap`。
+- `--weights=path`：10 维 `BardTuning` 基因组（`ToWeights()` 顺序）；旧 388 维文件由 `GenomeLoader.LoadWeights` 解码成 10 维，其它长度抛。
+- `--schedule=free|demo|immune|mix1..mix8|<boss轴id>`；`--rotation=handwritten` 是对照臂。
+- `--window-plan=off|auto`（默认 auto）；`--song-plan=off|auto`（默认 auto）。
+- **已删除的开关**：`--policy` / `--terminal-value` / `--ogcd-hold` / `--ogcd-commit` / `--plans` / `--gcd-arbitration` / `--dot-pricing` / `--legacy-pad` 一律抛 `NotSupportedException`（`--lookahead=greedy` 同样）；逐条决定与读数见 [negative-results.md](../../docs/ai-acr/negative-results.md) §4/§11/§12。`--lookahead=beam` 仍接受（只为旧脚本不炸）。
+- `--beam-depth=N` / `--beam-width=N`（默认 8/8）；`--ruler=off|from:to`。
+- `--fail-below=<score>`（只 `eval` 收，S6b）：报完分数之后判门，分数**严格小于**它 → 退出码 1（相等通过）并打一行原因；不给就仍恒 0（opt-in）。`eval` 判 average objective、`eval --suite=...` 判 aggregate objective；其它子命令传它会抛 `ArgumentException`（退出码 2）。训练日志 CSV 由 `Export/CsvTable`（列名 + 行，RFC 4180 转义，行少一列当场抛）序列化，列名在 `TrainCommand.TrainLogColumns`。
+
+## 评估口径
+
+- `eval` 报均值与 [最差..最好]；`Selection` 的 aggregate 是 120 秒折算后的加权分。
+- `intent-match` 的 LCS 只作诊断，不作门；`fixed` 与 `aligned-windows` 两套口径并列输出。
+- `fit-terminal-value` 已删除（S3b：V 实测 −3.01 %，`--lambda` 一并删除，传入都会抛 `NotSupportedException`）。
+- 训练与评估的基因组是 10 维 `BardTuning`（`Prior` 等于改造前的硬编码常量）；388 维只作旧文件解码，不再有 322/330/338/358 迁移链。
+- 训练日志跟 `--out` 走；`--allow-research` 才放行研究 profile。
+
+## 验证
+
+```powershell
+dotnet build tools/AEAssist4.BardAI.Trainer
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
+  --allow-research
+```
+
+现行参考：`docs/ai-acr/README.md`；上一份计划（已完成）：`docs/archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md`。

@@ -1,0 +1,2250 @@
+struct AEAssist4.CombatRoutine.Contracts.ActionAttempt
+  ctor(AEAssist4.CombatRoutine.Contracts.AttemptId Id, System.UInt64 ActorId, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, AEAssist4.CombatRoutine.Contracts.ActionKind ActionKind, System.UInt32 ActualId, AEAssist4.CombatRoutine.Contracts.ActionLane Lane, System.UInt64? TargetObjectId, System.Int64 SubmittedAfterEventSequence, System.Int64 DeadlineMs, AEAssist4.CombatRoutine.Contracts.ActionAttemptState State, System.Int64 GcdCycle, System.String Source)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActionAttempt other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActionAttempt left, AEAssist4.CombatRoutine.Contracts.ActionAttempt right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActionAttempt left, AEAssist4.CombatRoutine.Contracts.ActionAttempt right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.AttemptId Id, out System.UInt64 ActorId, out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, out AEAssist4.CombatRoutine.Contracts.ActionKind ActionKind, out System.UInt32 ActualId, out AEAssist4.CombatRoutine.Contracts.ActionLane Lane, out System.UInt64? TargetObjectId, out System.Int64 SubmittedAfterEventSequence, out System.Int64 DeadlineMs, out AEAssist4.CombatRoutine.Contracts.ActionAttemptState State, out System.Int64 GcdCycle, out System.String Source)
+  property AEAssist4.CombatRoutine.Contracts.ActionAttemptState State { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionKind ActionKind { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionLane Lane { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AttemptId Id { get; set; }
+  property System.Int64 DeadlineMs { get; set; }
+  property System.Int64 GcdCycle { get; set; }
+  property System.Int64 SubmittedAfterEventSequence { get; set; }
+  property System.Int64 SubmittedAtMs { get; set; }
+  property System.Numerics.Vector3? TargetLocationYalms { get; set; }
+  property System.String Source { get; set; }
+  property System.UInt32 ActualId { get; set; }
+  property System.UInt64 ActorId { get; set; }
+  property System.UInt64? TargetObjectId { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.ActionAttemptState
+  enum Submitted = 0
+  enum Confirmed = 1
+  enum Rejected = 2
+  enum TimedOut = 3
+  enum Cancelled = 4
+enum AEAssist4.CombatRoutine.Contracts.ActionBlockReason
+  enum None = 0
+  enum NotDeclared = 1
+  enum Locked = 2
+  enum OnCooldown = 3
+  enum InsufficientResource = 4
+  enum Other = 5
+class AEAssist4.CombatRoutine.Contracts.ActionCatalog
+  ctor(System.Collections.Generic.IEnumerable<AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry> entries)
+  method AEAssist4.CombatRoutine.Contracts.ActionCatalog <Clone>$()
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActionCatalog other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActionCatalog left, AEAssist4.CombatRoutine.Contracts.ActionCatalog right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActionCatalog left, AEAssist4.CombatRoutine.Contracts.ActionCatalog right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalog Empty { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry> Entries { get; }
+struct AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry
+  ctor(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey Key, AEAssist4.CombatRoutine.Contracts.ActionKind Kind, System.UInt32 CanonicalId, AEAssist4.CombatRoutine.Contracts.ActionTargetCompatibility TargetCompatibility, System.Boolean RequiresReplacementResolution)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry left, AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry left, AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey Key, out AEAssist4.CombatRoutine.Contracts.ActionKind Kind, out System.UInt32 CanonicalId, out AEAssist4.CombatRoutine.Contracts.ActionTargetCompatibility TargetCompatibility, out System.Boolean RequiresReplacementResolution)
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalogKey Key { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionKind Kind { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionTargetCompatibility TargetCompatibility { get; set; }
+  property System.Boolean RequiresReplacementResolution { get; set; }
+  property System.UInt32 CanonicalId { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.ActionCatalogKey
+  ctor(System.String Value)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey left, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey left, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Value)
+  property System.String Value { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.ActionExecutionResult
+  ctor(System.Boolean Succeeded, AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode, AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId)
+  method AEAssist4.CombatRoutine.Contracts.ActionExecutionResult Error(AEAssist4.CombatRoutine.Contracts.ErrorCode code)
+  method AEAssist4.CombatRoutine.Contracts.ActionExecutionResult Submitted(AEAssist4.CombatRoutine.Contracts.AttemptId id)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActionExecutionResult other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActionExecutionResult left, AEAssist4.CombatRoutine.Contracts.ActionExecutionResult right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActionExecutionResult left, AEAssist4.CombatRoutine.Contracts.ActionExecutionResult right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Boolean Succeeded, out AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode, out AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId)
+  property AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode { get; set; }
+  property System.Boolean Succeeded { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.ActionIntent
+  ctor(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, AEAssist4.CombatRoutine.Contracts.ActionKind Kind, AEAssist4.CombatRoutine.Contracts.ActionLane Lane, AEAssist4.CombatRoutine.Contracts.ActionTarget Target, AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave, System.Int64? DeadlineMs, System.Boolean HoldGcdCycle, System.String Source, AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActionIntent other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActionIntent left, AEAssist4.CombatRoutine.Contracts.ActionIntent right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActionIntent left, AEAssist4.CombatRoutine.Contracts.ActionIntent right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, out AEAssist4.CombatRoutine.Contracts.ActionKind Kind, out AEAssist4.CombatRoutine.Contracts.ActionLane Lane, out AEAssist4.CombatRoutine.Contracts.ActionTarget Target, out AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave, out System.Int64? DeadlineMs, out System.Boolean HoldGcdCycle, out System.String Source, out AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy)
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionKind Kind { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionLane Lane { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionTarget Target { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave { get; set; }
+  property System.Boolean HoldGcdCycle { get; set; }
+  property System.Int64? DeadlineMs { get; set; }
+  property System.String Source { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.ActionKind
+  enum Gcd = 0
+  enum Ogcd = 1
+  enum Item = 2
+  enum Potion = 3
+  enum Virtual = 4
+enum AEAssist4.CombatRoutine.Contracts.ActionLane
+  enum Gcd = 0
+  enum Ogcd = 1
+  enum Utility = 2
+struct AEAssist4.CombatRoutine.Contracts.ActionStateIndex
+  ctor(System.ReadOnlyMemory<System.Int32> Buckets, System.Int32 Mask)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActionStateIndex other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActionStateIndex left, AEAssist4.CombatRoutine.Contracts.ActionStateIndex right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActionStateIndex left, AEAssist4.CombatRoutine.Contracts.ActionStateIndex right)
+  method System.Int32 GetHashCode()
+  method System.Int32 IndexOf(System.ReadOnlySpan<AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot> states, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key)
+  method System.String ToString()
+  method System.Void Deconstruct(out System.ReadOnlyMemory<System.Int32> Buckets, out System.Int32 Mask)
+  property System.Boolean IsEmpty { get; }
+  property System.Int32 Mask { get; set; }
+  property System.ReadOnlyMemory<System.Int32> Buckets { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot
+  ctor(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, AEAssist4.CombatRoutine.Contracts.Availability Availability, System.UInt32 CanonicalId, System.UInt32? ResolvedId, System.Boolean? IsUnlocked, System.Boolean? IsUsable, System.Int64? CooldownDurationMs, System.Int64? CooldownRemainingMs, System.Byte? CurrentCharges, System.Byte? MaximumCharges, System.Int64? NextChargeRemainingMs, System.Int64? CastTimeMs, System.Int64? AnimationLockMs, System.UInt16? RecastGroup, System.Single? RangeYalms, AEAssist4.CombatRoutine.Contracts.ActionTargetCompatibility? TargetCompatibility, System.Boolean? IsOffCooldown, System.Boolean? IsResourceSufficient)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot left, AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot left, AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, out AEAssist4.CombatRoutine.Contracts.Availability Availability, out System.UInt32 CanonicalId, out System.UInt32? ResolvedId, out System.Boolean? IsUnlocked, out System.Boolean? IsUsable, out System.Int64? CooldownDurationMs, out System.Int64? CooldownRemainingMs, out System.Byte? CurrentCharges, out System.Byte? MaximumCharges, out System.Int64? NextChargeRemainingMs, out System.Int64? CastTimeMs, out System.Int64? AnimationLockMs, out System.UInt16? RecastGroup, out System.Single? RangeYalms, out AEAssist4.CombatRoutine.Contracts.ActionTargetCompatibility? TargetCompatibility, out System.Boolean? IsOffCooldown, out System.Boolean? IsResourceSufficient)
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionTargetCompatibility? TargetCompatibility { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.Availability Availability { get; set; }
+  property System.Boolean? IsOffCooldown { get; set; }
+  property System.Boolean? IsResourceSufficient { get; set; }
+  property System.Boolean? IsUnlocked { get; set; }
+  property System.Boolean? IsUsable { get; set; }
+  property System.Byte? CurrentCharges { get; set; }
+  property System.Byte? MaximumCharges { get; set; }
+  property System.Int64? AnimationLockMs { get; set; }
+  property System.Int64? CastTimeMs { get; set; }
+  property System.Int64? CooldownDurationMs { get; set; }
+  property System.Int64? CooldownRemainingMs { get; set; }
+  property System.Int64? NextChargeRemainingMs { get; set; }
+  property System.Single? RangeYalms { get; set; }
+  property System.UInt16? RecastGroup { get; set; }
+  property System.UInt32 CanonicalId { get; set; }
+  property System.UInt32? ResolvedId { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.ActionTarget
+  ctor(AEAssist4.CombatRoutine.Contracts.ActionTargetKind Kind, System.UInt64 Value, System.Numerics.Vector3 Location)
+  method AEAssist4.CombatRoutine.Contracts.ActionTarget ForLocation(System.Numerics.Vector3 value)
+  method AEAssist4.CombatRoutine.Contracts.ActionTarget ForObjectId(System.UInt64 value)
+  method AEAssist4.CombatRoutine.Contracts.ActionTarget ForPartySlot(System.Byte value)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActionTarget other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActionTarget left, AEAssist4.CombatRoutine.Contracts.ActionTarget right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActionTarget left, AEAssist4.CombatRoutine.Contracts.ActionTarget right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.ActionTargetKind Kind, out System.UInt64 Value, out System.Numerics.Vector3 Location)
+  property AEAssist4.CombatRoutine.Contracts.ActionTarget CurrentTarget { get; }
+  property AEAssist4.CombatRoutine.Contracts.ActionTarget LastSelectedFriendly { get; }
+  property AEAssist4.CombatRoutine.Contracts.ActionTarget LastSelectedHostile { get; }
+  property AEAssist4.CombatRoutine.Contracts.ActionTarget LastSelectedPartyMember { get; }
+  property AEAssist4.CombatRoutine.Contracts.ActionTarget Self { get; }
+  property AEAssist4.CombatRoutine.Contracts.ActionTargetKind Kind { get; set; }
+  property System.Numerics.Vector3 Location { get; set; }
+  property System.UInt64 Value { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.ActionTargetCompatibility
+  enum Self = 0
+  enum Hostile = 1
+  enum Friendly = 2
+  enum Ground = 3
+  enum Any = 4
+enum AEAssist4.CombatRoutine.Contracts.ActionTargetKind
+  enum Self = 0
+  enum CurrentTarget = 1
+  enum LastSelectedHostile = 2
+  enum LastSelectedPartyMember = 3
+  enum LastSelectedFriendly = 4
+  enum PartySlot = 5
+  enum ObjectId = 6
+  enum Location = 7
+struct AEAssist4.CombatRoutine.Contracts.ActivationId
+  ctor(System.Int64 Value)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActivationId other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActivationId left, AEAssist4.CombatRoutine.Contracts.ActivationId right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActivationId left, AEAssist4.CombatRoutine.Contracts.ActivationId right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 Value)
+  property System.Int64 Value { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.AoeCapsule
+  ctor(System.Numerics.Vector3 Start, System.Numerics.Vector3 End, System.Single HalfWidthYalms)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeCapsule other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeCapsule left, AEAssist4.CombatRoutine.Contracts.AoeCapsule right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeCapsule left, AEAssist4.CombatRoutine.Contracts.AoeCapsule right)
+  method System.Int32 GetHashCode()
+  method System.Single Distance(System.Numerics.Vector3 point)
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Numerics.Vector3 Start, out System.Numerics.Vector3 End, out System.Single HalfWidthYalms)
+  property System.Numerics.Vector3 End { get; set; }
+  property System.Numerics.Vector3 Start { get; set; }
+  property System.Single HalfWidthYalms { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.AoeCircle
+  ctor(System.Numerics.Vector3 Origin, System.Single RadiusYalms)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeCircle other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeCircle left, AEAssist4.CombatRoutine.Contracts.AoeCircle right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeCircle left, AEAssist4.CombatRoutine.Contracts.AoeCircle right)
+  method System.Int32 GetHashCode()
+  method System.Single Distance(System.Numerics.Vector3 point)
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Numerics.Vector3 Origin, out System.Single RadiusYalms)
+  property System.Numerics.Vector3 Origin { get; set; }
+  property System.Single RadiusYalms { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.AoeCone
+  ctor(System.Numerics.Vector3 Origin, System.Single FacingRadians, System.Single RadiusYalms, System.Single HalfAngleRadians)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeCone other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeCone left, AEAssist4.CombatRoutine.Contracts.AoeCone right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeCone left, AEAssist4.CombatRoutine.Contracts.AoeCone right)
+  method System.Int32 GetHashCode()
+  method System.Single Distance(System.Numerics.Vector3 point)
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Numerics.Vector3 Origin, out System.Single FacingRadians, out System.Single RadiusYalms, out System.Single HalfAngleRadians)
+  property System.Numerics.Vector3 Origin { get; set; }
+  property System.Single FacingRadians { get; set; }
+  property System.Single HalfAngleRadians { get; set; }
+  property System.Single RadiusYalms { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.AoeCross
+  ctor(System.Numerics.Vector3 Origin, System.Single FacingRadians, System.Single LengthYalms, System.Single HalfWidthYalms)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeCross other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeCross left, AEAssist4.CombatRoutine.Contracts.AoeCross right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeCross left, AEAssist4.CombatRoutine.Contracts.AoeCross right)
+  method System.Int32 GetHashCode()
+  method System.Single Distance(System.Numerics.Vector3 point)
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Numerics.Vector3 Origin, out System.Single FacingRadians, out System.Single LengthYalms, out System.Single HalfWidthYalms)
+  property System.Numerics.Vector3 Origin { get; set; }
+  property System.Single FacingRadians { get; set; }
+  property System.Single HalfWidthYalms { get; set; }
+  property System.Single LengthYalms { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.AoeDonut
+  ctor(System.Numerics.Vector3 Origin, System.Single InnerRadiusYalms, System.Single OuterRadiusYalms)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeDonut other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeDonut left, AEAssist4.CombatRoutine.Contracts.AoeDonut right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeDonut left, AEAssist4.CombatRoutine.Contracts.AoeDonut right)
+  method System.Int32 GetHashCode()
+  method System.Single Distance(System.Numerics.Vector3 point)
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Numerics.Vector3 Origin, out System.Single InnerRadiusYalms, out System.Single OuterRadiusYalms)
+  property System.Numerics.Vector3 Origin { get; set; }
+  property System.Single InnerRadiusYalms { get; set; }
+  property System.Single OuterRadiusYalms { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.AoeDonutSector
+  ctor(System.Numerics.Vector3 Origin, System.Single FacingRadians, System.Single InnerRadiusYalms, System.Single OuterRadiusYalms, System.Single HalfAngleRadians)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeDonutSector other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeDonutSector left, AEAssist4.CombatRoutine.Contracts.AoeDonutSector right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeDonutSector left, AEAssist4.CombatRoutine.Contracts.AoeDonutSector right)
+  method System.Int32 GetHashCode()
+  method System.Single Distance(System.Numerics.Vector3 point)
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Numerics.Vector3 Origin, out System.Single FacingRadians, out System.Single InnerRadiusYalms, out System.Single OuterRadiusYalms, out System.Single HalfAngleRadians)
+  property System.Numerics.Vector3 Origin { get; set; }
+  property System.Single FacingRadians { get; set; }
+  property System.Single HalfAngleRadians { get; set; }
+  property System.Single InnerRadiusYalms { get; set; }
+  property System.Single OuterRadiusYalms { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.AoeRect
+  ctor(System.Numerics.Vector3 Origin, System.Single FacingRadians, System.Single LengthYalms, System.Single HalfWidthYalms, System.Single BackLengthYalms)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeRect other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeRect left, AEAssist4.CombatRoutine.Contracts.AoeRect right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeRect left, AEAssist4.CombatRoutine.Contracts.AoeRect right)
+  method System.Int32 GetHashCode()
+  method System.Single Distance(System.Numerics.Vector3 point)
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Numerics.Vector3 Origin, out System.Single FacingRadians, out System.Single LengthYalms, out System.Single HalfWidthYalms, out System.Single BackLengthYalms)
+  property System.Numerics.Vector3 Origin { get; set; }
+  property System.Single BackLengthYalms { get; set; }
+  property System.Single FacingRadians { get; set; }
+  property System.Single HalfWidthYalms { get; set; }
+  property System.Single LengthYalms { get; set; }
+class AEAssist4.CombatRoutine.Contracts.AoeShapeExtensions
+  method System.Boolean Contains<TShape>(TShape shape, System.Numerics.Vector3 point)
+  method System.Boolean Contains<TShape>(TShape shape, in AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)
+  method System.Boolean TryDistance<TShape>(TShape shape, in AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity, out System.Single distanceYalms)
+enum AEAssist4.CombatRoutine.Contracts.AstrologianCard
+  enum None = 0
+  enum Balance = 1
+  enum Bole = 2
+  enum Arrow = 3
+  enum Spear = 4
+  enum Ewer = 5
+  enum Spire = 6
+  enum Lord = 7
+  enum Lady = 8
+enum AEAssist4.CombatRoutine.Contracts.AstrologianDraw
+  enum Astral = 0
+  enum Umbral = 1
+struct AEAssist4.CombatRoutine.Contracts.AstrologianGauge
+  ctor(AEAssist4.CombatRoutine.Contracts.AstrologianCard Card1, AEAssist4.CombatRoutine.Contracts.AstrologianCard Card2, AEAssist4.CombatRoutine.Contracts.AstrologianCard Card3, AEAssist4.CombatRoutine.Contracts.AstrologianCard CrownCard, AEAssist4.CombatRoutine.Contracts.AstrologianDraw ActiveDraw)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AstrologianGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AstrologianGauge left, AEAssist4.CombatRoutine.Contracts.AstrologianGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AstrologianGauge left, AEAssist4.CombatRoutine.Contracts.AstrologianGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.AstrologianCard Card1, out AEAssist4.CombatRoutine.Contracts.AstrologianCard Card2, out AEAssist4.CombatRoutine.Contracts.AstrologianCard Card3, out AEAssist4.CombatRoutine.Contracts.AstrologianCard CrownCard, out AEAssist4.CombatRoutine.Contracts.AstrologianDraw ActiveDraw)
+  property AEAssist4.CombatRoutine.Contracts.AstrologianCard Card1 { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AstrologianCard Card2 { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AstrologianCard Card3 { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AstrologianCard CrownCard { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AstrologianDraw ActiveDraw { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.AttemptId
+  ctor(System.Int64 Epoch, System.Int64 Sequence)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AttemptId other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AttemptId left, AEAssist4.CombatRoutine.Contracts.AttemptId right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AttemptId left, AEAssist4.CombatRoutine.Contracts.AttemptId right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 Epoch, out System.Int64 Sequence)
+  property System.Int64 Epoch { get; set; }
+  property System.Int64 Sequence { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.Availability
+  enum Available = 0
+  enum Unavailable = 1
+enum AEAssist4.CombatRoutine.Contracts.BardCoda
+  enum None = 0
+  enum Mage = 1
+  enum Army = 2
+  enum Wanderer = 3
+struct AEAssist4.CombatRoutine.Contracts.BardGauge
+  ctor(AEAssist4.CombatRoutine.Contracts.BardSong ActiveSong, System.Int64 SongRemainingMs, System.Byte Repertoire, System.Byte SoulVoice, AEAssist4.CombatRoutine.Contracts.BardCoda Coda1, AEAssist4.CombatRoutine.Contracts.BardCoda Coda2, AEAssist4.CombatRoutine.Contracts.BardCoda Coda3)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BardGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.BardGauge left, AEAssist4.CombatRoutine.Contracts.BardGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.BardGauge left, AEAssist4.CombatRoutine.Contracts.BardGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.BardSong ActiveSong, out System.Int64 SongRemainingMs, out System.Byte Repertoire, out System.Byte SoulVoice, out AEAssist4.CombatRoutine.Contracts.BardCoda Coda1, out AEAssist4.CombatRoutine.Contracts.BardCoda Coda2, out AEAssist4.CombatRoutine.Contracts.BardCoda Coda3)
+  property AEAssist4.CombatRoutine.Contracts.BardCoda Coda1 { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.BardCoda Coda2 { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.BardCoda Coda3 { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.BardSong ActiveSong { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.BardSong LastSong { get; set; }
+  property System.Byte Repertoire { get; set; }
+  property System.Byte SoulVoice { get; set; }
+  property System.Int64 SongRemainingMs { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.BardSong
+  enum None = 0
+  enum MagesBallad = 1
+  enum ArmysPaeon = 2
+  enum WanderersMinuet = 3
+struct AEAssist4.CombatRoutine.Contracts.Binding
+  ctor(AEAssist4.CombatRoutine.Contracts.BindingKind Kind, System.String Name)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.Binding other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.Binding left, AEAssist4.CombatRoutine.Contracts.Binding right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.Binding left, AEAssist4.CombatRoutine.Contracts.Binding right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.BindingKind Kind, out System.String Name)
+  property AEAssist4.CombatRoutine.Contracts.BindingKind Kind { get; set; }
+  property System.String Name { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.BindingKind
+  enum Command = 0
+  enum Mutation = 1
+  enum PriorityRequest = 2
+  enum Preset = 3
+struct AEAssist4.CombatRoutine.Contracts.BlackMageGauge
+  ctor(System.Byte PolyglotStacks, System.Byte UmbralIceStacks, System.Byte AstralFireStacks, System.Byte UmbralHearts, System.Int32 AstralSoulStacks, System.Int64 EnochianRemainingMs, System.Boolean IsParadoxActive, System.Boolean InUmbralIce, System.Boolean InAstralFire, System.Boolean IsEnochianActive)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BlackMageGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.BlackMageGauge left, AEAssist4.CombatRoutine.Contracts.BlackMageGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.BlackMageGauge left, AEAssist4.CombatRoutine.Contracts.BlackMageGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte PolyglotStacks, out System.Byte UmbralIceStacks, out System.Byte AstralFireStacks, out System.Byte UmbralHearts, out System.Int32 AstralSoulStacks, out System.Int64 EnochianRemainingMs, out System.Boolean IsParadoxActive, out System.Boolean InUmbralIce, out System.Boolean InAstralFire, out System.Boolean IsEnochianActive)
+  property System.Boolean InAstralFire { get; set; }
+  property System.Boolean InUmbralIce { get; set; }
+  property System.Boolean IsEnochianActive { get; set; }
+  property System.Boolean IsParadoxActive { get; set; }
+  property System.Byte AstralFireStacks { get; set; }
+  property System.Byte PolyglotStacks { get; set; }
+  property System.Byte UmbralHearts { get; set; }
+  property System.Byte UmbralIceStacks { get; set; }
+  property System.Int32 AstralSoulStacks { get; set; }
+  property System.Int64 EnochianRemainingMs { get; set; }
+class AEAssist4.CombatRoutine.Contracts.CallbackContext
+  method System.Boolean TryGetSetting(System.String key, out AEAssist4.CombatRoutine.Contracts.SettingValue value)
+  method System.Boolean TryGetValue(System.String name, out AEAssist4.CombatRoutine.Contracts.SettingValue value)
+  method System.Void SetFact(System.String name, AEAssist4.CombatRoutine.Contracts.SettingValue value)
+  property AEAssist4.CombatRoutine.Contracts.InvocationIdentity Invocation { get; }
+  property System.Int64 ExecutionEpoch { get; }
+class AEAssist4.CombatRoutine.Contracts.CallbackContextSettingsExtensions
+  method System.Boolean ReadBool(AEAssist4.CombatRoutine.Contracts.ICallbackContext context, System.String key)
+  method System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.CustomOpenerStep> ReadSteps(AEAssist4.CombatRoutine.Contracts.ICallbackContext context, System.String key)
+  method System.Collections.Generic.IReadOnlyList<System.String> ReadStringList(AEAssist4.CombatRoutine.Contracts.ICallbackContext context, System.String key)
+  method System.Double ReadFloat(AEAssist4.CombatRoutine.Contracts.ICallbackContext context, System.String key)
+  method System.Int64 ReadInt(AEAssist4.CombatRoutine.Contracts.ICallbackContext context, System.String key)
+  method System.String ReadOption(AEAssist4.CombatRoutine.Contracts.ICallbackContext context, System.String key)
+  method System.String ReadString(AEAssist4.CombatRoutine.Contracts.ICallbackContext context, System.String key)
+class AEAssist4.CombatRoutine.Contracts.ChatCommandHandler
+  ctor(System.Object object, System.IntPtr method)
+  method System.IAsyncResult BeginInvoke(System.String arguments, System.AsyncCallback callback, System.Object object)
+  method System.Void EndInvoke(System.IAsyncResult result)
+  method System.Void Invoke(System.String arguments)
+class AEAssist4.CombatRoutine.Contracts.ChatCommandRegistration
+  method System.Void Dispose()
+  property System.String Command { get; }
+enum AEAssist4.CombatRoutine.Contracts.CombatEntityCategory
+  enum Hostile = 0
+  enum PartyMember = 1
+  enum Friendly = 2
+struct AEAssist4.CombatRoutine.Contracts.CombatEvent
+  ctor(AEAssist4.CombatRoutine.Contracts.CombatEventKind Kind, System.UInt64 ActorObjectId, System.UInt32 ActionId, System.Int64 ObservedAtMs, System.UInt16 SourceOrdinal, System.UInt64 SourceSequence, System.UInt64? TargetObjectId, AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.CombatEvent other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.CombatEvent left, AEAssist4.CombatRoutine.Contracts.CombatEvent right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.CombatEvent left, AEAssist4.CombatRoutine.Contracts.CombatEvent right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.CombatEventKind Kind, out System.UInt64 ActorObjectId, out System.UInt32 ActionId, out System.Int64 ObservedAtMs, out System.UInt16 SourceOrdinal, out System.UInt64 SourceSequence, out System.UInt64? TargetObjectId, out AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode)
+  property AEAssist4.CombatRoutine.Contracts.CombatEventKind Kind { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode { get; set; }
+  property System.Int64 ObservedAtMs { get; set; }
+  property System.UInt16 SourceOrdinal { get; set; }
+  property System.UInt32 ActionId { get; set; }
+  property System.UInt64 ActorObjectId { get; set; }
+  property System.UInt64 SourceSequence { get; set; }
+  property System.UInt64? TargetObjectId { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.CombatEventBatch
+  ctor(System.Int64 WindowStartMs, System.Int64 WindowEndMs, AEAssist4.CombatRoutine.Contracts.EventLoss Loss, System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.CombatEvent> Events)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.CombatEventBatch other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.CombatEventBatch left, AEAssist4.CombatRoutine.Contracts.CombatEventBatch right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.CombatEventBatch left, AEAssist4.CombatRoutine.Contracts.CombatEventBatch right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 WindowStartMs, out System.Int64 WindowEndMs, out AEAssist4.CombatRoutine.Contracts.EventLoss Loss, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.CombatEvent> Events)
+  property AEAssist4.CombatRoutine.Contracts.EventLoss Loss { get; set; }
+  property System.Int64 WindowEndMs { get; set; }
+  property System.Int64 WindowStartMs { get; set; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.CombatEvent> Events { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.CombatEventKind
+  enum RequestAccepted = 0
+  enum ActionEffect = 1
+  enum CastStarted = 2
+  enum CastCancelled = 3
+  enum ActionRejected = 4
+  enum StatusApplied = 5
+  enum StatusRemoved = 6
+struct AEAssist4.CombatRoutine.Contracts.CombatFrame
+  ctor(AEAssist4.CombatRoutine.Contracts.CombatFrameHeader Header, AEAssist4.CombatRoutine.Contracts.PlayerSnapshot Player, AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot CurrentTarget, System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot> Party, System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Entities, System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.StatusSnapshot> Statuses, AEAssist4.CombatRoutine.Contracts.JobGaugePayload? JobGauge, System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot> ActionStates, AEAssist4.CombatRoutine.Contracts.EncounterSnapshot Encounter, AEAssist4.CombatRoutine.Contracts.ExecutionWindow ExecutionWindow, AEAssist4.CombatRoutine.Contracts.CombatEventBatch Events, AEAssist4.CombatRoutine.Contracts.ExecutionHistory ExecutionHistory, AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory PriorityRequestHistory, AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot TargetMemory, AEAssist4.CombatRoutine.Contracts.ActionStateIndex ActionIndex, AEAssist4.CombatRoutine.Contracts.StatusIndex StatusIndex)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.CombatFrame other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.CombatFrame left, AEAssist4.CombatRoutine.Contracts.CombatFrame right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.CombatFrame left, AEAssist4.CombatRoutine.Contracts.CombatFrame right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.CombatFrameHeader Header, out AEAssist4.CombatRoutine.Contracts.PlayerSnapshot Player, out AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot CurrentTarget, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot> Party, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Entities, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.StatusSnapshot> Statuses, out AEAssist4.CombatRoutine.Contracts.JobGaugePayload? JobGauge, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot> ActionStates, out AEAssist4.CombatRoutine.Contracts.EncounterSnapshot Encounter, out AEAssist4.CombatRoutine.Contracts.ExecutionWindow ExecutionWindow, out AEAssist4.CombatRoutine.Contracts.CombatEventBatch Events, out AEAssist4.CombatRoutine.Contracts.ExecutionHistory ExecutionHistory, out AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory PriorityRequestHistory, out AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot TargetMemory, out AEAssist4.CombatRoutine.Contracts.ActionStateIndex ActionIndex, out AEAssist4.CombatRoutine.Contracts.StatusIndex StatusIndex)
+  property AEAssist4.CombatRoutine.Contracts.ActionStateIndex ActionIndex { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.CombatEventBatch Events { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.CombatFrameHeader Header { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot CurrentTarget { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.EncounterSnapshot Encounter { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ExecutionHistory ExecutionHistory { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ExecutionWindow ExecutionWindow { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.JobGaugePayload? JobGauge { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlayerSnapshot Player { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory PriorityRequestHistory { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.StatusIndex StatusIndex { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot TargetMemory { get; set; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot> ActionStates { get; set; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Entities { get; set; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot> Party { get; set; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.StatusSnapshot> Statuses { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.CombatFrameHeader
+  ctor(System.Int64 SampledAtMs, System.UInt32 TerritoryId, System.UInt64 RuntimeSessionId, System.Int64 SamplerGeneration)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.CombatFrameHeader other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.CombatFrameHeader left, AEAssist4.CombatRoutine.Contracts.CombatFrameHeader right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.CombatFrameHeader left, AEAssist4.CombatRoutine.Contracts.CombatFrameHeader right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 SampledAtMs, out System.UInt32 TerritoryId, out System.UInt64 RuntimeSessionId, out System.Int64 SamplerGeneration)
+  property System.Int64 SampledAtMs { get; set; }
+  property System.Int64 SamplerGeneration { get; set; }
+  property System.UInt32 TerritoryId { get; set; }
+  property System.UInt64 RuntimeSessionId { get; set; }
+class AEAssist4.CombatRoutine.Contracts.CombatRoutinePackageAttribute
+  ctor(System.String packageId)
+  property System.String PackageId { get; }
+struct AEAssist4.CombatRoutine.Contracts.Command
+  ctor(System.String Name)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.Command other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.Command left, AEAssist4.CombatRoutine.Contracts.Command right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.Command left, AEAssist4.CombatRoutine.Contracts.Command right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Name)
+  property System.String Name { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.ConfirmPolicy
+  enum AwaitServer = 0
+  enum FireAndForget = 1
+struct AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot
+  ctor(System.UInt64? ObjectId)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot left, AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot left, AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.UInt64? ObjectId)
+  property System.UInt64? ObjectId { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.CustomOpenerStep
+  ctor(System.String StepKey, System.String ActionKey, System.Int64? CountdownOffsetMs, AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.CustomOpenerStep other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.CustomOpenerStep left, AEAssist4.CombatRoutine.Contracts.CustomOpenerStep right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.CustomOpenerStep left, AEAssist4.CombatRoutine.Contracts.CustomOpenerStep right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String StepKey, out System.String ActionKey, out System.Int64? CountdownOffsetMs, out AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave)
+  property AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave { get; set; }
+  property System.Int64? CountdownOffsetMs { get; set; }
+  property System.String ActionKey { get; set; }
+  property System.String StepKey { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.DancerGauge
+  ctor(System.Byte Esprit, System.Byte Feathers, System.Byte CompletedSteps, System.Boolean IsDancing, System.UInt32 NextStepActionId)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.DancerGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.DancerGauge left, AEAssist4.CombatRoutine.Contracts.DancerGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.DancerGauge left, AEAssist4.CombatRoutine.Contracts.DancerGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Esprit, out System.Byte Feathers, out System.Byte CompletedSteps, out System.Boolean IsDancing, out System.UInt32 NextStepActionId)
+  property System.Boolean IsDancing { get; set; }
+  property System.Byte CompletedSteps { get; set; }
+  property System.Byte Esprit { get; set; }
+  property System.Byte Feathers { get; set; }
+  property System.UInt32 NextStepActionId { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.DarkKnightDeliriumStep
+  enum ScarletDelirium = 0
+  enum Comeuppance = 1
+  enum Torcleaver = 2
+struct AEAssist4.CombatRoutine.Contracts.DarkKnightGauge
+  ctor(System.Byte Blood, System.Boolean HasDarkArts, System.Int64 DarksideRemainingMs, System.Int64 ShadowRemainingMs, AEAssist4.CombatRoutine.Contracts.DarkKnightDeliriumStep DeliriumStep)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.DarkKnightGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.DarkKnightGauge left, AEAssist4.CombatRoutine.Contracts.DarkKnightGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.DarkKnightGauge left, AEAssist4.CombatRoutine.Contracts.DarkKnightGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Blood, out System.Boolean HasDarkArts, out System.Int64 DarksideRemainingMs, out System.Int64 ShadowRemainingMs, out AEAssist4.CombatRoutine.Contracts.DarkKnightDeliriumStep DeliriumStep)
+  property AEAssist4.CombatRoutine.Contracts.DarkKnightDeliriumStep DeliriumStep { get; set; }
+  property System.Boolean HasDarkArts { get; set; }
+  property System.Byte Blood { get; set; }
+  property System.Int64 DarksideRemainingMs { get; set; }
+  property System.Int64 ShadowRemainingMs { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.DragoonGauge
+  ctor(System.Byte EyeCount, System.Byte FirstmindsFocus, System.Boolean IsLifeOfTheDragonActive, System.Int64 LifeOfTheDragonRemainingMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.DragoonGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.DragoonGauge left, AEAssist4.CombatRoutine.Contracts.DragoonGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.DragoonGauge left, AEAssist4.CombatRoutine.Contracts.DragoonGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte EyeCount, out System.Byte FirstmindsFocus, out System.Boolean IsLifeOfTheDragonActive, out System.Int64 LifeOfTheDragonRemainingMs)
+  property System.Boolean IsLifeOfTheDragonActive { get; set; }
+  property System.Byte EyeCount { get; set; }
+  property System.Byte FirstmindsFocus { get; set; }
+  property System.Int64 LifeOfTheDragonRemainingMs { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.DutyState
+  enum None = 0
+  enum InProgress = 1
+  enum Complete = 2
+struct AEAssist4.CombatRoutine.Contracts.EncounterSnapshot
+  ctor(System.Boolean? InCombat, System.Int64? CombatElapsedMs, System.Int64? CountdownRemainingMs, System.UInt32? TerritoryId, System.UInt32? ContentId, AEAssist4.CombatRoutine.Contracts.DutyState? DutyState, System.Byte? WeatherId, System.Boolean? IsPvp, System.Boolean? IsHighEndDuty, System.Boolean? IsLevelSynced, System.Byte? SyncedLevel)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.EncounterSnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.EncounterSnapshot left, AEAssist4.CombatRoutine.Contracts.EncounterSnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.EncounterSnapshot left, AEAssist4.CombatRoutine.Contracts.EncounterSnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Boolean? InCombat, out System.Int64? CombatElapsedMs, out System.Int64? CountdownRemainingMs, out System.UInt32? TerritoryId, out System.UInt32? ContentId, out AEAssist4.CombatRoutine.Contracts.DutyState? DutyState, out System.Byte? WeatherId, out System.Boolean? IsPvp, out System.Boolean? IsHighEndDuty, out System.Boolean? IsLevelSynced, out System.Byte? SyncedLevel)
+  property AEAssist4.CombatRoutine.Contracts.DutyState? DutyState { get; set; }
+  property System.Boolean? InBossBattle { get; set; }
+  property System.Boolean? InCombat { get; set; }
+  property System.Boolean? InDeepDungeon { get; set; }
+  property System.Boolean? InMission { get; set; }
+  property System.Boolean? IsBetweenAreas { get; set; }
+  property System.Boolean? IsHighEndDuty { get; set; }
+  property System.Boolean? IsLevelSynced { get; set; }
+  property System.Boolean? IsPvp { get; set; }
+  property System.Byte? SyncedLevel { get; set; }
+  property System.Byte? WeatherId { get; set; }
+  property System.Int64? CombatElapsedMs { get; set; }
+  property System.Int64? CountdownRemainingMs { get; set; }
+  property System.UInt32? ContentId { get; set; }
+  property System.UInt32? TerritoryId { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.EntitySnapshot
+  ctor(System.UInt64 ObjectId, System.UInt32 DataId, AEAssist4.CombatRoutine.Contracts.CombatEntityCategory Category, System.Numerics.Vector3? PositionYalms, System.Single? HitboxRadiusYalms, System.Single? FacingRadians, System.Boolean? IsMoving, System.Boolean? IsCasting, System.UInt32? CastActionId, System.Int64? CastRemainingMs, System.Boolean? IsTargetable, System.Boolean? IsHostile, System.Boolean? IsDead, System.Boolean? InCombat, System.UInt32? CurrentHp, System.UInt32? MaxHp, System.UInt32? CurrentMp, System.UInt32? MaxMp, System.UInt64? CurrentTargetObjectId, System.Boolean? IsDummy)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.EntitySnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.EntitySnapshot left, AEAssist4.CombatRoutine.Contracts.EntitySnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.EntitySnapshot left, AEAssist4.CombatRoutine.Contracts.EntitySnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.UInt64 ObjectId, out System.UInt32 DataId, out AEAssist4.CombatRoutine.Contracts.CombatEntityCategory Category, out System.Numerics.Vector3? PositionYalms, out System.Single? HitboxRadiusYalms, out System.Single? FacingRadians, out System.Boolean? IsMoving, out System.Boolean? IsCasting, out System.UInt32? CastActionId, out System.Int64? CastRemainingMs, out System.Boolean? IsTargetable, out System.Boolean? IsHostile, out System.Boolean? IsDead, out System.Boolean? InCombat, out System.UInt32? CurrentHp, out System.UInt32? MaxHp, out System.UInt32? CurrentMp, out System.UInt32? MaxMp, out System.UInt64? CurrentTargetObjectId, out System.Boolean? IsDummy)
+  property AEAssist4.CombatRoutine.Contracts.CombatEntityCategory Category { get; set; }
+  property System.Boolean? InCombat { get; set; }
+  property System.Boolean? IsBoss { get; set; }
+  property System.Boolean? IsCasting { get; set; }
+  property System.Boolean? IsDead { get; set; }
+  property System.Boolean? IsDummy { get; set; }
+  property System.Boolean? IsHostile { get; set; }
+  property System.Boolean? IsMoving { get; set; }
+  property System.Boolean? IsTargetable { get; set; }
+  property System.Int64? CastRemainingMs { get; set; }
+  property System.Numerics.Vector3? PositionYalms { get; set; }
+  property System.Single? FacingRadians { get; set; }
+  property System.Single? HitboxRadiusYalms { get; set; }
+  property System.UInt32 DataId { get; set; }
+  property System.UInt32? CastActionId { get; set; }
+  property System.UInt32? CurrentHp { get; set; }
+  property System.UInt32? CurrentMp { get; set; }
+  property System.UInt32? MaxHp { get; set; }
+  property System.UInt32? MaxMp { get; set; }
+  property System.UInt32? ShieldPercent { get; set; }
+  property System.UInt64 ObjectId { get; set; }
+  property System.UInt64? CurrentTargetObjectId { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.ErrorCode
+  enum None = 0
+  enum TargetMissing = 1
+  enum TargetUnavailable = 2
+  enum SourceUnavailable = 3
+  enum InvalidTarget = 4
+  enum GeometryInvalid = 5
+  enum OutOfRange = 6
+  enum LineOfSightBlocked = 7
+  enum ActionUnavailable = 8
+  enum ItemUnavailable = 9
+  enum WindowUnavailable = 10
+  enum DeadlineExpired = 11
+  enum StaleSession = 12
+  enum CapabilityDenied = 13
+  enum NotConfigured = 14
+  enum NotPublished = 15
+  enum Unknown = 16
+  enum CallbackFault = 17
+  enum RequestNotAccepted = 18
+struct AEAssist4.CombatRoutine.Contracts.EventLoss
+  ctor(AEAssist4.CombatRoutine.Contracts.EventLossKind Kind, System.String Reason)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.EventLoss other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.EventLoss left, AEAssist4.CombatRoutine.Contracts.EventLoss right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.EventLoss left, AEAssist4.CombatRoutine.Contracts.EventLoss right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.EventLossKind Kind, out System.String Reason)
+  property AEAssist4.CombatRoutine.Contracts.EventLossKind Kind { get; set; }
+  property System.String Reason { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.EventLossKind
+  enum Complete = 0
+  enum Partial = 1
+  enum Unavailable = 2
+struct AEAssist4.CombatRoutine.Contracts.ExecutionEvent
+  ctor(AEAssist4.CombatRoutine.Contracts.ExecutionEventKind Kind, AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId, AEAssist4.CombatRoutine.Contracts.ActionAttemptState? AttemptState, System.String Key, AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ExecutionEvent other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ExecutionEvent left, AEAssist4.CombatRoutine.Contracts.ExecutionEvent right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ExecutionEvent left, AEAssist4.CombatRoutine.Contracts.ExecutionEvent right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.ExecutionEventKind Kind, out AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId, out AEAssist4.CombatRoutine.Contracts.ActionAttemptState? AttemptState, out System.String Key, out AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode)
+  property AEAssist4.CombatRoutine.Contracts.ActionAttemptState? AttemptState { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ExecutionEventKind Kind { get; set; }
+  property System.String Key { get; set; }
+class AEAssist4.CombatRoutine.Contracts.ExecutionEventCallback
+  ctor(System.Object object, System.IntPtr method)
+  method System.IAsyncResult BeginInvoke(AEAssist4.CombatRoutine.Contracts.ExecutionEvent executionEvent, AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.IExecutionEventContext context, System.AsyncCallback callback, System.Object object)
+  method System.Void EndInvoke(System.IAsyncResult result)
+  method System.Void Invoke(AEAssist4.CombatRoutine.Contracts.ExecutionEvent executionEvent, AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.IExecutionEventContext context)
+class AEAssist4.CombatRoutine.Contracts.ExecutionEventContext
+  ctor(System.Int64 epoch, AEAssist4.CombatRoutine.Contracts.InvocationIdentity invocation, System.Collections.Generic.IReadOnlyDictionary<System.String, AEAssist4.CombatRoutine.Contracts.SettingValue> values, AEAssist4.CombatRoutine.Contracts.INamedValueSink named)
+enum AEAssist4.CombatRoutine.Contracts.ExecutionEventKind
+  enum AttemptTransition = 0
+  enum PlanTerminal = 1
+  enum NamedRequestTerminal = 2
+enum AEAssist4.CombatRoutine.Contracts.ExecutionEvidenceKind
+  enum RequestAccepted = 0
+  enum ActionEffect = 1
+  enum Cast = 2
+  enum Status = 3
+  enum HostTimeout = 4
+  enum HostCancellation = 5
+struct AEAssist4.CombatRoutine.Contracts.ExecutionHistory
+  ctor(System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry> Entries, System.Int64 CutoffMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ExecutionHistory other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ExecutionHistory left, AEAssist4.CombatRoutine.Contracts.ExecutionHistory right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ExecutionHistory left, AEAssist4.CombatRoutine.Contracts.ExecutionHistory right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry> Entries, out System.Int64 CutoffMs)
+  property System.Int64 CutoffMs { get; set; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry> Entries { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry
+  ctor(System.Int64 Sequence, AEAssist4.CombatRoutine.Contracts.AttemptId AttemptId, AEAssist4.CombatRoutine.Contracts.RequestId? RequestId, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, System.UInt32 ActualId, System.UInt64 ActorObjectId, System.UInt64? TargetObjectId, System.Numerics.Vector3? TargetLocationYalms, System.Int64 OccurredAtMs, AEAssist4.CombatRoutine.Contracts.ExecutionHistoryState State, AEAssist4.CombatRoutine.Contracts.ExecutionEvidenceKind Evidence)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry left, AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry left, AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 Sequence, out AEAssist4.CombatRoutine.Contracts.AttemptId AttemptId, out AEAssist4.CombatRoutine.Contracts.RequestId? RequestId, out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, out System.UInt32 ActualId, out System.UInt64 ActorObjectId, out System.UInt64? TargetObjectId, out System.Numerics.Vector3? TargetLocationYalms, out System.Int64 OccurredAtMs, out AEAssist4.CombatRoutine.Contracts.ExecutionHistoryState State, out AEAssist4.CombatRoutine.Contracts.ExecutionEvidenceKind Evidence)
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AttemptId AttemptId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ExecutionEvidenceKind Evidence { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ExecutionHistoryState State { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.RequestId? RequestId { get; set; }
+  property System.Int64 OccurredAtMs { get; set; }
+  property System.Int64 Sequence { get; set; }
+  property System.Numerics.Vector3? TargetLocationYalms { get; set; }
+  property System.UInt32 ActualId { get; set; }
+  property System.UInt64 ActorObjectId { get; set; }
+  property System.UInt64? TargetObjectId { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.ExecutionHistoryState
+  enum Submitted = 0
+  enum Confirmed = 1
+  enum Rejected = 2
+  enum TimedOut = 3
+  enum Cancelled = 4
+struct AEAssist4.CombatRoutine.Contracts.ExecutionWindow
+  ctor(System.Int64 GcdCycle, System.Int64? GcdDurationMs, System.Int64? GcdRemainingMs, System.Int64? GcdQueueOpenMs, System.Int64? AnimationLockRemainingMs, System.Int64? EstimatedLatencyMs, System.Int64? SafetyMarginMs, System.Int64? WeaveLockBudgetMs, System.Int32 WeavesThatFit, System.Int32 AllowedWeaves, System.Int32 ConfirmedWeaveCount, System.Int32 SubmittedWeaveReservations, System.Int32 SubmittedReservations, System.Int32 RemainingWeaveCapacity, System.Boolean CanSubmitGcd, System.Boolean OgcdQueueOpen, System.Boolean CanSubmitOgcd, System.Boolean SecondHalfOpen, System.Boolean ClosedForCycle)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ExecutionWindow other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ExecutionWindow left, AEAssist4.CombatRoutine.Contracts.ExecutionWindow right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ExecutionWindow left, AEAssist4.CombatRoutine.Contracts.ExecutionWindow right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 GcdCycle, out System.Int64? GcdDurationMs, out System.Int64? GcdRemainingMs, out System.Int64? GcdQueueOpenMs, out System.Int64? AnimationLockRemainingMs, out System.Int64? EstimatedLatencyMs, out System.Int64? SafetyMarginMs, out System.Int64? WeaveLockBudgetMs, out System.Int32 WeavesThatFit, out System.Int32 AllowedWeaves, out System.Int32 ConfirmedWeaveCount, out System.Int32 SubmittedWeaveReservations, out System.Int32 SubmittedReservations, out System.Int32 RemainingWeaveCapacity, out System.Boolean CanSubmitGcd, out System.Boolean OgcdQueueOpen, out System.Boolean CanSubmitOgcd, out System.Boolean SecondHalfOpen, out System.Boolean ClosedForCycle)
+  property System.Boolean CanSubmitGcd { get; set; }
+  property System.Boolean CanSubmitOgcd { get; set; }
+  property System.Boolean ClosedForCycle { get; set; }
+  property System.Boolean OgcdQueueOpen { get; set; }
+  property System.Boolean SecondHalfOpen { get; set; }
+  property System.Int32 AllowedWeaves { get; set; }
+  property System.Int32 ConfirmedWeaveCount { get; set; }
+  property System.Int32 RemainingWeaveCapacity { get; set; }
+  property System.Int32 SubmittedReservations { get; set; }
+  property System.Int32 SubmittedWeaveReservations { get; set; }
+  property System.Int32 WeavesThatFit { get; set; }
+  property System.Int64 GcdCycle { get; set; }
+  property System.Int64? AnimationLockRemainingMs { get; set; }
+  property System.Int64? EstimatedLatencyMs { get; set; }
+  property System.Int64? GcdDurationMs { get; set; }
+  property System.Int64? GcdQueueOpenMs { get; set; }
+  property System.Int64? GcdRemainingMs { get; set; }
+  property System.Int64? SafetyMarginMs { get; set; }
+  property System.Int64? WeaveLockBudgetMs { get; set; }
+class AEAssist4.CombatRoutine.Contracts.FrameQuery
+  method AEAssist4.CombatRoutine.Contracts.ActionBlockReason ActionBlockedBy<TFrame>(in TFrame frame, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key)
+  method AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot? Action<TFrame>(in TFrame frame, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key)
+  method AEAssist4.CombatRoutine.Contracts.StatusSnapshot? Status<TFrame>(in TFrame frame, System.UInt64 targetObjectId, System.UInt32 statusId)
+  method System.Boolean ActionReady<TFrame>(in TFrame frame, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key)
+  method System.Boolean ActionReadySoon<TFrame>(in TFrame frame, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, System.Int64 withinMs)
+  method System.Boolean HasAttackableTarget<TFrame>(in TFrame frame)
+  method System.Boolean HasDispellableDebuff<TFrame>(in TFrame frame, System.UInt64 targetObjectId)
+  method System.Boolean HasOwnedStatus<TFrame>(in TFrame frame, System.UInt32 statusId)
+  method System.Boolean RecentlyUsedAction<TFrame>(in TFrame frame, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, System.Int64 windowMs)
+  method System.Boolean TryCurrentEntity<TFrame>(in TFrame frame, out AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)
+  method System.Boolean TryPartyEntity<TFrame>(in TFrame frame, in AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot member, out AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)
+  method System.Boolean? ActionOffCooldown<TFrame>(in TFrame frame, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key)
+  method System.Boolean? ActionResourceSufficient<TFrame>(in TFrame frame, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key)
+  method System.Boolean? CurrentTargetIsDummy<TFrame>(in TFrame frame)
+  method System.Int32 CodaCount(in AEAssist4.CombatRoutine.Contracts.BardGauge gauge)
+  method System.Int32 CountHostileHits<TFrame, TShape>(in TFrame frame, TShape shape)
+  method System.Int32 CountNearTarget<TFrame>(in TFrame frame, System.Single radiusYalms)
+  method System.Int32? HpPercent(in AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)
+  method System.Int32? HpPercent(in AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot member)
+  method System.Int32? HpPercent(in AEAssist4.CombatRoutine.Contracts.PlayerSnapshot player)
+  method System.Int32? MpPercent(in AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)
+  method System.Int32? MpPercent(in AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot member)
+  method System.Int32? MpPercent(in AEAssist4.CombatRoutine.Contracts.PlayerSnapshot player)
+  method System.Int64? CastRemainingMs<TFrame>(in TFrame frame, System.UInt64 objectId)
+  method System.Int64? OwnedStatusRemaining<TFrame>(in TFrame frame, System.UInt64 targetObjectId, System.UInt32 firstStatusId, System.UInt32 secondStatusId)
+  method System.Int64? OwnedStatusRemaining<TFrame>(in TFrame frame, System.UInt64 targetObjectId, System.UInt32 statusId)
+  method System.Int64? OwnedStatusRemaining<TFrame>(in TFrame frame, System.UInt64 targetObjectId, System.UInt32[] statusIds)
+  method System.Int64? PlayerCastRemainingMs<TFrame>(in TFrame frame)
+  method System.Single? HitboxDistanceYalms(in AEAssist4.CombatRoutine.Contracts.EntitySnapshot first, in AEAssist4.CombatRoutine.Contracts.EntitySnapshot second)
+  method System.Single? HitboxDistanceYalms(in AEAssist4.CombatRoutine.Contracts.PlayerSnapshot player, in AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)
+  method System.Single? HitboxDistanceYalms(in AEAssist4.CombatRoutine.Contracts.PlayerSnapshot player, in AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot member)
+class AEAssist4.CombatRoutine.Contracts.Geometry
+  method AEAssist4.CombatRoutine.Contracts.EntitySnapshot[] StableHits(System.ReadOnlySpan<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> entities, System.Func<AEAssist4.CombatRoutine.Contracts.EntitySnapshot, System.Boolean> membership)
+  method System.Boolean IsFinite(System.Numerics.Vector3 value)
+  method System.Boolean TryBearing(System.Numerics.Vector3 from, System.Numerics.Vector3 to, out System.Single bearingRadians)
+  method System.Boolean TryClosestInRange(System.Single radians, System.Single minRadians, System.Single maxRadians, out System.Single closestRadians)
+  method System.Boolean TryDistanceToRange(System.Single radians, System.Single minRadians, System.Single maxRadians, out System.Single distanceRadians)
+  method System.Boolean TryNormalizeRadians(System.Single radians, out System.Single normalized)
+  method System.Boolean TryShortestTurn(System.Single fromRadians, System.Single toRadians, out System.Single deltaRadians)
+  method System.Numerics.Vector3 Direction(System.Single facingRadians)
+struct AEAssist4.CombatRoutine.Contracts.GunbreakerGauge
+  ctor(System.Byte Ammo, System.Byte AmmoComboStep)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.GunbreakerGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.GunbreakerGauge left, AEAssist4.CombatRoutine.Contracts.GunbreakerGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.GunbreakerGauge left, AEAssist4.CombatRoutine.Contracts.GunbreakerGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Ammo, out System.Byte AmmoComboStep)
+  property System.Byte Ammo { get; set; }
+  property System.Byte AmmoComboStep { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.HostPreferenceKey
+  enum WeaveSafetyMarginMs = 0
+  enum TargetSwitchDelayMs = 1
+  enum AllowMovementActions = 2
+struct AEAssist4.CombatRoutine.Contracts.HostPreferenceRead
+  ctor(AEAssist4.CombatRoutine.Contracts.HostPreferenceReadKind Kind, AEAssist4.CombatRoutine.Contracts.SettingValue Value)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.HostPreferenceRead other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.HostPreferenceRead left, AEAssist4.CombatRoutine.Contracts.HostPreferenceRead right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.HostPreferenceRead left, AEAssist4.CombatRoutine.Contracts.HostPreferenceRead right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.HostPreferenceReadKind Kind, out AEAssist4.CombatRoutine.Contracts.SettingValue Value)
+  property AEAssist4.CombatRoutine.Contracts.HostPreferenceReadKind Kind { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.SettingValue Value { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.HostPreferenceReadKind
+  enum Found = 0
+  enum UnknownPreference = 1
+  enum WrongKind = 2
+struct AEAssist4.CombatRoutine.Contracts.HotkeyChord
+  ctor(System.Int32 KeyCode, System.Boolean Control, System.Boolean Shift, System.Boolean Alt)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.HotkeyChord other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.HotkeyChord left, AEAssist4.CombatRoutine.Contracts.HotkeyChord right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.HotkeyChord left, AEAssist4.CombatRoutine.Contracts.HotkeyChord right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int32 KeyCode, out System.Boolean Control, out System.Boolean Shift, out System.Boolean Alt)
+  property System.Boolean Alt { get; set; }
+  property System.Boolean Control { get; set; }
+  property System.Boolean Shift { get; set; }
+  property System.Int32 KeyCode { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.HotkeyConsumePolicy
+  enum ConsumeOnDispatch = 0
+  enum ConsumeOnAccepted = 1
+interface AEAssist4.CombatRoutine.Contracts.IAoeShape
+  method System.Single Distance(System.Numerics.Vector3 point)
+interface AEAssist4.CombatRoutine.Contracts.ICallbackContext
+  method System.Boolean TryGetSetting(System.String key, out AEAssist4.CombatRoutine.Contracts.SettingValue value)
+  method System.Boolean TryGetValue(System.String name, out AEAssist4.CombatRoutine.Contracts.SettingValue value)
+  method System.Void SetFact(System.String name, AEAssist4.CombatRoutine.Contracts.SettingValue value)
+  property AEAssist4.CombatRoutine.Contracts.InvocationIdentity Invocation { get; }
+  property System.Int64 ExecutionEpoch { get; }
+interface AEAssist4.CombatRoutine.Contracts.IChatCommandHost
+  method AEAssist4.CombatRoutine.Contracts.ChatCommandRegistration Register(System.String command, AEAssist4.CombatRoutine.Contracts.ChatCommandHandler handler)
+  method System.Void Unregister(System.String command)
+interface AEAssist4.CombatRoutine.Contracts.ICombatFrame
+  property AEAssist4.CombatRoutine.Contracts.ActionStateIndex ActionIndex { get; }
+  property AEAssist4.CombatRoutine.Contracts.CombatEventBatch Events { get; }
+  property AEAssist4.CombatRoutine.Contracts.CombatFrameHeader Header { get; }
+  property AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot CurrentTarget { get; }
+  property AEAssist4.CombatRoutine.Contracts.EncounterSnapshot Encounter { get; }
+  property AEAssist4.CombatRoutine.Contracts.ExecutionHistory ExecutionHistory { get; }
+  property AEAssist4.CombatRoutine.Contracts.ExecutionWindow ExecutionWindow { get; }
+  property AEAssist4.CombatRoutine.Contracts.JobGaugePayload? JobGauge { get; }
+  property AEAssist4.CombatRoutine.Contracts.PlayerSnapshot Player { get; }
+  property AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory PriorityRequestHistory { get; }
+  property AEAssist4.CombatRoutine.Contracts.StatusIndex StatusIndex { get; }
+  property AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot TargetMemory { get; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot> ActionStates { get; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Entities { get; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot> Party { get; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.StatusSnapshot> Statuses { get; }
+interface AEAssist4.CombatRoutine.Contracts.ICombatRoutineHostAbilities
+  property AEAssist4.CombatRoutine.Contracts.IChatCommandHost Commands { get; }
+  property AEAssist4.CombatRoutine.Contracts.ICombatRoutineHostServices Services { get; }
+  property AEAssist4.CombatRoutine.Contracts.IGameChatHost Chat { get; }
+  property AEAssist4.CombatRoutine.Contracts.IGameLogHost Log { get; }
+  property AEAssist4.CombatRoutine.Contracts.IInterPluginHost Ipc { get; }
+interface AEAssist4.CombatRoutine.Contracts.ICombatRoutineHostServices
+  method System.Object Get(System.Type serviceType)
+  method T Get<T>()
+interface AEAssist4.CombatRoutine.Contracts.ICombatRoutinePackageHost
+  method System.Void Start(AEAssist4.CombatRoutine.Contracts.ICombatRoutineHostAbilities host)
+  method System.Void Stop()
+interface AEAssist4.CombatRoutine.Contracts.ICombatTimeline
+  property AEAssist4.CombatRoutine.Contracts.TimelineSchedule Current { get; }
+interface AEAssist4.CombatRoutine.Contracts.ICustomUiTab
+  method System.Void Draw(AEAssist4.CombatRoutine.Contracts.ICustomUiTabContext context)
+  property System.String TabNameKey { get; }
+interface AEAssist4.CombatRoutine.Contracts.ICustomUiTabContext
+  method System.String Resolve(System.String textId)
+  method System.String Resolve(System.String textId, System.Object[] args)
+interface AEAssist4.CombatRoutine.Contracts.IExecutionEventContext
+interface AEAssist4.CombatRoutine.Contracts.IGameChatHost
+  method System.Void Print(System.String message)
+  method System.Void ShowError(System.String message)
+  method System.Void ShowToast(System.String message)
+interface AEAssist4.CombatRoutine.Contracts.IGameLogHost
+  method System.Void Debug(System.String message)
+  method System.Void Error(System.String message)
+  method System.Void Info(System.String message)
+  method System.Void Warning(System.String message)
+interface AEAssist4.CombatRoutine.Contracts.IInterPluginHost
+  method AEAssist4.CombatRoutine.Contracts.IpcSubscription Subscribe(System.String channel, AEAssist4.CombatRoutine.Contracts.IpcMessageHandler handler)
+  method System.Void Send(System.String channel, System.String message)
+  method System.Void Unsubscribe(AEAssist4.CombatRoutine.Contracts.IpcSubscription subscription)
+interface AEAssist4.CombatRoutine.Contracts.ILifecycleContext
+interface AEAssist4.CombatRoutine.Contracts.INamedCommandContext
+interface AEAssist4.CombatRoutine.Contracts.INamedValueSink
+  method System.Boolean TryGet(System.String name, out AEAssist4.CombatRoutine.Contracts.SettingValue value)
+  method System.Void SetFact(System.String name, AEAssist4.CombatRoutine.Contracts.SettingValue value)
+interface AEAssist4.CombatRoutine.Contracts.IPlanContext
+  property AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId { get; }
+  property AEAssist4.CombatRoutine.Contracts.PlanPreviousOutcome PreviousOutcome { get; }
+  property System.Int32 RetryCount { get; }
+  property System.String StepKey { get; }
+interface AEAssist4.CombatRoutine.Contracts.IResolverContext
+interface AEAssist4.CombatRoutine.Contracts.IRoutinePackage
+  method AEAssist4.CombatRoutine.Contracts.Rotation CreateRotation(AEAssist4.CombatRoutine.Contracts.RotationId rotationId)
+  method System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.RotationInfo> GetRotations()
+  property AEAssist4.CombatRoutine.Contracts.PackageId PackageId { get; }
+class AEAssist4.CombatRoutine.Contracts.IntentBuild
+  method AEAssist4.CombatRoutine.Contracts.ResolverResult Gcd(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, AEAssist4.CombatRoutine.Contracts.ActionTarget? target)
+  method AEAssist4.CombatRoutine.Contracts.ResolverResult Ogcd(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, AEAssist4.CombatRoutine.Contracts.WeaveTiming weave, AEAssist4.CombatRoutine.Contracts.ActionTarget? target, AEAssist4.CombatRoutine.Contracts.ConfirmPolicy confirm)
+  method AEAssist4.CombatRoutine.Contracts.ResolverResult Potion(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, AEAssist4.CombatRoutine.Contracts.WeaveTiming weave)
+struct AEAssist4.CombatRoutine.Contracts.InvocationIdentity
+  ctor(AEAssist4.CombatRoutine.Contracts.RotationIdentity Rotation, AEAssist4.CombatRoutine.Contracts.InvocationKind Kind, System.String Key)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.InvocationIdentity other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.InvocationIdentity left, AEAssist4.CombatRoutine.Contracts.InvocationIdentity right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.InvocationIdentity left, AEAssist4.CombatRoutine.Contracts.InvocationIdentity right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.RotationIdentity Rotation, out AEAssist4.CombatRoutine.Contracts.InvocationKind Kind, out System.String Key)
+  property AEAssist4.CombatRoutine.Contracts.InvocationKind Kind { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.RotationIdentity Rotation { get; set; }
+  property System.String Key { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.InvocationKind
+  enum Resolver = 0
+  enum NamedCommand = 1
+  enum Plan = 2
+  enum PlanStep = 3
+  enum PriorityRequestSource = 4
+  enum Hotkey = 5
+  enum Timeline = 6
+  enum Lifecycle = 7
+  enum Update = 8
+  enum ExecutionEvent = 9
+class AEAssist4.CombatRoutine.Contracts.IpcMessageHandler
+  ctor(System.Object object, System.IntPtr method)
+  method System.IAsyncResult BeginInvoke(System.String sourceChannel, System.String message, System.AsyncCallback callback, System.Object object)
+  method System.Void EndInvoke(System.IAsyncResult result)
+  method System.Void Invoke(System.String sourceChannel, System.String message)
+class AEAssist4.CombatRoutine.Contracts.IpcSubscription
+  method System.Void Dispose()
+  property System.String Channel { get; }
+enum AEAssist4.CombatRoutine.Contracts.JobGaugeKind
+  enum Paladin = 0
+  enum Warrior = 1
+  enum DarkKnight = 2
+  enum Gunbreaker = 3
+  enum WhiteMage = 4
+  enum Scholar = 5
+  enum Astrologian = 6
+  enum Sage = 7
+  enum Monk = 8
+  enum Dragoon = 9
+  enum Ninja = 10
+  enum Samurai = 11
+  enum Reaper = 12
+  enum Viper = 13
+  enum Bard = 14
+  enum Machinist = 15
+  enum Dancer = 16
+  enum BlackMage = 17
+  enum Summoner = 18
+  enum RedMage = 19
+  enum Pictomancer = 20
+  enum BlueMage = 21
+struct AEAssist4.CombatRoutine.Contracts.JobGaugePayload
+  ctor(AEAssist4.CombatRoutine.Contracts.JobGaugeKind Kind, System.Int32 SchemaVersion, AEAssist4.CombatRoutine.Contracts.BardGauge? Bard)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.JobGaugePayload other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.JobGaugePayload left, AEAssist4.CombatRoutine.Contracts.JobGaugePayload right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.JobGaugePayload left, AEAssist4.CombatRoutine.Contracts.JobGaugePayload right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.JobGaugeKind Kind, out System.Int32 SchemaVersion, out AEAssist4.CombatRoutine.Contracts.BardGauge? Bard)
+  property AEAssist4.CombatRoutine.Contracts.AstrologianGauge? Astrologian { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.BardGauge? Bard { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.BlackMageGauge? BlackMage { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.DancerGauge? Dancer { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.DarkKnightGauge? DarkKnight { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.DragoonGauge? Dragoon { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.GunbreakerGauge? Gunbreaker { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.JobGaugeKind Kind { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.MachinistGauge? Machinist { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.MonkGauge? Monk { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.NinjaGauge? Ninja { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PaladinGauge? Paladin { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PictomancerGauge? Pictomancer { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ReaperGauge? Reaper { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.RedMageGauge? RedMage { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.SageGauge? Sage { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.SamuraiGauge? Samurai { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ScholarGauge? Scholar { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.SummonerGauge? Summoner { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ViperGauge? Viper { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.WarriorGauge? Warrior { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.WhiteMageGauge? WhiteMage { get; set; }
+  property System.Int32 SchemaVersion { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.JobId
+  enum Gladiator = 1
+  enum Pugilist = 2
+  enum Marauder = 3
+  enum Lancer = 4
+  enum Archer = 5
+  enum Conjurer = 6
+  enum Thaumaturge = 7
+  enum Carpenter = 8
+  enum Blacksmith = 9
+  enum Armorer = 10
+  enum Goldsmith = 11
+  enum Leatherworker = 12
+  enum Weaver = 13
+  enum Alchemist = 14
+  enum Culinarian = 15
+  enum Miner = 16
+  enum Botanist = 17
+  enum Fisher = 18
+  enum Paladin = 19
+  enum Monk = 20
+  enum Warrior = 21
+  enum Dragoon = 22
+  enum Bard = 23
+  enum WhiteMage = 24
+  enum BlackMage = 25
+  enum Arcanist = 26
+  enum Summoner = 27
+  enum Scholar = 28
+  enum Rogue = 29
+  enum Ninja = 30
+  enum Machinist = 31
+  enum DarkKnight = 32
+  enum Astrologian = 33
+  enum Samurai = 34
+  enum RedMage = 35
+  enum BlueMage = 36
+  enum Gunbreaker = 37
+  enum Dancer = 38
+  enum Reaper = 39
+  enum Sage = 40
+  enum Viper = 41
+  enum Pictomancer = 42
+enum AEAssist4.CombatRoutine.Contracts.JobRole
+  enum None = 0
+  enum Tank = 1
+  enum MeleeDps = 2
+  enum RangedDps = 3
+  enum Healer = 4
+  enum MagicDps = 5
+class AEAssist4.CombatRoutine.Contracts.LifecycleContext
+  ctor(System.Int64 epoch, AEAssist4.CombatRoutine.Contracts.InvocationIdentity invocation, System.Collections.Generic.IReadOnlyDictionary<System.String, AEAssist4.CombatRoutine.Contracts.SettingValue> values, AEAssist4.CombatRoutine.Contracts.INamedValueSink named)
+class AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback
+  ctor(System.Object object, System.IntPtr method)
+  method System.IAsyncResult BeginInvoke(AEAssist4.CombatRoutine.Contracts.ILifecycleContext context, System.AsyncCallback callback, System.Object object)
+  method System.Void EndInvoke(System.IAsyncResult result)
+  method System.Void Invoke(AEAssist4.CombatRoutine.Contracts.ILifecycleContext context)
+class AEAssist4.CombatRoutine.Contracts.LifecycleUpdateCallback
+  ctor(System.Object object, System.IntPtr method)
+  method System.IAsyncResult BeginInvoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.ILifecycleContext context, System.AsyncCallback callback, System.Object object)
+  method System.Void EndInvoke(System.IAsyncResult result)
+  method System.Void Invoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.ILifecycleContext context)
+struct AEAssist4.CombatRoutine.Contracts.MachinistGauge
+  ctor(System.Byte Heat, System.Byte Battery, System.Boolean IsOverheated, System.Boolean IsRobotActive, System.Int64 OverheatRemainingMs, System.Int64 RobotRemainingMs, System.Byte LastSummonBatteryPower)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.MachinistGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.MachinistGauge left, AEAssist4.CombatRoutine.Contracts.MachinistGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.MachinistGauge left, AEAssist4.CombatRoutine.Contracts.MachinistGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Heat, out System.Byte Battery, out System.Boolean IsOverheated, out System.Boolean IsRobotActive, out System.Int64 OverheatRemainingMs, out System.Int64 RobotRemainingMs, out System.Byte LastSummonBatteryPower)
+  property System.Boolean IsOverheated { get; set; }
+  property System.Boolean IsRobotActive { get; set; }
+  property System.Byte Battery { get; set; }
+  property System.Byte Heat { get; set; }
+  property System.Byte LastSummonBatteryPower { get; set; }
+  property System.Int64 OverheatRemainingMs { get; set; }
+  property System.Int64 RobotRemainingMs { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.MonkBeastChakra
+  enum None = 0
+  enum OpoOpo = 1
+  enum Raptor = 2
+  enum Coeurl = 3
+struct AEAssist4.CombatRoutine.Contracts.MonkGauge
+  ctor(System.Byte Chakra, AEAssist4.CombatRoutine.Contracts.MonkBeastChakra BeastChakra1, AEAssist4.CombatRoutine.Contracts.MonkBeastChakra BeastChakra2, AEAssist4.CombatRoutine.Contracts.MonkBeastChakra BeastChakra3, AEAssist4.CombatRoutine.Contracts.MonkNadi Nadi, System.Int32 OpoOpoFury, System.Int32 RaptorFury, System.Int32 CoeurlFury, System.Int64 BlitzRemainingMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.MonkGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.MonkGauge left, AEAssist4.CombatRoutine.Contracts.MonkGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.MonkGauge left, AEAssist4.CombatRoutine.Contracts.MonkGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Chakra, out AEAssist4.CombatRoutine.Contracts.MonkBeastChakra BeastChakra1, out AEAssist4.CombatRoutine.Contracts.MonkBeastChakra BeastChakra2, out AEAssist4.CombatRoutine.Contracts.MonkBeastChakra BeastChakra3, out AEAssist4.CombatRoutine.Contracts.MonkNadi Nadi, out System.Int32 OpoOpoFury, out System.Int32 RaptorFury, out System.Int32 CoeurlFury, out System.Int64 BlitzRemainingMs)
+  property AEAssist4.CombatRoutine.Contracts.MonkBeastChakra BeastChakra1 { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.MonkBeastChakra BeastChakra2 { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.MonkBeastChakra BeastChakra3 { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.MonkNadi Nadi { get; set; }
+  property System.Byte Chakra { get; set; }
+  property System.Int32 CoeurlFury { get; set; }
+  property System.Int32 OpoOpoFury { get; set; }
+  property System.Int32 RaptorFury { get; set; }
+  property System.Int64 BlitzRemainingMs { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.MonkNadi
+  enum None = 0
+  enum Lunar = 1
+  enum Solar = 2
+class AEAssist4.CombatRoutine.Contracts.NamedCommandCallback
+  ctor(System.Object object, System.IntPtr method)
+  method AEAssist4.CombatRoutine.Contracts.NamedCommandResult EndInvoke(System.IAsyncResult result)
+  method AEAssist4.CombatRoutine.Contracts.NamedCommandResult Invoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.INamedCommandContext context)
+  method System.IAsyncResult BeginInvoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.INamedCommandContext context, System.AsyncCallback callback, System.Object object)
+class AEAssist4.CombatRoutine.Contracts.NamedCommandContext
+  ctor(System.Int64 epoch, AEAssist4.CombatRoutine.Contracts.InvocationIdentity invocation, System.Collections.Generic.IReadOnlyDictionary<System.String, AEAssist4.CombatRoutine.Contracts.SettingValue> values, AEAssist4.CombatRoutine.Contracts.INamedValueSink named)
+enum AEAssist4.CombatRoutine.Contracts.NamedCommandOutcome
+  enum Completed = 0
+  enum Rejected = 1
+  enum RequestPlan = 2
+  enum Execute = 3
+struct AEAssist4.CombatRoutine.Contracts.NamedCommandResult
+  ctor(AEAssist4.CombatRoutine.Contracts.NamedCommandOutcome Outcome, AEAssist4.CombatRoutine.Contracts.PlanRequest PlanRequest, AEAssist4.CombatRoutine.Contracts.ActionIntent Intent)
+  method AEAssist4.CombatRoutine.Contracts.NamedCommandResult Execute(AEAssist4.CombatRoutine.Contracts.ActionIntent value)
+  method AEAssist4.CombatRoutine.Contracts.NamedCommandResult Request(AEAssist4.CombatRoutine.Contracts.PlanRequest value)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.NamedCommandResult other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.NamedCommandResult left, AEAssist4.CombatRoutine.Contracts.NamedCommandResult right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.NamedCommandResult left, AEAssist4.CombatRoutine.Contracts.NamedCommandResult right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.NamedCommandOutcome Outcome, out AEAssist4.CombatRoutine.Contracts.PlanRequest PlanRequest, out AEAssist4.CombatRoutine.Contracts.ActionIntent Intent)
+  property AEAssist4.CombatRoutine.Contracts.ActionIntent Intent { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.NamedCommandOutcome Outcome { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.NamedCommandResult Completed { get; }
+  property AEAssist4.CombatRoutine.Contracts.NamedCommandResult Rejected { get; }
+  property AEAssist4.CombatRoutine.Contracts.PlanRequest PlanRequest { get; set; }
+class AEAssist4.CombatRoutine.Contracts.NamedSettingMutation
+  ctor(System.String Key, System.String SettingKey, AEAssist4.CombatRoutine.Contracts.SettingValue Value)
+  method AEAssist4.CombatRoutine.Contracts.NamedSettingMutation <Clone>$()
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.NamedSettingMutation other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.NamedSettingMutation left, AEAssist4.CombatRoutine.Contracts.NamedSettingMutation right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.NamedSettingMutation left, AEAssist4.CombatRoutine.Contracts.NamedSettingMutation right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Key, out System.String SettingKey, out AEAssist4.CombatRoutine.Contracts.SettingValue Value)
+  property AEAssist4.CombatRoutine.Contracts.SettingValue Value { get; set; }
+  property System.String Key { get; set; }
+  property System.String SettingKey { get; set; }
+class AEAssist4.CombatRoutine.Contracts.NamedSettingPreset
+  ctor(System.String Key, System.Collections.Generic.IReadOnlyList<System.String> MutationKeys)
+  method AEAssist4.CombatRoutine.Contracts.NamedSettingPreset <Clone>$()
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.NamedSettingPreset other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.NamedSettingPreset left, AEAssist4.CombatRoutine.Contracts.NamedSettingPreset right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.NamedSettingPreset left, AEAssist4.CombatRoutine.Contracts.NamedSettingPreset right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Key, out System.Collections.Generic.IReadOnlyList<System.String> MutationKeys)
+  property System.Collections.Generic.IReadOnlyList<System.String> MutationKeys { get; set; }
+  property System.String Key { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.NinjaGauge
+  ctor(System.Byte Ninki, System.Byte Kazematoi)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.NinjaGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.NinjaGauge left, AEAssist4.CombatRoutine.Contracts.NinjaGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.NinjaGauge left, AEAssist4.CombatRoutine.Contracts.NinjaGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Ninki, out System.Byte Kazematoi)
+  property System.Byte Kazematoi { get; set; }
+  property System.Byte Ninki { get; set; }
+class AEAssist4.CombatRoutine.Contracts.OverlayPane
+  ctor(System.String Key, System.String TitleKey, AEAssist4.CombatRoutine.Contracts.OverlayPaneKind Kind, System.Collections.Generic.IReadOnlyList<System.String> ItemKeys, System.Int32 DefaultPerRow)
+  method AEAssist4.CombatRoutine.Contracts.OverlayPane <Clone>$()
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.OverlayPane other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.OverlayPane left, AEAssist4.CombatRoutine.Contracts.OverlayPane right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.OverlayPane left, AEAssist4.CombatRoutine.Contracts.OverlayPane right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Key, out System.String TitleKey, out AEAssist4.CombatRoutine.Contracts.OverlayPaneKind Kind, out System.Collections.Generic.IReadOnlyList<System.String> ItemKeys, out System.Int32 DefaultPerRow)
+  property AEAssist4.CombatRoutine.Contracts.OverlayPaneKind Kind { get; set; }
+  property System.Collections.Generic.IReadOnlyList<System.String> ItemKeys { get; }
+  property System.Int32 DefaultPerRow { get; set; }
+  property System.String Key { get; set; }
+  property System.String TitleKey { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.OverlayPaneKind
+  enum Controls = 0
+  enum Hotkeys = 1
+struct AEAssist4.CombatRoutine.Contracts.PackageId
+  ctor(System.String Value)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PackageId other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PackageId left, AEAssist4.CombatRoutine.Contracts.PackageId right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PackageId left, AEAssist4.CombatRoutine.Contracts.PackageId right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Value)
+  property System.String Value { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.PaladinGauge
+  ctor(System.Byte Oath)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PaladinGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PaladinGauge left, AEAssist4.CombatRoutine.Contracts.PaladinGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PaladinGauge left, AEAssist4.CombatRoutine.Contracts.PaladinGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Oath)
+  property System.Byte Oath { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot
+  ctor(System.Byte Slot, System.UInt64 ObjectId, AEAssist4.CombatRoutine.Contracts.JobId? JobId, System.Byte? Level, System.UInt32? CurrentHp, System.UInt32? MaxHp, System.UInt32? CurrentMp, System.UInt32? MaxMp, System.Boolean? IsDead)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot left, AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot left, AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Slot, out System.UInt64 ObjectId, out AEAssist4.CombatRoutine.Contracts.JobId? JobId, out System.Byte? Level, out System.UInt32? CurrentHp, out System.UInt32? MaxHp, out System.UInt32? CurrentMp, out System.UInt32? MaxMp, out System.Boolean? IsDead)
+  property AEAssist4.CombatRoutine.Contracts.JobId? JobId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.JobRole? Role { get; set; }
+  property System.Boolean? IsCasting { get; set; }
+  property System.Boolean? IsDead { get; set; }
+  property System.Boolean? IsTargetable { get; set; }
+  property System.Byte Slot { get; set; }
+  property System.Byte? Level { get; set; }
+  property System.Int64? CastRemainingMs { get; set; }
+  property System.Numerics.Vector3? PositionYalms { get; set; }
+  property System.Single? FacingRadians { get; set; }
+  property System.Single? HitboxRadiusYalms { get; set; }
+  property System.UInt32? CastActionId { get; set; }
+  property System.UInt32? CurrentHp { get; set; }
+  property System.UInt32? CurrentMp { get; set; }
+  property System.UInt32? MaxHp { get; set; }
+  property System.UInt32? MaxMp { get; set; }
+  property System.UInt64 ObjectId { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.PictomancerCanvasFlags
+  enum None = 0
+  enum Pom = 1
+  enum Wing = 2
+  enum Claw = 4
+  enum Maw = 8
+  enum Weapon = 16
+  enum Landscape = 32
+enum AEAssist4.CombatRoutine.Contracts.PictomancerCreatureFlags
+  enum None = 0
+  enum Pom = 1
+  enum Wings = 2
+  enum Claw = 4
+  enum MooglePortrait = 16
+  enum MadeenPortrait = 32
+struct AEAssist4.CombatRoutine.Contracts.PictomancerGauge
+  ctor(System.Byte Palette, System.Byte Paint, AEAssist4.CombatRoutine.Contracts.PictomancerCanvasFlags CanvasFlags, AEAssist4.CombatRoutine.Contracts.PictomancerCreatureFlags CreatureFlags)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PictomancerGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PictomancerGauge left, AEAssist4.CombatRoutine.Contracts.PictomancerGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PictomancerGauge left, AEAssist4.CombatRoutine.Contracts.PictomancerGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Palette, out System.Byte Paint, out AEAssist4.CombatRoutine.Contracts.PictomancerCanvasFlags CanvasFlags, out AEAssist4.CombatRoutine.Contracts.PictomancerCreatureFlags CreatureFlags)
+  property AEAssist4.CombatRoutine.Contracts.PictomancerCanvasFlags CanvasFlags { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PictomancerCreatureFlags CreatureFlags { get; set; }
+  property System.Byte Paint { get; set; }
+  property System.Byte Palette { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.PlanAbortReason
+  enum None = 0
+  enum TargetResolution = 1
+  enum LiveValidation = 2
+  enum RequestRejected = 3
+  enum AttemptRejected = 4
+  enum AttemptTimedOut = 5
+  enum AttemptCancelled = 6
+  enum CallbackFault = 7
+  enum DeadlineExpired = 8
+  enum StepTimedOut = 9
+  enum CountdownUnavailable = 10
+enum AEAssist4.CombatRoutine.Contracts.PlanActivationPolicy
+  enum Explicit = 0
+  enum Countdown = 1
+  enum CombatStart = 2
+struct AEAssist4.CombatRoutine.Contracts.PlanActivationSnapshot
+  ctor(AEAssist4.CombatRoutine.Contracts.PlanState State, AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId, System.String PlanKey, System.String StepKey, System.Int32 StepIndex, System.Int32 RetryCount, AEAssist4.CombatRoutine.Contracts.PlanPreviousOutcome PreviousOutcome, AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId, System.Int64? CountdownBindingMs, System.Int64? DeadlineMs, System.Int64? StepDeadlineMs, AEAssist4.CombatRoutine.Contracts.PlanAbortReason AbortReason, AEAssist4.CombatRoutine.Contracts.PlanCancellationReason CancellationReason, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PlanTransition> History)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PlanActivationSnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PlanActivationSnapshot left, AEAssist4.CombatRoutine.Contracts.PlanActivationSnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PlanActivationSnapshot left, AEAssist4.CombatRoutine.Contracts.PlanActivationSnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.PlanState State, out AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId, out System.String PlanKey, out System.String StepKey, out System.Int32 StepIndex, out System.Int32 RetryCount, out AEAssist4.CombatRoutine.Contracts.PlanPreviousOutcome PreviousOutcome, out AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId, out System.Int64? CountdownBindingMs, out System.Int64? DeadlineMs, out System.Int64? StepDeadlineMs, out AEAssist4.CombatRoutine.Contracts.PlanAbortReason AbortReason, out AEAssist4.CombatRoutine.Contracts.PlanCancellationReason CancellationReason, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PlanTransition> History)
+  property AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanAbortReason AbortReason { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanCancellationReason CancellationReason { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanPreviousOutcome PreviousOutcome { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanState State { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PlanTransition> History { get; set; }
+  property System.Int32 RetryCount { get; set; }
+  property System.Int32 StepIndex { get; set; }
+  property System.Int64? CountdownBindingMs { get; set; }
+  property System.Int64? DeadlineMs { get; set; }
+  property System.Int64? StepDeadlineMs { get; set; }
+  property System.String PlanKey { get; set; }
+  property System.String StepKey { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.PlanCancellationReason
+  enum None = 0
+  enum Stop = 1
+  enum DeathOrStopCondition = 2
+  enum Reload = 3
+  enum RotationSwitch = 4
+  enum TerritoryChanged = 5
+  enum RuntimeSessionChanged = 6
+  enum OwnerClosed = 7
+  enum CountdownCancelled = 8
+class AEAssist4.CombatRoutine.Contracts.PlanContext
+  ctor(System.Int64 epoch, AEAssist4.CombatRoutine.Contracts.InvocationIdentity invocation, AEAssist4.CombatRoutine.Contracts.ActivationId activationId, System.String stepKey, AEAssist4.CombatRoutine.Contracts.PlanPreviousOutcome previousOutcome, System.Int32 retryCount, System.Collections.Generic.IReadOnlyDictionary<System.String, AEAssist4.CombatRoutine.Contracts.SettingValue> values, AEAssist4.CombatRoutine.Contracts.INamedValueSink named)
+  property AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId { get; }
+  property AEAssist4.CombatRoutine.Contracts.PlanPreviousOutcome PreviousOutcome { get; }
+  property System.Int32 RetryCount { get; }
+  property System.String StepKey { get; }
+class AEAssist4.CombatRoutine.Contracts.PlanDefinition
+  method AEAssist4.CombatRoutine.Contracts.PlanDefinition Create(System.String key, AEAssist4.CombatRoutine.Contracts.PlanKind kind, AEAssist4.CombatRoutine.Contracts.PlanActivationPolicy activationPolicy, System.Int64? deadlineMs)
+  method AEAssist4.CombatRoutine.Contracts.PlanDefinition WithCallback(AEAssist4.CombatRoutine.Contracts.PlanStepCallback callback)
+  method AEAssist4.CombatRoutine.Contracts.PlanDefinition WithSteps(System.Collections.Generic.IEnumerable<AEAssist4.CombatRoutine.Contracts.PlanStepDeclaration> steps)
+  property AEAssist4.CombatRoutine.Contracts.PlanActivationPolicy ActivationPolicy { get; }
+  property AEAssist4.CombatRoutine.Contracts.PlanKind Kind { get; }
+  property AEAssist4.CombatRoutine.Contracts.PlanStepCallback Callback { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PlanStepDeclaration> Steps { get; }
+  property System.Int64? DeadlineMs { get; }
+  property System.String Key { get; }
+enum AEAssist4.CombatRoutine.Contracts.PlanFailurePolicy
+  enum Retry = 0
+  enum Skip = 1
+  enum Abort = 2
+struct AEAssist4.CombatRoutine.Contracts.PlanInvocation
+  ctor(System.String PlanKey, System.String StepKey, AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId, AEAssist4.CombatRoutine.Contracts.PlanPreviousOutcome PreviousOutcome, System.Int32 RetryCount)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PlanInvocation other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PlanInvocation left, AEAssist4.CombatRoutine.Contracts.PlanInvocation right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PlanInvocation left, AEAssist4.CombatRoutine.Contracts.PlanInvocation right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String PlanKey, out System.String StepKey, out AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId, out AEAssist4.CombatRoutine.Contracts.PlanPreviousOutcome PreviousOutcome, out System.Int32 RetryCount)
+  property AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanPreviousOutcome PreviousOutcome { get; set; }
+  property System.Int32 RetryCount { get; set; }
+  property System.String PlanKey { get; set; }
+  property System.String StepKey { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.PlanKind
+  enum Opener = 0
+  enum Sequence = 1
+enum AEAssist4.CombatRoutine.Contracts.PlanPreviousOutcome
+  enum None = 0
+  enum Waited = 1
+  enum Interrupted = 2
+  enum Confirmed = 3
+  enum Retrying = 4
+  enum Skipped = 5
+struct AEAssist4.CombatRoutine.Contracts.PlanRequest
+  ctor(System.String PlanKey, System.String Source)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PlanRequest other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PlanRequest left, AEAssist4.CombatRoutine.Contracts.PlanRequest right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PlanRequest left, AEAssist4.CombatRoutine.Contracts.PlanRequest right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String PlanKey, out System.String Source)
+  property System.String PlanKey { get; set; }
+  property System.String Source { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.PlanRequestResult
+  enum Accepted = 0
+  enum UnknownPlan = 1
+  enum Busy = 2
+  enum Closing = 3
+enum AEAssist4.CombatRoutine.Contracts.PlanState
+  enum Idle = 0
+  enum Active = 1
+  enum Completed = 2
+  enum Aborted = 3
+  enum Cancelled = 4
+class AEAssist4.CombatRoutine.Contracts.PlanStepCallback
+  ctor(System.Object object, System.IntPtr method)
+  method AEAssist4.CombatRoutine.Contracts.PlanStepResult EndInvoke(System.IAsyncResult result)
+  method AEAssist4.CombatRoutine.Contracts.PlanStepResult Invoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.IPlanContext context)
+  method System.IAsyncResult BeginInvoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.IPlanContext context, System.AsyncCallback callback, System.Object object)
+struct AEAssist4.CombatRoutine.Contracts.PlanStepDeclaration
+  ctor(System.String Key, System.Int32 MaxRetries, AEAssist4.CombatRoutine.Contracts.PlanFailurePolicy FailurePolicy, System.Int64? CountdownOffsetMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PlanStepDeclaration other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PlanStepDeclaration left, AEAssist4.CombatRoutine.Contracts.PlanStepDeclaration right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PlanStepDeclaration left, AEAssist4.CombatRoutine.Contracts.PlanStepDeclaration right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Key, out System.Int32 MaxRetries, out AEAssist4.CombatRoutine.Contracts.PlanFailurePolicy FailurePolicy, out System.Int64? CountdownOffsetMs)
+  property AEAssist4.CombatRoutine.Contracts.PlanFailurePolicy FailurePolicy { get; set; }
+  property System.Int32 MaxRetries { get; set; }
+  property System.Int64? CountdownOffsetMs { get; set; }
+  property System.String Key { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.PlanStepOutcome
+  enum Wait = 0
+  enum Execute = 1
+  enum Complete = 2
+  enum Skip = 3
+  enum Abort = 4
+struct AEAssist4.CombatRoutine.Contracts.PlanStepResult
+  ctor(AEAssist4.CombatRoutine.Contracts.PlanStepOutcome Outcome, AEAssist4.CombatRoutine.Contracts.ActionIntent Intent, AEAssist4.CombatRoutine.Contracts.PlanAbortReason AbortReason)
+  method AEAssist4.CombatRoutine.Contracts.PlanStepResult Abort(AEAssist4.CombatRoutine.Contracts.PlanAbortReason value)
+  method AEAssist4.CombatRoutine.Contracts.PlanStepResult Execute(AEAssist4.CombatRoutine.Contracts.ActionIntent value)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PlanStepResult other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PlanStepResult left, AEAssist4.CombatRoutine.Contracts.PlanStepResult right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PlanStepResult left, AEAssist4.CombatRoutine.Contracts.PlanStepResult right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.PlanStepOutcome Outcome, out AEAssist4.CombatRoutine.Contracts.ActionIntent Intent, out AEAssist4.CombatRoutine.Contracts.PlanAbortReason AbortReason)
+  property AEAssist4.CombatRoutine.Contracts.ActionIntent Intent { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanAbortReason AbortReason { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanStepOutcome Outcome { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanStepResult Complete { get; }
+  property AEAssist4.CombatRoutine.Contracts.PlanStepResult Skip { get; }
+  property AEAssist4.CombatRoutine.Contracts.PlanStepResult Wait { get; }
+struct AEAssist4.CombatRoutine.Contracts.PlanTransition
+  ctor(System.Int64 Sequence, System.Int64 OccurredAtMs, AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId, System.String PlanKey, System.String StepKey, AEAssist4.CombatRoutine.Contracts.PlanTransitionKind Kind, System.Int32 RetryCount, AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId, AEAssist4.CombatRoutine.Contracts.PlanAbortReason AbortReason, AEAssist4.CombatRoutine.Contracts.PlanCancellationReason CancellationReason)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PlanTransition other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PlanTransition left, AEAssist4.CombatRoutine.Contracts.PlanTransition right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PlanTransition left, AEAssist4.CombatRoutine.Contracts.PlanTransition right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 Sequence, out System.Int64 OccurredAtMs, out AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId, out System.String PlanKey, out System.String StepKey, out AEAssist4.CombatRoutine.Contracts.PlanTransitionKind Kind, out System.Int32 RetryCount, out AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId, out AEAssist4.CombatRoutine.Contracts.PlanAbortReason AbortReason, out AEAssist4.CombatRoutine.Contracts.PlanCancellationReason CancellationReason)
+  property AEAssist4.CombatRoutine.Contracts.ActivationId ActivationId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AttemptId? AttemptId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanAbortReason AbortReason { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanCancellationReason CancellationReason { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanTransitionKind Kind { get; set; }
+  property System.Int32 RetryCount { get; set; }
+  property System.Int64 OccurredAtMs { get; set; }
+  property System.Int64 Sequence { get; set; }
+  property System.String PlanKey { get; set; }
+  property System.String StepKey { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.PlanTransitionKind
+  enum Activated = 0
+  enum Waited = 1
+  enum ExecuteSelected = 2
+  enum AttemptBound = 3
+  enum Confirmed = 4
+  enum Retry = 5
+  enum Skipped = 6
+  enum Interrupted = 7
+  enum Completed = 8
+  enum Aborted = 9
+  enum Cancelled = 10
+struct AEAssist4.CombatRoutine.Contracts.PlayerSnapshot
+  ctor(System.UInt64 ObjectId, AEAssist4.CombatRoutine.Contracts.JobId? JobId, System.Byte? Level, System.Numerics.Vector3? PositionYalms, System.Single? FacingRadians, System.UInt32? CurrentHp, System.UInt32? MaxHp, System.UInt32? CurrentMp, System.UInt32? MaxMp, System.Boolean? IsMoving, System.Boolean? IsCasting, System.UInt32? CastActionId, System.Int64? CastRemainingMs, System.Boolean? IsDead, System.Boolean? InCombat, System.UInt64? CurrentTargetObjectId)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PlayerSnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PlayerSnapshot left, AEAssist4.CombatRoutine.Contracts.PlayerSnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PlayerSnapshot left, AEAssist4.CombatRoutine.Contracts.PlayerSnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.UInt64 ObjectId, out AEAssist4.CombatRoutine.Contracts.JobId? JobId, out System.Byte? Level, out System.Numerics.Vector3? PositionYalms, out System.Single? FacingRadians, out System.UInt32? CurrentHp, out System.UInt32? MaxHp, out System.UInt32? CurrentMp, out System.UInt32? MaxMp, out System.Boolean? IsMoving, out System.Boolean? IsCasting, out System.UInt32? CastActionId, out System.Int64? CastRemainingMs, out System.Boolean? IsDead, out System.Boolean? InCombat, out System.UInt64? CurrentTargetObjectId)
+  property AEAssist4.CombatRoutine.Contracts.JobId? JobId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.JobRole? Role { get; set; }
+  property System.Boolean? InCombat { get; set; }
+  property System.Boolean? IsCasting { get; set; }
+  property System.Boolean? IsDead { get; set; }
+  property System.Boolean? IsMoving { get; set; }
+  property System.Byte? Level { get; set; }
+  property System.Int64? CastRemainingMs { get; set; }
+  property System.Numerics.Vector3? PositionYalms { get; set; }
+  property System.Single? FacingRadians { get; set; }
+  property System.Single? HitboxRadiusYalms { get; set; }
+  property System.UInt32? CastActionId { get; set; }
+  property System.UInt32? CurrentHp { get; set; }
+  property System.UInt32? CurrentMp { get; set; }
+  property System.UInt32? MaxHp { get; set; }
+  property System.UInt32? MaxMp { get; set; }
+  property System.UInt64 ObjectId { get; set; }
+  property System.UInt64? CurrentTargetObjectId { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.PriorityClass
+  enum High = 0
+  enum Forced = 1
+enum AEAssist4.CombatRoutine.Contracts.PriorityInterruptionPolicy
+  enum PreservePlan = 0
+  enum InterruptPlan = 1
+struct AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory
+  ctor(System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryEntry> Entries)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory left, AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory left, AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryEntry> Entries)
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryEntry> Entries { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryEntry
+  ctor(System.Int64 Sequence, AEAssist4.CombatRoutine.Contracts.RequestId RequestId, System.String SourceKey, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryState State, System.Int64 OccurredAtMs, AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode, System.UInt64? TargetObjectId, System.Numerics.Vector3? TargetLocationYalms, AEAssist4.CombatRoutine.Contracts.ActionAttemptState? AttemptState)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryEntry other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryEntry left, AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryEntry right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryEntry left, AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryEntry right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 Sequence, out AEAssist4.CombatRoutine.Contracts.RequestId RequestId, out System.String SourceKey, out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, out AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryState State, out System.Int64 OccurredAtMs, out AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode, out System.UInt64? TargetObjectId, out System.Numerics.Vector3? TargetLocationYalms, out AEAssist4.CombatRoutine.Contracts.ActionAttemptState? AttemptState)
+  property AEAssist4.CombatRoutine.Contracts.ActionAttemptState? AttemptState { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryState State { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.RequestId RequestId { get; set; }
+  property System.Int64 OccurredAtMs { get; set; }
+  property System.Int64 Sequence { get; set; }
+  property System.Numerics.Vector3? TargetLocationYalms { get; set; }
+  property System.String SourceKey { get; set; }
+  property System.UInt64? TargetObjectId { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.PriorityRequestHistoryState
+  enum Pending = 0
+  enum Selected = 1
+  enum Expired = 2
+  enum Cancelled = 3
+  enum Replaced = 4
+  enum ValidationBlocked = 5
+  enum Submitted = 6
+  enum AttemptTerminal = 7
+enum AEAssist4.CombatRoutine.Contracts.PriorityRequestReason
+  enum None = 0
+  enum UnknownAction = 1
+  enum InvalidTarget = 2
+  enum InvalidTemplate = 3
+  enum Capacity = 4
+  enum Closing = 5
+  enum StaleSession = 6
+  enum SourceUnavailable = 7
+  enum NotOwner = 8
+  enum AlreadyTerminal = 9
+struct AEAssist4.CombatRoutine.Contracts.PriorityRequestResult
+  ctor(AEAssist4.CombatRoutine.Contracts.PriorityRequestSubmitOutcome Outcome, AEAssist4.CombatRoutine.Contracts.RequestId? RequestId, AEAssist4.CombatRoutine.Contracts.PriorityRequestReason Reason)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PriorityRequestResult other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PriorityRequestResult left, AEAssist4.CombatRoutine.Contracts.PriorityRequestResult right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PriorityRequestResult left, AEAssist4.CombatRoutine.Contracts.PriorityRequestResult right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.PriorityRequestSubmitOutcome Outcome, out AEAssist4.CombatRoutine.Contracts.RequestId? RequestId, out AEAssist4.CombatRoutine.Contracts.PriorityRequestReason Reason)
+  property AEAssist4.CombatRoutine.Contracts.PriorityRequestReason Reason { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PriorityRequestSubmitOutcome Outcome { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.RequestId? RequestId { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.PriorityRequestSubmitOutcome
+  enum Accepted = 0
+  enum Rejected = 1
+  enum Unavailable = 2
+struct AEAssist4.CombatRoutine.Contracts.PriorityRequestTemplate
+  ctor(System.String SourceKey, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, AEAssist4.CombatRoutine.Contracts.ActionLane Lane, AEAssist4.CombatRoutine.Contracts.PriorityClass PriorityClass, System.Int32 Priority, AEAssist4.CombatRoutine.Contracts.ActionTarget Target, AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave, System.Int64 TtlMs, System.Int64? DeadlineMs, System.String ReplacementKey, AEAssist4.CombatRoutine.Contracts.PriorityInterruptionPolicy InterruptionPolicy, AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.PriorityRequestTemplate other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.PriorityRequestTemplate left, AEAssist4.CombatRoutine.Contracts.PriorityRequestTemplate right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.PriorityRequestTemplate left, AEAssist4.CombatRoutine.Contracts.PriorityRequestTemplate right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String SourceKey, out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, out AEAssist4.CombatRoutine.Contracts.ActionLane Lane, out AEAssist4.CombatRoutine.Contracts.PriorityClass PriorityClass, out System.Int32 Priority, out AEAssist4.CombatRoutine.Contracts.ActionTarget Target, out AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave, out System.Int64 TtlMs, out System.Int64? DeadlineMs, out System.String ReplacementKey, out AEAssist4.CombatRoutine.Contracts.PriorityInterruptionPolicy InterruptionPolicy, out AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy)
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionLane Lane { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionTarget Target { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PriorityClass PriorityClass { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PriorityInterruptionPolicy InterruptionPolicy { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave { get; set; }
+  property System.Int32 Priority { get; set; }
+  property System.Int64 TtlMs { get; set; }
+  property System.Int64? DeadlineMs { get; set; }
+  property System.String ReplacementKey { get; set; }
+  property System.String SourceKey { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.ReaperGauge
+  ctor(System.Byte Soul, System.Byte Shroud, System.Byte VoidShroud, System.Byte LemureShroud, System.Int64 EnshroudedRemainingMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ReaperGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ReaperGauge left, AEAssist4.CombatRoutine.Contracts.ReaperGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ReaperGauge left, AEAssist4.CombatRoutine.Contracts.ReaperGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Soul, out System.Byte Shroud, out System.Byte VoidShroud, out System.Byte LemureShroud, out System.Int64 EnshroudedRemainingMs)
+  property System.Byte LemureShroud { get; set; }
+  property System.Byte Shroud { get; set; }
+  property System.Byte Soul { get; set; }
+  property System.Byte VoidShroud { get; set; }
+  property System.Int64 EnshroudedRemainingMs { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.RecentActionUse
+  ctor(AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry? Submitted, AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry? Confirmed)
+  method AEAssist4.CombatRoutine.Contracts.RecentActionUse Find(AEAssist4.CombatRoutine.Contracts.ExecutionHistory history, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey actionKey, System.Int64 sinceMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RecentActionUse other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.RecentActionUse left, AEAssist4.CombatRoutine.Contracts.RecentActionUse right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.RecentActionUse left, AEAssist4.CombatRoutine.Contracts.RecentActionUse right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry? Submitted, out AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry? Confirmed)
+  property AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry? Confirmed { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry? Submitted { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.RedMageGauge
+  ctor(System.Byte WhiteMana, System.Byte BlackMana, System.Byte ManaStacks)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RedMageGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.RedMageGauge left, AEAssist4.CombatRoutine.Contracts.RedMageGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.RedMageGauge left, AEAssist4.CombatRoutine.Contracts.RedMageGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte WhiteMana, out System.Byte BlackMana, out System.Byte ManaStacks)
+  property System.Byte BlackMana { get; set; }
+  property System.Byte ManaStacks { get; set; }
+  property System.Byte WhiteMana { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.RequestId
+  ctor(System.Int64 Value)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RequestId other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.RequestId left, AEAssist4.CombatRoutine.Contracts.RequestId right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.RequestId left, AEAssist4.CombatRoutine.Contracts.RequestId right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 Value)
+  property System.Int64 Value { get; set; }
+class AEAssist4.CombatRoutine.Contracts.ResolverCallback
+  ctor(System.Object object, System.IntPtr method)
+  method AEAssist4.CombatRoutine.Contracts.ResolverResult EndInvoke(System.IAsyncResult result)
+  method AEAssist4.CombatRoutine.Contracts.ResolverResult Invoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.IResolverContext context)
+  method System.IAsyncResult BeginInvoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.IResolverContext context, System.AsyncCallback callback, System.Object object)
+class AEAssist4.CombatRoutine.Contracts.ResolverContext
+  ctor(System.Int64 epoch, AEAssist4.CombatRoutine.Contracts.InvocationIdentity invocation, System.Collections.Generic.IReadOnlyDictionary<System.String, AEAssist4.CombatRoutine.Contracts.SettingValue> values, AEAssist4.CombatRoutine.Contracts.INamedValueSink named)
+enum AEAssist4.CombatRoutine.Contracts.ResolverLane
+  enum Always = 0
+  enum Gcd = 1
+  enum Ogcd = 2
+enum AEAssist4.CombatRoutine.Contracts.ResolverOutcome
+  enum NoDecision = 0
+  enum Execute = 1
+  enum StopLane = 2
+  enum StopForFrame = 3
+  enum PlanRequest = 4
+struct AEAssist4.CombatRoutine.Contracts.ResolverRegistration
+  ctor(System.String Key, AEAssist4.CombatRoutine.Contracts.ResolverLane Lane)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ResolverRegistration other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ResolverRegistration left, AEAssist4.CombatRoutine.Contracts.ResolverRegistration right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ResolverRegistration left, AEAssist4.CombatRoutine.Contracts.ResolverRegistration right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Key, out AEAssist4.CombatRoutine.Contracts.ResolverLane Lane)
+  property AEAssist4.CombatRoutine.Contracts.ResolverLane Lane { get; set; }
+  property System.String Key { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.ResolverResult
+  ctor(AEAssist4.CombatRoutine.Contracts.ResolverOutcome Outcome, AEAssist4.CombatRoutine.Contracts.ActionIntent Intent, AEAssist4.CombatRoutine.Contracts.PlanRequest PlanRequest)
+  method AEAssist4.CombatRoutine.Contracts.ResolverResult Execute(AEAssist4.CombatRoutine.Contracts.ActionIntent intent)
+  method AEAssist4.CombatRoutine.Contracts.ResolverResult RequestPlan(AEAssist4.CombatRoutine.Contracts.PlanRequest request)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ResolverResult other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ResolverResult left, AEAssist4.CombatRoutine.Contracts.ResolverResult right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ResolverResult left, AEAssist4.CombatRoutine.Contracts.ResolverResult right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.ResolverOutcome Outcome, out AEAssist4.CombatRoutine.Contracts.ActionIntent Intent, out AEAssist4.CombatRoutine.Contracts.PlanRequest PlanRequest)
+  property AEAssist4.CombatRoutine.Contracts.ActionIntent Intent { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.PlanRequest PlanRequest { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ResolverOutcome Outcome { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ResolverResult NoDecision { get; }
+  property AEAssist4.CombatRoutine.Contracts.ResolverResult StopForFrame { get; }
+  property AEAssist4.CombatRoutine.Contracts.ResolverResult StopLane { get; }
+class AEAssist4.CombatRoutine.Contracts.Rotation
+  method AEAssist4.CombatRoutine.Contracts.Rotation ActionCatalog(AEAssist4.CombatRoutine.Contracts.ActionCatalog catalog)
+  method AEAssist4.CombatRoutine.Contracts.Rotation Command(AEAssist4.CombatRoutine.Contracts.NamedCommandCallback handler)
+  method AEAssist4.CombatRoutine.Contracts.Rotation Create()
+  method AEAssist4.CombatRoutine.Contracts.Rotation CustomUi(AEAssist4.CombatRoutine.Contracts.ICustomUiTab[] tabs)
+  method AEAssist4.CombatRoutine.Contracts.Rotation Events(AEAssist4.CombatRoutine.Contracts.ExecutionEventCallback callback)
+  method AEAssist4.CombatRoutine.Contracts.Rotation Facts(AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration[] declarations)
+  method AEAssist4.CombatRoutine.Contracts.Rotation OnDispose(System.Action callback)
+  method AEAssist4.CombatRoutine.Contracts.Rotation OnEnter(AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback callback)
+  method AEAssist4.CombatRoutine.Contracts.Rotation OnExit(AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback callback)
+  method AEAssist4.CombatRoutine.Contracts.Rotation OnUpdate(AEAssist4.CombatRoutine.Contracts.LifecycleUpdateCallback callback)
+  method AEAssist4.CombatRoutine.Contracts.Rotation Plans(System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PlanDefinition> plans)
+  method AEAssist4.CombatRoutine.Contracts.Rotation Resolver(AEAssist4.CombatRoutine.Contracts.ResolverLane lane, AEAssist4.CombatRoutine.Contracts.ResolverCallback handler)
+  method AEAssist4.CombatRoutine.Contracts.Rotation Resolver(AEAssist4.CombatRoutine.Contracts.ResolverLane lane, System.String name, AEAssist4.CombatRoutine.Contracts.ResolverCallback handler)
+  method AEAssist4.CombatRoutine.Contracts.Rotation Ui(AEAssist4.CombatRoutine.Contracts.RotationUi ui)
+struct AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration
+  ctor(System.String Name, AEAssist4.CombatRoutine.Contracts.RotationFactKind Kind)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration left, AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration left, AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Name, out AEAssist4.CombatRoutine.Contracts.RotationFactKind Kind)
+  property AEAssist4.CombatRoutine.Contracts.RotationFactKind Kind { get; set; }
+  property System.String Name { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.RotationFactKind
+  enum Bool = 0
+  enum Int64 = 1
+  enum FiniteDouble = 2
+class AEAssist4.CombatRoutine.Contracts.RotationHotkey
+  ctor(System.String Key, System.String LabelKey, AEAssist4.CombatRoutine.Contracts.HotkeyChord DefaultChord, AEAssist4.CombatRoutine.Contracts.Binding Binding, System.Boolean DefaultEnabled, System.Int32 Priority, AEAssist4.CombatRoutine.Contracts.HotkeyConsumePolicy ConsumePolicy, System.Int32 RepeatDelayMs, System.Int32 RepeatIntervalMs, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiDependency> Conditions, System.UInt32 IconId, System.Boolean CombatOnly)
+  method AEAssist4.CombatRoutine.Contracts.RotationHotkey <Clone>$()
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RotationHotkey other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.RotationHotkey left, AEAssist4.CombatRoutine.Contracts.RotationHotkey right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.RotationHotkey left, AEAssist4.CombatRoutine.Contracts.RotationHotkey right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Key, out System.String LabelKey, out AEAssist4.CombatRoutine.Contracts.HotkeyChord DefaultChord, out AEAssist4.CombatRoutine.Contracts.Binding Binding, out System.Boolean DefaultEnabled, out System.Int32 Priority, out AEAssist4.CombatRoutine.Contracts.HotkeyConsumePolicy ConsumePolicy, out System.Int32 RepeatDelayMs, out System.Int32 RepeatIntervalMs, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiDependency> Conditions, out System.UInt32 IconId, out System.Boolean CombatOnly)
+  property AEAssist4.CombatRoutine.Contracts.Binding Binding { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.HotkeyChord DefaultChord { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.HotkeyConsumePolicy ConsumePolicy { get; set; }
+  property System.Boolean CombatOnly { get; set; }
+  property System.Boolean DefaultEnabled { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiDependency> Conditions { get; }
+  property System.Int32 Priority { get; set; }
+  property System.Int32 RepeatDelayMs { get; set; }
+  property System.Int32 RepeatIntervalMs { get; set; }
+  property System.String IconFile { get; set; }
+  property System.String Key { get; set; }
+  property System.String LabelKey { get; set; }
+  property System.UInt32 IconId { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.RotationId
+  ctor(System.String Value)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RotationId other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.RotationId left, AEAssist4.CombatRoutine.Contracts.RotationId right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.RotationId left, AEAssist4.CombatRoutine.Contracts.RotationId right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Value)
+  property System.String Value { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.RotationIdentity
+  ctor(AEAssist4.CombatRoutine.Contracts.PackageId PackageId, AEAssist4.CombatRoutine.Contracts.RotationId RotationId)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RotationIdentity other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.RotationIdentity left, AEAssist4.CombatRoutine.Contracts.RotationIdentity right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.RotationIdentity left, AEAssist4.CombatRoutine.Contracts.RotationIdentity right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.PackageId PackageId, out AEAssist4.CombatRoutine.Contracts.RotationId RotationId)
+  property AEAssist4.CombatRoutine.Contracts.PackageId PackageId { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.RotationId RotationId { get; set; }
+class AEAssist4.CombatRoutine.Contracts.RotationInfo
+  ctor(AEAssist4.CombatRoutine.Contracts.RotationId RotationId, System.String Name, System.String Author, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.JobId> SupportedJobs, System.Int32 MinLevel, System.Int32 MaxLevel, System.String Kind)
+  method AEAssist4.CombatRoutine.Contracts.RotationInfo <Clone>$()
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RotationInfo other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.RotationInfo left, AEAssist4.CombatRoutine.Contracts.RotationInfo right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.RotationInfo left, AEAssist4.CombatRoutine.Contracts.RotationInfo right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.RotationId RotationId, out System.String Name, out System.String Author, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.JobId> SupportedJobs, out System.Int32 MinLevel, out System.Int32 MaxLevel, out System.String Kind)
+  property AEAssist4.CombatRoutine.Contracts.RotationId RotationId { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.JobId> SupportedJobs { get; set; }
+  property System.Int32 MaxLevel { get; set; }
+  property System.Int32 MinLevel { get; set; }
+  property System.String Author { get; set; }
+  property System.String Kind { get; set; }
+  property System.String Name { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.RotationMetadata
+  ctor(AEAssist4.CombatRoutine.Contracts.RotationIdentity Identity, System.String Name, System.String Author, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.JobId> SupportedJobs, System.Int32 MinLevel, System.Int32 MaxLevel, System.String Kind, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ResolverRegistration> ResolverRegistrations, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PlanDefinition> Plans, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.Command> Commands, AEAssist4.CombatRoutine.Contracts.ActionCatalog ActionCatalog, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ICustomUiTab> CustomUiTabs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RotationMetadata other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.RotationMetadata left, AEAssist4.CombatRoutine.Contracts.RotationMetadata right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.RotationMetadata left, AEAssist4.CombatRoutine.Contracts.RotationMetadata right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.RotationIdentity Identity, out System.String Name, out System.String Author, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.JobId> SupportedJobs, out System.Int32 MinLevel, out System.Int32 MaxLevel, out System.String Kind, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ResolverRegistration> ResolverRegistrations, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PlanDefinition> Plans, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.Command> Commands, out AEAssist4.CombatRoutine.Contracts.ActionCatalog ActionCatalog, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ICustomUiTab> CustomUiTabs)
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalog ActionCatalog { get; }
+  property AEAssist4.CombatRoutine.Contracts.RotationIdentity Identity { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.Command> Commands { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ICustomUiTab> CustomUiTabs { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.JobId> SupportedJobs { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PlanDefinition> Plans { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ResolverRegistration> ResolverRegistrations { get; }
+  property System.Int32 MaxLevel { get; set; }
+  property System.Int32 MinLevel { get; set; }
+  property System.String Author { get; set; }
+  property System.String Kind { get; set; }
+  property System.String Name { get; set; }
+class AEAssist4.CombatRoutine.Contracts.RotationUi
+  ctor(System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiControl> Controls, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiControl> Settings, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.RotationHotkey> Hotkeys, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.NamedSettingMutation> Mutations, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PriorityRequestTemplate> PriorityRequests, System.Int32 SchemaVersion)
+  method AEAssist4.CombatRoutine.Contracts.RotationUi <Clone>$()
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RotationUi other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.RotationUi left, AEAssist4.CombatRoutine.Contracts.RotationUi right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.RotationUi left, AEAssist4.CombatRoutine.Contracts.RotationUi right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiControl> Controls, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiControl> Settings, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.RotationHotkey> Hotkeys, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.NamedSettingMutation> Mutations, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PriorityRequestTemplate> PriorityRequests, out System.Int32 SchemaVersion)
+  property AEAssist4.CombatRoutine.Contracts.RotationUi Empty { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.NamedSettingMutation> Mutations { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.NamedSettingPreset> Presets { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.OverlayPane> Panes { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PriorityRequestTemplate> PriorityRequests { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.RotationHotkey> Hotkeys { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiControl> Controls { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiControl> Settings { get; set; }
+  property System.Int32 SchemaVersion { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.SageGauge
+  ctor(System.Byte Addersgall, System.Byte Addersting, System.Boolean Eukrasia, System.Int64 AddersgallRemainingMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.SageGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.SageGauge left, AEAssist4.CombatRoutine.Contracts.SageGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.SageGauge left, AEAssist4.CombatRoutine.Contracts.SageGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Addersgall, out System.Byte Addersting, out System.Boolean Eukrasia, out System.Int64 AddersgallRemainingMs)
+  property System.Boolean Eukrasia { get; set; }
+  property System.Byte Addersgall { get; set; }
+  property System.Byte Addersting { get; set; }
+  property System.Int64 AddersgallRemainingMs { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.SamuraiGauge
+  ctor(System.Byte Kenki, System.Byte MeditationStacks, AEAssist4.CombatRoutine.Contracts.SamuraiSen Sen, AEAssist4.CombatRoutine.Contracts.SamuraiKaeshi Kaeshi)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.SamuraiGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.SamuraiGauge left, AEAssist4.CombatRoutine.Contracts.SamuraiGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.SamuraiGauge left, AEAssist4.CombatRoutine.Contracts.SamuraiGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Kenki, out System.Byte MeditationStacks, out AEAssist4.CombatRoutine.Contracts.SamuraiSen Sen, out AEAssist4.CombatRoutine.Contracts.SamuraiKaeshi Kaeshi)
+  property AEAssist4.CombatRoutine.Contracts.SamuraiKaeshi Kaeshi { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.SamuraiSen Sen { get; set; }
+  property System.Byte Kenki { get; set; }
+  property System.Byte MeditationStacks { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.SamuraiKaeshi
+  enum None = 0
+  enum Higanbana = 1
+  enum Goken = 2
+  enum Setsugekka = 3
+  enum Namikiri = 4
+enum AEAssist4.CombatRoutine.Contracts.SamuraiSen
+  enum None = 0
+  enum Setsu = 1
+  enum Getsu = 2
+  enum Ka = 4
+enum AEAssist4.CombatRoutine.Contracts.ScholarDismissedFairy
+  enum None = 0
+  enum Eos = 6
+  enum Selene = 7
+struct AEAssist4.CombatRoutine.Contracts.ScholarGauge
+  ctor(System.Byte Aetherflow, System.Byte FairyGauge, System.Int64 SeraphRemainingMs, AEAssist4.CombatRoutine.Contracts.ScholarDismissedFairy DismissedFairy)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ScholarGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ScholarGauge left, AEAssist4.CombatRoutine.Contracts.ScholarGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ScholarGauge left, AEAssist4.CombatRoutine.Contracts.ScholarGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Aetherflow, out System.Byte FairyGauge, out System.Int64 SeraphRemainingMs, out AEAssist4.CombatRoutine.Contracts.ScholarDismissedFairy DismissedFairy)
+  property AEAssist4.CombatRoutine.Contracts.ScholarDismissedFairy DismissedFairy { get; set; }
+  property System.Byte Aetherflow { get; set; }
+  property System.Byte FairyGauge { get; set; }
+  property System.Int64 SeraphRemainingMs { get; set; }
+class AEAssist4.CombatRoutine.Contracts.SettingAccessException
+  ctor(System.String key, AEAssist4.CombatRoutine.Contracts.SettingValueKind expected, AEAssist4.CombatRoutine.Contracts.SettingValueKind? actual)
+  property AEAssist4.CombatRoutine.Contracts.SettingValueKind Expected { get; }
+  property AEAssist4.CombatRoutine.Contracts.SettingValueKind? Actual { get; }
+  property System.String Key { get; }
+struct AEAssist4.CombatRoutine.Contracts.SettingValue
+  method AEAssist4.CombatRoutine.Contracts.SettingValue FromBool(System.Boolean value)
+  method AEAssist4.CombatRoutine.Contracts.SettingValue FromCustomOpenerSteps(System.Collections.Generic.IEnumerable<AEAssist4.CombatRoutine.Contracts.CustomOpenerStep> value)
+  method AEAssist4.CombatRoutine.Contracts.SettingValue FromFiniteDouble(System.Double value)
+  method AEAssist4.CombatRoutine.Contracts.SettingValue FromInt64(System.Int64 value)
+  method AEAssist4.CombatRoutine.Contracts.SettingValue FromOptionKey(System.String value)
+  method AEAssist4.CombatRoutine.Contracts.SettingValue FromOrderedUniqueList(System.Collections.Generic.IEnumerable<System.String> value)
+  method AEAssist4.CombatRoutine.Contracts.SettingValue FromText(System.String value)
+  property AEAssist4.CombatRoutine.Contracts.SettingValueKind Kind { get; }
+  property System.Boolean Bool { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.CustomOpenerStep> OpenerSteps { get; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Items { get; }
+  property System.Double Number { get; }
+  property System.Int64 Integer { get; }
+  property System.String Text { get; }
+enum AEAssist4.CombatRoutine.Contracts.SettingValueKind
+  enum Bool = 0
+  enum OptionKey = 1
+  enum FiniteDouble = 2
+  enum Text = 3
+  enum Int64 = 4
+  enum OrderedUniqueList = 5
+  enum CustomOpenerSteps = 6
+struct AEAssist4.CombatRoutine.Contracts.SettingsOwner
+  ctor(AEAssist4.CombatRoutine.Contracts.RotationIdentity Rotation)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.SettingsOwner other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.SettingsOwner left, AEAssist4.CombatRoutine.Contracts.SettingsOwner right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.SettingsOwner left, AEAssist4.CombatRoutine.Contracts.SettingsOwner right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.RotationIdentity Rotation)
+  property AEAssist4.CombatRoutine.Contracts.RotationIdentity Rotation { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.StatusIndex
+  ctor(System.ReadOnlyMemory<System.Int32> Buckets, System.ReadOnlyMemory<System.Int32> NextOfSameKey, System.Int32 Mask)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.StatusIndex other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.StatusIndex left, AEAssist4.CombatRoutine.Contracts.StatusIndex right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.StatusIndex left, AEAssist4.CombatRoutine.Contracts.StatusIndex right)
+  method System.Int32 First(System.ReadOnlySpan<AEAssist4.CombatRoutine.Contracts.StatusSnapshot> statuses, System.UInt64 targetObjectId, System.UInt32 statusId)
+  method System.Int32 GetHashCode()
+  method System.Int32 Next(System.Int32 slot)
+  method System.String ToString()
+  method System.Void Deconstruct(out System.ReadOnlyMemory<System.Int32> Buckets, out System.ReadOnlyMemory<System.Int32> NextOfSameKey, out System.Int32 Mask)
+  property System.Boolean IsEmpty { get; }
+  property System.Int32 Mask { get; set; }
+  property System.ReadOnlyMemory<System.Int32> Buckets { get; set; }
+  property System.ReadOnlyMemory<System.Int32> NextOfSameKey { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.StatusSnapshot
+  ctor(System.UInt64 TargetObjectId, System.UInt32 StatusId, System.UInt64? SourceObjectId, System.Int64? RemainingMs, System.Byte? Stacks)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.StatusSnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.StatusSnapshot left, AEAssist4.CombatRoutine.Contracts.StatusSnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.StatusSnapshot left, AEAssist4.CombatRoutine.Contracts.StatusSnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.UInt64 TargetObjectId, out System.UInt32 StatusId, out System.UInt64? SourceObjectId, out System.Int64? RemainingMs, out System.Byte? Stacks)
+  property System.Boolean? CanDispel { get; set; }
+  property System.Byte? Stacks { get; set; }
+  property System.Int64? RemainingMs { get; set; }
+  property System.UInt32 StatusId { get; set; }
+  property System.UInt64 TargetObjectId { get; set; }
+  property System.UInt64? SourceObjectId { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.SummonerAttunement
+  enum None = 0
+  enum Ifrit = 1
+  enum Titan = 2
+  enum Garuda = 3
+struct AEAssist4.CombatRoutine.Contracts.SummonerGauge
+  ctor(System.Byte Attunement, System.Int64 AttunementRemainingMs, System.Int64 SummonRemainingMs, System.Int32 AetherflowStacks, System.Boolean HasAetherflowStacks, AEAssist4.CombatRoutine.Contracts.SummonerPet ReturnSummon, AEAssist4.CombatRoutine.Contracts.SummonerPetGlam ReturnSummonGlam, AEAssist4.CombatRoutine.Contracts.SummonerAttunement AttunementType, System.Boolean IsBahamutReady, System.Boolean IsPhoenixReady, System.Boolean IsIfritReady, System.Boolean IsTitanReady, System.Boolean IsGarudaReady, System.Boolean IsIfritAttuned, System.Boolean IsTitanAttuned, System.Boolean IsGarudaAttuned)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.SummonerGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.SummonerGauge left, AEAssist4.CombatRoutine.Contracts.SummonerGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.SummonerGauge left, AEAssist4.CombatRoutine.Contracts.SummonerGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Attunement, out System.Int64 AttunementRemainingMs, out System.Int64 SummonRemainingMs, out System.Int32 AetherflowStacks, out System.Boolean HasAetherflowStacks, out AEAssist4.CombatRoutine.Contracts.SummonerPet ReturnSummon, out AEAssist4.CombatRoutine.Contracts.SummonerPetGlam ReturnSummonGlam, out AEAssist4.CombatRoutine.Contracts.SummonerAttunement AttunementType, out System.Boolean IsBahamutReady, out System.Boolean IsPhoenixReady, out System.Boolean IsIfritReady, out System.Boolean IsTitanReady, out System.Boolean IsGarudaReady, out System.Boolean IsIfritAttuned, out System.Boolean IsTitanAttuned, out System.Boolean IsGarudaAttuned)
+  property AEAssist4.CombatRoutine.Contracts.SummonerAttunement AttunementType { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.SummonerPet ReturnSummon { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.SummonerPetGlam ReturnSummonGlam { get; set; }
+  property System.Boolean HasAetherflowStacks { get; set; }
+  property System.Boolean IsBahamutReady { get; set; }
+  property System.Boolean IsGarudaAttuned { get; set; }
+  property System.Boolean IsGarudaReady { get; set; }
+  property System.Boolean IsIfritAttuned { get; set; }
+  property System.Boolean IsIfritReady { get; set; }
+  property System.Boolean IsPhoenixReady { get; set; }
+  property System.Boolean IsTitanAttuned { get; set; }
+  property System.Boolean IsTitanReady { get; set; }
+  property System.Byte Attunement { get; set; }
+  property System.Int32 AetherflowStacks { get; set; }
+  property System.Int64 AttunementRemainingMs { get; set; }
+  property System.Int64 SummonRemainingMs { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.SummonerPet
+  enum None = 0
+  enum Carbuncle = 23
+enum AEAssist4.CombatRoutine.Contracts.SummonerPetGlam
+  enum None = 0
+  enum Emerald = 1
+  enum Topaz = 2
+  enum Ruby = 3
+  enum Carbuncle = 4
+  enum Ifrit = 5
+  enum Titan = 6
+  enum Garuda = 7
+struct AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry
+  ctor(System.UInt64 ObjectId, AEAssist4.CombatRoutine.Contracts.CombatEntityCategory Category, System.Int64 ObservedAtMs, System.UInt32 TerritoryId, System.UInt64 RuntimeSessionId)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry left, AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry left, AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.UInt64 ObjectId, out AEAssist4.CombatRoutine.Contracts.CombatEntityCategory Category, out System.Int64 ObservedAtMs, out System.UInt32 TerritoryId, out System.UInt64 RuntimeSessionId)
+  property AEAssist4.CombatRoutine.Contracts.CombatEntityCategory Category { get; set; }
+  property System.Int64 ObservedAtMs { get; set; }
+  property System.UInt32 TerritoryId { get; set; }
+  property System.UInt64 ObjectId { get; set; }
+  property System.UInt64 RuntimeSessionId { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot
+  ctor(AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? Hostile, AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? PartyMember, AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? Friendly)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot left, AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot left, AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? Hostile, out AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? PartyMember, out AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? Friendly)
+  property AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? Friendly { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? Hostile { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? PartyMember { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.TimelineBurstMode
+  enum Allowed = 0
+  enum Forbidden = 1
+struct AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow
+  ctor(System.Int64 StartMs, System.Int64 EndMs, AEAssist4.CombatRoutine.Contracts.TimelineBurstMode Mode)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow left, AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow left, AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 StartMs, out System.Int64 EndMs, out AEAssist4.CombatRoutine.Contracts.TimelineBurstMode Mode)
+  property AEAssist4.CombatRoutine.Contracts.TimelineBurstMode Mode { get; set; }
+  property System.Int64 DurationMs { get; }
+  property System.Int64 EndMs { get; set; }
+  property System.Int64 StartMs { get; set; }
+class AEAssist4.CombatRoutine.Contracts.TimelineDotBlacklistEntry
+  ctor(System.UInt32 dataId, System.String name)
+  property System.String Name { get; }
+  property System.UInt32 DataId { get; }
+struct AEAssist4.CombatRoutine.Contracts.TimelineInterval
+  ctor(System.Int64 StartMs, System.Int64 EndMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.TimelineInterval other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.TimelineInterval left, AEAssist4.CombatRoutine.Contracts.TimelineInterval right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.TimelineInterval left, AEAssist4.CombatRoutine.Contracts.TimelineInterval right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 StartMs, out System.Int64 EndMs)
+  property System.Int64 DurationMs { get; }
+  property System.Int64 EndMs { get; set; }
+  property System.Int64 StartMs { get; set; }
+class AEAssist4.CombatRoutine.Contracts.TimelineSchedule
+  ctor(System.Int64 lengthMs, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineSegment> segments, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineDotBlacklistEntry> dotBlacklist, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineTarget> targets, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow> burstWindows)
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow> BurstWindows { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineDotBlacklistEntry> DotBlacklist { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineSegment> Segments { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineTarget> Targets { get; }
+  property System.Int64 LengthMs { get; }
+struct AEAssist4.CombatRoutine.Contracts.TimelineSegment
+  ctor(System.Int64 StartMs, System.Int64 EndMs, AEAssist4.CombatRoutine.Contracts.TimelineWindowFlags Window)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.TimelineSegment other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.TimelineSegment left, AEAssist4.CombatRoutine.Contracts.TimelineSegment right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.TimelineSegment left, AEAssist4.CombatRoutine.Contracts.TimelineSegment right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 StartMs, out System.Int64 EndMs, out AEAssist4.CombatRoutine.Contracts.TimelineWindowFlags Window)
+  property AEAssist4.CombatRoutine.Contracts.TimelineWindowFlags Window { get; set; }
+  property System.Int64 DurationMs { get; }
+  property System.Int64 EndMs { get; set; }
+  property System.Int64 StartMs { get; set; }
+class AEAssist4.CombatRoutine.Contracts.TimelineTarget
+  ctor(System.String id, System.UInt32 dataId, AEAssist4.CombatRoutine.Contracts.TimelineTargetRole role, System.Int64 spawnMs, System.Int64? despawnMs, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineInterval> targetable, System.UInt32? bnpcNameId, System.String name)
+  property AEAssist4.CombatRoutine.Contracts.TimelineTargetRole Role { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineInterval> Targetable { get; }
+  property System.Int64 SpawnMs { get; }
+  property System.Int64? DespawnMs { get; }
+  property System.String Id { get; }
+  property System.String Name { get; }
+  property System.UInt32 DataId { get; }
+  property System.UInt32? BnpcNameId { get; }
+enum AEAssist4.CombatRoutine.Contracts.TimelineTargetRole
+  enum Focus = 0
+  enum Aoe = 1
+enum AEAssist4.CombatRoutine.Contracts.TimelineWindowFlags
+  enum None = 0
+  enum Untargetable = 1
+  enum Invulnerable = 2
+  enum ActionLocked = 4
+  enum PlayerDead = 8
+class AEAssist4.CombatRoutine.Contracts.UiControl
+  ctor(System.String Key, System.String LabelKey, AEAssist4.CombatRoutine.Contracts.UiControlKind Kind, AEAssist4.CombatRoutine.Contracts.SettingValue DefaultValue, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiOption> Options, System.Double Minimum, System.Double Maximum, System.Double Step, AEAssist4.CombatRoutine.Contracts.Binding? Binding, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiDependency> Dependencies, System.Int32 Capacity)
+  method AEAssist4.CombatRoutine.Contracts.UiControl <Clone>$()
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.UiControl other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.UiControl left, AEAssist4.CombatRoutine.Contracts.UiControl right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.UiControl left, AEAssist4.CombatRoutine.Contracts.UiControl right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Key, out System.String LabelKey, out AEAssist4.CombatRoutine.Contracts.UiControlKind Kind, out AEAssist4.CombatRoutine.Contracts.SettingValue DefaultValue, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiOption> Options, out System.Double Minimum, out System.Double Maximum, out System.Double Step, out AEAssist4.CombatRoutine.Contracts.Binding? Binding, out System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiDependency> Dependencies, out System.Int32 Capacity)
+  property AEAssist4.CombatRoutine.Contracts.Binding? Binding { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.SettingValue DefaultValue { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.UiControlKind Kind { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiDependency> Dependencies { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.UiOption> Options { get; }
+  property System.Double Maximum { get; set; }
+  property System.Double Minimum { get; set; }
+  property System.Double Step { get; set; }
+  property System.Int32 Capacity { get; set; }
+  property System.String DescriptionKey { get; set; }
+  property System.String Key { get; set; }
+  property System.String LabelKey { get; set; }
+  property System.String SectionKey { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.UiControlKind
+  enum Button = 0
+  enum Toggle = 1
+  enum Select = 2
+  enum Slider = 3
+  enum Text = 4
+  enum Integer = 5
+  enum OrderedUniqueList = 6
+  enum StructuredList = 7
+class AEAssist4.CombatRoutine.Contracts.UiDependency
+  ctor(System.String SettingKey, AEAssist4.CombatRoutine.Contracts.UiDependencyOperator Operator, AEAssist4.CombatRoutine.Contracts.SettingValue Value)
+  method AEAssist4.CombatRoutine.Contracts.UiDependency <Clone>$()
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.UiDependency other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.UiDependency left, AEAssist4.CombatRoutine.Contracts.UiDependency right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.UiDependency left, AEAssist4.CombatRoutine.Contracts.UiDependency right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String SettingKey, out AEAssist4.CombatRoutine.Contracts.UiDependencyOperator Operator, out AEAssist4.CombatRoutine.Contracts.SettingValue Value)
+  property AEAssist4.CombatRoutine.Contracts.SettingValue Value { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.UiDependencyOperator Operator { get; set; }
+  property System.String SettingKey { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.UiDependencyOperator
+  enum Equals = 0
+  enum NotEquals = 1
+class AEAssist4.CombatRoutine.Contracts.UiOption
+  ctor(System.String Key, System.String LabelKey)
+  method AEAssist4.CombatRoutine.Contracts.UiOption <Clone>$()
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.UiOption other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.UiOption left, AEAssist4.CombatRoutine.Contracts.UiOption right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.UiOption left, AEAssist4.CombatRoutine.Contracts.UiOption right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Key, out System.String LabelKey)
+  property System.String Key { get; set; }
+  property System.String LabelKey { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.UtilityKind
+  enum Sprint = 0
+struct AEAssist4.CombatRoutine.Contracts.UtilityRequest
+  ctor(AEAssist4.CombatRoutine.Contracts.UtilityKind Kind, System.String AllowlistKey, System.String Source)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.UtilityRequest other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.UtilityRequest left, AEAssist4.CombatRoutine.Contracts.UtilityRequest right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.UtilityRequest left, AEAssist4.CombatRoutine.Contracts.UtilityRequest right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.UtilityKind Kind, out System.String AllowlistKey, out System.String Source)
+  property AEAssist4.CombatRoutine.Contracts.UtilityKind Kind { get; set; }
+  property System.String AllowlistKey { get; set; }
+  property System.String Source { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.ViperDreadCombo
+  enum None = 0
+  enum Dreadwinder = 1
+  enum HuntersCoil = 2
+  enum SwiftskinsCoil = 3
+  enum PitOfDread = 4
+  enum HuntersDen = 5
+  enum SwiftskinsDen = 6
+struct AEAssist4.CombatRoutine.Contracts.ViperGauge
+  ctor(System.Byte RattlingCoilStacks, System.Byte SerpentOffering, System.Byte AnguineTribute, AEAssist4.CombatRoutine.Contracts.ViperDreadCombo DreadCombo, AEAssist4.CombatRoutine.Contracts.ViperSerpentCombo SerpentCombo)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ViperGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ViperGauge left, AEAssist4.CombatRoutine.Contracts.ViperGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ViperGauge left, AEAssist4.CombatRoutine.Contracts.ViperGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte RattlingCoilStacks, out System.Byte SerpentOffering, out System.Byte AnguineTribute, out AEAssist4.CombatRoutine.Contracts.ViperDreadCombo DreadCombo, out AEAssist4.CombatRoutine.Contracts.ViperSerpentCombo SerpentCombo)
+  property AEAssist4.CombatRoutine.Contracts.ViperDreadCombo DreadCombo { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ViperSerpentCombo SerpentCombo { get; set; }
+  property System.Byte AnguineTribute { get; set; }
+  property System.Byte RattlingCoilStacks { get; set; }
+  property System.Byte SerpentOffering { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.ViperSerpentCombo
+  enum None = 0
+  enum DeathRattle = 1
+  enum LastLash = 2
+  enum FirstLegacy = 3
+  enum SecondLegacy = 4
+  enum ThirdLegacy = 5
+  enum FourthLegacy = 6
+class AEAssist4.CombatRoutine.Contracts.VirtualKeys
+  field System.Int32 VK_0
+  field System.Int32 VK_1
+  field System.Int32 VK_2
+  field System.Int32 VK_3
+  field System.Int32 VK_4
+  field System.Int32 VK_5
+  field System.Int32 VK_6
+  field System.Int32 VK_7
+  field System.Int32 VK_8
+  field System.Int32 VK_9
+  field System.Int32 VK_A
+  field System.Int32 VK_B
+  field System.Int32 VK_C
+  field System.Int32 VK_D
+  field System.Int32 VK_E
+  field System.Int32 VK_F
+  field System.Int32 VK_G
+  field System.Int32 VK_H
+  field System.Int32 VK_I
+  field System.Int32 VK_J
+  field System.Int32 VK_K
+  field System.Int32 VK_L
+  field System.Int32 VK_M
+  field System.Int32 VK_N
+  field System.Int32 VK_O
+  field System.Int32 VK_P
+  field System.Int32 VK_Q
+  field System.Int32 VK_R
+  field System.Int32 VK_S
+  field System.Int32 VK_T
+  field System.Int32 VK_U
+  field System.Int32 VK_V
+  field System.Int32 VK_W
+  field System.Int32 VK_X
+  field System.Int32 VK_Y
+  field System.Int32 VK_Z
+struct AEAssist4.CombatRoutine.Contracts.WarriorGauge
+  ctor(System.Byte Beast)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.WarriorGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.WarriorGauge left, AEAssist4.CombatRoutine.Contracts.WarriorGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.WarriorGauge left, AEAssist4.CombatRoutine.Contracts.WarriorGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Beast)
+  property System.Byte Beast { get; set; }
+enum AEAssist4.CombatRoutine.Contracts.WeaveTiming
+  enum Asap = 0
+  enum SecondHalf = 1
+struct AEAssist4.CombatRoutine.Contracts.WhiteMageGauge
+  ctor(System.Byte Lily, System.Byte BloodLily, System.Int64 LilyRemainingMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.WhiteMageGauge other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.WhiteMageGauge left, AEAssist4.CombatRoutine.Contracts.WhiteMageGauge right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.WhiteMageGauge left, AEAssist4.CombatRoutine.Contracts.WhiteMageGauge right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Byte Lily, out System.Byte BloodLily, out System.Int64 LilyRemainingMs)
+  property System.Byte BloodLily { get; set; }
+  property System.Byte Lily { get; set; }
+  property System.Int64 LilyRemainingMs { get; set; }

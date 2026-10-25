@@ -1,0 +1,114 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Services;
+// Contracts 里也有一个同名枚举，这里要的是 MemApi 的那个（与 BardScenarioController 的别名口径一致）。
+using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
+
+namespace AEAssist4.Simulation;
+
+// 量谱：`SimulatedCombatWorld` 的这一部分——**它自己不认任何职业**。
+//
+// 这里只做三件事：把载荷交给当前职业的模型、把效果/计时转给模型、把模型包好的载荷交出去。
+// "诗人"这个词在这份文件里一次都不出现：活动歌、灵魂之声、诗心、那两个钳位、歌到期就结束歌——
+// 全部在 `BardGaugeModel` 里。加一个新职业**不改这个文件**，只加一个模型 + 注册表一行。
+//
+// 两个刻意的空档，都有既有理由：
+//   * **没有注册模型的职业 = 空量谱**。效果静默跳过、字段读不到、条件判不满足——与"量谱结构不在"
+//     同义，不是错误。
+//   * **非活跃职业的槽位一律清空**。`GetPayload` 交出去的是"恰好一个槽位非空"的载荷，这是契约的
+//     要求，发布器有断言（`CombatFramePublisher.SlotFilledForKind` / `SingleSlot`；不合法时**只丢量谱
+//     分区**、帧照发，但世界本来就不该产出会被自己丢掉的载荷）。
+public sealed partial class SimulatedCombatWorld
+{
+    // 当前职业的模型。它同时是"当前量谱是谁的"这个问题的答案——`null` 表示没有模型管得着这份载荷
+    // （未注册的职业、或空量谱），这时世界只当中转站，原样存原样取。
+    //
+    // **字段初始化器不能省**：`new SimulatedCombatWorld()` 之后就得有一份可用的量谱（`Reset` 之前
+    // 也有人发布帧），只在 `Reset` 里初始化会让构造出来的世界拿着"Kind = Bard 但槽位是 null"的载荷，
+    // 而那份载荷会被发布器的槽位断言判为非法——整帧发不出去。
+    private JobGaugeModel? _gaugeModel = SimulatedGaugeRegistry.CreateDefault();
+
+    // 没有模型管得着时原样保存的载荷（未注册职业的量谱：世界不解释它，只负责搬运）。
+    private JobGaugePayload _unmanagedGauge;
+
+    /// <summary>
+    /// setup：装一份量谱。载荷的 <see cref="JobGaugeKind"/> 决定它归哪个职业的模型管；
+    /// 没有注册模型的职业原样存下来（世界不解释它），于是"模拟器举着别的职业的量谱"这件事照旧成立。
+    /// </summary>
+    public void SetGauge(JobGaugePayload gauge)
+    {
+        _gaugeModel = SimulatedGaugeRegistry.CreateFor(gauge.Kind);
+        if (_gaugeModel is null)
+        {
+            _unmanagedGauge = gauge;
+            return;
+        }
+
+        _gaugeModel.SetPayload(gauge);
+    }
+
+    // 测试与面板要读的那一份。模型在时由模型包（恰好一个槽位非空），不在时原样还回去。
+    private JobGaugePayload CurrentGauge => _gaugeModel?.GetPayload() ?? _unmanagedGauge;
+
+    // 换个模型（`Reset` 与 `SetGauge` 用它）。换的时候把旧模型里那份量谱丢掉——同一时刻只有一个
+    // 职业的量谱是"当前的"，留着旧的就是同一批事实两个出处。
+    private void ResetGaugeModel(JobGaugeModel model)
+    {
+        _gaugeModel = model;
+        _unmanagedGauge = default;
+    }
+
+    // 死亡把量谱**打回空**：歌、灵魂之声、诗心、尾声全部归零。**不是**换成 `CreateDefault()`——
+    // 那是训练跑道的初始资源（诗人默认带放浪神/80 灵魂之声），不是死亡后的空量谱。
+    private void ResetGaugeToStart()
+    {
+        _gaugeModel?.ResetToEmpty();
+    }
+
+    /// <summary>读一个量谱字段；读不到（没模型、字段不属于这个职业）返回 false，由条件判定判"不满足"。</summary>
+    private bool TryReadGaugeField(SimulatedGaugeFieldId field, out int value)
+    {
+        if (_gaugeModel is null)
+        {
+            value = 0;
+            return false;
+        }
+
+        return _gaugeModel.TryReadField(field, out value);
+    }
+
+    /// <summary>照着一条效果改量谱。没有模型时静默跳过（效果是内容，量谱结构不在）。</summary>
+    private void ApplyGaugeEffect(in SimulatedGaugeEffect effect) => _gaugeModel?.Apply(effect);
+
+    /// <summary>让会到期的量谱字段递减。模型说它的量谱不随时间变时不做任何事。</summary>
+    private void AdvanceGauge(long deltaMs)
+    {
+        if (_gaugeModel is not { TimeScope: GaugeTimeScope.Timers } model)
+            return;
+
+        model.AdvanceTime(deltaMs);
+        // 量谱模型只说"该把某个复唱组往前推多少"，复唱表在世界手里——这里取走并施加。
+        while (model.TryTakeRecastAdvance(out var recastGroup, out var advanceMs))
+            AdvanceRecastGroup(recastGroup, advanceMs);
+    }
+
+    // ── 量谱的三个标量读数（驱动器与面板用）────────────────────────────
+    //
+    // 它们是**模型的转发**，不是世界自己读槽位：世界不知道"活动歌"是哪个字段，也不该知道。
+    // 名字保留成诗人那三个、类型也不改，是因为驱动（`CombatRunCheck`）与测试用的是这三个词；
+    // 换个职业跑时，驱动那一侧要跟着换读数，而世界这一侧只是把同一个问题的答案转出去。
+
+    /// <summary>当前活动歌；没有诗人量谱时报 <see cref="BardSong.None"/>。</summary>
+    public BardSong ActiveSong =>
+        TryReadGaugeField(SimulatedGaugeFieldId.ActiveSong, out var value) ? (BardSong)value : BardSong.None;
+
+    /// <summary>当前灵魂之声；读不到时报 0。</summary>
+    public byte SoulVoice =>
+        TryReadGaugeField(SimulatedGaugeFieldId.SoulVoice, out var value) ? (byte)Math.Clamp(value, 0, 255) : (byte)0;
+
+    /// <summary>当前诗心层数；读不到时报 0。</summary>
+    public byte Repertoire =>
+        TryReadGaugeField(SimulatedGaugeFieldId.Repertoire, out var value) ? (byte)Math.Clamp(value, 0, 255) : (byte)0;
+}

@@ -1,0 +1,99 @@
+# AEAssist4 文档索引
+
+| 内容 | 位置 |
+|---|---|
+| 系统在某种输入下应当怎么表现（WHEN/THEN） | `openspec/specs/<capability>/spec.md` |
+| 系统由什么组成、谁依赖谁、一帧里谁先谁后 | `docs/architecture.md` |
+| 某个目录里有什么、改时的本地约定 | 该目录或最近祖先的 `AGENTS.md` |
+| 跨领域现行参考（发布基线、格式、性能、术语、外部研究） | 本目录 |
+| 仓库维护规范（文档、注释与 i18n、图） | `docs/conventions/` |
+| 当前正在执行的计划 | `docs/plans/`（没有现行计划时为空） |
+| 一次变更的过程与设计史 | `openspec/changes/archive/`、`docs/archive/` |
+
+`docs/` 只放现行参考；历史快照在 `docs/archive/`，**不作为依据**。`docs/plans/` 只保留当前正在执行的计划，完成后移入 `docs/archive/plans/`；`history/`、`design/` 不设。
+
+## `AGENTS.md` 索引
+
+`AGENTS.md` 只覆盖重要目录：工程根、Core 的框架机制层与主要业务子系统、测试与工具工程根。其余目录由父级文档的目录表、代码地图 `.dsh/codemap/CODE_MAP.md` 与代码注释覆盖。规则见 [documentation.md](conventions/documentation.md)。
+
+| 目录 | 文档 |
+|---|---|
+| 仓库根 | [AGENTS.md](../AGENTS.md) |
+| `src/AEAssist4/` | [AGENTS.md](../src/AEAssist4/AGENTS.md) |
+| ↳ `Framework/` | [AGENTS.md](../src/AEAssist4/Framework/AGENTS.md) |
+| ↳↳ `MemApi/` | [AGENTS.md](../src/AEAssist4/Framework/MemApi/AGENTS.md) |
+| ↳ `Modules/CombatRoutine/` | [AGENTS.md](../src/AEAssist4/Modules/CombatRoutine/AGENTS.md) |
+| ↳↳ `Scheduling/` | [AGENTS.md](../src/AEAssist4/Modules/CombatRoutine/Scheduling/AGENTS.md) |
+| `src/AEAssist4.CombatRoutine.Contracts/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.Contracts/AGENTS.md) |
+| `src/AEAssist4.ImGuiEx/` | [AGENTS.md](../src/AEAssist4.ImGuiEx/AGENTS.md) |
+| `src/AEAssist4.Analyzers/` | [AGENTS.md](../src/AEAssist4.Analyzers/AGENTS.md) |
+| `src/AEAssist4.Loader/` | [AGENTS.md](../src/AEAssist4.Loader/AGENTS.md) |
+| `src/AEAssist.ACR.BardAI/` | [AGENTS.md](../src/AEAssist.ACR.BardAI/AGENTS.md) |
+| `test/AEAssist4.Simulation/` | [AGENTS.md](../test/AEAssist4.Simulation/AGENTS.md) |
+| `test/AEAssist4.Simulator/` | [AGENTS.md](../test/AEAssist4.Simulator/AGENTS.md) |
+| `test/AEAssist4.CombatRoutine.Tests/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Tests/AGENTS.md) |
+| `tools/AEAssist4.BardAI.Trainer/` | [AGENTS.md](../tools/AEAssist4.BardAI.Trainer/AGENTS.md) |
+
+## 现行参考
+
+- [ai-acr/README.md](ai-acr/README.md) — AI 诗人 ACR 的索引：范围、判据归属、估值、调参、目标/时间轴、恢复、验证、读数与负结果（10 份单一职责文档）。
+- [architecture.md](architecture.md) — 三条接入路径、DI 组合根、每帧管线、游戏数据访问层。
+- [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 发布门禁命令与 CI、ACR 支持范围。
+- [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式。
+- [combat-routine-performance.md](combat-routine-performance.md) — 性能基线与复现路径。
+- [combat-routine-capacity-and-overflow.md](combat-routine-capacity-and-overflow.md) — 固定容量 profile 表。
+- [combat-routine-package-authoring.md](combat-routine-package-authoring.md) — ACR 作者参考。
+- [combat-routine-simulator-fixtures.md](combat-routine-simulator-fixtures.md) — 模拟器的 Bard 场景与替身降级形态。
+- [simulation-add-a-job.md](simulation-add-a-job.md) — 在模拟世界里新增职业的步骤。
+- [world-probe.md](world-probe.md) — 真机世界探针：`WORLD` 日志字段、采集流程与逐字段对照。
+
+## 当前计划
+
+无。上一份计划（BardAI 结构与遗留项收敛）已执行完毕并归档，见下方「归档」。
+
+## 归档（非现行）
+
+历史计划与实验记录保留决策与读数出处，**不作为现行依据**；现行参考见 [ai-acr/README.md](ai-acr/README.md)，负结果索引见 [ai-acr/negative-results.md](ai-acr/negative-results.md)。
+
+- [2026-10-23-window-order-and-dot-timing.md](archive/plans/2026-10-23-window-order-and-dot-timing.md)
+- [2026-10-23-buff-coverage-and-distillation.md](archive/plans/2026-10-23-buff-coverage-and-distillation.md)
+- [2026-10-24-window-aware-policy-proposal.md](archive/plans/2026-10-24-window-aware-policy-proposal.md)
+- [2026-10-24-dot-snapshot-and-three-intents.md](archive/plans/2026-10-24-dot-snapshot-and-three-intents.md)
+- [2026-10-24-model-first-refactor.md](archive/plans/2026-10-24-model-first-refactor.md)
+- [2026-10-24-timeline-aware-planner.md](archive/plans/2026-10-24-timeline-aware-planner.md)
+- [2026-10-25-bard-detail-tuning.md](archive/plans/2026-10-25-bard-detail-tuning.md)
+- [2026-10-25-bard-ai-refactor-and-learning.md](archive/plans/2026-10-25-bard-ai-refactor-and-learning.md) — A/B 阶段与 T1–T7 的执行记录与读数出处。
+- [2026-10-26-bard-ai-structure-and-leftovers.md](archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md) — BardAI 结构与遗留项收敛：结构审计、`Experimental` 隔离补全、死件清理、目录落地、训练器 T0、W10 训练与契约（S1–S8）。
+
+## 契约
+
+- `contracts/` — 跨层机读契约：
+  - [objective-v2.md](contracts/objective-v2.md) — 训练目标函数与计分口径。
+  - [mechanics.md](contracts/mechanics.md) — 机制 profile 的 JSON schema、`tableHash` 算法、部署门。
+  - [trajectory-v1.md](contracts/trajectory-v1.md) — episode JSONL 字段、seed/split 分区、配对 bootstrap。
+  - [observation-v1.md](contracts/observation-v1.md) — 观察层的在途/新鲜度投影。
+  - [fight-schedule.md](contracts/fight-schedule.md) — boss 轴 JSON 格式与边界规则。
+
+## 规范与图
+
+- `conventions/` — 维护规范：[documentation.md](conventions/documentation.md)、[comments-and-i18n.md](conventions/comments-and-i18n.md)、[diagrams-and-guides.md](conventions/diagrams-and-guides.md)。
+- `diagrams/` — 三张架构图的 Mermaid 图源与 SVG 产物：
+  - [framework-architecture.mmd](diagrams/framework-architecture.mmd) / [.svg](diagrams/framework-architecture.svg)
+  - [combat-routine-frame.mmd](diagrams/combat-routine-frame.mmd) / [.svg](diagrams/combat-routine-frame.svg)
+  - [acr-architecture.mmd](diagrams/acr-architecture.mmd) / [.svg](diagrams/acr-architecture.svg)
+
+## 外部资料
+
+- [ffxiv-cn-terminology-sources.md](ffxiv-cn-terminology-sources.md) — 国服译名的核对方法。
+- [ffxiv-pve-combat-timing.md](ffxiv-pve-combat-timing.md) — GCD/oGCD/读条、animation lock、输入队列、客户端-服务器、snapshot/application、3 秒周期；带证据分级与来源。
+- [ffxiv-brd-pve.md](ffxiv-brd-pve.md) — 诗人技能表、三首歌与 Repertoire 判定点、双 DoT/Iron Jaws、两分钟爆发与 Coda；数值带版本边界。
+- [ffxiv-mechanics-crosscheck.md](ffxiv-mechanics-crosscheck.md) — 官方 Job Guide、xivanalysis 与本仓的逐条数值对照。
+
+## 已知的目录 / 命名空间错位
+
+这四处是当前结构，不是疏漏；改名会引发全仓连锁改动，因此保持现状。
+
+1. **`Modules/` 在命名空间里被丢弃**：`Modules/CombatRoutine` → `AEAssist4.CombatRoutine`，`Modules/Home` → `AEAssist4.Home`。按命名空间反查目录会失效。
+2. **`Contracts` 的命名空间字面上嵌在 Core 模块命名空间之下**：`AEAssist4.CombatRoutine.Contracts` 看起来像 Core 模块的子命名空间，但它是独立 ABI 程序集，不引用 Core。
+3. **`ActionKind` 在两个命名空间各有一份**：`Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.ActionKind`（Action/Item/Potion）。同时引用两边时要加别名区分。
+4. **`Framework/MemApiInterface/` 与 `Framework/MemApi/` 共用命名空间** `AEAssist4.Framework.MemApi`。因此“业务代码只依赖接口层”无法用 `using` 判断，只能看实际引用的类型名。

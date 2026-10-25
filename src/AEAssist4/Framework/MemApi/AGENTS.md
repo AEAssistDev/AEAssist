@@ -1,0 +1,70 @@
+# Framework / MemApi — Dalamud 访问适配层
+
+对 Dalamud 数据/状态/对象/纹理/命令/内存的访问只在这里，经 `IMemApiXxx` 暴露。接口是替换点；挡住 Dalamud 的是目录位置，签名允许 `IBattleChara` 这类游戏对象类型。`MemApi/` 与 `MemApiInterface/` 共用命名空间 `AEAssist4.Framework.MemApi`，"只依赖接口"不能靠 `using` 判断，只能看引用的类型名。
+
+## 本目录顶层类型
+
+一个文件一个适配器，除 `MemApiTexture` 外都标 `[Service(typeof(IMemApiXxx))]` + `internal sealed`：
+
+`MemApiClient`（职业、死亡）、`MemApiData`（爆发药清单）、`MemApiTextures` / `MemApiTexture`（取图入口 / 取到的纹理）、`MemApiAction`（冷却/GCD/充能/连击/读条/射程/速度）、`MemApiAura`（战斗/读图/被占用）、`MemApiTarget`（护盾、身位；成员全真实现）、`MemApiCombat`（移动/职能/Boss）、`MemApiDuty`（副本/天气/PvP）、`MemApiIcon`、`MemApiCountdown`、`MemApiJobGauge`（20 职业量谱；唯一做枚举镜像与摊平）、`MemApiCombatFrameSnapshotSource`（帧快照）、`MemApiTargetFacts`（`ITargetFacts` 线上实现）、`RecastAdvanceDetector`、`JobGaugeMapping`、`RecastGroupBaseline`、`RecastGroupSnapshot`。
+
+只有 `MemApiAction` 实现 `IFrameworkUpdate`（优先级 3）：`AnimationLock`、技能/咏唱速度、暴击/直击/信念最多落后一帧；属性读 `UIState.Instance()->PlayerState.Attributes`（`PlayerAttribute`：CriticalHit 27 / DirectHitRate 22 / Determination 44 / SkillSpeed 45 / SpellSpeed 46），与 `ActionManager` 分开判空。`MemApiDuty` 的 `IPartyList` 只为判人数，`Length` 不含自己。
+
+## 接口层（`MemApiInterface/`）
+
+只有声明、没有实现：16 个 `.cs` 全是接口/枚举/纯值，没有 `unsafe`、没有 FFXIVClientStructs；唯一裸句柄是 `IMemApiTexture.ImGuiHandle` 的 `nint`。接口文件 `IMemApiAction` / `IMemApiAura` / `IMemApiClient` / `IMemApiCombat` / `IMemApiCountdown` / `IMemApiData` / `IMemApiDuty` / `IMemApiIcon` / `IMemApiJobGauge` / `IMemApiTarget` / `IMemApiTexture` / `IMemApiTextures` / `ITargetFacts`，纯值 `PlayerInfo` / `PotionItemInfo` / `ActionTarget`。
+
+- 接口 `IMemApiXxx`，值类型不加 `MemApi` 前缀；量谱直接返回契约类型，不另开 `<职业>GaugeData`。具体类型不进容器，Simulator 替换的必须是接口。
+- 公开成员写中文 XML 注释，必须说清"读不到"长什么样（null / 默认值 / Unavailable）；纯值里没有就填默认值，不用乐观值伪装可用。
+- `IMemApiTexture` 与 `IMemApiTextures` 只差一个 s，是两个不同的东西；`MemApiTexture.Dispose()` 是空实现（包的是共享缓存 wrap，所有权不在调用方）。
+- `FrozenDataId` 是"锁定那一刻的同一性佐证"：`ObjectId` 会被回收。`ValidateLive` 在它有值时要求实时 `DataId` 一致，否则报 `TargetUnavailable`——不重新解析、不改打另一个；地面坐标形态留 null。
+
+## 环境面
+
+判据是"这个读数能不能由替身转发"。转发不了的只有四类：`ICombatFrameSnapshotSource`（读世界）、`IMemApiAction`（读写同一子系统，拆两处就会有两个答案）、`IMemApiAura` + `IMemApiClient`（帧外标量，跳帧时也要能判）、`IClock`（唯一时基）。其余 9 个由替身转发或报不可用；别用"会不会随战斗变化"当判据。
+
+## 读不到时取哪一侧：每个调用点各自判
+
+真机窗口期地址是 0；模拟环境里世界实体的 `Address` 恒为 0。返回值不统一：
+
+- `GetRemainingGCDMs` → `600f`（`GcdUnreadableRemainingMs`）：0 放行 GCD lane，只有 `500 < v < 780` 两条 lane 都关。
+- `GetCooldownMs` / `GetNextChargeMs` → `+∞`：这里 0 是"现在就能按"的乐观值。
+- `GetGCDDurationMs` → `0f`：只与剩余配对才参与判定；只判它一个 0 会敞开 oGCD lane。
+- `IsMoving` → null；`IsTargetable` → false；`GetCurrentTerritoryId` → `IClientState.TerritoryType`。
+
+`float.PositiveInfinity` 不能用在 GCD 剩余上：.NET 9 起 float→int 饱和，`int.MaxValue` 让 oGCD lane 反而敞开。
+
+## `Instance()` 的两种读不到
+
+`Instance()` 解析不上报 null，脱离游戏进程时直接抛 `InvalidOperationException`。要区分这两者时用 `MemApiAction.ReadableInstance()`，只喂提交闸门与"还要多久"，不推广到每一处 `Instance()`。
+
+- 甲族（`Instance()` 取不到就抛）：紧跟的 `if (x == null)` 永不成立，是有意保留的死分支——去掉等于把真机的"取不到"变成解引用。
+- 乙族（`Address == 0`）：世界实体恒如此，判空是活的，挡住的是可捕获的 NRE。活分支：`MemApiCombat.IsTargetable` / `SetRotation` / `FaceTarget` / `FaceAwayFromTarget`。
+
+## 射程、充能、读条
+
+- `CheckActionRange` 只用 `ActionManager.GetActionInRangeOrLoS` 按返回码分流：566 超距、562 视线被挡，对的是锁定后的提交目标。别自己打 `BGCollisionModule` 射线：那是第二套判定，且 `ErrorCode` 必须把 `OutOfRange` 与 `LineOfSightBlocked` 分开。
+- `Total` = 资源条从空攒满（多充能 = 单次复唱 × 层数），`Elapsed` = 当前攒了多少，用掉一层是扣除而不是清零。"还要多久能用" = `max(0, Total / 满充能层数 − Elapsed)`；`Total − Elapsed` 是攒满所有层的时间。附加复唱组（非 spell 恒 -1）与主冷却取较大者，模拟世界同口径。
+- `CastRemainingMs` 对非玩家角色加 0.3 秒（`NPCFinishDelay`，在 `MemApiCombatFrameSnapshotSource.cs`）：NPC 上报一贯短 0.3 秒，按它算打断会落在读条之后。
+
+## 事件与爆发药
+
+- `CopyEvents` 的唯一来源是 `ActionManager.LastUsedActionSequence`；未推进报空批；没有可靠事件源时报 `EventLossKind.Unavailable`，不得合成事件。
+- 反查判据两级：`ActionId` 变了；或 `ActionId` 不变但 `Elapsed` 被拉回去。只认一级时"同一动作连续两发"认不出，那发 attempt 会挂满 3000ms；换基线的规则是每帧都换。
+- 爆发药：`CanonicalId` 为 0 = 物品 id 由宿主解析；`TryCopyActionStates` 每帧解析，解析不到报 `ResolvedId = null`（不是 0），下游 `Freeze` 返回 `ActionUnavailable`，落点是"不吃药"。
+
+## 窄口子 `ITargetFacts`
+
+`MemApiTarget` 的成员里只有 3 处读会撞墙（`CanUseActionOn` / `ShieldPercent` / `HasPositional`），其余成员（含全部身位几何）只依赖服务接口与标量。口子里只装原始事实、不装结论——答"BaseId 是不是全方位"，不答"有没有身位"；结论进接口等于把算法复制过去。同样的做法不在 `IMemApiAction` 上做：24 处 `ActionManager.*`，抽口子消不掉重复。
+
+## 约定
+
+1. 指针读取封装在 `unsafe` 方法内，接口不暴露指针；`[Service]` 只出现在 `MemApi/`。
+2. 适配器 `MemApiXxx`、接口 `IMemApiXxx`，命名空间共用。
+3. 接口允许 `IBattleChara` / `IGameObject` 与 Core 纯值；能只传标量就别塞 `IBattleChara`。
+
+## 验证
+
+```powershell
+dotnet build src/AEAssist4
+```

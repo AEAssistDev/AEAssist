@@ -1,0 +1,17 @@
+namespace AEAssist4.Framework.Services;
+
+// 插件级单调时钟。全仓只有一个"现在"，单位毫秒，起点是插件启动，只增不减。
+//
+// 为什么要有它：以前几处各取各的时间——`Environment.TickCount64`（自开机、15.6ms 粒度）、
+// `DateTime.Now`（墙上时钟，会被 NTP/用户/时区回拨）、`Stopwatch.GetTimestamp()`（自开机）。
+// 前两个用来看日志和诊断时数字大得没法读，混用还会让"同一件事的两个时间戳"落在不同时间轴上。
+//
+// 分工（见 Modules/CombatRoutine/AGENTS.md 的同名约定）：
+// - **帧时间轴内**（scheduler / plan / attempt / priority / 作者回调）一律用 `frame.Header.SampledAtMs`，
+//   那是这个时钟的每帧采样，不要另取一次；
+// - **帧外**才注入 `IClock`：定时器堆的 deadline、渲染子进程的节流、帧采样源本身。
+public interface IClock
+{
+    /// <summary>插件启动以来经过的毫秒。单调、不受系统时钟调整影响，日志与诊断里读出来是"启动后 12.3 秒"这种量级。</summary>
+    long ElapsedMs { get; }
+}

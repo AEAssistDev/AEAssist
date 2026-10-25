@@ -1,0 +1,134 @@
+using System.Numerics;
+
+namespace AEAssist4.CombatRoutine.Contracts;
+/// <summary>
+/// 宿主提供的命名值读写面：ACR 用 <c>Rotation.Facts</c> 声明的事实，与时间轴自己的变量，
+/// 合成一张按名字查的表。作者不实现它，只通过回调上下文使用。
+/// </summary>
+public interface INamedValueSink
+{
+    /// <summary>写入一条命名事实。名字没声明过或种类不符时由实现抛设置读取异常（与读设置同一种错误口径）。</summary>
+    void SetFact(string name, SettingValue value);
+    /// <summary>按名字读当前值；没有这个名字时返回 false。</summary>
+    bool TryGet(string name, out SettingValue value);
+}
+
+/// <summary>回调期只读上下文基面；仅在当前 callback 内有效，由受信任约定保证。</summary>
+public interface ICallbackContext
+{
+    long ExecutionEpoch { get; }
+    InvocationIdentity Invocation { get; }
+    /// <summary>按 key 取本帧的设置值；该 key 没声明过时返回 false。作者别直接用这个，用 ReadBool/ReadInt 等扩展方法。</summary>
+    bool TryGetSetting(string key, out SettingValue value);
+
+    /// <summary>
+    /// 写入一条本 rotation 用 <c>Rotation.Facts</c> 声明过的命名事实。名字没声明过、值种类与声明不符时
+    /// 抛设置读取异常——和读设置一样，作者写错要立刻炸出来，不能静默丢弃。
+    /// 写入的值在**下一帧**才对时间轴可见（OnUpdate 在时间轴之后跑）。
+    /// </summary>
+    void SetFact(string name, SettingValue value) { }
+    /// <summary>读当前的命名值：本 rotation 声明的事实，或时间轴变量。没有时返回 false。</summary>
+    bool TryGetValue(string name, out SettingValue value) { value = default; return false; }
+}
+
+/// <summary>仅在 resolver 当前调用内有效的上下文。</summary>
+public interface IResolverContext : ICallbackContext
+{
+}
+/// <summary>仅在 plan 当前调用内有效的上下文。</summary>
+public interface IPlanContext : ICallbackContext
+{
+    ActivationId ActivationId { get; }
+    string StepKey { get; }
+    PlanPreviousOutcome PreviousOutcome { get; }
+    int RetryCount { get; }
+}
+/// <summary>仅在 named command 当前调用内有效的上下文。</summary>
+public interface INamedCommandContext : ICallbackContext
+{
+}
+/// <summary>仅在 lifecycle 当前调用内有效的上下文。</summary>
+public interface ILifecycleContext : ICallbackContext
+{
+}
+/// <summary>仅在 execution-event 当前调用内有效的上下文。</summary>
+public interface IExecutionEventContext : ICallbackContext
+{
+}
+
+/// <summary>仅在 resolver 当前调用内有效的上下文。</summary>
+public sealed class ResolverContext : CallbackContext, IResolverContext { public ResolverContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { } }
+/// <summary>仅在 plan 当前调用内有效的上下文。</summary>
+public sealed class PlanContext : CallbackContext, IPlanContext { public PlanContext(long epoch, InvocationIdentity invocation, ActivationId activationId, string stepKey, PlanPreviousOutcome previousOutcome, int retryCount, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { ActivationId = activationId; StepKey = stepKey; PreviousOutcome = previousOutcome; RetryCount = retryCount; } public ActivationId ActivationId { get; } public string StepKey { get; } public PlanPreviousOutcome PreviousOutcome { get; } public int RetryCount { get; } }
+/// <summary>仅在 named command 当前调用内有效的上下文。</summary>
+public sealed class NamedCommandContext : CallbackContext, INamedCommandContext { public NamedCommandContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { } }
+/// <summary>仅在 lifecycle 当前调用内有效的上下文。</summary>
+public sealed class LifecycleContext : CallbackContext, ILifecycleContext { public LifecycleContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { } }
+/// <summary>仅在 execution-event 当前调用内有效的上下文。</summary>
+public sealed class ExecutionEventContext : CallbackContext, IExecutionEventContext { public ExecutionEventContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { } }
+/// <summary>调用期上下文；仅在当前 callback 内有效，由受信任约定保证（宿主在一次 callback 后不再使用）。</summary>
+public abstract class CallbackContext : ICallbackContext
+{
+    private readonly IReadOnlyDictionary<string, SettingValue>? _values;
+    private readonly INamedValueSink? _named;
+    internal CallbackContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values, INamedValueSink? named = null) { ExecutionEpoch = epoch; Invocation = invocation; _values = values; _named = named; }
+    public long ExecutionEpoch { get; }
+    public InvocationIdentity Invocation { get; }
+    public bool TryGetSetting(string key, out SettingValue value)
+    {
+        if (_values is not null && _values.TryGetValue(key, out value))
+            return true;
+        value = default;
+        return false;
+    }
+    public void SetFact(string name, SettingValue value)
+    {
+        // 没有命名值面只可能是测试/基准造的最小上下文；真作者写错了在 sink 里抛设置读取异常，不在这里。
+        if (_named is null)
+            throw new InvalidOperationException("This callback context has no named-value sink.");
+        _named.SetFact(name, value);
+    }
+    public bool TryGetValue(string name, out SettingValue value)
+    {
+        if (_named is not null)
+            return _named.TryGet(name, out value);
+        value = default;
+        return false;
+    }
+}
+
+/// <summary>Resolver 的固定回调签名。</summary>
+public delegate ResolverResult ResolverCallback(ICombatFrame frame, IResolverContext context);
+/// <summary>Plan step 的固定回调签名。</summary>
+public delegate PlanStepResult PlanStepCallback(ICombatFrame frame, IPlanContext context);
+/// <summary>Named command 的固定回调签名。</summary>
+public delegate NamedCommandResult NamedCommandCallback(ICombatFrame frame, INamedCommandContext context);
+/// <summary>生命周期通知的固定回调签名（进入/退出）：这两个时机没有帧，
+/// 通知期的 <see cref="ICallbackContext.ExecutionEpoch"/> 固定为 0（帧内 epoch 只对 Update 有意义）。</summary>
+public delegate void LifecycleNoticeCallback(ILifecycleContext context);
+/// <summary>每帧更新回调的固定签名：只在已发布帧上调用，采样不连贯的帧宿主整体跳过、回调不执行。</summary>
+public delegate void LifecycleUpdateCallback(ICombatFrame frame, ILifecycleContext context);
+/// <summary>执行事件的固定回调签名。</summary>
+public delegate void ExecutionEventCallback(ExecutionEvent executionEvent, ICombatFrame frame, IExecutionEventContext context);
+
+/// <summary>ACR 自定义 tab 能拿到的唯一宿主能力：只读文案解析。
+/// 作者引用不到宿主侧承载翻译的那个门面（它属于 Core），所以本地化文案只能由宿主代查。
+/// 这个面是故意封闭的——只有按文本 id 取显示字符串两条重载，不暴露 renderer、宿主服务、
+/// 帧、动作提交，也不携带任何会话标识。想扩它之前先想清楚是不是在把它变成"通用宿主 context"。</summary>
+public interface ICustomUiTabContext
+{
+    /// <summary>按文本 id 取当前语言的显示文案。词条不存在时原样返回 id（与宿主 i18n 的回退一致），不抛异常。</summary>
+    string Resolve(string textId);
+    /// <summary>带参数的文案：占位符写在词条值里（如 "歌曲：{0}"），按传入顺序代入。其余语义与单参重载一致。</summary>
+    string Resolve(string textId, params object?[] args);
+}
+
+/// <summary>ACR 自定义 ImGui tab。宿主在 rotation UI 窗口中渲染 Standard 页面之后，为每个声明的 tab 渲染独立页。Draw 中直接调用 ImGuiNET。</summary>
+public interface ICustomUiTab
+{
+    /// <summary>tab 标题的 i18n key（完整命名空间，如 "acr.demo.bard.tab.debug"）。宿主通过 App.Loc(key) 获取本地化显示名。</summary>
+    string TabNameKey { get; }
+    /// <summary>在 ImGui 渲染阶段调用，ACR 在此直接调用 ImGuiNET.ImGui.* 绘制内容。只在 session 活跃且窗口可见时调用。
+    /// context 只在本次调用内有效，不要跨帧保留。</summary>
+    void Draw(ICustomUiTabContext context);
+}

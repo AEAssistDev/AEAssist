@@ -1,0 +1,123 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist.ACR.BardAI.Ai;
+
+/// <summary>
+/// 外部时间轴（玩家/插件提供的战斗数据）：若干限制窗口 + 一个可选的"这场大概多长"估计。
+/// **它不改变策略能看到的事实，只改变策略知道的事实**：窗口里的动作仍然由世界决定能不能放。
+/// 时间轴让 `BardWindowPlanner` 避开不可选中窗、让 DoT 估值终点按战斗结束收紧。它**不参与任何 mask**：要不要现在交爆发由估值决定。
+/// 没有时间轴（<see cref="Empty"/>）时这些特征全 0、开窗只看固定队友相位、估值终点不按战斗结束收紧，策略退化成反应式。
+/// **时基**：窗口的 t=0 是战斗开始。查询时刻一律走 <see cref="NowMs"/>（优先
+/// `BardState.TimelineElapsedMs`，没有这条事实才退回 `ElapsedMs`）；没有时间轴时 `NowMs` 故意退回
+/// `ElapsedMs`，让无轴路径逐位不变。
+/// 目标表与 DoT 黑名单是**声明**（`TimelineTarget` / data id），绑定 live actor、估计每个目标的剩余寿命
+/// 由观测层完成（`BardObservation`）；本类型只回答"时间轴说有哪些目标、哪些 data id 不可上 DoT"。
+/// 查询按战斗时刻线性扫描（窗口是个位数，每帧最多两条 lane 各扫一次，不值得为它建索引）；
+/// 时间轴倒退（换了一场战斗）天然安全：所有查询都是无状态的。
+/// </summary>
+public sealed class BardTimeline
+{
+    private readonly BardTimelineWindow[] _windows;
+    private readonly TimelineTarget[] _targets;
+    private readonly uint[] _dotBlacklist;
+
+    /// <summary>没有时间轴。**这是默认值**，也是"时间轴缺席时退回什么"的答案：什么都不知道。</summary>
+    public static BardTimeline Empty { get; } = new([], null);
+
+    /// <summary>构造。<paramref name="fightEndMs"/> 是**估计**（不知道就传 null，不要编一个真值）。</summary>
+    public BardTimeline(
+        IReadOnlyList<BardTimelineWindow> windows,
+        long? fightEndMs = null,
+        IReadOnlyList<TimelineTarget>? targets = null,
+        IReadOnlyList<uint>? dotBlacklist = null)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        _windows = new BardTimelineWindow[windows.Count];
+        for (var index = 0; index < windows.Count; index++)
+            _windows[index] = windows[index];
+
+        if (targets is null)
+        {
+            _targets = [];
+        }
+        else
+        {
+            _targets = new TimelineTarget[targets.Count];
+            for (var index = 0; index < _targets.Length; index++)
+                _targets[index] = targets[index];
+        }
+
+        if (dotBlacklist is null)
+        {
+            _dotBlacklist = [];
+        }
+        else
+        {
+            _dotBlacklist = new uint[dotBlacklist.Count];
+            for (var index = 0; index < _dotBlacklist.Length; index++)
+                _dotBlacklist[index] = dotBlacklist[index];
+        }
+        FightEndMs = fightEndMs;
+    }
+
+    /// <summary>窗口表（按构造顺序；查询不要求有序）。</summary>
+    public IReadOnlyList<BardTimelineWindow> Windows => _windows;
+
+    /// <summary>时间轴目标表（按声明顺序；空 = 没有目标表，策略只看当前目标）。</summary>
+    public IReadOnlyList<TimelineTarget> Targets => _targets;
+
+    /// <summary>无法被施加 DoT 的 data id（声明顺序）。</summary>
+    public IReadOnlyList<uint> DotBlacklist => _dotBlacklist;
+
+    /// <summary>这个 data id 是否在 DoT 黑名单上。**只认时间轴声明，不猜。**</summary>
+    public bool IsDotBlacklisted(uint dataId)
+    {
+        for (var index = 0; index < _dotBlacklist.Length; index++)
+        {
+            if (_dotBlacklist[index] == dataId)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>这份时间轴上有没有窗口（空 = 只可能提供"还能打多久"或目标表）。</summary>
+    public bool IsEmpty => _windows.Length == 0;
+
+    /// <summary>这份时间轴有没有任何可用事实（窗口、总长、目标表或黑名单）。</summary>
+    public bool HasFacts => _windows.Length > 0
+                            || FightEndMs is not null
+                            || _targets.Length > 0
+                            || _dotBlacklist.Length > 0;
+
+    /// <summary>
+    /// 时间轴查询用的当前时刻（战斗毫秒）。
+    /// 有时间轴时优先 `TimelineElapsedMs`（战斗开始起算），没有这条事实才退回 `ElapsedMs`；
+    /// **没有时间轴时故意退回 `ElapsedMs`**——这是"不接线时逐位不变"的入口，不要把这里改成无条件
+    /// 读 `TimelineElapsedMs`。
+    /// </summary>
+    public long NowMs(in BardState state)
+    {
+        if (!HasFacts)
+            return state.ElapsedMs;
+        return state.TimelineElapsedMs ?? state.ElapsedMs;
+    }
+
+    /// <summary>预计的整场时长（战斗毫秒）；null = 不知道。**估计，不是真值**。</summary>
+    public long? FightEndMs { get; }
+
+    /// <summary>这一时刻是不是落在某一类窗口里。</summary>
+    public bool IsInside(long nowMs, BardTimelineFlags mask)
+    {
+        for (var index = 0; index < _windows.Length; index++)
+        {
+            ref readonly var window = ref _windows[index];
+            if ((window.Flags & mask) == 0)
+                continue;
+            if (nowMs >= window.StartMs && nowMs < window.EndMs)
+                return true;
+        }
+
+        return false;
+    }
+}

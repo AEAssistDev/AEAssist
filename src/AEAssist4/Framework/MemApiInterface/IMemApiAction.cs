@@ -1,0 +1,191 @@
+namespace AEAssist4.Framework.MemApi;
+
+// 动作执行 MemApi 接口及伴生纯值类型（动作类别、失败类别、道具状态、动作序号、使用结果）。
+public interface IMemApiAction
+{
+    // ── 技能释放追踪 ────────────────────────────────────────────────
+
+    /// <summary>当前动画锁剩余时间 (ms)</summary>
+    float AnimationLock { get; }
+
+    // ── 玩家速度属性（GCD 的输入） ──────────────────────────────────
+
+    /// <summary>当前技能速度（`PlayerState.Attributes[45]`）；读不到为 null。</summary>
+    uint? SkillSpeed { get; }
+
+    /// <summary>当前咏唱速度（`PlayerState.Attributes[46]`）；读不到为 null。</summary>
+    uint? SpellSpeed { get; }
+
+    // ── 玩家战斗属性（伤害判定与调试读数的输入） ─────────────────────
+
+    /// <summary>当前暴击（`PlayerState.Attributes[27]`，即 `PlayerAttribute.CriticalHit`）；读不到为 null。</summary>
+    uint? CriticalHit { get; }
+
+    /// <summary>当前直击（`PlayerState.Attributes[22]`，即 `PlayerAttribute.DirectHitRate`）；读不到为 null。</summary>
+    uint? DirectHit { get; }
+
+    /// <summary>当前信念（`PlayerState.Attributes[44]`，即 `PlayerAttribute.Determination`）；读不到为 null。</summary>
+    uint? Determination { get; }
+
+    // ── 可用性 ──────────────────────────────────────────────────────
+
+    /// <summary>技能是否已解锁</summary>
+    bool IsUnlocked(uint spellId);
+    /// <summary>技能是否可用 (CD 就绪且资源足够)</summary>
+    bool IsReady(uint spellId);
+    /// <summary>等级是否满足技能要求</summary>
+    bool IsLevelEnough(uint spellId);
+    /// <summary>技能冷却是否已转好 (含滑步窗口, 由游戏判定)</summary>
+    bool IsActionOffCooldown(uint spellId);
+    /// <summary>技能资源是否够 (MP/职业资源等); 只看资源, 不含冷却与目标条件</summary>
+    bool IsResourceSufficient(uint spellId);
+
+    // ── GCD ──────────────────────────────────────────────────────────
+
+    /// <summary>获取 GCD 总时长 (ms)</summary>
+    float GetGCDDurationMs();
+    /// <summary>获取 GCD 剩余时间 (ms)</summary>
+    float GetRemainingGCDMs();
+
+    // ── 冷却 ─────────────────────────────────────────────────────────
+
+    /// <summary>技能还要多久能用 (ms)；还有充能层时是 0 (多充能技能不是"攒满才算好")</summary>
+    float GetCooldownMs(uint spellId);
+    /// <summary>下一层充能还要多久 (ms)；已满充能或无充能技能是 0</summary>
+    float GetNextChargeMs(uint spellId);
+    /// <summary>获取技能复唱总时长 (不是剩余)</summary>
+    TimeSpan GetRecastTime(uint spellId);
+
+    // ── 充能 ────────────────────────────────────────────────────────
+
+    /// <summary>当前充能层数</summary>
+    uint CurrentCharges(uint spellId);
+    /// <summary>最大充能层数</summary>
+    int MaxCharges(uint spellId);
+
+    // ── 连击 ────────────────────────────────────────────────────────
+
+    /// <summary>检查技能是否会因连击而变化, 返回变化后的技能 ID</summary>
+    uint CheckActionChange(uint spellId);
+
+    // ── 射程 / 视线 ─────────────────────────────────────────────────
+
+    /// <summary>检查技能的射程与视线。两者分开报，因为宿主的错误码也分开——
+    /// 合成一个 bool 会让"视线被挡"永远显示成"超出射程"。</summary>
+    ActionRangeCheck CheckActionRange(uint spellId, ResolvedActionTarget frozenTarget);
+    /// <summary>获取技能射程</summary>
+    float GetActionRange(uint spellId);
+    /// <summary>
+    /// 动作所在的复唱组下标；读不到时为 null。同组动作共用复唱计时，作者据此判断"这一发和刚才那发
+    /// 是不是同一个"（帧里的 ActionStateSnapshot.RecastGroup 就是它）。
+    /// </summary>
+    ushort? RecastGroup(uint spellId);
+
+    // ── 咏唱 ────────────────────────────────────────────────────────
+
+    /// <summary>当前正在咏唱的技能 ID, 0 表示无</summary>
+    uint CurrentCastingActionId();
+    /// <summary>动作咏唱时长毫秒; 瞬发动作是 0 (真实事实, 不是缺失)</summary>
+    long GetCastTimeMs(uint spellId);
+
+    // ── 道具 / 药水 ───────────────────────────────────────────────────
+
+    /// <summary>读取道具自身状态 (背包是否持有 + 道具复唱)。
+    /// 物品不进动作采样表, 也不产生动作事件, 所以这两个事实是它唯一的来源。</summary>
+    ItemStateRead ReadItemState(uint itemId);
+
+    /// <summary>读取玩家动作序号, 并在序号推进时给出这一次动作的实际 id。
+    /// 这是"动作真的发出去了"的唯一真实来源: 序号由游戏自己维护, 不是宿主推断出来的。</summary>
+    ActionSequenceRead ReadActionSequence();
+
+    // ── 执行 ───────────────────────────────────────────────────────────
+
+    /// <summary>执行动作</summary>
+    ActionUseResult TryUseAction(uint actionId, ActionKind actionKind, ResolvedActionTarget target);
+}
+
+/// <summary>射程/视线检查结果。</summary>
+public enum ActionRangeCheck : byte
+{
+    /// <summary>在射程内且视线通畅。</summary>
+    Ok,
+    /// <summary>超出技能距离。</summary>
+    OutOfRange,
+    /// <summary>距离够但视线被地形挡住。</summary>
+    LineOfSightBlocked,
+    /// <summary>目标解析不到（对象不存在或已失效）。</summary>
+    TargetUnresolved
+}
+
+/// <summary>动作类别：Action / Item / Potion。</summary>
+public enum ActionKind
+{
+    /// <summary>技能动作。</summary>
+    Action,
+    /// <summary>物品。</summary>
+    Item,
+    /// <summary>药水。</summary>
+    Potion
+}
+/// <summary>动作使用失败的类别。</summary>
+public enum ActionUseFailureKind
+{
+    /// <summary>无失败。</summary>
+    None,
+    /// <summary>动作管理不可用（如未登录/受限环境）。</summary>
+    ActionManagerUnavailable,
+    /// <summary>目标不受支持。</summary>
+    UnsupportedTarget,
+    /// <summary>目标解析失败。</summary>
+    TargetResolutionFailed,
+    /// <summary>底层使用动作调用失败。</summary>
+    UseActionFailed
+}
+
+/// <summary>道具自身状态：背包里有没有, 以及道具自己的复唱(CD)转没转。</summary>
+public readonly record struct ItemStateRead(
+    // 背包中是否持有该道具。
+    bool Owned,
+    // 复唱计时是否在转。
+    bool RecastActive,
+    // 复唱总时长毫秒。
+    float RecastTotalMs,
+    // 复唱已过去毫秒。
+    float RecastElapsedMs)
+{
+    /// <summary>复唱剩余毫秒; 没在复唱时为 0。</summary>
+    public float RecastRemainingMs => RecastActive ? MathF.Max(0f, RecastTotalMs - RecastElapsedMs) : 0f;
+}
+
+/// <summary>玩家动作序号的一次观测。
+/// Available 为 false 表示来源整体读不到, 此时绝不能当成"这帧没有动作"。
+/// Advanced 为 true 表示序号相对上一次观测推进了, 即这期间确实用掉了一个动作。</summary>
+public readonly record struct ActionSequenceRead(
+    // 来源是否可读 (ActionManager 可用)。
+    bool Available,
+    // 序号是否相对上一次读取推进了。
+    bool Advanced,
+    // 当前序号; 序号绕回时也跟着绕回, 调用方只做相等比较。
+    ushort Sequence,
+    // 这次动作的实际 id; 0 表示序号推进了但没能确定是哪一个动作。
+    uint ActionId)
+{
+    /// <summary>来源不可读。</summary>
+    public static ActionSequenceRead Unavailable { get; } = new(false, false, 0, 0);
+}
+
+/// <summary>动作使用结果的纯值：成功与否 + 失败类别与原因。</summary>
+public sealed record ActionUseResult(
+    // 是否成功执行。
+    bool Succeeded,
+    // 失败类别（成功时为 None）。
+    ActionUseFailureKind FailureKind,
+    // 失败原因说明（成功时为 null）。
+    string? FailureReason)
+{
+    /// <summary>成功结果（唯一实例）。</summary>
+    public static ActionUseResult Success { get; } = new(true, ActionUseFailureKind.None, null);
+
+    /// <summary>按失败类别与原因构造失败结果。</summary>
+    public static ActionUseResult Fail(ActionUseFailureKind failureKind, string failureReason) => new(false, failureKind, failureReason);
+}

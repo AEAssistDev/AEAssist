@@ -1,0 +1,69 @@
+﻿using System.Numerics;
+
+namespace AEAssist4.CombatRoutine.Contracts;
+/// <summary>战斗事件种类（宿主从网络/战斗日志提取）。</summary>
+public enum CombatEventKind : byte
+{
+    /// <summary>动作请求被宿主接受。</summary>
+    RequestAccepted,
+    /// <summary>动作产生效果（战果）。</summary>
+    ActionEffect,
+    /// <summary>开始咏唱。</summary>
+    CastStarted,
+    /// <summary>咏唱取消。</summary>
+    CastCancelled,
+    /// <summary>动作请求被拒绝。</summary>
+    ActionRejected,
+    /// <summary>状态被施加。</summary>
+    StatusApplied,
+    /// <summary>状态被移除。</summary>
+    StatusRemoved
+}
+
+/// <summary>单个战斗事件。</summary>
+public readonly record struct CombatEvent(
+    // 事件种类。
+    CombatEventKind Kind,
+    // 动作主体（施放者）ObjectId。
+    ulong ActorObjectId,
+    // 动作 id。
+    uint ActionId,
+    // 观测时刻毫秒。
+    long ObservedAtMs,
+    // 来源序号（同帧事件排序用）。
+    ushort SourceOrdinal,
+    // 来源唯一序号（事件去重用）。
+    ulong SourceSequence,
+    // 目标 ObjectId。
+    ulong? TargetObjectId = null,
+    // 拒绝/错误码；无错误为 None。
+    ErrorCode ErrorCode = ErrorCode.None);
+
+/// <summary>事件批的完整性。</summary>
+public enum EventLossKind : byte
+{
+    /// <summary>无丢失，批完整。</summary>
+    Complete,
+    /// <summary>部分丢失（原因见 EventLoss.Reason）。</summary>
+    Partial,
+    /// <summary>事件来源整体不可用。</summary>
+    Unavailable
+}
+
+/// <summary>事件批丢失说明。</summary>
+public readonly record struct EventLoss(
+    // 丢失程度。
+    EventLossKind Kind,
+    // 丢失原因标识（如 "SequenceGap"）；可为 null。
+    string? Reason);
+
+/// <summary>一个时间窗内的战斗事件批。</summary>
+public readonly record struct CombatEventBatch(
+    // 窗口起点毫秒（与上一批无缝衔接）。
+    long WindowStartMs,
+    // 窗口终点毫秒。
+    long WindowEndMs,
+    // 本批完整性。
+    EventLoss Loss,
+    // 事件内容；仅当前 callback 内有效。
+    ReadOnlyMemory<CombatEvent> Events);

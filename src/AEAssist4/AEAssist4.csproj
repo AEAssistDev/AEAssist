@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <OutputPath>$(MSBuildThisFileDirectory)..\..\Output\$(Configuration)\AEAssist4\AEAssist4\</OutputPath>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
+    <ProjectReference Include="..\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
+    <ProjectReference Include="..\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj"
+                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Dalamud.Bindings.ImGui">
+      <HintPath>$(DalamudDevPath)\Dalamud.Bindings.ImGui.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Lumina">
+      <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Lumina.Excel">
+      <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="FFXIVClientStructs">
+      <HintPath>$(DalamudDevPath)\FFXIVClientStructs.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="InteropGenerator.Runtime">
+      <HintPath>$(DalamudDevPath)\InteropGenerator.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Serilog">
+      <HintPath>$(DalamudDevPath)\Serilog.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Serilog.Sinks.Async">
+      <HintPath>$(DalamudDevPath)\Serilog.Sinks.Async.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Serilog.Sinks.File">
+      <HintPath>$(DalamudDevPath)\Serilog.Sinks.File.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- TerraFX.Interop.Windows：D3D11/COM 互操作类型，由 Dalamud 运行时共享加载（Private=false） -->
+    <Reference Include="TerraFX.Interop.Windows">
+      <HintPath>$(DalamudDevPath)\TerraFX.Interop.Windows.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- ME.DI 是 Core 唯一的 NuGet 运行时依赖。Loader 用可回收 ALC 流式加载 Core，
+       依赖 DLL 必须物理落盘到 Core 输出目录，否则 ALC 解析时 FileNotFoundException。
+       CopyLocalLockFileAssemblies 会把所有 NuGet 运行时 DLL 拷到 OutputPath。 -->
+  <PropertyGroup>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Config\loc\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Resources\**\*.*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <LinkBase>Resources\</LinkBase>
+    </Content>
+  </ItemGroup>
+
+</Project>

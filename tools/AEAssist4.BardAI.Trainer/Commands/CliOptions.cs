@@ -1,0 +1,394 @@
+using System.Globalization;
+using AEAssist.ACR.BardAI;
+using AEAssist.ACR.BardAI.Ai;
+using AEAssist4.Simulation;
+
+namespace AEAssist4.BardAI.Trainer;
+
+// 命令面：`Program.Main` 在分发任何子命令之前先调 `CliOptions.Parse`，所以这一份是**所有**子命令
+// 共用的参数面；单命令私有的开关形状（`--arms` / `--bosses` / `--seeds`）也在这里解析，
+// 它们只被 `Parse` 调用，散进各命令只会把同一张 switch 拆成几份。
+
+/// <summary>命令行参数。坏值当场抛，不静默退回默认值。</summary>
+internal sealed class CliOptions
+{
+    public int Generations { get; private set; } = 200;
+    public int Population { get; private set; } = 24;
+    public float Sigma { get; private set; } = 0.05f;
+    public float Lr { get; private set; } = 0.05f;
+
+    public int Seed { get; private set; } = 12_345;
+    public int Threads { get; private set; } = Environment.ProcessorCount;
+    public int LogEvery { get; private set; } = 1;
+    public int Repeats { get; private set; } = 1;
+    public EpisodeOptions Episode { get; private set; } =
+        new(150_000, 100, 2, OpenerPlanKey: BardAiRotationEntry.OpenerPlanKey("3g100"));
+    public string? WeightsPath { get; private set; }
+    public string? OutputPath { get; private set; }
+
+    /// <summary>
+    /// `--proc-script`：运气脚本的来源。`fflogs-benchmark` 收 `derived`（默认，逐 parse 从记录推）/ `off` /
+    /// 显式 JSON 路径；`eval` 只收路径或 `off`（没有记录序列可推）。见 `ProcScriptDeriver`。
+    /// </summary>
+    public string? ProcScriptPath { get; private set; }
+
+    /// <summary>
+    /// `--fail-below=<score>`：`eval` 的**可选门**。报完分数之后判，分数严格小于它 → 退出码 1
+    /// （相等通过）；null = 没给，`eval` 仍恒返回 0。其它子命令不收它（`Main` 里当场抛）。
+    /// </summary>
+    public double? FailBelow { get; private set; }
+
+    /// <summary>`--in`：FFLogs v2 下载目录或参考序列输入目录。</summary>
+    public string? InputPath { get; private set; }
+
+    /// <summary>`--axis`：`fflogs-benchmark` 用的 boss 轴 id（默认 `lindwurm`；与 `--schedule` 分开，不动既有命令）。</summary>
+    public string? AxisName { get; private set; }
+
+    /// <summary>命令行回显（`death-recovery` / `ogcd-loss` 的报告用；原文，含子命令）。</summary>
+    public string CommandLine { get; private set; } = string.Empty;
+
+    /// <summary>`dot-timing --windows=N`：每条 parse 取**我们自己的**前 N 个猛者窗做反事实（默认 2）。</summary>
+    public int DotTimingWindows { get; private set; } = 2;
+
+    /// <summary>`dot-timing --arms=move-force,move-natural,clip`：E1.1 的预注册臂（默认三个都跑）。</summary>
+    public IReadOnlyList<DotTimingExperiment.DotArm> DotTimingArms { get; private set; } =
+        DotTimingExperiment.DefaultArms;
+
+    /// <summary>`window-order --beam=N`：束宽 `B`（§6.1，默认 16）。</summary>
+    public int BeamWidth { get; private set; } = WindowOrderExperiment.DefaultBeamWidth;
+
+    /// <summary>`window-order --candidates=N`：每槽 top-C 候选（§6.1，默认 4）。</summary>
+    public int CandidateCount { get; private set; } = WindowOrderExperiment.DefaultCandidateCount;
+
+    /// <summary>`window-order --parses=N`：取参考数据集里**前 N 条** parse（默认 3；首轮 3 解析 × 2 窗）。</summary>
+    public int ParseLimit { get; private set; } = 3;
+
+    public string? ExportPath { get; private set; }
+    public bool LockBurst { get; private set; }
+    public bool LockDot { get; private set; }
+    public string? BanKeys { get; private set; }
+
+    /// <summary>允许用未校准的机制 profile 跑；当前只有研究 profile，所以每个子命令都要显式带它。</summary>
+    public bool AllowResearch { get; private set; }
+
+    /// <summary>这一场的时间轴（`--schedule=free|demo|immune|mix1..mix8|<boss-id>`；boss-id 是 `Schedules/*.json` 的 id）。</summary>
+    public FightSchedule Schedule { get; private set; } = FightSchedules.Free;
+
+    /// <summary>`--schedule` 的原始参数（null = 没给）。</summary>
+    public string? ScheduleName { get; private set; }
+
+    /// <summary>`--no-timeline`：把时间轴从策略的输入里拿掉（世界仍然按它拦动作）。</summary>
+    public bool NoTimeline { get; private set; }
+
+    /// <summary>`--suite=train|heldout|selection|death`：跑整个场次族，报均值与跨度（不跑单个 `--schedule`）。</summary>
+    public string? SuiteName { get; private set; }
+
+    /// <summary>`--against=path`：配对比较用的另一份权重（同一批场次、同一顺序）。</summary>
+    public string? AgainstPath { get; private set; }
+
+    /// <summary>`--split`：seed 的分区；给了就要求与 seed 的实际分区一致。</summary>
+    public string? SplitName { get; private set; }
+
+    /// <summary>`--trace-jsonl`：单场轨迹落盘路径（一行一条记录）。</summary>
+    public string? TraceJsonlPath { get; private set; }
+
+    /// <summary>`--bootstrap`：同一批 seed 上的配对差值做置信区间。</summary>
+    public bool Bootstrap { get; private set; }
+
+    /// <summary>
+    /// `--ruler=off|<from>:<to>`：**每代选优的配对尺子**（默认 `0:40` = 40 个 training seed）。
+    /// 每代在**同一批 seed** 上把"这一代最好的候选"与"现任"各跑一遍，只有差值的 95% 下界 > 0
+    /// 才换现任（`tools/AEAssist4.BardAI.Trainer/AGENTS.md` 的 P0.2）。
+    /// </summary>
+    public string Ruler { get; private set; } = "0:40";
+
+    /// <summary>
+    /// `--sigma-scale=off|auto|<path>`：每维步长（P2，见 <see cref="SigmaScale"/>）。`off`（默认）=
+    /// 各向同性，与 P2 之前逐位相同；`auto` = 现量 10 维基因组敏感度并缓存到 `SigmaScale.DefaultPath`；
+    /// 其余取值当缓存路径读（不测量）。
+    /// </summary>
+    public string SigmaScale { get; private set; } = "off";
+
+    /// <summary>`--seeds=from:to`：连续 seed 区间（`to` 不含）。</summary>
+    public int? SeedFrom { get; private set; }
+
+    /// <summary>`--seeds=from:to` 的上界（不含）。</summary>
+    public int? SeedTo { get; private set; }
+
+    /// <summary>`--episode-ms` 是否被显式给过：没给时按时间轴推一个够用的长度。</summary>
+    public bool EpisodeMsExplicit => _episodeMsExplicit;
+
+    private bool _episodeMsExplicit;
+
+    // 显式给了非 free 的 `--schedule`：`ResolveScenarios` 据此放开控制场景钉死的 150 秒。
+    private bool _scheduleExplicit;
+
+    /// <summary>`--opener` 的原始取值（null = 没给，用生产默认的 3G100）。</summary>
+    public string? OpenerName { get; private set; }
+
+    /// <summary>`--rotation` 的原始取值（null = 没给，默认 AI）。</summary>
+    public string? RotationName { get; private set; }
+
+    /// <summary>`--runway` 的原始取值（null = 没给，默认 pull）。</summary>
+    public string? RunwayName { get; private set; }
+
+    /// <summary>只用正常场景训练（第二阶段的"把木桩上限再往上推一点"）。</summary>
+    public bool FreeOnly { get; private set; }
+
+    /// <summary>
+    /// `--death-family`：候选 fitness 用 <see cref="EpisodeScenarios.TrainingWithDeaths"/>（shipped 训练族
+    /// + 三条死亡轴，14 场）。选优仍然用固定选择集 `Selection()`，shipped 的 `Training` 不变。
+    /// </summary>
+    public bool DeathFamily { get; private set; }
+
+    /// <summary>
+    /// `death-recovery --bosses=lindwurm,m1s,m2s` 与 `ogcd-loss --bosses=...`：boss 轴 id 列表
+    /// （顺序 = 报告顺序）。null = 各命令自带的默认 boss 表；空表当场抛（空矩阵会静默给出 PASS）。
+    /// </summary>
+    public IReadOnlyList<string>? BossList { get; private set; }
+
+    /// <summary>`death-recovery --death-ms=8000`：死亡窗长度（毫秒）；矩阵里每一格都用它。</summary>
+    public int DeathWindowMs { get; private set; } = DeathRecoveryMatrix.DefaultDeathWindowMs;
+
+    /// <summary>`ogcd-loss --targets=1|2`：这一场用几个目标（默认 1）。2 = 两个对称 focus。</summary>
+    public int OgcdLossTargets { get; private set; } = 1;
+
+    /// <summary>按命令行给的限制参数决定跑哪几个场景；没给限制时按调用方的默认。</summary>
+    public IReadOnlyList<EpisodeScenario> ResolveScenarios(bool allWhenUnspecified)
+    {
+        // 显式 --schedule（非 free）时，**没自带时间轴**的控制场景不再钉自己的时长——
+        // 时长交给时间轴（`DurationFor`）。带窗口的轴否则永远被 Free 场景截在前 150 秒，
+        // "我明明给了十分钟的轴"却一个窗口都没走到。训练路径不走这里（`EpisodeScenarios.Training`
+        // 自带 Schedule+DurationMs），所以默认训练口径一个字不变。
+        if (!LockBurst && !LockDot && BanKeys is null)
+        {
+            var scenarios = allWhenUnspecified ? EpisodeScenarios.Standard : [EpisodeScenario.Free];
+            return _scheduleExplicit ? EpisodeScenarios.RespectScheduleDuration(scenarios) : scenarios;
+        }
+
+        var banned = BanKeys is null
+            ? 0UL
+            : EpisodeScenarios.Mask(BanKeys.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        var name = (LockBurst, LockDot) switch
+        {
+            (true, true) => "burst+dot-locked",
+            (true, false) => "burst-locked",
+            (false, true) => "dot-locked",
+            _ => "banned",
+        };
+        // 受限场景本来就不钉时长（DurationMs=null），显式时间轴自然生效。
+        return [new EpisodeScenario(name, LockBurst, LockDot, banned)];
+    }
+
+    public static CliOptions Parse(string[] args)
+    {
+        var options = new CliOptions();
+        // 命令回显（`death-recovery` / `ogcd-loss` 的报告用）：只记录、不参与解析。
+        options.CommandLine = string.Join(' ', args);
+        foreach (var argument in args)
+        {
+            if (!argument.StartsWith("--", StringComparison.Ordinal))
+                continue;
+            var separator = argument.IndexOf('=');
+            var key = separator < 0 ? argument[2..] : argument[2..separator];
+            var value = separator < 0 ? null : argument[(separator + 1)..];
+            switch (key)
+            {
+                case "generations": options.Generations = CliOptionParsing.ParseInt(key, value); break;
+                case "population": options.Population = CliOptionParsing.ParseInt(key, value); break;
+                case "sigma": options.Sigma = CliOptionParsing.ParseFloat(key, value); break;
+                case "lr": options.Lr = CliOptionParsing.ParseFloat(key, value); break;
+                case "seed": options.Seed = CliOptionParsing.ParseInt(key, value); break;
+                case "threads": options.Threads = CliOptionParsing.ParseInt(key, value); break;
+                case "log-every": options.LogEvery = CliOptionParsing.ParseInt(key, value); break;
+                case "repeats": options.Repeats = CliOptionParsing.ParseInt(key, value); break;
+                case "opener":
+                    var openerName = CliOptionParsing.Require(key, value).Trim().ToLowerInvariant();
+                    options.OpenerName = openerName;
+                    options.Episode = options.Episode with { OpenerPlanKey = CliOptionParsing.ResolveOpener(openerName) };
+                    break;
+                case "rotation":
+                    var rotationName = CliOptionParsing.Require(key, value).Trim().ToLowerInvariant();
+                    options.RotationName = rotationName;
+                    options.Episode = options.Episode with { Rotation = CliOptionParsing.ResolveRotation(rotationName) };
+                    break;
+                case "runway":
+                    var runwayName = CliOptionParsing.Require(key, value).Trim().ToLowerInvariant();
+                    options.RunwayName = runwayName;
+                    options.Episode = options.Episode with
+                    {
+                        PullReady = runwayName switch
+                        {
+                            "pull" => true,
+                            "rolling" => false,
+                            _ => throw new ArgumentException($"Unknown --runway '{runwayName}' (expected pull|rolling)."),
+                        }
+                    };
+                    break;
+                case "episode-ms":
+                    options.Episode = options.Episode with { DurationMs = CliOptionParsing.ParseInt(key, value) };
+                    options._episodeMsExplicit = true;
+                    break;
+                case "schedule":
+                    options.ScheduleName = CliOptionParsing.Require(key, value);
+                    // 显式给了**非 free** 的时间轴：控制场景不再钉 150 秒木桩时长，
+                    // 时长由时间轴定（否则带窗口的轴永远被 `EpisodeScenario.Free` 截在前 150 秒）。
+                    options._scheduleExplicit = options.ScheduleName.Trim().ToLowerInvariant()
+                        is not ("" or "free" or "none");
+                    break;
+                case "step-ms": options.Episode = options.Episode with { StepMs = CliOptionParsing.ParseInt(key, value) }; break;
+                case "evals": options.Episode = options.Episode with { EvaluationsPerStep = CliOptionParsing.ParseInt(key, value) }; break;
+                case "weights": options.WeightsPath = CliOptionParsing.Require(key, value); break;
+                case "proc-script": options.ProcScriptPath = CliOptionParsing.Require(key, value); break;
+                case "fail-below": options.FailBelow = CliOptionParsing.ParseDouble(key, value); break;
+                case "out": options.OutputPath = CliOptionParsing.Require(key, value); break;
+                case "in": options.InputPath = CliOptionParsing.Require(key, value); break;
+                case "axis": options.AxisName = CliOptionParsing.Require(key, value); break;
+                case "windows": options.DotTimingWindows = CliOptionParsing.ParseInt(key, value); break;
+                case "arms": options.DotTimingArms = CliOptionParsing.ParseArms(CliOptionParsing.Require(key, value)); break;
+                case "beam": options.BeamWidth = CliOptionParsing.ParseInt(key, value); break;
+                case "candidates": options.CandidateCount = CliOptionParsing.ParseInt(key, value); break;
+                case "parses": options.ParseLimit = CliOptionParsing.ParseInt(key, value); break;
+                case "export": options.ExportPath = CliOptionParsing.Require(key, value); break;
+                case "lock-burst": options.LockBurst = true; break;
+                case "lock-dot": options.LockDot = true; break;
+                case "ban": options.BanKeys = CliOptionParsing.Require(key, value); break;
+                case "allow-research": options.AllowResearch = true; break;
+                case "no-timeline": options.NoTimeline = true; break;
+                case "suite": options.SuiteName = CliOptionParsing.Require(key, value); break;
+                case "against": options.AgainstPath = CliOptionParsing.Require(key, value); break;
+                case "split": options.SplitName = CliOptionParsing.Require(key, value); break;
+                case "trace-jsonl": options.TraceJsonlPath = CliOptionParsing.Require(key, value); break;
+                case "bootstrap": options.Bootstrap = true; break;
+                case "ruler": options.Ruler = CliOptionParsing.Require(key, value); break;
+                case "sigma-scale": options.SigmaScale = CliOptionParsing.Require(key, value).Trim(); break;
+                case "plans":
+                    // P4 的 plan 层已移入包的 `Experimental/`（A8b-3）：发布包里没有这层，
+                    // 训练器也不再能打开它。
+                    throw new NotSupportedException(
+                        "--plans was moved into the Experimental build configuration in A8b-3.");
+                case "gcd-arbitration":
+                    // W1 的 GCD 仲裁臂随 plan 层一起移入 `Experimental/`（A8b-3）。
+                    throw new NotSupportedException(
+                        "--gcd-arbitration was moved into the Experimental build configuration in A8b-3.");
+                case "dot-pricing":
+                    // W1 的 DoT 定价 A/B 臂已删除（A8b-2）：三条 DoT 恒按倍率快照口径定价。
+                    throw new NotSupportedException(
+                        "--dot-pricing was removed in A8b-2; DoT pricing is always the snapshot basis.");
+                case "lookahead":
+                {
+                    // P3 的前瞻臂已收成单通道（S3）：`beam` 仍接受（大小写不敏感）以便旧脚本不炸，
+                    // 但它不再进 `EpisodeOptions`——发布包的 `BardLookaheadMode` 与 greedy 臂都已删除。
+                    // `greedy` 与其它值一律抛，不静默回落到单通道。
+                    var lookaheadName = CliOptionParsing.Require(key, value).Trim();
+                    if (!string.Equals(lookaheadName, "beam", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new NotSupportedException(
+                            $"已删除：只剩 Model + Beam 一条通道（S3）；--lookahead={lookaheadName} 不再存在。"
+                            + " The greedy lookahead arm was removed in S3.");
+                    }
+
+                    break;
+                }
+                case "beam-depth":
+                    // P4b：束搜索的深度（GCD 槽数）。只在 --lookahead=beam 下有效。
+                    options.Episode = options.Episode with { BeamDepth = CliOptionParsing.ParseInt(key, value) };
+                    break;
+                case "force-window-ms":
+                    // 诊断（P2b-fix3）：把某一轮爆发窗钉死在指定绝对时刻。要 --allow-research。
+                    if (!options.AllowResearch)
+                        throw new ArgumentException("--force-window-ms needs --allow-research.");
+                    options.Episode = options.Episode with { ForceWindowMs = CliOptionParsing.ParseInt(key, value) };
+                    break;
+                case "window-plan":
+                    // P2b：开窗时机。auto（默认）= 由 BardWindowPlanner 算窗口起点；
+                    // off = P3b（到期的爆发开关就交）。只在 --lookahead=beam 下有效。
+                    options.Episode = options.Episode with { WindowPlan = CliOptionParsing.ResolveWindowPlan(CliOptionParsing.Require(key, value)) };
+                    break;
+                case "song-plan":
+                    // B：歌轴。off（默认）= 只在没歌在唱时唱歌（与改造前逐位相同）；
+                    // auto = 放浪神复唱就绪且规划窗落在覆盖范围内时重唱放浪神（可顶掉当前歌）。
+                    // 只在 --lookahead=beam --window-plan=auto 下有效。
+                    options.Episode = options.Episode with { SongPlan = CliOptionParsing.ResolveSongPlan(CliOptionParsing.Require(key, value)) };
+                    break;
+                case "ogcd-hold":
+                    // C 的 oGCD 留已删除：B1b 起选法改成集合枚举，"留一发"由搜索分支回答（方案 §3.4）。
+                    throw new NotSupportedException(
+                        "--ogcd-hold was removed in B1b; oGCD sets are enumerated by the search.");
+                case "ogcd-commit":
+                    // B1c 的 oGCD 周期承诺已删除（S4）：B1d 实测它与关闭时 planned/recovered/replaced/lost
+                    // 逐位相同，是冗余的执行通道——第二发由下一帧的正常选择提交。
+                    throw new NotSupportedException(
+                        $"已删除：S4，承诺是冗余通道；--ogcd-commit={value} 不再存在。"
+                        + " The oGCD commitment channel was removed in S4.");
+                case "terminal-value":
+                    // P4a② 的学习版终端价值 V 已删除（S3b）：实测 −3.01 %（aggregate 28 723.04），
+                    // 比 P2 之前更差，整条臂连同 `fit-terminal-value` 一起移除。
+                    throw new NotSupportedException(
+                        $"已删除 S3b：V 实测 −3.01 %（aggregate 28 723.04）；--terminal-value={value} 不再存在。"
+                        + " The learned terminal value arm was removed in S3b.");
+                case "lambda":
+                    // `fit-terminal-value --lambda=` 随 S3b 一起删除（V 已不存在，没有拟合）。
+                    throw new NotSupportedException(
+                        $"已删除 S3b：V 实测 −3.01 %；--lambda={value} 只服务已删除的 fit-terminal-value。");
+                case "beam-width":
+                    // P4b：束搜索的束宽。只在 --lookahead=beam 下有效。
+                    options.Episode = options.Episode with { BeamWidth = CliOptionParsing.ParseInt(key, value) };
+                    break;
+                case "policy":
+                    // P2 的决策通道已删除（A8b-4）：只剩模型评分器一条通道。
+                    throw new NotSupportedException(
+                        "--policy was removed in A8b-4; the only channel is the model scorer.");
+                case "seeds":
+                {
+                    var range = CliOptionParsing.Require(key, value).Split(':');
+                    if (range.Length != 2 || !int.TryParse(range[0], out var seedFrom) || !int.TryParse(range[1], out var seedTo))
+                        throw new ArgumentException("--seeds must be written as from:to.");
+                    options.SeedFrom = seedFrom;
+                    options.SeedTo = seedTo;
+                    break;
+                }
+                case "free-only": options.FreeOnly = true; break;
+                case "death-family": options.DeathFamily = true; break;
+                // P2.5 死亡矩阵 / P4 ogcd-loss 的 boss 列表；不给时各命令用自己的默认表。
+                case "bosses": options.BossList = CliOptionParsing.ParseBossList(CliOptionParsing.Require(key, value)); break;
+                case "death-ms": options.DeathWindowMs = CliOptionParsing.ParseInt(key, value); break;
+                // P4 ogcd-loss：这一场用几个目标（1 默认；2 = 两个对称 focus）。
+                case "targets": options.OgcdLossTargets = CliOptionParsing.ParseInt(key, value); break;
+                default: throw new ArgumentException($"Unknown option '--{key}'.");
+            }
+        }
+
+        if (options.Population < 2 || options.Population % 2 != 0)
+            throw new ArgumentException("--population must be even and at least 2.");
+        if (options.DotTimingWindows < 1)
+            throw new ArgumentException("--windows must be at least 1.");
+        if (options.BeamWidth < 1)
+            throw new ArgumentException("--beam must be at least 1.");
+        if (options.CandidateCount < 1)
+            throw new ArgumentException("--candidates must be at least 1.");
+        if (options.ParseLimit < 1)
+            throw new ArgumentException("--parses must be at least 1.");
+        if (options.DeathWindowMs <= 0)
+            throw new ArgumentException("--death-ms must be positive.");
+        if (options.OgcdLossTargets is not (1 or 2))
+            throw new ArgumentException("--targets must be 1 or 2.");
+
+        // 时间轴在最后统一解析：`--episode-ms` 没给时按它推一个够用的长度（否则十分钟的战斗
+        // 只跑前 120 秒，"窗口一个都没走到"而读数看着正常）。boss 轴是 `Schedules/*.json`
+        // 数据文件（一个 boss 一份），解析名字之前先注册——加载是幂等的，Parse 被调几次都安全。
+        if (!Directory.Exists(TrainingWorld.SchedulesDirectory))
+            throw new ArgumentException($"Boss schedule directory not found: '{TrainingWorld.SchedulesDirectory}'.");
+        FightSchedules.LoadDirectory(TrainingWorld.SchedulesDirectory);
+        options.Schedule = FightSchedules.Resolve(options.ScheduleName);
+        options.Episode = options.Episode with
+        {
+            DurationMs = options._episodeMsExplicit
+                ? options.Episode.DurationMs
+                : FightSchedules.DurationFor(options.Schedule),
+            Schedule = options.Schedule,
+            FeedTimeline = !options.NoTimeline,
+        };
+        return options;
+    }
+}

@@ -1,0 +1,161 @@
+using AEAssist4.Simulation;
+
+namespace AEAssist4.BardAI.Trainer;
+
+/// <summary>
+/// 一条 FFLogs parse 的**重放**：把归一化后的施法序列交给 <see cref="SequenceRotationHost"/>，
+/// 用生产调度器 + 模拟世界跑满这条 parse 的时长，返回原始威力与提交账。
+///
+/// 这是 objective v2 §6 的口径：指标是 **`TotalPotency`**（不含增伤/暴击/信念，与 ACT 的 potency
+/// 同口径），不是伤害——国服 FFLogs v1 没有 `damage` 事件，伤害读不出来；重放环境的
+/// `TotalDamageDealt` 只给保真度当旁证（`aDPS × 时长` 的对照），不进目标。
+///
+/// **同一个世界**：每条 parse 都从 `TrainingWorld.Create(pullReady: true)` 的跑道开局、把同一条
+/// boss 轴装进世界、时长取 parse 自己的 `durationMs`；除了 "谁做决策" 换成序列重放，其余
+/// （帧发布、窗口、提交、结算）与训练/评测是同一条管线。
+///
+/// 给了 <see cref="SimulatedProcScript"/> 时，脚本在**世界建好之后、推演开始之前**声明进去
+/// （`DeclareProcScript`）：鹰眼/诗心从此是这份脚本，而不是世界的内置节拍——重放的两跑因此可以
+/// 在"同一套运气"下逐位比较。没给（null）= 保持既有行为。
+/// </summary>
+public static class FflogsReplay
+{
+    /// <summary>跑一条 parse 并返回读数。<paramref name="procScript"/> 为 null = 用世界的内置 proc 节拍。</summary>
+    public static Result Run(FflogsReferenceSequence parse, FightSchedule schedule, SimulatedProcScript? procScript = null)
+    {
+        ArgumentNullException.ThrowIfNull(parse);
+        ArgumentNullException.ThrowIfNull(schedule);
+
+        var durationMs = checked((int)Math.Min(int.MaxValue, Math.Max(1L, parse.DurationMs)));
+        // `EpisodeScenario.Free` 钉死 150 秒；重放必须用 parse 自己的时长（用 `with` 覆盖）。
+        var scenario = EpisodeScenario.Free with { DurationMs = durationMs };
+        var options = new EpisodeOptions(DurationMs: durationMs, Schedule: schedule);
+
+        // host 的就绪读数必须来自**本场那个世界**，所以由跑步器把世界交给工厂再构造。
+        // 脚本也在这里落地：工厂拿到的是本场的世界，此刻还没推进过时间（setup 阶段）。
+        SequenceRotationHost? sequence = null;
+        var runner = new BardEpisodeRunner(world =>
+        {
+            world.DeclareProcScript(procScript);
+            sequence = new SequenceRotationHost(parse.Actions, world.IsReady);
+            return sequence;
+        });
+        var episode = runner.Run(options, scenario);
+        if (sequence is null)
+            throw new InvalidOperationException("The replay runner did not build its sequence host.");
+
+        var submittedIds = new uint[episode.Trace.Count];
+        for (var index = 0; index < submittedIds.Length; index++)
+            submittedIds[index] = episode.Trace[index].ActionId;
+
+        return new Result(
+            Rank: parse.Rank,
+            Player: parse.Player,
+            Server: parse.Server,
+            DurationMs: parse.DurationMs,
+            TotalPotency: episode.TotalPotency,
+            TotalDamageDealt: episode.DamageDealt,
+            GcdCount: episode.GcdSubmissions,
+            OgcdCount: episode.OgcdSubmissions,
+            GcdSubmitted: sequence.GcdSubmitted,
+            GcdTotal: sequence.GcdTotal,
+            OgcdSubmitted: sequence.OgcdSubmitted,
+            OgcdTotal: sequence.OgcdTotal,
+            DotUptime: episode.DotUptime,
+            Submitted: sequence.Submitted,
+            Delayed: sequence.Delayed,
+            Dropped: sequence.Dropped,
+            Skipped: sequence.Skipped,
+            TotalActions: sequence.TotalActions,
+            ADps: parse.ADps,
+            RDps: parse.RDps,
+            SubmittedActionIds: submittedIds,
+            Trace: episode.Trace);
+    }
+
+    /// <summary>一组 parse 时长的中位数（AI 臂就在这个时长上跑；偶数取中间两个的平均）。</summary>
+    public static long MedianDurationMs(IReadOnlyList<FflogsReferenceSequence> parses)
+    {
+        ArgumentNullException.ThrowIfNull(parses);
+        if (parses.Count == 0)
+            return 0;
+        var durations = new long[parses.Count];
+        for (var index = 0; index < durations.Length; index++)
+            durations[index] = parses[index].DurationMs;
+        Array.Sort(durations);
+        var middle = durations.Length / 2;
+        return durations.Length % 2 == 1
+            ? durations[middle]
+            : (durations[middle - 1] + durations[middle]) / 2;
+    }
+
+    /// <summary>
+    /// 一条 parse 的重放读数。**提交账与威力分开读**：`Submitted` 是 host 交出去的决策数，
+    /// `GcdCount`/`TotalPotency` 是世界里真的结算出来的量——两者对不上时能看出"交了但被宿主拒了"。
+    /// </summary>
+    /// <param name="Rank">榜名次。</param>
+    /// <param name="Player">玩家名（原文）。</param>
+    /// <param name="Server">服务器名。</param>
+    /// <param name="DurationMs">parse 的战斗时长。</param>
+    /// <param name="TotalPotency">重放得到的总威力（原始口径）。</param>
+    /// <param name="TotalDamageDealt">重放得到的总伤害（只作保真度旁证）。</param>
+    /// <param name="GcdCount">世界里成功结算的 GCD 发数。</param>
+    /// <param name="OgcdCount">世界里成功结算的 oGCD 发数。</param>
+    /// <param name="GcdSubmitted">host 在 GCD 通道交出去的决策数。</param>
+    /// <param name="GcdTotal">记录里可重放的 GCD 条目数（通道提交率的分母）。</param>
+    /// <param name="OgcdSubmitted">host 在 oGCD 通道交出去的决策数。</param>
+    /// <param name="OgcdTotal">记录里可重放的 oGCD 条目数（通道提交率的分母）。</param>
+    /// <param name="DotUptime">两条 DoT 的覆盖率（0..1）。</param>
+    /// <param name="Submitted">host 提交的决策数。</param>
+    /// <param name="Delayed">至少迟到一次的动作数。</param>
+    /// <param name="Dropped">落后超过阈值被丢掉的动作数。</param>
+    /// <param name="Skipped">不可重放（item/unknown/unmapped）的动作数。</param>
+    /// <param name="TotalActions">序列里的动作总数。</param>
+    /// <param name="ADps">原 parse 的 aDPS。</param>
+    /// <param name="RDps">原 parse 的 rDPS。</param>
+    /// <param name="SubmittedActionIds">世界里实际结算的动作 id（按提交顺序）。</param>
+    /// <param name="Trace">
+    /// 世界里实际结算的逐发轨迹（时刻 / 动作 id / 是否 GCD），诊断用。
+    /// **不要拿它当解析侧的时刻**：它是提交成功的发、时刻是世界结算时刻；意图一致率的解析臂
+    /// 已改为直接用记录（`IntentArm.FromRecordedCasts`）。
+    /// </param>
+    public sealed record Result(
+        int Rank,
+        string Player,
+        string Server,
+        long DurationMs,
+        double TotalPotency,
+        double TotalDamageDealt,
+        int GcdCount,
+        int OgcdCount,
+        int GcdSubmitted,
+        int GcdTotal,
+        int OgcdSubmitted,
+        int OgcdTotal,
+        float DotUptime,
+        int Submitted,
+        int Delayed,
+        int Dropped,
+        int Skipped,
+        int TotalActions,
+        double ADps,
+        double RDps,
+        IReadOnlyList<uint> SubmittedActionIds,
+        IReadOnlyList<EpisodeTrace> Trace)
+    {
+        /// <summary>提交率（分母含不可重放的 item/unknown）。</summary>
+        public double SubmissionRate => TotalActions == 0 ? 0d : (double)Submitted / TotalActions;
+
+        /// <summary>GCD 通道提交率。**门只看这一条**：oGCD 的队头阻塞是另一个问题（见 §5）。</summary>
+        public double GcdSubmissionRate => GcdTotal == 0 ? 0d : (double)GcdSubmitted / GcdTotal;
+
+        /// <summary>oGCD 通道提交率（诊断用；不设门）。</summary>
+        public double OgcdSubmissionRate => OgcdTotal == 0 ? 0d : (double)OgcdSubmitted / OgcdTotal;
+
+        /// <summary>`aDPS × 时长`：重放伤害的对照量（含外部团辅与普攻，重放这两个都没有）。</summary>
+        public double ADpsDamage => ADps * DurationMs / 1000d;
+
+        /// <summary>重放伤害 / `aDPS × 时长`；分母为 0 时返回 0。</summary>
+        public double FidelityRatio => ADpsDamage <= 0 ? 0d : TotalDamageDealt / ADpsDamage;
+    }
+}

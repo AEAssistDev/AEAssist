@@ -1,0 +1,117 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using AEAssist4.CombatRoutine.Contracts;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+
+// ACR 包的可回收 AssemblyLoadContext：共享 Contracts，包内依赖优先。
+namespace AEAssist4.CombatRoutine;
+
+// ACR 包的可回收 ALC：共享宿主程序集并优先加载包内依赖。
+public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
+{
+    private static readonly string ContractName = typeof(IRoutinePackage).Assembly.GetName().Name!;
+    // 宿主共享程序集缓存：种子为 Core 自身引用的 Dalamud/Lumina/ImGui/FFXIVClientStructs，
+    // 避免 ACR 先于 Core 触发这些程序集加载时产生跨 ALC 类型身份不一致。
+    private static readonly Dictionary<string, Assembly> HostSharedAssemblies = new(StringComparer.Ordinal);
+    // ACR 可直接引用的宿主共享程序集前缀。命中时复用宿主已加载的同一份程序集，
+    // 保证 typeof(IClientState) 等类型跨 ALC 身份一致；未命中才回落到包目录/默认探测。
+    private static readonly string[] SharedAssemblyPrefixes =
+    [
+        "Dalamud",
+        "Lumina",
+        "FFXIVClientStructs",
+        "InteropGenerator.Runtime",
+        "TerraFX.Interop.Windows",
+    ];
+    private readonly AssemblyDependencyResolver _resolver;
+    private readonly string _packageDirectory;
+
+    static PackageAssemblyLoadContext()
+    {
+        // 测试/宿主编译环境下部分共享程序集可能尚未部署，逐个尝试并忽略无法加载的项。
+        TryAddHostAssembly(() => typeof(IDalamudPluginInterface).Assembly);
+        TryAddHostAssembly(() => typeof(Dalamud.Bindings.ImGui.ImGui).Assembly);
+        TryAddHostAssembly(() => typeof(Lumina.Excel.Sheets.Action).Assembly);
+        TryAddHostAssembly(() => typeof(FFXIVClientStructs.FFXIV.Client.Game.GameMain).Assembly);
+    }
+
+    public PackageAssemblyLoadContext(string entryAssemblyPath, PackageSessionKey sessionKey)
+        : base($"AEAssist4.ACR.{Path.GetFileNameWithoutExtension(entryAssemblyPath)}.{sessionKey.Generation}", true)
+    {
+        _resolver = new AssemblyDependencyResolver(entryAssemblyPath);
+        _packageDirectory = Path.GetDirectoryName(entryAssemblyPath) ?? throw new ArgumentException("The entry assembly path must include a directory.", nameof(entryAssemblyPath));
+    }
+
+    protected override Assembly? Load(AssemblyName assemblyName)
+    {
+        var name = assemblyName.Name;
+        if (string.Equals(name, ContractName, StringComparison.Ordinal))
+            return typeof(IRoutinePackage).Assembly;
+
+        if (name != null && HostSharedAssemblies.TryGetValue(name, out var hostAssembly))
+            return hostAssembly;
+
+        if (IsSharedAssemblyName(name))
+        {
+            var shared = AppDomain.CurrentDomain.GetAssemblies()
+                .FirstOrDefault(assembly => !assembly.IsDynamic && string.Equals(assembly.GetName().Name, name, StringComparison.Ordinal));
+            if (shared != null)
+                return shared;
+        }
+
+        if (IsRuntimeAssemblyName(name))
+            return null;
+
+        var path = _resolver.ResolveAssemblyToPath(assemblyName);
+        if (path == null && name != null)
+        {
+            var sibling = Path.Combine(_packageDirectory, name + ".dll");
+            if (File.Exists(sibling))
+                path = sibling;
+        }
+        if (path != null)
+            return LoadFromAssemblyPath(path);
+        return null;
+    }
+
+    public Assembly? ResolveManagedAssembly(AssemblyName assemblyName) => Load(assemblyName);
+
+    internal static bool IsRuntimeAssemblyName(string? name) =>
+        name is "netstandard" or "mscorlib"
+        || name?.StartsWith("System.", StringComparison.Ordinal) == true
+        || name?.StartsWith("Microsoft.", StringComparison.Ordinal) == true;
+
+    private static bool IsSharedAssemblyName(string? name) =>
+        name != null && SharedAssemblyPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal));
+
+    private static void AddHostAssembly(Assembly assembly)
+    {
+        HostSharedAssemblies.TryAdd(assembly.GetName().Name!, assembly);
+    }
+
+    private static void TryAddHostAssembly(Func<Assembly> assemblyFactory)
+    {
+        try
+        {
+            AddHostAssembly(assemblyFactory());
+        }
+        catch
+        {
+            // 忽略共享程序集暂不可用的环境（如未部署 Lumina/FFXIVClientStructs 的单元测试）。
+        }
+    }
+
+    protected override nint LoadUnmanagedDll(string unmanagedDllName)
+    {
+        var path = _resolver.ResolveUnmanagedDllToPath(unmanagedDllName);
+        if (path == null)
+        {
+            var fileName = Path.HasExtension(unmanagedDllName) ? unmanagedDllName : unmanagedDllName + ".dll";
+            var sibling = Path.Combine(_packageDirectory, fileName);
+            if (File.Exists(sibling))
+                path = sibling;
+        }
+        return path == null ? 0 : LoadUnmanagedDllFromPath(path);
+    }
+}

@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AEAssist4.ImGuiEx</RootNamespace>
+    <!-- 与仓库其余工程一致：只支持 x64（Dalamud dev DLL 只有 x64 一份）。 -->
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ImGui.NET bindings -->
+    <Reference Include="Dalamud.Bindings.ImGui">
+      <HintPath>$(DalamudDevPath)\Dalamud.Bindings.ImGui.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Dalamud core (contains ImRaii, ImGuiHelpers, Windowing, etc.) -->
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- ImPlot bindings (required by ImRaii.PushColor return type) -->
+    <Reference Include="Dalamud.Bindings.ImPlot">
+      <HintPath>$(DalamudDevPath)\Dalamud.Bindings.ImPlot.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 与其他消费工程同一条接法（S17 挂上）：AEAS 诊断在这里同样是编译错误，
+         所以本工程里的字符串字面量一律不许含中文——异常消息也只能写英文。 -->
+    <ProjectReference Include="..\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Card 的高度缓存与 PageHost 的选择状态是 internal 的可测面：没有 ImGui context 时
+         任何 ImGui 调用都是进程级访问违例，能测的只有不碰 ImGui 的那一半，所以这一半必须够得到。 -->
+    <InternalsVisibleTo Include="AEAssist4.CombatRoutine.Tests" />
+  </ItemGroup>
+
+</Project>

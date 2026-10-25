@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 空的 DalamudPackager.targets：覆盖 Dalamud.CN.NET.Sdk 默认的打包行为。
+     默认行为会在 Release 构建后把输出目录打成 latest.zip，本项目不需要这个产物，
+     且游戏运行时日志文件被锁会导致打包失败（IOException）。
+     DalamudPackager.targets 的存在会让 SDK 跳过 DefaultDalamudPackagerRelease target。 -->
+<Project>
+</Project>

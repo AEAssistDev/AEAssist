@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
+  </ItemGroup>
+
+  <!-- 职业事实的唯一源（W9）：包与模拟世界都改读它。链接源码而不是引用工程——Simulation 是纯库，
+       和发布包一样不引入第二个程序集，包里那份 `BardJobFacts` 的类型身份也不受影响。 -->
+  <ItemGroup>
+    <Compile Include="..\..\src\AEAssist.ACR.Shared\BardJobFacts.cs" Link="Shared\BardJobFacts.cs" />
+  </ItemGroup>
+
+  <!-- 只为实现 IGameObject/ICharacter/IBattleChara 一族接口（对象层），不读 Dalamud 的任何实现：
+       这几个类型是"用 Dalamud 的形状问世界"的必要形状，脱离游戏进程也能有内容。
+       与 Core 的引用一样 Private=false——模拟器进程里已经有一份 Dalamud.dll，不要复制第二份。 -->
+  <ItemGroup>
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Dalamud 的接口签名里有 RowRef<T>（Lumina.Excel），假对象要实现那几个成员就绕不开它。 -->
+    <Reference Include="Lumina">
+      <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Lumina.Excel">
+      <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,41 @@
+namespace AEAssist4.CombatRoutine.Contracts;
+
+/// <summary>
+/// 回调期只读帧面。宿主以接口形式传入，避免大 struct 按值拷贝；所有数据都只读，调用方不得修改。
+/// 已发布的帧保证采样连贯：集合为空即确实为空，单值事实的未知用字段级可空表示。
+/// </summary>
+public interface ICombatFrame
+{
+    /// <summary>帧头（采样时刻/会话/generation）。</summary>
+    CombatFrameHeader Header { get; }
+    /// <summary>本地玩家快照。</summary>
+    PlayerSnapshot Player { get; }
+    /// <summary>当前目标快照（ObjectId 可空）。</summary>
+    CurrentTargetSnapshot CurrentTarget { get; }
+    /// <summary>小队成员表；仅在当前 callback 内有效。</summary>
+    ReadOnlyMemory<PartyMemberSnapshot> Party { get; }
+    /// <summary>实体表；仅在当前 callback 内有效。</summary>
+    ReadOnlyMemory<EntitySnapshot> Entities { get; }
+    /// <summary>状态表；仅在当前 callback 内有效。</summary>
+    ReadOnlyMemory<StatusSnapshot> Statuses { get; }
+    /// <summary>职业量谱载荷；null 表示不可读或不受支持。</summary>
+    JobGaugePayload? JobGauge { get; }
+    /// <summary>动作状态表；仅在当前 callback 内有效。</summary>
+    ReadOnlyMemory<ActionStateSnapshot> ActionStates { get; }
+    /// <summary>遭遇状态（逐事实可空）。</summary>
+    EncounterSnapshot Encounter { get; }
+    /// <summary>GCD/插槽执行窗口。</summary>
+    ExecutionWindow ExecutionWindow { get; }
+    /// <summary>事件批（窗口 + Loss + 事件缓冲）。</summary>
+    CombatEventBatch Events { get; }
+    /// <summary>执行历史。</summary>
+    ExecutionHistory ExecutionHistory { get; }
+    /// <summary>优先级请求历史。</summary>
+    PriorityRequestHistory PriorityRequestHistory { get; }
+    /// <summary>目标记忆。</summary>
+    TargetMemorySnapshot TargetMemory { get; }
+    /// <summary>动作状态索引。为空表示这一帧没有索引（手工构造的帧），查询方回退线扫。</summary>
+    ActionStateIndex ActionIndex { get; }
+    /// <summary>状态索引。为空表示这一帧没有索引，查询方回退线扫。</summary>
+    StatusIndex StatusIndex { get; }
+}

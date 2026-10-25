@@ -1,0 +1,106 @@
+# 机制 profile 契约（mechanics v1）
+
+`test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json` 是**研究口径的机读摘要**：
+它说"这份研究对应哪张技能表、依据是什么、还有哪些机制没确认"。
+
+它**不是运行时真相**：技能表仍然是 `SimulatedActionSpecs.BardDefaults`（`test/AEAssist4.Simulation/SimulatedActionSpec.cs:215`），
+世界照表跑；profile 只引用它、记录证据与未确认项，不改任何机制数值。
+
+## 类型与文件
+
+| 路径 | 类型 | 作用 |
+|---|---|---|
+| `test/AEAssist4.Simulation/Profiles/MechanicsProfileManifest.cs` | `MechanicsProfileManifest` | `Load`/`Parse` + 校验 + `RequireDeployable` |
+| `test/AEAssist4.Simulation/Profiles/MechanicsProfileHash.cs` | `MechanicsProfileHash` | 对技能表算规范 SHA-256 |
+| `test/AEAssist4.Simulation/Profiles/ProfileNotCalibratedException.cs` | `ProfileNotCalibratedException` | 不可部署/哈希不匹配的唯一失败类型 |
+| `test/AEAssist4.Simulation/Profiles/MechanicsEvidence.cs` | `MechanicsEvidence` | 一条依据（`probe`/`code`/`external`） |
+| `test/AEAssist4.Simulation/Profiles/MechanicsUnresolved.cs` | `MechanicsUnresolved` | 一条未确认机制 |
+| `test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json` | 数据 | 诗人 7.x 满级研究口径 |
+
+## JSON 字段
+
+| 字段 | 类型 | 约束 |
+|---|---|---|
+| `id` | string | 非空、稳定；报告的 `profileId` 用它 |
+| `title` | string | 可选，仅人读；出现时必须是字符串，内容不参与校验 |
+| `schemaVersion` | int | 必须等于 `MechanicsProfileManifest.CurrentSchemaVersion`（当前 1） |
+| `tableHash` | string | 64 位十六进制，`MechanicsProfileHash.Compute` 的输出 |
+| `deployable` | bool | `true` 时 `unresolved` 必须为空 |
+| `evidence[]` | object[] | 至少一条；每条 `kind` ∈ `probe|code|external`，`reference`、`claim` 非空 |
+| `unresolved[]` | object[] | `deployable=false` 时至少一条；每条 `id` 唯一，`question`/`currentDefault`/`probe` 非空 |
+
+`unresolved.currentDefault` 写**模拟器当前实际在跑什么**（含 `文件:行号`），不写"应该是"。
+`unresolved.probe` 写回答它需要的 `WORLD` 行或实验；确实不可探测的写 `none` 并说明原因
+（例如 `auto-attack-excluded` 是 owner 的取舍）。
+
+## 校验（`Load`/`Parse` 必抛，不返回半份清单）
+
+- JSON 非法、根不是对象、缺字段、类型不对 → `ProfileNotCalibratedException`。
+- `schemaVersion` 不匹配 → 抛；**不做兼容猜测**。
+- `tableHash` 不是 64 位十六进制 → 抛。
+- 没有 `evidence`（字段缺失或空数组）→ 抛。"没有依据的 profile 什么也证明不了"。
+- `deployable=true` 但没有 `kind=probe` 的证据 → 抛。外部资料按定义是假设，不能单独把 profile 抬成可部署。
+- `deployable=true` 但 `unresolved` 非空 → 抛。
+- `deployable=false` 但 `unresolved` 为空 → 抛（必须说清为什么不能部署）。
+- `unresolved` 的 `id` 重复 → 抛。
+
+## tableHash 算法
+
+1. 把技能表按 `ActionId`（同 id 再按 `CanonicalId`）排序——**动作的声明顺序不影响哈希**；
+   一条动作**内部**的列表（前提/状态/量谱效果/消耗）按声明顺序参与，改顺序会改哈希（这是有意的：
+   顺序可能影响结算，宁可让人重算一次）。
+2. 写成固定顺序的 canonical JSON：浮点写 IEEE 位模式（`BitConverter.SingleToInt32Bits` 的 `X8`），
+   整数一律按 `InvariantCulture` 格式化（`sv-SE` 的负号是 U+2212，按当前文化写会让同一张表算出两个哈希），
+   枚举写底层值，可空复唱组写 `-1`。
+3. 覆盖字段：`ActionId`、`CanonicalId`、`Kind`、`RecastMs`、`Charges`、`RangeYalms`、`ResourceCost`、
+   `ReplacementInto`、`CastMs`、`AnimationLockMs`、`RecastGroup`、`Level`、`ReplacementMinLevel`、`Potency`，
+   以及 `Preconditions`、`AppliedStatuses`（含条件/DoT 威力/节拍/挂载方/`RefreshOnly`）、
+   `GaugeEffects`（含条件）、`ConsumedStatuses`。
+4. 对 UTF-8 字节取 SHA-256，输出小写十六进制。
+
+**不覆盖**：世界的实现（`Advance` 顺序、快照时机、伤害公式），以及辅助表
+（`BardGaugeRules`、`BardDamageModifiers`、`BardRateModifiers`、`BardPotencyScalings`、
+`BardLinearPotencyScalings`、`BardHitScalings`）。那些由测试（`SimulatedBardEffectDataTests` 等）
+与真机 probe 负责；profile 的 `unresolved` 是它们的已知缺口清单。哈希只回答"profile 描述的
+这张动作表还是不是代码里这张表"。
+
+改技能表（加/删动作、改复唱/等级/威力/前提/状态/量谱效果）之后必须重算并更新 JSON，
+否则 `MechanicsProfileManifestTests.TheTableHashMatchesTheDeclaredActionTable` 会红。
+
+## 部署门
+
+```csharp
+manifest.RequireDeployable(MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults), allowResearch);
+```
+
+| 情况 | 结果 |
+|---|---|
+| 哈希不匹配 | **抛**，`allowResearch` 也不放行 |
+| `deployable=true` | 放行 |
+| `deployable=false` + `allowResearch=true` | 放行（研究模式） |
+| `deployable=false` + `allowResearch=false` | 抛，消息里列出全部 `unresolved.id` |
+
+训练器（`tools/AEAssist4.BardAI.Trainer`）：
+
+- `TrainingWorld.Configure(options.AllowResearch)` 在 `Program.Main` 启动时调用一次：打印
+  `mechanics profile: <id> deployable=<bool> unresolved=<n> tableHash=<hash>`，再核一遍；
+- `TrainingWorld.Create` 每次建世界都再核（唯一入口，绕不过去）；
+- CLI 开关是 `--allow-research`。当前唯一 profile 是研究口径，所以**每个子命令都要显式带它**；
+- 失败一律走 `ProfileNotCalibratedException`（含读不到文件）：训练器打印一行原因并以**退出码 2** 结束，
+  不打栈。`--help` 在解析参数之前处理，坏参数同样是退出码 2。
+
+## 未确认项怎么消掉
+
+1. 真机 `WORLD` 探针回答（字段表见 `docs/world-probe.md`）。
+2. 按实测改世界/默认值，并补测试钉住新语义。
+3. 改 profile：删掉对应 `unresolved`，补一条 `kind=probe` 的 `evidence`（引用日志/提交），
+   重算 `tableHash`。
+4. `unresolved` 清空后才允许 `deployable=true`；跑 `--ai-run` 与 `--combat-run` 确认基线不变。
+
+**在消掉之前**：不得把未确认项写进测试当"真机语义"，不得据此改默认值。
+
+## 不做什么
+
+- 不引入 Python/PyTorch：这些是纯 C# 值类型 + `System.Text.Json` + `System.Security.Cryptography`。
+- 不替代测试：profile 只记录"已知/未知"，行为仍由测试与世界代码钉住。
+- 不阻止研究：只是要求显式开关，避免"研究口径被当成生产口径"静默发生。

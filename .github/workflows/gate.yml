@@ -1,0 +1,132 @@
+# AEAssist4 发布门禁 CI：构建 → 测试 → benchmark → 分析器测试 → 实验臂构建。
+#
+# 门禁命令的权威清单在 docs/combat-routine-release-baseline.md「发布门禁」；
+# CI 的取舍（哪些命令进了 CI、哪些留在本地）在同一份文档的「CI」一节。
+# 本文件只写读 YAML 的人当场需要知道的东西。
+#
+# runner 前置：装过 XIVLauncherCN、%AppData%\XIVLauncherCN\addon\Hooks\dev\ 里有
+# Dalamud / Lumina / ImGui dev DLL 的 Windows x64 自建 runner（标签 dalamud-dev）。
+# 9 个工程需要那套 DLL；其中 8 个从 Directory.Build.props 的 DalamudDevPath 取
+# （可用 -p:DalamudDevPath=... 覆盖），Loader 另认 DALAMUD_HOME。没有这种 runner 时
+# job 会一直排队，不会变成一条永远红的流水线。
+#
+# 没进 CI 的两条：
+#   * 第 3 条三条模拟器命令：要起 OpenGL 窗口，判定是"stdout/stderr 为空 + 日志里找两行"，
+#     不是自动化 pass/fail 信号。无头等价在 Test 步骤里（SimulatorBardScenarioTests /
+#     BardSmokeCheckTests），它们跑同一份 CombatRunCheck.Verify()。
+#   * 第 5 条 openspec validate：CLI 不是本仓库依赖，runner 上装不到可复现版本。
+#     SpecLanguageTests 覆盖其中最容易退化的一条规则（Purpose 长度与形状）。
+#
+# 本文件尚未在真实 runner 上跑过；第一次跑通后把实测结论抄回发布基线文档的「CI」一节。
+
+name: gate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# 同一个 ref 只留最新一次：门禁关心的是"当前这版代码过不过"。
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+# 门禁只需要读代码。给 GITHUB_TOKEN 最小权限。
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    # 标签 `dalamud-dev`：装过 XIVLauncherCN、dev DLL 就位、Windows x64 的自建 runner。
+    runs-on: [self-hosted, windows, x64, dalamud-dev]
+    # 自建 runner 上一个卡死的 job 会把整台机器占住，给它一个上界。
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 仓库没有 global.json：任何 .NET 10 SDK 都能构建。
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # 依赖只在 csproj 里变。restore-keys 让"某个 csproj 改了"时还能复用上一份。
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      # 前置条件先查一遍：把"runner 没装 Dalamud"变成点名路径的错，
+      # 而不是构建里一句看不懂的 MSB3245/CS0006。
+      - name: Verify Dalamud dev assemblies
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:AppData 'XIVLauncherCN\addon\Hooks\dev'
+          if ($env:DALAMUD_HOME) { $dir = $env:DALAMUD_HOME }
+          if (-not (Test-Path $dir)) {
+            Write-Host "::error::Dalamud dev directory not found: $dir"
+            Write-Host "See the header of .github/workflows/gate.yml for the prerequisite and runner labels."
+            exit 1
+          }
+          $missing = @()
+          foreach ($name in @('Dalamud.dll', 'Lumina.dll', 'Dalamud.Bindings.ImGui.dll')) {
+            if (-not (Test-Path (Join-Path $dir $name))) { $missing += $name }
+          }
+          if ($missing.Count -gt 0) {
+            Write-Host "::error::Dalamud dev directory $dir is missing: $($missing -join ', ')"
+            exit 1
+          }
+          Write-Host "Dalamud dev directory OK: $dir ($((Get-ChildItem -File $dir | Measure-Object).Count) files)"
+
+      # 第 1 条：整体构建。必须在测试之前——ACR 包只由这一步产出，
+      # 而且 Loader 不在测试工程的引用闭包里，只有整体构建才编译它。
+      - name: Build
+        shell: powershell
+        run: dotnet build AEAssist4.sln -c Release
+
+      # 第 2 条：测试。**-p:Platform=x64 不能省**：bin/ 下同时有 bin/Release 与
+      # bin/x64/Release 两份产物，不加这个参数（尤其配 --no-build 时）会静默读到旧 DLL。
+      # 不加 --filter：五张文档/规格网跟着一起跑；DOC_REFERENCE_SOFT=1 把行号软项转硬。
+      - name: Test
+        shell: powershell
+        env:
+          DOC_REFERENCE_SOFT: "1"
+        run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64
+
+      # 第 4 条：性能门禁。任一档 B/frame 超过"相对 +20% 或绝对 +0.05 B/frame"
+      # （两条同时满足才算超）即 exit 1；基线文件缺失也 exit 1。只比分配、不比耗时。
+      - name: Benchmark gate
+        shell: powershell
+        run: dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks
+
+      # 第 6 条：分析器与源生成器的 behavioral 测试。与第 2 条不是同一个工程、
+      # 没有引用关系（net10.0、不引 Dalamud dev DLL），所以 Test 步骤不会带上它。
+      - name: Analyzer tests
+        shell: powershell
+        run: dotnet test test/AEAssist4.Analyzers.Tests -c Release -p:Platform=x64
+
+      # 第 7 条：实验臂构建。`src/AEAssist.ACR.BardAI/Experimental/` 只在
+      # `-c Experimental` 下编译，这一步保证它不腐坏。
+      #
+      # **必须放在最后**：ACR 落点是 Output/ACR/AEAssist.ACR.BardAI/，与 -c 无关；
+      # 先跑 Experimental 会把 Release 包覆盖成实验版，后面的测试与性能门禁就读错产物。
+      - name: Build experimental arms
+        shell: powershell
+        run: dotnet build AEAssist4.sln -c Experimental
+
+      # benchmark 红了也要留下报告——那正是要看它的时刻。
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: artifacts/CombatRoutineBenchmarks
+          if-no-files-found: ignore

@@ -1,0 +1,212 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.CombatRoutine.Ui;
+
+// 声明面（schema）（S14 拆出的三个文件之一）。本文件是 `RotationUiService` 的 `partial`，装的全是
+// `static` 成员：校验、冻结、窗格合成、依赖求值与首次 reconcile 的取值规则。它们没有实例状态、
+// 不碰 ImGui、不碰磁盘，所以是"读声明 → 建会话"这条链上唯一能在无头进程里直接断言的部分。
+// 另两份是 `RotationUiService.cs`（值类型、服务门面、会话构造/生命周期/热键求值）与
+// `RotationUiStore.cs`（五个持久化文件的读写与恢复）。三份都是 `partial`——拆的是文件不是类型。
+public sealed partial class RotationUiService
+{
+    internal static void ValidateDefinition(RotationUi definition, IReadOnlySet<string> commands)
+    {
+        var all = definition.Controls.Concat(definition.Settings).ToArray();
+        if (all.Any(x => string.IsNullOrWhiteSpace(x.Key) || string.IsNullOrWhiteSpace(x.LabelKey)) || all.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != all.Length || all.Any(x => !ValidateComponent(x))) throw new ArgumentException("Invalid authoring UI schema.", nameof(definition));
+        var requests = definition.PriorityRequests.Select(x => x.SourceKey).ToHashSet(StringComparer.Ordinal);
+        // 绑定能指向的目标名：命令（外部触发 ACR 代码）、mutation（声明式偏好）、请求模板（声明式动作）。
+        // 没有 plan——外部名字写不进 plan key，plan 只能由 ACR 自己的代码按 key 请求。
+        var mutations = definition.Mutations.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
+        // 预设也是绑定能指向的目标名：按钮/热键按预设键引用它，派发时逐个应用它引用的 mutation。
+        var presets = definition.Presets.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
+        if (definition.SchemaVersion <= 0 || requests.Count != definition.PriorityRequests.Count || HasDependencyCycle(all) || definition.Settings.Any(x => x.Kind == UiControlKind.Button) || InvalidHotkeys(definition, commands, mutations, requests, presets) || definition.Hotkeys.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != definition.Hotkeys.Count || InvalidButtonBindings(definition, commands, mutations, requests, presets) || InvalidPresets(definition) || InvalidMutations(definition, all) || definition.Mutations.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != definition.Mutations.Count) throw new ArgumentException("Invalid UI binding.", nameof(definition));
+        // 窗格单独校验、单独报错：错误消息里要带上出问题的键（作者要能一次改对），
+        // 而上面那批"形状不对"共用一句话就够了。
+        ValidatePanes(definition);
+    }
+
+    // 浮层窗格的四条校验，全部在 CreateSession 同步抛（和其余的声明校验同一个时机）。
+    // 为什么必须是硬拒绝：声明写错的后果是浮层上少一格、多一个一模一样的按钮、或者一格永远是空的——
+    // 这三种都没有异常、没有日志、也没有任何查声明面的测试会红。
+    private static void ValidatePanes(RotationUi definition)
+    {
+        if (definition.Panes.Count == 0)
+            return;
+
+        var controls = definition.Controls.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
+        var hotkeys = definition.Hotkeys.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
+        var paneKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var pane in definition.Panes)
+        {
+            // 空白 key 也算不唯一的一种：它既进不了布局存档，也当不了 ImGui 窗口 ID。
+            if (string.IsNullOrWhiteSpace(pane.Key))
+                throw new ArgumentException("Overlay pane key is required.", nameof(definition));
+            if (!paneKeys.Add(pane.Key))
+                throw new ArgumentException($"Overlay pane key is declared twice: {pane.Key}", nameof(definition));
+            // 新枚举值忘了在这里加一支时不能静默放行（下面两个分支只覆盖已定义的两个值）。
+            if (!Enum.IsDefined(pane.Kind))
+                throw new ArgumentException($"Overlay pane has an unknown kind: {pane.Key}", nameof(definition));
+
+            var itemKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var itemKey in pane.ItemKeys)
+            {
+                // 同一格里出现两次的键就是两个一样的按钮：点哪个都一样，用户以为其中一个坏了。
+                if (!itemKeys.Add(itemKey))
+                    throw new ArgumentException($"Overlay pane lists the same item twice: {pane.Key} -> {itemKey}", nameof(definition));
+                // 先判"串了列表"再判"键不存在"：一条真热键被写进开关窗，与一个谁都不认识的键，
+                // 是两种不同的作者错误，修法不同（前者换类别，后者补声明），所以不合并成一句。
+                if (pane.Kind == OverlayPaneKind.Controls)
+                {
+                    if (hotkeys.Contains(itemKey))
+                        throw new ArgumentException($"Overlay pane is a controls pane but lists a hotkey: {pane.Key} -> {itemKey}", nameof(definition));
+                    if (!controls.Contains(itemKey))
+                        throw new ArgumentException($"Overlay pane references an unknown control: {pane.Key} -> {itemKey}", nameof(definition));
+                }
+                else
+                {
+                    if (controls.Contains(itemKey))
+                        throw new ArgumentException($"Overlay pane is a hotkeys pane but lists a control: {pane.Key} -> {itemKey}", nameof(definition));
+                    if (!hotkeys.Contains(itemKey))
+                        throw new ArgumentException($"Overlay pane references an unknown hotkey: {pane.Key} -> {itemKey}", nameof(definition));
+                }
+            }
+        }
+    }
+
+    // 合成窗格的固定键。作者声明了窗格就用作者那份；没声明时宿主补两个，所以"没声明窗格的 ACR
+    // 也立刻有浮层可用"（这是迁移策略，不是兼容层）。这两个名字会进布局存档，**不许跟着界面文案改**。
+    internal const string SynthesizedControlsPaneKey = "controls";
+    internal const string SynthesizedHotkeysPaneKey = "hotkeys";
+
+    // 把作者声明落成浮层真正要画的窗格列表。判据就是"空集合即合成"——`Panes` 是具名 init、默认空列表，
+    // 所以"没声明"与"声明了一个空列表"是同一件事，不需要再区分 null。
+    //
+    // 合成放在宿主侧、不放进契约：契约只负责"作者声明的数据长什么样"，"没声明就给他两个窗"是
+    // 宿主的迁移策略，将来换策略（比如按 lane 拆窗）不该动 ABI。
+    // Controls 窗只收 `Toggle`——浮层只渲染"按一下有确定后果"的项：`Button` 的 binding 也可能有用，
+    // 但默认合成的窗是给"什么都没声明的 ACR"用的，收 `Button` 会把它面板上的预设按钮同时搬进浮层；
+    // 值类控件（Select/Slider/Text/Integer/列表）根本不进浮层（spec §6.8①：滑块要么只读像坏的、
+    // 要么做成循环点像猜谜）。Hotkeys 窗收全部——热键本来就是"按一下"。
+    //
+    // 合成窗格的 `TitleKey` 是空串：作者没声明窗格就没有作者的词条可查，而空串的语义正是
+    // "这一格不显示标题文字"（渲染器拿 paneKey 当拖动把手，那是 Task 10 的渲染决策）。
+    // **不在这里把它替换成 paneKey**：替换了就再也分不出"作者写了空串"与"作者写了 paneKey"。
+    internal static IReadOnlyList<OverlayPane> SynthesizePanes(RotationUi ui)
+    {
+        if (ui.Panes.Count > 0)
+            return ui.Panes;
+
+        return Array.AsReadOnly(new[]
+        {
+            new OverlayPane(
+                SynthesizedControlsPaneKey,
+                string.Empty,
+                OverlayPaneKind.Controls,
+                Array.AsReadOnly(ui.Controls.Where(x => x.Kind == UiControlKind.Toggle).Select(x => x.Key).ToArray())),
+            new OverlayPane(
+                SynthesizedHotkeysPaneKey,
+                string.Empty,
+                OverlayPaneKind.Hotkeys,
+                Array.AsReadOnly(ui.Hotkeys.Select(x => x.Key).ToArray())),
+        });
+    }
+    private static bool Resolve(Binding binding, IReadOnlySet<string> commands, IReadOnlySet<string> mutations, IReadOnlySet<string> requests, IReadOnlySet<string> presets)
+        => !string.IsNullOrWhiteSpace(binding.Name) && binding.Kind switch
+        {
+            BindingKind.Command => commands.Contains(binding.Name),
+            BindingKind.Mutation => mutations.Contains(binding.Name),
+            BindingKind.Preset => presets.Contains(binding.Name),
+            BindingKind.PriorityRequest => requests.Contains(binding.Name),
+            // 未知档一律 false：新枚举值忘了在这里加一支，就会在 CreateSession 抛而不是静默放行。
+            _ => false
+        };
+    private static bool InvalidHotkeys(RotationUi definition, IReadOnlySet<string> commands, IReadOnlySet<string> mutations, IReadOnlySet<string> requests, IReadOnlySet<string> presets)
+    {
+        return definition.Hotkeys.Any(x =>
+            string.IsNullOrWhiteSpace(x.Key) || string.IsNullOrWhiteSpace(x.LabelKey)
+            || x.DefaultChord.KeyCode <= 0 || !Enum.IsDefined(x.ConsumePolicy)
+            || x.RepeatDelayMs < 0 || x.RepeatDelayMs > 60_000
+            || x.RepeatIntervalMs < 0 || x.RepeatIntervalMs > 60_000
+            || InvalidIconFile(x.IconFile)
+            || !Resolve(x.Binding, commands, mutations, requests, presets));
+    }
+    // 图标路径只允许 `Resources/` 下的相对路径：绝对路径、URI 与 `..` 都是"作者以为能指向任意文件"，
+    // 而宿主解析时只会在自己的资源目录里拼接。声明阶段就拒绝，比在绘制路径上静默跳过好查得多。
+    private static bool InvalidIconFile(string? iconFile)
+        => !string.IsNullOrEmpty(iconFile)
+            && (Path.IsPathRooted(iconFile)
+                || iconFile.Contains("..", StringComparison.Ordinal)
+                || iconFile.Contains(':'));
+    private static bool InvalidButtonBindings(RotationUi definition, IReadOnlySet<string> commands, IReadOnlySet<string> mutations, IReadOnlySet<string> requests, IReadOnlySet<string> presets)
+    {
+        return definition.Controls.Where(x => x.Kind == UiControlKind.Button)
+            .Any(x => x.Binding is null || !Resolve(x.Binding.Value, commands, mutations, requests, presets));
+    }
+    // 预设引用的是 mutation 键，而 mutation 又指着一个已声明的控件——两跳都必须真的落得上。
+    // 少查一跳的症状是"按下去安静地少改几个设置"，而声明面与界面都不会报错。
+    private static bool InvalidPresets(RotationUi definition)
+    {
+        var mutations = definition.Mutations.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
+        return definition.Presets.Any(preset =>
+            string.IsNullOrWhiteSpace(preset.Key)
+            || preset.MutationKeys.Count == 0
+            || preset.MutationKeys.Any(key => !mutations.Contains(key)))
+            || definition.Presets.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != definition.Presets.Count;
+    }
+    private static bool InvalidMutations(RotationUi definition, UiControl[] all)
+    {
+        return definition.Mutations.Any(x =>
+            string.IsNullOrWhiteSpace(x.Key)
+            || !all.Any(c => c.Key == x.SettingKey && ValidateValue(c, x.Value)));
+    }
+    private static bool ValidateComponent(UiControl definition) => Enum.IsDefined(definition.Kind) && definition.Step >= 0 && (definition.Kind == UiControlKind.Button ? definition.Binding is not null && definition.Options.Count == 0 : ValidateValue(definition, definition.DefaultValue));
+    internal static bool ValidateValue(UiControl d, SettingValue value) => d.Kind switch { UiControlKind.Toggle => value.Kind == SettingValueKind.Bool && d.Options.Count == 0, UiControlKind.Select => value.Kind == SettingValueKind.OptionKey && ValidOptions(d) && d.Options.Any(x => x.Key == value.Text), UiControlKind.Slider => value.Kind == SettingValueKind.FiniteDouble && ValidBounds(d, value.Number), UiControlKind.Integer => value.Kind == SettingValueKind.Int64 && ValidBounds(d, value.Integer), UiControlKind.Text => value.Kind == SettingValueKind.Text && d.Options.Count == 0, UiControlKind.OrderedUniqueList => value.Kind == SettingValueKind.OrderedUniqueList && value.Items is { } items && d.Capacity > 0 && items.Count <= d.Capacity && items.Distinct(StringComparer.Ordinal).Count() == items.Count && items.All(item => d.Options.Any(x => x.Key == item)), UiControlKind.StructuredList => value.Kind == SettingValueKind.CustomOpenerSteps && value.OpenerSteps is { } steps && d.Capacity > 0 && steps.Count <= d.Capacity && steps.Select(x => x.StepKey).Distinct(StringComparer.Ordinal).Count() == steps.Count && steps.All(x => d.Options.Any(o => o.Key == x.ActionKey)), _ => false };
+    private static bool ValidOptions(UiControl d) => d.Options.Count > 0 && d.Options.All(x => !string.IsNullOrWhiteSpace(x.Key) && !string.IsNullOrWhiteSpace(x.LabelKey)) && d.Options.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() == d.Options.Count;
+    private static bool ValidBounds(UiControl d, double value) => d.Options.Count == 0 && double.IsFinite(d.Minimum) && double.IsFinite(d.Maximum) && double.IsFinite(d.Step) && d.Minimum <= d.Maximum && d.Minimum <= value && value <= d.Maximum;
+    private static SettingValueKind ExpectedKind(UiControlKind kind) => kind switch { UiControlKind.Toggle => SettingValueKind.Bool, UiControlKind.Select => SettingValueKind.OptionKey, UiControlKind.Slider => SettingValueKind.FiniteDouble, UiControlKind.Text => SettingValueKind.Text, UiControlKind.Integer => SettingValueKind.Int64, UiControlKind.OrderedUniqueList => SettingValueKind.OrderedUniqueList, UiControlKind.StructuredList => SettingValueKind.CustomOpenerSteps, _ => default };
+    private static RotationUi Freeze(RotationUi value) => new(Array.AsReadOnly(value.Controls.Select(Freeze).ToArray()), Array.AsReadOnly(value.Settings.Select(Freeze).ToArray()), Array.AsReadOnly(value.Hotkeys.Select(Freeze).ToArray()), Array.AsReadOnly(value.Mutations.ToArray()), Array.AsReadOnly(value.PriorityRequests.ToArray()), value.SchemaVersion)
+    {
+        // 具名 init 字段只能在对象初始化器里抄：它不经过主构造器，逐位置/命名实参重建的那一行根本抄不到它。
+        // 漏了的症状是"界面上永远没有预设按钮" / "浮层上没有作者声明的窗格"，而查声明面的测试仍然全绿。
+        Presets = Array.AsReadOnly(value.Presets.ToArray()),
+        // `Panes` 是同一个坑的第四例（前三例：DescriptionKey / SectionKey / Presets）：具名 init，漏抄的形态是
+        // "作者的窗格被整份丢掉、退回宿主合成的两窗"——浮层上仍有窗格，只是没有一格是作者声明的内容，
+        // 比"什么都没有"更难看出来。网是 OverlayPaneContractTests.ADeclaredPaneSurvivesFreeze（删掉这一行它立刻红）。
+        Panes = Array.AsReadOnly(value.Panes.Select(Freeze).ToArray()),
+    };
+    // 窗格本身也要逐字段抄：`ItemKeys` 是集合，不抄就会把作者那份（可变的）列表直接带进会话画的副本里。
+    private static OverlayPane Freeze(OverlayPane x) => new(x.Key, x.TitleKey, x.Kind, Array.AsReadOnly(x.ItemKeys.ToArray()), x.DefaultPerRow);
+
+    // 热键同样逐字段抄：`Conditions` 是集合，不抄就会把作者那份（可变的）列表直接带进会话画的副本里。
+    // `IconFile` 是具名 init 属性，只能写在对象初始化器里（漏抄的症状是"自定义图标永远不出现"，
+    // 而声明面测试仍然全绿——与 `DescriptionKey` / `Panes` 是同一个坑）。
+    private static RotationHotkey Freeze(RotationHotkey x) => new(x.Key, x.LabelKey, x.DefaultChord, x.Binding, x.DefaultEnabled, x.Priority, x.ConsumePolicy, x.RepeatDelayMs, x.RepeatIntervalMs, Array.AsReadOnly(x.Conditions.ToArray()), x.IconId, x.CombatOnly)
+    {
+        IconFile = x.IconFile,
+    };
+
+    private static UiControl Freeze(UiControl x) => new(x.Key, x.LabelKey, x.Kind, x.DefaultValue, Array.AsReadOnly(x.Options.ToArray()), x.Minimum, x.Maximum, x.Step, x.Binding, Array.AsReadOnly(x.Dependencies.ToArray()), x.Capacity)
+    {
+        // 新加的 init 字段必须在这里出现一次：它是会话里 Definition 的唯一来源，
+        // 漏一行界面上就永远看不到，而声明面的测试仍然全绿。
+        DescriptionKey = x.DescriptionKey,
+        SectionKey = x.SectionKey,
+    };
+    private static bool DependenciesMatch(IReadOnlyList<UiDependency> dependencies, IReadOnlyDictionary<string, SettingValue> controls, IReadOnlyDictionary<string, SettingValue> settings) => dependencies.All(x => (controls.TryGetValue(x.SettingKey, out var value) || settings.TryGetValue(x.SettingKey, out value)) && (x.Operator == UiDependencyOperator.Equals) == Equal(value, x.Value));
+    private static bool Equal(SettingValue x, SettingValue y) => x.Kind == y.Kind && x.Bool == y.Bool && x.Text == y.Text && x.Number.Equals(y.Number) && x.Integer == y.Integer && (x.Items ?? []).SequenceEqual(y.Items ?? [], StringComparer.Ordinal) && (x.OpenerSteps ?? []).SequenceEqual(y.OpenerSteps ?? []);
+    private static bool HasDependencyCycle(IReadOnlyList<UiControl> all)
+    {
+        var map = all.ToDictionary(x => x.Key, x => x.Dependencies.Select(d => d.SettingKey).ToArray(), StringComparer.Ordinal);
+        var visiting = new HashSet<string>(StringComparer.Ordinal); var done = new HashSet<string>(StringComparer.Ordinal);
+        bool Visit(string key) { if (done.Contains(key)) return false; if (!visiting.Add(key)) return true; if (!map.TryGetValue(key, out var deps) || deps.Any(d => !map.ContainsKey(d) || Visit(d))) return true; visiting.Remove(key); done.Add(key); return false; }
+        return map.Keys.Any(Visit);
+    }
+
+    // 首次 reconcile 的取值规则：把"磁盘上那份"按声明逐键收敛成会话里的那份值。
+    // 值按 kind 校验不通过就退回控件自己的默认值——`AuthoringMigrationDiagnostic` 判据的
+    // "是否回退默认"就是这个分支。
+    //
+    // 它原来是 `Session` 的私有静态方法（S14 拆分时上移了一层）：这行代码读的是声明面 + 落盘值，
+    // 没有一处碰会话状态，所以归属跟着 schema 走。可见性仍是 `private`，调用点不变。
+    private static Dictionary<string, SettingValue> Reconcile(IReadOnlyList<UiControl> schema, IReadOnlyDictionary<string, StoredValue> stored) => schema.Where(x => x.Kind != UiControlKind.Button).ToDictionary(x => x.Key, x => stored.TryGetValue(x.Key, out var value) && value.TryValue(out var typed) && ValidateValue(x, typed) ? typed : x.DefaultValue, StringComparer.Ordinal);
+}

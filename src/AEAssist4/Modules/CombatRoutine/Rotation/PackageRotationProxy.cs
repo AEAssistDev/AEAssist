@@ -1,0 +1,190 @@
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Log;
+
+namespace AEAssist4.CombatRoutine;
+
+// 生产 delegate-first 回调的宿主侧 rotation 适配器：直接把 Contracts 帧按回调映射分派给 resolver/plan/command/lifecycle/event。
+// 帧本身就是 Contracts 类型，无需任何拷贝转换；回调失败由 PackageInvocationRegistry.Invoke 边界隔离成失败结果，
+// 本类直接返回各自托底值，不向调用方抛异常。
+//
+// **生命周期通知（Enter/Exit）是那条"托底值"规则的例外**：它们把调用结果交回调用方——"作者的 OnEnter
+// 炸了"是宿主必须据以让 selection 失败的事实（spec: combat-routine-rotation-loading:156），
+// 而那条 Warning 还要写出异常类型与原文，一个 bool 表达不了这些。
+//
+// 另一个例外是设置读取出错（SettingAccessException）：那是作者写错了 key 或 reader，静默吞掉会表现为
+// "开关点了没反应"，很难查。这类错误会把本 rotation 标成 Faulted，之后所有回调直接短路，
+// 由 RotationManager 停掉它并提示作者重载。
+//
+// 这条短路有**唯一一个例外**：selection 失败之后那次**补偿 Exit**（`OnExitForFailedSelection`）。
+// 它是唯一一次穿透——理由是那个 Failed selection 的成因往往就是这个 fault 本身，而 spec 要求
+// "Enter fault 使 selection 失败并尝试一次 Exit"（`openspec/specs/combat-routine-rotation-loading/spec.md:156`）。
+// 不穿透的后果是**什么都不留下**：短路按"成功"返回，调用方分不出"没投递"和"投递成功"，
+// 清理被跳过这件事连一行日志都没有（Task 1.4 的 fix round 就是补这个缺口）。
+public sealed class PackageRotationProxy : IRotationCallbackHost
+{
+    private readonly PackageInvocationRegistry _registry;
+    private readonly PackageSessionKey _sessionKey;
+    private readonly PackageCallbackMap _callbacks;
+    private readonly IReadOnlyList<ResolverRegistration> _resolverRegistrations;
+    private readonly RotationFactStore _facts;
+    private bool _faulted;
+    private string? _faultDetail;
+
+    public PackageRotationProxy(PackageInvocationRegistry registry, PackageSessionKey sessionKey, RotationMetadata metadata, PackageCallbackMap callbacks, RotationFactStore facts)
+    {
+        _registry = registry;
+        _sessionKey = sessionKey;
+        Metadata = metadata;
+        _callbacks = callbacks;
+        _resolverRegistrations = metadata.ResolverRegistrations;
+        _facts = facts;
+    }
+
+    public RotationMetadata Metadata { get; }
+    public string Name => Metadata.Name;
+    public string Author => Metadata.Author;
+    public IReadOnlyList<JobId> SupportedJobs => Metadata.SupportedJobs;
+    public int MinLevel => Metadata.MinLevel;
+    public int MaxLevel => Metadata.MaxLevel;
+    public string Kind => Metadata.Kind;
+    public IReadOnlyList<ResolverRegistration> ResolverRegistrations => _resolverRegistrations;
+    public IReadOnlyList<PlanDefinition> Plans => Metadata.Plans;
+    public IReadOnlyList<Command> NamedCommands => Metadata.Commands;
+    public ActionCatalog ActionCatalog => Metadata.ActionCatalog;
+    public IReadOnlyList<ICustomUiTab> CustomUiTabs => Metadata.CustomUiTabs;
+    public IReadOnlyList<RotationFactDeclaration> FactDeclarations => _facts.Declarations;
+    public ITimelineFactSource? FactSource => _facts;
+    public IReadOnlyDictionary<string, SettingValue>? SettingsValues { get; set; }
+    public bool Faulted => Volatile.Read(ref _faulted);
+    public string? FaultDetail => _faultDetail;
+
+    public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
+    {
+        // delegate-first：按 resolverKey 查表找到该声明的 handler cell；未命中或回调失败一律 NoDecision。
+        if (Faulted || !_callbacks.Resolvers.TryGetValue(resolverKey, out var id))
+            return ResolverResult.NoDecision;
+        var context = new ResolverContext(epoch, Invocation(InvocationKind.Resolver, resolverKey), SettingsValues, _facts);
+        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.Resolve, callback => ((ResolverCallback)callback)(frame, context));
+        Observe(result);
+        return result.Succeeded ? result.Value : ResolverResult.NoDecision;
+    }
+
+    public NamedCommandResult InvokeNamedCommand(ICombatFrame frame, string commandName, long epoch)
+    {
+        // 未命中表示无此 command；回调失败保守 Rejected。
+        if (Faulted || !_callbacks.Commands.TryGetValue(commandName, out var id))
+            return NamedCommandResult.Rejected;
+        var context = new NamedCommandContext(epoch, Invocation(InvocationKind.NamedCommand, commandName), SettingsValues, _facts);
+        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.NamedCommand, callback => ((NamedCommandCallback)callback)(frame, context));
+        Observe(result);
+        return result.Succeeded ? result.Value : NamedCommandResult.Rejected;
+    }
+
+    public PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation)
+    {
+        // 未命中或回调失败视为 callback 故障 Abort。
+        if (Faulted || !_callbacks.Plans.TryGetValue(invocation.PlanKey, out var id))
+            return PlanStepResult.Abort(PlanAbortReason.CallbackFault);
+        var context = new PlanContext(epoch, Invocation(InvocationKind.PlanStep, $"{invocation.PlanKey}:{invocation.StepKey}"), invocation.ActivationId, invocation.StepKey, invocation.PreviousOutcome, invocation.RetryCount, SettingsValues, _facts);
+        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.PlanStep, callback => ((PlanStepCallback)callback)(frame, context));
+        Observe(result);
+        return result.Succeeded ? result.Value : PlanStepResult.Abort(PlanAbortReason.CallbackFault);
+    }
+
+    // Invocation 的 key 是诊断身份的一部分，必须与拆分前逐字一致（"Enter"/"Exit"/"update"），
+    // 别改成 nameof(OnEnter) 之类——那会让历史诊断对不上。
+    // 返回结果而不是 `void`：Enter 的 fault 是宿主的一条独立行为（selection 失败 + 补一次 Exit），
+    // 调用方必须拿得到它，否则 `RotationManager` 里那条 catch 又变成死代码。
+    public LifecycleNoticeResult OnEnter() => InvokeNotice(_callbacks.Enter, PackageCallbackKind.Enter, "Enter");
+    public LifecycleNoticeResult OnExit() => InvokeNotice(_callbacks.Exit, PackageCallbackKind.Exit, "Exit");
+    // 补偿 Exit（selection 失败之后那次）穿透 faulted 短路，理由写在 `InvokeNotice` 与
+    // `IRotationCallbackHost.OnExitForFailedSelection` 上；它是这条短路唯一的例外。
+    public LifecycleNoticeResult OnExitForFailedSelection() => InvokeNotice(_callbacks.Exit, PackageCallbackKind.Exit, "Exit", attemptEvenWhenFaulted: true);
+
+    public void OnUpdate(ICombatFrame frame, long epoch)
+    {
+        if (Faulted || _callbacks.Update is not { } updateId) return;
+        var context = new LifecycleContext(epoch, Invocation(InvocationKind.Update, "update"), SettingsValues, _facts);
+        var result = _registry.Invoke<object?>(updateId, _sessionKey, PackageCallbackKind.Update, callback =>
+        {
+            ((LifecycleUpdateCallback)callback)(frame, context);
+            return null;
+        });
+        Observe(result);
+        // 失败已被 registry 边界吞掉；Update 每帧继续尝试，不因异常停用。
+    }
+
+    public void OnExecutionEvent(ExecutionEvent executionEvent, ICombatFrame frame)
+    {
+        if (Faulted || _callbacks.ExecutionEvent is not { } eventId) return;
+        var context = new ExecutionEventContext(executionEvent.AttemptId?.Epoch ?? 0, Invocation(InvocationKind.ExecutionEvent, "execution-event"), SettingsValues, _facts);
+        var result = _registry.Invoke<object?>(eventId, _sessionKey, PackageCallbackKind.ExecutionEvent, callback =>
+        {
+            ((ExecutionEventCallback)callback)(executionEvent, frame, context);
+            return null;
+        });
+        Observe(result);
+    }
+
+    public void Dispose() { }
+
+    // 设置读取出错的处理：把 rotation 标成故障并记一条 Error。只置位一次，避免每帧刷屏。
+    private void Observe<T>(InvocationResult<T> result)
+    {
+        if (result.Reason != PackageResultReason.SettingFault || Interlocked.Exchange(ref _faulted, true))
+            return;
+        // 异常原文与结果一起回来（`InvocationResult.Fault`），不再回头去 `Diagnostics` 里按
+        // `SettingFault:` 前缀捞最近一条——那条路依赖一个字符串前缀，缓冲里挤进别的条目就捞错。
+        _faultDetail = result.Fault is { } fault ? fault.Message : "SettingFault";
+        CoreLogger.Error($"ACR {Metadata.Identity} failed to read a setting; the rotation is disabled until reload. {_faultDetail}");
+    }
+
+    // 通知期没有帧内 epoch，context 的 ExecutionEpoch 固定为 0（与拆分前逐字一致）。
+    private LifecycleNoticeResult InvokeNotice(CallbackId? id, PackageCallbackKind kind, string key, bool attemptEvenWhenFaulted = false)
+    {
+        // 两种短路按"成功"返回，因为这两种情况都没有作者的代码执行、也就不存在"这次通知失败了"：
+        //   - rotation 已被设置读取出错停用（`Faulted`）：后续回调一律短路是**预期行为**，
+        //     把它报成失败会让关闭路径对每个已停用的 rotation 都告警一次；
+        //   - 作者没声明这个时机（cell 为 null）。
+        //
+        // 唯一的例外是**补偿 Exit**（`attemptEvenWhenFaulted`，只由 `OnExitForFailedSelection` 传 true）：
+        // 那种 failure 恰恰是 Enter 自己抛 `SettingAccessException` 置的 `Faulted`，
+        // 于是"短路"会把 spec 要求的那次 Exit 投递整个吃掉，作者看不到任何清理被跳过的痕迹。
+        // 这里只放行**这一次**投递——`_faulted` 不清，rotation 照旧停用到重载为止。
+        if (id is not { } callbackId || (Faulted && !attemptEvenWhenFaulted))
+            return LifecycleNoticeResult.Success;
+        var context = new LifecycleContext(0, Invocation(InvocationKind.Lifecycle, key), SettingsValues, _facts);
+        var result = _registry.Invoke<object?>(callbackId, _sessionKey, kind, callback =>
+        {
+            ((LifecycleNoticeCallback)callback)(context);
+            return null;
+        });
+        Observe(result);
+        return result.Succeeded ? LifecycleNoticeResult.Success : LifecycleNoticeResult.Faulted(DescribeFault(result));
+    }
+
+    // 失败详情："异常类型: 原文"。拿不到异常时（如 lease 被拒——那种情况根本没跑作者代码）退回原因枚举名。
+    private static string DescribeFault<T>(InvocationResult<T> result) =>
+        result.Fault is { } fault ? $"{fault.GetType().Name}: {fault.Message}" : result.Reason.ToString();
+
+    private InvocationIdentity Invocation(InvocationKind kind, string key) => new(Metadata.Identity, kind, key);
+}
+
+/// <summary>
+/// v5 delegate-first 回调映射：每个 resolver key / command name / plan key 各有自己的 registry cell；
+/// 三个生命周期时机各占一个 cell（作者没声明那个时机就是 null），execution-event 仍是单 cell。
+/// 由 RotationManager.RegisterCallbacks 构造，PackageRotationProxy 消费。
+/// </summary>
+public sealed class PackageCallbackMap
+{
+    public required Dictionary<string, CallbackId> Resolvers { get; init; }
+    public required Dictionary<string, CallbackId> Commands { get; init; }
+    public required Dictionary<string, CallbackId> Plans { get; init; }
+    /// <summary>"进入"通知 cell；作者没声明 OnEnter 时为 null。</summary>
+    public CallbackId? Enter { get; init; }
+    /// <summary>"退出"通知 cell；作者没声明 OnExit 时为 null。它是关闭阶段唯一被放行的 cell。</summary>
+    public CallbackId? Exit { get; init; }
+    /// <summary>每帧更新 cell；作者没声明 OnUpdate 时为 null。</summary>
+    public CallbackId? Update { get; init; }
+    public CallbackId? ExecutionEvent { get; init; }
+}

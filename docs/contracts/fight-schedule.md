@@ -1,0 +1,108 @@
+# boss 时间轴文件契约（schema 2）
+
+`test/AEAssist4.Simulation/Schedules/*.json` 是**实战标定的 boss 时间轴**：一个 boss 一份 JSON，
+说"这一场多长、哪几段打不了、目标活多久、哪些单位不能上 DoT、依据是什么、还有什么没确认"。
+
+它**不是运行时真相**：世界照 `FightSchedule` 跑；文件只是把"标定出来的轴"变成随源码走的数据。
+与机制 profile（`docs/contracts/mechanics.md`）同一套做法：严格解析、带证据、测试钉住 shipped 文件。
+
+## 类型与文件
+
+| 路径 | 类型 | 作用 |
+|---|---|---|
+| `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineSchedule.cs` | `TimelineSchedule` | 纯值时间轴：长度、全局窗口、DoT 黑名单、目标表、爆发时段 |
+| `src/AEAssist4/Modules/CombatRoutine/Timeline/TimelineScheduleReader.cs` | `TimelineScheduleReader` | 解析 `schedule` 段（Core 与 Simulation 共用） |
+| `src/AEAssist4.CombatRoutine.Contracts/Timeline/ICombatTimeline.cs` | `ICombatTimeline` | ACR 只读门面：`TimelineSchedule? Current` |
+| `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineService.cs` | `CombatTimelineService` | Core 内当前快照的唯一写入面 |
+| `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineProvider.cs` | `CombatTimelineProvider` | 把内部快照暴露成 ACR 可解析的 `ICombatTimeline` |
+| `test/AEAssist4.Simulation/Schedules/FightScheduleFile.cs` | `FightScheduleFile` | 读整份文档（`id`/evidence/unresolved + `schedule`），构建 `FightSchedule` |
+| `test/AEAssist4.Simulation/FightSchedule.cs` | `FightSchedule` | 世界侧窗口表 + `Timeline` 本体 |
+| `test/AEAssist4.Simulation/FightSchedules.cs` | `FightSchedules` | 注册表：`LoadDirectory` / `Register` / `Resolve` / `TryGetFile` |
+| `tools/AEAssist4.BardAI.Trainer/Fflogs/FflogsV2ScheduleDraft.cs` | `FflogsV2ScheduleDraft` | `fflogs-v2-schedule` 单数据集草稿生成器（v2 damage/cast/deaths；目标表留空并记 unresolved） |
+
+`MechanicsEvidence` / `MechanicsUnresolved`（`test/AEAssist4.Simulation/Profiles/`）继续复用在顶层。
+
+## JSON 字段
+
+| 字段 | 类型 | 约束 |
+|---|---|---|
+| `id` | string | 必填，kebab-case `[a-z0-9]+(-[a-z0-9]+)*`；= 文件名（去 `.json`）= `--schedule=` 的键；撞内置预设名拒绝注册 |
+| `schemaVersion` | int | 必须等于 `2`；**不做兼容猜测**，1/3 都拒 |
+| `title` | string | 可选，仅人读 |
+| `encounter` / `zone` | int | 可选，FFLogs 元数据 |
+| `patch` | string | 可选，标定时的游戏版本 |
+| `schedule.lengthMs` | long | 必填且 >0；战斗总长 |
+| `schedule.segments[]` | object[] | 全局窗口；`startMs ≥ 0`、`endMs > startMs`、`window` 是 `untargetable|invulnerable|action-locked|player-dead` 的 `+` 组合；升序不重叠 |
+| `schedule.dotBlacklist[]` | object[] | 可选；`{ dataId, name? }`，`dataId > 0` 且唯一；这些单位不能被施加 DoT |
+| `schedule.targets[]` | object[] | 可选；目标表。同一时刻最多 2 个 `focus`；`aoe` 可多个 |
+| `schedule.burstWindows[]` | object[] | 可选；`{ startMs, endMs, mode: allowed|forbidden }`；20 秒窗必须整体落在 allowed 内，forbidden 与窗重叠即禁止 |
+| `evidence[]` | object[] | **至少一条**；`kind` ∈ `fflogs|code|probe|external`；v2 日志标定是主证据源 |
+| `unresolved[]` | object[] | 必填可为空；每条 `id` 唯一，`question`/`currentDefault`/`probe` 非空 |
+
+### `targets[]`
+
+| 字段 | 类型 | 约束 |
+|---|---|---|
+| `id` | string | 必填，人读/日志用 |
+| `dataId` | uint | 必填且 >0；绑定 live actor 的稳定键 |
+| `bnpcNameId` | uint? | 可选，辅助绑定 |
+| `name` | string? | 可选，仅人读 |
+| `role` | string | `focus`（需要续 DoT，最多 2 个）或 `aoe`（只做 AoE，不单独上 DoT） |
+| `spawnMs` | long | 必填，≥0 |
+| `despawnMs` | long? | 可选；null = 打到战斗结束 |
+| `targetable` | `[[startMs,endMs], ...]` | 可选；空 = 整个存活期可选中；升序不重叠 |
+
+可选中判定：`effectiveTargetable(t) = 全局没有 untargetable && spawn<=t<despawn && t ∈ targetable`
+（`targetable` 为空时后一项恒真）。`action-locked` 只锁玩家动作，不改变目标的可选中；
+全局 `invulnerable` 独立生效。目标存活期与预计死亡时间用于 DoT 估值；`despawnMs` 是时间轴的预计值，
+策略侧再用 HP/伤害速率外推取较早者。
+
+## 世界侧消费（P0b）
+
+`SimulatedCombatWorld.SetSchedule` 把 `Timeline` 的 `Targets` / `DotBlacklist` / `Segments` 一起装进世界：
+
+- **目标生命周期**按 `Advance` 落地，不靠 setup 调 `SetEntities`：`spawnMs` 出现，`despawnMs` 消失；
+  可选中由 `targetable` 区间与全局 `untargetable` 共同决定。目标消失会移除其全部状态并清空当前目标。
+- **绑定**优先按 `dataId` 找场景已铺的敌对实体（位置/名字/血量沿用），找不到才新建；
+  `WorldTimelineTarget` 只读投影，不是第二份状态。运行期 object id 从 `0x40000000` 起。
+- **每目标 DoT** 本来就在 `_statuses` 里按 `(targetObjectId, statusId)` 存；DoT 快照同在
+  `StatusRuntime`。切走旧目标不会移除它的状态，所以旧 DoT 继续跳；目标消失时这些状态才一起删除。
+- **DoT 黑名单**按 live 实体的 `dataId` 在 `TryUseAction` 改状态之前拒绝（`TargetResolutionFailed`），
+  不是先扣复唱再静默跳过。自身 buff 与纯 debuff 不受影响。
+- 同一时刻最多 2 个**可选中** `focus`；`TimelineScheduleReader` 与世界的 `SetSchedule` 各校验一次
+  （后者兜住代码直接构造的 `TimelineSchedule`）。两个 focus 对称，世界不建主/副切换规则。
+- 目标消失与玩家死亡是两条独立路径：`PlayerDead` 只清玩家状态/量谱、不动目标；目标消失只清该目标
+  的状态、不动玩家。时间轴的 `Invulnerable` 仍然只是“伤害不成立”，不改可选中。
+
+## ACR 消费（P1/P2）
+
+`CombatRoutineService` 在每帧解析/拒绝/换轴后，把 `_activeTimeline.Schedule` 写进 `CombatTimelineService`
+（同一份不可变对象）；ACR 经 `ICombatTimeline.Current` 读到它。`BardAiRotationEntry` 在 `Create` 与两条
+resolver 里检查引用变化，变了才重建 `BardTimeline`（换轴下一帧生效，不重建 rotation），没有轴时打一条日志并
+保持 `Empty`。
+
+`BardTimeline` 映射**窗口 + `FightEndMs` + 目标表 + DoT 黑名单**。`BardObservation` 把目标表的
+`dataId` 绑定到帧上的 live actor，读该目标的 DoT/HP/可选中，并用 `TargetLifeEstimator` 估计剩余寿命；
+DoT 黑名单是硬 mask（三条 DoT 不进候选，世界侧同样拒绝）。两个 `focus` 对称，另一个焦点的 DoT 由策略用
+显式 ObjectId 维护；超过两个可攻击目标只做 AoE 命中。运行期细节见 [`docs/ai-acr/README.md`](../ai-acr/README.md)。
+
+## 校验与注册语义
+
+- 任何格式问题当场抛 `InvalidDataException`（含 `origin`），**不返回半份文件**。
+- `Parse` 只接受 schema 2；`schedule` 必填；未知字段拒绝；段/目标区间/黑名单/爆发时段越界当场拒。
+- `FightSchedules.LoadDirectory(path)`：扫 `*.json`（文件名 ordinal 序），逐份 `Load` + `Register`。
+- `Register` 幂等：同 id 且总长/窗口/目标/黑名单/爆发时段逐位相同 → no-op；不同内容 → 抛。
+- `Resolve`：内置名 → 文件 id（小写化后查注册表）→ 抛；`TryGetFile` 只查文件注册表，内置名返回 null。
+- Simulation 是纯库，不认识仓库布局；目录路径由训练器/模拟器宿主拼。
+
+## 旧格式
+
+`schemaVersion 1`（扁平 `lengthMs` + `segments`）与外部 timeline schema 3 都已删除：文件改写为 schema 2，
+解析器不保留双读/迁移分支。旧文件遇到本构建会明确报 `unsupported schemaVersion`。
+
+## 测试
+
+- `test/AEAssist4.CombatRoutine.Tests/Bard/FightScheduleFileTests.cs` — 解析矩阵、注册表语义、shipped 目录一致性。
+- `test/AEAssist4.CombatRoutine.Tests/Bard/ScheduleCliTests.cs` — `--schedule=` 的 CLI 链。
+- `test/AEAssist4.CombatRoutine.Tests/SimulatedCombatWorldTests.cs` — lindwurm 标定数值的世界侧钉住。
+- `test/AEAssist4.CombatRoutine.Tests/SimulatedCombatWorldTimelineTests.cs` — 目标出现/消失、逐目标可选中、两个 focus 各带 DoT、DoT 黑名单、`dataId` 绑定。

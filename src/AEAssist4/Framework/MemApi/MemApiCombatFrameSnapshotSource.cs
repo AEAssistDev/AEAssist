@@ -1,0 +1,470 @@
+using System.Diagnostics;
+using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Log;
+using AEAssist4.Framework.Services;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Plugin.Services;
+
+namespace AEAssist4.Framework.MemApi;
+
+// 战斗帧快照源适配器（把 MemApi 数据组装为 CombatFrame 的原始采样面）。
+[Service(typeof(ICombatFrameSnapshotSource))]
+internal sealed class MemApiCombatFrameSnapshotSource(
+    IClientState clientState,
+    IObjectTable objectTable,
+    IPartyList partyList,
+    ITargetManager targetManager,
+    ICondition condition,
+    IMemApiJobGauge jobGauges,
+    IMemApiCountdown countdown,
+    IMemApiDuty duty,
+    IMemApiAction actions,
+    IMemApiCombat combat,
+    IMemApiTarget target,
+    IPotionItemResolver potions,
+    IClock clock) : ICombatFrameSnapshotSource
+{
+    private bool _wasLoggedIn;
+    private ulong _runtimeSessionId;
+
+    // 帧时间轴的唯一来源。用插件级单调时钟而不是自开机的 Stopwatch：日志与诊断里的 SampledAtMs
+    // 因此是"插件启动后多少毫秒"，不是让人没法读的九位数。
+    public long MonotonicTimeMs => clock.ElapsedMs;
+
+    public CombatFrameHeader ReadHeader(long sampledAtMs)
+    {
+        if (clientState.IsLoggedIn != _wasLoggedIn)
+        {
+            _wasLoggedIn = clientState.IsLoggedIn;
+            _runtimeSessionId++;
+        }
+
+        return new CombatFrameHeader(sampledAtMs, clientState.TerritoryType, _runtimeSessionId);
+    }
+
+    // `combat.IsMoving()` 报的是 `bool?`：读不到时是 `null`（未知），不会被压成 `false`。
+    // `false` 在别处意味着"可以放技能"，而 `PlayerSnapshot.IsMoving` 那个可空位本来就是为"未知"留的，
+    // 所以这里直接把未知传下去，不再在中间塌成乐观值（`MemApiInterface/AGENTS.md` 约定 6/7）。
+    public PlayerSnapshot? ReadPlayer()
+    {
+        var player = objectTable.LocalPlayer;
+        return player == null
+            ? null
+            : new PlayerSnapshot(player.EntityId, ToJobId(player.ClassJob.RowId), player.Level, player.Position, player.Rotation,
+                player.CurrentHp, player.MaxHp, player.CurrentMp, player.MaxMp, combat.IsMoving(), player.IsCasting,
+                player.IsCasting ? player.CastActionId : null, CastRemainingMs(player),
+                player.CurrentHp == 0, condition[ConditionFlag.InCombat], player.TargetObject?.EntityId)
+            {
+                Role = ToJobRole(player.ClassJob.Value.Role),
+                HitboxRadiusYalms = player.HitboxRadius
+            };
+    }
+
+    public bool TryReadCurrentTarget(out CurrentTargetSnapshot target)
+    {
+        if (!clientState.IsLoggedIn || objectTable.LocalPlayer == null) { target = default; return false; }
+        target = new CurrentTargetSnapshot(targetManager.Target?.EntityId);
+        return true;
+    }
+
+    public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count)
+    {
+        count = 0;
+        foreach (var gameObject in objectTable)
+        {
+            if (gameObject == null)
+                continue;
+            if (count < destination.Length)
+                destination[count] = ToSnapshot(gameObject);
+            count++;
+        }
+
+        return true;
+    }
+
+    public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count)
+    {
+        count = 0;
+        for (var index = 0; index < partyList.Length; index++)
+        {
+            var member = partyList[index];
+            if (member == null || member.EntityId == 0)
+                continue;
+            if (count < destination.Length)
+            {
+                var character = objectTable.SearchById(member.EntityId) as ICharacter;
+                // 读条事实在 IBattleChara 上，位置/朝向/hitbox/职业在 ICharacter 上，两边都从同一个对象读。
+                var battleChara = character as IBattleChara;
+                destination[count] = new PartyMemberSnapshot((byte)(index + 1), member.EntityId,
+                    character == null ? null : ToJobId(character.ClassJob.RowId),
+                    character?.Level, character?.CurrentHp, character?.MaxHp, character?.CurrentMp, character?.MaxMp, character?.CurrentHp == 0)
+                {
+                    // 角色/位置/朝向/hitbox/读条都是同一批属性读——作者不必拿 ObjectId 回实体表反查。
+                    Role = ToJobRole(character?.ClassJob.Value.Role),
+                    PositionYalms = character?.Position,
+                    FacingRadians = character?.Rotation,
+                    HitboxRadiusYalms = character?.HitboxRadius,
+                    IsCasting = battleChara?.IsCasting,
+                    CastActionId = battleChara is { IsCasting: true } ? battleChara.CastActionId : null,
+                    CastRemainingMs = CastRemainingMs(battleChara),
+                    IsTargetable = character?.IsTargetable
+                };
+            }
+            count++;
+        }
+
+        // 单人时以玩家自身作为 1 号小队成员兜底，保证 PartySlot 目标可用（所以槽位是从 1 数起的）。
+        if (count == 0 && objectTable.LocalPlayer is { } player)
+        {
+            if (!destination.IsEmpty)
+                destination[0] = new PartyMemberSnapshot(1, player.EntityId, ToJobId(player.ClassJob.RowId), player.Level,
+                    player.CurrentHp, player.MaxHp, player.CurrentMp, player.MaxMp, player.CurrentHp == 0)
+                {
+                    Role = ToJobRole(player.ClassJob.Value.Role),
+                    PositionYalms = player.Position,
+                    FacingRadians = player.Rotation,
+                    HitboxRadiusYalms = player.HitboxRadius,
+                    IsCasting = player.IsCasting,
+                    CastActionId = player is { IsCasting: true } ? player.CastActionId : null,
+                    CastRemainingMs = CastRemainingMs(player),
+                    IsTargetable = player.IsTargetable
+                };
+            count = 1;
+        }
+
+        return true;
+    }
+
+    public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count)
+    {
+        count = 0;
+        foreach (var gameObject in objectTable)
+        {
+            if (gameObject is not IBattleChara character) continue;
+            foreach (var status in character.StatusList)
+            {
+                if (status.StatusId == 0) continue;
+                if (count < destination.Length)
+                {
+                    // 可驱散是游戏 Status 表的属性，同一 StatusId 的表值不会变，按 id 记一份：
+                    // 不记就等于每帧对每条状态查一次表（状态表容量是 512）。读不到表值时报 null。
+                    bool? canDispel = null;
+                    if (status.GameData.IsValid)
+                    {
+                        if (!_dispellableByStatus.TryGetValue(status.StatusId, out var known))
+                        {
+                            known = status.GameData.Value.CanDispel;
+                            _dispellableByStatus[status.StatusId] = known;
+                        }
+                        canDispel = known;
+                    }
+                    destination[count] = new StatusSnapshot(character.EntityId, status.StatusId,
+                        status.SourceId == 0 ? null : status.SourceId, Math.Max(0, (long)(Math.Abs(status.RemainingTime) * 1000)),
+                        (byte)Math.Min(status.Param, byte.MaxValue))
+                    {
+                        CanDispel = canDispel
+                    };
+                }
+                count++;
+            }
+        }
+        return true;
+    }
+
+    // 本来源在事件批里的固定序号位。序号本身由游戏维护，这里只标记"这批事件来自玩家动作序号"。
+    private const ushort ActionSequenceEventOrdinal = 1;
+
+    // 已观测到、但还没被投递出去的动作事件。
+    private CombatEvent? _pendingAction;
+
+    // "序号推进了但反查不出动作"的累计次数与它的限流门控。计数器是给人读的：`total` 直接进警告行。
+    private long _identityMissCount;
+    private LogChangeGate _identityMissGate;
+
+    // 同一类少报每 3 秒最多留一行（后面压掉多少条写在 `suppressed` 里）。
+    private const int IdentityMissLogPeriodMs = 3_000;
+
+    // 玩家动作事件来源：游戏的动作序号推进即"这个窗口里确实用掉了一个动作"。
+    // 序号是游戏自己维护的真实观测，不是宿主合成出来的——所以这里可以报 Complete/空批，
+    // 而不是像没有来源时那样报 Unavailable。
+    public int CopyEvents(long windowStartMs, long windowEndMs, Span<CombatEvent> destination, out EventLoss loss)
+    {
+        var read = actions.ReadActionSequence();
+        if (!read.Available)
+        {
+            loss = new(EventLossKind.Unavailable, "ActionManagerUnavailable");
+            return 0;
+        }
+
+        // 序号推进了但认不出是哪个动作：确认通道按动作 id 匹配，报一个 id 为 0 的事件没有意义，
+        // 所以不产出。这是少报不是错报——但**少报不是免费的**：对方那一发会挂满 3000ms 超时，
+        // 期间 GCD lane / oGCD lane 都被在途预留关着（真机上就是 3.00s / 3.68s 的 GCD 间隔）。
+        // 它以前完全静默：2026-10-17 那次真机日志里 10 条超时警告、0 条外部事件，
+        // 只能靠人肉对复唱组才分清"游戏没执行"与"执行了但认不出"。所以这里必须留痕。
+        //
+        // `reason=NoGroupChanged` 是这条判据的定义（整表比对下来没有任何一个组动过），**不是**"丢了一次确认"
+        // 的同义词。它有两种成因，读的时候要分开：
+        //   ① 这次推进是我们自己提交的那一发，但我们没能认出它 —— 那一发会在 3 秒后变成一条
+        //      `Combat action attempt TimedOut`（2026-10-17 的三次 burst-shot 就是这一档；根因是基线换 generation 的时机，
+        //      已修，见 `RecastGroupBaseline`）；
+        //   ② 这次推进根本不对应我们提交的任何动作。真机证据：ACR 整段停摆（零提交）的 37 秒里仍然观测到过
+        //      序号推进。这一类没有 attempt 在等它，所以是无害的如实少报。
+        // 判据：紧跟着一条 `submit ok`（几十毫秒内）的 miss 属于①，离提交很远或发生在停摆期间的属于②。
+        if (read.Advanced && read.ActionId == 0)
+        {
+            _identityMissCount++;
+            if (_identityMissGate.ShouldLog(0, clock.ElapsedMs, IdentityMissLogPeriodMs, out var suppressed))
+                CoreLogger.Warning($"Action identity miss: sequence={read.Sequence} total={_identityMissCount} suppressed={suppressed} reason=NoGroupChanged");
+        }
+
+        if (read.Advanced && read.ActionId != 0 && objectTable.LocalPlayer is { } player)
+            _pendingAction = new CombatEvent(CombatEventKind.RequestAccepted, player.EntityId, read.ActionId,
+                windowEndMs, ActionSequenceEventOrdinal, read.Sequence);
+
+        loss = new(EventLossKind.Complete, null);
+        if (_pendingAction is not { } pending || destination.IsEmpty)
+            return 0;
+
+        // 重发同一条（序号相同）是安全的：ledger 按 (SourceOrdinal, SourceSequence) 去重，
+        // 而且跳帧那一轮没有推进边界，不会误认成新的动作。
+        destination[0] = pending;
+        return 1;
+    }
+
+    // 帧确实发布出去才清：CopyEvents 在本帧被判定跳帧之前就会跑，若那时就消费掉，
+    // 一次来源抖动就永久丢掉一次动作确认。
+    public void OnPublished() => _pendingAction = null;
+
+    // 按当前职业装一份量谱载荷；分发与映射在 JobGaugeMapping（纯函数，能拿假来源测）。
+    // 没有量谱分区的职业与读取失败都返回 false——帧照发，只是量谱缺失。
+    public bool TryReadGauge(out JobGaugePayload gauge)
+    {
+        gauge = default;
+        if (objectTable.LocalPlayer is not { } player) return false;
+        if (ToJobId(player.ClassJob.RowId) is not { } job) return false;
+        return JobGaugeMapping.TryBuild(job, jobGauges, out gauge);
+    }
+
+    public bool TryReadEncounter(out EncounterSnapshot encounter)
+    {
+        if (!clientState.IsLoggedIn) { encounter = default; return false; }
+        long? countdownMs = null;
+        if (countdown.IsActive())
+        {
+            var remaining = countdown.TimeRemaining();
+            if (float.IsFinite(remaining) && remaining >= 0) countdownMs = (long)(remaining * 1000);
+        }
+        var info = duty.DutyInfo();
+        var inCombat = condition[ConditionFlag.InCombat];
+        // 等级同步：拿副本的同步等级跟玩家等级比。读不到同步等级或读不到玩家等级都报 null（不猜）。
+        // 已知不覆盖不走 ContentFinderCondition 的同步源（FATE、深层迷宫之类）。
+        var syncLevel = duty.LevelSyncLevel();
+        var playerLevel = objectTable.LocalPlayer?.Level;
+        var isLevelSynced = syncLevel is { } sync && playerLevel is { } level ? level > sync : (bool?)null;
+        encounter = new EncounterSnapshot(inCombat, CombatElapsedMs(inCombat), countdownMs, clientState.TerritoryType,
+            info?.RowId, duty.IsOver() ? DutyState.Complete : duty.IsBoundByDuty() ? DutyState.InProgress : DutyState.None,
+            duty.GetWeatherId(), duty.IsPvP(), duty.IsHighEndDuty(), isLevelSynced, isLevelSynced == true ? syncLevel : null)
+        {
+            InBossBattle = duty.InBossBattle(),
+            InMission = duty.InMission(),
+            InDeepDungeon = duty.InDeepDungeon(),
+            // 宿主自己就用它 gate 整条执行链；作者拿到它才能解释"这帧为什么什么都没发生"。
+            IsBetweenAreas = condition[ConditionFlag.BetweenAreas]
+        };
+        return true;
+    }
+
+    private long? _combatStartedAtMs;
+
+    // 战斗已持续：进入战斗的那一刻记一笔（宿主视角），离开战斗清掉。
+    // 以前这里是恒 null，代价是 PlanActivationPolicy.CombatStart 那条起手路径在生产上永不触发、
+    // 时间轴的 CombatElapsedMs 条件永远读到 Unknown。
+    private long? CombatElapsedMs(bool inCombat)
+    {
+        if (!inCombat) { _combatStartedAtMs = null; return null; }
+        _combatStartedAtMs ??= MonotonicTimeMs;
+        return Math.Max(0, MonotonicTimeMs - _combatStartedAtMs.Value);
+    }
+
+    // StatusId → 可驱散。表值随 id 固定，缓存只在遇到新 id 时插入，稳态零分配。
+    private readonly Dictionary<uint, bool> _dispellableByStatus = new();
+
+    public bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries, Span<ActionStateSnapshot> destination, out int count)
+    {
+        count = 0;
+        if (!clientState.IsLoggedIn || objectTable.LocalPlayer == null || entries.Length > destination.Length) return false;
+        foreach (var entry in entries)
+        {
+            // 物品/药水（Kind 2/3）：动作表查不到它们，但它们有两个真事实——背包持有与道具复唱。
+            // 两者都发出来，作者侧才能问"药水能不能喝"，宿主也才能在提交前分岔。
+            if (entry.Kind is 2 or 3)
+            {
+                // 药水条目声明的 CanonicalId 为 0 时，具体物品由宿主按玩家职业与用户配置解析
+                // （作者只声明"我要吃爆发药"，不知道也不该知道是哪瓶）。每帧解析而不是加载期就算好，
+                // 用户在设置里换药立刻生效。解析不出就是 0 —— 下面的 ResolvedId 报 null，
+                // 作者侧 ActionReady 自然为 false，失败结果是"不吃药"而不是"吃错药"。
+                var itemId = entry.CanonicalId;
+                if (itemId == 0 && objectTable.LocalPlayer is { } owner)
+                    itemId = potions.ResolveForJob(ToJobId(owner.ClassJob.RowId)) ?? 0u;
+                var item = actions.ReadItemState(itemId);
+                destination[count++] = new ActionStateSnapshot(
+                    ActionKey: entry.Key,
+                    Availability: Availability.Available,
+                    CanonicalId: entry.CanonicalId,
+                    ResolvedId: itemId == 0 ? null : itemId,
+                    IsUnlocked: item.Owned,
+                    IsUsable: item.RecastRemainingMs <= 0,
+                    CooldownDurationMs: (long)item.RecastTotalMs,
+                    CooldownRemainingMs: (long)item.RecastRemainingMs,
+                    CurrentCharges: null,
+                    MaximumCharges: null,
+                    NextChargeRemainingMs: null,
+                    CastTimeMs: null,
+                    AnimationLockMs: null,
+                    RecastGroup: null,
+                    RangeYalms: null,
+                    TargetCompatibility: (ActionTargetCompatibility)entry.TargetCompatibility);
+                continue;
+            }
+            // 虚拟动作（Kind 4）没有对应的游戏实体，条目保留键与规范 id，其余事实全部为空。
+            if (entry.Kind == 4)
+            {
+                destination[count++] = new ActionStateSnapshot(entry.Key, Availability.Unavailable, entry.CanonicalId, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                continue;
+            }
+            var resolved = entry.RequiresReplacementResolution ? actions.CheckActionChange(entry.CanonicalId) : entry.CanonicalId;
+            // 三个冷却事实各答一个问题，不要互相顶替：
+            //   总时长 = 按一次要等多久（多充能技能是单层时长）
+            //   剩余   = 还要多久才能按（手里有层时是 0）
+            //   下一层 = 再攒一层要多久（满层时是 0）
+            var duration = actions.GetRecastTime(resolved).TotalMilliseconds;
+            var remaining = actions.GetCooldownMs(resolved);
+            var nextCharge = actions.GetNextChargeMs(resolved);
+            var maximum = actions.MaxCharges(resolved);
+            var current = actions.CurrentCharges(resolved);
+            destination[count++] = new ActionStateSnapshot(entry.Key, Availability.Available, entry.CanonicalId, resolved,
+                actions.IsUnlocked(resolved), actions.IsReady(resolved), (long)Math.Max(0, duration), (long)Math.Max(0, remaining),
+                (byte)Math.Clamp(current, 0u, byte.MaxValue), (byte)Math.Clamp(maximum, 0, byte.MaxValue),
+                (long)Math.Max(0, nextCharge), actions.GetCastTimeMs(resolved), (long)Math.Max(0, actions.AnimationLock), actions.RecastGroup(resolved),
+                actions.GetActionRange(resolved), (ActionTargetCompatibility)entry.TargetCompatibility,
+                IsOffCooldown: actions.IsActionOffCooldown(resolved), IsResourceSufficient: actions.IsResourceSufficient(resolved));
+        }
+        return true;
+    }
+
+    private bool _userTargetInitialized;
+    private ulong _lastUserTargetId;
+
+    // 只在玩家**换了**目标时上报一次。每帧都上报"当前目标"就成了当前目标轮询——
+    // 宿主为某个动作临时切的目标会被记成"玩家选过的"，之后 LastSelected* 会解析到一个
+    // 玩家从没点过的单位。目标记忆要的是"人点过谁"，不是"现在指着谁"。
+    public bool TryReadUserTargetObservation(out UserTargetObservation observation)
+    {
+        observation = default;
+        if (!clientState.IsLoggedIn || objectTable.LocalPlayer is null)
+            return false;
+
+        var target = targetManager.Target;
+        var objectId = target?.EntityId ?? 0;
+        // 首次观测只播种不上报：插件刚加载（或刚切区域重建来源）时已经选着的目标，
+        // 不是"玩家刚刚选中"。与 MemApiAction.ReadActionSequence 的播种语义一致。
+        if (!_userTargetInitialized)
+        {
+            _userTargetInitialized = true;
+            _lastUserTargetId = objectId;
+            return false;
+        }
+
+        if (objectId == _lastUserTargetId)
+            return false;
+        _lastUserTargetId = objectId;
+        if (target is null)
+            return false;
+
+        observation = new UserTargetObservation(
+            TargetObservationOrigin.User,
+            objectId,
+            GetCategory(target),
+            MonotonicTimeMs);
+        return true;
+    }
+
+    private EntitySnapshot ToSnapshot(IGameObject gameObject)
+    {
+        var battleChara = gameObject as IBattleChara;
+        var category = GetCategory(gameObject);
+        return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
+            gameObject.Position, gameObject.HitboxRadius, gameObject.Rotation,
+            IsMoving: null, IsCasting: battleChara?.IsCasting, CastActionId: battleChara is { IsCasting: true } ? battleChara.CastActionId : null,
+            // 读条剩余是打断判断的唯一依据（旧版 TargetHelper 就是用它算打断窗口）。
+            CastRemainingMs: CastRemainingMs(battleChara),
+            IsTargetable: gameObject.IsTargetable, IsHostile: category == CombatEntityCategory.Hostile,
+            IsDead: battleChara is { CurrentHp: 0 }, InCombat: null,
+            CurrentHp: battleChara?.CurrentHp, MaxHp: battleChara?.MaxHp, CurrentMp: battleChara?.CurrentMp, MaxMp: battleChara?.MaxMp,
+            CurrentTargetObjectId: gameObject.TargetObject?.EntityId,
+            IsDummy: IsDummy(battleChara))
+        {
+            // 训练假人之外的另一类"该不该投资源"的判断。非角色对象没有这个概念，报 null 而不是 false。
+            IsBoss = battleChara is null ? null : combat.IsBoss(battleChara),
+            // 护盾是角色才有的；非角色报 null（ShieldPercent 对非角色返回 0，那个 0 是"没有这个字段"而不是"没盾"）。
+            ShieldPercent = gameObject is ICharacter ? target.ShieldPercent(gameObject) : null
+        };
+    }
+
+    // 读条剩余。没在读条就是"没有这件事"，报 null 而不是 0——0 会被下游读成"读条刚好走到头"。
+    // 不是角色的对象同样报 null：它们没有读条这回事。
+    //
+    // 非玩家角色要额外加 0.3 秒：实测 NPC 的读条剩余上报值一贯比实际短 0.3 秒（BossMod 里把这条
+    // 硬编码成 NPCFinishDelay）。按上报值算打断窗口会早 0.3 秒，也就是打断技能落在读条结束之后。
+    // 玩家自己的读条不加——玩家读条剩余是滑步窗口的依据，多 0.3 秒会把滑步起点算错。
+    private long? CastRemainingMs(IBattleChara? chara)
+    {
+        if (chara is not { IsCasting: true }) return null;
+        var remaining = chara.TotalCastTime - chara.CurrentCastTime;
+        if (chara.EntityId != objectTable.LocalPlayer?.EntityId)
+            remaining += NpcCastFinishDelaySeconds;
+        return (long)Math.Max(0f, remaining * 1000f);
+    }
+
+    // NPC 读条上报偏差（秒）。来自 BossMod 的实测常数，本机还没复核过。
+    private const float NpcCastFinishDelaySeconds = 0.3f;
+
+    // 训练假人。不是角色的对象没有这个概念，报 null 而不是 false。判据本体（连同 NameId 541）
+    // 在 `MemApiCombat.IsDummy`——这里只决定"要不要问"，不再自己重写那一条。
+    private bool? IsDummy(IBattleChara? chara) => chara is null ? null : combat.IsDummy(chara);
+
+    // ClassJob RowId → JobId；未知 RowId 归一为 null。
+    private static JobId? ToJobId(uint rowId) => Enum.IsDefined(typeof(JobId), rowId) ? (JobId)rowId : null;
+
+    // ClassJob.Role → JobRole。0 是"非战斗职业"（能工巧匠/采集），是真实事实所以报 None 而不是 null；
+    // 表外（将来游戏加了新档位）报 null 表示未知，不猜成某一档。
+    private static JobRole? ToJobRole(byte role) => role <= (byte)JobRole.MagicDps ? (JobRole)role : null;
+
+    private static JobRole? ToJobRole(byte? role) => role is { } value ? ToJobRole(value) : null;
+
+    private CombatEntityCategory GetCategory(IGameObject gameObject)
+    {
+        if (IsPartyMember(gameObject.EntityId))
+            return CombatEntityCategory.PartyMember;
+
+        return gameObject.ObjectKind == ObjectKind.BattleNpc
+            ? CombatEntityCategory.Hostile
+            : CombatEntityCategory.Friendly;
+    }
+
+    private bool IsPartyMember(ulong objectId)
+    {
+        if (objectTable.LocalPlayer?.EntityId == objectId)
+            return true;
+
+        for (var index = 0; index < partyList.Length; index++)
+            if (partyList[index]?.EntityId == objectId)
+                return true;
+
+        return false;
+    }
+}

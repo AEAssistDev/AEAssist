@@ -1,0 +1,384 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist.ACR.BardAI.Ai;
+
+/// <summary>
+/// 决策模型。选招只有**一条通道**：<see cref="BardSequenceSearch"/> 的序列分（<see cref="Tuning"/> 经
+/// <see cref="BardValuation.FromTuning"/> 只影响估值）。最高分 ≤ 0 时返回"本帧不出手"。
+/// **时间轴是决策输入**（<see cref="Timeline"/>）：用于算开窗起点与 DoT 估值终点（需要 `FightEndMs`）。
+/// 缺席时开窗只看固定队友相位、估值终点不按战斗结束收紧，退化成反应式。**时间轴不参与 mask**（objective v2 §5）。
+/// 本类只做装配与转发，自己不持有 lane 执行状态：会话记忆 <see cref="BardSessionMemory"/>、死亡/复活
+/// <see cref="BardRecoveryController"/>、候选资格 <see cref="BardCandidateGate"/>、只读诊断
+/// <see cref="BardDiagnostics"/>、搜索/选招/开窗 <see cref="BardDecisionLoop"/>，以及两条 lane 的
+/// 执行/提交面 <see cref="BardResolver"/>。不写文件、不读时钟，时间只来自帧头与观测层的 `ElapsedMs`。
+/// plan 层已移入 `Experimental/`，发布包不含。
+/// **装配入口只有一个**：`BardPolicy.Create` + <see cref="BardPolicyOptions"/>（两个便捷重载只是把基因组包成
+/// options），构造函数私有；属性 setter 保留给生产的 `ReplaceTimeline` 与训练器/测试的后置赋值。
+/// </summary>
+public sealed class BardPolicy
+{
+    private readonly BardObservation _observation = new();
+    private readonly BardControl _control;
+    private readonly BardValuation _valuation;
+
+    // 死亡/复活恢复状态机（P2.5）：字段与判定整体在 `BardRecoveryController`，本类只转发读数与调用。
+    private readonly BardRecoveryController _recovery = new();
+
+    // 跨帧「会话记忆」（A1-1）：上一发 GCD、爆发窗起点、两条 DoT 的快照倍率与执行历史水位都在
+    // `BardSessionMemory` 里；本类只按帧推进它、读它，不留这些字段。
+    private readonly BardSessionMemory _memory = new();
+
+    // 唯一一份收益类参数集（10 维）。估值只读它的 `DotRefreshWindowMs`，见 `BardValuation.FromTuning`。
+    private readonly BardTuning _tuning;
+
+    // 搜索 / 选招 / 开窗决策：束搜索实例、决策帧缓存、开窗迟滞与每帧一次的门都在 `BardDecisionLoop`。
+    private readonly BardDecisionLoop _decision;
+
+    // 只读诊断面（A1-5）：派生标签与 SecondOgcd 提交报告；本类只转发读数。
+    private readonly BardDiagnostics _diagnostics = new();
+
+    // 两条 lane 的执行 / 提交面（A1-6）：ResolveGcd / ResolveOgcd、每帧刷新与 lane 读数。
+    private readonly BardResolver _resolver;
+
+    /// <summary>
+    /// **唯一装配入口**：<see cref="BardPolicyOptions"/> 的每一项落到下面同一批字段上；省略 = 生产默认
+    /// （即 options 的 init 初值：模型臂 + 束搜索 8/8）。
+    /// </summary>
+    public static BardPolicy Create(BardPolicyOptions? options = null)
+    {
+        options ??= new();
+        return new(options);
+    }
+
+    /// <summary>便捷重载（10 维基因组入口）：长度必须是 <see cref="BardTuning.Count"/>，null / 非 10 维当场抛。</summary>
+    public static BardPolicy Create(float[] weights, BardControl? control = null)
+    {
+        ValidateWeights(weights);
+        BardPolicyOptions options = new() { Weights = weights, Control = control };
+        return Create(options);
+    }
+
+    /// <summary>便捷重载（生产入口）：直接给定唯一一份收益类参数集。</summary>
+    public static BardPolicy Create(BardTuning tuning, BardControl? control = null)
+    {
+        BardPolicyOptions options = new() { Tuning = tuning, Control = control };
+        return Create(options);
+    }
+
+    // 数组入口的校验：null / 非 10 维必须当场报错，不能静默落到先验。
+    private static void ValidateWeights(float[] weights)
+    {
+        if (weights is null)
+            throw new ArgumentNullException(nameof(weights));
+        if (weights.Length != BardTuning.Count)
+        {
+            throw new ArgumentException(
+                $"Expected {BardTuning.Count} tuning values, got {weights.Length}.",
+                nameof(weights));
+        }
+    }
+
+    // options 路径：`Weights` 到这里一定非 null（null 的含义是"用先验"）。
+    private static BardTuning FromWeightsOrThrow(float[] weights)
+    {
+        ValidateWeights(weights);
+        return BardTuning.FromWeights(weights);
+    }
+
+    /// <summary>唯一构造函数：**私有**，外部只能经 `Create` 装配。</summary>
+    private BardPolicy(BardPolicyOptions options)
+    {
+        // 基因组：`Tuning` 优先；`Weights` null = 先验。
+        var tuning = options.Tuning
+                     ?? (options.Weights is null ? BardTuning.Prior : FromWeightsOrThrow(options.Weights));
+        // `default(BardTuning)` 是 C# 结构体零值，不是先验；零值会把 DoT 窗夹到下限 3 000。
+        // 生产只有 `Prior` 与训练器落盘的显式值两种来源，零值一律按先验处理，避免静默改估值。
+        if (tuning == default)
+            tuning = BardTuning.Prior;
+        _tuning = tuning;
+        // 估值口径只算一次：夹取在 `BardValuation` 里，观测层与策略共用同一份（不再各自解释）。
+        _valuation = BardValuation.FromTuning(tuning);
+        _observation.Valuation = _valuation;
+        _control = options.Control ?? new BardControl();
+        // **生产默认 = 模型臂**（用户 2026-10-24 08:57 拍板）：`Beam + WindowPlan.Auto + SongPlan.Auto`。
+        // A1-4 起这些默认值是决策配置快照的初值——搬家前是"属性初始化器 + 构造里再写三个 setter"，
+        // 现在一次给全，快照的初值即出厂行为；S6a 起取值来自 `BardPolicyOptions`，初值不变。
+        _decision = new BardDecisionLoop(
+            _observation,
+            _control,
+            _memory,
+            _recovery,
+            new BardDecisionConfig
+            {
+                BeamDepth = options.BeamDepth,
+                BeamWidth = options.BeamWidth,
+                WindowPlan = options.WindowPlan,
+                SongPlan = options.SongPlan,
+                IronJawsSafetyMs = options.IronJawsSafetyMs,
+                ForceWindowMs = options.ForceWindowMs,
+                Tuning = _tuning,
+            });
+        _resolver = new BardResolver(_observation, _control, _memory, _recovery, _diagnostics, _decision);
+        // 两个接缝与时间轴：落点与搬家前的对象初始化器逐项相同（`Timeline` 走属性、诊断走 `_diagnostics`）。
+        Timeline = options.Timeline ?? BardTimeline.Empty;
+        OgcdCommitObserver = options.OgcdCommitObserver;
+        PinnedIntent = options.PinnedIntent;
+    }
+
+    /// <summary>唯一一份收益类参数集（构造后不再变；诊断/离线读它复算估值）。</summary>
+    public BardTuning Tuning => _tuning;
+
+    public const BardWindowPlan DefaultWindowPlan = BardWindowPlan.Auto;
+
+    /// <summary>
+    /// 生产默认的歌轴：**重唱放浪神**。
+    /// 依据是 2026-10-24 的实测——放浪神复唱 120 秒，若只在"没有歌在唱"时才考虑唱歌，
+    /// 三首各跑满 45 秒会把周期拉到 136 秒、放浪神只盖住爆发窗的 30–40 %；改为放浪神一就绪
+    /// （且计划窗落在覆盖范围内）就切过去，周期回到 120.8 秒、`songOnBurst` 100 %，
+    /// `Selection` 27 724.94 → 27 995.14。玩家关掉爆发时整档退化回 <see cref="BardSongPlan.Off"/>。
+    /// </summary>
+    public const BardSongPlan DefaultSongPlan = BardSongPlan.Auto;
+
+    /// <summary>
+    /// 束搜索的深度（GCD 槽数）。默认 <see cref="BardSequenceSearch.DefaultDepth"/>（8 槽 = 20 秒）；
+    /// 训练器 `<c>--beam-depth=</c>` 只用来做"视界够不够长"的扫描，线上不设它。
+    /// </summary>
+    public int BeamDepth
+    {
+        get => _decision.BeamDepth;
+        set => _decision.BeamDepth = value;
+    }
+
+    /// <summary>
+    /// 束搜索的束宽。默认 <see cref="BardSequenceSearch.DefaultBeamWidth"/>；训练器 `<c>--beam-width=</c>`。
+    /// </summary>
+    public int BeamWidth
+    {
+        get => _decision.BeamWidth;
+        set => _decision.BeamWidth = value;
+    }
+
+    /// <summary>
+    /// 模型臂的**开窗时机**：Auto（默认）由 <see cref="BardWindowPlanner"/> 算窗口起点，爆发开关只在那一拍
+    /// 附近允许交；Off = 到期就交。训练器 `--window-plan=off|auto`。
+    /// </summary>
+    public BardWindowPlan WindowPlan
+    {
+        get => _decision.WindowPlan;
+        set => _decision.WindowPlan = value;
+    }
+
+    /// <summary>
+    /// 模型臂的**歌轴**：Auto = 放浪神复唱就绪且规划窗落在覆盖范围里时重唱放浪神（可顶掉当前歌）；
+    /// Off = 只在没歌在唱时唱歌。训练器 `--song-plan=off|auto`，**只在 beam + window-plan=auto 下有效**。
+    /// </summary>
+    public BardSongPlan SongPlan
+    {
+        get => _decision.SongPlan;
+        set => _decision.SongPlan = value;
+    }
+
+    /// <summary>
+    /// **伶牙俐齿安全冗余**（毫秒，默认 2 000，用户设置项 `iron_jaws_safety`）：三件爆发 buff 里最后掉的
+    /// 那件只剩 ≤ 它，或军神期间双 DoT 里较短的那条 ≤ 它（诗心把 GCD 压短，模型上的 2 秒在真机上会被
+    /// 抖动吃掉一截）时强制补。判据在 <see cref="BardSafetyPolicy.MustRefresh"/>；0 或负数 = 关掉。
+    /// 每帧由 `SyncIronJawsSafety` 从设置同步（同步时刻不变，仍在每帧门之前）。
+    /// </summary>
+    public long IronJawsSafetyMs
+    {
+        get => _decision.IronJawsSafetyMs;
+        set => _decision.IronJawsSafetyMs = value;
+    }
+
+    /// <summary>
+    /// **诊断**（P2b-fix3）：把某一轮爆发窗钉死在指定的绝对战斗时刻（毫秒，0 = 关）。
+    /// 语义只有一条：ElapsedMs ∈ [值 − 30 000, 值] 时窗口起点就返回「值」，其余时间不做门（返回 null）。
+    /// 训练器 --force-window-ms=（要 --allow-research），只给 ree 第二窗那次强制对照用。
+    /// </summary>
+    public long ForceWindowMs
+    {
+        get => _decision.ForceWindowMs;
+        set => _decision.ForceWindowMs = value;
+    }
+
+
+    public BardSequenceDecision SequenceDecision => _decision.SequenceDecision;
+
+    /// <summary>
+    /// **训练器专用**的 `SecondOgcd` 落点观察者（默认 `null` = 生产不记账、不分配）。
+    /// 接缝与口径见 <see cref="IBardOgcdCommitObserver"/>；`ogcd-loss` 在这里挂自己的实现，
+    /// 包内只剩转发（T3 把 440 行诊断实现迁出发布包）。
+    /// </summary>
+    public IBardOgcdCommitObserver? OgcdCommitObserver
+    {
+        get => _diagnostics.OgcdCommitObserver;
+        set => _diagnostics.OgcdCommitObserver = value;
+    }
+
+    /// <summary>手动控制状态。生产路径每帧从设置同步，训练器按场景直接写——mask 只有一套判据。</summary>
+    public BardControl Control => _control;
+
+    /// <summary>
+    /// **只给离线消融**：非 null 时它就是 <see cref="CurrentIntent"/> 的诊断标签，跳过派生分类。
+    /// 生产路径永远是 null。
+    /// </summary>
+    public BardIntent? PinnedIntent
+    {
+        get => _diagnostics.PinnedIntent;
+        set => _diagnostics.PinnedIntent = value;
+    }
+
+    /// <summary>
+    /// 最近一帧的**派生诊断标签**（`PinnedIntent ?? ClassifyIntent(...)`）：死亡 → Defend；爆发 buff/开关
+    /// 就绪 → Burst；DoT 缺失或较短剩余 &lt; <see cref="BardTuning.DotRefreshWindowMs"/> → Maintain；
+    /// 否则 Filler。**它不是决策**：动作排序只看 `ObjectiveDamage`，标签只写进 trace 与诊断。
+    /// </summary>
+    public BardIntent CurrentIntent => _diagnostics.CurrentIntent;
+
+    /// <summary>
+    /// 烈毒咬箭身上那份快照的增伤倍率（诊断/离线复算用）。它是**策略私有的跨帧事实**，存在
+    /// <see cref="BardSessionMemory"/> 里：训练器的第二份观测层要靠它复算同一帧的 `Potency`。
+    /// </summary>
+    public float CausticSnapshotMultiplier => _memory.CausticSnapshotMultiplier;
+
+    /// <summary>狂风蚀箭身上那份快照的增伤倍率（W1，语义同上）。</summary>
+    public float StormSnapshotMultiplier => _memory.StormSnapshotMultiplier;
+
+    /// <summary>
+    /// 外部时间轴。**默认没有**（`BardTimeline.Empty`）：拿不到就等于"什么都不知道"，策略退化成纯反应式。
+    /// 换战斗/换时间轴只改这一个对象。
+    /// </summary>
+    public BardTimeline Timeline { get; set; } = BardTimeline.Empty;
+
+    /// <summary>
+    /// 换轴：替换快照并作废开窗计划，下一帧按新轴重算。**下一帧生效**，不是重建 rotation；
+    /// 起手/跨帧记录不清（它们属于战斗进程）。
+    /// </summary>
+    public void ReplaceTimeline(BardTimeline timeline)
+    {
+        Timeline = timeline;
+        // 目标表/黑名单与窗口是同一份快照：观测层下一帧必须看到同一份，否则会出现“窗口已经换了、
+        // 目标表还是上一场”的混轴。这里直接投影，`Refresh` 每帧也会再同步一次。
+        _observation.Timeline = timeline;
+        // 换场 / 换轴：开窗计划作废、每帧门重开；换轴后同一帧的 oGCD lane 也不能复用旧快照。
+        _decision.Reset();
+    }
+
+    /// <summary>最近一帧第二层选中的 GCD（没有时为 <see cref="BardAction.BurstShot"/>，看 <see cref="HasGcd"/>）。</summary>
+    public BardAction LastGcd => _resolver.LastGcd;
+
+    /// <summary>
+    /// 最近一帧 GCD 实际提交的目标；null = 走宿主默认（当前目标）。只有两个焦点里**另一个**
+    /// 需要补 DoT 时才会带显式 object id。
+    /// </summary>
+    public BardTarget? LastGcdTarget => _resolver.LastGcdTarget;
+
+    /// <summary>本场到目前为止，为“另一个焦点”提交的 DoT GCD 数（诊断；不参与决策）。</summary>
+    public int TargetedDotGcds => _resolver.TargetedDotGcds;
+
+    public BardAction LastOgcd => _resolver.LastOgcd;
+
+    public bool HasGcd => _resolver.HasGcd;
+
+    public bool HasOgcd => _resolver.HasOgcd;
+
+    public float LastGcdScore => _resolver.LastGcdScore;
+
+    public float LastOgcdScore => _resolver.LastOgcdScore;
+
+    public BardAction? LastGcdCandidate => _resolver.LastGcdCandidate;
+
+    public BardAction? LastOgcdCandidate => _resolver.LastOgcdCandidate;
+
+    // ── P2.5 的死亡/恢复读数（诊断；不参与打分） ─────────────────────────────────────
+    /// <summary>玩家此刻是否死亡（策略自己看的边沿，不依赖时间轴）。</summary>
+    public bool IsDead => _recovery.IsDead;
+
+    public int DeathCount => _recovery.DeathCount;
+
+    public int ResurrectionCount => _recovery.ResurrectionCount;
+
+    /// <summary>最近一次死亡边沿的毫秒；`NeverMs` = 本场还没死过。</summary>
+    public long DeathAtMs => _recovery.DeathAtMs;
+
+    /// <summary>最近一次复活边沿的毫秒；`NeverMs` = 本场还没复活过。</summary>
+    public long ResurrectedAtMs => _recovery.ResurrectedAtMs;
+
+    /// <summary>最近一次死亡时（死前最后一帧）的爆发相位。</summary>
+    public BardBurstPhase BurstPhaseAtDeath => _recovery.BurstPhaseAtDeath;
+
+    /// <summary>最近一次死亡时记录的**死前**事实（歌/DoT/资源/爆发 buff）。</summary>
+    public BardDeathSnapshot LastDeath => _recovery.LastDeath;
+
+    /// <summary>`BurstJustOpened` 后是否仍在"等下一窗"的爆发门里。</summary>
+    public bool BurstSwitchesHeld => _recovery.BurstSwitchesHeld;
+
+    /// <summary>复活后到恢复完成之间提交的 GCD 数；`-1` = 还没恢复完成。</summary>
+    public int RecoveryGcds => _recovery.RecoveryGcds;
+
+    /// <summary>恢复完成（歌在唱或按循环推迟 + 存活焦点两条 DoT 都在）的时刻；`NeverMs` = 还没完成。</summary>
+    public long RecoveryCompletedAtMs => _recovery.RecoveryCompletedAtMs;
+
+    /// <summary>恢复完成时歌是否按循环被推迟（死在军神后等爆发窗唱放浪神；诊断）。</summary>
+    public bool RecoverySongDeferred => _recovery.RecoverySongDeferred;
+
+    /// <summary>
+    /// 清掉首次观测时刻与跨帧记录（换目标/重开一场时调）：`BardAiRotationEntry` 的 `OnEnter` 与训练器
+    /// 每场开头的 `Reset`。**没有独立的"进入战斗"边沿调用**——重锚由观测层识别，跨帧记录由
+    /// `DropCrossFrameStateBefore` 按"记录时刻 ≥ 当前战斗时刻"作废（相等也算）。
+    /// </summary>
+    public void Reset()
+    {
+        _observation.Reset();
+        _memory.Reset();
+        _decision.Reset();
+        _recovery.Reset();
+        _diagnostics.Reset();
+        _resolver.Reset();
+    }
+
+    /// <summary>
+    /// 离线规划器在 `Fork()` 出来的世界上续跑时用：把策略眼里的战斗时刻锚到真实 episode 的同一时刻。
+    /// **生产路径不调**。锚点换了必须让下一帧重新刷新，但跨帧记录**不清**——Fork 的语义是"接着打"。
+    /// </summary>
+    public void ResumeAt(long fightElapsedMs, long nowMs)
+    {
+        _observation.ResumeAt(fightElapsedMs, nowMs);
+        _decision.InvalidateFrame();
+    }
+
+    /// <summary>
+    /// 把当前帧 GCD lane 的**全部候选与分数**摊开（只给离线蒸馏读）。与 <see cref="ResolveGcd"/> 同一套
+    /// mask 与打分，所以"标签不在候选里"与"分数算错"能分开。返回写入的条数。
+    /// </summary>
+    public int CopyGcdCandidates(Span<BardCandidateScore> destination) =>
+        _decision.CopyGcdCandidates(destination);
+
+    /// <summary>
+    /// 把指定 lane 的**全部候选与分数**摊开（只给离线规划/蒸馏读）；语义同
+    /// <see cref="CopyGcdCandidates"/>。
+    /// </summary>
+    public int CopyCandidates(BardActionTag lane, Span<BardCandidateScore> destination) =>
+        _decision.CopyCandidates(lane, destination);
+
+    /// <summary>GCD lane 的决策：返回 catalog-backed intent 或不出手。</summary>
+    /// <param name="context">
+    /// resolver 上下文（生产路径传入）。**传了才同步手动控制的设置**；训练器传 null，
+    /// 由场景直接写 <see cref="Control"/>，这样训练不会把玩家设置当成策略的一部分。
+    /// </param>
+    public ResolverResult ResolveGcd(ICombatFrame frame, ICallbackContext? context = null) =>
+        _resolver.ResolveGcd(frame, context, ResolverConfig);
+
+    /// <summary>oGCD lane 的决策：返回 catalog-backed intent 或不出手。</summary>
+    /// <param name="context">resolver 上下文；语义与 <see cref="ResolveGcd"/> 相同。</param>
+    public ResolverResult ResolveOgcd(ICombatFrame frame, ICallbackContext? context = null) =>
+        _resolver.ResolveOgcd(frame, context, ResolverConfig);
+
+    // 执行面配置快照：每帧读当时的值，resolver 不回读策略对象（与 `BardDecisionConfig` 同一风格）。
+    private BardResolverConfig ResolverConfig => new()
+    {
+        Tuning = _tuning,
+        Timeline = Timeline,
+        IronJawsSafetyMs = IronJawsSafetyMs,
+    };
+}

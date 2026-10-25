@@ -1,0 +1,54 @@
+using AEAssist4.CombatRoutine.Contracts;
+using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
+using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
+
+namespace AEAssist4.CombatRoutine;
+
+// 执行宿主每帧状态（调度窗口计算的输入）。
+public readonly record struct ExecutionHostState(
+    // 当前单调毫秒。
+    long NowMs,
+    // 玩家对象 id。
+    ulong ActorId,
+    // GCD 剩余毫秒。
+    float GcdRemainingMs,
+    // GCD 总时长毫秒。
+    float GcdDurationMs,
+    // 动画锁毫秒。
+    float AnimationLockMs,
+    // 是否咏唱中。
+    bool IsCasting,
+    // 策略插槽上限（只封顶，不参与物理可容计算）。
+    int MaxWeaves = 2,
+    // 网络延迟估算毫秒。
+    float LatencyMs = 80,
+    // 安全余量毫秒。
+    float SafetyMarginMs = 100,
+    // GCD 周期号（宿主周期跟踪器提供的真实周期）。
+    long GcdCycle = 0,
+    // 是否允许常规决策占第三插（宿主配置；plan 明确声明要第三插时不受此限）。
+    bool AllowTripleWeave = false,
+    // 每插动画锁预算毫秒（约 0.6s 可填充一个 oGCD）。
+    float WeaveLockBudgetMs = 600,
+    // GCD 自身后摇估计毫秒（后半窗口相位计算用）。
+    float GcdAnimLockEstimateMs = 500);
+
+// 目标锁定/验证后的提交单元（错误码 + 实际动作 id + 已解析目标）。
+public readonly record struct FrozenSubmission(
+    // 锁定/验证错误码。
+    ContractErrorCode ErrorCode,
+    // 实际动作 id。
+    uint ActualId,
+    // 已解析目标（锁定失败时为 null）。
+    ResolvedActionTarget? Target);
+
+// 动作执行宿主：锁定目标、提交前 live 校验、真正发起一次游戏动作请求。
+public interface IActionExecutionHost
+{
+    FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame);
+    // 提交前的实时复核：目标还在不在、动作此刻能不能用、射程与视线。
+    // **窗口不归它判**——那件事的唯一回答者是 `ExecutionWindowGates.Allows`（`CombatScheduler.Submit` 调它）。
+    // 这里曾经也判过一次，用的是更窄的策略上限，于是计划的第三插先被放行、再被拒。
+    ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target);
+    bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target);
+}

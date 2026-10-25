@@ -1,0 +1,296 @@
+using AEAssist4.Simulation;
+
+namespace AEAssist4.BardAI.Trainer;
+
+/// <summary>
+/// 训练器入口。子命令：
+///   baseline — 手写先验跑一场，确认跑道/调度/记账都通；
+///   train    — ES 搜索，产出权重文件；
+///   eval     — 载入权重跑若干场，给报告与模拟器对照；
+///   run      — 按 seed 跑通用 episode；
+///   trace    — 打一版权重的逐发时间线（人工核对循环长什么样）；
+///   bundle   — 把权重与候选空间哈希打成可拒绝的交付文件；
+///   fflogs-* — 国服 FFLogs 参考循环 / boss 轴的导入；
+///   fflogs-v2-* — FFLogs v2（OAuth + GraphQL）下载完整事件流并跑探针（不建世界、不认 `CliOptions`）；
+///   death-recovery — P2.5 死亡/复活恢复矩阵：boss × 死亡时刻 × 目标数，逐格对同窗无死亡基线；
+///   ogcd-loss — P4 测量：每 boss 一场默认臂，统计 SecondOgcd 的 planned/recovered/replaced/lost；
+///   dot-timing — E1：DoT 相对猛者窗的偏移分布（E1.0）与三个预注册的 DoT 时点反事实臂（E1.1）；
+///   window-order — E2：窗内顺序束搜索（基线的前 N 个猛者窗，每窗取最优完整顺序与解析臂对照）。
+///
+/// 除 `trace` 外默认都跑**四个场景**（正常 / 关爆发 / 关 DoT / 禁用技能）：
+/// 训练与评测必须看同一组局面，否则"受限时还能不能打"没有任何读数。
+/// </summary>
+internal static class Program
+{
+    private static int Main(string[] args)
+    {
+        var mode = args.Length > 0 ? args[0] : "help";
+        if (args.Length == 0 || mode is "help" or "--help" or "-h")
+            return Help();
+
+        // FFLogs v2 的两条命令**不建世界**，参数面与 `CliOptions` 完全不同；放进那套解析会让每个
+        // 既有子命令都多背几个开关，所以在它之前分发。
+        if (FflogsV2Command.Handles(mode))
+            return FflogsV2Command.Run(mode, args);
+
+        CliOptions options;
+        try
+        {
+            options = CliOptions.Parse(args);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
+        {
+            Console.Error.WriteLine(exception.Message);
+            return 2;
+        }
+
+        // 机制 profile 是**训练口径的一部分**：研究 profile 只有显式 --allow-research 才放行，
+        // 哈希与技能表对不上时连研究模式也不放行（见 `docs/contracts/mechanics.md`）。
+        // 读不到 profile（源码树不在）也走同一个出口，不把栈打给用户。
+        try
+        {
+            TrainingWorld.Configure(options.AllowResearch);
+        }
+        catch (Exception exception) when (exception is ProfileNotCalibratedException or IOException)
+        {
+            Console.Error.WriteLine(exception.Message);
+            return 2;
+        }
+
+        try
+        {
+            // 脚本化运气是**重放/评测专用的输入**：training 的运气组（P3）还没有接，静默忽略这个开关
+            // 会让人以为"训练时用了同一份运气"——所以除这两条命令之外当场拒绝。
+            if (options.ProcScriptPath is not null && mode is not ("eval" or "fflogs-benchmark"))
+                throw new ArgumentException("--proc-script is only supported by eval and fflogs-benchmark.");
+
+            // `--fail-below` 是 `eval` 的自动门：其它子命令的退出码有自己的含义（`death-recovery`
+            // 的失败格、`window-order` 的不可评），收下这个开关只会让人以为门生效了。
+            if (options.FailBelow is not null && mode is not "eval")
+                throw new ArgumentException("--fail-below is only supported by eval.");
+
+            var exitCode = mode switch
+            {
+                "baseline" => EvalCommand.Baseline(options),
+                "train" => TrainCommand.Train(options),
+                "eval" => EvalCommand.Eval(options),
+                "run" => EpisodeCommands.RunEpisode(options),
+                "fflogs-benchmark" => BenchmarkCommand.FflogsBenchmark(options),
+                "intent-match" => DiagnosticCommands.RunIntentMatch(options),
+                "fit-terminal-value" => throw new NotSupportedException(
+                    "已删除 S3b：V 实测 −3.01 %（aggregate 28 723.04），fit-terminal-value 不再存在。"),
+                "dot-timing" => DiagnosticCommands.RunDotTiming(options),
+                "window-order" => DiagnosticCommands.RunWindowOrder(options),
+                "bundle" => EpisodeCommands.ExportBundle(options),
+                "trace" => EpisodeCommands.Trace(options),
+                "death-recovery" => DeathRecoveryMatrix.Run(options),
+                "ogcd-loss" => OgcdLossRunner.Run(options),
+                _ => Help(),
+            };
+
+            return exitCode;
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
+        {
+            // 参数/数据文件校验失败走退出码 2，不把栈打给用户（与 profile 门同一个出口）。
+            // `InvalidDataException` 来自 `--schedule`/`--proc-script` 的严格解析：坏文件是用户输入错，不是崩溃。
+            Console.Error.WriteLine(exception.Message);
+            return 2;
+        }
+    }
+
+    private static int Help()
+    {
+        Console.WriteLine("""
+            AEAssist4.BardAI.Trainer
+
+              baseline [--episode-ms=150000] [--weights=path] [--schedule=free|demo|immune]
+                       [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
+                       [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
+              train    [--generations=200] [--population=24] [--sigma=0.05] [--lr=0.05]
+                       [--episode-ms=150000] [--threads=N] [--seed=N] [--weights=path] [--free-only]
+                       [--opener=none|prepull|3g100|…] [--schedule=free|demo|immune] [--death-family]
+                       [--ruler=off|from:to] [--sigma-scale=off|auto|path]
+                       [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
+                       [--out=artifacts/bard-ai/genome.json] [--export=path]
+              eval     --weights=path [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
+                       [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
+                       [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
+                       [--suite=train|heldout|selection|death] [--against=path]
+                       [--proc-script=path] [--fail-below=<score>]
+                       [--lookahead=beam]
+                       [--beam-depth=N] [--beam-width=N]
+                        --fail-below=<score>：可选门（opt-in），报完分数之后再判（eval 判 average objective，
+                        --suite 判 aggregate objective）；分数严格小于它 -> 退出码 1（相等通过），并在退出前
+                        打一行原因；不给这个开关时 eval 仍恒返回 0。
+              run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
+                       [--trace-jsonl=path] [--bootstrap] [--against=path] [--episode-ms=...]
+                       [--opener=...] [--runway=...] [--weights=path]
+                       [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
+                       逐 seed 跑确定性场景（seed 是场景变体 id，不是随机数）；sealed/stress 只读。
+              fflogs-benchmark --in=artifacts/fflogs/reference [--axis=lindwurm]
+                       [--out=artifacts/fflogs/benchmark/lindwurm.json] [--weights=path]
+                       [--proc-script=derived|off|path]
+                       Replay the top-20 reference sequences on the axis schedule and report total
+                       potency per parse under TWO pricing bases: sim-priced (the replay's world
+                       ledger; the AI ratio and every gate use this one) and recordedBase (recorded
+                       casts priced at BASE skill-table values: no DoT ticks, no Pitch Perfect /
+                       Apex / Shadowbite tiers; reference only, never a gate).
+                       Also reports mean/median, submission counters (submitted/delayed/
+                       dropped/skipped), GCD and oGCD channel submission separately, plus one policy
+                       arm at the median duration, the basis ratio (recordedBase/simPriced) and the
+                       AI ratio (policy/simPriced) as two separately labelled numbers.
+                       --weights loads an explicit 10-dim genome (a legacy 388-dim file is decoded
+                       through BardTuning.FromWeights); without it the package prior is used.
+                       --proc-script: derived (default) derives Hawks Eye / Repertoire per parse from
+                       the recorded casts; off uses the world's built-in cadence (pre-P1 behaviour);
+                       a path loads an explicit JSON script for the replay arm.
+              intent-match --weights=path [--axis=lindwurm] [--in=artifacts/fflogs/reference]
+                       [--out=artifacts/reports/intent-match/<axis>.json]
+                       Intent-level agreement between the recorded top-20 casts and our policy on the
+                       same axis. GCDs only, four intents (Filler/Maintain/Burst/Defend) classified in
+                       one place. The parse arm is built from the recorded casts (record clock); our
+                       arm is a policy run PER PARSE at that parse's own duration (sim clock), so no
+                       run is multiplied across parses. GCDs pair by nearest timestamp within +-500ms,
+                       each record at most once; unpaired counts are printed per side. Agreement and
+                       burst shares use the PAIRED SUBSET only; window counts are per side, once.
+                       NOT a potency ratio. Exits 0 with a reason when the reference dataset is absent.
+              dot-timing --weights=path [--axis=lindwurm] [--in=artifacts/fflogs/reference]
+                       [--out=artifacts/reports/dot-timing] [--windows=2]
+                       [--arms=move-force,move-natural,clip]
+                       E1: where our DoT GCDs (stormbite / caustic-bite / iron-jaws) sit relative to
+                       each side's own raging-strikes window starts (E1.0: 2 s buckets from -8 to +22,
+                       per-window counts, action split, and the ours/parse ratio with its denominator).
+                       E1.1 runs the pre-registered arms on the first N of OUR windows per parse:
+                         move-force   ban [t_pre, lastAtMs) + force the window's last GCD slot (old arm)
+                         move-natural ban [t_pre, start) only, no plan; the policy refreshes by itself
+                                      (valid iff a Maintain GCD lands in the window and BanUnaffected=0)
+                         clip         no ban; force the DoT into the window's last Filler-intent slot
+                                      (valid iff no shortfall and the forced GCD was really applied)
+                       Arm A = baseline (shared); arm B = same weights + that arm's hooks. Each arm is
+                       judged separately with the same fixed gate: median(sum_window_delta / obj_A)
+                       >= 0.5% and positive share >= 70% => lever; no valid windows => no-object;
+                       otherwise not-lever. Invalid/skipped are reported, never counted as 0.
+                       Writes <out>/e1-<axis>.json and NEVER overwrites it. Needs --allow-research.
+               window-order --weights=path [--axis=lindwurm] [--in=artifacts/fflogs/reference]
+                       [--parses=3] [--windows=2] [--beam=16] [--candidates=4]
+                       [--out=artifacts/reports/window-order]
+                       E2: in-window order beam search. Baseline is the same as E1 (opener=none, that
+                       parse's own duration, the first N of OUR raging-strikes windows). Per window:
+                       a = baseline objective, N = our in-window GCD submissions, M = the parse's.
+                       Root = baseline rollout; at depth k the k+1-th in-window submission's AtMs picks
+                       the candidate snapshot (deduplicated by AtMs, first wins); each child is a FULL
+                       episode with ForcedGcdPlan constraining only the first k+1 slots. Candidate set =
+                       the policy's top-C UNION the Maintain actions available at that frame (dedup,
+                       at most C+3; the DoT injection and its original rank are reported per slot).
+                       A child is valid iff Shortfall == 0 and ForcedApplied == prefix length. Beam keeps
+                       B by objective desc, ties by action-sequence lexicographic order. c = the best full
+                       order (no full order => no-full-order, never 0). b = the parse arm (its in-window
+                       GCDs forced by ordinal; M>N truncates to N and is reported; an unmappable canonical
+                       id makes the arm unusable, reported separately). Window denominator = the
+                       baseline's expected damage for that window (WatchWindows; a zero denominator is
+                       not evaluable and is excluded). Verdict (fixed): median(r_window) >= 5% and
+                       share(c - a > 0) >= 70% => lever; 0 valid windows => no-object; else not-lever.
+                       Calibration: windows with N<=3 are enumerated exhaustively over the baseline's
+                       top-C per slot (C^N <= 64) and the gap is reported; c is a lower bound.
+                       Writes <out>/e2-<axis>.json and NEVER overwrites it. Needs --allow-research.
+              bundle   [--weights=path] [--out=artifacts/bard-ai/policy.bundle.json]
+                       把权重 + 它所属的候选空间哈希打成一个可拒绝的交付文件。
+                       不给 --weights 时导出包内嵌的那一份；打印 bundle/catalog 哈希。
+              trace    --weights=path [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
+                       [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
+                       [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
+               death-recovery --weights=path --allow-research [--out=artifacts/reports/death-recovery]
+                        [--bosses=lindwurm,m1s,m2s] [--death-ms=8000]
+                        P2.5 death/recovery matrix: every boss x death time (0/30/60/100/120/130/180/300 s)
+                        x targets (1/2). Each cell runs a death episode (death window [t, t+death-ms),
+                        death wins over overlapping windows; the covered segments are trimmed or split)
+                        plus a no-death baseline at the same boss/targets/duration and over the SAME
+                        30 s window after the resurrection edge. Gates: post/baseline >= 0.85,
+                        recoveryGcds in [0,6] (-1 = not recovered), reopenedBurst == 0 for
+                        BurstJustOpened, DeathCount == 1 and ResurrectionCount == 1. Cells whose boss
+                        length cannot hold death+window+30 s are reported as skipped. Writes
+                        report.md and report.json under --out; exits 1 on any failed cell. Read-only:
+                        no policy, mask or weight change.
+               ogcd-loss --weights=path --allow-research [--out=artifacts/reports/ogcd-loss]
+                        [--bosses=lindwurm,m1s,m2s] [--targets=1|2]
+                        P4 measurement: one default-arm episode per boss (Model + Beam 8/8 +
+                        WindowPlan.Auto + SongPlan.Auto + opener 3g100, same assembly as
+                        `eval --schedule=<boss>`), counting the `SecondOgcd` planned by
+                        `BardSequenceSearch`: planned (GCD cycles whose decision carried a second
+                        oGCD), recovered (that action was submitted in the cycle), replaced (another
+                        oGCD was submitted first), lost (neither happened). Per-boss rates and
+                        per-action buckets (heartbreak-shot / rain-of-death / sidewinder /
+                        refulgent-arrow / other). Writes report.md and report.json. Read-only: the
+                        diagnostic never feeds back into the decision, score or search buffers.
+
+            场景：不给限制参数时 baseline/eval 跑全部四个场景（正常/关爆发/关 DoT/禁用）；
+            trace 只跑正常场景。给了任一限制参数就只跑那一个组合。
+            时间轴：free = 木桩全程可打（默认，150 秒）；demo = 十分钟、六段"上天/锁行动"（策略看得见）；
+            immune = demo 之上再加两段免疫（能打、伤害不结算，策略看不见）；此外 `Schedules/*.json`
+            里的 boss 轴（实战标定，一个 boss 一份）按 id 取用——例如 lindwurm = 国服 FFLogs encounter 104
+            前 20 诗人标定的实战时间轴（209.9~221.5s 一段 Untargetable，总长 390 秒）。
+            给了非 free 的时间轴而没给 --episode-ms 时，时长按"最后一个窗口 + 1 分钟"自动取。
+            起手：默认 3g100（生产同款固定序列）；`prepull` = 只钉住倒计时 1.5 秒的狂风蚀箭、
+            其余交给策略；`none` = 连那一发也不钉。
+            rotation：ai（默认）或 handwritten（手写 3G 起手 + 优先级表，对照臂，不需要 --weights）。
+            suite=selection：训练器跨代选优用的**固定选择集**（free/burst-locked/dot-locked/banned/lindwurm，
+            见 docs/contracts/objective-v2.md §3）；轮换禁用与 mix* 只服务候选 fitness。
+            suite=death：三条显式死亡时点（death-burst/death-song/death-empty），看 resurrected=/recovery=。
+            --death-family：train 的候选 fitness 改用 TrainingWithDeaths()（shipped 训练族 + 三条死亡轴，14 场）；
+            选优仍然是上面的固定选择集，shipped 训练族 Training 一个字不改。
+            --ruler：每代选优前，在**这批 seed** 上把"这一代最好的候选"与"现任"各跑一遍（默认 0:40，
+            40 个 training seed），只有配对差值的 95% 下界 > 0 才换现任，并打印 n / n_eff。
+            off = 退回 2026-10-25 之前的行为（选择集分数严格变大就换——那道门只有 1 个样本，
+            读数抖动 0.14% 时也照样换，见 tools/AEAssist4.BardAI.Trainer/AGENTS.md 的 P0.2）。
+            --sigma-scale: per-dimension step size for train (P2). off (default) = isotropic noise,
+            byte-identical to the pre-P2 sampler. auto = measure every one of the 10 dimensions on 3
+            fixed scenes (free / burst-locked / banned, +/-sigma, 60 episode runs, --threads,
+            progress every 50 dims), whiten to a mean-1 scale and cache it to
+            artifacts/bard-ai/sigma-scale.json (atomic: .tmp then move). A path loads that cache
+            instead of measuring. Tell() still accumulates in the unscaled parameter space.
+            --plans（已移入 Experimental）：plan 层（Burst / DotRefresh / HoldForPartyBuff）随 A8b-3 移进
+            包的 `Experimental/` 编译配置，发布包里没有这层；传这个开关会抛 NotSupportedException。
+            --gcd-arbitration（已移入 Experimental）：GCD lane 的仲裁臂也随 A8b-3 移进 `Experimental/`；
+            传这个开关会抛 NotSupportedException。
+            --dot-pricing（已删除）：Legacy 的 8 秒窗口定价口径已随 A8b-2 删除，三条 DoT 恒按倍率快照
+            口径定价；传这个开关会抛 NotSupportedException。
+            --policy（已删除）：P2 的决策通道已随 A8b-4 删除；只剩目标口径的纯伤害仲裁
+            score(a) = ObjectiveDamage(a)（= ExpectedDamage(a) ×（团辅 ? 1+θ : 1），θ 见
+            `BardTuning.PartyBuffWeight`），**不改 mask、不改布局、不加塑形项**；
+            传这个开关会抛 NotSupportedException。
+            P2 的机会成本式（D − HoldGain）已撤：`HoldGain` 对直伤是整体缩放、argmax 与纯伤害同序，
+            留不住任何东西，现在只作诊断。
+            --lookahead=beam（P3，S3 已删除 greedy）：唯一的通道是短视界束搜索
+            （`BardSequenceSearch`：8 个 GCD 槽 / 束宽 8，槽内两发 oGCD，节点分 = 累计伤害 + 终止存量）。
+            beam 仍接受（大小写不敏感），只为旧脚本不炸；greedy 与其它值一律抛 NotSupportedException
+            （单格 ObjectiveDamage 的对照臂已随 S3 删除，读数见 docs/ai-acr/negative-results.md）。
+            --beam-depth / --beam-width（P4b）：束搜索的深度（GCD 槽数）与束宽，只在 beam 臂下有效。
+            默认 8 / 8（= 包内默认）。它们只服务"视界够不够长"的扫描：实测 8→20 槽 aggregate 不动
+            （27 577 → 27 565），所以默认保持 8 / 8。
+            --song-plan（B）：模型臂的歌轴。off（默认）= 只在"没有歌在唱"时唱歌，三首依次跑满 45 秒
+            （周期约 136 秒），与改造前**逐位相同**；auto = 放浪神复唱就绪（120 秒）且规划窗 t_w 落在
+            [now − 1 000, now + 45 000 − 2 500] 时重唱放浪神（可以顶掉当前歌），周期回到约 120 秒。
+            只在 --lookahead=beam --window-plan=auto 下有效（没有 t_w 时这一档不开）。
+            --ogcd-hold（已删除）：B1b 起 oGCD 选法改成集合枚举，"这一发留不留"由束搜索的节点分裁决，
+            旧的"从尾部少取"变体（off / auto）不再存在；传这个开关会抛 NotSupportedException。
+            --ogcd-commit（已删除，S4）：B1d 实测承诺与关闭它时 planned/recovered/replaced/lost 逐位相同，
+            是冗余的执行通道；第二发由下一帧的正常选择提交。传这个开关会抛 NotSupportedException。
+            --terminal-value（已删除，S3b）：学习版终端价值 V 实测 −3.01 %（aggregate 28 723.04）、
+            `lindwurm` dotUptime 90.6 %，整条臂连同 `fit-terminal-value` 命令一起删除；
+            传这个开关或命令都会抛 NotSupportedException。
+            --proc-script：把鹰眼/诗心从"世界自己掷"变成显式输入（只 eval 与 fflogs-benchmark 收）：
+            fflogs-benchmark 上 derived（默认）= 逐 parse 从记录推导、off = 世界内置节拍、<path> = 显式文件；
+            eval 只收 <path>（没有记录可推）。derived 的诗心按最大值假设（每跳都给，assumption=repertoire:full），
+            因为国服 v1 没有 buff/damage 事件——重放因此把 Pitch Perfect 按最高档计价，这是假设不是读数。
+            显式 JSON 形如 {"hawksEyeAfterWeaponUse":[3,7],"repertoirePerSong":[[true,false,true],[true]]}：
+            序号是 1-based 的**武器技能**提交序号；逐跳数组按**第几首歌**（按唱计）分，true = 这一跳给 1 层。
+            字段缺省 = 那个接缝仍用内置节拍；整份不给 = 行为与以前逐位相同。
+
+            机制：当前唯一 profile 是研究口径（deployable=false，未确认项见
+            test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json）。所有子命令都要显式
+            加 --allow-research；profile 的 tableHash 与技能表对不上时，这个开关也不放行。
+            """);
+        return 0;
+    }
+}

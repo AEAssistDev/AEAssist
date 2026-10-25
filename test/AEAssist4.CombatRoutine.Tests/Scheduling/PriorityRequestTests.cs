@@ -1,0 +1,229 @@
+using AEAssist4.CombatRoutine.Contracts;
+using Xunit;
+// 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。
+using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
+using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+// PriorityRequest相关测试。
+public sealed class PriorityRequestTests
+{
+    [Fact]
+    public void RejectsUnknownActionInvalidTargetAndStaleOwnerWithoutMutation()
+    {
+        var setup = Setup();
+        setup.Host.FreezeError = ContractErrorCode.InvalidTarget;
+        Assert.Equal(PriorityRequestReason.InvalidTarget, Submit(setup, Template("one")).Reason);
+        setup.Host.FreezeError = ContractErrorCode.None;
+        Assert.Equal(PriorityRequestReason.UnknownAction, Submit(setup, Template("missing")).Reason);
+        Assert.Equal(PriorityRequestReason.StaleSession, setup.Scheduler.SubmitPriorityRequest(Template("one"), PackageSessionKey.Create("stale"), setup.Scheduler.Epoch, Invocation(setup.Rotation), setup.Frame, setup.Host, setup.Rotation).Reason);
+        Assert.Empty(setup.Scheduler.PriorityRequestHistory.Entries.ToArray());
+    }
+
+    [Fact]
+    public void CodePathIntentIsPackagedWithHostOwnedPolicy()
+    {
+        // 热键绑定的命令返回 Execute 时，宿主把动作意图包装成一条 forced 请求。策略由宿主封闭——
+        // TTL、优先级、打断策略都不从回调返回值取，否则"策略"就同时有了声明式和代码两个来源。
+        var intent = new ActionIntent(new("wardens-paean"), ActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.ForObjectId(11), WeaveTiming.SecondHalf, DeadlineMs: 1_234);
+        var template = CombatRoutineService.CodePathRequest("hotkey.wardens-paean", intent);
+
+        Assert.Equal("hotkey.wardens-paean", template.SourceKey);
+        Assert.Equal(PriorityClass.Forced, template.PriorityClass);
+        Assert.Equal(PriorityInterruptionPolicy.InterruptPlan, template.InterruptionPolicy);
+        Assert.True(template.TtlMs > 0);
+        // 同来源互相替换：连按同一个热键不该在队列里堆一串。
+        Assert.Equal(template.SourceKey, template.ReplacementKey);
+        // 动作意图自己的分量原样带过去。
+        Assert.Equal(intent.ActionKey, template.ActionKey);
+        Assert.Equal(intent.Lane, template.Lane);
+        Assert.Equal(intent.Target, template.Target);
+        Assert.Equal(intent.Weave, template.Weave);
+        Assert.Equal(intent.DeadlineMs, template.DeadlineMs);
+    }
+
+    [Fact]
+    public void EqualPriorityUsesCreationOrderAndReplacementIsAtomic()
+    {
+        var setup = Setup();
+        var first = Submit(setup, Template("one"));
+        var second = Submit(setup, Template("two"));
+        Execute(setup, 100);
+        Assert.Equal(1u, setup.Host.LastActualId);
+        Assert.Contains(setup.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == first.RequestId && x.State == PriorityRequestHistoryState.Submitted);
+        Assert.DoesNotContain(setup.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == second.RequestId && x.State == PriorityRequestHistoryState.Submitted);
+
+        var replacement = Setup();
+        var old = Submit(replacement, Template("one") with { ReplacementKey = "song" });
+        var current = Submit(replacement, Template("two") with { ReplacementKey = "song" });
+        Execute(replacement, 100);
+        Assert.Equal(2u, replacement.Host.LastActualId);
+        Assert.Single(replacement.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == old.RequestId && x.State == PriorityRequestHistoryState.Replaced);
+        Assert.Single(replacement.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == current.RequestId && x.State == PriorityRequestHistoryState.Submitted);
+    }
+
+    [Fact]
+    public void ForcedInterruptsPlanWhileHighRunsBeforeResolver()
+    {
+        var setup = Setup(plan: true);
+        Assert.Equal(PlanRequestResult.Accepted, setup.Scheduler.RequestPlan(new("plan", "test")));
+        Submit(setup, Template("one") with { InterruptionPolicy = PriorityInterruptionPolicy.InterruptPlan });
+        Execute(setup, 100);
+        Assert.Equal(PlanPreviousOutcome.Interrupted, setup.Scheduler.ActivePlanSnapshot!.Value.PreviousOutcome);
+        Assert.Equal(0, setup.Rotation.PlanCalls);
+
+        var high = Setup();
+        Submit(high, Template("two") with { PriorityClass = PriorityClass.High });
+        Execute(high, 100);
+        Assert.Equal(2u, high.Host.LastActualId);
+        Assert.Equal(0, high.Rotation.ResolverCalls);
+    }
+
+    [Fact]
+    public void ClosedWindowExpiresAndReservationNeverBypassesSafety()
+    {
+        var setup = Setup();
+        var request = Submit(setup, Template("one") with { TtlMs = 5 });
+        Execute(setup, 100, casting: true);
+        Execute(setup, 105, casting: true);
+        Assert.Equal(0, setup.Host.Requests);
+        Assert.Single(setup.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == request.RequestId && x.State == PriorityRequestHistoryState.Expired);
+
+        var reserved = Setup();
+        reserved.Scheduler.RequestUtility(Intent("one"));
+        Execute(reserved, 100);
+        Submit(reserved, Template("two"));
+        Execute(reserved, 101);
+        Assert.Equal(1, reserved.Host.Requests);
+        reserved.Host.ValidationError = ContractErrorCode.OutOfRange;
+        reserved.Scheduler.UnloadPublication();
+        reserved.Scheduler.InstallPublication(reserved.Rotation);
+        var blocked = Submit(reserved, Template("two"));
+        Execute(reserved, 102);
+        Assert.Equal(1, reserved.Host.Requests);
+        Assert.Single(reserved.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == blocked.RequestId && x.State == PriorityRequestHistoryState.ValidationBlocked && x.ErrorCode == ContractErrorCode.OutOfRange);
+    }
+
+    [Fact]
+    public void CancellationRequiresExactOwnerAndTerminalIsExactOnce()
+    {
+        var setup = Setup();
+        var accepted = Submit(setup, Template("one"));
+        Assert.Equal(PriorityRequestReason.NotOwner, setup.Scheduler.CancelPriorityRequest(accepted.RequestId!.Value, PackageSessionKey.Create("other"), 100).Reason);
+        Assert.Equal(PriorityRequestSubmitOutcome.Accepted, setup.Scheduler.CancelPriorityRequest(accepted.RequestId.Value, setup.Rotation.SessionKey, 100).Outcome);
+        Assert.Equal(PriorityRequestReason.AlreadyTerminal, setup.Scheduler.CancelPriorityRequest(accepted.RequestId.Value, setup.Rotation.SessionKey, 101).Reason);
+        Assert.Single(setup.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == accepted.RequestId && x.State == PriorityRequestHistoryState.Cancelled);
+    }
+
+    [Fact]
+    public void StopReloadAndResumeDoNotMigrateOrReplayRequests()
+    {
+        var stopped = Setup(idle: true);
+        Submit(stopped, Template("one"));
+        stopped.Scheduler.Stop();
+        stopped.Scheduler.Resume();
+        Execute(stopped, 101);
+        Assert.Equal(0, stopped.Host.Requests);
+
+        var reload = Setup(idle: true);
+        var old = Submit(reload, Template("one"));
+        reload.Scheduler.UnloadPublication();
+        var replacement = new RequestRotation(idle: true);
+        reload.Scheduler.InstallPublication(replacement);
+        Execute(reload with { Rotation = replacement }, 101);
+        Assert.Equal(0, reload.Host.Requests);
+        Assert.Single(reload.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == old.RequestId && x.State == PriorityRequestHistoryState.Cancelled);
+    }
+
+    [Fact]
+    public void SubmittedAttemptPublishesOneTerminalOutcome()
+    {
+        var setup = Setup();
+        var request = Submit(setup, Template("one"));
+        Execute(setup, 100);
+        setup.Scheduler.Stop();
+        setup.Scheduler.Stop();
+        Assert.Single(setup.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == request.RequestId && x.State == PriorityRequestHistoryState.AttemptTerminal && x.AttemptState == ActionAttemptState.Cancelled);
+    }
+
+    [Fact]
+    public void ForeignConfirmedSubmissionDoesNotAdvanceOrFailTheActivePlan()
+    {
+        // plan 等待帧中 High 优先请求提交并 Confirmed：外来 attempt 不得推进（更不得失败）激活中的 plan。
+        var setup = Setup(plan: true, idle: true);
+        Assert.Equal(PlanRequestResult.Accepted, setup.Scheduler.RequestPlan(new("plan", "test")));
+        Submit(setup, Template("one") with { PriorityClass = PriorityClass.High });
+        Execute(setup, 100);
+        Assert.Equal(1, setup.Host.Requests);
+        Assert.Equal(PlanState.Active, setup.Scheduler.PlanState);
+        // 外来 attempt 的确认事件到达：plan 保持 Active，等待自己的步骤（修复前会被 Bind→Confirmed→AdvanceStep 错误推进）。
+        Execute(setup, 110, [new(CombatEventKind.ActionEffect, 7, 1, 110, 1, 1)]);
+        Assert.Equal(PlanState.Active, setup.Scheduler.PlanState);
+    }
+
+    private static SetupState Setup(bool plan = false, bool idle = false)
+    {
+        var scheduler = new CombatScheduler();
+        var rotation = new RequestRotation(plan, idle);
+        scheduler.InstallPublication(rotation);
+        if (plan) scheduler.RegisterPlans(rotation.Plans);
+        CombatFrame frame = default;
+        new CombatFramePublisher(new Source(100), new TargetMemory()).TryPublish(value => frame = value);
+        return new(scheduler, rotation, new Host(), frame);
+    }
+    private static PriorityRequestResult Submit(SetupState setup, PriorityRequestTemplate template) => setup.Scheduler.SubmitPriorityRequest(template, setup.Rotation.SessionKey, setup.Scheduler.Epoch, Invocation(setup.Rotation), setup.Frame, setup.Host, setup.Rotation);
+    private static void Execute(SetupState setup, long nowMs, bool casting = false) => new CombatFramePublisher(new Source(nowMs), new TargetMemory()).TryPublish(frame => setup.Scheduler.ExecuteFrame(frame, new(nowMs, 7, 1000, 2500, 0, casting), setup.Host, setup.Rotation, true, false));
+    private static void Execute(SetupState setup, long nowMs, CombatEvent[] events) => new CombatFramePublisher(new Source(nowMs, events), new TargetMemory()).TryPublish(frame => setup.Scheduler.ExecuteFrame(frame, new(nowMs, 7, 1000, 2500, 0, false), setup.Host, setup.Rotation, true, false));
+    private static InvocationIdentity Invocation(RequestRotation rotation) => new(new(new("test.package"), new("test.rotation")), InvocationKind.NamedCommand, "request");
+    private static PriorityRequestTemplate Template(string key) => new("test", new(key), ActionLane.Ogcd, PriorityClass.Forced, 10, AEAssist4.CombatRoutine.Contracts.ActionTarget.Self, WeaveTiming.Asap, 1000, null, null, PriorityInterruptionPolicy.PreservePlan);
+    private static ActionIntent Intent(string key) => new(new(key), ActionKind.Ogcd, ActionLane.Ogcd, AEAssist4.CombatRoutine.Contracts.ActionTarget.Self, Source: "test");
+
+    private sealed record SetupState(CombatScheduler Scheduler, RequestRotation Rotation, Host Host, CombatFrame Frame);
+    private sealed class RequestRotation(bool plan = false, bool idle = false) : IRotationCallbackHost
+    {
+        public PackageSessionKey SessionKey { get; } = PackageSessionKey.Create("request");
+        public string Name => "request";
+        public string Author => "test";
+        public ActionCatalog ActionCatalog { get; } = new([new(new("one"), ActionKind.Ogcd, 1, ActionTargetCompatibility.Self, false), new(new("two"), ActionKind.Ogcd, 2, ActionTargetCompatibility.Self, false)]);
+        public IReadOnlyList<ResolverRegistration> ResolverRegistrations => [new("resolver", ResolverLane.Ogcd)];
+        public IReadOnlyList<PlanDefinition> Plans => plan ? [PlanDefinition.Create("plan", PlanKind.Sequence, PlanActivationPolicy.Explicit).WithSteps([new("step")]).WithCallback((_, _) => PlanStepResult.Wait)] : [];
+        public int ResolverCalls { get; private set; }
+        public int PlanCalls { get; private set; }
+        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) { ResolverCalls++; return idle ? ResolverResult.NoDecision : ResolverResult.Execute(Intent("one")); }
+        // 形参必须是 `ICombatFrame`：接口成员收的是它，写成 `CombatFrame` 就不算实现，
+        // 于是这里的 PlanCalls 永远停在 0，`ForcedInterruptsPlanWhileHighRunsBeforeResolver` 里
+        // 那条"plan 一次都没被求值"的断言会变成恒真——它曾经就是这样（Task 1.6 实测）。
+        public PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation) { PlanCalls++; return PlanStepResult.Execute(Intent("two")); }
+        public void Dispose() { }
+    }
+    private sealed class Host : IActionExecutionHost
+    {
+        public ContractErrorCode FreezeError { get; set; }
+        public ContractErrorCode ValidationError { get; set; }
+        public int Requests { get; private set; }
+        public uint LastActualId { get; private set; }
+        public FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame) => FreezeError == ContractErrorCode.None ? new(ContractErrorCode.None, intent.ActionKey.Value == "one" ? 1u : 2u, ResolvedActionTarget.ForObjectId(7)) : new(FreezeError, 0, null);
+        public ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target) => ValidationError;
+        public bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target) { Requests++; LastActualId = actualId; return true; }
+    }
+    private sealed class Source(long nowMs, CombatEvent[]? events = null) : ICombatFrameSnapshotSource
+    {
+        public long MonotonicTimeMs => nowMs;
+        public CombatFrameHeader ReadHeader(long sampledAtMs) => new(sampledAtMs, 1, 1);
+        public PlayerSnapshot? ReadPlayer() => new(7, null, null, default, 0, 100, 100, null, null);
+        public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count) { count = 0; return true; }
+        public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count) { count = 0; return true; }
+        public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count) { count = 0; return true; }
+        public int CopyEvents(long start, long end, Span<CombatEvent> destination, out EventLoss loss)
+        {
+            loss = new(EventLossKind.Complete, null);
+            if (events is null)
+                return 0;
+            events.CopyTo(destination);
+            return events.Length;
+        }
+        public bool TryReadGauge(out JobGaugePayload gauge) { gauge = default; return false; }
+        
+    }
+}

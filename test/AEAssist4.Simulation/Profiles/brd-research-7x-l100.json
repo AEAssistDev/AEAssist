@@ -1,0 +1,77 @@
+{
+  "id": "brd-research-7x-l100",
+  "title": "Bard 7.x level-100 research profile (non-deployable)",
+  "schemaVersion": 1,
+  "tableHash": "123d0cab24789575870e44083316f2835b10bab7eb36108706eeb056ef16ae0c",
+  "deployable": false,
+  "evidence": [
+    {
+      "kind": "code",
+      "reference": "test/AEAssist4.Simulation/SimulatedActionSpec.cs:180",
+      "claim": "BardDefaults is the only action table the simulator reads; this profile describes it and never overrides it."
+    },
+    {
+      "kind": "code",
+      "reference": "test/AEAssist4.Simulation/SimulatedCombatWorld.Time.cs:34",
+      "claim": "Advance is the only evolution entry point; the order of tick, cast, lock and gauge phases is fixed there."
+    },
+    {
+      "kind": "probe",
+      "reference": "docs/world-probe.md",
+      "claim": "Real-machine WORLD probe lines are authoritative over external research for lock, recast, song and gauge behaviour."
+    },
+    {
+      "kind": "external",
+      "reference": "docs/ffxiv-pve-combat-timing.md",
+      "claim": "Combat timing research (queue windows, server ticks, cast-end application) is a hypothesis set, not a mechanic contract."
+    },
+    {
+      "kind": "external",
+      "reference": "docs/ffxiv-brd-pve.md",
+      "claim": "Bard rotation research (song order, proc counts, Soul Voice) is a hypothesis set; its numbers stay unverified until probed."
+    },
+    {
+      "kind": "external",
+      "reference": "https://na.finalfantasyxiv.com/jobguide/bard/",
+      "claim": "Official job guide (last update 2026-10-13, all descriptions at level 100) is the source for potencies, recast times, DoT and Ready durations, and for the two items resolved in 2026-10-20: Soul Voice +5 per Repertoire granted, Army's Muse 1/2/4/12 %."
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "song-judgement-count",
+      "question": "Does one 45 s song produce 14 or 15 repertoire judgement opportunities?",
+      "currentDefault": "One global 3 s DoT tick (SimulatedCombatWorld.Time.cs:112-135) gives 15 opportunities in 45 s; the 4-of-5 cadence in BardGaugeModel.cs:212-229 yields 12 successes. The research doc claims 14 judgements.",
+      "probe": "WORLD songProc: checkIndex, repBefore/repAfter, soulBefore/soulAfter for one full song"
+    },
+    {
+      "id": "dot-tick-phase",
+      "question": "Do all DoTs share one global 3 s tick clock, or does each status carry its own phase?",
+      "currentDefault": "One global 3 s clock anchored at Reset (SimulatedCombatWorld.Time.cs:112-135); refreshing never re-phases it.",
+      "probe": "WORLD tick: apply a DoT at 2.9 s and log the first damage event"
+    },
+    {
+      "id": "cast-end-application",
+      "question": "Are gauge, status and damage effects applied at cast end rather than at submit?",
+      "currentDefault": "Effects land at submit (SimulatedCombatWorld.Action.cs:197-259); an interrupted cast keeps them applied.",
+      "probe": "WORLD use plus cast around a 2 s cast, with the cast cancelled and with it completed"
+    },
+    {
+      "id": "self-buff-ordering",
+      "question": "Do self-buffs applied by an action land before or after that action's own damage?",
+      "currentDefault": "Gauge effects and applied statuses land before the same action's direct damage is settled (SimulatedCombatWorld.Action.cs:197-249), so a weaponskill's own proc buff can buff its own hit.",
+      "probe": "WORLD use + status in the same frame for a weaponskill that procs a self-buff, compared with the damage event order"
+    },
+    {
+      "id": "auto-attack-excluded",
+      "question": "How large is the auto-attack share, and should it ever enter the score?",
+      "currentDefault": "Not modeled; --combat-run and the training score (EpisodeResult.cs:164) exclude auto-attack damage (owner decision: it is not controllable).",
+      "probe": "none: excluded by owner decision, recorded here so the omission stays visible"
+    },
+    {
+      "id": "input-queue-depth",
+      "question": "How deep is the client input queue, and does a GCD queued during the lock still fire?",
+      "currentDefault": "Not modeled: submit succeeds only when recast is ready, lock is 0 and no cast is running (SimulatedCombatWorld.Action.cs:31-39); the 500 ms figure is the host queue window (CombatScheduler.cs:17), not the game's.",
+      "probe": "WORLD use/blocked for a GCD queued 200-600 ms before the recast ends"
+    }
+  ]
+}

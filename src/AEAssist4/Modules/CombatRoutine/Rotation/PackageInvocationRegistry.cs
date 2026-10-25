@@ -1,0 +1,271 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+using AEAssist4.Framework.Log;
+
+namespace AEAssist4.CombatRoutine;
+
+// package 回调类型（v5 delegate-first）。除注册表主类外的其余类型都是其共享访问辅助类型。
+public enum PackageCallbackKind
+{
+    /// <summary>配置回调。</summary>
+    Configure,
+    /// <summary>解析回调。</summary>
+    Resolve,
+    /// <summary>计划步骤回调。</summary>
+    PlanStep,
+    /// <summary>命名命令回调。</summary>
+    NamedCommand,
+    /// <summary>"进入"生命周期通知回调。</summary>
+    Enter,
+    /// <summary>"退出"生命周期通知回调。</summary>
+    Exit,
+    /// <summary>每帧生命周期回调。</summary>
+    Update,
+    /// <summary>执行事件回调。</summary>
+    ExecutionEvent,
+    /// <summary>释放回调。</summary>
+    Dispose
+}
+
+// 全局唯一的回调单元 id。
+public readonly record struct CallbackId(
+    // 回调 GUID。
+    Guid Value)
+{
+    /// <summary>创建新的回调 id。</summary>
+    public static CallbackId Create() => new(Guid.NewGuid());
+}
+
+// 包回调结果（成功与否 + 拒绝原因 + 可选产出值 + 失败时的原始异常）。
+public readonly record struct InvocationResult<T>(
+    // 是否成功。
+    bool Succeeded,
+    // 拒绝/失败原因。
+    PackageResultReason Reason,
+    // 成功时的产出值。
+    T? Value,
+    // 失败时的原始异常：`SettingFault` 与 `CallbackFailed` 两种失败都带着它，被拒（没有跑过作者代码）
+    // 与成功时为 null。异常在这里随结果一起交给调用方，不是"留一份副本给人去环形缓冲里捞"——
+    // 隔离异常是对的，把它丢掉是另一回事（调用方要拿异常类型与原文去决定 selection 成败、打日志）。
+    Exception? Fault = null);
+
+// 进行中回调的借用租约，Dispose 归还并可能触发关闭收尾。
+public sealed class InvocationLease : IDisposable
+{
+    private Action? _release;
+    internal InvocationLease(CallbackId callbackId, PackageCallbackKind kind, Delegate callback, Action release)
+    {
+        CallbackId = callbackId; Kind = kind; Callback = callback; _release = release;
+    }
+    public CallbackId CallbackId { get; }
+    public PackageCallbackKind Kind { get; }
+    internal Delegate Callback { get; }
+    public void Dispose() { var release = _release; _release = null; release?.Invoke(); }
+}
+
+// 包回调注册表：注册/租借/关闭回调，隔离异常并防护 ALC 卸载竞态。
+public sealed class PackageInvocationRegistry
+{
+    // 本类不构成安全沙箱——ACR 是受信任内部代码。这里的门控纯粹是为了宿主正确性，
+    // 承担四个非安全职责（每个都对应一个真实的崩溃场景）：
+    // 1) 异常隔离：回调抛出的任何异常都在 Invoke 边界转为失败结果，不让单个 ACR 的
+    //    bug 沿 PackageRotationProxy → CombatScheduler → IFramework.Update 一路冒泡
+    //    打断整帧主循环（见 Invoke 的 catch）。
+    // 2) ALC 卸载竞态防护：collectible ALC 卸载前必须 drain 完所有进行中的回调，否则回调
+    //    代码会在已 Unload 的 ALC 里执行（use-after-unload，必崩）。由 Close→TryAcquire
+    //    拒新 lease→Release 等最后一个 lease 归还→CompleteClose 才 Unload 实现。
+    // 3) Close-from-callback 重入：若回调触发自身 session 的重载关闭，清理必须延迟到该
+    //    调用链最外层 lease 归还后再执行（Completing 标志 + Release 末尾触发），否则会
+    //    卸载正在执行的代码。
+    // 4) Exit-only 例外：关闭阶段普通回调一律拒绝，仅放行一次 Exit 生命周期回调（AllowExit）。
+    // 协议已最小化：Active 计数、Closing/Completing/AllowExit 标志都对应上述至少一个真实
+    // 崩溃场景，无冗余可删。
+    private readonly Dictionary<CallbackId, CallbackCell> _callbacks = [];
+    private readonly Dictionary<PackageSessionKey, SessionState> _sessions = [];
+    private readonly List<string> _diagnostics = [];
+    internal int CallbackCount => _callbacks.Count;
+    internal int SessionCount => _sessions.Count;
+    public IReadOnlyList<string> Diagnostics => _diagnostics;
+    public PackageRegistryRootCount RootCount => new(_sessions.Count, _callbacks.Count, _sessions.Values.Sum(session => session.Active));
+
+    public void RegisterSession(PackageSessionKey sessionKey, Action release)
+    {
+        _sessions.Add(sessionKey, new SessionState(release));
+    }
+
+    public CallbackId Register(PackageSessionKey owner, PackageCallbackKind kind, Delegate callback)
+    {
+        if (!_sessions.ContainsKey(owner))
+            throw new InvalidOperationException("Session is not registered.");
+        var id = CallbackId.Create();
+        _callbacks.Add(id, new(owner, kind, callback));
+        return id;
+    }
+
+    public InvocationResult<T> Invoke<T>(CallbackId id, PackageSessionKey owner, PackageCallbackKind kind, Func<Delegate, T> invoke)
+    {
+        var lease = TryAcquire(id, owner, kind);
+        if (lease == null)
+        {
+            Record($"CallbackRejected:{kind}");
+            return new(false, PackageResultReason.CallbackRejected, default);
+        }
+        using (lease)
+        {
+            try
+            {
+                return new(true, PackageResultReason.None, invoke(lease.Callback));
+            }
+            catch (SettingAccessException exception)
+            {
+                // 设置读取出错是作者写错了 key 或 reader，不能跟普通回调异常一样静默吞掉——否则表现
+                // 成"开关点了没反应"，没人查得出来。单独归类，由 PackageRotationProxy 把该 rotation 停掉。
+                // 原文随结果交回调用方（`Fault`），proxy 从这里取详情打日志。
+                Record($"SettingFault:{exception.Message}");
+                return new(false, PackageResultReason.SettingFault, default, exception);
+            }
+            catch (Exception exception)
+            {
+                // 职责 1（异常隔离）：包 callback 的任何异常都在此边界吞掉并转为失败结果。
+                // 不吞的话异常会沿 PackageRotationProxy → CombatScheduler → IFramework.Update
+                // 一路冒泡，单个 ACR 的 bug 就能打断整帧主循环。这里是"隔离"，不止是"检测"。
+                //
+                // 隔离 ≠ 静默：结果里的 `Fault` 带走异常（生命周期通知据此让 selection 失败、填 `FaultDetail`），
+                // 日志里再按门控留一条 Warning。这条 Warning 是**唯一**覆盖全部回调种类（resolver / plan step /
+                // command / Enter / Exit / Update / execution event）的落盘痕迹——`_diagnostics` 那个环形缓冲
+                // 撑不起这个职责：它今天没有任何生产读取方，只在内存里、没人读的字符串等于没记。
+                // 门控不是整洁要求：`OnUpdate` 每帧都可能抛，不限流的话 async sink 满了会把别的日志一起悄悄丢掉。
+                if (_sessions.TryGetValue(owner, out var session) && ShouldLogFault(session, kind, exception))
+                    CoreLogger.Warning($"ACR callback {kind} faulted; the fault is isolated at the invocation boundary and the host continues. {exception}");
+                Record($"CallbackFailed:{kind}");
+                return new(false, PackageResultReason.CallbackFailed, default, exception);
+            }
+        }
+    }
+
+    public InvocationLease? TryAcquire(CallbackId id, PackageSessionKey owner, PackageCallbackKind kind)
+    {
+        // 职责 2/3 的入口闸：关闭中的 session 拒绝新 lease（唯一例外是关闭阶段放行的一次
+        // Exit 生命周期回调：AllowExit && kind==Exit）。这保证 ALC 不会被在它仍被
+        // 调用时卸载。Owner/Kind 复核是宿主侧接线 bug 兜底（防止把别的 session 或别的
+        // callback 类型的 id 误传进来），不是 ACR 不可信。
+        if (!_callbacks.TryGetValue(id, out var cell)
+            || cell.Owner != owner
+            || cell.Kind != kind
+            || !_sessions.TryGetValue(owner, out var session)
+            || session.Closing && !(session.AllowExit && kind == PackageCallbackKind.Exit))
+            return null;
+
+        session.Active++;
+        return new(id, kind, cell.Callback, () => Release(owner, session));
+    }
+
+    private void Release(PackageSessionKey owner, SessionState session)
+    {
+        // 职责 2/3：lease 归还时递减进行中计数；若关闭已请求且这是最后一个进行中的回调，
+        // 由它负责触发 CompleteClose——这保证 ALC 卸载发生在最后一个回调返回之后。
+        // Completing 检查防止 AfterDrain（Exit 回调）期间 Release 重入 CompleteClose。
+        session.Active--;
+        if (session.Closing && !session.Completing && session.Active == 0)
+            CompleteClose(owner, session);
+    }
+
+    public void Close(PackageSessionKey sessionKey, Action? afterDrain = null)
+    {
+        if (!_sessions.TryGetValue(sessionKey, out var session) || session.Closing)
+            return;
+        // 关闭 gate 先立：置 Closing=true，此后 TryAcquire 拒绝新回调（职责 2）。
+        // afterDrain 在 CompleteClose 里、移除回调 cell 之前执行，用于投递唯一允许的 Exit
+        // 生命周期回调并做 owned-work 清理。若此刻已无进行中的回调则直接收尾；否则等最后一个
+        // lease 归还时由 Release 触发 CompleteClose（make-before-drain-then-unload）。
+        session.Closing = true;
+        session.AfterDrain = afterDrain;
+        if (session.Active == 0)
+            CompleteClose(sessionKey, session);
+    }
+
+    private void CompleteClose(PackageSessionKey sessionKey, SessionState session)
+    {
+        // 此时 gate 已关且普通 lease 全部 drain 完。按严格顺序收尾，顺序不可调：
+        // 1) Completing=true 阻止 Release 重入；AllowExit=true 仅放行 afterDrain 里的 Exit。
+        // 2) 先跑 afterDrain（owner 清理 + 唯一 Exit 生命周期回调），失败只记诊断不中断顺序。
+        // 3) 再移除该 session 的全部 callback cell——必须在 Exit 投递之后，否则 Exit 找不到 cell。
+        // 4) 最后才调用 session.Release()（触发 collectible ALC.Unload）。若先 unload，
+        //    afterDrain 的代码就运行在已卸载的 ALC 里（职责 2 防的崩溃）。
+        session.Completing = true;
+        session.AllowExit = true;
+        try { session.AfterDrain?.Invoke(); }
+        catch { Record("CloseCleanupFailed"); }
+        finally { session.AllowExit = false; }
+
+        var callbacks = _callbacks.ToArray();
+        for (var index = 0; index < callbacks.Length; index++)
+        {
+            var callback = callbacks[index];
+            if (callback.Value.Owner == sessionKey)
+                _callbacks.Remove(callback.Key);
+        }
+
+        _sessions.Remove(sessionKey);
+        // 最后一步：释放 package root，触发 collectible ALC 卸载。
+        // 这一步失败必须留痕：它的后果是那次 `Unload()` 没发生（闭包中途抛了）。以前这里只往
+        // `_diagnostics` 里塞一个字符串，而那个列表**今天没有任何生产读取方**（Task 1.4 之后
+        // `PackageRotationProxy.Observe` 也改成读 `InvocationResult.Fault` 了），`CloseReleaseFailed`
+        // 更不会有人读到。所以这一类的失败一律 Error + Record 两条都写。
+        try { session.Release(); }
+        catch (Exception exception)
+        {
+            CoreLogger.Error($"Package session {sessionKey} release failed; the package ALC was not unloaded. {exception}");
+            Record("CloseReleaseFailed");
+        }
+    }
+
+    private void Record(string value)
+    {
+        const int capacity = 128;
+        if (_diagnostics.Count == capacity)
+            _diagnostics.RemoveAt(0);
+        _diagnostics.Add(value);
+    }
+
+    // 故障日志的门控：同一个 session 里每种 (kind, 异常类型) 只放行一条 Warning。
+    // 键空间有界——kind 是闭合枚举，异常类型来自包自己（数量级是"作者声明了几种异常"），
+    // 没有一个是"每帧一个新值"。门控状态挂在 `SessionState` 上，随会话关闭一起消失：
+    // 挂在注册表上就退化成"每个进程只报一次"，重载之后同一个 bug 会变得无声。
+    private static bool ShouldLogFault(SessionState session, PackageCallbackKind kind, Exception exception)
+    {
+        session.FaultLogKeys ??= [];
+        return session.FaultLogKeys.Add(HashCode.Combine((int)kind, exception.GetType()));
+    }
+    // 内部结构：回调单元（owner/kind/委托）。
+    private sealed record CallbackCell(
+        // 所属会话。
+        PackageSessionKey Owner,
+        // 回调种类。
+        PackageCallbackKind Kind,
+        // 回调委托。
+        Delegate Callback);
+    // 关闭协议的状态机字段：Active=进行中的 lease 计数（drain 判据）；Closing=已请求关闭
+    // （TryAcquire 拒新 lease）；Completing=正在执行 CompleteClose（阻止 Release 重入）；
+    // AllowExit=仅在 afterDrain 期间为 true，放行唯一 Exit 生命周期回调；AfterDrain=关闭时
+    // owner 注册的清理 + Exit 投递回调；FaultLogKeys=故障日志门控的键集（见 ShouldLogFault）。
+    private sealed class SessionState(Action release)
+    {
+        public int Active;
+        public bool Closing;
+        public bool Completing;
+        public bool AllowExit;
+        public Action? AfterDrain;
+        public Action Release { get; } = release;
+        public HashSet<int>? FaultLogKeys;
+    }
+}
+
+// 根计数快照（供诊断/容量展示）。
+public readonly record struct PackageRegistryRootCount(
+    // 活跃会话数。
+    int Sessions,
+    // 回调单元数。
+    int CallbackCells,
+    // 进行中的租约数。
+    int ActiveLeases);

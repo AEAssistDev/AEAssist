@@ -1,0 +1,207 @@
+using System.Numerics;
+
+namespace AEAssist4.CombatRoutine.Contracts;
+/// <summary>循环定义的流式构建器；链式声明 resolver、command、plan 等能力后由宿主冻结。</summary>
+public sealed class Rotation
+{
+    private readonly List<ResolverRegistration> _resolvers = [];
+    private readonly Dictionary<string, ResolverCallback> _resolverHandlers = new(StringComparer.Ordinal);
+    private readonly HashSet<(ResolverLane Lane, ResolverCallback Handler)> _resolverDuplicates = new();
+    private readonly List<Command> _commands = [];
+    private readonly Dictionary<string, NamedCommandCallback> _commandHandlers = new(StringComparer.Ordinal);
+    private readonly HashSet<NamedCommandCallback> _commandDuplicates = new();
+    private IReadOnlyList<PlanDefinition>? _plans;
+    private RotationUi? _ui;
+    private LifecycleNoticeCallback? _onEnter;
+    private LifecycleNoticeCallback? _onExit;
+    private LifecycleUpdateCallback? _onUpdate;
+    private ExecutionEventCallback? _events;
+    private Action? _dispose;
+    private ActionCatalog? _catalog;
+    private IReadOnlyList<ICustomUiTab>? _customUiTabs;
+    private IReadOnlyList<RotationFactDeclaration>? _facts;
+    private bool _frozen;
+
+    private Rotation() { }
+
+    /// <summary>创建空 rotation；至少要再链一个 <see cref="Resolver(ResolverLane, ResolverCallback)"/> 才合法。</summary>
+    public static Rotation Create() => new();
+
+    /// <summary>逐声明注册一个 resolver 及其 handler。同一 lane 内按声明顺序调用，无 numeric priority。同一 lane 内重复 handler 抛异常。诊断名从 handler.Method.Name 自动派生。</summary>
+    public Rotation Resolver(ResolverLane lane, ResolverCallback handler)
+    {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(handler);
+        if (!_resolverDuplicates.Add((lane, handler))) throw new ArgumentException($"Duplicate resolver handler in lane {lane}.", nameof(handler));
+        var ordinal = _resolvers.Count(r => r.Lane == lane);
+        var name = DeriveDiagnosticName(handler.Method?.Name, $"#{ordinal}");
+        var key = $"{lane}:{name}";
+        if (!_resolverHandlers.TryAdd(key, handler)) throw new ArgumentException($"Duplicate resolver diagnostic name: {key}", nameof(handler));
+        _resolvers.Add(new(key, lane));
+        return this;
+    }
+    /// <summary>逐声明注册一个 resolver 及其 handler，并显式指定诊断名（如优先级规则表逐条注册）。诊断键为 "Lane:Name"；name 不得为空白或包含 ':'，同一 rotation 内 "Lane:Name" 唯一。同一 lane 内重复 handler 抛异常。</summary>
+    public Rotation Resolver(ResolverLane lane, string name, ResolverCallback handler)
+    {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (name.Contains(':')) throw new ArgumentException($"Resolver name '{name}' must not contain ':'.", nameof(name));
+        if (!_resolverDuplicates.Add((lane, handler))) throw new ArgumentException($"Duplicate resolver handler in lane {lane}.", nameof(handler));
+        var key = $"{lane}:{name}";
+        if (!_resolverHandlers.TryAdd(key, handler)) throw new ArgumentException($"Duplicate resolver diagnostic name: {key}", nameof(handler));
+        _resolvers.Add(new(key, lane));
+        return this;
+    }
+    /// <summary>逐声明注册一个 named command 及其 handler。重复 handler 抛异常。诊断名从 handler.Method.Name 自动派生。</summary>
+    public Rotation Command(NamedCommandCallback handler)
+    {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(handler);
+        if (!_commandDuplicates.Add(handler)) throw new ArgumentException("Duplicate command handler.", nameof(handler));
+        var name = DeriveDiagnosticName(handler.Method?.Name, $"command#{_commands.Count}");
+        if (!_commandHandlers.TryAdd(name, handler)) throw new ArgumentException($"Duplicate command diagnostic name: {name}", nameof(handler));
+        _commands.Add(new(name));
+        return this;
+    }
+    /// <summary>设置循环的 UI 定义。</summary>
+    public Rotation Ui(RotationUi ui) { SetOnce(ref _ui, ui, nameof(Ui)); return this; }
+    /// <summary>声明 plan 集合；每个 plan 必须已通过 <see cref="PlanDefinition.WithCallback"/> 绑定自己的回调。
+    /// plan 由 ACR 自己的代码按 plan key 请求（resolver 的 <c>RequestPlan</c> / command handler 的 <c>Request</c>），
+    /// 没有"外部名字 → plan"的绑定集合。</summary>
+    public Rotation Plans(IReadOnlyList<PlanDefinition> plans) { SetOnce(ref _plans, plans, nameof(Plans)); return this; }
+    /// <summary>设置动作目录。</summary>
+    public Rotation ActionCatalog(ActionCatalog catalog) { SetOnce(ref _catalog, catalog, nameof(ActionCatalog)); return this; }
+    /// <summary>声明本 rotation 每帧向宿主发布的命名事实。事实名必须非空白且互不相同；时间轴条件按名字读它们。</summary>
+    public Rotation Facts(params RotationFactDeclaration[] declarations)
+    {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(declarations);
+        if (declarations.Length == 0) throw new ArgumentException("At least one fact declaration is required.", nameof(declarations));
+        if (InvalidKeys(declarations.Select(d => d.Name)))
+            throw new ArgumentException("Duplicate or blank fact name.", nameof(declarations));
+        if (declarations.Any(d => !Enum.IsDefined(d.Kind)))
+            throw new ArgumentException("Invalid fact kind.", nameof(declarations));
+        _facts = Array.AsReadOnly(declarations.ToArray());
+        return this;
+    }
+    /// <summary>设置"进入"通知回调：rotation 被选中时调用一次。</summary>
+    public Rotation OnEnter(LifecycleNoticeCallback callback) { SetOnce(ref _onEnter, callback, nameof(OnEnter)); return this; }
+    /// <summary>设置"退出"通知回调：停手、切职、被替换或会话关闭前调用一次。</summary>
+    public Rotation OnExit(LifecycleNoticeCallback callback) { SetOnce(ref _onExit, callback, nameof(OnExit)); return this; }
+    /// <summary>设置每帧回调：只在启用、未暂停、未停止且本帧已发布时调用。</summary>
+    public Rotation OnUpdate(LifecycleUpdateCallback callback) { SetOnce(ref _onUpdate, callback, nameof(OnUpdate)); return this; }
+    /// <summary>设置执行事件回调。</summary>
+    public Rotation Events(ExecutionEventCallback callback) { SetOnce(ref _events, callback, nameof(Events)); return this; }
+    /// <summary>设置释放回调。</summary>
+    public Rotation OnDispose(Action callback) { SetOnce(ref _dispose, callback, nameof(OnDispose)); return this; }
+    /// <summary>声明自定义 ImGui tab 集合。每个 tab 必须有非空唯一的 TabNameKey。宿主在 Standard 页面之后渲染。</summary>
+    public Rotation CustomUi(params ICustomUiTab[] tabs)
+    {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(tabs);
+        if (tabs.Length == 0) throw new ArgumentException("At least one custom UI tab is required.", nameof(tabs));
+        if (tabs.Any(t => t is null || string.IsNullOrWhiteSpace(t.TabNameKey)))
+            throw new ArgumentException("Custom UI tab TabNameKey is required.", nameof(tabs));
+        var keys = tabs.Select(t => t.TabNameKey).ToArray();
+        if (keys.Distinct(StringComparer.Ordinal).Count() != keys.Length)
+            throw new ArgumentException("Duplicate custom UI tab TabNameKey.", nameof(tabs));
+        _customUiTabs = Array.AsReadOnly(tabs.ToArray());
+        return this;
+    }
+
+    internal FrozenRotation Freeze()
+    {
+        EnsureMutable();
+        var resolvers = Array.AsReadOnly(_resolvers.ToArray());
+        var plans = Array.AsReadOnly((_plans ?? []).ToArray());
+        var commands = Array.AsReadOnly(_commands.ToArray());
+        // 既有校验：非空 key、唯一 key、每个 plan 有 step 且 callback 非空。
+        // resolver/command handler 缺失在注册期由 TryAdd 保证不可能，此处不再重复校验。
+        if (resolvers.Count == 0 || InvalidKeys(resolvers.Select(x => x.Key)) || InvalidKeys(plans.Select(x => x.Key))
+            || InvalidKeys(commands.Select(x => x.Name))
+            || plans.Any(x => x.Steps.Count == 0 || InvalidKeys(x.Steps.Select(step => step.Key)) || x.Callback is null))
+            throw new InvalidOperationException("Invalid rotation declaration.");
+        // v5 新增跨引用校验：hotkey/button 引用的目标必须命中已声明集合。
+        ValidateCrossReferences(_ui, commands);
+        var customTabs = Array.AsReadOnly((_customUiTabs ?? []).ToArray());
+        var facts = Array.AsReadOnly((_facts ?? []).ToArray());
+        _frozen = true;
+        return new(resolvers, new Dictionary<string, ResolverCallback>(_resolverHandlers, StringComparer.Ordinal), _ui, plans, commands, new Dictionary<string, NamedCommandCallback>(_commandHandlers, StringComparer.Ordinal), _onEnter, _onExit, _onUpdate, _events, _dispose, _catalog ?? Contracts.ActionCatalog.Empty, customTabs, facts);
+    }
+
+    private static void ValidateCrossReferences(RotationUi? ui, IReadOnlyList<Command> commands)
+    {
+        // 收集所有"可被引用"的已声明目标名集合。没有 plan 这一类：外部名字写不进 plan key。
+        var commandNames = commands.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var mutationKeys = (ui?.Mutations ?? []).Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
+        var templateSourceKeys = (ui?.PriorityRequests ?? []).Select(t => t.SourceKey).ToHashSet(StringComparer.Ordinal);
+        // 预设也是绑定能指向的名字：热键按预设键引用它，派发时逐个应用它引用的 mutation。
+        var presetKeys = (ui?.Presets ?? []).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+
+        // hotkey.Binding.Name 按 BindingKind 必须命中对应集合。四档都写出来：新枚举值落进 `_ => false`
+        // 会让"声明了却加载不了"，而这个异常在 ACR 侧看起来像包写错了。
+        if (ui is not null)
+        {
+            foreach (var hotkey in ui.Hotkeys)
+            {
+                var name = hotkey.Binding.Name;
+                var valid = hotkey.Binding.Kind switch
+                {
+                    BindingKind.Command => commandNames.Contains(name),
+                    BindingKind.Mutation => mutationKeys.Contains(name),
+                    BindingKind.Preset => presetKeys.Contains(name),
+                    BindingKind.PriorityRequest => templateSourceKeys.Contains(name),
+                    _ => false,
+                };
+                if (!valid) throw new InvalidOperationException($"Hotkey '{hotkey.Key}' references undeclared {hotkey.Binding.Kind} binding '{name}'.");
+                // 非战斗热键不得绑动作类目标：战斗外提交动作是绝不能开的门，而 binding 种类是 freeze 期就能查的静态事实。
+                if (!hotkey.CombatOnly && hotkey.Binding.Kind == BindingKind.PriorityRequest)
+                    throw new InvalidOperationException($"Hotkey '{hotkey.Key}' is not combat-only but binds a priority request; out-of-combat hotkeys may only bind commands or mutations.");
+            }
+        }
+    }
+
+    internal void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _dispose = null; _customUiTabs = null; }
+    private static bool InvalidKeys(IEnumerable<string> keys) { var values = keys.ToArray(); return values.Any(string.IsNullOrWhiteSpace) || values.Distinct(StringComparer.Ordinal).Count() != values.Length; }
+    /// <summary>从 handler 方法名派生诊断名；编译器生成名回退为 fallback（如 "Gcd#3"）。</summary>
+    private static string DeriveDiagnosticName(string? methodName, string fallback) =>
+        !string.IsNullOrEmpty(methodName) && !IsCompilerGenerated(methodName) ? methodName : fallback;
+    private static bool IsCompilerGenerated(string name) => name.StartsWith("<", StringComparison.Ordinal) || name.Contains("__", StringComparison.Ordinal);
+    private void SetOnce<T>(ref T? field, T value, string capability) where T : class { EnsureMutable(); if (field is not null) throw new InvalidOperationException($"{capability} is already configured."); field = value ?? throw new ArgumentNullException(capability); }
+    private void EnsureMutable() { if (_frozen) throw new InvalidOperationException("Rotation is frozen."); }
+}
+
+/// <summary>冻结后的循环定义快照，宿主按此派发与清理。</summary>
+internal sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers, Dictionary<string, ResolverCallback> resolverHandlers, RotationUi? ui, IReadOnlyList<PlanDefinition> plans, IReadOnlyList<Command> commands, Dictionary<string, NamedCommandCallback> commandHandlers, LifecycleNoticeCallback? onEnter, LifecycleNoticeCallback? onExit, LifecycleUpdateCallback? onUpdate, ExecutionEventCallback? events, Action? dispose, ActionCatalog catalog, IReadOnlyList<ICustomUiTab> customUiTabs, IReadOnlyList<RotationFactDeclaration> facts)
+{
+    internal IReadOnlyList<ResolverRegistration> Resolvers { get; } = resolvers;
+    /// <summary>resolver key → handler 映射；宿主按 key 查表派发。</summary>
+    internal Dictionary<string, ResolverCallback> ResolverHandlers { get; } = resolverHandlers;
+    internal RotationUi? Ui { get; } = ui;
+    internal IReadOnlyList<PlanDefinition> Plans { get; } = plans;
+    internal IReadOnlyList<Command> Commands { get; } = commands;
+    /// <summary>command name → handler 映射；宿主按 name 查表派发。</summary>
+    internal Dictionary<string, NamedCommandCallback> CommandHandlers { get; } = commandHandlers;
+    /// <summary>"进入"通知回调；未声明时为 null。</summary>
+    internal LifecycleNoticeCallback? Enter { get; private set; } = onEnter;
+    /// <summary>"退出"通知回调；未声明时为 null。</summary>
+    internal LifecycleNoticeCallback? Exit { get; private set; } = onExit;
+    /// <summary>每帧回调；未声明时为 null。</summary>
+    internal LifecycleUpdateCallback? Update { get; private set; } = onUpdate;
+    internal ExecutionEventCallback? Events { get; private set; } = events;
+    internal Action? Dispose { get; private set; } = dispose;
+    internal ActionCatalog ActionCatalog { get; } = catalog;
+    /// <summary>自定义 ImGui tab 集合；可能为空。</summary>
+    internal IReadOnlyList<ICustomUiTab> CustomUiTabs { get; private set; } = customUiTabs;
+    /// <summary>声明的命名事实；可能为空。</summary>
+    internal IReadOnlyList<RotationFactDeclaration> Facts { get; } = facts;
+    internal void ClearDelegates()
+    {
+        // 清空全部委托根，确保 collectible ALC 可回收。resolver/command handler 表、plan callback 与 custom UI tab 一并清。
+        ResolverHandlers.Clear(); CommandHandlers.Clear();
+        foreach (var plan in Plans) plan.ClearCallback();
+        Enter = null; Exit = null; Update = null; Events = null; Dispose = null;
+        CustomUiTabs = [];
+    }}
+

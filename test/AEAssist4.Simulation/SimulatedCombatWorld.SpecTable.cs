@@ -1,0 +1,220 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Services;
+// Contracts 里也有一个同名枚举，这里要的是 MemApi 的那个（与 BardScenarioController 的别名口径一致）。
+using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
+
+namespace AEAssist4.Simulation;
+
+// 技能表、替换链与使用账：`SimulatedCombatWorld` 的这一部分。
+public sealed partial class SimulatedCombatWorld
+{
+
+    // ── 技能表声明（setup 阶段）────────────────────────────────────────
+    //
+    // 世界的动作机制只有一份输入：**环境持有的技能表**（`SimulatedActionSpecs`），由环境在场景 setup 时
+    // 一次性声明进来。表里没有的动作一律报不可用——"假定就绪"会让所有等待类规则在模拟环境里失去意义。
+    // 声明只在 setup 阶段做（`Select` 里），运行中改声明是可复现性的敌人。
+
+    /// <summary>声明一个动作的规格。同一个 ActionId 重复声明是覆盖（场景据此撤掉或改掉一条替换边）。</summary>
+    public void Declare(SimulatedActionSpec spec)
+    {
+        if (spec.ActionId == 0)
+            throw new ArgumentOutOfRangeException(nameof(spec), "动作规格的 ActionId 不能是 0");
+
+        // 速度只影响"仍使用 2500ms 基准"的 GCD；显式声明了别的复唱值的规格（测试/特殊动作）不动。
+        // 必须在 Declare 之前 SetSkillSpeed，声明之后改速度不会回头改已经进表的行。
+        if (spec.Kind == SimulatedActionKind.Gcd
+            && _skillSpeed is { } skillSpeed
+            && spec.RecastMs == SimulatedActionSpecs.GcdRecastMs)
+        {
+            spec = spec with { RecastMs = SimulatedActionSpecs.GcdMsForSkillSpeed(skillSpeed) };
+        }
+
+        var slot = SpecInsertionSlot(spec.ActionId, out var existing);
+        int stored;
+        if (existing)
+        {
+            stored = _specSlots[slot];
+            // 独占组是 Declare 分配的：覆盖时别把已经分配好的组号换掉，否则同一个动作换了一次声明
+            // 就会从"和刚才那发同一组"变成"另一组"。
+            _specs[stored] = spec with { RecastGroup = spec.RecastGroup ?? _specs[stored].RecastGroup };
+        }
+        else
+        {
+            ThrowIfFull(_specCount, SpecCapacity, "技能表");
+            stored = _specCount;
+            _specs[_specCount++] = spec;
+            // 插进升序位置（查找走二分）。三个数组必须同序，所以搬移一起做；声明是 setup 阶段的事，
+            // 这点搬移不在每帧路径上。
+            ShiftRight(_specIds, _specCount - 1, slot);
+            ShiftRight(_specSlots, _specCount - 1, slot);
+            _specIds[slot] = spec.ActionId;
+            _specSlots[slot] = stored;
+        }
+
+        var declared = _specs[stored];
+        // 规范 id 与动作 id 不同 = 一条"规范 id 解析成它"的边（真机上等级替换的模拟）。两条边共用同一个
+        // `ReplacementMinLevel`；**一条边只有一个源头**——两处都写当场抛，不让同一条边有两个源头。
+        if (declared.CanonicalId != 0 && declared.ReplacementInto != 0)
+            throw new ArgumentException($"动作 {declared.ActionId} 同时声明了 CanonicalId 与 ReplacementInto：一条边只有一个源头", nameof(spec));
+        if (declared.CanonicalId != 0 && declared.CanonicalId != declared.ActionId)
+            SetReplacement(declared.CanonicalId, declared.ActionId, declared.ReplacementMinLevel);
+        if (declared.ReplacementInto != 0)
+            SetReplacement(declared.ActionId, declared.ReplacementInto, declared.ReplacementMinLevel);
+
+        // 没声明复唱组的动作（oGCD/道具）独占一组；有组的（GCD）与同组动作共用复唱计时。
+        if (_specs[stored].RecastGroup is null)
+            _specs[stored] = _specs[stored] with { RecastGroup = _nextExclusiveRecastGroup++ };
+    }
+
+    /// <summary>批量声明，顺序会影响独占复唱组的分号，也就影响"谁是同一组"——所以别乱序调用。</summary>
+    public void DeclareRange(IEnumerable<SimulatedActionSpec> specs)
+    {
+        foreach (var spec in specs)
+            Declare(spec);
+    }
+
+
+    // 记一次动作提交。游戏那边用掉一个动作就会推进序号，模拟器照做，
+    // 这样离线的动作事件来源也是真的在走，而不是靠造一个事件把 attempt 蒙过去。
+    //
+    // 顺带记进使用账（`_usedActionCounts`）。账与技能表**同容量、同下标**，下标是 `_specs` 的存储槽，
+    // 由提交时那次 `TryFindSpec` 得到的规格反查。
+    private void RecordActionUsed(uint actionId, in SimulatedActionSpec spec)
+    {
+        _lastAdvanceActionId = actionId;
+        _actionSequence++;
+
+        if (StorageSlotOf(spec, out var stored))
+            _usedActionCounts[stored]++;
+    }
+
+    /// <summary>
+    /// 某个动作 id 本场推演里成功提交过几次。
+    ///
+    /// **按解析之后的形态查**（与提交走同一条替换链）：90 级下提交 100 记的是 caustic-bite 7406 那一行，
+    /// 所以这里也要问 7406 才读得到。未声明或没提交过一律报 0。
+    /// </summary>
+    public int UsedActionCount(uint actionId)
+        => TryFindSpec(actionId, out var spec) && StorageSlotOf(spec, out var stored) ? _usedActionCounts[stored] : 0;
+
+    /// <summary>
+    /// 本场推演里**被成功提交过（次数 &gt; 0）**的动作 id，写进 <paramref name="destination"/>，
+    /// 返回写入的条数（不写超出容量的部分）。按表里的存储序输出，不是按 id 序——调用方要的是集合。
+    ///
+    /// 只列用过的，不是把整张技能表列出来：`--combat-run` 的"GCD lane 与 oGCD lane 都出过手"就是
+    /// 拿这个集合逐条查 `SimulatedActionSpec.Kind` 判出来的。
+    /// </summary>
+    public int CopyUsedActions(Span<uint> destination)
+    {
+        var written = 0;
+        for (var index = 0; index < _specCount && written < destination.Length; index++)
+        {
+            if (_usedActionCounts[index] <= 0)
+                continue;
+            destination[written++] = _specs[index].ActionId;
+        }
+
+        return written;
+    }
+
+    // 一条规格落在 `_specs` 的哪个存储槽（使用账按它记账）。按 `ActionId` 查表：规格是值类型，
+    // 内容相等不代表同一行（两条 id 不同的条目可以有逐字段相同的其余部分），所以只认 id。
+    private bool StorageSlotOf(in SimulatedActionSpec spec, out int stored)
+    {
+        var slot = SortedSlotOf(_specIds, _specCount, spec.ActionId, SpecIdOf, out var found);
+        stored = found ? _specSlots[slot] : -1;
+        return found && (uint)stored < (uint)_usedActionCounts.Length;
+    }
+
+
+    // ── 技能表与替换链的查找 ─────────────────────────────────────────
+
+    // 按 id 找规格：先沿替换链把 id 解析到底，再查表。所有就绪/冷却读数都走这里，
+    // 于是"规范 id 与动作 id 不同"这件事对调用方是透明的（真机上 GetAdjustedActionId 也是这么做的）。
+    private bool TryFindSpec(uint actionId, out SimulatedActionSpec spec)
+    {
+        if (actionId == 0)
+        {
+            spec = default;
+            return false;
+        }
+        return FindSpecById(ResolveActionId(actionId), out spec);
+    }
+
+    private bool FindSpecById(uint actionId, out SimulatedActionSpec spec)
+    {
+        var slot = SpecInsertionSlot(actionId, out var found);
+        spec = found ? _specs[_specSlots[slot]] : default;
+        return found;
+    }
+
+    // 二分找 id 的槽位；found 为 false 时返回的是它该插入的位置（表按 id 升序）。
+    // 二分本体在 `FixedTable` 那一份里（与替换边共用），这里只提供"拿什么当键"。
+    private int SpecInsertionSlot(uint actionId, out bool found) =>
+        SortedSlotOf(_specIds, _specCount, actionId, SpecIdOf, out found);
+
+    // 键投影：静态 lambda，JIT 会把它内联掉，不分配委托、也不捕获任何东西。
+    private static readonly Func<Replacement, uint> ReplacementFromOf = edge => edge.From;
+
+    private static readonly Func<uint, uint> SpecIdOf = static id => id;
+
+    private void SetReplacement(uint from, uint to, byte minLevel)
+    {
+        var slot = ReplacementInsertionSlot(from, out var found);
+        if (found)
+        {
+            _replacements[slot] = new Replacement(from, to, minLevel);
+            return;
+        }
+
+        ThrowIfFull(_replacementCount, ReplacementCapacity, "替换边");
+        ShiftRight(_replacements, _replacementCount, slot);
+        _replacements[slot] = new Replacement(from, to, minLevel);
+        _replacementCount++;
+    }
+
+    // 沿替换链走到底。链长有上限：声明表是场景给的，声明成环不该把读帧路径挂死。
+    //
+    // 等级门只决定"这条边走不走"，**不改变链的结构**——所以下面那份防环逻辑一个字不改：门要么让这条边
+    // 照走，要么让整条链在这里停下，它不会把链接成环、也不会拆掉已有的环。门以下停在**当前**形态
+    // （`break`），而不是跳过这一条继续往下走：继续走会让低等级解析穿过一个关着的门落到更高级的形态上，
+    // 那正是这个变更要修的毛病。
+    private uint ResolveActionId(uint actionId)
+    {
+        var current = actionId;
+        for (var step = 0; step < ReplacementChainLimit; step++)
+        {
+            var slot = ReplacementInsertionSlot(current, out var found);
+            if (!found)
+                break;
+            var edge = _replacements[slot];
+            if (edge.MinLevel != 0 && _player.Level < edge.MinLevel)
+                break;
+            var next = edge.To;
+            if (next == current)
+                break;
+            current = next;
+        }
+        return current;
+    }
+
+    // 二分找替换边的槽位。二分本体在 `FixedTable` 那一份里（与技能表共用）。
+    private int ReplacementInsertionSlot(uint from, out bool found) =>
+        SortedSlotOf(_replacements, _replacementCount, from, ReplacementFromOf, out found);
+
+    // 一条单步替换边。多步链由多条边接起来，`Declare` 负责把规格里那两个字段翻成边。
+    // `MinLevel` 是这一跳生效的最低等级（0 = 无条件）；它就是 `SimulatedActionSpec.ReplacementMinLevel`
+    // 落到边上的那份，所以"什么时候开始替换"的答案仍然只有一处。
+    private readonly record struct Replacement(uint From, uint To, byte MinLevel);
+
+    // 窄口子的一组声明：BaseId 是不是全方位。
+    private readonly record struct OmnidirectionalFact(uint BaseId, bool Omnidirectional);
+
+    // 窄口子的一组声明：能不能对这个目标用这个动作。
+    private readonly record struct ActionUsableFact(ulong TargetObjectId, uint ActionId, bool Usable);
+}
+

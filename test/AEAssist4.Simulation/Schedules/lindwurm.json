@@ -1,0 +1,53 @@
+{
+  "id": "lindwurm",
+  "schemaVersion": 2,
+  "title": "CN FFLogs encounter 104 (zone 1327, patch 7.5), calibrated from the bard top-20 aDPS parses",
+  "encounter": 104,
+  "zone": 1327,
+  "patch": "7.5",
+  "schedule": {
+    "lengthMs": 390000,
+    "segments": [
+      { "startMs": 209900, "endMs": 221500, "window": "untargetable" }
+    ],
+    "dotBlacklist": [],
+    "targets": [],
+    "burstWindows": []
+  },
+  "evidence": [
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/top20/aligned-downtime.json",
+      "claim": "20/20 parses stop between 208.4s and 223.0s; latest last-boss-cast is 209602ms (rank 19) and earliest first-cast-after is 222025ms, so [209900,221500) contradicts no observation. Total length is fight 10 combatTime 390036ms rounded down to the second."
+    },
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/top20/ (parse files, rank 14)",
+      "claim": "Rank 14 self-casts a song at 213043ms inside the window: players are not action-locked, so the window is untargetable, not action-locked."
+    },
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/top20/ (enemy timelines)",
+      "claim": "Enemy consensus casts guid 48649 at 209599-210273ms and guid 48650 at 215748-216413ms sit at/inside the window start; spread across 20 parses is < +-0.4s, i.e. the phase is timeline-scripted and usable as combat data."
+    },
+    {
+      "kind": "code",
+      "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
+      "claim": "Calibration method: downtime alignment across top-20, enemy-cast cross-check, conservative boundary tightening, window-type criteria."
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "invulnerable-vs-untargetable",
+      "question": "During the phase, is the boss untargetable or invulnerable (attacks land but deal no damage)?",
+      "currentDefault": "Untargetable: nobody in the top-20 attacked during the window; v2 per-actor damage extraction for this phase has not been run yet, so invulnerable remains possible.",
+      "probe": "v2 damage events on the real fight (or a WORLD probe) showing whether casts landed during the phase"
+    },
+    {
+      "id": "v2-recalibration",
+      "question": "Is the window boundary still identical after the v2 re-derivation?",
+      "currentDefault": "Window [209900,221500) comes from the historical top-20 cast alignment; it is not yet re-derived from v2 damage/cast events.",
+      "probe": "run the v2 schedule draft over the top-20 cached datasets and compare boundaries"
+    }
+  ]
+}

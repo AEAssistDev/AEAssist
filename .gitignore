@@ -1,0 +1,33 @@
+.vs/
+.idea/
+obj/
+bin/
+*.user
+*.lock.json
+
+Output/
+artifacts/
+*.log
+
+# npm 依赖目录：`npm install` 的产物，不是源。仓库里没有任何前端源码依赖它被跟踪，
+# 漏掉这条会让一次 `git add -A` 把上千个依赖文件写进历史（实测踩到：1234 个文件 / 63 MB）。
+node_modules/
+
+# 测试铺出来的 ACR 包目录（`PackageSessionTests.TestPackage.InstallInto` 往 bin 旁铺真 Demo 包，
+# 内容是从 Output/ACR 复制来的构建产物）。它跑一次测试就会出现，不是源。
+test/AEAssist4.CombatRoutine.Tests/ACR/
+
+# agent 工作流的中间产物（计划快照 / 任务报告 / 逐轮 diff，实测 323 文件 / 6.3 MB）。
+# 从前只靠 .git/info/exclude 挡着，那是**本机**配置，换机器或新克隆就失效，一次
+# `git add -A` 会把整份快照（含 44 个 .cs 副本）写进历史。这里写进仓库级忽略。
+.superpowers/
+
+# codemap MCP 服务的数据目录（`index.json` 索引 + `CODE_MAP.md` 总览，2 MB 上下）。
+# 它是生成物：删掉只会让下一次查询多花约 0.5 s 重建，不该进历史。
+# 服务源码在 `.dsh/codemap-mcp/`，那个目录要进版本库。
+.dsh/codemap/
+
+# 本机凭据/密钥（FFLogs client id+secret 等）：只落本地，永不进版本控制。
+# 用法：把 `{ "clientId": "...", "clientSecret": "..." }` 写进 config/local/fflogs.json，
+# 命令加 `--credentials=config/local/fflogs.json`（或设 FFLOGS_CLIENT_ID/SECRET 环境变量）。
+config/local/

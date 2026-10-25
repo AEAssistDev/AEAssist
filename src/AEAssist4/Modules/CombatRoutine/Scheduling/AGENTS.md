@@ -1,0 +1,59 @@
+# Scheduling — ACR 的每帧调度与动作提交
+
+`CombatScheduler` 是唯一提交路径（`Submit`）：采样 → 结算 → 算窗口 → plan → 选意图 → 提交。帧是单一全序：回调同步、无锁；异步/延迟会拆掉全序。
+
+## 本目录顶层类型
+
+- `CombatScheduler` — 帧主循环与编排；四个切片 `_resolvers` / `_diagnostics` / `_plan` / `_priority`。
+- `PlanCoordinator` — plan 目录/激活/关闸；`Request` 对刚 `Aborted` 的 plan 500ms 内返回 `Busy`。
+- `PriorityRequestFacade` / `ResolverLaneRunner` — 请求队列、命令名、utility；lane 扫描与异常隔离。
+- `ActionExecutionHost`（含 `ExecutionHostState` / `FrozenSubmission` / `IActionExecutionHost`）— `Freeze` / `ValidateLive` / `Request`；窗口不在 `ValidateLive` 的职责里。
+- `CombatRoutineFrameCoordinator` — 唯一生产 Update owner（优先级 5）：每帧 `ProcessFrameRequests()` → `ProcessFrame(...)`，首帧 `ReloadAll()`。
+- `CombatRoutineService` — `ProcessFrame`：重入保护 → 热键采样 → 帧发布 → `RunFrame` → `ExecuteFrame`；之后有"opener 激活即自动启用"。
+- `ExecutionWindowGates` — `Allows` 由提交与优先级共用；`ValidateLive` 刻意收不到 `ExecutionWindow`。
+- `AttemptLedger` — attempt ledger：GCD 预留有两条释放路径（attempt 转移、周期翻页），另认复唱转好停住 200ms（`GcdQueueMissGraceMs`）；`Summarize` 两半都按当前 GCD 周期过滤。
+- `PriorityRequestQueue` / `PlanStateMachine` / `ResolverDirectory` — 选择顺序 lane 升序 → priority 降序 → FIFO → id；`ActivePlan` 纯值、不持有 `CombatScheduler`；`Ensure` 按 lane 稳定排序，声明序即优先级。
+- `SchedulerDiagnostics` / `ICombatRoutineService` / `ICombatRoutineHost` / `CombatRoutineSnapshot` / `BoundedHistory` / `FrameView` / `GcdCycleTracker`。
+- 裁决记录：`AttemptTransitioned`、`PendingPriorityRequest`、`DebugVerdictRegisters`、`DebugVerdictSnapshot`、`FaultVerdict`、`NoDecisionVerdict`、`PlanBlockVerdict`、`PlanTransitionVerdict`、`RequestRejectedVerdict`、`SubmitFailureVerdict`、`SubmitVerdict`。
+
+## 每帧顺序
+
+`ObserveScope` → `TryActivateOpener` → `Settle` → 请求过期 → `CalculateWindow` → 构造包侧帧 → `RunLifecycle` → plan 探测 → 执行门 → `SelectIntent` → `Commit`。结算必须先于决策。
+
+## 优先级
+
+`Forced` → 宿主 utility → 激活 Plan → `High` → Resolver 链；`Forced` 赢过一切，可按 `InterruptPlan` 当场打断；链内 `Always → Gcd → Ogcd`，`Gcd` / `Ogcd` 只在窗口开放时进队列。plan 的 `WeaveTiming.Asap` oGCD 且 `CanSubmitGcd` 为真时让 Resolver 先出招，只顺延一帧、不丢意图；plan 的 oGCD 被窗口挡回而 GCD 进了排队窗口时，本帧继续跑 High/Resolver——否则一个等插槽的步骤会把 GCD 饿到步骤预算耗尽。
+
+## 战斗相关性 gate 与开怪窗口
+
+Plan/Resolver 只在 `InCombat != false`、倒计时内、或倒计时归零后的开怪窗口里运行；`Forced` / utility 不拦，`null` 保守放行；激活中的 plan 例外（`combatRelevant || State == Active`）。倒计时里是受限扫描：只跑 `Always` 守卫/触发、只接受 `PlanRequest`。开怪窗口只由两种输入打开（倒计时进最后一刻 `PullLeadMs`，或从最后一秒内消失 `PullReacquireMs`），`PullWindowMs` 后自关；中途取消不开窗，换 scope 一起作废。
+
+## 提交门与 plan 状态
+
+- 提交门只由 `ExecutionWindowGates.Allows` 回答，顺序：关闸 → lane 队列 → 插槽容量 → 插槽时机；plan 用 `min(WeavesThatFit, 3)`，常规用 `AllowedWeaves`。
+- 关闸绑定发起它的那次激活：释放条件是"GCD 进排队窗口"或"周期号翻页"之一，且激活仍在进行（`IsCycleClosed`）；被打断不释放（`Interrupt` 只清 `_bound`，不动 `_activePlan` / `State`）。
+- 打断的契约是"交回求值"：`Interrupt` 清 `_bound`、`ResetStepBudget`、装回 `_lastIntentKind` / `_lastIntentLane`、清 `_heldCycleThisStep`、`_previousOutcome = Interrupted`；刻意没有"下帧重评"标志。可见性判据是 `ProgressSequence`，不是 `TransitionSequence`，且排除 `ExecuteSelected`。
+- attempt 只从 Submitted 转移一次，副作用统一在 `OnAttemptTransition` 按固定顺序做；结算上下文逐帧传入（`_settleAtMs` / `_settleRotation` / `_settleFrame` / `_settleDeliver`），`Stop(rotation, frame)` 不是无参 `Stop()`。
+- 包侧回调一律走 `_callbackFrame`，不把 `CombatFrame` 结构体往接口形参上传；帧外入口先 `PackageView(frame)`。
+- 异常隔离在边界：resolver → `NoDecision`、plan → `CallbackFault` 中止、`OnUpdate` → 只记诊断；都不许往外冒泡。调试日志全部包在 `_diagnosticsEnabled` 里。
+
+## 调试日志与裁决寄存器
+
+- `ACR no-decision:` 的 `rules={decided}/{evaluated}` 区分规则没跑/都说 no，`stopped={bool}` 区分没人给意图/规则自己叫停。`ACR plan:` 由帧末探测器覆盖全部转移入口，比较五个标量（State / AbortReason / CancellationReason / ActivationId / `ProgressSequence`），`last=` 只报不比较。`ACR frame skip:` 500ms 在前、`LogChangeGate` + 3s 在后；`ACR diag:` 250ms/键。
+- 寄存器答"最近一次裁决"，先于门控写；`Sequence` 只在裁决写入时 +1，`FrameSequence` = 帧数 + 时刻；只放值类型，零分配。
+
+## 容易踩的坑
+
+- 倒计时"消失"有两种：归零前一定读到接近 0，取消则停在任意值。`ActivePlan.ObserveCountdown` 按"消失前最后读到多少"判（>1 秒 = 取消），`PlanCoordinator.ObserveCountdown`（排在 `CheckBoundaries` 之前）负责 `Cancel(CountdownCancelled)` 并撤掉 opener 去重，否则重新 `/countdown` 再也激活不了。
+- 执行门位置比看起来靠后：`if (!enabled || paused || _stopped) return LastResult;` 之前的步骤与 `LastFrame` 都先发生，`OnUpdate` 不会被调。
+- 每帧至多一次动作请求靠 `_submittedThisFrame`：帧头清零，在 `Submit` 里同时作拒绝条件与置位点，别把置位挪到 `host.Request` 之后；`Submit` 里会重算一次窗口。
+- `ActivePlan` 是纯值状态机，别让它拿到调度器；`CheckBoundaries` 还要叠加 `IsEligible(frame)`。道具/药水失败一律跳过本步、plan 继续（`FailurePolicy` / `MaxRetries` 不生效）。
+- `ResolverDirectory.Ensure` 会在决策路径上抛；`GcdCycleTracker.WrapThresholdMs = 250` 与 `ActionQueueWindowMs = 500` 配套；拆片别破坏零分配。
+
+## 验证
+
+```powershell
+dotnet build src/AEAssist4
+dotnet test test/AEAssist4.CombatRoutine.Tests
+dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release
+```

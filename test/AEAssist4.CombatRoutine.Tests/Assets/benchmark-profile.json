@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "profileId": "acr-production-windows-x64-v1",
+  "configuration": "Release",
+  "framework": "net10.0",
+  "architecture": "x64",
+  "tieredPgo": true,
+  "serverGc": false,
+  "workers": 1,
+  "processes": 1,
+  "seed": 1592606758,
+  "warmupIterations": 10000,
+  "measurementIterations": 100000,
+  "resolver64P99Milliseconds": 1,
+  "alcCyclesPerFixture": 3
+}

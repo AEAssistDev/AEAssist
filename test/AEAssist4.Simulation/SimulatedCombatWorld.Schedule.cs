@@ -1,0 +1,657 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.Simulation;
+
+// 外部时间轴（`FightSchedule`）在世界里的落地：全局窗口、目标生命周期与 DoT 黑名单。
+//
+// 为什么放进世界而不是放在推演循环里：这些事实有**两条**消费路径——帧（策略看见的事实）与
+// 提交（`TryUseAction` 的判定）。如果推演循环自己在外面记"这一秒该不该打"，帧与提交就会各有一份
+// 判断，那正是"同一件事两个答案"。放在世界里，`Advance` 一次落地，两条路径读的是同一份。
+public sealed partial class SimulatedCombatWorld
+{
+    // 目标表与黑名单都是**这一场**的声明，规模很小；用定长数组而不是集合，与世界的其余存储同一条口径。
+    private const int TimelineTargetCapacity = 16;
+    private const int DotBlacklistCapacity = 32;
+    // 时间轴目标没有声明血量时的兜底。它只影响 `ApplyDamage` 能不能把目标打死；
+    // 目标寿命的预计由 `despawnMs` 与实体血量共同回答，不靠这个数。
+    private const uint DefaultTimelineTargetMaxHp = 1_000_000;
+    // 时间轴目标的运行期 object id 段。与场景常用的 7/1 分开，避免 setup 时撞上木桩或玩家。
+    private const ulong TimelineTargetObjectIdBase = 0x4000_0000UL;
+
+    private FightSchedule _schedule = FightSchedule.Free;
+    private FightWindow _window = FightWindow.None;
+    private long _forcedIdleMs;
+    private long _invulnerableMs;
+
+    private readonly TimelineTargetRuntime[] _timelineTargets = new TimelineTargetRuntime[TimelineTargetCapacity];
+    private readonly WorldTimelineTarget[] _timelineTargetViews = new WorldTimelineTarget[TimelineTargetCapacity];
+    private readonly uint[] _dotBlacklist = new uint[DotBlacklistCapacity];
+    private int _timelineTargetCount;
+    private int _dotBlacklistCount;
+
+    /// <summary>本场战斗的时间轴。</summary>
+    public FightSchedule Schedule => _schedule;
+
+    /// <summary>当前时刻所处的窗口。</summary>
+    public FightWindow CurrentWindow => _window;
+
+    /// <summary>从 <see cref="SetSchedule"/> 起累计的**被迫空转**时长（不可选中 + 锁行动 + 死亡）。</summary>
+    public long ForcedIdleMs => _forcedIdleMs;
+
+    /// <summary>从 <see cref="SetSchedule"/> 起累计的**伤害作废**时长（免疫窗口）。</summary>
+    public long InvulnerableMs => _invulnerableMs;
+
+    /// <summary>时间轴目标表在**此刻**的投影（按声明顺序）。</summary>
+    public ReadOnlySpan<WorldTimelineTarget> TimelineTargets =>
+        _timelineTargetViews.AsSpan(0, _timelineTargetCount);
+
+    /// <summary>无法施加 DoT 的 DataId 列表（声明顺序）。</summary>
+    public ReadOnlySpan<uint> DotBlacklist => _dotBlacklist.AsSpan(0, _dotBlacklistCount);
+
+    // ── 复活边与恢复窗（S7 的验收口径）──────────────────────────────
+    //
+    // 策略是**无状态**的，所以"复活后多快恢复"不能从包里的任何状态量起：复活那一刻它和刚进场
+    // 时一样，手上只有帧。唯一知道死亡窗口什么时候结束的是世界，于是恢复的锚点只能是这里的
+    // **复活边**，不是任何 package state。
+    /// <summary>最近一次复活（`PlayerDead` 窗口结束）的世界时刻；0 = 这一场没死过（或还没复活）。</summary>
+    public long LastResurrectionAtMs { get; private set; }
+
+    /// <summary>这一场里复活过几次（`Reset` 归零）。</summary>
+    public int ResurrectionCount { get; private set; }
+
+    /// <summary>
+    /// 复活后 <see cref="RecoveryWindowMs"/> 内落下的**原始威力**：与 `TotalPotency` 同口径
+    /// （不含增伤/暴击，DoT 每跳也算），只统计复活边之后的那 30 秒。
+    /// </summary>
+    public double PostResurrectionPotency { get; private set; }
+
+    /// <summary>复活后 <see cref="RecoveryWindowMs"/> 内**成功提交**的 GCD 数（oGCD 与道具不算）。</summary>
+    public int PostResurrectionGcds { get; private set; }
+
+    /// <summary>复活后的恢复窗口长度：计划里 S7 的验收口径就是 30 秒。</summary>
+    public const long RecoveryWindowMs = 30_000;
+
+    /// <summary>玩家此刻是否被锁行动（含死亡窗口）。</summary>
+    public bool IsPlayerActionLocked =>
+        (_window & (FightWindow.ActionLocked | FightWindow.PlayerDead)) != 0;
+
+    /// <summary>目标此刻是否免疫（能打，但伤害不成立）。</summary>
+    public bool IsTargetInvulnerable => (_window & FightWindow.Invulnerable) != 0;
+
+    /// <summary>累计**能正常输出**的时长。</summary>
+    public long ActiveMs => _clock.ElapsedMs - _forcedIdleMs;
+
+    /// <summary>
+    /// 装上时间轴（setup 阶段调用；世界时间不必是 0，装上的那一刻就按当前时刻落一次窗口与目标）。
+    /// 累计读数跟着归零——它们是"这一场"的账，不是世界的账。
+    /// </summary>
+    public void SetSchedule(FightSchedule schedule)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        ValidateTimelineShape(schedule.Timeline);
+
+        ClearTimelineTargets();
+        _schedule = schedule;
+        _forcedIdleMs = 0;
+        _invulnerableMs = 0;
+        // 复活边与恢复窗的两本账同样是"这一场"的：换轴不能带着上一场的复活起算。
+        LastResurrectionAtMs = 0;
+        ResurrectionCount = 0;
+        PostResurrectionPotency = 0;
+        PostResurrectionGcds = 0;
+
+        for (var index = 0; index < schedule.Timeline.Targets.Count; index++)
+            _timelineTargets[_timelineTargetCount++] = new TimelineTargetRuntime(schedule.Timeline.Targets[index]);
+        for (var index = 0; index < schedule.Timeline.DotBlacklist.Count; index++)
+            _dotBlacklist[_dotBlacklistCount++] = schedule.Timeline.DotBlacklist[index].DataId;
+
+        ApplyWindow(schedule.WindowAt(_clock.ElapsedMs));
+        AdvanceTimelineTargets(_clock.ElapsedMs);
+        FinalizeTimelineTargets();
+    }
+
+    /// <summary>某个时刻是否在 DoT 黑名单上（按 live 实体的 DataId 判）。</summary>
+    public bool IsDotBlacklisted(ulong objectId)
+    {
+        if (!TryReadLiveEntity(objectId, out var entity))
+            return false;
+        for (var index = 0; index < _dotBlacklistCount; index++)
+        {
+            if (_dotBlacklist[index] == entity.DataId)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>某个 DataId 是否在 DoT 黑名单上。</summary>
+    public bool IsDotBlacklistedDataId(uint dataId)
+    {
+        for (var index = 0; index < _dotBlacklistCount; index++)
+        {
+            if (_dotBlacklist[index] == dataId)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>按时间轴 id 查目标投影；未声明或不在场都返回 false。</summary>
+    public bool TryGetTimelineTarget(string id, out WorldTimelineTarget target)
+    {
+        for (var index = 0; index < _timelineTargetCount; index++)
+        {
+            if (string.Equals(_timelineTargetViews[index].Id, id, StringComparison.Ordinal))
+            {
+                target = _timelineTargetViews[index];
+                return true;
+            }
+        }
+
+        target = default;
+        return false;
+    }
+
+    // 每次推进之后落一次窗口与目标生命周期。放在其余演化步骤**之前**：这一步里的 DoT 跳伤与复唱读到的是
+    // 同一个"这 100ms 能不能打、这个目标还在不在"。跨窗口边界的那一步按**推进后**的时刻取值（最多偏一步）。
+    private void AdvanceSchedule(long fromMs, long toMs)
+    {
+        if (_schedule.Segments.Count > 0)
+        {
+            _forcedIdleMs += _schedule.ForcedIdleMs(fromMs, toMs);
+            _invulnerableMs += _schedule.InvulnerableMs(fromMs, toMs);
+        }
+
+        var window = _schedule.WindowAt(toMs);
+        if (window != _window)
+            ApplyWindow(window);
+
+        AdvanceTimelineTargets(toMs);
+    }
+
+    // 这个时刻是否落在**最近一次复活**之后的恢复窗里：半开区间
+    // `[LastResurrectionAtMs, LastResurrectionAtMs + RecoveryWindowMs)`。两本恢复账共用这一个判据，
+    // 否则"威力算进去了、GCD 没算"这种错只会让读数偏小，没有任何断言会红。
+    private bool InRecoveryWindow(long atMs) =>
+        ResurrectionCount > 0
+        && atMs >= LastResurrectionAtMs
+        && atMs - LastResurrectionAtMs < RecoveryWindowMs;
+
+    // 窗口落地的**唯一**一处：
+    //   * 死亡 → 锁行动之外，**进入窗口的那一刻**清掉玩家身上的状态、把量谱打回初值（复唱不动）；
+    //   * 不可选中 → 对**非时间轴**的敌对实体翻转可选中位（时间轴目标由目标自己的区间决定）；
+    //   * 免疫与锁行动 → 只翻世界自己的窗口位，由 `DealDamage` / `IsReady` / `TryUseAction` 读。
+    //
+    // 时间轴目标的可选中由 `AdvanceTimelineTargets` 每次推进重算：全局窗口只是它的一个输入，
+    // 不是另一条会覆盖它的路径。两条路各写一遍，正是"目标 A 在上天、目标 B 还能打"会串味的地方。
+    private void ApplyWindow(FightWindow window)
+    {
+        var wasDead = (_window & FightWindow.PlayerDead) != 0;
+        var isDead = (window & FightWindow.PlayerDead) != 0;
+        _window = window;
+        if (isDead && !wasDead)
+        {
+            // "死亡清 buff、不清 CD"：玩家记录翻成死亡（帧与 `IsPlayerDead` 读的是同一条），
+            // 状态与量谱归零，**复唱表一个字不动**。
+            _player = _player with { IsDead = true };
+            ClearPlayerStatuses();
+            ResetGaugeToStart();
+        }
+        else if (wasDead && !isDead)
+        {
+            // 复活。buff 早已被清掉，**没有"复活送 buff"这回事**——重新起手是策略的活。
+            _player = _player with { IsDead = false };
+            // 复活边：恢复窗从这里开始量（策略无状态，只有世界知道这条边在哪）。
+            LastResurrectionAtMs = _clock.ElapsedMs;
+            ResurrectionCount++;
+        }
+
+        RefreshNonTimelineTargetability();
+    }
+
+    // 非时间轴实体只受全局窗口管：不可选中窗一开，所有活着的敌对实体都翻 false；窗一关再翻回 true。
+    // 时间轴目标跳过——它们由 `AdvanceTimelineTargets` 按自己的 targetable 区间与全局位共同决定。
+    private void RefreshNonTimelineTargetability()
+    {
+        var globalTargetable = (_window & FightWindow.Untargetable) == 0;
+        for (var index = 0; index < _entityCount; index++)
+        {
+            var entity = _entities[index].Snapshot;
+            if (entity.Category != CombatEntityCategory.Hostile)
+                continue;
+            if (IndexOfTimelineTarget(entity.ObjectId) >= 0)
+                continue;
+            var targetable = globalTargetable && entity.IsDead != true;
+            if (entity.IsTargetable == targetable)
+                continue;
+            _entities[index] = _entities[index] with { Snapshot = entity with { IsTargetable = targetable } };
+        }
+    }
+
+    // 目标生命周期只有这一条路：出现 / 可选中区间 / 死亡 / 消失。它每次 `Advance` 都跑一遍，
+    // 所以"目标在 10.0 秒消失"不依赖场景恰好在那一帧调过 setup。
+    private void AdvanceTimelineTargets(long nowMs)
+    {
+        for (var index = 0; index < _timelineTargetCount; index++)
+            SyncTimelineTarget(index, nowMs);
+
+        for (var index = 0; index < _timelineTargetCount; index++)
+            UpdateTimelineTargetView(index);
+
+        EnsureCurrentTarget();
+    }
+
+    private void SyncTimelineTarget(int index, long nowMs)
+    {
+        ref var runtime = ref _timelineTargets[index];
+        var target = runtime.Target;
+
+        // 先判"还没到"与"已经过了"：这两条边都不该碰实体，除非它上一帧还在。
+        if (nowMs < target.SpawnMs)
+        {
+            if (runtime.Present)
+                RemoveTimelineTargetEntity(ref runtime);
+            runtime.Present = false;
+            runtime.Targetable = false;
+            return;
+        }
+
+        if (target.DespawnMs is { } despawn && nowMs >= despawn)
+        {
+            // 只标"正在消失"，真正的移除排在这一段 DoT 跳伤之后（`FinalizeTimelineTargets`）。
+            // 否则一次跨过消失点的 `Advance` 会把消失点之前的跳一起吞掉——100ms 步长时看不出来，
+            // 粗步长（回放/测试）会直接少一跳。
+            runtime.Despawning = true;
+            runtime.Targetable = false;
+            SetEntityTargetable(runtime.ObjectId, false);
+            if (!runtime.Present)
+                runtime.Dead = true;
+            return;
+        }
+
+        if (runtime.Dead)
+        {
+            runtime.Targetable = false;
+            SetEntityTargetable(runtime.ObjectId, false);
+            return;
+        }
+
+        if (!runtime.Present)
+        {
+            if (runtime.ObjectId == 0)
+            {
+                BindOrCreateTimelineTarget(ref runtime, index);
+            }
+            else if (!TryGetEntity(runtime.ObjectId, out _))
+            {
+                runtime.Created = true;
+                AddEntity(BuildTimelineEntity(runtime));
+            }
+
+            runtime.Present = true;
+        }
+
+        if (TryGetEntity(runtime.ObjectId, out var entity) && entity.Snapshot.IsDead == true)
+        {
+            runtime.Dead = true;
+            runtime.Targetable = false;
+            RemoveStatusesForTarget(runtime.ObjectId);
+            SetEntityTargetable(runtime.ObjectId, false);
+            return;
+        }
+
+        runtime.Targetable = (_window & FightWindow.Untargetable) == 0
+                              && TimelineAllowsTargetable(target, nowMs);
+        SetEntityTargetable(runtime.ObjectId, runtime.Targetable);
+    }
+
+    // 绑定优先按 DataId 找场景已经铺进来的实体（位置/名字/血量都沿用）；找不到才新建一个。
+    // 绑定必须跳过已经被另一条时间轴目标占用的 id：两个同 DataId 的 add 不能抢同一个实体。
+    private void BindOrCreateTimelineTarget(ref TimelineTargetRuntime runtime, int index)
+    {
+        if (TryFindBindableEntity(runtime.Target.DataId, out var existing))
+        {
+            runtime.ObjectId = existing.Snapshot.ObjectId;
+            runtime.Name = existing.Name;
+            runtime.Created = false;
+            return;
+        }
+
+        runtime.ObjectId = NextTimelineObjectId(index);
+        runtime.Name = runtime.Target.Name ?? runtime.Target.Id;
+        runtime.Created = true;
+        AddEntity(BuildTimelineEntity(runtime));
+    }
+
+    private bool TryFindBindableEntity(uint dataId, out SimEntity entity)
+    {
+        for (var index = 0; index < _entityCount; index++)
+        {
+            var candidate = _entities[index];
+            if (candidate.Snapshot.Category != CombatEntityCategory.Hostile
+                || candidate.Snapshot.DataId != dataId
+                || candidate.Snapshot.IsDead == true
+                || IndexOfTimelineTarget(candidate.Snapshot.ObjectId) >= 0)
+                continue;
+
+            entity = candidate;
+            return true;
+        }
+
+        entity = default;
+        return false;
+    }
+
+    private ulong NextTimelineObjectId(int index)
+    {
+        var objectId = TimelineTargetObjectIdBase + (ulong)index;
+        while (TryGetEntity(objectId, out _))
+            objectId += 0x1000;
+        return objectId;
+    }
+
+    private SimEntity BuildTimelineEntity(in TimelineTargetRuntime runtime) =>
+        new(new EntitySnapshot(
+            runtime.ObjectId,
+            runtime.Target.DataId,
+            CombatEntityCategory.Hostile,
+            Vector3.Zero,
+            1f,
+            0f,
+            null,
+            null,
+            null,
+            null,
+            IsTargetable: runtime.Targetable,
+            IsHostile: true,
+            IsDead: false,
+            InCombat: true,
+            CurrentHp: DefaultTimelineTargetMaxHp,
+            MaxHp: DefaultTimelineTargetMaxHp,
+            CurrentMp: null,
+            MaxMp: null,
+            CurrentTargetObjectId: null), runtime.Name);
+
+    private static bool TimelineAllowsTargetable(TimelineTarget target, long nowMs)
+    {
+        // 空区间 = 整个存活期都可选中（与 `TimelineTarget.Targetable` 的文档一致）。
+        if (target.Targetable.Count == 0)
+            return true;
+        for (var index = 0; index < target.Targetable.Count; index++)
+        {
+            var interval = target.Targetable[index];
+            if (nowMs >= interval.StartMs && nowMs < interval.EndMs)
+                return true;
+        }
+
+        return false;
+    }
+
+    // 消失/死亡都走这一条：目标身上的 DoT 立刻停下（下一跳之前状态已经不在表里），当前目标换到
+    // 下一个还能打的时间轴焦点；没有就清空。**玩家身上的状态不受影响**——死的是目标，不是玩家。
+    private void RemoveTimelineTargetEntity(ref TimelineTargetRuntime runtime)
+    {
+        if (runtime.ObjectId != 0)
+        {
+            RemoveStatusesForTarget(runtime.ObjectId);
+            RemoveEntity(runtime.ObjectId);
+        }
+
+        runtime.Targetable = false;
+    }
+
+    // 目标 HP 归零：时间轴目标不再出现，身上的 DoT 立刻停下；非时间轴实体只留下 `IsDead`，
+    // 由 `RefreshNonTimelineTargetability` 与对象层各自读同一条事实。
+    private void MarkTimelineTargetDead(ulong objectId)
+    {
+        var index = IndexOfTimelineTarget(objectId);
+        if (index < 0)
+            return;
+
+        ref var runtime = ref _timelineTargets[index];
+        runtime.Dead = true;
+        runtime.Targetable = false;
+        RemoveStatusesForTarget(objectId);
+        UpdateTimelineTargetView(index);
+        EnsureCurrentTarget();
+    }
+
+    private void SetEntityTargetable(ulong objectId, bool targetable)
+    {
+        if (objectId == 0)
+            return;
+        for (var index = 0; index < _entityCount; index++)
+        {
+            if (_entities[index].Snapshot.ObjectId != objectId)
+                continue;
+            var snapshot = _entities[index].Snapshot;
+            if (snapshot.IsTargetable == targetable)
+                return;
+            _entities[index] = _entities[index] with { Snapshot = snapshot with { IsTargetable = targetable } };
+            return;
+        }
+    }
+
+    // 消失的收尾：等在 `AdvanceStatuses` 把消失点之前的 DoT 跳结算完，再移除实体与状态。
+    // 排在这里而不是 `SyncTimelineTarget` 里，是为了让"目标 10.0 秒消失"与"9.9 秒那一跳还要算"
+    // 在同一个粗步长推进下同时成立。
+    private void FinalizeTimelineTargets()
+    {
+        for (var index = 0; index < _timelineTargetCount; index++)
+        {
+            ref var runtime = ref _timelineTargets[index];
+            if (!runtime.Despawning)
+                continue;
+
+            if (runtime.Present)
+                RemoveTimelineTargetEntity(ref runtime);
+            runtime.Present = false;
+            runtime.Targetable = false;
+            runtime.Dead = true;
+            runtime.Despawning = false;
+            UpdateTimelineTargetView(index);
+        }
+
+        EnsureCurrentTarget();
+    }
+
+    private bool IsTimelineTargetGoneAt(ulong objectId, long atMs)
+    {
+        var index = IndexOfTimelineTarget(objectId);
+        if (index < 0)
+            return false;
+        var runtime = _timelineTargets[index];
+        var target = runtime.Target;
+        return runtime.Dead
+               || atMs < target.SpawnMs
+               || (target.DespawnMs is { } despawn && atMs >= despawn);
+    }
+
+    private void UpdateTimelineTargetView(int index)
+    {
+        ref var runtime = ref _timelineTargets[index];
+        uint? currentHp = null;
+        uint? maxHp = null;
+        if (runtime.ObjectId != 0 && TryGetEntity(runtime.ObjectId, out var entity))
+        {
+            currentHp = entity.Snapshot.CurrentHp;
+            maxHp = entity.Snapshot.MaxHp;
+        }
+
+        _timelineTargetViews[index] = new WorldTimelineTarget(
+            runtime.Target.Id,
+            runtime.Target.DataId,
+            runtime.Target.Role,
+            runtime.ObjectId,
+            runtime.Target.SpawnMs,
+            runtime.Target.DespawnMs,
+            runtime.Present,
+            runtime.Targetable,
+            runtime.Dead,
+            currentHp,
+            maxHp);
+    }
+
+    // 当前目标只在"它已经不在了/死了"时换：全局不可选中窗开着不代表玩家丢了目标，
+    // 那一条不能成为自动切目标的理由。
+    private void EnsureCurrentTarget()
+    {
+        // 没有时间轴目标时保持原行为：默认目标 7 不一定在实体表里，这里不能把它清掉。
+        if (_timelineTargetCount == 0)
+            return;
+
+        if (_currentTarget.ObjectId is { } current)
+        {
+            if (current == _player.ObjectId)
+                return;
+            if (TryGetEntity(current, out var entity) && entity.Snapshot.IsDead != true)
+                return;
+            _currentTarget = new CurrentTargetSnapshot(null);
+        }
+
+        // 先焦点、后 AoE：时间轴可能把 AoE 目标写在前面，自动选目标不该因此把焦点让出去。
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var role = pass == 0 ? TimelineTargetRole.Focus : TimelineTargetRole.Aoe;
+            for (var index = 0; index < _timelineTargetCount; index++)
+            {
+                ref var runtime = ref _timelineTargets[index];
+                if (runtime.Target.Role != role
+                    || !runtime.Present || runtime.Dead || !runtime.Targetable || runtime.ObjectId == 0)
+                    continue;
+                _currentTarget = new CurrentTargetSnapshot(runtime.ObjectId);
+                return;
+            }
+        }
+    }
+
+    private int IndexOfTimelineTarget(ulong objectId)
+    {
+        if (objectId == 0)
+            return -1;
+        for (var index = 0; index < _timelineTargetCount; index++)
+        {
+            if (_timelineTargets[index].ObjectId == objectId)
+                return index;
+        }
+
+        return -1;
+    }
+
+    private void AddEntity(SimEntity entity)
+    {
+        if (_entityCount >= _entities.Length)
+            throw new InvalidOperationException("实体表满了，时间轴目标放不进去。");
+        _entities[_entityCount++] = entity;
+    }
+
+    private void RemoveEntity(ulong objectId)
+    {
+        for (var index = 0; index < _entityCount; index++)
+        {
+            if (_entities[index].Snapshot.ObjectId != objectId)
+                continue;
+            for (var move = index; move + 1 < _entityCount; move++)
+                _entities[move] = _entities[move + 1];
+            _entityCount--;
+            return;
+        }
+    }
+
+    // 删除某目标身上的全部状态（DoT 与 debuff），两张表一起搬。玩家死亡那条路走的是
+    // `ClearPlayerStatuses`，它保留目标身上的状态；这里正好相反。
+    private void RemoveStatusesForTarget(ulong objectId)
+    {
+        var kept = 0;
+        for (var index = 0; index < _statusCount; index++)
+        {
+            if (_statuses[index].TargetObjectId == objectId)
+                continue;
+            if (kept != index)
+            {
+                _statuses[kept] = _statuses[index];
+                _statusRuntimes[kept] = _statusRuntimes[index];
+            }
+
+            kept++;
+        }
+
+        _statusCount = kept;
+    }
+
+    private void ClearTimelineTargets()
+    {
+        for (var index = 0; index < _timelineTargetCount; index++)
+        {
+            var objectId = _timelineTargets[index].ObjectId;
+            if (objectId == 0)
+                continue;
+            RemoveStatusesForTarget(objectId);
+            // 场景自己铺的实体只解绑、不删：换轴（或重装同一份轴）不该把场景的实体表改掉。
+            // 世界新建的目标才随旧轴一起删除。
+            if (_timelineTargets[index].Created)
+                RemoveEntity(objectId);
+            if (_currentTarget.ObjectId == objectId)
+                _currentTarget = new CurrentTargetSnapshot(null);
+        }
+
+        _timelineTargetCount = 0;
+        _dotBlacklistCount = 0;
+    }
+
+    // 焦点并发上限在解析器已经校验过一次；这里再校验一次，因为 `TimelineSchedule` 也可以由代码直接构造。
+    // 判据与 `TimelineScheduleReader.ValidateFocusConcurrency` 相同：只数可选中区间，不数存活。
+    private static void ValidateTimelineShape(TimelineSchedule timeline)
+    {
+        if (timeline.Targets.Count > TimelineTargetCapacity)
+            throw new ArgumentException($"时间轴目标 {timeline.Targets.Count} 个，超过世界的容量 {TimelineTargetCapacity}。", nameof(timeline));
+        if (timeline.DotBlacklist.Count > DotBlacklistCapacity)
+            throw new ArgumentException($"DoT 黑名单 {timeline.DotBlacklist.Count} 条，超过世界的容量 {DotBlacklistCapacity}。", nameof(timeline));
+
+        var events = new List<(long TimeMs, int Delta)>();
+        foreach (var target in timeline.Targets)
+        {
+            if (target.Role != TimelineTargetRole.Focus)
+                continue;
+
+            if (target.Targetable.Count > 0)
+            {
+                foreach (var interval in target.Targetable)
+                {
+                    events.Add((interval.StartMs, 1));
+                    events.Add((interval.EndMs, -1));
+                }
+            }
+            else
+            {
+                events.Add((target.SpawnMs, 1));
+                events.Add((target.DespawnMs ?? timeline.LengthMs, -1));
+            }
+        }
+
+        events.Sort(static (left, right) =>
+            left.TimeMs != right.TimeMs ? left.TimeMs.CompareTo(right.TimeMs) : left.Delta.CompareTo(right.Delta));
+
+        var alive = 0;
+        foreach (var (timeMs, delta) in events)
+        {
+            alive += delta;
+            if (alive > 2)
+                throw new ArgumentException($"时间轴在 {timeMs}ms 有超过 2 个可选中焦点目标。", nameof(timeline));
+        }
+    }
+
+    // 时间轴目标在运行期的私有状态。`Target` 是声明，其余是这个世界里的事实。
+    private struct TimelineTargetRuntime(TimelineTarget target)
+    {
+        public TimelineTarget Target = target;
+        public ulong ObjectId;
+        public string Name = target.Name ?? target.Id;
+        public bool Present;
+        public bool Targetable;
+        public bool Dead;
+        public bool Despawning;
+        public bool Created;
+    }
+}

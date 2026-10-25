@@ -1,0 +1,42 @@
+{
+  "id": "m2s",
+  "schemaVersion": 2,
+  "title": "CN FFLogs encounter 102 (Red Hot and Deep Blue, zone 73) bard top-20 reference; two common untargetable windows",
+  "encounter": 102,
+  "zone": 73,
+  "schedule": {
+    "lengthMs": 532600,
+    "segments": [
+      { "startMs": 106000, "endMs": 117600, "window": "untargetable" },
+      { "startMs": 162500, "endMs": 178300, "window": "untargetable" }
+    ],
+    "dotBlacklist": [],
+    "targets": [],
+    "burstWindows": []
+  },
+  "evidence": [
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/reference-102/reference-sequences.jsonl",
+      "claim": "20 top-aDPS bard parses (ranks 1-20, v2 events). Every parse has a GCD gap covering [105967,117625) and another covering [162474,178372): the latest last-GCD-before is 105967 ms and 162474 ms, the earliest first-GCD-after is 117625 ms and 178372 ms. No GCD lands inside either rounded window. Total length = median kill duration 532620 ms rounded down to 532600 ms."
+    },
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/reference-102/reference-sequences.jsonl",
+      "claim": "Inside the same two raw windows the bards still resolve 8 and 37 non-GCD casts (songs and buffs), so players are not action-locked; the phase is modelled as untargetable."
+    },
+    {
+      "kind": "code",
+      "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
+      "claim": "Boundary rule: start = ceil100(latest last-GCD-before + 1), end = floor100(earliest first-GCD-after - 1); window type from self-casts inside the gap."
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "untargetable-vs-invulnerable",
+      "question": "During the two phases, is the boss untargetable or invulnerable (attacks land but deal no damage)?",
+      "currentDefault": "Untargetable: no top-20 parse lands a GCD inside either window, and the cast-only feed cannot distinguish the two; untargetable is the conservative model.",
+      "probe": "A report with damage events (global site) or a WORLD probe showing whether casts landed during the phases."
+    }
+  ]
+}

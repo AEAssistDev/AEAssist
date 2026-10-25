@@ -1,0 +1,109 @@
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"sans-serif","fontSize":"14px","lineColor":"#64748b"}}}%%
+flowchart TB
+    subgraph HOST["宿主"]
+        direction LR
+        DALAMUD["Dalamud 插件宿主<br/>游戏内运行时"]
+        SIMU["AEAssist4.Simulator<br/>OpenTK 窗口 + Mock Dalamud"]
+    end
+
+    subgraph P1["接入路径 1 · Loader 反射加载"]
+        direction TB
+        LOADER["AEAssist4.Loader · CoreBridge"]
+        SIG["硬约定入口签名<br/>16 个 Dalamud 服务类型"]
+        NOCOMPILE["Loader 对 Core 零编译期依赖<br/>只按类型名 AEAssist4.CoreEntry<br/>加签名反射调用"]
+        ALC["可卸载 AssemblyLoadContext<br/>OnResolving 在全部已加载程序集里<br/>找共享运行时，兜底读 Core 目录 dll"]
+        LOADER --> SIG --> ALC
+        LOADER -.-> NOCOMPILE
+    end
+
+    subgraph P2["接入路径 2 · Simulator 与测试的深度模拟"]
+        direction TB
+        MOCK["MockDalamudHost<br/>注册为 IDalamudHost<br/>读世界的替身拿到同一个世界实例"]
+        OVR["CoreEntry.Initialize(services, overrides)<br/>Register 之后、Build 之前<br/>SimulatorEnvironment.Apply 按两张表替换<br/>帧来源、IClock 与 IMemApiAction 指向世界"]
+        SIM["AEAssist4.Simulation · SimulatedCombatWorld<br/>模拟环境下唯一持有可变状态的地方<br/>虚拟时钟推进时间 · 按帧回填纯值快照<br/>动作按环境那张技能表演化 · 回答 IMemApiAction<br/>实体表是唯一的出处 · 对象层是它的视图<br/>模拟器窗口与 xUnit 共用同一份"]
+        MOCK --> OVR
+        SIM --> MOCK
+        SIM --> OVR
+    end
+
+    subgraph P3["接入路径 3 · ACR 包加载"]
+        direction TB
+        PALC["PackageAssemblyLoadContext<br/>共享 Contracts 与宿主程序集"]
+        PKGDLL["ACR 包 DLL<br/>IRoutinePackage"]
+        PALC --> PKGDLL
+    end
+
+    ENTRY["AEAssist4.CoreEntry<br/>两个 Initialize 重载的汇聚点"]
+
+    subgraph DI["DI 组合根 · ServiceRegistrar"]
+        direction TB
+        BUILD["Build(IDalamudHost)<br/>Loader 路径：建容器并返回 provider"]
+        REGISTER["Register(IServiceCollection)<br/>Simulator 路径：只注册，不 Build"]
+        MANUAL["少量手工注册<br/>Configuration 从宿主加载<br/>ICombatRoutineService 接口转发"]
+        G1["AddGeneratedDalamudServices<br/>按 IDalamudHost 属性生成"]
+        G2["AddGeneratedServices<br/>按 [Service] 生成，含每帧服务的投递注册"]
+        G3["AddGeneratedModules<br/>按 [Module] 生成"]
+    end
+
+    GEN["AEAssist4.Analyzers<br/>三个源生成器 + 八条编码诊断分析器"]
+
+    subgraph FRAME["每帧入口"]
+        direction TB
+        APP["App.OnFrameworkUpdate<br/>唯一的 IFramework.Update 订阅"]
+        PIPE["启动时收集全部 IFrameworkUpdate，按 Priority 升序固化<br/>0 FrameworkDispatcher · 1 TimerManager · 2 MemApiParty<br/>3 MemApiAction · 5 CombatRoutineFrameCoordinator<br/>6 ModuleManager · 7 OverlayLayoutFlush<br/>槽位 4 空着：常量已删，编号不复用"]
+        APP --> PIPE
+    end
+
+    subgraph MEM["游戏数据访问层"]
+        direction TB
+        MIF["MemApiInterface<br/>IMemApiClient / Action / Aura / Party<br/>Target / Data / Duty / JobGauge / Textures ..."]
+        MIMPL["MemApi<br/>真实适配器 + MemApiCombatFrameSnapshotSource"]
+        FACE["环境面清单<br/>读世界 / 动作机制 / 帧外标量 / 时钟<br/>其余 IMemApiXxx 不在里面"]
+        LEDGER["逐适配器归属表<br/>14 个适配器逐个记判据与降级形态<br/>跑真代码 5 · 整体替换 5 · 仍存活 4"]
+        PORT["ITargetFacts · 窄口子<br/>只装原始事实（3 个标量）<br/>判定与身位几何留在 MemApiTarget 里"]
+        OBJ["世界支撑的 Dalamud 对象层<br/>假 IGameObject / ICharacter / IBattleChara<br/>对象表 / 队伍表 / 目标管理器都是世界的视图"]
+        FFXIV["Dalamud · FFXIVClientStructs"]
+        MIMPL -.实现.-> MIF
+        MIMPL --> FFXIV
+        MIMPL -.三处读取走口子.-> PORT
+        FACE -.机械核对.-> LEDGER
+        LEDGER -.决定谁被替换.-> SIM
+        OBJ --> SIM
+        OBJ -.喂给.-> MIMPL
+    end
+
+    subgraph PROJ["项目与依赖"]
+        direction TB
+        CONTRACTS["AEAssist4.CombatRoutine.Contracts<br/>纯值 / 接口 / 枚举，不引用 Core、Dalamud、ImGui"]
+        IMGUIEX["AEAssist4.ImGuiEx<br/>ImGui 安全封装与声明式页面框架（不引用 Core）"]
+        DEMO["AEAssist.ACR.Demo<br/>只引用 Contracts 的 ACR 包样例"]
+    end
+
+    DALAMUD --> LOADER
+    SIMU --> SIM
+    SIMU --> MOCK
+    ALC --> ENTRY
+    OVR --> ENTRY
+    ENTRY --> PALC
+    ENTRY --> BUILD
+    ENTRY --> REGISTER
+    GEN -.生成 partial 实现.-> G1
+    GEN -.生成 partial 实现.-> G2
+    GEN -.生成 partial 实现.-> G3
+    DI --> APP
+    PIPE --> MIMPL
+    ENTRY --> CONTRACTS
+    ENTRY --> IMGUIEX
+    DEMO -.装入.-> PALC
+    PKGDLL -.只编译期依赖.-> CONTRACTS
+
+    classDef host fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
+    classDef path fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
+    classDef core fill:#dcfce7,stroke:#15803d,color:#14532d
+    classDef mem fill:#fef3c7,stroke:#b45309,color:#78350f
+    classDef proj fill:#f1f5f9,stroke:#475569,color:#0f172a
+    class DALAMUD,SIMU host
+    class LOADER,SIG,NOCOMPILE,ALC,MOCK,OVR,PALC,PKGDLL,SIM path
+    class ENTRY,BUILD,REGISTER,MANUAL,G1,G2,G3,GEN,APP,PIPE core
+    class MIF,MIMPL,FFXIV,FACE,LEDGER,PORT,OBJ mem
+    class CONTRACTS,IMGUIEX,DEMO proj

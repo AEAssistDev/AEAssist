@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Platforms>x64</Platforms>
+    <OutputPath>$(MSBuildThisFileDirectory)..\..\Output\ACR\AEAssist.ACR.BardAI\</OutputPath>
+  </PropertyGroup>
+
+  <!-- 实验臂（`Experimental/`）只在 `-c Experimental` 下编译：Release/Debug 的发布包里不留这些类型
+       （方案 §3.4 决定 2、§6.2 的"Release DLL 不含 Experimental 类型"门）。
+       `dotnet build AEAssist4.sln -c Experimental` 是 CI 里防它腐坏的构建。 -->
+  <ItemGroup>
+    <Compile Remove="Experimental/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Experimental'">
+    <Compile Include="Experimental/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
+  </ItemGroup>
+
+  <!-- AEAS 门禁：文案、ImGui 直调、契约面纪律都在编译期挡。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj"
+                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Dalamud.Bindings.ImGui">
+      <HintPath>$(DalamudDevPath)\Dalamud.Bindings.ImGui.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 宿主按 `<程序集>.loc.<lang>.json` 找外部翻译源；两份表都要覆盖 LabelKey 全集。 -->
+    <EmbeddedResource Include="loc\zh-CN.json" />
+    <EmbeddedResource Include="loc\en.json" />
+  </ItemGroup>
+  <!-- 起手序列与 plan 序列机是独立源码（`src/AEAssist.ACR.Shared/`）：链接进本程序集而不是引用工程
+       ——ACR 包必须是单个 DLL，跨包引用会让 ALC 里的类型身份分叉。训练器的对照组读同一份形状。 -->
+  <ItemGroup>
+    <Compile Include="..\AEAssist.ACR.Shared\SequenceStep.cs" Link="Shared\SequenceStep.cs" />
+    <Compile Include="..\AEAssist.ACR.Shared\PlanSequence.cs" Link="Shared\PlanSequence.cs" />
+    <Compile Include="..\AEAssist.ACR.Shared\BardOpeners.cs" Link="Shared\BardOpeners.cs" />
+    <!-- 职业事实的唯一源（W9）：包与模拟世界都改读它。 -->
+    <Compile Include="..\AEAssist.ACR.Shared\BardJobFacts.cs" Link="Shared\BardJobFacts.cs" />
+  </ItemGroup>
+
+</Project>

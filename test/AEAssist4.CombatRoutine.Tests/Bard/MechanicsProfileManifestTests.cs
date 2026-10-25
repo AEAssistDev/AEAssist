@@ -1,0 +1,300 @@
+using System.Globalization;
+using AEAssist4.Simulation;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+// M0：机制 profile 的可追溯性。研究资料可以进仓库，但必须把"未确认"写成机读清单；
+// 只有显式 --allow-research 才允许拿它跑训练器，而哈希对不上连研究模式都不放行——
+// 那种情况说明 profile 描述的是另一张技能表。
+public class MechanicsProfileManifestTests
+{
+    private static readonly string ProfilePath =
+        Path.Combine(FindRepositoryRoot(), "test", "AEAssist4.Simulation", "Profiles", "brd-research-7x-l100.json");
+
+    [Fact]
+    public void TheResearchProfileIsNotDeployable()
+    {
+        var manifest = MechanicsProfileManifest.Load(ProfilePath);
+
+        Assert.Equal("brd-research-7x-l100", manifest.Id);
+        Assert.Equal(MechanicsProfileManifest.CurrentSchemaVersion, manifest.SchemaVersion);
+        Assert.False(manifest.Deployable);
+        Assert.NotEmpty(manifest.Evidence);
+        Assert.NotEmpty(manifest.Unresolved);
+    }
+
+    [Fact]
+    public void TheTableHashMatchesTheDeclaredActionTable()
+    {
+        var manifest = MechanicsProfileManifest.Load(ProfilePath);
+
+        Assert.Equal(manifest.TableHash, MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults));
+    }
+
+    [Fact]
+    public void TheHashIsOrderIndependentAndStable()
+    {
+        var forward = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+        var reversed = SimulatedActionSpecs.BardDefaults.Reverse().ToArray();
+
+        Assert.Equal(forward, MechanicsProfileHash.Compute(reversed));
+        Assert.Equal(forward, MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults));
+        Assert.Equal(64, forward.Length);
+    }
+
+    // `sv-SE` 的负号是 U+2212：整数按 CurrentCulture 格式化会让同一张表算出两个哈希，
+    // 于是 json 里的 `-1` 哨兵与灵魂之声 `-100` 这两个负数成为不确定性来源（复核意见 P2）。
+    [Fact]
+    public void TheHashDoesNotDependOnTheCurrentCulture()
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            var invariant = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+
+            CultureInfo.CurrentCulture = new CultureInfo("sv-SE");
+            var swedish = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+
+            Assert.Equal(invariant, swedish);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    // 覆盖每一个行为字段：删掉/漏掉一列时，这条会红，而不是靠"重算 json 就绿了"。
+    [Fact]
+    public void TheHashChangesWhenABehaviourBearingFieldChanges()
+    {
+        var baseline = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+        var source = SimulatedActionSpecs.BardDefaults.ToArray();
+
+        Assert.NotEqual(baseline, MechanicsProfileHash.Compute(
+            Mutate(source, 36977, spec => spec with { Potency = 701 })));
+
+        Assert.NotEqual(baseline, MechanicsProfileHash.Compute(
+            Mutate(source, 36977, spec => spec with
+            {
+                AppliedStatuses = [new SimulatedAppliedStatus(3863, 29_999, Side: SimulatedStatusSide.Self)]
+            })));
+
+        Assert.NotEqual(baseline, MechanicsProfileHash.Compute(
+            Mutate(source, 97, spec => spec with
+            {
+                GaugeEffects = [SimulatedGaugeEffect.Add(SimulatedGaugeField.SoulVoice, 5)]
+            })));
+
+        Assert.NotEqual(baseline, MechanicsProfileHash.Compute(
+            Mutate(source, 36977, spec => spec with { ConsumedStatuses = [] })));
+    }
+
+    [Fact]
+    public void TheResearchProfileRequiresAnExplicitOptIn()
+    {
+        var manifest = MechanicsProfileManifest.Load(ProfilePath);
+        var hash = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+
+        var exception = Assert.Throws<ProfileNotCalibratedException>(() => manifest.RequireDeployable(hash));
+        Assert.Contains("song-judgement-count", exception.Message);
+
+        // 显式研究模式放行"未确认"，但仍然要求同一张表。
+        manifest.RequireDeployable(hash, allowResearch: true);
+    }
+
+    [Fact]
+    public void AStaleTableHashIsRejectedEvenInResearchMode()
+    {
+        var manifest = MechanicsProfileManifest.Load(ProfilePath);
+
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => manifest.RequireDeployable(new string('0', 64), allowResearch: true));
+        Assert.Contains("hashes to", exception.Message);
+    }
+
+    [Fact]
+    public void ADeployableProfileIsAcceptedWithoutTheResearchOptIn()
+    {
+        var manifest = MechanicsProfileManifest.Parse(Json(evidence: ProbeEvidence(), unresolved: "[]", deployable: true));
+
+        Assert.True(manifest.Deployable);
+        manifest.RequireDeployable(manifest.TableHash);
+    }
+
+    [Fact]
+    public void AProfileWithoutEvidenceIsRejected()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: "[]", unresolved: Unresolved("still-open"))));
+
+        Assert.Contains("no evidence", exception.Message);
+    }
+
+    [Fact]
+    public void ADeployableProfileNeedsProbeEvidence()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: "[]", deployable: true)));
+
+        Assert.Contains("no probe evidence", exception.Message);
+    }
+
+    [Fact]
+    public void ADeployableProfileMayNotCarryUnresolvedMechanics()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: ProbeEvidence(), unresolved: Unresolved("still-open"), deployable: true)));
+
+        Assert.Contains("deployable", exception.Message);
+    }
+
+    [Fact]
+    public void AResearchProfileMustSayWhyItIsNotDeployable()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: "[]")));
+
+        Assert.Contains("no unresolved mechanic", exception.Message);
+    }
+
+    [Fact]
+    public void AnUnknownEvidenceKindIsRejected()
+    {
+        var evidence = """[{"kind":"vibes","reference":"x","claim":"y"}]""";
+
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: evidence, unresolved: Unresolved("still-open"))));
+
+        Assert.Contains("vibes", exception.Message);
+    }
+
+    [Fact]
+    public void DuplicateUnresolvedIdsAreRejected()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: Unresolved("same", "same"))));
+
+        Assert.Contains("twice", exception.Message);
+    }
+
+    [Fact]
+    public void ASchemaVersionMismatchIsRejected()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: Unresolved("still-open"), schemaVersion: 2)));
+
+        Assert.Contains("schemaVersion", exception.Message);
+    }
+
+    [Fact]
+    public void AMalformedTableHashIsRejected()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: Unresolved("still-open"), tableHash: "not-a-hash")));
+
+        Assert.Contains("tableHash", exception.Message);
+    }
+
+    [Fact]
+    public void InvalidJsonIsRejected()
+    {
+        Assert.Throws<ProfileNotCalibratedException>(() => MechanicsProfileManifest.Parse("{"));
+    }
+
+    [Fact]
+    public void ANonStringTitleIsRejected()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: Unresolved("still-open"), extra: ",\"title\":42")));
+
+        Assert.Contains("title", exception.Message);
+    }
+
+    [Fact]
+    public void ResonantArrowAndRadiantEncoreAreGcds()
+    {
+        Assert.Equal(SimulatedActionKind.Gcd, Spec(36976).Kind); // resonant-arrow
+        Assert.Equal(SimulatedActionKind.Gcd, Spec(36977).Kind); // radiant-encore
+        Assert.Equal(700f, Spec(36977).Potency);
+    }
+
+    [Fact]
+    public void RadiantFinaleRecastIs110Seconds()
+    {
+        var finale = Spec(25785);
+
+        Assert.Equal(SimulatedActionKind.Ogcd, finale.Kind);
+        Assert.Equal(110_000f, finale.RecastMs);
+    }
+
+    // 2026-10-20：`soul-voice-trigger`（+5 灵魂之声跟随诗心）与 `armys-muse-curve`（1/2/4/12%）
+    // 已被官方 Job Guide 7.5 定案并从清单里移除；剩下这五条仍然只靠真机探针。
+    [Fact]
+    public void TheResearchProfileNamesTheUnconfirmedMechanics()
+    {
+        var manifest = MechanicsProfileManifest.Load(ProfilePath);
+        var ids = manifest.Unresolved.Select(item => item.Id).ToArray();
+
+        Assert.Contains("song-judgement-count", ids);
+        Assert.Contains("dot-tick-phase", ids);
+        Assert.Contains("auto-attack-excluded", ids);
+        Assert.Contains("input-queue-depth", ids);
+        Assert.DoesNotContain("soul-voice-trigger", ids);
+        Assert.DoesNotContain("armys-muse-curve", ids);
+        Assert.All(manifest.Unresolved, item => Assert.False(string.IsNullOrWhiteSpace(item.Probe)));
+    }
+
+    private static SimulatedActionSpec Spec(uint actionId) =>
+        Assert.Single(SimulatedActionSpecs.BardDefaults, spec => spec.ActionId == actionId);
+
+    private static SimulatedActionSpec[] Mutate(
+        SimulatedActionSpec[] source,
+        uint actionId,
+        Func<SimulatedActionSpec, SimulatedActionSpec> mutate)
+    {
+        var copy = source.ToArray();
+        var index = Array.FindIndex(copy, spec => spec.ActionId == actionId);
+        copy[index] = mutate(copy[index]);
+        return copy;
+    }
+
+    private static string Evidence() =>
+        """[{"kind":"code","reference":"test/AEAssist4.Simulation/SimulatedActionSpec.cs:180","claim":"the table under test"}]""";
+
+    private static string ProbeEvidence() =>
+        """[{"kind":"probe","reference":"docs/world-probe.md","claim":"real-machine probe"}]""";
+
+    private static string Unresolved(params string[] ids) =>
+        "[" + string.Join(",", ids.Select(id => $$"""{"id":"{{id}}","question":"q","currentDefault":"d","probe":"p"}""")) + "]";
+
+    private static string Json(
+        string evidence,
+        string unresolved,
+        bool deployable = false,
+        int schemaVersion = 1,
+        string? tableHash = null,
+        string extra = "")
+    {
+        var hash = tableHash ?? new string('0', 64);
+        return $$"""
+            {
+              "id": "inline-test",
+              "schemaVersion": {{schemaVersion}},
+              "tableHash": "{{hash}}",
+              "deployable": {{(deployable ? "true" : "false")}}{{extra}},
+              "evidence": {{evidence}},
+              "unresolved": {{unresolved}}
+            }
+            """;
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "AEAssist4.sln")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new DirectoryNotFoundException();
+    }
+}

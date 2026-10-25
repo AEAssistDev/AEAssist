@@ -1,0 +1,56 @@
+using AEAssist4.Config;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Lifecycle;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Framework.Windows;
+using AEAssist4.Framework.Services;
+
+namespace AEAssist4.CombatRoutine;
+
+// CombatRoutine 热键：接收宿主输入并派发命中热键。
+[Service]
+public sealed class CombatRoutineHotkeys(IRotationUiService ui, IBindingDispatcher dispatcher, ICombatHotkeyInput input, HotkeyCapture capture)
+{
+    public void Process(bool enabled, bool paused, bool stopped, bool inCombat, long monotonicMs)
+    {
+        var session = ui.Current;
+        if (session is null)
+            return;
+
+        var snapshot = input.Capture(paused, inCombat) with { IsEnabled = enabled, IsStopped = stopped, MonotonicMs = monotonicMs };
+
+        // 边沿先采、且不受录制状态影响：录制期间"上一帧按住的集合"照样每帧推进，
+        // 否则退出录制的那一帧会把录制时按着的那个键算成一次新按下。
+        capture.Observe(snapshot.PressedKeys);
+
+        if (capture.IsRecording)
+        {
+            // 录制期间一次都不派发：改键时按下去的那一下真的打出动作（或喝掉一瓶药），在副本里是事故。
+            // 但输入仍要交给会话——它据此把按住的键记进抑制集合、并把这些键标成"这一帧已经按过了"，
+            // 于是录制结束那一帧还按着的键不会被当成新边沿派发一次（`Process` 早返回的话，
+            // 会话根本不知道这些键已经按过）。
+            session.EvaluateHotkeys(snapshot, static _ => false);
+            return;
+        }
+
+        // 触发它的热键 key 一起传下去，只用于诊断来源——声明式模板那条路本来就这么记。
+        session.EvaluateHotkeys(snapshot, candidate => Dispatch(dispatcher, session, candidate));
+    }
+
+    // 一个命中候选 → 一次派发。**按键路径与"点浮层按钮"共用这一张映射表**：
+    // 分成两份的那天，同一个热键会按"你是按的还是点的"给出两种行为，而那种不一致是最难解释的
+    // 一类缺陷（浮层按钮的价值恰恰是"和热键完全等价"）。
+    //
+    // 派发类别 → 绑定档的映射逐档写出来：预设档落进一个兜底分支，按下去就只是"被拒绝"。
+    internal static bool Dispatch(IBindingDispatcher dispatcher, IRotationUiSession session, HotkeyDispatch candidate)
+        => candidate.PriorityRequest is { } request
+            ? dispatcher.Dispatch(request, InvocationKind.Hotkey, candidate.HotkeyKey, session.SessionKey).Accepted
+            : candidate.Kind switch
+            {
+                HotkeyDispatchKind.NamedCommand => dispatcher.Dispatch(new Binding(BindingKind.Command, candidate.Name), session.SessionKey, candidate.HotkeyKey).Accepted,
+                HotkeyDispatchKind.Mutation => dispatcher.Dispatch(new Binding(BindingKind.Mutation, candidate.Name), session.SessionKey, candidate.HotkeyKey).Accepted,
+                HotkeyDispatchKind.Preset => dispatcher.Dispatch(new Binding(BindingKind.Preset, candidate.Name), session.SessionKey, candidate.HotkeyKey).Accepted,
+                _ => false
+            };
+}

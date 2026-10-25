@@ -1,0 +1,155 @@
+using System.Globalization;
+using AEAssist4.Simulation;
+
+namespace AEAssist4.BardAI.Trainer;
+
+/// <summary>
+/// `baseline` / `eval`（含 `eval --suite=`）这一域：一份权重跑一场或一整族 episode，报均值、跨度与
+/// 聚合分，报完之后再按 `--fail-below` 判可选退出码。入口是 `EvalCommand.Baseline` 与
+/// `EvalCommand.Eval`（由 `Program.Main` 分发）；`Suite` 是 `eval --suite=` 那一支。
+/// </summary>
+internal static class EvalCommand
+{
+    internal static int Baseline(CliOptions options)
+    {
+        var weights = GenomeLoader.LoadWeightsOrPrior(options);
+        Console.WriteLine("baseline (prior)");
+        foreach (var scenario in options.ResolveScenarios(allWhenUnspecified: true))
+        {
+            var result = EpisodeEvaluation.Evaluate(weights, options.Episode, scenario);
+            Console.WriteLine($"{scenario.Name}: {result.Summary()}");
+            if (options.ScheduleName is not null)
+                Console.WriteLine($"  schedule: {result.Schedule}");
+            Console.WriteLine($"  objective={result.ObjectiveValue:0}  actions: {result.DescribeActions()}");
+            EpisodeEvaluation.ReportViolations(result);
+        }
+
+        if (options.OutputPath is { } output)
+            File.WriteAllText(output, PolicyWeightsJson.ToJson(weights, "prior"));
+        return 0;
+    }
+
+    // ---- eval 的可选门（S6b）----
+
+    // 判门的**纯函数**：给了 `--fail-below` 且分数严格小于门限 → 1（相等通过），否则 0。
+    // 只回答"过不过"，不打印；打印在 `ReportFailBelow` 里，单测直接调这一条。
+    internal static int FailBelowExitCode(double? failBelow, double score) =>
+        failBelow is { } floor && score < floor ? 1 : 0;
+
+    // 报完分数**之后**才判门：不过就打一行人话（分数、门限、判定来源），然后返回 1。
+    // 这里只写一行，不抛异常——脚本要的是退出码，不是栈。
+    private static int ReportFailBelow(CliOptions options, string scoreName, double score)
+    {
+        var exitCode = FailBelowExitCode(options.FailBelow, score);
+        if (exitCode != 0)
+        {
+            Console.WriteLine(
+                $"fail-below: {scoreName}={score.ToString("0.##", CultureInfo.InvariantCulture)} is below "
+                + $"--fail-below={options.FailBelow!.Value.ToString(CultureInfo.InvariantCulture)} -> exit 1"
+                + " (judged by --fail-below, not a crash).");
+        }
+
+        return exitCode;
+    }
+
+    internal static int Eval(CliOptions options)
+    {
+        // 手写对照组不需要权重；AI 路径必须有。
+        var procScript = GenomeLoader.LoadProcScript(options);
+        if (options.SuiteName is { } suiteName)
+            return Suite(options, suiteName, procScript);
+
+        GenomeLoader.ReportProcScript(options, procScript);
+        var weights = GenomeLoader.LoadWeightsOrPrior(options);
+        var episode = GenomeLoader.WithProcScript(options.Episode, procScript);
+        var scenarios = options.ResolveScenarios(allWhenUnspecified: true);
+        var total = 0d;
+        var runs = 0;
+        for (var repeat = 0; repeat < options.Repeats; repeat++)
+        {
+            foreach (var scenario in scenarios)
+            {
+                var result = EpisodeEvaluation.Evaluate(weights, episode, scenario);
+                total += result.ObjectiveValue;
+                runs++;
+                Console.WriteLine($"run {repeat + 1}/{options.Repeats} {scenario.Name}: {result.Summary()}");
+                if (options.ScheduleName is not null)
+                    Console.WriteLine($"  schedule: {result.Schedule}");
+                Console.WriteLine($"  objective={result.ObjectiveValue:0}  actions: {result.DescribeActions()}");
+                EpisodeEvaluation.ReportViolations(result);
+            }
+        }
+
+        var average = total / runs;
+        Console.WriteLine($"average objective={average:0.##}");
+        // 门在**报完分数之后**判：先让人看见数，再看退出码。
+        return ReportFailBelow(options, "average objective", average);
+    }
+
+    // 场次族评测：**报均值与跨度，不报单点**。一个改进如果在某一场上赚 2%、另一场上亏 1.9%，
+    // 单点报告会把它写成"赚 2%"；这里给的是"平均 + 最差"，那才是一个策略的属性。
+    // `--against=path` 做**配对**比较（同一批场次、同一顺序），差值比绝对值更能说明问题。
+    private static int Suite(CliOptions options, string suiteName, SimulatedProcScript? procScript)
+    {
+        var scenarios = suiteName.Trim().ToLowerInvariant() switch
+        {
+            "train" => EpisodeScenarios.Training(0, options.Seed).Where(s => s.Schedule is not null).ToArray(),
+            "heldout" or "held-out" or "test" => EpisodeScenarios.HeldOut.ToArray(),
+            "selection" => EpisodeScenarios.Selection(),
+            "death" => EpisodeScenarios.Death(),
+            _ => throw new ArgumentException($"Unknown --suite '{suiteName}' (expected train|heldout|selection|death)."),
+        };
+        var weights = GenomeLoader.LoadWeightsOrPrior(options);
+        var against = options.AgainstPath is { } other ? GenomeLoader.LoadWeights(other) : null;
+        var episode = GenomeLoader.WithProcScript(options.Episode, procScript);
+        Console.WriteLine($"suite={suiteName} schedules={scenarios.Length} weights={options.WeightsPath ?? "(prior)"}"
+                          + (options.AgainstPath is { } againstPath ? $" against={againstPath}" : string.Empty)
+                          + GenomeLoader.DescribeProcScript(options, procScript));
+
+        var results = new EpisodeResult[scenarios.Length];
+        var potencies = new List<double>(scenarios.Length);
+        var expected = new List<double>(scenarios.Length);
+        var objectives = new List<double>(scenarios.Length);
+        var partyBuff = new List<double>(scenarios.Length);
+        var deltaObjective = new List<double>(scenarios.Length);
+        for (var index = 0; index < scenarios.Length; index++)
+        {
+            var scenario = scenarios[index];
+            var result = EpisodeEvaluation.Evaluate(weights, episode, scenario);
+            results[index] = result;
+            potencies.Add(result.TotalPotency);
+            expected.Add(result.ExpectedDamage);
+            objectives.Add(result.ObjectiveValue);
+            partyBuff.Add(result.PartyBuffDamage);
+            Console.WriteLine($"  schedule: {result.Schedule}");
+            var line = $"{scenario.Name,-12} potency={result.TotalPotency,7:0} expected={result.ExpectedDamage,7:0} "
+                       + $"objective={result.ObjectiveValue,7:0} partyBuff={result.PartyBuffDamage,6:0} "
+                       + $"gcd={result.GcdSubmissions,3} dot={result.DotUptime,6:P1} "
+                       + $"waste={result.WastedBurstMs,6}ms active={result.ActiveMs / 1000.0,5:0.0}s "
+                       + $"resurrected={result.ResurrectedAtMs}ms recovery={result.PostResurrectionGcds}gcd/{result.PostResurrectionPotency:0}pot";
+            if (against is not null)
+            {
+                var reference = EpisodeEvaluation.Evaluate(against, episode, scenario);
+                var delta = (result.ObjectiveValue - reference.ObjectiveValue) / Math.Max(1d, reference.ObjectiveValue);
+                deltaObjective.Add(delta);
+                line += $"  vs {reference.ObjectiveValue,7:0} ({delta:+0.0%;-0.0%;0.0%})";
+            }
+
+            Console.WriteLine(line);
+            EpisodeEvaluation.ReportViolations(result);
+        }
+
+        Console.WriteLine($"mean   potency={Stats.Mean(potencies),7:0} [{Stats.Min(potencies):0}..{Stats.Max(potencies):0}] "
+                          + $"expected={Stats.Mean(expected),7:0} [{Stats.Min(expected):0}..{Stats.Max(expected):0}] "
+                          + $"objective={Stats.Mean(objectives),7:0} [{Stats.Min(objectives):0}..{Stats.Max(objectives):0}] "
+                          + $"partyBuff={Stats.Mean(partyBuff),6:0} [{Stats.Min(partyBuff):0}..{Stats.Max(partyBuff):0}]");
+        var aggregate = EpisodeSuite.Aggregate(scenarios, results);
+        Console.WriteLine($"aggregate objective={aggregate:0.##} (120s-normalised)");
+        if (against is not null)
+            Console.WriteLine($"delta  objective mean={Stats.Mean(deltaObjective):+0.0%;-0.0%;0.0%} "
+                              + $"[worst {Stats.Min(deltaObjective):+0.0%;-0.0%} / best {Stats.Max(deltaObjective):+0.0%;-0.0%}]");
+
+        // `eval --suite=...` 的门判的是**聚合分**（`--fail-below` 与单个场景的 average 无关）。
+        return ReportFailBelow(options, "aggregate objective", aggregate);
+    }
+}

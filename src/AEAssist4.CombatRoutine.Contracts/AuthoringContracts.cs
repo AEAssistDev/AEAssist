@@ -1,0 +1,394 @@
+namespace AEAssist4.CombatRoutine.Contracts;
+
+// ─────────────────────────── 设置读写 ───────────────────────────
+
+/// <summary>运行时设置所属的 rotation。</summary>
+public readonly record struct SettingsOwner(
+    // 所属 rotation 身份。
+    RotationIdentity Rotation);
+
+/// <summary>宿主已实现的 Standard 控件类型。</summary>
+public enum UiControlKind : byte
+{
+    /// <summary>按钮（立即分发绑定的 flow）。</summary>
+    Button,
+    /// <summary>开关（Bool 设置）。</summary>
+    Toggle,
+    /// <summary>下拉选择（OptionKey 设置）。</summary>
+    Select,
+    /// <summary>滑块（FiniteDouble 设置）。</summary>
+    Slider,
+    /// <summary>单行文本输入（Text 设置）。</summary>
+    Text,
+    /// <summary>整数输入（Int64 设置）。</summary>
+    Integer,
+    /// <summary>有序去重列表（OrderedUniqueList 设置）。</summary>
+    OrderedUniqueList,
+    /// <summary>结构化条目列表（CustomOpenerSteps 设置）。</summary>
+    StructuredList
+}
+
+/// <summary>设置值的封闭类型。</summary>
+public enum SettingValueKind : byte
+{
+    /// <summary>布尔。</summary>
+    Bool,
+    /// <summary>选项键（对应 Select 的一个 Option）。</summary>
+    OptionKey,
+    /// <summary>有限双精度浮点。</summary>
+    FiniteDouble,
+    /// <summary>自由文本。</summary>
+    Text,
+    /// <summary>64 位整数。</summary>
+    Int64,
+    /// <summary>有序去重字符串列表。</summary>
+    OrderedUniqueList,
+    /// <summary>自定义起手步骤列表。</summary>
+    CustomOpenerSteps
+}
+
+/// <summary>控件和设置使用的封闭纯值（不可变）。</summary>
+public readonly struct SettingValue
+{
+    // 私有构造：所有字段一次写入，类型由 Kind 决定。
+    private SettingValue(
+        SettingValueKind kind,
+        bool boolValue = false,
+        string? textValue = null,
+        double numberValue = 0,
+        long integerValue = 0,
+        IReadOnlyList<string>? items = null,
+        IReadOnlyList<CustomOpenerStep>? steps = null)
+    {
+        Kind = kind;
+        Bool = boolValue;
+        Text = textValue;
+        Number = numberValue;
+        Integer = integerValue;
+        Items = items;
+        OpenerSteps = steps;
+    }
+
+    /// <summary>值类型。</summary>
+    public SettingValueKind Kind { get; }
+
+    /// <summary>Bool 值（Kind=Bool 时有效）。</summary>
+    public bool Bool { get; }
+
+    /// <summary>Text/OptionKey 值（对应类型时有效）。</summary>
+    public string? Text { get; }
+
+    /// <summary>FiniteDouble 值（Kind=FiniteDouble 时有效）。</summary>
+    public double Number { get; }
+
+    /// <summary>Int64 值（Kind=Int64 时有效）。</summary>
+    public long Integer { get; }
+
+    /// <summary>OrderedUniqueList 内容（对应类型时有效）。</summary>
+    public IReadOnlyList<string>? Items { get; }
+
+    /// <summary>CustomOpenerSteps 内容（对应类型时有效）。</summary>
+    public IReadOnlyList<CustomOpenerStep>? OpenerSteps { get; }
+
+    /// <summary>从布尔构造。</summary>
+    public static SettingValue FromBool(bool value) => new(SettingValueKind.Bool, boolValue: value);
+
+    /// <summary>从选项键构造；空白键抛异常。</summary>
+    public static SettingValue FromOptionKey(string value) => !string.IsNullOrWhiteSpace(value) ? new(SettingValueKind.OptionKey, textValue: value) : throw new ArgumentException("Option key is required.", nameof(value));
+
+    /// <summary>从有限双精度构造；非有限值抛异常。</summary>
+    public static SettingValue FromFiniteDouble(double value) => double.IsFinite(value) ? new(SettingValueKind.FiniteDouble, numberValue: value) : throw new ArgumentOutOfRangeException(nameof(value));
+
+    /// <summary>从文本构造。</summary>
+    public static SettingValue FromText(string value) => new(SettingValueKind.Text, textValue: value ?? throw new ArgumentNullException(nameof(value)));
+
+    /// <summary>从 64 位整数构造。</summary>
+    public static SettingValue FromInt64(long value) => new(SettingValueKind.Int64, integerValue: value);
+
+    /// <summary>从有序去重列表构造；含空白或重复项抛异常。</summary>
+    public static SettingValue FromOrderedUniqueList(IEnumerable<string> value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var copy = value.ToArray();
+        if (copy.Any(string.IsNullOrWhiteSpace) || copy.Distinct(StringComparer.Ordinal).Count() != copy.Length) throw new ArgumentException("Items must be non-empty and unique.", nameof(value));
+        return new(SettingValueKind.OrderedUniqueList, items: Array.AsReadOnly(copy));
+    }
+
+    /// <summary>从自定义起手步骤构造；步骤键重复或字段非法抛异常。</summary>
+    public static SettingValue FromCustomOpenerSteps(IEnumerable<CustomOpenerStep> value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var copy = value.ToArray();
+        if (copy.Any(x => string.IsNullOrWhiteSpace(x.StepKey) || string.IsNullOrWhiteSpace(x.ActionKey) || x.CountdownOffsetMs is < 0 || !Enum.IsDefined(x.Weave)) || copy.Select(x => x.StepKey).Distinct(StringComparer.Ordinal).Count() != copy.Length) throw new ArgumentException("Invalid opener steps.", nameof(value));
+        return new(SettingValueKind.CustomOpenerSteps, steps: Array.AsReadOnly(copy));
+    }
+}
+
+/// <summary>自定义起手的有界结构化步骤，不包含 callback 或任意数据。</summary>
+public readonly record struct CustomOpenerStep(
+    // 步骤键（列表内唯一）。
+    string StepKey,
+    // 要执行的动作声明键。
+    string ActionKey,
+    // 相对倒计时的偏移毫秒；null 表示按序执行。
+    long? CountdownOffsetMs = null,
+    // 插槽时机。
+    WeaveTiming Weave = WeaveTiming.Asap);
+
+// ─────────────────────────── 按钮 / 热键绑定 ───────────────────────────
+
+/// <summary>按钮或热键绑定的已登记 flow 类型；每一档的含义是"谁做决定"。</summary>
+public enum BindingKind : byte
+{
+    /// <summary>命名命令：代码做决定。handler 拿到帧，可提交动作意图、请求自己的 plan，或什么都不做。</summary>
+    Command,
+    /// <summary>命名设置变更：声明式偏好。派发即写入固定值，由 ACR 读设置后自行决定下一步。</summary>
+    Mutation,
+    /// <summary>优先级请求模板：声明式动作。目标与策略都是纯值，宿主在接受时解析。</summary>
+    PriorityRequest,
+    /// <summary>具名预设：派发即写入一组固定值（预设引用的 mutation 逐个应用）。</summary>
+    Preset
+}
+
+/// <summary>按钮或热键要分发的 flow。</summary>
+public readonly record struct Binding(
+    // flow 类型。
+    BindingKind Kind,
+    // flow 名称（命令名 / mutation 键 / 模板 SourceKey）。
+    string Name);
+
+/// <summary>Select 控件可选项。</summary>
+public sealed record UiOption(
+    // 选项键（存储值）。
+    string Key,
+    // 选项显示文本的 i18n key。
+    string LabelKey);
+
+/// <summary>控件依赖的运算符。</summary>
+public enum UiDependencyOperator : byte
+{
+    /// <summary>等于。</summary>
+    Equals,
+    /// <summary>不等于。</summary>
+    NotEquals
+}
+
+/// <summary>控件对另一个 typed setting 的稳定依赖；依赖不清除已保存值。</summary>
+public sealed record UiDependency(
+    // 被依赖设置的键。
+    string SettingKey,
+    // 比较运算符。
+    UiDependencyOperator Operator,
+    // 比较的目标值。
+    SettingValue Value);
+
+/// <summary>named mutation 原子替换一个完整 typed value。</summary>
+public sealed record NamedSettingMutation(
+    // mutation 键（触发用）。
+    string Key,
+    // 要替换的设置键。
+    string SettingKey,
+    // 替换后的值。
+    SettingValue Value);
+
+/// <summary>具名预设：一次派发写多个设置。引用已声明的 <see cref="NamedSettingMutation"/> 键，不新造赋值。</summary>
+public sealed record NamedSettingPreset(
+    // 预设键（页内唯一；按钮/热键的绑定名）。
+    string Key,
+    // 要依次应用的 mutation 键。
+    IReadOnlyList<string> MutationKeys);
+
+/// <summary>宿主渲染并校验的 Standard 控件声明。</summary>
+public sealed record UiControl(
+    // 控件键（设置存储键；同页内唯一）。
+    string Key,
+    // 控件标题的 i18n key。
+    string LabelKey,
+    // 控件类型。
+    UiControlKind Kind,
+    // 默认值。
+    SettingValue DefaultValue = default,
+    // Select/StructuredList 的候选项。
+    IReadOnlyList<UiOption>? Options = null,
+    // Slider 最小值。
+    double Minimum = 0,
+    // Slider 最大值。
+    double Maximum = 0,
+    // Slider 步长。
+    double Step = 0,
+    // Button 控件绑定的 flow。
+    Binding? Binding = null,
+    // 显示条件依赖。
+    IReadOnlyList<UiDependency>? Dependencies = null,
+    // 列表容量上限（OrderedUniqueList/StructuredList）。
+    int Capacity = 0)
+{
+    /// <summary>候选项（null 归一化为空列表）。</summary>
+    public IReadOnlyList<UiOption> Options { get; } = Options ?? [];
+
+    /// <summary>显示条件（null 归一化为空列表）。</summary>
+    public IReadOnlyList<UiDependency> Dependencies { get; } = Dependencies ?? [];
+
+    /// <summary>控件悬停说明的 i18n key；null 或空串表示没有说明。具名 init 属性，不动主构造器。</summary>
+    public string? DescriptionKey { get; init; }
+
+    /// <summary>控件所属分段的标题 i18n key；null 或空串表示不属于任何段。具名 init 属性，不动主构造器。</summary>
+    public string? SectionKey { get; init; }
+}
+
+/// <summary>宿主偏好设置的键。</summary>
+public enum HostPreferenceKey : byte
+{
+    /// <summary>插槽安全余量毫秒。</summary>
+    WeaveSafetyMarginMs,
+    /// <summary>目标切换延迟毫秒。</summary>
+    TargetSwitchDelayMs,
+    /// <summary>是否允许移动中动作。</summary>
+    AllowMovementActions
+}
+
+/// <summary>宿主偏好读取结果状态。</summary>
+public enum HostPreferenceReadKind : byte
+{
+    /// <summary>找到。</summary>
+    Found,
+    /// <summary>偏好不存在。</summary>
+    UnknownPreference,
+    /// <summary>类型不符。</summary>
+    WrongKind
+}
+
+/// <summary>宿主偏好读取结果。</summary>
+public readonly record struct HostPreferenceRead(
+    // 读取状态。
+    HostPreferenceReadKind Kind,
+    // 读取到的值。
+    SettingValue Value);
+
+/// <summary>热键按下时的消费策略。</summary>
+public enum HotkeyConsumePolicy : byte
+{
+    /// <summary>分发成功即消费（不再传递）。</summary>
+    ConsumeOnDispatch,
+    /// <summary>宿主接受并执行后消费。</summary>
+    ConsumeOnAccepted
+}
+
+/// <summary>热键的默认物理按键组合。</summary>
+public readonly record struct HotkeyChord(
+    // 主键虚拟键码。
+    int KeyCode,
+    // 是否要求 Ctrl。
+    bool Control = false,
+    // 是否要求 Shift。
+    bool Shift = false,
+    // 是否要求 Alt。
+    bool Alt = false);
+
+/// <summary>Rotation 声明的热键；宿主只分发已登记的 binding。</summary>
+public sealed record RotationHotkey(
+    // 热键键（页内唯一）。
+    string Key,
+    // 显示标题的 i18n key。
+    string LabelKey,
+    // 默认按键组合。
+    HotkeyChord DefaultChord,
+    // 分发目标 flow。
+    Binding Binding,
+    // 默认是否启用。
+    bool DefaultEnabled = true,
+    // 同按键冲突时的优先级（数值大优先）。
+    int Priority = 0,
+    // 消费策略。
+    HotkeyConsumePolicy ConsumePolicy = HotkeyConsumePolicy.ConsumeOnAccepted,
+    // 长按重复：首次分发后的延迟毫秒。
+    int RepeatDelayMs = 0,
+    // 长按重复：后续间隔毫秒；0 表示不重复。
+    int RepeatIntervalMs = 0,
+    // 启用条件依赖。
+    IReadOnlyList<UiDependency>? Conditions = null,
+    // 图标标识（游戏图标 id）；0 表示"由 binding 指向的动作推"。只是展示层标识，取不到不构成失败。
+    uint IconId = 0,
+    // 是否仅战斗中可派发；false 的热键在战斗外也可触发，此时 binding 只能是 Command 或 Mutation。
+    bool CombatOnly = true)
+{
+    /// <summary>启用条件（null 归一化为空列表）。</summary>
+    public IReadOnlyList<UiDependency> Conditions { get; } = Conditions ?? [];
+
+    /// <summary>
+    /// 自定义图标：宿主 <c>Resources/</c> 目录下的**相对路径**（如 <c>Spells/Potion.png</c>），
+    /// 供"没有单一技能 id 的热键"使用（起手序列、预设、调试命令等）。null 或空串表示没有自定义图标，
+    /// 宿主按 <see cref="IconId"/> 或绑定指向的动作推导。
+    /// <para>只是展示层标识：不允许绝对路径、URI 或 <c>..</c>；解析失败只影响显示，不影响校验、冻结与派发。</para>
+    /// <para>具名 <c>init</c> 属性，不动主构造器——旧包构造 <see cref="RotationHotkey"/> 的 IL 照常加载。</para>
+    /// </summary>
+    public string? IconFile { get; init; }
+}
+
+// ─────────────────────────── 浮层窗格 ───────────────────────────
+// `OverlayPaneKind` 与 `OverlayPane` 同放这一个文件是**有意的例外**（一类型一文件的例外，
+// 判据是"紧密相关的纯值/枚举"）：这个枚举只回答"这一格的键从哪个列表取"，没有第二个读者，
+// 拆成两个文件只会让人多点一次才能把"一格装什么"读全。同文件里 `UiControlKind` + `UiControl`、
+// `HotkeyChord` + `RotationHotkey` 都是这么放的：后两者是热键声明的一部分，离开 `RotationHotkey` 单独读没有意义。
+
+/// <summary>浮层窗格装的是哪一类项：它表达"键从哪个列表取"，不表达"怎么画"。</summary>
+public enum OverlayPaneKind
+{
+    /// <summary>控件：<see cref="OverlayPane.ItemKeys"/> 引用 <see cref="RotationUi.Controls"/> 的键。</summary>
+    Controls = 0,
+    /// <summary>热键：<see cref="OverlayPane.ItemKeys"/> 引用 <see cref="RotationUi.Hotkeys"/> 的键。</summary>
+    Hotkeys = 1
+}
+
+/// <summary>浮层上的一个窗格：装哪一类项、装哪几个、默认每行几个。宿主按它建一个 ImGui 窗口并配一份布局存档。</summary>
+/// <remarks>
+/// 窗格尺寸与按钮尺寸**不是**声明面：窗格用 ImGui 的 `AlwaysAutoResize` 跟随内容，按钮按自己的文本或
+/// 图标定尺寸。作者能决定的只有"一行摆几个"（<see cref="DefaultPerRow"/>），因为那决定的是排布而不是大小。
+/// </remarks>
+public sealed record OverlayPane(
+    // 窗格键（同一份 <see cref="RotationUi"/> 内唯一；浮层的布局存档与窗口 ID 都用它）。
+    string Key,
+    // 窗格标题的 i18n key；空串表示"这一格不显示标题文字"，由渲染器决定把手显示什么（宿主侧不替换它）。
+    string TitleKey,
+    // 本格装的是控件还是热键；决定 ItemKeys 里的键该去哪个列表查。
+    OverlayPaneKind Kind,
+    // 引用 Controls[i].Key 或 Hotkeys[i].Key；宿主在 CreateSession 校验存在性、类别与去重。
+    IReadOnlyList<string> ItemKeys,
+    // 每行几个项（布局存档里仍可由用户改）。
+    int DefaultPerRow = 4)
+{
+    /// <summary>本格要装的项键（null 归一化为空列表）。</summary>
+    public IReadOnlyList<string> ItemKeys { get; } = ItemKeys ?? [];
+}
+
+/// <summary>Standard 控制面板、私有设置和热键的完整纯值声明。</summary>
+public sealed record RotationUi(
+    // 公开控制面板控件。
+    IReadOnlyList<UiControl> Controls,
+    // 私有设置控件（不出现在控制面板）。
+    IReadOnlyList<UiControl> Settings,
+    // 热键声明。
+    IReadOnlyList<RotationHotkey> Hotkeys,
+    // 命名 mutation 列表。
+    IReadOnlyList<NamedSettingMutation>? Mutations = null,
+    // 优先级请求模板声明。
+    IReadOnlyList<PriorityRequestTemplate>? PriorityRequests = null,
+    // UI 结构版本。
+    int SchemaVersion = 1)
+{
+    /// <summary>命名 mutation（null 归一化为空列表）。</summary>
+    public IReadOnlyList<NamedSettingMutation> Mutations { get; } = Mutations ?? [];
+
+    /// <summary>优先级请求模板（null 归一化为空列表）。</summary>
+    public IReadOnlyList<PriorityRequestTemplate> PriorityRequests { get; } = PriorityRequests ?? [];
+
+    /// <summary>浮层窗格声明；空列表表示"不声明"，由宿主合成两个窗格（那是宿主的合成策略，不是契约的默认值）。
+    /// 具名 init，不动主构造器——位置参数会让旧包 `new RotationUi(...)` / `Deconstruct` 的 IL 指向不存在的 arity。</summary>
+    public IReadOnlyList<OverlayPane> Panes { get; init; } = [];
+
+    /// <summary>具名预设（null 归一化为空列表）。具名 init，不动主构造器。</summary>
+    public IReadOnlyList<NamedSettingPreset> Presets { get; init; } = [];
+
+    /// <summary>空 UI（无控件/设置/热键）。</summary>
+    public static RotationUi Empty { get; } = new([], [], []);
+}

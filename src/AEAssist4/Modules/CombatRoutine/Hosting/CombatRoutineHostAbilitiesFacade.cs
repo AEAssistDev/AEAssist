@@ -1,0 +1,280 @@
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Log;
+using AEAssist4.Framework.Services;
+using Dalamud.Game.Command;
+using Dalamud.Game.Text;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
+using Dalamud.Plugin.Services;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AEAssist4.CombatRoutine;
+
+// ICombatRoutineHostAbilities 的生产实现：把 Dalamud 原生服务适配成跨 ALC 安全的纯值门面。
+// 每个包会话一个实例；会话关闭时调用 Dispose 兜底注销全部指令/IPC，
+// 保证 ACR 忘记释放句柄也不会阻塞包 ALC 卸载。
+public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbilities, IDisposable
+{
+    // ACR 日志的限流参数：每窗口 20 条 / 1 秒。正常的事件级输出远低于这个数，
+    // 而"每帧一条"是 60 条/秒，会被压成每窗口 20 条 + 一个抑制计数——正是想要的效果。
+    //
+    // **Debug 与其余三个级别分桶。** 理由：Debug 在 Release 且没开"详细日志"时根本落不了盘
+    // （`CoreLogger` 的级别开关会丢掉它），但它照样消耗配额——于是一个每帧 `Log.Debug` 的 ACR
+    // 会把 `Log.Warning` / `Log.Error` 饿死，正好把这条通道最该保住的用途堵掉。
+    private const int LogWindowMs = 1_000;
+    private const int LogWindowQuota = 20;
+    private const int LogDebugWindowQuota = 20;
+
+    private readonly string _folderName;
+    private readonly ICommandManager _commandManager;
+    private readonly IChatGui _chatGui;
+    private readonly IToastGui _toastGui;
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly IClock _clock;
+    private readonly Dictionary<string, CommandEntry> _commands = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IpcEntry> _ipc = new(StringComparer.Ordinal);
+    private long _logWindowStartMs;
+    private int _logEmittedInWindow;
+    private int _logDebugInWindow;
+    private int _logSuppressed;
+    private int _logDebugSuppressed;
+    private bool _disposed;
+
+    public CombatRoutineHostAbilitiesFacade(string folderName, ICommandManager commandManager, IChatGui chatGui, IToastGui toastGui, IDalamudPluginInterface pluginInterface, IServiceProvider services)
+    {
+        _folderName = folderName;
+        _commandManager = commandManager;
+        _chatGui = chatGui;
+        _toastGui = toastGui;
+        _pluginInterface = pluginInterface;
+        _clock = services.GetRequiredService<IClock>();
+        Services = new CombatRoutineHostServicesFacade(services);
+        Commands = new ChatCommandHost(this);
+        Ipc = new InterPluginHost(this);
+        Chat = new GameChatHost(this);
+        Log = new GameLogHost(this);
+    }
+
+    public ICombatRoutineHostServices Services { get; }
+    public IChatCommandHost Commands { get; }
+    public IInterPluginHost Ipc { get; }
+    public IGameChatHost Chat { get; }
+    public IGameLogHost Log { get; }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        foreach (var command in _commands.Keys.ToArray())
+            UnregisterCommand(command);
+        foreach (var channel in _ipc.Keys.ToArray())
+            Unsubscribe(channel);
+        _commands.Clear();
+        _ipc.Clear();
+    }
+
+    private void RegisterCommand(string command, ChatCommandHandler handler)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(command);
+        ArgumentNullException.ThrowIfNull(handler);
+        if (!command.StartsWith('/')) command = "/" + command;
+        UnregisterCommand(command);
+        _commandManager.AddHandler(command, new CommandInfo(Handle) { HelpMessage = "ACR command", ShowInHelp = false });
+        _commands[command] = new(command, handler);
+        return;
+
+        void Handle(string _, string arguments) => handler(arguments);
+    }
+
+    private void UnregisterCommand(string command)
+    {
+        if (_commands.Remove(command, out var entry))
+        {
+            _commandManager.RemoveHandler(entry.Command);
+            entry.MarkReleased();
+        }
+    }
+
+    private IpcSubscription Subscribe(string channel, IpcMessageHandler handler)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(channel);
+        ArgumentNullException.ThrowIfNull(handler);
+        Unsubscribe(channel);
+        var provider = _pluginInterface.GetIpcProvider<string, string>(channel);
+        void OnMessage(string message) => handler(channel, message);
+        provider.RegisterAction(OnMessage);
+        var subscription = new IpcSubscriptionImpl(channel, () => Unsubscribe(channel));
+        _ipc[channel] = new(provider, OnMessage, subscription);
+        return subscription;
+    }
+
+    private void Unsubscribe(string channel)
+    {
+        if (_ipc.Remove(channel, out var entry))
+        {
+            entry.Provider.UnregisterAction();
+            entry.Subscription.MarkReleased();
+        }
+    }
+
+    private void Send(string channel, string message)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(channel);
+        _pluginInterface.GetIpcProvider<string, string>(channel).SendMessage(message);
+    }
+
+    // ACR 日志的统一落点。限流在这里做而不是在 ACR 侧：主日志的 async sink 队列满了之后
+    // 是**静默丢行**，一个每帧打日志的 ACR 会把宿主自己的日志一起冲掉，而且丢的时候不会报错。
+    // 计数不做原子读改写——限流只需要近似正确，不值得为它引入锁。
+    private void EmitLog(LogLevel level, string message)
+    {
+        ThrowIfDisposed();
+        var isDebug = level == LogLevel.Debug;
+        var nowMs = _clock.ElapsedMs;
+        if (nowMs - _logWindowStartMs >= LogWindowMs)
+        {
+            _logWindowStartMs = nowMs;
+            _logEmittedInWindow = 0;
+            _logDebugInWindow = 0;
+        }
+
+        if (isDebug)
+        {
+            if (_logDebugInWindow >= LogDebugWindowQuota)
+            {
+                _logDebugSuppressed++;
+                return;
+            }
+
+            _logDebugInWindow++;
+        }
+        else
+        {
+            if (_logEmittedInWindow >= LogWindowQuota)
+            {
+                _logSuppressed++;
+                return;
+            }
+
+            _logEmittedInWindow++;
+        }
+
+        var text = message ?? string.Empty;
+        var suppressed = isDebug ? _logDebugSuppressed : _logSuppressed;
+        if (isDebug)
+            _logDebugSuppressed = 0;
+        else
+            _logSuppressed = 0;
+
+        var line = suppressed > 0
+            ? $"ACR[{_folderName}] {text} (+{suppressed} suppressed)"
+            : $"ACR[{_folderName}] {text}";
+        switch (level)
+        {
+            case LogLevel.Debug: CoreLogger.Debug(line); break;
+            case LogLevel.Warning: CoreLogger.Warning(line); break;
+            case LogLevel.Error: CoreLogger.Error(line); break;
+            default: CoreLogger.Info(line); break;
+        }
+    }
+
+    private void Print(string message) { ThrowIfDisposed(); _chatGui.Print(new XivChatEntry { Message = message ?? string.Empty, Type = XivChatType.Echo }); }
+    private void ShowError(string message) { ThrowIfDisposed(); _chatGui.PrintError(message ?? string.Empty); }
+    private void ShowToast(string message) { ThrowIfDisposed(); _toastGui.ShowNormal(message ?? string.Empty); }
+
+    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
+
+    // 内部结构：聊天命令注册项。
+    private sealed record CommandEntry(
+        // 命令字符串。
+        string Command,
+        // 命令处理器。
+        ChatCommandHandler Handler)
+    {
+        public bool Released { get; private set; }
+        public void MarkReleased() => Released = true;
+    }
+
+    // 内部结构：IPC 通道注册项。
+    private sealed record IpcEntry(
+        // 通道 gate provider。
+        ICallGateProvider<string, string> Provider,
+        // 消息处理器。
+        Action<string> Handler,
+        // 订阅句柄。
+        IpcSubscriptionImpl Subscription);
+
+    // 跨 ALC 的注册句柄：ACR 调用 Dispose 时回调回 facade 注销，Released 防重复。
+    private sealed class IpcSubscriptionImpl(string channel, Action onDispose) : IpcSubscription
+    {
+        private bool _released;
+        public override string Channel => channel;
+        public override void Dispose()
+        {
+            if (_released) return;
+            _released = true;
+            onDispose();
+        }
+        public void MarkReleased() => _released = true;
+    }
+
+    // 聊天命令注册门面：把注册/注销转发给 owner。
+    private sealed class ChatCommandHost(CombatRoutineHostAbilitiesFacade owner) : IChatCommandHost
+    {
+        public ChatCommandRegistration Register(string command, ChatCommandHandler handler)
+        {
+            owner.RegisterCommand(command, handler);
+            return new ChatCommandRegistrationImpl(command, () => owner.UnregisterCommand(command));
+        }
+        public void Unregister(string command) => owner.UnregisterCommand(command);
+    }
+
+    // 聊天命令注册句柄：Dispose 时回调注销对应命令。
+    private sealed class ChatCommandRegistrationImpl(string command, Action onDispose) : ChatCommandRegistration
+    {
+        private bool _released;
+        public override string Command => command;
+        public override void Dispose()
+        {
+            if (_released) return;
+            _released = true;
+            onDispose();
+        }
+        public void MarkReleased() => _released = true;
+    }
+
+    // IPC 通道门面：订阅/退订/发送都转发给 owner。
+    private sealed class InterPluginHost(CombatRoutineHostAbilitiesFacade owner) : IInterPluginHost
+    {
+        public IpcSubscription Subscribe(string channel, IpcMessageHandler handler) => owner.Subscribe(channel, handler);
+        public void Unsubscribe(IpcSubscription subscription) { if (subscription is IpcSubscriptionImpl impl) owner.Unsubscribe(impl.Channel); }
+        public void Send(string channel, string message) => owner.Send(channel, message);
+    }
+
+    // 游戏聊天门面：打印普通/错误/Toast 消息。
+    private sealed class GameChatHost(CombatRoutineHostAbilitiesFacade owner) : IGameChatHost
+    {
+        public void Print(string message) => owner.Print(message);
+        public void ShowError(string message) => owner.ShowError(message);
+        public void ShowToast(string message) => owner.ShowToast(message);
+    }
+
+    // 日志门面：四个级别都转发给 owner 的限流落点。
+    private sealed class GameLogHost(CombatRoutineHostAbilitiesFacade owner) : IGameLogHost
+    {
+        public void Debug(string message) => owner.EmitLog(LogLevel.Debug, message);
+        public void Info(string message) => owner.EmitLog(LogLevel.Info, message);
+        public void Warning(string message) => owner.EmitLog(LogLevel.Warning, message);
+        public void Error(string message) => owner.EmitLog(LogLevel.Error, message);
+    }
+
+    // 宿主服务访问门面实现：从 Core DI 容器解析服务。ACR 通过共享程序集保证类型身份一致。
+    private sealed class CombatRoutineHostServicesFacade(IServiceProvider services) : ICombatRoutineHostServices
+    {
+        public T? Get<T>() where T : class => services.GetService<T>();
+        public object? Get(Type serviceType) => services.GetService(serviceType);
+    }
+}

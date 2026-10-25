@@ -1,0 +1,180 @@
+> 回答什么问题 / 读者 / 不回答什么：回答默认路径现在的一组可复现读数（命令、日期、范围）与「零权重相同」这条事实；读者是要对照改动前后的人；不回答历史读数（见 `docs/archive/plans/`）与调参方法（见 [tuning.md](tuning.md)）。
+
+> 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+
+> 目标态：本文含 A0（重构前）、B 阶段、接线后与本轮四组读数，逐节标注口径、日期与构建来源。A8 删除 Learned / 388 维后，A0 表仍是等价重构的对照尺。全目录只此一处抄分数。
+
+# 当前基线（A0，2026-10-25 本机）
+
+命令：
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
+  --allow-research
+```
+
+范围：`selection` 的 5 场固定场景，共 888 模拟秒（`free` 150 s；`burst-locked` / `dot-locked` / `banned` 各 120 s；`lindwurm` 378.4 s）。代码基线：A0（2026-10-24 重构前）。
+
+| 场景 | objective | potency | expected | partyBuff | active |
+|---|---:|---:|---:|---:|---:|
+| `free` | 43 991 | 30 910 | 38 300 | 5 691 | 150.0 s |
+| `burst-locked` | 23 170 | 21 200 | 22 368 | 802 | 120.0 s |
+| `dot-locked` | 26 986 | 21 460 | 24 481 | 2 504 | 120.0 s |
+| `banned` | 24 090 | 19 220 | 21 661 | 2 429 | 120.0 s |
+| `lindwurm` | 104 104 | 76 410 | 91 167 | 12 937 | 378.4 s |
+| 均值 | 44 468 | 33 840 | 39 596 | 4 873 | — |
+
+**aggregate objective = 29 642.97**（120 秒折算）。
+
+# B 阶段读数（2026-10-25，B2 后）
+
+同一条命令、同一套 5 场。相对 A0 的变化来自 B1b（oGCD 集合枚举）与 B2（终端估值截到固定终点、掉 R6 窗口）。
+这就是 `artifacts/baselines/b2/` 冻结的那一份（18 组 trace + 这一行 `eval`）。
+
+| 场景 | objective | potency | expected | partyBuff | dotUptime | active |
+|---|---:|---:|---:|---:|---:|---:|
+| `free` | 44 091 | 30 770 | 38 400 | 5 691 | 100.0 % | 150.0 s |
+| `burst-locked` | 22 957 | 20 990 | 22 155 | 802 | 98.9 % | 120.0 s |
+| `dot-locked` | 26 928 | 21 415 | 24 424 | 2 504 | 0.0 %（DoT 关） | 120.0 s |
+| `banned` | 23 890 | 19 025 | 21 461 | 2 429 | 98.6 % | 120.0 s |
+| `lindwurm` | 104 367 | 76 175 | 91 436 | 12 932 | 98.7 % | 378.4 s |
+| 均值 | 44 447 | 33 675 | 39 575 | 4 872 | — | — |
+
+**aggregate objective = 29 614.02**（对 A0 是 −0.098 %，对 b1 的 29 564.26 是 +0.169 %）。墙钟约 10 s。
+`--ogcd-commit=on` 的 **29 601.34**（默认 29 614.02）是这条 A/B 臂的读数；通道已随 S4 删除，读数与出处归档在 [negative-results.md](negative-results.md) §4。
+
+# `BardTuning` 接线后（2026-10-25，先验 = 改造前）
+
+`BardTuning` 的 10 维在 2026-10-25 全部接进决策（θ / 倍率比 / 压窗 / 余量 / 开窗提前量与死区 / 两个溢出价 /
+oGCD 分支上限；`DotRefreshWindowMs` 只服务诊断标签）。**先验基因组必须与 b2 逐位相同**——它是这一片的等价门：
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
+  --weights=artifacts/tmp/tuning-prior.json --allow-research
+```
+
+- 先验（`{"w":[2,8000,1.216,5000,200,250,0.04,35,140,4]}`）：**aggregate = 29 614.02**，逐场与上一节相同；
+  同轮 `tools/bard-baseline.ps1 -Diff -Against b5` 18/18 + `eval-selection` 全 PASS。
+- 极端基因组（`{"w":[4,15000,1.4,10000,1000,0,0.2,100,400,4]}`）：**29 490.16**——改造前这一行与先验**逐位相同**
+  （方案 §4.4 的"0 影响"读数），现在不同，说明参数真的进了决策。
+- `dotUptime` 不变：100.0 / 98.9 / 0.0 / 98.6 / 98.7 %；`death-recovery` 46 run / 0 failed / 2 skipped。
+
+## `BardTuning` 单维探针（2026-10-25 本机）
+
+口径：`eval --suite=selection --weights=<只改这一维的文件> --allow-research`，其余九维取先验；读数是 aggregate。
+它只回答"这一维读没读"，**不回答"调它有没有收益"**。
+
+| 只改这一维（其余先验） | aggregate | 说明 |
+|---|---:|---|
+| — （先验） | 29 614.02 | 等价基线 |
+| θ = 4 | 29 636.84 | 团辅定价变高 |
+| `DotRefreshRatio` = 1.05 | 29 602.47 | 更早放行伶牙俐齿 |
+| `WindowDeadZone` = 0.15 | 29 480.67 | 更不愿意挪窗 |
+| `OgcdSetBranches` = 1 | 20 851.98 | 只留第一个集合，分支被砍掉 |
+| `DotRefreshWindowMs` = 15 000 | 29 614.02 | **符合设计**：这一维只有诊断消费者 |
+| `ApexHoldForWindowMs` = 0 | 29 614.02 | 这 5 场没触发"80–99 点 + 窗在 5 秒内"的边界；单测覆盖 |
+| `PitchPerfectSlackMs` = 1 000 | 29 614.02 | 同上（没有落在收尾余量边界上的帧） |
+| `WindowGateLeadMs` = 1 000 | 29 614.02 | 同上（门提前 0.75 秒被 2.5 秒的槽分辨率吞掉） |
+| `SoulVoiceOverflowPrice` = 0 | 29 614.02 | 这 5 场没有量谱溢出事件；单测覆盖 |
+| `RepertoireOverflowPrice` = 0 | 29 614.02 | 同上 |
+
+**结论**：接线是真的（极端值与 4 个单维都改分），但 Selection 这 5 场只覆盖到 5/10 维；另外 4 维是**边界条件**，
+要靠单测与更长的场次才能看见。**全 0 的 10 维不是合法探针**：`default(BardTuning)` 会被 `BardPolicy` 的构造守卫
+折成先验，读出来仍是 29 614.02。
+
+## 单维坐标扫描（2026-10-25，探索，不改默认）
+
+| 轴 | 取值 → aggregate |
+|---|---|
+| θ | 1.5 → 29 623.05；2.5 → 29 614.02（不变）；3.0 / 4.0 → 29 636.84 |
+| `DotRefreshRatio` | 1.10 → 29 603.55；1.30 → 29 614.02（不变） |
+| `WindowDeadZone` | 0.02 / 0.04 / 0.08 → 29 614.02（只有 ≥ ~0.1 才改变挪窗决策） |
+
+最优单维 +0.077 % 落在 0.3 % 噪声线内 ⇒ **手写先验在这 5 场没有被单维搜索打败，默认保持先验**。多维 / 配对 seed /
+留出轴的真实训练（方案 §4.4）本轮没有跑。
+
+# 388 维权重（已删除）
+
+- 本组读数是 **A0（重构前）** 用 `src/AEAssist.ACR.BardAI/Ai/weights.json`（388 维）跑出的；该文件已于
+  2026-10-25 删除（`PolicyWeights.Load()` 只返回先验）。
+- **388 维权重在默认路径不参与决策**：`Model + Beam` 的动作排序只读 `BardDamageModel.ObjectiveDamage`。
+- **零权重读数相同**（2026-10-25 本机，方案 §1.3）：把 388 个值全部置 0、其余参数与默认一致，
+  `eval --suite=selection` 的 aggregate 与逐场值与上表逐位相同；删文件后的先验读数同样逐位相同
+  （`bard-baseline.ps1 -Diff -Against a0` 的 18 组 trace + eval 全 PASS）。
+- 因此「要不要重训 388 维」的答案不是重训，而是先让参数接入决策（方案 §4.4）。**2026-10-25 已接入**：
+  `BardTuning` 的 10 维现在有决策侧消费者，见上一节与 [tuning.md](tuning.md)。
+
+# 本轮读数（2026-10-25/26，S6c 之后）
+
+口径：本节数字全部取自 2026-10-25 S6 之后的构建（本机），既不重跑也不改写；命令、日期与范围随每张表写清，
+读数不存仓库产物（`artifacts/` 是 gitignored 的本地证据）。
+
+## 等价门
+
+```powershell
+tools/bard-baseline.ps1 -Diff -Against b5
+```
+
+结果：18/18 组 `trace` + `eval-selection` 逐位一致，用的是同一份构建。
+
+## 固定 5 场选择集
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
+  --allow-research
+```
+
+**aggregate objective = 29 614.02**（120 秒折算，与 B 阶段逐位相同）。范围是 `selection` 的 5 场固定场景，
+共 888 模拟秒（`free` 150 s；`burst-locked` / `dot-locked` / `banned` 各 120 s；`lindwurm` 378.4 s）。
+
+| 场景 | potency | expected | objective | partyBuff | gcd | dotUptime |
+|---|---:|---:|---:|---:|---:|---:|
+| `free` | 30 770 | 38 400 | 44 091 | 5 691 | 63 | 100.0 % |
+| `burst-locked` | 20 990 | 22 155 | 22 957 | 802 | 51 | 98.9 % |
+| `dot-locked` | 21 415 | 24 424 | 26 928 | 2 504 | 50 | 0.0 % |
+| `banned` | 19 025 | 21 461 | 23 890 | 2 429 | 50 | 98.6 % |
+| `lindwurm` | 76 175 | 91 436 | 104 367 | 12 932 | 160 | 98.7 % |
+
+`dot-locked` 的 `dotUptime` 是 0.0 % 因为该场景把 DoT 关掉了，不是断档。
+
+## 歌轴（R10 的 `songCycleMs`）
+
+口径：相邻两次放浪神起点的毫秒差，取自 FFLogs 参考集的 `intent-match` 报告 `buffCoverage.song.cycleMs`；
+每侧 n = 60（20 条 parse × 3 次切歌）。
+
+| 轴 | 参考侧 中位 / 范围 | 我们 中位 / 范围 |
+|---|---|---|
+| `lindwurm` | 120 879 ms / 119 978..123 932 | 120 200 ms / 120 100..121 000 |
+| `m1s` | 120 879 ms / 119 978..123 932 | 120 900 ms / 120 200..121 000 |
+| `m2s` | 120 879 ms / 119 978..123 932 | 120 700 ms / 120 000..120 900 |
+
+R10 的门是 `songCycleMs ∈ [117, 123]` 秒 ⇒ 三轴都过：我们 120.2–120.9 秒，参考 120.9 秒。
+`buffCoverage.song.onBurst.share`：参考侧 1.0、我们 1.0（`lindwurm` 的 160 秒窗两侧都被完全覆盖）。
+报告是本地 `artifacts/reports/intent-match/` 下的 gitignored 产物，按「读数不存仓库产物」只在这里写数字与命令。
+
+## S7 十维坐标搜索（2026-10-25）
+
+目标函数是**训练族**的 aggregate（`eval --suite=train`），`Selection` 只当尺子。候选值、逐候选读数与脚本见
+`artifacts/tmp/s7-coordinate.csv` / `.ps1`（gitignored）；候选基因组是 `artifacts/bard-ai/s7-genome.json`。
+
+| 读数 | 先验 | 搜索候选 |
+|---|---:|---:|
+| `eval --suite=train` aggregate（搜索目标） | 28 996.38 | 29 060.07（**+0.22 %**） |
+| `eval --suite=selection` aggregate（尺子） | 29 614.02 | 29 603.55（**−0.1 %**） |
+| `eval --suite=heldout` mean delta | — | 0.0 %（worst `mix7` −0.9 % / best `mix8` +1.0 %） |
+| `dotUptime`（五场 + 留出轴） | 98.4–100 % | 98.4–100 % |
+
+候选基因组 = `PartyBuffWeight` 2.5、`DotRefreshRatio` 1.10，其余八维取先验。**不采纳**：训练族的 +0.22 % 在
+0.3 % 噪声线内，尺子上 −0.1 %，留出轴 `mix7` −0.9 % 越门——读法与结论见
+[negative-results.md](negative-results.md) §12，默认保持 `BardTuning.Prior`。
+
+## 规模（S6c 之后）
+
+发布包 47 个 `.cs` / 7 355 非空行 / 注释 32.74 % / 最大文件 775（`BardRollout`）/ `BardPolicy` 323；
+训练器 `Program.cs` 1 871 → **283** 非空行，`Commands/` 10 个文件（最大 349 非空行）。
+
+# 重放说明
+
+- 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。
+- `eval` 默认只打印、不设门（不给 `--fail-below=<score>` 时进程恒返回 0）；这里的数字是回归尺，不是放行条件（[verification.md](verification.md)）。
+- `--ai-run` 的读数与训练器不逐位相同（训练器铺「开打那一刻」，`--ai-run` 铺「战斗中途」）；两者各自对照自己的基线，不互比。

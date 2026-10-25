@@ -1,0 +1,57 @@
+using System.Numerics;
+using Dalamud.Game.ClientState.Objects.Types;
+
+namespace AEAssist4.Framework.MemApi;
+// 目标信息 MemApi 接口。
+
+public interface IMemApiTarget
+{
+    // ── 目标操作 ──────────────────────────────────────────────────────
+
+    /// <summary>设置当前目标</summary>
+    void SetTarget(IGameObject? target);
+    /// <summary>清除当前目标</summary>
+    void ClearTarget();
+
+    // ── 位置计算 ──────────────────────────────────────────────────────
+
+    /// <summary>目标前方位置</summary>
+    Vector3 FrontPosition(IBattleChara? target);
+    /// <summary>目标后方位置</summary>
+    Vector3 BehindPosition(IBattleChara? target);
+    /// <summary>目标侧方位置</summary>
+    Vector3 SidePosition(IBattleChara? target);
+    /// <summary>距目标最近的攻击位置</summary>
+    Vector3 ClosestAttackPosition(IBattleChara? target);
+    /// <summary>目标侧翼位置</summary>
+    Vector3 FlankPosition(IBattleChara? target);
+
+    // ── 对象查找 ──────────────────────────────────────────────────────
+
+    /// <summary>按数据 ID 查找游戏对象</summary>
+    List<IGameObject> FindByDataId(uint dataId);
+    /// <summary>按名称在范围内查找游戏对象</summary>
+    bool TryFindByName(string name, float range, out IGameObject? result);
+
+    // ── 目标判定 ──────────────────────────────────────────────────────
+
+    /// <summary>目标是否处于剧情状态</summary>
+    bool InStoryline(IBattleChara? target);
+    /// <summary>能否对目标使用指定技能</summary>
+    bool CanUseActionOn(IGameObject? target, uint actionId);
+    /// <summary>目标是否有身位要求</summary>
+    bool HasPositional(IBattleChara? target);
+    /// <summary>获取目标护盾百分比</summary>
+    uint ShieldPercent(IGameObject? obj);
+
+    // ── 距离 / 身份 ───────────────────────────────────────────────────
+
+    /// <summary>两点之间的距离 (yalms)</summary>
+    float DistanceTo(IGameObject? source, IGameObject? target);
+    /// <summary>对象到玩家的距离 (yalms)</summary>
+    float DistanceToPlayer(IGameObject? obj);
+    /// <summary>对象是否在指定范围内 (yalms)</summary>
+    bool InRange(IGameObject? obj, float rangeYalms);
+    /// <summary>对象是否是玩家</summary>
+    bool IsPlayer(IGameObject? obj);
+}

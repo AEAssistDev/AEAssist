@@ -1,0 +1,97 @@
+using AEAssist4.CombatRoutine.Contracts;
+using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
+
+namespace AEAssist4.CombatRoutine;
+
+// 优先级请求与命名命令的门面：持有队列、命令名集合、宿主 utility 待提交项与会话身份。
+//
+// 分工：队列本身（存储、排序、过期）是 PriorityRequestQueue 的事；会话校验与"谁能进场"是这里的事；
+// 而**帧内编排**（决定本帧选谁、提交后怎么反馈）留在 CombatScheduler——那要碰帧管线，不是门面。
+internal sealed class PriorityRequestFacade
+{
+    public const int HistoryCapacity = 256;
+
+    private readonly PriorityRequestQueue _priority = new(HistoryCapacity);
+    private readonly HashSet<string> _namedCommands = new(StringComparer.Ordinal);
+    private ActionIntent? _pendingUtility;
+
+    // 给 CombatScheduler 的帧内操作（Select / Expire / 提交后反馈 / 结算反馈）。
+    // 这些是队列自己的 API，门面只是把它挂在自己名下，好让队列的所有权只有一处。
+    public PriorityRequestQueue Queue => _priority;
+
+    public PriorityRequestHistory History => _priority.Snapshot();
+
+    // 当前 publication 的会话身份；被拒请求据此判断是不是过期会话发来的。
+    public PackageSessionKey Session { get; set; }
+
+    // 宿主 utility（冲刺/药水/物品）的待提交项：一次只允许一个，提交或换 scope 后清空。
+    public ActionIntent? PendingUtility
+    {
+        get => _pendingUtility;
+        set => _pendingUtility = value;
+    }
+
+    public bool HasCommand(string name) => _namedCommands.Contains(name);
+
+    public void InstallCommands(IEnumerable<string> names)
+    {
+        foreach (var name in names)
+            _namedCommands.Add(name);
+    }
+
+    // 作废队列里的在途请求（换 scope / 停止时用）。
+    //
+    // **不动命令名集合。** 那个只在卸载 publication 时才该清——换分区、换职业、Stop→Resume 都不换包，
+    // 作者声明的命名命令仍然有效。把两者合成一个 Clear 会让这些路径静默清空命令名，
+    // 之后绑到热键的命名命令全部变成 no-op（`HasCommand` 返回 false，且全链路不报任何日志）。
+    public void ClearQueue(PriorityRequestHistoryState state, ContractErrorCode code, long nowMs)
+        => _priority.Clear(state, code, nowMs);
+
+    // 卸载 publication：队列、命令名、待提交的 utility 一起清——旧包的东西一个都不留。
+    public void UnloadPublication(PriorityRequestHistoryState state, ContractErrorCode code, long nowMs)
+    {
+        _namedCommands.Clear();
+        _pendingUtility = null;
+        _priority.Clear(state, code, nowMs);
+    }
+
+    // 提交核心：会话/模板/目录/容量校验，全部过了才入队。返回结构化结果，日志由调用方记。
+    public PriorityRequestResult SubmitCore(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation)
+    {
+        // 调用方（CombatScheduler）已在进来前判过 `_stopped` 与 epoch；这里只管会话与模板。
+        if (ownerSession != rotation.SessionKey || ownerSession != Session || source.Rotation.PackageId.Value is null || source.Kind is not (InvocationKind.Resolver or InvocationKind.NamedCommand or InvocationKind.Hotkey or InvocationKind.Timeline or InvocationKind.PriorityRequestSource))
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.StaleSession);
+        if (string.IsNullOrWhiteSpace(template.SourceKey) || template.TtlMs <= 0 || template.DeadlineMs is < 0 || !Enum.IsDefined(template.Lane) || !Enum.IsDefined(template.Weave) || !Enum.IsDefined(template.PriorityClass) || !Enum.IsDefined(template.InterruptionPolicy))
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.InvalidTemplate);
+        var catalog = rotation.ActionCatalog.Entries.FirstOrDefault(entry => entry.Key == template.ActionKey);
+        if (string.IsNullOrWhiteSpace(catalog.Key.Value))
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.UnknownAction);
+        var intent = new ActionIntent(template.ActionKey, catalog.Kind, template.Lane, template.Target, template.Weave, template.DeadlineMs, Source: template.SourceKey, ConfirmPolicy: template.ConfirmPolicy);
+        var frozen = host.Freeze(intent, frame);
+        if (frozen.ErrorCode != ContractErrorCode.None || frozen.Target is null)
+            return new(PriorityRequestSubmitOutcome.Rejected, null, frozen.ErrorCode == ContractErrorCode.SourceUnavailable ? PriorityRequestReason.SourceUnavailable : PriorityRequestReason.InvalidTarget);
+        if (_priority.IsFull && string.IsNullOrEmpty(template.ReplacementKey))
+            return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Capacity);
+
+        var nowMs = frame.Header.SampledAtMs;
+        var id = new RequestId(_priority.NextRequestSequence());
+        if (!string.IsNullOrEmpty(template.ReplacementKey))
+        {
+            var replaced = _priority.FindReplacement(ownerSession, template.ReplacementKey);
+            if (replaced >= 0) _priority.TerminalAt(replaced, PriorityRequestHistoryState.Replaced, ContractErrorCode.None, nowMs);
+        }
+        if (_priority.IsFull)
+            return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Capacity);
+        _priority.Enqueue(new(id, ownerSession, epoch, _priority.NextCreationSequence(), template, intent, frozen.ActualId, frozen.Target.Value, nowMs, checked(nowMs + template.TtlMs)));
+        return new(PriorityRequestSubmitOutcome.Accepted, id, PriorityRequestReason.None);
+    }
+
+    public PriorityRequestResult Cancel(RequestId requestId, PackageSessionKey ownerSession, long nowMs)
+    {
+        var index = _priority.IndexOf(requestId);
+        if (index < 0) return new(PriorityRequestSubmitOutcome.Rejected, requestId, PriorityRequestReason.AlreadyTerminal);
+        if (_priority.OwnerSessionAt(index) != ownerSession) return new(PriorityRequestSubmitOutcome.Rejected, requestId, PriorityRequestReason.NotOwner);
+        _priority.TerminalAt(index, PriorityRequestHistoryState.Cancelled, ContractErrorCode.None, nowMs);
+        return new(PriorityRequestSubmitOutcome.Accepted, requestId, PriorityRequestReason.None);
+    }
+}

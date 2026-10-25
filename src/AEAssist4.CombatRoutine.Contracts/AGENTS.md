@@ -1,0 +1,50 @@
+# CombatRoutine Contracts — ACR 与宿主的 ABI
+
+独立 ABI 程序集（`net10.0`）：只放纯值/接口/枚举，不引用 Core、Dalamud、ImGui；csproj 的 ProjectReference 只有 AEAS 分析器。契约里**没有 ABI 版本号**，宿主不做版本校验：兼容性由共享源码、编译期与契约面基线 `ContractsSurface.txt` 保证。
+
+## 直属子目录
+
+- `Identity/` — `PackageIdentity`、`JobId`、`JobRole`：包与职业身份的纯值。
+- `Callback/` — `Contexts.cs`：callback 期上下文 `ICallbackContext` / `IResolverContext` / `INamedCommandContext` / `ICustomUiTabContext`，以及 `ICustomUiTab`、`INamedValueSink`、`ResolverCallback`。
+- `CombatFrame/` — 一帧的纯值：`CombatFrame`、`ICombatFrame`、`FrameQuery`、`FrameIndex`、`Availability`、`ActionState`、`ExecutionHistory`、`PriorityRequest`、`Events`、`Encounter`、`HeaderAndSnapshots`、`TargetMemory`。
+- `CombatFrame/JobGauge/` — 量谱：`JobGaugeKind`（22 个战斗职业，含青魔）、`JobGaugePayload`、21 个 `XxxGauge` 类型（一职业一文件一类型）。
+- `Rotation/` — `Rotation` builder、`RotationFacts`、`RotationMetadata`、`RotationValues`、`RotationPlanValues`、`IntentBuild`。
+- `Plan/` — `Plans.cs`：`PlanDefinition` 与步骤/激活策略纯值。
+- `Geometry/` — `Geometry`、`AoeShapes`（`AoeCircle`/`AoeCone`/`AoeRect`）、`AoeShapeExtensions`。角度一律用游戏约定：朝向 `f` 对应 `(sin f, 0, cos f)`，即 `Atan2(d.X, d.Z)`。
+- `Hosting/` — `ICombatRoutineHostAbilities` 能力门面：`Services`（`ICombatRoutineHostServices.Get<T>()`，未注册或类型身份不一致返回 null）、`Commands`、`Ipc`、`Chat`、`Log`；委托 `ChatCommandHandler`、`IpcMessageHandler`。
+- `Timeline/` — 时间轴纯值与宿主只读门面：`TimelineSchedule`、`TimelineSegment`、`TimelineTarget`、`TimelineBurstWindow`、`TimelineDotBlacklistEntry`、`ICombatTimeline`、窗口/角色/模式枚举。不解析 JSON、不引用 Core。
+
+本目录直属 `.cs`：
+
+- `AuthoringContracts.cs` — `RotationUi`、`UiControl`/`UiControlKind`、`UiOption`、`UiDependency`/`UiDependencyOperator`、`Binding`/`BindingKind`、`NamedSettingMutation`、`NamedSettingPreset`、`RotationHotkey`、`HotkeyChord`/`HotkeyConsumePolicy`、`OverlayPane`/`OverlayPaneKind`、`SettingValue`/`SettingValueKind`、`SettingsOwner`、`HostPreferenceKey`/`HostPreferenceRead`/`HostPreferenceReadKind`、`CustomOpenerStep`。声明面上没有委托。
+- `SettingsExt.cs` — `CallbackContextSettingsExtensions`（typed reader）、`SettingAccessException`。
+- `VirtualKeys.cs` — `VirtualKeys`。
+
+## 作者面
+
+- 一个 DLL 只暴露一个 `IRoutinePackage`，id 由程序集级 `CombatRoutinePackage` 声明。
+- `RotationUi(Controls, Settings, Hotkeys, Mutations, PriorityRequests, SchemaVersion)`；`Panes` 是具名 `init`，不动主构造器。
+- 绑定只有四类（`BindingKind`）：`Command` / `Mutation` / `PriorityRequest` / `Preset`。mutation 只写固定值，带时长的操作走命令。
+- 标签一律是本地化 key，由宿主翻译；Contracts 不引用 ImGui。作者自绘界面走 `ICustomUiTab`，唯一的宿主能力是 `ICustomUiTabContext` 的两条 `Resolve`。
+- typed reader：`ReadBool` / `ReadInt` / `ReadFloat` / `ReadString` / `ReadOption` / `ReadStringList` / `ReadSteps`，方法名决定 kind。读没声明过的 key、或用错 reader，都抛 `SettingAccessException`——**没有 fallback**；所以读之前该 key 必须在 `RotationUi` 里声明。
+- 设置写入用封闭 `SettingValue`；完整列表（`OrderedUniqueList` / `CustomOpenerSteps`）只能整体原子替换。
+- 时间字段用带 `Ms` 的单调 `long`；未知事实用 nullable 与 `Availability`，不写乐观默认值。
+- `CanonicalId == 0` 只对药水开放（id 由宿主解析）。
+- Hotkey 只绑定声明过的 `Command`/`Mutation`/`Preset`/`PriorityRequestTemplate`；plan 没有对外绑定名。`Rejected` 表示按键没被消费。
+- `CombatFrame`、借用集合、callback context 只在当次 callback 内有效：包不得保存、缓存或跨帧使用。
+- 宿主服务只经 `Start(host)` 取、`Stop()` 退订，禁止 `static` 持有。
+
+## 量谱（`CombatFrame/JobGauge/`）
+
+- `JobGaugeKind` 覆盖 22 个战斗职业；青魔**没有分区、没有槽位**（`BlueMage` 永远不可用）。
+- `JobGaugePayload` 一帧至多一个槽位非空，且与 `Kind` 一致；`SchemaVersion` 固定为 1。
+- 加职业只走具名 `init` 属性（当前 20 个），不动主构造器：`Bard` 是唯一的位置参数。
+
+## 验证
+
+```powershell
+dotnet build src/AEAssist4.CombatRoutine.Contracts
+dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~ContractsSurface"
+```
+
+`test/AEAssist4.CombatRoutine.Tests/ContractsSurface.txt` 是契约公开面的文本快照：`PublicSurfaceMatchesTheBaseline` 只读不写，公开成员变动必须同次更新基线。

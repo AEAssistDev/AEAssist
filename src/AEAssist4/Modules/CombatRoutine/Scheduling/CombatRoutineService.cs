@@ -1,0 +1,772 @@
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
+using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Lifecycle;
+using AEAssist4.Framework.Log;
+using AEAssist4.Framework.MemApi;
+using Dalamud.Plugin;
+using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
+using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Framework.Windows;
+using AEAssist4.Framework.Services;
+
+namespace AEAssist4.CombatRoutine;
+
+// CombatRoutine 调度服务：管理 scheduler、rotation 与外部请求入口。
+[Service]
+public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost
+{
+    private const uint SprintId = 3;
+    private readonly CombatScheduler _execution = new();
+    private readonly GcdCycleTracker _gcdCycles = new();
+    private readonly IMemApiAction _actions;
+    private readonly IMemApiAura _auras;
+    private readonly IMemApiClient _client;
+    private readonly Configuration _configuration;
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly CombatFramePublisher _frames;
+    private readonly ICombatFrameSnapshotSource _source;
+    private readonly EncounterTimelineLoader _timelineLoader;
+    // ACR 可读的当前时间轴快照。写入只在这里；ACR 经 ICombatTimeline 读到同一份对象。
+    private readonly CombatTimelineService? _timelineSnapshot;
+    // 真机世界探针：只读旁路，所有入口自带异常隔离；关掉时每帧只剩一次布尔判断。
+    private readonly IWorldProbe _probe;
+    private LoadedRotation? _rotation;
+    private bool _updating;
+    private bool _enabled;
+    private bool _paused;
+    private bool _stopped;
+    private PackageSessionKey _timelineOwner;
+    private uint _lastTerritoryId;
+    private TimelinePublication? _activeTimeline;
+    // 时间轴数据归主工程所有，放在插件配置目录下的 Timelines/；ACR 包里不再有这一层。
+    private readonly string _pluginConfigDirectory;
+    // 当前场景下属于当前 rotation 的候选（按显示名排过序）。UI 用它渲染下拉。
+    private IReadOnlyList<TimelineCandidate> _timelineCandidates = [];
+    private IReadOnlyList<string> _timelineCandidateNames = [];
+    // 用户在本会话里临时指定的候选显示名；null = 自动取第一份。不落盘，换 rotation 或重载即失效。
+    private string? _timelineOverride;
+    // 上一次据此解析过时间轴的 override 值——它变了就得重新挑一份。
+    private string? _appliedTimelineOverride;
+    private string? _activeTimelineName;
+
+    // ── 调试日志的限流门控 ──────────────────────────────────────────────
+    // 全部是实例字段（不是静态的），理由见 Framework/Log/LogGates.cs 的文件头：本服务在
+    // 测试与 Simulator 里会被反复构造，静态状态会串味。这些门控只被框架线程碰。
+    // 跳帧检测每帧都要差分，心跳则按自己的节奏差分，所以两份基线各留一份。
+    private FramePublishDiagnostics _lastPublishDiagnostics;
+    private FramePublishDiagnostics _heartbeatDiagnostics;
+    // 量谱那两路（丢分区 / 离谱读数）各留一份基线：它们不是跳帧，与上面那份分开差分。
+    private FramePublishDiagnostics _lastGaugeDiagnostics;
+    private long _observedAttempts;
+    private long _processFrameCount;
+    private long _observedProcessFrames;
+    private int _consecutiveSkips;
+    private LogPeriodicGate _heartbeatGate;
+    private LogChangeGate _skipGate;
+    private LogPeriodicGate _skipRateGate;
+    // 量谱那两路各一对（最低间隔 + 变化门控），键都是枚举的底层整数，理由同下面那条注释。
+    private LogChangeGate _gaugeDropGate;
+    private LogPeriodicGate _gaugeDropRateGate;
+    private LogChangeGate _gaugeAnomalyGate;
+    private LogPeriodicGate _gaugeAnomalyRateGate;
+    private LogChangeGate _pipelineFaultGate;
+    private LogPeriodicGate _pipelineFaultRateGate;
+    private LogChangeGate _executionGate;
+    private LogChangeGate _actionNotUsableGate;
+    private LogChangeGate _itemNotUsableGate;
+    private LogKeyChangeGate _resolveMissGate;
+    // 目标种类是枚举，用 int 型的 LogChangeGate：包成字符串 key 会诱使调用方写 ToString()，
+    // 而那是一次每帧都会发生的装箱（实参先求值）。见 Framework/Log/LogGates.cs 的 LogOnceSet 注释。
+    private LogChangeGate _targetResolveGate;
+    // 目录声明把作者意图里的目标改掉时的那条 Warning（键取生效的目标种类：枚举不进 key，见上面那条注释）。
+    private LogChangeGate _declaredTargetGate;
+    // 时间轴两条静默 continue 各一个集合：键直接取包内的声明键（已存在的字符串），不拼新的。
+    private LogOnceSet _timelineHotkeyMissGate;
+    private LogOnceSet _timelineRequestMissGate;
+
+    public CombatRoutineService(IMemApiAction actions, IMemApiAura auras, IMemApiDuty duty, IMemApiClient client, ICombatFrameSnapshotSource source, Configuration configuration, IDalamudPluginInterface pluginInterface, EncounterTimelineLoader timelineLoader, CombatTimelineService timelineSnapshot, IWorldProbe probe)
+    {
+        _actions = actions;
+        _auras = auras;
+        _client = client;
+        _configuration = configuration;
+        _pluginInterface = pluginInterface;
+        _source = source;
+        _timelineLoader = timelineLoader;
+        _timelineSnapshot = timelineSnapshot;
+        _probe = probe;
+        _pluginConfigDirectory = pluginInterface.GetPluginConfigDirectory();
+        _frames = new CombatFramePublisher(source, new TargetMemory());
+        _enabled = configuration.CombatRoutine.IsEnabled;
+    }
+
+    public bool IsEnabled
+    {
+        get => _enabled;
+        set
+        {
+            if (_enabled == value)
+                return;
+            _enabled = value;
+            if (value)
+                _execution.Restart(_rotation?.Rotation);
+            else
+                _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
+            _configuration.CombatRoutine.IsEnabled = value;
+            _configuration.Save(_pluginInterface);
+            // 只在这次真的翻转时记一条：这三个开关是"整个循环到底跑不跑"的第一现场，
+            // 日志里没有它的话，看到满屏静止的读数根本不知道是没启用还是被卡住了。
+            CoreLogger.Info($"ACR state: enabled={value} rotation={_rotation?.Key ?? "<none>"}");
+        }
+    }
+
+    public bool IsPaused
+    {
+        get => _paused;
+        set
+        {
+            var changed = _paused != value;
+            _paused = value;
+            // 用帧时钟，不用 IClock：恢复时这个 nowMs 会被写进 plan 的步骤预算基准
+            // （PlanStateMachine.Resume），而那里的其余输入全是 frame.Header.SampledAtMs。
+            // 混第二个时钟会让下一次 CheckBoundaries 的 delta 变成跨时基的负数。
+            _execution.SetPaused(value, _execution.LastFrame.Header.SampledAtMs);
+            // 注意这里没有提前 return：SetPaused 必须每帧都能被调到（暂停要记起算时刻、
+            // 恢复要补回暂停时长），日志只是顺带。
+            if (changed)
+                CoreLogger.Info($"ACR state: paused={value}");
+        }
+    }
+
+    public bool IsStopped
+    {
+        get => _stopped;
+        set
+        {
+            if (_stopped == value)
+                return;
+
+            _stopped = value;
+            if (value)
+                _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
+            else
+                _execution.Restart(_rotation?.Rotation);
+            CoreLogger.Info($"ACR state: stopped={value}");
+        }
+    }
+    public CombatRoutineSnapshot Snapshot => new(5, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts);
+    internal void ProcessFrame(CombatRoutineHotkeys hotkeys, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
+    {
+        if (_updating)
+            return;
+
+        _updating = true;
+        // 时刻必须在 try 里面取：`_source` 是可替换的快照源（Simulator 与测试都有自己的实现），
+        // 它抛异常时如果这个赋值在 try 外面，`finally` 就不会跑，`_updating` 永远停在 true，
+        // 之后每一帧都在 `:145` 直接返回——整条战斗链当场死掉，而且日志里只剩下一片安静。
+        // catch 里用的仍然是同一个时刻：它由 `catch` 从局部变量读，不会另取一次。
+        long monotonicMs = 0;
+        try
+        {
+            monotonicMs = _source.MonotonicTimeMs;
+            // 输入采样独立于帧发布：跳帧（未登录/采样失败）时热键仍要处理，否则按住的键无法等待释放。
+            hotkeys.Process(IsEnabled, IsPaused, IsStopped, _auras.IsInCombat(), monotonicMs);
+            _processFrameCount++;
+            _frames.TryPublish(frame => RunFrame(frame, timeline, dispatcher));
+            EmitPublishDiagnostics(monotonicMs);
+            EmitGaugeDiagnostics(monotonicMs);
+            EmitHeartbeat(monotonicMs);
+        }
+        catch (Exception exception)
+        {
+            EmitPipelineFault(exception, monotonicMs);
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+
+    // 帧发布回调抛异常时的故障日志。**这里必须在时间上收敛**：旧写法是每次都打整条异常，
+    // 一个每帧抛的 ACR 就是 60 条 Error/秒，而 Error 那个 sink 是同步落盘的（不走 async 队列），
+    // 等于在框架线程上每秒做 60 次磁盘 I/O；同时主日志的 async 缓冲会被填满，把别的日志一起丢掉。
+    // 所以首次打完整异常，之后的重复折叠成计数。
+    private void EmitPipelineFault(Exception exception, long monotonicMs)
+    {
+        var type = exception.GetType().Name;
+        if (!_pipelineFaultGate.ShouldLog(type.GetHashCode(), monotonicMs, 3_000, out var suppressed))
+            return;
+        // 再加一道最低间隔：变化检测的固有弱点是"两种异常逐帧交替"会让它每帧都放行，
+        // 而 Error 走的是同步 sink——那正好退化成上面注释里说的那个 60 次/秒的形态。
+        if (!_pipelineFaultRateGate.ShouldLog(monotonicMs, 500))
+            return;
+
+        if (suppressed == 0)
+            CoreLogger.Error($"CombatRoutine execution failed: {exception}");
+        else
+            CoreLogger.Error($"CombatRoutine execution failed with {type} {suppressed} more time(s) in the last 3s; the first occurrence's stack is above.");
+    }
+
+    // 跳帧日志：由这里按区间差分报，不在 CombatFramePublisher 里报——那里每帧计数是它的本职，
+    // 在那里打日志就是 60 条/秒。这里只在"开始跳 / 跳的原因变了 / 卡住时的固定节奏重报"时出一条。
+    private void EmitPublishDiagnostics(long monotonicMs)
+    {
+        var current = _frames.Diagnostics;
+        // 这份基线每帧推进：跳帧原因要按"这一帧发生了什么"判，比整段区间更准。
+        // 代价是下面不能再拿它算区间总量——所以消息里报的是 `consecutive`（连续跳了多少帧），
+        // 那才是"这段区间总共丢了几帧"。
+        var previous = _lastPublishDiagnostics;
+        _lastPublishDiagnostics = current;
+
+        if (current.SkippedFrames - previous.SkippedFrames <= 0)
+        {
+            _consecutiveSkips = 0;
+            return;
+        }
+
+        _consecutiveSkips++;
+        var (ordinal, reason) = DominantSkipReason(previous, current);
+        // 先过最低间隔再过变化门控：反过来的话，被间隔挡下的那一次已经把"变化"消费掉了，
+        // 折叠计数会被丢掉，而且那条变化要等满 3 秒才会再出现。这个顺序下变化最多晚 500ms 报。
+        if (!_skipRateGate.ShouldLog(monotonicMs, 500))
+            return;
+        if (!_skipGate.ShouldLog(ordinal, monotonicMs, 3_000, out var suppressed))
+            return;
+
+        CoreLogger.Info($"ACR frame skip: reason={reason} consecutive={_consecutiveSkips} suppressed={suppressed}");
+    }
+
+    // 心跳：回答"整个循环还在不在跑、现在看到的是什么"。放在 ProcessFrame 而不是 RunFrame，
+    // 因为 RunFrame 只在帧发布成功时才被调到——而跳帧恰恰是"什么都没发生"的头号原因，必须照样可见。
+    //
+    // 这个位置不在热路径上（战斗中 3 秒一次），所以是全仓唯一允许读会分配的快照
+    // （ActivePlanSnapshot 的 History 是 AsReadOnly 出来的）的地方。
+    private void EmitHeartbeat(long monotonicMs)
+    {
+        var combatActive = _auras.IsInCombat() || (IsEnabled && !IsPaused && !IsStopped);
+        if (!_heartbeatGate.ShouldLog(monotonicMs, combatActive ? 3_000 : 30_000))
+            return;
+
+        var diagnostics = _frames.Diagnostics;
+        var published = diagnostics.PublishedFrames - _heartbeatDiagnostics.PublishedFrames;
+        var skipped = diagnostics.SkippedFrames - _heartbeatDiagnostics.SkippedFrames;
+        var (_, skipReason) = DominantSkipReason(_heartbeatDiagnostics, diagnostics);
+        _heartbeatDiagnostics = diagnostics;
+
+        // 用单调的累计数，不用 `Attempts.Count`：后者是容量 64 的滚动表，涨到 64 就永远不变了，
+        // 一场长一点的仗之后这个字段会一直是 0。
+        var attempts = _execution.Attempts;
+        var attemptDelta = _execution.SubmittedCount - _observedAttempts;
+        _observedAttempts = _execution.SubmittedCount;
+        // 每一次 ProcessFrame 恰好把 published 或 skipped 推进一格；回调抛异常时两个都不推进
+        // （Published() 在回调之后），所以这三者的差就是"回调炸了几次"。
+        // 注意别拿 attempt 增量来比——attempt 只在真的提交了动作时才涨，跟帧数不是一回事。
+        var processFrames = _processFrameCount - _observedProcessFrames;
+        _observedProcessFrames = _processFrameCount;
+        var callbackFaults = processFrames - published - skipped;
+        var drift = callbackFaults > 0 ? $" callbackFault=+{callbackFaults}" : string.Empty;
+
+        var window = _execution.LastWindow;
+        var plan = _execution.ActivePlanSnapshot;
+        var last = attempts.Count > 0 ? attempts[^1] : default;
+        var lastText = attempts.Count == 0
+            ? "none"
+            : $"{last.ActionKey.Value}/{last.ActualId}/{last.State}/cyc{last.GcdCycle}/src{last.Source}";
+
+        // LastWindow 只在 RunFrame 里刷新：这一区间一帧都没发出去时，它是上一帧的陈旧值。
+        var windowText = published == 0
+            ? "stale"
+            : $"gcd:{window.CanSubmitGcd} ogcd:{window.CanSubmitOgcd} cycle:{window.GcdCycle} remain:{window.GcdRemainingMs} dur:{window.GcdDurationMs} lock:{window.AnimationLockRemainingMs} weave:{window.ConfirmedWeaveCount}+{window.SubmittedWeaveReservations}/{window.AllowedWeaves} closed:{window.ClosedForCycle}";
+
+        CoreLogger.Info(
+            $"ACR heartbeat: frames=+{published}pub/+{skipped}skip attempts=+{attemptDelta}{drift} skipReason={skipReason} "
+            + $"enabled={IsEnabled} paused={IsPaused} stopped={IsStopped} dead={_client.IsDead} betweenAreas={_auras.IsBetweenAreas()} inCombat={_auras.IsInCombat()} "
+            + $"rotation={_rotation?.Key ?? "<none>"} epoch={_execution.Epoch} "
+            + $"plan={plan?.State.ToString() ?? "Idle"}/{plan?.PlanKey ?? "-"} step={plan?.StepKey ?? "-"}#{plan?.StepIndex ?? -1} abort={plan?.AbortReason.ToString() ?? "-"} "
+            + $"window[{windowText}] last={lastText} lastError={_execution.LastResult.ErrorCode} "
+            + $"pull={_execution.PullWindowRemainingMs}ms "
+            + $"timeline={_activeTimelineName ?? "<none>"} candidates={_timelineCandidates.Count}");
+    }
+
+    // 本区间跳帧的主导原因（增量最大的那一个）。返回稳定序号供门控判"变没变"，
+    // 名字全是字符串常量，所以这条路径零分配。
+    private static (int Ordinal, string Name) DominantSkipReason(in FramePublishDiagnostics before, in FramePublishDiagnostics after)
+    {
+        var ordinal = 0;
+        var best = 0L;
+        var name = "None";
+        var noPlayer = after.SkippedNoPlayer - before.SkippedNoPlayer;
+        if (noPlayer > best) { best = noPlayer; ordinal = 1; name = "NoPlayer"; }
+        var sourceFault = after.SkippedSourceFault - before.SkippedSourceFault;
+        if (sourceFault > best) { best = sourceFault; ordinal = 2; name = "SourceFault"; }
+        var overflow = after.SkippedCapacityOverflow - before.SkippedCapacityOverflow;
+        if (overflow > best) { best = overflow; ordinal = 3; name = "CapacityOverflow"; }
+        var samplerFault = after.SkippedActionSamplerFault - before.SkippedActionSamplerFault;
+        if (samplerFault > best) { best = samplerFault; ordinal = 4; name = "ActionSamplerFault"; }
+        var skew = after.SkippedGenerationSkew - before.SkippedGenerationSkew;
+        if (skew > best) { best = skew; ordinal = 5; name = "GenerationSkew"; }
+        return (ordinal, name);
+    }
+
+    // 量谱那两路诊断**不是跳帧**，所以不走 `DominantSkipReason`：载荷结构非法只丢量谱分区（帧照发），
+    // 离谱读数只记一笔报告。两者都在这里按"这一帧发生了什么"差分报出，门控顺序与跳帧那条一致
+    // （先最低间隔、再变化门控），理由见 `EmitPublishDiagnostics`。
+    private void EmitGaugeDiagnostics(long monotonicMs)
+    {
+        var current = _frames.Diagnostics;
+        var previous = _lastGaugeDiagnostics;
+        _lastGaugeDiagnostics = current;
+
+        var dropped = current.DroppedInvalidGauge - previous.DroppedInvalidGauge;
+        if (dropped > 0
+            && _gaugeDropRateGate.ShouldLog(monotonicMs, 500)
+            && _gaugeDropGate.ShouldLog((int)current.GaugeDrop, monotonicMs, 3_000, out var dropSuppressed))
+        {
+            // 丢掉的是"这一帧的量谱分区"，不是整帧：帧照发，量谱相关的规则这一帧不成立。
+            CoreLogger.Warning($"ACR gauge dropped: reason={current.GaugeDrop} frames=+{dropped} total={current.DroppedInvalidGauge} suppressed={dropSuppressed}");
+        }
+
+        var anomalies = current.GaugeAnomalies - previous.GaugeAnomalies;
+        if (anomalies > 0
+            && _gaugeAnomalyRateGate.ShouldLog(monotonicMs, 500)
+            && _gaugeAnomalyGate.ShouldLog((int)current.GaugeAnomaly, monotonicMs, 3_000, out var anomalySuppressed))
+        {
+            // 只报不拦：这个读数越界了，但帧已经照原样带出去了——它是"来源结构可能变了"的信号，不是判定。
+            CoreLogger.Warning($"ACR gauge anomaly: field={current.GaugeAnomaly} value={current.GaugeAnomalyValue} readings=+{anomalies} total={current.GaugeAnomalies} suppressed={anomalySuppressed}");
+        }
+    }
+
+    // 会话边界清门控。不清的话"每个 key 只报一次"会退化成"每个进程只报一次"——
+    // 重载之后同一个 resolver 再抛异常就再也看不见了。
+    private void ResetGates()
+    {
+        _skipGate.Reset();
+        // 纯时间型的 `LogPeriodicGate`（`_skipRateGate` / 两个 `_gauge*RateGate`）不在这里清：
+        // 它们自己按时间恢复，清了只会让卸载重载之后立刻多出一条。见 src/AEAssist4/Framework/AGENTS.md。
+        _gaugeDropGate.Reset();
+        _gaugeAnomalyGate.Reset();
+        _executionGate.Reset();
+        _actionNotUsableGate.Reset();
+        _itemNotUsableGate.Reset();
+        _resolveMissGate.Reset();
+        _targetResolveGate.Reset();
+        _declaredTargetGate.Reset();
+        _timelineHotkeyMissGate.Reset();
+        _timelineRequestMissGate.Reset();
+        // 连续跳帧计数是状态而不是门控，但同样不能跨会话留着。
+        _consecutiveSkips = 0;
+    }
+
+    private void RunFrame(CombatFrame frame, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
+    {
+        if (_rotation is { } rotation)
+        {
+            rotation.Ui.PublishFrame();
+            rotation.Rotation.SettingsValues = rotation.Ui.ContractSettings;
+        }
+        var gcdRemainingMs = _actions.GetRemainingGCDMs();
+        var gcdDurationMs = _actions.GetGCDDurationMs();
+        var state = new ExecutionHostState(
+            frame.Header.SampledAtMs,
+            frame.Player.ObjectId,
+            gcdRemainingMs,
+            gcdDurationMs,
+            _actions.AnimationLock,
+            _actions.CurrentCastingActionId() != 0,
+            GcdCycle: _gcdCycles.Advance(frame.Header.SampledAtMs, gcdRemainingMs, gcdDurationMs),
+            AllowTripleWeave: _configuration.CombatRoutine.AllowTripleWeave);
+        var isDead = _client.IsDead;
+        var betweenAreas = _auras.IsBetweenAreas();
+        // 被游戏状态占住（骑乘/过场/任务事件/潜水/游泳/镶嵌…）时也不许提交：这些状态里游戏要么不执行，
+        // 要么执行之后把我们带到一个不想要的地方去——**骑乘时用动作会下坐骑**。
+        // 旧框架 `SpellHelper.IsPlayerOccupied` 管着同一批状态，判据在 `MemApiAura.IsPlayerOccupied`，
+        // 回归网 `PlayerOccupancyGateTests`。
+        var occupied = _auras.IsPlayerOccupied();
+        var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
+        // 这个总闸今天完全静默：没启用、玩家死了、过场中、被占住，四种情况在日志里长得一模一样（都是什么都没发生）。
+        // 把判决和它的四个输入一起记下来，"为什么整个循环不动"就不用猜了。
+        // 门控只吃这四个输入——暂停/停止本身已经有各自的翻转日志，放进位里会重复报。
+        var gateBits = (IsEnabled ? 1 : 0) | (isDead ? 2 : 0) | (betweenAreas ? 4 : 0) | (occupied ? 8 : 0);
+        if (_executionGate.ShouldLog(gateBits, frame.Header.SampledAtMs, 5_000, out _))
+            CoreLogger.Info($"ACR state: executionGate={executionEnabled} enabled={IsEnabled} dead={isDead} betweenAreas={betweenAreas} occupied={occupied} paused={IsPaused} stopped={IsStopped}");
+        timeline.SetPaused(IsPaused || IsStopped || !executionEnabled);
+        if (_rotation is { } active)
+        {
+            // 换 rotation 时把临时选择丢掉——那是上一个 ACR 的名字，留给下一个没有意义。
+            if (_timelineOwner != active.SessionKey)
+                _timelineOverride = null;
+            var needReload = _timelineOwner != active.SessionKey
+                             || _lastTerritoryId != frame.Header.TerritoryId
+                             || _appliedTimelineOverride != _timelineOverride;
+            if (needReload)
+            {
+                _lastTerritoryId = frame.Header.TerritoryId;
+                _timelineOwner = active.SessionKey;
+                _appliedTimelineOverride = _timelineOverride;
+                _activeTimeline = ResolveActiveTimeline(active, frame.Header.TerritoryId);
+                // Publish 的返回值不再丢：它拒绝时解释器保留的是**上一份**的节点树与变量
+                // （TimelineInterpreter.Publish 只在全部校验通过后才覆盖），所以宿主侧也必须一起退回
+                // "没有时间轴"。只打日志不清引用，下面就会拿着旧时间轴继续跑、却以为新的生效了。
+                if (_activeTimeline is { } resolved
+                    && timeline.Publish(resolved, active.SessionKey) is var rejection
+                    && rejection != TimelineRejectionReason.None)
+                {
+                    CoreLogger.Warning($"Timeline '{_activeTimelineName}' was rejected by the runtime ({rejection}); continuing without a timeline.");
+                    _activeTimeline = null;
+                    _activeTimelineName = null;
+                }
+            }
+
+            // ACR 的 ICombatTimeline 与这里读的是同一份快照；加载/拒绝/换轴后立刻可见。
+            // 放在 Tick 之前：本帧 resolver 读到的就是本帧生效的轴。
+            _timelineSnapshot?.Set(_activeTimeline?.Schedule);
+            if (_activeTimeline is not null)
+            {
+                // 树自己按帧携带的遭遇事实判断"战斗相关"，不再需要宿主每帧喂身份四元组。
+                // 命名事实由 ACR 在上一帧的 OnUpdate 里写（它在时间轴之后跑），所以这里拿到的是上一帧的值。
+                timeline.Tick(frame, active.Rotation.FactSource);
+                foreach (var action in timeline.DrainDispatched())
+                {
+                    if (action is SettingMutationAction mutation)
+                    {
+                        active.Ui.ApplyMutation(mutation.MutationKey);
+                        continue;
+                    }
+
+                    // timeline 触发的热键按物理热键同样的口径派发。指向 PriorityRequest 的热键，
+                    // 它的模板得从 Definition.PriorityRequests 里按 SourceKey 取、走模板重载——
+                    // 只把 Binding 丢给 Dispatch 会被它的 switch 落到 default 分支，静默拒绝（不报错、不生效）。
+                    // 物理热键那条路在 CombatRoutineHotkeys 里做的是同一件事。
+                    if (action is HotkeyInvocationAction invocation)
+                    {
+                        // timeline 里引用了未声明的热键 key 时 FirstOrDefault 会返回 null，不能直接解 .Binding。
+                        if (active.Ui.Definition.Hotkeys.FirstOrDefault(h => h.Key == invocation.HotkeyKey) is not { } declared)
+                        {
+                            // 以前这里是静默 continue：不报错、也不生效，作者只看到"这条时间轴动作没反应"。
+                            if (_timelineHotkeyMissGate.ShouldLog(invocation.HotkeyKey.GetHashCode()))
+                                CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={invocation.HotkeyKey} reason=undeclared-hotkey");
+                            continue;
+                        }
+                        if (declared.Binding.Kind == BindingKind.PriorityRequest)
+                        {
+                            // 指向 PriorityRequest 的模板要按 SourceKey 从 Definition.PriorityRequests 里重载，
+                            // 解析不到就是作者把名字写错了；键空间来自包内声明表，有界。
+                            if (active.Ui.Definition.PriorityRequests.FirstOrDefault(template => template.SourceKey == declared.Binding.Name) is { } request)
+                                dispatcher.Dispatch(request, InvocationKind.Hotkey, declared.Key, active.SessionKey);
+                            else if (_timelineRequestMissGate.ShouldLog(declared.Binding.Name.GetHashCode()))
+                                CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={declared.Key} requestKey={declared.Binding.Name} reason=unresolved-request-template");
+                            continue;
+                        }
+                        dispatcher.Dispatch(declared.Binding, active.SessionKey, declared.Key);
+                        continue;
+                    }
+
+                    if (action is NamedCommandInvocationAction command)
+                        dispatcher.Dispatch(new Binding(BindingKind.Command, command.Name), active.SessionKey);
+                }
+            }
+        }
+        _execution.ExecuteFrame(frame, state, this, _rotation?.Rotation, executionEnabled, IsPaused);
+
+        // 倒计时/战斗开始激活了 opener，但用户还没手动启用调度——自动打开。
+        // opener 激活在执行门之前跑（TryActivateOpener → 执行门），所以这里能检测到"opener 刚激活但 enabled=false"。
+        // 不自动启用的话，opener 会一直卡在 step 0 永远不推进，日志里只有满屏 enabled=False。
+        if (_execution.OpenerJustActivated && !IsEnabled)
+            IsEnabled = true;
+
+        // 世界探针放在最后：这一帧的决策、提交与结算都已经发生，读到的是"ACR 完整看过一遍的世界"。
+        // 传的是调度器补过窗口的 `LastFrame`（`PackageView` 的产物），**不是**发布器交进来的原始帧：
+        // 后者的 `ExecutionWindow` 还是默认值，GCD/插槽字段会全是 `-`。它自带异常隔离，
+        // 不会把异常带出 RunFrame（那会让这一帧被记成跳帧）。
+        _probe.ObserveFrame(_execution.LastFrame);
+    }
+
+    private TimelinePublication? ResolveActiveTimeline(LoadedRotation rotation, uint territoryId)
+    {
+        // 外部 timeline 归主工程：场景（territory）→ 按 acrId 过滤 → 多份时用用户临时选择。
+        // 无匹配则返回 null，职业循环照常跑。
+        var mutationKeys = (rotation.Ui.Definition.Mutations ?? []).Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
+        // 没有 plan 名的白名单：外部数据不得命名 plan，时间轴影响 plan 激活只能靠写偏好（mutation）。
+        var commandNames = rotation.Rotation.NamedCommands.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var hotkeyKeys = rotation.Ui.Definition.Hotkeys.Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
+        // action 条件引用的是 catalog 键，也得进白名单——以前没校验，写错只会静默永不触发。
+        var actionKeys = rotation.Rotation.ActionCatalog.Entries.Select(entry => entry.Key.Value).ToHashSet(StringComparer.Ordinal);
+        // 命名事实名也进白名单：时间轴条件里写错事实名要当场拒，不能等到运行期静默永不通过。
+        var factNames = rotation.Rotation.FactDeclarations.Select(fact => fact.Name).ToHashSet(StringComparer.Ordinal);
+
+        _timelineCandidates = _timelineLoader.FindCandidates(_pluginConfigDirectory, territoryId, rotation.Identity.RotationId.Value);
+        _timelineCandidateNames = _timelineCandidates.Select(candidate => candidate.Name).ToArray();
+
+        if (PickTimelineCandidate() is not { } candidate)
+        {
+            _activeTimelineName = null;
+            return null;
+        }
+
+        var result = _timelineLoader.Load(candidate.FilePath, rotation.SessionKey, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames);
+        if (result.Outcome == EncounterTimelineLoadOutcome.Loaded && result.Publication is { } external)
+        {
+            _activeTimelineName = candidate.Name;
+            return external;
+        }
+
+        // 以前这里完全静默：文件写坏、引用写错、schema 版本不对，作者看到的只是"时间轴没生效"。
+        // 数据从包里搬出来之后"忘了放"会变成常态，至少要留下一条能查的日志。
+        CoreLogger.Warning($"Timeline '{candidate.Name}' failed to load ({result.Outcome}): {result.Diagnostic} [{result.FilePath}]");
+        _activeTimelineName = null;
+        return null;
+    }
+
+    // 场景与 acrId 过滤已经由 FindCandidates 做完；这里只处理"仍有多份"：用户选过就用他选的，
+    // 没选过（或选的那份在当前场景里不存在）就取排在最前的那份，结果是确定的。
+    private TimelineCandidate? PickTimelineCandidate()
+    {
+        if (_timelineCandidates.Count == 0)
+            return null;
+        if (_timelineOverride is { } name)
+        {
+            foreach (var candidate in _timelineCandidates)
+            {
+                if (string.Equals(candidate.Name, name, StringComparison.Ordinal))
+                    return candidate;
+            }
+        }
+        return _timelineCandidates[0];
+    }
+
+    public IReadOnlyList<string> TimelineCandidates => _timelineCandidateNames;
+    public string? ActiveTimelineName => _activeTimelineName;
+    public void SelectTimeline(string? candidateName) => _timelineOverride = string.IsNullOrWhiteSpace(candidateName) ? null : candidateName;
+    public ContractExecutionResult RequestSprint(string source = "ui-sprint") => RequestUtility(new(UtilityKind.Sprint, "sprint", source));
+    // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖
+    // （要更长的 TTL 或不同的打断策略，就改用声明式模板——那才是策略该待的地方）。
+    private const long CodePathRequestTtlMs = 3_000;
+    private const int CodePathRequestPriority = 100;
+
+    public bool InvokeNamedCommand(string name, string? invokerKey = null)
+    {
+        if (_rotation is null || string.IsNullOrWhiteSpace(name))
+            return false;
+
+        try
+        {
+            var result = _execution.InvokeNamedCommand(name, _execution.LastFrame, _rotation.Rotation);
+            if (result.Outcome != NamedCommandOutcome.Execute)
+                // Completed（含"故意什么都不做"，如只打日志）与 RequestPlan 都算派发成功，只有 Rejected 不算。
+                return result.Outcome != NamedCommandOutcome.Rejected;
+
+            var sourceKey = invokerKey ?? name;
+            return SubmitPriorityRequest(CodePathRequest(sourceKey, result.Intent), InvocationKind.NamedCommand, sourceKey).Outcome == PriorityRequestSubmitOutcome.Accepted;
+        }
+        catch (Exception exception)
+        {
+            CoreLogger.Warning($"Named command failed: {exception.GetType().Name}");
+            return false;
+        }
+    }
+
+    // internal 而不是 private：包装出来的策略是契约的一部分（forced / 宿主默认 TTL / 打断 plan），
+    // 单测直接盯这一处，不用为了验证"包装得对不对"去搭一整套服务。
+    internal static PriorityRequestTemplate CodePathRequest(string sourceKey, ActionIntent intent) => new(
+        SourceKey: sourceKey,
+        ActionKey: intent.ActionKey,
+        Lane: intent.Lane,
+        PriorityClass: PriorityClass.Forced,
+        Priority: CodePathRequestPriority,
+        Target: intent.Target,
+        Weave: intent.Weave,
+        TtlMs: CodePathRequestTtlMs,
+        DeadlineMs: intent.DeadlineMs,
+        ReplacementKey: sourceKey,
+        InterruptionPolicy: PriorityInterruptionPolicy.InterruptPlan,
+        ConfirmPolicy: intent.ConfirmPolicy);
+    public PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey)
+    {
+        if (_rotation is null) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
+        return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), _execution.LastFrame, this, _rotation.Rotation);
+    }
+    // 宿主发起的通用动作请求。药水已经不在这条路上——作者在自己的 catalog 里声明一个
+    // CanonicalId 为 0 的 Potion 条目、宿主按用户配置解析成具体物品，不需要宿主代为决定吃什么。
+    private ContractExecutionResult RequestUtility(UtilityRequest request)
+    {
+        var id = request.Kind switch
+        {
+            UtilityKind.Sprint => SprintId,
+            _ => 0u
+        };
+        if (id == 0)
+            return ContractExecutionResult.Error(ContractErrorCode.CapabilityDenied);
+
+        var intent = new ActionIntent(
+            new($"host.utility.{id}"),
+            Contracts.ActionKind.Ogcd,
+            ActionLane.Ogcd,
+            ActionTarget.Self,
+            Source: request.Source);
+        return _execution.RequestUtility(intent);
+    }
+
+    FrozenSubmission IActionExecutionHost.Freeze(ActionIntent intent, CombatFrame frame)
+    {
+        var query = FrameQuery.Action(frame, intent.ActionKey);
+        var actual = query is { ResolvedId: { } resolved } ? resolved : 0u;
+        if (actual == 0)
+        {
+            // 这里和 ValidateLive 的 ActionUnavailable 用同一个错误码，但病因完全不同：
+            // 这边是"这个 catalog 键压根解析不出动作 id"，那边是"解析出来了、但此刻不能用"。
+            // 不分开的话，两者在诊断里长得一模一样，只能靠猜。
+            if (_resolveMissGate.ShouldLog(intent.ActionKey.Value, frame.Header.SampledAtMs, 2_000, out var missedSuppressed))
+                CoreLogger.Warning($"ACR action resolve miss: key={intent.ActionKey.Value} source={intent.Source} declared={query is not null} resolvedId={query?.ResolvedId} suppressed={missedSuppressed}");
+            return new(ContractErrorCode.ActionUnavailable, 0, null);
+        }
+        // 已发布帧保证采样连贯，目标解析只会因目标缺失/不可用而失败，不再有分区不可用分支。
+        // **目录声明优先于作者意图**：声明 Self 的动作一律锁给自己（见 `DeclaredTarget`）——
+        // 漏写一次不该变成"每帧被射程闸门拒一次"的静默失效，这里兜住并把它报出来。
+        var declared = ActionTargetResolver.DeclaredTarget(query, intent.Target);
+        if (declared.Kind != intent.Target.Kind
+            && _declaredTargetGate.ShouldLog((int)declared.Kind, frame.Header.SampledAtMs, 2_000, out var declaredSuppressed))
+            CoreLogger.Warning($"ACR target overridden by catalog: action={intent.ActionKey.Value} source={intent.Source} intentTarget={intent.Target.Kind} declaredTarget={declared.Kind} suppressed={declaredSuppressed}");
+        var target = ActionTargetResolver.Resolve(frame, declared);
+        if (!target.Succeeded)
+        {
+            // key 用 int 不用 Kind.ToString()：枚举的 ToString 会装箱，而实参是**先求值**的，
+            // 哪怕这次门控不放行也已付过那 24 字节。Freeze 在热路径上，这一处就是每帧一次。
+            if (_targetResolveGate.ShouldLog((int)intent.Target.Kind, frame.Header.SampledAtMs, 2_000, out var targetSuppressed))
+                CoreLogger.Warning($"ACR target resolve failed: code={target.ErrorCode} spec={intent.Target.Kind} action={intent.ActionKey.Value} source={intent.Source} suppressed={targetSuppressed}");
+            return new(target.ErrorCode, actual, null);
+        }
+        return new(ContractErrorCode.None, actual, target.Target);
+    }
+
+    // 动作此刻能不能用。短路顺序与原实现逐字一致（未解锁时不再查 Excel 表或问游戏），
+    // 日志那份完整三元组在真要打日志时才单独算。
+    private bool IsActionPlayable(uint actual)
+        => _actions.IsUnlocked(actual) && _actions.IsLevelEnough(actual) && _actions.IsReady(actual);
+
+    ContractErrorCode IActionExecutionHost.ValidateLive(ActionIntent intent, uint actual, ResolvedActionTarget target)
+    {
+        if (_rotation is null)
+            return ContractErrorCode.StaleSession;
+        // 窗口不在这里判：它已经由 ExecutionWindowGates.Allows 在 CombatScheduler.Submit 里回答过，
+        // 而那个函数区分意图来源（计划步骤按物理上限、常规决策按宿主策略上限）。
+        // 2026-10-18 之前这里自己又判了一次，用的是更窄的 window.CanSubmitOgcd（策略上限 2），
+        // 于是计划的第三插在同一次提交里先被放行、再被拒——而拒绝走 Fail(WindowUnavailable) →
+        // PlanCoordinator.MapAbort → LiveValidation，被记成步骤失败（oGCD 步默认 Retry，三次之后整段 plan Abort）。
+        // 同一个事实两个答案，作者那里"三个 O 步就是三插"于是取决于当时的动画锁。
+        // 回归网 CombatRoutineServiceWindowTests。
+        // 道具/药水只有两个事实：背包里有没有、道具自己的复唱转没转。
+        // 缺一个就当场失败——不建 attempt、不重试，调用方（plan 步骤）按"直接跳过"处理。
+        if (intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion)
+        {
+            var item = _actions.ReadItemState(actual);
+            if (item.Owned && item.RecastRemainingMs <= 0)
+                return ContractErrorCode.None;
+            // ItemUnavailable 一个码盖住了"背包里没有"和"正在复唱"两件事，处理方式却完全不同
+            // （前者要换物品，后者只要等）。日志里必须分得开。
+            if (_itemNotUsableGate.ShouldLog((int)actual, _execution.LastFrame.Header.SampledAtMs, 2_000, out var itemSuppressed))
+                CoreLogger.Warning($"ACR item not usable: id={actual} owned={item.Owned} recastMs={item.RecastRemainingMs:F0} action={intent.ActionKey.Value} suppressed={itemSuppressed}");
+            _probe.ObserveBlocked(ContractErrorCode.ItemUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok);
+            return ContractErrorCode.ItemUnavailable;
+        }
+        if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd) && !IsActionPlayable(actual))
+        {
+            // 三个原因被压成一个 ActionUnavailable 是宿主错误码的设计（作者不需要区分），
+            // 但排查时必须分得开：没解锁 / 等级不够 / 复唱没好，这三件事的处理方式完全不同。
+            // 三项**只在真要打这条日志时才算齐**：`IsLevelEnough` 要查 Excel 表、`IsReady` 要问游戏，
+            // 而上面那句短路的判断已经把绝大多数情况挡在外面了。
+            if (_actionNotUsableGate.ShouldLog((int)actual, _execution.LastFrame.Header.SampledAtMs, 2_000, out var actionSuppressed))
+                CoreLogger.Warning($"ACR action not usable: id={actual} unlocked={_actions.IsUnlocked(actual)} levelEnough={_actions.IsLevelEnough(actual)} ready={_actions.IsReady(actual)} key={intent.ActionKey.Value} suppressed={actionSuppressed}");
+            _probe.ObserveBlocked(ContractErrorCode.ActionUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok);
+            return ContractErrorCode.ActionUnavailable;
+        }
+        if (target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId == 0)
+        {
+            _probe.ObserveBlocked(ContractErrorCode.InvalidTarget.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved);
+            return ContractErrorCode.InvalidTarget;
+        }
+        // 拆成两条而不是合成一个大 `||`：合起来写在编译器眼里 `live` 是"可能未赋值"（CS0165），
+        // 因为 `&&`/`||` 的短路保证不进定值分析；拆开之后第一条的早返回本身就是那条保证。
+        // 可空事实的判据一字未改：`!= true` / `!= false` 读不到（null）一样算"不可用"。
+        if (target.Kind == ResolvedActionTargetKind.ObjectId)
+        {
+            if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true || live.IsDead != false)
+            {
+                _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved);
+                return ContractErrorCode.TargetUnavailable;
+            }
+            // 光凭 ObjectId 只建立得起"存在一个 id 相同、可选中、没死的对象"，从来不是"它就是当初那个对象"：
+            // 槽位回收之后同一个整数会指向另一个敌人，而这一发 GCD 就落到它身上。锁定时抄下来的 DataId
+            // 是同一性佐证，对不上就拒绝——**绝不重新解析**、绝不改成"退而求其次打另一个"。
+            // `FrozenDataId` 为 null 表示这个目标形态没有可比项（地面坐标，或本字段加入之前锁定的目标），
+            // 那时退回上面那条弱判据：宁可维持既有行为，也不拿一个猜出来的期望值去误拒。
+            if (target.FrozenDataId is { } expectedDataId && live.DataId != expectedDataId)
+            {
+                _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved);
+                return ContractErrorCode.TargetUnavailable;
+            }
+        }
+        // 射程与视线分开报：合成一个 OutOfRange 会让"隔着墙"在诊断里永远显示成"太远了"。
+        if (intent.Kind is Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
+        {
+            var rangeCheck = _actions.CheckActionRange(actual, target);
+            if (rangeCheck != Framework.MemApi.ActionRangeCheck.Ok)
+            {
+                var blockedCode = rangeCheck == Framework.MemApi.ActionRangeCheck.LineOfSightBlocked
+                    ? ContractErrorCode.LineOfSightBlocked
+                    : ContractErrorCode.OutOfRange;
+                _probe.ObserveBlocked(blockedCode.ToString(), intent, actual, target, _execution.LastFrame, rangeCheck);
+            }
+            return rangeCheck switch
+            {
+                Framework.MemApi.ActionRangeCheck.Ok => ContractErrorCode.None,
+                Framework.MemApi.ActionRangeCheck.OutOfRange => ContractErrorCode.OutOfRange,
+                Framework.MemApi.ActionRangeCheck.LineOfSightBlocked => ContractErrorCode.LineOfSightBlocked,
+                _ => ContractErrorCode.TargetUnavailable
+            };
+        }
+        return ContractErrorCode.None;
+    }
+    bool IActionExecutionHost.Request(ActionIntent intent, uint actualId, ResolvedActionTarget target)
+    {
+        var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.ActionKind.Item : Framework.MemApi.ActionKind.Action, target);
+        // 探针在 `TryUseAction` 之后读：提交瞬间的"可用性/复唱/射程"读数与动作结果必须在同一行里，
+        // 否则事后对不上"这一发是为什么出去的"。`LastFrame` 就是本帧 ACR 看过的那份帧。
+        _probe.ObserveUse(intent, actualId, target, result, _execution.LastFrame);
+        return result.Succeeded;
+    }
+    void ICombatRoutineHost.SetCurrentRotation(LoadedRotation? rotation)
+    {
+        if (ReferenceEquals(_rotation, rotation))
+            return;
+
+        // rotation 切换是 publication 边界：先去掉旧包状态，才能允许其 session 关闭和 ALC 回收。
+        _execution.UnloadPublication();
+        _execution.MarkEntered(false);
+        _rotation = rotation;
+        // 换 rotation 就是换会话：服务侧的门控一起清掉，否则"每个 key 只报一次"这类会跨会话串。
+        ResetGates();
+        // 这条日志今天不存在，但"当前没有选中 ACR"正是调度器直接返回、一个动作都不出的原因。
+        CoreLogger.Info(rotation is null
+            ? "ACR rotation: none selected"
+            : $"ACR rotation: selected key={rotation.Key} session={rotation.SessionKey} jobs=[{string.Join(",", rotation.SupportedJobs)}]");
+        var catalog = rotation?.Rotation is PackageRotationProxy package ? package.Metadata.ActionCatalog.Entries : [];
+        _frames?.ConfigureActions(catalog.Select(entry => new ActionSamplerEntry(entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution)).ToArray());
+        // 换 rotation 就是换时间轴数据源：候选、生效项、用户的临时选择全部作废，下一帧重新解析。
+        _timelineOwner = default;
+        _appliedTimelineOverride = null;
+        _timelineOverride = null;
+        _activeTimeline = null;
+        _activeTimelineName = null;
+        _timelineSnapshot?.Set(null);
+        _timelineCandidates = [];
+        _timelineCandidateNames = [];
+        if (rotation != null)
+        {
+            _execution.InstallPublication(rotation.Rotation);
+            // RotationManager 在选定后立即调用 Enter；之后的停止/重启切换由调度器负责。
+            _execution.MarkEntered(true);
+        }
+    }
+}

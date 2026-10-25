@@ -1,0 +1,493 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.Simulation;
+
+// 诗人的量谱模型：**这份文件是诗人量谱知识的全部**——槽位读写、效果、计时、字段、钳位、初值。
+//
+// 逐条对应它从世界里搬出来的那几处（搬的是行为，不是位置）：
+//   * 效果施加（`Set` 活动歌／`Add` 灵魂之声／`Add` 诗心）与两个钳位（灵魂之声 ≤ 100、诗心按当前战歌取上限）；
+//   * 歌计时的演化（`AdvanceGauge`：剩余递减，归零就结束歌、诗心归零）；
+//   * 四个字段的读取（活动歌／灵魂之声／诗心／歌剩余）；
+//   * 初值（`Reset()` 往世界里装的那份默认量谱）。
+//
+// 钳位的上下限是**内容知识**，出处是官方职业技能表与 2026-10-18 真机日志：
+// 灵魂之声 0..100；诗心 放浪神 3／军神 4／贤者不显示层数（见 `MaxRepertoireFor`）。
+// 它们**不是**宿主判定：发布器只查结构，字段取值一律照原样发布（`CombatFramePublisher.RejectGauge`），
+// 所以这里钳住不是为了"让帧过闸"，而是为了让推演里出现的读数与真机上可能出现的读数同一个范围。
+internal sealed class BardGaugeModel : JobGaugeModel
+{
+    /// <summary>灵魂之声上限。出处：官方职业技能表 Apex Arrow 的灵魂之声条（0..100）。</summary>
+    private const int MaxSoulVoice = 100;
+
+    // 诗心上限按**当前战歌**分：真机 2026-10-18 的日志与客户端说明都证实三首歌不是同一个上限——
+    //   * 放浪神的小步舞曲：3 档（`<if([gnum68==23],...)>` 的说明写“最大档数：3档”），Pitch Perfect 按档数消费；
+    //   * 军神的赞美歌：4 档（“最大档数：4档”），每档 4% 速度；
+    //   * 贤者的叙事谣：**不显示层数**（真机整段 `rep=0`），诗心一到就即时把碎心箭复唱减 7.5 秒。
+    // 之前统一写 4 是把军神的上界套到了另外两首上。
+    private static byte MaxRepertoireFor(BardSong song) => song switch
+    {
+        BardSong.ArmysPaeon => 4,
+        BardSong.WanderersMinuet => 3,
+        _ => 0
+    };
+
+    // 官方 Job Guide 7.5 的 Army's Muse 曲线：1/2/3/4 层分别加速 1% / 2% / 4% / 12%（不是每层 3%）。
+    private static float MuseSpeedFor(byte stacks) => stacks switch
+    {
+        1 => 0.01f,
+        2 => 0.02f,
+        3 => 0.04f,
+        _ => 0.12f
+    };
+
+    // 真机 2026-10-18：三首战歌期间，DoT 每 3 秒判定一次、80% 概率给诗心。
+    // 项目禁止随机数，所以这里用"每 5 跳命中前 4 跳"的**确定性节拍**近似 80%（长期频率一致）。
+    private const int ProcCycleLength = 5;
+    private const int ProcSuccessesPerCycle = 4;
+
+    // 贤者的叙事谣的诗心不显示层数，效果是即时把碎心箭/死亡箭雨（与失血箭共用 grp=9）的复唱减 7.5 秒。
+    private const ushort HeartbreakRecastGroup = 9;
+    private const long BalladRecastReductionMs = 7_500;
+
+    // 78 级特性「军神的赞美歌效果提高」（Action 200286）有**两条**出口，官方 Job Guide 7.5
+    //（2026-10-13 版，"All descriptions are based on action attributes and bonuses attained by level 100"）
+    // 把两条写在同一段里，逐字如下：
+    //   * "While under the effect of Army's Paeon with at least one stack of Repertoire, singing Mage's Ballad
+    //      or the Wanderer's Minuet will grant **Army's Muse** ... Duration: 10s"；
+    //   * "Allowing the effect of Army's Paeon and accumulated stacks of Repertoire to expire **without**
+    //      singing Mage's Ballad or the Wanderer's Minuet will grant **Army's Ethos**. Duration: 30s"，
+    //      "While under the effect of Army's Ethos, singing Mage's Ballad or the Wanderer's Minuet will grant
+    //      Army's Muse. Both ... require stacks of Repertoire, the number of which will determine the potency
+    //      of the latter."
+    //
+    // 所以「军神自己到期不给任何东西」（2026-10-20 之前的写法）是错的：自然到期给 **Army's Ethos 30 秒**，
+    // 它本身**不带速度**（词条只对 Muse 说 potency），作用是把到期那一刻的诗心层数**存下来**，让下一次
+    // 唱贤者歌/放浪神歌照样能拿到 Muse。真机上这条是"把 Muse 推迟到团辅窗口"的唯一途径——没有它，
+    // "晚点切歌"在推演里严格劣于"立刻切歌"，那个选择永远学不到。
+    // 同一份事实在三处独立对上：官方 Job Guide 7.5（上面原文）、xivanalysis 的状态表
+    //（`STATUSES/root/BRD.ts`：`ARMYS_MUSE` 1932 时长 10000、`ARMYS_ETHOS` 1933 时长 30000）、
+    // 本仓的知识文档 `docs/ffxiv-brd-pve.md:135`（"Army's Ethos 30s — 后续切歌可继承 Muse 条件"）。
+    //
+    // 曲线按**官方 Job Guide 7.5**：1/2/3/4 层分别 1% / 2% / 4% / 12%，**不是**每层 3%。
+    // 以前写成 3%/层，4 层（12%）碰巧对，1、2 层偏高。
+    private const long MuseDurationMs = 10_000;
+    private const byte MuseMaxStacks = 4;
+
+    // Army's Ethos 的持仓时长（30 秒，官方词条）。它只存层数、不给速度，所以不进 `ActionSpeedMultiplier`。
+    private const long EthosDurationMs = 30_000;
+
+    // Soul Voice 特性（80 级，官方 7.5 原文）："Increases Soul Voice Gauge by 5 each time Repertoire is granted."
+    private const int SoulVoicePerRepertoire = 5;
+
+    // 军神的加护剩余时长（0 = 没有）。层数在唱新歌那一刻定死，之后不随诗心变。
+    private long _museRemainingMs;
+    private byte _museStacks;
+
+    // Army's Ethos 剩余时长与它存下来的层数（军神自然到期时从诗心搬过来，0 = 没有）。
+    private long _ethosRemainingMs;
+    private byte _ethosStacks;
+
+    private BardGauge? _gauge;
+
+    // 已经判定了多少跳（用于 4/5 节拍）。全局 DoT 节拍由世界调用 `OnDotTick` 推进，不是自己的计时器。
+    private int _procTicks;
+
+    // 脚本化诗心的两个下标（只有声明了 `SimulatedProcScript` 才用）：
+    //   `_songOrdinal` = 当前是第几首歌（1-based，按**唱**歌计；0 = 还没唱过）；
+    //   `_scriptTicksInSong` = 这首歌开始以来已经判定了多少跳（只数歌生效期间的跳）。
+    // 与 `_procTicks` 分开：后者是**全局**跳数，内置 4/5 节拍不随换歌重置（既有行为，别动）。
+    // 两个下标随量谱模型走：死亡换新模型（`ResetGaugeToStart`）时从新量谱那一首重新起数（见 `SimulatedProcScript`）。
+    private int _songOrdinal = 1;
+    private int _scriptTicksInSong;
+
+    // 待世界取走的复唱推进（贤者诗心）。世界在 `AdvanceGauge` 之后取走并施加到复唱组。
+    private ushort _pendingRecastGroup;
+    private long _pendingRecastMs;
+
+    public override JobGaugeKind Kind => JobGaugeKind.Bard;
+
+    // 歌会到期，所以这个职业的计时要推。
+    public override GaugeTimeScope TimeScope => GaugeTimeScope.Timers;
+
+    /// <summary>默认量谱：模拟器的量谱来源一直只给诗人那一份（见 `DalamudMock/AGENTS.md` 约定 7）。</summary>
+    public static JobGaugeModel CreateDefault() => new BardGaugeModel
+    {
+        _gauge = new BardGauge(BardSong.WanderersMinuet, 30_000, 2, 80, BardCoda.Wanderer, BardCoda.Mage, BardCoda.None)
+    };
+
+    /// <summary>
+    /// 死亡把这一份量谱清空：歌/灵魂之声/诗心/尾声/军神加护与 Ethos 全部归零，脚本下标也回到"还没唱过"。
+    /// **不是** `CreateDefault()`——那是训练跑道的初始资源，不是死亡后的空量谱。
+    /// </summary>
+    public override void ResetToEmpty()
+    {
+        // **必须是零值 `BardGauge`，不是 `default`**：`_gauge` 是 `BardGauge?`，`default` 是 null，
+        // 世界会当成"没有量谱"，之后所有量谱效果（包括唱歌）都被静默跳过。
+        _gauge = new BardGauge(BardSong.None, 0, 0, 0, BardCoda.None, BardCoda.None, BardCoda.None);
+        _museRemainingMs = 0;
+        _museStacks = 0;
+        _ethosRemainingMs = 0;
+        _ethosStacks = 0;
+        _procTicks = 0;
+        _songOrdinal = 0;
+        _scriptTicksInSong = 0;
+        _pendingRecastGroup = 0;
+        _pendingRecastMs = 0;
+    }
+
+    public override void SetPayload(in JobGaugePayload payload)
+    {
+        _gauge = payload.Bard;
+        // 换一份量谱 = 换一个局面（`SetGauge` 只在 setup/测试里调）。军神的加护是**换歌那一刻**的产物，
+        // 不是量谱字段，跟着这份载荷一起清掉，否则"铺一个新局面"会带上上一局的加速。
+        _museRemainingMs = 0;
+        _museStacks = 0;
+        _ethosRemainingMs = 0;
+        _ethosStacks = 0;
+        // 脚本下标也跟着这份载荷重新起数：铺进来的量谱里已经在唱 → 那首歌就是第 1 首；
+        // 空量谱 → 还没唱过，第一次唱歌才是第 1 首。
+        _songOrdinal = payload.Bard is { ActiveSong: not BardSong.None } ? 1 : 0;
+        _scriptTicksInSong = 0;
+    }
+
+    public override JobGaugePayload GetPayload() =>
+        new(JobGaugeKind.Bard, SimulatedGaugeRegistry.PayloadSchemaVersion, _gauge);
+
+    public override void Apply(in SimulatedGaugeEffect effect)
+    {
+        // 没有诗人量谱时无从施加：效果是**内容**，量谱**结构**不在（别的职业、空槽位）时就没有那一项
+        // 可改。这里不抛也不编一个量谱出来——静默跳过与"这个动作在这个环境下没有量谱后果"同义。
+        if (_gauge is not { } bard)
+            return;
+
+        // 换歌只清诗心（下面的 Set 分支），**不重置全局 DoT 节拍**：Repertoire 判定也是目标身上
+        // 那个每 3 秒一次的服务器时钟，换歌换的是判定结果往哪首歌的经济里记，不是时钟本身。
+
+        // 78 级特性的两条出口，都在"唱贤者歌 / 放浪神歌"这一刻结算（`GrantMuse` 里有逐条注释）：
+        //   * 旧歌是**军神**且身上有诗心 → 按换歌前一瞬的层数给 Muse（10 秒）；
+        //   * 身上有 **Army's Ethos**（军神自然到期存下来的）→ 按它存的层数给 Muse，并把 Ethos 用掉。
+        // 读的是 `bard`（旧量谱），写入在下面的 switch 里——顺序反过来就只能读到归零后的诗心。
+        if (effect.Kind == SimulatedGaugeEffectKind.Set
+            && effect.Field.Id == SimulatedGaugeFieldId.ActiveSong
+            && (BardSong)effect.Value is BardSong.MagesBallad or BardSong.WanderersMinuet)
+        {
+            GrantMuse(bard);
+        }
+
+        _gauge = effect.Kind switch
+        {
+            // Set：写入值。诗人只有活动歌这一条 Set，时长跟着一起起转，诗心归零——
+            // 真机上换歌就是重新开始，诗心跟着新歌重攒。**唱歌同时给这首歌的尾声**（官方词条：
+            // "Grants Mage's Coda, Army's Coda, or Wanderer's Coda upon singing ..."）。
+            SimulatedGaugeEffectKind.Set when effect.Field.Id == SimulatedGaugeFieldId.ActiveSong => WithCoda(
+                bard with
+                {
+                    ActiveSong = (BardSong)effect.Value,
+                    SongRemainingMs = effect.DurationMs,
+                    Repertoire = 0
+                },
+                CodaFor((BardSong)effect.Value)),
+            SimulatedGaugeEffectKind.Add when effect.Field.Id == SimulatedGaugeFieldId.SoulVoice => bard with
+            {
+                SoulVoice = Clamp(bard.SoulVoice + effect.Delta, MaxSoulVoice)
+            },
+            // 获得诗心（九天连箭 +1）时同步灵魂之声；消耗诗心（Pitch Perfect -4）不加。
+            SimulatedGaugeEffectKind.Add when effect.Field.Id == SimulatedGaugeFieldId.Repertoire =>
+                effect.Delta > 0
+                    ? GrantRepertoire(bard, effect.Delta)
+                    : bard with { Repertoire = Clamp(bard.Repertoire + effect.Delta, MaxRepertoireFor(bard.ActiveSong)) },
+            // 光明神的最终乐章消耗全部尾声：它的伤害加成与返场余音的威力都由"消耗了几种"决定，
+            // 所以必须在施加 2964/3863 之前把尾声清掉（层数在**清除之前**的那份快照上读）。
+            SimulatedGaugeEffectKind.ClearCodas => bard with
+            {
+                Coda1 = BardCoda.None,
+                Coda2 = BardCoda.None,
+                Coda3 = BardCoda.None
+            },
+            // 本职业没有这个字段：不改（与"效果不发生"同义）。
+            _ => bard
+        };
+
+        // 每**唱**一首歌就是脚本里的下一首（1-based）。重复唱同一首也算新的一首：真机上换歌会清诗心、
+        // 重新起转，脚本的"第几首歌"必须跟着这个动作走，而不是跟着歌的枚举值走。
+        // 只认"唱成一首歌"：写成 None（停歌）不算一次演唱。
+        if (effect.Kind == SimulatedGaugeEffectKind.Set
+            && effect.Field.Id == SimulatedGaugeFieldId.ActiveSong
+            && effect.Value != (int)BardSong.None)
+        {
+            _songOrdinal++;
+            _scriptTicksInSong = 0;
+        }
+    }
+
+    // 歌 → 它给的尾声。没在唱时不给任何尾声。
+    private static BardCoda CodaFor(BardSong song) => song switch
+    {
+        BardSong.MagesBallad => BardCoda.Mage,
+        BardSong.ArmysPaeon => BardCoda.Army,
+        BardSong.WanderersMinuet => BardCoda.Wanderer,
+        _ => BardCoda.None
+    };
+
+    // 唱贤者歌／放浪神歌这一刻，把 78 级特性的两条出口合并成一次 Muse 结算：
+    //   1. 旧歌是**军神**且身上有诗心 → 层数 = 诗心（官方词条 "at least one stack of Repertoire"）；
+    //   2. 身上有 **Army's Ethos** → 层数 = Ethos 存下来的那份，并把 Ethos 用掉
+    //      （"singing Mage's Ballad or the Wanderer's Minuet will grant Army's Muse"——一次换歌换一次 Muse）。
+    // 两条同时成立时取层数多的那一份：真机上 Ethos 来自"军神已经自然到期"，那一刻诗心已归零，两者不会真的
+    // 同时给出不同层数；取大是防御性写法，不会造出比任一来源更高的加速。
+    private void GrantMuse(in BardGauge gauge)
+    {
+        var stacks = gauge.ActiveSong == BardSong.ArmysPaeon ? gauge.Repertoire : 0;
+        if (_ethosRemainingMs > 0 && _ethosStacks > 0)
+        {
+            stacks = Math.Max(stacks, _ethosStacks);
+            _ethosRemainingMs = 0;
+            _ethosStacks = 0;
+        }
+
+        if (stacks <= 0)
+            return;
+
+        _museStacks = (byte)Math.Min(stacks, MuseMaxStacks);
+        _museRemainingMs = MuseDurationMs;
+    }
+
+    // 尾声最多三种；已经在身上就不再加一条，否则填第一个空槽。三个槽都满了只可能是数据错了——
+    // 保持原样（不抛）：量谱是内容，坏一个字段不该把整帧打断。
+    private static BardGauge WithCoda(BardGauge gauge, BardCoda coda)
+    {
+        if (coda == BardCoda.None)
+            return gauge;
+        if (gauge.Coda1 == coda || gauge.Coda2 == coda || gauge.Coda3 == coda)
+            return gauge;
+        if (gauge.Coda1 == BardCoda.None)
+            return gauge with { Coda1 = coda };
+        if (gauge.Coda2 == BardCoda.None)
+            return gauge with { Coda2 = coda };
+        if (gauge.Coda3 == BardCoda.None)
+            return gauge with { Coda3 = coda };
+        return gauge;
+    }
+
+    // 尾声种类数（派生字段，不是载荷里的独立槽位）。
+    private static int CodaCountOf(in BardGauge gauge)
+    {
+        var count = 0;
+        if (gauge.Coda1 != BardCoda.None) count++;
+        if (gauge.Coda2 != BardCoda.None) count++;
+        if (gauge.Coda3 != BardCoda.None) count++;
+        return count;
+    }
+
+    public override void AdvanceTime(long deltaMs)
+    {
+        // 「军神的加护」独立于当前在唱什么：它恰恰是在换掉军神之后才成立的，所以要在
+        // "没在唱歌就提前 return" 之前推它。Army's Ethos 同理（它是"军神到期之后"才有的东西）。
+        if (_museRemainingMs > 0)
+        {
+            _museRemainingMs = Math.Max(0, _museRemainingMs - deltaMs);
+            if (_museRemainingMs == 0)
+                _museStacks = 0;
+        }
+
+        if (_ethosRemainingMs > 0)
+        {
+            _ethosRemainingMs = Math.Max(0, _ethosRemainingMs - deltaMs);
+            if (_ethosRemainingMs == 0)
+                _ethosStacks = 0;
+        }
+
+        // 没在唱歌时只推歌的剩余；诗心判定不在这里——它由世界的全局 DoT 节拍调 `OnDotTick`。
+        if (_gauge is not { } bard || bard.ActiveSong == BardSong.None)
+            return;
+
+        var remaining = bard.SongRemainingMs - deltaMs;
+        // 到期必须**结束歌**（活动歌回 None、诗心归零），而不是把剩余钳到 0 却仍报那首歌：
+        // 后者会让推演里这首歌永远在生效，换歌的规则（`OgcdSongRules.AdvanceSongCycle`）永远不触发。
+        if (remaining <= 0)
+        {
+            // 军神**自然到期**（没有换歌）且身上还有诗心 → 存成 Army's Ethos（30 秒）。
+            // 这是"把 Muse 推迟到团辅窗口"的唯一途径，官方词条见文件头上那段。
+            if (bard.ActiveSong == BardSong.ArmysPaeon && bard.Repertoire > 0)
+            {
+                _ethosStacks = Math.Min(bard.Repertoire, MuseMaxStacks);
+                _ethosRemainingMs = EthosDurationMs;
+            }
+
+            _gauge = bard with { ActiveSong = BardSong.None, SongRemainingMs = 0, Repertoire = 0 };
+            return;
+        }
+
+        _gauge = bard with { SongRemainingMs = remaining };
+    }
+
+    // 目标身上的全局 3 秒 DoT 节拍跳了一次。
+    // **没有脚本**：80% 用"每 5 跳成功 4 跳"的确定性节拍近似（项目禁止随机数），逐位与以前相同。
+    // **有脚本**：这一跳给不给完全由 `RepertoirePerSong[第几首歌][这首歌的第几跳]` 决定；越界 = 不给。
+    // 放浪神/军神加层（各自钳位），贤者不加层而是把碎心箭那一组的复唱往前推 7500ms。
+    // **节拍由世界给**：换歌不重置内置 4/5 节拍的相位、也不随某条 DoT 的施加时刻走；
+    // 脚本用的"这首歌第几跳"才随换歌归零（那正是脚本的 1-based 契约）。
+    public override void OnDotTick(SimulatedProcScript? procScript)
+    {
+        if (_gauge is not { } bard || bard.ActiveSong == BardSong.None)
+            return;
+
+        var tickInSong = _scriptTicksInSong++;
+        var tick = _procTicks++;
+        var granted = procScript is { RepertoirePerSong.Count: > 0 } script
+            ? ScriptedGrant(script, tickInSong)
+            : tick % ProcCycleLength < ProcSuccessesPerCycle;
+        if (!granted)
+            return;
+
+        if (bard.ActiveSong == BardSong.MagesBallad)
+        {
+            // 贤者歌的诗心不加层数（效果是即时减复唱），但"获得诗心"这件事照样发生：灵魂之声照样 +5（官方特性）。
+            _gauge = bard with { SoulVoice = Clamp(bard.SoulVoice + SoulVoicePerRepertoire, MaxSoulVoice) };
+            _pendingRecastGroup = HeartbreakRecastGroup;
+            _pendingRecastMs += BalladRecastReductionMs;
+            return;
+        }
+
+        _gauge = GrantRepertoire(bard, 1);
+    }
+
+    // 脚本里这一跳的判决。**不分配**：只读两个下标，不做子集/切片。
+    // `_songOrdinal` 是 1-based（0 = 还没唱过）；越界（脚本没有这首歌/这一跳）按"不给"处理。
+    private bool ScriptedGrant(SimulatedProcScript script, int tickInSong)
+    {
+        var songIndex = _songOrdinal - 1;
+        var songs = script.RepertoirePerSong;
+        if ((uint)songIndex >= (uint)songs.Count)
+            return false;
+
+        var ticks = songs[songIndex];
+        return (uint)tickInSong < (uint)ticks.Count && ticks[tickInSong];
+    }
+
+    // 获得诗心并同步灵魂之声（官方 Soul Voice 特性：每获得一层 +5）。到当前歌的上限时没有"获得"，
+    // 灵魂之声也不加——满层判定在真机上同样是浪费。
+    private static BardGauge GrantRepertoire(in BardGauge gauge, int stacks)
+    {
+        var next = Clamp(gauge.Repertoire + stacks, MaxRepertoireFor(gauge.ActiveSong));
+        var gained = next - gauge.Repertoire;
+        if (gained <= 0)
+            return gauge;
+        return gauge with
+        {
+            Repertoire = next,
+            SoulVoice = Clamp(gauge.SoulVoice + (SoulVoicePerRepertoire * gained), MaxSoulVoice)
+        };
+    }
+
+    public override bool TryTakeRecastAdvance(out ushort recastGroup, out long advanceMs)
+    {
+        if (_pendingRecastMs <= 0)
+        {
+            recastGroup = 0;
+            advanceMs = 0;
+            return false;
+        }
+
+        recastGroup = _pendingRecastGroup;
+        advanceMs = _pendingRecastMs;
+        _pendingRecastMs = 0;
+        return true;
+    }
+
+    // 官方 Job Guide + 2026-10-18 真机：**只有军神的赞美歌**给 4%/层的读条与复唱加速（最多 4 层）。
+    // 放浪神的小步舞曲的诗心是 Pitch Perfect 的档数，贤者的叙事谣的诗心是即时减复唱——两首都不改 GCD 速度。
+    //
+    // 78 级之后还有第二条加速来源「军神的加护」（换歌时按诗心层数 1/2/4/12%）。两条不会同时生效
+    // （加护只在**离开**军神之后），所以这里按"军神在唱 → 看层数；否则 → 看加护"取值。
+    // Army's Ethos **不加**进来：官方词条只给 Muse 写 potency，Ethos 是把层数存下来等下一次切歌用。
+    public override float ActionSpeedMultiplier
+    {
+        get
+        {
+            if (_gauge is { ActiveSong: BardSong.ArmysPaeon, Repertoire: > 0 } paeon)
+                return MathF.Max(0.84f, 1f - 0.04f * paeon.Repertoire);
+            if (_museRemainingMs > 0 && _museStacks > 0)
+                return MathF.Max(0.88f, 1f - MuseSpeedFor(_museStacks));
+            return 1f;
+        }
+    }
+
+    public override bool TryReadField(SimulatedGaugeFieldId field, out int value) =>
+        TryReadFieldOf(_gauge, field, out value);
+
+    /// <summary>
+    /// 从一个**指定的**诗人槽位里读字段。静态版：条件判定要对着"这一发落下之前"那份载荷判，
+    /// 它不该为此去改任何模型的当前状态——把载荷当参数收进来，就完全没有"谁改了谁"的问题
+    ///（世界侧的读法见 `SimulatedGaugeRegistry.TryReadField`）。
+    /// </summary>
+    public static bool TryReadFieldOf(BardGauge? gauge, SimulatedGaugeFieldId field, out int value)
+    {
+        value = 0;
+        if (gauge is not { } bard)
+            return false;
+
+        switch (field)
+        {
+            case SimulatedGaugeFieldId.ActiveSong:
+                value = (int)bard.ActiveSong;
+                return true;
+            case SimulatedGaugeFieldId.SoulVoice:
+                value = bard.SoulVoice;
+                return true;
+            case SimulatedGaugeFieldId.Repertoire:
+                value = bard.Repertoire;
+                return true;
+            case SimulatedGaugeFieldId.SongRemainingMs:
+                value = (int)Math.Clamp(bard.SongRemainingMs, 0, int.MaxValue);
+                return true;
+            // 派生字段：三种尾声里有几种在身上。
+            case SimulatedGaugeFieldId.CodaCount:
+                value = CodaCountOf(bard);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>复制一份诗人量谱状态（含 DoT 判定的相位、脚本下标、待施加的复唱推进与军神的加护）。</summary>
+    internal override JobGaugeModel Clone() => new BardGaugeModel
+    {
+        _gauge = _gauge,
+        _procTicks = _procTicks,
+        _songOrdinal = _songOrdinal,
+        _scriptTicksInSong = _scriptTicksInSong,
+        _pendingRecastGroup = _pendingRecastGroup,
+        _pendingRecastMs = _pendingRecastMs,
+        _museRemainingMs = _museRemainingMs,
+        _museStacks = _museStacks,
+        _ethosRemainingMs = _ethosRemainingMs,
+        _ethosStacks = _ethosStacks
+    };
+
+    // 先按有符号算，再夹回允许的范围——与 `ClampHp` 同一个形状。
+    private static byte Clamp(int value, byte max) => (byte)Math.Clamp(value, 0, max);
+}
+
+// 诗人量谱效果的**具名写法**：内容那一侧（技能表、累积规则）用它们声明"这个技能怎么改诗人量谱"。
+//
+// 它们就是 `SimulatedGaugeEffect.Set` / `Add` 套上诗人字段的结果——留着是因为技能表与测试读起来更直白
+//（`SetSong(WanderersMinuet, 45_000)` 比 `Set(ActiveSong, 3, 45_000)` 更像一句话）。加新职业时照这个
+// 形状给那个职业写一组具名工厂即可；`SimulatedGaugeEffect` 本身**不认识任何职业**。
+public static class BardGaugeEffects
+{
+    /// <summary>设置活动歌与其时长。诗心归零、歌计时起转——真机上换歌就是这个后果。</summary>
+    public static SimulatedGaugeEffect SetSong(BardSong song, long durationMs) =>
+        SimulatedGaugeEffect.Set(SimulatedGaugeField.ActiveSong, (int)song, durationMs);
+
+    /// <summary>按增量改灵魂之声。施加时钳到已知内容上界。</summary>
+    public static SimulatedGaugeEffect AddSoulVoice(int delta) =>
+        SimulatedGaugeEffect.Add(SimulatedGaugeField.SoulVoice, delta);
+
+    /// <summary>按增量改诗心。施加时钳到已知内容上界。</summary>
+    public static SimulatedGaugeEffect AddRepertoire(int delta) =>
+        SimulatedGaugeEffect.Add(SimulatedGaugeField.Repertoire, delta);
+
+    /// <summary>消耗全部尾声（光明神的最终乐章）。伤害加成与返场余音的威力都按"消耗了几种"决定。</summary>
+    public static SimulatedGaugeEffect ClearCodas() => SimulatedGaugeEffect.ClearCodas();
+}

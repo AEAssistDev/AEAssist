@@ -1,0 +1,58 @@
+using System.Reflection;
+using AEAssist.ACR.BardAI.Ai;
+using AEAssist4.CombatRoutine.Contracts;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+// 起手序列与 AI catalog 的 key 集合必须对得上。2026-10-19 真机前的一次提交把起手接进 AI 包，
+// 但共享数据还写着 `windbite`/`venomous-bite`（Demo 的替换源 key），AI catalog 只有 100 级规范 key
+// `stormbite`/`caustic-bite`；plan 第一步 `TryFind` 失败 → `Abort(LiveValidation)`，整段起手静默消失。
+// 这条测试直接核"每个 plan 步骤的动作 key 都在 catalog 里"，比跑一遍 120 秒更早、更准。
+public class BardAiPlanCoverageTests
+{
+    [Fact]
+    public void EveryOpenerStepResolvesAgainstTheAiCatalog()
+    {
+        var plans = BuildPlans();
+        // 六套与手写包共用的起手 + 本包自己的 `opener.prepull`（只钉倒计时 1.5 秒的狂风蚀箭，
+        // 其余交给策略；训练器 `--opener=prepull` 用它当"AI 自己规划起手"的对照臂）。
+        Assert.Equal(7, plans.Count);
+        Assert.Contains(plans, plan => plan.Key == "opener.prepull");
+
+        var catalogKeys = BardActions.Entries
+            .Select(entry => entry.Key.Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+        // 起手里的药水是 plan 专用条目（不在策略动作枚举里），也必须能被 plan 解析。
+        Assert.Contains("potion", catalogKeys);
+
+        foreach (var plan in plans)
+        {
+            Assert.NotEmpty(plan.Steps);
+            foreach (var step in plan.Steps)
+            {
+                var actionKey = StepActionKey(step.Key);
+                Assert.True(catalogKeys.Contains(actionKey),
+                    $"Plan '{plan.Key}' step '{step.Key}' resolves to '{actionKey}', which is not in the AI action catalog.");
+            }
+        }
+    }
+
+    private static IReadOnlyList<PlanDefinition> BuildPlans()
+    {
+        var type = typeof(BardActions).Assembly.GetType("AEAssist.ACR.BardAI.Ai.BardAiPlans");
+        Assert.NotNull(type);
+        var method = type.GetMethod("Build", BindingFlags.Public | BindingFlags.Static);
+        Assert.NotNull(method);
+        var plans = method.Invoke(null, null);
+        return Assert.IsAssignableFrom<IReadOnlyList<PlanDefinition>>(plans);
+    }
+
+    // 步骤键是 "01.stormbite"；取第一个点之后的动作 key。
+    private static string StepActionKey(string stepKey)
+    {
+        var separator = stepKey.IndexOf('.');
+        return separator >= 0 ? stepKey[(separator + 1)..] : stepKey;
+    }
+}

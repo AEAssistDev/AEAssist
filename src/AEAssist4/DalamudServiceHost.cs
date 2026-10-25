@@ -1,0 +1,70 @@
+using Dalamud.Interface;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+
+namespace AEAssist4;
+
+// Loader 反射路径下 IDalamudHost 的实现：由 Loader 传入的 17 个 Dalamud 服务构造。
+// 注意两个数字不一样：IDalamudHost 有 18 个属性，但 IUiBuilder 是从 IDalamudPluginInterface
+// 派生的，不需要单独传，所以构造参数是 17 个。个数要与 CoreBridge.EntrySignature 保持一致。
+// Loader 不引用 Core，因此 CoreEntry 的入口签名只用 Dalamud/BCL 类型；Core 内部据此组装出 IDalamudHost。
+internal sealed class DalamudServiceHost : IDalamudHost
+{
+    public IDalamudPluginInterface PluginInterface { get; }
+    public IUiBuilder UiBuilder { get; }
+    public ICommandManager CommandManager { get; }
+    public IFramework Framework { get; }
+    public IClientState ClientState { get; }
+    public IPlayerState PlayerState { get; }
+    public IDataManager DataManager { get; }
+    public ITextureProvider TextureProvider { get; }
+    public IPluginLog Log { get; }
+    public IObjectTable ObjectTable { get; }
+    public IPartyList PartyList { get; }
+    public ITargetManager TargetManager { get; }
+    public ICondition Condition { get; }
+    public IJobGauges JobGauges { get; }
+    public IChatGui ChatGui { get; }
+    public IToastGui ToastGui { get; }
+    public IBuddyList BuddyList { get; }
+    public IKeyState KeyState { get; }
+
+    public DalamudServiceHost(
+        IDalamudPluginInterface pluginInterface,
+        ICommandManager commandManager,
+        IFramework framework,
+        IClientState clientState,
+        IPlayerState playerState,
+        IDataManager dataManager,
+        ITextureProvider textureProvider,
+        IPluginLog log,
+        IObjectTable objectTable,
+        IPartyList partyList,
+        ITargetManager targetManager,
+        ICondition condition,
+        IJobGauges jobGauges,
+        IChatGui chatGui,
+        IToastGui toastGui,
+        IBuddyList buddyList,
+        IKeyState keyState)
+    {
+        PluginInterface = pluginInterface;
+        UiBuilder = pluginInterface.UiBuilder;
+        CommandManager = commandManager;
+        Framework = framework;
+        ClientState = clientState;
+        PlayerState = playerState;
+        DataManager = dataManager;
+        TextureProvider = textureProvider;
+        Log = log;
+        ObjectTable = objectTable;
+        PartyList = partyList;
+        TargetManager = targetManager;
+        Condition = condition;
+        JobGauges = jobGauges;
+        ChatGui = chatGui;
+        ToastGui = toastGui;
+        BuddyList = buddyList;
+        KeyState = keyState;
+    }
+}

@@ -1,0 +1,46 @@
+namespace AEAssist.ACR.BardAI.Ai;
+
+/// <summary>
+/// **策略装配的唯一入口**：一份纯值交给 `BardPolicy.Create` 逐项落到同一批字段上，构造函数不再公开。
+/// 每个初值都等于出厂行为（模型臂 + 束搜索 8/8 + `WindowPlan.Auto` + `SongPlan.Auto`），所以
+/// 一份空的 <see cref="BardPolicyOptions"/> 就是"生产默认"，与 `BardPolicy.Create()` 同义。
+/// 训练器把 `EpisodeOptions` 的决策开关经 `ToPolicyOptions` 映射成它（见 `Episode/EpisodePolicyOptions.cs`）。
+/// </summary>
+public sealed record BardPolicyOptions
+{
+    /// <summary>10 维基因组（<see cref="BardTuning.ToWeights"/> 顺序）；null = <see cref="BardTuning.Prior"/>。</summary>
+    public float[]? Weights { get; init; }
+
+    /// <summary>生产入口的参数集；与 <see cref="Weights"/> 同义，两者都给时以它为准（null = 先验）。</summary>
+    public BardTuning? Tuning { get; init; }
+
+    /// <summary>手动控制状态（爆发/DoT 开关、禁用技能）；null = 自建一份，生产每帧从设置同步。</summary>
+    public BardControl? Control { get; init; }
+
+    /// <summary>束搜索深度（GCD 槽数）；训练器 `--beam-depth=` 扫视界用，线上保持默认。</summary>
+    public int BeamDepth { get; init; } = BardSequenceSearch.DefaultDepth;
+
+    /// <summary>束搜索束宽；训练器 `--beam-width=`。</summary>
+    public int BeamWidth { get; init; } = BardSequenceSearch.DefaultBeamWidth;
+
+    /// <summary>开窗时机（Auto = 规划窗口起点）；训练器 `--window-plan=off|auto`。</summary>
+    public BardWindowPlan WindowPlan { get; init; } = BardPolicy.DefaultWindowPlan;
+
+    /// <summary>歌轴（Auto = 放浪神就绪且窗覆盖时重唱）；训练器 `--song-plan=off|auto`。</summary>
+    public BardSongPlan SongPlan { get; init; } = BardPolicy.DefaultSongPlan;
+
+    /// <summary>伶牙俐齿安全冗余（毫秒，≤0 = 关）；生产每帧从用户设置同步，训练器给固定值。</summary>
+    public long IronJawsSafetyMs { get; init; } = BardSequenceSearch.DefaultIronJawsSafetyMs;
+
+    /// <summary>诊断用的强制开窗时刻（毫秒，0 = 关）；训练器 `--force-window-ms=`。</summary>
+    public long ForceWindowMs { get; init; }
+
+    /// <summary>外部时间轴；null = <see cref="BardTimeline.Empty"/>（纯反应式）。生产用 `ReplaceTimeline` 换轴。</summary>
+    public BardTimeline? Timeline { get; init; }
+
+    /// <summary>`SecondOgcd` 落点观察者（训练器 `ogcd-loss` 挂实现）；null = 生产不记账、不分配。</summary>
+    public IBardOgcdCommitObserver? OgcdCommitObserver { get; init; }
+
+    /// <summary>只给离线消融的诊断标签（跳过派生分类）；生产恒 null。</summary>
+    public BardIntent? PinnedIntent { get; init; }
+}

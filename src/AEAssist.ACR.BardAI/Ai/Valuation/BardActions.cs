@@ -1,0 +1,122 @@
+using AEAssist.ACR.Shared;
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist.ACR.BardAI.Ai;
+
+/// <summary>
+/// 动作表：下标、catalog、静态事实的唯一出处。**加动作只改这里 + <see cref="BardAction"/> 末尾**；
+/// 策略代码按 <see cref="BardAction"/> 分支的地方（期望威力）也必须一起补，否则新动作拿到 0 价值。
+/// 100 级形态直接声明成规范 id（不做替换解析）：这个包第一阶段只对满级负责，
+/// 声明 heavy-shot 再让宿主走替换链会把"低等级也要能跑"这件没做完的事伪装成做完了。
+/// </summary>
+public static class BardActions
+{
+    // 目标兼容性只影响宿主锁定目标的方式，不影响权重。
+    private const ActionTargetCompatibility Hostile = ActionTargetCompatibility.Hostile;
+    private const ActionTargetCompatibility Self = ActionTargetCompatibility.Self;
+
+    /// <summary>动作条数；权重数组按它开尺寸。</summary>
+    public static readonly int Count = Enum.GetValues<BardAction>().Length;
+
+    /// <summary>按 <see cref="BardAction"/> 下标索引的静态定义。</summary>
+    public static readonly BardActionDef[] Defs =
+    [
+        Gcd(BardAction.BurstShot, "burst-shot", 16495, 220, BardActionTag.Gcd),
+        Gcd(BardAction.RefulgentArrow, "refulgent-arrow", 7409, 280, BardActionTag.Gcd | BardActionTag.Proc),
+        Gcd(BardAction.CausticBite, "caustic-bite", 7406, BardJobFacts.CausticBiteBasePotency, BardActionTag.Gcd | BardActionTag.Dot),
+        Gcd(BardAction.Stormbite, "stormbite", 7407, BardJobFacts.StormbiteBasePotency, BardActionTag.Gcd | BardActionTag.Dot),
+        Gcd(BardAction.IronJaws, "iron-jaws", 3560, BardJobFacts.IronJawsBasePotency, BardActionTag.Gcd | BardActionTag.DotRefresh),
+        Gcd(BardAction.ApexArrow, "apex-arrow", 16496, 140, BardActionTag.Gcd),
+        Gcd(BardAction.BlastArrow, "blast-arrow", 25784, 700, BardActionTag.Gcd | BardActionTag.Proc),
+        Gcd(BardAction.ResonantArrow, "resonant-arrow", 36976, 640, BardActionTag.Gcd | BardActionTag.Proc),
+        Gcd(BardAction.RadiantEncore, "radiant-encore", 36977, 700, BardActionTag.Gcd | BardActionTag.Proc),
+        Gcd(BardAction.Ladonsbite, "ladonsbite", 25783, 140, BardActionTag.Gcd | BardActionTag.Aoe),
+        Gcd(BardAction.Shadowbite, "shadowbite", 16494, 200, BardActionTag.Gcd | BardActionTag.Aoe | BardActionTag.Proc),
+
+        Ogcd(BardAction.RagingStrikes, "raging-strikes", 101, 120_000, 1, 0, Self, BardActionTag.BurstBuff | BardActionTag.BurstCooldown),
+        Ogcd(BardAction.BattleVoice, "battle-voice", 118, 120_000, 1, 0, Self, BardActionTag.BurstBuff | BardActionTag.BurstCooldown),
+        Ogcd(BardAction.RadiantFinale, "radiant-finale", 25785, 110_000, 1, 0, Self, BardActionTag.BurstBuff | BardActionTag.BurstCooldown),
+        Ogcd(BardAction.Barrage, "barrage", 107, 120_000, 1, 0, Self, BardActionTag.BurstCooldown),
+        Ogcd(BardAction.EmpyrealArrow, "empyreal-arrow", 3558, 15_000, 1, 260, Hostile, BardActionTag.Ogcd),
+        Ogcd(BardAction.HeartbreakShot, "heartbreak-shot", 36975, 15_000, 3, 180, Hostile, BardActionTag.Ogcd),
+        Ogcd(BardAction.RainOfDeath, "rain-of-death", 117, 15_000, 3, 100, Hostile, BardActionTag.Ogcd | BardActionTag.Aoe),
+        Ogcd(BardAction.Sidewinder, "sidewinder", 3562, 60_000, 1, 400, Hostile, BardActionTag.Ogcd),
+        Ogcd(BardAction.PitchPerfect, "pitch-perfect", 7404, 1_000, 1, 220, Hostile, BardActionTag.Ogcd),
+        Ogcd(BardAction.WanderersMinuet, "wanderers-minuet", 3559, 120_000, 1, 0, Self, BardActionTag.Song),
+        Ogcd(BardAction.MagesBallad, "mages-ballad", 114, 120_000, 1, 0, Self, BardActionTag.Song),
+        Ogcd(BardAction.ArmysPaeon, "armys-paeon", 116, 120_000, 1, 0, Self, BardActionTag.Song),
+        // 两个"友方"动作按自身声明：第一阶段只对自己用（真机两者都可以指向自己），
+        // 声明成 Friendly 会让宿主去锁队友目标，训练器没有"选中队友"这个事实。
+        Ogcd(BardAction.Troubadour, "troubadour", 7405, 90_000, 1, 0, Self, BardActionTag.Defensive),
+        Ogcd(BardAction.NaturesMinne, "natures-minne", 7408, 90_000, 1, 0, Self, BardActionTag.Defensive),
+        Ogcd(BardAction.WardensPaean, "wardens-paean", 3561, 45_000, 1, 0, Self, BardActionTag.Defensive),
+        Ogcd(BardAction.SecondWind, "second-wind", 7541, 60_000, 1, 0, Self, BardActionTag.Defensive),
+        Ogcd(BardAction.ArmsLength, "arms-length", 7548, 60_000, 1, 0, Self, BardActionTag.Defensive),
+    ];
+
+    /// <summary>
+    /// 起手 plan 里的爆发药。**只给 plan 解析，不进策略决策空间**（<see cref="BardAction"/> 里没有它）：
+    /// `CanonicalId = 0` 表示物品 id 由宿主按玩家设置解析；没配药时宿主跳过本步，plan 继续。
+    /// </summary>
+    private static readonly ActionCatalogEntry PotionEntry = new(
+        new ActionCatalogKey("potion"),
+        ActionKind.Potion,
+        CanonicalId: 0,
+        ActionTargetCompatibility.Self,
+        RequiresReplacementResolution: false);
+
+    /// <summary>包声明的动作目录条目。起手序列（<see cref="BardAiPlans"/>）按它解析 key → 动作。</summary>
+    public static readonly ActionCatalogEntry[] Entries =
+    [
+        .. Array.ConvertAll(Defs, static def => new ActionCatalogEntry(
+            def.Key, def.Kind, def.CanonicalId, def.Target, RequiresReplacementResolution: false)),
+        PotionEntry,
+    ];
+
+    /// <summary>包声明的动作目录：策略只能从这张表里选，宿主按它采样可用性。</summary>
+    public static readonly ActionCatalog Catalog = new(Entries);
+
+    // 反查表：设置里的禁用清单是**字符串 key**，翻译成本文件里的动作下标。
+    // 声明在 `Defs` 之后：静态字段按文本顺序初始化，放前面会先跑这一句、拿到空表。
+    private static readonly Dictionary<string, BardAction> ByKey = BuildByKey();
+
+    public static ref readonly BardActionDef Of(BardAction action) => ref Defs[(int)action];
+
+    /// <summary>按 catalog key 反查动作；不认识的 key 返回 false（禁用清单里写了错字不炸循环）。</summary>
+    public static bool TryParseKey(string key, out BardAction action) => ByKey.TryGetValue(key, out action);
+
+    /// <summary>按规范动作 id 反查动作；报告与"场景对账"用，不在表里返回 false。</summary>
+    public static bool TryFindByCanonicalId(uint canonicalId, out BardAction action)
+    {
+        for (var index = 0; index < Defs.Length; index++)
+        {
+            if (Defs[index].CanonicalId != canonicalId)
+                continue;
+            action = (BardAction)index;
+            return true;
+        }
+
+        action = default;
+        return false;
+    }
+
+    private static Dictionary<string, BardAction> BuildByKey()
+    {
+        var map = new Dictionary<string, BardAction>(Defs.Length, StringComparer.Ordinal);
+        foreach (ref readonly var def in Defs.AsSpan())
+            map[def.Key.Value] = def.Id;
+        return map;
+    }
+
+    // 两个工厂只省重复的字段，不藏语义：GCD 的复唱由世界按技能速度另算，这里的 2500 只是声明口径。
+    // **lane 标签由工厂补上**：`Select(GcdTag)`/`Select(OgcdTag)` 只按 tag 过滤，调用点漏写一次
+    // 就等于那个动作永远不进候选（歌与爆发开关就这么整类消失过一次）。
+    private static BardActionDef Gcd(BardAction id, string key, uint canonicalId, float potency, BardActionTag tags) =>
+        new(id, new ActionCatalogKey(key), canonicalId, ActionKind.Gcd, Hostile, (float)BardJobFacts.GcdSlotMs, 1, potency,
+            tags | BardActionTag.Gcd);
+
+    private static BardActionDef Ogcd(BardAction id, string key, uint canonicalId, float recastMs, byte charges,
+        float potency, ActionTargetCompatibility target, BardActionTag tags) =>
+        new(id, new ActionCatalogKey(key), canonicalId, ActionKind.Ogcd, target, recastMs, charges, potency,
+            tags | BardActionTag.Ogcd);
+}

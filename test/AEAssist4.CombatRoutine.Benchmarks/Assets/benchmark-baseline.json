@@ -1,0 +1,57 @@
+{
+  "note": "B/frame 基线。只比字节，不比耗时：耗时不可跨机器直接当绝对回归阈值。判定是相对倍数加绝对地板两条腿（--max-regression / --min-absolute），语义与最终取值见 AGENTS.md 的“回归判定”一节。基线用 --update-baseline 从一次真实测量重写。",
+  "profiles": [
+    {
+      "name": "idle",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "frame publisher",
+      "bytesPerFrame": 0
+    },
+    {
+      "name": "full Bard no-decision",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "AoE geometry",
+      "bytesPerFrame": 0
+    },
+    {
+      "name": "dynamic Plan wait/retry",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "priority replacement",
+      "bytesPerFrame": 1131.568
+    },
+    {
+      "name": "event correlation",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "Submitted weave reservation",
+      "bytesPerFrame": 3.16808
+    },
+    {
+      "name": "diagnostics-disabled",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "tracing enabled",
+      "bytesPerFrame": 0.25864
+    },
+    {
+      "name": "action lookup",
+      "bytesPerFrame": 0
+    },
+    {
+      "name": "status lookup",
+      "bytesPerFrame": 0
+    },
+    {
+      "name": "timeline tree advance",
+      "bytesPerFrame": 0
+    }
+  ]
+}

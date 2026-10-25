@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
+    <!-- `ImGuiExTests` 直接断言 ImGuiEx 的纯逻辑面（Card 的标识派生与高度缓存、PageHost 的选中语义）。
+         Core 虽然间接引用它，但显式引用才说明"这个工程的测试目标是谁"。 -->
+    <ProjectReference Include="..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
+    <ProjectReference Include="..\AEAssist4.Simulator\AEAssist4.Simulator.csproj" />
+    <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
+    <!-- M1：通用 episode runner 的行为网（seed 可复现、split 隔离、JSONL 字段）。
+         trainer 是 Exe，但被库工程引用时只取其程序集，不会把入口点带进来。 -->
+    <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <!-- 对象层的断言会碰到 `RowRef<T>`（Dalamud 的接口签名里有它），它是 Lumina 的类型。 -->
+    <Reference Include="Lumina">
+      <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina.Excel">
+      <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <!-- 这里没有 Dalamud.Bindings.ImGui 的引用：热键采样换成 Dalamud 的按键状态之后，
+         本工程没有任何测试源文件直接写 ImGui 类型（以前唯一那个消费者是热键键码域核对）。 -->
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 坏文案那条链的载体：`LocalizationService.LoadExternalResource` 只认程序集的**清单资源**，
+         而 ACR 包的 DLL 是构建产物、测试往不进去。所以这份"故意无效"的 zh-cn 文案挂在测试程序集上，
+         由 `ProductionAcceptanceTests.ABrokenLocalizationResourceDoesNotPinThePackageAlc` 用它
+         冒充"另一个 ACR 包"的翻译表（理由写在那条测试的注释里）。
+         `WithCulture="false"` 不是可选项：文件名里的 `zh-cn` 会被 SDK 当成**附属程序集的文化**，
+         资源会被搬到 satellite 里去（实测主程序集的清单资源是空的，`GetManifestResourceNames()`
+         一个都没有）。关掉文化推断 + 显式写死逻辑资源名，它才真的落在主程序集里，
+         并且以 `LoadExternalResource` 匹配的 `.loc.zh-cn.json` 收尾。 -->
+    <EmbeddedResource Include="Assets\broken.loc.zh-cn.json" WithCulture="false"
+                      LogicalName="AEAssist4.CombatRoutine.Tests.Assets.broken.loc.zh-cn.json" />
+  </ItemGroup>
+</Project>

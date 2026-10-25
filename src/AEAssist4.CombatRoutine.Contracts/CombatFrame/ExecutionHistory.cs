@@ -1,0 +1,89 @@
+﻿using System.Numerics;
+
+namespace AEAssist4.CombatRoutine.Contracts;
+// ─────────────────────────── 执行历史 ───────────────────────────
+
+/// <summary>执行历史条目的状态机状态。</summary>
+public enum ExecutionHistoryState : byte
+{
+    /// <summary>已提交等待确认。</summary>
+    Submitted,
+    /// <summary>已确认发生。</summary>
+    Confirmed,
+    /// <summary>被拒绝。</summary>
+    Rejected,
+    /// <summary>超时（无法确认发生）。</summary>
+    TimedOut,
+    /// <summary>被宿主取消。</summary>
+    Cancelled
+}
+
+/// <summary>历史条目的确认证据来源。</summary>
+public enum ExecutionEvidenceKind : byte
+{
+    /// <summary>宿主接受了请求。</summary>
+    RequestAccepted,
+    /// <summary>观察到动作战果。</summary>
+    ActionEffect,
+    /// <summary>观察到咏唱开始。</summary>
+    Cast,
+    /// <summary>观察到状态变化。</summary>
+    Status,
+    /// <summary>宿主超时判定。</summary>
+    HostTimeout,
+    /// <summary>宿主取消。</summary>
+    HostCancellation
+}
+
+/// <summary>单次执行历史条目。</summary>
+public readonly record struct ExecutionHistoryEntry(
+    // 全局递增序号（用于取最新）。
+    long Sequence,
+    // 提交尝试 id。
+    AttemptId AttemptId,
+    // 关联的优先级请求 id；普通提交为 null。
+    RequestId? RequestId,
+    // 动作声明键。
+    ActionCatalogKey ActionKey,
+    // 实际使用的动作 id。
+    uint ActualId,
+    // 执行者 ObjectId。
+    ulong ActorObjectId,
+    // 目标 ObjectId。
+    ulong? TargetObjectId,
+    // 目标位置（地面/指定位置的动作用；ObjectId 目标为 null）。
+    Vector3? TargetLocationYalms,
+    // 条目生成时刻毫秒。
+    long OccurredAtMs,
+    // 状态机状态。
+    ExecutionHistoryState State,
+    // 确认证据。
+    ExecutionEvidenceKind Evidence);
+
+/// <summary>执行历史（有界保留，空即没有近期记录）。</summary>
+public readonly record struct ExecutionHistory(
+    // 历史条目；仅当前 callback 内有效。
+    ReadOnlyMemory<ExecutionHistoryEntry> Entries,
+    // 最早保留条目的时刻（截断窗口）；0 表示不裁剪。
+    long CutoffMs = 0);
+
+/// <summary>仅从指定证据状态查询近期动作；Submitted 不会被当作 Confirmed。</summary>
+public readonly record struct RecentActionUse(
+    // 最近一条 Submitted 记录；无则为 null。
+    ExecutionHistoryEntry? Submitted,
+    // 最近一条 Confirmed 记录；无则为 null。
+    ExecutionHistoryEntry? Confirmed)
+{
+    /// <summary>在历史中查找某动作 sinceMs 之后最新的提交/确认记录。</summary>
+    public static RecentActionUse Find(ExecutionHistory history, ActionCatalogKey actionKey, long sinceMs)
+    {
+        ExecutionHistoryEntry? submitted = null, confirmed = null;
+        foreach (var entry in history.Entries.Span)
+        {
+            if (entry.ActionKey != actionKey || entry.OccurredAtMs < sinceMs) continue;
+            if (entry.State == ExecutionHistoryState.Submitted && (submitted is null || entry.Sequence > submitted.Value.Sequence)) submitted = entry;
+            if (entry.State == ExecutionHistoryState.Confirmed && (confirmed is null || entry.Sequence > confirmed.Value.Sequence)) confirmed = entry;
+        }
+        return new(submitted, confirmed);
+    }
+}

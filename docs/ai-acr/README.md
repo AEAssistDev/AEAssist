@@ -1,0 +1,60 @@
+> 回答什么问题 / 读者 / 不回答什么：本目录回答 AI 诗人包的现行形态与目标架构；读者是维护 `src/AEAssist.ACR.BardAI/**` 与 `tools/AEAssist4.BardAI.Trainer/**` 的人；不回答行为契约（本包的能力名是 `combat-routine-ai-bard`，契约见 `openspec/specs/combat-routine-ai-bard/spec.md`；其余能力见 `openspec/specs/`）、目录导航（`src/AEAssist.ACR.BardAI/AGENTS.md`）与发布门禁（`docs/combat-routine-release-baseline.md`）。
+
+> 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+
+> 目标态：Learned 已删除（A8b-4）、PlanLayer 已移入 `Experimental`（A8b-3）；本目录按「Model + Beam 单通道 + `BardTuning`」的目标架构写，现状与目标的差异在每份文档里用「现状」标注。
+
+# AI 诗人 ACR 文档索引
+
+`AEAssist.ACR.BardAI` 的现行参考。`RotationId = "ai.bard"`（`BardAiRotationEntry.RotationId`）。十份文档各回答一个问题；同一事实只在一处定义，其余位置给链接。
+
+## 读者与入口
+
+| 你要做的事 | 先读 |
+|---|---|
+| 改一帧决策、加一条判据 | [decision-path.md](decision-path.md) |
+| 查伤害 / DoT / 歌 / 开窗为什么这样算 | [valuation.md](valuation.md) |
+| 调参数、跑训练、判「是不是杠杆」 | [tuning.md](tuning.md) |
+| 改目标模型或接时间轴 | [targets-and-timeline.md](targets-and-timeline.md) |
+| 改死亡 / 复活恢复 | [recovery.md](recovery.md) |
+| 跑等价基线、复现门禁 | [verification.md](verification.md) |
+| 抄一组当前读数 | [readings.md](readings.md) |
+| 决定「这条方向要不要再试」 | [negative-results.md](negative-results.md) |
+| 第一次读这个包 | [overview.md](overview.md) |
+
+## 文档
+
+| 文档 | 一句话职责 | 回答的问题 |
+|---|---|---|
+| [overview.md](overview.md) | 范围、非目标、一帧流程图、名词表 | 这个包做什么、不做啥、一帧里谁先谁后 |
+| [decision-path.md](decision-path.md) | 目标模块、判据归属、不变量 | 一条判据写在哪、为什么在那层 |
+| [valuation.md](valuation.md) | 伤害 / DoT / 歌 / 窗的公式、单位、边界 | 这个数怎么来的、单位是什么 |
+| [tuning.md](tuning.md) | `BardTuning` 字段表、训练命令、门禁、安全参数例外 | 哪些数能训、怎么训、什么算过 |
+| [targets-and-timeline.md](targets-and-timeline.md) | 目标模型、寿命估计、黑名单、时间轴消费 | 策略眼里的目标与环境是什么 |
+| [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
+| [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
+| [readings.md](readings.md) | 当前基线读数（一组） | 现在的分数是多少 |
+| [negative-results.md](negative-results.md) | 已排除方向 ADR | 哪些方向试过、为什么不再试 |
+
+## 单一出处
+
+| 事实 | 唯一定义处 | 其它位置 |
+|---|---|---|
+| 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
+| 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md`、计划文档只给链接 |
+| 团辅权重 θ | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 θ |
+| DoT 倍率比阈值 R | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 R |
+| 开窗死区 D | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 D |
+| 基线读数 | [readings.md](readings.md) | 其它文档只给链接；Negative-results 只抄被否决方向的对照读数 |
+
+已停用的 388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）不是现行事实：生产基因组是 `BardTuning`（10 维），388 布局只剩解码用途，`weights.json` 已删除。决策见 `docs/archive/plans/2026-10-25-bard-ai-refactor-and-learning.md` §0.1 与 §3.4，历史读数在 [negative-results.md](negative-results.md)。
+
+## 事实形式
+
+本目录只接受三种事实，其余一律删掉或改写成这三种之一：
+
+1. **代码事实**：`BardSequenceSearch.GcdBranches = 6`（`BardSequenceSearch.cs:62`）。
+2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；现值见 [readings.md](readings.md)。
+3. **测试断言**：`BardSafetyPolicy.MustRefresh` 在军神 + 双 DoT 只剩安全冗余时为真（`IronJawsMustRefreshOnlyAtWindowEndOrDuringThePaeon`，测试仍走 `BardSequenceSearch.IronJawsMustRefresh` 的一行转发）。
+
+会随 A8/B 改动的代码只写符号名，不写行号；行号的有效期与重钉清单见各文档顶部的锚定横幅。不写无出处的判断、不写演化史（演化史在 `docs/archive/plans/`）、不把同一读数抄两处。

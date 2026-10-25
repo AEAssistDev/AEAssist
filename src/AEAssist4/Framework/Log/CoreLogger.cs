@@ -1,0 +1,140 @@
+using Dalamud.Plugin.Services;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
+
+namespace AEAssist4.Framework.Log;
+
+// 日志级别（Debug 模式最低 Debug，Release 模式最低 Information）。
+public enum LogLevel
+{
+    Debug,
+    Info,
+    Warning,
+    Error
+}
+
+// Core 独立日志门面：Serilog 文件日志 + 可选 Dalamud IPluginLog 双写。
+//
+// 三个 sink 字段是 volatile 的：它们在 `App.Initialize` 里由框架线程写一次，而**读发生在任意
+// 线程上**——WebSocket 接收循环、`Process.OutputDataReceived` 的回调线程、命名管道 IPC 的 RPC
+// 线程都在记日志。volatile 保证那些线程看得见已经装好的 sink，而不是一个陈旧的 null（那会让
+// 日志静默消失，且只在多线程负载下偶发）。
+public static class CoreLogger
+{
+    // 编译期默认级别：Debug 构建收 Debug 及以上，Release 收 Information 及以上。
+    private const LogEventLevel DefaultMinimumLevel =
+#if DEBUG
+        LogEventLevel.Debug;
+#else
+        LogEventLevel.Information;
+#endif
+
+    private static volatile Logger? _logger;
+    private static volatile LoggingLevelSwitch? _levelSwitch;
+    private static volatile IPluginLog? _dalamudLog;
+
+    /// <summary>
+    /// 当前是否收 Debug。热路径上必须先用它挡在字符串插值之前——Serilog 自己也会按级别过滤，
+    /// 但那是**在消息已经拼好之后**，Release 构建里等于白分配一个字符串。
+    /// </summary>
+    public static bool IsDebugEnabled => _levelSwitch is { } levelSwitch && levelSwitch.MinimumLevel <= LogEventLevel.Debug;
+
+    /// <summary>
+    /// 设置 Dalamud 插件日志 sink。设置后，所有 CoreLogger 输出也会写入 Dalamud 日志（在 PluginLog UI 与控制台可见）。
+    /// </summary>
+    public static void SetDalamudLog(IPluginLog pluginLog)
+    {
+        _dalamudLog = pluginLog;
+    }
+
+    /// <summary>
+    /// 当前最低级别。`Initialize` 之前返回编译期默认。
+    /// **别拿 <see cref="IsDebugEnabled"/> 当替代品**：它只有两档，会把 Warning/Error 说成 Info。
+    /// </summary>
+    public static LogLevel MinimumLevel => _levelSwitch is { } levelSwitch
+        ? FromEventLevel(levelSwitch.MinimumLevel)
+        : DefaultMinimumLevel == LogEventLevel.Debug ? LogLevel.Debug : LogLevel.Info;
+
+    /// <summary>运行期改最低级别。Release 构建里想临时看到 Debug 细节时用它（不用重编 Debug 包）。在 <see cref="Initialize"/> 之前调用是空操作。</summary>
+    public static void SetMinimumLevel(LogLevel level)
+    {
+        if (_levelSwitch is { } levelSwitch)
+            levelSwitch.MinimumLevel = ToEventLevel(level);
+    }
+
+    /// <summary>把最低级别恢复到编译期默认（Debug 构建 Debug / Release 构建 Information）。</summary>
+    public static void ResetMinimumLevel() => SetMinimumLevel(
+        DefaultMinimumLevel == LogEventLevel.Debug ? LogLevel.Debug : LogLevel.Info);
+
+    private static LogEventLevel ToEventLevel(LogLevel level) => level switch
+    {
+        LogLevel.Debug => LogEventLevel.Debug,
+        LogLevel.Info => LogEventLevel.Information,
+        LogLevel.Warning => LogEventLevel.Warning,
+        _ => LogEventLevel.Error
+    };
+
+    // 反向映射。Serilog 的级别档比 `LogLevel` 细（多了 Verbose / Fatal），所以两头都要收敛：
+    // 比 Debug 更细的一律当 Debug，比 Error 更粗的一律当 Error。
+    private static LogLevel FromEventLevel(LogEventLevel level)
+    {
+        if (level <= LogEventLevel.Debug)
+            return LogLevel.Debug;
+        if (level == LogEventLevel.Information)
+            return LogLevel.Info;
+        if (level == LogEventLevel.Warning)
+            return LogLevel.Warning;
+        return LogLevel.Error;
+    }
+
+    public static void Initialize(string logDir)
+    {
+        _levelSwitch = new LoggingLevelSwitch { MinimumLevel = DefaultMinimumLevel };
+
+        _logger = new LoggerConfiguration()
+            .MinimumLevel.ControlledBy(_levelSwitch)
+            .WriteTo.Async(a => a.File(
+                Path.Combine(logDir, "Log-.log"),
+                rollingInterval: RollingInterval.Hour,
+                fileSizeLimitBytes: 10 * 1024 * 1024,
+                retainedFileCountLimit: 30,
+                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} | {Level:u3} | {Message:lj}{NewLine}{Exception}"
+            ))
+            .WriteTo.File(
+                Path.Combine(logDir, "Error-.log"),
+                restrictedToMinimumLevel: LogEventLevel.Error,
+                rollingInterval: RollingInterval.Hour,
+                fileSizeLimitBytes: 10 * 1024 * 1024,
+                retainedFileCountLimit: 30,
+                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} | {Level:u3} | {Message:lj}{NewLine}{Exception}"
+            )
+            .CreateLogger();
+    }
+
+    public static void Debug(string message)
+    {
+        _logger?.Debug(message);
+        _dalamudLog?.Debug(message);
+    }
+
+    public static void Info(string message)
+    {
+        _logger?.Information(message);
+        _dalamudLog?.Information(message);
+    }
+
+    public static void Warning(string message)
+    {
+        _logger?.Warning(message);
+        _dalamudLog?.Warning(message);
+    }
+
+    public static void Error(string message)
+    {
+        _logger?.Error(message);
+        _dalamudLog?.Error(message);
+    }
+
+    public static void Shutdown() => (_logger as IDisposable)?.Dispose();
+}

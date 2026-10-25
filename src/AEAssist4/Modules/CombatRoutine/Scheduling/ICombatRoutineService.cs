@@ -1,0 +1,30 @@
+using AEAssist4.CombatRoutine.Contracts;
+using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
+
+namespace AEAssist4.CombatRoutine;
+
+// CombatRoutine 调度服务的公开 API（宿主侧）。
+public interface ICombatRoutineService
+{
+    bool IsEnabled { get; set; }
+    bool IsPaused { get; set; }
+    bool IsStopped { get; set; }
+    CombatRoutineSnapshot Snapshot { get; }
+    ContractExecutionResult RequestSprint(string source = "ui-sprint");
+    /// <summary>调用命名命令。<paramref name="invokerKey"/> 是触发它的把手名（热键 key 等），只用于诊断来源。</summary>
+    bool InvokeNamedCommand(string name, string? invokerKey = null);
+    PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey) => new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
+    /// <summary>当前场景下属于当前 ACR 的候选时间轴显示名（按名排序）。UI 用它渲染下拉；空表示这个场景没有可用时间轴。</summary>
+    IReadOnlyList<string> TimelineCandidates => [];
+    /// <summary>当前生效的时间轴显示名；null 表示这个场景没有可用时间轴。</summary>
+    string? ActiveTimelineName => null;
+    /// <summary>临时指定本会话使用哪一份候选（null 或空串 = 回到自动挑第一份）。不落盘，换 rotation 或重载即失效。</summary>
+    void SelectTimeline(string? candidateName) { }
+}
+
+// 调度服务反向调用的宿主接口（设置当前 rotation）。
+internal interface ICombatRoutineHost
+{
+    /// <summary>设置当前生效的 rotation（可为 null 表示清空）。</summary>
+    void SetCurrentRotation(LoadedRotation? rotation);
+}

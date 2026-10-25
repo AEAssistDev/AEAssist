@@ -1,0 +1,56 @@
+<Project>
+
+  <PropertyGroup>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <!-- XIVLauncherCN 的 dev DLL 目录：仓库里所有 HintPath 的唯一来源。
+         托管 runner 上要换路径只需覆盖这一个属性（CI 仍用自建 runner，见 gate.yml）。 -->
+    <DalamudDevPath>$(AppData)\XIVLauncherCN\addon\Hooks\dev</DalamudDevPath>
+  </PropertyGroup>
+
+  <!--
+    S21（2026-10-18）：把已经清到 0 的那一族警告提成**错误**，否则它们会一条一条长回来，
+    而"构建有 39 条警告"这件事没有任何东西会拦。
+
+    ## 为什么不直接开 TreatWarningsAsErrors
+
+    那条一开，任何一次 SDK 升级、任何一个新分析器、任何一次 FFXIVClientStructs 的弃用成员变动
+    都会**立刻编译失败**，而这些失败与本仓的判断无关。CS0618（弃用成员）尤其如此：
+    src/AEAssist4/Framework/MemApi/MemApiJobGauge.cs 那一族（MNKGauge.BeastChakra、
+    ASTGauge.DrawnCards、SMNGauge.Attunement）就是跟随 Dalamud 升级逐批出现的，
+    它们"该不该跟着换"需要人判，不适合当硬闸。
+
+    所以提的是**判据明确、修法唯一**的五条：
+
+    * xUnit1051（只在测试工程）：接受 CancellationToken 的调用没传
+      TestContext.Current.CancellationToken。修法唯一（传令牌），不传就没有取消能力
+      ——测试卡住时只能等超时。
+    * xUnit1031（只在测试工程）：测试方法里阻塞等 Task（.Wait、.Result、
+      .GetAwaiter().GetResult()）。修法唯一（改成 async + await），而且它掩盖的正是本仓
+      最贵的一类缺陷：ACR 热重载在框架线程上同步等待，于是死锁。
+    * xUnit2013（只在测试工程）：用 Assert.Equal(N, collection.Count) 判个数。
+      修法唯一（Assert.Single、Assert.Empty），失败消息也更好读。
+    * xUnit2029（只在测试工程）：用 Assert.Empty(x.Where(...)) 判"不包含"。
+      修法唯一（Assert.DoesNotContain），同上。
+    * CS0105（全仓）：重复的 using。删方法不删 using 的典型残留，没有任何语义，零风险。
+
+    前面四条只在测试工程里提：它们是 xUnit 分析器的规则，非测试工程里根本不会触发，
+    写进全仓只会让那几行读起来像"这里还有别的意思"。
+
+    ## 加新 code 之前
+
+    先确认三件事，缺一件就别加：①这一族真的清到 0 了（dotnet build -t:Rebuild 是唯一判据，
+    增量构建会报 0）；②它的修法**唯一**，有第二种合理写法的 code 不适合当错误；③它的出现
+    **不依赖第三方库版本**，依赖的那些跟着升级走，硬闸只会逼人加 NoWarn。
+  -->
+  <PropertyGroup>
+    <WarningsAsErrors>$(WarningsAsErrors);CS0105</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- 测试工程：MSBuildProjectName 以 .Tests 结尾同时命中 AEAssist4.CombatRoutine.Tests
+       与 AEAssist4.Analyzers.Tests；比按目录判更稳（不依赖路径分隔符）。 -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <WarningsAsErrors>$(WarningsAsErrors);xUnit1051;xUnit1031;xUnit2013;xUnit2029</WarningsAsErrors>
+  </PropertyGroup>
+
+</Project>

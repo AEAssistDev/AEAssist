@@ -1,0 +1,56 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.CombatRoutine;
+
+// 包侧回调面的可复用视图：调度器持有的唯一 ICombatFrame 实现。
+//
+// 为什么要这个类：IRotationCallbackHost 的全部回调形参都是 ICombatFrame，而调度器手里握着的是
+// 具体的 CombatFrame 结构体。把结构体往接口形参上一传就要按值装箱一整个帧（八百多字节），
+// 而 resolver 每帧要问几十次——64 个 resolver 就是每帧 53 KB，直接违反"稳态 0 B/update"。
+//
+// 所以调度器每帧就地改写这同一个实例，回调共用它，装箱次数从"每个回调一次"变成 0。
+//
+// 复用实例对正确代码没有可观察差别：契约本来就规定作者只能在当前 callback 内读帧、不许保留引用。
+// 越界留下的引用会读到新一帧的数据，而持有一个装箱帧则会读到旧数据——两种都是错的，
+// 都不是可以依赖的行为，所以这里不为了迁就它而每帧多分配一次。
+internal sealed class FrameView : ICombatFrame
+{
+    public CombatFrameHeader Header { get; private set; }
+    public PlayerSnapshot Player { get; private set; }
+    public CurrentTargetSnapshot CurrentTarget { get; private set; }
+    public ReadOnlyMemory<PartyMemberSnapshot> Party { get; private set; }
+    public ReadOnlyMemory<EntitySnapshot> Entities { get; private set; }
+    public ReadOnlyMemory<StatusSnapshot> Statuses { get; private set; }
+    public JobGaugePayload? JobGauge { get; private set; }
+    public ReadOnlyMemory<ActionStateSnapshot> ActionStates { get; private set; }
+    public EncounterSnapshot Encounter { get; private set; }
+    public ExecutionWindow ExecutionWindow { get; private set; }
+    public CombatEventBatch Events { get; private set; }
+    public ExecutionHistory ExecutionHistory { get; private set; }
+    public PriorityRequestHistory PriorityRequestHistory { get; private set; }
+    public TargetMemorySnapshot TargetMemory { get; private set; }
+    public ActionStateIndex ActionIndex { get; private set; }
+    public StatusIndex StatusIndex { get; private set; }
+
+    /// <summary>把这个帧变成当前帧。逐字段抄一遍——加了新字段忘了抄会编译不过（属性没有 setter 之外的去处）。
+    /// 借用集合（Party/Entities/Statuses/ActionStates/Events）指向宿主轮换缓冲，有效期与帧本身一样，只在当前 callback 内有效。</summary>
+    public void Update(in CombatFrame frame)
+    {
+        Header = frame.Header;
+        Player = frame.Player;
+        CurrentTarget = frame.CurrentTarget;
+        Party = frame.Party;
+        Entities = frame.Entities;
+        Statuses = frame.Statuses;
+        JobGauge = frame.JobGauge;
+        ActionStates = frame.ActionStates;
+        Encounter = frame.Encounter;
+        ExecutionWindow = frame.ExecutionWindow;
+        Events = frame.Events;
+        ExecutionHistory = frame.ExecutionHistory;
+        PriorityRequestHistory = frame.PriorityRequestHistory;
+        TargetMemory = frame.TargetMemory;
+        ActionIndex = frame.ActionIndex;
+        StatusIndex = frame.StatusIndex;
+    }
+}

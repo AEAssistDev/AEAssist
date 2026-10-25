@@ -1,0 +1,34 @@
+{
+  "id": "m1s",
+  "schemaVersion": 2,
+  "title": "CN FFLogs encounter 101 (Vamp Fatale, zone 73) bard top-20 reference; no common downtime window",
+  "encounter": 101,
+  "zone": 73,
+  "schedule": {
+    "lengthMs": 515900,
+    "segments": [],
+    "dotBlacklist": [],
+    "targets": [],
+    "burstWindows": []
+  },
+  "evidence": [
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/reference-101/reference-sequences.jsonl",
+      "claim": "20 top-aDPS bard parses (ranks 1-20, v2 events). Only 4 gaps >= 4 s between consecutive GCDs exist in total, each in a different parse (ranks 4, 13, 14, 18 at 65.9-70.0 s, 308.0-312.7 s, 327.1-331.2 s, 66.2-71.5 s), so no gap is shared by 70% of parses: no downtime window is claimed. Total length = median kill duration 515936 ms rounded down to 515900 ms."
+    },
+    {
+      "kind": "code",
+      "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
+      "claim": "Window rule: keep only gaps >= 4 s that almost every parse shares; declare a window only when the latest last-GCD-before and the earliest first-GCD-after across parses leave an interval with no GCD inside."
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "untargetable-vs-invulnerable",
+      "question": "Does Vamp Fatale leave the arena (untargetable) or stay targetable but invulnerable during its phase transitions?",
+      "currentDefault": "No window is claimed because no common cast gap exists; every phase transition is modelled as fully targetable.",
+      "probe": "A report that exposes damage events (global site) showing whether attacks landed during the transitions."
+    }
+  ]
+}
