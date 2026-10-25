@@ -3,13 +3,29 @@ using Xunit;
 
 namespace AEAssist4.BardAI.Fidelity;
 
-/// <summary>
-/// B0.5 的门：`Codegen --verify` 在**空输入**上必须打 `nothing to verify` 并退出 0；
-/// 一旦有输入而生成器还没落地（B5），必须退出 2——不静默绿。
-/// </summary>
+/// <summary>B5 的 Codegen 门：空输入绿；有输入但生成物缺失/被改 → 1；生成后 → 0。</summary>
 public sealed class CodegenVerifyTests
 {
-    /// <summary>空目录（或没有三份输入）→ 0。</summary>
+    private const string MinimalFacts = """
+        {
+          "schema": "brd-facts-v1",
+          "version": 1,
+          "gameVersion": "7.5",
+          "factsHash": "test",
+          "actions": [],
+          "statuses": [],
+          "gauge": {
+            "songDurationMs": 45000,
+            "songCycleMs": 120000,
+            "dotTickMs": 3000,
+            "dotDurationMs": 45000,
+            "soulVoiceMax": 100,
+            "repertoireMax": { "magesBallad": 0, "armysPaeon": 4, "wanderersMinuet": 3 },
+            "songProcPerTick": 0.8
+          }
+        }
+        """;
+
     [Fact]
     public void AnEmptyInputDirectoryVerifiesGreen()
     {
@@ -24,15 +40,36 @@ public sealed class CodegenVerifyTests
         }
     }
 
-    /// <summary>有 `facts.json` 但生成器未实现 → 2（不许假绿）。</summary>
     [Fact]
-    public void AnyInputIsNotGreenUntilB5()
+    public void AMissingGeneratedFileIsNotGreen()
     {
         var directory = NewTempDirectory();
         try
         {
-            File.WriteAllText(Path.Combine(directory, "facts.json"), "{}");
-            Assert.Equal(2, Program.Main(["--verify", $"--in={directory}"]));
+            File.WriteAllText(Path.Combine(directory, "facts.json"), MinimalFacts);
+            Assert.Equal(1, Program.Main([
+                "--verify", $"--in={directory}",
+                $"--out={Path.Combine(directory, "Facts.g.cs")}"]));
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public void AGeneratedFileThatWasHandEditedIsRejected()
+    {
+        var directory = NewTempDirectory();
+        try
+        {
+            var input = Path.Combine(directory, "facts.json");
+            var output = Path.Combine(directory, "Facts.g.cs");
+            File.WriteAllText(input, MinimalFacts);
+            Assert.Equal(0, Program.Main(["--generate", $"--in={input}", $"--out={output}"]));
+            Assert.Equal(0, Program.Main(["--verify", $"--in={input}", $"--out={output}"]));
+            File.AppendAllText(output, "\n// hand edit\n");
+            Assert.Equal(1, Program.Main(["--verify", $"--in={input}", $"--out={output}"]));
         }
         finally
         {

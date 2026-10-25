@@ -16,6 +16,7 @@
        和发布包一样不引入第二个程序集，包里那份 `BardJobFacts` 的类型身份也不受影响。 -->
   <ItemGroup>
     <Compile Include="..\..\src\AEAssist.ACR.Shared\BardJobFacts.cs" Link="Shared\BardJobFacts.cs" />
+    <Compile Include="..\..\src\AEAssist.ACR.Shared\Generated\Facts.g.cs" Link="Shared\Generated\Facts.g.cs" />
   </ItemGroup>
 
   <!-- 只为实现 IGameObject/ICharacter/IBattleChara 一族接口（对象层），不读 Dalamud 的任何实现：

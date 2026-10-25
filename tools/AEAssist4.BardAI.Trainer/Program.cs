@@ -27,6 +27,9 @@ internal static class Program
     internal static int Main(string[] args)
     {
         var mode = args.Length > 0 ? args[0] : "help";
+        // B5：构建期导出只读动作表，不建世界、不读 profile，先于 CLI/训练器初始化接走。
+        if (string.Equals(mode, "facts-export", StringComparison.Ordinal))
+            return FactsExportCommand.Run(args[1..]);
         if (args.Length == 0 || mode is "help" or "--help" or "-h")
             return Help();
 

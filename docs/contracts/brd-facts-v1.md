@@ -1,6 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答「动作 / 状态 / 量谱事实」的**机读形状**——`facts.json` 的字段、每个字段的出处与证据等级、`factsHash` 的规范 JSON 与 SHA-256 规则，以及它与现有 `BardJobFacts` / `SimulatedActionSpec` 的差异；读者是写 B5 数据管道、生成器与重放工程的人。不回答价格（见 [brd-prices-v1.md](brd-prices-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答机制裁决的执行顺序（见 [mechanics.md](mechanics.md) 与 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）。
 
-> 状态：**B0.5 桩，B5 落地**。`schema = "brd-facts-v1"`、`version = 1`；`Facts.g.cs` 与真实 `facts.json` 都还没有产物。字段名以本文件为准。
+> 状态：**B5 已落地（生成 + 对账，不换表）**。`schema = "brd-facts-v1"`、`version = 1`；`facts.json` 由 `facts-export` 生成，`Facts.g.cs` 由 Codegen 生成；`SimulatedActionSpecs.BardDefaults` 仍是手写源，整表替换留给 X3。字段名以本文件为准。
 
 # 产物与输入根（B5）
 
@@ -351,3 +351,19 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 
 解析结果按 `(report, fight, target, status, startMs)` 排序；直方图键升序；报告不含墙钟、不含绝对路径
 （`corpus` 是命令行原样值，语料内的路径不写进报告）。同一语料两跑逐字节相同。
+
+## B5 生成物与流程（不换表）
+
+`facts-export [--out=artifacts/codegen/facts.json]` 从 `SimulatedActionSpecs.BardDefaults` 只读导出；
+`--verify` 与已有 JSON 逐字节比对。Codegen：
+
+```
+dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs
+dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs
+```
+
+`Facts.g.cs` 生成 `namespace AEAssist.ACR.Shared` 的 `GeneratedFacts`：11 个 const（与 `BardJobFacts`
+同名同值）、`FactsHash`、`Actions[]` / `Statuses[]` / `Gauge`（中性 record，不引用世界）。生成文件头写
+来源 schema/version 与 `factsHash`；`--verify` 不一致退出 1，没有输入退出 0。
+
+**X3 边界**：B5 只生成与对账，`SimulatedActionSpecs.BardDefaults` 仍是世界手写源；动作表替换不在本轮。

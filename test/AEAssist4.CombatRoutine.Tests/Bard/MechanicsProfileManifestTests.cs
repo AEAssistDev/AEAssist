@@ -18,8 +18,11 @@ public class MechanicsProfileManifestTests
         var manifest = MechanicsProfileManifest.Load(ProfilePath);
 
         Assert.Equal("brd-research-7x-l100", manifest.Id);
-        Assert.Equal(2, manifest.SchemaVersion);
+        Assert.Equal(3, manifest.SchemaVersion);
         Assert.Equal(MechanicsProfileManifest.CurrentSchemaVersion, manifest.SchemaVersion);
+        Assert.Equal(MechanicsProfileManifest.CurrentFactsHash, manifest.FactsHash);
+        Assert.Equal(40, manifest.FactActions);
+        Assert.Equal(15, manifest.FactStatuses);
         Assert.False(manifest.Deployable);
         Assert.Equal(6, manifest.Unresolved.Count);
         Assert.Equal(4, manifest.Evidence.Count(item => item.Kind == "owner"));
@@ -235,9 +238,30 @@ public class MechanicsProfileManifestTests
     public void ASchemaVersionMismatchIsRejected()
     {
         var exception = Assert.Throws<ProfileNotCalibratedException>(
-            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: Unresolved("still-open"), schemaVersion: 3)));
+            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: Unresolved("still-open"), schemaVersion: 4)));
 
         Assert.Contains("schemaVersion", exception.Message);
+    }
+
+    [Fact]
+    public void AMissingFactsSectionIsRejected()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(evidence: Evidence(), unresolved: Unresolved("still-open"), includeFacts: false)));
+
+        Assert.Contains("facts", exception.Message);
+    }
+
+    [Fact]
+    public void AFactsHashMismatchIsRejected()
+    {
+        var exception = Assert.Throws<ProfileNotCalibratedException>(
+            () => MechanicsProfileManifest.Parse(Json(
+                evidence: Evidence(),
+                unresolved: Unresolved("still-open"),
+                factsHash: new string('a', 64))));
+
+        Assert.Contains("factsHash", exception.Message);
     }
 
     [Fact]
@@ -334,16 +358,21 @@ public class MechanicsProfileManifestTests
         string evidence,
         string unresolved,
         bool deployable = false,
-        int schemaVersion = 2,
+        int schemaVersion = 3,
         string? tableHash = null,
+        string? factsHash = null,
+        bool includeFacts = true,
         string extra = "")
     {
         var hash = tableHash ?? new string('0', 64);
+        var facts = includeFacts
+            ? $$""", "facts": {"factsHash": "{{factsHash ?? MechanicsProfileManifest.CurrentFactsHash}}", "actions": 40, "statuses": 15}"""
+            : string.Empty;
         return $$"""
             {
               "id": "inline-test",
               "schemaVersion": {{schemaVersion}},
-              "tableHash": "{{hash}}",
+              "tableHash": "{{hash}}"{{facts}},
               "deployable": {{(deployable ? "true" : "false")}}{{extra}},
               "evidence": {{evidence}},
               "unresolved": {{unresolved}}

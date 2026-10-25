@@ -618,6 +618,22 @@ public static class SimulatedActionSpecs
         return true;
     }
 
+    /// <summary>动作 id 反向查 catalog key；表外 id 返回 false。B5 facts 导出的只读查询。</summary>
+    public static bool TryGetBardActionKey(uint actionId, out string key)
+    {
+        foreach (var pair in BardActionIdsByKey)
+        {
+            if (pair.Value == actionId)
+            {
+                key = pair.Key;
+                return true;
+            }
+        }
+
+        key = string.Empty;
+        return false;
+    }
+
     /// <summary>这张表里有几个 key（供"有没有漏配"这类核对用，不必让调用方去数常量）。</summary>
     public static int BardActionKeyCount => BardActionIdsByKey.Count;
 }

@@ -5,11 +5,13 @@ B6 的重放工程：把日志动作重放进模拟世界、逐事件对账，�
 ## 目录
 
 - 直属 `DataBoundaryTests.cs`：两条边界断言——`AEAssist4.BardAI.Data` 的程序集引用 ⊆ BCL 白名单；csproj 源码无 ProjectReference、`Compile Include` 只指向自己目录。另断言入口类型公开。
-- 直属 `CodegenVerifyTests.cs`：`Codegen --verify` 的空输入 → 0、有输入（生成器未落地）→ 2。
+- 直属 `CodegenVerifyTests.cs`：`Codegen --verify` 的空输入 → 0、生成物缺失/手改 → 1。
+- 直属 `FactsReconciliationTests.cs`：`GeneratedFacts` 与 `SimulatedActionSpecs.BardDefaults` 全字段对账、`BardJobFacts` 常量相等。
+- 直属 `FactsDotClockTests.cs`：日志事实的 DoT 全局时钟证据。
 
 ## 直属类型
 
-`DataBoundaryTests`、`CodegenVerifyTests`。
+`DataBoundaryTests`、`CodegenVerifyTests`、`FactsReconciliationTests`、`FactsDotClockTests`。
 
 ## 引用
 

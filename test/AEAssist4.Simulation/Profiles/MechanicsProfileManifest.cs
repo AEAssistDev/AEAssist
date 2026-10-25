@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using AEAssist.ACR.Shared;
 
 namespace AEAssist4.Simulation;
 
@@ -19,7 +20,10 @@ namespace AEAssist4.Simulation;
 public sealed class MechanicsProfileManifest
 {
     /// <summary>本代码认识的 schema 版本；不匹配直接拒绝，不做兼容猜测。</summary>
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
+
+    /// <summary>当前生成事实的哈希（测试与 profile 可读的单一出口，避免双程序集类型歧义）。</summary>
+    public const string CurrentFactsHash = GeneratedFacts.FactsHash;
 
     private static readonly HashSet<string> EvidenceKinds = new(StringComparer.Ordinal)
     {
@@ -37,6 +41,9 @@ public sealed class MechanicsProfileManifest
         string id,
         int schemaVersion,
         string tableHash,
+        string factsHash,
+        int factActions,
+        int factStatuses,
         bool deployable,
         IReadOnlyList<MechanicsEvidence> evidence,
         IReadOnlyList<MechanicsUnresolved> unresolved)
@@ -44,6 +51,9 @@ public sealed class MechanicsProfileManifest
         Id = id;
         SchemaVersion = schemaVersion;
         TableHash = tableHash;
+        FactsHash = factsHash;
+        FactActions = factActions;
+        FactStatuses = factStatuses;
         Deployable = deployable;
         Evidence = evidence;
         Unresolved = unresolved;
@@ -57,6 +67,15 @@ public sealed class MechanicsProfileManifest
 
     /// <summary>技能表的规范哈希（小写十六进制）。</summary>
     public string TableHash { get; }
+
+    /// <summary>B5 facts 段引用的 `GeneratedFacts.FactsHash`。</summary>
+    public string FactsHash { get; }
+
+    /// <summary>facts 段声明的动作数（仅供报告/诊断）。</summary>
+    public int FactActions { get; }
+
+    /// <summary>facts 段声明的状态数（仅供报告/诊断）。</summary>
+    public int FactStatuses { get; }
 
     /// <summary>是否可以按生产口径部署。研究 profile 一律 false。</summary>
     public bool Deployable { get; }
@@ -122,6 +141,19 @@ public sealed class MechanicsProfileManifest
             if (tableHash.Length != 64 || !tableHash.All(Uri.IsHexDigit))
                 throw new ProfileNotCalibratedException($"Mechanics profile {origin} has a malformed tableHash (expected 64 hex characters).");
 
+            var facts = RequiredProperty(root, "facts", origin);
+            if (facts.ValueKind != JsonValueKind.Object)
+                throw new ProfileNotCalibratedException($"Mechanics profile {origin} field 'facts' must be an object.");
+            var factsHash = RequiredString(facts, "factsHash", origin).ToLowerInvariant();
+            if (!string.Equals(factsHash, GeneratedFacts.FactsHash, StringComparison.Ordinal))
+            {
+                throw new ProfileNotCalibratedException(
+                    $"Mechanics profile {origin} factsHash {factsHash} does not match GeneratedFacts.FactsHash {GeneratedFacts.FactsHash}.");
+            }
+
+            var factActions = RequiredInt(facts, "actions", origin);
+            var factStatuses = RequiredInt(facts, "statuses", origin);
+
             var deployable = RequiredBool(root, "deployable", origin);
             var evidence = ParseEvidence(root, origin);
             var unresolved = ParseUnresolved(root, origin);
@@ -149,7 +181,8 @@ public sealed class MechanicsProfileManifest
                     $"Mechanics profile {origin} is not deployable but names no unresolved mechanic; say why it cannot be deployed.");
             }
 
-            return new MechanicsProfileManifest(id, schemaVersion, tableHash, deployable, evidence, unresolved);
+            return new MechanicsProfileManifest(
+                id, schemaVersion, tableHash, factsHash, factActions, factStatuses, deployable, evidence, unresolved);
         }
     }
 

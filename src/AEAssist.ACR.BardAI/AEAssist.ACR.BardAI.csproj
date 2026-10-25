@@ -51,6 +51,7 @@
     <Compile Include="..\AEAssist.ACR.Shared\BardOpeners.cs" Link="Shared\BardOpeners.cs" />
     <!-- 职业事实的唯一源（W9）：包与模拟世界都改读它。 -->
     <Compile Include="..\AEAssist.ACR.Shared\BardJobFacts.cs" Link="Shared\BardJobFacts.cs" />
+    <Compile Include="..\AEAssist.ACR.Shared\Generated\Facts.g.cs" Link="Shared\Generated\Facts.g.cs" />
   </ItemGroup>
 
 </Project>

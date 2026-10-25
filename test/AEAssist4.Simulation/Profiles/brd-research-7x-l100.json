@@ -1,8 +1,13 @@
 {
   "id": "brd-research-7x-l100",
   "title": "Bard 7.x level-100 research profile (non-deployable)",
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "tableHash": "123d0cab24789575870e44083316f2835b10bab7eb36108706eeb056ef16ae0c",
+  "facts": {
+    "factsHash": "71b971d403b7f598da35e7c6a4b33bf81dacfa4d66e80daa70b1d17a9c1811b9",
+    "actions": 40,
+    "statuses": 15
+  },
   "deployable": false,
   "evidence": [
     {

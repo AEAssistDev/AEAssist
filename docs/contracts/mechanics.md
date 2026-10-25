@@ -1,6 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答机制 profile 的**机读形状**——`schemaVersion`、`tableHash` 算法、证据等级（`probe` / `code` / `external` / `owner` / `log`）与部署门；读者是改 profile、补证据、接研究口径的人。不回答世界怎么跑（见 [combat-simulation-dynamics](../../openspec/specs/combat-simulation-dynamics/spec.md) 与 `test/AEAssist4.Simulation/`）、不回答职业事实表（见 [brd-facts-v1.md](brd-facts-v1.md)）、不回答读数（见 [ai-acr/readings.md](../ai-acr/readings.md)）。
 
-> 版本：**v2 已实装**。`MechanicsProfileManifest.CurrentSchemaVersion = 2`、`EvidenceKinds` 含 `probe|code|external|owner|log`；`owner` / `log` 的校验（claim 前缀、`n ≥ 10`、部署门）在 `Load`/`Parse` 里。`owner` 只替代 `probe` 的证明力，**不能替代 B6 的保真度**（日志动作重放逐事件对账）。
+> 版本：**v3 已实装**。`MechanicsProfileManifest.CurrentSchemaVersion = 3`，profile 必带 `facts` 段（`factsHash` 必须等于 `GeneratedFacts.FactsHash`）；`EvidenceKinds` 含 `probe|code|external|owner|log`；`owner` / `log` 的校验（claim 前缀、`n ≥ 10`、部署门）在 `Load`/`Parse` 里。`owner` 只替代 `probe` 的证明力，**不能替代 B6 的保真度**（日志动作重放逐事件对账）。
 
 # 机制 profile 契约（mechanics v2）
 
@@ -27,8 +27,9 @@
 |---|---|---|
 | `id` | string | 非空、稳定；报告的 `profileId` 用它 |
 | `title` | string | 可选，仅人读；出现时必须是字符串，内容不参与校验 |
-| `schemaVersion` | int | 必须等于 `MechanicsProfileManifest.CurrentSchemaVersion`（当前 2） |
+| `schemaVersion` | int | 必须等于 `MechanicsProfileManifest.CurrentSchemaVersion`（当前 3） |
 | `tableHash` | string | 64 位十六进制，`MechanicsProfileHash.Compute` 的输出 |
+| `facts` | object | 必填；`factsHash` 必须等于 `GeneratedFacts.FactsHash`，另报 `actions` / `statuses` 计数 |
 | `deployable` | bool | `true` 时 `unresolved` 必须为空 |
 | `evidence[]` | object[] | 至少一条；每条 `kind` ∈ `probe|code|external|owner|log`，`reference`、`claim` 非空 |
 | `unresolved[]` | object[] | `deployable=false` 时至少一条；每条 `id` 唯一，`question`/`currentDefault`/`probe` 非空 |
@@ -55,7 +56,7 @@ deployable = (unresolved 为空) ∧ ( ≥1 probe ∨ (≥1 owner ∧ ≥1 log) 
 
 `owner` 可以替代 `probe` 的证明力，但**必须配至少一条 `log`**；`log` 的 `n < 10` 不能当证据。校验已实装；**B7 才使用**（B1a 只加证据，不翻 `deployable`）。`owner` 不能替代 B6 的保真度。
 
-`owner` / `log` 的校验在 `MechanicsProfileManifest.Parse`：`EvidenceKinds` 加这两个值、`CurrentSchemaVersion = 2`，并校验 claim 前缀与 `log` 的样本数。现有研究 profile 已迁到 `schemaVersion: 2`。
+`owner` / `log` 的校验在 `MechanicsProfileManifest.Parse`：`EvidenceKinds` 加这两个值、`CurrentSchemaVersion = 3`，并校验 claim 前缀、`log` 的样本数与 `facts.factsHash == GeneratedFacts.FactsHash`。现有研究 profile 已迁到 `schemaVersion: 3`。
 
 ## 校验（`Load`/`Parse` 必抛，不返回半份清单）
 

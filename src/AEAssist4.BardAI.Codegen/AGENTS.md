@@ -4,11 +4,12 @@
 
 ## 目录
 
-- 直属 `Program.cs`：入口 `--verify [--in=<dir>]` / `--help`。输入发现与两态退出码都在这里。
+- 直属 `Program.cs`：入口 `--generate` / `--verify` / `--help`。
+- 直属 `FactsCodegen.cs`：`Facts.g.cs` 模板、JSON DTO 与逐字节校验。
 
 ## 直属类型
 
-`Program`（`public static`，入口 `Main`）。
+`Program`、`FactsCodegen`；JSON DTO：`FactsFile`、`FactsAction`、`FactsStatus`、`FactsCondition`、`FactsAppliedStatus`、`FactsGaugeEffect`、`FactsGauge`、`FactsRepertoireMax`。
 
 ## 引用边界
 
@@ -17,15 +18,12 @@
 ## 命令与退出码
 
 ```powershell
-dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify
-dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen
+dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs
+dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs
 ```
 
-- `--verify` 默认 `--in=artifacts/codegen`（相对当前工作目录，CI 在仓库根跑）。扫描顶层 `facts.json` / `prices.json` / `thresholds-*.json`。
-- 目录不存在或没有输入 → 打 `nothing to verify`，退出 **0**（B0.5 的门）。
-- 有输入但生成器还没落地（B5 之前）→ 打原因到 stderr，退出 **2**；**不许假绿**。
-- 未知开关 / 重复 `--in` / 空 `--in` → 2。
-- `--help` → 0。
+- 默认输入 `artifacts/codegen/facts.json`、默认输出 `src/AEAssist.ACR.Shared/Generated/Facts.g.cs`。
+- 输入不存在 → `nothing to verify`，0；生成物缺失/手改 → 1；未知/重复开关 → 2。
 
 ## B5 的输入根
 
@@ -37,17 +35,17 @@ dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=ar
 | facts | `artifacts/codegen/facts.json` |
 | prices | `artifacts/codegen/prices.json` |
 
-CI 现在的 `Codegen verify` 是**空输入 smoke**（`artifacts/codegen` 在 CI 里不存在）。B5 之后必须显式传 `--in=`（或给 Codegen 加多根参数）同时覆盖 `config/` 与 `artifacts/codegen/`；**不许让它永远空转而不留说明**。
+CI 现在的 `Codegen verify` 先跑 `facts-export` 再带 `--in` / `--out` 校验提交的 `Facts.g.cs`。
 
 ## 验证
 
 ```powershell
 dotnet build src/AEAssist4.BardAI.Codegen
-dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify
+dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs
 dotnet test test/AEAssist4.BardAI.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~CodegenVerifyTests"
 ```
 
 ## 不做什么
 
-- 不生成任何 `*.g.cs`、不定义生成物落点；B5 再定（三份契约：`docs/contracts/brd-facts-v1.md`、`brd-prices-v1.md`、`brd-thresholds-v1.md`）。
-- 不读世界、不读 `artifacts/` 里的大序列 / 事件：输入只有那三份 JSON。
+- 不换表：`SimulatedActionSpecs.BardDefaults` 仍是手写源；整表替换是 X3。
+- 不读世界、不读 `artifacts/` 里的大序列 / 事件：输入只有 JSON。

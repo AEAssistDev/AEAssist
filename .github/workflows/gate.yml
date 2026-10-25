@@ -93,14 +93,14 @@ jobs:
         shell: powershell
         run: dotnet build AEAssist4.sln -c Release
 
-      # B0.5：构建期生成器在空输入上必须可跑。训练器/生成器落点与 -c 无关（csproj 的 OutputPath
-      # 是 Output/Tools/BardAI.Codegen/），所以直接用 Build 的产物，不写死 Debug。
-      # 默认 --in=artifacts/codegen 在 CI 里不存在 = 空输入 = 退出 0；有输入而生成器还没落地
-      # （B5 之前）退出 2——不许假绿。B5 之后这里的真实输入根是 config/thresholds-*.json +
-      # artifacts/codegen/{facts,prices}.json，必须显式传 --in=（或多根参数）覆盖，不许永远空转。
+      # B5：先从世界动作表导出 facts.json（只读，不建世界），再逐字节校验提交的 Facts.g.cs。
+      # 生成器落点与 -c 无关（csproj 的 OutputPath 是 Output/Tools/BardAI.Codegen/）。
+      - name: Facts export
+        shell: powershell
+        run: dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
       - name: Codegen verify
         shell: powershell
-        run: dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify
+        run: dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs
 
       # A7：KPI 门（**只读阶段**）。比较 selection 里与门槛同名的副本（当前只有 lindwurm），
       # 逐行打印 PASS / BELOW-MEAN / REGRESSION / SKIP / MISSING 与汇总行；合成场景打 no-reference。
