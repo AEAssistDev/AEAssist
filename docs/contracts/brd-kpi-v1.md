@@ -212,7 +212,7 @@
 - **`formulaHash`**：`sha256(formulaVersion + 每个指标的 "\n" + id + "|" + direction + "|" + unit)`（direction 取枚举名 `Higher`/`Lower`/`Report`，按报告顺序）的小写十六进制。它证明的是**行集一致**（同 id / direction / unit 三元组），**不证明算术同源**——算术同源由"两侧都调同一个 `BardKpiCalculator`"保证。同一批 parse 之间出现两个哈希 = 装配 bug，命令当场抛。
 - **证据（readings）只在内存里**：`BardReferenceKpiFacts.Readings` 逐条记录证据等级（哪个缓存、命中率、采信的诗人 actor、burstLag、DoT 覆盖 / 跳数 / 快照回落、不可选中窗），**不写进 JSON**；其中身份三项与 `droppedCasts` 同时打进控制台行 / stderr，A3 的"每个数可追到哪一场"靠 `report`+`f`+`cache`+`hitRate`+`bard` 这一行。
 - 退出码：任何集 `measured = 0` → 2；`--require-full` 且 `missing > 0` → 1；否则 0。
-- **base 集（`reference`，lindwurm）7/20**：13 条没有任何 `v2/**` 缓存（旧 v1 序列），其余 7 条（rank 1–6 与 18）都跑通了（rank 18 的诗人 actor 取自 `actors.json` 的 241）。命令如实报 `parses=20 measured=7 missing=13` 并逐条列原因，不把这 13 条算成 20。
+- **base 集（`reference`，lindwurm）20/20**：20 条序列都有 v2 缓存（rank 1 在 `v2-www/`，其余 19 条在 `v2/`），身份校验命中率都是 1；rank 18 的诗人 actor 取自 `actors.json` 的 241（`meta.bardActorId=9` 没有 cast）。命令报 `set=reference parses=20 measured=20 missing=0`、`skipped[]` 为空，`--require-full` 的退出码 0。
 
 
 # 未测与近似（必须显式写出）

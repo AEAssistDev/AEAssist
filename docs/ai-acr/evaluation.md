@@ -140,7 +140,7 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 | `aoe-choice`、`resource-waste` | **已能测**（线上侧） | 参考侧掩码：v2 没有目标数 / 量谱字段（`data1..4`）还没解码，cast 时刻的灵魂之声与诗心读不到 |
 | `muse-gcds`、`control-blocked-gcds` | **不能测** | 前者缺 Army's Muse 状态（日志里有 1932，世界侧读不到）；后者要反事实通道 |
 
-`eval kpi` 的读数落在 [readings.md](readings.md) 的 KPI 基线一节，参考侧落在同一篇的「KPI 参考侧基线（A5）」一节（三个集：`reference-101` / `reference-102` 各 20/20，`reference` 7/20）。**相对门槛还没有**：A6 用 FFLogs 同副本前 20 的均值 `R` 判「不劣于均值」，在此之前这些数只做审计，不许写进验收结论。
+`eval kpi` 的读数落在 [readings.md](readings.md) 的 KPI 基线一节，参考侧落在同一篇的「KPI 参考侧基线（A5）」一节（三个集都是 20/20）。**相对门槛还没有**：A6 用 FFLogs 同副本前 20 的均值 `R` 判「不劣于均值」，在此之前这些数只做审计，不许写进验收结论。
 空转类指标会跳过**本场被控制关掉 / 禁用的动作**（`BlockedActions`）：玩家按不出来的技能不算「本来可以按却没按」，否则 `banned` / `burst-locked` 这类场景会把控制记成操作失误。
 
 **相对门槛按动作比，不只按指标**：`idle-free` 的指标级读数在真副本上被「本场不该按的技能」占住（单体 parse 里的死亡箭雨满层等待），所以 `eval kpi-reference` 的汇总 JSON 带 `perAction`（逐指标 × 逐动作的 n / 均值 / 范围）。A6 判空转时用动作级的 `R`；`first-use-offset` / `dot-clip-per-min` 也按动作读。

@@ -208,30 +208,32 @@ JSON 与逐场明细是本地证据（`artifacts/` gitignored），下表取同�
 旧字段仍在 `EpisodeResult.Summary` 里原样输出，**不改写、不重算**；KPI 表的数字是 A4 之后的口径。
 `eval kpi` 目前不设门（A7 才加 `--fail-on-regression`）。
 
-# KPI 参考侧基线（A5，2026-10-25 本机）
+# KPI 参考侧基线（A5，2026-10-26 本机）
 
 ```powershell
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi-reference `
-  --json=artifacts/reports/kpi/reference-summary.json
+  --sets=reference,reference-101,reference-102 --require-full `
+  --json=artifacts/reports/kpi/reference-all-20.json
 ```
 
 口径：FFLogs v2 事件 + 100 ms 重放帧，调**同一个** `BardKpiCalculator`（`formulaVersion = brd-kpi-v1`，
-`formulaHash = f77bfe78…402fa`，与线上侧逐字相同）。三个集各 20 条序列：
-`reference-101` **20/20**、`reference-102` **20/20**、`reference`（lindwurm 老集）**7/20**
-（rank 18 的诗人 actor 取自 `actors.json` 的 241，不是 meta 里那个 0 cast 的 9）。
+`formulaHash = f77bfe78…402fa`，与线上侧逐字相同）。三个集各 20 条序列，全部 **20/20**、`skipped[]` 为空，
+`--require-full` 的退出码是 0。rank 18 的诗人 actor 取自 `actors.json` 的 241，不是 meta 里那个 0 cast 的 9。
 逐份 JSON 落在 `artifacts/fflogs/<set>/kpi-<code>-f<fight>.json`，汇总在 `artifacts/reports/kpi/`（都是 gitignored 本地证据）。
+同一份输入重复运行逐位相同：`--sets=reference` 两次落盘 `reference-20-a.json` / `reference-20-b.json`，
+`Get-FileHash` 的 SHA256 都是 `7152603D…E12478`。
 
-| 指标 | `reference` n=7 均值 [范围] | `reference-101` n=20 | `reference-102` n=20 |
+| 指标 | `reference` n=20 均值 [范围] | `reference-101` n=20 | `reference-102` n=20 |
 |---|---:|---:|---:|
-| `burst-window-actions` | 1.571 [0..3] | 2.15 [0..10] | 5.05 [1..12] |
-| `own-buff-align-share` | 0.7803 [0.7803..0.7803] | 0.7449 [0.5912..0.7724] | 0.7313 [0.6168..0.7724] |
-| `idle-free` | 27.18 [25.99..28.24] | 32.10 [26.98..38.24] | 23.97 [20.04..35.68] |
-| `idle-aligned` | 1.788 [1.664..1.980] | 1.950 [1.806..2.138] | 3.351 [2.867..3.766] |
-| `empyreal-drift` | 1.429 [1..2] | 0.45 [0..2] | 3.05 [2..5] |
-| `first-use-offset` | 2.143 [1..4] | 2.7 [2..4] | 2.2 [1..4] |
-| `dot-uptime` | 0.9866 [0.9733..0.9964] | 0.9623 [0.8802..0.9847] | 0.9625 [0.8974..0.9904] |
-| `dot-clip-per-min` | 20.23 [16.94..23.53] | 20.89 [11.51..26.80] | 16.65 [9.47..25.50] |
-| `dot-snapshot-net` | 624.8 [470.6..765.1] | 610.7 [418.8..799.4] | 241.7 [55.7..443.8] |
+| `burst-window-actions` | 1.6 [0..6] | 2.15 [0..10] | 5.05 [1..12] |
+| `own-buff-align-share` | 0.7709 [0.5906..0.7803] | 0.7449 [0.5912..0.7724] | 0.7313 [0.6168..0.7724] |
+| `idle-free` | 27.25 [25.99..28.25] | 32.10 [26.98..38.24] | 23.97 [20.04..35.68] |
+| `idle-aligned` | 1.797 [1.664..1.989] | 1.950 [1.806..2.138] | 3.351 [2.867..3.766] |
+| `empyreal-drift` | 1.15 [0..2] | 0.45 [0..2] | 3.05 [2..5] |
+| `first-use-offset` | 2.5 [1..4] | 2.7 [2..4] | 2.2 [1..4] |
+| `dot-uptime` | 0.9880 [0.9694..0.9966] | 0.9623 [0.8802..0.9847] | 0.9625 [0.8974..0.9904] |
+| `dot-clip-per-min` | 20.88 [15.18..25.66] | 20.89 [11.51..26.80] | 16.65 [9.47..25.50] |
+| `dot-snapshot-net` | 653.7 [389.8..805.1] | 610.7 [418.8..799.4] | 241.7 [55.7..443.8] |
 
 其余 10 条：`abc-uptime`、`burst-overlap-gcds`、`party-align-share`、`aoe-choice`、`resource-waste`、
 `wasted-burst-ms`、`control-violations`、`refulgent-proc-waste` 是**掩码**（`untested` + 固定原因，见
@@ -242,7 +244,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi-referen
 0–6 s、以及战斗中 `removedebuff` 把两条 DoT 一起清掉（debuff 清除机制）后 8–10 s 才补。分子分母都扣
 "没有任何 boss 可选中"的并集（`reference-101` 每份 45.6–56.3 s；`reference-102` 是 **3 段共 79.5–80.0 s**），
 **不是**扣被迫空转——后者在 101 是 0（那段时间诗人在打 adds），把机制算成漏挂。`reference` 的被迫空转
-是 12.4 s（那里诗人确实没打），所以它的 `dot-uptime` 与以前一样。
+是 12.3–12.5 s（每份都量到，那里诗人确实没打），分子分母同样扣掉这一段。
 
 `dot-snapshot-net` 现在两侧都 measured：倍率取自 DoT 跳伤事件的 `multiplier`（同段恒定，与世界的
 `BardDamageModel.CurrentMultiplier` 同类量），不再是 1.0 占位。
@@ -268,14 +270,11 @@ n/均值/范围），按动作比。这不是可以修正的错：top parse 在�
 还在打"的施法（101 平均每份约 40 次，绝大多数是碎心箭）——这些发**一律照打**（不丢），但层数不补，
 所以读数仍偏高。世界侧 `free` 场景两者都是 0.087。
 
-## `reference` 只剩 7/20 这件事
+## `reference` 的 20 条缓存
 
-13 条（rank 7–17、19、20）的 `ReportId` 在 `artifacts/fflogs/v2/**` 里不存在（它们是旧 v1 序列，只有 `cast` 列表）。
-rank 18（`7wbB8qYNGMHTkWjx|30`）能跑：那份缓存有两个诗人，`meta.bardActorId=9` 一条 cast 都没有，
-`actors.json` 的 241 才是这条 parse（277 条 cast），身份校验 100 %。
-命令如实报 `set=reference parses=20 measured=7 missing=13` 并逐条列原因。**处置**：要么按 rank 逐条重新下载 v2
-（`fflogs-v2-fetch`，20 条都下齐再谈 `n=20`），要么按 A6 的 `n ≥ 10` 规则让它不出线——**不许**把 13 条按 20 条报，
-也不许为了凑 n 放宽身份校验。`reference-101` / `reference-102` 已经是 20/20，可以直接进 A6。
+rank 1 的缓存在 `v2-www/`，其余 19 条在 `v2/`；20 条的身份校验命中率都是 1。
+rank 18（`7wbB8qYNGMHTkWjx|30`）那份缓存的 `meta.bardActorId=9` 一条 cast 都没有，
+定位器按身份校验从 `actors.json` 的 Bard 里取命中率最高的 241。
 
 # 重放说明
 
