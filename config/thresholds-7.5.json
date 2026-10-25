@@ -85,8 +85,8 @@
           "max": null,
           "ci95Low": null,
           "ci95High": null,
-          "status": "masked",
-          "reason": "the reference side cannot carry this metric's inputs; it is masked in brd-kpi-reference-summary (see docs/contracts/brd-kpi-v1.md)"
+          "status": "untested",
+          "reason": "not measurable on either side; see the untested table in docs/contracts/brd-kpi-v1.md"
         },
         {
           "id": "abc-uptime",
@@ -281,8 +281,8 @@
           "max": null,
           "ci95Low": null,
           "ci95High": null,
-          "status": "masked",
-          "reason": "the reference side cannot carry this metric's inputs; it is masked in brd-kpi-reference-summary (see docs/contracts/brd-kpi-v1.md)"
+          "status": "untested",
+          "reason": "not measurable on either side; see the untested table in docs/contracts/brd-kpi-v1.md"
         }
       ],
       "perAction": [
@@ -676,8 +676,8 @@
           "max": null,
           "ci95Low": null,
           "ci95High": null,
-          "status": "masked",
-          "reason": "the reference side cannot carry this metric's inputs; it is masked in brd-kpi-reference-summary (see docs/contracts/brd-kpi-v1.md)"
+          "status": "untested",
+          "reason": "not measurable on either side; see the untested table in docs/contracts/brd-kpi-v1.md"
         },
         {
           "id": "abc-uptime",
@@ -872,8 +872,8 @@
           "max": null,
           "ci95Low": null,
           "ci95High": null,
-          "status": "masked",
-          "reason": "the reference side cannot carry this metric's inputs; it is masked in brd-kpi-reference-summary (see docs/contracts/brd-kpi-v1.md)"
+          "status": "untested",
+          "reason": "not measurable on either side; see the untested table in docs/contracts/brd-kpi-v1.md"
         }
       ],
       "perAction": [
@@ -1267,8 +1267,8 @@
           "max": null,
           "ci95Low": null,
           "ci95High": null,
-          "status": "masked",
-          "reason": "the reference side cannot carry this metric's inputs; it is masked in brd-kpi-reference-summary (see docs/contracts/brd-kpi-v1.md)"
+          "status": "untested",
+          "reason": "not measurable on either side; see the untested table in docs/contracts/brd-kpi-v1.md"
         },
         {
           "id": "abc-uptime",
@@ -1463,8 +1463,8 @@
           "max": null,
           "ci95Low": null,
           "ci95High": null,
-          "status": "masked",
-          "reason": "the reference side cannot carry this metric's inputs; it is masked in brd-kpi-reference-summary (see docs/contracts/brd-kpi-v1.md)"
+          "status": "untested",
+          "reason": "not measurable on either side; see the untested table in docs/contracts/brd-kpi-v1.md"
         }
       ],
       "perAction": [

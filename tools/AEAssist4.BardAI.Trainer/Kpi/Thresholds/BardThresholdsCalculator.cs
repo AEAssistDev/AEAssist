@@ -206,11 +206,13 @@ internal static class BardThresholdsCalculator
             };
         }
 
-        // 掩码 / 不适用：measured = 0 才有意义（有样本时门槛照出）。
+        // 掩码 / 两侧都未测 / 不适用：measured = 0 才有意义（有样本时门槛照出）。
         if (metric.N == 0)
         {
             if (metric.Untested > 0)
             {
+                // 「两侧都未测」不是参考侧掩码：世界侧也没有这条的观测面（muse-gcds / control-blocked-gcds）。
+                var bothSidesUntested = BardThresholdsJudge.IsBothSidesUntested(metric.Id);
                 return new BardThresholdsMetric
                 {
                     Id = metric.Id,
@@ -218,8 +220,8 @@ internal static class BardThresholdsCalculator
                     Unit = metric.Unit,
                     Judge = judge,
                     N = 0,
-                    Status = BardThresholds.MaskedStatus,
-                    Reason = BardThresholds.MaskedReason,
+                    Status = bothSidesUntested ? BardThresholds.UntestedStatus : BardThresholds.MaskedStatus,
+                    Reason = bothSidesUntested ? BardThresholds.UntestedReason : BardThresholds.MaskedReason,
                 };
             }
 

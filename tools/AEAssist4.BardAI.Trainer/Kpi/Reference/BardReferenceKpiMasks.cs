@@ -25,9 +25,12 @@ internal static class BardReferenceKpiMasks
     public const string AbcUptime =
         "the log does not carry the game's effective GCD recast; inferring it from the player's own GCD intervals makes abc self-referential (a steady 3.4 s cadence reads 1.0). Reconstructing it needs the skill-speed / haste model (C stage)";
 
-    /// <summary>`burst-overlap-gcds`：参考侧的窗是完整 20 s buff 段，能装 8 发；契约 expected=7 且 8 发变体未测。</summary>
+    /// <summary>
+    /// `burst-overlap-gcds`：参考侧的实测 buff 段是 13.5–18.6 s（不是固定 20 s），最长能装 8 发；
+    /// 契约 expected=7 且 8 发变体未测。
+    /// </summary>
     public const string BurstOverlapGcds =
-        "the reference window is the full 20 s buff span and holds up to 8 GCDs at 2.49 s, while the contract's expected=7 (the 8-GCD variant is untested) and the world's 17.5 s effective window make a cross-side comparison a definition gap, not a reading (B-stage window faithfulness owns this)";
+        "the reference buff span measures 13.5-18.6 s in these parses (not a fixed 20 s) and holds up to 8 GCDs at 2.49 s, while the contract's expected=7 (the 8-GCD variant is untested) and the world's 17.5 s effective window make a cross-side comparison a definition gap, not a reading (B-stage window faithfulness owns this)";
 
     /// <summary>`wasted-burst-ms`：世界记的是合成免疫窗，v2 只有 targetability。</summary>
     public const string WastedBurstMs =

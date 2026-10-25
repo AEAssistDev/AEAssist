@@ -142,6 +142,7 @@ internal static class ThresholdsCommand
         var measured = 0;
         var insufficient = 0;
         var masked = 0;
+        var untested = 0;
         var notApplicable = 0;
         var reportOnly = 0;
         for (var index = 0; index < fight.Metrics.Count; index++)
@@ -151,6 +152,7 @@ internal static class ThresholdsCommand
                 case BardThresholds.MeasuredStatus: measured++; break;
                 case BardThresholds.InsufficientSamplesStatus: insufficient++; break;
                 case BardThresholds.MaskedStatus: masked++; break;
+                case BardThresholds.UntestedStatus: untested++; break;
                 case BardThresholds.NotApplicableStatus: notApplicable++; break;
                 default: reportOnly++; break;
             }
@@ -160,7 +162,8 @@ internal static class ThresholdsCommand
             CultureInfo.InvariantCulture,
             $"fight={fight.Fight} set={fight.Set} samples={fight.Samples} status={fight.Status} "
             + $"metrics-measured={measured} insufficient-samples={insufficient} masked={masked} "
-            + $"not-applicable={notApplicable} report-only={reportOnly} perAction={fight.PerAction.Count}"));
+            + $"untested={untested} not-applicable={notApplicable} report-only={reportOnly} "
+            + $"perAction={fight.PerAction.Count}"));
     }
 
     /// <summary>
@@ -513,21 +516,10 @@ internal static class ThresholdsCommand
     private static string Format(double? value) =>
         value is { } number ? number.ToString("0.######", CultureInfo.InvariantCulture) : "n/a";
 
-    // 相对路径按仓库根解析（与 `TrainingWorld` / `ReferenceKpiCommand` 同一条规则）。
-    private static string Resolve(string path) => Path.IsPathRooted(path)
-        ? Path.GetFullPath(path)
-        : Path.GetFullPath(Path.Combine(RepositoryRoot.Find(), path));
+    // 路径规则只有一份：`RepositoryPath`（相对路径按仓库根解析、显示只给仓库内相对路径）。
+    private static string Resolve(string path) => RepositoryPath.Resolve(path);
 
-    private static string Resolve(string? path, string fallback) =>
-        Resolve(string.IsNullOrWhiteSpace(path) ? fallback : path);
+    private static string Resolve(string? path, string fallback) => RepositoryPath.Resolve(path, fallback);
 
-    // 打给人看的路径：能表示成仓库内相对路径就用它（不把绝对路径写进产物 / 日志）。
-    private static string Display(string path)
-    {
-        var root = RepositoryRoot.Find();
-        var relative = Path.GetRelativePath(root, path);
-        if (!relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative))
-            return relative.Replace('\\', '/');
-        return Path.GetFileName(path);
-    }
+    private static string Display(string path) => RepositoryPath.Display(path);
 }

@@ -178,7 +178,7 @@
 | 指标 | 原因 |
 |---|---|
 | `abc-uptime` | `the log does not carry the game's effective GCD recast; inferring it from the player's own GCD intervals makes abc self-referential (a steady 3.4 s cadence reads 1.0). Reconstructing it needs the skill-speed / haste model (C stage)` |
-| `burst-overlap-gcds` | `the reference window is the full 20 s buff span and holds up to 8 GCDs at 2.49 s, while the contract's expected=7 (the 8-GCD variant is untested) and the world's 17.5 s effective window make a cross-side comparison a definition gap, not a reading (B-stage window faithfulness owns this)` |
+| `burst-overlap-gcds` | `the reference buff span measures 13.5-18.6 s in these parses (not a fixed 20 s) and holds up to 8 GCDs at 2.49 s, while the contract's expected=7 (the 8-GCD variant is untested) and the world's 17.5 s effective window make a cross-side comparison a definition gap, not a reading (B-stage window faithfulness owns this)` |
 | `party-align-share` | `the world's party-support window is a synthetic phase (BardRolloutRules.PartyBuffPhase); v2 logs carry real party buffs, so the two are not the same quantity (C3 owns this)` |
 | `aoe-choice` | `HostileCount is not in the v2 event stream; target counting is C1/C2 work` |
 | `resource-waste` | `the gauge fields (data1..4 of the gaugeupdate stream) are not decoded yet, so Soul Voice and Repertoire at cast time are unavailable (B2 owns the decode)` |
@@ -202,7 +202,7 @@
 - `dot-uptime` 的分子是两条 DoT 在**任意 boss** 身上的并集覆盖，分子与分母都扣**不可选中**的并集（boss 不在时 DoT 也不可能跳）；**不能用被迫空转当排除集**——"boss 撤退、诗人在打 adds" 的那几十秒会被算成漏挂。adds 身上的 DoT 不算覆盖，多目标场次读数偏低。剩余缺口是真实损失：起手前 2 s、boss 回来后重新上 DoT 的 0–6 s、以及战斗中 `removedebuff` 把两条 DoT 一起清掉（debuff 清除机制）后 8–10 s 才补。
 - `dot-clip-per-min` 的"刷新"判据是帧上剩余抬升（同 [原则 3](#原则-3dot)）；参考侧的剩余只跟主目标，所以它是"主目标上的裁剪"。**末段的刷新也算**（DoT 段不夹到战斗结束，见上节）。
 - `dot-snapshot-net` 的倍率来自跳伤事件的 `multiplier`（同段恒定），所以它和世界侧是同类量；`drop` 的判定同 [原则 3](#原则-3dot)。
-- `burst-window-actions` 的窗边界已按 cast 的时钟平移（见上节 `burstLag`）；`burst-overlap-gcds` 在参考侧仍被掩码：20 s 的完整 buff 段在 2.49 s GCD 下能装 8 发，契约的 `expected=7` 与世界的 17.5 s 有效窗让"跨侧比"变成定义差而不是读数。
+- `burst-window-actions` 的窗边界已按 cast 的时钟平移（见上节 `burstLag`）；`burst-overlap-gcds` 在参考侧仍被掩码：实测 buff 段 13.5–18.6 s（不是固定 20 s），在 2.49 s GCD 下最长能装 8 发，契约的 `expected=7` 与世界的 17.5 s 有效窗让"跨侧比"变成定义差而不是读数。
 - `abc-uptime` 在参考侧被掩码：用玩家自己的 GCD 间隔反推"有效复唱"是**自指**（稳定 3.4 s 一发的节奏也会读成 1.0，实测 46/46 落在 0.9794–1.0049、17 份 > 1）。控制台行仍打印这个值（诊断用），但它不进 `metrics` 的 measured。
 
 ## 产物

@@ -106,7 +106,7 @@ A1─A2─A3─A4─A5─A6─A7
 - **产物**：训练器侧值类型 + **每个 GCD 决策帧（含无提交）的采样**；提交点只是其中一个子集。纯增量，不改决策。
 - **采样面**：`BardState`（灵魂之声 / 诗心 / 尾声 / 两条 DoT 剩余与快照 / 三件 buff 剩余 / 队友窗相位）+ `BardActionView`（`Ready` / `CooldownRemainingMs` / `Charges`），**每个被跟踪动作全量采**，不只采被选中的那个。
 - **门**：同 seed 两次采样逐位相同；每个 GCD 周期至少有一条 `Ready` 采样；`bard-baseline.ps1 -Diff -Against b5` 18 组 trace + `eval-selection` 全一致。
-- **风险**：热路径分配。约束：预分配环形缓冲、值类型、不建集合。只采提交点在「可用但没打」的帧上是盲的，测不出空转（见 [evaluation.md](../ai-acr/evaluation.md)「现状」）。
+- **风险**：热路径分配。约束：预分配**线性**缓冲（满了停止并置 `truncated`，不回绕、不覆盖第 0 帧）、值类型、不建集合。只采提交点在「可用但没打」的帧上是盲的，测不出空转（见 [evaluation.md](../ai-acr/evaluation.md)「现状」）。
 
 ## A3 `eval kpi` 子命令
 
@@ -115,17 +115,17 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## A4 三个口径修正（**会改 KPI 读数；不改决策**）
 
-1. 分母改 `ActiveMs`（扣停手），军神 / Muse 段再扣；
+1. 分母扣停手：`dot-clip-per-min` 用 `ActiveMs`；`abc-uptime` / 空转用逐帧 `activeDt ÷ 世界有效复唱`。**军神 / Muse 段不整段扣**——有效复唱已经吸收加速，整段扣会把歌段内的 GCD 从分子漏掉（2026-10-26 按 [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) 原则 1/2 的注修正；原「再扣」与契约冲突）；
 2. 对齐类改威力加权；
 3. 空转取世界的充能状态，不用静态复唱反算。
 
 - **门**：新旧口径各采一份清单、逐项写差异原因；`eval kpi --tag a1` 建 **KPI 基线**；`bard-baseline.ps1 -Diff -Against b5` 只用来证明决策未变（18 组 trace + `eval-selection`）。
 - **处置**：旧读数保留原样、只标「旧口径」，不重算不改写。
-- **前置**：A5 必须先定义参考侧的等价输入；如果参考侧拿不到世界的充能状态，第 3 条先不做，空转项在报告里写「未测」。
+- **前置**：A5 必须先定义参考侧的等价输入；如果参考侧拿不到世界的充能状态，第 3 条先不做，空转项在报告里写「未测」。（2026-10-26 实际：A5 用重放近似拿到充能与复唱，`idle-free` / `idle-aligned` 按 `measured` + `approximate` 落盘；碎心箭 / 死亡箭雨因诗心加速不可跨侧比，见 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) 的「不可比动作」。）
 
 ## A5 参考侧同一公式（v2 事件 + 重放，不是只读 sequences）
 
-- **产物**：从 `artifacts/fflogs/v2/**` 的 v2 事件 + `reference-sequences.jsonl` 重建参考侧 `KpiInput`（动作、buff 起止、目标可选中），落 `artifacts/fflogs/reference*/kpi-<fight>.json`。
+- **产物**：从 `artifacts/fflogs/v2/**` 的 v2 事件 + `reference-sequences.jsonl` 重建参考侧 `KpiInput`（动作、buff 起止、目标可选中），落 `artifacts/fflogs/<set>/kpi-<reportCode>-f<fightId>.json`。
 - **不能只读 `reference-sequences.jsonl`**：它只有 `t/id/kind` 动作行，没有 buff / 量谱 / DoT 事件；对齐类指标拿不到输入。
 - **必须与线上共用一个 `BardKpiCalculator`**，输入是同一 `KpiInput` 形状；参考侧的充能 / 复唱由重放近似，报告里标注近似，不用线上值顶替。
 - **门**：同一参考集跑两次一致；三个 20 份参考集（`reference` / `reference-101` / `reference-102`）都给出 `n=20` 的均值与范围；两侧函数版本哈希一致。
@@ -133,7 +133,7 @@ A1─A2─A3─A4─A5─A6─A7
 ## A6 相对门槛落盘
 
 - **产物**：`artifacts/reports/kpi/thresholds-<version>.json`（一份文件含三个副本，每副本每指标的 `R`、样本数、公式版本、日期）；**镜像一份到 `config/thresholds-<version>.json` 进 git**，供 CI。
-- **规则**：`n ≥ 10` 才出线；空转类 `our ≤ R`，对齐类 `our ≥ R`；单侧；合成场景不适用。
+- **规则**：`n ≥ 10` 才出线；按 `direction` 单侧判——`lower` 要 `our ≤ R`、`higher` 要 `our ≥ R`（空转类只是 `lower` 的一类；`burst-window-actions` 也是 `lower`）；合成场景不适用。
 - **门**：同一批 20 份 parse 重跑两次逐位一致；换一批 parse 时用 bootstrap CI 报告差异，不用 0.3 % 当硬门。
 
 ## A7 KPI 门进 CI
@@ -141,7 +141,7 @@ A1─A2─A3─A4─A5─A6─A7
 - **产物**：`eval kpi --fail-on-regression` + CI 一步；先只读两周，再转判红。
 - **数据**：CI 只读 `config/thresholds-<version>.json`（进 git）；大序列 / 事件留在 gitignored 的 `artifacts/`，不依赖它们。
 - **时序**：B6 通过前只读并标注「世界未过保真度」，不判红；B6 之后的版本才转判红。
-- **门**：连续两次全绿且无假红；判红项只含硬项（违规、DoT 断档、相对门槛）；两条既有调度红测试不在本门内。
+- **门**：连续两次全绿且无假红；判红项只含硬项（违规、DoT 断档、相对门槛）；判红用 `R` 的 95 % CI 界，点比更差但落在界内只报 `BELOW-MEAN`；两条既有调度红测试不在本门内。
 
 ---
 

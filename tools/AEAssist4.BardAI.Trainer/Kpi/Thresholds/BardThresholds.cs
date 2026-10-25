@@ -30,6 +30,9 @@ internal sealed class BardThresholds
     /// <summary>掩码：参考侧拿不到这个指标的输入（汇总里 measured = 0 且 untested &gt; 0）。</summary>
     public const string MaskedStatus = "masked";
 
+    /// <summary>两侧都未测：世界与参考侧都没有这条的观测面（不是参考侧掩码，也不是样本问题）。</summary>
+    public const string UntestedStatus = "untested";
+
     /// <summary>不适用：这一集没有可判实例（汇总里 measured = 0 且 notApplicable &gt; 0）。</summary>
     public const string NotApplicableStatus = "not-applicable";
 
@@ -40,6 +43,10 @@ internal sealed class BardThresholds
     public const string MaskedReason =
         "the reference side cannot carry this metric's inputs; it is masked in brd-kpi-reference-summary "
         + "(see docs/contracts/brd-kpi-v1.md)";
+
+    /// <summary>两侧都未测行的固定原因（现状表见 `docs/contracts/brd-kpi-v1.md` 的未测清单）。</summary>
+    public const string UntestedReason =
+        "not measurable on either side; see the untested table in docs/contracts/brd-kpi-v1.md";
 
     /// <summary>不适用行的固定原因。</summary>
     public const string NotApplicableReason = "no applicable instance in this reference set";

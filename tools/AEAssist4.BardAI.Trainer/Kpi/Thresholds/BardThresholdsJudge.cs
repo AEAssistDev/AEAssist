@@ -28,6 +28,25 @@ internal static class BardThresholdsJudge
     /// </summary>
     public static readonly IReadOnlyList<string> IncomparableActions = ["heartbreak-shot", "rain-of-death"];
 
+    /// <summary>
+    /// **两侧都未测**的指标：世界侧与参考侧都没有观测面，所以门槛文件里既不是 `masked`
+    /// （参考侧拿不到）也不是样本不足。出处：`docs/contracts/brd-kpi-v1.md` 的「未测与近似」表与
+    /// `BardKpiCalculator` 的两条契约原因（`MuseGcdsReason` / `ControlBlockedGcdsReason`）。
+    /// </summary>
+    public static readonly IReadOnlyList<string> BothSidesUntested = ["muse-gcds", "control-blocked-gcds"];
+
+    /// <summary>该指标是不是「两侧都未测」。</summary>
+    public static bool IsBothSidesUntested(string id)
+    {
+        for (var index = 0; index < BothSidesUntested.Count; index++)
+        {
+            if (string.Equals(BothSidesUntested[index], id, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>不可比动作的固定原因（进 thresholds JSON 的 `reason`；沿用契约措辞，不编新文案）。</summary>
     public const string IncomparableActionReason =
         "shares a charge group with heartbreak-shot (RecastGroup 9) and is hasted per Repertoire; "

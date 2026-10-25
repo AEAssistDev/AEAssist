@@ -82,7 +82,7 @@ dotnet Output/Tools/AEAssist4.BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval k
 | `r` | number? | 参考值 `R`（均值，6 位） |
 | `min` / `max` | number? | 取汇总的 6 位值 |
 | `ci95Low` / `ci95High` | number? | 逐份值的 bootstrap 区间（6 位） |
-| `status` | string | `measured` / `insufficient-samples` / `masked` / `not-applicable` / `report-only` |
+| `status` | string | `measured` / `insufficient-samples` / `masked` / `untested` / `not-applicable` / `report-only` |
 | `reason` | string? | 非 `measured` 的固定原因；`measured` 为 `null` |
 
 ## `perAction[]`
@@ -132,12 +132,13 @@ dotnet Output/Tools/AEAssist4.BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval k
 ## 状态机（按此优先级）
 
 1. `direction = "report"` → `report-only`、`r = null`（只报类没有单一门槛）。
-2. `n = 0` 且 `untested > 0` → `masked`（参考侧拿不到输入，逐条原因见 [brd-kpi-v1.md](brd-kpi-v1.md) 的掩码表）。
+2. `n = 0` 且 `untested > 0`：指标属于「**两侧都未测**」表（`muse-gcds` / `control-blocked-gcds`，世界与参考侧都没有观测面）→ `untested`；否则 → `masked`（参考侧拿不到输入，原因见 [brd-kpi-v1.md](brd-kpi-v1.md) 的掩码表）。
 3. `n = 0` 且 `notApplicable > 0` → `not-applicable`。
 4. `n < 10` → `insufficient-samples`。
 5. 其余 → `measured`。
 
 有样本时 `measured` 优先：部分 parse 的 `notApplicable` 计数不改变一份已出线的门槛（`n` 只数 measured）。
+**`untested` 不是 `masked`**：前者两侧都不可测，后者只是参考侧拿不到；两者各有固定原因，A7 都跳过。
 
 ## 单侧
 
@@ -149,6 +150,26 @@ dotnet Output/Tools/AEAssist4.BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval k
 - 每行 10 000 次重采样取均值；95 % 区间用 nearest-rank 取 2.5 % / 97.5 %。
 - 随机流是自带的 SplitMix64（`BardDeterministicRandom`），**不用 `System.Random`**：它的实现跨 .NET 版本可以变，CI 会跟着漂。
 - 种子由行键派生：`FNV-1a64(fight + "|" + metric + "|" + action?)`。所以指标行顺序变了、只跑一部分集或换一次运行，同一行的区间逐位相同。
+
+# A7 怎么消费
+
+`eval kpi --thresholds=<path>`（只读，恒退出 0）与 `--fail-on-regression`（任一回归退出 1）读这一份：
+
+| 字段 | A7 怎么用 |
+|---|---|
+| `fights[].fight` | 只有 scenario 名与它**同名**才比（当前只有 `lindwurm`）；其余场景打 `no-reference`，不判 |
+| `judge` | 粒度：`metric` 用报告 `metrics[]` 同 id 的值；`per-action` 用报告 `perAction[]` 同 `metric + action` 的值；`none` 跳过（逐条打印 `skip`） |
+| `status` | 门槛行 `status ≠ measured` 跳过（`masked` / `untested` / 样本不足 / 只报 / 不适用）；报告行 `status ≠ measured` 也跳过（掩码 / 未测） |
+| `direction` | 单侧：`lower` 要 `ours ≤ R`，`higher` 要 `ours ≥ R`，相等通过；`report` 不判（跳过，`reason = direction-report`） |
+| `R` / `ci95Low` / `ci95High` | **判定界取 `R` 的 95 % CI**：比 `R` 差但仍在 CI 内 → `BELOW-MEAN`（只报不判红）；超出 CI → `REGRESSION`（真回归）。`higher` 的回归界是 `ci95Low`，`lower` 的回归界是 `ci95High`。CI 为 null 时退回点比并在行上标 `ci-null` |
+| `n` | `n < 10` 的门槛行本来就落成 `insufficient-samples`，A7 自然跳过 |
+| `perAction[]` | 报告里没有那一行 → 打 `missing`（不算回归，提示人工看，例如某个动作一场都没按） |
+
+- **硬项不从本文件读**（任何 scenario 都判）：`control-violations > 0`、`dot-uptime < 0.95`；该场 `DotBlocked` 为真时不判 DoT 断档。硬项行在控制台里 `judge = hard`；硬项没有 CI，按固定线点比。
+- 阈值来源：`--thresholds=<path>` 显式给；不给就发现仓库 `config/thresholds-*.json`，**恰好一份才用**（0 份 / 多份 → 退出码 2）。
+- `--fail-on-regression` 只在有 `regression` 行或硬项失败时退出 1；`BELOW-MEAN` **不触发**；**只读阶段 CI 不带它**（B6 通过前世界未过保真度）。
+- 文件坏（JSON / schema / 版本 / `formulaHash` 与当前 `BardKpiCalculator` 不符 / `fights` 为空或含 null / 行里 `metrics` 或 `perAction` 为 null）→ 退出码 2，不把阈值当读数用。
+- 汇总行：`gate rows=N pass=… below-mean=… regression=… skip=… no-reference=… missing=… mode=read-only|fail-on-regression`。**计数按行**：硬项与相对门槛各占一行，`dot-uptime` 会各出现一次（硬项 + 相对门槛）；`missing` 不并入 `skip`。
 
 # `--against`（只打控制台）
 

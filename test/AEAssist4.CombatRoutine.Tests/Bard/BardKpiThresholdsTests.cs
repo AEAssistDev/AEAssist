@@ -180,8 +180,10 @@ public class BardKpiThresholdsTests
     {
         var metrics = new List<BardReferenceKpiMetricSummary>
         {
-            // 掩码：measured = 0 且 untested > 0。
+            // 参考侧掩码：measured = 0 且 untested > 0，但世界侧能测。
             Metric("abc-uptime", BardKpiDirection.Higher, "ratio", [], untested: 20),
+            // 两侧都未测：不是 masked，世界侧也没有观测面。
+            Metric("muse-gcds", BardKpiDirection.Higher, "count", [], untested: 20),
             // 不适用：measured = 0 且 notApplicable > 0。
             Metric("wasted-burst-ms", BardKpiDirection.Lower, "ms", [], notApplicable: 20),
             // 只报：direction = report，没有单一 R。
@@ -196,20 +198,24 @@ public class BardKpiThresholdsTests
         Assert.Equal(BardThresholds.MaskedStatus, fight.Metrics[0].Status);
         Assert.Equal(BardThresholds.MaskedReason, fight.Metrics[0].Reason);
         Assert.Null(fight.Metrics[0].R);
-
-        Assert.Equal(BardThresholds.NotApplicableStatus, fight.Metrics[1].Status);
-        Assert.Equal(BardThresholds.NotApplicableReason, fight.Metrics[1].Reason);
+        Assert.Equal(BardThresholds.UntestedStatus, fight.Metrics[1].Status);
+        Assert.Equal(BardThresholds.UntestedReason, fight.Metrics[1].Reason);
         Assert.Null(fight.Metrics[1].R);
+        Assert.NotEqual(BardThresholds.MaskedReason, BardThresholds.UntestedReason);
 
-        Assert.Equal(BardThresholds.ReportOnlyStatus, fight.Metrics[2].Status);
-        Assert.Equal(BardThresholds.ReportOnlyReason, fight.Metrics[2].Reason);
+        Assert.Equal(BardThresholds.NotApplicableStatus, fight.Metrics[2].Status);
+        Assert.Equal(BardThresholds.NotApplicableReason, fight.Metrics[2].Reason);
         Assert.Null(fight.Metrics[2].R);
 
-        Assert.Equal(BardThresholds.InsufficientSamplesStatus, fight.Metrics[3].Status);
-        Assert.Equal(BardThresholds.InsufficientSamplesReason, fight.Metrics[3].Reason);
+        Assert.Equal(BardThresholds.ReportOnlyStatus, fight.Metrics[3].Status);
+        Assert.Equal(BardThresholds.ReportOnlyReason, fight.Metrics[3].Reason);
+        Assert.Null(fight.Metrics[3].R);
 
-        Assert.Equal(BardThresholds.MeasuredStatus, fight.Metrics[4].Status);
-        Assert.Null(fight.Metrics[4].Reason);
+        Assert.Equal(BardThresholds.InsufficientSamplesStatus, fight.Metrics[4].Status);
+        Assert.Equal(BardThresholds.InsufficientSamplesReason, fight.Metrics[4].Reason);
+
+        Assert.Equal(BardThresholds.MeasuredStatus, fight.Metrics[5].Status);
+        Assert.Null(fight.Metrics[5].Reason);
     }
 
     [Fact]

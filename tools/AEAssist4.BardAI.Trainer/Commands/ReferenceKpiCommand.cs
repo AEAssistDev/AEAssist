@@ -243,22 +243,8 @@ internal static class ReferenceKpiCommand
     private static string ShortHash(string? hash) =>
         string.IsNullOrEmpty(hash) ? "none" : hash[..Math.Min(12, hash.Length)];
 
-    // 相对路径按仓库根解析（与 `RepositoryRoot.Find` 的其它消费者同一条规则）。
-    private static string ResolvePath(string? path, string fallback)
-    {
-        var value = string.IsNullOrWhiteSpace(path) ? fallback : path;
-        return Path.IsPathRooted(value)
-            ? Path.GetFullPath(value)
-            : Path.GetFullPath(Path.Combine(RepositoryRoot.Find(), value));
-    }
+    // 路径规则只有一份：`RepositoryPath`（相对路径按仓库根解析、显示只给仓库内相对路径）。
+    private static string ResolvePath(string? path, string fallback) => RepositoryPath.Resolve(path, fallback);
 
-    // 打给人看的路径：能表示成仓库内相对路径就用它，否则只留文件名（不把绝对路径写进产物 / 日志）。
-    private static string Display(string path)
-    {
-        var root = RepositoryRoot.Find();
-        var relative = Path.GetRelativePath(root, path);
-        if (!relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative))
-            return relative.Replace('\\', '/');
-        return Path.GetFileName(path);
-    }
+    private static string Display(string path) => RepositoryPath.Display(path);
 }

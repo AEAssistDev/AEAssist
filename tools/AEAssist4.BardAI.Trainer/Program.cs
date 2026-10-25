@@ -46,6 +46,17 @@ internal static class Program
             return 2;
         }
 
+        // A7 的两个开关只属于 `eval kpi`：守卫必须在**所有早分发之前**，否则 `kpi-reference` /
+        // `kpi-thresholds` 会静默忽略它们并退出 0（`kpi-thresholds` 还可能顺手写 tracked 的 config/）。
+        var isKpiCommand = mode == "eval" && args.Length > 1
+            && args[1].Equals("kpi", StringComparison.OrdinalIgnoreCase);
+        if (!isKpiCommand && (options.ThresholdsPath is not null || options.FailOnRegression))
+        {
+            Console.Error.WriteLine(
+                $"--thresholds and --fail-on-regression are only supported by 'eval kpi' (got '{mode}').");
+            return 2;
+        }
+
         // 参考侧 KPI 只读 v2 事件缓存，不建世界、不碰机制 profile：在 `TrainingWorld.Configure`
         // 之前分发，免得被研究口径门拦住（它的输入里没有任何世界读数）。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("kpi-reference", StringComparison.OrdinalIgnoreCase))
@@ -101,8 +112,9 @@ internal static class Program
                 throw new ArgumentException("--fail-below is only supported by eval.");
 
             // `eval kpi` 是 eval 域下的独立命令：它需要强制 CollectKpi 并改走 KPI 计算器，
-            // 不跑 EvalCommand 的分数路径。`kpi` 只认第二个参数，避免把权重文件叫 kpi 时误分发。
-            if (mode == "eval" && args.Length > 1 && args[1].Equals("kpi", StringComparison.OrdinalIgnoreCase))
+            // 不跑 EvalCommand 的分数路径。`kpi` 只认第二个参数，避免把权重文件叫 kpi 时误分发；
+            // A7 开关的守卫已经在 `CliOptions.Parse` 之后统一做过（早分发之前）。
+            if (isKpiCommand)
                 return KpiCommand.Run(options);
 
             var exitCode = mode switch
@@ -159,13 +171,22 @@ internal static class Program
                         --fail-below=<score>：可选门（opt-in），报完分数之后再判（eval 判 average objective，
                         --suite 判 aggregate objective）；分数严格小于它 -> 退出码 1（相等通过），并在退出前
                         打一行原因；不给这个开关时 eval 仍恒返回 0。
-              eval kpi [--json=path] [--tag=name]
+              eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression]
                        Five-principles KPI table for the AI policy (forces CollectKpi): per-episode
                        metrics, per-action idle rows, burst windows, and explicit untested items
                        (muse-gcds / control-blocked-gcds / threshold fallbacks are never written as 0).
                        --json writes the deterministic brd-kpi-v1 contract JSON; --tag labels a
                        baseline round. Rejects --rotation=handwritten (no KPI observation) and
-                       --fail-below (KPI gating arrives in A7).
+                       --fail-below.
+                       --thresholds=<path>: A7 read-only gate against a brd-thresholds-v1 JSON
+                       (default: discover exactly one config/thresholds-*.json). Only scenarios whose
+                       name matches fights[].fight are compared (lindwurm today); synthetic scenarios
+                       print no-reference. Rows print PASS/REGRESSION/SKIP/MISSING; judge=none and
+                       non-measured rows are skipped, missing rows are reported but never regress.
+                       Hard items are always judged: control-violations > 0, dot-uptime < 0.95
+                       (not for a scenario with DoT disabled). Exit is 0 in read-only mode.
+                       --fail-on-regression: same comparison, but exit 1 when any row regresses.
+                       Read-only in CI until B6 (world fidelity); see docs/ai-acr/evaluation.md.
               eval kpi-reference [--sets=reference,reference-101,reference-102] [--out=artifacts/fflogs]
                        [--json=artifacts/reports/kpi/reference-summary.json] [--limit=N] [--require-full]
                        Reference side of the same five-principles KPI: FFLogs v2 events + a frame replay

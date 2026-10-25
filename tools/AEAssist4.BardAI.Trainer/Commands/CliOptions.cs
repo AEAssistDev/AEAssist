@@ -59,6 +59,12 @@ internal sealed class CliOptions
     /// <summary>`eval kpi-thresholds --fight-map=set=fight,...`：集 → 副本 id；null = 计算器的默认表。</summary>
     public IReadOnlyDictionary<string, string>? FightMap { get; private set; }
 
+    /// <summary>`eval kpi --thresholds=<path>`：只读比较用的门槛文件；null = 按 `config/thresholds-*.json` 发现。</summary>
+    public string? ThresholdsPath { get; private set; }
+
+    /// <summary>`eval kpi --fail-on-regression`：任一回归 → 退出码 1（默认只读，退出 0）。</summary>
+    public bool FailOnRegression { get; private set; }
+
     private static readonly string[] DefaultReferenceSets = ["reference", "reference-101", "reference-102"];
 
     /// <summary>
@@ -293,6 +299,9 @@ internal sealed class CliOptions
                 case "generated-on": options.GeneratedOn = CliOptionParsing.Require(key, value); break;
                 case "config-out": options.ConfigOutPath = CliOptionParsing.Require(key, value); break;
                 case "fight-map": options.FightMap = CliOptionParsing.ParseFightMap(CliOptionParsing.Require(key, value)); break;
+                // eval kpi 的 A7 门：只读比较用的门槛 + 回归判红开关。
+                case "thresholds": options.ThresholdsPath = CliOptionParsing.Require(key, value); break;
+                case "fail-on-regression": options.FailOnRegression = true; break;
                 case "in": options.InputPath = CliOptionParsing.Require(key, value); break;
                 case "axis": options.AxisName = CliOptionParsing.Require(key, value); break;
                 case "windows": options.DotTimingWindows = CliOptionParsing.ParseInt(key, value); break;
