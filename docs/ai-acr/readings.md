@@ -329,30 +329,31 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi-thresho
 7 条**参考侧掩码**、2 条**两侧都未测**（`muse-gcds` / `control-blocked-gcds`）与 `resource-waste`
 （`report-only`）不出门槛。
 
-# A7 只读门（2026-10-26 本机）
+# A7 只读门（2026-10-26 本机，B5 后重采）
 
 ```powershell
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research `
   --suite=selection --thresholds=config/thresholds-7.5.json
 ```
 
-`gate rows=54 pass=15 below-mean=2 regression=7 skip=26 no-reference=4 missing=0 mode=read-only`（退出码 0；
+`gate rows=54 pass=16 below-mean=0 regression=8 skip=26 no-reference=4 missing=0 mode=read-only`（退出码 0；
 `lindwurm` 是唯一同名副本，其余四场 `no-reference`）。判定界是 `R` 的 95 % CI：比 `R` 差但仍在 CI 内记
 `BELOW-MEAN`（只报不判红），超出 CI 才是 `REGRESSION`。逐条判定（这里的 `ours` 取自该次运行）：
+**B3 改了策略/世界，A7 的读数必须按「口径变就重采」重钉**——下表的 8 条是 B3/B5 后的现值；
+B3 前的 7 条回归 + 2 条 `BELOW-MEAN`（含 `dot-uptime` / `raging-strikes`）在 git 历史里，不再当「当前」。
 
 | 指标 / 动作 | ours | R | ci95 | 判定 |
 |---|---:|---:|---|---|
-| `burst-window-actions` | 6 | 1.6 | [1..2.3] | `REGRESSION` |
-| `own-buff-align-share` | 0.707113 | 0.77085 | [0.751881..0.780335] | `REGRESSION` |
-| `dot-uptime` | 0.987179 | 0.988038 | [0.984943..0.990686] | `BELOW-MEAN` |
-| `idle-free` / `empyreal-arrow` | 1.26 | 0.862473 | [0.756807..0.991] | `REGRESSION` |
-| `idle-free` / `sidewinder` | 0.298333 | 0.27825 | [0.263..0.294083] | `REGRESSION` |
-| `idle-aligned` / `battle-voice` | 0.070833 | 0.063917 | [0.057667..0.0705] | `REGRESSION` |
-| `idle-aligned` / `raging-strikes` | 0.075833 | 0.072875 | [0.065625..0.079875] | `BELOW-MEAN` |
-| `dot-clip-per-min` / `caustic-bite` | 31.760042 | 10.665579 | [10.115547..11.189133] | `REGRESSION` |
-| `dot-clip-per-min` / `stormbite` | 18.662791 | 10.209574 | [9.678775..10.71035] | `REGRESSION` |
+| `burst-window-actions` | 11 | 1.6 | [1..2.3] | `REGRESSION` |
+| `own-buff-align-share` | 0.683973 | 0.77085 | [0.751881..0.780335] | `REGRESSION` |
+| `idle-free` / `empyreal-arrow` | 1.073333 | 0.862473 | [0.756807..0.991] | `REGRESSION` |
+| `idle-free` / `sidewinder` | 0.31 | 0.27825 | [0.263..0.294083] | `REGRESSION` |
+| `idle-aligned` / `armys-paeon` | 0.763333 | 0.751333 | [0.744542..0.757] | `REGRESSION` |
+| `idle-aligned` / `battle-voice` | 0.076667 | 0.063917 | [0.057667..0.0705] | `REGRESSION` |
+| `dot-clip-per-min` / `caustic-bite` | 34.725159 | 10.665579 | [10.115547..11.189133] | `REGRESSION` |
+| `dot-clip-per-min` / `stormbite` | 27.193446 | 10.209574 | [9.678775..10.71035] | `REGRESSION` |
 
-`--fail-on-regression` 只在 `REGRESSION` 或硬项失败时退出 1：同一命令加 flag 退 1（7 条回归逐条列出），
+`--fail-on-regression` 只在 `REGRESSION` 或硬项失败时退出 1：同一命令加 flag 退 1（8 条回归逐条列出），
 `--schedule=free`（四场合成场景）加 flag 退 0。CI 的 `KPI read-only` 步骤只读、不带这个 flag。
 
 # B2 DoT 全局时钟复核（2026-10-26 本机）
