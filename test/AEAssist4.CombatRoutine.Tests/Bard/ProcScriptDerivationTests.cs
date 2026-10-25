@@ -64,10 +64,10 @@ public class ProcScriptDerivationTests
     }
 
     [Fact]
-    public void ASongSpanYieldsOneTruePerDotTick()
+    public void ASongSpanYieldsOneTruePerSongJudgement()
     {
-        // 两首歌唱在 0 / 30 秒：第一首的跨度是 min(45_000, 30_000)，跳数 = 30_000/3_000 + 1 = 11。
-        // 第二首没有"下一首"，边界取记录里最后一个动作（45 秒）→ min(45_000, 15_000)/3_000 + 1 = 6。
+        // 两首歌唱在 0 / 30 秒：第一首跨度 min(45_000, 30_000)=30 000 → floor((30 000−1)/3 000)=9。
+        // 第二首边界取记录里最后一个动作（45 秒）→ min(45_000, 15_000)=15 000 → floor((15 000−1)/3 000)=4。
         var derivation = ProcScriptDeriver.DeriveWithDiagnostics(Parse(
             Row(0, WanderersMinuet),
             Row(10_000, BurstShot),
@@ -76,11 +76,31 @@ public class ProcScriptDerivationTests
 
         Assert.Equal(2, derivation.Songs);
         Assert.Equal(2, derivation.Script.RepertoirePerSong.Count);
-        Assert.Equal(11, derivation.Script.RepertoirePerSong[0].Count);
+        Assert.Equal(9, derivation.Script.RepertoirePerSong[0].Count);
         Assert.All(derivation.Script.RepertoirePerSong[0], static tick => Assert.True(tick));
-        Assert.Equal(6, derivation.Script.RepertoirePerSong[1].Count);
-        Assert.Equal(17, derivation.RepertoireGrants);
+        Assert.Equal(4, derivation.Script.RepertoirePerSong[1].Count);
+        Assert.Equal(13, derivation.RepertoireGrants);
         Assert.Equal(ProcScriptDeriver.RepertoireAssumption, derivation.Assumption);
+    }
+
+    [Fact]
+    public void NonAllTrueScriptRoundTripsThroughTheFile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"bard-proc-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, """{"repertoirePerSong":[[true,false,true]]}""");
+            var script = ProcScriptFile.Load(path);
+
+            Assert.Single(script.RepertoirePerSong);
+            Assert.Equal(new[] { true, false, true }, script.RepertoirePerSong[0]);
+            Assert.Equal(2, script.ScriptedGrantCount);
+        }
+        finally
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
     }
 
     [Fact]
@@ -162,18 +182,20 @@ public class ProcScriptDerivationTests
         // 2026-10-25（C1 双插容量修复之后）重跑：提交 5 155/6 006、GCD 2 794/3 234、oGCD 2 361/2 705、
         // mean potency 62 586。**总发数（6 006 / GCD 3 234 / oGCD 2 705）逐字不变**，变的是"以前被双插容量
         // 误判掉的那部分提交"被收回来了（提交率 75.5 % → 85.8 %）。这不是策略改动，是调度器修复的定向迁移。
+        // 2026-10-26 B3（诗心判定挂歌自己的 3 秒计时器）重钉：45 s 歌从 15 次判定降到 14 次，
+        // 总发数（6 006 / GCD 3 234 / oGCD 2 705）逐字不变，变的是少一次判定的相位对提交/延后/掉落的影响。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
-        Assert.Equal(5_155, rows.Sum(static row => row.Submitted));
+        Assert.Equal(5_152, rows.Sum(static row => row.Submitted));
         Assert.Equal(6_006, rows.Sum(static row => row.TotalActions));
-        Assert.Equal(3_358, rows.Sum(static row => row.Delayed));
-        Assert.Equal(715, rows.Sum(static row => row.Dropped));
+        Assert.Equal(3_362, rows.Sum(static row => row.Delayed));
+        Assert.Equal(718, rows.Sum(static row => row.Dropped));
         Assert.Equal(67, rows.Sum(static row => row.Skipped));
-        Assert.Equal(2_794, rows.Sum(static row => row.GcdSubmitted));
+        Assert.Equal(2_791, rows.Sum(static row => row.GcdSubmitted));
         Assert.Equal(3_234, rows.Sum(static row => row.GcdTotal));
         Assert.Equal(2_361, rows.Sum(static row => row.OgcdSubmitted));
         Assert.Equal(2_705, rows.Sum(static row => row.OgcdTotal));
-        Assert.Equal(62_586d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
+        Assert.Equal(62_384d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
     }
 
     // ── 脚手架 ──────────────────────────────────────────────────────

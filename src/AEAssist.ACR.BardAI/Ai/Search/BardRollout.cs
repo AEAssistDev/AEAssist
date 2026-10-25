@@ -16,8 +16,12 @@ namespace AEAssist.ACR.BardAI.Ai;
 /// `ExpectedDamage` 相同）；③ **倍率由调用方给**——`multiplier` 只在"这一发把 DoT 快照重拍成什么"
 /// 处被用到，本类型不算增伤倍率（那是 <see cref="BardDamageModel.CurrentMultiplier"/> 的活）。
 /// **已知缺口（故意不做）**：帧上的 proc 只有"有没有"、没有"还剩多久"，所以从决策帧铺出来的计时按
-/// **满时长**起步（已知的乐观偏差）；九天连箭的 +1 诗心不建模（诗心只从 DoT 跳来）；`Damage` 不含歌
-/// 与爆发 buff 对直伤的倍率（由调用方按 `ToState()` 的倍率加）。
+/// **满时长**起步（已知的乐观偏差）；九天连箭的 +1 诗心不建模（诗心只从**歌自己的 3 秒判定**来，
+/// 与世界的 `BardGaugeModel.AdvanceTime` 同网格）；`Damage` 不含歌与爆发 buff 对直伤的倍率
+/// （由调用方按 `ToState()` 的倍率加）。
+/// **B3 的网格已对齐，4/5 的成败相位起点仍是已知近似**：帧不带全局判定序号，
+/// <see cref="SongElapsedMs"/> 从歌剩余反推、<see cref="ProcTickPhase"/> 从 0 起，所以 4/5 的
+/// 成败可能错 1–4 次判定。要修需帧携带全局判定序号（会动 `CombatFrame` 契约面）。
 /// </summary>
 public struct BardRollout
 {
@@ -136,14 +140,20 @@ public struct BardRollout
     public byte[] EveryThirdCounter;
 
     /// <summary>
-    /// 全局 DoT 跳的 **4/5 节拍相位**（0..4）：前 4 跳给诗心（并 +5 灵魂之声），第 5 跳不给
-    /// （世界的 80 % 用确定性节拍近似，见 `BardGaugeModel`）。
+    /// 全局 DoT 跳的 **4/5 节拍相位**（0..4）：前 4 次**歌判定**给诗心（并 +5 灵魂之声），第 5 次不给
+    /// （世界的 80 % 用确定性节拍近似，见 `BardGaugeModel`）。相位随每次歌判定推进，不再随 DoT 跳。
     /// </summary>
     public byte ProcTickPhase;
 
     // ── 歌 ────────────────────────────────────────────────────────────────────────
 
     public BardSong Song;
+
+    /// <summary>当前这首歌已经走过的毫秒数（起唱/换歌归零）；诗心判定按它的 3 秒边界走。</summary>
+    public long SongElapsedMs;
+
+    /// <summary>当前这首歌已经判定了多少次（起唱/换歌归零；模拟侧读数，用于与世界 `SongProcCount` 对账）。</summary>
+    public int SongProcCount;
 
     /// <summary>战歌剩余毫秒；到点后 <see cref="Song"/> 归 <see cref="BardSong.None"/>、诗心归零。</summary>
     public long SongRemainingMs;
@@ -278,6 +288,12 @@ public struct BardRollout
             roll.EncoreStacks = 0;
         roll.Song = state.Song;
         roll.SongRemainingMs = state.SongRemainingMs <= 0 ? 0 : state.SongRemainingMs;
+        // 帧只给"还剩多久"，没有"已经唱了多久"；按 45 秒自然时长反推相位。
+        roll.SongElapsedMs = roll.Song == BardSong.None || roll.SongRemainingMs <= 0
+            ? 0
+            : Math.Max(0, BardRolloutRules.SongDurationMs - roll.SongRemainingMs);
+        // 帧不带"全场第几次判定"；从 song elapsed 反推已发生的判定数（4/5 成败相位仍是近似，见类头）。
+        roll.SongProcCount = (int)(roll.SongElapsedMs / DotTickMs);
         roll.CausticRemainingMs = state.CausticRemainingMs <= 0 ? 0 : state.CausticRemainingMs;
         roll.StormRemainingMs = state.StormRemainingMs <= 0 ? 0 : state.StormRemainingMs;
         roll.CausticSnapshotMultiplier = BardRolloutRules.SanitizeSnapshot(state.CausticSnapshotMultiplier);
@@ -350,6 +366,21 @@ public struct BardRollout
     {
         var phase = ((ElapsedMs + NowMs) % DotTickMs + DotTickMs) % DotTickMs;
         return DotTickMs - phase;
+    }
+
+    /// <summary>
+    /// 距下一次**歌判定**还有多少毫秒；没有歌 / 歌剩余不足一个判定时返回 <see cref="long.MaxValue"/>
+    /// （不参与切段）。判定点是 elapsed 3、6、…，**严格小于**歌时长（45 s 歌 14 次，45.0 s 不判）。
+    /// 相位在起唱/换歌时归零，所以它只由 <see cref="SongElapsedMs"/> 决定，与 DoT 跳无关。
+    /// </summary>
+    public readonly long MsToNextSongTick()
+    {
+        if (Song == BardSong.None || SongRemainingMs <= 0)
+            return long.MaxValue;
+        if (SongElapsedMs >= BardRolloutRules.SongDurationMs)
+            return long.MaxValue;
+        var next = (SongElapsedMs / DotTickMs + 1) * DotTickMs;
+        return next < BardRolloutRules.SongDurationMs ? next - SongElapsedMs : long.MaxValue;
     }
 
     /// <summary>
@@ -481,7 +512,7 @@ public struct BardRollout
     /// <summary>
     /// 把这份状态向前推 <paramref name="dtMs"/> 毫秒：① 时间推进（<see cref="NowMs"/>）；② 复唱与充能；
     /// ③ 爆发 buff / 歌 / 四条 proc；④ **DoT 跳伤害结算**（跨过几个 3 秒节拍就结算几次，每跳
-    /// `单跳威力 × 快照倍率`），同一次节拍里还判一次量谱的 4/5 节拍。
+    /// `单跳威力 × 快照倍率`）。DoT 边界只结算伤害；歌边界才推进 4/5 节拍。
     /// 跳的切分在时间推进那一步做完，所以"这一跳落在区间中间的哪里"是精确的；复唱 / buff 在整段末尾
     /// 一起扣。**负的 `dtMs` 抛**（世界同样对负 delta 抛），`0` 是 no-op。
     /// </summary>
@@ -493,15 +524,16 @@ public struct BardRollout
         if (dtMs == 0)
             return;
 
-        // ① + ④：时间推进与 DoT 跳结算。跳落在全局 3 秒时钟上，所以按"到下一跳"把区间切段，
-        // 每段结束时结算一次；最后不足一跳的那一段只推进。**"这一跳算不算"用切段之前的剩余判**
-        // （到期正好落在边界的那一跳算，早于边界到期的不算），decay 之后再判就会被钳到 0 的读数骗过去。
+        // ① + ④：时间推进、DoT 跳与歌判定。切段取「下一 DoT 跳」与「下一歌判定」的较早者：
+        // DoT 边界只结算 DoT 伤害；歌边界才推进 4/5 节拍。同刻时**先 DoT 伤害、后歌判定**
+        // （与世界 `AdvanceStatuses` 在 `AdvanceGauge` 之前一致）。复唱 / buff 在整段末尾一起扣。
         var left = dtMs;
         while (left > 0)
         {
-            var toTick = MsToNextDotTick();
-            var step = toTick < left ? toTick : left;
-            // 寿命有限时，目标在步内死亡则这一步结算不到 DoT 跳；寿命未知（-1）不设限。
+            var toDot = MsToNextDotTick();
+            var toSong = MsToNextSongTick();
+            var step = Math.Min(Math.Min(toDot, toSong), left);
+            // 目标在步内死亡则这一步结算不到 DoT 跳；寿命未知（-1）不设限。
             var targetAliveForStep = TargetRemainingLifeMs < 0 || TargetRemainingLifeMs >= step;
             var offAliveForStep = OffTargetRemainingLifeMs < 0 || OffTargetRemainingLifeMs >= step;
             var causticDue = targetAliveForStep && CausticRemainingMs > 0 && CausticRemainingMs >= step;
@@ -514,9 +546,13 @@ public struct BardRollout
             if (OffTargetRemainingLifeMs >= 0)
                 OffTargetRemainingLifeMs = OffTargetRemainingLifeMs > step ? OffTargetRemainingLifeMs - step : 0;
             NowMs += step;
+            if (Song != BardSong.None && SongRemainingMs > 0)
+                SongElapsedMs += step;
             left -= step;
-            if (step == toTick)
+            if (step == toDot)
                 SettleDotTicks(causticDue, stormDue, offCausticDue, offStormDue);
+            if (step == toSong)
+                SettleGaugeTick();
         }
 
         // ② 复唱与充能、③ buff 剩余。
@@ -695,6 +731,8 @@ public struct BardRollout
 
         Song = song;
         SongRemainingMs = BardRolloutRules.SongDurationMs;
+        SongElapsedMs = 0;
+        SongProcCount = 0;
         Repertoire = 0;
         if (CodaCount < MaxCodaCount)
             CodaCount++;
@@ -739,12 +777,12 @@ public struct BardRollout
         OffStormRemainingMs = OffStormRemainingMs > dtMs ? OffStormRemainingMs - dtMs : 0;
     }
 
-    // 一次全局跳：先判量谱（诗心 / 灵魂之声），再给两条**活到这一跳**的 DoT 各结算一次
-    // `单跳威力 × 自己的快照倍率`。世界的规则是 `remaining < offset` 才跳过，所以"正好在边界到期"
-    // 的那一跳算数 —— 判据在 `Advance` 里按切段之前的剩余算好，这里只负责记账。
+    // 一次全局 DoT 跳：只结算两条**活到这一跳**的 DoT（`单跳威力 × 自己的快照倍率`）。
+    // 诗心判定不在这里——它在歌自己的 3 秒边界（`SettleGaugeTick`），与世界 B3 后的行为一致。
+    // 世界的规则是 `remaining < offset` 才跳过，所以"正好在边界到期"的那一跳算数 ——
+    // 判据在 `Advance` 里按切段之前的剩余算好，这里只负责记账。
     private void SettleDotTicks(bool causticDue, bool stormDue, bool offCausticDue, bool offStormDue)
     {
-        SettleGaugeTick();
         if (causticDue)
             Damage += BardDotValuation.CausticTickPotency * CausticSnapshotMultiplier;
         if (stormDue)
@@ -755,16 +793,17 @@ public struct BardRollout
             Damage += BardDotValuation.StormTickPotency * OffStormSnapshotMultiplier;
     }
 
-    // 量谱的每跳判定（世界的 `BardGaugeModel.OnDotTick`）：**与有没有 DoT 无关**，全局节拍每 3 秒判一次；
-    // 4/5 节拍的**前 4 跳**给"获得诗心"，第 5 跳不给。给诗心时按当前歌的层数上限加，满层不给
-    // （世界 `GrantRepertoire` 的 `gained <= 0` 就原样返回，于是灵魂之声也不加）；贤者的叙事谣不显示层数，
-    // 但"获得诗心"这件事照样发生——那边只加 +5 灵魂之声、不加层（世界 `OnDotTick` 的 `MagesBallad` 分支）。
+    // 歌的 3 秒判定（世界的 `BardGaugeModel.JudgeRepertoire`）：与有没有 DoT 无关，歌自己的计时器
+    // 每 3 秒判一次；4/5 节拍的**前 4 次**给"获得诗心"，第 5 次不给。给诗心时按当前歌的层数上限加，
+    // 满层不给（世界 `GrantRepertoire` 的 `gained <= 0` 就原样返回，于是灵魂之声也不加）；
+    // 贤者的叙事谣不显示层数，但"获得诗心"这件事照样发生——只加 +5 灵魂之声、不加层。
     //
     // 满层 / 满灵魂之声的那一跳**记一笔负分**（`SoulVoiceOverflowPotency` 等）：这不是估值口径，而是
     // "这一层真的丢了"——不记的话搜索看不见"攒着不放"的代价，绝峰箭会一直等到爆发窗（真机
     // 2026-10-25 的两次 40 / 50 灵魂之声绝峰箭与 17 次不满层的完美音调就是这么来的）。
     private void SettleGaugeTick()
     {
+        SongProcCount++;
         var granted = ProcTickPhase < BardRolloutRules.ProcSuccessesPerCycle;
         ProcTickPhase = (byte)((ProcTickPhase + 1) % BardRolloutRules.ProcCycleLength);
         if (!granted || Song == BardSong.None || SongRemainingMs <= 0)
@@ -866,6 +905,7 @@ public struct BardRollout
         if (SongRemainingMs == 0)
         {
             Song = BardSong.None;
+            SongElapsedMs = 0;
             Repertoire = 0;
         }
 

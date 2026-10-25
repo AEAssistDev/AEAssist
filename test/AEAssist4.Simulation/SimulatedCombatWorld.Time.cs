@@ -135,10 +135,8 @@ public sealed partial class SimulatedCombatWorld
             // 这一跳的**绝对时刻**：`_clock.ElapsedMs` 已经推进到这一段末尾，减回这一段起点再加偏移。
             // 目标消失/出现的时间轴边沿要按这个时刻判，不能按"这一段末尾"判。
             var tickAtMs = _clock.ElapsedMs - deltaMs + offset;
-            // 全局 DoT 节拍也是量谱"每 3 秒判定一次"资源的节拍（诗人 Repertoire）。先给模型，
-            // 再结算 DoT 伤害；模型自己判断当前歌/状态，不需要世界认识职业。
-            // 运气脚本随这一跳一起交给模型：世界不解释诗心怎么给，只把显式输入传下去。
-            _gaugeModel?.OnDotTick(_procScript);
+            // 这一跳只结算伤害：诗心判定挂在歌自己的 3 秒计时器上（`BardGaugeModel.AdvanceTime`），
+            // 不在 DoT 跳伤循环里推进。
             for (var index = 0; index < _statusCount; index++)
             {
                 var runtime = _statusRuntimes[index];

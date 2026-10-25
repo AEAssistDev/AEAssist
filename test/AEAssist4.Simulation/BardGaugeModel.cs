@@ -40,8 +40,9 @@ internal sealed class BardGaugeModel : JobGaugeModel
         _ => 0.12f
     };
 
-    // 真机 2026-10-18：三首战歌期间，DoT 每 3 秒判定一次、80% 概率给诗心。
-    // 项目禁止随机数，所以这里用"每 5 跳命中前 4 跳"的**确定性节拍**近似 80%（长期频率一致）。
+    // 真机 2026-10-18：三首战歌期间，每 3 秒判定一次、80% 概率给诗心。B3 起这个节拍是**歌自己的**
+    // 3 秒计时器（起唱/换歌时相位归零），不再是目标身上的全局 DoT 节拍；DoT 跳伤只结算伤害。
+    // 项目禁止随机数，所以这里用"每 5 次命中前 4 次"的**确定性节拍**近似 80%（长期频率一致）。
     private const int ProcCycleLength = 5;
     private const int ProcSuccessesPerCycle = 4;
 
@@ -89,13 +90,17 @@ internal sealed class BardGaugeModel : JobGaugeModel
 
     private BardGauge? _gauge;
 
-    // 已经判定了多少跳（用于 4/5 节拍）。全局 DoT 节拍由世界调用 `OnDotTick` 推进，不是自己的计时器。
+    // 已经判定了多少次（用于 4/5 节拍）。B3 起由歌自己的 3 秒计时器推进，不再是 DoT 跳。
     private int _procTicks;
+
+    // 当前这首歌已经走过的毫秒数（`SetSong` 时归零）。诗心判定按它的 3 秒边界走；
+    // 45 秒自然到期那一次不判（边界严格小于歌时长）。
+    private long _songElapsedMs;
 
     // 脚本化诗心的两个下标（只有声明了 `SimulatedProcScript` 才用）：
     //   `_songOrdinal` = 当前是第几首歌（1-based，按**唱**歌计；0 = 还没唱过）；
-    //   `_scriptTicksInSong` = 这首歌开始以来已经判定了多少跳（只数歌生效期间的跳）。
-    // 与 `_procTicks` 分开：后者是**全局**跳数，内置 4/5 节拍不随换歌重置（既有行为，别动）。
+    //   `_scriptTicksInSong` = 这首歌开始以来已经判定了多少次（只数歌生效期间的判定）。
+    // 与 `_procTicks` 分开：后者是**全局**判定数，内置 4/5 节拍不随换歌重置（既有行为，别动）。
     // 两个下标随量谱模型走：死亡换新模型（`ResetGaugeToStart`）时从新量谱那一首重新起数（见 `SimulatedProcScript`）。
     private int _songOrdinal = 1;
     private int _scriptTicksInSong;
@@ -105,6 +110,10 @@ internal sealed class BardGaugeModel : JobGaugeModel
     private long _pendingRecastMs;
 
     public override JobGaugeKind Kind => JobGaugeKind.Bard;
+
+    /// <summary>这首歌生效以来判定了几次（`WORLD songProc.checkIndex` 的模拟侧对应量；换歌/死亡归零；
+    /// B2b 待探针，当前只是模拟侧读数）。</summary>
+    public override int SongProcCount => _scriptTicksInSong;
 
     // 歌会到期，所以这个职业的计时要推。
     public override GaugeTimeScope TimeScope => GaugeTimeScope.Timers;
@@ -129,6 +138,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
         _ethosRemainingMs = 0;
         _ethosStacks = 0;
         _procTicks = 0;
+        _songElapsedMs = 0;
         _songOrdinal = 0;
         _scriptTicksInSong = 0;
         _pendingRecastGroup = 0;
@@ -148,6 +158,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
         // 空量谱 → 还没唱过，第一次唱歌才是第 1 首。
         _songOrdinal = payload.Bard is { ActiveSong: not BardSong.None } ? 1 : 0;
         _scriptTicksInSong = 0;
+        _songElapsedMs = 0;
     }
 
     public override JobGaugePayload GetPayload() =>
@@ -160,8 +171,8 @@ internal sealed class BardGaugeModel : JobGaugeModel
         if (_gauge is not { } bard)
             return;
 
-        // 换歌只清诗心（下面的 Set 分支），**不重置全局 DoT 节拍**：Repertoire 判定也是目标身上
-        // 那个每 3 秒一次的服务器时钟，换歌换的是判定结果往哪首歌的经济里记，不是时钟本身。
+        // 换歌清诗心（下面的 Set 分支），并让**歌自己的** 3 秒判定相位归零（`_songElapsedMs = 0`）。
+        // 全局 DoT 时钟只负责跳伤，不再决定诗心判定。
 
         // 78 级特性的两条出口，都在"唱贤者歌 / 放浪神歌"这一刻结算（`GrantMuse` 里有逐条注释）：
         //   * 旧歌是**军神**且身上有诗心 → 按换歌前一瞬的层数给 Muse（10 秒）；
@@ -210,13 +221,16 @@ internal sealed class BardGaugeModel : JobGaugeModel
 
         // 每**唱**一首歌就是脚本里的下一首（1-based）。重复唱同一首也算新的一首：真机上换歌会清诗心、
         // 重新起转，脚本的"第几首歌"必须跟着这个动作走，而不是跟着歌的枚举值走。
-        // 只认"唱成一首歌"：写成 None（停歌）不算一次演唱。
+        // B3：诗心判定相位也在这里归零——歌自己的 3 秒计时器从 0 起算。
         if (effect.Kind == SimulatedGaugeEffectKind.Set
-            && effect.Field.Id == SimulatedGaugeFieldId.ActiveSong
-            && effect.Value != (int)BardSong.None)
+            && effect.Field.Id == SimulatedGaugeFieldId.ActiveSong)
         {
-            _songOrdinal++;
-            _scriptTicksInSong = 0;
+            _songElapsedMs = 0;
+            if (effect.Value != (int)BardSong.None)
+            {
+                _songOrdinal++;
+                _scriptTicksInSong = 0;
+            }
         }
     }
 
@@ -279,7 +293,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
         return count;
     }
 
-    public override void AdvanceTime(long deltaMs)
+    public override void AdvanceTime(long deltaMs, SimulatedProcScript? procScript)
     {
         // 「军神的加护」独立于当前在唱什么：它恰恰是在换掉军神之后才成立的，所以要在
         // "没在唱歌就提前 return" 之前推它。Army's Ethos 同理（它是"军神到期之后"才有的东西）。
@@ -297,37 +311,56 @@ internal sealed class BardGaugeModel : JobGaugeModel
                 _ethosStacks = 0;
         }
 
-        // 没在唱歌时只推歌的剩余；诗心判定不在这里——它由世界的全局 DoT 节拍调 `OnDotTick`。
         if (_gauge is not { } bard || bard.ActiveSong == BardSong.None)
             return;
+
+        // 诗心判定按**歌自己的** 3 秒计时器走：起唱/换歌时 `_songElapsedMs` 归零，边界 3、6、…
+        // 每个边界判一次；严格小于歌时长（45 s 的 15 个边界里，45.0 s 那次不判，剩 14 次）。
+        var songEndElapsed = _songElapsedMs + bard.SongRemainingMs;
+        var newElapsed = _songElapsedMs + deltaMs;
+        var judgeUntil = Math.Min(newElapsed, songEndElapsed - 1);
+        if (judgeUntil >= GlobalProcIntervalMs)
+        {
+            var firstBoundary = (_songElapsedMs / GlobalProcIntervalMs) + 1;
+            var lastBoundary = judgeUntil / GlobalProcIntervalMs;
+            for (var boundary = firstBoundary; boundary <= lastBoundary; boundary++)
+                JudgeRepertoire(procScript);
+        }
 
         var remaining = bard.SongRemainingMs - deltaMs;
         // 到期必须**结束歌**（活动歌回 None、诗心归零），而不是把剩余钳到 0 却仍报那首歌：
         // 后者会让推演里这首歌永远在生效，换歌的规则（`OgcdSongRules.AdvanceSongCycle`）永远不触发。
         if (remaining <= 0)
         {
+            var expired = _gauge ?? bard;
             // 军神**自然到期**（没有换歌）且身上还有诗心 → 存成 Army's Ethos（30 秒）。
             // 这是"把 Muse 推迟到团辅窗口"的唯一途径，官方词条见文件头上那段。
-            if (bard.ActiveSong == BardSong.ArmysPaeon && bard.Repertoire > 0)
+            if (expired.ActiveSong == BardSong.ArmysPaeon && expired.Repertoire > 0)
             {
-                _ethosStacks = Math.Min(bard.Repertoire, MuseMaxStacks);
+                _ethosStacks = Math.Min(expired.Repertoire, MuseMaxStacks);
                 _ethosRemainingMs = EthosDurationMs;
             }
 
-            _gauge = bard with { ActiveSong = BardSong.None, SongRemainingMs = 0, Repertoire = 0 };
+            _gauge = expired with { ActiveSong = BardSong.None, SongRemainingMs = 0, Repertoire = 0 };
+            _songElapsedMs = 0;
             return;
         }
 
-        _gauge = bard with { SongRemainingMs = remaining };
+        _songElapsedMs = newElapsed;
+        // 判定可能刚改过诗心/灵魂之声：用**当前**量谱写剩余时间，不能拿判定前的 `bard` 快照覆盖。
+        if (_gauge is { } current)
+            _gauge = current with { SongRemainingMs = remaining };
     }
 
-    // 目标身上的全局 3 秒 DoT 节拍跳了一次。
-    // **没有脚本**：80% 用"每 5 跳成功 4 跳"的确定性节拍近似（项目禁止随机数），逐位与以前相同。
-    // **有脚本**：这一跳给不给完全由 `RepertoirePerSong[第几首歌][这首歌的第几跳]` 决定；越界 = 不给。
+    /// <summary>歌的 3 秒计时器走过一个边界。</summary>
+    private const long GlobalProcIntervalMs = 3_000;
+
+    // 歌的 3 秒计时器判了一次。
+    // **没有脚本**：80% 用"每 5 次成功 4 次"的确定性节拍近似（项目禁止随机数）。
+    // **有脚本**：这一次给不给完全由 `RepertoirePerSong[第几首歌][这首歌的第几次判定]` 决定；越界 = 不给。
     // 放浪神/军神加层（各自钳位），贤者不加层而是把碎心箭那一组的复唱往前推 7500ms。
-    // **节拍由世界给**：换歌不重置内置 4/5 节拍的相位、也不随某条 DoT 的施加时刻走；
-    // 脚本用的"这首歌第几跳"才随换歌归零（那正是脚本的 1-based 契约）。
-    public override void OnDotTick(SimulatedProcScript? procScript)
+    // 4/5 的全局相位 `_procTicks` 不随换歌重置（既有行为）；脚本下标 `_scriptTicksInSong` 随换歌归零。
+    private void JudgeRepertoire(SimulatedProcScript? procScript)
     {
         if (_gauge is not { } bard || bard.ActiveSong == BardSong.None)
             return;
@@ -455,6 +488,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
     {
         _gauge = _gauge,
         _procTicks = _procTicks,
+        _songElapsedMs = _songElapsedMs,
         _songOrdinal = _songOrdinal,
         _scriptTicksInSong = _scriptTicksInSong,
         _pendingRecastGroup = _pendingRecastGroup,

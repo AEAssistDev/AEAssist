@@ -40,7 +40,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 | `lindwurm` | 104 367 | 76 175 | 91 436 | 12 932 | 98.7 % | 378.4 s |
 | 均值 | 44 447 | 33 675 | 39 575 | 4 872 | — | — |
 
-**aggregate objective = 29 614.02**（对 A0 是 −0.098 %，对 b1 的 29 564.26 是 +0.169 %）。墙钟约 10 s。
+**aggregate objective = 29 614.02（旧口径，B3 前；B3 后见文末）**（对 A0 是 −0.098 %，对 b1 的 29 564.26 是 +0.169 %）。墙钟约 10 s。
 `--ogcd-commit=on` 的 **29 601.34**（默认 29 614.02）是这条 A/B 臂的读数；通道已随 S4 删除，读数与出处归档在 [negative-results.md](negative-results.md) §4。
 
 # `BardTuning` 接线后（2026-10-25，先验 = 改造前）
@@ -53,7 +53,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
   --weights=artifacts/tmp/tuning-prior.json --allow-research
 ```
 
-- 先验（`{"w":[2,8000,1.216,5000,200,250,0.04,35,140,4]}`）：**aggregate = 29 614.02**，逐场与上一节相同；
+- 先验（`{"w":[2,8000,1.216,5000,200,250,0.04,35,140,4]}`）：**aggregate = 29 614.02（旧口径，B3 前）**，逐场与上一节相同；
   同轮 `tools/bard-baseline.ps1 -Diff -Against b5` 18/18 + `eval-selection` 全 PASS。
 - 极端基因组（`{"w":[4,15000,1.4,10000,1000,0,0.2,100,400,4]}`）：**29 490.16**——改造前这一行与先验**逐位相同**
   （方案 §4.4 的"0 影响"读数），现在不同，说明参数真的进了决策。
@@ -63,6 +63,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 
 口径：`eval --suite=selection --weights=<只改这一维的文件> --allow-research`，其余九维取先验；读数是 aggregate。
 它只回答"这一维读没读"，**不回答"调它有没有收益"**。
+**这一节是 B3 之前的读数（旧口径）**；B3 后的当前读数见文末「B3 诗心判定改挂歌自己的 3 秒计时器」。
 
 | 只改这一维（其余先验） | aggregate | 说明 |
 |---|---:|---|
@@ -124,7 +125,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
   --allow-research
 ```
 
-**aggregate objective = 29 614.02**（120 秒折算，与 B 阶段逐位相同）。范围是 `selection` 的 5 场固定场景，
+**aggregate objective = 29 614.02（旧口径，B3 前；B3 后见文末）**（120 秒折算，与 B 阶段逐位相同）。范围是 `selection` 的 5 场固定场景，
 共 888 模拟秒（`free` 150 s；`burst-locked` / `dot-locked` / `banned` 各 120 s；`lindwurm` 378.4 s）。
 
 | 场景 | potency | expected | objective | partyBuff | gcd | dotUptime |
@@ -160,7 +161,7 @@ R10 的门是 `songCycleMs ∈ [117, 123]` 秒 ⇒ 三轴都过：我们 120.2�
 | 读数 | 先验 | 搜索候选 |
 |---|---:|---:|
 | `eval --suite=train` aggregate（搜索目标） | 28 996.38 | 29 060.07（**+0.22 %**） |
-| `eval --suite=selection` aggregate（尺子） | 29 614.02 | 29 603.55（**−0.1 %**） |
+| `eval --suite=selection` aggregate（尺子） | 29 614.02（旧口径） | 29 603.55（**−0.1 %**，旧口径） |
 | `eval --suite=heldout` mean delta | — | 0.0 %（worst `mix7` −0.9 % / best `mix8` +1.0 %） |
 | `dotUptime`（五场 + 留出轴） | 98.4–100 % | 98.4–100 % |
 
@@ -369,6 +370,56 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data facts `
 `counterexamples[]`。判定：**`global-clock`**（规则 `sharedTickRatio ≥ 0.90` ∧ 首跳延迟不同值 ≥ 2 ∧
 min 首跳延迟 ≤ 2 800 ms，写死在 [brd-facts-v1.md](../contracts/brd-facts-v1.md) 的附录）。
 两跑逐字节相同：`E2837A23…A34C61C`。
+
+# B3 诗心判定改挂歌自己的 3 秒计时器（2026-10-26 本机）
+
+B3 前（旧口径）：诗心判定跟目标身上的全局 DoT 3 秒节拍；B3 后：歌自己的计时器，起唱/换歌相位归零，
+45 s 自然到期那一次不判。4/5 的确定性节拍未变，脚本下标语义从「第几跳」改为「第几次判定」。
+**B3 阶段没有 Π（影子价格）可拟合；D3 用 B3 后的世界重拟。**
+
+## 计数与首判（同一套测试跑道，旧口径 → B3 后）
+
+| 场景 | 旧口径 | B3 后 | 首判 |
+|---|---|---|---|
+| 45 s 自然到期 | 15 次 | **14 次** | 3.0 s |
+| 43 s 切歌 | 14 / 15 次（随起唱相位） | **14 次** | 3.0 s |
+| 34 s 军神 | 11 / 12 次（随起唱相位） | **11 次** | 3.0 s |
+| 15 s 贤者（4/5 序列） | 5 次 / 4 成功，灵魂之声 +20 | 同左 | 3.0 s |
+
+## `eval --suite=selection --allow-research`（rollout 修完并重钉后）
+
+| 场景 | 旧口径（B3 前） potency / expected / objective | B3 后 potency / expected / objective | dot |
+|---|---|---|---|
+| free | 30 770 / 38 400 / 44 091 | 29 985 / 37 113 / 42 812 | 100.0 % → 100.0 % |
+| burst-locked | 20 990 / 22 155 / 22 957 | 20 850 / 21 977 / 22 779 | 98.9 % → 98.9 % |
+| dot-locked | 21 415 / 24 424 / 26 928 | 21 380 / 24 324 / 26 828 | 0 % → 0 % |
+| banned | 19 025 / 21 461 / 23 890 | 19 025 / 21 371 / 23 800 | 98.6 % → 98.6 % |
+| lindwurm | 76 175 / 91 436 / 104 367（gcd 160） | 74 605 / 88 838 / 101 779（gcd 159） | 98.7 % → **100.0 %** |
+| mean / aggregate | 33 675 / 39 575 / 44 447；29 614.02（旧口径） | 33 169 / 38 725 / 43 600；**29 058.59** | — |
+
+## `--ai-run`（rollout 修完）
+
+| 场景 | 旧口径（B3 前） potency / damage / gcd | B3 后 potency / damage / gcd |
+|---|---|---|
+| free | 21 830 / 24 651 / 49 | 21 650 / 24 507 / 49 |
+| burst-off | 20 750 / 21 856 / 50 | 20 630 / 21 652 / 50 |
+| dot-off | 21 140 / 23 647 / 50 | 20 920 / 23 443 / 49 |
+| banned | 18 560 / 20 955 / 49 | 18 560 / 20 953 / 49 |
+| timed-burst | 22 060 / 24 152 / 50 | 21 930 / 24 168 / 50 |
+
+动作计数变化：`refulgent-arrow` 11 → 10、`stormbite` 2 → 3（其余一致）。文件哈希：
+旧 `6F3462CB…F001FB38` → 新 `1F2F9987…FC8F777A`；`eval` 文件哈希
+旧 `E89BE2AD…1CA1` → 新 `19B2E0F8…2ACD0DDE`。18 组 trace + eval-selection 已用
+`tools/bard-baseline.ps1 -Tag b3` 重钉（`artifacts/baselines/b3/`，manifest 记 `commit=6611fc6 dirty=True`）；
+`--ai-run` 单独采集（本机无显示时 baseline 脚本的 ai-run 分支会卡住，脚本注释已说明）。
+
+**归因**（不是「45 s 歌少第 15 次判定」）：
+(a) 旧网格在相位合适时能把 12 次塞进 34.1 s 军神、15 次塞进 43 s 歌（即计划写的 14/15、11/12）；
+新网格固定 14 / 11。
+(b) 判定相位整体平移 0.7–1.7 s，改变 PP / Apex 时机（free-3g100 的 PP 24.0 → 25.8 s、8 → 7 次）。
+(c) 包内 rollout 仍按旧网格预测诗心（本批已修，`BardRollout.Advance` 改为歌判定 14/14/11，
+DoT 只结算伤害；修完后上述读数又重钉了一次）。
+`dotUptime` 没有下降（lindwurm 98.7 % → 100.0 %）。
 
 # 重放说明
 

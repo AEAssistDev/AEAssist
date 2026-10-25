@@ -52,19 +52,16 @@ internal abstract class JobGaugeModel
     /// <summary>照着一条效果改量谱。无槽位时**静默跳过**——效果是内容，量谱结构不在就没有那一项可改。</summary>
     public abstract void Apply(in SimulatedGaugeEffect effect);
 
-    /// <summary>让会到期的字段递减。<see cref="TimeScope"/> 为 <see cref="GaugeTimeScope.None"/> 时不会被调。</summary>
-    public virtual void AdvanceTime(long deltaMs)
-    {
-    }
-
     /// <summary>
-    /// 目标身上的全局 DoT 3 秒节拍跳了一次。模型可以借此推进"每 3 秒判定一次"的资源
-    /// （诗人 Repertoire 是第一个消费者）。默认什么都不做。
-    /// **这是全局节拍，不随某条 DoT 的施加时刻或换歌重置**；模型自己决定要不要按当前状态给资源。
-    /// <paramref name="procScript"/> 是这一场声明的运气脚本（null = 没声明，按内置节拍）：
-    /// 世界不解释"诗心这一跳给不给"，只把显式输入交给模型。
+    /// 这首歌生效以来判定了几次「每 3 秒一次」的资源机会。默认 0；诗人用它对应真机
+    /// `WORLD songProc.checkIndex`。**模拟侧探针量，不是宿主契约**，不进 `CombatFrame`。
     /// </summary>
-    public virtual void OnDotTick(SimulatedProcScript? procScript)
+    public virtual int SongProcCount => 0;
+
+    /// <summary>让会到期的字段递减。<see cref="TimeScope"/> 为 <see cref="GaugeTimeScope.None"/> 时不会被调。</summary>
+    /// <param name="deltaMs">这一次推进的毫秒数。</param>
+    /// <param name="procScript">这一场声明的运气脚本（null = 没声明，按内置节拍）；默认实现忽略。</param>
+    public virtual void AdvanceTime(long deltaMs, SimulatedProcScript? procScript)
     {
     }
 

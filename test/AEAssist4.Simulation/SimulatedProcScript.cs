@@ -9,8 +9,8 @@ namespace AEAssist4.Simulation;
 /// 两个接缝各自独立地由本类型接管（空集合 / 空列表 = **这个接缝不声明**，继续走世界原有的确定性节拍）：
 ///   * 鹰眼：<see cref="HawksEyeAfterWeaponUse"/> 是"第几次武器技能提交之后给一次鹰眼"的集合（1-based，
 ///     数的是**全局武器技能提交序号**，见 `SimulatedCombatWorld` 的 `_weaponUseCount`）；
-///   * 诗心：<see cref="RepertoirePerSong"/> 按"第几首歌（1-based，按**唱**歌计）"给一份逐跳脚本，
-///     每个 bool 表示那一跳 DoT 判定是否给 1 层（或贤者歌的"获得诗心"事件，灵魂之声照样 +5）。
+///   * 诗心：<see cref="RepertoirePerSong"/> 按"第几首歌（1-based，按**唱**歌计）"给一份逐次判定脚本，
+///     每个 bool 表示这次歌判定是否给 1 层（或贤者歌的"获得诗心"事件，灵魂之声照样 +5）。
 ///
 /// **兼容性保证**：脚本缺失（null）或者两个集合都为空时，世界的读数与引入本类型之前**逐位相同**。
 /// 这条不是约定而是被回归测试钉死的（`ProcScriptTests.AbsentScriptKeepsThePreScriptBaseline`）。
@@ -32,7 +32,7 @@ public sealed class SimulatedProcScript
     public IReadOnlySet<int> HawksEyeAfterWeaponUse { get; }
 
     /// <summary>
-    /// 诗心：按第 N 首歌（1-based，从 1 起；一首歌唱两次算两首）给一份逐跳脚本。
+    /// 诗心：按第 N 首歌（1-based，从 1 起；一首歌唱两次算两首）给一份逐次判定脚本。
     /// 内层第 M 个 bool = 这首歌开始以来的第 M 跳 DoT 判定是否给 1 层；越界 = 这一跳不给。
     /// 空列表（或某首歌的列表为空）= 这个接缝不声明 / 这首歌不给。
     /// 下标活在量谱模型里：死亡把量谱打回初值时模型换一份新的，歌序号从新模型的第 1 首重新起数

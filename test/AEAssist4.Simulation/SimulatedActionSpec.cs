@@ -496,8 +496,8 @@ public static class SimulatedActionSpecs
     // 诗人的量谱累积规则：**没有**按 GCD 的规则。
     //
     // 官方 Job Guide 7.5 特性原文（Soul Voice @80）："Increases Soul Voice Gauge by 5 each time
-    // Repertoire is granted."——灵魂之声跟着**诗心**走，不是跟着 GCD 走。诗心由三处产生：世界的全局
-    // 3 秒 DoT 判定（`BardGaugeModel.OnDotTick`）、九天连箭的 +1 层（`AddRepertoire` 效果）、
+    // Repertoire is granted."——灵魂之声跟着**诗心**走，不是跟着 GCD 走。诗心由三处产生：歌自己的
+    // 3 秒计时器（`BardGaugeModel.AdvanceTime` / `JudgeRepertoire`）、九天连箭的 +1 层（`AddRepertoire` 效果）、
     // 以及它们换来的诗心层数；三处都在 `BardGaugeModel.GrantRepertoire` 里顺带 +5 灵魂之声。
     // 以前这里留了一条"歌生效期间每 GCD +5"的近似规则，叠在模型上会把灵魂之声双记一份。
     public static IReadOnlyList<SimulatedGaugeRule> BardGaugeRules { get; } = [];

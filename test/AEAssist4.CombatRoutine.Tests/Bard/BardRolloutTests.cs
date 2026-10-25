@@ -510,7 +510,7 @@ public class BardRolloutTests
         Assert.Equal(100, roll.SoulVoice);
     }
 
-    // 没在唱歌时不给诗心也不给灵魂之声（世界的 `OnDotTick` 第一句就是"没歌就返回"）。
+    // 没在唱歌时不给诗心也不给灵魂之声（歌自己的 `JudgeRepertoire` 第一句就是"没歌就返回"）。
     [Fact]
     public void NoSongMeansNoGaugeTick()
     {
@@ -626,6 +626,103 @@ public class BardRolloutTests
 
         Assert.Throws<ArgumentOutOfRangeException>(() => roll.Advance(-1));
         Assert.Equal(3_500, roll.NowMs);
+    }
+
+    // ── B3：rollout 的诗心网格必须与世界一致 ──────────────────────────────
+
+    [Fact]
+    public void SongJudgementsUseTheSongsOwnThreeSecondGrid()
+    {
+        var natural = BardRollout.Start(State(song: BardSong.ArmysPaeon, songRemainingMs: 45_000));
+        natural.Advance(45_000);
+        Assert.Equal(14, natural.SongProcCount);
+
+        var cutAt43 = BardRollout.Start(State(song: BardSong.ArmysPaeon, songRemainingMs: 45_000));
+        cutAt43.Advance(43_000);
+        Assert.Equal(14, cutAt43.SongProcCount);
+
+        var armyAt34 = BardRollout.Start(State(song: BardSong.ArmysPaeon, songRemainingMs: 45_000));
+        armyAt34.Advance(34_000);
+        Assert.Equal(11, armyAt34.SongProcCount);
+
+        var midSong = BardRollout.Start(State(song: BardSong.ArmysPaeon, songRemainingMs: 30_000));
+        Assert.Equal(5, midSong.SongProcCount); // 已过 15 s：seed 的是历史判定数
+    }
+
+    [Fact]
+    public void SongJudgementsAreIndependentOfDotTicks()
+    {
+        var roll = BardRollout.Start(State(song: BardSong.ArmysPaeon, songRemainingMs: 45_000));
+        roll.Advance(2_900);
+        roll.SubmitGcd(BardAction.CausticBite);
+
+        roll.Advance(100); // 3.0 s：DoT 跳 + 歌判定同刻；歌判定只算一次
+        Assert.Equal(1, roll.SongProcCount);
+        Assert.True(roll.Damage > 0d);
+
+        roll.Advance(3_000); // 6.0 s：DoT 又跳，但歌判定也到 2
+        Assert.Equal(2, roll.SongProcCount);
+    }
+
+    [Fact]
+    public void NoSongMeansNoSongJudgements()
+    {
+        var roll = BardRollout.Start(State(causticMs: 45_000));
+        roll.Advance(9_000);
+
+        Assert.Equal(0, roll.SongProcCount);
+        Assert.Equal(0, roll.Repertoire);
+        Assert.True(roll.Damage > 0d); // DoT 仍在跳，只是不给诗心
+    }
+
+    [Fact]
+    public void SwitchingSongsResetsTheJudgementPhase()
+    {
+        var roll = BardRollout.Start(State(song: BardSong.ArmysPaeon, songRemainingMs: 45_000));
+        roll.Advance(10_000);
+        Assert.Equal(3, roll.SongProcCount);
+
+        roll.SubmitOgcd(BardAction.WanderersMinuet);
+        Assert.Equal(0, roll.SongProcCount);
+        roll.Advance(2_999);
+        Assert.Equal(0, roll.SongProcCount);
+        roll.Advance(1);
+        Assert.Equal(1, roll.SongProcCount);
+    }
+
+    [Fact]
+    public void DotTicksAndSongJudgementsOffsetByOneHundredMilliseconds()
+    {
+        var roll = BardRollout.Start(State(elapsedMs: 100, song: BardSong.ArmysPaeon, songRemainingMs: 45_000, causticMs: 45_000));
+
+        roll.Advance(2_900); // 2.9 s：DoT 跳，歌还没判
+        Assert.Equal(1, TickCount(roll));
+        Assert.Equal(0, roll.SongProcCount);
+
+        roll.Advance(100); // 3.0 s：歌判定
+        Assert.Equal(1, roll.SongProcCount);
+
+        roll.Advance(2_900); // 5.9 s：DoT 再跳，歌还没判
+        Assert.Equal(2, TickCount(roll));
+        Assert.Equal(1, roll.SongProcCount);
+
+        roll.Advance(100); // 6.0 s：歌再判
+        Assert.Equal(2, roll.SongProcCount);
+    }
+
+    [Fact]
+    public void MidSongStartUsesTheRemainingPhase()
+    {
+        var mid = BardRollout.Start(State(song: BardSong.ArmysPaeon, songRemainingMs: 42_100));
+        Assert.Equal(100, mid.MsToNextSongTick()); // 已过 2.9 s，下一次在 3.0 s
+
+        var cutAt43 = BardRollout.Start(State(song: BardSong.ArmysPaeon, songRemainingMs: 42_100));
+        cutAt43.Advance(40_100); // 歌总共 43 s（已过 2.9 s）
+        Assert.Equal(14, cutAt43.SongProcCount);
+
+        var armyAt34 = BardRollout.Start(State(song: BardSong.ArmysPaeon, songRemainingMs: 42_100));
+        armyAt34.Advance(31_100); // 歌总共 34 s
+        Assert.Equal(11, armyAt34.SongProcCount);
     }
 
     // ── 夹具 ────────────────────────────────────────────────────────────────

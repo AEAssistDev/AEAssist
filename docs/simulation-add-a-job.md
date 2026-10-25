@@ -33,7 +33,7 @@
 
 按需覆盖两个：
 
-- `TimeScope`：量谱里有**会到期的字段**就报 `GaugeTimeScope.Timers`，同时实现 `AdvanceTime(deltaMs)`（诗人是歌计时）。
+- `TimeScope`：量谱里有**会到期的字段**就报 `GaugeTimeScope.Timers`，同时实现 `AdvanceTime(deltaMs, procScript)`（诗人是歌计时 + 每 3 秒判定）。
 - 静态的 `TryReadFieldOf(槽位, field, out value)`：**如果要支持"按一份指定载荷读字段"**（条件判定要用，
   见 `SimulatedGaugeRegistry.TryReadField`）。诗人把它实现成静态版，于是"读"完全不碰任何模型实例。
 

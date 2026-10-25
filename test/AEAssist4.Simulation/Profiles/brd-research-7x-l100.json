@@ -60,7 +60,7 @@
     {
       "id": "song-judgement-count",
       "question": "Does one 45 s song produce 14 or 15 repertoire judgement opportunities?",
-      "currentDefault": "One global 3 s DoT tick (SimulatedCombatWorld.Time.cs:112-135) gives 15 opportunities in 45 s; the 4-of-5 cadence in BardGaugeModel.cs:212-229 yields 12 successes. The research doc claims 14 judgements.",
+      "currentDefault": "Song's own 3 s timer (BardGaugeModel.AdvanceTime / JudgeRepertoire, BardGaugeModel.cs:295) judges at elapsed 3, 6, ..., 42 s: 14 judgements in a 45 s song (the 45.0 s expiry itself is not judged), 14 when switching at 43 s, and 11 in 34 s; the first judgement is at 3 s. The phase resets on every SetSong.",
       "probe": "WORLD songProc: checkIndex, repBefore/repAfter, soulBefore/soulAfter for one full song"
     },
     {

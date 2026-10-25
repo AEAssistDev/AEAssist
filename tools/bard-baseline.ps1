@@ -163,10 +163,12 @@ if (-not $Diff) {
     Write-Host "采集基线 '$Tag' → $dir"
 
     $cases = New-Cases
+    $dirty = @(& git -C $root status --porcelain).Count -gt 0
     $manifest = @{
         tag = $Tag
         createdAt = (Get-Date).ToString("o")
         commit = (& git -C $root rev-parse --short HEAD)
+        dirty = $dirty
         cases = $cases
     }
     $manifestJson = $manifest | ConvertTo-Json -Depth 6

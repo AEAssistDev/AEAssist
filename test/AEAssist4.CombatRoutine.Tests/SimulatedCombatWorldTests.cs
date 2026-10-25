@@ -441,7 +441,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(2_100f, world.GetRemainingGCDMs());
     }
 
-    // 三首战歌都按 DoT 的 3 秒节拍给诗心：80% 用"每 5 跳成功 4 跳"的确定性节拍近似。
+    // 三首战歌都按**歌自己的** 3 秒计时器给诗心：80% 用"每 5 次成功 4 次"的确定性节拍近似。
     [Fact]
     public void SongTickGrantsRepertoireEveryThreeSeconds()
     {

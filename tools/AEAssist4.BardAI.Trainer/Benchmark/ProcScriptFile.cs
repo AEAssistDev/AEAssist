@@ -10,7 +10,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <code>
 /// {"hawksEyeAfterWeaponUse":[3,7],"repertoirePerSong":[[true,false,true],[true,true]]}
 /// </code>
-/// **严格解析**：字段名写错、类型不对、序号不是 ≥1 的整数、序号重复、逐跳数组里不是 bool ——
+/// **严格解析**：字段名写错、类型不对、序号不是 ≥1 的整数、序号重复、逐次判定数组里不是 bool ——
 /// 一律 <see cref="InvalidDataException"/> 并点名出错字段的下标；不存在"读一半"的返回值。
 /// 这一层只做格式校验，不猜语义：脚本本身就是运气，读错一个数字等于换了一套运气，
 /// 静默兜底会让报告里的"同一套运气"变成假的。

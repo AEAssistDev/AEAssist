@@ -88,7 +88,7 @@ public sealed partial class SimulatedCombatWorld
         if (_gaugeModel is not { TimeScope: GaugeTimeScope.Timers } model)
             return;
 
-        model.AdvanceTime(deltaMs);
+        model.AdvanceTime(deltaMs, _procScript);
         // 量谱模型只说"该把某个复唱组往前推多少"，复唱表在世界手里——这里取走并施加。
         while (model.TryTakeRecastAdvance(out var recastGroup, out var advanceMs))
             AdvanceRecastGroup(recastGroup, advanceMs);
@@ -111,4 +111,11 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>当前诗心层数；读不到时报 0。</summary>
     public byte Repertoire =>
         TryReadGaugeField(SimulatedGaugeFieldId.Repertoire, out var value) ? (byte)Math.Clamp(value, 0, 255) : (byte)0;
+
+    /// <summary>
+    /// 歌生效以来「每 3 秒一次」的资源判定了几次；换歌/死亡归零。**对应真机探针的 `WORLD songProc.checkIndex`，
+    /// B2b 未做，证据等级待探针**。
+    /// 这是模拟侧探针量，不是宿主契约；不进 `CombatFrame`。
+    /// </summary>
+    public int SongProcCount => _gaugeModel?.SongProcCount ?? 0;
 }

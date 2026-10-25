@@ -66,7 +66,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// （`SetStatuses` / `SetGauge`）：那两样是"手上有什么"的场面设定，不是伤害路径，
 /// 而且真的去凑（打三次武器技能等鹰眼）会把时钟推得离窗口太远。</item>
 /// <item>**军神不进世界门**（报告里打在 `excluded:` 行）：世界的歌会自己攒诗心
-/// （`BardGaugeModel.OnDotTick` 每 3 秒 4/5），军神的 4 %/层 GCD 加速于是真的把 45 秒里的 GCD 数
+/// （`BardGaugeModel.JudgeRepertoire`，歌自己的 3 秒计时器），军神的 4 %/层 GCD 加速于是真的把 45 秒里的 GCD 数
 /// 从 18 推到 21——那是 P2b 的2.5 秒网格该算的东西，P1 的 GCD 只有 2 500 ms 一档。
 /// 它的 +0.75 % 直击率与换歌账仍在纯函数层钉着。</item>
 /// </list>
@@ -635,7 +635,7 @@ public class BardDamageModelTests
         // 歌：45 秒覆盖臂。
         readings.AddSwitch(BardAction.WanderersMinuet, FlatNoBuffStage, WanderersMinuet, windowMs: 45_000);
         readings.AddSwitch(BardAction.MagesBallad, FlatNoBuffStage, MagesBallad, windowMs: 45_000);
-        // 军神**不进世界门**：世界在唱歌期间靠**歌自己**的诗心判定（`BardGaugeModel.OnDotTick`，
+        // 军神**不进世界门**：世界在唱歌期间靠**歌自己**的诗心判定（`BardGaugeModel.JudgeRepertoire`，
         // 每 3 秒 4/5 概率）攒诗心，军神的 4 %/层 GCD 加速于是真的把 45 秒里的 GCD 数从 18 推到 21。
         // P1 的 GCD 只有 2 500 ms 一档（P2b 才按 2.5 秒网格算实际 GCD 数），所以它的世界读数
         // 与模型（只算 +0.75 % 直击率）**不同量纲**。纯函数层仍然钉它的 +0.75 % 与换歌账。

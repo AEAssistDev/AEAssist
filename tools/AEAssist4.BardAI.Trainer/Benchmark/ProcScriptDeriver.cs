@@ -134,9 +134,10 @@ public static class ProcScriptDeriver
 
     /// <summary>
     /// 诗心逐首脚本：**最大值假设**。每首歌唱出来的那一刻到下一首（或记录末尾）的跨度取
-    /// `min(45s, 间隔)`，跳数 = `跨度 / 3000 + 1`（含歌开始的那一跳），每一跳都给 true。
-    /// 国服 FFLogs v1 没有 buff/damage 事件，逐跳的真实结果读不出来——这份脚本说的是
-    /// "如果每一跳都命中"，重放因此把 Pitch Perfect 按最高档计价。
+    /// `min(45s, 间隔)`，判定数 = `floor((跨度 − 1) / 3000)`（第 0 项 = 歌起唱后 3 s 那次判定；
+    /// 45 s 14 次、43 s 14 次、34 s 11 次），每一项都给 true。
+    /// 国服 FFLogs v1 没有 buff/damage 事件，逐次判定的真实结果读不出来——这份脚本说的是
+    /// "如果每次判定都命中"，重放因此把 Pitch Perfect 按最高档计价。
     /// </summary>
     private static List<IEnumerable<bool>> DeriveRepertoire(
         IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
@@ -157,10 +158,10 @@ public static class ProcScriptDeriver
         for (var index = 0; index < songStarts.Count; index++)
         {
             // 最后一首没有"下一首"：用记录里最后一个动作的时刻当边界（再按 45 秒上限截）。
-            // 记录提前结束时多给的跳数永远不会被世界取用（歌没唱到那么久）。
+            // 记录提前结束时多给的判定永远不会被世界取用（歌没唱到那么久）。
             var end = index + 1 < songStarts.Count ? songStarts[index + 1] : lastRecordedAt;
             var span = Math.Min(SongDurationMs, end - songStarts[index]);
-            var ticks = span <= 0 ? 0 : (int)(span / DotTickIntervalMs) + 1;
+            var ticks = span <= 1 ? 0 : (int)((span - 1) / DotTickIntervalMs);
             songs.Add(Enumerable.Repeat(true, ticks));
             grants += ticks;
         }
@@ -177,7 +178,7 @@ public static class ProcScriptDeriver
     /// </summary>
     /// <param name="Script">推出来的运气脚本。</param>
     /// <param name="HawksEyeGrants">鹰眼序号个数（去重后；世界只会在其中能触发 proc 的动作上真的发）。</param>
-    /// <param name="RepertoireGrants">诗心 true 的个数（= 各首跳数之和）。</param>
+    /// <param name="RepertoireGrants">诗心 true 的个数（= 各首判定数之和）。</param>
     /// <param name="Songs">记录里唱过几首歌（= 逐首脚本的行数）。</param>
     /// <param name="Refulgents">记录里辉煌箭/影噬箭的发数（推导的证据数）。</param>
     /// <param name="DegenerateRefulgent">是否出现过"第一发 GCD 就是辉煌箭"（没有前驱可挂，已退到序号 1）。</param>

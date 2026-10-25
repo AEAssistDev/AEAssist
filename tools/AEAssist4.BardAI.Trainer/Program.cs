@@ -373,7 +373,7 @@ internal static class Program
             eval 只收 <path>（没有记录可推）。derived 的诗心按最大值假设（每跳都给，assumption=repertoire:full），
             因为国服 v1 没有 buff/damage 事件——重放因此把 Pitch Perfect 按最高档计价，这是假设不是读数。
             显式 JSON 形如 {"hawksEyeAfterWeaponUse":[3,7],"repertoirePerSong":[[true,false,true],[true]]}：
-            序号是 1-based 的**武器技能**提交序号；逐跳数组按**第几首歌**（按唱计）分，true = 这一跳给 1 层。
+            序号是 1-based 的**武器技能**提交序号；逐次判定数组按**第几首歌**（按唱计）分，true = 这次判定给 1 层。
             字段缺省 = 那个接缝仍用内置节拍；整份不给 = 行为与以前逐位相同。
 
             机制：当前唯一 profile 是研究口径（deployable=false，未确认项见

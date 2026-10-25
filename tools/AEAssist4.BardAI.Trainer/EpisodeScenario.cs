@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using AEAssist.ACR.BardAI.Ai;
 using AEAssist4.Simulation;
 
@@ -70,7 +70,7 @@ public readonly record struct EpisodeScenario(
             var fold = 0u;
             foreach (var ordinal in script.HawksEyeAfterWeaponUse)
                 fold += Mix((uint)ordinal + 1u);
-            // 诗心按 (歌序号, 这首歌第几跳) 折叠：位置变了签名就变，同一份脚本两次折叠相同。
+            // 诗心按 (歌序号, 这首歌第几次判定) 折叠：位置变了签名就变，同一份脚本两次折叠相同。
             for (var song = 0; song < script.RepertoirePerSong.Count; song++)
             {
                 var ticks = script.RepertoirePerSong[song];
