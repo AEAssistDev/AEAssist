@@ -489,20 +489,19 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 调度器臂的 `late` p50 **2 146 ms** / p99 **14 164 ms** / max **16 869 ms**，not-ready 的
 `readyAtSubmit − recordedAt` p50 **59 ms** / p99 **6 572 ms**；这是队列/重试行为，**不是世界机制**。
 
-**DoT 归因**：直接臂只有 1 324 跳（日志 4 876，少 3 552）；DoT 施加 46/46 accepted、late 0。
-但 `46` 只数了 7406/7407 的 accepted，**不含 3560 Iron Jaws 的刷新**；第一份 parse 实际是
-1200 apply1+refresh9、1201 apply1+refresh9，直接臂 accepted apply1+refresh7（每状态）。
-日志 DoT 跳按 `damage` 事件 `ability.guid=1000000+status`（1200/1201），按 timestamp/status/target
-去重，`calculateddamage` 不取；`DamageLog` 记录所有状态、无目标/状态过滤。
-第一份 parse 覆盖：1200 日志 123 跳 / 世界 15 跳（12.2%），1201 124/15（12.1%）；施加/刷新
-accepted 后世界仍只跳 15，说明差距在**世界状态覆盖/刷新语义**，不是 `DamageLog` 只采了部分状态。
-
-**账对平（first parse）**：`logCasts=290`，`attempted=287`，`skipped=3`，`290=287+3`；
-逐动作表在报告 `firstParseReconciliation`。
+**对账/探针（first parse）**：`logCasts=290`，`attempted=287`，`skipped=3`，`290=287+3`；
+逐动作表在报告 `firstParseReconciliation`。`46` 只数 7406/7407 的 accepted，不含 3560 Iron Jaws 刷新。
+探针（`firstStatusProbe`/`firstTickProbe`）：目标正确（targetObjectId=7）；7407 在 534 ms 挂 1201，
+7406 在 3031 ms 挂 1200；**第一处不一致 = 20731 ms 的 3560 Iron Jaws：日志有刷新，世界拒绝
+（`当前不就绪`），1200/1201 remaining 保持 27300/24803**；到 63344 ms 再次 3560 时
+Before/After 都为空，DoT 已过期，`RefreshOnly` 判 false，所以 accepted 但没有续上。世界只跳 15 次/状态
+（一个 45 s 周期），日志 123/124；20731 的漏续导致后段全失。
 
 **最终判定：B6 不通过**。派生 proc 脚本已接（cast **76.0%**、DoT **26.8%**，100/20 ms 同），
-仍远低于 99%/95%；不再找输入，差距归因到世界复唱/动画锁与 DoT 覆盖/刷新语义。按计划停在第 5 步、
-只留研究报告、不翻 `deployable`，未放宽窗口/阈值。调度器臂 61.2%/58.7% 的差异来自队列/重试；
+仍远低于 99%/95%；脚本只把 7409 前提拒绝从 253 降到 270（未消），真正 DoT 主因是上面这条：
+日志刷新在 20731 被世界 GCD 拒绝 → 状态在 45 s 到期 → 后续 Iron Jaws 只做 `RefreshOnly` 判 false。
+不再找输入，按世界时序差距停在第 5 步，不翻 `deployable`，未放宽窗口/阈值。
+调度器臂 61.2%/58.7% 的差异来自队列/重试；`intent-match` 是策略一致率，不是本表的世界保真度。
 `intent-match` 是策略一致率，不是本表的世界保真度。
 
 # 重放说明

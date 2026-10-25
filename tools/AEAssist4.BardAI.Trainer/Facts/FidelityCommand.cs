@@ -63,14 +63,14 @@ public static class FidelityCommand
                 ? FflogsReplay.RunForce(parse, schedule, phase, gcdDurationMs: fastGcd, stepMs: 20)
                 : null;
             var direct100 = gcd is { } directGcd
-                ? DirectWorldReplay.Run(parse, schedule, directGcd, phase, 100)
+                ? DirectWorldReplay.Run(parse, schedule, directGcd, phase, 100, probe: rows.Count == 0)
                 : null;
             var direct20 = gcd is { } directFastGcd
                 ? DirectWorldReplay.Run(parse, schedule, directFastGcd, phase, 20)
                 : null;
             var procScript = ProcScriptDeriver.Derive(parse.Actions);
             var scripted100 = gcd is { } scriptedGcd
-                ? DirectWorldReplay.Run(parse, schedule, scriptedGcd, phase, 100, procScript)
+                ? DirectWorldReplay.Run(parse, schedule, scriptedGcd, phase, 100, procScript, probe: rows.Count == 0)
                 : null;
             var scripted20 = gcd is { } scriptedFastGcd
                 ? DirectWorldReplay.Run(parse, schedule, scriptedFastGcd, phase, 20, procScript)
@@ -93,6 +93,14 @@ public static class FidelityCommand
         }
 
         var firstReconciliation = BuildReconciliation(root, parses[0], rows[0].ScriptedRun!);
+        var firstStatusProbe = (rows[0].ScriptedRun?.StatusProbes ?? [])
+            .Where(probe => probe.ActionId is 7_406 or 7_407 or 3_560)
+            .Take(40)
+            .ToArray();
+        var firstTickProbe = (rows[0].ScriptedRun?.DamageLog ?? [])
+            .Where(tick => tick.SourceId is 1_200 or 1_201)
+            .Take(40)
+            .ToArray();
         var castTotal = rows.Sum(row => row.CastTotal);
         var defaultMatched = rows.Sum(row => row.Default.CastMatched);
         var fittedMatched = rows.Sum(row => row.Fitted?.CastMatched ?? 0);
@@ -230,6 +238,8 @@ public static class FidelityCommand
                 firstTen = rows.FirstOrDefault()?.Direct?.FirstTen ?? [],
             },
             firstParseReconciliation = firstReconciliation,
+            firstStatusProbe,
+            firstTickProbe,
             scripted = new
             {
                 accepted = rows.Sum(row => row.Scripted?.Accepted ?? 0),

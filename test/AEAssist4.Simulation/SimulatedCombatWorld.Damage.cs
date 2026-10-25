@@ -270,7 +270,7 @@ public sealed partial class SimulatedCombatWorld
     // 分成两个入口而不是加个 bool：读错来源是这一块最容易犯的错，而它不会抛，只会让数字悄悄变小。
     private void DealDamage(uint sourceId, float potency, float multiplier, bool isDot,
         double criticalRate, double criticalMultiplier, double directHitRate, double directHitMultiplier,
-        ulong? targetObjectId = null, long? atMs = null)
+        ulong? targetObjectId = null, long? atMs = null, long? statusRemainingMs = null)
     {
         if (potency <= 0f)
             return;
@@ -341,7 +341,8 @@ public sealed partial class SimulatedCombatWorld
                 atMs ?? _clock.ElapsedMs,
                 sourceId,
                 targetObjectId ?? 0,
-                potency));
+                potency,
+                statusRemainingMs));
             if (_damageLog.Count > 65_536)
                 _damageLog.RemoveAt(0);
         }
@@ -401,4 +402,9 @@ public sealed partial class SimulatedCombatWorld
 }
 
 /// <summary>B6 只读诊断：一次 DoT 跳的绝对时刻、状态 id、目标与原始威力；不参与结算。</summary>
-public readonly record struct DiagnosticDamageEvent(long AtMs, uint SourceId, ulong TargetObjectId, float Potency);
+public readonly record struct DiagnosticDamageEvent(
+    long AtMs,
+    uint SourceId,
+    ulong TargetObjectId,
+    float Potency,
+    long? StatusRemainingMs = null);

@@ -18,13 +18,15 @@ public static class DirectWorldReplay
         long? gcdDurationMs,
         long dotPhaseMs,
         int stepMs,
-        SimulatedProcScript? procScript = null)
+        SimulatedProcScript? procScript = null,
+        bool probe = false)
     {
         var world = TrainingWorld.Create(pullReady: true, gcdDurationMs);
         world.SetSchedule(schedule);
         world.SetDotTickPhaseForDiagnostics(dotPhaseMs);
         world.DeclareProcScript(procScript);
         var attempts = new List<Attempt>();
+        var probes = new List<StatusProbe>();
         foreach (var row in parse.Actions.OrderBy(action => action.T))
         {
             if (!row.Mapped || row.Kind is not ("gcd" or "ogcd") || row.Id is <= 0 or > uint.MaxValue
@@ -39,11 +41,16 @@ public static class DirectWorldReplay
             var delta = row.T - world.MonotonicTimeMs;
             if (delta > 0)
                 world.Advance(delta);
+            var before = probe ? Snapshot(world) : [];
             ref readonly var definition = ref BardActions.Of(action);
             var target = definition.Target == ActionTargetCompatibility.Hostile
                 ? ResolvedActionTarget.ForObjectId(TrainingWorld.MainTargetObjectId)
                 : ResolvedActionTarget.ForObjectId(TrainingWorld.PartyMemberObjectId);
             var result = world.TryUseAction((uint)row.Id, ActionKind.Action, target);
+            if (probe)
+                probes.Add(new StatusProbe(row.T, world.MonotonicTimeMs, (uint)row.Id,
+                    row.Kind == "gcd" ? ResolverLane.Gcd : ResolverLane.Ogcd, result.Succeeded, target.ObjectId,
+                    before, Snapshot(world)));
             attempts.Add(new Attempt(row.T, world.MonotonicTimeMs, (uint)row.Id,
                 row.Kind == "gcd" ? ResolverLane.Gcd : ResolverLane.Ogcd,
                 result.Succeeded, result.Succeeded ? "accepted" : result.FailureReason ?? result.FailureKind.ToString()));
@@ -52,8 +59,36 @@ public static class DirectWorldReplay
         var tail = parse.DurationMs - world.MonotonicTimeMs;
         if (tail > 0)
             world.Advance(tail);
-        return new Result(attempts, world.DamageLog);
+        return new Result(attempts, world.DamageLog, probes);
     }
+
+    private static StatusSample[] Snapshot(SimulatedCombatWorld world)
+    {
+        var buffer = new StatusSnapshot[128];
+        if (!world.TryCopyStatuses(buffer, out var count))
+            return [];
+        var result = new List<StatusSample>(count);
+        for (var index = 0; index < count; index++)
+        {
+            var status = buffer[index];
+            if (status.StatusId is 1_200 or 1_201)
+                result.Add(new StatusSample(status.StatusId, status.TargetObjectId, status.RemainingMs));
+        }
+
+        return result.ToArray();
+    }
+
+    public readonly record struct StatusSample(uint StatusId, ulong TargetObjectId, long? RemainingMs);
+
+    public readonly record struct StatusProbe(
+        long RecordedAtMs,
+        long SubmittedAtMs,
+        uint ActionId,
+        ResolverLane Lane,
+        bool Accepted,
+        ulong TargetObjectId,
+        IReadOnlyList<StatusSample> Before,
+        IReadOnlyList<StatusSample> After);
 
     public readonly record struct Attempt(
         long RecordedAtMs,
@@ -65,5 +100,6 @@ public static class DirectWorldReplay
 
     public sealed record Result(
         IReadOnlyList<Attempt> Attempts,
-        IReadOnlyList<DiagnosticDamageEvent> DamageLog);
+        IReadOnlyList<DiagnosticDamageEvent> DamageLog,
+        IReadOnlyList<StatusProbe> StatusProbes);
 }

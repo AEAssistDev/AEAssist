@@ -162,7 +162,8 @@ public sealed partial class SimulatedCombatWorld
                 DealDamage(_statuses[index].StatusId, runtime.Potency, runtime.SnapshotMultiplier, isDot: true,
                     runtime.CriticalHitRate, runtime.CriticalHitMultiplier,
                     runtime.DirectHitRate, runtime.DirectHitMultiplier,
-                    targetObjectId: _statuses[index].TargetObjectId, atMs: tickAtMs);
+                    targetObjectId: _statuses[index].TargetObjectId, atMs: tickAtMs,
+                    statusRemainingMs: _statuses[index].RemainingMs);
             }
         }
         _dotTickPhaseMs = total % DotTickIntervalMs;
