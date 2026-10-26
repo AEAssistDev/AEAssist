@@ -66,6 +66,13 @@ internal static class Program
 
         // A7 的两个开关只属于 `eval kpi`：守卫必须在**所有早分发之前**，否则 `kpi-reference` /
         // `kpi-thresholds` 会静默忽略它们并退出 0（`kpi-thresholds` 还可能顺手写 tracked 的 config/）。
+        // D3 的 `--prices` 只服务"真的跑 episode"的命令；其它命令静默忽略会让人以为价格层生效了。
+        if (options.PricesPath is not null && mode is not ("eval" or "run" or "trace" or "baseline"))
+        {
+            Console.Error.WriteLine(
+                $"--prices is only supported by eval / run / trace / baseline (got '{mode}').");
+            return 2;
+        }
         var isKpiCommand = mode == "eval" && args.Length > 1
             && args[1].Equals("kpi", StringComparison.OrdinalIgnoreCase);
         if (!isKpiCommand && (options.ThresholdsPath is not null || options.FailOnRegression))
@@ -146,7 +153,18 @@ internal static class Program
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("ceiling", StringComparison.OrdinalIgnoreCase))
             {
+                // D3：`eval ceiling` 不消费价格层（它测的是 D0 一步改进），静默忽略会让"带价格的天花板"
+                // 看起来测过了。
+                if (options.PricesPath is not null)
+                    throw new ArgumentException("--prices is not consumed by eval ceiling (D0 measures the plain leaf).");
                 return CeilingCommand.Run(options);
+            }
+
+            // `eval prices`（D3）：配对扰动 + NNLS，写 prices.json / fit 报告 / Prices.g.cs。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("prices", StringComparison.OrdinalIgnoreCase))
+            {
+                return PriceCommand.Run(options);
             }
 
             // `eval decisions`（D1）：重放参考集、导出决策点数据集 + 一致率/后悔分桶。
@@ -229,7 +247,7 @@ internal static class Program
               eval     --weights=path [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
                        [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
-                       [--suite=train|heldout|selection|reference|death] [--against=path]
+                       [--suite=train|heldout|selection|reference|death] [--against=path] [--prices=path]
                        [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
                        [--lookahead=beam]
                        [--beam-depth=N] [--beam-width=N]
@@ -305,6 +323,19 @@ internal static class Program
                        sequential episode's dotUptime >= 95% AND ControlViolations = 0. --generated-on
                        is required and never read from the clock; --out is a directory (writes
                        ceiling.json + ceiling.md). Exit: 0 measured / 2 bad arguments or files.
+              eval prices --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--price-stride=4]
+                       [--price-max-states=48] [--holdout-every=5] [--workers=N]
+                       [--out=artifacts/prices] [--weights=path]
+                       D3 shadow-price fit (brd-prices-v1): at each sampled decision frame of the
+                       production trajectory, perturb ONE feature by +-1 unit (SoulVoice +-1 point,
+                       Repertoire +-1 stack, DoT remaining +-3000ms, party-support window +-3000ms,
+                       GCD opportunity = production continuation vs skipping this GCD), run both full
+                       continuations through the SAME ceiling assembly (BardPolicy + PolicyRotationHost
+                       + BardEpisodeRunner; no second world driver) and fit y = Q(+) - Q(-),
+                       A = the observed dx with NNLS (beta >= 0). Writes prices.json + fit.json /
+                       fit.md + Prices.g.cs; an unfitted coefficient stays null in prices.json,
+                       suppresses Prices.g.cs and exits 1. The prices layer is OPT-IN: load it with
+                       --prices=<path> (eval / run / trace / baseline only; eval ceiling rejects it).
               eval decisions --sets=reference,reference-101,reference-102 --generated-on=YYYY-MM-DD
                        [--in=artifacts/fflogs] [--out=artifacts/reports/decisions] [--limit=N]
                        [--step-ms=100] [--workers=N] [--weights=path] [--verify] [--regret=N]

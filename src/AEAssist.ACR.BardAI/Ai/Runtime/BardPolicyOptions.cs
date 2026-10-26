@@ -43,4 +43,11 @@ public sealed record BardPolicyOptions
 
     /// <summary>只给离线消融的诊断标签（跳过派生分类）；生产恒 null。</summary>
     public BardIntent? PinnedIntent { get; init; }
+
+    /// <summary>
+    /// D3 影子价格（`brd-prices-v1`）。null（默认）= 叶子只有 `Damage + TerminalStock`，与没有这一层时
+    /// **逐位相同**；非 null 时搜索的节点分追加 `Σ price·x − gcdOpportunity × 已用 GCD 槽`。
+    /// 训练器只在 `eval --prices=<path>` 时填它（opt-in，默认关）。
+    /// </summary>
+    public BardPrices? Prices { get; init; }
 }

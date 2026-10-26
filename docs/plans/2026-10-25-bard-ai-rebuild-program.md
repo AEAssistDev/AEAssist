@@ -405,6 +405,14 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## D3 价格拟合（配对扰动，不是回归 V）
 
+> 状态（2026-10-26）：**已执行，负结果**。54 个状态 / 408 条续跑 / 227 组配对样本，NNLS 系数全非负
+> （灵魂之声 0、诗心 159.7、每 3 s DoT 9.5、窗口秒 58.3、GCD 机会 321.7）；接进叶子后
+> **Selection −0.73 %、留出 −1.98 %**（门是留出劣化 ≤ 0.5 %）→ **不接默认路径**。
+> 默认叶子保持「只算 DoT 的终值」；实现保留为 `--prices` opt-in 诊断（默认 null 时读数逐字节不变），
+> 便于复现与 D4/D5 复用 `∂V/∂x`。主因：DoT 剩余与既有 `TerminalStock` 重复计数、窗口价用的是世界里
+> 的支援窗而叶子读的是策略能看到的爆发窗。读数与判定见 [readings.md](../ai-acr/readings.md) 的「D3」，
+> 负结果见 [negative-results.md](../ai-acr/negative-results.md) §15。
+
 | 项 | 内容 |
 |---|---|
 | 训什么 | 5–7 个影子价格：每点灵魂之声、每层诗心、每 3 秒 DoT 剩余、每个窗口秒、一个 GCD 的机会成本 |
@@ -415,6 +423,26 @@ A1─A2─A3─A4─A5─A6─A7
 | 判据 | 留出副本劣化 ≤ 0.5 %；`dotUptime ≥ 95 %`；系数非负 |
 | 中止 | 接进搜索后掉分或 DoT 覆盖率崩 ⇒ 整层删除，回到只算 DoT 的终值 |
 | 产出 | `prices.json` → `Codegen` → `Prices.g.cs` |
+
+> 状态（2026-10-26）：**已执行，负结果，价格层保持 opt-in**。`eval prices`（`tools/AEAssist4.BardAI.Trainer/Prices/`）
+> 在 `free` + `lindwurm` 的 **54 个决策状态**上做了 **408 场完整续跑**（**227 条配对行**，train 181 / holdout 46；
+> `--price-stride=4 --price-max-states=48`，墙钟 261 s，在 30 分钟预算内）：NNLS 系数（单位 = `ObjectiveValue` 的
+> 伤害，即威力 × 增伤倍率）——`soulVoicePoint` **0**（无约束斜率为负 → 边界；SE 11.27，95 % CI [−22.09, 22.09]）、
+> `repertoireStack` **159.72**（SE 30.11，[100.70, 218.74]，n=19）、`dotThreeSecondRemaining` **9.50**（SE 4.10，
+> [1.47, 17.53]）、`windowSecond` **58.29**（SE 5.45，[47.62, 68.97]）、`gcdOpportunity` **321.65**（SE 14.05，
+> [294.12, 349.18]）；r² 0.516，rmse train 159.84 / holdout 165.76（mean |y| 184.59）。产物
+> `artifacts/prices/{prices.json, fit.json, fit.md, Prices.g.cs}`，`pricesHash = 2508d3f2…`（两次全量重跑同 hash；
+> 同输入 `prices.json` 逐字节相同）；**Codegen 未扩展**——价格层是 opt-in、`Prices.g.cs` 不参与编译，由训练器里的
+> 确定性写入器按契约规范形状生成（`pricesHash` 只在这一处实现）。
+> **接进叶子（`--prices=<path>`）的读数**：`eval --suite=selection --weights=s7-genome.json --against=同文件`
+> **29 123.98 → 28 911.31（−0.730 %）**；`--suite=heldout` 同权重 **27 221.50 → 26 681.72（−1.983 %）**；
+> 先验权重下 selection **29 058.59 → 28 843.05（−0.742 %）**。`dotUptime` 最低 98.6 %（DoT 关闭的
+> `dot-locked` 场次除外）、`ControlViolations = 0`、五个系数非负。**门：留出劣化 ≤ 0.5 % 不成立（−1.98 %）、
+> selection 掉分也不成立（−0.73 %）** ⇒ 按本节判据**不接默认路径**；`--prices` 保持 opt-in，默认评估路径逐位不变
+> （无价格时先验 selection 仍是 29 058.59）。**口径落差**：`windowSecond` 的扰动对象是世界的队友支援窗，叶子读的是
+> 策略自己的爆发窗剩余（两个窗不是同一对象，系数是代理）；`dotThreeSecondRemaining` 与叶子已有的 `TerminalStock`
+> 覆盖范围重叠（同一批 DoT 剩余会被记两次）——这两条正是掉分的主要嫌疑，负结果由 owner 记入
+> [negative-results.md](../ai-acr/negative-results.md)。
 
 ## D4 续期价值 `V`（这就是「用 RL 训练效用值」那一步）
 

@@ -54,8 +54,9 @@
 - `Ai/Runtime/BardPolicy.cs` — 装配与转发：构造组件与读数，`ResolveGcd` / `ResolveOgcd` 转给 `BardResolver`。
 - `Ai/Runtime/BardPolicyOptions.cs` — 策略装配的唯一入口（`BardPolicy.Create` 收的纯值，初值即出厂行为）。
 - `Ai/Runtime/BardDecisionLoop.cs` — 搜索 / 选招 / 开窗；每帧一次的刷新与搜索缓存。
-- `Ai/Search/BardSequenceSearch.cs` — 束搜索核心：`Decide(in BardSearchRequest)`、`Expand`、`CollectGcdCandidates`；叶子 `Damage + TerminalStock`。
+- `Ai/Search/BardSequenceSearch.cs` — 束搜索核心：`Decide(in BardSearchRequest)`、`Expand`、`CollectGcdCandidates`；叶子 `Damage + TerminalStock`（`Prices` 非 null 时再加 D3 的 `Σ price·x − gcdOpportunity × 已用 GCD 槽`）。
 - `Ai/Valuation/BardSequenceValuation.cs` — 定价与候选资格（纯函数）：单发/团辅定价、`TerminalStock`、`LeafScore`。
+- `Ai/Valuation/BardPrices.cs` — D3 影子价格（`brd-prices-v1` 五系数）与叶子增量 `LeafAdjustment`；经 `BardPolicyOptions.Prices` opt-in，默认 `null` = 没有价格层。
 - `Ai/Valuation/BardTuning.cs` — 唯一的可训参数集（10 维）；`FromWeights` / `ToWeights` 是基因组往返。
 - `Ai/Decision/BardSafetyPolicy.cs` — 安全层：用户设置驱动、不训练；评分器之后触发时直接改判。
 - `Ai/Decision/BardTargetArbiter.cs` — 双焦点仲裁与第一槽位图的唯一构造点。

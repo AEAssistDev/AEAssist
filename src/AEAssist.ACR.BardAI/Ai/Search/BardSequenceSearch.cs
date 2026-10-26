@@ -118,6 +118,14 @@ public sealed class BardSequenceSearch
     // 先验只是"还没搜索过"的初值，不会参与任何决策。
     private BardTuning _tuning = BardTuning.Prior;
 
+    /// <summary>
+    /// D3 的影子价格（`brd-prices-v1`）。**null = 没有这一层**（默认）：叶子仍是
+    /// `Damage + TerminalStock`，与引入价格层之前逐位相同。非 null 时节点分追加
+    /// `Σ price·x − gcdOpportunity × 已用 GCD 槽`（`x` 的口径见 <see cref="BardPrices"/>）。
+    /// 由 `BardPolicyOptions.Prices` 经 `BardDecisionLoop` 一次性装配；搜索本身不改它。
+    /// </summary>
+    public BardPrices? Prices { get; set; }
+
     /// <summary>最近一次搜索的最优 GCD 序列（只读诊断；长度 = 深度，未决定的位置是 default）。</summary>
     public BardAction[] LastSequence { get; private set; } = [];
 
@@ -208,7 +216,7 @@ public sealed class BardSequenceSearch
                 }
 
                 rootNode.Rollout.Advance(gapToGcd);
-                rootNode.Score = LeafScore(in rootNode.Rollout);
+                rootNode.Score = LeafScore(in rootNode.Rollout, 0);
                 _beam[beamCount++] = rootNode;
             }
 
@@ -223,7 +231,7 @@ public sealed class BardSequenceSearch
                 Rollout = start,
                 Sequence = new BardAction[depth],
                 Decided = 0,
-                Score = LeafScore(in start),
+                Score = LeafScore(in start, 0),
             };
             beamCount = 1;
         }
@@ -353,7 +361,7 @@ public sealed class BardSequenceSearch
             sequence[slot] = gcdAction;
             node.Sequence = sequence;
             node.Decided = slot + 1;
-            node.Score = LeafScore(in node.Rollout);
+            node.Score = LeafScore(in node.Rollout, node.Decided);
             node.FrontLoad = slot == 0 ? slotImmediate : parent.FrontLoad;
             LastExpansions++;
             destination[written++] = node;
@@ -563,8 +571,12 @@ public sealed class BardSequenceSearch
         BardSequenceValuation.LeafScore(in roll, horizonEndMs);
 
     // 实例版本：读 `Decide` 开头落地的终点（`Expand` / 根节点用）。
-    private double LeafScore(in BardRollout roll) =>
-        BardSequenceValuation.LeafScore(in roll, _horizonEndMs);
+    // D3：`Prices` 非 null 时追加价格项；null 时这一行与没有价格层时逐位相同（一次空判都不多）。
+    private double LeafScore(in BardRollout roll, int usedGcdSlots)
+    {
+        var score = BardSequenceValuation.LeafScore(in roll, _horizonEndMs);
+        return Prices is { } prices ? score + prices.LeafAdjustment(in roll, usedGcdSlots) : score;
+    }
 
     // ── 束的缓冲 ────────────────────────────────────────────────────────────────────
 

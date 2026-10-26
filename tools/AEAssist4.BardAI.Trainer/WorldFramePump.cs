@@ -52,13 +52,17 @@ public sealed class WorldFramePump
     /// <summary>
     /// 推进 <paramref name="durationMs"/> 并逐帧求值。`onFrame` 在每帧的调度器执行**之后**调用
     /// （episode 用它做诊断/采样）；`stop` 返回 true 时立刻停下并返回 false（rollout 的硬预算用它）。
+    /// <paramref name="afterAdvance"/> 在世界推进**之后、帧发布之前**调用一次（参数 = 世界的
+    /// `MonotonicTimeMs`，即这一帧的 `SampledAtMs`）：D3 的配对扰动在这里落地——扰动必须发生在策略
+    /// 看到这一帧之前，否则它只改读数、不改决策。null = 与没有这个参数时逐位相同。
     /// </summary>
     public bool Run(
         int durationMs,
         int stepMs,
         int evaluationsPerStep,
         Action<CombatFrame>? onFrame = null,
-        Func<bool>? stop = null)
+        Func<bool>? stop = null,
+        Action<long>? afterAdvance = null)
     {
         if (durationMs <= 0 || stepMs <= 0 || evaluationsPerStep <= 0)
             throw new ArgumentOutOfRangeException(nameof(durationMs), "Pump needs positive duration/step/evaluations.");
@@ -70,6 +74,7 @@ public sealed class WorldFramePump
             if (stop is not null && stop())
                 return false;
             World.Advance(stepMs);
+            afterAdvance?.Invoke(World.MonotonicTimeMs);
             for (var evaluation = 0; evaluation < evaluationsPerStep; evaluation++)
                 Publisher.TryPublish(_pump);
         }

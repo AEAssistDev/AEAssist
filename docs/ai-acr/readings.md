@@ -608,6 +608,41 @@ lindwurm 是 `burst-shot → iron-jaws`（DoT 续期）、`iron-jaws → refulge
 **D0b 更差**（lindwurm −2.3 %）：16 槽续跑在后续帧选了不同的首发动作，净效果低于 8 槽；说明瓶颈不在续跑深度，
 而在叶子值——这正是 D3/D4 要拟合的那一层。
 
+# D3 影子价格（2026-10-26 本机；负结果）
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval prices --generated-on=2026-10-26 `
+  --fights=free,lindwurm --price-stride=4 --price-max-states=48 --workers=12
+```
+
+54 个决策状态、**408 条完整续跑**、**227 组配对样本**（训练 181 / 留出 46），261 s；单位是
+`ObjectiveValue` 伤害，不是原始威力。NNLS（β ≥ 0）系数：
+
+| 系数 | 估计 | 95 % CI | n（训练/留出） |
+|---|---|---|---|
+| 灵魂之声/点 | 0（边界；无约束斜率为负） | [−22.1, 22.1] | 43 / 11 |
+| 诗心/层 | 159.72 | [100.70, 218.74] | 17 / 2 |
+| DoT 剩余/3 s | 9.50 | [1.47, 17.53] | 39 / 11 |
+| 窗口秒 | 58.29 | [47.62, 68.97] | 43 / 11 |
+| GCD 机会 | 321.65 | [294.12, 349.18] | 39 / 11 |
+
+r² 0.516，rmse 训练 159.84 / 留出 165.76（mean |y| 184.59）；系数全非负。
+
+**接进叶子后**（`--prices`，同一 incumbent 对比）：
+
+| 套件 | 无价格 | 有价格 | Δ |
+|---|---|---|---|
+| Selection（s7 基因组） | 29 123.98 | 28 911.31 | **−0.7302 %** |
+| Heldout | 27 221.50 | 26 681.72 | **−1.9829 %** |
+| Selection（prior 权重） | 29 058.59 | 28 843.05 | −0.7417 % |
+
+`dotUptime` 98.6 %（Selection 的 DoT 场次）/ 99.6 %（Heldout），`ControlViolations = 0`。
+
+**判定：门不过**（留出劣化 ≤ 0.5 % 要求 −1.98 %，Selection 也掉 0.73 %）→ 按计划 D3 中止条款
+**不接默认路径**；默认叶子仍是「只算 DoT 的终值」，`--prices` 默认 null、读数逐字节不变。
+主因：DoT 剩余与叶子已有的 `TerminalStock` 重复计数；窗口价拟合的是世界支援窗、叶子读的是策略能看到的
+爆发窗；GCD 机会价在等深束槽里不可辨识。详见 [negative-results.md](negative-results.md) §15。
+
 # 重放说明
 
 - 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。

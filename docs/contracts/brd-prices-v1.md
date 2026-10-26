@@ -1,6 +1,16 @@
 > 回答什么问题 / 读者 / 不回答什么：回答「影子价格」的**机读形状**——`prices.json` 的五个系数、单位、拟合方法（NNLS）、样本 / 日期 / `factsHash` 出处与 `pricesHash` 规则；读者是写 B5 价格拟合、B5 生成器与求解器叶分的人。不回答职业事实（见 [brd-facts-v1.md](brd-facts-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答续期价值 `V` 本身（见 [ai-acr/target-architecture.md](../ai-acr/target-architecture.md) 的分层）。
 
 > 状态：**B0.5 桩，B5 落地**。`schema = "brd-prices-v1"`、`version = 1`；`Prices.g.cs` 与真实 `prices.json` 都还没有产物。**v1 固定 5 个系数**；扩展（第 6、7 个）走 v2，不在 v1 加可选键。
+>
+> 实现状态（2026-10-26，D3）：`eval prices`（`tools/AEAssist4.BardAI.Trainer/Prices/`）已按本契约跑通一次完整拟合，
+> 产物在 `artifacts/prices/`（`prices.json` + `fit.json` / `fit.md` + `Prices.g.cs`）。**Codegen 没有扩展**：价格层是
+> opt-in、`Prices.g.cs` 不参与编译，训练器里的小写入器按本文件的规范形状直接生成；`pricesHash` 的规范 JSON 只在
+> `PriceDocument` 一处实现。叶子接线只在 `--prices=<path>` 下发生（`BardPolicyOptions.Prices`，默认 `null` ⇒ 与没有
+> 价格层逐位相同）。**三处实现口径**：① 样本确实是逐特征中心差分（每行只有一列非零），NNLS 用 Lawson–Hanson 主动集
+> 在 5 列上求，不做跨特征信息；② `windowSecond` 的扰动对象是**世界的队友支援窗**（本契约的来源特征），叶子读的是
+> **策略自己的爆发窗剩余**——两个窗不是同一个对象，系数是代理、不是严格可迁移的斜率；③ `dotThreeSecondRemaining`
+> 与叶子已有的 `TerminalStock` 覆盖范围重叠（同一批 DoT 剩余会被记两次）。②③ 是 D3 实测掉分的主要嫌疑（见计划 D3
+> 状态与 [negative-results.md](../ai-acr/negative-results.md)）。
 
 # 一句话
 
@@ -46,6 +56,8 @@
 - **未拟合写 `null`，不写 0**：0 是"这一项没有价值"的读数，`null` 是"还没有价格"。`null` 必须同时出现在 `diagnostics.unfitted[]`。
 - 任何系数为 `null` → B5 生成器**拒绝出包**；`Codegen --verify` 报红。
 - 五个键必须都在 `coefficients` 里（值可为 `null`）；不能新增第 6 个键（v1 固定 5 个，扩展走 v2）。
+- **单位**：本版的 `y` 与 `β` 都用 `ObjectiveValue = ExpectedDamage + PartyBuffDamage` 的伤害单位（威力 × 增伤倍率），
+  与 [brd-kpi-v1.md](brd-kpi-v1.md) 同口径；不是原始威力。0 只表示"NNLS 把负的无约束斜率压到边界"，不是"没有价格"。
 
 # `pricesHash`
 

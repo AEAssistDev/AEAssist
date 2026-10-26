@@ -116,6 +116,7 @@ public sealed class BardPolicy
                 IronJawsSafetyMs = options.IronJawsSafetyMs,
                 ForceWindowMs = options.ForceWindowMs,
                 Tuning = _tuning,
+                Prices = options.Prices,
             });
         _resolver = new BardResolver(_observation, _control, _memory, _recovery, _diagnostics, _decision);
         // 两个接缝与时间轴：落点与搬家前的对象初始化器逐项相同（`Timeline` 走属性、诊断走 `_diagnostics`）。
