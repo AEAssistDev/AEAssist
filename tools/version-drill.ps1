@@ -538,9 +538,9 @@ try {
 }
 
 # ---------------------------------------------------------------------------
-# S6：fit value / gate 缺口（静态证据 + 实际命令）
+# S6：eval utility / gate 缺口（静态证据 + 实际命令）
 # ---------------------------------------------------------------------------
-$gapStep = New-DrillStep "S6" "fit value / gate 缺口" "eval utility（步骤 9）+ gate（步骤 10）"
+$gapStep = New-DrillStep "S6" "eval utility / gate 缺口" "eval utility（步骤 9）+ gate（步骤 10）"
 $gapWatch = [Diagnostics.Stopwatch]::StartNew()
 try {
     # 步骤 9 在 D4 之后有了实现（`eval utility`），这里用最小缩减轮确认它能跑；步骤 10（gate）仍缺。
@@ -743,10 +743,10 @@ if ($priceStep -and $priceStep.Status -eq "skipped") {
     [void]$sb.AppendLine("   5/5 拟合，exit 0；系数随 DoT 时长明显移动（见 S5），旧 prices.json 因 factsHash 不同不能复用。")
 }
 [void]$sb.AppendLine()
-[void]$sb.AppendLine("9  fit value（缺失——阻塞，小时级）")
-[void]$sb.AppendLine("   没有命令；fit-terminal-value 已删。``fit value`` 打印 help 并返回 0（拼错命令看起来成功）。")
-[void]$sb.AppendLine("   需要：训练族 rollout 采样、V 的特征/目标、拟合、留出与门。")
-[void]$sb.AppendLine("   不要写 ``eval fit``：未知第二参数不被拒绝，会静默跑成普通 eval。")
+[void]$sb.AppendLine("9  eval utility（D4 已实现，opt-in 缩短轮）")
+[void]$sb.AppendLine("   本演练最后一次（drill-76，HEAD 6b42e94）记录 exit=2：当时 ``--utility-ruler=off`` 的空样本 bootstrap 崩溃。")
+[void]$sb.AppendLine("   549cb24 已修（ruler off 不评判据②，失败关闭）；报告未按修复后脚本重跑，exit=2 仍是旧读数。")
+[void]$sb.AppendLine("   ``fit value`` / ``fit-terminal-value`` 已删（S3b）；不要写 ``eval fit``：未知第二参数不被拒绝，会静默跑成普通 eval。")
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("10 gate（缺失——阻塞）")
 [void]$sb.AppendLine("   没有命令把「本版默认门槛 / 影子价格 / 续期价值 / 结构参数」汇成清单。")
@@ -763,7 +763,7 @@ if ($priceStep -and $priceStep.Status -eq "skipped") {
 [void]$sb.AppendLine("| 3 探针 | 没有命令；量谱/诗心仍 untested | 真机 WORLD 探针的自动入口 |")
 [void]$sb.AppendLine("| 4 Codegen 哈希 | 不重算 factsHash；tableHash 无 CLI；``facts-export`` 的 gauge 写死 | ``--print-hashes``；让 gauge 与 statuses 同源 |")
 [void]$sb.AppendLine("| 6/7 reference + 门槛 | ``data reference`` 是桩；无 7.6 reference summary | 新 reference 汇总（``eval kpi-reference --require-full``） |")
-[void]$sb.AppendLine("| 9 fit value | 没有命令；``fit-terminal-value`` 已删 | rollout 数据集 + V 拟合 + 门 |")
+[void]$sb.AppendLine("| 9 eval utility | 脚本已跑；最后一次记录 exit=2（旧空样本 bug，``549cb24`` 已修，报告未重跑） | 重跑演练确认 exit 0 |")
 [void]$sb.AppendLine("| 10 gate | 没有命令 | 汇总清单的生成器 |")
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("另外两处**不是阻塞、但会在版更时咬人**：")

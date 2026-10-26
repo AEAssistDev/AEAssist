@@ -11,7 +11,7 @@ internal static class BardReferenceKpiMasks
 {
     /// <summary>`party-align-share`：世界的队友支援窗是合成相位，日志里是真实团辅。</summary>
     public const string PartyAlignShare =
-        "the world's party-support window is a synthetic phase (BardRolloutRules.PartyBuffPhase); v2 logs carry real party buffs, so the two are not the same quantity (C3 owns this)";
+        "the world's party-support window is one uniform synthetic window (player damage x1.15 over [5 s, 25 s) every 120 s, SimulatedPartySpec.Default); v2 logs carry real party buffs, so the two are not the same quantity (negative-results.md section 18)";
 
     /// <summary>`aoe-choice`：v2 事件流没有目标数。</summary>
     public const string AoeChoice =

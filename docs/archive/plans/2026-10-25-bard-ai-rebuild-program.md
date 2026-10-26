@@ -8,7 +8,7 @@
 |---|---|---|
 | A1–A7 | 完成 | A7 KPI 门仍**只读**；判红推迟到 D8（17 条回归是 D 阶段缺口） |
 | B0.5–B6 | 完成 | B6 阈值按首轮采集重定为棘轮（不是保真度证书），三副本 `fidelity --all` 过 |
-| B7 | 完成（有缺口） | `unresolved=[]`、`deployable=true`；**`--ai-run` 六阶段未在真机验证** |
+| B7 | 完成（有缺口） | `unresolved=[]`、`deployable=true`；**`--ai-run` 只有无头读数（提交 `c3003a1`），真机六阶段未验证** |
 | C1 / C2 / C4 / C5 | 完成 | 机器轴与人工轴边界 ≤1 s（m1s 无基线）；三副本 KPI 门；训练扰动 opt-in |
 | C3 | 数据面保留，训练侧相位**已撤** | `data buffs` 分布落盘为只读证据；2026-10-26 按「队友 buff 统一建模」删掉 `train --party-buffs*` 与分位解析，世界只剩固定 5–25 s 窗（§18） |
 | D0 | 完成，过门 | 顺序贪心 **+0.621 %**（DoT 100 %、违规 0）；+13.3 % 的逐帧相加只是上界 |
@@ -17,9 +17,9 @@
 | D4 | **负结果（两轮）** | 轮 1 状态 V 合并 −6.91 %（DoT 34–56 %）；轮 2 逐动作 Q 合并 −6.61 %（DoT 100 %，contrast r² < 0）→ 两轮都失败，`--utility` opt-in，热路径不变 |
 | D5 / D7 / D8 | 不做 / 未做 | D4 两轮失败 ⇒ **D5 与 X4/X5 不做**；D7 可选、D8 无候选可验收（17 条 KPI 回归仍是开放项） |
 | D6 | 完成，冻结现值 | 四个结构整数可注入；坐标搜索 × 2 轮全部落在 0.3 % 噪声线内 ⇒ **不再搜**，热路径仍 8/8/2/6 |
-| E1 | 执行一次（非跑通） | 9.6 min；步骤 10 `gate` 缺、步骤 7 no-op、步骤 9 已由 D4 补 |
-| E2 | 未做 | 文档对齐进行中；**归档要等程序真正完成** |
-| X0 / X1 / X2 | 完成 | 删 436 行 plan 层、388 维解码、8 762 行旧实验层；基线逐字节不变 |
+| E1 | 执行一次（非跑通） | 9.6 min；步骤 10 `gate` 缺、步骤 7 no-op、步骤 9 `eval utility` 已实现（D4）但演练记录 `exit=2`（旧空样本 bug，`549cb24` 已修，报告未重跑） |
+| E2 | 完成（归档） | 文档收口完成，`18f412c` 归档提交；重建程序关闭 |
+| X0 / X1 / X2 | 完成 | 删 436 行 plan 层、388 维解码、8 849 行旧实验层（`.cs` 删除行，含 14 个整文件 8 462 行）；基线逐字节不变 |
 | X3 | 未做 | 前置「动作类型组合 + Facts 替换」未做；现在删 = 删知识 |
 | X4 / X5 | 不适用 | 以 D4 的 `V` 过门为前提；D4 负结果 → 不做，记 ADR |
 
@@ -284,7 +284,7 @@ A1─A2─A3─A4─A5─A6─A7
 > 状态（2026-10-26）：**已执行**。`unresolved=[]`（7 条逐条转成 `owner` / `log` 证据，claim 里带 `(resolves <id>)`）、
 > `deployable=true`、owner 6 条 + log 3 条（无 `probe`，本机没有真机探针）、`tableHash` / `factsHash` 未变。
 > 四条语义测试保留；`TheProfileIsDeployableAndResolvesEveryMechanicQuestion` 钉住「没有一条被静默删掉」。
-> **`--ai-run` 六阶段未在本机验证**：无窗口 / 无 OpenGL 上下文，会卡在 `WORLD tick t=0`，这一条留到有真机的机器上补。
+> **`--ai-run` 六阶段未在真机验证**：`readings.md` 的逐场读数是无窗口环境下的无头读数（提交 `c3003a1`，`--ai-run` 不开窗口、不碰 OpenGL）；真机六阶段验收仍未做，留到有真机的机器上补。
 > 因此 **B7 的退出条件没有全部满足**（规则门 `unresolved=[]` + owner/log + 4 条语义测试 + B6 阈值都过了，
 > 但 `--ai-run` 这一条未跑）；`deployable=true` 只在「机制问题已清 + 保真度有下限」的意义上成立，见下。
 > B6 的报告与阈值作为证据引用在 profile 的 `log` 条目里。**不认证**：99/95/95 的绝对保真、
@@ -646,7 +646,7 @@ A1─A2─A3─A4─A5─A6─A7
 |---|---|---|---|---|
 | **X0** | `src/AEAssist.ACR.BardAI/Experimental/` 整目录（`BardPlanLayer` / `BardPlanMode` / `BardPlanPredicate` / `BardPlanId` / `BardPlanInput`）+ csproj 的 `Compile Remove/Include` 条件、AGENTS / decision-path / overview / README 的点名 | 5 文件 / 436 物理行，**0 处外部引用** | 无 | `-c Debug` 与 `-c Experimental` 0 error；DocsNets 全绿；`-Diff -Against b5` 18 组 trace + `eval-selection` 全一致；文档不再点名 plan 层 |
 | **X1** | 388 维解码：`BardTuning.LegacyCount` / `FromWeights` 的 388 分支、`BardValuation.FromWeights`、`GenomeLoader` 的 388 分支、三处测试里的 388 断言 | 约 100 行 | 无（`Ai/weights.json` 已删） | 10 维往返仍逐位相等；文档不再写 388 解码 |
-| **X2** | 旧实验类：`Benchmark/IntentMatch`、`DotTimingExperiment`、`WindowOrderExperiment`、`BuffCoverage` 报表 + 对应 3 个实验命令 + 包内 `CurrentIntent` 派生标签与训练器意图计数；**保留** `FflogsReplay` / `ProcScript*` / `PricingRatios` / `RecordedCastsBasePotency` / `SequenceRotationHost`（B6 重放要用）、`Export/PolicyBundle` + `CandidateSchemaHash`（bundle 交付）、`Export/CsvTable`（训练日志） | 14 文件 / 7 650 非空行（8 462 物理行），整批净减 8 776 物理行 | `eval decisions` + `test/AEAssist4.BardAI.Fidelity`（B6）接管 | 新指标对照；replay / bundle / train 日志逐位不变；`ogcd-loss` 不在本批 |
+| **X2** | 旧实验类：`Benchmark/IntentMatch`、`DotTimingExperiment`、`WindowOrderExperiment`、`BuffCoverage` 报表 + 对应 3 个实验命令 + 包内 `CurrentIntent` 派生标签与训练器意图计数；**保留** `FflogsReplay` / `ProcScript*` / `PricingRatios` / `RecordedCastsBasePotency` / `SequenceRotationHost`（B6 重放要用）、`Export/PolicyBundle` + `CandidateSchemaHash`（bundle 交付）、`Export/CsvTable`（训练日志） | 14 文件 / 7 650 非空行（8 462 物理行）；整批净减 8 776 行（numstat） | `eval decisions` + `test/AEAssist4.BardAI.Fidelity`（B6）接管 | 新指标对照；replay / bundle / train 日志逐位不变；`ogcd-loss` 不在本批 |
 | **X3** | `BardDamageModel` 的 23 个显式 `case` + `default`（28 个动作里 5 个防御动作走 default；switch 78 / 348 行）、`SimulatedActionSpecs` 的手写表 | ≈ 700 行 | 动作类型组合 + `Facts.g.cs` | 每个动作类型一条等价测试，逐类型迁移、逐类型删分支 |
 | **X4** | `BardTuning` 的收益类五维；三道门的**决策权**（代码保留为兜底）；θ 从训练空间移出（偏好） | ≈ 200 行 | `Π` + `V` + D7 的覆盖率检查 | 连续两轮训练无回归；兜底分支有测试钉住 |
 | **X5** | 门槛表作为真相源（当前没有 `thresholds.json`；把 `BardTuning` / 搜索常量里的门槛降级为兜底，D5 产出的 thresholds 文件才是后续真相源） | — | `V` 过 D4 门 | 关掉门槛表后 `selection` 与留出轴不劣 |
@@ -668,7 +668,7 @@ A1─A2─A3─A4─A5─A6─A7
 > 形状再比；归一化只碰这三类诊断，动作面与全部读数不动（18/18 + eval 逐字节相同）。
 > `train --generations=1 --population=2 --free-only --ruler=off` 前后 stdout 在同样归一化下逐行相同，
 > CSV 只少 `switches` / `phase_ms` 两列的列名与值。14 个删除文件共 8 462 物理行（7 650 非空）；
-> 整批净减 **8 776 物理行**（代码/测试 −8 788，文档 +12）。测试 1450 / 2 failed（仅两条既有红 Scheduling 测试）。
+> 整批净减 **8 776 行**（numstat 全文件：代码/测试 −8 788，文档 +12）。测试 1450 / 2 failed（仅两条既有红 Scheduling 测试）。
 > X3–X5 未动。
 
 ## 不删清单
@@ -681,12 +681,13 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## 净效果
 
-| 工程 | 现在 | X0/X1 后 | X2 后 | X3–X5 后 |
-|---|---|---|---|---|
-| `AEAssist.ACR.BardAI` | 8 923 物理行 | ≈ 8 390 | ≈ 8 260 | ≈ 7 800（同时新增 `Facts` / `Prices` / `Utility` 生成物） |
-| 训练器 | 19 432 物理行 | 19 432 | ≈ 14 100 | ≈ 13 300（新增 `Rollout/` / `Value/` / `Ceiling/` / `Fit/`） |
+| 批次（提交） | `.cs` 新增 | `.cs` 删除 | 净 |
+|---|---:|---:|---:|
+| X0 / X1（`9466ae3`） | 81 | 705 | −624 |
+| X2（`fafd6d0`） | 56 | 8 849 | −8 793 |
+| 合计 | 137 | 9 554 | −9 417 |
 
-**行数口径**：净效果表用 2026-10-25 工作树的物理行；X 表的规模是近似值（X0 用物理行，X2 用非空行），两者不直接相减。真正的结构精简在训练器，但 X2 保留 replay / bundle / CSV 通道，所以不会再掉到 12 400。
+**行数口径**：上表用 `git show --numstat <sha> -- '*.cs'` 求和（含测试）。X2 的 14 个删除文件共 8 462 物理行（7 650 非空），其余删除行来自被裁短的文件。D1/D2（`b327528`）与 D3（`d2e4a46`）提交在 X0/X1 与 X2 之间，按工程统计的物理行无法把前后差归给清理批次，原净效果表两行已删；X3–X5 未执行。
 
 **真正的结构精简在训练器**，包会先因为生成物变大、再因为手写表与收益参数消失而变小。净收益不在行数，在**手写维护的数**：现在约 25 个（十维基因组 + 三道门的常量 + 歌轴表 + 溢出价），目标态只剩 **4 个声明**（θ、两个溢出价、`iron_jaws_safety`），其余由数据生成（阈值、价格、续期价值）。
 

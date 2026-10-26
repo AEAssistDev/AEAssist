@@ -250,7 +250,7 @@ public class BardReferenceKpiInputBuilderTests
                 "the reference buff span measures 13.5-18.6 s in these parses (not a fixed 20 s) and holds up to 8 GCDs at 2.49 s, while the contract's expected=7 (the 8-GCD variant is untested) and the world's 17.5 s effective window make a cross-side comparison a definition gap, not a reading (B-stage window faithfulness owns this)",
             ["control-violations"] = "v2 events have no external-control surface",
             ["party-align-share"] =
-                "the world's party-support window is a synthetic phase (BardRolloutRules.PartyBuffPhase); v2 logs carry real party buffs, so the two are not the same quantity (C3 owns this)",
+                "the world's party-support window is one uniform synthetic window (player damage x1.15 over [5 s, 25 s) every 120 s, SimulatedPartySpec.Default); v2 logs carry real party buffs, so the two are not the same quantity (negative-results.md section 18)",
             ["refulgent-proc-waste"] =
                 "the v1 overwrote rule counts any non-consuming GCD cast while Hawk's Eye is up, which is not waste; this metric needs a definition fix before it can be thresholded",
             ["resource-waste"] =

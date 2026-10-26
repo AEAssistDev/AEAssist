@@ -61,7 +61,7 @@ Simulation 世界 ──► Trainer.rollout ──► prices.json ──┤
 包**不读文件、不读时钟**（现有约定），所以四层里除求解器外都必须编译进包。做法：
 
 1. `Data` / `Trainer` 产出三份 JSON，带 schema 版本、`tableHash`、生成日期、样本数与公式版本。
-2. `Codegen` 读 JSON，生成 `Facts.g.cs` / `Thresholds.g.cs` / `Prices.g.cs`，写进 `src/AEAssist.ACR.Shared/Generated/`。
+2. **现状（2026-10-26）**：`Codegen` 只生成 `Facts.g.cs`，写进 `src/AEAssist.ACR.Shared/Generated/` 并由包与世界共同编译；`Prices.g.cs` / `Utility.g.cs` 由训练器写到 `artifacts/prices/` / `artifacts/utility/`，**不参与编译**；`Thresholds.g.cs` 不存在。
 3. **生成物进版本库**：改动在 diff 里可见、可 review；`Codegen --verify` 在 CI 里重生成一次并比对，不一致即红。
 4. `tableHash` 覆盖事实层，与现有 [`mechanics.md`](../contracts/mechanics.md) 的算法同源；门槛与价格各自带独立哈希，避免「改了一条门槛却以为事实没变」。
 
@@ -91,11 +91,11 @@ src/AEAssist.ACR.BardAI/
     Search/       束搜索与 rollout；叶分改 `Exact + Π + V`，`V` 准了之后深度降到 1–2 槽
     Valuation/    动作类型组合式估值 + 影子价格 + 续期价值；不再有 28 分支 switch
     Diagnostics/  只读诊断面（输出效用分解，回答「哪一项主导了这次选择」）
-  Generated/      Facts.g.cs / Thresholds.g.cs / Prices.g.cs / Utility.g.cs（Codegen 产出，进版本库）
+  Generated/      Facts.g.cs（现状只有它：Codegen 产出、编译、进版本库）
   loc/            文案
 ```
 
-`Generated/` 里的文件**只由 Codegen 写**，手改会在 CI 的 `--verify` 里红。
+`Generated/` 里的文件**只由 Codegen 写**，手改会在 CI 的 `--verify` 里红。`Prices.g.cs` / `Utility.g.cs` 是训练器的确定性 C# 产物，落在 `artifacts/prices/` / `artifacts/utility/`，不编译、不进版本库；`Thresholds.g.cs` 未生成。
 
 # 训练器
 
@@ -122,7 +122,7 @@ data axes     --corpus=… --min-parses=10      # 共识轴 + 队友 buff 相位
 data reference --corpus=…                     # 参考集指标（与线上同公式）
 calibrate     --axes=… --out=thresholds.json   # 分位点门槛（兜底与先验）
 fit prices    --axes=… --rounds=… --out=prices.json   # 配对扰动 → 影子价格
-fit value     --rollout=… --out=utility.json  # 拟合值迭代 → 续期价值
+eval utility  --generated-on=… --out=artifacts/utility  # 拟合值迭代 → 续期价值
 eval ceiling  --schedule=…                    # D0：一步 + 精确续跑
 eval fidelity --corpus=…                      # 事件级对齐率
 eval kpi      --axes=… --thresholds=…          # 五原则读数
@@ -133,9 +133,9 @@ gate          --baseline=… --candidate=…      # 汇总门
 **已实现的（截至 2026-10-26）**：`data axes`（`--set`/`--fight`/`--confidence`/`--generated-on`）、
 `data buffs`（`--set`）、`data facts`（DoT 全局时钟复核）、`fidelity`（`--all`/`--report-only`）、
 `eval kpi --thresholds`、`eval kpi-reference`、`eval kpi-thresholds`、`eval ceiling`、`eval decisions`、
-`eval prices`（D3，opt-in）、`eval --suite=reference`。上面代码块里的其余命令仍是**目标态**：
+`eval prices`（D3，opt-in）、`eval utility`（D4，opt-in）、`eval --suite=reference`。上面代码块里的其余命令仍是**目标态**：
 `calibrate` 由 `eval kpi-thresholds` 承担一部分；`fit prices` 对应已实装的 `eval prices`；
-`fit value` / `gate` 尚未实现。
+`fit value` 已不存在（S3b 删掉整条学习版 V 臂，续期价值改由 `eval utility` 拟合）；`gate`（E1 步骤 10 的汇总器）尚未实现。
 
 旧命令（`eval` / `train` / `trace` / `death-recovery` / `ogcd-loss`）在迁移期保留，语义不变；`train` 的 ES 路径降级为「结构搜索的一次实验」，不再是主训练入口。`intent-match` / `dot-timing` / `window-order` 三个旧实验命令已在 X2 删除（与 `Benchmark/IntentMatch` / `DotTimingExperiment` / `WindowOrderExperiment` / `BuffCoverage` 一起），窗内一致率与顺序读数改由 `eval decisions` / `eval ceiling` / `fidelity` 承担。
 

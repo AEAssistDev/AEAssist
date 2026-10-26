@@ -45,8 +45,8 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 
 # `BardTuning` 接线后（2026-10-25，先验 = 改造前）
 
-`BardTuning` 的 10 维在 2026-10-25 全部接进决策（θ / 倍率比 / 压窗 / 余量 / 开窗提前量与死区 / 两个溢出价 /
-oGCD 分支上限；`DotRefreshWindowMs` 只服务诊断标签）。**先验基因组必须与 b2 逐位相同**——它是这一片的等价门：
+`BardTuning` 的 9 维在 2026-10-25 接进决策（θ / 倍率比 / 压窗 / 余量 / 开窗提前量与死区 / 两个溢出价 /
+oGCD 分支上限）；`DotRefreshWindowMs` 是死训练维（X4 推迟），只经 `BardValuation.FromTuning` 夹取、无消费者，槽位保留只为兼容。**先验基因组必须与 b2 逐位相同**——它是这一片的等价门：
 
 ```powershell
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
@@ -72,7 +72,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 | `DotRefreshRatio` = 1.05 | 29 602.47 | 更早放行伶牙俐齿 |
 | `WindowDeadZone` = 0.15 | 29 480.67 | 更不愿意挪窗 |
 | `OgcdSetBranches` = 1 | 20 851.98 | 只留第一个集合，分支被砍掉 |
-| `DotRefreshWindowMs` = 15 000 | 29 614.02 | **符合设计**：这一维只有诊断消费者 |
+| `DotRefreshWindowMs` = 15 000 | 29 614.02 | **符合设计**：死训练维（X4 推迟），无消费者 |
 | `ApexHoldForWindowMs` = 0 | 29 614.02 | 这 5 场没触发"80–99 点 + 窗在 5 秒内"的边界；单测覆盖 |
 | `PitchPerfectSlackMs` = 1 000 | 29 614.02 | 同上（没有落在收尾余量边界上的帧） |
 | `WindowGateLeadMs` = 1 000 | 29 614.02 | 同上（门提前 0.75 秒被 2.5 秒的槽分辨率吞掉） |
@@ -405,7 +405,7 @@ B3 前（旧口径）：诗心判定跟目标身上的全局 DoT 3 秒节拍；B
 | lindwurm | 76 175 / 91 436 / 104 367（gcd 160） | 74 605 / 88 838 / 101 779（gcd 159） | 98.7 % → **100.0 %** |
 | mean / aggregate | 33 675 / 39 575 / 44 447；29 614.02（旧口径） | 33 169 / 38 725 / 43 600；**29 058.59** | — |
 
-## `--ai-run`（rollout 修完）
+## `--ai-run`（rollout 修完；无头读数，非真机验收）
 
 | 场景 | 旧口径（B3 前） potency / damage / gcd | B3 后 potency / damage / gcd |
 |---|---|---|
@@ -419,7 +419,7 @@ B3 前（旧口径）：诗心判定跟目标身上的全局 DoT 3 秒节拍；B
 旧 `6F3462CB…F001FB38` → 新 `1F2F9987…FC8F777A`；`eval` 文件哈希
 旧 `E89BE2AD…1CA1` → 新 `19B2E0F8…2ACD0DDE`。18 组 trace + eval-selection 已用
 `tools/bard-baseline.ps1 -Tag b3` 重钉（`artifacts/baselines/b3/`，manifest 记 `commit=6611fc6 dirty=True`）；
-`--ai-run` 单独采集（本机无显示时 baseline 脚本的 ai-run 分支会卡住，脚本注释已说明）。
+`--ai-run` 逐场读数单独采集（提交 `c3003a1`，无窗口环境下的无头读数；不在 `artifacts/baselines/b3/` 的 18 组里）。这些不是真机六阶段验收——后者仍未做（计划 B7 / E1）。
 
 **归因**（不是「45 s 歌少第 15 次判定」）：
 (a) 旧网格在相位合适时能把 12 次塞进 34.1 s 军神、15 次塞进 43 s 歌（即计划写的 14/15、11/12）；
@@ -454,6 +454,8 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 
 `finalLeadMs`（`gcdReady − finalDecision`）同一分析器/排除：**n=355，p50=100 ms、p90=100 ms、p99=100 ms**；
 JSON 里是 `finalLeadStats`。
+
+门槛判的是 `leadMs`（决策稳定区起点 `decisionReady` 到 GCD ready），不是 `finalLeadMs`；后者是提交前最后一帧到 GCD ready 的余量，p99 = 100 ms，**不满足** 200 ms 门（它衡量定稿有多晚，不是决策可用时间）。
 
 **门**：p99 = 2 400 ms ≥ 200 ms，B4 只保留测量，不改执行面。JSON 在
 `artifacts/reports/lead-time/selection.json`（`--lead-time-json=` 可改）。

@@ -13,7 +13,7 @@
 | `BardTuning` 字段 | 先验 | 消费者（代码） | 范围 |
 |---|---:|---|---:|
 | `PartyBuffWeight` θ | 2.0 | `BardDamageModel.ObjectiveDamage` / `PartyBuffFactor`、`BardWindowPlanner.WindowScore`、`BardSequenceSearch.PartyCredit` | 0.5–4.0 |
-| `DotRefreshWindowMs` | 8 000 | 只经 `BardValuation.FromTuning` 夹取后存进 `BardValuation`；X2 删除意图标签后包内没有决策消费者（`IronJawsDue` 的 8 秒窗口已随 P2 删除） | 3 000–15 000 |
+| `DotRefreshWindowMs` | 8 000 | **死训练维**（X4 推迟）：只经 `BardValuation.FromTuning` 夹取后存进 `BardValuation`，包内无消费者；基因组槽位保留只为兼容 | 3 000–15 000 |
 | `DotRefreshRatio` R | 1.216 | `BardSequenceSearch.IronJawsDue`（`BardDotValuation.ShouldRefresh` 的门槛） | 1.05–1.40 |
 | `ApexHoldForWindowMs` | 5 000 | `BardSequenceSearch.ApexArrowDue` | 0–10 000 |
 | `PitchPerfectSlackMs` | 200 | `BardSequenceSearch.PitchPerfectDue` | 0–1 000 |
@@ -25,7 +25,7 @@
 
 `OgcdPerSlot = 2` 是**算力 / 结构上限**，不是收益参数（`BardSequenceSearch.OgcdPerSlot`）：它决定每槽最多计划几发，不进训练空间。`OgcdSetBranches` 的上界是 `MaxOgcdOptions`（4）；集合枚举目前最多产出 3 个，所以 4 与 3 等价。
 
-**接线结论（替代 2026-10-25 早先的"0 影响"读数）**：先验的 `Selection` 与改造前逐位相同，极端基因组与单维探针会改变分数——参数确实进了决策。逐维读数只抄在 [readings.md](readings.md) 的「`BardTuning` 单维探针」一节（本目录只在那里抄分数）。10 维里 5 维在 Selection 的 5 场里直接改变分数；4 维（压窗 / 余量 / 提前量 / 溢出价）是边界条件，这 5 场没触发，由单测钉着（`ApexArrowWaitsForTheBlastThresholdAndHoldsOnlyForAnImminentWindow`、`PitchPerfectWaitsForAFullStackUnlessNoMoreStacksCanLand`、`IronJawsIsACandidateOnlyForASnapshotUpgradeOrASafetyRefresh`、`OverflowingTheGaugeChargesForTheLostStack`、`OgcdOptionsWithoutStructuralActionsAreEmptySingleAndDouble`）；`DotRefreshWindowMs` 按设计只有诊断消费者。
+**接线结论（替代 2026-10-25 早先的"0 影响"读数）**：先验的 `Selection` 与改造前逐位相同，极端基因组与单维探针会改变分数——参数确实进了决策。逐维读数只抄在 [readings.md](readings.md) 的「`BardTuning` 单维探针」一节（本目录只在那里抄分数）。10 维里 5 维在 Selection 的 5 场里直接改变分数；4 维（压窗 / 余量 / 提前量 / 溢出价）是边界条件，这 5 场没触发，由单测钉着（`ApexArrowWaitsForTheBlastThresholdAndHoldsOnlyForAnImminentWindow`、`PitchPerfectWaitsForAFullStackUnlessNoMoreStacksCanLand`、`IronJawsIsACandidateOnlyForASnapshotUpgradeOrASafetyRefresh`、`OverflowingTheGaugeChargesForTheLostStack`、`OgcdOptionsWithoutStructuralActionsAreEmptySingleAndDouble`）；余下的 `DotRefreshWindowMs` 是死训练维（X4 推迟），没有消费者。
 
 **W10 已跑过一轮（2026-10-26，S7）**：10 维坐标搜索在训练族上 +0.22 %，但尺子 −0.1 %、留出轴 `mix7` −0.9 %，按下面的换人判据**不采纳**，默认基因组保持先验（读数与基因组见 [negative-results.md](negative-results.md) §12）。要再训，先换搜索目标或换尺子；再跑仍要过下面的噪声线与换人判据。**全 0 基因组不是合法探针**：`default(BardTuning)` 会被 `BardPolicy` 的构造守卫折成先验。
 

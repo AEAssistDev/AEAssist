@@ -179,7 +179,7 @@
 |---|---|
 | `abc-uptime` | `the log does not carry the game's effective GCD recast; inferring it from the player's own GCD intervals makes abc self-referential (a steady 3.4 s cadence reads 1.0). Reconstructing it needs the skill-speed / haste model (C stage)` |
 | `burst-overlap-gcds` | `the reference buff span measures 13.5-18.6 s in these parses (not a fixed 20 s) and holds up to 8 GCDs at 2.49 s, while the contract's expected=7 (the 8-GCD variant is untested) and the world's 17.5 s effective window make a cross-side comparison a definition gap, not a reading (B-stage window faithfulness owns this)` |
-| `party-align-share` | `the world's party-support window is a synthetic phase (BardRolloutRules.PartyBuffPhase); v2 logs carry real party buffs, so the two are not the same quantity (C3 owns this)` |
+| `party-align-share` | `the world's party-support window is one uniform synthetic window (player damage x1.15 over [5 s, 25 s) every 120 s, SimulatedPartySpec.Default); v2 logs carry real party buffs, so the two are not the same quantity (negative-results.md section 18)` |
 | `aoe-choice` | `HostileCount is not in the v2 event stream; target counting is C1/C2 work` |
 | `resource-waste` | `the gauge fields (data1..4 of the gaugeupdate stream) are not decoded yet, so Soul Voice and Repertoire at cast time are unavailable (B2 owns the decode)` |
 | `wasted-burst-ms` | `the world's ledger counts the scenario's synthetic immune windows; v2 exposes targetability, not immunity` |

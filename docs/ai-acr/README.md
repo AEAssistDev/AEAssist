@@ -6,7 +6,7 @@
 
 # AI 诗人 ACR 文档索引
 
-`AEAssist.ACR.BardAI` 的现行参考。`RotationId = "ai.bard"`（`BardAiRotationEntry.RotationId`）。十三份文档各回答一个问题；同一事实只在一处定义，其余位置给链接。
+`AEAssist.ACR.BardAI` 的现行参考。`RotationId = "ai.bard"`（`BardAiRotationEntry.RotationId`）。每份文档只回答一个问题；同一事实只在一处定义，其余位置给链接。
 
 ## 读者与入口
 
@@ -15,6 +15,7 @@
 | 判断这一版打得好不好、缺口在哪 | [evaluation.md](evaluation.md) |
 | 看彻底改造之后的形状（含训练器工程） | [target-architecture.md](target-architecture.md) |
 | 决定「这条规则要不要改成效用值、能不能学」 | [utility-model.md](utility-model.md) |
+| 跑长任务、想让它更快 | [performance.md](performance.md) |
 | 改一帧决策、加一条判据 | [decision-path.md](decision-path.md) |
 | 查伤害 / DoT / 歌 / 开窗为什么这样算 | [valuation.md](valuation.md) |
 | 调参数、跑训练、判「是不是杠杆」 | [tuning.md](tuning.md) |
@@ -23,6 +24,7 @@
 | 跑等价基线、复现门禁 | [verification.md](verification.md) |
 | 抄一组当前读数 | [readings.md](readings.md) |
 | 决定「这条方向要不要再试」 | [negative-results.md](negative-results.md) |
+| 查「收口时还欠什么」 | [open-gaps.md](open-gaps.md) |
 | 第一次读这个包 | [overview.md](overview.md) |
 
 ## 文档
@@ -39,8 +41,10 @@
 | [targets-and-timeline.md](targets-and-timeline.md) | 目标模型、寿命估计、黑名单、时间轴消费 | 策略眼里的目标与环境是什么 |
 | [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
+| [performance.md](performance.md) | 墙钟账、已并行的位置、Debug/Release 差、GPU 为什么不做 | 时间花在哪、怎么让它更快 |
 | [readings.md](readings.md) | 当前基线读数（一组） | 现在的分数是多少 |
 | [negative-results.md](negative-results.md) | 已排除方向 ADR | 哪些方向试过、为什么不再试 |
+| [open-gaps.md](open-gaps.md) | 未关闭缺口登记（审计产物） | 还欠什么、证据在哪、关掉要做什么 |
 
 ## 单一出处
 
