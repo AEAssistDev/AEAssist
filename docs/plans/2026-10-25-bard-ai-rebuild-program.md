@@ -278,16 +278,31 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## C1 不可选中窗口
 
+> 状态（2026-10-26）：**机器轴已落，人工轴按边界比对通过（m1s 无基线）**。`data axes` 从
+> `targetabilityupdate` 逐秒投票出区间；lindwurm `[210000,222000)` vs 人工 `[209900,221500)`（+100/+500 ms）、
+> m2s 2/2 匹配（+1000/+400、+500/−300）+ 2 个带分类的解释窗口 → pass；m1s 机器窗口是 `add-phase-boss-away`
+> （boss 不可选中、add 可打），**不写进 `Schedules`**——世界单目标，写成全局 `Untargetable` 会误禁 add 输出。
+> 读数见 [readings.md](../ai-acr/readings.md) 的「C1/C2」；契约见 [brd-axes-v1.md](../contracts/brd-axes-v1.md)。
+
 - **产物**：`targetabilityupdate` 的 `targetable: 0/1` → `FightWindow.Untargetable`。
 - **门**：与人工复核轴对比，起止误差 ≤ 1 秒。
 
 ## C2 多 parse 共识轴
+
+> 状态（2026-10-26）：**已执行**。三个参考集各 20 份逐秒投票（置信度 0.8），低置信度与覆盖不足写
+> `unresolved`（20/69/52 秒）；lindwurm 与单 parse 草稿只差 +300/0 ms（`within-tolerance`），m1s/m2s 无草稿。
+> 其余副本需要网络数据，本机拿不到。
 
 - **产物**：逐秒投票（可选中 / 目标数 / 停手）+ 置信度；低置信度秒写 `unresolved`。
 - **现状**：三个 20 份参考集；其余副本按 [fflogs-cn-data](../../.dsh/skills/fflogs-cn-data/SKILL.md) 拉取。
 - **门**：共识轴与单 parse 草稿的差异清单可解释。
 
 ## C3 队友 buff 相位
+
+> 状态（2026-10-26）：**数据面已落，训练/评测接线未做**。`data buffs` 给出三集各 20 份的队友 buff
+> `firstStarts`/`allStarts` 与最近秩分位；**关键限制**：20 份来自不同队伍，Brotherhood/Mantra/Embolden 等
+> 只有 5–8 份，n<10 全部进 `warnings`，不能当 20 份相位分布用；宠物与 LimitBreak 伪 actor 单独列
+> `unknownSources`。把分布接进训练、让评测读固定分位是下一步（未做，不假装已做）。
 
 - **产物**：`applybuff`（`source` = 队友、`target` = 自己）重建每场团辅时间轴，替掉写死的相位。
 - **门**：20 份 parse 的起始时刻分布（中位 + 四分位）落盘；**训练读分布，评测只读固定分位（中位 / 四分位）或固定 seed**，保持 `trajectory-v1` 的确定性。
@@ -372,10 +387,17 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## D1 决策点数据集
 
+> 状态（2026-10-26）：**已执行，门通过**——`eval decisions`（`tools/AEAssist4.BardAI.Trainer/Decisions/`，schema `brd-decisions-v1`，口径见 [brd-decisions-v1.md](../contracts/brd-decisions-v1.md)）。三份参考集各 20 份 parse：日志 GCD 施法 11 728 发 → **决策点 11 720** 条（lindwurm 3 228 / m1s 4 330 / m2s 4 162），例外 8 条（`unsubmitted` 6、`untargetable` 2；四类计划例外在 60 份 parse 上是 no-target 0 / untargetable 2 / dead 0 / stop 0）。划分完整性 `partition` 与「世界接受数 == `humanApplied` 决策点数」在**每一份** parse 上成立；`--verify` 同进程两跑整份 JSONL 逐字节相同 + 10 帧等距抽样相同，跨进程两跑 SHA-256 也相同（`lindwurm` `6f855156…`、`m1s` `ed96a57e…`、`m2s` `bdff7ced…`）。
+> **两处口径偏离计划原文**：① 决策帧要求「世界**真的**能交」（复唱归零 + 不在动画锁）。日志里早到 ≤500 ms 的那一拍如果照 B6 的强制时刻重放会被世界拒掉、那一发永久丢，所以这一版**不消费**它（B6 的 500 ms 队列接受就是为这件事存在的）。代价是**重放滞后**：p50 67 ms、p90 153 ms、p99 2.4 s、max 5.4 s，20.5 % 的决策点滞后 >100 ms、3.2 % >500 ms（军神 / 诗心把 GCD 压短，世界单一中位复唱装不下那一段）。逐行 `lagMs` 与逐 parse 分布都写进产物，状态敏感的用途按它过滤。② 世界拒了人那一发（proc / 充能 / 前提）时帧仍然可决策 → 记 `humanApplied=false` 的**决策点**（1 144 条，带世界回执），不折进例外、也不进一致率分母。
+> 产物：`artifacts/reports/decisions/{lindwurm,m1s,m2s}.jsonl` + `summary.json`（`artifacts/` 不进版本控制）。
+
 - **产物**：重放参考集，在每个 GCD 决策点导出 `(状态, 候选集, 人类选择)`；复用候选快照与强制提交钩子。
 - **门**：单份 parse 的决策点数与**可决策的 GCD 周期数**一致（无目标 / 不可选中 / 死亡帧逐类列出例外）；重放两次逐位相同。
 
 ## D2 分层一致率与后悔分桶
+
+> 状态（2026-10-26）：**已执行；一致率没有同类基线，后悔分桶给出三个技能**——`eval decisions --regret=8`。一致率（只看世界接受过的决策点，10 576 条）= **42.06 %**（lindwurm 43.35 / m1s 43.84 / m2s 39.16）。**无基线可比**：旧 `intent-match` 是**意图**层面（四类）且在独立的策略轨迹上算（lindwurm 窗内 LCS 0.7068），与本口径不同源，既不换算也不并用；这里只报绝对值。分层：窗内 38.5 %（n=2 073）/ 窗外 42.9 %（n=8 503）；单目标 42.1 %（n=10 576，三根轴都是单目标，双目标 n=0）；停手窗前 46.6 %（n=247）/ 后 35.2 %（n=256）/ 无关 42.1 %（n=10 073）；**死亡后与复活后 n=0**（三份参考集 60 份 parse 零死亡，序列也只带死亡时刻、不带复活时刻——数据没有，不是分析跳过）。后悔（每条 parse 等距 8 个 = 480 个决策、960 次续跑，`Q = ExpectedDamage + PartyBuffDamage`，可评 480/480、`notEvaluable=0`）：**最该修的三个技能**是 caustic-bite（我们多打的那一侧 Σregret **+7 414**，n=80，59 条为正，均值 +92.7）、apex-arrow（**+3 716**，n=25，均值 +148.7）、blast-arrow（**+1 925**，n=2——单条 1 925，n 太小只作提示）。整体 Σregret = **−17 575**（480 条均值 −36.6），即抽样到的这些不一致点上我们的选择平均**不差**；分桶的价值在「哪几个技能系统性偏贵」，不在总和符号。
+> 只评 `humanApplied && humanInCands && lagMs ≤ 500` 的决策：另有 1 144 条因 `humanApplied=false`、185 条因滞后未进候选（逐副本计数在 `summary.regret.excluded`），不补 0。一致率**仍然不当**目标函数。
 
 - **产物**：窗内 / 窗外、单 / 双目标、停手前后、复活后的分层一致率；「我们的选择比人类选择少多少期望伤害」分桶。
 - **门**：一致率不劣于基线；后悔分桶能指出最该修的技能。

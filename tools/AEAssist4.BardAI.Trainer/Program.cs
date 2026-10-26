@@ -75,6 +75,16 @@ internal static class Program
             return 2;
         }
 
+        // D1 的两个开关只属于 `eval decisions`：静默忽略会让"两跑校验 / 后悔评估"看起来做了。
+        var isDecisionsCommand = mode == "eval" && args.Length > 1
+            && args[1].Equals("decisions", StringComparison.OrdinalIgnoreCase);
+        if (!isDecisionsCommand && (options.VerifyDecisions || options.RegretLimit > 0))
+        {
+            Console.Error.WriteLine(
+                $"--verify and --regret are only supported by 'eval decisions' (got '{mode}').");
+            return 2;
+        }
+
         // 参考侧 KPI 只读 v2 事件缓存，不建世界、不碰机制 profile：在 `TrainingWorld.Configure`
         // 之前分发，免得被研究口径门拦住（它的输入里没有任何世界读数）。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("kpi-reference", StringComparison.OrdinalIgnoreCase))
@@ -138,6 +148,10 @@ internal static class Program
             {
                 return CeilingCommand.Run(options);
             }
+
+            // `eval decisions`（D1）：重放参考集、导出决策点数据集 + 一致率/后悔分桶。
+            if (isDecisionsCommand)
+                return DecisionsCommand.Run(options);
 
             // `eval kpi` 是 eval 域下的独立命令：它需要强制 CollectKpi 并改走 KPI 计算器，
             // 不跑 EvalCommand 的分数路径。`kpi` 只认第二个参数，避免把权重文件叫 kpi 时误分发；
@@ -291,6 +305,25 @@ internal static class Program
                        sequential episode's dotUptime >= 95% AND ControlViolations = 0. --generated-on
                        is required and never read from the clock; --out is a directory (writes
                        ceiling.json + ceiling.md). Exit: 0 measured / 2 bad arguments or files.
+              eval decisions --sets=reference,reference-101,reference-102 --generated-on=YYYY-MM-DD
+                       [--in=artifacts/fflogs] [--out=artifacts/reports/decisions] [--limit=N]
+                       [--step-ms=100] [--workers=N] [--weights=path] [--verify] [--regret=N]
+                       D1 decision-point dataset (brd-decisions-v1). Each reference set maps to one
+                       fight (reference=lindwurm, reference-101=m1s, reference-102=m2s, the same map
+                       eval kpi-thresholds uses). Every parse is replayed through the forced-timing
+                       B6 replay host (FidelityRotationHost + the production scheduler) and, at every
+                       decidable GCD decision frame (GCD ready AND the log's GCD cast accepted by the
+                       world), it records t / logT, the state the policy sees, the policy's own ready
+                       GCD surface (the same surface eval ceiling uses), the action it would submit and
+                       the human's action. Non-decidable GCD cycles are listed per class: the four plan
+                       classes (no-target / untargetable / dead / stop) plus gcd-not-ready / unmapped /
+                       unsubmitted / rejected, reported separately and never folded into the four.
+                       Writes <out>/<fight>.jsonl + <out>/summary.json with a fixed key order; no
+                       wall clock is written, so two runs of the same inputs are byte-identical.
+                       --verify replays every parse a second time and compares the whole JSONL plus 10
+                       sampled decision frames. Gate: decisions == decidable GCD cycles (partition) ==
+                       world-accepted GCD submissions; any mismatch exits 1. Read-only: the policy, the
+                       world, the threshold files and the evaluation path are not modified.
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                        [--trace-jsonl=path] [--bootstrap] [--against=path] [--episode-ms=...]
                        [--opener=...] [--runway=...] [--weights=path]

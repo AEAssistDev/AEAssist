@@ -21,6 +21,7 @@
 - `Kpi/Gate/` — A7 KPI 门（只读判定）：`BardKpiGate`（纯函数：报告 × 门槛 → 逐行 pass/regression/skip/missing）+ `BardKpiGateReport` / `BardKpiGateRow` / `BardKpiGateScenario` / `BardKpiGateThresholds`；`eval kpi --thresholds` 消费，不读世界、不读文件。
 - `OgcdLoss/` — P4 `ogcd-loss`：跑默认臂、统计 `SecondOgcd` 的计划/兑现/替换/丢失与逐动作分桶，写 `report.md`/`report.json`。**`BardOgcdCommitDiagnostics` 也在这里**——包内只留 `IBardOgcdCommitObserver` 接缝与一个恒 `null` 的挂点；记账口径未改。
 - `Facts/` — B6 事件级保真度：`FidelityCommand`（`fidelity` 子命令）+ `FidelityFightRunner` / `FidelityMeasurement` / `FidelityLogData` / `FidelityLogEvents` / `FidelityThresholds` / `DirectWorldReplay` / `FidelityRotationHost` / `ProcScriptDeriver`；只读参考侧日志、直接驱动世界，写 `artifacts/reports/fidelity/`。阈值是实测棘轮，口径见 `docs/contracts/brd-fidelity-v1.md`。
+- `Decisions/` — D1 决策点数据集 + D2 分层一致率/后悔：`DecisionReplayHost`（B6 重放 + 影子策略观察 + D2 的切换点续跑）、`DecisionDatasetRunner`（逐 parse 重放与对账）、`DecisionJson`（`brd-decisions-v1` 的 JSONL / summary）、`DecisionStrata`（窗内/窗外、单/双目标、停手前后、死亡/复活之后）、`DecisionRegret`（Q(human) vs Q(ours) 与分桶）；`eval decisions` 消费，只读，口径见 `docs/contracts/brd-decisions-v1.md`。
 
 ## 直属类型
 
@@ -65,6 +66,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 - `eval kpi-reference [--sets=a,b,c] [--out=…] [--json=path] [--limit=N] [--require-full]`：参考侧同一套 KPI（v2 事件 + 重放，不建世界；缓存要过序列身份校验 ≥99%）。逐份 `<out>/<set>/kpi-<code>-f<fight>.json` + 汇总 JSON；缺数据逐条报原因（不补 0），有缺失且 `--require-full` → 退出码 1、某集 measured=0 → 2。口径见 `brd-kpi-v1.md` 的「参考侧输入（A5）」。
 - `eval kpi-thresholds --summary=<path> --version=7.5 --generated-on=YYYY-MM-DD [--sets=a,b,c] [--fight-map=set=fight,…] [--out=…] [--config-out=…] [--against=<old summary|old thresholds>]`：把参考侧汇总（version 2，带逐份 `values`）折成相对门槛 `brd-thresholds-v1`（`R`、`n`、95 % bootstrap CI、`judge` / `status`）。`n ≥ 10` 才出线，掩码 / 不适用 / 只报各写状态、不补 0；`--generated-on` 必填且不读墙钟，同输入两跑逐字节相同；同一段文本写 `--out` 与 `--config-out`（后者进 git，A7 的 CI 只读）。`--against` 只打控制台。字段与刷新流程见 `docs/contracts/brd-thresholds-v1.md`。
 - `eval ceiling --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--decisions=N] [--subsample=0.25] [--workers=N] [--out=artifacts/reports/ceiling] [--weights=path]`：D0 一步改进（`brd-ceiling-v1`）。**真 D0 = 顺序贪心策略**：沿当前轨迹的每个决策点，用生产策略续跑评估每个候选（`Q(s,a)` = 收场 `ExpectedDamage + PartyBuffDamage`），应用 argmax，推进到下一帧再评估；增益 = 整条贪心 episode 对基线。`D0b` 同一算法、每 `stride` 帧用 16 槽续跑评估，`D0b − D0` 比两条整条 episode。报告另留 `D0SumOfAdvantages`（每帧独立对同一基线比再求和）——那些差不可相加，只作上界、不进 gate。候选 = 策略自己的 ready GCD 候选面（`GcdCandidateSnapshot`，上限 20，顺序确定）；oGCD 留在生产策略的续跑里（包不暴露逐帧 oGCD 选项表，且本轮不改包）。combined 用 `EpisodeSuite.Aggregate` 的 120 秒折算公式与 Selection 权重（free 2.0 / lindwurm 1.5）。gate 只报告、不决定退出码：sequential combined D0 ≥ +0.3 % 且顺序 episode 的 dotUptime ≥ 95 % 且 ControlViolations = 0。`--out` 是目录（写 `ceiling.json` + `ceiling.md`）。
+- `eval decisions --sets=reference,reference-101,reference-102 --generated-on=YYYY-MM-DD [--in=artifacts/fflogs] [--out=artifacts/reports/decisions] [--limit=N] [--step-ms=100] [--workers=N] [--weights=path] [--verify] [--regret=N]`：D1 决策点数据集 + D2 分层一致率/后悔（`brd-decisions-v1`，口径见 `docs/contracts/brd-decisions-v1.md`）。每个参考集按 `BardThresholdsCalculator.DefaultFightMap` 映射到一个副本（`reference`=lindwurm / `reference-101`=m1s / `reference-102`=m2s）。每条 parse 用 B6 的强制时刻重放把日志施法放进世界（`FidelityRotationHost` + 生产调度器，**不另写世界驱动**），同一次回调里让**影子策略**（生产 `BardPolicy`，同基因组、同轴、**无起手 plan**）看一眼同一帧；在**可决策的 GCD 决策帧**（世界 GCD 真转好、不在动画锁、玩家活着、目标可选中、不在停手窗，且日志里有一发 GCD 到点）记录 `t`/`logT`、策略看到的状态、它自己的 ready GCD 候选面、它会交的那一发、人类那一发。日志 GCD 施法逐发落进「决策点」或「例外」：四类（no-target / untargetable / dead / stop）单列，另有 `gcd-not-ready` / `blacklisted` / `unmapped` / `unsubmitted` / `rejected` 各自计数、绝不折进四类。世界拒了人那一发（proc/充能/前提）时帧仍可决策 → 记 `humanApplied=false` 的决策点，不进一致率分母。`--verify` 在同一进程里重放两次，比对整份 JSONL 与 10 个等距抽样帧。`--regret=N` 每条 parse 等距取最多 N 个不一致决策点，用**同一根 host** 的 `switchAtMs` 续跑：前缀重放到决策帧、第一发 GCD 强制成要评估的动作、之后生产策略跑到结束，`regret = Q(human) − Q(ours)`（正 = 我们更差），按动作 / 动作类分桶。只评 `humanApplied && humanInCands && lagMs ≤ 500` 的决策，逐类记不评原因、不补 0。产物 `<out>/<fight>.jsonl` + `summary.json`；不读墙钟、固定键序，同输入两跑逐字节相同。门（退出码 1）：划分不完整 / 世界接受数对不上 `humanApplied` 决策点 / `--verify` 两跑不一致。
 
 ## 评估口径
 
@@ -82,6 +84,8 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
   --allow-research
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research `
   --tag=a1 --json=artifacts/reports/kpi/a1.json
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval decisions `
+  --sets=reference,reference-101,reference-102 --generated-on=2026-10-26 --verify --regret=8
 ```
 
 现行参考：`docs/ai-acr/README.md`；上一份计划（已完成）：`docs/archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md`。

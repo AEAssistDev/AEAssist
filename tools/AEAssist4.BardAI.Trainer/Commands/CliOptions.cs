@@ -116,6 +116,15 @@ internal sealed class CliOptions
     /// <summary>`eval ceiling --workers=N`：并行跑候选续跑的 worker 数（默认 min(8, 逻辑核数)）。</summary>
     public int CeilingWorkers { get; private set; } = Math.Min(8, Environment.ProcessorCount);
 
+    /// <summary>`eval decisions --verify`：同一条 parse 重放两次，比对 JSONL 全文与 10 帧抽样（D1 的门）。</summary>
+    public bool VerifyDecisions { get; private set; }
+
+    /// <summary>
+    /// `eval decisions --regret=N`：每条 parse 最多对 N 个不一致决策点算后悔（D2；0 = 不算）。
+    /// 抽样是确定性的等距抽样，报告里写明 n 与抽样规则。
+    /// </summary>
+    public int RegretLimit { get; private set; }
+
     public string? ExportPath { get; private set; }
     public bool LockBurst { get; private set; }
     public bool LockDot { get; private set; }
@@ -343,6 +352,9 @@ internal sealed class CliOptions
                 case "decisions": options.DecisionLimit = CliOptionParsing.ParseInt(key, value); break;
                 case "subsample": options.CeilingSubsample = CliOptionParsing.ParseDouble(key, value); break;
                 case "workers": options.CeilingWorkers = CliOptionParsing.ParseInt(key, value); break;
+                // eval decisions：两跑逐字节校验 + D2 的后悔评估上限。
+                case "verify": options.VerifyDecisions = true; break;
+                case "regret": options.RegretLimit = CliOptionParsing.ParseInt(key, value); break;
                 case "export": options.ExportPath = CliOptionParsing.Require(key, value); break;
                 case "lock-burst": options.LockBurst = true; break;
                 case "lock-dot": options.LockDot = true; break;
@@ -480,6 +492,8 @@ internal sealed class CliOptions
             throw new ArgumentException("--subsample must be in (0, 1].");
         if (options.CeilingWorkers < 1)
             throw new ArgumentException("--workers must be at least 1.");
+        if (options.RegretLimit < 0)
+            throw new ArgumentException("--regret must not be negative (0 = off).");
 
         // 时间轴在最后统一解析：`--episode-ms` 没给时按它推一个够用的长度（否则十分钟的战斗
         // 只跑前 120 秒，"窗口一个都没走到"而读数看着正常）。boss 轴是 `Schedules/*.json`
