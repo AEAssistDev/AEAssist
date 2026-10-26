@@ -570,8 +570,8 @@ A1─A2─A3─A4─A5─A6─A7
 > 22.0/41.5/70.7 %（门红，预期）**；门槛 reference-side unchanged；价格 5/5 拟合。worktree 已删、
 > live 树干净、selection 仍 29058.59。**演练暴露出三个真问题**（下一轮优先项）：
 > ① 步骤 10 `gate` 仍不存在（未知命令现在退出 2，不再静默成功）；步骤 9 已有实现（D4 的 `eval utility`），
-> 演练用最小缩减轮跑通了它，但第一次在 `--utility-ruler=off` 下撞到**空样本进 bootstrap 崩溃**——已修成
-> 「判据②不评、失败关闭」；`fit value` 的旧拼写仍是墓碑；
+> 演练第一次在 `--utility-ruler=off` 下撞到**空样本进 bootstrap 崩溃**——已修成「判据②不评、失败关闭」，
+> 并用同一组最小缩减轮参数手动验证 exit 0；演练脚本已同步，但**报告尚未重跑**（下次重跑会记录新的 S6）；
 > ② DoT 时长有两个源——世界读 `GeneratedFacts.DotDurationMs`（gauge），`facts.json.statuses[]` 仍写旧值，
 > 而 `factsHash` 只覆盖 statuses、看不见真正改世界的 gauge；只改 gauge 会让 `FactsReconciliationTests` 红；
 > ③ `data ingest` / `data facts`（事实推导）/ `data reference` 仍是桩，7.6 的门槛只能换版本号。
