@@ -368,6 +368,8 @@ dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=ar
 
 **X3 边界**：B5 只生成与对账，`SimulatedActionSpecs.BardDefaults` 仍是世界手写源；动作表替换不在本轮。
 
-**B5b gauge 边界**：`gauge` 仍出现在 facts JSON / `Facts.g.cs` 里，但**不进 `factsHash`、B5 不消费**；
-它的每一项尚未从 `BardGaugeModel` 常量/规则读取（当前是导出器手写值）。收窄原因与后续接法记在
-`FactsExportCommand` 注释与 B5 对账报告；在接世界常量之前不要把它当校验面。
+**B5b gauge 边界（2026-10-26 更正）**：`gauge` 仍出现在 facts JSON / `Facts.g.cs` 里，且**不进 `factsHash`**；
+但它**有消费方**——世界经 `BardJobFacts.DotDurationMs = GeneratedFacts.DotDurationMs` 读 DoT 时长
+（E1 演练：改 `gauge.dotDurationMs` 45000→42000 会让 DoT 窗口从 68.0 % 掉到 22.0 %，而 `factsHash` 不变）。
+因此这是**已知缺口**：哈希覆盖 `statuses[]` 却看不见真正改世界的字段，只改 gauge 会让 `FactsReconciliationTests`
+在 45000 vs 42000 上红。修法（下一轮）：让 `factsHash` 覆盖 gauge，或让 statuses 从 gauge 派生、只留一个源。
