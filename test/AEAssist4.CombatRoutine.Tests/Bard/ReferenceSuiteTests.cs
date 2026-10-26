@@ -1,0 +1,183 @@
+using AEAssist4.BardAI.Trainer;
+using AEAssist4.Simulation;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>
+/// C4 的**参考集套件**（`--suite=reference`）：三条实战轴 `lindwurm` / `m1s` / `m2s`，场景名与
+/// `config/thresholds-*.json` 的 `fights[].fight` 同名，所以 `eval kpi --thresholds` 能逐副本判相对门槛，
+/// 不再只判 `lindwurm`。
+///
+/// 本类钉四件事：套件的形状（与 `Selection()` 里的 `lindwurm` 同一份）、它**不在** `Selection()` 里、
+/// 三条副本与 `BardThresholdsCalculator.DefaultFightMap` 同源且都被落盘门槛覆盖、真实分发链
+/// （`eval kpi --suite=reference`）能跑到退出码 0。另有一条 `eval --suite=selection` 的聚合分锚，
+/// 防止"顺手把参考集加进尺子"。
+/// </summary>
+public class ReferenceSuiteTests
+{
+    // A7 的跨代尺子读数（`eval --suite=selection --allow-research` 的 `aggregate objective=`，120 秒折算）。
+    // 它不是"越高越好"的目标，是**不许动**的基线：动了说明尺子换了，所有跨代比较都作废。
+    private const double SelectionAggregateBaseline = 29058.59;
+
+    private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
+
+    [Fact]
+    public void TheSuiteDispatchesToTheThreeFightScenarios()
+    {
+        // `--suite=reference` 与其它套件走同一份 `ResolveSuite`（`eval` 与 `eval kpi` 共用）。
+        var options = ParsedReference();
+        Assert.Equal("reference", options.SuiteName);
+
+        var scenarios = EvalCommand.ResolveSuite(options, "reference");
+        Assert.Equal(["lindwurm", "m1s", "m2s"], scenarios.Select(scenario => scenario.Name).ToArray());
+
+        // 与 `Selection()` 里的 `lindwurm` 同一形状：跑完整条轴、默认单目标、无控制、无禁用、无运气脚本。
+        foreach (var scenario in scenarios)
+        {
+            Assert.Same(FightSchedules.Resolve(scenario.Name), scenario.Schedule);
+            Assert.Equal(FightSchedules.DurationFor(scenario.Schedule!), scenario.DurationMs);
+            Assert.False(scenario.BurstBlocked);
+            Assert.False(scenario.DotBlocked);
+            Assert.Equal(0UL, scenario.BannedActions);
+            Assert.Null(scenario.ProcScript);
+            Assert.Equal(1.0, scenario.FitnessWeight!.Value);
+        }
+    }
+
+    [Fact]
+    public void TheReferenceFightsAreTheThresholdFightMap()
+    {
+        // 集 → 副本的映射只有 `BardThresholdsCalculator.DefaultFightMap` 一处；套件的三个名字必须与
+        // 它的三个值同源，否则门槛换了副本、套件还指着旧名字（KPI 门会退回 no-reference）。
+        var mapFights = BardThresholdsCalculator.DefaultFightMap.Values
+            .OrderBy(fight => fight, StringComparer.Ordinal).ToArray();
+        var suiteFights = EpisodeScenarios.ReferenceFightNames
+            .OrderBy(fight => fight, StringComparer.Ordinal).ToArray();
+        Assert.Equal(mapFights, suiteFights);
+
+        // 已落盘的门槛必须覆盖每一个参考集副本（这就是"不再打 no-reference"的直接判据）。
+        var path = Path.Combine(RepositoryRoot.Find(), "config", "thresholds-7.5.json");
+        var thresholds = KpiGateThresholdsFile.LoadFile(path);
+        foreach (var fight in EpisodeScenarios.ReferenceFightNames)
+            Assert.NotNull(BardKpiGateThresholds.FindFight(thresholds, fight));
+    }
+
+    [Fact]
+    public void EveryReferenceFightIsJudgedAgainstTheCommittedThresholds()
+    {
+        // 用合成报告（每行取 R 本身 = 相等通过）钉住门的**判定面**：三条副本各吃到自己的门槛行，
+        // 且硬项（control-violations / dot-uptime）逐副本各判一次。真实读数不在这里，在 eval kpi。
+        var thresholds = KpiGateThresholdsFile.LoadFile(
+            Path.Combine(RepositoryRoot.Find(), "config", "thresholds-7.5.json"));
+        var scenarios = new BardKpiGateScenario[EpisodeScenarios.ReferenceFightNames.Count];
+        for (var index = 0; index < scenarios.Length; index++)
+        {
+            var fight = EpisodeScenarios.ReferenceFightNames[index];
+            scenarios[index] = new BardKpiGateScenario(fight, HealthyReport(thresholds, fight), DotBlocked: false);
+        }
+
+        var report = BardKpiGate.Evaluate(scenarios, thresholds);
+        Assert.Equal(0, report.NoReference);
+        Assert.Equal(0, report.Missing);
+        Assert.Equal(0, report.Regression);
+        Assert.Equal(0, report.BelowMean);
+        foreach (var fight in EpisodeScenarios.ReferenceFightNames)
+        {
+            var rows = report.Rows.Where(row => string.Equals(row.Scenario, fight, StringComparison.Ordinal)).ToArray();
+            Assert.NotEmpty(rows);
+            Assert.Contains(rows, row => string.Equals(row.Status, BardKpiGate.PassStatus, StringComparison.Ordinal));
+            // 硬项各一行，且与阈值无关：control-violations = 0、dot-uptime = 1.0 都通过。
+            var hard = rows.Where(row => string.Equals(row.Judge, BardKpiGate.HardJudge, StringComparison.Ordinal))
+                .Select(row => row.Id).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            Assert.Equal(["control-violations", "dot-uptime"], hard);
+        }
+    }
+
+    [Fact]
+    public void EvalKpiAcceptsTheReferenceSuite()
+    {
+        // 真实分发链（三场共约 1470 模拟秒）：退出码 0 = 只读门跑通，没有因未知套件名退出 2。
+        // 行级判定在上面那条纯函数用例里；这条只证明命令行收得下 `--suite=reference`。
+        Assert.Equal(0, Program.Main(
+        [
+            "eval", "kpi", "--allow-research", "--suite=reference",
+            "--thresholds=config/thresholds-7.5.json",
+        ]));
+    }
+
+    [Fact]
+    public void SelectionKeepsItsScenariosAndAggregate()
+    {
+        // 跨代尺子：名字、顺序、控制与聚合分都不许动。参考集只加在 `--suite=reference` 这一支。
+        var options = CliOptions.Parse(["eval", "--suite=selection", "--allow-research"]);
+        var scenarios = EvalCommand.ResolveSuite(options, "selection");
+        Assert.Equal(
+            ["free", "burst-locked", "dot-locked", "banned", "lindwurm"],
+            scenarios.Select(scenario => scenario.Name).ToArray());
+        Assert.True(scenarios[1].BurstBlocked);
+        Assert.True(scenarios[2].DotBlocked);
+        Assert.NotEqual(0UL, scenarios[3].BannedActions);
+
+        // 与 `EvalCommand.Suite` 同一条装配 / 同一条聚合：一份权重逐场新建策略，再按 120 秒折算加权。
+        var weights = GenomeLoader.LoadWeightsOrPrior(options);
+        var episode = GenomeLoader.WithProcScript(options.Episode, GenomeLoader.LoadProcScript(options));
+        var results = new EpisodeResult[scenarios.Length];
+        for (var index = 0; index < scenarios.Length; index++)
+            results[index] = EpisodeEvaluation.Evaluate(weights, episode, scenarios[index]);
+
+        Assert.Equal(SelectionAggregateBaseline, Math.Round(EpisodeSuite.Aggregate(scenarios, results), 2));
+    }
+
+    // 合成"健康报告"：把这份门槛里**参与判定**的行都填成 R（单侧判定的相等点），另补两条硬项。
+    // 目的只是让门把三条副本都判一遍，不声称任何真实读数。
+    private static BardKpiReport HealthyReport(BardThresholds thresholds, string fight)
+    {
+        var thresholdsFight = BardKpiGateThresholds.FindFight(thresholds, fight)
+            ?? throw new InvalidOperationException($"no thresholds for fight '{fight}'.");
+        var metrics = new List<BardKpiMetric>(thresholdsFight.Metrics.Count + 2);
+        foreach (var row in thresholdsFight.Metrics)
+        {
+            if (!string.Equals(row.Judge, BardThresholdsJudge.Metric, StringComparison.Ordinal)
+                || !string.Equals(row.Status, BardThresholds.MeasuredStatus, StringComparison.Ordinal)
+                || row.R is not { } reference)
+            {
+                continue;
+            }
+
+            metrics.Add(BardKpiMetric.Measured(row.Id, DirectionOf(row.Direction, row.Id), reference, row.Unit));
+        }
+
+        metrics.Add(BardKpiMetric.Measured("control-violations", BardKpiDirection.Lower, 0, "count"));
+        metrics.Add(BardKpiMetric.Measured("dot-uptime", BardKpiDirection.Higher, 1.0, "ratio"));
+
+        var perAction = new List<BardKpiActionMetric>(thresholdsFight.PerAction.Count);
+        foreach (var row in thresholdsFight.PerAction)
+        {
+            if (!string.Equals(row.Judge, BardThresholdsJudge.PerAction, StringComparison.Ordinal)
+                || !string.Equals(row.Status, BardThresholds.MeasuredStatus, StringComparison.Ordinal)
+                || row.Action is null
+                || row.R is not { } reference)
+            {
+                continue;
+            }
+
+            perAction.Add(new BardKpiActionMetric(row.Metric, row.Action, reference, row.Unit));
+        }
+
+        return new BardKpiReport
+        {
+            Scenario = fight,
+            FormulaHash = BardKpiCalculator.FormulaSurfaceHash(),
+            Metrics = metrics,
+            PerAction = perAction,
+        };
+    }
+
+    private static BardKpiDirection DirectionOf(string direction, string id) => direction switch
+    {
+        "higher" => BardKpiDirection.Higher,
+        "lower" => BardKpiDirection.Lower,
+        _ => throw new InvalidDataException($"threshold row '{id}' has direction '{direction}'."),
+    };
+}

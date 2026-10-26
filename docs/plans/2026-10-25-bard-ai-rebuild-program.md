@@ -294,6 +294,21 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## C4 参考集覆盖
 
+> 状态（2026-10-26）：**门已满足，覆盖面仍只有三份**。新增只服务 KPI 门的 `--suite=reference`
+> （`EpisodeScenarios.Reference()`：`lindwurm` / `m1s` / `m2s` 三条实战轴各一场，场景名与
+> `fights[].fight` 同名、`killScale=1.00`、无控制/禁用/运气脚本、默认单目标；**不进 `Selection()`**，
+> `eval --suite=selection` 与 `eval kpi --suite=selection` 仍逐字节不变，aggregate 29 058.59）。
+> `eval kpi --suite=reference --thresholds=config/thresholds-7.5.json` 现在逐副本出行：
+> 126 行、`no-reference=0`、`pass=32 / below-mean=2 / regression=17 / skip=75 / missing=0`；
+> lindwurm 42 行（9 / 0 / 8 / 25）、m1s 42（11 / 1 / 5 / 25）、m2s 42（12 / 1 / 4 / 25），
+> 硬项 `control-violations`、`dot-uptime` 三条副本全 PASS。CI 的 KPI 步骤改用这条命令（仍只读、
+> 不带 `--fail-on-regression`）；17 条回归是 D 阶段的 KPI 缺口（lindwurm 8 条见 A7，
+> m1s 5 条 / m2s 4 条见发布基线）。
+> **未满足**：`n=20` 的参考集只有这三份（`reference` / `reference-101` / `reference-102`）；
+> 其它待评副本要重新拉网络数据（`data ingest` → `data axes` → `data reference`，每副本 20 份 parse），
+> 本机没有网络与更多 parse，所以「每个待评副本 n=20」覆盖不到。
+> 合成场景（`free` / `burst-locked` / `dot-locked` / `banned`）不在参考集里，仍只打 `no-reference`。
+
 - **产物**：每个待评副本 `n=20` 参考集。
 - **门**：`eval kpi` 在 ≥ 3 个副本上给出相对门槛。
 

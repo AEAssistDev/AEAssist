@@ -197,7 +197,7 @@ internal static class Program
               eval     --weights=path [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
                        [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
-                       [--suite=train|heldout|selection|death] [--against=path]
+                       [--suite=train|heldout|selection|reference|death] [--against=path]
                        [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
                        [--lookahead=beam]
                        [--beam-depth=N] [--beam-width=N]
@@ -216,10 +216,12 @@ internal static class Program
                        --fail-below.
                        --thresholds=<path>: A7 read-only gate against a brd-thresholds-v1 JSON
                        (default: discover exactly one config/thresholds-*.json). Only scenarios whose
-                       name matches fights[].fight are compared (lindwurm today); synthetic scenarios
-                       print no-reference. Rows print PASS/REGRESSION/SKIP/MISSING; judge=none and
-                       non-measured rows are skipped, missing rows are reported but never regress.
-                       Hard items are always judged: control-violations > 0, dot-uptime < 0.95
+                       name matches fights[].fight are compared; with --suite=selection that is
+                       lindwurm only, so use --suite=reference for the three-fight gate
+                       (lindwurm / m1s / m2s, the same fights as BardThresholdsCalculator.DefaultFightMap).
+                       Synthetic scenarios print no-reference. Rows print PASS/REGRESSION/SKIP/MISSING;
+                       judge=none and non-measured rows are skipped, missing rows are reported but never regress.
+                       Hard items are always judged per fight: control-violations > 0, dot-uptime < 0.95
                        (not for a scenario with DoT disabled). Exit is 0 in read-only mode.
                        --fail-on-regression: same comparison, but exit 1 when any row regresses.
                        Read-only in CI until B6 (world fidelity); see docs/ai-acr/evaluation.md.
@@ -384,6 +386,9 @@ internal static class Program
             rotation：ai（默认）或 handwritten（手写 3G 起手 + 优先级表，对照臂，不需要 --weights）。
             suite=selection：训练器跨代选优用的**固定选择集**（free/burst-locked/dot-locked/banned/lindwurm，
             见 docs/contracts/objective-v2.md §3）；轮换禁用与 mix* 只服务候选 fitness。
+            suite=reference：C4 的**三副本参考集**（lindwurm/m1s/m2s 各一场，场景名与
+            config/thresholds-*.json 的 fights[].fight 同名）；只给 `eval kpi --thresholds` 判相对门槛，
+            不进 Selection()、不参与选优，读数与 suite=selection 里同名的那一场逐位一致。
             suite=death：三条显式死亡时点（death-burst/death-song/death-empty），看 resurrected=/recovery=。
             --death-family：train 的候选 fitness 改用 TrainingWithDeaths()（shipped 训练族 + 三条死亡轴，14 场）；
             选优仍然是上面的固定选择集，shipped 训练族 Training 一个字不改。

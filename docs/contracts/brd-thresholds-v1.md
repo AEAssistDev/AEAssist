@@ -157,7 +157,7 @@ dotnet Output/Tools/AEAssist4.BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval k
 
 | 字段 | A7 怎么用 |
 |---|---|
-| `fights[].fight` | 只有 scenario 名与它**同名**才比（当前只有 `lindwurm`）；其余场景打 `no-reference`，不判 |
+| `fights[].fight` | 只有 scenario 名与它**同名**才比（`config/thresholds-7.5.json` 有 `lindwurm` / `m1s` / `m2s` 三份，配 `--suite=reference` 才能三份都判；`--suite=selection` 里只有 `lindwurm` 同名）；其余场景打 `no-reference`，不判 |
 | `judge` | 粒度：`metric` 用报告 `metrics[]` 同 id 的值；`per-action` 用报告 `perAction[]` 同 `metric + action` 的值；`none` 跳过（逐条打印 `skip`） |
 | `status` | 门槛行 `status ≠ measured` 跳过（`masked` / `untested` / 样本不足 / 只报 / 不适用）；报告行 `status ≠ measured` 也跳过（掩码 / 未测） |
 | `direction` | 单侧：`lower` 要 `ours ≤ R`，`higher` 要 `ours ≥ R`，相等通过；`report` 不判（跳过，`reason = direction-report`） |

@@ -63,7 +63,7 @@ free + burst-locked + dot-locked + banned + lindwurm(killScale 1.00)
 - 选择集**每代都不变**：`banned` 是固定的禁用名单（`empyreal-arrow` + `barrage`），
   不是 `Training(generation)` 里按代轮换的那份；轮换名单的 fitness 不能跨代比大小。
   `TrainCommand.Train` 每代只把这一代最好的那个候选放到选择集上评一次（5 场，不是 5×种群）。
-- **候选 fitness 用 11 场训练族**（`EpisodeScenarios.Training`，`EpisodeScenarios.cs:106`）：
+- **候选 fitness 用 11 场训练族**（`EpisodeScenarios.Training`，`EpisodeScenarios.cs:141`）：
   轮换禁用、`mix1..4`、`lindwurm` 三截短变体都在这一份里。轮换只影响"这一代的梯度"，
   不影响"谁是最优"。
 - **heldout（`mix5..8`）不参与选优**，只在 `eval --suite=heldout` 里出现。

@@ -24,6 +24,10 @@ public static class EpisodeScenarios
     private const double WindowedWeight = 1.5;
     private const double HeldOutWeight = 1.0;
 
+    // 参考集套件的权重：三场各一份。它只影响 `eval --suite=reference` 打印的那一个聚合分，
+    // 不进 fitness、不进跨代尺子；三场**等权**，不让 540 秒的 m1s/m2s 压过 390 秒的 lindwurm。
+    private const double ReferenceWeight = 1.0;
+
     /// <summary>运气剖面的档数（pessimistic / typical / optimistic）：训练每代轮换，报告按这三档给极差。</summary>
     public const int LuckProfileCount = 3;
 
@@ -55,6 +59,37 @@ public static class EpisodeScenarios
         new("banned", BannedActions: Mask("empyreal-arrow", "barrage")),
         Windowed("lindwurm", BossAxis("lindwurm"), 1.00, WindowedWeight),
     ];
+
+    /// <summary>
+    /// **C4 参考集套件**（`--suite=reference`）：三条**实战标定轴**各一场，场景名与
+    /// `config/thresholds-*.json` 的 `fights[].fight` 逐字相同（`lindwurm` / `m1s` / `m2s`），
+    /// 所以 `eval kpi --suite=reference --thresholds=…` 能逐副本判相对门槛，而不是只判 `lindwurm`。
+    ///
+    /// 形状与 `Selection()` 里的 `lindwurm` 完全一致：`killScale = 1.00` 跑完整条轴、无手动控制、
+    /// 无禁用、无固定运气脚本（世界按内置节拍），目标数沿用跑道的**单目标**，策略与起手沿用
+    /// `--suite` 的 `EpisodeOptions`（默认 3g100 生产起手）。**只服务 A7 的只读 KPI 门**：
+    /// 不进 `Selection()`（跨代尺子不能换）、不进 `Training` / `HeldOut` / `Death`，也不参与选优。
+    ///
+    /// 三份轴都来自 `Schedules/*.json`，宿主必须先 `FightSchedules.LoadDirectory`（`CliOptions.Parse`），
+    /// 所以这里必须是方法而不是静态字段（与 `Selection()` 同一条理由）。
+    /// </summary>
+    public static EpisodeScenario[] Reference()
+    {
+        var scenarios = new EpisodeScenario[ReferenceFightNames.Count];
+        for (var index = 0; index < ReferenceFightNames.Count; index++)
+        {
+            var fight = ReferenceFightNames[index];
+            scenarios[index] = Windowed(fight, BossAxis(fight), 1.00, ReferenceWeight);
+        }
+
+        return scenarios;
+    }
+
+    /// <summary>
+    /// 参考集套件的副本名（顺序 = 报告顺序），也是 `BardThresholdsCalculator.DefaultFightMap` 的
+    /// 三个值——两处由测试钉住同源，避免"门槛换了副本、套件还指着旧名字"。
+    /// </summary>
+    public static readonly IReadOnlyList<string> ReferenceFightNames = ["lindwurm", "m1s", "m2s"];
 
     /// <summary>
     /// 显式 `--schedule`（非 free）时的场景改写：**没自带时间轴**的场景放开钉死的时长

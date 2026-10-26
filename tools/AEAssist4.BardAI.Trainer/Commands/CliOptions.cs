@@ -133,7 +133,7 @@ internal sealed class CliOptions
     /// <summary>`--no-timeline`：把时间轴从策略的输入里拿掉（世界仍然按它拦动作）。</summary>
     public bool NoTimeline { get; private set; }
 
-    /// <summary>`--suite=train|heldout|selection|death`：跑整个场次族，报均值与跨度（不跑单个 `--schedule`）。</summary>
+    /// <summary>`--suite=train|heldout|selection|reference|death`：跑整个场次族，报均值与跨度（不跑单个 `--schedule`）。</summary>
     public string? SuiteName { get; private set; }
 
     /// <summary>`--against=path`：配对比较用的另一份权重（同一批场次、同一顺序）。</summary>
