@@ -10,7 +10,7 @@
 | B0.5–B6 | 完成 | B6 阈值按首轮采集重定为棘轮（不是保真度证书），三副本 `fidelity --all` 过 |
 | B7 | 完成（有缺口） | `unresolved=[]`、`deployable=true`；**`--ai-run` 六阶段未在真机验证** |
 | C1 / C2 / C4 / C5 | 完成 | 机器轴与人工轴边界 ≤1 s（m1s 无基线）；三副本 KPI 门；训练扰动 opt-in |
-| C3 | 训练侧世界相位完成，策略/评测未接 | `data buffs` 分布已落盘；`train --party-buffs` 按固定分位改写世界支援窗；策略观测与 eval 仍写死 5 s |
+| C3 | 数据面保留，训练侧相位**已撤** | `data buffs` 分布落盘为只读证据；2026-10-26 按「队友 buff 统一建模」删掉 `train --party-buffs*` 与分位解析，世界只剩固定 5–25 s 窗（§18） |
 | D0 | 完成，过门 | 顺序贪心 **+0.621 %**（DoT 100 %、违规 0）；+13.3 % 的逐帧相加只是上界 |
 | D1 / D2 | 完成 | 11 720 决策点、一致率 42.06 %、后悔 top：caustic-bite / apex-arrow |
 | D3 | **负结果** | 价格层接进叶子 −0.73 % / 留出 −1.98 % → 不接默认路径，保留 `--prices` opt-in |
@@ -324,25 +324,27 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## C3 队友 buff 相位
 
-> 状态（2026-10-26）：**数据面完成；训练侧已接世界相位，策略观测与评测仍是写死的 5 秒**。`data buffs` 给出三集
-> 各 20 份的队友 buff `firstStarts`/`allStarts` 与最近秩分位；**关键限制**：20 份来自不同队伍，
+> 状态（2026-10-26，**后续已撤**）：数据面完成；训练侧世界相位接上过一版，**2026-10-26 按「队友 buff 统一建模」
+> 的决定整体撤掉**——`train --party-buffs`、`PartyBuffPhaseSet` 与分位解析连同测试一起删除，世界对每一场、
+> 每个职业都用同一份 `SimulatedPartySpec.Default`（`[5 s, 25 s)` ×1.15）。`data buffs` 与
+> `brd-party-buffs-v1` 保留为只读证据。理由见 [negative-results.md](../../ai-acr/negative-results.md) §18：
+> `firstStarts` 每份 parse 一个样本，p50 会落到 100 秒以上（lindwurm 的 Battle Litany p10 = 5.7 s、p50 = 129 s），
+> 分位不是相位；经典团辅又普遍 n<10；而且它让训练与评测出现两套相位。
+>
+> 下面是撤掉之前那一版的记录，只作历史：
+>
+> `data buffs` 给出三集各 20 份的队友 buff `firstStarts`/`allStarts` 与最近秩分位；**关键限制**：20 份来自不同队伍，
 > Brotherhood/Mantra/Embolden 等只有 5–8 份，n<10 全部进 `warnings`，不能当 20 份相位分布用；
 > 宠物与 LimitBreak 伪 actor 单独列 `unknownSources`。
-> **已接（世界相位）**：`train --party-buffs=<fight>.json [--party-buffs-quantile=p25|p50|p75]`（默认 p50）按场景名
-> （`lindwurm` / `m1s` / `m2s`，允许 `<fight>-<killScale>` 变体）取 `teammateBuffs[]` 里 `n >= minSamples` 的
-> `firstStarts`，每份 parse 取最早一次 `firstApplyMs`，nearest-rank 出固定分位后写
-> `SimulatedPartySpec.SupportStartMs`；没有匹配副本的场景退回默认 5 000 ms 并在 `train` 日志逐场列出。
+> `train --party-buffs=<fight>.json [--party-buffs-quantile=p25|p50|p75]`（默认 p50）按场景名取固定分位写
+> `SimulatedPartySpec.SupportStartMs`；策略观测常量仍写死 5 000 ms，所以世界与策略有相位差。
 > 读数：lindwurm p25/p50/p75 = 4 591 / 5 706 / 6 015 ms（20 份、8 个 n≥10 的 status）、
 > m1s = 6 374 / 7 309 / 31 679 ms、m2s = 5 618 / 6 492 / 42 316 ms。
-> **未接**：策略的观测常量仍写死 `BardObservation.PartyBuffStartMs = 5 000`（计划的「party track 进轴」的策略侧），
-> 所以世界相位与策略假设会不一致；**评测不读分布**（`eval` 仍走写死的相位），`--party-buffs` 在 `eval` /
-> `eval kpi` / `eval decisions` / `eval ceiling` / `eval prices` / `eval utility` / `eval structure` / `run` /
-> `trace` / `baseline` 上传入退出码 2；`eval --suite=selection` 因此逐字节不变（aggregate 29 058.59）。
 > 训练读数（same seed 12345、1 代 2 候选）：不加 = best 28 649.951 / mean 28 618.805；p50 = 28 653.846 /
-> 28 622.699；p25 = 28 646.377 / 28 615.230；p50 两跑逐位相同。
+> 28 622.699；p25 = 28 646.377 / 28 615.230；p50 两跑逐位相同——差异在噪声线内，这也是撤掉的另一条理由。
 
-- **产物**：`applybuff`（`source` = 队友、`target` = 自己）重建每场团辅时间轴，替掉写死的相位。**训练侧已接世界支援窗起点**；策略观测与评测仍是写死的 5 000 ms。
-- **门**：20 份 parse 的起始时刻分布（中位 + 四分位）落盘；**训练读分布，评测只读固定分位（中位 / 四分位）或固定 seed**，保持 `trajectory-v1` 的确定性。**本轮口径**：训练侧也只取**固定分位**（`--party-buffs-quantile`，默认 p50），不按分布随机抽样——分布已经落盘，消费方式先取确定性的一档；同 seed 两跑逐位相同、换分位读数不同（`PartyBuffPhaseTests`）。
+- **产物**：`applybuff`（`source` = 队友、`target` = 自己）重建每场团辅时间轴。**最终形态：只有世界那份固定窗**（`SimulatedPartySpec.Default`），没有按副本的相位源。
+- **门**：20 份 parse 的起始时刻分布（中位 + 四分位）落盘——**已交付并保留**；"训练读分布"这一步被 §18 的结论取代：训练与评测共用同一份固定窗，`trajectory-v1` 的确定性不需要额外的分位规则。
 
 ## C4 参考集覆盖
 

@@ -26,6 +26,11 @@ namespace AEAssist4.Simulation;
 /// （进 `PartyDamage`），支援窗口描述**队友给玩家多少**（进 `TotalDamageDealt` / `TotalExpectedDamage`）。
 /// 它们共用 `CycleMs` 这个周期，但互不派生——改一条不该悄悄改另一条，也不该让同一份 +15% 在
 /// 玩家账与队友账里各乘一次（见 `DamageMultiplierFor` 与 `PartyDamageMultiplier`）。
+///
+/// **这是唯一的队伍模型，且与职业无关**（2026-10-26 决定，见 `docs/ai-acr/negative-results.md` §18）：
+/// 所有职业的统一近似就是"爆发期第 5~25 秒的一段固定比例增伤"，不逐技能、不逐职业、不按副本改相位。
+/// 于是木桩（`FightSchedule.Free`）与副本内用的是同一份环境，训练读数可比；代价是它算不出"阵容少一个
+/// 职业少多少"，也不区分增伤类与减伤/治疗类团辅——那属于将来的新方法，不是这份模型的参数。
 /// </summary>
 /// <param name="SupportStartMs">
 /// 支援窗口在周期内的起点（毫秒）。锚点是**战斗开始**（`SimulatedCombatWorld.CombatElapsedMs`，

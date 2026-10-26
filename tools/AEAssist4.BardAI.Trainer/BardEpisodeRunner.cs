@@ -85,14 +85,6 @@ public readonly record struct EpisodeOptions(
     /// `BardPolicyOptions.Utility`。与 <see cref="Prices"/> 互斥（CLI 拒绝同给）。
     /// </summary>
     internal BardUtility? Utility { get; init; }
-
-    /// <summary>
-    /// C3 的队友 buff 相位源（`train --party-buffs=&lt;path&gt;`，opt-in，默认 null）。null = 世界保留
-    /// `SimulatedPartySpec.Default`（支援窗第 5 秒起），`Run` 一行相位代码都不走；非 null 时按场景名
-    /// 取本场的固定分位，**只改世界的 `SupportStartMs`**——不改策略的观测常量
-    /// （`BardObservation.PartyBuffStartMs` 仍是 5 000ms，那是后续轮次的事）。评估命令在 CLI 层拒绝它。
-    /// </summary>
-    internal PartyBuffPhaseSet? PartyBuffs { get; init; }
 }
 
 /// <summary>
@@ -298,21 +290,11 @@ public sealed class BardEpisodeRunner
 
         _scenario = scenario;
         _control.ApplySettings(scenario.BurstBlocked, scenario.DotBlocked, scenario.BannedActions);
-        // C3：训练侧队友 buff 相位。`PartyBuffs` 为 null（默认 / 评估路径）时下面一行都不走，
-        // 世界保留 `TrainingWorld.Create` 声明的 `SimulatedPartySpec.Default`。非 null 且本场命中了
-        // 报告里的副本时，只把支援窗起点换成那份报告 `firstStarts` 的固定分位；策略的观测常量
-        //（`BardObservation.PartyBuffStartMs`）这一轮不动，所以世界与策略会出现相位差——这是有意的。
+        // 队友 buff 只有一份模型：世界在 `TrainingWorld.Create` 声明的 `SimulatedPartySpec.Default`
+        //（所有职业、所有副本同一段"爆发期第 5–25 秒 ×1.15"）。这里不再按副本改写相位——C3 的
+        // 逐 parse 分位在 2026-10-26 按「简单统一建模」的决定移除（见 negative-results §18）。
         var partySpec = SimulatedPartySpec.Default;
         var partyChanged = false;
-        if (options.PartyBuffs is { } partyBuffs)
-        {
-            var phase = partyBuffs.Resolve(scenario.Name);
-            if (phase.Applied)
-            {
-                partySpec = partySpec with { SupportStartMs = phase.SupportStartMs };
-                partyChanged = true;
-            }
-        }
         // C5：四项可接线的扰动都在世界时间还没动时装上（与其它 setup 同一时机）。
         // 第三项（提交延迟）没有接缝：`BardPolicyOptions` 不提供 decision lead，`WorldFramePump` 的
         // 100ms 步长是生产时序的一部分——`TrainingPerturbation` 照算它，但这里不应用，也不假装应用。
@@ -322,8 +304,8 @@ public sealed class BardEpisodeRunner
             _world.SetDotTickPhase(applied.DotTickPhaseMs);
             // GCD 余量：同一条 `SetGcdDurationMs` 接缝；不扰动时世界仍是 2500ms 基准。
             _world.SetGcdDurationMs(applied.GcdDurationMs);
-            // 队友支援窗起点：C3 已改写时从那个分位起算；只挪"队友给玩家"的那一段，
-            // 队友自己的爆发窗（BurstStartMs）不动。
+            // 队友支援窗起点：只挪"队友给玩家"的那一段（±2 s），
+            // 队友自己的爆发窗（BurstStartMs）与固定 20 秒长度都不动。
             if (applied.PartySupportStartMs != 0)
             {
                 partySpec = applied.ApplyPartyWindow(partySpec);

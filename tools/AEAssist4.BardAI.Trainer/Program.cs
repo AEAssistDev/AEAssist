@@ -52,8 +52,10 @@ internal static class Program
         {
             options = CliOptions.Parse(args);
         }
-        catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or NotSupportedException)
         {
+            // 墓碑开关（`--ogcd-hold` / `--policy` / `--terminal-value` …）也走这个出口：它们**故意**
+            // 不静默忽略，但也不该让进程以未处理异常结束（那会给出退出码 -1，脚本分不清"没跑"与"跑挂了"）。
             Console.Error.WriteLine(exception.Message);
             return 2;
         }
@@ -65,17 +67,6 @@ internal static class Program
         {
             Console.Error.WriteLine(
                 $"--perturb is only supported by 'train' (got '{mode}'); the evaluation path never perturbs.");
-            return 2;
-        }
-
-        // C3：队友 buff 相位同一条边界——它是**训练侧**输入，评估路径继续走写死的 5 秒支援窗
-        //（`EpisodeOptions.PartyBuffs` 默认 null）。守卫放在所有早分发之前（与 --perturb 同一条理由），
-        // 否则 `eval kpi` / `eval ceiling` / `trace` 会静默忽略它并退出 0。
-        if (options.PartyBuffsPath is not null && !string.Equals(mode, "train", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine(
-                $"--party-buffs is only supported by 'train' (got '{mode}'); the evaluation path keeps the "
-                + "hard-coded party phase.");
             return 2;
         }
 
@@ -191,11 +182,6 @@ internal static class Program
 
         try
         {
-            // C3：装载训练侧的队友 buff 相位源。守卫已经拒绝所有非 train 的命令，坏文件在这里抛
-            // `InvalidDataException`（下面的 catch → 退出码 2），不静默退回写死的 5 秒。
-            if (options.PartyBuffsPath is not null)
-                options.ApplyPartyBuffPhase();
-
             // 脚本化运气是**重放/评测专用的输入**：training 的运气组（P3）还没有接，静默忽略这个开关
             // 会让人以为"训练时用了同一份运气"——所以除这两条命令之外当场拒绝。
             if (options.ProcScriptPath is not null && mode is not ("eval" or "fflogs-benchmark"))
@@ -276,10 +262,11 @@ internal static class Program
                 "run" => EpisodeCommands.RunEpisode(options),
                 "fflogs-benchmark" => BenchmarkCommand.FflogsBenchmark(options),
                 "fit" => NotYetImplemented(
-                    "fit value 尚未实现（计划步骤 9，E1 演练确认）：没有 rollout 采样 / V 特征 / 目标 / 拟合 / 留出；"
-                    + "不要用 `eval fit` 退化（那会悄悄跑成普通 eval）。"),
+                    "fit value 不再是独立命令：学习终端价值那一臂在 S3b 删除（实测 −3.01 %），"
+                    + "续期价值改由 `eval utility`（D4）承担；`eval fit` 也不会退化跑成普通 eval。"),
                 "fit-terminal-value" => throw new NotSupportedException(
-                    "已删除 S3b：V 实测 −3.01 %（aggregate 28 723.04），fit-terminal-value 不再存在。"),
+                    "已删除 S3b：V 实测 −3.01 %（aggregate 28 723.04），fit-terminal-value 不再存在；"
+                    + "续期价值请看 `eval utility`（D4，两轮均未过门，保持 opt-in）。"),
                 "dot-timing" => throw new NotSupportedException(
                     "已删除 X2：dot-timing 实验（DotTimingExperiment）不再存在；用 eval decisions / fidelity 的读数。"),
                 "window-order" => throw new NotSupportedException(
@@ -295,10 +282,11 @@ internal static class Program
 
             return exitCode;
         }
-        catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or NotSupportedException)
         {
             // 参数/数据文件校验失败走退出码 2，不把栈打给用户（与 profile 门同一个出口）。
             // `InvalidDataException` 来自 `--schedule`/`--proc-script` 的严格解析：坏文件是用户输入错，不是崩溃。
+            // `NotSupportedException` 是墓碑（已删除的命令/开关）：同样退出 2，不落到未处理异常。
             Console.Error.WriteLine(exception.Message);
             return 2;
         }
@@ -330,7 +318,6 @@ internal static class Program
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
               train    [--generations=200] [--population=24] [--sigma=0.05] [--lr=0.05]
                        [--episode-ms=150000] [--threads=N] [--seed=N] [--perturb=<seed>] [--weights=path]
-                       [--party-buffs=path] [--party-buffs-quantile=p25|p50|p75]
                        [--free-only] [--opener=none|prepull|3g100|…] [--schedule=free|demo|immune]
                        [--death-family] [--ruler=off|from:to] [--sigma-scale=off|auto|path]
                        [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
@@ -344,14 +331,6 @@ internal static class Program
                        BardPolicyOptions has no decision-lead knob and the 100ms pump cadence is production
                        timing, so it is reported as not-applied. eval / eval kpi / run / trace / baseline
                        reject --perturb with exit 2: the evaluation path never perturbs (trajectory-v1).
-                       --party-buffs=<path> (C3): training-only party-buff phase. Loads one
-                       brd-party-buffs-v1 <fight>.json, takes the chosen fixed quantile (default p50) of
-                       the per-parse earliest firstStarts over teammate statuses with n >= minSamples, and
-                       writes it to the world's SimulatedPartySpec.SupportStartMs. Scenarios without a
-                       matching fight (lindwurm / m1s / m2s plus <fight>-<killScale> variants) fall back
-                       to the default 5000ms and are listed in the train log. The policy observation
-                       constant (BardObservation.PartyBuffStartMs) is unchanged this round. eval / eval kpi /
-                       run / trace / baseline reject --party-buffs with exit 2.
               fidelity --set=reference|reference-101|reference-102 [--fight=lindwurm|m1s|m2s]
                        --generated-on=YYYY-MM-DD [--all] [--report-only]
                        [--thresholds=config/fidelity-thresholds.json] [--out=path]

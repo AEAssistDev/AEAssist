@@ -573,6 +573,12 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data buffs --generated
   4.9/14.3/5.6 s（lindwurm）；歌 2216/2217/2218 的 p50 约 1.8 / 45 / 87 s。
 - **消费者规则（计划 C3）**：训练读 `firstStarts`（每份 parse 一个样本 = 20 份分布）；
   评测只读固定分位或固定 seed，不随机抽样，保持 `trajectory-v1` 的确定性。
+- **2026-10-26 收口**：这条消费规则**已取消**。队友 buff 改回统一建模（世界对每一场、每个职业都用
+  `SimulatedPartySpec.Default`：`[5 s, 25 s)` ×1.15），`train --party-buffs*` 与 `PartyBuffPhaseSet`
+  删除，本报告只剩只读证据的作用。触发点是上表的形态：`firstStarts` 的每份 parse 样本混着"开场团辅"
+  与"后续每两分钟一轮"，p50 会落到 100 秒以上（例如 lindwurm 的 Battle Litany p10 = 5.7 s、p50 = 129 s），
+  拿它改世界的支援窗起点不再代表"爆发期"。决定与负结果见
+  [negative-results.md](negative-results.md) §18。
 
 # D0 一步改进下界（2026-10-26 本机）
 

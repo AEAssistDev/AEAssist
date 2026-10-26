@@ -12,7 +12,7 @@
 - `Interventions/` — 只留候选观测面快照（`GcdCandidateSnapshot`）与 D0 的强制决策接缝（`ForcedDecisionPlan`，默认不构造）。W1/E2 的窗内序号强制与时段禁用钩子已在 X2 删除。
 - `Dataset/` — 参考循环行形状与 v2 导入共用的死亡/停手类型。
 - `DeathRecovery/` — P2.5 `death-recovery` 矩阵：boss × 死亡时刻 × 目标数的死亡场 + 同窗无死亡基线，门与 `report.md` / `report.json`。
-- `Episode/` — episode 分区、套件、轨迹、配对统计；`EpisodePolicyOptions` 是 `EpisodeOptions` → `BardPolicyOptions` 的唯一映射；`LeadTimeAnalyzer` / `LeadTimeReport` 是 B4 的纯函数分析器与报告值；`TrainingPerturbation`（C5）是训练侧扰动的纯值：`(seed, 场景)` → 五项固定偏移，**评估路径不构造它**；`PartyBuffPhaseSet` + `PartyBuffQuantile` + `PartyBuffPhase` / `PartyBuffResolution`（C3）是训练侧队友 buff 相位的唯一装载与分位解析：读 `brd-party-buffs-v1`，每 parse 取最早一次 `firstStarts`，nearest-rank 出固定分位，**评估路径拿不到它**。
+- `Episode/` — episode 分区、套件、轨迹、配对统计；`EpisodePolicyOptions` 是 `EpisodeOptions` → `BardPolicyOptions` 的唯一映射；`LeadTimeAnalyzer` / `LeadTimeReport` 是 B4 的纯函数分析器与报告值；`TrainingPerturbation`（C5）是训练侧扰动的纯值：`(seed, 场景)` → 五项固定偏移，**评估路径不构造它**。队友 buff **没有**按副本的相位源：世界对每一场都用同一份 `SimulatedPartySpec.Default`（爆发期第 5–25 秒 ×1.15），C3 的逐 parse 分位装载器已于 2026-10-26 删除。
 - `Export/` — `PolicyBundle`、`CsvTable`（RFC 4180）与候选 schema 哈希。
 - `Fflogs/` — v2（OAuth + GraphQL）网络通道；`fflogs-v2-schedule` 草稿。
 - `Kpi/` — 五原则 KPI：只读采样环与计算器（`BardKpiCalculator`、`BardKpiJson`、`BardKpiTable`）；`eval kpi` 消费，不改决策/读数。
@@ -41,7 +41,7 @@
 7. plan 不走策略候选集；请求前先问 `BardAiRotationEntry.OpenerAllowedBy`。
 8. 时间轴交给两处（世界 `SetSchedule` 与策略 `ToTimeline`）；`--no-timeline` 只拿掉策略输入。
 9. 不在此引用 Simulator 工程；训练器不改包行为，只换基因组/开关。
-10. **评估路径永不扰动**：`--perturb=<seed>` 只 `train` 收；`eval` / `eval kpi` / `run` / `trace` / `baseline` 传它一律退出码 2（不是静默忽略）。`EpisodeOptions.PerturbSeed` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 一行扰动代码都不走；`eval --suite=selection` 的 aggregate 29 058.59 是这条的回归读数。D3 的 `--prices` 与 D4 的 `--utility` 是两条独立的 opt-in 开关：`EpisodeOptions.Prices` / `Utility` 默认都 `null`，为 null 时叶子和 `WorldFramePump` 的 after-advance 钩子都不存在，读数逐位不变；两层互斥（CLI 同给 → 退出码 2）。**C3 的 `--party-buffs` 同一条纪律**：只 `train` 收，`eval` / `eval kpi`（含 `decisions` / `ceiling` / `prices` / `utility` / `structure`）/ `run` / `trace` / `baseline` 一律退出码 2；`EpisodeOptions.PartyBuffs` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 一行相位代码都不走，世界保留 `SimulatedPartySpec.Default` 的 5 000 ms 支援窗。
+10. **评估路径永不扰动**：`--perturb=<seed>` 只 `train` 收；`eval` / `eval kpi` / `run` / `trace` / `baseline` 传它一律退出码 2（不是静默忽略）。`EpisodeOptions.PerturbSeed` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 一行扰动代码都不走；`eval --suite=selection` 的 aggregate 29 058.59 是这条的回归读数。D3 的 `--prices` 与 D4 的 `--utility` 是两条独立的 opt-in 开关：`EpisodeOptions.Prices` / `Utility` 默认都 `null`，为 null 时叶子和 `WorldFramePump` 的 after-advance 钩子都不存在，读数逐位不变；两层互斥（CLI 同给 → 退出码 2）。队友 buff 只有一份模型（世界 `SimulatedPartySpec.Default`：每 120 秒的 `[5 s, 25 s)` 段把玩家伤害 ×1.15，与职业无关），没有训练/评估两套相位，也没有按副本改写的开关。
 
 ## 命令与开关
 
@@ -61,8 +61,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 - `--window-plan=off|auto`（默认 auto）；`--song-plan=off|auto`（默认 auto）。
 - `--kpi`：打开只读 KPI 采样（`EpisodeOptions.CollectKpi`，默认关；`EpisodeResult.KpiSamples`）。每帧一条 `BardKpiFrame` + 28 条动作行，同刻去重、容量 8192 帧；只采样、不参与决策，关掉时读数逐位不变。
 - `--perturb=<seed>`（只 `train`，C5）：训练期世界扰动开关，默认关。`TrainingPerturbation.For(seed, 场景)` 用固定 SplitMix64 流（`BardDeterministicRandom`，种子 = seed × 场景名 ordinal FNV-1a，不用 `System.Random`）派生五项偏移：DoT 跳动相位 ±1.5 s、GCD 复唱 ±100 ms、队友支援窗起点 ±2 s、目标寿命 ±min(2 s, 5 % × 声明的 `despawnMs` 窗口)；提交延迟 ±100 ms 只生成、**不应用**（`BardPolicyOptions` 没有 decision lead 旋钮，100 ms 泵步长是生产时序）。同一代里所有候选共享同一组偏移；换 seed 或换场景就换偏移。评估侧永远走未扰动路径。
-- `--party-buffs=<fight>.json`（只 `train`，C3）：训练侧队友 buff 相位，默认关（`EpisodeOptions.PartyBuffs` 为 `null` 时一行相位代码都不走）。装载一份 `brd-party-buffs-v1`（`artifacts/reports/party-buffs/<fight>.json`），只采信 `teammateBuffs[]` 里 `firstStarts.n >= minSamples` 的 status；每份 parse 取**最早一次** `firstApplyMs`，nearest-rank 出固定分位后写进世界的 `SimulatedPartySpec.SupportStartMs`（起点钳在 `[0, CycleMs − SupportDurationMs]`）。场景名 = 副本 id（`lindwurm` / `m1s` / `m2s`）或击杀截短变体 `<fight>-<整数>`（`lindwurm-93` / `lindwurm-88`）；其余场景退回默认 5 000 ms 并在训练日志逐场列出（`PartyBuffPhaseSet.Describe`）。`--party-buffs-quantile=p25|p50|p75`（默认 p50）只改取哪一档，不给 `--party-buffs` 时单给分位是参数错误（退出码 2）。**策略观测常量这一轮不动**（`BardObservation.PartyBuffStartMs` 仍是 5 000 ms），评估侧也仍走写死的相位：`eval` / `eval kpi` / `eval decisions` / `eval ceiling` / `eval prices` / `eval utility` / `eval structure` / `run` / `trace` / `baseline` 传 `--party-buffs` 一律退出码 2。同 seed 两跑逐位相同，换分位读数不同（`PartyBuffPhaseTests`）。
-- **已删除的开关**：`--policy` / `--terminal-value` / `--ogcd-hold` / `--ogcd-commit` / `--plans` / `--gcd-arbitration` / `--dot-pricing` / `--legacy-pad` 一律抛 `NotSupportedException`（`--lookahead=greedy` 同样）；逐条见 [negative-results.md](../../docs/ai-acr/negative-results.md) §4/§11/§12。`--lookahead=beam` 仍接受（只为旧脚本不炸）。X2 另外删掉 `--windows` / `--arms` / `--beam` / `--candidates` / `--parses`（只服务已删除的实验命令），同样抛 `NotSupportedException`。
+- **已删除的开关**：`--policy` / `--terminal-value` / `--ogcd-hold` / `--ogcd-commit` / `--plans` / `--gcd-arbitration` / `--dot-pricing` / `--legacy-pad` 一律抛 `NotSupportedException`（`--lookahead=greedy` 同样）；逐条见 [negative-results.md](../../docs/ai-acr/negative-results.md) §4/§11/§12。`--lookahead=beam` 仍接受（只为旧脚本不炸）。X2 另外删掉 `--windows` / `--arms` / `--beam` / `--candidates` / `--parses`（只服务已删除的实验命令），同样抛 `NotSupportedException`。C3 的 `--party-buffs` / `--party-buffs-quantile` 在 2026-10-26 随「队友 buff 统一建模」一起删除（见 [negative-results.md](../../docs/ai-acr/negative-results.md) §18）：队友 buff 只剩世界那一份固定窗口，没有按副本改写的输入。
 - `--beam-depth=N` / `--beam-width=N`（默认 8/8）与 `--ogcd-per-slot=N` / `--gcd-branches=N`（默认 2/6，D6）：束搜索的四个结构整数。它们经 `EpisodeOptions` → `BardPolicyOptions` → `BardSearchSettings` 进入 `BardSequenceSearch`，**不给时读数与引入前逐位相同**（`eval --suite=selection` 仍是 29 058.59）。`--ruler=off|from:to`。
 - `--fail-below=<score>`（只 `eval` 收）：报完分数之后判门，分数**严格小于**它 → 退出码 1（相等通过）；不给就仍恒 0。`eval` 判 average objective、`eval --suite=...` 判 aggregate objective；其它子命令传它会抛 `ArgumentException`（退出码 2）。
 - `--lead-time` / `--lead-time-json=<path>`（只 `eval` 收）：B4 提交提前量表；默认落 `artifacts/reports/lead-time/<scope>.json`，不给时输出逐字节不变。分析器在 `Episode/LeadTimeAnalyzer.cs`（纯函数），`--ai-run` 本轮未接（真实管线无逐帧候选面）。
@@ -88,8 +87,10 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 
 ## 验证
 
+**计时相关的一律用 `-c Release`。** 同一份代码 Debug 比 Release 慢约 3.2 倍（`eval --suite=selection`：Debug 12.1 s / Release 3.6 s，i7-12700K），因为束搜索是纯标量热循环。两个配置写到**同一个** `Output/Tools/BardAI.Trainer/`，所以"最后一个 build 的配置"会覆盖前一个——跑长任务前先确认自己刚 build 的是 Release；见 [performance.md](../../docs/ai-acr/performance.md)。
+
 ```powershell
-dotnet build tools/AEAssist4.BardAI.Trainer
+dotnet build tools/AEAssist4.BardAI.Trainer -c Release
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
   --allow-research
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research `

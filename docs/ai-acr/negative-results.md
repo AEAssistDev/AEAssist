@@ -168,3 +168,15 @@
 - **未做 / 推迟**：X3（删手写动作表）需要「动作类型组合 + Facts 替换」这一替代物，计划自己要求「先有替代物再删」，替代物未建，故推迟；D7（可选排序层）没有过门的 D4 候选；D8 无候选可验收；E2 归档完成。
 - **为什么不再加一轮**：D4 两轮的失败机制不同（V 的水平被时间吃掉 / 逐动作 contrast r² 为负），但都指向**线性函数类排不了动作**；第三轮若仍在线性类里加特征，是按计划 §12「搜权重不是杠杆」的同一错误。下一轮要换的是函数类（非线性/成对排序），那是新方法，不属于本程序。
 - **出处**：归档计划、[readings.md](readings.md)、各契约；本文件 §13–§16。
+
+## 18. 队友 buff 的逐 parse 相位建模（C3 接线）被撤掉：统一固定窗更适合训练（2026-10-26）
+
+- **假设**：按副本把世界的队友支援窗起点换成 `brd-party-buffs-v1` 里 `firstStarts` 的固定分位（p25/p50/p75），能让训练环境更接近真实副本。
+- **方法**：`data buffs` 落 3 个参考集 × 20 份 parse 的起始分布（[brd-party-buffs-v1.md](../contracts/brd-party-buffs-v1.md)）；`train --party-buffs=<fight>.json` 按场景名取分位写 `SimulatedPartySpec.SupportStartMs`；策略侧观测常量不动。
+- **为什么撤**：
+  1. **分位不是相位**。`firstStarts` 每份 parse 一个样本，混着"开场团辅"与"之后每两分钟一轮"，p50 会落到 100 秒以上（lindwurm 的 Battle Litany：p10 = 5.7 s、p50 = 129 s，[readings.md](readings.md)「C3」）。把它当支援窗起点，得到的不是"爆发期第 5–25 秒"，而是随队伍运气摆动的数。
+  2. **经典团辅普遍 n<10**（Brotherhood 8/8/7、Mantra 7/7/7、Embolden 5/6/7），分位本身就在低样本上抖动；`n≥10` 门槛把大部分增伤 buff 排除，留下的是治疗/减伤类状态，语义又不对。
+  3. **它制造了两套相位**：训练侧按副本改写、评估侧写死 5 秒，于是"训练里学到的东西"和"评测时世界的样子"不一致，正是要避免的分叉。
+- **处置**：队友 buff 只有一份模型——世界对每一场、每个职业都用 `SimulatedPartySpec.Default`（每 120 秒的 `[5 s, 25 s)` 段把**玩家**伤害 ×1.15，队友 DPS 另有一条与职业无关的曲线）。删除 `train --party-buffs` / `--party-buffs-quantile`、`PartyBuffPhaseSet` / `PartyBuffPhase` / `PartyBuffQuantile` / `PartyBuffResolution` 与 `PartyBuffPhaseTests`；`data buffs` 与 `brd-party-buffs-v1` 保留为**只读证据**（证明 5 秒窗是否代表实际，而不是训练输入）。
+- **代价与边界**：这份模型把"多个职业的团辅叠在 20 秒里"压成一个比例；它算不出"少一个职业少多少"、也不会因为队伍阵容变化而变。换来的是木桩与副本用同一套环境，训练读数可比、不需要按副本维护相位数据。将来若要分职业，正确的做法是先把"增伤类 vs 减伤/治疗类"分开再谈权重，而不是回到逐 parse 分位。
+- **出处**：2026-10-26 本机；分布读数为 `artifacts/reports/party-buffs/{lindwurm,m1s,m2s}.json` 与 [readings.md](readings.md)「C3」；删除的开关见工具 AGENTS 的"已删除的开关"。

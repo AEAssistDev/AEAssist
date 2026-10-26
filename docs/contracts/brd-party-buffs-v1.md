@@ -83,11 +83,16 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data buffs `
 
 计划 C3 的规则原样落在这里：
 
-- **训练侧**读 `firstStarts` 的分布（p10/p25/p50/p75/p90、min/max、n），可以按分布采样队友窗相位，也可以取**固定分位**（当前消费方取 p25/p50/p75 之一，默认 p50）；
+- **训练侧**读 `firstStarts` 的分布（p10/p25/p50/p75/p90、min/max、n），可以按分布采样队友窗相位，也可以取**固定分位**；
 - **评测侧**只读**固定分位**（中位 / 四分位）或**固定 seed**，不随机抽样；
 - 这样 `trajectory-v1` 的确定性不被破坏：同一份报告、同一分位、同一 seed，两次评测逐位相同。
 
-消费方（训练侧）：`train --party-buffs=<fight>.json [--party-buffs-quantile=p25|p50|p75]`（默认 p50）按**场景名 = 副本 id**（`lindwurm` / `m1s` / `m2s`，允许 `<fight>-<killScale>` 后缀）读 `teammateBuffs[]` 里 `firstStarts.n >= minSamples` 的 status，每份 parse 取最早一次 `firstApplyMs`，nearest-rank 出固定分位后写进世界的 `SimulatedPartySpec.SupportStartMs`；没有匹配副本的场景退回默认 5 000 ms 并在 `train` 日志里逐场列出。**策略的观测常量仍是写死的 5 000 ms**（`BardObservation.PartyBuffStartMs`），这一轮只接世界相位；`eval` / `eval kpi` / `run` / `trace` / `baseline` 拒绝 `--party-buffs`（退出码 2），评测仍走写死的相位。
+**2026-10-26 起本报告没有训练侧消费方。** 队友 buff 改回统一建模：世界对每一场、每个职业都用同一份
+`SimulatedPartySpec.Default`（每 120 秒的 `[5 s, 25 s)` 段把玩家伤害 ×1.15），不再按副本改写 `SupportStartMs`；
+`train --party-buffs` / `--party-buffs-quantile`、`PartyBuffPhaseSet` 与 `PartyBuffPhaseTests` 一并删除，
+训练与评估因此只有一份相位（不存在"训练读分布、评测读固定值"的分叉）。本报告保留为**只读证据**：
+它记录真实 parse 里队友 buff 的起始时刻、时长与逐秒覆盖，供判断"5 秒固定窗"是否代表实际；决定的理由与
+观测到的分布见 [negative-results.md](../ai-acr/negative-results.md) §18。
 
 # overlap
 

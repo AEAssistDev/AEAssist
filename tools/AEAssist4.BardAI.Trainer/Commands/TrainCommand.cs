@@ -155,14 +155,8 @@ internal static class TrainCommand
             foreach (var scenario in ScenariosFor(options, 0))
                 Console.WriteLine($"  perturb {scenario.Name}: {TrainingPerturbation.For(perturbSeed, scenario).Describe()}");
         }
-        // C3：队友 buff 相位（只 train）。先打装载摘要，再逐场打解析结果——没有匹配副本的场景在这里
-        // 被写明"退回默认 5000ms"，不是静默忽略；有匹配但样本不足（`n < 10`）的也一样写明。
-        if (options.Episode.PartyBuffs is { } partyBuffs)
-        {
-            Console.WriteLine($"{partyBuffs.DescribeLoad()} (training only; eval/run/trace/baseline never read it)");
-            foreach (var scenario in ScenariosFor(options, 0))
-                Console.WriteLine($"  party-buffs {partyBuffs.Describe(scenario.Name)}");
-        }
+        // 队友 buff 没有"每场一套相位"：世界对每一场都用同一份 `SimulatedPartySpec.Default`
+        //（爆发期第 5–25 秒 ×1.15，所有职业相同），所以这里没有可打印的装载摘要。
         // 日志跟着 `--out` 走：两条训练同时跑（例如 A/B 两种 σ 方案）时，共用一个固定文件名
         // 会让后启动的那条把前一条的曲线覆盖掉，而两边的 stdout 却都"看着正常"。
         var logPath = options.OutputPath is { } outputPathForLog
