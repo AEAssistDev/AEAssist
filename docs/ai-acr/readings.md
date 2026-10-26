@@ -516,6 +516,36 @@ damage 门槛；队友 buff 相位（C3）。`deployable=true` 按 B7 的含义�
 旧全局 ticks）都**标旧口径**，不复用；旧 26.8 % 的 DoT 归因（20 731 ms Iron Jaws 早 1 ms 被拒）仍是
 负结果 §13 的有效诊断，但它不是 B6 的最终读数。
 
+# C1/C2 不可选中轴与逐秒共识（2026-10-26 本机）
+
+命令：
+
+```powershell
+dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data axes --generated-on=2026-10-26
+```
+
+三个参考集各 20 份 parse（`targetabilityupdate` 全部命中），逐秒投票（置信度 0.8）后与人工轴
+`test/AEAssist4.Simulation/Schedules/<fight>.json` 按边界比；契约见 [brd-axes-v1.md](../contracts/brd-axes-v1.md)。
+
+| 副本 | 秒数 | 机器不可选中窗口 | 人工轴 | Δstart / Δend | 未解析秒 | 门 |
+|---|---|---|---|---|---|---|
+| lindwurm | 419 | [210000, 222000) | [209900, 221500) | +100 / +500 ms | 20 | **pass** |
+| m1s | 580 | [69000, 119000) | 无 | — | 69 | **no-baseline** |
+| m2s | 574 | [107000,118000)、[163000,178000) + 2 个解释窗口 | 两个 | +1000 / +400、+500 / −300 | 52 | **pass** |
+
+- **m2s 的 2 个额外窗口**：`[90000,91000)` 是 Red Hot→Deep Blue 的 actor 切换，`[340000,393000)` 是
+  add 阶段。两个都在 `comparison.unmatched[]` 里带分类，不计未解释。
+- **m1s 没有人工基线**：机器窗口是 `add-phase-boss-away`——boss 不可选中但 add 可打，诗人仍在输出
+  （1 570 条伤害事件落在 add 上）。**不写进 `Schedules`**：世界是单目标，写成全局 `Untargetable`
+  会把 add 输出一起禁掉，那不是日志的事实。这是 C1 的已知边界，与 B6 的单目标限制同源。
+- **草稿差异**：只有 lindwurm 有单 parse 草稿 `[209700,222000)`，与共识差 +300 / 0 ms，分类
+  `within-tolerance`；m1s / m2s 没有草稿。
+- **未解析**：lindwurm 20 秒（5 个低置信停手秒 + 15 个尾部覆盖不足）、m1s 69 秒（7 + 62）、
+  m2s 52 秒（12 + 40）；原因只有 `below-confidence` 与 `insufficient-coverage`，不补 0。
+- **数据答不了**：`targetabilityupdate` 分不出「不可选中」与「不可选中且无敌」——需要伤害落地探针；
+  有诗人输出、但没有 add 证据的窗口会停在 `machine-untargetable-bard-active` 且门判红，不猜。
+  `targetCount` 只数 Boss 子类型（m1s 的 add 阶段读 0 boss，不是 0 敌对），`stop` 不推断死亡。
+
 # 重放说明
 
 - 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。
