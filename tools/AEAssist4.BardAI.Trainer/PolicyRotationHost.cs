@@ -52,11 +52,15 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
     private readonly string? _openerPlanKey;
     private readonly GcdInterventions? _interventions;
     private readonly Action<GcdCandidateSnapshot>? _onGcdCandidates;
+    private readonly ForcedDecisionPlan? _forcedDecisions;
     private bool _openerRequested;
 
     // W1 钩子的 per-frame 闸：默认一步求值两次（`EpisodeOptions.EvaluationsPerStep = 2`），两次拿到的是
     // **同一个** `SampledAtMs`。同一帧若不加闸，`ForcedApplied`/`BanUnaffected` 会对同一发记两遍。
     private long _interventionCheckedAtMs = long.MinValue;
+
+    // D0 的续跑换束宽只做一次（最后一个强制帧之后）。null / 已经换过 = 不再写。
+    private bool _continuationBeamApplied;
 
     /// <summary>构造。给了 <paramref name="openerPlanKey"/> 就必须在 <paramref name="plans"/> 里能找到它。</summary>
     /// <param name="policy">这一场的策略。</param>
@@ -71,18 +75,25 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
     /// （已按分数降序 / 动作序号升序排好，含 chosen）。null = 不采集，逐位不变。
     /// 同一帧求值两次会回调两次（`AtMs` 相同），消费方按 `AtMs` 去重。
     /// </param>
+    /// <param name="forcedDecisions">
+    /// D0 的强制决策接缝（见 <see cref="ForcedDecisionPlan"/>）：在记录的帧上把 GCD lane 换成指定动作，
+    /// 并在最后一个强制帧之后按需换续跑束宽。**null = 没有接缝，与这个参数不存在时逐位相同**；
+    /// 空列表也必须由调用方传 null（这里不做"空列表等于 null"的推断，保持路径唯一）。
+    /// </param>
     public PolicyRotationHost(
         BardPolicy policy,
         IReadOnlyList<PlanDefinition>? plans = null,
         string? openerPlanKey = null,
         GcdInterventions? interventions = null,
-        Action<GcdCandidateSnapshot>? onGcdCandidates = null)
+        Action<GcdCandidateSnapshot>? onGcdCandidates = null,
+        ForcedDecisionPlan? forcedDecisions = null)
     {
         _policy = policy;
         _plans = plans ?? [];
         _openerPlanKey = openerPlanKey;
         _interventions = interventions;
         _onGcdCandidates = onGcdCandidates;
+        _forcedDecisions = forcedDecisions;
         if (openerPlanKey is null)
             return;
         foreach (var plan in _plans)
@@ -130,6 +141,25 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
     {
         var result = _policy.ResolveGcd(frame);
         var atMs = frame.Header.SampledAtMs;
+
+        // D0 的强制决策接缝（`ForcedDecisionPlan`）：在记录下来的决策帧上把 GCD lane 换成指定动作。
+        // 只有策略这一帧本来就要交 GCD（`HasGcd`）时才替换——基线前缀里这些帧都是决策点；否则
+        // 强行插一发会把"策略本来不出手"的帧改写成一次提交，读数就不属于同一个决策点了。
+        // null（默认）时这一整段不成立，路径与没有接缝时逐位相同。
+        if (_forcedDecisions is { } forced && _policy.HasGcd && forced.TryGetAction(atMs, out var plannedGcd))
+        {
+            if (TryForceGcd(plannedGcd, out var plannedResult))
+            {
+                forced.NoteApplied();
+                ApplyContinuationBeam(forced, atMs);
+                return plannedResult;
+            }
+
+            // 候选集里没有它：记一次 miss、退回策略原决策（与 W1 的强制同一条口径：不伪造候选）。
+            forced.NoteMiss();
+        }
+
+        ApplyContinuationBeam(_forcedDecisions, atMs);
 
         // W1 的两个实验钩子（§4），插在策略决策之后、候选观测之前，null 时逐位不变。
         // 同一帧时刻只判一次（见 `_interventionCheckedAtMs`）：第二次求值直接落到 observer 路径。
@@ -188,6 +218,31 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
             CaptureCandidates(atMs);
 
         return result;
+    }
+
+    // D0b 的续跑换束宽：顺序贪心臂在**每个强制帧**上带一段宽度（`ForcedDecision.BeamWidthAfter`），
+    // 逐段复现轨迹；标准/上界臂只在最后一个强制帧之后用 plan 级的 `ContinuationBeamWidth`。
+    // 位置在策略决策之后：决策点那一帧的搜索仍按上一段的束宽跑，换的只是从下一帧起的续跑。
+    private void ApplyContinuationBeam(ForcedDecisionPlan? forced, long atMs)
+    {
+        if (forced is null || forced.Decisions.Count == 0)
+            return;
+
+        if (forced.HasPerFrameBeamSchedule)
+        {
+            // 顺序贪心臂：每个强制帧带一段宽度；null = 这一段保持上一档。
+            if (!forced.TryGetBeamWidthAfter(atMs, out var perFrame))
+                return;
+            if (perFrame is { } width)
+                _policy.BeamWidth = width;
+            return;
+        }
+
+        if (_continuationBeamApplied || atMs < forced.LastFrameIndex
+            || forced.ContinuationBeamWidth is not { } planWidth)
+            return;
+        _policy.BeamWidth = planWidth;
+        _continuationBeamApplied = true;
     }
 
     private ResolverResult ResolveOgcd(ICombatFrame frame) => _policy.ResolveOgcd(frame);

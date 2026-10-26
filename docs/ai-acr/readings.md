@@ -574,6 +574,40 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data buffs --generated
 - **消费者规则（计划 C3）**：训练读 `firstStarts`（每份 parse 一个样本 = 20 份分布）；
   评测只读固定分位或固定 seed，不随机抽样，保持 `trajectory-v1` 的确定性。
 
+# D0 一步改进下界（2026-10-26 本机）
+
+命令：
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval ceiling --fights=free,lindwurm --workers=16 --generated-on=2026-10-26
+```
+
+口径（`brd-ceiling-v1`）：真 D0 = **顺序贪心策略**——沿当前轨迹的每个 GCD 决策点，对每个候选用生产策略续跑到结束算
+`Q(s,a)`，应用 argmax，推进到下一帧再评估；增益 = 整条贪心 episode 对基线。候选 = 策略自己的 ready GCD 面（5–9 个，
+上限 20；oGCD 不在候选里，由续跑的生产策略决定）。`D0b` 同一算法、每 4 帧用 16 槽续跑。
+
+| 副本 | 基线 | 决策点 | 候选/点 | D0 | D0b | D0b−D0 | DoT | 违规 | 墙钟 |
+|---|---|---|---|---|---|---|---|---|---|
+| free | 42 811.69 | 58 | 6.48（5–9） | **+0.424 %** | +0.856 % | +0.432 % | 100 % | 0 | 369 s |
+| lindwurm | 101 778.72 | 154 | 6.57（5–9） | **+0.908 %** | −1.429 % | −2.337 % | 100 % | 0 | 2 521 s |
+| **合并（120 s 折算）** | 32 992.43 | — | — | **+0.621 %** | −0.073 % | −0.695 % | 100 % | 0 | 2 890 s |
+
+**空值自检（决定性）**：212 个决策点全部用基线自己的选择走同一个前缀接缝，`max |Q(s,a_baseline) − baseline| = 0`、
+状态/轨迹/决策零不一致；顺序臂逐步自检 free 58/58、lindwurm 155/155 全为 0；局部增量望远镜求和
+（181.65 / 924.44）与 objective−baseline 逐位相等。空强制列表 == 无接缝；`eval --suite=selection` 前后逐字节相同
+（aggregate 29 058.59）。
+
+**判定：门通过**（combined ≥ +0.3 %、DoT ≥ 95 %、ControlViolations = 0），进入 D1/D2 与 D3–D5。
+
+**可加性陷阱**：把每帧「argmax 续跑 − 基线」独立相加会得到 free +16.7 % / lindwurm +8.3 % / 合并 **+13.3 %**；
+那不是一条策略的增益（改第 1 帧会改第 2 帧的状态）。报告把它保留为 `D0SumOfAdvantages`（上界，不进 gate）。
+顺序臂只改了 free 6/58、lindwurm 15/155 帧。
+
+**改了哪些帧**（顺序臂）：free 主要是 `refulgent-arrow → caustic-bite`、`burst-shot → iron-jaws`；
+lindwurm 是 `burst-shot → iron-jaws`（DoT 续期）、`iron-jaws → refulgent-arrow`、少数 `→ apex-arrow`。
+**D0b 更差**（lindwurm −2.3 %）：16 槽续跑在后续帧选了不同的首发动作，净效果低于 8 槽；说明瓶颈不在续跑深度，
+而在叶子值——这正是 D3/D4 要拟合的那一层。
+
 # 重放说明
 
 - 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。

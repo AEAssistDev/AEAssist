@@ -121,6 +121,14 @@ internal static class Program
             if (options.LeadTime && mode is not "eval")
                 throw new ArgumentException("--lead-time is only supported by eval.");
 
+            // `eval ceiling` 是 eval 域下的独立命令（D0 一步改进下界）：它自己建基线/候选续跑，
+            // 不跑 EvalCommand 的分数路径。与 `eval kpi` 同一种"第二个参数就是子命令"的分发。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("ceiling", StringComparison.OrdinalIgnoreCase))
+            {
+                return CeilingCommand.Run(options);
+            }
+
             // `eval kpi` 是 eval 域下的独立命令：它需要强制 CollectKpi 并改走 KPI 计算器，
             // 不跑 EvalCommand 的分数路径。`kpi` 只认第二个参数，避免把权重文件叫 kpi 时误分发；
             // A7 开关的守卫已经在 `CliOptions.Parse` 之后统一做过（早分发之前）。
@@ -240,6 +248,29 @@ internal static class Program
                        two-sample mean-difference CI; a v1 summary or an old thresholds JSON gives
                        point differences labelled no-samples. Exit: 0 ok / 2 bad arguments or input
                        (summary version != 2, formulaHash mismatch, values disagree with mean).
+              eval ceiling --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--decisions=N]
+                       [--subsample=0.25] [--workers=N] [--out=artifacts/reports/ceiling]
+                       [--weights=path]
+                       D0 one-step improvement (brd-ceiling-v1). The real D0 is a sequential greedy
+                       policy: at each decision frame of the CURRENT trajectory, evaluate every
+                       candidate by continuing with the production policy to fight end (Q(s,a) =
+                       final ExpectedDamage + PartyBuffDamage), apply the argmax GCD, advance, and
+                       re-evaluate at the next frame. D0 gain = the whole greedy episode vs the
+                       baseline episode. D0b = the same arm, but every stride-th decision frame
+                       (--subsample=0.25 => every 4th) uses a 16-wide beam continuation for that
+                       evaluation; D0b - D0 compares the two whole episodes. The report also keeps
+                       D0SumOfAdvantages = sum_s(max_a Q(s,a) - baseline) against the same baseline;
+                       those per-frame differences are NOT additive, so that arm is labelled an upper
+                       bound and is not the gate.
+                       Candidates are the policy's own ready GCD surface at s (GcdCandidateSnapshot,
+                       capped at 20, deterministic order); oGCDs stay with the production policy in
+                       the continuation (the package exposes no per-frame oGCD option list and is not
+                       modified). Combined = sum(w*v*(120000/duration))/sum(w) with Selection's weights
+                       (free 2.0, lindwurm 1.5) - the EpisodeSuite.Aggregate formula.
+                       Gate (reported, not an exit code): sequential combined D0 >= +0.3% AND the
+                       sequential episode's dotUptime >= 95% AND ControlViolations = 0. --generated-on
+                       is required and never read from the clock; --out is a directory (writes
+                       ceiling.json + ceiling.md). Exit: 0 measured / 2 bad arguments or files.
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                        [--trace-jsonl=path] [--bootstrap] [--against=path] [--episode-ms=...]
                        [--opener=...] [--runway=...] [--weights=path]

@@ -131,3 +131,12 @@
 - **`deployable` 的边界**：B7 按契约翻成 true（`unresolved=[]` + owner 6 + log 3，无 probe）。它的含义是「没有未决机制问题、且保真度有可执行的下限」，**不是**「世界可以替代日志」。量谱 / 诗心（需真机探针）、多目标 DoT、damage 门槛、队友 buff 相位（C3）都**不在 B6 认证范围内**，报告里单列。
 - **不算负结果的旧读数**：76.0 % / 26.8 %（无队列、无 proc 脚本）与 85.0 % / 73.9 %（旧全局 tick 口径）都标旧口径。**仍然有效的那条诊断**是 20 731 ms 的 Iron Jaws：日志有刷新、世界此刻 GCD `ready=20 732`（早 1 ms）被拒 → 1200/1201 在 45 s 后过期 → 63 344 ms 再刷时 `RefreshOnly` 为 false → 后段全失。它说明**刷新链的失败会级联**，是下一轮目标化重放要修的第一项。
 - **出处**：2026-10-26 本机；报告 `artifacts/reports/fidelity/{lindwurm,m1s,m2s}.json` + `summary.json`；读数见 [readings.md](readings.md) 的「B6 事件级保真度」；契约见 [brd-fidelity-v1.md](../contracts/brd-fidelity-v1.md)。
+
+## 14. 把「每帧一步改进」相加会高估：+13.3 % 是上界，真策略是 +0.62 %
+
+- **假设**：D0 的增益可以按「每个决策点上 argmax 续跑 − 基线续跑」逐帧相加。
+- **方法**：`eval ceiling`（`brd-ceiling-v1`），free + lindwurm，同一基线、每个决策点独立续跑。
+- **读数**：逐帧相加 free +16.7 %、lindwurm +8.3 %、**合并 +13.3 %**；把 argmax 逐帧应用、推进后重新评估的**顺序贪心**只得到 free +0.42 %、lindwurm +0.91 %、**合并 +0.62 %**。顺序臂只改了 6/58 与 15/155 帧。
+- **结论**：逐帧优势**不可加**——改第 1 帧会改变第 2 帧的状态，绝大多数「本帧更优」在更早的帧改变后消失。+13.3 % 是行为策略优势和的**上界**（报告里叫 `D0SumOfAdvantages`），不是 D0；门的判据只认顺序臂。空值自检（212 个决策点强制基线选择）逐位为 0，所以顺序臂本身可信，不是测量误差。
+- **处置**：`eval ceiling` 同时输出两个口径，`D0SumOfAdvantages` 明确标注「上界、不进 gate」；`AGENTS.md` 与 `brd-ceiling-v1` 都写死这条。D0 顺序臂 **+0.621 %** 过 +0.3 % 门（DoT 100 %、违规 0），D3–D5 不因这条否决。
+- **出处**：2026-10-26 本机；报告 `artifacts/reports/ceiling/ceiling.md`；读数见 [readings.md](readings.md) 的「D0 一步改进下界」。

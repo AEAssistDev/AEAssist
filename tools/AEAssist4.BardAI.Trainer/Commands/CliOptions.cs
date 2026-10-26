@@ -104,6 +104,18 @@ internal sealed class CliOptions
     /// <summary>`window-order --parses=N`：取参考数据集里**前 N 条** parse（默认 3；首轮 3 解析 × 2 窗）。</summary>
     public int ParseLimit { get; private set; } = 3;
 
+    /// <summary>`eval ceiling --fights=free,lindwurm`：要测的 Selection 场景（默认计划写死的两场）。</summary>
+    public IReadOnlyList<string> CeilingFights { get; private set; } = CeilingCommand.DefaultFights;
+
+    /// <summary>`eval ceiling --decisions=N`：每场最多取前 N 个决策点（null = 全部）。</summary>
+    public int? DecisionLimit { get; private set; }
+
+    /// <summary>`eval ceiling --subsample=0.25`：D0b 的决策点子样比例（默认 25 %）。</summary>
+    public double CeilingSubsample { get; private set; } = 0.25d;
+
+    /// <summary>`eval ceiling --workers=N`：并行跑候选续跑的 worker 数（默认 min(8, 逻辑核数)）。</summary>
+    public int CeilingWorkers { get; private set; } = Math.Min(8, Environment.ProcessorCount);
+
     public string? ExportPath { get; private set; }
     public bool LockBurst { get; private set; }
     public bool LockDot { get; private set; }
@@ -315,6 +327,11 @@ internal sealed class CliOptions
                 case "beam": options.BeamWidth = CliOptionParsing.ParseInt(key, value); break;
                 case "candidates": options.CandidateCount = CliOptionParsing.ParseInt(key, value); break;
                 case "parses": options.ParseLimit = CliOptionParsing.ParseInt(key, value); break;
+                // eval ceiling：D0 的 fight 列表 / 决策点上 cap / 子样比例 / worker 数。
+                case "fights": options.CeilingFights = ParseFightList(key, value); break;
+                case "decisions": options.DecisionLimit = CliOptionParsing.ParseInt(key, value); break;
+                case "subsample": options.CeilingSubsample = CliOptionParsing.ParseDouble(key, value); break;
+                case "workers": options.CeilingWorkers = CliOptionParsing.ParseInt(key, value); break;
                 case "export": options.ExportPath = CliOptionParsing.Require(key, value); break;
                 case "lock-burst": options.LockBurst = true; break;
                 case "lock-dot": options.LockDot = true; break;
@@ -447,6 +464,12 @@ internal sealed class CliOptions
             throw new ArgumentException("--targets must be 1 or 2.");
         if (options.Limit < 0)
             throw new ArgumentException("--limit must not be negative (0 = all).");
+        if (options.DecisionLimit is <= 0)
+            throw new ArgumentException("--decisions must be at least 1.");
+        if (!(options.CeilingSubsample > 0d) || options.CeilingSubsample > 1d)
+            throw new ArgumentException("--subsample must be in (0, 1].");
+        if (options.CeilingWorkers < 1)
+            throw new ArgumentException("--workers must be at least 1.");
 
         // 时间轴在最后统一解析：`--episode-ms` 没给时按它推一个够用的长度（否则十分钟的战斗
         // 只跑前 120 秒，"窗口一个都没走到"而读数看着正常）。boss 轴是 `Schedules/*.json`
@@ -464,5 +487,22 @@ internal sealed class CliOptions
             FeedTimeline = !options.NoTimeline,
         };
         return options;
+    }
+
+    // `--fights`：逗号分隔的 Selection 场景名。去重但保留命令行顺序（报告顺序 = 给定顺序）；
+    // 空表当场抛——空 fight 表会一个决策点都不跑却"退出码 0"。
+    private static IReadOnlyList<string> ParseFightList(string key, string? value)
+    {
+        var text = CliOptionParsing.Require(key, value);
+        var fights = new List<string>();
+        foreach (var name in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!fights.Contains(name, StringComparer.OrdinalIgnoreCase))
+                fights.Add(name);
+        }
+
+        if (fights.Count == 0)
+            throw new ArgumentException("--fights needs at least one Selection fight name.");
+        return fights;
     }
 }
