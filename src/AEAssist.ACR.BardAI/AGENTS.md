@@ -6,7 +6,7 @@
 
 - `Ai/Runtime/` — 一帧事实、跨帧记忆、恢复、执行与编排。
 - `Ai/Decision/` — 候选判据、双焦点仲裁、评分器之后的安全层、开关枚举。
-- `Ai/Search/` — 束搜索、rollout、oGCD 集合与搜索请求。
+- `Ai/Search/` — 束搜索、rollout、oGCD 集合与搜索请求；rollout 的逐动作表是定长内联数组（`ActionFloatTable` / `ActionByteTable`，`[InlineArray]`），复制不分配。
 - `Ai/Valuation/` — 职业数据、伤害 / DoT / 歌 / 窗估值、参数集、D3 影子价格与 D4 续期价值。
 - `Ai/Diagnostics/` — 只读诊断面与训练器接缝。
 - `loc/` — `zh-CN.json` / `en.json`：控件、热键、动作文案；两份键集合必须一致。

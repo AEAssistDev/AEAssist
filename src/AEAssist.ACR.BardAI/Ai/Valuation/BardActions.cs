@@ -15,8 +15,25 @@ public static class BardActions
     private const ActionTargetCompatibility Hostile = ActionTargetCompatibility.Hostile;
     private const ActionTargetCompatibility Self = ActionTargetCompatibility.Self;
 
+    /// <summary>
+    /// 逐动作表的**编译期容量**（= <see cref="BardAction"/> 的成员数，28）。
+    /// `[InlineArray]` 只认常量，所以这里必须写死；<see cref="BardRollout"/> 的三张内联表按它开尺寸。
+    /// 追加 <see cref="BardAction"/> 成员时这里与上面 `Count` 会分叉——静态构造器**当场抛**，
+    /// 而不是让越界的下标悄悄写坏栈上/结构体里的内存。
+    /// </summary>
+    public const int SlotCapacity = 28;
+
     /// <summary>动作条数；权重数组按它开尺寸。</summary>
     public static readonly int Count = Enum.GetValues<BardAction>().Length;
+
+    // 枚举成员数 = 内联表容量：两者必须同步（`BardAction` 只能追加，`SlotCapacity` 只能跟着加）。
+    static BardActions()
+    {
+        if (Count != SlotCapacity)
+            throw new InvalidOperationException(
+                $"BardAction has {Count} members but BardActions.SlotCapacity is {SlotCapacity}. "
+                + "Update SlotCapacity, ActionFloatTable and ActionByteTable together.");
+    }
 
     /// <summary>按 <see cref="BardAction"/> 下标索引的静态定义。</summary>
     public static readonly BardActionDef[] Defs =

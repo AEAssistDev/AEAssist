@@ -229,12 +229,12 @@ public class BardRolloutTests
         Assert.Equal(4, roll.MuseStacks);
 
         roll.SubmitGcd(BardAction.BurstShot);
-        Assert.Equal(2_200, roll.RecastRemainingMs![(int)BardAction.BurstShot], 4);
+        Assert.Equal(2_200, roll.RecastRemainingMs[(int)BardAction.BurstShot], 4);
 
         // Muse 到期后复唱回到 2 500。
         roll.Advance(10_000);
         roll.SubmitGcd(BardAction.BurstShot);
-        Assert.Equal(2_500, roll.RecastRemainingMs![(int)BardAction.BurstShot], 4);
+        Assert.Equal(2_500, roll.RecastRemainingMs[(int)BardAction.BurstShot], 4);
     }
 
     // 光明神把尾声种类数搬成层数并清空尾声；没有尾声时它什么都做不了（世界的发动前提）。

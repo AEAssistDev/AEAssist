@@ -146,9 +146,7 @@ public static class BardUtilityFeatures
         destination[31] = MillisOf(Math.Max(0L, roll.MuseRemainingMs), 10_000L);
         destination[32] = Ratio(roll.MuseStacks, 4);
         // GCD 是共享复唱组，所有 GCD 条目同值；读爆发射击那一格即可（O(1)，不遍历 catalog）。
-        var gcdRemaining = roll.RecastRemainingMs is { } recasts
-            ? Math.Max(0f, recasts[(int)BardAction.BurstShot])
-            : 0f;
+        var gcdRemaining = Math.Max(0f, roll.RecastRemainingMs[(int)BardAction.BurstShot]);
         destination[33] = MillisOf((long)gcdRemaining, BardRollout.GcdSlotMs);
         destination[34] = MillisOf(roll.MsToNextDotTick(), BardRollout.DotTickMs);
         destination[35] = MillisOf(Math.Clamp(roll.SongElapsedMs, 0L, BardRolloutRules.SongDurationMs),

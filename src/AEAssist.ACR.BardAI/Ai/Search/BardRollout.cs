@@ -136,8 +136,9 @@ public struct BardRollout
     /// <summary>
     /// 按 <see cref="BardAction"/> 下标索引的"**每第 3 次成功提交给鹰眼**"计数器
     /// （世界四条武器技能的 `EveryNthUse: 3`）。到 3 发一次、给完归零。
+    /// 固定尺寸的内联表：`Clone` 复制结构体时自动深拷贝，不分配。
     /// </summary>
-    public byte[] EveryThirdCounter;
+    public ActionByteTable EveryThirdCounter;
 
     /// <summary>
     /// 全局 DoT 跳的 **4/5 节拍相位**（0..4）：前 4 次**歌判定**给诗心（并 +5 灵魂之声），第 5 次不给
@@ -213,11 +214,15 @@ public struct BardRollout
     /// GCD 条目是"共享 GCD 还剩多久"（`0` = 这一格能打）；
     /// oGCD 条目是"**下一层充能**还剩多久"（`0` = 已满层，不会再有新层）。
     /// 能不能打看 <see cref="Charges"/>（见 <see cref="IsReady"/>），不是看这个数。
+    /// 固定尺寸的内联表：`Clone` 复制结构体时自动深拷贝，不分配。
     /// </summary>
-    public float[] RecastRemainingMs;
+    public ActionFloatTable RecastRemainingMs;
 
-    /// <summary>按 <see cref="BardAction"/> 下标索引的**当前充能层数**（GCD 恒 1，口径见 <see cref="IsReady"/>）。</summary>
-    public byte[] Charges;
+    /// <summary>
+    /// 按 <see cref="BardAction"/> 下标索引的**当前充能层数**（GCD 恒 1，口径见 <see cref="IsReady"/>）。
+    /// 固定尺寸的内联表：`Clone` 复制结构体时自动深拷贝，不分配。
+    /// </summary>
+    public ActionByteTable Charges;
 
     // ── 累计伤害 ──────────────────────────────────────────────────────────────────
 
@@ -319,9 +324,7 @@ public struct BardRollout
         // 溢出价是**收益参数**（`BardTuning` 的两维）：根集合按先验起步，搜索入口用当次参数集覆盖。
         roll.SoulVoiceOverflowPrice = BardTuning.Prior.SoulVoiceOverflowPrice;
         roll.RepertoireOverflowPrice = BardTuning.Prior.RepertoireOverflowPrice;
-        roll.RecastRemainingMs = new float[BardActions.Count];
-        roll.Charges = new byte[BardActions.Count];
-        roll.EveryThirdCounter = new byte[BardActions.Count];
+        // 三张逐动作表随 `default` 全 0（内联数组），与之前 `new float[Count]` / `new byte[Count]` 同义。
         // 共享 GCD：起手那一格可能还没转好，先按帧上的剩余铺进去（时间推进与提交都走同一套规则）。
         var gcdRemaining = state.GcdRemainingMs > 0 ? state.GcdRemainingMs : 0;
         for (var index = 0; index < BardActions.Count; index++)
@@ -337,19 +340,10 @@ public struct BardRollout
     }
 
     /// <summary>
-    /// 深拷贝一份（三个逐动作数组是引用类型，`=` 只会复制引用）。
-    /// 束搜索展开子节点时**必须**用它，否则两个分支会共享同一张复唱表。
+    /// 复制一份。逐动作的三张表是**内联数组**（值语义），所以 `return this` 就是深拷贝、不分配；
+    /// 束搜索展开子节点时**必须**用它，否则两个分支会共享同一份状态。
     /// </summary>
-    public BardRollout Clone()
-    {
-        var copy = this;
-        copy.RecastRemainingMs = RecastRemainingMs is null ? new float[BardActions.Count] : (float[])RecastRemainingMs.Clone();
-        copy.Charges = Charges is null ? new byte[BardActions.Count] : (byte[])Charges.Clone();
-        copy.EveryThirdCounter = EveryThirdCounter is null
-            ? new byte[BardActions.Count]
-            : (byte[])EveryThirdCounter.Clone();
-        return copy;
-    }
+    public readonly BardRollout Clone() => this;
 
     // ── 读 ────────────────────────────────────────────────────────────────────────
 
@@ -397,8 +391,6 @@ public struct BardRollout
     /// </summary>
     public readonly bool IsReady(BardAction action)
     {
-        if (RecastRemainingMs is null || Charges is null)
-            return false;
         var index = (int)action;
         ref readonly var def = ref BardActions.Of(action);
         if ((def.Tags & BardActionTag.Gcd) != 0)
@@ -494,8 +486,6 @@ public struct BardRollout
     /// </summary>
     public readonly long GcdRemainingMs()
     {
-        if (RecastRemainingMs is null)
-            return 0;
         var remaining = 0f;
         for (var index = 0; index < BardActions.Count; index++)
         {
@@ -580,14 +570,11 @@ public struct BardRollout
             throw new ArgumentException("SubmitGcd needs a GCD action.", nameof(action));
 
         // GCD 是共享复唱组：一发把所有 GCD 条目一起置成复唱。
-        if (RecastRemainingMs is not null)
+        for (var index = 0; index < BardActions.Count; index++)
         {
-            for (var index = 0; index < BardActions.Count; index++)
-            {
-                ref readonly var other = ref BardActions.Of((BardAction)index);
-                if ((other.Tags & BardActionTag.Gcd) != 0)
-                    RecastRemainingMs[index] = (long)(other.RecastMs * (1f - MuseSpeed()));
-            }
+            ref readonly var other = ref BardActions.Of((BardAction)index);
+            if ((other.Tags & BardActionTag.Gcd) != 0)
+                RecastRemainingMs[index] = (long)(other.RecastMs * (1f - MuseSpeed()));
         }
 
         var snapshot = BardRolloutRules.SanitizeSnapshot(multiplier);
@@ -666,15 +653,12 @@ public struct BardRollout
             throw new ArgumentException("SubmitOgcd needs an oGCD action.", nameof(action));
 
         // 复唱 / 充能：用掉一层；如果这一层是"满层的最后那层被用掉"，从完整复唱重新起算。
-        if (RecastRemainingMs is not null && Charges is not null)
-        {
-            var index = (int)action;
-            var max = def.MaxCharges;
-            if (Charges[index] > 0)
-                Charges[index]--;
-            if (Charges[index] < max && RecastRemainingMs[index] <= 0f)
-                RecastRemainingMs[index] = def.RecastMs;
-        }
+        var index = (int)action;
+        var max = def.MaxCharges;
+        if (Charges[index] > 0)
+            Charges[index]--;
+        if (Charges[index] < max && RecastRemainingMs[index] <= 0f)
+            RecastRemainingMs[index] = def.RecastMs;
 
         switch (action)
         {
@@ -754,8 +738,6 @@ public struct BardRollout
     // 烈毒咬箭 / 狂风蚀箭 / 伶牙俐齿各数各的，与世界按 spec 各挂一条 `AppliedStatus` 同义）。
     private void CountTowardHawksEye(BardAction action)
     {
-        if (EveryThirdCounter is null)
-            return;
         var index = (int)action;
         var count = (byte)(EveryThirdCounter[index] + 1);
         if (count >= BardRolloutRules.HawksEyeEveryNthUse)
@@ -847,9 +829,6 @@ public struct BardRollout
     //   未满层时按单次复唱攒层，一段 dt 里能攒几层就攒几层。
     private void AdvanceRecasts(long dtMs)
     {
-        if (RecastRemainingMs is null || Charges is null)
-            return;
-
         for (var index = 0; index < BardActions.Count; index++)
         {
             var action = (BardAction)index;

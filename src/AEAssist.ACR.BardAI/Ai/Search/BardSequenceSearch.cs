@@ -383,7 +383,7 @@ public sealed class BardSequenceSearch
         Span<Node> destination)
     {
         var child = parent;
-        // 三张逐动作表是引用类型：子分支必须有自己的一份，否则两个分支会互相改复唱。
+        // 三张逐动作表是内联值：子分支必须有自己的一份，`Clone` 就是整份结构体的值拷贝（不分配）。
         child.Rollout = parent.Rollout.Clone();
 
         // ① GCD：先按"打之前"的状态定价（倍率、proc、歌都在这一份上），再提交、再推进。

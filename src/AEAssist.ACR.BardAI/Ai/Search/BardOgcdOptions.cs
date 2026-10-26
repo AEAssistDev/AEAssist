@@ -265,8 +265,8 @@ internal static class BardOgcdOptions
     }
 
     // 把一发 oGCD 打进 rollout 之后的**叶分边际**。等价于"clone 当前 roll → apply 这一发 → LeafScore"
-    // 减去基准分，但**不克隆三张逐动作表**：`SubmitOgcd` 只改这个动作自己的充能与复唱两个数组条目
-    // （其余全是结构体标量），探针用完把这两个条目还原，结果与真克隆逐位相同。
+    // 减去基准分，但**只做一次结构体拷贝**（内联表随值拷贝，不分配堆数组）；`SubmitOgcd` 只改这个动作
+    // 自己的充能与复唱两个条目，探针用完把这两个条目还原，结果与真克隆逐位相同。
     private static double OgcdLeafScoreDelta(
         in BardRollout baseRoll,
         in BardState frame,
@@ -275,8 +275,6 @@ internal static class BardOgcdOptions
         double baseScore,
         BardAction action)
     {
-        if (baseRoll.Charges is null || baseRoll.RecastRemainingMs is null)
-            return double.NegativeInfinity;
         var probe = baseRoll;
         var index = (int)action;
         var savedCharge = probe.Charges[index];
