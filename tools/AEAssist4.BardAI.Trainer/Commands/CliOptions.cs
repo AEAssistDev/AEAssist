@@ -155,6 +155,12 @@ internal sealed class CliOptions
     public bool Bootstrap { get; private set; }
 
     /// <summary>
+    /// `train --perturb=<seed>`（C5）：训练侧世界扰动的固定种子；null = 关（默认）。
+    /// 只由 `train` 消费；`Program.Main` 对其它子命令直接退出码 2（评估路径永不扰动）。
+    /// </summary>
+    public int? PerturbSeed { get; private set; }
+
+    /// <summary>
     /// `--ruler=off|<from>:<to>`：**每代选优的配对尺子**（默认 `0:40` = 40 个 training seed）。
     /// 每代在**同一批 seed** 上把"这一代最好的候选"与"现任"各跑一遍，只有差值的 95% 下界 > 0
     /// 才换现任（`tools/AEAssist4.BardAI.Trainer/AGENTS.md` 的 P0.2）。
@@ -258,6 +264,11 @@ internal sealed class CliOptions
                 case "sigma": options.Sigma = CliOptionParsing.ParseFloat(key, value); break;
                 case "lr": options.Lr = CliOptionParsing.ParseFloat(key, value); break;
                 case "seed": options.Seed = CliOptionParsing.ParseInt(key, value); break;
+                case "perturb":
+                    // C5：训练期扰动的固定种子（不是 ES 的 --seed）。合法性由 `Program.Main` 按命令判。
+                    options.PerturbSeed = CliOptionParsing.ParseInt(key, value);
+                    options.Episode = options.Episode with { PerturbSeed = options.PerturbSeed };
+                    break;
                 case "threads": options.Threads = CliOptionParsing.ParseInt(key, value); break;
                 case "log-every": options.LogEvery = CliOptionParsing.ParseInt(key, value); break;
                 case "repeats": options.Repeats = CliOptionParsing.ParseInt(key, value); break;

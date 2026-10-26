@@ -36,11 +36,21 @@ internal static class EpisodeEvaluation
 
     // 一篇 episode 的执行入口：**同一个跑批里可以在 AI 与手写规则表之间切**。
     // 两条路径共用 `BardEpisodeRunner` 的调度/世界/记账，只有 rotation 不同——这是"AI vs 手写"可比的前提。
-    private static EpisodeResult RunOnce(BardPolicy? policy, EpisodeOptions episode, EpisodeScenario scenario) =>
-        episode.Rotation == TrainerRotation.Handwritten
-            ? new BardEpisodeRunner(new HandwrittenBardRotation(new BardControl()), episode.PullReady).Run(episode, scenario)
+    // C5：扰动的 GCD 余量在这里（建世界之前）落地；DoT 相位 / 队友窗 / 目标寿命由 `Run` 按同一个纯函数补齐。
+    // 不开扰动时 `perturbation` 是 null，构造函数收到的 null 与没有这个参数逐位相同。
+    private static EpisodeResult RunOnce(BardPolicy? policy, EpisodeOptions episode, EpisodeScenario scenario)
+    {
+        var perturbation = episode.PerturbSeed is { } perturbSeed
+            ? TrainingPerturbation.For(perturbSeed, scenario)
+            : (TrainingPerturbation?)null;
+        return episode.Rotation == TrainerRotation.Handwritten
+            ? new BardEpisodeRunner(new HandwrittenBardRotation(new BardControl()), episode.PullReady,
+                    gcdDurationMs: perturbation?.GcdDurationMs)
+                .Run(episode, scenario)
             : new BardEpisodeRunner(policy ?? throw new InvalidOperationException("AI rotation needs a policy."),
-                episode.OpenerPlanKey, episode.PullReady).Run(episode, scenario);
+                    episode.OpenerPlanKey, episode.PullReady, gcdDurationMs: perturbation?.GcdDurationMs)
+                .Run(episode, scenario);
+    }
 
     internal static void ReportViolations(EpisodeResult result)
     {

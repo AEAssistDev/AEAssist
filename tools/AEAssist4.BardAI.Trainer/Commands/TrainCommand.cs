@@ -146,6 +146,14 @@ internal static class TrainCommand
         // P0.3：训练族的每一场都钉一份固定运气，同一代里所有候选共享同一批脚本（去噪声），逐代轮换剖面。
         Console.WriteLine($"proc: {EpisodeScenarios.LuckProfileCount} fixed luck profiles, one pinned per scene, "
                           + $"rotated per generation (variant = (scene + generation) % {EpisodeScenarios.LuckProfileCount})");
+        // C5：训练期扰动。先把 (seed, 场景) 的偏移逐场打出来——同一代里所有候选共享同一组偏移，
+        // 候选之间的差异只剩权重；评估命令看不到这些行（它们根本不接受 --perturb）。
+        if (options.Episode.PerturbSeed is { } perturbSeed)
+        {
+            Console.WriteLine($"perturb: seed={perturbSeed} (training only; eval/run/trace never perturb)");
+            foreach (var scenario in ScenariosFor(options, 0))
+                Console.WriteLine($"  perturb {scenario.Name}: {TrainingPerturbation.For(perturbSeed, scenario).Describe()}");
+        }
         // 日志跟着 `--out` 走：两条训练同时跑（例如 A/B 两种 σ 方案）时，共用一个固定文件名
         // 会让后启动的那条把前一条的曲线覆盖掉，而两边的 stdout 却都"看着正常"。
         var logPath = options.OutputPath is { } outputPathForLog

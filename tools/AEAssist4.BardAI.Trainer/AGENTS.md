@@ -12,7 +12,7 @@
 - `Interventions/` — W1/E2 的实验钩子（窗内序号强制 / 时段禁用）与候选观测面快照；只服务 `dot-timing` / `window-order`；D0 的 `ForcedDecisionPlan` 也在这里（默认不构造）。
 - `Dataset/` — 参考循环行形状与 v2 导入共用的死亡/停手类型。
 - `DeathRecovery/` — P2.5 `death-recovery` 矩阵：boss × 死亡时刻 × 目标数的死亡场 + 同窗无死亡基线，门与 `report.md` / `report.json`。
-- `Episode/` — episode 分区、套件、轨迹、配对统计；`EpisodePolicyOptions` 是 `EpisodeOptions` → `BardPolicyOptions` 的唯一映射；`LeadTimeAnalyzer` / `LeadTimeReport` 是 B4 的纯函数分析器与报告值。
+- `Episode/` — episode 分区、套件、轨迹、配对统计；`EpisodePolicyOptions` 是 `EpisodeOptions` → `BardPolicyOptions` 的唯一映射；`LeadTimeAnalyzer` / `LeadTimeReport` 是 B4 的纯函数分析器与报告值；`TrainingPerturbation`（C5）是训练侧扰动的纯值：`(seed, 场景)` → 五项固定偏移，**评估路径不构造它**。
 - `Export/` — `PolicyBundle`、`CsvTable`（RFC 4180）与候选 schema 哈希。
 - `Fflogs/` — v2（OAuth + GraphQL）网络通道；`fflogs-v2-schedule` 草稿。
 - `Kpi/` — 五原则 KPI：只读采样环与计算器（`BardKpiCalculator`、`BardKpiJson`、`BardKpiTable`）；`eval kpi` 消费，不改决策/读数。
@@ -37,6 +37,7 @@
 7. plan 不走策略候选集；请求前先问 `BardAiRotationEntry.OpenerAllowedBy`。
 8. 时间轴交给两处（世界 `SetSchedule` 与策略 `ToTimeline`）；`--no-timeline` 只拿掉策略输入。
 9. 不在此引用 Simulator 工程；训练器不改包行为，只换基因组/开关。
+10. **评估路径永不扰动**：`--perturb=<seed>` 只 `train` 收；`eval` / `eval kpi` / `run` / `trace` / `baseline` 传它一律退出码 2（不是静默忽略）。`EpisodeOptions.PerturbSeed` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 一行扰动代码都不走；`eval --suite=selection` 的 aggregate 29 058.59 是这条的回归读数。
 
 ## 命令与开关
 
@@ -55,6 +56,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 - `--schedule=free|demo|immune|mix1..mix8|<boss轴id>`；`--rotation=handwritten` 是对照臂。
 - `--window-plan=off|auto`（默认 auto）；`--song-plan=off|auto`（默认 auto）。
 - `--kpi`：打开只读 KPI 采样（`EpisodeOptions.CollectKpi`，默认关；`EpisodeResult.KpiSamples`）。每帧一条 `BardKpiFrame` + 28 条动作行，同刻去重、容量 8192 帧；只采样、不参与决策，关掉时读数逐位不变。
+- `--perturb=<seed>`（只 `train`，C5）：训练期世界扰动开关，默认关。`TrainingPerturbation.For(seed, 场景)` 用固定 SplitMix64 流（`BardDeterministicRandom`，种子 = seed × 场景名 ordinal FNV-1a，不用 `System.Random`）派生五项偏移：DoT 跳动相位 ±1.5 s、GCD 复唱 ±100 ms、队友支援窗起点 ±2 s、目标寿命 ±min(2 s, 5 % × 声明的 `despawnMs` 窗口)；提交延迟 ±100 ms 只生成、**不应用**（`BardPolicyOptions` 没有 decision lead 旋钮，100 ms 泵步长是生产时序）。同一代里所有候选共享同一组偏移；换 seed 或换场景就换偏移。评估侧永远走未扰动路径。
 - **已删除的开关**：`--policy` / `--terminal-value` / `--ogcd-hold` / `--ogcd-commit` / `--plans` / `--gcd-arbitration` / `--dot-pricing` / `--legacy-pad` 一律抛 `NotSupportedException`（`--lookahead=greedy` 同样）；逐条见 [negative-results.md](../../docs/ai-acr/negative-results.md) §4/§11/§12。`--lookahead=beam` 仍接受（只为旧脚本不炸）。
 - `--beam-depth=N` / `--beam-width=N`（默认 8/8）；`--ruler=off|from:to`。
 - `--fail-below=<score>`（只 `eval` 收）：报完分数之后判门，分数**严格小于**它 → 退出码 1（相等通过）；不给就仍恒 0。`eval` 判 average objective、`eval --suite=...` 判 aggregate objective；其它子命令传它会抛 `ArgumentException`（退出码 2）。

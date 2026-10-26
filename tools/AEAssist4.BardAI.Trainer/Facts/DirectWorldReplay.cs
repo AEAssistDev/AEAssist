@@ -27,7 +27,7 @@ public static class DirectWorldReplay
         if (statusTimeline)
             world.EnableStatusTimeline();
         world.SetSchedule(schedule);
-        world.SetDotTickPhaseForDiagnostics(dotPhaseMs);
+        world.SetDotTickPhase(dotPhaseMs);
         world.DeclareProcScript(procScript);
         var attempts = new List<Attempt>();
         var probes = new List<StatusProbe>();

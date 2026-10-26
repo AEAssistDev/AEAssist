@@ -54,6 +54,16 @@ internal static class Program
             return 2;
         }
 
+        // C5：扰动的唯一入口是训练。守卫放在**所有早分发之前**（kpi-reference / kpi-thresholds /
+        // `eval kpi` / `eval ceiling`），否则那些命令会静默忽略它并退出 0——"有没有扰动"必须能从
+        // 命令行读出来，评估路径也必须是未扰动的那一条（`docs/contracts/trajectory-v1.md`）。
+        if (options.PerturbSeed is not null && !string.Equals(mode, "train", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine(
+                $"--perturb is only supported by 'train' (got '{mode}'); the evaluation path never perturbs.");
+            return 2;
+        }
+
         // A7 的两个开关只属于 `eval kpi`：守卫必须在**所有早分发之前**，否则 `kpi-reference` /
         // `kpi-thresholds` 会静默忽略它们并退出 0（`kpi-thresholds` 还可能顺手写 tracked 的 config/）。
         var isKpiCommand = mode == "eval" && args.Length > 1
@@ -174,11 +184,19 @@ internal static class Program
                        [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
               train    [--generations=200] [--population=24] [--sigma=0.05] [--lr=0.05]
-                       [--episode-ms=150000] [--threads=N] [--seed=N] [--weights=path] [--free-only]
-                       [--opener=none|prepull|3g100|…] [--schedule=free|demo|immune] [--death-family]
-                       [--ruler=off|from:to] [--sigma-scale=off|auto|path]
+                       [--episode-ms=150000] [--threads=N] [--seed=N] [--perturb=<seed>] [--weights=path]
+                       [--free-only] [--opener=none|prepull|3g100|…] [--schedule=free|demo|immune]
+                       [--death-family] [--ruler=off|from:to] [--sigma-scale=off|auto|path]
                        [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
                        [--out=artifacts/bard-ai/genome.json] [--export=path]
+                       --perturb=<seed> (C5): training-only world perturbation with a fixed seed. Each
+                       (seed, scene) derives four applied offsets from a SplitMix64 stream (no System.Random,
+                       ordinal FNV-1a over the scene name): DoT tick phase +-1.5s, GCD recast +-100ms,
+                       party support window start +-2s, target lifetime +-min(2s, 5% of its declared
+                       lifespan). The submission-delay offset (+-100ms) is generated but NOT applied:
+                       BardPolicyOptions has no decision-lead knob and the 100ms pump cadence is production
+                       timing, so it is reported as not-applied. eval / eval kpi / run / trace / baseline
+                       reject --perturb with exit 2: the evaluation path never perturbs (trajectory-v1).
               fidelity --set=reference|reference-101|reference-102 [--fight=lindwurm|m1s|m2s]
                        --generated-on=YYYY-MM-DD [--all] [--report-only]
                        [--thresholds=config/fidelity-thresholds.json] [--out=path]

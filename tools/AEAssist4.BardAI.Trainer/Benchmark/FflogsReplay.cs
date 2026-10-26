@@ -39,7 +39,7 @@ public static class FflogsReplay
         var runner = new BardEpisodeRunner(w =>
         {
             world = w;
-            w.SetDotTickPhaseForDiagnostics(dotPhaseMs);
+            w.SetDotTickPhase(dotPhaseMs);
             w.DeclareProcScript(procScript);
             host = new FidelityRotationHost(parse.Actions, w.IsReady);
             return host;
@@ -79,7 +79,7 @@ public static class FflogsReplay
         var runner = new BardEpisodeRunner(world =>
         {
             capturedWorld = world;
-            world.SetDotTickPhaseForDiagnostics(dotPhaseMs);
+            world.SetDotTickPhase(dotPhaseMs);
             world.DeclareProcScript(procScript);
             sequence = new SequenceRotationHost(parse.Actions, world.IsReady);
             return sequence;

@@ -314,6 +314,22 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## C5 训练期世界随机化
 
+> 状态（2026-10-26）：**已执行**。训练侧 `TrainingPerturbation`（`Episode/TrainingPerturbation.cs`）
+> 由 `--perturb=<seed>` 与场景名派生五项纯值偏移（复用 `BardDeterministicRandom` 的 SplitMix64，
+> 无 `System.Random`、无墙钟）：DoT 跳动相位 ±1.5 s、GCD 复唱 ±100 ms、提交延迟 ±100 ms、
+> 队友支援窗起点 ±2 s、目标寿命 ±min(2 s, 5 % × 声明的 `despawnMs` 窗口)。
+> **接线四项**：DoT 走世界的 `SetDotTickPhase`（原 `SetDotTickPhaseForDiagnostics` 改名，
+> B6 的两处重放调用同步）、GCD 走 `SetGcdDurationMs`、队友窗换 `SimulatedPartySpec.SupportStartMs`
+> （队友自己的爆发窗不动）、目标寿命换 `TimelineTarget.DespawnMs`（构造新的 `FightSchedule`）。
+> **两项例外**：① 提交延迟**不应用**——`BardPolicyOptions` 没有 decision lead 旋钮，100 ms 泵步长是
+> 生产时序，加它等于改生产语义；偏移照算并在日志里标 `not-applied`。② 目标寿命接缝已接，但当前
+> shipped 场景（`lindwurm`/`m1s`/`m2s` 的 `targets` 为空、`mix*` 由生成器造且无目标）没有
+> `despawnMs`，所以这一项在现有场景上恒 0，只由合成时间轴的单测覆盖。
+> `train` 是唯一收 `--perturb` 的命令（ES 在 `train` 里跑，`run` 只是 seeded 评估）；`eval` /
+> `eval kpi` / `run` / `trace` / `baseline` 传它退出码 2。不启用时 `eval --suite=selection`
+> 逐字节不变（aggregate 29 058.59）。回归见 `TrainingPerturbationTests`：同 seed 轨迹+目标哈希
+> 逐位相同、换 seed 哈希不同、四项接缝各自落位、CLI 拒绝扰动。
+
 - **产物**：一套只在训练侧生效的扰动源（DoT 相位、GCD 余量、提交延迟、队友窗起点、目标寿命），带固定种子。
 - **理由**：世界确定、只有 3 份运气脚本，24 个场景就是真实样本量；多样性比次数值钱（[utility-model.md](../ai-acr/utility-model.md)「四个小时能买到什么」）。
 - **边界**：评估路径**不启用**任何扰动，仍走 `docs/contracts/trajectory-v1.md` 的确定性口径；训练与评估用两个入口，不能靠开关混用。评测侧用固定 seed 集，不随机抽样。

@@ -57,6 +57,19 @@
 4. **键集固定**：读不到写 `null`，不省略字段；消费者可以按列解析。
 5. **bootstrap 可复现**：`PairedStats.Bootstrap` 用固定种子的 xorshift，同一批差值重跑区间一样。
 
+## 确定性边界：训练扰动 vs 评估
+
+`trajectory-v1` 的确定性口径只描述**没有扰动**的那条路径。C5 的训练侧扰动是另开的入口：
+
+- 训练可以读扰动：`train --perturb=<seed>` 让 `TrainingPerturbation` 按 `(seed, 场景名)` 派生
+  DoT 相位、GCD 余量、队友支援窗起点与目标寿命（提交延迟偏移照算但当前没有接缝，不应用）；
+  同一 seed 两次逐位相同，换 seed 换偏移。
+- 评估只用未扰动路径：`eval` / `eval kpi` / `run` / `trace` / `baseline` 拒绝 `--perturb`（退出码 2）。
+  `EpisodeOptions.PerturbSeed` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 不执行任何扰动代码。
+- 因此不变式 1 仍成立：带扰动的训练轨迹是**另一个** `EpisodeOptions`（多了一个非 null 的
+  `PerturbSeed` 与不同的世界配置），不是同一份输入；不启用扰动时读数逐位不变。
+- 评测侧要多样性就用**固定 seed 集**，不随机抽样；扰动种子本身也是命令行里写死的整数。
+
 ## 配对比较
 
 `PairedStats.Bootstrap(deltas, resamples: 10000, confidence: 0.95)`：

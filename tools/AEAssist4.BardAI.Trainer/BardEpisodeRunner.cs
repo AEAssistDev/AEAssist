@@ -57,7 +57,10 @@ public readonly record struct EpisodeOptions(
     long ForceWindowMs = 0,
     // A2：KPI 采样（`--kpi`，默认 false）。**关掉时行为与读数逐位不变**；打开只是多记一份只读采样环，
     // 不参与决策、不进目标。手写/重放臂没有策略观测面，开了也采不到（`EpisodeResult.KpiSamples` 为 null）。
-    bool CollectKpi = false);
+    bool CollectKpi = false,
+    // C5：训练期扰动种子（`train --perturb=<seed>`）。null = 关，**评估路径恒为 null**。
+    // 非 null 时 `Run` 用 `TrainingPerturbation.For(seed, 场景)` 落地偏移；eval/run/trace 的 CLI 直接拒绝它。
+    int? PerturbSeed = null);
 
 /// <summary>
 /// 用**生产调度器**跑一场诗人战斗：`CombatFramePublisher` 发帧 → `CombatScheduler.ExecuteFrame` →
@@ -150,18 +153,24 @@ public sealed class BardEpisodeRunner
     /// <param name="openerPlanKey">起手 plan key；null = 起手也交给策略。</param>
     /// <param name="pullReady">跑道：true = GCD 就绪（开打那一刻）。</param>
     /// <param name="interventions">W1 的实验钩子；必须与 host 收到的是**同一个实例**。null = 没有钩子。</param>
+    /// <param name="gcdDurationMs">
+    /// GCD 有效复唱覆盖；null = 世界默认。C5 的训练扰动在这里落 GCD 余量（`Train` 的入口会传），
+    /// 直接构造 runner 时 `Run` 也会补一次同样的值——两条路给的是同一个绝对值。
+    /// </param>
     public BardEpisodeRunner(
         BardPolicy policy,
         string? openerPlanKey = null,
         bool pullReady = true,
-        GcdInterventions? interventions = null)
-        : this(policy, null, policy.Control, pullReady, openerPlanKey, interventions: interventions)
+        GcdInterventions? interventions = null,
+        long? gcdDurationMs = null)
+        : this(policy, null, policy.Control, pullReady, openerPlanKey, interventions: interventions,
+            gcdDurationMs: gcdDurationMs)
     {
     }
 
     /// <summary>手写 ACR 一场（对照组）：同一份调度器/世界/目录，决策换成固定规则表。</summary>
-    public BardEpisodeRunner(HandwrittenBardRotation rotation, bool pullReady = true)
-        : this(null, rotation, rotation.Control, pullReady)
+    public BardEpisodeRunner(HandwrittenBardRotation rotation, bool pullReady = true, long? gcdDurationMs = null)
+        : this(null, rotation, rotation.Control, pullReady, gcdDurationMs: gcdDurationMs)
     {
     }
 
@@ -256,6 +265,11 @@ public sealed class BardEpisodeRunner
         // 场景可以自带时间轴与时长：木桩（120 秒、无窗口）与十分钟的窗口场次必须能同代一起训。
         var schedule = scenario.Schedule ?? options.Schedule ?? FightSchedule.Free;
         var durationMs = scenario.DurationMs ?? options.DurationMs;
+        // C5：训练期扰动。`PerturbSeed` 为 null（评估路径与默认训练）时下面一段一行都不执行，
+        // 读数与没有这段代码逐位相同。偏移是**纯值**，由 (seed, 场景名) 派生，不是全局开关。
+        var perturbation = options.PerturbSeed is { } perturbSeed
+            ? TrainingPerturbation.For(perturbSeed, scenario, schedule)
+            : (TrainingPerturbation?)null;
         // B4：决策轨迹按本场规模分配，避免 378 s 的 lindwurm 在 ~205 s 处被 4096 条截断。
         var expectedDecisions = (long)Math.Ceiling((double)durationMs / options.StepMs) * options.EvaluationsPerStep;
         _decisionCapacity = (int)Math.Clamp(expectedDecisions + 256, MinDecisionCapacity, MaxDecisionCapacity);
@@ -264,6 +278,21 @@ public sealed class BardEpisodeRunner
 
         _scenario = scenario;
         _control.ApplySettings(scenario.BurstBlocked, scenario.DotBlocked, scenario.BannedActions);
+        // C5：四项可接线的扰动都在世界时间还没动时装上（与其它 setup 同一时机）。
+        // 第三项（提交延迟）没有接缝：`BardPolicyOptions` 不提供 decision lead，`WorldFramePump` 的
+        // 100ms 步长是生产时序的一部分——`TrainingPerturbation` 照算它，但这里不应用，也不假装应用。
+        if (perturbation is { } applied)
+        {
+            // DoT 相位：世界唯一的全局 3 秒节拍（B6 的同一处接缝，名字已中性化为 `SetDotTickPhase`）。
+            _world.SetDotTickPhase(applied.DotTickPhaseMs);
+            // GCD 余量：同一条 `SetGcdDurationMs` 接缝；不扰动时世界仍是 2500ms 基准。
+            _world.SetGcdDurationMs(applied.GcdDurationMs);
+            // 队友支援窗起点：只挪"队友给玩家"的那一段，队友自己的爆发窗（BurstStartMs）不动。
+            if (applied.PartySupportStartMs != 0)
+                _world.DeclareParty(applied.ApplyPartyWindow(SimulatedPartySpec.Default));
+            // 目标寿命：只改带 `despawnMs` 的目标；当前 shipped 场景都没有这类目标，返回同一个实例。
+            schedule = applied.ApplyTargetLifetime(schedule);
+        }
         // 运气脚本：在开跑之前、世界时间还没动的时候声明（脚本是声明，不是历史）。
         // **场景优先**：训练场景可以给自己钉一份运气（同一代里每个候选共享同一份，P0.3）；
         // `--proc-script` 是全局覆盖，服务 `eval` / `fflogs-benchmark`（它们的场景不自带脚本）。

@@ -119,8 +119,12 @@ public sealed partial class SimulatedCombatWorld
         return index >= 0 ? _itemRecasts[index].ElapsedMs : null;
     }
 
-    /// <summary>B6 诊断：把 DoT 全局相位设到日志首跳的相位；只允许在推演前调用，默认 0 不变。</summary>
-    public void SetDotTickPhaseForDiagnostics(long phaseMs)
+    /// <summary>
+    /// 把 DoT 全局相位设到指定毫秒；只允许在推演前调用，默认 0 不变（世界仍按 3 秒节拍归一化）。
+    /// 两个消费者：B6 保真度把相位对齐到日志首跳；C5 训练扰动在训练侧给固定种子偏移。
+    /// 评估路径不调用它（不传扰动时相位保持默认），所以两边的口径不混。
+    /// </summary>
+    public void SetDotTickPhase(long phaseMs)
     {
         var normalized = phaseMs % DotTickIntervalMs;
         if (normalized < 0)
