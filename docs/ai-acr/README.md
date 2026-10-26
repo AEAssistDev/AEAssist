@@ -16,6 +16,7 @@
 | 看彻底改造之后的形状（含训练器工程） | [target-architecture.md](target-architecture.md) |
 | 决定「这条规则要不要改成效用值、能不能学」 | [utility-model.md](utility-model.md) |
 | 跑长任务、想让它更快 | [performance.md](performance.md) |
+| 想省掉 MC/ceiling 的前缀重放 | [prefix-replay.md](prefix-replay.md) |
 | 改一帧决策、加一条判据 | [decision-path.md](decision-path.md) |
 | 查伤害 / DoT / 歌 / 开窗为什么这样算 | [valuation.md](valuation.md) |
 | 调参数、跑训练、判「是不是杠杆」 | [tuning.md](tuning.md) |
@@ -42,6 +43,7 @@
 | [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
 | [performance.md](performance.md) | 墙钟账、已并行的位置、Debug/Release 差、GPU 为什么不做 | 时间花在哪、怎么让它更快 |
+| [prefix-replay.md](prefix-replay.md) | 前缀重放的现状、为什么不能只快照世界、两条可行路线 | MC/ceiling 的重放怎么省 |
 | [readings.md](readings.md) | 当前基线读数（一组） | 现在的分数是多少 |
 | [negative-results.md](negative-results.md) | 已排除方向 ADR | 哪些方向试过、为什么不再试 |
 | [open-gaps.md](open-gaps.md) | 未关闭缺口登记（审计产物） | 还欠什么、证据在哪、关掉要做什么 |

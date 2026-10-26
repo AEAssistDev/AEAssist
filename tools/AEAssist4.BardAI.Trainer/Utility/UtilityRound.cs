@@ -501,6 +501,13 @@ internal static class UtilityRound
                     ["transitions"] = transitions,
                     ["decisionPoints"] = exploration.DecisionPoints,
                     ["totalSimulatedMs"] = exploration.TotalSimulatedMs,
+                    // 采样参数进产物：两份 `fit.json` 只有这里完全相同才可比（读数不是由墙钟或线程顺序决定的）。
+                    ["stride"] = options.Stride,
+                    ["maxStates"] = options.MaxStates,
+                    ["maxMonteCarloStates"] = options.MaxMonteCarloStates,
+                    ["iterations"] = options.Iterations,
+                    ["lambda"] = options.Lambda,
+                    ["holdoutEvery"] = options.HoldoutEvery,
                 },
             };
         }
@@ -526,6 +533,12 @@ internal static class UtilityRound
                 ["transitions"] = transitions,
                 ["decisionPoints"] = exploration.DecisionPoints,
                 ["totalSimulatedMs"] = exploration.TotalSimulatedMs,
+                ["stride"] = options.Stride,
+                ["maxStates"] = options.MaxStates,
+                ["maxMonteCarloStates"] = options.MaxMonteCarloStates,
+                ["iterations"] = options.Iterations,
+                ["lambda"] = options.Lambda,
+                ["holdoutEvery"] = options.HoldoutEvery,
             },
         };
     }

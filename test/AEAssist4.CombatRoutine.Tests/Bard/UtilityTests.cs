@@ -307,6 +307,55 @@ public class UtilityTests
         Assert.Equal(0, plain.ControlViolations);
     }
 
+    // ---------------------------------------------------------------- 采样确定性
+
+    // D4 的**采样器**必须逐位可复现：`eval utility` 的读数只允许由参数决定，不允许由线程调度决定。
+    // 这条钉住 `UtilitySampler.Explore` 的两跑一致（状态顺序、44 维特征、V_0 目标、转移奖励、MC 的 Q 行），
+    // 并且用 `workers=4` 真的走 `Parallel.For`——串行跑一致不能证明并行一致。
+    // 2026-10-26 的对照实验（见 `readings.md` 的「D4 可复现性复核」）：同一命令三种配置两跑逐位相同。
+    [Fact]
+    public void TheUtilitySamplerIsBitIdenticalAcrossRuns()
+    {
+        TrainingWorld.Configure(allowResearch: true);
+        EnsureSchedules();
+        CeilingFight[] fights = [new("free", ShortFree, EpisodeScenarios.Weight(ShortFree))];
+
+        var first = UtilitySampler.Explore(fights, ShortEpisode, Prior, stride: 8, fightLimit: 4, mcLimit: 2, workers: 4);
+        var second = UtilitySampler.Explore(fights, ShortEpisode, Prior, stride: 8, fightLimit: 4, mcLimit: 2, workers: 4);
+
+        Assert.NotEmpty(first.States);
+        Assert.Equal(first.States.Count, second.States.Count);
+        for (var index = 0; index < first.States.Count; index++)
+        {
+            var left = first.States[index];
+            var right = second.States[index];
+            Assert.Equal(left.Scenario, right.Scenario);
+            Assert.Equal(left.AtMs, right.AtMs);
+            Assert.Equal(BitConverter.DoubleToInt64Bits(left.V0Target), BitConverter.DoubleToInt64Bits(right.V0Target));
+            Assert.Equal(left.Features, right.Features);
+            Assert.Equal(left.Actions.Count, right.Actions.Count);
+            for (var action = 0; action < left.Actions.Count; action++)
+            {
+                Assert.Equal(left.Actions[action].Action, right.Actions[action].Action);
+                Assert.Equal(left.Actions[action].Done, right.Actions[action].Done);
+                Assert.Equal(BitConverter.DoubleToInt64Bits(left.Actions[action].Reward),
+                    BitConverter.DoubleToInt64Bits(right.Actions[action].Reward));
+                Assert.Equal(left.Actions[action].NextFeatures, right.Actions[action].NextFeatures);
+            }
+        }
+
+        Assert.Equal(first.MonteCarlo.Count, second.MonteCarlo.Count);
+        for (var index = 0; index < first.MonteCarlo.Count; index++)
+        {
+            var left = first.MonteCarlo[index];
+            var right = second.MonteCarlo[index];
+            Assert.Equal(left.Scenario, right.Scenario);
+            Assert.Equal(left.AtMs, right.AtMs);
+            Assert.Equal(left.Action, right.Action);
+            Assert.Equal(BitConverter.DoubleToInt64Bits(left.Q), BitConverter.DoubleToInt64Bits(right.Q));
+        }
+    }
+
     // ---------------------------------------------------------------- CLI
 
     [Fact]

@@ -670,18 +670,34 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval utility --g
 | A（原始报告 / `artifacts/tmp/d4/utility-round-final.log`） | −5.258 % | −9.324 % | **−6.912 %** | 55.8 / 34.3 % |
 | B（当前 `artifacts/utility/`，`utilityHash` 0704244f…） | −4.443 % | −5.863 % | **−5.021 %** | 76.9 / 63.3 % |
 
-**两跑都不过门，但数值不能逐位复现**：`eval utility` 的确定性在并行采样/MC 累加上没有被钉住
-（`--utility-model=state` 复现的是运行 B 的 artifact，不是报告 A 的 prose）。这一节的读数按「一次运行」引用，
+**两跑的数值不同，但 2026-10-26 的复核没有复现出不确定性**：见下一小节。这一节的读数仍按「一次运行」引用，
 **不要拿单个数当可复现基线**；A 的配对 seed 0:8 为 mean −953.3、ci95 [−1 115.6, −786.4]，B 的对应值见其
 `fit.json`。判据在任一运行下都是 **① FAIL、② FAIL、③ FAIL**（B 的 DoT 76.9 % 也 < 95 %）。
+
+**可复现性复核（2026-10-26）**：同一台机器、同一份 Release 二进制，四种配置各跑 2–3 次，
+`utilityHash` 与逐场读数**全部逐位相同**：
+
+| 配置 | 重复 | `utilityHash` | 合并增益 |
+|---|---|---|---|
+| 40 状态 / stride 8 / MC 20 / 1 轮，workers 1 与 20 | 2 + 2 | `41c027cc…` | −11.283 % |
+| 40 状态 / stride 8 / MC 20 / 10 轮 | 3 | `c04e703e…` | −11.283 % |
+| **缩减轮默认（240/4/240/10）** | 2 | `1ec3cb1b…` | −11.346 % |
+| 40 状态 / stride 1 / MC **500** / 2 轮 | 2 | `657bf8bc…` | −11.642 % |
+
+（这里的合并增益与上表不同是**缩样**造成的：状态数与 stride 都不同，不是同一次实验的两次运行。）
+满轮（500 状态、stride 1、MC 500、27 min/次）没有重跑两次，所以 A/B 的**差异原因仍未定**；
+但「并行采样/MC 累加不确定」这个归因**站不住**：并行度（workers 1 vs 20）、MC 规模（20 vs 500）、
+FVI 轮数（1 vs 10）都测过，全部逐位一致。此后 `fit.json` 的 `dataset` 块会写出 `stride` /
+`maxStates` / `maxMonteCarloStates` / `iterations` / `lambda` / `holdoutEvery`——两份 fit 只有这一块
+完全相同才可比；`UtilityTests.TheUtilitySamplerIsBitIdenticalAcrossRuns` 把采样器的两跑一致钉进测试。
+`utilityHash` 与完整系数表在 `artifacts/utility/fit.json` / `fit.md`（**可重跑**；A/B 两个历史数按一次运行引用）。
 
 **为什么失败（机制，不是噪声）**：V 的**水平**被时间特征吃掉（elapsed +153 996、fightRemaining +126 534），
 分区投影后 **DoT 剩余系数仍为负**（caustic −2 170、storm −729），叶子因此惩罚补 DoT → DoT 覆盖崩
 → 伤害掉。根因是「拟合 V 的水平 + 资源项与时间强共线」的目标形式；满轮约 3× 状态（外推 ≈1.38 h），
 同形式不会翻盘。按计划 D4 中止：**保留 D0 一步续跑做离线测量，热路径维持现行搜索**；价值层
 `--utility` 保持 opt-in，默认 null、selection 逐字节不变（29 058.59，两跑 stdout SHA-256 相同）。
-`utilityHash` 与完整系数表在 `artifacts/utility/fit.json` / `fit.md`（**可重跑，但不承诺逐字节**）。
-
+`utilityHash` 与完整系数表在 `artifacts/utility/fit.json` / `fit.md`（**可重跑**；同一份 `dataset` 参数下逐位可复现，见上表）。
 # D6 结构参数（2026-10-26 本机；冻结现值）
 
 ```powershell
