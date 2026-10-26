@@ -18,6 +18,8 @@ internal static class EpisodePolicyOptions
         Weights = weights,
         BeamDepth = episode.BeamDepth,
         BeamWidth = episode.BeamWidth,
+        OgcdPerSlot = episode.OgcdPerSlot,
+        GcdBranches = episode.GcdBranches,
         WindowPlan = episode.WindowPlan,
         SongPlan = episode.SongPlan,
         ForceWindowMs = episode.ForceWindowMs,

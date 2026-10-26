@@ -13,7 +13,9 @@ public readonly record struct BardSearchSettings(
     long WindowStartRelativeMs,
     bool SongOnBurst,
     long SongWindowStartRelativeMs,
-    long IronJawsSafetyMs)
+    long IronJawsSafetyMs,
+    int OgcdPerSlot = BardSequenceSearch.OgcdPerSlot,
+    int GcdBranches = BardSequenceSearch.GcdBranches)
 {
     /// <summary>拆分前 `Decide` 的默认值组合（8 槽 / 束宽 8 / 不做开窗门 / 不重唱 / 2 秒安全冗余）。</summary>
     public static BardSearchSettings Default => new(
@@ -22,7 +24,9 @@ public readonly record struct BardSearchSettings(
         BardSequenceSearch.NoWindowGate,
         SongOnBurst: false,
         BardSequenceSearch.NoWindowGate,
-        BardSequenceSearch.DefaultIronJawsSafetyMs);
+        BardSequenceSearch.DefaultIronJawsSafetyMs,
+        BardSequenceSearch.OgcdPerSlot,
+        BardSequenceSearch.GcdBranches);
 }
 
 /// <summary>

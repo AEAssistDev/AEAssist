@@ -25,7 +25,7 @@
 - `BardResolver.ResolveGcd` / `ResolveOgcd`（`BardPolicy` 同名一行转发）：`Refresh` 每帧一次；两条 lane 读同一份 `BardState` 与同一个 `BardSequenceDecision`；`_refreshedAtMs`、`_searchAtMs` 两道门在 `BardDecisionLoop`，每帧一次搜索。
 - 排序只读 `BardDamageModel.ObjectiveDamage`（纯伤害 + 团辅 θ）；唯一可训输入是 `BardPolicy.Tuning`（10 维），不读旧 388 维权重；阈值 `score > 0`。`BardDiagnostics` 只留 oGCD 提交测量的接缝（旧的 `CurrentIntent` 派生标签已在 X2 删除）。
 - 第一槽叠 `view.Ready` + `BardControl` 禁用判据，后续槽用 `BardRollout.CanUse`：玩家控制、DoT 黑名单、复活保护绕不过去。
-- 宿主每帧至多一次动作提交；每槽至多 2 发 oGCD（`OgcdPerSlot=2`）。oGCD 是集合分支：`CollectOgcdOptions` 生成 0–2 发，只有第一槽多分支（`OgcdOptionSlots=1`）；第二发由下一帧提交。
+- 宿主每帧至多一次动作提交；每槽至多 2 发 oGCD（`OgcdPerSlot`，默认 2；训练器 `--ogcd-per-slot=` 只做 D6 结构扫描）。oGCD 是集合分支：`CollectOgcdOptions` 生成 0–2 发，只有第一槽多分支（`OgcdOptionSlots=1`）；第二发由下一帧提交。
 - `BardTimeline` = 窗（`Untargetable` / `Invulnerable` / `ActionLocked`）+ `FightEndMs`；由 `ICombatTimeline` 快照经 `BardTimelineAdapter` 构造，缺省 `Empty`；时刻优先 `BardState.TimelineElapsedMs`。
 - 目标：当前 + 最多两个 `focus` 的 `BardTarget`，每目标两条 DoT；寿命由 `TargetLifeEstimator` 估，DoT 定价按 `min(15, floor(寿命/3s))` 剪；两个焦点各跑一次搜索，次焦点只取 DoT 首格且须高于当前目标首格；选中目标写 `BardSequenceDecision.Target`，执行用显式 ObjectId。
 - 死亡/复活：`BardRecoveryController` 识别 `IsDead` 边沿，按死前 `BardBurstPhase` 记 `BardDeathSnapshot`，死亡清空计划与搜索缓存；`BurstJustOpened` 压到下一周期，复活 10 秒内不重上已有 DoT，歌重起、资源从 0 重建。
@@ -52,9 +52,9 @@
 ## 关键文件
 
 - `Ai/Runtime/BardPolicy.cs` — 装配与转发：构造组件与读数，`ResolveGcd` / `ResolveOgcd` 转给 `BardResolver`。
-- `Ai/Runtime/BardPolicyOptions.cs` — 策略装配的唯一入口（`BardPolicy.Create` 收的纯值，初值即出厂行为）。
+- `Ai/Runtime/BardPolicyOptions.cs` — 策略装配的唯一入口（`BardPolicy.Create` 收的纯值，初值即出厂行为）：束深 / 束宽 / `OgcdPerSlot` / `GcdBranches` 四个结构整数（D6，默认 8/8/2/6）+ 开窗 / 歌轴 / 安全冗余 / D3 价格 / D4 价值。
 - `Ai/Runtime/BardDecisionLoop.cs` — 搜索 / 选招 / 开窗；每帧一次的刷新与搜索缓存。
-- `Ai/Search/BardSequenceSearch.cs` — 束搜索核心：`Decide(in BardSearchRequest)`、`Expand`、`CollectGcdCandidates`；叶子 `Damage + TerminalStock`（`Prices` 非 null 时再加 D3 的 `Σ price·x − gcdOpportunity × 已用 GCD 槽`；`Utility` 非 null 时换成 `Damage + V(s)`）。
+- `Ai/Search/BardSequenceSearch.cs` — 束搜索核心：`Decide(in BardSearchRequest)`、`Expand`、`CollectGcdCandidates`；四个结构整数从 `BardSearchSettings` 进（束深 / 束宽 / `OgcdPerSlot` / `GcdBranches`，默认 = 出厂常量；诊断面 `LastOgcdPerSlot` / `LastGcdBranches`）；叶子 `Damage + TerminalStock`（`Prices` 非 null 时再加 D3 的 `Σ price·x − gcdOpportunity × 已用 GCD 槽`；`Utility` 非 null 时换成 `Damage + V(s)`）。
 - `Ai/Valuation/BardSequenceValuation.cs` — 定价与候选资格（纯函数）：单发/团辅定价、`TerminalStock`、`LeafScore`。
 - `Ai/Valuation/BardPrices.cs` — D3 影子价格（`brd-prices-v1` 五系数）与叶子增量 `LeafAdjustment`；经 `BardPolicyOptions.Prices` opt-in，默认 `null` = 没有价格层。
 - `Ai/Valuation/BardUtility.cs` / `BardUtilityFeatures.cs` — D4 续期价值 `V(s)`（`brd-utility-v1`，44 个特征 + `utilityHash` 的事实哈希）与特征面；经 `BardPolicyOptions.Utility` opt-in，默认 `null` = 没有价值层（叶子逐位不变）。

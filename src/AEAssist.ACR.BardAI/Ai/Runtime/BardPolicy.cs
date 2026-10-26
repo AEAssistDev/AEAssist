@@ -111,6 +111,8 @@ public sealed class BardPolicy
             {
                 BeamDepth = options.BeamDepth,
                 BeamWidth = options.BeamWidth,
+                OgcdPerSlot = options.OgcdPerSlot,
+                GcdBranches = options.GcdBranches,
                 WindowPlan = options.WindowPlan,
                 SongPlan = options.SongPlan,
                 IronJawsSafetyMs = options.IronJawsSafetyMs,
@@ -156,6 +158,25 @@ public sealed class BardPolicy
     {
         get => _decision.BeamWidth;
         set => _decision.BeamWidth = value;
+    }
+
+    /// <summary>
+    /// 每个 GCD 槽的 oGCD 预算（默认 <see cref="BardSequenceSearch.OgcdPerSlot"/> = 2）；
+    /// 训练器 `<c>--ogcd-per-slot=</c>` 的装配面。执行层只有两个位置，所以 &gt; 2 的取值在搜索里等价于 2。
+    /// </summary>
+    public int OgcdPerSlot
+    {
+        get => _decision.OgcdPerSlot;
+        set => _decision.OgcdPerSlot = value;
+    }
+
+    /// <summary>
+    /// GCD 分支上限（默认 <see cref="BardSequenceSearch.GcdBranches"/> = 6）；训练器 `<c>--gcd-branches=</c>`。
+    /// </summary>
+    public int GcdBranches
+    {
+        get => _decision.GcdBranches;
+        set => _decision.GcdBranches = value;
     }
 
     /// <summary>

@@ -40,23 +40,25 @@ internal static class BardOgcdOptions
     {
         if (capacity <= 0 || destination.IsEmpty)
             return 0;
-        if (capacity > BardSequenceSearch.OgcdPerSlot)
-            capacity = BardSequenceSearch.OgcdPerSlot;
+        // 上限是"一个集合最多几发"的缓冲容量（不是收益参数）：训练器可把每槽预算降到 1，
+        // 往上则以 `MaxOgcdOptions` 兜住手滑传入的大值。
+        if (capacity > BardSequenceSearch.MaxOgcdOptions)
+            capacity = BardSequenceSearch.MaxOgcdOptions;
 
         // ① 结构动作：旧资格 + 旧档位，最多 min(容量, 2) 发。
-        Span<BardAction> structural = stackalloc BardAction[BardSequenceSearch.OgcdPerSlot];
+        Span<BardAction> structural = stackalloc BardAction[BardSequenceSearch.MaxOgcdOptions];
         var structuralCount = CollectStructuralOgcds(
             in roll, in frame, control, in tuning, windowStartRelativeMs, songOnBurst,
             songWindowStartRelativeMs, capacity, structural, out var structuralSongPlan);
 
         // 结构动作打进一份 rollout：纯伤害的边际就在"结构动作已经打出去"的那份状态上量。
         var baseRoll = roll.Clone();
-        Span<BardAction> applied = stackalloc BardAction[BardSequenceSearch.OgcdPerSlot];
+        Span<BardAction> applied = stackalloc BardAction[BardSequenceSearch.MaxOgcdOptions];
         var appliedStructural = ApplyOgcdPicks(ref baseRoll, in frame, in tuning, structural, structuralCount, applied);
         var songPlanFirst = appliedStructural > 0 && structuralSongPlan;
 
         // ② 纯伤害短名单：按叶分边际排序，取容量允许的前两发。
-        Span<BardAction> damage = stackalloc BardAction[BardSequenceSearch.OgcdPerSlot];
+        Span<BardAction> damage = stackalloc BardAction[BardSequenceSearch.MaxOgcdOptions];
         var damageCount = capacity > appliedStructural
             ? CollectDamageOgcdShortlist(in baseRoll, in frame, control, in tuning, in leaf, capacity - appliedStructural, damage)
             : 0;
@@ -297,7 +299,7 @@ internal static class BardOgcdOptions
         Span<BardSequenceSearch.OgcdOption> options,
         int count)
     {
-        Span<BardAction> applied = stackalloc BardAction[BardSequenceSearch.OgcdPerSlot];
+        Span<BardAction> applied = stackalloc BardAction[BardSequenceSearch.MaxOgcdOptions];
         var bestIndex = 0;
         var bestScore = double.NegativeInfinity;
         for (var index = 0; index < count; index++)
@@ -341,11 +343,11 @@ internal static class BardOgcdOptions
         in BardSequenceSearch.OgcdOption option,
         Span<BardAction> applied)
     {
-        Span<BardAction> picks = stackalloc BardAction[BardSequenceSearch.OgcdPerSlot];
+        Span<BardAction> picks = stackalloc BardAction[BardSequenceSearch.MaxOgcdOptions];
         var count = 0;
         if (option.First is { } first)
             picks[count++] = first;
-        if (option.Second is { } second && count < BardSequenceSearch.OgcdPerSlot)
+        if (option.Second is { } second && count < picks.Length)
             picks[count++] = second;
         return ApplyOgcdPicks(ref roll, in frame, in tuning, picks, count, applied);
     }

@@ -11,6 +11,12 @@ internal readonly record struct BardDecisionConfig
 
     public int BeamWidth { get; init; }
 
+    /// <summary>每个 GCD 槽的 oGCD 预算（D6 结构参数；0 = 未设，构造时按出厂 2 补）。</summary>
+    public int OgcdPerSlot { get; init; }
+
+    /// <summary>GCD 分支上限（D6 结构参数；0 = 未设，构造时按出厂 6 补）。</summary>
+    public int GcdBranches { get; init; }
+
     /// <summary>开窗时机：`Auto` 由 <see cref="BardWindowPlanner"/> 算窗口起点，`Off` = 到期就交。</summary>
     public BardWindowPlan WindowPlan { get; init; }
 
@@ -97,6 +103,11 @@ internal sealed class BardDecisionLoop
         // `default(BardTuning)` 是零值（θ = 0、倍率比 = 0），不是先验；零值一律按先验处理。
         if (config.Tuning == default)
             config = config with { Tuning = BardTuning.Prior };
+        // D6：两个结构整数 0 表示"没设"（`BardPolicy` 总会填；直接构造配置的测试/诊断不填时按出厂值）。
+        if (config.OgcdPerSlot == 0)
+            config = config with { OgcdPerSlot = BardSequenceSearch.OgcdPerSlot };
+        if (config.GcdBranches == 0)
+            config = config with { GcdBranches = BardSequenceSearch.GcdBranches };
         _observation = observation;
         _control = control;
         _memory = memory;
@@ -123,6 +134,20 @@ internal sealed class BardDecisionLoop
     {
         get => _config.BeamWidth;
         set => _config = _config with { BeamWidth = value };
+    }
+
+    /// <summary>每个 GCD 槽的 oGCD 预算（D6 结构参数；默认 = 出厂 2）。</summary>
+    public int OgcdPerSlot
+    {
+        get => _config.OgcdPerSlot;
+        set => _config = _config with { OgcdPerSlot = value };
+    }
+
+    /// <summary>GCD 分支上限（D6 结构参数；默认 = 出厂 6）。</summary>
+    public int GcdBranches
+    {
+        get => _config.GcdBranches;
+        set => _config = _config with { GcdBranches = value };
     }
 
     public BardWindowPlan WindowPlan
@@ -372,7 +397,7 @@ internal sealed class BardDecisionLoop
 
         return new BardSearchSettings(
             BeamDepth, BeamWidth, windowStartRelative, songOnBurst, songWindowStartRelative,
-            IronJawsSafetyMs);
+            IronJawsSafetyMs, OgcdPerSlot, GcdBranches);
     }
 
 

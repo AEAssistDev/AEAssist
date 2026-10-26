@@ -704,6 +704,25 @@ ci95 **[−1 115.6, −786.4]**。判据 **① FAIL**（−6.912 % < +0.4968 %�
 `--utility` 保持 opt-in，默认 null、selection 逐字节不变（29 058.59，两跑 stdout SHA-256 相同）。
 `utilityHash` 与完整系数表在 `artifacts/utility/fit.json` / `fit.md`（本地可重跑；同一组参数应逐字节复现）。
 
+# D6 结构参数（2026-10-26 本机；冻结现值）
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval structure --generated-on=2026-10-26
+```
+
+四个整数（束深 / 束宽 / 每槽 oGCD 分支 / 候选结构动作）坐标搜索 ×2 轮，网格 depth 4/6/8/10/12、
+width 4/8/12/16、ogcdPerSlot 1/2/3、gcdBranches 4/6/8；训练族 11 场 × 配对 seed，共 349 s。
+
+| 坐标 | 最好候选 | 训练增益 | 配对 ci95 | 墙钟 | 裁决 |
+|---|---|---:|---|---:|---|
+| depth | 4 | **+0.037 %** | [−421.6..412.0] | 4.9 s | noise-line |
+| width | 16 | −0.107 % | — | **22.7 s** | 超 20 s 门 + noise-line |
+| ogcdPerSlot | 1/3 | ≈0 % | — | 9–11 s | noise-line |
+| gcdBranches | 4/8 | 0.000 % | [−18.3..17.8] / 0 | 11 s | noise-line |
+
+**判定：全部落在 0.3 % 噪声线内 → 冻结现值 8/8/2/6，写「不再搜」**（计划 D6 中止条款）。
+默认路径逐字节不变（selection 29 058.59）；`eval structure` 只报告门、不决定退出码。
+
 # E1 版本升级演练（2026-10-26 本机，7.5→7.6 假补丁）
 
 ```powershell

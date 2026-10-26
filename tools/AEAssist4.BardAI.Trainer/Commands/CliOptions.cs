@@ -100,6 +100,9 @@ internal sealed class CliOptions
     /// <summary>`eval ceiling --workers=N`：并行跑候选续跑的 worker 数（默认 min(8, 逻辑核数)）。</summary>
     public int CeilingWorkers { get; private set; } = Math.Min(8, Environment.ProcessorCount);
 
+    /// <summary>`--workers` 是否被显式给过：`eval structure` 没给时按满核跑（配对样本之间互相独立）。</summary>
+    public bool WorkersSpecified { get; private set; }
+
     /// <summary>`eval decisions --verify`：同一条 parse 重放两次，比对 JSONL 全文与 10 帧抽样（D1 的门）。</summary>
     public bool VerifyDecisions { get; private set; }
 
@@ -373,7 +376,10 @@ internal sealed class CliOptions
                 case "fights": options.CeilingFights = ParseFightList(key, value); break;
                 case "decisions": options.DecisionLimit = CliOptionParsing.ParseInt(key, value); break;
                 case "subsample": options.CeilingSubsample = CliOptionParsing.ParseDouble(key, value); break;
-                case "workers": options.CeilingWorkers = CliOptionParsing.ParseInt(key, value); break;
+                case "workers":
+                    options.CeilingWorkers = CliOptionParsing.ParseInt(key, value);
+                    options.WorkersSpecified = true;
+                    break;
                 // eval decisions：两跑逐字节校验 + D2 的后悔评估上限。
                 case "verify": options.VerifyDecisions = true; break;
                 case "regret": options.RegretLimit = CliOptionParsing.ParseInt(key, value); break;
@@ -448,6 +454,14 @@ internal sealed class CliOptions
                 case "beam-depth":
                     // P4b：束搜索的深度（GCD 槽数）。只在 --lookahead=beam 下有效。
                     options.Episode = options.Episode with { BeamDepth = CliOptionParsing.ParseInt(key, value) };
+                    break;
+                case "ogcd-per-slot":
+                    // D6：每槽 oGCD 预算（出厂 2）。只改搜索展开面，不给时逐位不变。
+                    options.Episode = options.Episode with { OgcdPerSlot = CliOptionParsing.ParseInt(key, value) };
+                    break;
+                case "gcd-branches":
+                    // D6：GCD 分支上限（出厂 6）。结构动作永远并进候选，不占这个额度。
+                    options.Episode = options.Episode with { GcdBranches = CliOptionParsing.ParseInt(key, value) };
                     break;
                 case "force-window-ms":
                     // 诊断（P2b-fix3）：把某一轮爆发窗钉死在指定绝对时刻。要 --allow-research。
@@ -548,6 +562,12 @@ internal sealed class CliOptions
             throw new ArgumentException("--utility-lambda must be finite and >= 0 (0 = ordinary least squares).");
         if (options.UtilityHoldoutEvery < 2)
             throw new ArgumentException("--utility-holdout-every must be at least 2.");
+        // D6 的两个结构整数：oGCD 预算超过一个集合的缓冲容量只是越界，GCD 分支超过动作总数只是空转。
+        if (options.Episode.OgcdPerSlot is < 1 or > BardSequenceSearch.MaxOgcdOptions)
+            throw new ArgumentException(
+                $"--ogcd-per-slot must be in [1, {BardSequenceSearch.MaxOgcdOptions}].");
+        if (options.Episode.GcdBranches is < 1 || options.Episode.GcdBranches > BardActions.Count)
+            throw new ArgumentException($"--gcd-branches must be in [1, {BardActions.Count}].");
 
         // D4：价值层与 D3 的价格层互斥（叶子里只允许一个终端项；同给会让"哪一层生效"读不出来）。
         if (options.UtilityPath is not null && options.PricesPath is not null)

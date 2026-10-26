@@ -23,7 +23,7 @@ internal static class Program
     // `eval` 认识的全部子命令；不在里面的裸参数必须退出 2（不能悄悄退化成 plain eval）。
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "kpi", "decisions", "prices", "utility", "ceiling", "kpi-reference", "kpi-thresholds",
+        "kpi", "decisions", "prices", "utility", "ceiling", "structure", "kpi-reference", "kpi-thresholds",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -215,6 +215,13 @@ internal static class Program
                 return UtilityCommand.Run(options);
             }
 
+            // `eval structure`（D6）：四个结构整数的坐标搜索；写 brd-structure-v1 报告。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("structure", StringComparison.OrdinalIgnoreCase))
+            {
+                return StructureCommand.Run(options);
+            }
+
             // `eval prices`（D3）：配对扰动 + NNLS，写 prices.json / fit 报告 / Prices.g.cs。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("prices", StringComparison.OrdinalIgnoreCase))
@@ -299,6 +306,7 @@ internal static class Program
                        [--free-only] [--opener=none|prepull|3g100|…] [--schedule=free|demo|immune]
                        [--death-family] [--ruler=off|from:to] [--sigma-scale=off|auto|path]
                        [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
+                       [--ogcd-per-slot=N] [--gcd-branches=N]
                        [--out=artifacts/bard-ai/genome.json] [--export=path]
                        --perturb=<seed> (C5): training-only world perturbation with a fixed seed. Each
                        (seed, scene) derives four applied offsets from a SplitMix64 stream (no System.Random,
@@ -329,7 +337,7 @@ internal static class Program
                        [--suite=train|heldout|selection|reference|death] [--against=path] [--prices=path]
                        [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
                        [--lookahead=beam]
-                       [--beam-depth=N] [--beam-width=N]
+                       [--beam-depth=N] [--beam-width=N] [--ogcd-per-slot=N] [--gcd-branches=N]
                         --fail-below=<score>：可选门（opt-in），报完分数之后再判（eval 判 average objective，
                         --suite 判 aggregate objective）；分数严格小于它 -> 退出码 1（相等通过），并在退出前
                         打一行原因；不给这个开关时 eval 仍恒返回 0。
@@ -433,6 +441,26 @@ internal static class Program
                        stride 4, mc-states 12, ruler 0:8): a full round sets max-states 0 / stride 1 /
                        mc-states ~400 / ruler 0:40 and takes hours. --generated-on is required and never
                        read from the clock; utility.json has no wall clock (same inputs -> same bytes).
+              eval structure --generated-on=YYYY-MM-DD [--seeds=0:1] [--workers=N]
+                       [--out=artifacts/reports/structure] [--weights=path]
+                       [--beam-depth=N] [--beam-width=N] [--ogcd-per-slot=N] [--gcd-branches=N]
+                       D6 structure-parameter search (brd-structure-v1): the four integers of the beam
+                       search (depth, beam width, oGCD budget per slot, GCD branches) are searched by
+                       coordinate descent, two rounds, one coordinate at a time. Each candidate is
+                       evaluated on the Training family (11 scenes x --seeds paired generation seeds;
+                       default 0:1 = one generation, the largest sample that still fits the 20s/config
+                       wall-clock budget on a 20-core box; --seeds=0:3 triples it and the heavy configs
+                       then fail the wall-clock gate)
+                       against the incumbent and gets a paired 95% bootstrap lower bound; the winner of
+                       a coordinate is promoted only when the training relative gain exceeds the 0.3%
+                       noise line, the paired lower bound is > 0, the per-config wall clock is <= 20s and
+                       neither Selection nor HeldOut (mix5..8) degrades by more than 0.5%. Starting values
+                       are the current --beam-depth/--beam-width/--ogcd-per-slot/--gcd-branches (default
+                       8/8/2/6), so a run with no new flags searches around today's values. When two
+                       rounds all land inside the noise line the report freezes the current values and
+                       writes "不再搜". Writes structure.json + structure.md under --out; gates are
+                       reported, not an exit code. --generated-on is required and never read from the
+                       clock; wallClockMs is the only field that is not byte-reproducible.
               eval decisions --sets=reference,reference-101,reference-102 --generated-on=YYYY-MM-DD
                        [--in=artifacts/fflogs] [--out=artifacts/reports/decisions] [--limit=N]
                        [--step-ms=100] [--workers=N] [--weights=path] [--verify] [--regret=N]

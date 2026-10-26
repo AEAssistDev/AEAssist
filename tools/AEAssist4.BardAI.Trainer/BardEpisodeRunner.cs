@@ -60,7 +60,11 @@ public readonly record struct EpisodeOptions(
     bool CollectKpi = false,
     // C5：训练期扰动种子（`train --perturb=<seed>`）。null = 关，**评估路径恒为 null**。
     // 非 null 时 `Run` 用 `TrainingPerturbation.For(seed, 场景)` 落地偏移；eval/run/trace 的 CLI 直接拒绝它。
-    int? PerturbSeed = null)
+    int? PerturbSeed = null,
+    // D6：束搜索的两个结构整数（--ogcd-per-slot= / --gcd-branches=）。默认值就是包内常量
+    // （2 / 6），不给这两个开关时读数逐位不变。它们只改搜索的展开面，不改任何世界/阈值。
+    int OgcdPerSlot = BardSequenceSearch.OgcdPerSlot,
+    int GcdBranches = BardSequenceSearch.GcdBranches)
 {
     /// <summary>
     /// D3 的影子价格（`--prices=<path>`，opt-in，默认 null）。null = 策略的叶子不加价格项，

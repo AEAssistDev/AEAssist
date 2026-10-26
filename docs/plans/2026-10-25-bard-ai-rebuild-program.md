@@ -15,7 +15,8 @@
 | D1 / D2 | 完成 | 11 720 决策点、一致率 42.06 %、后悔 top：caustic-bite / apex-arrow |
 | D3 | **负结果** | 价格层接进叶子 −0.73 % / 留出 −1.98 % → 不接默认路径，保留 `--prices` opt-in |
 | D4 | **负结果** | 缩减轮诱导策略合并 **−6.91 %**、DoT 34–56 % → 不 ship，`--utility` opt-in；热路径不变 |
-| D5–D8 | 未做 | D5 依赖 D4 过门；D6/D8 可在现行策略上单独跑 |
+| D5 / D7 / D8 | 未做 | D5 依赖 D4 过门；D7/D8 依赖一个被接受的 D4 候选 |
+| D6 | 完成，冻结现值 | 四个结构整数可注入；坐标搜索 × 2 轮全部落在 0.3 % 噪声线内 ⇒ **不再搜**，热路径仍 8/8/2/6 |
 | E1 | 执行一次（非跑通） | 9.6 min；步骤 10 `gate` 缺、步骤 7 no-op、步骤 9 已由 D4 补 |
 | E2 | 未做 | 文档对齐进行中；**归档要等程序真正完成** |
 | X0 / X1 / X2 | 完成 | 删 436 行 plan 层、388 维解码、8 762 行旧实验层；基线逐字节不变 |
@@ -522,6 +523,12 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## D6 结构参数
 
+> 状态（2026-10-26）：**已执行，冻结现值**。`eval structure` 在 12 个配置上做坐标搜索 ×2 轮
+> （depth 8/8/2/6 为起点），**全部候选落在 0.3 % 噪声线内**（最好的是 depth=4 的 **+0.037 %**；
+> 配对下界全部 ≤ 0；width=16 的墙钟 22.7 s 超 20 s 门）→ `stopReason=frozen-noise`，**不再搜**。
+> 四个整数保持不变；默认路径逐字节 29 058.59。读数见 [readings.md](../ai-acr/readings.md) 的「D6」，
+> 契约见 [brd-structure-v1.md](../contracts/brd-structure-v1.md)。
+
 | 项 | 内容 |
 |---|---|
 | 训什么 | 4 个整数：束深、束宽、每槽 oGCD 分支上限、候选结构动作数 |
@@ -529,6 +536,31 @@ A1─A2─A3─A4─A5─A6─A7
 | 方法 | 坐标搜索 × 2 轮 + 配对 seed；**不用 ES 做主入口** |
 | 判据 | 0.3 % 噪声线；留出轴任一劣化 > 0.5 % 即否决；墙钟 ≤ 20 秒 |
 | 中止 | 连续两轮全部落在噪声线内 ⇒ 冻结现值，不再搜 |
+
+> 状态（2026-10-26）：**已执行；结论 = 冻结现值（`stopReason=frozen-noise`），报告写「不再搜」**。
+> 四个结构整数已可注入（`--ogcd-per-slot` / `--gcd-branches`，默认 2/6；束深/束宽原已有），
+> 默认路径逐位不变（`eval --suite=selection` = **29 058.59**）。`eval structure` 在训练族
+> 11 场 × 配对代 `--seeds=0:1` 上做坐标搜索 × 2 轮（网格 depth 4/6/8/10/12、width 4/8/12/16、
+> ogcdPerSlot 1/2/3、gcdBranches 4/6/8），逐候选与现任同场配对并补查 Selection / HeldOut；
+> 报告 `artifacts/reports/structure/structure.{json,md}`（gitignored），契约
+> [`brd-structure-v1.md`](../../contracts/brd-structure-v1.md)。读数：
+> - **两轮四坐标的 11 个候选没有一个越过 0.3 % 噪声线**。最大点估计是 depth 10 的 **+0.125 %**
+>   （配对 95 % 区间 `[+21.7..+223.7]`，下界 > 0 但没过噪声线）；其余 |gain| ≤ 0.34 %
+>   （depth 6 −0.339 %、width 12 −0.331 %、width 4 −1.213 %）。`gcdBranches=8` 与 6 逐位相同，
+>   `ogcdPerSlot=3` 与 2 逐位相同（执行层与 `OgcdOption` 只有两个位置，3 不是新自由度）。
+> - **Selection / HeldOut 与训练族不同向**：`ogcdPerSlot=1` 在训练族 −0.021 %（配对下界 −445.2），
+>   但 Selection **+0.596 %**、HeldOut **+0.508 %**；`width=16` 训练族 −0.107 % 而 Selection +0.361 %、
+>   HeldOut +0.481 % 且墙钟 21.7 s 超门。所以"Selection 上的正数"不能单独当换配置的理由——
+>   这正是 D6 用训练族+配对下界判、把 Selection/HeldOut 当否决轴的原因。
+> - 墙钟（20 核、11 场/配置）：多数 4.9–17.0 s；只有 `width=16` 的 **21.7 s** 超 20 s 门。
+>   `--seeds=0:3` 的敏感性复核（`artifacts/reports/structure-seeds0-3/`）把 8 个配置顶到 20 s 以上
+>   （depth 12 = 33.9 s、width 16 = 42.0 s），结论相同（全噪声线、冻结）——所以默认只跑
+>   一代，`--seeds` 仍可显式放宽。全程墙钟 **339.7 s**（0:1）/ **268.7 s**（0:3）。
+> - 交付：`eval structure`（`Commands/StructureCommand.cs` + `Structure/` 四文件：配置/网格、
+>   门算术、搜索、报告）；选项经 `BardPolicyOptions` → `BardDecisionConfig` → `BardSearchSettings`
+>   进入 `BardSequenceSearch`（诊断面 `LastOgcdPerSlot` / `LastGcdBranches`）；测试
+>   `Bard/StructureSearchTests.cs` 6 条全绿（默认值 / 显式注入 / CLI / 门算术 / 纯算术 /
+>   微型端到端确定性）。**没有改策略、世界或阈值**；不采用任何新配置，热路径仍是 8/8/2/6。
 
 **D4 过门之后这一步会缩水**：`V` 准了，深度就该往 1–2 槽降，这一节从「搜深度」变成「证明 1–2 槽够用」。
 

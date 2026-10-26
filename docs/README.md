@@ -86,6 +86,7 @@
   - [brd-decisions-v1.md](contracts/brd-decisions-v1.md) — 决策点数据集：`(状态, 候选集, 人类选择)`、例外分类、`partitionOk` / `worldAgrees` 对账、分层一致率与后悔分桶。
   - [brd-ceiling-v1.md](contracts/brd-ceiling-v1.md) — D0 一步改进：顺序贪心与逐帧优势上界的区分、120 秒折算、门与空值自检。
   - [brd-utility-v1.md](contracts/brd-utility-v1.md) — D4 续期价值：44 个特征与出处、`utility.json` / `Utility.g.cs`、`utilityHash`、拟合值迭代与装载校验。
+  - [brd-structure-v1.md](contracts/brd-structure-v1.md) — D6 结构参数坐标搜索：四个整数、写死网格、配对下界 / 噪声线 / 留出轴 / 墙钟的门算术与 `eval structure`。
 
 ## 规范与图
 

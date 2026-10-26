@@ -23,6 +23,19 @@ public sealed record BardPolicyOptions
     /// <summary>束搜索束宽；训练器 `--beam-width=`。</summary>
     public int BeamWidth { get; init; } = BardSequenceSearch.DefaultBeamWidth;
 
+    /// <summary>
+    /// 每个 GCD 槽的 oGCD 预算（1..<see cref="BardSequenceSearch.MaxOgcdOptions"/>；默认 =
+    /// <see cref="BardSequenceSearch.OgcdPerSlot"/>）。训练器 `--ogcd-per-slot=` 只用来做 D6 的结构扫描，
+    /// 线上保持默认；不给时搜索与之前逐位相同。
+    /// </summary>
+    public int OgcdPerSlot { get; init; } = BardSequenceSearch.OgcdPerSlot;
+
+    /// <summary>
+    /// GCD 分支上限（默认 = <see cref="BardSequenceSearch.GcdBranches"/>）。训练器 `--gcd-branches=`。
+    /// 结构动作（伶牙俐齿 / 烈毒咬箭 / 狂风蚀箭）不占这个额度，永远并进候选。
+    /// </summary>
+    public int GcdBranches { get; init; } = BardSequenceSearch.GcdBranches;
+
     /// <summary>开窗时机（Auto = 规划窗口起点）；训练器 `--window-plan=off|auto`。</summary>
     public BardWindowPlan WindowPlan { get; init; } = BardPolicy.DefaultWindowPlan;
 

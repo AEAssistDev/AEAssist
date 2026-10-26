@@ -58,9 +58,18 @@ public sealed class BardSequenceSearch
 
     public const int DefaultBeamWidth = 8;
 
-    /// <summary>GCD 分支上限（按 `ObjectiveDamage` 取前几）。</summary>
+    /// <summary>
+    /// GCD 分支上限（按 `ObjectiveDamage` 取前几）的**出厂默认**。实际取值来自
+    /// <see cref="BardSearchSettings.GcdBranches"/>（训练器 `--gcd-branches=`，D6 的坐标搜索）；
+    /// 默认路径两位数字相同，所以读数逐位不变。
+    /// </summary>
     public const int GcdBranches = 6;
 
+    /// <summary>
+    /// 每个 GCD 槽最多几发 oGCD 的**出厂默认**。实际取值来自
+    /// <see cref="BardSearchSettings.OgcdPerSlot"/>（训练器 `--ogcd-per-slot=`）；执行层与
+    /// <see cref="OgcdOption"/> 都只有两发的位置，所以 > 2 的取值在搜索里仍是"两个位置"。
+    /// </summary>
     public const int OgcdPerSlot = 2;
 
     /// <summary>
@@ -147,6 +156,12 @@ public sealed class BardSequenceSearch
     /// <summary>最近一次搜索展开了多少个子节点（只读诊断，算力读数用）。</summary>
     public int LastExpansions { get; private set; }
 
+    /// <summary>最近一次搜索实际用的每槽 oGCD 预算（只读诊断；默认 = <see cref="OgcdPerSlot"/>）。</summary>
+    public int LastOgcdPerSlot { get; private set; } = OgcdPerSlot;
+
+    /// <summary>最近一次搜索实际用的 GCD 分支上限（只读诊断；默认 = <see cref="GcdBranches"/>）。</summary>
+    public int LastGcdBranches { get; private set; } = GcdBranches;
+
     /// <summary>最近一次搜索落地的 DoT 估值终点（只读诊断；`long.MaxValue` = 不截断）。</summary>
     public long LastHorizonEndMs => _horizonEndMs;
 
@@ -166,6 +181,13 @@ public sealed class BardSequenceSearch
         var settings = request.Settings;
         var depth = settings.Depth;
         var beamWidth = settings.BeamWidth;
+        // D6：两个结构整数也从设置进（默认 = 出厂常量，所以不给新开关时逐位不变）。
+        // oGCD 容量夹到 1..MaxOgcdOptions：0 会让根槽没有入口，> MaxOgcdOptions 只是白占缓冲。
+        var ogcdPerSlot = Math.Clamp(settings.OgcdPerSlot, 1, MaxOgcdOptions);
+        // GCD 分支数夹到候选动作总数：超过它只是空转，小于 1 会让整棵搜索树空掉。
+        var gcdBranches = Math.Clamp(settings.GcdBranches, 1, BardActions.Count);
+        LastOgcdPerSlot = ogcdPerSlot;
+        LastGcdBranches = gcdBranches;
         var windowStartRelativeMs = settings.WindowStartRelativeMs;
         var songOnBurst = settings.SongOnBurst;
         var songWindowStartRelativeMs = settings.SongWindowStartRelativeMs;
@@ -182,7 +204,7 @@ public sealed class BardSequenceSearch
             : 0L;
         depth = Math.Clamp(depth, 1, MaxDepth);
         beamWidth = Math.Clamp(beamWidth, 1, MaxBeamWidth);
-        EnsureBuffers(depth, beamWidth);
+        EnsureBuffers(depth, beamWidth, gcdBranches);
         LastExpansions = 0;
         // DoT 估值终点 = 根帧时刻 + 一个 DoT 周期，再被战斗结束夹住；它与叶子自己的时刻无关。
         // 非有限值（NaN / ±∞）按"不知道"处理：否则 unchecked 的 long 转换会得到 0 或 long.MinValue。
@@ -210,10 +232,10 @@ public sealed class BardSequenceSearch
         if (gapToGcd > 0)
         {
             Span<OgcdOption> rootOptions = stackalloc OgcdOption[MaxOgcdOptions];
-            Span<BardAction> preApplied = stackalloc BardAction[OgcdPerSlot];
+            Span<BardAction> preApplied = stackalloc BardAction[ogcdPerSlot];
             var optionCount = CollectOgcdOptions(
                 in start, in frame, control, in tuning, windowStartRelativeMs, songOnBurst,
-                songWindowStartRelativeMs, OgcdPerSlot, rootOptions);
+                songWindowStartRelativeMs, ogcdPerSlot, rootOptions);
             // 没有可打的动作时也要有"这一槽不插 oGCD"的根，否则整棵搜索树没有入口。
             if (optionCount == 0)
                 rootOptions[optionCount++] = OgcdOption.Empty;
@@ -261,9 +283,9 @@ public sealed class BardSequenceSearch
         // 每个槽的候选缓冲只开一次（`Expand` 是顺序消费的，不需要每节点一份）。
         Span<BardAction> gcdCandidates = stackalloc BardAction[BardActions.Count];
         Span<OgcdOption> ogcdOptions = stackalloc OgcdOption[MaxOgcdOptions];
-        Span<BardAction> appliedPicks = stackalloc BardAction[OgcdPerSlot];
+        Span<BardAction> appliedPicks = stackalloc BardAction[ogcdPerSlot];
         // 第一槽的两发 oGCD 已经在上面花掉了，就没有余量给"GCD 之后的插槽"。
-        var firstSlotOgcdBudget = gapToGcd > 0 ? 0 : OgcdPerSlot;
+        var firstSlotOgcdBudget = gapToGcd > 0 ? 0 : ogcdPerSlot;
 
         for (var slot = 0; slot < depth && beamCount > 0; slot++)
         {
@@ -273,9 +295,9 @@ public sealed class BardSequenceSearch
                 ref readonly var node = ref _beam[nodeIndex];
                 var candidateCount = CollectGcdCandidates(
                     in node.Rollout, in frame, control, in tuning, windowStartRelativeMs, ironJawsSafetyMs,
-                    firstSlotAllowed, slot == 0, slot == 0 && gapToGcd == 0,
+                    firstSlotAllowed, slot == 0, slot == 0 && gapToGcd == 0, gcdBranches,
                     gcdCandidates);
-                var ogcdBudget = slot == 0 ? firstSlotOgcdBudget : OgcdPerSlot;
+                var ogcdBudget = slot == 0 ? firstSlotOgcdBudget : ogcdPerSlot;
                 for (var candidate = 0; candidate < candidateCount; candidate++)
                 {
                     nextCount += Expand(
@@ -404,6 +426,7 @@ public sealed class BardSequenceSearch
         ReadOnlySpan<bool> firstSlotAllowed,
         bool firstSlot,
         bool useFrameReadiness,
+        int gcdBranches,
         Span<BardAction> destination)
     {
         Span<BardAction> usable = stackalloc BardAction[BardActions.Count];
@@ -448,7 +471,7 @@ public sealed class BardSequenceSearch
         }
 
         var written = 0;
-        for (var rank = 0; rank < GcdBranches && rank < count; rank++)
+        for (var rank = 0; rank < gcdBranches && rank < count; rank++)
         {
             var bestIndex = -1;
             var bestScore = float.NegativeInfinity;
@@ -605,7 +628,7 @@ public sealed class BardSequenceSearch
 
     // ── 束的缓冲 ────────────────────────────────────────────────────────────────────
 
-    private void EnsureBuffers(int depth, int beamWidth)
+    private void EnsureBuffers(int depth, int beamWidth, int gcdBranches)
     {
         _ = depth;
         // GCD 之前那一段的 oGCD **集合**会让**根节点**就有 `MaxOgcdOptions` 个，束宽比它小时也不能越界。
@@ -613,7 +636,8 @@ public sealed class BardSequenceSearch
         // 子节点数上限 = 束宽 × (GCD 分支 + 3 个结构动作) × oGCD 集合数。`CollectOgcdOptions` 目前
         // 最多产出 3 个集合（结构本身 / 结构 + 最优单发 / ∅ + 单发 + 双发），`× MaxOgcdOptions`（4）
         // 正好覆盖"再补一个 Empty"的上界，没有余量也不再需要余量——真加到 5 个集合时这里必须同步。
-        var capacity = beamCapacity * (GcdBranches + 3) * MaxOgcdOptions;
+        // D6：GCD 分支数按设置给（默认 6 = 之前的常量），结构动作恒 3 个。
+        var capacity = beamCapacity * (gcdBranches + 3) * MaxOgcdOptions;
         if (_beam.Length < beamCapacity)
             _beam = new Node[beamCapacity];
         if (_next.Length < capacity)
