@@ -20,7 +20,8 @@ internal sealed record UtilityRoundOptions(
     int Workers,
     int RulerFrom,
     int RulerTo,
-    string OutputDirectory);
+    string OutputDirectory,
+    BardUtilityModel Model = BardUtilityModel.State);
 
 /// <summary>
 /// `eval utility` 的编排（D4）：探索数据集 → V_0 + 拟合值迭代 → 写 `utility.json` / `Utility.g.cs`
@@ -61,6 +62,7 @@ internal static class UtilityRound
         Console.WriteLine(
             $"eval utility: comparison={string.Join(",", options.ComparisonFights.Select(static fight => fight.Name))} "
             + $"dataset={datasetFights.Length} scenarios (training family) "
+            + $"model={BardUtility.ModelName(options.Model)} "
             + $"maxStates={options.MaxStates} stride={options.Stride} mcStates={options.MaxMonteCarloStates} "
             + $"iterations={options.Iterations} lambda={options.Lambda.ToString("0.######", CultureInfo.InvariantCulture)} "
             + $"workers={options.Workers} reduced-round");
@@ -75,62 +77,107 @@ internal static class UtilityRound
             + $"mcRows={exploration.MonteCarlo.Count} decisionPoints={exploration.DecisionPoints} "
             + $"wall={exploration.WallClockMs / 1000.0:0.0}s (mc {exploration.MonteCarloWallClockMs / 1000.0:0.0}s)");
 
-        // 2) V_0 + 拟合值迭代。
-        var fit = UtilityFit.Run(
-            exploration.States, options.Iterations, options.Lambda, options.HoldoutEvery);
-        Console.WriteLine("  fitted value iteration (Bellman residual of V_k, MSE in damage^2):");
-        foreach (var row in fit.Rows)
+        // 2) 拟合。state = 第一轮的 V_0 + 拟合值迭代（逐字节不变）；advantage = 逐动作 Q 的岭回归。
+        UtilityFitResult? fit = null;
+        UtilityAdvantageFitResult? advantage = null;
+        double[] coefficients;
+        if (options.Model == BardUtilityModel.State)
         {
+            fit = UtilityFit.Run(
+                exploration.States, options.Iterations, options.Lambda, options.HoldoutEvery);
+            Console.WriteLine("  fitted value iteration (Bellman residual of V_k, MSE in damage^2):");
+            foreach (var row in fit.Rows)
+            {
+                Console.WriteLine(
+                    $"    iter {row.Iteration,2}: bellman train={row.TrainBellmanResidual,14:0.###} "
+                    + $"holdout={row.HoldoutBellmanResidual,14:0.###} n={row.TrainStates}/{row.HoldoutStates} "
+                    + $"fit={row.FitResidual,12:0.###} max|beta|={row.MaxAbsCoefficient:0.###}");
+            }
+
+            if (fit.StoppedAtIteration > 0)
+            {
+                Console.WriteLine(
+                    $"  stopped at iteration {fit.StoppedAtIteration}: the held-out residual stopped decreasing; "
+                    + $"kept the best iteration ({fit.Rows.Count - 1}).");
+            }
+
+            coefficients = fit.Coefficients;
+        }
+        else
+        {
+            advantage = UtilityAdvantageFit.Run(
+                exploration.States, exploration.MonteCarlo, options.Lambda, options.HoldoutEvery);
             Console.WriteLine(
-                $"    iter {row.Iteration,2}: bellman train={row.TrainBellmanResidual,14:0.###} "
-                + $"holdout={row.HoldoutBellmanResidual,14:0.###} n={row.TrainStates}/{row.HoldoutStates} "
-                + $"fit={row.FitResidual,12:0.###} max|beta|={row.MaxAbsCoefficient:0.###}");
+                $"  action-conditioned ridge (per-action Monte-Carlo Q targets): rows={advantage.Rows} "
+                + $"states={advantage.States} holdout={advantage.HoldoutRows}/{advantage.HoldoutStates} "
+                + $"unknownActions={advantage.UnknownActions}");
+            WriteAdvantageScore("train", advantage.Train);
+            WriteAdvantageScore("holdout", advantage.Holdout);
+            Console.WriteLine("  DoT interaction coefficients (sign check; negative on remaining is the correct");
+            Console.WriteLine("  'refresh less when the DoT still has time left' direction):");
+            foreach (var (name, value) in UtilityAdvantageFit.ActionCoefficients(advantage.Coefficients))
+            {
+                if (name.Contains("Dot", StringComparison.Ordinal)
+                    || name.Contains("Caustic", StringComparison.Ordinal)
+                    || name.Contains("Storm", StringComparison.Ordinal)
+                    || name.Contains("IronJaws", StringComparison.Ordinal))
+                {
+                    Console.WriteLine($"    {name,-38} {value,14:0.####}");
+                }
+            }
+
+            coefficients = advantage.Coefficients;
         }
 
-        if (fit.StoppedAtIteration > 0)
-        {
-            Console.WriteLine(
-                $"  stopped at iteration {fit.StoppedAtIteration}: the held-out residual stopped decreasing; "
-                + $"kept the best iteration ({fit.Rows.Count - 1}).");
-        }
+        var utilityHash = UtilityDocument.ComputeHash(
+            BardUtility.FactsHashOf(options.Model), coefficients, options.Model);
+        var utility = new BardUtility(options.Model, coefficients);
 
-        var coefficients = fit.Coefficients;
-        var utilityHash = UtilityDocument.ComputeHash(BardUtility.FactsHash, coefficients);
-        var utility = new BardUtility(coefficients);
-
-        // 3) Monte-Carlo 校验 + 证据。
+        // 3) Monte-Carlo 校验 + 证据（state 的 V_0 读数；advantage 的拟合读数在上面）。
         var monteCarlo = SummarizeMonteCarlo(exploration);
-        var v0 = SummarizeV0(exploration.States, fit.V0Coefficients, coefficients);
+        var v0 = fit is null
+            ? null
+            : SummarizeV0(exploration.States, fit.V0Coefficients, coefficients);
         var gate = EvaluateInduced(options, episode, weights, utility);
         clock.Stop();
         var reduced = BuildReducedRound(options, exploration, transitions, gate);
         var payload = BuildReport(
-            options, exploration, transitions, fit, coefficients, utilityHash, v0, monteCarlo, gate, reduced,
-            clock.ElapsedMilliseconds);
+            options, exploration, transitions, fit, advantage, coefficients, utilityHash, v0, monteCarlo, gate,
+            reduced, clock.ElapsedMilliseconds);
 
         // 4) 落盘：utility.json / Utility.g.cs / fit.json / fit.md。utility.json 不含墙钟，同输入逐字节相同。
         UtilityDocument.Write(
             options.OutputDirectory,
             coefficients,
-            BardUtility.FactsHash,
+            BardUtility.FactsHashOf(options.Model),
             utilityHash,
             options.GeneratedOn,
-            fit.Rows.Count,
+            fit?.Rows.Count ?? 1,
             exploration.States.Count,
             transitions,
-            BuildModelDiagnostics(options, exploration, transitions, fit, v0, monteCarlo));
+            BuildModelDiagnostics(options, exploration, transitions, fit, advantage, v0, monteCarlo),
+            options.Model);
         var jsonPath = Path.Combine(options.OutputDirectory, "fit.json");
         var markdownPath = Path.Combine(options.OutputDirectory, "fit.md");
         File.WriteAllText(jsonPath, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
-        File.WriteAllText(markdownPath, BuildMarkdown(payload, fit, gate));
+        File.WriteAllText(markdownPath, BuildMarkdown(payload, fit, advantage, gate));
 
         Console.WriteLine();
-        Console.WriteLine($"  V_0 target = max_a Q^pi(s,a) from the ceiling-style continuations where sampled, "
-                          + $"else the current search's 8-slot score; r2={v0.V0R2:0.0000} n={v0.States} "
-                          + $"(mc={v0.MonteCarloStates}/search={v0.SearchStates})");
-        Console.WriteLine($"  Monte-Carlo check: n={monteCarlo.States} states / {monteCarlo.Rows} rollouts "
-                          + $"searchMean={monteCarlo.SearchMean:0.0} mcBestMean={monteCarlo.McMean:0.0} "
-                          + $"ratio={monteCarlo.Ratio:0.000} r={monteCarlo.Correlation:0.000}");
+        if (v0 is not null)
+        {
+            Console.WriteLine($"  V_0 target = max_a Q^pi(s,a) from the ceiling-style continuations where sampled, "
+                              + $"else the current search's 8-slot score; r2={v0.V0R2:0.0000} n={v0.States} "
+                              + $"(mc={v0.MonteCarloStates}/search={v0.SearchStates})");
+            Console.WriteLine($"  Monte-Carlo check: n={monteCarlo.States} states / {monteCarlo.Rows} rollouts "
+                              + $"searchMean={monteCarlo.SearchMean:0.0} mcBestMean={monteCarlo.McMean:0.0} "
+                              + $"ratio={monteCarlo.Ratio:0.000} r={monteCarlo.Correlation:0.000}");
+        }
+        else if (advantage is not null)
+        {
+            Console.WriteLine($"  Monte-Carlo targets: n={advantage.Rows} per-action Q rows over "
+                              + $"{advantage.States} states ({monteCarlo.Rows} rollouts, "
+                              + $"{advantage.HoldoutRows} held-out rows / {advantage.HoldoutStates} states)");
+        }
         Console.WriteLine();
         Console.WriteLine("  induced policy (free + lindwurm, 120 s aggregate):");
         foreach (var fight in gate.Fights)
@@ -326,6 +373,56 @@ internal static class UtilityRound
 
     // ---------------------------------------------------------------- 报告
 
+    private static void WriteAdvantageScore(string label, UtilityAdvantageScore score)
+    {
+        Console.WriteLine(
+            $"    {label,-7}: r2={score.R2:0.0000} rmse={score.Rmse:0.0} contrastR2={score.ContrastR2:0.0000} "
+            + $"contrastRmse={score.ContrastRmse:0.0} n={score.Rows}/{score.States} "
+            + $"meanY={score.TargetMean:0.0} mean|y|={score.AbsTargetMean:0.0}");
+    }
+
+    private static void AppendAdvantageScore(StringBuilder builder, string label, UtilityAdvantageScore score)
+    {
+        builder.AppendLine($"- {label}：r² = {score.R2:0.0000}，rmse = {score.Rmse:0.0}；"
+                           + $"contrast r² = {score.ContrastR2:0.0000}，contrast rmse = {score.ContrastRmse:0.0}；"
+                           + $"n = {score.Rows} 行 / {score.States} 状态，mean|y| = {score.AbsTargetMean:0.0}");
+    }
+
+    private static Dictionary<string, object?> AdvantageJson(UtilityAdvantageFitResult advantage)
+    {
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["rows"] = advantage.Rows,
+            ["states"] = advantage.States,
+            ["holdoutRows"] = advantage.HoldoutRows,
+            ["holdoutStates"] = advantage.HoldoutStates,
+            ["unknownActions"] = advantage.UnknownActions,
+            ["columns"] = UtilityAdvantageFit.Columns,
+            ["train"] = ScoreJson(advantage.Train),
+            ["holdout"] = ScoreJson(advantage.Holdout),
+            ["actionCoefficients"] = UtilityAdvantageFit.ActionCoefficients(advantage.Coefficients)
+                .Select(static item => new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["name"] = item.Name,
+                    ["value"] = item.Value,
+                    ["unit"] = UtilityDocument.UnitOf(item.Name),
+                }).ToArray(),
+        };
+    }
+
+    private static Dictionary<string, object?> ScoreJson(UtilityAdvantageScore score) =>
+        new(StringComparer.Ordinal)
+        {
+            ["rows"] = score.Rows,
+            ["states"] = score.States,
+            ["r2"] = score.R2,
+            ["rmse"] = score.Rmse,
+            ["contrastR2"] = score.ContrastR2,
+            ["contrastRmse"] = score.ContrastRmse,
+            ["targetMean"] = score.TargetMean,
+            ["absTargetMean"] = score.AbsTargetMean,
+        };
+
     private static ReducedRound BuildReducedRound(
         UtilityRoundOptions options, UtilityExploration exploration, int transitions, InducedGateReading gate)
     {
@@ -366,31 +463,60 @@ internal static class UtilityRound
         UtilityRoundOptions options,
         UtilityExploration exploration,
         int transitions,
-        UtilityFitResult fit,
-        V0Summary v0,
+        UtilityFitResult? fit,
+        UtilityAdvantageFitResult? advantage,
+        V0Summary? v0,
         MonteCarloSummary monteCarlo)
     {
+        if (options.Model == BardUtilityModel.State && fit is not null && v0 is not null)
+        {
+            // 第一轮的诊断块：键与顺序保持不变，state 的 utility.json 因此逐字节不变。
+            return new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["featureCount"] = BardUtilityFeatures.Count,
+                ["gates"] = "off (diagnostic GCD surface from BardPolicy.CopyGcdCandidates)",
+                ["actionLane"] = "gcd",
+                ["lambda"] = options.Lambda,
+                ["holdoutEvery"] = options.HoldoutEvery,
+                ["requestedIterations"] = options.Iterations,
+                ["iterationsRun"] = fit.Rows.Count,
+                ["stoppedAtIteration"] = fit.StoppedAtIteration,
+                ["v0"] = v0.ToJson(),
+                ["iterations"] = fit.Rows.Select(static row => new Dictionary<string, object?>
+                {
+                    ["iteration"] = row.Iteration,
+                    ["trainBellmanResidual"] = row.TrainBellmanResidual,
+                    ["holdoutBellmanResidual"] = row.HoldoutBellmanResidual,
+                    ["fitResidual"] = row.FitResidual,
+                    ["trainStates"] = row.TrainStates,
+                    ["holdoutStates"] = row.HoldoutStates,
+                    ["maxAbsCoefficient"] = row.MaxAbsCoefficient,
+                }).ToArray(),
+                ["monteCarlo"] = monteCarlo.ToJson(),
+                ["dataset"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["scenarios"] = exploration.Scenarios,
+                    ["episodes"] = exploration.Episodes,
+                    ["states"] = exploration.States.Count,
+                    ["transitions"] = transitions,
+                    ["decisionPoints"] = exploration.DecisionPoints,
+                    ["totalSimulatedMs"] = exploration.TotalSimulatedMs,
+                },
+            };
+        }
+
+        ArgumentNullException.ThrowIfNull(advantage);
         return new Dictionary<string, object?>(StringComparer.Ordinal)
         {
-            ["featureCount"] = BardUtilityFeatures.Count,
+            ["model"] = BardUtility.ModelName(options.Model),
+            ["featureCount"] = BardUtility.CoefficientCountOf(options.Model),
+            ["stateFeatureCount"] = BardUtility.FeatureCount,
+            ["actionFeatureCount"] = BardUtility.ActionFeatureCount,
             ["gates"] = "off (diagnostic GCD surface from BardPolicy.CopyGcdCandidates)",
             ["actionLane"] = "gcd",
             ["lambda"] = options.Lambda,
             ["holdoutEvery"] = options.HoldoutEvery,
-            ["requestedIterations"] = options.Iterations,
-            ["iterationsRun"] = fit.Rows.Count,
-            ["stoppedAtIteration"] = fit.StoppedAtIteration,
-            ["v0"] = v0.ToJson(),
-            ["iterations"] = fit.Rows.Select(static row => new Dictionary<string, object?>
-            {
-                ["iteration"] = row.Iteration,
-                ["trainBellmanResidual"] = row.TrainBellmanResidual,
-                ["holdoutBellmanResidual"] = row.HoldoutBellmanResidual,
-                ["fitResidual"] = row.FitResidual,
-                ["trainStates"] = row.TrainStates,
-                ["holdoutStates"] = row.HoldoutStates,
-                ["maxAbsCoefficient"] = row.MaxAbsCoefficient,
-            }).ToArray(),
+            ["advantage"] = AdvantageJson(advantage),
             ["monteCarlo"] = monteCarlo.ToJson(),
             ["dataset"] = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
@@ -408,19 +534,21 @@ internal static class UtilityRound
         UtilityRoundOptions options,
         UtilityExploration exploration,
         int transitions,
-        UtilityFitResult fit,
+        UtilityFitResult? fit,
+        UtilityAdvantageFitResult? advantage,
         double[] coefficients,
         string utilityHash,
-        V0Summary v0,
+        V0Summary? v0,
         MonteCarloSummary monteCarlo,
         InducedGateReading induced,
         ReducedRound reduced,
         long wallClockMs)
     {
-        var coefficientRows = new object?[BardUtilityFeatures.Count];
+        var featureNames = UtilityDocument.FeaturesFor(options.Model);
+        var coefficientRows = new object?[featureNames.Count];
         for (var index = 0; index < coefficientRows.Length; index++)
         {
-            var name = BardUtilityFeatures.Names[index];
+            var name = featureNames[index];
             coefficientRows[index] = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["index"] = index,
@@ -430,26 +558,32 @@ internal static class UtilityRound
             };
         }
 
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        var payload = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["schema"] = ReportSchema,
             ["generatedOn"] = options.GeneratedOn,
-            ["reducedRound"] = reduced.ToJson(),
-            ["dataset"] = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["scenarios"] = exploration.Scenarios,
-                ["episodes"] = exploration.Episodes,
-                ["states"] = exploration.States.Count,
-                ["transitions"] = transitions,
-                ["decisionPoints"] = exploration.DecisionPoints,
-                ["totalSimulatedMs"] = exploration.TotalSimulatedMs,
-                ["gates"] = "off (diagnostic GCD surface)",
-                ["actionLane"] = "gcd",
-                ["wallClockMs"] = exploration.WallClockMs,
-                ["monteCarloWallClockMs"] = exploration.MonteCarloWallClockMs,
-            },
-            ["v0"] = v0.ToJson(),
-            ["iterations"] = fit.Rows.Select(static row => new Dictionary<string, object?>
+        };
+        // state 的报告键序保持第一轮原样（不写 model）；advantage 追加 model 与拟合块。
+        if (options.Model != BardUtilityModel.State)
+            payload["model"] = BardUtility.ModelName(options.Model);
+        payload["reducedRound"] = reduced.ToJson();
+        payload["dataset"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["scenarios"] = exploration.Scenarios,
+            ["episodes"] = exploration.Episodes,
+            ["states"] = exploration.States.Count,
+            ["transitions"] = transitions,
+            ["decisionPoints"] = exploration.DecisionPoints,
+            ["totalSimulatedMs"] = exploration.TotalSimulatedMs,
+            ["gates"] = "off (diagnostic GCD surface)",
+            ["actionLane"] = "gcd",
+            ["wallClockMs"] = exploration.WallClockMs,
+            ["monteCarloWallClockMs"] = exploration.MonteCarloWallClockMs,
+        };
+        if (options.Model == BardUtilityModel.State && fit is not null && v0 is not null)
+        {
+            payload["v0"] = v0.ToJson();
+            payload["iterations"] = fit.Rows.Select(static row => new Dictionary<string, object?>
             {
                 ["iteration"] = row.Iteration,
                 ["trainBellmanResidual"] = row.TrainBellmanResidual,
@@ -458,55 +592,64 @@ internal static class UtilityRound
                 ["trainStates"] = row.TrainStates,
                 ["holdoutStates"] = row.HoldoutStates,
                 ["maxAbsCoefficient"] = row.MaxAbsCoefficient,
-            }).ToArray(),
-            ["stoppedAtIteration"] = fit.StoppedAtIteration,
-            ["coefficients"] = coefficientRows,
-            ["monteCarlo"] = monteCarlo.ToJson(),
-            ["utilityHash"] = utilityHash,
-            ["factsHash"] = BardUtility.FactsHash,
-            ["induced"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+            }).ToArray();
+            payload["stoppedAtIteration"] = fit.StoppedAtIteration;
+        }
+
+        if (advantage is not null)
+            payload["advantage"] = AdvantageJson(advantage);
+        payload["coefficients"] = coefficientRows;
+        payload["monteCarlo"] = monteCarlo.ToJson();
+        payload["utilityHash"] = utilityHash;
+        payload["factsHash"] = BardUtility.FactsHashOf(options.Model);
+        payload["induced"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["fights"] = induced.Fights.Select(static fight => fight.ToJson()).ToArray(),
+            ["combinedGain"] = induced.CombinedGain,
+            ["minDotUptime"] = induced.MinDotUptime,
+            ["maxControlViolations"] = induced.MaxControlViolations,
+            ["pairedSeeds"] = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
-                ["fights"] = induced.Fights.Select(static fight => fight.ToJson()).ToArray(),
-                ["combinedGain"] = induced.CombinedGain,
-                ["minDotUptime"] = induced.MinDotUptime,
-                ["maxControlViolations"] = induced.MaxControlViolations,
-                ["pairedSeeds"] = new Dictionary<string, object?>(StringComparer.Ordinal)
-                {
-                    ["from"] = options.RulerFrom,
-                    ["to"] = options.RulerTo,
-                    ["evaluated"] = induced.PairedEvaluated,
-                    ["mean"] = induced.Paired.Mean,
-                    ["lower"] = induced.Paired.Lower,
-                    ["upper"] = induced.Paired.Upper,
-                    ["samples"] = induced.Paired.Samples,
-                    ["effectiveSamples"] = induced.Paired.EffectiveSamples,
-                    ["narrowingFactor"] = induced.Paired.NarrowingFactor,
-                },
+                ["from"] = options.RulerFrom,
+                ["to"] = options.RulerTo,
+                ["evaluated"] = induced.PairedEvaluated,
+                ["mean"] = induced.Paired.Mean,
+                ["lower"] = induced.Paired.Lower,
+                ["upper"] = induced.Paired.Upper,
+                ["samples"] = induced.Paired.Samples,
+                ["effectiveSamples"] = induced.Paired.EffectiveSamples,
+                ["narrowingFactor"] = induced.Paired.NarrowingFactor,
             },
-            ["gate"] = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["pass"] = induced.Gate.Pass,
-                ["gainPass"] = induced.Gate.GainPass,
-                ["pairedPass"] = induced.Gate.PairedPass,
-                ["dotUptimePass"] = induced.Gate.DotUptimePass,
-                ["controlViolationsPass"] = induced.Gate.ControlViolationsPass,
-                ["combinedGain"] = induced.Gate.CombinedGain,
-                ["requiredGain"] = UtilityGateArithmetic.RequiredGain,
-                ["d0CombinedGain"] = UtilityGateArithmetic.D0CombinedGain,
-                ["pairedLower"] = induced.Gate.PairedLower,
-                ["minDotUptime"] = induced.Gate.MinDotUptime,
-                ["controlViolations"] = induced.Gate.ControlViolations,
-                ["criterion"] = UtilityGateArithmetic.Criterion,
-            },
-            ["wallClockMs"] = wallClockMs,
         };
+        payload["gate"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["pass"] = induced.Gate.Pass,
+            ["gainPass"] = induced.Gate.GainPass,
+            ["pairedPass"] = induced.Gate.PairedPass,
+            ["dotUptimePass"] = induced.Gate.DotUptimePass,
+            ["controlViolationsPass"] = induced.Gate.ControlViolationsPass,
+            ["combinedGain"] = induced.Gate.CombinedGain,
+            ["requiredGain"] = UtilityGateArithmetic.RequiredGain,
+            ["d0CombinedGain"] = UtilityGateArithmetic.D0CombinedGain,
+            ["pairedLower"] = induced.Gate.PairedLower,
+            ["minDotUptime"] = induced.Gate.MinDotUptime,
+            ["controlViolations"] = induced.Gate.ControlViolations,
+            ["criterion"] = UtilityGateArithmetic.Criterion,
+        };
+        payload["wallClockMs"] = wallClockMs;
+        return payload;
     }
 
     private static string BuildMarkdown(
-        Dictionary<string, object?> payload, UtilityFitResult fit, InducedGateReading gate)
+        Dictionary<string, object?> payload,
+        UtilityFitResult? fit,
+        UtilityAdvantageFitResult? advantage,
+        InducedGateReading gate)
     {
         var builder = new StringBuilder(8_192);
-        builder.AppendLine("# D4 续期价值 `V` — 拟合报告（reduced-round）");
+        builder.AppendLine(payload.TryGetValue("model", out var modelName)
+            ? $"# D4 续期价值 `Q(s,a)` — 拟合报告（reduced-round，model = {modelName}）"
+            : "# D4 续期价值 `V` — 拟合报告（reduced-round）");
         builder.AppendLine();
         builder.AppendLine($"> schema `{ReportSchema}`；`generatedOn` = {payload["generatedOn"]}；"
                            + $"`utilityHash` = `{payload["utilityHash"]}`。");
@@ -520,20 +663,42 @@ internal static class UtilityRound
                            + $"决策点 = {dataset["decisionPoints"]}，模拟总时长 = {dataset["totalSimulatedMs"]} ms");
         builder.AppendLine($"- 探索面：{dataset["gates"]}；动作 lane = {dataset["actionLane"]}");
         builder.AppendLine();
-        builder.AppendLine("## V_0 与备份残差");
-        var v0 = (Dictionary<string, object?>)payload["v0"]!;
-        builder.AppendLine($"- V_0 = {v0["target"]}；r² = {v0["v0R2"]:0.0000}（n = {v0["states"]}："
-                           + $"mc = {v0["monteCarloStates"]} / search = {v0["searchStates"]}）");
-        builder.AppendLine($"- V_0 目标均值 = {v0["targetMean"]:0.0}；终版 V 均值 = {v0["finalMean"]:0.0}；"
-                           + $"终版 V 对 V_0 目标的 r² = {v0["finalR2"]:0.0000}");
-        builder.AppendLine();
-        builder.AppendLine("| iter | Bellman residual (train) | Bellman residual (holdout) | fit residual | n (train/holdout) | max abs β |");
-        builder.AppendLine("|---:|---:|---:|---:|---:|---:|");
-        foreach (var row in fit.Rows)
+        if (payload.TryGetValue("v0", out var v0Payload))
         {
-            builder.AppendLine(
-                $"| {row.Iteration} | {row.TrainBellmanResidual:0.###} | {row.HoldoutBellmanResidual:0.###} | "
-                + $"{row.FitResidual:0.###} | {row.TrainStates}/{row.HoldoutStates} | {row.MaxAbsCoefficient:0.###} |");
+            builder.AppendLine("## V_0 与备份残差");
+            var v0 = (Dictionary<string, object?>)v0Payload!;
+            builder.AppendLine($"- V_0 = {v0["target"]}；r² = {v0["v0R2"]:0.0000}（n = {v0["states"]}："
+                               + $"mc = {v0["monteCarloStates"]} / search = {v0["searchStates"]}）");
+            builder.AppendLine($"- V_0 目标均值 = {v0["targetMean"]:0.0}；终版 V 均值 = {v0["finalMean"]:0.0}；"
+                               + $"终版 V 对 V_0 目标的 r² = {v0["finalR2"]:0.0000}");
+            builder.AppendLine();
+            builder.AppendLine("| iter | Bellman residual (train) | Bellman residual (holdout) | fit residual | n (train/holdout) | max abs β |");
+            builder.AppendLine("|---:|---:|---:|---:|---:|---:|");
+            foreach (var row in fit!.Rows)
+            {
+                builder.AppendLine(
+                    $"| {row.Iteration} | {row.TrainBellmanResidual:0.###} | {row.HoldoutBellmanResidual:0.###} | "
+                    + $"{row.FitResidual:0.###} | {row.TrainStates}/{row.HoldoutStates} | {row.MaxAbsCoefficient:0.###} |");
+            }
+        }
+
+        if (advantage is not null)
+        {
+            builder.AppendLine();
+            builder.AppendLine("## 动作条件拟合（逐动作 Monte-Carlo Q）");
+            builder.AppendLine($"- rows = {advantage.Rows}（states = {advantage.States}）；"
+                               + $"holdout = {advantage.HoldoutRows} 行 / {advantage.HoldoutStates} 状态；"
+                               + $"unknownActions = {advantage.UnknownActions}");
+            AppendAdvantageScore(builder, "train", advantage.Train);
+            AppendAdvantageScore(builder, "holdout", advantage.Holdout);
+            builder.AppendLine("- contrast 口径：先减掉每个状态自己的均值，只剩动作之间的差；整体 r² 会被状态水平撑高。");
+            builder.AppendLine();
+            builder.AppendLine("| action feature | coefficient | unit |");
+            builder.AppendLine("|---|---:|---|");
+            foreach (var (name, value) in UtilityAdvantageFit.ActionCoefficients(advantage.Coefficients))
+            {
+                builder.AppendLine($"| `{name}` | {value:0.####} | {UtilityDocument.UnitOf(name)} |");
+            }
         }
 
         builder.AppendLine();
@@ -555,7 +720,9 @@ internal static class UtilityRound
                            + $"searchMean = {mc["searchMean"]:0.0}，mcBestMean = {mc["mcMean"]:0.0}，"
                            + $"ratio = {mc["ratio"]:0.000}，r = {mc["correlation"]:0.000}，"
                            + $"maxRelDiff = {mc["maxAbsRelativeDiff"]:0.000}");
-        builder.AppendLine("- MC 只做校验，不进 FVI 的拟合目标。");
+        builder.AppendLine(advantage is null
+            ? "- MC 只做校验，不进 FVI 的拟合目标。"
+            : "- 逐动作 MC 的 Q 行就是本轮的拟合目标（状态主项吸收水平，动作系数由同一状态内的对照识别）。");
         builder.AppendLine();
         builder.AppendLine("## 诱导策略（free + lindwurm，120 秒折算）");
         builder.AppendLine();
@@ -591,8 +758,8 @@ internal static class UtilityRound
         builder.AppendLine();
         builder.AppendLine("## 可复现性");
         builder.AppendLine("- `utility.json` 不含墙钟；同一组输入两次落盘逐字节相同。");
-        builder.AppendLine("- 本报告**不承诺**逐位复现诱导策略的读数：V 的拟合是近似解，与 D0 的"
-                           + "「同一输入逐位相同」不同级（D4 计划允许删掉这条承诺）。");
+        builder.AppendLine("- 本报告**不承诺**逐位复现诱导策略的读数：价值函数的拟合是近似解（V 的 FVI / Q 的岭回归），"
+                           + "与 D0 的「同一输入逐位相同」不同级（D4 计划允许删掉这条承诺）。");
         return builder.ToString();
     }
 

@@ -54,10 +54,10 @@
 - `Ai/Runtime/BardPolicy.cs` — 装配与转发：构造组件与读数，`ResolveGcd` / `ResolveOgcd` 转给 `BardResolver`。
 - `Ai/Runtime/BardPolicyOptions.cs` — 策略装配的唯一入口（`BardPolicy.Create` 收的纯值，初值即出厂行为）：束深 / 束宽 / `OgcdPerSlot` / `GcdBranches` 四个结构整数（D6，默认 8/8/2/6）+ 开窗 / 歌轴 / 安全冗余 / D3 价格 / D4 价值。
 - `Ai/Runtime/BardDecisionLoop.cs` — 搜索 / 选招 / 开窗；每帧一次的刷新与搜索缓存。
-- `Ai/Search/BardSequenceSearch.cs` — 束搜索核心：`Decide(in BardSearchRequest)`、`Expand`、`CollectGcdCandidates`；四个结构整数从 `BardSearchSettings` 进（束深 / 束宽 / `OgcdPerSlot` / `GcdBranches`，默认 = 出厂常量；诊断面 `LastOgcdPerSlot` / `LastGcdBranches`）；叶子 `Damage + TerminalStock`（`Prices` 非 null 时再加 D3 的 `Σ price·x − gcdOpportunity × 已用 GCD 槽`；`Utility` 非 null 时换成 `Damage + V(s)`）。
+- `Ai/Search/BardSequenceSearch.cs` — 束搜索核心：`Decide(in BardSearchRequest)`、`Expand`、`CollectGcdCandidates`；四个结构整数从 `BardSearchSettings` 进（束深 / 束宽 / `OgcdPerSlot` / `GcdBranches`，默认 = 出厂常量；诊断面 `LastOgcdPerSlot` / `LastGcdBranches`）；叶子 `Damage + TerminalStock`（`Prices` 非 null 时再加 D3 的 `Σ price·x − gcdOpportunity × 已用 GCD 槽`；`Utility` 非 null 时换成 `Damage + V(s)`，`model = advantage` 时是 `Damage + max_a Q(s_leaf, a)`，且第一槽 GCD 由决策帧的 `argmax_a Q(s,a)` 钉死）。
 - `Ai/Valuation/BardSequenceValuation.cs` — 定价与候选资格（纯函数）：单发/团辅定价、`TerminalStock`、`LeafScore`。
 - `Ai/Valuation/BardPrices.cs` — D3 影子价格（`brd-prices-v1` 五系数）与叶子增量 `LeafAdjustment`；经 `BardPolicyOptions.Prices` opt-in，默认 `null` = 没有价格层。
-- `Ai/Valuation/BardUtility.cs` / `BardUtilityFeatures.cs` — D4 续期价值 `V(s)`（`brd-utility-v1`，44 个特征 + `utilityHash` 的事实哈希）与特征面；经 `BardPolicyOptions.Utility` opt-in，默认 `null` = 没有价值层（叶子逐位不变）。
+- `Ai/Valuation/BardUtility.cs` / `BardUtilityFeatures.cs` / `BardUtilityActionFeatures.cs` — D4 续期价值（`brd-utility-v1`）：`BardUtilityModel.State` = 44 个状态特征的 `V(s)`（第一轮，`utilityHash` 逐字不变），`BardUtilityModel.Advantage` = 44 + 21 个动作特征的 `Q(s,a)`（第二轮，叶子 `Damage + max_a Q(s_leaf, a)`）；特征面与事实哈希；经 `BardPolicyOptions.Utility` opt-in，默认 `null` = 没有价值层（叶子逐位不变）。
 - `Ai/Valuation/BardTuning.cs` — 唯一的可训参数集（10 维）；`FromWeights` / `ToWeights` 是基因组往返。
 - `Ai/Decision/BardSafetyPolicy.cs` — 安全层：用户设置驱动、不训练；评分器之后触发时直接改判。
 - `Ai/Decision/BardTargetArbiter.cs` — 双焦点仲裁与第一槽位图的唯一构造点。

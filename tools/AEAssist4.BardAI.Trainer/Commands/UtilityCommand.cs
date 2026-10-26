@@ -1,4 +1,5 @@
 using System.Globalization;
+using AEAssist.ACR.BardAI.Ai;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -42,8 +43,17 @@ internal static class UtilityCommand
             options.CeilingWorkers,
             rulerFrom,
             rulerTo,
-            options.OutputPath ?? DefaultOutputDirectory);
+            options.OutputPath ?? DefaultOutputDirectory,
+            ResolveModel(options.UtilityModelName));
         return UtilityRound.Run(round, episode, weights);
+    }
+
+    /// <summary>`--utility-model=state|advantage`（默认 `state` = 第一轮）。未知值当场抛（退出码 2）。</summary>
+    internal static BardUtilityModel ResolveModel(string model)
+    {
+        if (BardUtility.TryParseModel(model, out var parsed))
+            return parsed;
+        throw new ArgumentException("--utility-model must be 'state' or 'advantage'.");
     }
 
     /// <summary>`--utility-ruler=off|from:to`（默认 `0:8`，缩减轮）。只允许 train/validation 分区。</summary>

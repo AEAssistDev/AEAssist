@@ -146,6 +146,15 @@ internal sealed class CliOptions
     /// <summary>`eval utility --utility-ruler=off|from:to`：判据②的配对 seed 区间（缩减轮默认 0:8）。</summary>
     public string UtilityRuler { get; private set; } = UtilityCommand.DefaultRuler;
 
+    /// <summary>
+    /// `eval utility --utility-model=state|advantage`（默认 `state` = 第一轮）。只由 `eval utility` 消费；
+    /// `advantage` 拟合 44 个状态特征 + 21 个动作特征的动作条件 Q（叶子取 `max_a Q(s,a)`）。
+    /// </summary>
+    public string UtilityModelName { get; private set; } = "state";
+
+    /// <summary>`--utility-model` 是否被显式给过（其它命令传它必须退出码 2，而不是静默忽略）。</summary>
+    public bool UtilityModelSpecified { get; private set; }
+
     /// <summary>`eval prices --price-stride=N`：每 N 个决策点取一个状态（确定性抽样；默认 4）。</summary>
     public int PriceStride { get; private set; } = 4;
 
@@ -419,6 +428,10 @@ internal sealed class CliOptions
                 case "utility-lambda": options.UtilityLambda = CliOptionParsing.ParseDouble(key, value); break;
                 case "utility-holdout-every": options.UtilityHoldoutEvery = CliOptionParsing.ParseInt(key, value); break;
                 case "utility-ruler": options.UtilityRuler = CliOptionParsing.Require(key, value); break;
+                case "utility-model":
+                    options.UtilityModelName = CliOptionParsing.Require(key, value);
+                    options.UtilityModelSpecified = true;
+                    break;
                 case "export": options.ExportPath = CliOptionParsing.Require(key, value); break;
                 case "lock-burst": options.LockBurst = true; break;
                 case "lock-dot": options.LockDot = true; break;
@@ -584,6 +597,8 @@ internal sealed class CliOptions
             throw new ArgumentException("--utility-lambda must be finite and >= 0 (0 = ordinary least squares).");
         if (options.UtilityHoldoutEvery < 2)
             throw new ArgumentException("--utility-holdout-every must be at least 2.");
+        if (!BardUtility.TryParseModel(options.UtilityModelName, out _))
+            throw new ArgumentException("--utility-model must be 'state' or 'advantage'.");
         // D6 的两个结构整数：oGCD 预算超过一个集合的缓冲容量只是越界，GCD 分支超过动作总数只是空转。
         if (options.Episode.OgcdPerSlot is < 1 or > BardSequenceSearch.MaxOgcdOptions)
             throw new ArgumentException(

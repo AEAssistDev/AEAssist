@@ -336,6 +336,294 @@ public class UtilityTests
         Assert.Equal(2, Program.Main(["baseline", "--utility=artifacts/utility/definitely-missing.json"]));
     }
 
+    // ---------------------------------------------------------------- 第二轮：动作条件模型
+
+    private static readonly int CausticRemainingIndex =
+        Array.IndexOf(BardUtilityFeatures.Names, "causticRemainingOf45s");
+
+    private static readonly int StormRemainingIndex =
+        Array.IndexOf(BardUtilityFeatures.Names, "stormRemainingOf45s");
+
+    [Fact]
+    public void ActionFeaturesAreStableDeterministicAndClassed()
+    {
+        var names = BardUtilityActionFeatures.Names;
+        Assert.Equal(BardUtilityActionFeatures.Count, names.Length);
+        Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(BardUtility.AdvantageFeatureCount, BardUtility.FeatureCount + names.Length);
+        Assert.Equal(65, BardUtility.AdvantageFeatureCount);
+        Assert.Equal("isCausticRefresh", names[0]);
+        Assert.Equal("barrageRemainingXIsProcSpender", names[^1]);
+        Assert.Equal(BardUtility.FeatureCount + names.Length, BardUtility.AdvantageFeatureNames.Length);
+
+        var state = State();
+        var roll = BardRollout.Start(state);
+        var stateFeatures = new float[BardUtilityFeatures.Count];
+        BardUtilityFeatures.Fill(in roll, in state, 0L, stateFeatures);
+        var first = new float[BardUtilityActionFeatures.Count];
+        var second = new float[BardUtilityActionFeatures.Count];
+        BardUtilityActionFeatures.Fill(BardAction.CausticBite, stateFeatures, first);
+        BardUtilityActionFeatures.Fill(BardAction.CausticBite, stateFeatures, second);
+        Assert.Equal(first, second);
+        for (var index = 0; index < first.Length; index++)
+        {
+            Assert.True(float.IsFinite(first[index]), $"action feature '{names[index]}' is not finite");
+            Assert.InRange(first[index], -1f, 1f);
+        }
+
+        // 每个候选 GCD 恰好落进一个类别（"other" 是参考类别，所以不单列）。
+        for (var actionIndex = 0; actionIndex < BardActions.Count; actionIndex++)
+        {
+            var action = (BardAction)actionIndex;
+            if ((BardActions.Of(action).Tags & BardActionTag.Gcd) == 0)
+                continue;
+            BardUtilityActionFeatures.Fill(action, stateFeatures, first);
+            var classSum = first[0] + first[1] + first[2] + first[3] + first[4] + first[5] + first[6];
+            Assert.Equal(1f, classSum);
+        }
+
+        BardUtilityActionFeatures.Fill(BardAction.WanderersMinuet, stateFeatures, first);
+        Assert.Equal(1f, first[6]);
+        Assert.True(BardUtilityActionFeatures.IsDotRefresh(BardAction.IronJaws));
+        Assert.False(BardUtilityActionFeatures.IsDotRefresh(BardAction.BurstShot));
+    }
+
+    [Fact]
+    public void InteractionTermsArePresentAndCarryTheStateIntoTheAction()
+    {
+        var low = State(causticMs: 3_000, stormMs: 0);
+        var lowRoll = BardRollout.Start(low);
+        var stateFeatures = new float[BardUtilityFeatures.Count];
+        BardUtilityFeatures.Fill(in lowRoll, in low, 0L, stateFeatures);
+        var features = new float[BardUtilityActionFeatures.Count];
+
+        BardUtilityActionFeatures.Fill(BardAction.CausticBite, stateFeatures, features);
+        Assert.Equal(stateFeatures[CausticRemainingIndex], features[7]);
+        Assert.Equal(1f, features[10]); // DoT 快没了：任何刷新动作都吃到这一项
+        Assert.Equal(stateFeatures[34], features[11]); // nextDotTick × isDotRefresh
+        Assert.Equal(stateFeatures[40], features[12]); // targetLife × isDotRefresh
+
+        BardUtilityActionFeatures.Fill(BardAction.BurstShot, stateFeatures, features);
+        Assert.Equal(0f, features[0]);
+        Assert.Equal(0f, features[7]); // 非刷新动作没有 DoT 剩余交互
+        Assert.Equal(0f, features[10]);
+
+        BardUtilityActionFeatures.Fill(BardAction.RefulgentArrow, stateFeatures, features);
+        Assert.Equal(stateFeatures[1], features[13]); // soulVoice × proc spender
+        Assert.Equal(stateFeatures[20], features[19]); // hawksEye × proc spender
+        Assert.Equal(stateFeatures[21], features[20]); // barrage × proc spender
+
+        BardUtilityActionFeatures.Fill(BardAction.ApexArrow, stateFeatures, features);
+        Assert.Equal(stateFeatures[2], features[15]); // repertoire × apex/blast
+        Assert.Equal(stateFeatures[18], features[16]); // blastReady × apex/blast
+        Assert.Equal(stateFeatures[29], features[18]); // partyBuff × apex/blast
+    }
+
+    [Fact]
+    public void AdvantageModelHashAndDocumentRoundTrip()
+    {
+        using var directory = new TemporaryDirectory("utility-advantage-contract");
+        var coefficients = Enumerable.Range(0, BardUtility.AdvantageFeatureCount)
+            .Select(static index => 0.5d + (index * 0.25d))
+            .ToArray();
+        var hash = UtilityDocument.ComputeHash(BardUtility.AdvantageFactsHash, coefficients, BardUtilityModel.Advantage);
+        UtilityDocument.Write(
+            directory.Path, coefficients, BardUtility.AdvantageFactsHash, hash, "2026-10-26", 1, 7, 70,
+            new Dictionary<string, object?>(StringComparer.Ordinal) { ["model"] = "advantage" },
+            BardUtilityModel.Advantage);
+
+        var json = File.ReadAllText(Path.Combine(directory.Path, "utility.json"));
+        Assert.Contains("\"model\": \"advantage\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"featureCount\": 65", json, StringComparison.Ordinal);
+        Assert.Contains("\"method\": \"action-conditioned-ridge\"", json, StringComparison.Ordinal);
+        Assert.True(File.ReadAllText(Path.Combine(directory.Path, "Utility.g.cs"))
+            .Contains("BardUtilityModel.Advantage", StringComparison.Ordinal));
+
+        var loaded = UtilityDocument.Load(Path.Combine(directory.Path, "utility.json"));
+        Assert.Equal(BardUtilityModel.Advantage, loaded.Model);
+        Assert.Equal(BardUtility.AdvantageFeatureCount, loaded.CoefficientCount);
+        Assert.Equal(coefficients[0], loaded.Coefficients[0], 12);
+        Assert.Equal(coefficients[^1], loaded.Coefficients[^1], 12);
+
+        // 两跑逐字节相同。
+        var bytes = File.ReadAllBytes(Path.Combine(directory.Path, "utility.json"));
+        UtilityDocument.Write(
+            directory.Path, coefficients, BardUtility.AdvantageFactsHash, hash, "2026-10-26", 1, 7, 70,
+            new Dictionary<string, object?>(StringComparer.Ordinal) { ["model"] = "advantage" },
+            BardUtilityModel.Advantage);
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(directory.Path, "utility.json")));
+
+        // 把 model 改回 state：featureCount / features / factsHash 全对不上，装载必须拒绝。
+        var tamperedPath = Path.Combine(directory.Path, "utility.json");
+        File.WriteAllText(tamperedPath, json.Replace("\"model\": \"advantage\"", "\"model\": \"state\""));
+        Assert.Throws<InvalidDataException>(() => UtilityDocument.Load(tamperedPath));
+
+        // 未知模型名同样拒绝（不猜、不退回 state）。
+        File.WriteAllText(tamperedPath, json.Replace("\"model\": \"advantage\"", "\"model\": \"mystery\""));
+        Assert.Throws<InvalidDataException>(() => UtilityDocument.Load(tamperedPath));
+    }
+
+    [Fact]
+    public void StateModelCanonicalHashIsUnchangedByTheSecondRound()
+    {
+        // 第一轮的规范输入：没有 model 字段、44 个特征。第二轮的代码必须逐字复算同一个哈希。
+        var coefficients = Enumerable.Range(0, BardUtilityFeatures.Count)
+            .Select(static index => 1d / (index + 1))
+            .ToArray();
+        var builder = new StringBuilder(4_096);
+        builder.Append("{\"schema\":\"").Append(BardUtility.Schema).Append("\",\"version\":1,\"factsHash\":");
+        builder.Append('"').Append(BardUtility.FactsHash).Append('"');
+        builder.Append(",\"featureCount\":44,\"features\":[");
+        for (var index = 0; index < BardUtilityFeatures.Names.Length; index++)
+        {
+            if (index > 0)
+                builder.Append(',');
+            builder.Append('"').Append(BardUtilityFeatures.Names[index]).Append('"');
+        }
+
+        builder.Append("],\"coefficients\":{");
+        for (var index = 0; index < coefficients.Length; index++)
+        {
+            if (index > 0)
+                builder.Append(',');
+            builder.Append('"').Append(BardUtilityFeatures.Names[index]).Append("\":\"");
+            builder.Append(unchecked((ulong)BitConverter.DoubleToInt64Bits(coefficients[index])).ToString("X16"));
+            builder.Append('"');
+        }
+
+        builder.Append("}}");
+        var expected = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+        Assert.Equal(expected, UtilityDocument.ComputeHash(BardUtility.FactsHash, coefficients));
+        Assert.Equal(expected, UtilityDocument.ComputeHash(BardUtility.FactsHash, coefficients, BardUtilityModel.State));
+
+        // state 的 utility.json 不写 model 字段（缺省 = state，第一轮的字节不用改）。
+        using var directory = new TemporaryDirectory("utility-state-no-model");
+        var hash = UtilityDocument.ComputeHash(BardUtility.FactsHash, coefficients);
+        UtilityDocument.Write(
+            directory.Path, coefficients, BardUtility.FactsHash, hash, "2026-10-26", 10, 7, 70,
+            new Dictionary<string, object?>(StringComparer.Ordinal));
+        var json = File.ReadAllText(Path.Combine(directory.Path, "utility.json"));
+        Assert.DoesNotContain("\"model\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"featureCount\": 44", json, StringComparison.Ordinal);
+        Assert.Equal(BardUtilityModel.State, UtilityDocument.Load(Path.Combine(directory.Path, "utility.json")).Model);
+    }
+
+    [Fact]
+    public void AdvantageFitRecoversThePlantedInteractionSigns()
+    {
+        var causticAction = (int)BardAction.CausticBite;
+        var fillerAction = (int)BardAction.BurstShot;
+        var procAction = (int)BardAction.RefulgentArrow;
+        var interaction = Array.IndexOf(BardUtilityActionFeatures.Names, "causticRemainingXIsCausticRefresh");
+        var lowInteraction = Array.IndexOf(BardUtilityActionFeatures.Names, "dotMissingOrLowXIsDotRefresh");
+        Assert.True(interaction >= 0 && lowInteraction >= 0);
+
+        var states = new List<UtilityStateSample>(60);
+        var rows = new List<UtilityMonteCarloRow>(180);
+        for (var index = 0; index < 60; index++)
+        {
+            var caustic = 0.05 + (index % 19) * 0.05; // 0.05..0.95
+            var features = new double[BardUtilityFeatures.Count];
+            features[0] = 1d;
+            features[CausticRemainingIndex] = caustic;
+            features[StormRemainingIndex] = caustic;
+            features[1] = 0.5;
+            features[2] = 0.33;
+            states.Add(new UtilityStateSample
+            {
+                Features = features,
+                Actions = [],
+                V0Target = 0d,
+                V0Source = "synthetic",
+                Scenario = "synthetic",
+                AtMs = index,
+            });
+            foreach (var action in new[] { causticAction, fillerAction, procAction })
+            {
+                var actionFeatures = new double[BardUtilityActionFeatures.Count];
+                var stateSpan = new float[BardUtilityFeatures.Count];
+                for (var feature = 0; feature < stateSpan.Length; feature++)
+                    stateSpan[feature] = (float)features[feature];
+                var actionSpan = new float[BardUtilityActionFeatures.Count];
+                BardUtilityActionFeatures.Fill((BardAction)action, stateSpan, actionSpan);
+                for (var feature = 0; feature < actionSpan.Length; feature++)
+                    actionFeatures[feature] = actionSpan[feature];
+
+                // 植入：刷新在 DoT 剩得多时更不值钱（负交互），DoT 快没了时更值钱（正交互）。
+                var target = 50_000d
+                             + (1_000d * caustic)
+                             + (900d * actionFeatures[0])
+                             - (3_000d * caustic * actionFeatures[0])
+                             + (800d * actionFeatures[lowInteraction]);
+                rows.Add(new UtilityMonteCarloRow("synthetic", index, BardActions.Of((BardAction)action).Key.Value, target));
+            }
+        }
+
+        var fit = UtilityAdvantageFit.Run(states, rows, lambda: 0d, holdoutEvery: 5);
+        Assert.Equal(BardUtility.AdvantageFeatureCount, fit.Coefficients.Length);
+        Assert.Equal(180, fit.Rows);
+        Assert.True(fit.Train.R2 > 0.999, $"train r2={fit.Train.R2}");
+        Assert.True(fit.Holdout.R2 > 0.999, $"holdout r2={fit.Holdout.R2}");
+        Assert.True(fit.Train.ContrastR2 > 0.999, $"train contrast r2={fit.Train.ContrastR2}");
+        Assert.True(fit.Holdout.ContrastR2 > 0.99, $"holdout contrast r2={fit.Holdout.ContrastR2}");
+        Assert.True(fit.Train.Rmse < 1e-3, $"train rmse={fit.Train.Rmse}");
+        Assert.True(fit.Coefficients[BardUtility.FeatureCount + interaction] < 0d);
+        Assert.True(fit.Coefficients[BardUtility.FeatureCount + lowInteraction] > 0d);
+        Assert.Equal(-3_000d, fit.Coefficients[BardUtility.FeatureCount + interaction], 3);
+        Assert.Equal(800d, fit.Coefficients[BardUtility.FeatureCount + lowInteraction], 3);
+        Assert.Equal(21, UtilityAdvantageFit.ActionCoefficients(fit.Coefficients).Count);
+    }
+
+    [Fact]
+    public void AdvantageValueIsTheBestActionAndRewardsRefreshingWhenTheDotsAreGone()
+    {
+        var coefficients = new double[BardUtility.AdvantageFeatureCount];
+        var lowInteraction = Array.IndexOf(BardUtilityActionFeatures.Names, "dotMissingOrLowXIsDotRefresh");
+        var remainingInteraction = Array.IndexOf(BardUtilityActionFeatures.Names, "causticRemainingXIsCausticRefresh");
+        coefficients[BardUtility.FeatureCount + lowInteraction] = 1_000d;
+        coefficients[BardUtility.FeatureCount + remainingInteraction] = -1_000d;
+        var utility = new BardUtility(BardUtilityModel.Advantage, coefficients);
+
+        var missing = State(causticMs: 0, stormMs: 0);
+        var missingRoll = BardRollout.Start(missing);
+        var present = State(causticMs: 30_000, stormMs: 30_000);
+        var presentRoll = BardRollout.Start(present);
+
+        var missingValue = utility.Value(in missingRoll, in missing, 0L);
+        var presentValue = utility.Value(in presentRoll, in present, 0L);
+        Assert.Equal(1_000d, missingValue, 6);
+        Assert.True(utility.TryBestAction(in missingRoll, in missing, 0L, out var best, out var bestValue));
+        Assert.Equal(BardAction.CausticBite, best);
+        Assert.Equal(missingValue, bestValue, 6);
+        Assert.Equal(0d, presentValue, 6);
+        Assert.True(utility.ActionValue(in presentRoll, in present, 0L, BardAction.CausticBite) < 0d);
+        var stateUtility = new BardUtility(new double[BardUtility.FeatureCount]);
+        Assert.Throws<InvalidOperationException>(
+            () => stateUtility.ActionValue(in presentRoll, in present, 0L, BardAction.BurstShot));
+    }
+
+    [Fact]
+    public void AdvantageModelIsOptInThroughTheCli()
+    {
+        Assert.Equal(2, Program.Main(["baseline", "--utility-model=advantage"]));
+        Assert.Equal(2, Program.Main(["eval", "utility", "--generated-on=2026-10-26", "--utility-model=mystery"]));
+        Assert.Equal(2, Program.Main(["eval", "ceiling", "--fights=free", "--decisions=1", "--workers=1",
+            "--generated-on=2026-10-26", "--utility-model=advantage"]));
+
+        // 端到端：15 秒 free 变体接上优势叶子，两跑逐位相同、无违规。
+        EnsureSchedules();
+        var utility = new BardUtility(
+            BardUtilityModel.Advantage,
+            Enumerable.Range(0, BardUtility.AdvantageFeatureCount).Select(static index => index * 0.001d).ToArray());
+        var first = Run(ShortEpisode with { Utility = utility });
+        var second = Run(ShortEpisode with { Utility = utility });
+        Assert.Equal(first.ObjectiveValue, second.ObjectiveValue);
+        Assert.Equal(first.ExpectedDamage, second.ExpectedDamage);
+        Assert.Equal(first.GcdSubmissions, second.GcdSubmissions);
+        Assert.Equal(first.Trace.ToArray(), second.Trace.ToArray());
+        Assert.Equal(0, first.ControlViolations);
+    }
+
     // ---------------------------------------------------------------- 门算术
 
     [Fact]

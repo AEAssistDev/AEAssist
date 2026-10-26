@@ -117,6 +117,17 @@ internal static class Program
             }
         }
 
+        // D4 第二轮：`--utility-model` 只选**拟合**哪种模型，属于 `eval utility` 的开关；
+        // 其它命令静默忽略会让"优势模型"看起来生效了。
+        var isUtilityCommand = mode == "eval" && args.Length > 1
+            && args[1].Equals("utility", StringComparison.OrdinalIgnoreCase);
+        if (options.UtilityModelSpecified && !isUtilityCommand)
+        {
+            Console.Error.WriteLine(
+                "--utility-model is only supported by 'eval utility' (it selects the model that gets fitted).");
+            return 2;
+        }
+
         var isKpiCommand = mode == "eval" && args.Length > 1
             && args[1].Equals("kpi", StringComparison.OrdinalIgnoreCase);
         if (!isKpiCommand && (options.ThresholdsPath is not null || options.FailOnRegression))
@@ -451,21 +462,26 @@ internal static class Program
                eval utility --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--out=artifacts/utility]
                        [--utility-max-states=N] [--utility-stride=N] [--utility-mc-states=N]
                        [--utility-iterations=N] [--utility-lambda=L] [--utility-holdout-every=N]
-                       [--utility-ruler=off|from:to] [--workers=N] [--weights=path]
-                       D4 renewal value V(s) (brd-utility-v1), learned by fitted value iteration:
-                       V_{k+1}(s) = max_a [r + V_k(s')], gamma = 1, episodic, linear/ridge over 44
-                       features. Sampling walks the production decision frames of the training family
-                       (11 scenes incl. free + lindwurm) and records (features(s), a, r, features(s'),
-                       done) with the THREE CANDIDATE-ELIGIBILITY GATES OFF (the diagnostic GCD surface
-                       from CopyGcdCandidates) and a Monte-Carlo check subset. V_0 = the current search
-                       value (8-slot best sequence score). Writes deterministic utility.json + Utility.g.cs
-                       plus fit.json / fit.md. The induced policy (argmax_a [r + V(s')], wired as the
-                       opt-in leaf Damage + V(s)) runs free + lindwurm; gates: (1) combined gain >= 80%
-                       of D0's +0.621% (+0.4968%), (2) paired-seed ci95 lower > 0, (3) dotUptime >= 95%.
-                       Gates are reported, not an exit code. Defaults are a REDUCED ROUND (max-states 240,
-                       stride 4, mc-states 12, ruler 0:8): a full round sets max-states 0 / stride 1 /
-                       mc-states ~400 / ruler 0:40 and takes hours. --generated-on is required and never
-                       read from the clock; utility.json has no wall clock (same inputs -> same bytes).
+                       [--utility-ruler=off|from:to] [--utility-model=state|advantage]
+                       [--workers=N] [--weights=path]
+                       D4 renewal value (brd-utility-v1). --utility-model=state (default) is round 1
+                       (fitted value iteration over 44 state features; unchanged bytes / utilityHash).
+                       state: V_{k+1}(s) = max_a [r + V_k(s')], gamma = 1, episodic, linear/ridge over
+                       44 features. advantage: Q(s,a) = 44 state features + 21 action features (class
+                       indicators + interactions such as dot remaining x is-refresh), fitted by ridge on
+                       the per-action Monte-Carlo Q rows; the leaf is Damage + max_a Q(s_leaf, a), and
+                       argmax_a Q = argmax_a (Q - V) so the ranking is action-conditioned.
+                       Sampling walks the production decision frames of the training family (11 scenes
+                       incl. free + lindwurm) and records (features(s), a, r, features(s'), done) with the
+                       THREE CANDIDATE-ELIGIBILITY GATES OFF (the diagnostic GCD surface from
+                       CopyGcdCandidates) plus the Monte-Carlo Q rows. Writes deterministic utility.json +
+                       Utility.g.cs plus fit.json / fit.md. The induced policy runs free + lindwurm;
+                       gates: (1) combined gain >= 80% of D0's +0.621% (+0.4968%), (2) paired-seed ci95
+                       lower > 0, (3) dotUptime >= 95%. Gates are reported, not an exit code. Defaults are
+                       a REDUCED ROUND (max-states 240, stride 4, mc-states 12, ruler 0:8): a full round
+                       sets max-states 0 / stride 1 / mc-states ~400 / ruler 0:40 and takes hours.
+                       --generated-on is required and never read from the clock; utility.json has no wall
+                       clock (same inputs -> same bytes).
               eval structure --generated-on=YYYY-MM-DD [--seeds=0:1] [--workers=N]
                        [--out=artifacts/reports/structure] [--weights=path]
                        [--beam-depth=N] [--beam-width=N] [--ogcd-per-slot=N] [--gcd-branches=N]

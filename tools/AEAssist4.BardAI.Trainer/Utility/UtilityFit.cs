@@ -468,7 +468,7 @@ internal static class UtilityFit
 
     // 留出：每 `holdoutEvery` 个状态取 1 个（下标 `holdoutEvery - 1`、`2 * holdoutEvery - 1`…）。
     // 状态数不足以同时留出与训练时（≤ 2 个）不留出，残差按训练集报（报告里写 n）。
-    private static void MarkHoldout(IReadOnlyList<UtilityStateSample> states, int holdoutEvery)
+    internal static void MarkHoldout(IReadOnlyList<UtilityStateSample> states, int holdoutEvery)
     {
         foreach (var state in states)
             state.Holdout = false;

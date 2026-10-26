@@ -150,11 +150,12 @@
 - **处置（按计划 D3 中止条款）**：**不接默认路径**，默认叶子回到「只算 DoT 的终值」。实现保留为 `--prices` opt-in（默认 null，读数逐字节不变），`prices.json` 与 fit 报告留在 `artifacts/prices/` 作为复现证据；`pricesHash = 2508d3f2…`。下一轮若再试，先去掉 DoT 双计、把窗口价换成策略可观测的特征。
 - **出处**：2026-10-26 本机；`artifacts/prices/{prices.json,fit.json,fit.md}`；读数见 [readings.md](readings.md) 的「D3 影子价格」。
 
-## 16. D4 线性 `V(s)` 的诱导策略掉分：合并 −6.9 %、DoT 覆盖 55.8 % / 34.3 %
+## 16. D4 的诱导策略两轮都掉分：状态 `V` 合并 −6.9 %，逐动作 `Q` 合并 −6.6 %
 
 - **假设**：44 个特征 + 拟合值迭代学出的 `V(s)` 作为叶子（`Damage + V(s)`）能拿到 D0 一步改进的 ≥80 %。
 - **方法**：`eval utility`，训练族 11 场 500 个决策状态 / 3 222 条转移 / 3 131 场 MC 续跑（三道候选资格门关闭）；`V_0 = max_a Q^π(s,a)`（ceiling 续跑，r² 0.9717）；FVI 用分区岭回归、留出 Bellman 残差首降即停（第 4 轮 170 437）。
 - **读数**：诱导策略 free **−5.258 %**（DoT 55.78 %）、lindwurm **−9.324 %**（DoT 34.27 %）、合并 **−6.912 %**；配对 seed ci95 [−1 115.6, −786.4]；`eval --suite=selection --utility` −5.79 %。判据①②③全不成立。
 - **结论**：**不是样本量**。V 的**水平**被时间特征吸收（elapsed +153 996、fightRemaining +126 534），分区投影后 DoT 剩余系数仍为负（caustic −2 170、storm −729），叶子惩罚补 DoT → DoT 覆盖崩 → 伤害掉。根因是「拟合 V 的水平 + 资源项与时间强共线」的**目标形式**；满轮约 3× 状态（外推 ≈1.38 h），同形式不会翻盘。
 - **处置**：按计划 D4 中止——**保留 D0 一步续跑做离线测量，热路径维持现行搜索**；`--utility` 保持 opt-in（默认 null，selection 逐字节 29 058.59）。下一轮若再试，先改目标形式（学 `A(s,a)=Q−V` 或对资源项加单调约束），而不是加样本。
-- **出处**：2026-10-26 本机；`artifacts/utility/{utility.json,fit.json,fit.md}`；读数见 [readings.md](readings.md) 的「D4」。
+- **第二轮（2026-10-26，advantage 模型）**：按本节原文改学逐动作 `Q(s,a)`——44 状态特征 + 21 动作特征（类别 + 交互），逐动作 MC 的 Q 行作目标，一次分区岭回归。整体 r² 0.9702/0.9680，但 **contrast r²（减掉状态均值、只看动作差）= −2.51 / −3.14**；诱导策略合并 **−6.608 %**（配对 ci95 [−1 963.3..−1 584.1]），`dotUptime` **100 %**、违规 0。DoT 崩被动作交互修好（`dotMissingOrLow × refresh` = −1 796.7，语义正确），但动作排序仍然错——**线性模型解释状态水平、解释不了动作差**，这是函数类的上限，不是样本量或目标形式。两轮都未过① ⇒ 中止生效：**D5 / X4 / X5 不做**，D0 只做离线测量。
+- **出处**：2026-10-26 本机；`artifacts/utility/{utility.json,fit.json,fit.md}` 与 `artifacts/utility-advantage/{utility.json,fit.json,fit.md}`（`utilityHash` 分别见各 `fit.json`）；读数见 [readings.md](readings.md) 的「D4」与「D4 第二轮」。
