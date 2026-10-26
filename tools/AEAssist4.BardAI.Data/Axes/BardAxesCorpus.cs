@@ -156,7 +156,8 @@ public static class BardAxesCorpus
                 bossActorSource,
                 events,
                 Relative(corpus, directory),
-                selected.IdentityHitRate));
+                selected.IdentityHitRate,
+                actors.Select(actor => new BardAxesActor(actor.Id, actor.Name, actor.SubType)).ToArray()));
         }
 
         return inputs
@@ -346,8 +347,9 @@ public static class BardAxesCorpus
                 if (actor.ValueKind != JsonValueKind.Object)
                     continue;
                 var id = ReadLong(actor, "id") ?? 0;
+                var name = ReadString(actor, "name") ?? string.Empty;
                 var subType = ReadString(actor, "subType") ?? string.Empty;
-                actors.Add(new ActorRow(id, subType));
+                actors.Add(new ActorRow(id, name, subType));
             }
 
             return actors;
@@ -409,7 +411,7 @@ public static class BardAxesCorpus
         long DurationMs,
         int BardActorId);
 
-    private sealed record ActorRow(long Id, string SubType);
+    private sealed record ActorRow(long Id, string Name, string SubType);
 
     private readonly record struct Candidate(
         string MetaPath,

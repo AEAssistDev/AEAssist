@@ -1,4 +1,5 @@
 using AEAssist4.BardAI.Data.Axes;
+using AEAssist4.BardAI.Data.Buffs;
 using AEAssist4.BardAI.Data.Facts;
 
 namespace AEAssist4.BardAI.Data;
@@ -9,6 +10,7 @@ namespace AEAssist4.BardAI.Data;
 /// 否则是循环论证（见 `docs/ai-acr/target-architecture.md` 的「两条边界」）。
 ///
 /// `data facts` 已落 B2 的 DoT 全局时钟复核；`data axes` 已落 C1/C2 的逐秒共识轴与人工轴对比；
+/// `data buffs` 已落 C3 的队友 buff / 自己 buff 相位分布；
 /// `ingest` / `reference` 仍只报「B2/B5 落地」并以退出码 2 结束。不做静默 0：一个还没实现的管道打 0
 /// 会让 CI 与脚本以为数据已经产出。
 /// </summary>
@@ -42,6 +44,9 @@ public static class Program
         if (string.Equals(subcommand, "axes", StringComparison.Ordinal))
             return BardAxesCommand.Run(args[2..]);
 
+        if (string.Equals(subcommand, "buffs", StringComparison.Ordinal))
+            return PartyBuffsCommand.Run(args[2..]);
+
         if (string.Equals(subcommand, "ingest", StringComparison.Ordinal)
             || string.Equals(subcommand, "reference", StringComparison.Ordinal))
         {
@@ -50,7 +55,7 @@ public static class Program
         }
 
         Console.Error.WriteLine(
-            $"unknown data subcommand '{subcommand}' (expected ingest|facts|axes|reference).");
+            $"unknown data subcommand '{subcommand}' (expected ingest|facts|axes|buffs|reference).");
         return 2;
     }
 
@@ -73,12 +78,18 @@ public static class Program
                               [--confidence=0.8] [--corpus=artifacts/fflogs]
                               [--schedules=test/AEAssist4.Simulation/Schedules]
                               Build the per-second machine consensus axis and gate it against the human axis.
+              data buffs      [--set=reference|reference-101|reference-102] [--fight=<id>]
+                              [--out=artifacts/reports/party-buffs] --generated-on=YYYY-MM-DD
+                              [--corpus=artifacts/fflogs]
+                              Build the per-fight teammate-buff / own-buff phase distributions from v2 events.
               data reference  [--corpus=<dir>] [--report=<dir>] [--min-parses=<n>]
                               Build the reference sequence list used by kpi-reference / thresholds.
 
             `data facts` reads v2 caches and writes the dot-clock report; it never writes the cache.
             `data axes` reads the reference set's 20 v2 caches and writes one `<fight>.json` per fight plus
             `summary.json`; it never overwrites the human schedule files.
+            `data buffs` reads the same 20 caches and writes the teammate-buff / own-buff phase report
+            (`brd-party-buffs-v1`); it never writes the schedule or the cache.
             `ingest` / `reference` still report "lands with B2/B5" and exit 2. None of them
             exit 0 without producing its declared output.
 

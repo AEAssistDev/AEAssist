@@ -43,16 +43,26 @@ public static class BardAxesEventReader
                 var target = ReadLong(root, "targetID");
                 var targetable = ReadLong(root, "targetable");
                 var ability = 0u;
+                var abilityName = string.Empty;
                 if (root.TryGetProperty("ability", out var abilityElement)
-                    && abilityElement.ValueKind == JsonValueKind.Object
-                    && abilityElement.TryGetProperty("guid", out var guidElement)
-                    && guidElement.ValueKind == JsonValueKind.Number
-                    && guidElement.TryGetUInt32(out var guid))
+                    && abilityElement.ValueKind == JsonValueKind.Object)
                 {
-                    ability = guid;
+                    if (abilityElement.TryGetProperty("guid", out var guidElement)
+                        && guidElement.ValueKind == JsonValueKind.Number
+                        && guidElement.TryGetUInt32(out var guid))
+                    {
+                        ability = guid;
+                    }
+
+                    if (abilityElement.TryGetProperty("name", out var nameElement)
+                        && nameElement.ValueKind == JsonValueKind.String)
+                    {
+                        abilityName = nameElement.GetString() ?? string.Empty;
+                    }
                 }
 
-                events.Add(new BardAxesEvent(timestamp, type, source, target, targetable, ability, index));
+                events.Add(new BardAxesEvent(
+                    timestamp, type, source, target, targetable, ability, index, abilityName, ReadLong(root, "duration")));
             }
             catch (JsonException exception)
             {

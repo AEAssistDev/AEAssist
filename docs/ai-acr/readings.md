@@ -546,6 +546,34 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data axes --generated-
   有诗人输出、但没有 add 证据的窗口会停在 `machine-untargetable-bard-active` 且门判红，不猜。
   `targetCount` 只数 Boss 子类型（m1s 的 add 阶段读 0 boss，不是 0 敌对），`stop` 不推断死亡。
 
+# C3 队友 buff 起始时刻分布（2026-10-26 本机）
+
+命令：
+
+```powershell
+dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data buffs --generated-on=2026-10-26
+```
+
+三个参考集各 20 份 parse；只读 `applybuff`/`refreshbuff`（`targetID` = 诗人、`sourceID` = 队友），
+写 `artifacts/reports/party-buffs/`；契约见 [brd-party-buffs-v1.md](../contracts/brd-party-buffs-v1.md)。
+
+| 副本 | 队友状态 | 自身状态 | 未归属来源 | n≥10 的状态 |
+|---|---|---|---|---|
+| lindwurm | 59 | 18 | 39 行 / 172 次（宠物 7 种） | Galvanize 18、Battle Litany 15、Divination 17、Opposition 17、Dark Missionary 15、Helios Conjunction 16、Sun Sign 17、Sacred Soil 12 |
+| m1s | 54 | 17 | 32 / 207（宠物） | Galvanize 17、Sacred Soil 12、Divination 12、Opposition 12、Dark Missionary 12、Helios 11、Sun Sign 12 |
+| m2s | 63 | 21 | 43 / 149（宠物）+ 17 次 LimitBreak 伪 actor | Galvanize 14、Sacred Soil 13、Confession 10、Divination 12、Opposition 12、Medica III 10、Helios 12、Sun Sign 12 |
+
+- **n<10 是常态，不是漏采**：20 份 parse 来自不同队伍，经典团辅经常过不了 10 行——Brotherhood 8/8/7、
+  Mantra 7/7/7、Embolden 5/6/7、Battle Litany 15/9/6、Arcane Circle 1/5/3。这些全部写进
+  `warnings[]` 与 `summary.belowMinSamples[]`（52 / 48 / 57 个），**不删、不补 0**；消费者不许把
+  n<10 当成 20 份相位分布。
+- **未归属**：宠物技能（Whispering Dawn 等 7 种）的 v2 事件只有宠物 actor、没有 owner；LimitBreak
+  伪 actor 的团辅也不落到玩家。两者排除在 `teammateBuffs` 之外，列在 `unknownSources[]`。
+- **自身团辅**单独一栏：Battle Voice / Troubadour / Radiant Finale 都是 n=20，p50 起始
+  4.9/14.3/5.6 s（lindwurm）；歌 2216/2217/2218 的 p50 约 1.8 / 45 / 87 s。
+- **消费者规则（计划 C3）**：训练读 `firstStarts`（每份 parse 一个样本 = 20 份分布）；
+  评测只读固定分位或固定 seed，不随机抽样，保持 `trajectory-v1` 的确定性。
+
 # 重放说明
 
 - 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。

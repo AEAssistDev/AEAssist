@@ -82,6 +82,7 @@
   - [brd-fidelity-v1.md](contracts/brd-fidelity-v1.md) — B6 事件级保真度：报告 schema、cast / DoT 窗口 / buff / damage 口径、阈值重定规则与首轮读数。
   - [fight-schedule.md](contracts/fight-schedule.md) — boss 轴 JSON 格式与边界规则。
   - [brd-axes-v1.md](contracts/brd-axes-v1.md) — 机器共识轴：逐秒可选中/目标数/停手投票、窗口合并、与人工轴 ±1000 ms 对比门、单 parse 草稿差异分类。
+  - [brd-party-buffs-v1.md](contracts/brd-party-buffs-v1.md) — 队友 buff 相位：`applybuff`/`refreshbuff`/`removebuff` 的 source 分类、首次挂载与时长分布、逐秒覆盖、`n >= 10` 与训练/评测分位规则。
 
 ## 规范与图
 

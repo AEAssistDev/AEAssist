@@ -2,7 +2,8 @@ namespace AEAssist4.BardAI.Data.Axes;
 
 /// <summary>
 /// 一条已解码的 v2 事件。轴推导只需要五类事实：可选中状态、诗人身份、施法/读条/伤害活动，
-/// 以及（分类用）非 boss 单位的可选中变化；其他字段一律不读。
+/// 以及（分类用）非 boss 单位的可选中变化；`data buffs`（C3）另读 ability 名字与 duration。
+/// 其他字段一律不读。
 /// </summary>
 public readonly record struct BardAxesEvent(
     long Timestamp,
@@ -11,7 +12,9 @@ public readonly record struct BardAxesEvent(
     long? TargetId,
     long? Targetable,
     uint AbilityId,
-    int Order);
+    int Order,
+    string AbilityName = "",
+    long? DurationMs = null);
 
 /// <summary>`targetabilityupdate` / `cast` / `begincast` / `damage` 的类型常量。</summary>
 public static class BardAxesEventType

@@ -8,11 +8,13 @@ B6 的重放工程：把日志动作重放进模拟世界、逐事件对账，�
 - 直属 `CodegenVerifyTests.cs`：`Codegen --verify` 的空输入 → 0、生成物缺失/手改 → 1。
 - 直属 `FactsReconciliationTests.cs`：`GeneratedFacts` 与 `SimulatedActionSpecs.BardDefaults` 全字段对账、`BardJobFacts` 常量相等。
 - 直属 `FactsDotClockTests.cs`：日志事实的 DoT 全局时钟证据。
+- 直属 `AxesConsensusTests.cs`：C1/C2 机器共识轴——可选中状态机、逐秒投票与低置信度、1 秒洞合并、人工轴 ±1000 ms 配对、两跑逐字节相同、`brd-axes-v1` 字段形状。
+- 直属 `PartyBuffsTests.cs`：C3 队友 buff 相位——队友 / 自己 / 未知源归类、缺 `removebuff` 的战斗结束收口、nearest-rank 分位、两跑逐字节相同、`brd-party-buffs-v1` 字段形状。不读真实缓存，不重复轴测试。
 - 直属 `FidelityGateTests.cs`：B6 对齐器与门的单元测试——DoT 窗口 ±1 跳容差与失败归因、add 窗口排除、buff 刷新不切段与 cast 锚点、阈值文件校验、identity / shift300 控制组、两次测量报告逐字节相同。它引用 Trainer（测量与报告实现），合成数据集只写临时目录。
 
 ## 直属类型
 
-`DataBoundaryTests`、`CodegenVerifyTests`、`FactsReconciliationTests`、`FactsDotClockTests`、`FidelityGateTests`。
+`DataBoundaryTests`、`CodegenVerifyTests`、`FactsReconciliationTests`、`FactsDotClockTests`、`AxesConsensusTests`、`PartyBuffsTests`、`FidelityGateTests`。
 
 ## 引用
 
