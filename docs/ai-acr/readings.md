@@ -643,6 +643,32 @@ r² 0.516，rmse 训练 159.84 / 留出 165.76（mean |y| 184.59）；系数全�
 主因：DoT 剩余与叶子已有的 `TerminalStock` 重复计数；窗口价拟合的是世界支援窗、叶子读的是策略能看到的
 爆发窗；GCD 机会价在等深束槽里不可辨识。详见 [negative-results.md](negative-results.md) §15。
 
+# E1 版本升级演练（2026-10-26 本机，7.5→7.6 假补丁）
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -From 7.5 -To 7.6 -Tag drill-76
+```
+
+隔离 worktree（HEAD `fafd6d0`）里跑完整流水线，4.4 min；live 树 0 改动，worktree 已删。
+合成补丁：`heavy-shot` 威力 160→170、`gauge.dotDurationMs` 45000→42000。
+
+| 步骤 | 状态 | 关键读数 |
+|---|---|---|
+| S0 建 worktree + 输入 + 构建 | pass 8.3 s | 59/60 份事件缓存 actor 匹配（1 份缓存 actor 不符，前后同规则排除） |
+| S0b 补丁前 fidelity | pass 5.5 s | gate=pass；cast 85.0/86.9/80.6 %、DoT 68.0/85.1/74.6 % |
+| S1 factsHash | pass 2.5 s | 9e2ae5d2…→**00aa3977…**（只由威力驱动；gauge 不进 v1 哈希） |
+| S2 Codegen | pass 3.4 s | `--verify` 前=1（stale at line 3）→ generate=0 → 后=0；profile 两个 hash 写回 |
+| S3 补丁后 fidelity | pass 5.9 s | **cast 逐位不动**；DoT 68.0→**22.0 %**、85.1→**41.5 %**、74.6→**70.7 %**；buff 不动；gate=fail（预期） |
+| S4 门槛 | reference-side-unchanged 0.4 s | 除 `gameVersion` 外与 `thresholds-7.5.json` 逐字节相同 |
+| S5 价格 | pass 3.7 min | 5/5 拟合、153 样本、r² 0.493；系数随采样移动（诗心 159.7→136.5、DoT 9.5→19.2、窗口 58.3→72.2） |
+| S6 fit value / gate | **gap** | 命令不存在；`fit value` 原来打 help 返回 0（已改为退出 2 + 墓碑） |
+| S8 收尾 | pass 11.5 s | worktree 删除、tracked 干净、selection **29058.59** |
+
+**三个真问题（下一轮优先项）**：① `fit value` 与 `gate` 没实现，未知命令原来静默成功（已修）；
+② **DoT 时长两个源**——世界读 `GeneratedFacts.DotDurationMs`（gauge 42000），`facts.json.statuses[]` 仍写 45000，
+`factsHash` 只覆盖 statuses、看不见真正改世界的字段，只改 gauge 会让 `FactsReconciliationTests` 红；
+③ `data ingest` / `data facts`（事实推导）/ `data reference` 仍是桩：7.6 的门槛只能换版本号，不能真重算。
+
 # 重放说明
 
 - 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。

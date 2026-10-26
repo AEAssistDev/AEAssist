@@ -182,6 +182,9 @@ internal static class Program
                 "eval" => EvalCommand.Eval(options),
                 "run" => EpisodeCommands.RunEpisode(options),
                 "fflogs-benchmark" => BenchmarkCommand.FflogsBenchmark(options),
+                "fit" => NotYetImplemented(
+                    "fit value 尚未实现（计划步骤 9，E1 演练确认）：没有 rollout 采样 / V 特征 / 目标 / 拟合 / 留出；"
+                    + "不要用 `eval fit` 退化（那会悄悄跑成普通 eval）。"),
                 "fit-terminal-value" => throw new NotSupportedException(
                     "已删除 S3b：V 实测 −3.01 %（aggregate 28 723.04），fit-terminal-value 不再存在。"),
                 "dot-timing" => throw new NotSupportedException(
@@ -194,7 +197,7 @@ internal static class Program
                 "trace" => EpisodeCommands.Trace(options),
                 "death-recovery" => DeathRecoveryMatrix.Run(options),
                 "ogcd-loss" => OgcdLossRunner.Run(options),
-                _ => Help(),
+                _ => UnknownCommand(mode),
             };
 
             return exitCode;
@@ -206,6 +209,22 @@ internal static class Program
             Console.Error.WriteLine(exception.Message);
             return 2;
         }
+    }
+
+    // 尚未实现的命令：明确 stderr + 退出 2。用未捕获的 NotSupportedException 会让进程以
+    // 未处理异常结束（退出码变成 -1），脚本读不出「没跑」和「跑挂了」的区别。
+    private static int NotYetImplemented(string message)
+    {
+        Console.Error.WriteLine(message);
+        return 2;
+    }
+
+    // 未知子命令必须**非零退出**：`fit value` 这种拼错/未实现的命令如果只是打 help 再返回 0，
+    // 脚本会把「什么都没跑」当成成功（E1 演练在 steps 9/10 上就是这么被它骗过一次）。
+    private static int UnknownCommand(string mode)
+    {
+        Console.Error.WriteLine($"unknown command '{mode}'; run without arguments for the command list.");
+        return 2;
     }
 
     private static int Help()

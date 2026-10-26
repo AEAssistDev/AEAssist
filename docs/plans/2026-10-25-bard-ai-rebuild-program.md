@@ -511,6 +511,17 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## E1 版本升级演练
 
+> 状态（2026-10-26）：**已演练一次（4.4 min，隔离 worktree）**。脚本 `tools/version-drill.ps1`；
+> 合成补丁 = heavy-shot 威力 160→170 + `gauge.dotDurationMs` 45000→42000；`factsHash` 9e2ae5d2…→00aa3977…、
+> `tableHash` 123d0cab…→8767233b…。Codegen 先红后绿；**cast 逐位不动、DoT 窗口 68.0/85.1/74.6 % →
+> 22.0/41.5/70.7 %（门红，预期）**；门槛 reference-side unchanged；价格 5/5 拟合。worktree 已删、
+> live 树干净、selection 仍 29058.59。**演练暴露出三个真问题**（下一轮优先项）：
+> ① `fit value` / `gate` 不存在，且拼错的命令原来只打 help 返回 0（已改成退出 2 + 明确墓碑）；
+> ② DoT 时长有两个源——世界读 `GeneratedFacts.DotDurationMs`（gauge），`facts.json.statuses[]` 仍写旧值，
+> 而 `factsHash` 只覆盖 statuses、看不见真正改世界的 gauge；只改 gauge 会让 `FactsReconciliationTests` 红；
+> ③ `data ingest` / `data facts`（事实推导）/ `data reference` 仍是桩，7.6 的门槛只能换版本号。
+> 清单与证据见 `artifacts/reports/version-drill/drill-76.md`（gitignored，脚本可重放）。
+
 把「7.5 → 7.6」当演习跑一遍：改一份假 facts → 重算 `tableHash` / `factsHash` → 跑保真度 → 重算门槛与价格 → 重拟 `V` → 出「版更第一小时」清单。跑不通的环节就是下一轮优先项。
 
 ## E2 文档与契约收口
