@@ -101,6 +101,11 @@ internal static class EvalCommand
         return ReportFailBelow(options, "average objective", average);
     }
 
+    // 场景级并行的度数：`--threads` 默认是核数；夹到 `[1, 核数]`，`--threads=1` 就是串行
+    // （排查/对照时想要"一条一条跑"的读数，不必改代码）。
+    private static int EpisodeScenarioWorkers(CliOptions options) =>
+        Math.Clamp(options.Threads, 1, Environment.ProcessorCount);
+
     // `--suite` 的场次解析是 `eval` 与 `eval kpi` 的**同一份**映射：两边各写一份会让同名的
     // "selection" 跑出不同的场次。未知名字当场抛，不静默退回默认集。
     // `reference` 是 C4 的三副本参考集（只服务 A7 的 KPI 只读门，不是选优尺子）。
@@ -129,7 +134,12 @@ internal static class EvalCommand
                           + (options.AgainstPath is { } againstPath ? $" against={againstPath}" : string.Empty)
                           + GenomeLoader.DescribeProcScript(options, procScript));
 
-        var results = new EpisodeResult[scenarios.Length];
+        // 场景之间互相独立：并行跑，结果按原下标放回（打印顺序、聚合顺序都不变）。
+        var workers = EpisodeScenarioWorkers(options);
+        var results = EpisodeEvaluation.EvaluateIndependent(weights, episode, scenarios, workers);
+        var references = against is null
+            ? null
+            : EpisodeEvaluation.EvaluateIndependent(against, episode, scenarios, workers);
         var potencies = new List<double>(scenarios.Length);
         var expected = new List<double>(scenarios.Length);
         var objectives = new List<double>(scenarios.Length);
@@ -139,8 +149,7 @@ internal static class EvalCommand
         for (var index = 0; index < scenarios.Length; index++)
         {
             var scenario = scenarios[index];
-            var result = EpisodeEvaluation.Evaluate(weights, episode, scenario);
-            results[index] = result;
+            var result = results[index];
             potencies.Add(result.TotalPotency);
             expected.Add(result.ExpectedDamage);
             objectives.Add(result.ObjectiveValue);
@@ -151,9 +160,9 @@ internal static class EvalCommand
                        + $"gcd={result.GcdSubmissions,3} dot={result.DotUptime,6:P1} "
                        + $"waste={result.WastedBurstMs,6}ms active={result.ActiveMs / 1000.0,5:0.0}s "
                        + $"resurrected={result.ResurrectedAtMs}ms recovery={result.PostResurrectionGcds}gcd/{result.PostResurrectionPotency:0}pot";
-            if (against is not null)
+            if (references is not null)
             {
-                var reference = EpisodeEvaluation.Evaluate(against, episode, scenario);
+                var reference = references[index];
                 var delta = (result.ObjectiveValue - reference.ObjectiveValue) / Math.Max(1d, reference.ObjectiveValue);
                 deltaObjective.Add(delta);
                 line += $"  vs {reference.ObjectiveValue,7:0} ({delta:+0.0%;-0.0%;0.0%})";

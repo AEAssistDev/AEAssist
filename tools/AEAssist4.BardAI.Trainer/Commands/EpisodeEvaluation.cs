@@ -33,6 +33,32 @@ internal static class EpisodeEvaluation
         return RunOnce(policy, episode, scenario);
     }
 
+    /// <summary>
+    /// 一组**互相独立**的场景并行跑（`eval --suite` / `baseline` / `trace` 用）。每场一份新 `BardPolicy`：
+    /// 策略跨场没有需要保留的状态（同一份权重、同一份观测口径），2026-10-26 已按「每场新 policy」与
+    /// 「整族共用一个 policy」逐场对数，读数逐位相同（selection 5 场全部相同，aggregate 29 058.59）。
+    /// **训练不走这里**：`train` 已经在候选维度上 `Parallel.For`，再嵌一层只会把线程池撑爆。
+    /// </summary>
+    internal static EpisodeResult[] EvaluateIndependent(
+        float[] weights, EpisodeOptions episode, IReadOnlyList<EpisodeScenario> scenarios, int workers)
+    {
+        var results = new EpisodeResult[scenarios.Count];
+        if (workers <= 1 || scenarios.Count <= 1)
+        {
+            for (var index = 0; index < scenarios.Count; index++)
+                results[index] = RunOnce(BardPolicy.Create(episode.ToPolicyOptions(weights)), episode, scenarios[index]);
+            return results;
+        }
+
+        Parallel.For(
+            0,
+            scenarios.Count,
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Min(workers, scenarios.Count) },
+            index => results[index] = RunOnce(
+                BardPolicy.Create(episode.ToPolicyOptions(weights)), episode, scenarios[index]));
+        return results;
+    }
+
     // 一篇 episode 的执行入口：**同一个跑批里可以在 AI 与手写规则表之间切**。
     // 两条路径共用 `BardEpisodeRunner` 的调度/世界/记账，只有 rotation 不同——这是"AI vs 手写"可比的前提。
     // C5：扰动的 GCD 余量在这里（建世界之前）落地；DoT 相位 / 队友窗 / 目标寿命由 `Run` 按同一个纯函数补齐。
