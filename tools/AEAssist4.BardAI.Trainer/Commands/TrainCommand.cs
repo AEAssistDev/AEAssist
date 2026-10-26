@@ -6,7 +6,7 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// `train` 这一域：ES 每一代的场景选择、候选评分、`--ruler` 配对尺子、`--sigma-scale` 白化，
-/// 以及训练日志的 27 个列名。入口是 `TrainCommand.Train`（由 `Program.Main` 分发）；
+/// 以及训练日志的 25 个列名。入口是 `TrainCommand.Train`（由 `Program.Main` 分发）；
 /// `TrainLogColumns` 是对外契约（旧日志要能逐列对比），单测直接读它。
 /// </summary>
 internal static class TrainCommand
@@ -97,13 +97,14 @@ internal static class TrainCommand
 
     // ---- 训练日志 CSV（S6b）----
 
-    // 训练日志的 27 个列名：**顺序与拼写是对外契约**（旧日志要能逐列对比），所以只在这里写一次，
+    // 训练日志的 25 个列名：**顺序与拼写是对外契约**（旧日志要能逐列对比），所以只在这里写一次，
     // 表头与每行的列数由同一个 `CsvTable` 维护。改列 = 改这里 + `Train` 里那一次 `AddRow`。
+    // X2 删掉了意图派生的 `switches` / `phase_ms` 两列（训练器的意图计数已不存在）。
     internal static readonly string[] TrainLogColumns =
     [
         "generation", "best", "mean", "global_best", "sigma", "potency", "gcd", "ogcd", "gaps",
-        "dot_uptime", "burst_potency", "dot_locked_potency", "banned_potency", "violations", "switches",
-        "phase_ms", "mix1_potency", "mix2_potency", "objective", "own", "party_buff", "raw_potency",
+        "dot_uptime", "burst_potency", "dot_locked_potency", "banned_potency", "violations",
+        "mix1_potency", "mix2_potency", "objective", "own", "party_buff", "raw_potency",
         "ruler_mean", "ruler_lo", "ruler_hi", "ruler_n", "ruler_n_eff",
     ];
 
@@ -199,7 +200,7 @@ internal static class TrainCommand
 
             var free = bestRun[0];
             var violations = bestRun.Sum(run => run.ControlViolations);
-            // 27 个字段按 `TrainLogColumns` 的顺序给；`--ruler=off` 时五个 ruler 列是空串
+            // 25 个字段按 `TrainLogColumns` 的顺序给；`--ruler=off` 时五个 ruler 列是空串
             // （原来那串手写的 ",,,,," 已删除——空串由 `CsvTable` 照常当空字段写出去）。
             csv.AddRow(
                 generation.ToString(CultureInfo.InvariantCulture),
@@ -216,8 +217,6 @@ internal static class TrainCommand
                 Inv($"{PotencyAt(bestRun, 2):0}"),
                 Inv($"{PotencyAt(bestRun, 3):0}"),
                 violations.ToString(CultureInfo.InvariantCulture),
-                free.IntentSwitches.ToString(CultureInfo.InvariantCulture),
-                Inv($"{free.AveragePhaseMs:0}"),
                 Inv($"{PotencyAt(bestRun, 4):0}"),
                 Inv($"{PotencyAt(bestRun, 5):0}"),
                 Inv($"{free.ObjectiveValue:0}"),
@@ -243,7 +242,6 @@ internal static class TrainCommand
                         : $"ruler ci95=[{ruler.Lower:0.0}..{ruler.Upper:0.0}] n_eff={ruler.Effective}/{ruler.Samples} ")
                     + $"sigma={es.Sigma:0.0000} free={free.TotalPotency:0}/{free.DamageDealt:0} "
                     + $"gcd={free.GcdSubmissions} gaps={free.GcdGaps} dot={free.DotUptime:P0} "
-                    + $"sw={free.IntentSwitches} phase={free.AveragePhaseMs:0}ms "
                     + $"burst={PotencyAt(bestRun, 1):0} nodot={PotencyAt(bestRun, 2):0} ban={PotencyAt(bestRun, 3):0} mix={PotencyAt(bestRun, 4):0}/{PotencyAt(bestRun, 5):0} "
                     + $"viol={violations} elapsed={stopwatch.Elapsed:hh\\:mm\\:ss}");
             }

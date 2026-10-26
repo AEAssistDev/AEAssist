@@ -27,13 +27,13 @@ public sealed class BardPolicy
     // `BardSessionMemory` 里；本类只按帧推进它、读它，不留这些字段。
     private readonly BardSessionMemory _memory = new();
 
-    // 唯一一份收益类参数集（10 维）。估值只读它的 `DotRefreshWindowMs`，见 `BardValuation.FromTuning`。
+    // 唯一一份收益类参数集（10 维）。估值读它，见 `BardValuation.FromTuning`。
     private readonly BardTuning _tuning;
 
     // 搜索 / 选招 / 开窗决策：束搜索实例、决策帧缓存、开窗迟滞与每帧一次的门都在 `BardDecisionLoop`。
     private readonly BardDecisionLoop _decision;
 
-    // 只读诊断面（A1-5）：派生标签与 SecondOgcd 提交报告；本类只转发读数。
+    // 只读诊断面（A1-5）：SecondOgcd 提交报告；本类只转发读数。
     private readonly BardDiagnostics _diagnostics = new();
 
     // 两条 lane 的执行 / 提交面（A1-6）：ResolveGcd / ResolveOgcd、每帧刷新与 lane 读数。
@@ -122,7 +122,6 @@ public sealed class BardPolicy
         // 两个接缝与时间轴：落点与搬家前的对象初始化器逐项相同（`Timeline` 走属性、诊断走 `_diagnostics`）。
         Timeline = options.Timeline ?? BardTimeline.Empty;
         OgcdCommitObserver = options.OgcdCommitObserver;
-        PinnedIntent = options.PinnedIntent;
     }
 
     /// <summary>唯一一份收益类参数集（构造后不再变；诊断/离线读它复算估值）。</summary>
@@ -217,23 +216,6 @@ public sealed class BardPolicy
 
     /// <summary>手动控制状态。生产路径每帧从设置同步，训练器按场景直接写——mask 只有一套判据。</summary>
     public BardControl Control => _control;
-
-    /// <summary>
-    /// **只给离线消融**：非 null 时它就是 <see cref="CurrentIntent"/> 的诊断标签，跳过派生分类。
-    /// 生产路径永远是 null。
-    /// </summary>
-    public BardIntent? PinnedIntent
-    {
-        get => _diagnostics.PinnedIntent;
-        set => _diagnostics.PinnedIntent = value;
-    }
-
-    /// <summary>
-    /// 最近一帧的**派生诊断标签**（`PinnedIntent ?? ClassifyIntent(...)`）：死亡 → Defend；爆发 buff/开关
-    /// 就绪 → Burst；DoT 缺失或较短剩余 &lt; <see cref="BardTuning.DotRefreshWindowMs"/> → Maintain；
-    /// 否则 Filler。**它不是决策**：动作排序只看 `ObjectiveDamage`，标签只写进 trace 与诊断。
-    /// </summary>
-    public BardIntent CurrentIntent => _diagnostics.CurrentIntent;
 
     /// <summary>
     /// 烈毒咬箭身上那份快照的增伤倍率（诊断/离线复算用）。它是**策略私有的跨帧事实**，存在

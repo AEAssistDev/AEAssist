@@ -28,8 +28,7 @@ public readonly record struct BardTuning
 
     /// <summary>
     /// DoT 刷新窗口（毫秒）：DoT 剩余 ≤ 它才计刷新价值（3 000..15 000，现值 8 000）。估值侧由
-    /// <see cref="BardValuation.FromTuning"/> 读它，诊断意图 <see cref="BardPolicy.CurrentIntent"/> 的
-    /// `Maintain` 判据也读它。
+    /// <see cref="BardValuation.FromTuning"/> 读它。
     /// </summary>
     public long DotRefreshWindowMs { get; init; } = 8_000L;
 

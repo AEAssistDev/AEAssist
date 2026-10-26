@@ -29,7 +29,7 @@
 | `BardSongValue` | `BardSongCoverage` + `BardSongSchedule` | 歌覆盖 + 计算式歌轴（固定表只作保底） |
 | `BardWindowValue` | `BardWindowPlanner` + `BardWindowSchedule` | 队友窗 + 开窗打分 |
 | `BardTuning` | 同名（`BardTuning.Prior`） | **唯一**可训参数集（10 维，不含安全参数） |
-| `IBardDiagnostics` | `BardDiagnostics`（A1-5：派生标签 `CurrentIntent` + `SecondOgcd` 观察者接缝 `IBardOgcdCommitObserver`，生产为 `null`；`BardPolicy` 只转发） | 诊断；热路径一次 null 判断。`BardOgcdCommitDiagnostics`（报告实现）在训练器 `OgcdLoss/`，发布包不含（T3） |
+| `IBardDiagnostics` | `BardDiagnostics`（A1-5：`SecondOgcd` 观察者接缝 `IBardOgcdCommitObserver`，生产为 `null`；`BardPolicy` 只转发） | 诊断；热路径一次 null 判断。旧的派生标签 `CurrentIntent` 已在 X2 删除。`BardOgcdCommitDiagnostics`（报告实现）在训练器 `OgcdLoss/`，发布包不含（T3） |
 
 **不再建的目标类型（2026-10-26 决定）**：`BardFrameFacts`（只是给每次调用加一层只读包装）、`BardScorer`（单通道 + 单实现是纯间接）、`BardWindowScheduler` / `BardSongValue` / `BardWindowValue`（重命名收益为零，现名各自准确）、`IBardDiagnostics`（诊断面留在包内，只有训练器专用报告在 `tools/AEAssist4.BardAI.Trainer/OgcdLoss/`）。上表这些行读作**职责归属**，不是"待建类型"；逐条理由见 [2026-10-26 计划](../archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md) §1.2。
 **已删除 / 已移出的类型**：`PolicyLayout` / `PolicyWeights` / `BardLookahead*` / `BardOgcdCommitment*` / `BardTerminalValue*` 不再在发布包。逐条决定与读数见 [negative-results.md](negative-results.md) §4/§11/§12 与 [2026-10-26 归档计划](../archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md)。

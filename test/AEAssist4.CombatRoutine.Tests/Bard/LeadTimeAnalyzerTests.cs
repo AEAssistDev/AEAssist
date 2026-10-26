@@ -105,7 +105,7 @@ public sealed class LeadTimeAnalyzerTests
     }
 
     private static DecisionTrace Frame(long atMs, BardAction candidate, long readyAtMs) =>
-        new(atMs, BardIntent.Filler, true, candidate, 1f, false, null, 0f, readyAtMs - atMs, -1);
+        new(atMs, true, candidate, 1f, false, null, 0f, readyAtMs - atMs, -1);
 
     private static EpisodeTrace[] Submissions(params (long AtMs, uint ActionId)[] entries) =>
         entries.Select(entry => new EpisodeTrace(entry.AtMs, entry.ActionId, true)).ToArray();

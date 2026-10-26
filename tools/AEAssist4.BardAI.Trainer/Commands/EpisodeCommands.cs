@@ -41,7 +41,7 @@ internal static class EpisodeCommands
         {
             var gcd = decision.GcdCandidate is { } gcdAction ? $"{gcdAction}:{decision.GcdScore:0.00}" : "-";
             var ogcd = decision.OgcdCandidate is { } ogcdAction ? $"{ogcdAction}:{decision.OgcdScore:0.00}" : "-";
-            Console.WriteLine($"{decision.AtMs,7}ms {decision.Intent,-8} gcd({decision.HasGcd})={gcd} ogcd({decision.HasOgcd})={ogcd}");
+            Console.WriteLine($"{decision.AtMs,7}ms gcd({decision.HasGcd})={gcd} ogcd({decision.HasOgcd})={ogcd}");
         }
 
         Console.WriteLine("-- submissions --");

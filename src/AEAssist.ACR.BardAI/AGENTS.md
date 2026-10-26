@@ -23,7 +23,7 @@
 默认：束搜索（8 槽 / 束宽 8）+ `WindowPlan.Auto` + `SongPlan.Auto`；排序只有模型评分器一条通道。
 
 - `BardResolver.ResolveGcd` / `ResolveOgcd`（`BardPolicy` 同名一行转发）：`Refresh` 每帧一次；两条 lane 读同一份 `BardState` 与同一个 `BardSequenceDecision`；`_refreshedAtMs`、`_searchAtMs` 两道门在 `BardDecisionLoop`，每帧一次搜索。
-- 排序只读 `BardDamageModel.ObjectiveDamage`（纯伤害 + 团辅 θ）；`CurrentIntent` 只是 `BardDiagnostics` 的派生标签，不参与排序；唯一可训输入是 `BardPolicy.Tuning`（10 维），不读旧 388 维权重；阈值 `score > 0`。
+- 排序只读 `BardDamageModel.ObjectiveDamage`（纯伤害 + 团辅 θ）；唯一可训输入是 `BardPolicy.Tuning`（10 维），不读旧 388 维权重；阈值 `score > 0`。`BardDiagnostics` 只留 oGCD 提交测量的接缝（旧的 `CurrentIntent` 派生标签已在 X2 删除）。
 - 第一槽叠 `view.Ready` + `BardControl` 禁用判据，后续槽用 `BardRollout.CanUse`：玩家控制、DoT 黑名单、复活保护绕不过去。
 - 宿主每帧至多一次动作提交；每槽至多 2 发 oGCD（`OgcdPerSlot=2`）。oGCD 是集合分支：`CollectOgcdOptions` 生成 0–2 发，只有第一槽多分支（`OgcdOptionSlots=1`）；第二发由下一帧提交。
 - `BardTimeline` = 窗（`Untargetable` / `Invulnerable` / `ActionLocked`）+ `FightEndMs`；由 `ICombatTimeline` 快照经 `BardTimelineAdapter` 构造，缺省 `Empty`；时刻优先 `BardState.TimelineElapsedMs`。
@@ -34,7 +34,7 @@
 
 基因组是 `BardTuning` 的 10 维：`BardPolicy.Create(float[])` 只接受 10 维，生产传 `BardTuning.Prior`；旧 388 维布局的解码已删除（X1），其它长度一律抛。
 
-- 10 维全部接进决策：θ → `ObjectiveDamage` / `WindowScore`；`DotRefreshRatio` / `ApexHoldForWindowMs` / `PitchPerfectSlackMs` → 三道资格门；`WindowGateLeadMs` / `WindowDeadZone` → `BardWindowPlanner`；两个溢出价 → `BardRollout`；`OgcdSetBranches` → `CollectOgcdOptions`；`DotRefreshWindowMs` 只服务诊断标签。
+- 10 维全部接进决策：θ → `ObjectiveDamage` / `WindowScore`；`DotRefreshRatio` / `ApexHoldForWindowMs` / `PitchPerfectSlackMs` → 三道资格门；`WindowGateLeadMs` / `WindowDeadZone` → `BardWindowPlanner`；两个溢出价 → `BardRollout`；`OgcdSetBranches` → `CollectOgcdOptions`；`DotRefreshWindowMs` 只经 `BardValuation.FromTuning` 夹取后存进 `BardValuation`——X2 删除意图标签后包内没有决策读数再读它（基因组槽位保留，X4 处理）。
 - `FromWeights` / `ToWeights` 只认 10 维；训练器 `LoadWeights` 同样只认 10 维，其它长度抛。
 - 全 0 的 10 维 = `default(BardTuning)`，按先验处理（构造守卫），不是合法基因组；搜索范围 θ ≥ 0.5。要证明参数活着用极端值（θ = 4、`ApexHoldForWindowMs` = 10 000）。
 - `BardTuning` 字段顺序只追加、不重排；`BardAction` 序号同样 append-only。权重哈希不进包，`ProfileHash` 由轨迹携带。

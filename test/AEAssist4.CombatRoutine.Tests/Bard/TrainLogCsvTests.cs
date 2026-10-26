@@ -27,12 +27,12 @@ public class TrainLogCsvTests
     }
 
     [Fact]
-    public void FieldsWithCommasQuotesAndNewlinesRoundTripToTwentySevenFields()
+    public void FieldsWithCommasQuotesAndNewlinesRoundTripToTwentyFiveFields()
     {
-        // 列名就是训练日志的那 27 个：表头与行由同一份列名维护，所以行永远是 27 段。
-        Assert.Equal(27, TrainCommand.TrainLogColumns.Length);
+        // 列名就是训练日志的那 25 个：表头与行由同一份列名维护，所以行永远是 25 段。
+        Assert.Equal(25, TrainCommand.TrainLogColumns.Length);
         var table = new CsvTable(TrainCommand.TrainLogColumns);
-        var values = new string[27];
+        var values = new string[25];
         Array.Fill(values, "0");
         values[0] = "a,b";            // 逗号：不转义就会多切一段
         values[5] = "say \"hi\"";     // 双引号：内部的 " 要写成 ""
@@ -44,12 +44,12 @@ public class TrainLogCsvTests
         var records = ParseCsv(writer.ToString());
 
         Assert.Equal(2, records.Count);                             // 表头 + 1 行
-        Assert.Equal(TrainCommand.TrainLogColumns, records[0]);          // 表头按列名原样，27 列
-        Assert.Equal(27, records[1].Length);                        // 含特殊字符的行仍切回 27 段
+        Assert.Equal(TrainCommand.TrainLogColumns, records[0]);          // 表头按列名原样，25 列
+        Assert.Equal(25, records[1].Length);                        // 含特殊字符的行仍切回 25 段
         Assert.Equal("a,b", records[1][0]);
         Assert.Equal("say \"hi\"", records[1][5]);
         Assert.Equal("line1\r\nline2", records[1][9]);
-        Assert.Equal("0", records[1][26]);
+        Assert.Equal("0", records[1][24]);
     }
 
     [Fact]

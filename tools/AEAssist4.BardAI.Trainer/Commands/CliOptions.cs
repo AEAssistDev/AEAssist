@@ -6,7 +6,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 // 命令面：`Program.Main` 在分发任何子命令之前先调 `CliOptions.Parse`，所以这一份是**所有**子命令
-// 共用的参数面；单命令私有的开关形状（`--arms` / `--bosses` / `--seeds`）也在这里解析，
+// 共用的参数面；单命令私有的开关形状（`--bosses` / `--seeds`）也在这里解析，
 // 它们只被 `Parse` 调用，散进各命令只会把同一张 switch 拆成几份。
 
 /// <summary>命令行参数。坏值当场抛，不静默退回默认值。</summary>
@@ -87,22 +87,6 @@ internal sealed class CliOptions
 
     /// <summary>命令行回显（`death-recovery` / `ogcd-loss` 的报告用；原文，含子命令）。</summary>
     public string CommandLine { get; private set; } = string.Empty;
-
-    /// <summary>`dot-timing --windows=N`：每条 parse 取**我们自己的**前 N 个猛者窗做反事实（默认 2）。</summary>
-    public int DotTimingWindows { get; private set; } = 2;
-
-    /// <summary>`dot-timing --arms=move-force,move-natural,clip`：E1.1 的预注册臂（默认三个都跑）。</summary>
-    public IReadOnlyList<DotTimingExperiment.DotArm> DotTimingArms { get; private set; } =
-        DotTimingExperiment.DefaultArms;
-
-    /// <summary>`window-order --beam=N`：束宽 `B`（§6.1，默认 16）。</summary>
-    public int BeamWidth { get; private set; } = WindowOrderExperiment.DefaultBeamWidth;
-
-    /// <summary>`window-order --candidates=N`：每槽 top-C 候选（§6.1，默认 4）。</summary>
-    public int CandidateCount { get; private set; } = WindowOrderExperiment.DefaultCandidateCount;
-
-    /// <summary>`window-order --parses=N`：取参考数据集里**前 N 条** parse（默认 3；首轮 3 解析 × 2 窗）。</summary>
-    public int ParseLimit { get; private set; } = 3;
 
     /// <summary>`eval ceiling --fights=free,lindwurm`：要测的 Selection 场景（默认计划写死的两场）。</summary>
     public IReadOnlyList<string> CeilingFights { get; private set; } = CeilingCommand.DefaultFights;
@@ -357,11 +341,6 @@ internal sealed class CliOptions
                 case "fail-on-regression": options.FailOnRegression = true; break;
                 case "in": options.InputPath = CliOptionParsing.Require(key, value); break;
                 case "axis": options.AxisName = CliOptionParsing.Require(key, value); break;
-                case "windows": options.DotTimingWindows = CliOptionParsing.ParseInt(key, value); break;
-                case "arms": options.DotTimingArms = CliOptionParsing.ParseArms(CliOptionParsing.Require(key, value)); break;
-                case "beam": options.BeamWidth = CliOptionParsing.ParseInt(key, value); break;
-                case "candidates": options.CandidateCount = CliOptionParsing.ParseInt(key, value); break;
-                case "parses": options.ParseLimit = CliOptionParsing.ParseInt(key, value); break;
                 // eval ceiling：D0 的 fight 列表 / 决策点上 cap / 子样比例 / worker 数。
                 case "fights": options.CeilingFights = ParseFightList(key, value); break;
                 case "decisions": options.DecisionLimit = CliOptionParsing.ParseInt(key, value); break;
@@ -398,6 +377,14 @@ internal sealed class CliOptions
                     // P4 的 plan 层已整目录删除（X0）：包里没有这层，训练器也不再能打开它。
                     throw new NotSupportedException(
                         "--plans was removed in X0; the plan layer no longer exists.");
+                case "windows":
+                case "arms":
+                case "beam":
+                case "candidates":
+                case "parses":
+                    // X2：这几个开关只服务已删除的 dot-timing / window-order 实验，没有替代语义。
+                    throw new NotSupportedException(
+                        $"已删除 X2：--{key} 只服务已删除的 dot-timing / window-order 实验。");
                 case "gcd-arbitration":
                     // W1 的 GCD 仲裁臂随 plan 层一起删除（X0）。
                     throw new NotSupportedException(
@@ -492,14 +479,6 @@ internal sealed class CliOptions
 
         if (options.Population < 2 || options.Population % 2 != 0)
             throw new ArgumentException("--population must be even and at least 2.");
-        if (options.DotTimingWindows < 1)
-            throw new ArgumentException("--windows must be at least 1.");
-        if (options.BeamWidth < 1)
-            throw new ArgumentException("--beam must be at least 1.");
-        if (options.CandidateCount < 1)
-            throw new ArgumentException("--candidates must be at least 1.");
-        if (options.ParseLimit < 1)
-            throw new ArgumentException("--parses must be at least 1.");
         if (options.DeathWindowMs <= 0)
             throw new ArgumentException("--death-ms must be positive.");
         if (options.OgcdLossTargets is not (1 or 2))

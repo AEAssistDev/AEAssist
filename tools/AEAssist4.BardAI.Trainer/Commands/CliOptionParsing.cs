@@ -63,29 +63,7 @@ internal static class CliOptionParsing
     // `--terminal-value=off|auto` 已删除（S3b）：学习版终端价值 V 实测 −3.01 %（aggregate 28 723.04）、
     // `lindwurm` dotUptime 90.6 %，两项都没过门；解析分支只留墓碑（见上）。
 
-    // `--arms`：逗号分隔，未知名字当场抛（不静默跑默认），去重后**按给定顺序**报告。
-    // 三个臂是预注册的：跑哪些由命令行决定，不按结果挑。
-    internal static IReadOnlyList<DotTimingExperiment.DotArm> ParseArms(string text)
-    {
-        var arms = new List<DotTimingExperiment.DotArm>();
-        foreach (var name in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var arm = name.ToLowerInvariant() switch
-            {
-                "move-force" => DotTimingExperiment.DotArm.MoveForce,
-                "move-natural" => DotTimingExperiment.DotArm.MoveNatural,
-                "clip" => DotTimingExperiment.DotArm.Clip,
-                _ => throw new ArgumentException(
-                    $"Unknown --arms entry '{name}' (expected move-force|move-natural|clip)."),
-            };
-            if (!arms.Contains(arm))
-                arms.Add(arm);
-        }
-
-        if (arms.Count == 0)
-            throw new ArgumentException("--arms needs at least one of move-force|move-natural|clip.");
-        return arms;
-    }
+    // `--arms` 随 X2 删除：dot-timing 的预注册臂（move-force / move-natural / clip）已不存在。
 
     // `--bosses`：逗号分隔的 boss 轴 id。去重但保留命令行顺序（报告顺序 = 给定顺序）；
     // 空表当场抛——空矩阵会零格通过，那是最糟的"假绿"。

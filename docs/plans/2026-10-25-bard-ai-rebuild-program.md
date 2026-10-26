@@ -527,18 +527,30 @@ A1─A2─A3─A4─A5─A6─A7
 |---|---|---|---|---|
 | **X0** | `src/AEAssist.ACR.BardAI/Experimental/` 整目录（`BardPlanLayer` / `BardPlanMode` / `BardPlanPredicate` / `BardPlanId` / `BardPlanInput`）+ csproj 的 `Compile Remove/Include` 条件、AGENTS / decision-path / overview / README 的点名 | 5 文件 / 436 物理行，**0 处外部引用** | 无 | `-c Debug` 与 `-c Experimental` 0 error；DocsNets 全绿；`-Diff -Against b5` 18 组 trace + `eval-selection` 全一致；文档不再点名 plan 层 |
 | **X1** | 388 维解码：`BardTuning.LegacyCount` / `FromWeights` 的 388 分支、`BardValuation.FromWeights`、`GenomeLoader` 的 388 分支、三处测试里的 388 断言 | 约 100 行 | 无（`Ai/weights.json` 已删） | 10 维往返仍逐位相等；文档不再写 388 解码 |
-| **X2** | 旧实验类：`Benchmark/IntentMatch`、`DotTimingExperiment`、`WindowOrderExperiment`、`BuffCoverage` 报表 + 对应 3 个实验命令 + 包内 `CurrentIntent` 派生标签与训练器意图计数；**保留** `FflogsReplay` / `ProcScript*` / `PricingRatios` / `RecordedCastsBasePotency` / `SequenceRotationHost`（B6 重放要用）、`Export/PolicyBundle` + `CandidateSchemaHash`（bundle 交付）、`Export/CsvTable`（训练日志） | ≈ 5 300 非空行 | `eval decisions` + `test/AEAssist4.BardAI.Fidelity`（B6）接管 | 新指标对照；replay / bundle / train 日志逐位不变；`ogcd-loss` 不在本批 |
+| **X2** | 旧实验类：`Benchmark/IntentMatch`、`DotTimingExperiment`、`WindowOrderExperiment`、`BuffCoverage` 报表 + 对应 3 个实验命令 + 包内 `CurrentIntent` 派生标签与训练器意图计数；**保留** `FflogsReplay` / `ProcScript*` / `PricingRatios` / `RecordedCastsBasePotency` / `SequenceRotationHost`（B6 重放要用）、`Export/PolicyBundle` + `CandidateSchemaHash`（bundle 交付）、`Export/CsvTable`（训练日志） | 14 文件 / 7 650 非空行（8 462 物理行），整批净减 8 776 物理行 | `eval decisions` + `test/AEAssist4.BardAI.Fidelity`（B6）接管 | 新指标对照；replay / bundle / train 日志逐位不变；`ogcd-loss` 不在本批 |
 | **X3** | `BardDamageModel` 的 23 个显式 `case` + `default`（28 个动作里 5 个防御动作走 default；switch 78 / 348 行）、`SimulatedActionSpecs` 的手写表 | ≈ 700 行 | 动作类型组合 + `Facts.g.cs` | 每个动作类型一条等价测试，逐类型迁移、逐类型删分支 |
 | **X4** | `BardTuning` 的收益类五维；三道门的**决策权**（代码保留为兜底）；θ 从训练空间移出（偏好） | ≈ 200 行 | `Π` + `V` + D7 的覆盖率检查 | 连续两轮训练无回归；兜底分支有测试钉住 |
 | **X5** | 门槛表作为真相源（当前没有 `thresholds.json`；把 `BardTuning` / 搜索常量里的门槛降级为兜底，D5 产出的 thresholds 文件才是后续真相源） | — | `V` 过 D4 门 | 关掉门槛表后 `selection` 与留出轴不劣 |
 
-> 进度（2026-10-26）：**X0 与 X1 已执行**。X0 删掉 `Experimental/` 整目录与 csproj 的
+> 进度（2026-10-26）：**X0 / X1 / X2 已执行**。X0 删掉 `Experimental/` 整目录与 csproj 的
 > `Compile Remove/Include` 条件，Active 文档不再点名 plan 层；X1 删掉 388 维解码
 > （`BardTuning.LegacyCount` / `FromWeights` 的 388 分支、`BardValuation.FromWeights`、
 > `GenomeLoader` 的 388 分支、三处测试里的 388 断言），**388 维已删除（X1）**，只保留 10 维基因组。
-> 两批都过：`-c Debug` / `-c Experimental -p:Platform=x64` 0 error、DocsNets 全绿、
-> `bard-baseline -Diff -Against x0-before` 18 组 trace + `eval --suite=selection`（29 058.59）逐字节一致。
-> X2–X5 未动。
+> X2 删掉旧实验层：`Benchmark/` 的 `IntentMatch` / `DotTimingExperiment` / `WindowOrderExperiment` /
+> `BuffCoverage` / `BardIntentClass`、`intent-match` / `dot-timing` / `window-order` 三个实验命令与
+> `--windows` / `--arms` / `--beam` / `--candidates` / `--parses`、`Interventions/` 的窗内序号强制与
+> 时段禁用钩子（`GcdInterventions` / `ForcedGcdPlan` / `BannedGcdWindow`）、包内 `CurrentIntent` 派生标签
+> 与枚举 `BardIntent`、训练器的意图计数与 `intents=` / `switches=` / `phase=` 日志字段；
+> **保留** `GcdCandidateSnapshot` 与 `ForcedDecisionPlan`（ceiling / decisions 用）以及 `Export/` 三件。
+> 三批都过：`-c Debug` / `-c Experimental -p:Platform=x64` 0 error、DocsNets 全绿；
+> `bard-baseline -Diff -Against x0-before`（X0/X1）与 `-Against x2-before`（X2）的 18 组 trace +
+> `eval --suite=selection`（29 058.59）逐字节一致。X2 的 diff 顺带改了基线脚本的归一化：意图诊断列被整列
+> 删除后，旧基线里的占位（`intents=[-]` / `switches=-` / `phase=-ms` / `10ms -`）与删后输出先归一到同一
+> 形状再比；归一化只碰这三类诊断，动作面与全部读数不动（18/18 + eval 逐字节相同）。
+> `train --generations=1 --population=2 --free-only --ruler=off` 前后 stdout 在同样归一化下逐行相同，
+> CSV 只少 `switches` / `phase_ms` 两列的列名与值。14 个删除文件共 8 462 物理行（7 650 非空）；
+> 整批净减 **8 776 物理行**（代码/测试 −8 788，文档 +12）。测试 1450 / 2 failed（仅两条既有红 Scheduling 测试）。
+> X3–X5 未动。
 
 ## 不删清单
 

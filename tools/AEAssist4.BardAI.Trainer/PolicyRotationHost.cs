@@ -50,14 +50,9 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
     private readonly BardPolicy _policy;
     private readonly IReadOnlyList<PlanDefinition> _plans;
     private readonly string? _openerPlanKey;
-    private readonly GcdInterventions? _interventions;
     private readonly Action<GcdCandidateSnapshot>? _onGcdCandidates;
     private readonly ForcedDecisionPlan? _forcedDecisions;
     private bool _openerRequested;
-
-    // W1 钩子的 per-frame 闸：默认一步求值两次（`EpisodeOptions.EvaluationsPerStep = 2`），两次拿到的是
-    // **同一个** `SampledAtMs`。同一帧若不加闸，`ForcedApplied`/`BanUnaffected` 会对同一发记两遍。
-    private long _interventionCheckedAtMs = long.MinValue;
 
     // D0 的续跑换束宽只做一次（最后一个强制帧之后）。null / 已经换过 = 不再写。
     private bool _continuationBeamApplied;
@@ -66,10 +61,6 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
     /// <param name="policy">这一场的策略。</param>
     /// <param name="plans">要声明的 plan（起手用）；null = 不声明。</param>
     /// <param name="openerPlanKey">要在第一帧请求的起手 plan key；null = 起手也交给策略。</param>
-    /// <param name="interventions">
-    /// W1 的两个实验钩子（窗内序号强制 + 时段禁用）。null = 与没有这两个钩子时**逐位相同**；
-    /// 提交计数由 `BardEpisodeRunner` 从同一个实例喂进来，所以两侧必须传同一个对象。
-    /// </param>
     /// <param name="onGcdCandidates">
     /// E2 的 top-C 观测面：策略本来就要交一发 GCD（`HasGcd`）时回调当时**全部**候选与分数
     /// （已按分数降序 / 动作序号升序排好，含 chosen）。null = 不采集，逐位不变。
@@ -84,14 +75,12 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
         BardPolicy policy,
         IReadOnlyList<PlanDefinition>? plans = null,
         string? openerPlanKey = null,
-        GcdInterventions? interventions = null,
         Action<GcdCandidateSnapshot>? onGcdCandidates = null,
         ForcedDecisionPlan? forcedDecisions = null)
     {
         _policy = policy;
         _plans = plans ?? [];
         _openerPlanKey = openerPlanKey;
-        _interventions = interventions;
         _onGcdCandidates = onGcdCandidates;
         _forcedDecisions = forcedDecisions;
         if (openerPlanKey is null)
@@ -101,12 +90,6 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
                 return;
         throw new ArgumentException($"Opener plan '{openerPlanKey}' is not declared.", nameof(openerPlanKey));
     }
-
-    /// <summary>
-    /// 时段禁用（W1 §4.2）命中了策略的 argmax，但**候选集里没有别的可交动作**的次数。
-    /// 这些拍照原样交出去（禁用不成立），读数里要单列——它们不是"ban 生效了"。
-    /// </summary>
-    public int BanUnaffected { get; private set; }
 
     /// <inheritdoc />
     public string Name => "AI Bard (training)";
@@ -135,8 +118,8 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
         _ => ResolveOgcd(frame),
     };
 
-    // GCD lane 按固定顺序：让策略自己决策（候选集由此就绪），再看 W1 的两个实验钩子
-    // （窗内序号强制 / 时段禁用），最后给 observer 抓候选快照。**没有钩子/observer 时与原来逐位相同**。
+    // GCD lane 按固定顺序：让策略自己决策（候选集由此就绪），再看 D0 的强制决策接缝，
+    // 最后给 observer 抓候选快照。**没有接缝/observer 时与原来逐位相同**。
     private ResolverResult ResolveGcd(ICombatFrame frame)
     {
         var result = _policy.ResolveGcd(frame);
@@ -155,65 +138,17 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
                 return plannedResult;
             }
 
-            // 候选集里没有它：记一次 miss、退回策略原决策（与 W1 的强制同一条口径：不伪造候选）。
+            // 候选集里没有它：记一次 miss、退回策略原决策（不伪造候选）。
             forced.NoteMiss();
         }
 
         ApplyContinuationBeam(_forcedDecisions, atMs);
 
-        // W1 的两个实验钩子（§4），插在策略决策之后、候选观测之前，null 时逐位不变。
-        // 同一帧时刻只判一次（见 `_interventionCheckedAtMs`）：第二次求值直接落到 observer 路径。
-        if (_interventions is { } interventions && atMs != _interventionCheckedAtMs)
-        {
-            _interventionCheckedAtMs = atMs;
-
-            // (a) 窗内序号强制，**forced 优先于 ban**：命中就直接返回，不再看 ban。
-            //
-            // 只在策略本来就要交一发 GCD 的帧上尝试（`HasGcd`）：槽 k 的语义是"第 k 个真的提交出去的
-            // GCD 必须是它"，所以策略在 hold / GCD 复唱里（这一帧根本不会提交）时不该去强制，也不该
-            // 记 miss——那不是"打不出来"，只是"还没轮到这一槽"。`NextForced` 为 null（槽用尽，
-            // 或这一槽是 `null` = 不约束）时整个是空操作。
-            //
-            // `ForcedApplied` **不在这里记**：返回 intent 不等于交出去了（提交可能被宿主拒）。它由
-            // 世界回执那一侧（`GcdInterventions.NoteSubmitted`）比对"真的交出去的是不是这一发"。
-            if (interventions.PlanAt(atMs) is { } plan && _policy.HasGcd && plan.NextForced is { } planned)
-            {
-                if (TryForceGcd(planned, out var plannedResult))
-                {
-                    // 已知代价：策略刚把 argmax 记进了跨帧状态，包没有"改记"的接口，
-                    // 下一帧执行历史会把真正交出去的这一发补记进来。P5 §1.5 接受这一点。
-                    return plannedResult;
-                }
-
-                // 候选集里没有它：记一次 miss、退回策略原决策。**序号照样前进**——那一发确实交出去了，
-                // 由世界回执推进（`GcdInterventions.NoteSubmitted`）。
-                plan.NoteForcedMiss();
-            }
-
-            // (b) 时段禁用：策略的 argmax 命中名单时改交它的次优候选。
-            //
-            // `HasGcd` 这一道门是必需的：`LastGcdCandidate` 在 hold 阈值判断**之前**就赋值了，
-            // 照字面判会把"策略本来要 hold"改写成"交一发次优"，读出来的 Δ 与 ban 无关。
-            if (_policy.HasGcd
-                && _policy.LastGcdCandidate is { } banned
-                && interventions.IsBanned(banned, atMs))
-            {
-                if (TryAlternativeGcd(interventions, banned, atMs, out var bannedResult))
-                    return bannedResult;
-
-                // 没有次优候选：照原样交，并如实记一次"这条 ban 没起作用"。
-                // **不 return**：这一帧仍然是策略自己的真实决策，observer（E2 的候选观测面）必须看到它。
-                BanUnaffected++;
-            }
-        }
-
-        // E2 的 top-C 观测面（§6.1）：与 W1 钩子同一个位置、候选观测之前。**只读**——不重算 mask、
-        // 不改决策，`_onGcdCandidates` 为 null 时一行都不执行（逐位不变）。
+        // E2 的 top-C 观测面（§6.1）：**只读**——不重算 mask、不改决策，`_onGcdCandidates` 为 null 时
+        // 一行都不执行（逐位不变）。
         //
         // 只在这一帧策略本来就要交一发 GCD 时回调（`HasGcd`）：hold / 复唱里的帧没有"第 k+1 个提交"
         // 可言，采集它们只会让驱动按 `AtMs` 去重时拿到一条不存在的决策点。
-        // W1 的强制命中会提前 return，所以被强制的那一拍没有快照；这正好是束搜索要的语义——
-        // 展开第 k+1 槽时前 k 槽已固定，这一发本来就不受约束。
         if (_onGcdCandidates is not null && _policy.HasGcd)
             CaptureCandidates(atMs);
 
@@ -264,45 +199,6 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
 
         result = ResolverResult.NoDecision;
         return false;
-    }
-
-    // 时段禁用的替代动作：从**策略自己的候选集**里取分数最高、且本身不在 ban 名单上的另一发
-    // （同一套 mask 与打分，与 `TryForceGcd` 同源）。tie 用严格大于 = 与 `BardPolicy.Select` 逐位一致
-    // （候选按动作序号扫，平手取序号小的那一发）。
-    // "另一发"只在 ban 名单上判：被禁的就是策略的 argmax，所以这里再排除一遍它的同族。
-    // **不再过 hold 阈值**：ban 的语义是"这一发不许用"，不是"重新决策"（§4.2 只给了 `HasGcd` 这一道门）。
-    private bool TryAlternativeGcd(
-        GcdInterventions interventions,
-        BardAction banned,
-        long atMs,
-        out ResolverResult result)
-    {
-        Span<BardCandidateScore> candidates = stackalloc BardCandidateScore[BardActions.Count];
-        var count = _policy.CopyGcdCandidates(candidates);
-        var best = (BardAction?)null;
-        var bestScore = float.NegativeInfinity;
-        for (var index = 0; index < count; index++)
-        {
-            var candidate = candidates[index];
-            if (candidate.Action == banned)
-                continue;
-            if (interventions.IsBanned(candidate.Action, atMs))
-                continue;
-            if (candidate.Score <= bestScore)
-                continue;
-            bestScore = candidate.Score;
-            best = candidate.Action;
-        }
-
-        if (best is not { } alternative)
-        {
-            result = ResolverResult.NoDecision;
-            return false;
-        }
-
-        ref readonly var def = ref BardActions.Of(alternative);
-        result = IntentBuild.Gcd(def.Key);
-        return true;
     }
 
     // E2 的候选面：`CopyGcdCandidates` 与 `ResolveGcd` 是同一套 mask 与打分（策略自己的**全部**

@@ -41,9 +41,6 @@ public sealed record BardPolicyOptions
     /// <summary>`SecondOgcd` 落点观察者（训练器 `ogcd-loss` 挂实现）；null = 生产不记账、不分配。</summary>
     public IBardOgcdCommitObserver? OgcdCommitObserver { get; init; }
 
-    /// <summary>只给离线消融的诊断标签（跳过派生分类）；生产恒 null。</summary>
-    public BardIntent? PinnedIntent { get; init; }
-
     /// <summary>
     /// D3 影子价格（`brd-prices-v1`）。null（默认）= 叶子只有 `Damage + TerminalStock`，与没有这一层时
     /// **逐位相同**；非 null 时搜索的节点分追加 `Σ price·x − gcdOpportunity × 已用 GCD 槽`。

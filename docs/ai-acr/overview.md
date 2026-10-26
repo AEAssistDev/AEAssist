@@ -44,7 +44,7 @@
   → ResolverResult（IntentBuild.Gcd / IntentBuild.Ogcd）
 ```
 
-现状：`BardRecoveryController` 已落地（A1-2，死亡/复活与补歌/补 DoT 从 `BardPolicy` 抽出，行为逐位不变）；`BardSessionMemory` 已落地（A1-1，上一发 GCD / 窗起点 / DoT 快照 / 历史水位从 `BardPolicy` 抽出，行为逐位不变）；`BardCandidateGate` 已落地（A1-3，候选资格与目标投影从 `BardPolicy` 抽出，行为逐位不变）；`BardDiagnostics` 已落地（A1-5，派生诊断标签 `CurrentIntent` 与 oGCD 提交读数从 `BardPolicy` 抽出，行为逐位不变，`BardPolicy` 只留转发）；`BardDecisionLoop` 已落地（A1-4，搜索 / 选招 / 开窗迟滞与两份每帧缓存从 `BardPolicy` 抽出，行为逐位不变，`BardPolicy` 只做装配与转发）；`BardResolver` 已落地（A1-6，两条 lane 的 `ResolveGcd` / `ResolveOgcd`、每帧刷新与 lane 读数从 `BardPolicy` 抽出，行为逐位不变，`BardPolicy` 只留一行转发）；`BardSafetyPolicy` 已落地（B-安全层，`iron_jaws_safety` 的判据与默认值集中到新类型，`BardSequenceSearch.IronJawsMustRefresh` 只留一行转发，行为逐位不变）。`BardFrameFacts` 仍是 A 阶段抽出的目标类型，HEAD 上那些职责在 `BardObservation` 与 `BardState`。oGCD 的**集合枚举已落地**（B1b，`CollectOgcdOptions`，第一槽多分支、更深槽单步最优）；**周期承诺已删除**（S4，B1d 实测冗余，第二发由下一帧的正常选择提交；读数见 [negative-results.md](negative-results.md) §4）。
+现状：`BardRecoveryController` 已落地（A1-2，死亡/复活与补歌/补 DoT 从 `BardPolicy` 抽出，行为逐位不变）；`BardSessionMemory` 已落地（A1-1，上一发 GCD / 窗起点 / DoT 快照 / 历史水位从 `BardPolicy` 抽出，行为逐位不变）；`BardCandidateGate` 已落地（A1-3，候选资格与目标投影从 `BardPolicy` 抽出，行为逐位不变）；`BardDiagnostics` 已落地（A1-5，oGCD 提交读数从 `BardPolicy` 抽出；旧的派生诊断标签 `CurrentIntent` 已在 X2 删除）；`BardDecisionLoop` 已落地（A1-4，搜索 / 选招 / 开窗迟滞与两份每帧缓存从 `BardPolicy` 抽出，行为逐位不变，`BardPolicy` 只做装配与转发）；`BardResolver` 已落地（A1-6，两条 lane 的 `ResolveGcd` / `ResolveOgcd`、每帧刷新与 lane 读数从 `BardPolicy` 抽出，行为逐位不变，`BardPolicy` 只留一行转发）；`BardSafetyPolicy` 已落地（B-安全层，`iron_jaws_safety` 的判据与默认值集中到新类型，`BardSequenceSearch.IronJawsMustRefresh` 只留一行转发，行为逐位不变）。`BardFrameFacts` 仍是 A 阶段抽出的目标类型，HEAD 上那些职责在 `BardObservation` 与 `BardState`。oGCD 的**集合枚举已落地**（B1b，`CollectOgcdOptions`，第一槽多分支、更深槽单步最优）；**周期承诺已删除**（S4，B1d 实测冗余，第二发由下一帧的正常选择提交；读数见 [negative-results.md](negative-results.md) §4）。
 
 ## 名词表
 
@@ -59,7 +59,7 @@
 | 爆发窗 `t_w` | 由 `BardWindowPlanner` 选的窗口起点（绝对战斗时刻） | `BardWindowPlanner.ChooseWindowStart`；迟滞在 `BardDecisionLoop.EnsureWindowStart`（A1-4） |
 | 保底 / 兜底 | 没有时间轴或没有覆盖信息时仍能工作的固定值或固定序列 | `BardSongSchedule` 的固定表（见 [valuation.md](valuation.md)） |
 | 承诺 | 跨帧执行契约：一个 GCD 周期内不改口 | **已删除（S4）**：B1d 实测冗余，读数见 [negative-results.md](negative-results.md) §4 |
-| 意图标签 | 派生诊断标签 `PinnedIntent ?? ClassifyIntent(...)`，不参与动作排序 | `BardDiagnostics.CurrentIntent`（A1-5；`BardPolicy` 只转发） |
+| 意图标签 | 派生诊断标签（`PinnedIntent ?? ClassifyIntent(...)`），不参与动作排序 | **已删除（X2）**：旧实验（`intent-match` / 训练器意图计数）已删，包内不再产出该标签 |
 | DoT 黑名单 | 时间轴声明「不可施加 DoT」的 `dataId`；硬约束 | `BardSequenceSearch.cs:384-385` |
 | 候选资格 | 只决定「现在能不能进候选」，不改估值 | `BardCandidateGate.AllowedByKnowledge`、`BardSequenceSearch.IronJawsDue/PitchPerfectDue/ApexArrowDue` |
 | 安全冗余 | 用户可调的提前量，不是收益参数 | `BardSafetyPolicy.DefaultIronJawsSafetyMs`（判据 `BardSafetyPolicy.MustRefresh`）、`BardAiSettings` 的 `iron_jaws_safety` |

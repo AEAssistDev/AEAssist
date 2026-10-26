@@ -6,10 +6,10 @@
 
 ## 目录
 
-- `Commands/` — 按命令域拆的 static 类 + `CliOptions`：每个命令一个类（`EvalCommand` / `BenchmarkCommand` / `DiagnosticCommands` / `EpisodeCommands` / `TrainCommand` / `KpiCommand` / `ReferenceKpiCommand` / `ThresholdsCommand`），共享的 episode 评估与权重装载各归一处（`EpisodeEvaluation` / `GenomeLoader` / `Stats`），路径规则共用 `RepositoryPath`，A7 的阈值读取 / `config/` 发现在 `KpiGateThresholdsFile`；`Program` 只留 `Main`/分发/`Help`。
-- `Benchmark/` — FFLogs 重放、`intent-match`、`window-order`、`dot-timing`、`buff-coverage`；只做诊断，不进 fitness。
+- `Commands/` — 按命令域拆的 static 类 + `CliOptions`：每个命令一个类（`EvalCommand` / `BenchmarkCommand` / `EpisodeCommands` / `TrainCommand` / `KpiCommand` / `ReferenceKpiCommand` / `ThresholdsCommand` / `CeilingCommand` / `PriceCommand` / `DecisionsCommand`），共享的 episode 评估与权重装载各归一处（`EpisodeEvaluation` / `GenomeLoader` / `Stats`），路径规则共用 `RepositoryPath`，A7 的阈值读取 / `config/` 发现在 `KpiGateThresholdsFile`；`Program` 只留 `Main`/分发/`Help`。
+- `Benchmark/` — FFLogs 重放（`FflogsReplay`）、`PricingRatios`、`RecordedCastsBasePotency`、`ProcScript*`、`SequenceRotationHost`；只做重放，不进 fitness。旧的 `intent-match` / `window-order` / `dot-timing` / `buff-coverage` 实验类已在 X2 删除。
 - `Ceiling/` — D0 一步改进：`CeilingSequential`（顺序贪心 D0 / 子样 16 槽 D0b）、`CeilingHarness`（基线与上界臂、空值自检、并行）、`CeilingArithmetic`（子样 / 120 秒折算 / 门）、`CeilingReport`（`brd-ceiling-v1`）；`eval ceiling` 消费，只读、不改策略与世界。
-- `Interventions/` — W1/E2 的实验钩子（窗内序号强制 / 时段禁用）与候选观测面快照；只服务 `dot-timing` / `window-order`；D0 的 `ForcedDecisionPlan` 也在这里（默认不构造）。
+- `Interventions/` — 只留候选观测面快照（`GcdCandidateSnapshot`）与 D0 的强制决策接缝（`ForcedDecisionPlan`，默认不构造）。W1/E2 的窗内序号强制与时段禁用钩子已在 X2 删除。
 - `Dataset/` — 参考循环行形状与 v2 导入共用的死亡/停手类型。
 - `DeathRecovery/` — P2.5 `death-recovery` 矩阵：boss × 死亡时刻 × 目标数的死亡场 + 同窗无死亡基线，门与 `report.md` / `report.json`。
 - `Episode/` — episode 分区、套件、轨迹、配对统计；`EpisodePolicyOptions` 是 `EpisodeOptions` → `BardPolicyOptions` 的唯一映射；`LeadTimeAnalyzer` / `LeadTimeReport` 是 B4 的纯函数分析器与报告值；`TrainingPerturbation`（C5）是训练侧扰动的纯值：`(seed, 场景)` → 五项固定偏移，**评估路径不构造它**。
@@ -59,7 +59,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 - `--window-plan=off|auto`（默认 auto）；`--song-plan=off|auto`（默认 auto）。
 - `--kpi`：打开只读 KPI 采样（`EpisodeOptions.CollectKpi`，默认关；`EpisodeResult.KpiSamples`）。每帧一条 `BardKpiFrame` + 28 条动作行，同刻去重、容量 8192 帧；只采样、不参与决策，关掉时读数逐位不变。
 - `--perturb=<seed>`（只 `train`，C5）：训练期世界扰动开关，默认关。`TrainingPerturbation.For(seed, 场景)` 用固定 SplitMix64 流（`BardDeterministicRandom`，种子 = seed × 场景名 ordinal FNV-1a，不用 `System.Random`）派生五项偏移：DoT 跳动相位 ±1.5 s、GCD 复唱 ±100 ms、队友支援窗起点 ±2 s、目标寿命 ±min(2 s, 5 % × 声明的 `despawnMs` 窗口)；提交延迟 ±100 ms 只生成、**不应用**（`BardPolicyOptions` 没有 decision lead 旋钮，100 ms 泵步长是生产时序）。同一代里所有候选共享同一组偏移；换 seed 或换场景就换偏移。评估侧永远走未扰动路径。
-- **已删除的开关**：`--policy` / `--terminal-value` / `--ogcd-hold` / `--ogcd-commit` / `--plans` / `--gcd-arbitration` / `--dot-pricing` / `--legacy-pad` 一律抛 `NotSupportedException`（`--lookahead=greedy` 同样）；逐条见 [negative-results.md](../../docs/ai-acr/negative-results.md) §4/§11/§12。`--lookahead=beam` 仍接受（只为旧脚本不炸）。
+- **已删除的开关**：`--policy` / `--terminal-value` / `--ogcd-hold` / `--ogcd-commit` / `--plans` / `--gcd-arbitration` / `--dot-pricing` / `--legacy-pad` 一律抛 `NotSupportedException`（`--lookahead=greedy` 同样）；逐条见 [negative-results.md](../../docs/ai-acr/negative-results.md) §4/§11/§12。`--lookahead=beam` 仍接受（只为旧脚本不炸）。X2 另外删掉 `--windows` / `--arms` / `--beam` / `--candidates` / `--parses`（只服务已删除的实验命令），同样抛 `NotSupportedException`。
 - `--beam-depth=N` / `--beam-width=N`（默认 8/8）；`--ruler=off|from:to`。
 - `--fail-below=<score>`（只 `eval` 收）：报完分数之后判门，分数**严格小于**它 → 退出码 1（相等通过）；不给就仍恒 0。`eval` 判 average objective、`eval --suite=...` 判 aggregate objective；其它子命令传它会抛 `ArgumentException`（退出码 2）。
 - `--lead-time` / `--lead-time-json=<path>`（只 `eval` 收）：B4 提交提前量表；默认落 `artifacts/reports/lead-time/<scope>.json`，不给时输出逐字节不变。分析器在 `Episode/LeadTimeAnalyzer.cs`（纯函数），`--ai-run` 本轮未接（真实管线无逐帧候选面）。
@@ -75,7 +75,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 ## 评估口径
 
 - `eval` 报均值与 [最差..最好]；`Selection` 的 aggregate 是 120 秒折算后的加权分。
-- `intent-match` 的 LCS 只作诊断，不作门；`fixed` 与 `aligned-windows` 两套口径并列输出。
+- 旧的 `intent-match` / `dot-timing` / `window-order` 命令已在 X2 删除（传命令名抛 `NotSupportedException`）；窗内一致率与顺序的读数由 `eval decisions` / `eval ceiling` / `fidelity` 接管。
 - `fit-terminal-value` 已删除（S3b：V 实测 −3.01 %，`--lambda` 一并删除，传入抛 `NotSupportedException`）。
 - 训练与评估的基因组是 10 维 `BardTuning`（`Prior` 等于改造前的硬编码常量）；388 维解码已删除（X1）。
 - 训练日志跟 `--out` 走；`--allow-research` 才放行研究 profile。

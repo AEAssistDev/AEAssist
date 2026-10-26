@@ -116,10 +116,7 @@ public sealed class BardEpisodeRunner
     private readonly BardControl _control;
     private readonly Action<CombatFrame> _callback;
 
-    // W1 的实验钩子（窗内序号强制 / 时段禁用）。**只记账，不做决策**：决策在 `PolicyRotationHost` 里，
-    // 这里把"世界真的接受了这一发"的回执喂给计划（resolve 侧不能代替，见计划里的注释）。
-    // null = 与没有这段代码时逐位相同。
-    private readonly GcdInterventions? _interventions;
+    // W1 的两个实验钩子（窗内序号强制 / 时段禁用）随 X2 删除；世界回执不再需要喂给任何计划。
 
     // A2 的 KPI 采样器：由 `Run` 按这一场的开关落地（同一个 runner 会被连跑几场），关掉或没有策略
     // 观测面时为 null。**不是 readonly**：`Run` 是它唯一的赋值点，C# 的 readonly 字段只能构造函数赋值。
@@ -148,12 +145,6 @@ public sealed class BardEpisodeRunner
     private double?[] _windowEndValues = [];
     private double?[] _windowStartPotency = [];
     private double?[] _windowEndPotency = [];
-    private readonly int[] _intentCounts = new int[Enum.GetValues<BardIntent>().Length];
-    private int _intentSwitches;
-    private BardIntent _lastIntent;
-    private long _lastIntentAtMs;
-    private long _phaseTotalMs;
-    private int _phaseSegments;
     private int _seenRequests;
     private int _gcdGaps;
     private long _forcedIdleAtLastGcd;
@@ -170,7 +161,6 @@ public sealed class BardEpisodeRunner
     /// <param name="policy">这一场的策略。</param>
     /// <param name="openerPlanKey">起手 plan key；null = 起手也交给策略。</param>
     /// <param name="pullReady">跑道：true = GCD 就绪（开打那一刻）。</param>
-    /// <param name="interventions">W1 的实验钩子；必须与 host 收到的是**同一个实例**。null = 没有钩子。</param>
     /// <param name="gcdDurationMs">
     /// GCD 有效复唱覆盖；null = 世界默认。C5 的训练扰动在这里落 GCD 余量（`Train` 的入口会传），
     /// 直接构造 runner 时 `Run` 也会补一次同样的值——两条路给的是同一个绝对值。
@@ -179,9 +169,8 @@ public sealed class BardEpisodeRunner
         BardPolicy policy,
         string? openerPlanKey = null,
         bool pullReady = true,
-        GcdInterventions? interventions = null,
         long? gcdDurationMs = null)
-        : this(policy, null, policy.Control, pullReady, openerPlanKey, interventions: interventions,
+        : this(policy, null, policy.Control, pullReady, openerPlanKey,
             gcdDurationMs: gcdDurationMs)
     {
     }
@@ -199,13 +188,11 @@ public sealed class BardEpisodeRunner
     /// <param name="policy">这一场的策略（与 host 里的是同一个）。</param>
     /// <param name="rotation">已经装配好的 host。</param>
     /// <param name="pullReady">跑道：true = GCD 就绪（开打那一刻）。</param>
-    /// <param name="interventions">W1 的实验钩子；必须与 host 收到的是**同一个实例**。null = 没有钩子。</param>
     public BardEpisodeRunner(
         BardPolicy policy,
         PolicyRotationHost rotation,
-        bool pullReady = true,
-        GcdInterventions? interventions = null)
-        : this(policy, rotation, policy.Control, pullReady, interventions: interventions)
+        bool pullReady = true)
+        : this(policy, rotation, policy.Control, pullReady)
     {
     }
 
@@ -217,13 +204,12 @@ public sealed class BardEpisodeRunner
     public BardEpisodeRunner(
         Func<SimulatedCombatWorld, IRotationCallbackHost> createRotation,
         bool pullReady = true,
-        GcdInterventions? interventions = null,
         long? gcdDurationMs = null)
-        : this(null, null, new BardControl(), pullReady, null, createRotation, interventions, gcdDurationMs)
+        : this(null, null, new BardControl(), pullReady, null, createRotation, gcdDurationMs)
     {
     }
     // 两个公开构造的公共部分。`policy` 为 null = 这一场的决策不由 `BardPolicy` 做
-    // （手写规则表 / 重放序列），于是策略侧的诊断（意图/相位）全部跳过，场景控制仍走同一份 `BardControl`。
+    // （手写规则表 / 重放序列），于是策略侧的诊断全部跳过，场景控制仍走同一份 `BardControl`。
     private BardEpisodeRunner(
         BardPolicy? policy,
         IRotationCallbackHost? rotation,
@@ -231,19 +217,17 @@ public sealed class BardEpisodeRunner
         bool pullReady,
         string? openerPlanKey = null,
         Func<SimulatedCombatWorld, IRotationCallbackHost>? createRotation = null,
-        GcdInterventions? interventions = null,
         long? gcdDurationMs = null)
     {
         _policy = policy;
         _control = control;
-        _interventions = interventions;
         policy?.Reset();
         // 定时抑制是"跨场景"的状态（同一个 policy 会被连跑几个场景），开跑前清掉：
         // 场景只由 ApplySettings 那三个参数描述。
         control.ClearTimedSuppression();
 
         _world = TrainingWorld.Create(pullReady, gcdDurationMs);
-        var resolved = ResolveRotation(policy, rotation, openerPlanKey, createRotation, interventions);
+        var resolved = ResolveRotation(policy, rotation, openerPlanKey, createRotation);
         _pump = new WorldFramePump(_world, resolved);
         _callback = Evaluate;
         _seenRequests = _world.ActionRequests;
@@ -254,8 +238,7 @@ public sealed class BardEpisodeRunner
         BardPolicy? policy,
         IRotationCallbackHost? rotation,
         string? openerPlanKey,
-        Func<SimulatedCombatWorld, IRotationCallbackHost>? createRotation,
-        GcdInterventions? interventions)
+        Func<SimulatedCombatWorld, IRotationCallbackHost>? createRotation)
     {
         if (rotation is not null)
             return rotation;
@@ -263,7 +246,7 @@ public sealed class BardEpisodeRunner
             return createRotation(_world);
         if (policy is not null)
             return new PolicyRotationHost(
-                policy, BardAiRotationEntry.CreateOpenerPlans(), openerPlanKey, interventions: interventions);
+                policy, BardAiRotationEntry.CreateOpenerPlans(), openerPlanKey);
         throw new ArgumentException("An episode needs a rotation, a rotation factory, or a policy.", nameof(rotation));
     }
 
@@ -338,8 +321,6 @@ public sealed class BardEpisodeRunner
             };
         }
 
-        _lastIntentAtMs = _world.MonotonicTimeMs;
-
         // E1：观察窗在开跑前落地（起点 ≤ 0 的窗从"开打前"起算，第一帧的提交属于它）。
         StartWatchWindows(options.WatchWindows);
 
@@ -408,25 +389,13 @@ public sealed class BardEpisodeRunner
         if (_policy is null)
             return;
 
-        if (_policy.CurrentIntent != _lastIntent)
-        {
-            _intentSwitches++;
-            // 相位读数按"这一段意图活了多久"结算：起跑时刻是第一段，之后每次切换结算上一段。
-            var atMs = _world.MonotonicTimeMs;
-            _phaseTotalMs += atMs - _lastIntentAtMs;
-            _phaseSegments++;
-            _lastIntentAtMs = atMs;
-            _lastIntent = _policy.CurrentIntent;
-        }
-
-        _intentCounts[(int)_policy.CurrentIntent]++;
         if (_decisions.Count < _decisionCapacity)
         {
             // B4：训练器的 `CombatFrame.ExecutionWindow` 在这条跑道上没有填 `GcdRemainingMs`；
             // 就绪时刻用世界同一时刻的读数（`AtMs + GcdRemainingMs` 的定义不变）。
             var gcdRemaining = (long)_world.GetRemainingGCDMs();
             _decisions.Add(new DecisionTrace(
-                _world.MonotonicTimeMs, _policy.CurrentIntent,
+                _world.MonotonicTimeMs,
                 _policy.HasGcd, _policy.LastGcdCandidate, _policy.LastGcdScore,
                 _policy.HasOgcd, _policy.LastOgcdCandidate, _policy.LastOgcdScore,
                 gcdRemaining, -1));
@@ -453,11 +422,6 @@ public sealed class BardEpisodeRunner
         var known = _world.IsDeclared(actionId, out var kind);
         var isGcd = known && kind == SimulatedActionKind.Gcd;
         var atMs = _world.MonotonicTimeMs;
-        // W1：**只有世界真的接受了这一发**才推进计划的提交槽位（§12.4 第 1 条）。这里就是那个判据——
-        // `ActionRequests` 变了 = `SimulatedCombatWorld` 的成功返回段已经同时更新了回执与动作 id，
-        // 失败路径不碰这两个字段。按 resolve 次数或按 intent 计数都会重复/高报。
-        // 动作 id 一起传：`ForcedApplied` 要在回执里比"真的交出去的是不是强制的那一发"。
-        _interventions?.NoteSubmitted(atMs, isGcd, actionId);
         if (_trace.Count < TraceCapacity)
             _trace.Add(new EpisodeTrace(atMs, actionId, isGcd));
         // 场景对账：mask 漏一个动作、或哪条路径绕过了 policy，都会在这里露出来。
@@ -627,13 +591,6 @@ public sealed class BardEpisodeRunner
         var average = _gcdTimes.Count > 1
             ? (_gcdTimes[^1] - _gcdTimes[0]) / (_gcdTimes.Count - 1)
             : 0;
-        // 最后一段相位也要结算，否则"整场只换过两次意图"会被算成两次很短的驻留。
-        // 手写对照组没有意图层，相位读数保持 0（报告里读它是 0 就是"这一场没有意图"）。
-        if (_policy is not null)
-        {
-            _phaseTotalMs += durationMs - _lastIntentAtMs;
-            _phaseSegments++;
-        }
         var dotPotency = _world.PotencyByStatus.GetValueOrDefault(BardStatusIds.CausticBite)
                          + _world.PotencyByStatus.GetValueOrDefault(BardStatusIds.Stormbite);
         // 世界自己记的两本账：被迫空转（上天/锁行动）与伤害作废（免疫）。
@@ -721,9 +678,6 @@ public sealed class BardEpisodeRunner
             HeartbreakCasts = heartbreak,
             WindowExpectedDamage = windowExpectedDamage,
             WindowPotency = windowPotency,
-            IntentCounts = _intentCounts,
-            IntentSwitches = _intentSwitches,
-            AveragePhaseMs = _phaseSegments > 0 ? (double)_phaseTotalMs / _phaseSegments : 0d,
             WastedBurstMs = CountWastedBurst(),
             ControlViolations = _violations,
             // S7：恢复读数从**世界的复活边**来（策略无状态，包里没有可信的"复活时刻"）。

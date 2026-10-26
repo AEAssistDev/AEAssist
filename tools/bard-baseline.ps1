@@ -53,13 +53,16 @@ function Normalize-Output([string]$text) {
     $value = $value.Replace("src/AEAssist.ACR.BardAI/Ai/weights.json", "<WEIGHTS>")
     $lines = $value -split "`n" | ForEach-Object { $_.TrimEnd() }
     $value = $lines -join "`n"
-    # 意图标签是诊断：A8 删除意图层后它的取值会变，但动作/分数不应变。基线只比动作面，
-    # 所以把决策行的 intent 列与 summary 的 intents=[...] 归一掉（它们仍会出现在原始 trace 里）。
-    $value = $value -replace '(?m)^(\s*\d+ms) (Filler|Maintain|Burst|Defend)\s+', '$1 - '
-    $value = $value -replace ' intents=\[[^\]]*\]', ' intents=[-]'
-    # switches/phase 是从意图/plan 派生的诊断计数：动作面不变时它们会随意图层删除而变。
-    $value = $value -replace ' switches=\d+', ' switches=-'
-    $value = $value -replace ' phase=\d+ms', ' phase=-ms'
+    # 意图标签是诊断：A8 删除意图层后它的取值会变；X2 更进一步，把这一列整个删掉了。
+    # 基线只比动作面，所以把三种形状都归一成"没有意图列"：
+    #   旧格式（带 Filler/Maintain/Burst/Defend 标签）/ 本脚本早先归一出的 `-` 占位 / 新格式（无这一列）。
+    $value = $value -replace '(?m)^(\s*\d+ms) (?:Filler|Maintain|Burst|Defend) (?=gcd\()', '$1 '
+    $value = $value -replace '(?m)^(\s*\d+ms) - (?=gcd\()', '$1 '
+    $value = $value -replace ' intents=\[[^\]]*\]', ''
+    # switches/phase 是从意图/plan 派生的诊断计数：X2 起连字段一起删除，旧基线里的这两个字段
+    # （旧归一化写成 `switches=- phase=-ms`）也一并归一掉。
+    $value = $value -replace ' switches=(?:\d+|-)', ''
+    $value = $value -replace ' phase=(?:\d+ms|-ms)', ''
     # eval 的头行会写 weights=<path> 或 weights=(prior)：没有权重文件时两者等价，统一掉。
     $value = $value -replace 'weights=\(prior\)', 'weights=<WEIGHTS>'
     $value = $value -replace 'weights=<ROOT>[\\/]<WEIGHTS>', 'weights=<WEIGHTS>'
@@ -225,7 +228,9 @@ foreach ($case in $manifest.cases) {
         $raw = & dotnet @argv 2>&1 | Out-String
     }
     $current = Normalize-Output $raw
-    $expected = [System.IO.File]::ReadAllText($expectedFile)
+    # 存盘基线也过同一份归一化：X2 删掉意图诊断列之后，旧基线里的占位/字段要归到新形状再比，
+    # 否则 18 组 trace 会只因诊断列的有无而不一致（动作面与读数必须逐位相同）。
+    $expected = Normalize-Output ([System.IO.File]::ReadAllText($expectedFile))
 
     if ($current -ceq $expected) {
         Write-Host ("PASS  {0}" -f $name)

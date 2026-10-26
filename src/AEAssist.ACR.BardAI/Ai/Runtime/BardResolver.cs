@@ -10,7 +10,7 @@ namespace AEAssist.ACR.BardAI.Ai;
 /// </summary>
 internal readonly record struct BardResolverConfig
 {
-    /// <summary>唯一一份收益类参数集；执行面只读 `DotRefreshWindowMs`（派生诊断标签）。</summary>
+    /// <summary>唯一一份收益类参数集；决策循环从这份快照读。</summary>
     public BardTuning Tuning { get; init; }
 
     /// <summary>外部时间轴；窗口查询与 `FightEndMs` 都从这里读。</summary>
@@ -287,26 +287,13 @@ internal sealed class BardResolver
         _memory.ObserveSubmittedGcds(frame.ExecutionHistory, frame.Header.SampledAtMs, in state, _noteRecoveryGcd);
         // 爆发窗起点是跨帧事实（死前相位分类与爆发保持门要它），不是特征——随特征一起删会改变
         // `death-recovery` 的相位门。进入/离开边沿在这里写进会话记忆，判据是
-        // `BardCandidateGate.IsBurstWindowOpen`（与恢复状态机、诊断面同一份）。
+        // `BardCandidateGate.IsBurstWindowOpen`（与恢复状态机同一份）。
         _memory.TrackBurstWindow(BardCandidateGate.IsBurstWindowOpen(in state), state.ElapsedMs);
-        // A1-5：派生诊断标签的判据与写入点在 `BardDiagnostics`；`??` 的短路与搬家前一致
-        // （`PinnedIntent` 非空时连 `AnyBurstSwitchReady()` 都不求值）。
-        _diagnostics.CurrentIntent = _diagnostics.PinnedIntent
-            ?? _diagnostics.ClassifyIntent(in state, config.Tuning.DotRefreshWindowMs, AnyBurstSwitchReady());
         _decision.EndRefresh(now);
         // 死前事实只取**还活着**的帧：死亡帧的 buff/量谱已经被世界清空，不能拿来分类。
         if (!_recovery.IsDead)
             _recovery.RecordLiveState(in state);
     }
-
-    // 派生诊断标签（不参与动作排序，见 `BardPolicy.CurrentIntent`）：判据与状态在 `BardDiagnostics`（A1-5）。
-    // 四件爆发开关里只要有一件复唱已经转好。用观测层的**复唱**，不是"buff 还在"：
-    // buff 结束但仍在 120 秒复唱里的那一拍不算"就绪"。
-    private bool AnyBurstSwitchReady() =>
-        _observation.View(BardAction.RagingStrikes).CooldownRemainingMs <= 0f
-        || _observation.View(BardAction.BattleVoice).CooldownRemainingMs <= 0f
-        || _observation.View(BardAction.RadiantFinale).CooldownRemainingMs <= 0f
-        || _observation.View(BardAction.Barrage).CooldownRemainingMs <= 0f;
 
     private bool HeldBurstSwitch(BardAction action) => _recovery.HeldBurstSwitch(action);
 

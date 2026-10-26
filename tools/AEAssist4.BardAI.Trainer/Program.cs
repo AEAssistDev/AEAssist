@@ -13,9 +13,7 @@ namespace AEAssist4.BardAI.Trainer;
 ///   fflogs-* — 国服 FFLogs 参考循环 / boss 轴的导入；
 ///   fflogs-v2-* — FFLogs v2（OAuth + GraphQL）下载完整事件流并跑探针（不建世界、不认 `CliOptions`）；
 ///   death-recovery — P2.5 死亡/复活恢复矩阵：boss × 死亡时刻 × 目标数，逐格对同窗无死亡基线；
-///   ogcd-loss — P4 测量：每 boss 一场默认臂，统计 SecondOgcd 的 planned/recovered/replaced/lost；
-///   dot-timing — E1：DoT 相对猛者窗的偏移分布（E1.0）与三个预注册的 DoT 时点反事实臂（E1.1）；
-///   window-order — E2：窗内顺序束搜索（基线的前 N 个猛者窗，每窗取最优完整顺序与解析臂对照）。
+///   ogcd-loss — P4 测量：每 boss 一场默认臂，统计 SecondOgcd 的 planned/recovered/replaced/lost。
 ///
 /// 除 `trace` 外默认都跑**四个场景**（正常 / 关爆发 / 关 DoT / 禁用技能）：
 /// 训练与评测必须看同一组局面，否则"受限时还能不能打"没有任何读数。
@@ -142,7 +140,7 @@ internal static class Program
                 throw new ArgumentException("--proc-script is only supported by eval and fflogs-benchmark.");
 
             // `--fail-below` 是 `eval` 的自动门：其它子命令的退出码有自己的含义（`death-recovery`
-            // 的失败格、`window-order` 的不可评），收下这个开关只会让人以为门生效了。
+            // 的失败格），收下这个开关只会让人以为门生效了。
             if (options.FailBelow is not null && mode is not "eval")
                 throw new ArgumentException("--fail-below is only supported by eval.");
             if (options.LeadTime && mode is not "eval")
@@ -184,11 +182,14 @@ internal static class Program
                 "eval" => EvalCommand.Eval(options),
                 "run" => EpisodeCommands.RunEpisode(options),
                 "fflogs-benchmark" => BenchmarkCommand.FflogsBenchmark(options),
-                "intent-match" => DiagnosticCommands.RunIntentMatch(options),
                 "fit-terminal-value" => throw new NotSupportedException(
                     "已删除 S3b：V 实测 −3.01 %（aggregate 28 723.04），fit-terminal-value 不再存在。"),
-                "dot-timing" => DiagnosticCommands.RunDotTiming(options),
-                "window-order" => DiagnosticCommands.RunWindowOrder(options),
+                "dot-timing" => throw new NotSupportedException(
+                    "已删除 X2：dot-timing 实验（DotTimingExperiment）不再存在；用 eval decisions / fidelity 的读数。"),
+                "window-order" => throw new NotSupportedException(
+                    "已删除 X2：window-order 实验（WindowOrderExperiment）不再存在；用 eval ceiling / decisions 的读数。"),
+                "intent-match" => throw new NotSupportedException(
+                    "已删除 X2：intent-match 实验（IntentMatch / BardIntentClass）不再存在；用 eval decisions 的一致率。"),
                 "bundle" => EpisodeCommands.ExportBundle(options),
                 "trace" => EpisodeCommands.Trace(options),
                 "death-recovery" => DeathRecoveryMatrix.Run(options),
@@ -377,55 +378,6 @@ internal static class Program
                        --proc-script: derived (default) derives Hawks Eye / Repertoire per parse from
                        the recorded casts; off uses the world's built-in cadence (pre-P1 behaviour);
                        a path loads an explicit JSON script for the replay arm.
-              intent-match --weights=path [--axis=lindwurm] [--in=artifacts/fflogs/reference]
-                       [--out=artifacts/reports/intent-match/<axis>.json]
-                       Intent-level agreement between the recorded top-20 casts and our policy on the
-                       same axis. GCDs only, four intents (Filler/Maintain/Burst/Defend) classified in
-                       one place. The parse arm is built from the recorded casts (record clock); our
-                       arm is a policy run PER PARSE at that parse's own duration (sim clock), so no
-                       run is multiplied across parses. GCDs pair by nearest timestamp within +-500ms,
-                       each record at most once; unpaired counts are printed per side. Agreement and
-                       burst shares use the PAIRED SUBSET only; window counts are per side, once.
-                       NOT a potency ratio. Exits 0 with a reason when the reference dataset is absent.
-              dot-timing --weights=path [--axis=lindwurm] [--in=artifacts/fflogs/reference]
-                       [--out=artifacts/reports/dot-timing] [--windows=2]
-                       [--arms=move-force,move-natural,clip]
-                       E1: where our DoT GCDs (stormbite / caustic-bite / iron-jaws) sit relative to
-                       each side's own raging-strikes window starts (E1.0: 2 s buckets from -8 to +22,
-                       per-window counts, action split, and the ours/parse ratio with its denominator).
-                       E1.1 runs the pre-registered arms on the first N of OUR windows per parse:
-                         move-force   ban [t_pre, lastAtMs) + force the window's last GCD slot (old arm)
-                         move-natural ban [t_pre, start) only, no plan; the policy refreshes by itself
-                                      (valid iff a Maintain GCD lands in the window and BanUnaffected=0)
-                         clip         no ban; force the DoT into the window's last Filler-intent slot
-                                      (valid iff no shortfall and the forced GCD was really applied)
-                       Arm A = baseline (shared); arm B = same weights + that arm's hooks. Each arm is
-                       judged separately with the same fixed gate: median(sum_window_delta / obj_A)
-                       >= 0.5% and positive share >= 70% => lever; no valid windows => no-object;
-                       otherwise not-lever. Invalid/skipped are reported, never counted as 0.
-                       Writes <out>/e1-<axis>.json and NEVER overwrites it. Needs --allow-research.
-               window-order --weights=path [--axis=lindwurm] [--in=artifacts/fflogs/reference]
-                       [--parses=3] [--windows=2] [--beam=16] [--candidates=4]
-                       [--out=artifacts/reports/window-order]
-                       E2: in-window order beam search. Baseline is the same as E1 (opener=none, that
-                       parse's own duration, the first N of OUR raging-strikes windows). Per window:
-                       a = baseline objective, N = our in-window GCD submissions, M = the parse's.
-                       Root = baseline rollout; at depth k the k+1-th in-window submission's AtMs picks
-                       the candidate snapshot (deduplicated by AtMs, first wins); each child is a FULL
-                       episode with ForcedGcdPlan constraining only the first k+1 slots. Candidate set =
-                       the policy's top-C UNION the Maintain actions available at that frame (dedup,
-                       at most C+3; the DoT injection and its original rank are reported per slot).
-                       A child is valid iff Shortfall == 0 and ForcedApplied == prefix length. Beam keeps
-                       B by objective desc, ties by action-sequence lexicographic order. c = the best full
-                       order (no full order => no-full-order, never 0). b = the parse arm (its in-window
-                       GCDs forced by ordinal; M>N truncates to N and is reported; an unmappable canonical
-                       id makes the arm unusable, reported separately). Window denominator = the
-                       baseline's expected damage for that window (WatchWindows; a zero denominator is
-                       not evaluable and is excluded). Verdict (fixed): median(r_window) >= 5% and
-                       share(c - a > 0) >= 70% => lever; 0 valid windows => no-object; else not-lever.
-                       Calibration: windows with N<=3 are enumerated exhaustively over the baseline's
-                       top-C per slot (C^N <= 64) and the gap is reported; c is a lower bound.
-                       Writes <out>/e2-<axis>.json and NEVER overwrites it. Needs --allow-research.
               bundle   [--weights=path] [--out=artifacts/bard-ai/policy.bundle.json]
                        把权重 + 它所属的候选空间哈希打成一个可拒绝的交付文件。
                        不给 --weights 时导出包内嵌的那一份；打印 bundle/catalog 哈希。

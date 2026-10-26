@@ -112,19 +112,6 @@ public sealed class EpisodeResult
     /// </summary>
     public IReadOnlyList<double> WindowPotency { get; init; } = [];
 
-    /// <summary>第一层各意图被选中的求值次数。</summary>
-    public required int[] IntentCounts { get; init; }
-
-    /// <summary>第一层意图切换次数。</summary>
-    public required int IntentSwitches { get; init; }
-
-    /// <summary>
-    /// 第一层每段意图的平均存活时长（毫秒）。**这是"相位到底有没有在换"的读数**：
-    /// 它接近整场时长说明第一层整场停在一个意图（相位又退化成常数了）；
-    /// 它接近帧间隔说明第一层每帧都在翻（相位没有意义）。
-    /// </summary>
-    public required double AveragePhaseMs { get; init; }
-
     /// <summary>
     /// 爆发开关（猛者/战斗之声/光明神/纷乱箭）按下去之后，**buff 时长里落在免疫窗口的毫秒数**。
     ///
@@ -212,7 +199,6 @@ public sealed class EpisodeResult
         + $"gap={GcdGaps} first={FirstGcdMs}ms interval={MinGcdIntervalMs}/{AverageGcdIntervalMs}/{MaxGcdIntervalMs}ms "
         + $"forced={ForcedIdleMs}ms invuln={InvulnerableMs}ms active={ActiveMs}ms "
         + $"dotUptime={DotUptime:P1} buffDmg={BuffCoveredDamageRatio:P1} empyreal={EmpyrealCoverage:P1} heartbreak={HeartbreakCasts} "
-        + $"intents=[{string.Join(",", IntentCounts)}] switches={IntentSwitches} phase={AveragePhaseMs:0}ms "
         + $"wasteBurst={WastedBurstMs}ms violations={ControlViolations} "
         + $"resurrected={ResurrectedAtMs}ms recovery={PostResurrectionGcds}gcd/{PostResurrectionPotency:0}pot";
 
@@ -241,7 +227,6 @@ public readonly record struct EpisodeTrace(long AtMs, uint ActionId, bool IsGcd)
 /// <summary>一次求值的决策快照（诊断用）：哪条 lane 被问了、最高分是谁、有没有出手。</summary>
 public readonly record struct DecisionTrace(
     long AtMs,
-    BardIntent Intent,
     bool HasGcd,
     BardAction? GcdCandidate,
     float GcdScore,

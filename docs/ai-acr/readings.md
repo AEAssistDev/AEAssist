@@ -141,7 +141,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 ## 歌轴（R10 的 `songCycleMs`）
 
 口径：相邻两次放浪神起点的毫秒差，取自 FFLogs 参考集的 `intent-match` 报告 `buffCoverage.song.cycleMs`；
-每侧 n = 60（20 条 parse × 3 次切歌）。
+每侧 n = 60（20 条 parse × 3 次切歌）。**`intent-match` 命令与 `BuffCoverage` 报表已在 X2 删除；下面的数字保留作历史读数，不能再用该命令复现。**
 
 | 轴 | 参考侧 中位 / 范围 | 我们 中位 / 范围 |
 |---|---|---|
@@ -151,7 +151,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 
 R10 的门是 `songCycleMs ∈ [117, 123]` 秒 ⇒ 三轴都过：我们 120.2–120.9 秒，参考 120.9 秒。
 `buffCoverage.song.onBurst.share`：参考侧 1.0、我们 1.0（`lindwurm` 的 160 秒窗两侧都被完全覆盖）。
-报告是本地 `artifacts/reports/intent-match/` 下的 gitignored 产物，按「读数不存仓库产物」只在这里写数字与命令。
+报告是本地 `artifacts/reports/intent-match/` 下的 gitignored 产物（X2 后该命令已删除），按「读数不存仓库产物」只在这里写数字与命令。
 
 ## S7 十维坐标搜索（2026-10-25）
 

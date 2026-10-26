@@ -24,8 +24,8 @@
 - **假设**：与 FFLogs 解析循环的 LCS 可以当验收门。
 - **读数**：LCS `+2.6~2.8 pp` 时 `Selection` 只 `+0.07 %`；另一次 LCS 追平解析而 `Selection` `−3.73 %`。
 - **结论**：LCS 与 objective 不同向，只能作「阶段是否走样」的旁证，不能当门。
-- **出处**：`docs/archive/plans/2026-10-24-model-first-refactor.md` §8；训练器 `intent-match` 的 LCS 只作诊断。
-- **处置**：不设门；报告里并列 `fixed` / `aligned-windows` 两套口径。
+- **出处**：`docs/archive/plans/2026-10-24-model-first-refactor.md` §8；训练器 `intent-match` 的 LCS 只作诊断（该命令已在 X2 删除，读数保留）。
+- **处置**：不设门；报告里并列 `fixed` / `aligned-windows` 两套口径（口径随 X2 的 `IntentMatch` 一起删除，历史数字见归档计划）。
 
 ## 3. 单格 `D − HoldGain`（不成立）
 

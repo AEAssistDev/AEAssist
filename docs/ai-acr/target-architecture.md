@@ -135,7 +135,7 @@ gate          --baseline=… --candidate=…      # 汇总门
 `eval kpi-thresholds`、`eval ceiling`、`eval --suite=reference`。上面代码块里的其余命令仍是**目标态**：
 `calibrate` 由 `eval kpi-thresholds` 承担一部分，`fit prices` / `fit value` / `eval decisions` / `gate` 尚未实现。
 
-旧命令（`eval` / `train` / `trace` / `death-recovery` / `ogcd-loss` / `intent-match`）在迁移期保留，语义不变；`train` 的 ES 路径降级为「结构搜索的一次实验」，不再是主训练入口。
+旧命令（`eval` / `train` / `trace` / `death-recovery` / `ogcd-loss`）在迁移期保留，语义不变；`train` 的 ES 路径降级为「结构搜索的一次实验」，不再是主训练入口。`intent-match` / `dot-timing` / `window-order` 三个旧实验命令已在 X2 删除（与 `Benchmark/IntentMatch` / `DotTimingExperiment` / `WindowOrderExperiment` / `BuffCoverage` 一起），窗内一致率与顺序读数改由 `eval decisions` / `eval ceiling` / `fidelity` 承担。
 
 ## 目录形状（目标态）
 
