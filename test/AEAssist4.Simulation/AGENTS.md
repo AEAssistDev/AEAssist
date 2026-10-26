@@ -12,7 +12,7 @@
   - 世界与时基：`SimulatedCombatWorld`（`sealed partial`，按职责分文件 `Time` / `Setup` / `SpecTable` / `FixedTable` / `Gauge` / `Effects` / `Submission` / `Action` / `Recast` / `Damage` / `Frame` / `ObjectFacts` / `Schedule` / `Party` + 状态与共用值 `cs`）、`VirtualClock`、`SimEntity`、`SimulatedPlayer`、`StatusRuntime`
   - 技能表：`SimulatedActionSpec`、`SimulatedActionSpecs`、`SimulatedActionKind`、`SimulatedSkillCondition`、`SimulatedConditionKind`
   - 量谱：`JobGaugeModel`、`BardGaugeModel`、`BardGaugeEffects`、`GaugeTimeScope`、`SimulatedGaugeField`、`SimulatedGaugeFieldId`、`SimulatedGaugeEffect`、`SimulatedGaugeEffectKind`、`SimulatedGaugeRule`、`SimulatedGaugeRegistry`
-  - 状态与 proc：`SimulatedAppliedStatus`、`SimulatedStatusSide`、`SimulatedProcScript`、`SimulatedProcKind`
+  - 状态与 proc：`SimulatedAppliedStatus`、`SimulatedStatusSide`、`SimulatedProcScript`、`SimulatedProcKind`、`DiagnosticStatusEvent`（B6 只读状态时间线的事件）、`DiagnosticStatusChange`
   - 伤害与威力：`SimulatedCombatStats`、`SimulatedHitRates`、`SimulatedRateModifier`、`SimulatedDamageModifier`、`SimulatedDamageSide`、`SimulatedPotencyScaling`、`SimulatedPotencyTier`、`SimulatedLinearPotencyScaling`、`SimulatedHitScaling`、`SimulatedHitTier`
   - 队伍与时间轴：`SimulatedPartySpec`、`FightSchedule`、`FightSegment`、`FightWindow`、`FightSchedules`、`WorldTimelineTarget`
   - 对象层：`WorldObjects`、`WorldObjectReader`、`WorldObjectFacts`、`WorldGameObject`、`WorldCharacter`、`WorldPlayerCharacter`、`WorldBattleChara`、`WorldPartyMember`、`WorldCustomizeData`

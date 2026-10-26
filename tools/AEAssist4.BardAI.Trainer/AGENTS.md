@@ -19,6 +19,7 @@
 - `Kpi/Thresholds/` — A6 相对门槛：`BardThresholdsCalculator`（汇总 → `brd-thresholds-v1`）+ `BardThresholdsJudge`（判定粒度 / 不可比动作表）+ `BardBootstrap` / `BardDeterministicRandom`（逐份值重采样的确定性 CI）；`eval kpi-thresholds` 消费。
 - `Kpi/Gate/` — A7 KPI 门（只读判定）：`BardKpiGate`（纯函数：报告 × 门槛 → 逐行 pass/regression/skip/missing）+ `BardKpiGateReport` / `BardKpiGateRow` / `BardKpiGateScenario` / `BardKpiGateThresholds`；`eval kpi --thresholds` 消费，不读世界、不读文件。
 - `OgcdLoss/` — P4 `ogcd-loss`：跑默认臂、统计 `SecondOgcd` 的计划/兑现/替换/丢失与逐动作分桶，写 `report.md`/`report.json`。**`BardOgcdCommitDiagnostics` 也在这里**——包内只留 `IBardOgcdCommitObserver` 接缝与一个恒 `null` 的挂点；记账口径未改。
+- `Facts/` — B6 事件级保真度：`FidelityCommand`（`fidelity` 子命令）+ `FidelityFightRunner` / `FidelityMeasurement` / `FidelityLogData` / `FidelityLogEvents` / `FidelityThresholds` / `DirectWorldReplay` / `FidelityRotationHost` / `ProcScriptDeriver`；只读参考侧日志、直接驱动世界，写 `artifacts/reports/fidelity/`。阈值是实测棘轮，口径见 `docs/contracts/brd-fidelity-v1.md`。
 
 ## 直属类型
 

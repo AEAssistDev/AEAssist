@@ -123,6 +123,8 @@ public sealed partial class SimulatedCombatWorld
         _linearPotencyScalingCount = 0;
         _hitScalingCount = 0;
         ResetDamage();
+        // B6 状态时间轴是"这一场"的诊断账：清历史、保留开关（`EnableStatusTimeline` 是宿主声明）。
+        ClearStatusTimeline();
         // 战斗时钟与支援窗口的诊断账也归零：下一场要从"开打那一刻"重新数相位，
         // 否则同一份 setup 会因为上一场打了两分钟而从一个不同的窗口相位起跑（`Reset` = 同一起点）。
         CombatElapsedMs = 0;

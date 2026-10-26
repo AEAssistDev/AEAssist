@@ -176,7 +176,13 @@ public sealed partial class SimulatedCombatWorld
             {
                 var left = remaining - deltaMs;
                 if (left <= 0)
+                {
+                    // 到期的精确边界 = 这一段起点 + 剩余时长；不记"发现到期的那一步末尾"。
+                    RecordStatusChangeAt(_clock.ElapsedMs - deltaMs + remaining, DiagnosticStatusChange.Removed,
+                        status.StatusId, status.TargetObjectId, remainingMs: null);
                     continue;
+                }
+
                 status = status with { RemainingMs = left };
             }
 

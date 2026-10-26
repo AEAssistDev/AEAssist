@@ -1,802 +1,1083 @@
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
-using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// B6 事件级保真度：强制时刻重放 + cast/DoT 对账。只读；写 `artifacts/reports/fidelity/&lt;fight&gt;.json`。
+/// B6 事件级保真度（schema `brd-fidelity-v2`）：把参考集里的日志施法/状态事件重放进模拟世界，
+/// 逐事件对账 cast、DoT 窗口与 buff 区间，读 `config/fidelity-thresholds.json` 判门。
+///
+/// 三条输入纪律：
+///   * 不读墙钟：`--generated-on=YYYY-MM-DD` 必填，同输入两跑逐字节相同；
+///   * 不猜：阈值文件缺副本 / 有未知字段 / 值越界一律退出码 2，不退回默认值；
+///   * 缺日志事件的 parse 只从 DoT/buff 分母里排除并逐条写原因，不补 0（cast 仍可测）。
+///
+/// 门：任一条实测率低于该副本阈值 → 退出码 1；`--report-only` 只测量不判红（报告里 `passed` 写 null、
+/// `gate` 写 `off`，绝不写 `true`）。参数 / 数据文件坏 → 退出码 2。
 /// </summary>
 public static class FidelityCommand
 {
-    private const long CastWindowMs = 100;
-    private const long DotWindowMs = 100;
-    private const long MinGcdMs = 1_500;
-    private const long MaxGcdMs = 3_500;
+    /// <summary>报告 schema（v2：cast/DoT 窗口/buff/控制组/归因）。</summary>
+    public const string Schema = "brd-fidelity-v2";
 
-    public static int Run(string[] args)
+    /// <summary>`--all` 的汇总 schema。</summary>
+    public const string SummarySchema = "brd-fidelity-summary-v1";
+
+    /// <summary>报告默认目录（相对仓库根）。</summary>
+    public const string DefaultOutputDirectory = "artifacts/reports/fidelity";
+
+    /// <summary>单集模式的默认集。</summary>
+    public const string DefaultSet = "reference";
+
+    /// <summary>`--all` 跑的三份参考集（与 `BardThresholdsCalculator.DefaultFightMap` 的键同一组）。</summary>
+    public static readonly IReadOnlyList<string> AllSets = ["reference", "reference-101", "reference-102"];
+
+    /// <summary>首轮预设阈值（报告里 `initial` 的来源；当前生效值仍在阈值文件里，尚未重定）。</summary>
+    public const double InitialCastThreshold = 0.99;
+
+    /// <summary>DoT 首轮预设阈值。</summary>
+    public const double InitialDotThreshold = 0.95;
+
+    /// <summary>buff 首轮预设阈值。</summary>
+    public const double InitialBuffThreshold = 0.95;
+
+    /// <summary>damage 段的离散度上限（沿用 `FflogsReplayTests`；这一轮不动）。</summary>
+    public const double DamageSpreadThreshold = 0.5;
+
+    /// <summary>buff 门只看这一个状态（141 Battle Voice）；其余歌 buff 没有可靠日志覆盖。</summary>
+    public const uint BuffGateStatus = 141;
+
+    /// <summary>三首歌的状态 id：只作诊断，不进 buff 门。</summary>
+    public static readonly IReadOnlyList<uint> SongStatuses = [2_216, 2_217, 2_218];
+
+    // 重定规则里的 2.0 个百分点余量（与 `docs/contracts/brd-fidelity-v1.md` 同一条；加 1e-9 吸收浮点末位）。
+    private const double RecalibrationMargin = 0.02;
+
+    private const string Mode = "forced-timed replay (no readiness wait, 500 ms queue acceptance, 20 ms step)";
+
+    // 报告对 DoT 覆盖面的固定说明：单目标重放测不到副目标 DoT，m2s 的率不能拿去和 §B6 的单目标横杆比。
+    private const string DotScope =
+        "rate = passed on-target windows / on-target windows with at least one log tick; windows on a second boss actor "
+        + "or on adds are excluded from the gate and reported under dot.coverage (excludedShare is the excluded window "
+        + "share). The replay always targets one actor, so m2s's off-target DoT windows cannot be compared with the "
+        + "single-target bar in B6 section 6.";
+
+    private const string SongCoverage =
+        "songs 2216/2217/2218 are diagnostics only: the world applies them on every song cast, while the log records "
+        + "applybuff only when the bard can see it (12-25 log intervals vs about 66 world intervals). Their rates are "
+        + "reported for attribution, never gated.";
+
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
-        var fight = "lindwurm";
-        string? output = null;
-        for (var index = 0; index < args.Length; index++)
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    // 这一轮明确测不了 / 只能部分测的项：写进报告，不静默当成 0。
+    private static readonly IReadOnlyList<string> HarnessLimits =
+    [
+        "dot: the replay always targets the single main target, so DoTs on adds cannot be reproduced; windows on non-boss targets are excluded from the gate and counted under dot.coverage (m2s cannot be compared to the single-target bar)",
+        "buff: only status 141 (Battle Voice) is gated, because it is the only buff with reliable log coverage; songs 2216/2217/2218 are diagnostics under buff.diagnostics. The world applies self buffs when the action is submitted, while the log's applybuff for Battle Voice lands up to ~666 ms later; Battle Voice casts rejected by the animation lock (queue acceptance only waits 500 ms) leave no world interval at all",
+        "damage: m1s/m2s reference sequences carry ADps=0 (v2 import), so DamageDealt / (aDPS * duration) is unmeasured there, not failed",
+        "gauge (soul voice / repertoire): v2 gauge events are not an event-level comparison; needs a world probe before B7",
+        "party buffs applied by teammates: environment, owned by C3, excluded from the buff denominator and reported as unmodelled",
+    ];
+
+    /// <summary>入口。参数/文件错误在本层收敛成退出码 2，不把栈打给用户。</summary>
+    public static int Run(string[] args) => Run(args, repositoryRoot: null);
+
+    /// <summary>入口（测试可注入仓库根，方便用临时目录跑完整的命令链）。</summary>
+    internal static int Run(string[] args, string? repositoryRoot)
+    {
+        try
         {
-            if (args[index].StartsWith("--fight=", StringComparison.Ordinal))
-            {
-                fight = args[index]["--fight=".Length..];
-                continue;
-            }
-
-            if (args[index].StartsWith("--out=", StringComparison.Ordinal))
-            {
-                output = args[index]["--out=".Length..];
-                continue;
-            }
-
-            Console.Error.WriteLine($"unknown 'fidelity' option '{args[index]}'.");
+            return RunCore(args, repositoryRoot);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException
+                                              or IOException or DirectoryNotFoundException)
+        {
+            Console.Error.WriteLine(exception.Message);
             return 2;
         }
+    }
 
-        var root = RepositoryRoot.Find();
-        var sequences = Path.Combine(root, "artifacts", "fflogs", "reference", "reference-sequences.jsonl");
-        if (!File.Exists(sequences))
+    private static int RunCore(string[] args, string? repositoryRoot)
+    {
+        string? set = null;
+        string? fight = null;
+        string? generatedOn = null;
+        string? thresholdsPath = null;
+        string? output = null;
+        var all = false;
+        var reportOnly = false;
+        foreach (var argument in args)
         {
-            Console.Error.WriteLine($"fidelity: no reference sequences at {sequences}");
-            return 1;
+            if (argument.StartsWith("--set=", StringComparison.Ordinal))
+            {
+                set = argument["--set=".Length..];
+                continue;
+            }
+
+            if (argument.StartsWith("--fight=", StringComparison.Ordinal))
+            {
+                fight = argument["--fight=".Length..];
+                continue;
+            }
+
+            if (argument.StartsWith("--generated-on=", StringComparison.Ordinal))
+            {
+                generatedOn = argument["--generated-on=".Length..];
+                continue;
+            }
+
+            if (argument.StartsWith("--thresholds=", StringComparison.Ordinal))
+            {
+                thresholdsPath = argument["--thresholds=".Length..];
+                continue;
+            }
+
+            if (argument.StartsWith("--out=", StringComparison.Ordinal))
+            {
+                output = argument["--out=".Length..];
+                continue;
+            }
+
+            if (string.Equals(argument, "--all", StringComparison.Ordinal))
+            {
+                all = true;
+                continue;
+            }
+
+            if (string.Equals(argument, "--report-only", StringComparison.Ordinal))
+            {
+                reportOnly = true;
+                continue;
+            }
+
+            throw new ArgumentException($"unknown 'fidelity' option '{argument}'.");
         }
 
-        var parses = FflogsSequenceImporter.ReadSequences(sequences);
-        FightSchedules.LoadDirectory(TrainingWorld.SchedulesDirectory);
-        var schedule = FightSchedules.Resolve(fight);
-        var rows = new List<ParseRow>(parses.Count);
-        foreach (var parse in parses)
-        {
-            var casts = parse.Actions.Where(action => action.Mapped && action.Kind is "gcd" or "ogcd").ToArray();
-            var gcd = MedianGcd(casts);
-            var logTicks = ReadLogTicks(root, parse);
-            var phase = logTicks.Count == 0 ? 0 : (3_000 - (logTicks[0].AtMs % 3_000)) % 3_000;
+        var generated = RequireGeneratedOn(generatedOn);
+        if (all && (set is not null || fight is not null))
+            throw new ArgumentException("--all cannot be combined with --set or --fight.");
+        // `--all` 写三份固定落点 + summary，一个 --out 只能覆盖其中一份，语义不成立：直接拒绝。
+        if (all && output is not null)
+            throw new ArgumentException("--all writes fixed report paths and cannot be combined with --out.");
 
-            var defaultRun = FflogsReplay.RunForce(parse, schedule, phase, gcdDurationMs: 2_500);
-            var fittedRun = gcd is { } parsedGcd
-                ? FflogsReplay.RunForce(parse, schedule, phase, gcdDurationMs: parsedGcd)
-                : null;
-            var fastRun = gcd is { } fastGcd
-                ? FflogsReplay.RunForce(parse, schedule, phase, gcdDurationMs: fastGcd, stepMs: 20)
-                : null;
-            var direct100 = gcd is { } directGcd
-                ? DirectWorldReplay.Run(parse, schedule, directGcd, phase, 100, probe: rows.Count == 0)
-                : null;
-            var direct20 = gcd is { } directFastGcd
-                ? DirectWorldReplay.Run(parse, schedule, directFastGcd, phase, 20)
-                : null;
-            var procScript = ProcScriptDeriver.Derive(parse.Actions);
-            var scripted100 = gcd is { } scriptedGcd
-                ? DirectWorldReplay.Run(parse, schedule, scriptedGcd, phase, 100, procScript, probe: rows.Count == 0)
-                : null;
-            var scripted20 = gcd is { } scriptedFastGcd
-                ? DirectWorldReplay.Run(parse, schedule, scriptedFastGcd, phase, 20, procScript)
-                : null;
-            var defaultRow = Measure(casts, defaultRun, logTicks);
-            var fittedRow = fittedRun is null ? null : Measure(casts, fittedRun, logTicks);
-            var fastRow = fastRun is null ? null : Measure(casts, fastRun, logTicks);
-            var directRow = direct100 is null ? null : MeasureDirect(casts, direct100, direct20, logTicks);
-            var scriptedRow = scripted100 is null ? null : MeasureDirect(casts, scripted100, scripted20, logTicks);
-            PrintFirstTen(parse.ReportId, fittedRun ?? defaultRun);
-            rows.Add(new ParseRow(
-                parse.ReportId, parse.FightId, casts.Length, gcd, defaultRow, fittedRow, fastRow, directRow, scriptedRow,
-                new AttemptSummary(fittedRun?.Attempts ?? defaultRun.Attempts, fittedRun?.Episode ?? defaultRun.Episode),
-                logTicks.Count, (fittedRun ?? defaultRun).DamageLog.Count,
-                fittedRow?.DotMatched ?? defaultRow.DotMatched,
-                (fittedRun?.Episode ?? defaultRun.Episode).DamageDealt / Math.Max(1d, parse.ADps * parse.DurationMs / 1000d),
-                fittedRun?.GcdDurationMs ?? defaultRun.GcdDurationMs,
-                direct100,
-                scripted100));
+        var root = repositoryRoot is null ? RepositoryRoot.Find() : Path.GetFullPath(repositoryRoot);
+        var thresholdsPathResolved = ResolveUnder(root, thresholdsPath, FidelityThresholds.DefaultPath);
+        var thresholdsFile = FidelityThresholds.Load(thresholdsPathResolved);
+        var thresholdsSource = RepositoryPath.Display(thresholdsPathResolved);
+        var thresholdsHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(thresholdsPathResolved)))
+            .ToLowerInvariant();
+
+        if (!all)
+        {
+            var singleSet = set ?? DefaultSet;
+            if (!BardThresholdsCalculator.DefaultFightMap.ContainsKey(singleSet))
+            {
+                throw new ArgumentException(
+                    $"unknown fidelity set '{singleSet}' (known: {string.Join('|', AllSets)}).");
+            }
+
+            var singleFight = fight ?? BardThresholdsCalculator.DefaultFightMap[singleSet];
+            if (!FidelityThresholds.FightNames.Contains(singleFight, StringComparer.Ordinal))
+                throw new ArgumentException($"unknown fight '{singleFight}'.");
+            var thresholds = thresholdsFile.For(singleFight);
+            var measurement = FidelityFightRunner.Measure(
+                new FidelityFightRequest(root, singleSet, singleFight, thresholds));
+            var report = BuildReport(measurement, thresholdsFile, thresholdsSource, thresholdsHash, generated, reportOnly);
+            var path = output is null
+                ? Path.Combine(root, DefaultOutputDirectory, singleFight + ".json")
+                : ResolveUnder(root, output, output);
+            WriteJson(path, report);
+            PrintFight(measurement, thresholds, reportOnly);
+            Console.WriteLine($"  report={RepositoryPath.Display(path)}");
+            return Gate(measurement, thresholds, reportOnly) == "fail" ? 1 : 0;
         }
 
-        var firstReconciliation = BuildReconciliation(root, parses[0], rows[0].ScriptedRun!);
-        var firstStatusProbe = (rows[0].ScriptedRun?.StatusProbes ?? [])
-            .Where(probe => probe.ActionId is 7_406 or 7_407 or 3_560)
-            .Take(40)
-            .ToArray();
-        var firstTickProbe = (rows[0].ScriptedRun?.DamageLog ?? [])
-            .Where(tick => tick.SourceId is 1_200 or 1_201)
-            .Take(40)
-            .ToArray();
-        var castTotal = rows.Sum(row => row.CastTotal);
-        var defaultMatched = rows.Sum(row => row.Default.CastMatched);
-        var fittedMatched = rows.Sum(row => row.Fitted?.CastMatched ?? 0);
-        var fastMatched = rows.Sum(row => row.Fast?.CastMatched ?? 0);
-        var fastDotMatched = rows.Sum(row => row.Fast?.DotMatched ?? 0);
-        var fastDotWorld = rows.Sum(row => row.Fast is null ? 0 : row.DotWorldTicks);
-        var directMatched = rows.Sum(row => row.Direct?.CastMatched ?? 0);
-        var directFastMatched = rows.Sum(row => row.Direct?.FastCastMatched ?? 0);
-        var directDotMatched = rows.Sum(row => row.Direct?.DotMatched ?? 0);
-        var directFastDotMatched = rows.Sum(row => row.Direct?.FastDotMatched ?? 0);
-        var directDotWorld = rows.Sum(row => row.Direct?.DotWorldTicks ?? 0);
-        var directFastDotWorld = rows.Sum(row => row.Direct?.FastDotWorldTicks ?? 0);
-        var directReasons = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        foreach (var row in rows)
-        foreach (var pair in row.Direct?.Reasons ?? new SortedDictionary<string, int>())
-            directReasons[pair.Key] = directReasons.GetValueOrDefault(pair.Key) + pair.Value;
-        var scriptedMatched = rows.Sum(row => row.Scripted?.CastMatched ?? 0);
-        var scriptedFastMatched = rows.Sum(row => row.Scripted?.FastCastMatched ?? 0);
-        var scriptedDotMatched = rows.Sum(row => row.Scripted?.DotMatched ?? 0);
-        var scriptedFastDotMatched = rows.Sum(row => row.Scripted?.FastDotMatched ?? 0);
-        var scriptedDotWorld = rows.Sum(row => row.Scripted?.DotWorldTicks ?? 0);
-        var scriptedReasons = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        foreach (var row in rows)
-        foreach (var pair in row.Scripted?.Reasons ?? new SortedDictionary<string, int>())
-            scriptedReasons[pair.Key] = scriptedReasons.GetValueOrDefault(pair.Key) + pair.Value;
-        var attempts = rows.SelectMany(row => row.Attempts.Items).ToArray();
-        var accepted = rows.Sum(row => row.Attempts.Accepted);
-        var notReady = rows.Sum(row => row.Attempts.NotReady);
-        var readyRejected = rows.Sum(row => row.Attempts.ReadyRejected);
-        var late = rows.Sum(row => row.Attempts.Late);
-        var skipped = rows.Sum(row => row.Default.Skipped);
-        var tickTotal = rows.Sum(row => row.DotLogTicks);
-        var tickWorld = rows.Sum(row => row.DotWorldTicks);
-        var tickMatched = rows.Sum(row => row.DotMatched);
-        var ratios = rows.Where(row => row.DamageRatio > 0).Select(row => row.DamageRatio).ToArray();
-        var meanRatio = ratios.Length == 0 ? 0d : ratios.Average();
-        var spread = meanRatio <= 0 ? 0d : (ratios.Max() - ratios.Min()) / meanRatio;
+        // 写任何报告之前先确认三份阈值都在：否则会先写掉前两份，第三份才抛错，留下半套证据。
+        foreach (var currentSet in AllSets)
+            _ = thresholdsFile.For(BardThresholdsCalculator.DefaultFightMap[currentSet]);
 
-        var report = new
+        var summaries = new List<FidelitySummaryRow>(AllSets.Count);
+        var failed = false;
+        foreach (var currentSet in AllSets)
         {
-            schema = "brd-fidelity-v1",
-            fight,
-            generatedOn = "2026-10-26",
-            mode = "forced-timed replay (no readiness wait, no retry)",
+            var currentFight = BardThresholdsCalculator.DefaultFightMap[currentSet];
+            var thresholds = thresholdsFile.For(currentFight);
+            var measurement = FidelityFightRunner.Measure(
+                new FidelityFightRequest(root, currentSet, currentFight, thresholds));
+            var report = BuildReport(measurement, thresholdsFile, thresholdsSource, thresholdsHash, generated, reportOnly);
+            var path = Path.Combine(root, DefaultOutputDirectory, currentFight + ".json");
+            WriteJson(path, report);
+            PrintFight(measurement, thresholds, reportOnly);
+            Console.WriteLine($"  report={RepositoryPath.Display(path)}");
+            var gate = Gate(measurement, thresholds, reportOnly);
+            failed |= gate == "fail";
+            summaries.Add(new FidelitySummaryRow(currentSet, currentFight, measurement, thresholds, gate,
+                RepositoryPath.Display(path)));
+        }
+
+        var summaryPath = Path.Combine(root, DefaultOutputDirectory, "summary.json");
+        var overallGate = reportOnly ? "off" : failed ? "fail" : "pass";
+        WriteJson(summaryPath, BuildSummary(summaries, thresholdsFile, thresholdsSource, thresholdsHash, generated,
+            reportOnly, overallGate));
+        Console.WriteLine();
+        PrintSummaryTable(summaries, thresholdsFile, reportOnly);
+        Console.WriteLine($"  summary={RepositoryPath.Display(summaryPath)}");
+        return overallGate == "fail" ? 1 : 0;
+    }
+
+    // 单条实测率的门：没有可测样本也算失败（"没测到"不能写成"通过"）。
+    private static bool Passes(int matched, int total, double threshold) => total > 0 && Rate(matched, total) >= threshold;
+
+    // report-only 不判门（`gate=off`），其余按三条实测率给 pass/fail。buff 只算 141。
+    private static string Gate(FidelityFightMeasurement measurement, FidelityFightThresholds thresholds, bool reportOnly)
+    {
+        if (reportOnly)
+            return "off";
+        var gateBuff = BuffGateRow(measurement);
+        var cast = Passes(measurement.Cast.Matched, measurement.Cast.Total, thresholds.Cast);
+        var dot = Passes(measurement.Dot.Passed, measurement.Dot.Windows, thresholds.Dot);
+        var buff = Passes(gateBuff.Matched, gateBuff.Anchored, thresholds.Buff);
+        return cast && dot && buff ? "pass" : "fail";
+    }
+
+    internal static object BuildReport(
+        FidelityFightMeasurement measurement,
+        FidelityThresholds thresholdsFile,
+        string thresholdsSource,
+        string thresholdsHash,
+        string generatedOn,
+        bool reportOnly)
+    {
+        var thresholds = thresholdsFile.For(measurement.Fight);
+        var gateBuff = BuffGateRow(measurement);
+        var songs = SongRows(measurement);
+        var dotRate = Rate(measurement.Dot.Passed, measurement.Dot.Windows);
+        var totalDotWindows = measurement.Dot.Windows + measurement.Dot.OffTargetWindows;
+        return new
+        {
+            schema = Schema,
+            fight = measurement.Fight,
+            set = measurement.Set,
+            generatedOn,
+            mode = Mode,
+            reportOnly,
+            gate = Gate(measurement, thresholds, reportOnly),
             definitions = new
             {
-                cast = "accepted attempt, same action/lane, |submittedAtMs - logAtMs| <= 100 ms",
-                dot = "same DoT status id, |worldAtMs - logAtMs| <= 100 ms",
-                buff = "not measured in this increment",
-                gcd = "median of GCD cast intervals in [1500, 3500] ms; null when <10 samples",
+                cast = "canonical arm = ProcScriptDeriver + DirectWorldReplay 500 ms queue acceptance, 20 ms step; one-to-one greedy by (actionId, lane) with |executedAtMs - logAtMs| <= 100 ms; rate = matched / log mapped casts (GCD + oGCD)",
+                directArm = "same replay without the proc script; attribution only, never the gate",
+                dotWindow = "window = [apply/refresh debuff event time, earliest of next same-status same-target event / removedebuff / fight end); only windows on the parse's boss actor count; a window with zero log ticks is excluded from the denominator and reported as dot.emptyWindows; pass iff |worldTicks - logTicks| <= 1 AND at least (logTicks - 1) log ticks pair one-to-one with a world tick within 100 ms; rate = passed windows / windows",
+                dotScope = DotScope,
+                dotOffTarget = "windows on a second boss actor (phase change) or on adds are reported separately under dot.coverage and excluded from the gate: the replay always targets the single main target",
+                dotGlobalRecall = "secondary diagnostic: all log DoT ticks vs all world DoT ticks, one-to-one by (status, 100 ms)",
+                dotShift400 = "negative control: the canonical arm's own world DoT windows and ticks, with every world tick shifted +400 ms; the rate must fall below the fight's DoT threshold",
+                dotShift50 = "positive control: the same windows and ticks with every world tick shifted +50 ms (inside the 100 ms tolerance); the rate must stay >= 99 %",
+                buff = "gate status = 141 (Battle Voice) only. start = the applying cast time (world start vs the log cast-anchor, |delta| <= 300 ms); end = duration equality (world on-duration vs log removebuff - applybuff, |delta| <= 300 ms). The absolute applybuff/removebuff times are NOT the gate: their start/end deltas are diagnostics under buff.rawDiagnostic. Songs 2216/2217/2218 are diagnostics under buff.diagnostics because the log does not record their applybuff reliably",
+                damage = "per-parse DamageDealt / (aDPS * duration) ratio per arm; the <50 % spread is reported but not gated this round; ADps=0 means unmeasured, never 0 spread",
+                identity = "canonical accepted attempts are fed back as the log (times = executed times); cast and DoT must both be >= 99 %",
+                shift300 = "every cast time shifted by +300 ms against the original log; cast must fall below the fight cast threshold",
+                gcd = "median of log GCD intervals in [1500, 3500] ms; null when < 10 samples",
             },
-            thresholds = new { cast = 0.99, dot = 0.95, buff = 0.95, damageSpread = 0.5 },
+            thresholds = new
+            {
+                schema = FidelityThresholds.SchemaName,
+                version = thresholdsFile.Version,
+                generatedOn = thresholdsFile.GeneratedOn,
+                source = thresholdsSource,
+                hash = thresholdsHash,
+                cast = MetricThreshold("cast", measurement.Cast.Matched, measurement.Cast.Total, thresholds.Cast,
+                    InitialCastThreshold, reportOnly),
+                dot = MetricThreshold("dot", measurement.Dot.Passed, measurement.Dot.Windows, thresholds.Dot,
+                    InitialDotThreshold, reportOnly),
+                buff = MetricThreshold("buff", gateBuff.Matched, gateBuff.Anchored, thresholds.Buff,
+                    InitialBuffThreshold, reportOnly),
+                damageSpread = new
+                {
+                    value = DamageSpreadThreshold,
+                    measured = measurement.DamageCanonical.Spread,
+                    n = measurement.DamageCanonical.N,
+                    gated = false,
+                    passed = (bool?)null,
+                    note = "not gated this round: the plan's <50 % dispersion was defined on the old scheduler arm and is not comparable to the canonical arm; no gate honours this value",
+                },
+            },
             casts = new
             {
-                n = castTotal,
-                default2500 = new { matched = defaultMatched, rate = Rate(defaultMatched, castTotal) },
-                at100 = new
-                {
-                    matched = fittedMatched,
-                    rate = Rate(fittedMatched, castTotal),
-                    gcd = rows.Sum(row => row.Fitted?.GcdMatched ?? 0),
-                    ogcd = rows.Sum(row => row.Fitted?.OgcdMatched ?? 0),
-                },
-                at20 = new
-                {
-                    matched = fastMatched,
-                    rate = Rate(fastMatched, castTotal),
-                    gcd = rows.Sum(row => row.Fast?.GcdMatched ?? 0),
-                    ogcd = rows.Sum(row => row.Fast?.OgcdMatched ?? 0),
-                },
-                directAt100 = new
-                {
-                    matched = directMatched,
-                    rate = Rate(directMatched, castTotal),
-                    gcd = rows.Sum(row => row.Direct?.GcdMatched ?? 0),
-                    ogcd = rows.Sum(row => row.Direct?.OgcdMatched ?? 0),
-                },
-                directAt20 = new
-                {
-                    matched = directFastMatched,
-                    rate = Rate(directFastMatched, castTotal),
-                    gcd = rows.Sum(row => row.Direct?.GcdMatched ?? 0),
-                    ogcd = rows.Sum(row => row.Direct?.OgcdMatched ?? 0),
-                },
-                parseGcd = new { matched = fittedMatched, rate = Rate(fittedMatched, castTotal) },
-                passed = Rate(scriptedFastMatched, castTotal) >= 0.99,
-            },
-            attempts = new
-            {
-                total = attempts.Length,
-                accepted,
-                notReady,
-                readyButRejected = readyRejected,
-                lateOver100 = late,
-                lateP50 = Percentile(rows.SelectMany(row => row.Fitted?.LateDelays ?? []).ToArray(), 50),
-                lateP99 = Percentile(rows.SelectMany(row => row.Fitted?.LateDelays ?? []).ToArray(), 99),
-                lateMax = rows.SelectMany(row => row.Fitted?.LateDelays ?? []).DefaultIfEmpty(0).Max(),
-                notReadyDelayP50 = Percentile(rows.SelectMany(row => row.Fitted?.NotReadyDelays ?? []).ToArray(), 50),
-                notReadyDelayP99 = Percentile(rows.SelectMany(row => row.Fitted?.NotReadyDelays ?? []).ToArray(), 99),
-                worst10 = rows.OrderByDescending(row => row.Fitted?.LateMax ?? 0).FirstOrDefault()?.Fitted?.Worst10 ?? [],
-                skipped,
-                reasons = new SortedDictionary<string, int>(StringComparer.Ordinal)
-                {
-                    ["accepted"] = accepted,
-                    ["not-ready"] = notReady,
-                    ["ready-but-rejected"] = readyRejected,
-                },
+                n = measurement.Cast.Total,
+                skipped = measurement.CastSkipped,
+                note = "skipped counts mapped GCD+oGCD log casts whose action the world table cannot execute; they stay in n (the denominator is unchanged this round). Items/unmapped rows are outside n and are only listed under reasons",
+                canonical = CastBlock(measurement.Cast),
+                direct = CastBlock(measurement.Direct),
             },
             dot = new
             {
-                n = tickTotal,
-                matched = tickMatched,
-                rate = Rate(tickMatched, tickTotal),
-                worldTicks = tickWorld,
-                countDelta = tickWorld - tickTotal,
-                at100 = new { matched = tickMatched, world = tickWorld, delta = tickWorld - tickTotal },
-                at20 = new { matched = fastDotMatched, world = fastDotWorld, delta = fastDotWorld - tickTotal },
-                directAt100 = new { matched = directDotMatched, world = directDotWorld, delta = directDotWorld - tickTotal },
-                directAt20 = new { matched = directFastDotMatched, world = directFastDotWorld, delta = directFastDotWorld - tickTotal },
-                dotApply = new
+                n = measurement.Dot.Windows,
+                emptyWindows = measurement.Dot.EmptyWindows,
+                passedWindows = measurement.Dot.Passed,
+                passed = reportOnly ? (bool?)null : measurement.Dot.Windows > 0 && dotRate >= thresholds.Dot,
+                rate = dotRate,
+                scope = DotScope,
+                coverage = new
                 {
-                    applications = rows.Sum(row => row.Fitted?.DotApplications ?? 0),
-                    accepted = rows.Sum(row => row.Fitted?.DotApplyAccepted ?? 0),
-                    late = rows.Sum(row => row.Fitted?.DotApplyLate ?? 0),
+                    onTargetWindows = measurement.Dot.Windows,
+                    totalWindows = totalDotWindows,
+                    offTargetWindows = measurement.Dot.OffTargetWindows,
+                    onTargetTicks = measurement.Dot.LogTicks,
+                    offTargetTicks = measurement.Dot.OffTargetLogTicks,
+                    excludedShare = totalDotWindows <= 0
+                        ? 0d
+                        : (double)measurement.Dot.OffTargetWindows / totalDotWindows,
                 },
-                passed = tickTotal > 0 && Rate(scriptedFastDotMatched, tickTotal) >= 0.95,
-                phase = "world phase set to 3000 - (first log tick mod 3000)",
+                failures = new
+                {
+                    coverageShortfall = measurement.Dot.CoverageDeficit,
+                    coverageExcess = measurement.Dot.CoverageExcess,
+                    timing = measurement.Dot.Timing,
+                },
+                tickCountDelta = measurement.Dot.TickCountDelta.Select(bucket => new
+                {
+                    delta = bucket.Delta,
+                    windows = bucket.Count,
+                }).ToArray(),
+                logTicks = measurement.Dot.LogTicks,
+                worldTicks = measurement.Dot.WorldTicks,
+                worldTickRatio = measurement.Dot.LogTicks == 0
+                    ? 0d
+                    : (double)measurement.Dot.WorldTicks / measurement.Dot.LogTicks,
+                globalRecall = Rate(measurement.Dot.GlobalMatchedTicks, measurement.Dot.LogTicks),
+                globalMatched = measurement.Dot.GlobalMatchedTicks,
+                applies = new
+                {
+                    log = measurement.DotApplies.Log,
+                    world = measurement.DotApplies.World,
+                    rejectedCasts = measurement.DotApplies.RejectedCasts,
+                    note = "the world only applies a DoT when its cast is accepted; rejected DoT casts open no window and are the shortfall source",
+                },
+                excess = new
+                {
+                    ticksInUntargetable = measurement.Dot.ExcessTicksInUntargetable,
+                    note = "world DoT ticks that fall inside FightWindow.Untargetable segments; the log has no ticks while the target is away",
+                },
+                offTarget = new
+                {
+                    windows = measurement.Dot.OffTargetWindows,
+                    logTicks = measurement.Dot.OffTargetLogTicks,
+                    otherBossWindows = measurement.Dot.OffTargetBossWindows,
+                    otherBossLogTicks = measurement.Dot.OffTargetBossLogTicks,
+                    addsWindows = measurement.Dot.OffTargetOtherWindows,
+                    addsLogTicks = measurement.Dot.OffTargetOtherLogTicks,
+                    measured = false,
+                    reason = "the replay always targets the single main target; DoTs on a second boss actor (phase change) or on adds cannot be reproduced",
+                },
+                perStatus = measurement.Dot.Statuses.Select(status => new
+                {
+                    statusId = status.StatusId,
+                    n = status.Windows,
+                    emptyWindows = status.EmptyWindows,
+                    passedWindows = status.Passed,
+                    passed = reportOnly
+                        ? (bool?)null
+                        : status.Windows > 0 && Rate(status.Passed, status.Windows) >= thresholds.Dot,
+                    rate = Rate(status.Passed, status.Windows),
+                    logTicks = status.LogTicks,
+                    worldTicks = status.WorldTicks,
+                    matchedTicks = status.MatchedTicks,
+                    failures = new
+                    {
+                        coverageShortfall = status.CoverageDeficit,
+                        coverageExcess = status.CoverageExcess,
+                        timing = status.Timing,
+                    },
+                    offTarget = new
+                    {
+                        windows = status.OffTargetWindows,
+                        logTicks = status.OffTargetLogTicks,
+                    },
+                }).ToArray(),
             },
-            buff = new { status = "untested", reason = "no world status-time seam wired in this increment" },
-            direct = new
+            buff = new
             {
-                accepted = rows.Sum(row => row.Direct?.Accepted ?? 0),
-                rejected = rows.Sum(row => row.Direct?.Rejected ?? 0),
-                queued = rows.Sum(row => row.Direct?.Queued ?? 0),
-                reasons = directReasons,
-                firstTen = rows.FirstOrDefault()?.Direct?.FirstTen ?? [],
+                statusId = BuffGateStatus,
+                n = gateBuff.Anchored,
+                matched = gateBuff.Matched,
+                rate = Rate(gateBuff.Matched, gateBuff.Anchored),
+                unanchored = gateBuff.Unanchored,
+                startDeltaP50Ms = gateBuff.StartDeltaP50Ms,
+                startDeltaP90Ms = gateBuff.StartDeltaP90Ms,
+                endDeltaP50Ms = gateBuff.EndDeltaP50Ms,
+                endDeltaP90Ms = gateBuff.EndDeltaP90Ms,
+                missing = gateBuff.Missing,
+                durationMismatch = gateBuff.DurationMismatch,
+                extra = gateBuff.Extra,
+                semantic = gateBuff.Semantic,
+                perStatus = measurement.BuffAnchored.Statuses.Select(status => new
+                {
+                    statusId = status.StatusId,
+                    log = status.Log,
+                    anchored = status.Anchored,
+                    unanchored = status.Unanchored,
+                    matched = status.Matched,
+                    rate = Rate(status.Matched, status.Anchored),
+                    startDeltaP50Ms = status.StartDeltaP50Ms,
+                    startDeltaP90Ms = status.StartDeltaP90Ms,
+                    endDeltaP50Ms = status.EndDeltaP50Ms,
+                    endDeltaP90Ms = status.EndDeltaP90Ms,
+                    logDurationP50Ms = status.LogDurationP50Ms,
+                    worldDurationP50Ms = status.WorldDurationP50Ms,
+                    missing = status.Missing,
+                    durationMismatch = status.DurationMismatch,
+                    extra = status.Extra,
+                    semantic = status.Semantic,
+                }).ToArray(),
+                rawDiagnostic = new
+                {
+                    note = "raw applybuff alignment (diagnostic only): the log's applybuff lags the applying action's cast by ~one animation lock, so the gate uses the cast-anchored start above; the end delta is worldEnd - logEnd",
+                    perStatus = measurement.Buff.Statuses.Select(status => new
+                    {
+                        statusId = status.StatusId,
+                        log = status.Log,
+                        world = status.World,
+                        matched = status.Matched,
+                        startDeltaP50Ms = status.StartDeltaP50Ms,
+                        startDeltaP90Ms = status.StartDeltaP90Ms,
+                        endDeltaP50Ms = status.EndDeltaP50Ms,
+                        endDeltaP90Ms = status.EndDeltaP90Ms,
+                    }).ToArray(),
+                },
+                diagnostics = new
+                {
+                    statuses = songs.Select(status => new
+                    {
+                        statusId = status.StatusId,
+                        log = status.Log,
+                        anchored = status.Anchored,
+                        matched = status.Matched,
+                        n = status.Anchored,
+                        rate = Rate(status.Matched, status.Anchored),
+                        missing = status.Missing,
+                        durationMismatch = status.DurationMismatch,
+                        extra = status.Extra,
+                        semantic = status.Semantic,
+                    }).ToArray(),
+                    coverage = SongCoverage,
+                },
+                unmodelled = measurement.Unmodelled.Select(row => new
+                {
+                    statusId = row.StatusId,
+                    applied = row.Applied,
+                    refreshed = row.Refreshed,
+                }).ToArray(),
             },
-            firstParseReconciliation = firstReconciliation,
-            firstStatusProbe,
-            firstTickProbe,
-            scripted = new
+            dotExtraTicks = new
             {
-                accepted = rows.Sum(row => row.Scripted?.Accepted ?? 0),
-                rejected = rows.Sum(row => row.Scripted?.Rejected ?? 0),
-                queued = rows.Sum(row => row.Scripted?.Queued ?? 0),
-                reasons = scriptedReasons,
-                castAt100 = new { matched = scriptedMatched, rate = Rate(scriptedMatched, castTotal) },
-                castAt20 = new { matched = scriptedFastMatched, rate = Rate(scriptedFastMatched, castTotal) },
-                dotAt100 = new { matched = scriptedDotMatched, rate = Rate(scriptedDotMatched, tickTotal), world = scriptedDotWorld },
-                dotAt20 = new { matched = scriptedFastDotMatched, rate = Rate(scriptedFastDotMatched, tickTotal), world = scriptedDotWorld },
+                total = measurement.DotExtra.Total,
+                insideWindow = measurement.DotExtra.InsideWindow,
+                inUntargetable = measurement.DotExtra.InUntargetable,
+                targetDead = measurement.DotExtra.TargetDead,
+                afterLogRemoval = measurement.DotExtra.AfterLogRemoval,
+                unclassified = measurement.DotExtra.Unclassified,
+                byTarget = measurement.DotExtra.ByTarget.Select(row => new
+                {
+                    targetObjectId = row.TargetObjectId,
+                    count = row.Count,
+                }).ToArray(),
+                byStatus = measurement.DotExtra.ByStatus.Select(row => new
+                {
+                    statusId = row.StatusId,
+                    count = row.Count,
+                    inUntargetable = row.InUntargetable,
+                    targetDead = row.TargetDead,
+                    afterLogRemoval = row.AfterLogRemoval,
+                    unclassified = row.Unclassified,
+                }).ToArray(),
+                note = "world DoT ticks that match no log tick and fall outside every log window; the buckets are priority-ordered (dead > idle > afterRemoval) and mutually exclusive, with the remainder in unclassified, so targetDead + inUntargetable + afterLogRemoval + unclassified = total (additive); insideWindow counts the timing-only leftovers",
             },
-            damage = new { n = ratios.Length, meanRatio, spread, passed = ratios.Length > 0 && spread < 0.5 },
-            firstTen = rows.Take(1).SelectMany(row => row.Attempts.FirstTen).ToArray(),
-            parses = rows.Select(row => new
+            damage = new
             {
-                row.Report,
-                row.Fight,
-                row.CastTotal,
-                row.GcdMedianMs,
-                defaultMatched = row.Default.CastMatched,
-                parseGcdMatched = row.Fitted?.CastMatched,
-                fastMatched = row.Fast?.CastMatched,
-                row.WorldGcdMs,
-                row.DotLogTicks,
-                row.DotWorldTicks,
-                row.DotMatched,
-                row.DamageRatio,
-                firstTen = row.Attempts.FirstTen,
-            }),
+                threshold = DamageSpreadThreshold,
+                canonical = DamageBlock(measurement.DamageCanonical),
+                direct = DamageBlock(measurement.DamageDirect),
+                note = "the previous brd-fidelity-v1 report reported 0.242 for lindwurm from the fitted scheduler arm (FflogsReplay.RunForce); the numbers here come from the canonical direct-world arm and the direct (no proc script) arm and are not comparable",
+            },
+            controls = new
+            {
+                identity = new
+                {
+                    cast = ControlBlock(measurement.Controls.IdentityCast, reportOnly),
+                    dot = ControlBlock(measurement.Controls.IdentityDot, reportOnly),
+                    passed = reportOnly
+                        ? (bool?)null
+                        : measurement.Controls.IdentityCast.Passed && measurement.Controls.IdentityDot.Passed,
+                },
+                shift300 = new
+                {
+                    cast = ControlBlock(measurement.Controls.ShiftCast, reportOnly),
+                    threshold = measurement.Controls.ShiftThreshold,
+                    passed = reportOnly ? (bool?)null : measurement.Controls.ShiftCast.Passed,
+                },
+                dotShift400 = new
+                {
+                    dot = ControlBlock(measurement.Controls.DotShift400, reportOnly),
+                    threshold = thresholds.Dot,
+                    passed = reportOnly ? (bool?)null : measurement.Controls.DotShift400.Passed,
+                },
+                dotShift50 = new
+                {
+                    dot = ControlBlock(measurement.Controls.DotShift50, reportOnly),
+                    threshold = FidelityFightRunner.IdentityThreshold,
+                    passed = reportOnly ? (bool?)null : measurement.Controls.DotShift50.Passed,
+                },
+            },
+            parses = measurement.Parses.Select(parse => new
+            {
+                report = parse.Report,
+                fight = parse.FightId,
+                n = parse.CastTotal,
+                cast = new
+                {
+                    matched = parse.Cast.Matched,
+                    rate = parse.Cast.Rate,
+                },
+                direct = new
+                {
+                    matched = parse.Direct.Matched,
+                    rate = parse.Direct.Rate,
+                },
+                dot = new
+                {
+                    n = parse.Dot.Windows,
+                    emptyWindows = parse.Dot.EmptyWindows,
+                    passedWindows = parse.Dot.Passed,
+                    passed = reportOnly
+                        ? (bool?)null
+                        : parse.Dot.Windows > 0 && parse.Dot.Rate >= thresholds.Dot,
+                    rate = parse.Dot.Rate,
+                    logTicks = parse.Dot.LogTicks,
+                    worldTicks = parse.Dot.WorldTicks,
+                    offTargetWindows = parse.Dot.OffTargetWindows,
+                },
+                buffAnchored = BuffGateBlock(parse.BuffAnchored),
+                buffRaw = new
+                {
+                    n = parse.Buff.LogIntervals,
+                    matched = parse.Buff.Matched,
+                    rate = parse.Buff.Rate,
+                },
+                damage = new
+                {
+                    measured = parse.DamageMeasured,
+                    canonicalRatio = parse.CanonicalDamageRatio,
+                    directRatio = parse.DirectDamageRatio,
+                },
+                events = new
+                {
+                    available = parse.EventsAvailable,
+                    reason = parse.EventsReason,
+                },
+            }).ToArray(),
+            reasons = measurement.Reasons.Select(reason => new
+            {
+                reason = reason.Reason,
+                count = reason.Count,
+            }).ToArray(),
+            blockedByHarness = HarnessLimits,
+            untested = Untested(measurement),
         };
-
-        output ??= Path.Combine(root, "artifacts", "reports", "fidelity", fight + ".json");
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
-        File.WriteAllText(output, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
-        Console.WriteLine($"fidelity {fight}: parses={rows.Count} gcd-samples={rows.Count(row => row.GcdMedianMs is not null)}");
-        Console.WriteLine($"  cast default2500={defaultMatched}/{castTotal} {Rate(defaultMatched, castTotal):P1} "
-                          + $"parseGcd={fittedMatched}/{castTotal} {Rate(fittedMatched, castTotal):P1}");
-        Console.WriteLine($"  attempts accepted={accepted} not-ready={notReady} ready-rejected={readyRejected} "
-                          + $"late>100={late} skipped={skipped}");
-        Console.WriteLine($"  cast at20={fastMatched}/{castTotal} {Rate(fastMatched, castTotal):P1} "
-                          + $"gcd={rows.Sum(row => row.Fast?.GcdMatched ?? 0)} "
-                          + $"ogcd={rows.Sum(row => row.Fast?.OgcdMatched ?? 0)}");
-        Console.WriteLine($"  scripted cast@100={scriptedMatched}/{castTotal} {Rate(scriptedMatched, castTotal):P1} "
-                          + $"@20={scriptedFastMatched}/{castTotal} {Rate(scriptedFastMatched, castTotal):P1} "
-                          + $"dot@100={scriptedDotMatched}/{tickTotal} @20={scriptedFastDotMatched}/{tickTotal}");
-        Console.WriteLine($"  report={output}");
-        return 0;
     }
 
-    private static void PrintFirstTen(string report, FflogsReplay.ForceResult run)
+    // 单条阈值的块。重定按契约（`docs/contracts/brd-fidelity-v1.md`）：阈值 = 实测 − 2.0 个百分点、
+    // 向下取到 0.1 %、夹在 [0.60, 0.99]，且永远不高于实测。`margin` 是阈值与**本次实测**的差，
+    // 实测变好时它是负得更多，不会悄悄把阈值抬上去。`status` 由同一个判据推出来，不是常量。
+    private static object MetricThreshold(
+        string metric, int matched, int total, double value, double initial, bool reportOnly)
     {
-        var trace = run.Episode.Trace;
-        Console.WriteLine($"  {report} first10:");
-        foreach (var attempt in run.Attempts.Take(10))
-        {
-            var accepted = trace.Any(item => item.ActionId == attempt.ActionId
-                                             && Math.Abs(item.AtMs - attempt.SubmittedAtMs) <= 50);
-            Console.WriteLine($"    rec={attempt.RecordedAtMs} sub={attempt.SubmittedAtMs} "
-                              + $"id={attempt.ActionId} lane={attempt.Lane} accepted={accepted} ready={attempt.ReadyAtSubmit}");
-        }
-    }
-
-    private static object BuildReconciliation(
-        string root,
-        FflogsReferenceSequence parse,
-        DirectWorldReplay.Result direct)
-    {
-        var logActions = parse.Actions
-            .GroupBy(action => action.Id)
-            .OrderBy(group => group.Key)
-            .Select(group => new
-            {
-                actionId = group.Key,
-                logCasts = group.Count(),
-            })
-            .ToArray();
-        var directById = direct.Attempts
-            .GroupBy(attempt => (uint)Math.Max(0, attempt.ActionId))
-            .ToDictionary(group => group.Key, group => group.ToArray());
-        var actions = logActions.Select(row =>
-        {
-            directById.TryGetValue((uint)row.actionId, out var attempts);
-            var mapped = attempts?.Count(attempt => attempt.Reason != "skipped") ?? 0;
-            var accepted = attempts?.Count(attempt => attempt.Accepted) ?? 0;
-            var rejected = attempts?.Count(attempt => !attempt.Accepted && attempt.Reason != "skipped") ?? 0;
-            var reasons = attempts?
-                .Where(attempt => !attempt.Accepted && attempt.Reason != "skipped")
-                .GroupBy(attempt => attempt.Reason)
-                .ToDictionary(group => group.Key, group => group.Count())
-                ?? [];
-            return new
-            {
-                row.actionId,
-                row.logCasts,
-                attempted = mapped,
-                accepted,
-                rejected,
-                skipped = attempts?.Count(attempt => attempt.Reason == "skipped") ?? 0,
-                reasons,
-            };
-        }).ToArray();
-
-        var statusCounts = ReadStatusCounts(root, parse);
-        var logTicks = ReadLogTicks(root, parse);
-        var statuses = new[]
-        {
-            BuildStatus(1_200, 7_406, 3_560),
-            BuildStatus(1_201, 7_407, 3_560),
-        };
-        var mappedTotal = direct.Attempts.Count(attempt => attempt.Reason != "skipped");
-        var skipped = direct.Attempts.Count(attempt => attempt.Reason == "skipped");
+        var measured = Rate(matched, total);
+        var compliant = value <= measured - RecalibrationMargin + 1e-9;
         return new
         {
-            parse = $"{parse.ReportId}:f{parse.FightId}",
-            logCasts = parse.Actions.Count,
-            attempted = mappedTotal,
-            accepted = direct.Attempts.Count(attempt => attempt.Accepted),
-            rejected = direct.Attempts.Count(attempt => !attempt.Accepted && attempt.Reason != "skipped"),
-            skipped,
-            balanced = parse.Actions.Count == mappedTotal + skipped,
-            actions,
-            statuses,
-            answers = new
+            value,
+            initial,
+            measured,
+            n = total,
+            passed = reportOnly ? (bool?)null : total > 0 && measured >= value,
+            recalibration = new
             {
-                dot46 = "DotApplications only counted accepted 7406/7407; 3560 Iron Jaws refreshes were not counted in that field.",
-                logTicks = "damage events with ability.guid=1000000+status (1200/1201), type=damage only, deduped by timestamp/status/target; calculateddamage excluded.",
-                worldLog = "DamageLog records every DoT tick (all status ids) in the direct world; no target/status filter.",
-                missingTicks = "46 applies accepted but world has fewer ticks -> global clock / refresh coverage, not apply rejection (per-status table below).",
+                status = RecalibrationStatus(value, initial, measured),
+                compliant,
+                rule = "threshold = floor(measured - 2.0 pp, 0.1 %) clamped to [0.60, 0.99]; never above measured",
+                metric,
+                initial,
+                measured,
+                threshold = value,
+                margin = Math.Round(value - measured, 4),
             },
         };
-
-        object BuildStatus(uint status, uint applyAction, uint refreshAction)
-        {
-            var world = direct.DamageLog.Where(entry => entry.SourceId == status).ToArray();
-            var log = logTicks.Where(tick => tick.StatusId == status).ToArray();
-            var applies = direct.Attempts.Count(attempt => attempt.Accepted && attempt.ActionId == applyAction);
-            var refreshes = direct.Attempts.Count(attempt => attempt.Accepted && attempt.ActionId == refreshAction);
-            statusCounts.TryGetValue(status, out var raw);
-            return new
-            {
-                statusId = status,
-                logApply = raw.Apply,
-                logRefresh = raw.Refresh,
-                directAcceptedApply = applies,
-                directAcceptedRefresh = refreshes,
-                logTicks = log.Length,
-                worldTicks = world.Length,
-                coverage = log.Length == 0 ? 0d : (double)world.Length / log.Length,
-            };
-        }
     }
 
-    private static Dictionary<uint, (int Apply, int Refresh)> ReadStatusCounts(
-        string root,
-        FflogsReferenceSequence parse)
+    /// <summary>
+    /// 重定标签：`compliant = value &lt;= measured - 0.02 + 1e-9`。
+    /// compliant 且 value &lt; initial → `recalibrated`；compliant 且 value &gt;= initial → `frozen-above-rule`；
+    /// 不满足规则（含 value &gt; measured）→ `invalid`（value &gt; measured 时门必然为 false）。
+    /// 夹在"实测 −2.0 pp"与实测之间的阈值也不算合规——它会让 2.0 pp 的余量名存实亡。
+    /// </summary>
+    internal static string RecalibrationStatus(double value, double initial, double measured)
     {
-        var result = new Dictionary<uint, (int Apply, int Refresh)>
+        var compliant = value <= measured - RecalibrationMargin + 1e-9;
+        if (!compliant)
+            return "invalid";
+        return value < initial ? "recalibrated" : "frozen-above-rule";
+    }
+
+    private static object CastBlock(FidelityMeasurement.CastMatch match) => new
+    {
+        matched = match.Matched,
+        n = match.Total,
+        rate = match.Rate,
+        gcd = new
         {
-            [1_200] = (0, 0),
-            [1_201] = (0, 0),
+            matched = match.GcdMatched,
+            n = match.GcdTotal,
+            rate = Rate(match.GcdMatched, match.GcdTotal),
+        },
+        ogcd = new
+        {
+            matched = match.OgcdMatched,
+            n = match.OgcdTotal,
+            rate = Rate(match.OgcdMatched, match.OgcdTotal),
+        },
+    };
+
+    private static object ControlBlock(FidelityControlResult result, bool reportOnly) => new
+    {
+        matched = result.Matched,
+        n = result.Total,
+        rate = result.Rate,
+        passed = reportOnly ? (bool?)null : result.Passed,
+    };
+
+    // damage 这一轮**不判门**：计划里的 <50 % 离散度是在旧的 scheduler 臂上定义的，
+    // 现在的 canonical / direct 臂换了口径，先只报读数，阈值问题留给 owner。
+    private static object DamageBlock(FidelityDamageArm arm) => new
+    {
+        arm = arm.Arm,
+        available = arm.Available,
+        n = arm.N,
+        unmeasured = arm.Unmeasured,
+        reason = arm.Reason,
+        meanRatio = arm.MeanRatio,
+        spread = arm.Spread,
+        passed = (bool?)null,
+        gated = false,
+        note = "not gated: the plan's <50 % dispersion was defined on the old scheduler arm; this arm is context only",
+    };
+
+    // 门的 buff 分子/分母只来自 141：歌曲没有可靠日志覆盖，不能混进同一个率里。
+    private static FidelityMeasurement.BuffAnchoredStatusMatch BuffGateRow(FidelityFightMeasurement measurement) =>
+        StatusRow(measurement.BuffAnchored.Statuses, BuffGateStatus);
+
+    private static FidelityMeasurement.BuffAnchoredStatusMatch[] SongRows(FidelityFightMeasurement measurement)
+    {
+        var rows = new List<FidelityMeasurement.BuffAnchoredStatusMatch>(SongStatuses.Count);
+        for (var status = 0; status < SongStatuses.Count; status++)
+            rows.Add(StatusRow(measurement.BuffAnchored.Statuses, SongStatuses[status]));
+        return [.. rows];
+    }
+
+    private static object BuffGateBlock(FidelityMeasurement.BuffAnchoredMatch match)
+    {
+        var row = StatusRow(match.Statuses, BuffGateStatus);
+        return new
+        {
+            n = row.Anchored,
+            matched = row.Matched,
+            rate = Rate(row.Matched, row.Anchored),
+            missing = row.Missing,
+            durationMismatch = row.DurationMismatch,
         };
-        var directory = Path.Combine(root, "artifacts", "fflogs", "v2", parse.ReportId, $"f{parse.FightId}");
-        var eventsPath = Path.Combine(directory, "events.jsonl");
-        if (!File.Exists(eventsPath))
-            return result;
-        foreach (var line in File.ReadLines(eventsPath))
+    }
+
+    // 缺这一行时返回全 0 行（门会因 n=0 失败）；`MatchAnchoredBuffIntervals` 会为每个建模状态铺行，
+    // 正常情况下 141 一定在。
+    private static FidelityMeasurement.BuffAnchoredStatusMatch StatusRow(
+        IReadOnlyList<FidelityMeasurement.BuffAnchoredStatusMatch> rows, uint statusId)
+    {
+        for (var index = 0; index < rows.Count; index++)
         {
-            using var document = JsonDocument.Parse(line);
-            var item = document.RootElement;
-            var type = item.GetProperty("type").GetString();
-            if (type is not ("applydebuff" or "refreshdebuff")
-                || item.GetProperty("sourceID").GetInt32() != parse.BardActorId)
-                continue;
-            var guid = item.GetProperty("ability").GetProperty("guid").GetUInt32();
-            var status = guid >= 1_000_000 ? guid - 1_000_000 : 0;
-            if (!result.TryGetValue(status, out var counts))
-                continue;
-            result[status] = type == "applydebuff"
-                ? (counts.Apply + 1, counts.Refresh)
-                : (counts.Apply, counts.Refresh + 1);
+            if (rows[index].StatusId == statusId)
+                return rows[index];
         }
 
-        return result;
+        return new FidelityMeasurement.BuffAnchoredStatusMatch(
+            statusId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     }
 
-    private static DirectMeasured MeasureDirect(
-        IReadOnlyList<FflogsReferenceSequence.ActionRow> casts,
-        DirectWorldReplay.Result direct100,
-        DirectWorldReplay.Result? direct20,
-        IReadOnlyList<RawTick> logTicks)
+    private static IReadOnlyList<string> Untested(FidelityFightMeasurement measurement)
     {
-        var accepted = direct100.Attempts.Where(item => item.Accepted).ToArray();
-        var worldTicks = direct100.DamageLog.Where(entry => entry.SourceId is 1_200 or 1_201).OrderBy(entry => entry.AtMs).ToArray();
-        var reasons = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        foreach (var attempt in direct100.Attempts)
-            reasons[attempt.Reason] = reasons.GetValueOrDefault(attempt.Reason) + 1;
-        var fastAccepted = direct20?.Attempts.Where(item => item.Accepted).ToArray() ?? [];
-        var fastTicks = direct20?.DamageLog.Where(entry => entry.SourceId is 1_200 or 1_201).ToArray() ?? [];
-        return new DirectMeasured(
-            MatchDirect(casts, accepted),
-            MatchDirect(casts.Where(cast => cast.Kind == "gcd").ToArray(), accepted),
-            MatchDirect(casts.Where(cast => cast.Kind == "ogcd").ToArray(), accepted),
-            MatchTicks(logTicks, worldTicks),
-            worldTicks.Length,
-            accepted.Length,
-            direct100.Attempts.Count - accepted.Length,
-            direct100.Attempts.Count(item => item.QueuedMs > 0),
-            reasons,
-            direct20 is null ? 0 : MatchDirect(casts, fastAccepted),
-            direct20 is null ? 0 : MatchTicks(logTicks, fastTicks),
-            fastTicks.Length,
-            direct100.Attempts.Take(10).Select(item => (object)new
-            {
-                recordedAtMs = item.RecordedAtMs,
-                submittedAtMs = item.SubmittedAtMs,
-                actionId = item.ActionId,
-                lane = item.Lane.ToString(),
-                accepted = item.Accepted,
-                reason = item.Reason,
-            }).ToArray());
-    }
-
-    private static int MatchDirect(
-        IReadOnlyList<FflogsReferenceSequence.ActionRow> casts,
-        IReadOnlyList<DirectWorldReplay.Attempt> accepted)
-    {
-        var used = new bool[accepted.Count];
-        var matched = 0;
-        foreach (var cast in casts)
+        var items = new List<string>();
+        foreach (var parse in measurement.Parses)
         {
-            var best = -1;
-            var bestDelta = long.MaxValue;
-            for (var index = 0; index < accepted.Count; index++)
-            {
-                if (used[index] || accepted[index].ActionId != cast.Id
-                    || (accepted[index].Lane == ResolverLane.Gcd) != (cast.Kind == "gcd"))
-                    continue;
-                var delta = Math.Abs(accepted[index].SubmittedAtMs - cast.T);
-                if (delta > CastWindowMs || delta >= bestDelta)
-                    continue;
-                best = index;
-                bestDelta = delta;
-            }
-
-            if (best >= 0)
-            {
-                used[best] = true;
-                matched++;
-            }
+            if (parse.EventsAvailable)
+                continue;
+            items.Add($"no log events for {parse.Report}:f{parse.FightId} ({parse.EventsReason}) - cast still measured, DoT/buff excluded");
         }
 
-        return matched;
+        return items;
     }
 
-    private static Measured Measure(
-        IReadOnlyList<FflogsReferenceSequence.ActionRow> casts,
-        FflogsReplay.ForceResult run,
-        IReadOnlyList<RawTick> logTicks)
+    private static object BuildSummary(
+        IReadOnlyList<FidelitySummaryRow> rows,
+        FidelityThresholds thresholdsFile,
+        string thresholdsSource,
+        string thresholdsHash,
+        string generatedOn,
+        bool reportOnly,
+        string gate)
     {
-        var attempts = Classify(run.Attempts, run.Episode);
-        var accepted = attempts.Where(item => item.Accepted).ToArray();
-        var matched = MatchCasts(casts, accepted);
-        var worldTicks = run.DamageLog.Where(entry => entry.SourceId is 1_200 or 1_201).OrderBy(entry => entry.AtMs).ToArray();
-        var late = attempts
-            .Where(item => item.Attempt.SubmittedAtMs - item.Attempt.RecordedAtMs > CastWindowMs)
-            .OrderByDescending(item => item.Attempt.SubmittedAtMs - item.Attempt.RecordedAtMs)
-            .ToArray();
-        var notReady = attempts.Where(item => !item.Accepted && !item.Attempt.ReadyAtSubmit).ToArray();
-        var lateValues = late.Select(item => item.Attempt.SubmittedAtMs - item.Attempt.RecordedAtMs).ToArray();
-        var notReadyValues = notReady.Select(item => item.Attempt.SubmittedAtMs - item.Attempt.RecordedAtMs).ToArray();
-        var measured = new Measured(
-            matched,
-            accepted.Length,
-            attempts.Count(item => !item.Accepted && item.Attempt.ReadyAtSubmit),
-            attempts.Count(item => !item.Accepted && !item.Attempt.ReadyAtSubmit),
-            late.Length,
-            run.Skipped,
-            MatchTicks(logTicks, worldTicks))
+        return new
         {
-            GcdMatched = MatchCasts(casts.Where(cast => cast.Kind == "gcd").ToArray(), accepted),
-            OgcdMatched = MatchCasts(casts.Where(cast => cast.Kind == "ogcd").ToArray(), accepted),
-            LateP50 = Percentile(lateValues, 50),
-            LateP99 = Percentile(lateValues, 99),
-            LateMax = lateValues.Length == 0 ? 0 : lateValues[0],
-            NotReadyP50 = Percentile(notReadyValues, 50),
-            NotReadyP99 = Percentile(notReadyValues, 99),
-            LateDelays = lateValues,
-            NotReadyDelays = notReadyValues,
-            Worst10 = late.Take(10).Select(item => (object)new
+            schema = SummarySchema,
+            generatedOn,
+            mode = Mode,
+            reportOnly,
+            gate,
+            passed = reportOnly ? (bool?)null : gate == "pass",
+            thresholds = new
             {
-                recordedAtMs = item.Attempt.RecordedAtMs,
-                submittedAtMs = item.Attempt.SubmittedAtMs,
-                actionId = item.Attempt.ActionId,
-                lane = item.Attempt.Lane.ToString(),
-                lateMs = item.Attempt.SubmittedAtMs - item.Attempt.RecordedAtMs,
-                readyAtSubmit = item.Attempt.ReadyAtSubmit,
+                schema = FidelityThresholds.SchemaName,
+                version = thresholdsFile.Version,
+                generatedOn = thresholdsFile.GeneratedOn,
+                source = thresholdsSource,
+                hash = thresholdsHash,
+            },
+            fights = rows.Select(row => new
+            {
+                fight = row.Fight,
+                set = row.Set,
+                parses = row.Measurement.ParseCount,
+                cast = new
+                {
+                    matched = row.Measurement.Cast.Matched,
+                    n = row.Measurement.Cast.Total,
+                    rate = row.Measurement.Cast.Rate,
+                    threshold = row.Thresholds.Cast,
+                    passed = reportOnly
+                        ? (bool?)null
+                        : Passes(row.Measurement.Cast.Matched, row.Measurement.Cast.Total, row.Thresholds.Cast),
+                },
+                dot = new
+                {
+                    n = row.Measurement.Dot.Windows,
+                    emptyWindows = row.Measurement.Dot.EmptyWindows,
+                    passedWindows = row.Measurement.Dot.Passed,
+                    passed = reportOnly
+                        ? (bool?)null
+                        : Passes(row.Measurement.Dot.Passed, row.Measurement.Dot.Windows, row.Thresholds.Dot),
+                    rate = row.Measurement.Dot.Rate,
+                    threshold = row.Thresholds.Dot,
+                    coverage = new
+                    {
+                        onTargetWindows = row.Measurement.Dot.Windows,
+                        totalWindows = row.Measurement.Dot.Windows + row.Measurement.Dot.OffTargetWindows,
+                        offTargetWindows = row.Measurement.Dot.OffTargetWindows,
+                        onTargetTicks = row.Measurement.Dot.LogTicks,
+                        offTargetTicks = row.Measurement.Dot.OffTargetLogTicks,
+                        excludedShare = row.Measurement.Dot.Windows + row.Measurement.Dot.OffTargetWindows <= 0
+                            ? 0d
+                            : (double)row.Measurement.Dot.OffTargetWindows
+                              / (row.Measurement.Dot.Windows + row.Measurement.Dot.OffTargetWindows),
+                    },
+                    globalRecall = Rate(row.Measurement.Dot.GlobalMatchedTicks, row.Measurement.Dot.LogTicks),
+                    logTicks = row.Measurement.Dot.LogTicks,
+                    worldTicks = row.Measurement.Dot.WorldTicks,
+                    offTargetWindows = row.Measurement.Dot.OffTargetWindows,
+                },
+                buff = BuffSummaryBlock(row, reportOnly),
+                songs = SongsSummaryBlock(row.Measurement),
+                damage = new
+                {
+                    available = row.Measurement.DamageCanonical.Available,
+                    n = row.Measurement.DamageCanonical.N,
+                    unmeasured = row.Measurement.DamageCanonical.Unmeasured,
+                    canonicalSpread = row.Measurement.DamageCanonical.Spread,
+                    directSpread = row.Measurement.DamageDirect.Spread,
+                },
+                controls = new
+                {
+                    identityCast = row.Measurement.Controls.IdentityCast.Rate,
+                    identityDot = row.Measurement.Controls.IdentityDot.Rate,
+                    shiftCast = row.Measurement.Controls.ShiftCast.Rate,
+                    dotShift400 = row.Measurement.Controls.DotShift400.Rate,
+                    dotShift50 = row.Measurement.Controls.DotShift50.Rate,
+                    identityPassed = reportOnly
+                        ? (bool?)null
+                        : row.Measurement.Controls.IdentityCast.Passed && row.Measurement.Controls.IdentityDot.Passed,
+                    shiftPassed = reportOnly ? (bool?)null : row.Measurement.Controls.ShiftCast.Passed,
+                    dotShift400Passed = reportOnly ? (bool?)null : row.Measurement.Controls.DotShift400.Passed,
+                    dotShift50Passed = reportOnly ? (bool?)null : row.Measurement.Controls.DotShift50.Passed,
+                },
+                passed = reportOnly ? (bool?)null : row.Gate == "pass",
+                gate = row.Gate,
+                report = row.Report,
             }).ToArray(),
         };
-        var dotActions = casts.Where(cast => cast.Id is 7_406 or 7_407).ToArray();
-        var dotAccepted = 0;
-        var dotLate = 0;
-        foreach (var dot in dotActions)
-        {
-            var hit = accepted.FirstOrDefault(item =>
-                item.Attempt.ActionId == dot.Id
-                && Math.Abs(item.Attempt.SubmittedAtMs - dot.T) <= CastWindowMs);
-            if (hit is null)
-                continue;
-            dotAccepted++;
-            if (hit.Attempt.SubmittedAtMs - hit.Attempt.RecordedAtMs > CastWindowMs)
-                dotLate++;
-        }
+    }
 
-        return measured with
+    private static object BuffSummaryBlock(FidelitySummaryRow row, bool reportOnly)
+    {
+        var buff = BuffGateRow(row.Measurement);
+        return new
         {
-            DotApplications = dotActions.Length,
-            DotApplyAccepted = dotAccepted,
-            DotApplyLate = dotLate,
+            statusId = BuffGateStatus,
+            matched = buff.Matched,
+            n = buff.Anchored,
+            rate = Rate(buff.Matched, buff.Anchored),
+            threshold = row.Thresholds.Buff,
+            passed = reportOnly ? (bool?)null : Passes(buff.Matched, buff.Anchored, row.Thresholds.Buff),
         };
     }
 
-    private static ClassifiedAttempt[] Classify(
-        IReadOnlyList<FidelityRotationHost.Attempt> attempts,
-        EpisodeResult episode)
+    private static object SongsSummaryBlock(FidelityFightMeasurement measurement)
     {
-        var trace = episode.Trace;
-        var used = new bool[trace.Count];
-        var result = new ClassifiedAttempt[attempts.Count];
-        for (var index = 0; index < attempts.Count; index++)
-        {
-            var attempt = attempts[index];
-            var accepted = false;
-            for (var traceIndex = 0; traceIndex < trace.Count; traceIndex++)
-            {
-                if (used[traceIndex] || trace[traceIndex].ActionId != attempt.ActionId)
-                    continue;
-                if (Math.Abs(trace[traceIndex].AtMs - attempt.SubmittedAtMs) > 50)
-                    continue;
-                used[traceIndex] = true;
-                accepted = true;
-                break;
-            }
-
-            result[index] = new ClassifiedAttempt(attempt, accepted);
-        }
-
-        return result;
-    }
-
-    private static int MatchCasts(
-        IReadOnlyList<FflogsReferenceSequence.ActionRow> log,
-        IReadOnlyList<ClassifiedAttempt> accepted)
-    {
-        var used = new bool[accepted.Count];
+        var songs = SongRows(measurement);
+        var anchored = 0;
         var matched = 0;
-        foreach (var cast in log)
+        for (var index = 0; index < songs.Length; index++)
         {
-            var best = -1;
-            var bestDelta = long.MaxValue;
-            for (var index = 0; index < accepted.Count; index++)
-            {
-                if (used[index] || accepted[index].Attempt.ActionId != cast.Id)
-                    continue;
-                if ((accepted[index].Attempt.Lane == ResolverLane.Gcd) != (cast.Kind == "gcd"))
-                    continue;
-                var delta = Math.Abs(accepted[index].Attempt.SubmittedAtMs - cast.T);
-                if (delta > CastWindowMs || delta >= bestDelta)
-                    continue;
-                best = index;
-                bestDelta = delta;
-            }
-
-            if (best >= 0)
-            {
-                used[best] = true;
-                matched++;
-            }
+            anchored += songs[index].Anchored;
+            matched += songs[index].Matched;
         }
 
-        return matched;
+        return new
+        {
+            matched,
+            n = anchored,
+            rate = Rate(matched, anchored),
+            note = "diagnostics only; no log coverage for song applybuff",
+        };
     }
 
-    private static int MatchTicks(IReadOnlyList<RawTick> log, IReadOnlyList<DiagnosticDamageEvent> world)
+    private static void PrintFight(FidelityFightMeasurement measurement, FidelityFightThresholds thresholds, bool reportOnly)
     {
-        var used = new bool[world.Count];
-        var matched = 0;
-        foreach (var tick in log)
+        var cast = measurement.Cast;
+        var dot = measurement.Dot;
+        var gateBuff = BuffGateRow(measurement);
+        var songs = SongRows(measurement);
+        Console.WriteLine();
+        Console.WriteLine($"fidelity {measurement.Fight} (set {measurement.Set}, {measurement.ParseCount} parses)");
+        Console.WriteLine("  metric   matched/n            rate    threshold  verdict");
+        PrintRow("cast", cast.Matched, cast.Total, thresholds.Cast, reportOnly);
+        PrintRow("dot", dot.Passed, dot.Windows, thresholds.Dot, reportOnly);
+        PrintRow("buff141", gateBuff.Matched, gateBuff.Anchored, thresholds.Buff, reportOnly);
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  split    gcd {cast.GcdMatched}/{cast.GcdTotal} ({Percent(Rate(cast.GcdMatched, cast.GcdTotal))}), "
+            + $"ogcd {cast.OgcdMatched}/{cast.OgcdTotal} ({Percent(Rate(cast.OgcdMatched, cast.OgcdTotal))}), "
+            + $"direct arm {measurement.Direct.Matched}/{measurement.Direct.Total} ({Percent(measurement.Direct.Rate)}), "
+            + $"skipped {measurement.CastSkipped}/{cast.Total}"));
+        var totalDotWindows = dot.Windows + dot.OffTargetWindows;
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  dot      coverage on-target {dot.Windows}/{totalDotWindows} window(s) "
+            + $"({Percent(totalDotWindows <= 0 ? 0 : (double)dot.Windows / totalDotWindows)}), "
+            + $"ticks {dot.LogTicks} on-target / {dot.OffTargetLogTicks} off-target "
+            + $"({Percent(totalDotWindows <= 0 ? 0 : (double)dot.OffTargetWindows / totalDotWindows)} excluded); "
+            + $"empty windows={dot.EmptyWindows}"));
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  dot      global recall {dot.GlobalMatchedTicks}/{dot.LogTicks} ({Percent(Rate(dot.GlobalMatchedTicks, dot.LogTicks))}), "
+            + $"world/log ticks {dot.WorldTicks}/{dot.LogTicks} ({Percent(dot.LogTicks == 0 ? 0 : (double)dot.WorldTicks / dot.LogTicks)})"));
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  dot      failures coverage-shortfall={dot.CoverageDeficit} coverage-excess={dot.CoverageExcess} "
+            + $"timing={dot.Timing}; off-target windows={dot.OffTargetWindows} ticks={dot.OffTargetLogTicks} "
+            + $"(other boss={dot.OffTargetBossWindows}/{dot.OffTargetBossLogTicks}, adds={dot.OffTargetOtherWindows}/{dot.OffTargetOtherLogTicks}, excluded); "
+            + $"excess ticks in untargetable={dot.ExcessTicksInUntargetable}"));
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  dot      applies log={measurement.DotApplies.Log} world={measurement.DotApplies.World} "
+            + $"rejected casts={measurement.DotApplies.RejectedCasts}"));
+        foreach (var bucket in dot.TickCountDelta)
         {
-            var best = -1;
-            var bestDelta = long.MaxValue;
-            for (var index = 0; index < world.Count; index++)
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"  dot      world-log ticks {bucket.Delta,3}: {bucket.Count} window(s)"));
+        }
+
+        foreach (var status in dot.Statuses)
+        {
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"  dot {status.StatusId,-5} {status.Passed}/{status.Windows} ({Percent(Rate(status.Passed, status.Windows))}) "
+                + $"ticks {status.WorldTicks}/{status.LogTicks} empty={status.EmptyWindows} shortfall={status.CoverageDeficit} "
+                + $"excess={status.CoverageExcess} timing={status.Timing} offTarget={status.OffTargetWindows}"));
+        }
+
+        foreach (var status in measurement.BuffAnchored.Statuses)
+        {
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"  buff {status.StatusId,-5} {status.Matched}/{status.Anchored} ({Percent(Rate(status.Matched, status.Anchored))}) "
+                + $"anchored={status.Anchored}/{status.Log} unanchored={status.Unanchored} world={status.Extra + status.Matched} "
+                + $"dStartP50={status.StartDeltaP50Ms:F0} P90={status.StartDeltaP90Ms:F0} "
+                + $"dEndP50={status.EndDeltaP50Ms:F0} P90={status.EndDeltaP90Ms:F0} "
+                + $"logDurP50={status.LogDurationP50Ms:F0} worldDurP50={status.WorldDurationP50Ms:F0} "
+                + $"missing={status.Missing} durMismatch={status.DurationMismatch} extra={status.Extra} semantic={status.Semantic}"));
+        }
+
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  songs    {string.Join(", ", songs.Select(s => $"{s.StatusId} {s.Matched}/{s.Anchored} ({Percent(Rate(s.Matched, s.Anchored))})"))} (diagnostics only)"));
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  buff     raw applybuff start P50={string.Join('|', measurement.Buff.Statuses.Select(s => $"{s.StatusId}:{s.StartDeltaP50Ms:F0}"))} "
+            + $"end P50={string.Join('|', measurement.Buff.Statuses.Select(s => $"{s.StatusId}:{s.EndDeltaP50Ms:F0}"))}"));
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  dotExtra total={measurement.DotExtra.Total} insideWindow={measurement.DotExtra.InsideWindow} "
+            + $"untargetable={measurement.DotExtra.InUntargetable} targetDead={measurement.DotExtra.TargetDead} "
+            + $"afterLogRemoval={measurement.DotExtra.AfterLogRemoval} unclassified={measurement.DotExtra.Unclassified}"));
+
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  controls identity cast={Percent(measurement.Controls.IdentityCast.Rate)} "
+            + $"dot={Percent(measurement.Controls.IdentityDot.Rate)} "
+            + $"({(measurement.Controls.IdentityCast.Passed && measurement.Controls.IdentityDot.Passed ? "PASS" : "FAIL")}); "
+            + $"shift300 cast={Percent(measurement.Controls.ShiftCast.Rate)} "
+            + $"(threshold {Percent(measurement.Controls.ShiftThreshold)}, "
+            + $"{(measurement.Controls.ShiftCast.Passed ? "PASS" : "FAIL")})"));
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  controls dotShift400={Percent(measurement.Controls.DotShift400.Rate)} "
+            + $"(threshold {Percent(thresholds.Dot)}, {(measurement.Controls.DotShift400.Passed ? "PASS" : "FAIL")}); "
+            + $"dotShift50={Percent(measurement.Controls.DotShift50.Rate)} "
+            + $"(threshold {Percent(FidelityFightRunner.IdentityThreshold)}, "
+            + $"{(measurement.Controls.DotShift50.Passed ? "PASS" : "FAIL")})"));
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  recal    cast={RecalibrationStatus(thresholds.Cast, InitialCastThreshold, Rate(cast.Matched, cast.Total))} "
+            + $"dot={RecalibrationStatus(thresholds.Dot, InitialDotThreshold, Rate(dot.Passed, dot.Windows))} "
+            + $"buff={RecalibrationStatus(thresholds.Buff, InitialBuffThreshold, Rate(gateBuff.Matched, gateBuff.Anchored))}"));
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  damage   canonical n={measurement.DamageCanonical.N} "
+            + $"unmeasured={measurement.DamageCanonical.Unmeasured} "
+            + $"mean={measurement.DamageCanonical.MeanRatio:F5} spread={measurement.DamageCanonical.Spread:F3}; "
+            + $"direct n={measurement.DamageDirect.N} spread={measurement.DamageDirect.Spread:F3}"));
+        foreach (var row in measurement.Reasons.Take(5))
+            Console.WriteLine($"  reason   {row.Count,5} x {row.Reason}");
+        Console.WriteLine($"  gate     {Gate(measurement, thresholds, reportOnly)}");
+    }
+
+    private static void PrintRow(string metric, int matched, int total, double threshold, bool reportOnly)
+    {
+        var rate = Rate(matched, total);
+        var verdict = reportOnly ? "n/a" : total > 0 && rate >= threshold ? "PASS" : "FAIL";
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  {metric,-8} {matched,6}/{total,-6} {Percent(rate),8} {Percent(threshold),9}    {verdict}"));
+    }
+
+    private static void PrintSummaryTable(
+        IReadOnlyList<FidelitySummaryRow> rows,
+        FidelityThresholds thresholdsFile,
+        bool reportOnly)
+    {
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"B6 fidelity summary (thresholds {thresholdsFile.Version}, generatedOn {thresholdsFile.GeneratedOn}, "
+            + $"recalibration {RecalibrationLabel(rows)})"));
+        Console.WriteLine("  fight      set            parses  cast    dot     cov-off buff141 songs   gate");
+        foreach (var row in rows)
+        {
+            var cast = Rate(row.Measurement.Cast.Matched, row.Measurement.Cast.Total);
+            var dot = row.Measurement.Dot.Rate;
+            var gateBuff = BuffGateRow(row.Measurement);
+            var songs = SongRows(row.Measurement);
+            var anchored = 0;
+            var matched = 0;
+            for (var index = 0; index < songs.Length; index++)
             {
-                if (used[index] || world[index].SourceId != tick.StatusId)
-                    continue;
-                var delta = Math.Abs(world[index].AtMs - tick.AtMs);
-                if (delta > DotWindowMs || delta >= bestDelta)
-                    continue;
-                best = index;
-                bestDelta = delta;
+                anchored += songs[index].Anchored;
+                matched += songs[index].Matched;
             }
 
-            if (best >= 0)
-            {
-                used[best] = true;
-                matched++;
-            }
+            var totalDotWindows = row.Measurement.Dot.Windows + row.Measurement.Dot.OffTargetWindows;
+            var excluded = totalDotWindows <= 0 ? 0d : (double)row.Measurement.Dot.OffTargetWindows / totalDotWindows;
+            var verdict = reportOnly ? "off" : row.Gate;
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"  {row.Fight,-10} {row.Set,-14} {row.Measurement.ParseCount,6}  {Percent(cast),6}  {Percent(dot),6}  "
+                + $"{Percent(excluded),7}  {Percent(Rate(gateBuff.Matched, gateBuff.Anchored)),6}  "
+                + $"{Percent(Rate(matched, anchored)),6}  {verdict}"));
+        }
+    }
+
+    // 汇总标题的标签也由同一个 `RecalibrationStatus` 推出来：有任何一条不合规就写 invalid。
+    private static string RecalibrationLabel(IReadOnlyList<FidelitySummaryRow> rows)
+    {
+        var statuses = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            var gateBuff = BuffGateRow(row.Measurement);
+            statuses.Add(RecalibrationStatus(row.Thresholds.Cast, InitialCastThreshold,
+                Rate(row.Measurement.Cast.Matched, row.Measurement.Cast.Total)));
+            statuses.Add(RecalibrationStatus(row.Thresholds.Dot, InitialDotThreshold,
+                Rate(row.Measurement.Dot.Passed, row.Measurement.Dot.Windows)));
+            statuses.Add(RecalibrationStatus(row.Thresholds.Buff, InitialBuffThreshold,
+                Rate(gateBuff.Matched, gateBuff.Anchored)));
         }
 
-        return matched;
+        return string.Join('|', statuses);
     }
 
-    private static long? MedianGcd(IReadOnlyList<FflogsReferenceSequence.ActionRow> casts)
+    private static string Percent(double value) =>
+        (value * 100d).ToString("F1", CultureInfo.InvariantCulture) + "%";
+
+    private static double Rate(int matched, int total) => FidelityMeasurement.Rate(matched, total);
+
+    private static string RequireGeneratedOn(string? value)
     {
-        var gcds = casts.Where(cast => cast.Kind == "gcd").Select(cast => cast.T).ToArray();
-        var intervals = new List<long>();
-        for (var index = 1; index < gcds.Length; index++)
+        if (string.IsNullOrWhiteSpace(value))
         {
-            var interval = gcds[index] - gcds[index - 1];
-            if (interval is >= MinGcdMs and <= MaxGcdMs)
-                intervals.Add(interval);
+            throw new ArgumentException(
+                "--generated-on=YYYY-MM-DD is required by fidelity (it is never read from the clock).");
         }
 
-        if (intervals.Count < 10)
-            return null;
-        intervals.Sort();
-        var middle = intervals.Count / 2;
-        return intervals.Count % 2 == 1
-            ? intervals[middle]
-            : (intervals[middle - 1] + intervals[middle]) / 2;
-    }
-
-    private static List<RawTick> ReadLogTicks(string root, FflogsReferenceSequence parse)
-    {
-        var directory = Path.Combine(root, "artifacts", "fflogs", "v2", parse.ReportId, $"f{parse.FightId}");
-        var eventsPath = Path.Combine(directory, "events.jsonl");
-        var metaPath = Path.Combine(directory, "meta.json");
-        var ticks = new List<RawTick>();
-        if (!File.Exists(eventsPath) || !File.Exists(metaPath))
-            return ticks;
-        using var meta = JsonDocument.Parse(File.ReadAllText(metaPath));
-        var start = meta.RootElement.GetProperty("startTime").GetInt64();
-        var bard = meta.RootElement.GetProperty("bardActorId").GetInt32();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var line in File.ReadLines(eventsPath))
+        var generatedOn = value.Trim();
+        if (!DateTime.TryParseExact(
+                generatedOn, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
         {
-            using var document = JsonDocument.Parse(line);
-            var item = document.RootElement;
-            if (item.GetProperty("type").GetString() != "damage"
-                || item.GetProperty("sourceID").GetInt32() != bard)
-                continue;
-            var guid = item.GetProperty("ability").GetProperty("guid").GetUInt32();
-            var status = guid >= 1_000_000 ? guid - 1_000_000 : 0;
-            if (status is not (1_200 or 1_201))
-                continue;
-            var timestamp = item.GetProperty("timestamp").GetInt64();
-            var target = item.GetProperty("targetID").GetInt32();
-            if (!seen.Add($"{timestamp}:{status}:{target}"))
-                continue;
-            ticks.Add(new RawTick(timestamp - start, status));
+            throw new ArgumentException($"--generated-on '{generatedOn}' must be written as YYYY-MM-DD.");
         }
 
-        ticks.Sort((left, right) => left.AtMs.CompareTo(right.AtMs));
-        return ticks;
+        return generatedOn;
     }
 
-    private static double Rate(int matched, int total) => total == 0 ? 0d : (double)matched / total;
-
-    private static long Percentile(IReadOnlyList<long> values, int percent)
+    // 相对路径按仓库根解析；测试可注入临时根。默认路径（config/...）也走这一条。
+    private static string ResolveUnder(string root, string? path, string fallback)
     {
-        if (values.Count == 0)
-            return 0;
-        var ordered = values.OrderBy(value => value).ToArray();
-        var rank = (int)Math.Ceiling(percent / 100d * ordered.Length);
-        return ordered[Math.Clamp(rank - 1, 0, ordered.Length - 1)];
+        var chosen = string.IsNullOrWhiteSpace(path) ? fallback : path;
+        return Path.IsPathRooted(chosen) ? Path.GetFullPath(chosen) : Path.GetFullPath(Path.Combine(root, chosen));
     }
 
-    private sealed record RawTick(long AtMs, uint StatusId);
-
-    private sealed record ClassifiedAttempt(FidelityRotationHost.Attempt Attempt, bool Accepted);
-
-    private sealed record Measured(
-        int CastMatched,
-        int Accepted,
-        int ReadyRejected,
-        int NotReady,
-        int Late,
-        int Skipped,
-        int DotMatched)
+    private static void WriteJson(string path, object value)
     {
-        public int GcdMatched { get; init; }
-        public int OgcdMatched { get; init; }
-        public long LateP50 { get; init; }
-        public long LateP99 { get; init; }
-        public long LateMax { get; init; }
-        public long NotReadyP50 { get; init; }
-        public long NotReadyP99 { get; init; }
-        public IReadOnlyList<long> LateDelays { get; init; } = [];
-        public IReadOnlyList<long> NotReadyDelays { get; init; } = [];
-        public IReadOnlyList<object> Worst10 { get; init; } = [];
-        public int DotApplications { get; init; }
-        public int DotApplyAccepted { get; init; }
-        public int DotApplyLate { get; init; }
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        File.WriteAllText(path, JsonSerializer.Serialize(value, JsonOptions));
     }
 
-    private sealed record DirectMeasured(
-        int CastMatched,
-        int GcdMatched,
-        int OgcdMatched,
-        int DotMatched,
-        int DotWorldTicks,
-        int Accepted,
-        int Rejected,
-        int Queued,
-        IReadOnlyDictionary<string, int> Reasons,
-        int FastCastMatched,
-        int FastDotMatched,
-        int FastDotWorldTicks,
-        IReadOnlyList<object> FirstTen);
-
-    private sealed record AttemptSummary(IReadOnlyList<FidelityRotationHost.Attempt> Items, EpisodeResult Episode)
-    {
-        public int Accepted => Items.Count(AcceptedOf);
-        public int NotReady => Items.Count(item => !AcceptedOf(item) && !item.ReadyAtSubmit);
-        public int ReadyRejected => Items.Count(item => !AcceptedOf(item) && item.ReadyAtSubmit);
-        public int Late => Items.Count(item => item.SubmittedAtMs - item.RecordedAtMs > CastWindowMs);
-        public int Skipped => 0;
-        public IReadOnlyList<object> FirstTen => Items.Take(10).Select(item => (object)new
-        {
-            recordedAtMs = item.RecordedAtMs,
-            submittedAtMs = item.SubmittedAtMs,
-            actionId = item.ActionId,
-            lane = item.Lane.ToString(),
-            accepted = AcceptedOf(item),
-            ready = item.ReadyAtSubmit,
-        }).ToArray();
-
-        private bool AcceptedOf(FidelityRotationHost.Attempt item) => Episode.Trace.Any(trace =>
-            trace.ActionId == item.ActionId && Math.Abs(trace.AtMs - item.SubmittedAtMs) <= 50);
-    }
-
-    private sealed record ParseRow(
-        string Report,
-        int Fight,
-        int CastTotal,
-        long? GcdMedianMs,
-        Measured Default,
-        Measured? Fitted,
-        Measured? Fast,
-        DirectMeasured? Direct,
-        DirectMeasured? Scripted,
-        AttemptSummary Attempts,
-        int DotLogTicks,
-        int DotWorldTicks,
-        int DotMatched,
-        double DamageRatio,
-        float WorldGcdMs,
-        DirectWorldReplay.Result? DirectRun,
-        DirectWorldReplay.Result? ScriptedRun);
+    private sealed record FidelitySummaryRow(
+        string Set,
+        string Fight,
+        FidelityFightMeasurement Measurement,
+        FidelityFightThresholds Thresholds,
+        string Gate,
+        string Report);
 }

@@ -19,9 +19,13 @@ public static class DirectWorldReplay
         long dotPhaseMs,
         int stepMs,
         SimulatedProcScript? procScript = null,
-        bool probe = false)
+        bool probe = false,
+        bool statusTimeline = false)
     {
         var world = TrainingWorld.Create(pullReady: true, gcdDurationMs);
+        // B6 诊断：只在报告要读 buff 区间时打开；关着时世界不分配任何东西（默认关）。
+        if (statusTimeline)
+            world.EnableStatusTimeline();
         world.SetSchedule(schedule);
         world.SetDotTickPhaseForDiagnostics(dotPhaseMs);
         world.DeclareProcScript(procScript);
@@ -29,9 +33,7 @@ public static class DirectWorldReplay
         var probes = new List<StatusProbe>();
         foreach (var row in parse.Actions.OrderBy(action => action.T))
         {
-            if (!row.Mapped || row.Kind is not ("gcd" or "ogcd") || row.Id is <= 0 or > uint.MaxValue
-                || !SimulatedActionSpecs.TryGetBardActionKey((uint)row.Id, out var key)
-                || !BardActions.TryParseKey(key, out var action))
+            if (!row.Mapped || row.Kind is not ("gcd" or "ogcd") || !TryResolveAction(row.Id, out var action))
             {
                 attempts.Add(new Attempt(row.T, world.MonotonicTimeMs, (uint)Math.Max(0, row.Id),
                     row.Kind == "gcd" ? ResolverLane.Gcd : ResolverLane.Ogcd, false, "skipped"));
@@ -70,7 +72,19 @@ public static class DirectWorldReplay
         var tail = parse.DurationMs - world.MonotonicTimeMs;
         if (tail > 0)
             world.Advance(tail);
-        return new Result(attempts, world.DamageLog, probes);
+        return new Result(attempts, world.DamageLog, probes, world.StatusTimeline, world.TotalDamageDealt);
+    }
+
+    /// <summary>动作 id 是否在世界动作表里可执行；不可执行的 mapped cast 仍进 cast 分母，只记 `skipped`。</summary>
+    public static bool IsExecutable(long actionId) => TryResolveAction(actionId, out _);
+
+    private static bool TryResolveAction(long actionId, out BardAction action)
+    {
+        action = default;
+        if (actionId is <= 0 or > uint.MaxValue)
+            return false;
+        return SimulatedActionSpecs.TryGetBardActionKey((uint)actionId, out var key)
+               && BardActions.TryParseKey(key, out action);
     }
 
     private static StatusSample[] Snapshot(SimulatedCombatWorld world)
@@ -113,5 +127,7 @@ public static class DirectWorldReplay
     public sealed record Result(
         IReadOnlyList<Attempt> Attempts,
         IReadOnlyList<DiagnosticDamageEvent> DamageLog,
-        IReadOnlyList<StatusProbe> StatusProbes);
+        IReadOnlyList<StatusProbe> StatusProbes,
+        IReadOnlyList<DiagnosticStatusEvent> StatusTimeline,
+        long TotalDamageDealt);
 }

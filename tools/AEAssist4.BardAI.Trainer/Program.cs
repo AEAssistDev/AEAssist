@@ -171,8 +171,20 @@ internal static class Program
                        [--ruler=off|from:to] [--sigma-scale=off|auto|path]
                        [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
                        [--out=artifacts/bard-ai/genome.json] [--export=path]
-              fidelity  [--fight=lindwurm] [--out=artifacts/reports/fidelity/lindwurm.json]
-              Replay reference parses and pair casts / DoT ticks against the log.
+              fidelity --set=reference|reference-101|reference-102 [--fight=lindwurm|m1s|m2s]
+                       --generated-on=YYYY-MM-DD [--all] [--report-only]
+                       [--thresholds=config/fidelity-thresholds.json] [--out=path]
+                       B6 event-level fidelity: replays the reference set's casts through the world and
+                       pairs casts / DoT windows / buff intervals against the log, then reads
+                       config/fidelity-thresholds.json (brd-fidelity-thresholds-v1) and prints a per-fight
+                       PASS/FAIL table. --fight defaults to the set's fight (reference=lindwurm,
+                       reference-101=m1s, reference-102=m2s). --all runs all three sets and also writes
+                       artifacts/reports/fidelity/summary.json. --generated-on is required and is never
+                       read from the clock, so two runs of the same inputs are byte-identical.
+                       Controls: identity (canonical accepted attempts fed back as the log; cast and DoT
+                       must be >= 99 %) and shift300 (all cast times +300 ms; cast must fall below the
+                       fight threshold). Exit: 0 pass / 1 a measured rate is below its fight threshold
+                       (skipped by --report-only) / 2 bad arguments or files.
 
               eval     --weights=path [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
                        [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
@@ -392,9 +404,10 @@ internal static class Program
             序号是 1-based 的**武器技能**提交序号；逐次判定数组按**第几首歌**（按唱计）分，true = 这次判定给 1 层。
             字段缺省 = 那个接缝仍用内置节拍；整份不给 = 行为与以前逐位相同。
 
-            机制：当前唯一 profile 是研究口径（deployable=false，未确认项见
-            test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json）。所有子命令都要显式
-            加 --allow-research；profile 的 tableHash 与技能表对不上时，这个开关也不放行。
+            机制：当前唯一 profile 是 7.x 100 级口径（deployable=true，B6 保真度阈值见
+            test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json 与
+            docs/contracts/brd-fidelity-v1.md）；默认路径不再要求 --allow-research。
+            profile 的 tableHash 与技能表对不上时，--allow-research 也不放行。
             """);
         return 0;
     }

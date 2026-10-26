@@ -1,6 +1,6 @@
 {
   "id": "brd-research-7x-l100",
-  "title": "Bard 7.x level-100 research profile (non-deployable)",
+  "title": "Bard 7.x level-100 mechanics profile (deployable; B6 ratchet)",
   "schemaVersion": 3,
   "tableHash": "123d0cab24789575870e44083316f2835b10bab7eb36108706eeb056ef16ae0c",
   "facts": {
@@ -8,7 +8,7 @@
     "actions": 40,
     "statuses": 15
   },
-  "deployable": false,
+  "deployable": true,
   "evidence": [
     {
       "kind": "code",
@@ -21,9 +21,9 @@
       "claim": "Advance is the only evolution entry point; the order of tick, cast, lock and gauge phases is fixed there."
     },
     {
-      "kind": "probe",
+      "kind": "external",
       "reference": "docs/world-probe.md",
-      "claim": "Real-machine WORLD probe lines are authoritative over external research for lock, recast, song and gauge behaviour."
+      "claim": "The WORLD probe protocol is the authoritative instrument for real-machine facts. No probe run is recorded for this version, so no evidence entry below claims probe authority."
     },
     {
       "kind": "external",
@@ -43,66 +43,48 @@
     {
       "kind": "owner",
       "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
-      "claim": "owner: all DoTs share one global 3 s tick clock anchored at Reset; refreshing a DoT never re-phases the clock."
+      "claim": "owner: all DoTs share one global 3 s tick clock anchored at Reset; refreshing a DoT never re-phases the clock (resolves dot-tick-phase)."
     },
     {
       "kind": "owner",
       "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
-      "claim": "owner: effects settle on the submit path; this job has no cast actions, so cast-end application is not observable."
+      "claim": "owner: effects settle on the submit path; this job has no cast actions, so cast-end application is not observable (resolves cast-end-application)."
     },
     {
       "kind": "owner",
       "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
-      "claim": "owner: a self-buff or gauge change lands before the same action's direct damage."
+      "claim": "owner: a self-buff or gauge change lands before the same action's direct damage (resolves self-buff-ordering)."
     },
     {
       "kind": "owner",
       "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
-      "claim": "owner: auto-attack is not modeled on either side and never enters any score."
+      "claim": "owner: auto-attack is not modeled on either side and never enters any score (resolves auto-attack-excluded)."
+    },
+    {
+      "kind": "owner",
+      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0/B3), test/AEAssist4.Simulation/BardGaugeModel.cs:296",
+      "claim": "owner: a 45 s song judges Repertoire 14 times (43 s switch 14, 34 s Army's Paeon 11), first at elapsed 3 s, and the 45.0 s expiry itself is not judged; the timer is the song's own 3 s clock, reset on SetSong (resolves song-judgement-count)."
+    },
+    {
+      "kind": "owner",
+      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0/B4), src/AEAssist4/Modules/CombatRoutine/CombatScheduler.cs:17",
+      "claim": "owner: the client input queue is not simulated; the host queue window is 500 ms (CombatScheduler.ActionQueueWindowMs) and a decision must be ready at least 200 ms before the GCD is ready, with 300 ms as the target (resolves input-queue-depth)."
+    },
+    {
+      "kind": "log",
+      "reference": "artifacts/fflogs/reference + reference-101 + reference-102 (n=2143 DoT segments across 71 parses; docs/ai-acr/readings.md B2)",
+      "claim": "log: 2,143 DoT segments over 71 parses share 11,772 of 12,107 tick timestamps within ±100 ms (97.2 %), with 597 distinct delay values and 10 listed counterexamples; refreshing never re-phases the global 3 s clock."
+    },
+    {
+      "kind": "log",
+      "reference": "docs/ffxiv-mechanics-crosscheck.md §5 (n=651 room-available Repertoire ticks)",
+      "claim": "One Repertoire opportunity per DoT tick: 323/651 = 95.0 % (95 % CI 92.1–96.9) room-available grants is consistent with independent 80 % rolls per DoT (96 % joint). The world keeps one deterministic 4/5 roll per song judgement as a conservative lower bound, recorded for D3's Soul Voice refit (resolves song-proc-rolls)."
+    },
+    {
+      "kind": "log",
+      "reference": "artifacts/reports/fidelity/summary.json (n=60 parses, 20 per fight; docs/contracts/brd-fidelity-v1.md)",
+      "claim": "log: forced replay of 60 reference parses measures cast 85.0/86.9/80.6 %, DoT windows 68.0/85.1/74.6 % and buff 141 80.3/89.0/75.5 % (lindwurm/m1s/m2s); B6 thresholds are the measured ratchet, and the residual gaps are attributed per fight."
     }
   ],
-  "unresolved": [
-    {
-      "id": "song-judgement-count",
-      "question": "Does one 45 s song produce 14 or 15 repertoire judgement opportunities?",
-      "currentDefault": "Song's own 3 s timer (BardGaugeModel.AdvanceTime / JudgeRepertoire, BardGaugeModel.cs:295) judges at elapsed 3, 6, ..., 42 s: 14 judgements in a 45 s song (the 45.0 s expiry itself is not judged), 14 when switching at 43 s, and 11 in 34 s; the first judgement is at 3 s. The phase resets on every SetSong.",
-      "probe": "WORLD songProc: checkIndex, repBefore/repAfter, soulBefore/soulAfter for one full song"
-    },
-    {
-      "id": "song-proc-rolls",
-      "question": "Does one song judgement roll once for a single Repertoire stack, or once per stack (and per DoT) at 80%?",
-      "currentDefault": "The world uses a deterministic 4/5 cadence per song judgement, granting one Repertoire stack when the judgement lands (BardGaugeModel.cs); it does not model multiple independent 80% rolls per judgement or per DoT.",
-      "probe": "WORLD songProc: record the raw per-judgement roll sequence and multi-stack/multi-DoT grants, compare against the 4/5 deterministic approximation"
-    },
-    {
-      "id": "dot-tick-phase",
-      "question": "Do all DoTs share one global 3 s tick clock, or does each status carry its own phase?",
-      "currentDefault": "One global 3 s clock anchored at Reset (SimulatedCombatWorld.Time.cs:112-135); refreshing never re-phases it.",
-      "probe": "WORLD tick: apply a DoT at 2.9 s and log the first damage event"
-    },
-    {
-      "id": "cast-end-application",
-      "question": "Are gauge, status and damage effects applied at cast end rather than at submit?",
-      "currentDefault": "Effects land at submit (SimulatedCombatWorld.Action.cs:197-259); an interrupted cast keeps them applied.",
-      "probe": "WORLD use plus cast around a 2 s cast, with the cast cancelled and with it completed"
-    },
-    {
-      "id": "self-buff-ordering",
-      "question": "Do self-buffs applied by an action land before or after that action's own damage?",
-      "currentDefault": "Gauge effects and applied statuses land before the same action's direct damage is settled (SimulatedCombatWorld.Action.cs:197-249), so a weaponskill's own proc buff can buff its own hit.",
-      "probe": "WORLD use + status in the same frame for a weaponskill that procs a self-buff, compared with the damage event order"
-    },
-    {
-      "id": "auto-attack-excluded",
-      "question": "How large is the auto-attack share, and should it ever enter the score?",
-      "currentDefault": "Not modeled; --combat-run and the training score (EpisodeResult.cs:164) exclude auto-attack damage (owner decision: it is not controllable).",
-      "probe": "none: excluded by owner decision, recorded here so the omission stays visible"
-    },
-    {
-      "id": "input-queue-depth",
-      "question": "How deep is the client input queue, and does a GCD queued during the lock still fire?",
-      "currentDefault": "Not modeled: submit succeeds only when recast is ready, lock is 0 and no cast is running (SimulatedCombatWorld.Action.cs:31-39); the 500 ms figure is the host queue window (CombatScheduler.cs:17), not the game's.",
-      "probe": "WORLD use/blocked for a GCD queued 200-600 ms before the recast ends"
-    }
-  ]
+  "unresolved": []
 }

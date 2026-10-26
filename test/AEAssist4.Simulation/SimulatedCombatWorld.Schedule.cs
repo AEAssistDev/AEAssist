@@ -390,11 +390,11 @@ public sealed partial class SimulatedCombatWorld
 
     // 消失/死亡都走这一条：目标身上的 DoT 立刻停下（下一跳之前状态已经不在表里），当前目标换到
     // 下一个还能打的时间轴焦点；没有就清空。**玩家身上的状态不受影响**——死的是目标，不是玩家。
-    private void RemoveTimelineTargetEntity(ref TimelineTargetRuntime runtime)
+    private void RemoveTimelineTargetEntity(ref TimelineTargetRuntime runtime, long? atMs = null)
     {
         if (runtime.ObjectId != 0)
         {
-            RemoveStatusesForTarget(runtime.ObjectId);
+            RemoveStatusesForTarget(runtime.ObjectId, atMs);
             RemoveEntity(runtime.ObjectId);
         }
 
@@ -445,7 +445,12 @@ public sealed partial class SimulatedCombatWorld
                 continue;
 
             if (runtime.Present)
-                RemoveTimelineTargetEntity(ref runtime);
+            {
+                // 消失点的状态清理记在 `DespawnMs` 边界，而不是这一段的末尾。
+                RemoveTimelineTargetEntity(ref runtime,
+                    runtime.Target.DespawnMs is { } despawn && despawn <= _clock.ElapsedMs ? despawn : null);
+            }
+
             runtime.Present = false;
             runtime.Targetable = false;
             runtime.Dead = true;
@@ -561,13 +566,28 @@ public sealed partial class SimulatedCombatWorld
 
     // 删除某目标身上的全部状态（DoT 与 debuff），两张表一起搬。玩家死亡那条路走的是
     // `ClearPlayerStatuses`，它保留目标身上的状态；这里正好相反。
-    private void RemoveStatusesForTarget(ulong objectId)
+    // `atMs`：消失边界（有 `DespawnMs` 时）比发现消失的这一步末尾更准确；不传则记当前时钟。
+    private void RemoveStatusesForTarget(ulong objectId, long? atMs = null)
     {
         var kept = 0;
         for (var index = 0; index < _statusCount; index++)
         {
             if (_statuses[index].TargetObjectId == objectId)
+            {
+                // 目标消失/死亡：它身上的状态在此刻被移除（诊断时间轴只记录）。
+                if (atMs is { } boundary)
+                {
+                    RecordStatusChangeAt(boundary, DiagnosticStatusChange.Removed, _statuses[index].StatusId,
+                        _statuses[index].TargetObjectId, remainingMs: null);
+                }
+                else
+                {
+                    RecordStatusChange(DiagnosticStatusChange.Removed, _statuses[index].StatusId,
+                        _statuses[index].TargetObjectId, remainingMs: null);
+                }
+
                 continue;
+            }
             if (kept != index)
             {
                 _statuses[kept] = _statuses[index];

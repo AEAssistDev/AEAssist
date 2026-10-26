@@ -1,6 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答机制 profile 的**机读形状**——`schemaVersion`、`tableHash` 算法、证据等级（`probe` / `code` / `external` / `owner` / `log`）与部署门；读者是改 profile、补证据、接研究口径的人。不回答世界怎么跑（见 [combat-simulation-dynamics](../../openspec/specs/combat-simulation-dynamics/spec.md) 与 `test/AEAssist4.Simulation/`）、不回答职业事实表（见 [brd-facts-v1.md](brd-facts-v1.md)）、不回答读数（见 [ai-acr/readings.md](../ai-acr/readings.md)）。
 
-> 版本：**v3 已实装**。`MechanicsProfileManifest.CurrentSchemaVersion = 3`，profile 必带 `facts` 段（`factsHash` 必须等于 `GeneratedFacts.FactsHash`）；`EvidenceKinds` 含 `probe|code|external|owner|log`；`owner` / `log` 的校验（claim 前缀、`n ≥ 10`、部署门）在 `Load`/`Parse` 里。`owner` 只替代 `probe` 的证明力，**不能替代 B6 的保真度**（日志动作重放逐事件对账）。
+> 版本：**v3 已实装**。`MechanicsProfileManifest.CurrentSchemaVersion = 3`，profile 必带 `facts` 段（`factsHash` 必须等于 `GeneratedFacts.FactsHash`）；`EvidenceKinds` 含 `probe|code|external|owner|log`；`owner` / `log` 的校验（claim 前缀、`n ≥ 10`、部署门）在 `Load`/`Parse` 里。`owner` 只替代 `probe` 的证明力，**不能替代 B6 的保真度**（日志动作重放逐事件对账）。2026-10-26（B7）起唯一 profile `brd-research-7x-l100` 为 **`deployable=true`**：`unresolved=[]`，证据 6 条 `owner` + 3 条 `log`、0 条 `probe`（本机无真机探针）；B6 是「实测 − 2 pp」的棘轮，读数与残差归因见 [brd-fidelity-v1.md](brd-fidelity-v1.md)。
 
 # 机制 profile 契约（mechanics v2）
 
@@ -111,7 +111,8 @@ manifest.RequireDeployable(MechanicsProfileHash.Compute(SimulatedActionSpecs.Bar
 - `TrainingWorld.Configure(options.AllowResearch)` 在 `Program.Main` 启动时调用一次：打印
   `mechanics profile: <id> deployable=<bool> unresolved=<n> tableHash=<hash>`，再核一遍；
 - `TrainingWorld.Create` 每次建世界都再核（唯一入口，绕不过去）；
-- CLI 开关是 `--allow-research`。当前唯一 profile 是研究口径，所以**每个子命令都要显式带它**；
+- CLI 开关是 `--allow-research`。当前唯一 profile 自 2026-10-26（B7）起是 `deployable=true`，
+  默认路径不再要求它；研究口径的 profile 仍然要求显式带上（测试用合成 profile 钉住这条）；
 - 失败一律走 `ProfileNotCalibratedException`（含读不到文件）：训练器打印一行原因并以**退出码 2** 结束，
   不打栈。`--help` 在解析参数之前处理，坏参数同样是退出码 2。
 
@@ -123,7 +124,9 @@ manifest.RequireDeployable(MechanicsProfileHash.Compute(SimulatedActionSpecs.Bar
    没有真机探针时，owner 裁决用 `kind=owner`（`claim` 以 `owner:` 开头）、缓存日志复核用 `kind=log`
    （`reference` 写缓存路径 + 样本数）——两者都不能把 profile 单独抬成 `deployable`。
    重算 `tableHash`。
-4. `unresolved` 清空后才允许 `deployable=true`；跑 `--ai-run` 与 `--combat-run` 确认基线不变。
+4. `unresolved` 清空后才允许 `deployable=true`；跑 `--ai-run` 与 `--combat-run` 确认基线不变
+   （本机没有窗口 / OpenGL 上下文，`--ai-run` 会卡在 `WORLD tick t=0`：B7 的这一步在有真机的机器上补，
+   记录见计划 B7 的状态行）。
 
 **在消掉之前**：不得把未确认项写进测试当"真机语义"，不得据此改默认值。
 

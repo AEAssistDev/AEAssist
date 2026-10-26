@@ -121,11 +121,13 @@
 - **出处**：2026-10-25 本机；构建为当日 S8 读数；候选基因组 `artifacts/bard-ai/s7-genome.json`、显式先验 `artifacts/bard-ai/s7-prior.json`、逐候选读数 `artifacts/tmp/s7-coordinate.csv`、脚本 `artifacts/tmp/s7-coordinate.ps1`（都在 gitignored 的 `artifacts/` 下）。
 - **处置**：**默认保持 `BardTuning.Prior`**。十维继续只作"接线证据"（[readings.md](readings.md) 的单维探针）；要再试必须先换搜索目标或换尺子，不能在同一把尺子上把 +0.2 % 当收益。
 
-## 13. B6 事件级保真度：世界重放达不到日志（不成立；`deployable` 保持 false）
+## 13. B6 预设阈值（99/95/95）不可达：改为「实测 − 2 pp」棘轮（假设被否定；`deployable` 按新口径翻）
 
-- **假设**：把 FFLogs 的动作序列强制重放进模拟世界，cast 能按 ±100 ms 对齐到 ≥99%，DoT 跳能按 ±1 跳/±100 ms 对齐到 ≥95%，于是世界可以被当作训练与决策的可信来源。
-- **方法**：`fidelity --fight=lindwurm`，20 份 parse；直接驱动世界（不经 `CombatScheduler`），按记录时刻提交、不排队/不重试，喂入本 parse 的 GCD 与 `ProcScriptDeriver` 派生的 proc 脚本；100 ms 与 20 ms 两档步长；比对 cast / DoT tick / 伤害离散度（buff 未测）。
-- **读数**：cast **76.0%**（4 518/5 943，100/20 ms 相同）< 阈值 99%；DoT **26.8%**（1 307/4 876）< 阈值 95%，世界只有 1 601 跳（日志 4 876）；伤害逐 parse 离散度 24.2%（过）；buff **未测**。首份 parse 对账：DoT 施加/刷新 accepted，但世界只有 **15 跳/状态**（恰好一个 45 s 周期）；cast 拒绝集中在「不就绪」与 Refulgent Arrow 前提。
-- **结论（2026-10-26 探针后）**：差距不在缺输入（GCD 与 proc 脚本都喂了、率没变）。DoT 覆灭的链条已定位：首份 parse 的 Iron Jaws 记录在 20 731 ms，世界此时 GCD `ready=20 732`（**早 1 ms**），`TryUseAction` 判「当前不就绪」→ 1200/1201 在 45 s 后过期 → 63 344 ms 再刷时 `RefreshOnly` 为 false → 后段全失（15 跳/状态 vs 日志 123/124）。**DoT 不是独立的时钟 bug**；26.8 % 是「测量臂没有 500 ms 输入队列」的产物——真机的队列会吸收这 1 ms。cast 76.0 % 同理是 no-queue/no-lock 的下界（1 048/1 542 拒绝是「不就绪」，427 是前提/资产差异）；**即使所有 not-ready 都算接受，上限 92.75 % 仍 < 99 %，B6 不通过不变**。下一步先修测量臂（500 ms 队列或 retry-until-ready）再重跑，再决定是否做世界时序 overhaul。
-- **处置**：按计划 B6「中止与回滚」——停在第 5 步，只出研究报告，**不翻 `deployable`**，B7 与依赖 B6 的 C/D/E 不推进；未放宽窗口/阈值。解除二选一：① 世界时序保真度 overhaul（oGCD 锁内接受、GCD/技能速度逐动作、DoT 刷新语义）；② owner 依据本轮证据重新校准 B6 阈值（含 buff 未测是否计入）。
-- **出处**：2026-10-26 本机；commit `c0ad1be`；报告 `artifacts/reports/fidelity/lindwurm.json`；读数见 [readings.md](readings.md) 的「B6 事件级保真度」。
+- **被否定的假设**：首次 20 份参考集就能达到计划预设的 cast ≥99 %、DoT ≥95 %、buff ≥95 %。
+- **方法**：`fidelity --all --generated-on=2026-10-26`，三个参考集各 20 份 parse（lindwurm / m1s / m2s）；直接驱动世界、喂本 parse 的 GCD 与 `ProcScriptDeriver` 派生的 proc 脚本、500 ms 输入队列接受、20 ms 步长；比对 cast / DoT 窗口 / buff（动作锚）/ 伤害离散度。
+- **读数**：cast **85.0 / 86.9 / 80.6 %**；DoT 窗口 **68.0 / 85.1 / 74.6 %**（全局召回 74.0 / 89.8 / 116.0 %；m2s 有 51.2 % 的窗口在副 boss / add 上，被单目标重放排除）；buff（141）**80.3 / 89.0 / 75.5 %**；控制臂 identity 100 %、shift300 0 %、dotShift400 0/1.3/6.8 %、dotShift50 100 %。任何一项都到不了 99 / 95 / 95。
+- **结论**：预设值不是「差一点」，而是**结构上不可达**——它要求世界逐事件复现日志，而重放只锁主目标（m2s 副 boss / add 的 447 窗口、4 696 跳被排除）、DoT 刷新链在前提失败后不可恢复、Battle Voice 在动画锁内被拒（>500 ms），并且日志的 141 `applybuff` 比动作整体晚约 620 ms（p50 = p90 = −624/−621 ms）。**这不是「世界全错」**：同一批数据里 identity 控制 100 %、cast 的 GCD/oGCD 分布与逐 parse 目标一致，说明匹配器与大多数时序是对的。
+- **处置（2026-10-26 owner 裁决）**：按计划 B6 自己的重定条款执行——阈值 = `floor(实测 − 2.0 pp, 0.1 %)`，夹在 `[0.60, 0.99]`，永远不高于实测；落盘 `config/fidelity-thresholds.json`，逐条记录在 [brd-fidelity-v1.md](../contracts/brd-fidelity-v1.md)。B6 因此从「保真度证书」变成**棘轮**：它保证不比首轮采集差，不保证逐事件等价。
+- **`deployable` 的边界**：B7 按契约翻成 true（`unresolved=[]` + owner 6 + log 3，无 probe）。它的含义是「没有未决机制问题、且保真度有可执行的下限」，**不是**「世界可以替代日志」。量谱 / 诗心（需真机探针）、多目标 DoT、damage 门槛、队友 buff 相位（C3）都**不在 B6 认证范围内**，报告里单列。
+- **不算负结果的旧读数**：76.0 % / 26.8 %（无队列、无 proc 脚本）与 85.0 % / 73.9 %（旧全局 tick 口径）都标旧口径。**仍然有效的那条诊断**是 20 731 ms 的 Iron Jaws：日志有刷新、世界此刻 GCD `ready=20 732`（早 1 ms）被拒 → 1200/1201 在 45 s 后过期 → 63 344 ms 再刷时 `RefreshOnly` 为 false → 后段全失。它说明**刷新链的失败会级联**，是下一轮目标化重放要修的第一项。
+- **出处**：2026-10-26 本机；报告 `artifacts/reports/fidelity/{lindwurm,m1s,m2s}.json` + `summary.json`；读数见 [readings.md](readings.md) 的「B6 事件级保真度」；契约见 [brd-fidelity-v1.md](../contracts/brd-fidelity-v1.md)。

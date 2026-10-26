@@ -8,22 +8,25 @@ B6 的重放工程：把日志动作重放进模拟世界、逐事件对账，�
 - 直属 `CodegenVerifyTests.cs`：`Codegen --verify` 的空输入 → 0、生成物缺失/手改 → 1。
 - 直属 `FactsReconciliationTests.cs`：`GeneratedFacts` 与 `SimulatedActionSpecs.BardDefaults` 全字段对账、`BardJobFacts` 常量相等。
 - 直属 `FactsDotClockTests.cs`：日志事实的 DoT 全局时钟证据。
+- 直属 `FidelityGateTests.cs`：B6 对齐器与门的单元测试——DoT 窗口 ±1 跳容差与失败归因、add 窗口排除、buff 刷新不切段与 cast 锚点、阈值文件校验、identity / shift300 控制组、两次测量报告逐字节相同。它引用 Trainer（测量与报告实现），合成数据集只写临时目录。
 
 ## 直属类型
 
-`DataBoundaryTests`、`CodegenVerifyTests`、`FactsReconciliationTests`、`FactsDotClockTests`。
+`DataBoundaryTests`、`CodegenVerifyTests`、`FactsReconciliationTests`、`FactsDotClockTests`、`FidelityGateTests`。
 
 ## 引用
 
 - `test/AEAssist4.Simulation`：B6 重放的对象（B0.5 不调用）。
 - `tools/AEAssist4.BardAI.Data`：被边界测试断言的那个程序集。
 - `src/AEAssist4.BardAI.Codegen`：只为在进程内调 `Program.Main(["--verify", ...])`；不是数据边界的一部分。
+- `tools/AEAssist4.BardAI.Trainer`：B6 的测量/对齐/报告实现；测试直接调它的纯函数与 `BuildReport`（`InternalsVisibleTo`）。
+- `src/AEAssist.ACR.BardAI`：只以 `Aliases=bardai` 引用，避开与世界同名的 `AEAssist.ACR.Shared` 生成类型。
 
 ## 本地约定
 
 - 测试只碰 `TemporaryDirectory` 风格的临时目录；不读真缓存、不写 `artifacts/`。
 - `Codegen --verify` 的输入目录由测试自己建；默认目录 `artifacts/codegen` 是否存在不影响测试。
-- B0.5 不引入任何世界重放调用；B6 的重放断言不在这一层提前写。
+- B6 的重放断言在这一层：`FidelityGateTests` 用合成数据集跑 `FidelityFightRunner`（不读真实 artifacts），并把报告 JSON 两跑对比。
 
 ## 验证
 

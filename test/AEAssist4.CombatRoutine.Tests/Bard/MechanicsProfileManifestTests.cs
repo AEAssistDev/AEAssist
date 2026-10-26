@@ -13,7 +13,7 @@ public class MechanicsProfileManifestTests
         Path.Combine(FindRepositoryRoot(), "test", "AEAssist4.Simulation", "Profiles", "brd-research-7x-l100.json");
 
     [Fact]
-    public void TheResearchProfileIsNotDeployable()
+    public void TheProfileIsDeployableAndResolvesEveryMechanicQuestion()
     {
         var manifest = MechanicsProfileManifest.Load(ProfilePath);
 
@@ -23,12 +23,24 @@ public class MechanicsProfileManifestTests
         Assert.Equal(MechanicsProfileManifest.CurrentFactsHash, manifest.FactsHash);
         Assert.Equal(40, manifest.FactActions);
         Assert.Equal(15, manifest.FactStatuses);
-        Assert.False(manifest.Deployable);
-        Assert.Equal(7, manifest.Unresolved.Count);
-        Assert.Equal(4, manifest.Evidence.Count(item => item.Kind == "owner"));
+        Assert.True(manifest.Deployable);
+        Assert.Empty(manifest.Unresolved);
+        Assert.Equal(6, manifest.Evidence.Count(item => item.Kind == "owner"));
+        Assert.Equal(3, manifest.Evidence.Count(item => item.Kind == "log"));
+        // 没有真机探针就不许写 probe：B7 的证据只能落在 owner + log 上。
+        Assert.DoesNotContain(manifest.Evidence, item => item.Kind == "probe");
         Assert.All(
             manifest.Evidence.Where(item => item.Kind == "owner"),
             item => Assert.True(item.Claim.StartsWith("owner:", StringComparison.Ordinal), $"owner claim must start with 'owner:': {item.Claim}"));
+
+        // B7：每条曾挂起的机制问题都要在证据里留下可审计的去向，而不是被静默删掉。
+        var text = string.Join('\n', manifest.Evidence.Select(item => item.Reference + " " + item.Claim));
+        foreach (var id in new[]
+                 {
+                     "song-judgement-count", "song-proc-rolls", "dot-tick-phase", "cast-end-application",
+                     "self-buff-ordering", "auto-attack-excluded", "input-queue-depth"
+                 })
+            Assert.Contains(id, text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -99,13 +111,14 @@ public class MechanicsProfileManifestTests
     }
 
     [Fact]
-    public void TheResearchProfileRequiresAnExplicitOptIn()
+    public void AResearchProfileStillNeedsAnExplicitOptIn()
     {
-        var manifest = MechanicsProfileManifest.Load(ProfilePath);
         var hash = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+        var manifest = MechanicsProfileManifest.Parse(
+            Json(evidence: Evidence(), unresolved: Unresolved("still-open"), tableHash: hash));
 
         var exception = Assert.Throws<ProfileNotCalibratedException>(() => manifest.RequireDeployable(hash));
-        Assert.Contains("song-judgement-count", exception.Message);
+        Assert.Contains("still-open", exception.Message);
 
         // 显式研究模式放行"未确认"，但仍然要求同一张表。
         manifest.RequireDeployable(hash, allowResearch: true);
@@ -303,23 +316,6 @@ public class MechanicsProfileManifestTests
 
         Assert.Equal(SimulatedActionKind.Ogcd, finale.Kind);
         Assert.Equal(110_000f, finale.RecastMs);
-    }
-
-    // 2026-10-20：`soul-voice-trigger`（+5 灵魂之声跟随诗心）与 `armys-muse-curve`（1/2/4/12%）
-    // 已被官方 Job Guide 7.5 定案并从清单里移除；剩下这五条仍然只靠真机探针。
-    [Fact]
-    public void TheResearchProfileNamesTheUnconfirmedMechanics()
-    {
-        var manifest = MechanicsProfileManifest.Load(ProfilePath);
-        var ids = manifest.Unresolved.Select(item => item.Id).ToArray();
-
-        Assert.Contains("song-judgement-count", ids);
-        Assert.Contains("dot-tick-phase", ids);
-        Assert.Contains("auto-attack-excluded", ids);
-        Assert.Contains("input-queue-depth", ids);
-        Assert.DoesNotContain("soul-voice-trigger", ids);
-        Assert.DoesNotContain("armys-muse-curve", ids);
-        Assert.All(manifest.Unresolved, item => Assert.False(string.IsNullOrWhiteSpace(item.Probe)));
     }
 
     private static SimulatedActionSpec Spec(uint actionId) =>

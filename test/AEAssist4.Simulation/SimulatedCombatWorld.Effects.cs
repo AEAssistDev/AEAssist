@@ -184,6 +184,7 @@ public sealed partial class SimulatedCombatWorld
             };
             // 刷新 = 重拍快照（旧面板作废），跳伤害计时也从头起算。
             _statusRuntimes[index] = RuntimeFor(status, targetObjectId);
+            RecordStatusChange(DiagnosticStatusChange.Refreshed, status.StatusId, targetObjectId, status.DurationMs);
             return;
         }
 
@@ -201,6 +202,7 @@ public sealed partial class SimulatedCombatWorld
         _statusRuntimes[_statusCount] = RuntimeFor(status, targetObjectId);
         _statuses[_statusCount++] = new StatusSnapshot(targetObjectId, status.StatusId, _player.ObjectId,
             status.DurationMs, status.Stacks) { CanDispel = status.CanDispel };
+        RecordStatusChange(DiagnosticStatusChange.Applied, status.StatusId, targetObjectId, status.DurationMs);
     }
 
     // 层数可以从"动作落下之前"的量谱取（光明神的最终乐章：尾声种类数 → 2964/3863 的层数）。
@@ -266,6 +268,8 @@ public sealed partial class SimulatedCombatWorld
         var index = IndexOfStatus(_statuses, _statusCount, _player.ObjectId, statusId);
         if (index < 0 || _statuses[index].SourceObjectId != _player.ObjectId)
             return;
+        RecordStatusChange(DiagnosticStatusChange.Removed, _statuses[index].StatusId,
+            _statuses[index].TargetObjectId, remainingMs: null);
         for (var move = index; move + 1 < _statusCount; move++)
         {
             _statuses[move] = _statuses[move + 1];
@@ -287,7 +291,12 @@ public sealed partial class SimulatedCombatWorld
         for (var index = 0; index < _statusCount; index++)
         {
             if (_statuses[index].TargetObjectId == playerId)
+            {
+                // 死亡清 buff：每一条都在此刻被移除（诊断时间轴只记录，不改下面这条搬运）。
+                RecordStatusChange(DiagnosticStatusChange.Removed, _statuses[index].StatusId,
+                    _statuses[index].TargetObjectId, remainingMs: null);
                 continue;
+            }
             if (kept != index)
             {
                 _statuses[kept] = _statuses[index];
