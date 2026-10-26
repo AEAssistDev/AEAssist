@@ -35,6 +35,12 @@ internal readonly record struct BardDecisionConfig
     /// 构造后不变：搜索实例在 `BardDecisionLoop` 的构造函数里一次性拿到这份引用。
     /// </summary>
     public BardPrices? Prices { get; init; }
+
+    /// <summary>
+    /// D4 的续期价值；null = 叶子不加价值项（默认，与没有这一层时逐位相同）。
+    /// 构造后不变：搜索实例在 `BardDecisionLoop` 的构造函数里一次性拿到这份引用。
+    /// </summary>
+    public BardUtility? Utility { get; init; }
 }
 
 /// <summary>
@@ -99,6 +105,8 @@ internal sealed class BardDecisionLoop
         _tuning = config.Tuning;
         // D3：价格层是 opt-in 的一份纯值；null 时搜索的 `Prices` 也是 null，叶子逐位不变。
         _sequenceSearch.Prices = config.Prices;
+        // D4：价值层同一条纪律——null 时搜索的 `Utility` 也是 null，叶分完全不进这一支。
+        _sequenceSearch.Utility = config.Utility;
     }
 
     /// <summary>最近一次束搜索的决策（只读诊断：分数、槽数、两发 oGCD）。</summary>

@@ -1,6 +1,7 @@
 > 回答什么问题 / 读者 / 不回答什么：回答「影子价格」的**机读形状**——`prices.json` 的五个系数、单位、拟合方法（NNLS）、样本 / 日期 / `factsHash` 出处与 `pricesHash` 规则；读者是写 B5 价格拟合、B5 生成器与求解器叶分的人。不回答职业事实（见 [brd-facts-v1.md](brd-facts-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答续期价值 `V` 本身（见 [ai-acr/target-architecture.md](../ai-acr/target-architecture.md) 的分层）。
 
-> 状态：**B0.5 桩，B5 落地**。`schema = "brd-prices-v1"`、`version = 1`；`Prices.g.cs` 与真实 `prices.json` 都还没有产物。**v1 固定 5 个系数**；扩展（第 6、7 个）走 v2，不在 v1 加可选键。
+> 状态：**已实装（D3，2026-10-26）**。`schema = "brd-prices-v1"`、`version = 1`；真实 `prices.json` 与
+> `Prices.g.cs` 已在 `artifacts/prices/` 产出（不参与编译）。**v1 固定 5 个系数**；扩展（第 6、7 个）走 v2，不在 v1 加可选键。
 >
 > 实现状态（2026-10-26，D3）：`eval prices`（`tools/AEAssist4.BardAI.Trainer/Prices/`）已按本契约跑通一次完整拟合，
 > 产物在 `artifacts/prices/`（`prices.json` + `fit.json` / `fit.md` + `Prices.g.cs`）。**Codegen 没有扩展**：价格层是

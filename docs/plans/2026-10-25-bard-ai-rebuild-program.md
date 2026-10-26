@@ -263,6 +263,8 @@ A1─A2─A3─A4─A5─A6─A7
 > `deployable=true`、owner 6 条 + log 3 条（无 `probe`，本机没有真机探针）、`tableHash` / `factsHash` 未变。
 > 四条语义测试保留；`TheProfileIsDeployableAndResolvesEveryMechanicQuestion` 钉住「没有一条被静默删掉」。
 > **`--ai-run` 六阶段未在本机验证**：无窗口 / 无 OpenGL 上下文，会卡在 `WORLD tick t=0`，这一条留到有真机的机器上补。
+> 因此 **B7 的退出条件没有全部满足**（规则门 `unresolved=[]` + owner/log + 4 条语义测试 + B6 阈值都过了，
+> 但 `--ai-run` 这一条未跑）；`deployable=true` 只在「机制问题已清 + 保真度有下限」的意义上成立，见下。
 > B6 的报告与阈值作为证据引用在 profile 的 `log` 条目里。**不认证**：99/95/95 的绝对保真、
 > `applybuff`/`removebuff` 的绝对 ±300 ms、damage <50 %、多目标 DoT、量谱 / 诗心（需真机探针）。
 > `deployable=true` 的含义是「没有未决机制问题 + 有可执行的下限」，**不是**「世界可以替代日志」。
@@ -281,7 +283,8 @@ A1─A2─A3─A4─A5─A6─A7
 > 状态（2026-10-26）：**机器轴已落，人工轴按边界比对通过（m1s 无基线）**。`data axes` 从
 > `targetabilityupdate` 逐秒投票出区间；lindwurm `[210000,222000)` vs 人工 `[209900,221500)`（+100/+500 ms）、
 > m2s 2/2 匹配（+1000/+400、+500/−300）+ 2 个带分类的解释窗口 → pass；m1s 机器窗口是 `add-phase-boss-away`
-> （boss 不可选中、add 可打），**不写进 `Schedules`**——世界单目标，写成全局 `Untargetable` 会误禁 add 输出。
+> （boss 不可选中、add 可打）。**机器轴从不写 `Schedules`**：三份 `Schedules/<fight>.json` 仍是人工复核轴，
+> 也是世界实际使用的那一份；m1s 的窗口没有落进世界，因为世界单目标，写成全局 `Untargetable` 会误禁 add 输出。
 > 读数见 [readings.md](../ai-acr/readings.md) 的「C1/C2」；契约见 [brd-axes-v1.md](../contracts/brd-axes-v1.md)。
 
 - **产物**：`targetabilityupdate` 的 `targetable: 0/1` → `FightWindow.Untargetable`。
@@ -379,7 +382,7 @@ A1─A2─A3─A4─A5─A6─A7
 
 **这是拟合策略迭代的第一轮**：一步策略改进 + 对现行策略的蒙特卡洛评估。它能不能外推到多轮迭代，取决于 D4 的第一轮；不要把它当 `Q*` 的证明。
 
-- **数据**：`lindwurm`（378 秒）+ `free`（150 秒），无扰动。
+- **数据**：`lindwurm`（390 秒，轴的实际长度；本节旧稿写 378 秒）+ `free`（150 秒），无扰动。
 - **预算**：每个决策点约 20 次续跑，平均续跑约 190 模拟秒；单核约 2–3 小时，20 核约 10 分钟；强化子样约 +5 分钟。
 - **判据**：两场合计 ≥ +0.3 %（按 120 秒折算后求和），且 `dotUptime ≥ 95 %`、`ControlViolations = 0`。
 - **否决**：标准与强化都 < 0.3 % ⇒ **D3–D5 停止**，D 只保留 D1/D2 数据与诊断；强化 ≥ 0.3 % 而标准 < 0.3 % ⇒ 跳到 D6 先修结构 / 续跑，再回来重跑 D0，不进入 V 拟合。整条效用化路线不在这一步判死；A–C 的产出不受影响。
@@ -396,7 +399,7 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## D2 分层一致率与后悔分桶
 
-> 状态（2026-10-26）：**已执行；一致率没有同类基线，后悔分桶给出三个技能**——`eval decisions --regret=8`。一致率（只看世界接受过的决策点，10 576 条）= **42.06 %**（lindwurm 43.35 / m1s 43.84 / m2s 39.16）。**无基线可比**：旧 `intent-match` 是**意图**层面（四类）且在独立的策略轨迹上算（lindwurm 窗内 LCS 0.7068），与本口径不同源，既不换算也不并用；这里只报绝对值。分层：窗内 38.5 %（n=2 073）/ 窗外 42.9 %（n=8 503）；单目标 42.1 %（n=10 576，三根轴都是单目标，双目标 n=0）；停手窗前 46.6 %（n=247）/ 后 35.2 %（n=256）/ 无关 42.1 %（n=10 073）；**死亡后与复活后 n=0**（三份参考集 60 份 parse 零死亡，序列也只带死亡时刻、不带复活时刻——数据没有，不是分析跳过）。后悔（每条 parse 等距 8 个 = 480 个决策、960 次续跑，`Q = ExpectedDamage + PartyBuffDamage`，可评 480/480、`notEvaluable=0`）：**最该修的三个技能**是 caustic-bite（我们多打的那一侧 Σregret **+7 414**，n=80，59 条为正，均值 +92.7）、apex-arrow（**+3 716**，n=25，均值 +148.7）、blast-arrow（**+1 925**，n=2——单条 1 925，n 太小只作提示）。整体 Σregret = **−17 575**（480 条均值 −36.6），即抽样到的这些不一致点上我们的选择平均**不差**；分桶的价值在「哪几个技能系统性偏贵」，不在总和符号。
+> 状态（2026-10-26）：**已执行；一致率没有同类基线，后悔分桶给出三个技能**——`eval decisions --regret=8`。一致率（只看世界接受过的决策点，10 576 条）= **42.06 %**（lindwurm 43.35 / m1s 43.84 / m2s 39.16）。**无基线可比**：旧 `intent-match` 是**意图**层面（四类）且在独立的策略轨迹上算（lindwurm 窗内 LCS 0.7068），与本口径不同源，既不换算也不并用；这里只报绝对值。分层：窗内 38.5 %（n=2 073）/ 窗外 42.9 %（n=8 503）；单目标 42.1 %（n=10 576，三根轴都是单目标，双目标 n=0）；停手窗前 46.6 %（n=247）/ 后 35.2 %（n=256）/ 无关 42.1 %（n=10 073）；**死亡后 n=0；复活后不可导出**（三份参考集 60 份 parse 零死亡，序列也只带死亡时刻、不带复活时刻——数据没有，不是分析跳过）。后悔（每条 parse 等距 8 个 = 480 个决策、960 次续跑，`Q = ExpectedDamage + PartyBuffDamage`，可评 480/480、`notEvaluable=0`）：**最该修的三个技能**是 caustic-bite（我们多打的那一侧 Σregret **+7 414**，n=80，59 条为正，均值 +92.7）、apex-arrow（**+3 716**，n=25，均值 +148.7）、blast-arrow（**+1 925**，n=2——单条 1 925，n 太小只作提示）。整体 Σregret = **−17 575**（480 条均值 −36.6），即抽样到的这些不一致点上我们的选择平均**不差**；分桶的价值在「哪几个技能系统性偏贵」，不在总和符号。
 > 只评 `humanApplied && humanInCands && lagMs ≤ 500` 的决策：另有 1 144 条因 `humanApplied=false`、185 条因滞后未进候选（逐副本计数在 `summary.regret.excluded`），不补 0。一致率**仍然不当**目标函数。
 
 - **产物**：窗内 / 窗外、单 / 双目标、停手前后、复活后的分层一致率；「我们的选择比人类选择少多少期望伤害」分桶。
@@ -412,6 +415,8 @@ A1─A2─A3─A4─A5─A6─A7
 > 便于复现与 D4/D5 复用 `∂V/∂x`。主因：DoT 剩余与既有 `TerminalStock` 重复计数、窗口价用的是世界里
 > 的支援窗而叶子读的是策略能看到的爆发窗。读数与判定见 [readings.md](../ai-acr/readings.md) 的「D3」，
 > 负结果见 [negative-results.md](../ai-acr/negative-results.md) §15。
+> **对中止条款的偏离**：本节写的是「整层删除」，实际保留为 opt-in 诊断（默认路径与删除等价，
+> 但代码没有删）——理由是复现证据与 D4/D5 复用 `∂V/∂x`；这是一条有意的偏离，不是遗漏。
 
 | 项 | 内容 |
 |---|---|
@@ -445,6 +450,26 @@ A1─A2─A3─A4─A5─A6─A7
 > [negative-results.md](../ai-acr/negative-results.md)。
 
 ## D4 续期价值 `V`（这就是「用 RL 训练效用值」那一步）
+
+> 状态（2026-10-26）：**已实现，缩减轮（29.1 min / 20 核）未过判据①，价值层保持 opt-in、默认路径未改**。
+> `eval utility`（`tools/AEAssist4.BardAI.Trainer/Utility/`，schema `brd-utility-v1`，口径见
+> [brd-utility-v1.md](../contracts/brd-utility-v1.md)）跑通了完整一轮：训练族 11 场、**500 个决策状态 /
+> 3 222 条转移 / 3 131 场 MC 续跑**；V_0 = 采样状态上的 `max_a Q^π(s,a)`（ceiling 式续跑，R² **0.972**）；
+> 拟合值迭代 10 轮上限，留出 Bellman 残差在第 4 轮最低（170 437，伤害²）、第 5 轮反升即停。
+> **诱导策略**（叶子 = `Damage + V(s)`）在 `free` + `lindwurm`：**−5.258 % / −9.324 %**；combined
+> （120 秒折算，权重 2.0 / 1.5）**32 992.4 → 30 712.0（−6.912 %）**；配对 seed（`0:8`）ci95
+> **[−1 115.6, −786.4]**（n = 8、n_eff = 8）；两场 `dotUptime` **55.8 % / 34.3 %**；`ControlViolations = 0`。
+> **三条判据全不成立，而且方向是掉分，不是噪声。**
+> **失败机制（可复核）**：线性 V 的水平被时间特征吃掉（V_0 R² 0.972，`elapsedOf600s` +153 996、
+> `fightRemainingOf600s` +126 534），**分区岭回归之后 DoT 剩余系数仍为负**（`causticRemainingOf45s`
+> −2 170、`stormRemainingOf45s` −729）——叶子因此惩罚补 DoT，`dotUptime` 崩到 34 %。问题在目标形式
+> （拟合 V 的水平、资源项与时间强共线），不在样本量：满轮外推（全部 1 492 个决策点 ≈ 9 343 场 MC、
+> 按实测 1.88 场/s 约 1.4 h，不是实测）仍是同一方法的更多样本。
+> **中止**：按本节判据不接默认路径；`--utility` 保持 opt-in，默认 `eval --suite=selection` 逐位不变
+> （回归读数仍是 29 058.59）。**没有跑第二轮**：缩减轮已经明确掉分，且价值层从未进默认路径，
+> 「两轮」预算没有花；下一轮应换目标形式（学 `A = Q − V` / 同一时刻对照），那是新的方法轮。
+> 读数与负结果由 owner 记入 [readings.md](../ai-acr/readings.md) 与
+> [negative-results.md](../ai-acr/negative-results.md)。
 
 | 项 | 内容 |
 |---|---|
@@ -511,7 +536,8 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## E1 版本升级演练
 
-> 状态（2026-10-26）：**已演练一次（4.4 min，隔离 worktree）**。脚本 `tools/version-drill.ps1`；
+> 状态（2026-10-26）：**已执行一次（4.4 min，隔离 worktree）：不是「跑通」——步骤 9–10 阻塞、
+> 步骤 7 是 no-op（reference-side unchanged），演练报告的原话「完成」只指流程跑完**。脚本 `tools/version-drill.ps1`；
 > 合成补丁 = heavy-shot 威力 160→170 + `gauge.dotDurationMs` 45000→42000；`factsHash` 9e2ae5d2…→00aa3977…、
 > `tableHash` 123d0cab…→8767233b…。Codegen 先红后绿；**cast 逐位不动、DoT 窗口 68.0/85.1/74.6 % →
 > 22.0/41.5/70.7 %（门红，预期）**；门槛 reference-side unchanged；价格 5/5 拟合。worktree 已删、
@@ -634,7 +660,7 @@ A1─A2─A3─A4─A5─A6─A7
 | 价格拟合一轮 | ≤ 30 分钟 |
 | 续期价值一轮 | ≤ 4 小时 |
 | 结构搜索一轮 | ≤ 2 小时 |
-| 全量测试 | 1310 条 / 2 条既有红（`DetachedSettlementClock` / `PriorityRequest`）/ 1 条未跑，不作为门 |
+| 全量测试 | 1460 条 / 2 条既有红（`DetachedSettlementClock` / `PriorityRequest`）/ 1 条未跑（2026-10-26，D4 后），不作为门 |
 | 整体节奏 | A 两周、B 两到三周（含 Fidelity / 探针）、C 两周、D 三到四周（其中 D0 一周内出结论）、E 一周 |
 
 # 中止与回滚

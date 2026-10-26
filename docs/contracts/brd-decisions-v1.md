@@ -92,7 +92,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval decisions `
 - 一个帧（100 ms）以内是正常：日志那一发在下一个 100 ms 帧上被重放。
 - 更大意味着世界的固定复唱**装不下**这段日志的节奏（军神 / 诗心把 GCD 压短的段落），重放队列因此积压。此时记录的状态是**出帧那一帧**的状态，可能已经包含人类"之后"的 oGCD 效果。
 
-**状态敏感**的用途（拟合价值、行为克隆）请按 `lagMs` 过滤；`summary.json` 逐 parse 给出 `p50 / p90 / max` 与 `> 100 ms` / `> 500 ms` 的计数，不许把滞后当成 0。
+**状态敏感**的用途（拟合价值、行为克隆）请按 `lagMs` 过滤；`summary.json` 逐 parse 给出 `p50 / p90 / max` 与 `> 100 ms` / `> 500 ms` 的计数，不许把滞后当成 0。`fights[].lagMs` 的 `p50MedianOfParses` / `p90WorstParse` 是**逐 parse 值的汇总**（中位 p50、最差 parse 的 p90），**不是**全体决策点的 pooled 分位；pooled 值请从 JSONL 的 `lagMs` 直接算（2026-10-26 三场 pooled p50 67 ms / p90 153 ms / p99 2.4 s / max 5.4 s）。
 
 ## `summary.json`
 
@@ -103,7 +103,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval decisions `
 | `summary` | 全仓合计：`parses` / `decisions` / `appliedDecisions` / `unappliedDecisions` / `executableGcdCasts` / `logGcdCasts` / `worldAcceptedGcds` / `exceptions{}` / `partitionOk` / `worldAgrees` / `agreement` / `matches` / `lagBeyondOneFrame` / `lagBeyondHalfSecond` |
 | `agreementStrata` | `burst` / `targets` / `stopWindow` / `death` / `declaredBurstWindow`，每个维度 `{definition, buckets[{bucket,n,matches,agreement,measured}]}` |
 | `regret` | 见下 |
-| `fights[]` | 逐副本：同样计数 + `exceptions{<class>: {n, samples[]}}` + `lagMs{}` + `verification{rerun, byteIdentical, sampleFrames, sampleIdentical}` |
+| `fights[]` | 逐副本：同样计数 + `exceptions{<class>: {n, samples[]}}` + `lagMs{p50MedianOfParses,p90WorstParse,max,beyondOneFrame,beyondHalfSecond}` + `verification{rerun, byteIdentical, sampleFrames, sampleIdentical}` |
 | `parses[]` | 逐 parse：`rank` / `report` / `fightId` / `player` / `durationMs` / `gcdDurationMs` / `decisions` / `appliedDecisions` / `matches` / `agreement` / `humanInCandidates` / `executableGcdCasts` / `unexecutableGcdCasts` / `unsubmittedGcdCasts` / `worldAcceptedGcds` / `worldGcdSubmissions` / `partitionOk` / `worldAgrees` / `lagMs{p50,p90,max,beyondOneFrame,beyondHalfSecond}` / `exceptions{}` |
 | `integrityOk` / `verifyOk` | 两条门的结果（`verifyOk` 在没开 `--verify` 时是 `null`） |
 

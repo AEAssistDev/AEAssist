@@ -540,19 +540,24 @@ try {
 # ---------------------------------------------------------------------------
 # S6：fit value / gate 缺口（静态证据 + 实际命令）
 # ---------------------------------------------------------------------------
-$gapStep = New-DrillStep "S6" "fit value / gate 缺口" "fit value；检查 Program.cs 的 dispatch"
+$gapStep = New-DrillStep "S6" "fit value / gate 缺口" "eval utility（步骤 9）+ gate（步骤 10）"
 $gapWatch = [Diagnostics.Stopwatch]::StartNew()
 try {
-    $fitRun = Invoke-Dotnet -Arguments @($trainerDll, "fit", "value", "--generated-on=$GeneratedOn") -Directory $worktreePath -LogName "fit-value"
+    # 步骤 9 在 D4 之后有了实现（`eval utility`），这里用最小缩减轮确认它能跑；步骤 10（gate）仍缺。
+    $fitRun = Invoke-Dotnet -Arguments @($trainerDll, "eval", "utility", "--generated-on=$GeneratedOn",
+        "--utility-max-states=24", "--utility-stride=8", "--utility-mc-states=24", "--utility-iterations=2",
+        "--utility-ruler=off", "--workers=4") -Directory $worktreePath -LogName "fit-value"
+    $gateRun = Invoke-Dotnet -Arguments @($trainerDll, "gate", "--generated-on=$GeneratedOn") -Directory $worktreePath -LogName "gate"
     $programText = [IO.File]::ReadAllText((Join-Path $worktreePath "tools/AEAssist4.BardAI.Trainer/Program.cs"))
-    $hasFitDispatch = ($programText -match 'Equals\("fit"') -or ($programText -match 'Equals\("value"')
-    $hasGateDispatch = ($programText -match 'Equals\("gate"')
+    $hasFitDispatch = $programText -match '"fit"\s*=>' -or $programText -match 'Equals\("fit"'
+    $hasUtilityDispatch = $programText -match '"utility"\s*=>' -or $programText -match 'Equals\("utility"'
+    $hasGateDispatch = $programText -match 'Equals\("gate"'
     $gapWatch.Stop()
     Set-StepResult $gapStep "gap" $gapWatch.Elapsed.TotalSeconds @(
-        "fit value：exit=$($fitRun.ExitCode)；输出是 help（没有 fit 子命令）——未知命令打印 help 却返回 0，拼错命令看起来成功",
-        "Program.cs 有 fit/value dispatch：$hasFitDispatch；有 gate dispatch：$hasGateDispatch",
-        "fit-terminal-value 已在 S3b 删除；``eval fit`` 会静默退化成普通 eval（未知第二参数不被拒绝）",
-        "缺：rollout 采样 → V 特征/目标 → 拟合 → 留出/门（计划步骤 9）与 gate 汇总（步骤 10）"
+        "eval utility（步骤 9）：exit=$($fitRun.ExitCode)；D4 已实现（opt-in，缩短轮），不是「fit value 不存在」",
+        "gate（步骤 10）：exit=$($gateRun.ExitCode)；未实现——未知命令现在退出 2，不再打印 help 返回 0",
+        "Program.cs 有 fit tombstone：$hasFitDispatch；有 eval utility dispatch：$hasUtilityDispatch；有 gate dispatch：$hasGateDispatch",
+        "缺：把默认门槛 / 影子价格 / 续期价值 / 结构参数汇总成一个 `gate`（步骤 10）"
     )
 } catch {
     $gapWatch.Stop()

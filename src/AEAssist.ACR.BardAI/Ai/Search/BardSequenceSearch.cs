@@ -126,6 +126,21 @@ public sealed class BardSequenceSearch
     /// </summary>
     public BardPrices? Prices { get; set; }
 
+    /// <summary>
+    /// D4 的续期价值（`brd-utility-v1`，opt-in）。**null = 没有这一层**（默认）：叶子仍是
+    /// `Damage + TerminalStock`（再叠 D3 的价格项），与引入价值层之前逐位相同。非 null 时叶分换成
+    /// `Damage + V(s)`：`V` 是"从这个状态起到战斗结束的期望伤害"，已含 DoT 剩余，所以**不再加**
+    /// `TerminalStock`（两项并加会重复计数）。值由 `BardPolicyOptions.Utility` 经
+    /// `BardDecisionLoop` 一次性装配；搜索本身不改它。
+    /// </summary>
+    public BardUtility? Utility { get; set; }
+
+    /// <summary>本次搜索的决策帧（`Decide` 开头落地；价值层的特征要读它）。</summary>
+    private BardState _frame;
+
+    /// <summary>本次搜索的**绝对战斗结束时刻**（`Decide` 开头落地；≤ 0 = 不知道）。</summary>
+    private long _utilityFightEndElapsedMs;
+
     /// <summary>最近一次搜索的最优 GCD 序列（只读诊断；长度 = 深度，未决定的位置是 default）。</summary>
     public BardAction[] LastSequence { get; private set; } = [];
 
@@ -158,6 +173,13 @@ public sealed class BardSequenceSearch
         var ironJawsSafetyMs = settings.IronJawsSafetyMs;
         // 这一帧的收益参数：私有 helper（`Expand` / `CollectDamageOgcdShortlist`）与静态判据都读它。
         _tuning = tuning;
+        // D4：价值层要的特征读决策帧；战斗结束时刻只在这里算一次（子节点靠 `roll.NowMs` 扣）。
+        // `FightRemainingSec` 未知（null）时留 0 = "不知道"，特征层按 `NominalHorizonMs` 假装一个终点。
+        _frame = frame;
+        _utilityFightEndElapsedMs = fightRemainingSec is { } remainingSec
+                                    && double.IsFinite(remainingSec) && remainingSec > 0d
+            ? frame.ElapsedMs + (long)Math.Round(remainingSec * 1_000d)
+            : 0L;
         depth = Math.Clamp(depth, 1, MaxDepth);
         beamWidth = Math.Clamp(beamWidth, 1, MaxBeamWidth);
         EnsureBuffers(depth, beamWidth);
@@ -570,10 +592,13 @@ public sealed class BardSequenceSearch
     public static double LeafScore(in BardRollout roll, long horizonEndMs) =>
         BardSequenceValuation.LeafScore(in roll, horizonEndMs);
 
-    // 实例版本：读 `Decide` 开头落地的终点（`Expand` / 根节点用）。
-    // D3：`Prices` 非 null 时追加价格项；null 时这一行与没有价格层时逐位相同（一次空判都不多）。
+    // D4：`Utility` 非 null 时叶分 = 已兑现伤害 + V(s)（价值层替换终端存量，不再叠加 DoT 剩余）。
+    // D3：`Prices` 非 null 时追加价格项；两个都为 null 时这一行与没有这两层时逐位相同。
+    // 两层互斥由训练器 CLI 保证（同给 → 退出码 2），这里只按"价值层优先"写。
     private double LeafScore(in BardRollout roll, int usedGcdSlots)
     {
+        if (Utility is { } utility)
+            return roll.Damage + utility.Value(in roll, in _frame, _utilityFightEndElapsedMs);
         var score = BardSequenceValuation.LeafScore(in roll, _horizonEndMs);
         return Prices is { } prices ? score + prices.LeafAdjustment(in roll, usedGcdSlots) : score;
     }

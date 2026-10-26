@@ -6,7 +6,7 @@
 
 ## 目录
 
-- `Commands/` — 按命令域拆的 static 类 + `CliOptions`：每个命令一个类（`EvalCommand` / `BenchmarkCommand` / `EpisodeCommands` / `TrainCommand` / `KpiCommand` / `ReferenceKpiCommand` / `ThresholdsCommand` / `CeilingCommand` / `PriceCommand` / `DecisionsCommand`），共享的 episode 评估与权重装载各归一处（`EpisodeEvaluation` / `GenomeLoader` / `Stats`），路径规则共用 `RepositoryPath`，A7 的阈值读取 / `config/` 发现在 `KpiGateThresholdsFile`；`Program` 只留 `Main`/分发/`Help`。
+- `Commands/` — 按命令域拆的 static 类 + `CliOptions`：每个命令一个类（`EvalCommand` / `BenchmarkCommand` / `EpisodeCommands` / `TrainCommand` / `KpiCommand` / `ReferenceKpiCommand` / `ThresholdsCommand` / `CeilingCommand` / `PriceCommand` / `UtilityCommand` / `DecisionsCommand`），共享的 episode 评估与权重装载各归一处（`EpisodeEvaluation` / `GenomeLoader` / `Stats`），路径规则共用 `RepositoryPath`，A7 的阈值读取 / `config/` 发现在 `KpiGateThresholdsFile`；`Program` 只留 `Main`/分发/`Help`。
 - `Benchmark/` — FFLogs 重放（`FflogsReplay`）、`PricingRatios`、`RecordedCastsBasePotency`、`ProcScript*`、`SequenceRotationHost`；只做重放，不进 fitness。旧的 `intent-match` / `window-order` / `dot-timing` / `buff-coverage` 实验类已在 X2 删除。
 - `Ceiling/` — D0 一步改进：`CeilingSequential`（顺序贪心 D0 / 子样 16 槽 D0b）、`CeilingHarness`（基线与上界臂、空值自检、并行）、`CeilingArithmetic`（子样 / 120 秒折算 / 门）、`CeilingReport`（`brd-ceiling-v1`）；`eval ceiling` 消费，只读、不改策略与世界。
 - `Interventions/` — 只留候选观测面快照（`GcdCandidateSnapshot`）与 D0 的强制决策接缝（`ForcedDecisionPlan`，默认不构造）。W1/E2 的窗内序号强制与时段禁用钩子已在 X2 删除。
@@ -23,6 +23,7 @@
 - `Facts/` — B6 事件级保真度：`FidelityCommand`（`fidelity` 子命令）+ `FidelityFightRunner` / `FidelityMeasurement` / `FidelityLogData` / `FidelityLogEvents` / `FidelityThresholds` / `DirectWorldReplay` / `FidelityRotationHost` / `ProcScriptDeriver`；只读参考侧日志、直接驱动世界，写 `artifacts/reports/fidelity/`。阈值是实测棘轮，口径见 `docs/contracts/brd-fidelity-v1.md`。
 - `Decisions/` — D1 决策点数据集 + D2 分层一致率/后悔：`DecisionReplayHost`（B6 重放 + 影子策略观察 + D2 的切换点续跑）、`DecisionDatasetRunner`（逐 parse 重放与对账）、`DecisionJson`（`brd-decisions-v1` 的 JSONL / summary）、`DecisionStrata`（窗内/窗外、单/双目标、停手前后、死亡/复活之后）、`DecisionRegret`（Q(human) vs Q(ours) 与分桶）；`eval decisions` 消费，只读，口径见 `docs/contracts/brd-decisions-v1.md`。
 - `Prices/` — D3 影子价格：`PriceEpisodePlan`（配对扰动 / 状态观测接缝；只走 `SetGauge` / `SetStatuses` / `DeclareParty` / `PutOnRecast` 四个现有世界接缝）、`PriceSampler` + `PriceFit`（决策帧采样、±1 单位续跑、配对 `ΔV`/`Δx` 与 NNLS 拟合）、`Nnls`（Lawson–Hanson 主动集，5 列、无外部求解器）、`PriceDocument`（`brd-prices-v1` 规范 JSON / `pricesHash` / 装载校验 / `Prices.g.cs` 确定性写出）；`eval prices` 消费，价格层只经 `--prices` opt-in。
+- `Utility/` — D4 续期价值：`UtilitySampler`（沿生产决策帧采样、MC 续跑给 V_0、包前向模型给转移）、`UtilityFit`（分区岭回归 + 拟合值迭代 `V_{k+1} = max_a [r + V_k(s')]`、留出残差）、`UtilityGateArithmetic`（判据①②③的算术：D0 的 80 % / 配对下界 / dotUptime）、`UtilityRound`（编排 + `fit.json`/`fit.md` + 诱导策略端到端）、`UtilityDocument`（`brd-utility-v1` 规范 JSON / `utilityHash` / 装载校验 / `Utility.g.cs` 确定性写出）；`eval utility` 消费，价值层只经 `--utility` opt-in，口径见 `docs/contracts/brd-utility-v1.md`。
 
 ## 直属类型
 
@@ -39,7 +40,7 @@
 7. plan 不走策略候选集；请求前先问 `BardAiRotationEntry.OpenerAllowedBy`。
 8. 时间轴交给两处（世界 `SetSchedule` 与策略 `ToTimeline`）；`--no-timeline` 只拿掉策略输入。
 9. 不在此引用 Simulator 工程；训练器不改包行为，只换基因组/开关。
-10. **评估路径永不扰动**：`--perturb=<seed>` 只 `train` 收；`eval` / `eval kpi` / `run` / `trace` / `baseline` 传它一律退出码 2（不是静默忽略）。`EpisodeOptions.PerturbSeed` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 一行扰动代码都不走；`eval --suite=selection` 的 aggregate 29 058.59 是这条的回归读数。D3 的 `--prices` 与它是两条独立的 opt-in 开关：`EpisodeOptions.Prices` / `PricePlan` 默认都 `null`，为 null 时叶子和 `WorldFramePump` 的 after-advance 钩子都不存在，读数逐位不变。
+10. **评估路径永不扰动**：`--perturb=<seed>` 只 `train` 收；`eval` / `eval kpi` / `run` / `trace` / `baseline` 传它一律退出码 2（不是静默忽略）。`EpisodeOptions.PerturbSeed` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 一行扰动代码都不走；`eval --suite=selection` 的 aggregate 29 058.59 是这条的回归读数。D3 的 `--prices` 与 D4 的 `--utility` 是两条独立的 opt-in 开关：`EpisodeOptions.Prices` / `Utility` 默认都 `null`，为 null 时叶子和 `WorldFramePump` 的 after-advance 钩子都不存在，读数逐位不变；两层互斥（CLI 同给 → 退出码 2）。
 
 ## 命令与开关
 
@@ -69,7 +70,9 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 - `eval ceiling --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--decisions=N] [--subsample=0.25] [--workers=N] [--out=artifacts/reports/ceiling] [--weights=path]`：D0 一步改进（`brd-ceiling-v1`）。**真 D0 = 顺序贪心策略**：沿当前轨迹的每个决策点，用生产策略续跑评估每个候选（`Q(s,a)` = 收场 `ExpectedDamage + PartyBuffDamage`），应用 argmax，推进到下一帧再评估；增益 = 整条贪心 episode 对基线。`D0b` 同一算法、每 `stride` 帧用 16 槽续跑评估，`D0b − D0` 比两条整条 episode。报告另留 `D0SumOfAdvantages`（每帧独立对同一基线比再求和）——那些差不可相加，只作上界、不进 gate。候选 = 策略自己的 ready GCD 候选面（`GcdCandidateSnapshot`，上限 20，顺序确定）；oGCD 留在生产策略的续跑里（包不暴露逐帧 oGCD 选项表，且本轮不改包）。combined 用 `EpisodeSuite.Aggregate` 的 120 秒折算公式与 Selection 权重（free 2.0 / lindwurm 1.5）。gate 只报告、不决定退出码：sequential combined D0 ≥ +0.3 % 且顺序 episode 的 dotUptime ≥ 95 % 且 ControlViolations = 0。`--out` 是目录（写 `ceiling.json` + `ceiling.md`）。
 - `eval prices --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--price-stride=4] [--price-max-states=48] [--holdout-every=5] [--workers=N] [--out=artifacts/prices] [--weights=path]`：D3 影子价格拟合（`brd-prices-v1`，口径见 `docs/contracts/brd-prices-v1.md`）。沿生产轨迹的决策帧采样，每个状态只把**一个**特征扰动 ±1 单位（灵魂之声 ±1 点 / 诗心 ±1 层 / DoT 剩余 ±3 000 ms / 队友支援窗 ±3 000 ms / GCD 机会成本 = 生产续跑 vs 这一拍不交 GCD），两侧各跑一场**完整**续跑（复用 `CeilingHarness` 的 `BardPolicy` + `PolicyRotationHost` + `BardEpisodeRunner`，不另写世界驱动），`y = Q(+) − Q(−)`、`A = 观测到的 Δx`；NNLS（`β ≥ 0`）求解。产物 `prices.json` + `fit.json`/`fit.md`（逐系数估计/SE/95 % CI/训练-留出 rmse）+ `Prices.g.cs`；任何系数未拟合 → `prices.json` 保留 null、不写 `Prices.g.cs`、退出码 1。`--price-stride` / `--price-max-states` 只缩样、不改算术；`--generated-on` 必填，`prices.json` 同输入两跑逐字节相同。
 - `--prices=<path>`（只 `eval` / `run` / `trace` / `baseline` 收）：装载一份 `brd-prices-v1`（schema/version/factsHash/pricesHash/非负全部校验），把五个系数接进搜索叶子（`Exact + Σ price·x − gcdOpportunity × 已用 GCD 槽`）。**默认关**：不给时 `BardPolicyOptions.Prices` 为 null，叶子与没有价格层逐位相同（`eval --suite=selection` 的回归读数不变）。价格层只做排序项，不进 KPI/目标。
-- `eval ceiling` 不消费 `--prices`（D0 测的是无价格叶子），传它退出码 2。
+- `eval utility --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--utility-max-states=N] [--utility-stride=N] [--utility-mc-states=N] [--utility-iterations=N] [--utility-lambda=L] [--utility-holdout-every=N] [--utility-ruler=off|from:to] [--workers=N] [--out=artifacts/utility] [--weights=path]`：D4 续期价值拟合（`brd-utility-v1`，口径见 [brd-utility-v1.md](../../docs/contracts/brd-utility-v1.md)）。训练族 11 场的决策帧采样，候选面是 `CopyGcdCandidates`（**三道候选资格门关掉**），包前向模型给一格转移；V_0 = 采样状态上的 `max_a Q^π(s,a)`（ceiling 续跑；没抽到的退回 8 槽分）；然后拟合值迭代最多 N 轮（留出残差首降即停）。产物 `utility.json` + `Utility.g.cs` + `fit.json`/`fit.md`；默认是**缩减轮**（max-states 240 / stride 4 / mc-states 240 / ruler 0:8），满轮设 max-states 0 / stride 1 / mc-states ~400 / ruler 0:40。判据①D0 的 80 %（+0.4968 %）、②配对 seed 95 % 下界 > 0、③dotUptime ≥ 95 %；只报告、不决定退出码。**2026-10-26 缩减轮未过①，价值层保持 opt-in。**
+- `--utility=<path>`（只 `eval` / `run` / `trace` / `baseline` 收）：装载一份 `brd-utility-v1`（schema/version/featureCount/features 顺序/factsHash/utilityHash/系数有限全部校验），把 V 接进搜索叶子：`Damage + V(s)`（**替换** `TerminalStock`）。**默认关**：不给时 `BardPolicyOptions.Utility` 为 null，叶子与没有价值层逐位相同。与 `--prices` 互斥（同给退出码 2）。`eval utility` 生产文件、自己不收它；`eval ceiling` / `eval prices` 明确拒绝。
+- `eval ceiling` 不消费 `--prices` / `--utility`（D0 测的是无价格、无价值叶子），传它退出码 2。
 
 
 ## 评估口径

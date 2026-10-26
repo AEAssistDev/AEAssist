@@ -19,4 +19,23 @@ namespace AEAssist4.BardAI.Trainer;
 public readonly record struct GcdCandidateSnapshot(
     long AtMs,
     BardAction Chosen,
-    IReadOnlyList<BardCandidateScore> Candidates);
+    IReadOnlyList<BardCandidateScore> Candidates)
+{
+    /// <summary>
+    /// 这一帧策略看到的状态（D4 采样用；默认 `default`）。**只读**：由 `PolicyRotationHost` 从策略
+    /// 拷一份纯值，不改决策。没有装 D4 采样时它不会被读。
+    /// </summary>
+    public BardState State { get; init; }
+
+    /// <summary>
+    /// 这一帧的根 rollout（D4 特征/转移用；默认零值 = 没有）。数组引用归观测层，消费方只许读；
+    /// 拟合器只读它、并在推进前自己 `Clone`。
+    /// </summary>
+    public BardRollout Root { get; init; }
+
+    /// <summary>
+    /// 这一帧搜索自己给的最优序列分（`BardSequenceDecision.Score` = 8 槽累计伤害 + 终端存量）。
+    /// 它是 D4 的 **V_0 目标**（"现行搜索的价值"），不是原始 `LeafScore`。
+    /// </summary>
+    public double SearchScore { get; init; }
+}

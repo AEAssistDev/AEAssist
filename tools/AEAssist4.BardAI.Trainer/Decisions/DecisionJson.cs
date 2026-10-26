@@ -529,8 +529,10 @@ internal static class DecisionJson
             ["matches"] = fight.Matches,
             ["lagMs"] = new JsonObject
             {
-                ["p50"] = Median(fight.Parses.Select(static parse => parse.LagP50Ms)),
-                ["p90"] = fight.Parses.Count == 0 ? 0 : fight.Parses.Max(static parse => parse.LagP90Ms),
+                // 这两个是**逐 parse 值的汇总**，不是全体决策点的 pooled 分位：p50 取各 parse p50 的中位数，
+                // p90 取最差 parse 的 p90。要判断 state-sensitive 用法请读每行 `lagMs`（pooled 值见报告说明）。
+                ["p50MedianOfParses"] = Median(fight.Parses.Select(static parse => parse.LagP50Ms)),
+                ["p90WorstParse"] = fight.Parses.Count == 0 ? 0 : fight.Parses.Max(static parse => parse.LagP90Ms),
                 ["max"] = fight.Parses.Count == 0 ? 0 : fight.Parses.Max(static parse => parse.LagMaxMs),
                 ["beyondOneFrame"] = fight.Parses.Sum(static parse => parse.LagBeyondFrame),
                 ["beyondHalfSecond"] = fight.Parses.Sum(static parse => parse.LagBeyondHalfSecond),

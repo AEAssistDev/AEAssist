@@ -74,6 +74,13 @@ public readonly record struct EpisodeOptions(
     /// after-advance 钩子，世界推进与没有这个字段时逐位相同。
     /// </summary>
     internal PriceEpisodePlan? PricePlan { get; init; }
+
+    /// <summary>
+    /// D4 的续期价值（`--utility=<path>`，opt-in，默认 null）。null = 策略叶子不加价值项，
+    /// 评估路径与没有这个字段时**逐位相同**；非 null 时经 `EpisodePolicyOptions` 落到
+    /// `BardPolicyOptions.Utility`。与 <see cref="Prices"/> 互斥（CLI 拒绝同给）。
+    /// </summary>
+    internal BardUtility? Utility { get; init; }
 }
 
 /// <summary>

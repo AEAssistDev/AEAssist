@@ -20,7 +20,7 @@
 | `test/AEAssist4.Analyzers.Tests` | 分析器/生成器的 behavioral 测试：内存里搭编译，9 条诊断各有“会报 + 不报”，3 个生成器各有断言。 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 发布门禁的每帧分配基准。 |
 | `tools/AEAssist4.BardAI.Trainer` | 离线训练与评估，复用 `CombatScheduler` + `CombatFramePublisher` + `SimulatedCombatWorld`；不引用 Simulator。 |
-| `tools/AEAssist4.BardAI.Data` | 数据管道：`axes`（C1/C2 逐秒共识轴 + 1 秒边界比对）与 `buffs`（C3 队友 buff 起始分布）已实装；`ingest` / `facts` / `reference` 仍是桩。只 BCL，不引用世界。 |
+| `tools/AEAssist4.BardAI.Data` | 数据管道：`axes`（C1/C2 逐秒共识轴 + 1 秒边界比对）、`buffs`（C3 队友 buff 起始分布）、`facts`（Dot 全局时钟复核）已实装；`ingest` / `reference` 仍是桩。只 BCL，不引用世界。 |
 | `test/AEAssist4.BardAI.Fidelity` | 事件级保真度（B6）与数据管道门禁：`fidelity` 报告契约、`data axes` / `data buffs` 的合成夹具与逐字节确定性、Data 引用边界 + Codegen 空输入 smoke。 |
 
 ## 构建

@@ -222,7 +222,14 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
             return byScore != 0 ? byScore : ((int)left.Action).CompareTo((int)right.Action);
         });
 
-        _onGcdCandidates!(new GcdCandidateSnapshot(atMs, chosen, candidates));
+        _onGcdCandidates!(new GcdCandidateSnapshot(atMs, chosen, candidates)
+        {
+            // D4：只拷纯值（帧在回调返回后即失效）。`CurrentRoot` 是同一帧的根 rollout 的另一份构造，
+            // 数组不会被搜索改（搜索推进前 `Clone`），采样器只读。
+            State = _policy.CurrentState,
+            Root = _policy.CurrentRoot,
+            SearchScore = _policy.SequenceDecision.Score,
+        });
     }
 
     /// <inheritdoc />

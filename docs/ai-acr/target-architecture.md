@@ -131,9 +131,11 @@ gate          --baseline=… --candidate=…      # 汇总门
 ```
 
 **已实现的（截至 2026-10-26）**：`data axes`（`--set`/`--fight`/`--confidence`/`--generated-on`）、
-`data buffs`（`--set`）、`fidelity`（`--all`/`--report-only`）、`eval kpi --thresholds`、`eval kpi-reference`、
-`eval kpi-thresholds`、`eval ceiling`、`eval --suite=reference`。上面代码块里的其余命令仍是**目标态**：
-`calibrate` 由 `eval kpi-thresholds` 承担一部分，`fit prices` / `fit value` / `eval decisions` / `gate` 尚未实现。
+`data buffs`（`--set`）、`data facts`（DoT 全局时钟复核）、`fidelity`（`--all`/`--report-only`）、
+`eval kpi --thresholds`、`eval kpi-reference`、`eval kpi-thresholds`、`eval ceiling`、`eval decisions`、
+`eval prices`（D3，opt-in）、`eval --suite=reference`。上面代码块里的其余命令仍是**目标态**：
+`calibrate` 由 `eval kpi-thresholds` 承担一部分；`fit prices` 对应已实装的 `eval prices`；
+`fit value` / `gate` 尚未实现。
 
 旧命令（`eval` / `train` / `trace` / `death-recovery` / `ogcd-loss`）在迁移期保留，语义不变；`train` 的 ES 路径降级为「结构搜索的一次实验」，不再是主训练入口。`intent-match` / `dot-timing` / `window-order` 三个旧实验命令已在 X2 删除（与 `Benchmark/IntentMatch` / `DotTimingExperiment` / `WindowOrderExperiment` / `BuffCoverage` 一起），窗内一致率与顺序读数改由 `eval decisions` / `eval ceiling` / `fidelity` 承担。
 

@@ -47,4 +47,11 @@ public sealed record BardPolicyOptions
     /// 训练器只在 `eval --prices=<path>` 时填它（opt-in，默认关）。
     /// </summary>
     public BardPrices? Prices { get; init; }
+
+    /// <summary>
+    /// D4 的续期价值（`brd-utility-v1`）。null（默认）= 叶子仍是 `Damage + TerminalStock`
+    /// （再叠 D3 的价格项），与没有价值层时**逐位相同**；非 null 时叶子换成 `Damage + V(s)`。
+    /// 训练器只在 `--utility=<path>` 时填它（opt-in，默认关）。与 <see cref="Prices"/> 互斥。
+    /// </summary>
+    public BardUtility? Utility { get; init; }
 }

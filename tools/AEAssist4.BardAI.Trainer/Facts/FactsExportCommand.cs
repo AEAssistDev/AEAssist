@@ -111,8 +111,9 @@ public static class FactsExportCommand
                 ["wanderersMinuet"] = 3,
             },
             0.8);
-        // B5b：gauge 当前没有消费方，且与 BardGaugeModel 私有常量脱钩；不纳入 factsHash。
-        // 契约明确 gauge 不参与本版哈希/校验。
+        // B5b：gauge **有**消费方——世界经 `BardJobFacts.DotDurationMs = GeneratedFacts.DotDurationMs`
+        // 读它（E1 演练：改 gauge 会改 DoT 窗口，但不会改 factsHash）。本版契约仍明确 gauge 不参与哈希/
+        // 校验；这条是已知缺口（哈希覆盖 statuses 却看不见真正改世界的字段），不是「没有消费方」。
         var payload = new FactsPayload(actions, statuses);
         var canonical = JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonOptions) { WriteIndented = false });
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();

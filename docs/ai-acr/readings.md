@@ -643,6 +643,67 @@ r² 0.516，rmse 训练 159.84 / 留出 165.76（mean |y| 184.59）；系数全�
 主因：DoT 剩余与叶子已有的 `TerminalStock` 重复计数；窗口价拟合的是世界支援窗、叶子读的是策略能看到的
 爆发窗；GCD 机会价在等深束槽里不可辨识。详见 [negative-results.md](negative-results.md) §15。
 
+# D1/D2 决策点一致率与后悔（2026-10-26 本机）
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval decisions `
+  --sets=reference,reference-101,reference-102 --generated-on=2026-10-26 --verify --regret=8
+```
+
+60 份 parse 重放：**11 720 个可决策 GCD 帧**（11 728 发可执行 GCD 的 99.9 %），其中 10 576 个人类那一发
+被世界接受（`humanApplied`）；例外 8 个（`untargetable` 2、`unsubmitted` 6），四类其余为 0；
+`partitionOk` / `worldAgrees` 全真；两次重放整份 JSONL 逐字节相同。
+
+| 副本 | 决策点 | 已应用 | 一致率 |
+|---|---|---|---|
+| lindwurm | 3 228 | 2 957 | **43.35 %** |
+| m1s | 4 330 | 3 903 | **43.84 %** |
+| m2s | 4 162 | 3 716 | **39.16 %** |
+| 合计 | 11 720 | 10 576 | **42.06 %** |
+
+分层（已应用决策）：窗内 **38.5 %**（n=2 073）/ 窗外 **42.9 %**（n=8 503）；停手前 **46.6 %**（n=247）/
+停手后 **35.2 %**（n=256）；单目标 42.1 %（双目标与死亡层**无样本**——三根轴都是单目标、60 份 parse 无死亡）。
+
+后悔（同一续跑器，480 个不一致点 × 2 次续跑）：**Σregret = −17 574.9**（样本上我们的选择平均更好）。
+我们侧最该修：`caustic-bite` **+7 413.7**（n=80，59 个为正）、`apex-arrow` **+3 716.3**（n=25）、
+`blast-arrow` +1 924.7（n=2，只作提示）；人类侧我们没拿到的是 `refulgent-arrow`（+3 110）、`burst-shot`（+1 179）。
+
+**口径说明**：决策帧要求世界**真的能交**（GCD 归零且无动画锁），所以重放有滞后（pooled p50 67 ms、
+p90 153 ms、p99 2.4 s），summary 里的 `lagMs.p90` 是**最差 parse 的 p90**，不是汇总 p90；
+世界拒绝人类具体动作的 1 144 帧仍记为决策点（`humanApplied=false`），不进一致率分母。
+一致率不是目标函数（计划 D2）。
+
+# D4 续期价值 `V`（2026-10-26 本机；缩减轮，负结果）
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval utility --generated-on=2026-10-26 `
+  --utility-max-states=500 --utility-stride=1 --utility-mc-states=500 --utility-iterations=10 --utility-ruler=0:8
+```
+
+44 个确定性特征（下标即顺序、进 `utilityHash`）；训练族 11 场 **500 个决策状态 / 3 222 条转移 /
+3 131 场 MC 续跑**（三道候选资格门关闭）；`V_0 = max_a Q^π(s,a)`，r² 0.9717；FVI 用分区岭回归
+（先投影掉 bias/elapsed/fightRemaining/fightEndKnown），留出 **Bellman** 残差第 4 轮最低
+（5 641 724 → 1 558 623 → 415 432 → **170 437** → 第 5 轮反升）→ 停。墙钟 **29.1 min**（20 workers）。
+
+**诱导策略**（叶子 `Damage + V(s)`，替换 `TerminalStock`）：
+
+| 副本 | 基线 | 有 V | Δ | dotUptime |
+|---|---|---|---|---|
+| free | 42 811.7 | 40 560.8 | **−5.258 %** | **55.78 %** |
+| lindwurm | 101 778.7 | 92 288.4 | **−9.324 %** | **34.27 %** |
+| 合并 120 s | 32 992.4 | 30 712.0 | **−6.912 %** | — |
+
+`eval --suite=selection --utility=…`：29 058.59 → 27 376.6（−5.79 %）。配对 seed 0:8：mean −953.3，
+ci95 **[−1 115.6, −786.4]**。判据 **① FAIL**（−6.912 % < +0.4968 %）、**② FAIL**（下界 ≤0）、
+**③ FAIL**（34.27 % < 95 %）；`ControlViolations = 0`。
+
+**为什么失败（不是噪声）**：V 的**水平**被时间特征吃掉（elapsed +153 996、fightRemaining +126 534），
+分区投影后 **DoT 剩余系数仍为负**（caustic −2 170、storm −729），叶子因此惩罚补 DoT → DoT 覆盖崩
+→ 伤害掉。根因是「拟合 V 的水平 + 资源项与时间强共线」的目标形式；满轮约 3× 状态（外推 ≈1.38 h），
+同形式不会翻盘。按计划 D4 中止：**保留 D0 一步续跑做离线测量，热路径维持现行搜索**；价值层
+`--utility` 保持 opt-in，默认 null、selection 逐字节不变（29 058.59，两跑 stdout SHA-256 相同）。
+`utilityHash = 18b0547e…`；完整系数表在 `artifacts/utility/fit.md`。
+
 # E1 版本升级演练（2026-10-26 本机，7.5→7.6 假补丁）
 
 ```powershell

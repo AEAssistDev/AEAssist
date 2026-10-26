@@ -51,6 +51,7 @@
 | 相对门槛阈值 JSON（`R`、样本下限、bootstrap） | [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) | [readings.md](readings.md) 只抄 `R`，[evaluation.md](evaluation.md) 只写判定规则 |
 | 职业事实 JSON（动作 / 状态 / 量谱、`factsHash`） | [brd-facts-v1.md](../contracts/brd-facts-v1.md) | [target-architecture.md](target-architecture.md) 只写分层，代码对账见契约本身 |
 | 影子价格 JSON（五个系数、NNLS、`pricesHash`） | [brd-prices-v1.md](../contracts/brd-prices-v1.md) | [target-architecture.md](target-architecture.md) 只写分层 |
+| 续期价值 JSON（44 个特征、拟合值迭代、`utilityHash`） | [brd-utility-v1.md](../contracts/brd-utility-v1.md) | [target-architecture.md](target-architecture.md) 只写分层 |
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
 | 效用函数的形式与五项组成 | [utility-model.md](utility-model.md)「效用函数的形式」 | 计划与目标架构只给链接 |
 | 负结果的「否定 / 未否定」对照 | [utility-model.md](utility-model.md)「负结果的正确读法」 | [negative-results.md](negative-results.md) 只留假设 / 读数 / 结论 |

@@ -117,6 +117,7 @@ public sealed class BardPolicy
                 ForceWindowMs = options.ForceWindowMs,
                 Tuning = _tuning,
                 Prices = options.Prices,
+                Utility = options.Utility,
             });
         _resolver = new BardResolver(_observation, _control, _memory, _recovery, _diagnostics, _decision);
         // 两个接缝与时间轴：落点与搬家前的对象初始化器逐项相同（`Timeline` 走属性、诊断走 `_diagnostics`）。
@@ -202,6 +203,18 @@ public sealed class BardPolicy
 
 
     public BardSequenceDecision SequenceDecision => _decision.SequenceDecision;
+
+    /// <summary>
+    /// 本帧策略看到的状态快照（只读诊断接缝，默认路径不读）。训练器的 D4 采样器在候选观测回调里
+    /// 取它，把"决策点上的特征"固定成纯值；它不改决策、也不分配。
+    /// </summary>
+    public BardState CurrentState => _observation.State;
+
+    /// <summary>
+    /// 本帧的根 rollout（只读诊断接缝；与 `BardDecisionLoop` 交给搜索的是同一个构造式）。
+    /// 调用方只许读：数组引用归这一帧的观测层所有，搜索在推进前会自己 `Clone`。
+    /// </summary>
+    public BardRollout CurrentRoot => BardRollout.FromFrame(_observation.State, _observation);
 
     /// <summary>
     /// **训练器专用**的 `SecondOgcd` 落点观察者（默认 `null` = 生产不记账、不分配）。
