@@ -200,6 +200,19 @@ internal sealed class CliOptions
     public int? PerturbSeed { get; private set; }
 
     /// <summary>
+    /// `train --party-buffs=<path>`（C3）：一份 `brd-party-buffs-v1` 的 `<fight>.json`；null = 不接（默认）。
+    /// 只由 `train` 消费；`Program.Main` 对其它子命令直接退出码 2（评估路径仍走写死的 5 秒支援窗）。
+    /// **装载不在 `Parse` 里做**：守卫先按路径拒绝评估命令，坏文件不会让"拒绝"先失败在文件上；
+    /// `ApplyPartyBuffPhase` 在守卫之后装载。
+    /// </summary>
+    public string? PartyBuffsPath { get; private set; }
+
+    /// <summary>`train --party-buffs-quantile=p25|p50|p75`：取 `firstStarts` 的哪一档固定分位（默认 p50）。</summary>
+    public PartyBuffQuantile PartyBuffQuantile { get; private set; } = PartyBuffQuantile.P50;
+
+    private bool _partyBuffQuantileExplicit;
+
+    /// <summary>
     /// `--ruler=off|<from>:<to>`：**每代选优的配对尺子**（默认 `0:40` = 40 个 training seed）。
     /// 每代在**同一批 seed** 上把"这一代最好的候选"与"现任"各跑一遍，只有差值的 95% 下界 > 0
     /// 才换现任（`tools/AEAssist4.BardAI.Trainer/AGENTS.md` 的 P0.2）。
@@ -307,6 +320,15 @@ internal sealed class CliOptions
                     // C5：训练期扰动的固定种子（不是 ES 的 --seed）。合法性由 `Program.Main` 按命令判。
                     options.PerturbSeed = CliOptionParsing.ParseInt(key, value);
                     options.Episode = options.Episode with { PerturbSeed = options.PerturbSeed };
+                    break;
+                case "party-buffs":
+                    // C3：队友 buff 相位的来源（只 train 收）。合法性由 `Program.Main` 按命令判。
+                    options.PartyBuffsPath = CliOptionParsing.Require(key, value);
+                    break;
+                case "party-buffs-quantile":
+                    // C3：固定分位档（默认 p50）；枚举值就是 nearest-rank 的百分位。
+                    options.PartyBuffQuantile = PartyBuffPhaseSet.ParseQuantile(CliOptionParsing.Require(key, value));
+                    options._partyBuffQuantileExplicit = true;
                     break;
                 case "threads": options.Threads = CliOptionParsing.ParseInt(key, value); break;
                 case "log-every": options.LogEvery = CliOptionParsing.ParseInt(key, value); break;
@@ -573,6 +595,10 @@ internal sealed class CliOptions
         if (options.UtilityPath is not null && options.PricesPath is not null)
             throw new ArgumentException("--utility and --prices are mutually exclusive (the leaf takes one terminal term).");
 
+        // C3：分位只在有相位源时有意义；单给分位静默忽略会让人以为队友相位被改了。
+        if (options._partyBuffQuantileExplicit && options.PartyBuffsPath is null)
+            throw new ArgumentException("--party-buffs-quantile requires --party-buffs=<path>.");
+
         // D3：价格层是 opt-in 的一份输入。装载放在这里（所有子命令共用同一份 `EpisodeOptions`），
         // 装载失败走 `Program.Main` 的 InvalidDataException 出口（退出码 2），不静默退回"没有价格"。
         if (options.PricesPath is { } pricesPath)
@@ -599,10 +625,20 @@ internal sealed class CliOptions
         return options;
     }
 
+    /// <summary>
+    /// 装载 C3 相位源（`train --party-buffs=`）。只在 `Program.Main` 的命令守卫之后调用一次：
+    /// 评估命令在装载之前就被拒绝，装载失败抛 `InvalidDataException`（CLI 退出码 2），
+    /// 不静默退回"没有相位"。
+    /// </summary>
+    internal void ApplyPartyBuffPhase()
+    {
+        if (PartyBuffsPath is { } path)
+            Episode = Episode with { PartyBuffs = PartyBuffPhaseSet.Load(path, PartyBuffQuantile) };
+    }
+
     // `--fights`：逗号分隔的 Selection 场景名。去重但保留命令行顺序（报告顺序 = 给定顺序）；
     // 空表当场抛——空 fight 表会一个决策点都不跑却"退出码 0"。
-    private static IReadOnlyList<string> ParseFightList(string key, string? value)
-    {
+    private static IReadOnlyList<string> ParseFightList(string key, string? value)    {
         var text = CliOptionParsing.Require(key, value);
         var fights = new List<string>();
         foreach (var name in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

@@ -68,6 +68,17 @@ internal static class Program
             return 2;
         }
 
+        // C3：队友 buff 相位同一条边界——它是**训练侧**输入，评估路径继续走写死的 5 秒支援窗
+        //（`EpisodeOptions.PartyBuffs` 默认 null）。守卫放在所有早分发之前（与 --perturb 同一条理由），
+        // 否则 `eval kpi` / `eval ceiling` / `trace` 会静默忽略它并退出 0。
+        if (options.PartyBuffsPath is not null && !string.Equals(mode, "train", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine(
+                $"--party-buffs is only supported by 'train' (got '{mode}'); the evaluation path keeps the "
+                + "hard-coded party phase.");
+            return 2;
+        }
+
         // A7 的两个开关只属于 `eval kpi`：守卫必须在**所有早分发之前**，否则 `kpi-reference` /
         // `kpi-thresholds` 会静默忽略它们并退出 0（`kpi-thresholds` 还可能顺手写 tracked 的 config/）。
         // D3 的 `--prices` 只服务"真的跑 episode"的命令；其它命令静默忽略会让人以为价格层生效了。
@@ -169,6 +180,11 @@ internal static class Program
 
         try
         {
+            // C3：装载训练侧的队友 buff 相位源。守卫已经拒绝所有非 train 的命令，坏文件在这里抛
+            // `InvalidDataException`（下面的 catch → 退出码 2），不静默退回写死的 5 秒。
+            if (options.PartyBuffsPath is not null)
+                options.ApplyPartyBuffPhase();
+
             // 脚本化运气是**重放/评测专用的输入**：training 的运气组（P3）还没有接，静默忽略这个开关
             // 会让人以为"训练时用了同一份运气"——所以除这两条命令之外当场拒绝。
             if (options.ProcScriptPath is not null && mode is not ("eval" or "fflogs-benchmark"))
@@ -303,6 +319,7 @@ internal static class Program
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
               train    [--generations=200] [--population=24] [--sigma=0.05] [--lr=0.05]
                        [--episode-ms=150000] [--threads=N] [--seed=N] [--perturb=<seed>] [--weights=path]
+                       [--party-buffs=path] [--party-buffs-quantile=p25|p50|p75]
                        [--free-only] [--opener=none|prepull|3g100|…] [--schedule=free|demo|immune]
                        [--death-family] [--ruler=off|from:to] [--sigma-scale=off|auto|path]
                        [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
@@ -316,6 +333,14 @@ internal static class Program
                        BardPolicyOptions has no decision-lead knob and the 100ms pump cadence is production
                        timing, so it is reported as not-applied. eval / eval kpi / run / trace / baseline
                        reject --perturb with exit 2: the evaluation path never perturbs (trajectory-v1).
+                       --party-buffs=<path> (C3): training-only party-buff phase. Loads one
+                       brd-party-buffs-v1 <fight>.json, takes the chosen fixed quantile (default p50) of
+                       the per-parse earliest firstStarts over teammate statuses with n >= minSamples, and
+                       writes it to the world's SimulatedPartySpec.SupportStartMs. Scenarios without a
+                       matching fight (lindwurm / m1s / m2s plus <fight>-<killScale> variants) fall back
+                       to the default 5000ms and are listed in the train log. The policy observation
+                       constant (BardObservation.PartyBuffStartMs) is unchanged this round. eval / eval kpi /
+                       run / trace / baseline reject --party-buffs with exit 2.
               fidelity --set=reference|reference-101|reference-102 [--fight=lindwurm|m1s|m2s]
                        --generated-on=YYYY-MM-DD [--all] [--report-only]
                        [--thresholds=config/fidelity-thresholds.json] [--out=path]

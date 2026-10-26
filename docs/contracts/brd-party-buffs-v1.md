@@ -83,11 +83,11 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data buffs `
 
 计划 C3 的规则原样落在这里：
 
-- **训练侧**读 `firstStarts` 的分布（p10/p25/p50/p75/p90、min/max、n），可以按分布采样队友窗相位；
+- **训练侧**读 `firstStarts` 的分布（p10/p25/p50/p75/p90、min/max、n），可以按分布采样队友窗相位，也可以取**固定分位**（当前消费方取 p25/p50/p75 之一，默认 p50）；
 - **评测侧**只读**固定分位**（中位 / 四分位）或**固定 seed**，不随机抽样；
 - 这样 `trajectory-v1` 的确定性不被破坏：同一份报告、同一分位、同一 seed，两次评测逐位相同。
 
-C3 只产出数据与契约；消费方（训练侧 phase source）在后续阶段接入。
+消费方（训练侧）：`train --party-buffs=<fight>.json [--party-buffs-quantile=p25|p50|p75]`（默认 p50）按**场景名 = 副本 id**（`lindwurm` / `m1s` / `m2s`，允许 `<fight>-<killScale>` 后缀）读 `teammateBuffs[]` 里 `firstStarts.n >= minSamples` 的 status，每份 parse 取最早一次 `firstApplyMs`，nearest-rank 出固定分位后写进世界的 `SimulatedPartySpec.SupportStartMs`；没有匹配副本的场景退回默认 5 000 ms 并在 `train` 日志里逐场列出。**策略的观测常量仍是写死的 5 000 ms**（`BardObservation.PartyBuffStartMs`），这一轮只接世界相位；`eval` / `eval kpi` / `run` / `trace` / `baseline` 拒绝 `--party-buffs`（退出码 2），评测仍走写死的相位。
 
 # overlap
 

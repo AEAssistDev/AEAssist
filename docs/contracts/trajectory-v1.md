@@ -66,6 +66,10 @@
   同一 seed 两次逐位相同，换 seed 换偏移。
 - 评估只用未扰动路径：`eval` / `eval kpi` / `run` / `trace` / `baseline` 拒绝 `--perturb`（退出码 2）。
   `EpisodeOptions.PerturbSeed` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 不执行任何扰动代码。
+- **C3 的队友 buff 相位同理**：`train --party-buffs=<fight>.json [--party-buffs-quantile=p25|p50|p75]` 只改训练侧
+  世界的 `SimulatedPartySpec.SupportStartMs`（取 `brd-party-buffs-v1` 的固定分位，不随机抽样）；
+  `eval` / `eval kpi` / `run` / `trace` / `baseline` 传它退出码 2。`EpisodeOptions.PartyBuffs` 默认 `null`，
+  为 null 时 `Run` 不执行任何相位代码。
 - 因此不变式 1 仍成立：带扰动的训练轨迹是**另一个** `EpisodeOptions`（多了一个非 null 的
   `PerturbSeed` 与不同的世界配置），不是同一份输入；不启用扰动时读数逐位不变。
 - 评测侧要多样性就用**固定 seed 集**，不随机抽样；扰动种子本身也是命令行里写死的整数。
