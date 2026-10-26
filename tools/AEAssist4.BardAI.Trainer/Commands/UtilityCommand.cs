@@ -4,7 +4,7 @@ using AEAssist.ACR.BardAI.Ai;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `eval utility`：D4 的拟合值迭代一轮（`docs/plans/2026-10-25-bard-ai-rebuild-program.md` 的 D4）。
+/// `eval utility`：D4 的拟合值迭代一轮（`docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md` 的 D4）。
 /// 产物：`utility.json` + `Utility.g.cs`（契约见 `docs/contracts/brd-utility-v1.md`）与同源的
 /// `fit.json` / `fit.md`（证据）。判据只报告、不决定退出码（与 `eval ceiling` 同一条纪律）。
 /// </summary>

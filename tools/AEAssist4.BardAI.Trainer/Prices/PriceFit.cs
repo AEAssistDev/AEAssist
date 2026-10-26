@@ -66,7 +66,7 @@ internal sealed record PriceFitResult(
 }
 
 /// <summary>
-/// D3 的**配对扰动采样 + NNLS 拟合**（`docs/plans/2026-10-25-bard-ai-rebuild-program.md` §D3）。
+/// D3 的**配对扰动采样 + NNLS 拟合**（`docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md` §D3）。
 ///
 /// 每个样本是同一状态下的两次完整续跑（生产策略跑到战斗结束），只把一个特征 ±1 个单位；
 /// 续跑本身复用 `CeilingHarness` 的装配（`BardPolicy` + `PolicyRotationHost` + `BardEpisodeRunner`），

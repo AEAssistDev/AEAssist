@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// D4（`docs/plans/2026-10-25-bard-ai-rebuild-program.md` §D4）的门：
+// D4（`docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md` §D4）的门：
 //
 //   1. 特征表是契约：44 个、名字唯一、Count 对得上，名字与顺序进 factsHash；
 //   2. 特征抽取是确定的、归一化的（同状态两次 Fill 逐位相同，全部落在 [-1, 1]）；

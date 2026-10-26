@@ -1,6 +1,6 @@
-> 回答什么问题 / 读者 / 不回答什么：回答这次重建分几步、每步的产物与放行条件、**训练怎么跑（训什么、用什么数据、接受判据是什么）**、版本更新后怎么重跑一遍；读者是执行这份程序的人。不回答「规则为什么能改成效用值」与效用函数的形式（见 [ai-acr/utility-model.md](../ai-acr/utility-model.md)）、不回答指标定义（见 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）、不回答目标架构（见 [ai-acr/target-architecture.md](../ai-acr/target-architecture.md)）、不回答负结果（见 [ai-acr/negative-results.md](../ai-acr/negative-results.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答这次重建分几步、每步的产物与放行条件、**训练怎么跑（训什么、用什么数据、接受判据是什么）**、版本更新后怎么重跑一遍；读者是执行这份程序的人。不回答「规则为什么能改成效用值」与效用函数的形式（见 [ai-acr/utility-model.md](../../ai-acr/utility-model.md)）、不回答指标定义（见 [ai-acr/evaluation.md](../../ai-acr/evaluation.md)）、不回答目标架构（见 [ai-acr/target-architecture.md](../../ai-acr/target-architecture.md)）、不回答负结果（见 [ai-acr/negative-results.md](../../ai-acr/negative-results.md)）。
 
-> 状态：**现行程序**。完成或放弃后整份移入 `docs/archive/plans/`，不留在本目录。
+> **归档（非现行，2026-10-26 关闭）**：A–C 全部交付；D0（+0.621 %）、D1/D2、D6 交付；D3（价格）与 D4（续期价值，两轮）为负结果，D5 / X4 / X5 按计划的中止条款不做；X0–X2 已完成，X3 因缺替代物推迟；E1 演练一次（步骤 10 gate 仍缺），E2 本次归档。读数见 [readings.md](../../ai-acr/readings.md)，负结果见 [negative-results.md](../../ai-acr/negative-results.md)。
 
 ## 执行状态（2026-10-26）
 
@@ -33,9 +33,9 @@
 ```
 
 - 前三层由数据推导、构建期烘焙进包，只有求解器在热路径。
-- 第四层不进目标函数，只做门（理由见 [evaluation.md](../ai-acr/evaluation.md)「为什么不进目标」）。
+- 第四层不进目标函数，只做门（理由见 [evaluation.md](../../ai-acr/evaluation.md)「为什么不进目标」）。
 
-**效用层是这一轮的新东西**，形式是 `U(s,a) = Exact + Π + V − Mask`，逐项定义与「为什么这么分」在 [utility-model.md](../ai-acr/utility-model.md)。它替代了原先单独一层的「门槛」：门槛是效用比较被压成布尔之后的残留，只在 `V` 覆盖不到的地方保留决策权（见 D5）。
+**效用层是这一轮的新东西**，形式是 `U(s,a) = Exact + Π + V − Mask`，逐项定义与「为什么这么分」在 [utility-model.md](../../ai-acr/utility-model.md)。它替代了原先单独一层的「门槛」：门槛是效用比较被压成布尔之后的残留，只在 `V` 覆盖不到的地方保留决策权（见 D5）。
 
 ## 判据与预期
 
@@ -47,7 +47,7 @@
 
 # 不做什么
 
-- **不做端到端策略学习**（状态 → 动作的网络、PPO / SAC、百万级参数）：算力差 2–3 个数量级，且只有 3 份运气脚本，学出来的是运气（[negative-results.md](../ai-acr/negative-results.md) §1）。**这与「学续期价值」不是同一件事**：`V(s)` 是几十个参数、用现成世界模型做备份，属于近似策略迭代，不是端到端策略。
+- **不做端到端策略学习**（状态 → 动作的网络、PPO / SAC、百万级参数）：算力差 2–3 个数量级，且只有 3 份运气脚本，学出来的是运气（[negative-results.md](../../ai-acr/negative-results.md) §1）。**这与「学续期价值」不是同一件事**：`V(s)` 是几十个参数、用现成世界模型做备份，属于近似策略迭代，不是端到端策略。
 - **不扩 388 维**、不做全周期束搜索（把深度拉到 50 / 120 秒）：§1 / §8 有读数否决。注意 §8 否决的是「加深度而叶子不变」；「短视界 + 一步 `Q^π`」是 D0 的探针，不是它的复活。
 - **不把 KPI 做成奖励项**：塑形会让优化器刷指标（§11）。
 - **不学游戏事实**：事实只能推导或探针；学出来的是一个更差的副本。
@@ -68,7 +68,7 @@
 | 续期价值 `V` | 拟合 | 拟合值迭代（RL） | 20–50 个特征 | 关门的探索 rollout | 达到 D0 一步改进的 ≥ 80 %；配对 seed 95 % 下界 > 0；0.3 % 只用于单轮比较，不另设绝对门 |
 | 门槛（兜底） | 不训 | 分位点 | ≤ 10 个阈值 | 参考集 | 抽样核对无假红 / 漏红；超过 10 个回 D4，不加阈值 |
 | 结构 `Solver` 参数 | 离散搜索 | 坐标搜索 + 配对 seed | 4 个整数 | 训练族 | 0.3 % 噪声线；墙钟预算 |
-| 偏好 θ / 风险 | **不训** | 用户设置 | — | — | 安全门（见 [tuning.md](../ai-acr/tuning.md)）；θ 在 X4 从 `BardTuning` 移出 |
+| 偏好 θ / 风险 | **不训** | 用户设置 | — | — | 安全门（见 [tuning.md](../../ai-acr/tuning.md)）；θ 在 X4 从 `BardTuning` 移出 |
 | 求解器本身 | **不训** | 人写 | — | — | 等价基线 18 组 trace + `eval --suite=selection` |
 
 三条纪律贯穿全部训练：
@@ -128,7 +128,7 @@ A1─A2─A3─A4─A5─A6─A7
 - **产物**：训练器侧值类型 + **每个 GCD 决策帧（含无提交）的采样**；提交点只是其中一个子集。纯增量，不改决策。
 - **采样面**：`BardState`（灵魂之声 / 诗心 / 尾声 / 两条 DoT 剩余与快照 / 三件 buff 剩余 / 队友窗相位）+ `BardActionView`（`Ready` / `CooldownRemainingMs` / `Charges`），**每个被跟踪动作全量采**，不只采被选中的那个。
 - **门**：同 seed 两次采样逐位相同；每个 GCD 周期至少有一条 `Ready` 采样；`bard-baseline.ps1 -Diff -Against b5` 18 组 trace + `eval-selection` 全一致。
-- **风险**：热路径分配。约束：预分配**线性**缓冲（满了停止并置 `truncated`，不回绕、不覆盖第 0 帧）、值类型、不建集合。只采提交点在「可用但没打」的帧上是盲的，测不出空转（见 [evaluation.md](../ai-acr/evaluation.md)「现状」）。
+- **风险**：热路径分配。约束：预分配**线性**缓冲（满了停止并置 `truncated`，不回绕、不覆盖第 0 帧）、值类型、不建集合。只采提交点在「可用但没打」的帧上是盲的，测不出空转（见 [evaluation.md](../../ai-acr/evaluation.md)「现状」）。
 
 ## A3 `eval kpi` 子命令
 
@@ -137,13 +137,13 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## A4 三个口径修正（**会改 KPI 读数；不改决策**）
 
-1. 分母扣停手：`dot-clip-per-min` 用 `ActiveMs`；`abc-uptime` / 空转用逐帧 `activeDt ÷ 世界有效复唱`。**军神 / Muse 段不整段扣**——有效复唱已经吸收加速，整段扣会把歌段内的 GCD 从分子漏掉（2026-10-26 按 [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) 原则 1/2 的注修正；原「再扣」与契约冲突）；
+1. 分母扣停手：`dot-clip-per-min` 用 `ActiveMs`；`abc-uptime` / 空转用逐帧 `activeDt ÷ 世界有效复唱`。**军神 / Muse 段不整段扣**——有效复唱已经吸收加速，整段扣会把歌段内的 GCD 从分子漏掉（2026-10-26 按 [brd-kpi-v1.md](../../contracts/brd-kpi-v1.md) 原则 1/2 的注修正；原「再扣」与契约冲突）；
 2. 对齐类改威力加权；
 3. 空转取世界的充能状态，不用静态复唱反算。
 
 - **门**：新旧口径各采一份清单、逐项写差异原因；`eval kpi --tag a1` 建 **KPI 基线**；`bard-baseline.ps1 -Diff -Against b5` 只用来证明决策未变（18 组 trace + `eval-selection`）。
 - **处置**：旧读数保留原样、只标「旧口径」，不重算不改写。
-- **前置**：A5 必须先定义参考侧的等价输入；如果参考侧拿不到世界的充能状态，第 3 条先不做，空转项在报告里写「未测」。（2026-10-26 实际：A5 用重放近似拿到充能与复唱，`idle-free` / `idle-aligned` 按 `measured` + `approximate` 落盘；碎心箭 / 死亡箭雨因诗心加速不可跨侧比，见 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) 的「不可比动作」。）
+- **前置**：A5 必须先定义参考侧的等价输入；如果参考侧拿不到世界的充能状态，第 3 条先不做，空转项在报告里写「未测」。（2026-10-26 实际：A5 用重放近似拿到充能与复唱，`idle-free` / `idle-aligned` 按 `measured` + `approximate` 落盘；碎心箭 / 死亡箭雨因诗心加速不可跨侧比，见 [brd-thresholds-v1.md](../../contracts/brd-thresholds-v1.md) 的「不可比动作」。）
 
 ## A5 参考侧同一公式（v2 事件 + 重放，不是只读 sequences）
 
@@ -182,7 +182,7 @@ A1─A2─A3─A4─A5─A6─A7
 | id | 裁决 | 世界现状 | 还要做什么 |
 |---|---|---|---|
 | `dot-tick-phase` | DoT 跳伤走**全局 3 秒时钟**，刷新不重相位 | **已一致**：`Advance` 的跳伤段本来就是一条全局时钟 | 缓存复核（B2）+ 一条相位断言 |
-| `song-judgement-count` | **45 秒歌 14 次**判定（43 秒切歌同为 14 次；34 秒军神 11 次），第 45 秒那次没有意义。仓库自己的研究文档给了更精确的相位：剩 42 / 39 / … / 3 秒各一次，即**挂在歌自己的计时器上**（[ffxiv-brd-pve.md](../ffxiv-brd-pve.md) §3，来源 The Balance FAQ） | **不一致**：判定挂在全局 DoT 跳上，43 秒歌随相位在 14 / 15 之间，34 秒军神 11 / 12 | 解耦时钟并按歌固定边界（43 s: 14、34 s: 11；B3）；「每拍 roll 几次」是同一处的第二个问题，另有实测待复核 |
+| `song-judgement-count` | **45 秒歌 14 次**判定（43 秒切歌同为 14 次；34 秒军神 11 次），第 45 秒那次没有意义。仓库自己的研究文档给了更精确的相位：剩 42 / 39 / … / 3 秒各一次，即**挂在歌自己的计时器上**（[ffxiv-brd-pve.md](../../ffxiv-brd-pve.md) §3，来源 The Balance FAQ） | **不一致**：判定挂在全局 DoT 跳上，43 秒歌随相位在 14 / 15 之间，34 秒军神 11 / 12 | 解耦时钟并按歌固定边界（43 s: 14、34 s: 11；B3）；「每拍 roll 几次」是同一处的第二个问题，另有实测待复核 |
 | `cast-end-application` | **提交时生效** | **已一致**：效果在提交路径结算 | 写证据；诗人没有读条动作，行为不可观测 |
 | `self-buff-ordering` | 自身 buff 在该动作**之前**生效 | **已一致**：`castGauge` 快照 → 量谱 → 状态 → 直伤 | 写证据 + 一条顺序断言 |
 | `auto-attack-excluded` | **不建模** | **已一致**：世界不产生自动攻击 | 写证据；两侧都不计，比值不受影响 |
@@ -196,7 +196,7 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## B0.5 工程脚手架（B5 / B6 的前置）
 
-- **产物**：`tools/AEAssist4.BardAI.Data`（ingest / facts / axes / reference，不引用世界）、`src/AEAssist4.BardAI.Codegen`（JSON → `*.g.cs` + 哈希）、`test/AEAssist4.BardAI.Fidelity`（B6 重放）；三者进 sln 与 CI，配置只保留 `Debug | Release | Experimental` × `x64`；每个工程根补一份 `AGENTS.md`（按 [documentation.md](../conventions/documentation.md)）。
+- **产物**：`tools/AEAssist4.BardAI.Data`（ingest / facts / axes / reference，不引用世界）、`src/AEAssist4.BardAI.Codegen`（JSON → `*.g.cs` + 哈希）、`test/AEAssist4.BardAI.Fidelity`（B6 重放）；三者进 sln 与 CI，配置只保留 `Debug | Release | Experimental` × `x64`；每个工程根补一份 `AGENTS.md`（按 [documentation.md](../../conventions/documentation.md)）。
 - **契约**：`brd-facts-v1.md` / `brd-thresholds-v1.md` / `brd-prices-v1.md`，以及 `mechanics.md` 的 `owner` / `log` 扩展，同批落；`brd-kpi-v1.md` 由 A1 产出，不在这里重复。
 - **门**：空工程能构建；`Data` 不引用 `Simulation` / `BardAI`（防循环论证）；`Codegen --verify` 在空输入上可跑；CI 有对应 job。
 - **估算**：2–3 人日（含 CI）。这部分原来藏在 B5/B6 的「顺手」里，实际是独立工程。
@@ -206,14 +206,14 @@ A1─A2─A3─A4─A5─A6─A7
 **目的**：把 4 条 owner 裁决编码成 evidence，让 4 条「世界已经对了」的语义由测试钉住；`unresolved` 暂留，`deployable` 保持 false，等 B7 收口。
 
 - **证据等级**：新增 `owner`（项目 owner 的机制裁决，约束力高于外部研究、不等于真机实测）与 `log`（缓存日志复核）；`probe` 只留给真机 `WORLD` 探针。`owner` 的 `claim` 以 `owner:` 开头，`log` 的 `reference` 写缓存路径与样本数。
-- **schema**：`schemaVersion` 升到 2，`EvidenceKinds` 加 `owner` / `log`，[mechanics.md](../contracts/mechanics.md) 同步；`deployable` 规则在 B7 实现，不在这一步翻。
+- **schema**：`schemaVersion` 升到 2，`EvidenceKinds` 加 `owner` / `log`，[mechanics.md](../../contracts/mechanics.md) 同步；`deployable` 规则在 B7 实现，不在这一步翻。
 - **profile 迁移（B1a）**：把 4 条已一致的裁决（DoT 全局时钟、提交时生效、自身 buff 先于直伤、不建模自动攻击）写进 `evidence`；`unresolved` 仍保留 6 条；`tableHash` 不变（技能表没动）。
 - **测试**：`MechanicsProfileManifestTests` 的 `TheResearchProfileIsNotDeployable`、`TheResearchProfileRequiresAnExplicitOptIn`、`ADeployableProfileNeedsProbeEvidence` 要按新规则改；`ASchemaVersionMismatchIsRejected` 的坏版本号跟着升（否则 2 从非法变合法）；新增 4 条语义断言（全局跳伤相位、提交时生效、自身 buff 先于直伤、无自动攻击）。
 - **门**：启动行 `unresolved=6 deployable=false`（B1a 后仍如此）；四条语义测试全绿；`--ai-run` 与 `--bard-smoke` 基线不变。`deployable=true` 只允许在 B7 出现。
 
 ## B2 用缓存复核 DoT 全局时钟（诗心网格另走探针）
 
-裁决已经给了答案，复核的目的不是再问一遍，而是**确认世界与裁决一致，并留下可审计的证据**。v2 缓存能看 DoT 跳伤，**不能看量谱 / 诗心判定**：`songProc` 是 WORLD 探针事件（[world-probe.md](../world-probe.md)），v2 事件里没有 `songProc` / `repertoire` / `soulVoice`，也没有 job gauge。因此 B2 只做第一行；诗心网格走 B2b。
+裁决已经给了答案，复核的目的不是再问一遍，而是**确认世界与裁决一致，并留下可审计的证据**。v2 缓存能看 DoT 跳伤，**不能看量谱 / 诗心判定**：`songProc` 是 WORLD 探针事件（[world-probe.md](../../world-probe.md)），v2 事件里没有 `songProc` / `repertoire` / `soulVoice`，也没有 job gauge。因此 B2 只做第一行；诗心网格走 B2b。
 
 | 要复核的 | 判法 | 与裁决不符时 |
 |---|---|---|
@@ -230,7 +230,7 @@ A1─A2─A3─A4─A5─A6─A7
 
 | 问题 | 裁决 / 证据 | 现状 | 改动 |
 |---|---|---|---|
-| 判定网格 | **45 秒歌 14 次**、**43 秒切歌 14 次**、**34 秒军神 11 次**；第 45 秒那次没有意义；研究文档给出相位：剩 42 / 39 / … / 3 秒，即**歌自己的 3 秒计时器**（[ffxiv-brd-pve.md](../ffxiv-brd-pve.md) §3） | 挂全局 DoT 跳，43 秒歌随起唱相位在 14 / 15 之间，34 秒军神 11 / 12 | 把诗心判定从 `OnDotTick` 拆出，改挂 `songElapsed` |
+| 判定网格 | **45 秒歌 14 次**、**43 秒切歌 14 次**、**34 秒军神 11 次**；第 45 秒那次没有意义；研究文档给出相位：剩 42 / 39 / … / 3 秒，即**歌自己的 3 秒计时器**（[ffxiv-brd-pve.md](../../ffxiv-brd-pve.md) §3） | 挂全局 DoT 跳，43 秒歌随起唱相位在 14 / 15 之间，34 秒军神 11 / 12 | 把诗心判定从 `OnDotTick` 拆出，改挂 `songElapsed` |
 | 每拍 roll 几次 | 本仓 2026-10-22 实测倾向「**每条 DoT 各 80 %**」，两条都在时"这一拍至少给一层"= 96 %（`ffxiv-mechanics-crosscheck.md` §5，n = 651）——但这条仍在未对齐清单里 | 每拍**一次** 4/5 节拍 | **先复核再改**；改的话要重新设计确定性节拍（两条在场时 24/25） |
 
 - **两处必须分开改、分开过门**：网格只改时机（灵魂之声什么时候到），roll 数改总量（影响 `Π(灵魂之声)`）。合在一起改，读数变了也说不清是哪一处。
@@ -260,11 +260,11 @@ A1─A2─A3─A4─A5─A6─A7
 > buff（141）80.3 / 89.0 / 75.5 %；阈值按「实测 − 2.0 pp」落盘 `config/fidelity-thresholds.json`，
 > `fidelity --all` 退出码 0。**这是棘轮不是保真度证书**：残差逐条归因（单目标重放、`RefreshOnly` 刷新链、
 > Battle Voice 动画锁、日志 620 ms apply 偏移），量谱 / 多目标 / damage **未认证**。
-> 读数见 [readings.md](../ai-acr/readings.md) 的「B6 事件级保真度」，契约见
-> [brd-fidelity-v1.md](../contracts/brd-fidelity-v1.md)；负结果见 [negative-results.md](../ai-acr/negative-results.md) §13。
+> 读数见 [readings.md](../../ai-acr/readings.md) 的「B6 事件级保真度」，契约见
+> [brd-fidelity-v1.md](../../contracts/brd-fidelity-v1.md)；负结果见 [negative-results.md](../../ai-acr/negative-results.md) §13。
 
 - **产物**：`test/AEAssist4.BardAI.Fidelity` 工程 + 日志事件重放 + 对齐报告；复用 `FflogsReplay` / `ProcScriptDeriver`，不另起一套重放。
-- **比什么**（下表是**重定后的实施口径**；绝对值只在 [brd-fidelity-v1.md](../contracts/brd-fidelity-v1.md) 的「首轮重定」表里维护，计划不复制数字，避免两处对不上）：
+- **比什么**（下表是**重定后的实施口径**；绝对值只在 [brd-fidelity-v1.md](../../contracts/brd-fidelity-v1.md) 的「首轮重定」表里维护，计划不复制数字，避免两处对不上）：
 
 | 事件 | 判据（重定后） | 容差 / 阈值 |
 |---|---|---|
@@ -276,7 +276,7 @@ A1─A2─A3─A4─A5─A6─A7
 
 预设 99 / 95 / 95 已被 2026-10-26 的首轮重定取代；重定后的数字与残差归因在契约里，B6 由此变成**棘轮**（保证不比首轮采集差），不是「世界逐事件复现日志」的证书。
 
-- **门**：每副本给 n、对齐率、不一致明细；低于上表阈值不许 `deployable`。阈值是**首轮预设**，第一次采集后用 20 份参考集重新定；改动写进报告，不许只改表（2026-10-26 已完成首轮重定，规则与读数见 [brd-fidelity-v1.md](../contracts/brd-fidelity-v1.md)）。
+- **门**：每副本给 n、对齐率、不一致明细；低于上表阈值不许 `deployable`。阈值是**首轮预设**，第一次采集后用 20 份参考集重新定；改动写进报告，不许只改表（2026-10-26 已完成首轮重定，规则与读数见 [brd-fidelity-v1.md](../../contracts/brd-fidelity-v1.md)）。
 - **风险**：这是整条路的上限——B3 改错则下游全偏，所以 B3 必须先做；没有 gauge 探针时，保真度只覆盖日志可见面，报告要写明。原始伤害比值不可比是**结构性**的（模拟器没有攻击力 / 武器伤害绝对刻度，当前比值 0.00513），不要把它当回归。
 
 ## B7 profile 收口（**唯一翻 deployable 的地方**）
@@ -307,7 +307,7 @@ A1─A2─A3─A4─A5─A6─A7
 > m2s 2/2 匹配（+1000/+400、+500/−300）+ 2 个带分类的解释窗口 → pass；m1s 机器窗口是 `add-phase-boss-away`
 > （boss 不可选中、add 可打）。**机器轴从不写 `Schedules`**：三份 `Schedules/<fight>.json` 仍是人工复核轴，
 > 也是世界实际使用的那一份；m1s 的窗口没有落进世界，因为世界单目标，写成全局 `Untargetable` 会误禁 add 输出。
-> 读数见 [readings.md](../ai-acr/readings.md) 的「C1/C2」；契约见 [brd-axes-v1.md](../contracts/brd-axes-v1.md)。
+> 读数见 [readings.md](../../ai-acr/readings.md) 的「C1/C2」；契约见 [brd-axes-v1.md](../../contracts/brd-axes-v1.md)。
 
 - **产物**：`targetabilityupdate` 的 `targetable: 0/1` → `FightWindow.Untargetable`。
 - **门**：与人工复核轴对比，起止误差 ≤ 1 秒。
@@ -319,7 +319,7 @@ A1─A2─A3─A4─A5─A6─A7
 > 其余副本需要网络数据，本机拿不到。
 
 - **产物**：逐秒投票（可选中 / 目标数 / 停手）+ 置信度；低置信度秒写 `unresolved`。
-- **现状**：三个 20 份参考集；其余副本按 [fflogs-cn-data](../../.dsh/skills/fflogs-cn-data/SKILL.md) 拉取。
+- **现状**：三个 20 份参考集；其余副本按 [fflogs-cn-data](../../../.dsh/skills/fflogs-cn-data/SKILL.md) 拉取。
 - **门**：共识轴与单 parse 草稿的差异清单可解释。
 
 ## C3 队友 buff 相位
@@ -383,7 +383,7 @@ A1─A2─A3─A4─A5─A6─A7
 > 逐位相同、换 seed 哈希不同、四项接缝各自落位、CLI 拒绝扰动。
 
 - **产物**：一套只在训练侧生效的扰动源（DoT 相位、GCD 余量、提交延迟、队友窗起点、目标寿命），带固定种子。
-- **理由**：世界确定、只有 3 份运气脚本，24 个场景就是真实样本量；多样性比次数值钱（[utility-model.md](../ai-acr/utility-model.md)「四个小时能买到什么」）。
+- **理由**：世界确定、只有 3 份运气脚本，24 个场景就是真实样本量；多样性比次数值钱（[utility-model.md](../../ai-acr/utility-model.md)「四个小时能买到什么」）。
 - **边界**：评估路径**不启用**任何扰动，仍走 `docs/contracts/trajectory-v1.md` 的确定性口径；训练与评估用两个入口，不能靠开关混用。评测侧用固定 seed 集，不随机抽样。
 - **门**：同一 seed 两次扰动逐位相同；`eval --suite=selection` 在不启用扰动时与基线逐位一致。
 
@@ -398,9 +398,9 @@ A1─A2─A3─A4─A5─A6─A7
 > 状态（2026-10-26）：**已执行，门通过**——顺序贪心 combined **+0.621 %**（free +0.424 %、lindwurm +0.908 %），
 > DoT 100 %、`ControlViolations = 0`；强化臂 D0b **−0.073 %**（lindwurm −1.429 %），比标准臂差，说明瓶颈不在续跑深度。
 > 按本节判据进入 D1/D2 与 D3–D5。**口径修正**：逐帧独立对同一基线求差再相加会得到 +13.3 %，那不是可加的；
-> 报告保留为 `D0SumOfAdvantages`（上界，不进 gate），见 [negative-results.md](../ai-acr/negative-results.md) §14。
+> 报告保留为 `D0SumOfAdvantages`（上界，不进 gate），见 [negative-results.md](../../ai-acr/negative-results.md) §14。
 > 候选面 = 策略自己的 ready GCD（5–9 个，oGCD 不在内），比计划的 ~20 窄；oGCD 在续跑里由生产策略决定。
-> 读数见 [readings.md](../ai-acr/readings.md) 的「D0 一步改进下界」。
+> 读数见 [readings.md](../../ai-acr/readings.md) 的「D0 一步改进下界」。
 
 **问题**：在现行策略的续跑下，把叶子换成「一步之后用现行策略跑到结束」的 `Q^π`，能拿回多少？这是**一步改进的下界**，不是 `Q*`，也不是整条路的天花板。它回答「当前策略的续跑已经这么强，更好的叶子值还有没有空间」，不回答「换一个续跑策略会不会更好」。
 
@@ -424,7 +424,7 @@ A1─A2─A3─A4─A5─A6─A7
 
 ## D1 决策点数据集
 
-> 状态（2026-10-26）：**已执行，门通过**——`eval decisions`（`tools/AEAssist4.BardAI.Trainer/Decisions/`，schema `brd-decisions-v1`，口径见 [brd-decisions-v1.md](../contracts/brd-decisions-v1.md)）。三份参考集各 20 份 parse：日志 GCD 施法 11 728 发 → **决策点 11 720** 条（lindwurm 3 228 / m1s 4 330 / m2s 4 162），例外 8 条（`unsubmitted` 6、`untargetable` 2；四类计划例外在 60 份 parse 上是 no-target 0 / untargetable 2 / dead 0 / stop 0）。划分完整性 `partition` 与「世界接受数 == `humanApplied` 决策点数」在**每一份** parse 上成立；`--verify` 同进程两跑整份 JSONL 逐字节相同 + 10 帧等距抽样相同，跨进程两跑 SHA-256 也相同（`lindwurm` `6f855156…`、`m1s` `ed96a57e…`、`m2s` `bdff7ced…`）。
+> 状态（2026-10-26）：**已执行，门通过**——`eval decisions`（`tools/AEAssist4.BardAI.Trainer/Decisions/`，schema `brd-decisions-v1`，口径见 [brd-decisions-v1.md](../../contracts/brd-decisions-v1.md)）。三份参考集各 20 份 parse：日志 GCD 施法 11 728 发 → **决策点 11 720** 条（lindwurm 3 228 / m1s 4 330 / m2s 4 162），例外 8 条（`unsubmitted` 6、`untargetable` 2；四类计划例外在 60 份 parse 上是 no-target 0 / untargetable 2 / dead 0 / stop 0）。划分完整性 `partition` 与「世界接受数 == `humanApplied` 决策点数」在**每一份** parse 上成立；`--verify` 同进程两跑整份 JSONL 逐字节相同 + 10 帧等距抽样相同，跨进程两跑 SHA-256 也相同（`lindwurm` `6f855156…`、`m1s` `ed96a57e…`、`m2s` `bdff7ced…`）。
 > **两处口径偏离计划原文**：① 决策帧要求「世界**真的**能交」（复唱归零 + 不在动画锁）。日志里早到 ≤500 ms 的那一拍如果照 B6 的强制时刻重放会被世界拒掉、那一发永久丢，所以这一版**不消费**它（B6 的 500 ms 队列接受就是为这件事存在的）。代价是**重放滞后**：p50 67 ms、p90 153 ms、p99 2.4 s、max 5.4 s，20.5 % 的决策点滞后 >100 ms、3.2 % >500 ms（军神 / 诗心把 GCD 压短，世界单一中位复唱装不下那一段）。逐行 `lagMs` 与逐 parse 分布都写进产物，状态敏感的用途按它过滤。② 世界拒了人那一发（proc / 充能 / 前提）时帧仍然可决策 → 记 `humanApplied=false` 的**决策点**（1 144 条，带世界回执），不折进例外、也不进一致率分母。
 > 产物：`artifacts/reports/decisions/{lindwurm,m1s,m2s}.jsonl` + `summary.json`（`artifacts/` 不进版本控制）。
 
@@ -447,8 +447,8 @@ A1─A2─A3─A4─A5─A6─A7
 > **Selection −0.73 %、留出 −1.98 %**（门是留出劣化 ≤ 0.5 %）→ **不接默认路径**。
 > 默认叶子保持「只算 DoT 的终值」；实现保留为 `--prices` opt-in 诊断（默认 null 时读数逐字节不变），
 > 便于复现与 D4/D5 复用 `∂V/∂x`。主因：DoT 剩余与既有 `TerminalStock` 重复计数、窗口价用的是世界里
-> 的支援窗而叶子读的是策略能看到的爆发窗。读数与判定见 [readings.md](../ai-acr/readings.md) 的「D3」，
-> 负结果见 [negative-results.md](../ai-acr/negative-results.md) §15。
+> 的支援窗而叶子读的是策略能看到的爆发窗。读数与判定见 [readings.md](../../ai-acr/readings.md) 的「D3」，
+> 负结果见 [negative-results.md](../../ai-acr/negative-results.md) §15。
 > **对中止条款的偏离**：本节写的是「整层删除」，实际保留为 opt-in 诊断（默认路径与删除等价，
 > 但代码没有删）——理由是复现证据与 D4/D5 复用 `∂V/∂x`；这是一条有意的偏离，不是遗漏。
 
@@ -481,18 +481,20 @@ A1─A2─A3─A4─A5─A6─A7
 > （无价格时先验 selection 仍是 29 058.59）。**口径落差**：`windowSecond` 的扰动对象是世界的队友支援窗，叶子读的是
 > 策略自己的爆发窗剩余（两个窗不是同一对象，系数是代理）；`dotThreeSecondRemaining` 与叶子已有的 `TerminalStock`
 > 覆盖范围重叠（同一批 DoT 剩余会被记两次）——这两条正是掉分的主要嫌疑，负结果由 owner 记入
-> [negative-results.md](../ai-acr/negative-results.md)。
+> [negative-results.md](../../ai-acr/negative-results.md)。
 
 ## D4 续期价值 `V`（这就是「用 RL 训练效用值」那一步）
 
 > 状态（2026-10-26）：**已实现，缩减轮（29.1 min / 20 核）未过判据①，价值层保持 opt-in、默认路径未改**。
 > `eval utility`（`tools/AEAssist4.BardAI.Trainer/Utility/`，schema `brd-utility-v1`，口径见
-> [brd-utility-v1.md](../contracts/brd-utility-v1.md)）跑通了完整一轮：训练族 11 场、**500 个决策状态 /
+> [brd-utility-v1.md](../../contracts/brd-utility-v1.md)）跑通了完整一轮：训练族 11 场、**500 个决策状态 /
 > 3 222 条转移 / 3 131 场 MC 续跑**；V_0 = 采样状态上的 `max_a Q^π(s,a)`（ceiling 式续跑，R² **0.972**）；
 > 拟合值迭代 10 轮上限，留出 Bellman 残差在第 4 轮最低（170 437，伤害²）、第 5 轮反升即停。
 > **诱导策略**（叶子 = `Damage + V(s)`）在 `free` + `lindwurm`：**−5.258 % / −9.324 %**；combined
 > （120 秒折算，权重 2.0 / 1.5）**32 992.4 → 30 712.0（−6.912 %）**；配对 seed（`0:8`）ci95
 > **[−1 115.6, −786.4]**（n = 8、n_eff = 8）；两场 `dotUptime` **55.8 % / 34.3 %**；`ControlViolations = 0`。
+> **可复现性注意**：同一命令的另一次运行给出 **−5.021 %**、DoT 76.9 / 63.3 %（`utilityHash` 0704244f…），
+> `eval utility` 的并行采样/MC 累加没有钉成逐位可复现；这组数按「一次运行」引用，结论相同（失败）。
 > **三条判据全不成立，而且方向是掉分，不是噪声。**
 > **失败机制（可复核）**：线性 V 的水平被时间特征吃掉（V_0 R² 0.972，`elapsedOf600s` +153 996、
 > `fightRemainingOf600s` +126 534），**分区岭回归之后 DoT 剩余系数仍为负**（`causticRemainingOf45s`
@@ -506,8 +508,8 @@ A1─A2─A3─A4─A5─A6─A7
 > （配对 ci95 [−1 963.3..−1 584.1]），`dotUptime` **100 %**（DoT 崩被动作交互修好）、违规 0，仍远低于
 > 判据①的 +0.4968 %。两轮都失败 ⇒ 计划的中止生效：D0 只做离线测量，热路径维持现行搜索；
 > **D5 / X4 / X5 因此不做**。下一轮若再试，瓶颈在函数类（线性动作特征排序不够），不是目标形式或样本量。
-> 读数与负结果见 [readings.md](../ai-acr/readings.md) 与
-> [negative-results.md](../ai-acr/negative-results.md) §16。
+> 读数与负结果见 [readings.md](../../ai-acr/readings.md) 与
+> [negative-results.md](../../ai-acr/negative-results.md) §16。
 
 | 项 | 内容 |
 |---|---|
@@ -543,8 +545,8 @@ A1─A2─A3─A4─A5─A6─A7
 > （depth 8/8/2/6 为起点），**全部候选落在 0.3 % 噪声线内**（最好的是 depth=10 的 **+0.125 %**，
 > 配对下界 +21.7 为正但远小于 0.3 %；width=16 的墙钟 21.7 s 超 20 s 门；`ogcdPerSlot=3` 与
 > `gcdBranches=8` 与现值逐位相同）→ `stopReason=frozen-noise`，**不再搜**。全程 339.7 s。
-> 四个整数保持不变；默认路径逐字节 29 058.59。读数见 [readings.md](../ai-acr/readings.md) 的「D6」，
-> 契约见 [brd-structure-v1.md](../contracts/brd-structure-v1.md)。
+> 四个整数保持不变；默认路径逐字节 29 058.59。读数见 [readings.md](../../ai-acr/readings.md) 的「D6」，
+> 契约见 [brd-structure-v1.md](../../contracts/brd-structure-v1.md)。
 
 | 项 | 内容 |
 |---|---|
@@ -670,7 +672,7 @@ A1─A2─A3─A4─A5─A6─A7
 ## 不删清单
 
 - **束搜索与 rollout**：求解器是唯一不训练的东西，删了就没有「最优」可求。`V` 准了之后它会缩到 1–2 槽，但不会消失。
-- **三道候选资格门（作为兜底与教师）**：代码与测试保留，用于分布外 fallback 与 `V` 的热启动。删的是决策权，不是实现。去掉它们的读数在 [negative-results.md](../ai-acr/negative-results.md) §9 / §10 是 −3.78 % 与 −1.11 %。
+- **三道候选资格门（作为兜底与教师）**：代码与测试保留，用于分布外 fallback 与 `V` 的热启动。删的是决策权，不是实现。去掉它们的读数在 [negative-results.md](../../ai-acr/negative-results.md) §9 / §10 是 −3.78 % 与 −1.11 %。
 - **`BardControl`、恢复状态机、执行面**：外部控制与死亡恢复是产品行为，不是知识。
 - **`OgcdLoss/`（879 行）**：S4 的读数靠它复现；在 KPI 层能给出「第二发兑现 / 丢失」之前不删。
 - **契约层、模拟世界、`BardJobFacts`、`tools/bard-baseline.ps1`**：等价基线与事实源，删了就无法证明改动没改坏。
@@ -697,7 +699,7 @@ A1─A2─A3─A4─A5─A6─A7
 5. **留出**：`eval --suite=heldout` + 另两个副本。
 6. **配对**：`run --seeds=0:20 --against=<incumbent-genome.json> --bootstrap` 的 95 % 下界（`run` 不读 `--ruler`）。
 7. **KPI**：`eval kpi` 五原则表。
-8. **报告**：写清命令、日期、范围；分数只进 [readings.md](../ai-acr/readings.md)。
+8. **报告**：写清命令、日期、范围；分数只进 [readings.md](../../ai-acr/readings.md)。
 
 # 版本更新后的重训流程
 
@@ -714,11 +716,11 @@ A1─A2─A3─A4─A5─A6─A7
 10 gate                   出「本版默认门槛 / 影子价格 / 续期价值 / 结构参数」的清单
 ```
 
-**命令面以 [target-architecture.md](../ai-acr/target-architecture.md) 为准**：当前只有 `eval` / `train` / `run` / `trace` / `death-recovery` / `ogcd-loss` / `fflogs-benchmark` 等在跑；`data` / `codegen` / `fit` / `gate` 是新建 `BardAI.Data` / `BardAI.Codegen` 之后的命令，别拿这份流水线当「今天就能跑」。
+**命令面以 [target-architecture.md](../../ai-acr/target-architecture.md) 为准**：当前只有 `eval` / `train` / `run` / `trace` / `death-recovery` / `ogcd-loss` / `fflogs-benchmark` 等在跑；`data` / `codegen` / `fit` / `gate` 是新建 `BardAI.Data` / `BardAI.Codegen` 之后的命令，别拿这份流水线当「今天就能跑」。
 
 **第 5 步是硬闸**：保真度不达标时，后面每一步都只是「更符合我们自己写的世界」，跑出来的数不许用于决策。这条闸门是整个流程能不能「自动重推演」的分界线。**没有 gauge 探针时，第 5 步只覆盖日志可见面，报告要单列未测项。**
 
-**两类版本更新要分开说**（判据与边界见 [utility-model.md](../ai-acr/utility-model.md)「不是终点」）：
+**两类版本更新要分开说**（判据与边界见 [utility-model.md](../../ai-acr/utility-model.md)「不是终点」）：
 
 | 类型 | 例 | 改什么 | 耗时 |
 |---|---|---|---|
@@ -745,7 +747,7 @@ A1─A2─A3─A4─A5─A6─A7
 
 | 情形 | 处置 |
 |---|---|
-| **D0 标准与强化都 < 0.3 %** | **D3–D5 停止**；D 只保留 D1/D2 的数据与诊断，A–C 的产出不受影响；在 [negative-results.md](../ai-acr/negative-results.md) 记一条新 ADR |
+| **D0 标准与强化都 < 0.3 %** | **D3–D5 停止**；D 只保留 D1/D2 的数据与诊断，A–C 的产出不受影响；在 [negative-results.md](../../ai-acr/negative-results.md) 记一条新 ADR |
 | D0 标准 < 0.3 % 但强化 ≥ 0.3 % | 先修 D6 结构 / 续跑，不进入 V 拟合；把 `D0b` 的差值写进报告 |
 | 续期价值两轮达不到 D0 一步改进的 80 % | 保留一步续跑做离线测量，热路径维持现行搜索 |
 | 价格层接进后掉分或 `dotUptime < 95 %` | 整层删除，回到只算 DoT 的终值 |
@@ -756,8 +758,8 @@ A1─A2─A3─A4─A5─A6─A7
 
 # 纪律
 
-1. **先读负结果**：提任何「交给学习 / 拉长视界 / 加一维权重」之前先看 [negative-results.md](../ai-acr/negative-results.md)，以及 [utility-model.md](../ai-acr/utility-model.md)「负结果的正确读法」——那张表区分了「被否定的假设」与「没被否定的假设」。
-2. **读数只有一个出处**：分数只写 [readings.md](../ai-acr/readings.md)。
+1. **先读负结果**：提任何「交给学习 / 拉长视界 / 加一维权重」之前先看 [negative-results.md](../../ai-acr/negative-results.md)，以及 [utility-model.md](../../ai-acr/utility-model.md)「负结果的正确读法」——那张表区分了「被否定的假设」与「没被否定的假设」。
+2. **读数只有一个出处**：分数只写 [readings.md](../../ai-acr/readings.md)。
 3. **口径变就重采 KPI**：A4 只改 KPI 口径、不改决策；行为基线应保持，`eval kpi --tag` 建新读数，旧读数标「旧口径」。
 4. **未测就是未测**：采集器没覆盖的指标写「未测」；没有探针就不写 `probe`。
 5. **每一步可单独回滚**：A2 / A3 纯增量；A4 是口径；B3 动模拟世界（唯一一处），其余 B / C 只动训练器与数据；D 每轮一个开关。

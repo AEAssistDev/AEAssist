@@ -6,7 +6,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// D0（`docs/plans/2026-10-25-bard-ai-rebuild-program.md` §D0）的接缝与算术：
+// D0（`docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md` §D0）的接缝与算术：
 //
 //   1. 空强制列表 == 没有接缝（逐位相同）；强制基线前缀重放 == 基线（逐位相同）；
 //   2. 候选枚举 = 决策帧上策略自己的 ready GCD 候选面，顺序确定、上限 20；

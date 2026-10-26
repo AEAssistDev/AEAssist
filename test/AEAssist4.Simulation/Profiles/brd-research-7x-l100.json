@@ -42,32 +42,32 @@
     },
     {
       "kind": "owner",
-      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
+      "reference": "docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
       "claim": "owner: all DoTs share one global 3 s tick clock anchored at Reset; refreshing a DoT never re-phases the clock (resolves dot-tick-phase)."
     },
     {
       "kind": "owner",
-      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
+      "reference": "docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
       "claim": "owner: effects settle on the submit path; this job has no cast actions, so cast-end application is not observable (resolves cast-end-application)."
     },
     {
       "kind": "owner",
-      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
+      "reference": "docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
       "claim": "owner: a self-buff or gauge change lands before the same action's direct damage (resolves self-buff-ordering)."
     },
     {
       "kind": "owner",
-      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
+      "reference": "docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md (B0)",
       "claim": "owner: auto-attack is not modeled on either side and never enters any score (resolves auto-attack-excluded)."
     },
     {
       "kind": "owner",
-      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0/B3), test/AEAssist4.Simulation/BardGaugeModel.cs:296",
+      "reference": "docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md (B0/B3), test/AEAssist4.Simulation/BardGaugeModel.cs:296",
       "claim": "owner: a 45 s song judges Repertoire 14 times (43 s switch 14, 34 s Army's Paeon 11), first at elapsed 3 s, and the 45.0 s expiry itself is not judged; the timer is the song's own 3 s clock, reset on SetSong (resolves song-judgement-count)."
     },
     {
       "kind": "owner",
-      "reference": "docs/plans/2026-10-25-bard-ai-rebuild-program.md (B0/B4), src/AEAssist4/Modules/CombatRoutine/CombatScheduler.cs:17",
+      "reference": "docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md (B0/B4), src/AEAssist4/Modules/CombatRoutine/CombatScheduler.cs:17",
       "claim": "owner: the client input queue is not simulated; the host queue window is 500 ms (CombatScheduler.ActionQueueWindowMs) and a decision must be ready at least 200 ms before the GCD is ready, with 300 ms as the target (resolves input-queue-depth)."
     },
     {

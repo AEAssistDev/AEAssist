@@ -5,7 +5,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// D1/D2（`docs/plans/2026-10-25-bard-ai-rebuild-program.md` §D1/§D2）的四条硬性质：
+// D1/D2（`docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md` §D1/§D2）的四条硬性质：
 //
 //   1. 划分完整性：每一发可执行的日志 GCD 施法恰好是一条决策点或一条例外，且世界接受的发数
 //      等于 `humanApplied` 的决策点数；

@@ -7,7 +7,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `eval decisions`：D1 决策点数据集（`docs/plans/2026-10-25-bard-ai-rebuild-program.md` 的 D1）。
+/// `eval decisions`：D1 决策点数据集（`docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md` 的 D1）。
 ///
 /// 对每个参考集（`reference` / `reference-101` / `reference-102` = `lindwurm` / `m1s` / `m2s`）的每条 parse：
 /// 用 B6 的强制时刻重放把日志施法放进世界，在每个**可决策的 GCD 决策帧**上录下策略看到的状态、它自己的

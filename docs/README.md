@@ -52,11 +52,13 @@
 
 ## 当前计划
 
-- [2026-10-25-bard-ai-rebuild-program.md](plans/2026-10-25-bard-ai-rebuild-program.md) — 评估面（采集器、相对门槛、CI 门）→ 事实层（六条机制裁决的编码与复核、歌尾判定、提交提前量）→ 环境层 → **D0 天花板测量** → 训练与价值（价格、续期价值、门槛兜底）→ 版本升级演练；含「训什么 / 不训什么」与重训流程。上一份计划（BardAI 结构与遗留项收敛）已执行完毕并归档，见下方「归档」。
+无（2026-10-26 关闭；上一份见下方归档）。
 
 ## 归档（非现行）
 
 历史计划与实验记录保留决策与读数出处，**不作为现行依据**；现行参考见 [ai-acr/README.md](ai-acr/README.md)，负结果索引见 [ai-acr/negative-results.md](ai-acr/negative-results.md)。
+
+- [2026-10-25-bard-ai-rebuild-program.md](archive/plans/2026-10-25-bard-ai-rebuild-program.md) — 评估面 → 事实层 → 环境层 → D0 天花板测量 → 训练与价值 → 版本升级演练。**2026-10-26 关闭**：A–C 与 D0/D1/D2/D6 交付；价格（D3）与续期价值（D4）两轮负结果，D5/X4/X5 按中止条款不做。
 
 - [2026-10-23-window-order-and-dot-timing.md](archive/plans/2026-10-23-window-order-and-dot-timing.md)
 - [2026-10-23-buff-coverage-and-distillation.md](archive/plans/2026-10-23-buff-coverage-and-distillation.md)

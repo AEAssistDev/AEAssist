@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `eval ceiling`：D0 一步改进下界（`docs/plans/2026-10-25-bard-ai-rebuild-program.md` 的 D0）。
+/// `eval ceiling`：D0 一步改进下界（`docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md` 的 D0）。
 ///
 /// 一台机器上的完整测量只做三件事：跑基线、每个决策点 × 候选各跑一场完整 episode、把增益按
 /// 120 秒折算后判门。读数写 `brd-ceiling-v1` JSON + 同源 Markdown；`--generated-on` 必填且不读墙钟，

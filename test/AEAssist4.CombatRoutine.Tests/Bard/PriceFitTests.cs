@@ -6,7 +6,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// D3（`docs/plans/2026-10-25-bard-ai-rebuild-program.md` §D3）的门：
+// D3（`docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md` §D3）的门：
 //
 //   1. 价格层的**叶子增量**逐项等于契约公式（含 DoT 的 25/20 缩放与 GCD 槽单独减）；
 //   2. 全 0 价格 == 没有价格层（整条 episode 逐位相同）——加的全是 0，不改任何比较；

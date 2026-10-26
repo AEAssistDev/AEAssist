@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `eval structure`：D6 的结构参数坐标搜索（`docs/plans/2026-10-25-bard-ai-rebuild-program.md` 的 D6）。
+/// `eval structure`：D6 的结构参数坐标搜索（`docs/archive/plans/2026-10-25-bard-ai-rebuild-program.md` 的 D6）。
 /// 训练族 11 场 × `--seeds` 个配对种子上与现任配对比较，两轮 × 四坐标；胜者再查 Selection /
 /// HeldOut（mix5..8）与单配置墙钟。产物是 `brd-structure-v1` 的 JSON + Markdown
 /// （契约见 `docs/contracts/brd-structure-v1.md`）。**门只报告、不决定退出码**（与 ceiling / utility 同）。

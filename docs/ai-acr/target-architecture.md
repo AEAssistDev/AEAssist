@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答彻底改造之后 `AEAssist.ACR.BardAI` 与训练器工程由什么组成、数据怎么流动、每个工程拥有什么、构建期生成什么、运行时热路径是什么；读者是要动这次改造的人；不回答分步执行顺序（见 [重建程序](../plans/2026-10-25-bard-ai-rebuild-program.md)）、不回答指标定义（见 [evaluation.md](evaluation.md)）、不回答当前实现（见 [decision-path.md](decision-path.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答彻底改造之后 `AEAssist.ACR.BardAI` 与训练器工程由什么组成、数据怎么流动、每个工程拥有什么、构建期生成什么、运行时热路径是什么；读者是要动这次改造的人；不回答分步执行顺序（见 [重建程序](../archive/plans/2026-10-25-bard-ai-rebuild-program.md)）、不回答指标定义（见 [evaluation.md](evaluation.md)）、不回答当前实现（见 [decision-path.md](decision-path.md)）。
 
 > **这是目标态，不是现状。**本文描述的是「训练与数据面落地之后」的形状；每一节末尾的「现状」只用于对照，不承诺这些类型已经存在。迁移映射见文末。
 

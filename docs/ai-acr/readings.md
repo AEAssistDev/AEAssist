@@ -655,24 +655,24 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval utility --g
 （先投影掉 bias/elapsed/fightRemaining/fightEndKnown），留出 **Bellman** 残差第 4 轮最低
 （5 641 724 → 1 558 623 → 415 432 → **170 437** → 第 5 轮反升）→ 停。墙钟 **29.1 min**（20 workers）。
 
-**诱导策略**（叶子 `Damage + V(s)`，替换 `TerminalStock`）：
+**诱导策略**（叶子 `Damage + V(s)`，替换 `TerminalStock`）——**同一命令两次运行的读数不一致**：
 
-| 副本 | 基线 | 有 V | Δ | dotUptime |
+| 运行 | free | lindwurm | 合并 120 s | dotUptime |
 |---|---|---|---|---|
-| free | 42 811.7 | 40 560.8 | **−5.258 %** | **55.78 %** |
-| lindwurm | 101 778.7 | 92 288.4 | **−9.324 %** | **34.27 %** |
-| 合并 120 s | 32 992.4 | 30 712.0 | **−6.912 %** | — |
+| A（原始报告 / `artifacts/tmp/d4/utility-round-final.log`） | −5.258 % | −9.324 % | **−6.912 %** | 55.8 / 34.3 % |
+| B（当前 `artifacts/utility/`，`utilityHash` 0704244f…） | −4.443 % | −5.863 % | **−5.021 %** | 76.9 / 63.3 % |
 
-`eval --suite=selection --utility=…`：29 058.59 → 27 376.6（−5.79 %）。配对 seed 0:8：mean −953.3，
-ci95 **[−1 115.6, −786.4]**。判据 **① FAIL**（−6.912 % < +0.4968 %）、**② FAIL**（下界 ≤0）、
-**③ FAIL**（34.27 % < 95 %）；`ControlViolations = 0`。
+**两跑都不过门，但数值不能逐位复现**：`eval utility` 的确定性在并行采样/MC 累加上没有被钉住
+（`--utility-model=state` 复现的是运行 B 的 artifact，不是报告 A 的 prose）。这一节的读数按「一次运行」引用，
+**不要拿单个数当可复现基线**；A 的配对 seed 0:8 为 mean −953.3、ci95 [−1 115.6, −786.4]，B 的对应值见其
+`fit.json`。判据在任一运行下都是 **① FAIL、② FAIL、③ FAIL**（B 的 DoT 76.9 % 也 < 95 %）。
 
-**为什么失败（不是噪声）**：V 的**水平**被时间特征吃掉（elapsed +153 996、fightRemaining +126 534），
+**为什么失败（机制，不是噪声）**：V 的**水平**被时间特征吃掉（elapsed +153 996、fightRemaining +126 534），
 分区投影后 **DoT 剩余系数仍为负**（caustic −2 170、storm −729），叶子因此惩罚补 DoT → DoT 覆盖崩
 → 伤害掉。根因是「拟合 V 的水平 + 资源项与时间强共线」的目标形式；满轮约 3× 状态（外推 ≈1.38 h），
 同形式不会翻盘。按计划 D4 中止：**保留 D0 一步续跑做离线测量，热路径维持现行搜索**；价值层
 `--utility` 保持 opt-in，默认 null、selection 逐字节不变（29 058.59，两跑 stdout SHA-256 相同）。
-`utilityHash` 与完整系数表在 `artifacts/utility/fit.json` / `fit.md`（本地可重跑；同一组参数应逐字节复现）。
+`utilityHash` 与完整系数表在 `artifacts/utility/fit.json` / `fit.md`（**可重跑，但不承诺逐字节**）。
 
 # D6 结构参数（2026-10-26 本机；冻结现值）
 
@@ -707,10 +707,11 @@ width 4/8/12/16、ogcdPerSlot 1/2/3、gcdBranches 4/6/8；训练族 11 场 × �
 | **contrast r² / rmse**（减掉状态均值，只看动作差） | **−2.5106** / 371.5 | **−3.1411** / 467.6 |
 
 诱导策略：**合并 −6.608 %**（配对 ci95 [−1 963.3..−1 584.1]），`dotUptime` **100 %**、违规 0——
-DoT 崩的问题被动作交互修好了（`dotMissingOrLow × refresh` = −1 796.7，语义正确：低 DoT 时刷新更值钱），
-但整体仍掉 6.6 %。原因在 **contrast r² 为负**：模型只解释得了「状态有多好」的水平，解释不了
-「同一个状态里哪个动作更好」的差；线性动作特征不足以排序。`utilityHash = e8be22b8…`（产物在
-`artifacts/utility-advantage/`）。
+DoT 覆盖率被动作交互从 34–56 % 拉回 100 %，但代价是**偏早刷新**：`dotMissingOrLow × refresh` 的系数是
+**−1 796.7**，含义是「DoT 已经低了，刷新的价值更低」（不是更低时更值钱），再叠上 `targetLife × refresh`
+的 +745.8，greedy 会拿 DoT 覆盖换 GCD，伤害仍掉 6.6 %。原因在 **contrast r² 为负**：模型只解释得了
+「状态有多好」的水平，解释不了「同一个状态里哪个动作更好」的差；线性动作特征不足以排序。
+`utilityHash = e8be22b8…`（产物在 `artifacts/utility-advantage/`）。
 
 **两轮都未过判据① → 按计划 D4 中止**：保留 D0 一步续跑做离线测量，热路径维持现行搜索；
 `--utility` 两轮都保持 opt-in，默认路径逐字节 29 058.59。下一轮若再试，问题不在采样量，在函数类
