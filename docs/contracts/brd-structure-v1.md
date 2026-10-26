@@ -46,7 +46,9 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval structure `
 6. 两个坐标都没换人且**所有候选都落在噪声线内** ⇒ `stopReason = "frozen-noise"`，报告写 `note = "不再搜"`；
    有候选越过噪声线但被留出轴 / 墙钟拦下 ⇒ `"frozen-gate"`；换过人 ⇒ `"accepted"`。
 7. 墙钟：一个配置 = 训练族全部配对样本的并行求值（`--workers`，未给时按满核，最多 20）。
-   它是**测量预算**，不是单帧决策成本。
+   它是**测量预算**，不是单帧决策成本；20 秒是 20 核机上的预算（`--seeds=0:1` 时多数配置
+   5–17 秒，`--seeds=0:3` 的 heavy 配置可到 34–42 秒）。核数更少时先把 `--seeds` 或 `--workers`
+   调小，否则墙钟门会把配置全部判掉。
 
 ## 字段（摘要）
 

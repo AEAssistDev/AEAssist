@@ -524,8 +524,9 @@ A1─A2─A3─A4─A5─A6─A7
 ## D6 结构参数
 
 > 状态（2026-10-26）：**已执行，冻结现值**。`eval structure` 在 12 个配置上做坐标搜索 ×2 轮
-> （depth 8/8/2/6 为起点），**全部候选落在 0.3 % 噪声线内**（最好的是 depth=4 的 **+0.037 %**；
-> 配对下界全部 ≤ 0；width=16 的墙钟 22.7 s 超 20 s 门）→ `stopReason=frozen-noise`，**不再搜**。
+> （depth 8/8/2/6 为起点），**全部候选落在 0.3 % 噪声线内**（最好的是 depth=10 的 **+0.125 %**，
+> 配对下界 +21.7 为正但远小于 0.3 %；width=16 的墙钟 21.7 s 超 20 s 门；`ogcdPerSlot=3` 与
+> `gcdBranches=8` 与现值逐位相同）→ `stopReason=frozen-noise`，**不再搜**。全程 339.7 s。
 > 四个整数保持不变；默认路径逐字节 29 058.59。读数见 [readings.md](../ai-acr/readings.md) 的「D6」，
 > 契约见 [brd-structure-v1.md](../contracts/brd-structure-v1.md)。
 

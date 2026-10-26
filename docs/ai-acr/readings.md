@@ -711,17 +711,18 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval structure -
 ```
 
 四个整数（束深 / 束宽 / 每槽 oGCD 分支 / 候选结构动作）坐标搜索 ×2 轮，网格 depth 4/6/8/10/12、
-width 4/8/12/16、ogcdPerSlot 1/2/3、gcdBranches 4/6/8；训练族 11 场 × 配对 seed，共 349 s。
+width 4/8/12/16、ogcdPerSlot 1/2/3、gcdBranches 4/6/8；训练族 11 场 × 配对 seed，共 **339.7 s**。
 
 | 坐标 | 最好候选 | 训练增益 | 配对 ci95 | 墙钟 | 裁决 |
 |---|---|---:|---|---:|---|
-| depth | 4 | **+0.037 %** | [−421.6..412.0] | 4.9 s | noise-line |
-| width | 16 | −0.107 % | — | **22.7 s** | 超 20 s 门 + noise-line |
-| ogcdPerSlot | 1/3 | ≈0 % | — | 9–11 s | noise-line |
-| gcdBranches | 4/8 | 0.000 % | [−18.3..17.8] / 0 | 11 s | noise-line |
+| depth | 10 | **+0.125 %** | [+21.7..223.7] | 13.9 s | below-noise-line（下界正，但 < 0.3 %） |
+| width | 16 | −0.107 % | [−415.2..460.5] | **21.7 s** | 超 20 s 门 + noise-line |
+| ogcdPerSlot | 1/3 | −0.021 % / 0 % | — | 9–11 s | noise-line（3 与 2 逐位相同） |
+| gcdBranches | 4/8 | 0.000 % | [−18.3..17.8] / 0 | 10–11 s | noise-line（8 与 6 逐位相同） |
 
 **判定：全部落在 0.3 % 噪声线内 → 冻结现值 8/8/2/6，写「不再搜」**（计划 D6 中止条款）。
-默认路径逐字节不变（selection 29 058.59）；`eval structure` 只报告门、不决定退出码。
+默认路径逐字节不变（selection 29 058.59；显式传旧默认值的 stdout SHA-256 与不传相同）；
+注入是真的（`--ogcd-per-slot=1` → 29 231.86）。`eval structure` 只报告门、不决定退出码。
 
 # E1 版本升级演练（2026-10-26 本机，7.5→7.6 假补丁）
 
