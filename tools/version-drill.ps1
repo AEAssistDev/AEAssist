@@ -620,10 +620,15 @@ $sb = [System.Text.StringBuilder]::new()
 [void]$sb.AppendLine("> 本报告由 ``tools/version-drill.ps1`` 生成；artifacts 已 gitignore，不改变 live 树的 tracked 文件。")
 [void]$sb.AppendLine()
 $overall = if ($fatal) { "**失败（脚本异常）**" } else {
+    # "完成" 只描述流程跑完；gap / no-op 是**能力缺口**，必须在结论里点名，不能藏在表里。
     $failedCount = @($script:steps | Where-Object { $_.Status -eq "fail" }).Count
-    if ($failedCount -gt 0) { "**完成，$failedCount 个步骤 fail**" }
+    $gapCount = @($script:steps | Where-Object { $_.Status -eq "gap" }).Count
+    $noOpCount = @($script:steps | Where-Object { $_.Status -eq "reference-side-unchanged" }).Count
+    $headline = "**已执行（流程跑完），但不是「跑通」**"
+    if ($failedCount -gt 0) { "$headline：$failedCount 个步骤 fail" }
+    elseif ($gapCount -gt 0 -or $noOpCount -gt 0) { "$headline：$gapCount 个步骤阻塞、$noOpCount 个步骤 no-op" }
     elseif ($cleanupStep.Status -eq "pass") { "**完成**" }
-    else { "**完成，但收尾断言未过**" }
+    else { "$headline：收尾断言未过" }
 }
 [void]$sb.AppendLine("结论：$overall。总墙钟 $(Format-Seconds $totalSeconds)；逐项见下表。")
 [void]$sb.AppendLine()

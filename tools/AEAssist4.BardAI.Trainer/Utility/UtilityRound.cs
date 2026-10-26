@@ -142,9 +142,11 @@ internal static class UtilityRound
         }
 
         Console.WriteLine(
-            $"  paired ruler seeds {options.RulerFrom}:{options.RulerTo} -> "
-            + $"mean={gate.Paired.Mean:0.0} ci95=[{gate.Paired.Lower:0.0}..{gate.Paired.Upper:0.0}] "
-            + $"n={gate.Paired.Samples} n_eff={gate.Paired.EffectiveSamples}");
+            gate.PairedEvaluated
+                ? $"  paired ruler seeds {options.RulerFrom}:{options.RulerTo} -> "
+                  + $"mean={gate.Paired.Mean:0.0} ci95=[{gate.Paired.Lower:0.0}..{gate.Paired.Upper:0.0}] "
+                  + $"n={gate.Paired.Samples} n_eff={gate.Paired.EffectiveSamples}"
+                : "  paired ruler off (--utility-ruler=off) -> criterion 2 not evaluated; the gate stays closed");
         Console.WriteLine($"  {gate.Gate.Describe()}");
         Console.WriteLine($"  utilityHash={utilityHash}");
         Console.WriteLine($"  -> {Path.Combine(options.OutputDirectory, "utility.json")}");
@@ -199,23 +201,34 @@ internal static class UtilityRound
             reading.ControlViolations, reading.BaselineControlViolations));
 
         // 判据②：**同一批 seed** 上两条策略各跑一遍，配对差值的 95 % bootstrap 下界。
-        var deltas = new List<double>(options.RulerTo - options.RulerFrom);
-        var signatures = new HashSet<string>(StringComparer.Ordinal);
-        for (var seed = options.RulerFrom; seed < options.RulerTo; seed++)
+        // `--utility-ruler=off` 时判据②**不评**：用 NaN 作哨兵（`lower > 0` 必为 false，门不会
+        // 因为"没评"而放行），而不是让空样本进 Bootstrap 崩掉（E1 演练在 2026-10-26 撞到过）。
+        PairedBootstrapResult paired;
+        if (options.RulerTo > options.RulerFrom)
         {
-            var split = EpisodeSplits.Of(seed);
-            if (!EpisodeSplits.IsTuningAllowed(split))
-                throw new ArgumentException($"ruler seed {seed} is in {split}; the ruler may not read sealed/stress.");
-            var runOptions = new EpisodeRunOptions(seed, split, episode);
-            var baseline = EpisodeSuite.Run(runOptions, weights);
-            var arm = EpisodeSuite.Run(new EpisodeRunOptions(seed, split, episode with { Utility = utility }), weights);
-            deltas.Add(arm.Objective - baseline.Objective);
-            signatures.Add(arm.Scenario.Signature());
+            var deltas = new List<double>(options.RulerTo - options.RulerFrom);
+            var signatures = new HashSet<string>(StringComparer.Ordinal);
+            for (var seed = options.RulerFrom; seed < options.RulerTo; seed++)
+            {
+                var split = EpisodeSplits.Of(seed);
+                if (!EpisodeSplits.IsTuningAllowed(split))
+                    throw new ArgumentException($"ruler seed {seed} is in {split}; the ruler may not read sealed/stress.");
+                var runOptions = new EpisodeRunOptions(seed, split, episode);
+                var baseline = EpisodeSuite.Run(runOptions, weights);
+                var arm = EpisodeSuite.Run(new EpisodeRunOptions(seed, split, episode with { Utility = utility }), weights);
+                deltas.Add(arm.Objective - baseline.Objective);
+                signatures.Add(arm.Scenario.Signature());
+            }
+
+            paired = PairedStats.Bootstrap(deltas, effectiveSamples: signatures.Count);
+        }
+        else
+        {
+            paired = new PairedBootstrapResult(-1d, -1d, -1d, 0, 0, 0);
         }
 
-        var paired = PairedStats.Bootstrap(deltas, effectiveSamples: signatures.Count);
-        var gate = UtilityGateArithmetic.Decide(combinedGain, paired.Lower, minDot, maxViolations);
-        return new InducedGateReading(readings, paired, gate, combinedGain, minDot, maxViolations);
+        var gate = UtilityGateArithmetic.Decide(combinedGain, paired.Lower, minDot, maxViolations, pairedEvaluated: options.RulerTo > options.RulerFrom);
+        return new InducedGateReading(readings, paired, gate, combinedGain, minDot, maxViolations, options.RulerTo > options.RulerFrom);
     }
 
     // ---------------------------------------------------------------- 证据摘要
@@ -461,6 +474,7 @@ internal static class UtilityRound
                 {
                     ["from"] = options.RulerFrom,
                     ["to"] = options.RulerTo,
+                    ["evaluated"] = induced.PairedEvaluated,
                     ["mean"] = induced.Paired.Mean,
                     ["lower"] = induced.Paired.Lower,
                     ["upper"] = induced.Paired.Upper,
@@ -621,7 +635,8 @@ internal static class UtilityRound
         UtilityGate Gate,
         double CombinedGain,
         double MinDotUptime,
-        int MaxControlViolations);
+        int MaxControlViolations,
+        bool PairedEvaluated);
 
     private sealed record V0Summary(
         int States,

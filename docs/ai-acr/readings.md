@@ -725,7 +725,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 | S6 fit value / gate | **gap** | 命令不存在；`fit value` 原来打 help 返回 0（已改为退出 2 + 墓碑） |
 | S8 收尾 | pass 11.5 s | worktree 删除、tracked 干净、selection **29058.59** |
 
-**三个真问题（下一轮优先项）**：① `fit value` 与 `gate` 没实现，未知命令原来静默成功（已修）；
+**三个真问题（下一轮优先项）**：① 步骤 10 `gate` 仍缺；步骤 9 已由 D4 的 `eval utility` 补上，演练的最小缩减轮
+在 `--utility-ruler=off` 下撞到空样本 bootstrap 崩溃（已修成「判据②不评、失败关闭」），未知命令现在一律退出 2；
 ② **DoT 时长两个源**——世界读 `GeneratedFacts.DotDurationMs`（gauge 42000），`facts.json.statuses[]` 仍写 45000，
 `factsHash` 只覆盖 statuses、看不见真正改世界的字段，只改 gauge 会让 `FactsReconciliationTests` 红；
 ③ `data ingest` / `data facts`（事实推导）/ `data reference` 仍是桩：7.6 的门槛只能换版本号，不能真重算。

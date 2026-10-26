@@ -58,10 +58,11 @@ internal static class UtilityGateArithmetic
         double combinedGain,
         double pairedLower,
         double minDotUptime,
-        int controlViolations)
+        int controlViolations,
+        bool pairedEvaluated = true)
     {
         var gainPass = combinedGain >= RequiredGain;
-        var pairedPass = pairedLower > 0d;
+        var pairedPass = pairedEvaluated && pairedLower > 0d;
         var dotPass = minDotUptime >= MinDotUptime;
         var violationsPass = controlViolations == 0;
         return new UtilityGate(
@@ -73,7 +74,8 @@ internal static class UtilityGateArithmetic
             combinedGain,
             pairedLower,
             minDotUptime,
-            controlViolations);
+            controlViolations,
+            pairedEvaluated);
     }
 
     /// <summary>判据原文（打印/落盘用；不是从读数反推的）。</summary>
@@ -92,13 +94,17 @@ internal readonly record struct UtilityGate(
     double CombinedGain,
     double PairedLower,
     double MinDotUptime,
-    int ControlViolations)
+    int ControlViolations,
+    bool PairedEvaluated = true)
 {
     internal string Describe() =>
         $"{(Pass ? "PASS" : "FAIL")}: {UtilityGateArithmetic.Criterion} "
         + $"[combinedGain={CombinedGain:+0.000%;-0.000%;0.000%} "
         + $"{(GainPass ? ">=" : "<")} {UtilityGateArithmetic.RequiredGain:+0.000%;-0.000%;0.000%}, "
-        + $"pairedCi95Lower={PairedLower:+0.000;-0.000;0.000} {(PairedPass ? ">" : "<=")} 0, "
+        + $"pairedCi95Lower="
+        + (PairedEvaluated
+            ? $"{PairedLower:+0.000;-0.000;0.000} {(PairedPass ? ">" : "<=")} 0, "
+            : "not-evaluated (fails closed) ")
         + $"dotUptime={MinDotUptime:P2} {(DotUptimePass ? ">=" : "<")} 95.00%, "
         + $"controlViolations={ControlViolations} {(ControlViolationsPass ? "==" : "!=")} 0]";
 }

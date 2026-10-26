@@ -350,6 +350,13 @@ public class UtilityTests
         Assert.False(UtilityGateArithmetic.Decide(0.005d, 0.1d, 0.949d, 0).DotUptimePass);
         Assert.False(UtilityGateArithmetic.Decide(0.005d, 0.1d, 0.96d, 1).ControlViolationsPass);
 
+        // `--utility-ruler=off`：判据②不评时**失败关闭**——不能因为没评就放行（E1 演练 2026-10-26 的空样本崩溃修复）。
+        var notEvaluated = UtilityGateArithmetic.Decide(0.01d, -1d, 1d, 0, pairedEvaluated: false);
+        Assert.False(notEvaluated.PairedPass);
+        Assert.False(notEvaluated.Pass);
+        Assert.False(notEvaluated.PairedEvaluated);
+        Assert.Contains("not-evaluated", notEvaluated.Describe(), StringComparison.Ordinal);
+
         // 120 秒折算：free 2.0 / lindwurm 1.5，时长各 150 s。
         var combined = UtilityGateArithmetic.CombinedRelativeGain(
             [2d, 1.5d], [100d, 200d], [102d, 203d], [150_000L, 150_000L]);
