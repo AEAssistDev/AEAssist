@@ -482,6 +482,14 @@ A1─A2─A3─A4─A5─A6─A7
 | **X4** | `BardTuning` 的收益类五维；三道门的**决策权**（代码保留为兜底）；θ 从训练空间移出（偏好） | ≈ 200 行 | `Π` + `V` + D7 的覆盖率检查 | 连续两轮训练无回归；兜底分支有测试钉住 |
 | **X5** | 门槛表作为真相源（当前没有 `thresholds.json`；把 `BardTuning` / 搜索常量里的门槛降级为兜底，D5 产出的 thresholds 文件才是后续真相源） | — | `V` 过 D4 门 | 关掉门槛表后 `selection` 与留出轴不劣 |
 
+> 进度（2026-10-26）：**X0 与 X1 已执行**。X0 删掉 `Experimental/` 整目录与 csproj 的
+> `Compile Remove/Include` 条件，Active 文档不再点名 plan 层；X1 删掉 388 维解码
+> （`BardTuning.LegacyCount` / `FromWeights` 的 388 分支、`BardValuation.FromWeights`、
+> `GenomeLoader` 的 388 分支、三处测试里的 388 断言），**388 维已删除（X1）**，只保留 10 维基因组。
+> 两批都过：`-c Debug` / `-c Experimental -p:Platform=x64` 0 error、DocsNets 全绿、
+> `bard-baseline -Diff -Against x0-before` 18 组 trace + `eval --suite=selection`（29 058.59）逐字节一致。
+> X2–X5 未动。
+
 ## 不删清单
 
 - **束搜索与 rollout**：求解器是唯一不训练的东西，删了就没有「最优」可求。`V` 准了之后它会缩到 1–2 槽，但不会消失。

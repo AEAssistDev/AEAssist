@@ -181,7 +181,6 @@ tools/AEAssist4.BardAI.Trainer/
 | 三道手工门 | 效用层（`Exact + Π + V`）+ 门槛兜底 | 先做 D0 测天花板，再逐道移交决策权（掉 0.3 % 即回滚）；代码保留为分布外 fallback |
 | `BardTuning` 十维 | 运维开关（安全/偏好）+ 价格与续期价值在生成物里 | 十维里收益类五维迁到 `Π` 与 `V` |
 | `SimulatedActionSpecs` 手写 626 行 | 从 `facts.json` 加载 | 世界与包读同一份生成物 |
-| `Experimental/BardPlanLayer` | 删除或并入门槛表 | 它已不参与决策，迁移时一并清理 |
 
 # 风险
 

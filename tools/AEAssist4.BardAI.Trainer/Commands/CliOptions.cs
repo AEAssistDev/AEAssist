@@ -363,14 +363,13 @@ internal sealed class CliOptions
                 case "ruler": options.Ruler = CliOptionParsing.Require(key, value); break;
                 case "sigma-scale": options.SigmaScale = CliOptionParsing.Require(key, value).Trim(); break;
                 case "plans":
-                    // P4 的 plan 层已移入包的 `Experimental/`（A8b-3）：发布包里没有这层，
-                    // 训练器也不再能打开它。
+                    // P4 的 plan 层已整目录删除（X0）：包里没有这层，训练器也不再能打开它。
                     throw new NotSupportedException(
-                        "--plans was moved into the Experimental build configuration in A8b-3.");
+                        "--plans was removed in X0; the plan layer no longer exists.");
                 case "gcd-arbitration":
-                    // W1 的 GCD 仲裁臂随 plan 层一起移入 `Experimental/`（A8b-3）。
+                    // W1 的 GCD 仲裁臂随 plan 层一起删除（X0）。
                     throw new NotSupportedException(
-                        "--gcd-arbitration was moved into the Experimental build configuration in A8b-3.");
+                        "--gcd-arbitration was removed in X0 together with the plan layer.");
                 case "dot-pricing":
                     // W1 的 DoT 定价 A/B 臂已删除（A8b-2）：三条 DoT 恒按倍率快照口径定价。
                     throw new NotSupportedException(

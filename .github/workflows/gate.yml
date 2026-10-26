@@ -154,12 +154,12 @@ jobs:
         shell: powershell
         run: dotnet test test/AEAssist4.Analyzers.Tests -c Release -p:Platform=x64
 
-      # 第 7 条：实验臂构建。`src/AEAssist.ACR.BardAI/Experimental/` 只在
-      # `-c Experimental` 下编译，这一步保证它不腐坏。
+      # 第 7 条：实验构建配置。X0 已把 `src/AEAssist.ACR.BardAI/Experimental/`（plan 层）整目录删除，
+      # 配置本身保留，这一步保证 `-c Experimental` 仍能构建（0 error）。
       #
       # **必须放在最后**：ACR 落点是 Output/ACR/AEAssist.ACR.BardAI/，与 -c 无关；
       # 先跑 Experimental 会把 Release 包覆盖成实验版，后面的测试与性能门禁就读错产物。
-      - name: Build experimental arms
+      - name: Build experimental configuration
         shell: powershell
         run: dotnet build AEAssist4.sln -c Experimental
 

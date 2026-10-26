@@ -2,7 +2,7 @@
 
 > 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 目标态：Learned 已删除（A8b-4）、PlanLayer 已移入 `Experimental`（A8b-3）。本文按目标模块写，`现状（HEAD）` 一列只用于对照，不承诺这些类型名在 A8 后仍存在。
+> 目标态：Learned 已删除（A8b-4）。本文按目标模块写，`现状（HEAD）` 一列只用于对照，不承诺这些类型名在 A8 后仍存在。
 
 > **效用层的目标态不在这里。** 本文的「目标模块」只到 A 阶段的模块抽出，判据归属仍按现行实现写。哪条判据在目标态里由 `Exact` / `Π` / `V` 接管、哪几条保留为 mask 或兜底，见 [utility-model.md](utility-model.md)「迁移映射」。
 
@@ -30,10 +30,9 @@
 | `BardWindowValue` | `BardWindowPlanner` + `BardWindowSchedule` | 队友窗 + 开窗打分 |
 | `BardTuning` | 同名（`BardTuning.Prior`） | **唯一**可训参数集（10 维，不含安全参数） |
 | `IBardDiagnostics` | `BardDiagnostics`（A1-5：派生标签 `CurrentIntent` + `SecondOgcd` 观察者接缝 `IBardOgcdCommitObserver`，生产为 `null`；`BardPolicy` 只转发） | 诊断；热路径一次 null 判断。`BardOgcdCommitDiagnostics`（报告实现）在训练器 `OgcdLoss/`，发布包不含（T3） |
-| `Experimental/` | `BardPlanLayer` | 只在 `-c Experimental` 下编译；目前 plan 层已移入。单格 greedy 前瞻对照臂已随 S3 删除、学习版终端价值 V 已随 S3b 整条删除，都不在这里 |
 
 **不再建的目标类型（2026-10-26 决定）**：`BardFrameFacts`（只是给每次调用加一层只读包装）、`BardScorer`（单通道 + 单实现是纯间接）、`BardWindowScheduler` / `BardSongValue` / `BardWindowValue`（重命名收益为零，现名各自准确）、`IBardDiagnostics`（诊断面留在包内，只有训练器专用报告在 `tools/AEAssist4.BardAI.Trainer/OgcdLoss/`）。上表这些行读作**职责归属**，不是"待建类型"；逐条理由见 [2026-10-26 计划](../archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md) §1.2。
-**已删除 / 已移出的类型**：`PolicyLayout` / `PolicyWeights` / `BardLookahead*` / `BardOgcdCommitment*` / `BardTerminalValue*` / `BardPlanInput` 不再在发布包；plan 层只在 `Experimental/`。逐条决定与读数见 [negative-results.md](negative-results.md) §4/§11/§12 与 [2026-10-26 归档计划](../archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md)。
+**已删除 / 已移出的类型**：`PolicyLayout` / `PolicyWeights` / `BardLookahead*` / `BardOgcdCommitment*` / `BardTerminalValue*` 不再在发布包。逐条决定与读数见 [negative-results.md](negative-results.md) §4/§11/§12 与 [2026-10-26 归档计划](../archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md)。
 
 **默认值**：`BardPolicy.Default*` 常量与 `BardPolicyOptions` 的 init 初值（本文不抄值）。装配入口只有 `BardPolicy.Create`（`Ai/Runtime/BardPolicy.cs:47`），它只收 `BardPolicyOptions`（`Ai/Runtime/BardPolicyOptions.cs:9`）：**类型已存在**，不再是待办；训练器经 `EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射过来。唯一可训参数集是 `BardTuning`（[tuning.md](tuning.md)）。
 

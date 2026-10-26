@@ -15,8 +15,7 @@ internal static class EpisodeEvaluation
     internal static (double Objective, EpisodeResult[] Results) EvaluateAll(
         float[] weights, EpisodeOptions episode, IReadOnlyList<EpisodeScenario> scenarios)
     {
-        // P4：plan 层开关随这一场的 `EpisodeOptions` 走（默认 `Off` = 不建层，读数与 P4 之前逐位相同）。
-        // 实验臂（`--plans` / `--gcd-arbitration`）已移入包的 `Experimental/`（A8b-3）。
+        // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除；这里的装配只剩单通道。
         var policy = BardPolicy.Create(episode.ToPolicyOptions(weights));
         var results = new EpisodeResult[scenarios.Count];
         for (var index = 0; index < scenarios.Count; index++)
@@ -28,7 +27,7 @@ internal static class EpisodeEvaluation
     internal static EpisodeResult Evaluate(float[] weights, EpisodeOptions episode, EpisodeScenario scenario,
         Action<BardPolicy>? configure = null)
     {
-        // 实验臂（`--plans` / `--gcd-arbitration`）已移入包的 `Experimental/`（A8b-3）。
+        // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除；这里的装配只剩单通道。
         var policy = BardPolicy.Create(episode.ToPolicyOptions(weights));
         configure?.Invoke(policy);
         return RunOnce(policy, episode, scenario);

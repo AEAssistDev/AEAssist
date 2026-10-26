@@ -13,15 +13,15 @@
 | `src/AEAssist4.BardAI.Codegen` | 构建期生成（B0.5 桩）：`--verify` 空输入门；只认 JSON，不引用业务程序集。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果；不引用 Core。没有 ABI 版本号与校验，兼容性由共享源码、编译期与 `ContractsSurface.txt` 保证。 |
 | `src/AEAssist.ACR.Shared` | `BardOpeners` / `PlanSequence` / `SequenceStep` / `BardJobFacts` 源码，以 `<Compile Include>` 链接进包与模拟世界；ACR 包必须是单 DLL。`BardJobFacts` 是职业事实的唯一源。 |
-| `src/AEAssist.ACR.BardAI` | 默认诗人包：`Model + Beam + WindowPlan.Auto + SongPlan.Auto`；可训参数是 10 维 `BardTuning`，388 维只作旧文件解码。手动控制层走标准控件与 mutation。 |
+| `src/AEAssist.ACR.BardAI` | 默认诗人包：`Model + Beam + WindowPlan.Auto + SongPlan.Auto`；可训参数是 10 维 `BardTuning`（旧 388 维解码已删除，X1）。手动控制层走标准控件与 mutation。 |
 | `test/AEAssist4.Simulation` | 模拟战斗世界：唯一持有可变战斗状态；时间由虚拟时钟推进，帧按 `ICombatFrameSnapshotSource` 回填，动作机制按 `IMemApiAction` 回答。 |
 | `test/AEAssist4.Simulator` | Mock 全部 Dalamud 服务与撞墙的 MemApi 适配器，直接引用 Core；`SimulatorEnvironment.Apply` 按三张表替换帧来源、`IClock` 与 `IMemApiAction`。 |
 | `test/AEAssist4.CombatRoutine.Tests` | 契约、调度、生命周期、Bard 场景与文档网的跨层门禁；引用真实 BardAI DLL、Simulator、Simulation 与 Trainer。 |
 | `test/AEAssist4.Analyzers.Tests` | 分析器/生成器的 behavioral 测试：内存里搭编译，9 条诊断各有“会报 + 不报”，3 个生成器各有断言。 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 发布门禁的每帧分配基准。 |
 | `tools/AEAssist4.BardAI.Trainer` | 离线训练与评估，复用 `CombatScheduler` + `CombatFramePublisher` + `SimulatedCombatWorld`；不引用 Simulator。 |
-| `tools/AEAssist4.BardAI.Data` | 数据管道（B0.5 桩）：`ingest` / `facts` / `axes` / `reference`；只 BCL，不引用世界。 |
-| `test/AEAssist4.BardAI.Fidelity` | 事件级保真度（B0.5 桩）：Data 引用边界 + Codegen 空输入 smoke。 |
+| `tools/AEAssist4.BardAI.Data` | 数据管道：`axes`（C1/C2 逐秒共识轴 + 1 秒边界比对）与 `buffs`（C3 队友 buff 起始分布）已实装；`ingest` / `facts` / `reference` 仍是桩。只 BCL，不引用世界。 |
+| `test/AEAssist4.BardAI.Fidelity` | 事件级保真度（B6）与数据管道门禁：`fidelity` 报告契约、`data axes` / `data buffs` 的合成夹具与逐字节确定性、Data 引用边界 + Codegen 空输入 smoke。 |
 
 ## 构建
 
@@ -34,7 +34,7 @@ dotnet run --project test/AEAssist4.Simulator   # 启动模拟器
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头六阶段验收
 ```
 
-发布门禁的自动化版本是 `.github/workflows/gate.yml`：构建 → Codegen verify → KPI 只读 → 测试 → Fidelity → benchmark 阈值 → 分析器测试 → 实验臂构建。命令与阈值见 `docs/combat-routine-release-baseline.md`。
+发布门禁的自动化版本是 `.github/workflows/gate.yml`：构建 → Codegen verify → KPI 只读 → 测试 → Fidelity → benchmark 阈值 → 分析器测试 → 实验配置构建。命令与阈值见 `docs/combat-routine-release-baseline.md`。
 
 ## 环境要求
 

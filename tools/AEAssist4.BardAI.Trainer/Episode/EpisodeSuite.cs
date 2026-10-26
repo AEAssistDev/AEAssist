@@ -40,7 +40,7 @@ public static class EpisodeSuite
         }
 
         var scenario = EpisodeScenarios.ForSeed(options.Seed, options.Episode.DurationMs);
-        // 实验臂（`--plans` / `--gcd-arbitration`）随 A8b-3 移入包的 `Experimental/`，这里不再传；
+        // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除，这里不再传；
         // 外部传进来的 policy 用自己的配置。
         var chosen = policy ?? BardPolicy.Create(options.Episode.ToPolicyOptions(weights));
         // C5：扰动的 GCD 余量在**建世界之前**就要落地（rolling 跑道会按这个值铺第一发 GCD 的复唱）；

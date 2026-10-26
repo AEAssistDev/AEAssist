@@ -7,16 +7,12 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// A8a-3c-2：唯一一份收益类参数集 `BardTuning`（10 维）。三条硬约束：
 /// <list type="number">
 /// <item>先验逐字段等于改造前散落在各处的硬编码常量，所以接进任何消费者都是零回退。</item>
-/// <item>旧 388 维数组经 `BardTuning.FromWeights` 折算后必须**逐字段落回先验**（只有 DoT 刷新窗有同义字段）。</item>
-/// <item>只认 10 与 388 两种长度；其它长度当场抛，不静默落先验。</item>
+/// <item>10 维基因组经 `ToWeights` / `FromWeights` 往返必须逐位相等。</item>
+/// <item>只认 10 维；其它长度（含已删除的旧 388 维布局）当场抛，不静默落先验。</item>
 /// </list>
 /// </summary>
 public class BardTuningTests
 {
-    // 旧 388 布局只给 `FromWeights` 的解码测试用；生产与训练的基因组是 `BardTuning.Count`。
-    private const int LegacyTotal = 388;
-    private const int LegacyValuation = 380;
-
     [Fact]
     public void PriorEqualsTheConstantsThatWereHardcodedBefore()
     {
@@ -57,27 +53,9 @@ public class BardTuningTests
         var weights = tuning.ToWeights();
         Assert.Equal(BardTuning.Count, weights.Length);
         Assert.Equal(tuning, BardTuning.FromWeights(weights));
-    }
 
-    // 旧 388 维先验（全 0）：折算结果必须是**先验**，不是"0 毫秒的 DoT 窗口"。
-    [Fact]
-    public void Legacy388ArrayOfZerosLoadsThePrior()
-    {
-        Assert.Equal(BardTuning.Prior, BardTuning.FromWeights(new float[LegacyTotal]));
-    }
-
-    // 旧估值段只有第 0 维（DoT 刷新窗）在新基因组里有同义字段，其余七维没有同义项、必须被丢掉。
-    [Fact]
-    public void LegacyValuationSegmentCarriesOnlyTheDotRefreshWindow()
-    {
-        var weights = new float[LegacyTotal];
-        weights[LegacyValuation + 0] = 0.5f;   // 旧口径 8 000 × (1 + 0.5) = 12 000
-        weights[LegacyValuation + 1] = 0.5f;   // 换歌分母（新基因组无同义字段）
-        weights[LegacyValuation + 6] = 0.5f;   // 爆发开关倍率（新基因组无同义字段）
-
-        var tuning = BardTuning.FromWeights(weights);
-        Assert.Equal(12_000L, tuning.DotRefreshWindowMs);
-        Assert.Equal(BardTuning.Prior with { DotRefreshWindowMs = 12_000L }, tuning);
+        // 逐位往返：整数字段按 float 落盘再读回不丢精度，两个方向都是同一组 float。
+        Assert.Equal(weights, BardTuning.FromWeights(weights).ToWeights());
     }
 
     [Fact]
@@ -117,25 +95,24 @@ public class BardTuningTests
         Assert.Equal(BardTuning.Prior, BardPolicy.Create(new float[BardTuning.Count]).Tuning);
     }
 
-    // 旧入口只接受 10 维基因组。null、空、388 与其它长度都必须当场报错，不静默落先验。
+    // 旧入口只接受 10 维基因组。null、空与其它长度都必须当场报错，不静默落先验。
     [Fact]
     public void PolicyRejectsNullAndUnknownWeightLengths()
     {
         Assert.Throws<ArgumentNullException>(() => BardPolicy.Create((float[])null!));
         Assert.Throws<ArgumentException>(() => BardPolicy.Create(new float[BardTuning.Count - 1]));
         Assert.Throws<ArgumentException>(() => BardPolicy.Create(new float[BardTuning.Count + 1]));
-        Assert.Throws<ArgumentException>(() => BardPolicy.Create(new float[LegacyTotal]));
+        Assert.Throws<ArgumentException>(() => BardPolicy.Create(new float[100]));
     }
 
-    // `FromWeights` 只认两种形状；其它长度没有可验证的映射，一律抛。
+    // `FromWeights` 只认 10 维；其它长度没有可验证的映射，一律抛。
     [Fact]
     public void FromWeightsRejectsUnknownLengths()
     {
         Assert.Throws<ArgumentException>(() => BardTuning.FromWeights(default));
         Assert.Throws<ArgumentException>(() => BardTuning.FromWeights(new float[BardTuning.Count - 1]));
         Assert.Throws<ArgumentException>(() => BardTuning.FromWeights(new float[BardTuning.Count + 1]));
-        Assert.Throws<ArgumentException>(() => BardTuning.FromWeights(new float[LegacyTotal - 1]));
-        Assert.Throws<ArgumentException>(() => BardTuning.FromWeights(new float[LegacyTotal + 1]));
+        Assert.Throws<ArgumentException>(() => BardTuning.FromWeights(new float[BardTuning.Count * 2]));
     }
 
     // 基因组顺序是训练器与包之间的约定：用字面下标钉住，防止以后重排字段。

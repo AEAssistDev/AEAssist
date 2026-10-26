@@ -5,15 +5,14 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 输入文件装载：基因组（`LoadWeights` / `LoadWeightsOrPrior`，只认 10 维现行与 388 维旧格式）
+/// 输入文件装载：基因组（`LoadWeights` / `LoadWeightsOrPrior`，只认 10 维现行基因组）
 /// 与 `--proc-script` 运气脚本（`LoadProcScript` / `WithProcScript` / `DescribeProcScript` /
 /// `ReportProcScript`）。谁都要读同一份权重、同一份运气，否则两侧读数不可比。
 /// </summary>
 internal static class GenomeLoader
 {
-    // 基因组加载：只认两种长度——当前 10 维基因组、旧 388 维扁平权重。
-    // 388 维走 `BardTuning.FromWeights` 解码（只读末尾估值段的 DoT 刷新窗，其余维取先验），
-    // 产物统一成 10 维；其它长度没有可验证的映射，一律抛，静默落先验会掩盖"发的是别的基因组"。
+    // 基因组加载：只认当前 10 维基因组。旧 388 维布局的解码已随 X1 删除，388 与其它长度没有区别，
+    // 一律抛——静默落先验会掩盖"发的是别的基因组"。
     internal static float[] LoadWeights(string path)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(path));
@@ -23,18 +22,9 @@ internal static class GenomeLoader
         if (length == BardTuning.Count)
             return ReadWeights(array, length);
 
-        if (length == BardTuning.LegacyCount)
-        {
-            // 旧产物还能评估，但必须让人看见"这一轮只解码了估值段"。
-            Console.Error.WriteLine(
-                $"warning: '{path}' has {length} legacy weights; decoding only the valuation slots into "
-                + $"BardTuning's {BardTuning.Count} values (old intent/action dims are ignored).");
-            return BardTuning.FromWeights(ReadWeights(array, length)).ToWeights();
-        }
-
         throw new ArgumentException(
-            $"'{path}' contains a {length}-element 'w' array; expected {BardTuning.Count} (current genome) "
-            + $"or {BardTuning.LegacyCount} (legacy 388-dim weights).");
+            $"'{path}' contains a {length}-element 'w' array; expected {BardTuning.Count} "
+            + "(current genome). Unsupported lengths are rejected, not decoded.");
     }
 
     // 把 `w` 数组读成 float[]（长度已由调用方核过）。

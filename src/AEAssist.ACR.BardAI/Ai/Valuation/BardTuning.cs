@@ -7,7 +7,7 @@ namespace AEAssist.ACR.BardAI.Ai;
 /// 倍率比 1.216 / 完美音调余量 200 / 绝峰箭压窗 5 000、开窗提前量 250 与死区 0.04、两个溢出价 35 / 140、
 /// oGCD 集合分支上限 4），所以传 <see cref="Prior"/> 时读数与改造前逐位相同。
 /// **每一维都有决策侧的消费者**（2026-10-25 接线，见各字段注释）：θ → `BardDamageModel.ObjectiveDamage`
-/// 与 `BardWindowPlanner.WindowScore`；刷新窗 → 诊断标签 / `Experimental/` 谓词；倍率比 → `IronJawsDue`；
+/// 与 `BardWindowPlanner.WindowScore`；刷新窗 → 诊断标签；倍率比 → `IronJawsDue`；
 /// 压窗 → `ApexArrowDue`；余量 → `PitchPerfectDue`；提前量 → 开窗门；死区 → `ChooseWindowStart`；
 /// 两个溢出价 → `BardRollout` 的量谱结算；分支上限 → `CollectOgcdOptions`。
 /// **单位是"实际值"，不是权重数组里的原始系数**：换算只发生在消费点（例如
@@ -17,9 +17,6 @@ public readonly record struct BardTuning
 {
     /// <summary>基因组维数（<see cref="ToWeights"/> 的长度，训练器的搜索空间）。</summary>
     public const int Count = 10;
-
-    /// <summary>旧扁平权重布局的维数。**只用于解码旧文件**（`FromWeights` 的 388 分支），生产与训练的基因组是 <see cref="Count"/> 维。</summary>
-    public const int LegacyCount = 388;
 
     /// <summary>构造先验（全字段带初始值；C# 要求有字段初始值的结构显式声明无参构造）。</summary>
     public BardTuning()
@@ -67,16 +64,11 @@ public readonly record struct BardTuning
     public static BardTuning Prior => new();
 
     /// <summary>
-    /// 从扁平数组读基因组。两种形状，两种语义：
-    /// <list type="bullet">
-    /// <item>长度 <see cref="Count"/>（10）：**直接按字段顺序读**，训练器落盘的基因组就是它。</item>
-    /// <item>长度 <see cref="LegacyCount"/>（388）：**按旧布局的估值段解码**（见
-    /// <see cref="BardValuation.FromWeights"/>）。只有第 0 维"DoT 刷新窗"有同义字段；旧段其余七维没有
-    /// 同义项，一律取 <see cref="Prior"/>。**不做纯位置拷贝**：旧段是原始系数、新基因组是实际值。</item>
-    /// <item>其它长度：抛 <see cref="ArgumentException"/>——静默落先验会掩盖"发的是别的基因组"。</item>
-    /// </list>
+    /// 从扁平数组读基因组：**只认 <see cref="Count"/>（10）维**，按字段顺序读（训练器落盘的基因组就是它）。
+    /// 其它长度（含已删除的旧 388 维布局）一律抛 <see cref="ArgumentException"/>——静默落先验会掩盖
+    /// "发的是别的基因组"。
     /// </summary>
-    /// <param name="weights">10 维基因组或旧 388 维扁平权重。</param>
+    /// <param name="weights">10 维基因组。</param>
     public static BardTuning FromWeights(ReadOnlySpan<float> weights)
     {
         if (weights.Length == Count)
@@ -96,19 +88,13 @@ public readonly record struct BardTuning
             };
         }
 
-        if (weights.Length == LegacyCount)
-        {
-            var legacy = BardValuation.FromWeights(weights);
-            return Prior with { DotRefreshWindowMs = legacy.DotRefreshWindowMs };
-        }
-
         throw new ArgumentException(
-            $"Expected {Count} tuning values or {LegacyCount} legacy weights, got {weights.Length}.",
+            $"Expected {Count} tuning values, got {weights.Length}.",
             nameof(weights));
     }
 
     /// <summary>
-    /// 写成 10 维基因组（字段顺序与 <see cref="FromWeights"/> 的 10 维分支一致）；整数字段按 float 落盘，
+    /// 写成 10 维基因组（字段顺序与 <see cref="FromWeights"/> 一致）；整数字段按 float 落盘，
     /// 往返一次逐位相等。
     /// </summary>
     public float[] ToWeights() =>

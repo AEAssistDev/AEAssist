@@ -9,7 +9,6 @@
 - `Ai/Search/` — 束搜索、rollout、oGCD 集合与搜索请求。
 - `Ai/Valuation/` — 职业数据、伤害 / DoT / 歌 / 窗估值、参数集。
 - `Ai/Diagnostics/` — 只读诊断面与训练器接缝。
-- `Experimental/` — 实验臂（plan 层），只在 `-c Experimental` 编译，发布包不含。
 - `loc/` — `zh-CN.json` / `en.json`：控件、热键、动作文案；两份键集合必须一致。
 
 ## 直属文件
@@ -30,17 +29,16 @@
 - `BardTimeline` = 窗（`Untargetable` / `Invulnerable` / `ActionLocked`）+ `FightEndMs`；由 `ICombatTimeline` 快照经 `BardTimelineAdapter` 构造，缺省 `Empty`；时刻优先 `BardState.TimelineElapsedMs`。
 - 目标：当前 + 最多两个 `focus` 的 `BardTarget`，每目标两条 DoT；寿命由 `TargetLifeEstimator` 估，DoT 定价按 `min(15, floor(寿命/3s))` 剪；两个焦点各跑一次搜索，次焦点只取 DoT 首格且须高于当前目标首格；选中目标写 `BardSequenceDecision.Target`，执行用显式 ObjectId。
 - 死亡/复活：`BardRecoveryController` 识别 `IsDead` 边沿，按死前 `BardBurstPhase` 记 `BardDeathSnapshot`，死亡清空计划与搜索缓存；`BurstJustOpened` 压到下一周期，复活 10 秒内不重上已有 DoT，歌重起、资源从 0 重建。
-- `PlanMode` / `HasActivePlan` / `IsPlanActive` 不在发布包：plan 层只在 `-c Experimental` 的 `Experimental/` 下编译。
 
 ## 基因组
 
-基因组是 `BardTuning` 的 10 维：`BardPolicy.Create(float[])` 只接受 10 维，生产传 `BardTuning.Prior`；旧 388 维只作文件解码（见下）。
+基因组是 `BardTuning` 的 10 维：`BardPolicy.Create(float[])` 只接受 10 维，生产传 `BardTuning.Prior`；旧 388 维布局的解码已删除（X1），其它长度一律抛。
 
-- 10 维全部接进决策：θ → `ObjectiveDamage` / `WindowScore`；`DotRefreshRatio` / `ApexHoldForWindowMs` / `PitchPerfectSlackMs` → 三道资格门；`WindowGateLeadMs` / `WindowDeadZone` → `BardWindowPlanner`；两个溢出价 → `BardRollout`；`OgcdSetBranches` → `CollectOgcdOptions`；`DotRefreshWindowMs` 只服务诊断与 `Experimental/` 谓词。
-- 388 维只作旧文件解码：`FromWeights` 读旧估值段（起点 380）的 DoT 窗，其余取 `Prior`；训练器 `LoadWeights` 也接受 388；其它长度抛。
+- 10 维全部接进决策：θ → `ObjectiveDamage` / `WindowScore`；`DotRefreshRatio` / `ApexHoldForWindowMs` / `PitchPerfectSlackMs` → 三道资格门；`WindowGateLeadMs` / `WindowDeadZone` → `BardWindowPlanner`；两个溢出价 → `BardRollout`；`OgcdSetBranches` → `CollectOgcdOptions`；`DotRefreshWindowMs` 只服务诊断标签。
+- `FromWeights` / `ToWeights` 只认 10 维；训练器 `LoadWeights` 同样只认 10 维，其它长度抛。
 - 全 0 的 10 维 = `default(BardTuning)`，按先验处理（构造守卫），不是合法基因组；搜索范围 θ ≥ 0.5。要证明参数活着用极端值（θ = 4、`ApexHoldForWindowMs` = 10 000）。
 - `BardTuning` 字段顺序只追加、不重排；`BardAction` 序号同样 append-only。权重哈希不进包，`ProfileHash` 由轨迹携带。
-- 估值只在 `BardValuation` 夹取一次：生产走 `FromTuning`（只读 `DotRefreshWindowMs`），`FromWeights` 是旧 388 段解码器。
+- 估值只在 `BardValuation` 夹取一次：**唯一入口 `FromTuning`**（只读 `DotRefreshWindowMs`）。
 
 ## 约定
 
@@ -62,14 +60,13 @@
 - `Ai/Decision/BardSafetyPolicy.cs` — 安全层：用户设置驱动、不训练；评分器之后触发时直接改判。
 - `Ai/Decision/BardTargetArbiter.cs` — 双焦点仲裁与第一槽位图的唯一构造点。
 - `Ai/Diagnostics/BardDiagnostics.cs` — 只读诊断面与 oGCD 提交测量接缝；不改决策。
-- `Experimental/` — 实验臂，只在 `-c Experimental` 编译，发布包不含。
 - 其余见 [`decision-path.md`](../../docs/ai-acr/decision-path.md) 模块表。
 
 ## 验证
 
 ```powershell
 dotnet build src/AEAssist.ACR.BardAI
-dotnet build AEAssist4.sln -c Experimental   # 实验臂（Experimental/）必须能编译
+dotnet build AEAssist4.sln -c Experimental   # 实验构建配置（X0 起不含实验臂源码）
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
   --allow-research

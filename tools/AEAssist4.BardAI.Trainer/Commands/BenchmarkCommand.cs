@@ -290,7 +290,7 @@ internal static class BenchmarkCommand
     }
 
     // AI 臂：与训练/评测同一条跑道（pull-ready、生产 3G100 起手），只换时长与时间轴。
-    // 实验臂（`--plans` / `--gcd-arbitration`）随 A8b-3 移入包的 `Experimental/`，这里不再传。
+    // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除，这里不再传。
     private static EpisodeResult RunBenchmarkPolicy(
         float[] weights, FightSchedule schedule, int durationMs,
         int beamDepth, int beamWidth, BardWindowPlan windowPlan,

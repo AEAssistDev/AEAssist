@@ -101,13 +101,12 @@ public class ObjectiveV2Tests
             Assert.DoesNotContain(scenario.Name, names);
     }
 
-    // 训练器只认 10 维基因组与旧 388 维文件：前者原样读，后者经 `BardTuning.FromWeights` 解码成 10 维。
-    // 其它长度（含已删除的 322/330/338/358 迁移链）一律抛，不猜映射。
+    // 训练器只认 10 维基因组；旧 388 维布局已随 X1 删除，388 与任何其它不支持长度走同一个错误，
+    // 不再有"只解码估值段"的分支。
     [Fact]
-    public void LoadWeightsTakesTheTenValueGenomeAndDecodesLegacy388()
+    public void LoadWeightsTakesTheTenValueGenomeAndRejectsEveryOtherLength()
     {
         Assert.Equal(10, BardTuning.Count);
-        Assert.Equal(388, BardTuning.LegacyCount);
 
         var genome = BardTuning.Prior with { DotRefreshWindowMs = 12_000L };
         var tenPath = Path.Combine(AppContext.BaseDirectory, $"genome-{Guid.NewGuid():N}.json");
@@ -120,18 +119,17 @@ public class ObjectiveV2Tests
             Assert.Equal(BardTuning.Count, loaded.Length);
             Assert.Equal(genome, BardTuning.FromWeights(loaded));
 
-            // 旧 388 布局的估值段起点是 380；只有 DoT 刷新窗被搬进新基因组。
-            var legacy = new float[BardTuning.LegacyCount];
-            legacy[380] = 0.5f;   // 8 000 × (1 + 0.5) = 12 000
-            File.WriteAllText(legacyPath, JsonSerializer.Serialize(new { w = legacy }));
-            var decoded = GenomeLoader.LoadWeights(legacyPath);
-            Assert.Equal(BardTuning.Count, decoded.Length);
-            Assert.Equal(12_000L, BardTuning.FromWeights(decoded).DotRefreshWindowMs);
-
+            // 388 是已删除的旧布局：它和 358 一样抛，错误里点名期望的长度与实际长度。
+            File.WriteAllText(legacyPath, JsonSerializer.Serialize(new { w = new float[388] }));
+            var legacy = Assert.Throws<ArgumentException>(() => GenomeLoader.LoadWeights(legacyPath));
             File.WriteAllText(badPath, JsonSerializer.Serialize(new { w = new float[358] }));
-            var exception = Assert.Throws<ArgumentException>(() => GenomeLoader.LoadWeights(badPath));
-            Assert.Contains(BardTuning.Count.ToString(), exception.Message, StringComparison.Ordinal);
-            Assert.Contains(BardTuning.LegacyCount.ToString(), exception.Message, StringComparison.Ordinal);
+            var other = Assert.Throws<ArgumentException>(() => GenomeLoader.LoadWeights(badPath));
+
+            foreach (var (exception, length) in new[] { (legacy, "388"), (other, "358") })
+            {
+                Assert.Contains($"expected {BardTuning.Count}", exception.Message, StringComparison.Ordinal);
+                Assert.Contains(length, exception.Message, StringComparison.Ordinal);
+            }
         }
         finally
         {

@@ -11,7 +11,6 @@ namespace AEAssist.ACR.BardAI.Ai;
 /// <see cref="BardRecoveryController"/>、候选资格 <see cref="BardCandidateGate"/>、只读诊断
 /// <see cref="BardDiagnostics"/>、搜索/选招/开窗 <see cref="BardDecisionLoop"/>，以及两条 lane 的
 /// 执行/提交面 <see cref="BardResolver"/>。不写文件、不读时钟，时间只来自帧头与观测层的 `ElapsedMs`。
-/// plan 层已移入 `Experimental/`，发布包不含。
 /// **装配入口只有一个**：`BardPolicy.Create` + <see cref="BardPolicyOptions"/>（两个便捷重载只是把基因组包成
 /// options），构造函数私有；属性 setter 保留给生产的 `ReplaceTimeline` 与训练器/测试的后置赋值。
 /// </summary>

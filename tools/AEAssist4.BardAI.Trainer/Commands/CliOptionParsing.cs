@@ -31,7 +31,7 @@ internal static class CliOptionParsing
         _ => throw new ArgumentException($"Unknown --rotation '{name}' (expected ai|handwritten)."),
     };
 
-    // `--plans` / `--gcd-arbitration` 已随 A8b-3 移入包的 `Experimental/`，解析分支只留墓碑。
+    // `--plans` / `--gcd-arbitration` 的 plan 层已整目录删除（X0），解析分支只留墓碑。
 
     // `--dot-pricing=legacy|snapshot` 已删除（A8b-2）：三条 DoT 恒按倍率快照口径定价。
 

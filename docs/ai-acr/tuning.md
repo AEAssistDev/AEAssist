@@ -13,7 +13,7 @@
 | `BardTuning` 字段 | 先验 | 消费者（代码） | 范围 |
 |---|---:|---|---:|
 | `PartyBuffWeight` θ | 2.0 | `BardDamageModel.ObjectiveDamage` / `PartyBuffFactor`、`BardWindowPlanner.WindowScore`、`BardSequenceSearch.PartyCredit` | 0.5–4.0 |
-| `DotRefreshWindowMs` | 8 000 | 诊断标签 `CurrentIntent`（`ClassifyIntent`）+ `Experimental/` 的 plan 谓词；**不是决策输入**（`IronJawsDue` 的 8 秒窗口已随 P2 删除） | 3 000–15 000 |
+| `DotRefreshWindowMs` | 8 000 | 诊断标签 `CurrentIntent`（`ClassifyIntent`）；**不是决策输入**（`IronJawsDue` 的 8 秒窗口已随 P2 删除） | 3 000–15 000 |
 | `DotRefreshRatio` R | 1.216 | `BardSequenceSearch.IronJawsDue`（`BardDotValuation.ShouldRefresh` 的门槛） | 1.05–1.40 |
 | `ApexHoldForWindowMs` | 5 000 | `BardSequenceSearch.ApexArrowDue` | 0–10 000 |
 | `PitchPerfectSlackMs` | 200 | `BardSequenceSearch.PitchPerfectDue` | 0–1 000 |

@@ -101,8 +101,8 @@ free + burst-locked + dot-locked + banned + lindwurm(killScale 1.00)
 ### 布局
 
 生产与训练的基因组是 **`BardTuning` 的 10 维**（字段顺序见 `BardTuning.ToWeights`，append-only）。
-388 维旧布局（`PolicyLayout`）已删除；`BardTuning.FromWeights` 只对旧 388 文件做解码（读旧估值段 380
-的 DoT 刷新窗，其余字段取 `Prior`）。`ModeState` / `ActionFeature` / `Hold` 等偏移不再是契约。
+388 维旧布局（`PolicyLayout`）与它的解码路径已删除（X1）：`BardTuning.FromWeights` 与训练器的
+`GenomeLoader.LoadWeights` 都只认 10 维，其它长度一律抛。`ModeState` / `ActionFeature` / `Hold` 等偏移不再是契约。
 
 ### mask 政策
 

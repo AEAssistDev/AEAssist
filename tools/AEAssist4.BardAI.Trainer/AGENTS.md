@@ -52,7 +52,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 - `death-recovery`：默认矩阵 = 3 boss（lindwurm/m1s/m2s）× 死亡时刻 0/30/60/100/120/130/180/300 秒 × 1/2 目标；`--bosses=` / `--death-ms=8000`。每格死亡场 `[t, t+death-ms)` + 同 boss/目标数/时长的无死亡基线，复活后跑 125 秒；门 = 恢复在 120 秒预算内完成、`BurstJustOpened` 的 `reopenedBurst == 0`、`DeathCount == 1 && ResurrectionCount == 1`，任何失败格退出码 1；`recoveryGcds` 只作诊断。报告写到 `--out`（默认 `artifacts/reports/death-recovery`）。
 - `ogcd-loss`：P4 只读探针。每 boss 跑一场默认臂，统计 `SecondOgcd` 的 planned/recovered/replaced/lost 与 damage/utility 两栏；`--bosses=` / `--targets=1|2`。默认 `OgcdPerSlot=2` 时 `planned` 应大于 0；报告写到 `--out`（默认 `artifacts/reports/ogcd-loss`），不改决策。
 - `--suite=train|heldout|selection|reference|death`；`run` 另有 `--seeds=`、`--split=`、`--bootstrap`。`reference` 是 C4 的三副本参考集（`lindwurm`/`m1s`/`m2s`，场景名与 `fights[].fight` 同名，`killScale=1.00`、无控制/禁用/运气脚本、单目标），**只服务 A7 的 KPI 门**，不进 `Selection()`、不参与选优。
-- `--weights=path`：10 维 `BardTuning` 基因组（`ToWeights()` 顺序）；旧 388 维由 `GenomeLoader.LoadWeights` 解码，其它长度抛。
+- `--weights=path`：10 维 `BardTuning` 基因组（`ToWeights()` 顺序）；`GenomeLoader.LoadWeights` 只认这个长度，其它（含已删除的旧 388 维布局）一律抛。
 - `--schedule=free|demo|immune|mix1..mix8|<boss轴id>`；`--rotation=handwritten` 是对照臂。
 - `--window-plan=off|auto`（默认 auto）；`--song-plan=off|auto`（默认 auto）。
 - `--kpi`：打开只读 KPI 采样（`EpisodeOptions.CollectKpi`，默认关；`EpisodeResult.KpiSamples`）。每帧一条 `BardKpiFrame` + 28 条动作行，同刻去重、容量 8192 帧；只采样、不参与决策，关掉时读数逐位不变。
@@ -71,7 +71,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 - `eval` 报均值与 [最差..最好]；`Selection` 的 aggregate 是 120 秒折算后的加权分。
 - `intent-match` 的 LCS 只作诊断，不作门；`fixed` 与 `aligned-windows` 两套口径并列输出。
 - `fit-terminal-value` 已删除（S3b：V 实测 −3.01 %，`--lambda` 一并删除，传入抛 `NotSupportedException`）。
-- 训练与评估的基因组是 10 维 `BardTuning`（`Prior` 等于改造前的硬编码常量）；388 维只作旧文件解码。
+- 训练与评估的基因组是 10 维 `BardTuning`（`Prior` 等于改造前的硬编码常量）；388 维解码已删除（X1）。
 - 训练日志跟 `--out` 走；`--allow-research` 才放行研究 profile。
 
 ## 验证

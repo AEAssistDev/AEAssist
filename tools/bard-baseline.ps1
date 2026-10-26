@@ -70,7 +70,7 @@ function Resolve-Args([string[]]$template) {
     $resolved = @()
     foreach ($item in $template) {
         if ($item -eq "--weights=<WEIGHTS>") {
-            # 388 维权重删除后，这个参数不再存在；有文件才传。
+            # 权重文件已删除：这个参数默认不传；有文件才传。
             if (Test-Path $weights) { $resolved += "--weights=$weights" }
             continue
         }

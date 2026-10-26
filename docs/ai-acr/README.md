@@ -2,7 +2,7 @@
 
 > 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 目标态：Learned 已删除（A8b-4）、PlanLayer 已移入 `Experimental`（A8b-3）；本目录按「Model + Beam 单通道 + `BardTuning`」的目标架构写，现状与目标的差异在每份文档里用「现状」标注。
+> 目标态：Learned 已删除（A8b-4）；本目录按「Model + Beam 单通道 + `BardTuning`」的目标架构写，现状与目标的差异在每份文档里用「现状」标注。
 
 # AI 诗人 ACR 文档索引
 
@@ -60,7 +60,7 @@
 | 开窗死区 D | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 D |
 | 基线读数 | [readings.md](readings.md) | 其它文档只给链接；Negative-results 只抄被否决方向的对照读数 |
 
-已停用的 388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）不是现行事实：生产基因组是 `BardTuning`（10 维），388 布局只剩解码用途，`weights.json` 已删除。决策见 `docs/archive/plans/2026-10-25-bard-ai-refactor-and-learning.md` §0.1 与 §3.4，历史读数在 [negative-results.md](negative-results.md)。
+已停用的 388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）不是现行事实：生产基因组是 `BardTuning`（10 维），388 维布局与它的解码路径已随 X1 删除，`weights.json` 已删除。决策见 `docs/archive/plans/2026-10-25-bard-ai-refactor-and-learning.md` §0.1 与 §3.4，历史读数在 [negative-results.md](negative-results.md)。
 
 ## 事实形式
 

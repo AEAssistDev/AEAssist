@@ -308,8 +308,8 @@ internal static class Program
                        dropped/skipped), GCD and oGCD channel submission separately, plus one policy
                        arm at the median duration, the basis ratio (recordedBase/simPriced) and the
                        AI ratio (policy/simPriced) as two separately labelled numbers.
-                       --weights loads an explicit 10-dim genome (a legacy 388-dim file is decoded
-                       through BardTuning.FromWeights); without it the package prior is used.
+                       --weights loads an explicit 10-dim genome; any other length (including the
+                       removed 388-dim layout) is rejected. Without it the package prior is used.
                        --proc-script: derived (default) derives Hawks Eye / Repertoire per parse from
                        the recorded casts; off uses the world's built-in cadence (pre-P1 behaviour);
                        a path loads an explicit JSON script for the replay arm.
@@ -420,9 +420,9 @@ internal static class Program
             progress every 50 dims), whiten to a mean-1 scale and cache it to
             artifacts/bard-ai/sigma-scale.json (atomic: .tmp then move). A path loads that cache
             instead of measuring. Tell() still accumulates in the unscaled parameter space.
-            --plans（已移入 Experimental）：plan 层（Burst / DotRefresh / HoldForPartyBuff）随 A8b-3 移进
-            包的 `Experimental/` 编译配置，发布包里没有这层；传这个开关会抛 NotSupportedException。
-            --gcd-arbitration（已移入 Experimental）：GCD lane 的仲裁臂也随 A8b-3 移进 `Experimental/`；
+            --plans（已删除）：plan 层（Burst / DotRefresh / HoldForPartyBuff）随 X0 整目录删除；
+            传这个开关会抛 NotSupportedException。
+            --gcd-arbitration（已删除）：GCD lane 的仲裁臂随 plan 层一起在 X0 删除；
             传这个开关会抛 NotSupportedException。
             --dot-pricing（已删除）：Legacy 的 8 秒窗口定价口径已随 A8b-2 删除，三条 DoT 恒按倍率快照
             口径定价；传这个开关会抛 NotSupportedException。

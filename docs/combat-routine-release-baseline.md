@@ -38,8 +38,8 @@ openspec validate --all --strict
 #    （net10.0、不引 Dalamud dev DLL、在内存里搭编译），所以第 2 条不会带上它。
 dotnet test test/AEAssist4.Analyzers.Tests -c Release -p:Platform=x64
 
-# 7) 实验臂构建。`src/AEAssist.ACR.BardAI/Experimental/` 只在 `-c Experimental` 下编译；
-#    这一步防它腐坏，也顺带证明"Release DLL 不含实验类型"的清单没被写回发布路径。
+# 7) 实验构建配置。X0 已把 `src/AEAssist.ACR.BardAI/Experimental/`（plan 层）整目录删除；
+#    配置本身保留，这一步证明 `-c Experimental` 仍能构建（0 error）。
 dotnet build AEAssist4.sln -c Experimental
 ```
 
@@ -101,9 +101,9 @@ dotnet build AEAssist4.sln -c Experimental
 | B0.5 Fidelity 边界与 Codegen smoke | `Fidelity` |
 | 第 4 条 benchmark 阈值 | `Benchmark gate` |
 | 第 6 条 分析器测试 | `Analyzer tests` |
-| 第 7 条 实验臂构建 | `Build experimental arms` |
+| 第 7 条 实验配置构建 | `Build experimental configuration` |
 
-各步骤之间 fail-fast：前一条红了后面不跑。**实验臂构建必须排最后**：ACR 落点与 `-c` 无关，先跑 Experimental 会把 Release 包覆盖成实验版。**KPI 只读必须排在 Test 之前**：Test 里有两条既有红，fail-fast 之后 KPI 步骤就不可达了；它只依赖 `Build` 的产物。**Codegen verify 紧跟 Build**（它只依赖构建产物与 JSON 输入，空输入是 B0.5 的门）；**Fidelity 紧跟 Test**（独立测试工程，与 `CombatRoutine.Tests` 无引用关系）。
+各步骤之间 fail-fast：前一条红了后面不跑。**实验配置构建必须排最后**：ACR 落点与 `-c` 无关，先跑 Experimental 会把 Release 包覆盖成实验版。**KPI 只读必须排在 Test 之前**：Test 里有两条既有红，fail-fast 之后 KPI 步骤就不可达了；它只依赖 `Build` 的产物。**Codegen verify 紧跟 Build**（它只依赖构建产物与 JSON 输入，空输入是 B0.5 的门）；**Fidelity 紧跟 Test**（独立测试工程，与 `CombatRoutine.Tests` 无引用关系）。
 
 **B0.5 的两个脚手架步骤**：`Codegen verify` 跑 `dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify`（OutputPath 与 `-c` 无关，直接用 `Build` 的产物），默认 `--in=artifacts/codegen` 不存在 = 空输入 = 打印 `nothing to verify` 并退出 0；有输入而生成器未落地（B5 之前）退出 2。**B5 之后**真实输入根是 `config/thresholds-*.json` + `artifacts/codegen/{facts,prices}.json`，必须显式传 `--in=`（或多根参数）覆盖，不许永远空转。`Fidelity` 跑 `dotnet test test/AEAssist4.BardAI.Fidelity -c Release -p:Platform=x64`，断言 `AEAssist4.BardAI.Data` 的程序集引用 ⊆ BCL 白名单、csproj 无 ProjectReference / 无外部 `Compile Include`，并跑 Codegen 的空输入 smoke。
 
@@ -123,7 +123,7 @@ dotnet build AEAssist4.sln -c Experimental
 
 `TermGlossaryTests` 本来就是硬的；`DocReferenceTests` 的软项（标识符落在标称行 ±15 行内）因 Test 步骤带 `DOC_REFERENCE_SOFT: "1"` 也按硬项判。它红了只有一种解释——**代码改了、文档没改**。
 
-九个 `run` 步骤（runner 前置检查 / 构建 / Codegen verify / KPI 只读 / 测试 / Fidelity / benchmark / 分析器测试 / 实验臂构建）都显式写 `shell: powershell`（Windows PowerShell 5.1，不是 `pwsh`）：Actions 在 Windows 上的默认 shell 是 PowerShell 7，自建 Windows 机器上不保证装了它。
+九个 `run` 步骤（runner 前置检查 / 构建 / Codegen verify / KPI 只读 / 测试 / Fidelity / benchmark / 分析器测试 / 实验配置构建）都显式写 `shell: powershell`（Windows PowerShell 5.1，不是 `pwsh`）：Actions 在 Windows 上的默认 shell 是 PowerShell 7，自建 Windows 机器上不保证装了它。
 
 **没有进 CI 的是第 3 条与第 5 条**：
 

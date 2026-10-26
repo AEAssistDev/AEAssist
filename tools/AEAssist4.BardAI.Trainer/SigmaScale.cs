@@ -339,11 +339,8 @@ public static class SigmaScale
 
     // 一场目标 = 三场按训练同一套加权/120 秒折算（`EpisodeSuite.Aggregate`，唯一实现）。
     // 每场一个新 policy、同一份权重：与 `EpisodeEvaluation.EvaluateAll` 同一条装配，测量不会另理解一套读数。
-    // P4：plan 层开关必须跟着 `EpisodeOptions` 走——`train --plans=on --sigma-scale=auto` 若在这里
-    // 建一个默认 `Off` 的 policy，白化量到的是关掉 plan 的策略，梯度方向与训练用的不是同一个。
     private static double Objective(float[] weights, EpisodeOptions episode, EpisodeScenario[] scenes)
     {
-        // W1：`--gcd-arbitration` 也必须跟着走，理由同上——否则白化量到的是另一种口径。
         var policy = BardPolicy.Create(weights);
         var results = new EpisodeResult[scenes.Length];
         for (var index = 0; index < scenes.Length; index++)

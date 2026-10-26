@@ -7,16 +7,6 @@
     <OutputPath>$(MSBuildThisFileDirectory)..\..\Output\ACR\AEAssist.ACR.BardAI\</OutputPath>
   </PropertyGroup>
 
-  <!-- 实验臂（`Experimental/`）只在 `-c Experimental` 下编译：Release/Debug 的发布包里不留这些类型
-       （方案 §3.4 决定 2、§6.2 的"Release DLL 不含 Experimental 类型"门）。
-       `dotnet build AEAssist4.sln -c Experimental` 是 CI 里防它腐坏的构建。 -->
-  <ItemGroup>
-    <Compile Remove="Experimental/**/*.cs" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(Configuration)' == 'Experimental'">
-    <Compile Include="Experimental/**/*.cs" />
-  </ItemGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
   </ItemGroup>
