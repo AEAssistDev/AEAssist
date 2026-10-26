@@ -410,7 +410,11 @@ public sealed class BardSequenceSearch
             optionCount = BardOgcdOptions.KeepBest(in child.Rollout, in frame, in _tuning, LeafContext, options, optionCount);
 
         // 集合 1..n 的基准（GCD 打完、oGCD 还没打）必须在集合 0 改状态**之前**克隆出来。
-        var baseRollout = optionCount > 1 ? child.Rollout.Clone() : default;
+        // 只有一个集合时（绝大多数展开）不拷：`baseRollout` 只被 `optionIndex > 0` 的路径读，
+        // 而 `BardRollout` 现在是 392 字节的值类型，写 `default` 也等于白清一遍。
+        var baseRollout = default(BardRollout);
+        if (optionCount > 1)
+            baseRollout = child.Rollout;
 
         var written = 0;
         for (var optionIndex = 0; optionIndex < optionCount; optionIndex++)

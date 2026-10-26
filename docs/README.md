@@ -84,7 +84,7 @@
   - [brd-fidelity-v1.md](contracts/brd-fidelity-v1.md) — B6 事件级保真度：报告 schema、cast / DoT 窗口 / buff / damage 口径、阈值重定规则与首轮读数。
   - [fight-schedule.md](contracts/fight-schedule.md) — boss 轴 JSON 格式与边界规则。
   - [brd-axes-v1.md](contracts/brd-axes-v1.md) — 机器共识轴：逐秒可选中/目标数/停手投票、窗口合并、与人工轴 ±1000 ms 对比门、单 parse 草稿差异分类。
-  - [brd-party-buffs-v1.md](contracts/brd-party-buffs-v1.md) — 队友 buff 相位：`applybuff`/`refreshbuff`/`removebuff` 的 source 分类、首次挂载与时长分布、逐秒覆盖、`n >= 10` 与训练/评测分位规则。
+  - [brd-party-buffs-v1.md](contracts/brd-party-buffs-v1.md) — 队友 buff 相位（只读证据）：`applybuff`/`refreshbuff`/`removebuff` 的 source 分类、首次挂载与时长分布、逐秒覆盖、`n >= 10`；训练侧消费已于 2026-10-26 撤销（统一固定窗，见负结果 §18）。
   - [brd-decisions-v1.md](contracts/brd-decisions-v1.md) — 决策点数据集：`(状态, 候选集, 人类选择)`、例外分类、`partitionOk` / `worldAgrees` 对账、分层一致率与后悔分桶。
   - [brd-ceiling-v1.md](contracts/brd-ceiling-v1.md) — D0 一步改进：顺序贪心与逐帧优势上界的区分、120 秒折算、门与空值自检。
   - [brd-utility-v1.md](contracts/brd-utility-v1.md) — D4 续期价值：44 个特征与出处、`utility.json` / `Utility.g.cs`、`utilityHash`、拟合值迭代与装载校验。

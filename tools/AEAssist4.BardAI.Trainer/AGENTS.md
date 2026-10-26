@@ -55,7 +55,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight
 
 - `death-recovery`：默认矩阵 = 3 boss（lindwurm/m1s/m2s）× 死亡时刻 0/30/60/100/120/130/180/300 秒 × 1/2 目标；`--bosses=` / `--death-ms=8000`。每格死亡场 `[t, t+death-ms)` + 同 boss/目标数/时长的无死亡基线，复活后跑 125 秒；门 = 恢复在 120 秒预算内完成、`BurstJustOpened` 的 `reopenedBurst == 0`、`DeathCount == 1 && ResurrectionCount == 1`，任何失败格退出码 1；`recoveryGcds` 只作诊断。报告写到 `--out`（默认 `artifacts/reports/death-recovery`）。
 - `ogcd-loss`：P4 只读探针。每 boss 跑一场默认臂，统计 `SecondOgcd` 的 planned/recovered/replaced/lost 与 damage/utility 两栏；`--bosses=` / `--targets=1|2`。默认 `OgcdPerSlot=2` 时 `planned` 应大于 0；报告写到 `--out`（默认 `artifacts/reports/ogcd-loss`），不改决策。
-- `--suite=train|heldout|selection|reference|death`；`run` 另有 `--seeds=`、`--split=`、`--bootstrap`。`reference` 是 C4 的三副本参考集（`lindwurm`/`m1s`/`m2s`，场景名与 `fights[].fight` 同名，`killScale=1.00`、无控制/禁用/运气脚本、单目标），**只服务 A7 的 KPI 门**，不进 `Selection()`、不参与选优。
+- `--suite=train|heldout|selection|reference|death`；`run` 另有 `--seeds=`、`--split=`、`--bootstrap`。`reference` 是 C4 的三副本参考集（`lindwurm`/`m1s`/`m2s`，场景名与 `fights[].fight` 同名，`killScale=1.00`、无控制/禁用/运气脚本、单目标），**只服务 A7 的 KPI 门**，不进 `Selection()`、不参与选优。**`eval --suite` 按场景并行**：`--threads` 默认核数、`--threads=1` 逐场串行；每场一份 `BardPolicy`，读数与串行逐位相同（只有墙钟变化，见 [performance.md](../../docs/ai-acr/performance.md)）。
 - `--weights=path`：10 维 `BardTuning` 基因组（`ToWeights()` 顺序）；`GenomeLoader.LoadWeights` 只认这个长度，其它（含已删除的旧 388 维布局）一律抛。
 - `--schedule=free|demo|immune|mix1..mix8|<boss轴id>`；`--rotation=handwritten` 是对照臂。
 - `--window-plan=off|auto`（默认 auto）；`--song-plan=off|auto`（默认 auto）。

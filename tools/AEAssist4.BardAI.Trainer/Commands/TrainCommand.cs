@@ -188,7 +188,9 @@ internal static class TrainCommand
             var bestIndex = Array.IndexOf(fitness, generationBest);
             var bestRun = results[bestIndex];
             // 每代只把**这一代最好的那个候选**放到选择集上评一次（5 场，不是 5×种群）。
-            var (selection, _) = EpisodeEvaluation.EvaluateAll(candidates[bestIndex], options.Episode, selectionScenarios);
+            // 这一段在候选并行区**之外**，所以场景可以并行（每场一份 policy，读数与串行逐位相同）。
+            var (selection, _) = EpisodeEvaluation.EvaluateAllIndependent(
+                candidates[bestIndex], options.Episode, selectionScenarios, options.Threads);
             // 换不换现任**不由选择集分数决定**：那道门是一把单样本尺，最后 40 代它自己的跨度就有 0.14 %。
             // 给了 ruler 就只看配对差值的 95% 下界；唯一下界 > 0 才换，换的时候把选择集分数记成新基准。
             var ruler = rulerRange is { } range
@@ -250,7 +252,8 @@ internal static class TrainCommand
         }
 
         // 均值 θ 通常比任何一个采样点都稳：在**同一个选择集**上单独评一次，再由 ruler 判它是否能取代现任。
-        var (thetaSelection, thetaResults) = EpisodeEvaluation.EvaluateAll(es.Theta, options.Episode, selectionScenarios);
+        var (thetaSelection, thetaResults) = EpisodeEvaluation.EvaluateAllIndependent(
+            es.Theta, options.Episode, selectionScenarios, options.Threads);
         Console.WriteLine($"mean theta: {thetaResults[0].Summary()}");
         Console.WriteLine($"mean selection={thetaSelection:0} (best sample {bestSelection:0})");
         var thetaRuler = rulerRange is { } thetaRange
@@ -269,7 +272,8 @@ internal static class TrainCommand
         }
 
         // 报告与元数据用**固定的四个标准场景**：训练末代的禁用名单是轮换出来的，写进产物不可复现。
-        var (_, standard) = EpisodeEvaluation.EvaluateAll(bestWeights, options.Episode, EpisodeScenarios.Standard);
+        var (_, standard) = EpisodeEvaluation.EvaluateAllIndependent(
+            bestWeights, options.Episode, EpisodeScenarios.Standard, options.Threads);
         var freeResult = standard[0];
         var metadata = $"trained {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z | selection={bestSelection:0} | {freeResult.Summary()} "
                        + $"| burst={standard[1].TotalPotency:0} nodot={standard[2].TotalPotency:0} ban={standard[3].TotalPotency:0}";
@@ -293,7 +297,8 @@ internal static class TrainCommand
 
         // 留出场次（`mix3`/`mix4`）：训练里从没出现过的时间轴。**这两个数才是"泛化"的读数**，
         // 训练集上的分数只说明拟合得好不好。判据看威力（伤害里的暴击/直击是确定性节拍）。
-        var (_, heldOut) = EpisodeEvaluation.EvaluateAll(bestWeights, options.Episode, EpisodeScenarios.HeldOut);
+        var (_, heldOut) = EpisodeEvaluation.EvaluateAllIndependent(
+            bestWeights, options.Episode, EpisodeScenarios.HeldOut, options.Threads);
         for (var index = 0; index < heldOut.Length; index++)
         {
             var result = heldOut[index];

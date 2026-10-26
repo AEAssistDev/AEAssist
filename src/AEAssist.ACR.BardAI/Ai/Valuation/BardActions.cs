@@ -26,13 +26,22 @@ public static class BardActions
     /// <summary>动作条数；权重数组按它开尺寸。</summary>
     public static readonly int Count = Enum.GetValues<BardAction>().Length;
 
-    // 枚举成员数 = 内联表容量：两者必须同步（`BardAction` 只能追加，`SlotCapacity` 只能跟着加）。
+    // 枚举成员数 = 内联表容量，且**取值必须是 0..SlotCapacity-1 的稠密整数**（内联表按下标寻址，
+    // 显式值 `Foo = 30` 会让 Count 仍等于 28、却写下标 30 越界）。
     static BardActions()
     {
-        if (Count != SlotCapacity)
+        var values = Enum.GetValues<BardAction>();
+        if (values.Length != SlotCapacity)
             throw new InvalidOperationException(
-                $"BardAction has {Count} members but BardActions.SlotCapacity is {SlotCapacity}. "
+                $"BardAction has {values.Length} members but BardActions.SlotCapacity is {SlotCapacity}. "
                 + "Update SlotCapacity, ActionFloatTable and ActionByteTable together.");
+        for (var index = 0; index < values.Length; index++)
+        {
+            if ((int)values[index] != index)
+                throw new InvalidOperationException(
+                    $"BardAction.{values[index]} has value {(int)values[index]}; inline action tables index by 0.."
+                    + $"{SlotCapacity - 1}, so enum values must stay dense and in declaration order.");
+        }
     }
 
     /// <summary>按 <see cref="BardAction"/> 下标索引的静态定义。</summary>

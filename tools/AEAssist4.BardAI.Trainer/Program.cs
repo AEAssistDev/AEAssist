@@ -350,9 +350,11 @@ internal static class Program
                        [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
                        [--suite=train|heldout|selection|reference|death] [--against=path] [--prices=path]
-                       [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
+                       [--threads=N] [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
                        [--lookahead=beam]
                        [--beam-depth=N] [--beam-width=N] [--ogcd-per-slot=N] [--gcd-branches=N]
+                        --threads=N (eval --suite)：场景级并行的度数，默认核数（上限核数）；--threads=1 逐场串行。
+                        每个场景一份 policy，读数与串行逐位相同（只有墙钟变化）。
                         --fail-below=<score>：可选门（opt-in），报完分数之后再判（eval 判 average objective，
                         --suite 判 aggregate objective）；分数严格小于它 -> 退出码 1（相等通过），并在退出前
                         打一行原因；不给这个开关时 eval 仍恒返回 0。

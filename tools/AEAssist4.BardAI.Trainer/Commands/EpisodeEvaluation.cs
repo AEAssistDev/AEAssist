@@ -24,6 +24,16 @@ internal static class EpisodeEvaluation
         return (EpisodeSuite.Aggregate(scenarios, results), results);
     }
 
+    // 与 `EvaluateAll` 同义，但**场景之间并行**：给 `train` 里那些已经不在候选并行区里的评估用
+    //（每代选优、末代的标准/留出场次）。候选并行区内部仍必须用 `EvaluateAll`——嵌一层 `Parallel.For`
+    // 只会把线程池撑爆，见 `EvaluateIndependent`。
+    internal static (double Objective, EpisodeResult[] Results) EvaluateAllIndependent(
+        float[] weights, EpisodeOptions episode, IReadOnlyList<EpisodeScenario> scenarios, int workers)
+    {
+        var results = EvaluateIndependent(weights, episode, scenarios, workers);
+        return (EpisodeSuite.Aggregate(scenarios, results), results);
+    }
+
     internal static EpisodeResult Evaluate(float[] weights, EpisodeOptions episode, EpisodeScenario scenario,
         Action<BardPolicy>? configure = null)
     {
@@ -34,10 +44,11 @@ internal static class EpisodeEvaluation
     }
 
     /// <summary>
-    /// 一组**互相独立**的场景并行跑（`eval --suite` / `baseline` / `trace` 用）。每场一份新 `BardPolicy`：
-    /// 策略跨场没有需要保留的状态（同一份权重、同一份观测口径），2026-10-26 已按「每场新 policy」与
-    /// 「整族共用一个 policy」逐场对数，读数逐位相同（selection 5 场全部相同，aggregate 29 058.59）。
-    /// **训练不走这里**：`train` 已经在候选维度上 `Parallel.For`，再嵌一层只会把线程池撑爆。
+    /// 一组**互相独立**的场景并行跑。每场一份新 `BardPolicy`：策略跨场没有需要保留的状态（同一份权重、
+    /// 同一份观测口径），2026-10-26 已按「每场新 policy」与「整族共用一个 policy」逐场对数，读数逐位相同
+    /// （selection 5 场全部相同，aggregate 29 058.59）。
+    /// **候选并行区之外**才用它：`train` 的每代选优 / 末代报告（那些调用在 `Parallel.For` 之后或之前），
+    /// 以及 `eval --suite`。候选并行区**内部**不要用——再嵌一层只会把线程池撑爆。
     /// </summary>
     internal static EpisodeResult[] EvaluateIndependent(
         float[] weights, EpisodeOptions episode, IReadOnlyList<EpisodeScenario> scenarios, int workers)

@@ -454,6 +454,13 @@ internal sealed class CliOptions
                     // 这里补上墓碑，免得它落到 `Unknown option`（两者都退出 2，但文案不同）。
                     throw new NotSupportedException(
                         "--legacy-pad was removed in A8b-4; no padding arm exists.");
+                case "party-buffs":
+                case "party-buffs-quantile":
+                    // C3 的逐 parse 相位在 2026-10-26 撤销：队友 buff 只剩世界那份固定窗。
+                    // 留墓碑是为了让旧命令行的报错说出原因，而不是只回一句 `Unknown option`。
+                    throw new NotSupportedException(
+                        $"--{key} was removed on 2026-10-26: party buffs are one uniform fixed window "
+                        + "(SimulatedPartySpec.Default, [5 s, 25 s) x1.15); see negative-results section 18.");
                 case "lookahead":
                 {
                     // P3 的前瞻臂已收成单通道（S3）：`beam` 仍接受（大小写不敏感）以便旧脚本不炸，

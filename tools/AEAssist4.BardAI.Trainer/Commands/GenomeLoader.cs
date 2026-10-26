@@ -13,18 +13,37 @@ internal static class GenomeLoader
 {
     // 基因组加载：只认当前 10 维基因组。旧 388 维布局的解码已随 X1 删除，388 与其它长度没有区别，
     // 一律抛——静默落先验会掩盖"发的是别的基因组"。
+    // 坏输入全部走 `InvalidDataException`（`Program.Main` 的统一出口 → 退出码 2 + 一行原因）：
+    // 文件不存在 / 不是 JSON / 没有 `w` 以前分别是 `FileNotFound` / `JsonException` / `InvalidOperation`，
+    // 都会以未处理异常结束，脚本只能看到 `-1`。
     internal static float[] LoadWeights(string path)
     {
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
-        if (!document.RootElement.TryGetProperty("w", out var array))
-            throw new InvalidOperationException($"'{path}' does not contain a 'w' array.");
-        var length = array.GetArrayLength();
-        if (length == BardTuning.Count)
-            return ReadWeights(array, length);
+        if (!File.Exists(path))
+            throw new InvalidDataException($"weights file not found: {path}");
 
-        throw new ArgumentException(
-            $"'{path}' contains a {length}-element 'w' array; expected {BardTuning.Count} "
-            + "(current genome). Unsupported lengths are rejected, not decoded.");
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(File.ReadAllText(path));
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"weights file '{path}' is not valid JSON: {exception.Message}", exception);
+        }
+
+        using (document)
+        {
+            if (!document.RootElement.TryGetProperty("w", out var array) || array.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException($"'{path}' does not contain a 'w' array.");
+
+            var length = array.GetArrayLength();
+            if (length == BardTuning.Count)
+                return ReadWeights(array, length);
+
+            throw new ArgumentException(
+                $"'{path}' contains a {length}-element 'w' array; expected {BardTuning.Count} "
+                + "(current genome). Unsupported lengths are rejected, not decoded.");
+        }
     }
 
     // 把 `w` 数组读成 float[]（长度已由调用方核过）。
