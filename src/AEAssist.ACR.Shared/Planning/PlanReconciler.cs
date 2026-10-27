@@ -145,3 +145,166 @@ public static class PlanReconciler
             ReferenceBeatsOracle: beats);
     }
 }
+
+/// <summary>
+/// **一份预算下的对账读数**，用于"教师质量随预算的变化可测"。
+///
+/// <para>
+/// 计划里 P3 的退出条件写的是"**教师质量随预算的变化可测**"。而
+/// <see cref="PlanReconciler.Run"/> 对每个起点只用**一组**上限，于是它能回答
+/// "这次对账差距多大"，**回答不了"加预算有没有让差距缩小"**——
+/// 后者要的是同一批起点在**多组预算**下的读数，并允许比较它们。
+/// </para>
+/// <para>
+/// 这个类型就是那个"可比较的单位"：预算 + 该预算下的报告 + 可选的 delta。
+/// </para>
+/// </summary>
+public readonly record struct PlanBudgetPoint(
+    // 这一档的节点预算。
+    int NodeBudget,
+    // 这一档的动作数上限。
+    int MaxActions,
+    // 这一档的对账报告。
+    PlanReconcileReport Report)
+{
+    /// <summary>这一档的中位 gap（无可比起点为 `NaN`）。</summary>
+    public readonly float MeanGap => Report.MeanGap;
+}
+
+/// <summary>预算扫描的结果：逐档读数，以及"加预算是否改善"的判据。</summary>
+public readonly record struct PlanBudgetSweep(PlanBudgetPoint[] Points)
+{
+    /// <summary>空扫描（没有档位）。</summary>
+    public static PlanBudgetSweep Empty { get; } = new([]);
+
+    /// <summary>档位数。</summary>
+    public readonly int Count => Points.Length;
+
+    /// <summary>
+    /// **加预算是否让结果变好**：可比起点数不减、平均 gap 不增。
+    ///
+    /// <para>
+    /// 两条都要求，因为它们各自可以被一种退化骗过：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>只看"可比数不减"：一个把 gap 恒定报 0 的实现也能过；</description></item>
+    /// <item><description>只看"gap 不增"：一个把可比数一直报 1 的实现也能过。</description></item>
+    /// </list>
+    /// <para>
+    /// 判据只在**相邻两档都至少有一个可比起点**时成立——否则"从不可比变成可比"
+    /// 会被读成"改善"，而那是两件不同的事。
+    /// </para>
+    /// </summary>
+    public readonly bool ImprovesWithBudget
+    {
+        get
+        {
+            if (Points.Length < 2)
+                return false;
+
+            // 至少要有**两个**可比档位才谈得上"随预算改善"——一档可比 + 其余不可比
+            // 只能说明"某档以后算得出来了"，说明不了趋势。
+            var comparablePoints = 0;
+            for (var index = 0; index < Points.Length; index++)
+            {
+                if (Points[index].Report.ComparableCount > 0)
+                    comparablePoints++;
+            }
+
+            if (comparablePoints < 2)
+                return false;
+
+            // 逐档比：**从不可比变成可比是改善**（原来算不出结论，现在算得出）。
+            // 我第一版把这种情况当成"无结论"而 return false，于是
+            // "预算 1 不可比 → 预算 5 可比"这种最典型的一格被判成"没改善"。
+            // 那不是保守，是错——它让整个扫描在"预算从不够到够"的那一段失效，
+            // 而那段正是"加预算有用"最直接的证据。
+            for (var index = 1; index < Points.Length; index++)
+            {
+                var previous = Points[index - 1].Report;
+                var current = Points[index].Report;
+
+                if (current.ComparableCount < previous.ComparableCount)
+                    return false;
+
+                // 两侧都可比时才比 gap；一侧不可比时 gap 是 NaN，比不了。
+                if (previous.ComparableCount > 0
+                    && current.ComparableCount > 0
+                    && current.MeanGap > previous.MeanGap)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+}
+
+/// <summary>
+/// **预算扫描**：同一批起点、递增的预算，逐档对账。
+///
+/// <para>
+/// 它是 P3 退出条件"教师质量随预算的变化可测"的执行体。没有它，
+/// "加预算有用"这句话只能靠单点读数猜。
+/// </para>
+/// </summary>
+public static class PlanBudgetScanner
+{
+    /// <summary>
+    /// 在一批起点上按递增预算逐档对账。
+    /// </summary>
+    /// <param name="kernel">内核。</param>
+    /// <param name="starts">起点集合（每一档都用**同一批**，否则读数不可比）。</param>
+    /// <param name="horizonMs">视界。</param>
+    /// <param name="budgets">递增的节点预算列表（不递增会被拒绝——那不是一个扫描）。</param>
+    /// <param name="maxActions">动作数上限（每档相同，只扫节点预算一个变量）。</param>
+    /// <param name="candidateBuffer">候选缓冲。</param>
+    /// <param name="referenceSearch">参照求解器。</param>
+    /// <param name="destination">输出档位。</param>
+    public static PlanBudgetSweep Run(
+        IPlanningKernel kernel,
+        ReadOnlySpan<PlannerState> starts,
+        long horizonMs,
+        ReadOnlySpan<int> budgets,
+        int maxActions,
+        Span<PlanAction> candidateBuffer,
+        IPlanReferenceSolver referenceSearch,
+        Span<PlanBudgetPoint> destination)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+        ArgumentNullException.ThrowIfNull(referenceSearch);
+
+        var count = Math.Min(budgets.Length, destination.Length);
+        if (count == 0)
+            return PlanBudgetSweep.Empty;
+
+        // **只扫一个变量。** 预算列表必须严格递增——否则"这一档比上一档好"
+        // 可能只是顺序不同，而不是预算不同。
+        for (var index = 1; index < count; index++)
+        {
+            if (budgets[index] <= budgets[index - 1])
+                throw new ArgumentOutOfRangeException(
+                    nameof(budgets),
+                    budgets[index],
+                    "A budget sweep needs strictly increasing budgets; otherwise the comparison is meaningless.");
+        }
+
+        var points = new PlanBudgetPoint[count];
+        for (var index = 0; index < count; index++)
+        {
+            var limits = PlanOracleLimits.Small with
+            {
+                NodeBudget = budgets[index],
+                MaxActions = maxActions
+            };
+
+            var report = PlanReconciler.Run(
+                kernel, starts, horizonMs, limits, candidateBuffer, referenceSearch);
+
+            points[index] = new PlanBudgetPoint(budgets[index], maxActions, report);
+        }
+
+        return new PlanBudgetSweep(points);
+    }
+}

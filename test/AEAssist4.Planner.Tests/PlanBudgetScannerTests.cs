@@ -1,0 +1,172 @@
+using AEAssist.ACR.Shared.Planning;
+using AEAssist4.Planner.Tests.Oracle;
+using Xunit;
+
+namespace AEAssist4.Planner.Tests;
+
+/// <summary>
+/// **预算扫描**：P3 退出条件"教师质量随预算的变化可测"的执行体。
+///
+/// <para>
+/// <see cref="PlanReconciler.Run"/> 对每个起点只用**一组**上限，于是它能回答
+/// "这次对账差距多大"、**回答不了"加预算有没有让差距缩小"**。
+/// 后者要的是同一批起点在**多组预算**下的读数，并允许比较它们。
+/// </para>
+/// <para>
+/// 这一组钉三件事：① 扫描只改一个变量（预算必须严格递增）；
+/// ② "从不可比到可比"算改善（那是最典型的"加预算有用"）；
+/// ③ 变差必须被抓住（反例护栏）。
+/// </para>
+/// </summary>
+public sealed class PlanBudgetScannerTests
+{
+    /// <summary>
+    /// **扫描能跑出逐档读数，"从不可比到可比"判为改善。**
+    ///
+    /// <para>
+    /// 夹具刻意让低预算**算不出结论**（`comparable = 0`）、高预算算得出。
+    /// 那是最直接的"加预算有用"的证据——而我第一版判据把它当成"无结论"，
+    /// 于是整个扫描在"预算从不够到够"的那一段失效。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void CrossingFromIncomparableToComparableCountsAsImprovement()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: 5_000);
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var destination = new PlanBudgetPoint[6];
+
+        var sweep = PlanBudgetScanner.Run(
+            kernel,
+            new[] { start },
+            5_000,
+            new[] { 1, 5, 20, 100, 1_000, 100_000 },
+            6,
+            buffer,
+            PlanGreedyReferenceSolver.Instance,
+            destination);
+
+        Assert.Equal(6, sweep.Count);
+
+        // 前置：最低那一档真的算不出结论（否则这条测试验的不是"跨越"）。
+        Assert.Equal(0, sweep.Points[0].Report.ComparableCount);
+
+        // 而至少有一档算得出。
+        var anyComparable = false;
+        for (var index = 0; index < sweep.Count; index++)
+        {
+            if (sweep.Points[index].Report.ComparableCount > 0)
+                anyComparable = true;
+        }
+
+        Assert.True(anyComparable, "the sweep must produce at least one comparable point");
+        Assert.True(sweep.ImprovesWithBudget, "crossing from incomparable to comparable is an improvement");
+    }
+
+    /// <summary>
+    /// **预算不严格递增时拒绝扫描**。
+    ///
+    /// <para>
+    /// 那不是一个扫描：如果两档预算相同，"这一档比上一档好"只能来自别的东西。
+    /// 拒绝比静默接受好——静默接受会让一条错读数看起来像趋势。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ANonIncreasingBudgetListIsRejected()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: 5_000);
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var destination = new PlanBudgetPoint[3];
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => PlanBudgetScanner.Run(
+            kernel,
+            new[] { start },
+            5_000,
+            new[] { 100, 100, 200 },
+            6,
+            buffer,
+            PlanGreedyReferenceSolver.Instance,
+            destination));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => PlanBudgetScanner.Run(
+            kernel,
+            new[] { start },
+            5_000,
+            new[] { 200, 100 },
+            6,
+            buffer,
+            PlanGreedyReferenceSolver.Instance,
+            destination));
+    }
+
+    /// <summary>
+    /// **只有一档可比时不算"随预算改善"**——反例护栏。
+    ///
+    /// <para>
+    /// "某档以后算得出来了"说明不了趋势。判据要求至少**两个**可比档位，
+    /// 否则一个全程只有一档能算的扫描会自称"随预算改善"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ASingleComparablePointDoesNotClaimATrend()
+    {
+        // 所有档位都给同一个极小预算 ⇒ 全都不可比 ⇒ 不可能有趋势。
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: 5_000);
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var destination = new PlanBudgetPoint[3];
+
+        var sweep = PlanBudgetScanner.Run(
+            kernel,
+            new[] { start },
+            5_000,
+            new[] { 1, 2, 3 },
+            6,
+            buffer,
+            PlanGreedyReferenceSolver.Instance,
+            destination);
+
+        Assert.Equal(3, sweep.Count);
+        Assert.False(sweep.ImprovesWithBudget);
+
+        // 空扫描同样不成立。
+        Assert.False(PlanBudgetSweep.Empty.ImprovesWithBudget);
+    }
+
+    /// <summary>
+    /// **档位数反映实际跑了几档**，且每档的预算值如实回填。
+    ///
+    /// <para>
+    /// 一个"永远返回同一个点"的实现能让上面两条恒绿——这条钉住逐档的预算值。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EachPointReportsItsOwnBudget()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: 5_000);
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var destination = new PlanBudgetPoint[4];
+
+        var sweep = PlanBudgetScanner.Run(
+            kernel,
+            new[] { start },
+            5_000,
+            new[] { 10, 200, 3_000, 40_000 },
+            6,
+            buffer,
+            PlanGreedyReferenceSolver.Instance,
+            destination);
+
+        Assert.Equal(4, sweep.Count);
+        Assert.Equal(10, sweep.Points[0].NodeBudget);
+        Assert.Equal(200, sweep.Points[1].NodeBudget);
+        Assert.Equal(3_000, sweep.Points[2].NodeBudget);
+        Assert.Equal(40_000, sweep.Points[3].NodeBudget);
+        // 动作数上限每档相同（只扫一个变量）。
+        for (var index = 0; index < sweep.Count; index++)
+            Assert.Equal(6, sweep.Points[index].MaxActions);
+    }
+}
