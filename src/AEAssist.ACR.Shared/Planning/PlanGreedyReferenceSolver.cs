@@ -168,7 +168,14 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
                 //
                 // 先判"还没有候选"再判胜出：`bestIndex < 0` 时**不能**读
                 // `candidates[bestIndex]`（越界），所以两种情形必须分开写。
-                if (bestIndex <= 0)
+                // **`bestIndex < 0` 才是"还没有候选"。**
+                //
+                // 我上一轮写成 `bestIndex <= 0`——而 `0` 是**合法的第一个候选下标**，
+                // 于是第一个候选永远走不到平手规则，只能被 `reward > bestScore` 接受。
+                // 而 `bestIndex = -2`（当前最优是推进边）与 `-1`（还没有候选）也被混在一起。
+                //
+                // 分开写：`< 0` 是"还没有真实候选"，`>= 0` 是"已有候选，按规则比较"。
+                if (bestIndex < 0)
                 {
                     // −1 = 还没有候选，−2 = 当前最优是推进边（收益 0）。
                     // 两种都必须让位给一个正收益的动作；收益为 0 的动作留给平手规则。
