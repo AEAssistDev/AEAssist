@@ -303,7 +303,7 @@ public struct PlannerState
         if (!PlannerClock.IsKnown(startMs) || !PlannerClock.IsKnown(endMs) || endMs <= startMs)
             throw new ArgumentOutOfRangeException(nameof(endMs), endMs, "An obligation needs a known, non-empty window.");
 
-        var existing = IndexOfObligation(kind, subject, startMs);
+        var existing = IndexOfObligation(kind, subject, startMs, endMs);
         if (existing >= 0)
             return true;
 
@@ -316,13 +316,26 @@ public struct PlannerState
         return true;
     }
 
-    /// <summary>按 (种类, 主体, 起点) 查义务下标；找不到返回 -1。</summary>
-    public readonly int IndexOfObligation(PlanConstraintKind kind, int subject, long startMs)
+    /// <summary>按 (种类, 主体, 起点, 终点) 查义务下标；找不到返回 -1。</summary>
+    public readonly int IndexOfObligation(PlanConstraintKind kind, int subject, long startMs, long endMs)
     {
         for (var index = 0; index < ObligationCount; index++)
         {
             var slot = Obligations[index];
-            if (slot.Kind == kind && slot.Subject == subject && slot.StartMs == startMs)
+            if (slot.Kind == kind && slot.Subject == subject && slot.StartMs == startMs && slot.EndMs == endMs)
+                return index;
+        }
+
+        return -1;
+    }
+
+    /// <summary>按 (种类, 主体) 查**第一条**义务下标；找不到返回 -1。诊断与证据用。</summary>
+    public readonly int IndexOfObligationBySubject(PlanConstraintKind kind, int subject)
+    {
+        for (var index = 0; index < ObligationCount; index++)
+        {
+            var slot = Obligations[index];
+            if (slot.Kind == kind && slot.Subject == subject)
                 return index;
         }
 

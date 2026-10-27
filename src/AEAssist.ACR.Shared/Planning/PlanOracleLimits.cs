@@ -24,6 +24,19 @@ public readonly record struct PlanOracleLimits(
     /// <summary>只允许 1 个动作的最小上限（手算验证用）。</summary>
     public static PlanOracleLimits SingleAction { get; } = new(1, 2, 10_000);
 
+    /// <summary>
+    /// 联合支持方案检查最多检查多少次候选。**具名 init 属性、默认 0**：0 表示不做这项检查。
+    ///
+    /// <para>
+    /// 为什么它必须是一路上限并进 <see cref="PlanOracleStatistics.CapReached"/>：
+    /// 覆盖判定是子集搜索，撞到上限时"我没算完"与"不存在"必须不同形——
+    /// 把前者读成后者，就是契约禁止的"搜索没有找到方案，因此要求无解"。
+    /// </para>
+    /// </summary>
+    public int SupportCheckExpansions { get; init; }
+
+    /// <summary>联合支持方案最多几个动作（0 = 不做这项检查）。</summary>
+    public int SupportCheckActions { get; init; }
     /// <summary>校验上限本身是否自洽。</summary>
     public void Validate()
     {

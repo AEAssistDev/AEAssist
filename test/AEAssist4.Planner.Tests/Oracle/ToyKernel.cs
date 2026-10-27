@@ -391,8 +391,8 @@ internal sealed class ToyKernel : IPlanningKernel
         // `ObligationDeadline` 事件与对应等待的输入。
         if (_obligationActionId != 0 && action.ActionId == _obligationActionId)
         {
-            var obligation = nextState.IndexOfObligation(
-                PlanConstraintKind.ActionObligation, _obligationActionId, _obligationStartMs);
+            var obligation = nextState.IndexOfObligationBySubject(
+                PlanConstraintKind.ActionObligation, _obligationActionId);
             if (obligation >= 0)
                 nextState.Obligations[obligation].Satisfy(PlanFactStamp.Applied);
         }
@@ -746,8 +746,8 @@ internal sealed class ToyKernel : IPlanningKernel
         if (_obligationActionId == 0 || state.NowMs < _obligationDeadlineMs)
             return false;
 
-        var obligation = state.IndexOfObligation(
-            PlanConstraintKind.ActionObligation, _obligationActionId, _obligationStartMs);
+        var obligation = state.IndexOfObligationBySubject(
+            PlanConstraintKind.ActionObligation, _obligationActionId);
         return obligation < 0 || !state.Obligations[obligation].IsSatisfied;
     }
     // 按 (动作 id, 目标) 找规格：同一动作打不同目标可以是两个不同的规格，

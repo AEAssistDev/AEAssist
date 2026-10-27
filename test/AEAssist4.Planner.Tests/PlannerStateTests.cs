@@ -180,7 +180,7 @@ public sealed class PlannerStateTests
         // 义务进度是**表项的状态**（P2-WP2 起）：登记同一条义务、把它标满足，状态就必须不等。
         Assert.True(right.TryAddObligation(
             PlanConstraintKind.ActionObligation, 97, 0, 30_000, PlanFactStamp.Applied));
-        var obligation = right.IndexOfObligation(PlanConstraintKind.ActionObligation, 97, 0);
+        var obligation = right.IndexOfObligation(PlanConstraintKind.ActionObligation, 97, 0, 30_000);
         Assert.True(obligation >= 0);
         right.Obligations[obligation].Satisfy(PlanFactStamp.Applied);
         Assert.False(left.ValueEquals(right));

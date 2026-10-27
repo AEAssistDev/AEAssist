@@ -56,6 +56,17 @@ public readonly record struct PlanOracleStatistics(
     /// 会让一次"所有末端都读不出数"的搜索在读数上与一次干净的穷举完全同形，而结论已经在骗人。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 联合支持方案检查是否撞到过它自己的上限。**具名 init 属性、默认 false**：
+    /// 位置参数一改，按旧形状编译的调用方会在运行期对不上。
+    ///
+    /// <para>
+    /// 撞到它意味着"我没算完那项覆盖检查"，于是"没有联合支持方案"这句话不成立——
+    /// 它必须进 <see cref="CapReached"/>，让 <see cref="OptimalityProven"/> 自动收紧。
+    /// 漏掉这一路，被剪断的支持检查会让 oracle 继续自称最优。
+    /// </para>
+    /// </summary>
+    public bool SupportCheckTruncated { get; init; }
     public int UnscoredTerminals { get; init; }
 
     /// <summary>
@@ -127,7 +138,7 @@ public readonly record struct PlanOracleStatistics(
     /// **是否有任何一种自身上限剪掉过分支**。推进剪枝也算在内：把它排除在外，
     /// 会让"推进被砍掉一半"的搜索仍然自称最优或自称穷举完成，那正是本字段要防的形状。
     /// </summary>
-    public bool CapReached => CapReachedByLimits || AdvanceCapPrunes > 0;
+    public bool CapReached => CapReachedByLimits || AdvanceCapPrunes > 0 || SupportCheckTruncated;
 
     /// <summary>
     /// **最优性是否被证明**：找到了可行解，且没有任何上限剪掉过分支，且没有任何一端的分数读不出来。
