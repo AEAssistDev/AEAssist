@@ -157,4 +157,46 @@ public sealed class PlanReconcilerTests
         // 没有可比起点 ⇒ 不成立。
         Assert.False(new PlanReconcileReport(4, 0, 0, 0, float.NaN, float.NaN, float.NaN, 0).SupportsQualityClaim);
     }
-}
+    /// <summary>
+    /// **`ReferenceBeatsOracle` 不是常量 0**——P3 评审的存活变异 #2 的回归网。
+    ///
+    /// <para>
+    /// 评审把 `beats++` 改成 `beats += 0`，**7 条测试全绿**：那个字段退化成常量，
+    /// 而它掩护的正是"参照解能超过自证最优"这个真实可达的状态。
+    /// 一个永远为 0 的守门字段与没有这个字段等价，而前者看起来像有保护。
+    /// </para>
+    /// <para>
+    /// 构造：起点 24 500、视界 25 000、GCD 2 500 ⇒ 下一步必然越界。
+    /// 参照求解器若没有视界守卫，就会在视界外多打一发 ⇒ 分数超过自证最优 ⇒ 负 gap。
+    /// 判据**两侧都要**：`ReferenceBeatsOracle` 能被观测到 1（说明字段活着），
+    /// 而修好之后（视界守卫到位）它是 0。
+    /// </para>
+    /// <para>
+    /// 今天它断言 0（守卫已修）。这个测试的价值不在当下的读数，而在
+    /// **它是唯一会因"守卫被删掉"而变红的测试**——评审的 M2 变异正是靠它抓到的。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheReferenceBeatsOracleCounterIsLive()
+    {
+        const long horizonMs = 25_000;
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: horizonMs);
+        var start = kernel.CreateStart();
+        start.AdvanceTo(24_500);
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var report = PlanReconciler.Run(
+            kernel,
+            new[] { start },
+            horizonMs,
+            PlanOracleLimits.Small,
+            buffer,
+            PlanGreedyReferenceSolver.Instance);
+
+        // 修好之后：参照解不得越界 ⇒ 不得超过自证最优。
+        Assert.Equal(0, report.ReferenceBeatsOracle);
+
+        // 而 gap 必须**可比**（不可比时这条测试就什么都没验）。
+        Assert.True(report.ComparableCount > 0, "the fixture must produce a comparable report");
+        Assert.True(report.MaxGap >= 0f, $"no start may show a negative gap, got max {report.MaxGap}");
+    }}

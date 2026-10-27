@@ -80,7 +80,22 @@ public static class PlanRollingTeacher
             allProven &= result.OptimalityProven;
 
             var steps = result.Steps.Span;
-            for (var index = 0; index < steps.Length && written < trajectory.Length; index++)
+
+            // **缓冲放不下的那一段不写、也不记账。**
+            //
+            // 评审 B7：原来是"先 (写不下就少写)，再用**完整** `steps` 重放并累加整段收益"。
+            // 后果是标签的 `ReturnToGo` 含了轨迹里不存在的步——实测
+            // `trajectory.Length=1`、段长 5 000（每段 2 步）⇒ `StepCount=1` 但 `rtt=200`
+            // （两步的收益），`ReplayResidual` 残差 100；单段情形还会报 `Proven`，
+            // 即"自证最优却交付不了自己的轨迹"。
+            //
+            // 正确处置：放不下就**在这一段之前停下**——已写进去的那部分是自洽的，
+            // 而没有写进去的收益不许出现在标签里。
+            if (steps.Length > trajectory.Length - written)
+                break;
+
+            var replayFrom = state;
+            for (var index = 0; index < steps.Length; index++)
                 trajectory[written++] = steps[index];
 
             // 末端状态：把这一段的轨迹在**同一个起点**上重放一遍。
@@ -88,14 +103,11 @@ public static class PlanRollingTeacher
             // 为什么不直接用 oracle 内部的末端状态：那个状态不在结果物上（`PlanResult`
             // 只带步与收益）。重放是**可复核的**——它与 `PlanTeacher.ReplayResidual`
             // 走同一条路，于是"分段拼接"与"null-test"共用一套语义，不会分叉。
-            if (!TryReplay(kernel, state, steps, out var advanced, out var segmentReward))
+            if (!TryReplay(kernel, replayFrom, steps, out var advanced, out var segmentReward))
                 break;
 
             cumulative += segmentReward;
             state = advanced;
-
-            if (written >= trajectory.Length)
-                break;
         }
 
         if (!anyFeasible)

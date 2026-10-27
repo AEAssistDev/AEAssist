@@ -67,8 +67,6 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
             var bestIndex = -1;
             var bestScore = float.NegativeInfinity;
             var bestNext = state;
-            var bestFromMs = state.NowMs;
-            var bestToMs = state.NowMs;
 
             // **推进边也是一等选择。**
             //
@@ -120,6 +118,13 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
                 // 而那个负数在读数上看起来像"我们的搜索超越了理论最优"。
                 // 参照求解器的全部价值在于**口径必须与 oracle 一致**；口径一旦不同，
                 // gap 量到的就不是求解能力。
+                // **与 oracle 逐字相同的视界跳过**（`PlanOracle` 的同一行）。
+                //
+                // 少了它，参照解能在视界之外多打一发 ⇒ 分数超过自证最优 ⇒ **负 gap**，
+                // 而负 gap 在读数上看起来像"我们的搜索超越了理论最优"。
+                if (next.NowMs > horizonMs)
+                    continue;
+
                 var reward = kernel.RewardOfTransition(state, action, next, state.NowMs, effectiveAtMs);
                 if (float.IsNaN(reward))
                     continue;
@@ -153,8 +158,6 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
                     bestScore = reward;
                     bestIndex = index;
                     bestNext = next;
-                    bestFromMs = state.NowMs;
-                    bestToMs = effectiveAtMs;
                 }
             }
 
@@ -174,11 +177,21 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
 
             steps.Add(PlanStep.FromAction(candidates[bestIndex]));
             cumulative += bestScore;
+            var previousNowMs = state.NowMs;
             state = bestNext;
             maxDepth = steps.Count;
 
             // 贪心不推进时间就不会前进：那会让循环永远转下去。
-            if (bestToMs <= bestFromMs)
+            // **判据是"状态有没有前进"，不是"奖励落点有没有前进"。
+            //
+            // 我原来写的是 `bestToMs <= bestFromMs`，而 `bestToMs = effectiveAtMs`
+            // ——瞬发动作下它**等于** `state.NowMs` ⇒ 守卫在第一步之后永远成立，
+            // 贪心只走一步就退出。实测 `steps=1 score=100`，而 oracle `steps=7 score=600`。
+            //
+            // 后果不是"参照点弱一点"：P3 引用的每一个 gap 都量错了对象——
+            // 我以为是"贪心看不见窗口"，实际是"贪心只走了一步"。
+            // 真正的推进在 `next.NowMs` 里。
+            if (state.NowMs <= previousNowMs)
                 break;
         }
 
@@ -197,6 +210,21 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
             BudgetReached: false,
             DepthLimit: limits.MaxActions,
             MaxDepthReached: maxDepth);
+
+        // **分数读不出来就不能报 `Feasible`。**
+        //
+        // 真实诗人域上 `HorizonScore`/`EstimateTerminalValue` 在非末端返回 `NaN`
+        // （`BardRewardModel` 的既定立场：精确 V 要解整个 MDP）。于是 `Score = NaN`，
+        // 而 `PlanResult.Validate()` 会拒收它（"feasible without a readable score"）。
+        //
+        // `IPlanReferenceSolver` 的文档明确要求实现**自己用 `Validate()` 自检**。
+        // 我原来没调，于是真实域上返回了一个自己不认的结果——而 `Compare` 把它当
+        // "参照侧没有分数"从而判 gap 不可比，读数上表现为"量不了"而不是"实现坏了"。
+        //
+        // 正确处置：读不出分数 ⇒ 三态纪律里的"我没算完"那一档（`BudgetExhausted`），
+        // **不是** `Feasible`。这与"未知不许当成 0"是同一条。
+        if (!reward2.HasScore)
+            return Budget(steps, cumulative, expanded, maxDepth, limits, start, horizonMs);
 
         return PlanResult.Feasible(steps.ToArray(), reward2, statistics, optimalityProven: false);
     }

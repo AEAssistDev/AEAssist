@@ -145,4 +145,41 @@ public sealed class PlanRollingTeacherTests
         Assert.False(PlanRollingTeacher.LabelRolling(
             kernel, start, 5_000, 3, PlanOracleLimits.Small, buffer, Span<PlanStep>.Empty).IsUsable);
     }
-}
+    /// <summary>
+    /// **轨迹缓冲放不下的那一段不写、也不记账**（P3 评审 B7 的回归网）。
+    ///
+    /// <para>
+    /// 原来是"先（写不下就少写），再用**完整** `steps` 重放并累加整段收益"。
+    /// 后果是标签的 `ReturnToGo` 含了轨迹里不存在的步：实测缓冲 1、段长 5 000
+    /// ⇒ `StepCount=1` 但收益是两步的，`ReplayResidual` 残差 100。
+    /// 单段情形还会报 `Proven`——"自证最优却交付不了自己的轨迹"。
+    /// </para>
+    /// <para>
+    /// 判据：**标签与轨迹必须自洽**——`ReplayResidual` 的绝对值要小。
+    /// 这条判据是这条测试存在的唯一理由：只验"步数不为 0"完全看不出那个缺陷。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ATruncatedTrajectoryBufferDoesNotInflateTheLabel()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: 20_000);
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 缓冲只有 1 步，而每段会产出不止一步。
+        var one = new PlanStep[1];
+        var label = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 5_000, segmentCount: 2,
+            limits: PlanOracleLimits.Small, buffer, one);
+
+        if (!label.IsUsable)
+            return; // 放不下就整体不可用也是合法处置，但下面的口径检查只对可用标签做。
+
+        Assert.InRange(label.StepCount, 0, 1);
+
+        // 关键：标签的数值必须与那 ≤1 步的轨迹一致（残差小），不能含没写进去的收益。
+        var residual = PlanTeacher.ReplayResidual(
+            kernel, start, one.AsSpan(0, label.StepCount), label, 20_000);
+        Assert.False(float.IsNaN(residual), "the delivered trajectory must be replayable");
+        Assert.InRange(residual, -0.5f, 0.5f);
+    }}
