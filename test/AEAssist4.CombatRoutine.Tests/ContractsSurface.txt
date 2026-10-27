@@ -724,6 +724,7 @@ struct AEAssist4.CombatRoutine.Contracts.ExecutionHistory
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry> Entries { get; set; }
 struct AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry
   ctor(System.Int64 Sequence, AEAssist4.CombatRoutine.Contracts.AttemptId AttemptId, AEAssist4.CombatRoutine.Contracts.RequestId? RequestId, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, System.UInt32 ActualId, System.UInt64 ActorObjectId, System.UInt64? TargetObjectId, System.Numerics.Vector3? TargetLocationYalms, System.Int64 OccurredAtMs, AEAssist4.CombatRoutine.Contracts.ExecutionHistoryState State, AEAssist4.CombatRoutine.Contracts.ExecutionEvidenceKind Evidence)
+  field System.Int64 UnknownEffectiveAtMs
   method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry other)
   method System.Boolean Equals(System.Object obj)
   method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry left, AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry right)
@@ -736,6 +737,7 @@ struct AEAssist4.CombatRoutine.Contracts.ExecutionHistoryEntry
   property AEAssist4.CombatRoutine.Contracts.ExecutionEvidenceKind Evidence { get; set; }
   property AEAssist4.CombatRoutine.Contracts.ExecutionHistoryState State { get; set; }
   property AEAssist4.CombatRoutine.Contracts.RequestId? RequestId { get; set; }
+  property System.Int64 EffectiveAtMs { get; set; }
   property System.Int64 OccurredAtMs { get; set; }
   property System.Int64 Sequence { get; set; }
   property System.Numerics.Vector3? TargetLocationYalms { get; set; }

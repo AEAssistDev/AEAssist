@@ -74,8 +74,22 @@ internal sealed class AttemptLedger
             }
 
             // 事件带错误码（ErrorCode != None）视为拒绝证据，否则视为战果确认。
+            //
+            // **这里就是"生效"与"确认"的分界点**（P2-WP5 的
+            // `ActionEffectAndCastStartedAreDifferentEdges`）。动作事件到达意味着
+            // **效果已经发生**——那是三时刻里的第二段（生效），而"本地观测到确认"是第三段。
+            // 以前两者折成一档，于是 `ExecutionHistoryEntry` 的生效时刻永远缺值，
+            // 规划侧只能猜。
             var rejected = item.ErrorCode != ContractErrorCode.None;
-            Transition(index, rejected ? ActionAttemptState.Rejected : ActionAttemptState.Confirmed, rejected ? item.ErrorCode : ContractErrorCode.None, onTransitioned);
+            var effectiveAtMs = rejected
+                ? ExecutionHistoryEntry.UnknownEffectiveAtMs
+                : batch.WindowEndMs;
+            Transition(
+                index,
+                rejected ? ActionAttemptState.Rejected : ActionAttemptState.Confirmed,
+                rejected ? item.ErrorCode : ContractErrorCode.None,
+                effectiveAtMs,
+                onTransitioned);
         }
     }
 
@@ -89,7 +103,7 @@ internal sealed class AttemptLedger
             if (attempt.State != ActionAttemptState.Submitted || attempt.ActionKind is not (ActionKind.Item or ActionKind.Potion))
                 continue;
             if (FrameQuery.Action(frame, attempt.ActionKey) is { CooldownRemainingMs: > 0 })
-                Transition(index, ActionAttemptState.Confirmed, ContractErrorCode.None, onTransitioned);
+                Transition(index, ActionAttemptState.Confirmed, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
         }
     }
 
@@ -98,7 +112,7 @@ internal sealed class AttemptLedger
     {
         for (var index = 0; index < _attempts.Count; index++)
             if (_attempts[index].State == ActionAttemptState.Submitted && _attempts[index].DeadlineMs <= nowMs)
-                Transition(index, ActionAttemptState.TimedOut, ContractErrorCode.None, onTransitioned);
+                Transition(index, ActionAttemptState.TimedOut, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
     }
 
     // 取消全部进行中的 attempt（stop/reload/scope 变更）。
@@ -106,7 +120,7 @@ internal sealed class AttemptLedger
     {
         for (var index = 0; index < _attempts.Count; index++)
             if (_attempts[index].State == ActionAttemptState.Submitted)
-                Transition(index, ActionAttemptState.Cancelled, ContractErrorCode.None, onTransitioned);
+                Transition(index, ActionAttemptState.Cancelled, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
     }
 
     // fire-and-forget：提交成功当帧直接确认（不等待服务器回包；作者显式声明确认策略）。
@@ -115,7 +129,7 @@ internal sealed class AttemptLedger
         for (var index = 0; index < _attempts.Count; index++)
             if (_attempts[index].Id == id && _attempts[index].State == ActionAttemptState.Submitted)
             {
-                Transition(index, ActionAttemptState.Confirmed, ContractErrorCode.None, onTransitioned);
+                Transition(index, ActionAttemptState.Confirmed, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
                 return;
             }
     }
@@ -206,6 +220,35 @@ internal sealed class AttemptLedger
     public void RecordTerminal(ActionAttempt attempt, RequestId? requestId, long occurredAtMs, ActionAttemptState state) =>
         Record(new(++_historySequence, attempt.Id, requestId, attempt.ActionKey, attempt.ActualId, attempt.ActorId, attempt.TargetObjectId, attempt.TargetLocationYalms, occurredAtMs, HistoryStateOf(state), EvidenceOf(state)));
 
+    /// <summary>
+    /// 状态转移也记一条历史，**并把生效时刻带上**。
+    ///
+    /// <para>
+    /// 这是三时刻链的中段在宿主侧的落点。以前 `Transition` 只改 attempt 状态，
+    /// 不写历史 ⇒ `ExecutionHistoryEntry` 里没有"效果何时发生"这个事实，
+    /// 于是规划侧只能把它猜成提交时刻或者留未知——而两者都不是事实。
+    /// </para>
+    /// </summary>
+    private void RecordTransition(in ActionAttempt attempt, ActionAttemptState state, ContractErrorCode evidence, long effectiveAtMs)
+    {
+        Record(new(
+            ++_historySequence,
+            attempt.Id,
+            null,
+            attempt.ActionKey,
+            attempt.ActualId,
+            attempt.ActorId,
+            attempt.TargetObjectId,
+            attempt.TargetLocationYalms,
+            // `OccurredAtMs` 是"这条记录生成的时刻"；生效时刻另列一栏，
+            // 因为两者在超时/取消那几条边上并不相同。
+            effectiveAtMs == ExecutionHistoryEntry.UnknownEffectiveAtMs ? attempt.SubmittedAtMs : effectiveAtMs,
+            HistoryStateOf(state),
+            EvidenceOf(state))
+        {
+            EffectiveAtMs = effectiveAtMs
+        });
+    }
     private void Record(ExecutionHistoryEntry entry)
     {
         // 容量满丢最旧并推进截断窗口（供作者判断"查不到 ≠ 没发生"）。
@@ -229,12 +272,15 @@ internal sealed class AttemptLedger
     }
 
     // attempt 只从 Submitted 转换一次，已结束的不会重复结算。
-    private void Transition(int index, ActionAttemptState state, ContractErrorCode evidence, AttemptTransitioned onTransitioned)
+    private void Transition(int index, ActionAttemptState state, ContractErrorCode evidence, long effectiveAtMs, AttemptTransitioned onTransitioned)
     {
         var attempt = _attempts[index];
         if (attempt.State != ActionAttemptState.Submitted)
             return;
         _attempts[index] = attempt with { State = state };
+        // 三时刻的中段在这里落地：生效时刻随这条状态转移记录一起进历史，
+        // 否则规划侧只能猜（P2-WP5 的宿主侧缺口）。
+        RecordTransition(attempt, state, evidence, effectiveAtMs);
         onTransitioned(index, state, evidence);
     }
 
