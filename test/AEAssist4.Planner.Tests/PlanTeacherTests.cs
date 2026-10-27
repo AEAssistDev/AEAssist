@@ -327,4 +327,76 @@ public sealed class PlanTeacherTests
         }
 
         return hostile;
+    }
+    /// <summary>
+    /// **`LabelAll` 的每个状态用相对自己的视界**（接进 CLI 时暴露的缺陷）。
+    ///
+    /// <para>
+    /// 与 `PlanReconciler.Run` 同一条：`PlanOracle.Solve` 的 `horizonMs` 是**绝对时刻**
+    /// 且校验 `>= start.NowMs`，而一批状态各自的 `NowMs` 不同（采样器实测 600…16700）。
+    /// 传同一个值会让"晚状态 + 短视界"直接抛 `ArgumentOutOfRangeException`。
+    /// </para>
+    /// <para>
+    /// **这条缺陷是接进 CLI 之后才暴露的**——它在此之前只在测试里被调用，
+    /// 而测试用的都是 `NowMs = 0` 的起点。这正是"类型进生产路径"的价值：
+    /// 一个只在测试里被调用的类型，它的边界条件从来没被真实输入碰过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void LabelAllUsesEachStatesOwnHorizon()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref seed, PlanTargetId.For(7UL, 1));
+
+        var samples = new PlannerState[8];
+        var count = new PlanStateSampler(kernel, seed: 7).Sample(seed, 60_000, 8, 6, samples);
+        Assert.True(count > 1);
+
+        // 前置：这些起点的时刻真的不同（否则这条测试验的不是"异时刻"）。
+        var latest = 0L;
+        foreach (var state in samples.AsSpan(0, count))
+            latest = Math.Max(latest, state.NowMs);
+        Assert.True(latest > 0, "the sampled starts must not all be at t=0");
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var labels = new PlanTeacherLabel[count];
+
+        // 修前这里会抛 ArgumentOutOfRangeException（视界 600 < 某个起点的 NowMs）。
+        var produced = PlanTeacher.LabelAll(kernel, samples.AsSpan(0, count), 600,
+            PlanOracleLimits.Small, buffer, labels);
+
+        Assert.Equal(count, produced);
+        for (var index = 0; index < produced; index++)
+            Assert.Equal(samples[index].NowMs, labels[index].AtMs);
+    }
+
+    /// <summary>
+    /// **null-test 真的能跑出残差**（不是 `NaN`）。
+    ///
+    /// <para>
+    /// 接进 CLI 时发现的第二个缺陷：`ReplayResidual` 没有把 `CombatEndMs` 对齐到本次视界，
+    /// 于是重放结束时 `NowMs` 还在视界内、`TerminalValue` 返回 `NaN`
+    /// ⇒ **每一次重放都返回 `NaN`**（实测 8/8 全 NaN），null-test 一次都没真跑过。
+    /// </para>
+    /// <para>
+    /// 这是同一个缺陷族的**第三次**出现：`Label`、`Solve`、`ReplayResidual` 三个入口
+    /// 各算一次视界，而只有前两个做了对齐。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheReplayResidualIsReadableNotAlwaysNaN()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var label = PlanTeacher.Label(
+            kernel, kernel.CreateStart(), 600, PlanOracleLimits.Small,
+            new PlanAction[PlanCapacity.CandidateActions]);
+
+        Assert.True(label.CanBeReplayed);
+        var residual = PlanTeacher.ReplayResidual(
+            kernel, kernel.CreateStart(), label.Trajectory, label, 600);
+
+        Assert.False(float.IsNaN(residual), "the null-test must produce a residual, not NaN");
+        Assert.InRange(residual, -0.01f, 0.01f);
     }}

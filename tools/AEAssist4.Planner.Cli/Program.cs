@@ -1,5 +1,6 @@
 using System.Globalization;
 using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 
 namespace AEAssist4.Planner.Cli;
 
@@ -34,13 +35,14 @@ internal static class Program
         {
             "--version" => RunVersion(),
             "oracle-selftest" => RunOracleSelfTest(args),
+            "teacher-labels" => RunTeacherLabels(args),
             _ => Fail($"unknown command: {args[0]}")
         };
     }
 
     private static int RunHelp()
     {
-        Console.WriteLine("AEAssist4 planner CLI (P0)");
+        Console.WriteLine("AEAssist4 planner CLI");
         Console.WriteLine();
         Console.WriteLine("usage: AEAssist4.Planner.Cli <command> [options]");
         Console.WriteLine();
@@ -48,6 +50,7 @@ internal static class Program
         Console.WriteLine("  --help                    show this text");
         Console.WriteLine("  --version                 print the kernel artifact schema");
         Console.WriteLine("  oracle-selftest           run the minimal exact oracle on a built-in toy problem");
+        Console.WriteLine("  teacher-labels [--budget N]  label sampled states with the real teacher pipeline");
         Console.WriteLine();
         Console.WriteLine("exit codes: 0 pass, 1 gate failed, 2 usage error");
         return ExitOk;
@@ -59,6 +62,133 @@ internal static class Program
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"kernel-schema-version: {PlannerArtifactHeader.CurrentVersion}"));
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"event-kinds: {PlanEventOrder.KindCount}"));
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"state-bytes-budget: {PlanCapacity.StateByteBudget}"));
+        return ExitOk;
+    }
+
+    /// <summary>
+    /// **教师管线**：在真实诗人内核上按课程分级采样状态、打标签、做 null-test、对账。
+    ///
+    /// <para>
+    /// 这条命令存在的理由是 P3 的一个反复缺陷：<c>PlanTeacher</c> / <c>PlanCurriculum</c> /
+    /// <c>PlanStateSampler</c> / <c>PlanReconciler</c> 这些类型**只在测试里被调用**。
+    /// P3 终评的原话是"六个类型在 <c>src/</c>+<c>tools/</c> 的外部调用点都是 0"，
+    /// 而这不止是"没接线"——它意味着"教师质量随预算可测"这句话没有任何可执行载体。
+    /// </para>
+    /// <para>
+    /// 输出是**读数**，不是"通过"：每一格课程打印标签可用率、可信度分布、
+    /// null-test 残差、以及该格是否可自证。门禁只在两件事上失败：
+    /// ① 标成可验证的格子却证明不了；② 参照解超过了自证最优（那意味着两侧口径不同）。
+    /// </para>
+    /// </summary>
+    private static int RunTeacherLabels(string[] args)
+    {
+        var budget = PlanOracleLimits.Small.NodeBudget;
+        for (var index = 1; index < args.Length; index++)
+        {
+            if (args[index] is "--budget" && index + 1 < args.Length)
+            {
+                if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out budget) || budget <= 0)
+                    return Fail($"--budget needs a positive integer, got '{args[index]}'");
+
+                continue;
+            }
+
+            return Fail($"teacher-labels: unknown option '{args[index]}'");
+        }
+
+        var kernel = new BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref seed, PlanTargetId.For(7UL, 1));
+
+        var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
+        var samples = new PlannerState[8];
+        var limits = PlanOracleLimits.Small with { NodeBudget = budget };
+        var verifiedStages = 0;
+        var unverifiedClaims = 0;
+
+        foreach (var step in PlanCurriculum.Steps)
+        {
+            var stageLimits = PlanCurriculum.LimitsFor(step, limits);
+            var sampleCount = new PlanStateSampler(kernel, seed: 7).Sample(seed, 60_000, 8, 6, samples);
+            if (sampleCount <= 0)
+                return Fail($"stage {step.Stage}: the sampler produced no states");
+
+            var labels = new PlanTeacherLabel[sampleCount];
+            var produced = PlanTeacher.LabelAll(
+                kernel, samples.AsSpan(0, sampleCount), step.HorizonMs, stageLimits, candidateBuffer, labels);
+
+            var usable = 0;
+            var proven = 0;
+            var replayable = 0;
+            var residualSum = 0f;
+            var residualCount = 0;
+            for (var index = 0; index < produced; index++)
+            {
+                var label = labels[index];
+                if (label.IsUsable)
+                    usable++;
+                if (label.Confidence == PlanTeacherConfidence.Proven)
+                    proven++;
+                if (!label.CanBeReplayed)
+                    continue;
+
+                var residual = PlanTeacher.ReplayResidual(
+                    kernel, samples[index], label.Trajectory, label, step.HorizonMs);
+                if (float.IsNaN(residual))
+                    continue;
+
+                replayable++;
+                residualSum += Math.Abs(residual);
+                residualCount++;
+            }
+
+            var meanResidual = residualCount > 0 ? residualSum / residualCount : float.NaN;
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"stage {step.Stage,-22} horizon={step.HorizonMs,6} maxActions={step.MaxActions,3} " +
+                $"labels={produced} usable={usable} proven={proven} replayable={replayable} " +
+                $"meanResidual={(float.IsNaN(meanResidual) ? "n/a" : meanResidual.ToString("0.###", CultureInfo.InvariantCulture))}"));
+
+            if (!step.RequiresProvenOptimum)
+                continue;
+
+            // 课程说"这一格可验证"就必须**真的**可验证。
+            // 只打印不判定会让这句话退化成注释。
+            var directlyProven = PlanOracle.Solve(
+                kernel, seed, seed.NowMs + step.HorizonMs, stageLimits, candidateBuffer).OptimalityProven;
+            if (directlyProven)
+            {
+                verifiedStages++;
+                continue;
+            }
+
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  GATE: stage {step.Stage} claims verifiability but the oracle could not prove it"));
+            unverifiedClaims++;
+        }
+
+        // 对账：短视界下参照解与 oracle 的差距。
+        var reconcileHorizon = PlanCurriculum.Step(PlanCurriculumStage.MinimalVerifiable).HorizonMs;
+        var sampled = new PlannerState[4];
+        var sampledCount = new PlanStateSampler(kernel, seed: 11).Sample(seed, 60_000, 4, 6, sampled);
+        var report = PlanReconciler.Run(
+            kernel, sampled.AsSpan(0, sampledCount), reconcileHorizon, limits,
+            candidateBuffer, PlanGreedyReferenceSolver.Instance);
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"reconcile starts={report.StartCount} comparable={report.ComparableCount} " +
+            $"meanGap={(float.IsNaN(report.MeanGap) ? "n/a" : report.MeanGap.ToString("0.###", CultureInfo.InvariantCulture))} " +
+            $"referenceBeatsOracle={report.ReferenceBeatsOracle}"));
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"verified-stages={verifiedStages} unverified-claims={unverifiedClaims}"));
+
+        if (unverifiedClaims > 0)
+            return Fail("a curriculum stage claims verifiability that the oracle could not deliver");
+
+        if (report.ReferenceBeatsOracle > 0)
+            return Fail("the reference solver beat a proven optimum, which means the two sides disagree on reward");
+
+        Console.WriteLine("teacher-labels: pass");
         return ExitOk;
     }
 

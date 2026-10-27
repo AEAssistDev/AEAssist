@@ -88,7 +88,17 @@ public static class PlanTeacher
     {
         var count = Math.Min(states.Length, destination.Length);
         for (var index = 0; index < count; index++)
-            destination[index] = Label(kernel, states[index], horizonMs, limits, candidateBuffer);
+            // **视界是绝对时刻，所以每个状态要相对它自己算。**
+            //
+            // 与 `PlanReconciler.Run` 同一条缺陷、同一条修法：`PlanOracle.Solve` 的
+            // `horizonMs` 是绝对时刻且校验 `>= start.NowMs`，而一批状态各自的 `NowMs`
+            // 不同（采样器实测 600…16700）。传同一个值会让"晚状态 + 短视界"直接抛
+            // `ArgumentOutOfRangeException`。
+            //
+            // 这条缺陷是**接进 CLI 之后才暴露的**——它在此之前只在测试里被调用，
+            // 而测试用的都是 `NowMs = 0` 的起点。这正是"类型进生产路径"的价值。
+            destination[index] = Label(
+                kernel, states[index], states[index].NowMs + horizonMs, limits, candidateBuffer);
 
         return count;
     }
@@ -119,7 +129,17 @@ public static class PlanTeacher
         if (!label.IsUsable)
             return float.NaN;
 
+        // **重放也要把战斗终点对齐到本次视界**——与 `Label`→`Solve` 那一侧同一条。
+        //
+        // 不对齐的话：`state.CombatEndMs` 还是构造内核时的 60 000，而
+        // 重放结束时 `NowMs` 才到 1200 ⇒ `TerminalValue` 判"未来还没结束"返回 `NaN`
+        // ⇒ **每一次重放都返回 `NaN`**（实测 8/8 全 NaN），null-test 一次都没真跑过。
+        //
+        // 这是同一个缺陷族的第三次出现：`Label`、`Solve`、`ReplayResidual` 三个入口
+        // 各算一次视界，而只有前两个做了对齐。
         var state = start;
+        if (PlannerClock.IsKnown(horizonMs))
+            state.CombatEndMs = horizonMs;
         var cumulative = 0f;
         for (var index = 0; index < trajectory.Length; index++)
         {
