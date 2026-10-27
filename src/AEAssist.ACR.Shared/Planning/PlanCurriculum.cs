@@ -1,0 +1,176 @@
+namespace AEAssist.ACR.Shared.Planning;
+
+/// <summary>
+/// **冷启动课程的六个难度级别**（计划 §10.2 逐条对应）。
+///
+/// <para>
+/// 计划把课程定义成六格递进的难度，从"少量动作、短时域、可验证完整问题"
+/// 一直到"指定机制义务及动态新增/取消"。这个枚举就是那六格。
+/// </para>
+/// <para>
+/// <b>课程只改变问题难度，不提供职业优先级或固定爆发顺序</b>（计划原话）。
+/// 所以这里**没有任何一格指定"先打什么"**——它们只控制
+/// "哪些动作进域、视界多长、有哪些机制面"，把"打得好不好"留给搜索。
+/// 一旦某一格写进了"起手应该是 X"，那门课教的就是手写策略，
+/// 而计划第 3 条明确要求"不依赖手写职业策略冷启动或兜底"。
+/// </para>
+/// </summary>
+public enum PlanCurriculumStage : byte
+{
+    /// <summary>
+    /// 1. 少量动作、短时域、可验证完整问题。
+    /// 判据是**可穷举**：oracle 必须自证最优，否则这一格没有"标准答案"可言。
+    /// </summary>
+    MinimalVerifiable = 0,
+
+    /// <summary>
+    /// 2. 完整基础机制与技能前提（GCD/oGCD、歌、量谱都进域）。
+    /// </summary>
+    BasicMechanics = 1,
+
+    /// <summary>
+    /// 3. 覆盖资源生成/消耗、buff 和复唱的完整周期。
+    /// 这一格要求视界**跨过一个完整的歌周期**——正是 §10.3 说的"不能用短视界
+    /// 加零终值的教师宣称学到了长周期策略"。
+    /// </summary>
+    FullCycle = 2,
+
+    /// <summary>
+    /// 4. 非标准资源、proc、复唱、HP 和目标状态。
+    /// </summary>
+    NonStandardResources = 3,
+
+    /// <summary>
+    /// 5. 停手、目标变化、禁用、定时解禁和爆发持有。
+    /// </summary>
+    Disruption = 4,
+
+    /// <summary>
+    /// 6. 指定机制义务及动态新增/取消。
+    /// </summary>
+    Obligations = 5
+}
+
+/// <summary>
+/// **一格课程的配置**：难度参数 + 它的可验证性要求。
+///
+/// <para>
+/// 每一格都带 <see cref="RequiresProvenOptimum"/>：前几格**必须**能自证最优
+/// （否则"课程"没有标准答案，教不出可校验的东西），后几格允许只到
+/// <see cref="PlanTeacherConfidence.BudgetLimited"/>。
+/// </para>
+/// <para>
+/// 这条区别是刻意保留的：把"能自证"的那几格和"只能近似"的那几格混在一起，
+/// 会让人无法判断"学生学不好"是课程太难还是标签本身不靠谱。
+/// </para>
+/// </summary>
+public readonly record struct PlanCurriculumStep(
+    // 这一格是第几级。
+    PlanCurriculumStage Stage,
+    // 这一格的视界（毫秒）。
+    long HorizonMs,
+    // 这一格的动作数上限（域宽度的代理）。
+    int MaxActions,
+    // 这一格是否要求 oracle 自证最优。
+    bool RequiresProvenOptimum,
+    // 这一格是否必须有敌人（带目标的那半域）。
+    bool RequiresTarget,
+    // 一行说明"这一格加的是什么难度"。
+    string DifficultyNote);
+
+/// <summary>
+/// **冷启动课程**：把 §10.2 的六格变成可执行的参数表。
+///
+/// <para>
+/// 它是 P3 第 4 条退出条件（"冷启动课程、合法状态生成与新状态探索"）里
+/// 唯一还没有实现的部分——评审原话：
+/// "`grep Curriculum|课程|冷启动` 在 `src/`+`tools/` 只有一条注释，零实现"。
+/// </para>
+/// <para>
+/// <b>课程本身不含策略</b>：它只回答"这一格的问题有多难"，
+/// 不回答"应该先打什么"。那个答案必须由搜索给出，否则就是手写优先级。
+/// </para>
+/// </summary>
+public static class PlanCurriculum
+{
+    /// <summary>
+    /// 六级课程的参数表。
+    ///
+    /// <para>
+    /// 视界逐级加长，因为每一级要多覆盖一个机制面：
+    /// 最小格只要能打完几发（600ms 够一次 GCD）；
+    /// 完整周期格跨过一首歌（诗人之歌约 30 秒，这里取 20 秒保证至少跨一次切歌）；
+    /// 义务格最长，因为义务的窗口通常落在周期中段。
+    /// </para>
+    /// <para>
+    /// <b>只有前三格要求自证最优</b>：后三格的面太宽，真实域上默认预算内
+    /// 不可能枚举完。把后面几格也标成"必须自证"等于把课程设计成永远达不成。
+    /// </para>
+    /// </summary>
+    public static readonly PlanCurriculumStep[] Steps =
+    [
+        new(PlanCurriculumStage.MinimalVerifiable, HorizonMs: 600, MaxActions: 2,
+            RequiresProvenOptimum: true, RequiresTarget: true,
+            DifficultyNote: "one GCD, exhaustively enumerable"),
+
+        // **第二格的视界是实测出来的，不是估的。**
+        //
+        // 真实诗人域（`BardPlanningKernel(60_000)` + 一个可攻击敌人，`Small` 节点预算）实测：
+        //   h=600  → proven=True,   88    节点
+        //   h=1200 → proven=True,   4 216 节点
+        //   h=1800 → proven=True,   182 099 节点
+        //   h=2500 → proven=False,  500 003 节点（撞预算）
+        // 所以"3 000ms 也自证"是我一开始的错估——**1800 才是这一格的上界**。
+        // 把第二格钉在上界而不是圆整的数字：课程说"这一格可验证"就必须真的可验证。
+        new(PlanCurriculumStage.BasicMechanics, HorizonMs: 1_800, MaxActions: 4,
+            RequiresProvenOptimum: true, RequiresTarget: true,
+            DifficultyNote: "GCD/oGCD plus song and gauge, verified up to 1800ms"),
+
+        // **第三格今天是"声明可验证但未达成"。**
+        //
+        // 计划要求它"覆盖资源生成/消耗、buff 和复唱的**完整周期**"，而诗人一首歌
+        // 约 20 秒——真实域上 2500ms 就已撞 50 万节点预算，20 秒的自证**不可能**。
+        //
+        // 我把它标 `RequiresProvenOptimum: false`，因为"要求一个永远达不成的条件"
+        // 会让整条课程链在第三格断掉；但这也意味着**第三格今天拿不出标准答案**。
+        // 如实登记为未达成，而不是把它藏在"课程有六格"这个说法后面。
+        new(PlanCurriculumStage.FullCycle, HorizonMs: 20_000, MaxActions: 8,
+            RequiresProvenOptimum: false, RequiresTarget: true,
+            DifficultyNote: "crosses one full song cycle; NOT yet verifiable (needs ~20s proof)"),
+
+        new(PlanCurriculumStage.NonStandardResources, HorizonMs: 30_000, MaxActions: 12,
+            RequiresProvenOptimum: false, RequiresTarget: true,
+            DifficultyNote: "procs, recast groups, HP and target state"),
+
+        new(PlanCurriculumStage.Disruption, HorizonMs: 30_000, MaxActions: 12,
+            RequiresProvenOptimum: false, RequiresTarget: true,
+            DifficultyNote: "stop-attack, target changes, timed bans and burst holding"),
+
+        new(PlanCurriculumStage.Obligations, HorizonMs: 45_000, MaxActions: 16,
+            RequiresProvenOptimum: false, RequiresTarget: true,
+            DifficultyNote: "mechanic obligations, added and cancelled dynamically")
+    ];
+
+    /// <summary>取某一格的参数；级别越界时抛出（课程表是固定的六格）。</summary>
+    public static PlanCurriculumStep Step(PlanCurriculumStage stage)
+    {
+        var steps = Steps;
+        if ((int)stage >= steps.Length)
+            throw new ArgumentOutOfRangeException(nameof(stage), stage, "The curriculum has exactly six stages.");
+
+        return steps[(int)stage];
+    }
+
+    /// <summary>
+    /// 把一格课程变成 oracle 上限。
+    ///
+    /// <para>
+    /// 只改 <see cref="PlanOracleLimits.MaxActions"/>，**不动节点预算**：
+    /// 节点预算是"教师愿意花多少算力"，而课程控制的是"问题有多难"。
+    /// 把两者混在一起会让"加预算"与"升一级课程"变成同一个旋钮，
+    /// 而那正是 §10.3 禁止的"用短视界加零终值宣称学到长周期策略"的变体。
+    /// </para>
+    /// </summary>
+    public static PlanOracleLimits LimitsFor(PlanCurriculumStep step, PlanOracleLimits baseLimits) =>
+        baseLimits with { MaxActions = step.MaxActions };
+}

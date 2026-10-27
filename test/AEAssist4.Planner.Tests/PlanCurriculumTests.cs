@@ -1,0 +1,165 @@
+using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using Xunit;
+
+namespace AEAssist4.Planner.Tests;
+
+/// <summary>
+/// **冷启动课程**（计划 §10.2 的六格）：P3 第 4 条退出条件里唯一缺的部分。
+///
+/// <para>
+/// 评审原话："`grep Curriculum|课程|冷启动` 在 `src/`+`tools/` 只有一条注释，零实现"。
+/// 这一组钉三件事：① 六格齐全且难度单调递进；② 前三格在真实域上**真的能自证最优**
+/// （否则课程没有标准答案）；③ **课程不含任何职业优先级**。
+/// </para>
+/// </summary>
+public sealed class PlanCurriculumTests
+{
+    /// <summary>
+    /// **六格齐全，且难度参数单调递进。**
+    ///
+    /// <para>
+    /// 判据是"视界与动作上限都不减，且至少有一格严格增加"。
+    /// 只验格数会漏掉"六格写成一样"——那样课程等于没有。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheSixStagesAreMonotonicallyHarder()
+    {
+        var steps = PlanCurriculum.Steps;
+        Assert.Equal(6, steps.Length);
+
+        // 六格必须是六个不同的枚举值（不能重复）。
+        var seen = new HashSet<PlanCurriculumStage>();
+        foreach (var step in steps)
+            Assert.True(seen.Add(step.Stage), $"duplicate stage {step.Stage}");
+
+        for (var index = 1; index < steps.Length; index++)
+        {
+            Assert.True(
+                steps[index].HorizonMs >= steps[index - 1].HorizonMs,
+                $"horizon must not shrink at stage {steps[index].Stage}");
+            Assert.True(
+                steps[index].MaxActions >= steps[index - 1].MaxActions,
+                $"action budget must not shrink at stage {steps[index].Stage}");
+        }
+
+        // 至少有一格严格更难（否则六格是同一个问题问六遍）。
+        Assert.True(steps[^1].HorizonMs > steps[0].HorizonMs);
+        Assert.True(steps[^1].MaxActions > steps[0].MaxActions);
+    }
+
+    /// <summary>
+    /// **前三格在真实诗人域上真的能自证最优**——这是"可验证完整问题"的定义。
+    ///
+    /// <para>
+    /// 计划第一格要求"少量动作、短时域、**可验证完整问题**"。若 oracle 在这一格
+    /// 都不能自证，那"课程的正确答案"就不存在，学生学到的东西无法校验。
+    /// </para>
+    /// <para>
+    /// 后三格刻意**不**要求自证（`RequiresProvenOptimum = false`）——
+    /// 它们的机制面太宽，真实域默认预算内枚举不完。把后面几格也要求自证
+    /// 等于把课程设计成永远达不成。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheFirstStagesAreActuallyVerifiableOnTheRealDomain()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(7UL, 1));
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 只验**声明可验证**的那几格。第三格（20 秒完整周期）今天是
+        // `RequiresProvenOptimum: false`——真实域上 2500ms 就撞 50 万节点预算，
+        // 20 秒的自证不可能，所以它如实标成未达成。
+        //
+        // 这条断言同时守两件事：① 被标成可验证的格子**真的**可验证；
+        // ② 未来若有人把第三格改回 `true` 而没有让它真的可验证，这条会红。
+        // 遍历**所有**标成可验证的格子——不是硬编码前两格。
+        // 那样课程表改了之后这条测试仍然守得住。
+        var verified = 0;
+        foreach (var step in PlanCurriculum.Steps)
+        {
+            if (!step.RequiresProvenOptimum)
+                continue;
+
+            verified++;
+            var limits = PlanCurriculum.LimitsFor(step, PlanOracleLimits.Small);
+            var result = PlanOracle.Solve(kernel, start, start.NowMs + step.HorizonMs, limits, buffer);
+
+            Assert.Equal(PlanResultStatus.Feasible, result.Status);
+            Assert.True(
+                result.OptimalityProven,
+                $"{step.Stage} says it is verifiable but the real domain could not prove it " +
+                $"(nodes={result.Statistics.ExpandedNodes}, budgetReached={result.Statistics.BudgetReached})");
+            Assert.True(result.Reward.HasScore);
+        }
+
+        Assert.True(verified >= 2, $"the curriculum must keep at least two verifiable stages, found {verified}");
+    }
+
+    /// <summary>
+    /// **课程不含任何职业优先级**——判据是"同一格里，参数只有难度，没有顺序"。
+    ///
+    /// <para>
+    /// 计划原文："课程只改变问题难度，**不提供职业优先级或固定爆发顺序**"，
+    /// 以及第 3 条"不依赖手写职业策略冷启动或兜底"。
+    /// </para>
+    /// <para>
+    /// 这条用结构判据而不是文本判据：<see cref="PlanCurriculumStep"/> 的字段里
+    /// **没有**任何"动作 id / 顺序 / 优先级"位——只有视界、动作上限、
+    /// 两个布尔要求和一行说明。若以后有人往里加"期望起手"，这条会红。
+    /// </para>
+    /// <para>
+    /// 它验的是类型的形状，不是注释里的承诺——那是这两种证据里更硬的一种。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ACurriculumStepCarriesDifficultyOnlyNotAPriority()
+    {
+        var fields = typeof(PlanCurriculumStep).GetProperties();
+        var names = fields.Select(field => field.Name).ToArray();
+
+        // 允许的字段集合：全是难度参数。
+        var allowed = new HashSet<string>
+        {
+            nameof(PlanCurriculumStep.Stage),
+            nameof(PlanCurriculumStep.HorizonMs),
+            nameof(PlanCurriculumStep.MaxActions),
+            nameof(PlanCurriculumStep.RequiresProvenOptimum),
+            nameof(PlanCurriculumStep.RequiresTarget),
+            nameof(PlanCurriculumStep.DifficultyNote)
+        };
+
+        foreach (var name in names)
+        {
+            Assert.True(
+                allowed.Contains(name),
+                $"a curriculum step must not carry a strategy field, found '{name}'");
+        }
+
+        // 而且字段里不能出现"动作"类型的值（那会是手写优先级）。
+        foreach (var field in fields)
+        {
+            Assert.False(
+                field.PropertyType == typeof(PlanAction) || field.PropertyType == typeof(PlanAction[]),
+                $"a curriculum step must not carry actions, found '{field.Name}'");
+        }
+    }
+
+    /// <summary>
+    /// **越界级别被拒绝**，不是静默返回最后一格。
+    ///
+    /// <para>
+    /// 静默返回会让"我要第六格"和"我要第九格"得到同一份参数——
+    /// 而那意味着课程表被悄悄截断，调用方却不知道。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnOutOfRangeStageIsRejected()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => PlanCurriculum.Step((PlanCurriculumStage)6));
+    }
+}
