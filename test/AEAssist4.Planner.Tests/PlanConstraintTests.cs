@@ -679,4 +679,53 @@ public sealed class PlanConstraintTests
         var conflicts = new PlanConstraintConflict[PlanCapacity.Constraints];
         Assert.Equal(0, set.DetectConflicts(conflicts, out _, _ => null));
     }
-}
+    /// <summary>
+    /// **内容没变的 `ReplaceAll` 不得推进版本**（P2 阶段评审 N3 的回归网）。
+    ///
+    /// <para>
+    /// `BardResolver.Refresh` **每帧**都调 `ReplaceAll([])` 重新贡献约束。
+    /// 无条件 `Epoch++` 让 `ConstraintVersion = Epoch * 1e6 + Version` 每帧跳 1 000 000，
+    /// 实测逐帧读数 `v1=1000002 v2=2000003 v3=3000003`——内容完全不变。
+    /// </para>
+    /// <para>
+    /// 后果：`CanReusePlanWith` 的跨帧比较**永远为假**，"复用上一次的方案"在接上生产之后
+    /// 退化成"每帧重规划"。今天 `PlanRecheck` 零调用点所以无行为后果，
+    /// 但它是"接上的第一天就会炸"的那类陷阱。
+    /// </para>
+    /// <para>
+    /// 判据两侧都要：**同一批约束重复喂** ⇒ 版本不动、`CanReusePlanWith` 为真；
+    /// **换一条约束** ⇒ 版本必须动、`CanReusePlanWith` 为假。只测一侧的实现可以永远返回常量。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ReplaceAllWithIdenticalContentDoesNotBumpTheVersion()
+    {
+        var set = new PlanConstraintSet();
+        var constraint = PlanConstraint.Create(
+            PlanConstraintKind.ActionBan, PlanHardness.Hard, PlanConstraintOwnership.Automatic,
+            97, 0, 30_000, "测试：禁重射");
+
+        var batch = new[] { constraint };
+        set.ReplaceAll(batch);
+        var afterFirst = set.ConstraintVersion;
+
+        // 同样的内容再喂两遍：版本必须不动。
+        set.ReplaceAll(batch);
+        set.ReplaceAll(batch);
+        Assert.Equal(afterFirst, set.ConstraintVersion);
+
+        // 而 `CanReusePlanWith` 必须因此为**真**（同一份约束 ⇒ 方案可复用）。
+        var versions = PlanStateVersions.Initial.WithConstraints(set);
+        Assert.True(versions.CanReusePlanWith(PlanStateVersions.Initial.WithConstraints(set)));
+
+        // 换一条约束：版本必须动，且 `CanReusePlanWith` 转假。
+        var different = new[]
+        {
+            PlanConstraint.Create(
+                PlanConstraintKind.ActionBan, PlanHardness.Hard, PlanConstraintOwnership.Automatic,
+                98, 0, 30_000, "测试：禁另一条")
+        };
+        set.ReplaceAll(different);
+        Assert.NotEqual(afterFirst, set.ConstraintVersion);
+        Assert.False(versions.CanReusePlanWith(PlanStateVersions.Initial.WithConstraints(set)));
+    }}

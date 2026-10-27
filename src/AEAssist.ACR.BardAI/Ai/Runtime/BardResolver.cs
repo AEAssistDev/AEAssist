@@ -43,6 +43,12 @@ internal sealed class BardResolver
     private readonly PlanConstraintSet? _constraints;
     private readonly BardConstraintSource _constraintSource;
 
+    // **规划器在真实帧上的唯一实例**（P2 阶段评审头条的落点）。
+    //
+    // 它此前不存在：`BardPlanningKernel` 在 `src/` 里零构造点，整条 P0–P2 的链
+    // 只在测试与 oracle 里跑过。现在它每帧走一步机制推进，读数是只读的。
+    private readonly BardPlannerBridge _planning;
+
     // 恢复计数的入口（`BardRecoveryController.NoteRecoveryGcd`）：`RecordGcd` 每帧都走，
     // 方法组每帧转一次委托会白白分配，所以构造时缓存一份。
     private readonly Action<long> _noteRecoveryGcd;
@@ -66,6 +72,7 @@ internal sealed class BardResolver
         _constraints = constraints;
         _constraintSource = new BardConstraintSource(control);
         _noteRecoveryGcd = recovery.NoteRecoveryGcd;
+        _planning = new BardPlannerBridge(constraints);
     }
 
     /// <summary>最近一帧第二层选中的 GCD（没有时为 <see cref="BardAction.BurstShot"/>，看 <see cref="HasGcd"/>）。</summary>
@@ -345,6 +352,21 @@ internal sealed class BardResolver
         // 死前事实只取**还活着**的帧：死亡帧的 buff/量谱已经被世界清空，不能拿来分类。
         if (!_recovery.IsDead)
             _recovery.RecordLiveState(in state);
+
+        // **让规划器每帧从当帧事实出发走一步**（P2 阶段评审的头条）。
+        //
+        // P0–P2 建起来的整条链（状态机 / 机制模型 / 事件全序 / 义务推进 / 非法性判定）
+        // 此前**从未在战斗路径上执行过一次**——`BardPlanningKernel` 在 `src/` 里零构造点。
+        // 这里做的是**最小接通**：每帧把观测投影成规划起点，跑一次「推进到下一个事件」。
+        //
+        // 它今天**不参与选招**（选招仍由束搜索做）——把规划器接进选招是 P3/P5 的工作，
+        // 而那需要先有"规划器给的方案优于束搜索"的证据。这里是那条证据链的第一环：
+        // 先让它在真实帧上跑起来，再看它算出什么。
+        //
+        // 为什么不在这里 `PlanOracle.Solve`：完整 oracle 是离线/短时域工具
+        // （实测 h=2400 需 25 秒），每帧跑会把帧预算烧穿。推进步是 O(状态) 的。
+        if (!state.IsDead)
+            _planning.AdvanceThroughOneEvent(_observation, frame);
     }
 
     private bool HeldBurstSwitch(BardAction action) => _recovery.HeldBurstSwitch(action);

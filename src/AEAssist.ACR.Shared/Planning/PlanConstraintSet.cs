@@ -211,13 +211,56 @@ public sealed class PlanConstraintSet
     {
         if (constraints.Length > _constraints.Length)
             throw new ArgumentOutOfRangeException(nameof(constraints), constraints.Length, "Constraint batch exceeds capacity.");
+
+        // **内容没变就不递增版本。**
+        //
+        // 这一条是 P2 阶段评审的 N3：`BardResolver.Refresh` **每帧**都调 `ReplaceAll([])`
+        // 重新贡献约束，而无条件 `Epoch++` 让 `ConstraintVersion = Epoch * 1e6 + Version`
+        // 每帧跳 1 000 000。实测逐帧读数 `v1=1000002 v2=2000003 v3=3000003`——内容完全不变。
+        //
+        // 后果：任何 `CanReusePlanWith` 的跨帧比较**永远为假**，于是"复用上一次的方案"
+        // 在接上生产之后会退化成"每帧重规划"。今天没有消费者（`PlanRecheck` 零调用点），
+        // 所以它现在只是一个静默的陷阱——而陷阱会在接上的第一天变成性能灾难。
+        //
+        // 判据用逐条值相等：内容相同 ⇒ 版本不动。这不是"优化"，
+        // 而是 <see cref="ConstraintVersion"/> 的语义本身——版本编码的是**内容**，
+        // 不是"这个 setter 被调用过几次"。
+        var changed = !ContentEquals(constraints);
+
         constraints.CopyTo(_constraints);
         Array.Clear(_overridden, 0, Count);
         Count = constraints.Length;
-        Epoch++;
-        Version = 0;
+        if (changed)
+        {
+            Epoch++;
+            Version = 0;
+        }
+
+        // 紧急策略是**每次贡献**的状态，不是内容：它必被清掉（否则上一帧覆盖过的那条
+        // 会一直"看起来已覆盖"）。清它不改变约束内容，所以不进版本。
         EmergencyPolicyApplied = false;
         EmergencyPolicySource = null;
+    }
+
+    /// <summary>
+    /// 传入的这批约束与当前内容**逐条相等**吗（顺序也要求相同——约束集是有序的）。
+    ///
+    /// <para>
+    /// 逐条比 <c>Equals</c> 而不是比哈希：哈希碰撞会把"改过"读成"没改"，
+    /// 而那个方向的错是**缓存复用一份过期方案**——最坏的一类静默失效。
+    /// </para>
+    /// </summary>
+    private bool ContentEquals(ReadOnlySpan<PlanConstraint> constraints)
+    {
+        if (constraints.Length != Count)
+            return false;
+        for (var index = 0; index < Count; index++)
+        {
+            if (!_constraints[index].Equals(constraints[index]))
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>

@@ -99,6 +99,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     private static PlanActionKind? ResolveActionKind(int actionId) =>
         BardActionTable.Find(actionId) is { } spec ? spec.Kind : null;
 
+    /// <summary>
     /// <summary>造一个起点状态：时间 0、GCD 就绪、没在唱歌、时间按事实表的歌时长。</summary>
     public PlannerState CreateStart()
     {
