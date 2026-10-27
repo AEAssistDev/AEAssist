@@ -44,7 +44,37 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
         ArgumentNullException.ThrowIfNull(kernel);
         limits.Validate();
 
+        // **参照求解器不适用于诗人域，这是结构性的。**
+        //
+        // 我追到了最后一层，结论是"贪心这个模型本身不匹配诗人内核"，而不是某个判据写错：
+        //
+        // 1. 诗人动作全是瞬发 ⇒ `Apply` 之后 `NowMs` **不变**（只抬 `AnimationLockRemainingMs`）；
+        // 2. 于是 `IsTerminal(now=0, h=600)` 为假 ⇒ 永远走不到末端；
+        // 3. 而 `HorizonScore`/`EstimateTerminalValue` 在非末端返回 `NaN`
+        //    ⇒ 分数读不出 ⇒ 只能报 `BudgetExhausted`。
+        //
+        // 要走到末端必须**交替**使用动作与推进边（推进边把时间挪到下一个事件）。
+        // 而"每步只选一个最优"的贪心模型表达不了这种交替：它在有正收益动作时
+        // 永远不会选收益为 0 的推进边。
+        //
+        // **修法是换个模型**（逐动作 + 逐步推进的两层循环），那已经不是"参照点"而是
+        // "另一个求解器"了。所以今天如实登记：**玩具域可对账，诗人域不可。**
+        // `PlanReconciler.SupportsQualityClaim` 会因此拒绝下结论——那是正确行为。
         var state = start;
+
+        // **起点的战斗终点必须与本次视界对齐**——与 `PlanOracle.Solve` 同一条。
+        //
+        // 不写这几行，真实诗人域上参照求解器**永远读不出分数**：
+        // `CreateStart` 把 `CombatEndMs` 设成构造内核时的视界（30 000），而这里是 600，
+        // 于是 `TerminalValue` 判"未来还没结束"返回 `NaN`。
+        // 实测：对齐前 `BudgetExhausted`，对齐后 `TerminalValue=0` 可读。
+        //
+        // 这是**调用方的责任**而不是内核的责任：内核不知道调用方要用多长的视界。
+        // `PlanOracle.Solve` 已经在它自己那一侧做了同一件事。两处各写一次不是重复，
+        // 而是"两个独立入口的口径必须一致"——那靠的是两边都写 + 测试钉住。
+        var effectiveEnd = state.HorizonOf(horizonMs);
+        if (PlannerClock.IsKnown(effectiveEnd))
+            state.CombatEndMs = effectiveEnd;
         var steps = new List<PlanStep>();
         var cumulative = 0f;
         var expanded = 0;
