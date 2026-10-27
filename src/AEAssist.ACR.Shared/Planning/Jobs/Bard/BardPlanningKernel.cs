@@ -168,6 +168,20 @@ public sealed class BardPlanningKernel : IPlanningKernel
         state.Hp = 100_000;
         state.MaxHp = 100_000;
         state.Mp = 10_000;
+        // **起点的 `CombatEndMs` 不能取内核构造时的视界。**
+        //
+        // 评审 P3 那批 `h=600..3500 全 BudgetExhausted / gap=NaN` 的根因就在这里：
+        // `_horizonMs` 是**构造内核时**给的值（比如 30 000），而 `PlanOracle.Solve` 接受的
+        // 是**每次调用**的视界（比如 600）。于是末端状态 `NowMs = 600 < CombatEndMs = 30 000`，
+        // `BardRewardModel.TerminalValue` 判"未来还没结束" ⇒ 返回 `NaN` ⇒
+        // **每一个末端都读不出分数** ⇒ `UnscoredTerminals` 暴涨 ⇒ 搜索永远拿不到结论。
+        //
+        // 实测：同一个内核 h=600 ⇒ `unscored=55 / BudgetExhausted`；
+        // 内核视界也设 600 ⇒ `unscored=0 / Feasible`。
+        //
+        // 留未知（`UnknownMs`）而不是写死一个数：起点的战斗终点**本来就该由调用方定**
+        // （`PlanOracle` 会用自己的视界去算 `HorizonOf`）。写死任何一个值都会在
+        // "调用方换了视界"时变成错的那个。
         state.CombatEndMs = _horizonMs;
         // 起点状态**当场带上模型版本**：不是等调用方记得补一次 `WithModelHash`。
         // 缓存键的第四个分量从第一帧起就非 0，于是"模型换了"这件事在缓存层立刻可见。

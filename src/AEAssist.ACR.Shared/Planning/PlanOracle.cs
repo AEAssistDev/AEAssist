@@ -56,6 +56,23 @@ public static class PlanOracle
         // 契约要求"这个联结是代码而不是约定"：否则一次紧急覆盖（换掉了硬约束）之后，
         // 缓存仍会复用旧方案，而两边的版本分量看起来一模一样——那是最难查的一类错。
         var seeded = start;
+        // **起点的战斗终点必须与**这次调用的**视界对齐**。
+        //
+        // 评审 P3 那批 "h=600..3500 全 `BudgetExhausted` / `gap=NaN`" 的根因：
+        // `CreateStart` 把 `CombatEndMs` 设成**构造内核时**的 `_horizonMs`（例如 30 000），
+        // 而 `Solve` 接受的是**每次调用**的视界（例如 600）。于是末端
+        // `NowMs = 600 < CombatEndMs = 30 000`，`TerminalValue` 判"未来还没结束"
+        // ⇒ 返回 `NaN` ⇒ **每一个末端都读不出分数**（实测 `unscored=55`）⇒ 搜索拿不到结论。
+        //
+        // 同一个内核视界也设 600 时 `unscored=0 / Feasible`，所以这不是"分数读不出"的
+        // 固有性质，而是两处视界不一致。
+        //
+        // 判据用 `HorizonOf`：把"不晚于本次视界"的战斗终点**收紧**到本次视界。
+        // 反向（把已知的更早终点放宽）不许做——那会把"战斗已经结束"读成"还能继续打"。
+        var effectiveEnd = seeded.HorizonOf(horizonMs);
+        if (PlannerClock.IsKnown(effectiveEnd))
+            seeded.CombatEndMs = effectiveEnd;
+
         if (kernel.Constraints is { } constraints)
             seeded.Versions = seeded.Versions.WithConstraints(constraints);
 

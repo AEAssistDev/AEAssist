@@ -267,4 +267,40 @@ public sealed class PlanGreedyReferenceSolverTests
         // 而"读不出分数"不许冒充 Feasible。
         if (result.Status == PlanResultStatus.Feasible)
             Assert.True(result.Reward.HasScore, "a feasible result must carry a readable score");
+    }
+    /// <summary>
+    /// **起点的战斗终点与本次调用视界对齐**（P3 阶段评审"真实域对账恒 NaN"的根因修复）。
+    ///
+    /// <para>
+    /// `CreateStart` 把 `CombatEndMs` 设成**构造内核时**的视界（例如 30 000），
+    /// 而 `Solve` 接受的是**每次调用**的视界（例如 600）。于是末端
+    /// <c>NowMs = 600 &lt; CombatEndMs = 30 000</c> ⇒ `TerminalValue` 判"未来还没结束"
+    /// ⇒ 返回 `NaN` ⇒ **每一个末端都读不出分数**（实测 `unscored=55`）⇒ 搜索拿不到结论。
+    /// </para>
+    /// <para>
+    /// 判据：同一个内核（视界 30 000）在**更短的调用视界**下也必须给出可行解。
+    /// 修前 h=600 是 `BudgetExhaustedWithoutFeasible`，修后是 `Feasible`。
+    /// </para>
+    /// <para>
+    /// 而"更短的视界"正是对账要用的那些：真实域上长视界会撞预算，短视界才是可对账的区间。
+    /// 所以这条修复是 P3 第 2 条（对账）能跑通的前提。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheCallHorizonOverridesTheKernelsConstructionHorizon()
+    {
+        // 内核按 30 秒构造，但用 600 ms 调用。
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(30_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var shortHorizon = PlanOracle.Solve(kernel, start, 600, PlanOracleLimits.Small, buffer);
+
+        Assert.Equal(PlanResultStatus.Feasible, shortHorizon.Status);
+        // 末端分数必须读得出——这正是修前缺失的那一格。
+        Assert.True(shortHorizon.Reward.HasScore, "every terminal needs a readable score");
+        Assert.Equal(0, shortHorizon.OracleStatistics.UnscoredTerminals);
+        Assert.True(shortHorizon.OptimalityProven, "a 600 ms horizon on this fixture must enumerate fully");
     }}
