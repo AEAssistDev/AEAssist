@@ -132,8 +132,17 @@ internal static class Program
                 if (!label.CanBeReplayed)
                     continue;
 
+                // **`ReplayResidual` 要的是绝对视界**（与 `Label`→`Solve` 同一条口径）。
+                //
+                // 上一版传了 `step.HorizonMs`（相对时长），于是 `CombatEndMs` 被对齐到
+                // 一个**早于末端**的时刻 ⇒ 重放结束时 `TerminalValue` 仍是 `NaN`
+                // ⇒ 每格 `replayable=0`。而标签本身是好的（`usable=8`、rtt 1240~1466）。
+                //
+                // "相对/绝对"混用已经出现四次（`Solve`、`Reconciler`、`LabelAll`、这里）。
+                // 规则：**进入内核的视界一律是绝对时刻**；只有 `Run`/`LabelAll` 这种
+                // "批量"入口才把入参解释成相对时长，并在内部加上各状态自己的 `NowMs`。
                 var residual = PlanTeacher.ReplayResidual(
-                    kernel, samples[index], label.Trajectory, label, step.HorizonMs);
+                    kernel, samples[index], label.Trajectory, label, samples[index].NowMs + step.HorizonMs);
                 if (float.IsNaN(residual))
                     continue;
 

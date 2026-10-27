@@ -162,4 +162,61 @@ public sealed class PlanCurriculumTests
         Assert.Throws<ArgumentOutOfRangeException>(
             () => PlanCurriculum.Step((PlanCurriculumStage)6));
     }
-}
+    /// <summary>
+    /// **六格课程在真实诗人域上都能产出可用标签，且 null-test 全部通过。**
+    ///
+    /// <para>
+    /// 我上一轮在 `progress.md` 里写"后四格的长视界标签不可用（`TerminalValue=NaN`）"。
+    /// **那是错的**——错在 CLI 把**相对视界**传给了 `ReplayResidual`，而它要绝对视界。
+    /// 修掉调用之后实测六格全是 `usable=8 replayable=8 meanResidual=0`。
+    /// </para>
+    /// <para>
+    /// 这条测试钉的就是那个读数：**每一格**都要有可用标签，且**每一格**的轨迹
+    /// 都能重放出同一个分数。判据不是"前两格最好"，而是"六格没有一格是空的"。
+    /// </para>
+    /// <para>
+    /// 但它**不**声称六格都可自证——后四格实测 `proven=0`：长视界下 50 万节点枚举不完。
+    /// "有可用标签"与"标签已证最优"是两件事，这条只钉前者。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EveryCurriculumStageYieldsUsableAndReplayableLabels()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref seed, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var samples = new PlannerState[2];
+
+        // 采样只做一次，各格复用同一批起点：每格重采一次会让这条测试从 20s 涨到 120s，
+        // 而"六格都能标"这件事与起点是否重采无关。
+        var count = new PlanStateSampler(kernel, seed: 7).Sample(seed, 60_000, 2, 6, samples);
+        Assert.True(count > 0, "the sampler produced no states");
+
+        foreach (var step in PlanCurriculum.Steps)
+        {
+            var limits = PlanCurriculum.LimitsFor(step, PlanOracleLimits.Small);
+
+            var labels = new PlanTeacherLabel[count];
+            var produced = PlanTeacher.LabelAll(
+                kernel, samples.AsSpan(0, count), step.HorizonMs, limits, buffer, labels);
+            Assert.Equal(count, produced);
+
+            for (var index = 0; index < produced; index++)
+            {
+                var label = labels[index];
+                Assert.True(label.IsUsable, $"{step.Stage}: label {index} is not usable");
+                Assert.True(label.CanBeReplayed, $"{step.Stage}: label {index} carries no trajectory");
+
+                // **绝对视界**是这里的判据：`ReplayResidual` 不接受相对时长。
+                var residual = PlanTeacher.ReplayResidual(
+                    kernel, samples[index], label.Trajectory, label, samples[index].NowMs + step.HorizonMs);
+
+                Assert.False(
+                    float.IsNaN(residual),
+                    $"{step.Stage}: label {index} could not be replayed (NaN residual)");
+                Assert.InRange(residual, -0.01f, 0.01f);
+            }
+        }
+    }}
