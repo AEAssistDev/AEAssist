@@ -547,4 +547,67 @@ public sealed class PlanSupportReachabilityTests
             PlanConstraintKind.ActionObligation, 99, 0, 1_000, PlanFactStamp.Applied));
         PlanSupportReachability.Find(kernel, judgeable, maxActions: 4, maxExpansions: 64, out var judgeableTruncated);
         Assert.False(judgeableTruncated, "a judgeable obligation must not fabricate a truncation");
+    }
+    /// <summary>
+    /// **"覆盖最多"与"第一个能覆盖的"确实不同——我的等价变异判断是错的。**
+    ///
+    /// <para>
+    /// 我在 `progress.md` 里把这条变异记成"等价变异，不补测试"。复查后**那个判断是错的**：
+    /// 覆盖关系的值域虽然是二值的，但不同动作的覆盖集**大小不同**，
+    /// 所以"挑覆盖最多的"与"挑第一个非零的"会挑到不同的动作。
+    /// </para>
+    /// <para>
+    /// 手算（域顺序 8 在前）：义务 A1、A2 归动作 7，A3 归动作 8。
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>"覆盖最多"：先挑 7（覆盖 A1+A2 = 2 条），再挑 8 ⇒ 方案 <c>[7, 8]</c>；</description></item>
+    /// <item><description>"第一个非零"：先挑 8（覆盖 A3 = 1 条），再挑 7 ⇒ 方案 <c>[8, 7]</c>。</description></item>
+    /// </list>
+    /// <para>
+    /// 两者动作数相同、都覆盖 3 条义务，所以**只断言长度与条数是抓不到的**——
+    /// 必须断言**执行顺序**。这也是这条测试存在的理由：它钉的是一个看起来无关紧要、
+    /// 实际上决定"先打哪个"的判据。
+    /// </para>
+    /// <para>
+    /// 方案顺序是有意义的：它按执行顺序给出，而"先补哪一条义务"在真机上不是无所谓的
+    /// （早做的那条先开始计时/先占资源）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void MaxCoveragePicksTheWiderActionFirstNotTheEarlierOne()
+    {
+        // 域顺序 8 在前，而 7 覆盖更多。
+        var kernel = new ToyKernel(
+            [
+                new ToyActionSpec { ActionId = 8, Potency = 100f },
+                new ToyActionSpec { ActionId = 7, Potency = 100f }
+            ],
+            horizonMs: 10_000);
+
+        var state = kernel.CreateStart();
+        Assert.True(state.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 7, 0, 1_000, PlanFactStamp.Applied));
+        Assert.True(state.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 7, 0, 2_000, PlanFactStamp.Applied));
+        Assert.True(state.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 8, 0, 3_000, PlanFactStamp.Applied));
+
+        // 前置：域里 8 确实在 7 之前（否则这条测试什么都证明不了）。
+        Span<PlanAction> domainProbe = stackalloc PlanAction[PlanCapacity.CandidateActions];
+        var probeCount = kernel.CandidateActions(state, domainProbe, out _);
+        var order = new List<int>();
+        for (var index = 0; index < probeCount; index++)
+            order.Add(domainProbe[index].ActionId);
+        Assert.True(
+            order.IndexOf(8) < order.IndexOf(7),
+            $"the fixture needs 8 before 7 in the domain, got [{string.Join(",", order)}]");
+
+        var plan = PlanSupportReachability.Find(kernel, state, maxActions: 4, maxExpansions: 64, out var truncated);
+        Assert.False(truncated);
+
+        // 动作数相同（2），但**顺序不同**——只有顺序能区分两个判据。
+        Assert.Equal(2, plan.Actions.Length);
+        Assert.Equal(7, plan.Actions[0].ActionId);
+        Assert.Equal(8, plan.Actions[1].ActionId);
+        Assert.Equal(3, plan.CoveredObligations.Length);
     }}
