@@ -385,6 +385,54 @@ public sealed class PlanConstraintSet
     /// 从而把"这段时间只能不打"误判成不可行（契约对此有专门一条）。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 这个动作在 <paramref name="atMs"/> 是否被**玩家或外部系统按住**
+    /// （<see cref="PlanConstraintOwnership.PlayerHeld"/> / <see cref="PlanConstraintOwnership.ExternalHeld"/>）。
+    ///
+    /// <para>
+    /// 它与 <see cref="IsProhibited"/> 回答**不同的问题**，两者都必须存在：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description><see cref="IsProhibited"/> 问"这样做**合法**吗"（禁令类）；</description></item>
+    /// <item><description>本方法问"规划器**该不该主动挑**它"（归属类）。</description></item>
+    /// </list>
+    /// <para>
+    /// 玩家按住的动作仍然**可以**被合法打出（玩家自己会打）——所以它不该进候选，
+    /// 但它在冲突时照样是真实的不可行证据。压成一个"要不要忽略这条约束"的布尔，
+    /// 会让"不该选"与"不算数"两种完全不同的情形同形。
+    /// </para>
+    /// <para>
+    /// 只看义务/许可类里那些**带归属**的约束，并且**跳过已被紧急策略覆盖的**
+    /// （覆盖意味着规划器获得了处置权，此时它就该能自选了）。
+    /// </para>
+    /// </summary>
+    public bool IsHeldByPlayerOrExternal(long atMs, int actionId, PlanActionKind kind, PlanTargetId targetId)
+    {
+        for (var index = 0; index < Count; index++)
+        {
+            var constraint = _constraints[index];
+            if (_overridden[index] || !constraint.AppliesAt(atMs))
+                continue;
+            if (constraint.Ownership == PlanConstraintOwnership.Automatic)
+                continue;
+            if (!PlanOwnershipGate.CountsAsInfeasibilityEvidence(constraint.Ownership))
+                continue;
+            // **只认义务类，不认禁令类。**
+            //
+            // 禁令（"这个动作不许打"）与归属（"这一发我按住、我自己打"）是两件事：
+            // 前者是"打不出去"，后者是"能打但该由玩家打"。把禁令也算成"按住"会让
+            // 一条普通的禁用同时改变两处行为，而其中一处（不该自选）在禁令场景下
+            // 根本不需要——`IsLegal` 已经把它挡住了。
+            if (constraint.Kind != PlanConstraintKind.ActionObligation)
+                continue;
+            if (constraint.Subject != actionId)
+                continue;
+
+            return true;
+        }
+
+        return false;
+    }
     public bool IsProhibited(long atMs, int actionId, PlanActionKind kind, PlanTargetId targetId)
     {
         for (var index = 0; index < Count; index++)

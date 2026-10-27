@@ -317,6 +317,18 @@ public sealed class BardPlanningKernel : IPlanningKernel
         var written = 0;
         var total = 0;
 
+        // **归属门**（G14）：规划器不该主动挑"玩家按住的那一发"。
+        //
+        // `PlanOwnershipGate.IsSelfSelectable` 的判据是"只有 `Automatic` 可自选"，
+        // 而它此前**零调用点**——于是三档归属在行为上只有一档。这条把它接进候选收集：
+        // 玩家按住的动作**不进候选**，玩家自己会打，规划器再挑一次等于把同一发算两次。
+        //
+        // **但它仍然是可行性证据**：`IsLegal` 照样问"是否被禁"，所以
+        // "因为玩家按住了这一发、那个窗口里排不下"依然会出现在证据里。
+        // 把这两件事压成一个"要不要忽略这条约束"的布尔，会让"不该选"与"不算数"
+        // 两种完全不同的情形同形——而那正是 `PlanOwnershipGate` 文档里明写禁止的。
+        var ownershipConstraints = _constraints;
+
         // 敌对目标的候选：**每个可行的敌人各一发**。没有可用敌人时，需要目标的动作整类缺席——
         // 那是真实的域收缩（打不到就是打不到），不是截断，所以不置 `truncated`。
         Span<PlanTargetId> targets = stackalloc PlanTargetId[PlanCapacity.Enemies];
@@ -336,6 +348,14 @@ public sealed class BardPlanningKernel : IPlanningKernel
                     var aimed = PlanAction.Of(spec.ActionId, spec.Kind, PlanTarget.EnemyOf(targets[index]));
                     if (!IsLegal(state, aimed, out _))
                         continue;
+                if (ownershipConstraints is { } aimedOwners && aimedOwners.IsHeldByPlayerOrExternal(
+                    state.NowMs, aimed.ActionId, aimed.Kind, aimed.Target.Enemy))
+                {
+                    // 归属门（G14）：玩家/外部按住的那一发不进候选——
+                    // 玩家自己会打，规划器再挑一次等于把同一发算两次。
+                    // 它**仍然合法**（`IsLegal` 已放行），所以冲突时照样是可行性证据。
+                    continue;
+                }
 
                     total++;
                     if (written < destination.Length)
@@ -348,6 +368,14 @@ public sealed class BardPlanningKernel : IPlanningKernel
             var action = PlanAction.Of(spec.ActionId, spec.Kind, PlanTarget.Self);
             if (!IsLegal(state, action, out _))
                 continue;
+                if (ownershipConstraints is { } selfOwners && selfOwners.IsHeldByPlayerOrExternal(
+                    state.NowMs, action.ActionId, action.Kind, action.Target.Enemy))
+                {
+                    // 归属门（G14）：玩家/外部按住的那一发不进候选——
+                    // 玩家自己会打，规划器再挑一次等于把同一发算两次。
+                    // 它**仍然合法**（`IsLegal` 已放行），所以冲突时照样是可行性证据。
+                    continue;
+                }
 
             total++;
             if (written < destination.Length)
