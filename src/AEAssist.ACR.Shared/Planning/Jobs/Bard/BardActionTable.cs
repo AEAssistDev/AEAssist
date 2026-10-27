@@ -1,0 +1,159 @@
+using AEAssist.ACR.Shared;
+
+namespace AEAssist.ACR.Shared.Planning.Jobs.Bard;
+
+/// <summary>
+/// 诗人的技能表：把生成事实（<see cref="GeneratedFacts.Actions"/>）翻成内核认得的形状。
+///
+/// <para>
+/// <b>为什么不另抄一份数值</b>：事实表是世界与导出器共用的唯一源。内核若自己写一份复唱与威力，
+/// 两边就有两个真相，而"规划器的结论与模拟世界对不上"会是最难查的一类错——
+/// 因为两边单独看都对。这里只做**形状转换**（字符串 kind → 枚举、条件对象 → 可判定结构），
+/// 一个数值都不重新声明。
+/// </para>
+/// <para>
+/// <b>复唱组的编码</b>：事实里的 <c>RecastGroup</c> 是 <c>-1 / 9 / 57</c> 三种。负数表示
+/// "这个动作独占一组"，由本表在加载时分配一个不冲突的正数键（见 <see cref="GroupKeyOf"/>）；
+/// <c>9</c> 是失血箭那一族（失血箭 / 死亡箭雨 / 碎心箭共享三层充能），<c>57</c> 是全局 GCD 档。
+/// 内核从不看负组号，所以"独占"必须在**进入内核之前**就变成具体键，
+/// 否则所有 <c>-1</c> 的动作会被并成同一个组——那正好是"碎心箭与死亡箭雨共享复唱"的反面错误。
+/// </para>
+/// </summary>
+public static class BardActionTable
+{
+    /// <summary>全局 GCD 复唱组：事实表里所有 GCD 都声明成 57。</summary>
+    public const int GcdRecastGroup = 57;
+
+    /// <summary>失血箭那一族的复唱组：失血箭 / 死亡箭雨 / 碎心箭共享三层充能。</summary>
+    public const int BloodletterRecastGroup = 9;
+
+    // 独占组的键从 100 起分配，避开事实表里出现过的组号（9 / 57）。
+    private const int ExclusiveGroupBase = 100;
+
+    private static readonly BardActionSpec[] Table = Build();
+
+    /// <summary>全部动作规格（按事实表顺序；下标不是动作 id，查表请用 <see cref="Find"/>）。</summary>
+    public static ReadOnlySpan<BardActionSpec> Actions => Table;
+
+    /// <summary>按机制侧动作 id 查规格；找不到返回 <c>null</c>。</summary>
+    public static BardActionSpec? Find(int actionId)
+    {
+        foreach (var spec in Table)
+        {
+            if (spec.ActionId == actionId)
+                return spec;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 把一个动作归到它的复唱组键。**独占动作按动作 id 派生一个稳定键**——
+    /// 稳定是因为跨进程/跨次运行必须得到同一个键，否则搜索的缓存会因运行而异。
+    /// </summary>
+    public static int GroupKeyOf(in BardActionSpec spec) => spec.RecastGroup >= 0
+        ? spec.RecastGroup
+        : ExclusiveGroupBase + spec.ActionId;
+
+    private static BardActionSpec[] Build()
+    {
+        var actions = GeneratedFacts.Actions;
+        var result = new BardActionSpec[actions.Length];
+        for (var index = 0; index < actions.Length; index++)
+        {
+            var fact = actions[index];
+            result[index] = new BardActionSpec
+            {
+                ActionId = (int)fact.Id,
+                CanonicalId = (int)fact.CanonicalId,
+                Key = fact.Key,
+                Kind = KindOf(fact.Kind),
+                Potency = fact.Potency,
+                RecastMs = (long)fact.RecastMs,
+                Charges = fact.Charges,
+                RangeYalms = fact.RangeYalms,
+                ResourceCost = fact.ResourceCost,
+                CastMs = fact.CastMs,
+                AnimationLockMs = (long)fact.AnimationLockMs,
+                RecastGroup = fact.RecastGroup,
+                Level = fact.Level,
+                Preconditions = fact.Preconditions,
+                GaugeEffects = fact.GaugeEffects,
+                AppliedStatuses = fact.AppliedStatuses,
+                ConsumedStatuses = fact.ConsumedStatuses
+            };
+        }
+
+        return result;
+    }
+
+    // 事实表用字符串声明种类；这里做唯一一次转换，认不出的种类**抛**而不是猜一个默认值。
+    private static PlanActionKind KindOf(string kind) => kind switch
+    {
+        "gcd" => PlanActionKind.Gcd,
+        "ogcd" => PlanActionKind.Ogcd,
+        "item" => PlanActionKind.Item,
+        "potion" => PlanActionKind.Potion,
+        _ => throw new InvalidOperationException($"The facts table declares an unknown action kind '{kind}'.")
+    };
+}
+
+/// <summary>
+/// 一个诗人动作的内核侧规格。字段全部来自 <see cref="GeneratedFacts"/>，本类型只负责形状。
+/// </summary>
+public sealed class BardActionSpec
+{
+    /// <summary>机制侧动作 id（事实表的键）。</summary>
+    public int ActionId { get; init; }
+
+    /// <summary>规范动作 id；0 表示与 <see cref="ActionId"/> 相同。</summary>
+    public int CanonicalId { get; init; }
+
+    /// <summary>catalog 键（诊断与对账用；内核热路径不比字符串）。</summary>
+    public string Key { get; init; } = string.Empty;
+
+    /// <summary>动作种类。</summary>
+    public PlanActionKind Kind { get; init; }
+
+    /// <summary>威力（100 级口径）；0 = 不造成伤害。</summary>
+    public float Potency { get; init; }
+
+    /// <summary>单层复唱时长毫秒。</summary>
+    public long RecastMs { get; init; }
+
+    /// <summary>满充能层数。</summary>
+    public int Charges { get; init; }
+
+    /// <summary>射程（雅尔姆）。</summary>
+    public float RangeYalms { get; init; }
+
+    /// <summary>资源消耗。</summary>
+    public uint ResourceCost { get; init; }
+
+    /// <summary>咏唱时长毫秒；瞬发为 0。</summary>
+    public long CastMs { get; init; }
+
+    /// <summary>动画锁毫秒。</summary>
+    public long AnimationLockMs { get; init; }
+
+    /// <summary>事实表里的复唱组号；负数表示独占（见 <see cref="BardActionTable.GroupKeyOf"/>）。</summary>
+    public int RecastGroup { get; init; }
+
+    /// <summary>学会该动作所需等级。</summary>
+    public int Level { get; init; }
+
+    /// <summary>可用性前提：全部满足才可用。</summary>
+    public GeneratedFactCondition[] Preconditions { get; init; } = [];
+
+    /// <summary>提交成功时对量谱做的变更。</summary>
+    public GeneratedFactGaugeEffect[] GaugeEffects { get; init; } = [];
+
+    /// <summary>提交成功时挂到目标/自己身上的状态。</summary>
+    public GeneratedFactAppliedStatus[] AppliedStatuses { get; init; } = [];
+
+    /// <summary>提交成功时从自己身上移除的状态。</summary>
+    public uint[] ConsumedStatuses { get; init; } = [];
+
+    /// <summary>这个动作是否是 GCD（决定它吃不吃 GCD 槽）。</summary>
+    public bool IsGcd => Kind == PlanActionKind.Gcd;
+}

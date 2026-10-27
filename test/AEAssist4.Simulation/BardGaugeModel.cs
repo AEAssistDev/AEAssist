@@ -16,39 +16,31 @@ namespace AEAssist4.Simulation;
 // 所以这里钳住不是为了"让帧过闸"，而是为了让推演里出现的读数与真机上可能出现的读数同一个范围。
 internal sealed class BardGaugeModel : JobGaugeModel
 {
-    /// <summary>灵魂之声上限。出处：官方职业技能表 Apex Arrow 的灵魂之声条（0..100）。</summary>
-    private const int MaxSoulVoice = 100;
+    /// <summary>灵魂之声上限；数值在 <see cref="BardGaugeFacts"/>，这里只是本文件的短名。</summary>
+    private const int MaxSoulVoice = BardGaugeFacts.MaxSoulVoice;
 
     // 诗心上限按**当前战歌**分：真机 2026-10-18 的日志与客户端说明都证实三首歌不是同一个上限——
     //   * 放浪神的小步舞曲：3 档（`<if([gnum68==23],...)>` 的说明写“最大档数：3档”），Pitch Perfect 按档数消费；
     //   * 军神的赞美歌：4 档（“最大档数：4档”），每档 4% 速度；
     //   * 贤者的叙事谣：**不显示层数**（真机整段 `rep=0`），诗心一到就即时把碎心箭复唱减 7.5 秒。
-    // 之前统一写 4 是把军神的上界套到了另外两首上。
-    private static byte MaxRepertoireFor(BardSong song) => song switch
-    {
-        BardSong.ArmysPaeon => 4,
-        BardSong.WanderersMinuet => 3,
-        _ => 0
-    };
+    // 之前统一写 4 是把军神的上界套到了另外两首上。数值本身在 `BardGaugeFacts`。
+    private static byte MaxRepertoireFor(BardSong song) => (byte)BardGaugeFacts.MaxRepertoireFor(song);
 
     // 官方 Job Guide 7.5 的 Army's Muse 曲线：1/2/3/4 层分别加速 1% / 2% / 4% / 12%（不是每层 3%）。
-    private static float MuseSpeedFor(byte stacks) => stacks switch
-    {
-        1 => 0.01f,
-        2 => 0.02f,
-        3 => 0.04f,
-        _ => 0.12f
-    };
+    // 曲线本身在 `BardGaugeFacts`；这里只负责把"没有 Muse"折成 0。
+    private static float MuseSpeedFor(byte stacks) => BardGaugeFacts.MuseSpeedFor(stacks);
 
     // 真机 2026-10-18：三首战歌期间，每 3 秒判定一次、80% 概率给诗心。B3 起这个节拍是**歌自己的**
     // 3 秒计时器（起唱/换歌时相位归零），不再是目标身上的全局 DoT 节拍；DoT 跳伤只结算伤害。
     // 项目禁止随机数，所以这里用"每 5 次命中前 4 次"的**确定性节拍**近似 80%（长期频率一致）。
-    private const int ProcCycleLength = 5;
-    private const int ProcSuccessesPerCycle = 4;
+    // 数值在 `BardGaugeFacts`；这里只是短名。
+    private const int ProcCycleLength = BardGaugeFacts.ProcCycleLength;
+    private const int ProcSuccessesPerCycle = BardGaugeFacts.ProcSuccessesPerCycle;
 
     // 贤者的叙事谣的诗心不显示层数，效果是即时把碎心箭/死亡箭雨（与失血箭共用 grp=9）的复唱减 7.5 秒。
-    private const ushort HeartbreakRecastGroup = 9;
-    private const long BalladRecastReductionMs = 7_500;
+    // 数值在 `BardGaugeFacts`。
+    private const ushort HeartbreakRecastGroup = BardGaugeFacts.HeartbreakRecastGroup;
+    private const long BalladRecastReductionMs = BardGaugeFacts.BalladRecastReductionMs;
 
     // 78 级特性「军神的赞美歌效果提高」（Action 200286）有**两条**出口，官方 Job Guide 7.5
     //（2026-10-13 版，"All descriptions are based on action attributes and bonuses attained by level 100"）
@@ -70,20 +62,19 @@ internal sealed class BardGaugeModel : JobGaugeModel
     // 本仓的知识文档 `docs/ffxiv-brd-pve.md:135`（"Army's Ethos 30s — 后续切歌可继承 Muse 条件"）。
     //
     // 曲线按**官方 Job Guide 7.5**：1/2/3/4 层分别 1% / 2% / 4% / 12%，**不是**每层 3%。
-    // 以前写成 3%/层，4 层（12%）碰巧对，1、2 层偏高。
-    private const long MuseDurationMs = 10_000;
-    private const byte MuseMaxStacks = 4;
+    // 以前写成 3%/层，4 层（12%）碰巧对，1、2 层偏高。数值在 `BardGaugeFacts`。
+    private const long MuseDurationMs = BardGaugeFacts.MuseDurationMs;
+    private const byte MuseMaxStacks = BardGaugeFacts.MuseMaxStacks;
 
     // Army's Ethos 的持仓时长（30 秒，官方词条）。它只存层数、不给速度，所以不进 `ActionSpeedMultiplier`。
-    private const long EthosDurationMs = 30_000;
+    private const long EthosDurationMs = BardGaugeFacts.EthosDurationMs;
 
     // Soul Voice 特性（80 级，官方 7.5 原文）："Increases Soul Voice Gauge by 5 each time Repertoire is granted."
-    private const int SoulVoicePerRepertoire = 5;
+    private const int SoulVoicePerRepertoire = BardGaugeFacts.SoulVoicePerRepertoire;
 
     // 军神的加护剩余时长（0 = 没有）。层数在唱新歌那一刻定死，之后不随诗心变。
     private long _museRemainingMs;
     private byte _museStacks;
-
     // Army's Ethos 剩余时长与它存下来的层数（军神自然到期时从诗心搬过来，0 = 没有）。
     private long _ethosRemainingMs;
     private byte _ethosStacks;
@@ -352,8 +343,8 @@ internal sealed class BardGaugeModel : JobGaugeModel
             _gauge = current with { SongRemainingMs = remaining };
     }
 
-    /// <summary>歌的 3 秒计时器走过一个边界。</summary>
-    private const long GlobalProcIntervalMs = 3_000;
+    /// <summary>歌的 3 秒计时器走过一个边界。数值在 <see cref="BardGaugeFacts"/>。</summary>
+    private const long GlobalProcIntervalMs = BardGaugeFacts.SongProcIntervalMs;
 
     // 歌的 3 秒计时器判了一次。
     // **没有脚本**：80% 用"每 5 次成功 4 次"的确定性节拍近似（项目禁止随机数）。

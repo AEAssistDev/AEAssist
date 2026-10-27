@@ -42,6 +42,9 @@
     <!-- 职业事实的唯一源（W9）：包与模拟世界都改读它。 -->
     <Compile Include="..\AEAssist.ACR.Shared\BardJobFacts.cs" Link="Shared\BardJobFacts.cs" />
     <Compile Include="..\AEAssist.ACR.Shared\Generated\Facts.g.cs" Link="Shared\Generated\Facts.g.cs" />
+    <!-- 模型驱动规划器的共享内核：包、测试与离线 CLI 编同一份源码。
+         包必须保持单 DLL，所以只能链接源码，不能引用工程。 -->
+    <Compile Include="..\AEAssist.ACR.Shared\Planning\**\*.cs" LinkBase="Shared\Planning" />
   </ItemGroup>
 
 </Project>

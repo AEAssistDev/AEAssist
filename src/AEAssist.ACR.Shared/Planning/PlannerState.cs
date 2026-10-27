@@ -1,0 +1,501 @@
+namespace AEAssist.ACR.Shared.Planning;
+
+/// <summary>
+/// 规划器唯一的可变结构：**可纯值复制**（复制后两份互不影响），且复制**不分配堆内存**。
+///
+/// <para>
+/// 它按契约（<c>docs/contracts/planner-v1.md</c> "状态"）分成七组 + 版本：自己 / 状态 / 执行 / 生存 /
+/// 每个敌人 / 环境 / 版本。P0 把**字段形状**全部落地，但只有 oracle 用到的那几组被真正接线
+/// （GCD 与复唱、在途动作、敌人可攻击性、战斗终点）；其余字段先带
+/// <see cref="PlanFactConfidence.Unknown"/> 存在，等 P1 逐项填——**不用乐观默认值顶替**。
+/// </para>
+/// <para>
+/// **为什么是一个大 struct 而不是一堆引用类型**：搜索要对状态做成千上万次复制，
+/// 任何一次堆分配都会在 P5 的每决策分配门上炸掉；另外"复制后两份互不影响"在 struct + 内联数组下
+/// 是语言保证的，不需要靠人记得写深拷贝。
+/// </para>
+/// <para>
+/// **不要调用默认的 <c>Equals</c>/<c>GetHashCode</c>**：内含 <c>[InlineArray]</c> 表会抛
+/// <see cref="NotSupportedException"/>。要比较请用 <see cref="ValueEquals"/>，
+/// 要拿键请用 <see cref="ComputeCheapKey"/>。
+/// </para>
+/// </summary>
+public struct PlannerState
+{
+    // ── 自己 ────────────────────────────────────────────────────────
+
+    /// <summary>当前时刻（战斗毫秒）。</summary>
+    public long NowMs;
+
+    /// <summary>实际 GCD 剩余毫秒。</summary>
+    public long GcdRemainingMs;
+
+    /// <summary>实际 GCD 时长毫秒。**不是固定 2500**：来自状态与机制，2500 只是诗人基准档。</summary>
+    public long GcdDurationMs;
+
+    /// <summary>GCD 是否已经就绪（剩余 0）。</summary>
+    public readonly bool IsGcdReady => GcdRemainingMs <= 0;
+
+    /// <summary>下一个 GCD 就绪的时刻。</summary>
+    public readonly long NextGcdAtMs => NowMs + GcdRemainingMs;
+
+    /// <summary>动画锁剩余毫秒。</summary>
+    public long AnimationLockRemainingMs;
+
+    /// <summary>施法动作 id；0 表示没在读条。</summary>
+    public int CastActionId;
+
+    /// <summary>读条剩余毫秒；没在读条为 0。</summary>
+    public long CastRemainingMs;
+
+    /// <summary>当前读条是否可打断。</summary>
+    public bool CastInterruptible;
+
+    /// <summary>资源（P0 只有一个通用池；P1 按职业拆成具名资源）。</summary>
+    public int Resource;
+
+    /// <summary>连击剩余毫秒；0 表示没有连击。</summary>
+    public long ComboRemainingMs;
+
+    /// <summary>连击当前步骤。</summary>
+    public byte ComboStep;
+
+    // ── 状态（buff/proc/DoT） ───────────────────────────────────────
+
+    /// <summary>自己身上的 buff/proc 表。</summary>
+    public PlanStatusSlotTable SelfStatuses;
+
+    /// <summary>自己身上已经用掉的 buff/proc 槽位数。</summary>
+    public int SelfStatusCount;
+
+    // ── 执行 ────────────────────────────────────────────────────────
+
+    /// <summary>在途动作表（已提交未生效 + 已生效未确认）。</summary>
+    public PlanInFlightTable InFlight;
+
+    /// <summary>在途动作条数。</summary>
+    public int InFlightCount;
+
+    /// <summary>上次确认的序号（宿主执行历史里的 `Sequence`）。</summary>
+    public long LastConfirmedSequence;
+
+    /// <summary>已提交但还没收到结论的动作数（用于"不许重复补招"）。</summary>
+    public readonly int UnsettledCount
+    {
+        get
+        {
+            var count = 0;
+            for (var index = 0; index < InFlightCount; index++)
+            {
+                if (InFlight[index].IsUnsettled)
+                    count++;
+            }
+
+            return count;
+        }
+    }
+
+    // ── 生存 ────────────────────────────────────────────────────────
+
+    /// <summary>当前 HP。</summary>
+    public uint Hp;
+
+    /// <summary>最大 HP。</summary>
+    public uint MaxHp;
+
+    /// <summary>当前 MP。</summary>
+    public uint Mp;
+
+    /// <summary>护盾百分比（0-100）。</summary>
+    public uint ShieldPercent;
+
+    /// <summary>减伤百分比（0-100，按当前生效的最高一档记）。</summary>
+    public uint MitigationPercent;
+
+    /// <summary>是否免疫。</summary>
+    public bool IsImmune;
+
+    /// <summary>是否死亡。</summary>
+    public bool IsDead;
+
+    // ── 每个敌人 ────────────────────────────────────────────────────
+
+    /// <summary>敌人表。</summary>
+    public PlanEnemyTable Enemies;
+
+    /// <summary>敌人条数。</summary>
+    public int EnemyCount;
+
+    // ── 环境 ────────────────────────────────────────────────────────
+
+    /// <summary>已知环境事件表。</summary>
+    public PlanTimelineEventTable TimelineEvents;
+
+    /// <summary>环境事件条数。</summary>
+    public int TimelineEventCount;
+
+    /// <summary>当前阶段（0 = 未知/无阶段）。</summary>
+    public int Phase;
+
+    /// <summary>战斗终点估计（战斗毫秒）；未知为 <see cref="PlannerClock.UnknownMs"/>。</summary>
+    public long CombatEndMs;
+
+    // ── 量谱（职业无关的具名槽表） ──────────────────────────────────
+
+    /// <summary>
+    /// 量谱字段表。职业无关：字段身份由 <see cref="PlanGaugeField"/> 给出，
+    /// 状态结构体不因加职业而变形状。
+    ///
+    /// <para>
+    /// 它必须在状态里、不能放在求解器旁边：量谱变化改变动作的合法性（军神期间才有完美音调、
+    /// 灵魂之声够了才有光辉箭），所以"量谱不同"的两个状态必须是**不同的状态**——
+    /// 否则搜索会把"灵魂之声 100"与"灵魂之声 0"当成同一个节点缓存，第二条分支直接被吃掉。
+    /// </para>
+    /// </summary>
+    public PlanGaugeSlotTable GaugeSlots;
+
+    /// <summary>量谱字段槽位数。</summary>
+    public int GaugeSlotCount;
+
+    /// <summary>按字段身份查量谱槽位下标；找不到返回 -1。</summary>
+    public readonly int IndexOfGaugeField(PlanGaugeField field)
+    {
+        for (var index = 0; index < GaugeSlotCount; index++)
+        {
+            if (GaugeSlots[index].Field == (int)field)
+                return index;
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// 读一个量谱字段的值。**字段不存在与字段值为 0 必须分开**：
+    /// 返回 <c>false</c> 表示"这个状态里没有这个字段"，不是"它是 0"。
+    /// </summary>
+    public readonly bool TryGetGauge(PlanGaugeField field, out int value)
+    {
+        var index = IndexOfGaugeField(field);
+        if (index < 0)
+        {
+            value = 0;
+            return false;
+        }
+
+        value = GaugeSlots[index].Value;
+        return true;
+    }
+
+    /// <summary>
+    /// 写一个量谱字段：有就改，没有就追加。返回是否写成功
+    /// （表满时返回 <c>false</c>，**不覆盖任何已有字段**——静默覆盖会让搜索看到错的状态）。
+    /// </summary>
+    public bool SetGauge(PlanGaugeField field, int value, long expiresAtMs, PlanFactStamp stamp)
+    {
+        var index = IndexOfGaugeField(field);
+        if (index < 0)
+        {
+            if (GaugeSlotCount >= PlanCapacity.GaugeSlots)
+                return false;
+            index = GaugeSlotCount++;
+            GaugeSlots[index].Field = (int)field;
+        }
+
+        GaugeSlots[index].Set(value, expiresAtMs, stamp);
+        Versions = Versions.WithNextState();
+        return true;
+    }
+
+    /// <summary>战斗状态位。</summary>
+    public bool IsCombatEnded;
+
+    /// <summary>玩家是否被锁行动（演出/点名）。</summary>
+    public bool IsActionLocked;
+
+    /// <summary>
+    /// 已满足的义务位图：第 i 位表示第 i 条硬义务已经完成。
+    ///
+    /// <para>
+    /// 义务是**跨时间**的事实（"这个窗口内必须打出这一发"），所以它必须进状态：
+    /// 只放在求解器里当计数器的话，"同一个状态"会因为义务进度不同而被缓存成同一个节点，
+    /// 于是已经完成的义务会被重做、未完成的会被漏掉。
+    /// </para>
+    /// </summary>
+    public ulong SatisfiedObligations;
+
+    // ── 版本 ────────────────────────────────────────────────────────
+
+    /// <summary>四个版本的缓存键分量。</summary>
+    public PlanStateVersions Versions;
+
+    /// <summary>
+    /// 复制出一个**互不影响**的新状态。因为整棵树都是值类型（含内联数组），
+    /// `this` 的赋值语义就是深拷贝——这里只是把这件事写成一个有名字的操作。
+    /// </summary>
+    public readonly PlannerState Clone() => this;
+
+    /// <summary>推进到某个已知时刻（只动时间与由此必然变化的剩余量）。</summary>
+    public void AdvanceTo(long atMs)
+    {
+        if (atMs < NowMs)
+            throw new ArgumentOutOfRangeException(nameof(atMs), atMs, "Time never goes backwards in the planner.");
+        GcdRemainingMs = PlannerClock.Remaining(NowMs + GcdRemainingMs, atMs);
+        AnimationLockRemainingMs = PlannerClock.Remaining(NowMs + AnimationLockRemainingMs, atMs);
+        CastRemainingMs = PlannerClock.Remaining(NowMs + CastRemainingMs, atMs);
+        ComboRemainingMs = PlannerClock.Remaining(NowMs + ComboRemainingMs, atMs);
+        NowMs = atMs;
+        Versions = Versions.WithNextState();
+    }
+
+    /// <summary>战斗是否在给定时刻之前就已经结束（终点未知时按"没结束"处理并保持未知）。</summary>
+    public readonly bool HasCombatEndedBy(long atMs) =>
+        IsCombatEnded || (PlannerClock.IsKnown(CombatEndMs) && atMs >= CombatEndMs);
+
+    /// <summary>搜索视界：战斗终点与调用方给的视界取小。</summary>
+    public readonly long HorizonOf(long requestedHorizonMs) =>
+        PlannerClock.IsKnown(CombatEndMs) && CombatEndMs < requestedHorizonMs ? CombatEndMs : requestedHorizonMs;
+
+    /// <summary>按生命周期身份查敌人在表中的下标；找不到返回 -1。</summary>
+    public readonly int IndexOfEnemy(PlanTargetId identity)
+    {
+        for (var index = 0; index < EnemyCount; index++)
+        {
+            if (Enemies[index].Identity.Equals(identity) && !identity.IsNone)
+                return index;
+        }
+
+        return -1;
+    }
+
+    /// <summary>按动作 id 查复唱槽位下标；找不到返回 -1。</summary>
+    public readonly int IndexOfRecastGroup(int groupKey)
+    {
+        for (var index = 0; index < RecastGroupCount; index++)
+        {
+            if (RecastGroups[index].GroupKey == groupKey)
+                return index;
+        }
+
+        return -1;
+    }
+
+    /// <summary>自己的复唱组表。</summary>
+    public PlanRecastSlotTable RecastGroups;
+
+    /// <summary>复唱组条数。</summary>
+    public int RecastGroupCount;
+
+    /// <summary>这个状态里是否还有未结算的在途动作。</summary>
+    public readonly bool HasInFlight
+    {
+        get
+        {
+            for (var index = 0; index < InFlightCount; index++)
+            {
+                if (InFlight[index].IsUsed)
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 逐字段比较（不能用默认 <c>Equals</c>：内联数组会抛）。只比较**影响决策**的字段：
+    /// 版本分量与"只用于诊断"的时间戳不在内，避免"同一个可行动状态因为时刻不同被判成两个"。
+    /// </summary>
+    public readonly bool ValueEquals(in PlannerState other)
+    {
+        if (GcdRemainingMs != other.GcdRemainingMs || GcdDurationMs != other.GcdDurationMs)
+            return false;
+        if (AnimationLockRemainingMs != other.AnimationLockRemainingMs)
+            return false;
+        if (CastActionId != other.CastActionId || CastRemainingMs != other.CastRemainingMs)
+            return false;
+        if (Resource != other.Resource || ComboRemainingMs != other.ComboRemainingMs || ComboStep != other.ComboStep)
+            return false;
+        if (Hp != other.Hp || Mp != other.Mp || ShieldPercent != other.ShieldPercent || IsDead != other.IsDead)
+            return false;
+        if (IsCombatEnded != other.IsCombatEnded || IsActionLocked != other.IsActionLocked)
+            return false;
+        if (SatisfiedObligations != other.SatisfiedObligations)
+            return false;
+        if (SelfStatusCount != other.SelfStatusCount || RecastGroupCount != other.RecastGroupCount)
+            return false;
+        if (EnemyCount != other.EnemyCount || InFlightCount != other.InFlightCount)
+            return false;
+
+        // 环境：以前**完全没比**。后果是"同一场内阶段不同"或"战斗终点不同"的两个状态
+        // 被判成同一个节点——搜索会把已知的终结时刻当成没有，于是把动作排到战斗结束之后。
+        if (TimelineEventCount != other.TimelineEventCount || Phase != other.Phase || CombatEndMs != other.CombatEndMs)
+            return false;
+
+        // 自己身上还有两个"影响决策但当时没进比较"的字段：读条可打断与减伤/免疫。
+        // 减伤与免疫不做进状态的理由见 `ValueEquals` 的文档（它们是**派生**读数）——
+        // 但可打断是真的独立事实，漏掉它会让"可打断"与"不可打断"同形。
+        if (CastInterruptible != other.CastInterruptible)
+            return false;
+
+        // 量谱：字段数必须相等，且逐个字段比。只比 `Value` 不够——剩余时间与"凭什么可信"
+        // 同样改变后续的合法性（军神还有 1 ms 与还有 10 s 不是同一个状态）。
+        if (GaugeSlotCount != other.GaugeSlotCount)
+            return false;
+
+        for (var index = 0; index < GaugeSlotCount; index++)
+        {
+            var left = GaugeSlots[index];
+            var right = other.GaugeSlots[index];
+            if (left.Field != right.Field || left.Value != right.Value)
+                return false;
+            if (left.ExpiresAtMs != right.ExpiresAtMs || left.Stamp != right.Stamp)
+                return false;
+        }
+
+        for (var index = 0; index < SelfStatusCount; index++)
+        {
+            if (!SlotEquals(SelfStatuses[index], other.SelfStatuses[index]))
+                return false;
+        }
+
+        for (var index = 0; index < RecastGroupCount; index++)
+        {
+            var left = RecastGroups[index];
+            var right = other.RecastGroups[index];
+            // 单次时长与满层数必须比：它们是 `ConsumeCharge` 与"还要多久"的输入，
+            // 而技能速度会改 `PerChargeMs`。只比层数与下一层时刻，
+            // 会让"同一层数、不同单次时长"的两个复唱槽判成相同（这是一个真实出现过的漏项）。
+            if (left.GroupKey != right.GroupKey || left.Charges != right.Charges || left.NextChargeAtMs != right.NextChargeAtMs)
+                return false;
+            if (left.PerChargeMs != right.PerChargeMs || left.MaxCharges != right.MaxCharges)
+                return false;
+        }
+
+        for (var index = 0; index < EnemyCount; index++)
+        {
+            var left = Enemies[index];
+            var right = other.Enemies[index];
+            if (!left.Identity.Equals(right.Identity) || left.IsTargetable != right.IsTargetable || left.IsInvulnerable != right.IsInvulnerable)
+                return false;
+
+            // 血量与身上的状态/DoT 快照。以前只比"可攻击/免疫"，于是"还有 3 跳的 DoT"与"没挂 DoT"
+            // 同形——DoT 还剩几跳直接决定要不要补、以及补哪一发；血量则决定"这一个还值不值得打"。
+            if (left.Hp != right.Hp || left.HasKnownHp != right.HasKnownHp)
+                return false;
+
+            for (var status = 0; status < PlanCapacity.EnemyStatusesPerEnemy; status++)
+            {
+                var leftStatus = left.Statuses[status];
+                var rightStatus = right.Statuses[status];
+                if (leftStatus.StatusId != rightStatus.StatusId
+                    || leftStatus.Stacks != rightStatus.Stacks
+                    || leftStatus.ExpiresAtMs != rightStatus.ExpiresAtMs)
+                {
+                    return false;
+                }
+            }
+        }
+
+        for (var index = 0; index < InFlightCount; index++)
+        {
+            var left = InFlight[index];
+            var right = other.InFlight[index];
+            if (left.State != right.State || !left.Action.SameIdentityAs(right.Action))
+                return false;
+        }
+
+        return true;
+    }
+
+    // 状态槽位比较：只比决策相关字段。
+    private static bool SlotEquals(in PlanStatusSlot left, in PlanStatusSlot right) =>
+        left.StatusId == right.StatusId
+        && left.Stacks == right.Stacks
+        && left.ExpiresAtMs == right.ExpiresAtMs;
+
+    /// <summary>
+    /// 一个**便宜的**状态键（用于搜索去重与缓存桶）。它不追求全局唯一，
+    /// 只把最常变的几个整数折进一个 long；真正的相等判定一律走 <see cref="ValueEquals"/>。
+    ///
+    /// <para>
+    /// 它与 <see cref="ValueEquals"/> 的**单向**约定是硬要求（`planner-acceptance-v1.md`）：
+    /// <c>ValueEquals</c> 为真 ⇒ 本键必须相等。反向不要求（本键可以撞，撞了就退化成一次
+    /// <c>ValueEquals</c> 复检）。所以凡是进了 <see cref="ValueEquals"/> 的分量，这里都必须有；
+    /// 反过来则可以少——少掉那些"几乎不变"的（阶段、战斗终点）能省一点时间，但**省掉的必须是
+    /// 真不常变的**，否则缓存桶会退化成一堆同键节点。
+    /// </para>
+    /// </summary>
+    public readonly long ComputeCheapKey()
+    {
+        var hash = 1469598103934665603UL;
+        hash = Mix(hash, (ulong)GcdRemainingMs);
+        hash = Mix(hash, (ulong)GcdDurationMs);
+        hash = Mix(hash, (ulong)AnimationLockRemainingMs);
+        hash = Mix(hash, (ulong)CastActionId);
+        hash = Mix(hash, (ulong)CastRemainingMs);
+        hash = Mix(hash, (ulong)Resource);
+        hash = Mix(hash, (ulong)Hp);
+        hash = Mix(hash, (ulong)Mp);
+        hash = Mix(hash, (ulong)SelfStatusCount);
+        hash = Mix(hash, (ulong)EnemyCount);
+        hash = Mix(hash, (ulong)InFlightCount);
+        hash = Mix(hash, SatisfiedObligations);
+        hash = Mix(hash, (ulong)RecastGroupCount);
+        hash = Mix(hash, (ulong)Phase);
+        hash = Mix(hash, (ulong)CombatEndMs);
+        hash = Mix(hash, (ulong)TimelineEventCount);
+        hash = Mix(hash, CastInterruptible ? 1UL : 0UL);
+        hash = Mix(hash, (ulong)GaugeSlotCount);
+        for (var index = 0; index < SelfStatusCount; index++)
+        {
+            hash = Mix(hash, SelfStatuses[index].StatusId);
+            hash = Mix(hash, (ulong)SelfStatuses[index].ExpiresAtMs);
+        }
+
+        for (var index = 0; index < RecastGroupCount; index++)
+        {
+            hash = Mix(hash, (ulong)RecastGroups[index].GroupKey);
+            hash = Mix(hash, (ulong)RecastGroups[index].Charges);
+            hash = Mix(hash, (ulong)RecastGroups[index].NextChargeAtMs);
+        }
+
+        for (var index = 0; index < GaugeSlotCount; index++)
+        {
+            hash = Mix(hash, (ulong)GaugeSlots[index].Field);
+            hash = Mix(hash, (ulong)(uint)GaugeSlots[index].Value);
+            hash = Mix(hash, (ulong)GaugeSlots[index].ExpiresAtMs);
+        }
+
+        for (var index = 0; index < EnemyCount; index++)
+        {
+            hash = Mix(hash, (ulong)Enemies[index].Identity.LifecycleOrdinal);
+            hash = Mix(hash, Enemies[index].Identity.ObjectId);
+            hash = Mix(hash, Enemies[index].Hp);
+        }
+
+        return (long)hash;
+    }
+
+    // FNV-1a 的 64 位混合；纯算术，与区域设置/平台无关。
+    private static ulong Mix(ulong hash, ulong value)
+    {
+        hash ^= value;
+        return unchecked(hash * 1099511628211UL);
+    }
+
+    /// <summary>按契约的七组判一遍"哪些组还是未知"（P0 的诊断入口；P1 起逐项转成已知）。</summary>
+    public readonly PlannerStateGroups UnknownGroups()
+    {
+        var groups = PlannerStateGroups.None;
+        if (GcdDurationMs <= 0)
+            groups |= PlannerStateGroups.Self;
+        if (SelfStatusCount == 0)
+            groups |= PlannerStateGroups.Statuses;
+        if (RecastGroupCount == 0)
+            groups |= PlannerStateGroups.Recasts;
+        if (EnemyCount == 0)
+            groups |= PlannerStateGroups.Enemies;
+        if (TimelineEventCount == 0 && !PlannerClock.IsKnown(CombatEndMs))
+            groups |= PlannerStateGroups.Environment;
+        return groups;
+    }
+}

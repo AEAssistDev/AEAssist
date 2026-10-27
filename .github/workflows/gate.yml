@@ -1,5 +1,5 @@
 # AEAssist4 发布门禁 CI：构建 → Codegen verify → KPI 只读 → 测试 → Fidelity
-# → benchmark → 分析器测试 → 实验臂构建。
+# → 规划器 → benchmark → 分析器测试 → 实验臂构建。
 #
 # 门禁命令的权威清单在 docs/combat-routine-release-baseline.md「发布门禁」；
 # CI 的取舍（哪些命令进了 CI、哪些留在本地）在同一份文档的「CI」一节。
@@ -141,6 +141,15 @@ jobs:
       - name: Fidelity
         shell: powershell
         run: dotnet test test/AEAssist4.BardAI.Fidelity -c Release -p:Platform=x64
+
+      # 规划器内核的跨层门禁：契约语义、三态结果、约束冲突政策、标签算术、小问题 oracle 的 gap、
+      # 执行反馈五条边。内核是共享源码（`src/AEAssist.ACR.Shared/Planning/`），也被 ACR 包链接，
+      # 所以这一步还间接证明"包内那份内核"与"测试跑的那份"是同一份编译单元。
+      # 数值门槛是**冻结在文档里**的（docs/contracts/planner-acceptance-v1.md §3），
+      # 未冻结的门槛在测试里必须显式 SKIP，不得用退出码 0 冒充通过。
+      - name: Planner
+        shell: powershell
+        run: dotnet test test/AEAssist4.Planner.Tests -c Release -p:Platform=x64
 
       # 第 4 条：性能门禁。任一档 B/frame 超过"相对 +20% 或绝对 +0.05 B/frame"
       # （两条同时满足才算超）即 exit 1；基线文件缺失也 exit 1。只比分配、不比耗时。

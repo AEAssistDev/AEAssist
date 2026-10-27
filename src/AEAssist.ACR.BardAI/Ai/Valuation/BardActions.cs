@@ -74,10 +74,13 @@ public static class BardActions
         // 两个"友方"动作按自身声明：第一阶段只对自己用（真机两者都可以指向自己），
         // 声明成 Friendly 会让宿主去锁队友目标，训练器没有"选中队友"这个事实。
         Ogcd(BardAction.Troubadour, "troubadour", 7405, 90_000, 1, 0, Self, BardActionTag.Defensive),
-        Ogcd(BardAction.NaturesMinne, "natures-minne", 7408, 90_000, 1, 0, Self, BardActionTag.Defensive),
+        // 下面三个的复唱**读生成表**：本文件此前写 90 s / 60 s / 60 s，而事实表是世界真正读的那份，
+        // 写的是 120 s（Job Guide 7.5：Natures Minne 120 s、Second Wind 120 s、Arms Length 120 s）。
+        // 包以为还有 30–60 s 就好了，世界说还有 120 s——那些减伤方案在真机上交不出去。
+        OgcdFromFacts(BardAction.NaturesMinne, "natures-minne", 7408, 1, 0, Self, BardActionTag.Defensive),
         Ogcd(BardAction.WardensPaean, "wardens-paean", 3561, 45_000, 1, 0, Self, BardActionTag.Defensive),
-        Ogcd(BardAction.SecondWind, "second-wind", 7541, 60_000, 1, 0, Self, BardActionTag.Defensive),
-        Ogcd(BardAction.ArmsLength, "arms-length", 7548, 60_000, 1, 0, Self, BardActionTag.Defensive),
+        OgcdFromFacts(BardAction.SecondWind, "second-wind", 7541, 1, 0, Self, BardActionTag.Defensive),
+        OgcdFromFacts(BardAction.ArmsLength, "arms-length", 7548, 1, 0, Self, BardActionTag.Defensive),
     ];
 
     /// <summary>
@@ -145,4 +148,38 @@ public static class BardActions
         float potency, ActionTargetCompatibility target, BardActionTag tags) =>
         new(id, new ActionCatalogKey(key), canonicalId, ActionKind.Ogcd, target, recastMs, charges, potency,
             tags | BardActionTag.Ogcd);
+
+    /// <summary>
+    /// 同上，但复唱与层数**读生成表**（`GeneratedFacts.Actions`，按 action id 对齐）。
+    ///
+    /// <para>
+    /// 为什么这几个动作要走这条路：它们的复唱此前是手写在本文件里的，而世界是从 `facts.json`
+    /// 导出的那张表读的，两边各写一次必然分叉——实测已经分叉了三个
+    /// （`natures-minne` / `second-wind` / `arms-length` 本文件写 60–90 s，事实表是 120 s；
+    /// 按 Job Guide 7.5，事实表那一边是对的）。分叉的后果不是"数字差一点"，
+    /// 而是包以为某个减伤还有 30 秒就好了、世界说还有 60 秒，搜索出来的方案在真机上交不出去。
+    /// </para>
+    /// <para>
+    /// 对齐方式：按 <paramref name="canonicalId"/> 在生成表里找。<b>找不到就抛</b>——
+    /// 一个"表里没有这个动作"的包不该靠猜一个默认复唱继续跑。
+    /// </para>
+    /// </summary>
+    private static BardActionDef OgcdFromFacts(BardAction id, string key, uint canonicalId, byte charges,
+        float potency, ActionTargetCompatibility target, BardActionTag tags) =>
+        new(id, new ActionCatalogKey(key), canonicalId, ActionKind.Ogcd, target,
+            RecastOfFacts(canonicalId, key), charges, potency, tags | BardActionTag.Ogcd);
+
+    // 生成表里那个动作的复唱；没有就抛。
+    private static float RecastOfFacts(uint canonicalId, string key)
+    {
+        foreach (var action in GeneratedFacts.Actions)
+        {
+            if (action.Id == canonicalId)
+                return action.RecastMs;
+        }
+
+        throw new InvalidOperationException(
+            $"GeneratedFacts has no action id {canonicalId} (key '{key}'), so its recast is unknown. "
+            + "The facts table and the package catalog must describe the same actions.");
+    }
 }

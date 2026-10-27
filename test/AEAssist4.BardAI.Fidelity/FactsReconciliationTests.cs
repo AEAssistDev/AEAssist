@@ -1,4 +1,7 @@
+extern alias bardai;
+
 using AEAssist.ACR.Shared;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 using Xunit;
 
@@ -90,6 +93,64 @@ public sealed class FactsReconciliationTests
         Assert.Equal(GeneratedFacts.FactsHash, MechanicsProfileManifest.CurrentFactsHash);
         Assert.Equal(BardJobFacts.SongDurationMs, GeneratedFacts.Gauge.SongDurationMs);
         Assert.Equal(BardJobFacts.DotDurationMs, GeneratedFacts.Gauge.DotDurationMs);
+    }
+
+    /// <summary>
+    /// **gauge 的每一个数都必须等于量谱模型用的那个数。**
+    ///
+    /// <para>
+    /// 这条补的是本轮之前的真实缺口：`facts.json` 的 gauge 块是一串字面量写在导出器里的，
+    /// 量谱模型里另有一串，两边各改各的。于是"发布出去的事实"与"世界真正按它演化的数"
+    /// 可以完全无关，而两边各自的测试都绿——它们测的是各自那一份。
+    /// </para>
+    /// <para>
+    /// 牙在这里：任何一边单独改一个数（上限、时长、节拍、复唱减少量、速度曲线）都会红。
+    /// 网格那条还钉住"0.8 是由 4/5 算出来的"：改 `procSuccessesPerCycle` 而不改另外两个，
+    /// 长期频率就对不上。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void GeneratedGaugeMatchesTheGaugeModel()
+    {
+        var gauge = GeneratedFacts.Gauge;
+
+        Assert.Equal(BardGaugeFacts.MaxSoulVoice, gauge.SoulVoiceMax);
+        Assert.Equal(BardGaugeFacts.MaxRepertoireFor(BardSong.MagesBallad), gauge.RepertoireMaxMagesBallad);
+        Assert.Equal(BardGaugeFacts.MaxRepertoireFor(BardSong.ArmysPaeon), gauge.RepertoireMaxArmysPaeon);
+        Assert.Equal(BardGaugeFacts.MaxRepertoireFor(BardSong.WanderersMinuet), gauge.RepertoireMaxWanderersMinuet);
+
+        Assert.Equal(BardGaugeFacts.SongDurationMs, gauge.SongDurationMs);
+        Assert.Equal(BardGaugeFacts.SongCycleMs, gauge.SongCycleMs);
+        Assert.Equal(BardGaugeFacts.DotTickMs, gauge.DotTickMs);
+        Assert.Equal(BardGaugeFacts.DotDurationMs, gauge.DotDurationMs);
+
+        Assert.Equal(BardGaugeFacts.SongProcIntervalMs, gauge.SongProcIntervalMs);
+        Assert.Equal(BardGaugeFacts.ProcCycleLength, gauge.ProcCycleLength);
+        Assert.Equal(BardGaugeFacts.ProcSuccessesPerCycle, gauge.ProcSuccessesPerCycle);
+        Assert.Equal(BardGaugeFacts.SoulVoicePerRepertoire, gauge.SoulVoicePerRepertoire);
+
+        Assert.Equal(BardGaugeFacts.MuseDurationMs, gauge.MuseDurationMs);
+        Assert.Equal(BardGaugeFacts.MuseMaxStacks, gauge.MuseMaxStacks);
+        Assert.Equal(BardGaugeFacts.EthosDurationMs, gauge.EthosDurationMs);
+
+        Assert.Equal(BardGaugeFacts.HeartbreakRecastGroup, gauge.BalladRecastGroup);
+        Assert.Equal(BardGaugeFacts.BalladRecastReductionMs, gauge.BalladRecastReductionMs);
+
+        // 速度曲线：发布的是整数百分数，逐档对。
+        Assert.Equal(
+            BardGaugeFacts.MuseSpeedPercentByStack.ToArray(),
+            gauge.MuseSpeedPercentByStack);
+        for (var stacks = 1; stacks <= BardGaugeFacts.MuseMaxStacks; stacks++)
+        {
+            Assert.Equal(BardGaugeFacts.MuseSpeedPercentFor(stacks) / 100f, BardGaugeFacts.MuseSpeedFor(stacks), 6);
+            Assert.NotEqual(0, BardGaugeFacts.MuseSpeedPercentFor(stacks));
+        }
+
+        // 0.8 是这条网格的长期频率，不是另一个独立的数。
+        Assert.Equal(
+            (double)BardGaugeFacts.ProcSuccessesPerCycle / BardGaugeFacts.ProcCycleLength,
+            gauge.SongProcPerTick,
+            9);
     }
 
     private static void AssertCondition(SimulatedSkillCondition left, GeneratedFactCondition right, string where)
@@ -187,4 +248,62 @@ public sealed class FactsReconciliationTests
         SimulatedGaugeEffectKind.ClearCodas => "clear-codas",
         _ => "set",
     };
+
+    // ── 包目录 ↔ 生成事实表 ───────────────────────────────────────────────────
+    //
+    // 包（`src/AEAssist.ACR.BardAI`）以 alias `bardai` 引入：它与世界都编译同一份
+    // `AEAssist.ACR.Shared`，不加别名会与 `Simulation` 里的同名类型二义。
+
+    /// <summary>
+    /// **包的每个动作都必须与生成事实表逐字段一致。**
+    ///
+    /// <para>
+    /// 这条补的是本轮之前真实存在的分叉：包内 `BardActions.Defs` 自己写了一份复唱，
+    /// 世界从 `facts.json` 导出的表读另一份，两边各改各的。实测已经分叉了三个——
+    /// `natures-minne` / `second-wind` / `arms-length` 包里写 90 s / 60 s / 60 s，
+    /// 事实表是 120 s（Job Guide 7.5：三者都是 120 s，事实侧是对的）。
+    /// </para>
+    /// <para>
+    /// 分叉的后果不是"差一点"：包以为减伤还有 30 s 就好了，世界说还有 120 s，
+    /// 搜索出来的方案在真机上交不出去，而两边的测试都各自绿着。
+    /// </para>
+    /// <para>
+    /// 牙在这里：把包内任何一个被事实化的动作改回手写错值，这条就红；
+    /// 反过来把事实表改错也一样红（两条链共用同一张表）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void PackageCatalogMatchesTheGeneratedFacts()
+    {
+        var defs = bardai::AEAssist.ACR.BardAI.Ai.BardActions.Defs;
+        Assert.NotEmpty(defs);
+
+        foreach (var def in defs)
+        {
+            var action = FindGeneratedAction(def.CanonicalId);
+            var where = $"BardAction.{def.Id} id={def.CanonicalId} key={def.Key}";
+
+            Assert.True(action is not null, $"{where}: no generated fact for this action id");
+            var fact = action!;
+
+            Assert.Equal(def.Key.Value, fact.Key);
+            Assert.Equal(def.CanonicalId, fact.Id);
+            Assert.Equal(def.MaxCharges, fact.Charges);
+            Assert.Equal(def.RecastMs, fact.RecastMs, 3);
+            Assert.Equal(def.BasePotency, fact.Potency, 3);
+            Assert.Equal(def.Kind == AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd ? "gcd" : "ogcd", fact.Kind);
+        }
+    }
+
+    // 生成表里按 id 找；找不到返回 null（测试里据此报"表里没有"）。
+    private static GeneratedFactAction? FindGeneratedAction(uint id)
+    {
+        foreach (var action in GeneratedFacts.Actions)
+        {
+            if (action.Id == id)
+                return action;
+        }
+
+        return null;
+    }
 }

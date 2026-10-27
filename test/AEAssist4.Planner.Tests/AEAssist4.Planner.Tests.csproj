@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 规划器共享源码：与 ACR 包链接同一份，保证"包内跑的那份内核"和"测试跑的那份"没有第二个副本。
+         `BardJobFacts` / `Facts.g.cs` **不在这里再链一次**：Simulation 已经把这两份源码编进自己的程序集
+         （`AEAssist4.Simulation.csproj`），再链一次会在本工程里造出一份同名类型，与程序集里那份二义（CS0436）。 -->
+    <Compile Include="..\..\src\AEAssist.ACR.Shared\Planning\**\*.cs" LinkBase="Shared\Planning" />
+    <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
+    <!-- 世界是离线驱动的对象：小问题 oracle 与执行反馈夹具都在它上面跑。 -->
+    <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Simulation 的对象层要实现 Dalamud 接口；测试宿主是独立进程，必须 Private=true（同 CombatRoutine.Tests 口径）。 -->
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina">
+      <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina.Excel">
+      <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

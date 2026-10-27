@@ -1,0 +1,497 @@
+namespace AEAssist.ACR.Shared.Planning;
+
+/// <summary>
+/// **最小精确 oracle**：在小问题上做**穷举**搜索，因此它给出的最优值是**可证的**，
+/// 而不是"搜到这里看着不错"。
+///
+/// <para>
+/// 它是 P0 的校准器：P1 起的任何近似求解器（模型/启发式）都要拿它当参照，否则"改进"无法判定。
+/// 因此它只做一件事，且做到极端：**在完整合法域上穷举**（GCD / oGCD / 道具 / 药水 / 等待，
+/// 全部来自 <see cref="IPlanningKernel.CandidateActions"/>，内核不自己裁剪），并记住最好的完整方案。
+/// </para>
+/// <para>
+/// 它能做与不能做，写在这里以免被误用：
+/// </para>
+/// <list type="bullet">
+/// <item><description><b>能做</b>：在 <see cref="PlanOracleLimits.Small"/> 规模内给出**可证最优**的收益与方案；
+/// 在穷举完整走完（未触顶、无剪枝）却找不到任何完整方案时给出
+/// <see cref="PlanResultStatus.Infeasible"/> 并带证据。</description></item>
+/// <item><description><b>不能做</b>：超出上限后的任何断言。**任何一种自身上限**（节点预算、动作数、等待数、
+/// 推进数、候选缓冲、计划长度）剪掉过分支，就只报 <see cref="PlanResultStatus.BudgetExhaustedWithoutFeasible"/>，
+/// 绝不把"没搜完"说成"不可行"，也不把"截断后的最好"说成"最优"。它也不做剪枝——
+/// 剪枝会让最优性依赖启发式正确性，而它的全部价值就是无条件可信。</description></item>
+/// </list>
+/// <para>
+/// <b>gap 的含义</b>：<see cref="PlanOracleReport.Gap"/> 是"oracle 最优总收益 − 参照搜索总收益"。
+/// 正值表示参照搜索差了多少，零表示它在 oracle 够得到的范围内已经最优。
+/// 任一方不可用（没找到可行解，或 oracle 的最优性未被证明）时 gap 是 <c>NaN</c>——
+/// **没有值**不等于"零差距"。
+/// </para>
+/// </summary>
+public static class PlanOracle
+{
+    /// <summary>
+    /// 在小问题上穷举求最优。
+    ///
+    /// <para>
+    /// <paramref name="kernel"/> 必须是纯的（见 <see cref="IPlanningKernel"/>）；
+    /// <paramref name="start"/> 的 <c>NowMs</c> 是搜索起点，<paramref name="horizonMs"/> 是视界终点。
+    /// </para>
+    /// </summary>
+    public static PlanResult Solve(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        long horizonMs,
+        PlanOracleLimits limits,
+        Span<PlanAction> candidateBuffer)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+        limits.Validate();
+        if (candidateBuffer.Length == 0)
+            throw new ArgumentException("Oracle needs a candidate buffer.", nameof(candidateBuffer));
+        if (!PlannerClock.IsKnown(horizonMs) || horizonMs < start.NowMs)
+            throw new ArgumentOutOfRangeException(nameof(horizonMs), horizonMs, "The horizon must be a known instant at or after now.");
+
+        // **约束集的版本必须真的进到被搜索的状态里**，不能只提供一个没人调用的 helper。
+        // 契约要求"这个联结是代码而不是约定"：否则一次紧急覆盖（换掉了硬约束）之后，
+        // 缓存仍会复用旧方案，而两边的版本分量看起来一模一样——那是最难查的一类错。
+        var seeded = start;
+        if (kernel.Constraints is { } constraints)
+            seeded.Versions = seeded.Versions.WithConstraints(constraints);
+
+        return new OracleSearch(kernel, horizonMs, limits, candidateBuffer).Run(seeded);
+    }
+
+    /// <summary>
+    /// 把 oracle 的结果与一个**参照搜索**的结果对比，得出 gap。
+    ///
+    /// <para>
+    /// 参照搜索通常是 P1 的近似求解器。这个对比是"我们的搜索到底差多少"的唯一诚实答案，
+    /// 因此以下任一情形都**不给 gap**（<c>NaN</c>），而不是记成 0：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>任一方没找到可行解。</description></item>
+    /// <item><description><b>oracle 自己没被证明最优</b>（触顶或被任何自身上限剪枝过）。
+    /// 这条最容易漏：一个被截断的 oracle 返回的方案只是"目前最好"，拿它当最优值会凭空造出一个差距，
+    /// 而"我们的求解器还差 N"这个结论会成为假结论。</description></item>
+    /// <item><description>参照搜索自己触顶（它的收益是下界，不是最优值，差距会偏大）。</description></item>
+    /// </list>
+    /// </summary>
+    public static PlanOracleReport Compare(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        long horizonMs,
+        PlanOracleLimits limits,
+        Span<PlanAction> candidateBuffer,
+        IPlanReferenceSolver referenceSearch)
+    {
+        ArgumentNullException.ThrowIfNull(referenceSearch);
+        var oracleResult = Solve(kernel, start, horizonMs, limits, candidateBuffer);
+        var referenceResult = referenceSearch.Solve(kernel, start, horizonMs, limits);
+
+        var gap = float.NaN;
+        // oracle 侧必须**自证最优**；参照侧只要求"可行且没触顶"（它从不自称最优）。
+        if (oracleResult.Status == PlanResultStatus.Feasible
+            && oracleResult.OptimalityProven
+            && oracleResult.Reward.HasScore
+            && referenceResult.Status == PlanResultStatus.Feasible
+            && referenceResult.Reward.HasScore
+            && !referenceResult.Statistics.BudgetReached
+            && !referenceResult.OracleStatistics.CapReached)
+        {
+            gap = oracleResult.Reward.Score - referenceResult.Reward.Score;
+        }
+
+        return new PlanOracleReport(oracleResult, referenceResult, gap);
+    }
+
+    // 一次搜索的全部可变状态收在这里，避免污染公开 API（每次 Solve 都是全新实例）。
+    private sealed class OracleSearch
+    {
+        private readonly IPlanningKernel _kernel;
+        private readonly long _horizonMs;
+        private readonly PlanOracleLimits _limits;
+        private readonly PlanAction[] _candidateBuffer;
+        // 路径按 PlanStep 记：动作步骤与推进步骤是两种东西，混成一个 PlanAction 会让方案里
+        // 出现内核自己判非法的"等待"（见 PlanStep 的说明）。两个缓冲都预分配，逐节点零分配。
+        private readonly PlanStep[] _bestPlan = new PlanStep[64];
+        private readonly PlanStep[] _currentPlan = new PlanStep[64];
+        private PlannerState _bestTerminalState;
+        private int _currentLength;
+        private int _bestLength;
+        // 目前找到的最优 **Score**（不是累计收益）。
+        private float _bestReward = float.NegativeInfinity;
+        // 与那个最优 Score 对应的累计收益（报告时分开填，两量不许混）。
+        private float _bestCumulativeReward;
+        // 含义是"有一个末端**被评了分**"，不是"搜索走到了一个末端"：走到末端但读不出分数
+        // （NaN）不算答案，见 RecordCompletion。
+        private bool _foundFeasible;
+        // 走到过、但分数读不出来（NaN）的末端数。它进 PlanOracleStatistics，于是
+        // "一条不可读分支从未被评估过"这件事在结果上可观测，最优性也因此不成立。
+        private int _unscoredTerminals;
+        private int _expandedNodes;
+        private int _maxDepthReached;
+        // 整个搜索里枚举过的候选动作总数（不含重复）。穷举类证据用它说明"域有多大"。
+        private long _candidateTotal;
+        private bool _budgetReached;
+        private int _actionCapPrunes;
+        private int _waitCapPrunes;
+        private int _advanceCapPrunes;
+        private int _bufferPrunes;
+        private int _planLengthPrunes;
+
+        internal OracleSearch(
+            IPlanningKernel kernel,
+            long horizonMs,
+            PlanOracleLimits limits,
+            Span<PlanAction> candidateBuffer)
+        {
+            _kernel = kernel;
+            _horizonMs = horizonMs;
+            _limits = limits;
+            // 候选缓冲拷成数组：递归期间要跨调用持有，不能留 Span。
+            _candidateBuffer = candidateBuffer.ToArray();
+            _bestTerminalState = default;
+        }
+
+        internal PlanResult Run(in PlannerState start)
+        {
+            // **未知解禁的检查先于搜索，且与"搜索有没有找到解"无关。**
+            //
+            // 契约（planner-v1.md "约束、许可与义务"）把这件事写成两句话：判定按**区间相交**、先于搜索；
+            // 不许因为"起点此刻不在锁内"而跳过检查，也不许因为"搜索恰好找到了一条解"就把风险省掉。
+            // 所以它只能待在 Expand 之前。放进"没找到解"那条分支里就只剩一半：只有失败时才查，
+            // 于是"锁从未来开始 + 搜索碰巧绕出一条解"会把风险整段吞掉——那正是把"未来会锁"
+            // 读成"没有锁"，也就是契约明令禁止的"猜一个时刻"。
+            // 紧急策略来源**从约束集取**，不写死 null，并且**三条出口都要带**：
+            // 上层要据此知道"这次结论是在一条已声明的应急政策下作出的"。写死 null 会让
+            // `UsedEmergencyPolicy` 对 oracle 永远为假，于是"放宽过哪条要求"在结果物上整段消失；
+            // 而只给 Feasible 留通道会漏掉更该被追问的情形——政策生效之后仍然证明不可行、
+            // 或者仍然撞上预算（契约把冲突→Infeasible 这个场景写在同一句里，正是那一格）。
+            var policySource = _kernel.Constraints?.EmergencyPolicyApplied == true
+                ? _kernel.Constraints.EmergencyPolicySource
+                : null;
+
+            if (TryBuildUnknownReleaseEvidence(start, out var unknownEvidence))
+            {
+                // 搜索一个节点都没展开：结论来自那条约束本身，不来自穷举，所以读数必须如实是 0。
+                var blockedStatistics = BuildStatistics();
+                return PlanResult.UnknownForbidsDecision(
+                    new[] { unknownEvidence },
+                    blockedStatistics,
+                    BuildOracleStatistics(blockedStatistics),
+                    emergencyPolicySource: policySource);
+            }
+
+            Expand(start, 0f, actionCount: 0, waitCount: 0, advanceCount: 0);
+
+            var statistics = BuildStatistics();
+            var oracleStatistics = BuildOracleStatistics(statistics);
+
+            if (_foundFeasible)
+            {
+                var steps = new PlanStep[_bestLength];
+                Array.Copy(_bestPlan, steps, _bestLength);
+                var reward = new PlanRewardBreakdown(
+                    _bestCumulativeReward,
+                    _kernel.HorizonScore(_bestTerminalState, _horizonMs),
+                    _kernel.EstimateTerminalValue(_bestTerminalState, _horizonMs),
+                    _kernel.EstimateReturnToGo(_bestTerminalState, _horizonMs));
+                // 最优性只在"穷举走完且没有任何上限剪枝"时成立。
+                return PlanResult.Feasible(
+                    steps,
+                    reward,
+                    statistics,
+                    emergencyPolicySource: policySource,
+                    optimalityProven: oracleStatistics.OptimalityProven,
+                    oracleStatistics: oracleStatistics);
+            }
+
+            // 没找到解：只有"穷举完整走完、未触顶、未剪枝"才能说不可行。
+            // 任何一种上限剪掉过分支，"不存在"这句话就没有被证明 —— 那是预算耗尽，不是不可行。
+            // 两条出口都带策略来源（变量在搜索之前就算好了）：应急政策下作出的结论，
+            // 哪怕是"不可行"或"预算耗尽"，也必须让上层看得见是哪条政策在起作用。
+            // 契约描述的冲突场景恰好落在 Infeasible 上，只给 Feasible 留通道等于把那一格整段丢掉。
+            if (!oracleStatistics.AnyTruncation)
+            {
+                // 穷举完成却没有可行解：这是一个**证明**，而不是"搜累了"。
+                // 证据必须说清"从起点起，全部合法动作序列都不满足硬约束/义务"，
+                // 并且点名是谁的要求到不了 —— 不能用一个占位主体糊过去。
+                return PlanResult.Infeasible(
+                    new[] { BuildExhaustiveEvidence(start) },
+                    statistics,
+                    oracleStatistics,
+                    emergencyPolicySource: policySource);
+            }
+
+            return PlanResult.BudgetExhausted(statistics, oracleStatistics, policySource);
+        }
+
+        /// <summary>
+        /// 是否有"结束时刻未知"的硬约束与 <c>[起点, 视界]</c> **区间相交**；有则造一条**点名它**的未知类证据。
+        ///
+        /// <para>
+        /// <b>判据是区间相交，不是"起点此刻是否在锁内"。</b> 结束未知的约束从 <c>StartMs</c> 起一直生效
+        /// （见 <see cref="PlanConstraint.AppliesAt"/>），它的有效区间是 <c>[StartMs, +inf)</c>，
+        /// 于是与 <c>[NowMs, HorizonMs]</c> 相交的条件恰好是 <c>StartMs &lt;= HorizonMs</c>。
+        /// 只查 <see cref="PlanConstraint.AppliesAt"/>（等价于 <c>StartMs &lt;= NowMs</c>）会把
+        /// "锁从未来开始"读成"没有锁"——一条 2500 ms 才上锁、解禁未知的硬 <c>ActionLock</c>
+        /// 会让整个搜索视界内的未来被禁掉，而那个读数在起点上完全看不见。
+        /// </para>
+        /// <para>
+        /// 已知结束的约束**不产这类证据**：它的解禁时刻已知，属于"要进入未来规划"的普通硬约束，
+        /// 由搜索自己承担，不需要上层去弄清楚任何事。
+        /// </para>
+        /// <para>
+        /// 调用位置在 <c>Expand</c> **之前**，所以它是一条"先看事实再搜"的前置检查，
+        /// 而不是"没搜到时的补救"。因此命中的结论无条件优先于搜索结果——
+        /// 一条解禁未知的锁让"这条方案是不是最优"这个问题本身失去意义。
+        /// </para>
+        /// </summary>
+        private bool TryBuildUnknownReleaseEvidence(in PlannerState start, out PlanInfeasibilityEvidence evidence)
+        {
+            evidence = default;
+            if (_kernel.Constraints is not { } constraints)
+                return false;
+
+            for (var index = 0; index < constraints.Count; index++)
+            {
+                if (!constraints.TryGetAt(index, out var constraint))
+                    continue;
+                if (!constraint.IsHard || constraint.HasKnownEnd)
+                    continue;
+                // **被应急策略放开的约束不再生效，不许拿它的名字当拦路理由。**
+                // 约束集自己在 IsProhibited / TryGetActionLockEnd 等处都查这个标志，这里漏查就会
+                // 出现"同一问题两个答案"：集合说"这条已放宽、不禁止、无锁"，oracle 却仍以它为由
+                // 拒绝判定。调用方明明声明了政策，结果被那条政策已经作废的约束挡住，是比漏检更糟的一种错。
+                if (constraints.IsOverriddenByEmergencyPolicy(index))
+                    continue;
+                // 区间相交：未知结束 → 有效区间是 [StartMs, +inf)，与 [NowMs, HorizonMs] 相交
+                // 当且仅当约束起点不晚于视界。起点早于/等于视界就一定会被这个搜索视界碰到。
+                if (constraint.StartMs > _horizonMs)
+                    continue;
+
+                evidence = PlanInfeasibilityEvidence.OpenEnded(
+                    start.NowMs,
+                    PlanEvidenceParty.FromConstraint(constraint),
+                    "a hard constraint with an unknown release instant overlaps the search window; refusing to decide while its release instant is unknown");
+                return true;
+            }
+
+            return false;
+        }
+
+        // 搜索读数两个入口：正常路径与"前置检查拦下"路径共用，避免两处各拼一次而慢慢走形。
+        private PlanSearchStatistics BuildStatistics() =>
+            new(
+                _expandedNodes,
+                _limits.NodeBudget,
+                _budgetReached,
+                _limits.MaxActions + _limits.MaxWaits,
+                _maxDepthReached);
+
+        private PlanOracleStatistics BuildOracleStatistics(in PlanSearchStatistics statistics) =>
+            new(
+                statistics,
+                CapReachedByLimits: _actionCapPrunes > 0 || _waitCapPrunes > 0 || _bufferPrunes > 0 || _planLengthPrunes > 0,
+                ActionCapPrunes: _actionCapPrunes,
+                WaitCapPrunes: _waitCapPrunes,
+                BufferPrunes: _bufferPrunes,
+                PlanLengthPrunes: _planLengthPrunes)
+            {
+                AdvanceCapPrunes = _advanceCapPrunes,
+                // 不可读的末端同样是一次**真实的截断**：它让"最优性"与"穷举完成"两句话都失去依据。
+                // 不接进统计的话，"所有末端都读不出分数"会退化成一次干净的触顶——
+                // 读数上看不出任何异常，而结论已经在骗人。
+                UnscoredTerminals = _unscoredTerminals,
+                // 搜索内部真正用来比大小的那个分数。它应当在 Feasible 路径上与
+                // `PlanRewardBreakdown.Score` 逐位相等——两处各算一次是历史形状，
+                // 而"只在其中一处多加一项"不会让报告变形、也不会让别的断言失败，
+                // 只会静默地把搜索引到错的分支上。抬出来才可能被钉住。
+                RankedScore = _foundFeasible ? _bestReward : float.NaN
+            };
+
+        // 穷举完成但无解时的证据。
+        //
+        // 这时**没有单一元凶**：穷举证明的是"全部合法序列都不满足"，硬点名一条约束就只能编。
+        // 所以用 DomainExhaustive 这一类，并携带可复核的域规模——别人用同一个域重跑就能确认。
+        // 绝不拿哨兵主体（FromSubject(0, ...)）冒充"某一方"，那正是注释里禁止的糊法。
+        private PlanInfeasibilityEvidence BuildExhaustiveEvidence(in PlannerState start) =>
+            PlanInfeasibilityEvidence.DomainExhaustive(
+                start.NowMs,
+                candidateTotal: _candidateTotal,
+                expandedNodes: _expandedNodes,
+                detail: "exhaustive search over the whole legal domain found no plan meeting the hard constraints or obligations");
+
+        // 穷举：枚举全部合法动作，逐个递归。
+        private void Expand(in PlannerState state, float accumulatedReward, int actionCount, int waitCount, int advanceCount)
+        {
+            _expandedNodes++;
+            if (_expandedNodes > _limits.NodeBudget)
+            {
+                _budgetReached = true;
+                return;
+            }
+
+            // 深度按**总步数**算：推进步骤也占一格，所以它必须进这个读数，
+            // 否则"计划有 30 步、最大深度 6"这种自相矛盾的读数会被当成正常。
+            var depth = actionCount + waitCount + advanceCount;
+            if (depth > _maxDepthReached)
+                _maxDepthReached = depth;
+
+            if (_kernel.IsTerminal(state, _horizonMs))
+            {
+                RecordCompletion(state, accumulatedReward);
+                return;
+            }
+
+            var count = _kernel.CandidateActions(state, _candidateBuffer, out var domainTruncated);
+            _candidateTotal += count;
+            // 两种截断都要记：内核自报的域截断，以及"缓冲被写满"这个保守判据（写满与刚好这么大不可区分）。
+            // 少记任何一种，一次缩水的搜索就会自称穷举，于是"最优已证明"变成假话。
+            if (domainTruncated || count >= _candidateBuffer.Length)
+                _bufferPrunes++;
+
+            for (var index = 0; index < count; index++)
+            {
+                if (_budgetReached)
+                    return;
+
+                var action = _candidateBuffer[index];
+                var isWait = action.IsWait;
+                if (isWait ? waitCount >= _limits.MaxWaits : actionCount >= _limits.MaxActions)
+                {
+                    // 上限剪掉了一次展开机会：记下来，于是"最优性"与"不可行"都不再可证。
+                    if (isWait)
+                        _waitCapPrunes++;
+                    else
+                        _actionCapPrunes++;
+                    continue;
+                }
+
+                if (_currentLength >= _currentPlan.Length)
+                {
+                    // 计划长度上限：与候选缓冲是**两个**上限，分开计数（契约 §2.1 要求五项逐项可观测）。
+                    _planLengthPrunes++;
+                    continue;
+                }
+
+                if (!_kernel.IsLegal(state, action, out _))
+                    continue;
+                if (!_kernel.Apply(state, action, out var nextState, out var effectiveAtMs))
+                    continue;
+
+                // **越过视界的候选不是候选。** 内核判合法用的是**机制自己的**视界，
+                // oracle 的视界可以更短（调用方按当前决策需要给的窗口），于是"内核说合法"的
+                // 一条等待/动作可以把时间推到 oracle 视界之外——那条分支在视界外的收益
+                // 既不属于本问题，也不该参与比较。它与 ExpandToNextEvent 里同一条判据必须对称：
+                // 只在一边有，等于"推进边不许出去、动作边可以出去"，于是结果里会出现
+                // 一条落在视界之外的最后步骤，而它看起来完全正常。
+                if (nextState.NowMs > _horizonMs)
+                    continue;
+
+                var reward = _kernel.RewardOfTransition(state, action, nextState, state.NowMs, effectiveAtMs);
+                _currentPlan[_currentLength++] = PlanStep.FromAction(action);
+                Expand(nextState, accumulatedReward + reward, actionCount + (isWait ? 0 : 1), waitCount + (isWait ? 1 : 0), advanceCount);
+                _currentLength--;
+            }
+
+            // 一个动作都展开不了、且没触顶：这是**死路**（义务过期/无合法动作）。
+            // 死路只说明"这条分支走不通"，不说明"整体不可行"——
+            // 证明要等整棵树走完都没找到可行解，由 Run 统一生成（见 BuildExhaustiveEvidence）。
+
+            // **但还有一条边：推进到下个事件。**
+            // 没有它，任何"整段窗口内所有动作都被禁"的局面（`ActionLock` 就是）都会变成
+            // "没有候选 → 死路 → 整棵树没有可行解"，于是 oracle 会**证明**一个假不可行。
+            // 这条边不是"等一个动作"（那样会被 `ActionLock` 禁掉），而是时间跨过窗口末尾，
+            // 所以它必须在候选域之外单独走一次。
+            ExpandToNextEvent(state, accumulatedReward, actionCount, waitCount, advanceCount);
+        }
+
+        /// <summary>
+        /// 走"推进到下个事件"这条边：不选动作，只把时间推到下一个机制边界。
+        ///
+        /// <para>
+        /// 只在**确实推进了时间**时才展开——<c>nextEventMs &lt;= nowMs</c> 会造出零推进的自环，
+        /// 让穷举无限下沉。这条边界同时保证"死路"仍然可以被判成死路。
+        /// </para>
+        /// <para>
+        /// 它记下来的是 <see cref="PlanStep.Advance"/> 而**不是**一条等待动作：等待在
+        /// <see cref="PlanConstraintKind.ActionLock"/> 窗口内本身就被禁，写成等待会让返回的方案
+        /// 里含着内核自己判非法的步骤。它也因此**不占等待额度**——等待额度是调用方
+        /// 通过 <see cref="PlanOracleLimits.MaxWaits"/> 授权的"他可以等几次"，而时间自然流过不是授权。
+        /// 但它仍要有上限，见下面的总步数判据。
+        /// </para>
+        /// </summary>
+        private void ExpandToNextEvent(in PlannerState state, float accumulatedReward, int actionCount, int waitCount, int advanceCount)
+        {
+            if (!_kernel.AdvanceToNextEvent(state, _horizonMs, out var nextState, out var atMs))
+                return;
+            if (atMs.DueAtMs <= state.NowMs || nextState.NowMs <= state.NowMs)
+                return;
+
+            // 事件边也占一个"步"，所以同样受计划长度上限约束（否则它可以无限展开而不可观测）。
+            if (_currentLength >= _currentPlan.Length)
+            {
+                _planLengthPrunes++;
+                return;
+            }
+
+            if (nextState.NowMs > _horizonMs)
+                return;
+
+            // 推进边自己的上限：总步数不得超过"动作数 + 等待数"。没有这一条，"一直往下一个事件跨"
+            // 可以无限展开，而它既不占动作额度也不占等待额度。撞到它就是一次真实的截断，
+            // 所以必须单独计数并进 CapReached（否则被剪过的搜索会自称穷举完成）。
+            if (actionCount + waitCount + advanceCount >= _limits.MaxActions + _limits.MaxWaits)
+            {
+                _advanceCapPrunes++;
+                return;
+            }
+
+            // 推进边不带收益（它是"时间过去"，不是"打了一下"）；代价由期界与累计收益自然体现。
+            _currentPlan[_currentLength++] = PlanStep.Advance(nextState.NowMs);
+            Expand(nextState, accumulatedReward, actionCount, waitCount, advanceCount + 1);
+            _currentLength--;
+        }
+
+        private void RecordCompletion(in PlannerState state, float accumulatedReward)
+        {
+            // **按 Score 挑最优，不是按累计收益。**
+            // 契约（planner-v1.md "收益与标签"）要求搜索最大化
+            // `CumulativeReward + HorizonScore + TerminalValue`；
+            // 只比累计收益会在 TerminalValue 随状态变化时挑错分支（视界末端状态不同，截断补偿不同），
+            // 而报告的却是 Score —— 那会让"最优"与"报告值"对不上，却看不出任何异常。
+            var horizonScore = _kernel.HorizonScore(state, _horizonMs);
+            var terminalValue = _kernel.EstimateTerminalValue(state, _horizonMs);
+            var score = accumulatedReward + horizonScore + terminalValue;
+            if (float.IsNaN(score))
+            {
+                // 估值读不到就不能参与排序：未知不许当成 0，也不许当成"最差"以外的东西——
+                // 这里选择"不参与"。但"不参与排序"**不等于**"没来过这里"：计数是必须的，
+                // 否则一次全是不可读末端的搜索会看起来像一次干净的穷举。
+                _unscoredTerminals++;
+                return;
+            }
+
+            if (score <= _bestReward)
+            {
+                // 已经有一条更高的分数记下了：这一条不影响最优，但它**读得出分数**，
+                // 所以"有没有被评过分"这件事已经成立，不影响下面的标志。
+                return;
+            }
+
+            // **只有真的记下了一条带分数的完整方案，才算"找到可行解"。**
+            // 这一行不能提前到方法开头：提前的话，"走到末端但估值是 NaN"会把自己钉成可行解，
+            // 于是结果报 Feasible + OptimalityProven=true，而它自己的 Validate() 会报
+            // "feasible without a readable score"；同时"从没评估过那条 NaN 分支"这个事实
+            // 也被抹掉，最优性还是被宣称了。
+            _foundFeasible = true;
+            _bestReward = score;
+            _bestCumulativeReward = accumulatedReward;
+            _bestTerminalState = state;
+            _bestLength = Math.Min(_currentLength, _bestPlan.Length);
+            Array.Copy(_currentPlan, _bestPlan, _bestLength);
+        }
+    }
+}

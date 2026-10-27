@@ -29,9 +29,15 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 | `test/AEAssist4.CombatRoutine.Tests` | 测试 | 契约、调度、生命周期、Bard 场景与文档网 |
 | `test/AEAssist4.Analyzers.Tests` | 测试 | 分析器与源生成器的 behavioral 测试 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | Exe | 性能 profile |
+| `test/AEAssist4.Planner.Tests` | 测试 | 规划器契约、三态结果、约束冲突、标签算术、小问题 oracle gap 与执行反馈五条边 |
 | `tools/AEAssist4.BardAI.Trainer` | Exe | 离线 ES 训练器 |
+| `tools/AEAssist4.Planner.Cli` | Exe | 规划器离线入口：教师搜索、标签生成、gap 与实时预算读数 |
 
 `src/AEAssist.ACR.Shared/` 没有 csproj：它的 `SequenceStep.cs`、`PlanSequence.cs`、`BardOpeners.cs`、`BardJobFacts.cs` 以 `<Compile Include>` 链接进 BardAI 包与模拟世界，保证包仍是单 DLL。
+
+`src/AEAssist.ACR.Shared/Planning/` 同理，但链接面是三处：BardAI 包、`test/AEAssist4.Planner.Tests` 与 `tools/AEAssist4.Planner.Cli`。规划器内核**必须是源码链接、不能是工程引用**——`PackageAssemblyLoadContext` 只与宿主共享 Contracts 与 Dalamud/Lumina/FFXIVClientStructs 前缀，任何第二个程序集都会被当作包私有依赖装进同一 ALC，与包里那份形成两套类型身份。语义见 [contracts/planner-v1.md](contracts/planner-v1.md)。
+
+`Planning/` 下的 `BardJobFacts` / `Facts.g.cs` **不再重复链接**：这两份源码已经编进 `AEAssist4.Simulation` 程序集，再链一次会在使用方造成同名类型二义（CS0436）。
 
 依赖方向：
 

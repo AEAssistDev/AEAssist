@@ -1,0 +1,163 @@
+using System.Runtime.CompilerServices;
+using AEAssist.ACR.Shared.Planning;
+using Xunit;
+
+namespace AEAssist4.Planner.Tests;
+
+/// <summary>
+/// 状态纯度与"复制不分配"（计划 §9.1、§12 P0）：状态必须能在热路径上被反复复制而不产生堆分配。
+///
+/// <para>
+/// 这条要求不是性能偏好，而是设计约束：一旦复制要分配，搜索就必须借用/池化/引用计数，
+/// 于是"复制后两份互不影响"从语言保证退化成人工约定，回溯正确性开始依赖人记得写深拷贝。
+/// 所以这里直接度量分配量：<b>0 字节</b>是判据。
+/// </para>
+/// <para>
+/// 度量用 <see cref="GC.GetAllocatedBytesForCurrentThread"/>：它统计的是本线程累计分配字节，
+/// 对"复制是否分配"这种问题足够精确，且不需要引入 benchmark 依赖。
+/// </para>
+/// </summary>
+public sealed class PlannerStatePurityTests
+{
+    /// <summary>
+    /// 状态结构本身的字节数必须在预算内：它决定了每帧复制的成本上界。
+    /// 超预算是设计退化的信号（有人往状态里塞了大表），不是"反正还能跑"。
+    /// </summary>
+    [Fact]
+    public void StateStaysWithinByteBudget()
+    {
+        var size = Unsafe.SizeOf<PlannerState>();
+        Assert.True(
+            size <= PlanCapacity.StateByteBudget,
+            $"PlannerState is {size} bytes, over the {PlanCapacity.StateByteBudget}-byte budget.");
+
+        // 往上留的余量也要有下限：贴着上限（> 95%）说明下一次加字段必然撞墙，
+        // 那时就会有人在压力下去调大 StateByteBudget，而不是先问"这张表真的需要这么大吗"。
+        Assert.True(
+            size <= PlanCapacity.StateByteBudget * 95 / 100,
+            $"PlannerState is {size} bytes: inside {PlanCapacity.StateByteBudget} but using "
+            + $"{size * 100 / PlanCapacity.StateByteBudget}% of the budget, so the next field would hit the wall.");
+    }
+
+    /// <summary>
+    /// 复制 1000 次不分配：这是"按值返回状态"能在搜索里成立的前提。
+    /// 若这里失败，说明有人把某个字段改成了引用类型或堆数组。
+    /// </summary>
+    [Fact]
+    public void CloningDoesNotAllocate()
+    {
+        var state = MakeState();
+
+        // 预热：JIT 与静态初始化不计入度量。
+        for (var index = 0; index < 16; index++)
+            Sink(state.Clone());
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var index = 0; index < 1_000; index++)
+            Sink(state.Clone());
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, allocated);
+    }
+
+    /// <summary>改副本不污染原件：复制真的是深拷贝（含内联数组）。</summary>
+    [Fact]
+    public void CloneIsDeepForInlineTables()
+    {
+        var original = MakeState();
+        var copy = original.Clone();
+
+        copy.RecastGroups[0].NextChargeAtMs = 999;
+        copy.Enemies[0].IsTargetable = false;
+        copy.SelfStatuses[0].Stacks = 9;
+
+        Assert.NotEqual(999, original.RecastGroups[0].NextChargeAtMs);
+        Assert.True(original.Enemies[0].IsTargetable);
+        Assert.NotEqual(9, original.SelfStatuses[0].Stacks);
+    }
+
+    /// <summary>
+    /// 内联数组类型的默认 <c>Equals</c>/<c>GetHashCode</c> 会抛 <see cref="NotSupportedException"/>：
+    /// 这条把"不许对含内联表的类型调默认相等"从注释变成可执行的事实，避免别人踩。
+    /// </summary>
+    [Fact]
+    public void InlineArrayDefaultEqualityIsUnsupported()
+    {
+        var table = default(PlanRecastSlotTable);
+        Assert.Throws<NotSupportedException>(() => table.Equals(default(PlanRecastSlotTable)));
+        Assert.Throws<NotSupportedException>(() => table.GetHashCode());
+    }
+
+    /// <summary>
+    /// 容量常量必须与被它约束的**表长**一致：用 <see cref="Unsafe.SizeOf{T}"/> 除以元素大小来判断，
+    /// 而不是数声明——声明数不出错，容量常量与表长脱节才是会出的事。
+    /// </summary>
+    [Fact]
+    public void CapacityConstantsMatchTableLengths()
+    {
+        Assert.Equal(PlanCapacity.RecastGroups, LengthOf<PlanRecastSlotTable, PlanRecastSlot>());
+        Assert.Equal(PlanCapacity.SelfStatuses, LengthOf<PlanStatusSlotTable, PlanStatusSlot>());
+        Assert.Equal(PlanCapacity.EnemyStatusesPerEnemy, LengthOf<PlanEnemyStatusTable, PlanStatusSlot>());
+        Assert.Equal(PlanCapacity.Enemies, LengthOf<PlanEnemyTable, PlanEnemySlot>());
+        Assert.Equal(PlanCapacity.EventQueue, LengthOf<PlanEventKeyTable, PlanEventKey>());
+        Assert.Equal(PlanCapacity.InFlight, LengthOf<PlanInFlightTable, PlanInFlightEntry>());
+        Assert.Equal(PlanCapacity.TimelineEvents, LengthOf<PlanTimelineEventTable, PlanTimelineEvent>());
+    }
+
+    // 内联表的条数 = 表字节数 / 元素字节数。[InlineArray] 保证表里只有 N 个元素、无额外填充到别的东西。
+    private static int LengthOf<TTable, TElement>()
+        where TTable : struct
+        where TElement : struct =>
+        Unsafe.SizeOf<TTable>() / Unsafe.SizeOf<TElement>();
+
+    // 阻止 JIT 把复制优化掉。
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Sink(PlannerState state) => _ = state.NowMs;
+
+    private static PlannerState MakeState()
+    {
+        var state = default(PlannerState);
+        state.NowMs = 0;
+        state.GcdRemainingMs = 2_500;
+        state.GcdDurationMs = 2_500;
+        state.Hp = 100_000;
+        state.MaxHp = 100_000;
+        state.SelfStatuses[0] = new PlanStatusSlot
+        {
+            StatusId = 120,
+            ExpiresAtMs = 30_000,
+            Stacks = 1,
+            Stamp = PlanFactStamp.Applied
+        };
+        state.SelfStatusCount = 1;
+        state.RecastGroups[0] = new PlanRecastSlot
+        {
+            GroupKey = 7,
+            Charges = 1,
+            MaxCharges = 1,
+            PerChargeMs = 6_000,
+            NextChargeAtMs = 6_000,
+            Stamp = PlanFactStamp.Observed
+        };
+        state.RecastGroupCount = 1;
+        state.Enemies[0] = new PlanEnemySlot
+        {
+            Identity = PlanTargetId.For(400u, 1),
+            Hp = 500_000,
+            MaxHp = 500_000,
+            HasKnownHp = true,
+            IsTargetable = true,
+            Stamp = PlanFactStamp.Observed
+        };
+        state.EnemyCount = 1;
+        state.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.Damage,
+            AtMs = 20_000,
+            Stamp = PlanFactStamp.Observed
+        };
+        state.TimelineEventCount = 1;
+        state.CombatEndMs = 120_000;
+        return state;
+    }
+}

@@ -98,23 +98,39 @@ public static class FactsExportCommand
     {
         var actions = SimulatedActionSpecs.BardDefaults.Select(ToAction).ToArray();
         var statuses = BuildStatuses(actions);
+        // gauge 的每个数都读 `BardGaugeFacts`——那是量谱模型自己也在读的那一份。
+        // 以前这里是一串字面量，模型里另有一串，于是"改 gauge 会改 DoT 窗口，却不会改 factsHash"
+        // 这条缺口存在了很久：导出器根本不知道世界用的是哪个数。现在同源，并且下面进哈希。
         var gauge = new FactsGauge(
-            45_000,
-            120_000,
-            3_000,
-            45_000,
-            100,
+            BardGaugeFacts.SongDurationMs,
+            BardGaugeFacts.SongCycleMs,
+            BardGaugeFacts.DotTickMs,
+            BardGaugeFacts.DotDurationMs,
+            BardGaugeFacts.MaxSoulVoice,
             new SortedDictionary<string, int>(StringComparer.Ordinal)
             {
-                ["magesBallad"] = 0,
-                ["armysPaeon"] = 4,
-                ["wanderersMinuet"] = 3,
+                ["magesBallad"] = BardGaugeFacts.MaxRepertoireFor(BardSong.MagesBallad),
+                ["armysPaeon"] = BardGaugeFacts.MaxRepertoireFor(BardSong.ArmysPaeon),
+                ["wanderersMinuet"] = BardGaugeFacts.MaxRepertoireFor(BardSong.WanderersMinuet),
             },
-            0.8);
-        // B5b：gauge **有**消费方——世界经 `BardJobFacts.DotDurationMs = GeneratedFacts.DotDurationMs`
-        // 读它（E1 演练：改 gauge 会改 DoT 窗口，但不会改 factsHash）。本版契约仍明确 gauge 不参与哈希/
-        // 校验；这条是已知缺口（哈希覆盖 statuses 却看不见真正改世界的字段），不是「没有消费方」。
-        var payload = new FactsPayload(actions, statuses);
+            // 长期频率 = 成功次数 / 网格长度。由网格算，不另写一遍 0.8。
+            (double)BardGaugeFacts.ProcSuccessesPerCycle / BardGaugeFacts.ProcCycleLength)
+        {
+            SongProcIntervalMs = BardGaugeFacts.SongProcIntervalMs,
+            ProcCycleLength = BardGaugeFacts.ProcCycleLength,
+            ProcSuccessesPerCycle = BardGaugeFacts.ProcSuccessesPerCycle,
+            SoulVoicePerRepertoire = BardGaugeFacts.SoulVoicePerRepertoire,
+            MuseDurationMs = BardGaugeFacts.MuseDurationMs,
+            MuseMaxStacks = BardGaugeFacts.MuseMaxStacks,
+            MuseSpeedPercentByStack = [.. BardGaugeFacts.MuseSpeedPercentByStack],
+            EthosDurationMs = BardGaugeFacts.EthosDurationMs,
+            BalladRecastGroup = BardGaugeFacts.HeartbreakRecastGroup,
+            BalladRecastReductionMs = BardGaugeFacts.BalladRecastReductionMs,
+        };
+        // gauge **进哈希**：这几个数直接决定世界的量谱演化，哈希里看不见它们时，
+        // 一份"gauge 改了但 actions/statuses 没改"的 facts 会带着旧哈希发布出去，
+        // 装载方据此认为产物没变。
+        var payload = new FactsPayload(actions, statuses, gauge);
         var canonical = JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonOptions) { WriteIndented = false });
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
         return new FactsDocument(
@@ -125,7 +141,10 @@ public static class FactsExportCommand
             actions,
             statuses,
             gauge,
-            [new FactsEvidence("actions", "code", "SimulatedActionSpecs.BardDefaults", actions.Length)]);
+            [
+                new FactsEvidence("actions", "code", "SimulatedActionSpecs.BardDefaults", actions.Length),
+                new FactsEvidence("gauge", "code", "BardGaugeFacts", 1),
+            ]);
     }
 
     private static FactsAction ToAction(SimulatedActionSpec spec) => new(
@@ -249,7 +268,7 @@ public sealed record FactsDocument(
     FactsGauge Gauge,
     FactsEvidence[] Evidence);
 
-public sealed record FactsPayload(FactsAction[] Actions, FactsStatus[] Statuses);
+public sealed record FactsPayload(FactsAction[] Actions, FactsStatus[] Statuses, FactsGauge Gauge);
 
 public sealed record FactsAction(
     uint Id,
@@ -305,6 +324,61 @@ public sealed record FactsGauge(
     long DotDurationMs,
     int SoulVoiceMax,
     SortedDictionary<string, int> RepertoireMax,
-    double SongProcPerTick);
+    double SongProcPerTick)
+{
+    /// <summary>
+    /// 战歌自身的判定节拍（诗心多久判一次）。具名 init、默认 -1 = "这份 facts 没写"。
+    ///
+    /// <para>
+    /// 为什么用 <c>-1</c> 而不是 <c>0</c> 当"没写"：0 是一个能被消费方当成"每个瞬间都判"的值，
+    /// 那会让一份缺字段的 facts 静默变成一台疯狂给诗心的机器。负值在物理上不可能，只能表示缺。
+    /// </para>
+    /// </summary>
+    public long SongProcIntervalMs { get; init; } = -1;
+
+    /// <summary>
+    /// 诗心判定的确定性节拍长度（每几拍一轮）。默认 -1 = 没写。
+    ///
+    /// <para>
+    /// <b>这是网格，不是概率。</b> 世界从不掷骰：每 <see cref="ProcCycleLength"/> 拍里前
+    /// <see cref="ProcSuccessesPerCycle"/> 拍给诗心。把这两个数与 <c>SongProcPerTick</c>（0.8）
+    /// 一起发布，是因为那个 0.8 只是这条网格的长期频率——消费方选哪个取决于它要"这一次给不给"
+    /// 还是"平均给多少"。两者必须同源，否则两边读数永远对不上。
+    /// </para>
+    /// </summary>
+    public int ProcCycleLength { get; init; } = -1;
+
+    /// <summary>上面那轮网格里给诗心的拍数。默认 -1 = 没写。</summary>
+    public int ProcSuccessesPerCycle { get; init; } = -1;
+
+    /// <summary>灵魂之声：每获得一次诗心加多少。默认 -1 = 没写。</summary>
+    public int SoulVoicePerRepertoire { get; init; } = -1;
+
+    /// <summary>军神的加护（Army's Muse）持续时长。默认 -1 = 没写。</summary>
+    public long MuseDurationMs { get; init; } = -1;
+
+    /// <summary>军神的加护层数上限。默认 -1 = 没写。</summary>
+    public int MuseMaxStacks { get; init; } = -1;
+
+    /// <summary>
+    /// 军神的加护速度曲线：层数 → 加速**百分数**（1/2/4/12），下标 0 = 1 层。
+    /// 空 = 没写。出处是官方 Job Guide 7.5。
+    ///
+    /// <para>
+    /// 用整数百分数而不是比例，是因为 <c>0.01f</c> 序列化成 JSON 会是 <c>0.009999999776482582</c>：
+    /// 一份"1%"的事实读出来是噪声，审计的人分不清它有没有被改过。百分数精确、逐位可比。
+    /// </para>
+    /// </summary>
+    public int[] MuseSpeedPercentByStack { get; init; } = [];
+
+    /// <summary>军神的遗志（Army's Ethos）持续时长：只存层数、不给速度。默认 -1 = 没写。</summary>
+    public long EthosDurationMs { get; init; } = -1;
+
+    /// <summary>贤者歌的诗心把哪个复唱组提前（碎心箭组）。默认 -1 = 没写。</summary>
+    public int BalladRecastGroup { get; init; } = -1;
+
+    /// <summary>上面那条提前多少毫秒。默认 -1 = 没写。</summary>
+    public long BalladRecastReductionMs { get; init; } = -1;
+}
 
 public sealed record FactsEvidence(string Area, string Kind, string Reference, int Samples);

@@ -1,0 +1,128 @@
+namespace AEAssist.ACR.Shared.Planning;
+
+/// <summary>
+/// **抽象转移核**：规划器认识"状态 / 动作 / 事件"的形状，但不认识任何具体机制。
+/// 机制以这个接口插进来（P0 提供测试用的最小实现，P1 接真实职业机制）。
+///
+/// <para>
+/// 分工是刻意的：内核不去猜"这个动作现在能不能放"、不假设 GCD 是 2500 ms、不假设"下一个事件是 GCD 就绪"。
+/// 这些全是机制知识，只能由实现回答。内核只负责把它们组合成搜索。
+/// </para>
+/// <para>
+/// **所有方法必须是纯函数**：同样的输入必须给同样的输出；不许读时钟、不许用随机数、不许靠可变字段缓存。
+/// 这不是风格要求——oracle 的"可证最优"依赖它，一旦有隐藏状态，最优性证明就失效了。
+/// </para>
+/// </summary>
+public interface IPlanningKernel
+{
+    /// <summary>
+    /// 这个动作在当前状态下是否合法。原因写到 <paramref name="reason"/>（诊断用），搜索只看真假。
+    /// </summary>
+    bool IsLegal(in PlannerState state, in PlanAction action, out string? reason);
+
+    /// <summary>
+    /// 把当前状态下所有合法动作写进 <paramref name="destination"/>，返回写入条数。
+    /// 写不下时只写前 N 个并返回 N，不越界。
+    ///
+    /// <para>
+    /// 这是搜索域的**唯一**定义处，且必须覆盖完整域：GCD / oGCD / 道具 / 药水 / 等待。
+    /// 少写一类，oracle 的"最优"就退化成"在缩小后的域里最优"。
+    /// </para>
+    /// <para>
+    /// <paramref name="truncated"/> 是**必须**实现的报告位：域比 <paramref name="destination"/> 大时置真。
+    /// "写满了"与"域正好这么大"在返回条数上不可区分，而 oracle 的"最优已证明"正依赖这个区别——
+    /// 不报告截断，就等于让一次缩水的搜索自称穷举。这是本接口唯一不能省的额外输出。
+    /// </para>
+    /// </summary>
+    int CandidateActions(in PlannerState state, Span<PlanAction> destination, out bool truncated);
+
+    /// <summary>
+    /// 应用一个动作（假定已通过 <see cref="IsLegal"/>）。
+    ///
+    /// <para>
+    /// <paramref name="effectiveAtMs"/> 是这个动作**生效**的时刻——机制约束落在它上面，
+    /// 而不是落在提交时刻。它与"提交时刻"往往不同（读条、动画锁、宿主延迟）。
+    /// </para>
+    /// <para>
+    /// 返回 <c>false</c> 表示动作没有产生效果（例如目标此刻消失），调用方应把它当作非法分支丢弃。
+    /// </para>
+    /// </summary>
+    bool Apply(in PlannerState state, in PlanAction action, out PlannerState nextState, out long effectiveAtMs);
+
+    /// <summary>
+    /// 从 <paramref name="fromMs"/> 到 <paramref name="toMs"/> 这段时间的收益，
+    /// **同时包含**被动累积（DoT/自动攻击）与这个动作自身的效果。
+    ///
+    /// <para>
+    /// 只给一个"这段区间收益"的方法，而不是拆成"动作收益 + 区间收益"两个：
+    /// 拆开会让"这一发的伤害算在生效前还是生效后"变成两处定义，而它们必须一致。
+    /// </para>
+    /// </summary>
+    float RewardOfTransition(
+        in PlannerState before,
+        in PlanAction action,
+        in PlannerState after,
+        long fromMs,
+        long toMs);
+
+    /// <summary>视界末端的估值（截断补偿）：不是"多打几下"的收益，而是"之后还能怎样"的估计。</summary>
+    float HorizonScore(in PlannerState state, long horizonMs);
+
+    /// <summary>是否已到终止条件（战斗结束、视界到、死亡、无法继续）。返回 <c>true</c> 时不再展开。</summary>
+    bool IsTerminal(in PlannerState state, long horizonMs);
+
+    /// <summary>
+    /// 从当前状态出发的下一个有意义事件（推进后状态 + 事件键）。返回 <c>false</c> 表示视界内没有下一个事件。
+    ///
+    /// <para>
+    /// 它不参与奖励计算，只回答"时间该跳到哪"：等待生成器的输入、终止判定、以及参考搜索的推进都用它。
+    /// 实现必须按 <see cref="PlanEventOrder"/> 的总序结算同刻事件——两发 oGCD 各按自己的效果时间推进，
+    /// 不能被压成同一刻。
+    /// </para>
+    /// </summary>
+    bool AdvanceToNextEvent(in PlannerState state, long horizonMs, out PlannerState nextState, out PlanEventKey atMs);
+
+    /// <summary>
+    /// 视界截断补偿 <c>V(状态, 剩余环境与契约)</c>：从本状态到终点与契约结束的**期望收益**。
+    ///
+    /// <para>
+    /// 它与 <see cref="HorizonScore"/> 的分工：<see cref="HorizonScore"/> 回答"搜索区间剩下的那段值多少"，
+    /// 本方法回答"区间**之外**、直到战斗与契约结束还值多少"。两者都是估值，但起点不同，
+    /// 相加就是契约里的 <c>Score = CumulativeReward + HorizonScore + TerminalValue</c>。
+    /// </para>
+    /// <para>
+    /// 读不到时返回 <see cref="float.NaN"/>——**不许**用 <c>0</c> 顶替（<c>0</c> 表示"确实没有未来了"）。
+    /// </para>
+    /// </summary>
+    float EstimateTerminalValue(in PlannerState state, long horizonMs);
+
+    /// <summary>
+    /// 训练标签 <c>ReturnToGo</c>：从**被标注的状态**出发，到终点与契约结束的**期望收益**。
+    ///
+    /// <para>
+    /// 单位与真实收益相同（**不是**毫秒、**不是**时刻）。这条不是风格问题：标签算术
+    /// <c>ReturnToGo(s) − ReturnToGo(s') = r</c> 只有在单位真的是收益时才成立，
+    /// 把回本时刻或毫秒填进来会让它算不出来（<c>docs/contracts/planner-v1.md</c> "收益与标签"）。
+    /// </para>
+    /// <para>
+    /// 读不到时返回 <see cref="float.NaN"/>；调用方用 <see cref="PlanRewardBreakdown.HasReturnToGo"/> 判断，
+    /// 不得把未知当成 0 参与训练或差距归因。
+    /// </para>
+    /// </summary>
+    float EstimateReturnToGo(in PlannerState state, long horizonMs);
+
+    /// <summary>
+    /// 内核当前生效的约束集；没有约束概念的内核返回 <c>null</c>。
+    ///
+    /// <para>
+    /// 存在的唯一理由是让**约束版本真的进到状态里**：规划入口（<see cref="PlanOracle.Solve"/>）
+    /// 用它把 <see cref="PlanStateVersions.ConstraintVersion"/> 织进起点状态，
+    /// 于是"约束换了"这件事会自动让缓存失效。契约要求这个联结是代码而不是约定，
+    /// 而"约定"的实现方式就是提供一个没人调用、于是永远不会生效的 helper。
+    /// </para>
+    /// <para>
+    /// 返回 <c>null</c> 表示"这个内核没有约束集"，不是"约束都放开了"。
+    /// </para>
+    /// </summary>
+    PlanConstraintSet? Constraints => null;
+}

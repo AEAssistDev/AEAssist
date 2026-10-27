@@ -130,7 +130,7 @@ public static class FactsCodegen
         builder.AppendLine();
         builder.AppendLine("public sealed record GeneratedFactStatus(uint Id, string Key, long DurationMs, float PotencyPerTick, long TickIntervalMs);");
         builder.AppendLine();
-        builder.AppendLine("public sealed record GeneratedGauge(long SongDurationMs, long SongCycleMs, long DotTickMs, long DotDurationMs, int SoulVoiceMax, int MagesBallad, int ArmysPaeon, int WanderersMinuet, double SongProcPerTick);");
+        builder.AppendLine("public sealed record GeneratedGauge(long SongDurationMs, long SongCycleMs, long DotTickMs, long DotDurationMs, int SoulVoiceMax, int RepertoireMaxMagesBallad, int RepertoireMaxArmysPaeon, int RepertoireMaxWanderersMinuet, double SongProcPerTick, long SongProcIntervalMs, int ProcCycleLength, int ProcSuccessesPerCycle, int SoulVoicePerRepertoire, long MuseDurationMs, int MuseMaxStacks, int[] MuseSpeedPercentByStack, long EthosDurationMs, int BalladRecastGroup, long BalladRecastReductionMs);");
         builder.AppendLine();
         builder.AppendLine("public static class GeneratedFacts");
         builder.AppendLine("{");
@@ -167,7 +167,7 @@ public static class FactsCodegen
             builder.AppendLine($"        new({status.Id}u, \"{Escape(status.Key)}\", {status.DurationMs}L, {F(status.PotencyPerTick)}f, {status.TickIntervalMs}L),");
         builder.AppendLine("    ];");
         builder.AppendLine();
-        builder.AppendLine($"    public static readonly GeneratedGauge Gauge = new({facts.Gauge.SongDurationMs}L, {facts.Gauge.SongCycleMs}L, {facts.Gauge.DotTickMs}L, {facts.Gauge.DotDurationMs}L, {facts.Gauge.SoulVoiceMax}, {facts.Gauge.RepertoireMax.MagesBallad}, {facts.Gauge.RepertoireMax.ArmysPaeon}, {facts.Gauge.RepertoireMax.WanderersMinuet}, {D(facts.Gauge.SongProcPerTick)}d);");
+        builder.AppendLine($"    public static readonly GeneratedGauge Gauge = new({facts.Gauge.SongDurationMs}L, {facts.Gauge.SongCycleMs}L, {facts.Gauge.DotTickMs}L, {facts.Gauge.DotDurationMs}L, {facts.Gauge.SoulVoiceMax}, {facts.Gauge.RepertoireMax.MagesBallad}, {facts.Gauge.RepertoireMax.ArmysPaeon}, {facts.Gauge.RepertoireMax.WanderersMinuet}, {D(facts.Gauge.SongProcPerTick)}d, {facts.Gauge.SongProcIntervalMs}L, {facts.Gauge.ProcCycleLength}, {facts.Gauge.ProcSuccessesPerCycle}, {facts.Gauge.SoulVoicePerRepertoire}, {facts.Gauge.MuseDurationMs}L, {facts.Gauge.MuseMaxStacks}, [{string.Join(", ", facts.Gauge.MuseSpeedPercentByStack)}], {facts.Gauge.EthosDurationMs}L, {facts.Gauge.BalladRecastGroup}, {facts.Gauge.BalladRecastReductionMs}L);");
         builder.AppendLine("}");
         return builder.ToString();
     }
@@ -248,6 +248,41 @@ public sealed record FactsGauge(
     long DotDurationMs,
     int SoulVoiceMax,
     FactsRepertoireMax RepertoireMax,
-    double SongProcPerTick);
+    double SongProcPerTick)
+{
+    // 以下都是**具名 init、默认"没写"**：facts.json 里缺一块时生成的表必须能表达"缺"，
+    // 不能静默落成 0（0 在量谱里都是合法值：0 ms 持续时间、0 层上限）。
+    // 负值在物理上不可能，所以用它当哨兵。
+
+    /// <summary>战歌自身的判定节拍（毫秒）。-1 = 没写。</summary>
+    public long SongProcIntervalMs { get; init; } = -1;
+
+    /// <summary>诗心确定性网格的长度（每几拍一轮）。-1 = 没写。</summary>
+    public int ProcCycleLength { get; init; } = -1;
+
+    /// <summary>上面那轮网格里给诗心的拍数。-1 = 没写。</summary>
+    public int ProcSuccessesPerCycle { get; init; } = -1;
+
+    /// <summary>每获得一次诗心加多少灵魂之声。-1 = 没写。</summary>
+    public int SoulVoicePerRepertoire { get; init; } = -1;
+
+    /// <summary>军神的加护持续时长（毫秒）。-1 = 没写。</summary>
+    public long MuseDurationMs { get; init; } = -1;
+
+    /// <summary>军神的加护层数上限。-1 = 没写。</summary>
+    public int MuseMaxStacks { get; init; } = -1;
+
+    /// <summary>军神的加护速度曲线（整数百分数，下标 0 = 1 层）。空 = 没写。</summary>
+    public int[] MuseSpeedPercentByStack { get; init; } = [];
+
+    /// <summary>军神的遗志持续时长（毫秒），只存层数不给速度。-1 = 没写。</summary>
+    public long EthosDurationMs { get; init; } = -1;
+
+    /// <summary>贤者歌的诗心提前哪个复唱组。-1 = 没写。</summary>
+    public int BalladRecastGroup { get; init; } = -1;
+
+    /// <summary>上面那条提前多少毫秒。-1 = 没写。</summary>
+    public long BalladRecastReductionMs { get; init; } = -1;
+}
 
 public sealed record FactsRepertoireMax(int MagesBallad, int ArmysPaeon, int WanderersMinuet);
