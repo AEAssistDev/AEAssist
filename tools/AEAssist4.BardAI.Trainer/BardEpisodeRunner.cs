@@ -447,6 +447,15 @@ public sealed class BardEpisodeRunner
         if (_trace.Count < TraceCapacity)
             _trace.Add(new EpisodeTrace(atMs, actionId, isGcd));
         // 场景对账：mask 漏一个动作、或哪条路径绕过了 policy，都会在这里露出来。
+        //
+        // **`_control.IsBlocked` 这一路看起来该加，实际加不上**（我试过，回退了）：
+        // `Run` 每场都用场景参数重置 `_control`
+        // （`ApplySettings(scenario.BurstBlocked, scenario.DotBlocked, scenario.BannedActions)`），
+        // 而策略**遵守**这些约束——于是"被禁却仍打出去"不成立，两路判据读的又是同一份位图，
+        // 加进去既不改变任何读数、也无法被任何测试区分。
+        //
+        // 真要覆盖"规划约束被违反"，得先有一个不来自场景的约束源（P2 的 `PlanConstraintSet`
+        // 还没有接进训练器）。那属于 P3 的工作面，不是这里加一句 `||` 就能算完的。
         if (BardActions.TryFindByCanonicalId(actionId, out var used) && _scenario.IsBlocked(used))
             _violations++;
         if (!isGcd)
