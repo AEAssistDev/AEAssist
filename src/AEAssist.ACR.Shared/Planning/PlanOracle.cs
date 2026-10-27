@@ -263,6 +263,25 @@ public static class PlanOracle
                     emergencyPolicySource: policySource);
             }
 
+            // **硬约束互相矛盾 ⇒ 先于搜索报 Infeasible。**
+            //
+            // 判据与未知解禁同一条：这个问题的答案与"搜索有没有找到解"无关。
+            // 一组互相矛盾的硬约束不会因为搜索碰巧绕出一条路就变成不矛盾——
+            // 把冲突放进"没找到解"那条分支里就只剩一半（只有失败时才查），
+            // 而"有冲突 + 搜索碰巧找到解"会把矛盾整段吞掉。
+            //
+            // 冲突检测需要"动作 id → 种类"的表来比较类别禁令与动作义务的重叠；
+            // 由内核自报（`IPlanningKernel.ActionKinds`），因为包与外层拿不到那张表。
+            if (TryBuildConflictEvidence(out var conflictEvidence))
+            {
+                var conflictStatistics = BuildStatistics();
+                return PlanResult.Infeasible(
+                    new[] { conflictEvidence },
+                    conflictStatistics,
+                    BuildOracleStatistics(conflictStatistics),
+                    emergencyPolicySource: policySource);
+            }
+
             Expand(start, 0f, actionCount: 0, waitCount: 0, advanceCount: 0, level: 0);
 
             var statistics = BuildStatistics();
@@ -328,6 +347,52 @@ public static class PlanOracle
         /// 一条解禁未知的锁让"这条方案是不是最优"这个问题本身失去意义。
         /// </para>
         /// </summary>
+        /// <summary>
+        /// 硬约束互相矛盾时产出证据。**先于搜索、与有没有找到解无关。**
+        ///
+        /// <para>
+        /// 检测用 <see cref="PlanConstraintSet.DetectConflicts"/>，它已经会：
+        /// ① 跳过软约束与已被紧急策略覆盖的；② 只比"一方禁令、一方义务"的对；
+        /// ③ 窗口不相交的不算冲突。
+        /// </para>
+        /// <para>
+        /// 这里的职责只是**把它接进规划入口**，并把结果转成证据。三件事必须做对：
+        /// </para>
+        /// <list type="bullet">
+        /// <item><description><b>需要内核自报的动作种类表</b>（<see cref="IPlanningKernel.ActionKinds"/>）：
+        /// 没有它，"爆发类别禁令 vs 战斗之声义务"这类矛盾查不出来（主体数值永不相等）。
+        /// 内核不提供时**不报假冲突**，只是检测能力退化成"只比主体数值相等"。</description></item>
+        /// <item><description><b>截断必须报</b>：冲突多到装不下时 <c>truncated</c> 为真，
+        /// 而"我只看到这么多冲突"不等于"只有这么多"。</description></item>
+        /// <item><description><b>证据必须点名双方</b>：<see cref="PlanInfeasibilityEvidence.FromConflict"/>
+        /// 把两条约束都记进去，匿名证据会被 <see cref="PlanResult.Validate"/> 拒收。</description></item>
+        /// </list>
+        /// </summary>
+        private bool TryBuildConflictEvidence(out PlanInfeasibilityEvidence evidence)
+        {
+            evidence = default;
+            if (_kernel.Constraints is not { } constraints || constraints.Count < 2)
+                return false;
+
+            // 容量进 `PlanCapacity`，与其余固定表同一个口径；写不下时 `truncated` 为真。
+            var buffer = new PlanConstraintConflict[PlanCapacity.ConstraintConflicts];
+            var count = constraints.DetectConflicts(buffer.AsSpan(), out var truncated, _kernel.ActionKinds);
+            if (count == 0)
+                return false;
+
+            // 取第一条冲突作为证据，但**把双方都带上**。
+            evidence = PlanInfeasibilityEvidence.FromConflict(buffer[0]);
+
+            // 截断与"恰好只有一条"必须不同形：记进 oracle 统计而不是静默。
+            if (truncated)
+                _constraintConflictTruncated = true;
+
+            return true;
+        }
+
+        // 冲突检测是否截断过。进 `PlanOracleStatistics.CapReached`——"我没看完所有冲突"
+        // 与"没有更多冲突"必须不同形。
+        private bool _constraintConflictTruncated;
         private bool TryBuildUnknownReleaseEvidence(in PlannerState start, out PlanInfeasibilityEvidence evidence)
         {
             evidence = default;
@@ -389,7 +454,10 @@ public static class PlanOracle
                 // 而"只在其中一处多加一项"不会让报告变形、也不会让别的断言失败，
                 // 只会静默地把搜索引到错的分支上。抬出来才可能被钉住。
                 RankedScore = _foundFeasible ? _bestReward : float.NaN,
-                SupportCheckTruncated = _supportCheckTruncated
+                SupportCheckTruncated = _supportCheckTruncated,
+                // 冲突检测截断同样是"我没看完"：把它排除在外会让一次被剪断的冲突检测
+                // 仍然自称"穷举完成、最优已证明"。
+                ConstraintConflictTruncated = _constraintConflictTruncated
             };
 
         // 穷举完成但无解时的证据。

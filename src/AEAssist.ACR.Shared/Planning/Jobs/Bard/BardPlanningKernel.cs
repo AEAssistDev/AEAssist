@@ -53,6 +53,23 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// </summary>
     public ulong ModelHash => BardModelHash.Current;
 
+    /// <summary>
+    /// 诗人的动作 id → 种类查询器。**这是这个接口唯一应该有的实现形状**：
+    /// 内核持有动作表，所以它能准确回答；包/外层拿不到这张表，所以它们不能。
+    ///
+    /// <para>
+    /// 它存在的用途只有一个：让 <see cref="PlanConstraintSet.DetectConflicts"/> 能比较
+    /// "类别禁令"与"动作义务"的重叠。两者主体数值永不相等，只比数值必然漏检——
+    /// 而漏检的后果是"爆发类别全禁 + 战斗之声义务"这种硬矛盾被静默放过。
+    /// </para>
+    /// </summary>
+    public PlanActionKindResolver ActionKinds => ResolveActionKind;
+
+    // 查不到返回 null（不是猜一个默认值）：猜会把不相干的两条约束报成冲突，
+    // 而假冲突会把可行方案说成不可行，比漏检更糟。
+    private static PlanActionKind? ResolveActionKind(int actionId) =>
+        BardActionTable.Find(actionId) is { } spec ? spec.Kind : null;
+
     /// <summary>造一个起点状态：时间 0、GCD 就绪、没在唱歌、时间按事实表的歌时长。</summary>
     public PlannerState CreateStart()
     {

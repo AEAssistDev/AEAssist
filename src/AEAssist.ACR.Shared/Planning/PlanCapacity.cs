@@ -89,6 +89,16 @@ public static class PlanCapacity
     /// </para>
     /// </summary>
     public const int Obligations = 8;
+    /// <summary>
+    /// 一次冲突检测最多收几条冲突对。
+    ///
+    /// <para>
+    /// 8 是"一组硬约束里同时有几对互相矛盾"的合理上界。装不下时 `DetectConflicts` 的
+    /// `truncated` 出参为真，于是"我只看到这么多"与"只有这么多"不同形——
+    /// 契约要求截断可观测，不能靠"数组够大"当保障。
+    /// </para>
+    /// </summary>
+    public const int ConstraintConflicts = 8;
     /// <summary>跟踪的敌人条数上限。双目标副本 + 未来的多目标留余量。</summary>
     public const int Enemies = 4;
 
