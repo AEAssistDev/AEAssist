@@ -70,6 +70,34 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
             var bestFromMs = state.NowMs;
             var bestToMs = state.NowMs;
 
+            // **推进边也是一等选择。**
+            //
+            // oracle 在枚举完动作之后**总会**再展开一条 `AdvanceToNextEvent` 边
+            // （`PlanOracle` 的 `Expand` 末尾），因为"等到下一个机制事件"本身可能比
+            // 现在就交一发更值钱——例如窗口在 2500 才开，而此刻只有 100  potency 的填充。
+            //
+            // 最初我没写这条，结果贪心在"窗口还没开"的起点上**超过**了自证最优的 oracle
+            // （实测 gap = −100），而那不是"参照点更强"，是两边**看到的时间步子不同**：
+            // 它只能靠立刻动作往前推时间，而 oracle 可以选择等。
+            // 一个比理论最优还好的参照点会让 gap 变成负数，而负数在读数上
+            // 看起来像"我们的搜索超越了最优"——那是最难归因的一类假读数。
+            // 推进边不产生收益（它只是把时间挪到下一个事件）。**但我们不能只按"收益最大"挑**：
+            // 那样它永远输给任何正收益的动作，于是贪心永远不肯等——而"等窗口开"恰恰是
+            // oracle 认为更值钱的那些分支。
+            //
+            // 所以推进边单独记一个候选，在动作全都拿不出正收益时用它兜底。
+            var hasAdvance = false;
+            var advanceNext = state;
+            var advanceToMs = state.NowMs;
+            if (kernel.AdvanceToNextEvent(state, horizonMs, out var advanced, out var advanceAtMs)
+                && advanceAtMs.DueAtMs > state.NowMs
+                && advanced.NowMs > state.NowMs)
+            {
+                hasAdvance = true;
+                advanceNext = advanced;
+                advanceToMs = advanceAtMs.DueAtMs;
+            }
+
             for (var index = 0; index < count; index++)
             {
                 expanded++;
@@ -83,14 +111,16 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
                 if (!kernel.Apply(state, action, out var next, out var effectiveAtMs))
                     continue;
 
-                // 推进到那个动作的生效时刻之后：与 oracle 用同一条奖励口径
-                // （`RewardOfTransition` 的区间是 [from, to)）。
-                var fromMs = state.NowMs;
-                var toMs = effectiveAtMs > fromMs ? effectiveAtMs : next.NowMs;
-                if (toMs <= fromMs)
-                    continue;
-
-                var reward = kernel.RewardOfTransition(state, action, next, fromMs, toMs);
+                // **与 oracle 逐字相同的计价调用。**
+                //
+                // `PlanOracle` 那一行是
+                // `RewardOfTransition(state, action, nextState, state.NowMs, effectiveAtMs)`。
+                // 我最初自己构造了 `toMs = max(effectiveAtMs, next.NowMs)`，于是同一个动作
+                // 在两侧拿到不同的收益——参照点于是"比自证最优还好"（gap 为负），
+                // 而那个负数在读数上看起来像"我们的搜索超越了理论最优"。
+                // 参照求解器的全部价值在于**口径必须与 oracle 一致**；口径一旦不同，
+                // gap 量到的就不是求解能力。
+                var reward = kernel.RewardOfTransition(state, action, next, state.NowMs, effectiveAtMs);
                 if (float.IsNaN(reward))
                     continue;
 
@@ -103,9 +133,13 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
                 //
                 // 先判"还没有候选"再判胜出：`bestIndex < 0` 时**不能**读
                 // `candidates[bestIndex]`（越界），所以两种情形必须分开写。
-                if (bestIndex < 0)
+                if (bestIndex <= 0)
                 {
-                    Accept();
+                    // −1 = 还没有候选，−2 = 当前最优是推进边（收益 0）。
+                    // 两种都必须让位给一个正收益的动作；收益为 0 的动作留给平手规则。
+                    if (reward > bestScore)
+                        Accept();
+
                     continue;
                 }
 
@@ -119,13 +153,24 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
                     bestScore = reward;
                     bestIndex = index;
                     bestNext = next;
-                    bestFromMs = fromMs;
-                    bestToMs = toMs;
+                    bestFromMs = state.NowMs;
+                    bestToMs = effectiveAtMs;
                 }
             }
 
-            if (bestIndex < 0)
-                break;
+            if (bestIndex == -1)
+            {
+                // 没有任何正收益动作 ⇒ 用推进边兜底（如果它存在）。
+                if (!hasAdvance)
+                    break;
+
+                steps.Add(PlanStep.Advance(advanceToMs));
+                state = advanceNext;
+                maxDepth = steps.Count;
+                continue;
+            }
+
+
 
             steps.Add(PlanStep.FromAction(candidates[bestIndex]));
             cumulative += bestScore;
