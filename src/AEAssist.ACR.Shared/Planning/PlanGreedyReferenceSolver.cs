@@ -223,6 +223,22 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
         //
         // 正确处置：读不出分数 ⇒ 三态纪律里的"我没算完"那一档（`BudgetExhausted`），
         // **不是** `Feasible`。这与"未知不许当成 0"是同一条。
+        // **读不出分数 ⇒ 不报 `Feasible`。**
+        //
+        // 真实诗人域上这条**总是**触发：瞬发动作 `Apply` 之后 `NowMs` 不变
+        // （只抬 `AnimationLockRemainingMs`），于是 `IsTerminal` 在打到视界之前
+        // 永远为假，而 `HorizonScore`/`EstimateTerminalValue` 在非末端返回 `NaN`。
+        // 实测：真实域 h=600，oracle `Feasible score=400`，贪心 `BudgetExhausted`。
+        //
+        // 这是**参照求解器的真实局限**，不是可以糊过去的东西：
+        // 贪心要在诗人域上给出分数，必须先有"按动画锁/复唱推进到末端"的步进，
+        // 而那是 oracle 的 `AdvanceToNextEvent` 做的事——参照点若也用它，
+        // 它就不再是"弱一档的求解器"而是"另一个 oracle"。
+        //
+        // 所以今天：**玩具域上对账可跑通，真实域上参照侧给不出分数（gap = NaN）**。
+        // `PlanReconciler.SupportsQualityClaim` 会因此拒绝下结论——那是正确行为，
+        // 不是缺陷。要让真实域对账跑通，需要先裁决"参照点该不该用推进边"
+        // （那决定 gap 量的到底是什么）。
         if (!reward2.HasScore)
             return Budget(steps, cumulative, expanded, maxDepth, limits, start, horizonMs);
 
