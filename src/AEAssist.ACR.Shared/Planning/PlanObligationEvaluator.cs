@@ -94,7 +94,21 @@ public static class PlanObligationEvaluator
             // `effectiveUntilMs` 未知（效果没有已知到期时刻）按"覆盖到无穷"处理——
             // 那是"永久 buff"的真实语义，不是猜测。
             var coveredFromStart = effectiveSinceMs <= slot.StartMs;
-            var coveredToEnd = !PlannerClock.IsKnown(effectiveUntilMs) || effectiveUntilMs >= slot.EndMs;
+            // **到期未知 = 判不了，不是"覆盖到无穷"。**
+            //
+            // 这里踩过一次：第一版把 `PlannerClock.UnknownMs` 读作"永久 buff，覆盖到无穷",
+            // 于是只要调用方给不出到期时刻，义务就自动满足。那是本仓反复禁止的"把未知当乐观默认值"——
+            // 而它在同一个状态模型里根本没有指称对象：
+            //   * `PlanStatusSlot.IsActiveAt` 对同一个哨兵读作"**不**认为有效"；
+            //   * `PlanStatusSlot.RefreshUntil(UnknownMs)` 直接抛（"到期必须是已知时刻"）。
+            // 也就是说状态里根本没有"永久 buff"这种表示法，那句"真实语义"是我编的。
+            //
+            // 正确方向与 `PlanConstraint.AppliesAt` 一致：未知时按**保守**处理（判不了 ⇒ 不算满足）。
+            // 真要表达"永久"，调用方应当给一个远在视界之外的**已知**时刻，而不是借哨兵。
+            if (!PlannerClock.IsKnown(effectiveUntilMs))
+                continue;
+
+            var coveredToEnd = effectiveUntilMs >= slot.EndMs;
             if (!coveredFromStart || !coveredToEnd)
                 continue;
 

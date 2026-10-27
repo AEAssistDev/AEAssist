@@ -333,17 +333,22 @@ public struct PlannerState
     /// 把窗口已经过去、仍未满足的义务标成 <see cref="PlanObligationState.Missed"/>，返回标了几条。
     ///
     /// <para>
+    /// **判据是状态自己的时钟（<see cref="NowMs"/>），不是调用方传的时刻。** 用调用方的时刻会让
+    /// "未来窗口"被标成错过：`NowMs = 5 000` 时传 `50 000`，一条 `[10 000, 20 000)` 的义务
+    /// 就会被判错过，而它其实还没开始——于是"还来得及"与"已经废了"同时为真。
+    /// 状态自己的时钟只有一个，错过与否必须由它决定。
+    /// </para>
+    /// <para>
     /// **不删除**：错过是**不可行证据**，删掉它就等于把"Why 不可行"这件事一起删了。
-    /// 清理由 <see cref="PlannerState"/> 之外的调用方按"证据已用尽"决定。
     /// </para>
     /// </summary>
-    public int MarkMissedObligations(long atMs)
+    public int MarkMissedObligations()
     {
         var marked = 0;
         for (var index = 0; index < ObligationCount; index++)
         {
             var slot = Obligations[index];
-            if (slot.IsSatisfied || slot.State == PlanObligationState.Missed || !slot.IsMissedAt(atMs))
+            if (slot.IsSatisfied || slot.State == PlanObligationState.Missed || !slot.IsMissedAt(NowMs))
                 continue;
             slot.State = PlanObligationState.Missed;
             Obligations[index] = slot;

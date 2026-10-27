@@ -170,6 +170,23 @@ internal sealed class ToyKernel : IPlanningKernel
         state.InFlightCount = 0;
         state.TimelineEventCount = 0;
         state.Versions = PlanStateVersions.Initial;
+
+        // **登记义务本身。** 起点必须把这条义务写进表，否则 `IndexOfObligation` 恒返回 -1，
+        // `Apply` 里那个 `if (obligation >= 0) Satisfy` 永远不成立，而 `ObligationMissed`
+        // 把"表里没有"读成"错过"——带合法义务动作的夹具会**永远不可行**。
+        //
+        // 这一行是 P2-WP2 评审 D1 的修复：改写位图→表时漏了登记，301 条测试全绿没发现，
+        // 因为三处用到义务的夹具**全部**同时设了 `NeverLegal = true`，
+        // 旧位图唯一真正起作用的那个分支覆盖率为零。
+        if (_obligationActionId != 0)
+        {
+            state.TryAddObligation(
+                PlanConstraintKind.ActionObligation,
+                _obligationActionId,
+                _obligationStartMs,
+                _obligationDeadlineMs,
+                PlanFactStamp.Applied);
+        }
         return state;
     }
 

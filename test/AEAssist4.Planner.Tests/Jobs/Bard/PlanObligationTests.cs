@@ -100,11 +100,21 @@ public sealed class PlanObligationTests
             ref earlyEnd, EffectId, effectiveSinceMs: 0, effectiveUntilMs: 25_000, PlanFactStamp.Applied));
         Assert.False(earlyEnd.Obligations[0].IsSatisfied);
 
-        // 永久 buff：到期未知 = 覆盖到无穷。
-        var forever = StateWithEffectObligation(EffectId, startMs: 10_000, endMs: 30_000);
+        // **到期未知 = 判不了，不是"覆盖到无穷"。**
+        //
+        // 同一个状态模型里 `PlanStatusSlot.IsActiveAt` 把未知到期读作"不认为有效"，
+        // `RefreshUntil(UnknownMs)` 直接抛 —— 也就是说"永久 buff"根本没有表示法。
+        // 把哨兵读成"覆盖到无穷"就是"把未知当乐观默认值"，而它会让义务自动满足。
+        var unknown = StateWithEffectObligation(EffectId, startMs: 10_000, endMs: 30_000);
+        Assert.False(PlanObligationEvaluator.AdvanceEffectObligation(
+            ref unknown, EffectId, effectiveSinceMs: 0, effectiveUntilMs: PlannerClock.UnknownMs, PlanFactStamp.Applied));
+        Assert.False(unknown.Obligations[0].IsSatisfied);
+
+        // 要表达"永久"，调用方给一个远在视界之外的**已知**时刻，而不是借哨兵。
+        var farFuture = StateWithEffectObligation(EffectId, startMs: 10_000, endMs: 30_000);
         Assert.True(PlanObligationEvaluator.AdvanceEffectObligation(
-            ref forever, EffectId, effectiveSinceMs: 0, effectiveUntilMs: PlannerClock.UnknownMs, PlanFactStamp.Applied));
-        Assert.True(forever.Obligations[0].IsSatisfied);
+            ref farFuture, EffectId, effectiveSinceMs: 0, effectiveUntilMs: 10_000_000, PlanFactStamp.Applied));
+        Assert.True(farFuture.Obligations[0].IsSatisfied);
     }
 
     /// <summary>
@@ -156,7 +166,8 @@ public sealed class PlanObligationTests
         Assert.Equal(PlanObligationState.Pending, never.Obligations[0].State);
 
         // ⑤ 条件永远不成立时，窗口过去之后是 Missed 而不是 Triggered。
-        Assert.True(never.MarkMissedObligations(20_000) > 0);
+        never.AdvanceTo(20_000);
+        Assert.True(never.MarkMissedObligations() > 0);
         Assert.Equal(PlanObligationState.Missed, never.Obligations[0].State);
     }
 
@@ -275,7 +286,7 @@ public sealed class PlanObligationTests
     {
         var state = StateWithActionObligation(startMs: 0, endMs: 5_000);
         state.AdvanceTo(6_000);
-        Assert.True(state.MarkMissedObligations(6_000) > 0);
+        Assert.True(state.MarkMissedObligations() > 0);
         Assert.Equal(1, state.MissedObligationCount);
         // Missed 之后仍然算"未满足"。
         Assert.False(state.Obligations[0].IsSatisfied);
@@ -366,4 +377,157 @@ public sealed class PlanObligationTests
             PlanConstraintKind.TriggerRequirement, subject, startMs, endMs, PlanFactStamp.Applied));
         return state;
     }
-}
+    /// <summary>
+    /// **oracle 夹具的义务必须真的可满足**（P2-WP2 评审 D1 的回归网）。
+    ///
+    /// <para>
+    /// 改写位图→表时漏了在 <c>ToyKernel.CreateStart</c> 里登记义务，于是
+    /// <c>IndexOfObligation</c> 恒返回 -1、<c>ObligationMissed</c> 把"表里没有"读成"错过"，
+    /// **带合法义务动作的夹具永远不可行**。而 301 条测试全绿——因为三处用到义务的夹具
+    /// 全部同时设了 <c>NeverLegal = true</c>，旧位图唯一真正起作用的那个分支覆盖率为零。
+    /// </para>
+    /// <para>
+    /// 这条测试的构造刻意**不给** <c>NeverLegal</c>：起点必须已登记义务，且 oracle 必须给出可行解。
+    /// 它同时钉住"义务表在状态里有写入者"这件事——哪怕那个写入者是夹具而不是生产代码。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void OracleFixtureRegistersItsObligationAndStaysFeasible()
+    {
+        var kernel = new AEAssist4.Planner.Tests.Oracle.ToyKernel(
+            [new AEAssist4.Planner.Tests.Oracle.ToyActionSpec { ActionId = 20, Potency = 100f }],
+            horizonMs: 6_000,
+            obligationActionId: 20,
+            obligationDeadlineMs: 5_000);
+
+        var start = kernel.CreateStart();
+        Assert.Equal(1, start.ObligationCount);
+        Assert.Equal(PlanConstraintKind.ActionObligation, start.Obligations[0].Kind);
+        Assert.Equal(20, start.Obligations[0].Subject);
+        Assert.Equal(5_000, start.Obligations[0].EndMs);
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var oracle = PlanOracle.Solve(kernel, start, 6_000, PlanOracleLimits.Small, buffer);
+        Assert.Equal(PlanResultStatus.Feasible, oracle.Status);
+    }
+    /// <summary>
+    /// **错过的义务不能被复活。**
+    ///
+    /// <para>
+    /// 错过是**已经发生的**事实：窗口过去而义务没完成，方案就已经不可行了。
+    /// 允许它变回 <see cref="PlanObligationState.Satisfied"/> 会让
+    /// <see cref="PlannerState.MissedObligationCount"/> 从 1 变 0、
+    /// <see cref="PlanObligationEvaluator.CollectMissedEvidence"/> 返回 0 条——
+    /// **不可行证据静默消失**，而这是"绝不静默放宽"最严重的一种违反。
+    /// </para>
+    /// <para>
+    /// 旧实现的守卫只挡了"重复 Satisfy"，漏的恰好是唯一有后果的那一档
+    /// （Pending→Satisfied 本来就该发生、Satisfied→Satisfied 幂等，只有 Missed→Satisfied 是撤销证据）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AMissedObligationCannotBeResurrected()
+    {
+        var state = StateWithActionObligation(startMs: 0, endMs: 5_000);
+        state.AdvanceTo(6_000);
+        Assert.True(state.MarkMissedObligations() > 0);
+        Assert.Equal(1, state.MissedObligationCount);
+        Assert.Equal(PlanObligationState.Missed, state.Obligations[0].State);
+
+        // 再 Satisfy 一次：必须 no-op。
+        Assert.False(state.Obligations[0].Satisfy(PlanFactStamp.Applied));
+        Assert.Equal(PlanObligationState.Missed, state.Obligations[0].State);
+        Assert.Equal(1, state.MissedObligationCount);
+
+        // 证据也还在。
+        var evidence = new PlanInfeasibilityEvidence[4];
+        Assert.Equal(1, PlanObligationEvaluator.CollectMissedEvidence(state, evidence.AsSpan(), out _));
+    }
+
+    /// <summary>
+    /// **`MarkMissedObligations` 认的是 `state.NowMs`，不是调用方传的时刻。**
+    ///
+    /// <para>
+    /// 用调用方的时刻会让"未来窗口"被标成错过：`NowMs = 5 000` 时传 `50 000`，
+    /// 一条 `[10 000, 20 000)` 的义务就会被判错过，而它其实还没开始。
+    /// 那会让"这条义务还来得及"与"它已经废了"同时为真。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void MarkMissedUsesTheStateClockNotTheCallersArgument()
+    {
+        var state = StateWithActionObligation(startMs: 10_000, endMs: 20_000);
+        Assert.Equal(0, state.NowMs);
+
+        // 状态时钟是 0，窗口还没开始：不推进时钟就不该标错过。
+        Assert.Equal(0, state.MarkMissedObligations());
+        Assert.Equal(PlanObligationState.Pending, state.Obligations[0].State);
+        Assert.Equal(0, state.MissedObligationCount);
+    }
+    /// <summary>
+    /// **义务在生产路径上真的会推进**：`BardPlanningKernel.Apply` 完成一条动作义务。
+    ///
+    /// <para>
+    /// 前九条测试都直接调求值器，而求值器在 `src/` 里可以没有任何调用点——
+    /// 那正是 WP1 的 G14 与 WP2 的 G6 共同的形状（"类型存在，生产路径没有消费者"）。
+    /// 这条从**内核对外的唯一入口**验：给一个带义务的起点，打一发，义务必须变成已满足。
+    /// </para>
+    /// <para>
+    /// 判据用 `BardAction.Id` 的机制侧动作 id（97 = heavy-shot），与 <c>PlanAction.Of</c> 同口径。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheKernelAdvancesAnActionObligationOnTheProductionPath()
+    {
+        var kernel = new BardPlanningKernel(30_000);
+        var state = kernel.CreateStart();
+        Assert.True(state.TryAddObligation(
+            PlanConstraintKind.ActionObligation, HeavyShot, 0, 10_000, PlanFactStamp.Applied));
+        Assert.False(state.Obligations[0].IsSatisfied);
+
+        var action = PlanAction.Of(HeavyShot, PlanActionKind.Gcd, PlanTarget.Self);
+        Assert.True(kernel.IsLegal(state, action, out var why), why);
+        Assert.True(kernel.Apply(state, action, out var next, out var effectiveAtMs));
+
+        // 义务在**生效时刻**落在窗口内 ⇒ 已满足。
+        Assert.True(effectiveAtMs < 10_000);
+        Assert.True(next.Obligations[0].IsSatisfied, "the kernel must advance the obligation it was given");
+        Assert.NotEqual(next.ComputeCheapKey(), state.ComputeCheapKey());
+    }
+
+    /// <summary>
+    /// **义务窗口之外的动作不算完成**，且**错过的窗口会被标成 Missed**。
+    ///
+    /// <para>
+    /// 与上一条配对：那条证明"会推进"，这条证明"推进受窗口约束"。
+    /// 只证明"会推进"是不够的——一个不看窗口的实现也能通过上一条。
+    /// </para>
+    /// <para>
+    /// 诗人**40 个动作全是瞬发**（`CastMs == 0`），所以"提交在窗内、生效在窗外"在诗人这里
+    /// 构造不出来（生效时刻恒等于提交时刻）。因此这条改用"窗口在动作之前就过去了"这个方向：
+    /// 它同样能抓住"不看窗口"的实现，而这种实现在这里会把一条早已过期的义务判成完成。
+    /// 真正的"提交/生效分离"由 `ActionObligationCompletesOnlyWhenTheActionBecomesEffective`
+    /// 直接对求值器验（那里可以随便给生效时刻）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheKernelDoesNotSatisfyAnObligationWhoseWindowHasPassed()
+    {
+        var kernel = new BardPlanningKernel(30_000);
+        var state = kernel.CreateStart();
+
+        // 一条窗口在 [0, 500) 的义务，而动作要到 1 000 之后才打。
+        Assert.True(state.TryAddObligation(
+            PlanConstraintKind.ActionObligation, HeavyShot, 0, 500, PlanFactStamp.Applied));
+        state.AdvanceTo(1_000);
+
+        var action = PlanAction.Of(HeavyShot, PlanActionKind.Gcd, PlanTarget.Self);
+        Assert.True(kernel.Apply(state, action, out var next, out var effectiveAtMs));
+        Assert.True(effectiveAtMs >= 500, $"the fixture needs an effective instant past the window, got {effectiveAtMs}");
+
+        Assert.False(next.Obligations[0].IsSatisfied, "an action outside the window must not satisfy the obligation");
+
+        // 而且它应该已经被标成 **Missed**（不可行证据），不是留着一个"还没做"。
+        Assert.Equal(PlanObligationState.Missed, next.Obligations[0].State);
+        Assert.Equal(1, next.MissedObligationCount);
+    }}

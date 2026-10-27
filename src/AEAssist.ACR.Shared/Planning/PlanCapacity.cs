@@ -32,8 +32,8 @@ public static class PlanCapacity
     /// <para>
     /// 每格 <see cref="PlanRecastSlot"/> 实测 32 字节，24 格 = 768 字节，
     /// 比 12 格多花 384 字节。P1 修复轮又加了动作提交计数表（16 格 × 8 字节 = 128）
-    /// 与一个量谱字段（+24），`PlannerState` 现为 **7024 字节**（85.7%），
-    /// 仍在 <see cref="StateByteBudget"/> 的 95% 线（7782）以下——余量 758 字节。
+    /// 与一个量谱字段（+24）及义务表（+256），`PlannerState` 现为 **7280 字节**（88.9%），
+    /// 仍在 <see cref="StateByteBudget"/> 的 95% 线（7782）以下，**余量 502**。
     /// </para>
     /// </summary>
     public const int RecastGroups = 24;
@@ -79,8 +79,8 @@ public static class PlanCapacity
     ///
     /// <para>
     /// 8 = "一个窗口里同时欠着几件事"的合理上界（防击退 + 减伤覆盖 + 一次指定动作 + 一次触发）。
-    /// 每格 <see cref="PlanObligationSlot"/> 实测 28 字节（含 8 字节对齐填充），8 格 = 224 字节；
-    /// <see cref="PlannerState"/> 现 7024 字节，95% 线 7782，余量 758 —— 装得下。
+    /// 每格 <see cref="PlanObligationSlot"/> 实测 **32** 字节，8 格 = 256 字节；
+    /// <see cref="PlannerState"/> 现 **7280** 字节（88.9%），95% 线 7782，**余量 502** —— 装得下，但只剩约 15 格的空间。
     /// </para>
     /// <para>
     /// 超容量时 <see cref="PlannerState.TryAddObligation"/> **返回 false**（不抛）：

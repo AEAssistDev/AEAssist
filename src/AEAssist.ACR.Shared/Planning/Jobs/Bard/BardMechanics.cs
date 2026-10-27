@@ -564,6 +564,44 @@ public static class BardMechanics
     /// <summary>状态声明的 <c>Side</c> 取值：挂到目标（敌人）身上。</summary>
     public const string StatusSideTarget = "target";
 
+    /// <summary>
+    /// 一次动作生效之后推进义务：动作义务按生效时刻判、效果义务按覆盖判、触发要求按窗口判。
+    ///
+    /// <para>
+    /// <b>为什么集中成一个入口</b>：三种义务的判据不同，但"一次动作生效了"这件事对三者
+    /// 都是同一个时刻、同一份状态。让内核在 <c>Apply</c> 里分别调三个求值器，
+    /// 等于让"什么时候推进义务"变成三处要记得写的地方——漏一处就有一类义务永远不动。
+    /// </para>
+    /// <para>
+    /// 效果义务这里只按"这一发挂上的状态还在"做判据：真正的"整段窗口覆盖"需要调用方
+    /// 逐段喂进来（<see cref="PlanObligationEvaluator.AdvanceEffectObligation"/> 的签名要求两个绝对时刻），
+    /// 内核拿不到那份数据。所以这里**不猜**——只推进动作义务与触发要求，
+    /// 效果义务留给能给出覆盖区间的调用方。
+    /// </para>
+    /// </summary>
+    public static void AdvanceObligations(
+        ref PlannerState state,
+        int actionId,
+        long effectiveAtMs,
+        long nowMs)
+    {
+        if (state.ObligationCount == 0)
+            return;
+
+        // ① 动作义务：判生效时刻。
+        PlanObligationEvaluator.AdvanceActionObligation(
+            ref state, actionId, effectiveAtMs, PlanFactStamp.Applied);
+
+        // ② 触发要求：条件由状态本身回答不了（那是职业/场景知识），所以内核只推进
+        //    "条件恒成立"的那一类——`PlanTriggerCondition.Always` 在这里的语义是
+        //    "这条义务的条件由外部宣布已成立"，而不是"内核认为它成立"。
+        //    条件式的触发留给持有谓词的调用方。
+        PlanObligationEvaluator.AdvanceTriggerRequirement(
+            ref state, actionId, nowMs, PlanFactStamp.Applied, PlanTriggerCondition.Never);
+
+        // ③ 把已经错过窗口的义务标出来——它是不可行证据的来源。
+        state.MarkMissedObligations();
+    }
     // ── 时间推进：量谱侧的到期、判定与复唱恢复 ────────────────────────────
     //
     // 这一节是 B2 的修复落点。旧实现里 `SongRemainingMs` 只被写、从不被减，于是歌**永不结束**：

@@ -381,6 +381,14 @@ public sealed class BardPlanningKernel : IPlanningKernel
         foreach (var consumed in spec.ConsumedStatuses)
             BardMechanics.ConsumeSelfStatus(ref next, consumed);
 
+        // **义务推进**：这一发的生效效果可能完成一条动作义务 / 效果义务 / 触发要求。
+        //
+        // 放在状态定稿之前：义务进度是状态的一部分（`ValueEquals` 逐格比），
+        // 晚一步写就等于把"这一发做了义务"这件事丢掉。
+        //
+        // 判的是 `effective`（生效时刻），不是 `state.NowMs`——契约与 WP2 的判据都是生效时刻。
+        BardMechanics.AdvanceObligations(ref next, spec.ActionId, effective, effective);
+
         nextState = next;
         return true;
     }

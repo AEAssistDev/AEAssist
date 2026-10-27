@@ -87,13 +87,30 @@ public struct PlanObligationSlot
         Stamp = stamp;
     }
 
-    /// <summary>标记满足。**只能从 Pending / Triggered 过来**，重复标记是 no-op（幂等）。</summary>
-    public void Satisfy(PlanFactStamp stamp)
+    /// <summary>
+    /// 标记满足。**只能从 <see cref="PlanObligationState.Pending"/> / <see cref="PlanObligationState.Triggered"/>
+    /// 过来**，重复标记是 no-op（幂等）。
+    ///
+    /// <para>
+    /// <b><see cref="PlanObligationState.Missed"/> 不能被复活。</b> 错过是**已经发生的**事实：
+    /// 窗口过去而义务没完成，方案就已经不可行了。允许它变回 Satisfied 会让
+    /// <see cref="PlannerState.MissedObligationCount"/> 从 1 变 0、
+    /// <see cref="PlanObligationEvaluator.CollectMissedEvidence"/> 返回 0 条——
+    /// **不可行证据静默消失**，而这是"绝不静默放宽"最严重的一种违反。
+    /// </para>
+    /// <para>
+    /// 这条守卫旧实现只挡了"重复 Satisfy"，漏了 Missed 这一档；而漏掉的那一档正是唯一有后果的一档
+    /// （Pending→Satisfied 本来就该发生，Satisfied→Satisfied 是幂等，只有 Missed→Satisfied 是撤销证据）。
+    /// </para>
+    /// </summary>
+    /// <returns>这次调用有没有真的改变状态。</returns>
+    public bool Satisfy(PlanFactStamp stamp)
     {
-        if (State == PlanObligationState.Satisfied)
-            return;
+        if (State is PlanObligationState.Satisfied or PlanObligationState.Missed)
+            return false;
         State = PlanObligationState.Satisfied;
         Stamp = stamp;
+        return true;
     }
 
     /// <summary>标记触发（只对 <see cref="PlanConstraintKind.TriggerRequirement"/> 有意义）。</summary>
