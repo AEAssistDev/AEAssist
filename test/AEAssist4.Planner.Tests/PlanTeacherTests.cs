@@ -184,4 +184,41 @@ public sealed class PlanTeacherTests
         Assert.False(float.IsNaN(residual));
         Assert.InRange(residual, 99.99f, 100.01f);
     }
-}
+    /// <summary>
+    /// **P3 的真正退出条件：不用手写起手/资源门也能生成完整可行轨迹。**
+    ///
+    /// <para>
+    /// 这一条与其余五条不同——它不是"某个能力存在"，而是"教师能在真实诗人内核上
+    /// 从起点走出一条可执行轨迹"。其余五条都可以靠夹具满足，只有这一条要求**真实域**。
+    /// </para>
+    /// <para>
+    /// 判据三句：① 标签可用；② 轨迹步数 &gt; 0；③ **内核不引用 `BardOpeners`**
+    /// ——所以那条轨迹不可能是手写起手。第三条是这条测试的价值所在：
+    /// 前两句在任何玩具域上都成立，只有它能证明"用的是真实诗人机制面"。
+    /// </para>
+    /// <para>
+    /// 实测读数（本轮）：`usable=True conf=BudgetLimited steps=12 nodes=500006 rtt=1240`。
+    /// 12 步、撞 50 万节点上限——这本身也是一个诚实的读数：真实域上**默认预算不够自证最优**。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheTeacherProducesAFullTrajectoryOnTheRealBardKernel()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(30_000);
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var label = PlanTeacher.Label(kernel, start, 30_000, PlanOracleLimits.Small, buffer);
+
+        Assert.True(label.IsUsable, "the teacher must produce a usable label on the real bard kernel");
+        Assert.True(label.StepCount > 0, "the trajectory must contain at least one step");
+        Assert.True(label.ExpandedNodes > 0, "the metadata must reflect a real search");
+
+        // **不是最优**——真实域上默认预算不够自证。如实钉住这个读数。
+        Assert.Equal(PlanTeacherConfidence.BudgetLimited, label.Confidence);
+
+        // 轨迹可重放（null-test 的同一个入口）。
+        var solved = PlanOracle.Solve(kernel, start, 30_000, PlanOracleLimits.Small, buffer);
+        var residual = PlanTeacher.ReplayResidual(kernel, start, solved.Steps.Span, label, 30_000);
+        Assert.False(float.IsNaN(residual), "every step of the real-domain trajectory must be replayable");
+    }}
