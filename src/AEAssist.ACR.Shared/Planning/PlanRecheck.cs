@@ -90,8 +90,19 @@ public static class PlanRecheck
                     };
                 }
 
-                // 重新导出的事件时刻必须覆盖方案里记的那一个；否则这条推进步已经不能用了。
-                if (atMs.DueAtMs > wantedAtMs)
+                // **重新导出的事件时刻必须与方案记的那个一致，`!=` 而不是 `>`。**
+                //
+                // 一开始写的是 `>`（只拒"更晚"），评审指出那是错的：它恰好放过了
+                // **唯一要紧的方向**。世界往前走了之后，重新导出的事件时刻会**早于**
+                // 方案记的那个（例如方案记 `Advance(30000)`，而此刻下一个事件是 2500）。
+                // 放过的后果不是"少一次检查"，而是**后续每一步都在错误的状态里被复检**——
+                // 实测：`reusable=True`，而后面 10 步全部是在 2500 那一刻验证的，
+                // 与方案设计的 30000 相差 27 500 ms，且 `PlanRecheckResult` 里没有任何字段
+                // 能说明这件事。
+                //
+                // 推进步本身就是一个语义步（它没有动作身份，它就是机制边界）。
+                // 边界挪了，方案就变了，必须报不可复用。
+                if (atMs.DueAtMs != wantedAtMs)
                 {
                     return new PlanRecheckResult
                     {
@@ -204,6 +215,6 @@ public enum PlanRecheckReason : byte
     /// <summary>推进步依赖的那个事件已经不存在了。</summary>
     AdvanceNoLongerExists = 6,
 
-    /// <summary>推进步要等的那个时刻已经移到了方案记的位置之后。</summary>
+    /// <summary>推进步要等的那个时刻与方案记的不一致（**两个方向都算**）。</summary>
     AdvanceInstantMoved = 7
 }

@@ -79,18 +79,27 @@ public static class PlanInfeasibilityReasoning
             return true;
         }
 
-        // ④ 一个可攻击的敌人都没有：所有对敌动作都不可用。
-        //    只有当**敌人表里确实有槽位、但一个都不可攻击**时才报——空表是"没铺场景"，
-        //    那是调用方的事，不是不可行证据。
-        if (state.EnemyCount > 0 && !AnyActionableEnemy(state))
-        {
-            evidence = PlanInfeasibilityEvidence.Single(
-                PlanInfeasibilityKind.TargetUnavailable,
-                state.NowMs,
-                PlanEvidenceParty.FromSubject(state.EnemyCount, "enemies"),
-                "no enemy in the table is actionable (untargetable, invulnerable, or unreliably observed)");
-            return true;
-        }
+        // ④ **不再从"敌人不可攻击"推不可行。**
+        //
+        // 这里原本有一条 `EnemyCount > 0 && !AnyActionableEnemy ⇒ TargetUnavailable`。
+        // 它被评审判为 blocker，理由是可构造的：**判据与结论之间没有蕴含关系**。
+        //
+        // "此刻所有敌人都不 `IsActionable`" 只是一个**片刻**的性质——FFXIV 里转阶段、读条、
+        // 瞬移、无敌帧都会让它是真，而这些都是常态。而 `IsActionable` 还要求
+        // `Stamp.IsReliable`，于是一次掉帧（观测退化成 `Estimated`）也会让它为真。
+        //
+        // 更要命的是它与"没有方案"无关：候选域里 28 个动作**不需要敌对目标**
+        // （歌曲、自身 buff、团队减伤）。实测：敌人表为空时 oracle 给出 10 步可行方案
+        // （score 1180），而在"敌人存在但此刻不可攻击"的同一个内核上，
+        // **那份方案逐步重放全部合法且全部可应用**——同一个域、同一个搜索能力，结论却相反。
+        //
+        // 契约把 `Infeasible` 的后果写得很清楚：执行已声明的仲裁政策。为一个本来能跑通的方案
+        // 触发仲裁，比"说不出话"糟得多。所以这一格**整段删除**，不做"降级成别的种类"——
+        // 降级仍然是在没有蕴含关系的前提下报一个结论。
+        //
+        // 真正能证明"没有目标"的判据是**域空**（候选一个都没有），而那属于搜索的事：
+        // 域空时 oracle 会走到它自己的穷举/预算出口，那里有正确的语义。
+
 
         evidence = default;
         return false;

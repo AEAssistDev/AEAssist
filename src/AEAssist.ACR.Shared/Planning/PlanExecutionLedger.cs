@@ -231,49 +231,91 @@ public sealed class PlanExecutionLedger
 
         return confirmedAt;
     }
+
+    /// <summary>
+    /// 把 ledger 里的在途事实写进规划状态。**这是"执行历史 → 规划状态"的唯一转换点。**
+    ///
+    /// <para>
+    /// 三件事必须都对，任何一件错都会让搜索看到的事实与 ledger 不一致：
+    /// </para>
+    /// <list type="number">
+    /// <item><description><b>每个 attempt 只建一条**（不是每条记录一条）。** 提交 / 生效 / 确认 / 拒绝 / 超时
+    /// 是同一个 attempt 的多条记录；按记录逐条建项会把 `InFlightCount` 数虚高，
+    /// 而 `<see cref="PlanExecutionLedger.CanResubmit"/>` 用的是"最新 attempt"口径——
+    /// 两个消费者、两个答案。</description></item>
+    /// <item><description><b>状态取自该 attempt 的**最终**边界</b>，不是第一条记录的边界。
+    /// 只看第一条会让"已被宿主拒绝"和"超时未确认"在状态里都显示成 `Submitted`——
+    /// 于是 `PlanInFlightState.Rejected` / `TimedOut` 永远没有生产者，
+    /// 而那两档正是这个状态机存在的理由。</description></item>
+    /// <item><description><b>三个时刻全长可达</b>：提交 / 生效 / 确认分别从对应记录取，
+    /// 硬写未知会让链路断在最后一跳。</description></item>
+    /// </list>
+    /// </summary>
     public void CopyInFlightTo(ref PlannerState state)
     {
         state.InFlightCount = 0;
+
+        // 按 attemptId 分组：每个 attempt 只写一条，状态取它的最终边界。
         for (var index = 0; index < _count && state.InFlightCount < PlanCapacity.InFlight; index++)
         {
             var record = _records[index];
-            if (record.Edge != PlanExecutionEdge.Submitted && record.Edge != PlanExecutionEdge.Effective)
-                continue;
 
-            // **已确认的不再算在途。** `OnConfirmed` 那条记录同样携带动作与提交时刻，
-            // 于是"只看 Edge 是否为 Submitted/Effective"会把同一个 attempt **数两遍**：
-            // 一条来自提交记录、一条来自确认记录。后果是 `InFlightCount` 虚高，
-            // 而"在途"与"已确认"在规划状态里本该是**互斥**的两档。
-            //
-            // 判据用"这条记录是不是该 attempt 的**第一条**"：第一条是提交时刻的权威来源，
-            // 后续的生效/确认记录是同一个 attempt 的其它边界，不该各建一条在途项。
-            // 确认时刻由 `FindConfirmedAt` 单独取，挂在同一条记录上——
-            // 「在途」与「已确认」是同一条记录上的两个字段，不是两条记录。
+            // 每个 attempt 只在它的**第一条**记录上被处理一次。
             if (FindFirstIndex(record.AttemptId) != index)
                 continue;
+
+            // **只有仍然待决的 attempt 才算在途。**
+            //
+            // 判据是"没有任何**结算边界**"（确认 / 拒绝 / 超时）。只看"这条记录的 Edge
+            // 是 Submitted 或 Effective"是不够的：一次被拒绝的 attempt 也有它的提交记录，
+            // 于是它会以 `Submitted` 的身份出现在状态里——而 ledger 那边 `CanResubmit`
+            // 说的是 `AllowedAfterRejection`。**两个消费者、两个答案。**
+            //
+            // 已结算的 attempt **不**在这里建项：既有契约
+            // `ExecutionFeedbackTests.SettledEdgesDoNotBecomeInFlight` 就是这条，
+            // 而"在途"的定义本来就是"还没定论"。
+            if (HasSettledEdge(record.AttemptId))
+                continue;
+
             state.InFlight[state.InFlightCount++] = new PlanInFlightEntry
             {
                 Action = record.Action,
                 AttemptId = record.AttemptId,
                 SubmittedAtMs = record.SubmittedAtMs,
-                // 生效时刻同理可能出现在**后续**记录里（提交那条没有它），
-                // 所以按 attemptId 找第一条带了生效时刻的记录。
-                EffectiveAtMs = PlannerClock.IsKnown(record.EffectiveAtMs)
-                    ? record.EffectiveAtMs
-                    : FindEffectiveAt(record.AttemptId),
-                // **确认时刻要从ledger带过来，不能硬写未知。**
-                //
-                // 硬写未知的后果不是"少一个字段"：三时刻（提交 / 生效 / 确认）在
-                // 宿主 → 包 → 规划状态这条链上就**断在最后一跳**，于是搜索里看到的
-                // "已确认"和ledger里的"已确认"是两个不同的东西——而两者的分叉没有可见症状。
-                //
-                // 确认记录可能出现在**后面**的同 attempt 记录里（提交在一条、确认在另一条），
-                // 所以这里按 attemptId 找回那条确认记录，而不是读当前这条的字段。
+                EffectiveAtMs = FindEffectiveAt(record.AttemptId),
                 ObservedConfirmedAtMs = FindConfirmedAt(record.AttemptId),
-                State = record.Edge == PlanExecutionEdge.Effective
+                // 待决状态下只有两档可能是真的：已生效 / 仅提交。
+                State = PlannerClock.IsKnown(FindEffectiveAt(record.AttemptId))
                     ? PlanInFlightState.Effective
                     : PlanInFlightState.Submitted
             };
         }
+    }
+
+    /// <summary>
+    /// 该 attempt 是否已经有**结算边界**（确认 / 拒绝 / 超时）。
+    ///
+    /// <para>
+    /// 有结算边界就不是在途：`CopyInFlightTo` 只写还没定论的那些。
+    /// 这条判据与 `CanResubmit` 的口径一致——两者都问"这次还有没有下文"，
+    /// 而不一致正是评审抓到的"两个消费者、两个答案"。
+    /// </para>
+    /// </summary>
+    private bool HasSettledEdge(long attemptId)
+    {
+        for (var index = 0; index < _count; index++)
+        {
+            var record = _records[index];
+            if (record.AttemptId != attemptId)
+                continue;
+            if (record.Edge is PlanExecutionEdge.Confirmed
+                or PlanExecutionEdge.Rejected
+                or PlanExecutionEdge.TimedOut)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -274,19 +274,26 @@ public sealed class PlanInfeasibilityTests
         Assert.Equal(PlanInfeasibilityKind.WindowTooShort, endedEvidence.Kind);
         Assert.True(endedEvidence.NamesIdentity);
 
-        // ④ 有敌人但一个都不可攻击 ⇒ TargetUnavailable。
-        var unreachable = default(PlannerState);
-        unreachable.CombatEndMs = 60_000;
-        unreachable.EnemyCount = 1;
-        unreachable.Enemies[0] = new PlanEnemySlot
+        // ④ **敌人此刻不可攻击 ⇒ 不报不可行。**
+        //
+        // 这一格曾经报 `TargetUnavailable`，被评审判为 blocker：判据与结论之间没有蕴含关系。
+        // 转阶段/读条/瞬移/无敌帧都会让"所有敌人都不 IsActionable"为真，
+        // 而它们是 FFXIV 的常态；更要紧的是候选域里有一批动作**不需要敌对目标**
+        // （歌曲、自身 buff、团队减伤），所以"对敌动作不可用"推不出"没有可行方案"。
+        // 实测反证：同一内核上敌人表为空时给出 10 步可行方案，
+        // 而那份方案在"敌人存在但此刻不可攻击"的状态里**逐步重放全部合法**。
+        var untargetable = default(PlannerState);
+        untargetable.CombatEndMs = 60_000;
+        untargetable.EnemyCount = 1;
+        untargetable.Enemies[0] = new PlanEnemySlot
         {
             Identity = PlanTargetId.For(7UL, 1),
             IsTargetable = false,
             Stamp = PlanFactStamp.Observed
         };
-        Assert.True(PlanInfeasibilityReasoning.TryFindSinglePartyReason(unreachable, PlanRiskBudget.Unknown, out var targetEvidence));
-        Assert.Equal(PlanInfeasibilityKind.TargetUnavailable, targetEvidence.Kind);
-        Assert.True(targetEvidence.NamesIdentity);
+        Assert.False(
+            PlanInfeasibilityReasoning.TryFindSinglePartyReason(untargetable, PlanRiskBudget.Unknown, out _),
+            "an untargetable enemy must not be reported as infeasibility — non-enemy actions still exist");
     }
 
     /// <summary>

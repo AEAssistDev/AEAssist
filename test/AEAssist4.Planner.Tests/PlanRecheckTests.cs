@@ -204,10 +204,22 @@ public sealed class PlanRecheckTests
         Assert.Equal(PlanRecheckReason.AdvanceInstantMoved, moved.Reason);
         Assert.Equal(0, moved.StepIndex);
 
-        // 记一个晚于实际事件的时刻 ⇒ 覆盖，可复用。
+        // 记的与重新导出的一致 ⇒ 可复用。
         var covers = new[] { PlanStep.Advance(atMs.DueAtMs) };
         var ok = PlanRecheck.Check(kernel, covers.AsSpan(), start.Versions, start.Versions, null, start, 30_000);
         Assert.True(ok.IsReusable);
+
+        // **记的时刻比重新导出的更晚 ⇒ 也必须拒。**
+        //
+        // 这一格是评审抓到的缺口：判据原本写的是 `>`（只拒"更晚"... 反了——只拒"更早"），
+        // 于是"方案记 `Advance(30000)`、而此刻下一个事件是 2500"会被判**可复用**，
+        // 而后面的每一步都会在 2500 那一刻被复检：与方案设计的 30000 相差 27 500 ms，
+        // 且 `PlanRecheckResult` 里没有任何字段能说明这件事。
+        var tooLate = new[] { PlanStep.Advance(atMs.DueAtMs + 10_000) };
+        var late = PlanRecheck.Check(kernel, tooLate.AsSpan(), start.Versions, start.Versions, null, start, 30_000);
+        Assert.False(late.IsReusable, "a plan that recorded a later instant than the world now has must not be reusable");
+        Assert.Equal(PlanRecheckReason.AdvanceInstantMoved, late.Reason);
+        Assert.Equal(0, late.StepIndex);
     }
 
     // 从内核造一条"一个重射"的方案步；不在测试里手写 PlanStep 的构造细节。

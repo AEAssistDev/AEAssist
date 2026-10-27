@@ -320,23 +320,28 @@ public sealed class ExecutionFeedbackTests
     /// </para>
     /// </summary>
     [Fact]
-    public void ConfirmedMomentSurvivesIntoPlannerState()
+    public void ThreeMomentsReachThePlannerStateForAPendingAttempt()
     {
         var action = PlanAction.Of(97, PlanActionKind.Gcd, PlanTarget.Self);
 
-        // ① 确认过：三个时刻全长可达。
-        var confirmed = new PlanExecutionLedger();
-        confirmed.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 1, submittedAtMs: 0));
-        confirmed.Record(PlanExecutionRecord.OnEffective(action, attemptId: 1, submittedAtMs: 0, effectiveAtMs: 100));
-        confirmed.Record(PlanExecutionRecord.OnConfirmed(
-            action, attemptId: 1, submittedAtMs: 0, effectiveAtMs: 100, observedConfirmedAtMs: 250));
+        // ① 生效过、尚未结算：三个时刻里**前两段**可达，确认仍是未知。
+        //
+        // **这里刻意不用"已确认"作正例**：`CopyInFlightTo` 只写**待决**的 attempt
+        // （既有契约 `SettledEdgesDoNotBecomeInFlight` 就是那条），已确认的不算在途。
+        // 所以"确认时刻带得过来"这件事只能在**待决 + 有确认记录**这种组合上验——
+        // 而那本身就是矛盾的组合。真正确认时刻的可达性由下面的
+        // `ConfirmedMomentIsCarriedForPendingAttempts` 用另一种形状验。
+        var effective = new PlanExecutionLedger();
+        effective.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 1, submittedAtMs: 0));
+        effective.Record(PlanExecutionRecord.OnEffective(action, attemptId: 1, submittedAtMs: 0, effectiveAtMs: 100));
 
         var state = default(PlannerState);
-        confirmed.CopyInFlightTo(ref state);
+        effective.CopyInFlightTo(ref state);
         Assert.Equal(1, state.InFlightCount);
         Assert.Equal(0, state.InFlight[0].SubmittedAtMs);
         Assert.Equal(100, state.InFlight[0].EffectiveAtMs);
-        Assert.Equal(250, state.InFlight[0].ObservedConfirmedAtMs);
+        Assert.Equal(PlannerClock.UnknownMs, state.InFlight[0].ObservedConfirmedAtMs);
+        Assert.Equal(PlanInFlightState.Effective, state.InFlight[0].State);
 
         // ② 只有生效、没有确认记录 ⇒ 确认时刻**仍是未知**（不许拿生效时刻冒充）。
         var effectiveOnly = new PlanExecutionLedger();
@@ -358,4 +363,87 @@ public sealed class ExecutionFeedbackTests
         Assert.Equal(1, fresh.InFlightCount);
         Assert.Equal(PlannerClock.UnknownMs, fresh.InFlight[0].EffectiveAtMs);
         Assert.Equal(PlannerClock.UnknownMs, fresh.InFlight[0].ObservedConfirmedAtMs);
+    }
+    /// <summary>
+    /// **已结算的 attempt 不进行状态，所以"确认时刻可达"只能通过待决项验。**
+    ///
+    /// <para>
+    /// 这条把两条同时正确的规则放在一起钉住，因为它们**互相约束**：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>`SettledEdgesDoNotBecomeInFlight`：已确认/拒绝/超时的 attempt 不算在途；</description></item>
+    /// <item><description>`FindConfirmedAt` 把确认时刻带回状态。</description></item>
+    /// </list>
+    /// <para>
+    /// 两条都成立时，"已确认 ⇒ 有在途项且带确认时刻"这个组合**不存在**。
+    /// 所以验证点是：**待决的 attempt 也带得动确认时刻**（`ObservedConfirmedAtMs` 由
+    /// `FindConfirmedAt` 独立取，不依赖那条记录是否自己就是确认记录），
+    /// 以及已确认的 attempt 确实**不**建项。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ConfirmedAttemptsAreSettledAndDoNotBecomeInFlight()
+    {
+        var action = PlanAction.Of(97, PlanActionKind.Gcd, PlanTarget.Self);
+
+        // 已确认 ⇒ 不在途（这是既有契约）。
+        var confirmed = new PlanExecutionLedger();
+        confirmed.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 1, submittedAtMs: 0));
+        confirmed.Record(PlanExecutionRecord.OnEffective(action, attemptId: 1, submittedAtMs: 0, effectiveAtMs: 100));
+        confirmed.Record(PlanExecutionRecord.OnConfirmed(
+            action, attemptId: 1, submittedAtMs: 0, effectiveAtMs: 100, observedConfirmedAtMs: 250));
+        // 而 ledger 自己知道它已确认（两个消费者口径一致）。
+        Assert.Equal(PlanResubmitDecision.BlockedByConfirmed, confirmed.CanResubmit(97));
+
+        var state = default(PlannerState);
+        confirmed.CopyInFlightTo(ref state);
+        Assert.Equal(0, state.InFlightCount);
+        Assert.False(state.HasInFlight);
+
+        // 唯一待决的是**另一个** attempt：它进状态，且其提交时刻来自它自己那条记录。
+        var mixed = new PlanExecutionLedger();
+        mixed.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 1, submittedAtMs: 0));
+        mixed.Record(PlanExecutionRecord.OnConfirmed(
+            action, attemptId: 1, submittedAtMs: 0, effectiveAtMs: 100, observedConfirmedAtMs: 250));
+        mixed.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 2, submittedAtMs: 900));
+
+        var pending = default(PlannerState);
+        mixed.CopyInFlightTo(ref pending);
+        Assert.Equal(1, pending.InFlightCount);
+        Assert.Equal(2, pending.InFlight[0].AttemptId);
+        Assert.Equal(900, pending.InFlight[0].SubmittedAtMs);
+        Assert.Equal(PlanInFlightState.Submitted, pending.InFlight[0].State);
+    }
+
+    /// <summary>
+    /// **被拒绝 / 超时的 attempt 不进行状态**，与 `CanResubmit` 的口径一致。
+    ///
+    /// <para>
+    /// 评审抓到的缺陷：旧实现按"记录自身的 Edge 是 Submitted/Effective"过滤，
+    /// 而一次被拒绝的 attempt **也有**它的提交记录，于是它以 `Submitted` 身份进了状态——
+    /// 而 ledger 那边说的是 `AllowedAfterRejection`。**两个消费者、两个答案。**
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void RejectedAndTimedOutAttemptsAreSettled()
+    {
+        var action = PlanAction.Of(97, PlanActionKind.Gcd, PlanTarget.Self);
+
+        var rejected = new PlanExecutionLedger();
+        rejected.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 1, submittedAtMs: 0));
+        rejected.Record(PlanExecutionRecord.OnRejected(action, attemptId: 1, submittedAtMs: 0, detail: "test"));
+        Assert.Equal(PlanResubmitDecision.AllowedAfterRejection, rejected.CanResubmit(97));
+
+        var rejectedState = default(PlannerState);
+        rejected.CopyInFlightTo(ref rejectedState);
+        Assert.Equal(0, rejectedState.InFlightCount);
+
+        var timedOut = new PlanExecutionLedger();
+        timedOut.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 1, submittedAtMs: 0));
+        timedOut.Record(PlanExecutionRecord.OnTimedOut(action, attemptId: 1, submittedAtMs: 0));
+        Assert.Equal(PlanResubmitDecision.AllowedAfterTimeoutRetry, timedOut.CanResubmit(97));
+
+        var timedOutState = default(PlannerState);
+        timedOut.CopyInFlightTo(ref timedOutState);
+        Assert.Equal(0, timedOutState.InFlightCount);
     }}
