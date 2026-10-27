@@ -573,4 +573,72 @@ public sealed class PlanObligationTests
         // 第二条（落点所在的那条）被满足；第一条（过期的那条）**没有**被满足。
         Assert.True(next.Obligations[1].IsSatisfied, "the obligation whose window contains the effective instant must be satisfied");
         Assert.False(next.Obligations[0].IsSatisfied, "the expired obligation must NOT be marked satisfied");
+    }
+    /// <summary>
+    /// **一条永不可能满足的硬义务必须让方案不可行**（P2 阶段评审 N1 的回归网）。
+    ///
+    /// <para>
+    /// 评审的复现：起点登记一条主体不存在（999 999）、窗口 `[0, 1000)` 的硬
+    /// `ActionObligation`，`PlanOracle.Solve` 以前返回
+    /// <c>status=Feasible, steps=12, evidence=0</c>——那条义务被推进、被标 `Missed`、
+    /// 被渲染成事件与等待候选，**但没有任何一处把"有义务没完成"读成"不可行"**。
+    /// </para>
+    /// <para>
+    /// 违反契约 <c>planner-acceptance-v1.md:20</c>「义务无解不得静默成功」。
+    /// 这一条与"义务没有生产来源"是**两件事**：即使明天有了来源，
+    /// 今天也必须有一个消费者会因为它而拒绝方案。
+    /// </para>
+    /// <para>
+    /// 判据三句都要：状态是 `Infeasible`、证据种类是 `ObligationUnreachable`、
+    /// 且 `<c>ExpandedNodes == 0</c>`（结论先于搜索，不依赖"碰巧没找到解"）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnUnsatisfiableObligationMakesThePlanInfeasible()
+    {
+        var kernel = new BardPlanningKernel(6_000);
+        var start = kernel.CreateStart();
+
+        // 一条主体在域里根本不存在的义务，窗口在起点前后极短。
+        Assert.True(start.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 999_999, 0, 1_000, PlanFactStamp.Applied));
+
+        // 推进到窗口之后把它标成错过——这是"已经发生的事实"，不是"搜索没找到办法"。
+        start.AdvanceTo(2_000);
+        Assert.True(start.MarkMissedObligations() > 0);
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var result = PlanOracle.Solve(kernel, start, 6_000, PlanOracleLimits.Small, buffer);
+
+        Assert.Equal(PlanResultStatus.Infeasible, result.Status);
+        Assert.NotEmpty(result.Evidence.ToArray());
+        Assert.Equal(PlanInfeasibilityKind.ObligationUnreachable, result.Evidence.Span[0].Kind);
+        // 先于搜索：不依赖"碰巧没找到解"。
+        Assert.Equal(0, result.Statistics.ExpandedNodes);
+        Assert.Null(result.Validate());
+    }
+
+    /// <summary>
+    /// **没有错过义务时结论不受影响**——反例护栏。
+    ///
+    /// <para>
+    /// 上面那条如果实现成"有义务就不可行"，每一个带义务的正常窗口都会被毙掉。
+    /// 这条钉住另一侧：义务还在窗口内、还没完成时，搜索照常给结论。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnOutstandingObligationDoesNotByItselfMakeThePlanInfeasible()
+    {
+        var kernel = new BardPlanningKernel(6_000);
+        var start = kernel.CreateStart();
+
+        // 窗口还没过去、也还没标错过 ⇒ 不该因为"有未完成义务"就直接不可行。
+        Assert.True(start.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 97, 2_000, 5_000, PlanFactStamp.Applied));
+        Assert.Equal(0, start.MissedObligationCount);
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var result = PlanOracle.Solve(kernel, start, 6_000, PlanOracleLimits.SingleAction, buffer);
+
+        Assert.NotEqual(PlanResultStatus.Infeasible, result.Status);
     }}

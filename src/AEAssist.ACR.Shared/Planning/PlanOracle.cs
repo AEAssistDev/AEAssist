@@ -272,6 +272,35 @@ public static class PlanOracle
             //
             // 冲突检测需要"动作 id → 种类"的表来比较类别禁令与动作义务的重叠；
             // 由内核自报（`IPlanningKernel.ActionKinds`），因为包与外层拿不到那张表。
+            // **已错过的义务 ⇒ 不可行，先于搜索。**
+            //
+            // 这一步是 P2 阶段评审的 N1：一条永不可能满足的硬义务，以前会被搜索完全忽略
+            // （实测 `status=Feasible, steps=12, evidence=0`），因为
+            // `CollectMissedEvidence` 在生产路径上**零调用点**。
+            //
+            // 契约（`planner-acceptance-v1.md:20`）要求"义务无解不得静默成功"。
+            // 错过是**已经发生的事实**——窗口过去而义务没完成，方案就已经不合法；
+            // 它不是"搜索还没找到办法"，所以判据与搜索结果无关，必须放在 `Expand` 之前。
+            //
+            // 只读**已经标成 `Missed`** 的那些：`MarkMissedObligations` 会在推进时打标，
+            // 这里不再自己判窗口——两处判据会分叉，而分叉的那一侧没有可见症状。
+            var missedEvidence = new PlanInfeasibilityEvidence[PlanCapacity.Obligations];
+            var missedCount = PlanObligationEvaluator.CollectMissedEvidence(
+                start, missedEvidence.AsSpan(), out var missedTruncated);
+            if (missedCount > 0)
+            {
+                var obligationStatistics = BuildStatistics();
+                return PlanResult.Infeasible(
+                    missedEvidence.AsSpan(0, missedCount).ToArray(),
+                    obligationStatistics,
+                    BuildOracleStatistics(obligationStatistics) with
+                    {
+                        // 证据装不下时"我只报了其中几条"必须可观测。
+                        ConstraintConflictTruncated = missedTruncated
+                    },
+                    emergencyPolicySource: policySource);
+            }
+
             // **单方类证据**：先于搜索、与有没有找到解无关。
             // 三条能确定的事实（已死 / 风险预算最坏也死 / 没有可攻击目标 / 终点已过），
             // 每一条都能单独证明"这条路走不通"，不需要穷举。
