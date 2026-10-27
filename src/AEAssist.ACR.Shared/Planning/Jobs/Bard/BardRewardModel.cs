@@ -1,0 +1,293 @@
+using AEAssist.ACR.Shared;
+
+namespace AEAssist.ACR.Shared.Planning.Jobs.Bard;
+
+/// <summary>
+/// 诗人内核的收益模型：把"一段区间真正结算出多少"与"未来还值多少"从一处算出来。
+///
+/// <para>
+/// 它补的是两个**硬违规**，而且两个都属于"读数看起来完全正常"的那一类：
+/// </para>
+/// <list type="bullet">
+/// <item><description><b>区间收益只算了这一发自己的威力。</b>契约要求
+/// <see cref="IPlanningKernel.RewardOfTransition"/> "同时包含被动累积（DoT/自动攻击）与这个动作自身的效果"。
+/// 只算前者会让"挂着两条 DoT 时补一发"与"什么都没挂时补一发"同价，于是搜索学不到"补 DoT 是投资"。</description></item>
+/// <item><description><b><c>HorizonScore</c> / <c>EstimateTerminalValue</c> 恒返回 0。</b>
+/// 契约与 <see cref="IPlanningKernel"/> 的文档都写着"读不到时返回 <c>NaN</c>，<b>不许</b>用 <c>0</c> 顶替"
+/// ——<c>0</c> 的意思是"确实没有未来了"。用 0 顶替等于对每个末端都断言"战斗到此为止还值 0"，
+/// 而 <c>Score = CumulativeReward + 0 + 0</c> 仍然自洽、差值恒等式仍然成立，
+/// 所以它**没有任何可见症状**：策略会被安静地训练到低估爆发窗的方向
+/// （<c>docs/contracts/planner-v1.md</c> "收益与标签"）。</description></item>
+/// </list>
+/// <para>
+/// <b>本类型只做"算得出就精确算，算不出就 NaN"，不做近似。</b>契约点名禁止"还能打几下 × 单发威力"
+/// 这类闭式替代量：它把窗口倍率整段漏掉，于是标签系统性低估临近窗口的状态，
+/// 而 Bellman 检查偏偏会在那些状态上失败、在起点上因巧合通过。
+/// </para>
+/// </summary>
+public static class BardRewardModel
+{
+    /// <summary>千分比的分母。<see cref="PlanDotSnapshot"/> 里的倍率都是千分比整数。</summary>
+    public const int MilliScale = 1_000;
+
+    /// <summary>
+    /// DoT 跳伤的**全局相位**（毫秒）。世界侧由 <c>SetDotTickPhase</c> 设置，默认 0；
+    /// 规划状态里**没有**相位字段（见 <see cref="PlannerState"/> 的字段清单），
+    /// 所以这里取世界的默认值，并把"非 0 相位"如实登记为未建模项，而不是猜一个。
+    ///
+    /// <para>
+    /// 相位为 0 的含义是：跳伤落在 <c>k × DotTickMs</c> 这些绝对时刻上，与 DoT 何时挂上**无关**——
+    /// 这正是世界的口径（刷新不重置相位，"2.9 秒时补的 DoT 在 3.0 秒就跳第一跳"）。
+    /// 按"从施加起算 3 秒"去数跳数是错的，那会让 45 秒的 DoT 数出 15 跳而不是 14～15 跳。
+    /// </para>
+    /// </summary>
+    public const long TickPhaseMs = 0;
+
+    /// <summary>契约冻结的团队模板。收益模型只认这一份，不另存一份倍率表。</summary>
+    public static PlanPartyProfile PartyProfile => PlanPartyProfile.Baseline;
+
+    // DoT 跳伤威力表：从生成事实里筛出"每跳威力 > 0"的状态。
+    // 判"是不是 DoT"只认这一张表，不认这个状态挂在谁身上：一个状态每跳威力为 0 就不是 DoT，
+    // 于是它的快照未锁定也**不会**把整段收益污染成 NaN。
+    private static readonly DotFact[] DotFacts = BuildDotFacts();
+
+    private readonly record struct DotFact(uint StatusId, float PotencyPerTick);
+
+    /// <summary>
+    /// 跳伤落在 <c>(fromMs, toMs]</c> 里的跳数。
+    ///
+    /// <para>
+    /// 区间**左开右闭**：连续两段 <c>[0,3000]</c> 与 <c>[3000,6000]</c> 必须恰好把 3000 那一跳算一次。
+    /// 右边闭是照世界的口径——"正好在边界到期算最后一跳"。
+    /// </para>
+    /// </summary>
+    public static long CountTicksOver(long fromMs, long toMs)
+    {
+        if (toMs <= fromMs)
+            return 0;
+        var tickMs = GeneratedFacts.Gauge.DotTickMs;
+        return FloorDiv(toMs + TickPhaseMs, tickMs) - FloorDiv(fromMs + TickPhaseMs, tickMs);
+    }
+
+    /// <summary>
+    /// 区间内**被动累积**的收益：已挂 DoT 在这段时间里真实跳出来的伤害。
+    ///
+    /// <para>
+    /// 逐跳精确累加（不是"跳数 × 平均倍率"）：每一跳按**它自己那一刻**的团队支援窗系数结算，
+    /// 所以跨越窗口边界的区间会被算成"窗口外的按 1.0、窗口内的按 1.15"，而不是整段取一个平均值。
+    /// </para>
+    /// <para>
+    /// <b>未知返回 <see cref="float.NaN"/>，不返回 0，也不按 1.0 算。</b>
+    /// 快照未锁定意味着"我不知道这条 DoT 按多少结算"——按 1.0 算正是被禁的乐观默认值，
+    /// 它会让"不知道"与"知道它按原样结算"两个状态同价。
+    /// </para>
+    /// <para>
+    /// <b>自动攻击按 0 处理，并显式登记为未建模项。</b> <c>facts.json</c> 里没有自动攻击事实
+    /// （既没有间隔也没有威力），所以这里**没有**可用的数——凭空造一个（例如"每 3 秒 × 100"）
+    /// 会让收益与真实结算脱钩，而它在任何断言上都看不出来。见报告 §未建模项。
+    /// </para>
+    /// </summary>
+    public static float PassiveValueOver(in PlannerState state, long fromMs, long toMs)
+    {
+        if (toMs <= fromMs)
+            return 0f;
+
+        var total = 0f;
+        for (var enemyIndex = 0; enemyIndex < state.EnemyCount; enemyIndex++)
+        {
+            for (var statusIndex = 0; statusIndex < PlanCapacity.EnemyStatusesPerEnemy; statusIndex++)
+            {
+                var slot = state.Enemies[enemyIndex].Statuses[statusIndex];
+                if (!slot.IsUsed)
+                    continue;
+                if (!TryGetDotTickPotency(slot.StatusId, out var tickPotency))
+                    continue;
+
+                var value = DotSlotValueOver(slot, tickPotency, fromMs, toMs);
+                if (float.IsNaN(value))
+                    return float.NaN;
+                total += value;
+            }
+        }
+
+        // 自己身上的状态不参与：诗人没有"对自己跳伤"的 DoT，把 SelfStatuses 也扫一遍
+        // 只会在将来误把某个自身 buff 当成伤害来源。
+        return total;
+    }
+
+    /// <summary>
+    /// 一次转移的收益 = 这个动作**自身**的效果 + 区间内的被动累积。
+    ///
+    /// <para>
+    /// 动作自身的伤害按**生效时刻**（<paramref name="toMs"/>）的团队支援窗系数结算：
+    /// 伤害是在生效那一刻落下的，不是在这一段里均匀分布的。被动累积（DoT）则逐跳各按自己那一刻算。
+    /// </para>
+    /// <para>
+    /// 等待不产生自身效果，但**照样累积被动**——否则"挂着 DoT 等窗口"会被算成零收益，
+    /// 而它恰恰是诗人在爆发窗前的标准动作。
+    /// </para>
+    /// </summary>
+    public static float TransitionReward(in PlannerState before, in PlanAction action, long fromMs, long toMs)
+    {
+        var direct = action.IsWait ? 0f : DirectRewardOf(action.ActionId, toMs);
+        if (float.IsNaN(direct))
+            return float.NaN;
+
+        var passive = PassiveValueOver(before, fromMs, toMs);
+        if (float.IsNaN(passive))
+            return float.NaN;
+
+        return direct + passive;
+    }
+
+    /// <summary>
+    /// 搜索区间**剩余部分**的收益（<see cref="IPlanningKernel.HorizonScore"/>）。
+    ///
+    /// <para>
+    /// 只有一种情形是**精确算得出**的：区间已经走完（<c>NowMs &gt;= horizonMs</c>），
+    /// 于是"剩余部分"是个空区间，收益恰好是 0。那不是占位，那是读数。
+    /// </para>
+    /// <para>
+    /// 其余情形一律 <see cref="float.NaN"/>：剩余区间的真实收益取决于**还没做的决策**，
+    /// 而本函数拿到的是一个状态、不是一棵搜索树。用一个"看起来单调"的闭式量去填，
+    /// 就是契约点名禁止的替代量。
+    /// </para>
+    /// </summary>
+    public static float HorizonScore(in PlannerState state, long horizonMs) =>
+        state.NowMs >= horizonMs ? 0f : float.NaN;
+
+    /// <summary>
+    /// 视界截断补偿 <c>V(状态, 剩余环境与契约)</c>（<see cref="IPlanningKernel.EstimateTerminalValue"/>）。
+    ///
+    /// <para>
+    /// <b>只有"确实没有未来"时才返回 0</b>：战斗已结束、或已越过已知的战斗终点、或玩家已死。
+    /// 这三种情形下 <c>0</c> 是精确的读数——"再来多少收益"的答案真的是 0。
+    /// </para>
+    /// <para>
+    /// 其余情形一律 <see cref="float.NaN"/>。精确的 <c>V</c> 等于"把这个状态到战斗终点的整个 MDP 解出来"，
+    /// 拿不到就只能说拿不到。**不许**退化成"剩余 DoT 跳伤之和"或"剩余支援窗 × 还能打几下"：
+    /// 那些是被点名的替代量，会让标签系统性低估（它们漏掉了未来动作、爆发窗与资源），
+    /// 而差值恒等式仍然成立，于是错标签看不出来。
+    /// </para>
+    /// <para>
+    /// 已挂 DoT 的剩余跳与剩余支援窗**没有**被丢掉：它们是
+    /// <see cref="PassiveValueOver"/> 的输入，通过 <see cref="TransitionReward"/> 逐段结算进
+    /// <c>CumulativeReward</c>。把它们再算一遍塞进 <c>TerminalValue</c> 就是重复计算存量。
+    /// </para>
+    /// </summary>
+    public static float TerminalValue(in PlannerState state, long horizonMs)
+    {
+        // 战斗显式结束了。
+        if (state.IsCombatEnded)
+            return 0f;
+
+        // 越过了已知的战斗终点。
+        if (PlannerClock.IsKnown(state.CombatEndMs) && state.NowMs >= state.CombatEndMs)
+            return 0f;
+
+        // 死了就再也打不出伤害。
+        if (state.IsDead)
+            return 0f;
+
+        return float.NaN;
+    }
+
+    // 动作自身在某个生效时刻的伤害：威力 × 那一刻的团队支援窗系数。
+    // 动作不在事实表里时**没有伤害**（0 是读数：这个 id 不产生伤害），不是 NaN。
+    private static float DirectRewardOf(int actionId, long effectiveAtMs)
+    {
+        var spec = BardActionTable.Find(actionId);
+        if (spec is null)
+            return 0f;
+        if (spec.Potency <= 0f)
+            return 0f;
+        return spec.Potency * PartyProfile.PlayerDamageFactorAt(effectiveAtMs);
+    }
+
+    // 一条 DoT 在一段区间里跳出来的总伤害。任何一个数读不到就是 NaN（不是 0、不是按 1.0 算）。
+    private static float DotSlotValueOver(in PlanStatusSlot slot, float tickPotency, long fromMs, long toMs)
+    {
+        // 到期时刻未知 ⇒ 还剩几跳未知。
+        if (!slot.HasKnownExpiry)
+            return float.NaN;
+
+        var snapshot = slot.DotSnapshot;
+
+        // 从未锁定 ⇒ "我不知道它按多少结算"。**不能**按 1.0 兜底。
+        if (!snapshot.IsLocked)
+            return float.NaN;
+
+        var multiplierMilli = snapshot.DamageMultiplierMilli;
+        if (multiplierMilli == PlanDotSnapshot.UnknownMilli)
+            return float.NaN;
+
+        // DoT 不能在挂上之前跳；也不会在到期之后跳。
+        var begin = Math.Max(fromMs, snapshot.LockedAtMs);
+        var end = Math.Min(toMs, slot.ExpiresAtMs);
+        if (end <= begin)
+            return 0f;
+
+        var tickMs = GeneratedFacts.Gauge.DotTickMs;
+        var firstTick = FloorDiv(begin + TickPhaseMs, tickMs) + 1;
+        var lastTick = FloorDiv(end + TickPhaseMs, tickMs);
+        if (lastTick < firstTick)
+            return 0f;
+
+        var multiplier = multiplierMilli / (float)MilliScale;
+        var total = 0f;
+        for (var tick = firstTick; tick <= lastTick; tick++)
+        {
+            var tickAtMs = (tick * tickMs) - TickPhaseMs;
+            total += tickPotency * multiplier * PartyProfile.PlayerDamageFactorAt(tickAtMs);
+        }
+
+        return total;
+    }
+
+    private static bool TryGetDotTickPotency(uint statusId, out float potency)
+    {
+        var low = 0;
+        var high = DotFacts.Length - 1;
+        while (low <= high)
+        {
+            var middle = low + ((high - low) >> 1);
+            var middleId = DotFacts[middle].StatusId;
+            if (middleId == statusId)
+            {
+                potency = DotFacts[middle].PotencyPerTick;
+                return true;
+            }
+
+            if (middleId < statusId)
+                low = middle + 1;
+            else
+                high = middle - 1;
+        }
+
+        potency = 0f;
+        return false;
+    }
+
+    private static DotFact[] BuildDotFacts()
+    {
+        var facts = new List<DotFact>();
+        foreach (var status in GeneratedFacts.Statuses)
+        {
+            if (status.PotencyPerTick > 0f)
+                facts.Add(new DotFact(status.Id, status.PotencyPerTick));
+        }
+
+        var array = facts.ToArray();
+        Array.Sort(array, static (left, right) => left.StatusId.CompareTo(right.StatusId));
+        return array;
+    }
+
+    // 向下取整的整数除法：C# 的 `/` 对负数是向零截断，相位偏移后可能落到负数上。
+    private static long FloorDiv(long value, long divisor)
+    {
+        var quotient = value / divisor;
+        if ((value % divisor != 0) && ((value < 0) != (divisor < 0)))
+            quotient--;
+        return quotient;
+    }
+}

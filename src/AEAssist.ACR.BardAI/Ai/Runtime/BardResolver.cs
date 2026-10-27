@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist.ACR.Shared.Planning;
 
 namespace AEAssist.ACR.BardAI.Ai;
 
@@ -38,6 +39,10 @@ internal sealed class BardResolver
     private readonly BardDiagnostics _diagnostics;
     private readonly BardDecisionLoop _decision;
 
+    // 约束生产链：每帧把控制层翻译成规划器约束，写进决策循环正在读的同一个集合。
+    private readonly PlanConstraintSet? _constraints;
+    private readonly BardConstraintSource _constraintSource;
+
     // 恢复计数的入口（`BardRecoveryController.NoteRecoveryGcd`）：`RecordGcd` 每帧都走，
     // 方法组每帧转一次委托会白白分配，所以构造时缓存一份。
     private readonly Action<long> _noteRecoveryGcd;
@@ -49,7 +54,8 @@ internal sealed class BardResolver
         BardSessionMemory memory,
         BardRecoveryController recovery,
         BardDiagnostics diagnostics,
-        BardDecisionLoop decision)
+        BardDecisionLoop decision,
+        PlanConstraintSet? constraints)
     {
         _observation = observation;
         _control = control;
@@ -57,6 +63,8 @@ internal sealed class BardResolver
         _recovery = recovery;
         _diagnostics = diagnostics;
         _decision = decision;
+        _constraints = constraints;
+        _constraintSource = new BardConstraintSource(control);
         _noteRecoveryGcd = recovery.NoteRecoveryGcd;
     }
 
@@ -249,6 +257,50 @@ internal sealed class BardResolver
             SyncControl(context);
             SyncIronJawsSafety(context, config.IronJawsSafetyMs);
         }
+
+        // **设置 → 约束**：控制层刚同步完，立刻把它翻译成规划器约束。
+        //
+        // 这一步放在 `TryBeginRefresh` 之前是有意的：约束必须**在搜索之前**就是最新的，
+        // 否则玩家按下"停爆发"的那一帧里，规划器会拿着上一帧的空约束选出爆发——
+        // 而那一发已经提交出去了。先清过期的再重新贡献，于是同一个窗口不会被记两遍。
+        if (_constraints is { } constraintSet)
+        {
+            // 时基必须是**同一个**：`BardControl.Advance` 用的就是这个 `SampledAtMs`，
+            // 于是约束的写与读共用一个时钟（P2-WP1 评审 B2：之前写用 `CombatElapsedMs`、
+            // 读用 `SampledAtMs`，真机上相差"启动到开怪"，按一次热键就是空操作）。
+            var nowMs = frame.Header.SampledAtMs;
+
+            // 每帧重建，但**由全部来源重建**，不是先清空再只喂控制层那一份。
+            //
+            // 这里踩过一次：第一版写成 `ReplaceAll([])` + 只 `Contribute` 控制层，
+            // 于是任何**外部持有**的约束集（玩家控制之外的生产者：时间轴窗口、P2 的义务、
+            // 别的系统塞进来的硬禁令）在下一帧就被抹掉，而"被抹掉"没有任何读数可见。
+            // 现在先把外部持有者留下的那些取出来，清空，再把它们与本次贡献一起写回。
+            // 判据：约束集是"此刻该有哪些约束"的投影，投影的输入是**全部来源**，不是一个来源。
+            var external = new PlanConstraint[PlanCapacity.Constraints];
+            var externalCount = 0;
+            foreach (var existing in constraintSet.Constraints)
+            {
+                // 只保留非控制层写的那些（控制层每帧自己会重新贡献，重复写会让容量白占）。
+                if (!string.Equals(existing.Source, _constraintSource.SourceName, StringComparison.Ordinal)
+                    && !existing.Source.StartsWith("ai.bard:", StringComparison.Ordinal))
+                {
+                    external[externalCount++] = existing;
+                }
+            }
+
+            constraintSet.ReplaceAll([]);
+            for (var index = 0; index < externalCount; index++)
+                constraintSet.TryAdd(external[index], nowMs);
+
+            _constraintSource.Contribute(nowMs, constraintSet, out var full);
+            if (full > 0)
+            {
+                // "满了"必须在生产上可观测：静默丢弃的症状是"某个限制忽然不生效"。
+                _diagnostics.NoteConstraintOverflow(full);
+            }
+        }
+
         // 同一个时刻只刷新一次：门在决策循环里（`BardDecisionLoop.TryBeginRefresh` / `EndRefresh`），
         // `ResolveGcd` 里刚记下的"这一发"绝不能让同一帧的 `ResolveOgcd` 又算一遍。写入时刻不变，
         // 仍在刷新段的末尾（`RecordLiveState` 之前）。

@@ -1,3 +1,5 @@
+using AEAssist.ACR.Shared.Planning;
+
 namespace AEAssist.ACR.BardAI.Ai;
 
 /// <summary>
@@ -16,6 +18,23 @@ public sealed record BardPolicyOptions
 
     /// <summary>手动控制状态（爆发/DoT 开关、禁用技能）；null = 自建一份，生产每帧从设置同步。</summary>
     public BardControl? Control { get; init; }
+
+    /// <summary>
+    /// 规划器约束集；null = 没有约束（与 P1 之前逐位相同）。
+    ///
+    /// <para>
+    /// 给了它就**真的生效**：候选门按 <see cref="PlanConstraintSet.IsProhibited"/> 过滤，
+    /// 于是"玩家禁了爆发"这类事实对策略只有一个来源——规划器约束，
+    /// 而不是 <see cref="BardControl"/> 与规划器各自一份判据。两份判据早晚会分叉，
+    /// 而分叉时的症状只是"包没打某个技能"，看不出是哪一层挡的。
+    /// </para>
+    /// <para>
+    /// 生产者是 <see cref="BardConstraintSource"/>；生产入口每帧把
+    /// <see cref="BardControl"/> 的当前状态喂进去，于是热键按下的那一刻
+    /// <see cref="PlanConstraintSet.ConstraintVersion"/> 就会变，缓存自动失效。
+    /// </para>
+    /// </summary>
+    public PlanConstraintSet? Constraints { get; init; }
 
     /// <summary>束搜索深度（GCD 槽数）；训练器 `--beam-depth=` 扫视界用，线上保持默认。</summary>
     public int BeamDepth { get; init; } = BardSequenceSearch.DefaultDepth;

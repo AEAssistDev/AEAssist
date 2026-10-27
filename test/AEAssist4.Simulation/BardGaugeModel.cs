@@ -437,13 +437,61 @@ internal sealed class BardGaugeModel : JobGaugeModel
         }
     }
 
-    public override bool TryReadField(SimulatedGaugeFieldId field, out int value) =>
-        TryReadFieldOf(_gauge, field, out value);
+    /// <summary>
+    /// 读一个字段。**两条路**，顺序不能反：
+    /// <list type="number">
+    /// <item>先在 <see cref="TryReadFieldOf"/> 里查——那四个字段（活动歌／灵魂之声／诗心／歌剩余）
+    /// 与尾声种类数都能从 <see cref="BardGauge"/> 载荷本身算出来，与模型有没有在跑无关；</item>
+    /// <item>载荷里没有的（Army's Muse 与 Army's Ethos 的层数/剩余）读本模型的私有字段——
+    /// 它们是**世界侧状态**，`BardGauge` 这个契约载荷里根本没有这两项。</item>
+    /// </list>
+    ///
+    /// <para>
+    /// 为什么第二条不能塞进静态版：静态版被 `SimulatedGaugeRegistry.TryReadField` 用来对着
+    /// "这一发落下之前的那份载荷"判条件（例如"有诗心才能打完美音调"）。那种判定**必须**只认载荷，
+    /// 否则"未来某一刻才成立的条件"会被当前模型的私有计时器污染。所以静态版对这四个新 id
+    /// 一律返回 false（读不到 ≠ 等于 0），私有状态只在实例这条路上出来。
+    /// </para>
+    ///
+    /// <para>
+    /// 这两组读数**只读**：它们不参与 `Apply`/`AdvanceTime` 的任何判定，也没有任何写入口。
+    /// 世界仍是 `Advance` 唯一演化，推演侧的 Muse/Ethos 不会因为有人读了一眼就变。
+    /// </para>
+    /// </summary>
+    public override bool TryReadField(SimulatedGaugeFieldId field, out int value)
+    {
+        if (TryReadFieldOf(_gauge, field, out value))
+            return true;
+
+        switch (field)
+        {
+            case SimulatedGaugeFieldId.MuseStacks:
+                value = _museStacks;
+                return true;
+            case SimulatedGaugeFieldId.MuseRemainingMs:
+                value = (int)Math.Clamp(_museRemainingMs, 0, int.MaxValue);
+                return true;
+            case SimulatedGaugeFieldId.EthosStacks:
+                value = _ethosStacks;
+                return true;
+            case SimulatedGaugeFieldId.EthosRemainingMs:
+                value = (int)Math.Clamp(_ethosRemainingMs, 0, int.MaxValue);
+                return true;
+            default:
+                value = 0;
+                return false;
+        }
+    }
 
     /// <summary>
     /// 从一个**指定的**诗人槽位里读字段。静态版：条件判定要对着"这一发落下之前"那份载荷判，
     /// 它不该为此去改任何模型的当前状态——把载荷当参数收进来，就完全没有"谁改了谁"的问题
     ///（世界侧的读法见 `SimulatedGaugeRegistry.TryReadField`）。
+    /// <para>
+    /// **只回答载荷里有的字段。** Army's Muse / Army's Ethos 的层数与剩余不在 `BardGauge` 里，
+    /// 这里对那四个 id 返回 false（走实例路径才有）；把私有计时器读进条件判定会让
+    /// "这一发落下之前"这个语义失真。
+    /// </para>
     /// </summary>
     public static bool TryReadFieldOf(BardGauge? gauge, SimulatedGaugeFieldId field, out int value)
     {

@@ -59,6 +59,13 @@ public static class PlanOracle
         if (kernel.Constraints is { } constraints)
             seeded.Versions = seeded.Versions.WithConstraints(constraints);
 
+        // 模型分量同一个道理，只是第四个分量：内核自报哈希，这里织进去。
+        // `0` 是"这个内核没有模型"（见 `IPlanningKernel.ModelHash`），跳过它而不是记成 1。
+        var modelHash = kernel.ModelHash;
+        if (modelHash != 0UL)
+            seeded.Versions = seeded.Versions.WithModelHash(modelHash);
+
+
         return new OracleSearch(kernel, horizonMs, limits, candidateBuffer).Run(seeded);
     }
 
@@ -111,7 +118,28 @@ public static class PlanOracle
         private readonly IPlanningKernel _kernel;
         private readonly long _horizonMs;
         private readonly PlanOracleLimits _limits;
-        private readonly PlanAction[] _candidateBuffer;
+        // 候选池：**按递归层分区**的同一块数组（一次分配、逐层一格不重叠区域）。
+        //
+        // 这里曾经是整个搜索共用的一份 `PlanAction[]`（`_candidateBuffer`）：`Expand` 把它交给
+        // `CandidateActions` 覆写、然后逐条读；递归进入子节点时子节点又覆写同一份，于是父层还没走完的
+        // 候选被顶掉，**部分分支被静默跳过**。跳过不记在任何计数器上，所以 `CapReached` 仍是 false、
+        // 最优性照样"被证明"——那是一个假的最优（实测 1800 ms 报 820 / 真值 880，3000 ms 报 1000 / 真值 1060）。
+        //
+        // 修法不是"每层各自 new 一份"：节点展开是热路径，每节点一次分配会直接撞分配门。
+        // 改成同一块数组按层切片：第 level 层占 `[level * _regionLength, + _regionLength)`，
+        // 子层从父层区域**之后**开始写，于是"子层写坏父层待迭代项"在结构上不可能发生。
+        // 区域长度仍等于调用方给的缓冲长度：**域容量语义不变**（写满仍记 BufferPrunes）。
+        //
+        // 分配量：按 DFS **实际达到**的深度几何增长（1 → 2 → 4 → …），每次增长 `Array.Resize` 拷一份已有区域。
+        // 所以一个 Solve 最多 1 + log2(最大深度 + 1) 次分配，越过最深一层之后**逐节点零分配**。
+        // 上界是 `(MaxActions + MaxWaits + 1) × 区域长度 × sizeof(PlanAction)`：
+        // 总步数（= 层号）本身就被"推进边不得越过 MaxActions + MaxWaits"和计划长度上限两条判据卡住，
+        // 所以 (6, 6) 的 oracle 最多 13 层区域（按 2 倍增长实分 16 层）。
+        private PlanAction[] _candidatePool;
+        // 每层区域的格数 = 调用方缓冲长度。
+        private readonly int _regionLength;
+        // 池子当前能放下多少层区域（几何增长，按需扩）。
+        private int _regionCount;
         // 路径按 PlanStep 记：动作步骤与推进步骤是两种东西，混成一个 PlanAction 会让方案里
         // 出现内核自己判非法的"等待"（见 PlanStep 的说明）。两个缓冲都预分配，逐节点零分配。
         private readonly PlanStep[] _bestPlan = new PlanStep[64];
@@ -149,9 +177,35 @@ public static class PlanOracle
             _kernel = kernel;
             _horizonMs = horizonMs;
             _limits = limits;
-            // 候选缓冲拷成数组：递归期间要跨调用持有，不能留 Span。
-            _candidateBuffer = candidateBuffer.ToArray();
+            // 区域长度就是调用方给的缓冲长度：**域容量语义与修复前逐位相同**。
+            _regionLength = candidateBuffer.Length;
+            // 第一层现在就分配，且按 1 层起步：搜索深度为 1 的题（起点即末端 / 只展开一层）
+            // 与修复前的分配次数完全一致，不付任何额外代价。
+            _regionCount = 1;
+            _candidatePool = new PlanAction[_regionLength];
             _bestTerminalState = default;
+        }
+
+        // 第 level 层的候选区域起点（格）：第 0 层从 0 起，第 n 层从 n × 区域长度 起。
+        //
+        // **子层从父层区域之后开始写**，于是"子层覆写父层待迭代项"在结构上不可能发生——
+        // 这正是修复前后唯一的差别，也是 `ParentCandidatesSurviveChildExpansion` 钉住的那件事。
+        //
+        // 池子不够长时按 2 倍几何增长。增长只发生在"第一次走到这么深"的时候：
+        // `Array.Resize` 会拷一份已有内容，所以**父层区域的内容在新数组里逐位不变**，
+        // 调用方据此可以只记住自己的起点、不必持有 Span（持 Span 跨递归会在扩容时指向旧数组）。
+        private int RegionStart(int level)
+        {
+            if (level >= _regionCount)
+            {
+                var target = _regionCount;
+                while (target <= level)
+                    target *= 2;
+                Array.Resize(ref _candidatePool, target * _regionLength);
+                _regionCount = target;
+            }
+
+            return level * _regionLength;
         }
 
         internal PlanResult Run(in PlannerState start)
@@ -183,7 +237,7 @@ public static class PlanOracle
                     emergencyPolicySource: policySource);
             }
 
-            Expand(start, 0f, actionCount: 0, waitCount: 0, advanceCount: 0);
+            Expand(start, 0f, actionCount: 0, waitCount: 0, advanceCount: 0, level: 0);
 
             var statistics = BuildStatistics();
             var oracleStatistics = BuildOracleStatistics(statistics);
@@ -324,7 +378,12 @@ public static class PlanOracle
                 detail: "exhaustive search over the whole legal domain found no plan meeting the hard constraints or obligations");
 
         // 穷举：枚举全部合法动作，逐个递归。
-        private void Expand(in PlannerState state, float accumulatedReward, int actionCount, int waitCount, int advanceCount)
+        //
+        // **层号是显式参数，不从 `_currentLength` 反推。** `_currentLength` 是"路径上已经有几步"，
+        // 它与递归层号在动作边与推进边上各自 `++/--`；两者今天恰好同步，但那是一条**没有证明过的相等**，
+        // 而候选区域的互不重叠完全依赖它。差一层的后果不是崩溃，而是"最深那一级的父子共用一格区域"——
+        // 于是父层候选又被子层覆写，缺陷原样回来一层，读数上仍然自称最优。层号只由递归自己推进。
+        private void Expand(in PlannerState state, float accumulatedReward, int actionCount, int waitCount, int advanceCount, int level)
         {
             _expandedNodes++;
             if (_expandedNodes > _limits.NodeBudget)
@@ -345,11 +404,18 @@ public static class PlanOracle
                 return;
             }
 
-            var count = _kernel.CandidateActions(state, _candidateBuffer, out var domainTruncated);
+            // **本层的候选区域是这一层自己的**：第 `level` 层占 `[level × 区域长度, + 区域长度)`，
+            // 子层从本层区域**之后**开始写，于是下面这个 for 循环跨递归读到的本层候选永远是
+            // 本层枚举出来的那一条——修复前共用一份缓冲时，正是这一步被破坏。
+            //
+            // 这里只留区域**起点**（整数），不留 `Span`：子递归可能触发池子扩容，
+            // 扩容后旧 Span 指向的数组已被换掉，于是"父层的候选"会变成一份过期快照。
+            var regionStart = RegionStart(level);
+            var count = _kernel.CandidateActions(state, _candidatePool.AsSpan(regionStart, _regionLength), out var domainTruncated);
             _candidateTotal += count;
             // 两种截断都要记：内核自报的域截断，以及"缓冲被写满"这个保守判据（写满与刚好这么大不可区分）。
             // 少记任何一种，一次缩水的搜索就会自称穷举，于是"最优已证明"变成假话。
-            if (domainTruncated || count >= _candidateBuffer.Length)
+            if (domainTruncated || count >= _regionLength)
                 _bufferPrunes++;
 
             for (var index = 0; index < count; index++)
@@ -357,7 +423,8 @@ public static class PlanOracle
                 if (_budgetReached)
                     return;
 
-                var action = _candidateBuffer[index];
+                // 每轮都按起点重取：子递归扩容过也不影响这里（同一个 level 的偏移不变）。
+                var action = _candidatePool[regionStart + index];
                 var isWait = action.IsWait;
                 if (isWait ? waitCount >= _limits.MaxWaits : actionCount >= _limits.MaxActions)
                 {
@@ -392,7 +459,7 @@ public static class PlanOracle
 
                 var reward = _kernel.RewardOfTransition(state, action, nextState, state.NowMs, effectiveAtMs);
                 _currentPlan[_currentLength++] = PlanStep.FromAction(action);
-                Expand(nextState, accumulatedReward + reward, actionCount + (isWait ? 0 : 1), waitCount + (isWait ? 1 : 0), advanceCount);
+                Expand(nextState, accumulatedReward + reward, actionCount + (isWait ? 0 : 1), waitCount + (isWait ? 1 : 0), advanceCount, level + 1);
                 _currentLength--;
             }
 
@@ -405,7 +472,7 @@ public static class PlanOracle
             // "没有候选 → 死路 → 整棵树没有可行解"，于是 oracle 会**证明**一个假不可行。
             // 这条边不是"等一个动作"（那样会被 `ActionLock` 禁掉），而是时间跨过窗口末尾，
             // 所以它必须在候选域之外单独走一次。
-            ExpandToNextEvent(state, accumulatedReward, actionCount, waitCount, advanceCount);
+            ExpandToNextEvent(state, accumulatedReward, actionCount, waitCount, advanceCount, level);
         }
 
         /// <summary>
@@ -422,8 +489,14 @@ public static class PlanOracle
         /// 通过 <see cref="PlanOracleLimits.MaxWaits"/> 授权的"他可以等几次"，而时间自然流过不是授权。
         /// 但它仍要有上限，见下面的总步数判据。
         /// </para>
+        /// <para>
+        /// <paramref name="level"/> 是**递归层号**，由调用方显式推进（推进边也是一层）：
+        /// 推进边同样会递归进 <see cref="Expand"/>，所以它必须把层号 +1 传下去，
+        /// 否则推进边之后的子节点会拿到祖父那一格的候选区域。层号不从 `_currentLength` 反推，
+        /// 理由见 <see cref="Expand"/> 的开头。
+        /// </para>
         /// </summary>
-        private void ExpandToNextEvent(in PlannerState state, float accumulatedReward, int actionCount, int waitCount, int advanceCount)
+        private void ExpandToNextEvent(in PlannerState state, float accumulatedReward, int actionCount, int waitCount, int advanceCount, int level)
         {
             if (!_kernel.AdvanceToNextEvent(state, _horizonMs, out var nextState, out var atMs))
                 return;
@@ -451,7 +524,7 @@ public static class PlanOracle
 
             // 推进边不带收益（它是"时间过去"，不是"打了一下"）；代价由期界与累计收益自然体现。
             _currentPlan[_currentLength++] = PlanStep.Advance(nextState.NowMs);
-            Expand(nextState, accumulatedReward, actionCount, waitCount, advanceCount + 1);
+            Expand(nextState, accumulatedReward, actionCount, waitCount, advanceCount + 1, level + 1);
             _currentLength--;
         }
 

@@ -1,0 +1,309 @@
+using System.Runtime.CompilerServices;
+using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using Xunit;
+
+namespace AEAssist4.Planner.Tests.Jobs.Bard;
+
+/// <summary>
+/// **容量门禁**：每一张固定容量表都必须装得下事实表声明的全部条目。
+///
+/// <para>
+/// 这一组补的是 P1 评审 B3 里最难看的那一半：<c>PlanCapacity.RecastGroups</c> 曾经是 12、
+/// 而诗人事实表有 22 个复唱组键，<c>CreateStart</c> 遇到表满就 <c>break</c>——于是 10 个组
+/// （含 1 秒复唱的 Perfect Pitch 与 Radiant Finale）在推演里**没有冷却**，可以连打，
+/// 而状态、收益、事件三类断言全都不会红。
+/// </para>
+/// <para>
+/// <c>PlanCapacity</c> 的注释当时就引用了一条叫
+/// <c>EveryRecastGroupInTheFactTableIsRepresentable</c> 的门禁测试——**它并不存在**。
+/// 一条写在注释里、代码里没有的测试比没有测试更糟：它让人以为这一格已经被看着了。
+/// 所以本文件把那三扇门真的建出来，并且每一条都从**事实表**出发数，而不是从容量常量出发。
+/// </para>
+/// <para>
+/// 判据的形状与"写满了 vs 域正好这么大"同源：这里问的不是"容量够不够大"，
+/// 而是"事实表里有没有任何一条，在状态里**找不到对应的格子**"。
+/// </para>
+/// </summary>
+public sealed class BardCapacityGateTests
+{
+    /// <summary>
+    /// **事实表里的每一个复唱组键在起点状态里都有格子**，且起点不会因为表满而抛。
+    ///
+    /// <para>
+    /// 两侧都数：左边是事实表按 <see cref="BardActionTable.GroupKeyOf"/> 归并出来的不同组键数，
+    /// 右边是 <see cref="PlannerState.RecastGroupCount"/>。相等还不够——还要逐键查得到，
+    /// 因为"计数对但键错位"同样会让某一条动作没有冷却。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EveryRecastGroupInTheFactTableIsRepresentable()
+    {
+        var kernel = new BardPlanningKernel(120_000);
+        var state = kernel.CreateStart();
+
+        var universe = new SortedSet<int>();
+        foreach (var spec in BardActionTable.Actions)
+            universe.Add(BardActionTable.GroupKeyOf(spec));
+
+        // 容量本身必须装得下（否则 `CreateStart` 已经抛了，上面那一行就到不了）。
+        Assert.True(
+            universe.Count <= PlanCapacity.RecastGroups,
+            $"the facts table declares {universe.Count} distinct recast groups but PlanCapacity.RecastGroups is "
+            + $"{PlanCapacity.RecastGroups}; the state would silently lose cooldowns.");
+
+        Assert.Equal(universe.Count, state.RecastGroupCount);
+
+        foreach (var key in universe)
+            Assert.True(state.IndexOfRecastGroup(key) >= 0, $"recast group {key} has no slot in the start state");
+
+        // 每一条动作都必须落到一个**存在**的组上：`IndexOfRecastGroup` 返回 -1 的动作在内核里没有冷却。
+        foreach (var spec in BardActionTable.Actions)
+        {
+            var groupKey = BardActionTable.GroupKeyOf(spec);
+            var index = state.IndexOfRecastGroup(groupKey);
+            Assert.True(index >= 0, $"action {spec.ActionId} ({spec.Key}) maps to recast group {groupKey}, which is missing");
+
+            // 单次复唱与满层数也要一致：只建了格子但填了 0 复唱同样等于没冷却。
+            Assert.Equal(spec.RecastMs, state.RecastGroups[index].PerChargeMs);
+            Assert.Equal((byte)Math.Max(1, spec.Charges), state.RecastGroups[index].MaxCharges);
+            Assert.Equal((byte)Math.Max(1, spec.Charges), state.RecastGroups[index].Charges);
+        }
+    }
+
+    /// <summary>
+    /// **事实表里的每一个量谱字段在起点状态里都有格子**，且容量装得下。
+    ///
+    /// <para>
+    /// 诗人的字段集合由 <see cref="BardMechanics"/> 真正读到的那些定义（见
+    /// <see cref="RequiredBardGaugeFields"/>）。<c>SetGauge</c> 在表满时**返回 false 而不抛**，
+    /// 所以少一格不会被任何东西发现——那个量在推演里恒 0，依赖它的动作一律判不合法或算错收益。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EveryGaugeFieldInTheFactTableIsRepresentable()
+    {
+        var required = RequiredBardGaugeFields();
+        Assert.True(
+            required.Length <= PlanCapacity.GaugeSlots,
+            $"{required.Length} bard gauge fields are required but PlanCapacity.GaugeSlots is {PlanCapacity.GaugeSlots}.");
+
+        var kernel = new BardPlanningKernel(120_000);
+        var start = kernel.CreateStart();
+
+        Assert.Equal(required.Length, start.GaugeSlotCount);
+
+        foreach (var field in required)
+        {
+            var index = start.IndexOfGaugeField(field);
+            Assert.True(index >= 0, $"gauge field {field} has no slot in the start state");
+            Assert.True(start.GaugeSlots[index].Stamp.IsKnown, $"gauge field {field} starts out unreadable");
+        }
+
+        // 一张表里不许有重复字段：`IndexOfGaugeField` 只返回第一个，重复的那一格会永远没人写。
+        Assert.Equal(start.GaugeSlotCount, start.GaugeSlots[..start.GaugeSlotCount].ToArray().Select(static slot => slot.Field).Distinct().Count());
+    }
+
+    /// <summary>
+    /// **声明了 proc 节拍的动作，条数必须装得下**（<see cref="PlanCapacity.ActionUseCounters"/>）。
+    ///
+    /// <para>
+    /// "第几次提交"是鹰眼/重射这类确定性 proc 的相位。表满时 <see cref="PlannerState.RecordActionUse"/>
+    /// 会抛——那是刻意的，但更早的一步是：容量得先够。这里从事实表数"有多少条动作声明了节拍"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EveryProcGatedActionIsRepresentable()
+    {
+        var gated = new SortedSet<int>();
+        foreach (var spec in BardActionTable.Actions)
+        {
+            foreach (var status in spec.AppliedStatuses)
+            {
+                if (status.EveryNthUse > 0)
+                {
+                    gated.Add(spec.ActionId);
+                    break;
+                }
+            }
+        }
+
+        Assert.NotEmpty(gated);
+        Assert.True(
+            gated.Count <= PlanCapacity.ActionUseCounters,
+            $"{gated.Count} actions declare a proc rhythm but PlanCapacity.ActionUseCounters is "
+            + $"{PlanCapacity.ActionUseCounters}; the rhythm would silently stop advancing.");
+
+        // 起点是空表：没有任何动作被记过次数（"还没打过"与"打过 0 次"是同一个状态，不需要区分）。
+        var kernel = new BardPlanningKernel(120_000);
+        var start = kernel.CreateStart();
+        Assert.Equal(0, start.ActionUseCount);
+        foreach (var actionId in gated)
+            Assert.Equal(0, start.ActionUseCountOf(actionId));
+    }
+
+    /// <summary>
+    /// **动作提交次数表真的会推进，而且节拍真的按它判。**
+    ///
+    /// <para>
+    /// 鹰眼是"每 3 次武器技能挂一次"。手算：连打 3 发重射（97，<c>EveryNthUse = 5</c> 的鹰眼与重射
+    /// 是两条不同的节拍，这里用爆裂射击 16495 / <c>EveryNthUse = 3</c>）——
+    /// 第 3 发才挂鹰眼。把 <c>RecordActionUse</c> 改成不计数，第 1 发就会挂，这条当场红。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheProcRhythmFollowsTheUseCounter()
+    {
+        var kernel = new BardPlanningKernel(30_000);
+        var state = kernel.CreateStart();
+        var burstShot = BardActionTable.Find(16495);
+        Assert.NotNull(burstShot);
+        Assert.Contains(burstShot!.AppliedStatuses, static status => status.EveryNthUse == 3);
+
+        var action = PlanAction.Of(16495, PlanActionKind.Gcd, PlanTarget.Self);
+
+        // 三次提交：前两次不给鹰眼，第三次给。
+        for (var use = 1; use <= 3; use++)
+        {
+            Assert.True(kernel.IsLegal(state, action, out var why), why);
+            Assert.True(kernel.Apply(state, action, out var next, out _));
+            Assert.Equal(use, next.ActionUseCountOf(16495));
+            state = next;
+
+            // 是否挂着鹰眼（3861）：前进到下一个 GCD 就绪再打下一发。
+            var owns = BardMechanics.IndexOfSelfStatus(state, 3861) >= 0;
+            Assert.Equal(use == 3, owns);
+
+            if (use < 3)
+            {
+                while (!state.IsGcdReady)
+                {
+                    if (!kernel.AdvanceToNextEvent(state, 30_000, out var advanced, out _))
+                        Assert.Fail("the GCD must come back inside the horizon");
+                    state = advanced;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// **声明了 proc 节拍的动作条数是具体的一个数，不是"一批"。**
+    ///
+    /// <para>
+    /// <c>PlanCapacity.ActionUseCounters</c> 的注释写着"那 8 条动作"。一个写在注释里、没有测试
+    /// 钉住的条数会在事实表变动后悄悄变成谎话——而这个仓已经在
+    /// <c>EveryRecastGroupInTheFactTableIsRepresentable</c> 上踩过一次同样的坑
+    /// （注释引用的门禁测试根本不存在）。所以这里把条数**从事实表数出来**并写成断言。
+    /// </para>
+    /// <para>
+    /// 条数变了不是错——错的是注释与容量没跟着变。这条测试红的时候，要做的是三件事：
+    /// 更新注释里的条数、确认容量仍装得下、确认新动作的节拍真的被 <c>RecordActionUse</c> 记上。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ProcGatedActionCountMatchesTheCapacity()
+    {
+        var gated = new SortedSet<int>();
+        foreach (var spec in BardActionTable.Actions)
+        {
+            foreach (var status in spec.AppliedStatuses)
+            {
+                if (status.EveryNthUse > 0)
+                {
+                    gated.Add(spec.ActionId);
+                    break;
+                }
+            }
+        }
+
+        // 事实表今天有 **7** 条带节拍的动作，注释与容量都按这个数写。
+        // 其中重射/迅捷箭是"每 5 次"，其余五条是"每 3 次"。
+        Assert.Equal(7, gated.Count);
+        Assert.Equal(
+            [97, 106, 3560, 7406, 7407, 16495, 25783],
+            gated.ToArray());
+    }
+
+    /// <summary>
+    /// **"用了几次"对所有动作都成立，不只对"顺带挂了状态"的那些。**
+    ///
+    /// <para>
+    /// `PlannerState.ActionUseCountOf` 的文档说的是"某个动作已经被成功提交了几次"。
+    /// 早退分支曾经放在计数之前（`if (AppliedStatuses.Length == 0) return true;`），
+    /// 于是 40 条动作里**没声明状态的 23 条**（含光明神的最终乐章 / 行吟 / 冲刺 / 全部减伤）
+    /// 的计数恒为 0 —— 那句话对那 23 条是假的。
+    /// </para>
+    /// <para>
+    /// 今天没有消费者会读错（声明节拍的 7 条都有状态），所以这是 must-fix 而不是 blocker；
+    /// 但"用了几次"只有一个答案，不该因为"这一发顺带挂了什么"而改变——那正是本项目
+    /// "两个问题压成一个值"那一族的形状。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheUseCounterAdvancesForActionsWithoutStatuses()
+    {
+        var kernel = new BardPlanningKernel(300_000);
+        var state = kernel.CreateStart();
+
+        // 行吟（7405）没有 `AppliedStatuses`。
+        var troubadour = BardActionTable.Find(7405);
+        Assert.NotNull(troubadour);
+        Assert.Empty(troubadour!.AppliedStatuses);
+
+        var action = PlanAction.Of(7405, PlanActionKind.Ogcd, PlanTarget.Self);
+        Assert.Equal(0, state.ActionUseCountOf(7405));
+
+        Assert.True(kernel.Apply(state, action, out state, out _));
+        Assert.Equal(1, state.ActionUseCountOf(7405));
+
+        // 复唱 90 秒，等过了再打第二发。
+        while (state.NowMs < 91_000)
+        {
+            if (!kernel.AdvanceToNextEvent(state, 300_000, out var next, out _))
+                break;
+            state = next;
+        }
+
+        Assert.True(kernel.IsLegal(state, action, out var why), why);
+        Assert.True(kernel.Apply(state, action, out state, out _));
+        Assert.Equal(2, state.ActionUseCountOf(7405));
+
+        // 有状态的那些照旧（不因为这次改动而多记或少记）。
+        var heavyShot = PlanAction.Of(97, PlanActionKind.Gcd, PlanTarget.Self);
+        while (!state.IsGcdReady || state.AnimationLockRemainingMs > 0)
+        {
+            if (!kernel.AdvanceToNextEvent(state, 400_000, out var next, out _))
+                Assert.Fail("the GCD must come back");
+            state = next;
+        }
+
+        Assert.True(kernel.Apply(state, heavyShot, out state, out _));
+        Assert.Equal(1, state.ActionUseCountOf(97));
+    }
+
+    /// <summary>
+    /// 诗人的量谱字段全集：**由内核真正读写的那些**定义，不是由枚举声明的那一堆。
+    ///
+    /// <para>
+    /// 写死一份名单是一种"第二处记账"，但这一处是刻意的：它回答的是"起点必须初始化哪些字段"，
+    /// 而枚举里可以合法地存在"本职业不用、留给第二职业"的成员。
+    /// 新增字段时这里会红——那是期望的红，因为它同时要求 <see cref="BardPlanningKernel.CreateStart"/>
+    /// 补上初始化。
+    /// </para>
+    /// </summary>
+    private static PlanGaugeField[] RequiredBardGaugeFields() =>
+    [
+        PlanGaugeField.ActiveSong,
+        PlanGaugeField.SongRemainingMs,
+        PlanGaugeField.Repertoire,
+        PlanGaugeField.SoulVoice,
+        PlanGaugeField.MuseStacks,
+        PlanGaugeField.MuseRemainingMs,
+        PlanGaugeField.EthosStacks,
+        PlanGaugeField.EthosRemainingMs,
+        PlanGaugeField.CodaMage,
+        PlanGaugeField.CodaArmy,
+        PlanGaugeField.CodaWanderer,
+        PlanGaugeField.GlobalProcTicks
+    ];
+}

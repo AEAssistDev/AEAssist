@@ -51,6 +51,24 @@ public struct PlannerState
     /// <summary>当前读条是否可打断。</summary>
     public bool CastInterruptible;
 
+    /// <summary>
+    /// 每个动作的**成功提交次数**（proc 节拍的输入）。
+    ///
+    /// <para>
+    /// 鹰眼（每 3 次武器技能）与重射（每 5 次）这类确定性节拍按"这个动作自己的第几次提交"判，
+    /// 不是按全局命中数。少了这张表，节拍只能恒读成"第 1 次"，于是每次打都成立——
+    /// 而症状只是"buff 覆盖率偏高"，任何单条断言都还是绿的。
+    /// </para>
+    /// <para>
+    /// 键是动作 id（0 = 空槽）。容量 <see cref="PlanCapacity.ActionUseCounters"/> 覆盖事实表的
+    /// 全部动作；表满时必须**抛**而不是静默不记（否则那条动作的节拍永远是第 1 次）。
+    /// </para>
+    /// </summary>
+    public PlanActionUseTable ActionUseCounts;
+
+    /// <summary>动作提交次数表的已用条数。</summary>
+    public int ActionUseCount;
+
     /// <summary>资源（P0 只有一个通用池；P1 按职业拆成具名资源）。</summary>
     public int Resource;
 
@@ -213,15 +231,24 @@ public struct PlannerState
     public bool IsActionLocked;
 
     /// <summary>
-    /// 已满足的义务位图：第 i 位表示第 i 条硬义务已经完成。
+    /// 义务表：每条未了义务占一格（种类 / 主体 / 窗口 / 完成状态）。
     ///
     /// <para>
     /// 义务是**跨时间**的事实（"这个窗口内必须打出这一发"），所以它必须进状态：
     /// 只放在求解器里当计数器的话，"同一个状态"会因为义务进度不同而被缓存成同一个节点，
     /// 于是已经完成的义务会被重做、未完成的会被漏掉。
     /// </para>
+    /// <para>
+    /// <b>为什么从单个 `ulong` 位图换成表</b>：位图只回答"第 i 条做完了没有"，
+    /// 而义务真正要回答的还有"它什么时候截止"（没有它，`ObligationDeadline` 事件与
+    /// 对应等待都没有生产者）和"它是哪一条"（没有它，不可行证据只能匿名，而契约要求点名）。
+    /// 三件事压成一个位，就是 P2-WP2 三条缺口共同的形状。
+    /// </para>
     /// </summary>
-    public ulong SatisfiedObligations;
+    public PlanObligationTable Obligations;
+
+    /// <summary>义务表的已用条数。</summary>
+    public int ObligationCount;
 
     // ── 版本 ────────────────────────────────────────────────────────
 
@@ -255,6 +282,110 @@ public struct PlannerState
     public readonly long HorizonOf(long requestedHorizonMs) =>
         PlannerClock.IsKnown(CombatEndMs) && CombatEndMs < requestedHorizonMs ? CombatEndMs : requestedHorizonMs;
 
+    /// <summary>
+    /// 登记一条义务。**表满时返回 false，不抛**——义务来自环境（时间轴宣布"这里必须防击退"），
+    /// 在帧内抛等于把战斗停下。"没登记上"必须由调用方记成缺口，不能当成"这个窗口没有义务"。
+    ///
+    /// <para>
+    /// 同 <see cref="PlanConstraintKind"/> + 同一主体 + 同一起点视为**同一条**（重复登记是 no-op，
+    /// 返回 true）：时间轴每帧都可能重新宣布同一个窗口，反复登记会把表撑满。
+    /// </para>
+    /// </summary>
+    public bool TryAddObligation(
+        PlanConstraintKind kind,
+        int subject,
+        long startMs,
+        long endMs,
+        PlanFactStamp stamp)
+    {
+        if (!kind.IsObligationKind())
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only obligations belong in the obligation table.");
+        if (!PlannerClock.IsKnown(startMs) || !PlannerClock.IsKnown(endMs) || endMs <= startMs)
+            throw new ArgumentOutOfRangeException(nameof(endMs), endMs, "An obligation needs a known, non-empty window.");
+
+        var existing = IndexOfObligation(kind, subject, startMs);
+        if (existing >= 0)
+            return true;
+
+        if (ObligationCount >= PlanCapacity.Obligations)
+            return false;
+
+        Obligations[ObligationCount].Reset(kind, subject, startMs, endMs, stamp);
+        ObligationCount++;
+        Versions = Versions.WithNextState();
+        return true;
+    }
+
+    /// <summary>按 (种类, 主体, 起点) 查义务下标；找不到返回 -1。</summary>
+    public readonly int IndexOfObligation(PlanConstraintKind kind, int subject, long startMs)
+    {
+        for (var index = 0; index < ObligationCount; index++)
+        {
+            var slot = Obligations[index];
+            if (slot.Kind == kind && slot.Subject == subject && slot.StartMs == startMs)
+                return index;
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// 把窗口已经过去、仍未满足的义务标成 <see cref="PlanObligationState.Missed"/>，返回标了几条。
+    ///
+    /// <para>
+    /// **不删除**：错过是**不可行证据**，删掉它就等于把"Why 不可行"这件事一起删了。
+    /// 清理由 <see cref="PlannerState"/> 之外的调用方按"证据已用尽"决定。
+    /// </para>
+    /// </summary>
+    public int MarkMissedObligations(long atMs)
+    {
+        var marked = 0;
+        for (var index = 0; index < ObligationCount; index++)
+        {
+            var slot = Obligations[index];
+            if (slot.IsSatisfied || slot.State == PlanObligationState.Missed || !slot.IsMissedAt(atMs))
+                continue;
+            slot.State = PlanObligationState.Missed;
+            Obligations[index] = slot;
+            marked++;
+        }
+
+        if (marked > 0)
+            Versions = Versions.WithNextState();
+        return marked;
+    }
+
+    /// <summary>求值器写回义务进度之后调用一次：递增状态版本（进度变了，缓存必须失效）。</summary>
+    public void MarkObligationsChanged() => Versions = Versions.WithNextState();
+    /// <summary>还有几条未满足、且窗口尚未过去的义务。</summary>
+    public readonly int OutstandingObligationCount(long atMs)
+    {
+        var count = 0;
+        for (var index = 0; index < ObligationCount; index++)
+        {
+            var slot = Obligations[index];
+            if (!slot.IsSatisfied && !slot.IsMissedAt(atMs))
+                count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>还有几条已经错过（不可行证据的来源）。</summary>
+    public readonly int MissedObligationCount
+    {
+        get
+        {
+            var count = 0;
+            for (var index = 0; index < ObligationCount; index++)
+            {
+                if (Obligations[index].State == PlanObligationState.Missed)
+                    count++;
+            }
+
+            return count;
+        }
+    }
     /// <summary>按生命周期身份查敌人在表中的下标；找不到返回 -1。</summary>
     public readonly int IndexOfEnemy(PlanTargetId identity)
     {
@@ -277,6 +408,44 @@ public struct PlannerState
         }
 
         return -1;
+    }
+
+    /// <summary>某个动作已经被成功提交了几次；没提交过返回 0。</summary>
+    public readonly int ActionUseCountOf(int actionId)
+    {
+        for (var index = 0; index < ActionUseCount; index++)
+        {
+            if (ActionUseCounts[index].ActionId == actionId)
+                return ActionUseCounts[index].Count;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// 记一次成功提交。表满时**抛**：静默不记会让那条动作的 proc 节拍永远停在第 1 次，
+    /// 而症状只是"buff 覆盖率偏高"。
+    /// </summary>
+    public void RecordActionUse(int actionId)
+    {
+        for (var index = 0; index < ActionUseCount; index++)
+        {
+            if (ActionUseCounts[index].ActionId != actionId)
+                continue;
+            ActionUseCounts[index].Count++;
+            Versions = Versions.WithNextState();
+            return;
+        }
+
+        if (ActionUseCount >= PlanCapacity.ActionUseCounters)
+        {
+            throw new InvalidOperationException(
+                $"PlanCapacity.ActionUseCounters is {PlanCapacity.ActionUseCounters} but the planner has already "
+                + $"recorded {ActionUseCount} distinct actions; proc counters would silently stop advancing.");
+        }
+
+        ActionUseCounts[ActionUseCount++] = new PlanActionUseCounter { ActionId = actionId, Count = 1 };
+        Versions = Versions.WithNextState();
     }
 
     /// <summary>自己的复唱组表。</summary>
@@ -318,12 +487,40 @@ public struct PlannerState
             return false;
         if (IsCombatEnded != other.IsCombatEnded || IsActionLocked != other.IsActionLocked)
             return false;
-        if (SatisfiedObligations != other.SatisfiedObligations)
+        // 义务：条数 + 逐格（种类/主体/窗口/状态）。只比条数会让"同样两条、不同进度"
+        // 被判成同一个节点，于是已完成的义务被重做。
+        if (ObligationCount != other.ObligationCount)
             return false;
+
+        for (var index = 0; index < ObligationCount; index++)
+        {
+            var left = Obligations[index];
+            var right = other.Obligations[index];
+            if (left.Kind != right.Kind || left.Subject != right.Subject)
+                return false;
+            if (left.StartMs != right.StartMs || left.EndMs != right.EndMs)
+                return false;
+            if (left.State != right.State)
+                return false;
+        }
         if (SelfStatusCount != other.SelfStatusCount || RecastGroupCount != other.RecastGroupCount)
             return false;
         if (EnemyCount != other.EnemyCount || InFlightCount != other.InFlightCount)
             return false;
+
+        // proc 节拍的相位：同一个动作"打过 2 次"与"打过 4 次"在下一次提交上给出不同的结论
+        // （鹰眼每 3 次、重射每 5 次），所以它是状态的一部分。
+        if (ActionUseCount != other.ActionUseCount)
+            return false;
+
+        for (var index = 0; index < ActionUseCount; index++)
+        {
+            if (ActionUseCounts[index].ActionId != other.ActionUseCounts[index].ActionId
+                || ActionUseCounts[index].Count != other.ActionUseCounts[index].Count)
+            {
+                return false;
+            }
+        }
 
         // 环境：以前**完全没比**。后果是"同一场内阶段不同"或"战斗终点不同"的两个状态
         // 被判成同一个节点——搜索会把已知的终结时刻当成没有，于是把动作排到战斗结束之后。
@@ -392,6 +589,11 @@ public struct PlannerState
                 {
                     return false;
                 }
+
+                // DoT 快照（锁定时刻 + 增伤倍率 + 暴击/直击的发动率与倍率）必须比：同一个到期时刻、
+                // 不同锁定倍率的两个状态，每跳伤害不同，最优动作可能就不同（补一发 vs 不补）。
+                if (!leftStatus.DotSnapshot.ValueEquals(rightStatus.DotSnapshot))
+                    return false;
             }
         }
 
@@ -407,10 +609,12 @@ public struct PlannerState
     }
 
     // 状态槽位比较：只比决策相关字段。
+    // DoT 快照进比较的理由与敌人表里那段相同；自己身上的 DoT（例如反伤/自伤类）同样按快照结算。
     private static bool SlotEquals(in PlanStatusSlot left, in PlanStatusSlot right) =>
         left.StatusId == right.StatusId
         && left.Stacks == right.Stacks
-        && left.ExpiresAtMs == right.ExpiresAtMs;
+        && left.ExpiresAtMs == right.ExpiresAtMs
+        && left.DotSnapshot.ValueEquals(right.DotSnapshot);
 
     /// <summary>
     /// 一个**便宜的**状态键（用于搜索去重与缓存桶）。它不追求全局唯一，
@@ -438,8 +642,18 @@ public struct PlannerState
         hash = Mix(hash, (ulong)SelfStatusCount);
         hash = Mix(hash, (ulong)EnemyCount);
         hash = Mix(hash, (ulong)InFlightCount);
-        hash = Mix(hash, SatisfiedObligations);
+        hash = Mix(hash, (ulong)ObligationCount);
+        for (var index = 0; index < ObligationCount; index++)
+        {
+            var slot = Obligations[index];
+            hash = Mix(hash, (ulong)(byte)slot.Kind);
+            hash = Mix(hash, (ulong)(uint)slot.Subject);
+            hash = Mix(hash, (ulong)slot.StartMs);
+            hash = Mix(hash, (ulong)slot.EndMs);
+            hash = Mix(hash, (ulong)(byte)slot.State);
+        }
         hash = Mix(hash, (ulong)RecastGroupCount);
+        hash = Mix(hash, (ulong)ActionUseCount);
         hash = Mix(hash, (ulong)Phase);
         hash = Mix(hash, (ulong)CombatEndMs);
         hash = Mix(hash, (ulong)TimelineEventCount);
@@ -449,6 +663,7 @@ public struct PlannerState
         {
             hash = Mix(hash, SelfStatuses[index].StatusId);
             hash = Mix(hash, (ulong)SelfStatuses[index].ExpiresAtMs);
+            hash = Mix(hash, (ulong)SelfStatuses[index].DotSnapshot.ComputeCheapKey());
         }
 
         for (var index = 0; index < RecastGroupCount; index++)
@@ -456,6 +671,12 @@ public struct PlannerState
             hash = Mix(hash, (ulong)RecastGroups[index].GroupKey);
             hash = Mix(hash, (ulong)RecastGroups[index].Charges);
             hash = Mix(hash, (ulong)RecastGroups[index].NextChargeAtMs);
+        }
+
+        for (var index = 0; index < ActionUseCount; index++)
+        {
+            hash = Mix(hash, (ulong)ActionUseCounts[index].ActionId);
+            hash = Mix(hash, (ulong)ActionUseCounts[index].Count);
         }
 
         for (var index = 0; index < GaugeSlotCount; index++)
@@ -470,6 +691,18 @@ public struct PlannerState
             hash = Mix(hash, (ulong)Enemies[index].Identity.LifecycleOrdinal);
             hash = Mix(hash, Enemies[index].Identity.ObjectId);
             hash = Mix(hash, Enemies[index].Hp);
+
+            // 敌人身上的 DoT 快照也进键：`ValueEquals` 比了它，键就必须有它，
+            // 否则"同一到期时刻、不同锁定倍率"的两个状态会撞进同一个桶（单向约定被破坏）。
+            for (var status = 0; status < PlanCapacity.EnemyStatusesPerEnemy; status++)
+            {
+                var slot = Enemies[index].Statuses[status];
+                if (!slot.IsUsed)
+                    continue;
+                hash = Mix(hash, slot.StatusId);
+                hash = Mix(hash, (ulong)slot.ExpiresAtMs);
+                hash = Mix(hash, (ulong)slot.DotSnapshot.ComputeCheapKey());
+            }
         }
 
         return (long)hash;

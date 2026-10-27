@@ -15,17 +15,42 @@ public static class PlanCapacity
     /// <summary>自己身上跟踪的 buff/proc 条数上限。</summary>
     public const int SelfStatuses = 16;
 
-    /// <summary>自己的复唱组/充能条数上限。</summary>
-    public const int RecastGroups = 12;
+    /// <summary>
+    /// 自己的复唱组/充能条数上限。
+    ///
+    /// <para>
+    /// **这个数字必须装得下事实表里的全部不同组键**，否则 <see cref="PlannerState"/> 的初始化
+    /// 会少写几个组——而"少写一个组"的症状是那条动作在推演里**没有冷却**，可以连打，
+    /// 且不会有任何断言变红（旧值 12 装不下诗人的 22 个键，静默丢了 10 个，
+    /// 其中一个正是 1 秒复唱的 Perfect Pitch）。
+    /// </para>
+    /// <para>
+    /// 24 = 诗人今天的 22 个键（GCD 组 57、Bloodletter 组 9、以及 20 个
+    /// <c>100 + 动作 id</c> 的独占组）留 2 格余量；门禁测试
+    /// <c>EveryRecastGroupInTheFactTableIsRepresentable</c> 在事实表新增组键而这里没跟上时会红。
+    /// </para>
+    /// <para>
+    /// 每格 <see cref="PlanRecastSlot"/> 实测 32 字节，24 格 = 768 字节，
+    /// 比 12 格多花 384 字节。P1 修复轮又加了动作提交计数表（16 格 × 8 字节 = 128）
+    /// 与一个量谱字段（+24），`PlannerState` 现为 **7024 字节**（85.7%），
+    /// 仍在 <see cref="StateByteBudget"/> 的 95% 线（7782）以下——余量 758 字节。
+    /// </para>
+    /// </summary>
+    public const int RecastGroups = 24;
 
     /// <summary>
     /// 量谱字段槽位上限。
     ///
     /// <para>
-    /// 16 = 诗人 12 个字段（见 <see cref="PlanGaugeField"/>）留 4 格余量，够第二职业在
+    /// 16 = 诗人 **12** 个真实字段（见 <see cref="PlanGaugeField"/>，不含 <c>None</c>）留 4 格余量，够第二职业在
     /// 不加容量的前提下先落地一版。**不是"越多越好"**：这张表内联在
     /// <see cref="PlannerState"/> 里，每格 24 字节，16 格就是 384 字节，
     /// 是要从 8 KiB 预算里真金白银让出来的。
+    /// </para>
+    /// <para>
+    /// 门禁测试 <c>EveryGaugeFieldInTheFactTableIsRepresentable</c> 在"事实表声明了新字段而这里没跟上"
+    /// 或"字段数超过容量"时红——与 <see cref="RecastGroups"/> 同一条理由：少一格 = 那个量在推演里恒 0，
+    /// 而 `SetGauge` 表满时是**返回 false**，不抛也不报。
     /// </para>
     /// </summary>
     public const int GaugeSlots = 16;
@@ -33,6 +58,37 @@ public static class PlanCapacity
     /// <summary>每个敌人身上跟踪的 DoT/状态条数上限。</summary>
     public const int EnemyStatusesPerEnemy = 8;
 
+    /// <summary>
+    /// 跟踪"每个动作成功提交了几次"的条数上限（确定性 proc 节拍的相位）。
+    ///
+    /// <para>
+    /// 16 = 诗人今天**声明了 proc 节拍的那 7 条动作**（鹰眼挂在 97 / 106 / 3560 / 7406 / 7407 / 16495 / 25783
+    /// 上，`EveryNthUse` 是 3 或 5）余量 9 格。**不是**按"全部动作"定的：整表 40 条一格 8 字节
+    /// 就是 320 字节，而真正要问"这是第几次"的只有那几条。
+    /// 确切条数由 <c>BardCapacityGateTests</c> 从事实表数出来钉住，不靠这段注释。
+    /// </para>
+    /// <para>
+    /// 容量不足时 <see cref="PlannerState.RecordActionUse"/> **抛**，不静默不记：
+    /// 不记的那条动作，proc 节拍永远停在第 1 次，症状只是"buff 覆盖率偏高"。
+    /// 门禁测试 <c>EveryProcGatedActionIsRepresentable</c> 在事实表新增带节拍的动作而这里没跟上时红。
+    /// </para>
+    /// </summary>
+    public const int ActionUseCounters = 16;
+    /// <summary>
+    /// 状态里跟踪的义务条数上限。
+    ///
+    /// <para>
+    /// 8 = "一个窗口里同时欠着几件事"的合理上界（防击退 + 减伤覆盖 + 一次指定动作 + 一次触发）。
+    /// 每格 <see cref="PlanObligationSlot"/> 实测 28 字节（含 8 字节对齐填充），8 格 = 224 字节；
+    /// <see cref="PlannerState"/> 现 7024 字节，95% 线 7782，余量 758 —— 装得下。
+    /// </para>
+    /// <para>
+    /// 超容量时 <see cref="PlannerState.TryAddObligation"/> **返回 false**（不抛）：
+    /// 义务来自环境（时间轴宣布"这里必须防击退"），抛在帧内等于把战斗停下。
+    /// 但"没登记上"必须可观测——调用方要把它记成一条缺口，而不是当成"这个窗口没有义务"。
+    /// </para>
+    /// </summary>
+    public const int Obligations = 8;
     /// <summary>跟踪的敌人条数上限。双目标副本 + 未来的多目标留余量。</summary>
     public const int Enemies = 4;
 

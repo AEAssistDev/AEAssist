@@ -90,6 +90,21 @@ deployable = (unresolved 为空) ∧ ( ≥1 probe ∨ (≥1 owner ∧ ≥1 log) 
 与真机 probe 负责；profile 的 `unresolved` 是它们的已知缺口清单。哈希只回答"profile 描述的
 这张动作表还是不是代码里这张表"。
 
+## 两个哈希的分工（不得都自称"机制哈希"）
+
+仓库里有两个各管一件事的哈希，它们的覆盖范围**故意不同**，读任何一处结论前先确认是哪一份：
+
+| 哈希 | 计算处 | 覆盖 | 回答的问题 | 不覆盖 |
+|---|---|---|---|---|
+| `tableHash` | `MechanicsProfileHash.Compute` | 技能表与生成事实表（上面第 3 条列的全字段） | "这份 profile JSON 描述的动作表，还是不是代码里这张表" | 世界实现、量谱规则、结算顺序 |
+| `ModelHash` | `BardModelHash.Compute` | 动作表的规划侧投影 + `GeneratedFacts.Gauge` 全部量谱数值 + `PlanEventOrder.KindsInOrder` 的结算序 | "规划器的机制模型变了吗（于是缓存与旧方案必须作废）" | 世界实现、伤害公式、辅助表 |
+
+两者的关系是**部分重叠、互不替代**：`tableHash` 是 profile 的部署门（JSON 与代码对不对得上），
+`ModelHash` 是规划器的缓存键分量（模型换没换）。改动作表通常两个哈希都会变，但**改量谱规则或结算顺序
+只会动 `ModelHash`**——那正是 `MechanicsProfileHash` 声明不覆盖的那两类，
+也是计划 §6.1「机制事实、动态规则和结算顺序均应进入 model hash」的落点。
+`ModelHash` 折叠进 `PlanStateVersions.ModelVersion` 的路径见 `planner-v1.md`「状态」一节。
+
 改技能表（加/删动作、改复唱/等级/威力/前提/状态/量谱效果）之后必须重算并更新 JSON，
 否则 `MechanicsProfileManifestTests.TheTableHashMatchesTheDeclaredActionTable` 会红。
 

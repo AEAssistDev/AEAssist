@@ -66,12 +66,20 @@ public readonly record struct PlanStateVersions(
     /// 调用方没有机会忘记。哈希折成 <c>long</c> 时**不能**直接强转（超过 <c>long.MaxValue</c> 会变负），
     /// 也不能折成 0（0 的语义是"还没接过模型"）——先取 63 位再加 1。
     /// </para>
+    /// <para>
+    /// 63 位全 1 的那一个哈希（<c>0x7FFF_FFFF_FFFF_FFFF</c>）加 1 会溢出成 <c>long.MinValue</c>，
+    /// 于是"取 63 位再加 1"在最边角的一格上会造出一个负数版本。那是 <c>long</c> 折叠的固有损失，
+    /// 但"版本是负的"会让按版本排序与按版本比较的调用方各自出错，所以这一格折回 1：
+    /// 宁可让它与"哈希 0"撞在一起，也不要发布一个负数版本。
+    /// </para>
     /// </summary>
     public PlanStateVersions WithModelHash(ulong modelHash)
     {
         var folded = (long)(modelHash & 0x7FFF_FFFF_FFFF_FFFFUL);
-        return this with { ModelVersion = folded + 1 };
+        var version = folded >= long.MaxValue ? 1L : folded + 1L;
+        return this with { ModelVersion = version };
     }
+
 
     /// <summary>两个版本是否可以在缓存里互相复用方案（四个分量全等）。</summary>
     public bool CanReusePlanWith(in PlanStateVersions other) => Equals(other);

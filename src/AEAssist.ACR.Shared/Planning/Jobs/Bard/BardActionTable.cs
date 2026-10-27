@@ -55,6 +55,30 @@ public static class BardActionTable
         ? spec.RecastGroup
         : ExclusiveGroupBase + spec.ActionId;
 
+    /// <summary>
+    /// 这个动作是否**必须指定一个敌对目标**：它声明了至少一条挂在目标身上的状态（DoT 与 debuff）。
+    ///
+    /// <para>
+    /// 判据取"声明里有没有 <c>side=target</c> 的状态"，而不是按动作 id 写一张表：
+    /// 事实表已经说清"这一发把东西挂到谁身上"，第二份名单只会与它跑开。
+    /// </para>
+    /// <para>
+    /// 少了这条判据的后果是**静默的**：候选域把每一发都做成"对自己"，
+    /// 于是所有 DoT 动作要么挂不上（被当成失败分支丢掉）、要么被挂到没有目标的
+    /// <see cref="PlanTargetId.None"/> 上——两种都不会让任何断言变红，只是搜索域少掉一半。
+    /// </para>
+    /// </summary>
+    public static bool RequiresHostileTarget(in BardActionSpec spec)
+    {
+        foreach (var status in spec.AppliedStatuses)
+        {
+            if (string.Equals(status.Side, "target", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
     private static BardActionSpec[] Build()
     {
         var actions = GeneratedFacts.Actions;

@@ -89,10 +89,16 @@ public static class BardMechanics
     public static int ProcSuccessesPerCycle => Facts.ProcSuccessesPerCycle;
 
     /// <summary>
-    /// 军神加护的速度折扣（1 - 4%/层，最多 4 层）。返回的是**乘数**：0.88 表示 12% 加速。
+    /// 军神加护的速度折扣（1 - 1%/2%/4%/12%，按层数）。返回的是**乘数**：0.88 表示 12% 加速。
     ///
     /// <para>
     /// 只认 Muse，不认 Ethos：官方词条只给 Muse 写威力，Ethos 是把层数存下来等下一次切歌用。
+    /// </para>
+    /// <para>
+    /// <b>曲线是 1/2/4/12，不是每层 3%。</b> 下标是 <c>层数 − 1</c>（数组下标 0 = 1 层），
+    /// 与 <c>BardGaugeFacts.MuseSpeedPercentFor</c> 逐位一致。旧实现用 <c>[层数]</c>，
+    /// 于是每一档都读到**下一档**的值：1 层拿 2%、3 层拿 12%、4 层再被 <c>Max(0.88)</c> 兜回 0.88。
+    /// 症状是"加速整体偏强一点点"，只在 1 层与 3 层上体现——单层断言看不出来。
     /// </para>
     /// </summary>
     public static float MuseSpeedMultiplier(int museStacks)
@@ -100,7 +106,7 @@ public static class BardMechanics
         if (museStacks <= 0)
             return 1f;
         var clamped = Math.Min(museStacks, Facts.MuseMaxStacks);
-        var percent = Facts.MuseSpeedPercentByStack[Math.Min(clamped, Facts.MuseSpeedPercentByStack.Length - 1)];
+        var percent = Facts.MuseSpeedPercentByStack[clamped - 1];
         return 1f - (percent / 100f);
     }
 
@@ -146,6 +152,11 @@ public static class BardMechanics
                 return TryReadConditionField(state, condition.Field, out var atLeast) && atLeast >= condition.Value;
             case "gauge-equals":
                 return TryReadConditionField(state, condition.Field, out var equals) && equals == condition.Value;
+            case "gauge-not-equals":
+                // `empyreal-arrow` 的"诗心 +1"条件是"当前战歌**不是**军神"以外的另一首
+                // （`add/repertoire` 只在有战歌时才加层）。缺这一格会让它走进 default 抛异常，
+                // 而那条异常会从 `Apply` 里穿出去——搜索不会预期它。
+                return TryReadConditionField(state, condition.Field, out var notEquals) && notEquals != condition.Value;
             default:
                 // 认不出的前提**不能**当成"满足"：那会凭空放宽域。
                 throw new InvalidOperationException($"The facts table declares an unknown precondition kind '{condition.Kind}'.");
@@ -303,6 +314,222 @@ public static class BardMechanics
         state.SetGauge(PlanGaugeField.Repertoire, next, PlannerClock.UnknownMs, PlanFactStamp.Applied);
     }
 
+    // ── 状态施加与消耗（B1 的修复落点）────────────────────────────────────
+    //
+    // 旧实现里 `BardActionSpec.AppliedStatuses` 被拷进规格后**无人消费**：`PlannerState` 的
+    // `SelfStatuses` 与 `Enemies[].Statuses` 全仓零写入点，于是
+    //   * 5 条 `owns-*` 门控的动作（辉煌箭、影噬箭、爆裂箭、共鸣箭、返场余音）**永久非法**；
+    //   * DoT 收益恒为 0（`PassiveValueOver` 扫的是敌人状态表）。
+    // 而所有断言仍然是绿的——因为没有任何一条要求"打完这一发之后敌人身上应该多一条 DoT"。
+
+    /// <summary>
+    /// 一个动作要不要施加某条状态。判据逐条对齐世界侧
+    /// （<c>SimulatedCombatWorld.ShouldApplyStatus</c>）：proc 节拍 → 声明条件 → <c>RefreshOnly</c>。
+    ///
+    /// <para>
+    /// <b><c>RefreshOnly</c> 是"该状态已经挂着才刷新"</b>（伶牙俐齿只续已有的 DoT）。少了这一条，
+    /// 伶牙俐齿会凭空挂上两条 DoT，而它的整个价值就在"不重铺、只续期"。
+    /// </para>
+    /// </summary>
+    public static bool ShouldApplyStatus(
+        in PlannerState state,
+        in GeneratedFactAppliedStatus status,
+        int useOrdinal,
+        PlanTargetId target)
+    {
+        // ① proc 的确定性节拍（鹰眼：每第 N 次成功提交才挂）。
+        if (status.EveryNthUse > 0 && useOrdinal % status.EveryNthUse != 0)
+            return false;
+
+        // ② 声明条件（爆裂箭的"灵魂之声 ≥ 80"）。
+        if (status.Condition is { } condition && !Satisfies(state, condition))
+            return false;
+
+        // ③ RefreshOnly：目标身上已经有这条状态才施加/刷新。
+        if (status.RefreshOnly)
+        {
+            var existing = status.Side == StatusSideSelf
+                ? IndexOfSelfStatus(state, status.StatusId)
+                : IndexOfEnemyStatus(state, target, status.StatusId);
+            if (existing < 0)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 施加一条状态：<paramref name="side"/> 是 <c>"self"</c> 或 <c>"target"</c>。
+    ///
+    /// <para>
+    /// <b>DoT 走 <see cref="PlanStatusSlot.RefreshDotUntil"/></b>：它在**同一个时刻**写到期与锁定快照，
+    /// 于是"刷新了但快照没重拍"与"快照重拍了但到期没动"都不会发生。非 DoT 状态走
+    /// <see cref="PlanStatusSlot.RefreshUntil"/>，快照保持未锁定（"这个状态不跳伤害"与
+    /// "这是 DoT 但面板读不到"必须能分开）。
+    /// </para>
+    /// <para>
+    /// 容量不足时**返回 false**，由调用方决定怎么办（本内核的选择是让这次转移失败，
+    /// 与世界的"状态表满了，挂不上"同口径）：静默丢一条状态会让动作报成功而效果不发生。
+    /// </para>
+    /// </summary>
+    public static bool TryApplyStatus(
+        ref PlannerState state,
+        in GeneratedFactAppliedStatus status,
+        long effectiveAtMs,
+        PlanTargetId target,
+        in PlanStatusBonus bonus)
+    {
+        var duration = status.DurationMs > 0 ? status.DurationMs : Facts.DotDurationMs;
+        var expiresAt = effectiveAtMs + duration;
+        var stacks = StacksOf(state, status);
+
+        if (status.Side == StatusSideSelf)
+        {
+            var index = IndexOfSelfStatus(state, status.StatusId);
+            if (index < 0)
+            {
+                if (state.SelfStatusCount >= PlanCapacity.SelfStatuses)
+                    return false;
+                index = state.SelfStatusCount++;
+                state.SelfStatuses[index].StatusId = status.StatusId;
+            }
+
+            var slot = state.SelfStatuses[index];
+            if (status.PotencyPerTick > 0f)
+            {
+                slot.RefreshDotUntil(expiresAt, stacks, PlanFactStamp.Applied, effectiveAtMs,
+                    bonus.DamageMultiplierMilli, bonus.CriticalHitRateMilli, bonus.CriticalHitMultiplierMilli,
+                    bonus.DirectHitRateMilli, bonus.DirectHitMultiplierMilli);
+            }
+            else
+            {
+                slot.RefreshUntil(expiresAt, stacks, PlanFactStamp.Applied);
+            }
+
+            state.SelfStatuses[index] = slot;
+            return true;
+        }
+
+        var enemyIndex = state.IndexOfEnemy(target);
+        if (enemyIndex < 0)
+            return false;
+
+        var statusIndex = IndexOfEnemyStatus(state, target, status.StatusId);
+        if (statusIndex < 0)
+        {
+            for (var candidate = 0; candidate < PlanCapacity.EnemyStatusesPerEnemy; candidate++)
+            {
+                if (state.Enemies[enemyIndex].Statuses[candidate].IsUsed)
+                    continue;
+                statusIndex = candidate;
+                break;
+            }
+
+            if (statusIndex < 0)
+                return false;
+            state.Enemies[enemyIndex].Statuses[statusIndex].StatusId = status.StatusId;
+        }
+
+        var enemySlot = state.Enemies[enemyIndex].Statuses[statusIndex];
+        if (status.PotencyPerTick > 0f)
+        {
+            enemySlot.RefreshDotUntil(expiresAt, stacks, PlanFactStamp.Applied, effectiveAtMs,
+                bonus.DamageMultiplierMilli, bonus.CriticalHitRateMilli, bonus.CriticalHitMultiplierMilli,
+                bonus.DirectHitRateMilli, bonus.DirectHitMultiplierMilli);
+        }
+        else
+        {
+            enemySlot.RefreshUntil(expiresAt, stacks, PlanFactStamp.Applied);
+        }
+
+        state.Enemies[enemyIndex].Statuses[statusIndex] = enemySlot;
+        return true;
+    }
+
+    /// <summary>移除外加的一条自身状态（辉煌箭吃鹰眼与纷乱箭）。</summary>
+    public static void ConsumeSelfStatus(ref PlannerState state, uint statusId)
+    {
+        var index = IndexOfSelfStatus(state, statusId);
+        if (index >= 0)
+            state.SelfStatuses[index].Expire();
+    }
+
+    /// <summary>自己身上的某个状态是否挂着（施加者只管自己，这个内核里施加者恒为玩家）。</summary>
+    public static int IndexOfSelfStatus(in PlannerState state, uint statusId)
+    {
+        for (var index = 0; index < state.SelfStatusCount; index++)
+        {
+            if (state.SelfStatuses[index].StatusId == statusId && state.SelfStatuses[index].Stamp.IsKnown)
+                return index;
+        }
+
+        return -1;
+    }
+
+    // 敌人身上的某个状态的下标；-1 = 没挂。
+    private static int IndexOfEnemyStatus(in PlannerState state, PlanTargetId target, uint statusId)
+    {
+        var enemyIndex = state.IndexOfEnemy(target);
+        if (enemyIndex < 0)
+            return -1;
+
+        for (var index = 0; index < PlanCapacity.EnemyStatusesPerEnemy; index++)
+        {
+            var slot = state.Enemies[enemyIndex].Statuses[index];
+            if (slot.StatusId == statusId && slot.Stamp.IsKnown)
+                return index;
+        }
+
+        return -1;
+    }
+
+    // 层数：可以从量谱取（光明神的最终乐章按尾声种类数给层数）。读不到时按 1 层——
+    // 与世界的 `WithGaugeStacks` 同一口径（状态本身仍然挂上，只是没有层数加成）。
+    private static byte StacksOf(in PlannerState state, in GeneratedFactAppliedStatus status)
+    {
+        if (status.StacksFromGauge is null or "none" || status.StacksFromGauge.Length == 0)
+            return (byte)Math.Clamp(status.Stacks <= 0 ? 1 : status.Stacks, 1, byte.MaxValue);
+
+        if (status.StacksFromGauge == "coda-count")
+            return (byte)Math.Clamp(CodaCountOf(state), 1, byte.MaxValue);
+
+        return (byte)Math.Clamp(status.Stacks <= 0 ? 1 : status.Stacks, 1, byte.MaxValue);
+    }
+
+    /// <summary>施加 DoT 那一刻锁进快照的那组面板数（千分比）。</summary>
+    public readonly record struct PlanStatusBonus(
+        int DamageMultiplierMilli,
+        int CriticalHitRateMilli,
+        int CriticalHitMultiplierMilli,
+        int DirectHitRateMilli,
+        int DirectHitMultiplierMilli)
+    {
+        /// <summary>
+        /// 在某个生效时刻锁定的面板数。
+        ///
+        /// <para>
+        /// <b>增伤倍率只算契约冻结的团队模板</b>（支援窗 <c>[5 s, 25 s)</c> ×1.15）：
+        /// 猛者强击 / 光明神的最终乐章 / 战歌 / 药水那几条的倍率写在
+        /// <c>SimulatedActionSpec.BardDamageModifiers</c>（世界侧），**没有**进 <c>facts.json</c>，
+        /// 所以规划器读不到它们。这里如实**只锁算得出的那一份**，不按 1.0 假装知道有增伤。
+        /// </para>
+        /// <para>
+        /// <b>暴击/直击的发动率与倍率一律是 <see cref="PlanDotSnapshot.UnknownMilli"/></b>：
+        /// 那是玩家面板（<c>SimulatedCombatStats</c>）折算出来的，同样不在事实表里。
+        /// 它们不进 <see cref="BardRewardModel"/> 的每跳收益（那份算术只用增伤倍率），
+        /// 所以"未知"在这里是**读不到**而不是**算错**——按 1.0 或 0 填反而是断言。
+        /// 见 <c>progress.md</c> §未建模项。
+        /// </para>
+        /// </summary>
+        public static PlanStatusBonus At(long effectiveAtMs) => new(
+            DamageMultiplierMilli: (int)MathF.Round(
+                PlanPartyProfile.Baseline.PlayerDamageFactorAt(effectiveAtMs) * BardRewardModel.MilliScale),
+            CriticalHitRateMilli: PlanDotSnapshot.UnknownMilli,
+            CriticalHitMultiplierMilli: PlanDotSnapshot.UnknownMilli,
+            DirectHitRateMilli: PlanDotSnapshot.UnknownMilli,
+            DirectHitMultiplierMilli: PlanDotSnapshot.UnknownMilli);
+    }
+
     /// <summary>
     /// 歌自然到期。**军神到期且身上还有诗心 → 存成 Ethos（30 秒），但绝不发 Muse。**
     ///
@@ -326,6 +553,298 @@ public static class BardMechanics
         state.SetGauge(PlanGaugeField.ActiveSong, 0, PlannerClock.UnknownMs, PlanFactStamp.Applied);
         state.SetGauge(PlanGaugeField.SongRemainingMs, 0, PlannerClock.UnknownMs, PlanFactStamp.Applied);
         state.SetGauge(PlanGaugeField.Repertoire, 0, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+
+        // 歌自己的 3 秒计时器随歌一起归零（下一次唱歌从 0 起算）。4/5 的**全局**相位不归零——
+        // 世界侧 `_procTicks` 跨歌累计，归零会让两边的诗心曲线在第二首歌上错开一拍。
+    }
+
+    /// <summary>状态声明的 <c>Side</c> 取值：挂在自己身上。</summary>
+    public const string StatusSideSelf = "self";
+
+    /// <summary>状态声明的 <c>Side</c> 取值：挂到目标（敌人）身上。</summary>
+    public const string StatusSideTarget = "target";
+
+    // ── 时间推进：量谱侧的到期、判定与复唱恢复 ────────────────────────────
+    //
+    // 这一节是 B2 的修复落点。旧实现里 `SongRemainingMs` 只被写、从不被减，于是歌**永不结束**：
+    // `ExpireSong` 不可达、Ethos 不可达、换歌规则（"军神在唱才能唱放浪神"之外的那些）全部失效，
+    // 而所有断言仍然是绿的——因为没有任何东西要求"时间过了 45 秒之后歌还在不在"。
+
+    /// <summary>
+    /// 把量谱推进到 <paramref name="toMs"/>：**按到期时刻切段**，每一段里结算
+    /// 加护/遗志到期、诗心判定、歌到期、复唱恢复。
+    ///
+    /// <para>
+    /// 为什么必须切段而不是"一次性减掉整段"：区间里可能有 n 个 3 秒判定边界、
+    /// 加护到期可能落在区间中间、歌到期之后就不该再判定。一次性减掉会把这些顺序压平，
+    /// 而"压平"在读数上只表现为资源少一点，看不出是哪一条错了。
+    /// </para>
+    /// <para>
+    /// <b>推进是幂等的</b>：<c>toMs &lt;= NowMs</c> 时什么都不做（时间不倒流）。
+    /// </para>
+    /// </summary>
+    public static void AdvanceTo(ref PlannerState state, long toMs)
+    {
+        if (toMs <= state.NowMs)
+            return;
+
+        while (state.NowMs < toMs)
+        {
+            var next = NextGaugeEventMs(state, toMs);
+            // 没有边界时直接走到底：切段只是为了让**落在区间里**的事件按序结算，
+            // 区间里没有事件就没有需要切的东西。
+            ApplySlice(ref state, PlannerClock.IsKnown(next) ? next : toMs);
+        }
+    }
+
+    /// <summary>
+    /// 区间 <c>(NowMs, toMs]</c> 里最近的一个**量谱或状态**事件时刻；没有就返回
+    /// <see cref="PlannerClock.UnknownMs"/>。
+    ///
+    /// <para>
+    /// 它只报"即使什么都不按也会发生的事"：加护/遗志/歌/自身状态/敌人身上状态的到期、
+    /// 诗心判定、复唱恢复一层。GCD / 动画锁 / 读条是"什么时候能按下一个键"，
+    /// 属于 <see cref="BardEventSchedule"/>，不在这里。
+    /// </para>
+    /// </summary>
+    public static long NextGaugeEventMs(in PlannerState state, long toMs)
+    {
+        var now = state.NowMs;
+        var earliest = PlannerClock.UnknownMs;
+
+        void Offer(long dueAtMs)
+        {
+            if (!PlannerClock.IsKnown(dueAtMs) || dueAtMs <= now || dueAtMs > toMs)
+                return;
+            if (!PlannerClock.IsKnown(earliest) || dueAtMs < earliest)
+                earliest = dueAtMs;
+        }
+
+        var museRemaining = GaugeOf(state, PlanGaugeField.MuseRemainingMs);
+        if (museRemaining > 0)
+            Offer(state.NowMs + museRemaining);
+
+        var ethosRemaining = GaugeOf(state, PlanGaugeField.EthosRemainingMs);
+        if (ethosRemaining > 0)
+            Offer(state.NowMs + ethosRemaining);
+
+        if (SongOf(state) != 0)
+        {
+            var songRemaining = GaugeOf(state, PlanGaugeField.SongRemainingMs);
+            if (songRemaining > 0)
+            {
+                // 诗心判定挂在**歌自己的** 3 秒计时器上：边界是 3、6、…，严格早于歌时长
+                // （45 秒的歌有 14 个边界，45.0 秒那次不判——那是到期，不是判定）。
+                var elapsed = Facts.SongDurationMs - songRemaining;
+                var boundary = ((elapsed / Facts.SongProcIntervalMs) + 1) * Facts.SongProcIntervalMs;
+                if (boundary < Facts.SongDurationMs)
+                    Offer(state.NowMs + (boundary - elapsed));
+
+                Offer(state.NowMs + songRemaining);
+            }
+        }
+
+        for (var index = 0; index < state.RecastGroupCount; index++)
+        {
+            var slot = state.RecastGroups[index];
+            if (slot.Charges >= slot.MaxCharges || !PlannerClock.IsKnown(slot.NextChargeAtMs))
+                continue;
+            Offer(slot.NextChargeAtMs);
+        }
+
+        // 自身状态与敌人身上状态的到期时刻（DoT 到期 = 少跳一次，自身 buff 到期 = 前提变假）。
+        for (var index = 0; index < state.SelfStatusCount; index++)
+        {
+            var slot = state.SelfStatuses[index];
+            if (slot.IsUsed && slot.HasKnownExpiry)
+                Offer(slot.ExpiresAtMs);
+        }
+
+        for (var enemy = 0; enemy < state.EnemyCount; enemy++)
+        {
+            for (var slotIndex = 0; slotIndex < PlanCapacity.EnemyStatusesPerEnemy; slotIndex++)
+            {
+                var slot = state.Enemies[enemy].Statuses[slotIndex];
+                if (slot.IsUsed && slot.HasKnownExpiry)
+                    Offer(slot.ExpiresAtMs);
+            }
+        }
+
+        return earliest;
+    }
+
+    // 推进到 `atMs`（一个量谱边界，或区间末尾），并结算**恰好落在这一刻**的事件。
+    //
+    // 顺序是契约（`PlanEventOrder`）：复唱恢复(6) → 施加/判定 → buff 到期(8)。
+    // 其中**诗心判定必须用"这一段开始之前"的歌剩余**：它要的是"这一段里跨过了哪几个 3 秒边界"，
+    // 而递减之后那个数已经变成"这一段末尾"了。
+    private static void ApplySlice(ref PlannerState state, long atMs)
+    {
+        var delta = atMs - state.NowMs;
+        if (delta <= 0)
+            return;
+
+        var songBefore = SongOf(state) != 0 ? GaugeOf(state, PlanGaugeField.SongRemainingMs) : 0;
+
+        state.AdvanceTo(atMs);
+
+        // 复唱恢复先结算：`PlanEventOrder` 里 ChargeRestored(6) 早于 BuffExpired(8)，
+        // 而"本刻刚转好的那一层"要能被本刻的动作用掉。
+        for (var index = 0; index < state.RecastGroupCount; index++)
+            RestoreCharges(ref state.RecastGroups[index], atMs);
+
+        // 诗心判定（歌自己的 3 秒计时器）。
+        JudgeProcBoundaries(ref state, songBefore, delta);
+
+        // 加护/遗志/歌的计时按整段减掉；减到 0 的当场把层数清掉。
+        ApplyTimerDelta(ref state, songBefore, delta);
+
+        // 歌到期：结束歌、诗心归零；军神自然到期且身上还有诗心 → 存 Ethos（**不发 Muse**）。
+        if (songBefore > 0 && songBefore <= delta)
+            ExpireSong(ref state, atMs);
+
+        // 状态到期排在 buff 到期那一格之后（同属 BuffExpired，没有先后可分）：
+        // 到期的槽位**整格清空**，不留"剩余 0 但层数还在"的残值。
+        ExpireStatuses(ref state, atMs);
+    }
+
+    // 把到期的自身状态与敌人身上状态清空。
+    //
+    // **必须清空而不是把剩余算成 0**：`PlanStatusSlot.IsActiveAt` 读的是绝对到期时刻，
+    // 一个 `ExpiresAtMs` 留在过去、`StatusId` 仍在的格子会让 `owns-status` 继续为真
+    // （判据只看 id 与 Stamp），于是"鹰眼过期了"这件事在内核里永远不发生。
+    private static void ExpireStatuses(ref PlannerState state, long atMs)
+    {
+        for (var index = 0; index < state.SelfStatusCount; index++)
+        {
+            var slot = state.SelfStatuses[index];
+            if (slot.IsUsed && slot.HasKnownExpiry && slot.ExpiresAtMs <= atMs)
+                state.SelfStatuses[index].Expire();
+        }
+
+        for (var enemy = 0; enemy < state.EnemyCount; enemy++)
+        {
+            for (var slotIndex = 0; slotIndex < PlanCapacity.EnemyStatusesPerEnemy; slotIndex++)
+            {
+                var slot = state.Enemies[enemy].Statuses[slotIndex];
+                if (slot.IsUsed && slot.HasKnownExpiry && slot.ExpiresAtMs <= atMs)
+                    state.Enemies[enemy].Statuses[slotIndex].Expire();
+            }
+        }
+    }
+
+    // 把两个计时器与歌的剩余按整段减掉；减到 0 的当场把层数清掉。
+    private static void ApplyTimerDelta(ref PlannerState state, long songBefore, long deltaMs)
+    {
+        if (deltaMs <= 0)
+            return;
+
+        DecrementTimer(ref state, PlanGaugeField.MuseRemainingMs, PlanGaugeField.MuseStacks, deltaMs);
+        DecrementTimer(ref state, PlanGaugeField.EthosRemainingMs, PlanGaugeField.EthosStacks, deltaMs);
+
+        if (songBefore > deltaMs)
+            state.SetGauge(PlanGaugeField.SongRemainingMs, (int)(songBefore - deltaMs), PlannerClock.UnknownMs, PlanFactStamp.Applied);
+    }
+
+    private static void DecrementTimer(ref PlannerState state, PlanGaugeField remainingField, PlanGaugeField stacksField, long deltaMs)
+    {
+        var remaining = GaugeOf(state, remainingField);
+        if (remaining <= 0)
+            return;
+
+        var next = remaining - deltaMs;
+        if (next <= 0)
+        {
+            state.SetGauge(remainingField, 0, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+            state.SetGauge(stacksField, 0, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+        }
+        else
+        {
+            state.SetGauge(remainingField, (int)next, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+        }
+    }
+
+    /// <summary>
+    /// 这一段的诗心判定。**判定挂歌自己的 3 秒计时器，不挂 DoT 的全局时钟**——
+    /// 两者在旧实现里被当成同一个（DoT 每跳顺手判一次），于是 45 秒的歌会被判 15 次
+    /// 而不是 14 次，且"这一发 DoT 早挂晚挂"会改变诗心曲线。
+    ///
+    /// <para>
+    /// 给的判据是世界那一份：<c>序号 % 5 &lt; 4</c>（5 次里给 4 次），序号**跨歌累计**。
+    /// </para>
+    /// </summary>
+    private static void JudgeProcBoundaries(ref PlannerState state, long songBefore, long deltaMs)
+    {
+        if (songBefore <= 0 || SongOf(state) == 0)
+            return;
+
+        var interval = Facts.SongProcIntervalMs;
+        if (interval <= 0)
+            return;
+
+        // 歌自己的进度由"剩余"反推，不另存一份：两个地方各记一次这首歌的进度，
+        // 就一定会有一天两边不一样。
+        var elapsedBefore = Facts.SongDurationMs - songBefore;
+        var elapsedAfter = elapsedBefore + deltaMs;
+        // 到期那一刻不判（边界严格早于歌时长）。
+        var judgeUntil = Math.Min(elapsedAfter, Facts.SongDurationMs - 1);
+
+        var firstBoundary = (elapsedBefore / interval) + 1;
+        var lastBoundary = judgeUntil / interval;
+        for (var boundary = firstBoundary; boundary <= lastBoundary; boundary++)
+            JudgeRepertoire(ref state, state.NowMs);
+    }
+
+    /// <summary>歌的计时器走过一个 3 秒边界：按 4/5 节拍给诗心（或贤者歌的减复唱）。</summary>
+    private static void JudgeRepertoire(ref PlannerState state, long nowMs)
+    {
+        var tick = GaugeOf(state, PlanGaugeField.GlobalProcTicks);
+        state.SetGauge(PlanGaugeField.GlobalProcTicks, tick + 1, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+
+        var cycle = Facts.ProcCycleLength <= 0 ? 1 : Facts.ProcCycleLength;
+        if (tick % cycle >= Facts.ProcSuccessesPerCycle)
+            return;
+
+        if (SongOf(state) == SongMagesBallad)
+        {
+            // 贤者歌的诗心不加层数（它的效果是即时减复唱），但"获得诗心"这件事照样发生：
+            // 灵魂之声照样 +5（官方 Soul Voice 特性）。
+            var soulVoice = Math.Clamp(
+                GaugeOf(state, PlanGaugeField.SoulVoice) + SoulVoicePerRepertoire, 0, MaxSoulVoice);
+            state.SetGauge(PlanGaugeField.SoulVoice, soulVoice, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+            AdvanceRecastGroup(ref state, Facts.BalladRecastGroup, Facts.BalladRecastReductionMs, nowMs);
+            return;
+        }
+
+        GrantRepertoire(ref state, 1, nowMs);
+    }
+
+    /// <summary>把某个复唱组的下一层提前（贤者歌的诗心：碎心箭那一组减 7.5 秒）。</summary>
+    public static void AdvanceRecastGroup(ref PlannerState state, int groupKey, long byMs, long nowMs)
+    {
+        var index = state.IndexOfRecastGroup(groupKey);
+        if (index < 0)
+            return;
+        state.RecastGroups[index].AdvanceNextCharge(byMs, nowMs);
+    }
+
+    // 复唱恢复一层（可能跨过多个间隔，一次补够）。
+    private static void RestoreCharges(ref PlanRecastSlot slot, long nowMs)
+    {
+        if (slot.Charges >= slot.MaxCharges || !PlannerClock.IsKnown(slot.NextChargeAtMs))
+            return;
+        if (slot.PerChargeMs <= 0)
+            return;
+
+        while (slot.Charges < slot.MaxCharges && slot.NextChargeAtMs <= nowMs)
+        {
+            slot.Charges++;
+            slot.NextChargeAtMs += slot.PerChargeMs;
+        }
+
+        slot.Stamp = PlanFactStamp.Applied;
+        if (slot.Charges >= slot.MaxCharges)
+            slot.NextChargeAtMs = PlannerClock.UnknownMs;
     }
 
     // 写一个"立刻归零"的量：到期时刻设成刚过去，避免留一个"还活着"的假读法。

@@ -1,3 +1,5 @@
+using AEAssist.ACR.Shared.Planning;
+
 namespace AEAssist.ACR.BardAI.Ai;
 
 /// <summary>
@@ -47,6 +49,23 @@ internal readonly record struct BardDecisionConfig
     /// 构造后不变：搜索实例在 `BardDecisionLoop` 的构造函数里一次性拿到这份引用。
     /// </summary>
     public BardUtility? Utility { get; init; }
+
+    /// <summary>
+    /// 规划器约束集；null = 没有约束（默认，候选门逐位不变）。
+    ///
+    /// <para>
+    /// 给了它，候选资格就多一道 <see cref="PlanConstraintSet.IsProhibited"/>：
+    /// 于是"这一发不许打"只有一个来源（约束），而不是候选门与约束各一份判据。
+    /// 生产者是 <see cref="BardConstraintSource"/>，生产入口每帧把
+    /// <see cref="BardControl"/> 的当前状态喂进去。
+    /// </para>
+    /// <para>
+    /// <b>它是引用而不是快照</b>：约束集由调用方在帧内更新（热键按下 → 下一帧生效），
+    /// 而本类型每帧只读一次。快照会让"这一帧按下的抑制"晚一帧才生效——
+    /// 而那一帧里规划器已经选好了要打的爆发。
+    /// </para>
+    /// </summary>
+    public PlanConstraintSet? Constraints { get; init; }
 }
 
 /// <summary>
@@ -66,6 +85,7 @@ internal sealed class BardDecisionLoop
     private readonly BardControl _control;
     private readonly BardSessionMemory _memory;
     private readonly BardRecoveryController _recovery;
+    private readonly PlanConstraintSet? _constraints;
 
     private BardDecisionConfig _config;
 
@@ -112,6 +132,7 @@ internal sealed class BardDecisionLoop
         _control = control;
         _memory = memory;
         _recovery = recovery;
+        _constraints = config.Constraints;
         _config = config;
         _tuning = config.Tuning;
         // D3：价格层是 opt-in 的一份纯值；null 时搜索的 `Prices` 也是 null，叶子逐位不变。
@@ -250,7 +271,7 @@ internal sealed class BardDecisionLoop
             if ((def.Tags & lane) == 0)
                 continue;
             ref readonly var view = ref _observation.View(action);
-            if (!BardCandidateGate.AllowedByKnowledge(action, in view, in state, _control))
+            if (!BardCandidateGate.AllowedByKnowledge(action, in view, in state, _control, _constraints, state.NowMs))
                 continue;
             var score = ModelScore(action, in state);
             destination[count++] = new BardCandidateScore(action, score);

@@ -36,6 +36,8 @@ internal sealed class ToyKernel : IPlanningKernel
     private readonly long _animationLockMs;
     private readonly int _obligationActionId;
     private readonly long _obligationDeadlineMs;
+    // 义务窗口的起点：玩具内核只有一个"从现在到截止"的窗口，起点固定 0。
+    private readonly long _obligationStartMs;
     // 可选约束集：给了就真的生效（IsLegal 与 AdvanceToNextEvent 都读它）。
     private readonly PlanConstraintSet? _constraints;
 
@@ -82,6 +84,7 @@ internal sealed class ToyKernel : IPlanningKernel
         _horizonMs = horizonMs;
         _obligationActionId = obligationActionId;
         _obligationDeadlineMs = obligationDeadlineMs;
+        _obligationStartMs = 0;
         _animationLockMs = animationLockMs;
         _constraints = constraints;
     }
@@ -366,9 +369,16 @@ internal sealed class ToyKernel : IPlanningKernel
         }
 
         // 义务记账：动作 id 对上就置位。
+        // 义务记账：动作 id 对上就满足。P2-WP2 起义务在状态里是一条**表项**（种类/主体/窗口/状态），
+        // 不再是单个 `ulong` 位——位图表达不了"什么时候截止"，而截止时刻正是
+        // `ObligationDeadline` 事件与对应等待的输入。
         if (_obligationActionId != 0 && action.ActionId == _obligationActionId)
-            nextState.SatisfiedObligations |= 1UL;
-
+        {
+            var obligation = nextState.IndexOfObligation(
+                PlanConstraintKind.ActionObligation, _obligationActionId, _obligationStartMs);
+            if (obligation >= 0)
+                nextState.Obligations[obligation].Satisfy(PlanFactStamp.Applied);
+        }
         nextState.AdvanceTo(advancedToMs);
         // 剩余量按"绝对就绪时刻 − 现在"现算；非 GCD 动作不改变就绪时刻。
         nextState.GcdRemainingMs = Math.Max(0, gcdReadyAtMs - advancedToMs);
@@ -712,11 +722,17 @@ internal sealed class ToyKernel : IPlanningKernel
     private readonly record struct ValueMemoEntry(PlannerState State, float Value);
 
     // 义务存在、截止已过、且没完成。
-    private bool ObligationMissed(in PlannerState state) =>
-        _obligationActionId != 0
-        && (state.SatisfiedObligations & 1UL) == 0
-        && state.NowMs >= _obligationDeadlineMs;
+    // 义务存在、截止已过、且没完成。
+    // 读的是**表项的状态**而不是位图：`Missed` 与"还没到期"必须分开（前者是证据，后者是还有机会）。
+    private bool ObligationMissed(in PlannerState state)
+    {
+        if (_obligationActionId == 0 || state.NowMs < _obligationDeadlineMs)
+            return false;
 
+        var obligation = state.IndexOfObligation(
+            PlanConstraintKind.ActionObligation, _obligationActionId, _obligationStartMs);
+        return obligation < 0 || !state.Obligations[obligation].IsSatisfied;
+    }
     // 按 (动作 id, 目标) 找规格：同一动作打不同目标可以是两个不同的规格，
     // 只按 id 找会把"打 A 的加成"错算到"打 B"上。
     private ToyActionSpec? FindSpec(in PlanAction action)

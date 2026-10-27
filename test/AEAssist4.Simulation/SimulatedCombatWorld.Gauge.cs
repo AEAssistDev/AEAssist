@@ -118,4 +118,29 @@ public sealed partial class SimulatedCombatWorld
     /// 这是模拟侧探针量，不是宿主契约；不进 `CombatFrame`。
     /// </summary>
     public int SongProcCount => _gaugeModel?.SongProcCount ?? 0;
+
+    // ── Army's Muse / Army's Ethos 的四个只读读数 ─────────────────────────────
+    //
+    // 形状与上面那四个**完全一样**：世界不认识"军神的加护"，只把同一个问题的答案从模型转出去。
+    // 这四个量从前没有任何读取口，于是推演侧算出来的 Muse/Ethos 无法与世界对账，
+    // 两边"看起来一致"只是因为没人比（`BardWorldParityTests` 的注释里就写着这句话）。
+    //
+    // **只读**：没有对应的方法能改它们。改它们的唯一路径仍是 `Advance`/`Apply` → `BardGaugeModel`
+    // 的私有写入点（换歌那一刻、军神自然到期那一刻、计时递减），也就是说这四条路读不到也写不进。
+
+    /// <summary>Army's Muse 的层数（0..4）；读不到时报 0。</summary>
+    public byte MuseStacks =>
+        TryReadGaugeField(SimulatedGaugeFieldId.MuseStacks, out var value) ? (byte)Math.Clamp(value, 0, 255) : (byte)0;
+
+    /// <summary>Army's Muse 的剩余毫秒（0 = 没有）；读不到时报 0。</summary>
+    public long MuseRemainingMs =>
+        TryReadGaugeField(SimulatedGaugeFieldId.MuseRemainingMs, out var value) ? Math.Max(0, value) : 0L;
+
+    /// <summary>Army's Ethos 存下来的层数（0..4）；读不到时报 0。</summary>
+    public byte EthosStacks =>
+        TryReadGaugeField(SimulatedGaugeFieldId.EthosStacks, out var value) ? (byte)Math.Clamp(value, 0, 255) : (byte)0;
+
+    /// <summary>Army's Ethos 的剩余毫秒（0 = 没有）；读不到时报 0。</summary>
+    public long EthosRemainingMs =>
+        TryReadGaugeField(SimulatedGaugeFieldId.EthosRemainingMs, out var value) ? Math.Max(0, value) : 0L;
 }

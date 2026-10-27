@@ -363,14 +363,24 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
 
 ### P1：诗人机制内核与状态估计
 
-- [ ] 实现共享事件推进、有效 GCD、动画锁、充能和终止。
-- [ ] 完整接入诗人动作、资源、随机机制与自身状态。
-- [ ] 保留 proc/连击真实剩余时间；按目标维护 DoT 与快照。
-- [ ] 接入敌人阶段、范围事实及固定团队模板。
-- [ ] 建立 checkpoint 的完整状态定义，含事件、随机流、在途信息与版本。
-- [ ] 完成独立机制核对与哈希失效测试。
+- [x] 实现共享事件推进、有效 GCD、动画锁、充能和终止。
+- [x] 完整接入诗人动作、资源、随机机制与自身状态。
+- [x] 保留 proc/连击真实剩余时间；按目标维护 DoT 与快照。（诗人没有连击，`ComboRemainingMs`/`ComboStep` 字段留着但内核不写；proc 相位由 `GlobalProcTicks` + `ActionUseCounts` 承载）
+- [ ] 接入敌人阶段、范围事实及固定团队模板。（范围事实：射程已在 `IsLegal` 判定，但"距离未知时不判"是**放过**而非建模；敌人阶段 `PlannerState.Phase` 仍无写入点；固定团队模板 `PlanPartyProfile.Baseline` 已接入收益与 DoT 快照）
+- [ ] 建立 checkpoint 的完整状态定义，含事件、随机流、在途信息与版本。（在途信息与版本字段齐备，但"checkpoint 定义"这个产物在全仓 `grep Checkpoint` 仍是 0 命中）
+- [x] 完成独立机制核对与哈希失效测试。
 
 退出：同源转移测试与外部机制证据通过；不含职业策略排序。
+
+**第九轮（修复轮）读数**（详见 `artifacts/planner-work/progress.md` "P1 修复轮"）：
+
+- 同源转移测试：`BardWorldParityTests` 6 条，**三个场景**（单目标 / 双目标 / 有死亡）逐字段对账，
+  比对活动歌、歌剩余、诗心、灵魂之声、Muse 层数与剩余、Ethos 层数与剩余、每个敌人身上的状态剩余与快照。
+- 外部机制证据：世界对账是唯一外部源。**它抓出了三个单测没抓到的真缺陷**
+  （单充能复唱永不恢复、Muse 速度曲线下标差一、瞬发生效时刻多算一个动画锁）。
+  但 `planner-acceptance-v1.md` §三 的"机制生效误差"门槛仍然**未冻结**——
+  对账比的是"两边相等"，不是"与真机观测的误差"，后者需要有外部观测源的夹具（P5）。
+- 两条计划项仍未打勾（敌人阶段 / checkpoint 定义），它们各自的缺口写在括号里。
 
 ### P2：统一约束、义务与执行桥
 
@@ -467,5 +477,16 @@ oracle 精确性、以及"两种不同的东西被压成一个值"这一族缺�
 执行记录见 `artifacts/planner-work/`（报告 `p0-report.md`、评审 `p0-review.md` /
 `p0-rereview.md` / `p0-review3.md` / `p0-review4.md` / `p0-review5.md` / `p0-review6.md` /
 `p0-review7.md`、修复 `p0-fix-report.md` / `p0-fix2-report.md`）。
-P1 进行中；P1 的范围研究见 `artifacts/planner-work/p1-scope.md`（5 个工作包）。
-P1–P6 未开始。P1 的范围研究见 `artifacts/planner-work/p1-scope.md`（只做范围，未实施）。
+
+**P1 已通过修复轮评审（第九轮 PASS）**。第八轮判 FAIL 的四条 blocker（状态写入 / 歌计时 /
+复唱组容量 / 世界对账）逐条关闭，由独立的第九轮评审用生产入口 + 12 个变异复核
+（12/12 捕获，0 存活）。读数见上面 P1 一节与 `progress.md` 的"P1 修复轮"与"第九轮评审"。
+评审与修复记录：`p1-scope.md`（5 个工作包）、`p1-review.md`（第八轮，FAIL）、
+`p1-wp1..wp5-report.md`（工作包报告）、`p1-fix-review.md`（第九轮，PASS）。
+
+**P1 仍有两项未打勾，如实登记**：
+- 敌人阶段（`PlannerState.Phase` 无写入点）与范围事实的完整建模（今天只在 `IsLegal` 里做射程硬判，
+  距离未知时**放过**而不是建模）。
+- checkpoint 的完整状态定义（字段齐备，但"checkpoint 定义"这个产物全仓仍无命中）。
+
+P2–P6 未开始。

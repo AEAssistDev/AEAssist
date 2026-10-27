@@ -1,0 +1,231 @@
+using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.Shared.Planning;
+
+namespace AEAssist.ACR.BardAI;
+
+/// <summary>
+/// 把 <see cref="BardControl"/> 的玩家控制翻译成规划器约束。**这是约束的生产路径，不是第二份控制状态。**
+///
+/// <para>
+/// P0/P1 冻结了约束的形状，但全仓 <c>new PlanConstraintSet()</c> 都在 <c>test/</c> 里——
+/// 于是"玩家按了热键"到"规划器看得见"之间没有一条链，<see cref="PlanConstraintSet.ConstraintVersion"/>
+/// 永远不会因为玩家控制而变，缓存因此不会失效。本类型就是那条链。
+/// </para>
+/// <para>
+/// <b>三类输入，三种归属</b>（归属决定"谁能让步"，见 <see cref="PlanOwnershipGate"/>）：
+/// </para>
+/// <list type="bullet">
+/// <item><description>定时抑制（"停爆发 60 秒"）：<see cref="PlanConstraintOwnership.PlayerHeld"/>。
+/// 它是玩家按住的意图，规划器不得主动放弃，但紧急策略下可覆盖。</description></item>
+/// <item><description>设置开关（"永久关掉爆发/DoT"）：<see cref="PlanConstraintOwnership.PlayerHeld"/>
+/// + **结束时刻未知**（只知道现在生效，不知道什么时候解禁——玩家不按回来就一直生效）。</description></item>
+/// <item><description>禁用名单里的单个动作：<see cref="PlanConstraintOwnership.PlayerHeld"/>。
+/// 同样是未知结束。</description></item>
+/// </list>
+/// <para>
+/// <b>保底填充不是约束。</b> <see cref="BardControl"/> 里"禁掉爆发射击会让 GCD lane 没有候选"
+/// 这条下界在 <see cref="BardControl.IsBlockedBy"/> 里实现，本类**不**为它造约束——
+/// 否则"玩家禁了所有动作"与"玩家什么都没禁"在规划器里会变成同一个空域，
+/// 而前者是一个可报告的不可行，后者是正常战斗。
+/// </para>
+/// </summary>
+public sealed class BardConstraintSource : IPlanConstraintSource
+{
+    // 爆发类别在 PlanActionKind 上没有对应值（爆发是职业概念，不是"GCD/oGCD"）。
+    // 所以类别禁令用 ActionBan 逐条禁止，而不是 CategoryBan：
+    // 拿 PlanActionKind.Gcd 去表达"禁爆发"会把整个 GCD lane 关掉。
+    //
+    // 这条选择是有意的：CategoryBan 的主体是 PlanActionKind，而诗人的"爆发"是
+    // { 猛者强击, 战斗之声, 光明神的最终乐章, 纷乱箭, 绝峰箭 } —— 它们横跨 GCD 与 oGCD。
+    private const string BurstSource = "ai.bard: burst suppression (planner constraint)";
+    private const string DotSource = "ai.bard: dot suppression (planner constraint)";
+    private const string BanSource = "ai.bard: banned action (planner constraint)";
+
+    private readonly BardControl _control;
+
+    /// <summary>构造：直接读 <paramref name="control"/> 的当前状态。</summary>
+    public BardConstraintSource(BardControl control)
+    {
+        _control = control ?? throw new ArgumentNullException(nameof(control));
+    }
+
+    /// <inheritdoc />
+    public string SourceName => "ai.bard.control";
+
+    /// <inheritdoc />
+    public int Contribute(long nowMs, PlanConstraintSet destination, out int full)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        full = 0;
+        var written = 0;
+
+        // ① 定时抑制：**绝对窗口** [按下, 解禁)。两端都已知，于是规划器能把它排进未来。
+        written += AddIfActive(
+            destination, nowMs, _control.BurstSuppressStartMs, _control.BurstSuppressUntilMs,
+            () => BurstActions(), BurstSource, ref full);
+        written += AddIfActive(
+            destination, nowMs, _control.DotSuppressStartMs, _control.DotSuppressUntilMs,
+            () => DotActions(), DotSource, ref full);
+
+        // ② 设置开关：结束时刻**未知**（玩家不按回来就一直生效）。
+        // 这一档必须用 CreateOpenEnded：编一个"到视界为止"的结束时刻会把一条仍然生效的禁令
+        // 悄悄放掉，而那是契约点名禁止的。
+        if (_control.BurstBlocked && !IsTimedActive(_control.BurstSuppressUntilMs, nowMs))
+            written += AddOpenEnded(destination, nowMs, BurstActions(), BurstSource, ref full);
+        if (_control.DotBlocked && !IsTimedActive(_control.DotSuppressUntilMs, nowMs))
+            written += AddOpenEnded(destination, nowMs, DotActions(), DotSource, ref full);
+
+        // ③ 禁用名单：逐条 ActionBan，结束未知。
+        var banned = _control.BannedActions;
+        foreach (var action in Enum.GetValues<BardAction>())
+        {
+            if (action == BardAction.BurstShot)
+                continue; // 保底填充：名单对它无效（与 `BardControl.IsBlockedBy` 同一条下界）。
+            if ((banned & (1UL << (int)action)) == 0)
+                continue;
+            written += AddOpenEnded(destination, nowMs, [(action, ActionKindOgcdOrGcd(action))], BanSource, ref full);
+        }
+
+        return written;
+    }
+
+    // 定时窗口是否还在生效（用于"设置开关"与"定时抑制"不重复记同一条）。
+    private static bool IsTimedActive(long untilMs, long nowMs) =>
+        PlannerClock.IsKnown(untilMs) && untilMs > nowMs;
+
+    // 把一组动作写成带绝对窗口的 ActionBan。
+    private int AddIfActive(
+        PlanConstraintSet destination,
+        long nowMs,
+        long startMs,
+        long untilMs,
+        Func<(BardAction Action, PlanActionKind Kind)[]> actions,
+        string source,
+        ref int full)
+    {
+        if (!IsTimedActive(untilMs, nowMs))
+            return 0;
+
+        // 起点必须已知：抑制的起点由按下那一刻写入，缺失说明状态不完整。
+        // 拿 nowMs 顶替会把窗口起点变成一个"看起来合理"的猜测——那正是本仓反复出错的那种写法。
+        if (!PlannerClock.IsKnown(startMs))
+            return 0;
+
+        return AddWindowed(destination, startMs, untilMs, actions(), source, nowMs, ref full);
+    }
+
+    // 写一组带已知窗口的 ActionBan。
+    private static int AddWindowed(
+        PlanConstraintSet destination,
+        long startMs,
+        long endMs,
+        (BardAction Action, PlanActionKind Kind)[] actions,
+        string source,
+        long nowMs,
+        ref int full)
+    {
+        // 窗口已经在过去：不写（历史由 `RemoveExpired` 清）。
+        if (endMs <= nowMs)
+            return 0;
+
+        var written = 0;
+        foreach (var (action, kind) in actions)
+        {
+            var constraint = PlanConstraint.Create(
+                PlanConstraintKind.ActionBan,
+                PlanHardness.Hard,
+                PlanConstraintOwnership.PlayerHeld,
+                (int)ActionIdOf(action),
+                startMs,
+                endMs,
+                source);
+            switch (destination.TryAdd(constraint, nowMs))
+            {
+                case PlanConstraintAddResult.Added:
+                case PlanConstraintAddResult.EvictedExpired:
+                    written++;
+                    break;
+                default:
+                    full++;
+                    break;
+            }
+        }
+
+        return written;
+    }
+
+    // 写一组"结束时刻未知"的 ActionBan（设置开关与禁用名单）。
+    private static int AddOpenEnded(
+        PlanConstraintSet destination,
+        long nowMs,
+        (BardAction Action, PlanActionKind Kind)[] actions,
+        string source,
+        ref int full)
+    {
+        var written = 0;
+        foreach (var (action, _) in actions)
+        {
+            var constraint = PlanConstraint.CreateOpenEnded(
+                PlanConstraintKind.ActionBan,
+                PlanHardness.Hard,
+                PlanConstraintOwnership.PlayerHeld,
+                (int)ActionIdOf(action),
+                nowMs,
+                source);
+            switch (destination.TryAdd(constraint, nowMs))
+            {
+                case PlanConstraintAddResult.Added:
+                case PlanConstraintAddResult.EvictedExpired:
+                    written++;
+                    break;
+                default:
+                    full++;
+                    break;
+            }
+        }
+
+        return written;
+    }
+
+    // 爆发类动作：与 `BardControl.IsBlockedBy` 用的是**同一组标签**，
+    // 两处各写一份名单早晚会分叉。
+    private static (BardAction Action, PlanActionKind Kind)[] BurstActions() =>
+        Tagged(a => (a.Tags & (BardActionTag.BurstBuff | BardActionTag.BurstCooldown)) != 0);
+
+    // DoT 类动作：同一条标签判据。
+    private static (BardAction Action, PlanActionKind Kind)[] DotActions() =>
+        Tagged(a => (a.Tags & (BardActionTag.Dot | BardActionTag.DotRefresh)) != 0);
+
+    private static (BardAction Action, PlanActionKind Kind)[] Tagged(Func<BardActionDef, bool> predicate)
+    {
+        var result = new List<(BardAction, PlanActionKind)>();
+        foreach (var action in Enum.GetValues<BardAction>())
+        {
+            ref readonly var def = ref BardActions.Of(action);
+            if (!predicate(def))
+                continue;
+            result.Add((action, KindOf(def)));
+        }
+
+        return [.. result];
+    }
+
+    // 计划侧的动作种类：只区分"吃不吃 GCD 槽"。爆发的 GCD 与 oGCD 都在同一组里被禁，
+    // 所以这里只影响诊断可读性，不影响判定（`ActionBan` 只看动作 id）。
+    private static PlanActionKind KindOf(in BardActionDef def) =>
+        (def.Tags & BardActionTag.Gcd) != 0 ? PlanActionKind.Gcd : PlanActionKind.Ogcd;
+
+    private static PlanActionKind ActionKindOgcdOrGcd(BardAction action) => KindOf(BardActions.Of(action));
+
+    /// <summary>
+    /// 诗人动作的**机制侧 id**（事实表里的那个数），转换的唯一出处。
+    ///
+    /// <para>
+    /// 约束的 <see cref="PlanConstraint.Subject"/> 装的是机制侧动作 id，而
+    /// <see cref="BardAction"/> 是包内的枚举序号——两者不是同一个数（前者是游戏动作 id，
+    /// 后者是数组下标）。把序号当 id 写进约束会让禁令指向一个不存在的动作，
+    /// 于是"玩家禁了猛者"在规划器里**一条都不生效**，而任何断言都不会红。
+    /// </para>
+    /// </summary>
+    private static uint ActionIdOf(BardAction action) => BardActions.Of(action).CanonicalId;
+}

@@ -42,6 +42,17 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <inheritdoc />
     public PlanConstraintSet? Constraints => _constraints;
 
+    /// <summary>
+    /// 本内核的机制模型哈希：直接取自 <see cref="BardModelHash.Current"/>。
+    ///
+    /// <para>
+    /// 让内核自报而不是让调用方去调 <c>WithModelHash</c>，是把"模型版本进缓存键"做成**代码**的唯一办法：
+    /// 一个没人调用的 helper 等于不存在的联结（<see cref="IPlanningKernel.Constraints"/> 的文档
+    /// 把这条失效方式写得很清楚，模型分量是同一个形状）。
+    /// </para>
+    /// </summary>
+    public ulong ModelHash => BardModelHash.Current;
+
     /// <summary>造一个起点状态：时间 0、GCD 就绪、没在唱歌、时间按事实表的歌时长。</summary>
     public PlannerState CreateStart()
     {
@@ -53,7 +64,10 @@ public sealed class BardPlanningKernel : IPlanningKernel
         state.MaxHp = 100_000;
         state.Mp = 10_000;
         state.CombatEndMs = _horizonMs;
-        state.Versions = PlanStateVersions.Initial;
+        // 起点状态**当场带上模型版本**：不是等调用方记得补一次 `WithModelHash`。
+        // 缓存键的第四个分量从第一帧起就非 0，于是"模型换了"这件事在缓存层立刻可见。
+        state.Versions = PlanStateVersions.Initial.WithModelHash(BardModelHash.Current);
+
 
         // 量谱初值全部写成"已知的 0"：没在唱歌、没诗心、没灵魂之声、没有加护。
         // 这不是"未知"——战斗开始时这些量确实是 0。把它们留成未知会让所有依赖量谱的动作
@@ -70,7 +84,15 @@ public sealed class BardPlanningKernel : IPlanningKernel
         SetKnown(ref state, PlanGaugeField.CodaArmy, 0);
         SetKnown(ref state, PlanGaugeField.CodaWanderer, 0);
 
+        // 4/5 节拍的全局相位从 0 起算（世界侧 `BardGaugeModel._procTicks` 同样从 0 起）。
+        SetKnown(ref state, PlanGaugeField.GlobalProcTicks, 0);
+
         // 复唱组：每个组初始满层。
+        //
+        // **容量不够时必须抛，不能 break。** 少写一个组等于那条动作在推演里没有冷却——
+        // 它可以被连打，而状态、收益、事件三类断言全都不会红（症状与"机制算错"同级，
+        // 且事后极难归因）。`PlanCapacity.RecastGroups` 是按事实表的组键数定的，
+        // 走到这个分支只可能是"事实表新增了组键而容量没跟上"，那是一个必须当场暴露的配置错误。
         var seen = new List<int>();
         foreach (var spec in BardActionTable.Actions)
         {
@@ -79,7 +101,12 @@ public sealed class BardPlanningKernel : IPlanningKernel
                 continue;
             seen.Add(groupKey);
             if (state.RecastGroupCount >= PlanCapacity.RecastGroups)
-                break;
+            {
+                throw new InvalidOperationException(
+                    $"PlanCapacity.RecastGroups is {PlanCapacity.RecastGroups} but the facts table declares "
+                    + $"at least {seen.Count} distinct recast group keys; the state would silently lose cooldowns.");
+            }
+
             var index = state.RecastGroupCount++;
             state.RecastGroups[index] = new PlanRecastSlot
             {
@@ -148,10 +175,49 @@ public sealed class BardPlanningKernel : IPlanningKernel
             return false;
         }
 
-        if (!spec.IsGcd && state.AnimationLockRemainingMs > 0)
+        // 动画锁挡**所有**动作，GCD 也挡。世界侧 `IsReady` 对三种 kind 一视同仁地要求
+        // `_animationLockMs <= 0`，而 `UseAction` 给每一发（GCD 与 oGCD 一样）都抬高它——
+        // 只给 oGCD 记账会让内核认为"GCD 之后可以立刻接一发 oGCD（甚至立刻下一发 GCD）"。
+        if (state.AnimationLockRemainingMs > 0)
         {
             reason = "the animation lock is still running";
             return false;
+        }
+
+        // 目标形状：声明了"挂到目标身上"的动作必须指向一个**此刻可行的敌人**；
+        // 其余动作不接受敌对目标（把治疗/自身 buff 指到敌人身上是另一个动作，不是这一发）。
+        var requiresHostile = BardActionTable.RequiresHostileTarget(spec);
+        if (requiresHostile != action.Target.IsEnemy)
+        {
+            reason = requiresHostile
+                ? "this action must be aimed at a hostile target"
+                : "this action does not take a hostile target";
+            return false;
+        }
+
+        if (requiresHostile)
+        {
+            var enemyIndex = state.IndexOfEnemy(action.Target.Enemy);
+            if (enemyIndex < 0)
+            {
+                reason = "the target is not in the enemy table";
+                return false;
+            }
+
+            if (!state.Enemies[enemyIndex].IsActionable)
+            {
+                reason = "the target is not actionable (untargetable, invulnerable, or its facts are unreliable)";
+                return false;
+            }
+
+            // 射程：动作自带的射程是事实表的值；敌人距离未知时**不判**（不知道就不要据此拒绝，
+            // 但也不要把"未知"当成"在射程内"——所以只在这条判定上放过，其余硬判据照旧）。
+            var distance = state.Enemies[enemyIndex].DistanceMilliYalms;
+            if (distance >= 0 && spec.RangeYalms > 0f && distance > spec.RangeYalms * 1_000f)
+            {
+                reason = $"the target is out of range ({distance / 1_000f} yalms > {spec.RangeYalms} yalms)";
+                return false;
+            }
         }
 
         // 复唱组：至少一层可用。
@@ -183,8 +249,34 @@ public sealed class BardPlanningKernel : IPlanningKernel
         var written = 0;
         var total = 0;
 
+        // 敌对目标的候选：**每个可行的敌人各一发**。没有可用敌人时，需要目标的动作整类缺席——
+        // 那是真实的域收缩（打不到就是打不到），不是截断，所以不置 `truncated`。
+        Span<PlanTargetId> targets = stackalloc PlanTargetId[PlanCapacity.Enemies];
+        var targetCount = 0;
+        for (var index = 0; index < state.EnemyCount; index++)
+        {
+            if (state.Enemies[index].IsActionable)
+                targets[targetCount++] = state.Enemies[index].Identity;
+        }
+
         foreach (var spec in BardActionTable.Actions)
         {
+            if (BardActionTable.RequiresHostileTarget(spec))
+            {
+                for (var index = 0; index < targetCount; index++)
+                {
+                    var aimed = PlanAction.Of(spec.ActionId, spec.Kind, PlanTarget.EnemyOf(targets[index]));
+                    if (!IsLegal(state, aimed, out _))
+                        continue;
+
+                    total++;
+                    if (written < destination.Length)
+                        destination[written++] = aimed;
+                }
+
+                continue;
+            }
+
             var action = PlanAction.Of(spec.ActionId, spec.Kind, PlanTarget.Self);
             if (!IsLegal(state, action, out _))
                 continue;
@@ -227,8 +319,8 @@ public sealed class BardPlanningKernel : IPlanningKernel
         if (spec is null)
             return false;
 
-        // 生效时刻：读条动作加读条时长；瞬发动作加动画锁。
-        // **它不等于 `NowMs`**——这是本内核与 P0 玩具机制最重要的差别。
+        // 生效时刻：读条动作加读条时长，瞬发动作就在提交时刻。
+        // **它不等于 `NowMs`** 只对读条成立——这是本内核与 P0 玩具机制最重要的差别。
         var effective = EffectiveInstantOf(state.NowMs, spec);
         effectiveAtMs = effective;
 
@@ -237,43 +329,135 @@ public sealed class BardPlanningKernel : IPlanningKernel
         // 先把时间推进到生效时刻：所有的到期、恢复、跳伤都在这段里结算。
         Advance(ref next, effective);
 
-        // 复唱组：用掉一层。
+        // 复唱组：用掉一层，并让**这一发**的单次复唱跟着此刻的动作速度走。
+        //
+        // 这是动作速度唯一的落点：`GcdDurationMs` 只是一个读数，真正决定"下一发什么时候能按"的是
+        // 本槽位的 `Charges`/`NextChargeAtMs`。只写 `GcdDurationMs` 会被复唱门禁原样盖掉。
         var groupKey = BardActionTable.GroupKeyOf(spec);
         var groupIndex = next.IndexOfRecastGroup(groupKey);
         if (groupIndex >= 0)
-            next.RecastGroups[groupIndex].ConsumeCharge(effective);
-
-        // GCD：从**生效时刻**起算，且时长按当前动作速度缩放。
-        if (spec.IsGcd)
         {
-            var speed = BardMechanics.ActionSpeedMultiplier(next);
-            var gcd = (long)Math.Round(state.GcdDurationMs * speed);
+            var perCharge = spec.RecastMs;
+            if (spec.IsGcd)
+            {
+                // 基准档在这里读，**不是** `state.GcdDurationMs`：后者是上一发算出来的结果，
+                // 拿它再乘一次速度就是二次缩放（0.84 会变成 0.7056）。
+                var baseline = GeneratedFacts.GcdSlotMs;
+                perCharge = (long)Math.Round(baseline * BardMechanics.ActionSpeedMultiplier(next));
+            }
+
+            next.RecastGroups[groupIndex].ConsumeCharge(effective, perCharge);
+        }
+
+        // GCD 的剩余量从**复唱槽**派生，不另存一份算术。
+        if (spec.IsGcd && groupIndex >= 0)
+        {
+            var group = next.RecastGroups[groupIndex];
+            next.GcdDurationMs = group.PerChargeMs;
+            next.GcdRemainingMs = group.RemainingToNextChargeMs(effective);
+        }
+        else if (spec.IsGcd)
+        {
+            // 没有 GCD 复唱组（只有玩具内核会这样）：退回基准档乘速度。
+            var gcd = (long)Math.Round(GeneratedFacts.GcdSlotMs * BardMechanics.ActionSpeedMultiplier(next));
             next.GcdDurationMs = gcd;
             next.GcdRemainingMs = gcd;
         }
-        else
-        {
-            next.AnimationLockRemainingMs = Math.Max(next.AnimationLockRemainingMs, spec.AnimationLockMs);
-        }
+
+        // 动画锁：**每一发都要设，GCD 也一样。** 它挡的是"这一发之后还能不能马上再按"。
+        // 世界侧 `UseAction` 对三种 kind 一视同仁地抬高 `_animationLockMs`，而 `IsReady` 要求它归零——
+        // 于是真机上"GCD 之后立刻接一发 oGCD"要等那 600 ms，本内核若只给 oGCD 记账，
+        // 就会认为 GCD 与 oGCD 可以同刻连打，而这一点在任何读数上都不显形（只是搜索多出了一些假分支）。
+        next.AnimationLockRemainingMs = Math.Max(next.AnimationLockRemainingMs, spec.AnimationLockMs);
 
         // 量谱效果：换歌、加减诗心/灵魂之声、清尾声。
         ApplyGaugeEffects(ref next, spec, effective);
+
+        // 状态施加：按世界的三段顺序——量谱效果 → 状态 → （本内核没有累积规则）。
+        if (!ApplyStatuses(ref next, spec, action, effective))
+            return false;
+
+        // 消耗自己身上的状态（辉煌箭吃鹰眼与纷乱箭）。
+        foreach (var consumed in spec.ConsumedStatuses)
+            BardMechanics.ConsumeSelfStatus(ref next, consumed);
 
         nextState = next;
         return true;
     }
 
     /// <summary>
-    /// 一个动作从某个提交时刻开始，**何时生效**。读条动作加读条时长，瞬发动作加动画锁。
+    /// 施加本动作声明的状态。返回 <c>false</c> 表示状态表满了——那是一次**失败**，
+    /// 不是"静默跳过"（世界侧同一条语义：半挂的状态比失败更糟）。
+    ///
+    /// <para>
+    /// proc 节拍里的"第几次提交"读 <see cref="PlannerState.ActionUseCounts"/>：它按动作 id 记
+    /// **成功提交次数**（世界侧 <c>_usedActionCounts</c> 的同口径），不是全局命中数。
+    /// 少了这半边，鹰眼（每 3 次）与重射（每 5 次）会永远在第 1 次就成立，于是每次打都挂一条新 buff。
+    /// </para>
+    /// <para>
+    /// <b>计数对所有动作生效，不只对有状态的那些。</b> 早退分支曾经放在计数之前，于是
+    /// 40 条动作里**没声明状态的 23 条**（含光明神的最终乐章、行吟、冲刺、全部减伤）
+    /// 的 <see cref="PlannerState.ActionUseCountOf"/> 恒为 0，而它的文档写的是"已经被成功提交了几次"
+    /// —— 那句话对那 23 条是假的。今天没有消费者会读错（声明节拍的 7 条都有状态），
+    /// 但"用了几次"这个问题只有一个答案，不该因为"这一发顺带挂了什么"而改变。
+    /// </para>
+    /// </summary>
+    private static bool ApplyStatuses(ref PlannerState state, in BardActionSpec spec, in PlanAction action, long effectiveAtMs)
+    {
+        var useOrdinal = state.ActionUseCountOf(spec.ActionId) + 1;
+        var target = action.Target.IsEnemy ? action.Target.Enemy : PlanTargetId.None;
+        var bonus = BardMechanics.PlanStatusBonus.At(effectiveAtMs);
+
+        if (spec.AppliedStatuses.Length == 0)
+        {
+            // 没有状态要挂，但**这一发确实发生了**：次数照记。
+            state.RecordActionUse(spec.ActionId);
+            return true;
+        }
+
+        // 容量预检与施加循环**紧挨着、用同一份判据**：免得"预检放行、施加静默跳过"。
+        // 本内核的容量是固定表，预检与施加对同一个动作必然得到同一批条目，所以两遍共用一次判定。
+        Span<int> applied = stackalloc int[spec.AppliedStatuses.Length];
+        var appliedCount = 0;
+        for (var index = 0; index < spec.AppliedStatuses.Length; index++)
+        {
+            if (!BardMechanics.ShouldApplyStatus(state, spec.AppliedStatuses[index], useOrdinal, target))
+                continue;
+            applied[appliedCount++] = index;
+        }
+
+        for (var index = 0; index < appliedCount; index++)
+        {
+            if (!BardMechanics.TryApplyStatus(ref state, spec.AppliedStatuses[applied[index]], effectiveAtMs, target, bonus))
+                return false;
+        }
+
+        // 成功提交之后才推进次数（与世界的 `RecordActionUsed` 同一时刻）。
+        // 失败路径（上面 return false）**不**推进：那一发没有发生。
+        state.RecordActionUse(spec.ActionId);
+        return true;
+    }
+
+    /// <summary>
+    /// 一个动作从某个提交时刻开始，**何时生效**：读条动作加读条时长，瞬发动作**就在提交时刻生效**。
     ///
     /// <para>
     /// 单独抽成一个静态方法，是为了让"生效时刻 ≠ 提交时刻"这条契约能被直接测到：
-    /// 机制约束落在生效时刻上，如果它可以被简化成 `NowMs`，
-    /// 那么读条、动画锁、宿主延迟就全部从模型里消失了。
+    /// 机制约束落在生效时刻上，如果它可以被简化成 <c>NowMs</c>，读条就完全从模型里消失了。
     /// </para>
+    /// <para>
+    /// <b>瞬发动作不加动画锁。</b> 动画锁是"这一发**之后**还要占多久手"，不是"这一发之前要等多久"——
+    /// 世界侧的 <c>UseAction</c> 就是把效果落在提交那一毫秒、再把 <c>_animationLockMs</c> 抬高去挡**下一发**。
+    /// 旧实现把动画锁加在生效时刻上，两个后果都很安静：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>每一个 GCD 之间凭空多出 600 ms（2 500 → 3 100），整场 GCD 数少 24%
+    /// ——收益曲线整体缩水，而所有相对比较看起来都还正常；</description></item>
+    /// <item><description>每一条 DoT 的施加时刻都比世界晚一个动画锁，于是<strong>整个快照与全部跳伤边界平移</strong>，
+    /// 同源对账里表现为"世界 30 000 / 内核 30 600"这种常数偏差。</description></item>
+    /// </list>
     /// </summary>
-    public static long EffectiveInstantOf(long nowMs, in BardActionSpec spec) =>
-        nowMs + (spec.CastMs > 0 ? spec.CastMs : spec.AnimationLockMs);
+    public static long EffectiveInstantOf(long nowMs, in BardActionSpec spec) => nowMs + spec.CastMs;
     private static void ApplyGaugeEffects(ref PlannerState state, in BardActionSpec spec, long effectiveAtMs)
     {
         foreach (var effect in spec.GaugeEffects)
@@ -306,111 +490,62 @@ public sealed class BardPlanningKernel : IPlanningKernel
         }
     }
 
-    /// <summary>把状态推进到某一刻：结算歌到期、Muse/Ethos 到期、复唱恢复。</summary>
-    private static void Advance(ref PlannerState state, long toMs)
-    {
-        if (toMs <= state.NowMs)
-            return;
+    /// <summary>把状态推进到某一刻：量谱侧的到期与判定全部转交给 <see cref="BardMechanics.AdvanceTo"/>。</summary>
+    private static void Advance(ref PlannerState state, long toMs) => BardMechanics.AdvanceTo(ref state, toMs);
 
-        var fromMs = state.NowMs;
-        state.AdvanceTo(toMs);
+    /// <summary>
+    /// 一段区间的收益 = 这个动作自身的效果 + 区间内的被动累积（DoT 跳伤）。
+    ///
+    /// <para>
+    /// 契约要求它"**同时**包含被动累积与这个动作自身的效果"。只算前者会让"挂着两条 DoT 时补一发"
+    /// 与"什么都没挂时补一发"同价，于是搜索学不到"补 DoT 是投资"——而两条分支的
+    /// <c>CumulativeReward</c> 看起来都正常。算式集中在 <see cref="BardRewardModel"/>，
+    /// 本方法只做转交：两处各算一遍就等于两个真相。
+    /// </para>
+    /// </summary>
+    public float RewardOfTransition(in PlannerState before, in PlanAction action, in PlannerState after, long fromMs, long toMs) =>
+        BardRewardModel.TransitionReward(before, action, fromMs, toMs);
 
-        // 歌到期：结束歌、归零诗心；军神自然到期时存 Ethos（**不发 Muse**，见 BardMechanics.ExpireSong）。
-        var songRemaining = BardMechanics.GaugeOf(state, PlanGaugeField.SongRemainingMs);
-        if (BardMechanics.SongOf(state) != 0 && songRemaining <= 0)
-            BardMechanics.ExpireSong(ref state, toMs);
-
-        // Muse / Ethos 到期：层数跟着归零。
-        ExpireGaugeIfDue(ref state, PlanGaugeField.MuseRemainingMs, PlanGaugeField.MuseStacks, fromMs);
-        ExpireGaugeIfDue(ref state, PlanGaugeField.EthosRemainingMs, PlanGaugeField.EthosStacks, fromMs);
-
-        // 复唱：把这一段的恢复结算掉。
-        for (var index = 0; index < state.RecastGroupCount; index++)
-            RestoreCharges(ref state.RecastGroups[index], toMs);
-    }
-
-    private static void ExpireGaugeIfDue(ref PlannerState state, PlanGaugeField remainingField, PlanGaugeField stacksField, long fromMs)
-    {
-        var remaining = BardMechanics.GaugeOf(state, remainingField);
-        if (remaining <= 0)
-            return;
-
-        var elapsed = state.NowMs - fromMs;
-        var next = remaining - (int)elapsed;
-        if (next <= 0)
-        {
-            state.SetGauge(remainingField, 0, PlannerClock.UnknownMs, PlanFactStamp.Applied);
-            state.SetGauge(stacksField, 0, PlannerClock.UnknownMs, PlanFactStamp.Applied);
-        }
-        else
-        {
-            state.SetGauge(remainingField, next, PlannerClock.UnknownMs, PlanFactStamp.Applied);
-        }
-    }
-
-    private static void RestoreCharges(ref PlanRecastSlot slot, long nowMs)
-    {
-        if (slot.Charges >= slot.MaxCharges || !PlannerClock.IsKnown(slot.NextChargeAtMs))
-            return;
-        if (nowMs < slot.NextChargeAtMs)
-            return;
-
-        slot.Charges++;
-        slot.Stamp = PlanFactStamp.Applied;
-        if (slot.Charges >= slot.MaxCharges)
-            slot.NextChargeAtMs = PlannerClock.UnknownMs;
-        else
-            slot.NextChargeAtMs = slot.NextChargeAtMs + slot.PerChargeMs;
-    }
-
-    /// <inheritdoc />
-    public float RewardOfTransition(in PlannerState before, in PlanAction action, in PlannerState after, long fromMs, long toMs)
-    {
-        if (action.IsWait)
-            return 0f;
-
-        var spec = BardActionTable.Find(action.ActionId);
-        return spec?.Potency ?? 0f;
-    }
-
-    /// <inheritdoc />
-    public float HorizonScore(in PlannerState state, long horizonMs) => 0f;
+    /// <summary>
+    /// 搜索区间剩余部分的收益。**算不出就是 <see cref="float.NaN"/>，不是 0。**
+    ///
+    /// <para>
+    /// <c>0</c> 表示"确实没有未来了"，用它顶替"我不知道"会让每个末端都被断言成"到此为止值 0"，
+    /// 而 <c>Score</c> 仍然自洽、差值恒等式仍然成立，所以**没有任何可见症状**。
+    /// </para>
+    /// </summary>
+    public float HorizonScore(in PlannerState state, long horizonMs) =>
+        BardRewardModel.HorizonScore(state, horizonMs);
 
     /// <inheritdoc />
     public bool IsTerminal(in PlannerState state, long horizonMs) =>
         state.IsDead || state.IsCombatEnded || state.NowMs >= horizonMs || state.HasCombatEndedBy(state.NowMs);
 
     /// <summary>
-    /// 下一个有意义事件：GCD 就绪、动画锁结束、复唱恢复一层、歌到期、Muse/Ethos 到期、视界。
+    /// 下一个有意义事件：读条结束、动画锁结束、GCD 就绪、复唱恢复一层、歌/Muse/Ethos 到期、战斗终止、视界。
     /// 取**最早**的那个，且严格晚于当前时刻（否则搜索会在原地打转）。
+    ///
+    /// <para>
+    /// **"哪一刻"与"哪一类"必须出自同一份规则**：两者都问 <see cref="BardEventSchedule"/>。
+    /// 旧实现只算时刻、把种类恒写成 <see cref="PlanEventKind.GcdReady"/>，
+    /// 于是同刻多类事件在推演里退化成同一类，<see cref="PlanEventOrder"/> 的总序**在推进路径上无人消费**。
+    /// </para>
+    /// <para>
+    /// 推进不物化成 <see cref="PlanAction.Wait"/>：那是候选域里的一等动作，要过 <see cref="IsLegal"/>；
+    /// 而"时间跨到下一个机制边界"不是动作，它是 <see cref="PlanStep.Advance"/>。
+    /// </para>
     /// </summary>
     public bool AdvanceToNextEvent(in PlannerState state, long horizonMs, out PlannerState nextState, out PlanEventKey atMs)
     {
-        var next = PlannerClock.UnknownMs;
-
-        Consider(ref next, state.GcdRemainingMs > 0 ? state.NowMs + state.GcdRemainingMs : PlannerClock.UnknownMs);
-        Consider(ref next, state.AnimationLockRemainingMs > 0 ? state.NowMs + state.AnimationLockRemainingMs : PlannerClock.UnknownMs);
-
-        for (var index = 0; index < state.RecastGroupCount; index++)
+        if (!BardEventSchedule.TryResolve(state, horizonMs, out atMs))
         {
-            var slot = state.RecastGroups[index];
-            if (slot.Charges < slot.MaxCharges && PlannerClock.IsKnown(slot.NextChargeAtMs))
-                Consider(ref next, slot.NextChargeAtMs);
+            nextState = state;
+            return false;
         }
 
-        var songRemaining = BardMechanics.GaugeOf(state, PlanGaugeField.SongRemainingMs);
-        if (BardMechanics.SongOf(state) != 0 && songRemaining > 0)
-            Consider(ref next, state.NowMs + songRemaining);
-
-        ConsiderForGauge(ref next, state, PlanGaugeField.MuseRemainingMs);
-        ConsiderForGauge(ref next, state, PlanGaugeField.EthosRemainingMs);
-
-        if (PlannerClock.IsKnown(state.CombatEndMs))
-            Consider(ref next, state.CombatEndMs);
-
-        Consider(ref next, horizonMs);
-
-        if (!PlannerClock.IsKnown(next) || next <= state.NowMs)
+        // 双保险：事件表已经只收严格未来的候选，这里再挡一次零推进。
+        // 搜索侧也挡（`PlanOracle.ExpandToNextEvent`），三处都挡是因为这一条的自环代价是整个穷举。
+        if (atMs.DueAtMs <= state.NowMs)
         {
             nextState = state;
             atMs = default;
@@ -418,30 +553,27 @@ public sealed class BardPlanningKernel : IPlanningKernel
         }
 
         var advanced = state.Clone();
-        Advance(ref advanced, next);
+        Advance(ref advanced, atMs.DueAtMs);
         nextState = advanced;
-        atMs = new PlanEventKey(next, PlanEventKind.GcdReady, 0);
-        return true;
+        return nextState.NowMs > state.NowMs;
     }
 
-    private static void ConsiderForGauge(ref long next, in PlannerState state, PlanGaugeField field)
-    {
-        var remaining = BardMechanics.GaugeOf(state, field);
-        if (remaining > 0)
-            Consider(ref next, state.NowMs + remaining);
-    }
+    /// <summary>
+    /// 视界截断补偿。**只有"确实没有未来"时才返回 0**（战斗结束、越过已知终点、已死）——
+    /// 那三种情形下 <c>0</c> 是精确读数，不是占位。其余一律 <see cref="float.NaN"/>：
+    /// 精确的 <c>V</c> 要把这个状态到终点的整个 MDP 解出来，而本方法拿到的是一个状态、不是一棵树。
+    /// </summary>
+    public float EstimateTerminalValue(in PlannerState state, long horizonMs) =>
+        BardRewardModel.TerminalValue(state, horizonMs);
 
-    private static void Consider(ref long next, long candidate)
-    {
-        if (!PlannerClock.IsKnown(candidate) || candidate <= 0)
-            return;
-        if (!PlannerClock.IsKnown(next) || candidate < next)
-            next = candidate;
-    }
-
-    /// <inheritdoc />
-    public float EstimateTerminalValue(in PlannerState state, long horizonMs) => 0f;
-
-    /// <inheritdoc />
+    /// <summary>
+    /// 训练标签 <c>ReturnToGo</c>：仍然是 <see cref="float.NaN"/>。
+    ///
+    /// <para>
+    /// 它与 <see cref="EstimateTerminalValue"/> 是**同一个函数作用在不同的参上**（契约原文），
+    /// 所以前者的可算性一旦确定，后者不会更宽：精确期望收益需要解 MDP，本内核不提供。
+    /// 为了"看起来完整"填 0 正是这一轮要消灭的那个错，不能换个方法名再犯一次。
+    /// </para>
+    /// </summary>
     public float EstimateReturnToGo(in PlannerState state, long horizonMs) => float.NaN;
 }

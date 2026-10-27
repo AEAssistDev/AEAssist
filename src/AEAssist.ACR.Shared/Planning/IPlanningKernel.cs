@@ -125,4 +125,20 @@ public interface IPlanningKernel
     /// </para>
     /// </summary>
     PlanConstraintSet? Constraints => null;
+
+    /// <summary>
+    /// 内核当前机制模型的哈希；<c>0</c> 表示这个内核没有模型（玩具机制）。
+    ///
+    /// <para>
+    /// 存在的理由与 <see cref="Constraints"/> 完全一样，只是对象换成第四个版本分量：
+    /// 契约要求"模型换了 → 缓存不能复用"，而"约定"式的实现方式是让每个调用点自己记得
+    /// 去调 <see cref="PlanStateVersions.WithModelHash"/>——那个 helper 于是永远没人调用。
+    /// 这里由内核**自报**哈希，规划入口自动把它织进起点状态，调用方没有机会忘记。
+    /// </para>
+    /// <para>
+    /// 返回 <c>0</c> 表示"没有模型"，不是"模型哈希恰好是 0"：折进
+    /// <see cref="PlanStateVersions.ModelVersion"/> 时 0 会被跳过，不会把 1 冒充成模型版本。
+    /// </para>
+    /// </summary>
+    ulong ModelHash => 0UL;
 }

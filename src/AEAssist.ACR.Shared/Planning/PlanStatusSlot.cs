@@ -15,6 +15,12 @@ namespace AEAssist.ACR.Shared.Planning;
 /// 到期未知时必须是 <see cref="PlannerClock.UnknownMs"/> 且 <see cref="Stamp"/> 为
 /// <see cref="PlanFactConfidence.Unknown"/>。"满时长冒充未知"是禁止的。
 /// </para>
+/// <para>
+/// DoT 槽位还带一份 <see cref="DotSnapshot"/>：挂上去那一刻锁定的增伤倍率与暴击/直击发动率。
+/// 快照与到期时刻是**两件事**：到期会被刷新推后，快照只在施加/刷新那一刻重拍。
+/// 所以它没有公开的设值入口，唯一的写路径是 <see cref="LockDotSnapshot"/>（必须给出锁定时刻），
+/// 且锁定时刻只许向前——"打了一个 GCD 之后按当下的面板重算一遍"在数据模型里没有位置可放。
+/// </para>
 /// </summary>
 public struct PlanStatusSlot
 {
@@ -35,6 +41,12 @@ public struct PlanStatusSlot
 
     /// <summary>这个状态是谁施加的、有多可信。</summary>
     public PlanFactStamp Stamp;
+
+    /// <summary>
+    /// DoT 的面板快照（施加/刷新那一刻锁定）。非 DoT 状态留成 <see cref="PlanDotSnapshot.Unlocked"/>
+    /// ——"这个状态不跳伤害"与"这是 DoT 但面板读不到"因此是两回事。
+    /// </summary>
+    public PlanDotSnapshot DotSnapshot;
 
     /// <summary>这个槽位是否承载一个真实状态。</summary>
     public readonly bool IsUsed => StatusId != 0;
@@ -61,6 +73,42 @@ public struct PlanStatusSlot
         Stamp = stamp;
     }
 
+    /// <summary>
+    /// 施加/刷新一个 DoT 槽位：把到期推到某个绝对时刻，并在**同一个时刻**锁定面板快照。
+    ///
+    /// <para>
+    /// 为什么快照必须走这个入口而不是让调用方先 <c>RefreshUntil</c> 再自己写 <see cref="DotSnapshot"/>：
+    /// 世界侧刷新就是重拍快照（`test/AEAssist4.Simulation/SimulatedCombatWorld.Effects.cs` 的
+    /// <c>ApplyStatus</c>：刷新分支里 <c>_statusRuntimes[index] = RuntimeFor(...)</c>，旧面板作废）。
+    /// 把两件事绑在一次调用里，"刷新了但快照没重拍"与"快照重拍了但到期没动"都不会发生。
+    /// </para>
+    /// <para>
+    /// 刷新**不重置**跳伤节拍：DoT 走目标身上的全局 3 秒时钟
+    /// （`SimulatedCombatWorld.Time.cs` 的 <c>_dotTickPhaseMs</c>），所以这里没有相位字段可动。
+    /// </para>
+    /// </summary>
+    public void RefreshDotUntil(
+        long expirationAtMs,
+        byte stacks,
+        PlanFactStamp stamp,
+        long lockedAtMs,
+        int damageMultiplierMilli,
+        int criticalHitRateMilli,
+        int criticalHitMultiplierMilli,
+        int directHitRateMilli,
+        int directHitMultiplierMilli)
+    {
+        // 锁定时刻不得早于上一次施加：快照只能被重拍，不能被"改早"。
+        if (DotSnapshot.IsLocked && lockedAtMs < DotSnapshot.LockedAtMs)
+            throw new ArgumentOutOfRangeException(
+                nameof(lockedAtMs), lockedAtMs, "A DoT snapshot is re-locked at apply or refresh instants only; its lock instant never moves backwards.");
+        RefreshUntil(expirationAtMs, stacks, stamp);
+        DotSnapshot.Lock(
+            lockedAtMs, damageMultiplierMilli,
+            criticalHitRateMilli, criticalHitMultiplierMilli,
+            directHitRateMilli, directHitMultiplierMilli, stamp);
+    }
+
     /// <summary>到期后清空槽位（层数与来源一起清，避免残值被当成"刚刷新过"）。</summary>
     public void Expire()
     {
@@ -70,5 +118,6 @@ public struct PlanStatusSlot
         SourceObjectId = 0;
         CanDispel = false;
         Stamp = PlanFactStamp.Unknown;
+        DotSnapshot.Unlock();
     }
 }

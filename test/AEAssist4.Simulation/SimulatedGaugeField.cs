@@ -25,6 +25,26 @@ public readonly record struct SimulatedGaugeField(SimulatedGaugeFieldId Id, stri
 
     /// <summary>诗人：已持有的尾声种类数（0..3）。**派生字段**——从三个 Coda 槽位数出来，不是载荷里的独立字段。</summary>
     public static SimulatedGaugeField CodaCount => new(SimulatedGaugeFieldId.CodaCount, "尾声种类数");
+
+    // 下面四个是 Army's Muse / Army's Ethos 的**剩余量**。它们是世界侧本来就有的状态
+    //（`BardGaugeModel` 的四个私有字段），只是从前没有任何读取口——于是推演侧算出来的 Muse/Ethos
+    // 无法与世界对账，两边"看起来一致"只是因为没人比。
+    //
+    // 为什么单独给层数与剩余毫秒各一个 id，而不是合成一条"有没有 Muse"：推演侧存的是
+    //（层数, 剩余毫秒）两个量，速度乘子只读层数、换歌继承只读剩余是否为正；
+    // 合成一条就再也分不清"0 层但有剩余"与"有层且快到期"这两种不同的状态。
+
+    /// <summary>诗人：Army's Muse 的层数（0..4）。</summary>
+    public static SimulatedGaugeField MuseStacks => new(SimulatedGaugeFieldId.MuseStacks, "军神的加护层数");
+
+    /// <summary>诗人：Army's Muse 的剩余毫秒（0 = 没有）。</summary>
+    public static SimulatedGaugeField MuseRemainingMs => new(SimulatedGaugeFieldId.MuseRemainingMs, "军神的加护剩余");
+
+    /// <summary>诗人：Army's Ethos 存下来的层数（0..4）。</summary>
+    public static SimulatedGaugeField EthosStacks => new(SimulatedGaugeFieldId.EthosStacks, "军神的意志层数");
+
+    /// <summary>诗人：Army's Ethos 的剩余毫秒（0 = 没有）。</summary>
+    public static SimulatedGaugeField EthosRemainingMs => new(SimulatedGaugeFieldId.EthosRemainingMs, "军神的意志剩余");
 }
 
 /// <summary>
@@ -44,5 +64,15 @@ public enum SimulatedGaugeFieldId : byte
     /// <summary>歌剩余毫秒。</summary>
     SongRemainingMs,
     /// <summary>尾声种类数（由三个 Coda 槽位派生）。</summary>
-    CodaCount
+    CodaCount,
+    // 新字段一律**追加在末尾**：`Id` 的数值进了事实导出与保真比对（按名字发布，但调试日志里
+    // 出现的是数值），插在中间会让既有读数整体错位。
+    /// <summary>Army's Muse 层数（世界侧私有状态，不在 `BardGauge` 载荷里）。</summary>
+    MuseStacks,
+    /// <summary>Army's Muse 剩余毫秒。</summary>
+    MuseRemainingMs,
+    /// <summary>Army's Ethos 存储层数。</summary>
+    EthosStacks,
+    /// <summary>Army's Ethos 剩余毫秒。</summary>
+    EthosRemainingMs
 }

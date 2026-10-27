@@ -1,3 +1,5 @@
+using AEAssist.ACR.Shared.Planning;
+
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI.Ai;
@@ -29,12 +31,44 @@ internal static class BardCandidateGate
         in BardActionView view,
         in BardState state,
         BardControl control)
+        => AllowedByKnowledge(action, view, state, control, constraints: null, atMs: 0);
+
+    /// <summary>
+    /// 同一条候选资格，再加**规划器约束**这一道。
+    ///
+    /// <para>
+    /// 为什么不把约束并进 <see cref="BardControl.IsBlocked"/>：控制层是"玩家按了什么"，
+    /// 约束是"这一刻整个搜索域里什么不许做"——后者还包括时间轴窗口、行动锁这些玩家没按过的。
+    /// 两者压成一个，<see cref="PlanConstraintOwnership"/> 的三档归属就永远没有读者。
+    /// </para>
+    /// <para>
+    /// <paramref name="constraints"/> 为 null 时**逐位等同于**旧行为（P1 之前没有约束这条路）。
+    /// 这条"不给就等于不存在"的形状是有意的：约束接进来不能顺便改掉默认行为，
+    /// 否则"接了约束"与"改了策略"两件事会同时发生，读数分不开。
+    /// </para>
+    /// </summary>
+    internal static bool AllowedByKnowledge(
+        BardAction action,
+        in BardActionView view,
+        in BardState state,
+        BardControl control,
+        PlanConstraintSet? constraints,
+        long atMs)
     {
         if (!view.Ready || control.IsBlocked(action))
             return false;
         // DoT 黑名单是**环境硬约束**，不是估值：被时间轴声明为不可施加 DoT 的单位，
         // 三条 DoT 动作直接不进候选（世界侧也会拒绝）。没有目标表时这个位恒 false。
-        return !IsDotAction(action) || !state.CurrentTarget.IsDotBlacklisted;
+        if (IsDotAction(action) && state.CurrentTarget.IsDotBlacklisted)
+            return false;
+        if (constraints is null)
+            return true;
+
+        // 规划侧的动作种类：诗人的 GCD / oGCD 与 `PlanActionKind` 一一对应。
+        var kind = (BardActions.Of(action).Tags & BardActionTag.Gcd) != 0
+            ? PlanActionKind.Gcd
+            : PlanActionKind.Ogcd;
+        return !constraints.IsProhibited(atMs, (int)BardActions.Of(action).CanonicalId, kind, PlanTargetId.None);
     }
 
     // 第二个焦点的搜索只换“目标相关状态”：当前目标、两条 DoT、快照与寿命。资源/歌/proc/GCD

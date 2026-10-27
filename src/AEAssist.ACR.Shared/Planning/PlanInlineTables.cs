@@ -78,3 +78,33 @@ public struct PlanTimelineEventTable
     // 唯一元素；[InlineArray] 要求恰好一个实例字段。
     private PlanTimelineEvent _element0;
 }
+
+/// <summary>
+/// 动作提交次数表的内联缓冲（容量 <see cref="PlanCapacity.ActionUseCounters"/>）。
+///
+/// <para>
+/// 2 字节/格（<c>int ActionId</c> + <c>int Count</c> = 8 字节）、8 格 = 64 字节，
+/// 从 8 KiB 预算里让出来。**不要选"按动作 id 直接索引"的数组**：那要 36978 格。
+/// </para>
+/// </summary>
+[System.Runtime.CompilerServices.InlineArray(PlanCapacity.ActionUseCounters)]
+public struct PlanActionUseTable
+{
+    // 唯一元素；[InlineArray] 要求恰好一个实例字段。
+    private PlanActionUseCounter _element0;
+}
+
+/// <summary>
+/// 义务槽位的内联表（容量 <see cref="PlanCapacity.Obligations"/>）。
+///
+/// <para>
+/// 与其它内联表同一个理由：复制零分配，且"复制后两份互不影响"是语言保证。
+/// **不要对它调用默认 <c>Equals</c>/<c>GetHashCode</c>**（`[InlineArray]` 会抛）。
+/// </para>
+/// </summary>
+[System.Runtime.CompilerServices.InlineArray(PlanCapacity.Obligations)]
+public struct PlanObligationTable
+{
+    // 唯一元素；[InlineArray] 要求恰好一个实例字段。
+    private PlanObligationSlot _element0;
+}

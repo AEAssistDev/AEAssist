@@ -72,16 +72,107 @@ public sealed class PlanConstraintSet
     /// <summary>按只读视图取全部约束。</summary>
     public ReadOnlySpan<PlanConstraint> Constraints => _constraints.AsSpan(0, Count);
 
-    /// <summary>加一条约束。**不覆盖**已有约束：同一 Subject + Kind 的新版本会与旧版本共存，
-    /// 冲突由 <see cref="DetectConflicts"/> 显式暴露。</summary>
+    /// <summary>
+    /// 加一条约束。**不覆盖**已有约束：同一 Subject + Kind 的新版本会与旧版本共存，
+    /// 冲突由 <see cref="DetectConflicts"/> 显式暴露。
+    ///
+    /// <para>
+    /// **表满时抛。** 需要"满了也不把战斗停下"的调用方请用 <see cref="TryAdd"/>。
+    /// </para>
+    /// </summary>
     public void Add(in PlanConstraint constraint)
     {
         if (Count >= _constraints.Length)
-            throw new InvalidOperationException("Constraint set is full; P0 has no eviction policy that would not lose facts.");
+            throw new InvalidOperationException("Constraint set is full; use TryAdd when the caller must survive a full table.");
         _constraints[Count] = constraint;
         _overridden[Count] = false;
         Count++;
         Version++;
+    }
+
+    /// <summary>
+    /// 加一条约束，**表满时不抛**：先淘汰一条已经不会再生效的旧约束，淘汰不掉就报缺口。
+    ///
+    /// <para>
+    /// 为什么需要这一档：约束集从 P2 起会在**帧内**被生产者填（每次机制一条、每次 trigger 命中一条），
+    /// 而容量是 <see cref="PlanCapacity.Constraints"/>。在帧内抛异常等于把战斗停下——
+    /// 那比"少一条约束"糟糕得多，而且没有任何上层能处理它。
+    /// </para>
+    /// <para>
+    /// <b>淘汰不是静默丢事实。</b> 三种结果都可观测：
+    /// <see cref="PlanConstraintAddResult.Added"/>（直接加进去）、
+    /// <see cref="PlanConstraintAddResult.EvictedExpired"/>（加进去了，并淘汰了一条**已经过期**的旧约束）、
+    /// <see cref="PlanConstraintAddResult.FullWithNoEvictable"/>（**没加进去**，调用方必须知道）。
+    /// </para>
+    /// <para>
+    /// <b>只淘汰已过期的。</b> 淘汰一条还没到期的硬约束等于悄悄放宽它——那正是契约
+    /// "相互矛盾的要求不得静默放宽"禁止的形状。已过期的那条在语义上不再生效，淘汰它不改变任何判定结果。
+    /// </para>
+    /// </summary>
+    /// <param name="constraint">要加的约束。</param>
+    /// <param name="nowMs">当前时刻，用于判断哪些旧约束已经过期。</param>
+    public PlanConstraintAddResult TryAdd(in PlanConstraint constraint, long nowMs)
+    {
+        if (Count < _constraints.Length)
+        {
+            _constraints[Count] = constraint;
+            _overridden[Count] = false;
+            Count++;
+            Version++;
+            return PlanConstraintAddResult.Added;
+        }
+
+        // 找一条已经过期的：结束时刻已知且早于 nowMs。未知结束时刻的**不算过期**
+        // （它可能永远生效），未覆盖过的硬约束一旦被淘汰就是静默放宽。
+        var evict = -1;
+        for (var index = 0; index < Count; index++)
+        {
+            var candidate = _constraints[index];
+            if (!candidate.HasKnownEnd || candidate.EndMs > nowMs)
+                continue;
+            evict = index;
+            break;
+        }
+
+        if (evict < 0)
+            return PlanConstraintAddResult.FullWithNoEvictable;
+
+        _constraints[evict] = constraint;
+        _overridden[evict] = false;
+        Version++;
+        return PlanConstraintAddResult.EvictedExpired;
+    }
+
+    /// <summary>
+    /// 把**所有已经过期**的约束从集合里删掉，返回删掉的条数。
+    ///
+    /// <para>
+    /// 与 <see cref="TryAdd"/> 的淘汰是同一份判据（"结束时刻已知且早于 nowMs"），
+    /// 区别只是这一档由调用方按帧主动调用、腾出空间，而不是等到满了才腾。
+    /// </para>
+    /// </summary>
+    public int RemoveExpired(long nowMs)
+    {
+        var write = 0;
+        for (var read = 0; read < Count; read++)
+        {
+            var candidate = _constraints[read];
+            if (candidate.HasKnownEnd && candidate.EndMs <= nowMs)
+                continue;
+            if (write != read)
+            {
+                _constraints[write] = candidate;
+                _overridden[write] = _overridden[read];
+            }
+
+            write++;
+        }
+
+        var removed = Count - write;
+        Count = write;
+        if (removed > 0)
+            Version++;
+        return removed;
     }
 
     /// <summary>

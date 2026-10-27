@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist.ACR.Shared.Planning;
 
 namespace AEAssist.ACR.BardAI.Ai;
 
@@ -18,6 +19,7 @@ public sealed class BardPolicy
 {
     private readonly BardObservation _observation = new();
     private readonly BardControl _control;
+    private readonly PlanConstraintSet? _constraints;
     private readonly BardValuation _valuation;
 
     // 死亡/复活恢复状态机（P2.5）：字段与判定整体在 `BardRecoveryController`，本类只转发读数与调用。
@@ -99,6 +101,12 @@ public sealed class BardPolicy
         _valuation = BardValuation.FromTuning(tuning);
         _observation.Valuation = _valuation;
         _control = options.Control ?? new BardControl();
+        // 约束集：给了就用调用方那份（生产入口每帧往里喂玩家控制），不给就 null ——
+        // 候选门逐位不变，于是"接了约束"不会顺手改掉默认行为。
+        _constraints = options.Constraints;
+        // **同一个实例挂两份引用**：决策循环按 `PlanConstraintSet` 判、控制层按 `IsBlocked` 判，
+        // 两者必须是同一份——否则"约束改了但控制层还看着旧的"会是一条静默分叉。
+        _control.Constraints = _constraints;
         // **生产默认 = 模型臂**（用户 2026-10-24 08:57 拍板）：`Beam + WindowPlan.Auto + SongPlan.Auto`。
         // A1-4 起这些默认值是决策配置快照的初值——搬家前是"属性初始化器 + 构造里再写三个 setter"，
         // 现在一次给全，快照的初值即出厂行为；S6a 起取值来自 `BardPolicyOptions`，初值不变。
@@ -120,8 +128,9 @@ public sealed class BardPolicy
                 Tuning = _tuning,
                 Prices = options.Prices,
                 Utility = options.Utility,
+                Constraints = options.Constraints,
             });
-        _resolver = new BardResolver(_observation, _control, _memory, _recovery, _diagnostics, _decision);
+        _resolver = new BardResolver(_observation, _control, _memory, _recovery, _diagnostics, _decision, _constraints);
         // 两个接缝与时间轴：落点与搬家前的对象初始化器逐项相同（`Timeline` 走属性、诊断走 `_diagnostics`）。
         Timeline = options.Timeline ?? BardTimeline.Empty;
         OgcdCommitObserver = options.OgcdCommitObserver;

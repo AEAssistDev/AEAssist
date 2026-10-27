@@ -42,4 +42,25 @@ public sealed class BardDiagnostics
     /// </summary>
     public void ObserveCycle(in BardState state) =>
         OgcdCommitObserver?.ObserveCycle(in state);
+
+    /// <summary>
+    /// 累计"这一帧想写进约束集、但表满且没有可淘汰的"条数。
+    ///
+    /// <para>
+    /// 它存在的理由与其它计数器同源：**"满了"不能静默**。约束表装不下时少一条限制的症状是
+    /// "某个禁令忽然不生效"，而那是最难归因的一类——没有计数器，事后连"发生过"都查不到。
+    /// </para>
+    /// <para>
+    /// **只增不减**：它是"曾经丢过多少条"。按帧重建约束集不会把它归零，
+    /// 否则每帧清零就等于永远读 0。
+    /// </para>
+    /// </summary>
+    public long ConstraintOverflowCount { get; private set; }
+
+    /// <summary>记下这一帧被容量拒掉的约束条数。</summary>
+    public void NoteConstraintOverflow(int count)
+    {
+        if (count > 0)
+            ConstraintOverflowCount += count;
+    }
 }

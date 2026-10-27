@@ -1,5 +1,6 @@
 using AEAssist.ACR.BardAI.Ai;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist.ACR.Shared.Planning;
 
 namespace AEAssist.ACR.BardAI;
 
@@ -17,6 +18,11 @@ public sealed class BardAiRotationEntry
     // 是跨场滚动的（`AttemptLedger` 只在容量满时淘汰，不在换场时清空），第一场之后它永远非空，
     // 于是第二把起手再也不会被请求。这里用倒计时/战斗状态自己的边沿做去重。
     private bool _openerRequested;
+
+    // 运行期的规划器约束集：**包内唯一的一份**，由 resolver 每帧重写、由候选门读取。
+    // 放在 rotation 入口而不是 `BardControl` 里：约束是"这一刻搜索域里什么不许做"，
+    // 控制层是"玩家按了什么"——后者只是前者的一个来源。
+    private readonly PlanConstraintSet _constraints = new();
     private bool _wasInCountdown;
     private bool _wasInCombat;
     private long? _lastCombatElapsedMs;
@@ -97,6 +103,10 @@ public sealed class BardAiRotationEntry
             Tuning = BardTuning.Prior,
             Control = control,
             Timeline = BardTimelineAdapter.From(_timelineSchedule),
+            // **约束链的生产端**：包第一次在运行期持有并发一份规划器约束集。
+            // 集合由 `BardResolver.Refresh` 每帧从 `control` 重写（先清过期、再重新贡献），
+            // 于是"热键按下 → 下一帧候选门就看得见"是一条真链，而不是一份只有测试在用的类型。
+            Constraints = _constraints,
         };
         var policy = BardPolicy.Create(options);
         LogTimelineState(_timelineSchedule, initial: true);

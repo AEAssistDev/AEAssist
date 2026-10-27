@@ -147,4 +147,54 @@ public sealed class PlanStateVersionsTests
     {
         Assert.Throws<ArgumentNullException>(() => PlanStateVersions.Initial.WithConstraints(null!));
     }
+
+    /// <summary>
+    /// **模型分量由模型哈希派生，而且真的有生产调用点。**
+    ///
+    /// <para>
+    /// 这条测试同时守两件事，缺一条这个联结就是假的：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>折叠本身：非 0、非负、同一个哈希得同一个版本、不同哈希得不同版本。</description></item>
+    /// <item><description>**接线**：<c>WithModelHash</c> 曾经全仓零调用，于是"模型版本"永远是 0，
+    /// 而它看起来完全正常。所以这里从内核的起点状态读这个分量——那才是生产路径。</description></item>
+    /// </list>
+    /// </summary>
+    [Fact]
+    public void ModelVersionComesFromTheModelHash()
+    {
+        // ① 折叠：0 的语义是"还没接过模型"，所以任何哈希（含 0）都得给出非 0 版本。
+        Assert.NotEqual(0L, PlanStateVersions.Initial.WithModelHash(0UL).ModelVersion);
+        Assert.NotEqual(0L, PlanStateVersions.Initial.WithModelHash(1UL).ModelVersion);
+
+        // ② 同一个哈希得同一个版本，不同哈希得不同版本（缓存键的第四维必须真的能分辨）。
+        var a = PlanStateVersions.Initial.WithModelHash(0x0123_4567_89AB_CDEFUL).ModelVersion;
+        var b = PlanStateVersions.Initial.WithModelHash(0x0123_4567_89AB_CDEFUL).ModelVersion;
+        var c = PlanStateVersions.Initial.WithModelHash(0x0123_4567_89AB_CDEEUL).ModelVersion;
+        Assert.Equal(a, b);
+        Assert.NotEqual(a, c);
+
+        // ③ 高位为 1 的哈希：结果既不能是 0，也不能是负数。
+        //    直接强转 `ulong → long` 会在这里给出一个负数版本，而负数版本会让按版本排序的缓存出错。
+        var highBit = PlanStateVersions.Initial.WithModelHash(0xFFFF_FFFF_FFFF_FFFFUL).ModelVersion;
+        Assert.NotEqual(0L, highBit);
+        Assert.True(highBit > 0, $"the folded model version must be positive, got {highBit}");
+
+        // ④ 63 位全 1 那一格：加 1 会溢出成 long.MinValue，必须折回一个正数。
+        var edge = PlanStateVersions.Initial.WithModelHash(0x7FFF_FFFF_FFFF_FFFFUL).ModelVersion;
+        Assert.True(edge > 0, $"the boundary hash must not fold to a negative version, got {edge}");
+
+        // ⑤ **接线**：内核的起点状态自带模型版本，且等于内核自报哈希折出来的那个值。
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(30_000);
+        var start = kernel.CreateStart();
+        Assert.NotEqual(0UL, kernel.ModelHash);
+        Assert.NotEqual(0L, start.Versions.ModelVersion);
+        Assert.Equal(
+            PlanStateVersions.Initial.WithModelHash(kernel.ModelHash).ModelVersion,
+            start.Versions.ModelVersion);
+
+        // ⑥ 内核对"模型版本"也确实敏感：模型版本不同 → 不可复用（否则第四维等于没接）。
+        Assert.False(
+            start.Versions.CanReusePlanWith(start.Versions.WithModelHash(0xDEAD_BEEFUL)));
+    }
 }

@@ -93,7 +93,9 @@ public sealed class BardKernelTests
         Assert.Equal(1_500, effectiveAtMs);
         Assert.NotEqual(0, effectiveAtMs);
 
-        // 瞬发动作的生效时刻是 NowMs + 动画锁。
+        // 瞬发动作的生效时刻**就是提交时刻**：动画锁挡的是"这一发之后还能不能马上再按"，
+        // 不是"这一发之前要等多久"。世界侧 `UseAction` 同一口径（效果落在提交那一毫秒，
+        // 再抬高 `_animationLockMs` 去挡下一发）。
         var instant = new BardActionSpec
         {
             ActionId = 900_002,
@@ -106,20 +108,25 @@ public sealed class BardKernelTests
             RecastGroup = -1,
             Level = 1
         };
-        Assert.Equal(600, BardPlanningKernel.EffectiveInstantOf(0, instant));
+        Assert.Equal(0, BardPlanningKernel.EffectiveInstantOf(0, instant));
 
-        // 真实动作走同一条路径：生效时刻必须严格晚于提交时刻。
+        // 真实动作走同一条路径：瞬发动作的生效时刻等于提交时刻，**且动画锁被记上了**
+        // ——后者才是"下一发要等 600 ms"的来源。
         var kernel = MakeKernel();
         var state = kernel.CreateStart();
-        Assert.True(kernel.Apply(state, PlanAction.Of(HeavyShot, PlanActionKind.Gcd, PlanTarget.Self), out _, out var realAt));
-        Assert.True(realAt > state.NowMs);
+        Assert.True(kernel.Apply(state, PlanAction.Of(HeavyShot, PlanActionKind.Gcd, PlanTarget.Self), out var afterInstant, out var realAt));
+        Assert.Equal(state.NowMs, realAt);
+        Assert.True(afterInstant.AnimationLockRemainingMs > 0, "a GCD must leave an animation lock behind it");
     }
 
     /// <summary>
-    /// 连投两发 oGCD：两发生效时刻**不同**，且相隔一个动画锁。
+    /// 连投两发 oGCD：动画锁挡住第二发，第二发必须**等到锁结束**之后才合法。
     ///
     /// <para>
-    /// 若两发都"立刻生效"，搜索会认为它们可以无限连投——而真实机制里动画锁把第二发推后。
+    /// 若两发都"立刻可用"，搜索会认为它们可以无限连投——而真实机制里动画锁把第二发推后。
+    /// 注意"两发生效时刻不同"这个旧断言表达的不是这件事：瞬发动作的生效时刻**就是**提交时刻，
+    /// 拦住第二发的是 <see cref="PlannerState.AnimationLockRemainingMs"/>(见
+    /// <see cref="BardPlanningKernel.IsLegal"/>)，不是生效时刻的差。
     /// </para>
     /// </summary>
     [Fact]
@@ -131,21 +138,35 @@ public sealed class BardKernelTests
         var first = PlanAction.Of(Bloodletter, PlanActionKind.Ogcd, PlanTarget.Self);
         Assert.True(kernel.IsLegal(state, first, out _));
         Assert.True(kernel.Apply(state, first, out var afterFirst, out var firstAt));
+        Assert.Equal(state.NowMs, firstAt);
+        Assert.True(afterFirst.AnimationLockRemainingMs > 0);
 
+        // 紧接着再投一发：**非法**，理由是动画锁。
         var second = PlanAction.Of(RainOfDeath, PlanActionKind.Ogcd, PlanTarget.Self);
-        Assert.True(kernel.Apply(afterFirst, second, out var afterSecond, out var secondAt));
+        Assert.False(kernel.IsLegal(afterFirst, second, out var blocked));
+        Assert.Contains("animation lock", blocked, StringComparison.Ordinal);
 
-        // 第二发的生效时刻严格晚于第一发。
+        // 锁结束之后才合法，且那时它同样在"提交即生效"上落地。
+        var released = afterFirst.Clone();
+        BardMechanics.AdvanceTo(ref released, afterFirst.NowMs + afterFirst.AnimationLockRemainingMs);
+        Assert.Equal(0, released.AnimationLockRemainingMs);
+        Assert.True(kernel.IsLegal(released, second, out var why), why);
+        Assert.True(kernel.Apply(released, second, out var afterSecond, out var secondAt));
+        Assert.Equal(released.NowMs, secondAt);
         Assert.True(secondAt > firstAt);
-
-        // 第一发之后有一段动画锁，第二发从那段之后起算。
-        Assert.True(afterFirst.NowMs >= firstAt);
-        Assert.True(afterSecond.NowMs >= secondAt);
     }
 
     /// <summary>
-    /// **GCD 从生效时刻起算，且时长不是固定 2 500**：技能速度改了 <c>GcdDurationMs</c> 之后，
-    /// 下一次 GCD 就绪时刻必须跟着变。
+    /// **GCD 从生效时刻起算，且时长跟着动作速度走**：速度变了，下一次 GCD 就绪时刻必须跟着变。
+    ///
+    /// <para>
+    /// <b>`GcdDurationMs` 是派生读数，不能倒过来当输入。</b> 旧实现拿
+    /// <c>state.GcdDurationMs * speed</c> 算下一发，于是速度会被**每发乘一次**（二次缩放：
+    /// 0.84 用两发就变成 0.7056），而且它只在读数上生效、被复唱组门禁原样盖掉。
+    /// 现在唯一的事实是复唱组 57 的 <c>PerChargeMs</c>，`GcdDurationMs` 从它派生。
+    /// 本测试因此通过**真正的速度来源**（军神的诗心层数）来改变速度，
+    /// 而不是直接写 `GcdDurationMs`——后者已经不是输入了。
+    /// </para>
     /// </summary>
     [Fact]
     public void GcdStartsFromEffectiveInstantNotFromNow()
@@ -156,14 +177,25 @@ public sealed class BardKernelTests
         var baseline = kernel.CreateStart();
         Assert.True(kernel.Apply(baseline, action, out var afterBaseline, out var baselineAt));
         Assert.Equal(baselineAt + afterBaseline.GcdDurationMs, afterBaseline.NextGcdAtMs);
+        Assert.Equal(2_500, afterBaseline.GcdDurationMs);
 
-        // 把 GCD 时长按 0.9 缩放（技能速度）→ 下一次就绪必须提前。
+        // 真正的速度来源：军神在唱 + 4 层诗心 ⇒ 2 500 × 0.84 = 2 100。
         var faster = kernel.CreateStart();
-        faster.GcdDurationMs = 2_250;
-        Assert.True(kernel.Apply(faster, action, out var afterFaster, out _));
-        Assert.True(
-            afterFaster.NextGcdAtMs < afterBaseline.NextGcdAtMs,
-            "a shorter GCD must move the next ready instant earlier, not leave it at 2500");
+        BardMechanics.SingSong(ref faster, BardMechanics.SongArmysPaeon, 0);
+        faster.SetGauge(PlanGaugeField.Repertoire, 4, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+        Assert.True(kernel.Apply(faster, action, out var afterFaster, out var fasterAt));
+
+        Assert.Equal(2_100, afterFaster.GcdDurationMs);
+        Assert.Equal(fasterAt + 2_100, afterFaster.NextGcdAtMs);
+
+        // 而且"更短"这件事真的让下一发更早可用——不是只有读数变小。
+        var atFasterReady = afterFaster.Clone();
+        BardMechanics.AdvanceTo(ref atFasterReady, fasterAt + 2_100);
+        Assert.True(kernel.IsLegal(atFasterReady, action, out _), "the sped-up GCD must actually become usable at 2100");
+
+        var atBaselineOnly = afterBaseline.Clone();
+        BardMechanics.AdvanceTo(ref atBaselineOnly, baselineAt + 2_100);
+        Assert.False(kernel.IsLegal(atBaselineOnly, action, out _), "without the speed bonus 2100 must still be too early");
     }
 
     /// <summary>

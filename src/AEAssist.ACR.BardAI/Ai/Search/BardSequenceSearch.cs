@@ -360,6 +360,23 @@ public sealed class BardSequenceSearch
         }
 
         var best = _beam[0];
+
+        // **`Sequence[0]` 在"一个候选都没收集到"时仍是 `default(BardAction)`，
+        // 而 `BardAction` 的 0 号是 `BurstShot`。** 于是这条兜底会把"没有候选"报成"打爆发射击"，
+        // 而且 `LastGcdCandidate` 也显示成 BurstShot——看起来像一次正常决策。
+        //
+        // 候选面为空有两个来源：根本不可用，或者**被禁用**。后者今天一定为空（玩家关掉全部 GCD /
+        // 约束禁掉全部 GCD），于是"禁掉全部 GCD"这条约束的效果在真实提交面上被这条兜底原样吃掉：
+        // 候选为空、`IsBlocked` 为真，而 `ResolveGcd` 照样返回 `Execute/BurstShot`。
+        //
+        // 判据：`Decided` 是"这一槽真的展开过动作"的计数器。它是 0 就说明一个动作都没选出来，
+        // 此时必须报"没有决策"，不能拿 `Sequence[0]` 的零值冒充。
+        if (best.Decided == 0)
+        {
+            LastSequence = [];
+            return new BardSequenceDecision(null, null, null, 0, 0);
+        }
+
         LastSequence = best.Sequence;
         return new BardSequenceDecision(
             best.Sequence[0], best.FirstOgcd, best.SecondOgcd, best.Score, best.Decided, best.SongPlanPick);

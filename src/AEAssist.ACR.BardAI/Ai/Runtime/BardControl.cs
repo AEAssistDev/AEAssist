@@ -1,3 +1,5 @@
+using AEAssist.ACR.Shared.Planning;
+
 namespace AEAssist.ACR.BardAI.Ai;
 
 /// <summary>
@@ -18,18 +20,48 @@ public sealed class BardControl
     // 禁用名单的位图；位序号就是 <see cref="BardAction"/> 的枚举值。
     private ulong _banned;
 
-    // 定时抑制的剩余毫秒（热键命令写入，按帧时间倒数）。
-    private long _burstSuppressRemainingMs;
-    private long _dotSuppressRemainingMs;
+    // 定时抑制的**绝对解禁时刻**（帧时间）。未知 = 没有抑制。
+    //
+    // **为什么从"剩余毫秒"改成绝对时刻**：剩余量在时间轴倒退（换场、暂停、重载）时会被重新锚定，
+    // 于是"按了一次 4 秒抑制"在倒退之后可能复活或提前消失；而绝对时刻不会。
+    // 更要紧的是：规划器的约束需要一个**绝对窗口**（`PlanConstraint.Create` 要求两端都已知），
+    // 剩余量根本表达不出"按下的那一刻"。
+    private long _burstSuppressUntilMs = long.MinValue;
+    private long _dotSuppressUntilMs = long.MinValue;
 
-    // 上一次推进用的帧时刻：同一帧会被两条 lane 各问一次，只应倒数一次。
+    // 定时抑制的**起点**（按下那一刻）。窗口从它起算，于是"按下 → 解禁"是一个可读的区间。
+    private long _burstSuppressStartMs = long.MinValue;
+    private long _dotSuppressStartMs = long.MinValue;
+
+    // 上一次推进用的帧时刻：同一帧会被两条 lane 各问一次。
     private long _lastAdvanceMs = long.MinValue;
 
     /// <summary>爆发是否被关掉（设置开关或定时抑制任一成立）。</summary>
-    public bool BurstBlocked => _burstDisabled || _burstSuppressRemainingMs > 0;
+    public bool BurstBlocked => _burstDisabled || IsSuppressed(_burstSuppressUntilMs, _lastAdvanceMs);
 
     /// <summary>DoT 维持是否被关掉（设置开关或定时抑制任一成立）。</summary>
-    public bool DotBlocked => _dotDisabled || _dotSuppressRemainingMs > 0;
+    public bool DotBlocked => _dotDisabled || IsSuppressed(_dotSuppressUntilMs, _lastAdvanceMs);
+
+    /// <summary>爆发定时抑制的绝对解禁时刻；没有生效中的抑制时是 <see cref="PlannerClock.UnknownMs"/>。</summary>
+    public long BurstSuppressUntilMs =>
+        IsSuppressed(_burstSuppressUntilMs, _lastAdvanceMs) ? _burstSuppressUntilMs : PlannerClock.UnknownMs;
+
+    /// <summary>DoT 定时抑制的绝对解禁时刻；没有生效中的抑制时是 <see cref="PlannerClock.UnknownMs"/>。</summary>
+    public long DotSuppressUntilMs =>
+        IsSuppressed(_dotSuppressUntilMs, _lastAdvanceMs) ? _dotSuppressUntilMs : PlannerClock.UnknownMs;
+
+    /// <summary>爆发定时抑制的起点（按下那一刻）；没有生效中的抑制时是 <see cref="PlannerClock.UnknownMs"/>。</summary>
+    public long BurstSuppressStartMs =>
+        IsSuppressed(_burstSuppressUntilMs, _lastAdvanceMs) ? _burstSuppressStartMs : PlannerClock.UnknownMs;
+
+    /// <summary>DoT 定时抑制的起点（按下那一刻）；没有生效中的抑制时是 <see cref="PlannerClock.UnknownMs"/>。</summary>
+    public long DotSuppressStartMs =>
+        IsSuppressed(_dotSuppressUntilMs, _lastAdvanceMs) ? _dotSuppressStartMs : PlannerClock.UnknownMs;
+
+    // "此刻是否在抑制窗口内"：抑制存在且解禁时刻严格晚于 now。
+    // 绝对时刻版本**不需要倒数**，于是时间倒退不会让已到期的抑制复活，也不会让它提前消失。
+    private static bool IsSuppressed(long untilMs, long nowMs) =>
+        PlannerClock.IsKnown(nowMs) && PlannerClock.IsKnown(untilMs) && untilMs > nowMs;
 
     public ulong BannedActions => _banned;
 
@@ -44,40 +76,100 @@ public sealed class BardControl
         _banned = banned;
     }
 
-    /// <summary>按帧时间推进定时抑制；同一时刻重复调用是 no-op，时间轴倒退时只重新锚定。</summary>
+    /// <summary>
+    /// 记下当前帧时刻供抑制判定用。**不再倒数**：抑制是否有效只由"解禁时刻是否还在未来"决定。
+    /// 同一时刻重复调用是 no-op。
+    ///
+    /// <para>
+    /// <b>时间倒退时清掉抑制。</b> 绝对时刻只在"时间单调前进"的世界里等于一个窗口；
+    /// 一旦帧时刻倒退（换场、暂停、重载，模拟器/训练器每场从 0 开始），
+    /// 那个"4 000 ms 解禁"会重新落回未来，于是一条早已走完的抑制**复活**——
+    /// 玩家从没按过第二次。倒退是不可逆的分界：它意味着这一段时间轴结束了，
+    /// 上面所有绝对时刻都失去意义，所以一并作废，而不是猜测"它是不是还该生效"。
+    /// </para>
+    /// </summary>
     public void Advance(long nowMs)
     {
         if (nowMs == _lastAdvanceMs)
             return;
-        if (_lastAdvanceMs != long.MinValue && nowMs > _lastAdvanceMs)
-        {
-            var delta = nowMs - _lastAdvanceMs;
-            _burstSuppressRemainingMs = Math.Max(0, _burstSuppressRemainingMs - delta);
-            _dotSuppressRemainingMs = Math.Max(0, _dotSuppressRemainingMs - delta);
-        }
 
-        // 时间轴倒退 = 换了一场战斗（模拟器/训练器每场从 0 开始）。此时不扣减，只重新锚定；
-        // 玩家按下时的意愿还在，剩余时长继续走完。
+        // 倒退 = 换了一条时间轴：绝对时刻全部作废。
+        if (_lastAdvanceMs != long.MinValue && nowMs < _lastAdvanceMs)
+            ClearTimedSuppression();
+
         _lastAdvanceMs = nowMs;
     }
 
-    /// <summary>临时关掉爆发 <paramref name="durationMs"/> 毫秒；已有更长的抑制时保留更长的那个。</summary>
-    public void SuppressBurst(long durationMs) =>
-        _burstSuppressRemainingMs = Math.Max(_burstSuppressRemainingMs, Math.Max(0, durationMs));
+    /// <summary>
+    /// 临时关掉爆发 <paramref name="durationMs"/> 毫秒，从 <paramref name="nowMs"/> 起算；
+    /// 已有更晚的解禁时刻时保留更晚的那个（玩家连按两次取更长的意愿）。
+    /// </summary>
+    public void SuppressBurst(long durationMs, long nowMs) =>
+        Suppress(ref _burstSuppressUntilMs, ref _burstSuppressStartMs, durationMs, nowMs);
 
     /// <summary>临时关掉 DoT 维持 <paramref name="durationMs"/> 毫秒。</summary>
-    public void SuppressDot(long durationMs) =>
-        _dotSuppressRemainingMs = Math.Max(_dotSuppressRemainingMs, Math.Max(0, durationMs));
+    public void SuppressDot(long durationMs, long nowMs) =>
+        Suppress(ref _dotSuppressUntilMs, ref _dotSuppressStartMs, durationMs, nowMs);
+
+    // 两个抑制的唯一写入路径：起点与解禁时刻**一起**写，否则窗口的一端会是上一轮的残值。
+    private static void Suppress(ref long untilField, ref long startField, long durationMs, long nowMs)
+    {
+        if (durationMs <= 0 || !PlannerClock.IsKnown(nowMs))
+            return;
+
+        var until = nowMs + durationMs;
+        // 已有更晚的解禁时刻：保留更晚的那个（窗口只增不减），起点也保留更早的那个。
+        if (PlannerClock.IsKnown(untilField) && untilField >= until && PlannerClock.IsKnown(startField))
+            return;
+
+        untilField = until;
+        startField = PlannerClock.IsKnown(startField) && startField <= nowMs ? startField : nowMs;
+    }
 
     /// <summary>清掉定时抑制（保留设置开关与禁用名单）。</summary>
     public void ClearTimedSuppression()
     {
-        _burstSuppressRemainingMs = 0;
-        _dotSuppressRemainingMs = 0;
+        _burstSuppressUntilMs = long.MinValue;
+        _dotSuppressUntilMs = long.MinValue;
+        _burstSuppressStartMs = long.MinValue;
+        _dotSuppressStartMs = long.MinValue;
     }
 
     /// <summary>这个动作是否被手动禁止（禁用名单 + 爆发/DoT 类别开关）。</summary>
-    public bool IsBlocked(BardAction action) => IsBlockedBy(action, BurstBlocked, DotBlocked, _banned);
+    /// <summary>
+    /// **规划器约束集的只读视图**：设了它，`IsBlocked` 就同时回答"控制层禁不禁"与"约束层禁不禁"。
+    ///
+    /// <para>
+    /// 为什么约束要挂在这里、而不是让六个候选收集点各加一道检查：真实候选收集有 6 处
+    /// （`BardSequenceSearch.CollectGcdCandidates` / `BardOgcdOptions.Collect` / 两处
+    /// `BardRecoveryController` / `BardTargetArbiter` / `BardAiPlans`），它们**已经**全部只问
+    /// `control.IsBlocked`。往上加一个并行检查意味着 6 处都要记得加一次，而漏掉一处的症状是
+    /// "某个路径绕过了约束"——那正是计划 §9.3 要消除的形状。把约束并进这个既有判据，
+    /// 则"绕不过去"是结构性的：任何一条会选动作的路径都必须先问同一个方法。
+    /// </para>
+    /// <para>
+    /// <paramref name="atMs"/> 用 <see cref="Advance"/> 记录的时刻，**与约束集里的窗口同一个时基**。
+    /// 这是 P2-WP1 评审 B2 的落点：之前写窗口用 `CombatElapsedMs`、读用 `SampledAtMs`，
+    /// 真机上两者相差"启动到开怪"的时长，于是按一次热键完全无效。
+    /// </para>
+    /// </summary>
+    public PlanConstraintSet? Constraints { get; set; }
+
+    /// <summary>最近一次 <see cref="Advance"/> 记录的帧时刻；约束判定的时间基准。</summary>
+    public long NowMs => _lastAdvanceMs;
+
+    /// <summary>这个动作是否被禁止（禁用名单 + 爆发/DoT 开关 + 规划器约束）。</summary>
+    public bool IsBlocked(BardAction action)
+    {
+        if (IsBlockedBy(action, BurstBlocked, DotBlocked, _banned))
+            return true;
+        if (Constraints is not { } constraints || !PlannerClock.IsKnown(_lastAdvanceMs))
+            return false;
+
+        ref readonly var def = ref BardActions.Of(action);
+        var kind = (def.Tags & BardActionTag.Gcd) != 0 ? PlanActionKind.Gcd : PlanActionKind.Ogcd;
+        return constraints.IsProhibited(_lastAdvanceMs, (int)def.CanonicalId, kind, PlanTargetId.None);
+    }
 
     /// <summary>
     /// 纯判定：给定"爆发/DoT 是否关掉 + 禁用位图"，这个动作现在能不能用。
