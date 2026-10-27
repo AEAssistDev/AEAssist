@@ -43,7 +43,9 @@ public class BardAiPlanCoverageTests
     {
         var type = typeof(BardActions).Assembly.GetType("AEAssist.ACR.BardAI.Ai.BardAiPlans");
         Assert.NotNull(type);
-        var method = type.GetMethod("Build", BindingFlags.Public | BindingFlags.Static);
+        // **显式选零参数那个重载**：`Build` 现在有两个（无参与带 `control`）。
+        // 只按名字取会撞 `TargetParameterCountException`，而那在读数上像"plan 构建失败"。
+        var method = type.GetMethod("Build", BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes);
         Assert.NotNull(method);
         var plans = method.Invoke(null, null);
         return Assert.IsAssignableFrom<IReadOnlyList<PlanDefinition>>(plans);

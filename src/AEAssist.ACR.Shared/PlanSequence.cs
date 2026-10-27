@@ -28,16 +28,18 @@ internal static class PlanSequence
         string key,
         long deadlineMs,
         SequenceStep[] sequence,
-        IReadOnlyList<ActionCatalogEntry> catalog)
-        => Build(key, PlanKind.Opener, PlanActivationPolicy.Explicit, deadlineMs, sequence, catalog);
+        IReadOnlyList<ActionCatalogEntry> catalog,
+        Func<ActionCatalogKey, bool>? stepAllowed = null)
+        => Build(key, PlanKind.Opener, PlanActivationPolicy.Explicit, deadlineMs, sequence, catalog, stepAllowed);
 
     /// <summary>构建一个顺序流程 plan（只由显式请求激活，整段有截止时间）。</summary>
     public static PlanDefinition BuildSequence(
         string key,
         long deadlineMs,
         SequenceStep[] sequence,
-        IReadOnlyList<ActionCatalogEntry> catalog)
-        => Build(key, PlanKind.Sequence, PlanActivationPolicy.Explicit, deadlineMs, sequence, catalog);
+        IReadOnlyList<ActionCatalogEntry> catalog,
+        Func<ActionCatalogKey, bool>? stepAllowed = null)
+        => Build(key, PlanKind.Sequence, PlanActivationPolicy.Explicit, deadlineMs, sequence, catalog, stepAllowed);
 
     /// <summary>
     /// 构建"用户自定义起手"plan：步骤不在这里写死，而是逐步读设置 <paramref name="stepsSettingKey"/> 里
@@ -61,14 +63,15 @@ internal static class PlanSequence
         ICombatFrame frame,
         IPlanContext context,
         SequenceStep[] sequence,
-        IReadOnlyList<ActionCatalogEntry> catalog)
+        IReadOnlyList<ActionCatalogEntry> catalog,
+        Func<ActionCatalogKey, bool>? stepAllowed = null)
     {
         // 玩家死亡/战斗状态由宿主运行前提保证（死亡时 Plan 推进不会执行），这里不做重复校验。
         var index = IndexOfStep(sequence, context.StepKey);
         if (index < 0)
             return PlanStepResult.Abort(PlanAbortReason.CallbackFault);
 
-        return ExecuteStep(frame, context, sequence[index], catalog);
+        return ExecuteStep(frame, context, sequence[index], catalog, stepAllowed);
     }
 
     /// <summary>执行序列中的某一步。自定义起手那一套也复用它。</summary>
@@ -76,12 +79,25 @@ internal static class PlanSequence
         ICombatFrame frame,
         IPlanContext context,
         SequenceStep step,
-        IReadOnlyList<ActionCatalogEntry> catalog)
+        IReadOnlyList<ActionCatalogEntry> catalog,
+        Func<ActionCatalogKey, bool>? stepAllowed = null)
     {
         if (step.Action is not { } actionKey || string.IsNullOrEmpty(actionKey.Value))
             return PlanStepResult.Abort(PlanAbortReason.LiveValidation);
 
         if (!TryFind(catalog, actionKey, out var entry))
+            return PlanStepResult.Abort(PlanAbortReason.LiveValidation);
+
+        // **每一步提交前都复检一次。**
+        //
+        // 这一步是 P2 的旁路关闭点：以前"玩家关爆发"只在**请求 plan 之前**问一遍
+        // `BardAiPlans.AllowedBy`，起手跑到第 3 步时关掉爆发，第 4 步照样按出去——
+        // 因为一次请求通过之后，整段序列的每一步都不再问任何问题。
+        //
+        // 判据必须放在**药水/道具那条短路之前**：药水不走 `FrameQuery.Action`
+        // （它不在 `BardAction` 决策空间里，`CanonicalId = 0`），所以旧实现里
+        // 它是唯一一条**完全不复检**的步骤——玩家禁用窗口内照样提交。
+        if (stepAllowed is { } allowed && !allowed(actionKey))
             return PlanStepResult.Abort(PlanAbortReason.LiveValidation);
 
         // 药水/道具：作者侧不等待、不决定失败处理，直接交出去。道具在不在、CD 中不中只有宿主答得出来，
@@ -106,12 +122,13 @@ internal static class PlanSequence
         PlanActivationPolicy policy,
         long? deadlineMs,
         SequenceStep[] sequence,
-        IReadOnlyList<ActionCatalogEntry> catalog)
+        IReadOnlyList<ActionCatalogEntry> catalog,
+        Func<ActionCatalogKey, bool>? stepAllowed = null)
     {
         var steps = sequence.Select(x => new PlanStepDeclaration(x.Key, x.Retries, x.Failure, x.CountdownMs));
         return PlanDefinition.Create(key, kind, policy, deadlineMs)
             .WithSteps(steps)
-            .WithCallback((frame, context) => Advance(frame, context, sequence, catalog));
+            .WithCallback((frame, context) => Advance(frame, context, sequence, catalog, stepAllowed));
     }
 
     private static PlanStepResult AdvanceCustom(

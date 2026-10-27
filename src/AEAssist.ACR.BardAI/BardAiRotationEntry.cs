@@ -42,6 +42,17 @@ public sealed class BardAiRotationEntry
     /// </summary>
     public static IReadOnlyList<PlanDefinition> CreateOpenerPlans() => BardAiPlans.Build();
 
+    /// <summary>
+    /// 构建起手 plan，**并把 <paramref name="control"/> 作为每一步的复检判据**。
+    ///
+    /// <para>
+    /// 与无参重载的区别就是"每一步提交前问不问玩家控制"。无参版本只用在不带控制语义的
+    /// 场合（例如列 plan 清单）；生产装配走这个，于是"起手跑到一半关爆发"能挡住后续步骤。
+    /// </para>
+    /// </summary>
+    public static IReadOnlyList<PlanDefinition> CreateOpenerPlans(BardControl control) =>
+        BardAiPlans.Build(control);
+
     /// <summary>设置里的起手短名（`3g100` / `prepull` …）→ plan key；未知值回退默认起手。</summary>
     public static string OpenerPlanKey(string? openerSetting) => BardAiSettings.KeyForOpener(openerSetting);
 
@@ -67,7 +78,7 @@ public sealed class BardAiRotationEntry
             .ActionCatalog(BardActions.Catalog)
             // 起手是**数据**（`Ai/Runtime/BardAiPlans.cs`，与手写包共用同一份序列）：显式请求、固定执行，
             // 起手之后才交回策略。见 `BardAiPlans` 的注释与设计文档 §31。
-            .Plans(BardAiPlans.Build())
+            .Plans(BardAiPlans.Build(control))
             // Always lane 只有一条规则：**在倒计时里/开打后 3 秒内**把用户选的那套起手请求出来。
             // 它排在两条决策 lane 之前，所以起手一定先于策略的逐帧决策接管。
             .Resolver(ResolverLane.Always, "opener", (frame, context) => StartOpener(frame, context, control))
