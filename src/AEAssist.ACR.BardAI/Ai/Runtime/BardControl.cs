@@ -163,8 +163,21 @@ public sealed class BardControl
     {
         if (IsBlockedBy(action, BurstBlocked, DotBlocked, _banned))
             return true;
-        if (Constraints is not { } constraints || !PlannerClock.IsKnown(_lastAdvanceMs))
+
+        // **时基未知时不判约束层，但也不能静默放行。**
+        //
+        // 评审 N5 指出：`_lastAdvanceMs` 未知时这里直接 `return false`——于是约束层
+        // 整段被跳过，而那在读数上与"没有约束"完全同形。
+        //
+        // 今天的后果为零（约束的唯一生产者就是控制层，而它的三项都不依赖时基）；
+        // 但 P3 一旦新增约束来源，这条就会变成"倒计时里关掉的技能照样被选中"。
+        //
+        // 修法是**保守方向**：没有 `constraints`（那个来源根本不存在）⇒ 放行；
+        // 有 `constraints` 但**时基未知** ⇒ 按被禁处理——"我判不了"不该读成"没问题"。
+        if (Constraints is not { } constraints)
             return false;
+        if (!PlannerClock.IsKnown(_lastAdvanceMs))
+            return true;
 
         ref readonly var def = ref BardActions.Of(action);
         var kind = (def.Tags & BardActionTag.Gcd) != 0 ? PlanActionKind.Gcd : PlanActionKind.Ogcd;
