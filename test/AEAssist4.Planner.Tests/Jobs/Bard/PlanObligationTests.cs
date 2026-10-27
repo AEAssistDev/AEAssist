@@ -530,4 +530,47 @@ public sealed class PlanObligationTests
         // 而且它应该已经被标成 **Missed**（不可行证据），不是留着一个"还没做"。
         Assert.Equal(PlanObligationState.Missed, next.Obligations[0].State);
         Assert.Equal(1, next.MissedObligationCount);
+    }
+    /// <summary>
+    /// **同一动作在多个窗口各欠一次时，内核必须满足"这一发落点所属的那条"。**
+    ///
+    /// <para>
+    /// WP3 评审抓到的缺陷：`ToyKernel` 曾用 `IndexOfObligationBySubject` 取**第一条**同主体的义务，
+    /// 于是"在 <c>t = 3 000</c> 打出这一发"会去满足 <c>[0, 2000)</c> 那条（早已过期），
+    /// 而 <c>[3 000, 4 000)</c> 那条**没动**。
+    /// </para>
+    /// <para>
+    /// 之所以 326 条测试没发现：`CreateStart` 只登记一条义务，而所有"两条同主体"的夹具
+    /// 只调 `Find`、从不 `Solve`。与 WP2 的 N1 同一个盲区形状。
+    /// </para>
+    /// <para>
+    /// 手算：登记 <c>[0,2000)</c> 与 <c>[3000,4000)</c> 两条；在 <c>t=3000</c> 打这一发 ⇒
+    /// <c>[0,2000)</c> 那条仍未满足（它已过期），<c>[3000,4000)</c> 那条被满足。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ApplyingAnActionSatisfiesTheObligationWhoseWindowContainsIt()
+    {
+        var kernel = new AEAssist4.Planner.Tests.Oracle.ToyKernel(
+            [new AEAssist4.Planner.Tests.Oracle.ToyActionSpec { ActionId = 20, Potency = 100f }],
+            horizonMs: 6_000,
+            obligationActionId: 20,
+            obligationDeadlineMs: 2_000);
+
+        var state = kernel.CreateStart();
+        Assert.Equal(1, state.ObligationCount);
+        // 再加一条同主体、窗口在后面的义务。
+        Assert.True(state.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 20, 3_000, 4_000, PlanFactStamp.Applied));
+        Assert.Equal(2, state.ObligationCount);
+
+        // 推进到 3 000 之后打这一发。
+        state.AdvanceTo(3_000);
+        var action = PlanAction.Of(20, PlanActionKind.Gcd, PlanTarget.Self);
+        Assert.True(kernel.Apply(state, action, out var next, out var effectiveAtMs));
+        Assert.True(effectiveAtMs >= 3_000 && effectiveAtMs < 4_000, $"fixture: effective instant {effectiveAtMs}");
+
+        // 第二条（落点所在的那条）被满足；第一条（过期的那条）**没有**被满足。
+        Assert.True(next.Obligations[1].IsSatisfied, "the obligation whose window contains the effective instant must be satisfied");
+        Assert.False(next.Obligations[0].IsSatisfied, "the expired obligation must NOT be marked satisfied");
     }}

@@ -391,10 +391,26 @@ internal sealed class ToyKernel : IPlanningKernel
         // `ObligationDeadline` 事件与对应等待的输入。
         if (_obligationActionId != 0 && action.ActionId == _obligationActionId)
         {
-            var obligation = nextState.IndexOfObligationBySubject(
-                PlanConstraintKind.ActionObligation, _obligationActionId);
-            if (obligation >= 0)
-                nextState.Obligations[obligation].Satisfy(PlanFactStamp.Applied);
+            // **按窗口挑**，不是"挑第一条同主体的"。
+            //
+            // 同一个动作可以在多个窗口各欠一次（`[0,2000)` 与 `[3000,4000)`）。挑第一条会让
+            // "在 t=3000 打出这一发"去满足 `[0,2000)` 那条——而它已经过期、`[3000,4000)` 那条没动。
+            // 那正是 WP3 评审抓到的缺陷：义务身份补了终点之后，`IndexOfObligationBySubject`
+            // 从"唯一正确的简化"变成了"会挑错的简化"。
+            for (var index = 0; index < nextState.ObligationCount; index++)
+            {
+                var candidate = nextState.Obligations[index];
+                if (candidate.Kind != PlanConstraintKind.ActionObligation
+                    || candidate.Subject != _obligationActionId
+                    || candidate.IsSatisfied
+                    || !candidate.IsOpenAt(state.NowMs))
+                {
+                    continue;
+                }
+
+                nextState.Obligations[index].Satisfy(PlanFactStamp.Applied);
+                break;
+            }
         }
         nextState.AdvanceTo(advancedToMs);
         // 剩余量按"绝对就绪时刻 − 现在"现算；非 GCD 动作不改变就绪时刻。

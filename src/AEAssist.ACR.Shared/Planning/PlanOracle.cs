@@ -73,18 +73,21 @@ public static class PlanOracle
         // 就不成立，`OptimalityProven` 必须跟着转假。
         //
         // 上限为 0 表示不做这项检查（与其余具名 init 上限同一个口径）。
-        var supportTruncated = false;
+        // `Indeterminate` 才计入截断：它表示"我没能力判或没算完"。
+        // `GreedyFailed` **不计**——那是"算完了没找到"，与本检查无关（它不参与最优性证明）。
+        var supportIndeterminate = false;
         if (limits.SupportCheckExpansions > 0 && limits.SupportCheckActions > 0)
         {
-            PlanSupportReachability.Find(
+            var verdict = PlanSupportReachability.Find(
                 kernel,
                 seeded,
                 limits.SupportCheckActions,
                 limits.SupportCheckExpansions,
-                out supportTruncated);
+                out _);
+            supportIndeterminate = verdict == PlanSupportVerdict.Indeterminate;
         }
 
-        return new OracleSearch(kernel, horizonMs, limits, candidateBuffer).Run(seeded, supportTruncated);
+        return new OracleSearch(kernel, horizonMs, limits, candidateBuffer).Run(seeded, supportIndeterminate);
     }
 
     /// <summary>

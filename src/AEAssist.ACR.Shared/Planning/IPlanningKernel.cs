@@ -127,6 +127,25 @@ public interface IPlanningKernel
     PlanConstraintSet? Constraints => null;
 
     /// <summary>
+    /// **动作 id → 动作种类的查询器**；没有这张表的内核返回 <c>null</c>。
+    ///
+    /// <para>
+    /// 存在的唯一理由是让 <see cref="PlanConstraintSet.DetectConflicts"/> 能比较
+    /// "类别禁令"与"动作义务/动作禁令"的重叠：两者主体数值永不相等
+    /// （一个是 <see cref="PlanActionKind"/>，一个是动作 id），只比数值必然漏检。
+    /// </para>
+    /// <para>
+    /// 为什么由内核**自报**而不是让每个调用点自己拼：冲突检测是规划入口
+    /// （<see cref="PlanOracle.Solve"/>）内部的一步，调用方没有机会插进去。
+    /// 契约要求"相互矛盾的要求不得静默放宽"，而"约定调用方记得传 resolver"正是
+    /// 一个没人会履行的约定——与 <see cref="ModelHash"/> 同一个理由。
+    /// </para>
+    /// <para>
+    /// 返回 <c>null</c> 表示这个内核不持有动作表，于是类别重叠不参与检测（**不是**"没有冲突"）。
+    /// </para>
+    /// </summary>
+    PlanActionKindResolver? ActionKinds => null;
+    /// <summary>
     /// 内核当前机制模型的哈希；<c>0</c> 表示这个内核没有模型（玩具机制）。
     ///
     /// <para>
