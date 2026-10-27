@@ -1,0 +1,169 @@
+namespace AEAssist.ACR.Shared.Planning;
+
+/// <summary>
+/// **跨周期高预算搜索**：把长视界切成若干段，每段做一次完整搜索，末端状态接下一段。
+///
+/// <para>
+/// 计划要求教师"跨周期、高预算、包含 GCD/oGCD/等待/目标/机制义务的联合搜索"。
+/// 而完整 oracle 的实测代价是**指数级的**：h=1800 需 150 244 节点 / 574 ms，
+/// h=2400 需 400 万节点 / 25.9 秒，h=3000 直接撞 400 万预算。
+/// 也就是说"把视界拉到两个爆发周期"这件事**不可能**靠一次搜索做到。
+/// </para>
+/// <para>
+/// <b>滚动分段是这件事的工程解</b>：每段的搜索规模与段长同阶（而不是与总长同阶），
+/// 于是 N 段的代价是 N × 单段代价，而单段代价可控。
+/// </para>
+/// <para>
+/// <b>但它不是免费的最优性。</b> 分段搜索得到的是"每段贪心最优"的**拼接**，
+/// 而整体最优可能需要"这一段故意差一点、下一段赚回来"。所以：
+/// </para>
+/// <list type="bullet">
+/// <item><description>跨段结果的可信度**最高只能到 `BudgetLimited`**——
+/// 即使每段都自证最优，拼接也不自证整体最优；</description></item>
+/// <item><description>除非只有一段（那样它就是普通 oracle 搜索，可信度照旧）。</description></item>
+/// </list>
+/// <para>
+/// 这条限制写进代码而不是留给调用方猜，因为"每段都 Proven 所以整体也 Proven"
+/// 是一个很自然、也很错的推断。
+/// </para>
+/// </summary>
+public static class PlanRollingTeacher
+{
+    /// <summary>
+    /// 滚动分段搜索，返回**拼接后的完整轨迹**与可信度。
+    ///
+    /// <para>
+    /// 每段从当前状态出发、跑 <paramref name="segmentHorizonMs"/> 的 oracle 搜索，
+    /// 取它的轨迹与本段末端状态；下一段从那里继续。任何一段找不到可行解就停，
+    /// 已走完的段**仍然返回**（它们是真实可执行的），但整份结果标 `BudgetLimited`。
+    /// </para>
+    /// </summary>
+    /// <param name="kernel">内核。</param>
+    /// <param name="start">起点。</param>
+    /// <param name="segmentHorizonMs">每段的视界（不是总视界）。</param>
+    /// <param name="segmentCount">最多几段。</param>
+    /// <param name="limits">每段的上限。</param>
+    /// <param name="candidateBuffer">候选缓冲。</param>
+    /// <param name="trajectory">输出：拼接后的轨迹。</param>
+    public static PlanTeacherLabel LabelRolling(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        long segmentHorizonMs,
+        int segmentCount,
+        PlanOracleLimits limits,
+        Span<PlanAction> candidateBuffer,
+        Span<PlanStep> trajectory)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+
+        var key = start.ComputeCheapKey();
+        if (segmentHorizonMs <= 0 || segmentCount <= 0 || trajectory.IsEmpty)
+            return PlanTeacherLabel.Unusable(key, start.NowMs);
+
+        var state = start;
+        var written = 0;
+        var cumulative = 0f;
+        var expanded = 0;
+        var allProven = true;
+        var anyFeasible = false;
+
+        for (var segment = 0; segment < segmentCount; segment++)
+        {
+            var horizon = state.NowMs + segmentHorizonMs;
+            var result = PlanOracle.Solve(kernel, state, horizon, limits, candidateBuffer);
+            expanded += result.Statistics.ExpandedNodes;
+
+            if (result.Status != PlanResultStatus.Feasible || !result.Reward.HasScore)
+                break;
+
+            anyFeasible = true;
+            allProven &= result.OptimalityProven;
+
+            var steps = result.Steps.Span;
+            for (var index = 0; index < steps.Length && written < trajectory.Length; index++)
+                trajectory[written++] = steps[index];
+
+            // 末端状态：把这一段的轨迹在**同一个起点**上重放一遍。
+            //
+            // 为什么不直接用 oracle 内部的末端状态：那个状态不在结果物上（`PlanResult`
+            // 只带步与收益）。重放是**可复核的**——它与 `PlanTeacher.ReplayResidual`
+            // 走同一条路，于是"分段拼接"与"null-test"共用一套语义，不会分叉。
+            if (!TryReplay(kernel, state, steps, out var advanced, out var segmentReward))
+                break;
+
+            cumulative += segmentReward;
+            state = advanced;
+
+            if (written >= trajectory.Length)
+                break;
+        }
+
+        if (!anyFeasible)
+            return PlanTeacherLabel.Unusable(key, start.NowMs);
+
+        // **跨段拼接不声称整体最优**：只有单段时才沿用那段的自证结果。
+        var confidence = segmentCount == 1 && allProven
+            ? PlanTeacherConfidence.Proven
+            : PlanTeacherConfidence.BudgetLimited;
+
+        return new PlanTeacherLabel(
+            StateKey: key,
+            AtMs: start.NowMs,
+            ReturnToGo: cumulative + kernel.HorizonScore(state, state.NowMs + segmentHorizonMs * segmentCount)
+                + kernel.EstimateTerminalValue(state, state.NowMs + segmentHorizonMs * segmentCount),
+            Confidence: confidence,
+            ExpandedNodes: expanded,
+            StepCount: written);
+    }
+
+    // 在同一个起点上重放一段轨迹，得到末端状态与这段的累计收益。
+    private static bool TryReplay(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        ReadOnlySpan<PlanStep> steps,
+        out PlannerState end,
+        out float reward)
+    {
+        var state = start;
+        var sum = 0f;
+        for (var index = 0; index < steps.Length; index++)
+        {
+            var step = steps[index];
+            if (step.IsAdvance)
+            {
+                if (step.AdvancedToMs <= state.NowMs)
+                {
+                    end = start;
+                    reward = 0f;
+                    return false;
+                }
+
+                state.AdvanceTo(step.AdvancedToMs);
+                continue;
+            }
+
+            if (!kernel.IsLegal(state, step.Action, out _)
+                || !kernel.Apply(state, step.Action, out var next, out var effectiveAtMs))
+            {
+                end = start;
+                reward = 0f;
+                return false;
+            }
+
+            var r = kernel.RewardOfTransition(state, step.Action, next, state.NowMs, effectiveAtMs);
+            if (float.IsNaN(r))
+            {
+                end = start;
+                reward = 0f;
+                return false;
+            }
+
+            sum += r;
+            state = next;
+        }
+
+        end = state;
+        reward = sum;
+        return true;
+    }
+}

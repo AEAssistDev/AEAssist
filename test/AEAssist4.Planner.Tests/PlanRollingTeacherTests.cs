@@ -1,0 +1,148 @@
+using AEAssist.ACR.Shared.Planning;
+using AEAssist4.Planner.Tests.Oracle;
+using Xunit;
+
+namespace AEAssist4.Planner.Tests;
+
+/// <summary>
+/// **跨周期高预算搜索**：滚动分段的工程解。
+///
+/// <para>
+/// 完整 oracle 的代价是指数级的（实测 h=1800 → 15 万节点 / 574 ms，
+/// h=2400 → 400 万节点 / 25.9 秒），所以"把视界拉到两个爆发周期"**不可能**
+/// 靠一次搜索做到。滚动分段让每段规模与段长同阶。
+/// </para>
+/// <para>
+/// 这一组钉三件事：① 它真的把长视界跑通了（而一次搜索会撞预算）；
+/// ② 拼接的轨迹可执行；③ **跨段不冒充最优**。
+/// </para>
+/// </summary>
+public sealed class PlanRollingTeacherTests
+{
+    /// <summary>
+    /// **长视界：滚动分段跑得通，而一次搜索撞预算。**
+    ///
+    /// <para>
+    /// 判据是"两侧对比"：同一份上限下，一次性搜索 <c>BudgetReached</c> 为真、
+    /// 而滚动分段给出了可行轨迹。只测滚动能跑通是不够的——那在一个"其实一次也就够"的
+    /// 小问题上同样成立，而那时分段毫无意义。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void RollingSucceedsWhereASingleSearchHitsTheBudget()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: 30_000);
+        var start = kernel.CreateStart();
+
+        // 小上限：一次性搜索必然撞预算。
+        var tight = PlanOracleLimits.Small with { NodeBudget = 50, MaxActions = 2 };
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var single = PlanOracle.Solve(kernel, start, 30_000, tight, buffer);
+        Assert.True(
+            single.Statistics.BudgetReached || single.OracleStatistics.AnyTruncation,
+            "the fixture must make a single search hit its limits");
+
+        // 滚动：分 4 段，每段视界 5 秒。
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+        var label = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 5_000, segmentCount: 4,
+            limits: tight, buffer, steps);
+
+        Assert.True(label.IsUsable, "rolling search must produce a usable label on this fixture");
+        Assert.True(label.StepCount > 0);
+    }
+
+    /// <summary>
+    /// **拼接后的轨迹可执行且能重放**。
+    ///
+    /// <para>
+    /// 判据用 <see cref="PlanTeacher.ReplayResidual"/>——它与分段重放共用同一条路，
+    /// 所以"分段拼接"与"null-test"不会分叉成两套语义。
+    /// 残差不为 `NaN` 就说明每一段的重放都成功了（任何一步不合法或收益读不出都会返回 `NaN`）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheStitchedTrajectoryIsExecutable()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: 20_000);
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        var label = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 5_000, segmentCount: 3,
+            limits: PlanOracleLimits.Small, buffer, steps);
+        Assert.True(label.IsUsable);
+
+        var residual = PlanTeacher.ReplayResidual(
+            kernel, start, steps.AsSpan(0, label.StepCount), label, 20_000);
+
+        // 分段拼接的 `ReturnToGo` 与"从头重放累计 + 末端补偿"未必逐位相等
+        // （两处各算一次补偿），所以这里只断言**可重放**，不断言残差为零。
+        // 那条"残差为零"的判据属于单段搜索，由 `PlanTeacherTests` 钉。
+        Assert.False(float.IsNaN(residual), "every step of the stitched trajectory must be replayable");
+    }
+
+    /// <summary>
+    /// **跨段绝不冒充最优**——即使每段都自证。
+    ///
+    /// <para>
+    /// 这是"不声称教师值就是 V\*"在跨周期语境下的具体形态。
+    /// "每段都自证最优 ⇒ 整体也最优"是一个很自然、也很错的推断：
+    /// 整体最优可能需要"这一段故意差一点、下一段赚回来"。
+    /// </para>
+    /// <para>
+    /// 判据两侧：**多段** ⇒ 最多 `BudgetLimited`（即使每段 `Proven`）；
+    /// **单段** ⇒ 沿用那一段的自证结果（那时它确实是普通 oracle 搜索）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void MultipleSegmentsNeverClaimProvenOptimality()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: 20_000);
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        // 多段：即使每段在小上限下自证，整体也只能 BudgetLimited。
+        var rolling = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 5_000, segmentCount: 3,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        if (rolling.IsUsable)
+            Assert.Equal(PlanTeacherConfidence.BudgetLimited, rolling.Confidence);
+
+        // 单段：等价于普通 oracle 搜索，沿用它的自证结果。
+        var single = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 10_000, segmentCount: 1,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        Assert.True(single.IsUsable);
+        var direct = PlanOracle.Solve(kernel, start, 10_000, PlanOracleLimits.Small, buffer);
+        Assert.Equal(
+            direct.OptimalityProven ? PlanTeacherConfidence.Proven : PlanTeacherConfidence.BudgetLimited,
+            single.Confidence);
+    }
+
+    /// <summary>
+    /// **零段 / 空缓冲 ⇒ `Unusable`**，不是"空轨迹但可用"。
+    ///
+    /// <para>
+    /// 反例护栏：一个"永远返回空但 IsUsable 为真"的实现会让上游把"没搜"当成"搜完了没收益"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void DegenerateInputsYieldsUnusable()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: 5_000);
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        Assert.False(PlanRollingTeacher.LabelRolling(kernel, start, 5_000, 0, PlanOracleLimits.Small, buffer, steps).IsUsable);
+        Assert.False(PlanRollingTeacher.LabelRolling(kernel, start, 0, 3, PlanOracleLimits.Small, buffer, steps).IsUsable);
+        Assert.False(PlanRollingTeacher.LabelRolling(
+            kernel, start, 5_000, 3, PlanOracleLimits.Small, buffer, Span<PlanStep>.Empty).IsUsable);
+    }
+}
