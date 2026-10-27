@@ -66,7 +66,25 @@ public static class PlanOracle
             seeded.Versions = seeded.Versions.WithModelHash(modelHash);
 
 
-        return new OracleSearch(kernel, horizonMs, limits, candidateBuffer).Run(seeded);
+        // **联合支持方案检查**：在搜索之前回答"存在一个动作集合同时满足全部未完成义务吗"。
+        //
+        // 它跑在这里而不是搜索之后，理由与未知解禁那条一致：这个问题的答案与"搜索有没有找到解"
+        // 无关。而它的**截断**必须进 oracle 读数——没算完一项覆盖检查，"没有联合方案"这句话
+        // 就不成立，`OptimalityProven` 必须跟着转假。
+        //
+        // 上限为 0 表示不做这项检查（与其余具名 init 上限同一个口径）。
+        var supportTruncated = false;
+        if (limits.SupportCheckExpansions > 0 && limits.SupportCheckActions > 0)
+        {
+            PlanSupportReachability.Find(
+                kernel,
+                seeded,
+                limits.SupportCheckActions,
+                limits.SupportCheckExpansions,
+                out supportTruncated);
+        }
+
+        return new OracleSearch(kernel, horizonMs, limits, candidateBuffer).Run(seeded, supportTruncated);
     }
 
     /// <summary>
@@ -157,6 +175,10 @@ public static class PlanOracle
         // 走到过、但分数读不出来（NaN）的末端数。它进 PlanOracleStatistics，于是
         // "一条不可读分支从未被评估过"这件事在结果上可观测，最优性也因此不成立。
         private int _unscoredTerminals;
+
+        // 联合支持方案检查是否截断（由 `Solve` 在搜索之前算出并传进来）。
+        // 它只影响读数：截断 ⇒ `CapReached` ⇒ `OptimalityProven` 为假。
+        private bool _supportCheckTruncated;
         private int _expandedNodes;
         private int _maxDepthReached;
         // 整个搜索里枚举过的候选动作总数（不含重复）。穷举类证据用它说明"域有多大"。
@@ -208,8 +230,9 @@ public static class PlanOracle
             return level * _regionLength;
         }
 
-        internal PlanResult Run(in PlannerState start)
+        internal PlanResult Run(in PlannerState start, bool supportCheckTruncated)
         {
+            _supportCheckTruncated = supportCheckTruncated;
             // **未知解禁的检查先于搜索，且与"搜索有没有找到解"无关。**
             //
             // 契约（planner-v1.md "约束、许可与义务"）把这件事写成两句话：判定按**区间相交**、先于搜索；
@@ -362,7 +385,8 @@ public static class PlanOracle
                 // `PlanRewardBreakdown.Score` 逐位相等——两处各算一次是历史形状，
                 // 而"只在其中一处多加一项"不会让报告变形、也不会让别的断言失败，
                 // 只会静默地把搜索引到错的分支上。抬出来才可能被钉住。
-                RankedScore = _foundFeasible ? _bestReward : float.NaN
+                RankedScore = _foundFeasible ? _bestReward : float.NaN,
+                SupportCheckTruncated = _supportCheckTruncated
             };
 
         // 穷举完成但无解时的证据。

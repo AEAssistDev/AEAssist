@@ -355,4 +355,156 @@ public sealed class PlanSupportReachabilityTests
         // 动作槽为 0 同理。
         PlanSupportReachability.Find(kernel, state, maxActions: 0, maxExpansions: 64, out var noSlots);
         Assert.False(noSlots);
+    }
+    /// <summary>
+    /// **替代资源进入方案之后，原来的预留被释放**——契约 `docs/plans/…:201` 逐字要求。
+    ///
+    /// <para>
+    /// 这条守的是"联合方案"的动态面：当第二条义务有**更便宜的替代**能覆盖它时，
+    /// 原来为它预留的那个动作不该继续留在方案里。留在里面会虚报资源占用，
+    /// 而上层据此会得出"资源不够"的结论。
+    /// </para>
+    /// <para>
+    /// 手算：义务 A 与 B。域里 7 只覆盖 A、8 只覆盖 B。
+    /// 若把 B 的主体改成 7（即 A、B 都归 7），方案必须是 **{7}** 一个动作——
+    /// 8 **不再出现**，因为 7 已经把它该做的事做了。
+    /// </para>
+    /// <para>
+    /// 判据直接查"8 不在方案里"：这正是"原预留被释放"这句话的可观测形式。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AlternativeHealerReleasesTheOriginalReservation()
+    {
+        var kernel = new ToyKernel(
+            [
+                new ToyActionSpec { ActionId = 7, Potency = 100f },
+                new ToyActionSpec { ActionId = 8, Potency = 100f }
+            ],
+            horizonMs: 10_000);
+
+        // ① 先让 B 只能由 8 满足：方案需要 {7, 8}。
+        var twoResources = kernel.CreateStart();
+        Assert.True(twoResources.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 7, 0, 1_000, PlanFactStamp.Applied));
+        Assert.True(twoResources.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 8, 0, 2_000, PlanFactStamp.Applied));
+
+        var withBoth = PlanSupportReachability.Find(kernel, twoResources, 4, 64, out var truncated);
+        Assert.False(truncated);
+        Assert.Equal(2, withBoth.Actions.Length);
+
+        // ② 替代品出现：B 也能由 7 覆盖（主体改成 7）⇒ 8 的预留被释放，方案只剩 {7}。
+        var oneResource = kernel.CreateStart();
+        Assert.True(oneResource.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 7, 0, 1_000, PlanFactStamp.Applied));
+        Assert.True(oneResource.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 7, 0, 2_000, PlanFactStamp.Applied));
+
+        var withOne = PlanSupportReachability.Find(kernel, oneResource, 4, 64, out truncated);
+        Assert.False(truncated);
+        Assert.Single(withOne.Actions);
+        Assert.Equal(7, withOne.Actions[0].ActionId);
+
+        // **8 不再出现在方案里**：原来的预留已经被释放。
+        foreach (var action in withOne.Actions)
+            Assert.NotEqual(8, action.ActionId);
+    }
+
+    /// <summary>
+    /// **联合无解时，两条义务都要被点名**——不是只报第一条。
+    ///
+    /// <para>
+    /// 这条钉的是"证据完整性"。契约要求不可行证据点名（`NamesIdentity`），
+    /// 而"只报第一条"会让上层以为只欠一件事；修掉那一件之后仍然不可行，
+    /// 于是它会反复尝试同一条路。
+    /// </para>
+    /// <para>
+    /// 手算：两条义务，域里**没有任何动作**能覆盖它们（都指向 99）。
+    /// 检查找到空方案，且此时 `CoveredObligations` 为空——**但两条义务仍然完完整整地在状态里**，
+    /// 各带自己的主体与窗口，可以逐条渲染成证据。这条断言的就是那个"两条都还在"。
+    /// </para>
+    /// <para>
+    /// 关键的反面：把"没覆盖"实现成"从义务表里删掉"，会让证据只剩一条（或零条），
+    /// 而检查本身看起来照样正常。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void NoJointSupportPlanIsReportedAsInfeasibleWithBothObligations()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 7, Potency = 100f }], horizonMs: 10_000);
+        var state = kernel.CreateStart();
+
+        // 两条义务都指向域里不存在的动作 99。
+        Assert.True(state.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 99, 0, 1_000, PlanFactStamp.Applied));
+        Assert.True(state.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 98, 0, 2_000, PlanFactStamp.Applied));
+        Assert.Equal(2, state.ObligationCount);
+
+        var plan = PlanSupportReachability.Find(kernel, state, maxActions: 4, maxExpansions: 64, out var truncated);
+
+        // 没找到方案，且**没有截断**（域被完整扫过一遍）。
+        Assert.False(truncated);
+        Assert.Empty(plan.Actions);
+        Assert.Empty(plan.CoveredObligations);
+
+        // **两条义务都还在状态里**，各带自己的主体与窗口——证据可以逐条渲染。
+        Assert.Equal(2, state.ObligationCount);
+        Assert.Equal(99, state.Obligations[0].Subject);
+        Assert.Equal(98, state.Obligations[1].Subject);
+        Assert.Equal(1_000, state.Obligations[0].EndMs);
+        Assert.Equal(2_000, state.Obligations[1].EndMs);
+
+        // 而且它们都没有被标成 Satisfied（检查不许为了让结论好看而改状态）。
+        Assert.False(state.Obligations[0].IsSatisfied);
+        Assert.False(state.Obligations[1].IsSatisfied);
+    }
+    /// <summary>
+    /// **支持检查的截断真的会让 oracle 的 `OptimalityProven` 转假**——从 `PlanOracle.Solve` 验。
+    ///
+    /// <para>
+    /// 前一条只验了 `PlanOracleStatistics` 这个**值**：`SupportCheckTruncated = true` 时
+    /// `CapReached` 为真。但一个没人写的字段永远到不了那个值——
+    /// 那正是 WP1 的 G14 与 WP2 的 G6 共同的形状（类型与规则都在，生产者不在）。
+    /// 这条从 `Solve` 的**唯一对外入口**验：把支持检查的上限压到 1 次展开，
+    /// `OptimalityProven` 必须转假；给足预算则必须转真。
+    /// </para>
+    /// <para>
+    /// 上限为 0（默认）时不做这项检查，且 `OptimalityProven` 不受影响——那一格也一并钉住，
+    /// 否则"接了检查"会顺手改掉所有既有调用的读数。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void OracleProducesTheSupportTruncationFlag()
+    {
+        var kernel = new ToyKernel(
+            [
+                new ToyActionSpec { ActionId = 7, Potency = 100f },
+                new ToyActionSpec { ActionId = 8, Potency = 100f }
+            ],
+            horizonMs: 3_000);
+        var state = kernel.CreateStart();
+        Assert.True(state.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 8, 0, 1_000, PlanFactStamp.Applied));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // ① 默认（上限 0）：不做检查，不截断。
+        var disabled = PlanOracle.Solve(kernel, state, 3_000, PlanOracleLimits.Small, buffer);
+        Assert.False(disabled.OracleStatistics.SupportCheckTruncated);
+        Assert.False(disabled.OracleStatistics.CapReached);
+
+        // ② 上限压到 1 次展开：截断 ⇒ CapReached 真、OptimalityProven 假。
+        var tiny = PlanOracleLimits.Small with { SupportCheckActions = 4, SupportCheckExpansions = 1 };
+        var truncated = PlanOracle.Solve(kernel, state, 3_000, tiny, buffer);
+        Assert.True(truncated.OracleStatistics.SupportCheckTruncated, "the oracle must report the support-check truncation");
+        Assert.True(truncated.OracleStatistics.CapReached);
+        Assert.False(truncated.OptimalityProven);
+
+        // ③ 给足预算：不截断，最优性照旧可证。
+        var generous = PlanOracleLimits.Small with { SupportCheckActions = 4, SupportCheckExpansions = 64 };
+        var ok = PlanOracle.Solve(kernel, state, 3_000, generous, buffer);
+        Assert.False(ok.OracleStatistics.SupportCheckTruncated);
+        Assert.True(ok.OptimalityProven);
     }}
