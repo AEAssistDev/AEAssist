@@ -302,4 +302,60 @@ public sealed class ExecutionFeedbackTests
 
         Assert.Equal(PlanResubmitDecision.BlockedByInFlight, ledger.CanResubmit(42));
     }
-}
+    /// <summary>
+    /// **确认时刻必须进得了规划状态**（`CopyInFlightTo` 之后 `ObservedConfirmedAtMs` 不是未知）。
+    ///
+    /// <para>
+    /// 这是 WP5 的核心语义，也是实现前必须红的一条：旧实现硬写 <c>UnknownMs</c>，
+    /// 于是"三时刻"（提交 / 生效 / 确认）在宿主 → 包 → 规划状态这条链上
+    /// <b>断在最后一跳</b>。搜索里看到的"已确认"和ledger里的"已确认"因此是两个不同的东西，
+    /// 而两者的分叉没有任何可见症状。
+    /// </para>
+    /// <para>
+    /// 手算：t=0 提交、t=100 生效、t=250 确认 ⇒ 状态里的三个时刻分别是 0 / 100 / 250。
+    /// </para>
+    /// <para>
+    /// 三格都要：<b>确认过</b>⇒带得过来；<b>只有生效没确认</b>⇒仍是未知（不许拿生效时刻冒充）；
+    /// <b>纯在途</b>⇒生效与确认都未知。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ConfirmedMomentSurvivesIntoPlannerState()
+    {
+        var action = PlanAction.Of(97, PlanActionKind.Gcd, PlanTarget.Self);
+
+        // ① 确认过：三个时刻全长可达。
+        var confirmed = new PlanExecutionLedger();
+        confirmed.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 1, submittedAtMs: 0));
+        confirmed.Record(PlanExecutionRecord.OnEffective(action, attemptId: 1, submittedAtMs: 0, effectiveAtMs: 100));
+        confirmed.Record(PlanExecutionRecord.OnConfirmed(
+            action, attemptId: 1, submittedAtMs: 0, effectiveAtMs: 100, observedConfirmedAtMs: 250));
+
+        var state = default(PlannerState);
+        confirmed.CopyInFlightTo(ref state);
+        Assert.Equal(1, state.InFlightCount);
+        Assert.Equal(0, state.InFlight[0].SubmittedAtMs);
+        Assert.Equal(100, state.InFlight[0].EffectiveAtMs);
+        Assert.Equal(250, state.InFlight[0].ObservedConfirmedAtMs);
+
+        // ② 只有生效、没有确认记录 ⇒ 确认时刻**仍是未知**（不许拿生效时刻冒充）。
+        var effectiveOnly = new PlanExecutionLedger();
+        effectiveOnly.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 2, submittedAtMs: 0));
+        effectiveOnly.Record(PlanExecutionRecord.OnEffective(action, attemptId: 2, submittedAtMs: 0, effectiveAtMs: 100));
+
+        var partial = default(PlannerState);
+        effectiveOnly.CopyInFlightTo(ref partial);
+        Assert.Equal(1, partial.InFlightCount);
+        Assert.Equal(100, partial.InFlight[0].EffectiveAtMs);
+        Assert.Equal(PlannerClock.UnknownMs, partial.InFlight[0].ObservedConfirmedAtMs);
+
+        // ③ 纯在途 ⇒ 生效与确认都未知。
+        var submittedOnly = new PlanExecutionLedger();
+        submittedOnly.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 3, submittedAtMs: 0));
+
+        var fresh = default(PlannerState);
+        submittedOnly.CopyInFlightTo(ref fresh);
+        Assert.Equal(1, fresh.InFlightCount);
+        Assert.Equal(PlannerClock.UnknownMs, fresh.InFlight[0].EffectiveAtMs);
+        Assert.Equal(PlannerClock.UnknownMs, fresh.InFlight[0].ObservedConfirmedAtMs);
+    }}

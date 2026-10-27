@@ -130,10 +130,10 @@ public sealed class PlanRecheckTests
         var plan = PlanWithOneAction(kernel, start);
         var versions = start.Versions;
 
-        // ① 没有台账 ⇒ 不做这一项检查，可复用。
+        // ① 没有ledger ⇒ 不做这一项检查，可复用。
         Assert.True(PlanRecheck.Check(kernel, plan, versions, versions, null, start, 30_000).IsReusable);
 
-        // 台账要记**方案第一步真的是那个动作**，所以从方案里取 id。
+        // ledger要记**方案第一步真的是那个动作**，所以从方案里取 id。
         var firstActionId = FirstActionId(plan);
 
         // ② 在途 ⇒ 拒绝，理由是在途。

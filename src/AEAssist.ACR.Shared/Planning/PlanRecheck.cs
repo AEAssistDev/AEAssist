@@ -36,7 +36,7 @@ public static class PlanRecheck
     /// <param name="planVersions">方案生成时记下的版本。</param>
     /// <param name="current">当前状态的版本。</param>
     /// <param name="ledger">
-    /// 执行台账；用来判"在途不复招"。传 <c>null</c> 表示没有台账（不做这一项检查）。
+    /// 执行ledger；用来判"在途不复招"。传 <c>null</c> 表示没有ledger（不做这一项检查）。
     /// </param>
     /// <param name="start">方案的起点状态。</param>
     /// <param name="horizonMs">搜索视界。</param>

@@ -168,6 +168,69 @@ public sealed class PlanExecutionLedger
     /// 否则搜索里看到的"已提交但未生效"和实际 ledger 就对不上。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 按 attemptId 找回**确认时刻**；没确认过返回 <see cref="PlannerClock.UnknownMs"/>。
+    ///
+    /// <para>
+    /// 为什么按 attemptId 而不是读当前记录：提交、生效、确认是**三条**记录（同一 attempt），
+    /// 而 <see cref="CopyInFlightTo"/> 只在提交/生效那两条上建在途项。
+    /// 读当前记录的话，确认时刻永远是未知——那正是"三时刻链断在最后一跳"的形状。
+    /// </para>
+    /// <para>
+    /// 同一 attempt 有多条确认记录时取**最早**那条：确认是"第一次被观测到"，之后的是重复观测。
+    /// </para>
+    /// </summary>
+    /// <summary>该 attempt **第一条**记录的下标；没有返回 -1。</summary>
+    ///
+    /// <para>
+    /// 用它做"每 attempt 只在途一次"的判据：第一条是提交时刻的权威来源，
+    /// 后续的生效/确认记录是同一个 attempt 的其它边界，不该各建一条在途项。
+    /// </para>
+    private int FindFirstIndex(long attemptId)
+    {
+        for (var index = 0; index < _count; index++)
+        {
+            if (_records[index].AttemptId == attemptId)
+                return index;
+        }
+
+        return -1;
+    }
+    /// <summary>按 attemptId 找**生效时刻**；没有返回 <see cref="PlannerClock.UnknownMs"/>。</summary>
+    ///
+    /// <para>
+    /// 生效时刻在 <see cref="PlanExecutionEdge.Effective"/> / <see cref="PlanExecutionEdge.Confirmed"/>
+    /// 那两条记录上，提交那条没有它。所以"每 attempt 建一条在途项"之后，
+    /// 必须按 attemptId 把它找回来，否则三时刻里的第二段会断。
+    /// </para>
+    private long FindEffectiveAt(long attemptId)
+    {
+        for (var index = 0; index < _count; index++)
+        {
+            var record = _records[index];
+            if (record.AttemptId != attemptId || !PlannerClock.IsKnown(record.EffectiveAtMs))
+                continue;
+            return record.EffectiveAtMs;
+        }
+
+        return PlannerClock.UnknownMs;
+    }
+    private long FindConfirmedAt(long attemptId)
+    {
+        var confirmedAt = PlannerClock.UnknownMs;
+        for (var index = 0; index < _count; index++)
+        {
+            var record = _records[index];
+            if (record.AttemptId != attemptId || record.Edge != PlanExecutionEdge.Confirmed)
+                continue;
+            if (!PlannerClock.IsKnown(record.ObservedConfirmedAtMs))
+                continue;
+            if (!PlannerClock.IsKnown(confirmedAt) || record.ObservedConfirmedAtMs < confirmedAt)
+                confirmedAt = record.ObservedConfirmedAtMs;
+        }
+
+        return confirmedAt;
+    }
     public void CopyInFlightTo(ref PlannerState state)
     {
         state.InFlightCount = 0;
@@ -176,13 +239,37 @@ public sealed class PlanExecutionLedger
             var record = _records[index];
             if (record.Edge != PlanExecutionEdge.Submitted && record.Edge != PlanExecutionEdge.Effective)
                 continue;
+
+            // **已确认的不再算在途。** `OnConfirmed` 那条记录同样携带动作与提交时刻，
+            // 于是"只看 Edge 是否为 Submitted/Effective"会把同一个 attempt **数两遍**：
+            // 一条来自提交记录、一条来自确认记录。后果是 `InFlightCount` 虚高，
+            // 而"在途"与"已确认"在规划状态里本该是**互斥**的两档。
+            //
+            // 判据用"这条记录是不是该 attempt 的**第一条**"：第一条是提交时刻的权威来源，
+            // 后续的生效/确认记录是同一个 attempt 的其它边界，不该各建一条在途项。
+            // 确认时刻由 `FindConfirmedAt` 单独取，挂在同一条记录上——
+            // 「在途」与「已确认」是同一条记录上的两个字段，不是两条记录。
+            if (FindFirstIndex(record.AttemptId) != index)
+                continue;
             state.InFlight[state.InFlightCount++] = new PlanInFlightEntry
             {
                 Action = record.Action,
                 AttemptId = record.AttemptId,
                 SubmittedAtMs = record.SubmittedAtMs,
-                EffectiveAtMs = record.EffectiveAtMs,
-                ObservedConfirmedAtMs = PlannerClock.UnknownMs,
+                // 生效时刻同理可能出现在**后续**记录里（提交那条没有它），
+                // 所以按 attemptId 找第一条带了生效时刻的记录。
+                EffectiveAtMs = PlannerClock.IsKnown(record.EffectiveAtMs)
+                    ? record.EffectiveAtMs
+                    : FindEffectiveAt(record.AttemptId),
+                // **确认时刻要从ledger带过来，不能硬写未知。**
+                //
+                // 硬写未知的后果不是"少一个字段"：三时刻（提交 / 生效 / 确认）在
+                // 宿主 → 包 → 规划状态这条链上就**断在最后一跳**，于是搜索里看到的
+                // "已确认"和ledger里的"已确认"是两个不同的东西——而两者的分叉没有可见症状。
+                //
+                // 确认记录可能出现在**后面**的同 attempt 记录里（提交在一条、确认在另一条），
+                // 所以这里按 attemptId 找回那条确认记录，而不是读当前这条的字段。
+                ObservedConfirmedAtMs = FindConfirmedAt(record.AttemptId),
                 State = record.Edge == PlanExecutionEdge.Effective
                     ? PlanInFlightState.Effective
                     : PlanInFlightState.Submitted
