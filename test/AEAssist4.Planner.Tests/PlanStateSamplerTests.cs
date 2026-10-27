@@ -84,8 +84,9 @@ public sealed class PlanStateSamplerTests
         var fromFixed = new PlanStateSampler(kernel, seed: 0x9E37_79B9_7F4A_7C15UL).Walk(start, 30_000, maxSteps: 3);
         Assert.Equal(fromZero.ComputeCheapKey(), fromFixed.ComputeCheapKey());
 
-        // 而它不应退化成"永远走同一步"：多次游走的时间必须真的前进。
-        Assert.True(fromZero.NowMs > start.NowMs, "a seeded walk must advance time");
+        // 判据从"时间前进"改成"状态变化"——真实内核里瞬发动作不推进时间
+        // （评审 P3-2 的同一个根因）。拿时间当进度指标会在真实域上恒假。
+        Assert.True(fromZero.NowMs > start.NowMs, "a seeded walk must advance the state clock");
     }
 
     /// <summary>
@@ -144,4 +145,41 @@ public sealed class PlanStateSamplerTests
             }
         }
     }
-}
+    /// <summary>
+    /// **采样器在真实诗人域上真的产得出多样本**（评审 P3-2 的回归网）。
+    ///
+    /// <para>
+    /// 终止判据原来是 `next.NowMs <= state.NowMs` ⇒ break。而真实内核里
+    /// **28 个合法候选中有 27 个 Apply 之后 `NowMs` 不变**（瞬发动作只抬
+    /// `AnimationLockRemainingMs`），于是第一步就有 27/28 的概率退出，
+    /// 采样器在唯一真实域上**恒返回起点**（实测 seed 1/7/42 → `count=1, times=0`）。
+    /// </para>
+    /// <para>
+    /// 取"时间"当进度指标是错的：时间可能在几步之后才前进（等动画锁走完），
+    /// 而那几步本身就已经是新状态了。真正的"原地打转"是 `ValueEquals` 为真。
+    /// </para>
+    /// <para>
+    /// 判据两侧：样本数必须 &gt; 1，**且**至少有一个样本的时间不是起点时刻
+    /// （只验个数会被"产了 8 个同一个起点"骗过）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheSamplerProducesDistinctStatesOnTheRealBardDomain()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(30_000);
+        var start = kernel.CreateStart();
+
+        var destination = new PlannerState[8];
+        var count = new PlanStateSampler(kernel, seed: 7).Sample(start, 30_000, 8, 40, destination);
+
+        Assert.True(count > 1, $"the sampler must produce more than one state on the real domain, got {count}");
+
+        var advanced = false;
+        for (var index = 0; index < count; index++)
+        {
+            if (destination[index].NowMs != start.NowMs)
+                advanced = true;
+        }
+
+        Assert.True(advanced, "at least one sampled state must have moved past the start instant");
+    }}

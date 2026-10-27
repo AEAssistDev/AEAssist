@@ -81,8 +81,30 @@ public sealed class PlanStateSampler
             var pick = candidates[legal[(int)(NextULong() % (ulong)legalCount)]];
             if (!_kernel.Apply(state, pick, out var next, out _))
                 break;
-            if (next.NowMs <= state.NowMs)
+
+            // **终止判据是"这一发有没有真的改变状态"，不是"时间有没有前进"，也不是 `ValueEquals`。**
+            //
+            // 评审 P3-2：原来是 `next.NowMs <= state.NowMs` ⇒ break。而真实诗人内核里
+            // **28 个合法候选里有 27 个 Apply 之后 `NowMs` 不变**（瞬发动作只抬
+            // `AnimationLockRemainingMs`），于是第一步就有 27/28 的概率退出，
+            // 采样器在唯一真实域上**恒返回起点**（实测 seed 1/7/42 → `count=1, times=0`）。
+            //
+            // 但换成 `ValueEquals` 也是**错的**——我自己踩了这个：`PlannerState.ValueEquals`
+            // 与 `ComputeCheapKey` **刻意不包含 `NowMs`**（它们比的是"同一局面"，
+            // 而时刻由 `PlanStateVersions` 单独承载）。实测玩具内核走一步到 `NowMs=2500`
+            // 之后两者仍判等 ⇒ 游走一步都走不动。
+            //
+            // 正确的判据是"这一发有没有推动**任何**机械量"：要么时刻前进，
+            // 要么被 `Apply` 接受后 GCD/动画锁/量谱/复唱里有东西变了。
+            // 用一个**只比时刻与几个机械标量**的判据，不用 `ValueEquals`（它不含时刻）。
+            if (next.NowMs == state.NowMs
+                && next.GcdRemainingMs == state.GcdRemainingMs
+                && next.AnimationLockRemainingMs == state.AnimationLockRemainingMs
+                && next.CastRemainingMs == state.CastRemainingMs
+                && next.InFlightCount == state.InFlightCount)
+            {
                 break;
+            }
 
             state = next;
         }
