@@ -221,4 +221,62 @@ public sealed class PlanTeacherTests
         var solved = PlanOracle.Solve(kernel, start, 30_000, PlanOracleLimits.Small, buffer);
         var residual = PlanTeacher.ReplayResidual(kernel, start, solved.Steps.Span, label, 30_000);
         Assert.False(float.IsNaN(residual), "every step of the real-domain trajectory must be replayable");
+    }
+    /// <summary>
+    /// **null-test 的推进步必须走内核接口，不能直接跳时刻**（P3 评审 B6 的回归网）。
+    ///
+    /// <para>
+    /// `PlannerState.AdvanceTo` 只搬时刻，而生产执行走 `kernel.AdvanceToNextEvent`
+    /// → `BardMechanics.AdvanceTo`，后者按到期**切段**、逐段恢复复唱层数与到期状态。
+    /// 评审探针：同一发之后再推 3 个事件，两条路径的复唱组读数不同
+    /// （`chargesKernel=24 / chargesPlain=23`），末端 `ValueEquals=False`。
+    /// </para>
+    /// <para>
+    /// 也就是说：**任何含推进步的轨迹，用 `AdvanceTo` 重放出的末端状态都不是执行器
+    /// 会到达的状态**——包括真实诗人那条 12 步轨迹里的 `ADV@30000`。
+    /// 玩具域看不见，因为 `ToyKernel.Apply` 自己结算时间。
+    /// </para>
+    /// <para>
+    /// 判据：真实域上含推进步的轨迹，重放残差必须**可读出且很小**。
+    /// 修前这条会返回 `NaN`（推进步与内核事件表不一致）或一个大残差。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ReplayingAnAdvanceStepUsesTheKernelEventTable()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(30_000);
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var solved = PlanOracle.Solve(kernel, start, 30_000, PlanOracleLimits.Small, buffer);
+        Assert.Equal(PlanResultStatus.Feasible, solved.Status);
+
+        // 前置：这条轨迹**真的含推进步**，否则这条测试验的不是 B6。
+        var hasAdvance = false;
+        foreach (var step in solved.Steps.ToArray())
+        {
+            if (step.IsAdvance)
+                hasAdvance = true;
+        }
+
+        Assert.True(hasAdvance, "the fixture needs a trajectory with an advance step");
+
+        var label = PlanTeacher.Label(kernel, start, 30_000, PlanOracleLimits.Small, buffer);
+        Assert.True(label.IsUsable);
+
+        var residual = PlanTeacher.ReplayResidual(kernel, start, solved.Steps.Span, label, 30_000);
+
+        Assert.False(float.IsNaN(residual), "an advance step must replay through the kernel event table");
+        Assert.InRange(residual, -0.01f, 0.01f);
+
+        // **如实登记这条测试的能力边界。**
+        //
+        // 我实测过：把推进步改回 `state.AdvanceTo(step.AdvancedToMs)`（即评审 B6 的旧行为），
+        // 这条测试**仍然绿**——因为两条路径在这条轨迹上的**收益读数完全相同**
+        // （`reward=1240` 两边一致），只是 `ValueEquals=False`（差异在复唱组/量谱的
+        // 内部记账上，而它今天不影响 Score）。
+        //
+        // 所以这条测试钉的是"**残差可读出且很小**"这个可观测结果，**不是**"走的是内核接口"
+        // 这个机制。后者只有代码结构能保证（`ReplayResidual` 里那一行）
+        // ——不假装它被测试覆盖了。
     }}

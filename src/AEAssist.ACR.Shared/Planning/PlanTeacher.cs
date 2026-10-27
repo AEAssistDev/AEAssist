@@ -122,10 +122,29 @@ public static class PlanTeacher
 
             if (step.IsAdvance)
             {
-                var to = step.AdvancedToMs;
-                if (to <= state.NowMs)
+                // **推进步必须走内核接口，不能用 `PlannerState.AdvanceTo` 直接跳时刻。**
+                //
+                // 评审 B6：两条路径对**复唱组结算**不同——`AdvanceTo` 只搬时刻，
+                // 而执行器走 `AdvanceToNextEvent` → `BardMechanics.AdvanceTo`，
+                // 后者按到期切段、逐段恢复复唱层数与到期状态。
+                // 实测同一发之后再推 3 个事件：`chargesKernel=24 / chargesPlain=23`，
+                // 末端状态 `ValueEquals=False`。
+                //
+                // 也就是说：**任何含推进步的轨迹，重放出的末端状态都不是执行器会到达的状态**
+                // ——包括我自己那条 12 步真实轨迹里的 `ADV@30000`。
+                // 玩具域看不见，因为 `ToyKernel.Apply` 自己结算时间。
+                //
+                // 判据用 `atMs.DueAtMs` 而不是 `state.NowMs`：`AdvanceToNextEvent` 只解出
+                // "下一个事件在哪一刻"，轨迹里记的是"我要到哪一刻"。两者不等时说明
+                // 这条轨迹的推进步与内核的事件表已经**不一致**（世界变了），
+                // 那正是 null-test 该报的——不是静默地跳到记的那个时刻。
+                if (!kernel.AdvanceToNextEvent(state, horizonMs, out var advanced, out var atMs))
                     return float.NaN;
-                state.AdvanceTo(to);
+                if (atMs.DueAtMs != step.AdvancedToMs)
+                    return float.NaN;
+                if (advanced.NowMs <= state.NowMs)
+                    return float.NaN;
+                state = advanced;
                 continue;
             }
 
