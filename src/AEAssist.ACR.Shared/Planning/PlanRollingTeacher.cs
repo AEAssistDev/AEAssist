@@ -109,8 +109,17 @@ public static class PlanRollingTeacher
         return new PlanTeacherLabel(
             StateKey: key,
             AtMs: start.NowMs,
-            ReturnToGo: cumulative + kernel.HorizonScore(state, state.NowMs + segmentHorizonMs * segmentCount)
-                + kernel.EstimateTerminalValue(state, state.NowMs + segmentHorizonMs * segmentCount),
+            // **视界必须从"起点"算，不能从"当前末端"再加满总长。**
+            //
+            // 我最初写的是 `state.NowMs + segmentHorizonMs * segmentCount`——那是把
+            // "走到哪里了"又当成了"还剩多少"来用，于是实际视界是**两倍多**。
+            // 而 `PlanTeacher.ReplayResidual` 用的是调用方给的视界（正常就是
+            // `start.NowMs + 总长`）。两者不同 ⇒ null-test 会把一份**本身自洽**的标签
+            // 报成不一致，而那种红看起来像"轨迹不可重放"。
+            //
+            // 正确口径与单段搜索一致：视界是**起点 + 总长**，与走到哪里无关。
+            ReturnToGo: cumulative + kernel.HorizonScore(state, start.NowMs + segmentHorizonMs * segmentCount)
+                + kernel.EstimateTerminalValue(state, start.NowMs + segmentHorizonMs * segmentCount),
             Confidence: confidence,
             ExpandedNodes: expanded,
             StepCount: written);
