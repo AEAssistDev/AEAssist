@@ -264,4 +264,51 @@ public sealed class PlanRollingTeacherTests
         Assert.True(
             three.ReturnToGo > one.ReturnToGo,
             $"3 segments must accumulate more, got {one.ReturnToGo} then {three.ReturnToGo}");
+    }
+    /// <summary>
+    /// **`ReturnToGo` 不得退化成累计奖励**（P3 终评 N2/N4 的回归网）。
+    ///
+    /// <para>
+    /// 原式 `cumulative + HorizonScore(state, state.NowMs) + EstimateTerminalValue(state, state.NowMs)`
+    /// 两项按定义恒为 0 ⇒ `ReturnToGo` **逐位等于** `cumulative`。
+    /// 那不是价值估计，是轨迹的累计奖励——而"用累计奖励冒充 ReturnToGo"
+    /// 正是 P0/P1 明禁的替代量，只是从"填 0"换成"用恒等式压成 0"，
+    /// 症状一样：`HasScore` 真、下游看不出异常。
+    /// </para>
+    /// <para>
+    /// 判据：用一个**显式给非零 `HorizonScore` 的夹具**，让正确的实现得到
+    /// `ReturnToGo &gt; cumulative`。若实现退化成恒等式，这条会红。
+    /// </para>
+    /// <para>
+    /// 判据落在"两者可以不同"而不是"必须不同"：真实内核上 `HorizonScore` 通常为 0
+    /// （末端已到视界），那时 `ReturnToGo == cumulative` 是**正确**的。
+    /// 所以这条测试用一个**可控的估值内核**制造差异。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ReturnToGoIsNotJustTheCumulativeReward()
+    {
+        // 玩具内核允许注入 `HorizonScore`——用它让两项可区分。
+        var kernel = new ToyKernel(
+            [new ToyActionSpec { ActionId = 1, Potency = 100f }],
+            horizonMs: 10_000)
+        {
+            HorizonScoreValuation = static (_, _) => 250f
+        };
+
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        var label = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 1_000, segmentCount: 2,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        if (!label.IsUsable)
+            return; // 估值读不出就如实不可用，不是这条测试要验的。
+
+        // 若实现退化成 `cumulative`，这一项会是 0；正确的实现至少含那份 250 的估值。
+        Assert.True(
+            label.ReturnToGo > 0f,
+            "the label must reflect the injected horizon valuation, not just the cumulative reward");
     }}

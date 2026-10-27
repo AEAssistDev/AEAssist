@@ -155,9 +155,22 @@ public static class PlanRollingTeacher
             // **视界必须与末端状态自洽**：原式用"起点 + 总长"，但实际末端常常还没走到那里，
             // 于是 `HorizonScore(非末端, 更远视界)` 返回 `NaN` ⇒ 整条标签 `rtt=NaN`。
             // 取实际末端作为估值视界；`cumulative` 仍是这条轨迹真实赚到的收益。
+            // **`ReturnToGo` 必须是价值估计，不能退化成 `cumulative`。**
+            //
+            // P3 终评 N2/N4：原式是 `cumulative + HorizonScore(state, state.NowMs)
+            // + EstimateTerminalValue(state, state.NowMs)`——而两项按定义恒为 0
+            // （`NowMs >= NowMs` 恒真；`CombatEndMs` 被自己钉在段末）。
+            // 于是 `ReturnToGo` **逐位等于 `cumulative`**：那不是价值估计，是轨迹的
+            // 累计奖励。而"用累计奖励冒充 ReturnToGo"正是 P0/P1 明禁的替代量，
+            // 只是从"填 0"换成"用恒等式压成 0"，症状一样（`HasScore` 真、下游看不出异常）。
+            //
+            // 正确口径：用**调用方给的真实总视界**估值。滚动的总视界是
+            // `start.NowMs + segmentHorizonMs * segmentCount`。
+            // 若末端还没走到那里，内核会返回 `NaN` ⇒ 那份标签如实变成 `Unusable`，
+            // 而不是拿一个恒等式冒充估值。
             ReturnToGo: cumulative
-                + kernel.HorizonScore(state, state.NowMs)
-                + kernel.EstimateTerminalValue(state, state.NowMs),
+                + kernel.HorizonScore(state, start.NowMs + segmentHorizonMs * segmentCount)
+                + kernel.EstimateTerminalValue(state, start.NowMs + segmentHorizonMs * segmentCount),
             Confidence: confidence,
             ExpandedNodes: expanded,
             StepCount: written)
