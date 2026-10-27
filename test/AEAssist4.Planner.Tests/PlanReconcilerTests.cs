@@ -179,16 +179,21 @@ public sealed class PlanReconcilerTests
     [Fact]
     public void TheReferenceBeatsOracleCounterIsLive()
     {
-        const long horizonMs = 25_000;
-        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: horizonMs);
+        // **`PlanReconciler.Run` 的视界是"相对时长"**（P3 终评多起点修复后定下的语义）：
+        // 每个起点的实际视界是 `NowMs + horizonMs`。这里起点在 24 500，
+        // 想要的绝对视界是 25 000 ⇒ 相对时长传 500。
+        const long startAt = 24_500;
+        const long absoluteHorizon = 25_000;
+        const long relativeHorizon = absoluteHorizon - startAt;
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs: absoluteHorizon);
         var start = kernel.CreateStart();
-        start.AdvanceTo(24_500);
+        start.AdvanceTo(startAt);
 
         var buffer = new PlanAction[PlanCapacity.CandidateActions];
         var report = PlanReconciler.Run(
             kernel,
             new[] { start },
-            horizonMs,
+            relativeHorizon,
             PlanOracleLimits.Small,
             buffer,
             PlanGreedyReferenceSolver.Instance);
@@ -199,4 +204,64 @@ public sealed class PlanReconcilerTests
         // 而 gap 必须**可比**（不可比时这条测试就什么都没验）。
         Assert.True(report.ComparableCount > 0, "the fixture must produce a comparable report");
         Assert.True(report.MaxGap >= 0f, $"no start may show a negative gap, got max {report.MaxGap}");
+    }
+    /// <summary>
+    /// **多个不同时刻的起点能一起对账**（P3 终评"多起点会抛"的回归网）。
+    ///
+    /// <para>
+    /// 采样出来的起点 `NowMs` 各不相同（实测 5000/5000/600/1200），
+    /// 而 `PlanReconciler.Run` 原来把同一个 `horizonMs` 传给所有起点。
+    /// 那个参数是**绝对时刻**——`PlanOracle.Solve` 会校验 `horizonMs >= start.NowMs`
+    /// ——于是 `NowMs=5000` 的起点配视界 600 直接抛
+    /// `ArgumentOutOfRangeException: The horizon must be a known instant at or after now`。
+    /// </para>
+    /// <para>
+    /// 修法：把 `horizonMs` 解释为**相对时长**，每个起点的视界是 `NowMs + horizonMs`。
+    /// 单起点调用不变（`NowMs=0` 时 `0 + h == h`）。
+    /// </para>
+    /// <para>
+    /// 判据：真实诗人域上，4 个时刻不同的起点必须**全部**可比（不抛、不跳过）。
+    /// 修前这条会抛；只断言"不抛"不够——还要断言 `ComparableCount == StartCount`，
+    /// 否则"跳过了难的那些起点"也会通过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void StartsAtDifferentInstantsReconcileTogether()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref seed, PlanTargetId.For(7UL, 1));
+
+        var sampled = new PlannerState[4];
+        var count = new PlanStateSampler(kernel, seed: 7).Sample(seed, 60_000, 4, 6, sampled);
+        Assert.True(count > 1, $"the fixture needs several sampled starts, got {count}");
+
+        // 前置：这些起点的时刻真的不同（否则这条测试验的不是"异时刻"）。
+        var distinctInstants = 0;
+        for (var index = 0; index < count; index++)
+        {
+            var first = true;
+            for (var other = 0; other < index; other++)
+            {
+                if (sampled[other].NowMs == sampled[index].NowMs)
+                    first = false;
+            }
+
+            if (first)
+                distinctInstants++;
+        }
+
+        Assert.True(distinctInstants > 1, $"the sampled starts must span several instants, got {distinctInstants}");
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var report = PlanReconciler.Run(
+            kernel, sampled.AsSpan(0, count), 1_500, PlanOracleLimits.Small,
+            buffer, PlanGreedyReferenceSolver.Instance);
+
+        Assert.Equal(count, report.StartCount);
+        // **全部可比**：不能靠跳过难起点来"跑通"。
+        Assert.Equal(count, report.ComparableCount);
+        Assert.Equal(0, report.ReferenceBeatsOracle);
+        Assert.False(float.IsNaN(report.MeanGap));
     }}

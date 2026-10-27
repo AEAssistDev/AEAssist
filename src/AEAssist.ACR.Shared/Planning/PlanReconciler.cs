@@ -77,7 +77,20 @@ public static class PlanReconciler
     /// </summary>
     /// <param name="kernel">两侧共用的内核（域必须同一个，否则 gap 比的不是求解能力）。</param>
     /// <param name="starts">起点集合。</param>
-    /// <param name="horizonMs">视界。</param>
+    /// <param name="horizonMs">
+    /// **相对时长**（不是绝对时刻）：每个起点的实际视界是 <c>NowMs + horizonMs</c>。
+    ///
+    /// <para>
+    /// 这个语义是必需的，不是选择：多起点时各起点的 <c>NowMs</c> 不同
+    /// （采样器实测 5000/5000/600/1200），而 <see cref="PlanOracle.Solve"/> 的
+    /// <c>horizonMs</c> 是**绝对时刻**且会校验 <c>horizonMs &gt;= start.NowMs</c>。
+    /// 传绝对时刻会让 <c>NowMs=5000</c> 的起点配视界 600 直接抛
+    /// <c>ArgumentOutOfRangeException</c>。
+    /// </para>
+    /// <para>
+    /// 单起点调用不受影响：<c>NowMs=0</c> 时 <c>0 + h == h</c>。
+    /// </para>
+    /// </param>
     /// <param name="limits">两侧共用的上限。</param>
     /// <param name="candidateBuffer">候选缓冲（调用方提供，避免每次分配）。</param>
     /// <param name="referenceSearch">参照求解器。</param>
@@ -106,7 +119,18 @@ public static class PlanReconciler
         for (var index = 0; index < starts.Length; index++)
         {
             var report = PlanOracle.Compare(
-                kernel, starts[index], horizonMs, limits, candidateBuffer, referenceSearch);
+                // **视界是绝对时刻，所以每个起点要相对它自己算。**
+            //
+            // P3 终评：采样出来的起点 `NowMs` 各不相同（实测 5000/5000/600/1200），
+            // 而 `PlanReconciler.Run` 原来把同一个 `horizonMs` 传给所有起点。
+            // 那个参数是**绝对时刻**（`PlanOracle.Solve` 会校验
+            // `horizonMs >= start.NowMs`），于是 `NowMs=5000` 的起点配上视界 600
+            // 直接抛 `ArgumentOutOfRangeException`。
+            //
+            // 修法：解释为**相对时长**——每个起点的视界是 `NowMs + horizonMs`。
+            // 这与"教师标注某个状态时能看多远"的直觉一致，也保持单起点调用不变
+            // （`NowMs=0` 时 `0 + h == h`）。
+            kernel, starts[index], starts[index].NowMs + horizonMs, limits, candidateBuffer, referenceSearch);
 
             if (report.OracleResult.OptimalityProven)
                 proven++;
@@ -256,7 +280,20 @@ public static class PlanBudgetScanner
     /// </summary>
     /// <param name="kernel">内核。</param>
     /// <param name="starts">起点集合（每一档都用**同一批**，否则读数不可比）。</param>
-    /// <param name="horizonMs">视界。</param>
+    /// <param name="horizonMs">
+    /// **相对时长**（不是绝对时刻）：每个起点的实际视界是 <c>NowMs + horizonMs</c>。
+    ///
+    /// <para>
+    /// 这个语义是必需的，不是选择：多起点时各起点的 <c>NowMs</c> 不同
+    /// （采样器实测 5000/5000/600/1200），而 <see cref="PlanOracle.Solve"/> 的
+    /// <c>horizonMs</c> 是**绝对时刻**且会校验 <c>horizonMs &gt;= start.NowMs</c>。
+    /// 传绝对时刻会让 <c>NowMs=5000</c> 的起点配视界 600 直接抛
+    /// <c>ArgumentOutOfRangeException</c>。
+    /// </para>
+    /// <para>
+    /// 单起点调用不受影响：<c>NowMs=0</c> 时 <c>0 + h == h</c>。
+    /// </para>
+    /// </param>
     /// <param name="budgets">递增的节点预算列表（不递增会被拒绝——那不是一个扫描）。</param>
     /// <param name="maxActions">动作数上限（每档相同，只扫节点预算一个变量）。</param>
     /// <param name="candidateBuffer">候选缓冲。</param>
