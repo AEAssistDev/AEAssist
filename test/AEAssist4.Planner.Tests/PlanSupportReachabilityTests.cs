@@ -514,4 +514,44 @@ public sealed class PlanSupportReachabilityTests
         var greedy = PlanOracle.Solve(kernel, unsatisfiable, 3_000, generous, buffer);
         Assert.False(greedy.OracleStatistics.SupportCheckTruncated);
     }
-}
+    /// <summary>
+    /// **`GreedyFailed` 在 oracle 结果物上可见**（P2 阶段评审 N7 的回归网）。
+    ///
+    /// <para>
+    /// 评审指出：这个检查的返回值曾被 `out _` 丢弃，于是 `GreedyFailed`
+    /// （"算完了、这个贪心没找到"）在结果物上**完全不可见**——既不进截断、也不进证据。
+    /// 而它与 `Indeterminate` 的处置不同：前者该换算法，后者该加预算。
+    /// </para>
+    /// <para>
+    /// 判据三格：默认上限下检查**真的运行了**（不是 `NotChecked`）；
+    /// 找不到方案时是 `GreedyFailed`（不是 `Indeterminate`）；
+    /// 而 `GreedyFailed` **不**让 `OptimalityProven` 转假（它不参与最优性证明）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheSupportVerdictIsVisibleOnTheOracleResult()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 7, Potency = 100f }], horizonMs: 3_000);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // ① 默认上限：检查必须**真的运行**（评审 N7 的根因就是默认 0 ⇒ 从不运行）。
+        var plain = kernel.CreateStart();
+        var ran = PlanOracle.Solve(kernel, plain, 3_000, PlanOracleLimits.Small, buffer);
+        Assert.Equal(PlanSupportVerdict.Reachable, ran.OracleStatistics.SupportVerdict);
+
+        // ② 义务指向域里没有的动作 ⇒ GreedyFailed，且**可见**。
+        var unreachable = kernel.CreateStart();
+        Assert.True(unreachable.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 99, 0, 1_000, PlanFactStamp.Applied));
+        var failed = PlanOracle.Solve(kernel, unreachable, 3_000, PlanOracleLimits.Small, buffer);
+
+        Assert.Equal(PlanSupportVerdict.GreedyFailed, failed.OracleStatistics.SupportVerdict);
+        // 它**不**让最优性转假：本检查不证明最优。
+        Assert.False(failed.OracleStatistics.SupportCheckTruncated);
+
+        // ③ 上限压到 1 次展开 ⇒ Indeterminate（与 GreedyFailed 分开）。
+        var tiny = PlanOracleLimits.Small with { SupportCheckExpansions = 1 };
+        var indeterminate = PlanOracle.Solve(kernel, unreachable, 3_000, tiny, buffer);
+        Assert.Equal(PlanSupportVerdict.Indeterminate, indeterminate.OracleStatistics.SupportVerdict);
+        Assert.True(indeterminate.OracleStatistics.SupportCheckTruncated);
+    }}

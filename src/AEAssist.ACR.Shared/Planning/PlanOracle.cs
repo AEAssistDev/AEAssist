@@ -74,20 +74,26 @@ public static class PlanOracle
         //
         // 上限为 0 表示不做这项检查（与其余具名 init 上限同一个口径）。
         // `Indeterminate` 才计入截断：它表示"我没能力判或没算完"。
-        // `GreedyFailed` **不计**——那是"算完了没找到"，与本检查无关（它不参与最优性证明）。
-        var supportIndeterminate = false;
+        // `GreedyFailed` 必须**可见**：评审 N7 指出它既不进截断、又不进证据、
+        // 还被 `out _` 丢弃 ⇒ "算完了没找到"在结果物上完全不存在。
+        // 它与 `Indeterminate` 的处置不同（换算法 vs 加预算），
+        // 压成一个"没方案"就分不清该做哪件事。
+        var supportVerdict = PlanSupportVerdict.NotChecked;
         if (limits.SupportCheckExpansions > 0 && limits.SupportCheckActions > 0)
         {
-            var verdict = PlanSupportReachability.Find(
+            supportVerdict = PlanSupportReachability.Find(
                 kernel,
                 seeded,
                 limits.SupportCheckActions,
                 limits.SupportCheckExpansions,
                 out _);
-            supportIndeterminate = verdict == PlanSupportVerdict.Indeterminate;
         }
 
-        return new OracleSearch(kernel, horizonMs, limits, candidateBuffer).Run(seeded, supportIndeterminate);
+        // `Indeterminate` 才计入截断：它表示"我没能力判或没算完"。
+        // `GreedyFailed` **不计**——那是"算完了没找到"，不参与最优性证明。
+        var supportIndeterminate = supportVerdict == PlanSupportVerdict.Indeterminate;
+
+        return new OracleSearch(kernel, horizonMs, limits, candidateBuffer).Run(seeded, supportIndeterminate, supportVerdict);
     }
 
     /// <summary>
@@ -182,6 +188,11 @@ public static class PlanOracle
         // 联合支持方案检查是否截断（由 `Solve` 在搜索之前算出并传进来）。
         // 它只影响读数：截断 ⇒ `CapReached` ⇒ `OptimalityProven` 为假。
         private bool _supportCheckTruncated;
+
+        // 支持检查的结论（四档）。**`GreedyFailed` 与 `Indeterminate` 处置不同**：
+        // 前者"算完了没找到"（换算法），后者"没算完/判不了"（加预算）。
+        // 压成一个"没方案"会让调用方分不清该做哪件事。
+        private PlanSupportVerdict _supportVerdict;
         private int _expandedNodes;
         private int _maxDepthReached;
         // 整个搜索里枚举过的候选动作总数（不含重复）。穷举类证据用它说明"域有多大"。
@@ -233,9 +244,11 @@ public static class PlanOracle
             return level * _regionLength;
         }
 
-        internal PlanResult Run(in PlannerState start, bool supportCheckTruncated)
+        internal PlanResult Run(in PlannerState start, bool supportCheckTruncated, PlanSupportVerdict supportVerdict)
         {
             _supportCheckTruncated = supportCheckTruncated;
+            _supportVerdict = supportVerdict;
+            _supportVerdict = supportVerdict;
             // **未知解禁的检查先于搜索，且与"搜索有没有找到解"无关。**
             //
             // 契约（planner-v1.md "约束、许可与义务"）把这件事写成两句话：判定按**区间相交**、先于搜索；
@@ -504,6 +517,7 @@ public static class PlanOracle
                 // 只会静默地把搜索引到错的分支上。抬出来才可能被钉住。
                 RankedScore = _foundFeasible ? _bestReward : float.NaN,
                 SupportCheckTruncated = _supportCheckTruncated,
+                SupportVerdict = _supportVerdict,
                 // 冲突检测截断同样是"我没看完"：把它排除在外会让一次被剪断的冲突检测
                 // 仍然自称"穷举完成、最优已证明"。
                 ConstraintConflictTruncated = _constraintConflictTruncated

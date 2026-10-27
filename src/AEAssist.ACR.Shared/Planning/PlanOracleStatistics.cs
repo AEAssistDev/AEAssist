@@ -76,6 +76,20 @@ public readonly record struct PlanOracleStatistics(
     /// </para>
     /// </summary>
     public bool ConstraintConflictTruncated { get; init; }
+    /// <summary>
+    /// 联合支持方案检查的**结论**（`NotChecked` / `Reachable` / `GreedyFailed` / `Indeterminate`）。
+    ///
+    /// <para>
+    /// 为什么它必须出现在 oracle 读数里（评审 N7）：这个检查的返回值在 <see cref="PlanOracle.Solve"/>
+    /// 里曾被 `out _` 丢弃，于是 `GreedyFailed`（"算完了、这个贪心没找到"）在结果物上
+    /// **完全不可见**——既不进截断、也不进证据。而它与 `Indeterminate` 的处置不同：
+    /// 前者该换算法，后者该加预算。压成"没有方案"会让调用方分不清该做哪件事。
+    /// </para>
+    /// <para>
+    /// 它**不参与** <see cref="OptimalityProven"/>：本检查不证明最优，它只回答"联合够不够用"。
+    /// </para>
+    /// </summary>
+    public PlanSupportVerdict SupportVerdict { get; init; }
     public bool SupportCheckTruncated { get; init; }
     public int UnscoredTerminals { get; init; }
 
