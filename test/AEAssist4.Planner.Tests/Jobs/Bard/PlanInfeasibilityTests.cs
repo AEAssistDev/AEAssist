@@ -237,4 +237,108 @@ public sealed class PlanInfeasibilityTests
         // 没有约束集 ⇒ 没有冲突检测 ⇒ 不截断。
         Assert.False(result.OracleStatistics.ConstraintConflictTruncated);
     }
-}
+    /// <summary>
+    /// **单方类证据：死亡 / 风险预算最坏也死 / 终点已过 / 无可用目标，各自点名。**
+    ///
+    /// <para>
+    /// P0/P1 只有穷举类与未知类有生产路径，单方类五个 kind 里**四个零构造点**。
+    /// 这一组把"看状态就能确定"的那三条（<see cref="PlanInfeasibilityKind.SurvivalImpossible"/>、
+    /// <see cref="PlanInfeasibilityKind.WindowTooShort"/>、<see cref="PlanInfeasibilityKind.TargetUnavailable"/>）
+    /// 接上生产路径，并逐条验点名。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void SinglePartyReasonsAreNamedAndDeterministic()
+    {
+        // ① 已死 ⇒ SurvivalImpossible。
+        var dead = default(PlannerState);
+        dead.CombatEndMs = 60_000;
+        dead.IsDead = true;
+        Assert.True(PlanInfeasibilityReasoning.TryFindSinglePartyReason(dead, PlanRiskBudget.Unknown, out var deadEvidence));
+        Assert.Equal(PlanInfeasibilityKind.SurvivalImpossible, deadEvidence.Kind);
+        Assert.True(deadEvidence.NamesIdentity);
+
+        // ② 风险预算"最好情况也死" ⇒ SurvivalImpossible。
+        var doomed = default(PlannerState);
+        doomed.CombatEndMs = 60_000;
+        var lethal = PlanRiskBudget.Create(hp: 1_000, incomingDamage: 9_000, declaredHealing: 0, envelope: 0);
+        Assert.True(PlanInfeasibilityReasoning.TryFindSinglePartyReason(doomed, lethal, out var lethalEvidence));
+        Assert.Equal(PlanInfeasibilityKind.SurvivalImpossible, lethalEvidence.Kind);
+        Assert.True(lethalEvidence.NamesIdentity);
+
+        // ③ 终点已过 ⇒ WindowTooShort。
+        var ended = default(PlannerState);
+        ended.CombatEndMs = 60_000;
+        ended.NowMs = 60_000;
+        Assert.True(PlanInfeasibilityReasoning.TryFindSinglePartyReason(ended, PlanRiskBudget.Unknown, out var endedEvidence));
+        Assert.Equal(PlanInfeasibilityKind.WindowTooShort, endedEvidence.Kind);
+        Assert.True(endedEvidence.NamesIdentity);
+
+        // ④ 有敌人但一个都不可攻击 ⇒ TargetUnavailable。
+        var unreachable = default(PlannerState);
+        unreachable.CombatEndMs = 60_000;
+        unreachable.EnemyCount = 1;
+        unreachable.Enemies[0] = new PlanEnemySlot
+        {
+            Identity = PlanTargetId.For(7UL, 1),
+            IsTargetable = false,
+            Stamp = PlanFactStamp.Observed
+        };
+        Assert.True(PlanInfeasibilityReasoning.TryFindSinglePartyReason(unreachable, PlanRiskBudget.Unknown, out var targetEvidence));
+        Assert.Equal(PlanInfeasibilityKind.TargetUnavailable, targetEvidence.Kind);
+        Assert.True(targetEvidence.NamesIdentity);
+    }
+
+    /// <summary>
+    /// **健康状态与 `AtRisk` 都不许报不可行。**
+    ///
+    /// <para>
+    /// 反例护栏。<see cref="PlanRiskVerdict.AtRisk"/>（最好情况活、最坏情况死）的正确处置是
+    /// **报风险**，不是"不行"——把它读成不可行会让大量本来可行的方案被毙掉。
+    /// 空敌人表也不算不可行（那是"没铺场景"，是调用方的事）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AtRiskAndHealthAreNotInfeasible()
+    {
+        var healthy = default(PlannerState);
+        healthy.CombatEndMs = 60_000;
+        Assert.False(PlanInfeasibilityReasoning.TryFindSinglePartyReason(healthy, PlanRiskBudget.Unknown, out _));
+
+        // AtRisk：最好 1000、最坏 -2000 —— 不许判不可行。
+        var atRisk = PlanRiskBudget.Create(hp: 5_000, incomingDamage: 4_000, declaredHealing: 0, envelope: 1_500);
+        Assert.Equal(PlanRiskVerdict.AtRisk, atRisk.Evaluate());
+        Assert.False(PlanInfeasibilityReasoning.TryFindSinglePartyReason(healthy, atRisk, out _));
+
+        // Survives 当然也不算。
+        var survives = PlanRiskBudget.Create(hp: 10_000, incomingDamage: 4_000, declaredHealing: 1_000, envelope: 500);
+        Assert.False(PlanInfeasibilityReasoning.TryFindSinglePartyReason(healthy, survives, out _));
+
+        // 空敌人表：不是不可行。
+        Assert.False(PlanInfeasibilityReasoning.TryFindSinglePartyReason(healthy, PlanRiskBudget.Unknown, out _));
+    }
+
+    /// <summary>
+    /// **单方类推理从 oracle 的生产入口真的跑得到。**
+    ///
+    /// <para>
+    /// 上面两条只验纯函数。一个没人从规划入口调的纯函数等于不存在——
+    /// 那正是这个项目反复出现的形状。这条从 <c>PlanOracle.Solve</c> 验：
+    /// 起点是死亡状态时，结论必须是 `Infeasible` + `SurvivalImpossible`，且**不展开任何节点**。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void OracleReportsSinglePartyEvidenceBeforeSearching()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+        start.IsDead = true;
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var result = PlanOracle.Solve(kernel, start, 60_000, PlanOracleLimits.Small, buffer);
+
+        Assert.Equal(PlanResultStatus.Infeasible, result.Status);
+        Assert.Equal(0, result.Statistics.ExpandedNodes);
+        Assert.Equal(PlanInfeasibilityKind.SurvivalImpossible, result.Evidence.Span[0].Kind);
+        Assert.Null(result.Validate());
+    }}

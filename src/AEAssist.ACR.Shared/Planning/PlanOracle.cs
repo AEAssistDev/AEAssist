@@ -272,6 +272,22 @@ public static class PlanOracle
             //
             // 冲突检测需要"动作 id → 种类"的表来比较类别禁令与动作义务的重叠；
             // 由内核自报（`IPlanningKernel.ActionKinds`），因为包与外层拿不到那张表。
+            // **单方类证据**：先于搜索、与有没有找到解无关。
+            // 三条能确定的事实（已死 / 风险预算最坏也死 / 没有可攻击目标 / 终点已过），
+            // 每一条都能单独证明"这条路走不通"，不需要穷举。
+            if (PlanInfeasibilityReasoning.TryFindSinglePartyReason(
+                    start,
+                    PlanRiskBudget.Unknown,
+                    out var singlePartyEvidence))
+            {
+                var singleStatistics = BuildStatistics();
+                return PlanResult.Infeasible(
+                    new[] { singlePartyEvidence },
+                    singleStatistics,
+                    BuildOracleStatistics(singleStatistics),
+                    emergencyPolicySource: policySource);
+            }
+
             if (TryBuildConflictEvidence(out var conflictEvidence))
             {
                 var conflictStatistics = BuildStatistics();
