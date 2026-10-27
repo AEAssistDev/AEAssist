@@ -111,6 +111,11 @@ public static class PlanSupportReachability
             return PlanSupportVerdict.Indeterminate;
         }
 
+        // 效果义务的判据由内核回答（它持有动作事实表）。
+        // 每次调用转一次委托会分配，所以缓存一份。
+        Func<PlanAction, int, bool> appliesStatus = (action, statusId) =>
+            kernel.AppliesStatus(action, statusId);
+
         var actions = new List<PlanAction>();
         var times = new List<long>();
         var covered = new List<int>();
@@ -153,7 +158,7 @@ public static class PlanSupportReachability
                 {
                     if (isCovered[slot])
                         continue;
-                    var verdict = Covers(state.Obligations[outstanding[slot]], action, anchorTime);
+                    var verdict = Covers(state.Obligations[outstanding[slot]], action, anchorTime, appliesStatus);
                     if (verdict == CoverResult.Covered)
                         coverage++;
                     else if (verdict == CoverResult.Indeterminate)
@@ -186,7 +191,7 @@ public static class PlanSupportReachability
             {
                 if (isCovered[slot])
                     continue;
-                if (Covers(state.Obligations[outstanding[slot]], chosen, anchorTime) != CoverResult.Covered)
+                if (Covers(state.Obligations[outstanding[slot]], chosen, anchorTime, appliesStatus) != CoverResult.Covered)
                     continue;
                 isCovered[slot] = true;
                 covered.Add(outstanding[slot]);
@@ -227,7 +232,7 @@ public static class PlanSupportReachability
     /// 本类型没有"动作 → 它能挂哪些状态"的表 ⇒ 判不了。</description></item>
     /// </list>
     /// </summary>
-    private static CoverResult Covers(in PlanObligationSlot obligation, in PlanAction action, long atMs)
+    private static CoverResult Covers(in PlanObligationSlot obligation, in PlanAction action, long atMs, Func<PlanAction, int, bool> appliesStatus)
     {
         if (action.IsWait)
             return CoverResult.NotCovered;
@@ -242,8 +247,16 @@ public static class PlanSupportReachability
                 return obligation.IsOpenAt(atMs) ? CoverResult.Covered : CoverResult.NotCovered;
 
             case PlanConstraintKind.EffectObligation:
-                // 主体是状态 id，本类型没有那张表 ⇒ 判不了。
-                return CoverResult.Indeterminate;
+                // 主体是**状态 id**。判据靠 `IPlanningKernel.AppliesStatus`——内核持有
+                // 动作事实表（诗人的 `BardActionSpec.AppliedStatuses`），所以只有它能答。
+                //
+                // 这正是 P2-WP3 评审 N4 与 P2 阶段评审共同指出的缺口：本类型不认识任何职业，
+                // 所以"这个动作能不能挂那个状态"必须由内核回答，而不是在这里返回 `Indeterminate`
+                // 把整项检查作废。阶段评审的原话是"`EffectObligation` 需要动作→状态表"——
+                // 那张表一直在，缺的是把它接进来。
+                return appliesStatus(action, obligation.Subject)
+                    ? CoverResult.Covered
+                    : CoverResult.NotCovered;
 
             default:
                 return CoverResult.Indeterminate;

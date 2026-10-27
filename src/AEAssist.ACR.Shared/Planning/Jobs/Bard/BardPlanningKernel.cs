@@ -96,6 +96,27 @@ public sealed class BardPlanningKernel : IPlanningKernel
         return PlanRiskBudget.Unknown;
     }
 
+    /// <summary>
+    /// 诗人内核的状态覆盖查询：查动作事实表的 `AppliedStatuses`。
+    ///
+    /// <para>
+    /// 这是 `EffectObligation` 能判的前提。没有它，规划层的联合检查只能对
+    /// "某效果必须在窗口内持续有效"这类义务返回 `Indeterminate`，整项检查作废。
+    /// </para>
+    /// </summary>
+    public bool AppliesStatus(in PlanAction action, int statusId)
+    {
+        if (BardActionTable.Find(action.ActionId) is not { } spec)
+            return false;
+        foreach (var applied in spec.AppliedStatuses)
+        {
+            if (applied.StatusId == (uint)statusId)
+                return true;
+        }
+
+        return false;
+    }
+
     private static PlanActionKind? ResolveActionKind(int actionId) =>
         BardActionTable.Find(actionId) is { } spec ? spec.Kind : null;
 

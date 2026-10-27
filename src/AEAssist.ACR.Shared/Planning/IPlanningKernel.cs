@@ -165,6 +165,22 @@ public interface IPlanningKernel
     /// </para>
     /// </summary>
     PlanRiskBudget RiskBudget(in PlannerState state) => PlanRiskBudget.Unknown;
+
+    /// <summary>
+    /// 这个动作**会不会挂上**那个状态（按状态 id 判）。
+    ///
+    /// <para>
+    /// 存在的唯一理由：<see cref="PlanConstraintKind.EffectObligation"/> 的主体是**状态 id**，
+    /// 而"哪个动作能挂哪个状态"是职业事实。规划层（`PlanSupportReachability`）不认识任何职业，
+    /// 所以它只能问内核——而内核持有动作事实表（诗人的 `BardActionSpec.AppliedStatuses`）。
+    /// </para>
+    /// <para>
+    /// 默认返回 <c>false</c>（"这个内核不声明状态覆盖"）。那是**保守**方向：
+    /// 它会让带效果义务的方案在没实现这张表的内核上看起来"覆盖不到"，
+    /// 而反方向（默认 true）会让检查凭空报"够用"——后者是假 Reachable，更危险。
+    /// </para>
+    /// </summary>
+    bool AppliesStatus(in PlanAction action, int statusId) => false;
     /// <summary>
     /// 内核当前机制模型的哈希；<c>0</c> 表示这个内核没有模型（玩具机制）。
     ///

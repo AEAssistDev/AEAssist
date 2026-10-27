@@ -1,4 +1,5 @@
 using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 using AEAssist4.Planner.Tests.Oracle;
 using Xunit;
 
@@ -250,35 +251,39 @@ public sealed class PlanSupportReachabilityTests
             PlanSupportVerdict.Indeterminate,
             PlanSupportReachability.Find(kernel, twoNeeded, 1, 64, out _));
     }
-
     /// <summary>
-    /// **判不了的义务 ⇒ `Indeterminate`，不许安静地算成"没覆盖"。**
+    /// **效果义务现在真的能判**——不再整项作废成 `Indeterminate`。
     ///
     /// <para>
-    /// `EffectObligation` 的主体是**状态 id**，本类型没有"动作 → 它能挂哪些状态"的表，
-    /// 所以它判不了。判不了报 `Indeterminate`（与 `GreedyFailed` 分开，处置不同）。
+    /// 阶段评审指出"`EffectObligation` 需要'动作→状态'表"。查证之后：那张表**一直在**
+    /// （`BardActionSpec.AppliedStatuses`），缺的是把它接进来。现在
+    /// `IPlanningKernel.AppliesStatus` 由诗人内核实现，规划层通过它判覆盖。
+    /// </para>
+    /// <para>
+    /// 判据：域里不可能有的状态 id ⇒ 判出"不行"（`GreedyFailed`），而不是"判不了"
+    /// （`Indeterminate`）。两者的处置不同：前者换算法、后者加预算。
     /// </para>
     /// </summary>
     [Fact]
-    public void AnIndeterminateObligationIsIndeterminateNotSilence()
+    public void EffectObligationsAreNowJudgeableNotIndeterminate()
     {
-        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 7, Potency = 100f }], horizonMs: 10_000);
+        var kernel = new BardPlanningKernel(10_000);
 
-        var state = kernel.CreateStart();
-        Assert.True(state.TryAddObligation(
-            PlanConstraintKind.EffectObligation, 1200, 0, 1_000, PlanFactStamp.Applied));
-        Assert.Equal(
-            PlanSupportVerdict.Indeterminate,
-            PlanSupportReachability.Find(kernel, state, 4, 64, out var plan));
-        Assert.Empty(plan.Actions);
-
-        // 对照：判得了的义务不产生 Indeterminate。
-        var judgeable = kernel.CreateStart();
-        Assert.True(judgeable.TryAddObligation(
-            PlanConstraintKind.ActionObligation, 99, 0, 1_000, PlanFactStamp.Applied));
+        // 域里不可能有的状态 id ⇒ GreedyFailed（判得出"不行"），不是 Indeterminate（判不了）。
+        var impossible = kernel.CreateStart();
+        Assert.True(impossible.TryAddObligation(
+            PlanConstraintKind.EffectObligation, 999_999, 0, 5_000, PlanFactStamp.Applied));
         Assert.Equal(
             PlanSupportVerdict.GreedyFailed,
-            PlanSupportReachability.Find(kernel, judgeable, 4, 64, out _));
+            PlanSupportReachability.Find(kernel, impossible, 8, 512, out _));
+
+        // 对照：动作义务同样判得出"不行"，两种义务现在走同一条确定的判据链。
+        var actionImpossible = kernel.CreateStart();
+        Assert.True(actionImpossible.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 999_999, 0, 5_000, PlanFactStamp.Applied));
+        Assert.Equal(
+            PlanSupportVerdict.GreedyFailed,
+            PlanSupportReachability.Find(kernel, actionImpossible, 8, 512, out _));
     }
 
     /// <summary>
