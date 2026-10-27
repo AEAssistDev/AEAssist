@@ -211,18 +211,28 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
             state = bestNext;
             maxDepth = steps.Count;
 
-            // 贪心不推进时间就不会前进：那会让循环永远转下去。
-            // **判据是"状态有没有前进"，不是"奖励落点有没有前进"。
+            // **动作没有推动时间时，推进到下一个事件再继续。**
             //
-            // 我原来写的是 `bestToMs <= bestFromMs`，而 `bestToMs = effectiveAtMs`
-            // ——瞬发动作下它**等于** `state.NowMs` ⇒ 守卫在第一步之后永远成立，
-            // 贪心只走一步就退出。实测 `steps=1 score=100`，而 oracle `steps=7 score=600`。
+            // 我上一轮写的是 `if (state.NowMs <= previousNowMs) break;`，并由此得出
+            // "贪心结构上不适用于诗人域"的结论。**那个结论是错的。**
             //
-            // 后果不是"参照点弱一点"：P3 引用的每一个 gap 都量错了对象——
-            // 我以为是"贪心看不见窗口"，实际是"贪心只走了一步"。
-            // 真正的推进在 `next.NowMs` 里。
+            // 诗人动作全瞬发 ⇒ `Apply` 之后 `NowMs` 不变，所以守卫每步都成立、
+            // 贪心立刻退出。但正确的处置不是退出，而是**推进到下一个事件**——
+            // 这也正是 oracle 在同一步之后做的事（它先枚举动作，再总展开一条推进边）。
+            //
+            // 换法的代价：一个"每步只选一个"的循环变成"每步选一个动作 + 必要时推进"，
+            // 但**参照点仍然是贪心**：它在动作之间不做任何前瞻，只是让时间继续走。
+            // 这不改变 gap 的含义（"弱一档的求解器 vs 最优"），只是修掉了一个
+            // 让参照点根本走不动的缺陷。
             if (state.NowMs <= previousNowMs)
-                break;
+            {
+                if (!hasAdvance)
+                    break;
+
+                steps.Add(PlanStep.Advance(advanceToMs));
+                state = advanceNext;
+                maxDepth = steps.Count;
+            }
         }
 
         // 视界末端补偿：与 oracle 用同一份口径（`Score = 区间收益 + V(末端)`）。

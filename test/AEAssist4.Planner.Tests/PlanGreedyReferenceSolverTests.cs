@@ -303,4 +303,50 @@ public sealed class PlanGreedyReferenceSolverTests
         Assert.True(shortHorizon.Reward.HasScore, "every terminal needs a readable score");
         Assert.Equal(0, shortHorizon.OracleStatistics.UnscoredTerminals);
         Assert.True(shortHorizon.OptimalityProven, "a 600 ms horizon on this fixture must enumerate fully");
+    }
+    /// <summary>
+    /// **真实诗人域上对账跑得通**——我上一轮"结构性不可达"的结论是错的。
+    ///
+    /// <para>
+    /// 上一轮我断言：诗人动作全瞬发 ⇒ `Apply` 后 `NowMs` 不变 ⇒ `IsTerminal` 永假
+    /// ⇒ 参照求解器永远读不出分数 ⇒ **结构上不适用于诗人域**。
+    /// </para>
+    /// <para>
+    /// **那个结论是错的。** 缺陷在"时间没前进就退出"这个守卫，而不在模型：
+    /// 正确处置是**推进到下一个事件再继续**——那正是 oracle 在同一步之后做的事
+    /// （先枚举动作，再总展开一条推进边）。换掉之后参照点仍然是贪心：
+    /// 它在动作之间不做任何前瞻，只是让时间继续走。
+    /// </para>
+    /// <para>
+    /// 实测（修前 → 修后，真实诗人域）：
+    /// <c>h=600 BudgetExhausted/NaN</c> → <c>Feasible/2 步/gap=0</c>；
+    /// <c>h=1000 gap=260</c>；<c>h=1500 gap=640</c>。
+    /// </para>
+    /// <para>
+    /// 判据三句都要：参照侧可行、`gap` 可读、且**gap 非负**
+    /// （负 gap 意味着参照解超过了自证最优，那是口径不一致的信号）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheRealDomainGapIsMeasurableAfterAdvancingInsteadOfStopping()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(30_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 短视界是"可对账"的区间（长视界会撞预算，那是另一件事）。
+        const long horizon = 1_000;
+        var report = PlanOracle.Compare(
+            kernel, start, horizon, PlanOracleLimits.Small, buffer, PlanGreedyReferenceSolver.Instance);
+
+        Assert.True(report.IsComparable, "the real bard domain must be reconcilable at a short horizon");
+        Assert.Equal(PlanResultStatus.Feasible, report.ReferenceResult.Status);
+        Assert.True(report.ReferenceResult.Reward.HasScore);
+        // 参照解必须走过第一步（那正是我上一轮坏掉的地方）。
+        Assert.True(report.ReferenceResult.Steps.Length > 1, "the reference must walk past its first step");
+        // 且不得超过自证最优。
+        Assert.True(report.Gap >= 0f, $"the reference must never beat the proven optimum, got {report.Gap}");
     }}

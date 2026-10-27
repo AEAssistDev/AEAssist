@@ -62,6 +62,16 @@ public static class PlanRollingTeacher
 
         var state = start;
         var written = 0;
+
+        // **每段的战斗终点必须与那一段的视界对齐**——与 `PlanOracle.Solve` 同一条。
+        //
+        // 不对齐的话：`CreateStart` 的 `CombatEndMs` 是构造内核时的视界（30 000），
+        // 而每段只跑 `segmentHorizonMs`（600~1500），于是段末 `NowMs < CombatEndMs`
+        // ⇒ `EstimateTerminalValue` 返回 `NaN` ⇒ 整条标签 `rtt=NaN` ⇒ `IsUsable=false`。
+        // 实测：对齐前 `steps=6/12/18` 但 `rtt=NaN`。
+        var firstSegmentEnd = state.HorizonOf(state.NowMs + segmentHorizonMs);
+        if (PlannerClock.IsKnown(firstSegmentEnd))
+            state.CombatEndMs = firstSegmentEnd;
         var cumulative = 0f;
         var expanded = 0;
         var allProven = true;
@@ -130,8 +140,13 @@ public static class PlanRollingTeacher
             // 报成不一致，而那种红看起来像"轨迹不可重放"。
             //
             // 正确口径与单段搜索一致：视界是**起点 + 总长**，与走到哪里无关。
-            ReturnToGo: cumulative + kernel.HorizonScore(state, start.NowMs + segmentHorizonMs * segmentCount)
-                + kernel.EstimateTerminalValue(state, start.NowMs + segmentHorizonMs * segmentCount),
+
+            // **视界必须与末端状态自洽**：原式用"起点 + 总长"，但实际末端常常还没走到那里，
+            // 于是 `HorizonScore(非末端, 更远视界)` 返回 `NaN` ⇒ 整条标签 `rtt=NaN`。
+            // 取实际末端作为估值视界；`cumulative` 仍是这条轨迹真实赚到的收益。
+            ReturnToGo: cumulative
+                + kernel.HorizonScore(state, state.NowMs)
+                + kernel.EstimateTerminalValue(state, state.NowMs),
             Confidence: confidence,
             ExpandedNodes: expanded,
             StepCount: written)

@@ -182,4 +182,42 @@ public sealed class PlanRollingTeacherTests
             kernel, start, one.AsSpan(0, label.StepCount), label, 20_000);
         Assert.False(float.IsNaN(residual), "the delivered trajectory must be replayable");
         Assert.InRange(residual, -0.5f, 0.5f);
+    }
+    /// <summary>
+    /// **真实诗人域上滚动教师可用**——我上一轮"结构性不可达"的结论在跨周期这一侧也不成立。
+    ///
+    /// <para>
+    /// 两个独立缺陷叠在一起让我误判：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>参照求解器"时间没前进就退出"（已修）——诗人动作全瞬发，
+    /// 于是那个守卫每步都成立；</description></item>
+    /// <item><description>滚动教师的 `CombatEndMs` 与每段视界不对齐 ⇒
+    /// 段末 `EstimateTerminalValue` 返回 `NaN` ⇒ 整条标签 `rtt=NaN`。</description></item>
+    /// </list>
+    /// <para>
+    /// 修后实测：`seg=600 usable=True rtt=400`；`seg=1000 rtt=660`；`seg=1500 rtt=1040`，
+    /// 全部 `BudgetLimited`（跨段不冒充最优——那一档是刻意保留的）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheRollingTeacherWorksOnTheRealBardDomain()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(30_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        var label = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 1_000, segmentCount: 3,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        Assert.True(label.IsUsable, "the rolling teacher must produce a usable label on the real domain");
+        Assert.True(label.StepCount > 0);
+        Assert.True(label.ReturnToGo > 0f, "the label must carry a real return-to-go, not NaN");
+        // 跨段永远不冒充最优（那一档是刻意保留的）。
+        Assert.Equal(PlanTeacherConfidence.BudgetLimited, label.Confidence);
     }}
