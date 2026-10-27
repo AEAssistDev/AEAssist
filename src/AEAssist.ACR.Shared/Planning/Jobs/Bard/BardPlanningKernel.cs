@@ -121,6 +121,43 @@ public sealed class BardPlanningKernel : IPlanningKernel
         BardActionTable.Find(actionId) is { } spec ? spec.Kind : null;
 
     /// <summary>
+    /// <summary>
+    /// 给起点状态填一个**可攻击的敌人**。
+    ///
+    /// <para>
+    /// 评审 P3 指出：`CreateStart` 不建敌人 ⇒ `EnemyCount = 0` ⇒ 需要目标的那半域
+    /// （两条 DoT、辉煌箭、九天连箭……）在真实证据里**一次都不会出现**。
+    /// 实测：30 秒轨迹 12 步、**0 个带目标动作**，而"完整可行轨迹"这个词撑不住
+    /// 一半域从未被触及。
+    /// </para>
+    /// <para>
+    /// 这个入口不改变 `CreateStart` 的既有形状（既有调用方逐位不变），
+    /// 只给"要在真实域上做教师"的调用方一个显式的、可解释的起点。
+    /// </para>
+    /// <para>
+    /// `Stamp` 用 <see cref="PlanFactStamp.Observed"/>：`IsActionable` 要求可靠戳
+    /// （`Measured`/`Exact`），而"我刚把它放进去"是**确定**的事实，不是估计。
+    /// 用 `Estimated` 会让这个敌人不可攻击，于是这整件事白做。
+    /// </para>
+    /// </summary>
+    public static void AddTarget(ref PlannerState state, PlanTargetId identity, uint hp = 1_000_000, uint maxHp = 1_000_000)
+    {
+        if (state.EnemyCount >= PlanCapacity.Enemies)
+            throw new InvalidOperationException(
+                $"PlanCapacity.Enemies is {PlanCapacity.Enemies}; a teacher fixture must not silently drop targets.");
+
+        state.Enemies[state.EnemyCount++] = new PlanEnemySlot
+        {
+            Identity = identity,
+            Hp = hp,
+            MaxHp = maxHp,
+            HasKnownHp = true,
+            IsTargetable = true,
+            IsInvulnerable = false,
+            Stamp = PlanFactStamp.Observed
+        };
+    }
+
     /// <summary>造一个起点状态：时间 0、GCD 就绪、没在唱歌、时间按事实表的歌时长。</summary>
     public PlannerState CreateStart()
     {

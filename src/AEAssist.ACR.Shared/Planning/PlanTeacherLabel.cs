@@ -30,8 +30,36 @@ public readonly record struct PlanTeacherLabel(
     // 找到的可执行轨迹长度（0 = 没找到轨迹）。
     int StepCount)
 {
+    /// <summary>
+    /// 标签**自己那条**可执行轨迹。
+    ///
+    /// <para>
+    /// 评审 P3-1：`PlanTeacher.Label` 拿到 `steps` 只用来填 <see cref="StepCount"/> 然后**丢弃**，
+    /// 于是做 null-test 的时候要**再调一次 `PlanOracle.Solve`**——
+    /// "被验证的轨迹"与"生成标签的轨迹"成了两个来源。
+    /// 那不但浪费一次搜索（教师本来就很贵），更要紧的是：
+    /// **它让"这条标签的轨迹能重放出这条标签的数值"这句话不再是一个可核对的命题。**
+    /// </para>
+    /// <para>
+    /// 具名 `init` 属性、不占位置参数：位置参数一改，按旧形状编译的调用方会在运行期对不上。
+    /// 默认空数组（"没带轨迹"），`Unusable` 标签就是这一档。
+    /// </para>
+    /// </summary>
+    public PlanStep[] Trajectory { get; init; } = [];
+
     /// <summary>这份标签能不能当训练目标。</summary>
     public readonly bool IsUsable => !float.IsNaN(ReturnToGo) && Confidence != PlanTeacherConfidence.Unusable;
+
+    /// <summary>
+    /// 这份标签**能不能做 null-test**：可用，且真的带着轨迹。
+    ///
+    /// <para>
+    /// 单独一个判据而不是让调用方自己查 `Trajectory.Length > 0`：
+    /// "能训练"与"能自证"是两件事——一条 `BudgetLimited` 标签可以进训练，
+    /// 但它若没带轨迹就无法被重放核对。压成一个布尔会让后者静默消失。
+    /// </para>
+    /// </summary>
+    public readonly bool CanBeReplayed => IsUsable && Trajectory.Length > 0;
 
     /// <summary>"没算出来"的标签：数值 `NaN`、可信度 `Unusable`。</summary>
     public static PlanTeacherLabel Unusable(long stateKey, long atMs) => new(

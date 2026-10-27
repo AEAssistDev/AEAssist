@@ -134,7 +134,11 @@ public static class PlanRollingTeacher
                 + kernel.EstimateTerminalValue(state, start.NowMs + segmentHorizonMs * segmentCount),
             Confidence: confidence,
             ExpandedNodes: expanded,
-            StepCount: written);
+            StepCount: written)
+        {
+            // 滚动教师同样把**自己那条**轨迹带走（评审 P3-1 的同一个缺陷）。
+            Trajectory = trajectory[..written].ToArray()
+        };
     }
 
     // 在同一个起点上重放一段轨迹，得到末端状态与这段的累计收益。

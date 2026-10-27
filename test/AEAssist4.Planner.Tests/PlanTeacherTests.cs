@@ -217,9 +217,9 @@ public sealed class PlanTeacherTests
         // **不是最优**——真实域上默认预算不够自证。如实钉住这个读数。
         Assert.Equal(PlanTeacherConfidence.BudgetLimited, label.Confidence);
 
-        // 轨迹可重放（null-test 的同一个入口）。
-        var solved = PlanOracle.Solve(kernel, start, 30_000, PlanOracleLimits.Small, buffer);
-        var residual = PlanTeacher.ReplayResidual(kernel, start, solved.Steps.Span, label, 30_000);
+        // 轨迹可重放（null-test 的同一个入口，用标签自带的那条）。
+        Assert.True(label.CanBeReplayed, "the real-domain label must carry its trajectory");
+        var residual = PlanTeacher.ReplayResidual(kernel, start, label.Trajectory, label, 30_000);
         Assert.False(float.IsNaN(residual), "every step of the real-domain trajectory must be replayable");
     }
     /// <summary>
@@ -279,4 +279,52 @@ public sealed class PlanTeacherTests
         // 所以这条测试钉的是"**残差可读出且很小**"这个可观测结果，**不是**"走的是内核接口"
         // 这个机制。后者只有代码结构能保证（`ReplayResidual` 里那一行）
         // ——不假装它被测试覆盖了。
+    }
+    /// <summary>
+    /// **教师能看到带目标的动作**——评审 P3 的"半域从未被触及"的回归网。
+    ///
+    /// <para>
+    /// `CreateStart` 不建敌人 ⇒ `EnemyCount = 0` ⇒ 需要目标的那半域
+    /// （两条 DoT、辉煌箭、九天连箭……）在真实证据里**一次都不会出现**。
+    /// 实测：30 秒轨迹 12 步、**0 个带目标动作**，而"完整可行轨迹"这个词撑不住。
+    /// </para>
+    /// <para>
+    /// 这一条钉的是**域**而不是**轨迹**：加了敌人之后候选域里必须出现带目标的动作。
+    /// 我实测过"加了敌人之后轨迹里仍然 0 个带目标动作"——因为 `Small` 上限（6 动作）下
+    /// oracle 选了自我动作。那是预算与收益的取舍，**不是缺陷**；
+    /// 拿"轨迹里有带目标动作"当判据会是一条随预算飘的假判据。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheTeacherCanSeeTargetedActionsOnceATargetExists()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(30_000);
+
+        // ① 没有敌人：域里没有带目标的动作（这是"半域消失"的成因）。
+        var bare = kernel.CreateStart();
+        Assert.Equal(0, bare.EnemyCount);
+        Assert.Equal(0, HostileCandidateCount(kernel, bare));
+
+        // ② 加一个可攻击的敌人：域里必须出现带目标的动作。
+        var withTarget = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref withTarget, PlanTargetId.For(7UL, 1));
+        Assert.Equal(1, withTarget.EnemyCount);
+        Assert.True(
+            HostileCandidateCount(kernel, withTarget) > 0,
+            "with an actionable enemy the domain must contain targeted actions");
+    }
+
+    private static int HostileCandidateCount(IPlanningKernel kernel, in PlannerState state)
+    {
+        Span<PlanAction> domain = stackalloc PlanAction[PlanCapacity.CandidateActions];
+        var count = kernel.CandidateActions(state, domain, out _);
+        var hostile = 0;
+        for (var index = 0; index < count; index++)
+        {
+            if (!domain[index].Target.Enemy.IsNone)
+                hostile++;
+        }
+
+        return hostile;
     }}

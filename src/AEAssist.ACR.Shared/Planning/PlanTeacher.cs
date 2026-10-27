@@ -61,7 +61,12 @@ public static class PlanTeacher
             ReturnToGo: result.Reward.Score,
             Confidence: confidence,
             ExpandedNodes: result.Statistics.ExpandedNodes,
-            StepCount: steps.Length);
+            StepCount: steps.Length)
+        {
+            // **把轨迹一起带走**：null-test 要重放的就是这一条，
+            // 而不是"再调一次 Solve 拿到的那一条"。
+            Trajectory = steps
+        };
     }
 
     /// <summary>
