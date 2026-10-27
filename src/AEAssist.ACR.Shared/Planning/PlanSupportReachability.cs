@@ -153,8 +153,19 @@ public static class PlanSupportReachability
                     var obligationIndex = outstanding[slot];
                     if (isCovered[slot])
                         continue;
-                    if (Covers(state.Obligations[obligationIndex], domain[candidate]))
-                        coverage++;
+                    {
+                        if (Covers(state.Obligations[obligationIndex], domain[candidate], out var indeterminate))
+                        {
+                            coverage++;
+                        }
+                        else if (indeterminate)
+                        {
+                            // 判不了 ⇒ 整项检查的结论不可用。不能安静地算成"没覆盖"：
+                            // 那会让"没有联合方案"建立在我没能力判的义务之上。
+                            truncated = true;
+                            return PlanSupportPlan.Empty;
+                        }
+                    }
                 }
 
                 if (coverage > bestCoverage)
@@ -177,7 +188,7 @@ public static class PlanSupportReachability
             {
                 if (isCovered[slot])
                     continue;
-                if (!Covers(state.Obligations[outstanding[slot]], domain[bestIndex]))
+                if (!Covers(state.Obligations[outstanding[slot]], domain[bestIndex], out var coveredIndeterminate))
                     continue;
                 isCovered[slot] = true;
                 covered.Add(outstanding[slot]);
@@ -193,35 +204,52 @@ public static class PlanSupportReachability
     }
 
     /// <summary>
-    /// 一个动作是否覆盖一条义务。
+    /// 一个动作是否覆盖一条义务。**三种义务分开判，因为主体是三种不同的东西。**
     ///
-    /// <para>
-    /// 判据按义务种类的语义：<see cref="PlanConstraintKind.ActionObligation"/> 看动作 id 是否相同；
-    /// <see cref="PlanConstraintKind.EffectObligation"/> 与
-    /// <see cref="PlanConstraintKind.TriggerRequirement"/> 看这个动作**是否声明了**对应的状态
-    /// ——它们的主体是状态 id，而"动作挂了那个状态"就是"这个动作能满足它"。
-    /// </para>
-    /// <para>
-    /// 三种义务必须分开判：压成"主体相等"会让效果义务永远匹配不上（它的主体是状态 id、
-    /// 动作的主体是动作 id），于是"减伤覆盖"这一类永远不可达。
-    /// </para>
+    /// <list type="bullet">
+    /// <item><description><see cref="PlanConstraintKind.ActionObligation"/>：主体是**动作 id**
+    /// ⇒ 动作 id 相等即覆盖。</description></item>
+    /// <item><description><see cref="PlanConstraintKind.TriggerRequirement"/>：主体同样是**动作 id**
+    /// ——契约原文是"HP 等条件触发**指定动作**"（`planner-v1.md:79`、计划 `:172`）。
+    /// 条件本身不在义务槽里（它是 <see cref="PlanTriggerCondition"/>：谓词是职业/场景知识，
+    /// 状态装不下），所以这里只需按动作 id 比。</description></item>
+    /// <item><description><see cref="PlanConstraintKind.EffectObligation"/>：主体是**状态 id**，
+    /// 而本类型不认识任何职业、拿不到"这个动作能挂哪些状态"的表 ⇒ **判不了**。
+    /// 判不了时返回 <c>false</c> 并把 <paramref name="indeterminate"/> 置真，
+    /// 由调用方转成**截断**——不能让它安静地算成"没覆盖"。</description></item>
+    /// </list>
     /// </summary>
-    private static bool Covers(in PlanObligationSlot obligation, in PlanAction action)
+    /// <param name="obligation">被检查的义务。</param>
+    /// <param name="action">候选动作。</param>
+    /// <param name="indeterminate">
+    /// 这一格是否**判不了**（而不是"确定不覆盖"）。调用方必须把它当成截断：
+    /// 一条判不了的效果义务会让"没有联合方案"这句话失去依据，
+    /// 而把它算成 `false` 会把"我没能力判"静默地报成"不存在支持方案"。
+    /// </param>
+    private static bool Covers(in PlanObligationSlot obligation, in PlanAction action, out bool indeterminate)
     {
+        indeterminate = false;
+
         if (action.IsWait)
             return false; // 等待不覆盖任何义务。
 
-        return obligation.Kind switch
+        switch (obligation.Kind)
         {
-            PlanConstraintKind.ActionObligation => obligation.Subject == action.ActionId,
-            PlanConstraintKind.TriggerRequirement => obligation.Subject == action.ActionId,
-            // 效果义务的主体是**状态 id**；动作能不能挂那个状态由这里查不到——
-            // 本类型不认识任何职业，所以按"主体与动作 id 相同"判会永远为假。
-            // 正确的做法是不在这里判：调用方把"这个动作能挂哪些状态"作为域的一部分给出。
-            // 今天没有那份数据，所以效果义务**一律不覆盖**，并由调用方据此知道检查不完整。
-            PlanConstraintKind.EffectObligation => false,
-            _ => false
-        };
+            case PlanConstraintKind.ActionObligation:
+            case PlanConstraintKind.TriggerRequirement:
+                return obligation.Subject == action.ActionId;
+
+            case PlanConstraintKind.EffectObligation:
+                // 主体是状态 id，本类型没有"动作 → 它能挂哪些状态"的表 ⇒ 判不了。
+                // 返回 false 会让这条义务**永远**得不到覆盖，于是"没有联合方案"的结论
+                // 其实来自"我没能力判"——两者必须分开。
+                indeterminate = true;
+                return false;
+
+            default:
+                indeterminate = true;
+                return false;
+        }
     }
 }
 

@@ -507,4 +507,44 @@ public sealed class PlanSupportReachabilityTests
         var ok = PlanOracle.Solve(kernel, state, 3_000, generous, buffer);
         Assert.False(ok.OracleStatistics.SupportCheckTruncated);
         Assert.True(ok.OptimalityProven);
+    }
+    /// <summary>
+    /// **判不了的义务必须报截断，不许安静地算成"没覆盖"。**
+    ///
+    /// <para>
+    /// `EffectObligation` 的主体是**状态 id**，而本类型不认识任何职业、拿不到
+    /// "这个动作能挂哪些状态"的表，所以它**判不了**。旧实现直接返回 <c>false</c>——
+    /// 于是"没有联合方案"这个结论其实来自"我没能力判"，而两者在读数上完全同形。
+    /// </para>
+    /// <para>
+    /// 这条钉的是新行为：判不了 ⇒ `truncated = true`、方案为空。
+    /// 于是上层拿到的是"不知道"，而不是"不存在"——后者会让它凭空放弃一个可能可行的方案。
+    /// </para>
+    /// <para>
+    /// 与它配对的是 <see cref="NoJointSupportPlanIsReportedAsInfeasibleWithBothObligations">：
+    /// 那一条里的两条义务**判得了**（主体是动作 id），所以它不截断、只是找不到方案。
+    /// 两条合起来才能区分"判不了"与"判得了但没有"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnIndeterminateObligationReportsTruncationNotSilence()
+    {
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 7, Potency = 100f }], horizonMs: 10_000);
+        var state = kernel.CreateStart();
+
+        // EffectObligation 的主体是状态 id（1200 = 烈毒咬的 DoT），本类型判不了它。
+        Assert.True(state.TryAddObligation(
+            PlanConstraintKind.EffectObligation, 1200, 0, 1_000, PlanFactStamp.Applied));
+
+        var plan = PlanSupportReachability.Find(kernel, state, maxActions: 4, maxExpansions: 64, out var truncated);
+
+        Assert.True(truncated, "an obligation the checker cannot judge must be reported as a truncation");
+        Assert.Empty(plan.Actions);
+
+        // 对照：同一条域、同样的上限，换成判得了的义务就不截断。
+        var judgeable = kernel.CreateStart();
+        Assert.True(judgeable.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 99, 0, 1_000, PlanFactStamp.Applied));
+        PlanSupportReachability.Find(kernel, judgeable, maxActions: 4, maxExpansions: 64, out var judgeableTruncated);
+        Assert.False(judgeableTruncated, "a judgeable obligation must not fabricate a truncation");
     }}

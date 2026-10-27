@@ -33,7 +33,10 @@ public struct PlanObligationSlot
     /// <summary>
     /// 主体：<see cref="PlanConstraintKind.ActionObligation"/> 是动作 id，
     /// <see cref="PlanConstraintKind.EffectObligation"/> 是状态 id，
-    /// <see cref="PlanConstraintKind.TriggerRequirement"/> 是触发条件的主体。
+    /// <see cref="PlanConstraintKind.TriggerRequirement"/> 是**被触发那个动作**的动作 id
+    /// ——契约原文是"HP 等条件触发**指定动作**"（`planner-v1.md:79`、计划 `:172`），
+    /// 所以主体是动作，条件本身不在这一格里（它是 <see cref="PlanTriggerCondition"/>，
+    /// 因为谓词是职业/场景知识，状态里装不下）。
     /// </summary>
     public int Subject;
 
