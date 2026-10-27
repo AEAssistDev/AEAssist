@@ -69,9 +69,6 @@ public static class PlanRollingTeacher
         // 而每段只跑 `segmentHorizonMs`（600~1500），于是段末 `NowMs < CombatEndMs`
         // ⇒ `EstimateTerminalValue` 返回 `NaN` ⇒ 整条标签 `rtt=NaN` ⇒ `IsUsable=false`。
         // 实测：对齐前 `steps=6/12/18` 但 `rtt=NaN`。
-        var firstSegmentEnd = state.HorizonOf(state.NowMs + segmentHorizonMs);
-        if (PlannerClock.IsKnown(firstSegmentEnd))
-            state.CombatEndMs = firstSegmentEnd;
         var cumulative = 0f;
         var expanded = 0;
         var allProven = true;
@@ -80,6 +77,20 @@ public static class PlanRollingTeacher
         for (var segment = 0; segment < segmentCount; segment++)
         {
             var horizon = state.NowMs + segmentHorizonMs;
+
+            // **每一段都要重设战斗终点。**
+            //
+            // P3 终评 N3：原实现只在第一段之前钉了一次 `CombatEndMs`。于是第二段
+            // 一进 `PlanOracle.Solve`，`IsTerminal` 立刻为真 ⇒ 返回
+            // `Infeasible(WindowTooShort)` ⇒ **真实域与玩具域都只跑 1 段**。
+            // 实测 `n=1/2/5/20` 读数完全相同——那个"多段"从来没发生过。
+            // **直接设成本段视界，不能用 `HorizonOf`（它取"较**小**"的那个）。**
+            //
+            // `HorizonOf(requested)` = `min(CombatEndMs, requested)`——那是给
+            // "战斗有个已知的更早终点"用的。而滚动语义要的是"本段终点就是本段视界"。
+            // 用 `HorizonOf` 会让第 2 段拿到第 1 段的终点 ⇒ 视界等于起点 ⇒ 立刻
+            // `IsTerminal` ⇒ **只跑 1 段**（实测 n=1/2/5 步数全是 4）。
+            state.CombatEndMs = horizon;
             var result = PlanOracle.Solve(kernel, state, horizon, limits, candidateBuffer);
             expanded += result.Statistics.ExpandedNodes;
 

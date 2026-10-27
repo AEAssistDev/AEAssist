@@ -220,4 +220,48 @@ public sealed class PlanRollingTeacherTests
         Assert.True(label.ReturnToGo > 0f, "the label must carry a real return-to-go, not NaN");
         // 跨段永远不冒充最优（那一档是刻意保留的）。
         Assert.Equal(PlanTeacherConfidence.BudgetLimited, label.Confidence);
+    }
+    /// <summary>
+    /// **多段真的跑了多段**（P3 终评 N3 的回归网）。
+    ///
+    /// <para>
+    /// 原实现只在**第一段之前**钉了一次 `CombatEndMs`。于是第二段一进
+    /// `PlanOracle.Solve`，`IsTerminal` 立刻为真 ⇒ `Infeasible(WindowTooShort)`
+    /// ⇒ **真实域与玩具域都只跑 1 段**。实测 `n=1/2/5/20` 读数完全相同。
+    /// </para>
+    /// <para>
+    /// 判据是**段数必须影响结果**：`n=3` 的 `StepCount` 必须显著大于 `n=1` 的。
+    /// 只断言"n=3 可用"会被"只跑 1 段但仍可用"骗过——那正是原实现的症状。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void MoreSegmentsActuallyRunMoreSegments()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        var one = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 1_000, segmentCount: 1,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        var three = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 1_000, segmentCount: 3,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        Assert.True(one.IsUsable && three.IsUsable);
+
+        // **段数必须改变结果**：3 段的步数必须严格多于 1 段。
+        Assert.True(
+            three.StepCount > one.StepCount,
+            $"3 segments must produce more steps than 1, got {one.StepCount} then {three.StepCount}");
+
+        // 而且 3 段的收益也必须更高（时间走得更远 ⇒ 打得更久）。
+        Assert.True(
+            three.ReturnToGo > one.ReturnToGo,
+            $"3 segments must accumulate more, got {one.ReturnToGo} then {three.ReturnToGo}");
     }}

@@ -349,4 +349,62 @@ public sealed class PlanGreedyReferenceSolverTests
         Assert.True(report.ReferenceResult.Steps.Length > 1, "the reference must walk past its first step");
         // 且不得超过自证最优。
         Assert.True(report.Gap >= 0f, $"the reference must never beat the proven optimum, got {report.Gap}");
+    }
+    /// <summary>
+    /// **参照解在真实域上必须真的打多于一发**（P3 终评 blocker N1 的回归网）。
+    ///
+    /// <para>
+    /// 原来的判据是 `Steps.Length > 1`——**那骗过了所有人**：`1 动作 + 1 推进` 就是 2 步，
+    /// 于是"永远只打一发然后瞬移到视界"的实现照样通过。P3 终评的变异 E（诚实推进）
+    /// 全绿就是证明。
+    /// </para>
+    /// <para>
+    /// 真正要看的是**动作步数**（`!IsAdvance`）随视界增长。实测修前 13 档视界全是
+    /// `actions=1 nodes=33`；修后 `h=800/1000/1200 actions=2 nodes=65`、
+    /// `h=1500/1800 actions=3 nodes=96`。
+    /// </para>
+    /// <para>
+    /// 判据两条：**动作数随视界严格增长**，且**节点数不是常量**（常量意味着
+    /// 参照解没在探索，只是在同一个地方打一转）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheReferenceSolverTakesMoreActionsAsTheHorizonGrows()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+
+        static int ActionCount(PlanResult result)
+        {
+            var count = 0;
+            foreach (var step in result.Steps.ToArray())
+            {
+                if (!step.IsAdvance)
+                    count++;
+            }
+
+            return count;
+        }
+
+        var short_ = PlanGreedyReferenceSolver.Instance.Solve(kernel, start, 800, PlanOracleLimits.Small);
+        var long_ = PlanGreedyReferenceSolver.Instance.Solve(kernel, start, 1_500, PlanOracleLimits.Small);
+
+        Assert.Equal(PlanResultStatus.Feasible, short_.Status);
+        Assert.Equal(PlanResultStatus.Feasible, long_.Status);
+
+        // ① 两个视界下都打了不止一发。
+        Assert.True(ActionCount(short_) >= 2, $"h=800 must take >=2 actions, took {ActionCount(short_)}");
+        Assert.True(ActionCount(long_) >= 3, $"h=1500 must take >=3 actions, took {ActionCount(long_)}");
+
+        // ② 动作数随视界**严格增长**（这是"不是永远打一发"的直接判据）。
+        Assert.True(
+            ActionCount(long_) > ActionCount(short_),
+            $"more horizon must mean more actions, got {ActionCount(short_)} then {ActionCount(long_)}");
+
+        // ③ 节点数不能是常量（常量说明参照解没在探索）。
+        Assert.True(
+            long_.Statistics.ExpandedNodes != short_.Statistics.ExpandedNodes,
+            $"the reference must explore more as the horizon grows, both expanded {short_.Statistics.ExpandedNodes}");
     }}

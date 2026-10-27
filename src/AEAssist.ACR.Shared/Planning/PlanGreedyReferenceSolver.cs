@@ -231,13 +231,30 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
             // 但**参照点仍然是贪心**：它在动作之间不做任何前瞻，只是让时间继续走。
             // 这不改变 gap 的含义（"弱一档的求解器 vs 最优"），只是修掉了一个
             // 让参照点根本走不动的缺陷。
+            // **动作之后重新问一次"下一个事件"——不能用动作之前的快照。**
+            //
+            // 这是 P3 终评的 blocker N1：`advanceNext` / `advanceToMs` 是在**候选循环
+            // 之前**算的（那时的 `state` 还没有打这一发），却被在动作**之后**套用。
+            // 两个后果：
+            //
+            // ① 落点错：实测打完 3562 后内核正确的下一事件是 `600 AnimationLockEnded`，
+            //    而参照解写 `ADV@1000/1500`（视界末端）——因为那份快照是在 t=0 算的，
+            //    当时的下一个事件就是视界。
+            // ② `state = advanceNext` 把刚打那一发的效果**整段回滚**（今天不显形，
+            //    只因为 3562 不挂状态）。
+            //
+            // 合起来的可观测症状：真实域 13 档视界的读数**完全相同**——
+            // `actions=1 advances=1 nodes=33`。参照解永远只打一发然后瞬移到视界，
+            // 于是 gap 量的是"一发 vs 最优"，不是"弱求解器 vs 最优"。
             if (state.NowMs <= previousNowMs)
             {
-                if (!hasAdvance)
+                if (!kernel.AdvanceToNextEvent(state, horizonMs, out var afterAction, out var afterAtMs))
+                    break;
+                if (afterAtMs.DueAtMs <= state.NowMs || afterAction.NowMs <= state.NowMs)
                     break;
 
-                steps.Add(PlanStep.Advance(advanceToMs));
-                state = advanceNext;
+                steps.Add(PlanStep.Advance(afterAtMs.DueAtMs));
+                state = afterAction;
                 maxDepth = steps.Count;
             }
         }
