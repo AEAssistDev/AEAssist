@@ -202,7 +202,31 @@ public static class PlanRollingTeacher
                     return false;
                 }
 
-                state.AdvanceTo(step.AdvancedToMs);
+                // **推进步必须走内核事件表，不能直接跳时刻。**
+                //
+                // P3 终评：`PlanTeacher.ReplayResidual` 已改成走
+                // `kernel.AdvanceToNextEvent`（按到期切段、逐段结算），而这里仍是
+                // `PlannerState.AdvanceTo`（只搬时刻）。两条路径对**复唱组结算**不同
+                // （评审实测 `chargesKernel=24 / chargesPlain=23`），
+                // 而 `PlanRollingTeacherTests` 的注释说两者"共用一套语义"——**与代码相反**。
+                //
+                // 判据用 `atMs.DueAtMs`：轨迹记的是"我要到哪一刻"，内核解出的是
+                // "下一个事件在哪一刻"。不等 ⇒ 世界变了 ⇒ 这条轨迹不可重放。
+                if (!kernel.AdvanceToNextEvent(state, step.AdvancedToMs, out var advanced, out var atMs))
+                {
+                    end = start;
+                    reward = 0f;
+                    return false;
+                }
+
+                if (atMs.DueAtMs != step.AdvancedToMs || advanced.NowMs <= state.NowMs)
+                {
+                    end = start;
+                    reward = 0f;
+                    return false;
+                }
+
+                state = advanced;
                 continue;
             }
 
