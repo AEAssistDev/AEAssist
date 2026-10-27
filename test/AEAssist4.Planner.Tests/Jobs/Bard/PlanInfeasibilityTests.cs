@@ -341,4 +341,42 @@ public sealed class PlanInfeasibilityTests
         Assert.Equal(0, result.Statistics.ExpandedNodes);
         Assert.Equal(PlanInfeasibilityKind.SurvivalImpossible, result.Evidence.Span[0].Kind);
         Assert.Null(result.Validate());
+    }
+    /// <summary>
+    /// **风险预算那条单方证据从生产入口真的可达。**
+    ///
+    /// <para>
+    /// 上一版 `PlanOracle` 在调用点硬写 `PlanRiskBudget.Unknown`，于是
+    /// "风险预算 ⇒ 生存不可能"这条分支**只有测试能触发**——正是本项目反复出现的
+    /// "类型存在、生产路径没有输入"。现在改成由内核自报
+    /// （<see cref="IPlanningKernel.RiskBudget"/>），这条从 `Solve` 验它真的可达。
+    /// </para>
+    /// <para>
+    /// 判据三格：HP 为 0 ⇒ 内核报"会死" ⇒ `Infeasible` + `SurvivalImpossible`；
+    /// HP 正常 ⇒ 内核报未知 ⇒ **不**据此报不可行（未知构不成证据）；
+    /// 而且 `ExpandedNodes == 0`（结论先于搜索）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void RiskBudgetEvidenceIsReachableFromTheOracle()
+    {
+        // ① HP 为 0：内核给出"会死"的确定结论 ⇒ 不可行。
+        var deadByHp = new BardPlanningKernel(60_000);
+        var doomed = deadByHp.CreateStart();
+        doomed.Hp = 0;
+        // 起点状态的 HP 是 100_000（`CreateStart`），这里为了让风险预算报"会死"而置 0。
+        Assert.Equal(PlanRiskVerdict.Dies, deadByHp.RiskBudget(doomed).Evaluate());
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var infeasible = PlanOracle.Solve(deadByHp, doomed, 60_000, PlanOracleLimits.Small, buffer);
+        Assert.Equal(PlanResultStatus.Infeasible, infeasible.Status);
+        Assert.Equal(PlanInfeasibilityKind.SurvivalImpossible, infeasible.Evidence.Span[0].Kind);
+        Assert.Equal(0, infeasible.Statistics.ExpandedNodes);
+
+        // ② HP 正常：内核报未知 ⇒ 那条分支不参与判定，不许据此报不可行。
+        var healthy = new BardPlanningKernel(60_000);
+        var ok = healthy.CreateStart();
+        Assert.Equal(PlanRiskVerdict.Unknown, healthy.RiskBudget(ok).Evaluate());
+        var fine = PlanOracle.Solve(healthy, ok, 60_000, PlanOracleLimits.SingleAction, buffer);
+        Assert.NotEqual(PlanResultStatus.Infeasible, fine.Status);
     }}

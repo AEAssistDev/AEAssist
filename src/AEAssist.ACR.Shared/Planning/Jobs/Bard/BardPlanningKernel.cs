@@ -67,6 +67,35 @@ public sealed class BardPlanningKernel : IPlanningKernel
 
     // 查不到返回 null（不是猜一个默认值）：猜会把不相干的两条约束报成冲突，
     // 而假冲突会把可行方案说成不可行，比漏检更糟。
+    /// <summary>
+    /// 诗人的风险预算：**只用状态里已有的读数**，不引第二份投影。
+    ///
+    /// <para>
+    /// 判据刻意保守到"只报确定会死"：HP 为 0 才是 <see cref="PlanRiskVerdict.Dies"/>；
+    /// 其余情况一律返回 <see cref="PlanRiskBudget.Unknown"/>，因为"即将到来的伤害"与
+    /// "可获得的治疗"这两份投影不在 <see cref="PlannerState"/> 里——
+    /// 猜一个会把"暂时不知道"报成"会死"，而假不可行会毙掉本来可行的方案。
+    /// </para>
+    /// <para>
+    /// 这就够了：这个接口存在的意义是让"内核能报风险"这件事**可达**，
+    /// 而不是让内核在没有投影的情况下编一份投影。真正接上伤害/治疗投影的是 P3 的模型面工作。
+    /// </para>
+    /// </summary>
+    public PlanRiskBudget RiskBudget(in PlannerState state)
+    {
+        // HP 为 0 ⇒ 最好情况也活不下来（剩余血量必然 ≤ 0）。这是**确定**的。
+        if (state.Hp == 0)
+        {
+            return PlanRiskBudget.Create(
+                hp: 0,
+                incomingDamage: 1,
+                declaredHealing: 0,
+                envelope: 0);
+        }
+
+        return PlanRiskBudget.Unknown;
+    }
+
     private static PlanActionKind? ResolveActionKind(int actionId) =>
         BardActionTable.Find(actionId) is { } spec ? spec.Kind : null;
 

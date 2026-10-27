@@ -145,6 +145,26 @@ public interface IPlanningKernel
     /// </para>
     /// </summary>
     PlanActionKindResolver? ActionKinds => null;
+
+    /// <summary>
+    /// 当前状态下的**风险预算**（已知伤害之后的存活余量，按声明的不确定性包络算）。
+    ///
+    /// <para>
+    /// 默认返回 <see cref="PlanRiskBudget.Unknown"/>，意思是"这个内核给不出生存投影"，
+    /// 于是 <see cref="PlanInfeasibilityReasoning"/> 里那条基于风险预算的
+    /// `SurvivalImpossible` 分支**不参与判定**（未知不等于安全，但也构不成证据）。
+    /// </para>
+    /// <para>
+    /// 为什么由内核自报：算它需要"即将到来的伤害"与"可获得的治疗"两份投影，
+    /// 而这两份都是职业/场景知识。规划入口（<see cref="PlanOracle.Solve"/>）拿不到，
+    /// 所以只能由内核给——与 <see cref="ActionKinds"/>、<see cref="ModelHash"/> 同一个理由。
+    /// </para>
+    /// <para>
+    /// **返回 <see cref="PlanRiskBudget.Unknown"/> 是诚实的默认值，不是保守估计**：
+    /// 它让"我判不了生存"与"我看得出会死"分开，而不是把前者读成后者。
+    /// </para>
+    /// </summary>
+    PlanRiskBudget RiskBudget(in PlannerState state) => PlanRiskBudget.Unknown;
     /// <summary>
     /// 内核当前机制模型的哈希；<c>0</c> 表示这个内核没有模型（玩具机制）。
     ///

@@ -277,7 +277,11 @@ public static class PlanOracle
             // 每一条都能单独证明"这条路走不通"，不需要穷举。
             if (PlanInfeasibilityReasoning.TryFindSinglePartyReason(
                     start,
-                    PlanRiskBudget.Unknown,
+                    // **由内核给，不硬写 `Unknown`。** 硬写会让"风险预算 ⇒ 生存不可能"
+                    // 那条分支在规划入口上永远不可达——即"类型存在、生产路径没有输入"，
+                    // 与这个项目前几轮反复出现的形状一样。内核给不出时它返回 `Unknown`，
+                    // 那条分支自然不参与判定（未知构不成证据）。
+                    _kernel.RiskBudget(start),
                     out var singlePartyEvidence))
             {
                 var singleStatistics = BuildStatistics();
