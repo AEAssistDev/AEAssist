@@ -593,6 +593,16 @@ public sealed class CombatScheduler
             else
                 _plan.ActivePlan?.Bind(LastResult.AttemptId!.Value, hostState.NowMs);
         }
+        // **失败反馈覆盖全部来源**（P2-WP5 的 `ResolverSubmissionFailureIsObservable`）。
+        //
+        // 上面那一格只覆盖 `Plan`：resolver 来源的提交（AI 包绝大部分动作）被
+        // `ValidateLive` 挡回时，作者**拿不到任何回调**。于是"我以为打了、其实被宿主挡了"
+        // 在读数上与"打了但没命中"完全同形——而那是最难归因的一类。
+        //
+        // 这里对**任何**来源都发一次只读通知；`planStep` 不影响：作者要的是
+        // "这一发有没有出去"。
+        if (!LastResult.Succeeded && rotation is not null)
+            rotation.OnSubmissionFailed(intent.ActionKey, LastResult.ErrorCode, packageFrame);
         // fire-and-forget：提交成功当帧确认（不等待服务器回包）。plan 已先行绑定 → 同帧 Observe 步进；
         // weave 预留立即转为已确认（真实节奏仍由动画锁串行化）。
         if (LastResult.Succeeded && intent.ConfirmPolicy == ConfirmPolicy.FireAndForget)

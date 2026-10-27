@@ -74,5 +74,28 @@ public interface IRotationCallbackHost : IDisposable
     LifecycleNoticeResult OnExitForFailedSelection()
         => OnExit();
     void OnUpdate(ICombatFrame frame, long epoch) { }
-    void OnExecutionEvent(ExecutionEvent executionEvent, ICombatFrame frame) { }
+    /// <summary>
+    /// **一次提交在真正发出去之前被拒**：作者能观测到失败事实。
+    ///
+    /// <para>
+    /// 它补的是一个具体的缺口（P2-WP5 的 `ResolverSubmissionFailureIsObservable`）：
+    /// 以前只有 `DecisionSource.Plan` 的失败会反馈给激活中的 plan
+    /// （<c>CombatScheduler</c> 的 <c>_plan.ActivePlan?.Fail(...)</c>），
+    /// 而 **resolver 来源的提交**（也就是 AI 包绝大部分动作）被 <c>ValidateLive</c>
+    /// 挡回时，作者**拿不到任何回调**——失败在那个方向上完全不可见。
+    /// </para>
+    /// <para>
+    /// <b>它与 <see cref="OnExecutionEvent"/> 不是一件事</b>：那条边说的是"已经提交出去了，
+    /// 后来有个执行事件"，而这条说的是"**从来没提交出去**"。后者以前没有任何观测面，
+    /// 于是"我以为打了、其实被宿主挡了"在读数上与"打了但没命中"完全同形。
+    /// </para>
+    /// <para>
+    /// 默认空实现：既有包不改也照常工作。它是**只读通知**，作者不能在里改决策
+    /// （此时这一帧已经过去了）。
+    /// </para>
+    /// </summary>
+    /// <param name="actionKey">被拒的动作声明键。</param>
+    /// <param name="errorCode">宿主给出的拒绝码（`ValidateLive` / 请求门 / 冻结失败等）。</param>
+    /// <param name="frame">当帧；只在本次回调内有效。</param>
+    void OnSubmissionFailed(ActionCatalogKey actionKey, AEAssist4.CombatRoutine.Contracts.ErrorCode errorCode, ICombatFrame frame) { }    void OnExecutionEvent(ExecutionEvent executionEvent, ICombatFrame frame) { }
 }
