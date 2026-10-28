@@ -143,6 +143,24 @@ internal static class Program
                     endMs: stagedSeed.NowMs + 8_000,
                     PlanFactStamp.Observed);
             }
+
+            // **把"这一格的起点里欠着几条义务"打出来。**
+            //
+            // B2（第七次评审）：`targeted=` 这一列现在是真的量出来的，但"没有注入任何义务时
+            // 也能得到带目标动作"这句话**是错的**——`ApplyMechanicSurface` 就在上面被硬编码调用，
+            // 后三格的起点本来就有义务。不把这件事打在读数旁边，`targeted=7` 会被读成
+            // "自然覆盖"，而它其实是"课程注入的义务逼出来的"。
+            //
+            // 于是这里显式报三条来源：课程注入 / 命令行开关 / 起点本来就有（应当恒 0）。
+            var seedObligations = stagedSeed.ObligationCount;
+            var injectedByFlag = requireTarget ? 1 : 0;
+            var injectedByCurriculum = seedObligations - injectedByFlag - seed.ObligationCount;
+            var targetedSource = seedObligations <= seed.ObligationCount
+                ? "none"
+                : injectedByFlag > 0 && injectedByCurriculum > 0
+                    ? "curriculum+flag"
+                    : injectedByFlag > 0 ? "flag" : "curriculum";
+
             var sampleCount = new PlanStateSampler(kernel, seed: 7).Sample(stagedSeed, 60_000, 8, 6, samples);
             if (sampleCount <= 0)
                 return Fail($"stage {step.Stage}: the sampler produced no states");
@@ -237,7 +255,7 @@ internal static class Program
             var meanResidual = residualCount > 0 ? residualSum / residualCount : float.NaN;
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"stage {step.Stage,-22} horizon={step.HorizonMs,6} maxActions={step.MaxActions,3} " +
-                $"labels={produced} usable={usable} proven={proven} replayable={replayable} injected={injected} samples={samplesProduced} targeted={targeted} targetedSteps={targetedSteps} " +
+                $"labels={produced} usable={usable} proven={proven} replayable={replayable} injected={injected} samples={samplesProduced} targeted={targeted} targetedSteps={targetedSteps} targetedSource={targetedSource} seedObligations={seedObligations} " +
                 $"meanResidual={(float.IsNaN(meanResidual) ? "n/a" : meanResidual.ToString("0.###", CultureInfo.InvariantCulture))}"));
 
             if (!step.RequiresProvenOptimum)

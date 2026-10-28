@@ -327,6 +327,18 @@ public static class PlanCurriculum
                 //
                 // **两条窗口不重叠的义务**：这正是 P3 早前修过的那类
                 // （`Covers` 曾忽略义务窗口，两个同 subject 的窗口被算成一次覆盖）。
+                //
+                // **两个窗口都必须整段落在视界之内。**
+                //
+                // B1（第七次评审）：第二格原来写 `[+20_000, +22_000)`，而本格
+                // `HorizonMs = 20_000`——窗口**起点正好等于视界**，于是它整段在搜索范围之外。
+                // 实测三种写法（视界 20 000，其余参数不变）：
+                //   只有 `[20000,22000)`  ⇒ Feasible, sat=0, missed=0（**既不满足也不判错过**）
+                //   只有 `[18000,20000)`  ⇒ Feasible, sat=1
+                //   两条 `[2k,4k)+[20k,22k)` ⇒ Feasible, sat=1  ← 第二条是死重量
+                //   两条 `[2k,4k)+[16k,18k)` ⇒ Feasible, sat=2  ← 两条都真的被满足
+                // 所以旧写法让"两条不重叠窗口"这个**机制**是惰性的，而注释却声称在考它。
+                // 把第二格挪进视界内，机制才真的被行使。
                 var first = state.TryAddTargetObligation(
                     requiredCount: 1,
                     startMs: state.NowMs + 2_000,
@@ -334,8 +346,8 @@ public static class PlanCurriculum
                     PlanFactStamp.Observed);
                 var second = state.TryAddTargetObligation(
                     requiredCount: 1,
-                    startMs: state.NowMs + 20_000,
-                    endMs: state.NowMs + 22_000,
+                    startMs: state.NowMs + 16_000,
+                    endMs: state.NowMs + 18_000,
                     PlanFactStamp.Observed);
                 return first && second;
 

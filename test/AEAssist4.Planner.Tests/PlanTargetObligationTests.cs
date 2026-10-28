@@ -327,11 +327,78 @@ public sealed class PlanTargetObligationTests
         Assert.Equal(1, state.MarkMissedObligations());
         Assert.Equal(1, state.MissedObligationCount);
 
-        // 错过之后窗口内再落地也不能复活（与 `Satisfy` 同一条守卫）。
+        // 错过之后窗口内再落地也不能复活。
+        //
+        // **注意这里是空的。** 第七次评审 M7/M8 指出：原来这一格只在这里断言，
+        // 而落点 `9 000` 已经在窗口 `[4 000, 8 000)` 之外，于是 `IsOpenAt` **自己**就
+        // 把这次落地挡掉了——`Missed` 守卫写不写，这条断言都过。
+        // 真正的守卫覆盖在下面那条测试里（用**窗口内**的落点去撞 Missed）。
         state.AdvanceTo(9_000);
         Assert.False(PlanObligationEvaluator.AdvanceTargetObligation(ref state, enemy, 9_000, PlanFactStamp.Applied));
         Assert.Equal(PlanObligationState.Missed, state.Obligations[0].State);
         Assert.Equal(1, state.MissedObligationCount);
+    }
+
+    /// <summary>
+    /// **错过之后即使落点在窗口内也不能复活**——这条才是 `Missed` 守卫的**真正**覆盖。
+    ///
+    /// <para>
+    /// 第七次评审 M7/M8：`RecordProgress` 里的 `State is Satisfied or Missed` 守卫
+    /// 与求值器里的同类守卫**同时删掉**，全套测试仍然全绿。原因是唯一那条
+    /// "不能复活"的断言用的落点 `9 000` 落在已关闭的窗口 `[4 000, 8 000)` 之外，
+    /// 于是 `IsOpenAt` 独立地挡住了它，守卫根本没有被行使。
+    /// </para>
+    /// <para>
+    /// 这条绕开窗口判据，直接构造"错过后又出现一次窗口内落点"这种状态：
+    /// 先让义务错过，再把状态时钟**退回**窗口内（模拟"同一条义务在另一个分支里仍然开着"
+    /// ——搜索是树，一个节点的错过不代表所有分支都错过），然后落地。
+    /// 判据是 `Progress` 与 `State` **都不许动**。
+    /// </para>
+    /// <para>
+    /// 同时直接测槽位入口 <see cref="PlanObligationSlot.RecordProgress"/>：
+    /// 它是求值器与任何未来调用方共用的那一层守卫，绕开它去测等于只测了一个调用点。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AMissedTargetObligationCannotBeRevivedEvenFromInsideItsWindow()
+    {
+        var state = default(PlannerState);
+        state.NowMs = 0;
+        Assert.True(state.TryAddTargetObligation(1, 4_000, 8_000, PlanFactStamp.Observed));
+        var enemy = PlanTargetId.For(7UL, 1);
+
+        // ① 让义务错过。
+        state.AdvanceTo(9_000);
+        Assert.Equal(1, state.MarkMissedObligations());
+        Assert.Equal(PlanObligationState.Missed, state.Obligations[0].State);
+
+        // ② 把时钟退回窗口内（`AdvanceTo` 不允许倒流，所以直接改 NowMs——
+        //    这条测试考的是**守卫**，不是时钟契约）。
+        state.NowMs = 5_000;
+        Assert.True(state.Obligations[0].IsOpenAt(5_000), "the landing point must be inside the window");
+
+        // ③ 窗口内落地：不能复活。
+        Assert.False(
+            PlanObligationEvaluator.AdvanceTargetObligation(ref state, enemy, 5_000, PlanFactStamp.Applied),
+            "a missed obligation must not record progress even from inside its window");
+        Assert.Equal(PlanObligationState.Missed, state.Obligations[0].State);
+        Assert.Equal(0, state.Obligations[0].Progress);
+        Assert.Equal(1, state.MissedObligationCount);
+
+        // ④ 槽位入口本身也守住（求值器只是它的一个调用点）。
+        var slot = state.Obligations[0];
+        Assert.False(slot.RecordProgress(PlanFactStamp.Applied), "RecordProgress must refuse a missed slot");
+        Assert.Equal(PlanObligationState.Missed, slot.State);
+        Assert.Equal(0, slot.Progress);
+
+        // ⑤ 已满足的槽位同样不再累加（否则"这一格能被重复计入"）。
+        var satisfied = default(PlannerState);
+        satisfied.NowMs = 0;
+        Assert.True(satisfied.TryAddTargetObligation(1, 1_000, 9_000, PlanFactStamp.Observed));
+        Assert.True(PlanObligationEvaluator.AdvanceTargetObligation(ref satisfied, enemy, 3_000, PlanFactStamp.Applied));
+        Assert.True(satisfied.Obligations[0].IsSatisfied);
+        Assert.False(satisfied.Obligations[0].RecordProgress(PlanFactStamp.Applied));
+        Assert.Equal(1, satisfied.Obligations[0].Progress);
     }
 
     /// <summary>
@@ -350,7 +417,13 @@ public sealed class PlanTargetObligationTests
             () => state.TryAddTargetObligation(0, 1_000, 2_000, PlanFactStamp.Observed));
         Assert.Equal(0, state.ObligationCount);
 
-        // 反向：非累计型义务带一个次数同样是"两个真相"，必须拒绝。
+        // 反向：**通用门不接受累计型**。`TargetObligation` 的主体是次数，
+        // 从通用门进来会让调用方把动作 id 存进 `Subject`（M2）。
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => state.TryAddObligation(
+                PlanConstraintKind.TargetObligation, 7406, 1_000, 2_000, PlanFactStamp.Observed, requiredCount: 2));
+
+        // 而非累计型带一个次数是"两个真相"，同样拒绝。
         Assert.Throws<ArgumentOutOfRangeException>(
             () => state.TryAddObligation(
                 PlanConstraintKind.ActionObligation, 100, 1_000, 2_000, PlanFactStamp.Observed, requiredCount: 2));

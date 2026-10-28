@@ -3,7 +3,7 @@ namespace AEAssist.ACR.Shared.Planning;
 using System.Globalization;
 
 /// <summary>
-/// 义务求值：三种义务各自的"做完了没有"，以及在什么时刻算做完。
+/// 义务求值：四种义务各自的"做完了没有"，以及在什么时刻算做完。
 ///
 /// <para>
 /// <b>为什么必须分开求值，不能压成一条"已完成"布尔</b>：三者的判据本来就不同，
@@ -104,6 +104,14 @@ public static class PlanObligationEvaluator
             var slot = state.Obligations[index];
             if (slot.Kind != PlanConstraintKind.TargetObligation)
                 continue;
+            // **这一层是第二道守卫，不是唯一那道。**
+            //
+            // `RecordProgress` 自己也会拒绝已满足/已错过的槽位（见 `PlanObligationSlot`）。
+            // 于是**单独**删掉这一行没有可观测后果——第七次评审把它记成"变异存活"，
+            // 我复核后确认原因是这层冗余，不是测试缺口：`State` 被下面那层挡住了。
+            //
+            // 保留它而不是删掉：证据完整性不该依赖"下层碰巧也挡住了"。
+            // 两层都删是有后果的（同一轮实测：两条测试变红），所以这个属性**有**覆盖。
             if (slot.State is PlanObligationState.Satisfied or PlanObligationState.Missed)
                 continue;
             if (!slot.IsOpenAt(effectiveAtMs))

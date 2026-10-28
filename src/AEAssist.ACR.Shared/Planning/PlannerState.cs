@@ -301,20 +301,26 @@ public struct PlannerState
     {
         if (!kind.IsObligationKind())
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only obligations belong in the obligation table.");
-        if (!PlannerClock.IsKnown(startMs) || !PlannerClock.IsKnown(endMs) || endMs <= startMs)
-            throw new ArgumentOutOfRangeException(nameof(endMs), endMs, "An obligation needs a known, non-empty window.");
 
-        var existing = IndexOfObligation(kind, subject, startMs, endMs);
-        if (existing >= 0)
-            return true;
+        // **累计型义务只能走 [`TryAddTargetObligation`]。**
+        //
+        // M2（第七次评审）：这里原来接受
+        // `TryAddObligation(TargetObligation, subject: 7406, …, requiredCount: 2)` ——
+        // 于是"签名里没有动作 id 参数"只在**一个**入口上成立，通用门照样能把一个动作 id
+        // 写进 `Subject`，而它随后会进不可行证据的标签与 `PlanEvidenceParty.FromSubject`。
+        // §10.2 由此仍然可被踩到。`RequiredCount` 的校验只拦"次数对不对"，拦不住"主体是什么"。
+        //
+        // 所以在通用门上**直接拒绝**这一格：它的主体与次数无法在同一个 `int` 上区分，
+        // 而区分它们的责任不该交给调用方记得传哪个参数。
+        if (kind == PlanConstraintKind.TargetObligation)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(kind), kind,
+                "Register a target obligation through TryAddTargetObligation: its subject is a count, "
+                + "so this entry point would let a caller store an action id there.");
+        }
 
-        if (ObligationCount >= PlanCapacity.Obligations)
-            return false;
-
-        Obligations[ObligationCount].Reset(kind, subject, startMs, endMs, stamp, requiredCount);
-        ObligationCount++;
-        Versions = Versions.WithNextState();
-        return true;
+        return TryAddObligationCore(kind, subject, startMs, endMs, stamp, requiredCount);
     }
 
     /// <summary>
@@ -341,13 +347,41 @@ public struct PlannerState
             throw new ArgumentOutOfRangeException(
                 nameof(requiredCount), requiredCount,
                 "A target obligation must require at least one landed effect.");
-        return TryAddObligation(
+        // **直接走私有核，不经过 `TryAddObligation`。**
+        // 那条公共入口现在会拒绝 `TargetObligation`（见那里的说明），
+        // 所以这里若再调它就成了"新入口被自己的守卫挡住"。
+        return TryAddObligationCore(
             PlanConstraintKind.TargetObligation,
             requiredCount,
             startMs,
             endMs,
             stamp,
             requiredCount);
+    }
+
+    // 真正的登记逻辑。两个公共入口共用它，语义只有一份。
+    private bool TryAddObligationCore(
+        PlanConstraintKind kind,
+        int subject,
+        long startMs,
+        long endMs,
+        PlanFactStamp stamp,
+        int requiredCount)
+    {
+        if (!PlannerClock.IsKnown(startMs) || !PlannerClock.IsKnown(endMs) || endMs <= startMs)
+            throw new ArgumentOutOfRangeException(nameof(endMs), endMs, "An obligation needs a known, non-empty window.");
+
+        var existing = IndexOfObligation(kind, subject, startMs, endMs);
+        if (existing >= 0)
+            return true;
+
+        if (ObligationCount >= PlanCapacity.Obligations)
+            return false;
+
+        Obligations[ObligationCount].Reset(kind, subject, startMs, endMs, stamp, requiredCount);
+        ObligationCount++;
+        Versions = Versions.WithNextState();
+        return true;
     }
 
     /// <summary>按 (种类, 主体, 起点, 终点) 查义务下标；找不到返回 -1。</summary>

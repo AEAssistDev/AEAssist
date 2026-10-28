@@ -113,6 +113,24 @@ public sealed class PlanConstraintSet
     /// <param name="nowMs">当前时刻，用于判断哪些旧约束已经过期。</param>
     public PlanConstraintAddResult TryAdd(in PlanConstraint constraint, long nowMs)
     {
+        // **目标面义务不进约束集。** 它住在状态里的义务表（`PlannerState.TryAddTargetObligation`），
+        // 因为它的进度是跨时间的事实在状态上，不在"什么合法"这张表上。
+        //
+        // M4（第七次评审）：这条入口原来默默接受它。后果是两处：
+        //   ① 约束集里多一条**没人判**的硬义务——它既不进 `IsProhibited`（不是禁令），
+        //      也不进 `IsHeldByPlayerOrExternal`（那只认 `ActionObligation`），
+        //      于是"玩家按住的目标面义务"完全不承重；
+        //   ② 它的 `Subject` 是一个**次数**，而约束集的其余部分都按"主体"解释那一格。
+        // 拒绝而不是静默放行：一条进了集合却没有任何判定点的硬约束，比没有它更糟。
+        if (constraint.Kind == PlanConstraintKind.TargetObligation)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(constraint), constraint.Kind,
+                "A target obligation lives in the state's obligation table "
+                + "(TryAddTargetObligation), not in the constraint set; "
+                + "it carries a count rather than a subject and has no prohibition predicate.");
+        }
+
         if (Count < _constraints.Length)
         {
             _constraints[Count] = constraint;

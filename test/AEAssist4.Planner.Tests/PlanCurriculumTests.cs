@@ -328,6 +328,97 @@ public sealed class PlanCurriculumTests
         }
     }
     /// <summary>
+    /// **注入了义务的格子里，每一条义务都必须整段落在该格的视界之内。**
+    ///
+    /// <para>
+    /// B1（第七次评审）：`Obligations` 格的第二格原来写 `[+20_000, +22_000)`，而这一格的
+    /// `HorizonMs` 就是 `20_000`——窗口起点**正好等于视界**，于是它整段在搜索范围之外。
+    /// 实测（视界 20 000）：只放那条窗口 ⇒ `Feasible` 且 `sat=0 missed=0`，
+    /// 也就是**既不满足也不判错过**，纯粹是死重量；而注释还声称在考"两条不重叠窗口"。
+    /// </para>
+    /// <para>
+    /// 判据是结构性的，不需要跑搜索：对每一格、每一条注入的义务，都要求
+    /// <c>EndMs &lt;= 起点 + 该格视界</c>。这条能拦住"窗口建在视界之外"这一类错误，
+    /// 而它在读数上只表现为"那一条义务从来没被满足过"，很难被肉眼发现。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EveryInjectedObligationLiesEntirelyInsideItsStageHorizon()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+
+        foreach (var step in PlanCurriculum.Steps)
+        {
+            var state = kernel.CreateStart();
+            BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+            var origin = state.NowMs;
+            PlanCurriculum.ApplyMechanicSurface(step.Stage, ref state);
+
+            for (var index = 0; index < state.ObligationCount; index++)
+            {
+                var slot = state.Obligations[index];
+                // 窗口是半开区间 [Start, End)，所以 End 必须不晚于"起点 + 视界"。
+                var horizonEnd = origin + step.HorizonMs;
+                Assert.True(
+                    slot.EndMs <= horizonEnd,
+                    $"{step.Stage}: obligation {slot.Kind}#{slot.Subject} ends at {slot.EndMs}, "
+                    + $"but the stage horizon ends at {horizonEnd} ({step.HorizonMs}ms) — "
+                    + "the obligation is unreachable and therefore inert");
+            }
+        }
+    }
+
+    /// <summary>
+    /// **第 6 格的两条义务都必须真的被满足**（不只是"都登记了"）。
+    ///
+    /// <para>
+    /// B1 的另一半：即使窗口落在视界内，如果两条义务挤在同一个 GCD 上，方案可能只满足一条。
+    /// 所以这里跑一次真实 oracle，然后**重放方案**数末端有几条 `Satisfied`。
+    /// 判据是"等于义务条数"，不是"大于 0"——后者会让"第二条是死重量"继续蒙混过去。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheObligationStageActuallySatisfiesBothOfItsWindows()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var step = PlanCurriculum.Step(PlanCurriculumStage.Obligations);
+        var limits = PlanCurriculum.LimitsFor(step, PlanOracleLimits.Small);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var start = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(7UL, 1));
+        Assert.True(PlanCurriculum.ApplyMechanicSurface(step.Stage, ref start));
+        var injected = start.ObligationCount;
+        Assert.True(injected >= 2, $"this stage is supposed to inject two windows, got {injected}");
+
+        var result = PlanOracle.Solve(kernel, start, start.NowMs + step.HorizonMs, limits, buffer);
+        Assert.Equal(PlanResultStatus.Feasible, result.Status);
+
+        // 重放方案，取末端状态的义务进度（`PlanResult` 不暴露末端状态，所以自己走一遍）。
+        var tail = start;
+        foreach (var planned in result.Steps.ToArray())
+        {
+            if (planned.IsAdvance)
+            {
+                BardMechanics.AdvanceTo(ref tail, planned.AdvancedToMs);
+                continue;
+            }
+
+            if (kernel.Apply(tail, planned.Action, out var next, out _))
+                tail = next;
+        }
+
+        var satisfied = 0;
+        for (var index = 0; index < tail.ObligationCount; index++)
+        {
+            if (tail.Obligations[index].IsSatisfied)
+                satisfied++;
+        }
+
+        Assert.Equal(injected, satisfied);
+    }
+
+    /// <summary>
     /// **第 6 格的方案里必须真的出现带目标动作**（P3 第四/五次评审 N7）。
     ///
     /// <para>
