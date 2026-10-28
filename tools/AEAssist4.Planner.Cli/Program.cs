@@ -1086,8 +1086,46 @@ internal static class Program
             return Fail(
                 FormattableString.Invariant($"explore: value guidance did not help (guided={induced.Score:F1}, blind={blind.Score:F1}), ")
                 + "so induced search would be indistinguishable from blind search");
+
         if (mined <= 0)
             return Fail("explore: no counter-example was mined, so the feedback loop would have nothing to feed back");
+
+        // ③''' **课程范围评测**：冻结门槛点名的案例集是"六格课程；每格 8 个采样起点"。
+        //
+        // 只跑 oracle 能自证最优的前两格——差距（gap）按定义需要一侧是已证最优，
+        // 后四格撞 50 万节点预算、`proven=0`，在那里"差距"这个量**不存在**。
+        // 逐格印，不用总平均：一格崩了不该被另一格盖住。
+        PlanCurriculumStage[] provableStages =
+        [
+            PlanCurriculumStage.MinimalVerifiable,
+            PlanCurriculumStage.BasicMechanics
+        ];
+        var stageReadings = PlanCurriculumInduction.Run(
+            kernel, seed, startsPerStage: 8, induceNodeBudget: 60, maxDepth: 12, candidateBuffer, provableStages);
+
+        var stageGapWithinBound = true;
+        foreach (var stage in provableStages)
+        {
+            var reading = stageReadings[(int)stage];
+            var meanText = float.IsNaN(reading.MeanGap)
+                ? "NaN"
+                : reading.MeanGap.ToString("F1", CultureInfo.InvariantCulture);
+            var worstText = float.IsNaN(reading.WorstGap)
+                ? "NaN"
+                : reading.WorstGap.ToString("F1", CultureInfo.InvariantCulture);
+            Console.WriteLine(
+                $"  stage: {reading.Stage} comparable={reading.ComparableCount}/{reading.Starts.Length} "
+                + $"meanGap={meanText} worstGap={worstText}");
+
+            if (reading.ComparableCount <= 0 || float.IsNaN(reading.MeanGap) || reading.WorstGap > 200f)
+                stageGapWithinBound = false;
+        }
+
+        Console.WriteLine(FormattableString.Invariant(
+            $"curriculum: stages={provableStages.Length} withinFrozenBound={stageGapWithinBound}"));
+
+        if (!stageGapWithinBound)
+            return Fail("explore: a provable curriculum stage exceeds the frozen teacher-gap bound 200");
 
         if (!(worstRegret >= 50f))
         {
