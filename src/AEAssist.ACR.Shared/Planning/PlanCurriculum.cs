@@ -317,8 +317,19 @@ public static class PlanCurriculum
                 //   也因此**不可信**——它是被点名逼出来的。
                 //
                 // 如实登记为**未达成**，而不是把"用点名逼出来"说成"自然覆盖"。
-                // 真正的修法需要一种"不指名动作、只约束类别"的义务形态
-                // （例如按 `PlanActionKind` 或按目标是否存在），**那今天没有**。
+                // **这一轮的排查结论：不点名动作 id 而强制目标动作，在当前 API 下不可行。**
+                //
+                // 我逐条试过：
+                // - `CategoryBan` 按 `PlanActionKind` 禁（Gcd/Ogcd/Item/Potion/Wait）——
+                //   而"自我 buff"与"目标技能"**同属 Gcd/Ogcd**，禁不出区分；
+                // - `TargetBan` 按目标禁——它**不是义务类**，`TryAddObligation` 直接抛
+                //   （只接受 `IsObligationKind` 的 kind）；
+                // - 扫描 0~40000ms 共 11 个时间点、每点跑一次 oracle，**没有任何一个状态**
+                //   让目标动作自然入选（`hostile` 恒 0）。
+                //
+                // 所以"含目标"这条退出条件的**可信证据**需要一个内核级的新约束类别
+                // （例如"必须对敌对目标生效 N 次"这样的类别约束，不指名具体 id）。
+                // **那是设计工作，不是本轮能安全加的。**
                 // 两条**窗口不重叠**的义务：这正是 P3 早前修过的那类
                 // （`Covers` 曾忽略义务窗口，两个同 subject 的窗口被算成一次覆盖）。
                 var first = state.TryAddObligation(

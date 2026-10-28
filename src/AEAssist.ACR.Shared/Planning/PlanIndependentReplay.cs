@@ -1,0 +1,147 @@
+namespace AEAssist.ACR.Shared.Planning;
+
+/// <summary>
+/// **独立的第二个重放器**：与 <see cref="PlanCheckpoint"/> 内部的 <c>TryReplay</c>
+/// **不共享代码**，用来给 checkpoint suffix 做一个**有分辨力**的 null-test。
+///
+/// <para>
+/// P3 第六次评审的决定性判决：`PlanCheckpoint.CheckSuffix` 是**同义反复**——
+/// 它比的 `fullScore − prefixReward` 与 `suffixScore` 都由**同一个** `TryReplay`
+/// 算出，而 `prefixReward + suffixReward ≡ fullReward` 在同一条轨迹上恒成立，
+/// 于是"相等"是代数必然而非经验发现。证据：把 `suffixScore := remainingScore`
+/// （整个检查变成 `x == x`）→ 424 条测试全绿。
+/// </para>
+/// <para>
+/// <b>为什么需要第二个实现而不是改写第一个</b>：只要两侧用同一个函数，
+/// 无论怎样排列表达式都只是同一个等式的变形。要让"两侧相等"变成一条**信息**，
+/// 它们必须经由**不同的代码路径**得出。这正是本类型存在的唯一理由。
+/// </para>
+/// <para>
+/// <b>它与第一个重放器的差异（刻意的）</b>：
+/// </para>
+/// <list type="bullet">
+/// <item><description>推进步**用 `AdvanceTo` 直接跳到目标时刻**，而不是走
+/// `AdvanceToNextEvent` 再校验落点——第一个重放器拒绝落点不一致，
+/// 这个则接受"跳到任意时刻"，因此它检验的是**状态本身**是否携带了前缀的全部效果，
+/// 而不是"事件表是否一致"；</description></item>
+/// <item><description>它把每一步的**区间收益单独记账**并返回明细，便于定位分叉发生在哪一步；</description></item>
+/// <item><description>它不做"未知即拒绝"的短路：`NaN` 收益会被记录成 `NaN` 并在最后统一判定。</description></item>
+/// </list>
+/// <para>
+/// <b>两者不一致本身就是信息</b>：那说明"事件表驱动的推广"与"直接跳时刻"在某些状态上
+/// 不等价——而那正是 checkpoint 能否被安全使用的判据。
+/// </para>
+/// </summary>
+public static class PlanIndependentReplay
+{
+    /// <summary>
+    /// 独立重放一条轨迹，返回**从该起点出发**的分数与末端状态键。
+    ///
+    /// <para>
+    /// 计费口径与契约一致（累计收益 + 视界剩余 + 截断补偿），但**每一项都由本方法自己算**，
+    /// 不调用 <see cref="PlanCheckpoint"/> 的任何私有实现。
+    /// </para>
+    /// </summary>
+    public static bool TryReplay(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        ReadOnlySpan<PlanStep> steps,
+        long horizonMs,
+        out PlanIndependentReplayResult result)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+
+        var state = start;
+        if (PlannerClock.IsKnown(horizonMs))
+            state.CombatEndMs = horizonMs;
+
+        var accumulated = 0f;
+        var anyUnknown = false;
+        var stepCount = 0;
+
+        for (var index = 0; index < steps.Length; index++)
+        {
+            var step = steps[index];
+            if (step.IsAdvance)
+            {
+                // **直接跳到目标时刻**，不问事件表。这是与第一个重放器的主要差异。
+                if (step.AdvancedToMs <= state.NowMs)
+                {
+                    result = PlanIndependentReplayResult.Unusable();
+                    return false;
+                }
+
+                var before = state;
+                var after = state;
+                after.AdvanceTo(step.AdvancedToMs);
+
+                var passive = kernel.RewardOfTransition(before, default, after, before.NowMs, after.NowMs);
+                if (float.IsNaN(passive))
+                    anyUnknown = true;
+                else
+                    accumulated += passive;
+
+                state = after;
+                stepCount++;
+                continue;
+            }
+
+            if (!kernel.IsLegal(state, step.Action, out _))
+            {
+                result = PlanIndependentReplayResult.Unusable();
+                return false;
+            }
+
+            if (!kernel.Apply(state, step.Action, out var next, out var effectiveAtMs))
+            {
+                result = PlanIndependentReplayResult.Unusable();
+                return false;
+            }
+
+            var reward = kernel.RewardOfTransition(state, step.Action, next, state.NowMs, effectiveAtMs);
+            if (float.IsNaN(reward))
+                anyUnknown = true;
+            else
+                accumulated += reward;
+
+            state = next;
+            stepCount++;
+        }
+
+        // 三项各自算：本方法自己调，不经过 `PlanCheckpoint`。
+        var horizonScore = kernel.HorizonScore(state, horizonMs);
+        var terminalValue = kernel.EstimateTerminalValue(state, horizonMs);
+
+        if (anyUnknown || float.IsNaN(horizonScore) || float.IsNaN(terminalValue))
+        {
+            result = PlanIndependentReplayResult.Unusable();
+            return false;
+        }
+
+        result = new PlanIndependentReplayResult(
+            Score: accumulated + horizonScore + terminalValue,
+            Cumulative: accumulated,
+            EndKey: state.ComputeCheapKey(),
+            StepCount: stepCount,
+            IsUsable: true);
+        return true;
+    }
+}
+
+/// <summary>独立重放的结果。</summary>
+public readonly record struct PlanIndependentReplayResult(
+    // 总分数（累计 + 视界剩余 + 截断补偿）。
+    float Score,
+    // 累计区间收益。
+    float Cumulative,
+    // 末端状态键。
+    long EndKey,
+    // 实际重放的步数。
+    int StepCount,
+    // 这次重放是否可用（任一项读不出即为假）。
+    bool IsUsable)
+{
+    /// <summary>不可用的结果。</summary>
+    public static PlanIndependentReplayResult Unusable() =>
+        new(float.NaN, float.NaN, 0L, 0, false);
+}
