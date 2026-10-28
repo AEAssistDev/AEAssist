@@ -333,4 +333,66 @@ public sealed class PlanAdvantageLabelTests
         Assert.False(float.IsNaN(value), "a combat-ended state has a knowable value: nothing is left to gain");
         Assert.Equal(0f, value, 4);
     }
+
+    /// <summary>
+    /// **缺失条件必须可解释，而不是"这个动作就是不在域里"**（P4 第 2 条"缺失条件"）。
+    ///
+    /// <para>
+    /// 实测（真实诗人起手）：40 个动作里 32 个进域，8 个被拒；被拒的**每一个**都带一条可读原因，
+    /// 分四类：`owns-status` 3 个、`owns-any-status` 2 个、`gauge-at-least` 2 个、`gauge-equals` 1 个。
+    /// </para>
+    /// <para>
+    /// 这条钉两件事：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>**没有动作"合法但缺席"**：凡 `IsLegal` 为真的动作都出现在候选域里。
+    /// 若两者不一致，调用方就分不清"这个动作不该用"与"枚举漏了它"。</description></item>
+    /// <item><description>被拒时 `reason` **非空**。一个只返回 `false` 的 `IsLegal` 会让
+    /// "资源不够"与"被硬禁"在读数上同形，而两者的处置完全不同。</description></item>
+    /// </list>
+    /// </summary>
+    [Fact]
+    public void EveryMissingCandidateCarriesAReadableReason()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var domainCount = kernel.CandidateActions(start, buffer, out _);
+        Assert.True(domainCount > 0);
+
+        var rejectedWithReason = 0;
+        var rejectedWithoutReason = 0;
+        var legalButAbsent = 0;
+
+        foreach (var spec in BardActionTable.Actions)
+        {
+            var target = BardActionTable.RequiresHostileTarget(spec)
+                ? PlanTarget.EnemyOf(7UL, 1)
+                : PlanTarget.Self;
+            var action = PlanAction.Of(spec.ActionId, spec.Kind, target);
+            var legal = kernel.IsLegal(start, action, out var reason);
+
+            var inDomain = false;
+            for (var index = 0; index < domainCount; index++)
+            {
+                if (buffer[index].ActionId == spec.ActionId && buffer[index].Target.Equals(target))
+                {
+                    inDomain = true;
+                    break;
+                }
+            }
+
+            if (legal && !inDomain)
+                legalButAbsent++;
+            if (legal)
+                continue;
+            if (string.IsNullOrWhiteSpace(reason))
+                rejectedWithoutReason++;
+            else
+                rejectedWithReason++;
+        }
+
+        Assert.Equal(0, legalButAbsent);
+        Assert.Equal(0, rejectedWithoutReason);
+        Assert.True(rejectedWithReason > 0, "the fixture must actually reject something, or this test proves nothing");
+    }
 }
