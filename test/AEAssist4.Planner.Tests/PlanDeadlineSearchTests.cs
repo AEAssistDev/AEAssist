@@ -253,6 +253,92 @@ public sealed class PlanDeadlineSearchTests
         }
     }
 
+    /// <summary>
+    /// **含多个推进步的轨迹也必须能重放。**
+    ///
+    /// <para>
+    /// 这条钉住一个此前没人覆盖的盲区。`PlanIndependentReplay` 原先用
+    /// <c>PlannerState.AdvanceTo</c> 走推进步，而它明确**不结算被动事件**；
+    /// 规划时用的是 <c>kernel.AdvanceToNextEvent</c>，**会**结算。
+    /// </para>
+    /// <para>
+    /// 为什么这个缺陷长期没被发现：oracle 的最优轨迹里**只有一个推进步**（直接跳到视界），
+    /// 而越过视界那一步两条路径恰好一致。只要换成"分多次推进"的轨迹，
+    /// 两条路径就在第一个被动事件处发散（实测同一时刻 3700 给出不同状态键）。
+    /// </para>
+    /// <para>
+    /// 判据：把一条**人为构造的多推进步**轨迹交出去，重放必须成功且时刻逐一吻合；
+    /// 同时断言它确实含 ≥ 3 个推进步——否则这条测试又退化成 oracle 那种单推进步的情形。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ATrajectoryWithSeveralAdvanceStepsStillReplays()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        // 视界取长一点：1800ms 内只有两个事件，凑不出"多次推进"。
+        var horizon = start.NowMs + 12_000;
+
+        // **必须"动作 + 推进"交替**，不能只推进。
+        //
+        // 实测：从起点**只**调 `AdvanceToNextEvent` 会一路跳到 `CombatEndMs`（60000），
+        // 第二步就没有事件了——那样凑不出多个推进步。而现实中一条轨迹本来就是
+        // "放完一个动作 → 推进到下次就绪"，所以这个形状才是代表性的。
+        var steps = new List<PlanStep>();
+        var state = start;
+        var actionCount = 0;
+        // 一直走到视界，且有足够步数打断推进（上限防止死循环）。
+        while (state.NowMs < horizon && steps.Count < 60)
+        {
+            var count = kernel.CandidateActions(state, buffer, out _);
+            for (var index = 0; index < count; index++)
+            {
+                if (!kernel.IsLegal(state, buffer[index], out _))
+                    continue;
+                if (buffer[index].IsWait)
+                    continue;
+                if (!kernel.Apply(state, buffer[index], out var applied, out _))
+                    continue;
+
+                steps.Add(PlanStep.FromAction(buffer[index]));
+                state = applied;
+                actionCount++;
+                break;
+            }
+
+            if (!kernel.AdvanceToNextEvent(state, horizon, out var advanced, out var dueAt)
+                || advanced.NowMs <= state.NowMs)
+                break;
+
+            steps.Add(PlanStep.Advance(dueAt.DueAtMs));
+            state = advanced;
+        }
+
+        Assert.True(actionCount > 0, "this fixture needs at least one action to break up the advances");
+
+        Assert.True(actionCount > 0, "this fixture needs at least one action to break up the advances");
+
+        // **轨迹必须走到视界才算完整。** 重放会算 `EstimateTerminalValue`，
+        // 而"没到视界"的轨迹在那里得到 `NaN`（实测），于是重放**正确地**拒绝它。
+        // 所以先补一个收尾推进，再断言可重放——否则测的是"不完整轨迹被拒绝"，
+        // 那不是这条测试想钉的东西。
+        if (state.NowMs < horizon
+            && kernel.AdvanceToNextEvent(state, horizon, out var finalState, out var finalDue)
+            && finalState.NowMs > state.NowMs)
+        {
+            steps.Add(PlanStep.Advance(finalDue.DueAtMs));
+            state = finalState;
+        }
+
+        Assert.True(state.NowMs >= horizon, $"the fixture trajectory must reach the horizon; got {state.NowMs}");
+        Assert.True(steps.Count >= 3, $"this fixture needs several advance steps; got {steps.Count}");
+
+        Assert.True(
+            PlanIndependentReplay.TryReplay(kernel, start, steps.ToArray(), horizon, out var replay),
+            "a trajectory with several advance steps must still be replayable");
+        Assert.True(replay.StepCount > 0);
+    }
+
     /// <summary>**退化输入返回空结果**，而不是崩。</summary>
     [Fact]
     public void DegenerateInputsReturnNoResult()

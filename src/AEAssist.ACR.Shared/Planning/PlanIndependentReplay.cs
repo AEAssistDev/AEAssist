@@ -71,9 +71,25 @@ public static class PlanIndependentReplay
                     return false;
                 }
 
+                // **推进步必须用 `AdvanceToNextEvent` 重新导出**（契约 planner-v1 §"越过 ActionLock
+                // 的那次推进"）：只有这样，被动事件（DoT tick、充能恢复）才会被结算，
+                // 而"结算"正是规划时那一步做过的事。
+                //
+                // 上一版用 `state.AdvanceTo(...)`，而它明确只"动时间与由此必然变化的剩余量"、
+                // **不结算被动事件**。后果是实测：同一时刻（3700）两条路径给出**不同的状态键**
+                // （1475… vs 2422…），于是任何含多个推进步的轨迹在重放时都会发散，
+                // 第 13 步报 "no charge left in the recast group"。
+                //
+                // 这个缺陷此前没被发现，是因为 oracle 的最优轨迹里**只有一个推进步**
+                // （直接跳到视界），而越过视界的那一步两条路径恰好一致。
                 var before = state;
-                var after = state;
-                after.AdvanceTo(step.AdvancedToMs);
+                if (!kernel.AdvanceToNextEvent(state, step.AdvancedToMs, out var after, out var landedAtMs)
+                    || landedAtMs.DueAtMs != step.AdvancedToMs)
+                {
+                    // 推进步落不到它声明的时刻 ⇒ 这条轨迹不可复核。
+                    result = PlanIndependentReplayResult.Unusable();
+                    return false;
+                }
 
                 var passive = kernel.RewardOfTransition(before, default, after, before.NowMs, after.NowMs);
                 if (float.IsNaN(passive))
