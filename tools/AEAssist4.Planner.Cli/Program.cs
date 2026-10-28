@@ -1115,6 +1115,8 @@ internal static class Program
                 : reading.WorstGap.ToString("F1", CultureInfo.InvariantCulture);
             Console.WriteLine(
                 $"  stage: {reading.Stage} comparable={reading.ComparableCount}/{reading.Starts.Length} "
+                + $"distinctStarts={reading.DistinctStartCount} "
+                + $"fitProven={reading.FitFromProvenLabels} fitTeacher={reading.FitFromTeacherLabels} "
                 + $"meanGap={meanText} worstGap={worstText}");
 
             if (reading.ComparableCount <= 0 || float.IsNaN(reading.MeanGap) || reading.WorstGap > 200f)

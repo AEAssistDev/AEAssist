@@ -42,6 +42,16 @@ public static class PlanCurriculumInduction
         public readonly float Gap => OptimalityProven && !float.IsNaN(OracleScore) && !float.IsNaN(InducedScore)
             ? OracleScore - InducedScore
             : float.NaN;
+        /// <summary>
+        /// 诱导搜索相对已证最优的差距；oracle 未证最优时为 `NaN`。
+        ///
+        /// <para>
+        /// **只在 OptimalityProven 时才定义。** 未证最优的 oracle 给的是"有界搜索找到的最好"，
+        /// 拿它当标准会得到负差距（诱导搜索超过它），而那不是"诱导更好"，
+        /// 是**两侧都不是同一个量**。实测 FullCycle 上就出现这个数：
+        /// oracle=1217 induced=1480 —— 诱导超过了一个**没有自证最优**的参照。
+        /// </para>
+        /// </summary>
 
         /// <summary>诱导搜索相对盲搜的改善；任一侧缺失时为 `NaN`。</summary>
         public readonly float GainOverBlind => float.IsNaN(InducedScore) || float.IsNaN(BlindScore)
@@ -54,6 +64,19 @@ public static class PlanCurriculumInduction
         PlanCurriculumStage Stage,
         StartReading[] Starts)
     {
+        /// <summary>
+        /// 这一格的拟合目标里有多少来自**已证最优 V**。
+        ///
+        /// <para>
+        /// 与 <see cref="FitFromTeacherLabels"/> 一起回答这一格的 V 是拿什么训出来的。
+        /// 两者必须能分开：已证最优可以当标准，教师标签只是参照。
+        /// </para>
+        /// </summary>
+        public int FitFromProvenLabels { get; init; }
+
+        /// <summary>这一格的拟合目标里有多少来自**高预算教师标签**（没有已证最优时）。</summary>
+        public int FitFromTeacherLabels { get; init; }
+
         /// <summary>可比起点数（oracle 自证最优且诱导搜索产出了方案）。</summary>
         public readonly int ComparableCount
         {
@@ -231,17 +254,45 @@ public static class PlanCurriculumInduction
             // （`StageReading.DistinctStartCount`）。少给是测量结果，凑数是伪造覆盖。
 
             // 该格自己的估值器：在该格视域的可达状态上拟合。
+            //
+            // **目标优先用已证最优 V；证不出时退到教师标签。**
+            //
+            // 只用已证 V 会让**后四格一条标签都拟合不出**——那里的 oracle 证不出最优，
+            // 于是 fitTargets 为空、value 为 null、**诱导搜索根本不运行**。
+            // 评审指出后果：那四格的"诱导搜索达到门槛"这句话没有对应物，而 CLI 仍然印绿。
+            //
+            // `PlanTeacher.Label` 在同样的视域上能给 BudgetLimited 的**可用**标签
+            // （实测 FullCycle usable=True steps=12），那正是"高预算教师"该扮演的角色：
+            // 没有已证最优时，它是**参照**。
             var fitFeatures = new List<float[]>();
             var fitTargets = new List<float>();
-            for (var index = 0; index < reachCount; index++)
+            var fitFromProven = 0;
+            var fitFromTeacher = 0;
+            // **拟合样本要封顶。** 实测一个 FullCycle 标签要"oracle 一次 + 教师一次"
+            // 约 12 秒（两次都撞上限），65 个状态就是十几分钟——一次 CLI 运行跑不完。
+            // 封在 `PlanLinearValue.FeatureCount` 的若干倍即可：3 个特征不需要 65 个样本。
+            var fitSampleLimit = Math.Min(reachCount, PlanLinearValue.FeatureCount * 8);
+            for (var index = 0; index < fitSampleLimit; index++)
             {
                 var sample = reachable[index];
                 var sampleHorizon = sample.NowMs + step.HorizonMs;
+
                 var target = BardExactValueJobs.ReturnToGo(kernel, sample, sampleHorizon, limits, candidateBuffer);
-                if (float.IsNaN(target))
+                if (!float.IsNaN(target))
+                {
+                    fitFeatures.Add(PlanLinearValue.FeaturesOf(sample, sampleHorizon));
+                    fitTargets.Add(target);
+                    fitFromProven++;
                     continue;
+                }
+
+                var label = PlanTeacher.Label(kernel, sample, sampleHorizon, limits, candidateBuffer);
+                if (!label.IsUsable)
+                    continue;
+
                 fitFeatures.Add(PlanLinearValue.FeaturesOf(sample, sampleHorizon));
-                fitTargets.Add(target);
+                fitTargets.Add(label.ReturnToGo);
+                fitFromTeacher++;
             }
 
             PlanLinearValue? value = fitTargets.Count >= PlanLinearValue.FeatureCount
@@ -274,7 +325,11 @@ public static class PlanCurriculumInduction
                     OptimalityProven: oracle.OptimalityProven));
             }
 
-            readings[stageIndex] = new StageReading(step.Stage, starts.ToArray());
+            readings[stageIndex] = new StageReading(step.Stage, starts.ToArray())
+            {
+                FitFromProvenLabels = fitFromProven,
+                FitFromTeacherLabels = fitFromTeacher
+            };
         }
 
         return readings;
