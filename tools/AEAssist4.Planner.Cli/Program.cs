@@ -1121,9 +1121,19 @@ internal static class Program
                 stageGapWithinBound = false;
         }
 
-        Console.WriteLine(FormattableString.Invariant(
-            $"curriculum: stages={provableStages.Length} withinFrozenBound={stageGapWithinBound}"));
-
+        // **必须说明"测了几格"，否则绿灯会被读成"六格都过"。**
+        //
+        // 评审指出：只印 `withinFrozenBound=True` 时，读者（不逐字比对文档的人）
+        // 会把它理解成"整个课程达标"。实测只有 2 格可测，另 4 格**根本没跑**——
+        // 那 4 格的 oracle 证不出最优，所以在那里"差距"这个量不存在。
+        var skippedStages = PlanCurriculum.Steps.Length - provableStages.Length;
+        var measuredText = provableStages.Length.ToString(CultureInfo.InvariantCulture);
+        var totalText = PlanCurriculum.Steps.Length.ToString(CultureInfo.InvariantCulture);
+        var skippedText = skippedStages.ToString(CultureInfo.InvariantCulture);
+        Console.WriteLine(
+            $"curriculum: measured={measuredText}/{totalText} skipped={skippedText} "
+            + $"withinFrozenBound={stageGapWithinBound} "
+            + "skippedReason=oracle-cannot-prove-optimality-so-gap-does-not-exist");
         if (!stageGapWithinBound)
             return Fail("explore: a provable curriculum stage exceeds the frozen teacher-gap bound 200");
 

@@ -43,7 +43,9 @@ public static class PlanValueInducedSearch
     /// 在 <paramref name="nodeBudget"/> 内，用 <c>f = accumulated + V(state)</c> 做最佳优先搜索。
     ///
     /// <para>
-    /// <paramref name="valueOf"/> 由调用方给（通常是 <c>BardExactValue.ReturnToGo</c> 的包装）。
+    /// <paramref name="valueOf"/> 由调用方给，且**必须是便宜的估计**（例如拟合好的 <c>PlanLinearValue</c>）。
+/// <b>不要传 <c>BardExactValue</c></b>：它每次调用都是一次 oracle 求解，会把这个函数的
+/// "节点预算"变成假读数（实测"60 个节点"实际花 39.7 万节点，是穷举的 2.18 倍）。
     /// 返回 <see cref="float.NaN"/> 表示"这个状态估不出来"，
     /// 该节点会被排到队尾而**不是**被当成 0——把未估出来的节点当 0 会让搜索
     /// 系统性地避开那些刚好没算出来的分支。

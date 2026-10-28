@@ -97,11 +97,14 @@ public sealed class PlanValueInducedSearchTests
 
         Assert.True(oracle.OptimalityProven, "the gate comparison needs a proven optimum");
 
-        float ValueOf(PlannerState state, long h) => state.NowMs <= h
-
-            ? BardExactValue.ReturnToGo(kernel, state, h, PlanOracleLimits.Small, buffer)
-
-            : float.NaN;
+        // **估值必须是拟合出来的便宜模型，不能是 oracle。**
+        //
+        // 这是评审两次抓到的同一个 blocker：第一版直接传 `BardExactValue`
+        // （每次调用 = 一次 oracle 求解），而 `ExpandedNodes` 单独看把这个成本完全藏起来
+        // ——实测那时"60 个节点"实际花 397 416 个节点，是穷举的 2.18 倍。
+        // 这段修复曾被一次脚本化的空行折叠**回退过**，所以写在测试正文里。
+        var linearValue = FitValueFunction(kernel, start, horizon, buffer);
+        float ValueOf(PlannerState state, long h) => linearValue.ValueOf(state, h);
 
         var induced = PlanValueInducedSearch.Run(
 

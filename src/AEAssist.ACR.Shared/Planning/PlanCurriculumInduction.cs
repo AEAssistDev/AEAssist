@@ -23,6 +23,8 @@ public static class PlanCurriculumInduction
     public readonly record struct StartReading(
         // 起点的状态键（可复现定位）。
         long StateKey,
+        // 起点的时钟（战斗毫秒）。与状态键一起判"这是不是同一个起点"。
+        long AtMs,
         // 该起点上 oracle 的分数；`NaN` = 没证出最优。
         float OracleScore,
         // 诱导搜索的分数；`NaN` = 没产出方案。
@@ -65,6 +67,28 @@ public static class PlanCurriculumInduction
                 }
 
                 return count;
+            }
+        }
+
+        /// <summary>
+        /// 该格**真正不同**的起点数（按 `NowMs` 与状态键去重）。
+        ///
+        /// <para>
+        /// 它与 <see cref="Starts"/> 的长度是两件事：冻结门槛说"每格 8 个采样起点"，
+        /// 而如果 8 个里有 7 个是同一帧的重复，那覆盖是 1 而不是 8。
+        /// 读数必须能分开这两件事，否则"8/8 可比"会骗人。
+        /// </para>
+        /// </summary>
+        public readonly int DistinctStartCount
+        {
+            get
+            {
+                var seen = new HashSet<(long Key, long AtMs)>();
+                foreach (var start in Starts)
+                    seen.Add((start.StateKey, start.AtMs));
+
+                return seen.Count;
+
             }
         }
 
@@ -129,10 +153,29 @@ public static class PlanCurriculumInduction
     ///
     /// <para>
     /// 为什么必须能过滤：实测跑满六格 × 8 起点要**十几分钟**，因为后四格每格
-    /// 都会把 oracle 的 50 万节点预算撞满（`proven=0`）。那既慢又**测不出差距**——
-    /// `comparable=0`、`meanGap=NaN`。把"测不出"混进一次长跑里，
-    /// 读起来像"差距是 NaN 因为跑得不够久"，而真相是**那几格的 oracle 证不出最优**，
-    /// 而门槛（≤ 200 分）按定义只适用于有已证最优的那一侧。
+    /// 都会把 oracle 的上限撞满（`proven=0`）。那既慢又**测不出差距**——
+    /// `comparable=0`、`meanGap=NaN`。
+    /// </para>
+    /// <para>
+    /// **撞的是动作数上限，不是节点预算。** 我一开始把原因写成"撞 50 万节点预算"，
+    /// 实测逐项排查后是错的：
+    /// </para>
+    /// <code>
+    /// FullCycle (h=12000, MaxActions=6):
+    ///   nodes=    500_000  proven=False  capReached=True    6.2s
+    ///   nodes=  5_000_000  proven=False  capReached=True   64.5s
+    ///   nodes= 20_000_000  proven=False  capReached=True  252.1s
+    ///   MaxActions=20      proven=False  capReached=False
+    ///   MaxActions=60      proven=False  capReached=False
+    /// </code>
+    /// <para>
+    /// 节点预算加 40 倍、甚至放开动作数上限，都**证不出最优**——后者还更快
+    /// （3.1s vs 6.2s），说明真正的约束不是算力而是**搜索形态**：
+    /// 12 秒视域里要覆盖一首歌内的资源循环，穷举那条路在这一格上不成立。
+    /// </para>
+    /// <para>
+    /// 所以"后四格没有差距可测"是一条**结构性结论**，而不是"跑得不够久"。
+    /// 这个区别重要：前者说明该换证明手段，后者说明该加预算。
     /// </para>
     /// </param>
     public static StageReading[] Run(
@@ -168,12 +211,24 @@ public static class PlanCurriculumInduction
             // 该格起点：从种子状态出发的可达状态里取。若不够，重复用种子。
             var stageSeeds = new List<PlannerState>();
             var reachable = new PlannerState[256];
+            // **深度 3 而不是 2。** 实测深度 2 的 33 个可达状态**全部 `NowMs = 0`**
+            // （`distinct NowMs = 1`）——那是**同一帧**的 33 个变体，不是 33 个起点。
+            // 深度 3 才有 3 个不同的时刻（0 / 600 / 2500）。
+            //
+            // 这个区别要紧：冻结门槛说"每格 8 个**采样起点**"，而"同一帧重复 8 次"
+            // 会让 `comparable=8/8` 读起来像 8 个独立起点，实际只有 1 个。
             var reachCount = PlanCoverage.EnumerateReachable(
-                kernel, [seed], depth: 2, reachable, default, candidateBuffer, out _);
+                kernel, [seed], depth: 3, reachable, default, candidateBuffer, out _);
             for (var index = 0; index < reachCount && stageSeeds.Count < startsPerStage; index++)
                 stageSeeds.Add(reachable[index]);
-            while (stageSeeds.Count < startsPerStage)
-                stageSeeds.Add(seed);
+            // **不许用重复种子凑数。**
+            //
+            // 这里原来写 `while (stageSeeds.Count < startsPerStage) stageSeeds.Add(seed);`
+            // ——可达状态不够时就重复塞种子。后果是"8 个起点"可以退化成 1 个起点重复 8 次，
+            // 而 `comparable=8/8` 照旧显示，读起来完全正常。
+            //
+            // 现在：不够就**如实少给**，并把"实际有几个不同起点"留在读数里
+            // （`StageReading.DistinctStartCount`）。少给是测量结果，凑数是伪造覆盖。
 
             // 该格自己的估值器：在该格视域的可达状态上拟合。
             var fitFeatures = new List<float[]>();
@@ -210,6 +265,7 @@ public static class PlanCurriculumInduction
 
                 starts.Add(new StartReading(
                     StateKey: start.ComputeCheapKey(),
+                    AtMs: start.NowMs,
                     OracleScore: oracle.Reward.HasScore ? oracle.Reward.Score : float.NaN,
                     InducedScore: induced.Score,
                     BlindScore: blind.Score,
@@ -241,9 +297,13 @@ public static class PlanCurriculumInduction
 /// 给 <see cref="PlanCurriculumInduction"/> 用的薄包装：把 Bard 的精确 V 取成一个不依赖具体内核的调用。
 ///
 /// <para>
-/// 它只做转交。存在的理由是**层边界**：课程评测在共享核心里，
-/// 而精确 V 住在 `Jobs/Bard` 下；直接引用会让共享层依赖职业实现。
-/// 这里用一次静态转交把它们分开，且不引入反射或接口间接层。
+/// 它做一次转交，**但不是层边界的缝**：`Jobs/Bard/**` 与其余 `Planning/**` 是同一次编译
+/// （以 `<Compile Include>` 链进同一个程序集），所以这里的 `is` 判定是同程序集内的类型检查，
+/// 不跨程序集边界。如实写清楚，免得下一个人以为换职业只要实现一个接口。
+///
+/// <para>
+/// **代价：第二个职业会在这里静默拿到 `NaN`**（没有任何提示）。
+/// 这是有意的取舍——课程评测目前只对诗人有意义；但它是已知限制，不是设计上的通用性。
 /// </para>
 /// </summary>
 internal static class BardExactValueJobs
