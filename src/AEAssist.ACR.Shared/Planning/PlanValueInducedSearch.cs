@@ -1,0 +1,186 @@
+namespace AEAssist.ACR.Shared.Planning;
+
+/// <summary>
+/// **V 诱导的搜索**：用学到的价值做候选排序，在**有限预算内**产出一条方案。
+///
+/// <para>
+/// 它是 P4 退出判据（"有限预算内的**诱导搜索**达到预冻结质量门"）里"诱导搜索"那一半。
+/// 在此之前仓里只有两样东西：穷举 oracle（贵、可证最优）与贪心参照（便宜、无引导）。
+/// 两者都不能回答"用 V 去**诱导**搜索能不能在有限预算内达到质量门"——
+/// 前者不花预算，后者不使用 V。
+/// </para>
+/// <para>
+/// 做法是**最佳优先 + V 排序**：每个节点用 <c>f = 已累计收益 + V(节点)</c> 估值，
+/// 优先展开 <c>f</c> 最大的那个，直到用完节点预算或找到完整方案。
+/// 这正是 P5 允许模型介入的方式（"学习模型仅辅助排序/估值"），
+/// 而它**不改变合法性**：域仍由内核的 <c>CandidateActions</c> 给出。
+/// </para>
+/// <para>
+/// <b>它必须自己报"预算用完"。</b> 一个在预算耗尽时仍返回"最佳方案"的实现，
+/// 会把"没搜完"冒充成"这就是最好的"，而那正是本仓反复禁止的形状。
+/// </para>
+/// </summary>
+public static class PlanValueInducedSearch
+{
+    /// <summary>一次诱导搜索的结果。</summary>
+    public readonly record struct Result(
+        // 找到的方案分数；没找到为 `NaN`。
+        float Score,
+        // 展开的节点数。
+        int ExpandedNodes,
+        // 是否用完节点预算。
+        bool BudgetReached,
+        // 方案步数。
+        int StepCount,
+        // 找到的方案（空 = 没找到）。
+        PlanStep[] Steps);
+
+    /// <summary>没找到方案。</summary>
+    public static Result None(int expandedNodes, bool budgetReached) =>
+        new(float.NaN, expandedNodes, budgetReached, 0, []);
+
+    /// <summary>
+    /// 在 <paramref name="nodeBudget"/> 内，用 <c>f = accumulated + V(state)</c> 做最佳优先搜索。
+    ///
+    /// <para>
+    /// <paramref name="valueOf"/> 由调用方给（通常是 <c>BardExactValue.ReturnToGo</c> 的包装）。
+    /// 返回 <see cref="float.NaN"/> 表示"这个状态估不出来"，
+    /// 该节点会被排到队尾而**不是**被当成 0——把未估出来的节点当 0 会让搜索
+    /// 系统性地避开那些刚好没算出来的分支。
+    /// </para>
+    /// </summary>
+    /// <param name="kernel">内核（合法域的唯一来源）。</param>
+    /// <param name="start">起点。</param>
+    /// <param name="horizonMs">绝对视界。</param>
+    /// <param name="nodeBudget">节点预算。</param>
+    /// <param name="maxDepth">最大步数。</param>
+    /// <param name="valueOf">状态估值；`NaN` 表示估不出来。</param>
+    /// <param name="candidateBuffer">候选缓冲。</param>
+    public static Result Run(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        long horizonMs,
+        int nodeBudget,
+        int maxDepth,
+        Func<PlannerState, long, float> valueOf,
+        Span<PlanAction> candidateBuffer)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+        ArgumentNullException.ThrowIfNull(valueOf);
+        if (nodeBudget <= 0 || maxDepth <= 0 || candidateBuffer.IsEmpty)
+            return None(0, budgetReached: false);
+
+        // 队列项：待展开的状态 + 走到它的步 + 已累计收益 + f 值。
+        var frontier = new List<(PlannerState State, PlanStep[] Steps, float Accumulated, float Score)>
+        {
+            (start, [], 0f, 0f)
+        };
+
+        var expanded = 0;
+        var bestTerminal = float.NaN;
+        PlanStep[] bestSteps = [];
+
+        while (frontier.Count > 0)
+        {
+            if (expanded >= nodeBudget)
+                return bestSteps.Length > 0
+                    ? new Result(bestTerminal, expanded, true, bestSteps.Length, bestSteps)
+                    : None(expanded, budgetReached: true);
+
+            // 取 f 最大的节点。线性扫描够了：预算本身很小，而堆的复杂度不改变结论。
+            // **深度优先兜底：估不出来的节点必须仍能被展开。**
+            //
+            // 第一版只按 f 排序，而"估不出来"的节点 f 是 `NaN`、rank 是 −∞，
+            // 于是它们永远排在**已估值**节点的后面；一旦前沿里全是这类节点，
+            // 搜索就把预算全花在它们身上却**一个方案都走不到视界**（实测三个预算全 `steps=0`）。
+            //
+            // 正确做法是：**同分时按"更深"优先**。深处更接近视界，
+            // 因此总能在有限预算内产出一条完整方案——这正是"有限预算内"这个前提的要求：
+            // 找不到方案不是"预算太小"，而是"搜索连一条路都没走完"。
+            var pick = -1;
+            var pickScore = float.NegativeInfinity;
+            var pickDepth = -1;
+            for (var index = 0; index < frontier.Count; index++)
+            {
+                var score = frontier[index].Score;
+                var rank = float.IsNaN(score) ? float.NegativeInfinity : score;
+                var depth = frontier[index].Steps.Length;
+                if (pick < 0 || rank > pickScore || (rank == pickScore && depth > pickDepth))
+                {
+                    pick = index;
+                    pickScore = rank;
+                    pickDepth = depth;
+                }
+            }
+
+            var node = frontier[pick];
+            frontier.RemoveAt(pick);
+            expanded++;
+
+            // 到视界了：这是一个完整方案。
+            if (node.State.NowMs >= horizonMs)
+            {
+                if (float.IsNaN(bestTerminal) || node.Accumulated > bestTerminal)
+                {
+                    bestTerminal = node.Accumulated;
+                    bestSteps = node.Steps;
+                }
+
+                continue;
+            }
+
+            if (node.Steps.Length >= maxDepth)
+                continue;
+
+            // **推进也是一条边。**
+            //
+            // 诗人动作全是瞬发，`Apply` 之后 `NowMs` **不变**（实测 33 个候选全部 `now=0`）。
+            // 所以"只展开动作"的搜索永远走不到视界，永远产不出完整方案——
+            // 我第一版就是这样，三个预算全 `steps=0`。
+            // 推进边必须和动作边一样进前沿，否则这不是"预算不够"，是**搜索形态错了**。
+            if (kernel.AdvanceToNextEvent(node.State, horizonMs, out var advanced, out var dueAt)
+                && advanced.NowMs > node.State.NowMs)
+            {
+                var advanceSteps = new PlanStep[node.Steps.Length + 1];
+                node.Steps.CopyTo(advanceSteps, 0);
+                advanceSteps[^1] = PlanStep.Advance(dueAt.DueAtMs);
+
+                // 推进本身不产生收益；它的价值全在"到了更深的地方"。
+                var advancedRemaining = valueOf(advanced, horizonMs);
+                var advancedScore = float.IsNaN(advancedRemaining)
+                    ? node.Accumulated
+                    : node.Accumulated + advancedRemaining;
+
+                frontier.Add((advanced, advanceSteps, node.Accumulated, advancedScore));
+            }
+
+            var count = kernel.CandidateActions(node.State, candidateBuffer, out _);
+            for (var index = 0; index < count; index++)
+            {
+                var action = candidateBuffer[index];
+                if (!kernel.Apply(node.State, action, out var next, out var effectiveAtMs))
+                    continue;
+
+                var reward = kernel.RewardOfTransition(node.State, action, next, node.State.NowMs, effectiveAtMs);
+                if (float.IsNaN(reward))
+                    continue;
+
+                var accumulated = node.Accumulated + reward;
+                var remaining = valueOf(next, horizonMs);
+                // 估不出来 ⇒ f 为 NaN ⇒ 排到最后，但**仍然入队**（不许因为估不出就剪掉）。
+                var score = float.IsNaN(remaining) ? float.NaN : accumulated + remaining;
+
+                var steps = new PlanStep[node.Steps.Length + 1];
+                node.Steps.CopyTo(steps, 0);
+                steps[^1] = PlanStep.FromAction(action);
+
+                frontier.Add((next, steps, accumulated, score));
+            }
+        }
+
+        return bestSteps.Length > 0
+            ? new Result(bestTerminal, expanded, false, bestSteps.Length, bestSteps)
+            : None(expanded, budgetReached: false);
+    }
+}
+

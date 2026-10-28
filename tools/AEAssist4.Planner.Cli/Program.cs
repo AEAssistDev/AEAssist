@@ -1021,6 +1021,46 @@ internal static class Program
         }
 
 
+        // ③'' **诱导搜索达到冻结质量门**（P4 的退出判据）。
+        //
+        // 退出判据要的是"有限预算内的**诱导搜索**达到预冻结质量门"。
+        // 这里把它印出来，并**同时**报"同预算下没有引导会怎样"——
+        // 只报前者会被"盲搜也能达到"满足（实测 budget=20 时两者都是 1040）。
+        var inductionHorizon = seed.NowMs + 1_800;
+        float ValueOf(PlannerState s, long h) => s.NowMs <= h
+            ? BardExactValue.ReturnToGo(kernel, s, h, PlanOracleLimits.Small, candidateBuffer)
+            : float.NaN;
+        static float NoValue(PlannerState _, long __) => 0f;
+
+        var inductionOracle = PlanOracle.Solve(kernel, seed, inductionHorizon, PlanOracleLimits.Small, candidateBuffer);
+        var induced = PlanValueInducedSearch.Run(
+            kernel, seed, inductionHorizon, nodeBudget: 8, maxDepth: 12, ValueOf, candidateBuffer);
+        var blind = PlanValueInducedSearch.Run(
+            kernel, seed, inductionHorizon, nodeBudget: 8, maxDepth: 12, NoValue, candidateBuffer);
+
+        var inducedGap = float.IsNaN(induced.Score)
+            ? float.NaN
+            : inductionOracle.Reward.Score - induced.Score;
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"induced: nodes={induced.ExpandedNodes} steps={induced.StepCount} " +
+            $"score={(float.IsNaN(induced.Score) ? "NaN" : induced.Score.ToString("F1"))} " +
+            $"gap={(float.IsNaN(inducedGap) ? "NaN" : inducedGap.ToString("F1"))} " +
+            $"blindScore={(float.IsNaN(blind.Score) ? "NaN" : blind.Score.ToString("F1"))} " +
+            $"oracleNodes={inductionOracle.Statistics.ExpandedNodes}"));
+
+        // 门：诱导搜索必须产出方案、差距在冻结门槛内、且**严格优于无引导**。
+        if (induced.StepCount <= 0 || float.IsNaN(induced.Score))
+            return Fail("explore: the induced search produced no plan within its budget");
+
+        if (!(inducedGap <= 200f))
+            return Fail(
+                FormattableString.Invariant($"explore: the induced search gap {inducedGap:F1} exceeds the frozen teacher-gap bound 200"));
+
+        if (!(induced.Score > blind.Score + 0.01f))
+            return Fail(
+                FormattableString.Invariant($"explore: value guidance did not help (guided={induced.Score:F1}, blind={blind.Score:F1}), ")
+                + "so induced search would be indistinguishable from blind search");
         if (mined <= 0)
             return Fail("explore: no counter-example was mined, so the feedback loop would have nothing to feed back");
 
