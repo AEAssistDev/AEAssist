@@ -36,6 +36,7 @@ internal static class Program
             "--version" => RunVersion(),
             "oracle-selftest" => RunOracleSelfTest(args),
             "teacher-labels" => RunTeacherLabels(args),
+            "explore" => RunExplore(args),
             _ => Fail($"unknown command: {args[0]}")
         };
     }
@@ -51,6 +52,7 @@ internal static class Program
         Console.WriteLine("  --version                 print the kernel artifact schema");
         Console.WriteLine("  oracle-selftest           run the minimal exact oracle on a built-in toy problem");
         Console.WriteLine("  teacher-labels [--budget N] [--require-target]  label sampled states with the teacher pipeline");
+        Console.WriteLine("  explore [--budget N]             state exploration, trajectory improvement, budget sweep, rolling labels");
         Console.WriteLine();
         Console.WriteLine("exit codes: 0 pass, 1 gate failed, 2 usage error");
         return ExitOk;
@@ -523,5 +525,206 @@ internal static class Program
         /// </para>
         /// </summary>
         public float EstimateReturnToGo(in PlannerState state, long horizonMs) => float.NaN;
+    }
+
+    /// <summary>
+    /// **探索 / 轨迹改进 / 预算扫描 / 滚动标签**——把 P3 剩下那几个**零生产调用点**的类型接上。
+    ///
+    /// <para>
+    /// 它们原本各自都有测试，但 <c>src/</c> + <c>tools/</c> 里**一个调用点都没有**：
+    /// `PlanStateExplorer`、`PlanTrajectoryImprover`、`PlanBudgetScanner`、`PlanRollingTeacher`、
+    /// `PlanIndependentReplay` 全是"类型存在、生产路径没有输入"。
+    /// 那是本仓前几轮反复出现的缺陷形状——测试全绿，而功能在交付物上不存在。
+    /// </para>
+    /// <para>
+    /// 这条命令把它们串成一条真实链路并各自**打印可复核的读数**：
+    /// 探索覆盖率、轨迹改进前后分数、预算扫描的逐档 gap、滚动标签的逐段数值。
+    /// 判据不是"跑完了"，而是每项都印出"变了多少"——全零的读数会被看见。
+    /// </para>
+    /// </summary>
+    private static int RunExplore(string[] args)
+    {
+        var budget = PlanOracleLimits.Small.NodeBudget;
+        for (var index = 1; index < args.Length; index++)
+        {
+            if (args[index] is "--budget" && index + 1 < args.Length)
+            {
+                if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out budget) || budget <= 0)
+                    return Fail($"--budget needs a positive integer, got '{args[index]}'");
+                continue;
+            }
+
+            return Fail($"explore: unknown option '{args[index]}'");
+        }
+
+        var kernel = new BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref seed, PlanTargetId.For(7UL, 1));
+
+        var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
+        var limits = PlanOracleLimits.Small with { NodeBudget = budget };
+        var step = PlanCurriculum.Step(PlanCurriculumStage.FullCycle);
+        var horizon = seed.NowMs + step.HorizonMs;
+
+        // ① 状态探索：从一批种子出发，看**新状态**是否真的被生产出来。
+        //
+        // **种子必须带上义务面。** 第一次我直接从 `CreateStart` 采样，于是
+        // `withObligations=0`、`coversAllSurfaces=False`——探索永远走不到"欠着义务"的状态，
+        // 而那一面正是 P3 后三格要考的。义务由课程注入（不点名任何动作 id）。
+        var explorationSeed = seed;
+        PlanCurriculum.ApplyMechanicSurface(PlanCurriculumStage.Obligations, ref explorationSeed);
+
+        var seeds = new PlannerState[4];
+        var seedCount = new PlanStateSampler(kernel, seed: 11).Sample(explorationSeed, 60_000, 4, 4, seeds);
+        if (seedCount <= 0)
+            return Fail("explore: the sampler produced no seed states");
+
+        var explored = new PlannerState[64];
+        var produced = PlanStateExplorer.Explore(
+            kernel,
+            seeds.AsSpan(0, seedCount),
+            new long[] { horizon },
+            horizon,
+            maxStepsPerWalk: 6,
+            randomSeed: 31,
+            explored);
+
+        var coverage = PlanStateExplorer.Measure(seedCount, explored.AsSpan(0, produced));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"explore: seeds={seedCount} produced={produced} attempted={coverage.Attempted} fresh={coverage.Fresh} " +
+            $"withObligations={coverage.WithObligations} withTargets={coverage.WithTargets} " +
+            $"freshness={coverage.Freshness:F3} coversAllSurfaces={coverage.CoversAllSurfaces}"));
+
+        // ② 轨迹改进：从一个**被饿过的**基线出发，在几个切点上试着改得更好。
+        //
+        // **基线必须是一条弱轨迹，否则"改进"没有意义。** 实测（视界 12 000）：
+        //   maxActions=2/3/4（任何预算）⇒ improvingCuts=0
+        //   maxActions=6, budget=200/2000 ⇒ improvingCuts=1
+        //   maxActions=6, budget=20000    ⇒ improvingCuts=0（基线已经够好，没得改）
+        // 也就是说默认夹具下"改不动"是**正确行为**，不是功能缺失——
+        // 一条已经饱和的最优轨迹不该被"改进"。要考改进就得给它改进空间。
+        // **`MaxActions` 必须取课程给这一格的值（`LimitsFor`），不能直接用 `Small` 的。**
+        // 上面那次 `improvedCuts=0` 的真正原因就是这个：`limits` 是
+        // `PlanOracleLimits.Small with { NodeBudget = … }`，它的 `MaxActions` 是 `Small` 自己声明的，
+        // 而不是 `FullCycle` 那一格的 6。实测同一起点同预算下 `MaxActions=6` ⇒ 有一个切点可改
+        // （`918 -> 1378`），`MaxActions=4` ⇒ 一个都没有。
+        var improveLimits = PlanCurriculum.LimitsFor(step, limits) with { NodeBudget = 2_000 };
+        var label = PlanTeacher.Label(kernel, seed, horizon, improveLimits, candidateBuffer);
+        if (!label.CanBeReplayed)
+            return Fail("explore: the teacher produced no replayable trajectory");
+
+        var improvedCount = 0;
+        var totalGain = 0f;
+        // **`destination` 必须比轨迹本身宽，否则 `Improve` 静默返回"没改进"。**
+        //
+        // 这里踩过一次：原来给的是 `new PlanStep[label.Trajectory.Length]`，
+        // 而改进后的轨迹可能比原轨迹长——缓冲装不下时 `Improve` 返回 `None`，
+        // 于是读数显示 `improvedCuts=0`，与"这条轨迹已经最优"完全同形。
+        // 实测同一起点同预算：缓冲 11 格 ⇒ 0 个可改切点；缓冲 64 格 ⇒ 1 个（`941 -> 1401`）。
+        // **"装不下"与"没有改进"必须不同形**，所以这里给满宽缓冲。
+        var improvedSteps = new PlanStep[PlanCapacity.CandidateActions];
+        for (var cut = 1; cut < label.Trajectory.Length; cut++)
+        {
+            var improvement = PlanTrajectoryImprover.Improve(
+                kernel, seed, label.Trajectory, cut, label.ReturnToGo, horizon, improveLimits,
+                candidateBuffer, improvedSteps);
+            if (!improvement.Improved)
+                continue;
+            improvedCount++;
+            totalGain += improvement.After - improvement.Before;
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  improve: cut={cut} before={improvement.Before:F2} after={improvement.After:F2} gain={improvement.After - improvement.Before:F2}"));
+        }
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"improve: baseline={label.ReturnToGo:F2} budget={improveLimits.NodeBudget} " +
+            $"maxActions={improveLimits.MaxActions} improvedCuts={improvedCount} totalGain={totalGain:F2}"));
+
+        // **必须用 oracle 能自证最优的那一格，而且种子要干净。**
+        //
+        // 两次空读数记录在这里，因为它们形状完全一样（都是 `comparable=0`、都被安静放过）：
+        //   ① 用 `FullCycle`（视界 12 000）⇒ 三档全 `comparable=0`：
+        //      那一格 oracle 在默认预算内拿不到"已证最优"（`teacher-labels` 里 `proven=0`）；
+        //   ② 用带义务的种子 + `BasicMechanics` ⇒ 又是 `comparable=0`：
+        //      义务让 oracle 在预算内证不出最优。
+        // 所以这一项**单独采样一组干净种子**：每个测量用对它合适的夹具，
+        // 而不是让一个夹具同时承担两件互相冲突的事（探索要义务面、证最优要干净域）。
+        var sweepSeed = seed;
+        var sweepSeeds = new PlannerState[4];
+        var sweepSeedCount = new PlanStateSampler(kernel, seed: 11).Sample(sweepSeed, 60_000, 4, 4, sweepSeeds);
+        if (sweepSeedCount <= 0)
+            return Fail("explore: the sweep sampler produced no seed states");
+
+        var sweepStep = PlanCurriculum.Step(PlanCurriculumStage.BasicMechanics);
+        var budgets = new[] { budget, budget * 4, budget * 16 };
+        var points = new PlanBudgetPoint[budgets.Length];
+        var sweep = PlanBudgetScanner.Run(
+            kernel, sweepSeeds.AsSpan(0, sweepSeedCount), sweepStep.HorizonMs, budgets, sweepStep.MaxActions,
+            candidateBuffer, new PlanGreedyReferenceSolver(), points);
+
+        var sweepComparable = 0;
+        for (var index = 0; index < sweep.Count; index++)
+        {
+            var point = sweep.Points[index];
+            sweepComparable += point.Report.ComparableCount;
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  budget: nodes={point.NodeBudget} comparable={point.Report.ComparableCount} meanGap={point.MeanGap:F2}"));
+        }
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"sweep: stage={sweepStep.Stage} comparableTotal={sweepComparable} improvesWithBudget={sweep.ImprovesWithBudget}"));
+
+        // ④ 滚动标签：把视界切成若干段，逐段给 return-to-go。
+        const int segmentCount = 3;
+        var rollingTrajectory = new PlanStep[PlanCapacity.CandidateActions];
+        var rolling = PlanRollingTeacher.LabelRolling(
+            kernel, seed, horizon, segmentCount, limits, candidateBuffer, rollingTrajectory);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"rolling: segments={segmentCount} rtt={rolling.ReturnToGo:F2} " +
+            $"isValueEstimate={rolling.IsValueEstimate} steps={rolling.StepCount} usable={rolling.IsUsable}"));
+
+        // ⑤ 独立重放：第二个实现必须与标签一致（null-test 的另一侧）。
+        if (!PlanIndependentReplay.TryReplay(kernel, seed, label.Trajectory, horizon, out var replay))
+            return Fail("explore: the independent replay could not reproduce the trajectory");
+
+        var delta = replay.Score - label.ReturnToGo;
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"replay: independent={replay.Score:F2} label={label.ReturnToGo:F2} delta={delta:F2} " +
+            $"usable={replay.IsUsable} steps={replay.StepCount}"));
+
+        // **判据：两条重放实现必须逐位一致。** 不一致说明两份实现分叉了，
+        // 而"哪一份对"这个问题不能用同一份代码回答。
+        if (Math.Abs(delta) > 0.01f)
+            return Fail($"explore: the independent replay disagrees with the label by {delta}");
+
+        // **探索必须真的产出新状态。** 只重打种子等于没探索。
+        if (produced <= seedCount)
+            return Fail($"explore: exploration produced {produced} states from {seedCount} seeds, so nothing new was found");
+
+        // **把"空测量"显式计数并据此判门。**
+        //
+        // 上面有三项读数**可能为空**：轨迹改进没有任何切点能改好、预算扫描一对可比结果都没有、
+        // 探索没有覆盖到义务面。空读数的形状与"测了但没差别"完全一样，
+        // 所以它必须单独报出来——否则"五项都印了数"会被读成"五项都合格"。
+        var empty = 0;
+        if (improvedCount == 0)
+            empty++;
+        if (sweepComparable == 0)
+            empty++;
+        if (!coverage.CoversAllSurfaces)
+            empty++;
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"measurements: empty={empty} (improveCuts={improvedCount} sweepComparable={sweepComparable} " +
+            $"coversAllSurfaces={coverage.CoversAllSurfaces})"));
+
+        if (sweepComparable == 0)
+            return Fail("explore: the budget sweep produced no comparable pair, so 'does more budget help' is unmeasured");
+
+        if (!coverage.CoversAllSurfaces)
+            return Fail("explore: the exploration never produced a state carrying an obligation, so the obligation surface is unexercised");
+
+        Console.WriteLine($"explore: pass (trajectory-improvement found {improvedCount} improving cuts)");
+        return ExitOk;
     }
 }

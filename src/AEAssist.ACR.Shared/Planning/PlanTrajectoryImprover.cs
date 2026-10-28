@@ -63,6 +63,19 @@ public static class PlanTrajectoryImprover
     /// 原轨迹的分数（调用方算好传进来）。**不由本方法重算**：
     /// 重算会让"改进了多少"取决于两个可能不同的算式，而那正是这一路上反复出现的错法。
     /// </param>
+    /// <param name="destination">
+    /// 改进后轨迹的输出缓冲。**必须比原轨迹宽。**
+    ///
+    /// <para>
+    /// 改进后的轨迹可能比原轨迹**长**（后半段换来更多步）。缓冲装不下时本方法返回
+    /// <see cref="PlanTrajectoryImprovement.None"/>，于是调用方看到的
+    /// <c>Improved == false</c> 与"这条轨迹已经最优"完全同形——
+    /// 实测过：同一起点同预算，缓冲 11 格 ⇒ 0 个可改切点，缓冲 64 格 ⇒ 1 个（`941 -> 1401`）。
+    /// </para>
+    /// <para>
+    /// 按 <c>new PlanStep[trajectory.Length]</c> 开缓冲是最容易犯的那个错，因为它看起来刚好够。
+    /// </para>
+    /// </param>
     public static PlanTrajectoryImprovement Improve(
         IPlanningKernel kernel,
         in PlannerState start,
