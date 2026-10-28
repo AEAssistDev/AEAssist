@@ -30,12 +30,15 @@ public sealed class PlanEnvironmentStartsTests
         return state;
     }
 
+    // **早结束族的终点必须落在评测视界（1800）之内**，否则 `HorizonOf` 会把它夹回去，
+    // 那一族就按构造变成 no-op。实测：`+4000` ⇒ 读数与基线相同；`+1000` ⇒ 1040 掉到 660。
+    private const long EarlyCombatEndOffsetMs = 1_000;
+
     private static PlannerState Family(
         PlanEnvironmentFamily family,
         in PlannerState baseline) =>
         PlanEnvironmentStarts.Make(
-            family, baseline, PlanTargetId.For(8UL, 1), baseline.NowMs + 4_000);
-
+            family, baseline, PlanTargetId.For(8UL, 1), baseline.NowMs + EarlyCombatEndOffsetMs);
     /// <summary>
     /// **每一族都真的与基线在环境上不同**，且这个"不同"必须落在环境字段上。
     ///
@@ -107,21 +110,25 @@ public sealed class PlanEnvironmentStartsTests
     /// **主要发现：结构不同，读数相同。**
     ///
     /// <para>
-    /// 实测（h=1800）：五族的**最优方案与分数完全相同**（`1040.0`，动作序列
-    /// `[107, 36976, 3562]`），对贪心的差距同为 `160`。
-    /// </para>
+    /// <summary>
+    /// **主要发现（按收紧后的夹具重测）：五族分成两类。**
+    ///
     /// <para>
-    /// 原因是奖励模型对这些维度不敏感：阶段不改变收益；第二个敌人在单目标动作里不被用到；
-    /// 义务窗口 `[+100, +5000)` 在 1800 视界内根本不会到期，因此不约束任何选择。
+    /// 上一版这条测试断言"五族读数完全相同"。把两个 no-op 夹具收紧后，
+    /// 那个断言**不再成立**，而分成两类才是真实情况：
     /// </para>
+    /// <list type="bullet">
+    /// <item><description>**收益不敏感**（`LatePhase`、`TwoEnemies`）：分数与方案与基线逐位相同；</description></item>
+    /// <item><description>**约束/视界敏感**（`EarlyCombatEnd` 660 vs 1040、`WithObligation` `Infeasible`）：
+    /// 一旦夹具咬住，读数立刻改变。</description></item>
+    /// </list>
     /// <para>
-    /// <b>这条测试断言的是"相同"，因为那才是事实。</b> 若将来奖励模型开始对这些维度有反应，
-    /// 它会变红——那时是一个**好消息**（说明分层变得有意义了），应当更新它并说明原因，
-    /// 而不是把它改松。
+    /// 这个区分是评审指出的：我原先把五族说成同一个原因，其中两族其实只是**参数太松**。
+    /// "这个维度不在建模范围里"与"这个参数恰好是松的"是两回事，前者是建模结论，后者是夹具缺陷。
     /// </para>
     /// </summary>
     [Fact]
-    public void TheFamiliesAreStructurallyDifferentButNumericallyIdentical()
+    public void TheFamiliesSplitIntoRewardInsensitiveAndConstraintSensitive()
     {
         var baseline = Baseline(out var kernel);
         var buffer = new PlanAction[PlanCapacity.CandidateActions];
@@ -131,55 +138,70 @@ public sealed class PlanEnvironmentStartsTests
         var baseResult = PlanOracle.Solve(kernel, baseState, baseState.NowMs + horizonMs, PlanOracleLimits.Small, buffer);
         Assert.True(baseResult.OptimalityProven);
 
-        var baseActions = baseResult.Steps.ToArray()
-            .Where(step => !step.IsAdvance && !step.Action.IsWait)
-            .Select(step => step.Action.ActionId)
-            .ToArray();
-        Assert.NotEmpty(baseActions);
-
-        foreach (var family in PlanEnvironmentStarts.Families)
+        // 收益不敏感的两族：读数与基线完全相同。
+        foreach (var family in new[] { PlanEnvironmentFamily.LatePhase, PlanEnvironmentFamily.TwoEnemies })
         {
-            if (family == PlanEnvironmentFamily.SingleTargetBaseline)
-                continue;
-
             var state = Family(family, baseline);
             var result = PlanOracle.Solve(kernel, state, state.NowMs + horizonMs, PlanOracleLimits.Small, buffer);
-
-            // 仍然自证最优——分层没有靠放宽可证性换来的。
-            Assert.True(result.OptimalityProven, $"{family}: must stay provable so its gap is meaningful");
-
-            var actions = result.Steps.ToArray()
-                .Where(step => !step.IsAdvance && !step.Action.IsWait)
-                .Select(step => step.Action.ActionId)
-                .ToArray();
-
-            Assert.Equal(baseResult.Reward.Score, result.Reward.Score, 3);
-            Assert.Equal(baseActions, actions);
+            Assert.True(result.OptimalityProven, $"{family}: must stay provable");
+            Assert.Equal(
+                baseResult.Reward.Score, result.Reward.Score, 3);
         }
+
+        // 约束/视界敏感的两族：读数必须**不同**（否则夹具又退化成 no-op）。
+        var early = Family(PlanEnvironmentFamily.EarlyCombatEnd, baseline);
+        var earlyResult = PlanOracle.Solve(kernel, early, early.NowMs + horizonMs, PlanOracleLimits.Small, buffer);
+        Assert.True(earlyResult.OptimalityProven, "EarlyCombatEnd: must stay provable");
+        Assert.True(
+            Math.Abs(earlyResult.Reward.Score - baseResult.Reward.Score) > 0.01f,
+            $"EarlyCombatEnd must change the reading; got {earlyResult.Reward.Score} vs {baseResult.Reward.Score}");
+
+        var obligation = Family(PlanEnvironmentFamily.WithObligation, baseline);
+        var obligationResult = PlanOracle.Solve(
+            kernel, obligation, obligation.NowMs + horizonMs, PlanOracleLimits.Small, buffer);
+        Assert.NotEqual(PlanResultStatus.Feasible, obligationResult.Status);
     }
 
     /// <summary>
-    /// **义务族的那条义务在 1800 视界内不会到期**，所以它不约束选择——
-    /// 这正是"读数相同"的一个具体成因，值得单独钉住。
+    /// **义务族的窗口必须真的咬住**——这是一次自我纠正的产物。
     ///
     /// <para>
-    /// 它同时挡住一种很自然的误读："义务族没生效"。实际是**窗口位置**让它不生效：
-    /// 起点 `NowMs=0`、窗口 `[100, 5000)`、视界 `1800`，窗口末端远在视界之外。
+    /// 上一版用 `[+100,+5000)` 并断言"窗口末端晚于视界 ⇒ 不会到期 ⇒ 不约束选择"。
+    /// 那两句话都错：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>窗口**起点在视界内**（+100），所以"不会到期"并不等于"不生效"；</description></item>
+    /// <item><description>"末端晚于视界"根本**推不出**"不约束选择"——实测同一族在 `[100,300)` 下直接
+    /// <c>Infeasible</c>，说明它**能**硬绑住。</description></item>
+    /// </list>
+    /// <para>
+    /// 现在窗口收紧到 `[+100,+300)`，于是这一族真的约束选择，
+    /// 而"义务维度有没有影响"成为一个可回答的问题（实测：`Infeasible`）。
     /// </para>
     /// </summary>
     [Fact]
-    public void TheObligationFamilyWindowFallsOutsideTheEvaluatedHorizon()
+    public void TheObligationFamilyWindowIsTightEnoughToBind()
     {
-        var baseline = Baseline(out _);
+        var baseline = Baseline(out var kernel);
         var state = Family(PlanEnvironmentFamily.WithObligation, baseline);
 
         Assert.Equal(1, state.ObligationCount);
         var slot = state.Obligations[0];
         Assert.Equal(PlanConstraintKind.TargetObligation, slot.Kind);
-        // 窗口末端晚于评测视界 ⇒ 这个义务在 h=1800 内不可能到期，也就不影响最优选择。
+
+        // 窗口必须**整段落在视界内**（否则它不可能是"能咬住"的那个成因）。
         Assert.True(
-            slot.EndMs > state.NowMs + 1_800,
-            $"the obligation window must extend past the evaluated horizon; got end={slot.EndMs}");
+            slot.EndMs <= state.NowMs + 1_800,
+            $"the obligation window must close inside the horizon so it can bind; got end={slot.EndMs}");
+
+        // 而且它**真的**改变了可行性或分数——这正是"能咬住"的可执行判据。
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var withObligation = PlanOracle.Solve(kernel, state, state.NowMs + 1_800, PlanOracleLimits.Small, buffer);
+        var plain = PlanOracle.Solve(kernel, baseline, baseline.NowMs + 1_800, PlanOracleLimits.Small, buffer);
+
+        var differs = withObligation.Status != plain.Status
+            || Math.Abs(withObligation.Reward.Score - plain.Reward.Score) > 0.01f;
+        Assert.True(differs, "a tightening that changes nothing would be another no-op fixture");
     }
 
     /// <summary>

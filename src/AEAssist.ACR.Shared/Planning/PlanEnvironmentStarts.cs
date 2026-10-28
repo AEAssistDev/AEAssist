@@ -11,7 +11,7 @@ namespace AEAssist.ACR.Shared.Planning;
 /// 于是"8 个起点"在这件事上等于"1 个环境"。
 /// </para>
 /// <para>
-/// 本类型列出的四族都**刻意选在短视域仍可自证最优的范围内**——实测（h=600）：
+/// 本类型列出的五族都**刻意选在短视域仍可自证最优的范围内**——实测（h=600）：
 /// </para>
 /// <code>
 /// baseline        enem=1 phase=0 end=60000 obl=0  proven=True nodes=88
@@ -131,16 +131,28 @@ public static class PlanEnvironmentStarts
                 return state;
 
             case PlanEnvironmentFamily.EarlyCombatEnd:
-                // **终点必须真的比默认更早**，否则这一族与基线同形。
+                // **终点必须落在评测视界之内，否则这一族按构造就是 no-op。**
+                //
+                // 上一版由调用方传 `NowMs+4000`，而评测视界是 1800 ⇒ `HorizonOf` 把它夹回 1800，
+                // 读数与基线逐位相同。实测 `combatEnd=4000/1800 ⇒ 1040`，
+                // 而 **`combatEnd=1000/800 ⇒ 660`**——这一族能真的咬，只是参数选错了。
                 state.CombatEndMs = Math.Min(state.CombatEndMs, earlyCombatEndMs);
                 return state;
 
             case PlanEnvironmentFamily.WithObligation:
-                // 义务窗口落在视界之内，且用"落地次数"而不是动作 id。
+                // **窗口必须真的咬住，否则这一族只是个 no-op。**
+                //
+                // 上一版用 `[+100, +5000)`：起点在视界内（这点我原先写错了，说成"在视界外"），
+                // 但最优方案的第一发敌对动作恰好落在窗内、顺带满足它 ⇒ 读数与基线完全相同。
+                // 实测 `[100,5000)` 与 `[100,2600)` 都 1040，而 **`[100,300)` ⇒ Infeasible**
+                // ——这一族**能**硬绑住，上一版只是把参数选在了不咬的位置。
+                //
+                // 现在取 `[+100, +300)`：它真的约束选择（那一格要么必须换顺序要么不可行），
+                // 于是"义务维度有没有影响"才是一个可回答的问题。
                 state.TryAddTargetObligation(
                     requiredCount: 1,
                     startMs: state.NowMs + 100,
-                    endMs: state.NowMs + 5_000,
+                    endMs: state.NowMs + 300,
                     PlanFactStamp.Observed);
                 return state;
 
@@ -169,19 +181,10 @@ public static class PlanEnvironmentStarts
         if (enemySame && phaseSame && endSame && obligationSame && timelineSame)
             return "this family is identical to the baseline on every environment field";
 
-        var differences = new List<string>();
-        if (!enemySame)
-            differences.Add($"enemies {baseline.EnemyCount}->{family.EnemyCount}");
-        if (!phaseSame)
-            differences.Add($"phase {baseline.Phase}->{family.Phase}");
-        if (!endSame)
-            differences.Add($"combatEnd {baseline.CombatEndMs}->{family.CombatEndMs}");
-        if (!obligationSame)
-            differences.Add($"obligations {baseline.ObligationCount}->{family.ObligationCount}");
-        if (!timelineSame)
-            differences.Add($"timeline {baseline.TimelineEventCount}->{family.TimelineEventCount}");
-
-        _ = differences;
+        // **不同 ⇒ 返回 null（这是本方法的契约）。**
+        // 上一版在这里建了一个 `differences` 列表又用 `_ = differences;` 丢掉，
+        // 而 XML 文档承诺"否则给出同在哪的说明"——那句话没有实现。
+        // 现在删掉死代码，并把契约说清：**只说"同"或"不同"，差异细节交给 `Describe`。**
         return null;
     }
 

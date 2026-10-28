@@ -41,6 +41,97 @@ public sealed class PlanValueGuidanceTests
     /// <para>
     /// 它**不模拟整条轨迹**，只做一步——这正是"V 作为排序/估值辅助"的最小形态，
     /// 也是 P5 允许模型介入的方式（"学习模型仅辅助排序/估值"）。
+    /// <summary>
+    /// 用**拟合的** `PlanLinearValue` 做一步前瞻——这是"带 V"这一档**应该**用的估值。
+    ///
+    /// <para>
+    /// 它取代了原来直接用 `BardExactValue`（= oracle）的做法。那个做法有三个毛病，
+    /// 评审把第一条判成 blocker：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>"带 V"于是等于"用精确 V 做一步前瞻"——它**不可能输**，也**不可部署**，
+    /// 于是那一层完全没有测量学习对象；</description></item>
+    /// <item><description>h=1200 上"并列"是**结构必然**（精确前瞻在最优处必然并列），
+    /// 所以那条断言对"V 有没有用"近乎空转；</description></item>
+    /// <item><description>它与诱导搜索测试用两个不同的"带 V"，同一份文档里两种含义。</description></item>
+    /// </list>
+    /// </summary>
+    private static (float Score, int ActionId) LookaheadWithFittedValue(
+        IPlanningKernel kernel,
+        in PlannerState state,
+        long horizonMs,
+        PlanLinearValue value,
+        Span<PlanAction> buffer)
+    {
+        var count = kernel.CandidateActions(state, buffer, out _);
+        var best = float.NegativeInfinity;
+        var bestId = -1;
+        for (var index = 0; index < count; index++)
+        {
+            if (!kernel.Apply(state, buffer[index], out var next, out var effectiveAtMs))
+                continue;
+
+            var reward = kernel.RewardOfTransition(state, buffer[index], next, state.NowMs, effectiveAtMs);
+            var nextValue = value.ValueOf(next, horizonMs);
+            if (float.IsNaN(reward) || float.IsNaN(nextValue))
+                continue;
+
+            if (reward + nextValue > best)
+            {
+                best = reward + nextValue;
+                bestId = buffer[index].ActionId;
+            }
+        }
+
+        return (best, bestId);
+    }
+
+    /// <summary>
+    /// 在可达状态上取已证最优 V 当目标，拟合一个线性估值器（训练成本，一次性）。
+    ///
+    /// <para>
+    /// **注意：一步前瞻的 <c>reward + V(next)</c> 不是可上报的分数。**
+    /// 它把"这一发的即时收益"和"从下一状态起的期望收益"加在一起，而后者**已经包含**
+    /// 前者的后果——直接把它当 Score 报会**超过已证最优**。实测：
+    /// `fittedLookahead=1244` 而 oracle=`1040`；`922` vs `660`。
+    /// </para>
+    /// <para>
+    /// 正确用法与 `PlanValueInducedSearch` 一致：**只把 `f` 当排序键**，
+    /// 上报的是实际走出来的累计收益。所以本类型只用来回答"这一层选出来的动作是谁"，
+    /// 分数的比较交给诱导搜索（它已经满足 `induced <= oracle`）。
+    /// </para>
+    /// </summary>
+    private static PlanLinearValue FitValueOnReachable(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        long horizonMs,
+        Span<PlanAction> buffer)
+    {
+        var reachable = new PlannerState[512];
+        var count = PlanCoverage.EnumerateReachable(
+            kernel, [start], depth: 3, reachable, default, buffer, out _);
+        Assert.False(count == 0, "the fixture needs reachable states to fit on");
+
+        var remainingWindow = horizonMs - start.NowMs;
+        var features = new List<float[]>();
+        var targets = new List<float>();
+        for (var index = 0; index < count; index++)
+        {
+            var sample = reachable[index];
+            var sampleHorizon = sample.NowMs + remainingWindow;
+            var target = BardExactValue.ReturnToGo(kernel, sample, sampleHorizon, PlanOracleLimits.Small, buffer);
+            if (float.IsNaN(target))
+                continue;
+            features.Add(PlanLinearValue.FeaturesOf(sample, sampleHorizon));
+            targets.Add(target);
+        }
+
+        Assert.True(
+            targets.Count >= PlanLinearValue.FeatureCount,
+            $"at least {PlanLinearValue.FeatureCount} labelled states are required to fit");
+        return PlanLinearValue.Fit(features.ToArray(), targets.ToArray());
+    }
+
     /// </para>
     /// </summary>
     private static (float Score, int ActionId) LookaheadWithValue(
@@ -98,20 +189,26 @@ public sealed class PlanValueGuidanceTests
         var greedy = new PlanGreedyReferenceSolver().Solve(kernel, start, horizon, PlanOracleLimits.Small);
         Assert.Equal(PlanResultStatus.Feasible, greedy.Status);
 
-        var (guidedScore, guidedAction) = LookaheadWithValue(kernel, start, horizon, buffer);
+        // **"带 V"用拟合的线性 V 跑诱导搜索，不是 oracle，也不是一步前瞻的 f。**
+        // 一步前瞻的 `reward + V(next)` 会重复计入（实测超过已证最优），
+        // 只能当排序键；可上报的分数必须来自真正走出来的轨迹。
+        var fitted = FitValueOnReachable(kernel, start, horizon, buffer);
+        var guided = PlanValueInducedSearch.Run(
+            kernel, start, horizon, nodeBudget: 60, maxDepth: 12,
+            (s, h) => fitted.ValueOf(s, h), buffer);
 
-        Assert.True(guidedAction >= 0, "the value-guided policy must pick a real action");
-        Assert.False(float.IsNaN(guidedScore));
+        Assert.True(guided.StepCount > 0, "the value-guided policy must produce a plan");
+        Assert.False(float.IsNaN(guided.Score));
 
         // V 引导不能超过已证最优——超了说明它与 oracle 对同一个量有两种口径。
         Assert.True(
-            guidedScore <= oracle.Reward.Score + 0.01f,
-            $"value guidance ({guidedScore}) must not exceed the proven optimum ({oracle.Reward.Score})");
+            guided.Score <= oracle.Reward.Score + 0.01f,
+            $"value guidance ({guided.Score}) must not exceed the proven optimum ({oracle.Reward.Score})");
 
         // 不劣于贪心。
         Assert.True(
-            guidedScore >= greedy.Reward.Score - 0.01f,
-            $"value guidance ({guidedScore}) must not be worse than greedy ({greedy.Reward.Score})");
+            guided.Score >= greedy.Reward.Score - 0.01f,
+            $"value guidance ({guided.Score}) must not be worse than greedy ({greedy.Reward.Score})");
     }
 
     /// <summary>
@@ -139,17 +236,33 @@ public sealed class PlanValueGuidanceTests
         foreach (var horizonMs in horizons)
         {
             var horizon = start.NowMs + horizonMs;
-            var (guidedScore, _) = LookaheadWithValue(kernel, start, horizon, buffer);
+            var fitted = FitValueOnReachable(kernel, start, horizon, buffer);
+
+            // **"带 V"这一档用诱导搜索，不是用一步前瞻的 f。**
+            //
+            // 一步前瞻的 `reward + V(next)` 不能当分数上报：它把"即时收益"与
+            // "从下一状态起的期望收益"相加，而后者已含前者的后果 ⇒ 实测超过已证最优
+            // （1244 vs 1040、922 vs 660）。`PlanValueInducedSearch` 只把 `f` 当**排序键**，
+            // 上报的是实际走出来的累计收益，所以它满足 `induced <= oracle`。
+            var guided = PlanValueInducedSearch.Run(
+                kernel, start, horizon, nodeBudget: 60, maxDepth: 12,
+                (s, h) => fitted.ValueOf(s, h), buffer);
+
             var greedy = new PlanGreedyReferenceSolver().Solve(kernel, start, horizon, PlanOracleLimits.Small);
             var oracle = PlanOracle.Solve(kernel, start, horizon, PlanOracleLimits.Small, buffer);
 
             Assert.Equal(PlanResultStatus.Feasible, oracle.Status);
             Assert.True(oracle.OptimalityProven, $"h={horizonMs} must be provable for this comparison to mean anything");
-            Assert.False(float.IsNaN(guidedScore), $"h={horizonMs}: value guidance must be computable");
+            Assert.True(guided.StepCount > 0, $"h={horizonMs}: the guided layer must produce a plan");
 
-            if (guidedScore > greedy.Reward.Score + 0.01f)
+            // 引导不得优于已证最优——这一条同时挡住"分数口径不一致"。
+            Assert.True(
+                guided.Score <= oracle.Reward.Score + 0.01f,
+                $"h={horizonMs}: guided ({guided.Score}) must not beat the proven optimum ({oracle.Reward.Score})");
+
+            if (guided.Score > greedy.Reward.Score + 0.01f)
                 strictlyBetter++;
-            else if (Math.Abs(guidedScore - greedy.Reward.Score) <= 0.01f)
+            else if (Math.Abs(guided.Score - greedy.Reward.Score) <= 0.01f)
                 tied++;
         }
 

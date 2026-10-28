@@ -492,7 +492,21 @@ internal static class Program
             + $"verdict={verdict} frozenBound=200 "
             + $"coverage=shortHorizonOnly stagesWithoutGap={PlanCurriculum.Steps.Length - frozenStages.Length}");
 
-        // **写凭据。** 即使 verdict=fail 也写——"跑过一次"这件事与"通过没通过"是两件。
+
+        // **§3.2 承诺"拟合成本必须与搜索成本并列出现"，这里兑现它。**
+        //
+        // 拟合是**一次性训练成本**：每格在可达状态上各解一次已证最优 V 当标签，
+        // 而"搜索成本"是每次决策付的（60 节点 + 数百次 O(1) 估值调用）。
+        // 不并列打印，"60 个节点"就会被读成从零开始的全部代价——那正是上一轮
+        // 把 oracle 估值的搜索误读成"8 个节点达到最优"的同一个形状。
+        var fitLabelCount = 0;
+        foreach (var stage in frozenStages)
+            fitLabelCount += readings[(int)stage].FitFromProvenLabels + readings[(int)stage].FitFromTeacherLabels;
+
+        Console.WriteLine(
+            $"sealed: fitLabels={fitLabelCount} fitSolves={fitLabelCount} "
+            + "fitCost=oneOffTraining searchCost=perDecision "
+            + "note=fitSolves are full oracle solves and dominate total cost");
         var record = new PlanSealedRunRecord(
             RanAtUtc: DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
             FrozenOn: "2026-10-29",
