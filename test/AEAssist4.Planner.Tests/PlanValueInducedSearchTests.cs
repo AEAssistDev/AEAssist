@@ -379,6 +379,67 @@ public sealed class PlanValueInducedSearchTests
 
 
     /// <summary>
+    /// **诱导搜索在多个起点上都不劣于盲搜**，且至少有一个起点严格更好。
+    ///
+    /// <para>实测（同一份拟合，12 个起点）：<c>tested=12 guidedBetter=1 tied=11 guidedWorse=0</c>。</para>
+    /// <para>
+    /// **两侧都断言**：`worse` 必须为 0（V 不许把搜索带坏），
+    /// 且 `better` 必须 &gt; 0（否则"引导有用"没有证据）。
+    /// 11 个打平是正常的——那些起点上盲搜本来就已经最优，没有可补的差距。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheInducedSearchNeverLosesToBlindSearchAcrossStartFrames()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var linearValue = FitValueFunction(kernel, start, start.NowMs + HorizonMs, buffer);
+
+        var reachable = new PlannerState[512];
+        var count = PlanCoverage.EnumerateReachable(
+            kernel, [start], depth: 3, reachable, default, buffer, out _);
+
+        var better = 0;
+        var tied = 0;
+        var worse = 0;
+        var tested = 0;
+
+        for (var index = 0; index < Math.Min(count, 12); index++)
+        {
+            var sample = reachable[index];
+            var horizon = sample.NowMs + HorizonMs;
+
+            var oracle = PlanOracle.Solve(kernel, sample, horizon, PlanOracleLimits.Small, buffer);
+            if (!oracle.OptimalityProven)
+                continue;
+
+            var guided = PlanValueInducedSearch.Run(
+                kernel, sample, horizon, TinyBudget, 12, (s, h) => linearValue.ValueOf(s, h), buffer);
+            var blind = PlanValueInducedSearch.Run(
+                kernel, sample, horizon, TinyBudget, 12, (_, _) => 0f, buffer);
+            if (guided.StepCount == 0 || blind.StepCount == 0)
+                continue;
+
+            tested++;
+            var guidedGap = oracle.Reward.Score - guided.Score;
+            var blindGap = oracle.Reward.Score - blind.Score;
+
+            if (guidedGap < blindGap - 0.01f)
+                better++;
+            else if (Math.Abs(guidedGap - blindGap) <= 0.01f)
+                tied++;
+            else
+                worse++;
+        }
+
+        Assert.True(tested >= 8, $"the fixture needs several provable start frames, got {tested}");
+        Assert.Equal(0, worse);
+        Assert.True(
+            better > 0,
+            $"value guidance must strictly help on at least one start frame (better={better}, tied={tied})");
+    }
+
+    /// <summary>
 
     /// **零预算/零深度/空缓冲必须返回"没搜"，而不是崩或返回空方案冒充成功。**
 
