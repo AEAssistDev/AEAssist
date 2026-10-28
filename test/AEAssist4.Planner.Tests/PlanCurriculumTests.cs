@@ -219,4 +219,53 @@ public sealed class PlanCurriculumTests
                 Assert.InRange(residual, -0.01f, 0.01f);
             }
         }
+    }
+    /// <summary>
+    /// **`meanResidual = 0` 不是空洞读数**——反例护栏。
+    ///
+    /// <para>
+    /// 六格课程在 CLI 上都报 `meanResidual=0`。一个"永远返回 0"的实现会得到同样的输出，
+    /// 而它完全不验证任何东西。这条用三格证明残差**会动**：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>未扰动 ⇒ `0`；</description></item>
+    /// <item><description>标签数值 `+100` ⇒ 残差 `+100`（跟着走）；</description></item>
+    /// <item><description>轨迹截断 ⇒ `NaN`（拒绝重放，而不是默默返回 0）。</description></item>
+    /// </list>
+    /// <para>
+    /// 第三格尤其重要：截断轨迹仍然"能重放一段"，若实现只重放不比对末端，
+    /// 它会返回一个非零但有限的数，看上去像"轨迹有点误差"而不是"轨迹被改了"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheReplayResidualMovesWhenTheLabelOrTrajectoryChanges()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var step = PlanCurriculum.Step(PlanCurriculumStage.FullCycle);
+        var limits = PlanCurriculum.LimitsFor(step, PlanOracleLimits.Small);
+        var absoluteHorizon = start.NowMs + step.HorizonMs;
+
+        var label = PlanTeacher.Label(kernel, start, absoluteHorizon, limits, buffer);
+        Assert.True(label.CanBeReplayed);
+
+        // ① 未扰动：残差为零。
+        var baseline = PlanTeacher.ReplayResidual(kernel, start, label.Trajectory, label, absoluteHorizon);
+        Assert.InRange(baseline, -0.01f, 0.01f);
+
+        // ② 标签抬高 100：残差必须跟着走 100。
+        var tampered = label with { ReturnToGo = label.ReturnToGo + 100f };
+        var raised = PlanTeacher.ReplayResidual(kernel, start, label.Trajectory, tampered, absoluteHorizon);
+        Assert.InRange(raised, 99.99f, 100.01f);
+
+        // ③ 轨迹截断：必须拒绝（NaN），不是"有点误差"。
+        Assert.True(label.Trajectory.Length > 1);
+        var truncated = label.Trajectory.AsSpan(0, label.Trajectory.Length - 1).ToArray();
+        var rejected = PlanTeacher.ReplayResidual(kernel, start, truncated, label, absoluteHorizon);
+        Assert.True(
+            float.IsNaN(rejected),
+            $"a truncated trajectory must be rejected, got residual {rejected}");
     }}
