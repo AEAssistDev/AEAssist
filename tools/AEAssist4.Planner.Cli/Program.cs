@@ -902,6 +902,32 @@ internal static class Program
         if (splitProblem is not null)
             return Fail($"explore: the dataset split is invalid: {splitProblem}");
 
+        // ③'' **反例回灌读数**（P4 第 4 条）：模型错得最狠的那些样本值多少代价。
+        //
+        // 计划 §10.4 要求"有针对性的反例"。这里把"反例"量化成后悔值，
+        // 并按降序取出最强的几条——采集顺序就是回灌顺序。
+        var counterExamples = new PlanCounterExample[PlanCapacity.CandidateActions];
+        var mined = PlanCounterExampleMiner.Mine(
+            dataset.Labels.Span, minRegret: 1f, counterExamples, out var minedTruncated);
+        PlanCounterExampleMiner.SortByRegretDescending(counterExamples.AsSpan(0, mined));
+
+        var worstRegret = mined > 0 ? counterExamples[0].Regret : float.NaN;
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"counterExamples: count={mined} truncated={minedTruncated} worstRegret={worstRegret:F2} " +
+            $"worstPair={(mined > 0 ? $"{counterExamples[0].ChosenActionId}->{counterExamples[0].BestActionId}" : "none")}"));
+
+        // 反例必须真的存在且代价显著——否则"回灌"无事可做，而它不该被算成通过。
+        if (mined <= 0)
+            return Fail("explore: no counter-example was mined, so the feedback loop would have nothing to feed back");
+
+        if (!(worstRegret >= 50f))
+        {
+            var regretText = worstRegret.ToString("F2", CultureInfo.InvariantCulture);
+            return Fail(
+                $"explore: the strongest counter-example is only worth {regretText}, "
+                + "which is too cheap to be a targeted counter-example");
+        }
+
         if (!tamperedRejected)
             return Fail("explore: a tampered artifact header was accepted, so the version gate is not load-bearing");
 
