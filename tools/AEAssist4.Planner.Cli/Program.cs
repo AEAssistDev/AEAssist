@@ -486,10 +486,11 @@ internal static class Program
             .Max();
 
         Console.WriteLine(
-            $"sealed: stages={frozenStages.Length} measured={measured} "
+            $"sealed: stages={frozenStages.Length}/{PlanCurriculum.Steps.Length} measured={measured} "
             + $"meanGap={(float.IsNaN(meanOfMeans) ? "NaN" : meanOfMeans.ToString("F1", CultureInfo.InvariantCulture))} "
             + $"worstGap={(float.IsNaN(worstOfWorst) ? "NaN" : worstOfWorst.ToString("F1", CultureInfo.InvariantCulture))} "
-            + $"verdict={verdict} frozenBound=200");
+            + $"verdict={verdict} frozenBound=200 "
+            + $"coverage=shortHorizonOnly stagesWithoutGap={PlanCurriculum.Steps.Length - frozenStages.Length}");
 
         // **写凭据。** 即使 verdict=fail 也写——"跑过一次"这件事与"通过没通过"是两件。
         var record = new PlanSealedRunRecord(
