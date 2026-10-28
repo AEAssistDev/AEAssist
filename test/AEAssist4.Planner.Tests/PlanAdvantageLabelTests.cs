@@ -267,4 +267,70 @@ public sealed class PlanAdvantageLabelTests
         // 相同威力 ⇒ 若表示只编码威力，它们会同形；标签必须不同。
         Assert.NotEqual(buffer[venomous], buffer[rainOfDeath]);
     }
+
+    /// <summary>
+    /// **终止状态没有任何候选动作**（P4 第 2 条点名的"终止状态"测试）。
+    ///
+    /// <para>
+    /// 实测暴露的真实缺陷：`IsTerminal` 判对了（已死 / 战斗已结束 / 越过视界），
+    /// 但**候选枚举从不问它**。于是一个 `IsCombatEnded = true` 的状态仍报
+    /// **33 个候选、且 33 个都过 `IsLegal`**。
+    /// </para>
+    /// <para>
+    /// 它为什么有害：任何"在终止状态上比较还剩哪些选择"的调用方——优势标签、候选模型、
+    /// 逐点估值——都会拿到 33 个假选择，并在它们之间**比出一个假优势**。
+    /// 这不会让任何既有断言变红，因为那些调用方本身也正在被新建。
+    /// </para>
+    /// <para>
+    /// 判据两侧：终止状态必须 0；同一个起点在非终止时必须**仍然**有候选
+    /// （否则"返回 0"可能只是引擎坏了）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ATerminalStateHasNoCandidatesAtAll()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // ① 非终止：有候选（对照组）。
+        Assert.False(kernel.IsTerminal(start, 1_200));
+        Assert.True(kernel.CandidateActions(start, buffer, out _) > 0);
+
+        // ② 战斗已结束：0 候选。
+        var combatEnded = start.Clone();
+        combatEnded.IsCombatEnded = true;
+        Assert.True(kernel.IsTerminal(combatEnded, 1_200));
+        Assert.Equal(0, kernel.CandidateActions(combatEnded, buffer, out var endedTruncated));
+        Assert.False(endedTruncated, "an empty domain is not a truncated one");
+
+        // ③ 已死：0 候选。
+        var dead = start.Clone();
+        dead.IsDead = true;
+        Assert.True(kernel.IsTerminal(dead, 1_200));
+        Assert.Equal(0, kernel.CandidateActions(dead, buffer, out _));
+    }
+
+    /// <summary>
+    /// **终止状态的 V 读数是 0，而不是 `NaN`**——"确实没有未来"与"算不出"必须可分。
+    ///
+    /// <para>
+    /// 战斗已结束时 oracle 报 `Feasible, steps=0, proven=True, score=0`，
+    /// 所以 `BardExactValue` 在那里给出 `0.00` 是正确读数。若它返回 `NaN`，
+    /// 所有终止样本都会被当成"没算出来"，而训练里"终点的价值是 0"是一条基本事实。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ATerminalStateHasZeroValueNotUnknownValue()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var combatEnded = start.Clone();
+        combatEnded.IsCombatEnded = true;
+        var value = BardExactValue.ReturnToGo(
+            kernel, combatEnded, combatEnded.NowMs + 1_200, PlanOracleLimits.Small, buffer);
+
+        Assert.False(float.IsNaN(value), "a combat-ended state has a knowable value: nothing is left to gain");
+        Assert.Equal(0f, value, 4);
+    }
 }

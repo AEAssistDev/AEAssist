@@ -366,6 +366,25 @@ public sealed class BardPlanningKernel : IPlanningKernel
     public int CandidateActions(in PlannerState state, Span<PlanAction> destination, out bool truncated)
     {
 
+        // **终止状态没有任何合法延续。**
+        //
+        // P4 第 2 条（"终止状态"测试）实测暴露：`IsTerminal` 判对了
+        // （已死 / 战斗已结束 / 越过视界 / 越过战斗终点），但**候选枚举从不问它**。
+        // 后果是一组很难发现的读数：
+        //   - `IsCombatEnded = true` 的状态仍报 **33 个候选、且 33 个都过 `IsLegal`**；
+        //   - `NowMs == horizon` 的状态同样报 33 个，而 oracle 在那个状态上返回
+        //     `Infeasible(WindowTooShort, "the combat end has already passed")`——
+        //     于是"域里明明有 33 个合法动作"与"这个状态不可行"同时为真。
+        //
+        // 这不是无害的：任何"在终止状态上看还有哪些选择"的调用方（优势标签、候选模型、
+        // 逐点估值）都会拿到 33 个假选择，并在它们之间比较出一个假优势。
+        // `IsTerminal` 是**唯一**的判据来源，所以这里直接委托它，不另写一套条件。
+        if (IsTerminal(state, _horizonMs))
+        {
+            truncated = false;
+            return 0;
+        }
+
         // **义务已经错过 ⇒ 这一刻起没有任何合法延续，返回 0 让搜索把它记成死路。**
         //
         // P3 第四次评审 N1（blocker）：真实内核**缺**这条判据，而 `ToyKernel`
