@@ -168,6 +168,20 @@ public static class PlanRollingTeacher
             // `start.NowMs + segmentHorizonMs * segmentCount`。
             // 若末端还没走到那里，内核会返回 `NaN` ⇒ 那份标签如实变成 `Unusable`，
             // 而不是拿一个恒等式冒充估值。
+            // **`ReturnToGo` 在真实域上仍然逐位等于 `cumulative`——这是如实登记的未达成。**
+            //
+            // P3 第三次评审 B2：我上一轮把公式换成"起点 + 总长"估值，只修了**形状**。
+            // 真实域实测：
+            //   `HorizonScore(end, end)` = 0   （按定义 `NowMs >= NowMs`，恒 0）
+            //   `TerminalValue(end, end)` = NaN（战斗终点 60 000，末端才 2 000）
+            // 于是 `rtt - cumulative` **恒为 0**（实测 n=1/2/3/5 → 660/1300/1480/2060）。
+            //
+            // **这不是估值，是轨迹的累计奖励。** 能读出 `TerminalValue` 的唯一办法是
+            // 把 `CombatEndMs` 钉在末端——而那是"我把终点定在脚下"，不是"确实没有未来"。
+            // 精确的 V 要解整个 MDP，`BardRewardModel` 的既定立场就是不提供。
+            //
+            // 所以这里**不假装**它是价值估计：公式保持 `cumulative + 可读的两项`（今天两项为 0），
+            // 并在 `PlanTeacherLabel` 上暴露 `IsValueEstimate` 让下游能分辨。
             ReturnToGo: cumulative
                 + kernel.HorizonScore(state, start.NowMs + segmentHorizonMs * segmentCount)
                 + kernel.EstimateTerminalValue(state, start.NowMs + segmentHorizonMs * segmentCount),
@@ -175,6 +189,13 @@ public static class PlanRollingTeacher
             ExpandedNodes: expanded,
             StepCount: written)
         {
+            // **`IsValueEstimate` 如实置 false。**
+            //
+            // 本标签的 `ReturnToGo` 逐位等于 `cumulative`（见上），所以它不是价值估计。
+            // 置 false 让下游能分辨——一个 `IsUsable` 为真、数值有限、却没有一格读数
+            // 提示"它不是 ReturnToGo"的标签，比一个明确报错的标签更危险。
+            IsValueEstimate = false,
+
             // 滚动教师同样把**自己那条**轨迹带走（评审 P3-1 的同一个缺陷）。
             Trajectory = trajectory[..written].ToArray()
         };

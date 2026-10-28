@@ -63,6 +63,10 @@ public static class PlanTeacher
             ExpandedNodes: result.Statistics.ExpandedNodes,
             StepCount: steps.Length)
         {
+            // `Label` 走的是 `PlanOracle.Solve`，它的 `Score` = 累计收益 + 视界剩余 + 末端补偿，
+            // 而 oracle 只在**末端可读**时才收这个末端——所以这个数确实带估值分量。
+            IsValueEstimate = true,
+
             // **把轨迹一起带走**：null-test 要重放的就是这一条，
             // 而不是"再调一次 Solve 拿到的那一条"。
             Trajectory = steps
@@ -163,7 +167,16 @@ public static class PlanTeacher
                 // "下一个事件在哪一刻"，轨迹里记的是"我要到哪一刻"。两者不等时说明
                 // 这条轨迹的推进步与内核的事件表已经**不一致**（世界变了），
                 // 那正是 null-test 该报的——不是静默地跳到记的那个时刻。
-                if (!kernel.AdvanceToNextEvent(state, horizonMs, out var advanced, out var atMs))
+                // **推进步的视界是"这一步要去的那一时刻"，不是整条轨迹的总视界。**
+                //
+                // P3 第三次评审 B1：原来传 `horizonMs`（= 调用方给的总视界），
+                // 而多段轨迹里前面那几步的推进目标是更早的时刻。内核在总视界下解出的
+                // "下一个事件"因此可能**越过**那一步的目标 ⇒ `atMs.DueAtMs != step.AdvancedToMs`
+                // ⇒ 返回 `NaN`。实测：`n=1` 残差 0，`n=2/3` 全部 `NaN`。
+                //
+                // 传 `step.AdvancedToMs` 表达的是正确的问题："**走到这一刻**，内核说会先发生什么"。
+                // 若落点不等于记下来的那一刻，说明世界变了——那时仍应拒绝。
+                if (!kernel.AdvanceToNextEvent(state, step.AdvancedToMs, out var advanced, out var atMs))
                     return float.NaN;
                 if (atMs.DueAtMs != step.AdvancedToMs)
                     return float.NaN;

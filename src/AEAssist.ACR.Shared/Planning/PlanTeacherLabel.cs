@@ -47,6 +47,25 @@ public readonly record struct PlanTeacherLabel(
     /// </summary>
     public PlanStep[] Trajectory { get; init; } = [];
 
+    /// <summary>
+    /// 这份标签的 <see cref="ReturnToGo"/> **是不是真的价值估计**（而不只是轨迹的累计奖励）。
+    ///
+    /// <para>
+    /// P3 第三次评审 B2：真实诗人域上 `ReturnToGo` 逐位等于累计奖励——
+    /// `HorizonScore(末端, 末端)` 按定义恒 0，`TerminalValue` 因战斗终点远在末端之后而返回 `NaN`。
+    /// 于是那个数**不是** "从该状态出发的期望收益"，只是"这条轨迹已经赚到的"。
+    /// </para>
+    /// <para>
+    /// 这个字段存在的理由是**让下游能分辨**。一个 `IsUsable` 为真、数值有限、
+    /// 却没有一格读数提示"它不是 ReturnToGo"的标签，比一个明确报错的标签更危险——
+    /// 后者会被发现，前者会被当成训练目标。
+    /// </para>
+    /// <para>
+    /// 默认 `false`：只有生成方能明确证明"末端估值可读"时才置真。
+    /// </para>
+    /// </summary>
+    public bool IsValueEstimate { get; init; }
+
     /// <summary>这份标签能不能当训练目标。</summary>
     public readonly bool IsUsable => !float.IsNaN(ReturnToGo) && Confidence != PlanTeacherConfidence.Unusable;
 

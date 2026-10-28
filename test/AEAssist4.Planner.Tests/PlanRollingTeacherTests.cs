@@ -300,15 +300,135 @@ public sealed class PlanRollingTeacherTests
         var buffer = new PlanAction[PlanCapacity.CandidateActions];
         var steps = new PlanStep[PlanCapacity.CandidateActions];
 
+        // **段长必须 ≥ 玩具内核的 GCD（2500）。**
+        //
+        // 上一版用 `segmentHorizonMs: 1_000`，而玩具 GCD 是 2500 ⇒ 每段 `Infeasible`
+        // ⇒ 标签不可用 ⇒ 下面那个 `if (!label.IsUsable) return;` **一个断言都不执行**。
+        // 这条测试因此是**空转的**：它守不住任何东西，而 P3 第三次评审正是这样发现的。
+        // 实测：seg=1000 → usable=False；seg=2500 → usable=True steps=2 rtt=450。
         var label = PlanRollingTeacher.LabelRolling(
-            kernel, start, segmentHorizonMs: 1_000, segmentCount: 2,
+            kernel, start, segmentHorizonMs: 2_500, segmentCount: 2,
             limits: PlanOracleLimits.Small, buffer, steps);
 
-        if (!label.IsUsable)
-            return; // 估值读不出就如实不可用，不是这条测试要验的。
-
-        // 若实现退化成 `cumulative`，这一项会是 0；正确的实现至少含那份 250 的估值。
+        // **不许空转。** 夹具不可用就直接红——不把"验不了"当成"验过了"。
         Assert.True(
-            label.ReturnToGo > 0f,
-            "the label must reflect the injected horizon valuation, not just the cumulative reward");
+            label.IsUsable,
+            "the fixture must produce a usable label, otherwise this test asserts nothing");
+
+        // 自己算这条轨迹的累计奖励（只加动作步的收益，推进步不产生收益）。
+        var cumulative = 0f;
+        var state = start;
+        foreach (var step in label.Trajectory)
+        {
+            if (step.IsAdvance)
+            {
+                state.AdvanceTo(step.AdvancedToMs);
+                continue;
+            }
+
+            Assert.True(kernel.Apply(state, step.Action, out var next, out var effectiveAtMs));
+            cumulative += kernel.RewardOfTransition(state, step.Action, next, state.NowMs, effectiveAtMs);
+            state = next;
+        }
+
+        // **判据是"两者不相等"**，不是"rtt > 0"。
+        //
+        // 上一版断言 `ReturnToGo > 0f`——而退化成 `cumulative` 的实现同样满足它
+        // （累计奖励本来就是正的）。那不是判据。
+        //
+        // 这个夹具注入了 `HorizonScore = 250`，所以正确的 `ReturnToGo` 必须
+        // **严格大于** 累计奖励。
+        Assert.True(
+            label.ReturnToGo > cumulative,
+            $"ReturnToGo ({label.ReturnToGo}) must exceed the cumulative reward ({cumulative}) " +
+            "because the fixture injects a non-zero horizon valuation");
+    }
+    /// <summary>
+    /// **滚动标签如实声明"这不是价值估计"**（P3 第三次评审 B2 的语义修复）。
+    ///
+    /// <para>
+    /// 真实诗人域上 `ReturnToGo` **逐位等于** `cumulative`：
+    /// `HorizonScore(末端, 末端)` 按定义恒 0，`TerminalValue` 因战斗终点远在末端之后而 `NaN`。
+    /// 实测 `n=1/2/3/5` → `rtt` 660/1300/1480/2060，与累计奖励**完全相同**。
+    /// </para>
+    /// <para>
+    /// 我上一轮换了公式只修了形状，没有修语义。本轮的做法是**如实标记**：
+    /// `IsValueEstimate = false`，让下游能分辨"这是轨迹奖励"还是"这是价值估计"。
+    /// 一个数值有限、`IsUsable` 为真、却没有一格读数提示的标签，比一个明确报错的更危险。
+    /// </para>
+    /// <para>
+    /// 判据两侧：滚动标 false（它确实是累计奖励），单段 `Label` 标 true
+    /// （它走 `Solve`，末端可读时那一位确实带估值分量）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ARollingLabelDoesNotClaimToBeAValueEstimate()
+    {
+        var bard = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var seed = bard.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref seed, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        var rolling = PlanRollingTeacher.LabelRolling(
+            bard, seed, segmentHorizonMs: 1_000, segmentCount: 2,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        Assert.True(rolling.IsUsable);
+        // 滚动标签的 rtt 就是累计奖励，不许声称是价值估计。
+        Assert.False(rolling.IsValueEstimate, "a rolling label's ReturnToGo is the cumulative reward, not a value estimate");
+
+        // 单段 `Label` 走 `Solve`，它的 Score 带估值分量。
+        var single = PlanTeacher.Label(
+            bard, seed, seed.NowMs + 1_000, PlanOracleLimits.Small, buffer);
+        Assert.True(single.IsUsable);
+        Assert.True(single.IsValueEstimate, "a single-shot Label goes through Solve and does carry a valuation term");
+    }
+    /// <summary>
+    /// **多段滚动标签也能通过自己的 null-test**（P3 第三次评审 blocker B1）。
+    ///
+    /// <para>
+    /// 修前实测：`n=1` 残差 `0`，但 **`n=2/3/5` 全部 `NaN`**——6/6 多段标签过不了 null-test。
+    /// 根因是 `ReplayResidual` 用**调用方给的总视界**去解推进步的下一个事件，
+    /// 而多段轨迹里前面那几步的目标时刻更早 ⇒ 落点对不上 ⇒ `NaN`。
+    /// </para>
+    /// <para>
+    /// 没人发现的原因也值得记：`TheStitchedTrajectoryIsExecutable` 只在**玩具域**验，
+    /// 而真实域那条 `TheRollingTeacherWorksOnTheRealBardDomain` **不做 null-test**。
+    /// 两条测试各自都对，合起来留下一个洞。
+    /// </para>
+    /// <para>
+    /// 判据：**真实域 + seg ≥ 2** 的残差必须可读且接近 0。只验 `n=1` 会被"单段恰好正确"骗过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void MultiSegmentRollingLabelsPassTheirOwnNullTest()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref seed, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        foreach (var segmentCount in new[] { 2, 3, 5 })
+        {
+            var label = PlanRollingTeacher.LabelRolling(
+                kernel, seed, segmentHorizonMs: 1_000, segmentCount: segmentCount,
+                limits: PlanOracleLimits.Small, buffer, steps);
+
+            Assert.True(label.IsUsable, $"n={segmentCount}: label must be usable");
+            Assert.True(label.CanBeReplayed, $"n={segmentCount}: label must carry its trajectory");
+
+            var residual = PlanTeacher.ReplayResidual(
+                kernel, seed, label.Trajectory, label, seed.NowMs + 1_000 * segmentCount);
+
+            Assert.False(
+                float.IsNaN(residual),
+                $"n={segmentCount}: a stitched trajectory must be replayable, got NaN");
+            Assert.InRange(residual, -0.01f, 0.01f);
+        }
     }}
