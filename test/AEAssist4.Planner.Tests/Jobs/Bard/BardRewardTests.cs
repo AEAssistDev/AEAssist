@@ -211,10 +211,44 @@ public sealed class BardRewardTests
         var kernel = new BardPlanningKernel(30_000);
         var state = kernel.CreateStart();
 
-        // 区间没走完 ⇒ 读不到。
-        var score = kernel.HorizonScore(state, 30_000);
-        Assert.True(float.IsNaN(score), "an unfinished horizon must read as unknown, not as zero");
-        Assert.NotEqual(0f, score);
+        // **区间没走完 ⇒ 读到的是"已经挂上的被动收益"，不是一个占位的常量。**
+        //
+        // 这条测试原来断言 `IsNaN`。P3 第六次评审指出那个立场与契约矛盾：
+        // 契约说 `HorizonScore` 是"搜索区间**剩余部分**的收益（区间没走完时非零）"。
+        // 而一律 `NaN` 的直接后果是 **战斗在视界之前结束时教师交不出任何方案**
+        // （实测 `combatEnd=5000, h=12000` → `BudgetExhausted`，`unscored=330485`）。
+        //
+        // 现在的实现只补**被动那部分**：`PassiveValueOver`（已挂 DoT 在剩余区间跳多少），
+        // 它不取决于还没做的决策。而"未来动作能赚多少"仍然不填——那个立场没变。
+        //
+        // 所以判据从"必须是 NaN"改成"必须**等于被动收益**"：
+        // 一个挂上 DoT 的状态在剩余区间里必须读出正值，而裸状态的剩余被动收益确实是 0。
+        var bareScore = kernel.HorizonScore(state, 30_000);
+        Assert.Equal(0f, bareScore, 3);
+
+        // 挂一条 DoT 之后，剩余区间的被动收益必须为正——这才证明它不是一个常量。
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 裸起点没有敌人，域里就没有带目标的动作 —— 得先放一个。
+        var dotState = state.Clone();
+        BardPlanningKernel.AddTarget(ref dotState, PlanTargetId.For(7UL, 1));
+        var count = kernel.CandidateActions(dotState, buffer, out _);
+        var dotApplied = false;
+        for (var index = 0; index < count; index++)
+        {
+            if (buffer[index].Target.Enemy.IsNone)
+                continue;
+
+            kernel.Apply(dotState, buffer[index], out var afterDot, out _);
+            dotState = afterDot;
+            dotApplied = true;
+            break;
+        }
+
+        Assert.True(dotApplied, "the fixture needs a hostile action to seed a passive effect");
+        var passive = kernel.HorizonScore(dotState, 30_000);
+        Assert.False(float.IsNaN(passive), "the unfinished horizon must not read as unknown");
+        Assert.True(passive > 0f, $"a seeded passive effect must value the remaining interval, got {passive}");
 
         // 区间走完 ⇒ 剩余是空区间，收益恰好是 0。这是读数，不是占位。
         var atHorizon = state.Clone();

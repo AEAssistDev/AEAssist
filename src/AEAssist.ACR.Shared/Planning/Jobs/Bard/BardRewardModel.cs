@@ -154,7 +154,25 @@ public static class BardRewardModel
     /// </para>
     /// </summary>
     public static float HorizonScore(in PlannerState state, long horizonMs) =>
-        state.NowMs >= horizonMs ? 0f : float.NaN;
+        // **剩余区间里"已经挂上的"那部分收益是可算的；只有"还没做决策才产生"的那部分不可算。**
+        //
+        // P3 第六次评审指出：原来这里一律 `NaN`（除区间走完），而契约写的是
+        // "搜索区间**剩余部分**的收益（区间没走完时非零）"。两者直接矛盾。
+        //
+        // 后果比"少一项"严重：`PlanOracle` 只在末端可评分时收答案，
+        // 而可评分 ⟺ `NowMs == horizon`（见 `TerminalValue` 的分支）
+        // ⇒ **战斗在视界之前结束时，教师交不出任何方案**。
+        // 实测 `combatEnd=5000, h=12000` → `BudgetExhaustedWithoutFeasible`，`unscored=330485`。
+        // 真机上"剩余战斗时间 < 规划视界"是常态。
+        //
+        // 修法**只补被动那部分**：`PassiveValueOver` 算的是"已经挂上的 DoT 在剩余区间跳多少"，
+        // 它不取决于还没做的决策，所以是可诚实的读数。
+        // 而"未来动作能赚多少"仍然不填——那正是原来那段注释说的、也确实不能填的东西。
+        //
+        // 区间走完时 `from == to`，`PassiveValueOver` 自然返回 0，不必特判。
+        state.NowMs >= horizonMs
+            ? 0f
+            : PassiveValueOver(state, state.NowMs, horizonMs);
 
     /// <summary>
     /// 视界截断补偿 <c>V(状态, 剩余环境与契约)</c>（<see cref="IPlanningKernel.EstimateTerminalValue"/>）。

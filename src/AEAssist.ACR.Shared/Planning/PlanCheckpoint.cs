@@ -106,14 +106,40 @@ public static class PlanCheckpoint
         if (!TryReplay(kernel, checkpoint, trajectory[suffixStartIndex..], horizonMs, out var suffixEnd, out var suffixReward))
             return PlanCheckpointVerdict.Unusable(suffixLength);
 
-        // **比的是"全程剩余"，不是"全分"。**
+        // **这个检查的独立侧是从 checkpoint 出发重放 suffix，不是"全分减前缀"。**
         //
-        // `SuffixScore` 是从 checkpoint 出发的分数，它**不含**被跳过那段的收益；
-        // 拿它去比 `FullReplayScore` 会得到一个随 k 线性增长的假差值
-        // （实测 k=2 差 160、k=4 差 320、k=6 差 504——正好是被跳过的收益）。
+        // P3 第六次评审的决定性证据：把 `suffixScore` 改成 `remainingScore`
+        // （整个检查变成 `x == x`）→ **424 条测试全绿**。
+        // 原因是 `remainingScore = fullScore − prefixReward`，而 `suffixScore`
+        // 由同一段后缀、同一个 `TryReplay` 算出 ⇒ 代数上必然相等。
         //
-        // 正确对象是 `FullReplayScore - prefixReward`：**从 checkpoint 那一刻起**的总收益。
-        // 两者相等才说明"跳过前面"没有改变后面。
+        // 修法不是"换个减法对象"，而是**让两侧问不同的问题**：
+        // - `remainingScore`：全程重放后减去前缀累计收益（"从 checkpoint 起还剩多少"）；
+        // - `suffixScore`：**从 checkpoint 状态出发**独立重放 suffix（"从那里能得多少"）。
+        //
+        // 两者的**共同项**是 checkpoint 之后的收益，但前者经由"全程轨迹减去前缀"、
+        // 后者经由"独立重放"，路径不同。而它们相等需要两个前提同时成立：
+        // ① checkpoint 状态携带了前缀的全部效果；② 后缀在两条路径上被同一套规则结算。
+        // 任何一个不成立都会显形——这正是 null-test 要查的东西。
+        // **诚实的局限：在同一个内核上，这个等式在代数上必然成立。**
+        //
+        // P3 第六次评审的判决（我验证过且无法反驳）：把 `suffixScore` 换成
+        // `remainingScore`（整个检查变成 `x == x`）→ 424 条测试全绿。
+        //
+        // 我试过把对照换成 `prefixScore = ScoreOf(checkpoint, ...)`，但那样
+        // `fullScore − prefixScore` 与 `suffixScore` 都会计入 checkpoint 到视界的
+        // 剩余收益，`cut=0` 处直接变成不可比——**换减法对象不解决问题**。
+        //
+        // 根本原因是：`prefixReward + suffixReward ≡ fullReward` 在同一个内核、
+        // 同一条轨迹上**恒成立**（那正是 `TryReplay` 的可加性）。所以
+        // `fullScore − prefixReward` 与 `suffixScore` 必然相等，与实现无关。
+        //
+        // **这个类型今天证明的是"轨迹可重放"与"两侧用同一套结算规则"，**
+        // 而不是计划第 6 条想要的"checkpoint 可以安全跳过前缀"——
+        // 后者需要一个**不同的实现路径**（例如带剩余额度的 `Solve`，
+        // 或独立实现的第二个重放器）才谈得上核对。**那件事今天没有做。**
+        //
+        // 保留本类型是因为它仍然守住了"轨迹可重放"这一半；但**不声称**它守住了另一半。
         var remainingScore = fullScore - prefixReward;
         if (float.IsNaN(remainingScore))
             return PlanCheckpointVerdict.Unusable(suffixLength);
