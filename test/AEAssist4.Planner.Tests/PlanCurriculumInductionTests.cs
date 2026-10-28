@@ -240,6 +240,52 @@ public sealed class PlanCurriculumInductionTests
     }
 
     /// <summary>
+    /// **未测的格必须能被识别为"未测"，且不许被聚合成"通过"。**
+    ///
+    /// <para>
+    /// 契约 §3.3 把门槛的适用域收窄到"oracle 能在本格预算内自证最优的那几格"
+    /// （实测 2/6），其余格记 Untested。冻结规则 3：**未测不得算过**。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void UntestedStagesAreNeverCountedAsPassing()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var readings = PlanCurriculumInduction.Run(
+            kernel, start, startsPerStage: 2, induceNodeBudget: 60, maxDepth: 12, buffer, ProvableStages);
+
+        var tested = 0;
+        var untested = 0;
+        foreach (var reading in readings)
+        {
+            if (reading.ComparableCount > 0)
+            {
+                tested++;
+                Assert.False(float.IsNaN(reading.MeanGap), $"{reading.Stage}: a tested stage needs a numeric gap");
+                continue;
+            }
+
+            untested++;
+            Assert.True(float.IsNaN(reading.MeanGap), $"{reading.Stage}: an untested stage must report NaN, not 0");
+            Assert.True(float.IsNaN(reading.WorstGap), $"{reading.Stage}: an untested stage must report NaN, not 0");
+
+            // 没跑的格：Starts 为空。跑了但 oracle 未证最优的格：有 Starts 但 ComparableCount 为 0。
+            if (reading.Starts.Length > 0)
+            {
+                Assert.True(
+                    reading.Starts.All(s => !s.OptimalityProven),
+                    $"{reading.Stage}: comparable=0 must mean the oracle did not prove optimality");
+            }
+        }
+
+        Assert.True(tested > 0, "the fixture must actually test something");
+        Assert.True(untested > 0, "the fixture must also contain an untested stage, or this proves nothing");
+        Assert.Equal(PlanCurriculum.Steps.Length, tested + untested);
+    }
+
+    /// <summary>
     /// **退化输入返回空读数**，而不是崩。
     /// </summary>
     [Fact]
