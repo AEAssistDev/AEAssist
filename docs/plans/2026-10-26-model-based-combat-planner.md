@@ -474,7 +474,15 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
 
 ### P5：在线预算化规划与实机闭环
 
-- [ ] 可行 incumbent、deadline、事件触发重规划与缓存版本。
+- [x] 可行 incumbent、deadline、事件触发重规划与缓存版本。
+      deadline：`PlanDeadline` + `IPlanClock`（可注入，`FakeClock` 让"到点必须停"可断言）。
+      实测**节点预算换不成时间**：50/200/800/3200 节点 ⇒ 6.2/22.3/85.4/307ms，非线性。
+      incumbent：`PlanDeadlineSearch` 每次到视界立刻记下，到点交出并标 `IsIncumbent=true`；
+      `StopReason` 四档，**只有 `Exhausted` 算完整结论**（变异"Deadline 也算完整"⇒ 测试红）。
+      重规划触发：`PlanReplanTrigger` 按四元组逐分量报出**具体哪一个**变了；
+      `StalePlan` 一档优先于版本比对（版本没变但首个动作已不合法）。
+      缓存：`PlanReplanCache`，判定在**算之前**发生。实测 200 帧版本不变 ⇒ `replans=1 keeps=199`
+      （`replan` 命令可复现；`replans>1` 或 `keeps==0` 都判失败）。
 - [ ] 学习模型仅辅助排序/估值；proposal 在 V 验证后按需加入。
 - [ ] 真实单帧与端到端性能基准，覆盖多目标和机制密集场景。
 - [ ] 确认晚到、提交失败、状态滞后、控制变化和模型拒载演练。

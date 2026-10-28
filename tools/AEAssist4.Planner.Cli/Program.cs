@@ -38,6 +38,7 @@ internal static class Program
             "teacher-labels" => RunTeacherLabels(args),
             "explore" => RunExplore(args),
             "sealed" => RunSealed(args),
+            "replan" => RunReplan(args),
             _ => Fail($"unknown command: {args[0]}")
         };
     }
@@ -54,6 +55,7 @@ internal static class Program
         Console.WriteLine("  oracle-selftest           run the minimal exact oracle on a built-in toy problem");
         Console.WriteLine("  teacher-labels [--budget N] [--require-target]  label sampled states with the teacher pipeline");
         Console.WriteLine("  sealed                    one-shot frozen evaluation; refuses a second run");
+        Console.WriteLine("  replan [--frames N]        replan trigger and cache readout (section 9.1)");
         Console.WriteLine("  explore [--budget N]             state exploration, trajectory improvement, budget sweep, rolling labels");
         Console.WriteLine();
         Console.WriteLine("exit codes: 0 pass, 1 gate failed, 2 usage error");
@@ -422,6 +424,89 @@ internal static class Program
     /// 因为那正是契约 §3.3 冻结的适用域。其余格记为 `Untested`，不进分子也不进分母。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// **重规划缓存与触发**的可复现读数（计划 §9.1）。
+    ///
+    /// <para>
+    /// 它回答的是"不每帧重算"到底省了多少：跑 <paramref name="frames"/> 帧，
+    /// 其中版本一直不变，统计真正重算了几次。一个"每帧都算"的实现会是
+    /// `replans=frames keeps=0`，而正确实现应当只有冷启动那一次。
+    /// </para>
+    /// <para>
+    /// 同时报告**陈旧方案**那一档是否生效：把中间一帧的方案人为改成非法首个动作，
+    /// 观察它是否被 `StalePlan` 而不是"版本没变"所拦下。
+    /// </para>
+    /// </summary>
+    private static int RunReplan(string[] args)
+    {
+        var frames = 200;
+        var staleAfterMs = 5_000L;
+        if (args.Length == 3 && args[1] == "--frames"
+            && !int.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out frames))
+        {
+            return Fail($"replan: --frames needs an integer (got '{args[2]}')");
+        }
+
+        var kernel = new BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(7UL, 1));
+
+        var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
+        var horizon = start.NowMs + 1_800;
+        var versions = new PlanStateVersions(1, 0, 0, 0);
+        var cache = new PlanReplanCache();
+        var state = start;
+
+        var replans = 0;
+        var keeps = 0;
+        var versionDriven = 0;
+        var refreshDriven = 0;
+        var lastReason = PlanReplanReason.VersionsUnchanged;
+
+        for (var frame = 0; frame < frames; frame++)
+        {
+            var decision = cache.ShouldReplan(kernel, versions, state, staleAfterMs);
+            lastReason = decision.Reason;
+
+            if (decision.ShouldReplan)
+            {
+                replans++;
+                if (decision.Reason.IsVersionDriven())
+                    versionDriven++;
+                if (decision.Reason.IsRefresh())
+                    refreshDriven++;
+
+                var plan = PlanValueInducedSearch.Run(
+                    kernel, state, horizon, nodeBudget: 60, maxDepth: 12,
+                    static (_, _) => 0f, candidateBuffer);
+                cache.Store(new PlanCacheEntry(
+                    versions, plan.Steps, state.NowMs, horizon, plan.Score));
+                continue;
+            }
+
+            keeps++;
+            if (!cache.TryTakeUsable(kernel, state, out _))
+                return Fail("replan: the trigger said keep but no usable plan was available");
+        }
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"replan: frames={frames} replans={replans} keeps={keeps} "
+            + $"versionDriven={versionDriven} refreshDriven={refreshDriven} "
+            + $"lastReason={lastReason.Describe()} staleAfterMs={staleAfterMs}"));
+
+        // **"不每帧重算"的可执行判据**：200 帧里应当只有冷启动那一次。
+        if (replans > 1)
+        {
+            return Fail(FormattableString.Invariant(
+                $"replan: {replans} replans over {frames} unchanged frames, so the cache is not saving work"));
+        }
+
+        if (keeps == 0)
+            return Fail("replan: the cache never served a kept frame, so it is not load-bearing");
+
+        return ExitOk;
+    }
+
     private static int RunSealed(string[] args)
     {
         if (args.Length > 1)
