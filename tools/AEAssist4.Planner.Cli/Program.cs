@@ -37,6 +37,7 @@ internal static class Program
             "oracle-selftest" => RunOracleSelfTest(args),
             "teacher-labels" => RunTeacherLabels(args),
             "explore" => RunExplore(args),
+            "sealed" => RunSealed(args),
             _ => Fail($"unknown command: {args[0]}")
         };
     }
@@ -52,6 +53,7 @@ internal static class Program
         Console.WriteLine("  --version                 print the kernel artifact schema");
         Console.WriteLine("  oracle-selftest           run the minimal exact oracle on a built-in toy problem");
         Console.WriteLine("  teacher-labels [--budget N] [--require-target]  label sampled states with the teacher pipeline");
+        Console.WriteLine("  sealed                    one-shot frozen evaluation; refuses a second run");
         Console.WriteLine("  explore [--budget N]             state exploration, trajectory improvement, budget sweep, rolling labels");
         Console.WriteLine();
         Console.WriteLine("exit codes: 0 pass, 1 gate failed, 2 usage error");
@@ -405,6 +407,130 @@ internal static class Program
     private static string Sha256(string value) =>
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(value)));
+
+    /// <summary>
+    /// **sealed test**：一次性、冻结后的评估。
+    ///
+    /// <para>
+    /// 契约要求 sealed "冻结，只在门槛冻结后跑；不得参与任何候选接受与重复调参"。
+    /// 这条规则的**机制**是"只跑一次"，所以本命令第一件事不是评估，而是
+    /// 问 <see cref="PlanSealedGate"/>：这次还能不能跑。凭据落在
+    /// `artifacts/planner/sealed-run.json`，写前拒载、写后不可静默覆盖。
+    /// </para>
+    /// <para>
+    /// 案例集与 `explore` 的课程评测**同一套**（只跑 oracle 能自证最优的格），
+    /// 因为那正是契约 §3.3 冻结的适用域。其余格记为 `Untested`，不进分子也不进分母。
+    /// </para>
+    /// </summary>
+    private static int RunSealed(string[] args)
+    {
+        if (args.Length > 1)
+            return Fail($"sealed takes no arguments (got '{args[1]}')");
+
+        var recordPath = Path.Combine("artifacts", "planner", "sealed-run.json");
+        var prior = ReadSealedRecord(recordPath);
+        var decision = PlanSealedGate.Evaluate(prior);
+
+        // **先问能不能跑，再动手。** 顺序反了就等于"跑完再拒绝"，那时结果已经看见了。
+        if (decision != PlanSealedGate.Decision.Allowed)
+        {
+            var refusal = PlanSealedGate.DescribeRefusal(prior) ?? "sealed refused";
+            return Fail($"sealed: {refusal}");
+        }
+
+        var kernel = new BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref seed, PlanTargetId.For(7UL, 1));
+
+        var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
+        PlanCurriculumStage[] frozenStages =
+        [
+            PlanCurriculumStage.MinimalVerifiable,
+            PlanCurriculumStage.BasicMechanics
+        ];
+
+        var readings = PlanCurriculumInduction.Run(
+            kernel, seed, startsPerStage: 8, induceNodeBudget: 60, maxDepth: 12, candidateBuffer, frozenStages);
+
+        var withinBound = true;
+        var measured = 0;
+        foreach (var stage in frozenStages)
+        {
+            var reading = readings[(int)stage];
+            var meanText = float.IsNaN(reading.MeanGap)
+                ? "NaN"
+                : reading.MeanGap.ToString("F1", CultureInfo.InvariantCulture);
+            var worstText = float.IsNaN(reading.WorstGap)
+                ? "NaN"
+                : reading.WorstGap.ToString("F1", CultureInfo.InvariantCulture);
+            Console.WriteLine(
+                $"  sealed: {reading.Stage} comparable={reading.ComparableCount}/{reading.Starts.Length} "
+                + $"distinctStarts={reading.DistinctStartCount} meanGap={meanText} worstGap={worstText}");
+
+            if (reading.ComparableCount <= 0 || float.IsNaN(reading.MeanGap) || reading.WorstGap > 200f)
+                withinBound = false;
+            else
+                measured++;
+        }
+
+        var verdict = measured == 0 ? "untested-only" : withinBound ? "pass" : "fail";
+        var meanOfMeans = frozenStages
+            .Select(stage => readings[(int)stage].MeanGap)
+            .Where(gap => !float.IsNaN(gap))
+            .DefaultIfEmpty(float.NaN)
+            .Average();
+        var worstOfWorst = frozenStages
+            .Select(stage => readings[(int)stage].WorstGap)
+            .Where(gap => !float.IsNaN(gap))
+            .DefaultIfEmpty(float.NaN)
+            .Max();
+
+        Console.WriteLine(
+            $"sealed: stages={frozenStages.Length} measured={measured} "
+            + $"meanGap={(float.IsNaN(meanOfMeans) ? "NaN" : meanOfMeans.ToString("F1", CultureInfo.InvariantCulture))} "
+            + $"worstGap={(float.IsNaN(worstOfWorst) ? "NaN" : worstOfWorst.ToString("F1", CultureInfo.InvariantCulture))} "
+            + $"verdict={verdict} frozenBound=200");
+
+        // **写凭据。** 即使 verdict=fail 也写——"跑过一次"这件事与"通过没通过"是两件。
+        var record = new PlanSealedRunRecord(
+            RanAtUtc: DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+            FrozenOn: "2026-10-29",
+            ArtifactHash: Sha256(string.Join(",", frozenStages)),
+            Stages: string.Join(",", frozenStages.Select(stage => stage.ToString())),
+            StartsPerStage: 8,
+            MeanGap: float.IsNaN(meanOfMeans) ? "NaN" : meanOfMeans.ToString("F1", CultureInfo.InvariantCulture),
+            WorstGap: float.IsNaN(worstOfWorst) ? "NaN" : worstOfWorst.ToString("F1", CultureInfo.InvariantCulture),
+            Verdict: verdict);
+
+        WriteSealedRecord(recordPath, record);
+        Console.WriteLine($"sealed: record written to {recordPath}");
+
+        return verdict == "pass" ? ExitOk : Fail($"sealed: verdict={verdict}");
+    }
+
+    // 读凭据；文件不存在返回 null（"没跑过"），内容坏掉抛（不静默当成没跑过）。
+    private static PlanSealedRunRecord? ReadSealedRecord(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+
+        var text = File.ReadAllText(path);
+        // **坏掉的凭据不能被读成"没跑过"**——那等于给了一次免费重跑。
+        var record = System.Text.Json.JsonSerializer.Deserialize<PlanSealedRunRecord>(text);
+        return record;
+    }
+
+    // 写凭据：先写 .tmp 再 Move，避免半写文件被当成完整记录。
+    private static void WriteSealedRecord(string path, PlanSealedRunRecord record)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, System.Text.Json.JsonSerializer.Serialize(record));
+        File.Move(temp, path, overwrite: false);
+    }
 
     private static int Fail(string message)
     {
