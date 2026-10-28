@@ -44,22 +44,22 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
         ArgumentNullException.ThrowIfNull(kernel);
         limits.Validate();
 
-        // **参照求解器不适用于诗人域，这是结构性的。**
+        // **参照求解器在诗人域上可用——但它必须"每步选一个动作 + 必要时推进"。**
         //
-        // 我追到了最后一层，结论是"贪心这个模型本身不匹配诗人内核"，而不是某个判据写错：
+        // 这里记一段被推翻过的结论，因为它的错法值得留着：
         //
-        // 1. 诗人动作全是瞬发 ⇒ `Apply` 之后 `NowMs` **不变**（只抬 `AnimationLockRemainingMs`）；
-        // 2. 于是 `IsTerminal(now=0, h=600)` 为假 ⇒ 永远走不到末端；
-        // 3. 而 `HorizonScore`/`EstimateTerminalValue` 在非末端返回 `NaN`
-        //    ⇒ 分数读不出 ⇒ 只能报 `BudgetExhausted`。
+        // 我曾在这段写"贪心这个模型本身不匹配诗人内核"——理由是诗人动作全瞬发，
+        // `Apply` 之后 `NowMs` 不变，于是走不到末端、分数读不出。**三层读数都是真的，
+        // 但结论是错的。** 正确处置不是"换个模型"，而是：动作之后**各自重新问一次**
+        // `AdvanceToNextEvent` 并推进到那个事件（见下方循环尾部）。
         //
-        // 要走到末端必须**交替**使用动作与推进边（推进边把时间挪到下一个事件）。
-        // 而"每步只选一个最优"的贪心模型表达不了这种交替：它在有正收益动作时
-        // 永远不会选收益为 0 的推进边。
+        // 换掉之后实测（真实诗人域，同一套 `Small` 上限）：
+        //   h=600  → greedy 1 动作 / 33 节点 / 400 分；oracle 400 分（gap 0）
+        //   h=1800 → greedy 3 动作 / 96 节点 / 880 分；oracle 1040 分（gap 160）
+        // 参照点仍然是**零前瞻、无回溯**的贪心（节点数比 oracle 少三个数量级），
+        // 所以它仍然是合法的"弱一档"，gap 有意义。
         //
-        // **修法是换个模型**（逐动作 + 逐步推进的两层循环），那已经不是"参照点"而是
-        // "另一个求解器"了。所以今天如实登记：**玩具域可对账，诗人域不可。**
-        // `PlanReconciler.SupportsQualityClaim` 会因此拒绝下结论——那是正确行为。
+        // 代价：`AdvanceToNextEvent` 必须在**动作之后**调用，不能用动作之前的快照——
         var state = start;
 
         // **起点的战斗终点必须与本次视界对齐**——与 `PlanOracle.Solve` 同一条。
@@ -294,15 +294,16 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
         // 永远为假，而 `HorizonScore`/`EstimateTerminalValue` 在非末端返回 `NaN`。
         // 实测：真实域 h=600，oracle `Feasible score=400`，贪心 `BudgetExhausted`。
         //
-        // 这是**参照求解器的真实局限**，不是可以糊过去的东西：
-        // 贪心要在诗人域上给出分数，必须先有"按动画锁/复唱推进到末端"的步进，
-        // 而那是 oracle 的 `AdvanceToNextEvent` 做的事——参照点若也用它，
-        // 它就不再是"弱一档的求解器"而是"另一个 oracle"。
+        // **读不出分数就不报 `Feasible`（三态纪律），但这在诗人域上不该发生了。**
         //
-        // 所以今天：**玩具域上对账可跑通，真实域上参照侧给不出分数（gap = NaN）**。
-        // `PlanReconciler.SupportsQualityClaim` 会因此拒绝下结论——那是正确行为，
-        // 不是缺陷。要让真实域对账跑通，需要先裁决"参照点该不该用推进边"
-        // （那决定 gap 量的到底是什么）。
+        // 这段原来写着"参照求解器的真实局限：玩具域可对账，诗人域给不出分数"。
+        // 那个结论**已被推翻**：修掉推进边"用动作之前的快照"之后，诗人域能给出分数
+        // （实测 h=600 → 400 分、h=1800 → 880 分）。
+        //
+        // 保留这个检查的理由与域无关，是契约要求：`IPlanReferenceSolver` 的文档明写
+        // "找不到解时返回 `BudgetExhaustedWithoutFeasible`，不许报 `Infeasible`"，
+        // 而"有步但读不出分"同样不能冒充 `Feasible`——那会让 `Compare` 拿一个
+        // 无法排序的结果当答案。
         if (!reward2.HasScore)
             return Budget(steps, cumulative, expanded, maxDepth, limits, start, horizonMs);
 

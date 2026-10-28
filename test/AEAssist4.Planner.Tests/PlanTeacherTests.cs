@@ -399,4 +399,49 @@ public sealed class PlanTeacherTests
 
         Assert.False(float.IsNaN(residual), "the null-test must produce a residual, not NaN");
         Assert.InRange(residual, -0.01f, 0.01f);
+    }
+    /// <summary>
+    /// **`PlanSample` 有生产者了**（契约"完整教师元数据"的可编译载体）。
+    ///
+    /// <para>
+    /// `PlanSample` 的注释从 P0 起就写着"类型在 P0 冻结，**填写要等 P3 的教师**"。
+    /// 在此之前它在 `src/`+`tools/` 里**零生产者**——契约要求的那份清单
+    /// （状态/候选/`ReturnToGo`/`TerminalValue`/可行性/预算/视界/随机场景/证据等级）
+    /// 只是一份类型，没有任何东西往里填。
+    /// </para>
+    /// <para>
+    /// 判据三句：① 可用标签产出的样本 `IsFeasible` 为真；② **证据等级跟随可信度**
+    /// （`Proven` ⇒ `Oracle`，`BudgetLimited` ⇒ `HighBudgetTeacher`），
+    /// 不是调用方随口给；③ 两个标签量**分开填**——混成一个数会让标签算术不再成立。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheTeacherProducesContractSamples()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var horizon = start.NowMs + 600;
+        var label = PlanTeacher.Label(kernel, start, horizon, PlanOracleLimits.Small, buffer);
+        Assert.True(label.IsUsable);
+
+        var sample = PlanTeacher.ToSample(
+            kernel, start, label, horizon, PlanOracleLimits.Small.NodeBudget);
+
+        Assert.True(sample.IsFeasible);
+        Assert.Equal(label.ReturnToGo, sample.ReturnToGo);
+        Assert.Equal(horizon, sample.HorizonMs);
+        Assert.Equal(PlanOracleLimits.Small.NodeBudget, sample.TeacherNodeBudget);
+
+        // 证据等级跟随可信度，不是随口给的。
+        var expected = label.Confidence switch
+        {
+            PlanTeacherConfidence.Proven => PlanEvidenceLevel.Oracle,
+            PlanTeacherConfidence.BudgetLimited => PlanEvidenceLevel.HighBudgetTeacher,
+            _ => PlanEvidenceLevel.Heuristic
+        };
+        Assert.Equal(expected, sample.EvidenceLevel);
     }}

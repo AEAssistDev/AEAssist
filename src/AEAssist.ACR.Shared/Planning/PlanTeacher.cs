@@ -25,6 +25,98 @@ namespace AEAssist.ACR.Shared.Planning;
 public static class PlanTeacher
 {
     /// <summary>
+    /// **把一次标注变成一条契约要求的训练样本**（<see cref="PlanSample"/>）。
+    ///
+    /// <para>
+    /// `PlanSample` 的注释从 P0 起就写着"类型在 P0 冻结，**填写要等 P3 的教师**"。
+    /// 教师现在有了，本方法兑现那句话——在此之前 `PlanSample` 在 `src/`+`tools/` 里
+    /// **零生产者**，契约要求的"完整教师元数据"没有可编译的载体。
+    /// </para>
+    /// <para>
+    /// <b>两个标签量分开填</b>：<see cref="PlanTeacherLabel.ReturnToGo"/> 进
+    /// `returnToGo`；末端截断补偿单独取，**读不出就是 `NaN`**（`HasLabels` 随之为假）。
+    /// 混成一个数会让标签算术 <c>ReturnToGo(s) − ReturnToGo(s') = r</c> 不再成立。
+    /// </para>
+    /// <para>
+    /// **证据等级由可信度决定**，不是由调用方随口给：`Proven` ⇒
+    /// <see cref="PlanEvidenceLevel.Oracle"/>，`BudgetLimited` ⇒
+    /// <see cref="PlanEvidenceLevel.HighBudgetTeacher"/>。这样"这条样本多可信"与"教师当时多可信"
+    /// 不会各说各话。
+    /// </para>
+    /// </summary>
+    public static PlanSample ToSample(
+        IPlanningKernel kernel,
+        in PlannerState state,
+        in PlanTeacherLabel label,
+        long horizonMs,
+        int teacherNodeBudget,
+        PlanEvidenceLevel? evidenceOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+
+        // 末端状态要重放一遍才拿得到——`PlanTeacherLabel` 只带轨迹，不带末端。
+        var terminalValue = label.CanBeReplayed
+            ? ReplayTerminalValue(kernel, state, label.Trajectory, horizonMs)
+            : float.NaN;
+
+        var evidence = evidenceOverride
+            ?? label.Confidence switch
+            {
+                PlanTeacherConfidence.Proven => PlanEvidenceLevel.Oracle,
+                PlanTeacherConfidence.BudgetLimited => PlanEvidenceLevel.HighBudgetTeacher,
+                _ => PlanEvidenceLevel.Heuristic
+            };
+
+        return new PlanSample(
+            state,
+            candidates: ReadOnlyMemory<PlanAction>.Empty,
+            candidateAtMs: ReadOnlyMemory<long>.Empty,
+            returnToGo: label.ReturnToGo,
+            terminalValue: terminalValue,
+            isFeasible: label.IsUsable,
+            teacherNodeBudget: teacherNodeBudget,
+            horizonMs: horizonMs,
+            stochasticScenario: PlanStochasticScenario.None,
+            evidenceLevel: evidence);
+    }
+
+    // 重放到末端并读它的截断补偿。任何一步不可重放就返回 NaN（未知不是零）。
+    private static float ReplayTerminalValue(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        ReadOnlySpan<PlanStep> trajectory,
+        long horizonMs)
+    {
+        var state = start;
+        if (PlannerClock.IsKnown(horizonMs))
+            state.CombatEndMs = horizonMs;
+
+        foreach (var step in trajectory)
+        {
+            if (step.IsAdvance)
+            {
+                if (!kernel.AdvanceToNextEvent(state, step.AdvancedToMs, out var advanced, out var atMs))
+                    return float.NaN;
+                if (atMs.DueAtMs != step.AdvancedToMs || advanced.NowMs <= state.NowMs)
+                    return float.NaN;
+
+                state = advanced;
+                continue;
+            }
+
+            if (!kernel.IsLegal(state, step.Action, out _)
+                || !kernel.Apply(state, step.Action, out var next, out _))
+            {
+                return float.NaN;
+            }
+
+            state = next;
+        }
+
+        return kernel.EstimateTerminalValue(state, horizonMs);
+    }
+
+    /// <summary>
     /// 在一个状态上生成教师标签。
     /// </summary>
     /// <param name="kernel">内核（教师与学生在同一个模型下工作）。</param>

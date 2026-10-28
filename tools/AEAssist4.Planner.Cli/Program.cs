@@ -159,10 +159,26 @@ internal static class Program
                 residualCount++;
             }
 
+
+            // **把这次标注变成契约要求的样本**（`PlanSample` 在此之前零生产者）。
+            // 只统计能产出样本的条数——它是"完整教师元数据"是否真的落地的证据。
+            var samplesProduced = 0;
+            for (var index = 0; index < produced; index++)
+            {
+                if (!labels[index].IsUsable)
+                    continue;
+
+                var sample = PlanTeacher.ToSample(
+                    kernel, samples[index], labels[index],
+                    samples[index].NowMs + step.HorizonMs, stageLimits.NodeBudget);
+                if (sample.IsFeasible)
+                    samplesProduced++;
+            }
+
             var meanResidual = residualCount > 0 ? residualSum / residualCount : float.NaN;
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"stage {step.Stage,-22} horizon={step.HorizonMs,6} maxActions={step.MaxActions,3} " +
-                $"labels={produced} usable={usable} proven={proven} replayable={replayable} injected={injected} " +
+                $"labels={produced} usable={usable} proven={proven} replayable={replayable} injected={injected} samples={samplesProduced} " +
                 $"meanResidual={(float.IsNaN(meanResidual) ? "n/a" : meanResidual.ToString("0.###", CultureInfo.InvariantCulture))}"));
 
             if (!step.RequiresProvenOptimum)
