@@ -159,6 +159,88 @@ public static class PlanCurriculum
             DifficultyNote: "mechanic obligations, added and cancelled dynamically")
     ];
 
+    /// <summary>
+    /// **给某一格的起点注入它声称要覆盖的机制面。**
+    ///
+    /// <para>
+    /// P3 第三次评审指出的实质缺口：第 4/5/6 格的 `DifficultyNote` 声称覆盖
+    /// "proc / 复唱 / 目标状态"、"停手 / 目标变化 / 定时禁用"、"机制义务"，
+    /// 但**六格共用同一批起点**（seed 的 `ObligationCount = 0`、`Constraints = null`、
+    /// `EnemyCount = 1`）。也就是说后三格**只改了视界与动作上限**，
+    /// 机制面一个都没加——课程在 4→5→6 那三级上只是"同一个问题问得更久"。
+    /// </para>
+    /// <para>
+    /// <b>只注入机制面，不注入策略。</b> 这里加的是一条**义务**（"在这个窗口内必须打 X"）
+    /// 或一条**禁用**，它们约束的是"什么合法"，不指定"先打什么"——
+    /// 与 §10.2 的"课程不提供职业优先级或固定爆发顺序"一致。
+    /// </para>
+    /// <para>
+    /// 前三格不加任何机制面（它们要的是"可验证完整问题"，加了反而破坏可穷举性）。
+    /// </para>
+    /// </summary>
+    /// <returns>是否注入了内容（前三格恒 <c>false</c>）。</returns>
+    public static bool ApplyMechanicSurface(PlanCurriculumStage stage, ref PlannerState state)
+    {
+        switch (stage)
+        {
+            case PlanCurriculumStage.MinimalVerifiable:
+            case PlanCurriculumStage.BasicMechanics:
+            case PlanCurriculumStage.FullCycle:
+                // 前三格刻意保持"纯机制、无外部约束"，以便可穷举验证。
+                return false;
+
+            case PlanCurriculumStage.NonStandardResources:
+                // 一条落在中段的义务：迫使搜索在资源紧张时仍要腾出那一发。
+                return state.TryAddObligation(
+                    PlanConstraintKind.ActionObligation,
+                    subject: 100,
+                    startMs: state.NowMs + 2_000,
+                    endMs: state.NowMs + 6_000,
+                    PlanFactStamp.Observed);
+
+            case PlanCurriculumStage.Disruption:
+                // **两条时间上不重叠的义务**——这是"停手 / 目标变化 / 定时禁用"
+                // 在义务表上的可表达形态：第一个窗口要求打，紧接着的第二个窗口又要求打，
+                // 中间那段"必须换手"就是扰动。
+                //
+                // 禁用（`ActionBan`）走的是内核的 `Constraints`，而不是状态上的义务表——
+                // `PlannerState` 没有 `TryAddConstraint`，所以这里不假装能注入它。
+                var before = state.TryAddObligation(
+                    PlanConstraintKind.ActionObligation,
+                    subject: 100,
+                    startMs: state.NowMs + 3_000,
+                    endMs: state.NowMs + 5_000,
+                    PlanFactStamp.Observed);
+                var after = state.TryAddObligation(
+                    PlanConstraintKind.ActionObligation,
+                    subject: 100,
+                    startMs: state.NowMs + 7_000,
+                    endMs: state.NowMs + 9_000,
+                    PlanFactStamp.Observed);
+                return before && after;
+
+            case PlanCurriculumStage.Obligations:
+                // 两条**窗口不重叠**的义务：这正是 P3 早前修过的那类
+                // （`Covers` 曾忽略义务窗口，两个同 subject 的窗口被算成一次覆盖）。
+                var first = state.TryAddObligation(
+                    PlanConstraintKind.ActionObligation,
+                    subject: 100,
+                    startMs: state.NowMs + 2_000,
+                    endMs: state.NowMs + 4_000,
+                    PlanFactStamp.Observed);
+                var second = state.TryAddObligation(
+                    PlanConstraintKind.ActionObligation,
+                    subject: 100,
+                    startMs: state.NowMs + 20_000,
+                    endMs: state.NowMs + 22_000,
+                    PlanFactStamp.Observed);
+                return first && second;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(stage), stage, "The curriculum has exactly six stages.");
+        }
+    }
+
     /// <summary>取某一格的参数；级别越界时抛出（课程表是固定的六格）。</summary>
     public static PlanCurriculumStep Step(PlanCurriculumStage stage)
     {

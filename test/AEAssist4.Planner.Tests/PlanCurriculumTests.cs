@@ -275,4 +275,55 @@ public sealed class PlanCurriculumTests
         Assert.True(
             float.IsNaN(rejected),
             $"a truncated trajectory must be rejected, got residual {rejected}");
+    }
+    /// <summary>
+    /// **后三格真的注入了机制面，而不只是注释声称**（P3 第三次评审的实质缺口）。
+    ///
+    /// <para>
+    /// 评审原话：六格共用同一批起点（seed 的 `ObligationCount = 0`、`Constraints = null`、
+    /// `EnemyCount = 1`），所以第 4/5/6 格的 `DifficultyNote` 声称覆盖
+    /// "proc / 复唱 / 目标状态"、"停手 / 目标变化 / 定时禁用"、"机制义务"，
+    /// 而**一个机制面都没加**——课程在那三级上只是"同一个问题问得更久"。
+    /// </para>
+    /// <para>
+    /// 判据：前三格注入后义务数不变（它们要保持可穷举），后三格注入后义务数**必须增加**。
+    /// 只断言"能注入"不够——要断言注入前后**可观测的差异**。
+    /// </para>
+    /// <para>
+    /// 而注入的**只有机制面**：`ApplyMechanicSurface` 不返回任何动作、不指定顺序，
+    /// 与 §10.2 "课程不提供职业优先级或固定爆发顺序"一致。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheLaterStagesActuallyInjectTheirMechanicSurface()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+
+        foreach (var step in PlanCurriculum.Steps)
+        {
+            var state = kernel.CreateStart();
+            BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+            var obligationsBefore = state.ObligationCount;
+
+            var injected = PlanCurriculum.ApplyMechanicSurface(step.Stage, ref state);
+
+            switch (step.Stage)
+            {
+                case PlanCurriculumStage.MinimalVerifiable:
+                case PlanCurriculumStage.BasicMechanics:
+                case PlanCurriculumStage.FullCycle:
+                    // 前三格刻意保持"纯机制、无外部约束"，以便可穷举验证。
+                    Assert.False(injected, $"{step.Stage} must not inject a mechanic surface");
+                    Assert.Equal(obligationsBefore, state.ObligationCount);
+                    break;
+
+                default:
+                    Assert.True(injected, $"{step.Stage} claims a mechanic surface but injected nothing");
+                    Assert.True(
+                        state.ObligationCount > obligationsBefore,
+                        $"{step.Stage} must add at least one obligation, " +
+                        $"still {state.ObligationCount}");
+                    break;
+            }
+        }
     }}
