@@ -233,6 +233,81 @@ public sealed class BardExactValueTests
     }
 
     /// <summary>
+    /// **V 在整个可达状态集上都算得出，而且它真的有分辨力**——这是 P4 就绪的判据。
+    ///
+    /// <para>
+    /// P4 要拿 V 当训练目标，前提有两条，缺一不可：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>**覆盖**：不能只有起点算得出。一个只在起点可用的 V 训不出东西。</description></item>
+    /// <item><description>**分辨力**：不同的状态要给出不同的 V。若所有状态都映射到同一个数，
+    /// 那它是个常数，模型学它等于学"平均值"。</description></item>
+    /// </list>
+    /// <para>
+    /// 实测（视域 = 每个状态自己的 `NowMs + 1200`，即**绝对时刻**且保持相同剩余窗口）：
+    /// 采样 99 个可达状态，**全部**算得出 V，落在 **9 个不同取值**上
+    /// （260/400/640/660/675/680/685/700/1040）。所以两条都成立。
+    /// </para>
+    /// <para>
+    /// 注意这里必须按状态自己的 `NowMs` 加窗口。我第一次写死 `seed.NowMs + 1200`，
+    /// 深度 2 的状态 `NowMs = 2500` 已经越过那个时刻，`PlanOracle.Solve` 直接抛
+    /// "horizon must be at or after now"——正是这个仓踩过五次的相对/绝对混用。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheValueIsComputableAndInformativeAcrossReachableStates()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var limits = PlanOracleLimits.Small;
+
+        // 采两层的可达状态。
+        var states = new List<PlannerState> { start };
+        var firstRow = new List<PlannerState>();
+        var firstCount = kernel.CandidateActions(start, buffer, out _);
+        for (var index = 0; index < firstCount; index++)
+        {
+            if (kernel.Apply(start, buffer[index], out var next, out _))
+                firstRow.Add(next);
+        }
+
+        states.AddRange(firstRow);
+        foreach (var parent in firstRow)
+        {
+            var count = kernel.CandidateActions(parent, buffer, out _);
+            for (var index = 0; index < count; index++)
+            {
+                if (kernel.Apply(parent, buffer[index], out var next, out _))
+                    states.Add(next);
+            }
+        }
+
+        Assert.True(states.Count > 50, $"the fixture needs a broad state set, got {states.Count}");
+
+        var values = new HashSet<float>();
+        var computed = 0;
+        foreach (var state in states)
+        {
+            // **绝对时刻**：每个状态各自保留相同的剩余窗口。
+            var value = BardExactValue.ReturnToGo(kernel, state, state.NowMs + 1_200, limits, buffer);
+            if (float.IsNaN(value))
+                continue;
+            computed++;
+            values.Add(value);
+        }
+
+        // ① 覆盖：绝大多数可达状态都要算得出。
+        Assert.True(
+            computed >= states.Count * 9 / 10,
+            $"V must be computable on the reachable set, computed only {computed}/{states.Count}");
+
+        // ② 分辨力：不能塌成一个常数。
+        Assert.True(
+            values.Count >= 5,
+            $"V must distinguish states, but all computed values collapsed to {values.Count} distinct value(s)");
+    }
+
+    /// <summary>
     /// **小视域的真值随视域单调不减**——多打一会儿不可能更差。
     ///
     /// <para>
