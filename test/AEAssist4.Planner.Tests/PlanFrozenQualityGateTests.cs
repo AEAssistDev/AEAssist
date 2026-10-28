@@ -158,8 +158,6 @@ public sealed class PlanFrozenQualityGateTests
     }
 
     /// <summary>
-    /// 取出名字含 <paramref name="rowName"/> 的那条 markdown 表格行（`|` 分隔）。
-    /// <summary>
     /// **§3.3 的四栏修订记录必须齐全。**
     ///
     /// <para>
@@ -189,9 +187,59 @@ public sealed class PlanFrozenQualityGateTests
         Assert.Contains("扩回六格", document, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// **教师不能当门槛参照——它会被被评对象超过。**
     ///
     /// <para>
-    /// 只认**以 `|` 开头的行**：那是表格行；标题或正文提到同一个词不算。
+    /// 契约 §3.3 拒绝把门槛改成 `teacher − induced ≤ 200`。这条把那个否决变成可执行事实：
+    /// 实测 FullCycle 上 induced=1240、teacher=1217，差距 **−23（负）**。
+    /// 负数意味着参照被超过，于是 `≤ 200` 对**任何**实现都恒真——包括只会瞎选的。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheTeacherCannotServeAsTheGapReference()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var step = PlanCurriculum.Step(PlanCurriculumStage.FullCycle);
+        var limits = PlanCurriculum.LimitsFor(step, PlanOracleLimits.Small);
+        var horizon = start.NowMs + step.HorizonMs;
+
+        var label = PlanTeacher.Label(kernel, start, horizon, limits, buffer);
+        Assert.True(label.IsUsable, "the teacher must be able to label this stage at all");
+        Assert.False(
+            label.IsValueEstimate,
+            "if this ever becomes a real value estimate the whole argument must be re-derived");
+
+        // 三者逐位相等 ⇒ 它只是"已赚到的"，不是期望收益。
+        Assert.True(PlanIndependentReplay.TryReplay(kernel, start, label.Trajectory, horizon, out var replay));
+        Assert.Equal(label.ReturnToGo, replay.Score, 3);
+        Assert.Equal(label.ReturnToGo, replay.Cumulative, 3);
+
+        // 诱导搜索可以超过教师 ⇒ 教师不是上界。
+        var fitFeatures = new List<float[]>();
+        var fitTargets = new List<float>();
+        for (var index = 0; index < 24; index++)
+        {
+            fitFeatures.Add(PlanLinearValue.FeaturesOf(start, horizon));
+            fitTargets.Add(label.ReturnToGo);
+        }
+
+        var value = PlanLinearValue.Fit(fitFeatures.ToArray(), fitTargets.ToArray());
+        var induced = PlanValueInducedSearch.Run(
+            kernel, start, horizon, 60, 12, (s, h) => value.ValueOf(s, h), buffer);
+        Assert.True(induced.StepCount > 0, "the induced search must produce a plan");
+
+        // 这就是否决的数值依据。
+        Assert.True(
+            induced.Score > label.ReturnToGo,
+            $"the teacher ({label.ReturnToGo}) must not bound the induced search ({induced.Score}); "
+            + "if it did, this rejection would need re-deriving");
+    }
+
+    /// <summary>
+    /// 取出名字含 <paramref name="rowName"/> 的那条 markdown 表格行（`|` 分隔）。
+    /// <para>
     /// </para>
     /// </summary>
     private static string TableRow(string document, string rowName)
