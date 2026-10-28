@@ -119,32 +119,63 @@ public sealed class PlanFrozenQualityGateTests
             $"value guidance improves on greedy by {improvement}, below the frozen line {MinAdvantageOverGreedy}; "
             + "either V regressed or the frozen value must be revised with a four-column record");
     }
-
     /// <summary>
-    /// **两个冻结值本身必须与文档一致**——防止代码里的门槛与文档悄悄跑开。
+    /// **代码里的两个冻结值必须与契约 §3.1 那张表的对应行一致。**
     ///
     /// <para>
-    /// 这条读文档、找那两行、比数值。文档改了而代码没改（或反之）会立刻红。
-    /// 它是"冻结"这件事唯一能跨文件的守卫：否则 §3.1 的表格可以随便改，
-    /// 而测试仍然拿旧门槛在跑。
+    /// 这条是"冻结"跨文件的唯一守卫。**它必须解析表格行，不能做子串匹配。**
+    /// 上一版写的是 <c>document.Contains("200")</c> 与 <c>Contains("+100")</c>——
+    /// 评审实测把代码常量改成 500 与 50 仍然全绿：文档里有"2 500"，
+    /// 而 §3.1 的标题里恰好含"+100"。**子串存在不等于门槛一致**，
+    /// 它只能证明"这几个字符出现过"；"表格里那一格写的是 200"是另一件事。
     /// </para>
     /// </summary>
     [Fact]
-    public void TheFrozenValuesInCodeMatchTheContractDocument()
+    public void TheFrozenValuesInCodeMatchTheContractTable()
     {
         var document = System.IO.File.ReadAllText(
             System.IO.Path.Combine(RepositoryRoot(), "docs", "contracts", "planner-acceptance-v1.md"));
 
-        Assert.Contains("完整战斗教师差距", document, StringComparison.Ordinal);
-        Assert.Contains("相对基线改善线", document, StringComparison.Ordinal);
+        var gapCell = TableRow(document, "完整战斗教师差距");
+        var improvementCell = TableRow(document, "相对基线改善线");
 
-        // 冻结值以文本形式出现，且状态是"已冻结"。
+        // 表格行必须真的被找到（否则下面的 Contains 会"碰巧匹配到别处"）。
+        Assert.False(string.IsNullOrEmpty(gapCell), "the teacher-gap row must exist as a table row");
+        Assert.False(string.IsNullOrEmpty(improvementCell), "the improvement-line row must exist as a table row");
+
+        // 在**那一行**里找数值。
         Assert.Contains(
             MaxTeacherGap.ToString("F0", System.Globalization.CultureInfo.InvariantCulture),
-            document,
+            gapCell,
             StringComparison.Ordinal);
-        Assert.Contains("已冻结", document, StringComparison.Ordinal);
-        Assert.Contains("+100", document, StringComparison.Ordinal);
+        Assert.Contains("已冻结", gapCell, StringComparison.Ordinal);
+
+        Assert.Contains(
+            MinAdvantageOverGreedy.ToString("F0", System.Globalization.CultureInfo.InvariantCulture),
+            improvementCell,
+            StringComparison.Ordinal);
+        Assert.Contains("已冻结", improvementCell, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 取出名字含 <paramref name="rowName"/> 的那条 markdown 表格行（`|` 分隔）。
+    ///
+    /// <para>
+    /// 只认**以 `|` 开头的行**：那是表格行；标题或正文提到同一个词不算。
+    /// </para>
+    /// </summary>
+    private static string TableRow(string document, string rowName)
+    {
+        foreach (var line in document.Split('\n'))
+        {
+            var trimmed = line.Trim();
+            if (!trimmed.StartsWith('|'))
+                continue;
+            if (trimmed.Contains(rowName, StringComparison.Ordinal))
+                return trimmed;
+        }
+
+        return string.Empty;
     }
 
     // 从测试二进制所在目录往上找仓库根（含 `docs/contracts` 的那一级）。

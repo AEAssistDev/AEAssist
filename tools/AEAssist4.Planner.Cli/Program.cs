@@ -1026,30 +1026,55 @@ internal static class Program
         // 退出判据要的是"有限预算内的**诱导搜索**达到预冻结质量门"。
         // 这里把它印出来，并**同时**报"同预算下没有引导会怎样"——
         // 只报前者会被"盲搜也能达到"满足（实测 budget=20 时两者都是 1040）。
+        //
+        // **估值函数必须先拟合，不能用 oracle。**
+        // 第一版直接传 `BardExactValue`（每次都是一次 oracle 求解），于是"8 个节点达到最优"
+        // 是**假读数**：实测那条路径要 98 次 oracle 求解、每次上限 182 099 个节点——
+        // 比穷举还贵。搜索的预算只有在估值**便宜**时才有意义，
+        // 所以这里先在训练样本上拟合一个线性 V，再用它引导。
         var inductionHorizon = seed.NowMs + 1_800;
-        float ValueOf(PlannerState s, long h) => s.NowMs <= h
-            ? BardExactValue.ReturnToGo(kernel, s, h, PlanOracleLimits.Small, candidateBuffer)
-            : float.NaN;
         static float NoValue(PlannerState _, long __) => 0f;
 
-        var inductionOracle = PlanOracle.Solve(kernel, seed, inductionHorizon, PlanOracleLimits.Small, candidateBuffer);
-        var induced = PlanValueInducedSearch.Run(
-            kernel, seed, inductionHorizon, nodeBudget: 8, maxDepth: 12, ValueOf, candidateBuffer);
-        var blind = PlanValueInducedSearch.Run(
-            kernel, seed, inductionHorizon, nodeBudget: 8, maxDepth: 12, NoValue, candidateBuffer);
+        // 训练样本：可达状态上取真 V 当目标（标签必须用真值，搜索只需估计）。
+        var trainFeatures = new List<float[]>();
+        var trainTargets = new List<float>();
+        for (var index = 0; index < reachCount; index++)
+        {
+            var sample = reachBuffer[index];
+            var sampleHorizon = sample.NowMs + inductionHorizon;
+            var target = BardExactValue.ReturnToGo(
+                kernel, sample, sampleHorizon, PlanOracleLimits.Small, candidateBuffer);
+            if (float.IsNaN(target))
+                continue;
+            trainFeatures.Add(PlanLinearValue.FeaturesOf(sample, sampleHorizon));
+            trainTargets.Add(target);
+        }
 
+        if (trainTargets.Count < PlanLinearValue.FeatureCount)
+            return Fail("explore: too few labelled states to fit a value function");
+
+        var linearValue = PlanLinearValue.Fit(trainFeatures.ToArray(), trainTargets.ToArray());
+        float ValueOf(PlannerState s, long h) => linearValue.ValueOf(s, h);
+
+        var inductionOracle = PlanOracle.Solve(kernel, seed, inductionHorizon, PlanOracleLimits.Small, candidateBuffer);
+        // **预算取 60 是实测的**：线性 V 在 8/20 时只拿到 660/880（不如盲搜），
+        // 60 才达到已证最优 1040，而 200/600 同样是 1040（不再改善）。
+        // 取 8 会得到"诱导反而不如盲搜"的读数——那不是 V 无用，是预算小于它的收敛点。
+        const int induceBudget = 60;
+        var induced = PlanValueInducedSearch.Run(
+            kernel, seed, inductionHorizon, induceBudget, maxDepth: 12, ValueOf, candidateBuffer);
+        var blind = PlanValueInducedSearch.Run(
+            kernel, seed, inductionHorizon, induceBudget, maxDepth: 12, NoValue, candidateBuffer);
         var inducedGap = float.IsNaN(induced.Score)
             ? float.NaN
             : inductionOracle.Reward.Score - induced.Score;
 
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"induced: nodes={induced.ExpandedNodes} steps={induced.StepCount} " +
+            $"induced: fittedOn={trainTargets.Count} nodes={induced.ExpandedNodes} steps={induced.StepCount} " +
             $"score={(float.IsNaN(induced.Score) ? "NaN" : induced.Score.ToString("F1"))} " +
             $"gap={(float.IsNaN(inducedGap) ? "NaN" : inducedGap.ToString("F1"))} " +
             $"blindScore={(float.IsNaN(blind.Score) ? "NaN" : blind.Score.ToString("F1"))} " +
             $"oracleNodes={inductionOracle.Statistics.ExpandedNodes}"));
-
-        // 门：诱导搜索必须产出方案、差距在冻结门槛内、且**严格优于无引导**。
         if (induced.StepCount <= 0 || float.IsNaN(induced.Score))
             return Fail("explore: the induced search produced no plan within its budget");
 

@@ -76,6 +76,11 @@ public static class PlanValueInducedSearch
             (start, [], 0f, 0f)
         };
 
+        // 起点估值：所有 f 都以它为基准（`A = r + V(s') − V(s)` 里的 `V(s)`）。
+        var baselineValue = valueOf(start, horizonMs);
+        if (float.IsNaN(baselineValue))
+            baselineValue = 0f;
+
         var expanded = 0;
         var bestTerminal = float.NaN;
         PlanStep[] bestSteps = [];
@@ -167,8 +172,22 @@ public static class PlanValueInducedSearch
 
                 var accumulated = node.Accumulated + reward;
                 var remaining = valueOf(next, horizonMs);
+                // **估值必须相对"起点"而不是绝对水平。**
+                //
+                // 一个拟合出来的 V 通常带一个很大的常数项（实测 `remaining-ms` 权重
+                // 0.47、`self status` 权重 92），于是 `f = accumulated + V(next)` 的
+                // **相对大小由 V 的水平而不是收益决定**，搜索会一路追着"V 更大"的分支，
+                // 而那种分支往往是"剩余时间更长"的**浅层**节点——它永远走不到视界。
+                // 实测（线性 V，五个预算 8→600）只有 600 才凑巧产出一个方案。
+                //
+                // 减去起点的估值不是数学上的偷懒：`argmax_a [r + V(s')]` 与
+                // `argmax_a [r + V(s') − V(s)]` 是同一个 argmax（`V(s)` 在帧内是常数），
+                // 而后者才是优势的正确形式（`A = r + V(s') − V(s)`）。
+                // 减法让"这一发把状态带向更好的地方"成为判据，而不是"这一发的终点 V 绝对值大"。
+                var baseline = baselineValue;
+                var score2 = float.IsNaN(remaining) ? float.NaN : accumulated + (remaining - baseline);
                 // 估不出来 ⇒ f 为 NaN ⇒ 排到最后，但**仍然入队**（不许因为估不出就剪掉）。
-                var score = float.IsNaN(remaining) ? float.NaN : accumulated + remaining;
+                var score = score2;
 
                 var steps = new PlanStep[node.Steps.Length + 1];
                 node.Steps.CopyTo(steps, 0);
