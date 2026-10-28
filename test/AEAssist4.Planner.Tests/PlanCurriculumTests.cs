@@ -397,4 +397,34 @@ public sealed class PlanCurriculumTests
         Assert.True(
             withInjection > 0,
             $"the obligation stage must force a targeted action into the plan, got {withInjection}");
+    }
+    /// <summary>
+    /// **`PrimeSelfBuffs` 两发之间必须推进时间**（P3 第五次评审 N2'，变异 D 存活）。
+    ///
+    /// <para>
+    /// 诗人动作全瞬发，`Apply` 之后 `NowMs` 不变、而 GCD 已进入冷却 ⇒
+    /// 下一轮域里只剩等待。不推进的话预置**永远只打一发**
+    /// （我实测过：`applied=1` 恒定，无论 `maxSteps` 多大）。
+    /// </para>
+    /// <para>
+    /// 判据：`maxSteps = 6` 时必须真的打出 **多于 1** 发，且结束时刻前进了。
+    /// 只断言"返回了步数"会被"打一发就退出"骗过——那正是变异 D 存活的原因。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void PrimingSelfBuffsAdvancesTimeBetweenActions()
+    {
+        var kernel = new BardPlanningKernel(120_000);
+        var state = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+
+        var startNow = state.NowMs;
+        var applied = PlanCurriculum.PrimeSelfBuffs(kernel, ref state, maxSteps: 6);
+
+        Assert.True(
+            applied > 1,
+            $"priming must apply more than one self-buff, got {applied}");
+        Assert.True(
+            state.NowMs > startNow,
+            $"priming must advance the clock, still at {state.NowMs}");
     }}
