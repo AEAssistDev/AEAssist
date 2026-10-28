@@ -817,33 +817,108 @@ internal static class Program
             $"unprovableIsNaN={float.IsNaN(unprovable)} atStageHorizon={step.HorizonMs}"));
 
 
-        // ③' **优势数据集 + 三向拆分**：把上面的标签真的装进产物、过版本门、按整场拆开。
+        // ③' **优势数据集 + 三向拆分**：把标签真的装进产物、过版本门、**按整场**拆开。
         //
-        // 这两个类型（`PlanAdvantageDataset` / `PlanDatasetSplit`）此前**只有测试在调用**——
-        // 正是本仓反复出现的"类型存在、生产路径没有输入"。这里让它们进生产路径，
-        // 并把三个集合的规模印出来：任何一个是 0 都会在读数上看见，而不是被算成通过。
+        // 第一次实现踩了契约明令禁止的那个错：只标了**一个状态**的 33 个动作，
+        // 然后用 `fight-{index % 8}` 当组键——于是"8 场战斗"其实是同一帧的 8 段切片，
+        // **同一帧的相邻行被分进了 train 和 sealed**。那正是
+        // "相邻帧随机拆开不算泛化"，而 CLI 还印出 `problem=none` 的绿色读数。
+        //
+        // 现在的做法：从多个**结构不同的状态**各标一遍，组键是那个状态的
+        // 真实身份（`fight-{StateKey}`），所以组与组之间真的不同源。
         var advantageLabels = new List<PlanAdvantageLabel>();
-        var advantageValue = BardExactValue.ReturnToGo(
-            kernel, seed, seed.NowMs + 1_200, PlanOracleLimits.Small, candidateBuffer);
-        if (!float.IsNaN(advantageValue))
+        var fightKeys = new List<string>();
+        // 标签帧只取小视域（可证 V），否则 NextValue 全 NaN。
+        var labelHorizonMs = 1_200;
+
+        // **缓冲要够大，否则枚举被静默截断。** 第一版用了
+        // `PlanCapacity.CandidateActions`（64）当可达缓冲，而深度 3 的枚举实测有 65 个状态
+        // ⇒ 只写进 64 个、`reachCount` 也是 64，**看起来正常**。
+        // 枚举自己的 `truncated` 才是判据，所以这里显式检查它。
+        var reachBuffer = new PlannerState[1024];
+        var reachCount = PlanCoverage.EnumerateReachable(
+            kernel, [seed], depth: 3, reachBuffer, default, candidateBuffer, out var reachTruncated);
+        if (reachTruncated)
+            return Fail("explore: the reachable enumeration was truncated, so the label set would be incomplete");
+
+        // **只取"还有真实动作可打"的状态当标签帧。**
+        //
+        // 第一版把枚举结果的前 8 个直接当种子，结果只有根状态产出了标签
+        // （`groups=1`）：实测 `seed[1..7]` 各自只有 **1 个候选**——那是"等待"，
+        // 而等待不是动作选择（见下面的排除逻辑），于是它们一条标签都产不出来。
+        // 一个"标签帧"的前提是**那一帧真的有可比较的动作**。
+        var labelSeeds = new List<PlannerState>();
+        for (var index = 0; index < reachCount; index++)
         {
-            var labelled = kernel.CandidateActions(seed, candidateBuffer, out _);
+            if (labelSeeds.Count >= 8)
+                break;
+
+            var probeCount = kernel.CandidateActions(reachBuffer[index], candidateBuffer, out _);
+            var actionable = 0;
+            for (var probe = 0; probe < probeCount; probe++)
+            {
+                if (!candidateBuffer[probe].IsWait)
+                    actionable++;
+            }
+
+            // 至少两个动作才谈得上"选哪个更好"。
+            if (actionable >= 2)
+                labelSeeds.Add(reachBuffer[index]);
+        }
+
+        if (labelSeeds.Count == 0)
+            return Fail("explore: no reachable state had two or more non-wait actions, so nothing could be labelled");
+
+        foreach (var labelSeed in labelSeeds)
+        {
+            var labelHorizon = labelSeed.NowMs + labelHorizonMs;
+            var value = BardExactValue.ReturnToGo(kernel, labelSeed, labelHorizon, PlanOracleLimits.Small, candidateBuffer);
+            if (float.IsNaN(value))
+                continue;
+
+            var labelled = kernel.CandidateActions(labelSeed, candidateBuffer, out _);
+            if (labelled == 0)
+                continue;
+
+            // **组键 = 这个状态的真实身份**，不是行号。
+            var fightKey = string.Create(CultureInfo.InvariantCulture, $"fight-{labelSeed.ComputeCheapKey()}");
+            var labelledAny = false;
             for (var index = 0; index < labelled; index++)
             {
-                if (!kernel.Apply(seed, candidateBuffer[index], out var next, out var effectiveAtMs))
+                // **等待不是"动作选择"，不进优势标签。**
+                //
+                // 等待的 `ActionId` 是 0，而 0 同时也是"没有动作"的哨兵；
+                // 把它当候选会让"最优动作"被印成 `0`（实测 `worstPair=0->3558`），
+                // 而那个 0 既指"等一会儿"又指"什么都没选"。优势是"选哪一发更好"的量，
+                // 不适用于"要不要等"，所以这里直接排除。
+                if (candidateBuffer[index].IsWait)
+                    continue;
+
+                if (!kernel.Apply(labelSeed, candidateBuffer[index], out var next, out var effectiveAtMs))
                     continue;
 
                 advantageLabels.Add(new PlanAdvantageLabel(
-                    StateKey: seed.ComputeCheapKey(),
-                    AtMs: seed.NowMs,
+                    StateKey: labelSeed.ComputeCheapKey(),
+                    AtMs: labelSeed.NowMs,
                     ActionId: candidateBuffer[index].ActionId,
                     ActionKind: candidateBuffer[index].Kind,
                     Target: candidateBuffer[index].Target,
-                    Reward: kernel.RewardOfTransition(seed, candidateBuffer[index], next, seed.NowMs, effectiveAtMs),
-                    NextValue: BardExactValue.ReturnToGo(
-                        kernel, next, seed.NowMs + 1_200, PlanOracleLimits.Small, candidateBuffer),
-                    Value: advantageValue));
+                    Reward: kernel.RewardOfTransition(
+                        labelSeed, candidateBuffer[index], next, labelSeed.NowMs, effectiveAtMs),
+                    // **后继状态可能已经越过视界**（一发把时间推过去了），
+                    // 而 `PlanOracle.Solve` 要求 `horizon >= start.NowMs`。
+                    // 那种情形下"它的 V"在语法上不存在——给 `NaN`（"算不出"），
+                    // 不是给 0。这也是相对/绝对视界在本仓第六次咬人。
+                    NextValue: next.NowMs <= labelHorizon
+                        ? BardExactValue.ReturnToGo(
+                            kernel, next, labelHorizon, PlanOracleLimits.Small, candidateBuffer)
+                        : float.NaN,
+                    Value: value));
+                fightKeys.Add(fightKey);
+                labelledAny = true;
             }
+
+            _ = labelledAny;
         }
 
         var advantageMax = PlanAdvantageLabel.MaxAdvantage(advantageLabels.ToArray());
@@ -854,7 +929,7 @@ internal static class Program
         var header = PlannerArtifactHeader.Create(
             FactsHashOf(),
             MechanicsHashOf(kernel),
-            ModelHashOf(advantageLabels.Count, advantageValue),
+            ModelHashOf(advantageLabels.Count, advantageMax),
             PolicyHashOf("explore-advantage"));
 
         // 过版本门：用同一个头装载一次（真实路径），再用一个**改过的头**证明它会被拒载。
@@ -876,17 +951,12 @@ internal static class Program
             $"advantage: labels={dataset.Count} trainable={dataset.HasTrainableLabels} " +
             $"maxA={advantageMax:F2} tamperedHeaderRejected={tamperedRejected}"));
 
-        // 按"整场"分组拆分：组键模拟多场战斗，**同组必须同集合**。
+        // 按"整场"分组拆分：**组键是真实的状态身份**（`fight-{StateKey}`），不是行号。
         //
-        // **组数要足够多，否则某一格会空。** 首次用 3 个组时实测：
-        // `train=22 validation=11 sealed=0` —— 30% 的 sealed 一个组都没抽到，
-        // 于是门自己判失败（`the sealed bucket is empty`）。那不是 bug，是**样本不足**，
-        // 而"样本不足"在这个仓必须表现为失败而不是"通过 0 条"。
-        // 这里用 8 个组，让三格都有机会被抽到。
-        const int fightCount = 8;
-        var groupKeys = new string[dataset.Count];
-        for (var index = 0; index < groupKeys.Length; index++)
-            groupKeys[index] = $"fight-{index % fightCount}";
+        // 首次实现用 `fight-{index % 8}`，而全部 33 条标签来自**同一个状态**
+        // ⇒ "8 场"是同一帧的 8 段切片、相邻行被拆进 train 与 sealed，
+        // 而 CLI 还印 `problem=none`。那正是契约禁止的那件事。
+        var groupKeys = fightKeys.ToArray();
         var buckets = new PlanDatasetSplit.Bucket[dataset.Count];
         PlanDatasetSplit.Assign(groupKeys, validationPercent: 30, sealedPercent: 30, buckets);
 
@@ -906,7 +976,8 @@ internal static class Program
         //
         // 计划 §10.4 要求"有针对性的反例"。这里把"反例"量化成后悔值，
         // 并按降序取出最强的几条——采集顺序就是回灌顺序。
-        var counterExamples = new PlanCounterExample[PlanCapacity.CandidateActions];
+        // 缓冲要装得下**全部**反例：这里 8 个标签帧 × 最多 33 个动作，`CandidateActions`（64）不够。
+        var counterExamples = new PlanCounterExample[1024];
         var mined = PlanCounterExampleMiner.Mine(
             dataset.Labels.Span, minRegret: 1f, counterExamples, out var minedTruncated);
         PlanCounterExampleMiner.SortByRegretDescending(counterExamples.AsSpan(0, mined));
@@ -916,7 +987,40 @@ internal static class Program
             $"counterExamples: count={mined} truncated={minedTruncated} worstRegret={worstRegret:F2} " +
             $"worstPair={(mined > 0 ? $"{counterExamples[0].ChosenActionId}->{counterExamples[0].BestActionId}" : "none")}"));
 
-        // 反例必须真的存在且代价显著——否则"回灌"无事可做，而它不该被算成通过。
+        // ③''' **部署产物门**（P4 第 6 条）：产物能不能装载，以及为什么。
+        //
+        // 这里把三种拒绝都印出来，因为它们**各自要做的事不同**：
+        // 哈希不符 ⇒ 重新拟合；质量未过 ⇒ 继续训练；未测 ⇒ 去测。
+        // 只印一个"拒绝"会让运维无法处置。
+        var acceptedGate = new PlanDeploymentGate(
+            Header: header,
+            QualityEvaluated: true,
+            QualityPassed: worstRegret >= 50f,
+            QualitySummary: string.Create(CultureInfo.InvariantCulture, $"worstRegret={worstRegret:F2}"));
+
+        var acceptedVerdict = acceptedGate.Evaluate(header);
+        var untestedGate = acceptedGate with { QualityEvaluated = false };
+        var mismatchedGate = acceptedGate with { Header = header with { ModelHash = new string('e', 64) } };
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"deploy: accepted={acceptedVerdict} untested={untestedGate.Evaluate(header)} " +
+            $"mismatched={mismatchedGate.Evaluate(header)} canDeploy={acceptedGate.CanDeploy(header)}"));
+
+        // **未测与哈希不符都必须是"不可部署"**——这两条是本仓的硬要求，
+        // 而它们各自都能在不报错的情况下放行，所以在这里逐条断言。
+        if (untestedGate.CanDeploy(header))
+            return Fail("explore: an untested artifact was accepted for deployment");
+
+        if (mismatchedGate.CanDeploy(header))
+            return Fail("explore: an artifact from a different environment was accepted for deployment");
+
+        if (acceptedVerdict != PlanDeploymentVerdict.Accepted)
+        {
+            var rejection = acceptedGate.DescribeRejection(header) ?? "no reason recorded";
+            return Fail($"explore: this artifact is not deployable: {rejection}");
+        }
+
+
         if (mined <= 0)
             return Fail("explore: no counter-example was mined, so the feedback loop would have nothing to feed back");
 

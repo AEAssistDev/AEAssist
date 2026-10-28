@@ -185,9 +185,16 @@ public sealed class PlanDatasetSplitTests
         var count = new PlanStateSampler(kernel, seed: 7).Sample(seed, 60_000, 16, 6, samples);
         Assert.True(count > 4, $"the sampler must produce several states, got {count}");
 
+        // **组键必须来自真实身份，不是行号。**
+        //
+        // 评审指出上一版写 `fight-{index % 8}`——那是"把相邻行拆到不同集合"，
+        // 正是契约禁止的那件事，而它出现在名为"真实教师样本"的测试里。
+        // 这里用**状态自己的键**当组键：同一帧的所有动作属于同一个组。
         var keys = new string[count];
         for (var index = 0; index < count; index++)
-            keys[index] = $"fight-{index % 8}";
+            keys[index] = string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"fight-{samples[index].ComputeCheapKey()}");
 
         var buckets = new Bucket[count];
         // 组少、比例低：只要三个集合都非空就算过（比例是门槛，不在这里冻结）。

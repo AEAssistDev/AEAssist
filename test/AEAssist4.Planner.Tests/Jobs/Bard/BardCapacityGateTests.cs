@@ -257,9 +257,16 @@ public sealed class BardCapacityGateTests
         Assert.Equal(1, state.ActionUseCountOf(7405));
 
         // 复唱 90 秒，等过了再打第二发。
+        // 复唱 90 秒，等过了再打第二发。
+        //
+        // **推进上限要留在视界之内。** 这里原来写 `300_000`，也就是推进到视界本身；
+        // 而 `NowMs == 视界` 是**终止状态**（oracle 在那里报
+        // `Infeasible(WindowTooShort)`），终止状态没有任何合法动作。
+        // 这条测试因此长期依赖"`IsLegal` 不检查终止"这个缺陷才能通过。
+        // 现在 `IsLegal` 与 `CandidateActions` 同源，夹具必须停在视界之前。
         while (state.NowMs < 91_000)
         {
-            if (!kernel.AdvanceToNextEvent(state, 300_000, out var next, out _))
+            if (!kernel.AdvanceToNextEvent(state, 120_000, out var next, out _))
                 break;
             state = next;
         }

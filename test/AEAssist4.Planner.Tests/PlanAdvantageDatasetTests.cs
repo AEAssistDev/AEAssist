@@ -89,7 +89,13 @@ public sealed class PlanAdvantageDatasetTests
         var error = Assert.Throws<InvalidDataException>(
             () => PlanAdvantageDataset.Load(artifacts, Header(), new[] { Sample() }));
         // 自检先失败：版本不合法，连"比两个头"都不该走到。
-        Assert.False(string.IsNullOrWhiteSpace(error.Message));
+        // **必须断言"为什么被拒"，不是"被拒了"。**
+        //
+        // 评审指出上一版只断言消息非空——任何 `InvalidDataException` 都能过，
+        // 于是它分不清"版本被拒"与"哈希被拒"。那样这条测试就不能证明 `Validate()`
+        // 真的在检查版本。
+        Assert.Contains("schema version", error.Message, StringComparison.Ordinal);
+        Assert.Contains("expected", error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

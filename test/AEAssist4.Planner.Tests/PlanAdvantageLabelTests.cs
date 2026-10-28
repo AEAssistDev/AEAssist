@@ -60,9 +60,14 @@ public sealed class PlanAdvantageLabelTests
             {
                 Consequence = new PlanAdvantageConsequence(
                     NextStateKey: next.ComputeCheapKey(),
-                    TargetStatusDelta: next.EnemyCount > 0 ? 1 : 0,
+                    // **数的是"用了几个槽位"，不是"有没有敌人"。**
+                    // 上一版写 `next.EnemyCount > 0 ? 1 : 0`，那是"场上还有敌人"，
+                    // 与"这一发挂了几个状态"无关——评审指出它对每个动作都恒为 1。
+                    TargetStatusDelta: CountTargetStatuses(next) - CountTargetStatuses(state),
                     SelfStatusDelta: next.SelfStatusCount - state.SelfStatusCount,
                     GaugeSlotDelta: next.GaugeSlotCount - state.GaugeSlotCount,
+                    // `ResourceCost` 来自动作事实表；这里如实填 0 是因为
+                    // `PlanAction` 不携带它（要查表），而不是"资源没花"。
                     ResourceSpent: 0)
             };
         }
@@ -264,8 +269,35 @@ public sealed class PlanAdvantageLabelTests
 
         Assert.True(venomous >= 0, "venomous-bite(100) must be a candidate at this state");
         Assert.True(rainOfDeath >= 0, "rain-of-death(117) must be a candidate at this state");
-        // 相同威力 ⇒ 若表示只编码威力，它们会同形；标签必须不同。
-        Assert.NotEqual(buffer[venomous], buffer[rainOfDeath]);
+
+        // **必须比较"标签"，不是"动作"。**
+        //
+        // 上一版这里写 `Assert.NotEqual(buffer[venomous], buffer[rainOfDeath])`——
+        // 那两个 `PlanAction` 的 `ActionId` 本来就不同（100 vs 117），断言恒真，
+        // 而它**从未碰到** `PlanAdvantageLabel` 或 `Consequence`。
+        // 评审把它判成 blocker 是对的：测试名承诺"同威力不同后果可区分"，
+        // 实际只证明了"两个不同 id 的动作不相等"。
+        var labels = LabelCandidates(kernel, start, start.NowMs + 1_200, PlanOracleLimits.Small, buffer, out var count);
+        PlanAdvantageLabel? venomousLabel = null;
+        PlanAdvantageLabel? rainLabel = null;
+        for (var index = 0; index < count; index++)
+        {
+            if (labels[index].ActionId == 100)
+                venomousLabel = labels[index];
+            if (labels[index].ActionId == 117)
+                rainLabel = labels[index];
+        }
+
+        Assert.NotNull(venomousLabel);
+        Assert.NotNull(rainLabel);
+
+        // 两条标签必须不同（record 相等含 ActionId / Target / Consequence）。
+        Assert.NotEqual(venomousLabel!.Value, rainLabel!.Value);
+
+        // 而且**后果确实不同**：一个挂目标 DoT、一个不挂。
+        Assert.NotEqual(
+            venomousLabel.Value.Consequence.TargetStatusDelta,
+            rainLabel.Value.Consequence.TargetStatusDelta);
     }
 
     /// <summary>
@@ -308,6 +340,25 @@ public sealed class PlanAdvantageLabelTests
         dead.IsDead = true;
         Assert.True(kernel.IsTerminal(dead, 1_200));
         Assert.Equal(0, kernel.CandidateActions(dead, buffer, out _));
+
+        // **`IsLegal` 必须与 `CandidateActions` 同源。**
+        //
+        // 评审 M3：修完 `CandidateActions` 之后，`IsLegal` 仍是第二个真相源——
+        // 实测同一帧上 `candidates=0` 而 `legalPerIsLegal=33`。
+        // 那条矛盾只在"逐点问 `IsLegal`"的调用方上显形（今天的三个消费者都先查
+        // `IsTerminal`，所以是潜伏的），但潜伏不等于没有。
+        var probe = PlanAction.Of(100, PlanActionKind.Gcd, PlanTarget.EnemyOf(7UL, 1));
+        foreach (var terminal in new[] { combatEnded, dead })
+        {
+            Assert.False(
+                kernel.IsLegal(terminal, probe, out var why),
+                "a terminal state must reject every action, so IsLegal and CandidateActions agree");
+            Assert.False(string.IsNullOrWhiteSpace(why), "the rejection must carry a reason");
+        }
+
+        // 对照：非终止状态上同一个动作仍然合法（否则上面两条可能只是"全拒"）。
+        Assert.True(kernel.IsLegal(start, probe, out _));
+
     }
 
     /// <summary>
@@ -394,5 +445,22 @@ public sealed class PlanAdvantageLabelTests
         Assert.Equal(0, legalButAbsent);
         Assert.Equal(0, rejectedWithoutReason);
         Assert.True(rejectedWithReason > 0, "the fixture must actually reject something, or this test proves nothing");
+    }
+
+    // 数"第一个敌人身上用了几个状态槽位"。目标状态条数的变化就是"这一发挂了什么"。
+    private static int CountTargetStatuses(in PlannerState state)
+    {
+        if (state.EnemyCount == 0)
+            return 0;
+
+        var used = 0;
+        var statuses = state.Enemies[0].Statuses;
+        for (var index = 0; index < PlanCapacity.EnemyStatusesPerEnemy; index++)
+        {
+            if (statuses[index].IsUsed)
+                used++;
+        }
+
+        return used;
     }
 }

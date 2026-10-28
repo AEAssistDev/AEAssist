@@ -31,8 +31,17 @@ public sealed class PlanAdvantageDataset
     /// <summary>样本（只读）。</summary>
     public ReadOnlyMemory<PlanAdvantageLabel> Labels { get; }
 
-    /// <summary>构造一份数据集。头与样本都必须存在。</summary>
-    public PlanAdvantageDataset(PlannerArtifactHeader header, ReadOnlyMemory<PlanAdvantageLabel> labels)
+    /// <summary>
+    /// 构造一份数据集。**私有**：装载只能走 <see cref="Load"/>，否则版本门可被绕过。
+    ///
+    /// <para>
+    /// 这里踩过一次：第一版是 `public`，于是 `new PlanAdvantageDataset(任意的头, 任意样本)`
+    /// 完全跳过了头校验——而类文档与提交信息都写着"装载只有一个入口"。
+    /// **文档说的是意图，可见性才是事实**；两者不一致时只有事实被强制。
+    /// 改成私有后，"唯一入口"这句话在**编译期**成立，而不是靠约定。
+    /// </para>
+    /// </summary>
+    private PlanAdvantageDataset(PlannerArtifactHeader header, ReadOnlyMemory<PlanAdvantageLabel> labels)
     {
         Header = header;
         Labels = labels;

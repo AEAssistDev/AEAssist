@@ -247,6 +247,22 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <inheritdoc />
     public bool IsLegal(in PlannerState state, in PlanAction action, out string? reason)
     {
+        // **终止状态没有任何合法动作。**
+        //
+        // `CandidateActions` 已经委托 `IsTerminal`（那个修复在 P4 第 2 条），但 `IsLegal`
+        // 之前仍然是**第二个真相源**：它照样对终止状态返回 true。实测那个状态下
+        // `candidates=0` 而 `legalPerIsLegal=33`——同一帧上"没有候选"与
+        // "33 个都合法"同时为真。
+        //
+        // 今天没有活着的消费者会读错（三处调用方都先查 `IsTerminal`），
+        // 但任何**逐点**问 `IsLegal` 的调用方（优势标签、候选模型、估值）都会拿到假的"可以"。
+        // 所以这里补上，让"终止"只有一个判据来源。
+        if (IsTerminal(state, _horizonMs))
+        {
+            reason = "the state is terminal, so no action is legal";
+            return false;
+        }
+
         // 约束集先判：硬禁令是外部意图，机制层没有资格放行。
         if (_constraints is { } constraints &&
             constraints.IsProhibited(state.NowMs, action.ActionId, action.Kind, action.Target.Enemy))
