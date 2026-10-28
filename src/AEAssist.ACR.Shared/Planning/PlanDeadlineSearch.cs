@@ -88,6 +88,15 @@ public static class PlanDeadlineSearch
             for (var index = 0; index < count; index++)
             {
                 var action = candidateBuffer[index];
+
+                // **必须先过 `IsLegal`，不能只看 `Apply` 成不成功。**
+                // 重放器会先查 `IsLegal`；实测我漏了这一步，下潜产出的轨迹在第 13 步
+                // 被重放拒绝（原因 "no charge left in the recast group"）——
+                // 也就是说 `Apply` 对某些非法动作仍然会返回 true（它更宽松），
+                // 而"能 Apply"不等于"合法"。候选域与合法性是两个判据，必须都过。
+                if (!kernel.IsLegal(state, action, out _))
+                    continue;
+
                 if (!kernel.Apply(state, action, out var next, out var effectiveAtMs))
                     continue;
 
@@ -142,6 +151,38 @@ public static class PlanDeadlineSearch
             if (state.NowMs >= horizonMs)
                 break;
 
+            // **优先用"等待"这个一等动作推进时间，而不是裸 Advance 步。**
+            //
+            // 实测对照：oracle 的最优轨迹是 `[动作, 等待, 动作, 等待, ...]`，
+            // 只在最后有一个 `Advance to 12000`；而我的下潜是 `[动作, Advance, 动作, Advance, ...]`。
+            // 后者**不可重放**：`PlanIndependentReplay` 对 Advance 步只做 `state.AdvanceTo(...)`，
+            // 而它明确只"动时间与必然变化的剩余量"、**不结算被动事件**；
+            // `AdvanceToNextEvent` 则会结算。于是同一个时刻（实测 3700）
+            // 两条路径产出**不同的状态键**（1475… vs 2422…），第 13 步 `IsLegal` 就报
+            // "no charge left in the recast group"。
+            //
+            // 用等待动作推进则没有这个问题：等待走 `Apply`，重放也走 `Apply`，两边同一套语义。
+            var waitIndex = -1;
+            for (var index = 0; index < count; index++)
+            {
+                if (candidateBuffer[index].IsWait)
+                {
+                    waitIndex = index;
+                    break;
+                }
+            }
+
+            if (steps.Count < maxDepth && waitIndex >= 0
+                && kernel.IsLegal(state, candidateBuffer[waitIndex], out _)
+                && kernel.Apply(state, candidateBuffer[waitIndex], out var waited, out _)
+                && waited.NowMs > state.NowMs)
+            {
+                steps.Add(PlanStep.FromAction(candidateBuffer[waitIndex]));
+                state = waited;
+                continue;
+            }
+
+            // 没有等待可用时才退回裸 Advance（此时轨迹可能不可重放，调用方会用重放校验）。
             if (steps.Count < maxDepth
                 && kernel.AdvanceToNextEvent(state, horizonMs, out var advanced, out var dueAt)
                 && advanced.NowMs > state.NowMs)

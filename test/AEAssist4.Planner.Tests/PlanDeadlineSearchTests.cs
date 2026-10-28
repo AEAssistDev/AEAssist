@@ -209,6 +209,50 @@ public sealed class PlanDeadlineSearchTests
         Assert.Equal(first.StepCount, second.StepCount);
     }
 
+    /// <summary>
+    /// **下潜产出的轨迹必须能被独立重放。**
+    ///
+    /// <para>
+    /// 这条是本轮最重要的发现的固化。下潜第一版用裸 <c>Advance</c> 步推进时间，
+    /// 而轨迹在 h=12000 上**重放失败**。根因是两种推进语义不同：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description><c>PlannerState.AdvanceTo</c> 只"动时间与必然变化的剩余量"，**不结算被动事件**；</description></item>
+    /// <item><description><c>kernel.AdvanceToNextEvent</c> **会**结算被动事件。</description></item>
+    /// </list>
+    /// <para>
+    /// 实测：同一时刻（3700）两条路径给出**不同的状态键**（1475… vs 2422…），
+    /// 于是第 13 步 <c>IsLegal</c> 报 "no charge left in the recast group"。
+    /// 而 oracle 的轨迹是 `[动作, 等待, 动作, 等待, …]`——它用**等待动作**推进时间。
+    /// 下潜改用等待后即可重放，且同一条轨迹在 h=12000 上拿到 2495 分。
+    /// </para>
+    /// <para>
+    /// 判据：下潜在两个视界上都必须产出**可重放**的轨迹，且重放分数与自算分数逐位一致。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheSeededDiveProducesReplayableTrajectories()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        foreach (var horizonMs in new long[] { 1_800, 12_000 })
+        {
+            var horizon = start.NowMs + horizonMs;
+
+            // 步数给足：12000 的视界要约 20 个"动作+等待"对才能走到。
+            var dive = PlanDeadlineSearch.GreedyDiveForSeed(kernel, start, horizon, 40, buffer);
+            Assert.True(dive.Length > 0, $"h={horizonMs}: the dive must produce a trajectory");
+
+            Assert.True(
+                PlanIndependentReplay.TryReplay(kernel, start, dive, horizon, out var replay),
+                $"h={horizonMs}: the dive trajectory must be independently replayable");
+
+            // 自算分数与重放分数必须一致——否则两个计分口径不同。
+            Assert.Equal(PlanDeadlineSearch.ScoreOfSteps(kernel, start, dive, horizon), replay.Score, 3);
+        }
+    }
+
     /// <summary>**退化输入返回空结果**，而不是崩。</summary>
     [Fact]
     public void DegenerateInputsReturnNoResult()
