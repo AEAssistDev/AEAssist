@@ -180,6 +180,48 @@ public sealed class PlanTargetObligationTests
     }
 
     /// <summary>
+    /// **一条错过的目标面义务必须产出「点名」的不可行证据，并且带着进度。**
+    ///
+    /// <para>
+    /// 这是这一格与"永远无法失败的义务"的分界线。契约要求不可行证据必须能追到具体哪一条
+    /// （<see cref="PlanInfeasibilityEvidence.NamesIdentity"/>），而目标面义务的"主体"是次数
+    /// 而不是 id，所以它的标签里必须额外带**做到几次**——只说"要 3 次"而不说"做到了 0 次"，
+    /// 读者无法区分"差一点"与"完全没动"。
+    /// </para>
+    /// <para>
+    /// 走的是**内核的时间推进**（<see cref="BardMechanics.AdvanceTo"/>），不是直接改
+    /// <c>NowMs</c>：错过标记由推进路径负责，绕过它就测不到生产路径。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AMissedTargetObligationProducesNamedEvidenceWithProgress()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref seed, PlanTargetId.For(7UL, 1));
+
+        // 窗口 [1000, 2000) 内要落地 3 次：起点上一个 GCD 都做不到，必然错过。
+        Assert.True(seed.TryAddTargetObligation(3, 1_000, 2_000, PlanFactStamp.Observed));
+
+        // 用内核的推进路径越过窗口末端（它会调用 `MarkMissedObligations`）。
+        BardMechanics.AdvanceTo(ref seed, 5_000);
+        Assert.Equal(1, seed.MissedObligationCount);
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var result = PlanOracle.Solve(kernel, seed, seed.NowMs + 10_000, PlanOracleLimits.Small, buffer);
+
+        Assert.Equal(PlanResultStatus.Infeasible, result.Status);
+        Assert.True(result.Evidence.Length > 0, "an infeasible result must carry evidence");
+
+        var evidence = result.Evidence.Span[0];
+        Assert.Equal(PlanInfeasibilityKind.ObligationUnreachable, evidence.Kind);
+        Assert.True(evidence.NamesIdentity, "the evidence must name which obligation was missed");
+        // 标签里既有"要几次"也有"做到几次"。
+        Assert.Contains("progress=", evidence.Detail, StringComparison.Ordinal);
+        Assert.Contains("TargetObligation", evidence.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// **自我 buff 不能满足目标面义务。** 这是"可信"的全部内容。
     ///
     /// <para>
