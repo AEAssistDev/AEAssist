@@ -575,6 +575,24 @@ public static class PlanOracle
 
             if (_kernel.IsTerminal(state, _horizonMs))
             {
+                // **带着已错过的义务到达末端，不是"完成"，是"死路"。**
+                //
+                // P3 第四次评审 N1：`RecordCompletion` 在 `IsTerminal` 为真时**无条件**记录，
+                // 于是"走到视界、但义务没做"被判成可行解。实测修前：
+                // `ActionObligation#100@[2000,8000)` + 视界 10 000 ⇒ 
+                // `Feasible score=1516`，方案里一次都没打 100；
+                // subject 换成不存在的 `999_999` ⇒ 结果逐字节相同。
+                //
+                // 违反 `planner-acceptance-v1.md` 必过门"义务无解不得静默成功"。
+                //
+                // `ToyKernel` 靠"义务已错过 ⇒ 候选为空"把它变成死路，而真实内核的
+                // `IsTerminal` 只看时间/死亡/战斗结束——所以两个内核在这一点上语义不同。
+                // 这里以内核无关的方式补上同一条判据：**末端带 Missed 义务就不算答案**。
+                if (state.MissedObligationCount > 0)
+                {
+                    return;
+                }
+
                 RecordCompletion(state, accumulatedReward);
                 return;
             }

@@ -226,4 +226,61 @@ public sealed class PlanBudgetScannerTests
             $"the reconcilable budget must show a real gap, got {sweep.Points[^1].Report.MeanGap}");
 
         Assert.True(sweep.ImprovesWithBudget, "more budget must not make the reading worse");
+    }
+    /// <summary>
+    /// **多起点预算扫描不得把"可比集变大"读成"变差"**（P3 第四次评审 N2）。
+    ///
+    /// <para>
+    /// 评审实测：多起点 `h=1800` 的读数是 `c=0/1/1/4/4`、`mean=NaN/0/0/150/150`，
+    /// 而旧判据在此给 `ImprovesWithBudget = False`——因为它在**可比集不同**时也比均值，
+    /// 把"覆盖率从 1 涨到 4"读成了"均值变差"。
+    /// </para>
+    /// <para>
+    /// **多起点才是 CLI 的实际形状**（`teacher-labels` 用 4 个采样起点），
+    /// 所以单起点测试通过还不够。
+    /// </para>
+    /// <para>
+    /// 判据：真实域 + 4 个异时刻起点 + h=1800，必须 `improves=True`；
+    /// 且至少有一档 `ComparableCount` **严格大于**前一档（否则"覆盖率变大"这个前提不成立，
+    /// 测试会变成空转）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AMultiStartBudgetSweepDoesNotMistakeCoverageForRegression()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref seed, PlanTargetId.For(7UL, 1));
+
+        var starts = new PlannerState[4];
+        var count = new PlanStateSampler(kernel, seed: 11).Sample(seed, 60_000, 4, 6, starts);
+        Assert.True(count > 1, $"the fixture needs several sampled starts, got {count}");
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var destination = new PlanBudgetPoint[5];
+
+        var sweep = PlanBudgetScanner.Run(
+            kernel,
+            starts.AsSpan(0, count),
+            horizonMs: 1_800,
+            budgets: new[] { 100, 5_000, 50_000, 200_000, 500_000 },
+            maxActions: 8,
+            candidateBuffer: buffer,
+            referenceSearch: PlanGreedyReferenceSolver.Instance,
+            destination: destination);
+
+        // 前置：可比集必须真的变大（否则这条测试验的不是那个形状）。
+        var grew = false;
+        for (var index = 1; index < sweep.Count; index++)
+        {
+            if (sweep.Points[index].Report.ComparableCount > sweep.Points[index - 1].Report.ComparableCount)
+                grew = true;
+        }
+
+        Assert.True(grew, "the fixture must show the comparable set growing with budget");
+
+        Assert.True(
+            sweep.ImprovesWithBudget,
+            "a growing comparable set must not be read as a regression");
     }}

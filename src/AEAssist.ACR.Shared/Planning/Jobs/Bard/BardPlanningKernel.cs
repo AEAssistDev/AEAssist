@@ -365,6 +365,26 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <inheritdoc />
     public int CandidateActions(in PlannerState state, Span<PlanAction> destination, out bool truncated)
     {
+
+        // **义务已经错过 ⇒ 这一刻起没有任何合法延续，返回 0 让搜索把它记成死路。**
+        //
+        // P3 第四次评审 N1（blocker）：真实内核**缺**这条判据，而 `ToyKernel`
+        // 在同一个位置有它。后果是"义务在真实域完全不承重"，实测：
+        //   - `ActionObligation#100@[2000,8000)`、视界 10 000 ⇒ oracle 报
+        //     `Feasible score=1516`，而方案里**一次都没打 100**，末端已 `Missed`；
+        //   - 把 subject 换成域里不存在的 `999_999` ⇒ 结果**逐字节相同**（1516 / 13 步）。
+        //
+        // 违反 `planner-acceptance-v1.md` 的必过门"义务无解不得静默成功"。
+        // 而 406 条测试全绿，因为它们跑的是 `ToyKernel`——**测试替身比被测实现更严格**，
+        // 这是最难发现的一类缺口：替身守住了契约，真身没有。
+        //
+        // 直接后果之一是 `PlanCurriculum.ApplyMechanicSurface` 变成装饰：
+        // 第 4/5/6 格注入义务后 oracle 方案逐字节不变、分数逐位相同。
+        if (state.MissedObligationCount > 0)
+        {
+            truncated = false;
+            return 0;
+        }
         var written = 0;
         var total = 0;
 

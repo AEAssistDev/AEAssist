@@ -444,4 +444,59 @@ public sealed class PlanTeacherTests
             _ => PlanEvidenceLevel.Heuristic
         };
         Assert.Equal(expected, sample.EvidenceLevel);
+    }
+    /// <summary>
+    /// **真实诗人内核上义务必须承重**（P3 第四次评审 N1 —— 本轮最严重的缺陷）。
+    ///
+    /// <para>
+    /// 修前实测：起点带 `ActionObligation#100@[2000,8000)`、视界 10 000，
+    /// oracle 报 `Feasible score=1516`，而方案里**一次都没打 100**，末端已 `Missed`。
+    /// 把 subject 换成域里不存在的 `999_999`，结果**逐字节相同**。
+    /// 违反 `planner-acceptance-v1.md` 必过门"义务无解不得静默成功"。
+    /// </para>
+    /// <para>
+    /// <b>为什么 406 条测试全绿却漏了它</b>：它们跑的是 `ToyKernel`，而 `ToyKernel`
+    /// 在 `CandidateActions` 里有一条"义务已错过 ⇒ 返回 0"的判据，**真实内核没有**。
+    /// 测试替身比被测实现更严格——这是最难发现的一类缺口。
+    /// </para>
+    /// <para>
+    /// 判据两侧，缺一不可：① 可满足的义务必须**真的被满足**（方案里出现该动作）；
+    /// ② 不可满足的义务**不得**报 `Feasible`。只验 ② 会被"一律报不可行"骗过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ObligationsActuallyBindOnTheRealKernel()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref seed, PlanTargetId.For(7UL, 1));
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // ① 可满足：方案里必须真的出现该动作。
+        var satisfiable = seed;
+        Assert.True(satisfiable.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 100,
+            seed.NowMs + 2_000, seed.NowMs + 8_000, PlanFactStamp.Observed));
+
+        var satisfied = PlanOracle.Solve(kernel, satisfiable, satisfiable.NowMs + 10_000, PlanOracleLimits.Small, buffer);
+        Assert.Equal(PlanResultStatus.Feasible, satisfied.Status);
+
+        var played = 0;
+        foreach (var step in satisfied.Steps.ToArray())
+        {
+            if (!step.IsAdvance && step.Action.ActionId == 100)
+                played++;
+        }
+
+        Assert.True(played > 0, "a satisfiable obligation must actually be satisfied by the plan");
+
+        // ② 不可满足：不得报 Feasible。
+        var impossible = seed;
+        Assert.True(impossible.TryAddObligation(
+            PlanConstraintKind.ActionObligation, 999_999,
+            seed.NowMs + 2_000, seed.NowMs + 8_000, PlanFactStamp.Observed));
+
+        var unsatisfied = PlanOracle.Solve(kernel, impossible, impossible.NowMs + 10_000, PlanOracleLimits.Small, buffer);
+        Assert.NotEqual(PlanResultStatus.Feasible, unsatisfied.Status);
     }}

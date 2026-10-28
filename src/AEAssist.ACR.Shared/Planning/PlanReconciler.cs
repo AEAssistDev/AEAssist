@@ -251,9 +251,16 @@ public readonly record struct PlanBudgetSweep(PlanBudgetPoint[] Points)
                 if (current.ComparableCount < previous.ComparableCount)
                     return false;
 
-                // 两侧都可比时才比 gap；一侧不可比时 gap 是 NaN，比不了。
-                if (previous.ComparableCount > 0
-                    && current.ComparableCount > 0
+                // **只有可比集相同时才比 `MeanGap`。**
+                //
+                // 评审两次指出这里：可比集从 1 涨到 4 时，`MeanGap` 也从
+                // "那 1 个起点的均值"变成"4 个起点的均值"——**两个数不是同一个
+                // 总体的统计量，不可比**。原判据直接比大小，于是把"覆盖率变大"
+                // 读成了"变差"，给出反结论。
+                //
+                // 可比集不同 ⇒ 只承认"覆盖率变高"那半边（上面已判不减），不比均值。
+                if (previous.ComparableCount == current.ComparableCount
+                    && previous.ComparableCount > 0
                     && current.MeanGap > previous.MeanGap)
                 {
                     return false;

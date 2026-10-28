@@ -633,6 +633,19 @@ public static class BardMechanics
             // 区间里没有事件就没有需要切的东西。
             ApplySlice(ref state, PlannerClock.IsKnown(next) ? next : toMs);
         }
+
+        // **时间推过义务窗口的末端就必须把它标成错过。**
+        //
+        // P3 第四次评审 N1 的**真正根因**：`MarkMissedObligations` 只在
+        // `AdvanceObligations`（应用动作那条路径）里被调用，而**时间推进**这条路径不调用它。
+        // 于是"等过了窗口"的义务永远不会变成 `Missed`，`CandidateActions` 里那条
+        // "已错过 ⇒ 返回 0"的判据也永远不触发。
+        //
+        // 实测（修前）：一条 `ActionObligation#100@[2000,8000)`、视界 10 000，
+        // oracle 报 `Feasible score=1516`，方案里一次都没打 100；
+        // 把 subject 换成域里不存在的 `999_999` ⇒ 结果**逐字节相同**。
+        // 违反 `planner-acceptance-v1.md` 必过门"义务无解不得静默成功"。
+        state.MarkMissedObligations();
     }
 
     /// <summary>
