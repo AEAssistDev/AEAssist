@@ -1132,9 +1132,14 @@ internal static class Program
         var measuredText = provableStages.Length.ToString(CultureInfo.InvariantCulture);
         var totalText = PlanCurriculum.Steps.Length.ToString(CultureInfo.InvariantCulture);
         var skippedText = skippedStages.ToString(CultureInfo.InvariantCulture);
+        // **"skipped" 必须显式标成 Untested，不能与"pass"同形。**
+        //
+        // 契约 §3.3 把门槛的适用域收窄到"oracle 能自证最优的那几格"（实测 2/6），
+        // 其余格记 `Untested`。冻结规则 3：**未测不得算过**。
         Console.WriteLine(
             $"curriculum: measured={measuredText}/{totalText} skipped={skippedText} "
             + $"withinFrozenBound={stageGapWithinBound} "
+            + $"skippedVerdict=Untested "
             + "skippedReason=oracle-cannot-prove-optimality-so-gap-does-not-exist");
         if (!stageGapWithinBound)
             return Fail("explore: a provable curriculum stage exceeds the frozen teacher-gap bound 200");
