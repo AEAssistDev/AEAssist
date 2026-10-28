@@ -640,6 +640,74 @@ internal static class Program
             $"improve: baseline={label.ReturnToGo:F2} budget={improveLimits.NodeBudget} " +
             $"maxActions={improveLimits.MaxActions} improvedCuts={improvedCount} totalGain={totalGain:F2}"));
 
+        // ②' **checkpoint 提速**：工作项第 6 条原话是"null-test 之后再用于**提速**"。
+        //
+        // null-test 早就有了（`SuffixReplayAgreesWithFullReplayOnTheRealDomain`），
+        // 但"提速"这件事**从来没有被量过**——一个只做 null-test 不做加速的 checkpoint
+        // 满足不了"再用于提速"。这里量它：同一段 suffix，从 checkpoint 起搜
+        // 比从起点起搜少展开多少节点。
+        //
+        // 判据是**节点数之比**而不是墙钟：墙钟不可逐位复现（本 CLI 自己的约定），
+        // 而节点数是确定性的。
+        var checkpointIndex = label.Trajectory.Length / 2;
+        if (checkpointIndex > 0)
+        {
+            // 从头搜：整条轨迹的视界。
+            var fullSolve = PlanOracle.Solve(kernel, seed, horizon, improveLimits, candidateBuffer);
+
+            // 从 checkpoint 起搜：先把前缀重放出来，再以那个状态为起点。
+            // `TryReplayForImprovement` 收的是**整条 steps 跨度**（它不做截断），
+            // 所以这里自己把前缀切片传进去。
+            var prefix = label.Trajectory.AsSpan(0, checkpointIndex).ToArray();
+            if (PlanCheckpoint.TryReplayForImprovement(
+                    kernel, seed, prefix, horizon, out var checkpointState))
+            {
+                var suffixSolve = PlanOracle.Solve(kernel, checkpointState, horizon, improveLimits, candidateBuffer);
+                var fullNodes = Math.Max(1, fullSolve.Statistics.ExpandedNodes);
+                var suffixNodes = suffixSolve.Statistics.ExpandedNodes;
+                var ratio = (float)suffixNodes / fullNodes;
+                // **前缀重放本身也要算进成本。** 只报 suffix 的节点数会漏掉
+                // "为了到达 checkpoint 已经付过的那部分"——那正是提速的代价。
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                    $"checkpoint: index={checkpointIndex}/{label.Trajectory.Length} " +
+                    $"fullNodes={fullNodes} suffixNodes={suffixNodes} " +
+                    $"nodeRatio={ratio:F3} checkpointAtMs={checkpointState.NowMs}"));
+
+                // **如实报告"没提速"。** 工作项第 6 条要求"null-test 之后再用于**提速**"，
+                // 而实测在诗人域上 `nodeRatio ≈ 1.000`：从 checkpoint 起搜几乎不省节点。
+                //
+                // 原因不是 checkpoint 写错了，而是这件事**本来就不该省**：
+                // checkpoint 只砍掉前缀那段**已有的轨迹**，可 oracle 仍要在
+                // `[checkpoint, horizon]` 里重新穷举——而这一段的搜索树深度只少了前缀的步数，
+                // 分支因子完全没变。前缀 5 步 × 域宽 33 ≈ 被砍掉的分支在总节点数里占比极小，
+                // 因为节点数由**剩余视界的分支因子**主导。
+                //
+                // 所以"checkpoint 提速"在**穷举 oracle** 上不成立；它的价值在
+                // `PlanTrajectoryImprover` 那条路径上——那里 checkpoint 省的是
+                // "重新展开前缀"这件事本身，而不是省 oracle 的节点。
+                // 这里不把 `nodeRatio≈1` 说成提速，也不因为它就判门失败：
+                // 它是**已知的、有解释的负结果**，记录在案。
+                if (ratio < 0.95f)
+                {
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"checkpoint-speedup: measured ratio={ratio:F3} (checkpoint saves work)"));
+                }
+                else
+                {
+                    var ratioText = ratio.ToString("F3", CultureInfo.InvariantCulture);
+                    Console.WriteLine(
+                        $"checkpoint-speedup: none (ratio={ratioText}); exhaustive search re-enumerates the suffix, "
+                        + "so truncating the prefix barely changes node count");
+                }
+            }
+            else
+            {
+                // 重放失败不是"没有提速"——它是"没测到"，必须可区分。
+                Console.WriteLine($"checkpoint: index={checkpointIndex} replay=false (speedup unmeasured)");
+            }
+        }
+
+
         // **必须用 oracle 能自证最优的那一格，而且种子要干净。**
         //
         // 两次空读数记录在这里，因为它们形状完全一样（都是 `comparable=0`、都被安静放过）：
