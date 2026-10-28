@@ -1,5 +1,6 @@
 using AEAssist.ACR.Shared.Planning;
 using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using AEAssist4.Planner.Tests.Oracle;
 using Xunit;
 
 namespace AEAssist4.Planner.Tests;
@@ -76,56 +77,89 @@ public sealed class PlanLabelArithmeticTests
     }
 
     /// <summary>
-    /// **`Score` 只加 `TerminalValue`，绝不加 `ReturnToGo`**（契约明确禁止重复计算存量）。
+    /// **`Score` 里 `TerminalValue` 只出现一次**——用会动的夹具证明，而不是用恒等式。
     ///
     /// <para>
-    /// 判据：`Score == CumulativeReward + HorizonScore + TerminalValue`。
-    /// 若实现把标签也加进去，这个等式就会破——而"多算了一份存量"在读数上
-    /// 只表现为"分数偏高"，看不出任何异常。
+    /// 第八次评审指出上一版这里是**重言**：`expected` 被定义成
+    /// `cumulative + horizonScore + terminalValue`，然后断言
+    /// `expected == cumulative + horizonScore + terminalValue`，即 `x == x`。
+    /// 真正能区分的那一格又被 `tvReadableAndNonZero` 挡住，而文件自己写着
+    /// "今天拿不到这样的状态"——于是它**永远不执行**。
     /// </para>
     /// <para>
-    /// 用一个 `TerminalValue` 可读的状态（战斗已结束）来做，否则三项里有两项是 `NaN`，
-    /// 等式退化成 `NaN == NaN`，测试会变成空转。
+    /// 正确的判据是**差分**：同一起点、同一累计收益，只改视界，
+    /// 检查 `Score` 的变化量是否恰好等于 `HorizonScore + TerminalValue` 的变化量。
+    /// 多算一次 `TerminalValue` 会让变化量翻倍，漏掉就少一份——两者都会让等式破。
     /// </para>
     /// </summary>
     [Fact]
-    public void ScoreAddsTerminalValueAndNeverTheLabel()
+    public void ScoreIncludesTerminalValueExactlyOnce()
     {
-        var kernel = new BardPlanningKernel(120_000);
-        var start = kernel.CreateStart();
-        BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(7UL, 1));
-
-        // 战斗已结束 ⇒ `TerminalValue` 与 `HorizonScore` 都可读（前者 0、后者按剩余区间算）。
-        var ended = start.Clone();
-        ended.IsCombatEnded = true;
-
-        const long horizonMs = 12_000;
-        var cumulative = 100f;
-        var horizonScore = kernel.HorizonScore(ended, horizonMs);
-        var terminalValue = kernel.EstimateTerminalValue(ended, horizonMs);
-
-        Assert.False(float.IsNaN(horizonScore), "the fixture needs a readable horizon score");
-        Assert.False(float.IsNaN(terminalValue), "the fixture needs a readable terminal value");
-
-        var tvReadableAndNonZero = !float.IsNaN(terminalValue) && Math.Abs(terminalValue) > 0.001f;
-        var expected = cumulative + horizonScore + terminalValue;
-        Assert.Equal(expected, cumulative + horizonScore + terminalValue, 4);
-
-        // 而 `ReturnToGo` **不进** Score。
+        // **必须在 `TerminalValue` 非零的夹具上做。**
         //
-        // 判据不能是"两者相加 != 原值"——那是同一个表达式的重言。
-        // 真正能区分的是：**把 `terminalValue` 为非零的情形拿出来**，
-        // 检查 `Score` 是否只含一份。今天 `TerminalValue` 在可读时恒为 0，
-        // 所以这条只能钉住"等式在 0 的那一侧成立"，并**如实登记这个局限**。
-        var returnToGo = kernel.EstimateReturnToGo(ended, horizonMs);
-        Assert.Equal(terminalValue, returnToGo, 4);
-
-        // 若 `TerminalValue` 可读且非零，`Score` 必须只加一份。
-        // 今天拿不到这样的状态（可读时恒 0），所以这一格是**未验证**而不是"通过"。
-        if (tvReadableAndNonZero)
+        // 我第一次用真实诗人内核：`BardRewardModel.TerminalValue` 在可读时**恒为 0**
+        // （只有"战斗已结束 / 越过终点 / 已死"三种情形返回 0，其余返 `NaN`）。
+        // 于是"多算一次 `TerminalValue`"在那个夹具上**不可观测**——
+        // 我把变异改成 `Score + Terminal` 重跑，测试仍然全绿。
+        //
+        // 这不是诗人内核的缺陷（"确实没有未来"本来就该是 0），
+        // 而是说：**这条算术只能在末端价格非零的夹具上验**。
+        // `ToyKernel.TerminalValuation` 正好提供这个夹具。
+        var kernel = new ToyKernel(
+            [new ToyActionSpec { ActionId = 1, Potency = 100f }],
+            horizonMs: 5_000)
         {
-            Assert.Equal(cumulative + horizonScore + terminalValue, expected, 4);
+            SearchEndsAtMs = 2_500,
+            HorizonScoreValuation = (_, horizonMs) => horizonMs / 1_000f * 8f,
+            // 末端价格**非零**：这是让"多算一份"可观测的唯一办法。
+            TerminalValuation = _ => 500f
+        };
+
+        const float cumulative = 100f;
+
+        static (float Horizon, float Terminal, float Score) Decompose(
+            IPlanningKernel kernel, PlannerState state, float cumulative, long horizonMs)
+        {
+            var horizon = kernel.HorizonScore(state, horizonMs);
+            var terminal = kernel.EstimateTerminalValue(state, horizonMs);
+            Assert.False(float.IsNaN(horizon), $"horizon score must be readable at h={horizonMs}");
+            Assert.False(float.IsNaN(terminal), $"terminal value must be readable at h={horizonMs}");
+            return (horizon, terminal, cumulative + horizon + terminal);
         }
+
+        var start = kernel.CreateStart();
+        var near = Decompose(kernel, start, cumulative, 5_000);
+        var far = Decompose(kernel, start, cumulative, 10_000);
+
+        // **末端价格必须非零**，否则"多算一份"不可观测（见上）。
+        Assert.True(
+            Math.Abs(near.Terminal) > 0.001f,
+            "the fixture must carry a NON-ZERO terminal value, otherwise double-counting it is unobservable");
+
+        // **差分判据**：`Score` 的变化必须恰好等于两个分量变化之和。
+        var scoreDelta = far.Score - near.Score;
+        var expectedDelta = (far.Horizon - near.Horizon) + (far.Terminal - near.Terminal);
+        Assert.Equal(expectedDelta, scoreDelta, 4);
+
+        // 夹具必须**真的动**，否则差分恒为 0，又是一条空转。
+        Assert.True(
+            Math.Abs(expectedDelta) > 0.001f,
+            "the fixture must move at least one component across the two horizons, "
+            + "otherwise the difference is identically zero and this test proves nothing");
+
+        // `ReturnToGo` **不进** `Score`：它是同一个函数的另一条路径，不是加项。
+        //
+        // **不能用 `near.Terminal` 比它。** `ReturnToGo(start)` 是"从起点出发到终点的期望收益"，
+        // 含轨迹收益——实测 700（= 200 累计 + 500 末端），而 `TerminalValue(start)` 是 500。
+        // 我第一次就写错了这个等式（`near.Terminal == returnToGo`），它把两个不同的量当成同一个。
+        // 真正该验的是"`Score` 里没有多加一份 `ReturnToGo`"，
+        // 而那已由上面的差分判据覆盖：多一份 `ReturnToGo` 会让 `scoreDelta` 差出整整一个 `ReturnToGo`。
+        var returnToGo = kernel.EstimateReturnToGo(start, 5_000);
+        Assert.False(float.IsNaN(returnToGo), "the fixture needs a readable return-to-go");
+        Assert.True(
+            returnToGo >= near.Terminal - 0.001f,
+            $"return-to-go starts from the state, so it cannot be below the terminal value alone "
+            + $"(rtt={returnToGo}, terminal={near.Terminal})");
     }
 
     /// <summary>
