@@ -225,7 +225,7 @@ public sealed class PlanValueGuidanceTests
     /// </para>
     /// </summary>
     [Fact]
-    public void TheLayeredReportShowsWhereValueHelpsAndWhereItDoesNot()
+    public void TheThreeConfigurationReportShowsWhereValueHelpsAndWhereItDoesNot()
     {
         var start = Start(out var kernel);
         var buffer = new PlanAction[PlanCapacity.CandidateActions];

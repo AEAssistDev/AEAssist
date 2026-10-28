@@ -38,10 +38,6 @@ public static class PlanCurriculumInduction
         // oracle 是否自证最优。
         bool OptimalityProven)
     {
-        /// <summary>诱导搜索相对已证最优的差距；oracle 未证最优时为 `NaN`。</summary>
-        public readonly float Gap => OptimalityProven && !float.IsNaN(OracleScore) && !float.IsNaN(InducedScore)
-            ? OracleScore - InducedScore
-            : float.NaN;
         /// <summary>
         /// 诱导搜索相对已证最优的差距；oracle 未证最优时为 `NaN`。
         ///
@@ -52,6 +48,9 @@ public static class PlanCurriculumInduction
         /// oracle=1217 induced=1480 —— 诱导超过了一个**没有自证最优**的参照。
         /// </para>
         /// </summary>
+        public readonly float Gap => OptimalityProven && !float.IsNaN(OracleScore) && !float.IsNaN(InducedScore)
+            ? OracleScore - InducedScore
+            : float.NaN;
 
         /// <summary>诱导搜索相对盲搜的改善；任一侧缺失时为 `NaN`。</summary>
         public readonly float GainOverBlind => float.IsNaN(InducedScore) || float.IsNaN(BlindScore)

@@ -357,7 +357,7 @@ WithObligation            是         33    1040.0  [107, 36976, 3562]
 第二行的依据是句子结构本身：三个配置在前、"分层报告"紧跟其后，说的是"按这三种配置分别报质量"，
 而不是"按环境族分别报"。对应的可执行物是 `PlanValueGuidanceTests`：
 
-- `TheLayeredReportShowsWhereValueHelpsAndWhereItDoesNot`（h=1800 有 V 严格更好，h=1200 并列——
+- `TheThreeConfigurationReportShowsWhereValueHelpsAndWhereItDoesNot`（h=1800 有 V 严格更好，h=1200 并列——
   **两侧都断言**，所以"V 总是有用"与"V 没用"两种过度声称都过不了）；
 - `ValueGuidanceMatchesOrBeatsGreedyWithoutExceedingTheOptimum`；
 - `AStarvedBudgetRefusesToClaimOptimalityWhileAnAmpleOneProvesIt`（高预算教师那一档）。
