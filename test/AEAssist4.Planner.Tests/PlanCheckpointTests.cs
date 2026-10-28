@@ -98,4 +98,50 @@ public sealed class PlanCheckpointTests
             Assert.False(bad.AgreesWithin(0.01f));
         }
     }
-}
+    /// <summary>
+    /// **推进步的被动收益不能用 `default(PlanAction)` 冒充"没有动作"**。
+    ///
+    /// <para>
+    /// P3 第五次评审 B1 的修复用 `RewardOfTransition(state, default, nextState, from, to)`
+    /// 取跨过区间的被动收益。而 `TransitionReward` 里有一行
+    /// `action.IsWait ? 0f : DirectRewardOf(action.ActionId, toMs)`——
+    /// **它真的会读 `ActionId`**。`default(PlanAction)` 的 `ActionId` 是 0，
+    /// 而 `BardAction.BurstShot` 恰好是枚举 0（这个仓库里记录过的陷阱）。
+    /// </para>
+    /// <para>
+    /// 判据：推进步的收益必须与"用一个**显式的 `Wait` 动作**"算出来的**完全相同**
+    /// ——`Wait` 是诚实的"没有动作"，`DirectRewardOf` 对它返回 0。
+    /// 若两者不等，说明 `default` 泄漏成了某个真实动作。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ADvanceEdgeRewardMatchesAnExplicitWait()
+    {
+        var kernel = new BardPlanningKernel(120_000);
+        var start = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(7UL, 1));
+
+        // 挂一条 DoT，让"纯推进"真的有被动收益。
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var seeded = start;
+        var count = kernel.CandidateActions(seeded, buffer, out _);
+        for (var index = 0; index < count; index++)
+        {
+            if (buffer[index].ActionId != 100 || buffer[index].Target.Enemy.IsNone)
+                continue;
+
+            kernel.Apply(seeded, buffer[index], out var afterDot, out _);
+            seeded = afterDot;
+            break;
+        }
+
+        var advanced = seeded;
+        advanced.AdvanceTo(seeded.NowMs + 3_000);
+
+        var withDefault = kernel.RewardOfTransition(seeded, default, advanced, seeded.NowMs, seeded.NowMs + 3_000);
+        var withWait = kernel.RewardOfTransition(
+            seeded, PlanAction.Wait(seeded.NowMs + 3_000), advanced, seeded.NowMs, seeded.NowMs + 3_000);
+
+        Assert.True(withDefault > 0f, "the fixture must have passive reward, otherwise this test is vacuous");
+        Assert.Equal(withWait, withDefault, 3);
+    }}
