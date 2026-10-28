@@ -34,14 +34,21 @@ public sealed class PlanCurriculumTests
         foreach (var step in steps)
             Assert.True(seen.Add(step.Stage), $"duplicate stage {step.Stage}");
 
+        // **严格递增，不是"不减"。**
+        //
+        // P3 第三次评审：原判据用 `>=`，而第 4/5 格参数**逐位相同**，
+        // 于是"4→5 这一级没升"被恒绿放过。课程的意义是"每一级都更难"，
+        // 重复格让"六级"退化成"五级"而读数上看不出来。
         for (var index = 1; index < steps.Length; index++)
         {
             Assert.True(
-                steps[index].HorizonMs >= steps[index - 1].HorizonMs,
-                $"horizon must not shrink at stage {steps[index].Stage}");
+                steps[index].HorizonMs > steps[index - 1].HorizonMs,
+                $"horizon must strictly grow at stage {steps[index].Stage}, " +
+                $"got {steps[index - 1].HorizonMs} then {steps[index].HorizonMs}");
             Assert.True(
-                steps[index].MaxActions >= steps[index - 1].MaxActions,
-                $"action budget must not shrink at stage {steps[index].Stage}");
+                steps[index].MaxActions > steps[index - 1].MaxActions,
+                $"action budget must strictly grow at stage {steps[index].Stage}, " +
+                $"got {steps[index - 1].MaxActions} then {steps[index].MaxActions}");
         }
 
         // 至少有一格严格更难（否则六格是同一个问题问六遍）。

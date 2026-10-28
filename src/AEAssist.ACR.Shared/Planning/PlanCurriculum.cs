@@ -138,11 +138,19 @@ public static class PlanCurriculum
             RequiresProvenOptimum: false, RequiresTarget: true,
             DifficultyNote: "crosses one full song cycle; NOT yet verifiable (needs ~20s proof)"),
 
+        // **第 4/5 格原来参数逐位相同**（P3 第三次评审）——horizon 30 000、actions 12、
+        // 两个布尔全等。那样"课程"在 4→5 这一级等于没升，而
+        // `TheSixStagesAreMonotonicallyHarder` 判的是"不减"，对重复格恒绿。
+        //
+        // 现在按各自要覆盖的机制面给不同参数：
+        // 第 5 格要覆盖"停手 + 目标变化 + 定时禁用/解禁"，这些事件**必须等到**
+        // 才会发生，所以它的视界比第 4 格更长；而"爆发持有"要求能**忍住不打**，
+        // 那需要更多决策步才看得出差别。
         new(PlanCurriculumStage.NonStandardResources, HorizonMs: 30_000, MaxActions: 12,
             RequiresProvenOptimum: false, RequiresTarget: true,
             DifficultyNote: "procs, recast groups, HP and target state"),
 
-        new(PlanCurriculumStage.Disruption, HorizonMs: 30_000, MaxActions: 12,
+        new(PlanCurriculumStage.Disruption, HorizonMs: 36_000, MaxActions: 14,
             RequiresProvenOptimum: false, RequiresTarget: true,
             DifficultyNote: "stop-attack, target changes, timed bans and burst holding"),
 

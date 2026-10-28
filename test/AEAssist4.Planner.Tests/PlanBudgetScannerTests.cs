@@ -169,4 +169,61 @@ public sealed class PlanBudgetScannerTests
         for (var index = 0; index < sweep.Count; index++)
             Assert.Equal(6, sweep.Points[index].MaxActions);
     }
-}
+    /// <summary>
+    /// **真实诗人域上"教师质量随预算可测"有正读数**（P3 第三次评审 B3 的实质修复）。
+    ///
+    /// <para>
+    /// 评审当时说"实质不成立"：`h=600` 四档预算 `meanGap` 全 0。那**不是判据错**——
+    /// h=600 的问题只有 88 个节点，**任何**预算下 oracle 都立刻自证，所以 gap 恒 0 是**正确**的。
+    /// 真正需要查的是"哪个视界区间上预算才有意义"。
+    /// </para>
+    /// <para>
+    /// 实测（真实诗人域 + 一个可攻击敌人）：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description><c>h=600</c>：oracle 88 节点自证 ⇒ gap 恒 0（与预算无关，正常）；</description></item>
+    /// <item><description><c>h=1800</c>：oracle 需 **182 099** 节点才自证 ⇒ 低预算档不可比、
+    /// 20 万档起可比且 `meanGap=160`。</description></item>
+    /// </list>
+    /// <para>
+    /// 所以正确的用法是**在 h=1800 这样的区间做扫描**，而不是在问题太小的 h=600。
+    /// 判据：扫描必须在真实域上给出 `ImprovesWithBudget = True` **且至少一档有非零 gap**——
+    /// 只断言 `True` 会被"全档不可比也返回 True"骗过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheRealDomainBudgetSweepProducesAPositiveReading()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref seed, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var destination = new PlanBudgetPoint[5];
+
+        var sweep = PlanBudgetScanner.Run(
+            kernel,
+            new[] { seed },
+            horizonMs: 1_800,
+            budgets: new[] { 100, 5_000, 50_000, 200_000, 500_000 },
+            maxActions: 8,
+            candidateBuffer: buffer,
+            referenceSearch: PlanGreedyReferenceSolver.Instance,
+            destination: destination);
+
+        Assert.Equal(5, sweep.Count);
+
+        // 前置：最低档必须不可比（否则这条测试验的不是"预算不够 → 够"）。
+        Assert.Equal(0, sweep.Points[0].Report.ComparableCount);
+
+        // 最高档必须可比。
+        Assert.True(sweep.Points[^1].Report.ComparableCount > 0, "the largest budget must be reconcilable");
+
+        // 而且那一档的 gap 必须**非零**——否则"随预算可测"没有内容可测。
+        Assert.True(
+            sweep.Points[^1].Report.MeanGap > 0f,
+            $"the reconcilable budget must show a real gap, got {sweep.Points[^1].Report.MeanGap}");
+
+        Assert.True(sweep.ImprovesWithBudget, "more budget must not make the reading worse");
+    }}
