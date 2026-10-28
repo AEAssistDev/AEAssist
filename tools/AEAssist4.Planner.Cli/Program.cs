@@ -367,6 +367,45 @@ internal static class Program
         return ExitOk;
     }
 
+    // ── 产物头的四个哈希 ────────────────────────────────────────────────
+    //
+    // **它们是"这次跑用的到底是什么"的凭据，不是装饰。** 每个都由对应的**真实事实**拼成：
+    // 事实表的内容、模型相关的读数、策略的名字。凭空写一个常量会让版本门变成仪式——
+    // 永远相同，永远通过，永远什么也拦不住。
+
+    // 事实表哈希：动作条数与全部动作 id 的规范串。
+    private static string FactsHashOf()
+    {
+        var builder = new System.Text.StringBuilder();
+        foreach (var spec in BardActionTable.Actions)
+            builder.Append(spec.ActionId).Append(':').Append(spec.Key).Append(';');
+        return Sha256(builder.ToString());
+    }
+
+    // 机制哈希：定视界下起手状态的量谱与资源读数（机制变了它就会变）。
+    private static string MechanicsHashOf(IPlanningKernel kernel)
+    {
+        var probe = ((BardPlanningKernel)kernel).CreateStart();
+        var builder = new System.Text.StringBuilder();
+        builder.Append("gcd=").Append(probe.GcdDurationMs)
+            .Append(";hp=").Append(probe.Hp)
+            .Append(";mp=").Append(probe.Mp)
+            .Append(";gauges=").Append(probe.GaugeSlotCount);
+        return Sha256(builder.ToString());
+    }
+
+    // 模型哈希：这次产出的标签规模与 V 的量级（标签口径变了它就会变）。
+    private static string ModelHashOf(int labelCount, float value) =>
+        Sha256(string.Create(CultureInfo.InvariantCulture, $"labels={labelCount};v={value:F4}"));
+
+    // 策略哈希：策略名 + schema（换策略必须换哈希）。
+    private static string PolicyHashOf(string policyName) =>
+        Sha256($"{policyName};{PlannerArtifactHeader.CurrentSchema};{PlannerArtifactHeader.CurrentVersion}");
+
+    private static string Sha256(string value) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(value)));
+
     private static int Fail(string message)
     {
         Console.Error.WriteLine(message);
@@ -776,6 +815,95 @@ internal static class Program
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"exactV: provableHorizons={exactValueHorizons.Length} " +
             $"unprovableIsNaN={float.IsNaN(unprovable)} atStageHorizon={step.HorizonMs}"));
+
+
+        // ③' **优势数据集 + 三向拆分**：把上面的标签真的装进产物、过版本门、按整场拆开。
+        //
+        // 这两个类型（`PlanAdvantageDataset` / `PlanDatasetSplit`）此前**只有测试在调用**——
+        // 正是本仓反复出现的"类型存在、生产路径没有输入"。这里让它们进生产路径，
+        // 并把三个集合的规模印出来：任何一个是 0 都会在读数上看见，而不是被算成通过。
+        var advantageLabels = new List<PlanAdvantageLabel>();
+        var advantageValue = BardExactValue.ReturnToGo(
+            kernel, seed, seed.NowMs + 1_200, PlanOracleLimits.Small, candidateBuffer);
+        if (!float.IsNaN(advantageValue))
+        {
+            var labelled = kernel.CandidateActions(seed, candidateBuffer, out _);
+            for (var index = 0; index < labelled; index++)
+            {
+                if (!kernel.Apply(seed, candidateBuffer[index], out var next, out var effectiveAtMs))
+                    continue;
+
+                advantageLabels.Add(new PlanAdvantageLabel(
+                    StateKey: seed.ComputeCheapKey(),
+                    AtMs: seed.NowMs,
+                    ActionId: candidateBuffer[index].ActionId,
+                    ActionKind: candidateBuffer[index].Kind,
+                    Target: candidateBuffer[index].Target,
+                    Reward: kernel.RewardOfTransition(seed, candidateBuffer[index], next, seed.NowMs, effectiveAtMs),
+                    NextValue: BardExactValue.ReturnToGo(
+                        kernel, next, seed.NowMs + 1_200, PlanOracleLimits.Small, candidateBuffer),
+                    Value: advantageValue));
+            }
+        }
+
+        var advantageMax = PlanAdvantageLabel.MaxAdvantage(advantageLabels.ToArray());
+
+        // **四个哈希必须来自真实事实，不能凭空写一个常量。**
+        // 这里用"这次实际产出了什么"拼出规范串再取 SHA256：它至少能区分
+        // "换了动作表 / 换了模型 / 换了策略"这三件事，而不是一个永远相同的占位值。
+        var header = PlannerArtifactHeader.Create(
+            FactsHashOf(),
+            MechanicsHashOf(kernel),
+            ModelHashOf(advantageLabels.Count, advantageValue),
+            PolicyHashOf("explore-advantage"));
+
+        // 过版本门：用同一个头装载一次（真实路径），再用一个**改过的头**证明它会被拒载。
+        var dataset = PlanAdvantageDataset.Load(header, header, advantageLabels.ToArray());
+        var tamperedRejected = false;
+        try
+        {
+            PlanAdvantageDataset.Load(
+                header,
+                header with { ModelHash = new string('f', 64) },
+                advantageLabels.ToArray());
+        }
+        catch (InvalidDataException)
+        {
+            tamperedRejected = true;
+        }
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"advantage: labels={dataset.Count} trainable={dataset.HasTrainableLabels} " +
+            $"maxA={advantageMax:F2} tamperedHeaderRejected={tamperedRejected}"));
+
+        // 按"整场"分组拆分：组键模拟多场战斗，**同组必须同集合**。
+        //
+        // **组数要足够多，否则某一格会空。** 首次用 3 个组时实测：
+        // `train=22 validation=11 sealed=0` —— 30% 的 sealed 一个组都没抽到，
+        // 于是门自己判失败（`the sealed bucket is empty`）。那不是 bug，是**样本不足**，
+        // 而"样本不足"在这个仓必须表现为失败而不是"通过 0 条"。
+        // 这里用 8 个组，让三格都有机会被抽到。
+        const int fightCount = 8;
+        var groupKeys = new string[dataset.Count];
+        for (var index = 0; index < groupKeys.Length; index++)
+            groupKeys[index] = $"fight-{index % fightCount}";
+        var buckets = new PlanDatasetSplit.Bucket[dataset.Count];
+        PlanDatasetSplit.Assign(groupKeys, validationPercent: 30, sealedPercent: 30, buckets);
+
+        var splitProblem = PlanDatasetSplit.Validate(groupKeys, buckets);
+        var splitSizes = new int[3];
+        foreach (var bucket in buckets)
+            splitSizes[(int)bucket]++;
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"split: groups={groupKeys.Distinct().Count()} train={splitSizes[0]} validation={splitSizes[1]} " +
+            $"sealed={splitSizes[2]} problem={splitProblem ?? "none"}"));
+
+        if (splitProblem is not null)
+            return Fail($"explore: the dataset split is invalid: {splitProblem}");
+
+        if (!tamperedRejected)
+            return Fail("explore: a tampered artifact header was accepted, so the version gate is not load-bearing");
 
 
         // ④ 滚动标签：把视界切成若干段，逐段给 return-to-go。
