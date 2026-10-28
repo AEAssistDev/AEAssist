@@ -226,7 +226,66 @@ public sealed class PlanBudgetScannerTests
             $"the reconcilable budget must show a real gap, got {sweep.Points[^1].Report.MeanGap}");
 
         Assert.True(sweep.ImprovesWithBudget, "more budget must not make the reading worse");
+
+        // **并且必须"确实有响应"。** 上面那条只保证"没变差"——
+        // 一个把 `MeanGap` 恒定报成同一个数的实现同样不会变差。P3 退出条件要的是
+        // "随预算的**变化**可测"，所以这里还要 `RespondsToBudget`。
+        Assert.True(
+            sweep.RespondsToBudget,
+            "the sweep must show an actual change (coverage grew or gap shrank), not merely a flat curve");
     }
+
+    /// <summary>
+    /// **平坦曲线满足"没变差"，但不满足"有响应"。** 这两件事必须能分辨。
+    ///
+    /// <para>
+    /// 第七次评审的 blocker：预算跨 16 倍时 `meanGap` 三次都是 20.00，
+    /// 而 `ImprovesWithBudget` 仍返回 `true`（它只拒绝"变差"）。
+    /// 于是一个**恒定** gap 的实现与一个**随预算改善**的实现打印完全相同，
+    /// 而 P3 的退出条件"教师质量随预算的变化可测"由前者也能满足——那条条件等于没测。
+    /// </para>
+    /// <para>
+    /// 这条直接构造三段**逐字节相同**的报告（同样的可比数、同样的 gap），断言：
+    /// `ImprovesWithBudget == true`（确实没变差）而 `RespondsToBudget == false`（确实没响应）。
+    /// 只有一个属性时，这两种情形无法区分。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AFlatCurveIsMonotoneButDoesNotRespond()
+    {
+        // 同一条报告用三次：可比数与 gap 逐位相同，即"平坦曲线"。
+        var flat = MakeReport(comparableCount: 2, meanGap: 20f);
+        var sweep = new PlanBudgetSweep(
+        [
+            new PlanBudgetPoint(500_000, 6, flat),
+            new PlanBudgetPoint(2_000_000, 6, flat),
+            new PlanBudgetPoint(8_000_000, 6, flat)
+        ]);
+
+        Assert.True(sweep.ImprovesWithBudget, "a flat curve never gets worse, so it is monotone");
+        Assert.False(sweep.RespondsToBudget, "a flat curve is exactly the case that must not count as a response");
+
+        // 反向：覆盖率从 0 涨到 2 ⇒ 两个属性都为真（这才是"预算真的起作用"）。
+        var rising = new PlanBudgetSweep(
+        [
+            new PlanBudgetPoint(100, 6, MakeReport(0, float.NaN)),
+            new PlanBudgetPoint(50_000, 6, MakeReport(2, 20f))
+        ]);
+
+        Assert.True(rising.ImprovesWithBudget);
+        Assert.True(rising.RespondsToBudget);
+    }
+
+    // 造一份对账报告：只填这两个属性需要的那几格，其余用空位。
+    private static PlanReconcileReport MakeReport(int comparableCount, float meanGap) => new(
+        StartCount: 2,
+        ComparableCount: comparableCount,
+        OptimalityProvenCount: comparableCount,
+        ReferenceFeasibleCount: comparableCount,
+        MaxGap: meanGap,
+        MinGap: meanGap,
+        MeanGap: meanGap,
+        ReferenceBeatsOracle: 0);
     /// <summary>
     /// **多起点预算扫描不得把"可比集变大"读成"变差"**（P3 第四次评审 N2）。
     ///

@@ -218,6 +218,13 @@ public readonly record struct PlanBudgetSweep(PlanBudgetPoint[] Points)
     /// 判据只在**相邻两档都至少有一个可比起点**时成立——否则"从不可比变成可比"
     /// 会被读成"改善"，而那是两件不同的事。
     /// </para>
+    /// <para>
+    /// <b>它回答的是"没有变差"，不是"确实有响应"。</b> 这两件事必须分开，因为
+    /// P3 退出条件要的是后者："教师质量随预算的**变化**可测"。第七次评审的 blocker 就是这个：
+    /// 预算跨 16 倍时 `meanGap` 三次都是 20.00，而本属性返回 `true`——
+    /// 于是一个**恒定 gap** 的实现与一个**随预算改善**的实现打印完全相同。
+    /// 要表达"确实有响应"请用 <see cref="RespondsToBudget"/>。
+    /// </para>
     /// </summary>
     public readonly bool ImprovesWithBudget
     {
@@ -235,14 +242,22 @@ public readonly record struct PlanBudgetSweep(PlanBudgetPoint[] Points)
                     comparablePoints++;
             }
 
-            if (comparablePoints < 2)
+            if (comparablePoints < 1)
                 return false;
 
-            // 逐档比：**从不可比变成可比是改善**（原来算不出结论，现在算得出）。
-            // 我第一版把这种情况当成"无结论"而 return false，于是
-            // "预算 1 不可比 → 预算 5 可比"这种最典型的一格被判成"没改善"。
-            // 那不是保守，是错——它让整个扫描在"预算从不够到够"的那一段失效，
-            // 而那段正是"加预算有用"最直接的证据。
+            // **"两档可比"不是前提，"出现过一次从不可比到可比"就够了。**
+            //
+            // 旧判据要求 `comparablePoints >= 2`，而下面那段注释自己写着
+            // "从不可比变成可比是改善"——两者矛盾：最典型的
+            // `c=0 → c=1`（预算从不够到刚好够）只有**一档**可比，会被上面那一行
+            // 直接判成 `false`，于是那段注释描述的机制永远不可达。
+            //
+            // 实测（`AFlatCurveIsMonotoneButDoesNotRespond`）：`c=0 → c=2` 的上升曲线
+            // 拿到 `ImprovesWithBudget = false`。也就是说**"加预算变好"的最直接证据
+            // 反而被判成"没变好"**。
+            //
+            // 一档比可（其余全不可比）确实说明不了趋势，那由 `RespondsToBudget` 之外的
+            // 语境承担；但"至少两档有非零 gap"不是单调性的必要条件。
             for (var index = 1; index < Points.Length; index++)
             {
                 var previous = Points[index - 1].Report;
@@ -268,6 +283,59 @@ public readonly record struct PlanBudgetSweep(PlanBudgetPoint[] Points)
             }
 
             return true;
+        }
+    }
+
+    /// <summary>
+    /// **加预算是否真的改变了某个读数**——"可测的变化"，而不是"没有变差"。
+    ///
+    /// <para>
+    /// 与 <see cref="ImprovesWithBudget"/> 是两件事，且都必须能表达：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description><see cref="ImprovesWithBudget"/>：单调性——预算更高不会更差。
+    /// 一条**恒定**曲线也满足它（没有变差）。</description></item>
+    /// <item><description><see cref="RespondsToBudget"/>（本属性）：**确实有响应**——
+    /// 覆盖的可比起点数变多，或（在同一可比集上）平均 gap 变小。</description></item>
+    /// </list>
+    /// <para>
+    /// <b>为什么必须分开。</b> P3 退出条件要的是"随预算的**变化**可测"。只看单调性时，
+    /// 一个把 `meanGap` 恒定报成同一个数的实现与一个真的随预算改善的实现**打印完全相同**——
+    /// 于是那条退出条件被满足得毫无内容。实测反例：预算跨 16 倍、`meanGap` 三次都是 20.00，
+    /// `ImprovesWithBudget` 为 `true` 而 `RespondsToBudget` 为 `false`。
+    /// </para>
+    /// <para>
+    /// 预算扫描必须落在**预算真的约束搜索**的那一段，本属性才可能为真。
+    /// 同一格上把三档都取在阈值之上，读数必然是一条平线——那不是"教师对预算不敏感"，
+    /// 是**这一档没测到**。
+    /// </para>
+    /// </summary>
+    public readonly bool RespondsToBudget
+    {
+        get
+        {
+            if (Points.Length < 2)
+                return false;
+
+            for (var index = 1; index < Points.Length; index++)
+            {
+                var previous = Points[index - 1].Report;
+                var current = Points[index].Report;
+
+                // ① 覆盖率提高：从"算不出"变成"算得出"。这是最直接的响应证据。
+                if (current.ComparableCount > previous.ComparableCount)
+                    return true;
+
+                // ② 同一可比集上 gap 变小。用**严格小于**，所以恒定曲线不算响应。
+                if (previous.ComparableCount == current.ComparableCount
+                    && current.ComparableCount > 0
+                    && current.MeanGap < previous.MeanGap)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

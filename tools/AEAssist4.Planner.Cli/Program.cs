@@ -724,7 +724,18 @@ internal static class Program
             return Fail("explore: the sweep sampler produced no seed states");
 
         var sweepStep = PlanCurriculum.Step(PlanCurriculumStage.BasicMechanics);
-        var budgets = new[] { budget, budget * 4, budget * 16 };
+
+        // **预算必须从"真的约束搜索"的那一段跨到"装得下"的那一段。**
+        //
+        // 第三次空读数的原因：三档取 `budget/×4/×16`，而 `budget` 默认 500 000——
+        // 三档全在阈值之上，于是 `meanGap` 三次相同、`comparable` 三次相同，
+        // 一条平线。实测 `BasicMechanics`（h=1 800）的阈值区间：
+        //   nodes=50/200/1 000/5 000/50 000 ⇒ comparable=0（**算不出**）
+        //   nodes=500 000                  ⇒ comparable=1, gap=160
+        // 所以要让低档落在阈值**之下**，才能测到"预算从不够到够"那一段的响应。
+        var budgets = new[] { budget / 100, budget / 20, budget, budget * 4 };
+        if (budgets[0] < 1)
+            budgets[0] = 1;
         var points = new PlanBudgetPoint[budgets.Length];
         var sweep = PlanBudgetScanner.Run(
             kernel, sweepSeeds.AsSpan(0, sweepSeedCount), sweepStep.HorizonMs, budgets, sweepStep.MaxActions,
@@ -740,7 +751,8 @@ internal static class Program
         }
 
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"sweep: stage={sweepStep.Stage} comparableTotal={sweepComparable} improvesWithBudget={sweep.ImprovesWithBudget}"));
+            $"sweep: stage={sweepStep.Stage} comparableTotal={sweepComparable} " +
+            $"monotone={sweep.ImprovesWithBudget} responds={sweep.RespondsToBudget}"));
 
         // ④ 滚动标签：把视界切成若干段，逐段给 return-to-go。
         const int segmentCount = 3;
@@ -788,6 +800,16 @@ internal static class Program
 
         if (sweepComparable == 0)
             return Fail("explore: the budget sweep produced no comparable pair, so 'does more budget help' is unmeasured");
+
+        // **"随预算变化可测"要的是变化，不是单调性。**
+        //
+        // 这条是第七次评审的 blocker：预算跨 16 倍、`meanGap` 三次都是 20.00，
+        // 而旧判据 `ImprovesWithBudget` 仍然返回 `true`（它只拒绝"变差"）。
+        // 一个恒定 gap 的实现与一个真的随预算改善的实现会打印完全相同——
+        // 于是退出条件被满足得毫无内容。这里改判 `RespondsToBudget`。
+        if (!sweep.RespondsToBudget)
+            return Fail("explore: the budget sweep never changed a reading, so 'quality varies with budget' is unmeasured "
+                + "(all sampled budgets may sit on the same side of the threshold)");
 
         if (!coverage.CoversAllSurfaces)
             return Fail("explore: the exploration never produced a state carrying an obligation, so the obligation surface is unexercised");
