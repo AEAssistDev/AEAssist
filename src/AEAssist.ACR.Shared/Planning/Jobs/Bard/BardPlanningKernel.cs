@@ -750,5 +750,29 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// 为了"看起来完整"填 0 正是这一轮要消灭的那个错，不能换个方法名再犯一次。
     /// </para>
     /// </summary>
-    public float EstimateReturnToGo(in PlannerState state, long horizonMs) => float.NaN;
+    /// <remarks>
+    /// **实现必须与 <see cref="EstimateTerminalValue"/> 是同一个函数。**
+    ///
+    /// <para>
+    /// 这里原来硬编码 `float.NaN`，而它上面那段注释自己写着"它与 `EstimateTerminalValue`
+    /// 是**同一个函数作用在不同的参上**（契约原文）"。**代码与它自己的声明矛盾**：
+    /// 实测同一个状态（战斗已结束）上 `TerminalValue = 0` 而 `ReturnToGo = NaN`。
+    /// </para>
+    /// <para>
+    /// 契约（`planner-v1.md`）的原话是："'对任何状态都令 `TerminalValue(s) = ReturnToGo(s)`'
+    /// 不是另一种合理实现，**它就是定义本身**"。所以"后者一律 `NaN`、前者有时可读"
+    /// 不是"保守"，是**定义分叉**。
+    /// </para>
+    /// <para>
+    /// 而"标签算术测试通过"是 P3 的三条退出判据之一——在此之前全仓没有一条测试
+    /// 验证过这个等式（`grep` 只命中一句注释）。
+    /// </para>
+    /// <para>
+    /// 修法：**直接委托**。不是"再写一遍算式"，而是让它们真的是同一个函数——
+    /// 那正是契约定下的关系。需要解 MDP 的部分（非末端状态）仍然返回 `NaN`，
+    /// 那个立场没变，只是现在两侧一致地返回。
+    /// </para>
+    /// </remarks>
+    public float EstimateReturnToGo(in PlannerState state, long horizonMs) =>
+        EstimateTerminalValue(state, horizonMs);
 }
