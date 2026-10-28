@@ -29,7 +29,18 @@ public static class PlanTeacher
     /// </summary>
     /// <param name="kernel">内核（教师与学生在同一个模型下工作）。</param>
     /// <param name="state">被标注的状态。</param>
-    /// <param name="horizonMs">从此刻起算的视界。</param>
+    /// <param name="horizonMs">
+    /// **绝对时刻**（不是"从此刻起算的时长"）。直接传给 <see cref="PlanOracle.Solve"/>，
+    /// 而那里校验 <c>horizonMs &gt;= state.NowMs</c>。
+    ///
+    /// <para>
+    /// 这条文档原来写的是"从此刻起算的视界"——**是错的**，而它正是这一轮四次
+    /// "相对/绝对混用"的上游：读者按它传相对时长，于是在晚起点上抛
+    /// <c>ArgumentOutOfRangeException</c>。批量入口
+    /// （<see cref="LabelAll"/>、<see cref="PlanReconciler.Run"/>）收的是相对时长，
+    /// 但它们**在内部**把它加到了各状态自己的 <c>NowMs</c> 上。
+    /// </para>
+    /// </param>
     /// <param name="limits">高预算上限（教师比在线规划器有更多预算，但仍是有限的）。</param>
     /// <param name="candidateBuffer">候选缓冲。</param>
     public static PlanTeacherLabel Label(
@@ -121,6 +132,18 @@ public static class PlanTeacher
     /// 判据交给调用方：`|差| ≤ 容差` 才算这条标签通过。
     /// </para>
     /// </summary>
+    /// <remarks>
+    /// <paramref name="horizonMs"/> 是**绝对时刻**，且应当与生成该标签时传给
+    /// <see cref="Label"/> 的那个值**相同**。它只用于两件事：
+    /// ① 把 `CombatEndMs` 对齐（与 `Label` 内部同一条）；
+    /// ② 重放末端的 `HorizonScore` 与 `EstimateTerminalValue`。
+    ///
+    /// <para>
+    /// 推进步**不**用这个值：它用该步自己的 `AdvancedToMs`（见循环内注释）。
+    /// 传错会让残差恒为 `NaN`，而 `NaN` 在读数上"没有信息"，
+    /// 于是很容易被当成"这条轨迹不可重放"而不是"调用方传错了"。
+    /// </para>
+    /// </remarks>
     public static float ReplayResidual(
         IPlanningKernel kernel,
         in PlannerState start,
