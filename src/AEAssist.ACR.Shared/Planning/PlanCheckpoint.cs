@@ -129,6 +129,48 @@ public static class PlanCheckpoint
         return new PlanCheckpointVerdict(suffixLength, remainingScore, suffixScore);
     }
 
+    /// <summary>
+    /// **重放到某个状态**（供轨迹改进复用）。
+    ///
+    /// <para>
+    /// 与 <see cref="CheckSuffix"/> 内部的 <c>TryReplay</c> 同一条语义：
+    /// 推进步走内核事件表、被动收益照记、任何一步不可重放即失败。
+    /// 暴露出来是因为"轨迹改进"需要在 checkpoint 处**取状态**而不是只取分数。
+    /// </para>
+    /// </summary>
+    public static bool TryReplayForImprovement(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        ReadOnlySpan<PlanStep> steps,
+        long horizonMs,
+        out PlannerState end) =>
+        TryReplay(kernel, start, steps, horizonMs, out end, out _);
+
+    /// <summary>
+    /// **给一条轨迹打分**（累计收益 + 视界剩余 + 截断补偿），与 oracle 同一个算式。
+    ///
+    /// <para>
+    /// 与 <see cref="PlanOracle"/> 的 <c>RecordCompletion</c> 逐项相同：
+    /// 换算式会让"改进了多少"取决于两个不同的口径，那正是这一路上反复出现的错法。
+    /// </para>
+    /// </summary>
+    public static bool TryScoreForImprovement(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        ReadOnlySpan<PlanStep> steps,
+        long horizonMs,
+        out float score)
+    {
+        if (!TryReplay(kernel, start, steps, horizonMs, out var end, out var accumulated))
+        {
+            score = float.NaN;
+            return false;
+        }
+
+        score = ScoreOf(kernel, end, horizonMs, accumulated);
+        return !float.IsNaN(score);
+    }
+
     // 与 `PlanOracle.RecordCompletion` 同一个 Score 算式。
     private static float ScoreOf(IPlanningKernel kernel, in PlannerState state, long horizonMs, float accumulated) =>
         accumulated
