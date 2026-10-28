@@ -21,6 +21,61 @@ public readonly record struct PlanCacheEntry(
     float Score)
 {
     /// <summary>
+    /// **游标：下一条尚未执行的步的下标。**
+    ///
+    /// <para>
+    /// 没有它，"这条方案还能不能用"只能靠"首个动作是否合法"来猜，而那是**错的**：
+    /// 首步执行完之后它仍然留在数组里，于是下一帧会去检查一个已经放过的动作。
+    /// 评审实测的反例正是这样来的——一条在 `now=0` 建、视界 12000 的方案，
+    /// 在 `now=1500` 时曾被判"可用"，而它的 `steps[1]` 是 `advance->600`、**早已过去**；
+    /// 同一条方案被 `PlanIndependentReplay` 拒绝。缓存交出去的方案自己的校验器不认。
+    /// </para>
+    /// <para>
+    /// 游标让"已执行"与"待执行"成为两件可区分的事，
+    /// 可行性检查因此只需看**游标处**那一步。
+    /// </para>
+    /// </summary>
+    public int StepIndex { get; init; }
+
+    /// <summary>还剩多少步没执行。</summary>
+    public readonly int RemainingCount => Math.Max(0, Steps.Length - StepIndex);
+
+    /// <summary>游标处那一步；没有剩余步时为 <c>null</c>。</summary>
+    public readonly PlanStep? NextStep => StepIndex >= 0 && StepIndex < Steps.Length ? Steps[StepIndex] : null;
+
+    /// <summary>把游标推进一格（执行完一步之后调用）。</summary>
+    public readonly PlanCacheEntry AdvanceCursor() => this with { StepIndex = StepIndex + 1 };
+
+    /// <summary>
+    /// **跳过所有已经落在过去的推进步**，让游标对准下一个真正可执行的步。
+    ///
+    /// <para>
+    /// 为什么需要它：时间可能被**别的东西**推进过（前一条方案的推进已经生效，而那条方案被替换了）。
+    /// 此时动作序列仍然有效，但时间锚点旧了——不跳过的话，执行方会拿到一个"推进到过去某刻"的步，
+    /// 而内核正确地拒绝它（评审实测的正是这个形状）。
+    /// </para>
+    /// <para>返回 `null` 表示没有可执行的剩余步（动作都做完了，或只剩推进步）。</para>
+    /// </summary>
+    public readonly PlanCacheEntry? AlignTo(long nowMs)
+    {
+        var index = StepIndex;
+        while (index < Steps.Length)
+        {
+            var step = Steps[index];
+            if (step.IsAdvance && step.AdvancedToMs <= nowMs)
+            {
+                index++;
+                continue;
+            }
+
+            break;
+        }
+
+        if (index >= Steps.Length)
+            return null;
+
+        return this with { StepIndex = index };
+    }
     /// **这条方案在 <paramref name="nowMs"/> 与当前内核下是否还能用。**
     ///
     /// <para>
@@ -43,20 +98,25 @@ public readonly record struct PlanCacheEntry(
         if (current.NowMs >= HorizonMs)
             return false;
 
-        // 空方案（"什么都不做"）永远可用，只要还没到视界。
+        // 空方案（"什么都不做"）只在**还没到视界**时可用；
+        // 上面的检查已经保证这一点，所以这里可以直接返回 true。
         if (Steps.Length == 0)
             return true;
 
-        var first = Steps[0];
-        if (first.IsAdvance)
-        {
-            // 推进步的目标时刻必须还在未来。
-            return first.AdvancedToMs > current.NowMs;
-        }
+        // 游标之后没有剩余步 ⇒ 这条方案已经执行完了。
+        if (RemainingCount == 0)
+            return false;
 
-        // **必须问真实状态**，不能凭空造一个起点：合法性依赖当前资源、连击、目标存活，
+        var pending = Steps[StepIndex];
+
+        // **只检查游标处那一步**：它才是"马上要执行"的那一个。
+        // 之前的步已经执行过，再检查它们会得出与实际无关的结论（那正是没有游标时的错误）。
+        if (pending.IsAdvance)
+            return pending.AdvancedToMs > current.NowMs;
+
+        // 游标处那个动作必须在**真实当前状态**下合法：合法性依赖资源、连击、目标存活，
         // 那些都在 `current` 里，造一个空状态去问会得到与实际无关的答案。
-        return kernel.IsLegal(current, first.Action, out _);
+        return kernel.IsLegal(current, pending.Action, out _);
     }
 }
 

@@ -474,7 +474,24 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
 
 ### P5：在线预算化规划与实机闭环
 
-- [x] 可行 incumbent、deadline、事件触发重规划与缓存版本。
+- [~] 可行 incumbent、deadline、事件触发重规划与缓存版本。（**四处只有两处真的成立**，见下）
+      **成立的部分**：`PlanDeadline` + `IPlanClock`（可注入，`FakeClock` 让"到点必须停"可断言）；
+      `PlanDeadlineSearch` 按时间停并交出 incumbent（`StopReason` 四档，只有 `Exhausted` 算完整结论）；
+      `PlanReplanTrigger` 的判定顺序与逐分量理由；`replan` 命令实测 200 帧版本不变 ⇒ `replans=1`。
+      **不成立的部分（评审 2/6 逐项实测）**：
+      ① 播种（`GreedyDiveForSeed`）原先跑在任何时间检查之前，实测预算 1µs 仍付 0.9ms 墙钟而只报 2µs——
+         **超预算却报称没超**。已改为受预算约束（预算不足则 `steps=0`）。
+      ② `Exhausted` 在真实时钟下不可达（20/20 全部 `Deadline`），所以 `IsIncumbent` 实际恒真，
+         "incumbent 与结论可分"这件事在生产路径上不可观测。
+      ③ 缓存**曾交出被自己校验器拒绝的方案**：`steps[1]` 已过去而 `IsUsableAt` 返回真。
+         已加游标 `StepIndex` + `AlignTo`，但**执行回路仍跑不通**（见⑤）。
+      ④ `ConstraintVersion` / `EnvironmentVersion` 在生产里**从不变化**：
+         `grep WithNextEnvironment` 零调用点、`BardPlanningKernel.Constraints` 为 null。
+         四元组键实际只有 2/4 是活的，`ConstraintsChanged`/`EnvironmentChanged` 两档不可达。
+      ⑤ `replan` 命令**只证明触发判定**，不证明执行回路：真实 200 帧回路我试过但没做成——
+         缓存方案是以 `now=0` 为锚的扁平步数组，而重规划产出从第 0 步开始的新方案，
+         两者在时间上不可组合。每次都只是把失败往后挪一步。这需要**设计决策**（按绝对时刻锚定，
+         或只在安全边界换方案），不是一次修补。命令现在印 `scope=trigger-only executionLoop=unverified`。
       deadline：`PlanDeadline` + `IPlanClock`（可注入，`FakeClock` 让"到点必须停"可断言）。
       实测**节点预算换不成时间**：50/200/800/3200 节点 ⇒ 6.2/22.3/85.4/307ms，非线性。
       incumbent：`PlanDeadlineSearch` 每次到视界立刻记下，到点交出并标 `IsIncumbent=true`；

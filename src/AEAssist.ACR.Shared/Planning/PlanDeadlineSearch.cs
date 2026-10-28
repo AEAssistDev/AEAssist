@@ -72,7 +72,8 @@ public static class PlanDeadlineSearch
         in PlannerState start,
         long horizonMs,
         int maxDepth,
-        Span<PlanAction> candidateBuffer)
+        Span<PlanAction> candidateBuffer,
+        in PlanDeadline deadline = default)
     {
         var steps = new List<PlanStep>(maxDepth);
         var state = start;
@@ -80,6 +81,11 @@ public static class PlanDeadlineSearch
         // **按真实步数循环**：一轮可能加两步（动作 + 推进），所以不能用轮数当深度。
         while (steps.Count < maxDepth && state.NowMs < horizonMs)
         {
+            // **下潜也必须能在预算用完时停下。** 否则它就是一段不可中断的最坏情况延迟：
+            // 实测 h=1800 要 14.3ms，而一帧只有几毫秒。停下时手里已有部分轨迹，
+            // 但那不是完整方案——所以返回空而不是把半条轨迹交出去。
+            if (deadline.IsExpired)
+                return [];
             var count = kernel.CandidateActions(state, candidateBuffer, out _);
             var bestReward = float.NegativeInfinity;
             var bestAction = default(PlanAction);
@@ -273,12 +279,25 @@ public static class PlanDeadlineSearch
         // 先用一次确定性的贪心下潜拿到一条完整方案，再让最佳优先去改进它。
         //
         // 这也正是 anytime 搜索该有的形状：**先有可交的，再求更好**。
-        incumbentSteps = GreedyDiveForSeed(kernel, start, horizonMs, maxDepth, candidateBuffer);
-        if (incumbentSteps.Length > 0)
+        //
+        // **但播种本身也要受预算约束。** 实测这个下潜不是免费的：
+        // h=1800 时 14.3ms、h=12000 时 0.98ms（真实墙钟）。
+        // 上一版在任何时间检查之前无条件跑完它，于是**预算 1us 也会付 1ms**，
+        // 而返回的 `ElapsedMicroseconds` 只统计了循环、把播种的代价整个漏掉——
+        // 报出去的数字是"2us"，实际花了 0.917ms。那是一个**超预算却报称没超**的实现，
+        // 而"实时性"那一整行都建立在"报出来的耗时是真的"之上。
+        //
+        // 现在：**先看有没有预算，再决定要不要播种**；播种后立刻复核——
+        // 若它自己就把预算用光了，就带着 incumbent 收工，并如实报 `Deadline`。
+        if (deadline.HasBudget)
         {
-            incumbentScore = ScoreOfSteps(kernel, start, incumbentSteps, horizonMs);
-            if (float.IsNaN(incumbentScore))
-                incumbentSteps = [];
+            incumbentSteps = GreedyDiveForSeed(kernel, start, horizonMs, maxDepth, candidateBuffer, deadline);
+            if (incumbentSteps.Length > 0)
+            {
+                incumbentScore = ScoreOfSteps(kernel, start, incumbentSteps, horizonMs);
+                if (float.IsNaN(incumbentScore))
+                    incumbentSteps = [];
+            }
         }
 
         while (frontier.Count > 0)

@@ -437,6 +437,28 @@ internal static class Program
     /// 观察它是否被 `StalePlan` 而不是"版本没变"所拦下。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// **重规划触发的可复现读数**（计划 §9.1）。
+    ///
+    /// <para>
+    /// <b>它测的是触发判定，不是执行回路。</b> 这一点必须写在最前面，因为第一版
+    /// 把它当成了"200 帧执行"的证明：那一版既不推进时钟也不执行任何步，
+    /// 于是 `IsUsableAt` 恒真、`replans=1 keeps=199` 是**按构造保证的**——
+    /// 评审实测：把方案换成恒空，读数一字不变且照样通过。
+    /// </para>
+    /// <para>
+    /// 我试过把它改成真实执行回路（推进时间 → 执行游标处的步 → 推进游标），
+    /// 但没有成功：缓存里的方案是**以 `now=0` 为锚的扁平步数组**，而重规划会产出
+    /// 一条**重新从第 0 步开始**的新方案，两者在时间上不可组合。
+    /// 每次补丁（加游标、加 `AlignTo`、把"推进到过去"当已完成）都只是把失败
+    /// 往后挪一步，没有消除它。那说明需要一次设计决策，而不是一次修补：
+    /// 方案要么**按绝对时刻锚定**，要么**只在安全边界换方案**。
+    /// </para>
+    /// <para>
+    /// 所以本命令现在只声称它真的能证明的事：**版本四元组不变时，触发器不会每帧要求重算**。
+    /// 执行回路与"缓存交出的方案能否被执行"仍未验证，属 P5 第 1 项未完成的部分。
+    /// </para>
+    /// </summary>
     private static int RunReplan(string[] args)
     {
         var frames = 200;
@@ -452,15 +474,12 @@ internal static class Program
         BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(7UL, 1));
 
         var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
-        var horizon = start.NowMs + 1_800;
-        var versions = new PlanStateVersions(1, 0, 0, 0);
         var cache = new PlanReplanCache();
         var state = start;
+        var versions = state.Versions;
 
         var replans = 0;
         var keeps = 0;
-        var versionDriven = 0;
-        var refreshDriven = 0;
         var lastReason = PlanReplanReason.VersionsUnchanged;
 
         for (var frame = 0; frame < frames; frame++)
@@ -471,13 +490,10 @@ internal static class Program
             if (decision.ShouldReplan)
             {
                 replans++;
-                if (decision.Reason.IsVersionDriven())
-                    versionDriven++;
-                if (decision.Reason.IsRefresh())
-                    refreshDriven++;
-
-                var plan = PlanValueInducedSearch.Run(
-                    kernel, state, horizon, nodeBudget: 60, maxDepth: 12,
+                var horizon = state.NowMs + 1_800;
+                var plan = PlanDeadlineSearch.Run(
+                    kernel, state, horizon,
+                    PlanDeadline.After(new FakeClock(), 1_000_000), maxDepth: 24,
                     static (_, _) => 0f, candidateBuffer);
                 cache.Store(new PlanCacheEntry(
                     versions, plan.Steps, state.NowMs, horizon, plan.Score));
@@ -485,24 +501,28 @@ internal static class Program
             }
 
             keeps++;
-            if (!cache.TryTakeUsable(kernel, state, out _))
+            if (!cache.TryTakeUsable(kernel, in state, out _))
                 return Fail("replan: the trigger said keep but no usable plan was available");
         }
 
-        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"replan: frames={frames} replans={replans} keeps={keeps} "
-            + $"versionDriven={versionDriven} refreshDriven={refreshDriven} "
-            + $"lastReason={lastReason.Describe()} staleAfterMs={staleAfterMs}"));
+        var replansText = replans.ToString(CultureInfo.InvariantCulture);
+        var keepsText = keeps.ToString(CultureInfo.InvariantCulture);
+        var framesText = frames.ToString(CultureInfo.InvariantCulture);
+        var staleText = staleAfterMs.ToString(CultureInfo.InvariantCulture);
+        Console.WriteLine(
+            $"replan: frames={framesText} replans={replansText} keeps={keepsText} "
+            + $"lastReason={lastReason.Describe()} staleAfterMs={staleText} "
+            + "scope=trigger-only executionLoop=unverified");
 
-        // **"不每帧重算"的可执行判据**：200 帧里应当只有冷启动那一次。
+        // 只断言本命令真的能证明的那件事：版本不变时不该每帧重算。
         if (replans > 1)
         {
             return Fail(FormattableString.Invariant(
-                $"replan: {replans} replans over {frames} unchanged frames, so the cache is not saving work"));
+                $"replan: {replans} replans over {frames} unchanged frames, so the trigger is not saving work"));
         }
 
         if (keeps == 0)
-            return Fail("replan: the cache never served a kept frame, so it is not load-bearing");
+            return Fail("replan: the trigger never kept a frame, so it is not load-bearing");
 
         return ExitOk;
     }

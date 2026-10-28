@@ -241,7 +241,11 @@ public sealed class PlanDeadlineSearchTests
             var horizon = start.NowMs + horizonMs;
 
             // 步数给足：12000 的视界要约 20 个"动作+等待"对才能走到。
-            var dive = PlanDeadlineSearch.GreedyDiveForSeed(kernel, start, horizon, 40, buffer);
+            // **必须显式给一个充足的预算。** `default(PlanDeadline)` 是"零预算、立即到期"，
+            // 而下潜现在受预算约束（否则它会在 1µs 预算下照样付 14ms 墙钟）。
+            var dive = PlanDeadlineSearch.GreedyDiveForSeed(
+                kernel, start, horizon, 40, buffer,
+                PlanDeadline.After(new FakeClock(), 1_000_000));
             Assert.True(dive.Length > 0, $"h={horizonMs}: the dive must produce a trajectory");
 
             Assert.True(
