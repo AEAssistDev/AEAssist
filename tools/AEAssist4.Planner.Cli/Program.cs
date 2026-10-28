@@ -109,7 +109,15 @@ internal static class Program
         foreach (var step in PlanCurriculum.Steps)
         {
             var stageLimits = PlanCurriculum.LimitsFor(step, limits);
-            var sampleCount = new PlanStateSampler(kernel, seed: 7).Sample(seed, 60_000, 8, 6, samples);
+
+            // **按课程分级注入机制面。**
+            //
+            // 不调用它的话，六格只有"视界 + 动作上限"不同，后三格声称的
+            // 义务/proc/禁用一个都不在起点里——那正是 P3 第三次评审指出的实质缺口。
+            // 这里让它真的进到采样起点上。
+            var stagedSeed = seed;
+            var injected = PlanCurriculum.ApplyMechanicSurface(step.Stage, ref stagedSeed);
+            var sampleCount = new PlanStateSampler(kernel, seed: 7).Sample(stagedSeed, 60_000, 8, 6, samples);
             if (sampleCount <= 0)
                 return Fail($"stage {step.Stage}: the sampler produced no states");
 
@@ -154,7 +162,7 @@ internal static class Program
             var meanResidual = residualCount > 0 ? residualSum / residualCount : float.NaN;
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"stage {step.Stage,-22} horizon={step.HorizonMs,6} maxActions={step.MaxActions,3} " +
-                $"labels={produced} usable={usable} proven={proven} replayable={replayable} " +
+                $"labels={produced} usable={usable} proven={proven} replayable={replayable} injected={injected} " +
                 $"meanResidual={(float.IsNaN(meanResidual) ? "n/a" : meanResidual.ToString("0.###", CultureInfo.InvariantCulture))}"));
 
             if (!step.RequiresProvenOptimum)
