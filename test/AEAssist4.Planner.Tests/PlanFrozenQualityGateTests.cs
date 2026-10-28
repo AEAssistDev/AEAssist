@@ -159,6 +159,36 @@ public sealed class PlanFrozenQualityGateTests
 
     /// <summary>
     /// 取出名字含 <paramref name="rowName"/> 的那条 markdown 表格行（`|` 分隔）。
+    /// <summary>
+    /// **§3.3 的四栏修订记录必须齐全。**
+    ///
+    /// <para>
+    /// 那份修订把门槛的适用域从"六格"收窄到"能自证最优的那几格"。
+    /// 收窄走冻结规则 1 是允许的，**但四栏不能缺**——缺了任何一栏，
+    /// "为什么改"就无法复核，而那份记录正是这类改动的全部凭据。
+    /// </para>
+    /// <para>
+    /// 同时钉住一条**反向义务**：文档里必须留着"将来后四格可证就扩回六格"这句话，
+    /// 否则那条义务会随文档一起被删掉。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheGateAmendmentKeepsItsFourColumnRecord()
+    {
+        var document = System.IO.File.ReadAllText(
+            System.IO.Path.Combine(RepositoryRoot(), "docs", "contracts", "planner-acceptance-v1.md"));
+
+        Assert.Contains("### 3.3", document, StringComparison.Ordinal);
+        Assert.Contains("| **改前** |", document, StringComparison.Ordinal);
+        Assert.Contains("| **改后** |", document, StringComparison.Ordinal);
+        Assert.Contains("| **理由** |", document, StringComparison.Ordinal);
+        Assert.Contains("是否已看过 sealed 结果", document, StringComparison.Ordinal);
+
+        // 未测记为 Untested（不是 pass），且"扩回六格"的反向义务留在文档里。
+        Assert.Contains("Untested", document, StringComparison.Ordinal);
+        Assert.Contains("扩回六格", document, StringComparison.Ordinal);
+    }
+
     ///
     /// <para>
     /// 只认**以 `|` 开头的行**：那是表格行；标题或正文提到同一个词不算。
