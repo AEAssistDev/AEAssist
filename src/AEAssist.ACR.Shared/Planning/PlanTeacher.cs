@@ -209,7 +209,13 @@ public static class PlanTeacher
         {
             // `Label` 走的是 `PlanOracle.Solve`，它的 `Score` = 累计收益 + 视界剩余 + 末端补偿，
             // 而 oracle 只在**末端可读**时才收这个末端——所以这个数确实带估值分量。
-            IsValueEstimate = true,
+            // **计算出来，不声明。** P3 第五次评审 N3：原来写死 `true`，
+            // 而真实域实测 `rtt - cum ≡ 0`（h=600/1800/5000/20000 全部 delta=0）
+            // ——那是一个虚假声明。判据只能从数值来：两项估值之和是否真的非零。
+            IsValueEstimate = PlanTeacherLabel.ComputeIsValueEstimate(
+                cumulativeReward: result.Reward.CumulativeReward,
+                horizonScore: result.Reward.HorizonScore,
+                terminalValue: result.Reward.TerminalValue),
 
             // **把轨迹一起带走**：null-test 要重放的就是这一条，
             // 而不是"再调一次 Solve 拿到的那一条"。

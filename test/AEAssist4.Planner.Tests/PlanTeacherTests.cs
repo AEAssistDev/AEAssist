@@ -572,4 +572,48 @@ public sealed class PlanTeacherTests
         var problem = empty.Validate();
         Assert.NotNull(problem);
         Assert.Contains("candidate", problem, StringComparison.OrdinalIgnoreCase);
+    }
+    /// <summary>
+    /// **`IsValueEstimate` 必须从数值算出来，不能由生成方声明**（P3 第五次评审 N3）。
+    ///
+    /// <para>
+    /// 修前 `PlanTeacher.Label` 写死 `IsValueEstimate = true`，而真实域实测
+    /// `rtt − cum ≡ 0`（h=600/1800/5000/20000 全部 delta=0）——**那是一个虚假声明**。
+    /// 根因是恒等式：标签末端必然 `NowMs == horizon` ⇒ `HorizonScore = 0`；
+    /// 而 `HorizonOf` 把 `CombatEndMs` 收紧到视界 ⇒ `TerminalValue = 0`。
+    /// </para>
+    /// <para>
+    /// 判据两侧：① 真实域上 `Label` 必须**不**声称是价值估计（两项估值确实为 0）；
+    /// ② 而 `ComputeIsValueEstimate` 在估值分量为真非零时必须返回 `true`
+    /// ——否则一个"永远返回 false"的实现也能过第 ① 条。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void IsValueEstimateIsComputedFromTheNumbersNotDeclared()
+    {
+        // ② 有真估值时必须是 true（防"永远 false"）。
+        Assert.True(PlanTeacherLabel.ComputeIsValueEstimate(100f, 250f, 0f));
+        Assert.True(PlanTeacherLabel.ComputeIsValueEstimate(100f, 0f, 250f));
+        // 两项都为 0，或读不出 ⇒ false。
+        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, 0f, 0f));
+        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, float.NaN, 250f));
+        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, 250f, float.NaN));
+
+        // ① 真实域：Label 的两项估值都是 0，所以它必须如实说"我不是价值估计"。
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        foreach (var horizonMs in new long[] { 600, 1_800, 5_000, 20_000 })
+        {
+            var label = PlanTeacher.Label(kernel, start, start.NowMs + horizonMs, PlanOracleLimits.Small, buffer);
+            if (!label.IsUsable)
+                continue;
+
+            Assert.False(
+                label.IsValueEstimate,
+                $"h={horizonMs}: the label's ReturnToGo is the cumulative reward, so it must not claim to be a value estimate");
+        }
     }}

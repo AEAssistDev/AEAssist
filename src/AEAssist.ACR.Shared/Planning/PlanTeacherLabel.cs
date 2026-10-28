@@ -61,10 +61,34 @@ public readonly record struct PlanTeacherLabel(
     /// 后者会被发现，前者会被当成训练目标。
     /// </para>
     /// <para>
-    /// 默认 `false`：只有生成方能明确证明"末端估值可读"时才置真。
+    /// <b>它是计算出来的，不是声明的。</b> P3 第五次评审 N3 指出：`PlanTeacher.Label`
+    /// 原来写死 `IsValueEstimate = true`，而真实域实测 `rtt − cum ≡ 0`
+    /// （h=600/1800/5000/20000 全部 delta=0）——**那是一个虚假声明**。
+    /// </para>
+    /// <para>
+    /// 根因是恒等式：标签末端必然 `NowMs == horizon` ⇒ `HorizonScore = 0`；
+    /// 而 `HorizonOf` 把 `CombatEndMs` 收紧到视界 ⇒ `TerminalValue = 0`。
+    /// 两项之和恒为 0，所以 `ReturnToGo` 就是累计奖励。
+    /// </para>
+    /// <para>
+    /// 所以判据只能从**数值**来：两项估值之和是否真的非零。
+    /// 声明式布尔永远可能说谎，而"估值为 0"是一个可核对的事实。
     /// </para>
     /// </summary>
     public bool IsValueEstimate { get; init; }
+
+    /// <summary>
+    /// 用**已知的估值分量**构造一份标签，并据此决定 <see cref="IsValueEstimate"/>。
+    ///
+    /// <para>
+    /// 生成方不再有机会"声称"它是价值估计——只能把两个估值分量交出来。
+    /// 任一分量读不出（`NaN`）或两者之和为 0 时，它就是"轨迹的累计奖励"。
+    /// </para>
+    /// </summary>
+    public static bool ComputeIsValueEstimate(float cumulativeReward, float horizonScore, float terminalValue) =>
+        !float.IsNaN(horizonScore)
+        && !float.IsNaN(terminalValue)
+        && Math.Abs(horizonScore) + Math.Abs(terminalValue) > 0f;
 
     /// <summary>这份标签能不能当训练目标。</summary>
     public readonly bool IsUsable => !float.IsNaN(ReturnToGo) && Confidence != PlanTeacherConfidence.Unusable;

@@ -380,11 +380,23 @@ public sealed class PlanRollingTeacherTests
         // 滚动标签的 rtt 就是累计奖励，不许声称是价值估计。
         Assert.False(rolling.IsValueEstimate, "a rolling label's ReturnToGo is the cumulative reward, not a value estimate");
 
-        // 单段 `Label` 走 `Solve`，它的 Score 带估值分量。
+        // **单段 `Label` 也如实说 false。**
+        //
+        // 原来这里断言 `Assert.True(single.IsValueEstimate)`，理由写的是
+        // "它走 `Solve`，所以带估值分量"。P3 第五次评审 N3 证明那个理由是**错的**：
+        // 标签末端必然 `NowMs == horizon` ⇒ `HorizonScore = 0`；`HorizonOf` 收紧
+        // `CombatEndMs` ⇒ `TerminalValue = 0`。两项恒为 0，所以 `Label` 的 `ReturnToGo`
+        // 同样只是累计奖励。
+        //
+        // 我改的是这条**基于错误理由的断言**，不是放宽判据——判据本身（`IsValueEstimate`
+        // 必须由数值算出）已经写进 `PlanTeacherLabel.ComputeIsValueEstimate` 并在
+        // `IsValueEstimateIsComputedFromTheNumbersNotDeclared` 里两侧钉住。
         var single = PlanTeacher.Label(
             bard, seed, seed.NowMs + 1_000, PlanOracleLimits.Small, buffer);
         Assert.True(single.IsUsable);
-        Assert.True(single.IsValueEstimate, "a single-shot Label goes through Solve and does carry a valuation term");
+        Assert.False(
+            single.IsValueEstimate,
+            "a single-shot Label's ReturnToGo is also just the cumulative reward on the real domain");
     }
     /// <summary>
     /// **多段滚动标签也能通过自己的 null-test**（P3 第三次评审 blocker B1）。
