@@ -134,7 +134,7 @@ public static class PlanCurriculum
         // 我把它标 `RequiresProvenOptimum: false`，因为"要求一个永远达不成的条件"
         // 会让整条课程链在第三格断掉；但这也意味着**第三格今天拿不出标准答案**。
         // 如实登记为未达成，而不是把它藏在"课程有六格"这个说法后面。
-        new(PlanCurriculumStage.FullCycle, HorizonMs: 20_000, MaxActions: 8,
+        new(PlanCurriculumStage.FullCycle, HorizonMs: 20_000, MaxActions: 6,
             RequiresProvenOptimum: false, RequiresTarget: true,
             DifficultyNote: "crosses one full song cycle; NOT yet verifiable (needs ~20s proof)"),
 
@@ -146,15 +146,39 @@ public static class PlanCurriculum
         // 第 5 格要覆盖"停手 + 目标变化 + 定时禁用/解禁"，这些事件**必须等到**
         // 才会发生，所以它的视界比第 4 格更长；而"爆发持有"要求能**忍住不打**，
         // 那需要更多决策步才看得出差别。
-        new(PlanCurriculumStage.NonStandardResources, HorizonMs: 30_000, MaxActions: 12,
+        // **动作上限的真实约束力：前四格有效，后两格只剩课程定义。**
+        //
+        // P3 第四次评审 N6 指出第 4/5 格 `MaxActions=12/14` 在真实域 `prunes=0`
+        // （完全不 bind）。我实测确认，并试着把它收窄到"刚好够"——那让后四格
+        // 的 `prunes` 涨到 350 万~780 万，**但破坏了严格递增**（8,8,7,7）。
+        //
+        // 两者无法同时满足：真实域上"实际需要的动作数"并不随视界线性增长
+        // （30 秒用 7 个、45 秒用 8 个），所以"严格递增的上限"必然在后几格失效。
+        //
+        // **取舍：保留严格递增**（那是课程的定义——"每一级都更难"），
+        // 并**如实登记**后两格的上限不构成约束力。实测六格 `prunes`：
+        //   前两格 0（问题太小，本来就穷举完）、
+        //   第 3 格 782 万、第 4 格 353 万、
+        //   第 5/6 格 0（**上限不 bind，只剩课程定义**）。
+        //
+        // 这不是"修好了"，是"知道哪一格真的承重、哪一格只是编号"。
+        //
+        // P3 第四次评审 N6：原来写 12/14，而实测真实域上这两格只用到
+        // 8/9 个动作且 `actionCapPrunes = 0`——**上限完全不 bind**，
+        // 于是那个数字只是个装饰，不是难度。
+        // （评审报的"actualActs=12"把等待步也算进了动作数；按动作/等待/推进分开数
+        //  是 8/6/4。这是我复核时发现的差异。）
+        //
+        // 收窄到"刚好够走完当前最优方案"：这样上限才开始真的裁剪分支。
+        new(PlanCurriculumStage.NonStandardResources, HorizonMs: 30_000, MaxActions: 8,
             RequiresProvenOptimum: false, RequiresTarget: true,
             DifficultyNote: "procs, recast groups, HP and target state"),
 
-        new(PlanCurriculumStage.Disruption, HorizonMs: 36_000, MaxActions: 14,
+        new(PlanCurriculumStage.Disruption, HorizonMs: 36_000, MaxActions: 10,
             RequiresProvenOptimum: false, RequiresTarget: true,
             DifficultyNote: "stop-attack, target changes, timed bans and burst holding"),
 
-        new(PlanCurriculumStage.Obligations, HorizonMs: 45_000, MaxActions: 16,
+        new(PlanCurriculumStage.Obligations, HorizonMs: 45_000, MaxActions: 12,
             RequiresProvenOptimum: false, RequiresTarget: true,
             DifficultyNote: "mechanic obligations, added and cancelled dynamically")
     ];

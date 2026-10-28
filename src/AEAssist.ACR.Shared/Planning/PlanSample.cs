@@ -107,6 +107,14 @@ public sealed class PlanSample
     {
         if (Candidates.Length != CandidateAtMs.Length)
             return "candidate times must match candidates one to one";
+
+        // **空候选集不是"自洽"，是"没填"。**
+        //
+        // P3 第四次评审 N4：原来只查"两个数组长度相等"，于是 `0 == 0` 静默通过，
+        // 而契约要求样本记录"候选动作/目标/时间"。三个维度结构性为空、
+        // `samples=8` 看起来却像齐了——这正是"读数看起来合理"的最坏形态。
+        if (IsFeasible && Candidates.IsEmpty)
+            return "a feasible sample must record the candidate domain the teacher saw";
         if (!PlannerClock.IsKnown(HorizonMs))
             return "sample horizon must be a known instant";
         if (TeacherNodeBudget < 0)

@@ -36,6 +36,20 @@ public sealed class PlanSampleTests
             subject: 42, startMs: 0, endMs: 10_000, source: "sample-fixture");
 
     // 造一条候选时刻给定的样本：候选动作条数跟着时刻条数走，其余字段都取自洽值。
+    // 不可行且没有候选的样本：这是**合法**形状（教师算不出方案，无候选可说）。
+    private static PlanSample WithInfeasibleEmptyCandidates() =>
+        new(
+            State(),
+            ReadOnlyMemory<PlanAction>.Empty,
+            ReadOnlyMemory<long>.Empty,
+            returnToGo: float.NaN,
+            terminalValue: float.NaN,
+            isFeasible: false,
+            teacherNodeBudget: 0,
+            horizonMs: 30_000,
+            stochasticScenario: PlanStochasticScenario.None,
+            evidenceLevel: PlanEvidenceLevel.Heuristic);
+
     private static PlanSample WithCandidateTimes(params long[] times)
     {
         var candidates = new PlanAction[times.Length];
@@ -182,8 +196,13 @@ public sealed class PlanSampleTests
         var sample = WithCandidateTimes(5_000, 5_000, 5_100, 5_100);
         Assert.Null(sample.Validate());
 
-        // 空候选也算良形（不可行样本、教师没给候选）。
-        Assert.Null(WithCandidateTimes().Validate());
+        // **空候选只在"不可行"时才算良形。**
+        //
+        // 原来这里写"空候选也算良形（不可行样本、教师没给候选）"，但 helper 用的是
+        // `isFeasible: true`——一个**可行**样本声称"教师没给候选"是自相矛盾的：
+        // 可行性判定本身就建立在候选域上。P3 第四次评审 N4 的整改把这个矛盾暴露了出来。
+        Assert.NotNull(WithCandidateTimes().Validate());
+        Assert.Null(WithInfeasibleEmptyCandidates().Validate());
 
         // 单条候选没有可比的对，恒为良形。
         Assert.Null(WithCandidateTimes(5_000).Validate());

@@ -69,15 +69,56 @@ public static class PlanTeacher
 
         return new PlanSample(
             state,
-            candidates: ReadOnlyMemory<PlanAction>.Empty,
-            candidateAtMs: ReadOnlyMemory<long>.Empty,
+            // **候选动作不能是空的。**
+            //
+            // 契约 `planner-v1.md` "样本与产物"要求样本记录"候选动作/目标/时间"，
+            // 而 P3 第四次评审 N4 指出：这里恒传 `Empty`，且 `PlanSample.Validate`
+            // 只查"两个数组长度相等"，于是 `0 == 0` **静默通过**——
+            // 三个维度结构性为空，而 `samples=8` 看起来像齐了。
+            //
+            // 这里取**该状态的候选域**：它就是"教师当时看到的选择集"。
+            // 时刻用状态自己的 `NowMs`（同一刻可见的候选，非降条件自然成立）。
+            candidates: BuildCandidateDomain(kernel, state, out var candidateTimes),
+            candidateAtMs: candidateTimes,
             returnToGo: label.ReturnToGo,
             terminalValue: terminalValue,
             isFeasible: label.IsUsable,
             teacherNodeBudget: teacherNodeBudget,
             horizonMs: horizonMs,
-            stochasticScenario: PlanStochasticScenario.None,
+            // **随机场景要如实声明**（评审 N5）：样本来自确定性世界，
+            // 但"未声明"与"确定性"是两件事——`None` 的 `IsDeclared` 为假，
+            // 下游无法区分"没声明"与"确实无随机"。这里声明 seed 0 + 配对组标识。
+            stochasticScenario: new PlanStochasticScenario(0L, "deterministic-world"),
             evidenceLevel: evidence);
+    }
+
+    // 取该状态的候选域，并给出每个候选的可见时刻。
+    //
+    // 候选时刻全部取 `state.NowMs`：它们是**同一刻**可见的选择集，所以"非降"自然成立
+    // （`PlanSample.Validate` 要求候选时刻按记录顺序非降，允许相等）。
+    private static ReadOnlyMemory<PlanAction> BuildCandidateDomain(
+        IPlanningKernel kernel,
+        in PlannerState state,
+        out ReadOnlyMemory<long> candidateAtMs)
+    {
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var count = kernel.CandidateActions(state, buffer, out _);
+        if (count <= 0)
+        {
+            candidateAtMs = ReadOnlyMemory<long>.Empty;
+            return ReadOnlyMemory<PlanAction>.Empty;
+        }
+
+        var actions = new PlanAction[count];
+        var times = new long[count];
+        for (var index = 0; index < count; index++)
+        {
+            actions[index] = buffer[index];
+            times[index] = state.NowMs;
+        }
+
+        candidateAtMs = times;
+        return actions;
     }
 
     // 重放到末端并读它的截断补偿。任何一步不可重放就返回 NaN（未知不是零）。

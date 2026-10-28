@@ -499,4 +499,77 @@ public sealed class PlanTeacherTests
 
         var unsatisfied = PlanOracle.Solve(kernel, impossible, impossible.NowMs + 10_000, PlanOracleLimits.Small, buffer);
         Assert.NotEqual(PlanResultStatus.Feasible, unsatisfied.Status);
+    }
+    /// <summary>
+    /// **样本必须带真实的候选域与随机场景声明**（P3 第四次评审 N4/N5）。
+    ///
+    /// <para>
+    /// 修前：`ToSample` 恒传 `Candidates = Empty`、`StochasticScenario = None`，
+    /// 而 `PlanSample.Validate` 只查"两个数组长度相等"，于是 `0 == 0` **静默通过**。
+    /// 契约 `planner-v1.md` 要求样本记录"候选动作/目标/时间"，三个维度结构性为空
+    /// 而 `samples=8` 看起来像齐了——"读数看起来合理"的最坏形态。
+    /// </para>
+    /// <para>
+    /// 判据三句：① 候选非空且与时刻一一对应；② `Validate()` 通过（形状自洽）；
+    /// ③ 随机场景**已声明**（`IsDeclared`）——"未声明"与"确实无随机"是两件事。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void SamplesCarryARealCandidateDomainAndScenario()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var horizon = start.NowMs + 600;
+        var label = PlanTeacher.Label(kernel, start, horizon, PlanOracleLimits.Small, buffer);
+        Assert.True(label.IsUsable);
+
+        var sample = PlanTeacher.ToSample(
+            kernel, start, label, horizon, PlanOracleLimits.Small.NodeBudget);
+
+        // ① 候选真的填了，且时刻一一对应。
+        Assert.False(sample.Candidates.IsEmpty, "a sample must record the candidate domain");
+        Assert.Equal(sample.Candidates.Length, sample.CandidateAtMs.Length);
+
+        // ② 形状自洽。
+        Assert.Null(sample.Validate());
+
+        // ③ 随机场景已声明（不是 `None` 的"未声明"）。
+        Assert.True(
+            sample.StochasticScenario.IsDeclared,
+            "a sample must declare its scenario; 'undeclared' is not the same as 'deterministic'");
+    }
+
+    /// <summary>
+    /// **`PlanSample.Validate` 拒绝空候选集**——反例护栏。
+    ///
+    /// <para>
+    /// 这条单独存在，因为上面那条验的是"生产者填了"。若 `Validate` 仍然接受空集，
+    /// 那么将来任何一条忘记填候选的路径都会静默通过——而 `0 == 0` 正是它原来的漏洞。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnEmptyCandidateDomainIsRejectedByValidate()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+
+        var empty = new PlanSample(
+            start,
+            candidates: ReadOnlyMemory<PlanAction>.Empty,
+            candidateAtMs: ReadOnlyMemory<long>.Empty,
+            returnToGo: 100f,
+            terminalValue: 0f,
+            isFeasible: true,
+            teacherNodeBudget: 500_000,
+            horizonMs: start.NowMs + 600,
+            stochasticScenario: new PlanStochasticScenario(0L, "deterministic-world"),
+            evidenceLevel: PlanEvidenceLevel.HighBudgetTeacher);
+
+        var problem = empty.Validate();
+        Assert.NotNull(problem);
+        Assert.Contains("candidate", problem, StringComparison.OrdinalIgnoreCase);
     }}
