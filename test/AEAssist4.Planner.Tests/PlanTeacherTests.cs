@@ -616,4 +616,82 @@ public sealed class PlanTeacherTests
                 label.IsValueEstimate,
                 $"h={horizonMs}: the label's ReturnToGo is the cumulative reward, so it must not claim to be a value estimate");
         }
+    }
+    /// <summary>
+    /// **推进边必须记录跨过区间的被动收益**（P3 第五次评审 B1，blocker）。
+    ///
+    /// <para>
+    /// 修前：`PlanOracle` 的推进边把 `accumulatedReward` 原样传下去，注释写"代价由期界与
+    /// 累计收益自然体现"——**那句话是假的**。在这个内核上，时间过去本身产生收益：
+    /// DoT 跳伤、团队支援窗、复唱恢复。丢弃它们让 oracle **系统性低估**（评审实测 35.6%）。
+    /// </para>
+    /// <para>
+    /// 更严重的后果：`ReplayResidual` 用同一个漏记算式重放 ⇒ `meanResidual=0` 是
+    /// **两个错数互相印证**——看起来像"标签自洽"，实际是"两边都少算了同一笔"。
+    /// </para>
+    /// <para>
+    /// 判据：**挂上 DoT 之后**（这样推进才真的有收益），oracle 报的 `CumulativeReward`
+    /// 必须与独立重放（逐区间计费）**逐位相同**。不挂 DoT 时两边都是 0，
+    /// 测试会变成空转。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheOracleCountsPassiveRewardAcrossAdvanceEdges()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(120_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 先挂一条 DoT，让"纯推进"真的产生跳伤。
+        var seeded = start;
+        var count = kernel.CandidateActions(seeded, buffer, out _);
+        var dotApplied = false;
+        for (var index = 0; index < count; index++)
+        {
+            if (buffer[index].ActionId != 100 || buffer[index].Target.Enemy.IsNone)
+                continue;
+
+            kernel.Apply(seeded, buffer[index], out var afterDot, out _);
+            seeded = afterDot;
+            dotApplied = true;
+            break;
+        }
+
+        Assert.True(dotApplied, "the fixture needs a DoT on the target");
+
+        // 前置：纯推进确实有收益（否则这条测试验不到漏记）。
+        var probe = seeded;
+        var advancedProbe = probe;
+        advancedProbe.AdvanceTo(probe.NowMs + 3_000);
+        Assert.True(
+            kernel.RewardOfTransition(probe, default, advancedProbe, probe.NowMs, probe.NowMs + 3_000) > 0f,
+            "advancing time with a DoT must produce passive reward");
+
+        var result = PlanOracle.Solve(kernel, seeded, seeded.NowMs + 20_000, PlanOracleLimits.Small, buffer);
+        Assert.Equal(PlanResultStatus.Feasible, result.Status);
+
+        // 独立重放：逐区间计费。
+        var state = seeded;
+        var truth = 0f;
+        foreach (var step in result.Steps.ToArray())
+        {
+            if (step.IsAdvance)
+            {
+                var from = state.NowMs;
+                var advanced = state;
+                advanced.AdvanceTo(step.AdvancedToMs);
+                truth += kernel.RewardOfTransition(state, default, advanced, from, step.AdvancedToMs);
+                state = advanced;
+                continue;
+            }
+
+            Assert.True(kernel.Apply(state, step.Action, out var next, out var effectiveAtMs));
+            truth += kernel.RewardOfTransition(state, step.Action, next, state.NowMs, effectiveAtMs);
+            state = next;
+        }
+
+        Assert.Equal(truth, result.Reward.CumulativeReward, 2);
     }}

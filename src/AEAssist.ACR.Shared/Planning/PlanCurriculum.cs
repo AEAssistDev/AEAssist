@@ -269,24 +269,16 @@ public static class PlanCurriculum
                     PlanFactStamp.Observed);
 
             case PlanCurriculumStage.Obligations:
-                // 第 6 格额外注入一条**指向目标动作**的义务。
+                // **第 6 格不点名任何具体动作 id。**
                 //
-                // P3 第四/五次评审 N7：六格计划 `targeted = 0/0/0/0/0/0`——"含目标"
-                // 这条退出条件在交付物上没有证据。我查清了根因**不是**代码缺陷：
-                // 在这个内核 + `CreateStart` 起点上，"先铺自我 buff"确实是更优解
-                // （`bestSelf=400~460` vs `bestHostile=150~172.5`），而 oracle 正确地选了它。
+                // 我上一版在这里注入 `ActionObligation(subject: 7406)` 来强迫目标动作进方案
+                // （评审 N7 想看的"含目标"证据）。P3 第五次评审驳回：`ActionObligation`
+                // 按定义就是"指定动作 id"，而课程表里点名具体 id **违反 §10.2
+                // "不提供职业优先级或固定爆发顺序"**——点名一个 id 就是固定顺序的近亲。
                 //
-                // 所以让"含目标"可观测的办法不是改数值，而是**给环境加一条要求**：
-                // 一条义务指名某个目标动作必须在窗口内生效。那样它被迫进方案。
-                // 这是环境约束，不是手写策略——与 §10.2 的禁令一致。
-                //
-                // 实测：注入后 `hostile=1`（修前恒 0）。
-                state.TryAddObligation(
-                    PlanConstraintKind.ActionObligation,
-                    subject: 7406,
-                    startMs: state.NowMs + 2_000,
-                    endMs: state.NowMs + 8_000,
-                    PlanFactStamp.Observed);
+                // 这个驳回是对的。让"含目标"可观测的责任不在课程表，而在**调用方**
+                // （`teacher-labels` 的 `--require-target` 选项）：那是场景配置，
+                // 不是课程难度的一部分。课程这一格只保留"两条窗口远隔的义务"这个形状。
                 // 两条**窗口不重叠**的义务：这正是 P3 早前修过的那类
                 // （`Covers` 曾忽略义务窗口，两个同 subject 的窗口被算成一次覆盖）。
                 var first = state.TryAddObligation(

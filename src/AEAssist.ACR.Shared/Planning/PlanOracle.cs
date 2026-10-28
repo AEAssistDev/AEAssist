@@ -715,9 +715,28 @@ public static class PlanOracle
                 return;
             }
 
-            // 推进边不带收益（它是"时间过去"，不是"打了一下"）；代价由期界与累计收益自然体现。
+            // **推进边必须记录跨过区间的被动收益。**
+            //
+            // P3 第五次评审 B1（blocker）：原来这里写"推进边不带收益（它是时间过去），
+            // 代价由期界与累计收益自然体现"——**那句话是假的**。在这个内核上，
+            // 时间过去本身会产生收益：DoT 跳伤、团队支援窗、复唱恢复后的可用性，
+            // 都落在被跨过的那段区间里。丢弃它们会让 oracle **系统性低估**。
+            //
+            // 实测（挂上 DoT 之后纯推进 3 秒）：`RewardOfTransition = 15`；9 秒 = `49.5`。
+            // 也就是说推进边不是"无收益"，而是"收益全在区间里"。
+            //
+            // 更严重的后果：`ReplayResidual` 用同一个漏记算式重放，
+            // 于是 `meanResidual=0` 是**两个错数互相印证**——它看起来像"标签自洽"，
+            // 实际是"两边都少算了同一笔"。
+            var advanceReward = _kernel.RewardOfTransition(
+                state, default, nextState, state.NowMs, nextState.NowMs);
+
+            // 读数不可用（`NaN`）就不展开这条分支：未知不许当成 0。
+            if (float.IsNaN(advanceReward))
+                return;
+
             _currentPlan[_currentLength++] = PlanStep.Advance(nextState.NowMs);
-            Expand(nextState, accumulatedReward, actionCount, waitCount, advanceCount + 1, level + 1);
+            Expand(nextState, accumulatedReward + advanceReward, actionCount, waitCount, advanceCount + 1, level + 1);
             _currentLength--;
         }
 

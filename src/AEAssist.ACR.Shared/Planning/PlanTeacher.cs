@@ -344,6 +344,20 @@ public static class PlanTeacher
                     return float.NaN;
                 if (advanced.NowMs <= state.NowMs)
                     return float.NaN;
+                // **推进步也要记录跨过区间的被动收益**——与 `PlanOracle` 的推进边同一条。
+                //
+                // P3 第五次评审 B1：`PlanOracle` 原来丢弃推进边的收益，而 `ReplayResidual`
+                // 用同一个漏记算式重放 ⇒ `meanResidual=0` 是**两个错数互相印证**：
+                // 看起来像"标签自洽"，实际是"两边都少算了同一笔"。
+                //
+                // 只修 `PlanOracle` 而不修这里，残差会从 0 变成真实差值（实测 17.25）——
+                // 那正好证明两边必须同步。
+                var advanceReward = kernel.RewardOfTransition(
+                    state, default, advanced, state.NowMs, advanced.NowMs);
+                if (float.IsNaN(advanceReward))
+                    return float.NaN;
+
+                cumulative += advanceReward;
                 state = advanced;
                 continue;
             }

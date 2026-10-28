@@ -50,7 +50,7 @@ internal static class Program
         Console.WriteLine("  --help                    show this text");
         Console.WriteLine("  --version                 print the kernel artifact schema");
         Console.WriteLine("  oracle-selftest           run the minimal exact oracle on a built-in toy problem");
-        Console.WriteLine("  teacher-labels [--budget N]  label sampled states with the real teacher pipeline");
+        Console.WriteLine("  teacher-labels [--budget N] [--require-target]  label sampled states with the teacher pipeline");
         Console.WriteLine();
         Console.WriteLine("exit codes: 0 pass, 1 gate failed, 2 usage error");
         return ExitOk;
@@ -83,6 +83,7 @@ internal static class Program
     private static int RunTeacherLabels(string[] args)
     {
         var budget = PlanOracleLimits.Small.NodeBudget;
+        var requireTarget = false;
         for (var index = 1; index < args.Length; index++)
         {
             if (args[index] is "--budget" && index + 1 < args.Length)
@@ -90,6 +91,12 @@ internal static class Program
                 if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out budget) || budget <= 0)
                     return Fail($"--budget needs a positive integer, got '{args[index]}'");
 
+                continue;
+            }
+
+            if (args[index] is "--require-target")
+            {
+                requireTarget = true;
                 continue;
             }
 
@@ -117,6 +124,21 @@ internal static class Program
             // 这里让它真的进到采样起点上。
             var stagedSeed = seed;
             var injected = PlanCurriculum.ApplyMechanicSurface(step.Stage, ref stagedSeed);
+
+            // **"含目标"是调用方的场景配置，不是课程难度。**
+            //
+            // P3 第五次评审驳回了"课程表里点名具体动作 id"的做法（违反 §10.2）。
+            // 所以这条要求由 CLI 的 `--require-target` 表达：它是一条场景约束，
+            // 而场景配置属于调用方。
+            if (requireTarget)
+            {
+                stagedSeed.TryAddObligation(
+                    PlanConstraintKind.ActionObligation,
+                    subject: 7406,
+                    startMs: stagedSeed.NowMs + 2_000,
+                    endMs: stagedSeed.NowMs + 8_000,
+                    PlanFactStamp.Observed);
+            }
             var sampleCount = new PlanStateSampler(kernel, seed: 7).Sample(stagedSeed, 60_000, 8, 6, samples);
             if (sampleCount <= 0)
                 return Fail($"stage {step.Stage}: the sampler produced no states");
@@ -178,7 +200,7 @@ internal static class Program
             var meanResidual = residualCount > 0 ? residualSum / residualCount : float.NaN;
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"stage {step.Stage,-22} horizon={step.HorizonMs,6} maxActions={step.MaxActions,3} " +
-                $"labels={produced} usable={usable} proven={proven} replayable={replayable} injected={injected} samples={samplesProduced} " +
+                $"labels={produced} usable={usable} proven={proven} replayable={replayable} injected={injected} samples={samplesProduced} targeted={(requireTarget ? "required" : "free")} " +
                 $"meanResidual={(float.IsNaN(meanResidual) ? "n/a" : meanResidual.ToString("0.###", CultureInfo.InvariantCulture))}"));
 
             if (!step.RequiresProvenOptimum)
