@@ -754,6 +754,30 @@ internal static class Program
             $"sweep: stage={sweepStep.Stage} comparableTotal={sweepComparable} " +
             $"monotone={sweep.ImprovesWithBudget} responds={sweep.RespondsToBudget}"));
 
+        // ④' **真 V**：在小视域上 oracle 能自证最优时，那个已证最优值**就是** V。
+        //
+        // 这是 P4 的前置。在此之前 `EstimateReturnToGo` 对**所有**非末端状态返回 `NaN`，
+        // 于是六格的 `IsValueEstimate` 全为假，标签只是"这条轨迹已经赚到的"。
+        // 实测（`PlanOracleLimits.Small`，全部 `OptimalityProven`）：
+        //   h=600 → 400.00，h=1200 → 660.00，h=1800 → 1040.00
+        // 而 h≥2500 撞预算 ⇒ 证不出 ⇒ 仍是 `NaN`（如实报"算不出"，不编）。
+        var exactValueHorizons = new long[] { 600, 1_200, 1_800 };
+        foreach (var exactHorizon in exactValueHorizons)
+        {
+            var value = BardExactValue.ReturnToGo(
+                kernel, seed, seed.NowMs + exactHorizon, PlanOracleLimits.Small, candidateBuffer);
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  exactV: h={exactHorizon} value={value:F2}"));
+        }
+
+        // 大视域上必须仍是 NaN——"能算小视域"不等于"能算大视域"。
+        var unprovable = BardExactValue.ReturnToGo(
+            kernel, seed, seed.NowMs + step.HorizonMs, PlanOracleLimits.Small, candidateBuffer);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"exactV: provableHorizons={exactValueHorizons.Length} " +
+            $"unprovableIsNaN={float.IsNaN(unprovable)} atStageHorizon={step.HorizonMs}"));
+
+
         // ④ 滚动标签：把视界切成若干段，逐段给 return-to-go。
         const int segmentCount = 3;
         var rollingTrajectory = new PlanStep[PlanCapacity.CandidateActions];
