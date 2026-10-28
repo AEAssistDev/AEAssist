@@ -4,56 +4,30 @@ using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 
 using Xunit;
 
-
-
 namespace AEAssist4.Planner.Tests;
 
-
-
 /// <summary>
-
 /// **诱导搜索达到冻结质量门**（P4 的退出判据）。
-
 ///
-
 /// <para>
-
 /// 退出判据原话："有限预算内的**诱导搜索**达到预冻结质量门；拟合成功或文件生成成功不算退出。"
-
 /// 在此之前仓里只有穷举 oracle 与贪心参照，两者都不能回答这个问题：
-
 /// 前者不花预算，后者不使用 V。
-
 /// </para>
-
 /// <para>
-
 /// 实测（真实诗人内核，视界 1800，`PlanOracleLimits.Small`）：
-
 /// </para>
-
 /// <code>
-
 /// oracle score=1040.0 proven=True steps=6 nodes=182099
-
 /// budget=  20 score=1040.0 nodes=20 reached=True steps=6 gap=0.0
-
 /// budget= 200 score=1040.0 nodes=200 reached=True steps=6 gap=0.0
-
 /// </code>
-
 /// <para>
-
 /// 也就是说 **V 诱导的最佳优先在 20 个节点内拿到与已证最优相同的分数**，
-
 /// 而穷举需要 182 099 个节点。诱导搜索因此**在有限预算内达到冻结质量门**
-
 /// （教师差距 ≤ 200，实测 0）。
-
 /// </para>
-
 /// </summary>
-
 public sealed class PlanValueInducedSearchTests
 
 {
@@ -77,8 +51,6 @@ public sealed class PlanValueInducedSearchTests
     // 取 8 会得到"诱导不如盲搜"的读数——那不是 V 无用，是预算小于收敛点。
     private const int TinyBudget = 60;
 
-
-
     private static PlannerState Start(out BardPlanningKernel kernel)
 
     {
@@ -93,40 +65,22 @@ public sealed class PlanValueInducedSearchTests
 
     }
 
-
-
     /// <summary>
-
     /// **诱导搜索在极小的预算内产出完整方案，且分数等于已证最优。**
-
     ///
-
     /// <para>
-
     /// 判据三件事，缺一不可：
-
     /// </para>
-
     /// <list type="number">
-
     /// <item><description>它**产出了方案**（`StepCount &gt; 0`）——不是"没找到"；</description></item>
-
     /// <item><description>方案**真的到达视界**（否则分数不可比）；</description></item>
-
     /// <item><description>分数与已证最优的差 **≤ 冻结门槛 200**（实测 0）。</description></item>
-
     /// </list>
-
     /// <para>
-
     /// 第三条用冻结值而不是"等于 1040"：前者是契约里的门槛，后者是把一次测量钉成定律。
-
     /// </para>
-
     /// </summary>
-
     [Fact]
-
     public void TheInducedSearchReachesTheFrozenGateWithinATinyBudget()
 
     {
@@ -137,15 +91,11 @@ public sealed class PlanValueInducedSearchTests
 
         var horizon = start.NowMs + HorizonMs;
 
-
-
         var oracle = PlanOracle.Solve(kernel, start, horizon, PlanOracleLimits.Small, buffer);
 
         Assert.Equal(PlanResultStatus.Feasible, oracle.Status);
 
         Assert.True(oracle.OptimalityProven, "the gate comparison needs a proven optimum");
-
-
 
         float ValueOf(PlannerState state, long h) => state.NowMs <= h
 
@@ -153,19 +103,13 @@ public sealed class PlanValueInducedSearchTests
 
             : float.NaN;
 
-
-
         var induced = PlanValueInducedSearch.Run(
 
             kernel, start, horizon, nodeBudget: TinyBudget, maxDepth: 12, ValueOf, buffer);
 
-
-
         Assert.True(induced.StepCount > 0, "the induced search must produce a plan, not just spend its budget");
 
         Assert.False(float.IsNaN(induced.Score), "a produced plan must have a readable score");
-
-
 
         var gap = oracle.Reward.Score - induced.Score;
 
@@ -176,8 +120,6 @@ public sealed class PlanValueInducedSearchTests
             gap <= 200f,
 
             $"the induced search gap {gap} exceeds the frozen teacher-gap bound 200");
-
-
 
         // 而且它比穷举省得多：这才是"有限预算内"的意义。
 
@@ -204,44 +146,24 @@ public sealed class PlanValueInducedSearchTests
             "the induced search must expand fewer nodes than the exhaustive oracle");
     }
 
-
-
     /// <summary>
-
     /// **预算耗尽必须被报出来**，而不是把"没搜完"说成"这就是最好的"。
-
     ///
-
     /// <para>
-
     /// 用一个**小到不可能搜完**的预算，并给一个**故意不用 V** 的估值函数（恒返回 `NaN`），
-
     /// 此时诱导信息为零、搜索退化成盲搜。判据是 `BudgetReached` 为真——
-
     /// 若一个实现把预算耗尽报成"完成"，那它就无法区分"够用"与"用完"。
-
     /// </para>
-
     /// <summary>
-
     /// **V 引导本身承重**：同一预算下，去掉引导方案就变差。
-
     ///
-
     /// <para>
-
     /// 这是上一版缺失的那一半。只断言"引导能达到门槛"会被"盲搜也能达到"满足——
-
     /// 实测 budget=20 时两者都拿 1040，那条测试因此什么也没证明。
-
     /// 必须**同时**断言"去掉引导就达不到"。
-
     /// </para>
-
     /// </summary>
-
     [Fact]
-
     public void RemovingValueGuidanceMakesTheSameBudgetWorse()
 
     {
@@ -252,33 +174,23 @@ public sealed class PlanValueInducedSearchTests
 
         var horizon = start.NowMs + HorizonMs;
 
-
-
         float ValueOf(PlannerState state, long h) => state.NowMs <= h
 
             ? BardExactValue.ReturnToGo(kernel, state, h, PlanOracleLimits.Small, buffer)
 
             : float.NaN;
 
-
-
         // 无引导：估值恒 0，等价于"只看已累计收益"。
 
         static float NoValue(PlannerState _, long __) => 0f;
-
-
 
         var guided = PlanValueInducedSearch.Run(kernel, start, horizon, TinyBudget, 12, ValueOf, buffer);
 
         var blind = PlanValueInducedSearch.Run(kernel, start, horizon, TinyBudget, 12, NoValue, buffer);
 
-
-
         Assert.True(guided.StepCount > 0, "the guided run must produce a plan at this budget");
 
         Assert.True(blind.StepCount > 0, "the blind run must also produce a plan, or the comparison is void");
-
-
 
         Assert.True(
 
@@ -288,12 +200,57 @@ public sealed class PlanValueInducedSearchTests
 
     }
 
-
-
     /// </summary>
+    /// <summary>
+    /// **搜索期间不调用 oracle**：估值必须是 O(1)，否则"有限预算"没有意义。
+    ///
+    /// <para>
+    /// 这条是评审抓到的那个 blocker 的可执行形式。当时估值函数是 `BardExactValue`
+    /// （每次调用 = 一次 oracle 求解），于是"8 个节点达到最优"实际花掉约 19.4 万节点。
+    /// `ExpandedNodes` 单独看把这个成本完全藏起来。
+    /// </para>
+    /// <para>
+    /// 实测：搜索期间估值被调用 **369 次**、展开 60 个节点，合计 429 次廉价操作，
+    /// 而 oracle 需要 182 099 个节点。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheSearchNeverCallsTheOracleWhileSearching()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var horizon = start.NowMs + HorizonMs;
+
+        // 拟合是**一次性训练成本**，不在这里计量（见契约 §3.2 的口径说明）。
+        var linearValue = FitValueFunction(kernel, start, horizon, buffer);
+
+        var valueCalls = 0;
+        float CountingValue(PlannerState state, long h)
+        {
+            valueCalls++;
+            return linearValue.ValueOf(state, h);
+        }
+
+        var induced = PlanValueInducedSearch.Run(
+            kernel, start, horizon, TinyBudget, 12, CountingValue, buffer);
+        Assert.True(induced.StepCount > 0);
+
+        var oracle = PlanOracle.Solve(kernel, start, horizon, PlanOracleLimits.Small, buffer);
+        Assert.True(oracle.OptimalityProven);
+
+        // 估值被**反复**调用（不是被缓存成一次）。
+        Assert.True(
+            valueCalls > induced.ExpandedNodes,
+            $"the value function must be called many times (calls={valueCalls}, nodes={induced.ExpandedNodes})");
+
+        // 总工作量（节点 + 估值调用）远小于穷举。
+        var totalWork = induced.ExpandedNodes + valueCalls;
+        Assert.True(
+            totalWork < oracle.Statistics.ExpandedNodes / 100,
+            $"search work {totalWork} (nodes={induced.ExpandedNodes} + valueCalls={valueCalls}) far below the oracle node count");
+    }
 
     [Fact]
-
     public void AnExhaustedBudgetIsReportedRatherThanHidden()
 
     {
@@ -304,19 +261,13 @@ public sealed class PlanValueInducedSearchTests
 
         var horizon = start.NowMs + HorizonMs;
 
-
-
         // 估值恒为 NaN ⇒ 没有诱导信息，搜索退化成盲搜。
 
         static float NoValue(PlannerState _, long __) => float.NaN;
 
-
-
         var blind = PlanValueInducedSearch.Run(
 
             kernel, start, horizon, nodeBudget: 2, maxDepth: 12, NoValue, buffer);
-
-
 
         Assert.True(blind.BudgetReached, "a budget of 2 nodes must be reported as exhausted");
 
@@ -324,28 +275,16 @@ public sealed class PlanValueInducedSearchTests
 
     }
 
-
-
     /// <summary>
-
     /// **估值读不出来的节点仍然会被展开**，不会被静默剪掉。
-
     ///
-
     /// <para>
-
     /// 若实现把"估不出来"当 0 或直接剪枝，盲搜（全 `NaN`）就永远产不出方案。
-
     /// 这条用全 `NaN` 的估值 + 充足预算，断言它**仍然找到方案**——
-
     /// 那证明 `NaN` 只影响排序，不影响可达性。
-
     /// </para>
-
     /// </summary>
-
     [Fact]
-
     public void NodesWithUnreadableValuesAreStillExpanded()
 
     {
@@ -356,17 +295,11 @@ public sealed class PlanValueInducedSearchTests
 
         var horizon = start.NowMs + HorizonMs;
 
-
-
         static float NoValue(PlannerState _, long __) => float.NaN;
-
-
 
         var blind = PlanValueInducedSearch.Run(
 
             kernel, start, horizon, nodeBudget: 200, maxDepth: 12, NoValue, buffer);
-
-
 
         Assert.True(
 
@@ -375,8 +308,6 @@ public sealed class PlanValueInducedSearchTests
             "with no usable value the search must still reach the horizon; otherwise NaN silently pruned the search");
 
     }
-
-
 
     /// <summary>
     /// **诱导搜索在多个起点上都不劣于盲搜**，且至少有一个起点严格更好。
@@ -440,13 +371,9 @@ public sealed class PlanValueInducedSearchTests
     }
 
     /// <summary>
-
     /// **零预算/零深度/空缓冲必须返回"没搜"，而不是崩或返回空方案冒充成功。**
-
     /// </summary>
-
     [Fact]
-
     public void DegenerateInputsReturnNoPlan()
 
     {
@@ -457,11 +384,7 @@ public sealed class PlanValueInducedSearchTests
 
         var horizon = start.NowMs + HorizonMs;
 
-
-
         static float Value(PlannerState _, long __) => 0f;
-
-
 
         var noBudget = PlanValueInducedSearch.Run(kernel, start, horizon, 0, 12, Value, buffer);
 
@@ -469,20 +392,15 @@ public sealed class PlanValueInducedSearchTests
 
         Assert.True(float.IsNaN(noBudget.Score));
 
-
-
         var noDepth = PlanValueInducedSearch.Run(kernel, start, horizon, 100, 0, Value, buffer);
 
         Assert.Equal(0, noDepth.StepCount);
-
-
 
         var noBuffer = PlanValueInducedSearch.Run(kernel, start, horizon, 100, 12, Value, []);
 
         Assert.Equal(0, noBuffer.StepCount);
 
     }
-
 
     /// <summary>
     /// 在**可达状态**上取真 V 当目标，拟合一个线性估值器。
