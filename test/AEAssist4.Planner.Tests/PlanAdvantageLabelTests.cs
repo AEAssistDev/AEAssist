@@ -1,0 +1,270 @@
+using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using Xunit;
+
+namespace AEAssist4.Planner.Tests;
+
+/// <summary>
+/// **优势标签**（P4 第一条的后半段）：<c>A(s,a) = r + V(s') − V(s)</c>。
+///
+/// <para>
+/// 这一组钉三件事，每一件都对应一条契约硬要求：
+/// </para>
+/// <list type="number">
+/// <item><description><c>max_a A(s,a) = 0</c>——优势与 V 自洽的唯一可机械检查判据；</description></item>
+/// <item><description>**动作身份 / 目标 / 状态后果三维可区分**（`planner-v1.md` 第 247 行，
+/// 碰撞是硬项，见 `planner-acceptance-v1.md` §2.2）；</description></item>
+/// <item><description>**负优势与未知**：真实域上确实存在负优势，而缺失分量必须是 `NaN` 而不是 0。</description></item>
+/// </list>
+/// </summary>
+public sealed class PlanAdvantageLabelTests
+{
+    private static PlannerState Start(out BardPlanningKernel kernel)
+    {
+        kernel = new BardPlanningKernel(60_000);
+        var state = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+        return state;
+    }
+
+    /// <summary>把一组候选动作标成优势标签。</summary>
+    private static PlanAdvantageLabel[] LabelCandidates(
+        IPlanningKernel kernel,
+        in PlannerState state,
+        long horizonMs,
+        PlanOracleLimits limits,
+        Span<PlanAction> buffer,
+        out int count)
+    {
+        var value = BardExactValue.ReturnToGo(kernel, state, horizonMs, limits, buffer);
+        var candidateCount = kernel.CandidateActions(state, buffer, out _);
+        var labels = new PlanAdvantageLabel[candidateCount];
+        count = 0;
+        for (var index = 0; index < candidateCount; index++)
+        {
+            var action = buffer[index];
+            if (!kernel.Apply(state, action, out var next, out var effectiveAtMs))
+                continue;
+
+            var reward = kernel.RewardOfTransition(state, action, next, state.NowMs, effectiveAtMs);
+            var nextValue = BardExactValue.ReturnToGo(kernel, next, horizonMs, limits, buffer);
+            labels[count++] = new PlanAdvantageLabel(
+                StateKey: state.ComputeCheapKey(),
+                AtMs: state.NowMs,
+                ActionId: action.ActionId,
+                ActionKind: action.Kind,
+                Target: action.Target,
+                Reward: reward,
+                NextValue: nextValue,
+                Value: value)
+            {
+                Consequence = new PlanAdvantageConsequence(
+                    NextStateKey: next.ComputeCheapKey(),
+                    TargetStatusDelta: next.EnemyCount > 0 ? 1 : 0,
+                    SelfStatusDelta: next.SelfStatusCount - state.SelfStatusCount,
+                    GaugeSlotDelta: next.GaugeSlotCount - state.GaugeSlotCount,
+                    ResourceSpent: 0)
+            };
+        }
+
+        return labels;
+    }
+
+    /// <summary>
+    /// **`max_a A(s,a) = 0`**：优势与 V 必须自洽。
+    ///
+    /// <para>
+    /// 这条是 <c>A = Q − V</c> 且 <c>V = max_a Q</c> 的直接推论，也是唯一能机械检验
+    /// "优势标签是否与 V 同一套口径"的判据。若 V 用了不同的视界、不同的算式，
+    /// 或者优势里把 <c>V(s)</c> 加成而不是减去，最大值都会偏离 0。
+    /// </para>
+    /// <para>
+    /// 实测（真实诗人内核，视界 1200）：`V(s)=660.00`，33 个候选，
+    /// `maxA=0.0000`（两个动作并列最优），`minA=-260.0000`。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheMaximumAdvantageIsZero()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var limits = PlanOracleLimits.Small;
+        var horizon = start.NowMs + 1_200;
+
+        var labels = LabelCandidates(kernel, start, horizon, limits, buffer, out var count);
+        Assert.True(count > 10, $"the fixture needs a broad candidate set, got {count}");
+
+        var max = PlanAdvantageLabel.MaxAdvantage(labels.AsSpan(0, count));
+        Assert.False(float.IsNaN(max), "at least one candidate must be labelable");
+        Assert.InRange(max, -0.01f, 0.01f);
+    }
+
+    /// <summary>
+    /// **真实域上确实存在负优势**（计划 P4 第 2 条点名要求"负优势"测试）。
+    ///
+    /// <para>
+    /// 只断言"有优势"不够：一个恒返回 0 的实现、或一个只保留最优动作的实现，
+    /// 都会让"负优势"这一格空着。判据是"至少存在一个显著为负的候选"，
+    /// 且**最优的那几个不显著为负**——否则说明优势的符号整体错了。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheRealDomainContainsNegativeAdvantages()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var horizon = start.NowMs + 1_200;
+
+        var labels = LabelCandidates(kernel, start, horizon, PlanOracleLimits.Small, buffer, out var count);
+        var usable = 0;
+        var negative = 0;
+        var best = float.NaN;
+        for (var index = 0; index < count; index++)
+        {
+            var advantage = labels[index].Advantage;
+            if (float.IsNaN(advantage))
+                continue;
+            usable++;
+            if (advantage < -1f)
+                negative++;
+            if (float.IsNaN(best) || advantage > best)
+                best = advantage;
+        }
+
+        Assert.True(usable > 10, $"the fixture needs many labelable candidates, got {usable}");
+        Assert.True(negative > 0, "the real domain must contain choices that are worse than the best one");
+        // 最优不显著为负（符号正确）。
+        Assert.True(best > -0.01f, $"the best advantage must be at least zero, got {best}");
+    }
+
+    /// <summary>
+    /// **缺失的分量是 `NaN`，不是 0**（契约"未知不是零"）。
+    ///
+    /// <para>
+    /// 把读不到的 <c>V(s')</c> 当 0 会让每个"后继估不出来"的动作得到巨大负优势，
+    /// 模型于是学会避开**恰好没算出来**的动作，而不是避开真正差的。这条钉住那个错误。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AMissingComponentMakesTheAdvantageUnknownRatherThanZero()
+    {
+        var incomplete = new PlanAdvantageLabel(
+            StateKey: 1, AtMs: 0, ActionId: 100, ActionKind: PlanActionKind.Gcd,
+            Target: PlanTarget.Self,
+            Reward: 50f,
+            // 后继价值读不到。
+            NextValue: float.NaN,
+            Value: 400f);
+
+        Assert.True(float.IsNaN(incomplete.Advantage), "an unreadable component must make the advantage NaN");
+        Assert.False(incomplete.IsUsable);
+
+        // 三分量齐全时才可算。
+        var complete = incomplete with { NextValue = 380f };
+        Assert.Equal(30f, complete.Advantage, 4);
+        Assert.True(complete.IsUsable);
+    }
+
+    /// <summary>
+    /// **`MaxAdvantage` 不会被不完整的集合骗成 0。**
+    ///
+    /// <para>
+    /// 若某个候选的优势是 `NaN`，它不参与取最大；而**全部**都是 `NaN` 时结果必须是 `NaN`
+    /// ——"没算出来"与"最大优势确实是 0"是两件事，压成 0 会给出**假自洽**。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void MaxAdvantageReportsUnknownWhenNothingIsLabelable()
+    {
+        var unknown = new PlanAdvantageLabel(
+            StateKey: 1, AtMs: 0, ActionId: 100, ActionKind: PlanActionKind.Gcd,
+            Target: PlanTarget.Self, Reward: float.NaN, NextValue: float.NaN, Value: float.NaN);
+        Assert.True(float.IsNaN(PlanAdvantageLabel.MaxAdvantage([unknown])));
+        Assert.True(float.IsNaN(PlanAdvantageLabel.MaxAdvantage([])));
+
+        // 有可用项时只看可用项（NaN 不参与、也不把结果拉成 NaN）。
+        var usable = unknown with { Reward = 10f, NextValue = 90f, Value = 100f };
+        Assert.Equal(0f, PlanAdvantageLabel.MaxAdvantage([unknown, usable]), 4);
+    }
+
+    /// <summary>
+    /// **编码碰撞硬判据**（`planner-acceptance-v1.md` §2.2）：两类"语义不同"的选择
+    /// 不得被编码成同一份输入。
+    ///
+    /// <para>
+    /// 契约给的两组判据在这里各取一个**真实**案例：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description><b>同威力、不同后果</b>：`venomous-bite`(100) 与 `rain-of-death`(117)
+    /// 威力都是 100，前者挂 DoT、后者什么都不挂。若表示只编码威力，这两个选择同形，
+    /// 模型永远分不出它们。</description></item>
+    /// <item><description><b>同动作、不同目标</b>：同一个动作瞄两个不同的生命周期身份。</description></item>
+    /// </list>
+    /// <para>
+    /// 判据用 `Equals` 而不是"训练后准确率还过得去"——契约明确禁止用拟合结果替代编码检查。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void SemanticallyDifferentChoicesNeverEncodeToTheSameLabel()
+    {
+        // ① 同威力、不同后果：两个真实动作，威力都是 100。
+        var venomous = BardActionTable.Find(100);
+        var rainOfDeath = BardActionTable.Find(117);
+        Assert.NotNull(venomous);
+        Assert.NotNull(rainOfDeath);
+        Assert.Equal(venomous!.Potency, rainOfDeath!.Potency, 3);
+        // 它们的后果确实不同（一个挂目标 DoT，一个不挂）。
+        Assert.NotEqual(venomous.AppliedStatuses.Length > 0, rainOfDeath.AppliedStatuses.Length > 0);
+
+        var a = MakeLabel(venomous.ActionId, venomous.Kind, PlanTarget.Self);
+        var b = MakeLabel(rainOfDeath.ActionId, rainOfDeath.Kind, PlanTarget.Self);
+        Assert.NotEqual(a, b);
+        Assert.NotEqual(a.Describe(), b.Describe());
+
+        // ② 同动作、不同目标：同一个动作 id，两个不同的生命周期身份 ⇒ 不是同一个选择。
+        var targetOne = MakeLabel(100, PlanActionKind.Gcd, PlanTarget.EnemyOf(7UL, 1));
+        var targetTwo = MakeLabel(100, PlanActionKind.Gcd, PlanTarget.EnemyOf(7UL, 2));
+        Assert.NotEqual(targetOne, targetTwo);
+        Assert.NotEqual(targetOne.Describe(), targetTwo.Describe());
+
+        // ③ 同动作、同目标 ⇒ **必须**同形（否则每个分支都是新选择，比较失去意义）。
+        var sameAgain = MakeLabel(100, PlanActionKind.Gcd, PlanTarget.EnemyOf(7UL, 1));
+        Assert.Equal(targetOne, sameAgain);
+
+        static PlanAdvantageLabel MakeLabel(int actionId, PlanActionKind kind, PlanTarget target) =>
+            new(StateKey: 1, AtMs: 0, ActionId: actionId, ActionKind: kind, Target: target,
+                Reward: 10f, NextValue: 90f, Value: 100f);
+    }
+
+    /// <summary>
+    /// **真实域上的优势标签与真实动作的身份一致**：同一帧上，
+    /// "同威力不同后果"的那两个动作都要出现在候选里，且它们的标签不同。
+    ///
+    /// <para>
+    /// 上面那条用构造的标签验编码；这条验**生产中真的会产生这种一对**。
+    /// 没有它，编码正确可能只是"没人用得上"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheRealCandidateSetContainsTheSamePotencyDifferentConsequencePair()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var candidateCount = kernel.CandidateActions(start, buffer, out _);
+
+        var venomous = -1;
+        var rainOfDeath = -1;
+        for (var index = 0; index < candidateCount; index++)
+        {
+            if (buffer[index].ActionId == 100)
+                venomous = index;
+            if (buffer[index].ActionId == 117)
+                rainOfDeath = index;
+        }
+
+        Assert.True(venomous >= 0, "venomous-bite(100) must be a candidate at this state");
+        Assert.True(rainOfDeath >= 0, "rain-of-death(117) must be a candidate at this state");
+        // 相同威力 ⇒ 若表示只编码威力，它们会同形；标签必须不同。
+        Assert.NotEqual(buffer[venomous], buffer[rainOfDeath]);
+    }
+}
