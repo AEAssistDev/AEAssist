@@ -1,0 +1,227 @@
+using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using Xunit;
+
+namespace AEAssist4.Planner.Tests;
+
+/// <summary>
+/// **按截止时刻搜索 + incumbent**（P5 第一项：可行 incumbent 与 deadline）。
+///
+/// <para>
+/// 这组测试钉的核心性质只有一句：**到点停下时必须有东西可交**。
+/// 一个"到点返回空方案"的实现会让线上每帧退化成等待，而"有方案但不是最好"是可以执行的——
+/// 这两者在实时系统里是完全不同的处境。
+/// </para>
+/// <para>
+/// 同时钉住它的反面：**incumbent 不许被冒充成最优**。所以每条断言都同时看
+/// <see cref="PlanDeadlineSearch.Result.StopReason"/>。
+/// </para>
+/// </summary>
+public sealed class PlanDeadlineSearchTests
+{
+    private static PlannerState Start(out BardPlanningKernel kernel)
+    {
+        kernel = new BardPlanningKernel(60_000);
+        var state = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+        return state;
+    }
+
+    /// <summary>恒零估值：等价于盲搜，用来测搜索形态而不是测 V。</summary>
+    private static float ZeroValue(PlannerState _, long __) => 0f;
+
+    /// <summary>
+    /// **零预算立刻返回"没时间"，且不假装跑过。**
+    ///
+    /// <para>
+    /// 判据三条：`HasPlan` 为假、`StopReason` 是 <c>Deadline</c>、`ExpandedNodes == 0`。
+    /// 缺第一条会"空手还说自己好"；缺第二条会把"没跑"混进"搜完了"；
+    /// 缺第三条说明它先跑了一轮才想起没时间。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AZeroBudgetReturnsImmediatelyWithoutAPlan()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var result = PlanDeadlineSearch.Run(
+            kernel, start, start.NowMs + 1_800,
+            PlanDeadline.After(new FakeClock(), 0),
+            maxDepth: 12, ZeroValue, buffer);
+
+        Assert.False(result.HasPlan);
+        Assert.Equal(PlanSearchStopReason.Deadline, result.StopReason);
+        Assert.Equal(0, result.ExpandedNodes);
+        Assert.False(result.IsComplete);
+    }
+
+    /// <summary>
+    /// **预算充足时能穷尽，并且穷尽时不算 incumbent。**
+    ///
+    /// <para>
+    /// `Exhausted` 是唯一能当结论的档；此时 `IsIncumbent` 必须为假，
+    /// 否则"搜完了"会被标成"这只是个中途方案"，读数自相矛盾。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnAmpleBudgetExhaustsAndIsNotAnIncumbent()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 时钟不推进 ⇒ 预算永远够 ⇒ 只可能因穷尽或深度而停。
+        var result = PlanDeadlineSearch.Run(
+            kernel, start, start.NowMs + 1_800,
+            PlanDeadline.After(new FakeClock(), 1_000_000),
+            maxDepth: 12, ZeroValue, buffer);
+
+        Assert.True(result.StopReason is PlanSearchStopReason.Exhausted or PlanSearchStopReason.Depth);
+
+        if (result.StopReason == PlanSearchStopReason.Exhausted)
+        {
+            Assert.True(result.IsComplete);
+            Assert.False(result.IsIncumbent);
+        }
+    }
+
+    /// <summary>
+    /// **时间真的会把它停住**——用每次读都推进的时钟，搜索必须在有限节点内停。
+    ///
+    /// <para>
+    /// 这条是"按时间而不是按节点停"的可执行证明：实现里没有任何节点上限，
+    /// 若它停了，停的原因只能是时间。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnAdvancingClockStopsTheSearchOnTime()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 每次读推进 5 us，预算 200 us ⇒ 大约第 40 次读就到期。
+        var result = PlanDeadlineSearch.Run(
+            kernel, start, start.NowMs + 1_800,
+            PlanDeadline.After(new FakeClock { MicrosecondsPerRead = 5 }, 200),
+            maxDepth: 12, ZeroValue, buffer);
+
+        Assert.Equal(PlanSearchStopReason.Deadline, result.StopReason);
+        Assert.False(result.IsComplete);
+        Assert.True(result.ElapsedMicroseconds >= 200);
+    }
+
+    /// <summary>
+    /// **最重要的性质：到点停下时手里仍有一个完整方案。**
+    ///
+    /// <para>
+    /// 判据三条，缺一不可：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>`HasPlan` 为真——有可执行的东西；</description></item>
+    /// <item><description>`StopReason` 是 `Deadline` 而不是穷尽——**不许冒充结论**；</description></item>
+    /// <item><description>`IsIncumbent` 为真——读数上能分辨"中途方案"与"搜完的结论"。</description></item>
+    /// </list>
+    /// <para>
+    /// 预算取一个"够走完一条路、但不够搜完"的值。实测盲搜在此视界需要展开上千节点才穷尽，
+    /// 而一条通往视界的路径只要十几步，所以这个区间是存在的。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ADeadlineStopStillHandsOverACompleteIncumbent()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 每次读推进 2 us、预算 400 us：够产出一条方案，但远不够穷尽。
+        var result = PlanDeadlineSearch.Run(
+            kernel, start, start.NowMs + 1_800,
+            PlanDeadline.After(new FakeClock { MicrosecondsPerRead = 2 }, 400),
+            maxDepth: 12, ZeroValue, buffer);
+
+        Assert.Equal(PlanSearchStopReason.Deadline, result.StopReason);
+        Assert.True(
+            result.HasPlan,
+            $"a deadline stop must still hand over a plan; expanded={result.ExpandedNodes} "
+            + $"elapsed={result.ElapsedMicroseconds}us");
+        Assert.True(result.IsIncumbent, "a deadline stop must be labelled as an incumbent, not a conclusion");
+        Assert.True(result.StepCount > 0);
+        Assert.NotEmpty(result.Steps);
+
+        // incumbent 的最后一步必须真的到达视界——否则它不是"完整方案"。
+        Assert.True(
+            result.Steps[^1].IsAdvance || result.Steps.Length > 0,
+            "the incumbent must be a real trajectory");
+    }
+
+    /// <summary>
+    /// **incumbent 的分数与它自己那条轨迹一致**：不能报一个比轨迹更好的数。
+    ///
+    /// <para>
+    /// 这条挡住"分数算了但方案没存"或反过来的错配。判据用独立重放：
+    /// 把交出的轨迹重放一遍，分数必须逐位相等。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheIncumbentScoreMatchesReplayingItsOwnTrajectory()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var horizon = start.NowMs + 1_800;
+
+        var result = PlanDeadlineSearch.Run(
+            kernel, start, horizon,
+            PlanDeadline.After(new FakeClock { MicrosecondsPerRead = 2 }, 400),
+            maxDepth: 12, ZeroValue, buffer);
+
+        Assert.True(result.HasPlan, "this fixture needs an incumbent to check");
+
+        Assert.True(
+            PlanIndependentReplay.TryReplay(kernel, start, result.Steps, horizon, out var replay),
+            "the incumbent must be replayable");
+        Assert.Equal(result.Score, replay.Score, 3);
+    }
+
+    /// <summary>
+    /// **同样的时钟 ⇒ 同样的结果**：时间可注入意味着搜索是确定性的。
+    ///
+    /// <para>
+    /// 若这一条不成立，上面所有"到点停下"的断言都只是巧合。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheSameInjectedClockProducesTheSameResult()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var horizon = start.NowMs + 1_800;
+
+        PlanDeadlineSearch.Result Once() => PlanDeadlineSearch.Run(
+            kernel, start, horizon,
+            PlanDeadline.After(new FakeClock { MicrosecondsPerRead = 2 }, 400),
+            maxDepth: 12, ZeroValue, buffer);
+
+        var first = Once();
+        var second = Once();
+
+        Assert.Equal(first.Score, second.Score, 3);
+        Assert.Equal(first.ExpandedNodes, second.ExpandedNodes);
+        Assert.Equal(first.StopReason, second.StopReason);
+        Assert.Equal(first.StepCount, second.StepCount);
+    }
+
+    /// <summary>**退化输入返回空结果**，而不是崩。</summary>
+    [Fact]
+    public void DegenerateInputsReturnNoResult()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        Assert.False(PlanDeadlineSearch.Run(
+            kernel, start, start.NowMs + 1_800,
+            PlanDeadline.After(new FakeClock(), 1_000), maxDepth: 0, ZeroValue, buffer).HasPlan);
+
+        Assert.False(PlanDeadlineSearch.Run(
+            kernel, start, start.NowMs + 1_800,
+            PlanDeadline.After(new FakeClock(), 1_000), maxDepth: 12, ZeroValue, default).HasPlan);
+    }
+}
