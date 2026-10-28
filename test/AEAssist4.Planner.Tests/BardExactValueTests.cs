@@ -1,0 +1,225 @@
+using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using Xunit;
+
+namespace AEAssist4.Planner.Tests;
+
+/// <summary>
+/// **真正的 <c>V</c>**：<see cref="BardExactValue.ReturnToGo"/> 用小视域 oracle 的已证最优值
+/// 充当 return-to-go，并在这里被两条契约硬要求检验。
+///
+/// <para>
+/// 为什么这组测试是 P4 的前置：P4 第一条是"先实现正确 <c>V</c>/优势标签与表示，再选择函数类"。
+/// 在此之前 <see cref="BardPlanningKernel.EstimateReturnToGo"/> 对**所有**非末端状态返回 `NaN`，
+/// 于是六格课程上的 `IsValueEstimate` 全为假——标签只是"这条轨迹已经赚到的"，
+/// 拿它训练等于让模型复述累计奖励。
+/// </para>
+/// <para>
+/// 契约（`planner-v1.md`）给出两条可机械检查的判据，缺一不可：
+/// </para>
+/// <list type="number">
+/// <item><description><b>Bellman 自洽（水平）</b>：`V(s) = max_a [ r(s,a) + V(s') ]`。</description></item>
+/// <item><description><b>单步差（斜率）</b>：沿最优轨迹 `V(s) − V(s') = r`。</description></item>
+/// </list>
+/// <para>
+/// 第 2 条单独不够：形如 `V + c` 的错标签能过它（常数在减法里抵消），只有第 1 条能揭发。
+/// </para>
+/// </summary>
+public sealed class BardExactValueTests
+{
+    // 小视域：oracle 在这些档位上实测全部自证最优（h=600/1200/1800 分别 88/4216/182099 节点）。
+    private static readonly long[] ProvableHorizons = [600, 1_200, 1_800];
+
+    private static PlannerState Start(out BardPlanningKernel kernel)
+    {
+        kernel = new BardPlanningKernel(60_000);
+        var state = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+        return state;
+    }
+
+    /// <summary>
+    /// **Bellman 自洽**：`V(s)` 必须等于"任选一发合法动作 + 从那个状态继续"的最大值。
+    ///
+    /// <para>
+    /// 这是"正确 <c>V</c>"的定义本身。一个只在末尾多加了常数、或把累计奖励当 V 的实现，
+    /// 会在这条上露出差距，而在单步差上不会。
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData(600)]
+    [InlineData(1200)]
+    [InlineData(1800)]
+    public void ValueSatisfiesTheBellmanEquation(long horizonMs)
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var limits = PlanOracleLimits.Small;
+        var horizon = start.NowMs + horizonMs;
+
+        var value = BardExactValue.ReturnToGo(kernel, start, horizon, limits, buffer);
+        Assert.False(float.IsNaN(value), $"h={horizonMs}: V must be computable at a provable horizon");
+
+        var best = float.NegativeInfinity;
+        var bestAction = -1;
+        var expansions = 0;
+        var candidateCount = kernel.CandidateActions(start, buffer, out var truncated);
+        Assert.False(truncated, "the candidate buffer must not truncate, or the max is taken over a subset");
+
+        for (var index = 0; index < candidateCount; index++)
+        {
+            var action = buffer[index];
+            if (!kernel.Apply(start, action, out var next, out var effectiveAtMs))
+                continue;
+
+            var reward = kernel.RewardOfTransition(start, action, next, start.NowMs, effectiveAtMs);
+            if (float.IsNaN(reward))
+                continue;
+
+            var nextValue = BardExactValue.ReturnToGo(kernel, next, horizon, limits, buffer);
+            if (float.IsNaN(nextValue))
+                continue;
+
+            expansions++;
+            if (reward + nextValue > best)
+            {
+                best = reward + nextValue;
+                bestAction = action.ActionId;
+            }
+        }
+
+        Assert.True(expansions > 0, $"h={horizonMs}: the fixture needs at least one expandable successor");
+        Assert.InRange(best - value, -0.01f, 0.01f);
+
+        // **Bellman 的两侧都已成立还不够——两侧可能同时被同一个常数偏移污染。**
+        //
+        // 我实测过这个漏洞：把实现改成 `return Score + 100f`，
+        // 上面那条 `best - value` **仍然为 0**（两边都 +100），6 条测试全绿。
+        // 那正是契约警告的形状：`V + c` 在减法里抵消。
+        //
+        // 所以还要把 `value` 钉到**一个不经过被测函数的**独立读数上：
+        // oracle 自己报的 `Reward.Score`。它是同一道题的解，
+        // 但走的是 `PlanOracle.Solve` 的出口，不经过 `BardExactValue`。
+        var independent = PlanOracle.Solve(kernel, start, horizon, limits, buffer);
+        Assert.Equal(PlanResultStatus.Feasible, independent.Status);
+        Assert.True(independent.OptimalityProven);
+        Assert.InRange(value - independent.Reward.Score, -0.01f, 0.01f);
+
+        Assert.True(bestAction >= 0);
+    }
+
+    /// <summary>
+    /// **单步差**：沿最优轨迹相邻两步，`V(s) − V(s')` 必须等于那一步的收益。
+    ///
+    /// <para>
+    /// 它钉的是**斜率**。与 Bellman 那条一起用，才能同时挡住"加了个常数"与"整体缩放"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ValueDecreasesByExactlyTheStepReward()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var limits = PlanOracleLimits.Small;
+        var horizon = start.NowMs + 1_800;
+
+        // 取最优方案的前两步：先解一次，再按方案走。
+        var result = PlanOracle.Solve(kernel, start, horizon, limits, buffer);
+        Assert.Equal(PlanResultStatus.Feasible, result.Status);
+        Assert.True(result.OptimalityProven);
+
+        var state = start;
+        var checkedSteps = 0;
+        foreach (var step in result.Steps.ToArray())
+        {
+            if (step.IsAdvance || state.NowMs >= horizon)
+                continue;
+
+            if (!kernel.Apply(state, step.Action, out var next, out var effectiveAtMs))
+                continue;
+
+            var reward = kernel.RewardOfTransition(state, step.Action, next, state.NowMs, effectiveAtMs);
+            if (float.IsNaN(reward))
+                continue;
+
+            var before = BardExactValue.ReturnToGo(kernel, state, horizon, limits, buffer);
+            var after = BardExactValue.ReturnToGo(kernel, next, horizon, limits, buffer);
+            if (float.IsNaN(before) || float.IsNaN(after))
+                break;
+
+            Assert.InRange(before - after - reward, -0.01f, 0.01f);
+            checkedSteps++;
+            state = next;
+
+            if (checkedSteps >= 2)
+                break;
+        }
+
+        Assert.True(checkedSteps > 0, "the fixture must yield at least one checkable optimal step");
+    }
+
+    /// <summary>
+    /// **它与内核那个 `NaN` 是不同的东西，且这一点必须可分辨。**
+    ///
+    /// <para>
+    /// `BardPlanningKernel.EstimateReturnToGo` 对所有非末端状态返回 `NaN`（那是诚实但无用的答案）；
+    /// <see cref="BardExactValue.ReturnToGo"/> 在小视域上给出真值。
+    /// 这条钉住"两者确实不同"，防止将来有人把内核那个 `NaN` 换成 0 或反过来，
+    /// 让这层区分静默消失。
+    /// </para>
+    /// <para>
+    /// 同时守住反向：**大视域上它仍然返回 `NaN`**——不能因为"能算小视域"就假装能算大视域。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ItIsARealValueOnProvableHorizonsAndNaNBeyondThem()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // ① 小视域：真值，而内核那个仍是 NaN（两者是不同层次的答案）。
+        var provable = BardExactValue.ReturnToGo(kernel, start, start.NowMs + 1_800, PlanOracleLimits.Small, buffer);
+        Assert.False(float.IsNaN(provable));
+        Assert.True(provable > 0f, "a real V on the bard domain must be positive");
+        Assert.True(
+            float.IsNaN(kernel.EstimateReturnToGo(start, start.NowMs + 1_800)),
+            "the kernel's own EstimateReturnToGo is still NaN here; BardExactValue is the layer that computes it");
+
+        // ② 大视域：oracle 证不出最优 ⇒ 必须回到 NaN，而不是给一个"看起来像 V"的数。
+        //    h=12 000 在实测中 proven=0（见 PlanCurriculum 的注释与 teacher-labels 的读数）。
+        Assert.True(
+            float.IsNaN(BardExactValue.ReturnToGo(kernel, start, start.NowMs + 12_000, PlanOracleLimits.Small, buffer)),
+            "beyond the provable horizon it must return NaN, not a plausible-looking number");
+    }
+
+    /// <summary>
+    /// **小视域的真值随视域单调不减**——多打一会儿不可能更差。
+    ///
+    /// <para>
+    /// 这条挡的是"把某个常数当 V"：若实现返回常数，三个视域会给出同一个值。
+    /// 它也顺带证明真值确实随视域变化，而不是偶尔相等。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheValueGrowsWithTheHorizon()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var values = new float[ProvableHorizons.Length];
+        for (var index = 0; index < ProvableHorizons.Length; index++)
+        {
+            values[index] = BardExactValue.ReturnToGo(
+                kernel, start, start.NowMs + ProvableHorizons[index], PlanOracleLimits.Small, buffer);
+            Assert.False(float.IsNaN(values[index]), $"h={ProvableHorizons[index]} must be provable");
+        }
+
+        for (var index = 1; index < values.Length; index++)
+        {
+            Assert.True(
+                values[index] > values[index - 1],
+                $"V must strictly grow with the horizon: h={ProvableHorizons[index - 1]} -> {values[index - 1]}, "
+                + $"h={ProvableHorizons[index]} -> {values[index]}");
+        }
+    }
+}
