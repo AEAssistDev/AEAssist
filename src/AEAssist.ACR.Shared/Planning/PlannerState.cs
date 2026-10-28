@@ -296,7 +296,8 @@ public struct PlannerState
         int subject,
         long startMs,
         long endMs,
-        PlanFactStamp stamp)
+        PlanFactStamp stamp,
+        int requiredCount = 0)
     {
         if (!kind.IsObligationKind())
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only obligations belong in the obligation table.");
@@ -310,10 +311,43 @@ public struct PlannerState
         if (ObligationCount >= PlanCapacity.Obligations)
             return false;
 
-        Obligations[ObligationCount].Reset(kind, subject, startMs, endMs, stamp);
+        Obligations[ObligationCount].Reset(kind, subject, startMs, endMs, stamp, requiredCount);
         ObligationCount++;
         Versions = Versions.WithNextState();
         return true;
+    }
+
+    /// <summary>
+    /// 登记一条**目标面义务**：窗口内至少要有 <paramref name="requiredCount"/> 次效果落在敌对目标上。
+    ///
+    /// <para>
+    /// 单独一个入口而不是让调用方传 <c>subject: 0</c> 去凑：这一格的"主体"是**次数**，
+    /// 而次数为 0 在语义上是"一条永不失败的义务"，必须当场拒绝。给一个不说"动作 id"的签名，
+    /// 调用方就没法把动作 id 误填进去——那是这一格唯一要避免的错。
+    /// </para>
+    /// <para>
+    /// 窗口必须**整段**落在已知未来里：`startMs` 早于 <see cref="NowMs"/> 意味着有一部分窗口
+    /// 已经过去，而"已经过去的那部分里我有没有落地过效果"这个事实状态里没有记录
+    /// （它是历史，不是状态）。那种义务会被立即判成错过，这比"少要求几次"更诚实。
+    /// </para>
+    /// </summary>
+    public bool TryAddTargetObligation(
+        int requiredCount,
+        long startMs,
+        long endMs,
+        PlanFactStamp stamp)
+    {
+        if (requiredCount < 1)
+            throw new ArgumentOutOfRangeException(
+                nameof(requiredCount), requiredCount,
+                "A target obligation must require at least one landed effect.");
+        return TryAddObligation(
+            PlanConstraintKind.TargetObligation,
+            requiredCount,
+            startMs,
+            endMs,
+            stamp,
+            requiredCount);
     }
 
     /// <summary>按 (种类, 主体, 起点, 终点) 查义务下标；找不到返回 -1。</summary>
@@ -520,6 +554,11 @@ public struct PlannerState
                 return false;
             if (left.State != right.State)
                 return false;
+            // **累计型的进度也要比。** 只比 `State` 会让"打了一发目标技能"与"还没打"
+            // 判成同一个节点——于是搜索会把"已经落过一次地"的分支当成"还没落地"重走一遍，
+            // 而两次落地的次数上限永远达不到，义务在真实域上静默地永不可能满足。
+            if (left.RequiredCount != right.RequiredCount || left.Progress != right.Progress)
+                return false;
         }
         if (SelfStatusCount != other.SelfStatusCount || RecastGroupCount != other.RecastGroupCount)
             return false;
@@ -669,6 +708,8 @@ public struct PlannerState
             hash = Mix(hash, (ulong)slot.StartMs);
             hash = Mix(hash, (ulong)slot.EndMs);
             hash = Mix(hash, (ulong)(byte)slot.State);
+            hash = Mix(hash, (ulong)(uint)slot.RequiredCount);
+            hash = Mix(hash, (ulong)(uint)slot.Progress);
         }
         hash = Mix(hash, (ulong)RecastGroupCount);
         hash = Mix(hash, (ulong)ActionUseCount);

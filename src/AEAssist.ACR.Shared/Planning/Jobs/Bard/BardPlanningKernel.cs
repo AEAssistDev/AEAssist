@@ -554,7 +554,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         // 晚一步写就等于把"这一发做了义务"这件事丢掉。
         //
         // 判的是 `effective`（生效时刻），不是 `state.NowMs`——契约与 WP2 的判据都是生效时刻。
-        BardMechanics.AdvanceObligations(ref next, spec.ActionId, effective, effective);
+        BardMechanics.AdvanceObligations(ref next, spec.ActionId, effective, effective, action.Target.Enemy);
 
         nextState = next;
         return true;

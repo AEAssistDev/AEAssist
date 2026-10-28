@@ -583,7 +583,8 @@ public static class BardMechanics
         ref PlannerState state,
         int actionId,
         long effectiveAtMs,
-        long nowMs)
+        long nowMs,
+        PlanTargetId landedOn = default)
     {
         if (state.ObligationCount == 0)
             return;
@@ -591,6 +592,11 @@ public static class BardMechanics
         // ① 动作义务：判生效时刻。
         PlanObligationEvaluator.AdvanceActionObligation(
             ref state, actionId, effectiveAtMs, PlanFactStamp.Applied);
+
+        // ①' 目标面义务：判"这一发有没有落在敌对目标身上"。**与 ① 分开求值**——
+        //     压成一条会让一发自我 buff 把目标面的次数加一。
+        PlanObligationEvaluator.AdvanceTargetObligation(
+            ref state, landedOn, effectiveAtMs, PlanFactStamp.Applied);
 
         // ② 触发要求：条件由状态本身回答不了（那是职业/场景知识），所以内核只推进
         //    "条件恒成立"的那一类——`PlanTriggerCondition.Always` 在这里的语义是

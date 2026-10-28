@@ -256,24 +256,28 @@ public static class PlanCurriculum
                 return false;
 
             case PlanCurriculumStage.NonStandardResources:
-                // 一条落在中段的义务：迫使搜索在资源紧张时仍要腾出那一发。
-                return state.TryAddObligation(
-                    PlanConstraintKind.ActionObligation,
-                    subject: 100,
+                // **不再点名动作 id。** 这一格原来写 `ActionObligation(subject: 100)`，
+                // 而 `100` 是 venomous-bite——那是"职业优先级"，违反 §10.2。
+                //
+                // 换成**目标面义务**：窗口内至少落地 1 次效果到敌对目标。
+                // 它不含任何动作 id（`TryAddTargetObligation` 的签名里根本没有那个参数），
+                // 而它照样能迫使搜索腾出一发——只是打哪一发由收益模型决定。
+                return state.TryAddTargetObligation(
+                    requiredCount: 1,
                     startMs: state.NowMs + 2_000,
                     endMs: state.NowMs + 6_000,
                     PlanFactStamp.Observed);
 
             case PlanCurriculumStage.Disruption:
-                // **两条时间上不重叠的义务**——这是"停手 / 目标变化 / 定时禁用"
-                // 在义务表上的可表达形态：第一个窗口要求打，紧接着的第二个窗口又要求打，
-                // 中间那段"必须换手"就是扰动。
+                // **两条时间上不重叠的目标面义务**——"停手 / 目标变化 / 定时禁用"在义务表上的
+                // 可表达形态：第一个窗口要落地，中间一段必须换手，第二个窗口又要落地。
                 //
                 // 禁用（`ActionBan`）走的是内核的 `Constraints`，而不是状态上的义务表——
                 // `PlannerState` 没有 `TryAddConstraint`，所以这里不假装能注入它。
+                //
                 // **单条义务，不是两条。**
                 //
-                // 我原来给这一格注入两条 `[+3000,+5000)` 与 `[+7000,+9000)` 的义务，
+                // 我原来给这一格注入两条 `[+3000,+5000)` 与 `[+7000,+9000)` 的动作义务，
                 // 想着"中间必须换手就是扰动"。实测**每一档视界都 `BudgetExhausted`**
                 // （h=6000/8000/10000/12000/14000 全部失败），而单条义务在
                 // h=8000/12000/16000 全部 `Feasible`。
@@ -293,15 +297,14 @@ public static class PlanCurriculum
                 // 这不是"挑一个能过的数字"：它记录了一个真实的机制约束——
                 // **义务窗口与 GCD 边界对齐时会不可行**。课程不该把一格建在那个位置上
                 // （那一格教不了任何东西），但这值得记住。
-                return state.TryAddObligation(
-                    PlanConstraintKind.ActionObligation,
-                    subject: 100,
+                return state.TryAddTargetObligation(
+                    requiredCount: 1,
                     startMs: state.NowMs + 4_000,
                     endMs: state.NowMs + 6_000,
                     PlanFactStamp.Observed);
 
             case PlanCurriculumStage.Obligations:
-                // **这一格（以及第 4/5 格）点名了具体动作 id——这是已知的 §10.2 违反。**
+                // **这一格原来点名了具体动作 id，是已登记的 §10.2 违反——现在修掉了。**
                 //
                 // P3 第六次评审 B1'：上一版的注释写"第 6 格不点名任何具体动作 id"，
                 // 而代码里 `subject: 100` 仍在，**注释与代码相反**。评审还指出
@@ -309,38 +312,28 @@ public static class PlanCurriculum
                 // 所以"含目标"是被点名逼出来的，不是自然出现的。
                 //
                 // **`ActionObligation` 按定义就必须点名一个 id**（`PlanConstraintKind` 的
-                // 文档："指定目标上的指定动作须在窗口内生效"）——所以"注入一条义务
-                // 但不点名"在我能用的 API 里不存在。这意味着：
-                //
-                // - 这三格的义务**违反 §10.2 "不提供职业优先级或固定爆发顺序"**；
-                // - 而"含目标"这条退出条件的当前证据（后三格 `hostile > 0`）
-                //   也因此**不可信**——它是被点名逼出来的。
-                //
-                // 如实登记为**未达成**，而不是把"用点名逼出来"说成"自然覆盖"。
-                // **这一轮的排查结论：不点名动作 id 而强制目标动作，在当前 API 下不可行。**
-                //
-                // 我逐条试过：
+                // 文档："指定目标上的指定动作须在窗口内生效"）——"注入一条义务但不点名"
+                // 在那个 API 下不存在。我逐条试过绕过去，全部失败：
                 // - `CategoryBan` 按 `PlanActionKind` 禁（Gcd/Ogcd/Item/Potion/Wait）——
                 //   而"自我 buff"与"目标技能"**同属 Gcd/Ogcd**，禁不出区分；
-                // - `TargetBan` 按目标禁——它**不是义务类**，`TryAddObligation` 直接抛
-                //   （只接受 `IsObligationKind` 的 kind）；
+                // - `TargetBan` 按目标禁——它**不是义务类**，`TryAddObligation` 直接抛；
                 // - 扫描 0~40000ms 共 11 个时间点、每点跑一次 oracle，**没有任何一个状态**
                 //   让目标动作自然入选（`hostile` 恒 0）。
                 //
-                // 所以"含目标"这条退出条件的**可信证据**需要一个内核级的新约束类别
-                // （例如"必须对敌对目标生效 N 次"这样的类别约束，不指名具体 id）。
-                // **那是设计工作，不是本轮能安全加的。**
-                // 两条**窗口不重叠**的义务：这正是 P3 早前修过的那类
+                // 结论不是"做不到"，而是**缺一类约束**。于是加了
+                // `PlanConstraintKind.TargetObligation`：它问的是"你有没有在敌人身上落过 N 次
+                // 效果"，不是"你有没有打这一发"。这个问法不含动作 id，所以不违反 §10.2，
+                // 而它不能被自我 buff 满足，所以"含目标"的证据第一次是**可信**的。
+                //
+                // **两条窗口不重叠的义务**：这正是 P3 早前修过的那类
                 // （`Covers` 曾忽略义务窗口，两个同 subject 的窗口被算成一次覆盖）。
-                var first = state.TryAddObligation(
-                    PlanConstraintKind.ActionObligation,
-                    subject: 100,
+                var first = state.TryAddTargetObligation(
+                    requiredCount: 1,
                     startMs: state.NowMs + 2_000,
                     endMs: state.NowMs + 4_000,
                     PlanFactStamp.Observed);
-                var second = state.TryAddObligation(
-                    PlanConstraintKind.ActionObligation,
-                    subject: 100,
+                var second = state.TryAddTargetObligation(
+                    requiredCount: 1,
                     startMs: state.NowMs + 20_000,
                     endMs: state.NowMs + 22_000,
                     PlanFactStamp.Observed);

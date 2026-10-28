@@ -1,5 +1,7 @@
 namespace AEAssist.ACR.Shared.Planning;
 
+using System.Globalization;
+
 /// <summary>
 /// 义务求值：三种义务各自的"做完了没有"，以及在什么时刻算做完。
 ///
@@ -58,6 +60,64 @@ public static class PlanObligationEvaluator
         if (satisfied)
             state.MarkObligationsChanged();
         return satisfied;
+    }
+
+    /// <summary>
+    /// 推进 <see cref="PlanConstraintKind.TargetObligation"/>：**一发效果落在了某个敌人身上**。
+    ///
+    /// <para>
+    /// <b>判据是"瞄准的是敌人"，不是"动作有没有目标"。</b> 每一个技能都有目标，所以后者
+    /// 恒为真、什么也筛不出来。目标的形式有几种（自己 / 单个敌人 / 自己或队友 / 周围一群 /
+    /// 一个地面位置），而本格只认**单个敌人**那一种。
+    /// </para>
+    /// <para>
+    /// <paramref name="aimedAt"/> 用 <see cref="PlanTargetId"/> 而不是"有没有目标"的布尔：
+    /// <see cref="PlanTargetId.None"/> 在这里读作"**没有敌人身份**"，
+    /// 而不是"这一发没有目标"。以自身为目标的技能**是有目标的**（目标就是自己），
+    /// 只是它没有敌人身份——那正是本格要排除的情形。
+    /// </para>
+    /// <para>
+    /// <b>目标 ≠ 效果范围。</b> 以自身为目标的技能可以给全队上 buff；以敌人为目标的技能
+    /// 可能打单体也可能打周围全部。本格只判**目标**（瞄的是谁），
+    /// 效果覆盖了谁由 <see cref="PlanConstraintKind.EffectObligation"/> 负责。
+    /// </para>
+    /// <para>
+    /// 落点必须在窗口内（<see cref="PlanObligationSlot.IsOpenAt"/>）：一发打在窗口之前或之后的
+    /// 效果不能计数，否则"窗口内落够 N 次"这句话就退化成"整场落够 N 次"。
+    /// </para>
+    /// </summary>
+    /// <returns>本次推进有没有记上一次进展。</returns>
+    public static bool AdvanceTargetObligation(
+        ref PlannerState state,
+        PlanTargetId aimedAt,
+        long effectiveAtMs,
+        PlanFactStamp stamp)
+    {
+        // **没有敌人身份就没有"落在敌人身上"。** 自我 buff / 队友 buff / 地面动作 / 等待
+        // 都走这条分支——它们**有目标**，但目标不是敌人。
+        if (aimedAt.IsNone)
+            return false;
+
+        var progressed = false;
+        for (var index = 0; index < state.ObligationCount; index++)
+        {
+            var slot = state.Obligations[index];
+            if (slot.Kind != PlanConstraintKind.TargetObligation)
+                continue;
+            if (slot.State is PlanObligationState.Satisfied or PlanObligationState.Missed)
+                continue;
+            if (!slot.IsOpenAt(effectiveAtMs))
+                continue;
+
+            if (!slot.RecordProgress(stamp))
+                continue;
+            state.Obligations[index] = slot;
+            progressed = true;
+        }
+
+        if (progressed)
+            state.MarkObligationsChanged();
+        return progressed;
     }
 
     /// <summary>
@@ -204,10 +264,18 @@ public static class PlanObligationEvaluator
     }
 
     // 义务的可读标签：种类 + 主体 + 窗口。它进证据的文本，所以必须自己说清楚是哪一条。
+    //
+    // 累计型（`TargetObligation`）的"主体"是次数而不是 id，所以这里要多带**做到几次**——
+    // 只说"要 2 次"而不说"做到了 0 次"，读者无法判断是差一点还是完全没动。
     private static string LabelOf(in PlannerState state, int index)
     {
         var slot = state.Obligations[index];
-        return $"{slot.Kind}#{slot.Subject}@{slot.StartMs}-{slot.EndMs}";
+        var progress = slot.IsCounting
+            ? string.Create(CultureInfo.InvariantCulture, $" progress={slot.Progress}/{slot.RequiredCount}")
+            : string.Empty;
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{slot.Kind}#{slot.Subject}@{slot.StartMs}-{slot.EndMs}{progress}");
     }
 }
 

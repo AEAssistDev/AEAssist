@@ -541,7 +541,7 @@ public sealed class PlanConstraintTests
             subject: 1, startMs: PlannerClock.UnknownMs, endMs: 1_000, source: "unknown-start"));
     }
 
-    /// <summary>义务与禁令的归类：<c>IsObligation</c> / <c>IsProhibition</c> 必须互斥且覆盖契约的九种。</summary>
+    /// <summary>义务与禁令的归类：<c>IsObligation</c> / <c>IsProhibition</c> 必须互斥且覆盖契约的全部种类。</summary>
     [Fact]
     public void ConstraintClassificationIsExhaustive()
     {
@@ -549,7 +549,10 @@ public sealed class PlanConstraintTests
         {
             PlanConstraintKind.ActionObligation,
             PlanConstraintKind.EffectObligation,
-            PlanConstraintKind.TriggerRequirement
+            PlanConstraintKind.TriggerRequirement,
+            // 契约原文的九种里没有它，但没有它"含目标"这条退出条件拿不出不被点名逼出来的证据：
+            // `ActionObligation` 按定义要点名动作 id，而点名 id 违反 §10.2。
+            PlanConstraintKind.TargetObligation
         };
         var prohibitions = new[]
         {
@@ -575,11 +578,24 @@ public sealed class PlanConstraintTests
             Assert.False(constraint.IsObligation);
         }
 
-        // 九种全部被归入"义务"或"禁令"之一：RiskBudget 不属于两者，所以单独确认它两边都不是。
+        // RiskBudget 不属于两者，所以单独确认它两边都不是。
         var risk = PlanConstraint.Create(PlanConstraintKind.RiskBudget, PlanHardness.Hard, PlanConstraintOwnership.Automatic, 0, 0, 1_000, "s");
         Assert.False(risk.IsObligation);
         Assert.False(risk.IsProhibition);
-        Assert.Equal(9, Enum.GetValues<PlanConstraintKind>().Length);
+
+        // **十种，且每一种都被三个判定中的恰好一个认领。** 硬编码数字是为了让"新加了一格
+        // 但没归类"这件事在编译期之后立刻变红——`PlanConstraintKinds` 的三分类必须完整。
+        Assert.Equal(10, Enum.GetValues<PlanConstraintKind>().Length);
+        foreach (var kind in Enum.GetValues<PlanConstraintKind>())
+        {
+            var claims = new[]
+            {
+                kind.IsObligationKind(),
+                kind.IsProhibitionKind(),
+                kind.IsNeitherKind()
+            };
+            Assert.Equal(1, claims.Count(claimed => claimed));
+        }
     }
 
     /// <summary>

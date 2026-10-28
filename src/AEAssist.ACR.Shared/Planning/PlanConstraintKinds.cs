@@ -22,7 +22,8 @@ public static class PlanConstraintKinds
     public static bool IsObligationKind(this PlanConstraintKind kind) => kind is
         PlanConstraintKind.ActionObligation or
         PlanConstraintKind.EffectObligation or
-        PlanConstraintKind.TriggerRequirement;
+        PlanConstraintKind.TriggerRequirement or
+        PlanConstraintKind.TargetObligation;
 
     /// <summary>是否是禁令（"不许做"）。</summary>
     public static bool IsProhibitionKind(this PlanConstraintKind kind) => kind is

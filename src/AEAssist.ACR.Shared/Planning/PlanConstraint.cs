@@ -70,7 +70,8 @@ public readonly record struct PlanConstraint(
     /// <summary>是否是"必须做"的一类（义务），而不是"不许做"的一类（禁令）。</summary>
     public bool IsObligation => Kind is PlanConstraintKind.ActionObligation
         or PlanConstraintKind.EffectObligation
-        or PlanConstraintKind.TriggerRequirement;
+        or PlanConstraintKind.TriggerRequirement
+        or PlanConstraintKind.TargetObligation;
 
     /// <summary>是否是"不许做"的一类。</summary>
     public bool IsProhibition => Kind is PlanConstraintKind.ActionBan

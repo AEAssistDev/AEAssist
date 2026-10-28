@@ -130,11 +130,15 @@ internal static class Program
             // P3 第五次评审驳回了"课程表里点名具体动作 id"的做法（违反 §10.2）。
             // 所以这条要求由 CLI 的 `--require-target` 表达：它是一条场景约束，
             // 而场景配置属于调用方。
+            //
+            // **它用 `TryAddTargetObligation`，不点名任何动作 id。**
+            // 原来是 `ActionObligation(subject: 7406)`——那既点名了具体技能，
+            // 又让"含目标"的证据变成"被点名逼出来的"。目标面义务只要求
+            // "窗口内落地 N 次效果到敌对目标"，打哪一发由收益模型决定。
             if (requireTarget)
             {
-                stagedSeed.TryAddObligation(
-                    PlanConstraintKind.ActionObligation,
-                    subject: 7406,
+                stagedSeed.TryAddTargetObligation(
+                    requiredCount: 1,
                     startMs: stagedSeed.NowMs + 2_000,
                     endMs: stagedSeed.NowMs + 8_000,
                     PlanFactStamp.Observed);
@@ -197,10 +201,43 @@ internal static class Program
                     samplesProduced++;
             }
 
+            // **"含目标"必须是量出来的，不能回显我自己传进去的开关。**
+            //
+            // 上一版这里印 `targeted={(requireTarget ? "required" : "free")}`——
+            // 那是把入参原样打回，与"方案里到底有没有带目标动作"毫无关系。
+            // 一个恒真的读数会让这条退出条件永远看起来是达成的，而它什么都没测。
+            //
+            // 现在数**教师产出的轨迹里**带目标动作的条数：`targeted` 是"有几条轨迹
+            // 至少打了一发带目标动作"，`targetedSteps` 是这些轨迹里带目标动作的总步数。
+            var targeted = 0;
+            var targetedSteps = 0;
+            for (var index = 0; index < produced; index++)
+            {
+                var label = labels[index];
+                if (!label.CanBeReplayed)
+                    continue;
+
+                var steps = 0;
+                foreach (var planned in label.Trajectory)
+                {
+                    if (planned.IsAdvance || planned.Action.IsWait)
+                        continue;
+                    // **`IsEnemy` 而不是"有目标"**：每个技能都有目标，自我 buff 的目标是自己。
+                    // 判"有目标"会把这半条退出条件变成恒真。
+                    if (planned.Action.Target.IsEnemy)
+                        steps++;
+                }
+
+                if (steps == 0)
+                    continue;
+                targeted++;
+                targetedSteps += steps;
+            }
+
             var meanResidual = residualCount > 0 ? residualSum / residualCount : float.NaN;
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"stage {step.Stage,-22} horizon={step.HorizonMs,6} maxActions={step.MaxActions,3} " +
-                $"labels={produced} usable={usable} proven={proven} replayable={replayable} injected={injected} samples={samplesProduced} targeted={(requireTarget ? "required" : "free")} " +
+                $"labels={produced} usable={usable} proven={proven} replayable={replayable} injected={injected} samples={samplesProduced} targeted={targeted} targetedSteps={targetedSteps} " +
                 $"meanResidual={(float.IsNaN(meanResidual) ? "n/a" : meanResidual.ToString("0.###", CultureInfo.InvariantCulture))}"));
 
             if (!step.RequiresProvenOptimum)

@@ -639,6 +639,16 @@ public sealed class PlanConstraintSet
         in PlanConstraint right,
         PlanActionKindResolver? kindOfAction)
     {
+        // **`TargetObligation` 没有动作主体可比。** 它的 `Subject` 是"要落几次"，
+        // 一个计数与某个动作 id 数值相等纯属巧合。按数值相等去比会造出一条
+        // "打 2 次目标 vs 禁止动作 #2"的假冲突——而假冲突会把可行方案说成不可行，
+        // 正是本方法文档里明写要避免的那一类错误。
+        if (left.Kind == PlanConstraintKind.TargetObligation
+            || right.Kind == PlanConstraintKind.TargetObligation)
+        {
+            return false;
+        }
+
         if (left.Subject == right.Subject)
             return true;
         if (kindOfAction is null)

@@ -246,6 +246,18 @@ public static class PlanSupportReachability
                 // **窗口也要判**：落点不在窗口内就不算满足。
                 return obligation.IsOpenAt(atMs) ? CoverResult.Covered : CoverResult.NotCovered;
 
+            case PlanConstraintKind.TargetObligation:
+                // 判据是"这一发瞄的是敌人"，**不认动作 id**——点名 id 会让
+                // "联合支持方案"退化成"能不能打出那一发"，而这一格存在的理由正是不点名。
+                //
+                // **`IsEnemy` 不等于"有目标"。** 每个技能都有目标；自我 buff 的目标是自己，
+                // 它照样不是敌人。所以这里判 `IsEnemy` 而不是 `!Target.IsNone`。
+                //
+                // 落点也必须在窗口内：窗口外的落地不计次（与求值器同一判据）。
+                if (!obligation.IsOpenAt(atMs))
+                    return CoverResult.NotCovered;
+                return action.Target.IsEnemy ? CoverResult.Covered : CoverResult.NotCovered;
+
             case PlanConstraintKind.EffectObligation:
                 // 主体是**状态 id**。判据靠 `IPlanningKernel.AppliesStatus`——内核持有
                 // 动作事实表（诗人的 `BardActionSpec.AppliedStatuses`），所以只有它能答。
