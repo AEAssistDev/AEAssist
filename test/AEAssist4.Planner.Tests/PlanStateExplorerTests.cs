@@ -127,4 +127,43 @@ public sealed class PlanStateExplorerTests
         Assert.Equal(0f, producedNothing.Freshness);
         Assert.False(producedNothing.CoversAllSurfaces);
     }
-}
+    /// <summary>
+    /// **探索要能超过种子数**——否则它只是"给输入改个名字"。
+    ///
+    /// <para>
+    /// P3 第六次评审的决定性证据：原实现"只做去重"，变异（完全不游走、
+    /// 直接把 seed 当产物）→ **424 全绿**。因为产物上限就是 `seeds.Length`。
+    /// </para>
+    /// <para>
+    /// 修法两条：① **前沿扩展**（新状态进前沿，下一轮从它继续走）；
+    /// ② **必须前进**（`NowMs` 不增加的候选不算新状态）。
+    /// </para>
+    /// <para>
+    /// 判据：**只给 2 个种子、要 12 个产物**，产出必须**多于种子数**，
+    /// 且每一条产物的时刻都严格晚于起点。两条一起才能排除"重命名输入"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ExplorationGoesDeeperThanTheSeedSet()
+    {
+        var kernel = new BardPlanningKernel(120_000);
+        var plain = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref plain, PlanTargetId.For(7UL, 1));
+
+        var seeds = new[] { plain, plain };
+        var destination = new PlannerState[12];
+
+        var produced = PlanStateExplorer.Explore(
+            kernel, seeds, ReadOnlySpan<long>.Empty, 120_000, maxStepsPerWalk: 6, randomSeed: 11, destination);
+
+        Assert.True(
+            produced > seeds.Length,
+            $"exploration must go deeper than the seed set, got {produced} from {seeds.Length} seeds");
+
+        for (var index = 0; index < produced; index++)
+        {
+            Assert.True(
+                destination[index].NowMs > plain.NowMs,
+                $"a discovered state must have advanced past the starting instant, got {destination[index].NowMs}");
+        }
+    }}

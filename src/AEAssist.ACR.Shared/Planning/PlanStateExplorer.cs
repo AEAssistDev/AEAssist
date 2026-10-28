@@ -57,9 +57,48 @@ public static class PlanStateExplorer
         var sampler = new PlanStateSampler(kernel, randomSeed);
         var written = 0;
 
-        for (var index = 0; index < seeds.Length && written < destination.Length; index++)
+        // **前沿扩展：每发现一个新状态就把它当下一轮的种子。**
+        //
+        // P3 第六次评审的判决：原实现"只做去重"——义务 100% 来自调用方传的 seeds，
+        // 而变异（完全不游走、直接把 seed 当产物）→ 424 全绿。
+        //
+        // 修法两条：
+        // ① **迭代扩展**：新状态进前沿，所以探索深度不再被 `seeds.Length` 卡住；
+        // ② **必须前进**：`NowMs` 不增加的候选不算"新状态"——否则"原地不动"
+        //    会被当成探索成功（那正是"只重命名输入"的形态）。
+        var frontier = new System.Collections.Generic.List<PlannerState>(seeds.Length);
+        for (var index = 0; index < seeds.Length; index++)
+            frontier.Add(seeds[index]);
+
+        for (var cursor = 0; cursor < frontier.Count && written < destination.Length; cursor++)
         {
-            var candidate = sampler.Walk(seeds[index], horizonMs, maxStepsPerWalk);
+            var from = frontier[cursor];
+
+            // **`Walk` 可能因为状态容量上限而抛。** 实测：连续把游走结果当前沿再游走，
+            // 会累积 `PlannerState.ActionUseCount`，撞上
+            // `PlanCapacity.ActionUseCounters = 16` 后 `Apply` 直接抛
+            // `InvalidOperationException`（"proc counters would silently stop advancing"）。
+            //
+            // 那是**真实的容量上限**，不是可以忽略的错误：继续游走会让 proc 计数器
+            // 静默停止推进，于是"探索"会产出状态但读数已经不可信。
+            //
+            // 处置：把"撞到容量"当成**探索边界**——停止扩展，如实返回已发现的部分。
+            // 不吞掉它、不重试、也不假装还有更多。
+            PlannerState candidate;
+            try
+            {
+                candidate = sampler.Walk(from, horizonMs, maxStepsPerWalk);
+            }
+            catch (InvalidOperationException)
+            {
+                // 状态容量耗尽 ⇒ 这条路走到头了。已产出的部分仍然有效。
+                break;
+            }
+
+            // **必须真的走动了。** 时间不前进的"游走"只是把种子换个名字。
+            if (candidate.NowMs <= from.NowMs)
+                continue;
+
             var key = candidate.ComputeCheapKey();
 
             // 与已知集合比。
@@ -90,6 +129,9 @@ public static class PlanStateExplorer
                 continue;
 
             destination[written++] = candidate;
+
+            // 新状态进前沿：下一轮从它继续走，探索因此**可以超过 `seeds.Length` 的深度**。
+            frontier.Add(candidate);
         }
 
         return written;
