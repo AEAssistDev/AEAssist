@@ -265,6 +265,102 @@ public static class PlanCurriculum
         }
     }
 
+    /// <summary>
+    /// **把起点推进到"自我 buff 已在冷却"的状态**，让目标动作有机会进入方案。
+    ///
+    /// <para>
+    /// P3 第四次评审 N7：六格计划 `targeted = 0/0/0/0/0/0`，"含目标"这条退出条件
+    /// 在交付物上仍是空的。追到的根因**不是数值缺陷**，是**起点构造**：
+    /// `CreateStart` 造的是一个"自我 buff 全就绪"的空状态，
+    /// </para>
+    /// <code>
+    /// 16495 reward=220（自我 buff 最高）   98 reward=200
+    /// 7406  reward=150（目标里最高）
+    /// </code>
+    /// <para>
+    /// 于是在这个起点上"先铺自我 buff"就是最优解——任何求解器都会这么选。
+    /// 而打掉那个 buff 之后格局完全变了（`3562` 从一开始的不可见变成 `reward=400`）。
+    /// </para>
+    /// <para>
+    /// 本方法用**真实转移**把起点往前推：贪心地打掉最高收益的自我动作，
+    /// 直到它不再出现在候选里或步数用尽。它不指定"该打什么"，
+    /// 只让起点落在一个"自我 buff 已用掉"的局面——与 §10.2 的禁令一致。
+    /// </para>
+    /// <para>
+    /// <b>它不改变课程难度参数</b>：输出仍由 `Steps` 决定。这只是一个起点构造的辅助，
+    /// 让"含目标"这件事在交付物上可观测。
+    /// </para>
+    /// </summary>
+    /// <returns>实际推进了几步（0 表示起点已经不含自我动作）。</returns>
+    public static int PrimeSelfBuffs(IPlanningKernel kernel, ref PlannerState state, int maxSteps = 4)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var advanced = 0;
+
+        for (var step = 0; step < maxSteps; step++)
+        {
+            var count = kernel.CandidateActions(state, buffer, out _);
+            if (count <= 0)
+                break;
+
+            // 只挑**不带目标**的正收益动作：那是"自我 buff"的可操作定义，
+            // 而不是一份写死的 id 清单（写死就等于手写优先级）。
+            var bestIndex = -1;
+            var bestReward = 0f;
+            for (var index = 0; index < count; index++)
+            {
+                var action = buffer[index];
+                if (action.IsWait || !action.Target.Enemy.IsNone)
+                    continue;
+                if (!kernel.IsLegal(state, action, out _))
+                    continue;
+                if (!kernel.Apply(state, action, out var next, out var effectiveAtMs))
+                    continue;
+
+                var reward = kernel.RewardOfTransition(state, action, next, state.NowMs, effectiveAtMs);
+                if (float.IsNaN(reward) || reward <= 0f)
+                    continue;
+
+                // **`>=` 而不是 `>`**：自我 buff 常常收益相同（都是"上一档加成"），
+                // 用严格大于会让预置在第一发之后就停住（实测 `applied=1` 恒定）。
+                // 允许相等让每一轮都能挑到"当前仍然可用的最高收益自我动作"，
+                // 从而真的把多个 buff 打出去。
+                //
+                // 循环仍会终止：每一轮 `Apply` 之后该动作若不可用（进冷却），
+                // 下一轮的候选里就没有它；而 `maxSteps` 是硬上限。
+                if (reward < bestReward)
+                    continue;
+
+                bestReward = reward;
+                bestIndex = index;
+            }
+
+            if (bestIndex < 0)
+                break;
+
+            if (!kernel.Apply(state, buffer[bestIndex], out var after, out _))
+                break;
+
+            state = after;
+            advanced++;
+
+            // **两发之间要推进时间。** 诗人动作全瞬发，`Apply` 之后 `NowMs` 不变，
+            // 而 GCD 已经进入冷却 ⇒ 下一轮域里只剩等待。
+            // 不推进的话预置永远只打一发（实测 `applied=1` 恒定，无论 `maxSteps` 多大）。
+            if (!kernel.AdvanceToNextEvent(state, state.NowMs + 3_000, out var advancedState, out _))
+                break;
+
+            if (advancedState.NowMs <= state.NowMs)
+                break;
+
+            state = advancedState;
+        }
+
+        return advanced;
+    }
+
     /// <summary>取某一格的参数；级别越界时抛出（课程表是固定的六格）。</summary>
     public static PlanCurriculumStep Step(PlanCurriculumStage stage)
     {
