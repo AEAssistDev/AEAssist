@@ -86,8 +86,42 @@ public static class PlanTrajectoryImprover
             return PlanTrajectoryImprovement.None(baselineScore);
         }
 
-        // ② 从 checkpoint 重搜后缀。
-        var suffix = PlanOracle.Solve(kernel, checkpoint, horizonMs, limits, candidateBuffer);
+        // ② 从 checkpoint 重搜后缀——**额度必须扣掉前缀已用的那部分**。
+        //
+        // P3 第六次评审的决定性对照：原实现把**完整**的 `limits` 传给 `Solve`，
+        // 于是"前缀 + 后缀"的总动作数是 `prefixActions + MaxActions`。
+        // 实测 `cut=3` 拼接后 `actions=7 > limits.MaxActions=6`，
+        // 而报出的增量与"把 cap 抬高到 9 再从头搜"逐位相同
+        // （`cut=1→1447==Solve(cap=7)`、`cut=3→1884==Solve(cap=9)`）。
+        //
+        // 也就是说那些"改进"**全部来自重新获得一份完整动作额度**，不是来自"在更好
+        // 的起点上继续"。扣掉前缀额度后，评审实测 5 个切点全部无法改进
+        // ——那才是"在遵守同一预算的前提下"的真实结论。
+        //
+        // 这里的修法：`MaxActions` 与 `MaxWaits` 都减去前缀已用的部分。
+        // 剩余额度不足以走完后缀时 `Solve` 会返回预算耗尽，本方法随之返回 `None`
+        // （那是**正确**结果：同一预算下改不动）。
+        var prefixSteps = trajectory[..checkpointIndex];
+        var prefixActions = 0;
+        var prefixWaits = 0;
+        for (var index = 0; index < prefixSteps.Length; index++)
+        {
+            var step = prefixSteps[index];
+            if (step.IsAdvance)
+                continue;
+            if (step.Action.IsWait)
+                prefixWaits++;
+            else
+                prefixActions++;
+        }
+
+        var remainingActions = limits.MaxActions - prefixActions;
+        var remainingWaits = limits.MaxWaits - prefixWaits;
+        if (remainingActions <= 0 || remainingWaits < 0)
+            return PlanTrajectoryImprovement.None(baselineScore);
+
+        var suffixLimits = limits with { MaxActions = remainingActions, MaxWaits = remainingWaits };
+        var suffix = PlanOracle.Solve(kernel, checkpoint, horizonMs, suffixLimits, candidateBuffer);
         if (suffix.Status != PlanResultStatus.Feasible || !suffix.Reward.HasScore)
             return PlanTrajectoryImprovement.None(baselineScore);
 

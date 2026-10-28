@@ -158,7 +158,10 @@ public sealed class PlanTrajectoryImproverTests
 
         Assert.True(dotApplied, "the fixture needs a DoT so the prefix carries real reward");
 
-        var baseline = PlanOracle.Solve(kernel, seeded, horizonMs, PlanOracleLimits.Small, buffer);
+        // **基线必须是"弱"的**（限额小于可用），否则它已经用满额度、
+        // 在同一预算下无法再改进——P3 第六次评审的额度修复之后，那是正确行为。
+        var loose = PlanOracleLimits.Small with { MaxActions = 3 };
+        var baseline = PlanOracle.Solve(kernel, seeded, horizonMs, loose, buffer);
         Assert.Equal(PlanResultStatus.Feasible, baseline.Status);
 
         const int cut = 2;
@@ -166,7 +169,7 @@ public sealed class PlanTrajectoryImproverTests
             kernel, seeded, baseline.Steps.Span, cut, baseline.Reward.Score,
             horizonMs, PlanOracleLimits.Small, buffer, destination);
 
-        Assert.True(improved.Improved);
+        Assert.True(improved.Improved, "a 3-action baseline must be improvable within a larger budget");
 
         // ① 独立重放确认。
         Assert.True(PlanCheckpoint.TryScoreForImprovement(
@@ -182,4 +185,77 @@ public sealed class PlanTrajectoryImproverTests
         Assert.True(
             Math.Abs(suffixOnly.Reward.Score - improved.After) > 0.01f,
             "the fixture must have a non-zero prefix reward, otherwise this test cannot catch the suffix-score mistake");
+    }
+    /// <summary>
+    /// **改进后的计划不得超出原预算的动作额度**（P3 第六次评审的核心 blocker）。
+    ///
+    /// <para>
+    /// 原实现把**完整**的 `limits` 传给后缀的 `Solve`，于是总动作数是
+    /// `前缀已用 + MaxActions`。评审的决定性对照：报出的增量与
+    /// "把 cap 抬高到 9 再从头搜"逐位相同（`cut=3→1884==Solve(cap=9)`），
+    /// 而拼接后 `actions=7 > MaxActions=6`。
+    /// 也就是说那些"改进"**全部来自重新获得一份完整额度**，不是"在更好起点上继续"。
+    /// </para>
+    /// <para>
+    /// 判据两条，缺一不可：
+    /// ① 改进后的真实动作数（非等待、非推进）**不得超过 `limits.MaxActions`**；
+    /// ② 已经用满额度的基线**不得**被"改进"——因为同一预算下改不动，那是正确结果。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ImprovementsNeverExceedTheOriginalActionBudget()
+    {
+        var kernel = new BardPlanningKernel(120_000);
+        var start = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var destination = new PlanStep[PlanCapacity.CandidateActions];
+        var horizonMs = start.NowMs + 12_000;
+        var limits = PlanOracleLimits.Small;
+
+        static int CountActions(ReadOnlySpan<PlanStep> steps)
+        {
+            var count = 0;
+            for (var index = 0; index < steps.Length; index++)
+            {
+                if (steps[index].IsAdvance || steps[index].Action.IsWait)
+                    continue;
+
+                count++;
+            }
+
+            return count;
+        }
+
+        // ② 用满额度的基线：任何切点都不许"改进"。
+        var saturated = PlanOracle.Solve(kernel, start, horizonMs, limits, buffer);
+        Assert.Equal(PlanResultStatus.Feasible, saturated.Status);
+
+        for (var cut = 0; cut <= saturated.Steps.Length; cut += 2)
+        {
+            var attempt = PlanTrajectoryImprover.Improve(
+                kernel, start, saturated.Steps.Span, cut, saturated.Reward.Score,
+                horizonMs, limits, buffer, destination);
+
+            Assert.False(
+                attempt.Improved,
+                $"cut={cut}: a budget-saturated baseline must not be improvable within the same budget");
+        }
+
+        // ① 弱基线允许改进，但结果必须在额度内。
+        var loose = limits with { MaxActions = 3 };
+        var weak = PlanOracle.Solve(kernel, start, horizonMs, loose, buffer);
+        Assert.Equal(PlanResultStatus.Feasible, weak.Status);
+
+        var improved = PlanTrajectoryImprover.Improve(
+            kernel, start, weak.Steps.Span, 0, weak.Reward.Score, horizonMs, limits, buffer, destination);
+
+        if (improved.Improved)
+        {
+            Assert.True(
+                CountActions(improved.ImprovedTrajectory.Span) <= limits.MaxActions,
+                $"the improved plan must stay within the original action budget " +
+                $"({CountActions(improved.ImprovedTrajectory.Span)} > {limits.MaxActions})");
+        }
     }}
