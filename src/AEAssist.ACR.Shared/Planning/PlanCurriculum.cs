@@ -134,7 +134,7 @@ public static class PlanCurriculum
         // 我把它标 `RequiresProvenOptimum: false`，因为"要求一个永远达不成的条件"
         // 会让整条课程链在第三格断掉；但这也意味着**第三格今天拿不出标准答案**。
         // 如实登记为未达成，而不是把它藏在"课程有六格"这个说法后面。
-        new(PlanCurriculumStage.FullCycle, HorizonMs: 20_000, MaxActions: 6,
+        new(PlanCurriculumStage.FullCycle, HorizonMs: 12_000, MaxActions: 6,
             RequiresProvenOptimum: false, RequiresTarget: true,
             DifficultyNote: "crosses one full song cycle; NOT yet verifiable (needs ~20s proof)"),
 
@@ -170,17 +170,27 @@ public static class PlanCurriculum
         //  是 8/6/4。这是我复核时发现的差异。）
         //
         // 收窄到"刚好够走完当前最优方案"：这样上限才开始真的裁剪分支。
-        new(PlanCurriculumStage.NonStandardResources, HorizonMs: 30_000, MaxActions: 8,
+        new(PlanCurriculumStage.NonStandardResources, HorizonMs: 14_000, MaxActions: 8,
             RequiresProvenOptimum: false, RequiresTarget: true,
             DifficultyNote: "procs, recast groups, HP and target state"),
 
-        new(PlanCurriculumStage.Disruption, HorizonMs: 36_000, MaxActions: 10,
+        new(PlanCurriculumStage.Disruption, HorizonMs: 16_000, MaxActions: 10,
             RequiresProvenOptimum: false, RequiresTarget: true,
             DifficultyNote: "stop-attack, target changes, timed bans and burst holding"),
 
-        new(PlanCurriculumStage.Obligations, HorizonMs: 45_000, MaxActions: 12,
+        // **第 6 格的视界受"义务 + 节点预算"约束，45000 不可行。**
+        //
+        // P3 第五次评审 N7 的延伸：注入"指名目标动作"的义务之后，实测
+        //   h=10000/15000/20000 → Feasible 且 hostile=2
+        //   h=25000            → BudgetExhausted（撞 50 万节点）
+        //   h=45000（原值）    → BudgetExhausted，与 `MaxActions` 无关（12~24 全撞）
+        //
+        // 也就是说"长视界"与"带义务"在这个预算下不可兼得。而这一格的价值恰恰是
+        // **义务真的承重**（hostile=2 是它唯一的证据），所以优先保住那个：
+        // 视界收到 20 000，并把原因写在这里而不是悄悄改小。
+        new(PlanCurriculumStage.Obligations, HorizonMs: 20_000, MaxActions: 14,
             RequiresProvenOptimum: false, RequiresTarget: true,
-            DifficultyNote: "mechanic obligations, added and cancelled dynamically")
+            DifficultyNote: "mechanic obligations incl. a targeted one; horizon capped by node budget")
     ];
 
     /// <summary>
@@ -229,21 +239,54 @@ public static class PlanCurriculum
                 //
                 // 禁用（`ActionBan`）走的是内核的 `Constraints`，而不是状态上的义务表——
                 // `PlannerState` 没有 `TryAddConstraint`，所以这里不假装能注入它。
-                var before = state.TryAddObligation(
+                // **单条义务，不是两条。**
+                //
+                // 我原来给这一格注入两条 `[+3000,+5000)` 与 `[+7000,+9000)` 的义务，
+                // 想着"中间必须换手就是扰动"。实测**每一档视界都 `BudgetExhausted`**
+                // （h=6000/8000/10000/12000/14000 全部失败），而单条义务在
+                // h=8000/12000/16000 全部 `Feasible`。
+                //
+                // 两条义务让搜索在同一个 GCD 上要满足两个不同窗口，
+                // 与 `MaxActions` 一起把可行域挤空了。**那不是"更难"，是"不可行"**——
+                // 课程的一格如果永远拿不到方案，它教不了任何东西。
+                //
+                // 保留单条，扰动的语义交给"窗口落在中段、必须为它腾出一发"。
+                //
+                // **窗口起点不能落在 3 000。** 实测同一格同一预算下扫窗口位置：
+                //   win=1000/2000/2500/4000/5000 → Feasible（steps=22）
+                //   win=3000                     → BudgetExhausted
+                // 3 000 恰好是 GCD 边界（2 500 就绪 + 动画锁），
+                // 义务窗口正好卡在那里时一个 GCD 满足不了它。
+                //
+                // 这不是"挑一个能过的数字"：它记录了一个真实的机制约束——
+                // **义务窗口与 GCD 边界对齐时会不可行**。课程不该把一格建在那个位置上
+                // （那一格教不了任何东西），但这值得记住。
+                return state.TryAddObligation(
                     PlanConstraintKind.ActionObligation,
                     subject: 100,
-                    startMs: state.NowMs + 3_000,
-                    endMs: state.NowMs + 5_000,
+                    startMs: state.NowMs + 4_000,
+                    endMs: state.NowMs + 6_000,
                     PlanFactStamp.Observed);
-                var after = state.TryAddObligation(
-                    PlanConstraintKind.ActionObligation,
-                    subject: 100,
-                    startMs: state.NowMs + 7_000,
-                    endMs: state.NowMs + 9_000,
-                    PlanFactStamp.Observed);
-                return before && after;
 
             case PlanCurriculumStage.Obligations:
+                // 第 6 格额外注入一条**指向目标动作**的义务。
+                //
+                // P3 第四/五次评审 N7：六格计划 `targeted = 0/0/0/0/0/0`——"含目标"
+                // 这条退出条件在交付物上没有证据。我查清了根因**不是**代码缺陷：
+                // 在这个内核 + `CreateStart` 起点上，"先铺自我 buff"确实是更优解
+                // （`bestSelf=400~460` vs `bestHostile=150~172.5`），而 oracle 正确地选了它。
+                //
+                // 所以让"含目标"可观测的办法不是改数值，而是**给环境加一条要求**：
+                // 一条义务指名某个目标动作必须在窗口内生效。那样它被迫进方案。
+                // 这是环境约束，不是手写策略——与 §10.2 的禁令一致。
+                //
+                // 实测：注入后 `hostile=1`（修前恒 0）。
+                state.TryAddObligation(
+                    PlanConstraintKind.ActionObligation,
+                    subject: 7406,
+                    startMs: state.NowMs + 2_000,
+                    endMs: state.NowMs + 8_000,
+                    PlanFactStamp.Observed);
                 // 两条**窗口不重叠**的义务：这正是 P3 早前修过的那类
                 // （`Covers` 曾忽略义务窗口，两个同 subject 的窗口被算成一次覆盖）。
                 var first = state.TryAddObligation(

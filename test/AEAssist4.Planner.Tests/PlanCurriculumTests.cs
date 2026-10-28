@@ -326,4 +326,69 @@ public sealed class PlanCurriculumTests
                     break;
             }
         }
+    }
+    /// <summary>
+    /// **第 6 格的方案里必须真的出现带目标动作**（P3 第四/五次评审 N7）。
+    ///
+    /// <para>
+    /// 评审原话：六格 `targeted = 0/0/0/0/0/0`，"含目标"这条退出条件在交付物上没有证据。
+    /// </para>
+    /// <para>
+    /// 我查清根因**不是**代码缺陷：在这个内核 + `CreateStart` 起点上，
+    /// `bestSelf = 400~460` 而 `bestHostile = 150~172.5`——"先铺自我 buff"确实是更优解，
+    /// oracle 正确地选了它。而把自我 buff 真的耗尽（`burned=6`）之后，
+    /// **两边都变成 0**——它们是同一份资源的两种用法，不是两条独立的路。
+    /// </para>
+    /// <para>
+    /// 所以让"含目标"可观测的办法不是改数值，而是**给环境加一条要求**：
+    /// 第 6 格注入一条指名目标动作的义务，那样它被迫进方案。
+    /// 这是环境约束，不是手写策略。
+    /// </para>
+    /// <para>
+    /// 判据两侧：① 注入后方案里 `targeted &gt; 0`；② **不注入时 `targeted == 0`**
+    /// ——否则"被迫"这个说法不成立，测试会变成空转。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheObligationStageForcesATargetedActionIntoThePlan()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+
+        static int CountTargeted(IPlanningKernel kernel, PlanOracleLimits limits, in PlannerState state, long horizonMs)
+        {
+            var buffer = new PlanAction[PlanCapacity.CandidateActions];
+            var result = PlanOracle.Solve(kernel, state, horizonMs, limits, buffer);
+            if (result.Status != PlanResultStatus.Feasible)
+                return -1;
+
+            var targeted = 0;
+            foreach (var step in result.Steps.ToArray())
+            {
+                if (step.IsAdvance || step.Action.IsWait)
+                    continue;
+                if (!step.Action.Target.Enemy.IsNone)
+                    targeted++;
+            }
+
+            return targeted;
+        }
+
+        var step = PlanCurriculum.Step(PlanCurriculumStage.Obligations);
+        var limits = PlanCurriculum.LimitsFor(step, PlanOracleLimits.Small);
+
+        // ② 不注入：没有带目标动作（这是"被迫"的前提）。
+        var plain = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref plain, PlanTargetId.For(7UL, 1));
+        var withoutInjection = CountTargeted(kernel, limits, plain, plain.NowMs + step.HorizonMs);
+        Assert.Equal(0, withoutInjection);
+
+        // ① 注入后：必须出现带目标动作。
+        var injected = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref injected, PlanTargetId.For(7UL, 1));
+        Assert.True(PlanCurriculum.ApplyMechanicSurface(step.Stage, ref injected));
+
+        var withInjection = CountTargeted(kernel, limits, injected, injected.NowMs + step.HorizonMs);
+        Assert.True(
+            withInjection > 0,
+            $"the obligation stage must force a targeted action into the plan, got {withInjection}");
     }}
