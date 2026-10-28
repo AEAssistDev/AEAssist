@@ -28,6 +28,22 @@ namespace AEAssist.ACR.Shared.Planning.Jobs.Bard;
 /// <b>它不假装自己能算大视域。</b> oracle 在预算内证不出最优时，本类型返回 <see cref="float.NaN"/>
 /// ——那与内核原来的立场一致（读不到就是读不到），区别是现在**能算的那一段真的算出来了**。
 /// </para>
+/// <para>
+/// <b>边界是预算造成的，不是问题本身不可解。</b> 实测（`PlanOracleLimits.Small`，500 000 节点）
+/// 逐档扫视域：
+/// </para>
+/// <code>
+/// h= 1800: proven=True   nodes=182099  budgetReached=False  V=1040.00
+/// h= 2000: proven=False  nodes=500004  budgetReached=True   V=NaN
+/// h= 2500: proven=False  nodes=500001  budgetReached=True   V=NaN
+/// h=12000: proven=False  nodes=500004  budgetReached=True   V=NaN
+/// </code>
+/// <para>
+/// 也就是说这个方法的可用范围是"视域 ≲ 1 800ms"，再往上就被节点预算挡住。
+/// 写清楚这一点很重要：把"预算不够"说成"没有精确 V"会让下一步选错方向——
+/// 后者会让人去设计近似估值，而前者说明**该做的是更好的搜索或更大的预算**。
+/// 训练标签因此只在短视域上是真 V；长视域上仍是 `NaN`，而 `NaN` 不许被当成 0 用。
+/// </para>
 /// </summary>
 public static class BardExactValue
 {

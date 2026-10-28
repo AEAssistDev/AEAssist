@@ -193,6 +193,46 @@ public sealed class BardExactValueTests
     }
 
     /// <summary>
+    /// **可用边界的成因是预算，不是问题不可解**——这条把成因钉住，防止下一步选错方向。
+    ///
+    /// <para>
+    /// 实测（`PlanOracleLimits.Small`，500 000 节点）：
+    /// </para>
+    /// <code>
+    /// h= 1800: proven=True   nodes=182099  budgetReached=False  V=1040.00
+    /// h= 2000: proven=False  nodes=500004  budgetReached=True   V=NaN
+    /// </code>
+    /// <para>
+    /// 把"预算不够"误读成"没有精确 V"，会让人去设计近似估值；
+    /// 而它实际上说明**该做的是更好的搜索或更大的预算**。
+    /// 判据：越界的那一档必须 `BudgetReached == true`（是预算挡住），
+    /// 而**不是** `Feasible == false`（问题无解）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void BeyondTheBoundaryTheCauseIsTheBudgetNotTheProblem()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var limits = PlanOracleLimits.Small;
+
+        // 边界内侧：已证最优，且**没有**触顶。
+        var inside = PlanOracle.Solve(kernel, start, start.NowMs + 1_800, limits, buffer);
+        Assert.True(inside.OptimalityProven);
+        Assert.False(inside.Statistics.BudgetReached);
+        Assert.False(float.IsNaN(BardExactValue.ReturnToGo(kernel, start, start.NowMs + 1_800, limits, buffer)));
+
+        // 边界外侧：**仍然是 Feasible**（有解，问题可解），但因为触顶而证不出最优。
+        var outside = PlanOracle.Solve(kernel, start, start.NowMs + 2_000, limits, buffer);
+        Assert.Equal(PlanResultStatus.Feasible, outside.Status);
+        Assert.False(outside.OptimalityProven, "h=2000 must not be proven under the small budget");
+        Assert.True(
+            outside.Statistics.BudgetReached,
+            "the boundary must be caused by the node budget, not by infeasibility or a shallow cap");
+        Assert.True(float.IsNaN(BardExactValue.ReturnToGo(kernel, start, start.NowMs + 2_000, limits, buffer)));
+    }
+
+    /// <summary>
     /// **小视域的真值随视域单调不减**——多打一会儿不可能更差。
     ///
     /// <para>
