@@ -189,12 +189,16 @@ public static class PlanRollingTeacher
             ExpandedNodes: expanded,
             StepCount: written)
         {
-            // **`IsValueEstimate` 如实置 false。**
+            // **`IsValueEstimate` 也走计算判据，不硬编码。**
             //
-            // 本标签的 `ReturnToGo` 逐位等于 `cumulative`（见上），所以它不是价值估计。
-            // 置 false 让下游能分辨——一个 `IsUsable` 为真、数值有限、却没有一格读数
-            // 提示"它不是 ReturnToGo"的标签，比一个明确报错的标签更危险。
-            IsValueEstimate = false,
+            // P3 第五次评审 M4：上一版这里写死 `false`，绕过了
+            // `PlanTeacherLabel.ComputeIsValueEstimate`。今天它对（本标签的
+            // `ReturnToGo` 确实等于 `cumulative`），但将来若估值分量变成非零，
+            // 硬编码会**反向谎报**。声明式布尔永远可能说谎，而"估值为 0"是可核对的事实。
+            IsValueEstimate = PlanTeacherLabel.ComputeIsValueEstimate(
+                cumulativeReward: cumulative,
+                horizonScore: kernel.HorizonScore(state, start.NowMs + segmentHorizonMs * segmentCount),
+                terminalValue: kernel.EstimateTerminalValue(state, start.NowMs + segmentHorizonMs * segmentCount)),
 
             // 滚动教师同样把**自己那条**轨迹带走（评审 P3-1 的同一个缺陷）。
             Trajectory = trajectory[..written].ToArray()

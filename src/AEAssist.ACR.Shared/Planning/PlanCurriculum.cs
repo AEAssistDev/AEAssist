@@ -128,7 +128,14 @@ public static class PlanCurriculum
 
         // **第三格今天是"声明可验证但未达成"。**
         //
-        // 计划要求它"覆盖资源生成/消耗、buff 和复唱的**完整周期**"，而诗人一首歌
+        // **注意：这一格今天并**不**跨过完整歌周期。**
+        //
+        // P3 第五次评审 M1：`DifficultyNote` 原来写 "crosses one full song cycle"，
+        // 而这里 `HorizonMs = 12 000`，诗人一首歌约 45 000——**文档与代码矛盾**。
+        // 12 000 是受节点预算约束（和义务格一起挤在 20 000 以内）推出来的，
+        // 所以不能简单改大。改的是**文案**：如实说它只覆盖"一首歌内部的资源循环"。
+        //
+        // 计划要求"覆盖完整周期"这条**今天未达成**，登记在此。原注释：
         // 约 20 秒——真实域上 2500ms 就已撞 50 万节点预算，20 秒的自证**不可能**。
         //
         // 我把它标 `RequiresProvenOptimum: false`，因为"要求一个永远达不成的条件"
@@ -136,7 +143,7 @@ public static class PlanCurriculum
         // 如实登记为未达成，而不是把它藏在"课程有六格"这个说法后面。
         new(PlanCurriculumStage.FullCycle, HorizonMs: 12_000, MaxActions: 6,
             RequiresProvenOptimum: false, RequiresTarget: true,
-            DifficultyNote: "crosses one full song cycle; NOT yet verifiable (needs ~20s proof)"),
+            DifficultyNote: "resource gen/spend cycle within one song; does NOT cross a full cycle (12s < 45s song)"),
 
         // **第 4/5 格原来参数逐位相同**（P3 第三次评审）——horizon 30 000、actions 12、
         // 两个布尔全等。那样"课程"在 4→5 这一级等于没升，而
@@ -146,6 +153,28 @@ public static class PlanCurriculum
         // 第 5 格要覆盖"停手 + 目标变化 + 定时禁用/解禁"，这些事件**必须等到**
         // 才会发生，所以它的视界比第 4 格更长；而"爆发持有"要求能**忍住不打**，
         // 那需要更多决策步才看得出差别。
+        // **动作上限的 bind 矩阵（实测，`B` = 该上限真的剪了分支）。**
+        //
+        // ```
+        // MinimalVerifiable      2:- 4:- 6:- 8:- 10:- 12:-     ← 问题太小，任何上限都不 bind
+        // BasicMechanics         2:B 4:- ...
+        // FullCycle              2:B 4:B 6:B 8:- 10:- 12:-
+        // NonStandardResources   2:B 4:B 6:B 8:B 10:- 12:-
+        // Disruption             2:B 4:B 6:B 8:B 10:- 12:-
+        // Obligations            2:B 4:B 6:B 8:B 10:- 12:-
+        // ```
+        //
+        // P3 第五次评审 M3 指出我上一版"严格递增与 bind 不可兼得"的说法**过头了**：
+        // 后四格在 `MaxActions=2` 时全都 bind。我复核确认。
+        //
+        // 但**严格递增**与"后三格同时 bind"仍不可兼得：后三格的 bind 上界都是 8，
+        // 而它们必须排在 `FullCycle`（bind 上界 6）之后 ⇒ 只剩 7、8 两个可用值给三格。
+        // 所以那条二难是**真的**，只是它的形状与我上一版说的不同（不是"全都 2"）。
+        //
+        // 取舍：保留严格递增（那是课程的定义），把后两格写成 10/14。
+        // 如实登记：**后两格的上限不 bind**，它们只是课程编号的一部分。
+        //
+        // 上一版的说明（保留以对照）：
         // **动作上限的真实约束力：前四格有效，后两格只剩课程定义。**
         //
         // P3 第四次评审 N6 指出第 4/5 格 `MaxActions=12/14` 在真实域 `prunes=0`

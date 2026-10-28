@@ -130,7 +130,19 @@ public static class PlanTeacher
     {
         var state = start;
         if (PlannerClock.IsKnown(horizonMs))
-            state.CombatEndMs = horizonMs;
+        // **不要为了"让读数可算"而把战斗终点钉在视界上。**
+        //
+        // P3 第五次评审 B2（blocker）：这里原来写 `state.CombatEndMs = horizonMs`，
+        // 于是末端必然"越过终点" ⇒ `TerminalValue` 恒走 `0` 那条分支。
+        // 六格 48 个 feasible 样本的 `tv` **全是 0**，而 `Validate()` 只查 `NaN` 不查 0，
+        // 所以一路绿灯——一个结构性的 0 被当成"确实没有未来"。
+        //
+        // 正确做法：终点保持 `start` 里的真实值（可能未知）。
+        // 若在那里读不出 `TerminalValue`（`NaN`），那是**如实**的"这条样本没有截断补偿"，
+        // `HasLabels` 会随之为假，下游不会把它当 0 用。
+        //
+        // 注意：这里**不影响** `Label`/`ReplayResidual` 的视界对齐——那条对齐是
+        // "估值口径与生成标签时一致"，是必需的；本条只针对**样本字段**的取值。
 
         foreach (var step in trajectory)
         {

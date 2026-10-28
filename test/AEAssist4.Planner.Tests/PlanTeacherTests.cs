@@ -694,4 +694,53 @@ public sealed class PlanTeacherTests
         }
 
         Assert.Equal(truth, result.Reward.CumulativeReward, 2);
+    }
+    /// <summary>
+    /// **样本的 `TerminalValue` 不得被"钉成"结构性的 0**（P3 第五次评审 B2，blocker）。
+    ///
+    /// <para>
+    /// 修前 `ToSample` 的 `ReplayTerminalValue` 里写 `state.CombatEndMs = horizonMs`，
+    /// 于是末端必然"越过终点" ⇒ `TerminalValue` 恒走 `0` 那条分支。
+    /// 六格 48 个 feasible 样本的 `tv` **全是 0**，而 `Validate()` 只查 `NaN` 不查 0，
+    /// 所以一路绿灯——一个结构性的 0 被当成"确实没有未来"。
+    /// </para>
+    /// <para>
+    /// 契约（`planner-v1.md`）说 `TerminalValue` 是"从末端到**战斗终点**的期望收益"。
+    /// 当终点远在视界之后时，内核的既定立场就是返回 `NaN`（精确 V 要解整个 MDP）。
+    /// 把 `CombatEndMs` 钉在视界上强行让它算出 0，**正是 §10.3 点名禁止的"短视界加零终值"**。
+    /// </para>
+    /// <para>
+    /// 判据两侧：① 真实域上样本的 `tv` **不得是那个被钉出来的 0**——读不出就该是 `NaN`；
+    /// ② `ReturnToGo` 仍然可读（放宽判据不等于两个都不查）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void SampleTerminalValueIsNotPinnedToZero()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(120_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var step = PlanCurriculum.Step(PlanCurriculumStage.FullCycle);
+        var limits = PlanCurriculum.LimitsFor(step, PlanOracleLimits.Small);
+        var horizonMs = start.NowMs + step.HorizonMs;
+
+        var label = PlanTeacher.Label(kernel, start, horizonMs, limits, buffer);
+        Assert.True(label.IsUsable);
+
+        var sample = PlanTeacher.ToSample(kernel, start, label, horizonMs, limits.NodeBudget);
+
+        // ① `TerminalValue` 不能是那个"钉出来的 0"。战斗终点远在视界之后 ⇒ 如实未知。
+        Assert.True(
+            float.IsNaN(sample.TerminalValue),
+            $"a terminal value the kernel cannot read must be NaN, not a pinned {sample.TerminalValue}");
+
+        // ② 但 `ReturnToGo` 仍必须可读。
+        Assert.False(float.IsNaN(sample.ReturnToGo));
+        Assert.Equal(label.ReturnToGo, sample.ReturnToGo);
+
+        // ③ 读数未知时 `HasLabels` 必须为假——下游不会把 NaN 当 0 用。
+        Assert.False(sample.HasLabels);
     }}

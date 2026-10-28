@@ -121,8 +121,20 @@ public sealed class PlanSample
             return "teacher budget must not be negative";
         if (EvidenceLevel == PlanEvidenceLevel.Oracle && !IsFeasible)
             return "an oracle sample must state whether a feasible plan exists";
-        if (!HasLabels && IsFeasible)
-            return "a feasible sample must carry both labels";
+        // **`ReturnToGo` 必须可读；`TerminalValue` 允许"未知"。**
+        //
+        // P3 第五次评审 B2：原来只查 `HasLabels`（两个都要可读）。
+        // 而 `TerminalValue` 是"从末端到**战斗终点**的期望收益"——
+        // 当终点远在视界之后时，内核的既定立场就是返回 `NaN`（精确 V 要解整个 MDP）。
+        //
+        // 我上一版为了让样本"齐"，把 `CombatEndMs` 钉在视界上，
+        // 于是 `TerminalValue` 恒走"越过终点 ⇒ 0"分支——
+        // **那正是 §10.3 点名禁止的"短视界加零终值"**。
+        //
+        // 所以判据改成：可行样本必须有 `ReturnToGo`；`TerminalValue` 读不出就是 `NaN`，
+        // 那是如实读数，不是缺陷。
+        if (float.IsNaN(ReturnToGo) && IsFeasible)
+            return "a feasible sample must carry a ReturnToGo label";
 
         // 两件事分开查、分开报，因为它们修法不同：未知时刻要回去问时钟，乱序要回去查教师的
         // 记录顺序。同一个字符串会让这两种缺陷在日志里再也分不开。
