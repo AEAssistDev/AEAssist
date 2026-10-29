@@ -397,8 +397,14 @@ public sealed class PlanDeadlineSearchTests
     /// h=600  ⇒ 展开    99 节点、exhausted、IsIncumbent=False（22.7ms）
     /// h=900  ⇒ 展开  4944 节点、exhausted（178ms）
     /// h=1800 ⇒ 展开 217717 节点（远超一帧预算）
-    /// h=3600 ⇒ 撞满 999993 仍未穷尽 ⇒ deadline
+    /// h=3600 ⇒ 展开 999993 节点后因**时间预算到期**停下 ⇒ deadline
     /// </code>
+    /// <para>
+    /// 最后一行的说法改过一次：原先写"撞满 999993"，读起来像是撞到了节点上限。
+    /// `PlanDeadlineSearch.Run` **没有节点计数**，所以不存在"撞满"；那个数是一次
+    /// 微秒预算（`FakeClock { MicrosecondsPerRead = 1 }` 配 `1_000_000`）在约一百万次迭代后
+    /// 到期的读数，与 1e6 差 7 次固定读取。计划文档 `:551` 早已改正，这里当时漏了。
+    /// </para>
     /// <para>
     /// 这个区别要紧：**"功能没实现"与"功能实现了但当前问题规模用不上"是两件事**。
     /// 后者才是真实情况——而它仍意味着 `IsIncumbent` 在生产预算下恒真，

@@ -1,9 +1,10 @@
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Services;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 亚帧读数的两条判据：它必须真的比毫秒细，且换算不能溢出。
+// 亚帧读数的判据：它必须真的比毫秒细、换算不能溢出且不能倒退、契约层必须原样转发。
 //
 // 为什么值得单独一个文件：`ElapsedMicroseconds` 是"帧内搜索预算"这一整条链的地基。
 // 如果它退化成 `ElapsedMilliseconds * 1_000`（一个看起来等价、写起来更短的实现），
@@ -54,14 +55,18 @@ public sealed class ClockPrecisionTests
     // 换算必须对**大 ticks** 也给正数。
     //
     // 朴素式 `ticks * 1_000_000 / frequency` 在 uptime 约 10.68 天（10MHz QPC）时越过 long 上限：
-    // 乘积从 +9.22e18 翻成 -9.22e18，读数变成负数。它仍然单调，所以不会"永久算错"，
-    // 但一条 deadline 的构造与判定只要跨过那次翻转，就会拿到一个荒谬的剩余预算。
-    // 这条测试用远小于真实 uptime 的 ticks 直接打到那一段。
+    // 乘积从 +9.22e18 翻成 -9.22e18，读数变成负数，而且**不再单调**（下一步是一次倒退）。
+    // 于是任何在翻转之前构造的 deadline，在整个负区间里都会报出巨大的正剩余。
+    //
+    // 三个刻度要区别对待（下面那条注释按**实际算过**的写，不再估）：
+    //   · 1e6 与 8.64e10：朴素式不溢出，它们只验"正常刻度上别算错"；
+    //   · 2e11：朴素式的乘积 2e17 仍远小于 long.MaxValue，**也拦不住**，同样只验正常刻度；
+    //   · 9e15：乘积 9e21 越界，**这一条才是真正打中溢出的那条**。
     [Theory]
     [InlineData(1_000_000L)]              // 1 秒 @ 1MHz
     [InlineData(86_400_000_000L)]         // 1 天 @ 1MHz
-    [InlineData(200_000_000_000L)]        // 约 2315 天 @ 1MHz，远超朴素式的溢出点
-    [InlineData(9_000_000_000_000_000L)]  // 贴近 long 上限
+    [InlineData(200_000_000_000L)]        // 2.315 天 @ 1MHz（不是溢出处：乘积 2e17 < 9.22e18）
+    [InlineData(9_000_000_000_000_000L)]  // 乘积 9e21 越界 —— 唯一打中溢出的刻度
     public void TheConversionStaysPositiveAtLargeTickCounts(long ticks)
     {
         const long frequency = 1_000_000L;
@@ -71,6 +76,68 @@ public sealed class ClockPrecisionTests
             micros > 0,
             $"MicrosecondsOf({ticks}, {frequency}) returned {micros}; a non-positive reading at a "
             + "large tick count is the overflow the naive ticks*1000000/frequency form produces.");
+    }
+
+    // 单调性必须在朴素式翻转的那个 tick 上仍然成立。
+    //
+    // 上面那条只判"正负"，所以它看不见更糟的一种退化：读数为负**且不再单调**。
+    // 朴素式正是在这里翻：乘积在 ticks = 9223372036855 越过 long.MaxValue，读数从
+    // +9.22e18 直接掉到 -9.22e18。一旦如此，任何在翻转前构造的 `PlanDeadline`
+    // 在整个约 10.67 天的负区间里都会报出巨大的正剩余，`IsExpired` 恒为假。
+    // 所以这条要判的是**不倒退**，而不只是"还是正数"。
+    [Fact]
+    public void TheConversionNeverGoesBackwardsAcrossTheTickCountWhereTheNaiveFormFlips()
+    {
+        const long frequency = 1_000_000L;
+
+        // 朴素式的乘积 = ticks * 1_000_000，越过 long.MaxValue 的临界点。
+        const long flip = long.MaxValue / 1_000_000L;
+        Assert.Equal(9_223_372_036_854L, flip);
+
+        var previous = Clock.MicrosecondsOf(flip - 2, frequency);
+        for (var ticks = flip - 1; ticks <= flip + 3; ticks++)
+        {
+            var micros = Clock.MicrosecondsOf(ticks, frequency);
+            Assert.True(
+                micros >= previous,
+                $"MicrosecondsOf went backwards at ticks={ticks}: {previous} then {micros}. "
+                + "A negative reading that also decreases is worse than a negative reading: every "
+                + "deadline built before the flip would report a huge positive remaining budget.");
+            previous = micros;
+        }
+
+        // 1MHz 上两级换算是恒等的，逐点对上才说明它不是靠某个巧合躲过去的。
+        for (var ticks = flip - 2; ticks <= flip + 3; ticks++)
+        {
+            Assert.Equal(ticks, Clock.MicrosecondsOf(ticks, frequency));
+        }
+    }
+
+    // 契约层那个 provider 必须是**转发**微秒，不是把毫秒乘一千。
+    //
+    // 这一条不能靠容器里的断言：模拟环境的 `IClock` 是虚拟时钟，它的微秒读数本来就等于
+    // "毫秒 × 1000"，于是"转发"与"把毫秒乘一千"在那个容器里给出同一个数（变异实测：
+    // 把 provider 改成 `clock.ElapsedMs * 1_000L`，容器里那条断言仍然全绿）。
+    // 所以这里用一个微秒读数**不是**毫秒整数倍的替身，让两种实现分道扬镳。
+    [Fact]
+    public void TheProviderForwardsMicrosecondsInsteadOfRescalingMilliseconds()
+    {
+        var clock = new FractionalClock();
+        ICombatRoutineClock routine = new CombatRoutineClockProvider(clock);
+
+        Assert.Equal(1_234_567L, routine.ElapsedMicroseconds);
+
+        // 毫秒读数在这里是 1_234，乘一千会得到 1_234_000 —— 差 567，足够分开两种实现。
+        Assert.Equal(1_234_567L, clock.ElapsedMicroseconds);
+        Assert.Equal(1_234L, clock.ElapsedMs);
+    }
+
+    // 微秒读数刻意不落在毫秒边界上。
+    private sealed class FractionalClock : IClock
+    {
+        public long ElapsedMs => 1_234L;
+
+        public long ElapsedMicroseconds => 1_234_567L;
     }
 
     // 小刻度上必须与朴素式逐点相等——防的是"为了不溢出而改到另一个错的算式"。

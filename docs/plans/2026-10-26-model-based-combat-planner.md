@@ -845,8 +845,13 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
 
       已修的三层：`IClock` 增 `ElapsedMicroseconds`（`src/AEAssist4/Framework/Services/IClock.cs:30`，
       实现 `src/AEAssist4/Framework/Services/Clock.cs:21`，**先除后取余**而不是 `ticks*1000000/frequency`
-      ——后者在 uptime 约 10.68 天越过 long 上限、读数变成负数，**但仍然单调**，所以破坏窗口只有
-      "一条 `PlanDeadline` 的构造与判定跨过那次翻转"）；契约层增 `ICombatRoutineClock`
+      ——后者在 uptime 约 10.68 天越过 long 上限、读数变成负数，**而且不再单调**：过界的下一 tick
+      就让它倒退约 1.8e12 微秒。所以破坏面不是"跨过翻转的那一次判定"，而是**整段约 10.67 天的负区间**：
+      `RemainingMicroseconds` 算的是"截止 − 现在"，于是一条在翻转**之前**构造的预算，在整个负区间里
+      都报出巨大的正剩余、`IsExpired` 恒为假——正是这次要消灭的那个病。**这一段我第一版写反过**
+      （"仍然单调，所以破坏窗口只有一条 `PlanDeadline`"），是独立评审按 10MHz 逐 tick 复算推翻的，
+      现在由 `TheConversionNeverGoesBackwardsAcrossTheTickCountWhereTheNaiveFormFlips`
+      钉住那个临界点；契约层增 `ICombatRoutineClock`
       （`src/AEAssist4.CombatRoutine.Contracts/Timing/ICombatRoutineClock.cs:16`）与它的 Core 落点
       `CombatRoutineClockProvider`（`src/AEAssist4/Modules/CombatRoutine/Timing/CombatRoutineClockProvider.cs:17`）；
       规划器侧增微秒原生的 `HostMicrosecondClock`（`src/AEAssist.ACR.Shared/Planning/PlanDeadline.cs:85`）
@@ -861,6 +866,13 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       **这一步没有解决的东西**：它只让"预算能到期"，不让"方案要不要执行"有答案。
       把 `PlanExecutionLoop` 接进 `BardPlannerBridge` 是**决策权变更**（生产上从此有一套东西在每帧
       决定"照这个方案走"），必须单独一轮、单独评审。§12.3 的门槛也仍未冻结——现在才有资格去量。
+
+      **"五项都卡在这一格"是我写过头了（独立评审纠正）**：L671 的"模型只辅助排序"与时钟无关；
+      L719 已有四族 `bench` 读数、L870 的判定层已完成且有 `drills: scenarios=6 … failures=0`。
+      时钟解除的是**其中三项**（L541② / L719 的端到端那一半 / L837(c)）共同的阻塞，
+      另外两项各有自己的缺口。准确的说法是"它是三项走到下一步的前提"，不是"五项"。
+      另：`PlanExecutionLoop` 在 `src/` 里确实零构造点，但 `tools/AEAssist4.Planner.Cli/Program.cs:739`
+      构造了一个——写"零构造点"时把它算漏了。
 
 - [~] 确认晚到、提交失败、状态滞后、控制变化和模型拒载演练。
       **判定层已完成**：`PlanDrill` 把五种异常做成可判定的分类，每种都有**各自**的处置：
