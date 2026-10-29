@@ -35,7 +35,21 @@ public readonly record struct PlanLatencyDistribution(
 /// <para>
 /// 它与 <see cref="PlanDeadline"/> 的分工：那个是**运行时**的预算（搜索用它决定何时停），
 /// 本类型是**测量**工具（跑完之后统计）。两者都用微秒，但一个在热路径里、一个不在。
-/// 所以这里允许 <see cref="Stopwatch"/>——它不在帧内跑，而 <c>AEAS0008</c> 的约束针对的是帧内。
+/// 它与 <see cref="PlanDeadline"/> 的分工：那个是**运行时**的预算（搜索用它决定何时停），
+/// 本类型是**测量**工具（跑完之后统计）。两者都用微秒，但一个在热路径里、一个不在。
+/// </para>
+/// <para>
+/// <b>关于 `AEAS0008`：本类型**没有豁免**，这是一个容易踩的坑。</b>
+/// 我原先在这里写"它不在帧内跑，所以允许 `Stopwatch`"——**那句话是错的**。
+/// 评审实测：在 `src/AEAssist.ACR.Shared` 里写一个 `Stopwatch.StartNew()`，
+/// `AEAssist.ACR.BardAI` 立刻构建失败（`error AEAS0008`）。
+/// 分析器把允许调用的所有者硬编码为 `AEAssist4.Framework.Services.Clock`，
+/// **不存在任何"测量工具"例外**。
+/// </para>
+/// <para>
+/// 本文件现在之所以干净，只是因为它**只使用 `Stopwatch` 类型做参数**、从不调 `StartNew`。
+/// 计时发生在 `tools/AEAssist4.Planner.Cli`（不在分析器的扫描范围内）。
+/// **不要在共享核心里加 `StartNew`**：那会破坏 ACR 包构建，而不是被豁免。
 /// </para>
 /// </summary>
 public static class PlanLatencySampler
