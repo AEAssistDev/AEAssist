@@ -181,4 +181,46 @@ public sealed class PlanValueModelSelectionTests
 
         Assert.Throws<ArgumentOutOfRangeException>(() => model.ValueOf([1f]));
     }
+
+    /// <summary>
+    /// **"选中 blind"与"选中 linear"这两支都必须真的能走到。**
+    ///
+    /// <para>
+    /// 这段分支原先写在 CLI 的局部函数里（`usesValue ? linearValue.ValueOf(...) : 0f`），
+    /// 而实测盲搜的 validation 误差是线性模型的 29 倍
+    /// （`443760.0000` vs `15195.4346`）⇒ 选择永远落在 `linear` 上 ⇒
+    /// **`blind` 那一支在真实运行里一次都没有被执行过**。它看起来在那里，
+    /// 但没有任何读数能作证。挪进
+    /// <see cref="PlanValueModelSelection.ValueOf"/> 之后两支都能被直接调用，
+    /// 这条用例把两支一起钉住。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void BothSelectableArmsProduceTheirOwnValue()
+    {
+        // 目标恒等于 2 * self，于是权重落在 self 这一维上，其余两维为 0。
+        // 三列线性无关（理由同上一条用例），避免走到 `Solve3` 的全零回退。
+        float[][] features = [Row(1_000f, 1f, 0f), Row(2_500f, 2f, 1f), Row(3_000f, 3f, 0f), Row(4_400f, 4f, 1f)];
+        ReadOnlySpan<float> targets = [2f, 4f, 6f, 8f];
+        var model = PlanLinearValue.Fit(features, targets);
+
+        var query = Row(1_800f, 3f, 0f);
+        var linearValue = PlanValueModelSelection.ValueOf(
+            new PlanValueModelReading(PlanValueModelSelection.LinearName, 0f, 0f), model, query);
+
+        // 3 * 2 = 6（允许拟合误差）。
+        Assert.True(
+            Math.Abs(linearValue - 6f) < 1e-2f,
+            $"the linear arm must use the model's own weights, got {linearValue}");
+
+        var blindValue = PlanValueModelSelection.ValueOf(
+            new PlanValueModelReading(PlanValueModelSelection.BlindName, 0f, 0f), model, query);
+
+        Assert.True(blindValue == 0f, $"the blind arm must be exactly zero, got {blindValue}");
+
+        // 两支必须给出**不同**的答案，否则这条用例证明不了"分支真的起作用"。
+        Assert.True(
+            Math.Abs(linearValue - blindValue) > 1f,
+            "the two arms must be distinguishable on this fixture");
+    }
 }

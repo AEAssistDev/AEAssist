@@ -290,10 +290,11 @@ public sealed class PlanModelInfluenceGateTests
             static (_, _) => 0f, buffer);
 
         // **这是要守住的性质**：搜索不因估值删候选。
-        // **如实说明证据等级**：`CandidatesDroppedByModelIsZero` 在当前实现里恒真——
+        // **如实说明证据等级**：`ModelPruningNotImplemented` 在当前实现里恒真——
         // 循环里没有一处读 `valueOf` 决定跳过候选，所以它是**读代码可知**，不是测试验过的。
-        // 真正的可失败判据是上面的守恒式。这条断言保留是为了让"该字段被删过"有迹可循。
-        Assert.True(normal.CandidatesDroppedByModelIsZero);
+        // 真正的可失败判据是上面的守恒式。这条断言保留是为了让"该属性被改名/被删"有迹可循；
+        // 它原来叫 `CandidatesDroppedByModelIsZero`，那个名字读起来像"数过了几个"。
+        Assert.True(normal.ModelPruningNotImplemented);
         Assert.True(normal.RespectsModelOrderingOnly);
 
         // 内核一致时 rejected 也必然是 0；它不是"被验证的性质"，是前提的结果。

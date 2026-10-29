@@ -106,6 +106,24 @@ public static class PlanValueModelSelection
     }
 
     /// <summary>
+    /// **被选中的那个候选给出的估值**：`blind` 恒 0，`linear` 走模型自己的权重。
+    ///
+    /// <para>
+    /// 这个函数存在的理由是一个**分支死角**：把选择写进 CLI 的局部函数
+    /// （`usesValue ? linearValue.ValueOf(s, h) : 0f`）时，`blind` 那一支在真实运行里
+    /// 永远走不到——实测盲搜的 validation 误差是线性模型的 29 倍
+    /// （`443760.0000` vs `15195.4346`），所以选择永远落在 `linear` 上。
+    /// 于是"选了 blind 就用 0"这条路径**一次都没有被执行过**，
+    /// 它只是看起来在那里。把这一分支挪进这里，两侧都可以由单元测试直接走到。
+    /// </para>
+    /// </summary>
+    public static float ValueOf(PlanValueModelReading chosen, PlanLinearValue linear, ReadOnlySpan<float> features)
+    {
+        ArgumentNullException.ThrowIfNull(linear);
+        return chosen.Name == BlindName ? 0f : linear.ValueOf(features);
+    }
+
+    /// <summary>
     /// **按 validation 误差挑出下标**。`NaN` 永远不赢（当作正无穷），平局取下标最小者。
     /// 全部不可选时抛 <see cref="ArgumentException"/>——见类注释里"不做兜底"的理由。
     /// </summary>

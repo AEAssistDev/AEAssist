@@ -434,19 +434,18 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       定义了却没有任何代码检查它，于是"声称重跑却没指名取代对象"的记录被误判成
       `AlreadyRun`（"去引用那一次"）而它恰恰引用不了。现在哈希必须人抄、
       `Evaluate` 查 `IsSelfConsistent` 并落到 `PriorRecordIncomplete`，各有变异守护。
-      未发生：**validation 桶被分出来了但从未被任何选择消费**
-      （`grep Bucket.Validation` 只命中"分桶"与"空桶检查"，零消费者）。
-      **比这更深一层（本轮实测确认）**：`explore` 里是**两段互不相连的管线**——
-      `buckets`（`:1559-1570`）只被拿来数条数就再无引用；而真正驱动 P4 头号读数
-      （h=1800 达已证最优 1040.0）的那个 `linearValue`（`:1655` 拟合、`:1657` 喂给
-      `PlanValueInducedSearch.Run`）是在 `reachBuffer[0..reachCount)` 上拟合的，
-      那批样本来自 `PlanCoverage.EnumerateReachable(kernel, [seed], depth: 3, ...)`，
+      **曾经的形状（已修，保留记录）**：validation 桶被分出来了却从未被任何选择消费
+      （`grep Bucket.Validation` 当时只命中"分桶"与"空桶检查"，零消费者）。
+      **比这更深一层（本轮实测确认）**：当时的 `explore` 是**两段互不相连的管线**——
+      `buckets` 只被拿来数条数就再无引用；而真正驱动 P4 头号读数
+      （h=1800 达已证最优 1040.0）的那个 `linearValue` 是在 `reachBuffer[0..reachCount)`
+      上拟合的，那批样本来自 `PlanCoverage.EnumerateReachable(kernel, [seed], depth: 3, ...)`，
       **起点 `seed` 本身就在里面**（`reach[0]` 就是 seed，已实测确认），
       且它与 `buckets` 之间**零数据流**。所以"validation 零消费者"不只是少了一步，
       而是**分桶的那条线根本没接到选模型的那条线上**。三个探针分别否证了
       "V 见过起点"（剔除起点行后读数逐位不变：`1040.0/60 节点/gap 0.0`）与
       "只在自己邻域够用"（四个起点含两个不在训练邻域，gap 全 0.0），
-      所以泄漏**不成立**；真实缺陷是训练视域构造（见下条 P5 第 2 项）。
+      所以泄漏**不成立**；真实缺陷是训练视域构造（见下面 P5 第 2 项）。
       **sealed 已跑过两次**（首次 + 一次刻意重跑），凭据在 `artifacts/planner/sealed-run.json`，
       逐栏记录见 `docs/contracts/planner-acceptance-v1.md` §3.5。首次运行的 `ArtifactHash`
       只哈希了阶段名（常量），因此**它什么也没钉住、已作废**；重跑用真实
@@ -454,8 +453,7 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       但**这仍不构成"全流程隔离跑通"**：sealed 桶没有被任何一次选择消费过，
       所以"训练用拟合 / validation 用于选模型 / sealed 用于验收"这条**流程**
       至今没有在同一个进程里首尾相接连续执行过一次。
-       **validation 桶已不再是零消费者（本轮接通，`explore` 实跑）**：
-原先 `buckets` 只被 `foreach` 数条数，真正进搜索的 `linearValue` 与它零数据流。
+      **validation 桶已不再是零消费者（本轮接通，`explore` 实跑）**：原先 `buckets` 只被 `foreach` 数条数，真正进搜索的 `linearValue` 与它零数据流。
       现在拆成三段：训练样本按**状态身份**（`state-{ComputeCheapKey:X16}`）分桶，
       在 train 桶上拟合线性 V，在 validation 桶上给两个候选（`blind` / `linear`）
       各算一次均方误差，按 **validation** 误差挑（新增 `PlanValueModelSelection`，
@@ -466,6 +464,35 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       **这条拆分的边界必须一起读**：抽样来自 `seed` 的深度 3 邻域，样本之间不是独立战斗，
       所以它衡量的是"对邻域内未见状态"的泛化，**不是**对未见战斗；`scope=neighborhood-only`
       就是这句话的机器可读形式。这一项因此保持 `[~]`。
+      **独立评审（6/6）指出的两处 must-fix 与五处 nit，全部已修**：
+      - `drills` 的误判条数与 `sealed` 的 verdict 失败原来都走 `Fail`（退出码 2 = 用法错），
+        而它们是**门失败**（1）。前者一直不可见，只因磁盘上那份凭据的 verdict 恰好是 `pass`；
+        后者让"演练分类错了"与"命令行打错了"在退出码上不可分。
+        两处都改走 `FailGate`，实测 `replan --frames 5` ⇒ 1、`replan --frames abc` ⇒ 2、
+        `drills` ⇒ 0、`sealed` ⇒ 1，与 `tools/AEAssist4.Planner.Cli/AGENTS.md` 的三档对齐。
+      - `induced` 那行的 `fittedOn` 原来印的是**切分前**的标签总数（54），而产出这个分数的
+        模型只在 train 桶的 **20** 行上拟合过。一个名字叫"在多少行上拟合"的字段报另一个数，
+        正是本仓反复被咬的那种形状。现在拆成 `fittedOn=20 labelled=54` 两栏。
+      - sealed 桶的丢弃由 `default: break;` 静默吞掉、`sealedRows` 靠事后相减反推；
+        改成在丢弃那一格**就地计数**，未知桶直接 `FailGate` 而不是当 sealed 处理。
+      - 方法里两份同类型、同百分比、组键不同的 `PlanDatasetSplit.Assign` 容易误读——
+        第一份改名 `datasetBuckets` 并注明"只供读数、不参与任何选择"，第二份
+        （`state-{CheapKey}` 那组键）才是决定模型的那份。
+      - `PlanValueInducedSearch.CandidatesDroppedByModelIsZero`（`=> true` 的常量，名字却像
+        "数过了几个"）改名 `ModelPruningNotImplemented`，并把"将来加剪枝必须同时给出新的
+        可失败判据"写进注释——只把它改成 `false`，等于用一个恒假常量换掉一个恒真常量。
+      - **`blind` 那一支在真实运行里从未被执行过**：盲搜的 validation 误差是线性模型的 29 倍
+        （`443760` vs `15195`），所以选择永远落在 `linear` 上，局部三元
+        `usesValue ? linearValue.ValueOf(...) : 0f` 的假分支只是看起来在那里。
+        已把这一分支挪进 `PlanValueModelSelection.ValueOf` 并由
+        `BothSelectableArmsProduceTheirOwnValue` 直接覆盖两支；变异"删掉 blind 分支" ⇒
+        该测试 1 红（`the blind arm must be exactly zero, got 6`），还原 ⇒ 10/0。
+      **评审明确写下、也确实未能验证的部分**：`sealed` 的运行期行为（拒绝路径、
+      `DeliberateRerunAllowed` 放行路径）只靠读 `PlanSealedGate.Evaluate` 与
+      `PlanSealedGateTests` 核对，没有实跑——凭据在盘上，任何一次调用都是一次性消耗；
+      新写入器"不再落盘三个派生键"同样只有代码可读证据，**迄今没有任何一份凭据由它写出过**
+      （盘上那份是旧写入器的，保留不改写）；约 34 处 `FailGate` 转换只验了
+      `replan`/`drills`/`explore`/`bench` 实际能走到的路径，没有逐行审计。
 - [x] 搜索诱导数据、自举重标与反例回灌。
       覆盖：`PlanCoverage` 实测单条最优轨迹只访问 5/97 个可达状态；
       反例：`PlanCounterExampleMiner` 按后悔值降序，实测 232 个反例、最强 260.00；
@@ -482,7 +509,7 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
 > **P4 状态（2026-10-29）：退出判据成立，阶段可收尾。** 逐句核对：
 > **标记约定**：`[x]` = 完成且有可复核读数；`[~]` = **机制已实现但流程/读数未跑通**；
 > `[ ]` = 未开始。本阶段有 1 项是 `[~]`（第 3 条：隔离机制齐备、sealed 已跑过两次，
-> 但 validation 从未被消费、两个桶都还没进过一次真实的选择流程），其余 5 项是 `[x]`。**退出判据不依赖第 3 项**（它只要求诱导搜索达到门槛），
+> 但 validation 当初从未被任何选择消费、两个桶都还没进过一次真实的选择流程；validation 桶后来已接通（见上），sealed 桶仍不参与选择），其余 5 项是 `[x]`。**退出判据不依赖第 3 项**（它只要求诱导搜索达到门槛），
 > 所以阶段可收尾，但那一项**不冒充完成**。
 >
 > - **有限预算内的诱导搜索**：`PlanValueInducedSearch`（最佳优先，`f = 累计 + V(s') − V(s)`，
@@ -585,11 +612,18 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
           `FromRecheckAssumingTheVersionChangeWasControl`，把前提写进名字而不是留一个假的自由度。
           另：`sealed` 落盘 JSON 曾把 `IsComplete`/`IsDeliberateRerun`/`IsSelfConsistent`
           三个**派生**值一起写进去，现已改为逐个列出字段；磁盘上那份历史凭据仍带旧键，不改写。
-      ⑥ ~~变异盲区~~ **已部分填补**：删除播种原先让 9 条 deadline 测试**全部存活**
-         （循环在 h=1800 上自己也能找到方案）。新增测试用"步数 > 展开数"
-         （实测 h=12000/20µs ⇒ `steps=22` 而 `expanded=5`）钉住"方案只能来自播种"，
-         现在删掉播种会变红。**"忽略 incumbent 是否更好"这条变异仍未被保护**：
-         常数 V 下所有终局分数相等，现有夹具没有可比较的差异。
+      ⑥ ~~变异盲区~~ **已填补**（两条变异都被守护）。前一半：删除播种原先让 9 条 deadline 测试
+         **全部存活**（循环在 h=1800 上自己也能找到方案）；新增测试用"步数 > 展开数"
+         （实测 h=12000/20µs ⇒ `steps=22` 而 `expanded=5`）钉住"方案只能来自播种"，删掉播种会变红。
+         后一半（此前未保护）：**"忽略 incumbent 是否更好"**。原先所有 deadline 夹具都用 `ZeroValue`，
+         终局分数全相等 ⇒ `incumbentScore` 的比较从未被区分。新测试
+         `ALaterTerminalOnlyReplacesTheIncumbentWhenItScoresHigher` 换成 `ToyKernel`
+         （第二条动作 `WindowMultiplier = 3f`、窗口 `[0, 1200)`），真值由
+         `kernel.EstimateReturnToGo` 给出而不是测试手算。变异验证：
+         `if (float.IsNaN(incumbentScore) || node.Accumulated > incumbentScore)` → `if (true)` ⇒ 1 红；
+         `>` → `<` ⇒ 1 红。
+         **剩下的边界**：`Exhausted` 在生产预算下仍够不着（h=1800 ⇒ 217717 节点），
+         所以 `IsIncumbent` 在真实调用里恒真——那是②记的"能实现但当前规模用不上"，不是本条。
 - [~] 学习模型仅辅助排序/估值；proposal 在 V 验证后按需加入。
       **"仅辅助排序"这一半已成立且有守护**：当前唯一的模型用法是 `valueOf` 进 `f`，
       估值算不出来时 `f = NaN` 排到队尾但**节点仍然入队**。
@@ -844,4 +878,4 @@ oracle 精确性、以及"两种不同的东西被压成一个值"这一族缺�
 - checkpoint 的完整状态定义（字段齐备，但"checkpoint 定义"这个产物全仓仍无命中）。
 
 P0–P4 已完成（P4 有 1 项为 `[~]`：隔离机制齐备、sealed 已跑过两次且凭据真实，
-但 validation/sealed 两个桶都还没被任何选择消费，全流程仍未跑通）；P5–P6 未开始。
+但 validation 桶已接通（`explore` 用它选模型），sealed 桶仍不参与选择，全流程仍未在单进程内跑通）；P5 进行中，P6 未开始。

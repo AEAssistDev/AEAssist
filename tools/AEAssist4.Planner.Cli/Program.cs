@@ -575,7 +575,11 @@ internal static class Program
             + $"failures={failures.ToString(CultureInfo.InvariantCulture)} "
             + "scope=classification-only liveDrills=absent");
 
-        return failures == 0 ? ExitOk : Fail($"drills: {failures} scenario(s) misclassified");
+        // **误判条数是测量结果，不是用法错。** 与 `sealed` 的 verdict 同一类：
+        // 它描述的是被测对象不合格，而 `Fail`（退出码 2）在工具 AGENTS.md 里专指
+        // "用法或数据文件错"。原先走 `Fail` 会让"演练分类错了"与"命令行打错了"
+        // 在退出码上不可分，脚本无法只重跑前者。
+        return failures == 0 ? ExitOk : FailGate($"drills: {failures} scenario(s) misclassified");
     }
 
     private static int RunBench(string[] args)
@@ -1023,7 +1027,10 @@ internal static class Program
         WriteSealedRecord(recordPath, record, overwrite: rerunReason is not null);
         Console.WriteLine($"sealed: record written to {recordPath}");
 
-        return verdict == "pass" ? ExitOk : Fail($"sealed: verdict={verdict}");
+        // **verdict != pass 是门失败，不是用法错。** 这条曾走 `Fail`（2），
+        // 于是"sealed 没通过"与"参数写错"同码；当时唯一让缺陷不可见的原因
+        // 是磁盘上那份记录的 verdict 恰好是 `pass`。改走 `FailGate`（1）。
+        return verdict == "pass" ? ExitOk : FailGate($"sealed: verdict={verdict}");
     }
 
     // 读凭据；文件不存在返回 null（"没跑过"），内容坏掉抛（不静默当成没跑过）。
@@ -1644,12 +1651,15 @@ internal static class Program
         // ⇒ "8 场"是同一帧的 8 段切片、相邻行被拆进 train 与 sealed，
         // 而 CLI 还印 `problem=none`。那正是契约禁止的那件事。
         var groupKeys = fightKeys.ToArray();
-        var buckets = new PlanDatasetSplit.Bucket[dataset.Count];
-        PlanDatasetSplit.Assign(groupKeys, validationPercent: 30, sealedPercent: 30, buckets);
+        // **这一份分桶是读数用的，不参与任何选择。** 方法里另有一份同类型、同百分比、
+        // 但组键不同的分桶（下面按 `state-{CheapKey}` 切训练样本的那份），**那一份才决定模型**。
+        // 名字里带 `Dataset` 就是为了让下一个读者不会误以为"改这里能改变选模型的结果"。
+        var datasetBuckets = new PlanDatasetSplit.Bucket[dataset.Count];
+        PlanDatasetSplit.Assign(groupKeys, validationPercent: 30, sealedPercent: 30, datasetBuckets);
 
-        var splitProblem = PlanDatasetSplit.Validate(groupKeys, buckets);
+        var splitProblem = PlanDatasetSplit.Validate(groupKeys, datasetBuckets);
         var splitSizes = new int[3];
-        foreach (var bucket in buckets)
+        foreach (var bucket in datasetBuckets)
             splitSizes[(int)bucket]++;
 
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
@@ -1791,6 +1801,12 @@ internal static class Program
         var fitTargets = new List<float>();
         var validationFeatures = new List<float[]>();
         var validationTargets = new List<float>();
+        // **sealed 桶在丢弃处计数，不靠事后相减。**
+        // 原先这一格是 `default: break;`，`sealedRows` 由
+        // `trainTargets.Count - fitTargets.Count - validationTargets.Count` 反推出来——
+        // 数字恰好对，但没有任何人在"丢"的那一行记过数，所以一旦有人在这里加一个
+        // 新分支，读数的变化不会出现在丢弃点，而会以"减法结果变了"的形式出现。
+        var sealedRows = 0;
         for (var index = 0; index < trainTargets.Count; index++)
         {
             switch (sampleBuckets[index])
@@ -1803,8 +1819,13 @@ internal static class Program
                     validationFeatures.Add(trainFeatures[index]);
                     validationTargets.Add(trainTargets[index]);
                     break;
-                default:
+                case PlanDatasetSplit.Bucket.SealedTest:
+                    sealedRows++;
                     break;
+                default:
+                    return FailGate(
+                        FormattableString.Invariant(
+                            $"explore: the sample at row {index} landed in an unknown split bucket"));
             }
         }
 
@@ -1830,15 +1851,21 @@ internal static class Program
                 PlanValueModelSelection.MeanSquaredError(linearValue, validationFeatures.ToArray(), validationTargets.ToArray()))
         };
         var chosenIndex = PlanValueModelSelection.ChooseByValidation(readings);
-        var chosenName = readings[chosenIndex].Name;
-        var usesValue = chosenIndex != 0;
+        var chosenReading = readings[chosenIndex];
+        var chosenName = chosenReading.Name;
 
         var selectionText = string.Join(" ", readings.Select(static reading => reading.Describe()));
         Console.WriteLine(
             $"modelSelection: chosen={chosenName} fitRows={fitTargets.Count} "
-            + $"validationRows={validationTargets.Count} sealedRows={trainTargets.Count - fitTargets.Count - validationTargets.Count} "
+            + $"validationRows={validationTargets.Count} sealedRows={sealedRows} "
             + $"{selectionText} scope=neighborhood-only");
-        float ValueOf(PlannerState s, long h) => usesValue ? linearValue.ValueOf(s, h) : 0f;
+
+        // **两个分支都必须真的能走到。** 原先这里写的是局部三元
+        // `usesValue ? linearValue.ValueOf(s, h) : 0f`，而盲搜的 validation 误差是
+        // 线性模型的 29 倍 ⇒ 选择永远落在 `linear` ⇒ `blind` 那一支从未被执行过。
+        // 挪进 `PlanValueModelSelection.ValueOf` 之后，两支都由单元测试直接覆盖。
+        float ValueOf(PlannerState s, long h) =>
+            PlanValueModelSelection.ValueOf(chosenReading, linearValue, PlanLinearValue.FeaturesOf(s, h));
 
         // **拟合诊断读数。** 上一轮这处缺陷是靠三个手写探针才发现的；把每列的取值
         // 个数印出来，下次退化会在读数里直接显形，而不是等人去猜。
@@ -1871,8 +1898,13 @@ internal static class Program
             ? float.NaN
             : inductionOracle.Reward.Score - induced.Score;
 
+        // **`fittedOn` 必须报"真正参与拟合的行数"，不是"切分前有多少条标签"。**
+        // 它曾印 `trainTargets.Count`（54，全部可用样本），而产生这个分数的那份
+        // `linearValue` 只在 `fitTargets.Count`（20）行上拟合过——一个名字叫
+        // "在多少行上拟合"的读数报了另一个数，正是本仓反复被咬的那种形状。
+        // 两个数现在是分开的两栏：`fittedOn` 是拟合行数，`labelled` 是切分前的标签总数。
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"induced: fittedOn={trainTargets.Count} nodes={induced.ExpandedNodes} steps={induced.StepCount} " +
+            $"induced: fittedOn={fitTargets.Count} labelled={trainTargets.Count} nodes={induced.ExpandedNodes} steps={induced.StepCount} " +
             $"score={(float.IsNaN(induced.Score) ? "NaN" : induced.Score.ToString("F1"))} " +
             $"gap={(float.IsNaN(inducedGap) ? "NaN" : inducedGap.ToString("F1"))} " +
             $"blindScore={(float.IsNaN(blind.Score) ? "NaN" : blind.Score.ToString("F1"))} " +

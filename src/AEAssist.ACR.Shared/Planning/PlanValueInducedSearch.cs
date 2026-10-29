@@ -82,18 +82,26 @@ public static class PlanValueInducedSearch
         /// </para>
         /// </summary>
         public readonly bool RespectsModelOrderingOnly =>
-            CandidatesAreAccountedFor && CandidatesDroppedByModelIsZero;
+            CandidatesAreAccountedFor && ModelPruningNotImplemented;
 
         /// <summary>
         /// **当前实现里恒为真**：循环里没有任何一处读 `valueOf` 来决定跳过候选。
         ///
         /// <para>
-        /// 保留这个命名是为了让调用方读起来仍然明确，但它的**证据等级必须说清**：
-        /// 它是"读代码可知"，不是"测试验过"。真正的可失败判据是
+        /// 名字**不再假装它是一次测量**。它原来叫 `CandidatesDroppedByModelIsZero`，
+        /// 那是个"某个计数等于 0"的形状，读起来像"数过了"，而实际是 `=> true` 的常量。
+        /// 现在叫 `ModelPruningNotImplemented`：它描述的是**这份实现对剪枝的态度**
+        /// （还没有这个分支），而不是"这一次运行里剪掉了 0 个"。
+        /// 证据等级仍是"读代码可知"，不是"测试验过"；真正的可失败判据是
         /// <see cref="CandidatesAreAccountedFor"/>。
         /// </para>
+        /// <para>
+        /// 将来的剪枝分支必须让这个属性变成 `false`，并且**同时**给出新的可失败判据
+        /// （"被剪掉的候选数被如实计数并进守恒式"）。只把属性改成 `false` 而不加计数，
+        /// 只是用一个恒假常量替换一个恒真常量。
+        /// </para>
         /// </summary>
-        public readonly bool CandidatesDroppedByModelIsZero => true;
+        public readonly bool ModelPruningNotImplemented => true;
     }
     /// <summary>没找到方案。</summary>
     public static Result None(int expandedNodes, bool budgetReached) =>
