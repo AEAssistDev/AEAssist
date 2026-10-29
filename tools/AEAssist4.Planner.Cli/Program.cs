@@ -41,6 +41,7 @@ internal static class Program
             "sealed" => RunSealed(args),
             "replan" => RunReplan(args),
             "bench" => RunBench(args),
+            "drills" => RunDrills(args),
             _ => Fail($"unknown command: {args[0]}")
         };
     }
@@ -59,6 +60,7 @@ internal static class Program
         Console.WriteLine("  sealed                    one-shot frozen evaluation; refuses a second run");
         Console.WriteLine("  replan [--frames N]        replan trigger and cache readout (section 9.1)");
         Console.WriteLine("  bench [--rounds N]        per-frame latency and allocation percentiles");
+        Console.WriteLine("  drills                    five failure-drill classifications (P5 item 4)");
         Console.WriteLine("  explore [--budget N]             state exploration, trajectory improvement, budget sweep, rolling labels");
         Console.WriteLine();
         Console.WriteLine("exit codes: 0 pass, 1 gate failed, 2 usage error");
@@ -508,6 +510,72 @@ internal static class Program
         }
 
         return PlanLinearValue.Fit(features.ToArray(), targets.ToArray());
+    }
+
+    /// <summary>
+    /// **异常演练读数**（P5 第 4 项）：晚到、提交失败、状态滞后、控制变化、模型拒载。
+    ///
+    /// <para>
+    /// 它跑五种场景，各自断言**被识别为哪一种**、**该采取哪个处置**，
+    /// 以及"五种同时出现时只报最靠前的那个"。
+    /// </para>
+    /// <para>
+    /// **它不假装模拟了世界。** 这些是判定层的演练：输入是"世界现在什么样"的如实上报，
+    /// 输出是"因此该做什么"。真正的实机演练（`OnlinePlanner`/`ExecutionBridge`）还不存在，
+    /// 所以本命令只覆盖**判定**这一层，命令会如实印出这一点。
+    /// </para>
+    /// </summary>
+    private static int RunDrills(string[] args)
+    {
+        if (args.Length > 1)
+            return Fail($"drills takes no arguments (got '{args[1]}')");
+
+        var normal = new PlanDrillObservation(
+            ObservedAtMs: 1_000, NowMs: 1_000, AllowedLagMs: 100,
+            ActionArrivedLate: false, SubmissionRejected: false,
+            ControlChangedSincePlan: false, ModelLoadRefused: false);
+
+        (PlanDrillKind Expected, PlanDrillObservation Observation)[] scenarios =
+        [
+            (PlanDrillKind.None, normal),
+            (PlanDrillKind.LateArrival, normal with { ActionArrivedLate = true }),
+            (PlanDrillKind.SubmissionFailed, normal with { SubmissionRejected = true }),
+            (PlanDrillKind.StateLag, normal with { NowMs = 1_500 }),
+            (PlanDrillKind.ControlChanged, normal with { ControlChangedSincePlan = true }),
+            (PlanDrillKind.ModelRefused, normal with { ModelLoadRefused = true })
+        ];
+
+        var failures = 0;
+        foreach (var (expected, observation) in scenarios)
+        {
+            var actual = PlanDrill.Classify(observation);
+            var response = PlanDrill.ResponseOf(actual);
+            var ok = actual == expected;
+            if (!ok)
+                failures++;
+
+            Console.WriteLine(
+                $"  drill: {PlanDrill.Describe(expected),-20} classified={PlanDrill.Describe(actual),-20} "
+                + $"response={response} ok={ok}");
+        }
+
+        // 五种同时出现：只报最靠前的那一个（模型拒载）。
+        var allAtOnce = normal with
+        {
+            ActionArrivedLate = true, SubmissionRejected = true,
+            ControlChangedSincePlan = true, ModelLoadRefused = true, NowMs = 5_000
+        };
+        var worst = PlanDrill.Classify(allAtOnce);
+        var worstOk = worst == PlanDrillKind.ModelRefused;
+        if (!worstOk)
+            failures++;
+
+        Console.WriteLine(
+            $"drills: scenarios={scenarios.Length} allAtOnce={PlanDrill.Describe(worst)} "
+            + $"failures={failures.ToString(CultureInfo.InvariantCulture)} "
+            + "scope=classification-only liveDrills=absent");
+
+        return failures == 0 ? ExitOk : Fail($"drills: {failures} scenario(s) misclassified");
     }
 
     private static int RunBench(string[] args)
