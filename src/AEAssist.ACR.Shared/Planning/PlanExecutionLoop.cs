@@ -72,6 +72,7 @@ public readonly record struct PlanLoopReport(
     PlanStep Step,
     // 本帧所用方案是否来自一次"证完了"的搜索（见 `PlanCacheEntry.IsConclusive`）。
     // **只在 `Executed` 时有意义**：没执行的帧没拿任何方案下结论，一律报 `false`。
+    // 等待帧、重算请求帧、观测过期帧都报 `false`——见 `IsProvisional` 上写的理由。
     bool IsConclusive = false)
 {
     /// <summary>
@@ -99,7 +100,7 @@ public readonly record struct PlanLoopReport(
     public readonly bool NeedsReobserve => Outcome == PlanLoopOutcome.ObservationStale;
 
     /// <summary>
-    /// 这一帧用的方案是**暂定**的（没能证明最优）。
+    /// 这一帧**执行了**一步，而用的方案是**暂定**的（没能证明最优）。
     ///
     /// <para>
     /// <b>它不是"不能执行"。</b> 暂定方案照样可以执行——"有一个次优方案"是可执行的，
@@ -108,10 +109,14 @@ public readonly record struct PlanLoopReport(
     /// 而那正是本仓库反复禁止的形状。
     /// </para>
     /// <para>
-    /// 没执行、没读方案的帧报 <c>false</c>：那一帧没有拿任何方案下结论。
+    /// <b>没执行、没读方案的帧报 <c>false</c>。</b> 这里必须带 <see cref="Executed"/>：
+    /// 单写 <c>!IsConclusive</c> 会让"这一帧什么也没做"被读成"这一帧执行了一个暂定方案"，
+    /// 而调用方最可能拿它做的事恰恰是计数或告警——于是每次冷启动、每次重算请求
+    /// 都会被记成一次"带着未证明方案执行"。这与我给 <see cref="IsConclusive"/> 写的
+    /// "没执行的帧一律报 <c>false</c>"是同一口径，两处不能各说一套。
     /// </para>
     /// </summary>
-    public readonly bool IsProvisional => !IsConclusive;
+    public readonly bool IsProvisional => Executed && !IsConclusive;
 }
 
 /// <summary>
@@ -394,7 +399,15 @@ public sealed class PlanExecutionLoop
                     SkippedSteps: skipped,
                     StepIndex: entry.StepIndex,
                     Step: pending,
-                    IsConclusive: entry.IsConclusive);
+                    // **报 `false`，尽管这一帧手里确实有一条方案。**
+                    //
+                    // 这个字段的契约是"**这一帧**所用的方案是否来自一次证完了的搜索"，
+                    // 而"用"在这里指**已执行**：`ConclusiveExecutions`/`ProvisionalExecutions`
+                    // 两个累计数就是这么记的（只在 `StepsExecuted++` 旁边）。
+                    // 若这里报 `entry.IsConclusive`，同一个布尔在"回合读数"与"本帧读数"里
+                    // 就有两套口径——等待帧会显示 `IsConclusive: true` 而计数器不动，
+                    // 读的人无法判断到底是哪一边错了。
+                    IsConclusive: false);
             }
         }
 

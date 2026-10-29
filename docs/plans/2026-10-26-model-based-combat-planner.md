@@ -571,10 +571,12 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
           于是读数印出 `plansProvisional=0`——改了预算但根本没跑到。锚点改成"第几次重算"后
           `plansProvisional=1` 才是真的；这也是为什么那四个读数必须都在同一行里，
           只看 `executedProvisional` 会被第一版的空操作骗过去。
-          **仍未闭合的部分**：这只是让"暂定 vs 结论"在缓存与回路里**可观测**。
-          真实预算下"每一条方案都是暂定的"这件事现在能被读数说出来了，但**没有任何地方据此改变行为**
-          （比如拒绝把暂定方案写进验收记录）。那需要一条"暂定方案不得当结论用"的判据，
-          而它今天没有对象——生产路径上还没有消费者需要这个区分。
+          **仍未闭合的部分，以及一处我说过头的话**：这不只是"可观测"。
+          `replan` 的两条新守恒门让**退出码**取决于这一位（`reportedConclusive != loop.ConclusiveExecutions`
+          ⇒ `FailGate`），而退出码是最硬的行为——所以"没有任何地方据此改变行为"这句不成立。
+          真正仍然没有的东西是**验收路径**上的消费者：`sealed` 走的是 `PlanCurriculumInduction`
+          与 `PlanOracle`，与 `PlanDeadlineSearch` 无关，`PlanSealedRunRecord` 里也**没有**任何
+          "结论档"字段，所以"暂定方案不得当结论用"这条判据在唯一那扇验收门上连可表达的字段都不存在。
       ③ ~~缓存交出被自己校验器拒绝的方案~~ **已修**：`steps[1]` 已过去而 `IsUsableAt` 返回真；
          已加游标 `StepIndex` + `AlignTo`，`IsUsableAt` 改查游标处那一步。
       ④ ~~`EnvironmentVersion` 从不变化~~ **已修**：现在由内核自报（`IPlanningKernel.EnvironmentHash`，

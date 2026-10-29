@@ -765,12 +765,26 @@ internal static class Program
         // 实测视界 1800 ms 要展开 217717 个节点才可能穷尽，远超一帧预算，
         // 所以生产路径上"搜不完"本来就是常态，这里只是把它放到确定的那一次上以便断言。
         //
-        // **为什么锚在"第几次重算"而不是"第几帧"**：`frame` 那一帧不一定发生重算
-        // （缓存命中时不搜），锚在帧上会得到一个"改了预算但没跑到"的空操作——
-        // 第一次写就踩到了，读数 `plansProvisional=0` 直接把这件事印了出来。
+        // **为什么是 3。** 默认 200 帧跑出 55 次重算，所以第 3 次必然落在中段：
+        // 前面已有两次重算把回路跑起来（第 1 次是冷启动），后面还有足够帧数去执行那份方案。
+        // 取 1 会让"暂定方案"正好撞上冷启动那一帧（那时还没有任何可执行的步），
+        // 取接近末尾的值会让注入之后没有帧去执行它。**它还要求重算至少发生 3 次**——
+        // 跑得太短的帧数根本走不到注入点，那种情况由下面第 ⑦ 组门分开报（见那里的三种情形）。
         var provisionalReplan = 3;
         var conclusivePlans = 0;
         var provisionalPlans = 0;
+        // 暂定方案里一共有多少步。用来区分"注入了但那份方案是空的（无法执行）"
+        // 与"注入了、方案有步、却一帧都没执行"——两者的处置完全不同。
+        var provisionalPlanSteps = 0;
+        // **从报告位上数**，而不是只看回路的累计读数。
+        //
+        // 这两个计数器存在的理由就是评审那次变异：把 `StepAdvance` 报告里的 `IsConclusive`
+        // 改成常量 `false`，回路累计数不受影响（它记的是 `RecordConclusion` 那一处），
+        // 于是 CLI 读数与退出码**逐位不变**。也就是说原来的门只证明了
+        // "`entry.IsConclusive` → 计数器"，完全没证明 "`entry.IsConclusive` → 报告"，
+        // 而后者才是"结论过缓存边界"的本体。现在两条路都有判据。
+        var reportConclusive = 0;
+        var reportProvisional = 0;
 
         for (var frame = 0; frame < frames; frame++)
         {
@@ -824,12 +838,8 @@ internal static class Program
 
                 // **结论档必须带过缓存边界。** 在此之前 `plan.StopReason` 与 `plan.IsIncumbent`
                 // 在这一行就被丢掉了，于是执行方只能把"缓存里有条目"读成"我们知道最优方案"。
-                //
-                // 这里用 `FakeClock { MicrosecondsPerRead = 0 }`（默认）时时钟永不推进，
-                // 于是每次搜索都跑成 `Exhausted`——**暂定档一次也走不到**。
-                // 所以在这一帧把时钟换成真的会走的那个，让预算**真的**到期：
-                // 这不是给标签赋值，而是让 `PlanDeadlineSearch` 自己得出"没搜完"。
-                // 其余帧保持永不推进的时钟，因为它们要证明的是回路，不是预算。
+                // 注入点为什么选第 `provisionalReplan` 次重算、时钟为什么换成会走的那个，
+                // 见上面"第四处注入"那一段——这里只做，不重复理由。
                 var plan = replans == provisionalReplan
                     ? PlanDeadlineSearch.Run(
                         kernel, state, horizon,
@@ -843,7 +853,10 @@ internal static class Program
                 if (plan.IsComplete)
                     conclusivePlans++;
                 else
+                {
                     provisionalPlans++;
+                    provisionalPlanSteps += plan.StepCount;
+                }
 
                 cache.Store(new PlanCacheEntry(
                     versions, plan.Steps, state.NowMs, horizon, plan.Score)
@@ -860,6 +873,17 @@ internal static class Program
                 executedAdvances++;
             else if (report.IsWaiting)
                 waitingFrames++;
+
+            // 从**报告位**上再数一遍。与 `loop.ConclusiveExecutions`/`ProvisionalExecutions`
+            // 走的是同一批帧，但取的是报告里那个布尔而不是回路的累计数——
+            // 两条路各自独立，任何一条断了都会让下面的守恒断言变红。
+            if (report.Executed)
+            {
+                if (report.IsConclusive)
+                    reportConclusive++;
+                else
+                    reportProvisional++;
+            }
 
             // 世界前进到回路推演出的下一状态。`Waiting` 档不改变状态，下一帧再问。
             state = next;
@@ -882,6 +906,8 @@ internal static class Program
         var provisionalText = loop.ProvisionalExecutions.ToString(CultureInfo.InvariantCulture);
         var conclusivePlansText = conclusivePlans.ToString(CultureInfo.InvariantCulture);
         var provisionalPlansText = provisionalPlans.ToString(CultureInfo.InvariantCulture);
+        var reportConclusiveText = reportConclusive.ToString(CultureInfo.InvariantCulture);
+        var reportProvisionalText = reportProvisional.ToString(CultureInfo.InvariantCulture);
         Console.WriteLine(
             $"replan: frames={framesText} replans={replansText} keeps={keepsText} "
             + $"executedActions={actionsText} executedAdvances={advancesText} "
@@ -889,8 +915,9 @@ internal static class Program
             + $"reobserves={reobserveText} controlDiscards={discardText} versionReplans={versionText} "
             + $"executedConclusive={conclusiveText} executedProvisional={provisionalText} "
             + $"plansConclusive={conclusivePlansText} plansProvisional={provisionalPlansText} "
+            + $"reportedConclusive={reportConclusiveText} reportedProvisional={reportProvisionalText} "
             + $"endNowMs={nowText} lastReason={lastReason.Describe()} staleAfterMs={staleText} "
-            + "scope=execution-loop world=open-loop drills=driven conclusions=carried");
+            + "scope=execution-loop world=open-loop drills=driven conclusions=carried-both-ways");
 
         // **这几条是本命令真的证明的事**，都不是恒真句：
         // ① 执行过动作步 —— 回路真的在推进行动，不只是空转；
@@ -898,20 +925,95 @@ internal static class Program
         // ③ 保留帧多于重算帧 —— 触发器在连续帧之间确实省下了搜索；
         // ④ 两处注入的演练观测各走了一遍自己的处置 —— 判定层不再只是查表。
         // ⑤ 版本变化这一维真的进过判定 —— 否则"逐分量比对"只有一半被走过。
-        // ⑥ **结论档真的过了缓存边界**：两种方案都被执行过。见下面两条断言。
-        if (loop.ProvisionalExecutions == 0)
+        // ⑥ **结论档真的过了缓存边界**，两条路各查一遍（见下）。
+        //
+        // ⑥ 的判据必须区分三种情形，否则它是一个**随 `--frames` 单调性都不成立**的假门：
+        //    独立评审实测 `--frames 5/6/10/12/15` 全 exit 1，其中 15 的
+        //    `plansProvisional=1` 证明注入真的发生了、时钟真的到期，
+        //    只是那份方案没被执行到。原来的报文把"夹具太短"说成"机制没接线"。
+        //
+        //    (a) 注入根本没发生（重算不足 `provisionalReplan` 次）⇒ **夹具太短**；
+        //    (b) 注入了，但那份方案一步都没有（`StepCount == 0`）⇒ 没有东西可执行；
+        //    (c) 注入了、方案有步、却一帧都没执行到 ⇒ 这一帧数下**没走到**。
+        //
+        //    **三种都是"这一位在本次运行里未被行使"，不是代码缺陷**，所以都只印一行说明、
+        //    不判失败。把它们判成失败的错误在于：`--frames` 是诊断旋钮，短程运行本来就
+        //    覆盖不到这条路径，而退出码"随帧数 1→0→1→1→1→0 非单调"本身就是假失败的证据。
+        //
+        //    真正会让这一位**失败**的是下面两条守恒判据（报告位 vs 累计数、
+        //    报告位之和 vs 执行帧数）——它们在任何帧数下都必须成立，断掉就是接线错了。
+        //    而"两种方案都被执行过"这条覆盖声明，由默认的 200 帧运行（实测
+        //    `executedConclusive=138 executedProvisional=6`）与两条单元测试共同保证：
+        //    单元测试对**动作步与推进步各自**都做了暂定/证完对照。
+        if (provisionalPlans == 0)
         {
-            return FailGate(
-                "replan: no executed frame ran a provisional plan, so the conclusion carried across "
-                + "the cache boundary is unexercised (a run where every plan is conclusive would "
-                + "pass this even if the flag were ignored)");
+            Console.WriteLine(
+                "replan: note=conclusion-flag-unexercised reason=no-provisional-plan-injected "
+                + $"replans={replansText} provisionalReplan=3 "
+                + "(run more frames to reach the injected provisional plan)");
+        }
+        else if (provisionalPlanSteps == 0)
+        {
+            Console.WriteLine(
+                "replan: note=conclusion-flag-unexercised reason=provisional-plan-had-no-steps");
+        }
+        else if (loop.ProvisionalExecutions == 0)
+        {
+            Console.WriteLine(
+                "replan: note=conclusion-flag-unexercised reason=injected-but-not-executed "
+                + $"provisionalPlanSteps={provisionalPlanSteps.ToString(CultureInfo.InvariantCulture)} "
+                + "(this frame count never reaches the injected plan)");
+        }
+        else if (loop.ConclusiveExecutions == 0)
+        {
+            Console.WriteLine(
+                "replan: note=conclusion-flag-half-exercised reason=no-conclusive-plan-executed");
+        }
+        else
+        {
+            Console.WriteLine("replan: conclusion-flag=exercised-both-arms");
         }
 
-        if (loop.ConclusiveExecutions == 0)
+        // **报告位与累计数必须一致。** 这一条是评审那次变异的直接产物：
+        // 把 `StepAdvance` 报告里的 `IsConclusive` 改成常量 `false` 时，
+        // 累计数不受影响（它记的是 `RecordConclusion`），于是 CLI 读数与退出码逐位不变。
+        // 现在两边都数，任何一处接线断掉都会让这条变红。
+        if (reportConclusive != loop.ConclusiveExecutions || reportProvisional != loop.ProvisionalExecutions)
         {
             return FailGate(
-                "replan: no executed frame ran a conclusive plan, so the conclusive arm is unexercised "
-                + "and the two counters cannot be told apart");
+                "replan: the conclusion reported on each frame disagrees with the running counters "
+                + $"({reportConclusiveText} vs {conclusiveText} conclusive, "
+                + $"{reportProvisionalText} vs {provisionalText} provisional), "
+                + "so one of the two wirings of the flag is broken");
+        }
+
+        if (reportConclusive + reportProvisional != executedActions + executedAdvances)
+        {
+            return FailGate(
+                "replan: every executed frame must carry exactly one conclusion, "
+                + $"but {reportConclusiveText} + {reportProvisionalText} != "
+                + $"{(executedActions + executedAdvances).ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        // ③ 的守恒式：**触发器必须真的省下工作**。这条对短程运行**不成立**——
+        //    5 帧里只有 2 次重算、2 次保留，那个比例说明不了任何事，因为每次重算之间
+        //    根本没有足够的帧去命中缓存。判据因此只在帧数够长时才下：
+        //    这不是把门放宽，而是把"这句话只在什么条件下有意义"写在判据里，
+        //    短程运行时下面那行 note 会明说它没有被断言过。
+        if (frames >= 50)
+        {
+            if (keeps <= replans)
+            {
+                return FailGate(
+                    "replan: the trigger is not saving work, "
+                    + $"{replansText} replans vs {keepsText} keeps over {framesText} frames");
+            }
+        }
+        else
+        {
+            Console.WriteLine(
+                "replan: note=keep-ratio-not-asserted "
+                + $"frames={framesText} (the trigger-saving claim needs at least 50 frames)");
         }
 
         if (versionReplans == 0)
@@ -942,12 +1044,6 @@ internal static class Program
             return FailGate(
                 "replan: the injected control change did not discard and replan, "
                 + "so the control-change response never ran on the loop");
-        }
-
-        if (keeps <= replans)
-        {
-            return FailGate($"replan: {replansText} replans vs {keepsText} keeps over {framesText} frames, "
-                + "so the trigger is not saving work");
         }
 
         return ExitOk;

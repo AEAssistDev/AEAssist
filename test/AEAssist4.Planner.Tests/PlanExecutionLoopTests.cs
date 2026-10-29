@@ -464,6 +464,7 @@ public sealed class PlanExecutionLoopTests
     /// <item><description>证完方案：同样的步、同样的状态，报告 `IsConclusive`；</description></item>
     /// <item><description>默认值：手工构造、不带这个字段的条目必须被读成暂定——
     /// "没有声明"绝不能默认成"证完了"。</description></item>
+    /// <item><description>没执行的那一帧两个读数都不动。</description></item>
     /// </list>
     /// </summary>
     [Fact]
@@ -526,14 +527,86 @@ public sealed class PlanExecutionLoopTests
         Assert.False(
             EntryWith(anchor, steps).IsConclusive,
             "an entry built without naming a conclusion must never read as conclusive");
+
+        // 下面这条是**文档性断言**，不是判据：结构体零值绕过属性初始化器，把它写成
+        // `= true` 也不会让这条变红。留着是为了把"零值语义"写下来，
+        // 真正的守护是上面走构造函数那条。
         Assert.False(default(PlanCacheEntry).IsConclusive, "an unset entry must never read as conclusive");
 
-        // ④ 没执行的那一帧不拿任何方案下结论 ⇒ 两个读数都不动。
+        // ④ 没执行的那一帧不拿任何方案下结论 ⇒ 两个读数都不动，且 `IsProvisional` 报 false。
+        //
+        // `IsProvisional` 那半条曾经是错的：它写成 `!IsConclusive`，于是一个**什么都没做**
+        // 的帧会被报成"执行了一个暂定方案"。而调用方最可能拿它做的就是计数或告警。
         var idleCache = new PlanReplanCache();
         var idleLoop = new PlanExecutionLoop(kernel, idleCache, staleAfterMs: 0);
         var idle = idleLoop.Step(anchor, anchor.Versions, out _);
         Assert.True(idle.NeedsPlan, $"an empty cache must ask for a plan, got {idle.Outcome}");
         Assert.False(idle.IsConclusive, "a frame that executed nothing must not claim a conclusion");
+        Assert.False(idle.IsProvisional, "a frame that executed nothing must not claim a provisional plan either");
         Assert.Equal(0, idleLoop.ProvisionalExecutions + idleLoop.ConclusiveExecutions);
+    }
+
+    /// <summary>
+    /// **推进步也带结论档**——这条补的是上一个提交里的一处死代码。
+    ///
+    /// <para>
+    /// `StepAdvance` 里把 `entry.IsConclusive` 接到两处（报告的 `IsConclusive` 与
+    /// `RecordConclusion`），但上一条测试只用 `PlanStep.FromAction`，一次 `Advance` 都没执行。
+    /// 独立评审（4/6）用三次变异证明了后果：advance 路径的**报告位**改成 `false`
+    /// 单测全绿、CLI 读数逐位不变；advance 路径的**记账**改成 `RecordConclusion(false)`
+    /// 单测仍全绿。也就是说那两处接线当时是死代码。
+    /// </para>
+    /// <para>
+    /// 修法是照 action 那条的形状补一条，用真实的推进步：
+    /// 暂定/证完两侧各执行一次 `ExecutedAdvance`，并分别断言报告位与计数。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnAdvanceStepAlsoCarriesTheConclusionAcrossTheCacheBoundary()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        // 用内核真实的下一事件时刻建推进步，而不是手写一个数——
+        // 手写会在内核的事件边界改变时静默失效，那时这条测试仍绿但什么也没证明。
+        Assert.True(
+            kernel.AdvanceToNextEvent(anchor, Horizon, out var realNext, out var realDue),
+            "the bard kernel must expose at least one event within the horizon at the start state");
+        var steps = new[] { PlanStep.Advance(realDue.DueAtMs) };
+
+        // ① 暂定方案的推进步：执行成功，报告位与计数都落在暂定那一栏。
+        var provisionalCache = new PlanReplanCache();
+        provisionalCache.Store(EntryWith(anchor, steps) with { IsConclusive = false });
+        var provisionalLoop = new PlanExecutionLoop(kernel, provisionalCache, staleAfterMs: 0);
+        var provisional = provisionalLoop.Step(anchor, anchor.Versions, out var provisionalNext);
+
+        Assert.True(
+            provisional.Outcome == PlanLoopOutcome.ExecutedAdvance,
+            $"a provisional advance is still executable, got {provisional.Outcome}");
+        Assert.True(provisionalNext.NowMs > anchor.NowMs, "an executed advance must move time forward");
+        Assert.True(provisional.IsProvisional, "the executed advance was provisional and the report must say so");
+        Assert.False(provisional.IsConclusive, "a provisional advance must never be reported as conclusive");
+        Assert.Equal(1, provisionalLoop.ProvisionalExecutions);
+        Assert.Equal(0, provisionalLoop.ConclusiveExecutions);
+
+        // ② 证完方案的推进步：同一步、同一状态，只有这一位不同。
+        var conclusiveCache = new PlanReplanCache();
+        conclusiveCache.Store(EntryWith(anchor, steps) with { IsConclusive = true });
+        var conclusiveLoop = new PlanExecutionLoop(kernel, conclusiveCache, staleAfterMs: 0);
+        var conclusive = conclusiveLoop.Step(anchor, anchor.Versions, out _);
+
+        Assert.True(
+            conclusive.Outcome == PlanLoopOutcome.ExecutedAdvance,
+            $"a conclusive advance must execute the same way, got {conclusive.Outcome}");
+        Assert.True(conclusive.IsConclusive, "the executed advance was conclusive and the report must say so");
+        Assert.False(conclusive.IsProvisional, "a conclusive advance must not be reported as provisional");
+        Assert.Equal(1, conclusiveLoop.ConclusiveExecutions);
+        Assert.Equal(0, conclusiveLoop.ProvisionalExecutions);
+
+        // ③ 两个累计数与 `StepsExecuted` 必须对得上。这条等式此前没有任何机械守护，
+        // 而它正是"等待帧不脱钩"与"每条执行路径都记账"两件事合起来的判据。
+        Assert.Equal(
+            conclusiveLoop.StepsExecuted,
+            conclusiveLoop.ConclusiveExecutions + conclusiveLoop.ProvisionalExecutions);
     }
 }
