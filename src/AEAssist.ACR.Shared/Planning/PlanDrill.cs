@@ -245,29 +245,28 @@ public static class PlanDrill
     /// <para>
     /// <b>映射的边界要说清</b>：`PlanRecheck` 只能区分"版本变了 / 步骤不合法 /
     /// 已提交未生效 / 推进步失效"这几档，**它不知道"版本变了"是控制变了还是环境变了**
-    /// （那是 `PlanReplanTrigger` 逐分量比对才知道的）。所以这里把 `VersionChanged`
-    /// 折成 <see cref="PlanDrillKind.ControlChanged"/> 时**带一个前提**：
-    /// 调用方已经知道变的是约束分量。不知道时应当用 `Classify` 的观测版，
-    /// 而不是假装这里能分辨。
+    /// （那是 `PlanReplanTrigger` 逐分量比对才知道的）。所以这个函数**要求调用方已经知道**
+    /// 变的是约束分量，并把这条前提写进方法名。
+    /// </para>
+    /// <para>
+    /// <b>为什么没有一个 <c>bool</c> 参数。</b>初版写成
+    /// <c>FromRecheck(recheck, bool versionChangeWasControl)</c>，而 `true` 与 `false`
+    /// 两个分支都返回 <see cref="PlanDrillKind.ControlChanged"/>——那个形参对结果毫无影响。
+    /// 它看着像"调用方可以声明自己不确定"，实际上"不确定"时给出的结论与"确定"一模一样。
+    /// 与其留一个假的自由度，不如把前提写进名字：不确定的调用方应当用
+    /// <see cref="Classify"/> 的观测版，**而不是**调用本函数并传 <c>false</c> 来假装自己能分辨。
     /// </para>
     /// </summary>
     /// <param name="recheck">重检裁决。</param>
-    /// <param name="versionChangeWasControl">
-    /// `VersionChanged` 是否由**控制/约束**分量引起。仅在 <see cref="PlanRecheckReason.VersionChanged"/> 时有意义。
-    /// </param>
-    public static PlanDrillKind FromRecheck(in PlanRecheckResult recheck, bool versionChangeWasControl)
+    public static PlanDrillKind FromRecheckAssumingTheVersionChangeWasControl(in PlanRecheckResult recheck)
     {
         if (recheck.IsReusable)
             return PlanDrillKind.None;
 
         return recheck.Reason switch
         {
-            // 版本变了：若调用方确认是约束分量 ⇒ 控制变化；否则只能报"控制变化"的弱形式。
-            // 这里选择**报控制变化**并把前提写进参数名，而不是发明一个"未知版本变化"的新档——
-            // 那种档位没有人会处置。
-            PlanRecheckReason.VersionChanged => versionChangeWasControl
-                ? PlanDrillKind.ControlChanged
-                : PlanDrillKind.ControlChanged,
+            // 版本变了，且调用方已确认是约束/控制分量 ⇒ 控制变化。
+            PlanRecheckReason.VersionChanged => PlanDrillKind.ControlChanged,
 
             // 步骤不合法 / 不能应用 ⇒ 动作层面要重选。
             PlanRecheckReason.StepNoLongerLegal or PlanRecheckReason.StepNoLongerApplies =>

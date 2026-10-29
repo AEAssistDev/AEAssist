@@ -246,6 +246,14 @@ public sealed class PlanSealedGateTests
         Assert.True(hollow.IsComplete);
         Assert.False(hollow.IsSelfConsistent);
         Assert.True(hollow.IsDeliberateRerun);
+
+        // 属性本身为假还不够——门必须**据此拒绝**。若 `Evaluate` 只查 `IsComplete`，
+        // 这条记录会被判成 `AlreadyRun`（"去引用那一次"），而它恰恰是引用不了的
+        // （它自称是重跑，却没说取代了什么）。所以它必须落到"先查清"这一档。
+        // 注意这里给的哈希是**对的**：拒绝的理由必须是记录自身自相矛盾，而不是哈希填错。
+        var requestNamingIt = new PlanSealedGate.RerunRequest("corrected facts", hollow.ArtifactHash);
+        Assert.Equal(Decision.PriorRecordIncomplete, PlanSealedGate.Evaluate(hollow));
+        Assert.Equal(Decision.PriorRecordIncomplete, PlanSealedGate.Evaluate(hollow, requestNamingIt));
     }
 
     /// <summary>

@@ -187,7 +187,7 @@ public sealed class PlanDrillExecutionTests
     /// <para>
     /// 评审指出 `efede58` 的根本问题：测试驱动了 `PlanRecheck`，然后**在同一个测试体里**
     /// 单独断言枚举值——那是"两个断言用 and 连起来"，不是一条路径。
-    /// `PlanDrill.FromRecheck` 补上了那条缺失的生产代码线。
+    /// `PlanDrill.FromRecheckAssumingTheVersionChangeWasControl` 补上了那条缺失的生产代码线。
     /// </para>
     /// <para>
     /// 判据：把**真实**的 `PlanRecheckResult` 交给桥接，断言它推出来的类别，
@@ -221,7 +221,7 @@ public sealed class PlanDrillExecutionTests
 
         // **一段链**：真实裁决 → 桥接 → 类别 → 处置。
         Assert.Equal(PlanRecheckReason.VersionChanged, recheck.Reason);
-        var kind = PlanDrill.FromRecheck(recheck, versionChangeWasControl: true);
+        var kind = PlanDrill.FromRecheckAssumingTheVersionChangeWasControl(recheck);
         Assert.Equal(PlanDrillKind.ControlChanged, kind);
         Assert.Equal(PlanDrillResponse.DiscardPlanAndReplan, PlanDrill.ResponseOf(kind));
 
@@ -235,6 +235,6 @@ public sealed class PlanDrillExecutionTests
             start: start,
             horizonMs: start.NowMs + 1_800);
         Assert.True(reusable.IsReusable);
-        Assert.Equal(PlanDrillKind.None, PlanDrill.FromRecheck(reusable, versionChangeWasControl: false));
+        Assert.Equal(PlanDrillKind.None, PlanDrill.FromRecheckAssumingTheVersionChangeWasControl(reusable));
     }
 }

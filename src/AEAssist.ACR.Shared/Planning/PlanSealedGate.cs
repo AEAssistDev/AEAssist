@@ -184,7 +184,7 @@ public static class PlanSealedGate
     /// <para>
     /// <paramref name="request"/> 为 <c>null</c> ⇒ 与"不申请重跑"同义。给了请求时按顺序判：
     /// 没有旧记录 ⇒ <see cref="Decision.RerunRequestWithoutPrior"/>（申请重跑却不承认有前一次）；
-    /// 旧记录残缺 ⇒ <see cref="Decision.PriorRecordIncomplete"/>（先查清它）；
+    /// 旧记录残缺（或自称重跑却没指名取代对象）⇒ <see cref="Decision.PriorRecordIncomplete"/>（先查清它）；
     /// 理由为空 ⇒ <see cref="Decision.RerunReasonMissing"/>；
     /// 哈希对不上 ⇒ <see cref="Decision.RerunSupersedesMismatch"/>；
     /// 全过 ⇒ <see cref="Decision.DeliberateRerunAllowed"/>。
@@ -192,6 +192,8 @@ public static class PlanSealedGate
     /// <para>
     /// 顺序不是随便排的：**"旧记录残缺"必须排在任何放行之前**。不然一条残缺记录
     /// 只要配上一个重跑请求就能被绕过——而残缺记录的整个问题是"没人知道那次跑的到底是什么"。
+    /// 同样地，**重跑方自己给的哈希必须是被核对的**：若由程序从磁盘自动填，
+    /// "必须先读过旧记录"这条就退化成空话（`RerunSupersedesMismatch` 永远命中不了）。
     /// </para>
     /// </summary>
     public static Decision Evaluate(PlanSealedRunRecord? prior, RerunRequest? request)
@@ -199,7 +201,11 @@ public static class PlanSealedGate
         if (prior is not { } record)
             return request is null ? Decision.Allowed : Decision.RerunRequestWithoutPrior;
 
-        if (!record.IsComplete)
+        // 用 `IsSelfConsistent` 而不是 `IsComplete`：字段齐全但**自称是重跑却没指名被取代的那一条**
+        // 的记录，和缺字段的记录是同一个问题——没人能回答"那次跑的到底是什么"。
+        // 若这里只查 `IsComplete`，这种记录会被判成 `AlreadyRun`（"去引用那一次"），
+        // 而它恰恰是引用不了的。两者都必须先查清。
+        if (!record.IsSelfConsistent)
             return Decision.PriorRecordIncomplete;
 
         if (request is not { } asked)

@@ -429,8 +429,24 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       **如实修正：隔离的**机制**齐了，但"全流程"没有跑通过。**
       已实现：`PlanDatasetSplit` 按组键（FNV-1a）拆分、组不跨集合（变异"按行号分"杀 3 条）；
       `PlanSealedGate` 使 sealed 只能跑一次（三档；变异"残缺当可跑"杀 6 条、"失败允许重跑"杀 3 条）。
+      **重跑通道曾经有两处空话，已修**（commit `6af21cc`）：`--rerun` 原先由程序自动填
+      `Supersedes`，于是 `RerunSupersedesMismatch` 永远命中不了；`IsSelfConsistent`
+      定义了却没有任何代码检查它，于是"声称重跑却没指名取代对象"的记录被误判成
+      `AlreadyRun`（"去引用那一次"）而它恰恰引用不了。现在哈希必须人抄、
+      `Evaluate` 查 `IsSelfConsistent` 并落到 `PriorRecordIncomplete`，各有变异守护。
       未发生：**validation 桶被分出来了但从未被任何选择消费**
       （`grep Bucket.Validation` 只命中"分桶"与"空桶检查"，零消费者）。
+      **比这更深一层（本轮实测确认）**：`explore` 里是**两段互不相连的管线**——
+      `buckets`（`:1559-1570`）只被拿来数条数就再无引用；而真正驱动 P4 头号读数
+      （h=1800 达已证最优 1040.0）的那个 `linearValue`（`:1655` 拟合、`:1657` 喂给
+      `PlanValueInducedSearch.Run`）是在 `reachBuffer[0..reachCount)` 上拟合的，
+      那批样本来自 `PlanCoverage.EnumerateReachable(kernel, [seed], depth: 3, ...)`，
+      **起点 `seed` 本身就在里面**（`reach[0]` 就是 seed，已实测确认），
+      且它与 `buckets` 之间**零数据流**。所以"validation 零消费者"不只是少了一步，
+      而是**分桶的那条线根本没接到选模型的那条线上**。三个探针分别否证了
+      "V 见过起点"（剔除起点行后读数逐位不变：`1040.0/60 节点/gap 0.0`）与
+      "只在自己邻域够用"（四个起点含两个不在训练邻域，gap 全 0.0），
+      所以泄漏**不成立**；真实缺陷是训练视域构造（见下条 P5 第 2 项）。
       **sealed 已跑过两次**（首次 + 一次刻意重跑），凭据在 `artifacts/planner/sealed-run.json`，
       逐栏记录见 `docs/contracts/planner-acceptance-v1.md` §3.5。首次运行的 `ArtifactHash`
       只哈希了阶段名（常量），因此**它什么也没钉住、已作废**；重跑用真实
@@ -531,6 +547,33 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
           本命令的边界：`world=open-loop`——世界就是内核自身，这是开环推演，
           证明"回路能在时间上连续跑通并持续推进"，**不**证明方案在真实战斗里仍最优。
           后者的门是 §3.1 的 sealed 测试。
+          **独立评审（4/6）指出三处，均已实测确认并修掉**（commit `6af21cc`）：
+          - 读数里 4 个**结构性为零**：`waitingFrames=0` 是因为 ctor 没传 ledger（在途判定走不到）；
+            `skippedAdvances=0` 是因为每次重算都以当前 `now` 建方案、新方案首步必在未来；
+            `reobserves`/`controlDiscards` 各 1 是注入式自证——它们证明 switch 还在，
+            但不证明判定层有据（后者由 `PlanDrillTests` 单独覆盖）。这四条不再当作"测量"，
+            只当作"分发路径存在"的证据。
+          - `PlanLoopReport.SkippedSteps` 在所有返回路径上写死 0，而 `SkippedAdvances` 在累加；
+            同一帧既跳过了过去推进步又落到 `Waiting` 时，报告与累计读数自相矛盾。
+            已把 `skipped` 贯穿 `StepAdvance`/`StepAction`（含 `Waiting`），并加
+            `TheReportedSkipCountMatchesTheRunningTotal` 守护；变异"改回 0" ⇒ 1 条红。
+          - `versions` 从头到尾没重新赋值 ⇒ `PlanReplanTrigger` 的逐分量比对只有 stale 计时与
+            方案可用性两个分量被走过。现在**刻意注入一次约束版本变化**并断言它产生
+            `versionReplans > 0`（实测 3 次）。注意不能改成 `versions = state.Versions`：
+            那正是"缓存永不命中"那个缺陷，世界声明的版本必须由世界给出。
+          门的退出码也一并分开：`replan --frames 5` 这类**门失败**原先报 2（用法错），
+          现在报 1，与工具 `AGENTS.md` 的"0 过、1 门失败、2 用法或数据文件错"对齐。
+          **同一次评审的 nit 也已清掉**（同一 commit）：`TheAdvanceInstantMovingInvalidatesThePlan`
+          这个 `<see cref>` 指向不存在的成员（实际叫 `AnAdvanceWhoseInstantMovedAsksForANewPlan`）；
+          `-1` 语义改成具名常量 `PlanLoopReport.NoStep`，并说明它**不是**"第 0 步之前"那个可加一的游标；
+          类文档原写"返回 `NeedsPlan` 时没有副作用"，但控制变化那一路会 `Clear()` 缓存，
+          已改为"规划状态没有前进，不等于没有任何副作用"；
+          `PlanDrill.FromRecheck(recheck, bool versionChangeWasControl)` 的两个分支都返回
+          `ControlChanged`——形参对结果毫无影响，看着像"可以声明自己不确定"，
+          实际"不确定"给出的结论与"确定"一模一样。已改名为
+          `FromRecheckAssumingTheVersionChangeWasControl`，把前提写进名字而不是留一个假的自由度。
+          另：`sealed` 落盘 JSON 曾把 `IsComplete`/`IsDeliberateRerun`/`IsSelfConsistent`
+          三个**派生**值一起写进去，现已改为逐个列出字段；磁盘上那份历史凭据仍带旧键，不改写。
       ⑥ ~~变异盲区~~ **已部分填补**：删除播种原先让 9 条 deadline 测试**全部存活**
          （循环在 h=1800 上自己也能找到方案）。新增测试用"步数 > 展开数"
          （实测 h=12000/20µs ⇒ `steps=22` 而 `expanded=5`）钉住"方案只能来自播种"，
@@ -566,6 +609,24 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       所以记 `[~]` 而不是 `[x]`。计划 §9.1 还要求"保留非 proposal 候选配额"与
       "统计剪枝导致的 gap"——那两条**只有在真的有 proposal 层时才谈得上**，
       当前没有任何剪枝，所以它们不是"未实现"而是"暂无对象"。
+      **训练视域的构造缺陷（本轮查出的，commit `6af21cc`）**：
+      `explore` 原先用 `sampleHorizon = sample.NowMs + 1_800` 拟合 V，于是
+      `PlanLinearValue.FeaturesOf` 的第一维 `remaining = horizonMs - state.NowMs`
+      在**全部 65 个训练行上恒等于 1800**（实测 `distinct=1`）。同一写法也在
+      `src/AEAssist.ACR.Shared/Planning/PlanCurriculumInduction.cs:277`，
+      即 **sealed 那份凭据里"每格重新拟合的估值器"同样如此**。
+      我最初据此写"矩阵奇异、`w0` 不可辨识"，**那个说法是错的**：常量列在带截距的回归里合法，
+      实测 `det(ata)=2.15e10`、归一化后 0.71、`w0*1800 = 843.951809` 与独立按 `[1,self,enemy]`
+      拟合的截距 `843.951807` 在 6 位小数上一致 ⇒ `w0` 可辨识，`Solve3` 的奇异性判据没被触发。
+      **真问题是外推**：训练集里 `remaining` 没变过，而查询时它**会变**
+      （`PlanValueInducedSearch` 把同一个固定 `horizonMs` 传给 `NowMs` 各异的节点），
+      所以跨时刻比较节点时用的那个每毫秒衰减率没有数据支撑。
+      实测后果：换一个同样合法的 `w0`（0.404360 vs 0.468862，差别只在截距怎么分解）
+      会在深度 4 可达集的 **105 756 / 363 519（29.1%）个可比状态对上翻转排序**；
+      但**当前这个实例的结论不变**（两种拟合都给 `1040.0`、60 节点、逐字相同的方案，盲搜仍 880.0）。
+      已改为全程用同一个绝对视界，丢弃的样本（65 → 54）如实计数并印出；
+      并加 `fit: rows=... droppedPastHorizon=... distinctRemainingSelfEnemy=...` 诊断行，
+      下次某维不变差会在读数里直接显形，不必再靠三个手写探针才发现。
 - [~] 真实单帧与端到端性能基准，覆盖多目标和机制密集场景。
       **单帧基准已可复现**：`bench` 报 p50/p95/p99/最大值 + 每决策分配，三场景各 100 轮，
       起点取自 `PlanEnvironmentStarts`。**实测用拟合的线性 V**（node budget 60）：

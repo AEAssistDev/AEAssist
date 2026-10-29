@@ -1044,14 +1044,34 @@ internal static class Program
     // 否则两个并发的首次运行会互相覆盖，而"只跑一次"就不成立了。
     // 重跑时旧记录本来就在，`overwrite: false` 会在跑完、读数已经打印之后
     // 抛 IOException——那是"看见了结果却没留下凭据"的最坏形状。
+    //
+    // **落盘字段逐个列出，不用 `Serialize(record)`**：`System.Text.Json` 会序列化
+    // get-only 属性，于是一份凭据里会混进 `IsComplete` / `IsDeliberateRerun` /
+    // `IsSelfConsistent` 三个**派生**值。它们是读的时候现算的，不是被记录下来的事实，
+    // 却和真正的字段长得一样——审计时无法分辨"这条记录声明自己完整"与"这条记录确实完整"。
+    // 凭据文件里只该有人填过或程序测定过的字段。
     private static void WriteSealedRecord(string path, PlanSealedRunRecord record, bool overwrite)
     {
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
+        var persisted = new
+        {
+            record.RanAtUtc,
+            record.FrozenOn,
+            record.ArtifactHash,
+            record.Stages,
+            record.StartsPerStage,
+            record.MeanGap,
+            record.WorstGap,
+            record.Verdict,
+            record.Reason,
+            record.Supersedes
+        };
+
         var temp = path + ".tmp";
-        File.WriteAllText(temp, System.Text.Json.JsonSerializer.Serialize(record));
+        File.WriteAllText(temp, System.Text.Json.JsonSerializer.Serialize(persisted));
         File.Move(temp, path, overwrite);
     }
 

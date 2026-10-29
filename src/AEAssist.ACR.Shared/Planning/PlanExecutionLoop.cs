@@ -66,11 +66,22 @@ public readonly record struct PlanLoopReport(
     PlanReplanReason ReplanReason,
     // 这一帧因为落在过去而跳过的推进步数。
     int SkippedSteps,
-    // 执行完之后游标的位置；没执行时为 -1。
+    // 游标的新位置；`NoStep` 表示这一帧没有指向任何具体步骤。
     int StepIndex,
     // 这一帧执行的步；没执行时为 `default`。
     PlanStep Step)
 {
+    /// <summary>
+    /// <see cref="StepIndex"/> 的"没有指向任何步骤"值。
+    ///
+    /// <para>
+    /// 用一个具名常量而不是到处写 <c>-1</c>：`-1` 在两种情形下出现——
+    /// "重算请求发生在对齐之前"（此时旧游标与结论无关）与"观测过期"（根本没读方案），
+    /// 而**不是** "第 0 步之前"那个会被下一帧当成有效游标的位置。
+    /// 直接写 `-1` 会让调用方以为它是个可以加一的游标。
+    /// </para>
+    /// </summary>
+    public const int NoStep = -1;
     /// <summary>这一帧是否真的推进了什么东西。</summary>
     public readonly bool Executed =>
         Outcome is PlanLoopOutcome.ExecutedAction or PlanLoopOutcome.ExecutedAdvance;
@@ -183,7 +194,13 @@ public sealed class PlanExecutionLoop
     ///
     /// <para>
     /// 返回 <see cref="PlanLoopOutcome.NeedsPlan"/> 时 <paramref name="next"/> 等于 <paramref name="live"/>
-    /// ——**没有副作用**。调用方据此产出新方案并 <see cref="Adopt"/>，下一帧再进来。
+    /// ——**规划状态没有前进**。调用方据此产出新方案并 <see cref="Adopt"/>，下一帧再进来。
+    /// </para>
+    /// <para>
+    /// <b>"状态没前进"不等于"没有任何副作用"</b>：控制变化那一路会
+    /// <see cref="PlanReplanCache.Clear"/> 掉缓存（这正是它的处置——旧方案据以成立的
+    /// 前提已经变了，留着它只会让下一帧再判一次）。所以调用方不能把
+    /// "这一帧什么都没发生"当成缓存仍然可用的证据。
     /// </para>
     /// <para>
     /// 返回执行档时 <paramref name="next"/> 是推演出的下一状态，游标已前进一格。
@@ -230,7 +247,7 @@ public sealed class PlanExecutionLoop
                 LastDrill = drill;
                 return new PlanLoopReport(
                     PlanLoopOutcome.ObservationStale, drill, PlanReplanReason.VersionsUnchanged,
-                    SkippedSteps: 0, StepIndex: -1, Step: default);
+                    SkippedSteps: 0, StepIndex: PlanLoopReport.NoStep, Step: default);
 
             case PlanDrillResponse.DiscardPlanAndReplan:
                 // 控制面变了 ⇒ 整份方案作废。**必须 Clear 而不是只报 NeedsPlan**：
@@ -238,11 +255,11 @@ public sealed class PlanExecutionLoop
                 // 只要调用方漏传一次就会把它放回来。
                 _cache.Clear();
                 LastDrill = drill;
-                return Needs(drill, PlanReplanReason.ConstraintsChanged, stepIndex: -1, skipped: 0);
+                return Needs(drill, PlanReplanReason.ConstraintsChanged, stepIndex: PlanLoopReport.NoStep, skipped: 0);
         }
 
         if (_cache.Entry is not { } stored)
-            return Needs(PlanDrillKind.None, PlanReplanReason.ColdStart, stepIndex: -1, skipped: 0);
+            return Needs(PlanDrillKind.None, PlanReplanReason.ColdStart, stepIndex: PlanLoopReport.NoStep, skipped: 0);
 
         // ① **先把时间锚对齐，并如实记下跳过了几步。**
         //
@@ -270,16 +287,16 @@ public sealed class PlanExecutionLoop
         //    游标停在过去的推进步上而误判整条方案作废。
         var decision = _cache.ShouldReplan(_kernel, declared, live, _staleAfterMs);
         if (decision.ShouldReplan)
-            return Needs(PlanDrillKind.None, decision.Reason, stepIndex: -1, skipped);
+            return Needs(PlanDrillKind.None, decision.Reason, stepIndex: PlanLoopReport.NoStep, skipped);
 
         // ③ 越过视界 ⇒ 这条方案覆盖的时间已经用完了。这不是异常，是正常到期。
         if (live.NowMs >= stored.HorizonMs)
-            return Needs(PlanDrillKind.None, PlanReplanReason.StalePlan, stepIndex: -1, skipped);
+            return Needs(PlanDrillKind.None, PlanReplanReason.StalePlan, stepIndex: PlanLoopReport.NoStep, skipped);
 
         if (aligned is not { } entry)
         {
             // 剩下的全是过去的推进步 ⇒ 没有可执行的步了。
-            return Needs(PlanDrillKind.None, PlanReplanReason.StalePlan, stepIndex: -1, skipped);
+            return Needs(PlanDrillKind.None, PlanReplanReason.StalePlan, stepIndex: PlanLoopReport.NoStep, skipped);
         }
 
         var pending = entry.Steps[entry.StepIndex];

@@ -219,7 +219,7 @@ public sealed class PlanExecutionLoopTests
     /// 评审指出两处同形状的问题：`SkippedSteps` 在 `StepAdvance`/`StepAction` 的所有
     /// 返回路径上都写死 0（于是"为什么需要这一格"那段文档描述的是一个不存在的行为），
     /// 且当同一帧既跳过了过去的推进步、又落到 `Waiting` 时，报告写 0 而
-    /// `SkippedAdvances` 已经累加——同一帧的事件账本自相矛盾。
+    /// `SkippedAdvances` 已经累加——同一帧的两个读数自相矛盾。
     /// </para>
     /// <para>
     /// 这条测试同时钉两件事：跳过计数**会**出现在报告里，且**与累计读数一致**。
@@ -425,7 +425,7 @@ public sealed class PlanExecutionLoopTests
     /// 而内核现在报的机制边界不是 600，所以它会正常地落到 `NeedsPlan`（`LateArrival`）。
     /// 把 `Executed` 写进断言就变成了在测另一件事——那条路径由
     /// <see cref="AdvancesThatHaveAlreadyPassedAreSkippedAndCounted"/> 与
-    /// <see cref="TheAdvanceInstantMovingInvalidatesThePlan"/> 分别覆盖。
+    /// <see cref="AnAdvanceWhoseInstantMovedAsksForANewPlan"/> 分别覆盖。
     /// </para>
     /// </summary>
     [Fact]

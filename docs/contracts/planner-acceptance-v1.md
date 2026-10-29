@@ -409,9 +409,18 @@ WithObligation            是         33    1040.0  [107, 36976, 3562]
 - 有重跑请求但**没有**旧记录 ⇒ `RerunRequestWithoutPrior`（申请取代一个不存在的东西，说明调用方对状态的认知与事实不符）；
 - 旧记录残缺 ⇒ 仍先按 `PriorRecordIncomplete` 挡下，**重跑请求不能绕过它**——这条顺序是钉子，因为残缺记录的整个问题是"没人知道那次跑的是什么"。
 
-**为什么这比"删文件重跑"好。** 删文件仍然做得到，但删掉之后就没有哈希可填，于是重跑必然失败一条机械条件。要继续走就得伪造一个 `Supersedes` 值——那从"流程缺陷"变成了"伪造凭据"，性质不同，而 `PlanSealedGate` 的类注释早已写明这个区分。`IsSelfConsistent` 再补一层：`Reason` 有值而 `Supersedes` 为空的记录能被单独识别出来，那正是"脱掉历史重跑"最容易写出的形状。
+**为什么这比"删文件重跑"好。** 删文件仍然做得到，但删掉之后就没有哈希可填，于是重跑必然失败一条机械条件。要继续走就得伪造一个 `Supersedes` 值——那从"流程缺陷"变成了"伪造凭据"，性质不同，而 `PlanSealedGate` 的类注释早已写明这个区分。
 
-**当前状态**：门已闭合。`sealed` 再跑 ⇒ exit 2，理由里同时给出本次运行的产物哈希与它取代的那一份。
+**这三条曾经有两条是空话，评审指出后已修（commit `6af21cc`）。** 记录下来，因为"门写着拒绝"和"门真的拒绝"是两件事：
+
+- `sealed --rerun <reason>` 原先由**程序**从磁盘把 `Supersedes` 填进去（`prior?.ArtifactHash ?? string.Empty`），操作者只需敲一个理由。于是 `RerunSupersedesMismatch` 这一档**永远命中不了**，"必须先读过旧记录"退化成空话。现在 `--supersedes <artifactHash>` 必须由人抄写；填错 ⇒ exit 1 且报文写出两个哈希。
+- `IsSelfConsistent` 原先**定义了但没有任何代码检查它**（`Evaluate` 只查 `IsComplete`）。于是一条"声称是重跑、却没指名被取代对象"的记录会被判成 `AlreadyRun`——即"去引用那一次"，而它恰恰是引用不了的。现在 `Evaluate` 查 `IsSelfConsistent` 并落到 `PriorRecordIncomplete`（与残缺记录同一档，因为问题是同一个：没人知道那次跑的到底是什么）。变异"改回只查 `IsComplete`" ⇒ 1 条红。
+
+**退出码**：门失败报 1，用法/数据文件错报 2（`sealed --rerun "理由"` 缺 `--supersedes` ⇒ 2）。改之前两者共用 `Fail()`，都报 2。
+
+**落盘字段**：凭据 JSON 现由 CLI 逐个列出字段写出，不再 `Serialize(record)`——后者会把 `IsComplete`/`IsDeliberateRerun`/`IsSelfConsistent` 三个**派生**值一起写进去，让审计无法分辨"记录声明自己完整"与"记录确实完整"。**磁盘上现有的那份凭据（§3.5.2）是旧写入器写的，因而仍带这三个派生键**；它是历史凭据，不改写。
+
+**当前状态**：门已闭合。`sealed` 再跑 ⇒ exit 1，理由里同时给出本次运行的产物哈希与它取代的那一份。
 
 ### 3.5.4 这次运行**没有**改变的事
 
