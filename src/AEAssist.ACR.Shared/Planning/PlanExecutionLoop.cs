@@ -284,8 +284,8 @@ public sealed class PlanExecutionLoop
 
         var pending = entry.Steps[entry.StepIndex];
         return pending.IsAdvance
-            ? StepAdvance(entry, pending, live, out next)
-            : StepAction(entry, pending, live, out next);
+            ? StepAdvance(entry, pending, live, skipped, out next)
+            : StepAction(entry, pending, live, skipped, out next);
     }
 
     // 推进步：用内核**重新导出**那一刻，而不是信方案里记的时刻。
@@ -293,6 +293,7 @@ public sealed class PlanExecutionLoop
         in PlanCacheEntry entry,
         in PlanStep pending,
         in PlannerState live,
+        int skipped,
         out PlannerState next)
     {
         next = live;
@@ -301,20 +302,20 @@ public sealed class PlanExecutionLoop
         if (!_kernel.AdvanceToNextEvent(live, entry.HorizonMs, out var advanced, out var atMs))
         {
             // 方案说这里有个机制边界，而内核现在看不到它了。世界变了。
-            return Needs(PlanDrillKind.LateArrival, PlanReplanReason.StalePlan, entry.StepIndex, 0);
+            return Needs(PlanDrillKind.LateArrival, PlanReplanReason.StalePlan, entry.StepIndex, skipped);
         }
 
         // **`!=` 而不是 `>`。** 世界前进之后重新导出的事件时刻会**早于**方案记的那个，
         // 而那是唯一要紧的方向：放过的后果不是少一次检查，而是后续每一步都在错误的时刻上被验证。
         if (atMs.DueAtMs != wantedAtMs)
-            return Needs(PlanDrillKind.LateArrival, PlanReplanReason.StalePlan, entry.StepIndex, 0);
+            return Needs(PlanDrillKind.LateArrival, PlanReplanReason.StalePlan, entry.StepIndex, skipped);
 
         next = advanced;
         StepsExecuted++;
         _cache.Store(entry.AdvanceCursor());
         return new PlanLoopReport(
             PlanLoopOutcome.ExecutedAdvance, PlanDrillKind.None, PlanReplanReason.VersionsUnchanged,
-            SkippedSteps: 0, StepIndex: entry.StepIndex + 1, Step: pending);
+            SkippedSteps: skipped, StepIndex: entry.StepIndex + 1, Step: pending);
     }
 
     // 动作步：**对着活状态**问合法性与应用，生效时刻由此刻的 `NowMs` 现算。
@@ -322,6 +323,7 @@ public sealed class PlanExecutionLoop
         in PlanCacheEntry entry,
         in PlanStep pending,
         in PlannerState live,
+        int skipped,
         out PlannerState next)
     {
         next = live;
@@ -340,27 +342,30 @@ public sealed class PlanExecutionLoop
             {
                 // **什么都不做，也不推进游标。** 宿主回填 ledger 之后，"已经确认"的那一步
                 // 由下一次 `Check`/游标自然绕过；替它前移游标等于假装知道了确认结果。
+                //
+                // `SkippedSteps` 必须把本帧已经跳过的推进步带上：这一帧确实既跳过了过去的
+                // 推进步、又在等在途，报告若写 0 就与 `SkippedAdvances` 这个累计读数自相矛盾。
                 return new PlanLoopReport(
                     PlanLoopOutcome.Waiting,
                     PlanDrillKind.None,
                     PlanReplanReason.VersionsUnchanged,
-                    SkippedSteps: 0,
+                    SkippedSteps: skipped,
                     StepIndex: entry.StepIndex,
                     Step: pending);
             }
         }
 
         if (!_kernel.IsLegal(live, action, out _))
-            return Needs(PlanDrillKind.SubmissionFailed, PlanReplanReason.StalePlan, entry.StepIndex, 0);
+            return Needs(PlanDrillKind.SubmissionFailed, PlanReplanReason.StalePlan, entry.StepIndex, skipped);
 
         if (!_kernel.Apply(live, action, out next, out _))
-            return Needs(PlanDrillKind.SubmissionFailed, PlanReplanReason.StalePlan, entry.StepIndex, 0);
+            return Needs(PlanDrillKind.SubmissionFailed, PlanReplanReason.StalePlan, entry.StepIndex, skipped);
 
         StepsExecuted++;
         _cache.Store(entry.AdvanceCursor());
         return new PlanLoopReport(
             PlanLoopOutcome.ExecutedAction, PlanDrillKind.None, PlanReplanReason.VersionsUnchanged,
-            SkippedSteps: 0, StepIndex: entry.StepIndex + 1, Step: pending);
+            SkippedSteps: skipped, StepIndex: entry.StepIndex + 1, Step: pending);
     }
 
     private PlanLoopReport Needs(PlanDrillKind drill, PlanReplanReason reason, int stepIndex, int skipped)

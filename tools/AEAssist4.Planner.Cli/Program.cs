@@ -174,7 +174,7 @@ internal static class Program
 
             var sampleCount = new PlanStateSampler(kernel, seed: 7).Sample(stagedSeed, 60_000, 8, 6, samples);
             if (sampleCount <= 0)
-                return Fail($"stage {step.Stage}: the sampler produced no states");
+                return FailGate($"stage {step.Stage}: the sampler produced no states");
 
             var labels = new PlanTeacherLabel[sampleCount];
             var produced = PlanTeacher.LabelAll(
@@ -304,10 +304,10 @@ internal static class Program
             $"verified-stages={verifiedStages} unverified-claims={unverifiedClaims}"));
 
         if (unverifiedClaims > 0)
-            return Fail("a curriculum stage claims verifiability that the oracle could not deliver");
+            return FailGate("a curriculum stage claims verifiability that the oracle could not deliver");
 
         if (report.ReferenceBeatsOracle > 0)
-            return Fail("the reference solver beat a proven optimum, which means the two sides disagree on reward");
+            return FailGate("the reference solver beat a proven optimum, which means the two sides disagree on reward");
 
         Console.WriteLine("teacher-labels: pass");
         return ExitOk;
@@ -644,7 +644,7 @@ internal static class Program
                 allocatedTotal += GC.GetAllocatedBytesForCurrentThread() - before;
 
                 if (result.StepCount <= 0)
-                    return Fail($"bench: {family} produced no plan at node budget 60");
+                    return FailGate($"bench: {family} produced no plan at node budget 60");
 
                 samples[round] = watch.Elapsed.TotalMicroseconds;
             }
@@ -716,8 +716,29 @@ internal static class Program
         var reobserves = 0;
         var controlDiscards = 0;
 
+        // **第三处注入：一次真实的版本变化。**
+        //
+        // 评审指出（M4）：`versions` 从头到尾没有重新赋值，于是 `PlanReplanTrigger` 里
+        // 逐分量比对的 Model/Constraint/Environment/State 四维在这个命令里**永远不变**，
+        // "触发器在连续帧之间省下搜索"只验证了 stale 计时与方案可用性两个分量。
+        //
+        // 修法**不能**写成 `versions = state.Versions`：`PlannerState.AdvanceTo` 每次都
+        // 递增 `StateVersion`，而这个世界每帧都在推进时间，于是缓存键每帧都变、
+        // 缓存永不命中——那正是当初实测到并修掉的那个缺陷（读数会显示"触发器工作正常"）。
+        // 世界声明的版本必须由**世界**给出，不能从活状态里读。
+        //
+        // 所以这里刻意在某一帧声明一次约束变化。它是注入的（这个开环世界没有约束来源），
+        // 但它走的是**真实**的判定路径：`PlanReplanTrigger.Evaluate` 逐分量比对后
+        // 判 `ConstraintsChanged`，观测名为 `VersionDriven` 的重算次数。
+        var versionFrame = frames / 6;
+        var versionReplans = 0;
+
         for (var frame = 0; frame < frames; frame++)
         {
+            // 世界在这一帧声明了一次新的约束版本。（只发生一次，且不可回退。）
+            if (frame == versionFrame)
+                versions = versions.WithNextConstraints();
+
             var observation = default(PlanDrillObservation);
             if (frame == staleFrame)
             {
@@ -750,6 +771,8 @@ internal static class Program
             {
                 replans++;
                 lastReason = report.ReplanReason;
+                if (report.ReplanReason.IsVersionDriven())
+                    versionReplans++;
                 if (report.Drill != PlanDrillKind.None)
                     drillFrames++;
                 if (report.Drill == PlanDrillKind.ControlChanged)
@@ -792,11 +815,12 @@ internal static class Program
         var nowText = state.NowMs.ToString(CultureInfo.InvariantCulture);
         var reobserveText = reobserves.ToString(CultureInfo.InvariantCulture);
         var discardText = controlDiscards.ToString(CultureInfo.InvariantCulture);
+        var versionText = versionReplans.ToString(CultureInfo.InvariantCulture);
         Console.WriteLine(
             $"replan: frames={framesText} replans={replansText} keeps={keepsText} "
             + $"executedActions={actionsText} executedAdvances={advancesText} "
             + $"waitingFrames={waitingText} skippedAdvances={skippedText} drills={drillText} "
-            + $"reobserves={reobserveText} controlDiscards={discardText} "
+            + $"reobserves={reobserveText} controlDiscards={discardText} versionReplans={versionText} "
             + $"endNowMs={nowText} lastReason={lastReason.Describe()} staleAfterMs={staleText} "
             + "scope=execution-loop world=open-loop drills=driven");
 
@@ -805,32 +829,40 @@ internal static class Program
         // ② 执行过推进步 与 时间真的前进 —— 机制边界真的被走过去了；
         // ③ 保留帧多于重算帧 —— 触发器在连续帧之间确实省下了搜索；
         // ④ 两处注入的演练观测各走了一遍自己的处置 —— 判定层不再只是查表。
+        // ⑤ 版本变化这一维真的进过判定 —— 否则"逐分量比对"只有一半被走过。
+        if (versionReplans == 0)
+        {
+            return FailGate(
+                "replan: the injected constraint-version change produced no version-driven replan, "
+                + "so the per-component comparison is unexercised");
+        }
+
         if (executedActions == 0)
-            return Fail("replan: the loop never executed an action step, so the execution path is unproven");
+            return FailGate("replan: the loop never executed an action step, so the execution path is unproven");
 
         if (executedAdvances == 0)
-            return Fail("replan: the loop never executed an advance step, so event alignment is unproven");
+            return FailGate("replan: the loop never executed an advance step, so event alignment is unproven");
 
         if (state.NowMs <= start.NowMs)
-            return Fail("replan: the loop never advanced time, so advances are not reaching the state");
+            return FailGate("replan: the loop never advanced time, so advances are not reaching the state");
 
         if (reobserves == 0)
         {
-            return Fail(
+            return FailGate(
                 "replan: the injected stale observation was not answered with a reobserve, "
                 + "so the state-lag response never ran on the loop");
         }
 
         if (controlDiscards == 0)
         {
-            return Fail(
+            return FailGate(
                 "replan: the injected control change did not discard and replan, "
                 + "so the control-change response never ran on the loop");
         }
 
         if (keeps <= replans)
         {
-            return Fail($"replan: {replansText} replans vs {keepsText} keeps over {framesText} frames, "
+            return FailGate($"replan: {replansText} replans vs {keepsText} keeps over {framesText} frames, "
                 + "so the trigger is not saving work");
         }
 
@@ -839,17 +871,35 @@ internal static class Program
 
     private static int RunSealed(string[] args)
     {
-        // `sealed [--rerun <reason>]`。没有参数 = 首次运行口径。
+        // `sealed [--rerun <reason> --supersedes <artifactHash>]`。没有参数 = 首次运行口径。
         //
         // **重跑必须指名它取代的是哪一份产物**，而且那个哈希要与磁盘上那条记录逐字相等。
         // 这道机械条件的意义在于：它让"删掉记录重跑"做不到——删掉之后就没有哈希可填了。
         // 于是唯一的重跑方式留下了一条可审计的链：旧哈希 → 新记录。
+        //
+        // **哈希必须由人从旧记录里抄过来，不能由本程序从磁盘读出来填。**
+        // 旧写法是 `prior?.ArtifactHash ?? string.Empty`——操作者只要敲
+        // `sealed --rerun "任意理由"`，哈希就由程序自动补齐，于是
+        // `PlanSealedGate.Decision.RerunSupersedesMismatch` 那一档**永远命中不了**。
+        // 而 `PlanSealedGate` 类注释把"必须先读过旧记录"立成了机械可查的条件
+        // （`src/AEAssist.ACR.Shared/Planning/PlanSealedGate.cs:138-148`），
+        // 自动填充恰好把那句话变成空话：删文件仍做不到，但"不读旧记录"轻易就做到了。
+        // 现在要求操作者显式给 `--supersedes`，传错了走 mismatch 档。
         string? rerunReason = null;
+        string? supersedesHash = null;
         if (args.Length > 1)
         {
-            if (args.Length != 3 || args[1] != "--rerun")
-                return Fail($"sealed takes either no arguments or --rerun <reason> (got '{args[1]}')");
+            if (args.Length != 5 || args[1] != "--rerun" || args[3] != "--supersedes")
+            {
+                return Fail(
+                    "sealed takes either no arguments or " +
+                    "--rerun <reason> --supersedes <artifactHash> " +
+                    $"(got {args.Length - 1} argument(s)); the superseded hash must be copied " +
+                    "from the existing record, not derived by this tool");
+            }
+
             rerunReason = args[2];
+            supersedesHash = args[4];
         }
 
         var recordPath = Path.Combine("artifacts", "planner", "sealed-run.json");
@@ -857,7 +907,7 @@ internal static class Program
         var decision = PlanSealedGate.Evaluate(prior, null);
         var rerunRequest = rerunReason is null
             ? (PlanSealedGate.RerunRequest?)null
-            : new PlanSealedGate.RerunRequest(rerunReason, prior?.ArtifactHash ?? string.Empty);
+            : new PlanSealedGate.RerunRequest(rerunReason, supersedesHash ?? string.Empty);
         if (rerunRequest is not null)
             decision = PlanSealedGate.Evaluate(prior, rerunRequest);
 
@@ -865,7 +915,7 @@ internal static class Program
         if (!PlanSealedGate.IsAllowed(decision))
         {
             var refusal = PlanSealedGate.DescribeRefusal(prior, rerunRequest) ?? "sealed refused";
-            return Fail($"sealed: {refusal}");
+            return FailGate($"sealed: {refusal}");
         }
 
         if (decision == PlanSealedGate.Decision.DeliberateRerunAllowed)
@@ -1005,11 +1055,29 @@ internal static class Program
         File.Move(temp, path, overwrite);
     }
 
+    /// <summary>用法错误：参数不认、数据文件读不了。退出码 2。</summary>
     private static int Fail(string message)
     {
         Console.Error.WriteLine(message);
         Console.Error.WriteLine("try '--help'");
         return ExitUsage;
+    }
+
+    /// <summary>
+    /// **门失败**：命令照常跑完了，是被测的性质没达标。退出码 1。
+    ///
+    /// <para>
+    /// 与 <see cref="Fail"/> 分开是有理由的：工具自己的 <c>AGENTS.md</c> 写着
+    /// "0 过、1 门失败、2 用法或数据文件错"。以前两者共用一个 `Fail`，
+    /// 于是 `replan --frames 5` 打印的是"2 次重算对 2 次保留，触发器没省下工作"
+    /// 这种**门失败**，却报成退出码 2（用法错）。CI 与人都无法区分"这个性质没达到"
+    /// 与"我参数打错了"，而这两件事的处置完全相反。
+    /// </para>
+    /// </summary>
+    private static int FailGate(string message)
+    {
+        Console.Error.WriteLine(message);
+        return ExitGateFailed;
     }
 
     /// <summary>
@@ -1215,7 +1283,7 @@ internal static class Program
         var seeds = new PlannerState[4];
         var seedCount = new PlanStateSampler(kernel, seed: 11).Sample(explorationSeed, 60_000, 4, 4, seeds);
         if (seedCount <= 0)
-            return Fail("explore: the sampler produced no seed states");
+            return FailGate("explore: the sampler produced no seed states");
 
         var explored = new PlannerState[64];
         var produced = PlanStateExplorer.Explore(
@@ -1249,7 +1317,7 @@ internal static class Program
         var improveLimits = PlanCurriculum.LimitsFor(step, limits) with { NodeBudget = 2_000 };
         var label = PlanTeacher.Label(kernel, seed, horizon, improveLimits, candidateBuffer);
         if (!label.CanBeReplayed)
-            return Fail("explore: the teacher produced no replayable trajectory");
+            return FailGate("explore: the teacher produced no replayable trajectory");
 
         var improvedCount = 0;
         var totalGain = 0f;
@@ -1359,7 +1427,7 @@ internal static class Program
         var sweepSeeds = new PlannerState[4];
         var sweepSeedCount = new PlanStateSampler(kernel, seed: 11).Sample(sweepSeed, 60_000, 4, 4, sweepSeeds);
         if (sweepSeedCount <= 0)
-            return Fail("explore: the sweep sampler produced no seed states");
+            return FailGate("explore: the sweep sampler produced no seed states");
 
         var sweepStep = PlanCurriculum.Step(PlanCurriculumStage.BasicMechanics);
 
@@ -1438,7 +1506,7 @@ internal static class Program
         var reachCount = PlanCoverage.EnumerateReachable(
             kernel, [seed], depth: 3, reachBuffer, default, candidateBuffer, out var reachTruncated);
         if (reachTruncated)
-            return Fail("explore: the reachable enumeration was truncated, so the label set would be incomplete");
+            return FailGate("explore: the reachable enumeration was truncated, so the label set would be incomplete");
 
         // **只取"还有真实动作可打"的状态当标签帧。**
         //
@@ -1466,7 +1534,7 @@ internal static class Program
         }
 
         if (labelSeeds.Count == 0)
-            return Fail("explore: no reachable state had two or more non-wait actions, so nothing could be labelled");
+            return FailGate("explore: no reachable state had two or more non-wait actions, so nothing could be labelled");
 
         foreach (var labelSeed in labelSeeds)
         {
@@ -1569,7 +1637,7 @@ internal static class Program
             $"sealed={splitSizes[2]} problem={splitProblem ?? "none"}"));
 
         if (splitProblem is not null)
-            return Fail($"explore: the dataset split is invalid: {splitProblem}");
+            return FailGate($"explore: the dataset split is invalid: {splitProblem}");
 
         // ③'' **反例回灌读数**（P4 第 4 条）：模型错得最狠的那些样本值多少代价。
         //
@@ -1608,15 +1676,15 @@ internal static class Program
         // **未测与哈希不符都必须是"不可部署"**——这两条是本仓的硬要求，
         // 而它们各自都能在不报错的情况下放行，所以在这里逐条断言。
         if (untestedGate.CanDeploy(header))
-            return Fail("explore: an untested artifact was accepted for deployment");
+            return FailGate("explore: an untested artifact was accepted for deployment");
 
         if (mismatchedGate.CanDeploy(header))
-            return Fail("explore: an artifact from a different environment was accepted for deployment");
+            return FailGate("explore: an artifact from a different environment was accepted for deployment");
 
         if (acceptedVerdict != PlanDeploymentVerdict.Accepted)
         {
             var rejection = acceptedGate.DescribeRejection(header) ?? "no reason recorded";
-            return Fail($"explore: this artifact is not deployable: {rejection}");
+            return FailGate($"explore: this artifact is not deployable: {rejection}");
         }
 
 
@@ -1635,25 +1703,70 @@ internal static class Program
         static float NoValue(PlannerState _, long __) => 0f;
 
         // 训练样本：可达状态上取真 V 当目标（标签必须用真值，搜索只需估计）。
+        //
+        // **视界必须与查询时一致，否则"剩余视域"这一维没有数据支撑。**
+        //
+        // 旧写法是 `sampleHorizon = sample.NowMs + inductionHorizon`——给每个样本各自
+        // 加 1800。于是 `PlanLinearValue.FeaturesOf` 的第一维
+        // `remaining = horizonMs - state.NowMs` 在**全部训练样本上恒等于 1800**。
+        //
+        // 这本身不会让正规方程奇异（常量列就是截距项，只要 self/enemy 非常量就满秩，
+        // 实测 det(ata)=2.15e10、归一化后 0.71、`w0*1800` 与独立拟合的截距在 6 位小数上一致），
+        // 但它让 `w0` 退化成"截距 ÷ 1800"这个**重参数化**的结果：训练集里没有任何样本
+        // 告诉模型"剩余视域从 1800 降到 600 时价值怎么变"。
+        //
+        // 而查询时这一维**是变的**：`PlanValueInducedSearch` 把同一个固定 `horizonMs`
+        // 传给每个节点，节点的 `NowMs` 各不相同 ⇒ `remaining` 从 1800 一路降到 0。
+        // 实测后果：换一个同样合法的 `w0`（0.404360 而非 0.468862，两者只差截距分解方式）
+        // 会在深度 4 可达集的 **105 756 / 363 519（29.1%）个可比状态对上翻转排序**。
+        // 也就是说搜索在跨时刻比较节点时，用的是**没有训练数据支撑的外推**。
+        //
+        // 修法：所有样本用**同一个绝对视界**（与 `inductionOracle`、`induced`、`blind`
+        // 三处查询用的 `inductionHorizon` 完全一致）。代价是 `NowMs >= inductionHorizon`
+        // 的样本被丢弃——这个数要如实印出来，不能静默。
         var trainFeatures = new List<float[]>();
         var trainTargets = new List<float>();
+        var trainDroppedPastHorizon = 0;
         for (var index = 0; index < reachCount; index++)
         {
             var sample = reachBuffer[index];
-            var sampleHorizon = sample.NowMs + inductionHorizon;
+            if (sample.NowMs >= inductionHorizon)
+            {
+                trainDroppedPastHorizon++;
+                continue;
+            }
+
             var target = BardExactValue.ReturnToGo(
-                kernel, sample, sampleHorizon, PlanOracleLimits.Small, candidateBuffer);
+                kernel, sample, inductionHorizon, PlanOracleLimits.Small, candidateBuffer);
             if (float.IsNaN(target))
                 continue;
-            trainFeatures.Add(PlanLinearValue.FeaturesOf(sample, sampleHorizon));
+            trainFeatures.Add(PlanLinearValue.FeaturesOf(sample, inductionHorizon));
             trainTargets.Add(target);
         }
 
         if (trainTargets.Count < PlanLinearValue.FeatureCount)
-            return Fail("explore: too few labelled states to fit a value function");
+            return FailGate("explore: too few labelled states to fit a value function");
 
         var linearValue = PlanLinearValue.Fit(trainFeatures.ToArray(), trainTargets.ToArray());
         float ValueOf(PlannerState s, long h) => linearValue.ValueOf(s, h);
+
+        // **拟合诊断读数。** 上一轮这处缺陷是靠三个手写探针才发现的；把每列的取值
+        // 个数印出来，下次退化会在读数里直接显形，而不是等人去猜。
+        // 某列 `distinct=1` 说明该维在训练集上没有变差——它仍可能是合法的截距列
+        // （见上面的长注释），但**绝不能**是"我们用了 3 个特征"的证据。
+        var featureDistinct = new int[PlanLinearValue.FeatureCount];
+        for (var column = 0; column < PlanLinearValue.FeatureCount; column++)
+        {
+            var seen = new HashSet<float>();
+            for (var row = 0; row < trainFeatures.Count; row++)
+                seen.Add(trainFeatures[row][column]);
+            featureDistinct[column] = seen.Count;
+        }
+
+        var remainingText = string.Join("/", featureDistinct);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"fit: rows={trainTargets.Count} droppedPastHorizon={trainDroppedPastHorizon} " +
+            $"distinctRemainingSelfEnemy={remainingText} horizon={inductionHorizon}"));
 
         var inductionOracle = PlanOracle.Solve(kernel, seed, inductionHorizon, PlanOracleLimits.Small, candidateBuffer);
         // **预算取 60 是实测的**：线性 V 在 8/20 时只拿到 660/880（不如盲搜），
@@ -1675,10 +1788,8 @@ internal static class Program
             $"blindScore={(float.IsNaN(blind.Score) ? "NaN" : blind.Score.ToString("F1"))} " +
             $"oracleNodes={inductionOracle.Statistics.ExpandedNodes}"));
         if (induced.StepCount <= 0 || float.IsNaN(induced.Score))
-        if (induced.StepCount <= 0 || float.IsNaN(induced.Score))
-            return Fail("explore: the induced search produced no plan within its budget");
+            return FailGate("explore: the induced search produced no plan within its budget");
 
-        // **模型影响读数**（计划 §9.1 / P5 第 2 项："学习模型仅辅助排序/估值"）。
         // **模型影响读数**（计划 §9.1 / P5 第 2 项："学习模型仅辅助排序/估值"）。
         //
         // 判据是搜索**自己报的**候选计数，不是拿两个展开数相减。
@@ -1703,22 +1814,22 @@ internal static class Program
             + $"accounted={accountedText} orderingOnly={orderingOnlyText}");
 
         if (!induced.CandidatesAreAccountedFor)
-            return Fail(
+            return FailGate(
                 $"explore: candidates are not conserved (offered={offeredText} vs "
                 + $"enqueued={enqueuedText}+rejected={kernelRejectedText}), "
                 + "so some candidate left the loop without being counted");
 
         if (!(inducedGap <= 200f))
-            return Fail(
+            return FailGate(
                 FormattableString.Invariant($"explore: the induced search gap {inducedGap:F1} exceeds the frozen teacher-gap bound 200"));
 
         if (!(induced.Score > blind.Score + 0.01f))
-            return Fail(
+            return FailGate(
                 FormattableString.Invariant($"explore: value guidance did not help (guided={induced.Score:F1}, blind={blind.Score:F1}), ")
                 + "so induced search would be indistinguishable from blind search");
 
         if (mined <= 0)
-            return Fail("explore: no counter-example was mined, so the feedback loop would have nothing to feed back");
+            return FailGate("explore: no counter-example was mined, so the feedback loop would have nothing to feed back");
 
         // ③''' **课程范围评测**：冻结门槛点名的案例集是"六格课程；每格 8 个采样起点"。
         //
@@ -1772,18 +1883,18 @@ internal static class Program
             + $"skippedVerdict=Untested "
             + "skippedReason=oracle-cannot-prove-optimality-so-gap-does-not-exist");
         if (!stageGapWithinBound)
-            return Fail("explore: a provable curriculum stage exceeds the frozen teacher-gap bound 200");
+            return FailGate("explore: a provable curriculum stage exceeds the frozen teacher-gap bound 200");
 
         if (!(worstRegret >= 50f))
         {
             var regretText = worstRegret.ToString("F2", CultureInfo.InvariantCulture);
-            return Fail(
+            return FailGate(
                 $"explore: the strongest counter-example is only worth {regretText}, "
                 + "which is too cheap to be a targeted counter-example");
         }
 
         if (!tamperedRejected)
-            return Fail("explore: a tampered artifact header was accepted, so the version gate is not load-bearing");
+            return FailGate("explore: a tampered artifact header was accepted, so the version gate is not load-bearing");
 
 
         // ④ 滚动标签：把视界切成若干段，逐段给 return-to-go。
@@ -1797,7 +1908,7 @@ internal static class Program
 
         // ⑤ 独立重放：第二个实现必须与标签一致（null-test 的另一侧）。
         if (!PlanIndependentReplay.TryReplay(kernel, seed, label.Trajectory, horizon, out var replay))
-            return Fail("explore: the independent replay could not reproduce the trajectory");
+            return FailGate("explore: the independent replay could not reproduce the trajectory");
 
         var delta = replay.Score - label.ReturnToGo;
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
@@ -1807,11 +1918,11 @@ internal static class Program
         // **判据：两条重放实现必须逐位一致。** 不一致说明两份实现分叉了，
         // 而"哪一份对"这个问题不能用同一份代码回答。
         if (Math.Abs(delta) > 0.01f)
-            return Fail($"explore: the independent replay disagrees with the label by {delta}");
+            return FailGate($"explore: the independent replay disagrees with the label by {delta}");
 
         // **探索必须真的产出新状态。** 只重打种子等于没探索。
         if (produced <= seedCount)
-            return Fail($"explore: exploration produced {produced} states from {seedCount} seeds, so nothing new was found");
+            return FailGate($"explore: exploration produced {produced} states from {seedCount} seeds, so nothing new was found");
 
         // **把"空测量"显式计数并据此判门。**
         //
@@ -1831,7 +1942,7 @@ internal static class Program
             $"coversAllSurfaces={coverage.CoversAllSurfaces})"));
 
         if (sweepComparable == 0)
-            return Fail("explore: the budget sweep produced no comparable pair, so 'does more budget help' is unmeasured");
+            return FailGate("explore: the budget sweep produced no comparable pair, so 'does more budget help' is unmeasured");
 
         // **"随预算变化可测"要的是变化，不是单调性。**
         //
@@ -1840,11 +1951,11 @@ internal static class Program
         // 一个恒定 gap 的实现与一个真的随预算改善的实现会打印完全相同——
         // 于是退出条件被满足得毫无内容。这里改判 `RespondsToBudget`。
         if (!sweep.RespondsToBudget)
-            return Fail("explore: the budget sweep never changed a reading, so 'quality varies with budget' is unmeasured "
+            return FailGate("explore: the budget sweep never changed a reading, so 'quality varies with budget' is unmeasured "
                 + "(all sampled budgets may sit on the same side of the threshold)");
 
         if (!coverage.CoversAllSurfaces)
-            return Fail("explore: the exploration never produced a state carrying an obligation, so the obligation surface is unexercised");
+            return FailGate("explore: the exploration never produced a state carrying an obligation, so the obligation surface is unexercised");
 
         Console.WriteLine($"explore: pass (trajectory-improvement found {improvedCount} improving cuts)");
         return ExitOk;

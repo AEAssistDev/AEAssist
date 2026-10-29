@@ -213,6 +213,55 @@ public sealed class PlanExecutionLoopTests
     }
 
     /// <summary>
+    /// **`SkippedSteps` 必须把本帧跳过的推进步带上，不能恒为 0。**
+    ///
+    /// <para>
+    /// 评审指出两处同形状的问题：`SkippedSteps` 在 `StepAdvance`/`StepAction` 的所有
+    /// 返回路径上都写死 0（于是"为什么需要这一格"那段文档描述的是一个不存在的行为），
+    /// 且当同一帧既跳过了过去的推进步、又落到 `Waiting` 时，报告写 0 而
+    /// `SkippedAdvances` 已经累加——同一帧的事件账本自相矛盾。
+    /// </para>
+    /// <para>
+    /// 这条测试同时钉两件事：跳过计数**会**出现在报告里，且**与累计读数一致**。
+    /// 光断言累计读数（既有的 `AdvancesThatHaveAlreadyPassedAreSkippedAndCounted`）
+    /// 抓不到"报告里恒为 0"这个缺陷，因为那两处读数走的是不同字段。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheReportedSkipCountMatchesTheRunningTotal()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        // 与 `AdvancesThatHaveAlreadyPassedAreSkippedAndCounted` 同形的尾部，
+        // 但**后面留一步**，于是对齐之后仍有可执行的步可以走到底。
+        var steps = new[]
+        {
+            PlanStep.Advance(600),
+            PlanStep.Advance(1_200),
+            PlanStep.FromAction(PlanAction.Wait(2_000))
+        };
+
+        var cache = new PlanReplanCache();
+        cache.Store(EntryWith(anchor, steps));
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs: 0);
+
+        // 两条推进步都已经落在 1200 之前。
+        var live = anchor;
+        live.AdvanceTo(1_200);
+
+        var report = loop.Step(live, anchor.Versions, out _);
+
+        Assert.True(
+            report.SkippedSteps == loop.SkippedAdvances,
+            $"the report says {report.SkippedSteps} skipped but the running total says "
+            + $"{loop.SkippedAdvances}; the two readings must agree within one frame");
+        Assert.True(
+            report.SkippedSteps == 2,
+            $"both passed advances must be reported as skipped, got {report.SkippedSteps}");
+    }
+
+    /// <summary>
     /// **游标前的步不会被执行第二次。**
     ///
     /// <para>
