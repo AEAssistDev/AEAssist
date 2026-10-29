@@ -286,7 +286,6 @@ public static class PlanOracle
             var planVersions = start.Versions;
             _supportCheckTruncated = supportCheckTruncated;
             _supportVerdict = supportVerdict;
-            _supportVerdict = supportVerdict;
             // **未知解禁的检查先于搜索，且与"搜索有没有找到解"无关。**
             //
             // 契约（planner-v1.md "约束、许可与义务"）把这件事写成两句话：判定按**区间相交**、先于搜索；

@@ -135,6 +135,12 @@ public sealed class BardPlanningKernel : IPlanningKernel
             hash = Fold(hash, (ulong)scheduled.EndMs);
             hash = Fold(hash, scheduled.Subject.ObjectId);
             hash = Fold(hash, (ulong)scheduled.Subject.LifecycleOrdinal);
+
+            // **来源与置信度也进**：`ValueEquals` 把"观测到的窗口"与"推断出来的窗口"当成不同状态，
+            // 而判定层只让可靠戳的窗口否决动作（估计窗口照常放行）。同一时刻、同一区间，
+            // 观测 vs 估计一个是硬事实一个是猜测——折成同一个环境就是把猜测当成了证据。
+            hash = Fold(hash, (ulong)scheduled.Stamp.Origin);
+            hash = Fold(hash, (ulong)scheduled.Stamp.Confidence);
         }
 
         // 阶段今天没有生产写入点（`PlannerState.Phase` 的注释承认这一点），折它恒等于折 0。
@@ -145,6 +151,14 @@ public sealed class BardPlanningKernel : IPlanningKernel
         {
             var enemy = state.Enemies[index];
             hash = Fold(hash, enemy.Identity.ObjectId);
+
+            // **生命周期序号必须一起折。** 契约（`PlanTargetId` 的文档）说得很清楚：
+            // 同一个 `ObjectId` 会被游戏复用给重生后的敌人，身份是"对象 + 第几次生命周期"。
+            // 只折 `ObjectId` 会把"旧身体"与"新身体"折成同一个环境——而旧身体身上的 DoT 快照
+            // 与义务必须随重生作废，这正是这个序号存在的全部理由。
+            // 时间轴主体那一支折了它，`ValueEquals` 与 `ComputeCheapKey` 也比了它；
+            // 这里漏掉是**单点不一致**，独立评审实测指出，已补。
+            hash = Fold(hash, (ulong)enemy.Identity.LifecycleOrdinal);
             hash = Fold(hash, (ulong)(enemy.IsTargetable ? 1 : 0));
             hash = Fold(hash, (ulong)(enemy.IsInvulnerable ? 1 : 0));
         }

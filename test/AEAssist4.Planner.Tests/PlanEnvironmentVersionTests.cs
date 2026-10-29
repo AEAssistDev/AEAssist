@@ -288,6 +288,58 @@ public sealed class PlanEnvironmentVersionTests
     }
 
     /// <summary>
+    /// **同一个 `ObjectId` 的两个生命周期身份必须折出不同环境。**
+    ///
+    /// <para>
+    /// 契约说得很清楚：游戏会把同一个 `ObjectId` 复用给重生后的敌人，身份是"对象 + 第几次生命周期"，
+    /// 旧身体身上的 DoT 快照与义务必须随重生作废。只折 `ObjectId` 会让
+    /// `For(7, 1)` 与 `For(7, 2)` 折成同一个环境——于是重生之后缓存仍然复用旧方案，
+    /// 而"新身体"与"旧身体"在缓存键上看起来一模一样。
+    /// </para>
+    /// <para>
+    /// 这条是独立评审在提交 `687d2c1` 上实测指出的 must-fix：时间轴主体那一支折了序号，
+    /// `ValueEquals` 与 `ComputeCheapKey` 也比了它，只有敌人这一支漏了。单点不一致最难发现，
+    /// 所以同时断言"折了序号"与"序号不同 ⇒ 哈希不同"两件事。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheEnemyLifecycleOrdinalEntersTheStateAwareHash()
+    {
+        var kernel = new BardPlanningKernel(12_000);
+        var first = StateWithEvent();
+        Assert.Equal(PlanTargetId.For(7UL, 1), first.Enemies[0].Identity);
+
+        var reborn = first;
+        reborn.Enemies[0].Identity = PlanTargetId.For(7UL, 2);
+
+        // 同一个 ObjectId：只有生命周期序号不同。
+        Assert.Equal(first.Enemies[0].Identity.ObjectId, reborn.Enemies[0].Identity.ObjectId);
+        Assert.NotEqual(kernel.EnvironmentHashAt(first), kernel.EnvironmentHashAt(reborn));
+    }
+
+    /// <summary>
+    /// **时间轴事件的来源/置信度也进环境哈希。**
+    ///
+    /// <para>
+    /// 判定层只让**可靠戳**的窗口否决动作，估计窗口照常放行；而 `ValueEquals` 把
+    /// "观测到的窗口"与"推断出来的窗口"当成不同状态。所以同一时刻、同一区间，
+    /// "观测"与"估计"是两件事——折成同一个环境就是把猜测当成了证据。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheTimelineStampEntersTheStateAwareHash()
+    {
+        var kernel = new BardPlanningKernel(12_000);
+        var observed = StateWithEvent();
+        Assert.Equal(PlanFactStamp.Observed, observed.TimelineEvents[0].Stamp);
+
+        var estimated = observed;
+        estimated.TimelineEvents[0].Stamp = PlanFactStamp.Estimated;
+
+        Assert.NotEqual(kernel.EnvironmentHashAt(observed), kernel.EnvironmentHashAt(estimated));
+    }
+
+    /// <summary>
     /// **oracle 把手里的版本真正交出来**：`PlanResult.Versions` 必须带着
     /// `EnvironmentHashAt(起点)` 折出的环境分量。
     ///
