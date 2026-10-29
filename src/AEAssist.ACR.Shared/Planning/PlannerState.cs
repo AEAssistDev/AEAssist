@@ -279,11 +279,12 @@ public struct PlannerState
         IsCombatEnded || (PlannerClock.IsKnown(CombatEndMs) && atMs >= CombatEndMs);
 
     /// <summary>
-    /// 给定时刻是否落在一条**更窄的已声明可攻击区间**里。
+    /// 给定时刻、给定主体，是否落在一条**更窄的已声明可攻击区间**里。
     ///
     /// <para>
     /// 返回 <c>null</c> 表示"时间轴没有对此作任何声明"——这是绝大多数状态的常态，
-    /// 此时可攻击性只看敌人槽位自己的读数。<b>只有时间轴真的宣布过区间</b>时它才返回 true/false。
+    /// 此时可攻击性只看敌人槽位自己的读数。<b>只有时间轴真的宣布过区间**且宣布的是这个主体**</b>
+    /// 时它才返回 true/false。
     /// </para>
     /// <para>
     /// **为什么必须返回可空而不是布尔**：把"没有声明"当成"不可攻击"会让所有没有时间轴的
@@ -291,7 +292,15 @@ public struct PlannerState
     /// 两者是不同的知识状态，必须能区分开。
     /// </para>
     /// <para>
-    /// 判定顺序是先取**所有**已声明区间的并，再看 <paramref name="atMs"/> 在不在并里：
+    /// <b>为什么主体必须参与判定。</b> <see cref="PlanTimelineEvent.Subject"/> 的文档把它定义为
+    /// "这条事件对谁生效"，`PlanTargetId.None` 才表示对整个环境生效。一开场有两只敌人时，
+    /// "A 现在无敌"与"B 现在能打"完全可能同时成立。若只按时刻判，给 A 声明的窗口会把
+    /// 打 B 的动作也挡掉——那是**多挡**，比少挡更难发现：读数上"窗口正在生效"，
+    /// 而实际后果是整段时间里两只都打不了。反过来把 `Subject` 全忽略又会回到
+    /// "两条不相干的声明互相污染"。所以只把**声明给这个主体**或**声明给整个环境**的窗口算进来。
+    /// </para>
+    /// <para>
+    /// 判定顺序是先取**所有**相关已声明区间的并，再看 <paramref name="atMs"/> 在不在并里：
     /// 一场战斗可以有多个可攻击区间（破防窗口、转阶段窗口），各条声明之间是**或**的关系，
     /// 不是"取最后一条"也不是"取交集"。也正因如此，一条区间不能因为另一条存在而被忽略。
     /// </para>
@@ -300,7 +309,12 @@ public struct PlannerState
     /// 但不能否决一次合法动作——那等于用一个猜测去证明"这一发打不到"。
     /// </para>
     /// </summary>
-    public readonly bool? IsInsideDeclaredTargetableWindow(long atMs)
+    /// <param name="atMs">要判定的时刻。</param>
+    /// <param name="subject">
+    /// 这条动作打的是谁。传 <see cref="PlanTargetId.None"/> 表示"不区分主体"——
+    /// 那时只把**对整个环境声明**（`Subject` 也是 `None`）的窗口算进来。
+    /// </param>
+    public readonly bool? IsInsideDeclaredTargetableWindow(long atMs, PlanTargetId subject)
     {
         var declared = false;
         for (var index = 0; index < TimelineEventCount; index++)
@@ -309,12 +323,29 @@ public struct PlannerState
             if (slot.Kind != PlanTimelineEventKind.TargetableWindow || !slot.Stamp.IsReliable)
                 continue;
 
+            // 只认"声明给这个主体"或"声明给整个环境"的窗口。`None` 是环境级。
+            if (!slot.Subject.IsNone && !slot.Subject.Equals(subject))
+                continue;
+
             declared = true;
 
             // 区间是**半开**的 [AtMs, EndMs)：两端各归一段，不会在接缝处同时属于两个区间。
-            // 终点未知时（EndMs 未知）按"从这一刻起一直开着"读——那是世界在说
-            // "我不知道它什么时候关"，而不是"它立刻关"。
-            var end = PlannerClock.IsKnown(slot.EndMs) ? slot.EndMs : long.MaxValue;
+            //
+            // **终点必须按"这次声明有没有给出一个可用的终点"读，而不是按"这个字段已知吗"读。**
+            // `PlanTimelineEvent.EndMs` 的默认值是 `0`，而 `PlannerClock.IsKnown(0)` 为真——
+            // 于是一个忘了填 `EndMs` 的 `TargetableWindow` 会被读成"窗口在 0 处就关了"，
+            // **从那一刻起所有敌对动作永久非法**，且没有任何报错。写漏一个字段就让整场战斗
+            // 一发伤害打不出，而症状（"方案里没有一个敌对动作"）离根因很远。
+            //
+            // `EndMs < AtMs` 同理：按字面读它不含任何时刻，却仍会把 `declared` 立成真、
+            // 从而吞掉"没有声明"那个 `null`。
+            //
+            // 两种情形都按"终点未知 ⇒ 从这一刻起一直开着"读。取这个方向而不是"整条声明作废"，
+            // 是因为作废会让一条畸形声明**悄悄消失**（`declared` 不立、退回 `null`），
+            // 那与"世界什么都没说"无法区分，缺口反而藏得更深。
+            var end = PlannerClock.IsKnown(slot.EndMs) && slot.EndMs > slot.AtMs
+                ? slot.EndMs
+                : long.MaxValue;
             if (atMs >= slot.AtMs && atMs < end)
                 return true;
         }

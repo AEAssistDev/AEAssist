@@ -491,4 +491,215 @@ public sealed class BardEventScheduleTests
         reliable.TimelineEvents[0].Stamp = PlanFactStamp.Observed;
         Assert.False(kernel.IsLegal(reliable, hostile, out _));
     }
+
+    /// <summary>
+    /// **缓冲不够时丢掉的是总序尾部，不是"最后被走到"的那几条。**
+    ///
+    /// <para>
+    /// 这条保证曾经是假的，而且假得没有症状：文档写着"先排序后截断"，代码却先按
+    /// <c>Walk</c> 的顺序填满再排序，于是被丢的是最后走到的键。诊断清单因此在缓冲不足时
+    /// **丢掉最早那个事件**——清单看起来仍然有序、条数也对，只是最早的没了。
+    /// </para>
+    /// <para>
+    /// 夹具刻意让"总序最小"的那个键**最后才被走到**：<c>CombatTerminal</c> 的结算序是 0
+    /// （最先），但它在 <c>Walk</c> 里排在 <c>GcdReady</c>（序 5）之后。缓冲只留一个位置时，
+    /// 旧实现留下 <c>GcdReady</c>，新实现必须留下 <c>CombatTerminal</c>。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void CollectAtDropsTheTailRatherThanTheEarliestKey()
+    {
+        var kernel = MakeKernel();
+        var state = kernel.CreateStart();
+
+        const long at = 1_000;
+        state.GcdRemainingMs = at;                  // GcdReady，结算序 5，先被走到
+        state.CombatEndMs = state.NowMs + at;       // CombatTerminal，结算序 0，后被走到
+
+        var buffer = new PlanEventKey[1];
+        var count = BardEventSchedule.CollectAt(state, state.NowMs + at, 120_000, buffer, out var truncated);
+
+        Assert.True(truncated, "a one-slot buffer cannot hold two co-instant events");
+        Assert.Equal(1, count);
+
+        // 留下来的必须是**总序最小**那个，而不是最先被走到那个。
+        Assert.Equal(PlanEventKind.CombatTerminal, buffer[0].Kind);
+
+        // 与"缓冲够大时的首个"对齐：两条路径对"哪个键排在前面"必须给同一个答案，
+        // 否则"截断只丢尾部"这句话就只是截断路径上的局部说法。
+        var roomy = new PlanEventKey[PlanCapacity.EventQueue];
+        var roomyCount = BardEventSchedule.CollectAt(state, state.NowMs + at, 120_000, roomy, out var roomyTruncated);
+        Assert.False(roomyTruncated);
+        Assert.True(roomyCount >= 2, $"the fixture must offer at least two co-instant events, got {roomyCount}");
+        Assert.Equal(roomy[0].Kind, buffer[0].Kind);
+    }
+
+    /// <summary>
+    /// **没给出可用终点的可攻击区间按"从那一刻起一直开着"读，而不是"立刻关"。**
+    ///
+    /// <para>
+    /// <c>PlanTimelineEvent.EndMs</c> 的默认值是 <c>0</c>，而 <c>PlannerClock.IsKnown(0)</c> 为真。
+    /// 于是"忘了填 <c>EndMs</c>"会被读成"窗口在 0 处就关了"，从那一刻起**所有敌对动作永久非法**，
+    /// 且没有任何报错——症状是"方案里一发敌对动作都没有"，根因却在另一个字段上。
+    /// <c>EndMs &lt; AtMs</c> 同理：按字面它不含任何时刻，却仍会把"有声明"立起来。
+    /// </para>
+    /// <para>
+    /// 判据分两支且必须同时成立：缺省 <c>EndMs</c> 时窗口**开着**（动作合法），
+    /// 而写对了终点时窗口仍然**关得上**（区间外仍非法）——只测前一半的话，
+    /// 一个"永远返回合法"的实现也能通过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AWindowWithoutAUsableEndStaysOpenInsteadOfClosingAtZero()
+    {
+        var kernel = MakeKernel();
+        var state = kernel.CreateStart();
+        state.GcdRemainingMs = 0;
+        BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+
+        Span<PlanAction> candidates = stackalloc PlanAction[PlanCapacity.CandidateActions];
+        var count = kernel.CandidateActions(state, candidates, out _);
+
+        PlanAction hostile = default;
+        var found = false;
+        for (var index = 0; index < count; index++)
+        {
+            if (!candidates[index].Target.IsEnemy)
+                continue;
+            hostile = candidates[index];
+            found = true;
+            break;
+        }
+
+        Assert.True(found, "the fixture must offer at least one hostile-target action");
+
+        // ① 忘了填 EndMs（默认 0）⇒ 窗口从 AtMs 起一直开着。
+        var missingEnd = state.Clone();
+        missingEnd.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.TargetableWindow,
+            AtMs = 0,
+            Stamp = PlanFactStamp.Observed
+        };
+        missingEnd.TimelineEventCount = 1;
+        Assert.True(kernel.IsLegal(missingEnd, hostile, out var missingReason), missingReason);
+
+        // ② EndMs 早于 AtMs（畸形但不该把整条声明变成"永久禁止"）。
+        var inverted = state.Clone();
+        inverted.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.TargetableWindow,
+            AtMs = 5_000,
+            EndMs = 1_000,
+            Stamp = PlanFactStamp.Observed
+        };
+        inverted.TimelineEventCount = 1;
+
+        var beforeStart = inverted.Clone();
+        beforeStart.NowMs = 0;
+        Assert.False(kernel.IsLegal(beforeStart, hostile, out _));   // 还没开
+
+        var afterStart = inverted.Clone();
+        afterStart.NowMs = 6_000;
+        Assert.True(kernel.IsLegal(afterStart, hostile, out var afterReason), afterReason); // 假设一直开着
+
+        // ③ 写对了终点时窗口仍然关得上——否则前两条只是证明了"永不阻止"。
+        var wellFormed = state.Clone();
+        wellFormed.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.TargetableWindow,
+            AtMs = 5_000,
+            EndMs = 6_000,
+            Stamp = PlanFactStamp.Observed
+        };
+        wellFormed.TimelineEventCount = 1;
+
+        var outside = wellFormed.Clone();
+        outside.NowMs = 7_000;
+        Assert.False(kernel.IsLegal(outside, hostile, out _));
+    }
+
+    /// <summary>
+    /// **给一只敌人声明的窗口不挡另一只。**
+    ///
+    /// <para>
+    /// <c>PlanTimelineEvent.Subject</c> 的文档把它定义成"这条事件对谁生效"，
+    /// 只有 <c>PlanTargetId.None</c> 才是环境级。两只敌人时"A 现在无敌"与"B 现在能打"
+    /// 完全可以同时成立。若判定只按时刻不看主体，给 A 声明的窗口会把打 B 的动作也挡掉——
+    /// 那是**多挡**，比少挡更难发现：读数上"窗口正在生效"，实际后果是整段时间里两只都打不了。
+    /// </para>
+    /// <para>
+    /// 判据必须双向：把主体换成 B 之后，被挡的必须换成 B。只测"给 A 的窗口挡 A"的话，
+    /// 一个完全忽略 <c>Subject</c>（谁都不看）的实现同样通过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AWindowDeclaredForOneEnemyDoesNotGateAnother()
+    {
+        var kernel = MakeKernel();
+        var state = kernel.CreateStart();
+        state.GcdRemainingMs = 0;
+        var first = PlanTargetId.For(7UL, 1);
+        var second = PlanTargetId.For(8UL, 2);
+        BardPlanningKernel.AddTarget(ref state, first);
+        BardPlanningKernel.AddTarget(ref state, second);
+
+        Span<PlanAction> candidates = stackalloc PlanAction[PlanCapacity.CandidateActions];
+        var count = kernel.CandidateActions(state, candidates, out _);
+
+        PlanAction againstFirst = default;
+        PlanAction againstSecond = default;
+        var foundFirst = false;
+        var foundSecond = false;
+        for (var index = 0; index < count; index++)
+        {
+            if (!candidates[index].Target.IsEnemy)
+                continue;
+            var target = candidates[index].Target.Enemy;
+            if (!foundFirst && target.Equals(first))
+            {
+                againstFirst = candidates[index];
+                foundFirst = true;
+            }
+            else if (!foundSecond && target.Equals(second))
+            {
+                againstSecond = candidates[index];
+                foundSecond = true;
+            }
+        }
+
+        Assert.True(foundFirst, "the fixture must offer a hostile action against the first enemy");
+        Assert.True(foundSecond, "the fixture must offer a hostile action against the second enemy");
+
+        // 窗口 [5_000, 10_000) 只声明给第一只——它**不含现在（0）**，所以对第一只就是"挡住"。
+        PlannerState WithWindow(PlanTargetId subject)
+        {
+            var windowed = state.Clone();
+            windowed.TimelineEvents[0] = new PlanTimelineEvent
+            {
+                Kind = PlanTimelineEventKind.TargetableWindow,
+                AtMs = 5_000,
+                EndMs = 10_000,
+                Subject = subject,
+                Stamp = PlanFactStamp.Observed
+            };
+            windowed.TimelineEventCount = 1;
+            return windowed;
+        }
+
+        var onFirst = WithWindow(first);
+        Assert.False(kernel.IsLegal(onFirst, againstFirst, out var blockedReason));
+        Assert.Contains("targetable window", blockedReason);
+        Assert.True(kernel.IsLegal(onFirst, againstSecond, out var freeReason), freeReason);
+
+        // 反向：把主体换成第二只，被挡的必须换成第二只。
+        var onSecond = WithWindow(second);
+        Assert.True(kernel.IsLegal(onSecond, againstFirst, out var freeAgain), freeAgain);
+        Assert.False(kernel.IsLegal(onSecond, againstSecond, out _));
+
+        // 环境级（None）声明才挡所有目标。
+        var environmental = WithWindow(PlanTargetId.None);
+        Assert.False(kernel.IsLegal(environmental, againstFirst, out _));
+        Assert.False(kernel.IsLegal(environmental, againstSecond, out _));
+    }
 }

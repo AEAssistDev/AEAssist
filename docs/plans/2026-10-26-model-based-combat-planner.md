@@ -548,7 +548,7 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
          **超预算却报称没超**。现在播种受预算约束且内部查表，预算不足则 `steps=0`。
       ② **`Exhausted` 只在很小的问题上可达，实际预算下够不着**——我先前写成"不可达"，那是错的。
          实测（预算给足、只受时钟约束）：h=600 ⇒ 99 节点、`exhausted`、`IsIncumbent=False`（22.7ms）；
-         h=900/1200 ⇒ 4944 节点（178–182ms）；h=1800 ⇒ 217717 节点；h=3600 ⇒ 撞满 999993 仍未穷尽。
+          h=900/1200 ⇒ 4944 节点（178–182ms）；h=1800 ⇒ 217717 节点；h=3600 ⇒ 因**时间预算到期**而停在 999993 个展开节点（`stopReason=Deadline`；这不是节点上限——`PlanDeadlineSearch.Run` 根本没有节点计数，"撞满"是我原先读错的说法）。
          所以它**原理上可达**（测试用冻结时钟即可走到），但成本远超一帧预算，
          于是 `IsIncumbent` 在实际调用中恒真，"incumbent 与结论可分"在生产路径上仍不可观测。
          这个区别要紧：前者是"功能没实现"，后者是"实现了但当前问题规模用不上"。
@@ -725,6 +725,36 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       所以判据改成"t=0 的每一发敌对候选都被挡、挪进窗口后又都合法"，
       这既钉住了决策层的差异，也钉住了窗口是**允许**而不是禁止。
       变异验证：把窗口改成 `AtMs == EndMs` 的空区间 ⇒ 1 红（"must be legal inside the window"）。
+      **独立评审（5/6）指出的三条 must-fix 与三条 nit，全部已修**：
+      - **诊断清单截断时丢的是"最后走到的那几条"，不是总序尾部。** `CollectAt` 的文档写着
+        "先排序后截断"，代码却是先按 `Walk` 顺序填满再 `Sort`（只作用于 `destination[..Written]`），
+        于是缓冲不足时可能丢掉**最早**那个键，而文档还声称不会。加了时间轴事件后这条变得可达
+        （二十六条可用来源 × 窗口两端 ≫ 队列容量 16）。现在改成**按总序插入**：满时只有新键排在
+        已有尾部之前才挤掉尾部，否则丢新键——"留下来的最小"与"留下来的有序"合成同一条不变式，
+        不再依赖填充顺序。变异"满时无条件丢新键" ⇒ `CollectAtDropsTheTailRatherThanTheEarliestKey` 1 红。
+      - **`EndMs` 的默认值 0 会让窗口静默变成"永久禁止"。** `PlannerClock.IsKnown(0)` 为真，
+        所以一个忘了填 `EndMs` 的 `TargetableWindow` 被读成"窗口在 0 处就关了"，从那一刻起
+        **所有敌对动作永久非法且无报错**——症状（"方案里一发敌对动作都没有"）离根因很远。
+        `EndMs < AtMs` 同理：按字面它不含任何时刻，却仍会把"有声明"立起来、吞掉那个 `null`。
+        两者现在都按"终点未知 ⇒ 从这一刻起一直开着"读；取这个方向而不是"整条声明作废"，
+        是因为作废会让畸形声明悄悄退回 `null`，与"世界什么都没说"无法区分，缺口反而藏得更深。
+        变异"去掉 `EndMs > AtMs` 那个附加条件" ⇒
+        `AWindowWithoutAUsableEndStaysOpenInsteadOfClosingAtZero` 1 红。
+      - **给 A 声明的窗口挡掉了打 B 的动作。** `PlanTimelineEvent.Subject` 的文档说它是"对谁生效"，
+        但判定从不读它。两只敌人时"A 现在无敌"与"B 现在能打"可以同时成立，**多挡比少挡更难发现**：
+        读数上"窗口正在生效"，实际后果是整段时间两只都打不了。签名改为
+        `IsInsideDeclaredTargetableWindow(long atMs, PlanTargetId subject)`，只认"声明给这个主体"
+        或"声明给整个环境"（`PlanTargetId.None`）的窗口。变异"过滤条件改成 `if (false)`" ⇒
+        `AWindowDeclaredForOneEnemyDoesNotGateAnother` 1 红。
+      - nit：`BardEventSchedule` 类文档里残留的"16 类"改成"见 `PlanEventOrder.KindCount`"；
+        重编号把 `EnemyAppeared` 10→12 等（今天无害，全仓没有任何东西序列化 `PlanEventKind`，
+        但这是**无版本号的数值契约**，改动时须知会）；`DescribeSameness` 只比时间轴**条数**，所以"这一族与基线不同"可能仅靠条数通过——种类集合另由 `PlanEnvironmentStartsTests` 钉住。
+      **评审明确写下、也确实未能独立验证的部分，现在由我补跑**：`bench` 那条已实跑，
+      `MechanismDense` 确为唯一带时间轴的一格——`timelineEvents=4 steps=7 score=880.00
+      alloc=1025433B p50=1.86ms`，其余三族 `timelineEvents=0 steps=6 score=1040.00
+      alloc=2865385B/3289937B`；`sealed` 未碰（凭据在盘上，任何调用都是一次性消耗），
+      重跑后仍是 `sealed has already been run ... artifact=d0d2aa8a...`、exit 1；
+      还原变异后已重跑**全量** `AEAssist4.Planner.Tests` 659/0。
 
       **分配归因我改过一次，仍然不对**：
       - 第一版说"正比于入队子节点数"。评审实测驳倒：边际成本约 400 B/入队，

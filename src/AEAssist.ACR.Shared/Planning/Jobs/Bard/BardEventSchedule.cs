@@ -11,7 +11,8 @@ namespace AEAssist.ACR.Shared.Planning.Jobs.Bard;
 /// </para>
 /// <para>
 /// <b>规则只有一个来源</b>：本类型只做"读状态、算到期时刻、贴上种类"，
-/// 种类一律取自 <see cref="PlanEventKind"/> 既有 16 类，先后一律问 <see cref="PlanEventOrder"/>。
+/// 种类一律取自 <see cref="PlanEventKind"/> 既有那些类（见 <see cref="PlanEventOrder.KindCount"/>），
+/// 先后一律问 <see cref="PlanEventOrder"/>。
 /// 它不排自己的序，也不新增种类——否则就是第二份契约。
 /// </para>
 /// <para>
@@ -66,8 +67,20 @@ public static class BardEventSchedule
     /// <para>
     /// 这是给观测用的（测试与诊断）：清单本身证明"这一刻确实有多类事件同时发生"，
     /// 而内核只需要其中最早那一类（见 <see cref="TryResolve"/>）。
-    /// 缓冲不够时置 <paramref name="truncated"/>——截断**只丢尾部**，因为先排序后截断，
-    /// 所以"最早的那类"永远还在首个位置。
+    /// </para>
+    /// <para>
+    /// <b>缓冲不够时置 <paramref name="truncated"/>，而且丢的一定是总序尾部。</b>
+    /// 这条保证曾经是假的：文档写着"先排序后截断"，代码却是先按 <c>Walk</c> 的顺序填满
+    /// 再排（<see cref="PlanEventOrder.Sort"/> 只作用于 <c>destination[..Written]</c>），
+    /// 于是缓冲不够时丢掉的是"最后被走到的那几条"而不是总序尾部——诊断清单可能丢掉
+    /// **最早**那个键，而文档还声称不会。执行评审实测发现了这一点。
+    /// </para>
+    /// <para>
+    /// 现在改为**按总序插入**：每收一个键就用
+    /// <see cref="PlanEventOrder.Compare(in PlanEventKey, in PlanEventKey)"/> 找到它该在的位置，
+    /// 把已收的后面几条挪一格；缓冲满时只有新键排在**已有尾部之前**才挤掉尾部，
+    /// 否则直接丢新键。于是"留下来的总是最小的那些"与"留下来的有序"是同一件事，
+    /// 两条都不再依赖填充顺序。
     /// </para>
     /// </summary>
     public static int CollectAt(
@@ -87,11 +100,6 @@ public static class BardEventSchedule
         Walk(state, horizonMs, ref at);
 
         truncated = at.Truncated;
-        if (at.Written == 0)
-            return 0;
-
-        // 排序不自写：总序的唯一出处是 PlanEventOrder。
-        PlanEventOrder.Sort(destination[..at.Written]);
         return at.Written;
     }
 
@@ -271,10 +279,47 @@ public static class BardEventSchedule
             if (Buffer.IsEmpty)
                 return;
 
+            // **按总序插入，而不是"填满再排"。**
+            //
+            // 旧写法先 Append、最后一次性 `Sort`，于是缓冲满时丢掉的是"最后被走到的那几条"，
+            // 而文档却说"截断只丢尾部"——两条不是一回事，诊断清单因此可能丢掉最早的键。
+            // 插入法让"留下来的最小"与"留下来的有序"变成同一条不变式，且不依赖填充顺序。
+            var key = PlanEventOrder.Key(dueAtMs, kind, sourceOrdinal);
             if (Written < Buffer.Length)
-                Buffer[Written++] = PlanEventOrder.Key(dueAtMs, kind, sourceOrdinal);
-            else
-                Truncated = true;
+            {
+                var at = FirstIndexNotPreceding(Buffer[..Written], key);
+                for (var move = Written; move > at; move--)
+                    Buffer[move] = Buffer[move - 1];
+                Buffer[at] = key;
+                Written++;
+                return;
+            }
+
+            // 满了：只有严格排在当前尾部之前才值得挤进去，否则新键比已有的都靠后，直接丢。
+            Truncated = true;
+            if (PlanEventOrder.Compare(key, Buffer[Written - 1]) >= 0)
+                return;
+
+            var position = FirstIndexNotPreceding(Buffer[..Written], key);
+            for (var move = Written - 1; move > position; move--)
+                Buffer[move] = Buffer[move - 1];
+            Buffer[position] = key;
+        }
+
+        /// <summary>
+        /// 第一个**不排在 <paramref name="key"/> 之前**的已收位置（即插入点）。
+        ///
+        /// <para>
+        /// 用 <see cref="PlanEventOrder.Compare(in PlanEventKey, in PlanEventKey)"/> 而不是自己比三元组：
+        /// 总序的唯一出处是 <see cref="PlanEventOrder"/>，这里再写一遍就是第二份契约。
+        /// </para>
+        /// </summary>
+        private static int FirstIndexNotPreceding(ReadOnlySpan<PlanEventKey> written, PlanEventKey key)
+        {
+            var index = 0;
+            while (index < written.Length && PlanEventOrder.Compare(written[index], key) < 0)
+                index++;
+            return index;
         }
     }
 

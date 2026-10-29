@@ -390,9 +390,12 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 但搜索照打不误——区间被报进事件表（推进路径会停在那里），却没有任何一条判定用它。
             // 那正是"填了但没人读"换了个位置重现：读数上事件确实被识别了，决策上完全不存在。
             //
-            // 只否决不落在**任何**已声明区间里的时刻；`null`（时间轴什么都没说）时照原样放行，
+            // 只否决不落在**任何**相关已声明区间里的时刻；`null`（时间轴什么都没说）时照原样放行，
             // 因为把"没声明"当成"不可攻击"会让所有没有时间轴的状态变成零合法动作。
-            if (state.IsInsideDeclaredTargetableWindow(state.NowMs) == false)
+            //
+            // **必须把目标一起传进去**：开场两只敌人时"A 现在无敌"与"B 现在能打"可以同时成立，
+            // 只按时刻判会让给 A 声明的窗口把打 B 的动作也挡掉（多挡比少挡更难发现）。
+            if (state.IsInsideDeclaredTargetableWindow(state.NowMs, action.Target.Enemy) == false)
             {
                 reason = "a declared targetable window says this instant cannot be attacked";
                 return false;
