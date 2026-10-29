@@ -510,10 +510,19 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
          常数 V 下所有终局分数相等，现有夹具没有可比较的差异。
 - [~] 学习模型仅辅助排序/估值；proposal 在 V 验证后按需加入。
       **"仅辅助排序"这一半已成立且有守护**：当前唯一的模型用法是 `valueOf` 进 `f`，
-      估值算不出来时 `f = NaN` 排到队尾但**节点仍然入队**。实测（`explore`）：
-      `modelInfluence: offered=60 enqueued=60 droppedByModel=0 influence=OrderingOnly`
-      ——换估值器（拟合的线性 V vs 恒 `NaN`）**展开数不变**，只改顺序。
-      新增 `PlanModelInfluenceGate` 把这个边界写成可判定口径：删候选即越线、
+      估值算不出来时 `f = NaN` 排到队尾但**节点仍然入队**。
+      **读数我修过一次，两次都要记下来**：
+      - 第一版用 `max(0, 拟合V展开数 - NaNV展开数)` 当"模型删了几个候选"。
+        实测两次都恰好展开 60 个节点（`BudgetReached=True`）⇒ 那个差值**恒为 0**。
+        一个结构性为零的读数被当成证据写进了这里——已撤。
+      - 第二版由搜索自报 `CandidatesDroppedByModel` / `CandidatesRejectedByKernel`。
+        现在印 `modelInfluence: kernelRejected=0 modelDropped=0 orderingOnly=True`，
+        并且**两个 0 的来源不同、必须分开说**：
+        `dropped=0` 是**设计保证**（搜索里没有一处读 `valueOf` 决定是否跳过候选），
+        而 `rejected=0` 是**内核的性质**（`CandidateActions` 与 `Apply` 一致：
+        基线 33 候选、动画锁 1、GCD 锁 22、无敌人 28，`applyFails` 全为 0）。
+        所以后者不是一个被验证过的性质，而是一个前提的结果——测试里直接验证那个前提。
+      `PlanModelInfluenceGate` 把边界写成可判定口径：删候选即越线、
       删到"关键义务候选"必然违规、删了必须有配额与 gap 统计。
       变异"按估值剪枝" ⇒ 2 条红（`TheRealSearchChangesOrderButNeverTheCandidateSet`、
       `AFittedModelOnlyReordersWithinTheSameNodeBudget`）。

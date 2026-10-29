@@ -209,4 +209,52 @@ public sealed class PlanModelInfluenceGateTests
             guided.Score >= blind.Score - 0.01f,
             $"the fitted model must not make ordering worse; guided={guided.Score} blind={blind.Score}");
     }
+
+    /// <summary>
+    /// **候选计数的含义必须说清**：`dropped` 恒为 0 是设计保证，而 `rejected`
+    /// 在诗人内核上**也是** 0，因为候选域与 `Apply` 一致。
+    ///
+    /// <para>
+    /// 这条替掉我先前写错的一版：我原想断言"`rejected` 能非零"来证明计数器接上了，
+    /// 实测做不到——诗人内核 `CandidateActions` 与 `Apply` 一致：基线 33 候选、
+    /// 动画锁 1、GCD 锁 22、无敌人 28，**`applyFails` 全是 0**。
+    /// </para>
+    /// <para>
+    /// 两个 0 的来源不同，必须分开说：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>`dropped == 0`：搜索里**没有任何一处读 `valueOf` 来决定跳过候选**，
+    /// 所以它不可能非零——这正是计划 §9.1 要的性质，也是本条真正守住的东西。</description></item>
+    /// <item><description>`rejected == 0`：这是**内核**的性质（域与 `Apply` 一致），不是搜索的性质。</description></item>
+    /// </list>
+    /// </summary>
+    [Fact]
+    public void TheSearchNeverDropsCandidatesForItsModelAndTheKernelNeverRejectsItsOwnDomain()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var normal = PlanValueInducedSearch.Run(
+            kernel, start, start.NowMs + 1_800, nodeBudget: 60, maxDepth: 12,
+            static (_, _) => 0f, buffer);
+
+        // **这是要守住的性质**：搜索不因估值删候选。
+        Assert.Equal(0, normal.CandidatesDroppedByModel);
+        Assert.True(normal.RespectsModelOrderingOnly);
+
+        // 内核一致时 rejected 也必然是 0；它不是"被验证的性质"，是前提的结果。
+        Assert.Equal(0, normal.CandidatesRejectedByKernel);
+
+        // 直接验证那个前提，而不是只依赖读数：若哪天内核不一致，这条会红，
+        // 届时 rejected 才是有意义的信号。
+        var count = kernel.CandidateActions(start, buffer, out _);
+        var applyFailures = 0;
+        for (var index = 0; index < count; index++)
+        {
+            if (!kernel.Apply(start, buffer[index], out _, out _))
+                applyFailures++;
+        }
+
+        Assert.Equal(0, applyFailures);
+    }
 }

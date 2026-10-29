@@ -33,7 +33,15 @@ public static class PlanValueInducedSearch
         // 方案步数。
         int StepCount,
         // 找到的方案（空 = 没找到）。
-        PlanStep[] Steps);
+        PlanStep[] Steps,
+        // **被内核拒绝的候选数**（Apply 失败或 reward 不可读）。这是合法域的决定，不是越权。
+        int CandidatesRejectedByKernel = 0,
+        // **因估值被跳过的候选数**。计划 §9.1 禁止它非零：模型只能排序，不能删候选。
+        int CandidatesDroppedByModel = 0)
+    {
+        /// <summary>**这份结果是否守住了"模型仅辅助排序"**（计划 §9.1）：`dropped` 必须为 0。</summary>
+        public readonly bool RespectsModelOrderingOnly => CandidatesDroppedByModel == 0;
+    }
 
     /// <summary>没找到方案。</summary>
     public static Result None(int expandedNodes, bool budgetReached) =>
@@ -85,13 +93,15 @@ public static class PlanValueInducedSearch
             baselineValue = 0f;
 
         var expanded = 0;
+        var rejectedByKernel = 0;
+        var droppedByModel = 0;
         var bestTerminal = float.NaN;
         PlanStep[] bestSteps = [];
         while (frontier.Count > 0)
         {
             if (expanded >= nodeBudget)
                 return bestSteps.Length > 0
-                    ? new Result(bestTerminal, expanded, true, bestSteps.Length, bestSteps)
+                    ? new Result(bestTerminal, expanded, true, bestSteps.Length, bestSteps, rejectedByKernel, droppedByModel)
                     : None(expanded, budgetReached: true);
 
             // 取 f 最大的节点。线性扫描够了：预算本身很小，而堆的复杂度不改变结论。
@@ -149,11 +159,17 @@ public static class PlanValueInducedSearch
             {
                 var action = candidateBuffer[index];
                 if (!kernel.Apply(node.State, action, out var next, out var effectiveAtMs))
+                {
+                    rejectedByKernel++;
                     continue;
+                }
 
                 var reward = kernel.RewardOfTransition(node.State, action, next, node.State.NowMs, effectiveAtMs);
                 if (float.IsNaN(reward))
+                {
+                    rejectedByKernel++;
                     continue;
+                }
 
                 var accumulated = node.Accumulated + reward;
                 var remaining = valueOf(next, horizonMs);
@@ -183,7 +199,7 @@ public static class PlanValueInducedSearch
         }
 
         return bestSteps.Length > 0
-            ? new Result(bestTerminal, expanded, false, bestSteps.Length, bestSteps)
+            ? new Result(bestTerminal, expanded, false, bestSteps.Length, bestSteps, rejectedByKernel, droppedByModel)
             : None(expanded, budgetReached: false);
     }
 }

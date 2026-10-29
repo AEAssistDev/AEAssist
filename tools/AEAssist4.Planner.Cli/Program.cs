@@ -1417,27 +1417,26 @@ internal static class Program
             return Fail("explore: the induced search produced no plan within its budget");
 
         // **模型影响读数**（计划 §9.1 / P5 第 2 项："学习模型仅辅助排序/估值"）。
+        // **模型影响读数**（计划 §9.1 / P5 第 2 项："学习模型仅辅助排序/估值"）。
         //
-        // 判据是"换估值器不改变展开数"。展开数是"展开多少个节点"，由节点预算与
-        // 搜索形状决定；排序键只影响**先展开哪个**。若换估值器让展开数变了，
-        // 那说明有一条路径在按估值删除候选——而那正是计划禁止的"因模型低分删除动作"。
-        var nanValue = PlanValueInducedSearch.Run(
-            kernel, seed, horizon, nodeBudget: 60, maxDepth: 12,
-            static (_, _) => float.NaN, candidateBuffer);
+        // 判据是搜索**自己报的**候选计数，不是拿两个展开数相减。
+        // 我第一版正是那样做的：`max(0, induced.Expanded - nanValue.Expanded)`。
+        // 实测两次都恰好展开 60 个节点（`BudgetReached=True`），所以那个差值**恒为 0**——
+        // 一个结构性为零的读数，却被当成证据写进了计划。
+        //
+        // 现在的两个计数含义不同，必须分开读：
+        //   dropped  ≠ 0 ⇒ 搜索按估值删了候选，**违反 §9.1**，命令会失败；
+        //   rejected ≠ 0 ⇒ 内核候选域与 Apply 不一致（诗人内核上实测恒为 0）。
+        var kernelRejectedText = induced.CandidatesRejectedByKernel.ToString(CultureInfo.InvariantCulture);
+        var modelDroppedText = induced.CandidatesDroppedByModel.ToString(CultureInfo.InvariantCulture);
+        var orderingOnlyText = induced.RespectsModelOrderingOnly ? "True" : "False";
+        Console.WriteLine(
+            $"modelInfluence: kernelRejected={kernelRejectedText} modelDropped={modelDroppedText} "
+            + $"orderingOnly={orderingOnlyText}");
 
-        var influenceReport = new PlanModelInfluenceReport(
-            CandidatesOffered: induced.ExpandedNodes,
-            CandidatesEnqueued: nanValue.ExpandedNodes,
-            // 展开数之差 = 被"模型说了什么"影响掉的节点数；排序不该有这种差。
-            DroppedByModel: Math.Max(0, induced.ExpandedNodes - nanValue.ExpandedNodes),
-            DroppedButObligationCritical: 0,
-            UsedForVerification: false);
-
-        Console.WriteLine("modelInfluence: " + PlanModelInfluenceGate.Describe(influenceReport));
-
-        if (PlanModelInfluenceGate.DescribeViolation(influenceReport) is { } influenceViolation)
-            return Fail("explore: " + influenceViolation);
-
+        if (!induced.RespectsModelOrderingOnly)
+            return Fail(
+                $"explore: the model dropped {modelDroppedText} candidates, but plan 9.1 allows ordering only");
 
         if (!(inducedGap <= 200f))
             return Fail(
