@@ -53,10 +53,22 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// </summary>
     public ulong ModelHash => BardModelHash.Current;
     /// <summary>
-    /// **环境标识哈希**：诗人在本帧看到的环境事实折成的值。
+    /// **环境标识哈希**：折的是**构造期常量**——视界与动画锁。
     ///
     /// <para>
-    /// 折进去的是**影响决策但不属于"状态内容"**的东西：战斗终点、敌人数量与各自的身份/可打性。
+    /// 这个无状态形式看不见 <see cref="PlannerState"/>，所以它折不了"敌人数量、身份、
+    /// 可打性、时间轴"这些真正住在状态里的环境事实。那些走
+    /// <see cref="EnvironmentHashAt"/>——本类型覆写了它，`PlanOracle` 也调它。
+    /// 这里只保留"同一个内核上恒定"的那部分，作为带状态那份的基底。
+    /// </para>
+    /// <para>
+    /// **不再折 `constraints.ConstraintVersion`**：约束集已经通过
+    /// <see cref="PlanStateVersions.WithConstraints"/> 独占 <c>ConstraintVersion</c> 那一位，
+    /// 再折一次会让"约束变了"同时表现为两个分量变化，于是 `PlanReplanTrigger`
+    /// 逐分量比对时 `EnvironmentChanged` 永远被 `ConstraintsChanged` 抢先命中——
+    /// 一个量进两个键位，且把真正的环境变化掩盖掉。
+    /// </para>
+    /// <para>
     /// **不折 `NowMs`**：那是进度不是环境，折进去会让每帧都"变了"，缓存永不命中。
     /// </para>
     /// <para>
@@ -73,22 +85,83 @@ public sealed class BardPlanningKernel : IPlanningKernel
 
             hash = Fold(hash, (ulong)_horizonMs);
             hash = Fold(hash, (ulong)_animationLockMs);
-            if (_constraints is { } constraints)
-                hash = Fold(hash, (ulong)constraints.ConstraintVersion);
 
             return hash;
-
-            static ulong Fold(ulong current, ulong value)
-            {
-                for (var shift = 0; shift < 64; shift += 8)
-                {
-                    current ^= (value >> shift) & 0xFFUL;
-                    current *= 1099511628211UL;
-                }
-
-                return current;
-            }
         }
+    }
+
+    /// <summary>
+    /// **这一帧看到的环境哈希**：在 <see cref="EnvironmentHash"/> 的基底上再折状态里的环境事实。
+    ///
+    /// <para>
+    /// 折进来的是三样：敌人数量、时间轴事件条数、以及每个敌人的身份与可打性。契约把"环境"
+    /// 定义成"阶段、未来可攻击区间、已知伤害/击退事件、战斗终点估计"，前两项与时间轴表同源，
+    /// 阶段今天还没有生产写入点（`PlannerState.Phase` 的注释承认这一点）。
+    /// </para>
+    /// <para>
+    /// <b>不折 `CombatEndMs`，尽管契约把"战斗终点估计"算进环境。</b> 它在生产路径上有两个来源，
+    /// 而两个都是"现在"的函数：包内的 <c>BardPlannerBridge</c> 每帧写
+    /// <c>CombatEndMs = NowMs + 2000</c>，<see cref="PlanOracle.Solve"/> 用
+    /// <c>HorizonOf</c> 把它收成 <c>min(CombatEndMs, horizonMs)</c>。折它等于折"现在"，
+    /// 而下面这段文档自己说过不能折 `NowMs`——两者在桥里是同一个数。折进去的后果不是
+    /// "读数难看"，是缓存**零命中且无声**：没有任何断言会红，只有命中率变成 0。
+    /// 视界那一半已经由无状态那份折过 <c>_horizonMs</c> 了。
+    /// </para>
+    /// <para>
+    /// <b>为什么必须带状态。</b> 环境事实住在 <see cref="PlannerState"/> 里，无状态属性拿不到它们。
+    /// 不带的话，同一内核上改写时间轴、敌人出现或消失，这个哈希一动不动，
+    /// 于是 `PlanReplanReason.EnvironmentChanged` 只在"换了内核"时可达——
+    /// 而换内核根本不是"环境变了"。
+    /// </para>
+    /// <para>
+    /// 只折**可打性**（`IsTargetable`/`IsInvulnerable`）而不折血量：血量是状态内容，
+    /// 已经由 `StateVersion` 那一位负责。折重了会让同一件事在两个分量上同时变化。
+    /// </para>
+    /// </summary>
+    public ulong EnvironmentHashAt(in PlannerState state)
+    {
+        var hash = EnvironmentHash;
+
+        hash = Fold(hash, (ulong)state.EnemyCount);
+
+        // 时间轴折**内容**而不只是条数：把"伤害 @600"改成"击退 @600"条数不变、决策会变。
+        // 这与 `PlannerState.ValueEquals`/`ComputeCheapKey` 的口径一致，那两处也从条数改成了逐格。
+        hash = Fold(hash, (ulong)state.TimelineEventCount);
+        for (var index = 0; index < state.TimelineEventCount; index++)
+        {
+            var scheduled = state.TimelineEvents[index];
+            hash = Fold(hash, (ulong)scheduled.Kind);
+            hash = Fold(hash, (ulong)scheduled.AtMs);
+            hash = Fold(hash, (ulong)scheduled.EndMs);
+            hash = Fold(hash, scheduled.Subject.ObjectId);
+            hash = Fold(hash, (ulong)scheduled.Subject.LifecycleOrdinal);
+        }
+
+        // 阶段今天没有生产写入点（`PlannerState.Phase` 的注释承认这一点），折它恒等于折 0。
+        // 留着是因为契约把"阶段"算进环境：等真有写入点时，这里已经对了，不用再想一遍。
+        hash = Fold(hash, (ulong)state.Phase);
+
+        for (var index = 0; index < state.EnemyCount; index++)
+        {
+            var enemy = state.Enemies[index];
+            hash = Fold(hash, enemy.Identity.ObjectId);
+            hash = Fold(hash, (ulong)(enemy.IsTargetable ? 1 : 0));
+            hash = Fold(hash, (ulong)(enemy.IsInvulnerable ? 1 : 0));
+        }
+
+        return hash;
+    }
+
+    /// <summary>FNV-1a 逐字节折叠，供两份环境哈希共用。</summary>
+    private static ulong Fold(ulong current, ulong value)
+    {
+        for (var shift = 0; shift < 64; shift += 8)
+        {
+            current ^= (value >> shift) & 0xFFUL;
+            current *= 1099511628211UL;
+        }
+
+        return current;
     }
 
 

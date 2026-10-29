@@ -596,11 +596,33 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
           而那个退出码根本不在任何自动门里——**硬的只有我手动跑的那一次**。
       ③ ~~缓存交出被自己校验器拒绝的方案~~ **已修**：`steps[1]` 已过去而 `IsUsableAt` 返回真；
          已加游标 `StepIndex` + `AlignTo`，`IsUsableAt` 改查游标处那一步。
-      ④ ~~`EnvironmentVersion` 从不变化~~ **已修**：现在由内核自报（`IPlanningKernel.EnvironmentHash`，
+      ④ ~~`EnvironmentVersion` 从不变化~~ **已修两次，第二次才真的成立**：现在由内核自报（`IPlanningKernel.EnvironmentHash`，
          默认 0 = 不声明）并由 `PlanOracle` 织入，与 `Constraints`/`ModelHash` 同一模式；
          诗人内核折入视界、动画锁与约束版本。实测哈希非 0、同参相等、动画锁变则不等、
          且能一路走到 `PlanReplanReason.EnvironmentChanged`；变异"忽略动画锁" ⇒ 2 条红。
          文档明确**不许折 `NowMs`**：那是进度不是环境，折进去会让每帧都"变了"，缓存永不命中。
+         **第一次修掉的只是"能算出一个会变的数"，没修掉"这个数对谁有用"。** 带状态的环境事实
+         （时间轴、敌人出现/消失、可打性）全都住在 `PlannerState` 里，而 `EnvironmentHash` 是无状态属性，
+         于是它只能折内核构造期常量：**同一内核上改写时间轴、敌人消失，哈希一动不动**，
+         `EnvironmentChanged` 只在"换了一个内核"时可达——而换内核不是环境变化。
+         第二个空洞更根本：`PlanOracle.Solve` 把三个分量折进被搜索的起点，而搜索内部**没有任何地方读
+         `PlannerState.Versions`**（转移、终值、排序都用不到它），`PlanResult` 也不带它出门。
+         于是"四元组缓存键"在 oracle 这条路径上是一段**无法观测的算术**：写进去、没人读、也带不出来；
+         测试能证明的只有"手动折叠后的两个版本会被触发器判成环境变了"，证不了"求解器真的交出了它"。
+         本轮改成两层：
+         - `IPlanningKernel.EnvironmentHashAt(in PlannerState)`（默认转发到无状态那份），诗人内核覆写它，
+           折**时间轴逐条内容**（种类/时刻/终点/主体/生命周期）、敌人数量/身份/可打性/无敌、阶段。
+           刻意**不折** `CombatEndMs`：生产路径上它是 `NowMs + 2000` 的函数，折它等于折"现在"，
+           后果是缓存零命中且无声。可打性进、血量不进（血量是状态内容，已由 `StateVersion` 负责）。
+         - `PlanResult.Versions`：求解器把手里的版本交出来，`PlanOracle` 的**每条出口**都带同一个值
+           （不只 `Feasible`——"没搜到方案"与"方案在哪个版本下有效"不能分属两个世界）。
+           零值 = "这个求解器不声明版本"，参照求解器就是这一档。
+         变异验证四组：`Solve` 退回无状态 `EnvironmentHash` ⇒ 2 红；时间轴只折条数 ⇒ 2 红；
+         折 `CombatEndMs` ⇒ 2 红（其中一条正是"同环境不同视界会变成不同环境"——
+         `HorizonOf` 会把起点 `CombatEndMs` 收紧到本次视界）；`Feasible` 不带版本 ⇒ 2 红。
+         实测 `Planner.Tests` 669/0。
+         **仍未闭合**：`PlanResult.Versions` 在 `src/` 里还没有消费者——它要先有"每帧派生声明版本"的那条线
+         （`r81-findings.md` §一）才有意义，那正是下一轮接线的工作。所以本条维持 `[~]`。
          `ConstraintVersion`：我先前写"默认 null ⇒ 恒为 0"，查过生产链路后修正——
          `BardPolicyOptions.Constraints` → `BardPolicy` → `BardResolver` → `BardPlannerBridge` → 内核，
          所以**宿主给了约束集它就会动**，只在"没人给"时为 0。当前无默认约束源，属"宿主未提供"。

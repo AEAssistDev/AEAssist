@@ -182,7 +182,6 @@ public interface IPlanningKernel
     /// </summary>
     bool AppliesStatus(in PlanAction action, int statusId) => false;
     /// <summary>
-    /// <summary>
     /// **环境的标识哈希**：时间轴、敌人事实、阶段这些"不在状态内容里、但一换就得重算"的东西。
     ///
     /// <para>
@@ -205,6 +204,30 @@ public interface IPlanningKernel
     /// </para>
     /// </summary>
     ulong EnvironmentHash => 0UL;
+
+    /// <summary>
+    /// **这一帧看到的环境哈希**：与 <see cref="EnvironmentHash"/> 同义，但能看到状态。
+    ///
+    /// <para>
+    /// <b>为什么要多一个带状态的重载。</b> <see cref="EnvironmentHash"/> 是无状态属性，
+    /// 拿不到 <see cref="PlannerState"/>，于是它只能折内核**构造期**的常量
+    /// （视界、动画锁）。而"环境"按契约指的是"时间轴、敌人事实、阶段"——
+    /// 这三样全都住在状态里。结果是无状态那份哈希在同一个内核的生命周期里**从不改变**，
+    /// 时间轴被改写、敌人出现或消失、战斗终点被修正，它都一动不动：
+    /// `PlanReplanReason.EnvironmentChanged` 于是只在"换了一个内核"时可达。
+    /// </para>
+    /// <para>
+    /// <b>默认实现转发到无状态那份</b>，所以既有实现者（玩具内核、测试替身、
+    /// 自检内核）不改也能编译，语义也与之前完全一致——它们本来就不声明环境。
+    /// 只有真的能看到环境事实的内核才需要覆写。
+    /// </para>
+    /// <para>
+    /// **仍然不要把 `NowMs` 折进去**，理由与无状态那份相同：那是进度不是环境。
+    /// 折进去会让每帧环境都"变了"，缓存永不命中——比不实现更糟。
+    /// </para>
+    /// </summary>
+    /// <param name="state">要哈希的那个状态；实现可以只读它，不许改它。</param>
+    ulong EnvironmentHashAt(in PlannerState state) => EnvironmentHash;
 
     /// 内核当前机制模型的哈希；<c>0</c> 表示这个内核没有模型（玩具机制）。
     ///

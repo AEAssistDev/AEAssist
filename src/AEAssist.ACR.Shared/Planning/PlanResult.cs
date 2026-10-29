@@ -41,7 +41,8 @@ public sealed class PlanResult
         PlanSearchStatistics statistics,
         string? emergencyPolicySource,
         bool optimalityProven,
-        PlanOracleStatistics oracleStatistics)
+        PlanOracleStatistics oracleStatistics,
+        PlanStateVersions versions)
     {
         Status = status;
         Steps = steps;
@@ -51,10 +52,31 @@ public sealed class PlanResult
         EmergencyPolicySource = emergencyPolicySource;
         OptimalityProven = optimalityProven;
         OracleStatistics = oracleStatistics;
+        Versions = versions;
     }
 
     /// <summary>三态。</summary>
     public PlanResultStatus Status { get; }
+
+    /// <summary>
+    /// **这份方案是在哪一组版本下产出的**——也就是它有效期内的缓存键。
+    ///
+    /// <para>
+    /// 这个字段存在的原因是它此前**不存在**：<see cref="PlanOracle.Solve"/> 认真地把约束集、
+    /// 模型哈希与环境哈希折进被搜索的起点状态（那三行各有长注释说明"调用方没有机会忘记"），
+    /// 然后 <see cref="PlanResult"/> 把它们**整个丢掉**——搜索内部没有任何地方读
+    /// <see cref="PlannerState.Versions"/>，所以它们对转移、终值、排序全都无影响，
+    /// 而结果物里也没有字段把它们交出去。于是"四元组缓存键"在 oracle 这条路径上是
+    /// **一段无法观测的算术**：写进去、没人读、也带不出来。
+    /// </para>
+    /// <para>
+    /// 把它交出来之后，调用方才可能把"方案生成时的版本"存进 <see cref="PlanCacheEntry"/>，
+    /// 与下一帧的声明版本比对。<b>零值</b>（<see cref="PlanStateVersions.Initial"/>）表示
+    /// "这个求解器不声明版本"——参照求解器与手工构造的结果就是这一档，调用方必须如实读成
+    /// "不知道"，不能读成"和现在一样"。
+    /// </para>
+    /// </summary>
+    public PlanStateVersions Versions { get; }
 
     /// <summary>
     /// 方案步骤（按时间先后）。非 <see cref="PlanResultStatus.Feasible"/> 时为空。
@@ -118,15 +140,17 @@ public sealed class PlanResult
         PlanSearchStatistics statistics,
         string? emergencyPolicySource = null,
         bool optimalityProven = false,
-        PlanOracleStatistics oracleStatistics = default) =>
-        new(PlanResultStatus.Feasible, steps, reward, ReadOnlyMemory<PlanInfeasibilityEvidence>.Empty, statistics, emergencyPolicySource, optimalityProven, oracleStatistics);
+        PlanOracleStatistics oracleStatistics = default,
+        PlanStateVersions versions = default) =>
+        new(PlanResultStatus.Feasible, steps, reward, ReadOnlyMemory<PlanInfeasibilityEvidence>.Empty, statistics, emergencyPolicySource, optimalityProven, oracleStatistics, versions);
 
     /// <summary>预算耗尽但没找到方案的结果。**不是**不可行。</summary>
     public static PlanResult BudgetExhausted(
         PlanSearchStatistics statistics,
         PlanOracleStatistics oracleStatistics = default,
-        string? emergencyPolicySource = null) =>
-        new(PlanResultStatus.BudgetExhaustedWithoutFeasible, ReadOnlyMemory<PlanStep>.Empty, PlanRewardBreakdown.None, ReadOnlyMemory<PlanInfeasibilityEvidence>.Empty, statistics, emergencyPolicySource, false, oracleStatistics);
+        string? emergencyPolicySource = null,
+        PlanStateVersions versions = default) =>
+        new(PlanResultStatus.BudgetExhaustedWithoutFeasible, ReadOnlyMemory<PlanStep>.Empty, PlanRewardBreakdown.None, ReadOnlyMemory<PlanInfeasibilityEvidence>.Empty, statistics, emergencyPolicySource, false, oracleStatistics, versions);
 
     /// <summary>
     /// **没找到、而且原因本身是未知的**（不是预算用完，也不是证明不可行）。
@@ -148,8 +172,9 @@ public sealed class PlanResult
         ReadOnlyMemory<PlanInfeasibilityEvidence> evidence,
         PlanSearchStatistics statistics,
         PlanOracleStatistics oracleStatistics = default,
-        string? emergencyPolicySource = null) =>
-        new(PlanResultStatus.BudgetExhaustedWithoutFeasible, ReadOnlyMemory<PlanStep>.Empty, PlanRewardBreakdown.None, evidence, statistics, emergencyPolicySource, false, oracleStatistics);
+        string? emergencyPolicySource = null,
+        PlanStateVersions versions = default) =>
+        new(PlanResultStatus.BudgetExhaustedWithoutFeasible, ReadOnlyMemory<PlanStep>.Empty, PlanRewardBreakdown.None, evidence, statistics, emergencyPolicySource, false, oracleStatistics, versions);
 
     /// <summary>
     /// 已证明不可行的结果；必须带证据。
@@ -160,11 +185,12 @@ public sealed class PlanResult
         ReadOnlyMemory<PlanInfeasibilityEvidence> evidence,
         PlanSearchStatistics statistics,
         PlanOracleStatistics oracleStatistics = default,
-        string? emergencyPolicySource = null)
+        string? emergencyPolicySource = null,
+        PlanStateVersions versions = default)
     {
         if (evidence.IsEmpty)
             throw new ArgumentException("An infeasible result must carry evidence.", nameof(evidence));
-        return new(PlanResultStatus.Infeasible, ReadOnlyMemory<PlanStep>.Empty, PlanRewardBreakdown.None, evidence, statistics, emergencyPolicySource, false, oracleStatistics);
+        return new(PlanResultStatus.Infeasible, ReadOnlyMemory<PlanStep>.Empty, PlanRewardBreakdown.None, evidence, statistics, emergencyPolicySource, false, oracleStatistics, versions);
     }
 
     /// <summary>

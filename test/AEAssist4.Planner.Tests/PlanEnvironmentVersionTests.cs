@@ -148,4 +148,201 @@ public sealed class PlanEnvironmentVersionTests
         // 这条断言把那个约束写下来，避免有人改成"永远调用折叠"。
         Assert.Equal(1, PlanStateVersions.Initial.WithEnvironmentHash(0UL).EnvironmentVersion);
     }
+
+    // ── 带状态的环境哈希（`EnvironmentHashAt`） ─────────────────────────────
+
+    /// <summary>
+    /// 造一个带一只敌人、一条可指定时间轴事件的诗人起点。
+    ///
+    /// <para>
+    /// 时间轴事件**必须真的写进去**：这个夹具存在的理由就是"环境事实住在状态里"，
+    /// 而状态的 `TimelineEvents` 在起点上恒空。
+    /// </para>
+    /// </summary>
+    private static PlannerState StateWithEvent(
+        PlanTimelineEventKind kind = PlanTimelineEventKind.Damage,
+        long atMs = 600,
+        long endMs = 0,
+        PlanTargetId subject = default,
+        bool targetable = true,
+        bool invulnerable = false,
+        long nowMs = 0)
+    {
+        var kernel = new BardPlanningKernel(12_000);
+        var state = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+        state.Enemies[0].IsTargetable = targetable;
+        state.Enemies[0].IsInvulnerable = invulnerable;
+        state.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = kind,
+            AtMs = atMs,
+            EndMs = endMs,
+            Subject = subject,
+            Stamp = PlanFactStamp.Observed,
+        };
+        state.TimelineEventCount = 1;
+        state.NowMs = nowMs;
+        return state;
+    }
+
+    /// <summary>
+    /// **同一个状态 → 同一个哈希；`NowMs` 不同 → 同一个哈希。**
+    ///
+    /// <para>
+    /// 后半句是本设计最容易犯的错（把"现在"当环境）：那样每帧环境都"变了"，缓存永不命中，
+    /// 而读数会显示"触发器工作正常"。前半句是反向守护——只测"变了会变"的实现
+    /// 可以靠加一个随机数通过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheStateAwareHashIgnoresTheClockButIsOtherwiseDeterministic()
+    {
+        var kernel = new BardPlanningKernel(12_000);
+        var baseline = StateWithEvent(nowMs: 0);
+        var later = StateWithEvent(nowMs: 9_000);
+
+        Assert.Equal(kernel.EnvironmentHashAt(baseline), kernel.EnvironmentHashAt(later));
+        Assert.Equal(kernel.EnvironmentHashAt(baseline), kernel.EnvironmentHashAt(StateWithEvent()));
+    }
+
+    /// <summary>
+    /// **时间轴内容进哈希：条数相同、内容不同必须不同。**
+    ///
+    /// <para>
+    /// 这条钉住"只折 `<c>TimelineEventCount</c>`"这个看似够用、实则把
+    /// "伤害 @600"与"击退 @600"读成同一个环境的实现。判定层的
+    /// <see cref="PlannerState.ValueEquals"/> 已经从条数改成逐格，环境哈希必须同口径——
+    /// 否则同一帧里"状态不同"与"环境相同"会同时成立，而缓存键只看后者。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheTimelineContentAndNotOnlyItsLengthEntersTheStateAwareHash()
+    {
+        var kernel = new BardPlanningKernel(12_000);
+
+        var damage = StateWithEvent(PlanTimelineEventKind.Damage, atMs: 600);
+        var knockback = StateWithEvent(PlanTimelineEventKind.Knockback, atMs: 600);
+        var later = StateWithEvent(PlanTimelineEventKind.Damage, atMs: 700);
+        var ended = StateWithEvent(PlanTimelineEventKind.TargetableWindow, atMs: 600, endMs: 1_800);
+        var otherSubject = StateWithEvent(PlanTimelineEventKind.Damage, atMs: 600, subject: PlanTargetId.For(9UL, 2));
+
+        var baseline = kernel.EnvironmentHashAt(damage);
+        Assert.NotEqual(baseline, kernel.EnvironmentHashAt(knockback));
+        Assert.NotEqual(baseline, kernel.EnvironmentHashAt(later));
+        Assert.NotEqual(baseline, kernel.EnvironmentHashAt(ended));
+        Assert.NotEqual(baseline, kernel.EnvironmentHashAt(otherSubject));
+    }
+
+    /// <summary>
+    /// **敌人集合的形状进哈希：数量、身份、可打性、无敌各断言一次。**
+    ///
+    /// <para>
+    /// 血量与距离刻意**不**进：那是状态内容，由 `StateVersion` 负责；
+    /// 折重了会让同一件事在两个分量上同时变化，`ConstraintsChanged` 抢先命中那类毛病会重演。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheEnemyFactsEnterTheStateAwareHash()
+    {
+        var kernel = new BardPlanningKernel(12_000);
+        var baselineState = StateWithEvent();
+        var baseline = kernel.EnvironmentHashAt(baselineState);
+
+        var untargetable = baselineState;
+        untargetable.Enemies[0].IsTargetable = false;
+        var invulnerable = baselineState;
+        invulnerable.Enemies[0].IsInvulnerable = true;
+        var second = baselineState;
+        BardPlanningKernel.AddTarget(ref second, PlanTargetId.For(8UL, 1));
+
+        Assert.NotEqual(baseline, kernel.EnvironmentHashAt(untargetable));
+        Assert.NotEqual(baseline, kernel.EnvironmentHashAt(invulnerable));
+        Assert.NotEqual(baseline, kernel.EnvironmentHashAt(second));
+
+        // 反向守护：只把血量改掉，环境哈希必须不动——那是状态内容，不是环境。
+        var moreHp = baselineState;
+        moreHp.Enemies[0].Hp = 123;
+        Assert.Equal(baseline, kernel.EnvironmentHashAt(moreHp));
+    }
+
+    /// <summary>
+    /// **`CombatEndMs` 不进环境哈希**，哪怕契约把"战斗终点估计"算进环境。
+    ///
+    /// <para>
+    /// 生产路径上它是 `NowMs + 2000` 的函数（见 `BardPlannerBridge`），折它等于折"现在"，
+    /// 后果是缓存**零命中且无声**：没有任何断言会红，只有命中率变成 0。
+    /// 这一条是"看着更全"与"能用"之间的取舍，取舍必须写成可失败的判据。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheCombatEndEstimateIsDeliberatelyOutsideTheStateAwareHash()
+    {
+        var kernel = new BardPlanningKernel(12_000);
+        var early = StateWithEvent();
+        var late = StateWithEvent();
+        late.CombatEndMs = 90_000;
+
+        Assert.NotEqual(early.CombatEndMs, late.CombatEndMs);
+        Assert.Equal(kernel.EnvironmentHashAt(early), kernel.EnvironmentHashAt(late));
+    }
+
+    /// <summary>
+    /// **oracle 把手里的版本真正交出来**：`PlanResult.Versions` 必须带着
+    /// `EnvironmentHashAt(起点)` 折出的环境分量。
+    ///
+    /// <para>
+    /// 这条测的是一个此前**完全不存在**的字段。在它之前，`PlanOracle.Solve` 认真地把
+    /// 约束/模型/环境折进被搜索的起点，然后 <see cref="PlanResult"/> 把它们整个丢掉——
+    /// 搜索内部没有任何地方读 `Versions`，所以那三行对结果毫无影响，也带不出来。
+    /// 判据因此不能只断言"字段非零"（参照求解器之外它总非零），必须与
+    /// `kernel.EnvironmentHashAt(start)` **逐位相等**：那才是"折进去的就是这一份"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheOracleHandsBackTheVersionsItSearchedUnder()
+    {
+        var kernel = new BardPlanningKernel(5_000);
+        var start = StateWithEvent(atMs: 600);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var result = PlanOracle.Solve(kernel, start, 5_000, PlanOracleLimits.Small, buffer);
+
+        var expected = start.Versions
+            .WithModelHash(kernel.ModelHash)
+            .WithEnvironmentHash(kernel.EnvironmentHashAt(start));
+
+        Assert.Equal(expected.EnvironmentVersion, result.Versions.EnvironmentVersion);
+        Assert.Equal(expected.ModelVersion, result.Versions.ModelVersion);
+        Assert.NotEqual(0L, result.Versions.EnvironmentVersion);
+        Assert.Null(result.Validate());
+    }
+
+    /// <summary>
+    /// **时间轴变了，oracle 交回的版本就跟着变**，而状态内容与时刻都不动。
+    ///
+    /// <para>
+    /// 只改时间轴里那条事件的发生时刻（600 → 700）。它不改变 `NowMs`、不改变 `StateVersion`，
+    /// 于是除环境分量以外没有别的分量会动——这正是"环境变了"这件事的判据形状。
+    /// 若有人把 `EnvironmentHashAt` 退回无状态那份，这条会红。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheOracleReportsADifferentEnvironmentVersionWhenOnlyTheTimelineMoved()
+    {
+        var kernel = new BardPlanningKernel(5_000);
+        var first = StateWithEvent(atMs: 600);
+        var moved = StateWithEvent(atMs: 700);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var a = PlanOracle.Solve(kernel, first, 5_000, PlanOracleLimits.Small, buffer);
+        var b = PlanOracle.Solve(kernel, moved, 5_000, PlanOracleLimits.Small, buffer);
+
+        Assert.NotEqual(first.TimelineEvents[0].AtMs, moved.TimelineEvents[0].AtMs);
+        Assert.NotEqual(a.Versions.EnvironmentVersion, b.Versions.EnvironmentVersion);
+
+        // 反方向：同一份输入求解两次，版本必须逐位相等——否则缓存键会有随机性。
+        var again = PlanOracle.Solve(kernel, first, 5_000, PlanOracleLimits.Small, buffer);
+        Assert.Equal(a.Versions, again.Versions);
+    }
 }

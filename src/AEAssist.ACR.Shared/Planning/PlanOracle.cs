@@ -82,13 +82,19 @@ public static class PlanOracle
         if (modelHash != 0UL)
             seeded.Versions = seeded.Versions.WithModelHash(modelHash);
 
-        // **环境分量同样由内核自报。**
+        // **环境分量同样由内核自报，但要带上状态。**
         //
         // 之前这一位没有任何生产写入点，于是四元组里它恒为 0，
         // `PlanReplanReason.EnvironmentChanged` 那一档不可达——
         // "缓存键含四个分量"在算术上成立、在运行中只有两个是活的。
         // 这里与上面两个分量走完全相同的路径，调用方没有机会忘记。
-        var environmentHash = kernel.EnvironmentHash;
+        //
+        // **必须调 `EnvironmentHashAt(seeded)` 而不是无状态那个 `EnvironmentHash`**：
+        // 后者拿不到状态，只能折内核构造期的常量，于是时间轴被改写、敌人出现或消失时
+        // 这个哈希一动不动，"环境变了"就永远只在"换了一个内核"时才成立。
+        // 而换内核不是环境变化。传 `seeded` 而不是 `start`：起点的战斗终点已经在上面
+        // 按本次视界收紧过（见 `HorizonOf`），折进去的必须是**实际会被搜索的那一个**。
+        var environmentHash = kernel.EnvironmentHashAt(seeded);
         if (environmentHash != 0UL)
             seeded.Versions = seeded.Versions.WithEnvironmentHash(environmentHash);
 
@@ -273,6 +279,11 @@ public static class PlanOracle
 
         internal PlanResult Run(in PlannerState start, bool supportCheckTruncated, PlanSupportVerdict supportVerdict)
         {
+            // **方案生成时的版本必须能带出搜索**：`Solve` 折进起点的约束/模型/环境三个分量
+            // 只有随结果交出去才有意义。搜索内部不读 `Versions`（转移与终值都用不到它），
+            // 所以这里取一次、**每一条出口**都带上同一个值——不能只在 `Feasible` 上带，
+            // 否则"这次没搜到方案"与"这次搜到的方案在哪个版本下有效"就成了两个无法对齐的世界。
+            var planVersions = start.Versions;
             _supportCheckTruncated = supportCheckTruncated;
             _supportVerdict = supportVerdict;
             _supportVerdict = supportVerdict;
@@ -300,7 +311,8 @@ public static class PlanOracle
                     new[] { unknownEvidence },
                     blockedStatistics,
                     BuildOracleStatistics(blockedStatistics),
-                    emergencyPolicySource: policySource);
+                    emergencyPolicySource: policySource,
+                    versions: planVersions);
             }
 
             // **硬约束互相矛盾 ⇒ 先于搜索报 Infeasible。**
@@ -338,7 +350,8 @@ public static class PlanOracle
                         // 证据装不下时"我只报了其中几条"必须可观测。
                         ConstraintConflictTruncated = missedTruncated
                     },
-                    emergencyPolicySource: policySource);
+                    emergencyPolicySource: policySource,
+                    versions: planVersions);
             }
 
             // **单方类证据**：先于搜索、与有没有找到解无关。
@@ -358,7 +371,8 @@ public static class PlanOracle
                     new[] { singlePartyEvidence },
                     singleStatistics,
                     BuildOracleStatistics(singleStatistics),
-                    emergencyPolicySource: policySource);
+                    emergencyPolicySource: policySource,
+                    versions: planVersions);
             }
 
             if (TryBuildConflictEvidence(out var conflictEvidence))
@@ -368,7 +382,8 @@ public static class PlanOracle
                     new[] { conflictEvidence },
                     conflictStatistics,
                     BuildOracleStatistics(conflictStatistics),
-                    emergencyPolicySource: policySource);
+                    emergencyPolicySource: policySource,
+                    versions: planVersions);
             }
 
             Expand(start, 0f, actionCount: 0, waitCount: 0, advanceCount: 0, level: 0);
@@ -392,7 +407,8 @@ public static class PlanOracle
                     statistics,
                     emergencyPolicySource: policySource,
                     optimalityProven: oracleStatistics.OptimalityProven,
-                    oracleStatistics: oracleStatistics);
+                    oracleStatistics: oracleStatistics,
+                    versions: planVersions);
             }
 
             // 没找到解：只有"穷举完整走完、未触顶、未剪枝"才能说不可行。
@@ -409,10 +425,11 @@ public static class PlanOracle
                     new[] { BuildExhaustiveEvidence(start) },
                     statistics,
                     oracleStatistics,
-                    emergencyPolicySource: policySource);
+                    emergencyPolicySource: policySource,
+                    versions: planVersions);
             }
 
-            return PlanResult.BudgetExhausted(statistics, oracleStatistics, policySource);
+            return PlanResult.BudgetExhausted(statistics, oracleStatistics, policySource, planVersions);
         }
 
         /// <summary>
