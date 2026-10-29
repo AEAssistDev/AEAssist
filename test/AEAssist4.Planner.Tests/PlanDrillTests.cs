@@ -214,31 +214,37 @@ public sealed class PlanDrillTests
     /// （无符号差已把"观测在未来"算成巨大值），而我的"溢出"用例
     /// （`NowMs=long.MaxValue, ObservedAtMs=1`）**根本没溢出**，那个守卫未被检验。
     /// </para>
-    /// <para>实测哪些用例真的区分：</para>
+    /// <para>
+    /// **第二版修正**：`near-overflow` 原先写 `obs=1, now=MinValue+2`，
+    /// 而 `1 > MinValue+2` 让 guard ③ 当场返回 `true`——**走不到无符号差那一行**，
+    /// 两种实现在该用例上同值，没有辨识力。`huge-now` 同样不区分：
+    /// `MaxValue-1` 是正的大数，朴素写法也判滞后。真正拉开差距的只有下面两个：
+    /// </para>
     /// <code>
-    /// future-obs    obs=5000  now=1000       guarded=StateLag  naive=health
-    /// huge-now      obs=1     now=MaxValue   guarded=StateLag  naive=health
-    /// near-overflow obs=1     now=MinValue+2 guarded=StateLag  naive=health
+    /// future-obs    obs=5000      now=1000      guarded=StateLag  naive=health（靠 guard ③）
+    /// wrap          obs=MinValue+1 now=MaxValue guarded=StateLag  naive=health（靠无符号差）
     /// </code>
+    /// <para>
+    /// `wrap` 是唯一能回绕的构造：必须 `obs &lt; now`（否则 guard ③ 先返回），
+    /// 又要 `now - obs` 超过 `long` 范围，所以只能一负一正取两端。
+    /// 有符号差为 `-2`，无符号差为 `2^64-2`。
+    /// </para>
     /// </summary>
     [Fact]
-    public void TheLagPredicateDiffersFromTheNaiveFormOnThreeMeasuredCases()
+    public void TheLagPredicateDiffersFromTheNaiveFormOnTheTwoMeasuredDiscriminatingCases()
     {
         // ① 观测在**未来** ⇒ 两个时刻不属于同一个时钟。
         Assert.Equal(
             PlanDrillKind.StateLag,
             PlanDrill.Classify(Normal() with { ObservedAtMs = 5_000, NowMs = 1_000 }));
 
-        // ② `NowMs` 极大。
+        // ② **真正回绕**：`obs` 负得很深、`now` 正得很大，guard ③ 放行，
+        //    有符号减法回绕成 `-2`，朴素写法会静默说"健康"。
+        //    注意不能用 `long.MinValue` 本身——那是 `PlannerClock.UnknownMs`，会被 guard ② 判未知。
         Assert.Equal(
             PlanDrillKind.StateLag,
-            PlanDrill.Classify(Normal() with { ObservedAtMs = 1, NowMs = long.MaxValue }));
-
-        // ③ **真正回绕**：`NowMs` 接近 `long.MinValue` 时，有符号减法变负，
-        //    朴素写法会静默说"健康"。
-        Assert.Equal(
-            PlanDrillKind.StateLag,
-            PlanDrill.Classify(Normal() with { ObservedAtMs = 1, NowMs = long.MinValue + 2 }));
+            PlanDrill.Classify(
+                Normal() with { ObservedAtMs = long.MinValue + 1, NowMs = long.MaxValue }));
 
         // 上限未知 / 巨大 ⇒ 必须**显式**表示"不检查"。
         Assert.NotEqual(
