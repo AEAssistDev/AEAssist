@@ -702,10 +702,32 @@ internal static class Program
     {
         var frames = 200;
         var staleAfterMs = 5_000L;
-        if (args.Length == 3 && args[1] == "--frames"
-            && !int.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out frames))
+        var requireCoverage = false;
+
+        for (var index = 1; index < args.Length; index++)
         {
-            return Fail($"replan: --frames needs an integer (got '{args[2]}')");
+            switch (args[index])
+            {
+                case "--frames":
+                    if (index + 1 >= args.Length
+                        || !int.TryParse(args[index + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out frames))
+                    {
+                        var given = index + 1 < args.Length ? args[index + 1] : "<missing>";
+                        return Fail($"replan: --frames needs an integer (got '{given}')");
+                    }
+
+                    index++;
+                    break;
+
+                // **把"诊断"与"门"分开。** 见下面覆盖那一段的注释：
+                // 帧数小时这一位走不到，那不是缺陷；但"走不到也算过"是。
+                case "--require-coverage":
+                    requireCoverage = true;
+                    break;
+
+                default:
+                    return Fail($"replan: unknown option '{args[index]}'");
+            }
         }
 
         var kernel = new BardPlanningKernel(60_000);
@@ -908,6 +930,15 @@ internal static class Program
         var provisionalPlansText = provisionalPlans.ToString(CultureInfo.InvariantCulture);
         var reportConclusiveText = reportConclusive.ToString(CultureInfo.InvariantCulture);
         var reportProvisionalText = reportProvisional.ToString(CultureInfo.InvariantCulture);
+        // **这一格不能无条件印 "carried-both-ways"。** 评审实测：`--frames 5` 那一次
+        // `executedProvisional=0`，这一行仍然印 `carried-both-ways` —— 一次**通过**的运行
+        // 里写下了它没做到的事。那正是这次提交要修的那类不诚实，只是换了个位置。
+        // 现在它由实际读数算出，与下面那几档说明共用同一个判据。
+        var conclusionText =
+            loop.ProvisionalExecutions == 0 || loop.ConclusiveExecutions == 0
+                ? "carried-one-way"
+                : "carried-both-ways";
+
         Console.WriteLine(
             $"replan: frames={framesText} replans={replansText} keeps={keepsText} "
             + $"executedActions={actionsText} executedAdvances={advancesText} "
@@ -917,7 +948,7 @@ internal static class Program
             + $"plansConclusive={conclusivePlansText} plansProvisional={provisionalPlansText} "
             + $"reportedConclusive={reportConclusiveText} reportedProvisional={reportProvisionalText} "
             + $"endNowMs={nowText} lastReason={lastReason.Describe()} staleAfterMs={staleText} "
-            + "scope=execution-loop world=open-loop drills=driven conclusions=carried-both-ways");
+            + $"scope=execution-loop world=open-loop drills=driven conclusions={conclusionText}");
 
         // **这几条是本命令真的证明的事**，都不是恒真句：
         // ① 执行过动作步 —— 回路真的在推进行动，不只是空转；
@@ -942,9 +973,8 @@ internal static class Program
         //
         //    真正会让这一位**失败**的是下面两条守恒判据（报告位 vs 累计数、
         //    报告位之和 vs 执行帧数）——它们在任何帧数下都必须成立，断掉就是接线错了。
-        //    而"两种方案都被执行过"这条覆盖声明，由默认的 200 帧运行（实测
-        //    `executedConclusive=138 executedProvisional=6`）与两条单元测试共同保证：
-        //    单元测试对**动作步与推进步各自**都做了暂定/证完对照。
+        //    而"两种方案都被执行过"这条**覆盖声明**不是恒真的，所以它不在这里判：
+        //    要靠 `--require-coverage` 显式要求（CI 与验收用后者，调参用前者）。
         if (provisionalPlans == 0)
         {
             Console.WriteLine(
@@ -972,6 +1002,24 @@ internal static class Program
         else
         {
             Console.WriteLine("replan: conclusion-flag=exercised-both-arms");
+        }
+
+        // **`--require-coverage`：把上面那句说明变成门。**
+        //
+        // 评审指出的第二条 must-fix：上一版写"只有 exercised-both-arms 才算证明"，
+        // 但那句话只是一行 `Console.WriteLine`——`--frames 5` 在
+        // `executedProvisional=0` 的情况下照样 exit 0。声明与执行不符。
+        //
+        // 为什么不默认开：`--frames` 是诊断旋钮，短程运行走不到这条路径**不是缺陷**，
+        // 把它判成失败就是上一版那个"假失败"（评审实测 5/6/10/12/15 全 exit 1）。
+        // 所以给它一个独立的开关：默认只印说明，显式要求覆盖时才判失败。
+        // CI 与验收要的是后者，调参时是前者。
+        if (requireCoverage && (loop.ProvisionalExecutions == 0 || loop.ConclusiveExecutions == 0))
+        {
+            return FailGate(
+                "replan: --require-coverage was requested but this run never executed both kinds of plan "
+                + $"({conclusiveText} conclusive, {provisionalText} provisional executions), "
+                + "so the conclusion flag was not carried across the cache boundary in both directions");
         }
 
         // **报告位与累计数必须一致。** 这一条是评审那次变异的直接产物：

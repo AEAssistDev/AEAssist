@@ -151,6 +151,19 @@ jobs:
         shell: powershell
         run: dotnet test test/AEAssist4.Planner.Tests -c Release -p:Platform=x64
 
+      # 规划器执行回路的**退出码**契约。单元测试证明不了它：这一层是 CLI 的门，
+      # 只有真的跑一遍才有退出码。评审指出这条命令此前从未进过 CI，
+      # 于是"报告位与累计数"那两条守恒门只在手工运行时存在。
+      #
+      # `--require-coverage` 是必需的：不加它，`--frames 5` 那种
+      # `executedProvisional=0` 的短程运行照样 exit 0，门就退化成说明文字。
+      # 200 帧是默认值，实测 `executedConclusive=138 executedProvisional=6`。
+      #
+      # 这一步只读：`replan` 不落盘（唯一的写入器 `WriteSealedRecord` 只服务 `sealed`）。
+      - name: Planner execution loop
+        shell: powershell
+        run: dotnet Output/Tools/Planner.Cli/AEAssist4.Planner.Cli.dll replan --frames 200 --require-coverage
+
       # 第 4 条：性能门禁。任一档 B/frame 超过"相对 +20% 或绝对 +0.05 B/frame"
       # （两条同时满足才算超）即 exit 1；基线文件缺失也 exit 1。只比分配、不比耗时。
       - name: Benchmark gate

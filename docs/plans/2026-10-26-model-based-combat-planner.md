@@ -577,6 +577,23 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
           真正仍然没有的东西是**验收路径**上的消费者：`sealed` 走的是 `PlanCurriculumInduction`
           与 `PlanOracle`，与 `PlanDeadlineSearch` 无关，`PlanSealedRunRecord` 里也**没有**任何
           "结论档"字段，所以"暂定方案不得当结论用"这条判据在唯一那扇验收门上连可表达的字段都不存在。
+          **独立评审（5/6）又抓到两处，都已修（同一轮）。** 两条属同一类：**读数声称了没做到的事**。
+          ① 摘要行 `conclusions=carried-both-ways` 是**无条件印**的——评审实测 `--frames 5`
+          在 `executedProvisional=0` 的情况下照样印 `carried-both-ways`。一次**通过**的运行里
+          写下了它没做到的事，与这次提交要修的是同一类不诚实，只是换了个位置。
+          现在这一格由实际读数算出（两侧都非零才 `carried-both-ways`，否则 `carried-one-way`）。
+          ② "只有 `exercised-both-arms` 才算证明"这句话**没有判据**——那一行只是
+          `Console.WriteLine`，`--frames 5` 照样 exit 0。修法是给它一个独立开关
+          `--require-coverage`：声明覆盖被要求时才判失败。**为什么不默认开**：`--frames`
+          是诊断旋钮，短程运行走不到这条路径不是缺陷，把它判成失败正是上一版那个假失败
+          （评审实测 5/6/10/12/15 全 exit 1）。实测：`--frames 5` 无开关 exit 0（印 `carried-one-way`）、
+          带开关 exit 1（报文含 `--require-coverage was requested but this run never executed both kinds of plan`）；
+          `--frames 200` 带开关 exit 0（`executedConclusive=138 executedProvisional=6`）。
+          **评审的第三条（不是 nit）**：`replan` **从未进过 CI**——`.github/workflows/gate.yml`
+          的 Planner 步骤只跑单元测试，于是那两条守恒门只在手工运行时存在。已在同一个 workflow 里
+          加 `Planner execution loop` 步骤（`replan --frames 200 --require-coverage`）。
+          这一条尤其值得记：我前面用"退出码是最硬的行为"来给自己的改动加分，
+          而那个退出码根本不在任何自动门里——**硬的只有我手动跑的那一次**。
       ③ ~~缓存交出被自己校验器拒绝的方案~~ **已修**：`steps[1]` 已过去而 `IsUsableAt` 返回真；
          已加游标 `StepIndex` + `AlignTo`，`IsUsableAt` 改查游标处那一步。
       ④ ~~`EnvironmentVersion` 从不变化~~ **已修**：现在由内核自报（`IPlanningKernel.EnvironmentHash`，
@@ -884,10 +901,27 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       所以"退回无模型路径"是**唯一存在的路径**；`PlanDeploymentGate` 也没有生产调用者。
       这条不是"未实现"，是"暂无对象可退"。
 
-      **(c) 晚到演练仍缺一个能让推进步失效的构造**：`AdvanceToNextEvent` 在
-      now=0 / now=12000 / now=59000 三种情况下都成功。执行回路里 `LateArrival` 的两条出口
-      （事件消失、时刻挪动）已由单测覆盖，但那是**构造出来的方案**，不是真实搜索产出的方案。
-      所以本条维持 `[~]`。
+      **(c) 晚到演练：已用**真实搜索产出的方案**构造成功（2026-10-29）。** 缺口不再是"没有构造"。
+      能构造的前提是时间轴事件有了消费者：起点里写一条 `Damage @ +600`，它就成了推进路径上的
+      第一站 `DamageTaken@600`（早于 `GcdReady@5000`），于是搜索产出的方案**首步就是 `advance(600)`**
+      （探针实测：`stop=Deadline score=1056 steps=12 expanded=49991`，`step[0] = advance(600)`）。
+      把那一刻挪到 700、`NowMs` 与 `Versions` 都不动（**声明没跟上世界**才是"晚到"的字面意思；
+      若同时改 `Versions`，`Step` 的 ② 会先判 `EnvironmentChanged`，`StepAdvance` 根本走不到），
+      回路如实报 `NeedsPlan` + `StalePlan` + `LateArrival`。测试
+      `ARealPlanWhoseTimelineMovedIsReportedAsALateArrival`（`PlanExecutionLoopTests.cs`）三组判据：
+      时间轴不动 ⇒ `ExecutedAdvance`（反向守护，否则"改了才报"可能只是"任何推进都报"）、
+      挪到 700 ⇒ 晚到、**挪到 500 ⇒ 也是晚到**。最后一组守的是 `!=` 与 `>` 的区别——
+      只测 600→700 时两者行为相同，把 `!=` 改成 `>` 测不出来；补上 500 之后该变异
+      ⇒ 1 条红（报文 `an earlier station is also a late arrival, got none`）。
+      **一个必须先说的边界**：`StepAdvance` 的**第一个**出口（`AdvanceToNextEvent` 返回 false）
+      在回路里**到不了**。`BardEventSchedule.Walk` 无条件 `Offer(horizonMs, WaitBoundary)`，
+      而 `Step` 的 ③ 保证进入 `StepAdvance` 时 `NowMs < entry.HorizonMs` ⇒ 事件表至少有一个
+      ⇒ `TryResolve` 恒真（探针实测：`horizon=12000/0/-1000` 三种都 `ok=True`，
+      只有 `now=12000` 才 `ok=False`，而那帧在 ③ 就返回了）。所以上面三组判据走的**都是第二个出口**。
+      第一个出口要么删掉、要么在文档里标明是防御性的；今天它没有被任何判据覆盖，
+      我**不**把它算成已验证。
+      本条仍维持 `[~]`：上面证明的是"演练能在真实方案上被判出来"，
+      而本项要的是**实机**（`OnlinePlanner`/`ExecutionBridge` 尚不存在，见下面那段）。
 
       **判定用"观测与现在的差"而不是任何单个字段**：滞后的本质是"我看到的不是现在的"，
       而任何具体字段（buff 还在吗、血量多少）都无法表达这件事——所有本地判断会**一致地错**。

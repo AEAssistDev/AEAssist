@@ -609,4 +609,117 @@ public sealed class PlanExecutionLoopTests
             conclusiveLoop.StepsExecuted,
             conclusiveLoop.ConclusiveExecutions + conclusiveLoop.ProvisionalExecutions);
     }
+
+    /// <summary>
+    /// **晚到演练：一条真实搜索产出的方案，因为时间轴变了而失效。**
+    ///
+    /// <para>
+    /// 这是计划 P5 第 4 项 (c) 那条悬了很久的缺口。此前 `LateArrival` 的两条出口
+    /// 只有**手搓**的方案在测（见 <see cref="AnAdvanceWhoseInstantMovedAsksForANewPlan"/>），
+    /// 而手搓的方案证明不了"真实搜索会走到需要重新对齐的那一刻"。
+    /// </para>
+    /// <para>
+    /// 现在能构造了，因为时间轴事件有了消费者：起点里写一条 `Damage @ +600`，
+    /// 它就成了推进路径上的第一站 `DamageTaken@600`（早于 `GcdReady@5000`），
+    /// 于是搜索产出的方案**首步就是 `advance(600)`**。
+    /// 再把那一刻挪到 700 —— 世界变了，但调用方声明的版本没跟上，这正是"晚到"的字面意思。
+    /// </para>
+    /// <para>
+    /// <b>为什么不改 `Versions`。</b> 若"时间轴变了"同时让 `declared.EnvironmentVersion` 变了，
+    /// `Step` 的 ② 会先判 `EnvironmentChanged` 并重算，`StepAdvance` **根本走不到**，
+    /// 这条测试就退化成在测触发器。所以声明必须保持不变——那才是"没人告诉我世界变了"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ARealPlanWhoseTimelineMovedIsReportedAsALateArrival()
+    {
+        const long ShortHorizon = 12_000;
+        var kernel = new BardPlanningKernel(ShortHorizon);
+        var start = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(7UL, 1));
+
+        // 一条已知的伤害事件，落在视界内且早于 GCD 就绪那一刻。
+        start.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.Damage,
+            AtMs = start.NowMs + 600,
+            Subject = PlanTargetId.None,
+            Stamp = PlanFactStamp.Observed,
+        };
+        start.TimelineEventCount = 1;
+
+        var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 时钟必须**会到期**：`FakeClock` 默认的 `MicrosecondsPerRead = 0` 让预算永不到期，
+        // 于是在这个规模上搜索会一直跑下去（实测过的坑，不是推测）。
+        var deadline = PlanDeadline.After(new FakeClock { MicrosecondsPerRead = 20 }, 1_000_000);
+        var result = PlanDeadlineSearch.Run(
+            kernel, start, ShortHorizon, deadline, maxDepth: 12,
+            (state, horizon) => kernel.EstimateReturnToGo(state, horizon),
+            candidateBuffer);
+
+        Assert.True(result.HasPlan, $"the fixture must produce a plan, got {result.StopReason}");
+
+        // 夹具的前提：首步必须就是那一刻。不成立的话这条测试什么也没证明，所以要显式断言。
+        var first = result.Steps[0];
+        Assert.True(
+            first.IsAdvance && first.AdvancedToMs == 600,
+            $"the fixture needs the timeline event as the first station, got {first}");
+
+        var steps = new PlanStep[result.StepCount];
+        result.Steps.CopyTo(steps.AsSpan());
+        var entry = new PlanCacheEntry(
+            start.Versions, steps, start.NowMs, ShortHorizon, result.Score);
+
+        // ① 反向守护：时间轴不动时，同一条方案照常执行 —— 否则"改了才报晚到"
+        //    可能只是"任何推进都报晚到"。
+        var unchangedCache = new PlanReplanCache();
+        unchangedCache.Store(entry);
+        var unchangedLoop = new PlanExecutionLoop(kernel, unchangedCache, staleAfterMs: 0);
+        var unchanged = unchangedLoop.Step(start, start.Versions, out var movedOn);
+
+        Assert.True(
+            unchanged.Outcome == PlanLoopOutcome.ExecutedAdvance,
+            $"an unchanged timeline must let the advance through, got {unchanged.Outcome}");
+        Assert.True(unchanged.Drill == PlanDrillKind.None, "nothing drilled on an unchanged timeline");
+        Assert.Equal(600L, movedOn.NowMs);
+
+        // ② 把那一刻挪到 700，`NowMs` 与 `Versions` 都不动。
+        var shifted = start;
+        shifted.TimelineEvents[0].AtMs = start.NowMs + 700;
+
+        var shiftedCache = new PlanReplanCache();
+        shiftedCache.Store(entry);
+        var shiftedLoop = new PlanExecutionLoop(kernel, shiftedCache, staleAfterMs: 0);
+        var report = shiftedLoop.Step(shifted, start.Versions, out var held);
+
+        Assert.True(report.NeedsPlan, $"a moved timeline station must force a replan, got {report.Outcome}");
+        Assert.True(
+            report.ReplanReason == PlanReplanReason.StalePlan,
+            $"a moved station is a stale plan, got {report.ReplanReason.Describe()}");
+        Assert.True(
+            report.Drill == PlanDrillKind.LateArrival,
+            $"a moved timeline station is a late arrival, got {PlanDrill.Describe(report.Drill)}");
+        Assert.Equal(shifted.NowMs, held.NowMs);
+        Assert.Equal(0, shiftedLoop.StepsExecuted);
+
+        // ③ **反方向也要查**：那一刻挪到 500（比方案记的**更早**）。
+        //
+        // 这一组守的是 `StepAdvance` 里 `!=` 与 `>` 的区别。若写成 `>`，
+        // "事件提前"会被静默放过：`500 > 600` 为假 ⇒ 照常执行 ⇒ 后续每一步
+        // 都在错误的时刻上被验证。那正是那行注释写着"唯一要紧的方向"的原因，
+        // 而只测 600→700 时 `>` 与 `!=` 行为相同，测不出这个区别。
+        var early = start;
+        early.TimelineEvents[0].AtMs = start.NowMs + 500;
+
+        var earlyCache = new PlanReplanCache();
+        earlyCache.Store(entry);
+        var earlyLoop = new PlanExecutionLoop(kernel, earlyCache, staleAfterMs: 0);
+        var earlyReport = earlyLoop.Step(early, start.Versions, out var earlyHeld);
+
+        Assert.True(
+            earlyReport.Drill == PlanDrillKind.LateArrival,
+            $"an earlier station is also a late arrival, got {PlanDrill.Describe(earlyReport.Drill)}");
+        Assert.Equal(early.NowMs, earlyHeld.NowMs);
+    }
 }
