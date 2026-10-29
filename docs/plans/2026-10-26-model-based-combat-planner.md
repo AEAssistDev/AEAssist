@@ -941,12 +941,12 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       **恒返回 false**。所以"三者都返回不了 false"这句话只对**那两个**成立，
       把它写成"所有内核"或"回路里的内核"都是错的。
       **第一版更正写"只被 `PlanOracle.Solve` 用"也不对**（同一轮评审指出）：`ToyKernel` 是
-      站着的夹具。驱动它的文件（按 `new ToyKernel` 计数实测）：`PlanOracleTests` 40、
+      站着的夹具。驱动它的文件（按 `new \S*ToyKernel\s*\(` 计数实测）：`PlanOracleTests` 40、
       `PlanSupportReachabilityTests` 12、`PlanRollingTeacherTests` 6、`PlanTeacherTests` 5、
       `PlanGreedyReferenceSolverTests` 5、`PlanBudgetScannerTests`/`PlanReconcilerTests`/
       `PlanStateSamplerTests`/`PlanEventSettlementTests`/`ToyKernelBackwardInductionTests` 各 4、
       `PlanRewardTests`/`PlanObligationTests` 各 2、`PlanDeadlineSearchTests`/`PlanLabelArithmeticTests` 各 1。
-      **`PlanRecheckTests` 不在其中**：它一律用 `new BardPlanningKernel(30_000)`（6 处），
+      **`PlanRecheckTests` 不在其中**：它一律用 `new BardPlanningKernel(30_000)`（6 处：5 处是裸的 `new BardPlanningKernel(30_000)`，第 6 处带命名参数 `constraints:`），
       把它列进来是我在修一个假归因时写下的第二个。正确的说法只有一句：**它们不经过回路**。
       **同一轮评审（2/6）的三条 must-fix 已修，第二条是我刚写的更正里又犯的同一个病**：
       ① 上面那句"只被 `PlanOracle.Solve` 用"已删（理由见上）；
@@ -961,15 +961,36 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       而这正是前一次提交要消灭的那类错误——**修一个假归因时很容易当场写下第二个**。
       **第二次更正（第 79 轮评审 2/6 之后，2026-10-29）**：上面这段"已修"里我又写了一处假话。
       同一轮送出的评审 `d62566bc` 逐条核完给出 2/6，其中两条直接命中这段：①`ToyKernel` 驱动清单里
-      `PlanRecheckTests` 一次都没用过 `ToyKernel`（那一律是 `new BardPlanningKernel(30_000)`，6 处）；
+      `PlanRecheckTests` 一次都没用过 `ToyKernel`（那一律是 `new BardPlanningKernel(30_000)`，6 处——其中 5 处是裸写法，第 6 处带命名参数 `constraints:`）；
       ②"另一条唯一出处的也对不上了，一并收掉"并不成立——`.github/workflows/gate.yml` 头部本身就是
-      第二份十二步顺序，而且它**真的对不上过**（`bf45062` 那行写"实验臂构建"，本次提交才改成
-      "实验配置构建"）。它还抓到一条我自己没看见的红：本轮在计划文档里写了被禁用的词，
+      第二份十二步顺序，而且它**真的对不上过**（`bf45062` 那行写"实验臂构建"，是 `7da2d1d` 改成
+      "实验配置构建"的；这次提交把整行删了，没有改正它）。它还抓到一条我自己没看见的红：本轮在计划文档里写了被禁用的词，
       `TermGlossaryTests` 从 3/0 变成 3/1，而我在提交信息里声称它是 3/0。
-      三条都已修：驱动清单改成按 `new ToyKernel` 计数实测的那份；`gate.yml` 头部那串箭头直接删掉
+      三条都已修：驱动清单改成按 `new \S*ToyKernel\s*\(` 计数实测的那份；`gate.yml` 头部那串箭头直接删掉
       改成指路（它当过第二份副本，也确实对不上过）；禁用词改成"对不上 / 变了"。
       **教训**：修假归因时写下第二个假归因，这一次又发生了；而提交信息里"我跑过那五张网"这句话，
       必须与同一条命令的输出逐字对上——网红着说绿，比没跑更糟。
+      **第三次更正（第 79 轮修复评审之后，2026-10-29）**：这次抓到三处计数/归因写错，和一处
+      **我先前断言过、两边都说错了**的机制描述。三条计数错：
+      ①"按 `new ToyKernel` 计数"这个说法本身是错的——那个朴素写法只数出 92，
+      漏掉 `PlanObligationTests.cs:397`/`:554` 两处全限定写法 `new AEAssist4.Planner.Tests.Oracle.ToyKernel(`；
+      真正用的正则是 `new \S*ToyKernel\s*\(`，数出 94。逐文件的数字没错，**方法说法错了**。
+      ②`new BardPlanningKernel(30_000)` 的"6 处"里只有 5 处是裸写法，第 6 处
+      （`test/AEAssist4.Planner.Tests/PlanRecheckTests.cs:103`）带命名参数 `constraints: banned`。
+      ③"`bf45062` 那行……本次提交才改成"是假的：改成"实验配置构建"的是 `7da2d1d`，
+      那次提交把整行删掉了、没有改正它。
+      **第四条是我自己实测推翻了两边的说法**：先前我在提交信息里写"`DocReferenceTests` 的 ±15 窗口
+      对类型名强（`:29 → :500` 会红）、对成员行号弱（`:814 → :700` 仍然绿）"。评审说后半句错、
+      `:700` 会红。我两个方向都实测了，**结论是两边都不准**：
+      把 `ToyKernel.cs:29` 改成 `:500` ⇒ **红**（`软项扫了 36 处…其中 1 处的标识符不在标称行 ±15 行内`）；
+      把 `BardPlanningKernel.cs:814` 改成 `:700` ⇒ **绿**，但原因不是"成员行号弱"——
+      而是**那一行压根没配出"标识符 + 引用"这一对**：`（`BardPlanningKernel.cs:814` 的
+      `if (atMs.DueAtMs <= state.NowMs)` 与` 右半段是代码片段、不是标识符（`IdentifierBodyPattern` 不含空格），
+      配对逻辑找不到左边可配的片段，这一处直接 `continue`（`DocReferenceTests.cs:525`
+      "这一处引用没有可配的标识符：不归这一层管"）。
+      所以这道网真正弱的地方是**"只认紧跟/夹连接词/引用在前三种配对形状"**，
+      不是"对成员 vs 类型区别对待"。改行号而不改配对形状，它根本看不见——这比"弱"更值得知道，
+      因为它意味着**没有配对形状的行号引用是完全无守护的**。
       **探针证据的更正**：先前记的 `horizon=12000/0/-1000` 三行里，`0` 与 `-1000` 两行
       是**到不了的状态**（③ 已经把它们挡在 `StepAdvance` 之外），把它们当成"第一个出口的证据"
       正是这次提交要消灭的那类错误（读数声称了运行没做的事），已从证据里去掉；
