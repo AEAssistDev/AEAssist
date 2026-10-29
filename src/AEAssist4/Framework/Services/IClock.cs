@@ -14,4 +14,18 @@ public interface IClock
 {
     /// <summary>插件启动以来经过的毫秒。单调、不受系统时钟调整影响，日志与诊断里读出来是"启动后 12.3 秒"这种量级。</summary>
     long ElapsedMs { get; }
+
+    /// <summary>
+    /// 插件启动以来经过的微秒，与 <see cref="ElapsedMs"/> 同源、同单调。
+    /// <para>
+    /// 存在的理由只有一个：**帧内的搜索预算**。规划器一次 `Run` 要能在帧中途因为"这一帧的时间用完了"
+    /// 而停下来，而帧能提供的唯一时间量 <c>frame.Header.SampledAtMs</c> 在一帧之内是常量——
+    /// 用它做时钟，"预算用完了吗"这个判断永远返回"没有"，搜索会跑到前沿空为止。
+    /// </para>
+    /// <para>
+    /// 它**不**替代帧时间戳：调度链、计划推进、作者回调仍然只认 <c>frame.Header.SampledAtMs</c>。
+    /// 拿这个读数当"现在是什么时候"会制造出帧内不一致——同一帧里两次读数的差不是零。
+    /// </para>
+    /// </summary>
+    long ElapsedMicroseconds { get; }
 }

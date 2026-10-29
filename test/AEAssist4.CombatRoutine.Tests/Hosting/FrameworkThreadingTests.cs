@@ -235,6 +235,10 @@ public sealed class FrameworkThreadingTests
     {
         private long _elapsedMs;
         public long ElapsedMs => Volatile.Read(ref _elapsedMs);
+
+        // 与 VirtualClock 同口径：毫秒推导，1ms 粒度。
+        public long ElapsedMicroseconds => Volatile.Read(ref _elapsedMs) * 1_000L;
+
         public void Advance(long milliseconds) => Interlocked.Add(ref _elapsedMs, milliseconds);
     }
 

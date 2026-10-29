@@ -15,6 +15,12 @@ internal sealed class VirtualClock : IClock
 
     public long ElapsedMs => _elapsedMs;
 
+    // 微秒读数由毫秒推导，**刻意**保持 1ms 粒度：模拟环境要的是可复现，不是分辨率。
+    // 让虚拟时钟自己走得更细，会让"同一份输入跑两遍读数不同"重新变成可能，而模拟器存在的
+    // 全部意义就是那件事不发生。代价是在模拟器里做按时间截止的实验时，预算必须取毫秒整数倍，
+    // 否则会被静默量化到最近的毫秒——这条写在 framework-monotonic-clock 规格里。
+    public long ElapsedMicroseconds => _elapsedMs * 1_000L;
+
     // 推进虚拟时间并返回推进后的读数。只增不减：负的推进量说明调用方算错了时间差，
     // 当场拒绝比让世界悄悄往回走要好——回退会让 attempt 的超时、plan 的步骤预算全部失真。
     public long Advance(long deltaMs)

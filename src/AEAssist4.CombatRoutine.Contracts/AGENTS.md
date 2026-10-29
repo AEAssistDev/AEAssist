@@ -13,6 +13,7 @@
 - `Geometry/` — `Geometry`、`AoeShapes`（`AoeCircle`/`AoeCone`/`AoeRect`）、`AoeShapeExtensions`。角度一律用游戏约定：朝向 `f` 对应 `(sin f, 0, cos f)`，即 `Atan2(d.X, d.Z)`。
 - `Hosting/` — `ICombatRoutineHostAbilities` 能力门面：`Services`（`ICombatRoutineHostServices.Get<T>()`，未注册或类型身份不一致返回 null）、`Commands`、`Ipc`、`Chat`、`Log`；委托 `ChatCommandHandler`、`IpcMessageHandler`。
 - `Timeline/` — 时间轴纯值与宿主只读门面：`TimelineSchedule`、`TimelineSegment`、`TimelineTarget`、`TimelineBurstWindow`、`TimelineDotBlacklistEntry`、`ICombatTimeline`、窗口/角色/模式枚举。不解析 JSON、不引用 Core。
+- `Timing/` — `ICombatRoutineClock`：宿主提供的亚帧单调时钟（微秒）。只服务"这次搜索还能花多久"这类**帧内预算**，不替代 `Header.SampledAtMs` 当"现在是什么时候"。
 
 本目录直属 `.cs`：
 

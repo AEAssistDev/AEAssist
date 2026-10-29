@@ -893,6 +893,8 @@ interface AEAssist4.CombatRoutine.Contracts.ICombatFrame
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Entities { get; }
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot> Party { get; }
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.StatusSnapshot> Statuses { get; }
+interface AEAssist4.CombatRoutine.Contracts.ICombatRoutineClock
+  property System.Int64 ElapsedMicroseconds { get; }
 interface AEAssist4.CombatRoutine.Contracts.ICombatRoutineHostAbilities
   property AEAssist4.CombatRoutine.Contracts.IChatCommandHost Commands { get; }
   property AEAssist4.CombatRoutine.Contracts.ICombatRoutineHostServices Services { get; }

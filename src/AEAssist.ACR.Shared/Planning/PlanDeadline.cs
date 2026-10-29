@@ -8,8 +8,9 @@ namespace AEAssist.ACR.Shared.Planning;
 /// <para>
 /// 搜索需要知道"还剩多少微秒"，但如果它直接读 <see cref="Stopwatch"/>，
 /// 那个类就没法测——同样的输入每次跑出的节点数都不同，任何断言都会变成"大概"。
-/// 所以时间从外面注入：生产用 <see cref="StopwatchClock"/>，测试用
-/// <see cref="FakeClock"/>，两者对搜索而言是同一种东西。
+/// 所以时间从外面注入：生产用 <see cref="HostMicrosecondClock"/>（或粒度粗一档的
+/// <see cref="HostMonotonicClock"/>），测试用 <see cref="FakeClock"/>，
+/// 三者对搜索而言是同一种东西。
 /// </para>
 /// <para>
 /// <b>为什么不是"节点预算"。</b> 实测（真实诗人内核，同一次决策）：
@@ -64,6 +65,41 @@ public sealed class HostMonotonicClock : IPlanClock
 
     /// <inheritdoc />
     public long ElapsedMicroseconds => (_elapsedMs() - _originMs) * 1_000;
+}
+
+/// <summary>
+/// 把宿主的**微秒**单调读数适配成 <see cref="IPlanClock"/>。
+///
+/// <para>
+/// 与 <see cref="HostMonotonicClock"/> 只差单位，但那点差别在这里是致命的：
+/// 后者把毫秒乘 1000，把微秒喂进去会得到**高出一千倍**的读数，于是预算一瞬间就用完了，
+/// 每次搜索都在第一个节点前放弃。反过来把毫秒喂给本类，预算就永远用不完。
+/// 两个类都收同一个 <c>Func&lt;long&gt;</c>，编译器分不出对错——所以**单位写进类型名**，
+/// 让选错这件事必须在代码里看得见。
+/// </para>
+/// <para>
+/// 存在这个类的前提是宿主能给出亚毫秒读数：一帧只有几毫秒，毫秒口径下"还剩多少"只有三个
+/// 可区分的档，做不了预算。`ICombatRoutineClock` 给的就是微秒，本类是它在规划器侧的落点。
+/// </para>
+/// </summary>
+public sealed class HostMicrosecondClock : IPlanClock
+{
+    private readonly Func<long> _elapsedMicroseconds;
+    private readonly long _originMicroseconds;
+
+    /// <summary>
+    /// 用宿主的单调微秒读数构造。构造时取一次原点，之后所有读数都是相对它的差。
+    /// </summary>
+    /// <param name="elapsedMicroseconds">返回单调递增**微秒**数的委托（宿主 `ICombatRoutineClock`）。</param>
+    public HostMicrosecondClock(Func<long> elapsedMicroseconds)
+    {
+        _elapsedMicroseconds = elapsedMicroseconds
+            ?? throw new ArgumentNullException(nameof(elapsedMicroseconds));
+        _originMicroseconds = elapsedMicroseconds();
+    }
+
+    /// <inheritdoc />
+    public long ElapsedMicroseconds => _elapsedMicroseconds() - _originMicroseconds;
 }
 
 /// <summary>

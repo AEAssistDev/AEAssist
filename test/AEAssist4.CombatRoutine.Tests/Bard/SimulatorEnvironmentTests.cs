@@ -127,7 +127,11 @@ public sealed class SimulatorEnvironmentTests
     [Fact]
     public void ApplyingTheTableResolvesTheRealAdaptersWhereTheTableSaysSo()
     {
-        using var provider = BuildSimulatorServices(new SimulatedCombatWorld());
+        // 先把虚拟时钟推离零：容器刚建好时 `IClock` 读数是 0，那时"转发"与"恒返回零"
+        // 给出同样的答案，断言分不出两者（变异实测：把 provider 改成 `=> 0L` 仍然全绿）。
+        var world = new SimulatedCombatWorld();
+        world.Advance(1_234);
+        using var provider = BuildSimulatorServices(world);
 
         // 环境面：读世界与动作机制都是那一个世界实例，时钟是它的虚拟时钟。
         Assert.IsType<SimulatedCombatWorld>(provider.GetRequiredService<ICombatFrameSnapshotSource>());
@@ -137,6 +141,18 @@ public sealed class SimulatorEnvironmentTests
         var timeline = provider.GetRequiredService<ICombatTimeline>();
         Assert.IsType<CombatTimelineProvider>(timeline);
         Assert.Null(timeline.Current);
+
+        // 亚帧时钟同理：它必须是那个把 `IClock` 转一道手的生产 provider，
+        // 且读数就是容器里那个 `IClock` 的读数——这一条钉的是"契约接口 → Core 适配器"的映射，
+        // 只有走过 `ServiceRegistrar.Register` + `SimulatorEnvironment.Apply` 的容器才看得见它。
+        //
+        // 这里敢连读两次比相等，是因为环境表把 `IClock` 换成了模拟世界的虚拟时钟：
+        // 它只在 `Advance` 时变，两次读之间没有推进。换成真时钟这句话就不成立了。
+        var routineClock = provider.GetRequiredService<ICombatRoutineClock>();
+        Assert.IsType<CombatRoutineClockProvider>(routineClock);
+        Assert.Equal(
+            provider.GetRequiredService<IClock>().ElapsedMicroseconds,
+            routineClock.ElapsedMicroseconds);
 
         // 归属表说"跑真代码"的两个：解析结果必须是真实适配器的具体类型。
         Assert.Equal("MemApiClient", provider.GetRequiredService<IMemApiClient>().GetType().Name);

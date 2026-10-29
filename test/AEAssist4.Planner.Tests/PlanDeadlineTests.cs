@@ -139,7 +139,35 @@ public sealed class PlanDeadlineTests
     public void AMissingClockIsRejected()
     {
         Assert.Throws<ArgumentNullException>(() => new HostMonotonicClock(null!));
+        Assert.Throws<ArgumentNullException>(() => new HostMicrosecondClock(null!));
         Assert.Throws<ArgumentNullException>(() => PlanDeadline.After(null!, 100));
+    }
+
+    /// <summary>
+    /// **宿主注入的微秒时钟按原样使用，不乘一千**，且起点归零。
+    ///
+    /// <para>
+    /// 这个类之所以存在：帧内的搜索预算必须能在一帧中途到期，而宿主能给的亚帧读数
+    /// 已经是**微秒**。用 <see cref="HostMonotonicClock"/> 接它会把读数放大一千倍，
+    /// 预算看起来永远用不完——两个类收的是同一个 `Func&lt;long&gt;`，编译器分不出对错，
+    /// 所以判据必须落在行为上：喂 7 微秒就得走 7 微秒。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheMicrosecondHostClockDoesNotScaleWhatItIsGiven()
+    {
+        var nowMicroseconds = 5_000_000L;
+        var clock = new HostMicrosecondClock(() => nowMicroseconds);
+
+        // 构造即以当时的读数为原点 —— 绝对值无意义，只用于求差。
+        Assert.Equal(0, clock.ElapsedMicroseconds);
+
+        nowMicroseconds += 7;
+        Assert.Equal(7, clock.ElapsedMicroseconds);
+
+        // 反向钉住：走 1 毫秒就是 1000 微秒，而不是 1 或 1_000_000。
+        nowMicroseconds += 1_000;
+        Assert.Equal(1_007, clock.ElapsedMicroseconds);
     }
 
     /// <summary>

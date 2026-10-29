@@ -46,3 +46,28 @@ Core 代码 SHALL NOT 直接使用 `Environment.TickCount`/`TickCount64`、`Date
 
 - **WHEN** 模拟器在虚拟时钟上推进一帧
 - **THEN** 该帧的 `Header.SampledAtMs` 与模拟世界读到的 `IClock.ElapsedMs` 是同一个值，且在两次推进之间保持不变
+
+### Requirement: 亚帧读数只服务帧内预算
+
+`IClock` SHALL 另提供 `ElapsedMicroseconds`，与 `ElapsedMs` 同源、同单调、同一起点，实现 SHALL NOT 另起第二块表。它存在的理由只有一个：**帧内的搜索预算**。一次搜索要能在一帧中途因为"这一帧的时间用完了"而停下，而帧携带的时间戳在**一帧之内是常量**——拿它当预算的时钟，"预算用完了吗"这个判断永远返回"没有"，搜索会跑满状态空间才回来，把那一帧卡住。
+
+该读数 SHALL NOT 被当作"现在是什么时候"。调度链、计划推进与作者回调仍 SHALL 只认 `Header.SampledAtMs`：同一帧里两次读这个数得到的差值不是零，用它当帧时间会制造出帧内不一致。
+
+ACR 包 SHALL 经契约层拿到这个读数（`ICombatRoutineClock`），SHALL NOT 被授予 `IClock` 本身——包只依赖契约程序集，`IClock` 对它不可见这条边界不因本要求松动。宿主 SHALL NOT 让包自行取时钟。
+
+#### Scenario: 预算在一帧中途会用完
+
+- **WHEN** 一次搜索带着以微秒计的预算运行，而该帧远未结束
+- **THEN** 它在预算耗尽时返回并交出当时最好的方案；若把时钟换成帧时间戳，同一份输入会一直跑到前沿空了才返回——那正是这条要求要拦住的行为
+
+#### Scenario: 模拟环境刻意保持毫秒粒度
+
+- **WHEN** 模拟环境的虚拟时钟在某一时刻被读取 `ElapsedMicroseconds`
+- **THEN** 它等于 `ElapsedMs` 乘以一千，且两次推进之间不变
+
+模拟环境 SHALL 保持这个较粗的粒度：模拟器存在的意义是同一份输入跑两遍读数相同，让虚拟时钟自己走得更细会把这件事重新变成运气。代价是**在模拟器里做按时间截止的实验时，预算必须取毫秒整数倍**，否则会被静默量化，看起来像"预算没生效"。
+
+#### Scenario: 同一时基的两个单位不会互相漂
+
+- **WHEN** 连续读 `ElapsedMicroseconds`，再读 `ElapsedMs`
+- **THEN** 微秒读数除以一千不早于毫秒读数，两者不会出现负的时间差

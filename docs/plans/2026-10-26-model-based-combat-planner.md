@@ -833,6 +833,34 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       **试过池化 `PlannerState`，失败了，已回退**：堆只存索引后分配**从 1852 KiB 升到 3690 KiB**
       ——大结构体的 `List` 扩容要整体重新分配并拷贝，比按值入队更贵。记在这里免得下一个人重试。
       真正可行的方向是**减少状态拷贝次数**（`PlanStep` 链共享、索引化状态表示），不是换容器。
+      **端到端的那半现在有了第一个技术前置，且已修掉（2026-10-29）**：此前记的"`OnlinePlanner`/
+      `ExecutionBridge` 尚不存在"容易被读成"规划器没接进生产"——那是错的。
+      `src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs` 是真实生产类，
+      `src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs:369` 每帧调它的 `AdvanceThroughOneEvent`。
+      真正缺的是更窄的一件：`PlanExecutionLoop` 在 `src/` 里**零构造点**，而它接不进去的原因不是"没写"，
+      是**包内没有亚帧时间源**——`PlanDeadlineSearch.Run`（`src/AEAssist.ACR.Shared/Planning/PlanDeadlineSearch.cs:235`）
+      唯一的停止机制是 `PlanDeadline.IsExpired`，读 `IPlanClock.ElapsedMicroseconds`；而 ACR 包能看到的
+      唯一时间量 `frame.Header.SampledAtMs` 在**一帧之内是常量**。用帧时刻包一个时钟，一次 `Run` 里读数恒 0，
+      `IsExpired` 永远为假，搜索跑到前沿空才回来——视界 1800ms 要展开 217717 个节点，一帧跑不完。
+
+      已修的三层：`IClock` 增 `ElapsedMicroseconds`（`src/AEAssist4/Framework/Services/IClock.cs:30`，
+      实现 `src/AEAssist4/Framework/Services/Clock.cs:21`，**先除后取余**而不是 `ticks*1000000/frequency`
+      ——后者在 uptime 约 10.68 天越过 long 上限、读数变成负数，**但仍然单调**，所以破坏窗口只有
+      "一条 `PlanDeadline` 的构造与判定跨过那次翻转"）；契约层增 `ICombatRoutineClock`
+      （`src/AEAssist4.CombatRoutine.Contracts/Timing/ICombatRoutineClock.cs:16`）与它的 Core 落点
+      `CombatRoutineClockProvider`（`src/AEAssist4/Modules/CombatRoutine/Timing/CombatRoutineClockProvider.cs:17`）；
+      规划器侧增微秒原生的 `HostMicrosecondClock`（`src/AEAssist.ACR.Shared/Planning/PlanDeadline.cs:85`）
+      ——单位写进类型名，因为 `HostMonotonicClock` 收的是毫秒、会乘一千，两个类收同一个 `Func<long>`，
+      编译器分不出对错。
+
+      **模拟环境刻意保持 1ms 粒度**（`test/AEAssist4.Simulation/VirtualClock.cs:22` 由毫秒推导）：
+      模拟器存在的意义是同一份输入跑两遍读数相同，让虚拟时钟自己走得更细会把这件事重新变成运气。
+      代价是**在模拟器里做按时间截止的实验时预算必须取毫秒整数倍**，否则会被静默量化，看起来像"预算没生效"。
+      这条已写进 `openspec/specs/framework-monotonic-clock/spec.md` 的第三条 Requirement。
+
+      **这一步没有解决的东西**：它只让"预算能到期"，不让"方案要不要执行"有答案。
+      把 `PlanExecutionLoop` 接进 `BardPlannerBridge` 是**决策权变更**（生产上从此有一套东西在每帧
+      决定"照这个方案走"），必须单独一轮、单独评审。§12.3 的门槛也仍未冻结——现在才有资格去量。
 
 - [~] 确认晚到、提交失败、状态滞后、控制变化和模型拒载演练。
       **判定层已完成**：`PlanDrill` 把五种异常做成可判定的分类，每种都有**各自**的处置：
@@ -961,7 +989,7 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       而这正是前一次提交要消灭的那类错误——**修一个假归因时很容易当场写下第二个**。
       **第二次更正（第 79 轮评审 2/6 之后，2026-10-29）**：上面这段"已修"里我又写了一处假话。
       同一轮送出的评审 `d62566bc` 逐条核完给出 2/6，其中两条直接命中这段：①`ToyKernel` 驱动清单里
-      `PlanRecheckTests` 一次都没用过 `ToyKernel`（那一律是 `new BardPlanningKernel(30_000)`，6 处——其中 5 处是裸写法，第 6 处带命名参数 `constraints:`）；
+      `PlanRecheckTests` 一次都没用过 `ToyKernel`（那一律是 `new BardPlanningKernel(30_000)`，构造点计数见上一条）；
       ②"另一条唯一出处的也对不上了，一并收掉"并不成立——`.github/workflows/gate.yml` 头部本身就是
       第二份十二步顺序，而且它**真的对不上过**（`bf45062` 那行写"实验臂构建"，是 `7da2d1d` 改成
       "实验配置构建"的；这次提交把整行删了，没有改正它）。它还抓到一条我自己没看见的红：本轮在计划文档里写了被禁用的词，
@@ -977,20 +1005,20 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       真正用的正则是 `new \S*ToyKernel\s*\(`，数出 94。逐文件的数字没错，**方法说法错了**。
       ②`new BardPlanningKernel(30_000)` 的"6 处"里只有 5 处是裸写法，第 6 处
       （`test/AEAssist4.Planner.Tests/PlanRecheckTests.cs:103`）带命名参数 `constraints: banned`。
-      ③"`bf45062` 那行……本次提交才改成"是假的：改成"实验配置构建"的是 `7da2d1d`，
-      那次提交把整行删掉了、没有改正它。
+      ③"`bf45062` 那行写"实验臂构建"，本次提交才改成"是假的：改成"实验配置构建"的是 `7da2d1d`，
+      那次提交把整行删掉了、没有改正它；而"实验臂构建"这个词至少从 `8e2b94f` 起就在，`bf45062` 重排箭头清单时把它原样带过去了。
       **第四条是我自己实测推翻了两边的说法**：先前我在提交信息里写"`DocReferenceTests` 的 ±15 窗口
       对类型名强（`:29 → :500` 会红）、对成员行号弱（`:814 → :700` 仍然绿）"。评审说后半句错、
       `:700` 会红。我两个方向都实测了，**结论是两边都不准**：
-      把 `ToyKernel.cs:29` 改成 `:500` ⇒ **红**（`软项扫了 36 处…其中 1 处的标识符不在标称行 ±15 行内`）；
+      把 `ToyKernel.cs:29` 改成 `:500` ⇒ **红**（`其中 1 处的标识符不在标称行 ±15 行内`）；
       把 `BardPlanningKernel.cs:814` 改成 `:700` ⇒ **绿**，但原因不是"成员行号弱"——
-      而是**那一行压根没配出"标识符 + 引用"这一对**：`（`BardPlanningKernel.cs:814` 的
-      `if (atMs.DueAtMs <= state.NowMs)` 与` 右半段是代码片段、不是标识符（`IdentifierBodyPattern` 不含空格），
+      而是**那一行压根没配出"标识符 + 引用"这一对**：左边是 `（`，右边是代码片段
+      `if (atMs.DueAtMs <= state.NowMs)`，而 `IdentifierBodyPattern` 不接受含空格的片段，
       配对逻辑找不到左边可配的片段，这一处直接 `continue`（`DocReferenceTests.cs:525`
       "这一处引用没有可配的标识符：不归这一层管"）。
       所以这道网真正弱的地方是**"只认紧跟/夹连接词/引用在前三种配对形状"**，
       不是"对成员 vs 类型区别对待"。改行号而不改配对形状，它根本看不见——这比"弱"更值得知道，
-      因为它意味着**没有配对形状的行号引用是完全无守护的**。
+      因为它意味着**没有配对形状的行号引用只受"不越界"这一道守护，范围内的错行号完全看不见**。
       **探针证据的更正**：先前记的 `horizon=12000/0/-1000` 三行里，`0` 与 `-1000` 两行
       是**到不了的状态**（③ 已经把它们挡在 `StepAdvance` 之外），把它们当成"第一个出口的证据"
       正是这次提交要消灭的那类错误（读数声称了运行没做的事），已从证据里去掉；
