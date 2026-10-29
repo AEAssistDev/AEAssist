@@ -385,6 +385,76 @@ public sealed class PlanDeadlineSearchTests
             $"the seeded plan must be worth something; got {result.Score}");
     }
 
+    /// <summary>
+    /// **`Exhausted` 是可达的，且到达时 `IsIncumbent` 必须为假。**
+    ///
+    /// <para>
+    /// 这条修正一处我说错的话。上一轮我把"实际预算下够不着"写成了"不可达"，
+    /// 而实测（预算给足、只受时钟约束）它在小问题上确实可达：
+    /// </para>
+    /// <code>
+    /// h=600  ⇒ 展开    99 节点、exhausted、IsIncumbent=False（22.7ms）
+    /// h=900  ⇒ 展开  4944 节点、exhausted（178ms）
+    /// h=1800 ⇒ 展开 217717 节点（远超一帧预算）
+    /// h=3600 ⇒ 撞满 999993 仍未穷尽 ⇒ deadline
+    /// </code>
+    /// <para>
+    /// 这个区别要紧：**"功能没实现"与"功能实现了但当前问题规模用不上"是两件事**。
+    /// 后者才是真实情况——而它仍意味着 `IsIncumbent` 在生产预算下恒真，
+    /// 所以"incumbent 与结论可分"在产线上依然不可观测。
+    /// </para>
+    /// <para>
+    /// 判据用 h=600（99 节点、约 23ms，测试可接受）：必须 `Exhausted`、必须 `IsComplete`、
+    /// 必须 `IsIncumbent == false`。只断言 `Exhausted` 会漏掉"标成 incumbent"的实现。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ExhaustionIsReachableOnASmallEnoughProblem()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 冻结时钟 + 充足预算：唯一可能的停止原因是穷尽或深度。
+        var result = PlanDeadlineSearch.Run(
+            kernel, start, start.NowMs + 600,
+            PlanDeadline.After(new FakeClock(), 100_000_000),
+            maxDepth: 24, ZeroValue, buffer);
+
+        Assert.Equal(PlanSearchStopReason.Exhausted, result.StopReason);
+        Assert.True(result.IsComplete, "exhaustion is the only stop that counts as a complete conclusion");
+
+        // **穷尽时"目前最好"就是结论本身，不该标成 incumbent。**
+        Assert.False(result.IsIncumbent, "an exhausted search must not label its answer as an incumbent");
+
+        // 而且它确实产出了方案，否则"穷尽"就是空集上的真命题。
+        Assert.True(result.HasPlan);
+    }
+
+    /// <summary>
+    /// **同一个问题上预算不足时会落到 `Deadline` 且标成 incumbent**——
+    /// 与上一条形成对照，证明 `IsIncumbent` 真的是"有没有搜完"的标志，而不是常数。
+    ///
+    /// <para>
+    /// 两条一起才有意义：只测 `Exhausted` 会让 `IsIncumbent: false` 恒定通过，
+    /// 只测 `Deadline` 会让 `IsIncumbent: true` 恒定通过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheSameProblemUnderATightClockFallsBackToAnIncumbent()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var result = PlanDeadlineSearch.Run(
+            kernel, start, start.NowMs + 600,
+            PlanDeadline.After(new FakeClock { MicrosecondsPerRead = 1 }, 20),
+            maxDepth: 24, ZeroValue, buffer);
+
+        Assert.Equal(PlanSearchStopReason.Deadline, result.StopReason);
+        Assert.False(result.IsComplete);
+        Assert.True(result.IsIncumbent, "a deadline stop must be labelled as an incumbent");
+    }
+
     /// <summary>**退化输入返回空结果**，而不是崩。</summary>
     [Fact]
     public void DegenerateInputsReturnNoResult()
