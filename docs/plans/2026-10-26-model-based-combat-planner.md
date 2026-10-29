@@ -485,6 +485,21 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
          "incumbent 与结论可分"这件事在生产路径上不可观测。
       ③ 缓存**曾交出被自己校验器拒绝的方案**：`steps[1]` 已过去而 `IsUsableAt` 返回真。
          已加游标 `StepIndex` + `AlignTo`，但**执行回路仍跑不通**（见⑤）。
+      ④ ~~`ConstraintVersion` / `EnvironmentVersion` 在生产里从不变化~~ **已修**：
+         `EnvironmentVersion` 现在由内核自报（`IPlanningKernel.EnvironmentHash`，默认 0 = 不声明）
+         并由 `PlanOracle` 织入，与 `Constraints`/`ModelHash` 同一模式。诗人内核折入视界、动画锁与约束版本。
+         实测：哈希非 0、同参相等、动画锁变则不等、且能一路走到 `PlanReplanReason.EnvironmentChanged`。
+         变异"忽略动画锁" ⇒ 2 条红。`ConstraintVersion` 仍只有"内核给了约束集"时才动，
+         而诗人内核默认 `constraints = null` ⇒ 该分量在默认配置下仍为 0。**这一半仍未打通**。
+      ⑤ `replan` 命令**只证明触发判定**，不证明执行回路：真实 200 帧回路我试过但没做成——
+         缓存方案是以 `now=0` 为锚的扁平步数组，而重规划产出从第 0 步开始的新方案，
+         两者在时间上不可组合。每次都只是把失败往后挪一步。这需要**设计决策**（按绝对时刻锚定，
+         或只在安全边界换方案），不是一次修补。命令现在印 `scope=trigger-only executionLoop=unverified`。
+      ⑥ 变异盲区已部分填补：删除播种原先让 9 条 deadline 测试**全部存活**，
+         因为搜索循环在 h=1800 上自己也能找到方案。新增测试用"步数 > 展开数"
+         （实测 h=12000/20µs ⇒ `steps=22` 而 `expanded=5`）钉住"方案只能来自播种"，
+         现在删掉播种会变红。**"忽略 incumbent 是否更好"这条变异仍未被保护**：
+         常数 V 下所有终局分数相等，现有夹具没有可比较的差异。
       ④ `ConstraintVersion` / `EnvironmentVersion` 在生产里**从不变化**：
          `grep WithNextEnvironment` 零调用点、`BardPlanningKernel.Constraints` 为 null。
          四元组键实际只有 2/4 是活的，`ConstraintsChanged`/`EnvironmentChanged` 两档不可达。
