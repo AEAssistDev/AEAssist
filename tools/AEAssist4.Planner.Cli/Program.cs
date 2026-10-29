@@ -481,6 +481,35 @@ internal static class Program
     /// 用一个还没冻结的门槛去判"通过"，正是本仓反复禁止的形状。
     /// </para>
     /// </summary>
+    /// <summary>在可达状态上拟合一个线性 V（一次性训练成本，bench 不把它计入每帧读数）。</summary>
+    private static PlanLinearValue FitLinearValue(
+        IPlanningKernel kernel,
+        in PlannerState state,
+        long horizonMs,
+        Span<PlanAction> candidateBuffer)
+    {
+        var reachable = new PlannerState[512];
+        var reachCount = PlanCoverage.EnumerateReachable(
+            kernel, [state], depth: 3, reachable, default, candidateBuffer, out _);
+
+        var window = horizonMs - state.NowMs;
+        var features = new List<float[]>();
+        var targets = new List<float>();
+        for (var index = 0; index < reachCount; index++)
+        {
+            var sample = reachable[index];
+            var sampleHorizon = sample.NowMs + window;
+            var target = BardExactValue.ReturnToGo(
+                kernel, sample, sampleHorizon, PlanOracleLimits.Small, candidateBuffer);
+            if (float.IsNaN(target))
+                continue;
+            features.Add(PlanLinearValue.FeaturesOf(sample, sampleHorizon));
+            targets.Add(target);
+        }
+
+        return PlanLinearValue.Fit(features.ToArray(), targets.ToArray());
+    }
+
     private static int RunBench(string[] args)
     {
         var rounds = 100;
@@ -498,7 +527,18 @@ internal static class Program
         BardPlanningKernel.AddTarget(ref baseline, PlanTargetId.For(7UL, 1));
         var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
 
-        // 三个场景：单目标 / 双目标 / 机制密集（非零阶段 + 早战斗终点）。
+        // **必须用拟合的线性 V，不能用常数估值器。**
+        //
+        // 上一版量的是 `static (_, _) => 0f`——常数估值器，于是 `f = accumulated`，
+        // **完全不走估值路径**。而线上跑的一定是拟合模型，所以那个读数系统性低估了真实代价。
+        // 评审实测：换成拟合 V 后 p50 4.0→7.5ms、分配 1852→7469 KiB（约 2× 与 4×）。
+        // 一个"成本更低"的假读数比没有读数更危险——它会让预算决策建立在错的数上。
+        //
+        // 三个场景各自拟合一次（视界相同、环境不同）。
+        //
+        // **"机制密集"这一条我没做到**：`LatePhase` 只设 `Phase = 2`，
+        // `PlanEnvironmentStarts` 没有时间轴参数、bench 也从不填 `TimelineEvents`。
+        // 所以"覆盖机制密集场景"这句话**不成立**，本条记 `[~]` 正是因为这一半缺失。
         PlanEnvironmentFamily[] scenarios =
         [
             PlanEnvironmentFamily.SingleTargetBaseline,
@@ -516,10 +556,14 @@ internal static class Program
             var allocatedTotal = 0L;
 
             // 预热：第一轮包含 JIT 与静态初始化，计进去会把 p99 抬高一个数量级，
+            // **在该场景上拟合一个线性 V**（一次性训练成本，不计入每帧读数）。
+            // 用常数估值器量的数会系统性低估真实代价——线上跑的一定是拟合模型。
+            var value = FitLinearValue(kernel, state, horizon, candidateBuffer);
+
             // 而那与"稳态每帧多慢"无关。
             _ = PlanValueInducedSearch.Run(
                 kernel, state, horizon, nodeBudget: 60, maxDepth: 12,
-                static (_, _) => 0f, candidateBuffer);
+                (s, h) => value.ValueOf(s, h), candidateBuffer);
 
             for (var round = 0; round < rounds; round++)
             {
@@ -527,7 +571,7 @@ internal static class Program
                 var watch = Stopwatch.StartNew();
                 var result = PlanValueInducedSearch.Run(
                     kernel, state, horizon, nodeBudget: 60, maxDepth: 12,
-                    static (_, _) => 0f, candidateBuffer);
+                (s, h) => value.ValueOf(s, h), candidateBuffer);
                 watch.Stop();
                 allocatedTotal += GC.GetAllocatedBytesForCurrentThread() - before;
 
