@@ -226,4 +226,82 @@ public sealed class PlanEnvironmentStartsTests
             () => PlanEnvironmentStarts.Make(
                 PlanEnvironmentFamily.TwoEnemies, baseline, PlanTargetId.None, 4_000));
     }
+
+    /// <summary>
+    /// **机制密集族让时间轴事件真的参与决策**——这是本组里唯一一条考"时序"的用例。
+    ///
+    /// <para>
+    /// 前五族里，`LatePhase`/`TwoEnemies` 证明"奖励模型对这些维度不敏感"，
+    /// `EarlyCombatEnd`/`WithObligation` 证明"这两个维度能硬绑住"。但**没有一族**能证明
+    /// 时间轴事件参与决策：时间轴字段此前零内容消费者，造多复杂的起点都不改变搜索，
+    /// 读数必然一致（三族的分配读数 7.30/7.32/7.30 MiB 几乎逐位相同，那不是三份覆盖率证据）。
+    /// </para>
+    /// <para>
+    /// <b>判据不能是"分数必须不同"</b>——我第一版就是这么写的，实测 1040 vs 1040 直接红。
+    /// 原因：基线的最优方案本来就把第一发**敌对**动作放在 1200 之后，而窗口是 `[1200,1800)`，
+    /// 所以它没被挡；被挡掉的是 t=0 那五发敌对候选，最优方案本来就没选它们。
+    /// 分数相同是真的，但"相同"不等于"没影响"：dense 的轨迹多了一站 `adv(900)`
+    /// （击退那一刻），说明推进路径真的被时间轴改写。
+    /// </para>
+    /// <para>
+    /// 所以这里钉三件事：① 四条事件都在且种类各不相同（否则"机制密集"只是"时间轴非空"）；
+    /// ② **t=0 的每一发敌对候选都被挡掉**，而基线全部合法——这是决策层的差异，
+    /// 与内核级那条 `ADeclaredTargetableWindowGatesHostileActions` 互为印证；
+    /// ③ 这一族仍然可精确求解（挡掉了动作不等于把域关死）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheMechanismDenseFamilyBlocksHostileActionsAtZero()
+    {
+        var baseline = Baseline(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        const long horizonMs = 1_800;
+
+        var dense = Family(PlanEnvironmentFamily.MechanismDense, baseline);
+
+        // ① 四条事件、四种不同种类。
+        Assert.Equal(4, dense.TimelineEventCount);
+        var kinds = new HashSet<PlanTimelineEventKind>();
+        for (var index = 0; index < dense.TimelineEventCount; index++)
+            kinds.Add(dense.TimelineEvents[index].Kind);
+        Assert.Equal(4, kinds.Count);
+
+        // ② t=0 上，敌对候选在基线里合法、在机制密集族里非法。
+        var count = kernel.CandidateActions(baseline, buffer, out _);
+        var hostileChecked = 0;
+        for (var index = 0; index < count; index++)
+        {
+            var action = buffer[index];
+            if (!action.Target.IsEnemy)
+                continue;
+
+            hostileChecked++;
+            Assert.True(
+                kernel.IsLegal(baseline, action, out var plainReason),
+                $"action {action.ActionId} must be legal in the baseline: {plainReason}");
+            Assert.False(
+                kernel.IsLegal(dense, action, out var denseReason),
+                $"action {action.ActionId} must be blocked by the declared window");
+            Assert.Contains("targetable window", denseReason);
+        }
+
+        Assert.True(hostileChecked > 0, "the fixture must offer hostile candidates, or this test proves nothing");
+
+        // 把时钟挪进窗口，同一发又变得合法——否则上面那半只是"所有动作都被挡"。
+        var inside = dense.Clone();
+        inside.NowMs = 1_500;
+        for (var index = 0; index < count; index++)
+        {
+            var action = buffer[index];
+            if (!action.Target.IsEnemy)
+                continue;
+            Assert.True(
+                kernel.IsLegal(inside, action, out var reason),
+                $"action {action.ActionId} must be legal inside the window: {reason}");
+        }
+
+        // ③ 仍然可精确求解。
+        var result = PlanOracle.Solve(kernel, dense, dense.NowMs + horizonMs, PlanOracleLimits.Small, buffer);
+        Assert.True(result.OptimalityProven, "the dense family must still be solvable exactly");
+    }
 }

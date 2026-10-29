@@ -278,6 +278,50 @@ public struct PlannerState
     public readonly bool HasCombatEndedBy(long atMs) =>
         IsCombatEnded || (PlannerClock.IsKnown(CombatEndMs) && atMs >= CombatEndMs);
 
+    /// <summary>
+    /// 给定时刻是否落在一条**更窄的已声明可攻击区间**里。
+    ///
+    /// <para>
+    /// 返回 <c>null</c> 表示"时间轴没有对此作任何声明"——这是绝大多数状态的常态，
+    /// 此时可攻击性只看敌人槽位自己的读数。<b>只有时间轴真的宣布过区间</b>时它才返回 true/false。
+    /// </para>
+    /// <para>
+    /// **为什么必须返回可空而不是布尔**：把"没有声明"当成"不可攻击"会让所有没有时间轴的
+    /// 状态变成零合法动作（那是把缺陷换成另一个缺陷）；当成"可攻击"又会让声明失效。
+    /// 两者是不同的知识状态，必须能区分开。
+    /// </para>
+    /// <para>
+    /// 判定顺序是先取**所有**已声明区间的并，再看 <paramref name="atMs"/> 在不在并里：
+    /// 一场战斗可以有多个可攻击区间（破防窗口、转阶段窗口），各条声明之间是**或**的关系，
+    /// 不是"取最后一条"也不是"取交集"。也正因如此，一条区间不能因为另一条存在而被忽略。
+    /// </para>
+    /// <para>
+    /// 只认**可靠**戳（<see cref="PlanFactStamp.IsReliable"/>）：估计出来的窗口可以拿来排序候选，
+    /// 但不能否决一次合法动作——那等于用一个猜测去证明"这一发打不到"。
+    /// </para>
+    /// </summary>
+    public readonly bool? IsInsideDeclaredTargetableWindow(long atMs)
+    {
+        var declared = false;
+        for (var index = 0; index < TimelineEventCount; index++)
+        {
+            var slot = TimelineEvents[index];
+            if (slot.Kind != PlanTimelineEventKind.TargetableWindow || !slot.Stamp.IsReliable)
+                continue;
+
+            declared = true;
+
+            // 区间是**半开**的 [AtMs, EndMs)：两端各归一段，不会在接缝处同时属于两个区间。
+            // 终点未知时（EndMs 未知）按"从这一刻起一直开着"读——那是世界在说
+            // "我不知道它什么时候关"，而不是"它立刻关"。
+            var end = PlannerClock.IsKnown(slot.EndMs) ? slot.EndMs : long.MaxValue;
+            if (atMs >= slot.AtMs && atMs < end)
+                return true;
+        }
+
+        return declared ? false : null;
+    }
+
     /// <summary>搜索视界：战斗终点与调用方给的视界取小。</summary>
     public readonly long HorizonOf(long requestedHorizonMs) =>
         PlannerClock.IsKnown(CombatEndMs) && CombatEndMs < requestedHorizonMs ? CombatEndMs : requestedHorizonMs;
@@ -618,6 +662,26 @@ public struct PlannerState
         if (TimelineEventCount != other.TimelineEventCount || Phase != other.Phase || CombatEndMs != other.CombatEndMs)
             return false;
 
+        // 事件表的**内容**也必须比，不能只比条数。
+        //
+        // 只比条数的后果与上面那句同形：两个"条数相同、事件不同"的状态被判成同一个节点。
+        // 那意味着把事件真正填进状态之后，搜索**仍然看不见它们**——读数上一切正常，
+        // 而"已知的环境事件影响决策"这句话始终不成立。这一条是
+        // `PlanEnvironmentStarts` 那族"机制密集"起点能咬住的前提。
+        //
+        // `Stamp` 也进比较：`IsEnemyActionable` 只用**可靠戳**的窗口做硬判定
+        // （估计值不许进硬可行性，与 `PlanEnemySlot.IsActionable` 同一条规矩），
+        // 于是"同一个窗口，一个观测得到、一个只是估计"是两个不同的状态。
+        for (var index = 0; index < TimelineEventCount; index++)
+        {
+            var left = TimelineEvents[index];
+            var right = other.TimelineEvents[index];
+            if (left.Kind != right.Kind || left.AtMs != right.AtMs || left.EndMs != right.EndMs)
+                return false;
+            if (!left.Subject.Equals(right.Subject) || left.Stamp != right.Stamp)
+                return false;
+        }
+
         // 自己身上还有两个"影响决策但当时没进比较"的字段：读条可打断与减伤/免疫。
         // 减伤与免疫不做进状态的理由见 `ValueEquals` 的文档（它们是**派生**读数）——
         // 但可打断是真的独立事实，漏掉它会让"可打断"与"不可打断"同形。
@@ -750,6 +814,22 @@ public struct PlannerState
         hash = Mix(hash, (ulong)Phase);
         hash = Mix(hash, (ulong)CombatEndMs);
         hash = Mix(hash, (ulong)TimelineEventCount);
+
+        // 事件内容也进键：`ValueEquals` 比了它，这里就必须有它（单向约定）。
+        // 只混条数会让"同一时刻、不同种类"的两个状态撞进同一个桶——单向约定被破坏，
+        // 而症状只是缓存桶变大，看不出来。
+        for (var index = 0; index < TimelineEventCount; index++)
+        {
+            var slot = TimelineEvents[index];
+            hash = Mix(hash, (ulong)(byte)slot.Kind);
+            hash = Mix(hash, (ulong)slot.AtMs);
+            hash = Mix(hash, (ulong)slot.EndMs);
+            hash = Mix(hash, (ulong)slot.Subject.LifecycleOrdinal);
+            hash = Mix(hash, slot.Subject.ObjectId);
+            hash = Mix(hash, (ulong)(byte)slot.Stamp.Origin);
+            hash = Mix(hash, (ulong)(byte)slot.Stamp.Confidence);
+        }
+
         hash = Mix(hash, CastInterruptible ? 1UL : 0UL);
         hash = Mix(hash, (ulong)GaugeSlotCount);
         for (var index = 0; index < SelfStatusCount; index++)

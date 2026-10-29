@@ -224,4 +224,271 @@ public sealed class BardEventScheduleTests
 
         Assert.True(advanceCount > 0, "with zero wait allowance the search must reach the horizon through advance steps");
     }
+
+    /// <summary>
+    /// **时间轴事件进事件表。**
+    ///
+    /// <para>
+    /// 这条守的是一个非常安静的结构缺口：`PlannerState.TimelineEvents` 在此之前
+    /// 全仓**零生产写入者、零消费者**。世界把已宣布的伤害/击退/区间/阶段填进状态，
+    /// 推进路径却只读状态自带的计时器 ⇒ 事件表再密也不改变任何一次推进，
+    /// 而所有既有断言依然全绿（它们测的是"状态自带的计时器"）。
+    /// </para>
+    /// <para>
+    /// 夹具刻意让 GCD 落在时间轴事件**之后**：一个"只读状态计时器"的实现在这里会报
+    /// <c>GcdReady</c>@5000，而正确答案是 <c>DamageTaken</c>@700。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ATimelineEventBecomesAnEventTheSchedulerReports()
+    {
+        var kernel = MakeKernel();
+        var state = kernel.CreateStart();
+        state.GcdRemainingMs = 5_000;
+
+        state.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.Damage,
+            AtMs = 700,
+            Stamp = PlanFactStamp.Observed
+        };
+        state.TimelineEventCount = 1;
+
+        Assert.True(kernel.AdvanceToNextEvent(state, 120_000, out var next, out var atMs));
+
+        // 最早的一刻是时间轴宣布的那一下，不是 GCD 就绪。
+        Assert.Equal(700, atMs.DueAtMs);
+        Assert.Equal(PlanEventKind.DamageTaken, atMs.Kind);
+        Assert.NotEqual(PlanEventKind.GcdReady, atMs.Kind);
+        Assert.Equal(700, next.NowMs);
+    }
+
+    /// <summary>
+    /// **可攻击区间报两端。**
+    ///
+    /// <para>
+    /// 只报开启端的话，推进路径永远不会停在窗口关闭那一刻，于是"这段时间打不了"
+    /// 只在窗口开头成立一次、之后照打不误——而那是**最坏的一种错**：它让一个更严格的
+    /// 环境读起来像一个更宽松的环境。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ATargetableWindowReportsBothEnds()
+    {
+        var kernel = MakeKernel();
+        var state = kernel.CreateStart();
+        state.GcdRemainingMs = 9_000;
+
+        state.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.TargetableWindow,
+            AtMs = 1_000,
+            EndMs = 2_000,
+            Stamp = PlanFactStamp.Observed
+        };
+        state.TimelineEventCount = 1;
+
+        // 第一站：开窗。
+        Assert.True(kernel.AdvanceToNextEvent(state, 120_000, out var atOpen, out var openKey));
+        Assert.Equal(1_000, openKey.DueAtMs);
+        Assert.Equal(PlanEventKind.EnemyTargetabilityChanged, openKey.Kind);
+
+        // 第二站：关窗——同一类，但时刻不同。只报开端的实现会直接跳到 GCD@9000 之后。
+        Assert.True(kernel.AdvanceToNextEvent(atOpen, 120_000, out var atClose, out var closeKey));
+        Assert.Equal(2_000, closeKey.DueAtMs);
+        Assert.Equal(PlanEventKind.EnemyTargetabilityChanged, closeKey.Kind);
+        Assert.Equal(2_000, atClose.NowMs);
+    }
+
+    /// <summary>
+    /// **同类事件不同种类不塌成一类**：击退与阶段切换各有自己的格子。
+    ///
+    /// <para>
+    /// 三格是这一次补齐的（<see cref="PlanEventKind.DamageTaken"/>、
+    /// <see cref="PlanEventKind.Knockback"/>、<see cref="PlanEventKind.PhaseChanged"/>）。
+    /// 都塞进某一格的话，这件事在读数上完全看不出来——事件确实被报出来了，
+    /// 只是报成了一个错误的种类，而种类决定同刻次序。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void KnockbackAndPhaseChangeKeepTheirOwnKinds()
+    {
+        var kernel = MakeKernel();
+        var state = kernel.CreateStart();
+        state.GcdRemainingMs = 9_000;
+
+        state.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.Knockback,
+            AtMs = 400,
+            Stamp = PlanFactStamp.Observed
+        };
+        state.TimelineEvents[1] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.PhaseChange,
+            AtMs = 800,
+            Stamp = PlanFactStamp.Observed
+        };
+        state.TimelineEventCount = 2;
+
+        Assert.True(kernel.AdvanceToNextEvent(state, 120_000, out var afterKnockback, out var knockbackKey));
+        Assert.Equal(400, knockbackKey.DueAtMs);
+        Assert.Equal(PlanEventKind.Knockback, knockbackKey.Kind);
+
+        Assert.True(kernel.AdvanceToNextEvent(afterKnockback, 120_000, out _, out var phaseKey));
+        Assert.Equal(800, phaseKey.DueAtMs);
+        Assert.Equal(PlanEventKind.PhaseChanged, phaseKey.Kind);
+    }
+
+    /// <summary>
+    /// **已经过去的时间轴事件不是事件。**
+    ///
+    /// <para>
+    /// 内核的推进只认严格未来（"原地不动不是事件"）。时间轴里留着一条已经发生的记录
+    /// ——那是观测的正常形态，不是缺陷——但它绝不能让推进停在现在或倒退。
+    /// 与 <see cref="AdvanceToNextEventRefusesZeroAdvance"/> 是同一条规矩的时间轴版本：
+    /// 那条守的是"零推进"，这条守的是"过去更不行"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ATimelineEventInThePastIsNotAnEvent()
+    {
+        var kernel = MakeKernel();
+        var state = kernel.CreateStart();
+        state.NowMs = 1_000;
+        state.GcdRemainingMs = 3_000;
+
+        state.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.Damage,
+            AtMs = 500,
+            Stamp = PlanFactStamp.Observed
+        };
+        state.TimelineEventCount = 1;
+
+        Assert.True(kernel.AdvanceToNextEvent(state, 120_000, out var next, out var atMs));
+
+        // 停的是 GCD，不是那条已经过去的伤害。
+        Assert.Equal(4_000, atMs.DueAtMs);
+        Assert.Equal(PlanEventKind.GcdReady, atMs.Kind);
+        Assert.Equal(4_000, next.NowMs);
+    }
+
+    /// <summary>
+    /// **已声明的可攻击区间比槽位读数更窄时，以区间为准。**
+    ///
+    /// <para>
+    /// 这条守的是"事件被报出来"与"事件影响决策"之间的那道缝。仅把区间送进事件表只能让
+    /// 推进停在窗口两端（<see cref="ATargetableWindowReportsBothEnds"/> 已守那一半）；
+    /// 如果没有任何判定去读它，那么"这两个 GCD 里它打不了"这件事在搜索里**完全不存在**——
+    /// 区间成了一个只有读数意义的装饰。
+    /// </para>
+    /// <para>
+    /// 三组判据：① 区间外的一发必须非法（否则区间无效）；② 区间内必须合法
+    /// （否则判据把整个域关死了）；③ 时间轴什么都没说时必须合法
+    /// （否则所有没有时间轴的状态变成零合法动作，那是把缺陷换成另一个缺陷）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ADeclaredTargetableWindowGatesHostileActions()
+    {
+        var kernel = MakeKernel();
+        var state = kernel.CreateStart();
+        state.GcdRemainingMs = 0;
+        BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+
+        var enemy = state.Enemies[0].Identity;
+        Span<PlanAction> candidates = stackalloc PlanAction[PlanCapacity.CandidateActions];
+        var count = kernel.CandidateActions(state, candidates, out _);
+
+        // 先找一发带敌对目标的动作当判据载体（没有它，这一条测试什么也证明不了）。
+        PlanAction hostile = default;
+        var found = false;
+        for (var index = 0; index < count; index++)
+        {
+            if (!candidates[index].Target.IsEnemy)
+                continue;
+            hostile = candidates[index];
+            found = true;
+            break;
+        }
+
+        Assert.True(found, "the fixture must offer at least one hostile-target action");
+
+        // ③ 基线：时间轴什么都没说 ⇒ 合法。
+        Assert.True(kernel.IsLegal(state, hostile, out var baselineReason), baselineReason);
+
+        // ① 声明一个 [5_000, 6_000) 的窗口，而现在（0）在窗口外 ⇒ 非法。
+        var outside = state.Clone();
+        outside.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.TargetableWindow,
+            AtMs = 5_000,
+            EndMs = 6_000,
+            Stamp = PlanFactStamp.Observed
+        };
+        outside.TimelineEventCount = 1;
+        Assert.False(kernel.IsLegal(outside, hostile, out var outsideReason));
+        Assert.Contains("targetable window", outsideReason);
+
+        // ② 把现在挪进窗口 ⇒ 又合法（窗口是"允许"，不是"禁止"）。
+        var inside = outside.Clone();
+        inside.NowMs = 5_500;
+        Assert.True(kernel.IsLegal(inside, hostile, out var insideReason), insideReason);
+
+        // 半开区间：终点那一刻已经不在窗口里。
+        var atEnd = outside.Clone();
+        atEnd.NowMs = 6_000;
+        Assert.False(kernel.IsLegal(atEnd, hostile, out _));
+    }
+
+    /// <summary>
+    /// **估计出来的窗口不参与硬判定。**
+    ///
+    /// <para>
+    /// 与 <see cref="PlanEnemySlot.IsActionable"/> 同一条规矩：估计值可以拿来排序候选，
+    /// 但不能进硬可行性——用一个猜测去证明"这一发打不到"，就是把猜测当成了证据。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnEstimatedTargetableWindowDoesNotGateActions()
+    {
+        var kernel = MakeKernel();
+        var state = kernel.CreateStart();
+        state.GcdRemainingMs = 0;
+        BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+
+        Span<PlanAction> candidates = stackalloc PlanAction[PlanCapacity.CandidateActions];
+        var count = kernel.CandidateActions(state, candidates, out _);
+
+        PlanAction hostile = default;
+        var found = false;
+        for (var index = 0; index < count; index++)
+        {
+            if (!candidates[index].Target.IsEnemy)
+                continue;
+            hostile = candidates[index];
+            found = true;
+            break;
+        }
+
+        Assert.True(found, "the fixture must offer at least one hostile-target action");
+
+        var state1 = state.Clone();
+        state1.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.TargetableWindow,
+            AtMs = 5_000,
+            EndMs = 6_000,
+            Stamp = PlanFactStamp.Estimated
+        };
+        state1.TimelineEventCount = 1;
+
+        Assert.True(kernel.IsLegal(state1, hostile, out var reason), reason);
+
+        // 而同一个窗口换成可靠戳，判定就要生效——否则上面那条"合法"什么也没证明。
+        var reliable = state1.Clone();
+        reliable.TimelineEvents[0].Stamp = PlanFactStamp.Observed;
+        Assert.False(kernel.IsLegal(reliable, hostile, out _));
+    }
 }

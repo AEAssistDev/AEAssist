@@ -15,8 +15,18 @@ namespace AEAssist.ACR.Shared.Planning;
 /// </summary>
 public static class PlanEventOrder
 {
-    /// <summary>事件种类的条数（枚举里固定这么多）。</summary>
-    public const int KindCount = 16;
+    /// <summary>
+    /// 事件种类的条数（枚举里固定这么多）。
+    ///
+    /// <para>
+    /// 16 → 19（2026-10-29）：补上 <see cref="PlanEventKind.DamageTaken"/>、
+    /// <see cref="PlanEventKind.Knockback"/>、<see cref="PlanEventKind.PhaseChanged"/> 三格。
+    /// 补它们的理由不是"枚举里缺点东西"，而是时间轴事件在此之前**没有可落脚的种类**，
+    /// 于是"已知的环境事件影响决策"这句话在推进路径上始终不成立。排序理由写在
+    /// <see cref="PlanEventKind"/> 自己的文档里。
+    /// </para>
+    /// </summary>
+    public const int KindCount = 19;
 
     /// <summary>
     /// 全部种类按结算顺序排列：下标即"第几个结算"。边界测试逐项比对这份表与枚举，
@@ -34,7 +44,10 @@ public static class PlanEventOrder
         PlanEventKind.StatusApplied,
         PlanEventKind.BuffExpired,
         PlanEventKind.DotTick,
+        PlanEventKind.DamageTaken,
+        PlanEventKind.Knockback,
         PlanEventKind.EnemyAppeared,
+        PlanEventKind.PhaseChanged,
         PlanEventKind.EnemyTargetabilityChanged,
         PlanEventKind.EnemyDisappeared,
         PlanEventKind.RandomResolution,

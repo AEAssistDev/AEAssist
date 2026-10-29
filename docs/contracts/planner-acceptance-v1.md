@@ -365,6 +365,52 @@ WithObligation            是         33    1040.0  [107, 36976, 3562]
 **所以 §3.4.1 的五族实测仍然有价值**（它证明环境族分层当前不可行，避免 P5 重复踩坑），
 但它**不是 P4 的欠账**：P4 从未要求按环境族分层。
 
+#### 3.4.3 第六族：机制密集（2026-10-29 补）
+
+§3.4.1 那张表里五族**全部**不动时间轴，所以它证明不了"覆盖机制密集场景"。
+当时的原因不在夹具，在结构：`PlannerState.TimelineEvents` **零内容消费者**——
+`ValueEquals`/`ComputeCheapKey` 只比条数，`BardEventSchedule.Walk` 一行都不读它，
+`IsLegal` 也不看它。于是无论起点造得多复杂，搜索行为都不会变，读数必然一致
+（三族的分配读数 7.30/7.32/7.30 MiB 几乎逐位相同，那不是三份覆盖率证据）。
+
+先补三层结构前置，再造第六族：
+
+| 层 | 改动 | 不改会怎样 |
+|---|---|---|
+| 身份 | `ValueEquals`/`ComputeCheapKey` 逐格比/混 `Kind`/`AtMs`/`EndMs`/`Subject`/`Stamp` | 两个"条数相同、事件不同"的状态被判成同一节点，事件填了也看不见 |
+| 种类 | `PlanEventKind` 16 → 19，补 `DamageTaken`/`Knockback`/`PhaseChanged` | 时间轴的四类事件在结算序里没有对应物，报出来也无序可排 |
+| 消费者 | `BardEventSchedule.Walk` 读 `TimelineEvents`（区间**两端都报**）；`IsLegal` 用 `IsInsideDeclaredTargetableWindow` 否决窗口外的敌对动作 | 事件被报进队列却没有任何判定用它 ⇒ "填了但没人读"换个位置重现 |
+
+新增 `PlanEnvironmentFamily.MechanismDense`：伤害 +600、击退 +900、可攻击区间 `[+1200,+1800)`、
+阶段切换 +2100，全部落在评测视界（1800）内。实测它**确实改变了行为**：
+
+```
+bench: scenario=MechanismDense p50=1.92ms p95=2.25ms p99=2.47ms alloc=1025433B
+       timelineEvents=4 steps=7 score=880.00
+（对照三族：timelineEvents=0 steps=6 score=1040.00）
+```
+
+**t=0 的五发敌对候选**（`id=100/113/3560/7406/7407`）在基线里全部合法，
+在机制密集族里**全部**被区间挡掉（理由串 `a declared targetable window says this instant cannot be attacked`）；
+把时钟挪到 1500 又全部合法——证明区间是**允许**而不是禁止。
+
+**一条我写错又改掉的判据**：第一版断言"最优分数必须不同"，实测 **1040 vs 1040** 直接红。
+原因是基线的最优方案本来就把第一发敌对动作放在 1200 之后，窗口没挡到它；被挡掉的是
+最优方案本来就没选的那五发。分数相同是真的，但"相同"不等于"没影响"——判据改成
+"t=0 每一发敌对候选都被挡、挪进窗口后又都合法"。
+变异验证：把窗口改成 `AtMs == EndMs` 的空区间 ⇒ 该用例 1 红。
+
+**这次补的东西没有改变的三件事**：
+
+1. 生产路径行为逐位不变（`replan` 仍是 `replans=58 keeps=141 executedActions=86 executedAdvances=55`）
+   ——因为还没有任何生产者往 `TimelineEvents` 里写，`BardPlanningKernel.CreateStart` 从不填。
+   第六族是**夹具**，不是生产接线；把它读成"线上一半时间轴"会高估进度。
+2. `DamageTaken` **不带伤害量**、`Knockback` **不改距离**、`PhaseChanged` **不设阶段号**——
+   `PlanTimelineEvent` 里没有这些字段，凭空造数会让收益与真实结算脱钩。所以现在它们
+   只贡献"必须停在这一刻"，不贡献收益。
+3. 端到端基准仍然没有对象（`OnlinePlanner`/`ExecutionBridge` 不存在），
+   所以必过门"泛化"要求的分层报告**仍未满足**，`bench` 仍印 `verdict=reported-only`。
+
 ## 3.5 sealed 运行记录
 
 ### 3.5.1 首次运行（2026-10-29T04:33:15Z）

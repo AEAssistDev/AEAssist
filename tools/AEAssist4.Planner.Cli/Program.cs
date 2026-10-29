@@ -606,16 +606,19 @@ internal static class Program
         // 评审实测：换成拟合 V 后 p50 4.0→7.5ms、分配 1852→7469 KiB（约 2× 与 4×）。
         // 一个"成本更低"的假读数比没有读数更危险——它会让预算决策建立在错的数上。
         //
-        // 三个场景各自拟合一次（视界相同、环境不同）。
+        // 各场景各自拟合一次（视界相同、环境不同）。
         //
-        // **"机制密集"这一条我没做到**：`LatePhase` 只设 `Phase = 2`，
-        // `PlanEnvironmentStarts` 没有时间轴参数、bench 也从不填 `TimelineEvents`。
-        // 所以"覆盖机制密集场景"这句话**不成立**，本条记 `[~]` 正是因为这一半缺失。
+        // **"机制密集"曾经做不到**：`LatePhase` 只设 `Phase = 2`，`PlanEnvironmentStarts`
+        // 没有时间轴参数、bench 也从不填 `TimelineEvents`，所以"覆盖机制密集场景"那句话
+        // 在上一版**不成立**。现在 `MechanismDense` 族会写四条时间轴事件，而事件已有两个
+        // 真实消费者（`BardEventSchedule` 报成事件、`IsLegal` 用可攻击区间否决），
+        // 于是这一族**能**改变搜索行为——是否真改变了由 `timelineEvents`/`nodes` 读数回答。
         PlanEnvironmentFamily[] scenarios =
         [
             PlanEnvironmentFamily.SingleTargetBaseline,
             PlanEnvironmentFamily.TwoEnemies,
-            PlanEnvironmentFamily.LatePhase
+            PlanEnvironmentFamily.LatePhase,
+            PlanEnvironmentFamily.MechanismDense
         ];
 
         foreach (var family in scenarios)
@@ -655,7 +658,20 @@ internal static class Program
 
             var distribution = PlanLatencySampler.Summarize(
                 samples, (double)allocatedTotal / rounds);
-            Console.WriteLine($"bench: scenario={family} {distribution.Describe()}");
+
+            // **把"这一族到底有没有改变搜索"变成读数，而不是注释里的断言。**
+            //
+            // 上一版三族的分配读数 7.30/7.32/7.30 MiB 几乎逐位相同，那不是三份覆盖率证据，
+            // 是同一份读数量了三遍。现在每族额外印出时间轴条数、展开节点数与方案步数：
+            // 机制密集族若与基线在这些量上也相同，那它同样只是基线的副本，读数会直接说出来。
+            var probe = PlanValueInducedSearch.Run(
+                kernel, state, horizon, nodeBudget: 60, maxDepth: 12,
+                (s, h) => value.ValueOf(s, h), candidateBuffer);
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"bench: scenario={family} {distribution.Describe()} "
+                + $"timelineEvents={state.TimelineEventCount} "
+                + $"steps={probe.StepCount} score={probe.Score:F2}"));
         }
 
         // **如实标注未判定的部分**：门槛未冻结，所以这里没有 pass/fail。

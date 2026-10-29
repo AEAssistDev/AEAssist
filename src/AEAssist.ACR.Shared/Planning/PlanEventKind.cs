@@ -24,6 +24,23 @@ namespace AEAssist.ACR.Shared.Planning;
 /// <item><description><see cref="WaitBoundary"/> 最后：等待边界是**派生**事件（"下一次有意义事件"），
 /// 同刻的真实机制事件必须先结算完，否则等待会在机制事件之前抢走这一毫秒。</description></item>
 /// </list>
+/// <para>
+/// <b>环境事件的三格是后来补上的，理由同属上面那套规则</b>（2026-10-29）。补它们的原因是
+/// <see cref="PlanTimelineEventKind"/> 的六类里有四类在推进路径上**没有对应种类**，
+/// 于是"已知的环境事件影响决策"这句话始终不成立——事件被填进状态也没人读。
+/// 逐条：
+/// </para>
+/// <list type="bullet">
+/// <item><description><see cref="DamageTaken"/> 排在 <see cref="DotTick"/> 之后：同刻两类都是伤害，
+/// 先结**自己挂上去的**那一跳（那是自己的投资在兑现），再结环境收的账。
+/// 它必须早于 <see cref="ObligationDeadline"/>——同一条规则：义务要看这一下打没打进来，
+/// 否则"减伤覆盖了这次伤害"永远差一拍。</description></item>
+/// <item><description><see cref="Knockback"/> 排在 <see cref="DamageTaken"/> 之后：击退通常伴随伤害，
+/// 先把伤害结掉，"这一下活没活下来"才有答案；再处理位移，因为位移改的是**之后**的射程与站位。</description></item>
+/// <item><description><see cref="PhaseChanged"/> 排在 <see cref="EnemyTargetabilityChanged"/> 之前：
+/// 阶段是**因**、可攻击区间是**果**。同一毫秒里时间轴同时宣布两者时，
+/// 先落阶段、再落区间，否则区间会被上一个阶段的规则判一次。</description></item>
+/// </list>
 /// </summary>
 public enum PlanEventKind : byte
 {
@@ -47,16 +64,41 @@ public enum PlanEventKind : byte
     BuffExpired = 8,
     /// <summary>DoT 跳伤。</summary>
     DotTick = 9,
+    /// <summary>
+    /// 已知的环境伤害落到玩家身上（时间轴宣布的伤害事件）。
+    ///
+    /// <para>
+    /// 它只提供**边界与义务锚点**，不提供伤害量：<see cref="PlanTimelineEvent"/> 不带威力/伤害数值，
+    /// 而凭空造一个数会让收益与真实结算脱钩且没有任何可见症状。
+    /// 量级缺口登记在 <see cref="PlanTimelineEventKind.Damage"/> 的文档里。
+    /// </para>
+    /// </summary>
+    DamageTaken = 10,
+    /// <summary>
+    /// 击退落地（时间轴宣布的击退事件）。同 <see cref="DamageTaken"/>：边界与锚点，
+    /// 位移量不可表示，所以不改距离读数。
+    /// </summary>
+    Knockback = 11,
     /// <summary>敌人出现。</summary>
-    EnemyAppeared = 10,
+    EnemyAppeared = 12,
+    /// <summary>
+    /// 阶段切换（时间轴宣布的阶段事件）。
+    ///
+    /// <para>
+    /// 排在 <see cref="EnemyTargetabilityChanged"/> 之前：阶段是因、区间是果。
+    /// 目标阶段号不可表示（<see cref="PlanTimelineEvent"/> 没有这个字段），
+    /// 所以它现在是"一个必须停下来的时刻"，不是"把 <see cref="PlannerState.Phase"/> 设成某个值"。
+    /// </para>
+    /// </summary>
+    PhaseChanged = 13,
     /// <summary>敌人可攻击性变化（含免疫/不可选中）。</summary>
-    EnemyTargetabilityChanged = 11,
+    EnemyTargetabilityChanged = 14,
     /// <summary>敌人消失。</summary>
-    EnemyDisappeared = 12,
+    EnemyDisappeared = 15,
     /// <summary>随机机制判定（离线世界的确定性节拍也走这一格）。</summary>
-    RandomResolution = 13,
+    RandomResolution = 16,
     /// <summary>义务截止点。</summary>
-    ObligationDeadline = 14,
+    ObligationDeadline = 17,
     /// <summary>等待边界（派生事件，只在有意义事件附近生成）。</summary>
-    WaitBoundary = 15
+    WaitBoundary = 18
 }

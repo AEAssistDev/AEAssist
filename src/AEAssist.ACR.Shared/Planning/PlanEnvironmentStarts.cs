@@ -57,7 +57,25 @@ public enum PlanEnvironmentFamily : byte
     EarlyCombatEnd = 3,
 
     /// <summary>带一条目标面义务：考"义务面"这一层。</summary>
-    WithObligation = 4
+    WithObligation = 4,
+
+    /// <summary>
+    /// 机制密集：时间轴上同时宣布伤害、击退、可攻击区间与阶段切换。
+    ///
+    /// <para>
+    /// 这一族是为了填 §3.4 里那句"'覆盖机制密集场景'这句话不成立"。此前四族都只动
+    /// <see cref="PlannerState"/> 里**本来就被奖励模型读到过**的字段（敌人数量、阶段号、
+    /// 战斗终点、义务），而时间轴事件在推进路径上零消费者 ⇒ 无论起点造得多复杂，
+    /// 搜索行为都不会变，读数也就必然一致（三族分配 7.30/7.32/7.30 MiB 正是这个形状）。
+    /// </para>
+    /// <para>
+    /// 现在时间轴事件有两个真实消费者：<see cref="Jobs.Bard.BardEventSchedule"/> 把它们
+    /// 报成事件（推进会在那一刻停下），<see cref="Jobs.Bard.BardPlanningKernel.IsLegal"/>
+    /// 用已声明的可攻击区间否决窗口外的敌对动作。所以这一族**能**改变搜索行为，
+    /// 它是不是真的改变了，由读数回答，不由这里的注释断言。
+    /// </para>
+    /// </summary>
+    MechanismDense = 5
 }
 
 /// <summary>
@@ -84,7 +102,8 @@ public static class PlanEnvironmentStarts
         PlanEnvironmentFamily.TwoEnemies,
         PlanEnvironmentFamily.LatePhase,
         PlanEnvironmentFamily.EarlyCombatEnd,
-        PlanEnvironmentFamily.WithObligation
+        PlanEnvironmentFamily.WithObligation,
+        PlanEnvironmentFamily.MechanismDense
     ];
 
     /// <summary>
@@ -156,6 +175,48 @@ public static class PlanEnvironmentStarts
                     PlanFactStamp.Observed);
                 return state;
 
+            case PlanEnvironmentFamily.MechanismDense:
+                // 四条事件各占一格，全部落在评测视界之内——落在视界外的事件按构造是 no-op，
+                // 那正是上一版 `EarlyCombatEnd` 与 `WithObligation` 都踩过的坑。
+                //
+                // 窗口取 `[+1200, +1800)`：它必须**真的**把某个敌对动作挡在外面，否则这一族
+                // 只是"时间轴里有东西"而不是"时间轴改变了搜索"。取到视界边缘是为了让
+                // 窗口之后仍然有动作可做——若窗口一直开到视界末，这一族会退化成不可行，
+                // 那时"机制密集"考的就成了可行性而不是时序。
+                var at = state.NowMs;
+                var count = 0;
+                state.TimelineEvents[count++] = new PlanTimelineEvent
+                {
+                    Kind = PlanTimelineEventKind.Damage,
+                    AtMs = at + 600,
+                    Stamp = PlanFactStamp.Observed
+                };
+                state.TimelineEvents[count++] = new PlanTimelineEvent
+                {
+                    Kind = PlanTimelineEventKind.Knockback,
+                    AtMs = at + 900,
+                    Stamp = PlanFactStamp.Observed
+                };
+                state.TimelineEvents[count++] = new PlanTimelineEvent
+                {
+                    Kind = PlanTimelineEventKind.TargetableWindow,
+                    AtMs = at + 1_200,
+                    EndMs = at + 1_800,
+                    Stamp = PlanFactStamp.Observed
+                };
+                state.TimelineEvents[count++] = new PlanTimelineEvent
+                {
+                    Kind = PlanTimelineEventKind.PhaseChange,
+                    AtMs = at + 2_100,
+                    Stamp = PlanFactStamp.Observed
+                };
+                state.TimelineEventCount = count;
+
+                // 阶段号**不**跟着改：`PhaseChange` 事件登记的是"这里必须停一下"，
+                // 而目标阶段号在 `PlanTimelineEvent` 里不可表示（见 `PlanEventKind.PhaseChanged`
+                // 的注释）。凭空写 `Phase = 3` 会把"我知道有个切换点"夸大成"我知道切到哪"。
+                return state;
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown environment family.");
         }
@@ -196,5 +257,6 @@ public static class PlanEnvironmentStarts
         $"enemies={baseline.EnemyCount}->{family.EnemyCount} "
         + $"phase={baseline.Phase}->{family.Phase} "
         + $"combatEnd={baseline.CombatEndMs}->{family.CombatEndMs} "
-        + $"obligations={baseline.ObligationCount}->{family.ObligationCount}");
+        + $"obligations={baseline.ObligationCount}->{family.ObligationCount} "
+        + $"timeline={baseline.TimelineEventCount}->{family.TimelineEventCount}");
 }

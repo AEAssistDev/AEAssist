@@ -414,6 +414,65 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
+    /// **条数相同、内容不同的两个状态不是同一个状态。**
+    ///
+    /// <para>
+    /// 这条守的是一个"看起来正常"的缺口：环境比较最初只比 <see cref="PlannerState.TimelineEventCount"/>。
+    /// 后果不能靠"少一次改变判定"来描述——两个条数相同、事件不同的状态被判成同一个节点，
+    /// 于是**把事件真正填进状态之后，搜索仍然看不见它们**。所有既有测试依然全绿，
+    /// 因为它们测的只是"条数变了会被发现"。
+    /// </para>
+    /// <para>
+    /// 四组判据分别钉住四件事：① 时刻变了必须不等；② 种类变了；③ 只有置信度变了也必须不等
+    /// ——硬可行性只认可靠戳，于是"同一个窗口，一个观测得到、一个只是估计"是两个不同的状态；
+    /// ④ 目标身份变了。每一组同时断言 <see cref="PlannerState.ComputeCheapKey"/> 也跟着变：
+    /// 那是单向约定——<c>ValueEquals</c> 比的字段，便宜键必须混进去，否则同一个桶里装着不同状态。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TimelineEventContentParticipatesInValueEquality()
+    {
+        var baseline = MakeState();
+        baseline.TimelineEvents[0] = new PlanTimelineEvent
+        {
+            Kind = PlanTimelineEventKind.TargetableWindow,
+            AtMs = 10_000,
+            EndMs = 20_000,
+            Stamp = PlanFactStamp.Observed
+        };
+        baseline.TimelineEventCount = 1;
+
+        // 逐字节复制必须相等且同键（否则下面四条不说明任何事）。
+        var same = baseline.Clone();
+        Assert.True(baseline.ValueEquals(same));
+        Assert.Equal(baseline.ComputeCheapKey(), same.ComputeCheapKey());
+
+        // ① 条数不变、时刻变了。
+        var differentAt = baseline.Clone();
+        differentAt.TimelineEvents[0].AtMs = 10_001;
+        Assert.False(baseline.ValueEquals(differentAt));
+        Assert.NotEqual(baseline.ComputeCheapKey(), differentAt.ComputeCheapKey());
+
+        // ② 条数不变、种类变了。
+        var differentKind = baseline.Clone();
+        differentKind.TimelineEvents[0].Kind = PlanTimelineEventKind.PhaseChange;
+        Assert.False(baseline.ValueEquals(differentKind));
+        Assert.NotEqual(baseline.ComputeCheapKey(), differentKind.ComputeCheapKey());
+
+        // ③ 条数不变、只有置信度变了。
+        var differentStamp = baseline.Clone();
+        differentStamp.TimelineEvents[0].Stamp = PlanFactStamp.Estimated;
+        Assert.False(baseline.ValueEquals(differentStamp));
+        Assert.NotEqual(baseline.ComputeCheapKey(), differentStamp.ComputeCheapKey());
+
+        // ④ 条数不变、目标身份变了。
+        var differentSubject = baseline.Clone();
+        differentSubject.TimelineEvents[0].Subject = PlanTargetId.For(0x4000_0001UL, 1);
+        Assert.False(baseline.ValueEquals(differentSubject));
+        Assert.NotEqual(baseline.ComputeCheapKey(), differentSubject.ComputeCheapKey());
+    }
+
+    /// <summary>
     /// **`ComputeCheapKey` 与 `ValueEquals` 的方向必须一致**：相等 ⇒ 同键。
     ///
     /// <para>

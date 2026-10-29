@@ -173,6 +173,57 @@ public static class BardEventSchedule
         if (PlannerClock.IsKnown(state.CombatEndMs))
             at.Offer(state.CombatEndMs, PlanEventKind.CombatTerminal, 0);
 
+        // 时间轴事件（已知的伤害 / 击退 / 可攻击区间 / 阶段切换 / 战斗终点）。
+        //
+        // **这一段是"填了但没人读"的修复点。** 在此之前 `PlannerState.TimelineEvents`
+        // 在全仓没有任何生产写入者，也没有任何消费者：世界把时间轴填进状态，
+        // 推进路径却只读状态自带的计时器，于是"已知的环境事件影响决策"这句话
+        // 在推进路径上完全不存在——事件表再密也不会改变搜索。
+        //
+        // 收在这里而不是收进 `BardMechanics.NextGaugeEventMs`，是因为后者回答的问题是
+        // "即使什么都不按也会发生的事"，而时间轴事件**正是**这一类；但推进路径
+        // （`AdvanceToNextEvent`）走的是本类型，所以把入口放这里才是唯一落点。
+        // `BardMechanics` 那边仍然不需要读——`AdvanceTo` 的 `while` 循环以 `toMs` 封顶，
+        // 内核落到这里给出的时刻后自然会停在该时刻。
+        for (var index = 0; index < state.TimelineEventCount; index++)
+        {
+            var scheduled = state.TimelineEvents[index];
+            if (!scheduled.IsUsed)
+                continue;
+
+            // 来源序号用事件下标（区间还多用一个 +1 表示"关闭那一端"）：
+            // 同刻同类多来源时给出稳定先后，而"哪一个先"在机制上无差别。
+            switch (scheduled.Kind)
+            {
+                case PlanTimelineEventKind.Damage:
+                    at.Offer(scheduled.AtMs, PlanEventKind.DamageTaken, index);
+                    break;
+
+                case PlanTimelineEventKind.Knockback:
+                    at.Offer(scheduled.AtMs, PlanEventKind.Knockback, index);
+                    break;
+
+                case PlanTimelineEventKind.PhaseChange:
+                    at.Offer(scheduled.AtMs, PlanEventKind.PhaseChanged, index);
+                    break;
+
+                case PlanTimelineEventKind.TargetableWindow:
+                    // 两端都要报：只报开启端的话，推进路径永远不会停在窗口关闭那一刻，
+                    // 于是"这段时间打不了"只在窗口**开头**成立一次，之后照打不误。
+                    at.Offer(scheduled.AtMs, PlanEventKind.EnemyTargetabilityChanged, index * 2);
+                    if (PlannerClock.IsKnown(scheduled.EndMs))
+                        at.Offer(scheduled.EndMs, PlanEventKind.EnemyTargetabilityChanged, index * 2 + 1);
+                    break;
+
+                case PlanTimelineEventKind.CombatEnd:
+                    at.Offer(scheduled.AtMs, PlanEventKind.CombatTerminal, index);
+                    break;
+
+                case PlanTimelineEventKind.None:
+                    break;
+            }
+        }
+
         // 视界边界是**派生**边界，不是一个机制事件；契约里 `WaitBoundary` 正是"派生事件"那一格，
         // 且它在总序里排最后——同刻的真实机制事件先结算完，边界最后收尾，这是对的读法。
         if (PlannerClock.IsKnown(horizonMs))

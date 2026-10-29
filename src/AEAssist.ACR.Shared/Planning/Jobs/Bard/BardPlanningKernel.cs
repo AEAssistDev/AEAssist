@@ -384,6 +384,20 @@ public sealed class BardPlanningKernel : IPlanningKernel
                 return false;
             }
 
+            // 已声明的可攻击区间比槽位读数更窄时，以区间为准。
+            //
+            // **不判这一条会怎样**：时间轴宣布"这一分钟里它能被打"或"这两个 GCD 里它打不了"，
+            // 但搜索照打不误——区间被报进事件表（推进路径会停在那里），却没有任何一条判定用它。
+            // 那正是"填了但没人读"换了个位置重现：读数上事件确实被识别了，决策上完全不存在。
+            //
+            // 只否决不落在**任何**已声明区间里的时刻；`null`（时间轴什么都没说）时照原样放行，
+            // 因为把"没声明"当成"不可攻击"会让所有没有时间轴的状态变成零合法动作。
+            if (state.IsInsideDeclaredTargetableWindow(state.NowMs) == false)
+            {
+                reason = "a declared targetable window says this instant cannot be attacked";
+                return false;
+            }
+
             // 射程：动作自带的射程是事实表的值；敌人距离未知时**不判**（不知道就不要据此拒绝，
             // 但也不要把"未知"当成"在射程内"——所以只在这条判定上放过，其余硬判据照旧）。
             var distance = state.Enemies[enemyIndex].DistanceMilliYalms;
