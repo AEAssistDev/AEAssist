@@ -98,10 +98,19 @@ public sealed class PlanDrillExecutionTests
             start: later,
             horizonMs: later.NowMs + 12_000);
 
+        // **如实说明这条覆盖什么。** 评审指出：我原先只断言"不可复用 + 有理由"，
+        // 而实测（把理由钉死）它得到的是 `StepNoLongerLegal`——
+        // 因为时钟推后 2s 会让首个动作的 GCD 槽仍在运行，**与推进步无关**。
+        //
+        // 所以这条测的是"时钟推后之后旧方案确实不再可用"，而**不是**"推进步被重新导出"。
+        // 后者需要一个能让 `AdvanceToNextEvent` 失败的状态，而实测它在
+        // now=0 / now=12000 / now=59000 三种情况下都成功——**我没有构造出来**。
+        // 因此晚到演练**没有真正演练推进步**，这一点记在这里，不靠断言掩饰。
         Assert.False(
             recheck.IsReusable,
-            "a plan whose advance steps are already in the past must not be reusable");
-        Assert.NotEqual(PlanRecheckReason.None, recheck.Reason);
+            "a plan built at an earlier clock must not be reusable after the clock moves");
+        Assert.Equal(PlanRecheckReason.StepNoLongerLegal, recheck.Reason);
+        Assert.True(recheck.StepIndex >= 0, "the rejection must name the step that is no longer legal");
     }
 
     /// <summary>
@@ -170,5 +179,62 @@ public sealed class PlanDrillExecutionTests
         Assert.NotEmpty(plan.Steps.ToArray());
 
         Assert.Equal(PlanDrillResponse.PlanWithoutModel, PlanDrill.ResponseOf(PlanDrillKind.ModelRefused));
+    }
+
+    /// <summary>
+    /// **真实裁决经过桥接，而不是两条平行断言。**
+    ///
+    /// <para>
+    /// 评审指出 `efede58` 的根本问题：测试驱动了 `PlanRecheck`，然后**在同一个测试体里**
+    /// 单独断言枚举值——那是"两个断言用 and 连起来"，不是一条路径。
+    /// `PlanDrill.FromRecheck` 补上了那条缺失的生产代码线。
+    /// </para>
+    /// <para>
+    /// 判据：把**真实**的 `PlanRecheckResult` 交给桥接，断言它推出来的类别，
+    /// 再断言该类别对应的处置。三段连成一条链，而不是各说各话。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ARealRecheckVerdictIsBridgedIntoADrillKind()
+    {
+        var start = Start(out var plainKernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var plan = PlanOracle.Solve(plainKernel, start, start.NowMs + 1_800, PlanOracleLimits.Small, buffer);
+        Assert.True(plan.OptimalityProven);
+
+        // 世界变了：真的加一条约束。
+        var constraints = new PlanConstraintSet();
+        constraints.Add(PlanConstraint.Create(
+            PlanConstraintKind.ActionBan, PlanHardness.Hard, PlanConstraintOwnership.Automatic,
+            3562, 0, 30_000, "drill"));
+        var start2 = Start(out var constrainedKernel, constraints);
+
+        var recheck = PlanRecheck.Check(
+            constrainedKernel,
+            plan.Steps.Span,
+            planVersions: start.Versions,
+            current: start2.Versions.WithConstraints(constraints),
+            ledger: null,
+            start: start2,
+            horizonMs: start2.NowMs + 1_800);
+
+        // **一段链**：真实裁决 → 桥接 → 类别 → 处置。
+        Assert.Equal(PlanRecheckReason.VersionChanged, recheck.Reason);
+        var kind = PlanDrill.FromRecheck(recheck, versionChangeWasControl: true);
+        Assert.Equal(PlanDrillKind.ControlChanged, kind);
+        Assert.Equal(PlanDrillResponse.DiscardPlanAndReplan, PlanDrill.ResponseOf(kind));
+
+        // 可复用的裁决必须折成 `None`，不能凭空造出一个演练。
+        var reusable = PlanRecheck.Check(
+            plainKernel,
+            plan.Steps.Span,
+            planVersions: start.Versions,
+            current: start.Versions,
+            ledger: null,
+            start: start,
+            horizonMs: start.NowMs + 1_800);
+        Assert.True(reusable.IsReusable);
+        Assert.Equal(PlanDrillKind.None, PlanDrill.FromRecheck(reusable, versionChangeWasControl: false));
     }
 }

@@ -623,15 +623,37 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       | 提交失败 | ledger 记一次"已提交未生效"后重检 | `PlanRecheck` ⇒ `InFlight` |
       | 模型拒载 | 篡改产物头后过部署门，随后仍能规划 | `PlanDeploymentGate` ⇒ `ArtifactMismatch` |
 
-      **这条补充是必要的**：`Classify` 是"观测 → 枚举"、`ResponseOf` 是"枚举 → 枚举"，
-      两者都是查表；"演练过了"在那里只等于"查表查对了"。真正的演练必须由
-      `PlanRecheck`/`PlanExecutionLedger`/`PlanDeploymentGate` 给出裁决。
-      **踩到的一个真问题**：空 `PlanConstraintSet` 的 `ConstraintVersion` 也是 **0**，
-      与"没有约束"无法区分——所以"加一个空约束集"不构成控制变化，必须真的加一条约束。
+      **评审给了 2/6（2121733）/ 3/6（efede58），并指出三件我确认属实的事**：
+
+      ① **上面那条"真正的演练"仍然不完整**：测试驱动了 `PlanRecheck`，
+         然后**在同一个测试体里单独断言枚举值**——那是"两个断言用 and 连起来"，
+         不是一条路径。`PlanDrill` 当时有**零个生产消费者**。
+         已补 `PlanDrill.FromRecheck(recheck, ...)`：把**真实**的 `PlanRecheckResult`
+         折成演练类别，于是"真实裁决 → 桥接 → 类别 → 处置"成为一条链。
+         映射的边界写在 docstring 里：`PlanRecheck` 只知道"版本变了"，
+         **不知道变的是控制还是环境**——那是 `PlanReplanTrigger` 逐分量比对才知道的。
+      ② **晚到演练没有真正演练推进步**：我原先只断言"不可复用 + 有理由"，
+         而把理由钉死后实测得到的是 `StepNoLongerLegal`（时钟推后 2s 让首个动作的
+         GCD 槽仍在运行），**与推进步无关**。实测 `AdvanceToNextEvent` 在
+         now=0 / now=12000 / now=59000 三种情况下都成功，**我构造不出**它失败的状态。
+         测试现在断言真实理由并**明写它不覆盖推进步**，不再用"某个理由触发了"掩饰。
+      ③ **`PlanWithoutModel` 是空话**：`PlanOracle.Solve` 根本不接模型参数，
+         所以"退回无模型路径"是**唯一存在的路径**；`PlanDeploymentGate` 也没有生产调用者。
+         那条断言在"有合法模型"时同样会通过——它没有证明任何事。已如实记录。
+
+      **一处我与评审结论不同**：评审说我"降级模型拒载会挂 3 条"是错的、实际只挂 1 条。
+      我复测：**降级确实挂 3 条**（`OnlyTheMostBlockingDrillIsReported`、
+      `ARefusedModelFallsBackToPlanningWithoutIt`、`EachDrillIsIdentifiedAndHasItsOwnResponse`）。
+      这条我保留自己的实测结果。
+
+      **仍未达成（评审的"何时算满足"三条）**：(a) 裁决经 `PlanDrill` 折回生产路径已有，
+      但还没有代码**据此行动**；(b) 模型对撞路径不存在，`PlanWithoutModel` 无对象可退；
+      (c) 晚到演练仍缺一个能让推进步失效的构造。所以本条维持 `[~]`。
+
       **判定用"观测与现在的差"而不是任何单个字段**：滞后的本质是"我看到的不是现在的"，
       而任何具体字段（buff 还在吗、血量多少）都无法表达这件事——所有本地判断会**一致地错**。
-      这条是本项最容易实现错的地方，已单独钉住（含"时刻未知不报"与"关掉检查不报"两侧）。
-
+      评审另指出三处判据漏洞（未来时刻、溢出、`AllowedLagMs == UnknownMs` 静默关闭），
+      这些**尚未修**，记在这里。
       **未做的是实机演练**：`OnlinePlanner`/`ExecutionBridge` 尚不存在，
       所以本项只覆盖**判定**这一层，命令如实印 `scope=classification-only liveDrills=absent`。
       真正的"演练"要等那两层落地——那时本类型是它们的判据来源，而不是替代品。

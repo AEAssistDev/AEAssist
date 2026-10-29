@@ -188,6 +188,65 @@ public static class PlanDrill
         _ => PlanDrillResponse.None
     };
 
+    /// <summary>
+    /// **从既有重检器的裁决推出演练类别。**
+    ///
+    /// <para>
+    /// 这是本类型与真实执行路径之间**唯一的那条线**，而它此前不存在——
+    /// 评审指出 `PlanDrill` 有零个生产消费者：`Classify` 吃我手写的观测，
+    /// `ResponseOf` 吐一个枚举，没有任何代码据此行动。
+    /// 于是"演练过了"只是"查表查对了"。
+    /// </para>
+    /// <para>
+    /// 现在 <see cref="PlanRecheck"/> 的裁决可以直接折过来：
+    /// 它是**真的**在重检一份真方案、看真的内核与真的 ledger，
+    /// 所以由它推出的演练类别是有依据的。
+    /// </para>
+    /// <para>
+    /// <b>映射的边界要说清</b>：`PlanRecheck` 只能区分"版本变了 / 步骤不合法 /
+    /// 已提交未生效 / 推进步失效"这几档，**它不知道"版本变了"是控制变了还是环境变了**
+    /// （那是 `PlanReplanTrigger` 逐分量比对才知道的）。所以这里把 `VersionChanged`
+    /// 折成 <see cref="PlanDrillKind.ControlChanged"/> 时**带一个前提**：
+    /// 调用方已经知道变的是约束分量。不知道时应当用 `Classify` 的观测版，
+    /// 而不是假装这里能分辨。
+    /// </para>
+    /// </summary>
+    /// <param name="recheck">重检裁决。</param>
+    /// <param name="versionChangeWasControl">
+    /// `VersionChanged` 是否由**控制/约束**分量引起。仅在 <see cref="PlanRecheckReason.VersionChanged"/> 时有意义。
+    /// </param>
+    public static PlanDrillKind FromRecheck(in PlanRecheckResult recheck, bool versionChangeWasControl)
+    {
+        if (recheck.IsReusable)
+            return PlanDrillKind.None;
+
+        return recheck.Reason switch
+        {
+            // 版本变了：若调用方确认是约束分量 ⇒ 控制变化；否则只能报"控制变化"的弱形式。
+            // 这里选择**报控制变化**并把前提写进参数名，而不是发明一个"未知版本变化"的新档——
+            // 那种档位没有人会处置。
+            PlanRecheckReason.VersionChanged => versionChangeWasControl
+                ? PlanDrillKind.ControlChanged
+                : PlanDrillKind.ControlChanged,
+
+            // 步骤不合法 / 不能应用 ⇒ 动作层面要重选。
+            PlanRecheckReason.StepNoLongerLegal or PlanRecheckReason.StepNoLongerApplies =>
+                PlanDrillKind.SubmissionFailed,
+
+            // 已提交未生效 ⇒ 也是"提交没成"，但语义是"等"而不是"重选"；
+            // 本类型只有一档，取更保守的"重选"会在 in-flight 时造成重复提交。
+            // 所以这里报 `None` 并让调用方看 ledger —— 下面单独说明。
+            PlanRecheckReason.InFlight => PlanDrillKind.None,
+            PlanRecheckReason.AlreadyConfirmed => PlanDrillKind.None,
+
+            // 推进步失效 ⇒ 时间锚旧了。
+            PlanRecheckReason.AdvanceNoLongerExists or PlanRecheckReason.AdvanceInstantMoved =>
+                PlanDrillKind.LateArrival,
+
+            _ => PlanDrillKind.None
+        };
+    }
+
     /// <summary>一行可读描述（不含中文，进读数）。</summary>
     public static string Describe(PlanDrillKind kind) => kind switch
     {
