@@ -211,6 +211,57 @@ public sealed class PlanModelInfluenceGateTests
     }
 
     /// <summary>
+    /// **候选必须守恒**：`offered == enqueued + rejectedByKernel + droppedByModel`。
+    ///
+    /// <para>
+    /// 这条把"模型只排序、不剪枝"从**同义反复**变成**可失败的不变量**。
+    /// 上一版只报 `dropped == 0`，而那个字段**从未自增**——断言它等于 0 什么也证明不了。
+    /// </para>
+    /// <para>
+    /// 现在任何在候选循环里新加的、不计数的 `continue` 都会让等式失衡。
+    /// 这是唯一能抓住"剪枝写在别的行上"的判据——它不依赖我把每个出口都手工数对。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EveryOfferedCandidateIsAccountedFor()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        foreach (var budget in new[] { 10, 60, 200 })
+        {
+            var result = PlanValueInducedSearch.Run(
+                kernel, start, start.NowMs + 1_800, budget, maxDepth: 12,
+                static (_, _) => 0f, buffer);
+
+            Assert.True(result.CandidatesOffered > 0, $"budget={budget}: the fixture must offer candidates");
+            Assert.True(
+                result.CandidatesAreAccountedFor,
+                $"budget={budget}: offered={result.CandidatesOffered} but "
+                + $"enqueued={result.CandidatesEnqueued} + rejected={result.CandidatesRejectedByKernel} "
+                + $"+ dropped={result.CandidatesDroppedByModel} -- a candidate went somewhere uncounted");
+        }
+    }
+
+    /// <summary>
+    /// **守恒式必须真的会失衡**——否则它又是一个结构性恒真。
+    /// </summary>
+    [Fact]
+    public void TheConservationCheckCanActuallyFail()
+    {
+        var leaked = new PlanValueInducedSearch.Result(
+            Score: 0f, ExpandedNodes: 1, BudgetReached: false, StepCount: 0, Steps: [],
+            CandidatesOffered: 34, CandidatesEnqueued: 33,
+            CandidatesRejectedByKernel: 0, CandidatesDroppedByModel: 0);
+
+        Assert.False(leaked.CandidatesAreAccountedFor);
+        Assert.False(leaked.RespectsModelOrderingOnly);
+
+        var balanced = leaked with { CandidatesOffered = 33 };
+        Assert.True(balanced.CandidatesAreAccountedFor);
+    }
+
+    /// <summary>
     /// **候选计数的含义必须说清**：`dropped` 恒为 0 是设计保证，而 `rejected`
     /// 在诗人内核上**也是** 0，因为候选域与 `Apply` 一致。
     ///

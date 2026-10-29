@@ -34,13 +34,33 @@ public static class PlanValueInducedSearch
         int StepCount,
         // 找到的方案（空 = 没找到）。
         PlanStep[] Steps,
-        // **被内核拒绝的候选数**（Apply 失败或 reward 不可读）。这是合法域的决定，不是越权。
+        // **内核给出的候选总数**（跨所有展开节点累计）。
+        int CandidatesOffered = 0,
+        // **入队的候选数**。
+        int CandidatesEnqueued = 0,
+        // **被内核拒绝的候选数**（Apply 失败或 reward 不可读）。合法域的决定，不是越权。
         int CandidatesRejectedByKernel = 0,
         // **因估值被跳过的候选数**。计划 §9.1 禁止它非零：模型只能排序，不能删候选。
         int CandidatesDroppedByModel = 0)
     {
-        /// <summary>**这份结果是否守住了"模型仅辅助排序"**（计划 §9.1）：`dropped` 必须为 0。</summary>
-        public readonly bool RespectsModelOrderingOnly => CandidatesDroppedByModel == 0;
+        /// <summary>
+        /// **候选必须守恒**：`offered == enqueued + rejectedByKernel + droppedByModel`。
+        ///
+        /// <para>
+        /// 这是把"模型只排序不剪枝"从**同义反复**变成**可失败的不变量**的地方。
+        /// 上一版只报 `dropped == 0`，而那个字段从未自增——断言它等于 0 等于什么都没说。
+        /// </para>
+        /// <para>
+        /// 现在任何在候选循环里新加的、不计数的 `continue` 都会让这条等式失衡，
+        /// 于是"偷偷按估值剪枝"这件事会被抓出来——不管它写在哪一行。
+        /// </para>
+        /// </summary>
+        public readonly bool CandidatesAreAccountedFor =>
+            CandidatesOffered == CandidatesEnqueued + CandidatesRejectedByKernel + CandidatesDroppedByModel;
+
+        /// <summary>**这份结果是否守住了"模型仅辅助排序"**（计划 §9.1）。</summary>
+        public readonly bool RespectsModelOrderingOnly =>
+            CandidatesDroppedByModel == 0 && CandidatesAreAccountedFor;
     }
 
     /// <summary>没找到方案。</summary>
@@ -93,6 +113,8 @@ public static class PlanValueInducedSearch
             baselineValue = 0f;
 
         var expanded = 0;
+        var offered = 0;
+        var enqueued = 0;
         var rejectedByKernel = 0;
         var droppedByModel = 0;
         var bestTerminal = float.NaN;
@@ -101,7 +123,7 @@ public static class PlanValueInducedSearch
         {
             if (expanded >= nodeBudget)
                 return bestSteps.Length > 0
-                    ? new Result(bestTerminal, expanded, true, bestSteps.Length, bestSteps, rejectedByKernel, droppedByModel)
+                    ? new Result(bestTerminal, expanded, true, bestSteps.Length, bestSteps, offered, enqueued, rejectedByKernel, droppedByModel)
                     : None(expanded, budgetReached: true);
 
             // 取 f 最大的节点。线性扫描够了：预算本身很小，而堆的复杂度不改变结论。
@@ -155,6 +177,7 @@ public static class PlanValueInducedSearch
             }
 
             var count = kernel.CandidateActions(node.State, candidateBuffer, out _);
+            offered += count;
             for (var index = 0; index < count; index++)
             {
                 var action = candidateBuffer[index];
@@ -195,11 +218,12 @@ public static class PlanValueInducedSearch
                 steps[^1] = PlanStep.FromAction(action);
 
                 frontier.Push(new PlanFrontierHeap.Entry(next, steps, accumulated, score));
+                enqueued++;
             }
         }
 
         return bestSteps.Length > 0
-            ? new Result(bestTerminal, expanded, false, bestSteps.Length, bestSteps, rejectedByKernel, droppedByModel)
+            ? new Result(bestTerminal, expanded, false, bestSteps.Length, bestSteps, offered, enqueued, rejectedByKernel, droppedByModel)
             : None(expanded, budgetReached: false);
     }
 }

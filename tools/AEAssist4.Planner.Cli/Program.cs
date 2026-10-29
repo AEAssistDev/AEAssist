@@ -1469,19 +1469,31 @@ internal static class Program
         // 一个结构性为零的读数，却被当成证据写进了计划。
         //
         // 现在的两个计数含义不同，必须分开读：
-        //   dropped  ≠ 0 ⇒ 搜索按估值删了候选，**违反 §9.1**，命令会失败；
-        //   rejected ≠ 0 ⇒ 内核候选域与 Apply 不一致（诗人内核上实测恒为 0）。
+        // **候选守恒**：`offered == enqueued + rejected + dropped` 是这条读数的核心。
+        //
+        // 上一版只报 `dropped == 0`，而那个字段**从未自增**——断言它等于 0 是同义反复。
+        // 守恒式不一样：任何在候选循环里新加的、不计数的 `continue` 都会让它失衡，
+        // 所以"偷偷按估值剪枝"这件事会被抓出来，不管写在哪一行。
+        var offeredText = induced.CandidatesOffered.ToString(CultureInfo.InvariantCulture);
+        var enqueuedText = induced.CandidatesEnqueued.ToString(CultureInfo.InvariantCulture);
         var kernelRejectedText = induced.CandidatesRejectedByKernel.ToString(CultureInfo.InvariantCulture);
         var modelDroppedText = induced.CandidatesDroppedByModel.ToString(CultureInfo.InvariantCulture);
+        var accountedText = induced.CandidatesAreAccountedFor ? "True" : "False";
         var orderingOnlyText = induced.RespectsModelOrderingOnly ? "True" : "False";
         Console.WriteLine(
-            $"modelInfluence: kernelRejected={kernelRejectedText} modelDropped={modelDroppedText} "
-            + $"orderingOnly={orderingOnlyText}");
+            $"modelInfluence: offered={offeredText} enqueued={enqueuedText} "
+            + $"kernelRejected={kernelRejectedText} modelDropped={modelDroppedText} "
+            + $"accounted={accountedText} orderingOnly={orderingOnlyText}");
 
-        if (!induced.RespectsModelOrderingOnly)
+        if (!induced.CandidatesAreAccountedFor)
+            return Fail(
+                $"explore: candidates are not conserved (offered={offeredText} vs "
+                + $"enqueued={enqueuedText}+rejected={kernelRejectedText}+dropped={modelDroppedText}), "
+                + "so some candidate left the loop without being counted");
+
+        if (induced.CandidatesDroppedByModel != 0)
             return Fail(
                 $"explore: the model dropped {modelDroppedText} candidates, but plan 9.1 allows ordering only");
-
         if (!(inducedGap <= 200f))
             return Fail(
                 FormattableString.Invariant($"explore: the induced search gap {inducedGap:F1} exceeds the frozen teacher-gap bound 200"));

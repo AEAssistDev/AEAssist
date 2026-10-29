@@ -515,13 +515,21 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       - 第一版用 `max(0, 拟合V展开数 - NaNV展开数)` 当"模型删了几个候选"。
         实测两次都恰好展开 60 个节点（`BudgetReached=True`）⇒ 那个差值**恒为 0**。
         一个结构性为零的读数被当成证据写进了这里——已撤。
-      - 第二版由搜索自报 `CandidatesDroppedByModel` / `CandidatesRejectedByKernel`。
-        现在印 `modelInfluence: kernelRejected=0 modelDropped=0 orderingOnly=True`，
-        并且**两个 0 的来源不同、必须分开说**：
-        `dropped=0` 是**设计保证**（搜索里没有一处读 `valueOf` 决定是否跳过候选），
-        而 `rejected=0` 是**内核的性质**（`CandidateActions` 与 `Apply` 一致：
-        基线 33 候选、动画锁 1、GCD 锁 22、无敌人 28，`applyFails` 全为 0）。
-        所以后者不是一个被验证过的性质，而是一个前提的结果——测试里直接验证那个前提。
+      - **第三版：改成"候选守恒"，这才是有证据力的那版。**
+        评审指出第二版的 `CandidatesDroppedByModel` **从未自增**，所以断言它等于 0 是同义反复。
+        现在搜索报三个数，并给出可失败的不变量：
+        `offered == enqueued + rejectedByKernel + droppedByModel`。
+        实测 `modelInfluence: offered=332 enqueued=332 kernelRejected=0 modelDropped=0 accounted=True`。
+        **这个不变量真的抓得住评审指出的盲区**：在候选循环里插一行不计数的
+        `if ((index & 1) == 1) continue;`（丢一半候选），原先 8/8 全绿，
+        现在 2 条红（`EveryOfferedCandidateIsAccountedFor` 与
+        `TheSearchNeverDropsCandidatesForItsModelAndTheKernelNeverRejectsItsOwnDomain`）。
+        守恒式的价值在于：它不依赖我把每个出口都手工数对，
+        任何新增的不计数 `continue` 都会让它失衡。
+        另有 `TheConservationCheckCanActuallyFail` 钉住"这个判据本身能假"，
+        防的是"两侧用同一个表达式写"这类退化。
+        **两个 0 的来源仍须分开说**：`dropped=0` 是设计保证，
+        `rejected=0` 是内核性质（`CandidateActions` 与 `Apply` 一致）。
       `PlanModelInfluenceGate` 把边界写成可判定口径：删候选即越线、
       删到"关键义务候选"必然违规、删了必须有配额与 gap 统计。
       变异"按估值剪枝" ⇒ 2 条红（`TheRealSearchChangesOrderButNeverTheCandidateSet`、
