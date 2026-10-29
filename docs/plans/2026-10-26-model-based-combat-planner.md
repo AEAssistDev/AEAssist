@@ -877,7 +877,9 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       `ExecutionBridge` 尚不存在"容易被读成"规划器没接进生产"——那是错的。
       `src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs` 是真实生产类，
       `src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs:369` 每帧调它的 `AdvanceThroughOneEvent`。
-      真正缺的是更窄的一件：`PlanExecutionLoop` 在 `src/` 里**零构造点**，而它接不进去的原因不是"没写"，
+      真正缺的是更窄的一件：`PlanExecutionLoop` 在**生产装配里**零构造点（第 84 轮更正：`src/` 里
+      它是被构造的——`BardPlannerBridge.cs:99` 与 `:300`，但那条路径**只有注入时钟才存在**，
+      而生产入口不传时钟，所以"零"限定的是装配不是代码），而它接不进去的原因不是"没写"，
       是**包内没有亚帧时间源**——`PlanDeadlineSearch.Run`（`src/AEAssist.ACR.Shared/Planning/PlanDeadlineSearch.cs:235`）
       唯一的停止机制是 `PlanDeadline.IsExpired`，读 `IPlanClock.ElapsedMicroseconds`；而 ACR 包能看到的
       唯一时间量 `frame.Header.SampledAtMs` 在**一帧之内是常量**。用帧时刻包一个时钟，一次 `Run` 里读数恒 0，
@@ -905,16 +907,35 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       代价是**在模拟器里做按时间截止的实验时预算必须取毫秒整数倍**，否则会被静默量化，看起来像"预算没生效"。
       这条已写进 `openspec/specs/framework-monotonic-clock/spec.md` 的第三条 Requirement。
 
+      **第四次更正（第 84 轮实测，比上面那段更狠）**：上面这句"取毫秒整数倍"暗示"取整数倍就能生效"，
+      **那个暗示是错的**。到期判定只发生在一次 `PlanDeadlineSearch.Run` **内部**，而模拟器时钟在那次运行里
+      恒定不动（`VirtualClock.ElapsedMicroseconds => _elapsedMs * 1_000L`，`_elapsedMs` 只在 `world.Advance()`
+      前进，一帧一次），于是 `IsExpired` 恒假、`Deadline` 这一档**结构上不可达**，与预算取什么值无关。
+      实测（`HeadlessCombatHarness` + 12ms/帧量化时钟，40 帧）每一帧都是 `stop=Exhausted`，
+      与"问题很小、一帧搜完"在读数上完全同形。
+      连带实测：把这套回路接到生产入口后 `--ai-run` 墙钟 **13.3s → 20.4s**（+53%），
+      而决策读数 `potency=21650 damage=24507 gcd=49 dot=1780` **逐位不变**——那 +53% 全花在
+      每 250ms 一次的无界搜索上，且读数里看不出任何异常。
+      处置：`BardPlannerBridge` 增四个可观测读数（`LastPlanElapsedMicroseconds` / `LastPlanExpandedNodes` /
+      `LastPlanBudgetExercised` / `DeadlineStops`），**生产入口不再接时钟**（`BardPolicyOptions.Clock` 保留为
+      显式 opt-in）。`DeadlineStops == 0` 从此必须被读成"预算从未生效"，而不是"预算很宽裕"——
+      这是本轮唯一新增的判断依据，两个新测试钉住它的两面（按读推进的时钟 ⇒ 涨；量化时钟 ⇒ 恒 0）。
+      恢复生产接线的前置写在该字段与 `BardPolicyOptions.Clock` 的文档里：**能让预算真到期的时钟来源
+      ＋ 读数消费者**，两件都不在 P5 现有条目里，属决策权变更那一轮。
+
       **这一步没有解决的东西**：它只让"预算能到期"，不让"方案要不要执行"有答案。
       把 `PlanExecutionLoop` 接进 `BardPlannerBridge` 是**决策权变更**（生产上从此有一套东西在每帧
       决定"照这个方案走"），必须单独一轮、单独评审。§12.3 的门槛也仍未冻结——现在才有资格去量。
+      **第 84 轮补注**：`PlanExecutionLoop` 今天在 `src/` 里已被构造（`BardPlannerBridge` 的可选时钟路径），
+      但**生产入口不传时钟**，所以它在生产上是一条不走的通道——"只读接线"完成了，"进生产装配"没有。
 
       **一处只写在提交信息里、正文没写过的过头话**（独立评审指出）：`6e8cc0d` 的提交信息说"五项都卡在
       时钟上"，正文从来没这么写。五在这里是 P5 的**条目数**（本项 / 学习模型那项 / 基准那项 /
       演练那项 / 实机验收那项），不是"卡在时钟上的条目数"——那是**三项**（本项 ② / 基准那项的端到端
       一半 / 演练那项的 (c)）。学习模型那项的"模型只辅助排序"与时钟无关；基准那项已有四族 `bench`
-      读数，演练那项的第一句也已写"判定层已完成"。另：`PlanExecutionLoop` 在 `src/` 里确实零构造点，
-      但 `tools/AEAssist4.Planner.Cli/Program.cs:739` 构造了一个——写"零构造点"时把它算漏了。
+      读数，演练那项的第一句也已写"判定层已完成"。另：`PlanExecutionLoop` 在**生产装配里**确实零构造点，
+      但 `src/` 与 `tools/` 里各构造过——`BardPlannerBridge.cs:99`/`:300`（可选时钟路径）与
+      `tools/AEAssist4.Planner.Cli/Program.cs:739`；第 84 轮之前写"`src/` 里零构造点"时把这两处都算漏了。
 
 - [~] 确认晚到、提交失败、状态滞后、控制变化和模型拒载演练。
       **判定层已完成**：`PlanDrill` 把五种异常做成可判定的分类，每种都有**各自**的处置：

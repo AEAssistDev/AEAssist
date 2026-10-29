@@ -33,7 +33,30 @@ public sealed class BardPlannerBridge
     // 2 秒覆盖一个 GCD 周期，够看到下一个机制边界。
     private const long EventHorizonMs = 2_000;
 
+    // 单次在线搜索的时间预算（微秒）。**占位值，未冻结**：契约 §3.1 要求在线预算在发布验收前冻结，
+    // 而那需要真机数据。所以读数里明写 `budgetFrozen = false`，不许把它读成"预算已定"。
+    private const long ReplanBudgetMicros = 800;
+
+    // 两次"产出新方案"之间的最小间隔（帧时基）。搜索本身是受预算约束的，但"每帧都重算一次
+    // 800µs"是一笔没有意义的固定开销：世界的离散事实没变时，下一帧会得出同一条方案。
+    // 期间被压下的请求**计数**而不是静默丢弃，读数里看得见。
+    private const long MinReplanIntervalMs = 250;
+
+    // 在线搜索的步数上限：与 `replan` 命令同一档（实测视界 1800ms 时 24 步足够到视界）。
+    private const int PlanMaxDepth = 24;
+
     private readonly BardPlanningKernel _kernel;
+
+    // 方案缓存与执行回路。**时钟缺失时两者都不建**：没有亚帧时钟就做不到"预算到期"，
+    // 硬跑会让整帧卡在搜索里（实测视界 1800ms 要展开 217717 个节点才穷尽）。
+    // 所以"没有时钟"是一种正常配置——回路整条不开，而不是用一个假时钟跑出"按时完成"的读数。
+    private readonly PlanReplanCache _cache;
+    private readonly ICombatRoutineClock? _clock;
+    private readonly Func<long>? _clockMicroseconds;
+    private PlanExecutionLoop? _loop;
+    private readonly Func<PlannerState, long, float> _valueOf;
+    private readonly PlanAction[] _candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
+    private long _lastPlanAttemptMs = long.MinValue;
 
     // 把帧上的 ObjectId 折成规划器的生命周期身份。**它必须是跨帧的**：
     // 序号的意义就是"这一次出现"与"上一次出现"不同，单帧内发号发不出这个区别。
@@ -41,7 +64,7 @@ public sealed class BardPlannerBridge
 
     // 缓存键四元组的派生。**同样必须跨帧复用**：每帧新建一个的话状态版本永远从 1 开始，
     // "世界变了"这一档就永远是死的（见 `PlanDeclaredVersions` 的文档）。
-    private PlanDeclaredVersions _versions;
+    private readonly PlanDeclaredVersions _versions = new();
 
     // 每帧从当帧观测**重投影**，而不是接着上一帧的状态往下滚。
     //
@@ -50,9 +73,160 @@ public sealed class BardPlannerBridge
     // 而那会让状态与现实静默分叉——分叉的读数看起来正常，只是越算越不对。
     private PlannerState _state;
 
-    /// <summary>构造一个桥；<paramref name="constraints"/> 非 null 时规划器会看见玩家控制。</summary>
-    public BardPlannerBridge(PlanConstraintSet? constraints = null) =>
+    /// <summary>
+    /// 构造一个桥；<paramref name="constraints"/> 非 null 时规划器会看见玩家控制。
+    ///
+    /// <para>
+    /// <paramref name="clock"/> 是宿主提供的**亚帧**时钟；不给时（默认）整条执行回路不接，
+    /// 本类型的行为与第 83 轮之前逐位相同。给了才会：每帧跑一次 `PlanExecutionLoop.Step`，
+    /// 需要方案时在 <see cref="ReplanBudgetMicros"/> 内跑一次 <see cref="PlanDeadlineSearch"/>。
+    /// </para>
+    /// <para>
+    /// **仍然只读**：回路交出的下一状态被丢弃，决策仍由束搜索做。它证明的是"回路能在真实帧上
+    /// 连续运行并持续推进"，不是"它的方案已经比束搜索好"。
+    /// </para>
+    /// </summary>
+    public BardPlannerBridge(PlanConstraintSet? constraints = null, ICombatRoutineClock? clock = null)
+    {
         _kernel = new BardPlanningKernel(EventHorizonMs, constraints: constraints);
+        _cache = new PlanReplanCache();
+        _valueOf = EstimateReturnToGo;
+        _clock = clock;
+        if (clock is null)
+            return;
+
+        _clockMicroseconds = () => clock.ElapsedMicroseconds;
+        _loop = new PlanExecutionLoop(_kernel, _cache, staleAfterMs: 0);
+    }
+
+    /// <summary>执行回路是否接通（= 构造时给了亚帧时钟）。</summary>
+    public bool PlannerLoopEnabled => _loop is not null;
+
+    /// <summary>单次在线搜索的时间预算（微秒）。**占位值**：见 <see cref="BudgetFrozen"/>。</summary>
+    public long ReplanBudgetMicroseconds => ReplanBudgetMicros;
+
+    /// <summary>
+    /// 预算是否已经按契约 §3.1 冻结。**今天恒为 <c>false</c>**，而这是要如实印出来的：
+    /// 一个被读成"预算已定"的占位值，会让"超预算率"那类读数失去意义。
+    /// </summary>
+    public bool BudgetFrozen => false;
+
+    /// <summary>最近一帧执行回路的出口；回路未接通时是 `NeedsPlan`（初值，未被使用）。</summary>
+    public PlanLoopOutcome LastLoopOutcome { get; private set; } = PlanLoopOutcome.NeedsPlan;
+
+    /// <summary>最近一帧回路的触发理由（`NeedsPlan` 时有效）。</summary>
+    public PlanReplanReason LastLoopReplanReason { get; private set; } = PlanReplanReason.ColdStart;
+
+    /// <summary>
+    /// 最近一帧回路的演练类别（`None` = 本帧没判成异常）。
+    ///
+    /// <para>
+    /// <b>`None` 不等于"五种都检查过了"。</b> 这条桥把 <c>default(PlanDrillObservation)</c> 交给回路
+    /// （<c>RunPlannerLoop</c> 里 `var observation = default(PlanDrillObservation);`），而
+    /// <c>PlanDrill.IsLagging</c> 在 `AllowedLagMs = 0` 这第一道守卫上就返回 false，
+    /// 于是 <c>Classify</c> 落空。结果是这五种里**有三种从本桥结构上不可能出现**：
+    /// <c>StateLag</c>（需要观测滞后）、<c>ControlChanged</c>（需要控制变化观测）、
+    /// <c>ModelRefused</c>（需要模型拒载观测）——本桥根本不观测这三样。
+    /// 只有 <c>LateArrival</c> 与 <c>SubmissionFailed</c> 会出现，因为它们由
+    /// <c>StepAdvance</c>/<c>StepAction</c> 从实际推进里自己产生，不经过 observation。
+    /// 所以本读数最多只能证明那两种，另外三种的证据在别处（CLI 的 `drills` 命令）。
+    /// </para>
+    /// </summary>
+    public PlanDrillKind LastLoopDrill { get; private set; } = PlanDrillKind.None;
+
+    /// <summary>回路累计执行的步数（动作步 + 推进步，**推演意义上的**执行）。</summary>
+    public int LoopStepsExecuted { get; private set; }
+
+    /// <summary>回路累计请求重规划的帧数。</summary>
+    public int LoopReplanRequests { get; private set; }
+
+    /// <summary>回路累计因观测滞后拒绝做决定的帧数。</summary>
+    public int LoopReobserveRequests { get; private set; }
+
+    /// <summary>回路累计执行"暂定方案"的帧数。</summary>
+    public int LoopProvisionalExecutions { get; private set; }
+
+    /// <summary>回路累计执行"证完方案"的帧数。与上一项分开记：合并后两种情形同一个读数。</summary>
+    public int LoopConclusiveExecutions { get; private set; }
+
+    /// <summary>本桥真正跑过的在线搜索次数。</summary>
+    public int PlanAttempts { get; private set; }
+
+    /// <summary>搜索没交出方案（预算内一条完整轨迹都没有）的次数。</summary>
+    public int EmptyPlanAttempts { get; private set; }
+
+    /// <summary>因为最小重算间隔而被压下的请求数。**不是**"忽略"，是"推迟到下一次"。</summary>
+    public int DeferredReplans { get; private set; }
+
+    /// <summary>被接受进缓存的方案数。</summary>
+    public int PlansAdopted { get; private set; }
+
+    /// <summary>最近一次被接受的方案的分数；还没有时是 `NaN`。</summary>
+    public float LastPlanScore { get; private set; } = float.NaN;
+
+    /// <summary>最近一次被接受的方案的步数。</summary>
+    public int LastPlanSteps { get; private set; }
+
+    /// <summary>最近一次在线搜索为什么停下（`Deadline` = 预算到点，`Exhausted` = 穷尽）。</summary>
+    public PlanSearchStopReason LastPlanStopReason { get; private set; }
+
+    /// <summary>
+    /// **预算时钟**在最近一次在线搜索里走过的微秒数。
+    ///
+    /// <para>
+    /// 它不是墙钟耗时，而是 <c>PlanDeadline.ElapsedMicroseconds</c>——
+    /// 注入的那个 <c>IPlanClock</c> 从捕获起点到搜索结束的**读数增量**。
+    /// 于是它的诚实性完全取决于注入的时钟是否会动：时钟只在帧间前进时（模拟器的
+    /// <c>VirtualClock</c>、<c>BardAiRotationEntry</c> 的生产装配），这个字段对**任何工作量**
+    /// 都读 0，哪怕搜索真的展开了几万个节点。
+    /// </para>
+    /// <para>
+    /// 所以它单独出现时**不足以**证明"预算没绑住"。配合 <see cref="LastPlanExpandedNodes"/>
+    /// 一起读：展开数 &gt; 0 而这里为 0，正是"搜索干过活、预算时钟没动"的读数。
+    /// </para>
+    /// </summary>
+    public long LastPlanElapsedMicroseconds { get; private set; }
+
+    /// <summary>最近一次在线搜索展开的节点数。</summary>
+    public int LastPlanExpandedNodes { get; private set; }
+
+    /// <summary>
+    /// **最近一次搜索有没有被预算真的绑住过**（= 它是因为到点才停的）。
+    ///
+    /// <para>
+    /// 它是 <see cref="LastPlanStopReason"/> 的派生读数，单独暴露是因为它的读法容易被读反：
+    /// <c>stop=Exhausted</c> 看起来像"搜得很快"，其实它也可能意味着"时钟在这一帧里根本没走"。
+    /// 只有 <c>true</c> 才是"预算绑住过"的证据。
+    /// </para>
+    /// </summary>
+    public bool LastPlanBudgetExercised => LastPlanStopReason == PlanSearchStopReason.Deadline;
+
+    /// <summary>
+    /// **本桥累计被预算挡下过几次**。
+    ///
+    /// <para>
+    /// <b>为什么这个计数必须存在。</b> 没有它，"预算在正常工作"这句话没有任何证据可挂——
+    /// 而它恰好有两种截然不同的成因，读数上完全同形：
+    /// ① 问题小，一帧里搜完（正常）；
+    /// ② 时钟在一次搜索内部不走，于是 <c>IsExpired</c> 永远为假（缺陷）。
+    /// </para>
+    /// <para>
+    /// 实测的就是第 ② 种：模拟器的 <c>VirtualClock</c> 只在 <c>world.Advance()</c> 时前进，
+    /// 也就是**一帧一次**；一次 <c>PlanDeadlineSearch.Run</c> 内部读数恒为常量，
+    /// 于是 <c>remaining = budget − 0</c> 永远为正，`Deadline` 这一档**结构上不可达**。
+    /// 同一份实测里 <c>--ai-run</c> 墙钟从 13.3s 涨到 20.4s，决策读数逐位不变——
+    /// 也就是说那 +53% 换来的是每 250ms 一次的无界搜索，而读数上看不出任何异常。
+    /// </para>
+    /// <para>
+    /// 所以这个计数为 0 时必须被读成"预算从未生效"，**不是**"预算很宽裕"。
+    /// 但那句话有一个**前置检查**，不先过它就会把"预算未生效"归错因：
+    /// 回路本身不构造时（<see cref="PlannerLoopEnabled"/> 为 <c>false</c>，也就是生产入口的默认情形），
+    /// 这个计数同样是 0，而原因是"根本没有搜索在跑"，不是"跑了但预算没绑住它"。
+    /// 所以读它的正确顺序是：先看 <see cref="PlannerLoopEnabled"/>，再看
+    /// <see cref="PlanAttempts"/>，只有这两者都为正，0 才指向"时钟在一个 <c>Run</c> 内部不走"。
+    /// </para>
+    /// </summary>
+    public int DeadlineStops { get; private set; }
 
     /// <summary>最近一次推进解出的事件种类；还没推进过或视界内无事件时是 <c>null</c>。</summary>
     public PlanEventKind? LastEventKind { get; private set; }
@@ -63,8 +237,29 @@ public sealed class BardPlannerBridge
     /// <summary>累计推进次数（诊断用）。</summary>
     public long AdvanceCount { get; private set; }
 
-    /// <summary>当前投影出的规划状态（只读快照，供诊断与后续阶段读）。</summary>
+    /// <summary>
+    /// **推进之后**的规划状态（诊断用）。
+    ///
+    /// <para>
+    /// 它是"从本帧起点向前推进到下一个事件"之后的推演结果，**不是**本帧观测的投影起点。
+    /// 与 <see cref="DeclaredVersions"/> 成对读会配错：版描述的是<b>投影起点</b>，
+    /// 而执行回路的 `Step(live, declared)` 要求两者指同一个状态。要那一对，用
+    /// <see cref="ProjectedState"/>。
+    /// </para>
+    /// </summary>
     public PlannerState State => _state;
+
+    /// <summary>
+    /// **本帧投影出来的起点状态**——`DeclaredVersions` 描述的就是它，执行回路的
+    /// `Step(live, declared)` 要的也是它。
+    ///
+    /// <para>
+    /// 评审指出过一处会配错的地方：`State` 是推进后的状态，而版本是推进前派生的；
+    /// 两个属性并排暴露、名字又都不带方向，下一个人很容易把 `State` 当 `live` 传给回路，
+    /// 于是"版本属于起点、状态属于下一步"这种错误在读数上完全看不出来。
+    /// </para>
+    /// </summary>
+    public PlannerState ProjectedState { get; private set; }
 
     /// <summary>最近一帧投影出的敌人槽位数（含当前目标与焦点目标，按 ObjectId 去重）。</summary>
     public int ProjectedTargetCount => _state.EnemyCount;
@@ -106,11 +301,36 @@ public sealed class BardPlannerBridge
         _targets.Reset();
         _versions.Reset();
         _state = default;
+        ProjectedState = default;
         DeclaredVersions = default;
         LastEventKind = null;
         LastEventAtMs = PlannerClock.UnknownMs;
         AdvanceCount = 0;
         DroppedTargets = 0;
+
+        // 执行回路与新一场：缓存必须清空（旧方案的有效性前提已经变了），累计读数重新开始。
+        // 重建回路而不是加一个 `Reset` 方法：那条路要维护两份"归零"逻辑，早晚会分叉。
+        _cache.Clear();
+        _lastPlanAttemptMs = long.MinValue;
+        LastLoopOutcome = PlanLoopOutcome.NeedsPlan;
+        LastLoopReplanReason = PlanReplanReason.ColdStart;
+        LastLoopDrill = PlanDrillKind.None;
+        LoopStepsExecuted = 0;
+        LoopReplanRequests = 0;
+        LoopReobserveRequests = 0;
+        LoopProvisionalExecutions = 0;
+        LoopConclusiveExecutions = 0;
+        PlanAttempts = 0;
+        EmptyPlanAttempts = 0;
+        DeferredReplans = 0;
+        PlansAdopted = 0;
+        LastPlanScore = float.NaN;
+        LastPlanSteps = 0;
+        LastPlanStopReason = PlanSearchStopReason.None;
+        LastPlanElapsedMicroseconds = 0;
+        LastPlanExpandedNodes = 0;
+        DeadlineStops = 0;
+        _loop = _clock is null ? null : new PlanExecutionLoop(_kernel, _cache, staleAfterMs: 0);
     }
 
     /// <summary>
@@ -129,10 +349,15 @@ public sealed class BardPlannerBridge
         var now = frame.Header.SampledAtMs;
         var horizonMs = now + EventHorizonMs;
         _state = Project(observation, horizonMs);
+        ProjectedState = _state;
 
         // 版本派生必须在**投影之后、推进之前**：推进会把 `NowMs` 推向前，
         // 而"世界声明的版本"描述的是本帧投影出的起点，不是推进后的推演状态。
         DeclaredVersions = _versions.Next(_kernel, in _state);
+
+        // **只读接线**：回路拿本帧投影当活状态、拿派生版本当声明版本，跑一步。
+        // 它交出的下一状态被丢弃——决策仍由束搜索做，`_state` 也不被它改写。
+        RunPlannerLoop(now);
 
         if (!_kernel.AdvanceToNextEvent(_state, horizonMs, out var next, out var atMs))
         {
@@ -261,15 +486,117 @@ public sealed class BardPlannerBridge
             slot.HasKnownHp = false;
         }
 
-        if (target.DistanceYalms is { } distance)
-            slot.DistanceMilliYalms = (int)Math.Round(distance * 1000f, MidpointRounding.AwayFromZero);
+        // **距离未知时必须显式写 -1，不能留给结构体默认值。**
+        // 评审实测指出：`AddTarget` 只填身份/HP/可打性/Stamp，`DistanceMilliYalms` 留在
+        // 结构体零值 0——那不是"未知"（-1），而是"贴着玩家"这个肯定性事实。
+        // 今天 `IsLegal` 对 0 与 -1 的行为相同（都放过），所以决策不变；
+        // 但状态里记着的事实是错的，而下一个读它的人没有理由怀疑。
+        slot.DistanceMilliYalms = target.DistanceYalms is { } distance
+            ? (int)Math.Round(distance * 1000f, MidpointRounding.AwayFromZero)
+            : -1;
 
-        // 碰撞箱半径观测层没有：保留 `AddTarget` 的未知值（-1）。
-        // 射程判定对未知距离/未知碰撞箱是**放过**而不是建模（见 `IsLegal` 的注释），
-        // 把未知填成 0 会让判定变成"更严"，而那个更严没有事实依据。
+        // 碰撞箱半径观测层没有 ⇒ 显式 -1。`IsLegal` 今天根本不读它，
+        // 但"没读过"不是"可以填 0"的理由：填 0 等于声明这个目标没有碰撞箱。
+        slot.HitboxRadiusMilliYalms = -1;
+
         state.Enemies[state.EnemyCount - 1] = slot;
     }
 
     private static void SetGauge(ref PlannerState state, PlanGaugeField field, int value) =>
         state.SetGauge(field, value, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+
+    /// <summary>
+    /// **一帧的只读执行回路**：跑 `Step`，需要方案时在预算内搜一次，把方案交给缓存。
+    ///
+    /// <para>
+    /// 三个刻意的边界，写在这里以免被读成"在线规划器已经接进决策"：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>`Step` 交出的下一状态被丢弃。回路在**推演意义上**执行方案，
+    /// 世界的真实状态由观测层负责；决策仍是束搜索。</description></item>
+    /// <item><description>两次产出方案之间有 <see cref="MinReplanIntervalMs"/> 的下限，
+    /// 被压下的请求计数（<see cref="DeferredReplans"/>）而不是静默丢弃。</description></item>
+    /// <item><description>预算未冻结（<see cref="BudgetFrozen"/> 恒假）。读数只能当"这一档在真实帧上
+    /// 跑得动"的证据，不能当实时性门。</description></item>
+    /// </list>
+    /// </summary>
+    private void RunPlannerLoop(long nowMs)
+    {
+        if (_loop is not { } loop)
+            return;
+
+        var declared = DeclaredVersions;
+        var observation = default(PlanDrillObservation);
+        var report = loop.Step(_state, declared, out _, in observation);
+        LastLoopOutcome = report.Outcome;
+        LastLoopReplanReason = report.ReplanReason;
+        LastLoopDrill = report.Drill;
+        LoopStepsExecuted = loop.StepsExecuted;
+        LoopReplanRequests = loop.ReplanRequests;
+        LoopReobserveRequests = loop.ReobserveRequests;
+        LoopProvisionalExecutions = loop.ProvisionalExecutions;
+        LoopConclusiveExecutions = loop.ConclusiveExecutions;
+
+        if (!report.NeedsPlan)
+            return;
+
+        // `_lastPlanAttemptMs` 的初值是 `long.MinValue`（"从没试过"）。**不能直接相减**：
+        // `nowMs - long.MinValue` 会溢出成负数，于是"第一次"永远被判成"太快了"，
+        // 整条回路一次搜索都不会跑，而读数上只表现为 `PlanAttempts = 0`。
+        if (_lastPlanAttemptMs != long.MinValue
+            && nowMs - _lastPlanAttemptMs < MinReplanIntervalMs)
+        {
+            DeferredReplans++;
+            return;
+        }
+
+        _lastPlanAttemptMs = nowMs;
+        PlanAttempts++;
+
+        var horizon = _state.NowMs + EventHorizonMs;
+        var deadline = PlanDeadline.After(new HostMicrosecondClock(_clockMicroseconds!), ReplanBudgetMicros);
+        var plan = PlanDeadlineSearch.Run(
+            _kernel, _state, horizon, deadline, PlanMaxDepth, _valueOf, _candidateBuffer);
+
+        LastPlanStopReason = plan.StopReason;
+        LastPlanElapsedMicroseconds = plan.ElapsedMicroseconds;
+        LastPlanExpandedNodes = plan.ExpandedNodes;
+        if (plan.StopReason == PlanSearchStopReason.Deadline)
+            DeadlineStops++;
+
+        if (!plan.HasPlan)
+        {
+            // 预算内一条完整轨迹都没有：**不伪造方案**。下一帧（过了最小间隔）再试。
+            EmptyPlanAttempts++;
+            return;
+        }
+
+        // 版本用**本帧派生**的那一份，而不是 `plan` 自己算的：缓存的比较对象就是每帧派生出来的
+        // 声明版本，两边必须同源。`IsConclusive` 直接取搜索的结论档（只有穷尽才算证完）。
+        loop.Adopt(new PlanCacheEntry(DeclaredVersions, plan.Steps, _state.NowMs, horizon, plan.Score)
+        {
+            IsConclusive = plan.IsComplete,
+        });
+
+        PlansAdopted++;
+        LastPlanScore = plan.Score;
+        LastPlanSteps = plan.StepCount;
+    }
+
+    // 在线搜索的状态估值：直接用内核自己的 O(1) 续期估计。传常数会在 f 上退化成"只比累计收益"，
+    // 而那是 `replan` 命令刻意用注入来避开的东西；这里没有注入的理由。
+    //
+    // **但它今天对战斗中央的状态返回 `NaN`，读 `LastPlanExpandedNodes`/`LastPlanScore` 时必须知道这件事。**
+    // 链路是 `EstimateReturnToGo` → `BardPlanningKernel.EstimateReturnToGo` → `EstimateTerminalValue`
+    // → `BardRewardModel.TerminalValue`，只有"战斗结束 / 过 `CombatEndMs` / 死亡"才返回 0，
+    // 其余一律 `NaN`（`BardRewardModel.cs:196-210`）。于是 `PlanDeadlineSearch.Run` 里每条**动作边**
+    // 的分数都是 `NaN`，而前沿堆把 `NaN` 排在最后（`PlanFrontierHeap.cs:107-112`）。
+    // 净效果：这条搜索的"最佳优先"实际由推进边与贪婪播种驱动，不是由奖励模型驱动。
+    //
+    // 这不是正确性缺陷，也不是本轮引入的回归：`Project` 把 `state.CombatEndMs` 设成 `horizonMs`，
+    // 搜索视界同值，所以走到视界的方案仍能被打分，`ScoreOfSteps`/`HasPlan` 照常工作，
+    // 产出的方案也是合法的。它是一个**搜索质量**观察，写在这里是为了避免下一个人把
+    // "展开节点数在涨"读成"在线搜索在探索一个良序前沿"。
+    private float EstimateReturnToGo(PlannerState state, long horizonMs) =>
+        _kernel.EstimateReturnToGo(state, horizonMs);
 }

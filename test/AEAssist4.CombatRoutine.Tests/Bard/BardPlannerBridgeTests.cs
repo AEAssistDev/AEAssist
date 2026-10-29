@@ -142,6 +142,272 @@ public sealed class BardPlannerBridgeTests
     }
 
     /// <summary>
+    /// **没有亚帧时钟时，执行回路整条不开。**
+    ///
+    /// <para>
+    /// 这是默认配置（生产装配在宿主未注册 `ICombatRoutineClock` 时也是这一档）：
+    /// 没有可用的微秒时钟就做不到"预算到期"，而假装能截止的回路会在一帧里跑满整个状态空间。
+    /// 所以判据是"一次都没有尝试"，不是"尝试了但很快"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void WithoutAClockThePlannerLoopStaysOff()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        for (var frame = 0; frame < 5; frame++)
+        {
+            harness.NowMs += 250;
+            Assert.True(harness.Publish(combatFrame =>
+            {
+                observation.Refresh(combatFrame);
+                bridge.AdvanceThroughOneEvent(observation, combatFrame);
+            }));
+        }
+
+        Assert.False(bridge.PlannerLoopEnabled);
+        Assert.Equal(0, bridge.PlanAttempts);
+        Assert.Equal(0, bridge.PlansAdopted);
+        Assert.False(bridge.BudgetFrozen);
+    }
+
+    /// <summary>
+    /// **给了时钟，执行回路就在真实帧上跑起来，并且真的尝试过产出方案。**
+    ///
+    /// <para>
+    /// 判据分三层，缺一层这条测试就会退化成"调用了没抛"：
+    /// ① `PlannerLoopEnabled`（时钟真的接上了）；② 回路请求过重规划（`LoopReplanRequests`，
+    /// 说明 `Step` 真的走到了缺方案那一档）；③ 每次尝试都有归宿
+    /// （`PlansAdopted + EmptyPlanAttempts == PlanAttempts`）——"尝试了但既没接受也没记空"
+    /// 是这类接线的典型静默失败。
+    /// </para>
+    /// <para>
+    /// 不断言"一定产出了方案"：预算 800µs 下能否交出完整轨迹取决于机器与此刻的域大小，
+    /// 断言它就是要求测试环境足够快。`EmptyPlanAttempts` 是如实计数，不是失败。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ThePlannerLoopRunsOnRealFramesWhenAClockIsGiven()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var clock = new StepClock();
+        var bridge = new BardPlannerBridge(clock: clock);
+        var observation = new BardObservation();
+
+        for (var frame = 0; frame < 20; frame++)
+        {
+            harness.NowMs += 250;
+            Assert.True(harness.Publish(combatFrame =>
+            {
+                observation.Refresh(combatFrame);
+                bridge.AdvanceThroughOneEvent(observation, combatFrame);
+            }));
+        }
+
+        Assert.True(bridge.PlannerLoopEnabled);
+        Assert.True(
+            bridge.LoopReplanRequests > 0,
+            $"the loop never asked for a plan: outcome={bridge.LastLoopOutcome}, reason={bridge.LastLoopReplanReason}");
+        Assert.True(bridge.PlanAttempts > 0, "the loop asked but the bridge never ran a search");
+        Assert.Equal(
+            bridge.PlanAttempts,
+            bridge.PlansAdopted + bridge.EmptyPlanAttempts);
+        // 不写死 800：这个断言要钉的是"预算是个正数、且没有被人为冻住"，不是那个具体常量。
+        // 钉死具体值会让将来调预算的改动被迫改测试，而那类改动本来不需要测试配合。
+        Assert.True(bridge.ReplanBudgetMicroseconds > 0);
+        Assert.False(bridge.BudgetFrozen);
+    }
+
+    /// <summary>
+    /// **两次产出方案之间有下限，被压下的请求要计数。**
+    ///
+    /// <para>
+    /// 没有下限时，一个"预算内总也搜不出完整轨迹"的世界会让每一帧都付一次 800µs——
+    /// 那不是"更及时"，是每帧固定烧掉一截预算。下限期间不是忽略：`DeferredReplans` 涨。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ReplanAttemptsAreThrottledInFrameTime()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var clock = new StepClock { MicrosecondsPerRead = 1_000 };
+        var bridge = new BardPlannerBridge(clock: clock);
+        var observation = new BardObservation();
+
+        // 同一帧时刻重复投影：`MinReplanIntervalMs = 250` 会压下除第一帧之外的每次尝试。
+        for (var index = 0; index < 10; index++)
+            Assert.True(harness.Publish(combatFrame =>
+            {
+                observation.Refresh(combatFrame);
+                bridge.AdvanceThroughOneEvent(observation, combatFrame);
+            }));
+
+        Assert.True(bridge.PlannerLoopEnabled);
+        Assert.True(bridge.LoopReplanRequests > 1, "the fixture needs the loop to keep asking");
+        Assert.Equal(1, bridge.PlanAttempts);
+        Assert.Equal(bridge.LoopReplanRequests - 1, bridge.DeferredReplans);
+    }
+
+    /// <summary>
+    /// **预算在按读推进的时钟下真的会到期，而且这件事有计数。**
+    ///
+    /// <para>
+    /// 与下一条测试是一对，缺任何一条都能让"预算正常工作"这句话在没有证据的情况下被写出来：
+    /// 这一条证明 <see cref="PlanSearchStopReason.Deadline"/> 那一档**可达且被计数**，
+    /// 下一条证明**量化时钟下它不可达**。
+    /// </para>
+    /// <para>
+    /// <b>为什么把每次读推进取得这么大（400µs / 800µs 预算）。</b> 这一条钉的是**接线**，
+    /// 不是"搜索能在中途停下"：后者由 `PlanDeadlineSearchTests.AnAdvancingClockStopsTheSearchOnTime`
+    /// （5µs/读、200µs 预算，断言 `Deadline` 且展开数 > 0）在规划器层证过。
+    /// 桥这一层只要证明"到期时它报 `Deadline` 且 `DeadlineStops` 涨"。
+    /// </para>
+    /// <para>
+    /// 反过来取值太小时这条测试会**假绿**：实测 100µs/读 + 800µs 预算时，
+    /// 这个世界的搜索空间在 6 次读以内就穷尽了（`stop=Exhausted expanded=2`），
+    /// 于是"预算到期"这一档根本没有机会被走到——断言仍可能通过，但通过的原因不是预算。
+    /// 取 400µs 让预算先于任何展开到期，判据才落在它该落的地方。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheBudgetActuallyStopsTheSearchWhenTheClockAdvancesWithinOneSearch()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var clock = new StepClock { MicrosecondsPerRead = 400 };
+        var bridge = new BardPlannerBridge(clock: clock);
+        var observation = new BardObservation();
+
+        // 帧间隔取毫秒整数倍，且大于 `MinReplanIntervalMs`，让每次重算都真的跑。
+        for (var frame = 0; frame < 12; frame++)
+        {
+            harness.NowMs += 500;
+            Assert.True(harness.Publish(combatFrame =>
+            {
+                observation.Refresh(combatFrame);
+                bridge.AdvanceThroughOneEvent(observation, combatFrame);
+            }));
+        }
+
+        Assert.True(bridge.PlanAttempts > 0, "the loop never ran a search");
+        Assert.True(clock.Reads > 0, "the search never asked the clock for the time");
+        Assert.True(
+            bridge.DeadlineStops > 0,
+            $"the budget never stopped a search: attempts={bridge.PlanAttempts} "
+            + $"lastStop={bridge.LastPlanStopReason} elapsed={bridge.LastPlanElapsedMicroseconds}us "
+            + $"expanded={bridge.LastPlanExpandedNodes} reads={clock.Reads}");
+        Assert.True(bridge.LastPlanBudgetExercised, "the last search must have been stopped by the deadline");
+        Assert.True(
+            bridge.LastPlanElapsedMicroseconds > 0,
+            "a search that was stopped by the deadline must report time spent");
+        // 到点又没交出方案时**不许伪造**：要么接受、要么记空。
+        Assert.Equal(bridge.PlanAttempts, bridge.PlansAdopted + bridge.EmptyPlanAttempts);
+    }
+
+    /// <summary>
+    /// **量化时钟（`VirtualClock` 的形状）下 `Deadline` 不可达，而读数会把这件事说出来。**
+    ///
+    /// <para>
+    /// 这是第 84 轮实测出来的那个缺陷的回归网。模拟器的 `IClock` 是
+    /// <c>ElapsedMicroseconds => _elapsedMs * 1_000L</c>，而 `_elapsedMs` 只在
+    /// `world.Advance()` 时前进，也就是**一帧一次**。于是无论预算取多少，
+    /// 一次 <c>PlanDeadlineSearch.Run</c> 内部的读数恒为常量，`IsExpired` 永远为假。
+    /// </para>
+    /// <para>
+    /// 症状与"问题很小、一帧搜完"完全同形：`stop=Exhausted`、`HasPlan=true`、没有异常。
+    /// 实测代价是把 `--ai-run` 从 13.3s 拖到 20.4s（决策读数逐位不变）。
+    /// 所以判据不能是"有没有方案"，只能是**`DeadlineStops` 是否恒为 0** 与
+    /// **`LastPlanElapsedMicroseconds` 是否恒为 0**——两个都为零时，
+    /// "预算在绑住搜索"这句话是假的，尽管没有任何一处报错。
+    /// </para>
+    /// <para>
+    /// 这条测试**不是**在说"量化时钟是缺陷"：模拟器刻意保持 1ms 粒度
+    /// （`openspec/specs/framework-monotonic-clock/spec.md` 第三条 Requirement）。
+    /// 它说的是"在这种时钟下，按时间截止的预算拿不到证据"，而这正是生产入口不接回路的原因。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AClockThatOnlyMovesBetweenFramesNeverExercisesTheBudget()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        // 帧时基 12ms 的量化时钟：与 `VirtualClock` 同一个形状（微秒 = 毫秒 × 1000）。
+        var clock = new FrameQuantizedClock { StepMs = 12 };
+        var bridge = new BardPlannerBridge(clock: clock);
+        var observation = new BardObservation();
+
+        for (var frame = 0; frame < 24; frame++)
+        {
+            harness.NowMs += 12;
+            clock.Advance();
+            Assert.True(harness.Publish(combatFrame =>
+            {
+                observation.Refresh(combatFrame);
+                bridge.AdvanceThroughOneEvent(observation, combatFrame);
+            }));
+        }
+
+        Assert.True(bridge.PlannerLoopEnabled);
+        Assert.True(bridge.PlanAttempts > 0, "the fixture needs at least one search to make the claim meaningful");
+        Assert.Equal(0, bridge.DeadlineStops);
+        // `LastPlanElapsedMicroseconds` 是**预算时钟的增量**，不是墙钟。量化时钟在一次 `Run` 之内一动不动，
+        // 所以它读到 0 与"预算从没绑住"是同一件事的两个来源——单看这一条分辨不出"搜索没花时间"
+        // 和"时钟没走"。必须把 `ExpandedNodes > 0` 一起断言，才能让"确实搜过、却仍报 0"成为被测量的事实。
+        // （评审 must-fix 3：原先把 `== 0` 当判据，而它是这件事的产物。）
+        Assert.True(bridge.LastPlanExpandedNodes > 0, "a zero elapsed reading only means something if the search did work");
+        Assert.Equal(0, bridge.LastPlanElapsedMicroseconds);
+        Assert.False(bridge.LastPlanBudgetExercised);
+        Assert.NotEqual(PlanSearchStopReason.Deadline, bridge.LastPlanStopReason);
+    }
+
+    /// <summary>按帧推进的量化时钟：形状与模拟器的 `VirtualClock` 相同（微秒 = 毫秒 × 1000）。</summary>
+    private sealed class FrameQuantizedClock : ICombatRoutineClock
+    {
+        private long _elapsedMs;
+
+        /// <summary>每帧前进多少毫秒。</summary>
+        public long StepMs { get; init; } = 12;
+
+        /// <summary>帧之间推进一次。</summary>
+        public void Advance() => _elapsedMs += StepMs;
+
+        public long ElapsedMicroseconds => _elapsedMs * 1_000L;
+    }
+
+    /// <summary>按读取推进的假时钟：每次读 `ElapsedMicroseconds` 前进固定值。</summary>
+    private sealed class StepClock : ICombatRoutineClock
+    {
+        private long _value;
+
+        /// <summary>每次读推进多少微秒（默认 1 = 800µs 预算约 800 次读）。</summary>
+        public long MicrosecondsPerRead { get; init; } = 1;
+
+        /// <summary>被读过多少次。</summary>
+        public int Reads { get; private set; }
+
+        public long ElapsedMicroseconds
+        {
+            get
+            {
+                var value = _value;
+                _value += MicrosecondsPerRead;
+                Reads++;
+                return value;
+            }
+        }
+    }
+
+    /// <summary>
     /// **同一份观测在不同帧投影两次，声明版本必须相等。**
     ///
     /// <para>
@@ -152,6 +418,11 @@ public sealed class BardPlannerBridgeTests
     /// </para>
     /// <para>
     /// 夹具把时刻推到不同的两帧、其它观测完全不动；判据是版本**逐位相等**。
+    /// </para>
+    /// <para>
+    /// **还要有一次"变了再不变"**：只做两帧相等对"每帧新建一个派生器"这种实现是平凡为真的
+    /// （两次都从第 1 号开始）。所以第三帧改 HP、第四帧保持同一 HP，断言后两帧相等且
+    /// 第三帧的状态版本严格大于第一帧——每帧新建的实现会在第四帧退回第 1 号，当场红。
     /// </para>
     /// </summary>
     [Fact]
@@ -182,6 +453,32 @@ public sealed class BardPlannerBridgeTests
         Assert.Equal(first, second);
         Assert.True(first.StateVersion > 0, "the first projection must declare a state version");
         Assert.True(first.EnvironmentVersion > 0, "the bard kernel declares an environment");
+
+        // 第三帧：掉血 = 世界变了。玩家快照是 `record struct`，`harness.Player! with {...}`
+        // 对可空值类型不成立（要显式 `.Value`），这里是本轮踩过的编译错。
+        PlanStateVersions hurt = default;
+        harness.Player = harness.Player!.Value with { CurrentHp = 40 };
+        harness.NowMs = 5_000;
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+            hurt = bridge.DeclaredVersions;
+        }));
+
+        Assert.True(hurt.StateVersion > first.StateVersion, "HP loss must advance the state version");
+
+        // 第四帧：接着同一个世界（HP 仍是 40）⇒ 版本必须与第三帧相等。
+        PlanStateVersions steady = default;
+        harness.NowMs = 6_000;
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+            steady = bridge.DeclaredVersions;
+        }));
+
+        Assert.Equal(hurt, steady);
     }
 
     /// <summary>
@@ -282,6 +579,9 @@ public sealed class BardPlannerBridgeTests
     {
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
+        // 位置也读不到：距离与碰撞箱都必须显式留 -1，而不是结构体默认的 0。
+        // 0 是"贴着玩家"这个肯定性事实，与"不知道"相反。
+        harness.Entities[0] = harness.Entities[0] with { PositionYalms = null };
 
         var bridge = new BardPlannerBridge();
         var observation = new BardObservation();
@@ -298,6 +598,39 @@ public sealed class BardPlannerBridgeTests
         // 看起来像"满血"，而两者是完全不同的事实。
         Assert.Equal(0u, bridge.State.Enemies[0].Hp);
         Assert.Equal(0u, bridge.State.Enemies[0].MaxHp);
+        Assert.Equal(-1, bridge.State.Enemies[0].DistanceMilliYalms);
+        Assert.Equal(-1, bridge.State.Enemies[0].HitboxRadiusMilliYalms);
+    }
+
+    /// <summary>
+    /// **`ProjectedState` 是投影起点，`State` 是推进之后**——`DeclaredVersions` 只与前者配对。
+    ///
+    /// <para>
+    /// 评审指出：两个状态属性并排暴露、名字都不带方向，而版本是按**推进前**的状态派生的。
+    /// 把 `State` 当 `live` 传给 `Step(live, declared)` 会让"版本属于起点、状态属于下一步"
+    /// 错配，而读数上完全看不出来。这条把两者的关系钉死。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ProjectedStateIsTheStartAndStateIsTheAdvancedResult()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        Assert.Equal(3_000, bridge.ProjectedState.NowMs);
+        Assert.True(
+            bridge.State.NowMs >= bridge.ProjectedState.NowMs,
+            $"state must not move backwards: projected={bridge.ProjectedState.NowMs} advanced={bridge.State.NowMs}");
+        Assert.True(bridge.AdvanceCount > 0);
     }
 
     /// <summary>

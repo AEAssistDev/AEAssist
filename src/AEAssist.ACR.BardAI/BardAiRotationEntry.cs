@@ -118,6 +118,16 @@ public sealed class BardAiRotationEntry
             // 集合由 `BardResolver.Refresh` 每帧从 `control` 重写（先清过期、再重新贡献），
             // 于是"热键按下 → 下一帧候选门就看得见"是一条真链，而不是一份只有测试在用的类型。
             Constraints = _constraints,
+            // **规划器执行回路不接线**（`Clock` 保持 null，也就是 `BardPolicyOptions` 的默认值）。
+            // 这是实测之后的决定，不是遗漏：第 84 轮把它接到 `ICombatRoutineClock` 上，得到两件事——
+            // ① `--ai-run` 墙钟 **13.3s → 20.4s**，而决策读数（potency/damage/gcd/dot）逐位不变，
+            //    也就是说那 +53% 全花在一个没有消费者的回路上；
+            // ② 它无界的原因不是预算给小了，而是**模拟环境的时钟在一次搜索内部不走**
+            //    （`VirtualClock.ElapsedMicroseconds` 只在 `world.Advance()` 时前进，一帧一次），
+            //    于是 `PlanDeadline.IsExpired` 恒假、`Deadline` 这一档结构上不可达，
+            //    读数上表现为 `stop=Exhausted`——与"问题很小"完全同形。
+            // 恢复它的两个前置写在 `BardPolicyOptions.Clock` 与 `BardPlannerBridge.DeadlineStops`：
+            // 一个能让预算真的到期的时钟来源，与一个读数消费者。两者齐了再按"决策权变更"单独一轮接。
         };
         var policy = BardPolicy.Create(options);
         LogTimelineState(_timelineSchedule, initial: true);

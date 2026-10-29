@@ -1,4 +1,5 @@
 using AEAssist.ACR.Shared.Planning;
+using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI.Ai;
 
@@ -72,6 +73,33 @@ public sealed record BardPolicyOptions
 
     /// <summary>`SecondOgcd` 落点观察者（训练器 `ogcd-loss` 挂实现）；null = 生产不记账、不分配。</summary>
     public IBardOgcdCommitObserver? OgcdCommitObserver { get; init; }
+
+    /// <summary>
+    /// 宿主的**亚帧单调时钟**（微秒）；null = 不接线规划器执行回路（**生产默认**）。
+    ///
+    /// <para>
+    /// 只服务"这次搜索还能花多久"：规划器在线搜索的停止机制是 <see cref="PlanDeadline.IsExpired"/>，
+    /// 读的是微秒读数；而包能看到的唯一时间量 `frame.Header.SampledAtMs` 在一帧之内是常量，
+    /// 拿它当预算时钟等于永不超时。所以没有这个时钟时**不能**假装能截止，
+    /// 只能整条回路都不开，而不是用一个假的时钟跑出"按时完成"的读数。
+    /// </para>
+    /// <para>
+    /// <b>生产入口今天不传它，这是修过一个缺陷之后的结果，不是遗漏。</b>
+    /// 第 84 轮把生产入口接到 `ICombatRoutineClock` 上，实测出两件事：
+    /// ① `--ai-run` 墙钟 **13.3s → 20.4s**，决策读数逐位不变——那 +53% 全部花在
+    /// 每 250ms 一次的无界搜索上；
+    /// ② 它无界的原因不是预算给小了，而是**模拟环境的时钟在一次搜索内部不走**
+    /// （`VirtualClock.ElapsedMicroseconds` 只在 `world.Advance()` 时前进，一帧一次），
+    /// 于是 `IsExpired` 恒假、`Deadline` 这一档结构上不可达。
+    /// 一个没有消费者、又无法观测其预算是否生效的回路，接进生产只有代价。
+    /// </para>
+    /// <para>
+    /// 恢复它的前置条件写在 `BardPlannerBridge.DeadlineStops` 的文档里：
+    /// 需要一个**能让预算真的到期**的时钟来源，以及一个**读数消费者**。两者齐了再按
+    /// "决策权变更"单独一轮接。现在这条通道保留为显式 opt-in（测试与离线路由用它）。
+    /// </para>
+    /// </summary>
+    public ICombatRoutineClock? Clock { get; init; }
 
     /// <summary>
     /// D3 影子价格（`brd-prices-v1`）。null（默认）= 叶子只有 `Damage + TerminalStock`，与没有这一层时

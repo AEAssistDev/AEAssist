@@ -18,7 +18,9 @@ namespace AEAssist.ACR.Shared.Planning;
 /// </list>
 /// <para>
 /// <b>所以判据只取离散的观测事实</b>：自身 HP、死亡旗标、量谱值、敌人集合的形状（身份、可打性、
-/// 无敌、HP 是否读得到）。**刻意排除**的：任何 `*RemainingMs`、`NowMs`、`CombatEndMs`、敌人 HP。
+/// 无敌、HP 是否读得到）。**刻意排除**的：任何 `*RemainingMs`、`NowMs`、`CombatEndMs`、敌人 HP，
+/// 以及**敌人距离**（连续量，追击时每帧都在变；可执行性由每帧 `IsLegal` 的射程判定重检，
+/// 漏掉的后果只是多复用一帧，而折进来的后果是缓存永不命中）。
 /// 取舍是不对称的，理由写在这里以免下一次有人把它"补全"：
 /// <b>漏掉一个事实，代价是方案被多复用一帧，而每帧的执行回路都会重检游标处那一步</b>
 /// （<see cref="PlanRecheck"/> 与 <see cref="PlanExecutionLoop"/> 的 `IsUsableAt`/`IsLegal`）；
@@ -33,8 +35,13 @@ namespace AEAssist.ACR.Shared.Planning;
 /// <b>它是有状态的，且必须跨帧复用同一个实例</b>。每次投影新建一个的话，状态版本永远从 0 开始，
 /// "世界变了"仍然读不出来。新一场调用 <see cref="Reset"/>。
 /// </para>
+/// <para>
+/// **做成类而不是结构体**：它承载的是跨帧状态，复制一份就会得到两个各自从 1 开始计数的派生器，
+/// 而副本之间永远不会相等——那正是缓存键随机化的另一种写法。类让"共享同一个实例"成为默认，
+/// 复制必须是显式的、看得见的一次引用赋值。
+/// </para>
 /// </summary>
-public struct PlanDeclaredVersions
+public sealed class PlanDeclaredVersions
 {
     private long _stateVersion;
     private long _lastContentKey;

@@ -17,10 +17,14 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // 观测点是 `scheduler.LastFrame`，不是帧回调收到的那一份：回调收到的是本帧**结算之前**的视图
 // （`PackageView` 在 `ExecuteFrame` 的 `Settle` 之后才组装），所以那份历史里看不到本次结算。
-// 注意 `LastFrame` 里那份历史**会过期而不是被改写**：`BoundedHistory.Snapshot()` 在版本变化时
-// **新分配一个数组**，旧帧那个 `ReadOnlyMemory` 从此冻结在旧内容上，所以读它必须发生在它之后的那一帧。
-// 与之相对，投递路径（`Deliver`）看到的是**当前**结算：它在 `RecordTerminal` 之后又跑了一次
-// `PackageView`。两种口径都要求同一条纪律：**要留下的证据在帧内就取成标量**。
+// 注意 `LastFrame` 里那份历史**会过期而不是被改写**，但"怎么过期"在 2026-10-30 变了，读它的人必须知道：
+// `BoundedHistory.Snapshot()` 过去在版本变化时**新分配一个数组**，旧帧那个 `ReadOnlyMemory` 从此冻结在
+// 旧内容上；现在它**原地覆写同一块预分配缓冲**（理由见 `BoundedHistory.Snapshot()` 的注释——按条目
+// 长度新分配把 `Submitted weave reservation` 一档抬到 9.31 B/frame，越基线 193.8%）。
+// 于是跨帧留着那个 `ReadOnlyMemory` 会读到**新内容**而不是旧内容。两种行为都不是可依赖的保证：
+// 契约本来就要求作者只在当前回调内读帧（`FrameView` 的类注释）。本条纪律因此收得更紧，
+// 也正是下面 `HistoryReading` 的做法——**要留下的证据在帧内就取成标量**（它把时刻抄进 `Times`、
+// 把结束态抄进 `_terminal`，一个切片都不留）。
 public sealed class DetachedSettlementClockTests
 {
     [Fact]

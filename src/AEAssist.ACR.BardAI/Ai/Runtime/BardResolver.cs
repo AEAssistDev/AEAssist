@@ -61,7 +61,8 @@ internal sealed class BardResolver
         BardRecoveryController recovery,
         BardDiagnostics diagnostics,
         BardDecisionLoop decision,
-        PlanConstraintSet? constraints)
+        PlanConstraintSet? constraints,
+        ICombatRoutineClock? clock = null)
     {
         _observation = observation;
         _control = control;
@@ -72,7 +73,7 @@ internal sealed class BardResolver
         _constraints = constraints;
         _constraintSource = new BardConstraintSource(control);
         _noteRecoveryGcd = recovery.NoteRecoveryGcd;
-        _planning = new BardPlannerBridge(constraints);
+        _planning = new BardPlannerBridge(constraints, clock);
     }
 
     /// <summary>最近一帧第二层选中的 GCD（没有时为 <see cref="BardAction.BurstShot"/>，看 <see cref="HasGcd"/>）。</summary>
@@ -359,7 +360,9 @@ internal sealed class BardResolver
         // **让规划器每帧从当帧事实出发走一步**（P2 阶段评审的头条）。
         //
         // P0–P2 建起来的整条链（状态机 / 机制模型 / 事件全序 / 义务推进 / 非法性判定）
-        // 此前**从未在战斗路径上执行过一次**——`BardPlanningKernel` 在 `src/` 里零构造点。
+        // 在接通当时**从未在战斗路径上执行过一次**。这句话在第 84 轮之后要改口径：
+        // `BardPlanningKernel` 今天在 `src/` 里**有**构造点（`BardPlannerBridge.cs:91`，
+        // 以及同一文件里可选回路路径的那几处），所以"零构造点"是过时的说法，已删。
         // 这里做的是**最小接通**：每帧把观测投影成规划起点，跑一次「推进到下一个事件」。
         //
         // 它今天**不参与选招**（选招仍由束搜索做）——把规划器接进选招是 P3/P5 的工作，

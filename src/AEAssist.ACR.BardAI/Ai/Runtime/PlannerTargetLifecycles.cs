@@ -21,9 +21,8 @@ namespace AEAssist.ACR.BardAI.Ai;
 /// 那是契约明令禁止的。两个方向的代价不对称，所以取保守方向。
 /// </para>
 /// <para>
-/// 容量固定为 <see cref="PlanCapacity.Enemies"/>：超过时不再发号，由调用方计数并如实报告，
-/// **不静默丢**。条目用完时按"最久没出现在本帧"的那个槽位复用——它本来就已经消失，
-/// 复用不会把两个同时存在的目标折成同一个序号。
+/// 容量固定为 <see cref="PlanCapacity.Enemies"/>：超过时抛出，由调用方在**放槽位之前**
+/// 用 <c>state.EnemyCount</c> 检查并计数——这里不静默丢，也不覆盖一个本帧还要用的身份。
 /// </para>
 /// </summary>
 internal sealed class PlannerTargetLifecycles
@@ -95,8 +94,9 @@ internal sealed class PlannerTargetLifecycles
     }
 
     // 空槽优先；没有空槽时复用"本帧还没见到"的第一个。
-    // 调用点保证本帧最多放 `PlanCapacity.Enemies` 个不同目标，所以后者在正常路径上走不到；
-    // 真走到了也不抛——把一帧的目标表抛进帧循环比丢一个目标更糟，调用方另有计数。
+    // 两者都没有 ⇒ 本帧见到的不同 id 超过容量。**抛而不是覆盖**：覆盖会让一个本帧还要用的
+    // 身份被悄悄换成另一个对象，而调用方完全看不出来。桥的调用点保证一帧最多三个目标，
+    // 所以这一支结构上到不了；到得了就说明投影的来源数真的超了容量，应当在开发期炸掉。
     private int FreeSlot()
     {
         for (var index = 0; index < PlanCapacity.Enemies; index++)
@@ -111,6 +111,8 @@ internal sealed class PlannerTargetLifecycles
                 return index;
         }
 
-        return 0;
+        throw new InvalidOperationException(
+            $"PlannerTargetLifecycles holds {PlanCapacity.Enemies} slots and this frame already observed "
+            + "that many distinct object ids; refusing to overwrite a live identity.");
     }
 }
