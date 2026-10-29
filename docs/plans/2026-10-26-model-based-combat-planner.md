@@ -920,18 +920,23 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       **独立评审（4/6）指出后已改**。500 那组仍然值得留：它是**本测试内部**的对照，
       "更晚算挪动、更早也算"这两侧都在同一个用例里。
       **一个必须先说的边界**：`StepAdvance` 的**第一个**出口（`AdvanceToNextEvent` 返回 false）
-      **在回路里到不了**，理由是三段的：`BardEventSchedule.Walk` 无条件
-      `Offer(horizonMs, WaitBoundary)`（`BardEventSchedule.cs:237-238`），`Offer` 只拒
-      `dueAtMs <= NowMs`（`:257-261`），而 `Step` 的 ③（`PlanExecutionLoop.cs:322`）保证进入
+      **在回路里到不了**，理由是三段的：`BardEventSchedule.Walk` 上报视界那一条只在
+      `PlannerClock.IsKnown(horizonMs)`（`BardEventSchedule.cs:237`）成立时才 `Offer`，
+      而回路里视界恒已知，于是它无条件报出（`:238`）；`Offer` 只拒
+      `dueAtMs <= NowMs`（`:257-261`）；`Step` 的 ③（`PlanExecutionLoop.cs:322`）保证进入
       `StepAdvance` 时 `NowMs < entry.HorizonMs` ⇒ 至少有一个严格未来的事件 ⇒ `TryResolve` 恒真。
       另外 `BardPlanningKernel.AdvanceToNextEvent` 在 `TryResolve` 之后还有两道守卫
       （`BardPlanningKernel.cs:804` 的 `if (atMs.DueAtMs <= state.NowMs)` 与
-      `return nextState.NowMs > state.NowMs;`），它们在 `NowMs < HorizonMs` 下也不触发——
+      `return nextState.NowMs > state.NowMs;`），它们在 `NowMs < HorizonMs` 下也不触发
+      （第三道还依赖 `BardMechanics.AdvanceTo` 单调，这一条我只有静态依据、没有实跑探针）。
       **所以"三个理由都对"才成立，只讲 `TryResolve` 是不完整的**（这条由独立评审补正）。
-      `ToyKernel`（`test/AEAssist4.Planner.Tests/Oracle/ToyKernel.cs:29`）与 CLI 自检内核
-      （`tools/AEAssist4.Planner.Cli/Program.cs:1451-1458`）同样无条件返回 true——前者把 `nextMs`
-      夹到 `horizon` 之后直接 `return true;`（同文件 `:483-492`），后者整段没有失败分支；
-      会返回 false 的两个内核只被 `PlanOracle` 用，从不经过执行回路。
+      **口径更正（独立评审 2/6 指出）**：真正**接进回路**的内核只有 `BardPlanningKernel`
+      （`tools/AEAssist4.Planner.Cli/Program.cs:733`+`:739`，测试里也是同一个类，见
+      `test/AEAssist4.Planner.Tests/PlanExecutionLoopTests.cs:21`）。`ToyKernel`
+      （`test/AEAssist4.Planner.Tests/Oracle/ToyKernel.cs:29`）与 CLI 自检内核
+      （`tools/AEAssist4.Planner.Cli/Program.cs:1451-1458`）**从不经过回路**，只被
+      `PlanOracle.Solve` 用；说"三者都返回不了 false"本身成立，但把"三个内核"当成
+      "所有内核"或"回路里的内核"都是错的——仓里一共 5 个 `IPlanningKernel` 实现。
       **探针证据的更正**：先前记的 `horizon=12000/0/-1000` 三行里，`0` 与 `-1000` 两行
       是**到不了的状态**（③ 已经把它们挡在 `StepAdvance` 之外），把它们当成"第一个出口的证据"
       正是这次提交要消灭的那类错误（读数声称了运行没做的事），已从证据里去掉；

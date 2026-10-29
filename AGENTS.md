@@ -34,7 +34,7 @@ dotnet run --project test/AEAssist4.Simulator   # 启动模拟器
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头六阶段验收
 ```
 
-发布门禁的自动化版本是 `.github/workflows/gate.yml`：构建 → Codegen verify → KPI 只读 → 测试 → Fidelity → benchmark 阈值 → 分析器测试 → 实验配置构建。命令与阈值见 `docs/combat-routine-release-baseline.md`。
+发布门禁的自动化版本是 `.github/workflows/gate.yml`。**步骤清单与取舍只以 `docs/combat-routine-release-baseline.md` 的「CI」一节为准**（本节不重复那份表，重复过的两份已经对不上过一次），命令与阈值也在那里。
 
 ## 环境要求
 
