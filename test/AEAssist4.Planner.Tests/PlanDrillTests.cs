@@ -205,4 +205,51 @@ public sealed class PlanDrillTests
 
         Assert.Equal(PlanDrillResponse.None, PlanDrill.ResponseOf(PlanDrillKind.None));
     }
+
+    /// <summary>
+    /// **滞后判据必须在三个实测能区分的中断上与朴素写法不同。**
+    ///
+    /// <para>
+    /// 第一版我写了四个"守卫"并声称每个堵一个洞。**实测：两个是冗余的**
+    /// （无符号差已把"观测在未来"算成巨大值），而我的"溢出"用例
+    /// （`NowMs=long.MaxValue, ObservedAtMs=1`）**根本没溢出**，那个守卫未被检验。
+    /// </para>
+    /// <para>实测哪些用例真的区分：</para>
+    /// <code>
+    /// future-obs    obs=5000  now=1000       guarded=StateLag  naive=health
+    /// huge-now      obs=1     now=MaxValue   guarded=StateLag  naive=health
+    /// near-overflow obs=1     now=MinValue+2 guarded=StateLag  naive=health
+    /// </code>
+    /// </summary>
+    [Fact]
+    public void TheLagPredicateDiffersFromTheNaiveFormOnThreeMeasuredCases()
+    {
+        // ① 观测在**未来** ⇒ 两个时刻不属于同一个时钟。
+        Assert.Equal(
+            PlanDrillKind.StateLag,
+            PlanDrill.Classify(Normal() with { ObservedAtMs = 5_000, NowMs = 1_000 }));
+
+        // ② `NowMs` 极大。
+        Assert.Equal(
+            PlanDrillKind.StateLag,
+            PlanDrill.Classify(Normal() with { ObservedAtMs = 1, NowMs = long.MaxValue }));
+
+        // ③ **真正回绕**：`NowMs` 接近 `long.MinValue` 时，有符号减法变负，
+        //    朴素写法会静默说"健康"。
+        Assert.Equal(
+            PlanDrillKind.StateLag,
+            PlanDrill.Classify(Normal() with { ObservedAtMs = 1, NowMs = long.MinValue + 2 }));
+
+        // 上限未知 / 巨大 ⇒ 必须**显式**表示"不检查"。
+        Assert.NotEqual(
+            PlanDrillKind.StateLag,
+            PlanDrill.Classify(Normal() with { AllowedLagMs = PlannerClock.UnknownMs, NowMs = 999_999 }));
+        Assert.NotEqual(
+            PlanDrillKind.StateLag,
+            PlanDrill.Classify(Normal() with { AllowedLagMs = long.MaxValue, NowMs = 999_999 }));
+
+        // 正常边界照旧。
+        Assert.NotEqual(PlanDrillKind.StateLag, PlanDrill.Classify(Normal() with { NowMs = 1_100 }));
+        Assert.Equal(PlanDrillKind.StateLag, PlanDrill.Classify(Normal() with { NowMs = 1_101 }));
+    }
 }

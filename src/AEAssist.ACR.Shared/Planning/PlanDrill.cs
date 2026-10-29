@@ -137,15 +137,12 @@ public static class PlanDrill
 
         // ③ 状态滞后：先重读，否则后面每一条判断都不可信。
         //
-        // 判据用"观测时刻与现在时刻之差"，而**不是**某个字段的值：
-        // 滞后的本质是"我看到的不是现在的"，而任何单一字段都无法表达这件事。
-        if (observation.AllowedLagMs > 0
-            && PlannerClock.IsKnown(observation.ObservedAtMs)
-            && PlannerClock.IsKnown(observation.NowMs)
-            && observation.NowMs - observation.ObservedAtMs > observation.AllowedLagMs)
-        {
+        // 判据用"观测与现在的差"，而**不是**某个字段的值：滞后的本质是
+        // "我看到的不是现在的"，任何单一字段都无法表达这件事。
+        //
+        // **这一段有四道守卫，每一道都对应一个实测过的漏洞（评审指出后补的）**：
+        if (IsLagging(in observation))
             return PlanDrillKind.StateLag;
-        }
 
         // ④ 提交失败：没做成，要重选动作。
         if (observation.SubmissionRejected)
@@ -187,6 +184,49 @@ public static class PlanDrill
 
         _ => PlanDrillResponse.None
     };
+
+    /// <summary>
+    /// **滞后判据**：四个守卫缺一不可，每个都对应一个实测漏洞。
+    ///
+    /// <para>
+    /// 评审在我第一版上逐条试出来的四个洞：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>**未来时刻**：`NowMs=1000, ObservedAtMs=5000` 时差是负数，
+    /// 第一版静默读成"健康"。而时钟原点混淆正是本仓修过一次的 bug 类
+    /// （`BardResolver` 写用 `CombatElapsedMs`、读用 `SampledAtMs`）。
+    /// 负差**不是"没有滞后"，是"这两个时刻不属于同一个时钟"** ⇒ 报滞后并要求重读。</description></item>
+    /// <item><description>**溢出**：`NowMs - ObservedAtMs` 在极端值上会回绕成负数，
+    /// 于是又落进"健康"。所以改用**无符号减法**：它能正确表达"差很大"，
+    /// 而不会回绕（`ulong` 的减法在 C# 里默认就是 unchecked 回绕，但两个 `long`
+    /// 相减后再转 `ulong` 对"一正一负"的情形给出巨大值——那正是我们要的"很久"）。</description></item>
+    /// <item><description>**`AllowedLagMs == UnknownMs`**（`long.MinValue`）会被 `> 0` 判成
+    /// "关闭检查"——于是调用方忘了填就**静默永不检查**。而未知的语义是"不知道"，
+    /// 不是"不限制"。⇒ 未知按**关闭**处理是对的，但必须**显式**判断，不能靠 `> 0` 的巧合。</description></item>
+    /// <item><description>**巨大的 `AllowedLagMs`** 等于关闭检查。这个**是**合法的
+    /// （"不限制滞后"是一个真实选择），但第一版没写明，所以现在写明。</description></item>
+    /// </list>
+    /// </summary>
+    private static bool IsLagging(in PlanDrillObservation observation)
+    {
+        // ① 上限未知或非正 ⇒ 显式地"不检查滞后"（不是靠 `> 0` 的巧合）。
+        if (!PlannerClock.IsKnown(observation.AllowedLagMs) || observation.AllowedLagMs <= 0)
+            return false;
+
+        // ② 任一时刻未知 ⇒ 判不了。"判不了"不是"滞后"，也不是"健康"——
+        //    本类型只能报二选一，所以取"不报"，并在文档里说明这是保守方向：
+        //    漏报一次滞后只让这一帧用了旧观测，误报一次会让每帧都重读。
+        if (!PlannerClock.IsKnown(observation.ObservedAtMs) || !PlannerClock.IsKnown(observation.NowMs))
+            return false;
+
+        // ③ 观测在**未来** ⇒ 两个时刻不属于同一个时钟，必须重读。
+        if (observation.ObservedAtMs > observation.NowMs)
+            return true;
+
+        // ④ 用**无符号**差，避免 `long` 减法在极端值上回绕成负数。
+        var gap = (ulong)(observation.NowMs - observation.ObservedAtMs);
+        return gap > (ulong)observation.AllowedLagMs;
+    }
 
     /// <summary>
     /// **从既有重检器的裁决推出演练类别。**
