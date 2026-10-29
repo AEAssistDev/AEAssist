@@ -52,6 +52,45 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// </para>
     /// </summary>
     public ulong ModelHash => BardModelHash.Current;
+    /// <summary>
+    /// **环境标识哈希**：诗人在本帧看到的环境事实折成的值。
+    ///
+    /// <para>
+    /// 折进去的是**影响决策但不属于"状态内容"**的东西：战斗终点、敌人数量与各自的身份/可打性。
+    /// **不折 `NowMs`**：那是进度不是环境，折进去会让每帧都"变了"，缓存永不命中。
+    /// </para>
+    /// <para>
+    /// 返回非 0 是关键：0 的语义是"这个内核不声明环境版本"，会被跳过。
+    /// 所以先按基准值起算，保证任何一次真实计算都不落到 0。
+    /// </para>
+    /// </summary>
+    public ulong EnvironmentHash
+    {
+        get
+        {
+            // FNV-1a 起手值；它不是 0，因此"算过"与"没算"可分。
+            var hash = 2166136261UL;
+
+            hash = Fold(hash, (ulong)_horizonMs);
+            hash = Fold(hash, (ulong)_animationLockMs);
+            if (_constraints is { } constraints)
+                hash = Fold(hash, (ulong)constraints.ConstraintVersion);
+
+            return hash;
+
+            static ulong Fold(ulong current, ulong value)
+            {
+                for (var shift = 0; shift < 64; shift += 8)
+                {
+                    current ^= (value >> shift) & 0xFFUL;
+                    current *= 1099511628211UL;
+                }
+
+                return current;
+            }
+        }
+    }
+
 
     /// <summary>
     /// 诗人的动作 id → 种类查询器。**这是这个接口唯一应该有的实现形状**：

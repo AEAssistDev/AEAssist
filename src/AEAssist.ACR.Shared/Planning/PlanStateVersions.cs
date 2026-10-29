@@ -80,6 +80,20 @@ public readonly record struct PlanStateVersions(
         return this with { ModelVersion = version };
     }
 
+    /// <summary>
+    /// 从环境的标识哈希**派生**环境分量。与 <see cref="WithModelHash"/> 同一个折叠口径。
+    ///
+    /// <para>
+    /// 为什么收哈希而不是"调用方记得递增"：本文件对模型分量已写过这条理由，环境分量完全同构。
+    /// </para>
+    /// </summary>
+    public PlanStateVersions WithEnvironmentHash(ulong environmentHash)
+    {
+        var folded = (long)(environmentHash & 0x7FFF_FFFF_FFFF_FFFFUL);
+        var version = folded >= long.MaxValue ? 1L : folded + 1L;
+        return this with { EnvironmentVersion = version };
+    }
+
 
     /// <summary>两个版本是否可以在缓存里互相复用方案（四个分量全等）。</summary>
     public bool CanReusePlanWith(in PlanStateVersions other) => Equals(other);

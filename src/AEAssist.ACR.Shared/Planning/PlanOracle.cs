@@ -82,6 +82,16 @@ public static class PlanOracle
         if (modelHash != 0UL)
             seeded.Versions = seeded.Versions.WithModelHash(modelHash);
 
+        // **环境分量同样由内核自报。**
+        //
+        // 之前这一位没有任何生产写入点，于是四元组里它恒为 0，
+        // `PlanReplanReason.EnvironmentChanged` 那一档不可达——
+        // "缓存键含四个分量"在算术上成立、在运行中只有两个是活的。
+        // 这里与上面两个分量走完全相同的路径，调用方没有机会忘记。
+        var environmentHash = kernel.EnvironmentHash;
+        if (environmentHash != 0UL)
+            seeded.Versions = seeded.Versions.WithEnvironmentHash(environmentHash);
+
 
         // **联合支持方案检查**：在搜索之前回答"存在一个动作集合同时满足全部未完成义务吗"。
         //

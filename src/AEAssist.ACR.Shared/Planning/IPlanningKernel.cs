@@ -182,6 +182,30 @@ public interface IPlanningKernel
     /// </summary>
     bool AppliesStatus(in PlanAction action, int statusId) => false;
     /// <summary>
+    /// <summary>
+    /// **环境的标识哈希**：时间轴、敌人事实、阶段这些"不在状态内容里、但一换就得重算"的东西。
+    ///
+    /// <para>
+    /// 返回 <c>0</c> 表示"这个内核不声明环境版本"——**跳过分量填充**，而不是记成 1。
+    /// 与 <see cref="ModelHash"/> 同一口径：0 是"没有"，不是"哈希恰好是 0"。
+    /// </para>
+    /// <para>
+    /// <b>为什么需要它。</b> 缓存键按契约要求含四个分量，而 `EnvironmentVersion` 此前
+    /// **没有任何生产写入点**（`grep WithNextEnvironment` 只有定义处），于是这一位恒为 0，
+    /// `PlanReplanReason.EnvironmentChanged` 那一档**不可达**——四元组实际只有 2/4 是活的。
+    /// </para>
+    /// <para>
+    /// 与 <see cref="Constraints"/>、<see cref="ModelHash"/> 完全同一个模式：**由内核自报、
+    /// 由 <see cref="PlanOracle.Solve"/> 织入**。让每个调用点自己调 `WithNextEnvironment` 是"约定"，
+    /// 而按本文件既有理由，约定式实现等于一个永远没人调用的 helper。
+    /// </para>
+    /// <para>
+    /// **不要把 `NowMs` 折进去**：那是当前时刻，属于进度不属于环境；折进去会让每帧环境都"变了"，
+    /// 缓存于是永不命中——比不实现更糟。
+    /// </para>
+    /// </summary>
+    ulong EnvironmentHash => 0UL;
+
     /// 内核当前机制模型的哈希；<c>0</c> 表示这个内核没有模型（玩具机制）。
     ///
     /// <para>
