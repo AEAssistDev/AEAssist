@@ -552,6 +552,29 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
          所以它**原理上可达**（测试用冻结时钟即可走到），但成本远超一帧预算，
          于是 `IsIncumbent` 在实际调用中恒真，"incumbent 与结论可分"在生产路径上仍不可观测。
          这个区别要紧：前者是"功能没实现"，后者是"实现了但当前问题规模用不上"。
+          **已修（2026-10-29）**：`IsIncumbent` 不可观测的根因不在搜索，而在**缓存边界**——
+          `PlanCacheEntry` 原先只有版本、步、起点、视界、分数五个字段，装不下任何结论档，
+          于是 `plan.StopReason` / `plan.IsIncumbent` 在 `replan` 交出方案的那一行就被丢掉了，
+          执行方只能把"缓存里有条目"读成"我们知道最优方案"。同一处塌陷还带走了 `Score`：
+          它唯一出现的地方是写入点，存进去之后再没人读。
+          现在 `PlanCacheEntry.IsConclusive` 带着这一位过边界（默认 `false`——"没声明"绝不许
+          读成"证完了"），`PlanLoopReport.IsConclusive`/`IsProvisional` 如实报告本帧所用方案是哪一档，
+          `PlanExecutionLoop` 另有 `ConclusiveExecutions`/`ProvisionalExecutions` 两个累计读数
+          （分开记而不是一数一布尔：合并后"全是暂定"与"全是结论"会是同一个读数）。
+          **暂定方案照样可执行**——它只禁止把结果说成最优，不禁止执行。
+          实测 `replan` 新读数：`executedConclusive=138 executedProvisional=6 plansConclusive=54
+          plansProvisional=1`（改动前的读数里根本没有这四个数，因为这一位到不了那里）。
+          变异验证三组，全部成立：执行档一律报 `IsConclusive: true` ⇒ CLI 门 exit 1；
+          撤掉两个执行路径上的记账 ⇒ `Assert.Equal() Failure: Values differ`；
+          默认值改成 `true` ⇒ 默认值那条断言红。
+          **一次写错并已修正**：第一版把注入锚在"第几帧"，而那一帧不一定发生重算（缓存命中就不搜），
+          于是读数印出 `plansProvisional=0`——改了预算但根本没跑到。锚点改成"第几次重算"后
+          `plansProvisional=1` 才是真的；这也是为什么那四个读数必须都在同一行里，
+          只看 `executedProvisional` 会被第一版的空操作骗过去。
+          **仍未闭合的部分**：这只是让"暂定 vs 结论"在缓存与回路里**可观测**。
+          真实预算下"每一条方案都是暂定的"这件事现在能被读数说出来了，但**没有任何地方据此改变行为**
+          （比如拒绝把暂定方案写进验收记录）。那需要一条"暂定方案不得当结论用"的判据，
+          而它今天没有对象——生产路径上还没有消费者需要这个区分。
       ③ ~~缓存交出被自己校验器拒绝的方案~~ **已修**：`steps[1]` 已过去而 `IsUsableAt` 返回真；
          已加游标 `StepIndex` + `AlignTo`，`IsUsableAt` 改查游标处那一步。
       ④ ~~`EnvironmentVersion` 从不变化~~ **已修**：现在由内核自报（`IPlanningKernel.EnvironmentHash`，

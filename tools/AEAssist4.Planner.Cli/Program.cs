@@ -753,6 +753,25 @@ internal static class Program
         var versionFrame = frames / 6;
         var versionReplans = 0;
 
+        // **第四处注入：一次"搜索没证完"的方案。**
+        //
+        // 为什么必须注入：其余帧用 `new FakeClock()`（`MicrosecondsPerRead = 0`）⇒ 时钟永不推进
+        // ⇒ 每次搜索都跑成 `Exhausted`。于是"方案是暂定的"这一档**在真实读数里永远走不到**，
+        // 新加的可观测性会变成又一个"看起来在那里"的分支。
+        //
+        // 注入的方式**不伪造标签**：第 `provisionalReplan` 次重算换成 `MicrosecondsPerRead = 100`
+        // 的时钟，让 `PlanDeadline.After(clock, 1_000_000)` 在约一万次读取后真的到期，
+        // `isConclusive` 仍然直接取自 `plan.IsComplete`。这与真实预算下的情形同形——
+        // 实测视界 1800 ms 要展开 217717 个节点才可能穷尽，远超一帧预算，
+        // 所以生产路径上"搜不完"本来就是常态，这里只是把它放到确定的那一次上以便断言。
+        //
+        // **为什么锚在"第几次重算"而不是"第几帧"**：`frame` 那一帧不一定发生重算
+        // （缓存命中时不搜），锚在帧上会得到一个"改了预算但没跑到"的空操作——
+        // 第一次写就踩到了，读数 `plansProvisional=0` 直接把这件事印了出来。
+        var provisionalReplan = 3;
+        var conclusivePlans = 0;
+        var provisionalPlans = 0;
+
         for (var frame = 0; frame < frames; frame++)
         {
             // 世界在这一帧声明了一次新的约束版本。（只发生一次，且不可回退。）
@@ -802,12 +821,35 @@ internal static class Program
                 // 不是"方案覆盖得够久"。写大了会让每次搜索爆炸（实测 4 000 ms 直接跑不完），
                 // 而写小了只是让重算更频繁——判据因此用"保留帧多于重算帧"，不用绝对次数。
                 var horizon = state.NowMs + 1_800;
-                var plan = PlanDeadlineSearch.Run(
-                    kernel, state, horizon,
-                    PlanDeadline.After(new FakeClock(), 1_000_000), maxDepth: 24,
-                    static (_, _) => 0f, candidateBuffer);
+
+                // **结论档必须带过缓存边界。** 在此之前 `plan.StopReason` 与 `plan.IsIncumbent`
+                // 在这一行就被丢掉了，于是执行方只能把"缓存里有条目"读成"我们知道最优方案"。
+                //
+                // 这里用 `FakeClock { MicrosecondsPerRead = 0 }`（默认）时时钟永不推进，
+                // 于是每次搜索都跑成 `Exhausted`——**暂定档一次也走不到**。
+                // 所以在这一帧把时钟换成真的会走的那个，让预算**真的**到期：
+                // 这不是给标签赋值，而是让 `PlanDeadlineSearch` 自己得出"没搜完"。
+                // 其余帧保持永不推进的时钟，因为它们要证明的是回路，不是预算。
+                var plan = replans == provisionalReplan
+                    ? PlanDeadlineSearch.Run(
+                        kernel, state, horizon,
+                        PlanDeadline.After(new FakeClock { MicrosecondsPerRead = 100 }, 1_000_000),
+                        maxDepth: 24, static (_, _) => 0f, candidateBuffer)
+                    : PlanDeadlineSearch.Run(
+                        kernel, state, horizon,
+                        PlanDeadline.After(new FakeClock(), 1_000_000), maxDepth: 24,
+                        static (_, _) => 0f, candidateBuffer);
+
+                if (plan.IsComplete)
+                    conclusivePlans++;
+                else
+                    provisionalPlans++;
+
                 cache.Store(new PlanCacheEntry(
-                    versions, plan.Steps, state.NowMs, horizon, plan.Score));
+                    versions, plan.Steps, state.NowMs, horizon, plan.Score)
+                {
+                    IsConclusive = plan.IsComplete,
+                });
                 continue;
             }
 
@@ -836,13 +878,19 @@ internal static class Program
         var reobserveText = reobserves.ToString(CultureInfo.InvariantCulture);
         var discardText = controlDiscards.ToString(CultureInfo.InvariantCulture);
         var versionText = versionReplans.ToString(CultureInfo.InvariantCulture);
+        var conclusiveText = loop.ConclusiveExecutions.ToString(CultureInfo.InvariantCulture);
+        var provisionalText = loop.ProvisionalExecutions.ToString(CultureInfo.InvariantCulture);
+        var conclusivePlansText = conclusivePlans.ToString(CultureInfo.InvariantCulture);
+        var provisionalPlansText = provisionalPlans.ToString(CultureInfo.InvariantCulture);
         Console.WriteLine(
             $"replan: frames={framesText} replans={replansText} keeps={keepsText} "
             + $"executedActions={actionsText} executedAdvances={advancesText} "
             + $"waitingFrames={waitingText} skippedAdvances={skippedText} drills={drillText} "
             + $"reobserves={reobserveText} controlDiscards={discardText} versionReplans={versionText} "
+            + $"executedConclusive={conclusiveText} executedProvisional={provisionalText} "
+            + $"plansConclusive={conclusivePlansText} plansProvisional={provisionalPlansText} "
             + $"endNowMs={nowText} lastReason={lastReason.Describe()} staleAfterMs={staleText} "
-            + "scope=execution-loop world=open-loop drills=driven");
+            + "scope=execution-loop world=open-loop drills=driven conclusions=carried");
 
         // **这几条是本命令真的证明的事**，都不是恒真句：
         // ① 执行过动作步 —— 回路真的在推进行动，不只是空转；
@@ -850,6 +898,22 @@ internal static class Program
         // ③ 保留帧多于重算帧 —— 触发器在连续帧之间确实省下了搜索；
         // ④ 两处注入的演练观测各走了一遍自己的处置 —— 判定层不再只是查表。
         // ⑤ 版本变化这一维真的进过判定 —— 否则"逐分量比对"只有一半被走过。
+        // ⑥ **结论档真的过了缓存边界**：两种方案都被执行过。见下面两条断言。
+        if (loop.ProvisionalExecutions == 0)
+        {
+            return FailGate(
+                "replan: no executed frame ran a provisional plan, so the conclusion carried across "
+                + "the cache boundary is unexercised (a run where every plan is conclusive would "
+                + "pass this even if the flag were ignored)");
+        }
+
+        if (loop.ConclusiveExecutions == 0)
+        {
+            return FailGate(
+                "replan: no executed frame ran a conclusive plan, so the conclusive arm is unexercised "
+                + "and the two counters cannot be told apart");
+        }
+
         if (versionReplans == 0)
         {
             return FailGate(

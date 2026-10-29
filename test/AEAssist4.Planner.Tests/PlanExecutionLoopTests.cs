@@ -446,4 +446,94 @@ public sealed class PlanExecutionLoopTests
             report.Drill != PlanDrillKind.StateLag,
             $"the default observation must never be read as lag, got {PlanDrill.Describe(report.Drill)}");
     }
+
+    /// <summary>
+    /// **方案是不是"证完了"，必须跟着方案一起过缓存边界。**
+    ///
+    /// <para>
+    /// 这条测试钉的是一个曾经整条链都缺的东西：`PlanDeadline.Result` 里明明有
+    /// `StopReason` 与 `IsIncumbent`，但 `PlanCacheEntry` 装不下它们，于是搜索交出方案的那一刻
+    /// 这件事就丢了——执行方只能把"缓存里有条目"读成"我们知道最优方案"。
+    /// </para>
+    /// <para>
+    /// 三组判据：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>暂定方案：执行**成功**（它照样可执行），但报告 `IsProvisional`，
+    /// 且计数落在暂定那一栏；</description></item>
+    /// <item><description>证完方案：同样的步、同样的状态，报告 `IsConclusive`；</description></item>
+    /// <item><description>默认值：手工构造、不带这个字段的条目必须被读成暂定——
+    /// "没有声明"绝不能默认成"证完了"。</description></item>
+    /// </list>
+    /// </summary>
+    [Fact]
+    public void TheConclusionTravelsWithThePlanInsteadOfBeingLostAtTheCacheBoundary()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var count = kernel.CandidateActions(anchor, buffer, out _);
+        var action = default(PlanAction);
+        var found = false;
+        for (var index = 0; index < count && !found; index++)
+        {
+            if (buffer[index].IsWait)
+                continue;
+            if (kernel.IsLegal(anchor, buffer[index], out _))
+            {
+                action = buffer[index];
+                found = true;
+            }
+        }
+
+        Assert.True(found, "the bard candidate domain must contain at least one legal non-wait action at the start");
+
+        var steps = new[] { PlanStep.FromAction(action) };
+
+        // ① 暂定方案：**能执行**，但报暂定。
+        var provisionalCache = new PlanReplanCache();
+        provisionalCache.Store(EntryWith(anchor, steps) with { IsConclusive = false });
+        var provisionalLoop = new PlanExecutionLoop(kernel, provisionalCache, staleAfterMs: 0);
+        var provisional = provisionalLoop.Step(anchor, anchor.Versions, out _);
+
+        Assert.True(
+            provisional.Outcome == PlanLoopOutcome.ExecutedAction,
+            $"a provisional plan is still executable, got {provisional.Outcome}");
+        Assert.True(provisional.IsProvisional, "the executed plan was provisional and the report must say so");
+        Assert.False(provisional.IsConclusive, "a provisional plan must never be reported as conclusive");
+        Assert.Equal(1, provisionalLoop.ProvisionalExecutions);
+        Assert.Equal(0, provisionalLoop.ConclusiveExecutions);
+
+        // ② 证完方案：同一个动作、同一个状态，只有这一位不同。
+        var conclusiveCache = new PlanReplanCache();
+        conclusiveCache.Store(EntryWith(anchor, steps) with { IsConclusive = true });
+        var conclusiveLoop = new PlanExecutionLoop(kernel, conclusiveCache, staleAfterMs: 0);
+        var conclusive = conclusiveLoop.Step(anchor, anchor.Versions, out _);
+
+        Assert.True(
+            conclusive.Outcome == PlanLoopOutcome.ExecutedAction,
+            $"a conclusive plan must execute the same way, got {conclusive.Outcome}");
+        Assert.True(conclusive.IsConclusive, "the executed plan was conclusive and the report must say so");
+        Assert.False(conclusive.IsProvisional, "a conclusive plan must not be reported as provisional");
+        Assert.Equal(1, conclusiveLoop.ConclusiveExecutions);
+        Assert.Equal(0, conclusiveLoop.ProvisionalExecutions);
+
+        // ③ 默认值取**不安全的那一侧不能自动成立**：不带这个字段 ⇒ 暂定。
+        //
+        // 必须用**构造函数**取默认值，不能用 `default(PlanCacheEntry)`：后者是结构体零值，
+        // 属性初始化器根本不参与，于是它恒为 `false`——那条断言在默认值被改成 `true` 时
+        // 仍然通过。第一次就是这么写的，变异 C 直接把这件事暴露了出来。
+        Assert.False(
+            EntryWith(anchor, steps).IsConclusive,
+            "an entry built without naming a conclusion must never read as conclusive");
+        Assert.False(default(PlanCacheEntry).IsConclusive, "an unset entry must never read as conclusive");
+
+        // ④ 没执行的那一帧不拿任何方案下结论 ⇒ 两个读数都不动。
+        var idleCache = new PlanReplanCache();
+        var idleLoop = new PlanExecutionLoop(kernel, idleCache, staleAfterMs: 0);
+        var idle = idleLoop.Step(anchor, anchor.Versions, out _);
+        Assert.True(idle.NeedsPlan, $"an empty cache must ask for a plan, got {idle.Outcome}");
+        Assert.False(idle.IsConclusive, "a frame that executed nothing must not claim a conclusion");
+        Assert.Equal(0, idleLoop.ProvisionalExecutions + idleLoop.ConclusiveExecutions);
+    }
 }

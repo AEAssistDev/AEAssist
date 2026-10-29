@@ -37,6 +37,36 @@ public readonly record struct PlanCacheEntry(
     /// </summary>
     public int StepIndex { get; init; }
 
+    /// <summary>
+    /// **这条方案来自一次"证完了"的搜索吗。**
+    ///
+    /// <para>
+    /// <c>true</c> = 产出它的那次搜索**穷尽了前沿**（<c>PlanSearchStopReason.Exhausted</c>），
+    /// 也就是在那个视界与深度下再没有更好的方案；<c>false</c> = 在时间预算或深度上限处
+    /// 交回了"目前最好"。
+    /// </para>
+    /// <para>
+    /// <b>为什么默认值是 <c>false</c>。</b> 默认值必须取"不安全的那一侧不能自动成立"的方向：
+    /// 什么都没声明绝不能被读成"证完了"。手搓一条方案、或某个调用方漏填，都应得到"这是暂定方案"，
+    /// 而不是悄悄获得一个最优性声明。
+    /// </para>
+    /// <para>
+    /// <b>为什么它必须进缓存条目。</b> 在此之前
+    /// <c>PlanDeadline.Result.StopReason</c> 与 <c>PlanDeadline.Result.IsIncumbent</c>
+    /// 在缓存与执行回路里**零读者**——搜索知道自己交回的是暂定方案，交出来的那一刻这件事就丢了，
+    /// 于是执行方只能把"缓存里有条目"读成"我们已经知道最优方案"。这两个断言在真实预算下
+    /// 不是一回事：实测视界 1800 ms 的搜索要展开 217717 个节点才可能穷尽，远超一帧预算，
+    /// 所以**生产路径上的每一条方案实际上都是暂定方案**，而此前没有任何地方能说出这件事。
+    /// </para>
+    /// <para>
+    /// 只带一个布尔、不带上整个 <c>PlanSearchStopReason</c>：回路要回答的问题是
+    /// "能不能把它当结论"，那是一个是非题；"为什么没证完"是诊断，属于产出方案的那一侧
+    /// （它手里就有完整结果），不该塞进这张跨帧存活的表里——那样还会把
+    /// <c>NodeBudget</c> 与 <c>Depth</c> 这两个**从未被任何实现产出过**的取值引到生产结构里。
+    /// </para>
+    /// </summary>
+    public bool IsConclusive { get; init; }
+
     /// <summary>还剩多少步没执行。</summary>
     public readonly int RemainingCount => Math.Max(0, Steps.Length - StepIndex);
 

@@ -69,7 +69,10 @@ public readonly record struct PlanLoopReport(
     // 游标的新位置；`NoStep` 表示这一帧没有指向任何具体步骤。
     int StepIndex,
     // 这一帧执行的步；没执行时为 `default`。
-    PlanStep Step)
+    PlanStep Step,
+    // 本帧所用方案是否来自一次"证完了"的搜索（见 `PlanCacheEntry.IsConclusive`）。
+    // **只在 `Executed` 时有意义**：没执行的帧没拿任何方案下结论，一律报 `false`。
+    bool IsConclusive = false)
 {
     /// <summary>
     /// <see cref="StepIndex"/> 的"没有指向任何步骤"值。
@@ -94,6 +97,21 @@ public readonly record struct PlanLoopReport(
 
     /// <summary>这一帧是否因为观测太旧而拒绝做决定（要求调用方重读）。</summary>
     public readonly bool NeedsReobserve => Outcome == PlanLoopOutcome.ObservationStale;
+
+    /// <summary>
+    /// 这一帧用的方案是**暂定**的（没能证明最优）。
+    ///
+    /// <para>
+    /// <b>它不是"不能执行"。</b> 暂定方案照样可以执行——"有一个次优方案"是可执行的，
+    /// "没有方案"才是不可执行的。它说的是另一件事：执行完之后，**不许**把结果当成
+    /// "这已经是最优打法"。这两件事混起来的后果是：一次预算受限的搜索被说成了穷尽结论，
+    /// 而那正是本仓库反复禁止的形状。
+    /// </para>
+    /// <para>
+    /// 没执行、没读方案的帧报 <c>false</c>：那一帧没有拿任何方案下结论。
+    /// </para>
+    /// </summary>
+    public readonly bool IsProvisional => !IsConclusive;
 }
 
 /// <summary>
@@ -186,6 +204,12 @@ public sealed class PlanExecutionLoop
     /// <summary>累计因为观测滞后而拒绝做决定的帧数。</summary>
     public int ReobserveRequests { get; private set; }
 
+    /// <summary>累计**执行过**暂定方案的帧数。</summary>
+    public int ProvisionalExecutions { get; private set; }
+
+    /// <summary>累计**执行过**证完方案的帧数。</summary>
+    public int ConclusiveExecutions { get; private set; }
+
     /// <summary>装一条新方案（游标归零）。调用方产出方案后必须调用它。</summary>
     public void Adopt(PlanCacheEntry entry) => _cache.Store(entry);
 
@@ -247,7 +271,7 @@ public sealed class PlanExecutionLoop
                 LastDrill = drill;
                 return new PlanLoopReport(
                     PlanLoopOutcome.ObservationStale, drill, PlanReplanReason.VersionsUnchanged,
-                    SkippedSteps: 0, StepIndex: PlanLoopReport.NoStep, Step: default);
+                    SkippedSteps: 0, StepIndex: PlanLoopReport.NoStep, Step: default, IsConclusive: false);
 
             case PlanDrillResponse.DiscardPlanAndReplan:
                 // 控制面变了 ⇒ 整份方案作废。**必须 Clear 而不是只报 NeedsPlan**：
@@ -329,10 +353,11 @@ public sealed class PlanExecutionLoop
 
         next = advanced;
         StepsExecuted++;
+        RecordConclusion(entry.IsConclusive);
         _cache.Store(entry.AdvanceCursor());
         return new PlanLoopReport(
             PlanLoopOutcome.ExecutedAdvance, PlanDrillKind.None, PlanReplanReason.VersionsUnchanged,
-            SkippedSteps: skipped, StepIndex: entry.StepIndex + 1, Step: pending);
+            SkippedSteps: skipped, StepIndex: entry.StepIndex + 1, Step: pending, IsConclusive: entry.IsConclusive);
     }
 
     // 动作步：**对着活状态**问合法性与应用，生效时刻由此刻的 `NowMs` 现算。
@@ -368,7 +393,8 @@ public sealed class PlanExecutionLoop
                     PlanReplanReason.VersionsUnchanged,
                     SkippedSteps: skipped,
                     StepIndex: entry.StepIndex,
-                    Step: pending);
+                    Step: pending,
+                    IsConclusive: entry.IsConclusive);
             }
         }
 
@@ -379,10 +405,24 @@ public sealed class PlanExecutionLoop
             return Needs(PlanDrillKind.SubmissionFailed, PlanReplanReason.StalePlan, entry.StepIndex, skipped);
 
         StepsExecuted++;
+        RecordConclusion(entry.IsConclusive);
         _cache.Store(entry.AdvanceCursor());
         return new PlanLoopReport(
             PlanLoopOutcome.ExecutedAction, PlanDrillKind.None, PlanReplanReason.VersionsUnchanged,
-            SkippedSteps: skipped, StepIndex: entry.StepIndex + 1, Step: pending);
+            SkippedSteps: skipped, StepIndex: entry.StepIndex + 1, Step: pending, IsConclusive: entry.IsConclusive);
+    }
+
+    // 记下"这一帧执行的那一步，是拿哪一档方案做的决定"。
+    //
+    // 两个累计数分开而不是一个计数加一个布尔：真实运行里两者都非零，才说明
+    // "两种方案都真的被拿来执行过"。合并成一个数字之后，"全部是暂定方案"与
+    // "全部是穷尽结论"会是同一个读数，看不出来。
+    private void RecordConclusion(bool isConclusive)
+    {
+        if (isConclusive)
+            ConclusiveExecutions++;
+        else
+            ProvisionalExecutions++;
     }
 
     private PlanLoopReport Needs(PlanDrillKind drill, PlanReplanReason reason, int stepIndex, int skipped)
@@ -390,6 +430,7 @@ public sealed class PlanExecutionLoop
         ReplanRequests++;
         LastDrill = drill;
         LastReplanReason = reason;
-        return new PlanLoopReport(PlanLoopOutcome.NeedsPlan, drill, reason, skipped, stepIndex, default);
+        return new PlanLoopReport(
+            PlanLoopOutcome.NeedsPlan, drill, reason, skipped, stepIndex, default, IsConclusive: false);
     }
 }
