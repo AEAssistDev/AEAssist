@@ -44,7 +44,35 @@ internal sealed class PlanFrontierHeap
     }
 
     /// <summary>带插入序号的条目：同键时序号小者（先入）优先，复现旧实现的稳定顺序。</summary>
-    private readonly record struct Slot(Entry Entry, long Sequence);
+    /// <summary>
+    /// 带插入序号的条目：同键时序号小者（先入）优先，复现旧实现的稳定顺序。
+    ///
+    /// <para>
+    /// **必须是引用类型，不能是 struct。** 实测依据：`Entry` 内含 `PlannerState`（7776 字节），
+    /// 若 `Slot` 是值类型，`List<Slot>` 每个元素就是 7.8KB，而 `List` 倍增扩容要**整体拷贝**。
+    /// 展开一个节点会入队约 34 个条目，`List` 要长到 64 槽 ⇒ 累计拷贝约 900KB。
+    /// 实测吻合：`budget=0` 分配 64 B，`budget=1` 分配 **917 872 B**——
+    /// 那 917KB 全在**第一个节点展开时**，不是逐节点成本。
+    /// </para>
+    /// <para>
+    /// 改成引用类型后 `List<Slot>` 元素只有 8 字节指针，扩容只拷指针。
+    /// 我另试过"状态移到 List<PlannerState> 池"与"预分配容量 256"，**两者都更差**
+    /// （1852→3690 / 1852→1881 KiB）：前者把同一个倍增问题搬到另一个大元素 List，
+    /// 后者把成本一次性前置，而 `GetAllocatedBytes` 记的是**累计分配**。
+    /// </para>
+    /// </summary>
+    private sealed class Slot
+    {
+        public Slot(Entry entry, long sequence)
+        {
+            Entry = entry;
+            Sequence = sequence;
+        }
+
+        public Entry Entry { get; }
+
+        public long Sequence { get; }
+    }
 
     /// <summary>出队：返回 f 最大的节点；同分时返回更深的。</summary>
     public Entry Pop()
