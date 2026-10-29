@@ -140,4 +140,296 @@ public sealed class BardPlannerBridgeTests
         }));
         Assert.Equal(before + 1, bridge.AdvanceCount);
     }
+
+    /// <summary>
+    /// **同一份观测在不同帧投影两次，声明版本必须相等。**
+    ///
+    /// <para>
+    /// 这是缓存能命中的前提，也是本桥最容易犯的错：投影是**相对时间快照**
+    /// （`GcdRemainingMs` 递减、`CombatEndMs = now + 2000` 递增），任何"拿状态内容哈希当版本"
+    /// 的实现都会每帧给出新版本，于是执行回路每帧都判"世界变了"。
+    /// 症状是帧率下降，读数是"触发器工作正常"。
+    /// </para>
+    /// <para>
+    /// 夹具把时刻推到不同的两帧、其它观测完全不动；判据是版本**逐位相等**。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheDeclaredVersionsAreStableAcrossIdenticalFrames()
+    {
+        var harness = new HeadlessCombatHarness();
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        PlanStateVersions first = default;
+        harness.NowMs = 3_000;
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+            first = bridge.DeclaredVersions;
+        }));
+
+        PlanStateVersions second = default;
+        harness.NowMs = 4_000;
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+            second = bridge.DeclaredVersions;
+        }));
+
+        Assert.Equal(first, second);
+        Assert.True(first.StateVersion > 0, "the first projection must declare a state version");
+        Assert.True(first.EnvironmentVersion > 0, "the bard kernel declares an environment");
+    }
+
+    /// <summary>
+    /// **目标变得不可打，环境版本必须跟着变。**
+    ///
+    /// <para>
+    /// 第 82 轮让内核的环境哈希折进了敌人可打性，但那条能力在包内到达不了任何地方——
+    /// 投影里没有敌人，声明版本也没有派生。这条把两端接起来：帧说目标不可选中 ⇒
+    /// 下一帧的 `EnvironmentVersion` 必须不同，而 `StateVersion` 也变（可打性是状态内容的一部分）。
+    /// </para>
+    /// <para>
+    /// 反向守护是上一条：同一份观测两帧必须相等。只有这两条一起成立，
+    /// "环境版本活着"才不是"每帧都在变"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnUntargetableTargetChangesTheDeclaredEnvironmentVersion()
+    {
+        var harness = new HeadlessCombatHarness();
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        harness.NowMs = 3_000;
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+        var before = bridge.DeclaredVersions;
+
+        harness.NowMs = 4_000;
+        harness.Entities[0] = harness.Entities[0] with { IsTargetable = false };
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+        var after = bridge.DeclaredVersions;
+
+        Assert.NotEqual(before.EnvironmentVersion, after.EnvironmentVersion);
+        Assert.NotEqual(before.StateVersion, after.StateVersion);
+    }
+
+    /// <summary>
+    /// **投影里真的有敌人了。**
+    ///
+    /// <para>
+    /// 在这之前 `Project` 从不调用 `AddTarget`，`EnemyCount` 恒为 0。那不是"少一份读数"：
+    /// 敌对动作在 `IsLegal` 里因为"没有可攻击目标"全部非法，于是规划器会产出一条
+    /// **只含等待与推进**的方案——它看起来在跑，跑的是一个空世界。
+    /// </para>
+    /// <para>
+    /// 判据同时钉住四件不同的事：槽位数、身份绑定到真实 ObjectId、可打性来自帧、
+    /// HP 是**相对量且读得到**（不能是 `HasKnownHp = false`，也不能拿 10000 冒充真实血量）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheProjectionCarriesTheCurrentTargetAsAnEnemy()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        // 默认夹具的实体没有 HP（`CurrentHp`/`MaxHp` 是 null）。补上一份四分之一血的观测，
+        // 于是"读得到 / 读不到"两侧都能被钉住。
+        harness.Entities[0] = harness.Entities[0] with { CurrentHp = 2_500, MaxHp = 10_000 };
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        var state = bridge.State;
+        Assert.Equal(1, state.EnemyCount);
+        Assert.Equal(1, bridge.ProjectedTargetCount);
+        Assert.Equal(7UL, state.Enemies[0].Identity.ObjectId);
+        Assert.True(state.Enemies[0].Identity.LifecycleOrdinal > 0);
+        Assert.True(state.Enemies[0].IsTargetable);
+        Assert.True(state.Enemies[0].HasKnownHp);
+        Assert.Equal(25u, state.Enemies[0].Hp);
+        Assert.Equal(100u, state.Enemies[0].MaxHp);
+        Assert.Equal(0L, bridge.DroppedTargets);
+    }
+
+    /// <summary>
+    /// **观测层读不到血量时，槽位留未知而不是 0。**
+    ///
+    /// <para>
+    /// 0 会被下游读成"这个目标已经死了"，而"读不到"必须能与"是 0"区分——
+    /// 这是 `PlannerState` 全篇的同一口径（`HasKnownHp` 存在的理由）。
+    /// 默认夹具的实体恰好就是这一档，所以这条用不加 HP 的夹具。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnUnknownEnemyHpStaysUnknownInsteadOfZero()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        Assert.Equal(1, bridge.State.EnemyCount);
+        Assert.False(bridge.State.Enemies[0].HasKnownHp);
+        // 不能留下 `AddTarget` 的"满血"默认值：那会让"读不到"在相等判定与缓存键里
+        // 看起来像"满血"，而两者是完全不同的事实。
+        Assert.Equal(0u, bridge.State.Enemies[0].Hp);
+        Assert.Equal(0u, bridge.State.Enemies[0].MaxHp);
+    }
+
+    /// <summary>
+    /// **帧说目标不可选中，投影就不可选中。**
+    ///
+    /// <para>
+    /// 这条是"可打性来自帧"的反向守护：上一条的夹具里可选中恒为真，一个
+    /// `IsTargetable = true` 的硬编码实现也能通过它。这里把实体改成不可选中，
+    /// 断言投影跟着变——否则环境哈希里的"可打性"在包内仍然是一个常量。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnUntargetableTargetIsProjectedAsUntargetable()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        // `EntitySnapshot` 的第 11 个位置参数是 IsTargetable。
+        harness.Entities[0] = harness.Entities[0] with { IsTargetable = false };
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        Assert.Equal(1, bridge.State.EnemyCount);
+        Assert.False(bridge.State.Enemies[0].IsTargetable);
+    }
+
+    /// <summary>
+    /// **同一个 ObjectId 消失再出现 = 新生命周期。**
+    ///
+    /// <para>
+    /// 契约要求旧 DoT 快照与旧义务在新身体上作废，而帧数据里唯一可辨的线索就是
+    /// "这个 id 中间不见了"。判据分三段：第一次出现序号 A；同一 id 连续出现序号仍是 A
+    /// （**不能每帧 +1**，否则身份每帧都变、缓存永不命中）；中间空一帧后序号必须变。
+    /// </para>
+    /// <para>
+    /// 第二段的夹具换了一个 <c>ObjectId</c>（8），所以它同时证明"不同目标拿不同序号"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ATargetThatDisappearsAndComesBackGetsANewLifecycle()
+    {
+        var harness = new HeadlessCombatHarness();
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        int first = 0;
+        harness.NowMs = 3_000;
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+            first = bridge.State.Enemies[0].Identity.LifecycleOrdinal;
+        }));
+
+        int again = 0;
+        harness.NowMs = 4_000;
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+            again = bridge.State.Enemies[0].Identity.LifecycleOrdinal;
+        }));
+        Assert.Equal(first, again);
+
+        // 空一帧：目标 7 不在。
+        harness.NowMs = 5_000;
+        harness.CurrentTarget = new CurrentTargetSnapshot(0);
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+        Assert.Equal(0, bridge.State.EnemyCount);
+
+        // 再出现：同一 ObjectId，必须是新的生命周期。
+        harness.NowMs = 6_000;
+        harness.CurrentTarget = new CurrentTargetSnapshot(7);
+        int reborn = 0;
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+            reborn = bridge.State.Enemies[0].Identity.LifecycleOrdinal;
+        }));
+
+        Assert.Equal(7UL, bridge.State.Enemies[0].Identity.ObjectId);
+        Assert.NotEqual(first, reborn);
+        Assert.True(reborn > first);
+    }
+
+    /// <summary>
+    /// **新一场作废旧序号。**
+    ///
+    /// <para>
+    /// `Reset` 不在战斗路径上每帧调用，它跟着 rotation 的进入边沿走。这条测试钉的是
+    /// "它真的把跨帧记忆清掉了"：不请的话，清空后的第一次投影会复用上一场的序号，
+    /// 而那个序号是旧快照仍然有效的唯一依据。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ResetForgetsEveryLifecycleOrdinal()
+    {
+        var harness = new HeadlessCombatHarness();
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        harness.NowMs = 3_000;
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+        var before = bridge.State.Enemies[0].Identity.LifecycleOrdinal;
+        Assert.Equal(1L, bridge.AdvanceCount);
+
+        bridge.Reset();
+        Assert.Equal(0, bridge.ProjectedTargetCount);
+        Assert.Equal(0L, bridge.AdvanceCount);
+        Assert.Null(bridge.LastEventKind);
+
+        harness.NowMs = 9_000;
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+        Assert.Equal(before, bridge.State.Enemies[0].Identity.LifecycleOrdinal);
+    }
 }

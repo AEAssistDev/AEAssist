@@ -366,7 +366,7 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
 - [x] 实现共享事件推进、有效 GCD、动画锁、充能和终止。
 - [x] 完整接入诗人动作、资源、随机机制与自身状态。
 - [x] 保留 proc/连击真实剩余时间；按目标维护 DoT 与快照。（诗人没有连击，`ComboRemainingMs`/`ComboStep` 字段留着但内核不写；proc 相位由 `GlobalProcTicks` + `ActionUseCounts` 承载）
-- [ ] 接入敌人阶段、范围事实及固定团队模板。（范围事实：射程已在 `IsLegal` 判定，但"距离未知时不判"是**放过**而非建模；敌人阶段 `PlannerState.Phase` 仍无写入点；固定团队模板 `PlanPartyProfile.Baseline` 已接入收益与 DoT 快照）
+- [ ] 接入敌人阶段、范围事实及固定团队模板。（范围事实：射程已在 `IsLegal` 判定，但"距离未知时不判"是**放过**而非建模；敌人阶段 `PlannerState.Phase` 仍无写入点；固定团队模板 `PlanPartyProfile.Baseline` 已接入收益与 DoT 快照。**第 83 轮补了包内投影**：`BardPlannerBridge` 现在把当前目标与两个焦点投影成敌人槽位（身份按出现/消失边沿发生命周期序号、可打性、距离、HP 相对量），于是"敌人数量/身份/可打性"这一半在包内是活的；**时间轴事件与阶段仍未投影**，所以这一项不勾。）
 - [ ] 建立 checkpoint 的完整状态定义，含事件、随机流、在途信息与版本。（在途信息与版本字段齐备，但"checkpoint 定义"这个产物在全仓 `grep Checkpoint` 仍是 0 命中）
 - [x] 完成独立机制核对与哈希失效测试。
 
@@ -632,6 +632,15 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
          实际是**完全不参与**，无状态那份折的是内核构造期常量，包内就是 `EventHorizonMs = 2_000`）。
          **仍未闭合**：`PlanResult.Versions` 在 `src/` 里还没有消费者——它要先有"每帧派生声明版本"的那条线
          （`r81-findings.md` §一）才有意义，那正是下一轮接线的工作。所以本条维持 `[~]`。
+         **第 83 轮把这条线补上了，但发现三个前提原本就不成立**（详见 `artifacts/planner-work/r83-wiring-design.md`）：
+         ① 包内投影**没有敌人**（`Project` 从不 `AddTarget`），于是环境哈希在包内仍恒等于折 0，
+         搜索也只能产出"只含等待"的假方案；② `ComputeCheapKey()` **不能**当"世界变没变"的判据——
+         投影是相对时间快照，`GcdRemainingMs` 与 `CombatEndMs` 每帧都变，用它会让缓存零命中
+         （`r81-findings.md` §五.2 的原话是错的，这条更正比结论本身更重要）；
+         ③ 时间轴窗口是战斗时基、投影是帧时基，直接抄会让窗口落在错误时刻。
+         这一轮处理了 ①，并用 `PlanDeclaredVersions` 把"只取离散事实"的判据写成代码与测试
+         （同一份观测两次 ⇒ 版本相等；只改时刻/剩余/敌人 HP ⇒ 不变；HP/量谱/敌人形状/约束 ⇒ 变）。
+         ②③ 的下半部分（时间轴投影与执行回路接线）仍未做，所以本条维持 `[~]`。
          `ConstraintVersion`：我先前写"默认 null ⇒ 恒为 0"，查过生产链路后修正——
          `BardPolicyOptions.Constraints` → `BardPolicy` → `BardResolver` → `BardPlannerBridge` → 内核，
          所以**宿主给了约束集它就会动**，只在"没人给"时为 0。当前无默认约束源，属"宿主未提供"。

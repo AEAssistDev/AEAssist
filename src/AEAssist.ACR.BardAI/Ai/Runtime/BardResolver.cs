@@ -106,6 +106,9 @@ internal sealed class BardResolver
     {
         LastGcdTarget = null;
         TargetedDotGcds = 0;
+        // 规划器的生命周期序号跨场作废：不重置的话，上一场见过的 ObjectId 会带着旧序号
+        // 跨到下一场，而序号正是"旧 DoT 快照作废"的依据。
+        _planning.Reset();
     }
 
     /// <summary>GCD lane 的决策：返回 catalog-backed intent 或不出手。</summary>
