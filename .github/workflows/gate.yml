@@ -1,6 +1,6 @@
 # AEAssist4 发布门禁 CI：runner 前置检查 → 构建 → Facts export → Codegen verify
 # → KPI 只读 → 测试 → Fidelity → 规划器 → 规划器执行回路 → benchmark → 分析器测试
-# → 实验臂构建。
+# → 实验配置构建。
 #
 # 门禁命令的权威清单在 docs/combat-routine-release-baseline.md「发布门禁」；
 # CI 的取舍（哪些命令进了 CI、哪些留在本地）在同一份文档的「CI」一节。

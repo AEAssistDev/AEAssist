@@ -923,20 +923,39 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       **在回路里到不了**，理由是三段的：`BardEventSchedule.Walk` 上报视界那一条只在
       `PlannerClock.IsKnown(horizonMs)`（`BardEventSchedule.cs:237`）成立时才 `Offer`，
       而回路里视界恒已知，于是它无条件报出（`:238`）；`Offer` 只拒
-      `dueAtMs <= NowMs`（`:257-261`）；`Step` 的 ③（`PlanExecutionLoop.cs:322`）保证进入
+      未知时刻与 `dueAtMs <= NowMs`（`:260-261`）；`Step` 的 ③（`PlanExecutionLoop.cs:322`）保证进入
       `StepAdvance` 时 `NowMs < entry.HorizonMs` ⇒ 至少有一个严格未来的事件 ⇒ `TryResolve` 恒真。
       另外 `BardPlanningKernel.AdvanceToNextEvent` 在 `TryResolve` 之后还有两道守卫
-      （`BardPlanningKernel.cs:804` 的 `if (atMs.DueAtMs <= state.NowMs)` 与
-      `return nextState.NowMs > state.NowMs;`），它们在 `NowMs < HorizonMs` 下也不触发
+      （`BardPlanningKernel.cs:814` 的 `if (atMs.DueAtMs <= state.NowMs)` 与
+      `BardPlanningKernel.cs:824` 的 `return nextState.NowMs > state.NowMs;`），它们在 `NowMs < HorizonMs` 下也不触发
       （第三道还依赖 `BardMechanics.AdvanceTo` 单调，这一条我只有静态依据、没有实跑探针）。
       **所以"三个理由都对"才成立，只讲 `TryResolve` 是不完整的**（这条由独立评审补正）。
       **口径更正（独立评审 2/6 指出）**：真正**接进回路**的内核只有 `BardPlanningKernel`
       （`tools/AEAssist4.Planner.Cli/Program.cs:733`+`:739`，测试里也是同一个类，见
-      `test/AEAssist4.Planner.Tests/PlanExecutionLoopTests.cs:21`）。`ToyKernel`
-      （`test/AEAssist4.Planner.Tests/Oracle/ToyKernel.cs:29`）与 CLI 自检内核
-      （`tools/AEAssist4.Planner.Cli/Program.cs:1451-1458`）**从不经过回路**，只被
-      `PlanOracle.Solve` 用；说"三者都返回不了 false"本身成立，但把"三个内核"当成
-      "所有内核"或"回路里的内核"都是错的——仓里一共 5 个 `IPlanningKernel` 实现。
+      `test/AEAssist4.Planner.Tests/PlanExecutionLoopTests.cs:21`）。仓里一共 5 个
+      `IPlanningKernel` 实现，另外四个**从不经过回路**，而且它们的 `AdvanceToNextEvent`
+      **两种都有**：`ToyKernel`（`test/AEAssist4.Planner.Tests/Oracle/ToyKernel.cs:29`）与
+      CLI 自检内核（`tools/AEAssist4.Planner.Cli/Program.cs:1338`）恒返回 true；
+      `LayeredCandidateKernel`（`test/AEAssist4.Planner.Tests/PlanOracleCandidateBufferTests.cs:139`）
+      与 `TruncatedDomainKernel`（`test/AEAssist4.Planner.Tests/PlanSupportReachabilityTests.cs:432`）
+      **恒返回 false**。所以"三者都返回不了 false"这句话只对**那两个**成立，
+      把它写成"所有内核"或"回路里的内核"都是错的。
+      **第一版更正写"只被 `PlanOracle.Solve` 用"也不对**（同一轮评审指出）：`ToyKernel` 是
+      站着的夹具，`PlanRecheckTests`、`PlanReconcilerTests`、`PlanTeacherTests`、
+      `PlanStateSamplerTests`、`PlanBudgetScannerTests`、`PlanGreedyReferenceSolverTests`、
+      `PlanSupportReachabilityTests` 等都直接驱动它。正确的说法只有一句：
+      **它们不经过回路**。
+      **同一轮评审（2/6）的三条 must-fix 已修，第二条是我刚写的更正里又犯的同一个病**：
+      ① 上面那句"只被 `PlanOracle.Solve` 用"已删（理由见上）；
+      ② `PlanExecutionLoop.cs` 的防御性注释原来把"两个恒 true"泛化成"另外几个"，
+      已改成如实列出四个的名字与各自的返回值；
+      ③ `docs/combat-routine-release-baseline.md:112` 仍把 `Codegen verify` 写成不带 flag 的
+      `--verify` 空输入门（与同文件 `:100`、`.github/workflows/gate.yml:105` 自相矛盾），
+      已改成实际 CI 命令，并写明"不带 flag 的写法行为一样只因默认值恰好等于那组 flag"、
+      "空输入门是脚手架阶段的产物"。另一条"唯一出处"的漂移也收掉了：
+      `src/AEAssist4.BardAI.Codegen/AGENTS.md` 不再复述 CI 顺序，改成指路。
+      **这条值得单独记**：三条 must-fix 没有一条是代码行为错，全是"读数/文档声称了运行没做的事"，
+      而这正是前一次提交要消灭的那类错误——**修一个假归因时很容易当场写下第二个**。
       **探针证据的更正**：先前记的 `horizon=12000/0/-1000` 三行里，`0` 与 `-1000` 两行
       是**到不了的状态**（③ 已经把它们挡在 `StepAdvance` 之外），把它们当成"第一个出口的证据"
       正是这次提交要消灭的那类错误（读数声称了运行没做的事），已从证据里去掉；

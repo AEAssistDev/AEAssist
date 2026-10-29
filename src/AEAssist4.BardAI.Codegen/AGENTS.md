@@ -35,7 +35,7 @@ dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=ar
 | facts | `artifacts/codegen/facts.json` |
 | prices | `artifacts/codegen/prices.json` |
 
-CI 现在的 `Codegen verify` 先跑 `facts-export` 再带 `--in` / `--out` 校验提交的 `Facts.g.cs`。
+CI 里 `Codegen verify` 的位置与命令只以 `docs/combat-routine-release-baseline.md` 的「CI」一节为准（本节不抄那份顺序，抄过的两份已经对不上过一次）。它读的是 `Facts export` 写出的 `facts.json`，所以必然排在那一步之后。
 
 ## 验证
 
