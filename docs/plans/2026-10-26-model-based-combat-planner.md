@@ -474,51 +474,40 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
 
 ### P5：在线预算化规划与实机闭环
 
-- [~] 可行 incumbent、deadline、事件触发重规划与缓存版本。（**四处只有两处真的成立**，见下）
-      **成立的部分**：`PlanDeadline` + `IPlanClock`（可注入，`FakeClock` 让"到点必须停"可断言）；
-      `PlanDeadlineSearch` 按时间停并交出 incumbent（`StopReason` 四档，只有 `Exhausted` 算完整结论）；
-      `PlanReplanTrigger` 的判定顺序与逐分量理由；`replan` 命令实测 200 帧版本不变 ⇒ `replans=1`。
-      **不成立的部分（评审 2/6 逐项实测）**：
-      ① 播种（`GreedyDiveForSeed`）原先跑在任何时间检查之前，实测预算 1µs 仍付 0.9ms 墙钟而只报 2µs——
-         **超预算却报称没超**。已改为受预算约束（预算不足则 `steps=0`）。
+- [~] 可行 incumbent、deadline、事件触发重规划与缓存版本。（评审 2/6；以下逐项）
+      **成立**：`PlanDeadline` + `IPlanClock`（可注入，`FakeClock` 让"到点必须停"可断言）；
+      `PlanDeadlineSearch` 按时间停并交出 incumbent；`PlanReplanTrigger` 的判定顺序与逐分量理由；
+      `PlanReplanCache` 判定在**算之前**发生。实测 200 帧版本不变 ⇒ `replans=1 keeps=199`。
+      **节点预算换不成时间**（实测 50/200/800/3200 节点 ⇒ 6.2/22.3/85.4/307ms，非线性），
+      所以 deadline 必须独立于节点数——这是本项存在的理由。
+      ① ~~播种跑在任何时间检查之前~~ **已修**：实测预算 1µs 仍付 0.9ms 墙钟而只报 2µs，
+         **超预算却报称没超**。现在播种受预算约束且内部查表，预算不足则 `steps=0`。
       ② **`Exhausted` 只在很小的问题上可达，实际预算下够不着**——我先前写成"不可达"，那是错的。
-         本轮实测（预算给足、只受时钟约束）：h=600 ⇒ 展开 99 节点、`exhausted`、`IsIncumbent=False`（22.7ms）；
+         实测（预算给足、只受时钟约束）：h=600 ⇒ 99 节点、`exhausted`、`IsIncumbent=False`（22.7ms）；
          h=900/1200 ⇒ 4944 节点（178–182ms）；h=1800 ⇒ 217717 节点；h=3600 ⇒ 撞满 999993 仍未穷尽。
-         所以它**在原理上可达**（测试用冻结时钟即可走到），但**成本远超一帧预算**，
+         所以它**原理上可达**（测试用冻结时钟即可走到），但成本远超一帧预算，
          于是 `IsIncumbent` 在实际调用中恒真，"incumbent 与结论可分"在生产路径上仍不可观测。
-         这个区别要紧：前者是"功能没实现"，后者是"功能实现了但当前问题规模用不上"。
-      ③ 缓存**曾交出被自己校验器拒绝的方案**：`steps[1]` 已过去而 `IsUsableAt` 返回真。
-         已加游标 `StepIndex` + `AlignTo`，但**执行回路仍跑不通**（见⑤）。
-      ④ ~~`ConstraintVersion` / `EnvironmentVersion` 在生产里从不变化~~ **已修**：
-         `EnvironmentVersion` 现在由内核自报（`IPlanningKernel.EnvironmentHash`，默认 0 = 不声明）
-         并由 `PlanOracle` 织入，与 `Constraints`/`ModelHash` 同一模式。诗人内核折入视界、动画锁与约束版本。
-         实测：哈希非 0、同参相等、动画锁变则不等、且能一路走到 `PlanReplanReason.EnvironmentChanged`。
-         变异"忽略动画锁" ⇒ 2 条红。`ConstraintVersion` 仍只有"内核给了约束集"时才动，
-         而诗人内核默认 `constraints = null` ⇒ 该分量在默认配置下仍为 0。**这一半仍未打通**。
+         这个区别要紧：前者是"功能没实现"，后者是"实现了但当前问题规模用不上"。
+      ③ ~~缓存交出被自己校验器拒绝的方案~~ **已修**：`steps[1]` 已过去而 `IsUsableAt` 返回真；
+         已加游标 `StepIndex` + `AlignTo`，`IsUsableAt` 改查游标处那一步。
+      ④ ~~`EnvironmentVersion` 从不变化~~ **已修**：现在由内核自报（`IPlanningKernel.EnvironmentHash`，
+         默认 0 = 不声明）并由 `PlanOracle` 织入，与 `Constraints`/`ModelHash` 同一模式；
+         诗人内核折入视界、动画锁与约束版本。实测哈希非 0、同参相等、动画锁变则不等、
+         且能一路走到 `PlanReplanReason.EnvironmentChanged`；变异"忽略动画锁" ⇒ 2 条红。
+         文档明确**不许折 `NowMs`**：那是进度不是环境，折进去会让每帧都"变了"，缓存永不命中。
+         `ConstraintVersion`：我先前写"默认 null ⇒ 恒为 0"，查过生产链路后修正——
+         `BardPolicyOptions.Constraints` → `BardPolicy` → `BardResolver` → `BardPlannerBridge` → 内核，
+         所以**宿主给了约束集它就会动**，只在"没人给"时为 0。当前无默认约束源，属"宿主未提供"。
       ⑤ `replan` 命令**只证明触发判定**，不证明执行回路：真实 200 帧回路我试过但没做成——
          缓存方案是以 `now=0` 为锚的扁平步数组，而重规划产出从第 0 步开始的新方案，
-         两者在时间上不可组合。每次都只是把失败往后挪一步。这需要**设计决策**（按绝对时刻锚定，
-         或只在安全边界换方案），不是一次修补。命令现在印 `scope=trigger-only executionLoop=unverified`。
-      ⑥ 变异盲区已部分填补：删除播种原先让 9 条 deadline 测试**全部存活**，
-         因为搜索循环在 h=1800 上自己也能找到方案。新增测试用"步数 > 展开数"
+         两者在时间上不可组合。三个补丁（游标、`AlignTo`、把"推进到过去"当已完成）
+         都只是把失败往后挪一步。这需要**设计决策**（按绝对时刻锚定，或只在安全边界换方案）。
+         命令现在印 `scope=trigger-only executionLoop=unverified`。
+      ⑥ ~~变异盲区~~ **已部分填补**：删除播种原先让 9 条 deadline 测试**全部存活**
+         （循环在 h=1800 上自己也能找到方案）。新增测试用"步数 > 展开数"
          （实测 h=12000/20µs ⇒ `steps=22` 而 `expanded=5`）钉住"方案只能来自播种"，
          现在删掉播种会变红。**"忽略 incumbent 是否更好"这条变异仍未被保护**：
          常数 V 下所有终局分数相等，现有夹具没有可比较的差异。
-      ④ `ConstraintVersion` / `EnvironmentVersion` 在生产里**从不变化**：
-         `grep WithNextEnvironment` 零调用点、`BardPlanningKernel.Constraints` 为 null。
-         四元组键实际只有 2/4 是活的，`ConstraintsChanged`/`EnvironmentChanged` 两档不可达。
-      ⑤ `replan` 命令**只证明触发判定**，不证明执行回路：真实 200 帧回路我试过但没做成——
-         缓存方案是以 `now=0` 为锚的扁平步数组，而重规划产出从第 0 步开始的新方案，
-         两者在时间上不可组合。每次都只是把失败往后挪一步。这需要**设计决策**（按绝对时刻锚定，
-         或只在安全边界换方案），不是一次修补。命令现在印 `scope=trigger-only executionLoop=unverified`。
-      deadline：`PlanDeadline` + `IPlanClock`（可注入，`FakeClock` 让"到点必须停"可断言）。
-      实测**节点预算换不成时间**：50/200/800/3200 节点 ⇒ 6.2/22.3/85.4/307ms，非线性。
-      incumbent：`PlanDeadlineSearch` 每次到视界立刻记下，到点交出并标 `IsIncumbent=true`；
-      `StopReason` 四档，**只有 `Exhausted` 算完整结论**（变异"Deadline 也算完整"⇒ 测试红）。
-      重规划触发：`PlanReplanTrigger` 按四元组逐分量报出**具体哪一个**变了；
-      `StalePlan` 一档优先于版本比对（版本没变但首个动作已不合法）。
-      缓存：`PlanReplanCache`，判定在**算之前**发生。实测 200 帧版本不变 ⇒ `replans=1 keeps=199`
-      （`replan` 命令可复现；`replans>1` 或 `keeps==0` 都判失败）。
 - [ ] 学习模型仅辅助排序/估值；proposal 在 V 验证后按需加入。
 - [ ] 真实单帧与端到端性能基准，覆盖多目标和机制密集场景。
 - [ ] 确认晚到、提交失败、状态滞后、控制变化和模型拒载演练。
