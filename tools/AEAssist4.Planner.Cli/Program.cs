@@ -1747,6 +1747,7 @@ internal static class Program
         var trainFeatures = new List<float[]>();
         var trainTargets = new List<float>();
         var trainDroppedPastHorizon = 0;
+        var sampleKeys = new List<string>();
         for (var index = 0; index < reachCount; index++)
         {
             var sample = reachBuffer[index];
@@ -1762,13 +1763,82 @@ internal static class Program
                 continue;
             trainFeatures.Add(PlanLinearValue.FeaturesOf(sample, inductionHorizon));
             trainTargets.Add(target);
+
+            // 组键是**状态身份**，不是行号：同一帧的相邻行不许跨集合。
+            sampleKeys.Add(FormattableString.Invariant($"state-{sample.ComputeCheapKey():X16}"));
         }
 
         if (trainTargets.Count < PlanLinearValue.FeatureCount)
             return FailGate("explore: too few labelled states to fit a value function");
 
-        var linearValue = PlanLinearValue.Fit(trainFeatures.ToArray(), trainTargets.ToArray());
-        float ValueOf(PlannerState s, long h) => linearValue.ValueOf(s, h);
+        // ⑤ **训练 / validation 拆分必须真的选一次模型**，否则它就只是"分出来了"。
+        //
+        // 这一段是本项（P4 隔离）此前唯一缺的东西：`buckets` 早就在上面算过，
+        // 但只被 `foreach` 数了条数；真正进搜索的 `linearValue` 与它零数据流，
+        // 于是"validation 桶"没有任何一次决定依赖过它。
+        //
+        // 现在的接线：在**训练桶**上拟合，在**validation 桶**上给两个候选（不用模型 /
+        // 线性模型）各算一次均方误差，按 validation 误差挑。sealed 桶**不参与**选择，
+        // 它留给 `sealed` 子命令那次一次性验收。
+        //
+        // **这条拆分的真实边界**：抽样来自 seed 的深度 3 邻域，样本之间不是独立战斗，
+        // 所以这里的 validation 误差衡量的是"对邻域内未见状态"的泛化，**不是**对未见战斗。
+        // 读数里 `scope=neighborhood-only` 就是这句话的机器可读形式，不许省略。
+        var sampleBuckets = new PlanDatasetSplit.Bucket[trainTargets.Count];
+        PlanDatasetSplit.Assign(sampleKeys.ToArray(), validationPercent: 30, sealedPercent: 30, sampleBuckets);
+
+        var fitFeatures = new List<float[]>();
+        var fitTargets = new List<float>();
+        var validationFeatures = new List<float[]>();
+        var validationTargets = new List<float>();
+        for (var index = 0; index < trainTargets.Count; index++)
+        {
+            switch (sampleBuckets[index])
+            {
+                case PlanDatasetSplit.Bucket.Train:
+                    fitFeatures.Add(trainFeatures[index]);
+                    fitTargets.Add(trainTargets[index]);
+                    break;
+                case PlanDatasetSplit.Bucket.Validation:
+                    validationFeatures.Add(trainFeatures[index]);
+                    validationTargets.Add(trainTargets[index]);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        if (fitTargets.Count < PlanLinearValue.FeatureCount)
+            return FailGate(
+                FormattableString.Invariant(
+                    $"explore: the training bucket holds only {fitTargets.Count} labelled states, fewer than the {PlanLinearValue.FeatureCount} features"));
+
+        if (validationTargets.Count == 0)
+            return FailGate("explore: the validation bucket is empty, so nothing can be chosen with it");
+
+        var linearValue = PlanLinearValue.Fit(fitFeatures.ToArray(), fitTargets.ToArray());
+
+        var readings = new[]
+        {
+            new PlanValueModelReading(
+                PlanValueModelSelection.BlindName,
+                PlanValueModelSelection.BlindMeanSquaredError(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(fitTargets)),
+                PlanValueModelSelection.BlindMeanSquaredError(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(validationTargets))),
+            new PlanValueModelReading(
+                PlanValueModelSelection.LinearName,
+                PlanValueModelSelection.MeanSquaredError(linearValue, fitFeatures.ToArray(), fitTargets.ToArray()),
+                PlanValueModelSelection.MeanSquaredError(linearValue, validationFeatures.ToArray(), validationTargets.ToArray()))
+        };
+        var chosenIndex = PlanValueModelSelection.ChooseByValidation(readings);
+        var chosenName = readings[chosenIndex].Name;
+        var usesValue = chosenIndex != 0;
+
+        var selectionText = string.Join(" ", readings.Select(static reading => reading.Describe()));
+        Console.WriteLine(
+            $"modelSelection: chosen={chosenName} fitRows={fitTargets.Count} "
+            + $"validationRows={validationTargets.Count} sealedRows={trainTargets.Count - fitTargets.Count - validationTargets.Count} "
+            + $"{selectionText} scope=neighborhood-only");
+        float ValueOf(PlannerState s, long h) => usesValue ? linearValue.ValueOf(s, h) : 0f;
 
         // **拟合诊断读数。** 上一轮这处缺陷是靠三个手写探针才发现的；把每列的取值
         // 个数印出来，下次退化会在读数里直接显形，而不是等人去猜。
@@ -1778,14 +1848,14 @@ internal static class Program
         for (var column = 0; column < PlanLinearValue.FeatureCount; column++)
         {
             var seen = new HashSet<float>();
-            for (var row = 0; row < trainFeatures.Count; row++)
-                seen.Add(trainFeatures[row][column]);
+            for (var row = 0; row < fitFeatures.Count; row++)
+                seen.Add(fitFeatures[row][column]);
             featureDistinct[column] = seen.Count;
         }
 
         var remainingText = string.Join("/", featureDistinct);
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"fit: rows={trainTargets.Count} droppedPastHorizon={trainDroppedPastHorizon} " +
+            $"fit: rows={fitTargets.Count} droppedPastHorizon={trainDroppedPastHorizon} " +
             $"distinctRemainingSelfEnemy={remainingText} horizon={inductionHorizon}"));
 
         var inductionOracle = PlanOracle.Solve(kernel, seed, inductionHorizon, PlanOracleLimits.Small, candidateBuffer);

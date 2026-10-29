@@ -1,5 +1,6 @@
 using AEAssist.ACR.Shared.Planning;
 using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using AEAssist4.Planner.Tests.Oracle;
 using Xunit;
 
 namespace AEAssist4.Planner.Tests;
@@ -453,6 +454,63 @@ public sealed class PlanDeadlineSearchTests
         Assert.Equal(PlanSearchStopReason.Deadline, result.StopReason);
         Assert.False(result.IsComplete);
         Assert.True(result.IsIncumbent, "a deadline stop must be labelled as an incumbent");
+    }
+
+    /// <summary>
+    /// **新到达的终点只有在分数更高时才顶替 incumbent。**
+    ///
+    /// <para>
+    /// 这条是为了补一个**变异盲区**：原先 12 条用例全用 `ZeroValue`（常数估值），
+    /// 终局分数彼此相等，于是把 `node.Accumulated > incumbentScore` 改成无条件覆盖
+    /// （或改成 `<`）都不会让任何测试变红——"记住更好的那条"这件事**从来没被测过**。
+    /// </para>
+    /// <para>
+    /// 关键构造：**一个带窗口倍率的动作**。缓冲区里的两条动作在窗口内收益不同
+    /// （`WindowMultiplier = 3` ⇒ 窗口内 300、窗口外 100），于是同一条视界上
+    /// 存在严格不同的终局分数。判据用内核自己算的真值 `EstimateReturnToGo`：
+    /// 搜索给出的分数必须**等于**它，而不是"某个也能到视界的分支"。
+    /// </para>
+    /// <para>
+    /// 这个夹具下最优是 800（窗口内打两发 300 + 窗口外两发 100），穷尽搜索必须落到它；
+    /// 若覆盖逻辑被写成"最后到的赢"或"第一个到的赢"，拿到的会是别的数。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ALaterTerminalOnlyReplacesTheIncumbentWhenItScoresHigher()
+    {
+        var kernel = new ToyKernel(
+        [
+            new ToyActionSpec { ActionId = 1, Kind = PlanActionKind.Gcd, GcdMs = 600, Potency = 100f },
+            new ToyActionSpec
+            {
+                ActionId = 2,
+                Kind = PlanActionKind.Gcd,
+                GcdMs = 600,
+                Potency = 100f,
+                WindowMultiplier = 3f,
+                WindowStartMs = 0,
+                WindowEndMs = 1_200
+            }
+        ], horizonMs: 2_400);
+
+        var start = kernel.CreateStart();
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 真值由内核自己倒推给出，不由本测试手算——手算会把"我以为的最优"钉成标准答案。
+        var optimal = kernel.EstimateReturnToGo(start, 2_400);
+        Assert.False(float.IsNaN(optimal), "this fixture needs a readable ground truth");
+
+        var result = PlanDeadlineSearch.Run(
+            kernel, start, 2_400,
+            PlanDeadline.After(new FakeClock(), 100_000_000),
+            maxDepth: 12, ZeroValue, buffer);
+
+        Assert.True(result.HasPlan, "the search must hand over a plan here");
+        Assert.Equal(PlanSearchStopReason.Exhausted, result.StopReason);
+
+        Assert.True(
+            Math.Abs(result.Score - optimal) < 0.01f,
+            $"an exhausted search must land on the best terminal it saw, expected {optimal} got {result.Score}");
     }
 
     /// <summary>**退化输入返回空结果**，而不是崩。</summary>

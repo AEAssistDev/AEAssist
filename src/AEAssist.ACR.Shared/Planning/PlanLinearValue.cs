@@ -167,9 +167,23 @@ public sealed class PlanLinearValue
     }
 
     /// <summary>估一个状态的价值。**不跑搜索**，所以它可以被搜索反复调用。</summary>
-    public float ValueOf(in PlannerState state, long horizonMs)
+    public float ValueOf(in PlannerState state, long horizonMs) => ValueOf(FeaturesOf(state, horizonMs));
+
+    /// <summary>
+    /// **按已经算好的特征向量估值。**
+    ///
+    /// <para>
+    /// 存在的理由是"在验证集上算误差"：那批样本的 `PlannerState` 早已不在，
+    /// 留下的是特征行与真值。若只提供 `ValueOf(in PlannerState, long)`，
+    /// 验证误差就得靠重新构造状态或用另一套点积实现——后者会让"线性赢了多少"
+    /// 变成两个口径相减。
+    /// </para>
+    /// </summary>
+    public float ValueOf(ReadOnlySpan<float> features)
     {
-        var features = FeaturesOf(state, horizonMs);
+        if (features.Length != FeatureCount)
+            throw new ArgumentOutOfRangeException(nameof(features), features.Length, $"a feature row must have {FeatureCount} entries");
+
         var value = 0f;
         for (var index = 0; index < FeatureCount; index++)
             value += _weights[index] * features[index];

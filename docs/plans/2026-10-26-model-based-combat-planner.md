@@ -451,10 +451,21 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       逐栏记录见 `docs/contracts/planner-acceptance-v1.md` §3.5。首次运行的 `ArtifactHash`
       只哈希了阶段名（常量），因此**它什么也没钉住、已作废**；重跑用真实
       `PlannerArtifactHeader` 取代它，取代链（`Supersedes`）落在凭据里、生成它的通道有 9 条测试。
-      但**这仍不构成"全流程隔离跑通"**：两个桶（validation / sealed）都没有被任何一次选择消费过，
-      所以"训练用拟合 / validation 用于选模型 / sealed 用于验收"这条**流程**至今没有一次真实执行；
-      本轮交付的是它的**机制与守卫**。若要求"全流程已运行"，这一项应为 `[ ]`——
-      我先把它标成 `[x]`，经自查后改为如实描述，不把"机制齐备"冒充"流程跑通"。
+      但**这仍不构成"全流程隔离跑通"**：sealed 桶没有被任何一次选择消费过，
+      所以"训练用拟合 / validation 用于选模型 / sealed 用于验收"这条**流程**
+      至今没有在同一个进程里首尾相接连续执行过一次。
+       **validation 桶已不再是零消费者（本轮接通，`explore` 实跑）**：
+原先 `buckets` 只被 `foreach` 数条数，真正进搜索的 `linearValue` 与它零数据流。
+      现在拆成三段：训练样本按**状态身份**（`state-{ComputeCheapKey:X16}`）分桶，
+      在 train 桶上拟合线性 V，在 validation 桶上给两个候选（`blind` / `linear`）
+      各算一次均方误差，按 **validation** 误差挑（新增 `PlanValueModelSelection`，
+      9 条测试；变异"改看训练误差"杀 4 条、"平局取后者"杀 1 条）。
+      实测读数：`modelSelection: chosen=linear fitRows=20 validationRows=20 sealedRows=14
+      blind:train=500320.0000,validation=443760.0000 linear:train=15146.3408,validation=15195.4346
+      scope=neighborhood-only`。
+      **这条拆分的边界必须一起读**：抽样来自 `seed` 的深度 3 邻域，样本之间不是独立战斗，
+      所以它衡量的是"对邻域内未见状态"的泛化，**不是**对未见战斗；`scope=neighborhood-only`
+      就是这句话的机器可读形式。这一项因此保持 `[~]`。
 - [x] 搜索诱导数据、自举重标与反例回灌。
       覆盖：`PlanCoverage` 实测单条最优轨迹只访问 5/97 个可达状态；
       反例：`PlanCounterExampleMiner` 按后悔值降序，实测 232 个反例、最强 260.00；
