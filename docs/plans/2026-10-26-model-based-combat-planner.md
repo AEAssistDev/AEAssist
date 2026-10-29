@@ -614,6 +614,20 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       实测 `drills: scenarios=6 allAtOnce=model-refused failures=0`。
       变异验证：把模型拒载降为最低优先级 ⇒ 3 条红；滞后判据忽略允许值 ⇒ 1 条红。
 
+      **真实演练（不只是查表）**：四条演练各自走既有执行路径，而不是由分类器自证：
+
+      | 演练 | 真实动作 | 由谁裁决 |
+      |---|---|---|
+      | 控制变化 | 在**加了约束**的内核上重检旧方案 | `PlanRecheck` ⇒ `VersionChanged` |
+      | 晚到 / 滞后 | 起点时钟推后 2s 后重检 | `PlanRecheck` ⇒ 不可复用 |
+      | 提交失败 | ledger 记一次"已提交未生效"后重检 | `PlanRecheck` ⇒ `InFlight` |
+      | 模型拒载 | 篡改产物头后过部署门，随后仍能规划 | `PlanDeploymentGate` ⇒ `ArtifactMismatch` |
+
+      **这条补充是必要的**：`Classify` 是"观测 → 枚举"、`ResponseOf` 是"枚举 → 枚举"，
+      两者都是查表；"演练过了"在那里只等于"查表查对了"。真正的演练必须由
+      `PlanRecheck`/`PlanExecutionLedger`/`PlanDeploymentGate` 给出裁决。
+      **踩到的一个真问题**：空 `PlanConstraintSet` 的 `ConstraintVersion` 也是 **0**，
+      与"没有约束"无法区分——所以"加一个空约束集"不构成控制变化，必须真的加一条约束。
       **判定用"观测与现在的差"而不是任何单个字段**：滞后的本质是"我看到的不是现在的"，
       而任何具体字段（buff 还在吗、血量多少）都无法表达这件事——所有本地判断会**一致地错**。
       这条是本项最容易实现错的地方，已单独钉住（含"时刻未知不报"与"关掉检查不报"两侧）。
