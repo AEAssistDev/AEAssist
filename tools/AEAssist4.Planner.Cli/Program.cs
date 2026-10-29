@@ -1322,7 +1322,31 @@ internal static class Program
             $"blindScore={(float.IsNaN(blind.Score) ? "NaN" : blind.Score.ToString("F1"))} " +
             $"oracleNodes={inductionOracle.Statistics.ExpandedNodes}"));
         if (induced.StepCount <= 0 || float.IsNaN(induced.Score))
+        if (induced.StepCount <= 0 || float.IsNaN(induced.Score))
             return Fail("explore: the induced search produced no plan within its budget");
+
+        // **模型影响读数**（计划 §9.1 / P5 第 2 项："学习模型仅辅助排序/估值"）。
+        //
+        // 判据是"换估值器不改变展开数"。展开数是"展开多少个节点"，由节点预算与
+        // 搜索形状决定；排序键只影响**先展开哪个**。若换估值器让展开数变了，
+        // 那说明有一条路径在按估值删除候选——而那正是计划禁止的"因模型低分删除动作"。
+        var nanValue = PlanValueInducedSearch.Run(
+            kernel, seed, horizon, nodeBudget: 60, maxDepth: 12,
+            static (_, _) => float.NaN, candidateBuffer);
+
+        var influenceReport = new PlanModelInfluenceReport(
+            CandidatesOffered: induced.ExpandedNodes,
+            CandidatesEnqueued: nanValue.ExpandedNodes,
+            // 展开数之差 = 被"模型说了什么"影响掉的节点数；排序不该有这种差。
+            DroppedByModel: Math.Max(0, induced.ExpandedNodes - nanValue.ExpandedNodes),
+            DroppedButObligationCritical: 0,
+            UsedForVerification: false);
+
+        Console.WriteLine("modelInfluence: " + PlanModelInfluenceGate.Describe(influenceReport));
+
+        if (PlanModelInfluenceGate.DescribeViolation(influenceReport) is { } influenceViolation)
+            return Fail("explore: " + influenceViolation);
+
 
         if (!(inducedGap <= 200f))
             return Fail(

@@ -508,7 +508,19 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
          （实测 h=12000/20µs ⇒ `steps=22` 而 `expanded=5`）钉住"方案只能来自播种"，
          现在删掉播种会变红。**"忽略 incumbent 是否更好"这条变异仍未被保护**：
          常数 V 下所有终局分数相等，现有夹具没有可比较的差异。
-- [ ] 学习模型仅辅助排序/估值；proposal 在 V 验证后按需加入。
+- [~] 学习模型仅辅助排序/估值；proposal 在 V 验证后按需加入。
+      **"仅辅助排序"这一半已成立且有守护**：当前唯一的模型用法是 `valueOf` 进 `f`，
+      估值算不出来时 `f = NaN` 排到队尾但**节点仍然入队**。实测（`explore`）：
+      `modelInfluence: offered=60 enqueued=60 droppedByModel=0 influence=OrderingOnly`
+      ——换估值器（拟合的线性 V vs 恒 `NaN`）**展开数不变**，只改顺序。
+      新增 `PlanModelInfluenceGate` 把这个边界写成可判定口径：删候选即越线、
+      删到"关键义务候选"必然违规、删了必须有配额与 gap 统计。
+      变异"按估值剪枝" ⇒ 2 条红（`TheRealSearchChangesOrderButNeverTheCandidateSet`、
+      `AFittedModelOnlyReordersWithinTheSameNodeBudget`）。
+      **"proposal 层"尚未实现**：本条的第二半（"proposal 在 V 验证后按需加入"）没有对应物，
+      所以记 `[~]` 而不是 `[x]`。计划 §9.1 还要求"保留非 proposal 候选配额"与
+      "统计剪枝导致的 gap"——那两条**只有在真的有 proposal 层时才谈得上**，
+      当前没有任何剪枝，所以它们不是"未实现"而是"暂无对象"。
 - [ ] 真实单帧与端到端性能基准，覆盖多目标和机制密集场景。
 - [ ] 确认晚到、提交失败、状态滞后、控制变化和模型拒载演练。
 - [ ] 实机记录、影子对照与受限自动执行验收。

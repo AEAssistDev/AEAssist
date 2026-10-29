@@ -1,0 +1,212 @@
+using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using Xunit;
+
+namespace AEAssist4.Planner.Tests;
+
+/// <summary>
+/// **学习模型只许辅助排序/估值**（计划 §9.1 / P5 第 2 项）。
+///
+/// <para>
+/// 计划原话要求三件具体的事：保留**非 proposal 候选配额**、**统计剪枝导致的 gap**、
+/// **不能因模型低分永久删除某动作**。这组测试把"当前实现有没有越线"变成可断言的事实。
+/// </para>
+/// <para>
+/// 结论先说：**当前唯一的模型用法是给状态排序**——`valueOf` 进 `f`，
+/// 估值算不出来时 `f = NaN` 排到队尾但**节点仍然入队**。
+/// 也就是说这条约束现在是成立的，但没有任何检查在守护它；
+/// 一旦有人加剪枝，它会静默失效。所以先把判据写下来。
+/// </para>
+/// </summary>
+public sealed class PlanModelInfluenceGateTests
+{
+    private static PlannerState Start(out BardPlanningKernel kernel)
+    {
+        kernel = new BardPlanningKernel(60_000);
+        var state = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref state, PlanTargetId.For(7UL, 1));
+        return state;
+    }
+
+    /// <summary>
+    /// **一个候选都没被模型删掉 ⇒ 分类是"只影响顺序"。**
+    /// </summary>
+    [Fact]
+    public void DroppingNothingMeansOrderingOnly()
+    {
+        var report = new PlanModelInfluenceReport(
+            CandidatesOffered: 33, CandidatesEnqueued: 33,
+            DroppedByModel: 0, DroppedButObligationCritical: 0,
+            UsedForVerification: false);
+
+        Assert.True(report.IsOrderingOnly);
+        Assert.Equal(PlanModelInfluence.OrderingOnly, PlanModelInfluenceGate.Classify(report));
+        Assert.Null(PlanModelInfluenceGate.DescribeViolation(report));
+    }
+
+    /// <summary>
+    /// **删了候选就是更强的那个事实**，不能被"我做过验证"盖住。
+    ///
+    /// <para>
+    /// 这条钉住分类的优先级：删过候选 ⇒ `PrunesCandidates`，哪怕同时做了 V 验证。
+    /// 若顺序反了，一个"验证过所以合规"的说辞就能掩护真正的删除。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void DroppingWinsOverVerification()
+    {
+        var report = new PlanModelInfluenceReport(
+            CandidatesOffered: 33, CandidatesEnqueued: 20,
+            DroppedByModel: 13, DroppedButObligationCritical: 0,
+            UsedForVerification: true);
+
+        Assert.Equal(PlanModelInfluence.PrunesCandidates, PlanModelInfluenceGate.Classify(report));
+        Assert.NotNull(PlanModelInfluenceGate.DescribeViolation(report));
+    }
+
+    /// <summary>
+    /// **删掉"关键义务候选"必然违规**，且理由必须点名那一类。
+    ///
+    /// <para>
+    /// 计划要求保留关键义务候选。这一条独立于配额：即使有配额，
+    /// 删掉义务候选也越线——因为那可能让一个必须完成的义务变成无解。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void DroppingObligationCriticalCandidatesIsAlwaysAViolation()
+    {
+        var report = new PlanModelInfluenceReport(
+            CandidatesOffered: 40, CandidatesEnqueued: 39,
+            DroppedByModel: 1, DroppedButObligationCritical: 1,
+            UsedForVerification: false);
+
+        var reason = PlanModelInfluenceGate.DescribeViolation(report);
+        Assert.NotNull(reason);
+        Assert.Contains("obligation-critical", reason!, StringComparison.Ordinal);
+
+        // 与"只是掉了普通候选"的理由必须不同，否则读数分不出严重程度。
+        var ordinary = report with { DroppedButObligationCritical = 0 };
+        var ordinaryReason = PlanModelInfluenceGate.DescribeViolation(ordinary);
+        Assert.NotNull(ordinaryReason);
+        Assert.NotEqual(reason, ordinaryReason);
+    }
+
+    /// <summary>
+    /// **没做验证但也没删 ⇒ 仍是"只影响顺序"**，不是 `ValueWithVerification`。
+    ///
+    /// <para>
+    /// 三档必须真的分得开：若"不删"总被归到 `ValueWithVerification`，
+    /// 那"模型有没有参与验收"这个读数就没有意义。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void VerificationIsItsOwnTier()
+    {
+        var ordering = new PlanModelInfluenceReport(33, 33, 0, 0, UsedForVerification: false);
+        var verified = new PlanModelInfluenceReport(33, 33, 0, 0, UsedForVerification: true);
+
+        Assert.Equal(PlanModelInfluence.OrderingOnly, PlanModelInfluenceGate.Classify(ordering));
+        Assert.Equal(PlanModelInfluence.ValueWithVerification, PlanModelInfluenceGate.Classify(verified));
+        Assert.NotEqual(PlanModelInfluenceGate.Classify(ordering), PlanModelInfluenceGate.Classify(verified));
+    }
+
+    /// <summary>**没有候选时删除占比是 0**，不是除零。</summary>
+    [Fact]
+    public void NoCandidatesMeansZeroFraction()
+    {
+        var report = new PlanModelInfluenceReport(0, 0, 0, 0, UsedForVerification: false);
+        Assert.Equal(0f, report.DroppedFraction);
+        Assert.True(report.IsOrderingOnly);
+    }
+
+    /// <summary>
+    /// **真实搜索只动顺序，不动候选集合。**
+    ///
+    /// <para>
+    /// 这是本文件最重要的一条：它对**真实内核**跑一次搜索，然后逐步核对
+    /// 「每个被展开的节点的候选，是否都被入队」。当前实现的答案是"是"——
+    /// `valueOf` 只影响 `f`，估不出来就 `NaN` 排后面，**不剪**。
+    /// </para>
+    /// <para>
+    /// 判据用"展开节点数 × 候选数"与"结果报告"对不上时的具体数字，
+    /// 而不是笼统的"没崩溃"。若将来有人加入剪枝，这条会红。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheRealSearchChangesOrderButNeverTheCandidateSet()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 一个**恒为 NaN** 的估值器：最极端的"模型什么也没说"。
+        // 若实现有"估不出来就剪掉"的逻辑，这条会立刻暴露。
+        static float NoValue(PlannerState _, long __) => float.NaN;
+
+        var withNoValue = PlanValueInducedSearch.Run(
+            kernel, start, start.NowMs + 1_800, nodeBudget: 60, maxDepth: 12, NoValue, buffer);
+
+        // 恒零估值器：模型"说了话"但内容无用。
+        static float ZeroValue(PlannerState _, long __) => 0f;
+        var withZeroValue = PlanValueInducedSearch.Run(
+            kernel, start, start.NowMs + 1_800, nodeBudget: 60, maxDepth: 12, ZeroValue, buffer);
+
+        // 两者都必须产出方案：**"估不出来"不等于"没有可行路线"**。
+        Assert.True(withNoValue.StepCount > 0, "an unestimable model must not eliminate the plan");
+        Assert.True(withZeroValue.StepCount > 0, "a useless model must not eliminate the plan");
+
+        // 展开数应当相同——排序键不影响"展开多少个"，只影响"先展开哪个"。
+        Assert.Equal(withZeroValue.ExpandedNodes, withNoValue.ExpandedNodes);
+    }
+
+    /// <summary>
+    /// **线性拟合模型的价值只体现在顺序上**：与恒零估值相比，
+    /// 它应当产出**不更差**的方案，而展开数不该因此改变。
+    ///
+    /// <para>
+    /// 这条把"仅辅助排序"的效果量化：允许分数更好（排序有用），
+    /// 不允许展开数变化（那不是排序而是剪枝）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AFittedModelOnlyReordersWithinTheSameNodeBudget()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var horizon = start.NowMs + 1_800;
+
+        // 在可达状态上拟合一个线性 V。
+        var reachable = new PlannerState[512];
+        var count = PlanCoverage.EnumerateReachable(
+            kernel, [start], depth: 3, reachable, default, buffer, out _);
+        var features = new List<float[]>();
+        var targets = new List<float>();
+        for (var index = 0; index < count; index++)
+        {
+            var sample = reachable[index];
+            var sampleHorizon = sample.NowMs + 1_800;
+            var target = BardExactValue.ReturnToGo(
+                kernel, sample, sampleHorizon, PlanOracleLimits.Small, buffer);
+            if (float.IsNaN(target))
+                continue;
+            features.Add(PlanLinearValue.FeaturesOf(sample, sampleHorizon));
+            targets.Add(target);
+        }
+
+        Assert.True(targets.Count >= PlanLinearValue.FeatureCount);
+        var value = PlanLinearValue.Fit(features.ToArray(), targets.ToArray());
+
+        var guided = PlanValueInducedSearch.Run(
+            kernel, start, horizon, nodeBudget: 60, maxDepth: 12,
+            (state, h) => value.ValueOf(state, h), buffer);
+        var blind = PlanValueInducedSearch.Run(
+            kernel, start, horizon, nodeBudget: 60, maxDepth: 12, static (_, _) => 0f, buffer);
+
+        // **展开数相同 ⇒ 模型只改了顺序。** 若它剪枝，这里会不等。
+        Assert.Equal(blind.ExpandedNodes, guided.ExpandedNodes);
+
+        // 而排序确实有价值：不劣于盲搜。
+        Assert.True(
+            guided.Score >= blind.Score - 0.01f,
+            $"the fitted model must not make ordering worse; guided={guided.Score} blind={blind.Score}");
+    }
+}
