@@ -843,15 +843,17 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       唯一时间量 `frame.Header.SampledAtMs` 在**一帧之内是常量**。用帧时刻包一个时钟，一次 `Run` 里读数恒 0，
       `IsExpired` 永远为假，搜索跑到前沿空才回来——视界 1800ms 要展开 217717 个节点，一帧跑不完。
 
-      已修的三层：`IClock` 增 `ElapsedMicroseconds`（`src/AEAssist4/Framework/Services/IClock.cs:30`，
-      实现 `src/AEAssist4/Framework/Services/Clock.cs:21`，**先除后取余**而不是 `ticks*1000000/frequency`
-      ——后者在 uptime 约 10.68 天越过 long 上限、读数变成负数，**而且不再单调**：过界的下一 tick
-      就让它倒退约 1.8e12 微秒。所以破坏面不是"跨过翻转的那一次判定"，而是**整段约 10.67 天的负区间**：
-      `RemainingMicroseconds` 算的是"截止 − 现在"，于是一条在翻转**之前**构造的预算，在整个负区间里
-      都报出巨大的正剩余、`IsExpired` 恒为假——正是这次要消灭的那个病。**这一段我第一版写反过**
-      （"仍然单调，所以破坏窗口只有一条 `PlanDeadline`"），是独立评审按 10MHz 逐 tick 复算推翻的，
-      现在由 `TheConversionNeverGoesBackwardsAcrossTheTickCountWhereTheNaiveFormFlips`
-      钉住那个临界点；契约层增 `ICombatRoutineClock`
+      已修的三层：`IClock` 增 `ElapsedMicroseconds`（`src/AEAssist4/Framework/Services/IClock.cs:30`），
+      实现落在 `src/AEAssist4/Framework/Services/Clock.cs:21`，用**先除后取余**而不是
+      `ticks*1000000/frequency`。朴素式是**锯齿**：每 2^64 / 1e6 个 tick 重复一次（10MHz 下约 21.35 天），
+      第一次越界在 tick 9 223 372 036 854（约 10.675 天），那一刻读数从 +922 337 203 685 掉到
+      -922 337 203 685，之后逐 tick 回到 0、再跳回正，**过了第一个周期也不会自己好**。
+      后果分两种：同段的 `截止 − 现在` 是对的（两边偏同一个常数，相减抵消）；跨过翻转的那次会被
+      夸大成二十几天，`IsExpired` 恒为假——正是这次要消灭的那个病。**这一段我改过两次**：第一版写
+      "仍然单调，所以破坏窗口只有一条 `PlanDeadline`"，被独立评审按 10MHz 逐 tick 复算推翻；
+      第二版又把"整段负区间"当成会结束的窗口，第三版才按实测改成"每 21.35 天复发的锯齿"。
+      现在由 `TheConversionNeverGoesBackwardsAcrossTheTickCountWhereTheNaiveFormFlips` 钉住那个临界点。
+      契约层增 `ICombatRoutineClock`
       （`src/AEAssist4.CombatRoutine.Contracts/Timing/ICombatRoutineClock.cs:16`）与它的 Core 落点
       `CombatRoutineClockProvider`（`src/AEAssist4/Modules/CombatRoutine/Timing/CombatRoutineClockProvider.cs:17`）；
       规划器侧增微秒原生的 `HostMicrosecondClock`（`src/AEAssist.ACR.Shared/Planning/PlanDeadline.cs:85`）
@@ -867,12 +869,12 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       把 `PlanExecutionLoop` 接进 `BardPlannerBridge` 是**决策权变更**（生产上从此有一套东西在每帧
       决定"照这个方案走"），必须单独一轮、单独评审。§12.3 的门槛也仍未冻结——现在才有资格去量。
 
-      **"五项都卡在这一格"是我写过头了（独立评审纠正）**：L671 的"模型只辅助排序"与时钟无关；
-      L719 已有四族 `bench` 读数、L870 的判定层已完成且有 `drills: scenarios=6 … failures=0`。
-      时钟解除的是**其中三项**（L541② / L719 的端到端那一半 / L837(c)）共同的阻塞，
-      另外两项各有自己的缺口。准确的说法是"它是三项走到下一步的前提"，不是"五项"。
-      另：`PlanExecutionLoop` 在 `src/` 里确实零构造点，但 `tools/AEAssist4.Planner.Cli/Program.cs:739`
-      构造了一个——写"零构造点"时把它算漏了。
+      **一处只写在提交信息里、正文没写过的过头话**（独立评审指出）：`6e8cc0d` 的提交信息说"五项都卡在
+      时钟上"，正文从来没这么写。五在这里是 P5 的**条目数**（本项 / 学习模型那项 / 基准那项 /
+      演练那项 / 实机验收那项），不是"卡在时钟上的条目数"——那是**三项**（本项 ② / 基准那项的端到端
+      一半 / 演练那项的 (c)）。学习模型那项的"模型只辅助排序"与时钟无关；基准那项已有四族 `bench`
+      读数，演练那项的第一句也已写"判定层已完成"。另：`PlanExecutionLoop` 在 `src/` 里确实零构造点，
+      但 `tools/AEAssist4.Planner.Cli/Program.cs:739` 构造了一个——写"零构造点"时把它算漏了。
 
 - [~] 确认晚到、提交失败、状态滞后、控制变化和模型拒载演练。
       **判定层已完成**：`PlanDrill` 把五种异常做成可判定的分类，每种都有**各自**的处置：
