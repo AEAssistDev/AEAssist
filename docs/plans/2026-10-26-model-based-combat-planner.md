@@ -941,10 +941,13 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       **恒返回 false**。所以"三者都返回不了 false"这句话只对**那两个**成立，
       把它写成"所有内核"或"回路里的内核"都是错的。
       **第一版更正写"只被 `PlanOracle.Solve` 用"也不对**（同一轮评审指出）：`ToyKernel` 是
-      站着的夹具，`PlanRecheckTests`、`PlanReconcilerTests`、`PlanTeacherTests`、
-      `PlanStateSamplerTests`、`PlanBudgetScannerTests`、`PlanGreedyReferenceSolverTests`、
-      `PlanSupportReachabilityTests` 等都直接驱动它。正确的说法只有一句：
-      **它们不经过回路**。
+      站着的夹具。驱动它的文件（按 `new ToyKernel` 计数实测）：`PlanOracleTests` 40、
+      `PlanSupportReachabilityTests` 12、`PlanRollingTeacherTests` 6、`PlanTeacherTests` 5、
+      `PlanGreedyReferenceSolverTests` 5、`PlanBudgetScannerTests`/`PlanReconcilerTests`/
+      `PlanStateSamplerTests`/`PlanEventSettlementTests`/`ToyKernelBackwardInductionTests` 各 4、
+      `PlanRewardTests`/`PlanObligationTests` 各 2、`PlanDeadlineSearchTests`/`PlanLabelArithmeticTests` 各 1。
+      **`PlanRecheckTests` 不在其中**：它一律用 `new BardPlanningKernel(30_000)`（6 处），
+      把它列进来是我在修一个假归因时写下的第二个。正确的说法只有一句：**它们不经过回路**。
       **同一轮评审（2/6）的三条 must-fix 已修，第二条是我刚写的更正里又犯的同一个病**：
       ① 上面那句"只被 `PlanOracle.Solve` 用"已删（理由见上）；
       ② `PlanExecutionLoop.cs` 的防御性注释原来把"两个恒 true"泛化成"另外几个"，
@@ -952,10 +955,21 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       ③ `docs/combat-routine-release-baseline.md:112` 仍把 `Codegen verify` 写成不带 flag 的
       `--verify` 空输入门（与同文件 `:100`、`.github/workflows/gate.yml:105` 自相矛盾），
       已改成实际 CI 命令，并写明"不带 flag 的写法行为一样只因默认值恰好等于那组 flag"、
-      "空输入门是脚手架阶段的产物"。另一条"唯一出处"的漂移也收掉了：
+      "空输入门是脚手架阶段的产物"。另一条"唯一出处"也对不上了，一并收掉：
       `src/AEAssist4.BardAI.Codegen/AGENTS.md` 不再复述 CI 顺序，改成指路。
       **这条值得单独记**：三条 must-fix 没有一条是代码行为错，全是"读数/文档声称了运行没做的事"，
       而这正是前一次提交要消灭的那类错误——**修一个假归因时很容易当场写下第二个**。
+      **第二次更正（第 79 轮评审 2/6 之后，2026-10-29）**：上面这段"已修"里我又写了一处假话。
+      同一轮送出的评审 `d62566bc` 逐条核完给出 2/6，其中两条直接命中这段：①`ToyKernel` 驱动清单里
+      `PlanRecheckTests` 一次都没用过 `ToyKernel`（那一律是 `new BardPlanningKernel(30_000)`，6 处）；
+      ②"另一条唯一出处的也对不上了，一并收掉"并不成立——`.github/workflows/gate.yml` 头部本身就是
+      第二份十二步顺序，而且它**真的对不上过**（`bf45062` 那行写"实验臂构建"，本次提交才改成
+      "实验配置构建"）。它还抓到一条我自己没看见的红：本轮在计划文档里写了被禁用的词，
+      `TermGlossaryTests` 从 3/0 变成 3/1，而我在提交信息里声称它是 3/0。
+      三条都已修：驱动清单改成按 `new ToyKernel` 计数实测的那份；`gate.yml` 头部那串箭头直接删掉
+      改成指路（它当过第二份副本，也确实对不上过）；禁用词改成"对不上 / 变了"。
+      **教训**：修假归因时写下第二个假归因，这一次又发生了；而提交信息里"我跑过那五张网"这句话，
+      必须与同一条命令的输出逐字对上——网红着说绿，比没跑更糟。
       **探针证据的更正**：先前记的 `horizon=12000/0/-1000` 三行里，`0` 与 `-1000` 两行
       是**到不了的状态**（③ 已经把它们挡在 `StepAdvance` 之外），把它们当成"第一个出口的证据"
       正是这次提交要消灭的那类错误（读数声称了运行没做的事），已从证据里去掉；

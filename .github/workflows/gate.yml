@@ -1,11 +1,11 @@
-# AEAssist4 发布门禁 CI：runner 前置检查 → 构建 → Facts export → Codegen verify
-# → KPI 只读 → 测试 → Fidelity → 规划器 → 规划器执行回路 → benchmark → 分析器测试
-# → 实验配置构建。
+# AEAssist4 发布门禁 CI。
 #
 # 门禁命令的权威清单在 docs/combat-routine-release-baseline.md「发布门禁」；
-# CI 的取舍（哪些命令进了 CI、哪些留在本地）在同一份文档的「CI」一节。
-# 本文件只写读 YAML 的人当场需要知道的东西；步骤顺序与取舍**只有那一节说了算**，
-# 上面这行流水线摘要可能与它不一致——不一致时以那一节为准，别照着这里改。
+# 步骤清单、顺序与取舍只在那份文档的「CI」一节，本文件不抄。
+# 这里曾经抄过一份十二步的箭头清单，它和那一节对不上过（"实验臂构建" vs "实验配置构建"）——
+# 靠"不一致时以那一节为准"兜着，兜到有人真的去比才发现。所以现在只留指路。
+#
+# 本文件只写读 YAML 的人当场需要知道的东西。
 #
 # runner 前置：装过 XIVLauncherCN、%AppData%\XIVLauncherCN\addon\Hooks\dev\ 里有
 # Dalamud / Lumina / ImGui dev DLL 的 Windows x64 自建 runner（标签 dalamud-dev）。
