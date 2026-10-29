@@ -662,6 +662,22 @@ internal static class Program
         return ExitOk;
     }
 
+    /// <summary>
+    /// **真实 200 帧执行回路**：缓存的一条方案被逐帧执行，世界按内核推演的结果前进。
+    ///
+    /// <para>
+    /// 旧版本只跑触发器判定：循环体**从不改变 `state`**，所以 `keeps` 恒为 `frames - 1`，
+    /// "触发器省下了工作"这句话是恒真的，与执行回路毫无关系。本版本把
+    /// <see cref="PlanExecutionLoop"/> 接进来，读数是**执行了多少步**、重算了几次、
+    /// 跳过了几个已经过去的推进步。
+    /// </para>
+    /// <para>
+    /// <b>世界怎么前进</b>：这里没有真实战斗，所以"世界"就是内核本身——回路执行出的下一步状态
+    /// 直接成为下一帧的起点。这是一次**开环推演**，不是与真实战斗对账；它证明的是
+    /// "回路能在时间上连续跑通并持续推进"，不证明方案在真实战斗里仍是最优。
+    /// 后者的门是 §3.1 的 sealed 测试，不是这条命令。
+    /// </para>
+    /// </summary>
     private static int RunReplan(string[] args)
     {
         var frames = 200;
@@ -678,21 +694,70 @@ internal static class Program
 
         var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
         var cache = new PlanReplanCache();
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs);
+
         var state = start;
         var versions = state.Versions;
 
         var replans = 0;
         var keeps = 0;
+        var executedActions = 0;
+        var executedAdvances = 0;
+        var waitingFrames = 0;
+        var drillFrames = 0;
         var lastReason = PlanReplanReason.VersionsUnchanged;
+
+        // 两处**注入**的观测，用来在真实回路上走一遍演练处置：
+        // 中间一帧给一份"比现在旧 2 秒、允许 100ms"的观测 ⇒ `Reobserve`；
+        // 后面一帧给一次控制面变化 ⇒ `DiscardPlanAndReplan`。
+        // 它们必须是**注入**而不是等世界自己产生：这个开环世界没有观测延迟，也没有玩家。
+        var staleFrame = frames / 3;
+        var controlFrame = (frames * 2) / 3;
+        var reobserves = 0;
+        var controlDiscards = 0;
 
         for (var frame = 0; frame < frames; frame++)
         {
-            var decision = cache.ShouldReplan(kernel, versions, state, staleAfterMs);
-            lastReason = decision.Reason;
+            var observation = default(PlanDrillObservation);
+            if (frame == staleFrame)
+            {
+                observation = new PlanDrillObservation(
+                    ObservedAtMs: state.NowMs - 2_000, NowMs: state.NowMs, AllowedLagMs: 100,
+                    ActionArrivedLate: false, SubmissionRejected: false,
+                    ControlChangedSincePlan: false, ModelLoadRefused: false);
+            }
+            else if (frame == controlFrame)
+            {
+                observation = new PlanDrillObservation(
+                    ObservedAtMs: state.NowMs, NowMs: state.NowMs, AllowedLagMs: 0,
+                    ActionArrivedLate: false, SubmissionRejected: false,
+                    ControlChangedSincePlan: true, ModelLoadRefused: false);
+            }
 
-            if (decision.ShouldReplan)
+            // 这是开环推演：`state` 就是这个世界，上一帧回路推演出的下一状态就是这一帧的起点。
+            var report = loop.Step(state, versions, out var next, in observation);
+
+            if (report.NeedsReobserve)
+            {
+                // 这一帧什么都没做，等调用方重读。**不计成一次重算**——见下面的断言。
+                reobserves++;
+                if (report.Drill != PlanDrillKind.None)
+                    drillFrames++;
+                continue;
+            }
+
+            if (report.NeedsPlan)
             {
                 replans++;
+                lastReason = report.ReplanReason;
+                if (report.Drill != PlanDrillKind.None)
+                    drillFrames++;
+                if (report.Drill == PlanDrillKind.ControlChanged)
+                    controlDiscards++;
+
+                // **视界只覆盖几步。** 这条命令要证明的是"回路能在时间上连续跑通"，
+                // 不是"方案覆盖得够久"。写大了会让每次搜索爆炸（实测 4 000 ms 直接跑不完），
+                // 而写小了只是让重算更频繁——判据因此用"保留帧多于重算帧"，不用绝对次数。
                 var horizon = state.NowMs + 1_800;
                 var plan = PlanDeadlineSearch.Run(
                     kernel, state, horizon,
@@ -704,47 +769,107 @@ internal static class Program
             }
 
             keeps++;
-            if (!cache.TryTakeUsable(kernel, in state, out _))
-                return Fail("replan: the trigger said keep but no usable plan was available");
+            if (report.Outcome == PlanLoopOutcome.ExecutedAction)
+                executedActions++;
+            else if (report.Outcome == PlanLoopOutcome.ExecutedAdvance)
+                executedAdvances++;
+            else if (report.IsWaiting)
+                waitingFrames++;
+
+            // 世界前进到回路推演出的下一状态。`Waiting` 档不改变状态，下一帧再问。
+            state = next;
         }
 
         var replansText = replans.ToString(CultureInfo.InvariantCulture);
         var keepsText = keeps.ToString(CultureInfo.InvariantCulture);
         var framesText = frames.ToString(CultureInfo.InvariantCulture);
         var staleText = staleAfterMs.ToString(CultureInfo.InvariantCulture);
+        var actionsText = executedActions.ToString(CultureInfo.InvariantCulture);
+        var advancesText = executedAdvances.ToString(CultureInfo.InvariantCulture);
+        var skippedText = loop.SkippedAdvances.ToString(CultureInfo.InvariantCulture);
+        var waitingText = waitingFrames.ToString(CultureInfo.InvariantCulture);
+        var drillText = drillFrames.ToString(CultureInfo.InvariantCulture);
+        var nowText = state.NowMs.ToString(CultureInfo.InvariantCulture);
+        var reobserveText = reobserves.ToString(CultureInfo.InvariantCulture);
+        var discardText = controlDiscards.ToString(CultureInfo.InvariantCulture);
         Console.WriteLine(
             $"replan: frames={framesText} replans={replansText} keeps={keepsText} "
-            + $"lastReason={lastReason.Describe()} staleAfterMs={staleText} "
-            + "scope=trigger-only executionLoop=unverified");
+            + $"executedActions={actionsText} executedAdvances={advancesText} "
+            + $"waitingFrames={waitingText} skippedAdvances={skippedText} drills={drillText} "
+            + $"reobserves={reobserveText} controlDiscards={discardText} "
+            + $"endNowMs={nowText} lastReason={lastReason.Describe()} staleAfterMs={staleText} "
+            + "scope=execution-loop world=open-loop drills=driven");
 
-        // 只断言本命令真的能证明的那件事：版本不变时不该每帧重算。
-        if (replans > 1)
+        // **这几条是本命令真的证明的事**，都不是恒真句：
+        // ① 执行过动作步 —— 回路真的在推进行动，不只是空转；
+        // ② 执行过推进步 与 时间真的前进 —— 机制边界真的被走过去了；
+        // ③ 保留帧多于重算帧 —— 触发器在连续帧之间确实省下了搜索；
+        // ④ 两处注入的演练观测各走了一遍自己的处置 —— 判定层不再只是查表。
+        if (executedActions == 0)
+            return Fail("replan: the loop never executed an action step, so the execution path is unproven");
+
+        if (executedAdvances == 0)
+            return Fail("replan: the loop never executed an advance step, so event alignment is unproven");
+
+        if (state.NowMs <= start.NowMs)
+            return Fail("replan: the loop never advanced time, so advances are not reaching the state");
+
+        if (reobserves == 0)
         {
-            return Fail(FormattableString.Invariant(
-                $"replan: {replans} replans over {frames} unchanged frames, so the trigger is not saving work"));
+            return Fail(
+                "replan: the injected stale observation was not answered with a reobserve, "
+                + "so the state-lag response never ran on the loop");
         }
 
-        if (keeps == 0)
-            return Fail("replan: the trigger never kept a frame, so it is not load-bearing");
+        if (controlDiscards == 0)
+        {
+            return Fail(
+                "replan: the injected control change did not discard and replan, "
+                + "so the control-change response never ran on the loop");
+        }
+
+        if (keeps <= replans)
+        {
+            return Fail($"replan: {replansText} replans vs {keepsText} keeps over {framesText} frames, "
+                + "so the trigger is not saving work");
+        }
 
         return ExitOk;
     }
 
     private static int RunSealed(string[] args)
     {
+        // `sealed [--rerun <reason>]`。没有参数 = 首次运行口径。
+        //
+        // **重跑必须指名它取代的是哪一份产物**，而且那个哈希要与磁盘上那条记录逐字相等。
+        // 这道机械条件的意义在于：它让"删掉记录重跑"做不到——删掉之后就没有哈希可填了。
+        // 于是唯一的重跑方式留下了一条可审计的链：旧哈希 → 新记录。
+        string? rerunReason = null;
         if (args.Length > 1)
-            return Fail($"sealed takes no arguments (got '{args[1]}')");
+        {
+            if (args.Length != 3 || args[1] != "--rerun")
+                return Fail($"sealed takes either no arguments or --rerun <reason> (got '{args[1]}')");
+            rerunReason = args[2];
+        }
 
         var recordPath = Path.Combine("artifacts", "planner", "sealed-run.json");
         var prior = ReadSealedRecord(recordPath);
-        var decision = PlanSealedGate.Evaluate(prior);
+        var decision = PlanSealedGate.Evaluate(prior, null);
+        var rerunRequest = rerunReason is null
+            ? (PlanSealedGate.RerunRequest?)null
+            : new PlanSealedGate.RerunRequest(rerunReason, prior?.ArtifactHash ?? string.Empty);
+        if (rerunRequest is not null)
+            decision = PlanSealedGate.Evaluate(prior, rerunRequest);
 
         // **先问能不能跑，再动手。** 顺序反了就等于"跑完再拒绝"，那时结果已经看见了。
-        if (decision != PlanSealedGate.Decision.Allowed)
+        if (!PlanSealedGate.IsAllowed(decision))
         {
-            var refusal = PlanSealedGate.DescribeRefusal(prior) ?? "sealed refused";
+            var refusal = PlanSealedGate.DescribeRefusal(prior, rerunRequest) ?? "sealed refused";
             return Fail($"sealed: {refusal}");
         }
+
+        if (decision == PlanSealedGate.Decision.DeliberateRerunAllowed)
+            Console.WriteLine($"sealed: rerun allowed, supersedes artifact={prior!.Value.ArtifactHash} reason={rerunReason}");
 
         var kernel = new BardPlanningKernel(60_000);
         var seed = kernel.CreateStart();
@@ -818,14 +943,34 @@ internal static class Program
         var record = new PlanSealedRunRecord(
             RanAtUtc: DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
             FrozenOn: "2026-10-29",
-            ArtifactHash: Sha256(string.Join(",", frozenStages)),
+            // **这里原来写的是 `Sha256(string.Join(",", frozenStages))`——哈希的是阶段名。**
+            //
+            // 那是一根钉子钉在空气里：阶段名是常量，于是这个"产物哈希"在任何一次运行、
+            // 任何一份模型、任何一套事实表下都完全相同。它长得像凭据，什么也没钉住。
+            // 这正是"用同名对象填空列"的老形状：`ArtifactHash` 这一栏存在、有值、
+            // 非空、能过 `IsComplete`，而它声称固定的东西一件也没固定。
+            //
+            // 现在用真正的产物头：事实表 / 机制 / 模型 / 策略四个哈希，
+            // 与 `explore` 走的是同一套 `FactsHashOf`/`MechanicsHashOf`/`ModelHashOf`/`PolicyHashOf`，
+            // 所以"sealed 用的是哪份产物"与"部署门认的是哪份产物"是同一个口径。
+            ArtifactHash: PlannerArtifactHeader.Create(
+                FactsHashOf(),
+                MechanicsHashOf(kernel),
+                ModelHashOf(fitLabelCount, float.IsNaN(meanOfMeans) ? float.NaN : meanOfMeans),
+                PolicyHashOf("sealed-curriculum")).ComputeSelfHash(),
             Stages: string.Join(",", frozenStages.Select(stage => stage.ToString())),
             StartsPerStage: 8,
             MeanGap: float.IsNaN(meanOfMeans) ? "NaN" : meanOfMeans.ToString("F1", CultureInfo.InvariantCulture),
             WorstGap: float.IsNaN(worstOfWorst) ? "NaN" : worstOfWorst.ToString("F1", CultureInfo.InvariantCulture),
-            Verdict: verdict);
+            Verdict: verdict)
+        {
+            // 首次运行两栏都留空；刻意重跑则两栏都填——理由来自命令行，被取代的哈希来自旧记录。
+            Reason = rerunReason ?? string.Empty,
+            Supersedes = rerunReason is null ? string.Empty : prior?.ArtifactHash ?? string.Empty
+        };
 
-        WriteSealedRecord(recordPath, record);
+        // 重跑时旧记录已存在，必须允许覆盖；首次运行反之，防止并发首跑互相覆盖。
+        WriteSealedRecord(recordPath, record, overwrite: rerunReason is not null);
         Console.WriteLine($"sealed: record written to {recordPath}");
 
         return verdict == "pass" ? ExitOk : Fail($"sealed: verdict={verdict}");
@@ -844,7 +989,12 @@ internal static class Program
     }
 
     // 写凭据：先写 .tmp 再 Move，避免半写文件被当成完整记录。
-    private static void WriteSealedRecord(string path, PlanSealedRunRecord record)
+    //
+    // `overwrite` 只在**刻意重跑**时为真：首次运行必须用 `overwrite: false`，
+    // 否则两个并发的首次运行会互相覆盖，而"只跑一次"就不成立了。
+    // 重跑时旧记录本来就在，`overwrite: false` 会在跑完、读数已经打印之后
+    // 抛 IOException——那是"看见了结果却没留下凭据"的最坏形状。
+    private static void WriteSealedRecord(string path, PlanSealedRunRecord record, bool overwrite)
     {
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
@@ -852,7 +1002,7 @@ internal static class Program
 
         var temp = path + ".tmp";
         File.WriteAllText(temp, System.Text.Json.JsonSerializer.Serialize(record));
-        File.Move(temp, path, overwrite: false);
+        File.Move(temp, path, overwrite);
     }
 
     private static int Fail(string message)

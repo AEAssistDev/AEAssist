@@ -103,13 +103,21 @@ public readonly record struct PlanCacheEntry(
         if (Steps.Length == 0)
             return true;
 
-        // 游标之后没有剩余步 ⇒ 这条方案已经执行完了。
-        if (RemainingCount == 0)
+        // **必须先对齐游标，再看那一步。**
+        //
+        // 这是一处实测过的坑：游标可能停在几个已经落在过去的推进步上（时间被别的东西推进过，
+        // 而这条方案是在更早的锚点上建的）。对着**原始**游标判"下一步还能不能用"，
+        // 会拿到一个 `advance->过去` 的步、得出"方案不可用"，于是把一条本来还能执行的方案整个丢掉、
+        // 白重算一次搜索——读数上只表现为"缓存从不命中"。
+        //
+        // 顺带覆盖了"游标之后没有剩余步"：`AlignTo` 在那时返回 `null`。
+        var aligned = AlignTo(current.NowMs);
+        if (aligned is not { } entry)
             return false;
 
-        var pending = Steps[StepIndex];
+        var pending = entry.Steps[entry.StepIndex];
 
-        // **只检查游标处那一步**：它才是"马上要执行"的那一个。
+        // **只检查对齐后游标处那一步**：它才是"马上要执行"的那一个。
         // 之前的步已经执行过，再检查它们会得出与实际无关的结论（那正是没有游标时的错误）。
         if (pending.IsAdvance)
             return pending.AdvancedToMs > current.NowMs;

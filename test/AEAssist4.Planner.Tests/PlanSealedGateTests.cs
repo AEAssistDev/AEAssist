@@ -130,4 +130,136 @@ public sealed class PlanSealedGateTests
         Assert.True(failed.IsComplete);
         Assert.Equal(Decision.AlreadyRun, PlanSealedGate.Evaluate(failed));
     }
+
+    /// <summary>
+    /// **重跑通道必须存在，否则"拒绝"只剩删文件一条路。**
+    ///
+    /// <para>
+    /// 原来的拒绝话术写着"或记录一次刻意的新评估"，而代码里没有任何这样的机制——
+    /// 于是唯一出路是删掉凭据，而本类型的类注释刚刚说过那是伪造。
+    /// 话术承诺一个不存在的机制，与"用同名对象填空列"是同一个毛病：
+    /// 描述里有了，机器上查不到。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ADeliberateRerunNamingThePriorArtifactIsAllowed()
+    {
+        var prior = Complete();
+        var request = new PlanSealedGate.RerunRequest("facts table corrected in 6.x", prior.ArtifactHash);
+
+        Assert.Equal(Decision.DeliberateRerunAllowed, PlanSealedGate.Evaluate(prior, request));
+        Assert.True(PlanSealedGate.IsAllowed(Decision.DeliberateRerunAllowed));
+        Assert.Null(PlanSealedGate.DescribeRefusal(prior, request));
+    }
+
+    /// <summary>
+    /// **说不清理由的重跑就是重跑本身**，必须与"有理由的重跑"分开。
+    /// </summary>
+    [Fact]
+    public void ARerunWithoutAReasonIsRefused()
+    {
+        var prior = Complete();
+        var request = new PlanSealedGate.RerunRequest("   ", prior.ArtifactHash);
+
+        Assert.Equal(Decision.RerunReasonMissing, PlanSealedGate.Evaluate(prior, request));
+        Assert.False(PlanSealedGate.IsAllowed(Decision.RerunReasonMissing));
+        var reason = PlanSealedGate.DescribeRefusal(prior, request);
+        Assert.NotNull(reason);
+        Assert.Contains("without a reason", reason!, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// **指名取代谁不能靠猜。** 哈希对不上就拒绝。
+    ///
+    /// <para>
+    /// 这一条是重跑通道的机械条件：它让"删掉记录再重跑"做不到——
+    /// 记录删了就没有哈希可填，而这个字段是必填且要逐字相等的。
+    /// 于是重跑必然留下一条链（旧哈希 → 新记录），审计才追得下去。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ARerunNamingTheWrongArtifactIsRefused()
+    {
+        var prior = Complete();
+        var request = new PlanSealedGate.RerunRequest("made up", new string('b', 64));
+
+        Assert.Equal(Decision.RerunSupersedesMismatch, PlanSealedGate.Evaluate(prior, request));
+        var reason = PlanSealedGate.DescribeRefusal(prior, request);
+        Assert.NotNull(reason);
+        Assert.Contains(request.SupersedesArtifactHash, reason!, StringComparison.Ordinal);
+        Assert.Contains(prior.ArtifactHash, reason!, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// **申请重跑却不承认有前一次** = 调用方对状态的认知与事实不符，必须拒绝。
+    /// </summary>
+    [Fact]
+    public void ARerunRequestWithNoPriorRecordIsRefusedRatherThanTreatedAsFirstRun()
+    {
+        var request = new PlanSealedGate.RerunRequest("whatever", new string('a', 64));
+
+        Assert.Equal(Decision.RerunRequestWithoutPrior, PlanSealedGate.Evaluate(null, request));
+        // 同一个 null 在前一次运行的语义下是**允许**的——两档不能糊成一档。
+        Assert.Equal(Decision.Allowed, PlanSealedGate.Evaluate(null, null));
+    }
+
+    /// <summary>
+    /// **残缺记录不能被重跑请求绕过。**
+    ///
+    /// <para>
+    /// 这是判定顺序的钉子：残缺记录的整个问题是"没人知道那次跑的到底是什么"，
+    /// 所以任何放行都必须排在它之后。顺序一换，一条空记录 + 一个重跑请求
+    /// 就能洗掉一次真实的 sealed 运行。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnIncompleteRecordBeatsARerunRequest()
+    {
+        var partial = Complete() with { Verdict = string.Empty };
+        // 即便哈希与理由都对得上，也必须先被"残缺"挡下。
+        var request = new PlanSealedGate.RerunRequest("corrected facts", partial.ArtifactHash);
+
+        Assert.Equal(Decision.PriorRecordIncomplete, PlanSealedGate.Evaluate(partial, request));
+    }
+
+    /// <summary>
+    /// **记录自洽性**：自称有理由的重跑必须指得出被取代的那一条。
+    ///
+    /// <para>
+    /// `IsComplete` 只管字段非空，管不到"理由与取代对象是否配对"。
+    /// 一条 `Reason` 有值而 `Supersedes` 为空的记录，是最容易写出来的
+    /// "脱掉历史重跑"的形状，所以它必须能被单独识别出来。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ARecordClaimingARerunMustNameWhatItSupersedes()
+    {
+        var firstRun = Complete();
+        Assert.True(firstRun.IsSelfConsistent);
+        Assert.False(firstRun.IsDeliberateRerun);
+
+        var honest = Complete() with { Reason = "facts corrected", Supersedes = new string('b', 64) };
+        Assert.True(honest.IsSelfConsistent);
+        Assert.True(honest.IsDeliberateRerun);
+
+        var hollow = Complete() with { Reason = "facts corrected" };
+        Assert.True(hollow.IsComplete);
+        Assert.False(hollow.IsSelfConsistent);
+        Assert.True(hollow.IsDeliberateRerun);
+    }
+
+    /// <summary>
+    /// **重跑理由与取代对象必须出现在可读描述里**，否则审计只能看到最后一行的结论。
+    /// </summary>
+    [Fact]
+    public void DescribeCarriesTheRerunChainWhenThereIsOne()
+    {
+        var firstRun = Complete();
+        Assert.DoesNotContain("supersedes=", firstRun.Describe(), StringComparison.Ordinal);
+
+        var rerun = Complete() with { Reason = "facts corrected", Supersedes = new string('b', 64) };
+        var text = rerun.Describe();
+        Assert.Contains("supersedes=", text, StringComparison.Ordinal);
+        Assert.Contains(rerun.Reason, text, StringComparison.Ordinal);
+    }
 }

@@ -1,0 +1,400 @@
+using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using Xunit;
+
+namespace AEAssist4.Planner.Tests;
+
+/// <summary>
+/// **B4 执行回路**：方案按绝对时刻逐帧执行。
+///
+/// <para>
+/// 这一组测试要回答的是计划 P5 第 1 项 ⑤ 那个悬了很久的问题：
+/// "缓存方案以 `now=0` 为锚、重规划从第 0 步开始，两者在时间上不可组合"。
+/// 结论是**可组合**，但前提是执行方式对着**活状态**逐步问，而不是把整条方案重放。
+/// 所以每条测试都在制造"方案建好之后时间已经走过一段"的局面。
+/// </para>
+/// </summary>
+public sealed class PlanExecutionLoopTests
+{
+    private const long Horizon = 30_000;
+
+    private static BardPlanningKernel NewKernel() => new(Horizon);
+
+    private static PlannerState StartWithTarget()
+    {
+        var kernel = NewKernel();
+        var start = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(7UL, 1));
+        return start;
+    }
+
+    // 一条最小的、必定可用的方案：一个动作步。
+    private static PlanCacheEntry EntryWith(PlannerState anchor, params PlanStep[] steps) =>
+        new(anchor.Versions, steps, anchor.NowMs, Horizon, 0f);
+
+    /// <summary>
+    /// **时间已经走过一段之后，方案里剩下的动作步仍然能执行。**
+    ///
+    /// <para>
+    /// 这是"可组合"的最小证据。旧实现把方案当剧本从 `now=0` 重放，于是活状态的时间
+    /// 一旦超过方案起点就再也对不上；而回路只问"游标处那一步，此刻还能不能做"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnActionStepBuiltAtZeroStillExecutesAgainstALaterLiveState()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        // 找一条在起点合法、且在当前时刻仍然合法的真实动作。
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var count = kernel.CandidateActions(anchor, buffer, out _);
+        var action = default(PlanAction);
+        var found = false;
+        for (var index = 0; index < count && !found; index++)
+        {
+            if (buffer[index].IsWait)
+                continue;
+            if (kernel.IsLegal(anchor, buffer[index], out _))
+            {
+                action = buffer[index];
+                found = true;
+            }
+        }
+
+        Assert.True(found, "the bard candidate domain must contain at least one legal non-wait action at the start");
+
+        var steps = new[] { PlanStep.FromAction(action) };
+        var cache = new PlanReplanCache();
+        cache.Store(EntryWith(anchor, steps));
+
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs: 0);
+
+        // 活状态：时间推进了 900ms（不止一个动画锁），标量都没变，版本也不变。
+        var live = anchor;
+        live.AdvanceTo(900);
+
+        var report = loop.Step(live, anchor.Versions, out var next);
+
+        Assert.True(
+            report.Outcome == PlanLoopOutcome.ExecutedAction,
+            $"expected the pending action to execute against the live state, got {report.Outcome} "
+            + $"(drill={PlanDrill.Describe(report.Drill)}, reason={report.ReplanReason.Describe()})");
+        Assert.True(next.NowMs >= live.NowMs, "executing an action may never move time backwards");
+        Assert.True(loop.StepsExecuted == 1, "one step executed");
+    }
+
+    /// <summary>
+    /// **落在过去的推进步被跳过，而不是被执行。**
+    ///
+    /// <para>
+    /// 这是旧实现撞上的那个坑：`steps[1]` 是 `advance->600` 而此刻已经 1500，
+    /// 内核正确地拒绝"推进到过去"。跳过它**不是**假装执行过——它要结算的被动事件
+    /// 已经由现实结算了。跳过的数目必须如实记下，否则"时间锚旧了"这件事没有读数。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AdvancesThatHaveAlreadyPassedAreSkippedAndCounted()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        // 造一条 [advance(600), advance(1200)] 的尾部；两步都已经落在 1500 之前。
+        var steps = new[]
+        {
+            PlanStep.Advance(600),
+            PlanStep.Advance(1_200)
+        };
+
+        var cache = new PlanReplanCache();
+        cache.Store(EntryWith(anchor, steps));
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs: 0);
+
+        var live = anchor;
+        live.AdvanceTo(1_500);
+
+        var report = loop.Step(live, anchor.Versions, out _);
+
+        // 两步都落在过去 ⇒ 没有可执行的剩余步 ⇒ 要重新产出方案（正常到期，不是异常）。
+        Assert.True(
+            report.NeedsPlan,
+            $"a plan whose every remaining step is in the past must ask for a new plan, got {report.Outcome}");
+        Assert.True(
+            loop.SkippedAdvances == 2,
+            $"both passed advances must be counted as skipped, got {loop.SkippedAdvances}");
+        Assert.True(
+            report.Drill == PlanDrillKind.None,
+            $"skipping stale advances is not an exception, got drill={PlanDrill.Describe(report.Drill)}");
+    }
+
+    /// <summary>
+    /// **推进步的时刻挪了就必须重规划，而不是照着旧的推进。**
+    ///
+    /// <para>
+    /// 判据是 `!=`。只拒"更晚"会放过**唯一要紧的方向**——世界前进后重新导出的事件时刻会早于
+    /// 方案记的那个，而那时后续每一步都会在错误的时刻上被验证。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnAdvanceWhoseInstantMovedAsksForANewPlan()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        // 先问内核此刻真正的下一个事件在哪一刻，然后故意记成一个不同的值。
+        Assert.True(
+            kernel.AdvanceToNextEvent(anchor, Horizon, out var realNext, out var realDue),
+            "the bard kernel must expose at least one event within the horizon at the start state");
+        Assert.True(realNext.NowMs > anchor.NowMs, "an advance must move time forward");
+
+        var wrongAtMs = realDue.DueAtMs + 1;
+        var steps = new[] { PlanStep.Advance(wrongAtMs) };
+
+        var cache = new PlanReplanCache();
+        cache.Store(EntryWith(anchor, steps));
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs: 0);
+
+        var report = loop.Step(anchor, anchor.Versions, out var next);
+
+        Assert.True(report.NeedsPlan, $"a moved advance instant must force a replan, got {report.Outcome}");
+        Assert.True(
+            report.Drill == PlanDrillKind.LateArrival,
+            $"a moved advance is a late-arrival symptom, got {PlanDrill.Describe(report.Drill)}");
+        Assert.True(next.NowMs == anchor.NowMs, "a refused advance must not move the caller's state");
+        Assert.True(loop.StepsExecuted == 0, "nothing was executed");
+    }
+
+    /// <summary>
+    /// **在途的动作让这一帧空转，而不是触发重规划。**
+    ///
+    /// <para>
+    /// 这一条守的是一个具体的坏循环：在途时重规划会产出另一条同样以它开头的方案，
+    /// 再次撞上在途，每帧一次，直到它生效。读数上只表现为掉帧。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnInFlightActionMakesTheFrameWaitInsteadOfReplanning()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var count = kernel.CandidateActions(anchor, buffer, out _);
+        var action = default(PlanAction);
+        var found = false;
+        for (var index = 0; index < count && !found; index++)
+        {
+            if (!buffer[index].IsWait && kernel.IsLegal(anchor, buffer[index], out _))
+            {
+                action = buffer[index];
+                found = true;
+            }
+        }
+
+        Assert.True(found, "need a legal action to submit");
+
+        var ledger = new PlanExecutionLedger();
+        ledger.Record(PlanExecutionRecord.OnSubmitted(action, attemptId: 1, submittedAtMs: 0));
+
+        var cache = new PlanReplanCache();
+        cache.Store(EntryWith(anchor, PlanStep.FromAction(action)));
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs: 0, ledger);
+
+        var report = loop.Step(anchor, anchor.Versions, out var next);
+
+        Assert.True(
+            report.IsWaiting,
+            $"an in-flight action must make the loop wait, got {report.Outcome} "
+            + $"(reason={report.ReplanReason.Describe()})");
+        Assert.False(report.NeedsPlan, "waiting must never ask for a new plan");
+        Assert.True(loop.ReplanRequests == 0, "waiting must not count as a replan request");
+        Assert.True(loop.StepsExecuted == 0, "waiting executes nothing");
+        Assert.True(next.NowMs == anchor.NowMs, "waiting must not move the caller's state");
+    }
+
+    /// <summary>
+    /// **游标前的步不会被执行第二次。**
+    ///
+    /// <para>
+    /// 没有游标时，"首个动作是否合法"会被反复检查——而首步执行完之后它仍然留在数组里，
+    /// 于是下一帧会去执行一个已经放过的动作。这是缓存那一轮修过的同一个错，
+    /// 在执行回路上会以"同一个技能连放两发"的形式出现。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ExecutedStepsAreNotExecutedTwice()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var count = kernel.CandidateActions(anchor, buffer, out _);
+        var action = default(PlanAction);
+        var found = false;
+        for (var index = 0; index < count && !found; index++)
+        {
+            if (!buffer[index].IsWait && kernel.IsLegal(anchor, buffer[index], out _))
+            {
+                action = buffer[index];
+                found = true;
+            }
+        }
+
+        Assert.True(found, "need a legal action");
+
+        var cache = new PlanReplanCache();
+        cache.Store(EntryWith(anchor, PlanStep.FromAction(action)));
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs: 0);
+
+        var first = loop.Step(anchor, anchor.Versions, out var afterFirst);
+        Assert.True(first.Outcome == PlanLoopOutcome.ExecutedAction, $"first step must execute, got {first.Outcome}");
+
+        // 第二帧：游标已经越过唯一的一步，没有剩余步 ⇒ 要求新方案，而不是重放同一步。
+        var second = loop.Step(afterFirst, afterFirst.Versions, out _);
+        Assert.True(
+            second.NeedsPlan,
+            $"a consumed plan must ask for a new one rather than replaying it, got {second.Outcome}");
+        Assert.True(loop.StepsExecuted == 1, $"exactly one step must have been executed, got {loop.StepsExecuted}");
+    }
+
+    /// <summary>
+    /// **越过视界就不再执行。**
+    ///
+    /// <para>
+    /// 越过视界不是异常，是正常到期：方案的意图只覆盖到那个时刻，之后的事它没有说过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void APlanPastItsHorizonAsksForANewOneWithoutDrilling()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        var cache = new PlanReplanCache();
+        cache.Store(new PlanCacheEntry(
+            anchor.Versions, [PlanStep.Advance(600)], BuiltAtMs: 0, HorizonMs: 1_000, Score: 0f));
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs: 0);
+
+        var live = anchor;
+        live.AdvanceTo(1_000);
+
+        var report = loop.Step(live, anchor.Versions, out _);
+
+        Assert.True(report.NeedsPlan, $"a plan past its horizon must ask for a new one, got {report.Outcome}");
+        Assert.True(
+            report.Drill == PlanDrillKind.None,
+            $"horizon expiry is normal, not a drill, got {PlanDrill.Describe(report.Drill)}");
+        Assert.True(
+            report.ReplanReason is PlanReplanReason.StalePlan or PlanReplanReason.StateChanged,
+            $"the reason must be recorded, got {report.ReplanReason.Describe()}");
+    }
+
+    /// <summary>
+    /// **观测滞后时这一帧既不能执行也不能重算**：要求重读。
+    ///
+    /// <para>
+    /// 这是演练处置 `Reobserve` 的**生产落点**。在此之前 `PlanDrill.ResponseOf` 没有调用者，
+    /// 所以"五种演练各有处置"只是查表查对了。
+    /// </para>
+    /// <para>
+    /// 为什么不能折成 `NeedsPlan`：重算要付一次搜索的钱，而搜索拿到的还是同一份旧观测，
+    /// 于是下一帧仍然滞后、仍然重算——每一帧一次，直到观测追上。读数上只表现为帧率下降。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AStaleObservationRefusesToDecideRatherThanReplanning()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        var cache = new PlanReplanCache();
+        cache.Store(EntryWith(anchor, PlanStep.Advance(600)));
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs: 0);
+
+        // 观测比现在旧 5 秒，允许值 100ms ⇒ 判滞后。
+        var stale = new PlanDrillObservation(
+            ObservedAtMs: 0, NowMs: 5_000, AllowedLagMs: 100,
+            ActionArrivedLate: false, SubmissionRejected: false,
+            ControlChangedSincePlan: false, ModelLoadRefused: false);
+
+        var report = loop.Step(anchor, anchor.Versions, out _, in stale);
+
+        Assert.True(report.NeedsReobserve, $"a stale observation must ask for a reobserve, got {report.Outcome}");
+        Assert.True(
+            report.Drill == PlanDrillKind.StateLag,
+            $"the drill must be state-lag, got {PlanDrill.Describe(report.Drill)}");
+        Assert.True(loop.ReobserveRequests == 1, $"the reobserve must be counted, got {loop.ReobserveRequests}");
+        Assert.True(loop.ReplanRequests == 0, $"a reobserve must not be charged as a replan, got {loop.ReplanRequests}");
+        Assert.True(loop.StepsExecuted == 0, $"a stale observation must not execute anything, got {loop.StepsExecuted}");
+    }
+
+    /// <summary>
+    /// **控制面变了就作废整份方案，而不是只报"要重算"。**
+    ///
+    /// <para>
+    /// 差别是实打实的：只报 `NeedsPlan` 会把旧条目留在缓存里，而缓存键里的约束分量
+    /// 只要调用方漏传一次就会把它放回来——那时它会继续执行一个"已经不许打"的方案。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AControlChangeDiscardsTheCachedPlanInsteadOfKeepingIt()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        var cache = new PlanReplanCache();
+        cache.Store(EntryWith(anchor, PlanStep.Advance(600)));
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs: 0);
+
+        var control = new PlanDrillObservation(
+            ObservedAtMs: 0, NowMs: 0, AllowedLagMs: 0,
+            ActionArrivedLate: false, SubmissionRejected: false,
+            ControlChangedSincePlan: true, ModelLoadRefused: false);
+
+        var report = loop.Step(anchor, anchor.Versions, out _, in control);
+
+        Assert.True(report.NeedsPlan, $"a control change must ask for a new plan, got {report.Outcome}");
+        Assert.True(
+            report.Drill == PlanDrillKind.ControlChanged,
+            $"the drill must be control-changed, got {PlanDrill.Describe(report.Drill)}");
+        Assert.True(
+            report.ReplanReason == PlanReplanReason.ConstraintsChanged,
+            $"the reason must be constraint-driven, got {report.ReplanReason.Describe()}");
+        Assert.False(cache.HasEntry, "a control change must clear the cached plan, not just flag it");
+    }
+
+    /// <summary>
+    /// **不传观测时行为与从前逐位相同**：滞后检查默认关闭。
+    ///
+    /// <para>
+    /// 这条测试钉的是默认值语义：`PlanDrillObservation` 的默认值让 `AllowedLagMs = 0`
+    /// 命中 `IsLagging` 的第一道守卫，于是"不传"等于"不检查"，而不是"检查且判定已滞后"。
+    /// 后者会让所有既有调用点在升级后突然拒绝执行。
+    /// </para>
+    /// <para>
+    /// 断言只钉"没有被滞后挡住"而不钉"执行成功"：这条夹具里的推进步是手写的 600，
+    /// 而内核现在报的机制边界不是 600，所以它会正常地落到 `NeedsPlan`（`LateArrival`）。
+    /// 把 `Executed` 写进断言就变成了在测另一件事——那条路径由
+    /// <see cref="AdvancesThatHaveAlreadyPassedAreSkippedAndCounted"/> 与
+    /// <see cref="TheAdvanceInstantMovingInvalidatesThePlan"/> 分别覆盖。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheDefaultObservationDisablesTheLagCheckRatherThanFailingIt()
+    {
+        var kernel = NewKernel();
+        var anchor = StartWithTarget();
+
+        var cache = new PlanReplanCache();
+        cache.Store(EntryWith(anchor, PlanStep.Advance(600)));
+        var loop = new PlanExecutionLoop(kernel, cache, staleAfterMs: 0);
+
+        var report = loop.Step(anchor, anchor.Versions, out _);
+
+        Assert.False(report.NeedsReobserve, $"the default observation must not stall on lag, got {report.Outcome}");
+        Assert.True(loop.ReobserveRequests == 0, $"the default observation must not reobserve, got {loop.ReobserveRequests}");
+        Assert.True(
+            report.Drill != PlanDrillKind.StateLag,
+            $"the default observation must never be read as lag, got {PlanDrill.Describe(report.Drill)}");
+    }
+}

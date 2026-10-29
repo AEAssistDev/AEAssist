@@ -199,7 +199,7 @@ public sealed class PlanReplanTriggerTests
     /// <para>
     /// 与 <see cref="AnUnusablePlanIsReplannedEvenWhenVersionsMatch"/> 的区别：
     /// 这条用**正在变化的版本**加不可用方案，断言理由是 `StalePlan` 而不是某个版本理由——
-    /// 判定顺序被钉住，否则"哪一档优先"会随实现改动漂移。
+    /// 判定顺序被钉住，否则"哪一档优先"会随实现改动而变。
     /// </para>
     /// </summary>
     [Fact]
