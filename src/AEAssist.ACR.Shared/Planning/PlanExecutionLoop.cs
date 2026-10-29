@@ -347,7 +347,7 @@ public sealed class PlanExecutionLoop
 
         if (!_kernel.AdvanceToNextEvent(live, entry.HorizonMs, out var advanced, out var atMs))
         {
-            // 方案说这里有个机制边界，而内核现在看不到它了。世界变了。
+            // 防御性分支：**当前的三个内核在回路里都到不了这里**。事件表无条件报出视界（`BardEventSchedule.Walk` 的 `WaitBoundary`），而 `Step` 的 ③ 保证进入本函数时 `NowMs < HorizonMs`，所以总有一个严格未来的事件；`BardPlanningKernel` 在 `TryResolve` 之后还有两道守卫，同样不触发。留着是因为"内核现在看不到那个边界"确实是一类真实失败，只是今天没有内核能产出它——**不要**把这条路径算成已验证。
             return Needs(PlanDrillKind.LateArrival, PlanReplanReason.StalePlan, entry.StepIndex, skipped);
         }
 

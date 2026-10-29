@@ -910,15 +910,34 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
       回路如实报 `NeedsPlan` + `StalePlan` + `LateArrival`。测试
       `ARealPlanWhoseTimelineMovedIsReportedAsALateArrival`（`PlanExecutionLoopTests.cs`）三组判据：
       时间轴不动 ⇒ `ExecutedAdvance`（反向守护，否则"改了才报"可能只是"任何推进都报"）、
-      挪到 700 ⇒ 晚到、**挪到 500 ⇒ 也是晚到**。最后一组守的是 `!=` 与 `>` 的区别——
-      只测 600→700 时两者行为相同，把 `!=` 改成 `>` 测不出来；补上 500 之后该变异
-      ⇒ 1 条红（报文 `an earlier station is also a late arrival, got none`）。
+      挪到 700 ⇒ 晚到、**挪到 500 ⇒ 也是晚到**。第二组（600→700）单独看**分不出** `!=` 与 `>`：
+      "更晚"两种写法都报晚到。实测把 `!=` 改成 `>` ⇒ **2 条红**，而不是 1 条——
+      一个是本测试的 500 那组（报文 `an earlier station is also a late arrival, got none`），
+      另一个是**早先就存在的** `AnAdvanceWhoseInstantMovedAsksForANewPlan`
+      （`test/AEAssist4.Planner.Tests/PlanExecutionLoopTests.cs:159`，它故意记一个更晚的时刻
+      `var wrongAtMs = realDue.DueAtMs + 1;`）——`>` 认为"更晚"不算挪动，于是它也红。
+      所以"500 那组是钉住 `!=` 的唯一原因"这句话是错的，我先前在提交信息里也这么写了；
+      **独立评审（4/6）指出后已改**。500 那组仍然值得留：它是**本测试内部**的对照，
+      "更晚算挪动、更早也算"这两侧都在同一个用例里。
       **一个必须先说的边界**：`StepAdvance` 的**第一个**出口（`AdvanceToNextEvent` 返回 false）
-      在回路里**到不了**。`BardEventSchedule.Walk` 无条件 `Offer(horizonMs, WaitBoundary)`，
-      而 `Step` 的 ③ 保证进入 `StepAdvance` 时 `NowMs < entry.HorizonMs` ⇒ 事件表至少有一个
-      ⇒ `TryResolve` 恒真（探针实测：`horizon=12000/0/-1000` 三种都 `ok=True`，
-      只有 `now=12000` 才 `ok=False`，而那帧在 ③ 就返回了）。所以上面三组判据走的**都是第二个出口**。
-      第一个出口要么删掉、要么在文档里标明是防御性的；今天它没有被任何判据覆盖，
+      **在回路里到不了**，理由是三段的：`BardEventSchedule.Walk` 无条件
+      `Offer(horizonMs, WaitBoundary)`（`BardEventSchedule.cs:237-238`），`Offer` 只拒
+      `dueAtMs <= NowMs`（`:257-261`），而 `Step` 的 ③（`PlanExecutionLoop.cs:322`）保证进入
+      `StepAdvance` 时 `NowMs < entry.HorizonMs` ⇒ 至少有一个严格未来的事件 ⇒ `TryResolve` 恒真。
+      另外 `BardPlanningKernel.AdvanceToNextEvent` 在 `TryResolve` 之后还有两道守卫
+      （`BardPlanningKernel.cs:804` 的 `if (atMs.DueAtMs <= state.NowMs)` 与
+      `return nextState.NowMs > state.NowMs;`），它们在 `NowMs < HorizonMs` 下也不触发——
+      **所以"三个理由都对"才成立，只讲 `TryResolve` 是不完整的**（这条由独立评审补正）。
+      `ToyKernel`（`test/AEAssist4.Planner.Tests/Oracle/ToyKernel.cs:29`）与 CLI 自检内核
+      （`tools/AEAssist4.Planner.Cli/Program.cs:1451-1458`）同样无条件返回 true——前者把 `nextMs`
+      夹到 `horizon` 之后直接 `return true;`（同文件 `:483-492`），后者整段没有失败分支；
+      会返回 false 的两个内核只被 `PlanOracle` 用，从不经过执行回路。
+      **探针证据的更正**：先前记的 `horizon=12000/0/-1000` 三行里，`0` 与 `-1000` 两行
+      是**到不了的状态**（③ 已经把它们挡在 `StepAdvance` 之外），把它们当成"第一个出口的证据"
+      正是这次提交要消灭的那类错误（读数声称了运行没做的事），已从证据里去掉；
+      `horizon=12000` 那一行是可达配置，保留。
+      所以上面三组判据走的**都是第二个出口**。
+      第一个出口要么删掉、要么在代码里标明是防御性的；今天它没有被任何判据覆盖，
       我**不**把它算成已验证。
       本条仍维持 `[~]`：上面证明的是"演练能在真实方案上被判出来"，
       而本项要的是**实机**（`OnlinePlanner`/`ExecutionBridge` 尚不存在，见下面那段）。
