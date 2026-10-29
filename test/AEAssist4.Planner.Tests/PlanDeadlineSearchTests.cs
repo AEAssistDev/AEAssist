@@ -343,6 +343,48 @@ public sealed class PlanDeadlineSearchTests
         Assert.True(replay.StepCount > 0);
     }
 
+    /// <summary>
+    /// **种子是唯一能产出方案的路径时，删掉它必须被测出来。**
+    ///
+    /// <para>
+    /// 这条补一个评审实测出的变异盲区：**把 `GreedyDiveForSeed` 整个删掉，
+    /// 原有 9 条 deadline 测试全部存活**——因为搜索循环在 h=1800 上自己也能找到方案。
+    /// 于是"先拿到 incumbent"这个被文档当作卖点的行为，没有任何测试能证明它存在。
+    /// </para>
+    /// <para>
+    /// 判据用**步数与展开数的关系**：实测 h=12000、预算 20µs 时
+    /// `steps=22` 而只 `expanded=5`。5 个节点不可能拼出 22 步——
+    /// 那 22 步只能来自种子。删掉种子后这条会变成 `steps=0`，测试即红。
+    /// </para>
+    /// <para>
+    /// 同时断言分数显著高于"什么都不做"，避免一个恰好长但无价值的方案也通过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheSeedIsWhatProducesAPlanWhenTheLoopCannotReachTheHorizon()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // h=12000 + 极小预算：循环来不及走到视界，只有种子能交出方案。
+        var result = PlanDeadlineSearch.Run(
+            kernel, start, start.NowMs + 12_000,
+            PlanDeadline.After(new FakeClock { MicrosecondsPerRead = 1 }, 20),
+            maxDepth: 40, ZeroValue, buffer);
+
+        Assert.True(result.HasPlan, "with a tiny budget the seed is the only source of a plan");
+
+        // 步数远多于展开节点数 ⇒ 只能来自种子，而不是循环一步一节点爬出来的。
+        Assert.True(
+            result.StepCount > result.ExpandedNodes,
+            $"a {result.StepCount}-step plan from {result.ExpandedNodes} expanded nodes can only come from the seed");
+
+        // 而且它必须是有价值的方案，不是一个长而空的占位。
+        Assert.True(
+            result.Score > 100f,
+            $"the seeded plan must be worth something; got {result.Score}");
+    }
+
     /// <summary>**退化输入返回空结果**，而不是崩。</summary>
     [Fact]
     public void DegenerateInputsReturnNoResult()
