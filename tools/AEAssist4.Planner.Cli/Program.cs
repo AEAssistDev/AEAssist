@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using AEAssist.ACR.Shared.Planning;
 using AEAssist.ACR.Shared.Planning.Jobs.Bard;
@@ -39,6 +40,7 @@ internal static class Program
             "explore" => RunExplore(args),
             "sealed" => RunSealed(args),
             "replan" => RunReplan(args),
+            "bench" => RunBench(args),
             _ => Fail($"unknown command: {args[0]}")
         };
     }
@@ -56,6 +58,7 @@ internal static class Program
         Console.WriteLine("  teacher-labels [--budget N] [--require-target]  label sampled states with the teacher pipeline");
         Console.WriteLine("  sealed                    one-shot frozen evaluation; refuses a second run");
         Console.WriteLine("  replan [--frames N]        replan trigger and cache readout (section 9.1)");
+        Console.WriteLine("  bench [--rounds N]        per-frame latency and allocation percentiles");
         Console.WriteLine("  explore [--budget N]             state exploration, trajectory improvement, budget sweep, rolling labels");
         Console.WriteLine();
         Console.WriteLine("exit codes: 0 pass, 1 gate failed, 2 usage error");
@@ -459,6 +462,94 @@ internal static class Program
     /// 执行回路与"缓存交出的方案能否被执行"仍未验证，属 P5 第 1 项未完成的部分。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// **真实单帧性能基准**（P5 第 3 项）：p50/p95/p99/最大值 + 每决策分配。
+    ///
+    /// <para>
+    /// 报**分位数而不是平均**：实时性的问题是尾部。一次决策平均 3ms、
+    /// 但每 100 帧有一次 30ms，那一帧就会漏窗口，而平均值完全看不出来。
+    /// </para>
+    /// <para>
+    /// **场景**按该项要求覆盖"多目标"与"机制密集"：单目标基线、双目标、
+    /// 以及带时间轴事件的机制密集起点。每个场景各跑固定轮数并给分布。
+    /// 起点来自 `PlanEnvironmentStarts`，与课程评测共用同一批环境定义，
+    /// 避免"基准测的环境与实际规划的环境不是一回事"。
+    /// </para>
+    /// <para>
+    /// **它不声称达标**：计划 §12.3 说在线预算与超预算容忍率要**在发布验收前冻结**，
+    /// 而那些值至今未冻结。所以本命令只报读数，不判 pass/fail——
+    /// 用一个还没冻结的门槛去判"通过"，正是本仓反复禁止的形状。
+    /// </para>
+    /// </summary>
+    private static int RunBench(string[] args)
+    {
+        var rounds = 100;
+        if (args.Length == 3 && args[1] == "--rounds"
+            && !int.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out rounds))
+        {
+            return Fail($"bench: --rounds needs an integer (got '{args[2]}')");
+        }
+
+        if (rounds < 20 || rounds > 2000)
+            return Fail("bench: --rounds must be between 20 and 2000");
+
+        var kernel = new BardPlanningKernel(60_000);
+        var baseline = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref baseline, PlanTargetId.For(7UL, 1));
+        var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        // 三个场景：单目标 / 双目标 / 机制密集（非零阶段 + 早战斗终点）。
+        PlanEnvironmentFamily[] scenarios =
+        [
+            PlanEnvironmentFamily.SingleTargetBaseline,
+            PlanEnvironmentFamily.TwoEnemies,
+            PlanEnvironmentFamily.LatePhase
+        ];
+
+        foreach (var family in scenarios)
+        {
+            var state = PlanEnvironmentStarts.Make(
+                family, baseline, PlanTargetId.For(8UL, 1), baseline.NowMs + 1_000);
+            var horizon = state.NowMs + 1_800;
+
+            var samples = new double[rounds];
+            var allocatedTotal = 0L;
+
+            // 预热：第一轮包含 JIT 与静态初始化，计进去会把 p99 抬高一个数量级，
+            // 而那与"稳态每帧多慢"无关。
+            _ = PlanValueInducedSearch.Run(
+                kernel, state, horizon, nodeBudget: 60, maxDepth: 12,
+                static (_, _) => 0f, candidateBuffer);
+
+            for (var round = 0; round < rounds; round++)
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var watch = Stopwatch.StartNew();
+                var result = PlanValueInducedSearch.Run(
+                    kernel, state, horizon, nodeBudget: 60, maxDepth: 12,
+                    static (_, _) => 0f, candidateBuffer);
+                watch.Stop();
+                allocatedTotal += GC.GetAllocatedBytesForCurrentThread() - before;
+
+                if (result.StepCount <= 0)
+                    return Fail($"bench: {family} produced no plan at node budget 60");
+
+                samples[round] = watch.Elapsed.TotalMicroseconds;
+            }
+
+            var distribution = PlanLatencySampler.Summarize(
+                samples, (double)allocatedTotal / rounds);
+            Console.WriteLine($"bench: scenario={family} {distribution.Describe()}");
+        }
+
+        // **如实标注未判定的部分**：门槛未冻结，所以这里没有 pass/fail。
+        Console.WriteLine(
+            "bench: verdict=reported-only budgetNotFrozen=true "
+            + "reason=plan-12.3-requires-freezing-online-budget-before-acceptance");
+
+        return ExitOk;
+    }
+
     private static int RunReplan(string[] args)
     {
         var frames = 200;
