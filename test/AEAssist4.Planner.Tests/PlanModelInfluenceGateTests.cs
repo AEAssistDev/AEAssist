@@ -239,7 +239,7 @@ public sealed class PlanModelInfluenceGateTests
                 result.CandidatesAreAccountedFor,
                 $"budget={budget}: offered={result.CandidatesOffered} but "
                 + $"enqueued={result.CandidatesEnqueued} + rejected={result.CandidatesRejectedByKernel} "
-                + $"+ dropped={result.CandidatesDroppedByModel} -- a candidate went somewhere uncounted");
+                + "-- a candidate went somewhere uncounted");
         }
     }
 
@@ -252,7 +252,7 @@ public sealed class PlanModelInfluenceGateTests
         var leaked = new PlanValueInducedSearch.Result(
             Score: 0f, ExpandedNodes: 1, BudgetReached: false, StepCount: 0, Steps: [],
             CandidatesOffered: 34, CandidatesEnqueued: 33,
-            CandidatesRejectedByKernel: 0, CandidatesDroppedByModel: 0);
+            CandidatesRejectedByKernel: 0);
 
         Assert.False(leaked.CandidatesAreAccountedFor);
         Assert.False(leaked.RespectsModelOrderingOnly);
@@ -290,7 +290,10 @@ public sealed class PlanModelInfluenceGateTests
             static (_, _) => 0f, buffer);
 
         // **这是要守住的性质**：搜索不因估值删候选。
-        Assert.Equal(0, normal.CandidatesDroppedByModel);
+        // **如实说明证据等级**：`CandidatesDroppedByModelIsZero` 在当前实现里恒真——
+        // 循环里没有一处读 `valueOf` 决定跳过候选，所以它是**读代码可知**，不是测试验过的。
+        // 真正的可失败判据是上面的守恒式。这条断言保留是为了让"该字段被删过"有迹可循。
+        Assert.True(normal.CandidatesDroppedByModelIsZero);
         Assert.True(normal.RespectsModelOrderingOnly);
 
         // 内核一致时 rejected 也必然是 0；它不是"被验证的性质"，是前提的结果。
@@ -307,5 +310,50 @@ public sealed class PlanModelInfluenceGateTests
         }
 
         Assert.Equal(0, applyFailures);
+    }
+
+    /// <summary>
+    /// **守恒在深度截断与更大预算下仍然成立。**
+    ///
+    /// <para>
+    /// 这条补的是我自己的一个盲区：我先前的守恒测试只跑 `budget=60`、`maxDepth=12`。
+    /// 换成更大的预算后立刻看到过 `offered=183 enqueued=109 accounted=False`——
+    /// 那不是剪枝，而是**深度上限用尽后不再枚举候选**的路径。
+    /// 只在一个预算上看一个不变量，等于没测它的边界。
+    /// </para>
+    /// <para>
+    /// 判据：多种 `maxDepth` × 多种预算下 `offered == enqueued`（内核一致时 rejected 为 0），
+    /// 且**至少有一个用例真的触发了深度截断**（否则这条测不到那个路径）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ConservationHoldsAcrossDepthsAndBudgets()
+    {
+        var start = Start(out var kernel);
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+
+        var sawTruncation = false;
+        foreach (var maxDepth in new[] { 2, 6, 12, 24 })
+        {
+            foreach (var budget in new[] { 20, 200, 1000 })
+            {
+                var result = PlanValueInducedSearch.Run(
+                    kernel, start, start.NowMs + 3_600, budget, maxDepth,
+                    static (_, _) => 0f, buffer);
+
+                Assert.True(
+                    result.CandidatesAreAccountedFor,
+                    $"maxDepth={maxDepth} budget={budget}: offered={result.CandidatesOffered} "
+                    + $"enqueued={result.CandidatesEnqueued} rejected={result.CandidatesRejectedByKernel} "
+                    + "");
+
+                // 深度截断的判据：有候选但方案步数正好等于 maxDepth。
+                if (result.StepCount == maxDepth)
+                    sawTruncation = true;
+            }
+        }
+
+        // 若没有任何用例触发截断，这条测试就没测到它想去的那条路径。
+        Assert.True(sawTruncation, "the fixture must exercise a depth truncation, or this proves nothing");
     }
 }

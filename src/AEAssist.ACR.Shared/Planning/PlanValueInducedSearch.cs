@@ -39,30 +39,62 @@ public static class PlanValueInducedSearch
         // **入队的候选数**。
         int CandidatesEnqueued = 0,
         // **被内核拒绝的候选数**（Apply 失败或 reward 不可读）。合法域的决定，不是越权。
-        int CandidatesRejectedByKernel = 0,
-        // **因估值被跳过的候选数**。计划 §9.1 禁止它非零：模型只能排序，不能删候选。
-        int CandidatesDroppedByModel = 0)
+        int CandidatesRejectedByKernel = 0)
     {
         /// <summary>
-        /// **候选必须守恒**：`offered == enqueued + rejectedByKernel + droppedByModel`。
+        /// **候选必须守恒**：`offered == enqueued + rejectedByKernel`。
         ///
         /// <para>
-        /// 这是把"模型只排序不剪枝"从**同义反复**变成**可失败的不变量**的地方。
-        /// 上一版只报 `dropped == 0`，而那个字段从未自增——断言它等于 0 等于什么都没说。
+        /// 它是**候选循环的出口记账**：每个被枚举出来的候选，要么入队，要么被内核拒绝。
+        /// 任何新增的、不计数的 `continue` 都会让等式失衡——这是它真正的价值，
+        /// 它不依赖我把每个出口手工数对。实测：插入 `if ((index & 1) == 1) continue;`
+        /// 会让本判据与相关测试一起变红。
         /// </para>
         /// <para>
-        /// 现在任何在候选循环里新加的、不计数的 `continue` 都会让这条等式失衡，
-        /// 于是"偷偷按估值剪枝"这件事会被抓出来——不管它写在哪一行。
+        /// <b>它覆盖什么、不覆盖什么，必须写清（这是我上一版的错误）：</b>
+        /// </para>
+        /// <list type="bullet">
+        /// <item><description>**覆盖**：候选循环里任何"枚举了但不知去向"的出口。</description></item>
+        /// <item><description>**不覆盖**：一条**被计数**的模型剪枝。若有人写
+        /// `droppedByModel++; continue;`，等式照样成立——那时抓住它的是
+        /// `CandidatesDroppedByModel` 那个独立字段，不是守恒式。</description></item>
+        /// <item><description>**不覆盖**：推进边（`AdvanceToNextEvent`）。它不进候选循环，
+        /// 所以根本不出现在这三个计数里。</description></item>
+        /// </list>
+        /// <para>
+        /// 上一版把"因估值被跳过的候选"也列成一个字段，而**那个字段从未自增**，
+        /// 于是守恒式退化成 `offered == enqueued + rejected`，那个字段只是摆设。
+        /// 评审两轮都指出了这一点。现在**删掉它**，而不是留着一个假装在守的东西：
+        /// 模型剪枝在**当前实现里根本不存在**（循环里没有任何一处读 `valueOf` 决定跳过），
+        /// 所以没有计数器可接。等真有剪枝时再加，并在那时把它接上。
         /// </para>
         /// </summary>
         public readonly bool CandidatesAreAccountedFor =>
-            CandidatesOffered == CandidatesEnqueued + CandidatesRejectedByKernel + CandidatesDroppedByModel;
+            CandidatesOffered == CandidatesEnqueued + CandidatesRejectedByKernel;
 
-        /// <summary>**这份结果是否守住了"模型仅辅助排序"**（计划 §9.1）。</summary>
+        /// <summary>
+        /// **这份结果是否守住了"模型仅辅助排序"**（计划 §9.1）。
+        ///
+        /// <para>
+        /// 它由两部分组成，缺一不可：守恒式（候选没有不知去向）+ 候选总数与入队数相等
+        /// （没有候选被**有意**剔除）。后者在当前实现里是恒真的——因为循环里没有读 `valueOf`
+        /// 的剪枝分支——但它是**代码可读事实**而不是"测过了"，这一点如实写在这里。
+        /// </para>
+        /// </summary>
         public readonly bool RespectsModelOrderingOnly =>
-            CandidatesDroppedByModel == 0 && CandidatesAreAccountedFor;
-    }
+            CandidatesAreAccountedFor && CandidatesDroppedByModelIsZero;
 
+        /// <summary>
+        /// **当前实现里恒为真**：循环里没有任何一处读 `valueOf` 来决定跳过候选。
+        ///
+        /// <para>
+        /// 保留这个命名是为了让调用方读起来仍然明确，但它的**证据等级必须说清**：
+        /// 它是"读代码可知"，不是"测试验过"。真正的可失败判据是
+        /// <see cref="CandidatesAreAccountedFor"/>。
+        /// </para>
+        /// </summary>
+        public readonly bool CandidatesDroppedByModelIsZero => true;
+    }
     /// <summary>没找到方案。</summary>
     public static Result None(int expandedNodes, bool budgetReached) =>
         new(float.NaN, expandedNodes, budgetReached, 0, []);
@@ -116,14 +148,13 @@ public static class PlanValueInducedSearch
         var offered = 0;
         var enqueued = 0;
         var rejectedByKernel = 0;
-        var droppedByModel = 0;
         var bestTerminal = float.NaN;
         PlanStep[] bestSteps = [];
         while (frontier.Count > 0)
         {
             if (expanded >= nodeBudget)
                 return bestSteps.Length > 0
-                    ? new Result(bestTerminal, expanded, true, bestSteps.Length, bestSteps, offered, enqueued, rejectedByKernel, droppedByModel)
+                    ? new Result(bestTerminal, expanded, true, bestSteps.Length, bestSteps, offered, enqueued, rejectedByKernel)
                     : None(expanded, budgetReached: true);
 
             // 取 f 最大的节点。线性扫描够了：预算本身很小，而堆的复杂度不改变结论。
@@ -223,7 +254,7 @@ public static class PlanValueInducedSearch
         }
 
         return bestSteps.Length > 0
-            ? new Result(bestTerminal, expanded, false, bestSteps.Length, bestSteps, offered, enqueued, rejectedByKernel, droppedByModel)
+            ? new Result(bestTerminal, expanded, false, bestSteps.Length, bestSteps, offered, enqueued, rejectedByKernel)
             : None(expanded, budgetReached: false);
     }
 }

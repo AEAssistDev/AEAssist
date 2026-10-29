@@ -1477,23 +1477,19 @@ internal static class Program
         var offeredText = induced.CandidatesOffered.ToString(CultureInfo.InvariantCulture);
         var enqueuedText = induced.CandidatesEnqueued.ToString(CultureInfo.InvariantCulture);
         var kernelRejectedText = induced.CandidatesRejectedByKernel.ToString(CultureInfo.InvariantCulture);
-        var modelDroppedText = induced.CandidatesDroppedByModel.ToString(CultureInfo.InvariantCulture);
         var accountedText = induced.CandidatesAreAccountedFor ? "True" : "False";
         var orderingOnlyText = induced.RespectsModelOrderingOnly ? "True" : "False";
         Console.WriteLine(
             $"modelInfluence: offered={offeredText} enqueued={enqueuedText} "
-            + $"kernelRejected={kernelRejectedText} modelDropped={modelDroppedText} "
+            + $"kernelRejected={kernelRejectedText} "
             + $"accounted={accountedText} orderingOnly={orderingOnlyText}");
 
         if (!induced.CandidatesAreAccountedFor)
             return Fail(
                 $"explore: candidates are not conserved (offered={offeredText} vs "
-                + $"enqueued={enqueuedText}+rejected={kernelRejectedText}+dropped={modelDroppedText}), "
+                + $"enqueued={enqueuedText}+rejected={kernelRejectedText}), "
                 + "so some candidate left the loop without being counted");
 
-        if (induced.CandidatesDroppedByModel != 0)
-            return Fail(
-                $"explore: the model dropped {modelDroppedText} candidates, but plan 9.1 allows ordering only");
         if (!(inducedGap <= 200f))
             return Fail(
                 FormattableString.Invariant($"explore: the induced search gap {inducedGap:F1} exceeds the frozen teacher-gap bound 200"));
