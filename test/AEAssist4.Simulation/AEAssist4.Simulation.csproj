@@ -37,4 +37,13 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
+
+  <!-- 让 Planner.Tests 能直接对拍两个采样器：世界的 `SimulatedProcSampler` 与共享的
+       `PlanRandomSampler` 必须对**每一个键**给出同一个结果。两份实现是刻意的（链接同一批源码
+       会在引用世界的工程里撞出 CS0436），所以"它们一致"必须是一条自动化断言，而不是一句注释。 -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>AEAssist4.Planner.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
 </Project>

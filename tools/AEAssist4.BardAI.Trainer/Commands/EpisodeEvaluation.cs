@@ -46,7 +46,7 @@ internal static class EpisodeEvaluation
     /// <summary>
     /// 一组**互相独立**的场景并行跑。每场一份新 `BardPolicy`：策略跨场没有需要保留的状态（同一份权重、
     /// 同一份观测口径），2026-10-26 已按「每场新 policy」与「整族共用一个 policy」逐场对数，读数逐位相同
-    /// （selection 5 场全部相同，aggregate 29 058.59）。
+    /// （selection 5 场全部相同，当时 aggregate 29 058.59；R1.2 换了世界采样后是 29 092.31，这条结论不变）。
     /// **候选并行区之外**才用它：`train` 的每代选优 / 末代报告（那些调用在 `Parallel.For` 之后或之前），
     /// 以及 `eval --suite`。候选并行区**内部**不要用——再嵌一层只会把线程池撑爆。
     /// </summary>

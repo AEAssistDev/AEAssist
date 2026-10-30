@@ -66,25 +66,6 @@ public readonly record struct EpisodeOptions(
     int OgcdPerSlot = BardSequenceSearch.OgcdPerSlot,
     int GcdBranches = BardSequenceSearch.GcdBranches)
 {
-    /// <summary>
-    /// D3 的影子价格（`--prices=<path>`，opt-in，默认 null）。null = 策略的叶子不加价格项，
-    /// 评估路径与没有这个字段时**逐位相同**；非 null 时经 `EpisodePolicyOptions` 落到
-    /// `BardPolicyOptions.Prices`。
-    /// </summary>
-    internal BardPrices? Prices { get; init; }
-
-    /// <summary>
-    /// D3 的**配对扰动/观测**接缝（`eval prices` 用）。null（默认）= 不加 `WorldFramePump` 的
-    /// after-advance 钩子，世界推进与没有这个字段时逐位相同。
-    /// </summary>
-    internal PriceEpisodePlan? PricePlan { get; init; }
-
-    /// <summary>
-    /// D4 的续期价值（`--utility=<path>`，opt-in，默认 null）。null = 策略叶子不加价值项，
-    /// 评估路径与没有这个字段时**逐位相同**；非 null 时经 `EpisodePolicyOptions` 落到
-    /// `BardPolicyOptions.Utility`。与 <see cref="Prices"/> 互斥（CLI 拒绝同给）。
-    /// </summary>
-    internal BardUtility? Utility { get; init; }
 }
 
 /// <summary>
@@ -140,10 +121,6 @@ public sealed class BardEpisodeRunner
 
     // A2 的 DoT 快照追踪（采样器自己逐帧判施加/刷新帧；策略那份只在其 lane 刷新时才更新）。
     private readonly BardKpiDotSnapshotTracker _kpiDotSnapshots = new();
-
-    // D3 的配对扰动/观测接缝（`eval prices` 用）。null = 不给 `WorldFramePump` 装 after-advance 钩子，
-    // 世界推进与没有这一层时逐位相同。
-    private PriceEpisodePlan? _pricePlan;
 
     private readonly List<EpisodeTrace> _trace = new(256);
     private readonly List<long> _gcdTimes = new(128);
@@ -346,14 +323,11 @@ public sealed class BardEpisodeRunner
         // E1：观察窗在开跑前落地（起点 ≤ 0 的窗从"开打前"起算，第一帧的提交属于它）。
         StartWatchWindows(options.WatchWindows);
 
-        // D3：配对扰动/观测接缝。null 时不传钩子（`Run` 的 afterAdvance 参数缺省），推演逐位不变。
-        _pricePlan = options.PricePlan;
         _pump.Run(
             durationMs,
             options.StepMs,
             options.EvaluationsPerStep,
-            _callback,
-            afterAdvance: _pricePlan is null ? null : AfterWorldAdvance);
+            _callback);
 
         return BuildResult(durationMs);
     }
@@ -383,9 +357,6 @@ public sealed class BardEpisodeRunner
             blacklist[index] = schedule.Timeline.DotBlacklist[index].DataId;
         return new BardTimeline(windows, fightEnd, schedule.Timeline.Targets, blacklist);
     }
-
-    // D3：世界推进之后、帧发布之前的一次性钩子（配对扰动 + 状态快照）。`_pricePlan` 非 null 才注册。
-    private void AfterWorldAdvance(long atMs) => _pricePlan!.AfterAdvance(atMs, _world);
 
     private static BardTimelineFlags ToFlags(FightWindow window)
     {

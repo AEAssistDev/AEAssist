@@ -30,17 +30,38 @@ public struct PlannerState
     /// <summary>实际 GCD 剩余毫秒。</summary>
     public long GcdRemainingMs;
 
+    /// <summary>
+    /// GCD 剩余是不是一个**真实读数**（false = 已知，true = 读不到）。
+    ///
+    /// <para>
+    /// **极性是反的（`Unknown` 而不是 `Known`），而且这是刻意的**：这个字段的默认值 `false`
+    /// 必须等于"已知"，否则每一个今天直接写 <c>GcdRemainingMs</c> 的调用点（训练夹具、教师、
+    /// 全部内核测试）都会在一夜之间变成"GCD 读数未知"，而症状是那些路径上的 GCD 动作全部不合法。
+    /// </para>
+    /// <para>
+    /// **为什么不能只用哨兵值**：`IsGcdReady` 是 `GcdRemainingMs &lt;= 0`，而哨兵
+    /// <see cref="PlannerClock.UnknownMs"/> 是 <c>long.MinValue</c>——它 `<c>&lt;= 0</c>` 为真，
+    /// 于是"读不到"会被读成"已经就绪"，正好是计划 §5.1 禁止的"缺值归一成 0 秒已就绪"。
+    /// 而且 <see cref="AdvanceTo"/> 会对 `NowMs + GcdRemainingMs` 求剩余，未知也会被算成 0。
+    /// 所以未知必须有一个独立的位，不能挤在数值里。
+    /// </para>
+    /// </summary>
+    public bool GcdRemainingUnknown;
+
     /// <summary>实际 GCD 时长毫秒。**不是固定 2500**：来自状态与机制，2500 只是诗人基准档。</summary>
     public long GcdDurationMs;
 
-    /// <summary>GCD 是否已经就绪（剩余 0）。</summary>
-    public readonly bool IsGcdReady => GcdRemainingMs <= 0;
+    /// <summary>GCD 是否已经就绪（剩余 0）。**读不到的剩余不算就绪。**</summary>
+    public readonly bool IsGcdReady => !GcdRemainingUnknown && GcdRemainingMs <= 0;
 
-    /// <summary>下一个 GCD 就绪的时刻。</summary>
-    public readonly long NextGcdAtMs => NowMs + GcdRemainingMs;
+    /// <summary>下一个 GCD 就绪的时刻。剩余读不到时返回 <see cref="PlannerClock.UnknownMs"/>。</summary>
+    public readonly long NextGcdAtMs => GcdRemainingUnknown ? PlannerClock.UnknownMs : NowMs + GcdRemainingMs;
 
     /// <summary>动画锁剩余毫秒。</summary>
     public long AnimationLockRemainingMs;
+
+    /// <summary>动画锁剩余是不是一个真实读数（true = 读不到）。同 <see cref="GcdRemainingUnknown"/> 的理由。</summary>
+    public bool AnimationLockUnknown;
 
     /// <summary>施法动作 id；0 表示没在读条。</summary>
     public int CastActionId;
@@ -266,8 +287,12 @@ public struct PlannerState
     {
         if (atMs < NowMs)
             throw new ArgumentOutOfRangeException(nameof(atMs), atMs, "Time never goes backwards in the planner.");
-        GcdRemainingMs = PlannerClock.Remaining(NowMs + GcdRemainingMs, atMs);
-        AnimationLockRemainingMs = PlannerClock.Remaining(NowMs + AnimationLockRemainingMs, atMs);
+        // 未知剩余**不参与推进**：`Remaining` 对未知到期会抛，而"未 + 增量"仍然是未知。
+        // 保留 `Unknown` 位与（已无意义的）数值，绝不让未知被算成 0——那会把"读不到"变成"已就绪"。
+        if (!GcdRemainingUnknown)
+            GcdRemainingMs = PlannerClock.Remaining(NowMs + GcdRemainingMs, atMs);
+        if (!AnimationLockUnknown)
+            AnimationLockRemainingMs = PlannerClock.Remaining(NowMs + AnimationLockRemainingMs, atMs);
         CastRemainingMs = PlannerClock.Remaining(NowMs + CastRemainingMs, atMs);
         ComboRemainingMs = PlannerClock.Remaining(NowMs + ComboRemainingMs, atMs);
         NowMs = atMs;
@@ -636,9 +661,11 @@ public struct PlannerState
     /// </summary>
     public readonly bool ValueEquals(in PlannerState other)
     {
-        if (GcdRemainingMs != other.GcdRemainingMs || GcdDurationMs != other.GcdDurationMs)
+        if (GcdRemainingMs != other.GcdRemainingMs || GcdDurationMs != other.GcdDurationMs
+            || GcdRemainingUnknown != other.GcdRemainingUnknown)
             return false;
-        if (AnimationLockRemainingMs != other.AnimationLockRemainingMs)
+        if (AnimationLockRemainingMs != other.AnimationLockRemainingMs
+            || AnimationLockUnknown != other.AnimationLockUnknown)
             return false;
         if (CastActionId != other.CastActionId || CastRemainingMs != other.CastRemainingMs)
             return false;
@@ -819,7 +846,9 @@ public struct PlannerState
         var hash = 1469598103934665603UL;
         hash = Mix(hash, (ulong)GcdRemainingMs);
         hash = Mix(hash, (ulong)GcdDurationMs);
+        hash = Mix(hash, GcdRemainingUnknown ? 1UL : 0UL);
         hash = Mix(hash, (ulong)AnimationLockRemainingMs);
+        hash = Mix(hash, AnimationLockUnknown ? 1UL : 0UL);
         hash = Mix(hash, (ulong)CastActionId);
         hash = Mix(hash, (ulong)CastRemainingMs);
         hash = Mix(hash, (ulong)Resource);

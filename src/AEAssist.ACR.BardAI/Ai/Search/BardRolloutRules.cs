@@ -33,9 +33,10 @@ internal static class BardRolloutRules
     internal const long ResonantReadyDurationMs = 30_000;
     internal const long EncoreReadyDurationMs = 30_000;
 
-    // 世界的"每第 3 次成功提交给鹰眼"（`EveryNthUse: 3`）与"每 5 跳命中前 4 跳"的 4/5 节拍
-    // （`BardGaugeModel` 的 `ProcCycleLength` / `ProcSuccessesPerCycle`——项目禁止随机数，
-    // 80 % 用确定性节拍近似）。
+    // 世界自 R1.2 起按**真概率独立采样**：鹰眼 35%（重射 / 速射 20%）、诗心 80%。
+    // 这里保留的是**规划侧**的确定性近似（rollout 不掷骰：搜索不该把"这一次运气好不好"
+    // 当成已知信息）。两者长期均值相同、方差不同，这个差是有意的，不是没跟上。
+    // 相位的错 1–4 次判定是已记录近似（`BardRollout` 的类型注释），修它属 R3.1。
     internal const byte HawksEyeEveryNthUse = 3;
     internal const byte ProcCycleLength = 5;
     internal const byte ProcSuccessesPerCycle = 4;

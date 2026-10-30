@@ -1,6 +1,8 @@
 using AEAssist4.BardAI.Data.Axes;
 using AEAssist4.BardAI.Data.Buffs;
 using AEAssist4.BardAI.Data.Facts;
+using AEAssist4.BardAI.Data.Scoring;
+using AEAssist4.BardAI.Data.Top20;
 
 namespace AEAssist4.BardAI.Data;
 
@@ -47,6 +49,12 @@ public static class Program
         if (string.Equals(subcommand, "buffs", StringComparison.Ordinal))
             return PartyBuffsCommand.Run(args[2..]);
 
+        if (string.Equals(subcommand, "audit", StringComparison.Ordinal))
+            return Top20AuditCommand.Run(args[2..]);
+
+        if (string.Equals(subcommand, "score", StringComparison.Ordinal))
+            return Top20ScoreCommand.Run(args[2..]);
+
         if (string.Equals(subcommand, "ingest", StringComparison.Ordinal)
             || string.Equals(subcommand, "reference", StringComparison.Ordinal))
         {
@@ -55,7 +63,7 @@ public static class Program
         }
 
         Console.Error.WriteLine(
-            $"unknown data subcommand '{subcommand}' (expected ingest|facts|axes|buffs|reference).");
+            $"unknown data subcommand '{subcommand}' (expected ingest|facts|axes|buffs|audit|score|reference).");
         return 2;
     }
 
@@ -82,6 +90,22 @@ public static class Program
                               [--out=artifacts/reports/party-buffs] --generated-on=YYYY-MM-DD
                               [--corpus=artifacts/fflogs]
                               Build the per-fight teammate-buff / own-buff phase distributions from v2 events.
+              data audit      [--corpus=artifacts/fflogs] [--out=artifacts/reports/data/top20-audit.json]
+                              --generated-on=YYYY-MM-DD --source-commit=<sha>
+                              [--source-worktree=clean|dirty|unknown]
+                              [--schedules=test/AEAssist4.Simulation/Schedules]
+                              [--set=reference|reference-101|reference-102]
+                              Freeze the reference sets into one versioned manifest: identity, knownness,
+                              SHA256 of every consumed file, exclusions, report/player clusters, per-report split.
+              data score      --results=<path> --generated-on=YYYY-MM-DD
+                              [--manifest=artifacts/reports/data/top20-audit.json]
+                              [--out=artifacts/reports/data/top20-score.json]
+                              [--model-error=<path>] [--kpis=<path>] [--party-weight=0]
+                              [--repetitions=10000] [--seed=N] [--gate=0.98] [--exceed=1.00]
+                              [--primary-fight=<name>]
+                              Score the paired AI/human rows: equal-weight ratio of means, report-clustered
+                              bootstrap with a one-sided 5% bound, Holm or pre-registered superiority, and
+                              KPI direction bounds. Damage certification needs a --model-error certificate.
               data reference  [--corpus=<dir>] [--report=<dir>] [--min-parses=<n>]
                               Build the reference sequence list used by kpi-reference / thresholds.
 
@@ -90,6 +114,10 @@ public static class Program
             `summary.json`; it never overwrites the human schedule files.
             `data buffs` reads the same 20 caches and writes the teammate-buff / own-buff phase report
             (`brd-party-buffs-v1`); it never writes the schedule or the cache.
+            `data audit` is cache-only: zero network, zero credential access, zero corpus writes. It fails
+            closed (exit 1) when a required gate is not PASS, e.g. a missing `--source-commit`.
+            `data score` reads only the frozen manifest plus the two-sided row file (and the optional
+            certificate / KPI declarations): zero network, zero credentials, no model weights, no damage recompute.
             `ingest` / `reference` still report "lands with B2/B5" and exit 2. None of them
             exit 0 without producing its declared output.
 

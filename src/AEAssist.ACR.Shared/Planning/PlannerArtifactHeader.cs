@@ -16,7 +16,7 @@ namespace AEAssist.ACR.Shared.Planning;
 /// </para>
 /// <para>
 /// 哈希的计算方式是**规范字节串**：字段按固定顺序、用不变量区域性、浮点按 IEEE 位模式（<c>X16</c>）
-/// 写出来再 SHA-256。与 <c>tools/AEAssist4.BardAI.Trainer/Prices/PriceDocument.cs</c> 同一手法
+/// 写出来再 SHA-256。与 <c>PlanModelBundle.ToCanonicalString</c> 同一手法
 /// （那里也是先拼规范串再哈希），但字段与 schema 是规划器自己的。
 /// </para>
 /// <para>

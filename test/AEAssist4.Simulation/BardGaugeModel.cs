@@ -284,7 +284,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
         return count;
     }
 
-    public override void AdvanceTime(long deltaMs, SimulatedProcScript? procScript)
+    public override void AdvanceTime(long deltaMs, long nowMs, ulong procSeed, SimulatedProcScript? procScript)
     {
         // 「军神的加护」独立于当前在唱什么：它恰恰是在换掉军神之后才成立的，所以要在
         // "没在唱歌就提前 return" 之前推它。Army's Ethos 同理（它是"军神到期之后"才有的东西）。
@@ -315,7 +315,14 @@ internal sealed class BardGaugeModel : JobGaugeModel
             var firstBoundary = (_songElapsedMs / GlobalProcIntervalMs) + 1;
             var lastBoundary = judgeUntil / GlobalProcIntervalMs;
             for (var boundary = firstBoundary; boundary <= lastBoundary; boundary++)
-                JudgeRepertoire(procScript);
+            {
+                // 判定的绝对时刻 = 这一段结束的世界时钟 − 这一段末尾到那个边界的距离。
+                // **必须换算成绝对时刻**：语义键靠它跨歌唯一（歌内序号两首歌会撞车），
+                // 而"这一段切了几刀"绝不能影响键——否则同一场战斗会因为 `Advance` 的粒度不同
+                // 拿到不同的运气，那是可复现性以外最坏的一种不确定性。
+                var atMs = nowMs - (newElapsed - (boundary * GlobalProcIntervalMs));
+                JudgeRepertoire(procScript, procSeed, atMs, (int)boundary);
+            }
         }
 
         var remaining = bard.SongRemainingMs - deltaMs;
@@ -347,20 +354,31 @@ internal sealed class BardGaugeModel : JobGaugeModel
     private const long GlobalProcIntervalMs = BardGaugeFacts.SongProcIntervalMs;
 
     // 歌的 3 秒计时器判了一次。
-    // **没有脚本**：80% 用"每 5 次成功 4 次"的确定性节拍近似（项目禁止随机数）。
+    //
+    // **没脚本就采样**：`(seed, SongRepertoire, 绝对时刻, 歌内边界序号)` 决定这一次给不给。
+    // 键落在绝对时刻上而不是调用序号上，于是"这一刀 Advance 切多细"、"前面多打了几发"
+    // 都不会平移运气（§4.3 点名的错配陷阱）。
+    // 判定结果是**独立伯努利**（80%），不再是被替换掉的"每 5 次给前 4 次"网格：
+    // 后者均值对，但方差、连击长度与相邻相关全错，而"这首歌到底给了几层"的分布正是策略要应对的。
     // **有脚本**：这一次给不给完全由 `RepertoirePerSong[第几首歌][这首歌的第几次判定]` 决定；越界 = 不给。
     // 放浪神/军神加层（各自钳位），贤者不加层而是把碎心箭那一组的复唱往前推 7500ms。
-    // 4/5 的全局相位 `_procTicks` 不随换歌重置（既有行为）；脚本下标 `_scriptTicksInSong` 随换歌归零。
-    private void JudgeRepertoire(SimulatedProcScript? procScript)
+    private void JudgeRepertoire(SimulatedProcScript? procScript, ulong procSeed, long atMs, int boundary)
     {
         if (_gauge is not { } bard || bard.ActiveSong == BardSong.None)
             return;
 
         var tickInSong = _scriptTicksInSong++;
-        var tick = _procTicks++;
+        _procTicks++;
         var granted = procScript is { RepertoirePerSong.Count: > 0 } script
             ? ScriptedGrant(script, tickInSong)
-            : tick % ProcCycleLength < ProcSuccessesPerCycle;
+            : SimulatedProcSampler.Judge(
+                procSeed,
+                SimulatedProcSource.SongRepertoire,
+                atMs,
+                boundary,
+                BardGaugeFacts.ProcPermille,
+                SimulatedProcSampler.Permille);
+
         if (!granted)
             return;
 

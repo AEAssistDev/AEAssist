@@ -243,4 +243,124 @@ public interface IPlanningKernel
     /// </para>
     /// </summary>
     ulong ModelHash => 0UL;
+
+    /// <summary>
+    /// **动作转移的唯一入口**：应用一个动作，拿到"下一状态 + 生效时刻 + 区间收益 + 待裁决随机"。
+    ///
+    /// <para>
+    /// 它与 <see cref="Apply"/> 的关系是"结算规则只有一份"：默认实现就是既有三件套的
+    /// 正确组合（<see cref="Apply"/> + <see cref="RewardOfTransition"/>），
+    /// 于是调用方不必各自记得"动作之后要按 (before.NowMs, effectiveAtMs) 算收益"。
+    /// 这条纪律不是风格问题：漏掉这一步的分支会让"打动作"看起来与"什么都不做"同价，
+    /// 而 <c>CumulativeReward</c> 仍然自洽。
+    /// </para>
+    /// <para>
+    /// <b><paramref name="outcome"/> 是显式随机裁决</b>（§4.3）：纯机制不掷骰，
+    /// 需要随机时通过返回值里的 <see cref="PlanTransitionResult.RandomRequest"/> 说"我需要一个什么分布"，
+    /// 由世界裁决后作为下一次调用的输入。**这里的默认实现永远不需要它**——它转调的
+    /// <see cref="Apply"/> / <see cref="AdvanceToNextEvent"/> 不登记随机判定，所以
+    /// <c>PlanRandomRequest.None</c> 是它唯一可能的返回值。真正会要裁决的是
+    /// <c>BardPlanningKernel</c>，它另有一份显式实现（<see cref="PlanTransitionResult.Pending"/>）。
+    /// </para>
+    /// <para>
+    /// 不成立时返回 <see cref="PlanTransitionResult.Invalid"/>（<see cref="PlanTransitionResult.NextState"/>
+    /// 等于入口状态），<b>不抛异常</b>：搜索里非法分支是常态，用异常控流会毁掉热路径。
+    /// </para>
+    /// </summary>
+    /// <param name="state">入口状态。</param>
+    /// <param name="action">要应用的动作（假定已通过 <see cref="IsLegal"/>）。</param>
+    /// <param name="outcome">世界已裁决的随机结果；没有就是 <see cref="PlanRandomOutcome.None"/>。</param>
+    /// <param name="events">可选的事件接收端；<c>null</c> 表示不收集。</param>
+    PlanTransitionResult ApplyAction(
+        in PlannerState state,
+        in PlanAction action,
+        in PlanRandomOutcome outcome,
+        IPlanEventSink? events)
+    {
+        _ = outcome;
+        if (!Apply(state, action, out var nextState, out var effectiveAtMs))
+        {
+            return PlanTransitionResult.Invalid(state, "action produced no effect");
+        }
+
+        var reward = RewardOfTransition(state, action, nextState, state.NowMs, effectiveAtMs);
+        return new PlanTransitionResult(nextState, effectiveAtMs, reward, PlanRandomRequest.None);
+    }
+
+    /// <summary>
+    /// **时间推进的唯一入口**：把状态推进到 <paramref name="toMs"/>，中途的每个事件边界都按
+    /// <see cref="PlanEventOrder"/> 结算，并累积这一段里"什么都不按也会拿到"的收益。
+    ///
+    /// <para>
+    /// 默认实现逐段走 <see cref="AdvanceToNextEvent"/>，每段用
+    /// <c>RewardOfTransition(before, default, after, before.NowMs, after.NowMs)</c> 计价——
+    /// 这与 <see cref="Apply"/> 的动作分支用**同一个** <see cref="RewardOfTransition"/>，
+    /// 于是"时间推进与动作都计 reward"（§9 R1.1 的退出证据）不是两处实现凑巧一致，
+    /// 而是同一条算式。
+    /// </para>
+    /// <para>
+    /// <b>为什么必须逐段而不是一次跳到底。</b>一次跳到底会把"区间里发生了 3 次到期 + 2 跳 DoT"
+    /// 压成一个数：被动收益仍然对得上，但顺序全丢了——而顺序正是"同刻刷新续上/到期作废"
+    /// 这类判据的唯一依据（<c>PlanEventOrder</c>）。
+    /// </para>
+    /// <para>
+    /// 不成立时返回 <see cref="PlanTransitionResult.Invalid"/>：目标时刻不在未来、或中途读不到收益（<c>NaN</c>）。
+    /// 与 <see cref="ApplyAction"/> 一样，这份默认实现不登记随机判定，所以永远不会返回
+    /// <see cref="PlanTransitionResult.Pending"/>。
+    /// </para>
+    /// </summary>
+    /// <param name="state">入口状态。</param>
+    /// <param name="toMs">推进到哪一刻（必须严格晚于 <c>state.NowMs</c>）。</param>
+    /// <param name="outcome">世界已裁决的随机结果；没有就是 <see cref="PlanRandomOutcome.None"/>。</param>
+    /// <param name="events">可选的事件接收端；<c>null</c> 表示不收集。</param>
+    PlanTransitionResult AdvanceTo(
+        in PlannerState state,
+        long toMs,
+        in PlanRandomOutcome outcome,
+        IPlanEventSink? events)
+    {
+        _ = outcome;
+        _ = events;
+
+        if (!PlannerClock.IsKnown(toMs))
+        {
+            return PlanTransitionResult.Invalid(state, "advance target time is unknown");
+        }
+
+        if (toMs <= state.NowMs)
+        {
+            return PlanTransitionResult.Invalid(state, "advance must move strictly forward");
+        }
+
+        var current = state;
+        var reward = 0f;
+        while (current.NowMs < toMs)
+        {
+            if (!AdvanceToNextEvent(current, toMs, out var next, out _))
+            {
+                // 视界内没有下一个事件：直接落到目标时刻，收益仍按同一算式结算。
+                var tail = current;
+                tail.AdvanceTo(toMs);
+                reward = AddReward(reward, RewardOfTransition(current, default, tail, current.NowMs, toMs));
+                current = tail;
+                break;
+            }
+
+            if (next.NowMs <= current.NowMs)
+            {
+                return PlanTransitionResult.Invalid(current, "event schedule did not move forward");
+            }
+
+            reward = AddReward(reward, RewardOfTransition(current, default, next, current.NowMs, next.NowMs));
+            current = next;
+        }
+
+        return float.IsNaN(reward)
+            ? PlanTransitionResult.Invalid(state, "advance reward is unreadable")
+            : new PlanTransitionResult(current, toMs, reward, PlanRandomRequest.None);
+    }
+
+    /// <summary>两段收益相加；任一段读不到就是读不到（<c>NaN</c> 不是 0）。</summary>
+    private static float AddReward(float left, float right) =>
+        float.IsNaN(left) || float.IsNaN(right) ? float.NaN : left + right;
 }

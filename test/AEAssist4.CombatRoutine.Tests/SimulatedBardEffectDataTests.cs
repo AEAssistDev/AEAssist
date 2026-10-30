@@ -58,13 +58,14 @@ public class SimulatedBardEffectDataTests
         Assert.Equal(SimulatedStatusSide.Self, status.Side);
     }
 
-    // 鹰眼 proc 是"每第 3 次成功提交"（真机 35% 的确定性近似），而且挂在自己身上——
+    // 鹰眼 proc 在真机上是 35% 的概率，而且挂在自己身上——
     // 这两条任一写错都会让 proc 环静默失效（ACR 读不到，`--combat-run` 只是少一个动作种）。
+    // R1.2 起这里发的是**概率**（`ProcPermille`），不再是"每第 3 次"的确定性近似。
     [Fact]
-    public void BurstShotProcsHawksEyeOnEveryThirdUseOnSelf()
+    public void BurstShotProcsHawksEyeOnAProbabilityShareOnSelf()
     {
         var status = Assert.Single(Spec(16495).AppliedStatuses!, entry => entry.StatusId == 3861);
-        Assert.Equal(3, status.EveryNthUse);
+        Assert.Equal(350, status.ProcPermille);
         Assert.Equal(SimulatedStatusSide.Self, status.Side);
         Assert.Equal(30_000, status.DurationMs);
     }
@@ -132,7 +133,7 @@ public class SimulatedBardEffectDataTests
         Assert.All(statuses!.Where(status => status.StatusId is 1200 or 1201),
             status => Assert.True(status.RefreshOnly, $"iron-jaws 的 {status.StatusId} 必须是 RefreshOnly。"));
         // 另外带 35% 鹰眼（Bite Mastery II @76）：它不是刷新用的 DoT，不该出现在 DoT 那一对里。
-        Assert.Contains(statuses!, status => status.StatusId == 3861 && status.EveryNthUse == 3);
+        Assert.Contains(statuses!, status => status.StatusId == 3861 && status.ProcPermille == 350);
     }
 
     // Blast Arrow Ready 只在灵魂之声够高时才授予（真机口径）。这条是"效果可带条件"的**唯一**现有消费者，
@@ -182,22 +183,43 @@ public class SimulatedBardEffectDataTests
     // 提交给 7 的话 HawksEye 会挂在训练假人上，而 ACR 的 `HasOwnedStatus` 读的是"挂在自己身上、施加者也是自己"
     // ——链路上没错，是这条测试得照真实意图提交。目标 DoT 那几条反之（见下一条用例）。
     // 鹰眼的低等级来源是**重射**（官方词条：20% 概率），不是直线射击——直线射击只消费它。
-    // 项目禁止随机数，20% 用"每第 5 次成功提交"。
+    // R1.2 起按真概率采样（`ProcPermille = 200`），不再走"每第 5 次"的确定性节拍：
+    // 这条用例只钉住"20% 这个数是 200‰ 且真的参与采样"，命中图案的统计门在
+    // `SimulatedCombatWorldTests.HawksEyeProcIsSampledNotScheduledOnEveryThirdUse` 里。
     [Fact]
-    public void HeavyShotGrantsHawksEyeEveryFifthUse()
+    public void HeavyShotSamplesHawksEyeAtTwentyPercent()
     {
         var world = BardWorld();
         // 70 级起 98 解析成 7409（替换边）；重射是 1 级形态，76 级起解析成 burst-shot。
         world.SetPlayerLevel(69);
-        for (var use = 1; use <= 4; use++)
+
+        var applied = SimulatedActionSpecs.BardDefaults.Single(spec => spec.ActionId == 97).AppliedStatuses;
+        Assert.NotNull(applied);
+        var status = applied.Single(entry => entry.StatusId == 3861);
+        Assert.Equal(200, status.ProcPermille);
+
+        // 连打 20 发：20 × 0.2 = 4，±3 是 ±1.7σ。既防"永远不给"，也防"每次必给"。
+        //
+        // **数的是"施加/刷新"事件而不是"当前挂着"**：鹰眼持续 30 秒，挂上之后后面每一发都在
+        // 同一个窗口里，"当前挂着"会把一次命中数成十几次。
+        world.EnableStatusTimeline();
+        for (var use = 0; use < 20; use++)
         {
             Assert.True(world.TryUseAction(97, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
-            Assert.False(OwnsStatus(world, PlayerObjectId, 3861));
+            // 自身 buff 不许挂到木桩身上（提交的目标就是玩家自己）。
+            Assert.False(OwnsStatus(world, 7, 3861));
             world.Advance(2_500);
         }
 
-        Assert.True(world.TryUseAction(97, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
-        Assert.True(OwnsStatus(world, PlayerObjectId, 3861));
+        var grants = 0;
+        foreach (var entry in world.StatusTimeline)
+        {
+            if (entry.StatusId == 3861 && entry.TargetObjectId == PlayerObjectId
+                && entry.Change != DiagnosticStatusChange.Removed)
+                grants++;
+        }
+
+        Assert.InRange(grants, 1, 7);
     }
 
     // 等级替换边：真机探针的 `resolvedId` 是 7409（70 级起 straight-shot 解析成 refulgent-arrow）。

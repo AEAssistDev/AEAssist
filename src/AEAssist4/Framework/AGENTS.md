@@ -13,7 +13,7 @@
 - `Log/` — `CoreLogger` 与五个限流门控。
 - `MemApi/` — 适配器；`MemApiInterface/` — 接口与 DTO，共用命名空间，见 `MemApi/AGENTS.md`。
 - `Modules/` — `IModule` / `IModuleStartup` / `ModuleManager` / `ModuleInfo`。
-- `Services/` — `Clock`、`FrameworkDispatcher`、`TimerManager`、`PotionItemResolver`。
+- `Services/` — `Clock`、`IComputeClock`、`FrameworkDispatcher`、`TimerManager`、`PotionItemResolver`。`Clock` 同时实现 `IClock`（环境时基，模拟器会整体替换）与 `IComputeClock`（计算耗时，永不被替换）；两者在 `AddCore` 里手工映射到同一实例，因为 `[Service(typeof(X))]` 只能表达一个服务类型。任何"给搜索算预算"的代码必须依赖 `IComputeClock`——依赖 `IClock` 会在模拟器里退化成"时间不走"（`PlanDeadline` 永不到期，且没有任何读数报警）。
 - `Windows/` — 窗口壳、`IWindowHost`、`RotationOverlayRenderer`、`OverlayGrid`。
 
 ## Di
@@ -24,7 +24,7 @@
 ## 每帧与线程
 
 - `IFrameworkUpdate` = `Priority` + `OnFrameworkUpdate`；`App` 升序缓存后逐项 try/catch，一个服务失败不带走本帧其余服务。`IFrameworkUpdateSuppression` 按被收集实例的**具体类型**排除某个每帧服务（线上不注册），不是"跳过某优先级"的开关。
-- 时间只有两个入口（AEAS0008 是 Error 级）：帧内 `frame.Header.SampledAtMs`，帧外注入 `IClock`；`Stopwatch` / `TickCount64` 跨时基会让步骤预算静默失效。
+- 时间只有两个入口（AEAS0008 是 Error 级）：帧内 `frame.Header.SampledAtMs`，帧外注入 `IClock`；`Stopwatch` / `TickCount64` 跨时基会让步骤预算静默失效。`Clock` 是唯一被放行的 `Stopwatch` 持有者，它把同一个计时器同时交成 `IClock`（环境时基）与 `IComputeClock`（计算耗时）——**搜索预算必须走后者**，否则模拟器替换 `IClock` 之后预算拿不到会走的读数。
 - `FrameworkDispatcher.Post` 永不内联，唯一排空点是它的 `OnFrameworkUpdate`；`SwitchToFrameworkThread()` 返回 `FrameworkThreadHandoff`；未 `MarkFrameworkThread` 就调用会同步抛。
 - `TimerManager` 是单线程最小堆，`Wait(int)` 返回 `TimerDelay`；全文没有锁，`EnsureFrameworkThread` 必须留着——跨线程不崩，而是静默丢定时器。
 

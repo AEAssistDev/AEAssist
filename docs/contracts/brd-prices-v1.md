@@ -3,6 +3,11 @@
 > 状态：**已实装（D3，2026-10-26）**。`schema = "brd-prices-v1"`、`version = 1`；真实 `prices.json` 与
 > `Prices.g.cs` 已在 `artifacts/prices/` 产出（不参与编译）。**v1 固定 5 个系数**；扩展（第 6、7 个）走 v2，不在 v1 加可选键。
 >
+> **D3 已中止，代码已删（R4.3）。** 实验结论：接进叶子后 Selection −0.73 %、留出 −1.98 %，门（留出劣化 ≤ 0.5 %）不过；见
+> [negative-results.md §15](../ai-acr/negative-results.md)。`BardPrices`、训练器 `Prices/` 与 `eval prices` 已按边界契约的删除清单移除，
+> **生产装配里没有这条臂，也没有 `--prices` 开关**。本文保留为**历史契约**：`artifacts/prices/` 下的产物仍是那次实验的复现证据，
+> 若将来重启价格层，读本文能知道当年的形状与两处口径落差，但**不会**在现行代码里找到实现。
+>
 > 实现状态（2026-10-26，D3）：`eval prices`（`tools/AEAssist4.BardAI.Trainer/Prices/`）已按本契约跑通一次完整拟合，
 > 产物在 `artifacts/prices/`（`prices.json` + `fit.json` / `fit.md` + `Prices.g.cs`）。**Codegen 没有扩展**：价格层是
 > opt-in、`Prices.g.cs` 不参与编译，训练器里的小写入器按本文件的规范形状直接生成；`pricesHash` 的规范 JSON 只在

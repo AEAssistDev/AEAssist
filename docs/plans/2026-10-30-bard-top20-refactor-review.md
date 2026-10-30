@@ -59,7 +59,7 @@ dotnet build AEAssist4.sln -c Debug -p:Platform=x64 --no-restore
 | 级别 | 问题 | 必须补充的决策 |
 |---|---|---|
 | P0 | 人类参考序列在新随机环境下可能非法 | 区分观测轨迹计分、证据驱动复现、反事实策略评估，禁止强行播放动作并白送 proc |
-| P0 | 有效伤害/团辅贡献/模型误差未完整定义 | 冻结账本分解、归一公式、属性来源、误差验证域及误差对 0.98 门的影响 |
+| P0 | 有效伤害/团辅贡献/模型误差未完整定义 | 冻结 ledger 分解、归一公式、属性来源、误差验证域及误差对 0.98 门的影响 |
 | P0 | 32→128→256、多副本“至少一场显著”仍有统计歧义 | 冻结估计量、聚类单位、停止规则、有效样本下限与优越性多重比较规则 |
 | P0 | 机制共享不等于信息共享 | outcome 进入纯机制；世界 RNG、未来轨迹与事后推断状态不得进入在线输入或教师选招 |
 | P0 | R2 的“唯一链”未落到调度顺序 | 单 owner + 首动作 token + lane 路由 + attempt 状态机；特别解决倒计时与 GCD 优先扫描 |
@@ -164,7 +164,7 @@ R = sum_i(w_i * A_i) / sum_i(w_i * H_i),  默认 w_i = 1/N
 9. 各 KPI 明确方向：对齐率看差值的下界；空转/缺失率看差值的上界。若容差依赖参考均值，bootstrap 中按同一配对样本重算，不把参考均值当无误差常量。
 10. 空转 `0.05 次` 的归一单位、缺失率的分母、机会窗口的加权方式都要入 schema。不能一侧用全战斗、另一侧用每分钟。
 
-原提议的 `.98 / 1.00 / 2pp / 0.05次 / 10% / 95%` 保留为待冻结目标；本文不擅自放宽。R0 只有在统计实现用手算小样本、完全相等样本、复制 seed/actor 不增有效 n 等反例验证后才关闭。
+原提议的 `.98 / 1.00 / 2pp / 0.05次 / 10% / 95%` 保留为待锁定目标；本文不擅自放宽。R0 只有在统计实现用手算小样本、完全相等样本、复制 seed/actor 不增有效 n 等反例验证后才关闭。
 
 ## 4. R1：共享机制与外部认证的执行细节
 
@@ -188,7 +188,7 @@ AdvanceTo(state, timeBoundary, explicitOutcome, eventSink)
 - 实际签名可按 Span/arena 调整；两个入口必须走同一结算规则。
 - 事件至少包含 epoch、sequence、source、target incarnation、cause/attempt、发生时刻、效果类别、数值/快照及证据来源；同一事件只入账一次。
 - 同时刻全序明确：状态失效/命中/DoT tick/目标消失/歌到期/充能恢复如何排序，由外部证据决定，并测试边界前 1ms、恰好边界、后 1ms。
-- 固定半开区间或事件游标归属，确保 action 后 Advance 不重算同刻伤害；不要笼统写“奖励由账本累计”却留两处累计。
+- 固定半开区间或事件游标归属，确保 action 后 Advance 不重算同刻伤害；不要笼统写“奖励由 ledger 累计”却留两处累计。
 - 区分 submit、queue accepted、cast start、snapshot、effect、confirmation。不是所有瞬发都在提交时生效，也不是所有技能都在 effect 时取快照；按动作事实记录。
 - DoT 相位归属必须验证，刷新不重置相位；每个目标实例独立持快照，不从当前自身 buff 反推历史快照。当前未知快照不能补成倍率 1 或当前倍率。
 - 短命 add、共享血条、无敌但可选中、AoE 实际命中/距离/衰减、自动攻击开关和重置均有事件级例子。
@@ -265,7 +265,9 @@ Observe/Settle -> owner.Reconcile -> owner.PlanOrResume
 - [AttemptLedger 关联](<../../src/AEAssist4/Modules/CombatRoutine/Scheduling/AttemptLedger.cs#L287-L306>) 允许 null target 通配，冲突检查只看 actor/action/提交序号，未按目标过滤。同 batch 中 A 目标失败可能影响 B 目标成功的关联。null target 有时是合法缺信息，不能简单一律拒绝；需要精确/唯一歧义策略及多目标 fixture。
 - [Transition](<../../src/AEAssist4/Modules/CombatRoutine/Scheduling/AttemptLedger.cs#L274-L284>) 已记一条带 `EffectiveAtMs` 的终态，而 [OnAttemptTransition](<../../src/AEAssist4/Modules/CombatRoutine/Scheduling/CombatScheduler.cs#L723-L735>) 再写不带该字段的终态；[RecentActionUse.Find](<../../src/AEAssist4.CombatRoutine.Contracts/CombatFrame/ExecutionHistory.cs#L99-L108>) 选择更高 Sequence，可能选到丢失生效时间的记录。
 
-建议先补失败测试：一个 attempt 终态事实唯一或合并后不丢信息；请求绑定 RequestId、EffectiveAtMs、发生/确认时刻同时保留；双目标同技能混合成败、乱序/重复/缺 target、epoch 变化均不串单。**本轮仅定位了代码风险，未运行这些专项回归。**
+建议先补失败测试：一个 attempt 终态事实唯一或合并后不丢信息；请求绑定 RequestId、EffectiveAtMs、发生/确认时刻同时保留；双目标同技能混合成败、乱序/重复/缺 target、epoch 变化均不串单。
+
+**R2.2 已关闭这两条**（见 §12 的 R2.2 行与 `test/AEAssist4.CombatRoutine.Tests/Scheduling/AttemptLedgerTests.cs` 3 条）：`FindMatchingAttempt` 现在先取**目标完全相等**的候选，没有精确候选时才允许"至少一侧缺目标"且必须**恰好一个**，否则不猜；`RecordTerminal` 从同一 attempt 已有终态**继承** `EffectiveAtMs`。两条记录保留而不合并——前者的 `OccurredAtMs` 取自 `attempt.SubmittedAtMs`，后者是结算时刻，`DetachedSettlementClockTests.StopSettlesInFlightAttemptAtTheLastKnownFrameTimestamp` 钉着两者必须不同。
 
 ### 5.5 旧观测、控制与缓存不能原样搬运
 
@@ -275,6 +277,8 @@ Observe/Settle -> owner.Reconcile -> owner.PlanOrResume
 - 控制刷新还按全部 `ai.bard:` 前缀删除来源，容量不足只记诊断；新链按精确 owner 更新，硬约束放不下必须阻断自动，不能静默漏禁令。
 - 缓存 key 与新投影 schema 同步覆盖充能、proc/buff、DoT快照、inflight、目标实例和控制变化；不能只以首动作仍合法判断价值方案仍适用。区分连续倒计时推进与离散事实变化，避免每帧零命中。
 - 当前桥的250ms普通节流不能阻挡控制/模型/目标失效。失效当帧即撤销旧意图；重新求解可受预算限制，但不能在等待预算时继续发过期动作。
+
+**R2.2 已关闭前四条**（证据：`test/AEAssist4.CombatRoutine.Tests/Bard/DecisionObservationTests.cs` 4 条、`test/AEAssist4.CombatRoutine.Tests/PlanConstraintSourceTests.cs` 3 条）：`BardObservation.Refresh` 改成按 `AttemptId` 折叠的零分配两层循环（跳已结算、跳过有更早 `Submitted` 的同 attempt）；`RecordGcd` 与两处调用已删，`_noteRecoveryGcd` 只喂 `ObserveSubmittedGcds`；约束重建改走 `BardConstraintSource.ContributeMerged`（暂存集贡献 → 保留非本生产者 → 一次 `ReplaceAll`）；`Owns` 按精确来源四档判，不再按 `ai.bard:` 前缀删。最后两条（缓存 key 覆盖与 250ms 节流的失效语义）**仍未关闭**，属 R3.2/R4.3。
 
 ## 6. R3：搜索正确性、随机 MPC 与实时预算
 
@@ -290,6 +294,8 @@ Observe/Settle -> owner.Reconcile -> owner.PlanOrResume
 
 修复任务必须附：只等待才能得到 DoT/AA 收益的手算题；相同即时伤害但续期价值不同的两分支；非法候选；候选/深度/arena 各自溢出；动作与推进排序同尺度；同刻事件恰好一次。改完再评教师质量。
 
+**R3.1 进展（已落盘）**：前四条已修，反例在 `test/AEAssist4.Planner.Tests/PlanSearchCorrectnessTests.cs`（9 条，自写 `ScriptedKernel` 逐项注入缺陷形状）。第三行里"叶子 V 未进比较"已修（`LedgerScore` + `EstimateOf`，`Score` 与 `EstimatedTotal` 分开存），**但同一行后半句"动作/推进排序使用不同常数基准"只修了代码、没有测试**：两次尝试都做不出分辨力（预算充足时搜索穷尽，展开顺序不影响解），所以那条测试被删除。要在 R3.2 有节点预算之后才可测——今天的 `PlanDeadline` 只有时钟预算，卡不住展开步数。第五行（复制 `PlanStep[]`）有意不动。
+
 ### 6.2 价值的时间语义
 
 ```text
@@ -300,7 +306,7 @@ V(真实终局) = 0
 ```
 
 - h 不是 CombatEnd；不知道战斗何时结束就编码为 unknown/分布，不能设成 h。
-- V 仅估 h 以后，不能包含 root 之前收益或已累计 DoT 未来收益。事件账本与 V 必须使用同单位/团辅定义。
+- V 仅估 h 以后，不能包含 root 之前收益或已累计 DoT 未来收益。事件 ledger 与 V 必须使用同单位/团辅定义。
 - 深度截断在 h 之前时，要明确使用 `G(t..cut)+V(cut)` 作为近似，或不把该节点当完整 incumbent；不能以不完整累计伤害和完整方案比较。
 - 临界点训练标签明确 after-event/before-decision 状态，transition discount/terminal/truncated 分开；有限时长收益是否折扣必须固定，不能库默认 gamma 改写目标。
 
@@ -340,6 +346,16 @@ hasIncumbent, domainComplete, truncatedDimensions, optimalityProven
 - “有效提交提前量≥200ms”必须定义起点与截止点。建议测 `legalQueueDeadline - firstValidIntentAvailableAt`，另报真正 submit/effect；不能用等待完成后的意图时间或把“不宜提前提交”的 oGCD 判成晚 200ms。
 - 新观察/控制在截止前不到 200ms 才到达的不可预见情形单列，不伪造过去已经有方案；这些情形仍测安全与响应延迟。
 
+**R3.2 进展（已落盘）**。第一、二、三条已兑现：
+
+1. **计算时钟**：新增 `src/AEAssist4/Framework/Services/IComputeClock.cs`，与 `IClock` 是两个服务。`Clock` 同时实现两者，`ServiceRegistrar.AddCore` 里两行手工映射指向同一实例（`[Service(typeof(X))]` 只能表达一个服务类型）。`CombatRoutineClockProvider` 的构造参数从 `IClock` 改成 `IComputeClock`——这是缺陷的实质修复点。`SimulatorEnvironment` 按 ServiceType 替换 `IClock`，于是"环境时基可换、计算预算不可换"由**容器结构**保证，不靠约定。
+2. **节点预算与时钟预算分开**：`PlanDeadlineSearch.Run(..., int nodeBudget = int.MaxValue)` 与 `GreedyDiveForSeed(..., int nodeBudget)`，撞上报 `PlanSearchStopReason.NodeBudget`。注释里写清两者正交：节点预算可复现、用于对账与正确性；时钟预算测真实实时性；混成一种会失去其中一样。
+3. **分层报告**：`docs/combat-routine-performance.md` 与 `artifacts/CombatRoutineBenchmarks/` 现在是 14 档 + 一张单独的 `Heavy frames and liveness` 表（高压帧数/占比/p99/max/无方案率/判据读数）。所有档都报 `Samples`、`Max`，报告头写明预热与测量帧数、runtime、GC 模式。
+
+**读数与未达标项**：高压重规划帧 p99 **0.89 ms**（在 1 ms 线内）、max **2.20 ms**（**超过 2 ms 线**，三次运行 2.29 / 2.07 / 1.07 ms）、无方案率 **0.03%**。max 超线的原因是到点收尾路径仍要复制轨迹数组与扩容前沿堆——与第 5、6 条（arena、零分配）是同一件事，属 P5。**不掩饰这条读数**：p99 达标而 max 不达标的组合是真实状态，"平均很快"不能替代。
+
+**仍未做**：第 4 条的后半（owner 各步骤的分步计时）、第 5 条（arena 与容量×状态大小计内存）、第 6 条（预分配零分配）、第 7、8 条（有效提交提前量、迟到观察单列）。这些都是 P5 与 R6 的量。
+
 ## 7. R4：训练到单 DLL 的最小闭环
 
 ### 7.1 训练算法也要成为任务输入
@@ -353,6 +369,10 @@ hasIncumbent, domainComplete, truncatedDimensions, optimalityProven
 5. 一轮 teacher 用冻结的旧 V，生成完固定 dataset 后拟合候选 V；不能生成一半时偷偷换标签模型。
 6. validation 先看保存后的候选，按冻结规则选择；不能用训练 loss 或“比当前网络的自身预测更高”作为策略提升证据。
 7. 重新载入选中 bundle，跑完整闭环 validation；模型哈希必须与之后嵌入 DLL 的完全一致。
+
+**R4.1 进展（已落盘）**：第 3 条要求的四件东西里三件已进类型层——"截断原因"是 `PlanEpisodeTermination` 七档，"rollout 数"与"方差"是 `PlanTeacherLabel.RolloutCount` / `ReturnToGoVariance`，合并算术在 `PlanTeacher.Aggregate`（**样本方差，除以 n−1**；n=1 时是 `NaN` 而不是 0，因为 0 是"每次都一模一样"那个强得多的断言）。"教师版本"**没做**：`PlanTeacherLabel` 上没有版本字段，`EnvironmentHash`/`ModelHash` 折在 `Versions` 里但没进标签。第 3 条最后半句"真实战斗结束为 terminal；预算截止是 truncated，不给零尾回报"是这一轮的核心：`Classify` 有六个输入分支，其中最容易写错的是"搜索很干净地穷尽了、但它穷尽的是一个提前钉死的窗口"——那时所有既有读数都正常，唯一的证据是"这个窗口早于战斗终点"，因此判据**必须用调用方给的起点**而不是 `PlanOracle.Solve` 内部收紧过终点的那份。实测六格课程 `terminal=0`（视界 600–20000ms 全早于 60000ms 战斗终点）。
+
+**仍未做**：第 2 条"滚动选首动作、观察 outcome、继续整场"是 R4.3 的事；本轮的 `PlanRollingTeacher` 只是把终止档逐段合并，仍然是**在同一个起点上分多段搜索**，不是真的"打一场、观察、再打下一场"。第 5 条"一轮 teacher 用冻结的旧 V"也没动——`BardPlanningKernel.EstimateTerminalValue` 至今返回 `NaN`（非末端），所以自举的 V 从哪儿来仍未定。
 
 训练任务书必须补齐：激活函数、是否含 bias、loss、优化器、学习率/批量/epoch 上限、梯度裁剪、早停指标、标签尺度、缺值编码、归一统计来源、模型初始化 seed、训练算力/时间上限。上述超参可由 validation 选择，但搜索空间和预算先写下；不要求在线 BCL 推理就必须手写所有训练库。
 
@@ -371,6 +391,13 @@ bundle 除原计划字段外还应包含网络拓扑/激活、每个 tensor 的�
 导出/构建期验证完整性与保存重载推理一致；初始化只做必要的格式、维度、版本/特征、hash 和有限值检查。用一组参数化测试覆盖损坏或不兼容产物，统一预期为“报错，ACR 不启动”。不为每种错误设计恢复分支，不增加外部权重加载能力，也不推迟核心训练实现去完善异常体系。
 
 包只嵌一个冻结模型，运行时不读任意权重文件、不现场训练。训练器/Simulator/实机适配调用同一 owner；相同完整输入、反馈顺序、节点预算、版本和运行条件下对比轨迹。不要只对首帧，至少跨过歌切换、120秒窗、失败重规划与战斗结束。
+
+**R4.2 进展（已落盘）**：
+
+- **§7.2 的"固定特征名/顺序/维度/单位"有了载体**：`src/AEAssist.ACR.Shared/Planning/PlanFeatures.cs` 是一张 68 维定序表（32 总览 + 4 敌人槽 × 6 + 6 自身状态槽 × 2），每个下标都是具名常量；归一统计（`PlanFeatureNormalization`，均值 + 尺度，尺度必须严格为正）**进产物**而不是散在代码里，于是"这份统计是不是只用 train 算的"有一个可以被检查的落点。未知量写 0 并置掩码位（10 个），**永远不写 NaN**——"unknown 与 known-zero 必须分开"这条在类型上就不允许混。多目标槽按 `PlanTargetId.LifecycleOrdinal` 插入排序，**不按 `ObjectId`**：报告与游戏分配的编号会变，按它排会让同一场战斗在重命名之后得到不同的特征行。超容量置 `FlagEnemiesTruncated` / `FlagSelfStatusesTruncated` 并把标志写进特征本身，而不是静默丢。
+- **§7.2 的"黄金向量对账"有了双向判据**：`PlanGoldenVector` 带上 `Kind`（`Sample` / `Saturated` / `MissingInput` / `Zero`），加载时**强制要求** `MissingInput` 与 `Saturated` 各至少一条。理由写在类型注释里：只拿一批正常样本对账，会让"掩码全置上时数学上仍然对"这种情形从来没被走到过。容差是**装载环境声明的**（`PlanModelLoadEnvironment.GoldenTolerance`），产物自报的那个只做追溯——否则一份把容差写成 `1e9` 的产物可以自证清白。
+- **§7.3 的产物清单逐条落地**：拓扑与激活（`HiddenCount` / `Activation`）、shape（由 `PlanMlp.WeightCountFor` 唯一决定，不逐 tensor 存）、输入上下界、标签单位、计算预算与节点预算、事实/机制哈希、来源与 dirty 快照标识，全部是 `PlanModelBundle` 的字段且**全部进内容哈希**（规范串逐字段显式列出，漏一个字段的后果是"改了它但哈希不变"）。保存/重载用 BCL JSON，浮点走 `R` 往返格式；**非有限值连落盘都做不到**——BCL 默认拒写 NaN，而这条成立的理由不是我们写了检查，是**没有**打开 `AllowNamedFloatingPointLiterals`，`ANonFiniteWeightCannotBeSerializedAtAll` 让"有人顺手加上那个开关"变成一次红灯。
+- **§7.3 的"统一预期为报错、不为每种错误设计恢复分支"落成了类型**：`PlanBundleRejection` 十档，每档只对应一种处置（重新导出 / 重新训练 / 修归一化 / 补事实 / 查代码缺陷），而**控制流只有一条**：`PlanModelBundleLoader.Load` 抛。`PlanBundleVerdict` 这个"可被忽略的返回值"只用于参数化测试逐条核对拒载原因，生产入口不给调用方"尽力而为地读下去"的机会。
 
 ## 8. 五原则补充：避免奖励错误行为
 
@@ -474,3 +501,144 @@ bundle 除原计划字段外还应包含网络拓扑/激活、每个 tensor 的�
 - 同构建实机安全与时序验证。
 
 这四项可以有不同状态。任何一项通过都不能替代其余三项；更不能把“超过选定 Top20 轨迹均值”写成“已经超过所有 Top20 玩家”。
+
+## 12. 执行进度（2026-10-30）
+
+逐包状态。**只有退出证据真的拿到才算完成**；门没关闭的包写成"已交付但门未闭"，不进 `Top20BoundaryTests.CompletedStages`。
+
+| 包 | 代码 | 门 | 说明 |
+|---|---|---|---|
+| R0.1–R0.4 | 已交付 | 闭 | 资产冻结、manifest/EnvironmentSpec 契约、计分统计、owner 与边界 |
+| R1.1 | 已交付 | 闭 | 共享状态/事件/转移与源码链接矩阵；`PlanSharedTypeIdentityTests` 钉类型身份；边界契约"DoT 刷新不重置相位、逐目标实例快照"那一格由 `BardRewardTests.PerTargetSnapshotsAreIndependentAndTheTickPhaseIsGlobal` 补上（逐目标独立 / 未知不补 1.0 / 相位全局，两处变异验证） |
+| R1.2 | 已交付 | 闭 | 语义键采样替代 4/5 与 EveryNthUse；世界与规划两份采样逐键对拍 |
+| R1.3 | 已交付 | 闭 | 逐 parse `EnvironmentSpec`：`worldFacts` 与 `policyForecast` 分栏，缺项逐维命名 |
+| R1.4 | 已交付 | **未闭** | 严格匹配器 + 认证门已实装并出读数；三副本 recall **95.3 / 95.4 / 92.4 %**、precision 91.7 / 98.1 / 95.7 %，判据 99 %。recall 涨了一截是因为找到了真因：`ProcScriptDeriver` 记的序号是"记录里第几发 GCD"，世界只给**成功提交**的 GCD 推进 `_weaponUseCount`，重放每漏一发此后每个鹰眼序号就整体前移一位（`HawksEyeLookbackGcds = 12` 只吸收 1 位以内）；现在按"前 k 条记录 GCD 里世界接受了几发"重推脚本并重放，最多 3 轮、只接受数增加才采纳。`key-buffs-beyond-141` 已由 `UNTESTED` 转**实测 FAIL**（**75.4 / 69.9 / 67.1 %**，判据 95 %）——日志侧区间读取器原先只认 141 与三首歌，放开到全部建模自身状态后这些状态才有分母；`critical-mapping` 也由 `UNTESTED` 转**实测 FAIL**（94.8 / 89.1 / 77.0 %，判据 100 %）——世界侧原先只记 DoT 跳、日志侧只收 DoT 伤害，两处补上后这一项才有分母；配对锚到 cast 时刻（`damage.timestamp` 比 `cast` 晚 533–1955 ms），药与自动攻击在 detail 里显式排除，`gaugeupdate` 因 `sourceID` 全为 `null` 仍无法判定归属。`dot-windows-main-target` 从 73.7 / 86.0 / 74.2 % 涨到 **84.4 / 91.3 / 74.2 %**（判据 95 %），仍未达标但修掉了那一半"整段后段没有世界跳"：世界的 DoT 从**施加时刻**起算 45 s，而日志里 DoT 的起边比产生它的 `cast` 晚（新鲜 `applydebuff` 实测滞后 1 241–1 332 ms，262 对样本 p50 = 1 292 ms），于是世界总比日志早到期；`Iron Jaws` 的 `RefreshOnly` 那一发 3560 只要落进"世界已到期、日志还没到期"的缝里就既不铺也不续，此后整场再无 DoT（实测 `fQrtxmF2LpcKJYPj-f4`：世界 382 149 到期、日志 382 759 移除、3560 在 **382 359**，因此丢掉 138 秒 DoT）。**修法**：世界记下"最近一次到期移除的状态 id/目标/时刻"，`ShouldApplyStatus` 在**刚刚到期**且距移除 ≤ `RefreshOnlyGraceMs = 1_900` 时也判挂着。**不重开 §29.5**：`_expiredStatusId` 只在"真挂过并到期"时写，从没挂过的 DoT 仍判 false；语料支持这个形状（31 份 parse 383 发 Iron Jaws，挂在时 374 发中 363 续、11 铺；真正缺失只有 9 发）。测试 `B1aSemanticsTests.IronJawsStillRefreshesADotThatOnlyJustExpiredButNeverInventsOne` 两个方向都钉（宽限改 0 ⇒ 红；`RefreshOnly` 短路 ⇒ 红）。**剩下的是多目标**：m2s 停在 74.2 % 而 `world/log ticks` 已是 105.3 %（世界比日志多跳），51.2 % 的窗口算 off-target，归 `dot-all-targets`。这一条又查过一次，成因已经钉死并撤回了一个看似有效的改法：m2s 是**两个 boss 交替上场**（`actors.json`：`id=12 Red Hot` / `id=18 Deep Blue`），单目标重放结构上表达不了它——actor 12 从 89 570 起不可选中、152 836 才回来，期间 DoT 挂在它身上照跳（实测全语料 21 份 parse、9 897 条 DoT 跳里 **657 条（6.64 %）落在该目标不可选中区间内**）。所以"目标不可选中就没有这一跳"是**错的**前提：照它把窗口截断能让读数涨到 92.9 / 95.5 / 95.5 %，代价是每份 parse 丢 20–40 条真实日志跳（`logTicks` 4720 → 4558），那是改分母（[negative-results.md](../ai-acr/negative-results.md) §21）。时间轴 json 那两段窗口本身没错，它覆盖的是"两个都不可选中"。m1s 那条也查过了（[negative-results.md](../ai-acr/negative-results.md) §22）：27 份 parse 确实共享一段 Boss 离场（交集 `[68807, 113652]`，长 44 845 ms），全语料 19 265 条 DoT 跳落在其中 **0 条**（与 m2s 相反）；但给它补全局 `untargetable` 段会让 **cast recall 7349 → 6811（−538 发）** 而 dot 一分不涨（484/530 → 484/530）——因为那 44.8 秒里诗人打了 8 346 发（占 7.05 %）在 add 上，全局段把 add 一起关掉了。`segments: []` 不是漏填：`evidence` 的判据是"连续 GCD 空档"，而 Boss 离场期间没有空档。真正缺的是**逐目标在场区间**（`targets` 的 `SpawnMs`/`DespawnMs`），同样卡在"重放是单目标结构"上。**要动它得先让重放支持多目标。****`key-buffs-beyond-141` 的两条主缺口已定性**（**m1s 69.9 %，判据 95 %**）：原先说 `3861` 是"时长病"**不成立**（那条探针读错了口径）。真正的根因是**发放通道的键**：`HawksEyeAfterWeaponUse` 按全局武器技能序号声明，而世界只给成功提交推进它，重放漏一发就整体前移一位。**已换成逐发通道**（`(动作 id, 该动作自己的第几次成功提交)`，`SimulatedProcScript.HawksEyeAfterActionUse` + `DeriveHawksEyePerAction`），三场 `3861` 280/308/308 → **442/539/508**，cast-recall 94.7/94.1/91.1 → **95.4/95.4/92.4 %**；消融（逐发分支短路成 `false`）逐位回到基线。同时纠正一条**错误归因**：`AGENTS.md` 里"日志时刻换算出的序号常落在没有 proc 声明的动作上"是错的——946 段锚点按动作分布恰好是 `{16495×784, 3560×81, 7406×32, 25783×28, 7407×21}`，正是满级全部五个 `Proc: HawksEye` 声明源（[negative-results.md](../ai-acr/negative-results.md) §23）。**"把起边锚到某处"那一族仍未成立**：`OrdinalBefore` 两版把 `7409` 未匹配从 150 翻到 317/328，锚到最近 proc 源那版 `3861` 308→298（§19、§19.4）；回看窗口的**宽度**也不是杠杆（关掉 recall 掉到 91.5 %、放宽到 24 格只换 0.3 点 recall 却把区间准确率从 32.5 % 压到 30.1 %，§19.1）。**下一步是逐发键上的配对**：`3861` 仍是 442/667 = 66.3 %、539/946 = 57.0 %、508/932 = 54.5 %，而数量已经对上（m1s `log n=946 / world n=972`），差在 `missing=393 / extra=436` 与时长（`logDurationP50=2494` vs `worldDurationP50=2623`）。容量不是瓶颈：20 份 parse 里记录下来的 proc 源 GCD 共 2 760 发，日志新开区间只有 946 段。**同轮还挖出一个真缺陷并对齐修掉**：`AlignProcScript` 的收敛判据比的是 `ScriptedGrantCount`（数量），而对齐改的是**序号**——12 格回看会把计数补回同一个数，于是"数量相同、序号不同"这个**最常见**的情形被当成已收敛，函数直接返回对齐前那份脚本，对齐静默不生效（实测只差 1 发 `cast`、1 条 `3861` 区间，没有任何东西会红）。改成比序号集合（`IsSameProcScript`）后 `7409` 未匹配 150→149，回归测试 `TheAlignmentConvergenceComparesOrdinalsNotGrantCounts` 钉这个形状。`2692` 是供给病（`16496`/`25784` 各 165 发、日志 `2692` 正好 165 次施加，严格 1:1；世界只挂 92 次）。（按 canonical run 计，不是去重聚合）给出**两个**成因：165 发绝峰箭模板里世界只接受 **107** 发，而接住的 107 发里只有 **69** 发是 `SoulVoice ≥ 80` 时打出的。所以"根在诗心产出少"的单因结论不成立。被拒那 58 发的**原因已由逐动作探针纠正**：GCD 侧几乎全是"缺 buff"（`7409` 18 条报"前提不满足：身上有状态 3861 或 128"），"当前不就绪"只剩 oGCD 个位数——早先"58 发被 GCD/动画锁拒"的说法是只盯 `16496` 单条动作混读出来的（[negative-results.md](../ai-acr/negative-results.md) §19.5）。同一轮的 `GCDSPREAD_PROBE` 也否掉了"固定中位数 GCD 带偏节奏"：被拒 GCD 的 `remaining` 几乎全为 0。 |
+| R2.1 | 已交付 | 闭 | 投影起点换成 `EmptyUnknown`；`CombatEndMs` 与 `PlanningHorizonEnd` 分离（`PlanScoringWindow` 显式裁剪并报 `IsTruncated`）；29 字段五列矩阵（契约 `brd-projection-v1.md` + `BardProjectionMatrix.Rows` + 17 条测试）；`GcdRemainingUnknown`/`AnimationLockUnknown` 两个显式未知位；自身状态表、敌人状态表、复唱层数、在途动作首次真正投影 |
+| R2.2 | 已交付 | 闭（协议层） | §5.4 两条宿主回归：`AttemptLedger.FindMatchingAttempt` 精确目标优先、唯一缺目标才通配；`RecordTerminal` 从同一 attempt 已有终态继承 `EffectiveAtMs`（两条记录保留、不合并——`OccurredAtMs` 与结算时刻是两个事实）。§5.5 四条旧缺陷：`BardObservation.Refresh` 按 `AttemptId` 折叠在途、删 `RecordGcd`（执行记忆只由真实提交推进）、`BardConstraintSource.ContributeMerged` 一次原子替换、`Owns` 按精确来源而非 `ai.bard:` 前缀。首动作 token：类型在 `src/AEAssist.ACR.Shared/Planning/PlanIntentToken.cs`，签发在 `BardPlannerBridge.TryReadFirstIntent`，消费在 `BardResolver.ResolveGcd` 的让路门；每帧重签、版本每帧 +1。另修一条 R2.1 遗留的真实缺陷：桥给内核的构造期视界原本是 `EventHorizonMs = 2000`，而内核把 `NowMs >= horizonMs` 当终止 ⇒ 战斗打过 2 秒后每个动作都判不合法、token 永远签不出来，**且没有任何读数报警**；现改成 `KernelHorizonMs = long.MaxValue`。测试：`AttemptLedgerTests` 3 条、`DecisionObservationTests` 4 条、`PlanConstraintSourceTests` 3 条、`PlanFirstIntentTests` 10 条 |
+| R3.1 | 已交付 | 闭（搜索口径） | §6.1 的前四条缺陷全部修掉并各自配一条反例：① 推进边改走 `kernel.RewardOfTransition(node.State, default, advanced, ...)`（默认动作 `ActionId == 0`、`IsWait == false`，`DirectRewardOf(0)` 返回 0 ⇒ 恰好只剩被动），与 `PlanIndependentReplay` 同一表达式；② 动作边展开前独立过 `IsLegal`（`Apply` 比它宽松），`CandidateActions` 的 `out truncated` 不再丢弃；③ 到视界时 `LedgerScore` + `EstimateOf` 进比较，`Score` 仍是重放可复现的 ledger 数、`EstimatedTotal` 才是比较分（`ComparisonUsedEstimate` 区分）；④ 深度到顶与前沿空分别归因为 `Depth`/`Capacity`/`InformationGap`，不再无条件报 `Exhausted`；两条边的排序分共用 `RankOf`（旧实现差整个 `V(start)`）。新增 `PlanFeasibility`（`Feasible`/`ProvenInfeasible`/`Unknown`）与 `PlanSearchTruncation`（`None`/`Candidates`/`Depth`/`Information`），`PlanSearchStopReason` 新增 `Capacity`/`InformationGap`，`Result.IsComplete` 改成 `StopReason.IsComplete() && DomainComplete`。测试 `test/AEAssist4.Planner.Tests/PlanSearchCorrectnessTests.cs` 9 条（自写 `ScriptedKernel` 逐项注入缺陷形状，手算 6000 / 7500 / 100 / 50 等判据）；**分辨力逐条验证**：把四处改动改回旧写法，对应测试各自转红（6000→0、100→10000、叶值→"方案无动作步"、截断位→`Exhausted`）。`AEAssist4.Planner.Tests` 712 条 / Failed 0 |
+| R3.2 | 已交付 | 闭（时间与容量半项） | §6.5 的时钟那一半：新增 `src/AEAssist4/Framework/Services/IComputeClock.cs`（与 `IClock` **分开**的服务），`Clock` 同时实现两个身份、`ServiceRegistrar.AddCore` 里两行手工映射把它们指向同一实例（`[Service(typeof(X))]` 只能表达一个服务类型），`CombatRoutineClockProvider` 的构造参数从 `IClock` 改成 `IComputeClock` —— **这是缺陷的实质修复点**：模拟器把 `IClock` 整体换成只随 `world.Advance()` 前进的虚拟时钟，于是预算在一次 `Run` 内部读数恒定、`PlanDeadline.IsExpired` 恒假、`Deadline` 结构上不可达。生产入口 `BardAiRotationEntry.CreatePolicy` 因此可以重新接上 `Clock = host?.Services.Get<ICombatRoutineClock>()`，并补出读数消费者（`PlannerLoopEnabled` / `PlanAttempts` / `LastPlanBudgetExercised` / `DeadlineStops` / `LastPlanIsComplete`，桥 → resolver → policy 三层转发）。同时修掉 `Result.Feasibility` 的判据（`IsComplete` 而不是 `DomainComplete`——"三个维度都没截断"与"搜到穷尽"是两件事，一次因到点停下的搜索会对空方案报 `ProvenInfeasible`），并给 `Run`/`GreedyDiveForSeed` 加**节点预算**（`nodeBudget`，与时钟预算正交：节点预算可复现用于对账、时钟预算测实时性；撞上报 `NodeBudget`）。测试：`ComputeClockTests` 3 条 + `ClockPrecisionTests` 的反射钉子 + `SimulatorEnvironmentTests` 的对照改写；**变异已验证**（provider 改回 `IClock` 时两条同时红）。基准：`replan high-pressure frames` 档（真 `BardPlannerBridge` + `BardObservation` + 60fps + 真计算时钟），高压帧 p99 **0.89 ms**、max **2.20 ms**、无方案率 **0.03%**；`Markdown` 加 `Max` 列与 Heavy 表；`B/frame` 与环境速度强相关，已明确排除出分配门禁 |
+| R4.1 | 已交付 | 闭（标签类型层） | §7.1 第 3 条"真实战斗结束为 terminal；预算截止是 truncated，不给零尾回报"现在有可编译载体：新增 `src/AEAssist.ACR.Shared/Planning/PlanEpisodeTermination.cs`（七档 + `IsTerminal`/`IsTruncated`/`IsKnown`/`Combine`/`Describe`/`Classify`），`PlanTeacherLabel` 加 `Termination`/`RolloutCount`/`ReturnToGoVariance`/`IsTerminalSample`（后者的默认值是 `Unknown` 而不是"战斗打完了"），`PlanTeacher.Aggregate` 做多 rollout 均值与**样本方差（除以 n−1）**，`PlanRollingTeacher` 逐段合并终止档，`PlanSample` 把 `Termination` 带进契约样本并在 `Validate()` 里加两条判据（`Oracle` 必须说清窗口怎么结束；声称真终局的样本末端补偿必须为零）。`Classify` 的判据**用调用方给的起点**，不用 `PlanOracle.Solve` 内部收紧过终点的那份——用后者会让 `HorizonReached` 永远不可达，而那正是本仓已经错过一次的"干净地穷尽一个提前钉死的窗口"的形状。测试 `test/AEAssist4.Planner.Tests/PlanTeacherTerminationTests.cs` 13 条全绿，四条判据各做过正反变异验证；`teacher-labels` 每格新增 `terminal=`/`truncated=`/`term=` 三列，六格实测 **terminal=0**（视界 600–20000ms 全早于 60000ms 战斗终点） |
+| R4.2 | 已交付 | 闭（模型产物层） | §7.2/§7.3 的产物层：新增 `src/AEAssist.ACR.Shared/Planning/PlanFeatures.cs`（**定序特征表** 68 维：32 总览 + 4 敌人槽 × 6 + 6 自身状态槽 × 2，配 10 个未知位掩码；目标槽按 `PlanTargetId.LifecycleOrdinal` 排序**不按 `ObjectId`**，超容量置截断标志并写进特征；自身状态按剩余时间降序、同剩余按 `StatusId` 升序，选择排序不分配）、`PlanActivation.cs`、`PlanMlp.cs`（固定拓扑单隐层，权重规范顺序 = 隐层行优先 → 隐层偏置 → 输出权重 → 输出偏置，`WeightCountFor` 由拓扑唯一决定；前向纯标量循环、预分配 scratch、**不做归一化**——归一化藏进前向会让"训练与推理各归一一次"完全看不见）、`PlanGoldenVector.cs`、`PlanFeatureNormalization.cs`（尺度必须严格为正：0 会让 `(x−mean)/0` 把整行污染成 NaN，症状是"输出恒为 NaN"）、`PlanModelBundle.cs`、`PlanModelBundleLoader.cs`、`LoadedPlanModel.cs`、`PlanBundleVerdict.cs`、`PlanModelBundleSerializer.cs`。**判据收敛到一处**：第一版把版本/形状/有限性校验写进 `PlanModelBundle` 构造器，于是装载器里那些分支永远执行不到（"看起来在检查、实际是装饰"），已返工成构造器只保存、`PlanModelBundleLoader.Inspect/Load` 是唯一判定者、`LoadedPlanModel` 是唯一可估值产物（构造函数私有）。十档 `PlanBundleRejection` 每档对应一种处置；`Load` 抛而不返回可忽略值。黄金向量**由导出时那个前向算出**（不是手写期望值），因为手写的验的是"我以为前向是什么"、导出算的验的是"包内那条与训练器那条是不是同一条"；加载时强制要求 `MissingInput` 与 `Saturated` 两类各至少一条，容差用**环境声明的**而不是产物自报的。保存/重载用 BCL JSON（`R` 往返格式），非有限值连落盘都做不到（BCL 默认拒写 NaN，**没有**打开 `AllowNamedFloatingPointLiterals`）。测试 `test/AEAssist4.Planner.Tests/PlanModelBundleTests.cs` **24 条**全绿，五处判据（归一秒度、黄金不符、出处为空、黄金类别覆盖、隐层宽）逐条做过正反变异验证；`AEAssist4.Planner.Tests` **749 条 / Failed 0** |
+| R4.3 | 已交付 | 闭（唯一生产半边 + D3/D4 两条 opt-in 叶子层已删） | **R4.3 之前的确切缺口**：`PlanFirstIntentGate.Route` 在 token 归属本 lane 时返回 `PlanLaneRouting.Own`，但两条 lane 都没有消费它——`BardResolver.ResolveGcd` 只问 `MustYield`（让路是否定式的），"该出哪一手"仍由 `_decision.Select(...)` 的束搜索各算一次。于是协议只在"首动作是 oGCD"这一种情形下看得见效果。本轮把 `Own` 接上：`BardResolver` 新增 `TryResolveFirstIntent`（token 的机制动作 id → `BardAction` 的唯一翻译点，四道递进拒绝：包不认识的动作、tag 不匹配、目标当帧不可打、安全门）与 `FindTarget`（只在当前目标 + 两个焦点里按 `ObjectId` 找**观测层的真 `BardTarget`**，不凭投影伪造——DoT 剩余只存在于观测层，伪造会让"复活后不重上 DoT"的门读到 0 剩余而失效）；`BardPlannerBridge.TryResolveTarget` 只把 `PlanTargetId` 换成 `ObjectId`，不造目标。两条 lane 各新增一个 `Own` 分支，命中时置 `LastGcd/OgcdFromFirstIntent = true` 且 `LastGcd/OgcdScore = NaN`（**没经过搜索就不许报搜索分**）。新增读数 `LastIntentRejectReason`（`unknown-action`/`wrong-lane-kind`/`burst-switch-held`）：首动作被拒时两条 lane 都静默退回搜索，症状是"方案说先打 X、实际打了 Y"，而这三类原因的处置完全不同。契约 `docs/contracts/brd-top20-boundary-v1.md` 的 `唯一链` 行改 `R2.2 / R4.3 / PASS`。**删除侧本轮也动了**：按同一份契约的删除清单移除了 D3 影子价格与 D4 续期价值两条 opt-in 叶子层——`BardPrices` / `BardUtility` / `BardUtilityFeatures` / `BardUtilityActionFeatures`、训练器 `Prices/`（4 文件）与 `Utility/`（6 文件）两个整夹、`PriceCommand` / `UtilityCommand`、`PriceFitTests` / `UtilityTests`，以及 `--prices*` / `--utility*` / `eval prices` / `eval utility` 全部开关与 dispatch。选这两条是因为生产默认 `null`、CI 从不运行、负结果已落盘（D3 留出 −1.98 %，D4 两轮 −6.912 % / −6.608 %），删完叶子表达式是字面量 `BardSequenceValuation.LeafScore(in roll, _horizonEndMs)`，与原 `Prices == null && Utility == null` 逐位相同。**旧决策主链一行未动**（约 1500 处引用，见下方边界段）。 | `test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs` 15 条（新增 `TheOwnedGcdLaneEmitsTheActionThePlanSays`、`TheOwnedOgcdLaneEmitsTheActionThePlanSays`、`AnActionIdThePackageDoesNotKnowFallsBackToTheSearch`、`APlanNamingATargetThatDoesNotExistIsNeverSigned`）；`BardResolver.TryResolveFirstIntent` / `FindTarget`；`BardPlannerBridge.TryResolveTarget` | **变异已验证**：两条 `Own` 分支各自改成 `if (false && ...)` 后，只有对应那一条测试转红；`TryReadFirstIntent` 的 `IsLegal` 门短路后 `TheBridgeRefusesToSignAnActionThatIsNoLongerLegal` 与 `APlanNamingATarget...` 双双转红。 |
+
+R2.2 的"闭"只到**协议层**：§5.2 的那条唯一链有 token 的形状、签发点与消费点，而本轮之前**没有方案源**——`Step` 交出的下一状态被丢弃，选招仍是束搜索，`AdoptPlan` 只有测试在调。R3.2 把 `Clock` 重新接上（计算时钟 + 读数消费者），所以"回路上有读数"这句成立；R4.3 又把 `Own` 路由接上，所以"首动作 token 决定选招"这句现在也成立（两条 lane 各一条测试钉住）。但**方案源本身仍未接线**：`BardResolver.Refresh` 里 `_planning.AdvanceThroughOneEvent` 之后 `_loop` 交出的 `next` 仍被丢弃，token 只有在缓存里已有方案时才签得出来，而缓存里那份仍由 `RunPlannerLoop` 的搜索写入。
+
+**2026-10-30 试过接上，不成立，已撤回**（`docs/ai-acr/negative-results.md` §20）。把执行档的 `next` 采用下来、让 `AdvanceToNextEvent` 让路之后，回路**一步也执行不了**：每帧该函数第一步是 `Project(...)`，把 `NowMs` 钉在本帧时刻，而缓存里的方案建在上一帧的锚点上、推进步是**绝对**时刻（实测 `adv->5900`，此时 `now=5650`）；`PlanExecutionLoop.StepAdvance` 用内核在当前状态重新导出下一事件（实测 `kernelNext=7650`，即视界本身），与 5900 不等即判 `LateArrival` + `StalePlan`，游标原地不动。读数 `attempts=20 adopted=20 steps=0 outcome=NeedsPlan reason=StalePlan`——`PlansAdopted` 每帧 +1 而 `StepsExecuted` 恒 0，**从读数上完全看不出异常**。
+
+根因是**"每帧重新投影"与"方案跨帧存活"两个前提互斥**，不是接线位置的问题；调大 `EventHorizonMs` 也不解决（方案活得更久但仍每帧重建）。要真接上得先决定哪一边让步：要么让回路在同一帧内连续执行到追上时间，要么让投影在已有方案的视界内不重置 `NowMs`。**这是设计决定，不是一处 `if`**，所以缺口如实保留，代码注释里写明了原因。
+
+这一轮唯一的正向产物是**读数转发**（已保留）：`BardPlannerBridge` / `BardResolver` / `BardPolicy` 各加 `LoopStepsExecuted` / `LoopProvisionalExecutions` / `LoopConclusiveExecutions` / `LastLoopOutcome` / `LastLoopReplanReason`。在此之前回路自己的 `StepsExecuted` 与出口档在包外**一个读者都没有**，缺口能藏这么久正是因为它不可观测。回归测试 `PlanFirstIntentTests.ThePlanLoopProducesPlansButItsStepsAreDiscarded` 钉住缺口的存在（含 `StalePlan` 这个指纹），它变红时先查清是"真的接上了"还是"方案都产不出来了"。
+
+R3.1 的"闭"只到**搜索口径**：§6.1 前四条已修且有反例钉住，但两条边同尺度的**排序**正确性没有被测试覆盖——试过两次都做不出分辨力（预算充足时搜索是穷尽的，展开顺序不影响最终解；把 `RankOf` 改回旧写法后测试仍然全绿），于是那条测试被删掉，而不是留下一条永远会绿的假证据。**R3.2 已补上它缺的那个工具**（`PlanDeadlineSearch.Run(..., int nodeBudget)`），但排序敏感性测试本身**仍未写**——它现在可测，只是不在 R3.2 的清单里，留给 P5 或专门的正确性补丁。另有两处**未修**：`PlanValueInducedSearch` 里存在同一对缺陷（动作边减 `baseline`、推进边不减），它不在本轮清单内；第 5 条缺陷（每条边复制 `PlanStep[]`）有意留给 P5。
+
+R3.2 的"闭"只到**时间**：容量那一半（arena、前沿/父索引/事件池/推理 scratch 全部计内存、满容量显式截断、稳态热路径零分配）没有动。实际读数：高压重规划帧 `B/frame` 约 175–180 KB，其中绝大部分是搜索每节点复制 `PlanStep[]` 与前沿堆扩容——那就是 P5 的量。此外**高压帧 max 2.20 ms 超过审查 §6.5 的 2 ms 验收线**（p99 0.89 ms 在线上），如实记录、未掩饰；要关掉需要把收尾路径预分配化。
+
+R4.1 的"闭"只到**类型层**：§7.1 第 3 条那句"真实战斗结束为 terminal；预算截止是 truncated，不给零尾回报"现在有可编译的载体——
+新增 `src/AEAssist.ACR.Shared/Planning/PlanEpisodeTermination.cs`（七档：`Unknown` / `CombatEnded` / `Died` / `HorizonReached` / `CapReached` / `BudgetReached` / `InformationGap`，加 `IsTerminal` / `IsTruncated` / `IsKnown` / `Combine` / `Describe` / `Classify`），`PlanTeacherLabel` 加 `Termination` / `RolloutCount` / `ReturnToGoVariance` / `IsTerminalSample`，`PlanTeacher.Aggregate` 做多 rollout 的均值与**样本方差（除以 n−1）**，`PlanSample` 把 `Termination` 带进契约样本并在 `Validate()` 里加两条判据（`Oracle` 必须说清窗口怎么结束；声称真终局的样本末端补偿必须为零）。
+
+**判据为什么不能靠 `Confidence` 推**：那三档说的是"我有多信这个数"，`Termination` 说的是"视界之外还有没有未来"，两者正交。最容易错的是第三种形状——**搜索很干净地穷尽了，但它穷尽的是一个提前钉死的窗口**：`OptimalityProven` 为真、`CapReached` 为假、既有读数全部正常，只有"这个窗口早于战斗终点"这一个事实能说明末端那笔 0 是"我算到这儿为止"。本仓已在这个形状上错过一次（`PlanTeacher.ReplayTerminalValue` 曾把 `CombatEndMs` 钉在视界上，48 个样本 `tv` 全 0 而 `Validate()` 只查 `NaN`）。因此 `Classify` 的判据**必须用调用方给的起点**，不能用 `PlanOracle.Solve` 内部收紧过终点的那份——用后者会让 `HorizonReached` 这一档永远不可达。
+
+**实测读数**（`teacher-labels` 六格，新增 `terminal=`/`truncated=`/`term=` 三列）：`MinimalVerifiable`/`BasicMechanics` 是 `term=horizon-reached=8`，`FullCycle`/`NonStandardResources`/`Disruption` 是 `term=budget-reached=8`，`Obligations` 是 `horizon-reached=1+budget-reached=7`；**六格 `terminal=0`** —— 课程里的视界（600–20000 ms）全部早于 60 000 ms 的战斗终点，所以一格终局样本都没有。这正是这个功能该报的东西：此前那六行只写 `usable=8`，看上去像"标签齐了"。
+
+**测试**：`test/AEAssist4.Planner.Tests/PlanTeacherTerminationTests.cs` 13 条，全绿；`PlanTeacherTests` 既有 17 条不变。四条判据各做过**正反两侧的变异验证**——把 `ClassifyWindow` 的"窗口早于终点"分支短路成 `false` ⇒ `AWindowEndingBeforeTheCombatIsATruncationNotATerminal` 与 `TheRollingTeacherCombinesTheTerminationAcrossSegments` 双双转红；把方差从我写的 `/(n−1)` 改成 `/(n)` ⇒ 10000 变 6666.7；把 `Combine` 的 `Unknown` 分支短路 ⇒ 报 `CombatEnded`；把 `Validate` 的新判据短路 ⇒ `null`。
+
+R4.2 的"闭"只到**模型产物层**：§7.2 的定序特征表、§7.3 的产物清单与拒载判据、以及"保存/重载推理一致"现在都有可编译载体，但**包启动接线没做**——`PlanModelBundleLoader.Load` 今天没有任何生产调用方，`BardAiPackageEntry.CreateRotation` 也还没有加载模型的路径。所以"一份坏产物会让 ACR 拒绝启动"这句话**今天不成立**，它需要的是 `CreateRotation` 里的一次 `Load` 加一次抛，那归 R4.3（唯一生产与删除）。
+
+**两处刻意的设计选择，以及为什么**：
+
+- **判据只能有一处。** 第一版我把版本/形状/有限性/归一校验写进了 `PlanModelBundle` 的构造器，于是 `PlanModelBundleLoader.Inspect` 里对应的分支**永远执行不到**——构造期已经抛了。那正是本仓反复禁止的"看起来在检查、实际是装饰"。返工后的分工是：`PlanModelBundle` 只保存字段（全部属性可空）、`PlanModelBundleLoader` 是唯一判定者、`LoadedPlanModel` 是唯一可估值的产物（构造函数私有，`internal Create` 只给 loader 用）。这么改的收益立刻可见：`PlanModelBundleTests` 里那些"断言 `Inspect` 返回 `Shape`/`NonFinite`/`Normalization`"的测试，在旧结构下会变成构造期抛异常而当场红——**于是那些分支不可能悄悄变成装饰**。
+- **黄金向量必须是"导出时算出来的"，不是手写的。** 手写的期望值验的是"我以为我的前向是什么"；导出时算的验的是"包内那条前向与训练器那条是不是同一条"。后者才是会悄悄坏掉的那个——两份代码各自都自洽，合起来才错。加载时还强制要求 `MissingInput` 与 `Saturated` 两类向量各至少一条：只拿一批正常样本对账，会让"掩码全置上时数学上仍然对"这种情形从来没被走到过，而矩阵乘法最容易在饱和区算错。容差用**装载环境声明的**那个，不用产物自报的——否则一份把容差写成 `1e9` 的产物可以自证清白（`TheToleranceComesFromTheLoadEnvironmentNotFromTheBundle` 同时钉住了两个方向）。
+
+**实测与变异验证**：`test/AEAssist4.Planner.Tests/PlanModelBundleTests.cs` 24 条全绿；五处判据逐条做过正反变异——把归一秒度判据短路成 `false` ⇒ `AZeroNormalizationScaleIsRejected` 转红；把黄金对账短路 ⇒ `AGoldenMismatchIsRejected` 与 `TheToleranceComesFromTheLoadEnvironmentNotFromTheBundle` 双双转红；把出处非空判据短路 ⇒ `AnEmptyProvenanceIsRejected` 转红；把必需类别循环改成空集合 ⇒ `AMissingGoldenCategoryIsRejected` 转红；把隐层宽区间判据短路 ⇒ `AHiddenWidthOutsideTheAllowedRangeIsRejected` 以 `PlanMlp` 的异常转红（说明该判据确实挡在构造之前，而不只是重复了它）。`AEAssist4.Planner.Tests` 从 725 条涨到 **749 条 / Failed 0**。
+
+**仍未做**：训练本身没有动——`PlanLinearValue` 仍是 3 个特征（剩余时间、自身状态数、首目标状态数），新的 68 维定序特征表**只有生产侧的类型与编码，没有拟合器**；`BardTuning` 的 10 维删除也还没开始（210 处引用、49 个文件），按删除清单仍归 R4.3。契约 §7.1 末段点名的训练任务书（激活、loss、优化器、学习率、批量、epoch 上限、梯度裁剪、早停指标、初始化 seed、算力上限）**一个字都没写**——本轮只把这些选择做成产物里的字段（`HiddenCount` / `Activation` / `LabelUnit` / `ComputeBudgetMicroseconds` / `NodeBudget`），没有做任何"选哪一组"的实验。这是有意为之：先有可拒载的容器，再有往里装的东西；反过来做会让"训练得怎么样"与"产物合不合格"两件事在同一个未定型的地方纠缠。
+
+**一处中途被推翻的做法**（记录，避免以后再犯）：我最初让 `ToSample` 把截断的 `Proven` 标签降级成 `HighBudgetTeacher`，想让"截断不冒充 oracle"。被既有测试 `TheTeacherProducesContractSamples` 立刻挡下（Expected Oracle / Actual HighBudgetTeacher）——**那是对的，而我的改动是错的**：一次在 600ms 窗口内穷尽的搜索确实证明了"在这个窗口内最优"，降级会让这个真实事实消失。等级回答"搜索得怎么样"，`Termination` 回答"窗口到哪儿为止"，两维都要有、谁都不替谁说话。正确的落点是 `IsTerminalSample` 与 `Validate` 的新判据。
+
+R4.3 的"闭"**只到唯一生产那一半，删除那一半只做完了两条 opt-in 叶子层**。`Own` 路由现在真的决定选招，首动作被拒也有了可读的理由。删除侧本轮按边界契约的删除清单移除了 D3 影子价格与 D4 续期价值：`BardPrices` + `BardUtility` + `BardUtilityFeatures` + `BardUtilityActionFeatures` 四个类型、训练器 `Prices/`（4 个文件）与 `Utility/`（6 个文件）两个整夹、`PriceCommand` / `UtilityCommand`、`PriceFitTests` / `UtilityTests` 两个测试类，以及 `--prices` / `--utility` / `eval prices` / `eval utility` 的全部开关与 dispatch。选这两条是因为证据齐：负结果已落盘（D3 Selection −0.73 % / 留出 −1.98 %，门槛 ≤ 0.5 %；D4 两轮 −6.912 % / −6.608 %，门槛 +0.4968 %），生产默认 `null`、CI 从不运行，删掉不改变任何生产行为——叶子表达式现在是字面量 `BardSequenceValuation.LeafScore(in roll, _horizonEndMs)`，与原 `Prices == null && Utility == null` 路径逐位相同。但**旧决策主链一行没动**——`BardTuning` 234 处、`BardSequenceSearch` 207 处、`BardPolicy` 190 处、`BardRollout` 189 处、`BardDamageModel` 136 处、`BardDotValuation` 124 处等**约 1500 处引用、49 个文件**仍在（这些是删掉 D3/D4 之后重测的数，与删除清单同步），旧决策链照常参与选招，所以"旧决策零生产构造"这一格**依然不成立**。主链删除必须独立成轮：它跨 `src`/`test`/`tools` 三层，且本文件 §10.1 明写"不能删红测试来宣布旧链退出"、"新旧策略不得同时可选"。未决决策「旧 schema 显式拒绝名单」也因此保持 `未决`——名单要从被删掉的那些配置键与权重长度里长出来，主链没删就无从定。"三宿主同输入轨迹"同样尚未开始。
+
+**同一轮补上的一个真缺陷：`Own` 交出去之后不推进游标。** `BardPlannerBridge` 里 `_cache.` 原本只有三处（`Reset` 的 `Clear`、`AdoptPlan` 的 `Store`、`TryReadFirstIntent` 的读），**全类没有一处 `AdvanceCursor()`**。于是 `TryReadFirstIntent` 每帧都从 `entry.AlignTo(nowMs).StepIndex` 重读同一格：一条方案在它的**整个视界**里反复重签同一个首动作，两秒视界等于三到四发 GCD 全部被同一发顶掉。症状是"方案说先补伶仃、结果连补三次"。它长期没被发现，是因为视界到点就整体换方案——到期这件事把游标没动盖住了。修法是 `ConsumeFirstIntent()`（`_cache.Store(entry.AdvanceCursor())`，只推进一格不清空，剩下的步仍按顺序交），两条 `Own` 分支命中后各调一次。**这条测试一开始是假绿的两次**：先用 `GcdPlan` 的两秒视界，第二帧不签是因为"越过视界"；改成二十秒视界但只推进 600 ms，第二帧不签是因为"GCD 还没转好"。两条都是独立判据，与游标无关。只有二十秒视界 **加** 跨过一整格 GCD（`world.Advance(2_600)`）之后仍然重签，才是游标的问题——那时测试红在 `LastGcdFromFirstIntent` 上。变异验证：把 GCD 分支那句改成 `if (false)`，`AConsumedStepIsNotSignedAgainOnTheNextFrame` 单条红；恢复后 Bard 命名空间 55 条全绿。
+
+**另一半被证明是通的：方案由 owner 自己产出，不是只有测试能塞。** 此前所有首动作测试都走 `AdoptPlan`，证明的是"给一条方案，两条 lane 会用"，证不到"生产里真的有人产出方案"。`TheOwnerProducesThePlanTheLanesConsume` 只给一个亚帧时钟（生产装配在有 `ICombatRoutineClock` 时就是这一档），让 `Refresh` 每帧跑执行回路，实测读数 **`attempts=20 adopted=20 empty=0`**（20 帧 × 250 ms）。所以判据能钉住"真的接受了方案"，而不只是"回路跑起来了"——后者一个 `PlanAttempts > 0` 就够，"搜了但没人接受"同样满足它。`BardPolicy` 与 `BardResolver` 为此各补两个转发读数 `PlansAdopted` / `EmptyPlanAttempts`（桥里本来就有，中间两层没转）。变异验证：把 `PlansAdopted++` 去掉（模拟"接受了但没人记得"），`adopted + empty == attempts` 立刻红。
+
+**这一轮删除里最值得记住的一条**：删掉一个重载会让原调用点**静默绑到另一个重载**。`BardSequenceSearch` 里私有 `LeafScore(in BardRollout, int usedGcdSlots)` 被删后，`LeafScore(in rootNode.Rollout, 0)` 与 `LeafScore(in node.Rollout, node.Decided)` 照样编译通过——它们会绑到 `public static LeafScore(in BardRollout, long horizonEndMs)`，把 GCD 槽数当成毫秒视界传进去，读数当场变成另一套而不报错。所以删除的验收不是"能编译"，是**逐个调用点看清楚它现在绑到谁**。
+
+**一次过程事故（写进记录，避免重演）**：为撤销一处变异我跑了 `git checkout -- src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs`，而该文件此前 R2.2/R3.2/R4.3 的所有改动都处于**未提交**状态（仓库 HEAD 是 `193199e`，本身已是 R2.1 及以前），于是整份文件被退回 410 行、构建 12 处 `CS1061`。逐段重建后构建与测试恢复。**教训：本仓改动基本都在未提交状态，撤销变异只能用 `Copy-Item` 备份 + `Move-Item` 恢复，绝不能用 `git checkout -- <path>`。**
+
+R4.1 的缺口：**生产上还没有任何调用方做多次续跑**——`PlanTeacher.Aggregate` 今天只有测试在调，`teacher-labels` 每一步仍是单次 `LabelAll`，所以"方差被真的报出来"要等续跑接线。`teacher 版本` 那一项也没做：`PlanTeacherLabel` 上没有版本字段，`EnvironmentHash`/`ModelHash` 折在 `Versions` 里但没进标签。
+
+R1.4 的两类缺口要分开看，修法不同：
+
+1. **recall 缺口（FAIL，已修一截）**：世界漏复现日志打过的技能。归因已逐条列出——`7409` 前提不满足（身上有 3861/128）、`36975` 与 `3558` 当前不就绪、Battle Voice 在动画锁内被拒（>500 ms 队列吃不下）。
+
+   **一条实测探针（用于分清"哪个缺口值得修"）**：把 `ProcScriptDeriver` 的鹰眼下发改成"每一发武器技能都给一次鹰眼"
+   （`hawksEye.Add(every)`，临时探针，已恢复），m1s 的 recall 从 `6786/7813 = 86.9 %` 涨到 `7023/7813 = 89.9 %`，
+   且 `7409` 的"前提不满足"整类失配消失。**结论：那 276 条不是世界机制算错，而是 proc 序号对不上**——记录侧的序号
+   数的是"记录里第几发 GCD"，而世界只给**成功提交**的 GCD 推进 `_weaponUseCount`；重放每漏一发 GCD，此后每个鹰眼
+   序号就整体前移一位，辉耀箭就再也对不上。推导器留 `HawksEyeLookbackGcds = 12` 的回看窗口正是为此，但错开的位数超过
+   1 位时补位也不够。**"多给鹰眼"不是修法**（那只是把分母凑上来）。
+
+   **已落盘的正解**：`ProcScriptDeriver.Derive(actions, acceptedPrefix)` 收一份"前 k 条记录 GCD 里世界接受了几发"的前缀，
+   序号按它取；`FidelityFightRunner.AlignProcScript` 重放 → 按 `canonical.Attempts` 算前缀 → 重推脚本 → 再重放，最多 3 轮，
+   **只在接受数增加时采纳**（对齐之后反而更差就留上一轮那份），不收敛也不抛。轮次实测是单调收敛的（m1s 一条 parse：
+   `353 → 357 → 360`）。前缀长度是契约的一部分（"记录 GCD 数 + 1"），少一项会静默错位，所以当场抛。三副本 recall
+   `84.9 → 86.9 → 94.7`、`86.9 → 88.8 → 94.0`、`80.6 → 82.0 → 91.1`。
+
+   **同一条探针的另一半**：把 500 ms 的 requeue 窗口关掉（探针），recall 掉到 `6125/7813 = 78.4 %`——说明那个队列
+   本来就在替时序错位兜底。**仍未到 99 %**：剩下的是真机制差（`3558` 的诗心层数、`36975` 的充能节拍、Battle Voice
+   在动画锁内被拒），不是口径差，也不能靠调鹰眼概率或回看窗口关上。
+
+   **第三段：排队等待量本身接错了一条 lane（本轮，`+8` 点）。** proc 序号对齐之后，`reasons` 里最大的一类仍是
+   「`3558` 当前不就绪」。探针（`CHARGE_PROBE=1`）打出的是 `id=3558 cd=25 charges=0/1 gcd=1684`——自己的复唱只剩
+   25 ms 却被判成不就绪。原因是重排队对两条 lane 用了同一个等待量 `max(剩余 GCD, 复唱)`：oGCD 本该插在 GCD 中间打，
+   `max(1684, 25)` 越过 500 ms 上限，整发放弃。症状不是"打不出去"而是"晚了半秒"，所以在报告里只表现成"没在 100 ms
+   内对上"。修法是分 lane：GCD 仍等 `max(剩余 GCD, 复唱)`，oGCD 等 `max(动画锁, 复唱)`；动画锁**没有**一起放宽
+   （有测试钉住 600 ms 仍要等满）。三副本 recall 因此到 `94.7 / 94.0 / 91.1 %`，`buff-battle-voice` 在 lindwurm 与
+   m1s 转 PASS。三条测试在 `test/AEAssist4.BardAI.Fidelity/DirectWorldReplayTests.cs`，改回共用 GCD 剩余时前两条同时红。
+2. **`key-buffs-beyond-141`（已从 `UNTESTED` 转实测 `FAIL`，本轮）**：原先以为是"缺读取器"，实测是**清单只列了 4 个状态**——日志里 `applybuff` 对 125/128/2692/2964/3861/3862/3863 都有事件（同一份缓存里 `1003861=75`、`2692=12`、`2964=77`），只是 `FidelityLogData.IsModelledBuff` 硬编码了 `141/2216/2217/2218` 四个，其余被判成 `unmodelled` 只计数不进区间。现在 `IsModelledBuff` 读 `CertifiedBuffStatuses`（从技能表 `Side == Self` 推），读数 61.7 / 55.9 / 54.6 %（判据 95 %）。**棘轮分母没动**：`GateBuffStatuses` 仍只列那四个，扩展前后 141/2216/2217/2218 的读数一字未变（`89/100`、`14/16`、`9/14`、`13/14`）。主力缺口是真机制差：鹰眼 3861 在 m1s 是 `282/946`，`logDurP50=2494` 而 `worldDurP50=4988`——世界在"没打出辉煌箭"时也让鹰眼挂着，日志里它会被消耗；爆破箭就绪 2692 是 `74/165`。
+3. **`critical-mapping`（已从 `UNTESTED` 转实测 `FAIL`，本轮）**：原先记的理由是"只对账 cast"，实际是**两处都没记**——世界侧 `DiagnosticDamageEvent` 只在 `isDot` 分支写入（直伤一次都不进账），日志侧 `case "damage"` 只把 DoT 跳收进 `dotTicks`（其余直接丢）。两处补上后这一项有了分母（三副本 5 133 / 7 517 / 8 094 条直伤），读数 94.1 / 87.8 / 75.7 %（判据 100 %）。
+   两个坑写进记录：① **配对必须锚到 cast**，日志的 `damage.timestamp` 比产生它的 `cast` 晚 533–1955 ms（服务器结算节拍，与 `applybuff` 的 −624 ms 同类），直接比会把每一发都判成没对上（第一次读数 `56/7517` 就是这个假象）；② **排除名单必须显式**，自动攻击（`guid 8`，每场 3 516 发）与药（状态 49）世界都不建模，写成 `excluded: none` 等于把实测存在的排除项说没了。
+   `gaugeupdate` 仍是死结：全语料 7 298 条的 `sourceID` 都是 `null`，一份战斗只有一个 `gaugeID`，"是不是诗人的"没有判据，它不在分母里也不假装测过。
+
+**本轮（2026-10-30 续）把 `key-buffs-beyond-141` 的两条主缺口定性到机制层**，判据 95 %、当前 61.7 / 55.9 / 54.6 %：
+4. **`3861` 是时长病，但"消耗没走到"的猜想已被证伪**：m1s `307/946`（`missing=619` / `extra=543`），
+   `logDurP50=2494` 而 `worldDurP50=4991`——世界区间恰好两倍长。在 `FidelityFightRunner` 临时数世界的
+   `3861` 事件（`removed` 与"同刻 ±50 ms 内有已接受的 7409/16494"），逐 parse 得到
+   **`removed == removedByRefulgent` 完全相等**（`31=31`、`45=45`、`44=44` …），且 `removed ≈ applied` 的一半
+   （`68 → 31`、`80 → 45`）。⇒ 辉煌箭**确实在消耗**鹰眼；多出来的时长来自世界多挂的 543 条 `extra`
+   （重放打出的那一发在日志里可能根本没触发）。修法是让"哪一发该给鹰眼"与日志锚定，**不是把 30 000 改小**
+   ——那会把"窗口外合法挂着"的那部分一起砍掉。探针已恢复。
+
+   **"改成日志锚定"这条路已经走过七次，全部是负结果（见 [negative-results.md](../ai-acr/negative-results.md) §19 / §19.4 / §19.6）。**
+   用 `3861` 的 `applybuff` 起边经 `FflogsV2ProcScript.OrdinalBefore` 换算成武器技能序号，两版读数
+   （`ordinal - 1` 与 `+1` 修正）都把 `7409` 未匹配从 150 推到 **317 / 328**，`3861` 的世界区间从 850 掉到
+   634 / 628。原因是世界**只在声明了 `Proc: HawksEye` 的那一发**上发放，日志时刻换算出的序号常常落在没有
+   proc 声明的动作上，于是脚本声明了、世界无处可挂，整条 30 秒窗口反而丢失。`HawksEyeLookbackGcds = 12`
+   的回看窗口看上去像多给运气，实际是在给世界**多个可挂点**。
+   **§19.6 把三个坑都填上之后仍然要拿 recall 换区间**：锚点换成 `AnchoredStartMs`（① 结算延迟）+ 
+   经 `acceptedPrefix` 换世界序号（② 重放漏 GCD 后序号前移）+ 落点不是 proc 源就回看（③），这一版把 
+   `3861` 从 32.6 % 抬到 **38.8 %**（308 → 367、missing 618 → 563、extra 543 → 384，前六次唯一变好的一版），
+   但 cast 三副本一起掉（7349 → 7276、5632 → 5580、6912 → 6851）。并集版更差（cast 只多 2/11/16 发，
+   `3861` 在 m1s/m2s 反而低于基线）——两套推导的可挂点**已经饱和**。⇒ 七次尝试的一致结论：
+   `HawksEyeAfterWeaponUse` 这套按武器技能序号声明的接口无论怎么推导都无法同时满足位置准与发得出去，
+   这是**接口形状**的问题。所以剩下的修法只能是改**发放通道**（让世界在提交时直接查这一发发不发），
+   不是继续在推导器里找口径，也不是把序号换成日志时刻。
+5. **`2692` 是供给病，根在诗心的产出**：m1s `91/165`（`missing=73` / `extra=1`），时长完全对得上
+   （2 496 vs 2 497）。决定性读数是配对关系——`reference-101` 里 `16496`（绝峰箭）与 `25784`（爆破箭）
+   **各 165 发**，日志侧 `2692` 也正好 **165 次**施加，真机上是严格 1:1（每发绝峰箭都给、下一发吃掉），
+   即玩家只在 `SoulVoice ≥ 80` 时才打绝峰箭。世界只挂上 **92** 次 ⇒ 73 发绝峰箭落下时世界 `SoulVoice < 80`。
+   灵魂之声跟着**诗心**走（每次 +5，`BardGaugeFacts.ProcPermille = 800`）；`castGauge` 是动作落下之前的
+   快照（`SimulatedCombatWorld.Action.cs:208`），条件判定本身没错位。**探针实测（已恢复）**：
+   `apexTemplate=165 accepted=107 acceptedSv80Plus=69 rejected=58` ⇒ 世界只接住 107/165 发绝峰箭，
+   且其中只有 69 发落在 `SoulVoice ≥ 80`。世界实际挂上 92 次 ⇒ 还有别的授予路径。
+   **探针汇总必须按单次 run 计数**（每份 parse 会跑 canonical + 最多 3 轮 AlignProcScript + direct，
+   去重会得到 523/525 的污染读数）。
+
+   **那 58 发的归因后来被逐动作聚合推翻（见 [negative-results.md](../ai-acr/negative-results.md) §19.5）**：
+   当时读的是"绝峰箭这一条动作被拒 58 发"，把它写成了"GCD / 动画锁、不是资源"。按动作和原因重新聚合之后，
+   **GCD 侧几乎全是"前提不满足"**（7409 缺 3861/128 最多、25784 缺 2692 次之），"当前不就绪"只剩
+   oGCD 侧的个位数（36975 / 117）。同一份探针还打印了每条被拒 GCD 的 `sinceLast` 与 `remaining`，
+   `remaining` 几乎全是 **0**（GCD 早转好了）——所以"GCD 间隔用全场中位数会带偏节奏"这条路线也一并否掉。
+   R1.4 的 recall 缺口几乎全在**状态发放**（3861 / 2692），不在时序精度。
+
+按 §9 的 R1.4 行"未测不得通过"，当前状态是**未通过**，不是"通过但读数偏低"。

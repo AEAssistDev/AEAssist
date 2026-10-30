@@ -190,7 +190,17 @@ public sealed class BardMechanicsNumberTests
     /// <para>
     /// 这是三首歌里唯一"诗心不显示层数"的那种，也是唯一会改复唱的那种。把三条压成一条
     /// （例如"贤者也加层"或"减复唱对三首歌都生效"）在读数上只会表现为资源多一点，看不出原因。
-    /// 手算：一首贤者歌判 14 次、4/5 给 11 次 → 灵魂之声 <c>11 × 5 = 55</c>、诗心恒 0。
+    /// </para>
+    /// <para>
+    /// 手算（R1.2 起按 80% 的求积而不是 4/5 网格）：一首贤者歌判 14 次
+    /// （3..42 秒，45.0 秒那次是到期不判），求积在 <c>ordinal = 1..14</c> 上给
+    /// <c>floor(14 × 0.8) = 11</b> 次命中 ⇒ 灵魂之声 <c>11 × 5 = 55</c>、诗心恒 0。
+    /// </para>
+    /// <para>
+    /// <b>旧读数是 12 次（60）。</b>差的这一次不是"少给了资源"，而是旧网格
+    /// <c>tick % 5 &lt; 4</c> 的序号从 0 起、于是<b>第一次判定就给</b>；求积的 floor 相位与
+    /// 鹰眼那条"每第 N 次"一致（先攒后给）。11/14 = 78.6% 比 12/14 = 85.7% 更接近 80%，
+    /// 也就是说这次改动把长期频率修得更准而不是更松。
     /// </para>
     /// </summary>
     [Fact]
@@ -215,12 +225,10 @@ public sealed class BardMechanicsNumberTests
             state = next;
         }
 
-        // 14 个判定边界（3..42 秒，45.0 秒那次是到期不判），4/5 节拍下序号 0..13 里
-        // `tick % 5 < 4` 的有 12 个（0,1,2,3 / 5,6,7,8 / 10,11,12,13）。
-        // 贤者歌不显示层数，但"获得诗心"照样发生 ⇒ 灵魂之声 12 × 5 = 60。
+        // 判定次数仍是 14（"判了几次"与"中了几次"是两件事，`GlobalProcTicks` 记的是前者）。
         Assert.Equal(14, BardMechanics.GaugeOf(state, PlanGaugeField.GlobalProcTicks));
         Assert.Equal(0, BardMechanics.GaugeOf(state, PlanGaugeField.Repertoire));
-        Assert.Equal(60, BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice));
+        Assert.Equal(55, BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice));
 
         // 碎心箭那一组被减了复唱：层数回到满层。
         Assert.Equal(3, state.RecastGroups[groupIndex].Charges);

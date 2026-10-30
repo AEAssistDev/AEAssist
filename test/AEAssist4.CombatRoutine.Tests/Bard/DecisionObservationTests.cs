@@ -10,7 +10,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 public class DecisionObservationTests
 {
     [Fact]
-    public void PendingCountsOnlySubmittedAttempts()
+    public void PendingCountsOnlyUnsettledAttempts()
     {
         var observation = new BardObservation();
 
@@ -22,6 +22,59 @@ public class DecisionObservationTests
         Assert.Equal(2, observation.PendingActions);
         Assert.False(observation.PendingUnknown);
         Assert.Equal(1, BardObservation.ObservationSchemaVersion);
+    }
+
+    /// <summary>
+    /// **同一次尝试的终态折叠掉它自己的 `Submitted`**（计划 §5.5 的第一条）。
+    ///
+    /// <para>
+    /// 历史是追加式的：`Submitted` 之后确认时再追加一条 `Confirmed`，旧的那条不删。
+    /// 直接数 `Submitted` 条数的实现会把「提交 + 已确认」永久算成 1 个在途——
+    /// 真机形态是只涨不落，依赖它的插槽判断越打越保守。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AConfirmedAttemptIsNoLongerPending()
+    {
+        var observation = new BardObservation();
+
+        observation.Refresh(Frame(1_000, History(
+            Entry(1, ExecutionHistoryState.Submitted),
+            Entry(1, ExecutionHistoryState.Confirmed))));
+
+        Assert.Equal(0, observation.PendingActions);
+    }
+
+    /// <summary>被拒绝/超时/取消同样结束在途，不能因为终态不是确认就继续算在途。</summary>
+    [Fact]
+    public void EveryTerminalStateEndsTheInFlightAttempt()
+    {
+        var observation = new BardObservation();
+
+        observation.Refresh(Frame(1_000, History(
+            Entry(1, ExecutionHistoryState.Submitted),
+            Entry(2, ExecutionHistoryState.Submitted),
+            Entry(3, ExecutionHistoryState.Submitted),
+            Entry(1, ExecutionHistoryState.Rejected),
+            Entry(2, ExecutionHistoryState.TimedOut),
+            Entry(3, ExecutionHistoryState.Cancelled))));
+
+        Assert.Equal(0, observation.PendingActions);
+    }
+
+    /// <summary>同一尝试重复写了两条 `Submitted` 时只算一次，不能重复计数。</summary>
+    [Fact]
+    public void ADuplicateSubmittedForOneAttemptCountsOnce()
+    {
+        var observation = new BardObservation();
+
+        observation.Refresh(Frame(1_000, History(
+            Entry(1, ExecutionHistoryState.Submitted),
+            Entry(1, ExecutionHistoryState.Submitted),
+            Entry(2, ExecutionHistoryState.Submitted),
+            Entry(2, ExecutionHistoryState.Confirmed))));
+
+        Assert.Equal(1, observation.PendingActions);
     }
 
     [Fact]
@@ -65,7 +118,7 @@ public class DecisionObservationTests
 
     private static ExecutionHistoryEntry Entry(long sequence, ExecutionHistoryState state) => new(
         sequence,
-        default,
+        new AttemptId(1, sequence),
         null,
         new ActionCatalogKey("test"),
         10,

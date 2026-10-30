@@ -8,7 +8,7 @@ namespace AEAssist.ACR.Shared;
 
 public sealed record GeneratedFactCondition(string Kind, uint StatusId, string Field, int Value);
 
-public sealed record GeneratedFactAppliedStatus(uint StatusId, long DurationMs, int Stacks, bool CanDispel, float PotencyPerTick, long TickIntervalMs, int EveryNthUse, string Side, string StacksFromGauge, bool RefreshOnly, string Proc, GeneratedFactCondition? Condition);
+public sealed record GeneratedFactAppliedStatus(uint StatusId, long DurationMs, int Stacks, bool CanDispel, float PotencyPerTick, long TickIntervalMs, int ProcPermille, string Side, string StacksFromGauge, bool RefreshOnly, string Proc, GeneratedFactCondition? Condition);
 
 public sealed record GeneratedFactGaugeEffect(string Kind, string Field, int Value, int Delta, long DurationMs, GeneratedFactCondition? Condition);
 
@@ -38,7 +38,7 @@ public static class GeneratedFacts
         new(
             97u, 0u, "heavy-shot", "gcd", 160f, 2500f, 1, 25f, 0u, 0u, 0, 0L, 600f, 57, 1,
             [],
-            [new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 5, "self", "none", false, "hawks-eye", null)],
+            [new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 200, "self", "none", false, "hawks-eye", null)],
             [],
             []),
         new(
@@ -56,7 +56,7 @@ public static class GeneratedFacts
         new(
             106u, 0u, "quick-nock", "gcd", 110f, 2500f, 1, 12f, 0u, 0u, 0, 0L, 600f, 57, 18,
             [],
-            [new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 5, "self", "none", false, "hawks-eye", null)],
+            [new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 200, "self", "none", false, "hawks-eye", null)],
             [],
             []),
         new(
@@ -68,19 +68,19 @@ public static class GeneratedFacts
         new(
             3560u, 0u, "iron-jaws", "gcd", 100f, 2500f, 1, 25f, 0u, 0u, 0, 0L, 600f, 57, 56,
             [],
-            [new GeneratedFactAppliedStatus(1200u, 45000L, 1, false, 20f, 3000L, 0, "target", "none", true, "none", null),new GeneratedFactAppliedStatus(1201u, 45000L, 1, false, 25f, 3000L, 0, "target", "none", true, "none", null),new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 3, "self", "none", false, "hawks-eye", null)],
+            [new GeneratedFactAppliedStatus(1200u, 45000L, 1, false, 20f, 3000L, 0, "target", "none", true, "none", null),new GeneratedFactAppliedStatus(1201u, 45000L, 1, false, 25f, 3000L, 0, "target", "none", true, "none", null),new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 350, "self", "none", false, "hawks-eye", null)],
             [],
             []),
         new(
             7406u, 100u, "caustic-bite", "gcd", 150f, 2500f, 1, 25f, 0u, 0u, 64, 0L, 600f, 57, 64,
             [],
-            [new GeneratedFactAppliedStatus(1200u, 45000L, 1, false, 20f, 3000L, 0, "target", "none", false, "none", null),new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 3, "self", "none", false, "hawks-eye", null)],
+            [new GeneratedFactAppliedStatus(1200u, 45000L, 1, false, 20f, 3000L, 0, "target", "none", false, "none", null),new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 350, "self", "none", false, "hawks-eye", null)],
             [],
             []),
         new(
             7407u, 113u, "stormbite", "gcd", 100f, 2500f, 1, 25f, 0u, 0u, 64, 0L, 600f, 57, 64,
             [],
-            [new GeneratedFactAppliedStatus(1201u, 45000L, 1, false, 25f, 3000L, 0, "target", "none", false, "none", null),new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 3, "self", "none", false, "hawks-eye", null)],
+            [new GeneratedFactAppliedStatus(1201u, 45000L, 1, false, 25f, 3000L, 0, "target", "none", false, "none", null),new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 350, "self", "none", false, "hawks-eye", null)],
             [],
             []),
         new(
@@ -98,7 +98,7 @@ public static class GeneratedFacts
         new(
             16495u, 97u, "burst-shot", "gcd", 220f, 2500f, 1, 25f, 0u, 0u, 76, 0L, 600f, 57, 76,
             [],
-            [new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 3, "self", "none", false, "hawks-eye", null)],
+            [new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 350, "self", "none", false, "hawks-eye", null)],
             [],
             []),
         new(
@@ -110,7 +110,7 @@ public static class GeneratedFacts
         new(
             25783u, 106u, "ladonsbite", "gcd", 140f, 2500f, 1, 12f, 0u, 0u, 82, 0L, 600f, 57, 82,
             [],
-            [new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 3, "self", "none", false, "hawks-eye", null)],
+            [new GeneratedFactAppliedStatus(3861u, 30000L, 1, false, 0f, 3000L, 350, "self", "none", false, "hawks-eye", null)],
             [],
             []),
         new(

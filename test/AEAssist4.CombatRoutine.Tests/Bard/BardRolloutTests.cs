@@ -434,7 +434,10 @@ public class BardRolloutTests
         Assert.False(roll.CanUse(BardAction.RefulgentArrow));
     }
 
-    // "每第 3 次给鹰眼"（世界 `EveryNthUse: 3`）**按动作各数各的**。
+    // rollout 的鹰眼是**规划侧确定性近似**（每第 3 次给一次）**按动作各数各的**。
+    // 世界自 R1.2 起按真概率采样（35 % / 重射速射 20 %）——世界侧的那条由
+    // `SimulatedCombatWorldTests.HawksEyeProcIsSampledNotScheduledOnEveryThirdUse` 钉住；
+    // 这里钉的是推演侧的读数，两边刻意不同，不要互相"对齐"。
     [Fact]
     public void TheEveryThirdWeaponskillGrantsHawksEye()
     {

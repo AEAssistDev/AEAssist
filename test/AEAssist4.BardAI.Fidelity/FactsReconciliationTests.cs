@@ -146,9 +146,10 @@ public sealed class FactsReconciliationTests
             Assert.NotEqual(0, BardGaugeFacts.MuseSpeedPercentFor(stacks));
         }
 
-        // 0.8 是这条网格的长期频率，不是另一个独立的数。
+        // 长期频率就是成功率本身（R1.2 起世界按独立伯努利裁决，4/5 网格已不再是来源）。
+        // 仍从 `ProcPermille` 折回比例：两个数必须同源，不许各写一遍 0.8。
         Assert.Equal(
-            (double)BardGaugeFacts.ProcSuccessesPerCycle / BardGaugeFacts.ProcCycleLength,
+            BardGaugeFacts.ProcPermille / 1_000d,
             gauge.SongProcPerTick,
             9);
     }
@@ -170,7 +171,7 @@ public sealed class FactsReconciliationTests
         Assert.Equal(left.CanDispel, right.CanDispel);
         Assert.Equal(left.Potency, right.PotencyPerTick);
         Assert.Equal(left.TickIntervalMs, right.TickIntervalMs);
-        Assert.Equal(left.EveryNthUse, right.EveryNthUse);
+        Assert.Equal(left.ProcPermille, right.ProcPermille);
         Assert.Equal(Side(left.Side), right.Side);
         Assert.Equal(Field(left.StacksFromGauge.Id), right.StacksFromGauge);
         Assert.Equal(left.RefreshOnly, right.RefreshOnly);

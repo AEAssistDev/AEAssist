@@ -125,8 +125,11 @@ public static class MechanicsProfileHash
     private static void AppendStatuses(StringBuilder builder, IReadOnlyList<SimulatedAppliedStatus>? statuses)
     {
         // `SimulatedAppliedStatus.Proc`（脚本路由标签）**故意不进哈希**：它只在声明了 `SimulatedProcScript`
-        // 时改变路由，没有脚本时机制仍走 `EveryNthUse`——profile 描述的是缺省口径。改缺省节拍照样会经
-        // `EveryNthUse` 进来。
+        // 时改变路由，没有脚本时机制走 `ProcPermille` 的概率采样——profile 描述的是缺省口径。
+        // 改缺省采样率照样会经 `ProcPermille` 进来。
+        // **R1.2 换了字段**：`EveryNthUse`（"每第 N 次"的确定性节拍）被 `ProcPermille`（真概率）取代，
+        // 于是 `tableHash` 跟着变一次——那是真实的机制变更，不是哈希实现对不上。旧的 research profile
+        // 会因此判"过期"，这是对的：它描述的世界已经不存在了。
         builder.Append('[');
         if (statuses is not null)
         {
@@ -148,7 +151,7 @@ public static class MechanicsProfileHash
                 builder.Append(',');
                 AppendNumber(builder, status.TickIntervalMs);
                 builder.Append(',');
-                AppendNumber(builder, status.EveryNthUse);
+                AppendNumber(builder, status.ProcPermille);
                 builder.Append(',');
                 AppendNumber(builder, (byte)status.Side);
                 builder.Append(',');

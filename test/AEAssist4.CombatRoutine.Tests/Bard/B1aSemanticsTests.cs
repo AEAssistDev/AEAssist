@@ -15,6 +15,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class B1aSemanticsTests
 {
     private const uint CausticBite = 7406;
+    private const uint StormBite = 7407;
     private const uint IronJaws = 3560;
     private const uint MagesBallad = 114;
     private const uint BurstShot = 16495;
@@ -113,8 +114,120 @@ public sealed class B1aSemanticsTests
         Assert.All(world.PotencyByAction.Keys, actionId => Assert.Contains(actionId, declaredActions));
     }
 
+    /// <summary>
+    /// 诊断账里**直伤与 DoT 都记**，靠 `IsDot` 分开（§4.4 ⑤）。
+    ///
+    /// 原先只记 DoT 跳，于是"世界打了这一发直伤吗"在报告里无从回答，`critical-mapping` 的分母恒为 0。
+    /// 这条测试钉住补上的那一半：直伤进账、`IsDot` 是假、`SourceId` 是动作 id 原样（不是状态 id）。
+    /// </summary>
+    [Fact]
+    public void TheDiagnosticLedgerRecordsDirectHitsNotJustDotTicks()
+    {
+        var world = Build();
+
+        world.Advance(1_000);
+        Assert.True(Use(world, BurstShot));
+        world.Advance(2_500); // BurstShot 的 GCD 转好
+        Assert.True(Use(world, CausticBite)); // 这一发同时挂 DoT
+        world.Advance(4_000);                 // 跨过两次全局 1 秒时钟，让 DoT 跳出至少一跳
+
+        var direct = world.DamageLog.Where(entry => !entry.IsDot).ToArray();
+        var dots = world.DamageLog.Where(entry => entry.IsDot).ToArray();
+
+        // 两种都必须在账里：只记其中一种，`critical-mapping` 就会拿"世界没打伤害"当结论。
+        Assert.NotEmpty(direct);
+        Assert.NotEmpty(dots);
+        // 直伤的 `SourceId` 与日志 `ability.guid` 同一个空间：就是动作 id 本身。
+        Assert.Contains(direct, entry => entry.SourceId == BurstShot);
+        Assert.All(direct, entry => Assert.Contains(entry.SourceId, new[] { BurstShot, CausticBite }));
+        // DoT 跳的 `SourceId` 是**状态 id 本身**（世界的状态机以它为键）；日志侧 `ability.guid`
+        // 是 `1_000_000 + statusId`，那笔偏移在训练器的对账器里补，不在世界里伪造。
+        Assert.All(dots, entry => Assert.Contains(entry.SourceId, new[] { 1_200u, 1_201u }));
+        Assert.All(world.DamageLog, entry => Assert.True(entry.AtMs >= 0));
+    }
+
     private static bool Use(SimulatedCombatWorld world, uint actionId) =>
         world.TryUseAction(actionId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(7)).Succeeded;
+
+    /// <summary>
+    /// DoT 刚到期的那一小段里，Iron Jaws 仍然续得上（结算延迟宽限），
+    /// 而"从来没挂过"的 DoT 仍然铺不出来。
+    ///
+    /// <para>
+    /// 这一条钉的是两个方向，缺一半都会退化成错的实现：
+    /// ① 只认"此刻挂着" ⇒ 世界比日志早 1.2 s 到期（日志的 `applydebuff` 比 `cast` 晚
+    /// 1 241–1 332 ms），那一发 Iron Jaws 落进缝里就既不铺也不续，此后整场再无 DoT
+    /// —— 实测 `fQrtxmF2LpcKJYPj-f4` 因此丢掉 138 秒的 DoT。
+    /// ② 干脆不看 `RefreshOnly` ⇒ 重开 `docs/ai-acr/negative-results.md` §29.5 的
+    /// "没 DoT 时打 Iron Jaws 白送两条 45 秒 DoT"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void IronJawsStillRefreshesADotThatOnlyJustExpiredButNeverInventsOne()
+    {
+        var world = Build();
+
+        // 2.9 s 上烈毒咬箭，45 s 后（47.9 s）到期。
+        world.Advance(2_900);
+        Assert.True(Use(world, CausticBite));
+
+        // 到期后 500 ms（48.4 s）—— 落在 1 900 ms 的宽限窗口里，续得上。
+        world.Advance(45_000 + 500);
+        Assert.True(Use(world, IronJaws), "a dot that only just expired is still refreshable");
+        var refreshed = world.DotPotency;
+        world.Advance(3_000);
+        Assert.True(world.DotPotency > refreshed, "the refreshed dot must keep ticking");
+
+        // 换成一份从没挂过 DoT 的世界：同样的 45 s 之后，Iron Jaws 什么都不铺。
+        var clean = Build();
+        clean.Advance(45_000);
+        Assert.True(Use(clean, IronJaws), "the action itself is legal; it just has nothing to refresh");
+        clean.Advance(3_000);
+        Assert.Equal(0d, clean.DotPotency, 3);
+    }
+
+    /// <summary>
+    /// 两条 DoT 由**同一个技能**在同一刻施加（`CausticBite` 一次铺 1200，`StormBite` 一次铺 1201），
+    /// 于是它们的 45 秒也在同一刻到点、在同一趟 `AdvanceStatuses` 里先后被移除。
+    /// 宽限必须**两条都认**，而不是只认最后移除的那一条。
+    ///
+    /// <para>
+    /// 只留一格时的症状很偏：两条 DoT 的窗口数一模一样（实测 lindwurm 各 205），
+    /// 但世界侧跳数差 20 %——1200 是 2384、1201 是 1955，失败分布也全偏在 1201
+    /// （`coverageShortfall` 9 vs 45）。这条测试按"两条都要续得上"钉这个形状：
+    /// 只留一格时后处理的那条能续、先处理的那条续不上，于是下一跳只回来一条。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void BothDotsThatExpiredInTheSameStepAreStillRefreshable()
+    {
+        var world = Build();
+
+        // 同一发里两条 DoT 一起上（自然连击 7406 → 7407，各自挂一条）。
+        world.Advance(2_900);
+        Assert.True(Use(world, CausticBite));
+        world.Advance(2_500);
+        Assert.True(Use(world, StormBite));
+
+        // 第一条到期后 500 ms：此时 1200 已经到期，1201 还差 2 秒——两条都不该被 Iron Jaws 判成"缺失"。
+        world.Advance(45_000 + 500);
+        Assert.True(Use(world, IronJaws), "both dots must still be refreshable when they expire in the same step");
+
+        // 续上之后两条都还在跳：总威力必须比只续一条时更大。
+        var refreshed = world.DotPotency;
+        world.Advance(3_000);
+        Assert.True(world.DotPotency > refreshed, "the refreshed dots must keep ticking");
+
+        // 1201 单独到期的那一格也认（宽限按 (目标, 状态) 记，不是按"最近一次到期"覆盖）。
+        var staggered = Build();
+        staggered.Advance(2_900);
+        Assert.True(Use(staggered, CausticBite));
+        staggered.Advance(2_500);
+        Assert.True(Use(staggered, StormBite));
+        // 1200 到期（47.9 s），1201 还剩 2.5 s；此刻打 Iron Jaws，两条都该判"有"。
+        staggered.Advance(45_000);
+        Assert.True(Use(staggered, IronJaws), "a dot that is still ticking must not block the refresh of the one that just expired");
+    }
 
     private static SimulatedCombatWorld Build(bool withScriptedHawksEye = false)
     {
@@ -136,7 +249,11 @@ public sealed class B1aSemanticsTests
         world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
         world.DeclareProcScript(withScriptedHawksEye
             ? new SimulatedProcScript(hawksEyeAfterWeaponUse: [1])
-            : SimulatedProcScript.Empty);
+            // 对照组**也必须声明脚本**：R1.2 之后"空脚本"不再等于"第一次不给"，
+            // 而是落到 35% 的概率采样上，第一发就有三成概率挂上鹰眼（那会把 2× 的比值搅掉）。
+            // 脚本只列第 2 次武器技能 ⇒ 第一发确定不挂。脚本声明的接缝**只**按脚本判，
+            // 概率采样那条路根本不进入，于是两组的第一发都是"没有鹰眼"。
+            : new SimulatedProcScript(hawksEyeAfterWeaponUse: [2]));
         world.SetEntities([Dummy(7)]);
         world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, default(BardGauge)));
         return world;

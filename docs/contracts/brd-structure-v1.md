@@ -14,7 +14,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval structure `
 
 - `--out` 是目录，写 `structure.json`（本契约）+ `structure.md`（人读版）。
 - `--generated-on` 必填，不读墙钟。`wallClockMs` 是唯一不逐位可复现的字段（顶层与每个候选各一份）。
-- 退出码：0 = 跑完（**门只报告，不决定退出码**，与 `eval ceiling` / `eval utility` 同）；2 = 参数错误。
+- 退出码：0 = 跑完（**门只报告，不决定退出码**，与 `eval ceiling` 同）；2 = 参数错误。
 - 起始配置 = 命令行给的四个整数（默认 8 / 8 / 2 / 6 = 出厂常量），所以在现行值上做坐标下降。
 
 ## 四个整数
@@ -28,7 +28,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval structure `
 
 四个值经 `EpisodeOptions` → `BardPolicyOptions` → `BardDecisionConfig` → `BardSearchSettings` 进入
 `BardSequenceSearch.Decide`（诊断面：`LastOgcdPerSlot` / `LastGcdBranches`）。**不给这四个开关时读数逐位不变**
-（`eval --suite=selection` 的回归读数 29 058.59）。
+（`eval --suite=selection` 的回归读数 29 092.31）。
 
 ## 搜索
 

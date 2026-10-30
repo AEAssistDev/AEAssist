@@ -228,27 +228,39 @@ public sealed partial class SimulatedCombatWorld
 
         if (spec.AppliedStatuses is { } appliedStatuses)
         {
+            // proc 裁决**先算一次**，两个循环共用同一份结果。
+            //
+            // 这不是优化而是正确性：`ProcAllows` 里是概率采样，两次调用会抽到两个不同结果——
+            // 于是"预检放行、施加不给"（少了 buff，但动作报成功）或者反过来（预检占位、施加越界）。
+            // 两条路都不红，只是读数偏了小一半。位图长度就是本次声明的条数。
+            var count = appliedStatuses.Count;
+            Span<bool> procAllowed = count <= ProcBitmapInline
+                ? stackalloc bool[ProcBitmapInline]
+                : new bool[count];
+            for (var index = 0; index < count; index++)
+                procAllowed[index] = ProcAllows(actionId, appliedStatuses[index], useOrdinal, weaponUseOrdinal);
+
             // 容量预检：对"会施加的条目"逐条问放不放得下——任一条放不下就**整次提交失败**，理由与单值
-            // 时代相同：半挂的状态比失败更糟。不该施加的条目（proc 节拍没轮到 / 条件不成立 /
+            // 时代相同：半挂的状态比失败更糟。不该施加的条目（proc 没中 / 条件不成立 /
             // `RefreshOnly` 而目标身上没有）不占容量、也不导致失败。这个判据只有一处：
             // `ShouldApplyStatus`（`Effects.cs`），施加循环用的也是它，两处不许各写一份。
-            for (var index = 0; index < appliedStatuses.Count; index++)
+            for (var index = 0; index < count; index++)
             {
                 var status = appliedStatuses[index];
                 // 挂到谁身上是**声明**的一部分：DoT 挂目标，武器技能 proc 的自身 buff 挂自己。
                 var statusHost = status.Side == SimulatedStatusSide.Self ? _player.ObjectId : statusTarget;
-                if (!ShouldApplyStatus(status, statusHost, useOrdinal, weaponUseOrdinal, castGauge))
+                if (!ShouldApplyStatus(status, statusHost, procAllowed[index], castGauge))
                     continue;
                 if (!CanApplyStatus(statusHost, status))
                     return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"状态表满了，挂不上 {status.StatusId}");
             }
 
             // 施加循环与预检紧挨着，用同一份判据（也都是那份 castGauge 快照）。
-            for (var index = 0; index < appliedStatuses.Count; index++)
+            for (var index = 0; index < count; index++)
             {
                 var status = appliedStatuses[index];
                 var statusHost = status.Side == SimulatedStatusSide.Self ? _player.ObjectId : statusTarget;
-                if (!ShouldApplyStatus(status, statusHost, useOrdinal, weaponUseOrdinal, castGauge))
+                if (!ShouldApplyStatus(status, statusHost, procAllowed[index], castGauge))
                     continue;
                 // 层数可能在量谱里（尾声种类数），要在施加**之前**的那份快照上读。
                 ApplyStatus(statusHost, WithGaugeStacks(status, castGauge));

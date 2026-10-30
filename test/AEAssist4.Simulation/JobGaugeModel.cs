@@ -60,8 +60,16 @@ internal abstract class JobGaugeModel
 
     /// <summary>让会到期的字段递减。<see cref="TimeScope"/> 为 <see cref="GaugeTimeScope.None"/> 时不会被调。</summary>
     /// <param name="deltaMs">这一次推进的毫秒数。</param>
-    /// <param name="procScript">这一场声明的运气脚本（null = 没声明，按内置节拍）；默认实现忽略。</param>
-    public virtual void AdvanceTime(long deltaMs, SimulatedProcScript? procScript)
+    /// <param name="nowMs">
+    /// 推进之后的世界时钟读数（绝对毫秒，与 <c>SimulatedCombatWorld.Clock.ElapsedMs</c> 同一把尺子）。
+    /// 随机判定的键必须落在绝对时刻上：歌内的第几次判定只在一首歌里唯一，两首歌会在同一序号上撞车。
+    /// </param>
+    /// <param name="procSeed">
+    /// 这条世界线的随机 seed。**由世界持有、由世界传进来**，量谱模型不许自己存一份：
+    /// 模型会在 `Reset` / `SetGauge` / 死亡时被换掉，存一份就等于"换个模型换一条运气"。
+    /// </param>
+    /// <param name="procScript">这一场声明的运气脚本（null = 没声明，按内置采样）；默认实现忽略。</param>
+    public virtual void AdvanceTime(long deltaMs, long nowMs, ulong procSeed, SimulatedProcScript? procScript)
     {
     }
 

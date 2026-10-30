@@ -335,23 +335,25 @@ public sealed partial class SimulatedCombatWorld
         {
             DotPotency += potency;
             _potencyByStatus[sourceId] = _potencyByStatus.GetValueOrDefault(sourceId) + potency;
-        if (isDot)
-        {
-            _damageLog.Add(new DiagnosticDamageEvent(
-                atMs ?? _clock.ElapsedMs,
-                sourceId,
-                targetObjectId ?? 0,
-                potency,
-                statusRemainingMs));
-            if (_damageLog.Count > 65_536)
-                _damageLog.RemoveAt(0);
-        }
         }
         else
         {
             DirectPotency += potency;
             _potencyByAction[sourceId] = _potencyByAction.GetValueOrDefault(sourceId) + potency;
         }
+
+        // 诊断账：DoT 跳与直伤**都记**。原先只记 DoT，于是"世界打了这一发直伤吗"在报告里无从回答，
+        // 而 `critical-mapping` 要的正是这件事（§4.4 ⑤）。直伤与 DoT 用同一个 SourceId 空间：
+        // DoT 的 sourceId 是 `1000000 + statusId`（与日志 `ability.guid` 同构），直伤是动作 id。
+        _damageLog.Add(new DiagnosticDamageEvent(
+            atMs ?? _clock.ElapsedMs,
+            sourceId,
+            targetObjectId ?? 0,
+            potency,
+            statusRemainingMs,
+            isDot));
+        if (_damageLog.Count > 65_536)
+            _damageLog.RemoveAt(0);
     }
 
     // 累加器节拍：加一份发动率，满 1 触发并减 1。rate=0/1 两端单独处理，避免累加器留下残值。
@@ -401,10 +403,23 @@ public sealed partial class SimulatedCombatWorld
     }
 }
 
-/// <summary>B6 只读诊断：一次 DoT 跳的绝对时刻、状态 id、目标与原始威力；不参与结算。</summary>
+/// <summary>
+/// B6 只读诊断：一次伤害事件的绝对时刻、来源 id、目标与原始威力；不参与结算。
+///
+/// `SourceId` 的取值**按类别不同**，这不是笔误：
+/// 直伤记**动作 id**（它就是日志 `ability.guid` 那一列的值）；
+/// DoT 记**状态 id 本身**（`1_200`/`1_201`），因为世界的状态机以状态 id 为键，
+/// 而日志侧 `ability.guid` 是 `1_000_000 + statusId`——两者差的那一百万在
+/// `FidelityMeasurement.DotStatusOf` 里补，**不在这里伪造**：伪造之后
+/// `FidelityFightRunner.WorldDotTicks` 那条 `IsDot(SourceId)` 会一条都收不到。
+///
+/// `IsDot` 标出这一条是持续伤害还是直伤：`critical-mapping` 与 DoT 覆盖率读同一本账，靠这个位分开。
+/// 原先只有 DoT 进账，直伤根本没记，于是"世界打了这一发直伤吗"在报告里无从回答（§4.4 ⑤）。
+/// </summary>
 public readonly record struct DiagnosticDamageEvent(
     long AtMs,
     uint SourceId,
     ulong TargetObjectId,
     float Potency,
-    long? StatusRemainingMs = null);
+    long? StatusRemainingMs = null,
+    bool IsDot = false);

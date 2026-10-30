@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答「动作 / 状态 / 量谱事实」的**机读形状**——`facts.json` 的字段、每个字段的出处与证据等级、`factsHash` 的规范 JSON 与 SHA-256 规则，以及它与现有 `BardJobFacts` / `SimulatedActionSpec` 的差异；读者是写 B5 数据管道、生成器与重放工程的人。不回答价格（见 [brd-prices-v1.md](brd-prices-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答机制裁决的执行顺序（见 [mechanics.md](mechanics.md) 与 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）。
+﻿> 回答什么问题 / 读者 / 不回答什么：回答「动作 / 状态 / 量谱事实」的**机读形状**——`facts.json` 的字段、每个字段的出处与证据等级、`factsHash` 的规范 JSON 与 SHA-256 规则，以及它与现有 `BardJobFacts` / `SimulatedActionSpec` 的差异；读者是写 B5 数据管道、生成器与重放工程的人。不回答价格（见 [brd-prices-v1.md](brd-prices-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答机制裁决的执行顺序（见 [mechanics.md](mechanics.md) 与 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）。
 
 > 状态：**B5 已落地（生成 + 对账，不换表）**。`schema = "brd-facts-v1"`、`version = 1`；`facts.json` 由 `facts-export` 生成，`Facts.g.cs` 由 Codegen 生成；`SimulatedActionSpecs.BardDefaults` 仍是手写源，整表替换留给 X3。字段名以本文件为准。
 
@@ -67,7 +67,7 @@
           "canDispel": false,
           "potencyPerTick": 0,
           "tickIntervalMs": 3000,
-          "everyNthUse": 5,
+          "procPermille": 200,
           "side": "self",
           "stacksFromGauge": "none",
           "refreshOnly": false,
@@ -139,14 +139,14 @@
 | `canDispel` | bool | 是否可驱散（`SimulatedAppliedStatus` 从不设置，当前全 false） |
 | `potencyPerTick` | number | DoT 每跳威力；0 = 不跳伤害 |
 | `tickIntervalMs` | long | DoT 跳伤间隔；只有 `potencyPerTick > 0` 时生效 |
-| `everyNthUse` | int | 确定性 proc 节拍：0 = 每次、N = 每第 N 次成功提交 |
+| `procPermille` | int | proc 判定概率（千分比）：0 = 不参与采样、1000 = 必挂、350 = 35 % |
 | `side` | string | `target` / `self`（`SimulatedStatusSide`） |
 | `stacksFromGauge` | string | `none` 或量谱字段名（词汇见下） |
 | `refreshOnly` | bool | 只在状态已挂着时刷新（铁颚式「只续已有」） |
 | `proc` | string | `none` / `hawks-eye`（`SimulatedProcKind`） |
 | `condition` | object? | 施加条件；null = 无条件 |
 
-**这些是「每次施加」的属性**：同一个状态 id 1200 可以由 `iron-jaws` 以 `refreshOnly=true` 施加、由 `caustic-bite` 以 `refreshOnly=false` 施加；`side` / `proc` / `everyNthUse` 同理。所以它们只出现在动作的 `appliedStatuses[]` 里。
+**这些是「每次施加」的属性**：同一个状态 id 1200 可以由 `iron-jaws` 以 `refreshOnly=true` 施加、由 `caustic-bite` 以 `refreshOnly=false` 施加；`side` / `proc` / `procPermille` 同理。所以它们只出现在动作的 `appliedStatuses[]` 里。
 
 ## `statuses[]`（状态本身的全局表）
 
@@ -158,7 +158,7 @@
 | `potencyPerTick` | number | DoT 每跳威力；0 = 纯 buff/debuff |
 | `tickIntervalMs` | long | DoT 跳伤间隔 |
 
-`statuses[]` **不写** `side` / `proc` / `everyNthUse` / `refreshOnly` / `condition` / `canDispel`——它们是每次施加的事（见上）。状态时长与跳伤只在这里定义一次，动作行不重复写。
+`statuses[]` **不写** `side` / `proc` / `procPermille` / `refreshOnly` / `condition` / `canDispel`——它们是每次施加的事（见上）。状态时长与跳伤只在这里定义一次，动作行不重复写。
 
 ## `preconditions[]` / `condition`
 
@@ -209,13 +209,15 @@
 | `dotDurationMs` | long | 一条 DoT 的时长（45 000） | `BardJobFacts.DotDurationMs`（`exact(buff)`） |
 | `soulVoiceMax` | int | 灵魂之声上限（100） | `BardGaugeModel`（`exact(gauge)`） |
 | `repertoireMax` | object | 三首歌各自的诗心上限：**贤者 0** / 军神 4 / 放浪神 3 | `BardGaugeModel.MaxRepertoireFor`（`exact(gauge)`） |
-| `songProcPerTick` | number | 每 3 秒诗心判定的**名义概率**（0.8） | 世界用确定性 4/5；「每拍一次 vs 每条 DoT 各 80 %」**待 B3 裁决**，B5 之前不得当已定事实 |
+| `songProcPerTick` | number | 每 3 秒诗心判定的**概率**（0.8） | `BardGaugeFacts.ProcPermille / 1_000`（`exact(gauge)`）；R1.2 起世界按独立伯努利采样 |
 
 **贤者（MagesBallad）是 0，不是 3**：`BardGaugeModel` 的诗心上限是 `ArmysPaeon => 4 / WanderersMinuet => 3 / _ => 0`，注释明确「贤者不显示层数」；贤者的诗心效果是**即时把碎心箭 / 死亡箭雨那一组复唱减 7 500 ms**，不攒层（见下面「与现有代码的对账」）。
 
 **不写 `dotFullTicks`**：15 是 `dotDurationMs / dotTickMs` 的派生值，不是独立事实；读方自己除。
 
-**不写 `hawksEyeProcPerUse`**：鹰眼概率是动作级的（`heavy-shot` / `quick-nock` 每第 5 次 = 20 %，其余每第 3 次 = 35 %），由 `appliedStatuses[].everyNthUse` 表达；gauge 里没有单一标量。
+**不写 `hawksEyeProcPerUse`**：鹰眼概率是动作级的（`heavy-shot` / `quick-nock` 200‰ = 20 %，其余 350‰ = 35 %），由 `appliedStatuses[].procPermille` 表达；gauge 里没有单一标量。
+
+**`procCycleLength` / `procSuccessesPerCycle` 仍在发布，但已不参与裁决**：R1.2 之前世界用「每 5 次给前 4 次」的确定性节拍近似 80 %，这两个字段就是那个网格；现在世界按独立伯努利采样，它们只剩「旧读数」用途。删它们会改 `factsHash` 与所有已发布 profile，所以留到下一次有理由的整体 schema 变更。
 
 # 词汇表（字符串原样参与哈希）
 
@@ -246,7 +248,7 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 | | `tableHash`（mechanics） | `factsHash`（本契约） |
 |---|---|---|
 | 算法 | `MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults)` | 本文第 1–4 条 |
-| 覆盖 | **只覆盖动作表**（不含 `statuses[]` / `gauge`；且未列入 `AppliedStatuses.Proc` 这类字段） | `actions` + `statuses` + `gauge`，含 `proc` / `everyNthUse` / 量谱效果 |
+| 覆盖 | **只覆盖动作表**（不含 `statuses[]` / `gauge`；且未列入 `AppliedStatuses.Proc` 这类字段） | `actions` + `statuses` + `gauge`，含 `proc` / `procPermille` / 量谱效果 |
 | 数字 | 单精度位模式、枚举底层值、可空 `recastGroup` 写 -1 | 单精度位模式、**字符串原样**、可空 `recastGroup` 写 -1 |
 | 键集 / 键序 | 按 `MechanicsProfileHash` 的固定表 | 按本文件表序 |
 | 用途 | 校验 profile 描述的动作表与代码是同一张 | 校验 facts JSON 与生成物同源 |

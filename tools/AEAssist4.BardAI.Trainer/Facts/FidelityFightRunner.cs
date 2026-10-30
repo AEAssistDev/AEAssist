@@ -1,3 +1,4 @@
+using AEAssist.ACR.BardAI.Ai;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 
@@ -31,6 +32,32 @@ public static class FidelityFightRunner
                               && statuses.Any(static status => FidelityLogData.IsDot(status.StatusId)))
         .Select(static spec => spec.ActionId)];
 
+    // 世界动作表里**有**的伤害动作 id：直伤对账的分母只认这些。
+    //
+    // 从技能表推，不抄 id 表：日志里有、这张表里没有的（药、自动攻击、别的职业 id）不是"世界漏打"，
+    // 而是世界根本不具备这个动作——它们逐条进 `Unmapped`，不进分母。
+    // `ActionId` 与 `CanonicalId` **两个都要**：日志记的是真机解析后的 id，而技能表的键是 `ActionId`；
+    // 升级形态（低级 id 在高级解析成高级动作）只出现在 `CanonicalId` 那一侧，漏掉它会把正常的替换判成未映射。
+    private static readonly IReadOnlySet<uint> MappedDamageActionIds = BuildMappedDamageActionIds();
+
+
+    private static IReadOnlySet<uint> BuildMappedDamageActionIds()
+    {
+        var ids = new HashSet<uint>();
+        var specs = SimulatedActionSpecs.BardDefaults;
+        for (var index = 0; index < specs.Count; index++)
+        {
+            var spec = specs[index];
+            if (spec.Kind is not (SimulatedActionKind.Gcd or SimulatedActionKind.Ogcd))
+                continue;
+            ids.Add(spec.ActionId);
+            // 0 表示"与 ActionId 相同"，不是动作 id 本身。
+            if (spec.CanonicalId != 0)
+                ids.Add(spec.CanonicalId);
+        }
+
+        return ids;
+    }
     /// <summary>跑一个副本。</summary>
     public static FidelityFightMeasurement Measure(FidelityFightRequest request)
     {
@@ -56,6 +83,32 @@ public static class FidelityFightRunner
         var ogcdTotal = 0;
         var directMatched = 0;
         var directTotal = 0;
+        var strictMatched = 0;
+        var strictLogTotal = 0;
+        var strictWorldTotal = 0;
+        var strictGcdMatched = 0;
+        var strictGcdLogTotal = 0;
+        var strictGcdWorldTotal = 0;
+        var strictOgcdMatched = 0;
+        var strictOgcdLogTotal = 0;
+        var strictOgcdWorldTotal = 0;
+        var damageLogTotal = 0;
+        var damageWorldTotal = 0;
+        var damageMatched = 0;
+        var damageMissing = 0;
+        var damageExtra = 0;
+        var damageDotLog = 0;
+        var damageDotMatched = 0;
+        var damageAutoAttacks = 0;
+        var damageActions = new SortedDictionary<uint, (int Log, int World, int Matched)>();
+        var damageUnmapped = new SortedDictionary<uint, int>();
+        // 三项都按**逐条事件**累加，不按数量：报告里的 `unmatchedLog` / `unmatchedWorld` /
+        // `excluded` 数的是列表长度，早先这里累加的是 `int` 计数、构造 `StrictMatch` 时又把
+        // 列表位置填成字面量 `[]` ⇒ 整场汇总的这三个读数**恒为 0**，而 m2s 实际有几百发
+        // 世界侧 cast 没配上。数字看起来"干净"恰恰因为它丢掉了要说的话。
+        var strictUnmatchedLog = new List<FidelityStrictMatcher.StrictLogEvent>();
+        var strictUnmatchedWorld = new List<FidelityStrictMatcher.StrictWorldEvent>();
+        var strictExcluded = new List<FidelityStrictMatcher.StrictExclusion>();
         var dotWindows = 0;
         var dotPassed = 0;
         var dotEmptyWindows = 0;
@@ -117,6 +170,18 @@ public static class FidelityFightRunner
             ogcdTotal += measured.Parse.Cast.OgcdTotal;
             directMatched += measured.Parse.Direct.Matched;
             directTotal += measured.Parse.Direct.Total;
+            strictMatched += measured.Parse.Strict.Matched;
+            strictLogTotal += measured.Parse.Strict.LogTotal;
+            strictWorldTotal += measured.Parse.Strict.WorldTotal;
+            strictGcdMatched += measured.Parse.Strict.GcdMatched;
+            strictGcdLogTotal += measured.Parse.Strict.GcdLogTotal;
+            strictGcdWorldTotal += measured.Parse.Strict.GcdWorldTotal;
+            strictOgcdMatched += measured.Parse.Strict.OgcdMatched;
+            strictOgcdLogTotal += measured.Parse.Strict.OgcdLogTotal;
+            strictOgcdWorldTotal += measured.Parse.Strict.OgcdWorldTotal;
+            strictUnmatchedLog.AddRange(measured.Parse.Strict.UnmatchedLog);
+            strictUnmatchedWorld.AddRange(measured.Parse.Strict.UnmatchedWorld);
+            strictExcluded.AddRange(measured.Parse.Strict.Excluded);
             dotWindows += measured.Parse.Dot.Windows;
             dotPassed += measured.Parse.Dot.Passed;
             dotEmptyWindows += measured.Parse.Dot.EmptyWindows;
@@ -137,6 +202,25 @@ public static class FidelityFightRunner
             dotLogApplies += measured.LogApplies;
             dotWorldApplies += measured.WorldApplies;
             dotRejectedCasts += measured.RejectedDotCasts;
+            // §4.4 ⑤：直伤的计数在这里相加，逐动作的明细在下面单独合并（不能只加总，
+            // 否则报告说不出"是哪一个动作没映射上"）。
+            damageLogTotal += measured.Parse.Damage.LogTotal;
+            damageWorldTotal += measured.Parse.Damage.WorldTotal;
+            damageMatched += measured.Parse.Damage.Matched;
+            damageMissing += measured.Parse.Damage.Missing;
+            damageExtra += measured.Parse.Damage.Extra;
+            damageDotLog += measured.Parse.Damage.DotLog;
+            damageDotMatched += measured.Parse.Damage.DotMatched;
+            damageAutoAttacks += measured.Parse.Damage.AutoAttacks;
+            foreach (var action in measured.Parse.Damage.Actions)
+            {
+                var sum = damageActions.GetValueOrDefault(action.ActionId);
+                damageActions[action.ActionId] = (sum.Log + action.Log, sum.World + action.World,
+                    sum.Matched + action.Matched);
+            }
+
+            foreach (var unmappedEntry in measured.Parse.Damage.Unmapped)
+                damageUnmapped[unmappedEntry.ActionId] = damageUnmapped.GetValueOrDefault(unmappedEntry.ActionId) + 1;
             buffLog += measured.Parse.Buff.LogIntervals;
             buffWorld += measured.Parse.Buff.WorldIntervals;
             buffMatched += measured.Parse.Buff.Matched;
@@ -278,6 +362,30 @@ public static class FidelityFightRunner
             FidelityMeasurement.PercentileOf(buffAnchored.EndDeltas, 90),
             buffAnchoredRows);
 
+        // §4.4 ⑤：整场的直伤映射。逐动作明细按 `ActionId` 排序，报告读起来稳定。
+        var damageActionRows = new List<FidelityMeasurement.DamageActionMatch>(damageActions.Count);
+        foreach (var (actionId, sum) in damageActions)
+            damageActionRows.Add(new FidelityMeasurement.DamageActionMatch(actionId, sum.Log, sum.World, sum.Matched));
+
+        var damageMatch = new FidelityMeasurement.DamageMatch(
+            damageLogTotal,
+            damageWorldTotal,
+            damageMatched,
+            damageMissing,
+            damageExtra,
+            damageDotLog,
+            damageDotMatched,
+            damageAutoAttacks,
+            damageActionRows,
+            [],
+            [])
+        {
+            // 未映射的**按动作汇总**：整场两万多条，逐条列会把报告撑爆；按动作才看得出是药、自动攻击
+            // 还是别的 id。逐条的原始事件留在每个 parse 的 `Damage.Unmapped` 里。
+            UnmappedByAction = [.. damageUnmapped.Select(
+                static pair => new FidelityMeasurement.DamageUnmappedAction((uint)pair.Key, pair.Value))],
+        };
+
         var extraTargets = new List<FidelityMeasurement.ExtraTickTarget>(dotExtra.ByTarget.Count);
         foreach (var (target, count) in dotExtra.ByTarget)
             extraTargets.Add(new FidelityMeasurement.ExtraTickTarget(target, count));
@@ -340,6 +448,21 @@ public static class FidelityFightRunner
             DamageArm(directDamage, directUnmeasured, "direct"))
         {
             CastSkipped = castSkipped,
+            // §4.4 ⑤：整场的直伤映射（逐 parse 的在每行的 `Damage` 上）。
+            Damage = damageMatch,
+            Strict = new FidelityStrictMatcher.StrictMatch(
+                strictMatched,
+                strictLogTotal,
+                strictWorldTotal,
+                strictGcdMatched,
+                strictGcdLogTotal,
+                strictGcdWorldTotal,
+                strictOgcdMatched,
+                strictOgcdLogTotal,
+                strictOgcdWorldTotal,
+                strictUnmatchedLog,
+                strictUnmatchedWorld,
+                strictExcluded),
         };
     }
 
@@ -367,13 +490,22 @@ public static class FidelityFightRunner
         var log = FidelityLogEvents.Load(repositoryRoot, parse);
         var phase = log.DotTicks.Count == 0 ? 0 : (3_000 - (log.DotTicks[0].AtMs % 3_000)) % 3_000;
         var gcd = MedianGcd(logCasts);
-        var procScript = ProcScriptDeriver.Derive(parse.Actions);
+        // 逐发通道：把日志里每个鹰眼发放锚点换成 `(动作 id, 这个动作自己的第几次提交)`。
+        // 与按全局武器技能序号声明的那条**并存**：那条给的是"这一发之后该有鹰眼"的可达范围，
+        // 这条给的是"日志证明这一发真的给了"的逐发事实。
+        var hawksPerAction = ProcScriptDeriver.DeriveHawksEyePerAction(parse.Actions, log.ProcAnchors);
+        var procScript = ProcScriptDeriver.Derive(parse.Actions, acceptedPrefix: null, hawksPerAction);
 
         var canonical = DirectWorldReplay.Run(parse, schedule, gcd, phase, StepMs, procScript, statusTimeline: true);
+        procScript = AlignProcScript(parse, schedule, gcd, phase, procScript, ref canonical, log.ProcAnchors, hawksPerAction);
         var direct = DirectWorldReplay.Run(parse, schedule, gcd, phase, StepMs);
         var canonicalExecuted = Executed(canonical);
         var cast = FidelityMeasurement.MatchCasts(logCasts, canonicalExecuted);
         var directCast = FidelityMeasurement.MatchCasts(logCasts, Executed(direct));
+
+        // R1.4 严格口径：按 (动作, 目标) 一对一、双向报遗漏。与上面的棘轮并行存在——
+        // 棘轮管"有没有退步"，严格口径管"世界到底复现了日志没有"，两者分母不同，谁也不能替代谁。
+        var strictCast = MeasureStrictCasts(parse, canonical);
 
         var worldTicks = WorldDotTicks(canonical);
         // DoT 侧的两条负/正控制：拿 canonical 臂**自己的窗口与跳**，只把世界侧的跳整体平移，
@@ -386,6 +518,7 @@ public static class FidelityFightRunner
         var dotShift50 = FidelityMeasurement.MeasureDotWindows(
             worldWindows, worldTicks, ShiftTicks(worldTicks, 50), (long)TrainingWorld.MainTargetObjectId);
         var untargetable = UntargetableWindows(schedule);
+
         var dot = FidelityMeasurement.MeasureDotWindows(
             log.DotWindows, log.DotTicks, worldTicks, parse.BossActorId, untargetable,
             new HashSet<long>(log.BossActorIds));
@@ -486,6 +619,7 @@ public static class FidelityFightRunner
             logCasts.Count,
             cast,
             directCast,
+            strictCast,
             log.EventsAvailable,
             log.MissingReason,
             dot,
@@ -495,11 +629,107 @@ public static class FidelityFightRunner
             log.UnmodelledBuffs,
             damageMeasured,
             canonicalRatio,
-            directRatio);
+            directRatio)
+        {
+            // §4.4 ⑤ 的直伤对账：日志打过、世界也打过的那些，逐条映射。
+            // 锚点用**日志侧**的 cast（`logCasts` 就在上面按 mapped 的 gcd/ogcd 铺好），
+            // 因为要修的是"日志的 damage 时刻比它的施法晚"，修正必须在日志这一侧做。
+            Damage = FidelityMeasurement.MatchDamage(
+                log.DamageEvents, canonical.DamageLog, MappedDamageActionIds, logCasts) with
+            {
+                // 自动攻击在读取器里走的是**另一条通道**（`log.AutoAttacks`），不进 `DamageEvents`，
+                // 所以这个数只能从这里补。补不上就会报 "excluded: none"——把实测存在的排除项说没了。
+                AutoAttacks = log.AutoAttacks.Count,
+            },
+        };
         return new ParseRun(row, identityCast, identityDot, shiftCast, dotShift400, dotShift50, skipped,
             FidelityMeasurement.MatchDotTicksGlobal(log.DotTicks, worldTicks),
             log.DotWindows.Count, worldApplies, rejectedDotCasts);
     }
+
+    /// <summary>
+    /// R1.4 严格 cast 对账：日志侧与 canonical 臂各取一份带目标的事件表，按 (动作, 车道, 目标) 一对一配对。
+    /// 只收 `mapped` 的 gcd/ogcd——`item` / `unknown` 不是世界能执行的东西，进分母等于用不可比的动作扣分；
+    /// 它们**显式**记进 `excluded` 并写明原因，而不是从视野里消失。
+    /// </summary>
+    private static FidelityStrictMatcher.StrictMatch MeasureStrictCasts(
+        FflogsReferenceSequence parse,
+        DirectWorldReplay.Result canonical)
+    {
+        var log = new List<FidelityStrictMatcher.StrictLogEvent>(parse.Actions.Count);
+        var excluded = new List<FidelityStrictMatcher.StrictExclusion>();
+        foreach (var action in parse.Actions.OrderBy(action => action.T))
+        {
+            if (action.Id is <= 0 or > uint.MaxValue)
+                continue;
+            if (action.Kind is not ("gcd" or "ogcd"))
+            {
+                excluded.Add(new FidelityStrictMatcher.StrictExclusion(
+                    new FidelityStrictMatcher.StrictLogEvent((uint)action.Id, IsGcd: false, 0, action.T),
+                    $"lane '{action.Kind}': the world has no equivalent action"));
+                continue;
+            }
+
+            if (!action.Mapped)
+            {
+                excluded.Add(new FidelityStrictMatcher.StrictExclusion(
+                    new FidelityStrictMatcher.StrictLogEvent((uint)action.Id, action.Kind == "gcd", 0, action.T),
+                    "unmapped: the guid is not in the bard action table"));
+                continue;
+            }
+
+            // 日志没记目标的施法（`target: none`）在世界里也无从对齐，记进排除表而不是拿 0 去撞任何目标。
+            // 注意只排除 `none`：`party` 这个标签本身不可信（见下），不能拿它当排除依据。
+            if (string.Equals(action.Target, "none", StringComparison.Ordinal))
+            {
+                excluded.Add(new FidelityStrictMatcher.StrictExclusion(
+                    new FidelityStrictMatcher.StrictLogEvent((uint)action.Id, action.Kind == "gcd", 0, action.T),
+                    "target 'none': the log records no target, so no world object can be compared"));
+                continue;
+            }
+
+            // 目标侧的映射不能信日志的 `target` 字符串：`FflogsSequenceImporter.ClassifyTarget` 把
+            // "不是诗人、也不是占多数的那个 boss" 一律记成 `party`，而在 m2s 里那些其实是第二个 boss
+            // 和小怪（Burst Shot / Ladonsbite / Bloodletter 全被打上 `party`）。判敌我要按**动作定义**：
+            // 世界执行这条动作时用的是哪个目标格，日志侧就映射到同一个格。
+            var hostile = HostileAction((uint)action.Id);
+            log.Add(new FidelityStrictMatcher.StrictLogEvent(
+                (uint)action.Id,
+                action.Kind == "gcd",
+                TargetIdFor(hostile),
+                action.T));
+        }
+
+        var world = new List<FidelityStrictMatcher.StrictWorldEvent>(canonical.Attempts.Count);
+        foreach (var attempt in canonical.Attempts)
+        {
+            if (!attempt.Accepted)
+                continue;
+            world.Add(new FidelityStrictMatcher.StrictWorldEvent(
+                attempt.ActionId,
+                attempt.Lane == ResolverLane.Gcd,
+                (long)attempt.TargetObjectId,
+                attempt.SubmittedAtMs));
+        }
+
+        return FidelityStrictMatcher.Match(log, world, excluded);
+    }
+
+    /// <summary>
+    /// 日志里的目标格换成**世界**的 object id。两侧必须在同一个 id 空间里比：
+    /// 日志里的 boss 是 FFLogs actor id（例如 24），世界里的 boss 是 `TrainingWorld.MainTargetObjectId`（7）。
+    /// 直接拿 actor id 去比会让每一条都判"目标不符"。
+    ///
+    /// 敌我判定以动作定义为准、不看日志的 target 字段：那个字段把"第二个 boss / 小怪"也叫 `party`。
+    /// </summary>
+    private static long TargetIdFor(bool hostile) =>
+        hostile ? (long)TrainingWorld.MainTargetObjectId : (long)TrainingWorld.PartyMemberObjectId;
+
+    /// <summary>这条动作在世界里是不是打敌对目标。定义查不到时按敌对处理（诗人绝大多数动作如此）。</summary>
+    private static bool HostileAction(uint actionId) =>
+        !SimulatedActionSpecs.TryGetBardActionKey(actionId, out var key)
+        || !BardActions.TryParseKey(key, out var action)
+        || BardActions.Of(action).Target == ActionTargetCompatibility.Hostile;
 
     private static FidelityLogTick[] ShiftTicks(IReadOnlyList<FidelityLogTick> ticks, long shiftMs)
     {
@@ -510,6 +740,127 @@ public static class FidelityFightRunner
     }
 
     // 世界这一侧"被接受的执行"：时刻 = 实际提交时刻（排队接受之后的时刻，不是记录时刻）。
+    /// <summary>
+    /// 把运气脚本的武器技能序号对齐到**世界实际接受**的那几次，然后再重放一遍。
+    ///
+    /// 为什么要重放：脚本记的是"记录里第几发 GCD"，世界只给成功提交的 GCD 推进 `_weaponUseCount`。
+    /// 重放每漏一发（前提不满足 / 动画锁 / 目标不可选中），此后每个鹰眼序号就整体前移一位，
+    /// 辉煌箭再也对不上——实测 m1s 因此丢掉 276 发 `7409`，而"前提不满足"的失配正是它。
+    ///
+    /// 迭代 3 轮就够：改脚本会改变接受集，接受集会改脚本，但这是个单调收敛的过程（每一轮接受数不减），
+    /// 第 2 轮起前缀基本不动。**不收敛也不抛**，用最后一轮的读数——报告要的是"世界复现了多少"，
+    /// 不是"这个不动点解出来了"。
+    /// </summary>
+    /// <summary>
+    /// `AlignProcScript` 的收敛判据：两份脚本**逐序号相同**吗。
+    ///
+    /// 判据必须是**序号集合**而不是数量。对齐改的是序号（位置），而集合大小常常不变——
+    /// `HawksEyeLookbackGcds = 12` 的回看窗口会把计数补回同一个数，于是"比数量"在**最常见的情况下**
+    /// 让对齐静默不生效：函数返回的还是对齐前那份脚本，而症状只是读数差一点点，不会红。
+    /// 实测这条比数量时 `cast` 只差 1 发（7 348 → 7 349）、`3861` 只差 1 条（307 → 308）。
+    /// 诗心那一侧比行数与每行长度（对齐只动鹰眼，诗心不参与）。
+    /// </summary>
+    internal static bool IsSameProcScript(SimulatedProcScript left, SimulatedProcScript right)
+    {
+        if (!left.HawksEyeAfterWeaponUse.SetEquals(right.HawksEyeAfterWeaponUse))
+            return false;
+        if (left.HawksEyeAfterActionUse.Count != right.HawksEyeAfterActionUse.Count)
+            return false;
+        foreach (var (actionId, ordinals) in left.HawksEyeAfterActionUse)
+        {
+            if (!right.HawksEyeAfterActionUse.TryGetValue(actionId, out var other)
+                || !ordinals.SetEquals(other))
+            {
+                return false;
+            }
+        }
+        if (left.RepertoirePerSong.Count != right.RepertoirePerSong.Count)
+            return false;
+        for (var index = 0; index < left.RepertoirePerSong.Count; index++)
+        {
+            if (left.RepertoirePerSong[index].Count != right.RepertoirePerSong[index].Count)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static SimulatedProcScript AlignProcScript(
+        FflogsReferenceSequence parse,
+        FightSchedule schedule,
+        long? gcd,
+        long phase,
+        SimulatedProcScript script,
+        ref DirectWorldReplay.Result canonical,
+        IReadOnlyList<FidelityProcAnchor> logAnchors,
+        IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyePerAction = null)
+    {
+        var gcdRows = parse.Actions.Where(static row => row.Kind == "gcd").ToArray();
+        if (gcdRows.Length == 0)
+            return script;
+
+        // 记录里的 GCD 行 → 它在 `DirectWorldReplay` 的 attempts 里的下标。attempts 与
+        // `parse.Actions.OrderBy(t)` 一一对应（跳过未映射的也补一条 `skipped`），所以按顺序对上即可。
+        var ordered = parse.Actions.OrderBy(static action => action.T).ToArray();
+        var acceptedPrefix = new int[gcdRows.Length + 1];
+        var acceptedGcdIndices = new HashSet<int>();
+
+        for (var round = 0; round < 3; round++)
+        {
+            var acceptedSoFar = 0;
+            var gcdSeen = 0;
+            acceptedPrefix[0] = 0;
+            acceptedGcdIndices.Clear();
+            for (var index = 0; index < ordered.Length; index++)
+            {
+                if (ordered[index].Kind != "gcd")
+                    continue;
+                gcdSeen++;
+                // 这一发**之前**世界接受了几次：先取前缀，再看这一发自己成不成。
+                acceptedPrefix[gcdSeen] = acceptedSoFar;
+                if (index < canonical.Attempts.Count && canonical.Attempts[index].Accepted)
+                {
+                    acceptedSoFar++;
+                    // 1-based，与 `acceptedPrefix` 的 `gcdSeen` 同口径。
+                    acceptedGcdIndices.Add(gcdSeen);
+                }
+            }
+
+            // 逐发接缝也要对齐：它按 `(动作, 这个动作自己的第几次成功提交)` 数序号，而世界的
+            // `useOrdinal` 只给**成功提交**推进。按记录数会把被拒的那几发算进去，此后每个序号前移一位。
+            var perAction = hawksEyePerAction is null
+                ? null
+                : ProcScriptDeriver.DeriveHawksEyePerAction(parse.Actions, logAnchors, acceptedGcdIndices);
+            var next = ProcScriptDeriver.Derive(parse.Actions, acceptedPrefix, perAction);
+            if (IsSameProcScript(next, script))
+                return script;
+
+            var rerun = DirectWorldReplay.Run(parse, schedule, gcd, phase, StepMs, next, statusTimeline: true);
+            if (AcceptedCount(rerun) <= AcceptedCount(canonical))
+            {
+                // 对齐之后反而更差：留着上一轮那份，别为了"序号对齐"丢掉实际复现数。
+                return script;
+            }
+
+            script = next;
+            canonical = rerun;
+        }
+
+        return script;
+    }
+
+    private static int AcceptedCount(DirectWorldReplay.Result run)
+    {
+        var accepted = 0;
+        for (var index = 0; index < run.Attempts.Count; index++)
+        {
+            if (run.Attempts[index].Accepted)
+                accepted++;
+        }
+
+        return accepted;
+    }
+
     private static FidelityMeasurement.ExecutedCast[] Executed(DirectWorldReplay.Result run)
     {
         var accepted = new List<FidelityMeasurement.ExecutedCast>(run.Attempts.Count);
@@ -889,6 +1240,18 @@ public sealed record FidelityFightMeasurement(
 {
     /// <summary>mapped 但世界动作表里没有、在重放里被记成 `skipped` 的日志施法数（仍留在 cast 分母里）。</summary>
     public int CastSkipped { get; init; }
+
+    /// <summary>
+    /// §4.4 ⑤：整场聚合的直伤映射（逐 parse 的读数在 <see cref="FidelityParseMeasurement.Damage"/>）。
+    /// 聚合只把各 parse 的计数相加——率由 `FidelityCertificationBuilder` 现算，不在这一层缓存。
+    /// </summary>
+    public FidelityMeasurement.DamageMatch Damage { get; init; }
+
+    /// <summary>
+    /// R1.4 严格口径的 cast 对账：按 (动作, 目标) 一对一，双向报遗漏。
+    /// 与 <see cref="Cast"/> 并存是刻意的——棘轮管"有没有退步"，严格口径管"世界到底复现了日志没有"。
+    /// </summary>
+    public FidelityStrictMatcher.StrictMatch Strict { get; init; }
 }
 
 /// <summary>DoT 施加次数对账（归因用）：日志事件、世界真的挂上的次数、被拒的 DoT 施法。</summary>
@@ -901,6 +1264,7 @@ public sealed record FidelityParseMeasurement(
     int CastTotal,
     FidelityMeasurement.CastMatch Cast,
     FidelityMeasurement.CastMatch Direct,
+    FidelityStrictMatcher.StrictMatch Strict,
     bool EventsAvailable,
     string? EventsReason,
     FidelityMeasurement.DotMatch Dot,
@@ -910,7 +1274,14 @@ public sealed record FidelityParseMeasurement(
     IReadOnlyList<FidelityUnmodelledBuff> Unmodelled,
     bool DamageMeasured,
     double CanonicalDamageRatio,
-    double DirectDamageRatio);
+    double DirectDamageRatio)
+{
+    /// <summary>
+    /// §4.4 ⑤ 的直伤映射读数。放在 `init` 而不是主构造参数上，是为了不让既有夹具的
+    /// 位置参数一个接一个地失配（这条记录有 15 个参数，再加一个就没人读得懂调用点了）。
+    /// </summary>
+    public FidelityMeasurement.DamageMatch Damage { get; init; }
+}
 
 /// <summary>一条失配原因与它的出现次数。</summary>
 public sealed record FidelityReason(string Reason, int Count);

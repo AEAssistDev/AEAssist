@@ -52,7 +52,14 @@ public static class DirectWorldReplay
             var queuedMs = 0L;
             if (!result.Succeeded && result.FailureReason?.Contains("当前不就绪", StringComparison.Ordinal) == true)
             {
-                var wait = (long)Math.Max(world.GetRemainingGCDMs(), world.GetCooldownMs((uint)row.Id));
+                // **oGCD 不等 GCD 转好。** 它本来就插在 GCD 之间打，等 GCD 归零等于把每一个
+                // 编织动作推到下一个 GCD 起点——症状是"日志里这一发明明就在 GCD 中间"，
+                // 而重放把它记成"当前不就绪"。实测（m1s）：3558 自己的复唱只剩 25 ms，
+                // 却因为 `max(gcd 1684, cd 25)` 超过 500 ms 的等待上限而被直接放弃。
+                // 决定它能不能出手的是**动画锁与自己的复唱**，不是 GCD 剩余。
+                var wait = row.Kind == "gcd"
+                    ? (long)Math.Max(world.GetRemainingGCDMs(), world.GetCooldownMs((uint)row.Id))
+                    : (long)Math.Max(world.AnimationLock, world.GetCooldownMs((uint)row.Id));
                 if (wait is > 0 and <= 500)
                 {
                     world.Advance(wait);
@@ -66,7 +73,8 @@ public static class DirectWorldReplay
                     before, Snapshot(world)));
             attempts.Add(new Attempt(row.T, world.MonotonicTimeMs, (uint)row.Id,
                 row.Kind == "gcd" ? ResolverLane.Gcd : ResolverLane.Ogcd,
-                result.Succeeded, result.Succeeded ? "accepted" : result.FailureReason ?? result.FailureKind.ToString(), queuedMs));
+                result.Succeeded, result.Succeeded ? "accepted" : result.FailureReason ?? result.FailureKind.ToString(), queuedMs,
+                target.ObjectId));
         }
 
         var tail = parse.DurationMs - world.MonotonicTimeMs;
@@ -122,7 +130,8 @@ public static class DirectWorldReplay
         ResolverLane Lane,
         bool Accepted,
         string Reason,
-        long QueuedMs = 0);
+        long QueuedMs = 0,
+        ulong TargetObjectId = 0);
 
     public sealed record Result(
         IReadOnlyList<Attempt> Attempts,

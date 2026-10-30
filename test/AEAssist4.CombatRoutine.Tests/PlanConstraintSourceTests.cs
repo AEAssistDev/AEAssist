@@ -396,4 +396,115 @@ public sealed class PlanConstraintSourceTests
         Assert.True(PlanOwnershipGate.CountsAsInfeasibilityEvidence(PlanConstraintOwnership.ExternalHeld));
         Assert.False(PlanOwnershipGate.IsOverridableByEmergencyPolicy(PlanConstraintOwnership.ExternalHeld));
     }
+
+    /// <summary>
+    /// **内容不变的每帧重建不得推进约束版本**（计划 §5.5 第三条）。
+    ///
+    /// <para>
+    /// 原来的写法是「先 <c>ReplaceAll([])</c> 再加回来」。集合在那一瞬间真的是空的，
+    /// <c>ReplaceAll</c> 的内容比较看到"非空 → 空 → 非空"的变化，于是版本每帧跳一级。
+    /// 任何按版本判"能不能复用上一份方案"的消费者都会退化成每帧重规划。
+    /// </para>
+    /// <para>
+    /// 判据是**跨 100 帧读数恒定**：不是"少跳几次"，是一个都不许跳。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void RebuildingTheSameConstraintsOneHundredTimesDoesNotMoveTheVersion()
+    {
+        var control = new BardControl();
+        control.Advance(0);
+        control.SuppressBurst(SuppressMs, 0);
+
+        var set = new PlanConstraintSet();
+        var scratch = new PlanConstraintSet();
+        var source = new BardConstraintSource(control);
+        source.ContributeMerged(0, set, scratch, out _);
+        var baseline = set.ConstraintVersion;
+        var count = set.Count;
+        Assert.True(count > 0);
+
+        // 100 帧，每帧走生产的同一条重建路径。抑制窗口是绝对时刻，所以内容真的一模不变。
+        for (var frame = 1; frame <= 100; frame++)
+        {
+            source.ContributeMerged(0, set, scratch, out var full);
+            Assert.Equal(0, full);
+            Assert.Equal(baseline, set.ConstraintVersion);
+        }
+
+        Assert.Equal(count, set.Count);
+    }
+
+    /// <summary>
+    /// **别人的约束不许被当成自己的清掉**（§5.5 第四条的现实后果）。
+    ///
+    /// <para>
+    /// 同一帧里有第二个生产者（时间轴窗口、义务）时，重建之后它的每条都必须还在原位。
+    /// 按前缀清理的实现在这里会整批丢掉，而且丢得无声。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ForeignConstraintsSurviveTheRebuild()
+    {
+        var control = new BardControl();
+        control.Advance(0);
+        control.SuppressBurst(SuppressMs, 0);
+        var source = new BardConstraintSource(control);
+
+        var foreign = PlanConstraint.Create(
+            PlanConstraintKind.ActionBan,
+            PlanHardness.Hard,
+            PlanConstraintOwnership.ExternalHeld,
+            777,
+            0,
+            long.MaxValue,
+            "ai.bard: timeline window (planner constraint)");
+
+        var set = new PlanConstraintSet();
+        var scratch = new PlanConstraintSet();
+        set.TryAdd(foreign, 0);
+        var foreignVersionBefore = set.ConstraintVersion;
+
+        // 第一帧重建：别人的那条留下，自己的那批加上。
+        source.ContributeMerged(0, set, scratch, out _);
+        Assert.Contains(set.Constraints.ToArray(), c => c.Subject == 777 && c.Source == foreign.Source);
+
+        // 再跑一帧：仍然在，且版本因为内容不变而不动。
+        var versionAfterFirst = set.ConstraintVersion;
+        source.ContributeMerged(0, set, scratch, out _);
+        Assert.Contains(set.Constraints.ToArray(), c => c.Subject == 777);
+        Assert.Equal(versionAfterFirst, set.ConstraintVersion);
+        Assert.NotEqual(foreignVersionBefore, versionAfterFirst);
+    }
+
+    /// <summary>
+    /// **归属判据按精确来源，不按 `ai.bard:` 前缀**（计划 §5.5 第四条）。
+    ///
+    /// <para>
+    /// 前缀属于整个包，不属于某一个生产者。原来按前缀清理，于是同一前缀下的
+    /// 时间轴窗口、义务这类**别的**生产者在下一帧就被当成"自己人"抹掉，
+    /// 而"被抹掉"没有任何读数可见。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void OwnershipIsPerSourceAndNotByPackagePrefix()
+    {
+        var control = new BardControl();
+        control.Advance(0);
+        var source = new BardConstraintSource(control);
+
+        // 本生产者自己的四个来源串（控制面各档）都算自己的。
+        Assert.True(source.Owns(source.SourceName));
+        Assert.True(source.Owns("ai.bard: burst suppression (planner constraint)"));
+        Assert.True(source.Owns("ai.bard: dot suppression (planner constraint)"));
+        Assert.True(source.Owns("ai.bard: banned action (planner constraint)"));
+
+        // 同前缀但不同来源：**不是**自己的，不许被清理。
+        Assert.False(source.Owns("ai.bard: timeline window (planner constraint)"));
+        Assert.False(source.Owns("ai.bard: obligation (planner constraint)"));
+        Assert.False(source.Owns("ai.bard."));
+        Assert.False(source.Owns("ai.bard:"));
+        Assert.False(source.Owns(null));
+        Assert.False(source.Owns(string.Empty));
+    }
 }

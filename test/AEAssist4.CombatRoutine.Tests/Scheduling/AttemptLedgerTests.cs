@@ -84,7 +84,117 @@ public sealed class AttemptLedgerTests
         Assert.Equal(ExecutionHistoryEntry.UnknownEffectiveAtMs, rejected.EffectiveAtMs);
     }
 
-    private static CombatEventBatch Batch(uint actionId, ulong sequence, long windowEndMs, ErrorCode error) =>
+    /// <summary>
+    /// **终态事实不丢信息：`RecentActionUse.Find` 选中哪一条，生效时刻都在**（计划 §5.4 的第二个宿主回归）。
+    ///
+    /// <para>
+    /// 缺陷形态：`Transition` 在改状态那一刻已经写下一条带 `EffectiveAtMs` 的终态记录，
+    /// 而编排层随后又用 `RecordTerminal` 补写第二条（带请求绑定、但**不带生效时刻**）。
+    /// 两条同 attempt、同终态、`Sequence` 不同 ⇒ `RecentActionUse.Find` 只取 `Sequence` 更大的那条，
+    /// 于是恰好吃到丢掉生效时刻的那一条——"效果何时发生"在最需要它的地方消失。
+    /// </para>
+    /// <para>
+    /// 两条记录**不合并**：它们各自携带的事实不同源（前者是效果发生时刻，后者的 `OccurredAtMs`
+    /// 是结算时刻，分离结算那条路径上正是 `_settleAtMs`）。判据是"生效时刻在两条上一致且非未知"，
+    /// 以及"请求绑定只在补写那条上"——合并会把其中一栏变成猜的。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EveryTerminalFactOfOneAttemptKeepsItsEffectiveInstant()
+    {
+        var ledger = new AttemptLedger(attemptCapacity: 8, historyCapacity: 32, log: static _ => { });
+        var attempt = Attempt(actualId: 300);
+        ledger.Add(attempt);
+        ledger.RecordSubmitted(attempt, occurredAtMs: 1_000);
+        const long eventWindowEndMs = 1_400;
+        var requestId = new RequestId(1);
+
+        ledger.Correlate(Batch(actionId: 300, sequence: 12, windowEndMs: eventWindowEndMs, error: ErrorCode.None), Epoch, static (_, _, _) => { });
+        // 编排层随后补写终态（请求绑定在这一步才拿得到）。
+        ledger.RecordTerminal(ledger.Attempts[0], requestId, occurredAtMs: 1_450, ActionAttemptState.Confirmed);
+
+        var history = ledger.Snapshot();
+        var terminals = Terminals(history.Entries.Span, attempt.Id);
+        Assert.Equal(2, terminals.Count);
+        // **判据**：每一条终态都带着同一个生效时刻，没有一条把它丢掉。
+        Assert.All(terminals, entry => Assert.Equal(eventWindowEndMs, entry.EffectiveAtMs));
+        // 请求绑定只落在补写的那一条上；`Transition` 那条本来就没有绑定可言。
+        Assert.Contains(terminals, entry => entry.RequestId == requestId);
+        // 补写那条的生成时刻仍是结算时刻，没有因为继承生效时刻而被改写。
+        Assert.Contains(terminals, entry => entry.OccurredAtMs == 1_450);
+
+        // 真正被消费的入口：`Find` 取 Sequence 更大的那条 —— 它必须仍然说得出生效时刻。
+        var recent = RecentActionUse.Find(history, attempt.ActionKey, sinceMs: 0);
+        Assert.NotNull(recent.Confirmed);
+        Assert.Equal(eventWindowEndMs, recent.Confirmed!.Value.EffectiveAtMs);
+    }
+
+    /// <summary>
+    /// **双目标同技能混合成败不串单**（计划 §5.4 的第一个宿主回归）。
+    ///
+    /// <para>
+    /// 缺陷形态：匹配条件里 `attempt.TargetObjectId is null || item.TargetObjectId is null || 相等`
+    /// 是一个通配——同 batch 里针对 A 目标的失败事件可以去结算那条打给 B 目标的 attempt。
+    /// </para>
+    /// <para>
+    /// 反过来也不能一律拒绝：`null` 有时是**合法缺信息**（地面目标、宿主解析不出 ObjectId），
+    /// 所以"至少一侧缺目标"的候选在**唯一**时仍要采纳。两条断言一起才钉住了这个策略。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ARejectionForOneTargetDoesNotSettleTheAttemptOnAnotherTarget()
+    {
+        var ledger = new AttemptLedger(attemptCapacity: 8, historyCapacity: 32, log: static _ => { });
+        var onA = Attempt(actualId: 400) with { Id = new AttemptId(Epoch, 1), TargetObjectId = 11 };
+        var onB = Attempt(actualId: 400) with { Id = new AttemptId(Epoch, 2), TargetObjectId = 12 };
+        ledger.Add(onA);
+        ledger.Add(onB);
+        ledger.RecordSubmitted(onA, occurredAtMs: 1_000);
+        ledger.RecordSubmitted(onB, occurredAtMs: 1_000);
+
+        // 事件只指向 11（A）：A 被拒，B 必须仍然在途。
+        ledger.Correlate(Batch(actionId: 400, sequence: 20, windowEndMs: 1_400, error: ErrorCode.ActionUnavailable, target: 11), Epoch, static (_, _, _) => { });
+
+        Assert.Equal(ActionAttemptState.Rejected, ledger.Attempts[0].State);
+        Assert.Equal(ActionAttemptState.Submitted, ledger.Attempts[1].State);
+    }
+
+    /// <summary>
+    /// 缺目标的 attempt 在**唯一**时仍可被匹配（`null` 是合法缺信息），两个以上则不猜。
+    /// </summary>
+    [Fact]
+    public void AMissingTargetStillMatchesWhenItIsTheOnlyCandidate()
+    {
+        var ledger = new AttemptLedger(attemptCapacity: 8, historyCapacity: 32, log: static _ => { });
+        var unique = Attempt(actualId: 500) with { Id = new AttemptId(Epoch, 1), TargetObjectId = null };
+        ledger.Add(unique);
+        ledger.RecordSubmitted(unique, occurredAtMs: 1_000);
+        ledger.Correlate(Batch(actionId: 500, sequence: 30, windowEndMs: 1_400, error: ErrorCode.None, target: 11), Epoch, static (_, _, _) => { });
+        Assert.Equal(ActionAttemptState.Confirmed, ledger.Attempts[0].State);
+
+        // 两个都缺目标：无法归因，谁都不许被结算。
+        var ambiguous = new AttemptLedger(attemptCapacity: 8, historyCapacity: 32, log: static _ => { });
+        var first = Attempt(actualId: 600) with { Id = new AttemptId(Epoch, 1), TargetObjectId = null };
+        var second = Attempt(actualId: 600) with { Id = new AttemptId(Epoch, 2), TargetObjectId = null };
+        ambiguous.Add(first);
+        ambiguous.Add(second);
+        ambiguous.RecordSubmitted(first, occurredAtMs: 1_000);
+        ambiguous.RecordSubmitted(second, occurredAtMs: 1_000);
+        ambiguous.Correlate(Batch(actionId: 600, sequence: 40, windowEndMs: 1_400, error: ErrorCode.None, target: 11), Epoch, static (_, _, _) => { });
+        Assert.Equal(ActionAttemptState.Submitted, ambiguous.Attempts[0].State);
+        Assert.Equal(ActionAttemptState.Submitted, ambiguous.Attempts[1].State);
+    }
+
+    private static List<ExecutionHistoryEntry> Terminals(ReadOnlySpan<ExecutionHistoryEntry> entries, AttemptId id)
+    {
+        var found = new List<ExecutionHistoryEntry>();
+        foreach (var entry in entries)
+            if (entry.AttemptId == id && entry.State != ExecutionHistoryState.Submitted)
+                found.Add(entry);
+        return found;
+    }
+
+    private static CombatEventBatch Batch(uint actionId, ulong sequence, long windowEndMs, ErrorCode error, ulong target = ActorObjectId) =>
         new(
             WindowStartMs: windowEndMs - 200,
             WindowEndMs: windowEndMs,
@@ -98,7 +208,7 @@ public sealed class AttemptLedgerTests
                     ObservedAtMs: windowEndMs,
                     SourceOrdinal: 1,
                     SourceSequence: sequence,
-                    TargetObjectId: ActorObjectId,
+                    TargetObjectId: target,
                     ErrorCode: error)
             });
 

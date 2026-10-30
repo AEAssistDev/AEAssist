@@ -19,7 +19,7 @@
 - `Diagnostics/` — `CombatRoutineDebugStateProvider` / `PlayerStatsDebugStateProvider` / `ActionPotencyDebugStateProvider`（`verdicts` / `stats` / `actions`；`verdicts` 门控关着时返回 `false`）、`IWorldProbe` / `WorldProbe` / `WorldProbeLines`（`WORLD` 行）。
 - `Hosting/` — `CombatRoutineHostAbilitiesFacade`：五个纯值门面，`IClock` 必填，`Log` 按包限流 20 条/秒，Dispose 后抛 `ObjectDisposedException`。
 - `Hotkeys/` — `CombatRoutineHotkeys`（`[Service]`，不是 `IFrameworkUpdate`）、`HotkeyCapture`。
-- `Timing/` — `CombatRoutineClockProvider`：把 `IClock` 的微秒读数暴露成 ACR 的 `ICombatRoutineClock`。它服务的是**规划器的搜索预算**（"这一帧还能搜多久"），不是调度链时间轴——第 2 条约定不因它松动。
+- `Timing/` — `CombatRoutineClockProvider`：把 **`IComputeClock`** 的微秒读数暴露成 ACR 的 `ICombatRoutineClock`。它服务的是**规划器的搜索预算**（"这一帧还能搜多久"），不是调度链时间轴——第 2 条约定不因它松动。**必须是 `IComputeClock` 而不是 `IClock`**：模拟器把 `IClock` 整体换成只随 `world.Advance()` 前进的虚拟时钟，一次搜索内部的读数会恒定 ⇒ `PlanDeadline` 永不到期 ⇒ `stop=Exhausted` 与"问题很小"同形（第 84 轮实测把 `--ai-run` 从 13.3s 拖到 20.4s 而决策读数逐位不变）。`ClockPrecisionTests` 用反射钉住构造参数类型，因为运行期读数区分不出来。
 
 ## 约定
 

@@ -19,7 +19,7 @@
 | **求解** `Solver` | 束搜索、候选枚举、执行面 | 人写，稳定 | 宿主 | 极少 |
 | **判据** `Kpi` | 五原则读数与相对门槛 | 采集器 + 参考集 | 验收 | 每次评估 |
 
-四层的**唯一真相源**分别是 `brd-facts-v1`、`brd-thresholds-v1`、`brd-prices-v1` 三份机读契约加一份人读定义（[evaluation.md](evaluation.md)）。任何一层想读另一层的内部数据都算越界。
+四层的**唯一真相源**分别是 `brd-facts-v1`、`brd-thresholds-v1` 两份机读契约加一份人读定义（[evaluation.md](evaluation.md)）。任何一层想读另一层的内部数据都算越界。（第四层"价值"的 `brd-prices-v1` 曾是第三份机读契约，随 D3/D4 中止与 R4.3 删除已转为历史文档。）
 
 # 工程拆分
 
@@ -61,7 +61,7 @@ Simulation 世界 ──► Trainer.rollout ──► prices.json ──┤
 包**不读文件、不读时钟**（现有约定），所以四层里除求解器外都必须编译进包。做法：
 
 1. `Data` / `Trainer` 产出三份 JSON，带 schema 版本、`tableHash`、生成日期、样本数与公式版本。
-2. **现状（2026-10-26）**：`Codegen` 只生成 `Facts.g.cs`，写进 `src/AEAssist.ACR.Shared/Generated/` 并由包与世界共同编译；`Prices.g.cs` / `Utility.g.cs` 由训练器写到 `artifacts/prices/` / `artifacts/utility/`，**不参与编译**；`Thresholds.g.cs` 不存在。
+2. **现状（2026-10-30）**：`Codegen` 只生成 `Facts.g.cs`，写进 `src/AEAssist.ACR.Shared/Generated/` 并由包与世界共同编译；~~`Prices.g.cs` / `Utility.g.cs` 由训练器写到 `artifacts/prices/` / `artifacts/utility/`~~（两者随 D3/D4 在 R4.3 删除，历史产物仍在 `artifacts/`）；`Thresholds.g.cs` 不存在。
 3. **生成物进版本库**：改动在 diff 里可见、可 review；`Codegen --verify` 在 CI 里重生成一次并比对，不一致即红。
 4. `tableHash` 覆盖事实层，与现有 [`mechanics.md`](../contracts/mechanics.md) 的算法同源；门槛与价格各自带独立哈希，避免「改了一条门槛却以为事实没变」。
 
@@ -95,7 +95,7 @@ src/AEAssist.ACR.BardAI/
   loc/            文案
 ```
 
-`Generated/` 里的文件**只由 Codegen 写**，手改会在 CI 的 `--verify` 里红。`Prices.g.cs` / `Utility.g.cs` 是训练器的确定性 C# 产物，落在 `artifacts/prices/` / `artifacts/utility/`，不编译、不进版本库；`Thresholds.g.cs` 未生成。
+`Generated/` 里的文件**只由 Codegen 写**，手改会在 CI 的 `--verify` 里红。~~`Prices.g.cs` / `Utility.g.cs` 是训练器的确定性 C# 产物~~（随 D3/D4 在 R4.3 删除，历史产物仍留在 `artifacts/prices/` / `artifacts/utility/`，不编译、不进版本库）；`Thresholds.g.cs` 未生成。
 
 # 训练器
 
@@ -121,8 +121,8 @@ data facts    --corpus=…                      # 推导 facts 草案（带证�
 data axes     --corpus=… --min-parses=10      # 共识轴 + 队友 buff 相位
 data reference --corpus=…                     # 参考集指标（与线上同公式）
 calibrate     --axes=… --out=thresholds.json   # 分位点门槛（兜底与先验）
-fit prices    --axes=… --rounds=… --out=prices.json   # 配对扰动 → 影子价格
-eval utility  --generated-on=… --out=artifacts/utility  # 拟合值迭代 → 续期价值
+fit prices    --axes=… --rounds=… --out=prices.json   # 配对扰动 → 影子价格（D3 已中止并删除，见下）
+eval utility  --generated-on=… --out=artifacts/utility  # 拟合值迭代 → 续期价值（D4 已中止并删除，见下）
 eval ceiling  --schedule=…                    # D0：一步 + 精确续跑
 eval fidelity --corpus=…                      # 事件级对齐率
 eval kpi      --axes=… --thresholds=…          # 五原则读数
@@ -133,9 +133,11 @@ gate          --baseline=… --candidate=…      # 汇总门
 **已实现的（截至 2026-10-26）**：`data axes`（`--set`/`--fight`/`--confidence`/`--generated-on`）、
 `data buffs`（`--set`）、`data facts`（DoT 全局时钟复核）、`fidelity`（`--all`/`--report-only`）、
 `eval kpi --thresholds`、`eval kpi-reference`、`eval kpi-thresholds`、`eval ceiling`、`eval decisions`、
-`eval prices`（D3，opt-in）、`eval utility`（D4，opt-in）、`eval --suite=reference`。上面代码块里的其余命令仍是**目标态**：
-`calibrate` 由 `eval kpi-thresholds` 承担一部分；`fit prices` 对应已实装的 `eval prices`；
-`fit value` 已不存在（S3b 删掉整条学习版 V 臂，续期价值改由 `eval utility` 拟合）；`gate`（E1 步骤 10 的汇总器）尚未实现。
+`eval --suite=reference`。**`eval prices`（D3）与 `eval utility`（D4）已在 R4.3 随各自代码一起删除**：两项都未过门
+（见 [negative-results.md](negative-results.md) §15/§16），边界契约的删除清单点名它们，且"新旧策略不得同时可选"要求
+研究臂不能留在生产树里。上面代码块里的其余命令仍是**目标态**：
+`calibrate` 由 `eval kpi-thresholds` 承担一部分；`fit prices` / `eval utility` 两行是**历史目标态**，随 D3/D4 中止不再实现；
+`fit value` 已不存在（S3b 删掉整条学习版 V 臂）；`gate`（E1 步骤 10 的汇总器）尚未实现。
 
 旧命令（`eval` / `train` / `trace` / `death-recovery` / `ogcd-loss`）在迁移期保留，语义不变；`train` 的 ES 路径降级为「结构搜索的一次实验」，不再是主训练入口。`intent-match` / `dot-timing` / `window-order` 三个旧实验命令已在 X2 删除（与 `Benchmark/IntentMatch` / `DotTimingExperiment` / `WindowOrderExperiment` / `BuffCoverage` 一起），窗内一致率与顺序读数改由 `eval decisions` / `eval ceiling` / `fidelity` 承担。
 

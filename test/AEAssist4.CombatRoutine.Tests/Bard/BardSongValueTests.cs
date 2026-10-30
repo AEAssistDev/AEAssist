@@ -35,7 +35,8 @@ public class BardSongValueTests
         var paeon = Run(ArmysPaeon);
         var ballad = Run(MagesBallad);
 
-        // 放浪神 > 军神 > 无歌：诗心每 3 秒 80% 判定的节奏下，45 秒能攒出 5 次满档 Pitch Perfect。
+        // 放浪神 > 军神 > 无歌：诗心每 3 秒 80% 采样的节奏下，45 秒能攒出 4 次满档 Pitch Perfect
+        // （R1.2 之前的 4/5 网格给 5 次，见下一条用例的说明）。
         Assert.True(minuet.Potency > paeon.Potency,
             $"放浪神应该在个人威力上高于军神：minuet={minuet.Potency:0} paeon={paeon.Potency:0}");
         Assert.True(paeon.Potency > none.Potency,
@@ -46,14 +47,22 @@ public class BardSongValueTests
             $"贤者应该比无歌高约 1% 期望伤害：ballad={ballad.Expected:0} none={none.Expected:0}");
     }
 
-    // "放浪神最强"这件事**完全**由 Pitch Perfect 撑着：5 次满档 = 1800 威力，
+    // "放浪神最强"这件事**完全**由 Pitch Perfect 撑着：这里数出 4 次满档 = 1440 威力，
     // 减去它之后放浪神只剩 2% 暴击（比军神低）。这条断言是上一条的解释，也是"策略没打 Pitch Perfect
     // 就学不到放浪神更强"的机制说明。
+    //
+    // **R1.2 起这个数是采样出来的，不再是 1800。**旧口径是"每 5 次给 4 次"的确定性网格
+    // （14 次判定给 12 次 = 4 次满档…），但那条网格第一次判定就给，于是攒到 5 次满档；
+    // 现在诗心按 80% 独立伯努利采样（seed 取自 `ProcSeed` 的默认值 1），
+    // 45 秒 14 次判定命中 12 次 ⇒ 4 次满档 1440。**这不是"变弱了"**，是随机的形状改对了：
+    // 命中次数的分布现在真的是二项分布，而策略要应对的正是"这首歌到底给几层"。
     [Fact]
     public void TheMinuetAdvantageIsEntirelyPitchPerfect()
     {
         var minuet = Run(WanderersMinuet);
-        Assert.InRange(minuet.PitchPerfectPotency, 1_800 - 0.01, 1_800 + 0.01);
+        Assert.InRange(minuet.PitchPerfectPotency, 1_440 - 0.01, 1_440 + 0.01);
+        // 满档 3 层 = 360 威力：读数必须是它的整数倍（防"层数被算成威力"这类量纲错）。
+        Assert.Equal(0d, minuet.PitchPerfectPotency % 360d);
         Assert.True(minuet.Potency - minuet.PitchPerfectPotency < Run(ArmysPaeon).Potency,
             $"去掉 Pitch Perfect 之后放浪神不该还高于军神：minuet={minuet.Potency:0} pp={minuet.PitchPerfectPotency:0}");
     }

@@ -1,5 +1,6 @@
 using AEAssist4.Config;
 using AEAssist4.CombatRoutine;
+using AEAssist4.Framework.Services;
 using Dalamud.Interface;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -37,6 +38,18 @@ internal static partial class ServiceRegistrar
 
         // [Service]/[Update] 标记的框架服务与 MemApi 适配器 → 源生成注册。
         AddGeneratedServices(services);
+
+        // **`Clock` 的两个身份。** `Clock` 只标无参 `[Service]`（生成器给它 `AddSingleton<Clock>()`），
+        // 而 `[Service(typeof(X))]` 只能表达**一个**服务类型，所以两个接口映射写在这里。
+        //
+        // 为什么不分成两个实现各拿一个：`IClock` 与 `IComputeClock` 的回答必须**同源**
+        // （见 `Clock` 的类注释），两块 Stopwatch 会让一次搜索的预算在两边换算。
+        //
+        // **`IClock` 这一条必须存在且指向同一个实例**：模拟器按 `IClock` 这个服务类型替换成虚拟时钟
+        // （`SimulatorEnvironment.Register` 先摘掉同 ServiceType 的全部描述符），于是
+        // "环境时基可换、计算预算不可换"由容器结构保证，而不是靠约定。
+        services.AddSingleton<IClock>(static sp => sp.GetRequiredService<Clock>());
+        services.AddSingleton<IComputeClock>(static sp => sp.GetRequiredService<Clock>());
 
         services.TryAddSingleton<ICombatRoutineService>(sp => sp.GetRequiredService<CombatRoutineService>());
 

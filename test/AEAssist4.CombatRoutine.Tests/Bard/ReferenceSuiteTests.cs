@@ -18,7 +18,11 @@ public class ReferenceSuiteTests
 {
     // A7 的跨代尺子读数（`eval --suite=selection --allow-research` 的 `aggregate objective=`，120 秒折算）。
     // 它不是"越高越好"的目标，是**不许动**的基线：动了说明尺子换了，所有跨代比较都作废。
-    private const double SelectionAggregateBaseline = 29058.59;
+    //
+    // 2026-10-30 R1.2（诗心 4/5 网格 → 80% 独立伯努利采样）重钉：29 058.59 → **29 092.31**（+33.72，+0.12%）。
+    // 这不是尺子换了，是**被量的世界**换了：同一份权重、同一批场景，世界给出的 proc 序列变了。
+    // 逐字节不变的仍是场景表、权重与 120 秒折算（本类其余四条用例钉的正是那一层）。
+    private const double SelectionAggregateBaseline = 29092.31;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

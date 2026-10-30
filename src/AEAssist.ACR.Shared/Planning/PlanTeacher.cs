@@ -62,6 +62,15 @@ public static class PlanTeacher
         var evidence = evidenceOverride
             ?? label.Confidence switch
             {
+                // **证据等级只说"搜索多可信"，不说"视界之外有没有未来"。**
+                //
+                // 我一度在这里把截断的 `Proven` 降级成 `HighBudgetTeacher`，那是个错误：
+                // 它把两个正交的字段压成了一维。一次在 600ms 窗口内穷尽的搜索**确实**
+                // 证明了"在这个窗口内最优"，降级会让这个真实事实消失；
+                // 而"这个窗口早于战斗终点"由 `Termination` 单独承载、由
+                // `IsTerminalSample` 与 `PlanSample.Validate` 消费。
+                // 换句话说：等级回答"搜索得怎么样"，`Termination` 回答"窗口到哪儿为止"，
+                // 两者都要有，任何一个都不许替另一个说话。
                 PlanTeacherConfidence.Proven => PlanEvidenceLevel.Oracle,
                 PlanTeacherConfidence.BudgetLimited => PlanEvidenceLevel.HighBudgetTeacher,
                 _ => PlanEvidenceLevel.Heuristic
@@ -89,7 +98,10 @@ public static class PlanTeacher
             // 但"未声明"与"确定性"是两件事——`None` 的 `IsDeclared` 为假，
             // 下游无法区分"没声明"与"确实无随机"。这里声明 seed 0 + 配对组标识。
             stochasticScenario: new PlanStochasticScenario(0L, "deterministic-world"),
-            evidenceLevel: evidence);
+            evidenceLevel: evidence,
+            // **终止档随样本走。** 一条截断的标签被标成 `Heuristic` 之后仍然
+            // 会把"窗口结束"的 0 当成"没有未来"用；这个字段是唯一的抗体。
+            termination: label.Termination);
     }
 
     // 取该状态的候选域，并给出每个候选的可见时刻。
@@ -200,11 +212,23 @@ public static class PlanTeacher
         var key = state.ComputeCheapKey();
         var result = PlanOracle.Solve(kernel, state, horizonMs, limits, candidateBuffer);
 
+        // **终止档要按"调用方给的起点"判，不能按被搜索的那份。**
+        //
+        // `Solve` 会把起点的 `CombatEndMs` 收紧到本次视界（为了末端估值可读），
+        // 于是"这场战斗本来比窗口更长"这一个事实在结果物上完全消失。
+        // 在这里用 `state`（调用方给的原始起点）判，那个事实才留得下来；
+        // 判据本身只看起点与读数，与 `Solve` 内部怎么钉终点无关。
+        var termination = PlanEpisodeTerminations.Classify(state, horizonMs, result.OracleStatistics);
+
         // 只有 Feasible 才有标签可言。其余两态都**不是**"未来收益是零"：
         // 一个是"我没找到"（预算耗尽），一个是"证明不存在"（不可行）。
         // 给它们填 0 是这一整轮反复禁止的那个错。
         if (result.Status != PlanResultStatus.Feasible || !result.Reward.HasScore)
-            return PlanTeacherLabel.Unusable(key, state.NowMs);
+        {
+            // **把"为什么没算出来"带上。** 一个笼统的 `Unusable` 让"预算不够"与
+            // "这个局面真的无解"在读数上同形，而它们的处置相反（加预算 / 换策略）。
+            return PlanTeacherLabel.Unusable(key, state.NowMs, termination);
+        }
 
         var steps = result.Steps.ToArray();
         var confidence = result.OptimalityProven
@@ -231,7 +255,12 @@ public static class PlanTeacher
 
             // **把轨迹一起带走**：null-test 要重放的就是这一条，
             // 而不是"再调一次 Solve 拿到的那一条"。
-            Trajectory = steps
+            Trajectory = steps,
+
+            // 单次续跑：次数 1，方差按定义估不出（NaN，不是 0）。
+            Termination = termination,
+            RolloutCount = 1,
+            ReturnToGoVariance = float.NaN
         };
     }
 
@@ -267,6 +296,116 @@ public static class PlanTeacher
                 kernel, states[index], states[index].NowMs + horizonMs, limits, candidateBuffer);
 
         return count;
+    }
+
+    /// <summary>
+    /// **把同一状态上的多次独立续跑合成一条标签**（均值 + 方差 + 合并后的终止档）。
+    ///
+    /// <para>
+    /// 计划 §7.1 第 3 条："同一状态多次独立完整续跑，标签为未来事件收益的均值，
+    /// 记录方差、rollout 数、教师版本/预算、截断原因。"本方法就是那一条的实现。
+    /// </para>
+    /// <para>
+    /// <b>为什么单次续跑不够。</b>一次续跑给出的数里混着"这个状态多好"与"这一次世界线
+    /// 恰好发生了什麼"（诗心判定、暴击）。拿它当训练目标等于让学生拟合一次抽样。
+    /// 只有多于一次的续跑才能把这两件事分开，而分开的读数就是方差。
+    /// </para>
+    /// <para>
+    /// <b>不可用的续跑不进均值，也不污染终止档。</b>一条没算出数的续跑说明"这一次没解开"，
+    /// 它不说明"这一集怎么结束的"。把它并进终止档会让一份八次续跑里只要有一次失败
+    /// 就整体变成 <see cref="PlanEpisodeTermination.Unknown"/>，而那个信息在
+    /// <see cref="RolloutCount"/>（小于 <c>rollouts.Length</c>）上已经如实记着。
+    /// </para>
+    /// <para>
+    /// <b>可信度取最弱的那一份。</b>均值只有在**每一次**都自证最优时才能自称
+    /// <see cref="PlanTeacherConfidence.Proven"/>：把八次里七次 <c>Proven</c> 加一次
+    /// <c>BudgetLimited</c> 的平均值标成"已证明最优"，就是用多数票给少数派的截断盖章。
+    /// </para>
+    /// </summary>
+    /// <param name="rollouts">同一状态下、同一视界的若干次续跑。</param>
+    /// <param name="state">被标注的状态（用来填 <c>StateKey</c>/<c>AtMs</c>，并作为空输入的兜底）。</param>
+    public static PlanTeacherLabel Aggregate(
+        ReadOnlySpan<PlanTeacherLabel> rollouts,
+        in PlannerState state)
+    {
+        var key = state.ComputeCheapKey();
+        if (rollouts.IsEmpty)
+            return PlanTeacherLabel.Unusable(key, state.NowMs);
+
+        var contributors = 0;
+        var sum = 0f;
+        var combined = PlanEpisodeTermination.Unknown;
+        var confidence = PlanTeacherConfidence.Proven;
+        var expanded = 0;
+        var stepCount = 0;
+        // 方差先用**未中心化**的二阶矩累积，最后一次性减去 n·mean²。
+        // 两遍式（先求均值再求平方和）要多存一份数值；而这两组量在同一次循环里
+        // 都算得出来，没有理由为了"更直观"多走一遍。
+        var sumOfSquares = 0f;
+
+        for (var index = 0; index < rollouts.Length; index++)
+        {
+            var rollout = rollouts[index];
+            expanded += rollout.ExpandedNodes;
+            if (!rollout.IsUsable)
+                continue;
+
+            contributors++;
+            sum += rollout.ReturnToGo;
+            sumOfSquares += rollout.ReturnToGo * rollout.ReturnToGo;
+            // 合并终止档：取"更不可信"的那一档（见 `PlanEpisodeTerminations.Combine`）。
+            combined = contributors == 1
+                ? rollout.Termination
+                : combined.Combine(rollout.Termination);
+            // 可信度取最弱：一次 `BudgetLimited` 就把整份均值降级。
+            if (rollout.Confidence != PlanTeacherConfidence.Proven)
+                confidence = PlanTeacherConfidence.BudgetLimited;
+            // 轨迹取**最长**的那一条：它是"这个状态能打到多远"的证据，
+            // 而均值的轨迹本身没有意义（八条轨迹没有逐位可比的前缀）。
+            if (rollout.Trajectory.Length > stepCount)
+                stepCount = rollout.Trajectory.Length;
+        }
+
+        if (contributors == 0)
+            return PlanTeacherLabel.Unusable(key, state.NowMs);
+
+        var mean = sum / contributors;
+
+        // **样本方差（除以 n−1），不是总体方差。** 这些 rollout 是同一状态上的
+        // 抽样，我们估的是那个分布的方差；除以 n 会系统性低估。n=1 时**估不出**，
+        // 返回 NaN 而不是 0——见 `ReturnToGoVariance` 的说明。
+        var variance = contributors < 2
+            ? float.NaN
+            : MathF.Max(0f, (sumOfSquares - contributors * mean * mean) / (contributors - 1));
+
+        return new PlanTeacherLabel(
+            StateKey: key,
+            AtMs: state.NowMs,
+            ReturnToGo: mean,
+            Confidence: confidence,
+            ExpandedNodes: expanded,
+            // 只报**最长那条**的步数并注明口径：均值的步数没有定义。
+            StepCount: stepCount)
+        {
+            Termination = combined,
+            RolloutCount = contributors,
+            ReturnToGoVariance = variance,
+            // 均值带不带估值分量，靠"有没有哪一次读出了非零估值"判——
+            // 不能声明，因为声明式的布尔永远可能说谎（同 `IsValueEstimate` 那条教训）。
+            IsValueEstimate = AnyValueEstimate(rollouts)
+        };
+    }
+
+    // 有没有任何一次续跑的估值分量真的非零。
+    private static bool AnyValueEstimate(ReadOnlySpan<PlanTeacherLabel> rollouts)
+    {
+        foreach (var rollout in rollouts)
+        {
+            if (rollout.IsValueEstimate)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

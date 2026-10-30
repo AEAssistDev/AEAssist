@@ -47,6 +47,52 @@ csproj，它的 `BardJobFacts.cs` / `Generated/Facts.g.cs` 已经以同一手法
 - 等待的生成只围绕**有意义事件**（下一次就绪 / 下一次到期 / 义务截止 / 敌人状态切换）与必要的延迟边界，
   不允许毫秒级穷举。这一条由等待生成器的单元测试与节点数上限共同保证。
 
+# 转移与事件
+
+动作与推进是**同一个结算规则**的两个入口，共用同一种返回值
+`PlanTransitionResult = nextState + emittedEvents + nextRandomRequest + validity`：
+
+```text
+PlanTransitionResult ApplyAction(in PlannerState, in PlanAction, in PlanRandomOutcome, IPlanEventSink?)
+PlanTransitionResult AdvanceTo  (in PlannerState, long toMs,     in PlanRandomOutcome, IPlanEventSink?)
+```
+
+- **时间推进也计 reward**。`AdvanceTo` 逐段走 `AdvanceToNextEvent`，每段用同一份
+  `RewardOfTransition(before, default, after, from, to)` 计价后相加；跳过中间时刻、只算末态的实现
+  会让"挂着 DoT 干等"变成免费动作。等待动作走完全相同的路径，不许另写一套。
+- **不成立不是异常，也不是零收益**。转移不成立时 `IsValid` 为假、`Reward` 为 `NaN`
+  （`0` 是"这段确实没有收益"）、`EffectiveAtMs` 为 `PlannerClock.UnknownMs`、
+  `NextState` 等于入口状态、`Reason` 给出可机械匹配的原因串。调用方据此跳过分支，不靠捕获异常控流。
+- **事件与收益是同一段结算的两种读法**。跳伤落在哪一刻只能有一份算术：
+  `BardRewardModel.TryResolveTickWindow` / `TickAtMs` 同时服务收益与事件，两处各写一遍必然出现
+  "数得出 3 跳、收益按 2 跳算"。事件金额记的是**快照伤害**，收益额外乘逐跳的队友系数——
+  两者的差是有意的，写入断言而不是让它们悄悄相等。
+- **事件身份是世代号 + 序号**，判据只有 `PlanStateEvent.SameIdentityAs`。**不许按内容去重**：
+  双目标同威力的一跳是两条合法事件，按内容去重会静默少算一半。
+- **事件是旁路**：不传 sink 时结算结果、状态与收益必须逐字相同，且序号不前进。
+  有界收集器满了置 `Overflowed` 并停收——"我看到的不全"必须可判定，默默全收会把
+  "切片粒度太粗"这个信号一起吞掉。
+- **随机判定只登记、不裁决**。一次转移最多登记一个待裁决判定
+  （`PlanRandomRequest`，带语义键与分布）；机制拿到世界的
+  `PlanRandomOutcome`（只有键与是否命中，不含 seed/计数器/脚本下标）后才继续。
+  登记第二个说明切片粒度错了，不是需要一张队列。节拍类分布**不可**读作单次概率
+  （读它抛异常），否则 4/5 会被当成每跳独立 80%。
+- **采样按语义键，不按调用序号**。键是 `(接缝, 绝对时刻, 同刻序号)`：绝对时刻跨歌唯一，
+  而自增调用序号会让"候选多打一发"整体错位（§4.3 点名的错配）。接缝分
+  `SongRepertoire`（歌内 3 秒边界，序号 = 该首歌里的第几次）与 `HawksEye`（序号 = 该动作自己的第几次提交）。
+- **三档裁决**（`PlanRandomPolicy`）：`Explicit` 只用世界给的 outcome，没给就停；
+  `Quadrature` 是规划侧对机会节点的确定性低差异求积（`floor(n·p) > floor((n-1)·p)`），
+  给搜索确定的期望值，但**不是**世界模型、不能当证据。`BardPlanningKernel` 按"有没有 outcome"
+  自动选档（`PolicyFor`），不接受外部再传一个 policy——那只会多一种搞反的方式。
+- **未裁决不是死路**。`PlanTransitionResult.Pending` 与 `Invalid` 分开：前者是"缺输入"
+  （交回 `RandomRequest` 与 `NextState` = 入口状态，半条转移不提交），后者是剪枝。
+  混成一个会让搜索把"还不知道"读成"不可能"，带随机的分支整体消失且无断言可见。
+- **两份采样互为契约**。世界（`SimulatedProcSampler`）与规划（`PlanRandomSampler`）各有一份
+  逐位相同的实现——刻意不共享源码，避免链接类型在测试编译里撞名——由
+  `BardProcSamplingTests` 逐键对拍钉住"两份一致"。
+- **`CycleOfTrials` 是历史形状，不再参与裁决**：保留它只为让产物能读出世界走了哪条路；
+  裁决器读到它抛 `NotSupportedException`，`Probability` 读它抛 `InvalidOperationException`。
+
 # 状态
 
 `PlannerState` 是内核唯一可变结构，**必须可纯值复制**（复制后两份互不影响），且复制不分配堆内存。
@@ -192,6 +238,26 @@ PlanConstraint     { Kind, Hardness, Ownership, Subject, StartMs, EndMs, Source,
   拿一条冲突类证据来配它、或把未知类证据配给 `Infeasible`，都判违规——
   否则"我搞不清"就会变成"我证明不行"的后门。
 
+## 这条纪律同样适用于 anytime 搜索的结果
+
+`PlanDeadlineSearch.Result` 不构造 `PlanResult`，但同一套三态纪律用两个正交字段表达，
+不许挤成一个枚举：
+
+| 字段 | 取值 | 为什么必须分开 |
+|---|---|---|
+| `Feasibility`（`PlanFeasibility`） | `Feasible` / `ProvenInfeasible` / `Unknown` | 与上表三态一一对应；只有**域收全**时才允许给出前两个 |
+| `TruncatedDimensions`（`PlanSearchTruncation`） | `None` / `Candidates` / `Depth` / `Information` 的位组合 | 三个维度的处置方向不同：扩 `PlanCapacity.CandidateActions` / 抬 `maxDepth` / 补一条事实。合成"域不完整"一个布尔就不知道接下来该改什么 |
+| `StopReason` | `Exhausted` / `NodeBudget` / `Deadline` / `Depth` / `Capacity` / `InformationGap` | 前沿为空的**原因**，不是"域空了"的同义词 |
+
+`Result.IsComplete => StopReason.IsComplete() && DomainComplete`（两个条件都要），
+`DomainComplete => TruncatedDimensions == None`。旧实现把深度到顶、候选溢出、收益读不出
+三种情形一律报 `Exhausted`，于是"我没搜完"与"我搜完了且确实没有"在结果上完全同形——
+那正是 197 行那句"启发式搜索失败不许标 `Infeasible`"在 anytime 搜索里的对应形态。
+
+`Score` 与 `EstimatedTotal` 也必须分开：前者**始终**是可被 `PlanIndependentReplay` 复现的
+ledger 数，后者才是含叶值估值的比较分。把估值混进 `Score` 会让"重放自己的轨迹"从此对不上分，
+而那条等式是整条打分链的自洽性锚点。
+
 # 收益与标签
 
 四个量**分字段存，禁止混用**。前两个向后看（已发生），后两个向前看（还要发生），
@@ -255,6 +321,37 @@ ReturnToGo(s) − ReturnToGo(s') = r
 **回本时刻不是收益，不设字段**。需要"什么时候收回成本"时由调用方从 `ReturnToGo` 与单步收益
 现算（`ceil(ReturnToGo / 单步收益)`），那是调用方的语义，不是收益分解的语义。
 
+## 截断不得冒充终局
+
+同一份标签上还有第三个正交维度：**这一集为什么停下来**。它由 `PlanEpisodeTermination` 承载，
+七档，**不能**由 `PlanTeacherConfidence` 推出来：
+
+| 档 | 含义 | 处置 |
+|---|---|---|
+| `Unknown` | 没跑到末端，或调用方没给可判定的视界 | 两句话都不许说 |
+| `CombatEnded` | 真实终局：`CombatEndMs` 已知且不晚于末端 | 末端那笔 0 是精确读数 |
+| `Died` | 真实终局：角色死亡 | 同上，且它截短了未来 |
+| `HorizonReached` | 截断：视界到了，战斗终点在视界之后（或未知） | 换视界 |
+| `CapReached` | 截断：oracle 自身上限剪过枝 | 改上限 |
+| `BudgetReached` | 截断：节点预算用完 | 加预算 |
+| `InformationGap` | 截断：某条末端收益读不出 | **补一条事实**，加预算没用 |
+
+**为什么不能压成一个"截断"布尔**：后三档的处置方向互不相同。报一个笼统的"预算不够"会让
+"补一条 DoT 快照"和"把节点预算翻倍"在同一条日志上同形，而只有一件是对的。
+
+**为什么必须与 `Confidence` 分开**：`Confidence` 说"我有多信这个数"，本类型说"视界之外还有没有未来"。
+一次把视界钉在战斗终点上的穷举既是 `Proven` 又是真终局；一次在战斗打到一半时到点的搜索
+既 `BudgetLimited` 又是截断。最容易错的第三种是——**搜索很干净地穷尽了，但它穷尽的是一个
+提前钉死的窗口**：`OptimalityProven` 为真、`CapReached` 为假、既有读数全部正常，
+唯一的证据是"这个窗口早于战斗终点"。因此这个判据**必须用调用方给的起点**，
+不能用 `PlanOracle.Solve` 内部收紧过 `CombatEndMs` 的那份（它为了让末端估值可读会把终点钉到视界上）。
+
+**"不给零尾回报"的落点**：`PlanTeacherLabel.IsTerminalSample => IsUsable && Termination.IsTerminal()`，
+以及 `PlanSample.Validate()` 的两条判据——① `Oracle` 样本必须说清窗口怎么结束（一维声称精确、
+另一维 `Unknown` 时下游无从判断那笔 0 的含义）；② 声称真终局的样本末端补偿必须为零
+（战斗都结束了，之后不可能还有收益）。反方向（截断却带 0 终值）不拦：战斗有可能正好在窗口内结束，
+那种 0 是真的，靠 `Termination` 如实标注分辨。
+
 其他规则：
 
 - 训练标签用 `ReturnToGo`；`CumulativeReward` / `HorizonScore` / `TerminalValue` 只作诊断与搜索用。
@@ -286,9 +383,9 @@ ReturnToGo(s) − ReturnToGo(s') = r
 产物至少记录：机制/状态/动作/约束的编码哈希、目标版本、训练配置、数据集与拆分、教师版本、模型结构、
 参数、验证报告、部署接受状态。
 
-**装载契约**：任何哈希或 schema 版本不匹配一律**明确拒绝**，不做兼容猜测（形状照抄
-`Prices/PriceDocument.cs` 与 `Utility/UtilityDocument.cs` 的现行做法：schema + version + factsHash +
-产物 hash + 结构校验全对才返回，否则 `InvalidDataException` 并提示重新拟合）。
+**装载契约**：任何哈希或 schema 版本不匹配一律**明确拒绝**，不做兼容猜测（现行做法见
+`PlanModelBundleLoader`：schema + version + factsHash + 产物 hash + 结构校验全对才返回，
+否则 `InvalidDataException` 并提示重新导出）。
 
 # 随机信息边界
 
@@ -322,3 +419,45 @@ ReturnToGo(s) − ReturnToGo(s') = r
 - 执行反馈只从三处来：下一帧的 `ExecutionHistory`、`CombatEventBatch`、`OnExecutionEvent` 回调。
   这三处在包内是**事后**可见的，离线侧同一组读数可直接读——两条通路的可见性差异必须在测试里注明，
   不得假设包内能同步拿到提交结果。
+
+## 模型产物：特征序、拒载与黄金向量
+
+模型 bundle 是一份**冻结的、可被拒载的**产物，不是一组"能读出数就先用着"的权重。三件事必须分开看：
+
+**一、特征是一张定序表，不是一串想写什么写什么的值。** `PlanFeatures` 把 68 维按"32 总览 + 4 敌人槽 × 6 + 6 自身状态槽 × 2"固定下来，每个下标都是具名常量。两条约束跟着它走：
+
+| 约束 | 为什么 |
+|---|---|
+| 未知量写 0 并置掩码位，**永不写 NaN** | NaN 进网络会让整行输出无意义，而"这一列读不到"与"这一列恰好是 0"是两件不同的事；压成一个数之后，下游无法区分"缺事实"与"真的没有" |
+| 多目标槽按 `PlanTargetId.LifecycleOrdinal` 排序，**不按 `ObjectId`** | 报告与游戏分配的编号会变；按它排会让同一场战斗在目标重命名后得到不同的特征行，而那正是"训练/推理输入不一致"最难查的一种 |
+
+超容量不静默丢：置 `FlagEnemiesTruncated` / `FlagSelfStatusesTruncated`，并把标志写进特征本身。归一统计（均值 + 尺度）**进产物**，尺度必须严格为正——尺度 0 会让 `(x−mean)/0` 把整行污染成 NaN，症状是"输出恒为 NaN"，而那一刻没人会想到问题出在某列训练集方差恰好为 0。
+
+**二、拒载判据只能有一处。** 校验若同时写在构造器和装载器里，装载器里的那些分支就**永远执行不到**——它们看起来像检查，实际是装饰。所以分工是固定的：产物类型只保存字段（全部可空）、`PlanModelBundleLoader.Inspect/Load` 是唯一判定者、`LoadedPlanModel` 是唯一可估值的产物且构造函数私有。判据顺序也是刻意的：版本/形状/有限性 → 环境 → 黄金向量。顺序反了会给出误导性的理由——一份被截断的产物不该被报成"环境不匹配"，因为重新导出也修不好它。
+
+`PlanBundleRejection` 的十档**每档只对应一种处置**（重新导出 / 重新训练 / 修归一化 / 补事实 / 查代码缺陷），但**控制流只有一条**：`Load` 抛。不为每种错误设计恢复分支，是因为"尽力而为地读下去"在实践中就是"带着一份半坏的模型上线"。
+
+**三、黄金向量要验的是"两份前向是不是同一条"。** 手写的期望值验的是"我以为我的前向是什么"；导出时算出来的验的是包内那条与训练器那条是否一致。后者才是会悄悄坏掉的那个——两份代码各自都自洽，合起来才错。两条附加要求：
+
+- 加载时**必须**见到 `MissingInput` 与 `Saturated` 各至少一条。只拿一批正常样本对账，会让"掩码全置上时数学上仍然对"这种情形从来没被走到过，而矩阵乘法最容易在饱和区算错。
+- 容差用**装载环境声明的**，不用产物自报的。否则一份把容差写成 `1e9` 的产物可以自证清白。
+
+**保存/重载**走 BCL JSON，浮点用 `R` 往返格式。非有限值连落盘都做不到——BCL 默认拒写 NaN，而这条成立的理由不是我们写了检查，是**没有**打开 `AllowNamedFloatingPointLiterals`。
+
+## `Own` 路由必须决定选招，不只是允许出手
+
+首动作 token 的四个路由档（`Free` / `Own` / `Yield` / `Weave`）里，`Yield` 是**否定式**的：本 lane 不出手，把位置让给另一条。`Own` 是**肯定式**的：这一发由方案决定。两者不对称，而且只有 `Yield` 是自证的——"我没出手"看得见，"我出的是方案说的那一发"必须逐项对上才成立。
+
+所以 `Own` 档要落地成三次具体判断：
+
+1. **机制动作 id → 包内动作**。方案里的 `ActionId` 是机制的 canonical id，包用 `BardActions.TryFindByCanonicalId` 翻译。翻译不出来就是"包不认识这个动作"，退回搜索并记下理由——**不许**猜一个同义动作顶着。
+2. **lane 种类必须对上**。token 的 lane 决定"谁负责交"，动作自己的 `Kind` 决定"它属于哪条 lane"，两者不一致说明方案本身有问题，同样退回搜索并记理由。
+3. **目标身份必须能落到观测层**。方案给的是 `PlanTargetId`（生命周期序号 + `ObjectId`），投影层只能把它换回 `ObjectId`；真正的目标对象必须从**观测层**取。投影是这一帧的静态快照，DoT 剩余、距离、可打性都在观测层——凭投影造一个目标，会让"复活后不重上已有 DoT"那类门读到 0 剩余而失效，而失效的方向是**多打**，不会有人注意到。
+
+**读数要能分辨"搜索选的"与"方案定的"**。两条 lane 各有一个 `LastGcd/OgcdFromFirstIntent`，命中时 `LastGcd/OgcdScore` 必须是 `NaN`：搜索根本没跑过，报一个分等于声称"搜索选了它"。这类读数一旦说谎，后面所有"方案是否生效"的统计都会跟着错。
+
+**被拒了要说为什么**。三条拒绝路径（不认识的动作 / lane 不匹配 / 目标当帧不可打，另有爆发开关挂起这类安全门）在措辞上是三种完全不同的处置：前两条是产物或代码缺陷，第三条是**世界变了**、下一帧可能就好了。只报"没按方案打"会让这三种混在一起。
+
+**交出去之后必须把这一步划掉**。首动作 token 回答的是"这一帧该由哪条 lane 交出哪一个动作"。它说"哪一个"，就隐含"交出去之后这一步就过去了"——所以命中 `Own` 之后调用方要推进游标，而不是让下一帧从同一格重签。
+
+少了这一句，同一条方案会在它的**整个视界**里每帧重签同一发：视界两秒等于三到四发 GCD，症状是"方案说先补伶仃、连补三次"。它长期没被发现，是因为视界到点会整体换方案——到期这件事把游标没动盖住了。判据要**同时**排除两条会假绿的理由：视界（用一条远长于测试跨度的方案，否则第二帧不签是因为"越过视界"）与就绪（跨过一整格 GCD，否则不签是因为"GCD 还没转好"）。两条都排除之后仍然重签，才是游标的问题。只推进一格、不清空：方案里剩下的步仍然要按顺序交出去。

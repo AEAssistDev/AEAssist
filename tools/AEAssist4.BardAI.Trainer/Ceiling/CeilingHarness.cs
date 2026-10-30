@@ -432,18 +432,14 @@ internal static class CeilingHarness
     // ---------------------------------------------------------------- episode 装配
 
     // 裸基线（可带只读候选观测面 / 累计观测窗）。`onGcdCandidates` 只把纯值抄进列表，不碰策略。
-    // D3：`pricePlan` 非 null 时把配对扰动/观测接缝挂到同一次推演上（null 时逐位不变）。
     internal static EpisodeResult RunBaseline(
         CeilingFight fight,
         EpisodeOptions episode,
         float[] weights,
         Action<GcdCandidateSnapshot>? onGcdCandidates,
-        IReadOnlyList<(long StartMs, long EndMs)>? watchWindows = null,
-        PriceEpisodePlan? pricePlan = null)
+        IReadOnlyList<(long StartMs, long EndMs)>? watchWindows = null)
     {
         var options = watchWindows is null ? episode : episode with { WatchWindows = watchWindows };
-        if (pricePlan is not null)
-            options = options with { PricePlan = pricePlan };
         var policy = BardPolicy.Create(options.ToPolicyOptions(weights));
         var host = new PolicyRotationHost(
             policy, BardAiRotationEntry.CreateOpenerPlans(), options.OpenerPlanKey,
@@ -452,19 +448,15 @@ internal static class CeilingHarness
     }
 
     // 一场强制续跑：前缀逐帧强制 + 决策点候选 + （可选）之后换 16 槽续跑。没有其它改动。
-    // D3：`pricePlan` 语义同 `RunBaseline`。
     internal static EpisodeResult RunForced(
         CeilingFight fight,
         EpisodeOptions episode,
         float[] weights,
         ForcedDecisionPlan plan,
         IReadOnlyList<(long StartMs, long EndMs)>? watchWindows = null,
-        Action<GcdCandidateSnapshot>? onGcdCandidates = null,
-        PriceEpisodePlan? pricePlan = null)
+        Action<GcdCandidateSnapshot>? onGcdCandidates = null)
     {
         var options = watchWindows is null ? episode : episode with { WatchWindows = watchWindows };
-        if (pricePlan is not null)
-            options = options with { PricePlan = pricePlan };
         var policy = BardPolicy.Create(options.ToPolicyOptions(weights));
         var host = new PolicyRotationHost(
             policy, BardAiRotationEntry.CreateOpenerPlans(), options.OpenerPlanKey,

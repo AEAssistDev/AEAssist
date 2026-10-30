@@ -58,7 +58,7 @@
 
 1. **Monte-Carlo / ceiling 的前缀重放**：`CeilingHarness.RunForced` 每个候选都从 t=0 重跑到决策点，而前缀在同一个状态的所有候选之间完全一样。给 `SimulatedCombatWorld` 一份快照/恢复能把这段省掉；均匀分布下大约省一半（状态越晚省得越多）。风险是快照必须逐位等价，否则读数会悄悄漂。
 2. **`Expand` 里的 `new BardAction[depth]`**：每个子节点一笔数组分配（还有根的 `new BardAction[depth]`）。用一块按搜索复用的 arena 能消掉；不改变语义。
-3. ~~`eval utility` 的并行确定性~~ **已复核（2026-10-26）**：四种配置（MC 20/500、FVI 1/10 轮、workers 1/20）各跑 2–3 次，`utilityHash` 与读数逐位相同——并行采样不是不确定源；D4 历史上 −6.912 % / −5.021 % 的差异原因未定，满轮没有重跑两次。自那以后 `fit.json` 的 `dataset` 块记录采样参数，且 `UtilityTests.TheUtilitySamplerIsBitIdenticalAcrossRuns` 钉住采样器两跑一致。
+3. ~~`eval utility` 的并行确定性~~ **已复核（2026-10-26）**：四种配置（MC 20/500、FVI 1/10 轮、workers 1/20）各跑 2–3 次，`utilityHash` 与读数逐位相同——并行采样不是不确定源；D4 历史上 −6.912 % / −5.021 % 的差异原因未定，满轮没有重跑两次。自那以后 `fit.json` 的 `dataset` 块记录采样参数，且 `UtilityTests.TheUtilitySamplerIsBitIdenticalAcrossRuns` 钉住采样器两跑一致。（D4 与其测试已在 R4.3 删除；本段保留为那轮实验的结论记录。）
 
 ## GPU 为什么不划算（3070 Ti 也一样）
 

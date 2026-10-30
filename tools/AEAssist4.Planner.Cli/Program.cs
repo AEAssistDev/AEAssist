@@ -185,9 +185,64 @@ internal static class Program
             var replayable = 0;
             var residualSum = 0f;
             var residualCount = 0;
+
+            // **终止档逐格计数**（R4.1）。
+            //
+            // 计划 §7.1 第 3 条要求"真实战斗结束为 terminal；预算截止是 truncated"。
+            // 只印一行 `usable=8` 的话，这两种情形在读数上完全同形——
+            // 而它们的处置相反（前者可以直接训练，后者必须换视界或加预算）。
+            //
+            // `terminalLabels` 是**可当终局样本**的条数，也就是 `usable` 里
+            // 终止档真的落在 `CombatEnded`/`Died` 的那些；其余 `usable` 都是截断。
+            var terminalLabels = 0;
+            var truncatedLabels = 0;
+            var terminationKinds = string.Empty;
+            for (var index = 0; index < produced; index++)
+            {
+                // 只数终止档；`usable`/`proven` 由下面那个循环数（**只数一处**）。
+                var termination = labels[index].Termination;
+                if (!termination.IsKnown())
+                    continue;
+                if (termination.IsTerminal())
+                    terminalLabels++;
+                else
+                    truncatedLabels++;
+            }
+
+            // 把出现过的档位按"名字=条数"拼出来（只报非零的，读数短且不撒谎）。
+            {
+                var buckets = new List<string>(capacity: 4);
+                ReadOnlySpan<PlanEpisodeTermination> all =
+                [
+                    PlanEpisodeTermination.CombatEnded,
+                    PlanEpisodeTermination.Died,
+                    PlanEpisodeTermination.HorizonReached,
+                    PlanEpisodeTermination.CapReached,
+                    PlanEpisodeTermination.BudgetReached,
+                    PlanEpisodeTermination.InformationGap,
+                    PlanEpisodeTermination.Unknown
+                ];
+                foreach (var kind in all)
+                {
+                    var count = 0;
+                    for (var index = 0; index < produced; index++)
+                    {
+                        if (labels[index].Termination == kind)
+                            count++;
+                    }
+
+                    if (count > 0)
+                        buckets.Add($"{kind.Describe()}={count}");
+                }
+
+                terminationKinds = buckets.Count == 0 ? "none" : string.Join('+', buckets);
+            }
+
             for (var index = 0; index < produced; index++)
             {
                 var label = labels[index];
+                // `usable`/`proven` 在这里数，终止档在下面那个循环里数——
+                // **不要两处都数**：上一版我把它们各写了一遍，读数直接变成 `labels=8 usable=16`。
                 if (label.IsUsable)
                     usable++;
                 if (label.Confidence == PlanTeacherConfidence.Proven)
@@ -266,7 +321,7 @@ internal static class Program
             var meanResidual = residualCount > 0 ? residualSum / residualCount : float.NaN;
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"stage {step.Stage,-22} horizon={step.HorizonMs,6} maxActions={step.MaxActions,3} " +
-                $"labels={produced} usable={usable} proven={proven} replayable={replayable} injected={injected} samples={samplesProduced} targeted={targeted} targetedSteps={targetedSteps} targetedSource={targetedSource} seedObligations={seedObligations} " +
+                $"labels={produced} usable={usable} proven={proven} replayable={replayable} terminal={terminalLabels} truncated={truncatedLabels} term={terminationKinds} injected={injected} samples={samplesProduced} targeted={targeted} targetedSteps={targetedSteps} targetedSource={targetedSource} seedObligations={seedObligations} " +
                 $"meanResidual={(float.IsNaN(meanResidual) ? "n/a" : meanResidual.ToString("0.###", CultureInfo.InvariantCulture))}"));
 
             if (!step.RequiresProvenOptimum)

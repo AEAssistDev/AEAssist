@@ -65,7 +65,7 @@ public sealed partial class SimulatedCombatWorld
         AdvanceStatuses(deltaMs);
         // 目标消失的收尾排在 DoT 跳伤之后：跨过消失点的那一步仍要结算消失点之前的跳。
         FinalizeTimelineTargets();
-        AdvanceGauge(deltaMs);
+        AdvanceGauge(deltaMs, now);
         AdvanceItemRecasts(deltaMs);
         return now;
     }
@@ -182,8 +182,14 @@ public sealed partial class SimulatedCombatWorld
                 if (left <= 0)
                 {
                     // 到期的精确边界 = 这一段起点 + 剩余时长；不记"发现到期的那一步末尾"。
-                    RecordStatusChangeAt(_clock.ElapsedMs - deltaMs + remaining, DiagnosticStatusChange.Removed,
+                    var expiredAtMs = _clock.ElapsedMs - deltaMs + remaining;
+                    RecordStatusChangeAt(expiredAtMs, DiagnosticStatusChange.Removed,
                         status.StatusId, status.TargetObjectId, remainingMs: null);
+                    // 记下"刚刚到期"这一条：`ShouldApplyStatus` 的 `RefreshOnly` 用它认
+                    // "结算延迟造成的假缺失"（见 `_expiredStatusIds` 字段上的说明）。
+                    // 同一趟里可能有多条一起到期（1200/1201 总是同一发施加、同一刻到期），
+                    // 所以按 (目标, 状态) 逐条留一格，不能只留最后一条。
+                    RecordExpiredStatus(status.StatusId, status.TargetObjectId, expiredAtMs);
                     continue;
                 }
 

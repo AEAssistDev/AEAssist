@@ -209,7 +209,28 @@ public enum PlanSearchStopReason : byte
     Deadline = 3,
 
     /// <summary>**深度上限**：到了允许的最大步数。</summary>
-    Depth = 4
+    Depth = 4,
+
+    /// <summary>
+    /// **容量溢出**：内核给出的候选装不下缓冲区（<see cref="PlanSearchTruncation.Candidates"/>）。
+    ///
+    /// <para>
+    /// 与 <see cref="Depth"/> 分开是刻意的：深度是"轨迹还没走完"，容量是"这一格装不下"，
+    /// 前者要抬 <c>maxDepth</c>，后者要抬 <see cref="PlanCapacity.CandidateActions"/>。
+    /// 挤成 <see cref="Exhausted"/> 会让一次缩水的搜索自称穷举——而那正是本轮要修的缺陷。
+    /// </para>
+    /// </summary>
+    Capacity = 5,
+
+    /// <summary>
+    /// **信息缺口**：某条转移的收益或末端估值读不出（<see cref="PlanSearchTruncation.Information"/>）。
+    ///
+    /// <para>
+    /// 它与容量、深度都不同：那两档靠"加预算"能改善，这一档要靠**补一条事实**
+    /// （DoT 快照未锁定、战斗终点未知）。分开记才知道该去补什么。
+    /// </para>
+    /// </summary>
+    InformationGap = 6
 }
 
 /// <summary>
@@ -235,6 +256,8 @@ public static class PlanSearchStopReasons
         PlanSearchStopReason.NodeBudget => "node-budget",
         PlanSearchStopReason.Deadline => "deadline",
         PlanSearchStopReason.Depth => "depth",
+        PlanSearchStopReason.Capacity => "capacity",
+        PlanSearchStopReason.InformationGap => "information-gap",
         _ => "unknown"
     };
 }

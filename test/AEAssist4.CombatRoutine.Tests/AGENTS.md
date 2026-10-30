@@ -8,7 +8,7 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 
 - `Assets/` — 夹具 JSON：`broken.loc.zh-cn.json`、`benchmark-profile.json`
 - `Authoring/` — 设置读取、帧查询、意图、resolver 命名、AOE 几何、本地化覆盖、热键输入
-- `Bard/` — 诗人核心规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective 与特征、FFLogs 重放、boss 轴契约
+- `Bard/` — 诗人核心规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective 与特征、FFLogs 重放、boss 轴契约、观测 → `PlannerState` 的投影（`BardProjectionTests`）；首动作 token 的路由、落地与**消费**在 `PlanFirstIntentTests`（`AConsumedStepIsNotSignedAgainOnTheNextFrame` 必须用长视界 + 跨过一整格 GCD，否则会被"越过视界"/"GCD 未就绪"两条无关判据盖成假绿）
 - `Contracts/` — 契约反射快照、ABI 边界、发布器故障、21 职业量谱映射
 - `Dataset/` — 训练器 `Dataset/` 与 `Fflogs/` 的跨层门禁
 - `DocsNets/` — 五条文档/规格网
@@ -61,6 +61,12 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 
 ```powershell
 dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64
+
+# 本机 vstest testhost 不可用 / 父进程 `%TEMP%` 对测试进程拒绝创建子目录时
+# （`Fixtures/TemporaryDirectory.cs` 会抛 `UnauthorizedAccessException`）：
+$env:TEMP="G:\Work\AEAssist4\.tmp\ae4test"; $env:TMP=$env:TEMP
+New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
+test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.exe -noColor
 ```
 
 改了 Contracts/Core/BardAI 公开表面、`FrozenRotation` 集合、`CombatScheduler` 最终时刻语义或 DI 注册之后，整套都要跑。
@@ -73,4 +79,6 @@ dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64
 dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks
 ```
 
-只比每帧分配 `B/frame`，不比耗时：`overshoot > --min-absolute`(0.05) 且 `actual > 基线 × (1 + --max-regression/100)`(20) 才算回归；基线 `Assets/benchmark-baseline.json`（13 档，从仓库源路径读），profile 增删后跑 `--update-baseline`，集合对不上就红。退出码 0 达标 / 1 超阈值或基线缺失 / 2 用法或格式错误。
+只比每帧分配 `B/frame`，不比耗时：`overshoot > --min-absolute`(0.05) 且 `actual > 基线 × (1 + --max-regression/100)`(20) 才算回归；基线 `Assets/benchmark-baseline.json`（14 档，从仓库源路径读），profile 增删后跑 `--update-baseline`，集合对不上就红。退出码 0 达标 / 1 超阈值或基线缺失 / 2 用法或格式错误。
+
+`replan high-pressure frames` 这一档量的是**规划器在线重规划**的帧耗时（`BardPlannerBridge` + `BardObservation` + 真计算时钟，60 fps），报告里单列高压帧 p99/max 与无方案率（`IScenarioReport` / `IScenarioFrameClass`）。它的 `B/frame` 与环境速度强相关（每次搜索跑多少节点由时钟决定），**已在 `SpeedBoundProfile` 里排除出分配门禁**——拿它当阈值等于用机器速度当门禁。其余 13 档的分配门禁语义不变。

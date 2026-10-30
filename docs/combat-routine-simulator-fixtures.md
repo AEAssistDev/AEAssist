@@ -32,7 +32,7 @@
 
 `--level=N` 在起手写进世界（不等第一次 `Select`），每次 `Reset()` 后重新施加。写坏的参数（`--level`、`--level=`、`--level=abc`、1..100 之外的数）当场抛，不静默回落到 90 级（`test/AEAssist4.Simulator/Program.cs:104`）。
 
-`OwnsStatus` / `OwnsAnyStatus` 前提都有行使者：`straight-shot` / `burst-shot`（每第 3 次成功提交，近似 35%）给鹰眼 3861、`apex-arrow` 给 Blast Arrow Ready 2692、`barrage` 给纷乱箭 128 与 Resonant Arrow Ready 3862、`radiant-finale` 给 Radiant Encore Ready 3863。`refulgent-arrow` / `shadowbite` 的门是"鹰眼**或**纷乱箭"；消费型 proc 在伤害结算**之后**由 `ConsumedStatuses` 吃掉（先吃会把 3 段算成 1 段）。供给断了或前提被删都会让 `SimulatedBardEffectDataTests` 红。`apex-arrow` 的灵魂之声阈值会真的变：量谱铺到阈值以上它就可用。
+`OwnsStatus` / `OwnsAnyStatus` 前提都有行使者：`straight-shot` / `burst-shot`（按 `ProcPermille = 350` 采样，35 %）给鹰眼 3861、`apex-arrow` 给 Blast Arrow Ready 2692、`barrage` 给纷乱箭 128 与 Resonant Arrow Ready 3862、`radiant-finale` 给 Radiant Encore Ready 3863。`refulgent-arrow` / `shadowbite` 的门是"鹰眼**或**纷乱箭"；消费型 proc 在伤害结算**之后**由 `ConsumedStatuses` 吃掉（先吃会把 3 段算成 1 段）。供给断了或前提被删都会让 `SimulatedBardEffectDataTests` 红。`apex-arrow` 的灵魂之声阈值会真的变：量谱铺到阈值以上它就可用。
 
 `straight-shot` 的替换边：真机探针的 `resolvedId` 是 7409，70 级起 98 解析成辉煌箭（`7409.CanonicalId = 98`、`ReplacementMinLevel = 70`），70 级以下停在 98；98 仍声明"授予鹰眼"（低等级没有别的来源，真机无样本可核，记在"已知分歧"）。
 

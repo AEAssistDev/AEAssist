@@ -1,3 +1,5 @@
+using AEAssist4.Simulation;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -24,6 +26,19 @@ public static class FidelityMeasurement
 
     /// <summary>buff 区间起止配对容差。</summary>
     public const long BuffWindowMs = 300;
+
+
+    /// <summary>
+    /// 直伤配对容差。与 cast 的 <see cref="CastWindowMs"/> 取同一个数、但是**独立常量**：
+    /// 两件事的容差可以分别变，共用一个会让"改 cast 容差"偷偷改掉直伤读数。
+    /// </summary>
+    public const long DamageWindowMs = 100;
+
+    /// <summary>
+    /// 日志 `cast -> damage` 的延迟上界：在这么久之内向前找施加动作。
+    /// 实测最大 1955 ms，取 2000 留余量；再宽会把"上一发同类技能"误认成这一发的锚点。
+    /// </summary>
+    public const long DamageAnchorMs = 2_000;
 
     /// <summary>一条参与 cast 配对的日志施法。</summary>
     public readonly record struct LogCast(uint ActionId, bool IsGcd, long AtMs);
@@ -104,6 +119,234 @@ public static class FidelityMeasurement
 
     /// <summary>`worldTicks − logTicks` 的一个取值与它出现的窗口数。</summary>
     public readonly record struct DeltaBucket(int Delta, int Count);
+
+    /// <summary>
+    /// <summary>
+    /// §4.4 ⑤ 的直伤对账：日志打过的每一发直伤，世界有没有在 `DamageWindowMs` 里打出同一动作。
+    ///
+    /// 三条口径写死在这里，因为它们各自都能让读数看起来更好：
+    ///   * **逐条配对、一条世界事件只能用一次**（与 `MatchCasts` 同一个做法）。否则世界打 1 发可以
+    ///     "配"上日志的 5 发，映射率凭空 100 %。
+    ///   * **DoT 与直伤分开报**。日志的 DoT 伤害 `guid` 是 `1_000_000 + statusId`，世界的 DoT 跳也用
+    ///     同一个空间；它们由 DoT 覆盖率那一项负责，混进这里会让"映射"变成重复计算。
+    ///   * **只拿动作表里有的动作当分母**。药、自动攻击、其它职业的 id 世界根本没有，计进分母等于
+    ///     用世界不具备的能力扣分——但它们必须逐条列进 `Unmapped`，不能静默消失。
+    /// </summary>
+    /// <summary>
+    /// §4.4 ⑤ 的直伤对账：日志打过的每一发直伤，世界有没有在 `DamageWindowMs` 里打出同一动作。
+    ///
+    /// 四条口径写死在这里，因为它们各自都能让读数看起来更好：
+    ///   * **逐条配对、一条世界事件只能用一次**（与 `MatchCasts` 同一个做法）。否则世界打 1 发可以
+    ///     "配"上日志的 5 发，映射率凭空 100 %。
+    ///   * **DoT 与直伤分开报**。日志的 DoT 伤害 `guid` 是 `1_000_000 + statusId`，世界的 DoT 跳也用
+    ///     同一个空间；它们由 DoT 覆盖率那一项负责，混进这里会让"映射"变成重复计算。
+    ///   * **只拿动作表里有的动作当分母**。药、自动攻击、其它职业的 id 世界根本没有，计进分母等于
+    ///     用世界不具备的能力扣分——但它们必须逐条列进 `Unmapped`，不能静默消失。
+    ///   * **日志侧比的是"动作锚点"，不是 `damage` 事件的时刻**。实测同一条 `cast -> damage` 延迟中位
+    ///     约 1000 ms、范围 533–1955 ms（与 `applybuff` 的 −624 ms 是同一类"服务器按节拍回填"的延迟）。
+    ///     世界在提交那一刻结算伤害，拿 `damage` 的 `timestamp` 直接比会把**每一发**判成没对上。
+    ///     这与 buff 区间那道"用动作锚点比而不是 applybuff 时刻"是同一个决定，理由也一样。
+    /// </summary>
+    public static DamageMatch MatchDamage(
+        IReadOnlyList<FidelityLogDamage> log,
+        IReadOnlyList<DiagnosticDamageEvent> world,
+        IReadOnlySet<uint> mappedActionIds,
+        IReadOnlyList<LogCast> anchors)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(mappedActionIds);
+        ArgumentNullException.ThrowIfNull(anchors);
+
+        // 世界侧只留直伤；DoT 跳归 DoT 那本账。
+        var direct = new List<DiagnosticDamageEvent>(world.Count);
+        for (var index = 0; index < world.Count; index++)
+        {
+            var entry = world[index];
+            if (!entry.IsDot)
+                direct.Add(entry);
+        }
+
+        var used = new bool[direct.Count];
+        var matched = 0;
+        var dotLog = 0;
+        var dotMatched = 0;
+        var autoAttacks = 0;
+        var unmapped = new List<FidelityLogDamage>();
+        var missing = new List<FidelityLogDamage>();
+        var inScope = new List<FidelityLogDamage>();
+        var perAction = new SortedDictionary<uint, (int Log, int Matched)>();
+
+        for (var index = 0; index < log.Count; index++)
+        {
+            var entry = log[index];
+            // 日志侧的 DoT 伤害也走 `damage` 类型，`guid` 是 `1_000_000 + statusId`，单独计数，
+            // 不进直伤分母。**两种写法都要认**：读取器交出来的是原始 `guid`（`1_001_200`），
+            // 而 `IsDot` 认的是状态 id（`1_200`）——只认后者会让 DoT 伤害被当成"表外动作"，
+            // 静默滑进 `Unmapped`，于是这一项的分母少了一大块而没人发现。
+            if (FidelityLogData.IsDot(entry.ActionId) || FidelityLogData.IsDot(DotStatusOf(entry.ActionId)))
+            {
+                dotLog++;
+                var dotHit = false;
+                // 世界侧记的是**状态 id 本身**（`1_200`），日志侧记的是 `ability.guid`（`1_001_200`）；
+                // 两边都先归一到状态 id 再比，否则每一跳都会被判成没对上，而这件事不会抛。
+                for (var candidate = 0; candidate < world.Count && !dotHit; candidate++)
+                    dotHit = world[candidate].IsDot
+                             && DotStatusOf(world[candidate].SourceId) == DotStatusOf(entry.ActionId)
+                             && Math.Abs(world[candidate].AtMs - entry.AtMs) <= DamageWindowMs;
+                if (dotHit)
+                    dotMatched++;
+                continue;
+            }
+
+            if (FidelityLogData.IsAutoAttack(entry.ActionId))
+            {
+                autoAttacks++;
+                unmapped.Add(entry);
+                continue;
+            }
+
+            if (!mappedActionIds.Contains(entry.ActionId))
+            {
+                unmapped.Add(entry);
+                continue;
+            }
+
+            inScope.Add(entry);
+            // 拿**动作锚点**的时刻去比，不拿 `damage` 事件的时刻（见方法注释第四条）。
+            // 找不到锚点时退回事件时刻：那样这一发多半会判成没对上，而"判没对上"是安全方向——
+            // 静默放过才是把缺口藏起来。
+            var anchorMs = AnchorOf(anchors, entry.ActionId, entry.AtMs) ?? entry.AtMs;
+            var best = -1;
+            var bestDelta = long.MaxValue;
+            for (var candidate = 0; candidate < direct.Count; candidate++)
+            {
+                if (used[candidate] || direct[candidate].SourceId != entry.ActionId)
+                    continue;
+                var delta = Math.Abs(direct[candidate].AtMs - anchorMs);
+                if (delta > DamageWindowMs || delta >= bestDelta)
+                    continue;
+                best = candidate;
+                bestDelta = delta;
+            }
+
+            var counts = perAction.GetValueOrDefault(entry.ActionId);
+            counts.Log++;
+            if (best >= 0)
+            {
+                used[best] = true;
+                matched++;
+                counts.Matched++;
+            }
+            else
+            {
+                missing.Add(entry);
+            }
+
+            perAction[entry.ActionId] = counts;
+        }
+
+        var actions = new List<DamageActionMatch>(perAction.Count);
+        foreach (var (actionId, counts) in perAction)
+        {
+            var worldCount = 0;
+            for (var index = 0; index < direct.Count; index++)
+            {
+                if (direct[index].SourceId == actionId)
+                    worldCount++;
+            }
+
+            actions.Add(new DamageActionMatch(actionId, counts.Log, worldCount, counts.Matched));
+        }
+
+        var extra = 0;
+        for (var index = 0; index < direct.Count; index++)
+        {
+            if (!used[index] && mappedActionIds.Contains(direct[index].SourceId))
+                extra++;
+        }
+
+        return new DamageMatch(inScope.Count, direct.Count, matched, missing.Count, extra, dotLog, dotMatched,
+            autoAttacks, actions, unmapped, missing);
+    }
+
+    /// <summary>
+    /// 一条 `damage` 事件对应的**施加动作时刻**：在同一动作 id 之前 <see cref="DamageAnchorMs"/> 内
+    /// 找最近的一发 `cast`。
+    ///
+    /// 为什么要锚：日志里 `cast` 与它产生的 `damage` 之间隔着服务器的结算节拍（实测中位约 1000 ms、
+    /// 范围 533–1955 ms），而世界在**提交那一刻**结算。直接比 `damage.timestamp` 会把每一发都判成
+    /// 没对上，读数看起来像"世界完全没打伤害"，其实是两套时钟量的不是同一件事。
+    ///
+    /// 窗口取 2000 ms：实测最大 1955 ms，再紧一点就会漏掉最慢的那些。向前找而不是双向找——
+    /// 伤害不可能早于产生它的施法。
+    /// </summary>
+    /// <summary>
+    /// 日志 `damage.guid` 里 DoT 那一类的状态 id：`1_000_000 + statusId` 的减法。
+    /// 直伤的 `guid` 原样返回（它本来就是动作 id），所以可以直接喂给 `IsDot` 而不必先判大小。
+    /// </summary>
+    private static uint DotStatusOf(uint actionId) =>
+        actionId >= FidelityLogEvents.StatusGuidOffset ? actionId - FidelityLogEvents.StatusGuidOffset : actionId;
+
+    private static long? AnchorOf(IReadOnlyList<LogCast> anchors, uint actionId, long damageMs)
+    {
+        var best = -1L;
+        var bestDelta = long.MaxValue;
+        for (var index = 0; index < anchors.Count; index++)
+        {
+            var cast = anchors[index];
+            if (cast.ActionId != actionId)
+                continue;
+            var delta = damageMs - cast.AtMs;
+            if (delta < 0 || delta > DamageAnchorMs || delta >= bestDelta)
+                continue;
+            best = cast.AtMs;
+            bestDelta = delta;
+        }
+
+        return best < 0 ? null : best;
+    }
+
+    /// <summary>
+    /// 一条直伤的对账读数（§4.4 ⑤）：日志打了多少、世界打出了多少、逐动作的差异。
+    ///
+    /// **判据在这里不是"率"，而是"世界有没有打出日志打出的每一发"**：`critical-mapping` 要的是
+    /// 100 % 映射，所以 `Missing` 必须为 0 才算过；`Extra` 单独报——世界多打一发同样是"没对上"，
+    /// 但它与世界多算的机制是两回事，混成一个率会看不出是哪边错。
+    ///
+    /// 分母 `LogTotal` **只含动作表里有的动作**（`MappedActionIds`）：日志里那些世界根本没有的动作
+    /// （药、自动攻击、其它职业的 id）不是"世界漏打"，它们被 `Unmapped` 逐条列出来。
+    /// </summary>
+    public readonly record struct DamageMatch(
+        int LogTotal,
+        int WorldTotal,
+        int Matched,
+        int Missing,
+        int Extra,
+        int DotLog,
+        int DotMatched,
+        int AutoAttacks,
+        IReadOnlyList<DamageActionMatch> Actions,
+        IReadOnlyList<FidelityLogDamage> Unmapped,
+        IReadOnlyList<FidelityLogDamage> MissingEvents)
+    {
+        /// <summary>映射率 = matched / logTotal；分母为 0 时返回 0（不伪装成 1）。</summary>
+        public double Rate => FidelityMeasurement.Rate(Matched, LogTotal);
+
+        /// <summary>整场聚合时的未映射动作汇总；逐 parse 那一份留空（它逐条都列着）。</summary>
+        public IReadOnlyList<DamageUnmappedAction> UnmappedByAction { get; init; } = [];
+    }
+
+    /// <summary>逐动作的直伤对账：日志打了几发、世界打出几发、配上几发。</summary>
+    public readonly record struct DamageActionMatch(uint ActionId, int Log, int World, int Matched);
+
+    /// <summary>
+    /// 日志里有、世界动作表里**没有**的伤害动作，按动作汇总条数。
+    ///
+    /// 这一份是 §4.4 ⑤ "非关键未知必须列明确排除名单，不能未知即排除"的落点：
+    /// 药、自动攻击、别的职业 id 都在这儿点名，而不是从分母里静默消失。
+    /// </summary>
+    public readonly record struct DamageUnmappedAction(uint ActionId, int Count);
 
     /// <summary>buff 区间配对结果（总计 + 逐状态 + 前若干个未配对样例）。</summary>
     public readonly record struct BuffMatch(
@@ -251,9 +494,11 @@ public static class FidelityMeasurement
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(world);
 
+        // 铺行的范围 = 认证范围（全部建模的自身 buff）。**这不改动棘轮读数**：棘轮只读
+        // status 141 那一行，而扩范围不会改变任何单个状态的配对（141 实测 89/100 不变）。
         var statusIds = new SortedSet<uint>();
-        for (var index = 0; index < FidelityLogData.ModelledBuffStatuses.Count; index++)
-            statusIds.Add(FidelityLogData.ModelledBuffStatuses[index]);
+        for (var index = 0; index < FidelityLogData.CertifiedBuffStatuses.Count; index++)
+            statusIds.Add(FidelityLogData.CertifiedBuffStatuses[index]);
         for (var index = 0; index < log.Count; index++)
             statusIds.Add(log[index].StatusId);
         for (var index = 0; index < world.Count; index++)
@@ -683,6 +928,8 @@ public static class FidelityMeasurement
             var world = CollectWorldTicks(worldTicks, window);
             var matched = MatchTimes(log, world, DotTickWindowMs);
             var delta = world.Count - log.Count;
+
+            deltaCounts[delta] = deltaCounts.GetValueOrDefault(delta) + 1;
             deltaCounts[delta] = deltaCounts.GetValueOrDefault(delta) + 1;
             var excessIdle = 0;
             if (untargetable is { Count: > 0 })
@@ -812,9 +1059,11 @@ public static class FidelityMeasurement
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(world);
 
+        // 铺行的范围 = 认证范围（全部建模的自身 buff）。**这不改动棘轮读数**：棘轮只读
+        // status 141 那一行，而扩范围不会改变任何单个状态的配对（141 实测 89/100 不变）。
         var statusIds = new SortedSet<uint>();
-        for (var index = 0; index < FidelityLogData.ModelledBuffStatuses.Count; index++)
-            statusIds.Add(FidelityLogData.ModelledBuffStatuses[index]);
+        for (var index = 0; index < FidelityLogData.CertifiedBuffStatuses.Count; index++)
+            statusIds.Add(FidelityLogData.CertifiedBuffStatuses[index]);
         for (var index = 0; index < log.Count; index++)
             statusIds.Add(log[index].StatusId);
         for (var index = 0; index < world.Count; index++)

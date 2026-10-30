@@ -127,38 +127,6 @@ public sealed class BardSequenceSearch
     // 先验只是"还没搜索过"的初值，不会参与任何决策。
     private BardTuning _tuning = BardTuning.Prior;
 
-    /// <summary>
-    /// D3 的影子价格（`brd-prices-v1`）。**null = 没有这一层**（默认）：叶子仍是
-    /// `Damage + TerminalStock`，与引入价格层之前逐位相同。非 null 时节点分追加
-    /// `Σ price·x − gcdOpportunity × 已用 GCD 槽`（`x` 的口径见 <see cref="BardPrices"/>）。
-    /// 由 `BardPolicyOptions.Prices` 经 `BardDecisionLoop` 一次性装配；搜索本身不改它。
-    /// </summary>
-    public BardPrices? Prices { get; set; }
-
-    /// <summary>
-    /// D4 的续期价值（`brd-utility-v1`，opt-in）。**null = 没有这一层**（默认）：叶子仍是
-    /// `Damage + TerminalStock`（再叠 D3 的价格项），与引入价值层之前逐位相同。非 null 时叶分换成
-    /// `Damage + V(s)`：`V` 是"从这个状态起到战斗结束的期望伤害"，已含 DoT 剩余，所以**不再加**
-    /// `TerminalStock`（两项并加会重复计数）。`model = advantage` 时 `V(s)` 是 `max_a Q(s, a)`，
-    /// 并且第一槽的 GCD 由决策帧上的 `argmax_a Q(s,a)` 钉死（见 `_forcedFirstAction`）——状态主项
-    /// 在帧内被消掉，不会用 afterstate 的 DoT 剩余去惩罚刷新。值由 `BardPolicyOptions.Utility` 经
-    /// `BardDecisionLoop` 一次性装配；搜索本身不改它。
-    /// </summary>
-    public BardUtility? Utility { get; set; }
-
-    /// <summary>本次搜索的决策帧（`Decide` 开头落地；价值层的特征要读它）。</summary>
-    private BardState _frame;
-
-    /// <summary>本次搜索的**绝对战斗结束时刻**（`Decide` 开头落地；≤ 0 = 不知道）。</summary>
-    private long _utilityFightEndElapsedMs;
-
-    /// <summary>
-    /// 本次搜索第一槽要钉死的 GCD（只有 `model = advantage` 的价值层会设置；null = 不钉）。
-    /// 由 `Decide` 在决策帧上对生产候选面取 `argmax_a Q(s,a)` 得到，`CollectGcdCandidates` 在
-    /// `firstSlot` 时只保留它；候选面里没有它时退回不钉（节点自己的 oGCD 可能改了可用性）。
-    /// </summary>
-    private BardAction? _forcedFirstAction;
-
     /// <summary>最近一次搜索的最优 GCD 序列（只读诊断；长度 = 深度，未决定的位置是 default）。</summary>
     public BardAction[] LastSequence { get; private set; } = [];
 
@@ -204,13 +172,6 @@ public sealed class BardSequenceSearch
         var ironJawsSafetyMs = settings.IronJawsSafetyMs;
         // 这一帧的收益参数：私有 helper（`Expand` / `CollectDamageOgcdShortlist`）与静态判据都读它。
         _tuning = tuning;
-        // D4：价值层要的特征读决策帧；战斗结束时刻只在这里算一次（子节点靠 `roll.NowMs` 扣）。
-        // `FightRemainingSec` 未知（null）时留 0 = "不知道"，特征层按 `NominalHorizonMs` 假装一个终点。
-        _frame = frame;
-        _utilityFightEndElapsedMs = fightRemainingSec is { } remainingSec
-                                    && double.IsFinite(remainingSec) && remainingSec > 0d
-            ? frame.ElapsedMs + (long)Math.Round(remainingSec * 1_000d)
-            : 0L;
         depth = Math.Clamp(depth, 1, MaxDepth);
         beamWidth = Math.Clamp(beamWidth, 1, MaxBeamWidth);
         EnsureBuffers(depth, beamWidth, gcdBranches);
@@ -235,33 +196,6 @@ public sealed class BardSequenceSearch
         start.SoulVoiceOverflowPrice = tuning.SoulVoiceOverflowPrice;
         start.RepertoireOverflowPrice = tuning.RepertoireOverflowPrice;
         var gapToGcd = start.GcdRemainingMs();
-        // D4 第二轮：优势模型的诱导策略是**决策帧上的 `argmax_a Q(s,a)`**。搜索仍负责 oGCD 与歌轴，
-        // 但第一槽的 GCD 钉在 Q 的 argmax 上：状态主项（含 DoT 剩余）在同一个决策帧上被消掉，不会像
-        // 第一轮那样用 afterstate 的 V 惩罚"刷新后 DoT 剩余变高"。候选面 = 生产的第一槽候选面
-        // （Ready / 控制 / DoT 黑名单 / 绝峰箭与伶牙俐齿的到期门都照旧）。
-        _forcedFirstAction = null;
-        if (Utility is { Model: BardUtilityModel.Advantage } advantage)
-        {
-            var decisionFrame = start.Clone();
-            if (gapToGcd > 0)
-                decisionFrame.Advance(gapToGcd);
-            Span<BardAction> decisionCandidates = stackalloc BardAction[BardActions.Count];
-            var decisionCount = CollectGcdCandidates(
-                in decisionFrame, in frame, control, in tuning, windowStartRelativeMs, ironJawsSafetyMs,
-                firstSlotAllowed, firstSlot: true, useFrameReadiness: gapToGcd == 0, BardActions.Count,
-                decisionCandidates);
-            var bestValue = double.NegativeInfinity;
-            for (var candidate = 0; candidate < decisionCount; candidate++)
-            {
-                var value = advantage.ActionValue(
-                    in decisionFrame, in frame, _utilityFightEndElapsedMs, decisionCandidates[candidate]);
-                if (value > bestValue)
-                {
-                    bestValue = value;
-                    _forcedFirstAction = decisionCandidates[candidate];
-                }
-            }
-        }
 
         var beamCount = 0;
         // 这一帧的 oGCD 在 GCD 之前就要插：**每个选项一个根节点**（B1b 的集合枚举）。
@@ -297,7 +231,7 @@ public sealed class BardSequenceSearch
                 }
 
                 rootNode.Rollout.Advance(gapToGcd);
-                rootNode.Score = LeafScore(in rootNode.Rollout, 0);
+                rootNode.Score = BardSequenceValuation.LeafScore(in rootNode.Rollout, _horizonEndMs);
                 _beam[beamCount++] = rootNode;
             }
 
@@ -312,7 +246,7 @@ public sealed class BardSequenceSearch
                 Rollout = start,
                 Sequence = new BardAction[depth],
                 Decided = 0,
-                Score = LeafScore(in start, 0),
+                Score = BardSequenceValuation.LeafScore(in start, _horizonEndMs),
             };
             beamCount = 1;
         }
@@ -333,7 +267,7 @@ public sealed class BardSequenceSearch
                 var candidateCount = CollectGcdCandidates(
                     in node.Rollout, in frame, control, in tuning, windowStartRelativeMs, ironJawsSafetyMs,
                     firstSlotAllowed, slot == 0, slot == 0 && gapToGcd == 0, gcdBranches,
-                    gcdCandidates, _forcedFirstAction);
+                    gcdCandidates);
                 var ogcdBudget = slot == 0 ? firstSlotOgcdBudget : ogcdPerSlot;
                 for (var candidate = 0; candidate < candidateCount; candidate++)
                 {
@@ -463,7 +397,7 @@ public sealed class BardSequenceSearch
             sequence[slot] = gcdAction;
             node.Sequence = sequence;
             node.Decided = slot + 1;
-            node.Score = LeafScore(in node.Rollout, node.Decided);
+            node.Score = BardSequenceValuation.LeafScore(in node.Rollout, _horizonEndMs);
             node.FrontLoad = slot == 0 ? slotImmediate : parent.FrontLoad;
             LastExpansions++;
             destination[written++] = node;
@@ -485,8 +419,7 @@ public sealed class BardSequenceSearch
         bool firstSlot,
         bool useFrameReadiness,
         int gcdBranches,
-        Span<BardAction> destination,
-        BardAction? forcedFirstAction = null)
+        Span<BardAction> destination)
     {
         Span<BardAction> usable = stackalloc BardAction[BardActions.Count];
         Span<float> scores = stackalloc float[BardActions.Count];
@@ -529,23 +462,6 @@ public sealed class BardSequenceSearch
             count++;
         }
 
-        // D4 第二轮：优势模型把第一槽钉在 `argmax_a Q(s,a)` 上。候选面里没有它（节点自己的 oGCD 改了
-        // 可用性）时不钉——退回原来的排序，保证这一槽仍有分支。
-        var forcedApplied = false;
-        if (firstSlot && forcedFirstAction is { } forced)
-        {
-            for (var candidate = 0; candidate < count; candidate++)
-            {
-                if (usable[candidate] != forced)
-                    continue;
-                usable[0] = forced;
-                scores[0] = scores[candidate];
-                count = 1;
-                forcedApplied = true;
-                break;
-            }
-        }
-
         var written = 0;
         for (var rank = 0; rank < gcdBranches && rank < count; rank++)
         {
@@ -566,9 +482,6 @@ public sealed class BardSequenceSearch
         }
 
         // 结构动作永远进候选（"补 DoT 值不值得"必须能被搜到，哪怕它今天的分排在第七）。
-        // 钉死第一槽时不追加：否则 IronJaws / Caustic / Stormbite 会绕过 `argmax_a Q` 又回到候选里。
-        if (forcedApplied)
-            return written;
         Span<BardAction> structural = [BardAction.IronJaws, BardAction.CausticBite, BardAction.Stormbite];
         for (var index = 0; index < structural.Length; index++)
         {
@@ -693,17 +606,6 @@ public sealed class BardSequenceSearch
     /// <summary>一行转发（带 P2 的 DoT 估值终点）；语义与实现在 <see cref="BardSequenceValuation.LeafScore(in BardRollout, long)"/>。</summary>
     public static double LeafScore(in BardRollout roll, long horizonEndMs) =>
         BardSequenceValuation.LeafScore(in roll, horizonEndMs);
-
-    // D4：`Utility` 非 null 时叶分 = 已兑现伤害 + V(s)（价值层替换终端存量，不再叠加 DoT 剩余）。
-    // D3：`Prices` 非 null 时追加价格项；两个都为 null 时这一行与没有这两层时逐位相同。
-    // 两层互斥由训练器 CLI 保证（同给 → 退出码 2），这里只按"价值层优先"写。
-    private double LeafScore(in BardRollout roll, int usedGcdSlots)
-    {
-        if (Utility is { } utility)
-            return roll.Damage + utility.Value(in roll, in _frame, _utilityFightEndElapsedMs);
-        var score = BardSequenceValuation.LeafScore(in roll, _horizonEndMs);
-        return Prices is { } prices ? score + prices.LeafAdjustment(in roll, usedGcdSlots) : score;
-    }
 
     // ── 束的缓冲 ────────────────────────────────────────────────────────────────────
 

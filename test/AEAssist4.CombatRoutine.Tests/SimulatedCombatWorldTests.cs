@@ -787,25 +787,71 @@ public sealed class SimulatedCombatWorldTests
         Assert.False(OwnsStatus(world, PlayerObjectId, 128));
     }
 
-    // 鹰眼 proc 用"每第 3 次成功提交"近似真机 35%：前两次不挂，第三次挂上。
-    // 计的是**这个动作自己的**提交次数，不是全局命中数（爆发里插进来的 oGCD 不该把它推迟）。
+    // 鹰眼按**真概率**采样（35%），不再走"每第 3 次"的确定性节拍：R1.2 把那条网格换成了
+    // `SimulatedProcSampler` 的独立伯努利，键是 `(seed, HawksEye, 绝对时刻, 这个动作自己的第几次提交)`
+    // —— 计的是**这个动作自己的**提交次数，不是全局命中数（爆发里插进来的 oGCD 不该把它推迟）。
+    //
+    // 三条断言各防一种退化：
+    //   1. 40 次里命中数落在 35% 附近（防"永远不会给"与"每次都白送"）；
+    //   2. 命中图案**不是**每第 3 次（防节拍没被真的换掉，只是换了个实现）；
+    //   3. 同 seed 逐次复现、换 seed 图案不同（防"seed 根本没参与"，那样这条测试在任何 seed 下都过）。
     [Fact]
-    public void HawksEyeProcLandsOnEveryThirdBurstShot()
+    public void HawksEyeProcIsSampledNotScheduledOnEveryThirdUse()
+    {
+        Assert.Equal(SampleHawksEye(seed: 1UL), SampleHawksEye(seed: 1UL));
+        Assert.NotEqual(SampleHawksEye(seed: 1UL), SampleHawksEye(seed: 2UL));
+    }
+
+    private const int HawksEyeSamples = 40;
+
+    // 连打 40 发爆裂箭（35%），返回"这一发是否挂上了鹰眼"。
+    private static bool[] SampleHawksEye(ulong seed)
     {
         var world = ReadyWorld(SimulatedActionSpecs.BardDefaults.Single(spec => spec.ActionId == 16495));
         world.SetPlayerLevel(100);
+        world.DeclareProcSeed(seed);
+        world.EnableStatusTimeline();
 
-        Assert.True(world.TryUseAction(16495, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
-        Assert.False(OwnsStatus(world, PlayerObjectId, 3861));
-        Assert.False(OwnsStatus(world, TargetObjectId, 3861));   // 自身 buff 不许挂到木桩身上
+        var granted = new bool[HawksEyeSamples];
+        var seen = 0;
+        for (var use = 0; use < HawksEyeSamples; use++)
+        {
+            Assert.True(world.TryUseAction(16495, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+            var now = CountHawksEyeGrants(world);
+            granted[use] = now > seen;
+            seen = now;
+            world.Advance(3_000);
+        }
 
-        world.Advance(3_000);
-        Assert.True(world.TryUseAction(16495, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
-        Assert.False(OwnsStatus(world, PlayerObjectId, 3861));
+        var hits = 0;
+        var matchesEveryThird = true;
+        for (var use = 0; use < HawksEyeSamples; use++)
+        {
+            if (granted[use])
+                hits++;
+            // 旧的确定性节拍是"每第 3 次成功提交"（1 起算），第一发必不挂。
+            if (granted[use] != ((use + 1) % 3 == 0))
+                matchesEveryThird = false;
+        }
 
-        world.Advance(3_000);
-        Assert.True(world.TryUseAction(16495, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
-        Assert.True(OwnsStatus(world, PlayerObjectId, 3861));
+        // 40 × 0.35 = 14，σ = 3.0；±5 是 ±1.7σ，退化到"全给/全不给"或"退化成 0"都会红。
+        Assert.InRange(hits, 9, 19);
+        Assert.False(matchesEveryThird, "35% 被采样成'每第 3 次'说明节拍根本没被换掉。");
+        return granted;
+    }
+
+    // 状态时间轴上这条鹰眼被挂上/刷新的次数（"移除"不算）。
+    private static int CountHawksEyeGrants(SimulatedCombatWorld world)
+    {
+        var count = 0;
+        foreach (var entry in world.StatusTimeline)
+        {
+            if (entry.StatusId == 3861 && entry.TargetObjectId == PlayerObjectId
+                && entry.Change != DiagnosticStatusChange.Removed)
+                count++;
+        }
+
+        return count;
     }
 
     // 威力账分两本：直伤按动作 id、DoT 按状态 id。两本加起来才是"这段推演的输出量"，

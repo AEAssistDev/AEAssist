@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Collections.ObjectModel;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
@@ -72,12 +73,41 @@ public static class ProcScriptDeriver
         DeriveWithDiagnostics(actions).Script;
 
     /// <summary>
+    /// 与世界**实际接受**的武器技能序号对齐后的推导。
+    ///
+    /// 为什么需要：脚本记的序号是"记录里第几次 GCD"，而世界只给**成功提交**的 GCD 推进
+    /// `_weaponUseCount`。重放每漏一发 GCD（前提不满足、被动画锁挡掉、目标不可选中），此后每个
+    /// 序号就整体前移一位，辉煌箭就再也对不上——实测 m1s 因此丢掉 276 发 `7409`。
+    ///
+    /// <paramref name="acceptedPrefix"/> 的第 k 项 = 前 k 条**记录里**的 GCD 中有几发被世界接受，
+    /// 长度是 `记录 GCD 数 + 1`。给 `null` 时等价于恒等映射（记录与世界的序号一致），
+    /// 也就是不知道世界接受了什么时的旧行为。
+    /// </summary>
+    public static SimulatedProcScript Derive(
+        IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
+        IReadOnlyList<int>? acceptedPrefix,
+        IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyePerAction = null) =>
+        DeriveWithDiagnostics(actions, acceptedPrefix, hawksEyePerAction).Script;
+
+    /// <summary>
     /// 与 <see cref="Derive"/> 同一份推导，另外把诊断带出来（报告用）：发放数、歌数、
     /// 记录里有没有"第一发就是辉煌箭"这种退化情形。
     /// </summary>
-    public static Derivation DeriveWithDiagnostics(IReadOnlyList<FflogsReferenceSequence.ActionRow> actions)
+    public static Derivation DeriveWithDiagnostics(IReadOnlyList<FflogsReferenceSequence.ActionRow> actions) =>
+        DeriveWithDiagnostics(actions, acceptedPrefix: null);
+
+    /// <summary>
+    /// 与 <see cref="Derive(IReadOnlyList{FflogsReferenceSequence.ActionRow}, IReadOnlyList{int}?)"/>
+    /// 同一份推导，带诊断。<paramref name="acceptedPrefix"/> 把序号从"记录里第几发"换成"世界第几次接受"。
+    /// </summary>
+    public static Derivation DeriveWithDiagnostics(
+        IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
+        IReadOnlyList<int>? acceptedPrefix,
+        IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyePerAction = null)
     {
         ArgumentNullException.ThrowIfNull(actions);
+        if (acceptedPrefix is not null && acceptedPrefix.Count != actions.Count(row => row.Kind == "gcd") + 1)
+            throw new ArgumentException("the accepted prefix must have one entry per recorded GCD, plus one", nameof(acceptedPrefix));
 
         // **武器技能序号的定义与世界一致**：只数记录里 `kind=gcd` 的条目，oGCD/道具/unknown 不推进。
         // （世界那边是 `_weaponUseCount`，只在成功的 GCD 提交上 +1；记录侧没有"成功"这个概念，
@@ -100,11 +130,14 @@ public static class ProcScriptDeriver
 
             refulgents++;
             // 1-based：这一发是第 index+1 次武器技能，所以"在这一发之前"的序号是 index。
-            var ordinalBefore = index;
+            // 有 `acceptedPrefix` 时把它换成"世界在这一发之前接受了几次"——重放漏掉的 GCD 不再让
+            // 后续每个序号整体前移，这是 recall 缺口的正解（回看窗口只能吸收有限的错位）。
+            var ordinalBefore = acceptedPrefix is null ? index : acceptedPrefix[index];
             if (ordinalBefore < 1)
             {
-                // 退化：整条记录的第一发就是辉煌箭/影噬箭，前面没有武器技能可挂。不抛——
-                // 1-based 契约的下限是 1，给一份能跑的脚本，让报告把这条 parse 标成退化。
+                // 退化：这一发之前世界一发武器技能都没接受（要么整条记录的第一发就是辉煌箭/影噬箭，
+                // 要么前驱全被拒）。不抛——1-based 契约的下限是 1，给一份能跑的脚本，
+                // 让报告把这条 parse 标成退化。
                 degenerate = true;
                 hawksEye.Add(1);
                 continue;
@@ -128,8 +161,108 @@ public static class ProcScriptDeriver
         }
 
         var repertoire = DeriveRepertoire(actions, out var repertoireGrants);
-        var script = new SimulatedProcScript(hawksEye, repertoire);
+        var script = new SimulatedProcScript(hawksEye, repertoire, hawksEyePerAction);
         return new Derivation(script, hawksEye.Count, repertoireGrants, repertoire.Count, refulgents, degenerate);
+    }
+
+    /// <summary>
+    /// 推导"鹰眼逐发"通道：把日志里的每个发放锚点换成 `(动作 id, 这个动作自己的第几次提交)`。
+    ///
+    /// **这是 §19 家族七次尝试之后换的那条路**。前七次都在调"全局武器技能序号怎么推"，而那个键
+    /// 天生会被重放漏发带偏（世界只给**成功提交**推进 `_weaponUseCount`）。逐发通道换成一个不受漏发
+    /// 影响的键：`useOrdinal` 数的是"这个动作自己成功提交了几次"。
+    ///
+    /// 事实基础（实测 `reference-101` 的 20 份 parse、963 个 `1003861` 事件）：
+    ///   * 946 段新开区间**全部**归因到紧跟其前的那一发 GCD（gap p50 = 0 ms、p99 = 1 ms、max = 2 ms）；
+    ///   * 那句"日志时刻换算出的序号常落在没有 proc 声明的动作上"是**错的**——归因分布恰好
+    ///     `{16495×784, 3560×81, 7406×32, 25783×28, 7407×21}`，正是满级全部五个
+    ///     `Proc: HawksEye` 声明源，一个都不在外面；
+    ///   * 1041 发辉煌箭/影噬箭 **100 %** 落在日志里 3861 或 128 的激活区间内。
+    ///
+    /// 只收**声明了 `Proc: HawksEye` 的动作**：别的动作在世界里根本没有发放通道，收了也挂不上
+    /// （与 `Derive` 的回看窗口同一条理由）。同一动作、同一序号的多次锚点去重——集合语义。
+    /// </summary>
+    public static IReadOnlyDictionary<uint, IReadOnlySet<int>> DeriveHawksEyePerAction(
+        IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
+        IReadOnlyList<FidelityProcAnchor> anchors,
+        IReadOnlySet<int>? acceptedGcdIndices = null,
+        uint statusId = 3_861u)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(anchors);
+
+        // 每个 GCD 的 (时刻, 动作 id)，按时刻升序；锚点在其中做"时刻 <= 锚点"的最近前驱。
+        var gcds = new List<(long AtMs, long Id, int RecordedIndex)>(actions.Count);
+        foreach (var row in actions)
+        {
+            if (row.Kind == "gcd")
+                gcds.Add((row.T, row.Id, 0));
+        }
+
+        gcds.Sort(static (left, right) => left.AtMs.CompareTo(right.AtMs));
+
+        // `RecordedIndex` 是**时间序**里的 1-based 位置，与 `AlignProcScript` 的 `gcdSeen` 同口径
+        // （那里的 `acceptedPrefix` 与 `acceptedGcdIndices` 都在 `OrderBy(t)` 的序列上数）。
+        for (var index = 0; index < gcds.Count; index++)
+            gcds[index] = (gcds[index].AtMs, gcds[index].Id, index + 1);
+
+        var grants = new Dictionary<uint, SortedSet<int>>();
+        // 每个动作"到目前为止记录了几发"——**必须按动作分开数**。数全局第几发 GCD 会退回
+        // 旧序号的老毛病：重放漏掉一发**别的**动作，此后每个数都前移一位。世界的 `useOrdinal`
+        // 是 `_usedActionCounts[slot] + 1`（这个动作自己的成功提交次数），键必须与它同源。
+        var ordinalByAction = new Dictionary<uint, int>();
+        var nextGcd = 0;
+        for (var index = 0; index < anchors.Count; index++)
+        {
+            var anchor = anchors[index];
+            if (anchor.StatusId != statusId)
+                continue;
+
+            // 重扫一遍太贵也容易错：锚点按 `cast` 时刻升序成立（`BuildBuffIntervals` 按事件时刻走），
+            // 所以这里各自记住游标，每个 GCD 只在自己的动作上被数一次。
+            //
+            // **只数世界真的接受了的那些**（给了 `acceptedGcdIndices` 时）。世界的 `useOrdinal` 是
+            // `_usedActionCounts[slot] + 1`，只在**成功提交**上推进；按记录数会把被拒的那几发也算进去，
+            // 于是此后这个动作的每个序号都前移一位——症状正是"位置对得上的那些 delta 全是 0，
+            // 其余整段错开"（实测 m1s 的 `3861` startDelta p50 = 0 而 p90 = 4 903 ms）。
+            while (nextGcd < gcds.Count && gcds[nextGcd].AtMs <= anchor.CastAtMs)
+            {
+                var current = gcds[nextGcd];
+                if (current.Id is > 0 and <= uint.MaxValue
+                    && (acceptedGcdIndices is null || acceptedGcdIndices.Contains(current.RecordedIndex)))
+                {
+                    var id = (uint)current.Id;
+                    ordinalByAction[id] = ordinalByAction.GetValueOrDefault(id) + 1;
+                }
+
+                nextGcd++;
+            }
+
+            if (nextGcd == 0)
+                continue;
+
+            var actionId = gcds[nextGcd - 1].Id is > 0 and <= uint.MaxValue
+                ? (uint)gcds[nextGcd - 1].Id
+                : 0u;
+            var ordinal = actionId == 0 ? 0 : ordinalByAction.GetValueOrDefault(actionId);
+
+            // 序号从 1 起；`ordinal == 0` 说明这一发之前没有 GCD（记录起点缺前驱），无法表达。
+            if (ordinal < 1 || !HawksEyeProcActions.Contains(actionId))
+                continue;
+
+            if (!grants.TryGetValue(actionId, out var set))
+            {
+                set = [];
+                grants[actionId] = set;
+            }
+
+            set.Add(ordinal);
+        }
+
+        var result = new Dictionary<uint, IReadOnlySet<int>>(grants.Count);
+        foreach (var (actionId, set) in grants)
+            result[actionId] = set.ToFrozenSet();
+        return result;
     }
 
     /// <summary>

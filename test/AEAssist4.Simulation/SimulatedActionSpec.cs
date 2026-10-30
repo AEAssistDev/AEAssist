@@ -59,10 +59,10 @@ public readonly record struct SimulatedActionSpec(
     // 可用性前提：全部满足才可用。null = 无前提（绝大多数动作如此，不给它们付列表分配）。
     IReadOnlyList<SimulatedSkillCondition>? Preconditions = null,
     // 提交成功时挂到目标身上的状态：可以多条、每条可以带自己的条件（`Condition` 为 null = 无条件）、
-    // 自己的概率节拍（`EveryNthUse`）、自己的挂载方（`Side`：DoT 挂目标、自身 buff 挂自己）。
+    // 自己的 proc 采样率（`ProcPermille`）、自己的挂载方（`Side`：DoT 挂目标、自身 buff 挂自己）。
     // null = 不挂任何状态（绝大多数动作如此，不给它们付列表分配）。三个动因都是查实的行为：
     // Iron Jaws 要同时刷新毒与风两条 DoT，Apex Arrow 只在灵魂之声 ≥ 80 时授予 Blast Arrow Ready，
-    // Burst Shot 按 35% 的概率给鹰眼（这里用"每第 3 次"近似）。
+    // Burst Shot 按 35% 的概率给鹰眼。
     IReadOnlyList<SimulatedAppliedStatus>? AppliedStatuses = null,
     // 提交成功时对量谱做的变更：可以多条、每条可以带自己的条件（null = 无条件）。
     // null = 这个动作不改量谱（绝大多数动作如此，不给它们付列表分配）；也**不**用空列表占位——
@@ -222,12 +222,13 @@ public static class SimulatedActionSpecs
         // 官方 Job Guide 7.5（2026-10-13，"All descriptions are based on action attributes and bonuses
         // attained by level 100"）：Heavy Shot 160 + 20% 鹰眼；Quick Nock 110 + 20% 鹰眼；
         // Burst Shot / Ladonsbite / Caustic Bite / Stormbite / Iron Jaws 各 35% 鹰眼（Bite Mastery II @76 覆盖后三者）。
-        // 项目禁止随机数，20% 用"每第 5 次提交"、35% 用"每第 3 次"，长期频率一致。
+        // R1.2 起按真概率采样（`ProcPermille`）：20% = 200‰、35% = 350‰。以前是"每第 5 次 / 每第 3 次"
+        // 的确定性节拍，长期频率对得上但方差、连击长度与相邻相关全错——那三样正是策略要应对的。
         SimulatedActionSpec.Gcd(97) with
         {
             Level = 1,
             Potency = 160,
-            AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, EveryNthUse: 5, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
+            AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 200, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
         },  // heavy-shot（低级形态：不带边）
         // 直线射击**不给**鹰眼（官方词条只写"Can only be executed when under the effect of Hawk's Eye or
         // Barrage"）。以前这里无条件挂 3861 是错的：低等级段真正的 proc 来源是 Heavy Shot / Quick Nock。
@@ -240,7 +241,7 @@ public static class SimulatedActionSpecs
         {
             Level = 18,
             Potency = 110,
-            AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, EveryNthUse: 5, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
+            AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 200, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
         },  // quick-nock（低级形态：不带边）
         SimulatedActionSpec.Gcd(113) with { Level = 30, Potency = 60, AppliedStatuses = [new SimulatedAppliedStatus(129, BardJobFacts.DotDurationMs, Potency: 20f)] },  // windbite（低级形态：不带边）
         // Iron Jaws **只刷新已有的那一条**（`RefreshOnly`）：官方词条是"If the target is suffering from a
@@ -257,7 +258,7 @@ public static class SimulatedActionSpecs
             [
                 new SimulatedAppliedStatus(1200, BardJobFacts.DotDurationMs, Potency: BardJobFacts.CausticTickPotency, RefreshOnly: true),
                 new SimulatedAppliedStatus(1201, BardJobFacts.DotDurationMs, Potency: BardJobFacts.StormTickPotency, RefreshOnly: true),
-                new SimulatedAppliedStatus(3861, 30_000, EveryNthUse: 3, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)
+                new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 350, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)
             ]
         },  // iron-jaws
         SimulatedActionSpec.Gcd(7406, canonicalId: 100) with
@@ -268,7 +269,7 @@ public static class SimulatedActionSpecs
             AppliedStatuses =
             [
                 new SimulatedAppliedStatus(1200, BardJobFacts.DotDurationMs, Potency: BardJobFacts.CausticTickPotency),
-                new SimulatedAppliedStatus(3861, 30_000, EveryNthUse: 3, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)
+                new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 350, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)
             ]
         },   // caustic-bite ← venomous-bite
         SimulatedActionSpec.Gcd(7407, canonicalId: 113) with
@@ -279,7 +280,7 @@ public static class SimulatedActionSpecs
             AppliedStatuses =
             [
                 new SimulatedAppliedStatus(1201, BardJobFacts.DotDurationMs, Potency: BardJobFacts.StormTickPotency),
-                new SimulatedAppliedStatus(3861, 30_000, EveryNthUse: 3, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)
+                new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 350, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)
             ]
         },   // stormbite ← windbite
         // 前提：**鹰眼或纷乱箭**（客户端说明："发动条件：鹰眼**或**纷乱箭状态中"）。这里不是"锦上添花"：
@@ -304,17 +305,17 @@ public static class SimulatedActionSpecs
             Preconditions = [SimulatedSkillCondition.OwnsAnyStatus(3861, 128)],
             ConsumedStatuses = [3861, 128]
         },   // shadowbite ← wide-volley
-        // 鹰眼 proc：**每第 3 次成功提交**近似真机的 35%（项目禁止随机数；与诗心 80% 用 4/5 同一口径）。
-        // 不挂这条的话，满级循环里没有任何地方会产生鹰眼——辉煌箭/影噬箭的前提恒 false，整个 proc 环
-        // 在模拟器里等于不存在（`--combat-run` 的伤害账会因此少掉最大的一类 GCD）。
+        // 鹰眼 proc：**真概率 35% 采样**（R1.2 之前用"每第 3 次成功提交"近似，长期频率对得上但
+        // 方差与连击长度全错）。不挂这条的话，满级循环里没有任何地方会产生鹰眼——辉煌箭/影噬箭的前提
+        // 恒 false，整个 proc 环在模拟器里等于不存在（`--combat-run` 的伤害账会因此少掉最大的一类 GCD）。
         // `Proc: HawksEye` 是**脚本路由标签**：声明了 `SimulatedProcScript` 时改由脚本决定第几发武器技能后给，
-        // 没声明时 `EveryNthUse` 照旧；两者互斥，不会双触发。
+        // 没声明时按 `ProcPermille` 采样；两者互斥，不会双触发。
         SimulatedActionSpec.Gcd(16495, canonicalId: 97) with
         {
             Level = 76,
             ReplacementMinLevel = 76,
             Potency = 220,
-            AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, EveryNthUse: 3, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
+            AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 350, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
         },   // burst-shot ← heavy-shot
         // 前提：灵魂之声 ≥ 20（`GcdResourceRules` 判 `SoulVoice >= soulVoiceThreshold`，默认阈值就是 20——Apex Arrow
         // 的最低消耗是 20，不是 50）。
@@ -336,7 +337,7 @@ public static class SimulatedActionSpecs
             Level = 82,
             ReplacementMinLevel = 82,
             Potency = 140,
-            AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, EveryNthUse: 3, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
+            AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 350, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
         },  // ladonsbite ← quick-nock（鹰眼 proc 与 burst-shot 同一口径）
         // 前提：Blast Arrow Ready 2692（`GcdResourceRules` 判 proc）。
         // **不给它声明量谱效果**：真机上 Blast Arrow 不消耗灵魂之声，但它**吃掉** 2692——不消耗的话

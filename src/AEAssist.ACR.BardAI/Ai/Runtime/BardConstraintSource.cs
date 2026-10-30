@@ -52,6 +52,88 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     /// <inheritdoc />
     public string SourceName => "ai.bard.control";
 
+    /// <summary>
+    /// 这条约束是不是**本生产者**写的（含本类每个种类各自的来源串）。
+    ///
+    /// <para>
+    /// 存在的理由是"每帧重建"必须知道哪些是**自己上一帧写的**、哪些是别人写的：
+    /// 只有前者可以丢，后者丢一次就是"某个系统塞进来的硬禁令凭空消失"。
+    /// 判据按**精确来源**逐条比较，不按 <c>ai.bard:</c> 前缀扫——
+    /// 前缀属于整个包，将来任何第二个 `ai.bard:` 生产者（时间轴窗口、义务）都会被误删。
+    /// </para>
+    /// </summary>
+    public bool Owns(string? source) =>
+        string.Equals(source, SourceName, StringComparison.Ordinal)
+        || string.Equals(source, BurstSource, StringComparison.Ordinal)
+        || string.Equals(source, DotSource, StringComparison.Ordinal)
+        || string.Equals(source, BanSource, StringComparison.Ordinal);
+
+    /// <summary>
+    /// 每帧重建约束集的**唯一正确顺序**：贡献先落暂存集 → 保留别人的 → 一次原子替换。
+    ///
+    /// <para>
+    /// 为什么不能「先 <c>ReplaceAll([])</c> 再 <c>Contribute</c>」（计划 §5.5 第三、四条）：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>**版本抖动**：清空那一瞬间集合真的空了，<c>ReplaceAll</c> 的内容比较
+    /// 看到"非空 → 空 → 非空"三次变化，<c>ConstraintVersion</c> 即使内容一模一样也每帧跳。
+    /// 按版本判"能不能复用上一份方案"的消费者于是退化成每帧重规划。</description></item>
+    /// <item><description>**按前缀误删**：原来用 <c>StartsWith("ai.bard:")</c> 认"这是本包上一帧写的"，
+    /// 同一前缀下的任何第二个生产者（时间轴窗口、义务）都会被当成自己人丢掉，而且丢得无声。</description></item>
+    /// </list>
+    /// <para>
+    /// 归属用 <see cref="Owns"/> 按**精确来源**判，不用前缀。
+    /// </para>
+    /// </summary>
+    /// <param name="nowMs">本帧时刻（与 <c>BardControl.Advance</c> 同一个时钟）。</param>
+    /// <param name="destination">真集合：整帧只被写一次。</param>
+    /// <param name="scratch">暂存集：调用方持有、每帧复用；内容随意清，不影响 <paramref name="destination"/> 的版本。</param>
+    /// <param name="full">装不下被拒的条数（含外部来源占满容量的情形）。</param>
+    /// <returns>写进 <paramref name="destination"/> 的总条数。</returns>
+    public int ContributeMerged(long nowMs, PlanConstraintSet destination, PlanConstraintSet scratch, out int full)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(scratch);
+
+        // ① 本帧的贡献先落暂存集。
+        scratch.ReplaceAll([]);
+        Contribute(nowMs, scratch, out var scratchFull);
+
+        // ② 保留**不是本生产者写的**那些。
+        var merged = new PlanConstraint[PlanCapacity.Constraints];
+        var mergedCount = 0;
+        full = scratchFull;
+        foreach (var existing in destination.Constraints)
+        {
+            if (Owns(existing.Source))
+                continue;
+            if (mergedCount >= merged.Length)
+            {
+                // 外部来源自己就把容量占满了：这是别人的账装不下，必须报，不能静默。
+                full++;
+                continue;
+            }
+
+            merged[mergedCount++] = existing;
+        }
+
+        // ③ 再追加本帧的贡献。
+        foreach (var contributed in scratch.Constraints)
+        {
+            if (mergedCount >= merged.Length)
+            {
+                full++;
+                continue;
+            }
+
+            merged[mergedCount++] = contributed;
+        }
+
+        // ④ 一次原子替换：内容与上一帧相同时 `PlanConstraintSet` 不递增版本。
+        destination.ReplaceAll(merged.AsSpan(0, mergedCount));
+        return mergedCount;
+    }
+
     /// <inheritdoc />
     public int Contribute(long nowMs, PlanConstraintSet destination, out int full)
     {

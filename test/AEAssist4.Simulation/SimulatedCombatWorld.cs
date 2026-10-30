@@ -51,6 +51,26 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private const int GaugeRuleCapacity = 32;
     // 伤害修正表的容量（增伤/易伤都是内容声明；今天诗人只有两三条）。
     private const int DamageModifierCapacity = 16;
+
+    // 一次提交最多声明几条状态。`Action.cs` 里那张"这次给不给"的位图按它开在栈上——
+    // 声明条数是编译期已知的小整数（今天最多 3 条），给个 8 是留余量；超了就退回堆分配，
+    // 不会错，只是多一次分配。
+    private const int ProcBitmapInline = 8;
+    /// <summary>
+    /// `RefreshOnly` 的到期宽限：状态刚被移除后的这一小段里，仍把它当成"挂着"。
+    ///
+    /// <para>
+    /// 1900 ms 取自实测的结算延迟上界——日志里新鲜 `applydebuff` 比产生它的 `cast` 晚
+    /// 1 241–1 332 ms（262 对样本），`refreshdebuff` 更短。世界的 45 秒从施加那一刻起算，
+    /// 于是世界总比日志早这么长一段到期；宽限取到这个量级就能把"落进缝里"的假缺失消掉。
+    /// </para>
+    /// <para>
+    /// **不能再放大**：`RefreshOnly` 的语义是"只续已有的"，宽限越长，"刚打完一发 Iron Jaws、
+    /// 过一会儿再打一发"就越容易被判成"还有"而白送一整条 DoT。1900 ms 小于一个 GCD 的 2.5 s，
+    /// 所以同一发 GCD 的窗口里最多命中一次。
+    /// </para>
+    /// </summary>
+    private const long RefreshOnlyGraceMs = 1_900;
     // 事件来源的序号在帧里的固定位次；模拟器只有一个事件来源。
     private const ushort ActionSequenceEventOrdinal = 1;
 
@@ -78,6 +98,25 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private readonly OmnidirectionalFact[] _omnidirectional = new OmnidirectionalFact[FactCapacity];
     private readonly ActionUsableFact[] _actionUsable = new ActionUsableFact[FactCapacity];
     private readonly SimulatedGaugeRule[] _gaugeRules = new SimulatedGaugeRule[GaugeRuleCapacity];
+    // 最近一次**到期移除**的状态 id 与时刻（每份战斗只留一条，够用且不分配）。
+    // 为什么需要它：日志里的 DoT 起边比产生它的 cast 晚 1 241–1 332 ms（服务器结算），而世界的
+    // 45 秒从**施加那一刻**起算，于是世界总比日志早到期。`Iron Jaws` 的 `RefreshOnly` 只认"此刻挂着"，
+    // 那一发只要落进"世界已到期、日志还没到期"的缝里就既不铺也不续 —— 此后整场再无 DoT。
+    // 语料证据：31 份 parse 里 374 发 Iron Jaws 在 DoT 挂着时打（363 续 / 11 铺），真正缺失时只有
+    // 9 发。也就是说"落进缝里"是**结算延迟**造成的假缺失，不是真机语义。
+    // 这一格只放宽"刚刚到期"这一种情形，且严格限制在 `RefreshOnlyGraceMs` 内，所以
+    // `docs/ai-acr/negative-results.md` §29.5 说的"没 DoT 时打 Iron Jaws 白送两条 45 秒 DoT"不会回来
+    // ——那种情形的 DoT 从来就没挂过，这一格根本不会等于它。
+    //
+    // **必须按 (目标, 状态) 记多格，不能只留一条**：`4706/4707` 与 `Iron Jaws` 都在**同一发**
+    // 里同时施加 1200 与 1201，两条 DoT 的 45 秒也就同时到点，`AdvanceStatuses` 同一趟里先后移除它们。
+    // 只留一条时后移除的那条覆盖前一条，先前那条就永远拿不到宽限——症状是"两条由同一个技能一起施加、
+    // 窗口数一模一样（各 205）的 DoT，世界侧跳数却差 20 %"（实测 lindwurm 1200 = 2384 / 1201 = 1955，
+    // 失败分布也完全偏在 1201：`coverageShortfall` 9 vs 45）。
+    private readonly uint[] _expiredStatusIds = new uint[StatusCapacity];
+    private readonly ulong[] _expiredTargetObjectIds = new ulong[StatusCapacity];
+    private readonly long[] _expiredAtMsBySlot = new long[StatusCapacity];
+    private int _expiredSlotCount;
 
     private int _entityCount;
     private int _partyCount;

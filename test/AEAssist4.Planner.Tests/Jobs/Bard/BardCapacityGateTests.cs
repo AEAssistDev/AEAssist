@@ -108,8 +108,9 @@ public sealed class BardCapacityGateTests
     /// **声明了 proc 节拍的动作，条数必须装得下**（<see cref="PlanCapacity.ActionUseCounters"/>）。
     ///
     /// <para>
-    /// "第几次提交"是鹰眼/重射这类确定性 proc 的相位。表满时 <see cref="PlannerState.RecordActionUse"/>
-    /// 会抛——那是刻意的，但更早的一步是：容量得先够。这里从事实表数"有多少条动作声明了节拍"。
+    /// "第几次提交"是鹰眼这类 proc 的相位（R1.2 起按 <c>ProcPermille</c> 采样，不再是
+    /// "每第 N 次"）。表满时 <see cref="PlannerState.RecordActionUse"/>
+    /// 会抛——那是刻意的，但更早的一步是：容量得先够。这里从事实表数"有多少条动作声明了 proc 采样率"。
     /// </para>
     /// </summary>
     [Fact]
@@ -120,7 +121,7 @@ public sealed class BardCapacityGateTests
         {
             foreach (var status in spec.AppliedStatuses)
             {
-                if (status.EveryNthUse > 0)
+                if (status.ProcPermille > 0)
                 {
                     gated.Add(spec.ActionId);
                     break;
@@ -143,12 +144,18 @@ public sealed class BardCapacityGateTests
     }
 
     /// <summary>
-    /// **动作提交次数表真的会推进，而且节拍真的按它判。**
+    /// **动作提交次数表真的会推进，而且 proc 裁决真的按它取键。**
     ///
     /// <para>
-    /// 鹰眼是"每 3 次武器技能挂一次"。手算：连打 3 发重射（97，<c>EveryNthUse = 5</c> 的鹰眼与重射
-    /// 是两条不同的节拍，这里用爆裂射击 16495 / <c>EveryNthUse = 3</c>）——
-    /// 第 3 发才挂鹰眼。把 <c>RecordActionUse</c> 改成不计数，第 1 发就会挂，这条当场红。
+    /// R1.2 之前这里断言"第 3 发才挂鹰眼"——那是 <c>EveryNthUse = 3</c> 的确定性节拍。
+    /// 换成 <c>ProcPermille</c> 的概率采样之后，**"第几发挂"不再是契约**：同一份状态打三发，
+    /// 每一发各按自己的键裁决，于是"连打三发正好挂一次"只是某一条世界线。
+    /// </para>
+    /// <para>
+    /// 仍然要钉住的是：<b>计数照常推进</b>（<c>ActionUseCountOf</c> 三发之后是 3），
+    /// 而<b>裁决的键含这个序号</b>——所以同一条状态在三个不同序号上会拿到三个（不必不同的）结果，
+    /// 而**同一个序号重算一次必定拿到同一个结果**（求积档是确定性的）。
+    /// 后半句才是这条测试的真作用：把键换成一个常数，它当场红。
     /// </para>
     /// </summary>
     [Fact]
@@ -158,21 +165,17 @@ public sealed class BardCapacityGateTests
         var state = kernel.CreateStart();
         var burstShot = BardActionTable.Find(16495);
         Assert.NotNull(burstShot);
-        Assert.Contains(burstShot!.AppliedStatuses, static status => status.EveryNthUse == 3);
+        Assert.Contains(burstShot!.AppliedStatuses, static status => status.ProcPermille == 350);
 
         var action = PlanAction.Of(16495, PlanActionKind.Gcd, PlanTarget.Self);
 
-        // 三次提交：前两次不给鹰眼，第三次给。
+        // 三次提交：计数逐次推进（这一条与随机无关）。
         for (var use = 1; use <= 3; use++)
         {
             Assert.True(kernel.IsLegal(state, action, out var why), why);
             Assert.True(kernel.Apply(state, action, out var next, out _));
             Assert.Equal(use, next.ActionUseCountOf(16495));
             state = next;
-
-            // 是否挂着鹰眼（3861）：前进到下一个 GCD 就绪再打下一发。
-            var owns = BardMechanics.IndexOfSelfStatus(state, 3861) >= 0;
-            Assert.Equal(use == 3, owns);
 
             if (use < 3)
             {
@@ -183,6 +186,42 @@ public sealed class BardCapacityGateTests
                     state = advanced;
                 }
             }
+        }
+
+        // 键含序号：同一状态、同一时刻、不同序号 —— 求积档是**确定性低差异**的，
+        // 所以"这 20 次给了几次"必须落在 20 × 350‰ = 7 的附近（差不超过 1）。
+        // **这条断言防的正是"键退化成常数"**：真退化成一个常数，20 次要么全给要么全不给。
+        var status3861 = burstShot!.AppliedStatuses.Single(static s => s.StatusId == 3861);
+        var granted = 0;
+        for (var ordinal = 1; ordinal <= 20; ordinal++)
+        {
+            var emitter = new PlanEventEmitter(null, 0, PlanRandomPolicy.Quadrature, PlanRandomOutcome.None);
+            if (BardMechanics.JudgeProcForStatus(status3861, 1_000, ordinal, ref emitter))
+                granted++;
+        }
+
+        Assert.InRange(granted, 6, 8);
+
+        // floor 变体的相位与旧节拍一致：**第一次不给**、命中落在第 3 次
+        // （floor(1·0.35)=0、floor(2·0.35)=0、floor(3·0.35)=1）。
+        // ceil 变体会让第一发就白送一条 proc，于是每个动作的第一次提交都多一条 buff。
+        var probes = new List<int>();
+        for (var ordinal = 1; ordinal <= 3; ordinal++)
+        {
+            var probe = new PlanEventEmitter(null, 0, PlanRandomPolicy.Quadrature, PlanRandomOutcome.None);
+            probes.Add(BardMechanics.JudgeProcForStatus(status3861, 1_000, ordinal, ref probe) ? 1 : 0);
+        }
+
+        Assert.Equal([0, 0, 1], probes);
+
+        // 同一个序号重算一次必须同结果：求积档不许有隐藏状态（这条同时钉住"纯函数"）。
+        for (var ordinal = 1; ordinal <= 20; ordinal++)
+        {
+            var first = new PlanEventEmitter(null, 0, PlanRandomPolicy.Quadrature, PlanRandomOutcome.None);
+            var second = new PlanEventEmitter(null, 0, PlanRandomPolicy.Quadrature, PlanRandomOutcome.None);
+            Assert.Equal(
+                BardMechanics.JudgeProcForStatus(status3861, 1_000, ordinal, ref first),
+                BardMechanics.JudgeProcForStatus(status3861, 1_000, ordinal, ref second));
         }
     }
 
@@ -208,7 +247,7 @@ public sealed class BardCapacityGateTests
         {
             foreach (var status in spec.AppliedStatuses)
             {
-                if (status.EveryNthUse > 0)
+                if (status.ProcPermille > 0)
                 {
                     gated.Add(spec.ActionId);
                     break;
@@ -216,8 +255,8 @@ public sealed class BardCapacityGateTests
             }
         }
 
-        // 事实表今天有 **7** 条带节拍的动作，注释与容量都按这个数写。
-        // 其中重射/迅捷箭是"每 5 次"，其余五条是"每 3 次"。
+        // 事实表今天有 **7** 条带 proc 采样的动作，注释与容量都按这个数写。
+        // 其中重射/迅捷箭是 20%，其余五条是 35%。
         Assert.Equal(7, gated.Count);
         Assert.Equal(
             [97, 106, 3560, 7406, 7407, 16495, 25783],

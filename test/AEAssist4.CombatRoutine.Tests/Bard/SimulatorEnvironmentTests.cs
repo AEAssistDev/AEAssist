@@ -142,17 +142,38 @@ public sealed class SimulatorEnvironmentTests
         Assert.IsType<CombatTimelineProvider>(timeline);
         Assert.Null(timeline.Current);
 
-        // 亚帧时钟同理：它必须是那个把 `IClock` 转一道手的生产 provider，
-        // 且读数就是容器里那个 `IClock` 的读数——这一条钉的是"契约接口 → Core 适配器"的映射，
-        // 只有走过 `ServiceRegistrar.Register` + `SimulatorEnvironment.Apply` 的容器才看得见它。
+        // 亚帧时钟：它必须是那个把**计算时钟**转一道手的生产 provider——这一条钉的是
+        // "契约接口 → Core 适配器"的映射，只有走过 `ServiceRegistrar.Register` + `SimulatorEnvironment.Apply`
+        // 的容器才看得见它。
         //
-        // 这里敢连读两次比相等，是因为环境表把 `IClock` 换成了模拟世界的虚拟时钟：
-        // 它只在 `Advance` 时变，两次读之间没有推进。换成真时钟这句话就不成立了。
+        // **这里曾经断言它等于 `IClock.ElapsedMicroseconds`，而那正是缺陷本身。**
+        // 环境表把 `IClock` 换成模拟世界的虚拟时钟（只在 `world.Advance()` 时前进），
+        // 于是"搜索还能花多久"这个问题永远得到同一个答案 ⇒ `PlanDeadline.IsExpired` 恒假 ⇒
+        // `Deadline` 这一档结构上不可达，搜索把前沿吃穿才回来，读数却与"问题很小"同形。
+        // 现在两者是**两个不同的服务**：环境时基可换，计算预算不换。
         var routineClock = provider.GetRequiredService<ICombatRoutineClock>();
         Assert.IsType<CombatRoutineClockProvider>(routineClock);
-        Assert.Equal(
-            provider.GetRequiredService<IClock>().ElapsedMicroseconds,
-            routineClock.ElapsedMicroseconds);
+        var computeClock = provider.GetRequiredService<IComputeClock>();
+
+        // **要钉的性质是"世界不推进时它仍然会走"，不是"两个读数现在相等"。**
+        // 两次微秒读数之间必然隔着一点时间，断言相等会变成一条随机器快慢偶发红的测试；
+        // 而"包能用的那个时钟会不会动"才是预算能不能生效的判据。
+        // 虚拟时钟（`IClock`）在世界停住时读数恒定——那是它的本意，也正是缺陷的来源。
+        var virtualBefore = provider.GetRequiredService<IClock>().ElapsedMicroseconds;
+        var computeBefore = computeClock.ElapsedMicroseconds;
+        while (computeClock.ElapsedMicroseconds == computeBefore)
+        {
+        }
+
+        Assert.True(
+            computeClock.ElapsedMicroseconds > computeBefore,
+            "the compute clock must advance without the world advancing; otherwise a search's "
+            + "budget never expires and `Deadline` is unreachable");
+        Assert.Equal(virtualBefore, provider.GetRequiredService<IClock>().ElapsedMicroseconds);
+        Assert.NotSame(provider.GetRequiredService<IClock>(), computeClock);
+        Assert.True(
+            routineClock.ElapsedMicroseconds > computeBefore,
+            "the ACR-facing clock must be wired to the compute clock, not to the virtual one");
 
         // 归属表说"跑真代码"的两个：解析结果必须是真实适配器的具体类型。
         Assert.Equal("MemApiClient", provider.GetRequiredService<IMemApiClient>().GetType().Name);

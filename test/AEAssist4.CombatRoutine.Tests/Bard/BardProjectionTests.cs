@@ -1,0 +1,787 @@
+using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using AEAssist4.CombatRoutine.Contracts;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests.Bard;
+
+/// <summary>
+/// **投影不是"从满状态起手"**（R2.1 的验收网，计划 §5.1）。
+///
+/// <para>
+/// 计划 §5.1 的原话是"不得从 `CreateStart()` 带出满 CD、满资源、预设歌或完整状态时长"。
+/// 这一组钉的就是那句话的每一半：起点必须是 <c>EmptyUnknown</c>、读不到的量不许被归一成
+/// "0 秒已就绪"、帧里没有的量不许被编出来，而**没读到的东西必须在 <see cref="BardPlannerBridge.ProjectionGaps"/>
+/// 里点名**。
+/// </para>
+/// <para>
+/// 判据一律是**否定式**的：把投影写回 `CreateStart`、把 `?? 0` 放回剩余量、把未知当 0 层，
+/// 都会让这里某一条红。它们不验"投影算得对不对"（那属于 P3 的估值），只验"它有没有编造"。
+/// </para>
+/// </summary>
+public sealed class BardProjectionTests
+{
+    /// <summary>
+    /// **起点是 `EmptyUnknown`：复唱组 0 层、量谱没有槽、战斗终点未知。**
+    ///
+    /// <para>
+    /// 夹具的帧不带动作状态表（没调 `ConfigureActions`），所以每一组的充能都是读不到的。
+    /// 旧投影从 `CreateStart` 起手，那些组会是**满层**——症状是"看起来随时能打"，
+    /// 而这正是计划点名要拆掉的那条编造。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheProjectionStartsFromEmptyUnknownInsteadOfAFullStart()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        var state = bridge.ProjectedState;
+
+        // 战斗终点未知：视界不是终点（§6.2 ①）。
+        Assert.Equal(PlannerClock.UnknownMs, state.CombatEndMs);
+
+        // 复唱组：一个层都不许有，而且每一组都要标成未知来源。
+        Assert.True(state.RecastGroupCount > 0, "the recast table must still be built");
+        for (var index = 0; index < state.RecastGroupCount; index++)
+        {
+            var group = state.RecastGroups[index];
+            Assert.Equal(0, group.Charges);
+            Assert.False(group.Stamp.IsKnown, $"group {group.GroupKey} claims to know its charges");
+        }
+
+        // 量谱：帧说 `JobGauge` 不是 null 但那份量谱是全 0 的对象，所以这里会真的读到 0。
+        // 关键判据是"它来自帧"，而不是"它等于某个常数"——下一轮的读数是帧说了算。
+        Assert.True(state.TryGetGauge(PlanGaugeField.SoulVoice, out var soulVoice));
+        Assert.Equal(0, soulVoice);
+    }
+
+    /// <summary>
+    /// **GCD 剩余未知 ≠ GCD 已就绪。**
+    ///
+    /// <para>
+    /// 这条守着 <see cref="PlannerState.IsGcdReady"/> 的哨兵陷阱：`UnknownMs` 是
+    /// <c>long.MinValue</c>，裸比 `&lt;= 0` 为真，于是"读不到"会被读成"随时能按"。
+    /// 判据分两侧：未知 ⇒ 不就绪且带未知位；真读到的 0 ⇒ 就绪且不带未知位。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnUnknownGcdRemainderIsNotReadAsReady()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        // 夹具帧的 `ExecutionWindow` 是 `default`，两个剩余量都是 null = 读不到。
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        Assert.True(bridge.ProjectedState.GcdRemainingUnknown);
+        Assert.False(bridge.ProjectedState.IsGcdReady);
+        Assert.Equal(PlannerClock.UnknownMs, bridge.ProjectedState.GcdRemainingMs);
+        Assert.Equal(PlannerClock.UnknownMs, bridge.ProjectedState.NextGcdAtMs);
+
+        Assert.True(bridge.ProjectedState.AnimationLockUnknown);
+    }
+
+    /// <summary>
+    /// **读到 0 才是真的"已就绪"。**
+    ///
+    /// <para>
+    /// 上一条证明未知不就绪，这一条证明已知的 0 仍然就绪——否则"未知"会被实现成
+    /// "永远不就绪"，而那样整个搜索域会退化成只有等待，读数上却全绿。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AReadGcdRemainderOfZeroIsStillReady()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            var withWindow = frame with
+            {
+                ExecutionWindow = new ExecutionWindow(
+                    GcdCycle: 1,
+                    GcdDurationMs: 2_500,
+                    GcdRemainingMs: 0,
+                    GcdQueueOpenMs: 0,
+                    AnimationLockRemainingMs: 0,
+                    EstimatedLatencyMs: 0,
+                    SafetyMarginMs: 0,
+                    WeaveLockBudgetMs: 600,
+                    WeavesThatFit: 2,
+                    AllowedWeaves: 2,
+                    ConfirmedWeaveCount: 0,
+                    SubmittedWeaveReservations: 0,
+                    SubmittedReservations: 0,
+                    RemainingWeaveCapacity: 2,
+                    CanSubmitGcd: true,
+                    OgcdQueueOpen: true,
+                    CanSubmitOgcd: true,
+                    SecondHalfOpen: false,
+                    ClosedForCycle: false)
+            };
+
+            observation.Refresh(withWindow);
+            bridge.AdvanceThroughOneEvent(observation, withWindow);
+        }));
+
+        Assert.False(bridge.ProjectedState.GcdRemainingUnknown);
+        Assert.True(bridge.ProjectedState.IsGcdReady);
+        Assert.False(bridge.ProjectedState.AnimationLockUnknown);
+        Assert.Equal(0L, bridge.ProjectedState.AnimationLockRemainingMs);
+
+        // 窗口读到了，那么这两项就不该再进缺口清单。
+        Assert.DoesNotContain(BardProjectionMatrix.GcdRemainingMs, bridge.ProjectionGaps);
+        Assert.DoesNotContain(BardProjectionMatrix.AnimationLockRemainingMs, bridge.ProjectionGaps);
+    }
+
+    /// <summary>
+    /// **一个在转的 GCD 不是"已就绪"。**
+    ///
+    /// <para>
+    /// 这条挡的是反方向的偷懒：把 `IsGcdReady` 直接写成常量 true（"反正未知也放行"）。
+    /// 剩余 1 200 ms 时 GCD 动作必须被挡。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ARunningGcdIsNotReady()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            var withWindow = frame with
+            {
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    GcdDurationMs = 2_500,
+                    GcdRemainingMs = 1_200,
+                    AnimationLockRemainingMs = 0
+                }
+            };
+
+            observation.Refresh(withWindow);
+            bridge.AdvanceThroughOneEvent(observation, withWindow);
+        }));
+
+        Assert.False(bridge.ProjectedState.GcdRemainingUnknown);
+        Assert.False(bridge.ProjectedState.IsGcdReady);
+        Assert.Equal(1_200L, bridge.ProjectedState.GcdRemainingMs);
+        Assert.Equal(3_000L + 1_200L, bridge.ProjectedState.NextGcdAtMs);
+    }
+
+    /// <summary>
+    /// **量谱读不到时一个槽都不进表**，而不是写一排"已知的 0"。
+    ///
+    /// <para>
+    /// `TryGetGauge` 返回 false = "这个状态里没有这个字段"。填 0 会让"没在唱歌"
+    /// 这个结论凭空成立，而所有依赖量谱的动作的合法性都跟着变。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AnUnreadableGaugeIsAbsentInsteadOfZero()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        harness.Gauge = null;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        Assert.False(bridge.ProjectedState.TryGetGauge(PlanGaugeField.ActiveSong, out _));
+        Assert.False(bridge.ProjectedState.TryGetGauge(PlanGaugeField.SoulVoice, out _));
+
+        // 读不到量谱必须被点名，否则"没读到"与"是 0"在下游无法区分。
+        Assert.Contains(BardProjectionMatrix.ActiveSong, bridge.ProjectionGaps);
+    }
+
+    /// <summary>
+    /// **尾声按种类聚合，不按槽位顺序读。**
+    ///
+    /// <para>
+    /// 两侧分组维度不同：内核 `CodaMage/CodaArmy/CodaWanderer` 是三种尾声各一位，
+    /// 帧 `Coda1/2/3` 是三个槽（谁先拿到谁占前面）。按位置映射（`CodaMage = Coda1 == Mage`）
+    /// 会把中途进槽的尾声整个丢掉，而丢掉之后每个读数仍是"一个 0 或 1"，没有可见症状，
+    /// 后果只是尾声计数少一：`RadiantFinale` 层数与 `Apex Arrow` 的门跟着错。
+    /// 夹具把 Mage 放在第 2 格、Army 缺席，正确实现必须报 `CodaMage = 1` / `CodaArmy = 0`。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void CodaKindsAreAggregatedAcrossSlotsInsteadOfReadPositionally()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        harness.Gauge = new JobGaugePayload(
+            JobGaugeKind.Bard,
+            1,
+            new BardGauge(
+                BardSong.WanderersMinuet,
+                12_000,
+                2,
+                55,
+                BardCoda.None,
+                BardCoda.Mage,
+                BardCoda.Wanderer));
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        Assert.True(bridge.ProjectedState.TryGetGauge(PlanGaugeField.CodaMage, out var mage));
+        Assert.Equal(1, mage);
+        Assert.True(bridge.ProjectedState.TryGetGauge(PlanGaugeField.CodaArmy, out var army));
+        Assert.Equal(0, army);
+        Assert.True(bridge.ProjectedState.TryGetGauge(PlanGaugeField.CodaWanderer, out var wanderer));
+        Assert.Equal(1, wanderer);
+
+        Assert.True(bridge.ProjectedState.TryGetGauge(PlanGaugeField.SoulVoice, out var soulVoice));
+        Assert.Equal(55, soulVoice);
+        Assert.True(bridge.ProjectedState.TryGetGauge(PlanGaugeField.Repertoire, out var repertoire));
+        Assert.Equal(2, repertoire);
+    }
+
+    /// <summary>
+    /// **自身状态表只收挂在玩家身上的那些。**
+    ///
+    /// <para>
+    /// 旧投影一条都不填，于是 `BardMechanics` 的所有 proc 前提在推演里恒为"没有"，
+    /// 那些动作在搜索域里**结构上不可达**。反方向的错是把敌人身上的 DoT 也收进自身表。
+    /// 判据：玩家身上的两条进表、敌人身上的那条不进。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void SelfStatusesComeFromThePlayerOnly()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.HawksEye, 1, 20_000, 0));
+        harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.Barrage, 1, null, 0));
+        harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.CausticBite, 1, 15_000, 0));
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        var state = bridge.ProjectedState;
+        Assert.Equal(2, state.SelfStatusCount);
+        Assert.Equal(0L, bridge.DroppedSelfStatuses);
+
+        var hawksEye = FindStatus(state, BardStatusIds.HawksEye);
+        // 绝对到期时刻 = 观测时刻 + 剩余；不是剩余量本身。
+        Assert.Equal(3_000L + 20_000L, hawksEye.ExpiresAtMs);
+        Assert.True(hawksEye.Stamp.IsKnown);
+        Assert.Equal(PlanFactStamp.Observed, hawksEye.Stamp);
+
+        // 到期读不到的那条**保留在表里但到期未知**：`IsActiveAt` 对未知到期返回 false，
+        // 所以它不会让任何 proc 前提凭空成立。丢掉它会让"这个 buff 在不在"整个消失。
+        var barrage = FindStatus(state, BardStatusIds.Barrage);
+        Assert.False(barrage.HasKnownExpiry);
+        Assert.False(barrage.IsActiveAt(3_000));
+
+        // 敌人身上的 DoT 不许进自身表。
+        Assert.Equal(0u, FindStatusOrZero(state, BardStatusIds.CausticBite));
+    }
+
+    /// <summary>
+    /// **复唱层数按内核的组键填，不按帧里的冷却组下标。**
+    ///
+    /// <para>
+    /// 帧的 `ActionStateSnapshot.RecastGroup` 是游戏自己的组下标，内核的组键由
+    /// `BardActionTable.GroupKeyOf` 派生（GCD=57、失血箭族=9、独占=100+动作 id）。
+    /// 直接比会让**所有独占组永远填不上充能**，症状只是"那些 oGCD 从来不合法"。
+    /// 这里给失血箭（组 9）报 2 层，断言内核那一组的层数真的是 2。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void RecastChargesAreFilledByKernelGroupKey()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            var withActions = frame with
+            {
+                ActionStates = new[]
+                {
+                    ChargeState(110u, currentCharges: 2, maximumCharges: 3, nextChargeRemainingMs: 8_000)
+                }
+            };
+
+            observation.Refresh(withActions);
+            bridge.AdvanceThroughOneEvent(observation, withActions);
+        }));
+
+        var group = FindGroup(bridge.ProjectedState, BardActionTable.BloodletterRecastGroup);
+
+        // 夹具恰好报 2 层（真实是 3 层上限）；读的是帧，不是事实表。
+        Assert.Equal(2, group.Charges);
+        Assert.Equal(BardActionTable.BloodletterRecastGroup, group.GroupKey);
+        Assert.True(group.Stamp.IsKnown);
+        Assert.Equal(3_000L + 8_000L, group.NextChargeAtMs);
+
+        // GCD 组没被这条动作带偏：它仍然是 0 层 + 未知。
+        var gcdGroup = FindGroup(bridge.ProjectedState, BardActionTable.GcdRecastGroup);
+        Assert.Equal(0, gcdGroup.Charges);
+        Assert.False(gcdGroup.Stamp.IsKnown);
+    }
+
+    /// <summary>
+    /// **在途动作按 `AttemptId` 折叠：已定论的不算在途。**
+    ///
+    /// <para>
+    /// 计划 §5.5 第一条：`BardObservation` 直接数 `Submitted` 是追加式历史的误读——
+    /// 同一个 attempt 后面还会追加 `Confirmed`，旧的那条 `Submitted` 并不会消失。
+    /// 夹具里一个 attempt 有 Submit + Confirm 两条、另一个只有 Submit，
+    /// 所以正确的在途数是 **1**，直接数 `Submitted` 会得到 2。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void InFlightEntriesAreCollapsedByAttemptId()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var settledAttempt = new AttemptId(1, 1);
+        var openAttempt = new AttemptId(1, 2);
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            var withHistory = frame with
+            {
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    HistoryEntry(settledAttempt, ExecutionHistoryState.Submitted, 2_900),
+                    HistoryEntry(settledAttempt, ExecutionHistoryState.Confirmed, 2_950),
+                    HistoryEntry(openAttempt, ExecutionHistoryState.Submitted, 2_980)
+                })
+            };
+
+            observation.Refresh(withHistory);
+            bridge.AdvanceThroughOneEvent(observation, withHistory);
+        }));
+
+        Assert.Equal(1, bridge.ProjectedState.InFlightCount);
+        Assert.Equal(openAttempt.Sequence, bridge.ProjectedState.InFlight[0].AttemptId);
+        Assert.Equal(PlanInFlightState.Submitted, bridge.ProjectedState.InFlight[0].State);
+        Assert.Equal(0L, bridge.DroppedInFlight);
+    }
+
+    /// <summary>
+    /// **截断过的历史被点名，而不是被当成"真的没有在途"。**
+    ///
+    /// <para>
+    /// `CutoffMs &gt; 0` 表示历史被裁剪过：表里没有在途**不足以**说没有在途。
+    /// 这正是 §5.1 最后一句"history gap 可见"的落点。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ATruncatedHistoryIsNamedAsAGap()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            var truncated = frame with
+            {
+                ExecutionHistory = new ExecutionHistory(ReadOnlyMemory<ExecutionHistoryEntry>.Empty, 1_000)
+            };
+
+            observation.Refresh(truncated);
+            bridge.AdvanceThroughOneEvent(observation, truncated);
+        }));
+
+        Assert.Contains(BardProjectionMatrix.HistoryCutoffMs, bridge.ProjectionGaps);
+    }
+
+    /// <summary>
+    /// **丢过事件也单独点名。**
+    ///
+    /// <para>
+    /// 与上一条成因不同（宿主丢批 vs 本地剪枝），所以不许合并成同一个键——
+    /// 合并之后"这一场到底哪一环丢了"就再也查不出来。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void LostEventsAreNamedSeparatelyFromATruncatedHistory()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        harness.EventLoss = new EventLoss(EventLossKind.Partial, "SequenceGap");
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        Assert.Contains(BardProjectionMatrix.HistoryCutoffMs + ":event-loss", bridge.ProjectionGaps);
+        Assert.DoesNotContain(BardProjectionMatrix.HistoryCutoffMs, bridge.ProjectionGaps);
+    }
+
+    /// <summary>
+    /// **没有会话号时不能在投影里假装"同一个 ObjectId 就是同一场里的那个"。**
+    ///
+    /// <para>
+    /// 会话号是"跨场作废"的唯一依据。读不到它必须进缺口清单，而不是按 0 处理——
+    /// 按 0 处理会让换号后的目标生命周期序号沿用上一场。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AMissingSessionIdIsNamedAsAGap()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        harness.RuntimeSessionId = 0;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        Assert.Contains(BardProjectionMatrix.SessionEpoch, bridge.ProjectionGaps);
+    }
+
+    /// <summary>
+    /// **缺口清单不是"永远非空"的噪音。**
+    ///
+    /// <para>
+    /// 这一条与上面几条合起来才成立：一帧把该给的都给了，清单就必须是空的。
+    /// 一份总是报警的清单与没有清单等价，而后者会让"读不到"重新变成默认。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ACompleteFrameReportsNoGaps()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            var complete = frame with
+            {
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    GcdDurationMs = 2_500,
+                    GcdRemainingMs = 0,
+                    AnimationLockRemainingMs = 0
+                },
+                ExecutionHistory = new ExecutionHistory(ReadOnlyMemory<ExecutionHistoryEntry>.Empty, 0)
+            };
+
+            observation.Refresh(complete);
+            bridge.AdvanceThroughOneEvent(observation, complete);
+        }));
+
+        Assert.Empty(bridge.ProjectionGaps);
+    }
+
+    /// <summary>
+    /// **矩阵里 `Absent` 的那几项是"缺能力"，不是"这一帧没读到"。**
+    ///
+    /// <para>
+    /// 两者混在一张表里会让"帧契约缺字段"看起来像"某个采样器偶尔失败"，
+    /// 于是永远没人去补字段。所以 `AbsentFields()` 必须能被单独取出来，
+    /// 而且它不含本帧真的缺的那两项（GCD/动画锁剩余）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AbsentFieldsAreSeparatedFromThisFramesGaps()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        var absent = bridge.ProjectionAbsentFields;
+        Assert.Contains(BardProjectionMatrix.MuseEthos, absent);
+        Assert.Contains(BardProjectionMatrix.GlobalProcTicks, absent);
+        Assert.Contains(BardProjectionMatrix.EnemyHitbox, absent);
+        Assert.DoesNotContain(BardProjectionMatrix.GcdRemainingMs, absent);
+
+        // 本帧的缺口确实含那两项：这一帧的窗口是 `default`，两个剩余量都读不到。
+        Assert.Contains(BardProjectionMatrix.GcdRemainingMs, bridge.ProjectionGaps);
+        Assert.Contains(BardProjectionMatrix.AnimationLockRemainingMs, bridge.ProjectionGaps);
+    }
+
+    /// <summary>
+    /// **敌人身上的 DoT 进的是敌人槽位，不是自身表。**
+    ///
+    /// <para>
+    /// 这是 `EnemyDots` 那一行的落点。旧投影一张敌人状态表都不填，于是 `BardMechanics` 的
+    /// `RefreshOnly` 前提（"目标身上已经有这条状态才刷新"）在推演里恒为假——
+    /// "刷 DoT"那条路径**结构上不在搜索域里**，而搜索照样能交出一份看起来完整的方案。
+    /// </para>
+    /// <para>
+    /// 到期时刻同样是**绝对的**（`NowMs + 剩余`），因为状态要能被纯值复制并随意推进时钟。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EnemyDotsLandOnTheEnemySlotInsteadOfTheSelfTable()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.CausticBite, 1, 15_000, 0));
+        harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.Stormbite, 1, 9_000, 0));
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        var state = bridge.ProjectedState;
+        Assert.Equal(1, state.EnemyCount);
+        Assert.Equal(0L, bridge.DroppedEnemyStatuses);
+
+        var caustic = FindEnemyStatus(state, BardStatusIds.CausticBite);
+        Assert.Equal(3_000L + 15_000L, caustic.ExpiresAtMs);
+        Assert.True(caustic.IsActiveAt(3_000));
+        Assert.Equal(PlanFactStamp.Observed, caustic.Stamp);
+
+        var storm = FindEnemyStatus(state, BardStatusIds.Stormbite);
+        Assert.Equal(3_000L + 9_000L, storm.ExpiresAtMs);
+
+        // 同一条 DoT 不许同时出现在自身表里：两侧的容量与语义都不同（自身 16 / 每敌 8）。
+        Assert.Equal(0u, FindStatusOrZero(state, BardStatusIds.CausticBite));
+    }
+
+    /// <summary>
+    /// **别人打在目标身上的 DoT 不算诗人的。**
+    ///
+    /// <para>
+    /// 来源不是玩家时跳过。否则"目标身上已经有这条状态"会因为队友的 DoT 凭空成立，
+    /// 而 `RefreshOnly` 的动作（`Iron Jaws` 一族）会被放进搜索域——它打出去却是从零施加。
+    /// 来源读不到（`null`）时反而要收下：那时"可能是自己挂的"比"当作不是"更保守。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ADotFromSomeoneElseIsNotCountedAsTheBardsOwn()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        // 施加者是 42（队友），不是玩家 1。
+        harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.CausticBite, 42, 15_000, 0));
+        // 来源未知的那条必须收下。
+        harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.Stormbite, null, 15_000, 0));
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        var state = bridge.ProjectedState;
+        Assert.Equal(0u, FindEnemyStatusOrZero(state, BardStatusIds.CausticBite));
+        Assert.NotEqual(0u, FindEnemyStatusOrZero(state, BardStatusIds.Stormbite));
+    }
+
+    /// <summary>
+    /// **到期读不到的 DoT 不占槽位。**
+    ///
+    /// <para>
+    /// `PlanStatusSlot.IsActiveAt` 对未知到期返回 false，所以填一条进去不会让任何前提凭空成立，
+    /// 只会占掉每敌 8 格里的一个并把真正已知的挤出去。这类"填了没用还有害"的值一律不进表。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ADotWithAnUnreadableExpiryDoesNotTakeASlot()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.CausticBite, 1, null, 0));
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        Assert.Equal(0u, FindEnemyStatusOrZero(bridge.ProjectedState, BardStatusIds.CausticBite));
+    }
+
+    private static PlanStatusSlot FindStatus(in PlannerState state, uint statusId)
+    {
+        for (var index = 0; index < state.SelfStatusCount; index++)
+        {
+            if (state.SelfStatuses[index].StatusId == statusId)
+                return state.SelfStatuses[index];
+        }
+
+        throw new Xunit.Sdk.XunitException($"status {statusId} is not in the projected self table");
+    }
+
+    private static uint FindStatusOrZero(in PlannerState state, uint statusId)
+    {
+        for (var index = 0; index < state.SelfStatusCount; index++)
+        {
+            if (state.SelfStatuses[index].StatusId == statusId)
+                return statusId;
+        }
+
+        return 0;
+    }
+
+    /// <summary>当前目标槽位上某个状态的一条读法；找不到时抛。</summary>
+    private static PlanStatusSlot FindEnemyStatus(in PlannerState state, uint statusId)
+    {
+        for (var enemy = 0; enemy < state.EnemyCount; enemy++)
+        {
+            for (var index = 0; index < PlanCapacity.EnemyStatusesPerEnemy; index++)
+            {
+                var slot = state.Enemies[enemy].Statuses[index];
+                if (slot.IsUsed && slot.StatusId == statusId)
+                    return slot;
+            }
+        }
+
+        throw new Xunit.Sdk.XunitException($"status {statusId} is not on any projected enemy");
+    }
+
+    /// <summary>同上，但找不到时返回 0（用于"这条不该在表里"的断言）。</summary>
+    private static uint FindEnemyStatusOrZero(in PlannerState state, uint statusId)
+    {
+        for (var enemy = 0; enemy < state.EnemyCount; enemy++)
+        {
+            for (var index = 0; index < PlanCapacity.EnemyStatusesPerEnemy; index++)
+            {
+                var slot = state.Enemies[enemy].Statuses[index];
+                if (slot.IsUsed && slot.StatusId == statusId)
+                    return statusId;
+            }
+        }
+
+        return 0;
+    }
+
+    private static PlanRecastSlot FindGroup(in PlannerState state, int groupKey)
+    {
+        for (var index = 0; index < state.RecastGroupCount; index++)
+        {
+            if (state.RecastGroups[index].GroupKey == groupKey)
+                return state.RecastGroups[index];
+        }
+
+        throw new Xunit.Sdk.XunitException($"recast group {groupKey} is not in the projected table");
+    }
+
+    private static ActionStateSnapshot ChargeState(
+        uint canonicalId,
+        byte currentCharges,
+        byte maximumCharges,
+        long nextChargeRemainingMs) =>
+        new(
+            ActionKey: new ActionCatalogKey("bloodletter"),
+            Availability: Availability.Available,
+            CanonicalId: canonicalId,
+            ResolvedId: canonicalId,
+            IsUnlocked: true,
+            IsUsable: true,
+            CooldownDurationMs: 15_000,
+            CooldownRemainingMs: 0,
+            CurrentCharges: currentCharges,
+            MaximumCharges: maximumCharges,
+            NextChargeRemainingMs: nextChargeRemainingMs,
+            CastTimeMs: 0,
+            AnimationLockMs: 600,
+            RecastGroup: 9,
+            RangeYalms: 25,
+            TargetCompatibility: ActionTargetCompatibility.Hostile);
+
+    private static ExecutionHistoryEntry HistoryEntry(
+        AttemptId attemptId,
+        ExecutionHistoryState state,
+        long atMs) =>
+        new(
+            Sequence: attemptId.Sequence,
+            AttemptId: attemptId,
+            RequestId: null,
+            ActionKey: new ActionCatalogKey("heavy-shot"),
+            ActualId: 97,
+            ActorObjectId: 1,
+            TargetObjectId: 7,
+            TargetLocationYalms: null,
+            OccurredAtMs: atMs,
+            State: state,
+            Evidence: ExecutionEvidenceKind.RequestAccepted)
+        {
+            EffectiveAtMs = atMs
+        };
+}

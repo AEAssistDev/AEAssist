@@ -55,6 +55,6 @@
 
 在动手之前，把这三条读数当基线抄下来，改造后必须逐位相同：
 
-- `eval utility --fights=free,lindwurm --workers=20`（缩减轮，约 30 s）：`utilityHash` 与 `induced` 逐场增益。
+- ~~`eval utility --fights=free,lindwurm --workers=20`（缩减轮，约 30 s）：`utilityHash` 与 `induced` 逐场增益。~~ **该命令随 D4 在 R4.3 删除**，这条基线不再可取；前缀重放改造要用的对照改看下面两条。
 - `eval ceiling --fights=free,lindwurm --workers=16 --generated-on=2026-10-26`：`nullTest` / `D0` / `D0b`。
-- `eval --suite=selection --allow-research`：29 058.59。
+- `eval --suite=selection --allow-research`：29 092.31（2026-10-30 R1.2 之前是 29 058.59——世界换了 proc 采样，不是尺子换了；改造后仍必须与**当时**的锚点逐位相同，所以先重跑一次把新锚点抄下来）。

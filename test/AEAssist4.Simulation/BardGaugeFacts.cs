@@ -79,17 +79,35 @@ public static class BardGaugeFacts
     public const long SongProcIntervalMs = 3_000;
 
     /// <summary>
+    /// 诗心判定的**成功率千分比**（800 = 80 %）。真机 2026-10-18 的读数。
+    ///
+    /// <para>
+    /// <b>这是概率，是唯一真相。</b>R1.2 之前世界用 <see cref="ProcCycleLength"/> /
+    /// <see cref="ProcSuccessesPerCycle"/> 那条"每 5 次给前 4 次"的固定网格近似它：
+    /// 均值对，但方差、连击长度、以及"这一首歌到底给了几层"的分布全错——而策略要应对的
+    /// 恰恰是分布。现在裁决走 <see cref="SimulatedProcSampler"/>（按语义键的独立伯努利），
+    /// 网格只作为历史口径留在下面两个常量里。
+    /// </para>
+    /// </summary>
+    public const int ProcPermille = 800;
+
+    /// <summary>
     /// 诗心判定的确定性节拍：每 5 次判定中前 4 次给诗心。
     ///
     /// <para>
-    /// 真机是 80% 概率，但本项目禁止随机数，于是用"每 5 次给 4 次"的确定性网格近似——
-    /// 长期频率一致。**这不是概率**：消费方不许把它当 0.8 去乘，那会把一个确定性的网格
-    /// 变成一个期望值，两边算出来的读数永远对不上。要期望值的地方请自己按 4/5 折。
+    /// <b>这一档已被 R1.2 取代，不再参与裁决。</b>它留在事实表里只有一个理由：
+    /// <c>facts.json</c> 的 <c>procCycleLength</c> / <c>procSuccessesPerCycle</c> 两个字段
+    /// 仍在发布，删掉常量会让导出链断掉。裁决读 <see cref="ProcPermille"/>。
+    /// </para>
+    /// <para>
+    /// 原注释（保留以记住为什么当初这么写）："真机是 80% 概率，但本项目禁止随机数，
+    /// 于是用『每 5 次给 4 次』的确定性网格近似——长期频率一致。**这不是概率**：
+    /// 消费方不许把它当 0.8 去乘"。
     /// </para>
     /// </summary>
     public const int ProcCycleLength = 5;
 
-    /// <summary>上面那个网格里给诗心的次数（4/5）。</summary>
+    /// <summary>上面那个网格里给诗心的次数（4/5）。已不参与裁决，理由见 <see cref="ProcCycleLength"/>。</summary>
     public const int ProcSuccessesPerCycle = 4;
 
     /// <summary>

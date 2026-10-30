@@ -82,11 +82,25 @@ public static class BardMechanics
     /// <summary>诗心判定的节拍（歌自己的 3 秒计时器）。</summary>
     public static long SongProcIntervalMs => Facts.SongProcIntervalMs;
 
-    /// <summary>诗心节拍里"每几次成功几次"的周期长度（4/5 确定性近似）。</summary>
+    /// <summary>
+    /// 诗心节拍的周期长度。**R1.2 之后它只用于对齐世界的旧读数**：裁决已改成独立伯努利
+    /// （见 <see cref="ProcPermille"/>），节拍本身不再是任何判定的依据。
+    /// </summary>
     public static int ProcCycleLength => Facts.ProcCycleLength;
 
-    /// <summary>一个周期里成功的次数。</summary>
+    /// <summary>旧节拍里一个周期成功的次数。同上：只剩对齐用途，不参与裁决。</summary>
     public static int ProcSuccessesPerCycle => Facts.ProcSuccessesPerCycle;
+
+    /// <summary>
+    /// 每个诗心判定成功的千分比概率（80 % ⇒ 800）。
+    ///
+    /// <para>
+    /// <b>这是概率，不是节拍。</b>R1.2 之前这里被写成"每 5 次给前 4 次"的固定网格：均值对，
+    /// 方差、连击长度、以及"这一首歌到底给了几层"的分布全错。裁决改成独立伯努利之后，
+    /// 这个数才是它字面上的意思——单次判定的成功率。
+    /// </para>
+    /// </summary>
+    public static int ProcPermille => (int)Math.Round(Facts.SongProcPerTick * 1_000d, MidpointRounding.AwayFromZero);
 
     /// <summary>
     /// 军神加护的速度折扣（1 - 1%/2%/4%/12%，按层数）。返回的是**乘数**：0.88 表示 12% 加速。
@@ -324,21 +338,27 @@ public static class BardMechanics
 
     /// <summary>
     /// 一个动作要不要施加某条状态。判据逐条对齐世界侧
-    /// （<c>SimulatedCombatWorld.ShouldApplyStatus</c>）：proc 节拍 → 声明条件 → <c>RefreshOnly</c>。
+    /// （<c>SimulatedCombatWorld.ShouldApplyStatus</c>）：proc 裁决 → 声明条件 → <c>RefreshOnly</c>。
     ///
     /// <para>
     /// <b><c>RefreshOnly</c> 是"该状态已经挂着才刷新"</b>（伶牙俐齿只续已有的 DoT）。少了这一条，
     /// 伶牙俐齿会凭空挂上两条 DoT，而它的整个价值就在"不重铺、只续期"。
     /// </para>
+    /// <para>
+    /// <b>proc 裁决从外面传进来</b>（<paramref name="procAllowed"/>），本函数不掷骰：它拿不到 seed、
+    /// 也不该拿。判定在 <see cref="JudgeProcForStatus"/>——那里有绝对时刻、有接缝、有
+    /// <see cref="PlanEventEmitter"/>，本函数一个都没有。**两个循环共用一份裁决**也是这个形状的
+    /// 直接后果：裁决是入参，所以"预检"与"施加"不可能各抽一次骰子。
+    /// </para>
     /// </summary>
     public static bool ShouldApplyStatus(
         in PlannerState state,
         in GeneratedFactAppliedStatus status,
-        int useOrdinal,
+        bool procAllowed,
         PlanTargetId target)
     {
-        // ① proc 的确定性节拍（鹰眼：每第 N 次成功提交才挂）。
-        if (status.EveryNthUse > 0 && useOrdinal % status.EveryNthUse != 0)
+        // ① proc 裁决（鹰眼：这一发给不给——由世界裁决，见 `JudgeProcForStatus`）。
+        if (!procAllowed)
             return false;
 
         // ② 声明条件（爆裂箭的"灵魂之声 ≥ 80"）。
@@ -356,6 +376,41 @@ public static class BardMechanics
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// 一次提交里**一条状态**的 proc 裁决：返回值是"这条要不要挂"，并且当这条路需要随机而
+    /// <paramref name="emitter"/> 那档策略给不出裁决时，会把它置成 <see cref="PlanEventEmitter.Stopped"/>。
+    ///
+    /// <para>
+    /// <b>键 = (HawksEye 接缝, 生效时刻, 这个动作自己的第几次提交)。</b>三点都要紧：
+    /// 绝对时刻让"改推进粒度"不改运气；"这个动作自己的序号"让"多打一发别的技能"不改这一发的运气
+    /// （真机上每个技能各有一条独立判定，用一个全局序号就会串）；接缝区分诗心与鹰眼，
+    /// 否则两条判定会在同一毫秒上撞车。
+    /// </para>
+    /// <para>
+    /// <paramref name="status"/>.ProcPermille 是 0 时**不请求裁决**：这条状态根本没有随机，
+    /// 请求一个 0% 的分布只会让 Explicit 档误以为"这里缺输入"。
+    /// </para>
+    /// </summary>
+    public static bool JudgeProcForStatus(
+        in GeneratedFactAppliedStatus status,
+        long effectiveAtMs,
+        int useOrdinal,
+        ref PlanEventEmitter emitter)
+    {
+        if (status.ProcPermille <= 0)
+            return true;
+
+        var key = new PlanRandomKey(PlanRandomSource.HawksEye, effectiveAtMs, useOrdinal);
+        var request = PlanRandomRequest.Bernoulli(key, status.ProcPermille);
+        if (!emitter.TryJudge(request, out var outcome))
+        {
+            emitter.StopForRandom(request);
+            return false;
+        }
+
+        return outcome.Granted;
     }
 
     /// <summary>
@@ -629,6 +684,27 @@ public static class BardMechanics
     /// </summary>
     public static void AdvanceTo(ref PlannerState state, long toMs)
     {
+        var emitter = new PlanEventEmitter(null, 0);
+        AdvanceTo(ref state, toMs, ref emitter);
+    }
+
+    /// <summary>
+    /// 同上，但把这一段里真正落账的每一条变化发到 <paramref name="emitter"/>
+    /// （<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.2）。
+    ///
+    /// <para>
+    /// <b>事件与收益必须是同一段切分的两种读法。</b>所以这里不另算一遍边界：
+    /// 切片边界仍由 <see cref="NextGaugeEventMs"/> 决定，跳伤仍由
+    /// <see cref="BardRewardModel.TryResolveTickWindow"/> 决定"哪几跳落在这段里"。
+    /// 两处各写一遍边界算术，迟早会出现"事件加起来不等于收益"，而那种对不上
+    /// 只能靠人肉发现。
+    /// </para>
+    /// <para>
+    /// 传 <c>null</c> 的 sink 时行为与无参重载逐字节相同：发射器不发事件、也不改状态。
+    /// </para>
+    /// </summary>
+    public static void AdvanceTo(ref PlannerState state, long toMs, ref PlanEventEmitter emitter)
+    {
         if (toMs <= state.NowMs)
             return;
 
@@ -637,7 +713,7 @@ public static class BardMechanics
             var next = NextGaugeEventMs(state, toMs);
             // 没有边界时直接走到底：切段只是为了让**落在区间里**的事件按序结算，
             // 区间里没有事件就没有需要切的东西。
-            ApplySlice(ref state, PlannerClock.IsKnown(next) ? next : toMs);
+            ApplySlice(ref state, PlannerClock.IsKnown(next) ? next : toMs, ref emitter);
         }
 
         // **时间推过义务窗口的末端就必须把它标成错过。**
@@ -735,8 +811,9 @@ public static class BardMechanics
     // 顺序是契约（`PlanEventOrder`）：复唱恢复(6) → 施加/判定 → buff 到期(8)。
     // 其中**诗心判定必须用"这一段开始之前"的歌剩余**：它要的是"这一段里跨过了哪几个 3 秒边界"，
     // 而递减之后那个数已经变成"这一段末尾"了。
-    private static void ApplySlice(ref PlannerState state, long atMs)
+    private static void ApplySlice(ref PlannerState state, long atMs, ref PlanEventEmitter emitter)
     {
+        var fromMs = state.NowMs;
         var delta = atMs - state.NowMs;
         if (delta <= 0)
             return;
@@ -748,10 +825,14 @@ public static class BardMechanics
         // 复唱恢复先结算：`PlanEventOrder` 里 ChargeRestored(6) 早于 BuffExpired(8)，
         // 而"本刻刚转好的那一层"要能被本刻的动作用掉。
         for (var index = 0; index < state.RecastGroupCount; index++)
-            RestoreCharges(ref state.RecastGroups[index], atMs);
+            RestoreCharges(ref state.RecastGroups[index], atMs, ref emitter);
+
+        // DoT 跳伤：**边界算术只有一份**（`BardRewardModel.TryResolveTickWindow`），
+        // 于是"事件加起来等于收益"是结构保证，不是靠两处各写一遍再对账。
+        EmitDotTicks(ref state, fromMs, atMs, ref emitter);
 
         // 诗心判定（歌自己的 3 秒计时器）。
-        JudgeProcBoundaries(ref state, songBefore, delta);
+        JudgeProcBoundaries(ref state, songBefore, delta, fromMs, ref emitter);
 
         // 加护/遗志/歌的计时按整段减掉；减到 0 的当场把层数清掉。
         ApplyTimerDelta(ref state, songBefore, delta);
@@ -762,7 +843,52 @@ public static class BardMechanics
 
         // 状态到期排在 buff 到期那一格之后（同属 BuffExpired，没有先后可分）：
         // 到期的槽位**整格清空**，不留"剩余 0 但层数还在"的残值。
-        ExpireStatuses(ref state, atMs);
+        ExpireStatuses(ref state, atMs, ref emitter);
+    }
+
+    /// <summary>
+    /// 把 <c>[fromMs, toMs]</c> 里落的每一跳 DoT 各发一条事件。
+    ///
+    /// <para>
+    /// 逐跳发而不是"这一段共跳了 N 次"发一条：跳伤的快照倍率与团队支援窗系数
+    /// 都是**逐跳**取值（<see cref="BardRewardModel.TryResolveTickWindow"/> 与
+    /// <see cref="BardRewardModel.TickAtMs"/>），压成一条之后"这一跳为什么值 12 那一跳为什么值 15"
+    /// 就再也读不出来，而窗口边界正是诗人最需要解释的那类差异。
+    /// </para>
+    /// </summary>
+    private static void EmitDotTicks(ref PlannerState state, long fromMs, long toMs, ref PlanEventEmitter emitter)
+    {
+        if (!emitter.IsEnabled || toMs <= fromMs)
+            return;
+
+        for (var enemy = 0; enemy < state.EnemyCount; enemy++)
+        {
+            var identity = state.Enemies[enemy].Identity;
+            for (var slotIndex = 0; slotIndex < PlanCapacity.EnemyStatusesPerEnemy; slotIndex++)
+            {
+                var slot = state.Enemies[enemy].Statuses[slotIndex];
+                if (!slot.IsUsed)
+                    continue;
+                if (!BardRewardModel.TryGetDotPotency(slot.StatusId, out var tickPotency))
+                    continue;
+                if (!BardRewardModel.TryResolveTickWindow(slot, fromMs, toMs, out var firstTick, out var lastTick, out var multiplier))
+                    continue;
+
+                for (var tick = firstTick; tick <= lastTick; tick++)
+                {
+                    var tickAtMs = BardRewardModel.TickAtMs(tick);
+                    emitter.Emit(
+                        PlanEventOrder.Key(tickAtMs, PlanEventKind.DotTick, enemy * PlanCapacity.EnemyStatusesPerEnemy + slotIndex),
+                        PlanEventEffect.DotTick,
+                        identity,
+                        (int)slot.StatusId,
+                        PlannerClock.UnknownMs,
+                        tickPotency * multiplier,
+                        PlannerClock.UnknownMs,
+                        slot.Stamp);
+                }
+            }
+        }
     }
 
     // 把到期的自身状态与敌人身上状态清空。
@@ -770,13 +896,28 @@ public static class BardMechanics
     // **必须清空而不是把剩余算成 0**：`PlanStatusSlot.IsActiveAt` 读的是绝对到期时刻，
     // 一个 `ExpiresAtMs` 留在过去、`StatusId` 仍在的格子会让 `owns-status` 继续为真
     // （判据只看 id 与 Stamp），于是"鹰眼过期了"这件事在内核里永远不发生。
-    private static void ExpireStatuses(ref PlannerState state, long atMs)
+    private static void ExpireStatuses(ref PlannerState state, long atMs, ref PlanEventEmitter emitter)
     {
         for (var index = 0; index < state.SelfStatusCount; index++)
         {
             var slot = state.SelfStatuses[index];
-            if (slot.IsUsed && slot.HasKnownExpiry && slot.ExpiresAtMs <= atMs)
-                state.SelfStatuses[index].Expire();
+            if (!slot.IsUsed || !slot.HasKnownExpiry || slot.ExpiresAtMs > atMs)
+                continue;
+
+            if (emitter.IsEnabled)
+            {
+                emitter.Emit(
+                    PlanEventOrder.Key(slot.ExpiresAtMs, PlanEventKind.BuffExpired, index),
+                    PlanEventEffect.StatusExpired,
+                    PlanTargetId.None,
+                    (int)slot.StatusId,
+                    PlannerClock.UnknownMs,
+                    0f,
+                    slot.ExpiresAtMs,
+                    slot.Stamp);
+            }
+
+            state.SelfStatuses[index].Expire();
         }
 
         for (var enemy = 0; enemy < state.EnemyCount; enemy++)
@@ -784,8 +925,23 @@ public static class BardMechanics
             for (var slotIndex = 0; slotIndex < PlanCapacity.EnemyStatusesPerEnemy; slotIndex++)
             {
                 var slot = state.Enemies[enemy].Statuses[slotIndex];
-                if (slot.IsUsed && slot.HasKnownExpiry && slot.ExpiresAtMs <= atMs)
-                    state.Enemies[enemy].Statuses[slotIndex].Expire();
+                if (!slot.IsUsed || !slot.HasKnownExpiry || slot.ExpiresAtMs > atMs)
+                    continue;
+
+                if (emitter.IsEnabled)
+                {
+                    emitter.Emit(
+                        PlanEventOrder.Key(slot.ExpiresAtMs, PlanEventKind.BuffExpired, enemy * PlanCapacity.EnemyStatusesPerEnemy + slotIndex),
+                        PlanEventEffect.StatusExpired,
+                        state.Enemies[enemy].Identity,
+                        (int)slot.StatusId,
+                        PlannerClock.UnknownMs,
+                        0f,
+                        slot.ExpiresAtMs,
+                        slot.Stamp);
+                }
+
+                state.Enemies[enemy].Statuses[slotIndex].Expire();
             }
         }
     }
@@ -825,12 +981,13 @@ public static class BardMechanics
     /// 这一段的诗心判定。**判定挂歌自己的 3 秒计时器，不挂 DoT 的全局时钟**——
     /// 两者在旧实现里被当成同一个（DoT 每跳顺手判一次），于是 45 秒的歌会被判 15 次
     /// 而不是 14 次，且"这一发 DoT 早挂晚挂"会改变诗心曲线。
-    ///
-    /// <para>
-    /// 给的判据是世界那一份：<c>序号 % 5 &lt; 4</c>（5 次里给 4 次），序号**跨歌累计**。
-    /// </para>
     /// </summary>
-    private static void JudgeProcBoundaries(ref PlannerState state, long songBefore, long deltaMs)
+    private static void JudgeProcBoundaries(
+        ref PlannerState state,
+        long songBefore,
+        long deltaMs,
+        long sliceStartMs,
+        ref PlanEventEmitter emitter)
     {
         if (songBefore <= 0 || SongOf(state) == 0)
             return;
@@ -849,17 +1006,50 @@ public static class BardMechanics
         var firstBoundary = (elapsedBefore / interval) + 1;
         var lastBoundary = judgeUntil / interval;
         for (var boundary = firstBoundary; boundary <= lastBoundary; boundary++)
-            JudgeRepertoire(ref state, state.NowMs);
+        {
+            // 边界落在当前这一段里的绝对时刻：切片起点 + 相对切片起点的偏移。
+            // **不能**用 `state.NowMs`（那是切片末），否则同刻全序会把判定排到切片末尾，
+            // 而它实际上发生在切片中间——于是"判定后恢复的那一层复唱"在区间边界上差一格。
+            var atMs = sliceStartMs + ((boundary * interval) - elapsedBefore);
+            JudgeRepertoire(ref state, atMs, boundary, ref emitter);
+        }
     }
 
-    /// <summary>歌的计时器走过一个 3 秒边界：按 4/5 节拍给诗心（或贤者歌的减复唱）。</summary>
-    private static void JudgeRepertoire(ref PlannerState state, long nowMs)
+    /// <summary>
+    /// 歌的计时器走过一个 3 秒边界：问一句"这一次给不给诗心"（或贤者歌的减复唱）。
+    ///
+    /// <para>
+    /// <b>裁决不在这里做。</b>判定通过 <see cref="PlanEventEmitter.Judge"/> 交给外面的策略：
+    /// <see cref="PlanRandomPolicy.Explicit"/> 只认世界给的 <see cref="PlanRandomOutcome"/>，
+    /// <see cref="PlanRandomPolicy.Quadrature"/> 按概率给一个确定性的期望结果。理由（§4.3）：
+    /// 机制本身不许掷骰——它既拿不到 seed，也不该拿；拿到的只能是"这一次发生了没有"。
+    /// </para>
+    /// <para>
+    /// <b>判定键落在绝对时刻上</b>（<see cref="PlanRandomKey"/>）：接缝 + <paramref name="atMs"/> +
+    /// 歌内边界序号。绝对时刻跨歌唯一，于是"这首歌唱了多久才起"天然是另一条世界线，而
+    /// "这一刀推进切多细"完全不影响键——切片粒度不是运气。
+    /// </para>
+    /// <para>
+    /// <b>Explicit 且没给裁决时停下</b>：<see cref="PlanEventEmitter.Stopped"/> 置真，调用方必须
+    /// 放弃这条世界线并把分布交回世界。<b>计数照样推进</b>（`GlobalProcTicks` 是"判了几次"、
+    /// 不是"中了几次"），否则停下来的那一刻把已经发生的事也一起撤了。
+    /// </para>
+    /// </summary>
+    private static void JudgeRepertoire(ref PlannerState state, long atMs, long boundary, ref PlanEventEmitter emitter)
     {
         var tick = GaugeOf(state, PlanGaugeField.GlobalProcTicks);
         state.SetGauge(PlanGaugeField.GlobalProcTicks, tick + 1, PlannerClock.UnknownMs, PlanFactStamp.Applied);
 
-        var cycle = Facts.ProcCycleLength <= 0 ? 1 : Facts.ProcCycleLength;
-        if (tick % cycle >= Facts.ProcSuccessesPerCycle)
+        var key = new PlanRandomKey(PlanRandomSource.SongRepertoire, atMs, (int)boundary);
+        var request = PlanRandomRequest.Bernoulli(key, ProcPermille);
+        if (!emitter.TryJudge(request, out var outcome))
+        {
+            // 这条世界线还没被裁决：停下，把分布交回世界。后果**一个都还没施加**。
+            emitter.StopForRandom(request);
+            return;
+        }
+
+        if (!outcome.Granted)
             return;
 
         if (SongOf(state) == SongMagesBallad)
@@ -869,11 +1059,40 @@ public static class BardMechanics
             var soulVoice = Math.Clamp(
                 GaugeOf(state, PlanGaugeField.SoulVoice) + SoulVoicePerRepertoire, 0, MaxSoulVoice);
             state.SetGauge(PlanGaugeField.SoulVoice, soulVoice, PlannerClock.UnknownMs, PlanFactStamp.Applied);
-            AdvanceRecastGroup(ref state, Facts.BalladRecastGroup, Facts.BalladRecastReductionMs, nowMs);
+            AdvanceRecastGroup(ref state, Facts.BalladRecastGroup, Facts.BalladRecastReductionMs, atMs);
+
+            if (emitter.IsEnabled)
+            {
+                emitter.Emit(
+                    PlanEventOrder.Key(atMs, PlanEventKind.RandomResolution, (int)boundary),
+                    PlanEventEffect.GaugeDelta,
+                    PlanTargetId.None,
+                    (int)PlanGaugeField.SoulVoice,
+                    PlannerClock.UnknownMs,
+                    SoulVoicePerRepertoire,
+                    PlannerClock.UnknownMs,
+                    PlanFactStamp.Applied);
+            }
+
             return;
         }
 
-        GrantRepertoire(ref state, 1, nowMs);
+        var before = GaugeOf(state, PlanGaugeField.Repertoire);
+        GrantRepertoire(ref state, 1, atMs);
+        var gained = GaugeOf(state, PlanGaugeField.Repertoire) - before;
+
+        if (emitter.IsEnabled)
+        {
+            emitter.Emit(
+                PlanEventOrder.Key(atMs, PlanEventKind.RandomResolution, (int)boundary),
+                PlanEventEffect.GaugeDelta,
+                PlanTargetId.None,
+                (int)PlanGaugeField.Repertoire,
+                PlannerClock.UnknownMs,
+                gained,
+                PlannerClock.UnknownMs,
+                PlanFactStamp.Applied);
+        }
     }
 
     /// <summary>把某个复唱组的下一层提前（贤者歌的诗心：碎心箭那一组减 7.5 秒）。</summary>
@@ -886,15 +1105,28 @@ public static class BardMechanics
     }
 
     // 复唱恢复一层（可能跨过多个间隔，一次补够）。
-    private static void RestoreCharges(ref PlanRecastSlot slot, long nowMs)
+    private static void RestoreCharges(ref PlanRecastSlot slot, long atMs, ref PlanEventEmitter emitter)
     {
         if (slot.Charges >= slot.MaxCharges || !PlannerClock.IsKnown(slot.NextChargeAtMs))
             return;
         if (slot.PerChargeMs <= 0)
             return;
 
-        while (slot.Charges < slot.MaxCharges && slot.NextChargeAtMs <= nowMs)
+        while (slot.Charges < slot.MaxCharges && slot.NextChargeAtMs <= atMs)
         {
+            if (emitter.IsEnabled)
+            {
+                emitter.Emit(
+                    PlanEventOrder.Key(slot.NextChargeAtMs, PlanEventKind.ChargeRestored, slot.GroupKey),
+                    PlanEventEffect.ChargeRestored,
+                    PlanTargetId.None,
+                    slot.GroupKey,
+                    PlannerClock.UnknownMs,
+                    slot.Charges + 1,
+                    slot.PerChargeMs,
+                    PlanFactStamp.Applied);
+            }
+
             slot.Charges++;
             slot.NextChargeAtMs += slot.PerChargeMs;
         }

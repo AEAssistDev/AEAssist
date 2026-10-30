@@ -44,6 +44,10 @@ public sealed class DocReferenceTests
         // 本地证据与工作区（`.gitignore` 里忽略的）：`artifacts/audit/*.md` 是审计原文，
         // 引用的行号是取证当时的快照，改它等于篡改证据。
         "artifacts/", ".superpowers/",
+        // 工作区内的测试 TEMP（`$env:TEMP=.tmp/ae4test`，见本工程 AGENTS.md 的「验证」）：父进程 `%TEMP%`
+        // 被拒时把 TEMP 指到这里，测试会在扫描过程中自行创建/删除它 —— 枚举途中被删就是
+        // `DirectoryNotFoundException`，而它本来也不是文档。
+        ".tmp/",
         // 归档的变更提案：历史记录，按 `openspec/changes/archive/` 的约定不维护行号。
         "openspec/changes/archive/",
         // 归档的计划与历史记录：按 `docs/archive/` 的约定，里面的行号是取证当时的快照，

@@ -122,7 +122,7 @@ public static class FactsCodegen
         builder.AppendLine();
         builder.AppendLine("public sealed record GeneratedFactCondition(string Kind, uint StatusId, string Field, int Value);");
         builder.AppendLine();
-        builder.AppendLine("public sealed record GeneratedFactAppliedStatus(uint StatusId, long DurationMs, int Stacks, bool CanDispel, float PotencyPerTick, long TickIntervalMs, int EveryNthUse, string Side, string StacksFromGauge, bool RefreshOnly, string Proc, GeneratedFactCondition? Condition);");
+        builder.AppendLine("public sealed record GeneratedFactAppliedStatus(uint StatusId, long DurationMs, int Stacks, bool CanDispel, float PotencyPerTick, long TickIntervalMs, int ProcPermille, string Side, string StacksFromGauge, bool RefreshOnly, string Proc, GeneratedFactCondition? Condition);");
         builder.AppendLine();
         builder.AppendLine("public sealed record GeneratedFactGaugeEffect(string Kind, string Field, int Value, int Delta, long DurationMs, GeneratedFactCondition? Condition);");
         builder.AppendLine();
@@ -177,7 +177,7 @@ public static class FactsCodegen
 
     private static string RenderAppliedStatus(FactsAppliedStatus status) =>
         "new GeneratedFactAppliedStatus("
-        + $"{status.StatusId}u, {status.DurationMs}L, {status.Stacks}, {Bool(status.CanDispel)}, {F(status.PotencyPerTick)}f, {status.TickIntervalMs}L, {status.EveryNthUse}, \"{status.Side}\", \"{status.StacksFromGauge}\", {Bool(status.RefreshOnly)}, \"{status.Proc}\", "
+        + $"{status.StatusId}u, {status.DurationMs}L, {status.Stacks}, {Bool(status.CanDispel)}, {F(status.PotencyPerTick)}f, {status.TickIntervalMs}L, {status.ProcPermille}, \"{status.Side}\", \"{status.StacksFromGauge}\", {Bool(status.RefreshOnly)}, \"{status.Proc}\", "
         + (status.Condition is { } condition ? RenderCondition(condition) : "null") + ")";
 
     private static string RenderGaugeEffect(FactsGaugeEffect effect) =>
@@ -232,7 +232,7 @@ public sealed record FactsAppliedStatus(
     bool CanDispel,
     float PotencyPerTick,
     long TickIntervalMs,
-    int EveryNthUse,
+    int ProcPermille,
     string Side,
     string StacksFromGauge,
     bool RefreshOnly,

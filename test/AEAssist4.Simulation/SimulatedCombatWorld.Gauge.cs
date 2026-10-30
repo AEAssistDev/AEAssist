@@ -83,12 +83,14 @@ public sealed partial class SimulatedCombatWorld
     private void ApplyGaugeEffect(in SimulatedGaugeEffect effect) => _gaugeModel?.Apply(effect);
 
     /// <summary>让会到期的量谱字段递减。模型说它的量谱不随时间变时不做任何事。</summary>
-    private void AdvanceGauge(long deltaMs)
+    /// <param name="deltaMs">这一段推进的毫秒数。</param>
+    /// <param name="nowMs">推进之后的世界时钟读数：随机判定的语义键要落在绝对时刻上。</param>
+    private void AdvanceGauge(long deltaMs, long nowMs)
     {
         if (_gaugeModel is not { TimeScope: GaugeTimeScope.Timers } model)
             return;
 
-        model.AdvanceTime(deltaMs, _procScript);
+        model.AdvanceTime(deltaMs, nowMs, ProcSeed, _procScript);
         // 量谱模型只说"该把某个复唱组往前推多少"，复唱表在世界手里——这里取走并施加。
         while (model.TryTakeRecastAdvance(out var recastGroup, out var advanceMs))
             AdvanceRecastGroup(recastGroup, advanceMs);

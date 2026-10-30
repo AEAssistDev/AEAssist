@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using AEAssist4.BardAI.Data.Cache;
 
 namespace AEAssist4.BardAI.Data.Axes;
 
@@ -31,7 +32,7 @@ public static class BardAxesCorpus
                 continue;
             }
 
-            var meta = ReadMeta(metaPath, Relative(corpus, metaPath));
+            var meta = FflogsCacheReader.ReadMeta(metaPath, Relative(corpus, metaPath));
             var key = Key(meta.ReportCode, meta.FightId);
             if (!entries.TryGetValue(key, out var list))
             {
@@ -68,7 +69,7 @@ public static class BardAxesCorpus
         if (!File.Exists(sequencesPath))
             throw new InvalidDataException($"reference sequences not found: {sequencesPath}");
 
-        var sequences = ReadSequences(sequencesPath);
+        var sequences = FflogsReferenceSequences.Read(sequencesPath, sequencesPath);
         if (sequences.Count == 0)
             throw new InvalidDataException($"{sequencesPath}: no parse rows.");
 
@@ -92,7 +93,7 @@ public static class BardAxesCorpus
                 throw new InvalidDataException($"{Relative(corpus, eventsPath)}: no events.");
 
             var actorsPath = Path.Combine(directory, "actors.json");
-            var actors = ReadActors(actorsPath, Relative(corpus, actorsPath));
+            var actors = FflogsCacheReader.ReadActors(actorsPath, Relative(corpus, actorsPath));
             var seen = new HashSet<long>();
             foreach (var item in events)
             {
@@ -169,13 +170,13 @@ public static class BardAxesCorpus
     private static Candidate SelectCandidate(
         string corpus,
         IReadOnlyList<string> candidates,
-        SequenceRow sequence,
+        FflogsReferenceSequence sequence,
         string set)
     {
         Candidate? best = null;
         foreach (var metaPath in candidates)
         {
-            var meta = ReadMeta(metaPath, Relative(corpus, metaPath));
+            var meta = FflogsCacheReader.ReadMeta(metaPath, Relative(corpus, metaPath));
             var startTime = meta.StartTime;
             var sequenceKeys = sequence.ActionKeys;
             var matched = new HashSet<(long Bucket, uint Ability)>();
@@ -221,7 +222,7 @@ public static class BardAxesCorpus
                             ability = guid;
                         }
 
-                        var key = (FloorDiv100(timestamp - startTime), ability);
+                        var key = (FflogsCacheJson.FloorDiv100(timestamp - startTime), ability);
                         if (sequenceKeys.Contains(key))
                             matched.Add(key);
                     }
@@ -254,168 +255,15 @@ public static class BardAxesCorpus
         return best.Value;
     }
 
-    private static List<SequenceRow> ReadSequences(string path)
-    {
-        var rows = new List<SequenceRow>();
-        var lines = File.ReadAllLines(path);
-        for (var index = 0; index < lines.Length; index++)
-        {
-            var line = lines[index];
-            if (string.IsNullOrWhiteSpace(line))
-                continue;
-            try
-            {
-                using var document = JsonDocument.Parse(line);
-                var root = document.RootElement;
-                if (root.ValueKind != JsonValueKind.Object)
-                    throw new InvalidDataException($"{path} line {index + 1}: row must be an object.");
-
-                var reportCode = ReadString(root, "reportId")
-                    ?? throw new InvalidDataException($"{path} line {index + 1}: missing reportId.");
-                var fightId = ReadInt(root, "fightId")
-                    ?? throw new InvalidDataException($"{path} line {index + 1}: missing fightId.");
-                var bardActorId = ReadInt(root, "bardActorId")
-                    ?? throw new InvalidDataException($"{path} line {index + 1}: missing bardActorId.");
-                var rank = ReadInt(root, "rank") ?? 0;
-                var keys = new HashSet<(long Bucket, uint Ability)>();
-                if (root.TryGetProperty("actions", out var actions) && actions.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var action in actions.EnumerateArray())
-                    {
-                        if (action.ValueKind != JsonValueKind.Object)
-                            continue;
-                        var kind = ReadString(action, "kind");
-                        if (kind is not ("gcd" or "ogcd"))
-                            continue;
-                        if (!action.TryGetProperty("mapped", out var mapped)
-                            || mapped.ValueKind != JsonValueKind.True)
-                        {
-                            continue;
-                        }
-
-                        var time = ReadLong(action, "t");
-                        var ability = ReadUInt(action, "id");
-                        if (time is { } at && ability is { } id)
-                            keys.Add((FloorDiv100(at), id));
-                    }
-                }
-
-                rows.Add(new SequenceRow(reportCode, fightId, bardActorId, rank, keys));
-            }
-            catch (JsonException exception)
-            {
-                throw new InvalidDataException($"{path} line {index + 1} is not valid JSON.", exception);
-            }
-        }
-
-        return rows;
-    }
-
-    private static MetaRow ReadMeta(string path, string origin)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
-            var root = document.RootElement;
-            var reportCode = ReadString(root, "reportCode")
-                ?? throw new InvalidDataException($"{origin}: missing reportCode.");
-            var fightId = ReadInt(root, "fightId")
-                ?? throw new InvalidDataException($"{origin}: missing fightId.");
-            var startTime = ReadLong(root, "startTime")
-                ?? throw new InvalidDataException($"{origin}: missing startTime.");
-            var endTime = ReadLong(root, "endTime") ?? 0;
-            var duration = ReadLong(root, "durationMs") ?? 0;
-            var bardActorId = ReadInt(root, "bardActorId") ?? 0;
-            return new MetaRow(reportCode, fightId, startTime, endTime, duration, bardActorId);
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidDataException($"{origin}: not valid JSON.", exception);
-        }
-    }
-
-    private static List<ActorRow> ReadActors(string path, string origin)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
-            if (document.RootElement.ValueKind != JsonValueKind.Array)
-                throw new InvalidDataException($"{origin}: root must be an array.");
-            var actors = new List<ActorRow>();
-            foreach (var actor in document.RootElement.EnumerateArray())
-            {
-                if (actor.ValueKind != JsonValueKind.Object)
-                    continue;
-                var id = ReadLong(actor, "id") ?? 0;
-                var name = ReadString(actor, "name") ?? string.Empty;
-                var subType = ReadString(actor, "subType") ?? string.Empty;
-                actors.Add(new ActorRow(id, name, subType));
-            }
-
-            return actors;
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidDataException($"{origin}: not valid JSON.", exception);
-        }
-    }
-
-    private static string? ReadString(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var element)
-            && element.ValueKind == JsonValueKind.String
-                ? element.GetString()
-                : null;
-
-    private static int? ReadInt(JsonElement root, string name)
-    {
-        if (!root.TryGetProperty(name, out var element) || element.ValueKind != JsonValueKind.Number)
-            return null;
-        return element.TryGetInt32(out var value) ? value : null;
-    }
-
-    private static long? ReadLong(JsonElement root, string name)
-    {
-        if (!root.TryGetProperty(name, out var element) || element.ValueKind != JsonValueKind.Number)
-            return null;
-        return element.TryGetInt64(out var value) ? value : null;
-    }
-
-    private static uint? ReadUInt(JsonElement root, string name)
-    {
-        if (!root.TryGetProperty(name, out var element) || element.ValueKind != JsonValueKind.Number)
-            return null;
-        return element.TryGetUInt32(out var value) ? value : null;
-    }
-
-    private static long FloorDiv100(long value) =>
-        value >= 0 ? value / 100 : -((-value + 99) / 100);
-
     private static string Key(string reportCode, int fightId) =>
         reportCode + "/f" + fightId.ToString(CultureInfo.InvariantCulture);
 
     private static string Relative(string corpus, string path) =>
         Path.GetRelativePath(corpus, path).Replace('\\', '/');
 
-    private sealed record SequenceRow(
-        string ReportCode,
-        int FightId,
-        int BardActorId,
-        int Rank,
-        IReadOnlySet<(long Bucket, uint Ability)> ActionKeys);
-
-    private sealed record MetaRow(
-        string ReportCode,
-        int FightId,
-        long StartTime,
-        long EndTime,
-        long DurationMs,
-        int BardActorId);
-
-    private sealed record ActorRow(long Id, string Name, string SubType);
-
     private readonly record struct Candidate(
         string MetaPath,
-        MetaRow Meta,
+        FflogsCacheMeta Meta,
         double IdentityHitRate,
         bool MetaActorMatches,
         string RelativePath) : IComparable<Candidate>
@@ -432,3 +280,4 @@ public static class BardAxesCorpus
         }
     }
 }
+

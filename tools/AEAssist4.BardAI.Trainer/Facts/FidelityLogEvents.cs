@@ -40,6 +40,10 @@ public static class FidelityLogEvents
         var dotTicks = new List<FidelityLogTick>();
         var tickKeys = new HashSet<string>(StringComparer.Ordinal);
         var buffEvents = new List<(long AtMs, uint StatusId, string Type)>();
+        // 直伤：**不分「关键 / 非关键」**，世界打过的每一条都收进来，分类在报告层按动作表做。
+        // 与 DoT 分开两本账，是因为 DoT 那本要按 (状态, 目标) 开会话窗口，直伤不需要。
+        var damageEvents = new List<FidelityLogDamage>();
+        var autoAttacks = new List<long>();
         var unmodelled = new SortedDictionary<uint, (int Applied, int Refreshed)>();
         var deaths = new List<FidelityLogDeath>();
 
@@ -109,13 +113,26 @@ public static class FidelityLogEvents
 
                     case "damage":
                     {
-                        if (!FidelityLogData.IsDot(status))
+                        if (FidelityLogData.IsDot(status))
+                        {
+                            // 去重键与旧口径一致：时刻 / 状态 / 目标。
+                            var key = string.Create(
+                                CultureInfo.InvariantCulture, $"{atMs}:{status}:{(hasTarget ? targetId : 0)}");
+                            if (tickKeys.Add(key))
+                                dotTicks.Add(new FidelityLogTick(status, hasTarget ? targetId : 0, atMs));
                             break;
-                        // 去重键与旧口径一致：时刻 / 状态 / 目标。
-                        var key = string.Create(
-                            CultureInfo.InvariantCulture, $"{atMs}:{status}:{(hasTarget ? targetId : 0)}");
-                        if (tickKeys.Add(key))
-                            dotTicks.Add(new FidelityLogTick(status, hasTarget ? targetId : 0, atMs));
+                        }
+
+                        // 直伤：**不复用上面那条 `status`**（走了 `>= StatusGuidOffset` 的减法）。
+                        // DoT 与直伤在日志里共用 `damage` 类型，靠 guid 是否 >= 1_000_000 分两类；
+                        // 直伤的 guid 就是动作 id，原样留着才对得上世界的 `SourceId`。
+                        if (FidelityLogData.IsAutoAttack(guid))
+                        {
+                            autoAttacks.Add(atMs);
+                            break;
+                        }
+
+                        damageEvents.Add(new FidelityLogDamage(guid, atMs));
                         break;
                     }
 
@@ -144,13 +161,16 @@ public static class FidelityLogEvents
         var windows = BuildDotWindows(dotApplies, dotRemovals, fightEndMs);
         dotTicks.Sort(static (left, right) => left.AtMs.CompareTo(right.AtMs));
         deaths.Sort(static (left, right) => left.AtMs.CompareTo(right.AtMs));
-        var intervals = BuildBuffIntervals(buffEvents, parse.Actions, fightEndMs);
+        var intervals = BuildBuffIntervals(buffEvents, parse.Actions, fightEndMs, out var procAnchors);
         var unmodelledRows = new List<FidelityUnmodelledBuff>(unmodelled.Count);
         foreach (var (statusId, counts) in unmodelled)
             unmodelledRows.Add(new FidelityUnmodelledBuff(statusId, counts.Applied, counts.Refreshed));
 
+        damageEvents.Sort(static (left, right) => left.AtMs.CompareTo(right.AtMs));
+        autoAttacks.Sort();
+
         return new FidelityLogData(true, null, windows, dotTicks, intervals, unmodelledRows,
-            ReadBossActors(located.Directory), deaths);
+            ReadBossActors(located.Directory), deaths, damageEvents, autoAttacks, procAnchors);
     }
 
     // 相对时刻：与导入器同一条口径（`timestamp - meta.startTime`）。缺 timestamp 的行按 0 处理
@@ -234,8 +254,10 @@ public static class FidelityLogEvents
     private static List<FidelityBuffInterval> BuildBuffIntervals(
         List<(long AtMs, uint StatusId, string Type)> events,
         IReadOnlyList<FflogsReferenceSequence.ActionRow> casts,
-        long fightEndMs)
+        long fightEndMs,
+        out List<FidelityProcAnchor> procAnchors)
     {
+        procAnchors = [];
         var ordered = events
             .Select((entry, index) => (entry.AtMs, entry.StatusId, entry.Type, index))
             .OrderBy(entry => entry.AtMs)
@@ -249,7 +271,15 @@ public static class FidelityLogEvents
             {
                 case "applybuff":
                     if (!open.ContainsKey(entry.StatusId))
-                        open[entry.StatusId] = (entry.AtMs, true, FindAnchor(entry.StatusId, entry.AtMs, casts));
+                    {
+                        var anchor = FindAnchor(entry.StatusId, entry.AtMs, casts);
+                        open[entry.StatusId] = (entry.AtMs, true, anchor);
+                        // 逐发接缝要的是"哪个动作的哪一发"：锚点只在这一条链上算过，别处再算一次
+                        // 就会和 <see cref="FidelityBuffInterval.AnchoredStartMs"/> 悄悄分叉。
+                        if (anchor is { } anchoredAt)
+                            procAnchors.Add(new FidelityProcAnchor(entry.StatusId, anchoredAt));
+                    }
+
                     break;
 
                 case "refreshbuff":
@@ -433,3 +463,4 @@ public static class FidelityLogEvents
 
     private readonly record struct Located(string? Directory, long StartTime, string? Reason);
 }
+

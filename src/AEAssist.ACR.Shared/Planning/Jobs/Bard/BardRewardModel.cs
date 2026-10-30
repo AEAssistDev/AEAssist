@@ -225,42 +225,79 @@ public static class BardRewardModel
     // 一条 DoT 在一段区间里跳出来的总伤害。任何一个数读不到就是 NaN（不是 0、不是按 1.0 算）。
     private static float DotSlotValueOver(in PlanStatusSlot slot, float tickPotency, long fromMs, long toMs)
     {
+        if (!TryResolveTickWindow(slot, fromMs, toMs, out var firstTick, out var lastTick, out var multiplier))
+            return float.NaN;
+
+        if (lastTick < firstTick)
+            return 0f;
+
+        var total = 0f;
+        for (var tick = firstTick; tick <= lastTick; tick++)
+            total += tickPotency * multiplier * PartyProfile.PlayerDamageFactorAt(TickAtMs(tick));
+
+        return total;
+    }
+
+    /// <summary>
+    /// 一条 DoT 在 <c>[fromMs, toMs]</c> 里落几跳、每跳按多少倍率结算。
+    ///
+    /// <para>
+    /// <b>只在这里定义一次</b>："哪一跳落在哪一刻"如果没有唯一出处，
+    /// 收益合计与逐跳事件就会各算一遍边界，于是"事件加起来不等于收益"这种对不上
+    /// 只能靠人肉发现。返回 <c>false</c> 表示这条状态读不出（未知到期、未锁快照），
+    /// 调用方必须把它当"不知道"，**不是**按 1.0 算。
+    /// </para>
+    /// </summary>
+    public static bool TryResolveTickWindow(
+        in PlanStatusSlot slot,
+        long fromMs,
+        long toMs,
+        out long firstTick,
+        out long lastTick,
+        out float multiplier)
+    {
+        firstTick = 0;
+        lastTick = -1;
+        multiplier = 0f;
+
         // 到期时刻未知 ⇒ 还剩几跳未知。
         if (!slot.HasKnownExpiry)
-            return float.NaN;
+            return false;
 
         var snapshot = slot.DotSnapshot;
 
-        // 从未锁定 ⇒ "我不知道它按多少结算"。**不能**按 1.0 兜底。
-        if (!snapshot.IsLocked)
-            return float.NaN;
-
+        // 倍率读不到 ⇒ "我不知道它按多少结算"。**不能**按 1.0 兜底。
+        //
+        // 这一条同时挡住两种状态，而它们的原因是同一个：**从未锁定**，与
+        // **锁定了但面板那一刻读不到**（真机上"施加看得到、面板读不到"很常见）。
+        // `PlanDotSnapshot.DamageMultiplierMilli` 自己就会把未锁定掩成 `UnknownMilli`
+        // （`PlanDotSnapshot.cs:73`），所以这里**不另写一条 `IsLocked` 判据**——
+        // 写了也永远走不到第二条：把 `IsLocked` 那条短路掉并重跑，没有任何测试会红。
+        // 与其留一条"看起来在防守"的重复判据，不如把"哪几种情形算未知"说清楚一次。
         var multiplierMilli = snapshot.DamageMultiplierMilli;
         if (multiplierMilli == PlanDotSnapshot.UnknownMilli)
-            return float.NaN;
+            return false;
+
+        multiplier = multiplierMilli / (float)MilliScale;
 
         // DoT 不能在挂上之前跳；也不会在到期之后跳。
         var begin = Math.Max(fromMs, snapshot.LockedAtMs);
         var end = Math.Min(toMs, slot.ExpiresAtMs);
         if (end <= begin)
-            return 0f;
+            return true;
 
         var tickMs = GeneratedFacts.Gauge.DotTickMs;
-        var firstTick = FloorDiv(begin + TickPhaseMs, tickMs) + 1;
-        var lastTick = FloorDiv(end + TickPhaseMs, tickMs);
-        if (lastTick < firstTick)
-            return 0f;
-
-        var multiplier = multiplierMilli / (float)MilliScale;
-        var total = 0f;
-        for (var tick = firstTick; tick <= lastTick; tick++)
-        {
-            var tickAtMs = (tick * tickMs) - TickPhaseMs;
-            total += tickPotency * multiplier * PartyProfile.PlayerDamageFactorAt(tickAtMs);
-        }
-
-        return total;
+        firstTick = FloorDiv(begin + TickPhaseMs, tickMs) + 1;
+        lastTick = FloorDiv(end + TickPhaseMs, tickMs);
+        return true;
     }
+
+    /// <summary>第 <paramref name="tick"/> 跳落在哪一刻（DoT 相位全局，刷新不重置）。</summary>
+    public static long TickAtMs(long tick) => (tick * GeneratedFacts.Gauge.DotTickMs) - TickPhaseMs;
+
+    /// <summary>一条 DoT 的每跳威力；不是 DoT 状态返回 <c>false</c>。</summary>
+    public static bool TryGetDotPotency(uint statusId, out float potency) =>
+        TryGetDotTickPotency(statusId, out potency);
 
     private static bool TryGetDotTickPotency(uint statusId, out float potency)
     {

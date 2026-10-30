@@ -1,3 +1,5 @@
+using AEAssist4.Simulation;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -18,23 +20,94 @@ public sealed record FidelityLogData(
     IReadOnlyList<FidelityBuffInterval> BuffIntervals,
     IReadOnlyList<FidelityUnmodelledBuff> UnmodelledBuffs,
     IReadOnlyList<long> BossActorIds,
-    IReadOnlyList<FidelityLogDeath> Deaths)
+    IReadOnlyList<FidelityLogDeath> Deaths,
+    IReadOnlyList<FidelityLogDamage> DamageEvents,
+    IReadOnlyList<long> AutoAttacks,
+    IReadOnlyList<FidelityProcAnchor> ProcAnchors)
 {
-    /// <summary>B6 buff 门覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218（世界确实建模为自身 buff）。</summary>
-    public static readonly IReadOnlyList<uint> ModelledBuffStatuses = [141u, 2_216u, 2_217u, 2_218u];
+    /// <summary>
+    /// **B6 回归棘轮**（报告里 `gate` 那一列）覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218。
+    ///
+    /// 这份清单是**冻结的**：棘轮问的是"这一版比上一版退步了吗"，它的分母一旦变动，
+    /// 历史阈值（`config/fidelity-thresholds.json`）就与本列读数不再可比——扩一次清单会让
+    /// 整列读数暴跌，而它看起来和"退步"一模一样。所以它只跟着"故意重新定阈值"一起改。
+    ///
+    /// 认证问的是另一个问题（"世界到底复现了日志没有"），范围见
+    /// <see cref="CertifiedBuffStatuses"/>。两个问题、两份清单，不能合并。
+    /// </summary>
+    public static readonly IReadOnlyList<uint> GateBuffStatuses = [141u, 2_216u, 2_217u, 2_218u];
+
+    /// <summary>
+    /// **认证**覆盖的自身 buff：世界建模为"施加在自己身上"的**全部**状态，逐条从技能表推出来
+    /// （`SimulatedActionSpecs.BardDefaults` 的 `AppliedStatuses` 且 `Side == Self`），不在这里抄 id 表。
+    ///
+    /// 与 <see cref="GateBuffStatuses"/> 的差正是 §4.4 ④ 要求检查、而棘轮从来没量过的那几个：
+    /// Raging Strikes 125、纷乱箭 128、鹰眼 3861、共鸣箭/返场余音就绪 3862/3863、
+    /// 爆破箭就绪 2692、光明神的伤害提高 2964。认证必须量它们，否则"buff 不只测 141"只是一句声明。
+    /// </summary>
+    public static readonly IReadOnlyList<uint> CertifiedBuffStatuses = BuildCertifiedBuffStatuses();
+
+    /// <summary>
+    /// 世界建模了自身 buff、但当前重放路径**结构上产不出来**的状态：只有强化药 49。
+    ///
+    /// 理由：药是道具，`SimulatedActionSpec.BardPotion` 刻意不在 `BardDefaults` 里（走 `SetPotionItemId`），
+    /// 而重放（`DirectWorldReplay`）只投递 `kind == gcd/ogcd` 的记录行，日志里 35 段锚定的药区间
+    /// 在世界侧永远是 0 段。这不是"世界算错了"，是"这条路测不到"，所以它必须被**显式列出**
+    /// 并写进认证项的 detail，而不是从分母里静默消失。
+    /// </summary>
+    public static readonly IReadOnlyList<uint> ExcludedBuffStatuses = [SimulatedActionSpecs.BardPotionStatusId];
 
     /// <summary>两条 DoT 的状态 id。</summary>
     public static readonly IReadOnlyList<uint> DotStatuses = [1_200u, 1_201u];
 
     /// <summary>没有事件缓存时的空数据。</summary>
     public static FidelityLogData Unavailable(string reason) =>
-        new(false, reason, [], [], [], [], [], []);
+        new(false, reason, [], [], [], [], [], [], [], [], []);
 
     /// <summary>某条 DoT 状态在日志里算不算 DoT（报告/测试共用一份判据）。</summary>
     public static bool IsDot(uint statusId) => statusId is 1_200 or 1_201;
 
-    /// <summary>某个状态算不算"这个世界建模的自身 buff"。</summary>
-    public static bool IsModelledBuff(uint statusId) => statusId is 141 or 2_216 or 2_217 or 2_218;
+    /// <summary>
+    /// 自动攻击的动作 id（日志里叫"射击"）。
+    ///
+    /// 世界**不建模自动攻击**——`SimulatedActionSpecs.BardDefaults` 里没有这个动作，它由游戏的
+    /// 平A节拍产生，不是 ACR 提交的。所以它是 §4.4 ⑤ 里一条**必须显式排除**的维度：
+    /// 日志侧有 4 367 条、世界侧结构性 0 条。列出来，而不是让它从分母里静默消失。
+    /// </summary>
+    public const uint AutoAttackActionId = 8;
+
+    /// <summary>这条伤害是不是自动攻击（报告层按它把两个分母分开）。</summary>
+    public static bool IsAutoAttack(uint guid) => guid == AutoAttackActionId;
+
+    /// <summary>
+    /// 某个状态算不算"这个世界建模的自身 buff"（日志侧读取器与世界侧过滤共用这一条）。
+    /// 范围是 <see cref="CertifiedBuffStatuses"/> 而不是棘轮那份：日志侧只该有一次判断，
+    /// 而"要不要进门"是报告层的事。
+    /// </summary>
+    public static bool IsModelledBuff(uint statusId) => CertifiedBuffStatusSet.Contains(statusId);
+
+    private static readonly System.Collections.Frozen.FrozenSet<uint> CertifiedBuffStatusSet =
+        System.Collections.Frozen.FrozenSet.ToFrozenSet(CertifiedBuffStatuses);
+
+    // 从技能表推自身 buff 清单：只认 `AppliedStatuses` 里 `Side == Self` 的那些。
+    // `CanonicalId` 不需要——状态挂在动作上，不挂在 id 别名上。
+    private static IReadOnlyList<uint> BuildCertifiedBuffStatuses()
+    {
+        var ids = new SortedSet<uint>();
+        var specs = SimulatedActionSpecs.BardDefaults;
+        for (var specIndex = 0; specIndex < specs.Count; specIndex++)
+        {
+            if (specs[specIndex].AppliedStatuses is not { } statuses)
+                continue;
+            for (var statusIndex = 0; statusIndex < statuses.Count; statusIndex++)
+            {
+                if (statuses[statusIndex].Side == SimulatedStatusSide.Self)
+                    ids.Add(statuses[statusIndex].StatusId);
+            }
+        }
+
+        return [.. ids];
+    }
 }
 
 /// <summary>
@@ -65,5 +138,23 @@ public readonly record struct FidelityBuffInterval(
 /// <summary>日志里出现、但 B6 buff 门不建模的自身 buff（只计数，不进分母）。</summary>
 public readonly record struct FidelityUnmodelledBuff(uint StatusId, int Applied, int Refreshed);
 
+/// <summary>
+/// 日志里的一条直伤：动作 id（= 日志的 `ability.guid`，**不是**状态 id）与相对时刻。
+///
+/// 不带目标：`critical-mapping` 问的是"这一发直伤世界有没有打出来"，不是"打在谁身上"——
+/// 后者已经是 cast 那本账的事（`StrictMatcher` 里按目标一对一）。
+/// </summary>
+public readonly record struct FidelityLogDamage(uint ActionId, long AtMs);
+
 /// <summary>日志里的死亡事件（actor id + 相对时刻）：DoT 多余跳的"目标已死"归因用。</summary>
 public readonly record struct FidelityLogDeath(long TargetId, long AtMs);
+
+/// <summary>
+/// 日志里一次 proc 发放的**动作锚点**：哪个动作、在哪个时刻、发的是哪个状态。
+///
+/// 为什么不复用 <see cref="FidelityBuffInterval.AnchoredStartMs"/>：那条链只给出"时刻"，而逐发
+/// 接缝要的是"哪一个动作的哪一发"。锚定规则与 <see cref="FidelityBuffInterval"/> 相同——
+/// 在**同一施加动作**的 `cast` 里、1000 ms 内向前找最近的一发（日志的 `applybuff` 比 `cast`
+/// 晚约一个动画锁）。实测鹰眼 946 段全部落在 0–2 ms 内，锚点是逐发的唯一事实来源。
+/// </summary>
+public readonly record struct FidelityProcAnchor(uint StatusId, long CastAtMs);

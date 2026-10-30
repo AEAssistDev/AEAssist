@@ -217,8 +217,53 @@ internal sealed class AttemptLedger
         Record(new(++_historySequence, attempt.Id, null, attempt.ActionKey, attempt.ActualId, attempt.ActorId, attempt.TargetObjectId, attempt.TargetLocationYalms, occurredAtMs, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted));
 
     // 结束状态入执行历史；requestId 是该 attempt 绑定的优先级请求（没绑定为 null）。
-    public void RecordTerminal(ActionAttempt attempt, RequestId? requestId, long occurredAtMs, ActionAttemptState state) =>
-        Record(new(++_historySequence, attempt.Id, requestId, attempt.ActionKey, attempt.ActualId, attempt.ActorId, attempt.TargetObjectId, attempt.TargetLocationYalms, occurredAtMs, HistoryStateOf(state), EvidenceOf(state)));
+    //
+    // **终态事实唯一或不丢信息**（计划 §5.4 的第二个宿主回归）。
+    //
+    // 缺陷形态：`Transition` 在改状态那一刻已经写下一条带 `EffectiveAtMs` 的终态记录
+    // （`RecordTransition`，它给得出"效果何时发生"），而编排层随后在这里补写第二条终态记录
+    // （它给得出请求绑定，但**不带生效时刻**）。两条同 attempt、同终态、`Sequence` 不同，
+    // 而 `RecentActionUse.Find` 只取 `Sequence` 更大的那条 ⇒ 它恰好选中丢掉了 `EffectiveAtMs` 的那一条，
+    // "效果何时发生"在最需要它的地方消失。
+    //
+    // 为什么**不**把两条并成一条：`RecordTransition` 与这里各自携带的事实并不同源——
+    // 前者带生效时刻、`OccurredAtMs` 取自 attempt 的提交时刻；后者带请求绑定、`OccurredAtMs`
+    // 是结算时刻（分离结算那条路径上正是 `_settleAtMs`，`DetachedSettlementClockTests` 就钉着它）。
+    // 硬并会把其中一栏改成猜的。这里改为**把生效时刻传播过来**：补写的这一条先从同一 attempt
+    // 的既有终态记录里继承 `EffectiveAtMs`，于是无论 `Find` 选中哪一条，生效时刻都在。
+    public void RecordTerminal(ActionAttempt attempt, RequestId? requestId, long occurredAtMs, ActionAttemptState state)
+    {
+        var effectiveAtMs = EffectiveAtMsOf(attempt.Id, HistoryStateOf(state));
+        Record(new(
+            ++_historySequence,
+            attempt.Id,
+            requestId,
+            attempt.ActionKey,
+            attempt.ActualId,
+            attempt.ActorId,
+            attempt.TargetObjectId,
+            attempt.TargetLocationYalms,
+            occurredAtMs,
+            HistoryStateOf(state),
+            EvidenceOf(state))
+        {
+            EffectiveAtMs = effectiveAtMs
+        });
+    }
+
+    // 同一 attempt 已有终态记录里记下的生效时刻；没有可继承的（或它本来就是未知）时返回未知哨兵。
+    private long EffectiveAtMsOf(AttemptId id, ExecutionHistoryState state)
+    {
+        var items = _history.Items;
+        for (var index = items.Count - 1; index >= 0; index--)
+        {
+            var entry = items[index];
+            if (entry.AttemptId != id || entry.State != state)
+                continue;
+            return entry.EffectiveAtMs;
+        }
+        return ExecutionHistoryEntry.UnknownEffectiveAtMs;
+    }
 
     /// <summary>
     /// 状态转移也记一条历史，**并把生效时刻带上**。
@@ -284,32 +329,60 @@ internal sealed class AttemptLedger
         onTransitioned(index, state, evidence);
     }
 
+    // 事件 → attempt 的关联（计划 §5.4 的第一个宿主回归）。
+    //
+    // **旧实现按 `attempt.TargetObjectId is null || item.TargetObjectId is null || 相等` 通配**：
+    // 只要有一侧没写目标就当成"可能匹配"，于是一个同 batch 里针对 A 目标的失败事件，
+    // 可以去结算那条其实是打给 B 目标、只是 target 恰好缺失的 attempt——两发不同的动作互相串单。
+    // null 有时是**合法缺信息**（地面目标、宿主解析不出 ObjectId），所以不能一律拒绝；
+    // 这里的策略是**先精确、后退一步且必须唯一**：
+    //   ① 先找目标完全相等（两侧都非 null 且相等）的候选——有就直接用，歧义为零；
+    //   ② 没有精确候选时，才允许"至少一侧缺目标"的候选，且**必须恰好一个**，
+    //      两个以上就返回 -1 不猜（`Correlate` 会把它记成 `External`，那正是"我没法归因"该有的样子）。
     private int FindMatchingAttempt(CombatEvent item, ReadOnlySpan<CombatEvent> batch, long epoch)
     {
+        var exact = -1;
+        var wildcard = -1;
+        var wildcardCount = 0;
         for (var index = 0; index < _attempts.Count; index++)
         {
             var attempt = _attempts[index];
-            if (attempt.State == ActionAttemptState.Submitted
-                && attempt.Id.Epoch == epoch
-                && item.SourceSequence > (ulong)attempt.SubmittedAfterEventSequence
-                && attempt.ActorId == item.ActorObjectId
-                && attempt.ActualId == item.ActionId
-                && (attempt.TargetObjectId is null || item.TargetObjectId is null || attempt.TargetObjectId == item.TargetObjectId))
+            if (attempt.State != ActionAttemptState.Submitted
+                || attempt.Id.Epoch != epoch
+                || item.SourceSequence <= (ulong)attempt.SubmittedAfterEventSequence
+                || attempt.ActorId != item.ActorObjectId
+                || attempt.ActualId != item.ActionId)
+                continue;
+            if (attempt.TargetObjectId is { } attemptTarget && item.TargetObjectId is { } eventTarget)
             {
-                // 同一 batch 对同一 attempt 同时给出成功和失败证据时，不猜它到底成没成。
-                for (var eventIndex = 0; eventIndex < batch.Length; eventIndex++)
-                {
-                    var other = batch[eventIndex];
-                    if (other.SourceSequence <= (ulong)attempt.SubmittedAfterEventSequence || other.ActorObjectId != attempt.ActorId || other.ActionId != attempt.ActualId)
-                        continue;
-                    if ((other.ErrorCode != ContractErrorCode.None) != (item.ErrorCode != ContractErrorCode.None))
-                        return -1;
-                }
-                return index;
+                if (attemptTarget != eventTarget)
+                    continue;
+                if (exact < 0)
+                    exact = index;
+                continue;
             }
+            wildcardCount++;
+            if (wildcard < 0)
+                wildcard = index;
         }
 
-        return -1;
+        // 精确候选优先；没有精确候选才看"缺信息"那一档，而且只在它唯一时采纳。
+        var candidate = exact >= 0 ? exact : wildcardCount == 1 ? wildcard : -1;
+        return candidate >= 0 && IsUnambiguous(attempt: _attempts[candidate], item, batch) ? candidate : -1;
+    }
+
+    // 同一 batch 对同一 attempt 同时给出成功和失败证据时，不猜它到底成没成。
+    private static bool IsUnambiguous(in ActionAttempt attempt, CombatEvent item, ReadOnlySpan<CombatEvent> batch)
+    {
+        for (var eventIndex = 0; eventIndex < batch.Length; eventIndex++)
+        {
+            var other = batch[eventIndex];
+            if (other.SourceSequence <= (ulong)attempt.SubmittedAfterEventSequence || other.ActorObjectId != attempt.ActorId || other.ActionId != attempt.ActualId)
+                continue;
+            if ((other.ErrorCode != ContractErrorCode.None) != (item.ErrorCode != ContractErrorCode.None))
+                return false;
+        }
+        return true;
     }
 
     private static ExecutionHistoryState HistoryStateOf(ActionAttemptState state) => state switch

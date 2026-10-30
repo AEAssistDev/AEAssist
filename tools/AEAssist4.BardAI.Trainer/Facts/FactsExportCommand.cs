@@ -113,8 +113,9 @@ public static class FactsExportCommand
                 ["armysPaeon"] = BardGaugeFacts.MaxRepertoireFor(BardSong.ArmysPaeon),
                 ["wanderersMinuet"] = BardGaugeFacts.MaxRepertoireFor(BardSong.WanderersMinuet),
             },
-            // 长期频率 = 成功次数 / 网格长度。由网格算，不另写一遍 0.8。
-            (double)BardGaugeFacts.ProcSuccessesPerCycle / BardGaugeFacts.ProcCycleLength)
+            // 长期频率就是成功率本身：R1.2 起世界按独立伯努利裁决，不再走 4/5 网格。
+            // 仍从 `ProcPermille` 折回比例，不另写一遍 0.8——两个数必须同源。
+            BardGaugeFacts.ProcPermille / 1_000d)
         {
             SongProcIntervalMs = BardGaugeFacts.SongProcIntervalMs,
             ProcCycleLength = BardGaugeFacts.ProcCycleLength,
@@ -202,7 +203,7 @@ public static class FactsExportCommand
         status.CanDispel,
         status.Potency,
         status.TickIntervalMs,
-        status.EveryNthUse,
+        status.ProcPermille,
         status.Side == SimulatedStatusSide.Self ? "self" : "target",
         FieldOf(status.StacksFromGauge.Id),
         status.RefreshOnly,
@@ -302,7 +303,7 @@ public sealed record FactsAppliedStatus(
     bool CanDispel,
     float PotencyPerTick,
     long TickIntervalMs,
-    int EveryNthUse,
+    int ProcPermille,
     string Side,
     string StacksFromGauge,
     bool RefreshOnly,

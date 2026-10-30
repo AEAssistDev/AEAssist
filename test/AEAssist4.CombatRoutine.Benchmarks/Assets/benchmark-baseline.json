@@ -23,7 +23,7 @@
     },
     {
       "name": "priority replacement",
-      "bytesPerFrame": 1131.568
+      "bytesPerFrame": 1122.52032
     },
     {
       "name": "event correlation",
@@ -31,7 +31,7 @@
     },
     {
       "name": "Submitted weave reservation",
-      "bytesPerFrame": 3.16808
+      "bytesPerFrame": 0.50488
     },
     {
       "name": "diagnostics-disabled",
@@ -52,6 +52,10 @@
     {
       "name": "timeline tree advance",
       "bytesPerFrame": 0
+    },
+    {
+      "name": "replan high-pressure frames",
+      "bytesPerFrame": 179610.40376
     }
   ]
 }

@@ -52,8 +52,18 @@ public static class PlanIndependentReplay
         ArgumentNullException.ThrowIfNull(kernel);
 
         var state = start;
-        if (PlannerClock.IsKnown(horizonMs))
-            state.CombatEndMs = horizonMs;
+
+        // **把视界裁进状态的那一步必须显式，并且它裁没裁要能读出来**（计划 §6.2 ①③）。
+        //
+        // 这里原先无条件写 `state.CombatEndMs = horizonMs`——那是把"12 秒以后还有战斗"
+        // 读成"战斗在 12 秒结束"，`TerminalValue` 于是在视界处静默返回 0，
+        // 叶子价值问题从读数上整个消失。
+        //
+        // 现在的形状：`PlanScoringWindow.Prepare` 只在**视界早于真实终点**时才裁，
+        // 并把"裁了"这件事交回来；裁了就意味着本方法的分数只是**下界**，
+        // 由 `IsTruncated` 如实带出去，调用方不许把它读成完整方案。
+        // 真实终点已知且就在视界内时状态一动不动，分数是精确值。
+        var isTruncated = PlanScoringWindow.Prepare(ref state, horizonMs);
 
         var accumulated = 0f;
         var anyUnknown = false;
@@ -128,6 +138,10 @@ public static class PlanIndependentReplay
         var horizonScore = kernel.HorizonScore(state, horizonMs);
         var terminalValue = kernel.EstimateTerminalValue(state, horizonMs);
 
+        // `terminalValue` 仍然可能是 `NaN`：`PlanScoringWindow` 裁过的状态会把终点写成
+        // `horizonMs`，而 `TerminalValue` 在 `NowMs >= CombatEndMs` 时返回 0，
+        // 所以裁过的路径上它必然可读。仍读不出说明**没裁**且终点未知或未到——
+        // 那是真的一无所知，整条结果不可用。
         if (anyUnknown || float.IsNaN(horizonScore) || float.IsNaN(terminalValue))
         {
             result = PlanIndependentReplayResult.Unusable();
@@ -139,7 +153,8 @@ public static class PlanIndependentReplay
             Cumulative: accumulated,
             EndKey: state.ComputeCheapKey(),
             StepCount: stepCount,
-            IsUsable: true);
+            IsUsable: true,
+            IsTruncated: isTruncated);
         return true;
     }
 }
@@ -155,7 +170,10 @@ public readonly record struct PlanIndependentReplayResult(
     // 实际重放的步数。
     int StepCount,
     // 这次重放是否可用（任一项读不出即为假）。
-    bool IsUsable)
+    bool IsUsable,
+    // **分数是不是只是下界**：视界早于真实战斗终点（或终点未知）时为真。
+    // 为真时 `Score` 里没有 `V(h)`——它只覆盖到 `h` 为止的已知收益。
+    bool IsTruncated = false)
 {
     /// <summary>不可用的结果。</summary>
     public static PlanIndependentReplayResult Unusable() =>

@@ -64,6 +64,46 @@ public class ProcScriptDerivationTests
     }
 
     [Fact]
+    public void TheAcceptedPrefixShiftsTheOrdinalToWhatTheWorldActuallyTook()
+    {
+        // 世界只给**成功提交**的 GCD 推进 `_weaponUseCount`。这条夹具模拟"前 3 发里世界只接受了 2 发"：
+        // 记录里的第 4 发（辉煌箭，记录序号 #3）在世界眼里是第 #2 次武器技能之后。
+        // 不做这层映射时脚本发的是 #3，落在一个被拒的动作上——世界不会发鹰眼，辉煌箭就被判"前提不满足"。
+        var actions = Parse(
+            Row(500, BurstShot),
+            Row(3_000, BurstShot),
+            Row(5_500, Stormbite),
+            Row(8_000, RefulgentArrow),
+            Row(10_500, BurstShot)).Actions;
+
+        // 记录 5 发 GCD → 前缀 6 项：第 k 项 = 前 k 条记录 GCD 中世界接受了几发。
+        // 第 2 发被拒（前缀停在 1），其余都接受。
+        int[] accepted = [0, 1, 1, 2, 3, 3];
+
+        var recorded = ProcScriptDeriver.DeriveWithDiagnostics(actions);
+        var aligned = ProcScriptDeriver.DeriveWithDiagnostics(actions, accepted);
+
+        Assert.Equal([3], recorded.Script.HawksEyeAfterWeaponUse.Order());
+        Assert.Equal([2], aligned.Script.HawksEyeAfterWeaponUse.Order());
+        // 两种口径都不是退化：前面确实有被接受的武器技能可挂。
+        Assert.False(aligned.DegenerateRefulgent);
+    }
+
+    [Fact]
+    public void AnAcceptedPrefixThatIsNotOnePerRecordedGcdIsRejected()
+    {
+        // 长度是契约的一部分：少一项就会静默错位，而错位的症状是"某几发 proc 动作莫名其妙打不出去"，
+        // 不会抛、也不会红。所以宁可当场拒。
+        var actions = Parse(
+            Row(500, BurstShot),
+            Row(3_000, RefulgentArrow)).Actions;
+
+        var thrown = Assert.Throws<ArgumentException>(
+            () => ProcScriptDeriver.DeriveWithDiagnostics(actions, [0, 1]));
+        Assert.Contains("one entry per recorded GCD", thrown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ASongSpanYieldsOneTruePerSongJudgement()
     {
         // 两首歌唱在 0 / 30 秒：第一首跨度 min(45_000, 30_000)=30 000 → floor((30 000−1)/3 000)=9。
@@ -184,18 +224,41 @@ public class ProcScriptDerivationTests
         // 误判掉的那部分提交"被收回来了（提交率 75.5 % → 85.8 %）。这不是策略改动，是调度器修复的定向迁移。
         // 2026-10-26 B3（诗心判定挂歌自己的 3 秒计时器）重钉：45 s 歌从 15 次判定降到 14 次，
         // 总发数（6 006 / GCD 3 234 / oGCD 2 705）逐字不变，变的是少一次判定的相位对提交/延后/掉落的影响。
+        //
+        // 2026-10-30 R1.2（4/5 网格 → 独立伯努利采样）重钉：**总发数三格仍逐字不变**
+        // （6 006 / GCD 3 234 / oGCD 2 705），变的是"这条世界线给了多少次 proc"：
+        // 提交 5 152 → 5 208（+56）、延后 3 362 → 3 272（−90）、掉落 718 → 666（−52）、
+        // GCD 提交 2 791 → 2 790（−1）、oGCD 提交 2 361 → 2 418（+57）、
+        // mean potency 62 384 → 62 052（−332）。方向是自洽的：多给的诗心转化成了能打出去的 oGCD，
+        // 于是"掉落的"少一点、"延后的"也少一点；mean potency 略降是因为多出来的是低威力的 proc 技能。
+        // 这不是策略改动，是随机形状改对之后的迁移。
+        //
+        // 2026-10-30 R1.4（`RefreshOnly` 的结算延迟宽限）重钉：**总发数与十个计数格全部逐字不变**
+        // （6 006 / GCD 3 234 / oGCD 2 705，提交 5 208 / 延后 3 272 / 掉落 666 / 跳过 67 /
+        // GCD 提交 2 790 / oGCD 提交 2 418），只有 mean potency 62 052 → 63 247（+1 195）。
+        // 这正是那条改动该有的形状：宽限只让"Iron Jaws 落在世界已到期、日志还挂着"的缝里时
+        // 续得上 DoT（日志里的 `applydebuff` 比 `cast` 晚 1 241–1 332 ms），于是每份 parse 多出
+        // 几十跳 DoT 伤害；而**它不改任何一个动作的合法性、复唱或 proc 判定**，所以调度那一列
+        // 一格都不该动。若这里哪天出现提交数变化，说明宽限漏进了别的判据。
+        //
+        // 2026-10-30 R1.4 续（宽限从**一格**改成按 (目标, 状态) 记多格）重钉：十个计数格再一次
+        // 逐字不变，只有 mean potency 63 247 → 64 741（+1 494）。同样是定向迁移：1200 与 1201 由
+        // 同一个技能一起施加、同一刻到期，只留一格时后移除的那条覆盖先移除的那条，先移除的那条
+        // 永远拿不到宽限（实测 lindwurm 两条由同一技能施加的 DoT 各 205 窗，世界侧跳数却差 20 %：
+        // 1200 = 2384 / 1201 = 1955，`coverageShortfall` 9 vs 45）。多格之后两条都能续，多出来的
+        // 只有 DoT 跳伤害，调度侧仍一格不动。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
-        Assert.Equal(5_152, rows.Sum(static row => row.Submitted));
+        Assert.Equal(5_208, rows.Sum(static row => row.Submitted));
         Assert.Equal(6_006, rows.Sum(static row => row.TotalActions));
-        Assert.Equal(3_362, rows.Sum(static row => row.Delayed));
-        Assert.Equal(718, rows.Sum(static row => row.Dropped));
+        Assert.Equal(3_272, rows.Sum(static row => row.Delayed));
+        Assert.Equal(666, rows.Sum(static row => row.Dropped));
         Assert.Equal(67, rows.Sum(static row => row.Skipped));
-        Assert.Equal(2_791, rows.Sum(static row => row.GcdSubmitted));
+        Assert.Equal(2_790, rows.Sum(static row => row.GcdSubmitted));
         Assert.Equal(3_234, rows.Sum(static row => row.GcdTotal));
-        Assert.Equal(2_361, rows.Sum(static row => row.OgcdSubmitted));
+        Assert.Equal(2_418, rows.Sum(static row => row.OgcdSubmitted));
         Assert.Equal(2_705, rows.Sum(static row => row.OgcdTotal));
-        Assert.Equal(62_384d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
+        Assert.Equal(64_741d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
     }
 
     // ── 脚手架 ──────────────────────────────────────────────────────

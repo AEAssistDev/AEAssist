@@ -147,13 +147,31 @@ public sealed class BardObservation
         FreshnessMs = previousFrameMs == long.MinValue || now < previousFrameMs ? 0 : now - previousFrameMs;
         _cachedAtMs = now;
 
-        // 在途动作：只数 `Submitted`。`Confirmed` 已经落地，不是"还没发生"。
+        // 在途动作：**按 `AttemptId` 折叠终态**，再数还剩下谁（计划 §5.5 的第一条）。
+        //
+        // 历史是**追加式**的：同一次尝试先写一条 `Submitted`，后面确认/拒绝/超时时再追加一条终态，
+        // 旧的那条 `Submitted` **不会**被删掉。于是"直接数 `Submitted` 条数"会把
+        // 「提交 + 已确认」算成 1 个在途——永远减不下去。真机形态是 `PendingActions` 只涨不落，
+        // 而依赖它的"还能不能再插一发"的判断跟着错，越打到后面越保守。
+        //
+        // 折叠规则：同一 `AttemptId` 只要出现过任何终态（`Confirmed`/`Rejected`/`TimedOut`/`Cancelled`），
+        // 这次尝试就不在途；历史被截断时（`CutoffMs > 0`）保留未知，不假装数得清。
+        //
+        // **不用 `HashSet`**：这里每帧都跑，历史又有界（64 条），两层循环是零分配的，
+        // 而两个 `HashSet` 每帧各分配一次会直接踩到每帧分配的发布门禁。
         var history = frame.ExecutionHistory;
+        var entries = history.Entries.Span;
         var pending = 0;
-        foreach (var entry in history.Entries.Span)
+        for (var index = 0; index < entries.Length; index++)
         {
-            if (entry.State == ExecutionHistoryState.Submitted)
-                pending++;
+            if (entries[index].State != ExecutionHistoryState.Submitted)
+                continue;
+            if (IsSettled(entries, index))
+                continue;
+            // 同一个 `AttemptId` 的多条 `Submitted` 只算一次。
+            if (HasEarlierSubmitted(entries, index))
+                continue;
+            pending++;
         }
 
         PendingActions = pending;
@@ -364,6 +382,36 @@ public sealed class BardObservation
 
     private static bool TargetIsInWindow(TimelineTarget target, long nowMs) =>
         nowMs >= target.SpawnMs && (target.DespawnMs is not { } despawn || nowMs < despawn);
+
+    // 同一个 `AttemptId` 在历史后面出现过任意终态 ⇒ 这次尝试已经结算完，不再算在途。
+    // 追加式历史里旧的那条 `Submitted` 不会被删，所以只能这样往前看。
+    // 这条判据与 `BardPlannerBridge.ProjectInFlight` 的折叠必须同口径：两边数的是同一件事。
+    private static bool IsSettled(ReadOnlySpan<ExecutionHistoryEntry> entries, int index)
+    {
+        var id = entries[index].AttemptId;
+        for (var other = index + 1; other < entries.Length; other++)
+        {
+            if (entries[other].AttemptId != id)
+                continue;
+            if (entries[other].State != ExecutionHistoryState.Submitted)
+                return true;
+        }
+
+        return false;
+    }
+
+    // 同一个 `AttemptId` 前面还有一条 `Submitted` ⇒ 这条是重复追加，不能重复计数。
+    private static bool HasEarlierSubmitted(ReadOnlySpan<ExecutionHistoryEntry> entries, int index)
+    {
+        var id = entries[index].AttemptId;
+        for (var other = 0; other < index; other++)
+        {
+            if (entries[other].AttemptId == id && entries[other].State == ExecutionHistoryState.Submitted)
+                return true;
+        }
+
+        return false;
+    }
 
     // 绑定规则与模拟世界同一条：同 DataId、活着、未被另一个时间轴目标占用；同 DataId 多个时按实体顺序。
     private static bool TryFindLiveEntity(

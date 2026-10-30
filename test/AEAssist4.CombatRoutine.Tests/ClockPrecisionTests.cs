@@ -132,8 +132,24 @@ public sealed class ClockPrecisionTests
         Assert.Equal(1_234L, clock.ElapsedMs);
     }
 
+    // **预算时钟必须来自环境时钟之外的那一个。**
+    //
+    // 这条钉的是 R3.2 之前整整一轮的真实缺陷：provider 注入的是 `IClock`，而模拟环境把
+    // `IClock` 换成只随 `world.Advance()` 前进的虚拟时钟 ⇒ 一次 `PlanDeadlineSearch.Run`
+    // 内部读数恒定 ⇒ `PlanDeadline.IsExpired` 恒假 ⇒ `Deadline` 这一档**结构上不可达**。
+    // 静态断言：provider 的构造参数类型必须是 `IComputeClock`——把它改回 `IClock`，这条编译失败，
+    // 而运行期没有任何读数能区分（那正是上一轮没被发现的原因）。
+    [Fact]
+    public void TheProviderIsBuiltOnTheComputeClockAndNotOnTheEnvironmentClock()
+    {
+        var parameters = typeof(CombatRoutineClockProvider).GetConstructors().Single().GetParameters();
+
+        Assert.Equal([typeof(IComputeClock)], parameters.Select(parameter => parameter.ParameterType));
+        Assert.DoesNotContain(typeof(IClock), parameters.Select(parameter => parameter.ParameterType));
+    }
+
     // 微秒读数刻意不落在毫秒边界上。
-    private sealed class FractionalClock : IClock
+    private sealed class FractionalClock : IClock, IComputeClock
     {
         public long ElapsedMs => 1_234L;
 

@@ -216,7 +216,7 @@ internal static class StructureReport
         }
 
         builder.AppendLine();
-        builder.AppendLine("> 门只报告、不决定退出码（与 ceiling / utility 同一条纪律）。"
+        builder.AppendLine("> 门只报告、不决定退出码（与 ceiling 同一条纪律）。"
                            + "`wallClockMs` 是唯一不逐位可复现的字段。");
         return builder.ToString();
     }

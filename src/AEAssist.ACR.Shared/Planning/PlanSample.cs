@@ -35,7 +35,8 @@ public sealed class PlanSample
         long horizonMs,
         PlanStochasticScenario stochasticScenario,
         PlanEvidenceLevel evidenceLevel,
-        ReadOnlyMemory<PlanConstraint> constraints = default)
+        ReadOnlyMemory<PlanConstraint> constraints = default,
+        PlanEpisodeTermination termination = PlanEpisodeTermination.Unknown)
     {
         State = state;
         Candidates = candidates;
@@ -48,6 +49,7 @@ public sealed class PlanSample
         StochasticScenario = stochasticScenario;
         EvidenceLevel = evidenceLevel;
         Constraints = constraints;
+        Termination = termination;
     }
 
     /// <summary>决策时刻的状态快照。</summary>
@@ -88,6 +90,23 @@ public sealed class PlanSample
     public PlanEvidenceLevel EvidenceLevel { get; }
 
     /// <summary>
+    /// **这条样本的续跑为什么停下来**（真实终局 vs 截断）。
+    ///
+    /// <para>
+    /// 与 <see cref="EvidenceLevel"/> 正交，两者都要有：等级说"搜索多可信"，
+    /// 本字段说"视界之外还有没有未来"。一次把窗口钉在战斗终点之前的穷举两者都正常，
+    /// 而它的 <see cref="TerminalValue"/> 是"我算到这儿为止"——没有本字段就无法分辨。
+    /// </para>
+    /// <para>
+    /// 具名位置参数带默认值（<see cref="PlanEpisodeTermination.Unknown"/>）而不是
+    /// 具名 <c>init</c> 属性：它和 <see cref="EvidenceLevel"/> 属于同一组"这条样本凭什么"的
+    /// 元数据，而 <see cref="Validate"/> 要在同一处查它们的一致性。
+    /// 默认值仍然是"不知道"，不是"战斗打完了"。
+    /// </para>
+    /// </summary>
+    public PlanEpisodeTermination Termination { get; }
+
+    /// <summary>
     /// 两个标签量是否都可读。**有一个是 NaN 就只能一起不用**：单独用其中一个会把
     /// "还没有末端估值"的样本当成"末端确实为零"来拟合。
     /// </summary>
@@ -121,6 +140,25 @@ public sealed class PlanSample
             return "teacher budget must not be negative";
         if (EvidenceLevel == PlanEvidenceLevel.Oracle && !IsFeasible)
             return "an oracle sample must state whether a feasible plan exists";
+
+        // **`Oracle` 证据等级必须知道自己的窗口是怎么结束的。**
+        //
+        // 计划 §7.1 第 3 条禁止"预算截止当成终局"。等级与终止档是两维，
+        // 但一维是 `Oracle`（"这个标签是精确搜索得到的"）而另一维是 `Unknown`
+        // （"不知道窗口在哪结束"）时，下游没有依据判断末端那笔 0 该不该当"没有未来"。
+        // 这不是在降级证据，而是在要求这条精确性**有出处**。
+        if (EvidenceLevel == PlanEvidenceLevel.Oracle && !Termination.IsKnown())
+            return "an oracle sample must state how its window ended";
+
+        // **声称真终局的样本，末端补偿必须是零。**
+        //
+        // 反过来读就是 R4.1 要挡的那件事：一条 `Termination = CombatEnded` 而
+        // `TerminalValue` 非零的样本自相矛盾——战斗都结束了，之后不可能还有收益。
+        // 而更常见的方向（截断却带 0 终值）**不在这里拦**：战斗有可能正好在窗口内结束，
+        // 那种 0 是真的。所以只拦得住"声称终局却说还有未来"这一种，
+        // 另一种靠 `Termination` 自己如实标注 + 下游读 `IsTerminalSample`。
+        if (IsFeasible && Termination.IsTerminal() && !float.IsNaN(TerminalValue) && TerminalValue != 0f)
+            return "a terminal sample must not carry a non-zero future value";
         // **`ReturnToGo` 必须可读；`TerminalValue` 允许"未知"。**
         //
         // P3 第五次评审 B2：原来只查 `HasLabels`（两个都要可读）。

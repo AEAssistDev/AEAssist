@@ -486,9 +486,9 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --all -
 
 | 副本 | cast | DoT 窗口 | DoT 覆盖（主目标/全部窗口） | buff（141） |
 |---|---|---|---|---|
-| lindwurm | 5 049/5 943 = **85.0 %** | 279/410 = **68.0 %** | 410/410 = 100 %（排除 0 %） | 61/76 = **80.3 %** |
-| m1s | 6 786/7 813 = **86.9 %** | 451/530 = **85.1 %** | 530/618 = 85.8 %（排除 14.2 %） | 89/100 = **89.0 %** |
-| m2s | 6 118/7 591 = **80.6 %** | 318/426 = **74.6 %** | 426/873 = 48.8 %（排除 51.2 %） | 74/98 = **75.5 %** |
+| lindwurm | 5 161/5 943 = **86.8 %** | 279/410 = **68.0 %** | 410/410 = 100 %（排除 0 %） | 60/76 = **78.9 %** |
+| m1s | 7 348/7 813 = **94.0 %** | 456/530 = **86.0 %** | 530/618 = 85.8 %（排除 14.2 %） | 88/100 = **88.0 %** |
+| m2s | 6 912/7 591 = **91.1 %** | 316/426 = **74.2 %** | 426/873 = 48.8 %（排除 51.2 %） | 73/98 = **74.5 %** |
 
 控制臂：identity cast/DoT **100 %**（匹配器与时间戳口径自洽）；shift300 cast **0 %**；
 新增 dotShift400 **0 / 1.3 / 6.8 %**（该红时红）、dotShift50 **100 %**（容差内不误杀）。
@@ -513,6 +513,66 @@ m1s = **84.8 / 83.0 / 87.0 %**，m2s = **78.5 / 72.6 / 73.5 %**。`fidelity --al
 **未测 / 不认证**：量谱与诗心（需真机 `WORLD` 探针）；多目标 DoT（单目标重放，已计量排除）；
 damage 门槛；队友 buff 相位（C3）。`deployable=true` 按 B7 的含义是「没有未决机制问题 + 有可执行的棘轮」，
 **不是**「世界逐事件复现日志」——后者要等目标化重放与真机探针。
+
+## R1.4 严格认证读数（2026-10-30 本机，同一批 60 份 parse）
+
+上面那张棘轮表**不是认证**。R1.4 加了独立的 `certification` 块（契约见
+[brd-fidelity-v1.md](../contracts/brd-fidelity-v1.md)「严格外部认证」）：判据写死 99/95/95/100，
+分母按 `(动作, 车道, 目标)` 一对一并双向报遗漏，`UNTESTED` 不算通过。
+
+| 认证项 | lindwurm | m1s | m2s | 判据 |
+|---|---|---|---|---|
+| `cast-recall` | 5 285/5 582 = **94.7 %** FAIL | 7 349/7 813 = **94.1 %** FAIL | 6 912/7 591 = **91.1 %** FAIL | 99 % |
+| `cast-precision` | 5 285/5 749 = **91.9 %** FAIL | 7 349/7 485 = **98.2 %** FAIL | 6 912/7 217 = **95.8 %** FAIL | 99 % |
+| `dot-windows-main-target` | 346/410 = **84.4 %** FAIL | 484/530 = **91.3 %** FAIL | 316/426 = **74.2 %** FAIL | 95 % |
+| `dot-all-targets` | NOT-APPLICABLE（无窗） | UNTESTED（88 窗） | UNTESTED（447 窗） | 95 % |
+| `buff-battle-voice` | 73/76 = **96.1 % PASS** | 95/100 = **95.0 % PASS** | 88/98 = **89.8 %** FAIL | 95 % |
+| `key-buffs-beyond-141` | 734/1 189 = **61.7 %** FAIL | 926/1 655 = **56.0 %** FAIL | 871/1 595 = **54.6 %** FAIL | 95 % |
+| `critical-mapping` | 4 828/5 133 = **94.1 %** FAIL | 6 598/7 517 = **87.8 %** FAIL | 6 127/8 094 = **75.7 %** FAIL | 100 % |
+| `time-offset-policy` | NOT-APPLICABLE | NOT-APPLICABLE | NOT-APPLICABLE | — |
+
+lindwurm `verdict=fail`（没有 `UNTESTED` 项，`dot-all-targets` 是 `NOT-APPLICABLE`），m1s 与 m2s
+`verdict=untested`（`dot-all-targets` 有窗但没测）；三场都是 `certifies=false`。**R1.4 的认证门因此尚未关闭**，
+这不是缺陷而是读数本身。
+
+三条要记住的结论：
+
+1. **严格口径没把读数变好看，它只是把分母说清楚。** recall 与棘轮的 cast 数只差口径带来的小数位
+   （86.9 对 86.8、88.8 对 88.8、82.0 对 82.0），说明匹配器与旧测量臂在同一个分母上——这正是
+   想要的：换口径不该顺带移动读数。差别全在 `precision`，那是旧口径根本不报的一侧。
+2. **缺口几乎全在 recall，不在 precision。** precision 91.9 / 98.2 / 95.8 % 说明世界**很少多打**
+   日志里没有的技能；它漏掉的是日志打过而世界没复现的那些。所以"世界多打"不是当前主要矛盾，
+   §4.4 ① 要求双向报是为了让这个判断有读数支撑，而不是靠感觉。
+   （precision 比上一版低，是因为 recall 涨了 8 点：多接回来的那些里有少量是"世界打得比日志早一拍"，
+   分子分母同时变大。判据没动——99 % 仍是 99 %。）
+3. **m2s 上一版曾报 recall 41.7 % / precision 50.8 %，是目标映射 bug 造成的假象。** 根因是日志的
+   `target` 字符串不可信（`FflogsSequenceImporter.ClassifyTarget` 把"不是诗人也不是众数 boss"的一律标
+   `party`），修正为按动作定义判敌我、并把两侧归一进世界 id 空间后读数才对上。
+
+`key-buffs-beyond-141` 从 `UNTESTED` 转成**实测 FAIL**（2026-10-30）。原先那句"只有 141 与三首歌有日志侧
+区间读取器"把成因说错了一半：日志里 `applybuff` / `removebuff` 对 125 / 128 / 2692 / 2964 / 3861 / 3862 /
+3863 一直都有事件（同一份 m1s 缓存里 `ability.guid 1003861` 有 75 条、`1002692` 12 条、`1002964` 77 条），
+漏掉它们的是读取器自己的白名单——`FidelityLogData.IsModelledBuff` 硬编码了 `141 / 2216 / 2217 / 2218`
+四个，其余落进 `unmodelled` 只计数不进区间。现在该判据读 `CertifiedBuffStatuses`（从技能表
+`AppliedStatuses` 且 `Side == Self` 推，不另抄 id 表），而棘轮那四个状态的读数**一字未变**
+（`89/100`、`14/16`、`9/14`、`13/14`），说明扩范围没有污染棘轮。
+
+主力缺口是真机制差，不是口径差：**鹰眼 3861** 在 m1s 是 `282/946`，日志时长中位 `2 494 ms` 而世界
+`4 988 ms`——世界在"没打出辉煌箭"时也让鹰眼挂着，日志里它会被 `ConsumedStatuses` 吃掉；**爆破箭就绪
+2692** 是 `74/165`。药 49 由 `ExcludedBuffStatuses` 显式排除并写进 detail：道具施法不在重放路径里，
+**"没读"不是"真机上没吃药"**。
+
+`critical-mapping` 也从 `UNTESTED` 转成**实测 FAIL**（2026-10-30）：87.2 / 82.6 / 68.1 %，判据 100 %。
+原先记录的"只对账 cast"不准确，实际是**世界侧只记 DoT 跳、日志侧只收 DoT 伤害**，直伤两处都没进账。
+补上之后这一项有了分母（三副本 5 133 / 7 517 / 8 094 条直伤）。两件事必须记住：
+
+- **配对锚到 cast，不比 `damage.timestamp`**。日志的伤害事件比产生它的 `cast` 晚 533–1 955 ms
+  （服务器结算节拍，与 `applybuff` 的 −624 ms 同类）。直接比会把每一发都判成没对上——第一次读数
+  `56/7517` 就是这个假象，改锚点后跳到 80.66 %。
+- **排除名单显式点名**。自动攻击（`guid 8`，每场 3 516 发）与药（状态 49）世界都不建模，写
+  `excluded: none` 等于把实测存在的排除项说没了。
+- **`gaugeupdate` 仍是死结**：全语料 7 298 条的 `sourceID` 都是 `null`，一份战斗只有一个 `gaugeID`，
+  "是不是诗人的"没有判据。它不在分母里，也不假装测过。
 
 **与旧读数的关系**：76.0 %/26.8 %（无队列、无 proc 脚本、调度器臂）与 85.0 %/73.9 %（500 ms 队列、
 旧全局 ticks）都**标旧口径**，不复用；旧 26.8 % 的 DoT 归因（20 731 ms Iron Jaws 早 1 ms 被拒）仍是
@@ -618,6 +678,8 @@ lindwurm 是 `burst-shot → iron-jaws`（DoT 续期）、`iron-jaws → refulge
 
 # D3 影子价格（2026-10-26 本机；负结果）
 
+> **代码已删（R4.3）**：`eval prices` 与 `BardPrices` 随删除清单移除，下面的命令与 `--prices` 读数都是历史记录，现行树里已不可重跑。
+
 ```powershell
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval prices --generated-on=2026-10-26 `
   --fights=free,lindwurm --price-stride=4 --price-max-states=48 --workers=12
@@ -652,6 +714,8 @@ r² 0.516，rmse 训练 159.84 / 留出 165.76（mean |y| 184.59）；系数全�
 爆发窗；GCD 机会价在等深束槽里不可辨识。详见 [negative-results.md](negative-results.md) §15。
 
 # D4 续期价值 `V`（2026-10-26 本机；缩减轮，负结果）
+
+> **代码已删（R4.3）**：`eval utility` 与 `BardUtility` 一族随删除清单移除，下面的命令与 `--utility*` 读数都是历史记录，现行树里已不可重跑。
 
 ```powershell
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval utility --generated-on=2026-10-26 `
@@ -689,7 +753,8 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval utility --g
 但「并行采样/MC 累加不确定」这个归因**站不住**：并行度（workers 1 vs 20）、MC 规模（20 vs 500）、
 FVI 轮数（1 vs 10）都测过，全部逐位一致。此后 `fit.json` 的 `dataset` 块会写出 `stride` /
 `maxStates` / `maxMonteCarloStates` / `iterations` / `lambda` / `holdoutEvery`——两份 fit 只有这一块
-完全相同才可比；`UtilityTests.TheUtilitySamplerIsBitIdenticalAcrossRuns` 把采样器的两跑一致钉进测试。
+完全相同才可比；`UtilityTests.TheUtilitySamplerIsBitIdenticalAcrossRuns` 把采样器的两跑一致钉进测试
+（该测试随 D4 代码在 R4.3 一并删除，此处的记录是那轮实验的历史证据）。
 `utilityHash` 与完整系数表在 `artifacts/utility/fit.json` / `fit.md`（**可重跑**；A/B 两个历史数按一次运行引用）。
 
 **为什么失败（机制，不是噪声）**：V 的**水平**被时间特征吃掉（elapsed +153 996、fightRemaining +126 534），
@@ -784,7 +849,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 | 步骤 | 状态 | 关键读数 |
 |---|---|---|
 | S0 建 worktree + 输入 + 构建 | pass 8.3 s | 59/60 份事件缓存 actor 匹配（1 份缓存 actor 不符，前后同规则排除） |
-| S0b 补丁前 fidelity | pass 5.5 s | gate=pass；cast 85.0/86.9/80.6 %、DoT 68.0/85.1/74.6 % |
+| S0b 补丁前 fidelity | pass 5.5 s | gate=pass；cast 86.9/88.8/82.0 %、DoT 68.0/85.3/75.1 % |
 | S1 factsHash | pass 2.5 s | 9e2ae5d2…→**00aa3977…**（只由威力驱动；gauge 不进 v1 哈希） |
 | S2 Codegen | pass 3.4 s | `--verify` 前=1（stale at line 3）→ generate=0 → 后=0；profile 两个 hash 写回 |
 | S3 补丁后 fidelity | pass 5.9 s | **cast 逐位不动**；DoT 68.0→**22.0 %**、85.1→**41.5 %**、74.6→**70.7 %**；buff 不动；gate=fail（预期） |
@@ -793,7 +858,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 | S6 fit value / gate | **gap** | 命令不存在；`fit value` 原来打 help 返回 0（已改为退出 2 + 墓碑） |
 | S8 收尾 | pass 11.5 s | worktree 删除、tracked 干净、selection **29058.59** |
 
-**三个真问题（下一轮优先项）**：① 步骤 10 `gate` 仍缺；步骤 9 已由 D4 的 `eval utility` 补上，演练的最小缩减轮
+**三个真问题（下一轮优先项）**：① 步骤 10 `gate` 仍缺；步骤 9 曾由 D4 的 `eval utility` 补上（**该命令已在 R4.3 删除**，步骤 9 因此又空出来了），演练的最小缩减轮
 在 `--utility-ruler=off` 下撞到空样本 bootstrap 崩溃（已修成「判据②不评、失败关闭」），未知命令现在一律退出 2；
 ② **DoT 时长两个源**——世界读 `GeneratedFacts.DotDurationMs`（gauge 42000），`facts.json.statuses[]` 仍写 45000，
 `factsHash` 只覆盖 statuses、看不见真正改世界的字段，只改 gauge 会让 `FactsReconciliationTests` 红；

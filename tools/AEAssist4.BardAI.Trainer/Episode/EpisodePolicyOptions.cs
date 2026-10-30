@@ -23,9 +23,5 @@ internal static class EpisodePolicyOptions
         WindowPlan = episode.WindowPlan,
         SongPlan = episode.SongPlan,
         ForceWindowMs = episode.ForceWindowMs,
-        // D3：价格层是 opt-in 的纯值；null（默认）时策略叶子与没有这一层时逐位相同。
-        Prices = episode.Prices,
-        // D4：价值层同一条纪律——null（默认）时叶分与没有这一层时逐位相同。
-        Utility = episode.Utility,
     };
 }

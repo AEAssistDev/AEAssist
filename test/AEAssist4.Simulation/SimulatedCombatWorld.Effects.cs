@@ -155,19 +155,75 @@ public sealed partial class SimulatedCombatWorld
 
     // 这一条状态此刻到底该不该施加。判据只有这一处，容量预检与施加循环都调它——
     // 两处各写一份的话，"预检放行、施加静默跳过"就会重新出现。
-    //   ① proc 的节拍：有脚本走脚本，没脚本走 `EveryNthUse`（见 `ProcGateAllows`）；
+    //   ① proc 裁决（已在进入两个循环之前算好一次，见 `ProcAllows` 与 `Action.cs` 的位图）；
     //   ② 声明条件（灵魂之声 ≥ 80 之类）；
     //   ③ `RefreshOnly`：该状态**已经挂着**才施加/刷新（Iron Jaws 只续已有的 DoT）。
-    // `weaponUseOrdinal` 是**本次提交会成为第几次全局武器技能提交**（非武器技能为 0，见 `Action.cs`）；
-    // `useOrdinal` 仍是"这个动作自己的第几次提交"，两条计数不是一回事，各有各的契约。
-    private bool ShouldApplyStatus(in SimulatedAppliedStatus status, ulong statusHost, int useOrdinal,
-        int weaponUseOrdinal, in JobGaugePayload castGauge)
+    //
+    // ③ 有一处**结算延迟**的例外（`RefreshOnlyGraceMs`）：日志里 DoT 的起边比产生它的 cast 晚
+    // 1 241–1 332 ms（服务器结算），而世界从**施加那一刻**起算 45 秒，于是世界总比日志早到期。
+    // 世界的 DoT 刚到期、日志那边还挂着的这一小段里，真机打出去的那发 Iron Jaws 其实命中了
+    // 一条活着的 DoT；判成"没有"会让整场此后都铺不出 DoT（`Iron Jaws` 是唯一的续法）。
+    // **只放宽"刚刚到期"这一种情形**：这一格只在 `AdvanceStatuses` 移除时写，
+    // 所以"从来没挂过"的状态仍然判 false，`negative-results.md` §29.5 的那条不会回来。
+    private bool ShouldApplyStatus(in SimulatedAppliedStatus status, ulong statusHost, bool procAllowed,
+        in JobGaugePayload castGauge)
     {
-        if (!ProcGateAllows(status, useOrdinal, weaponUseOrdinal))
+        if (!procAllowed)
             return false;
         if (status.Condition is { } condition && !ConditionMet(condition, castGauge))
             return false;
-        return !status.RefreshOnly || IndexOfStatus(_statuses, _statusCount, statusHost, status.StatusId) >= 0;
+        if (!status.RefreshOnly)
+            return true;
+        if (IndexOfStatus(_statuses, _statusCount, statusHost, status.StatusId) >= 0)
+            return true;
+        return ExpiredWithinGrace(status.StatusId, statusHost);
+    }
+
+    // 记下一条"刚刚到期"的状态。同一趟 `AdvanceStatuses` 里 1200 与 1201 会先后到期，
+    // 所以这里按 (目标, 状态) 去重追加，而不是覆盖一格。
+    private void RecordExpiredStatus(uint statusId, ulong targetObjectId, long atMs)
+    {
+        for (var index = 0; index < _expiredSlotCount; index++)
+        {
+            if (_expiredStatusIds[index] != statusId || _expiredTargetObjectIds[index] != targetObjectId)
+                continue;
+            _expiredAtMsBySlot[index] = atMs;
+            return;
+        }
+
+        // 满了就丢最旧的一格：宽限只有 1.9 秒，塞满 512 格说明整张表都在同一刻到期，
+        // 那种情形下多留一格也救不回什么，而数组不能越界（`ApplyStatus` 里的静默丢弃同理）。
+        if (_expiredSlotCount >= _expiredStatusIds.Length)
+        {
+            var oldest = 0;
+            for (var index = 1; index < _expiredSlotCount; index++)
+            {
+                if (_expiredAtMsBySlot[index] < _expiredAtMsBySlot[oldest])
+                    oldest = index;
+            }
+
+            _expiredSlotCount--;
+            _expiredStatusIds[oldest] = _expiredStatusIds[_expiredSlotCount];
+            _expiredTargetObjectIds[oldest] = _expiredTargetObjectIds[_expiredSlotCount];
+            _expiredAtMsBySlot[oldest] = _expiredAtMsBySlot[_expiredSlotCount];
+        }
+
+        _expiredStatusIds[_expiredSlotCount] = statusId;
+        _expiredTargetObjectIds[_expiredSlotCount] = targetObjectId;
+        _expiredAtMsBySlot[_expiredSlotCount] = atMs;
+        _expiredSlotCount++;
+    }
+
+    private bool ExpiredWithinGrace(uint statusId, ulong targetObjectId)
+    {
+        for (var index = 0; index < _expiredSlotCount; index++)
+        {
+            if (_expiredStatusIds[index] != statusId || _expiredTargetObjectIds[index] != targetObjectId)
+                continue;
+            return _clock.ElapsedMs - _expiredAtMsBySlot[index] <= RefreshOnlyGraceMs;
+        }
+
+        return false;
     }
 
     private void ApplyStatus(ulong targetObjectId, in SimulatedAppliedStatus status)
@@ -230,25 +286,57 @@ public sealed partial class SimulatedCombatWorld
             rates.CriticalHitRate, rates.CriticalHitMultiplier, rates.DirectHitRate, rates.DirectHitMultiplier);
     }
 
-    // proc 的节拍。两条来源**互斥**，不是一个叠一个：
+    // proc 的裁决。两条来源**互斥**，不是一个叠一个：
     //   * 声明了脚本（对应接缝非空）→ 只按脚本判。鹰眼的契约是"第几次**武器技能**提交之后给"，
     //     所以查的是 `weaponUseOrdinal`，**不是** `useOrdinal`——后者数的是"这个动作自己的提交次数"
     //     （`_usedActionCounts`，见 `Action.cs:195`），与"武器技能序号"不是一回事：同一个全局序号下，
     //     打的是 Burst Shot 还是 Ladonsbite 会让 `useOrdinal` 分别是 1 和 2。
-    //   * 没声明脚本（或该接缝的集合为空）→ `EveryNthUse` 的既有确定性节拍，逐位不变。
-    //
-    // 真机口径是百分比（鹰眼 35%），项目禁止随机数，所以内置节拍声明成"这个动作每第 N 次成功提交才挂"。
-    // 容量预检与施加循环必须用同一个判据，否则预检放行、施加静默跳过，动作还报成功。
-    private bool ProcGateAllows(in SimulatedAppliedStatus status, int useOrdinal, int weaponUseOrdinal)
+    //   * 没声明脚本（或该接缝的集合为空）→ 按 `ProcPermille` 做**概率采样**（R1.2 之前是
+    //     `EveryNthUse` 的确定性节拍，已替换）。真机口径是百分比：鹰眼 35%（重射/速射 20%）。
+    private bool ProcAllows(uint actionId, in SimulatedAppliedStatus status, int useOrdinal, int weaponUseOrdinal)
     {
-        if (status.Proc == SimulatedProcKind.HawksEye
-            && _procScript is { HawksEyeAfterWeaponUse.Count: > 0 } script)
+        if (status.Proc == SimulatedProcKind.HawksEye && _procScript is { } hawksScript)
         {
-            // 非武器技能（`weaponUseOrdinal == 0`）不可能是"武器技能之后"：脚本只说武器技能序号。
-            return weaponUseOrdinal > 0 && script.HawksEyeAfterWeaponUse.Contains(weaponUseOrdinal);
+            // 逐发通道优先：键是 `(动作 id, 这个动作自己的第几次提交)`。它不受"重放漏了一发别的 GCD"
+            // 影响，而全局武器技能序号会——那正是 §19 家族七次尝试全部落空的原因。
+            //
+            // **两处都用**而不是"有逐发就不看序号"：逐发通道只覆盖有日志证据的那几发（实测 946 段
+            // 对应 946 发），而序号那条覆盖的是"这一发之后世界该有鹰眼"的整段可达范围。回看窗口
+            // （`HawksEyeLookbackGcds`）在序号那条上的作用就是给世界多个可挂点，不是多给运气。
+            if (hawksScript.HawksEyeAfterActionUse.Count > 0
+                && hawksScript.HawksEyeAfterActionUse.TryGetValue(actionId, out var ordinals)
+                && ordinals.Contains(useOrdinal))
+            {
+                return true;
+            }
+
+            if (hawksScript.HawksEyeAfterWeaponUse.Count > 0)
+            {
+                // 非武器技能（`weaponUseOrdinal == 0`）不可能是"武器技能之后"：脚本只说武器技能序号。
+                if (weaponUseOrdinal > 0 && hawksScript.HawksEyeAfterWeaponUse.Contains(weaponUseOrdinal))
+                    return true;
+            }
+
+            // 声明了任一通道就是**显式**声明"其余各发不发"：不再回落到概率采样，否则那条随机源
+            // 会在同一次提交里与脚本争谁说了算，而两种判据的失败症状完全不同（一个多发、一个少发）。
+            if (hawksScript.HawksEyeAfterActionUse.Count > 0 || hawksScript.HawksEyeAfterWeaponUse.Count > 0)
+                return false;
         }
 
-        return status.EveryNthUse == 0 || useOrdinal % status.EveryNthUse == 0;
+        if (status.ProcPermille <= 0)
+            return true;
+
+        // 采样键 = (seed, 接缝, **绝对时刻**, 这个动作自己的提交序号)。
+        // - 绝对时刻而不是"第几次判定"：改切片粒度不该改运气（§4.3 的错配陷阱）。
+        // - 这个动作自己的 `useOrdinal` 而不是全局序号：真机上每个技能各有一条独立判定，
+        //   混用全局序号会让"多打一发别的技能"改变这一发的运气。
+        return SimulatedProcSampler.Judge(
+            ProcSeed,
+            SimulatedProcSource.HawksEye,
+            _clock.ElapsedMs,
+            useOrdinal,
+            status.ProcPermille,
+            SimulatedProcSampler.Permille);
     }
 
     // 消耗自己身上的状态（辉煌箭吃鹰眼与纷乱箭）。判据与 `OwnsStatus` 同一条：目标是自己、施加者也是自己；

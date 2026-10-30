@@ -2,7 +2,7 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// D6 的门限：0.3 % 噪声线、留出轴 ≤ 0.5 % 劣化、单配置墙钟 ≤ 20 秒。
-/// **纯值**，报告与测试读同一份；命令只报告、不把门变成退出码（与 ceiling / utility 同一条纪律）。
+/// **纯值**，报告与测试读同一份；命令只报告、不把门变成退出码（与 ceiling 同一条纪律）。
 /// </summary>
 /// <param name="NoiseLine">训练族的相对增益必须**严格大于**它才算"出了噪声线"（0.003 = 0.3 %）。</param>
 /// <param name="HoldoutDegradationLine">Selection / HeldOut 任一轴的相对劣化不得超过它（0.005 = 0.5 %）。</param>

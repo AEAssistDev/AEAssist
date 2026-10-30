@@ -45,7 +45,7 @@ public sealed class BardWorldParityTests
     /// **场景一：单目标。** 一首军神 + 一发 DoT + 推进 45 秒，逐字段对账。
     ///
     /// <para>
-    /// 这一段同时覆盖了 P1 评审的三个阻断项：歌剩余会递减（B2）、诗心按 4/5 增长（
+    /// 这一段同时覆盖了 P1 评审的三个阻断项：歌剩余会递减（B2）、诗心按 80% 采样增长（
     /// <c>GlobalProcTicks</c>）、DoT 挂在敌人身上的剩余与快照（B1）。
     /// </para>
     /// </summary>
@@ -214,9 +214,14 @@ public sealed class BardWorldParityTests
     /// 内核若按 DoT 的全局 3 秒时钟去判，会得到 15 次——而这个差在单场里只表现为
     /// 多一点诗心，任何断言都不会红。
     /// </para>
+    /// <para>
+    /// <b>数的是"判了几次"，不是"中了几次"。</b>R1.2 之后两边的裁决都走概率采样
+    /// （世界 `SimulatedProcSampler` / 内核 `PlanRandomSampler` 的求积），命中的次数
+    /// 依赖各自的世界线；而"什么时候该判"是机制，与运气无关，所以它必须两边逐位相同。
+    /// </para>
     /// </summary>
     [Fact]
-    public void BothSidesJudgeTheProcGridFourteenTimesPerSong()
+    public void BothSidesJudgeTheProcBoundaryFourteenTimesPerSong()
     {
         var world = NewWorld();
         var kernel = new BardPlanningKernel(120_000);

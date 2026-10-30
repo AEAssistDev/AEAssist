@@ -23,7 +23,7 @@ internal static class Program
     // `eval` 认识的全部子命令；不在里面的裸参数必须退出 2（不能悄悄退化成 plain eval）。
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "kpi", "decisions", "prices", "utility", "ceiling", "structure", "kpi-reference", "kpi-thresholds",
+        "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -72,52 +72,14 @@ internal static class Program
 
         // A7 的两个开关只属于 `eval kpi`：守卫必须在**所有早分发之前**，否则 `kpi-reference` /
         // `kpi-thresholds` 会静默忽略它们并退出 0（`kpi-thresholds` 还可能顺手写 tracked 的 config/）。
-        // D3 的 `--prices` 只服务"真的跑 episode"的命令；其它命令静默忽略会让人以为价格层生效了。
-        if (options.PricesPath is not null && mode is not ("eval" or "run" or "trace" or "baseline"))
-        {
-            Console.Error.WriteLine(
-                $"--prices is only supported by eval / run / trace / baseline (got '{mode}').");
-            return 2;
-        }
-        // D4 的 `--utility` 同一条守卫：只有真的跑 episode 的命令收它；消费与生产分开
-        // （`eval utility` 生产一份，`--utility=` 消费一份）。
-        if (options.UtilityPath is not null && mode is not ("eval" or "run" or "trace" or "baseline"))
-        {
-            Console.Error.WriteLine(
-                $"--utility is only supported by eval / run / trace / baseline (got '{mode}').");
-            return 2;
-        }
         // `eval <subcommand>` 里只有不带 subcommand 的 plain `eval` 才是"跑 episode"。其余子命令
-        // （kpi / decisions / prices / utility / ceiling / kpi-reference / kpi-thresholds）共享
-        // `options.Episode`，`--prices` / `--utility` 静默生效会改 KPI / 决策读数（B6–E1 复核 M1）；
-        // 未知子命令则必须退出 2，而不是被当成 plain eval 跑掉（M2）。
+        // （kpi / decisions / ceiling / kpi-reference / kpi-thresholds）共享
+        // `options.Episode`，未知子命令则必须退出 2，而不是被当成 plain eval 跑掉（M2）。
         var evalSub = mode == "eval" && args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal)
             ? args[1]
             : null;
-        if (evalSub is not null)
-        {
-            if (!KnownEvalSubcommands.Contains(evalSub))
-                return UnknownCommand("eval " + evalSub);
-            if (evalSub is not ("ceiling" or "utility")
-                && (options.PricesPath is not null || options.UtilityPath is not null))
-            {
-                Console.Error.WriteLine(
-                    $"--prices / --utility are only consumed by plain eval / run / trace / baseline; "
-                    + $"'eval {evalSub}' must not carry a leaf layer (it would change the reading).");
-                return 2;
-            }
-        }
-
-        // D4 第二轮：`--utility-model` 只选**拟合**哪种模型，属于 `eval utility` 的开关；
-        // 其它命令静默忽略会让"优势模型"看起来生效了。
-        var isUtilityCommand = mode == "eval" && args.Length > 1
-            && args[1].Equals("utility", StringComparison.OrdinalIgnoreCase);
-        if (options.UtilityModelSpecified && !isUtilityCommand)
-        {
-            Console.Error.WriteLine(
-                "--utility-model is only supported by 'eval utility' (it selects the model that gets fitted).");
-            return 2;
-        }
+        if (evalSub is not null && !KnownEvalSubcommands.Contains(evalSub))
+            return UnknownCommand("eval " + evalSub);
 
         var isKpiCommand = mode == "eval" && args.Length > 1
             && args[1].Equals("kpi", StringComparison.OrdinalIgnoreCase);
@@ -199,33 +161,7 @@ internal static class Program
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("ceiling", StringComparison.OrdinalIgnoreCase))
             {
-                // D3：`eval ceiling` 不消费价格层（它测的是 D0 一步改进），静默忽略会让"带价格的天花板"
-                // 看起来测过了。D4 的价值层同理：ceiling 测的是无价值叶子。
-                if (options.PricesPath is not null)
-                    throw new ArgumentException("--prices is not consumed by eval ceiling (D0 measures the plain leaf).");
-                if (options.UtilityPath is not null)
-                    throw new ArgumentException("--utility is not consumed by eval ceiling (D0 measures the plain leaf).");
                 return CeilingCommand.Run(options);
-            }
-
-            // `eval utility`（D4）：探索数据集 + 拟合值迭代 + 诱导策略 + 三条判据。
-            // 它**生产**一份 `utility.json`（用 `--utility=` 去消费它），所以自己不收 `--utility`。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("utility", StringComparison.OrdinalIgnoreCase))
-            {
-                if (options.UtilityPath is not null)
-                {
-                    throw new ArgumentException(
-                        "eval utility fits a value function; it does not consume --utility (use --utility=<path> on eval/run/trace/baseline).");
-                }
-
-                if (options.PricesPath is not null)
-                {
-                    throw new ArgumentException(
-                        "eval utility does not consume --prices; the value layer and the price layer are separate opt-ins.");
-                }
-
-                return UtilityCommand.Run(options);
             }
 
             // `eval structure`（D6）：四个结构整数的坐标搜索；写 brd-structure-v1 报告。
@@ -233,15 +169,6 @@ internal static class Program
                 && args[1].Equals("structure", StringComparison.OrdinalIgnoreCase))
             {
                 return StructureCommand.Run(options);
-            }
-
-            // `eval prices`（D3）：配对扰动 + NNLS，写 prices.json / fit 报告 / Prices.g.cs。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("prices", StringComparison.OrdinalIgnoreCase))
-            {
-                if (options.UtilityPath is not null)
-                    throw new ArgumentException("eval prices does not consume --utility (it fits shadow prices).");
-                return PriceCommand.Run(options);
             }
 
             // `eval decisions`（D1）：重放参考集、导出决策点数据集 + 一致率/后悔分桶。
@@ -263,10 +190,10 @@ internal static class Program
                 "fflogs-benchmark" => BenchmarkCommand.FflogsBenchmark(options),
                 "fit" => NotYetImplemented(
                     "fit value 不再是独立命令：学习终端价值那一臂在 S3b 删除（实测 −3.01 %），"
-                    + "续期价值改由 `eval utility`（D4）承担；`eval fit` 也不会退化跑成普通 eval。"),
+                    + "续期价值那一臂（D4）也未过门并已整条删除；`eval fit` 不会退化跑成普通 eval。"),
                 "fit-terminal-value" => throw new NotSupportedException(
                     "已删除 S3b：V 实测 −3.01 %（aggregate 28 723.04），fit-terminal-value 不再存在；"
-                    + "续期价值请看 `eval utility`（D4，两轮均未过门，保持 opt-in）。"),
+                    + "续期价值那一臂（D4，两轮均未过门）同样已整条删除。"),
                 "dot-timing" => throw new NotSupportedException(
                     "已删除 X2：dot-timing 实验（DotTimingExperiment）不再存在；用 eval decisions / fidelity 的读数。"),
                 "window-order" => throw new NotSupportedException(
@@ -349,7 +276,7 @@ internal static class Program
               eval     --weights=path [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
                        [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
-                       [--suite=train|heldout|selection|reference|death] [--against=path] [--prices=path]
+                       [--suite=train|heldout|selection|reference|death] [--against=path]
                        [--threads=N] [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
                        [--lookahead=beam]
                        [--beam-depth=N] [--beam-width=N] [--ogcd-per-slot=N] [--gcd-branches=N]
@@ -427,42 +354,6 @@ internal static class Program
                        sequential episode's dotUptime >= 95% AND ControlViolations = 0. --generated-on
                        is required and never read from the clock; --out is a directory (writes
                        ceiling.json + ceiling.md). Exit: 0 measured / 2 bad arguments or files.
-              eval prices --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--price-stride=4]
-                       [--price-max-states=48] [--holdout-every=5] [--workers=N]
-                       [--out=artifacts/prices] [--weights=path]
-                       D3 shadow-price fit (brd-prices-v1): at each sampled decision frame of the
-                       production trajectory, perturb ONE feature by +-1 unit (SoulVoice +-1 point,
-                       Repertoire +-1 stack, DoT remaining +-3000ms, party-support window +-3000ms,
-                       GCD opportunity = production continuation vs skipping this GCD), run both full
-                       continuations through the SAME ceiling assembly (BardPolicy + PolicyRotationHost
-                       + BardEpisodeRunner; no second world driver) and fit y = Q(+) - Q(-),
-                       A = the observed dx with NNLS (beta >= 0). Writes prices.json + fit.json /
-                       fit.md + Prices.g.cs; an unfitted coefficient stays null in prices.json,
-                       suppresses Prices.g.cs and exits 1. The prices layer is OPT-IN: load it with
-                       --prices=<path> (eval / run / trace / baseline only; eval ceiling rejects it).
-               eval utility --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--out=artifacts/utility]
-                       [--utility-max-states=N] [--utility-stride=N] [--utility-mc-states=N]
-                       [--utility-iterations=N] [--utility-lambda=L] [--utility-holdout-every=N]
-                       [--utility-ruler=off|from:to] [--utility-model=state|advantage]
-                       [--workers=N] [--weights=path]
-                       D4 renewal value (brd-utility-v1). --utility-model=state (default) is round 1
-                       (fitted value iteration over 44 state features; unchanged bytes / utilityHash).
-                       state: V_{k+1}(s) = max_a [r + V_k(s')], gamma = 1, episodic, linear/ridge over
-                       44 features. advantage: Q(s,a) = 44 state features + 21 action features (class
-                       indicators + interactions such as dot remaining x is-refresh), fitted by ridge on
-                       the per-action Monte-Carlo Q rows; the leaf is Damage + max_a Q(s_leaf, a), and
-                       argmax_a Q = argmax_a (Q - V) so the ranking is action-conditioned.
-                       Sampling walks the production decision frames of the training family (11 scenes
-                       incl. free + lindwurm) and records (features(s), a, r, features(s'), done) with the
-                       THREE CANDIDATE-ELIGIBILITY GATES OFF (the diagnostic GCD surface from
-                       CopyGcdCandidates) plus the Monte-Carlo Q rows. Writes deterministic utility.json +
-                       Utility.g.cs plus fit.json / fit.md. The induced policy runs free + lindwurm;
-                       gates: (1) combined gain >= 80% of D0's +0.621% (+0.4968%), (2) paired-seed ci95
-                       lower > 0, (3) dotUptime >= 95%. Gates are reported, not an exit code. Defaults are
-                       a REDUCED ROUND (max-states 240, stride 4, mc-states 12, ruler 0:8): a full round
-                       sets max-states 0 / stride 1 / mc-states ~400 / ruler 0:40 and takes hours.
-                       --generated-on is required and never read from the clock; utility.json has no wall
-                       clock (same inputs -> same bytes).
               eval structure --generated-on=YYYY-MM-DD [--seeds=0:1] [--workers=N]
                        [--out=artifacts/reports/structure] [--weights=path]
                        [--beam-depth=N] [--beam-width=N] [--ogcd-per-slot=N] [--gcd-branches=N]

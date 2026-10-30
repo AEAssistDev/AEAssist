@@ -64,18 +64,18 @@ public static class PlanCapacity
     public const int EnemyStatusesPerEnemy = 8;
 
     /// <summary>
-    /// 跟踪"每个动作成功提交了几次"的条数上限（确定性 proc 节拍的相位）。
+    /// 跟踪"每个动作成功提交了几次"的条数上限（proc 采样的语义键要用它当同刻序号）。
     ///
     /// <para>
-    /// 16 = 诗人今天**声明了 proc 节拍的那 7 条动作**（鹰眼挂在 97 / 106 / 3560 / 7406 / 7407 / 16495 / 25783
-    /// 上，`EveryNthUse` 是 3 或 5）余量 9 格。**不是**按"全部动作"定的：整表 40 条一格 8 字节
-    /// 就是 320 字节，而真正要问"这是第几次"的只有那几条。
+    /// 16 = 诗人今天**声明了 proc 概率的那 7 条动作**（鹰眼挂在 97 / 106 / 3560 / 7406 / 7407 / 16495 / 25783
+    /// 上，`ProcPermille` 是 200 或 350）余量 9 格。**不是**按"全部动作"定的：整表 40 条一格 8 字节
+    /// 就是 320 字节，而真正要问"这是第几次提交"的只有那几条。
     /// 确切条数由 <c>BardCapacityGateTests</c> 从事实表数出来钉住，不靠这段注释。
     /// </para>
     /// <para>
     /// 容量不足时 <see cref="PlannerState.RecordActionUse"/> **抛**，不静默不记：
-    /// 不记的那条动作，proc 节拍永远停在第 1 次，症状只是"buff 覆盖率偏高"。
-    /// 门禁测试 <c>EveryProcGatedActionIsRepresentable</c> 在事实表新增带节拍的动作而这里没跟上时红。
+    /// 不记的那条动作，随机键的序号永远停在第 1 次，症状只是"buff 覆盖率偏高"。
+    /// 门禁测试 <c>EveryProcGatedActionIsRepresentable</c> 在事实表新增带概率的动作而这里没跟上时红。
     /// </para>
     /// </summary>
     public const int ActionUseCounters = 16;
@@ -137,6 +137,19 @@ public static class PlanCapacity
 
     /// <summary>一个规划结果最多携带多少条不可行证据。</summary>
     public const int InfeasibilityEvidence = 4;
+
+    /// <summary>
+    /// 一次转移最多保留多少条结算事件（`PlanEventLog` 的默认容量）。
+    ///
+    /// <para>
+    /// 128 的来历：最粗的一次推进是"整首歌走完"，45 秒里有 14 次诗心判定；
+    /// 双 DoT 打满 4 个敌人时 45 秒各 15 跳 = 120 跳，加上到期与充能
+    /// 会略微超过 128。**所以这个数不是"够用"，是"超出即该换更细的切片"**：
+    /// 收集器满了会置 `Overflowed`，调用方必须据此知道"我看到的不是全部"，
+    /// 而不是把 128 当成一次推进的事件上限。
+    /// </para>
+    /// </summary>
+    public const int EmittedEvents = 128;
 
     /// <summary>
     /// 状态结构的**字节预算**（P0 的设计约束，不是运行时检查）。超过它就说明某处把

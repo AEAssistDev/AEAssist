@@ -134,15 +134,17 @@ public struct BardRollout
     public long EncoreReadyRemainingMs;
 
     /// <summary>
-    /// 按 <see cref="BardAction"/> 下标索引的"**每第 3 次成功提交给鹰眼**"计数器
-    /// （世界四条武器技能的 `EveryNthUse: 3`）。到 3 发一次、给完归零。
+    /// 按 <see cref="BardAction"/> 下标索引的"**每第 3 次成功提交给鹰眼**"计数器。
+    /// 世界自 R1.2 起按真概率采样（35 % / 重射速射 20 %）；**这里是规划侧的确定性近似**，
+    /// rollout 不掷骰——搜索不该把"这一发运气好不好"当成已知信息。计数按动作各一份。
     /// 固定尺寸的内联表：`Clone` 复制结构体时自动深拷贝，不分配。
     /// </summary>
     public ActionByteTable EveryThirdCounter;
 
     /// <summary>
-    /// 全局 DoT 跳的 **4/5 节拍相位**（0..4）：前 4 次**歌判定**给诗心（并 +5 灵魂之声），第 5 次不给
-    /// （世界的 80 % 用确定性节拍近似，见 `BardGaugeModel`）。相位随每次歌判定推进，不再随 DoT 跳。
+    /// 歌内 3 秒判定的 **4/5 相位**（0..4）：前 4 次**歌判定**给诗心（并 +5 灵魂之声），第 5 次不给。
+    /// 世界自 R1.2 起按 80 % 独立采样；规划侧仍用确定性求积——长期均值相同（14 次判定给 11 次），
+    /// 但**不是**在取样：搜索不该把"这首歌运气好"当成已知信息。相位随每次歌判定推进，不随 DoT 跳。
     /// </summary>
     public byte ProcTickPhase;
 
@@ -734,8 +736,14 @@ public struct BardRollout
         }
         : 0f;
 
-    // "每第 3 次成功提交给鹰眼"（世界的 `EveryNthUse: 3`，计数**按动作各一份**：爆发射击 / 百首龙牙箭 /
-    // 烈毒咬箭 / 狂风蚀箭 / 伶牙俐齿各数各的，与世界按 spec 各挂一条 `AppliedStatus` 同义）。
+    // 鹰眼判定的**规划侧确定性近似**：数该动作自己的第几次提交，每第 3 次给一次
+    // （计数按动作各一份：爆发射击 / 百首龙牙箭 / 烈毒咬箭 / 狂风蚀箭 / 伶牙俐齿各数各的，
+    // 与世界按 spec 各挂一条 `AppliedStatus` 同义）。
+    //
+    // **世界自 R1.2 起按真概率采样**（35 %、重射/速射 20 %），rollout 不掷骰：搜索不该把
+    // "这一发运气好不好"当成已知信息。这里 1/3 ≈ 33 % 对 35 %，均值近似而方差为零——
+    // 与内核 `PlanRandomSampler.Quadrature` 的 floor 相位也差一次提交。两处都是已记录的相位近似，
+    // 不影响期望值；改成同一条求积属 R3.1（会平移搜索基线，必须单独出读数）。
     private void CountTowardHawksEye(BardAction action)
     {
         var index = (int)action;
@@ -786,6 +794,9 @@ public struct BardRollout
     private void SettleGaugeTick()
     {
         SongProcCount++;
+        // 80 % 的确定性求积：5 次里给前 4 次。**这是规划侧近似，不是世界规则**——世界自 R1.2 起
+        // 按 350/800 千分比独立采样，长期均值相同而方差不同；rollout 不该掷骰，
+        // 因为"这一跳运气好不好"不是搜索可用的已知信息。
         var granted = ProcTickPhase < BardRolloutRules.ProcSuccessesPerCycle;
         ProcTickPhase = (byte)((ProcTickPhase + 1) % BardRolloutRules.ProcCycleLength);
         if (!granted || Song == BardSong.None || SongRemainingMs <= 0)

@@ -126,8 +126,6 @@ public sealed class BardPolicy
                 IronJawsSafetyMs = options.IronJawsSafetyMs,
                 ForceWindowMs = options.ForceWindowMs,
                 Tuning = _tuning,
-                Prices = options.Prices,
-                Utility = options.Utility,
                 Constraints = options.Constraints,
             });
         _resolver = new BardResolver(_observation, _control, _memory, _recovery, _diagnostics, _decision, _constraints, options.Clock);
@@ -314,6 +312,105 @@ public sealed class BardPolicy
     public BardAction? LastGcdCandidate => _resolver.LastGcdCandidate;
 
     public BardAction? LastOgcdCandidate => _resolver.LastOgcdCandidate;
+
+    /// <summary>
+    /// **本帧的首动作 token**（计划 §5.2 ①②）。两条 lane 读同一份，宿主可据此解释"为什么这一格没动"。
+    ///
+    /// <para>
+    /// 它每帧重签一次，<see cref="PlanFirstIntentToken.None"/> 表示本帧没有可执行的首动作
+    /// （缓存里没有方案 / 方案已越视界 / 首个动作在当前状态下不合法 / 首个动作不归任一 lane）。
+    /// </para>
+    /// </summary>
+    public PlanFirstIntentToken FirstIntent => _resolver.FirstIntent;
+
+    /// <summary>本帧签发的计划版本（与 <see cref="FirstIntent"/> 一起读；每帧递增）。</summary>
+    public long IntentVersion => _resolver.IntentVersion;
+
+    /// <summary>最近一帧 GCD lane 是不是**因为首动作 token 让了路**而返回的不决策。</summary>
+    public bool LastGcdYieldedToFirstIntent => _resolver.LastGcdYieldedToFirstIntent;
+
+    /// <summary>
+    /// 最近一帧 GCD 这一发是不是**首动作 token 决定的**（不是搜索选的）。
+    ///
+    /// <para>
+    /// 与 <see cref="LastGcdYieldedToFirstIntent"/> 合起来覆盖路由的两档：让路是"本 lane 不出手"，
+    /// 这一条是"本 lane 出手，而那一手是方案说的"。两档都缺的话，`Own` 这一档就没有任何读数。
+    /// </para>
+    /// </summary>
+    public bool LastGcdFromFirstIntent => _resolver.LastGcdFromFirstIntent;
+
+    /// <summary>最近一帧 oGCD 这一发是不是首动作 token 决定的；语义与 <see cref="LastGcdFromFirstIntent"/> 相同。</summary>
+    public bool LastOgcdFromFirstIntent => _resolver.LastOgcdFromFirstIntent;
+
+    /// <summary>
+    /// 本帧首动作 token 被拒的理由；`null` = 没被拒。诊断面：被拒后两条 lane 都静默退回搜索，
+    /// 症状是"方案说先打 X、实际打了 Y"，而这三种原因是完全不同的处置。
+    /// </summary>
+    public string? LastIntentRejectReason => _resolver.LastIntentRejectReason;
+
+    /// <summary>
+    /// **采用一条方案**（§5.2 的 `owner.PlanOrResume` 落点）：写进桥的缓存，下一帧的首动作 token
+    /// 与执行回路立刻看得见它。
+    ///
+    /// <para>
+    /// 生产路径今天由 <c>BardPlannerBridge.RunPlannerLoop</c> 自己交方案；这个入口存在的理由是
+    /// **owner 交方案必须与回路共用同一条写入路径**，否则"缓存里有方案、token 却看不见"只会在集成时暴露。
+    /// 它也是测试唯一合法的交方案方式——绕过它会得到一条只验证测试写法的假链路。
+    /// </para>
+    /// </summary>
+    public void AdoptPlan(in PlanCacheEntry entry) => _resolver.AdoptPlan(in entry);
+
+    /// <summary>规划器执行回路是否接线（= 宿主给了一个**计算时钟**）。</summary>
+    public bool PlannerLoopEnabled => _resolver.PlannerLoopEnabled;
+
+    /// <summary>本场回路尝试过多少次搜索。</summary>
+    public int PlanAttempts => _resolver.PlanAttempts;
+
+    /// <summary>被接受进缓存的方案数。与 <see cref="EmptyPlanAttempts"/> 一起覆盖 <see cref="PlanAttempts"/>。</summary>
+    public int PlansAdopted => _resolver.PlansAdopted;
+
+    /// <summary>预算内一条完整轨迹都没交出来的次数。**不是失败**，是如实计数。</summary>
+    public int EmptyPlanAttempts => _resolver.EmptyPlanAttempts;
+
+    /// <summary>
+    /// 本场执行回路真正执行了多少步（动作步 + 推进步）。
+    ///
+    /// <para>
+    /// 这是"方案驱动执行"是否成立的**唯一直接读数**：回路跑起来（<see cref="PlanAttempts"/> &gt; 0）
+    /// 且接受过方案（<see cref="PlansAdopted"/> &gt; 0）都可能发生在"交出的下一状态被丢弃"的实现上——
+    /// 那时方案只被用来签首动作 token，游标一步也不前进，这个数是 0。
+    /// </para>
+    /// </summary>
+    public int LoopStepsExecuted => _resolver.LoopStepsExecuted;
+
+    /// <summary>回路执行过多少格**未证**方案（`IsConclusive == false`）的步。</summary>
+    public int LoopProvisionalExecutions => _resolver.LoopProvisionalExecutions;
+
+    /// <summary>回路执行过多少格已证方案（穷尽且域收全）的步。</summary>
+    public int LoopConclusiveExecutions => _resolver.LoopConclusiveExecutions;
+
+    /// <summary>
+    /// 回路最近一帧的出口档。
+    ///
+    /// <para>
+    /// `LoopStepsExecuted == 0` 时**必须**看这一格：`Waiting`（在等世界）与 `NeedsPlan`
+    /// （方案每帧都被判过时）都会让执行数停在 0，但一个是正常等待、另一个是方案根本活不过一帧。
+    /// 不看它就会把后者读成"回路还没热身"。
+    /// </para>
+    /// </summary>
+    public PlanLoopOutcome LastLoopOutcome => _resolver.LastLoopOutcome;
+
+    /// <summary>回路最近一次请求重算的理由。`VersionsUnchanged` 表示这一帧不是因重算而停。</summary>
+    public PlanReplanReason LastLoopReplanReason => _resolver.LastLoopReplanReason;
+
+    /// <summary>`true` = 最近一次搜索是**因为预算到期**才停的。</summary>
+    public bool LastPlanBudgetExercised => _resolver.LastPlanBudgetExercised;
+
+    /// <summary>本场累计被预算挡下过几次；为 0 时**不是**"预算很宽裕"，要先看 <see cref="PlanAttempts"/>。</summary>
+    public int DeadlineStops => _resolver.DeadlineStops;
+
+    /// <summary>最近一次交出方案是不是已证的（穷尽且域收全）；为假时它只是 incumbent。</summary>
+    public bool LastPlanIsComplete => _resolver.LastPlanIsComplete;
 
     // ── P2.5 的死亡/恢复读数（诊断；不参与打分） ─────────────────────────────────────
     /// <summary>玩家此刻是否死亡（策略自己看的边沿，不依赖时间轴）。</summary>

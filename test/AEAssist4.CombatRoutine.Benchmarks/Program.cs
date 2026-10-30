@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AEAssist.ACR.BardAI.Ai;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Tests;
@@ -12,6 +13,9 @@ const int MeasurementFrames = 100_000;
 // 绝对地板：低于它的差异一律不算回归。它是实测校准出来的，依据与算术见 AGENTS.md 的"回归判定"一节。
 // 必须放在顶层语句最前面——顶层语句里的局部函数看不见它后面声明的局部常量。
 const double DefaultMinAbsoluteBytes = 0.05;
+// 这些档的 B/frame 与环境速度强相关，不做分配门禁（理由写在 `Compare` 里）。
+// 它们仍然被测量、仍然出现在报告里——只是那一列不当阈值。
+const string SpeedBoundProfile = "replan high-pressure frames";
 const string UsageText = "Usage: AEAssist4.CombatRoutine.Benchmarks [--output <directory>] [--baseline <file>] [--max-regression <percent>] [--min-absolute <bytes>] [--update-baseline]";
 
 if (GCSettings.IsServerGC)
@@ -58,7 +62,11 @@ var profiles = new[]
     Profile("action lookup", static () => new ActionLookupScenario()),
     Profile("status lookup", static () => new StatusLookupScenario()),
     // 时间轴解释器：一档真实形状的树（并行两轴 + 无限循环 + 条件等待），验证稳态推进零分配。
-    Profile("timeline tree advance", static () => new TimelineScenario())
+    Profile("timeline tree advance", static () => new TimelineScenario()),
+    // 重规划高压帧：规划器**真的在跑搜索**的那些帧的耗时尾部（审查 §6.5 单列的一项）。
+    // 放在最后是因为它建立得最慢（每帧要跨一次 `BardObservation.Refresh` 与桥推进），
+    // 而前面的档必须在同一进程里先量完才能保持基线可比。
+    Profile("replan high-pressure frames", static () => new HighPressureReplanScenario())
 };
 
 // 实例缓存起来复用：每次 new 出来的 JsonSerializerOptions 自带一份元数据缓存，逐文件各 new 一个是明确的坑。
@@ -130,8 +138,7 @@ static int Run(BenchmarkOptions options, IReadOnlyList<BenchmarkProfile> profile
     var failures = Compare(ReadBaseline(options.BaselinePath), result.Profiles, options.MaxRegressionPercent, options.MinAbsoluteBytes);
     if (failures.Count == 0)
     {
-        Console.WriteLine($"all {result.Profiles.Count} profiles within the gate (max +{options.MaxRegressionPercent}% or +{options.MinAbsoluteBytes} B/frame).");
-        return 0;
+        Console.WriteLine($"all {result.Profiles.Count} profiles within the gate (max +{options.MaxRegressionPercent}% or +{options.MinAbsoluteBytes} B/frame).");        return 0;
     }
 
     foreach (var failure in failures)
@@ -148,17 +155,42 @@ static BenchmarkProfile Profile(string name, Func<IFrameScenario> create)
     GC.WaitForPendingFinalizers();
     GC.Collect();
     var samples = new long[MeasurementFrames];
+    // 高压帧单列：审查 §6.5 明确要求"不能用大量 idle 帧降低 p99"，也不能把
+    // 每 250ms 一次的重规划摊进所有帧里报。所以场景可以声明"这一帧是不是高压帧"，
+    // 两套分布分开统计。没有声明的档，高压集合为空，报告里留 0。
+    var heavy = new List<long>(capacity: 1024);
+    var heavyClass = scenario as IScenarioFrameClass;
     var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
     for (var i = 0; i < MeasurementFrames; i++)
     {
         var start = Stopwatch.GetTimestamp();
         scenario.Frame();
-        samples[i] = Stopwatch.GetTimestamp() - start;
+        var elapsed = Stopwatch.GetTimestamp() - start;
+        samples[i] = elapsed;
+        if (heavyClass is { IsHeavyFrame: true }) heavy.Add(elapsed);
     }
     var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
     Array.Sort(samples);
+    var heavySamples = heavy.ToArray();
+    Array.Sort(heavySamples);
     var tickNs = 1_000_000_000d / Stopwatch.Frequency;
-    return new(name, allocated / (double)MeasurementFrames, samples.Average() * tickNs, Percentile(samples, .95) * tickNs, Percentile(samples, .99) * tickNs);
+    // 场景可以在测完之后补自己的判据读数（活动性指标），拿不到就留空。
+    // 这样"无方案率"这类**不是每帧耗时**的量不必挤进纳秒列，也不必为此另开一套测量循环。
+    var report = scenario as IScenarioReport;
+    return new(
+        name,
+        allocated / (double)MeasurementFrames,
+        samples.Average() * tickNs,
+        Percentile(samples, .95) * tickNs,
+        Percentile(samples, .99) * tickNs,
+        // **最大值单列**：审查 §6.5 要求报告"最大观测值"，而 p99 在有界样本上永远看不见尾部。
+        samples[^1] * tickNs,
+        MeasurementFrames,
+        report?.NoPlanRate,
+        report?.Note,
+        heavySamples.Length,
+        heavySamples.Length == 0 ? 0 : Percentile(heavySamples, .99) * tickNs,
+        heavySamples.Length == 0 ? 0 : heavySamples[^1] * tickNs);
 }
 
 static long Percentile(long[] sorted, double percentile) => sorted[(int)Math.Ceiling(sorted.Length * percentile) - 1];
@@ -287,6 +319,13 @@ static List<string> Compare(
     var failures = new List<string>();
     foreach (var profile in actualProfiles)
     {
+        // **不设分配门禁的档**：分配量与环境速度挂钩的档不能当门禁。
+        // `replan high-pressure frames` 的每次搜索跑多少节点由**计算时钟**决定（实测本机 800µs 预算
+        // 换 326 个节点），机器越快展开越多、分配越多。拿它做 B/frame 门禁等于用一台机器的速度
+        // 当阈值——正是本文档"分配是回归信号、延迟不是"这条规则要避免的事。
+        // 它的价值在**耗时分布**（高压帧 p99/max），那一列不进门禁（见 `Compare` 的注释）。
+        if (string.Equals(profile.Name, SpeedBoundProfile, StringComparison.Ordinal))
+            continue;
         var value = baseline[profile.Name];
         var overshoot = profile.BytesPerFrame - value;
         if (overshoot > minAbsoluteBytes && profile.BytesPerFrame > value * (1 + maxRegressionPercent / 100))
@@ -339,10 +378,40 @@ static string Markdown(BenchmarkArtifact artifact) => $"""
 - Warmup: {artifact.WarmupFrames:N0} frames
 - Measurement: {artifact.MeasurementFrames:N0} frames
 
-| Profile | B/frame | Mean (ns) | p95 (ns) | p99 (ns) |
-|---|---:|---:|---:|---:|
-{string.Join(Environment.NewLine, artifact.Profiles.Select(item => $"| {item.Name} | {item.BytesPerFrame:F2} | {item.MeanNanoseconds:F2} | {item.P95Nanoseconds:F2} | {item.P99Nanoseconds:F2} |"))}
+| Profile | B/frame | Mean (ns) | p95 (ns) | p99 (ns) | Max (ns) |
+|---|---:|---:|---:|---:|---:|
+{string.Join(Environment.NewLine, artifact.Profiles.Select(item => $"| {item.Name} | {item.BytesPerFrame:F2} | {item.MeanNanoseconds:F2} | {item.P95Nanoseconds:F2} | {item.P99Nanoseconds:F2} | {item.MaxNanoseconds:F2} |"))}
+{HeavySection(artifact.Profiles)}
 """;
+
+// **高压帧与判据读数单列一段**，理由是审查 §6.5 的两条硬要求：
+// ① "不能用大量 idle 帧降 p99"——所以高压帧的 p99/max 必须与全体分开报，混进上表就看不见了；
+// ② "分别报……无方案率"——它不是耗时，塞进纳秒列会让那一格失去单位。
+// 只有真的报了读数的档才出现在这里；其余档留空而不是写 0，0 是一个会被误读的肯定断言。
+static string HeavySection(IReadOnlyList<BenchmarkProfile> profiles)
+{
+    var reported = profiles.Where(profile => profile.HeavyFrames > 0 || profile.NoPlanRate is not null || profile.Note is not null).ToArray();
+    if (reported.Length == 0)
+        return string.Empty;
+
+    var lines = new List<string>
+    {
+        string.Empty,
+        "## Heavy frames and liveness",
+        string.Empty,
+        "| Profile | Heavy frames | Heavy p99 (ns) | Heavy max (ns) | No-plan rate | Note |",
+        "|---|---:|---:|---:|---:|---:|---|"
+    };
+    foreach (var item in reported)
+    {
+        var share = item.Samples > 0 ? item.HeavyFrames / (double)item.Samples : 0;
+        var noPlan = item.NoPlanRate is { } rate ? $"{rate:P2}" : "-";
+        var note = string.IsNullOrEmpty(item.Note) ? "-" : item.Note.Replace("|", "\\|");
+        lines.Add($"| {item.Name} | {item.HeavyFrames:N0} ({share:P2}) | {(item.HeavyFrames > 0 ? item.HeavyP99Nanoseconds.ToString("F2") : "-")} | {(item.HeavyFrames > 0 ? item.HeavyMaxNanoseconds.ToString("F2") : "-")} | {noPlan} | {note} |");
+    }
+
+    return string.Join(Environment.NewLine, lines);
+}
 static string FindRepositoryRoot()
 {
     var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -604,6 +673,112 @@ sealed class LookupSource(int statusCount) : ICombatFrameSnapshotSource
     }
 }
 
+// **重规划高压帧**：审查 §6.5 的"重规划高压帧"那一项。
+//
+// 这一档量的是规划器**在线跑搜索的那一帧**有多长，而不是所有帧的平均——后者会被
+// 大量 idle 帧摊平，正是审查明令禁止的报法。所以场景声明 `IsHeavyFrame`，
+// `Profile(...)` 把两套分布分开统计。
+//
+// **时钟必须是真计算时钟**（`IComputeClock`，与生产 `CombatRoutineClockProvider` 同源）：
+// 第 84 轮把生产入口接到量化时钟上时，预算在**一次搜索内部**恒定 ⇒ `PlanDeadline` 永不到期
+// ⇒ 每一帧都跑到穷尽，于是这一档会变成"测非预算搜索"，与它要证明的东西无关。
+// 用 `IComputeClock` 而不是手搓 `Stopwatch` 包装，是为了让"这一档的时钟与生产同源"这件事
+// 在类型上就成立。
+sealed class HighPressureReplanScenario : IFrameScenario, IScenarioReport, IScenarioFrameClass
+{
+    private readonly HeadlessCombatHarness _harness = new();
+    private readonly BardPlannerBridge _bridge;
+    private readonly BardObservation _observation = new();
+    private int _attemptsAtFrameStart;
+    private bool _heavy;
+    private long _frames;
+
+    public HighPressureReplanScenario()
+    {
+        _harness.NowMs = 3_000;
+        // **必须配动作表**：不配的话投影出来的 `GcdRemainingMs` 是"未知"，而未知一律判不合法，
+        // 于是候选域只剩等待、搜索一步就穷尽（实测 `lastExpanded=3`）——这一档会变成"量一段空搜索"，
+        // 读数看着很漂亮但与要证明的东西无关。这一行是让"高压"名副其实的前提。
+        _harness.ConfigureActions(ReplanActions);
+        // 真计算时钟：`Stopwatch` 的 ticks 折算成微秒，与 `AEAssist4.Framework.Services.Clock` 同一口径。
+        _bridge = new BardPlannerBridge(clock: new ComputeClock());
+        _frames = 0;
+    }
+
+    // 一份够用的诗人动作表：GCD（重射 + DoT）×2、对齐增益、失血箭族、战歌。id 取自
+    // `src/AEAssist.ACR.Shared/Generated/Facts.g.cs`，不另造数——内核按 id 查表，
+    // 表里没有的 id 在候选域里根本不会出现。
+    private static readonly ActionSamplerEntry[] ReplanActions =
+    [
+        new(new("heavy-shot"), 97, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false),
+        new(new("straight-shot"), 98, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false),
+        new(new("venomous-bite"), 100, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false),
+        new(new("windbite"), 113, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false),
+        new(new("raging-strikes"), 101, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Ogcd, (byte)ActionTargetCompatibility.Self, false),
+        new(new("bloodletter"), 110, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Ogcd, (byte)ActionTargetCompatibility.Hostile, false),
+        new(new("mages-ballad"), 114, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Ogcd, (byte)ActionTargetCompatibility.Self, false),
+    ];
+
+    // 这一帧跑了搜索（`PlanAttempts` 涨了）就是高压帧。用"尝试"而不是"到点"来判，
+    // 是因为预算被用完与搜索穷尽都算高压：两者都是真跑了求解工作。
+    public bool IsHeavyFrame => _heavy;
+
+    public double? NoPlanRate => _bridge.PlanAttempts == 0 ? null : _bridge.EmptyPlanAttempts / (double)_bridge.PlanAttempts;
+
+    public string? Note =>
+        $"attempts={_bridge.PlanAttempts}, empty={_bridge.EmptyPlanAttempts}, deadlineStops={_bridge.DeadlineStops}, "
+        + $"lastExpanded={_bridge.LastPlanExpandedNodes}, lastElapsedUs={_bridge.LastPlanElapsedMicroseconds}, "
+        + $"lastComplete={_bridge.LastPlanIsComplete}, lastStop={_bridge.LastPlanStopReason}";
+
+    public void Frame()
+    {
+        _frames++;
+        _attemptsAtFrameStart = _bridge.PlanAttempts;
+        // 60 fps。屏幕刷新率的细微差异不影响判据——判据是"高压帧占总帧的比例"与"高压帧的尾部耗时"。
+        _harness.NowMs += 16;
+        AssertPublished();
+        _heavy = _bridge.PlanAttempts > _attemptsAtFrameStart;
+    }
+
+    private void AssertPublished()
+    {
+        // `Publish` 返回 false 只会在采样不连贯时出现；这一档的时基是单调递增的，所以它必须为真。
+        // 静默忽略会让"一帧都没跑"看起来像"很快"。
+        if (_harness.Publish(Publish) is false)
+            throw new InvalidOperationException($"the benchmark harness refused to publish frame {_frames}.");
+    }
+
+    private void Publish(CombatFrame frame)
+    {
+        // **把执行窗口填实**：裸帧的 `GcdRemainingMs` / `AnimationLockRemainingMs` 是"读不到"，
+        // 而投影把读不到一律写成未知，`IsLegal` 于是拒绝一切需要 GCD 的动作（"不知道能不能按就先不按"）。
+        // 结果就是搜索域只剩等待、一步穷尽——那样这一档测的是空搜索。填 0 表示"现在就能按"，
+        // 这是高压重规划帧的真实形状（一帧一次决策，GCD 通常正要转好）。
+        // `GcdDurationMs = 2_500` 是诗人的 GCD 时长，见 `BardJobFacts`。
+        var ready = frame with
+        {
+            ExecutionWindow = frame.ExecutionWindow with
+            {
+                GcdDurationMs = 2_500,
+                GcdRemainingMs = 0,
+                AnimationLockRemainingMs = 0,
+            },
+        };
+        _observation.Refresh(ready);
+        _bridge.AdvanceThroughOneEvent(_observation, ready);
+    }
+
+    public void Dispose() => _bridge.Reset();
+
+    // 与 `AEAssist4.Framework.Services.Clock` 同口径的计算时钟（该类型是 internal，这里只能自己实现一份）。
+    private sealed class ComputeClock : ICombatRoutineClock
+    {
+        private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
+
+        public long ElapsedMicroseconds => _stopwatch.ElapsedTicks * 1_000_000L / Stopwatch.Frequency;
+    }
+}
+
 sealed class ReplacementScenario : IFrameScenario
 {
     private readonly CombatScheduler _scheduler = new(false);
@@ -647,7 +822,42 @@ sealed class ReplacementScenario : IFrameScenario
 }
 
 sealed record BenchmarkArtifact(DateTimeOffset Utc, int WarmupFrames, int MeasurementFrames, string Runtime, string? TieredPgo, bool ServerGc, IReadOnlyList<BenchmarkProfile> Profiles);
-sealed record BenchmarkProfile(string Name, double BytesPerFrame, double MeanNanoseconds, double P95Nanoseconds, double P99Nanoseconds);
+// `MaxNanoseconds`、`Samples`、`NoPlanRate`、`Note` 是 R3.2 加的**报告**字段：
+// 审查 §6.5 要求"报告样本数、预热、GC、JIT、系统配置和最大观测值"，还要求单独报"无方案率"。
+// 它们都不参与 `Compare`（门禁只比 `BytesPerFrame`，耗时不可跨机器当阈值），
+// 所以给它们默认值、不写进基线文件——基线里多一列就多一处需要维护的伪阈值。
+sealed record BenchmarkProfile(
+    string Name,
+    double BytesPerFrame,
+    double MeanNanoseconds,
+    double P95Nanoseconds,
+    double P99Nanoseconds,
+    double MaxNanoseconds = 0,
+    int Samples = 0,
+    double? NoPlanRate = null,
+    string? Note = null,
+    int HeavyFrames = 0,
+    double HeavyP99Nanoseconds = 0,
+    double HeavyMaxNanoseconds = 0);
+
+// 场景可以在 `Frame()` 之外额外报一两个**判据读数**（如"这一帧没有可用方案"）。
+// 用可选接口而不是给 `IFrameScenario` 加成员：只读分配的那 13 档没有这些概念，
+// 强迫它们各写一个空实现只会让接口变成噪声。
+interface IScenarioReport
+{
+    /// <summary>没有交出方案的帧占比；null = 这一档不适用。</summary>
+    double? NoPlanRate { get; }
+
+    /// <summary>一句话说明这一档的判据读数（写进报告表下方）。</summary>
+    string? Note { get; }
+}
+
+// 声明"当前这一帧是不是高压帧"，让高压帧的分布单列统计。
+// 审查 §6.5：不能用大量 idle 帧压低 p99，也不能把每 250ms 一次的重规划摊进所有帧。
+interface IScenarioFrameClass
+{
+    bool IsHeavyFrame { get; }
+}
 
 // 基线文件的形状：只有 `name` 与 `bytesPerFrame`，**不留耗时**——耗时不可跨机器或跨次直接当阈值。
 // `note` 是文件自带的人读说明：写回时原样保留（由调用方读出来传进来），不从代码里另造一份。

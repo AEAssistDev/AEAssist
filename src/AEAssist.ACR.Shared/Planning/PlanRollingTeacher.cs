@@ -73,6 +73,12 @@ public static class PlanRollingTeacher
         var expanded = 0;
         var allProven = true;
         var anyFeasible = false;
+        // **滚动的终止档要逐段合并，不能只看最后一段。**
+        //
+        // 中间某一段被上限剪过枝，它之后的每一段都建立在一条"没搜完"的末端上；
+        // 只报最后一段的读数会让整份标签看起来干净。
+        var termination = PlanEpisodeTermination.Unknown;
+        var firstSegment = true;
 
         for (var segment = 0; segment < segmentCount; segment++)
         {
@@ -90,9 +96,20 @@ public static class PlanRollingTeacher
             // "战斗有个已知的更早终点"用的。而滚动语义要的是"本段终点就是本段视界"。
             // 用 `HorizonOf` 会让第 2 段拿到第 1 段的终点 ⇒ 视界等于起点 ⇒ 立刻
             // `IsTerminal` ⇒ **只跑 1 段**（实测 n=1/2/5 步数全是 4）。
+            // **本段的终止档要用钉终点之前的那份状态判。**
+            //
+            // 下一行把 `CombatEndMs` 钉在了段视界上（为了让段末估值可读）。
+            // 而"这一段本来就短于整场战斗"正是要记的事实——用钉过的状态去判，
+            // 每一段都会读成"战斗在段末结束"，`HorizonReached` 这一档永远不可达。
+            var segmentStart = state;
             state.CombatEndMs = horizon;
             var result = PlanOracle.Solve(kernel, state, horizon, limits, candidateBuffer);
             expanded += result.Statistics.ExpandedNodes;
+
+            var segmentTermination = PlanEpisodeTerminations.Classify(
+                segmentStart, horizon, result.OracleStatistics);
+            termination = firstSegment ? segmentTermination : termination.Combine(segmentTermination);
+            firstSegment = false;
 
             if (result.Status != PlanResultStatus.Feasible || !result.Reward.HasScore)
                 break;
@@ -201,7 +218,18 @@ public static class PlanRollingTeacher
                 terminalValue: kernel.EstimateTerminalValue(state, start.NowMs + segmentHorizonMs * segmentCount)),
 
             // 滚动教师同样把**自己那条**轨迹带走（评审 P3-1 的同一个缺陷）。
-            Trajectory = trajectory[..written].ToArray()
+            Trajectory = trajectory[..written].ToArray(),
+
+            // **跨段拼接的终止档是逐段合并出来的**（取更不可信的那一档）。
+            // 只看最后一段会让"中间某段被剪过枝"这件事消失，
+            // 而它之后的每一段都建立在一条没搜完的末端上。
+            Termination = termination,
+
+            // **滚动不是多次独立续跑**：段与段是串起来的（后一段从上一段末端继续），
+            // 所以它算一次 rollout，方差按定义估不出。把它记成 N 会让下游以为
+            // 这些段是同一状态上的平行抽样，而它们根本不是。
+            RolloutCount = 1,
+            ReturnToGoVariance = float.NaN
         };
     }
 

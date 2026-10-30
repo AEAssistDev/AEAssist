@@ -51,6 +51,8 @@ dotnet build AEAssist4.sln -c Experimental
 
 第 4 条**是门禁而不是报告**：拿 `test/AEAssist4.CombatRoutine.Benchmarks/Assets/benchmark-baseline.json` 里的 `B/frame` 逐档比对，任一档超过"相对 +20% 或绝对 +0.05 B/frame"（两条同时满足才算超）即 exit 1；基线文件缺失同样 exit 1。**只比分配、不比耗时**——同机重跑的 mean 能在 30% 幅度上摆动。有意的分配变化用 `--update-baseline` 显式重写基线并一起提交。
 
+`replan high-pressure frames` 这一档**不参与该门禁**（`Program.cs` 的 `SpeedBoundProfile`）：它每次搜索跑多少节点由计算时钟决定，机器越快分配越多，拿它当阈值等于用机器速度当门禁。它仍被测量并单独报告高压帧 p99/max 与无方案率。
+
 `--combat-run` 是三条模拟器命令里唯一跑**连续模拟时间**的那条。计数类断言钉的是**下界**（手写包删除后跑道换成 AI 包；它的决策面在并行调整，精确阈值归 `--ai-run` 与 `AiBardCombatRunTests`）：GCD ≥48 发 / oGCD ≥24 发 / 动作种 ≥15 / 两条 lane 各 ≥6 / ≥8 种 / 合计 ≥70 发（**只在跑道铺的 100 级成立**）。精确观测值逐字进账单。逐发类断言逐对比相邻两发 GCD 的间隔，判据是没有一格 GCD 白白过去，产物是 `Output/<Config>/Simulator/combat-run-trace.csv`。这组数是**推演形状**的函数，形状只由 `CombatRunCheck.EvaluationsPerStep`（`CombatRunCheck.cs:72`，= 一步里生产管线被推几次，目前 2）定义；窗口路径与无头测试都只经 `CombatRunCheck.ObserveAndAdvance`（`CombatRunCheck.cs:242`）推演，所以读数与窗口循环的 update:render 比值无关。改动世界行为时重跑一遍并把观测值抄回 `CombatRunCheck.Verify`。
 
 形状的关系是**单向**的：每步**少于**两次求值会改它（一次时同一段推演读 GCD 47 发 / 合计 75 发），**两次及以上读数饱和**（三次与两次逐字相同）——计数基线证明不了步形状没被改。挡它的是两道闸：`ObserveAndAdvance` 入口的 `FrameCount` 对账（`CombatRunCheck.cs:251-257`，**窗口那份宿主对象 xUnit 看不见，只有这道闸拦得住"窗口又在每帧钩子里补推一次"**），以及无头测试对整场总数的等式断言（1200 步 × `EvaluationsPerStep`）。

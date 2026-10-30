@@ -43,5 +43,9 @@
     <Compile Include="..\AEAssist4.CombatRoutine.Tests\Harness\HarnessRotation.cs" Link="HarnessRotation.cs" />
     <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
+    <!-- `replan high-pressure frames` 这一档量的是**规划器在线重规划**的帧耗时分布（审查 §6.5），
+         夹具就是包自己的 `BardPlannerBridge`（第 84 轮的缺陷、R3.2 的计算时钟都长在那条链上）。
+         没有这个引用就只能测调度器，而"重规划高压帧"恰好不在调度器里。 -->
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
   </ItemGroup>
 </Project>

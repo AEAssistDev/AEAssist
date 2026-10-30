@@ -31,3 +31,8 @@ test/AEAssist4.CombatRoutine.Tests/ACR/
 # 用法：把 `{ "clientId": "...", "clientSecret": "..." }` 写进 config/local/fflogs.json，
 # 命令加 `--credentials=config/local/fflogs.json`（或设 FFLOGS_CLIENT_ID/SECRET 环境变量）。
 config/local/
+
+# 测试用的工作区内 TEMP（`$env:TEMP=.tmp/ae4test`）。不是源：父进程环境的 `%TEMP%` 被拒时
+# （`Directory.CreateDirectory` 抛 `UnauthorizedAccessException`），把 TEMP 指到工作区内是唯一
+# 可复现的绕法，见各测试工程 AGENTS.md 的「验证」一节。
+.tmp/

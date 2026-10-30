@@ -192,6 +192,92 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
+    /// **每个目标各自一份快照，跳伤相位是全局的、刷新不重置。**
+    ///
+    /// <para>
+    /// 三件事必须同时成立，缺一件都会让读数看起来正常而错：
+    /// </para>
+    /// <list type="number">
+    /// <item><description><b>逐目标独立。</b>两个目标各挂一条 DoT、锁定倍率不同（1.25 与 1.0）时，
+    /// 区间收益必须逐目标相加（25 + 20 = 45），而不是"取第一个目标的倍率乘跳数"（40 或 50）。
+    /// 刷其中一个的快照不许动另一个。</description></item>
+    /// <item><description><b>未知不补 1.0。</b>把第二个目标的快照解锁，整段收益必须变 <see cref="float.NaN"/>——
+    /// 按 1.0 兜底会得到 45，与"两个都可知"逐位相同，而这正是被禁的乐观默认值。</description></item>
+    /// <item><description><b>相位全局。</b>跳伤落在绝对时刻 <c>k × 3000</c> 上，与 DoT 何时挂上无关：
+    /// 在 500 毫秒挂上的 DoT 仍然在 3000 跳第一跳（<c>(0,3000]</c> 读 20），
+    /// 在 1000 毫秒刷新之后 <c>(0,9000]</c> 仍是 3 跳（3000/6000/9000 ⇒ 66），
+    /// 不是"从刷新起算 3 秒"（那样会变成 2 跳、40 出头）。</description></item>
+    /// </list>
+    /// </summary>
+    [Fact]
+    public void PerTargetSnapshotsAreIndependentAndTheTickPhaseIsGlobal()
+    {
+        // ① 两个目标，倍率 1.25 与 1.0。
+        var state = StateWithCausticBite(multiplierMilli: 1_250, expiresAtMs: 45_000);
+        state.Enemies[1] = state.Enemies[0];
+        state.Enemies[1].Identity = PlanTargetId.For(401u, 1);
+        state.Enemies[1].Statuses[0].RefreshDotUntil(
+            45_000, 1, PlanFactStamp.Applied, 0, 1_000, 0, 1_600, 0, 1_250);
+        state.EnemyCount = 2;
+
+        // 25 + 20 = 45。取第一个目标的倍率会得到 50，取第二个会得到 40。
+        Assert.Equal(45f, BardRewardModel.PassiveValueOver(state, 0, 3_000), 3);
+        Assert.NotEqual(50f, BardRewardModel.PassiveValueOver(state, 0, 3_000), 3);
+        Assert.NotEqual(40f, BardRewardModel.PassiveValueOver(state, 0, 3_000), 3);
+
+        // 只刷第二个目标（1.0 → 1.4）：25 + 28 = 53，第一个仍是 1.25。
+        var refreshed = state.Clone();
+        refreshed.Enemies[1].Statuses[0].RefreshDotUntil(
+            45_000, 1, PlanFactStamp.Applied, 0, 1_400, 0, 1_600, 0, 1_250);
+        Assert.Equal(53f, BardRewardModel.PassiveValueOver(refreshed, 0, 3_000), 3);
+        Assert.Equal(1_250, refreshed.Enemies[0].Statuses[0].DotSnapshot.DamageMultiplierMilli);
+        Assert.Equal(1_400, refreshed.Enemies[1].Statuses[0].DotSnapshot.DamageMultiplierMilli);
+
+        // ② 解锁第二个目标的快照 ⇒ 未知。按 1.0 补会得到 45（与"都可知"同值），必须不是它。
+        var unknown = state.Clone();
+        unknown.Enemies[1].Statuses[0].DotSnapshot.Unlock();
+        var value = BardRewardModel.PassiveValueOver(unknown, 0, 3_000);
+        Assert.True(float.IsNaN(value), "an unknown snapshot on the second target must make the interval unknown");
+        Assert.NotEqual(45f, value);
+        Assert.NotEqual(0f, value);
+
+        // 第一个目标单独仍然算得出：未知只在它自己那段区间里传播，不是整个模型失效。
+        var single = state.Clone();
+        single.EnemyCount = 1;
+        Assert.Equal(25f, BardRewardModel.PassiveValueOver(single, 0, 3_000), 3);
+
+        // ③ 相位全局：在 500 毫秒挂上，第一跳仍落在 3000（不是从 500 起算的 3500）。
+        var late = StateWithCausticBite(multiplierMilli: 1_000, expiresAtMs: 45_000, lockedAtMs: 500);
+        Assert.Equal(500, late.Enemies[0].Statuses[0].DotSnapshot.LockedAtMs);
+        Assert.Equal(20f, BardRewardModel.PassiveValueOver(late, 0, 3_000), 3);
+        Assert.Equal(0, BardRewardModel.CountTicksOver(0, 3_499) - 1);
+
+        // 在 1000 毫秒刷新（阶段不重置）：(0, 9000] 仍是 3 跳 ⇒ 20 + 23 + 23 = 66。
+        var relocked = late.Clone();
+        relocked.Enemies[0].Statuses[0].RefreshDotUntil(
+            45_000, 1, PlanFactStamp.Applied, 1_000, 1_000, 0, 1_600, 0, 1_250);
+        Assert.Equal(66f, BardRewardModel.PassiveValueOver(relocked, 0, 9_000), 3);
+        // 从刷新起算的相位 (4000, 7000] 只有 2 跳 ⇒ 46，不是 66。
+        Assert.NotEqual(46f, BardRewardModel.PassiveValueOver(relocked, 0, 9_000), 3);
+
+        // ④ **锁定了但倍率读不到**是第三种状态，与"未锁定"不同、与"锁到 1.0"更不同。
+        //
+        // 这种状态在真机上很常见：施加看得到（所以快照锁定、锁定时刻是真的），
+        // 而面板那一刻读不到（所以倍率是 Unknown）。它必须读成未知——
+        // 按 1.0 兜底会得到 20，与"确认它按原样结算"逐位相同。
+        var unreadablePanel = StateWithCausticBite(
+            multiplierMilli: PlanDotSnapshot.UnknownMilli, expiresAtMs: 45_000);
+        var unreadableSlot = unreadablePanel.Enemies[0].Statuses[0];
+        Assert.True(unreadableSlot.DotSnapshot.IsLocked);
+        Assert.Equal(PlanDotSnapshot.UnknownMilli, unreadableSlot.DotSnapshot.DamageMultiplierMilli);
+        Assert.False(BardRewardModel.TryResolveTickWindow(unreadableSlot, 0, 3_000, out _, out _, out _));
+        var unreadable = BardRewardModel.PassiveValueOver(unreadablePanel, 0, 3_000);
+        Assert.True(float.IsNaN(unreadable), "a locked snapshot with an unreadable multiplier must stay unknown");
+        Assert.NotEqual(20f, unreadable);
+        Assert.NotEqual(25f, unreadable);
+    }
+
+    /// <summary>
     /// **算不出视界分时是 <see cref="float.NaN"/>，不是 <c>0</c>；算得出时确实是 0。**
     ///
     /// <para>
@@ -284,7 +370,7 @@ public sealed class BardRewardTests
     //
     // 敌人身上挂 1200（烈毒咬，20/跳），快照在 0 毫秒锁定、倍率按千分比给；
     // 自己身上挂一个"提供倍率的 buff"（测试 2 会把它到期清掉，验证快照不跟着变）。
-    private static PlannerState StateWithCausticBite(int multiplierMilli, long expiresAtMs)
+    private static PlannerState StateWithCausticBite(int multiplierMilli, long expiresAtMs, long lockedAtMs = 0)
     {
         var state = default(PlannerState);
         state.NowMs = 0;
@@ -326,7 +412,7 @@ public sealed class BardRewardTests
             expirationAtMs: expiresAtMs,
             stacks: 1,
             stamp: PlanFactStamp.Applied,
-            lockedAtMs: 0,
+            lockedAtMs: lockedAtMs,
             damageMultiplierMilli: multiplierMilli,
             criticalHitRateMilli: 0,
             criticalHitMultiplierMilli: 1_600,

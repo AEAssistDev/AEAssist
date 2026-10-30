@@ -103,8 +103,10 @@ public sealed partial class SimulatedCombatWorld
         Array.Clear(_usedActionCounts);
         // 武器技能序号也是"这一场"的账：同一个 setup 必须从第 1 发起数。
         _weaponUseCount = 0;
-        // 运气脚本是**这一场**的声明：上一场的脚本不该跟着进这一场（缺失 = 内置节拍）。
+        // 运气脚本是**这一场**的声明：上一场的脚本不该跟着进这一场（缺失 = 内置采样）。
         _procScript = null;
+        // 世界线的 seed 也是"这一场"的身份：同一 setup 必须从同一条运气起跑。
+        ProcSeed = SimulatedProcSampler.DefaultSeed;
         // 复唱（动作与道具）、动画锁、咏唱也都清掉，于是**同一个 setup 一定给出同一个起点**，
         // 与"同一 setup + 同一推进序列 → 逐帧一致"这条要求对得上。阶段 0 只有道具复唱，当时
         // 按"游戏自己维护的计时不会因为换个场景归零"保留；动作复唱组进来之后这条会变成
@@ -282,15 +284,39 @@ public sealed partial class SimulatedCombatWorld
     // 它不描述"已经发生了几次"，只描述"第几发/第几次判定该给"。
 
     /// <summary>
+    /// 这条世界线的随机 seed：所有**没被脚本接管**的随机判定都由它决定（今天只有鹰眼，
+    /// 诗心的采样走量谱模型自己的键、同样读这个 seed）。
+    ///
+    /// <para>
+    /// <b>为什么 seed 归世界而不归量谱模型。</b>模型会在 `Reset` / `SetGauge` / 死亡时被换掉；
+    /// seed 存在模型里就等于"换个模型换一条运气"，而"同一个 setup 一定给出同一个起点"是本工程的
+    /// 硬约定。世界是那个不会中途被换的对象，所以它才是持有者。
+    /// </para>
+    /// <para>
+    /// <b>它只是世界线的身份，不是策略的输入。</b>planner 拿不到它（内核构造器没有 seed 参数，
+    /// 有反射门钉住），拿到的只有概率分布。
+    /// </para>
+    /// </summary>
+    public ulong ProcSeed { get; private set; } = SimulatedProcSampler.DefaultSeed;
+
+    /// <summary>
+    /// 换一条世界线（setup 阶段）。同一个 seed 永远重放出同一条运气，换 seed 就是另一条——
+    /// 这是"改世界未来 seed 不改当前首动作"那条门的操作面。
+    /// </summary>
+    public void DeclareProcSeed(ulong seed) => ProcSeed = seed;
+
+    /// <summary>
     /// 声明这一场的运气脚本（鹰眼 / 诗心）。只在 setup 阶段声明；`null` = 不声明。
     ///
-    /// **兼容性保证**：没声明（或声明的脚本在某个接缝上是空的）时，那个接缝仍走世界原有的确定性节拍，
-    /// 读数与引入脚本之前逐位相同。两个接缝各自独立：只脚本化诗心不会关掉鹰眼的内置节拍。
-    /// 声明之后世界不再自己决定这些 proc——脚本是唯一来源，不会与 `EveryNthUse` 双触发。
+    /// **兼容性保证**：没声明（或声明的脚本在某个接缝上是空的）时，那个接缝走内置的
+    /// **概率采样**（`SimulatedProcSampler`，seed 取自 <see cref="ProcSeed"/>），
+    /// 而不是 R1.2 之前那条 4/5 的确定性节拍——后者已被替换。
+    /// 两个接缝各自独立：只脚本化诗心不会关掉鹰眼的采样。
+    /// 声明之后世界不再自己决定这些 proc——脚本是唯一来源，不会与概率采样双触发。
     /// </summary>
     public void DeclareProcScript(SimulatedProcScript? script) => _procScript = script;
 
-    /// <summary>这一场声明的运气脚本；null = 没声明（两个接缝都按内置节拍）。报告与训练器读它。</summary>
+    /// <summary>这一场声明的运气脚本；null = 没声明（两个接缝都按内置采样）。报告与训练器读它。</summary>
     public SimulatedProcScript? ProcScript => _procScript;
 
     // ── 量谱累积规则声明（setup 阶段）──────────────────────────────────

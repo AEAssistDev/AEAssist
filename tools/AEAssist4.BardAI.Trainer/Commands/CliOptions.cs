@@ -112,58 +112,6 @@ internal sealed class CliOptions
     /// </summary>
     public int RegretLimit { get; private set; }
 
-    /// <summary>
-    /// `--prices=<path>`（D3，opt-in）：`brd-prices-v1` 的五个影子价格。null（默认）= 叶子不带价格项，
-    /// 评估路径与没有这个开关时逐位相同。装载在 `Parse` 末尾一次做完（schema/version/factsHash/pricesHash 全对才收）。
-    /// </summary>
-    public string? PricesPath { get; private set; }
-
-    /// <summary>
-    /// `--utility=<path>`（D4，opt-in）：`brd-utility-v1` 的续期价值系数。null（默认）= 叶子不带价值项，
-    /// 评估路径与没有这个开关时逐位相同。装载在 `Parse` 末尾一次做完
-    /// （schema/version/featureCount/features/factsHash/utilityHash 全对才收）。
-    /// </summary>
-    public string? UtilityPath { get; private set; }
-
-    /// <summary>`eval utility --utility-max-states=N`：最多采多少状态（0 = 不设上限；缩减轮默认 240）。</summary>
-    public int UtilityMaxStates { get; private set; } = UtilityCommand.DefaultMaxStates;
-
-    /// <summary>`eval utility --utility-stride=N`：每 N 个决策点取一个（默认 4）。</summary>
-    public int UtilityStride { get; private set; } = UtilityCommand.DefaultStride;
-
-    /// <summary>`eval utility --utility-mc-states=N`：Monte-Carlo 校验的状态数上限（默认 12；0 = 不算）。</summary>
-    public int UtilityMonteCarloStates { get; private set; } = UtilityCommand.DefaultMonteCarloStates;
-
-    /// <summary>`eval utility --utility-iterations=N`：拟合值迭代的最大轮数（计划要求 ~10）。</summary>
-    public int UtilityIterations { get; private set; } = UtilityCommand.DefaultIterations;
-
-    /// <summary>`eval utility --utility-lambda=λ`：岭惩罚（按 `mean(diag(XᵀX))` 缩放；0 = 普通最小二乘）。</summary>
-    public double UtilityLambda { get; private set; } = UtilityCommand.DefaultLambda;
-
-    /// <summary>`eval utility --utility-holdout-every=N`：每 N 个状态留出 1 个（默认 5）。</summary>
-    public int UtilityHoldoutEvery { get; private set; } = UtilityCommand.DefaultHoldoutEvery;
-
-    /// <summary>`eval utility --utility-ruler=off|from:to`：判据②的配对 seed 区间（缩减轮默认 0:8）。</summary>
-    public string UtilityRuler { get; private set; } = UtilityCommand.DefaultRuler;
-
-    /// <summary>
-    /// `eval utility --utility-model=state|advantage`（默认 `state` = 第一轮）。只由 `eval utility` 消费；
-    /// `advantage` 拟合 44 个状态特征 + 21 个动作特征的动作条件 Q（叶子取 `max_a Q(s,a)`）。
-    /// </summary>
-    public string UtilityModelName { get; private set; } = "state";
-
-    /// <summary>`--utility-model` 是否被显式给过（其它命令传它必须退出码 2，而不是静默忽略）。</summary>
-    public bool UtilityModelSpecified { get; private set; }
-
-    /// <summary>`eval prices --price-stride=N`：每 N 个决策点取一个状态（确定性抽样；默认 4）。</summary>
-    public int PriceStride { get; private set; } = 4;
-
-    /// <summary>`eval prices --price-max-states=N`：每场最多取 N 个状态（默认 48；预算超了就调小它）。</summary>
-    public int PriceMaxStates { get; private set; } = 48;
-
-    /// <summary>`eval prices --holdout-every=N`：每 N 个状态取 1 个留出（默认 5；下标 0 起算）。</summary>
-    public int HoldoutEvery { get; private set; } = 5;
-
     public string? ExportPath { get; private set; }
     public bool LockBurst { get; private set; }
     public bool LockDot { get; private set; }
@@ -392,24 +340,6 @@ internal sealed class CliOptions
                 // eval decisions：两跑逐字节校验 + D2 的后悔评估上限。
                 case "verify": options.VerifyDecisions = true; break;
                 case "regret": options.RegretLimit = CliOptionParsing.ParseInt(key, value); break;
-                // D3：影子价格的输入/输出。
-                case "prices": options.PricesPath = CliOptionParsing.Require(key, value); break;
-                case "price-stride": options.PriceStride = CliOptionParsing.ParseInt(key, value); break;
-                case "price-max-states": options.PriceMaxStates = CliOptionParsing.ParseInt(key, value); break;
-                case "holdout-every": options.HoldoutEvery = CliOptionParsing.ParseInt(key, value); break;
-                // D4：价值层的输入/输出与缩减轮 cap。
-                case "utility": options.UtilityPath = CliOptionParsing.Require(key, value); break;
-                case "utility-max-states": options.UtilityMaxStates = CliOptionParsing.ParseInt(key, value); break;
-                case "utility-stride": options.UtilityStride = CliOptionParsing.ParseInt(key, value); break;
-                case "utility-mc-states": options.UtilityMonteCarloStates = CliOptionParsing.ParseInt(key, value); break;
-                case "utility-iterations": options.UtilityIterations = CliOptionParsing.ParseInt(key, value); break;
-                case "utility-lambda": options.UtilityLambda = CliOptionParsing.ParseDouble(key, value); break;
-                case "utility-holdout-every": options.UtilityHoldoutEvery = CliOptionParsing.ParseInt(key, value); break;
-                case "utility-ruler": options.UtilityRuler = CliOptionParsing.Require(key, value); break;
-                case "utility-model":
-                    options.UtilityModelName = CliOptionParsing.Require(key, value);
-                    options.UtilityModelSpecified = true;
-                    break;
                 case "export": options.ExportPath = CliOptionParsing.Require(key, value); break;
                 case "lock-burst": options.LockBurst = true; break;
                 case "lock-dot": options.LockDot = true; break;
@@ -569,44 +499,12 @@ internal sealed class CliOptions
             throw new ArgumentException("--workers must be at least 1.");
         if (options.RegretLimit < 0)
             throw new ArgumentException("--regret must not be negative (0 = off).");
-        if (options.PriceStride < 1)
-            throw new ArgumentException("--price-stride must be at least 1.");
-        if (options.PriceMaxStates < 1)
-            throw new ArgumentException("--price-max-states must be at least 1.");
-        if (options.HoldoutEvery < 2)
-            throw new ArgumentException("--holdout-every must be at least 2.");
-        if (options.UtilityMaxStates < 0)
-            throw new ArgumentException("--utility-max-states must not be negative (0 = no cap).");
-        if (options.UtilityStride < 1)
-            throw new ArgumentException("--utility-stride must be at least 1.");
-        if (options.UtilityMonteCarloStates < 0)
-            throw new ArgumentException("--utility-mc-states must not be negative (0 = no Monte-Carlo check).");
-        if (options.UtilityIterations < 1)
-            throw new ArgumentException("--utility-iterations must be at least 1.");
-        if (!(options.UtilityLambda >= 0d) || !double.IsFinite(options.UtilityLambda))
-            throw new ArgumentException("--utility-lambda must be finite and >= 0 (0 = ordinary least squares).");
-        if (options.UtilityHoldoutEvery < 2)
-            throw new ArgumentException("--utility-holdout-every must be at least 2.");
-        if (!BardUtility.TryParseModel(options.UtilityModelName, out _))
-            throw new ArgumentException("--utility-model must be 'state' or 'advantage'.");
         // D6 的两个结构整数：oGCD 预算超过一个集合的缓冲容量只是越界，GCD 分支超过动作总数只是空转。
         if (options.Episode.OgcdPerSlot is < 1 or > BardSequenceSearch.MaxOgcdOptions)
             throw new ArgumentException(
                 $"--ogcd-per-slot must be in [1, {BardSequenceSearch.MaxOgcdOptions}].");
         if (options.Episode.GcdBranches is < 1 || options.Episode.GcdBranches > BardActions.Count)
             throw new ArgumentException($"--gcd-branches must be in [1, {BardActions.Count}].");
-
-        // D4：价值层与 D3 的价格层互斥（叶子里只允许一个终端项；同给会让"哪一层生效"读不出来）。
-        if (options.UtilityPath is not null && options.PricesPath is not null)
-            throw new ArgumentException("--utility and --prices are mutually exclusive (the leaf takes one terminal term).");
-
-        // D3：价格层是 opt-in 的一份输入。装载放在这里（所有子命令共用同一份 `EpisodeOptions`），
-        // 装载失败走 `Program.Main` 的 InvalidDataException 出口（退出码 2），不静默退回"没有价格"。
-        if (options.PricesPath is { } pricesPath)
-            options.Episode = options.Episode with { Prices = PriceDocument.Load(pricesPath) };
-        // D4：价值层同一条纪律。
-        if (options.UtilityPath is { } utilityPath)
-            options.Episode = options.Episode with { Utility = UtilityDocument.Load(utilityPath) };
 
         // 时间轴在最后统一解析：`--episode-ms` 没给时按它推一个够用的长度（否则十分钟的战斗
         // 只跑前 120 秒，"窗口一个都没走到"而读数看着正常）。boss 轴是 `Schedules/*.json`

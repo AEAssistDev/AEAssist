@@ -78,6 +78,63 @@ public readonly record struct PlanTeacherLabel(
     public bool IsValueEstimate { get; init; }
 
     /// <summary>
+    /// **这次标注为什么停下来**（真实终局 vs 我们只是不再往下看了）。
+    ///
+    /// <para>
+    /// 计划 §7.1 第 3 条要求"真实战斗结束为 terminal；预算截止是 truncated，不给零尾回报"。
+    /// 本字段就是那条纪律的载体。它**不能**由 <see cref="Confidence"/> 推出来：
+    /// 一次把视界钉在战斗终点上的穷举既是 <see cref="PlanTeacherConfidence.Proven"/>
+    /// 又是真终局；一次在战斗打到一半时到点的搜索既 <c>BudgetLimited</c> 又是截断。
+    /// </para>
+    /// <para>
+    /// 具名 <c>init</c> 属性、默认 <see cref="PlanEpisodeTermination.Unknown"/>：
+    /// 位置参数一改，按旧形状编译的调用方会在运行期对不上。
+    /// <b>默认值是"不知道"，不是"战斗打完了"</b>——一个没填这个字段的标签
+    /// 不许被下游当成终局样本。
+    /// </para>
+    /// </summary>
+    public PlanEpisodeTermination Termination { get; init; }
+
+    /// <summary>
+    /// 这条标签是**几次独立续跑**的均值。1 表示单次，0 表示没跑（不可用标签）。
+    ///
+    /// <para>
+    /// 计划 §7.1 第 3 条："同一状态多次独立完整续跑，标签为未来事件收益的均值，
+    /// 记录方差、rollout 数、教师版本/预算、截断原因"。单次续跑的标签值里混着
+    /// "这个状态多好"与"这一次掷出了什么"，两者不可分；<see cref="ReturnToGoVariance"/>
+    /// 是唯一能说明这件事的读数。
+    /// </para>
+    /// <para>
+    /// **1 与大于 1 的差别要能被下游看见**：方差在 n=1 时按定义不可估，
+    /// 若把它记成 0，一批"只跑了一次"的标签会与"跑了八次、每次都一样"的标签同形。
+    /// </para>
+    /// </summary>
+    public int RolloutCount { get; init; }
+
+    /// <summary>
+    /// 多次续跑之间 <see cref="ReturnToGo"/> 的**样本方差**。
+    ///
+    /// <para>
+    /// <c>NaN</c> 表示**估不出来**（<see cref="RolloutCount"/> &lt; 2，或其中有读不出的 rollout）。
+    /// 不用 0 顶替：0 是"每次都一模一样"，那是一个强得多的断言，
+    /// 而把它当成默认值会让所有单次标签都声称自己零方差。
+    /// </para>
+    /// </summary>
+    public float ReturnToGoVariance { get; init; }
+
+    /// <summary>
+    /// 这条标签**能不能当终局样本**：可用，且终止档是真的终局。
+    ///
+    /// <para>
+    /// 单独一个判据而不是让调用方自己 `&& label.Termination.IsTerminal()`：
+    /// "能用"（数值可读）与"能当终局用"是两件事。
+    /// 一条 <see cref="PlanEpisodeTermination.HorizonReached"/> 的标签可以进训练，
+    /// 但它的末端那笔 0 不是"没有未来"——拿它当终局目标会把"窗口结束"教成"战斗打完了"。
+    /// </para>
+    /// </summary>
+    public readonly bool IsTerminalSample => IsUsable && Termination.IsTerminal();
+
+    /// <summary>
     /// 用**已知的估值分量**构造一份标签，并据此决定 <see cref="IsValueEstimate"/>。
     ///
     /// <para>
@@ -105,13 +162,28 @@ public readonly record struct PlanTeacherLabel(
     public readonly bool CanBeReplayed => IsUsable && Trajectory.Length > 0;
 
     /// <summary>"没算出来"的标签：数值 `NaN`、可信度 `Unusable`。</summary>
-    public static PlanTeacherLabel Unusable(long stateKey, long atMs) => new(
+    /// <remarks>
+    /// <paramref name="termination"/> 默认 <see cref="PlanEpisodeTermination.Unknown"/>：
+    /// 没算出来就没有终止可言。**调用方可以把它填成具体的截断档**
+    /// （例如"预算用完所以没算出解"），那比一个笼统的 Unusable 有用得多——
+    /// 但它绝不能被填成真终局：没有数值的标签不能声称"战斗在我算的那里结束了"。
+    /// </remarks>
+    public static PlanTeacherLabel Unusable(
+        long stateKey,
+        long atMs,
+        PlanEpisodeTermination termination = PlanEpisodeTermination.Unknown) => new(
         StateKey: stateKey,
         AtMs: atMs,
         ReturnToGo: float.NaN,
         Confidence: PlanTeacherConfidence.Unusable,
         ExpandedNodes: 0,
-        StepCount: 0);
+        StepCount: 0)
+    {
+        Termination = termination,
+        // 没跑过：次数 0、方差估不出。
+        RolloutCount = 0,
+        ReturnToGoVariance = float.NaN
+    };
 }
 
 /// <summary>

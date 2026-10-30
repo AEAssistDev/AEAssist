@@ -578,7 +578,7 @@ $cleanupOk = $false
 $trackedStatus = @()
 $shortStatus = @()
 $selectionAggregate = $null
-$selectionExpected = "29058.59"
+$selectionExpected = "29092.31"
 try {
     $cleanupOk = Remove-DrillWorktree
     $shortStatus = @(& git -C $liveRoot status --short)

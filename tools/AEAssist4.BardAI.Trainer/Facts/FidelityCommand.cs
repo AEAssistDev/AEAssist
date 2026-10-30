@@ -270,6 +270,7 @@ public static class FidelityCommand
             definitions = new
             {
                 cast = "canonical arm = ProcScriptDeriver + DirectWorldReplay 500 ms queue acceptance, 20 ms step; one-to-one greedy by (actionId, lane) with |executedAtMs - logAtMs| <= 100 ms; rate = matched / log mapped casts (GCD + oGCD)",
+                strictCast = "R1.4 certification lane, separate from the ratchet above. One-to-one by (actionId, lane, target); a log cast on the boss never matches a world cast on an add or on the player. Both sides report their own denominator: recall = matched / log events, precision = matched / world events, missRate = (missing on both sides) / (log + world). Item / unmapped / target-less rows are excluded explicitly under parses[].strict.excluded instead of silently leaving the denominator. The time tolerance is |executedAtMs - logAtMs| <= 100 ms against cast start; no per-parse offset search is permitted, only one calibration-frozen global offset",
                 directArm = "same replay without the proc script; attribution only, never the gate",
                 dotWindow = "window = [apply/refresh debuff event time, earliest of next same-status same-target event / removedebuff / fight end); only windows on the parse's boss actor count; a window with zero log ticks is excluded from the denominator and reported as dot.emptyWindows; pass iff |worldTicks - logTicks| <= 1 AND at least (logTicks - 1) log ticks pair one-to-one with a world tick within 100 ms; rate = passed windows / windows",
                 dotScope = DotScope,
@@ -313,6 +314,20 @@ public static class FidelityCommand
                 note = "skipped counts mapped GCD+oGCD log casts whose action the world table cannot execute; they stay in n (the denominator is unchanged this round). Items/unmapped rows are outside n and are only listed under reasons",
                 canonical = CastBlock(measurement.Cast),
                 direct = CastBlock(measurement.Direct),
+                // R1.4 严格口径也是 cast 的一个视角：与 canonical / direct 并列放在 casts 下，
+                // 因为它的分母就是 cast 行，不是另一件事。
+                strict = new
+                {
+                    matched = measurement.Strict.Matched,
+                    logTotal = measurement.Strict.LogTotal,
+                    worldTotal = measurement.Strict.WorldTotal,
+                    recall = measurement.Strict.Recall,
+                    precision = measurement.Strict.Precision,
+                    missRate = measurement.Strict.MissRate,
+                    unmatchedLog = measurement.Strict.UnmatchedLog.Count,
+                    unmatchedWorld = measurement.Strict.UnmatchedWorld.Count,
+                    excluded = measurement.Strict.Excluded.Count,
+                },
             },
             dot = new
             {
@@ -548,6 +563,20 @@ public static class FidelityCommand
                     matched = parse.Direct.Matched,
                     rate = parse.Direct.Rate,
                 },
+                // R1.4 严格口径：与上面的棘轮并列输出。分母含日志里所有 mapped 的 gcd/ogcd，
+                // 双向遗漏都写出来，排除项单独列（不静默从分母消失）。
+                strict = new
+                {
+                    matched = parse.Strict.Matched,
+                    logTotal = parse.Strict.LogTotal,
+                    worldTotal = parse.Strict.WorldTotal,
+                    recall = parse.Strict.Recall,
+                    precision = parse.Strict.Precision,
+                    missRate = parse.Strict.MissRate,
+                    unmatchedLog = parse.Strict.UnmatchedLog.Count,
+                    unmatchedWorld = parse.Strict.UnmatchedWorld.Count,
+                    excluded = parse.Strict.Excluded.Count,
+                },
                 dot = new
                 {
                     n = parse.Dot.Windows,
@@ -586,6 +615,9 @@ public static class FidelityCommand
                 count = reason.Count,
             }).ToArray(),
             blockedByHarness = HarnessLimits,
+            // R1.4 认证门：与上面的棘轮并列，但**不并进 gate**。它回答"世界复现了日志没有"，
+            // 四态里 UNTESTED 与 FAIL 都让 certification.verdict 不是 pass。
+            certification = CertificationBlock(FidelityCertificationBuilder.Build(measurement)),
             untested = Untested(measurement),
         };
     }
@@ -716,6 +748,30 @@ public static class FidelityCommand
             statusId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     }
 
+    /// <summary>
+    /// 认证块。四态直接落字符串，`measured` 在分母为 0 时是 <c>null</c>——写 0 会被读成"全错"。
+    /// `verdict` 与 `certifies` 由 `FidelityCertification` 推，不在这里另立一套判据。
+    /// </summary>
+    private static object CertificationBlock(IReadOnlyList<FidelityCertification.Item> items)
+    {
+        return new
+        {
+            verdict = FidelityCertification.Verdict(items),
+            certifies = FidelityCertification.Certifies(items),
+            note = "certification is separate from the gate above: the gate is a regression ratchet (threshold = measured - 2.0 pp), this block applies the fixed 99/95/95/100 bar. UNTESTED is not a pass, and any UNTESTED or FAIL keeps verdict away from pass",
+            items = items.Select(item => new
+            {
+                key = item.Key,
+                target = item.Target,
+                measured = item.Measured,
+                numerator = item.Numerator,
+                denominator = item.Denominator,
+                status = item.Status,
+                detail = item.Detail,
+            }).ToArray(),
+        };
+    }
+
     private static IReadOnlyList<string> Untested(FidelityFightMeasurement measurement)
     {
         var items = new List<string>();
@@ -724,6 +780,22 @@ public static class FidelityCommand
             if (parse.EventsAvailable)
                 continue;
             items.Add($"no log events for {parse.Report}:f{parse.FightId} ({parse.EventsReason}) - cast still measured, DoT/buff excluded");
+        }
+
+        // R1.4 的认证缺口从 certification 块**派生**，不在这里再手写一遍：两处各写一份迟早会
+        // 对不上，而这份清单的作用正是"别把 gate=pass 读成世界复现了日志"。
+        // 只报 UNTESTED（真正没量出来的），NOT-APPLICABLE 有结构理由，不算缺口。
+        var certification = FidelityCertificationBuilder.Build(measurement);
+        if (FidelityCertification.Verdict(certification) != "pass")
+        {
+            items.Add("certification 99/95/95/100 is NOT met by this report: the gate above is a regression ratchet (threshold = measured - 2.0 pp), not a fidelity certificate");
+        }
+
+        foreach (var item in certification)
+        {
+            if (item.Status != FidelityCertification.Status.Untested)
+                continue;
+            items.Add($"certification item '{item.Key}' is UNTESTED: {item.Detail}");
         }
 
         return items;
@@ -768,6 +840,28 @@ public static class FidelityCommand
                     passed = reportOnly
                         ? (bool?)null
                         : Passes(row.Measurement.Cast.Matched, row.Measurement.Cast.Total, row.Thresholds.Cast),
+                },
+                // R1.4 严格口径：认证看这一个，棘轮看上面那一个。两者分母不同，不许互相替代。
+                strict = new
+                {
+                    matched = row.Measurement.Strict.Matched,
+                    logTotal = row.Measurement.Strict.LogTotal,
+                    worldTotal = row.Measurement.Strict.WorldTotal,
+                    recall = row.Measurement.Strict.Recall,
+                    precision = row.Measurement.Strict.Precision,
+                    missRate = row.Measurement.Strict.MissRate,
+                    gcd = new
+                    {
+                        matched = row.Measurement.Strict.GcdMatched,
+                        logTotal = row.Measurement.Strict.GcdLogTotal,
+                        worldTotal = row.Measurement.Strict.GcdWorldTotal,
+                    },
+                    ogcd = new
+                    {
+                        matched = row.Measurement.Strict.OgcdMatched,
+                        logTotal = row.Measurement.Strict.OgcdLogTotal,
+                        worldTotal = row.Measurement.Strict.OgcdWorldTotal,
+                    },
                 },
                 dot = new
                 {
@@ -822,6 +916,8 @@ public static class FidelityCommand
                 },
                 passed = reportOnly ? (bool?)null : row.Gate == "pass",
                 gate = row.Gate,
+                // R1.4 认证门：逐副本四态。它不改上面的 gate，也不被 gate 影响。
+                certification = CertificationBlock(FidelityCertificationBuilder.Build(row.Measurement)),
                 report = row.Report,
             }).ToArray(),
         };

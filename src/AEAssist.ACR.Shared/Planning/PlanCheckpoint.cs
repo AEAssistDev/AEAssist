@@ -213,8 +213,13 @@ public static class PlanCheckpoint
         out float accumulated)
     {
         var state = start;
-        if (PlannerClock.IsKnown(horizonMs))
-            state.CombatEndMs = horizonMs;
+
+        // 与 `PlanIndependentReplay.TryReplay` 同一条：视界裁进状态必须显式
+        // （`PlanScoringWindow.Prepare`），且只在"视界早于真实终点"时才裁。
+        // 那次裁剪的结果也不进本方法的判决——`PlanCheckpoint` 比的是**同一视界下的两个分数**
+        // 是否相等，两边用同一个 `Prepare` 就一致；"这个分数是不是下界"由
+        // `PlanIndependentReplayResult.IsTruncated` 报给真正需要它的调用方。
+        PlanScoringWindow.Prepare(ref state, horizonMs);
 
         var total = 0f;
         for (var index = 0; index < steps.Length; index++)
