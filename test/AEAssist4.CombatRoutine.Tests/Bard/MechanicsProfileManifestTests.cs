@@ -108,6 +108,13 @@ public class MechanicsProfileManifestTests
 
         Assert.NotEqual(baseline, MechanicsProfileHash.Compute(
             Mutate(source, 36977, spec => spec with { ConsumedStatuses = [] })));
+
+        Assert.NotEqual(baseline, MechanicsProfileHash.Compute(
+            Mutate(source, 7409, spec => spec with { ConsumeOnlyFirstAvailableStatus = false })));
+
+        // 择一消耗按顺序裁决，不能把状态集合排序后当成相同机制。
+        Assert.NotEqual(baseline, MechanicsProfileHash.Compute(
+            Mutate(source, 7409, spec => spec with { ConsumedStatuses = [3861, 128] })));
     }
 
     [Fact]

@@ -105,41 +105,39 @@ public sealed class BardCapacityGateTests
     }
 
     /// <summary>
-    /// **声明了 proc 节拍的动作，条数必须装得下**（<see cref="PlanCapacity.ActionUseCounters"/>）。
+    /// **事实表里的每一条动作都要装得下**（<see cref="PlanCapacity.ActionUseCounters"/>）。
     ///
     /// <para>
     /// "第几次提交"是鹰眼这类 proc 的相位（R1.2 起按 <c>ProcPermille</c> 采样，不再是
     /// "每第 N 次"）。表满时 <see cref="PlannerState.RecordActionUse"/>
-    /// 会抛——那是刻意的，但更早的一步是：容量得先够。这里从事实表数"有多少条动作声明了 proc 采样率"。
+    /// 会抛——那是刻意的，但更早的一步是：容量得先够。
+    /// </para>
+    /// <para>
+    /// <b>分母是全部动作，不是"声明了 proc 采样率的那几条"。</b> 这条测试曾经只数
+    /// proc 门控的 7 条（容量当时是 16），于是"深搜走过 16 条不同动作就会抛"这件事
+    /// 在门禁上完全看不见——实测 12 格视界的 216 次尝试里 204 次抛在
+    /// `PlanCapacity.ActionUseCounters is 16`，症状是"计划一个都交不出来"。
+    /// 计数的真实范围由 <see cref="TheUseCounterAdvancesForActionsWithoutStatuses"/> 钉住。
     /// </para>
     /// </summary>
     [Fact]
-    public void EveryProcGatedActionIsRepresentable()
+    public void EveryActionInTheFactTableIsRepresentable()
     {
-        var gated = new SortedSet<int>();
+        var actions = new SortedSet<int>();
         foreach (var spec in BardActionTable.Actions)
-        {
-            foreach (var status in spec.AppliedStatuses)
-            {
-                if (status.ProcPermille > 0)
-                {
-                    gated.Add(spec.ActionId);
-                    break;
-                }
-            }
-        }
+            actions.Add(spec.ActionId);
 
-        Assert.NotEmpty(gated);
+        Assert.NotEmpty(actions);
         Assert.True(
-            gated.Count <= PlanCapacity.ActionUseCounters,
-            $"{gated.Count} actions declare a proc rhythm but PlanCapacity.ActionUseCounters is "
-            + $"{PlanCapacity.ActionUseCounters}; the rhythm would silently stop advancing.");
+            actions.Count <= PlanCapacity.ActionUseCounters,
+            $"{actions.Count} actions exist in the fact table but PlanCapacity.ActionUseCounters is "
+            + $"{PlanCapacity.ActionUseCounters}; a search that walks more distinct actions than that throws.");
 
         // 起点是空表：没有任何动作被记过次数（"还没打过"与"打过 0 次"是同一个状态，不需要区分）。
         var kernel = new BardPlanningKernel(120_000);
         var start = kernel.CreateStart();
         Assert.Equal(0, start.ActionUseCount);
-        foreach (var actionId in gated)
+        foreach (var actionId in actions)
             Assert.Equal(0, start.ActionUseCountOf(actionId));
     }
 
@@ -296,19 +294,15 @@ public sealed class BardCapacityGateTests
         Assert.Equal(1, state.ActionUseCountOf(7405));
 
         // 复唱 90 秒，等过了再打第二发。
-        // 复唱 90 秒，等过了再打第二发。
         //
-        // **推进上限要留在视界之内。** 这里原来写 `300_000`，也就是推进到视界本身；
-        // 而 `NowMs == 视界` 是**终止状态**（oracle 在那里报
-        // `Infeasible(WindowTooShort)`），终止状态没有任何合法动作。
-        // 这条测试因此长期依赖"`IsLegal` 不检查终止"这个缺陷才能通过。
-        // 现在 `IsLegal` 与 `CandidateActions` 同源，夹具必须停在视界之前。
-        while (state.NowMs < 91_000)
-        {
-            if (!kernel.AdvanceToNextEvent(state, 120_000, out var next, out _))
-                break;
-            state = next;
-        }
+        // **用一等动作 `PlanAction.Wait` 等，不借推进步。** `AdvanceToNextEvent` 现在
+        // 不许在 GCD 就绪时跨过去（否则"站着不动让 DoT 自己跳"在搜索眼里比出一发更值钱），
+        // 而这里的 GCD 一直就绪——它等的不是 GCD，是这一发自己的 90 秒复唱。
+        // 等待正好是一等动作要回答的问题，所以夹具走那条路，而不是绕过门禁。
+        var wait = PlanAction.Wait(91_000);
+        Assert.True(kernel.IsLegal(state, wait, out var waitWhy), waitWhy);
+        Assert.True(kernel.Apply(state, wait, out state, out _));
+        Assert.Equal(91_000, state.NowMs);
 
         Assert.True(kernel.IsLegal(state, action, out var why), why);
         Assert.True(kernel.Apply(state, action, out state, out _));

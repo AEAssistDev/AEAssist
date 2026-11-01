@@ -181,9 +181,15 @@ public sealed class PlanDatasetSplitTests
         BardPlanningKernel.AddTarget(ref seed, PlanTargetId.For(7UL, 1));
 
         // 用采样器造多个"整场"起点，按起点序号分组（同一场的帧共用组键）。
-        var samples = new PlannerState[16];
-        var count = new PlanStateSampler(kernel, seed: 7).Sample(seed, 60_000, 16, 6, samples);
-        Assert.True(count > 4, $"the sampler must produce several states, got {count}");
+        //
+        // **样本数要够 32。** 哈希分桶在 16 个组上恰好一个落进 sealed 都没有
+        // （实测 train=9 / validation=7 / sealed=0，于是 `Validate` 报
+        // "the sealed bucket is empty, so generalisation would be untested"）。
+        // 那不是拆分器的错，是小样本的运气——但"这一环没测"不许算过，
+        // 所以把夹具加到三桶都占：32 ⇒ 18/9/5。
+        var samples = new PlannerState[32];
+        var count = new PlanStateSampler(kernel, seed: 7).Sample(seed, 60_000, 32, 6, samples);
+        Assert.True(count > 16, $"the sampler must produce enough states for three buckets, got {count}");
 
         // **组键必须来自真实身份，不是行号。**
         //

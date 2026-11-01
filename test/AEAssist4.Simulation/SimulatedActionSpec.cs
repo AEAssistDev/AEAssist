@@ -72,7 +72,9 @@ public readonly record struct SimulatedActionSpec(
     // 提交成功时从**自己身上**移除的状态（真机上的"消耗 proc"：辉煌箭吃掉鹰眼、纷乱箭那几发吃掉纷乱箭）。
     // 判定与移除都发生在伤害结算**之后**——威力/段数取档要看到这一发落下时身上还挂着的那条状态，
     // 先移除再结算会把"纷乱箭的 3 段"算成 1 段。null = 不消耗任何状态（绝大多数动作如此）。
-    IReadOnlyList<uint>? ConsumedStatuses = null)
+    IReadOnlyList<uint>? ConsumedStatuses = null,
+    // 二选一资源按列表优先级消耗首个存在的状态，其余保留；默认仍全部消耗。
+    bool ConsumeOnlyFirstAvailableStatus = false)
 {
     /// <summary>这个动作的威力（100 级口径）；0 = 不造成伤害（buff/歌/道具）。只用于世界记账与 DoT 快照测试，
     /// 不是 ACR 能读到的事实——ACR 读的是 `ActionStateSnapshot`，那里没有威力。</summary>
@@ -285,15 +287,16 @@ public static class SimulatedActionSpecs
         },   // stormbite ← windbite
         // 前提：**鹰眼或纷乱箭**（客户端说明："发动条件：鹰眼**或**纷乱箭状态中"）。这里不是"锦上添花"：
         // 纷乱箭（`barrage`）的说明就写着它可以让你发动辉煌箭，所以只判鹰眼会让"纷乱箭→辉煌箭"这条
-        // 真机联动在模拟器里永远走不到。消耗：这一发**吃掉**鹰眼与纷乱箭（真机语义）；不消耗的话
-        // 一个 30 秒的鹰眼能让循环连打十几发辉煌箭，段数也会一直按 3 段算。
+        // 真机联动在模拟器里永远走不到。消耗：优先纷乱箭；没有纷乱箭才吃鹰眼，不能一次双吃。
+        // 两者同存时下一发仍可用鹰眼（FFLogs 的移除事件与官方纷乱箭说明一致）。
         SimulatedActionSpec.Gcd(7409, canonicalId: 98) with
         {
             Level = 70,
             ReplacementMinLevel = 70,
             Potency = 280,
             Preconditions = [SimulatedSkillCondition.OwnsAnyStatus(3861, 128)],
-            ConsumedStatuses = [3861, 128]
+            ConsumedStatuses = [128, 3861],
+            ConsumeOnlyFirstAvailableStatus = true
         },   // refulgent-arrow ← straight-shot（真机探针的 resolvedId=7409）
         // 前提：鹰眼或纷乱箭（同上；`shadowbite` 的客户端说明与 `refulgent-arrow` 逐字同一条）。
         // 威力：平时 200；**纷乱箭状态中 300**（`BardPotencyScalings` 里那一档，客户端说明原文）。
@@ -303,7 +306,8 @@ public static class SimulatedActionSpecs
             ReplacementMinLevel = 72,
             Potency = 200,
             Preconditions = [SimulatedSkillCondition.OwnsAnyStatus(3861, 128)],
-            ConsumedStatuses = [3861, 128]
+            ConsumedStatuses = [128, 3861],
+            ConsumeOnlyFirstAvailableStatus = true
         },   // shadowbite ← wide-volley
         // 鹰眼 proc：**真概率 35% 采样**（R1.2 之前用"每第 3 次成功提交"近似，长期频率对得上但
         // 方差与连击长度全错）。不挂这条的话，满级循环里没有任何地方会产生鹰眼——辉煌箭/影噬箭的前提

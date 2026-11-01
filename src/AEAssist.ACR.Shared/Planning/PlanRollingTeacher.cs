@@ -60,56 +60,63 @@ public static class PlanRollingTeacher
         if (segmentHorizonMs <= 0 || segmentCount <= 0 || trajectory.IsEmpty)
             return PlanTeacherLabel.Unusable(key, start.NowMs);
 
+        // **每段的搜索终点 = 本段视界，而"是否走到真实终局"另判。**
+        //
+        // 这两件事必须分开，而不是像旧实现那样合成一句 `state.CombatEndMs = horizon`：
+        //
+        // · **搜索**要一个与段长同阶的终点，否则 `PlanOracle.Solve` 的末端估值在段末
+        //   不可读（`CombatEndMs` 是 60 000、段末才 1 200）⇒ `rtt=NaN` ⇒ 整条标签不可用。
+        //   这是 `Solve` 内部 `HorizonOf` 已经在做的事：它把**副本**的 `CombatEndMs`
+        //   收成 `min(CombatEndMs, horizon)`。所以旧实现在外面再钉一次是重复的。
+        //
+        // · **终止档**要问的是"这条轨迹还有没有未来"。旧实现把 `CombatEndMs` 钉在段末，
+        //   于是每一段都被读成"战斗在段末结束"，`HorizonReached` 这一档永远不可达——
+        //   一份只滚了三段的标签因此能自称完整回报。计划 §4.2 第 1 条正是禁止这个：
+        //   **固定真实 `CombatEndMs`，滚动只改搜索视界**。
+        //
+        // 所以这里不再改 `state.CombatEndMs`，而把"本段终点是否覆盖真实战斗终点"
+        // 作为一个显式输入交给判据。见下面的 `Classify` 调用。
         var state = start;
         var written = 0;
 
-        // **每段的战斗终点必须与那一段的视界对齐**——与 `PlanOracle.Solve` 同一条。
-        //
-        // 不对齐的话：`CreateStart` 的 `CombatEndMs` 是构造内核时的视界（30 000），
-        // 而每段只跑 `segmentHorizonMs`（600~1500），于是段末 `NowMs < CombatEndMs`
-        // ⇒ `EstimateTerminalValue` 返回 `NaN` ⇒ 整条标签 `rtt=NaN` ⇒ `IsUsable=false`。
-        // 实测：对齐前 `steps=6/12/18` 但 `rtt=NaN`。
         var cumulative = 0f;
         var expanded = 0;
         var allProven = true;
         var anyFeasible = false;
-        // **滚动的终止档要逐段合并，不能只看最后一段。**
+        // **段边界不是终止档。**
         //
-        // 中间某一段被上限剪过枝，它之后的每一段都建立在一条"没搜完"的末端上；
-        // 只报最后一段的读数会让整份标签看起来干净。
-        var termination = PlanEpisodeTermination.Unknown;
-        var firstSegment = true;
+        // 旧实现把每一段的 `Classify` 结果逐段 `Combine`。而除最后一段之外，
+        // 每一段的"窗口到期"都只是**内部的接缝**——下一段立刻从那里接着走。
+        // 把它们当成截断，会让一条真的滚到战斗终点的轨迹永远报 `HorizonReached`，
+        // 于是"完整回报"这一档在滚动路径上**结构上不可达**。
+        //
+        // 正确的分法是把两种截断拆开：
+        // · **搜索侧**（预算用完 / 步数封顶 / 信息缺失）：任何一段发生都污染其后的每一段，
+        //   必须一路带下来；
+        // · **窗口侧**（`HorizonReached`）：只有**最后执行的那一段**说的话才算数。
+        var searchTruncation = PlanEpisodeTermination.Unknown;
+        var lastWindowTermination = PlanEpisodeTermination.Unknown;
 
         for (var segment = 0; segment < segmentCount; segment++)
         {
             var horizon = state.NowMs + segmentHorizonMs;
 
-            // **每一段都要重设战斗终点。**
-            //
-            // P3 终评 N3：原实现只在第一段之前钉了一次 `CombatEndMs`。于是第二段
-            // 一进 `PlanOracle.Solve`，`IsTerminal` 立刻为真 ⇒ 返回
-            // `Infeasible(WindowTooShort)` ⇒ **真实域与玩具域都只跑 1 段**。
-            // 实测 `n=1/2/5/20` 读数完全相同——那个"多段"从来没发生过。
-            // **直接设成本段视界，不能用 `HorizonOf`（它取"较**小**"的那个）。**
-            //
-            // `HorizonOf(requested)` = `min(CombatEndMs, requested)`——那是给
-            // "战斗有个已知的更早终点"用的。而滚动语义要的是"本段终点就是本段视界"。
-            // 用 `HorizonOf` 会让第 2 段拿到第 1 段的终点 ⇒ 视界等于起点 ⇒ 立刻
-            // `IsTerminal` ⇒ **只跑 1 段**（实测 n=1/2/5 步数全是 4）。
-            // **本段的终止档要用钉终点之前的那份状态判。**
-            //
-            // 下一行把 `CombatEndMs` 钉在了段视界上（为了让段末估值可读）。
-            // 而"这一段本来就短于整场战斗"正是要记的事实——用钉过的状态去判，
-            // 每一段都会读成"战斗在段末结束"，`HorizonReached` 这一档永远不可达。
             var segmentStart = state;
-            state.CombatEndMs = horizon;
             var result = PlanOracle.Solve(kernel, state, horizon, limits, candidateBuffer);
             expanded += result.Statistics.ExpandedNodes;
 
             var segmentTermination = PlanEpisodeTerminations.Classify(
                 segmentStart, horizon, result.OracleStatistics);
-            termination = firstSegment ? segmentTermination : termination.Combine(segmentTermination);
-            firstSegment = false;
+            // 搜索侧的截断一律带下来；窗口侧只保留最后一段说的那句（见循环前的注释）。
+            if (segmentTermination.IsTruncated()
+                && segmentTermination != PlanEpisodeTermination.HorizonReached)
+            {
+                searchTruncation = searchTruncation == PlanEpisodeTermination.Unknown
+                    ? segmentTermination
+                    : searchTruncation.Combine(segmentTermination);
+            }
+
+            lastWindowTermination = segmentTermination;
 
             if (result.Status != PlanResultStatus.Feasible || !result.Reward.HasScore)
                 break;
@@ -156,66 +163,44 @@ public static class PlanRollingTeacher
             ? PlanTeacherConfidence.Proven
             : PlanTeacherConfidence.BudgetLimited;
 
+        // **整条标签的终止档 = 搜索侧截断（若有）优先，否则取最后一段的窗口判读。**
+        //
+        // 搜索侧一旦发生，其后的每一段都建立在一条没搜完的末端上，那句话必须一路带下来；
+        // 而窗口侧只有最后执行的那一段才代表"这条轨迹停在哪"。取前者时用它，
+        // 否则用后者——两者都不是 `Unknown`（至少执行过一段）。
+        var termination = searchTruncation != PlanEpisodeTermination.Unknown
+            ? searchTruncation
+            : lastWindowTermination;
+
         return new PlanTeacherLabel(
             StateKey: key,
             AtMs: start.NowMs,
-            // **视界必须从"起点"算，不能从"当前末端"再加满总长。**
+            // **`ReturnToGo` 是"到真实终局的完整回报"，不是"估值分量非零"。**
             //
-            // 我最初写的是 `state.NowMs + segmentHorizonMs * segmentCount`——那是把
-            // "走到哪里了"又当成了"还剩多少"来用，于是实际视界是**两倍多**。
-            // 而 `PlanTeacher.ReplayResidual` 用的是调用方给的视界（正常就是
-            // `start.NowMs + 总长`）。两者不同 ⇒ null-test 会把一份**本身自洽**的标签
-            // 报成不一致，而那种红看起来像"轨迹不可重放"。
+            // 旧式子是 `cumulative + HorizonScore(state, 起点+总长) + EstimateTerminalValue(同)`：
+            // 末端通常还没走到那个时刻，于是两项要么为 0、要么 `NaN`。
+            // 而从计划 §2.4 起，这两项**本来就该是 0**——走到真实终局之后没有未来，
+            // `V(终局) = 0` 是正确答案，不是读不出。所以"累计 + 两项"就是完整回报，
+            // 不需要额外的补偿项去凑一个更大的数。
             //
-            // 正确口径与单段搜索一致：视界是**起点 + 总长**，与走到哪里无关。
-
-            // **视界必须与末端状态自洽**：原式用"起点 + 总长"，但实际末端常常还没走到那里，
-            // 于是 `HorizonScore(非末端, 更远视界)` 返回 `NaN` ⇒ 整条标签 `rtt=NaN`。
-            // 取实际末端作为估值视界；`cumulative` 仍是这条轨迹真实赚到的收益。
-            // **`ReturnToGo` 必须是价值估计，不能退化成 `cumulative`。**
-            //
-            // P3 终评 N2/N4：原式是 `cumulative + HorizonScore(state, state.NowMs)
-            // + EstimateTerminalValue(state, state.NowMs)`——而两项按定义恒为 0
-            // （`NowMs >= NowMs` 恒真；`CombatEndMs` 被自己钉在段末）。
-            // 于是 `ReturnToGo` **逐位等于 `cumulative`**：那不是价值估计，是轨迹的
-            // 累计奖励。而"用累计奖励冒充 ReturnToGo"正是 P0/P1 明禁的替代量，
-            // 只是从"填 0"换成"用恒等式压成 0"，症状一样（`HasScore` 真、下游看不出异常）。
-            //
-            // 正确口径：用**调用方给的真实总视界**估值。滚动的总视界是
-            // `start.NowMs + segmentHorizonMs * segmentCount`。
-            // 若末端还没走到那里，内核会返回 `NaN` ⇒ 那份标签如实变成 `Unusable`，
-            // 而不是拿一个恒等式冒充估值。
-            // **`ReturnToGo` 在真实域上仍然逐位等于 `cumulative`——这是如实登记的未达成。**
-            //
-            // P3 第三次评审 B2：我上一轮把公式换成"起点 + 总长"估值，只修了**形状**。
-            // 真实域实测：
-            //   `HorizonScore(end, end)` = 0   （按定义 `NowMs >= NowMs`，恒 0）
-            //   `TerminalValue(end, end)` = NaN（战斗终点 60 000，末端才 2 000）
-            // 于是 `rtt - cumulative` **恒为 0**（实测 n=1/2/3/5 → 660/1300/1480/2060）。
-            //
-            // **这不是估值，是轨迹的累计奖励。** 能读出 `TerminalValue` 的唯一办法是
-            // 把 `CombatEndMs` 钉在末端——而那是"我把终点定在脚下"，不是"确实没有未来"。
-            // 精确的 V 要解整个 MDP，`BardRewardModel` 的既定立场就是不提供。
-            //
-            // 所以这里**不假装**它是价值估计：公式保持 `cumulative + 可读的两项`（今天两项为 0），
-            // 并在 `PlanTeacherLabel` 上暴露 `IsValueEstimate` 让下游能分辨。
-            ReturnToGo: cumulative
-                + kernel.HorizonScore(state, start.NowMs + segmentHorizonMs * segmentCount)
-                + kernel.EstimateTerminalValue(state, start.NowMs + segmentHorizonMs * segmentCount),
+            // 还保留那两项的唯一理由是**截断**：一段只滚到窗口末尾的标签，
+            // 它的末端确实还有未来，而本模型读不出那个未来（`TerminalValue = NaN`）；
+            // 那时公式如实给出 `NaN`，标签变成 `Unusable`——那比拿累计奖励冒充
+            // 完整回报诚实。真终局那一支两项为 0，数值等于累计奖励，那是对的。
+            ReturnToGo: RollingReturnToGo(kernel, state, start, segmentHorizonMs, segmentCount, cumulative),
             Confidence: confidence,
             ExpandedNodes: expanded,
             StepCount: written)
         {
-            // **`IsValueEstimate` 也走计算判据，不硬编码。**
+            // **`IsValueEstimate` 由合并后的终止档判定。**
             //
-            // P3 第五次评审 M4：上一版这里写死 `false`，绕过了
-            // `PlanTeacherLabel.ComputeIsValueEstimate`。今天它对（本标签的
-            // `ReturnToGo` 确实等于 `cumulative`），但将来若估值分量变成非零，
-            // 硬编码会**反向谎报**。声明式布尔永远可能说谎，而"估值为 0"是可核对的事实。
+            // 上一版这里传的是"累计 + 两个估值分量"，判据本身是"两项之和非零"——
+            // 于是"滚到真实终局、两项恰好为 0"这一支被判成"不是完整回报"，
+            // 而那恰恰是唯一正确的完整回报。判据换成来源式之后，这里只需要交出
+            // 合并后的终止档（`Combine` 已经保证"只要有一段截断就不算完整"）。
             IsValueEstimate = PlanTeacherLabel.ComputeIsValueEstimate(
-                cumulativeReward: cumulative,
-                horizonScore: kernel.HorizonScore(state, start.NowMs + segmentHorizonMs * segmentCount),
-                terminalValue: kernel.EstimateTerminalValue(state, start.NowMs + segmentHorizonMs * segmentCount)),
+                RollingReturnToGo(kernel, state, start, segmentHorizonMs, segmentCount, cumulative),
+                termination),
 
             // 滚动教师同样把**自己那条**轨迹带走（评审 P3-1 的同一个缺陷）。
             Trajectory = trajectory[..written].ToArray(),
@@ -231,6 +216,45 @@ public static class PlanRollingTeacher
             RolloutCount = 1,
             ReturnToGoVariance = float.NaN
         };
+    }
+
+    /// <summary>
+    /// 滚动标签的回报值：**真的走到终局时**是完整回报；**截断时**只是已经赚到的那些。
+    ///
+    /// <para>
+    /// 三支，分得很清楚：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>末端读得出（<see cref="IPlanningKernel.EstimateTerminalValue"/> 不是
+    /// <c>NaN</c>）⇒ 累计 + 视界剩余 + 末端，这是完整回报；走到真实终局时后两项都是 0，
+    /// 于是它逐位等于累计奖励——**那是正确答案**，不是缺陷；</description></item>
+    /// <item><description>末端读不出（截断）⇒ **只报已经赚到的累计奖励**，不补一个凑出来的尾值。
+    /// 那一支的 <see cref="PlanTeacherLabel.IsValueEstimate"/> 由终止档判成 <c>false</c>，
+    /// 下游因此知道"这个数不是完整回报"；</description></item>
+    /// <item><description>累计本身读不出 ⇒ <c>NaN</c>，整条标签如实变成不可用。</description></item>
+    /// </list>
+    /// </summary>
+    private static float RollingReturnToGo(
+        IPlanningKernel kernel,
+        in PlannerState end,
+        in PlannerState start,
+        long segmentHorizonMs,
+        int segmentCount,
+        float cumulative)
+    {
+        if (float.IsNaN(cumulative))
+            return float.NaN;
+
+        var horizon = start.NowMs + segmentHorizonMs * segmentCount;
+        var terminal = kernel.EstimateTerminalValue(end, horizon);
+
+        // 读不出末端 ⇒ 这段之后还有未来，而本模型不提供那个值。
+        // **不补 0、不补外推**：报已经赚到的那些，让终止档去说明它不完整。
+        if (float.IsNaN(terminal))
+            return cumulative;
+
+        var horizonScore = kernel.HorizonScore(end, horizon);
+        return float.IsNaN(horizonScore) ? float.NaN : cumulative + horizonScore + terminal;
     }
 
     // 在同一个起点上重放一段轨迹，得到末端状态与这段的累计收益。

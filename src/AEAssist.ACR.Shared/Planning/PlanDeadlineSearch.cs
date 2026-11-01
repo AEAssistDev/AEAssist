@@ -112,7 +112,7 @@ public static class PlanDeadlineSearch
     /// **一条确定性的贪心下潜路径**，用来在搜索开始前就拿到一个可交的完整方案。
     ///
     /// <para>
-    /// 它只做一件事：反复"选即时收益最好的动作，然后推进到下一个事件"，
+    /// 它只做一件事：反复"选**优势**最大的动作，然后推进到下一个事件"，
     /// 直到到达视界或步数用尽。**不追求好，只追求完整**——
     /// 因为"没有方案"是不可执行的，"有一个次优方案"是可执行的。
     /// </para>
@@ -120,6 +120,20 @@ public static class PlanDeadlineSearch
     /// 为什么需要它：推进边的 f 天然低于动作边（推进不产生收益），
     /// 所以纯最佳优先搜索会在动作上耗光预算而走不到视界。
     /// 用一个明确的下潜保证"手里先有东西"，与"逐步把它改好"是两件可以分开的事。
+    /// </para>
+    /// <para>
+    /// <b>排序键必须是优势 <c>r + (V(next) − V(state))</c>，不是裸的 <c>r</c>。</b>
+    /// 这是实测出来的一个会**整类丢动作**的缺陷：裸 <c>r</c> 只看得见"这一发立刻结算多少"，
+    /// 而诗人的 DoT 有 2/3 的价值在之后若干跳里（`风蚀箭` 即时 100.8、后续跳伤另计），
+    /// 于是 `r` 排序下它永远排在辉煌箭（846.6）、共鸣箭（645.0）之后——
+    /// 实测一轮 120 秒跑道的 617 份方案里，DoT 类 GCD 一次都没进过前 3 步，
+    /// `伶牙俐齿`/`烈毒咬箭` 全为零。而 800µs 预算下下潜产出的那条轨迹**就是**交付方案，
+    /// 主循环几乎没有机会把它改好，所以"排序键看不见未来"直接等于"这一类动作不存在"。
+    /// </para>
+    /// <para>
+    /// 与主循环共用 <see cref="RankOf"/> 的同一个表达式（同样减去 `V(state)`），
+    /// 这样"播种"与"改进"在同一条尺子上比较，不会出现"下潜爱选的、主循环嫌差"的分裂。
+    /// `valueOf` 为 `null` 时退回裸 <c>r</c>——那是给只用玩具内核的测试留的入口。
     /// </para>
     /// </summary>
     internal static PlanStep[] GreedyDiveForSeed(
@@ -129,10 +143,21 @@ public static class PlanDeadlineSearch
         int maxDepth,
         Span<PlanAction> candidateBuffer,
         in PlanDeadline deadline = default,
-        int nodeBudget = int.MaxValue)
+        int nodeBudget = int.MaxValue,
+        Func<PlannerState, long, float>? valueOf = null)
     {
         var steps = new List<PlanStep>(maxDepth);
         var state = start;
+
+        // 起点估值：优势形式要减掉它。`V` 在帧内是常数，所以这只是把尺度对齐，
+        // 不改变任何 argmax——但少了它，`V` 的水平（不是它的差）就会主导排序。
+        var baselineValue = 0f;
+        if (valueOf is not null)
+        {
+            baselineValue = valueOf(start, horizonMs);
+            if (float.IsNaN(baselineValue))
+                baselineValue = 0f;
+        }
 
         // **按真实步数循环**：一轮可能加两步（动作 + 推进），所以不能用轮数当深度。
         while (steps.Count < maxDepth && state.NowMs < horizonMs)
@@ -149,7 +174,7 @@ public static class PlanDeadlineSearch
             if (steps.Count >= nodeBudget)
                 return [];
             var count = kernel.CandidateActions(state, candidateBuffer, out _);
-            var bestReward = float.NegativeInfinity;
+            var bestScore = float.NegativeInfinity;
             var bestAction = default(PlanAction);
             var found = false;
 
@@ -172,10 +197,23 @@ public static class PlanDeadlineSearch
                 if (float.IsNaN(reward))
                     continue;
 
-                // 等待永远是最差的即时收益，但它让时间前进——只在没有别的选择时才用。
-                if (!found || reward > bestReward)
+                // **优势，不是裸收益。** 见上面方法注释里"排序键必须是优势"那一段：
+                // 裸 `r` 会让"价值落在未来跳数里"的一整类动作（DoT）永远排不上。
+                var score = reward;
+                if (valueOf is not null)
                 {
-                    bestReward = reward;
+                    var tail = valueOf(next, horizonMs);
+                    // 估不出未来 ⇒ 这个候选的**比较分**不可信，但它的即时收益仍是真的。
+                    // 这里不跳过它（跳过等于"估不出就否决"，那是另一条更坏的规则），
+                    // 而是退回裸 `r`：宁可在一个候选上少看一层，也不要整类动作消失。
+                    if (!float.IsNaN(tail))
+                        score = reward + (tail - baselineValue);
+                }
+
+                // 等待永远是最差的即时收益，但它让时间前进——只在没有别的选择时才用。
+                if (!found || score > bestScore)
+                {
+                    bestScore = score;
                     bestAction = action;
                     found = true;
                 }
@@ -201,7 +239,7 @@ public static class PlanDeadlineSearch
             }
 
             // 否则做一个正收益动作（若有）。
-            if (found && bestReward > 0f && steps.Count < maxDepth)
+            if (found && bestScore > 0f && steps.Count < maxDepth)
             {
                 if (!kernel.Apply(state, bestAction, out var applied, out _))
                     return [];
@@ -429,12 +467,14 @@ public static class PlanDeadlineSearch
         if (deadline.HasBudget)
         {
             incumbentSteps = GreedyDiveForSeed(
-                kernel, start, horizonMs, maxDepth, candidateBuffer, deadline, nodeBudget);
+                kernel, start, horizonMs, maxDepth, candidateBuffer, deadline, nodeBudget, valueOf);
             if (incumbentSteps.Length > 0)
             {
                 incumbentScore = ScoreOfSteps(kernel, start, incumbentSteps, horizonMs);
                 if (float.IsNaN(incumbentScore))
                 {
+                    // 种子走完了却算不出分（奖励模型对读不到的事实返回 NaN），
+                    // 那就当没有种子：宁可交白卷，也不要拿一个假分数当 incumbent。
                     incumbentSteps = [];
                 }
                 else
@@ -499,6 +539,13 @@ public static class PlanDeadlineSearch
             }
 
             // ---- 推进边 ----
+            //
+            // **这里不加"GCD 就绪就不许推进"的门。** 那条规则看起来对（GCD 已就绪时事件表里
+            // 最近的边界就是视界本身，推进边会一步跨过整段视界并结算跨过的 DoT 被动），
+            // 但它**测不出收益**：同一份探针在加门前后都是"首步 = `Ogcd 3562`、`steps=46`、
+            // `score=4835`"（裸内核、GCD 就绪帧），而覆盖率读数从 24 掉到 23。
+            // ⇒ 门的位置不是问题（放进 `BardPlanningKernel.AdvanceToNextEvent` 会让 33 条
+            // 推进语义测试转红，那一版已经撤回过），问题是**它改变的不是这里**。
             if (kernel.AdvanceToNextEvent(node.State, horizonMs, out var advanced, out var dueAt)
                 && advanced.NowMs > node.State.NowMs)
             {

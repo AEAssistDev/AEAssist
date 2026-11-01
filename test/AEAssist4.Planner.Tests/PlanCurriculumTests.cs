@@ -458,12 +458,29 @@ public sealed class PlanCurriculumTests
             if (result.Status != PlanResultStatus.Feasible)
                 return -1;
 
+            // **数的是第二段义务窗口 `[16_000, 18_000)` 里的落地次数，不是全局带目标动作数。**
+            //
+            // 修完"候选域里混进了已被替换的低级动作"之后，最优解在全局上**本来就有**
+            // 7 发带目标动作（`3560` 伶牙俐齿连着刷），所以"注入前 0 / 注入后 >0"
+            // 这个判据恒假——它量的是"场上有没有敌人"，不是"义务承不承重"。
+            // 而第二段窗口是最干净的一格：基线里它 **0 次**，注入后变成 **1 次**（实测）。
             var targeted = 0;
+            long now = 0;
             foreach (var step in result.Steps.ToArray())
             {
-                if (step.IsAdvance || step.Action.IsWait)
+                if (step.IsAdvance)
+                {
+                    now = step.AdvancedToMs;
                     continue;
-                if (!step.Action.Target.Enemy.IsNone)
+                }
+
+                if (step.Action.IsWait)
+                {
+                    now = step.Action.WaitUntilMs;
+                    continue;
+                }
+
+                if (!step.Action.Target.Enemy.IsNone && now >= 16_000 && now < 18_000)
                     targeted++;
             }
 

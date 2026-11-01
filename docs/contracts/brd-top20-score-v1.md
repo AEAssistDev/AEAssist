@@ -42,7 +42,7 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data score `
 ```
 
 - `side` 只有 `ai` / `reference`；`reference` 行强制 `seed=0`，同一 `parseId` 出现多行 reference 直接报错。
-- `dPersonal` 必填且有限；`dPartyDelta` 缺省为 0，但 `--party-weight` 非 0 时会因此被排除（`party-term-missing`）。
+- `dPersonal` 必填且有限；`dPartyDelta` 可省略，省略即 `null`（**不是** 0）：`"dPartyDelta":0` 写的是"这一场团辅贡献确实是 0"，省略写的是"没测"。`--party-weight` 非 0 时只排除后者（`party-term-missing`），前者照常参与；AI 侧任一 seed 省略也整份排除。
 - `metrics` 可选；每条 KPI 各自在自己那份样本上判，不与主分混用。
 - 同一 `parseId` 的同号 seed 出现两次是输入错误（不是"多算一次更好"）。
 - 缺字段 / 类型错 / 非有限数一律退出码 2：结构非法是输入错误，与"结构合法但缺另一侧 → 排除"是两件事。
@@ -123,7 +123,7 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data score `
 | `no-reference-side` | 缺人类观测轨迹行 | 排除；**不补 0、不猜** |
 | `no-ai-side` | 缺 AI 多 seed 行 | 排除 |
 | `environment-mismatch` | 两侧 / 某 seed 的 `environmentHash` 不同 | 排除并让 `paired-identity` 失败 |
-| `party-term-missing` | `--party-weight≠0` 但参考侧 `dPartyDelta` 为 0 | 排除 |
+| `party-term-missing` | `--party-weight≠0` 而参考侧或任一 AI seed 省略了 `dPartyDelta` | 排除；写 `"dPartyDelta":0` 不算省略 |
 | `reference-nonpositive` | 参考值不 > 0 | 排除（比值无界） |
 | `kpi-no-samples` | 该 KPI 没有任何两侧齐全的 parse | 记一条，KPI 判定为 `pass=false` |
 

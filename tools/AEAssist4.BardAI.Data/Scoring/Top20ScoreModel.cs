@@ -159,7 +159,13 @@ public sealed record Top20ScoreReport(
     Top20ScoreBoundary Boundary,
     string SettingsHash);
 
-/// <summary>设置回执：判定用的数值与它们是否已冻结。</summary>
+/// <summary>
+/// 设置回执：判定用的数值与它们是否已冻结。
+/// <para>
+/// <see cref="PartyWeight"/> 必须在这里：主判据是 `D_personal + w_party · D_party_delta`，换权重等于换判据。
+/// 回执里没有它，两次不同权重的运行会得到同一个 <c>settingsHash</c>，"同一份设置"就成了一句空话。
+/// </para>
+/// </summary>
 public sealed record Top20ScoreSettingsLink(
     int Repetitions,
     double Level,
@@ -167,6 +173,7 @@ public sealed record Top20ScoreSettingsLink(
     double ExceedThreshold,
     int BootstrapSeed,
     string? PrimarySuperiorityFight,
+    double PartyWeight,
     bool ThresholdsFrozen);
 
 /// <summary>输入回执：清单与结果的来源与规模。</summary>

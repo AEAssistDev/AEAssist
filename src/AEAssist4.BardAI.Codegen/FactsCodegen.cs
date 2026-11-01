@@ -126,7 +126,7 @@ public static class FactsCodegen
         builder.AppendLine();
         builder.AppendLine("public sealed record GeneratedFactGaugeEffect(string Kind, string Field, int Value, int Delta, long DurationMs, GeneratedFactCondition? Condition);");
         builder.AppendLine();
-        builder.AppendLine("public sealed record GeneratedFactAction(uint Id, uint CanonicalId, string Key, string Kind, float Potency, float RecastMs, int Charges, float RangeYalms, uint ResourceCost, uint ReplacementInto, int ReplacementMinLevel, long CastMs, float AnimationLockMs, int RecastGroup, int Level, GeneratedFactCondition[] Preconditions, GeneratedFactAppliedStatus[] AppliedStatuses, GeneratedFactGaugeEffect[] GaugeEffects, uint[] ConsumedStatuses);");
+        builder.AppendLine("public sealed record GeneratedFactAction(uint Id, uint CanonicalId, string Key, string Kind, float Potency, float RecastMs, int Charges, float RangeYalms, uint ResourceCost, uint ReplacementInto, int ReplacementMinLevel, long CastMs, float AnimationLockMs, int RecastGroup, int Level, GeneratedFactCondition[] Preconditions, GeneratedFactAppliedStatus[] AppliedStatuses, GeneratedFactGaugeEffect[] GaugeEffects, uint[] ConsumedStatuses, bool ConsumeOnlyFirstAvailableStatus);");
         builder.AppendLine();
         builder.AppendLine("public sealed record GeneratedFactStatus(uint Id, string Key, long DurationMs, float PotencyPerTick, long TickIntervalMs);");
         builder.AppendLine();
@@ -156,7 +156,7 @@ public static class FactsCodegen
             builder.AppendLine($"            [{string.Join(",", action.Preconditions.Select(RenderCondition))}],");
             builder.AppendLine($"            [{string.Join(",", action.AppliedStatuses.Select(RenderAppliedStatus))}],");
             builder.AppendLine($"            [{string.Join(",", action.GaugeEffects.Select(RenderGaugeEffect))}],");
-            builder.AppendLine($"            [{string.Join(",", action.ConsumedStatuses.Select(id => id + "u"))}]),");
+            builder.AppendLine($"            [{string.Join(",", action.ConsumedStatuses.Select(id => id + "u"))}], {Bool(action.ConsumeOnlyFirstAvailableStatus)}),");
         }
 
         builder.AppendLine("    ];");
@@ -219,7 +219,8 @@ public sealed record FactsAction(
     FactsCondition[] Preconditions,
     FactsAppliedStatus[] AppliedStatuses,
     FactsGaugeEffect[] GaugeEffects,
-    uint[] ConsumedStatuses);
+    uint[] ConsumedStatuses,
+    bool ConsumeOnlyFirstAvailableStatus = false);
 
 public sealed record FactsStatus(uint Id, string Key, long DurationMs, float PotencyPerTick, long TickIntervalMs);
 

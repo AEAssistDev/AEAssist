@@ -96,22 +96,33 @@ public static class FflogsV2Command
         if (options.TokenUrl is { Length: > 0 } tokenUrl)
             endpoint = endpoint with { Token = new Uri(tokenUrl) };
 
-        var credentials = FflogsCredentials.Load(options.CredentialsPath);
         var outRoot = options.OutRoot ?? Path.Combine(RepositoryRoot.Find(), "artifacts", "fflogs", "v2");
         var cache = new FflogsRawCache(outRoot);
-        var timeout = CancellationToken.None;
 
-        using var transport = new HttpClientTransport();
-        var tokens = new FflogsTokenProvider(
-            endpoint,
-            credentials,
-            Path.Combine(outRoot, ".token.json"),
-            transport,
-            static () => DateTimeOffset.UtcNow);
-        var client = new FflogsGraphQlClient(endpoint, transport, tokens);
-
+        // **先读缓存，再问凭据。** 反过来会让"整份数据已在磁盘上"也必须先有一对可用的
+        // client id/secret 才能读——离线复核（重新分类、重算脚本、校对读数）就全部做不了，
+        // 而这正是这条通道最常见的用法。与本类头部第三条约定一致：缓存命中一个请求都不发。
+        //
+        // `--fight` 缺省时缓存目录是 `f0`，永远读不到；那种调用本来就只能下载。
         var cached = options.Refresh ? null : cache.Read(options.ReportCode, options.Fight <= 0 ? 0 : options.Fight);
-        var dataset = cached ?? Download(client, cache, options, timeout);
+        FflogsCachedDataset dataset;
+        if (cached is not null)
+        {
+            dataset = cached;
+        }
+        else
+        {
+            var credentials = FflogsCredentials.Load(options.CredentialsPath);
+            using var transport = new HttpClientTransport();
+            var tokens = new FflogsTokenProvider(
+                endpoint,
+                credentials,
+                Path.Combine(outRoot, ".token.json"),
+                transport,
+                static () => DateTimeOffset.UtcNow);
+            var client = new FflogsGraphQlClient(endpoint, transport, tokens);
+            dataset = Download(client, cache, options, CancellationToken.None);
+        }
 
         Console.WriteLine(string.Format(
             CultureInfo.InvariantCulture,

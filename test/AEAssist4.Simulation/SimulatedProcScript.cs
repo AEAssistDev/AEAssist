@@ -4,6 +4,32 @@ using System.Collections.ObjectModel;
 namespace AEAssist4.Simulation;
 
 /// <summary>
+/// 鹰眼这条接缝的**证据等级**：它回答"这份脚本是怎么来的"，决定世界该信谁。
+///
+/// 为什么必须有这一档：按全局武器技能序号声明的脚本与按逐发因果观测声明的脚本，在**同一次提交**里
+/// 给出相反答案的失败症状完全不同（一个多发、一个少发），把两者 OR 起来就变成"哪个更容易给就给"，
+/// 那不是复现日志，那是把日志读漏的部分用另一半补上。等级必须显式，不能在 `ProcAllows` 里猜。
+/// </summary>
+public enum SimulatedProcEvidence : byte
+{
+    /// <summary>没有脚本：世界按 `ProcPermille` 概率采样（引入脚本之前的行为，逐位保留）。</summary>
+    Unscripted = 0,
+
+    /// <summary>
+    /// 只有 cast：从"打过辉煌箭/影噬箭"倒推出的序号假设，配合回看窗口补齐可挂点。
+    /// 这是**推断**，不是观测——它比"没有"强，但不能当证据等级用。
+    /// </summary>
+    CastOnlyInference = 1,
+
+    /// <summary>
+    /// 读到了 v2 日志里每次 grant 的因果证据（packet / extraAbility 双路 join）。
+    /// 这一档**只发有证据的那几发**：不 OR 回看窗口、不补最近前驱、不回落到概率采样；
+    /// 集合为空就表示"日志证明一次都没有"，而不是"没有脚本，请随机"。
+    /// </summary>
+    GrantObserved = 2,
+}
+
+/// <summary>
 /// 一场推演里**每一处运气**的显式脚本。世界不再自己"掷"——脚本是一等输入，缺省时才回落到内置节拍。
 ///
 /// 两个接缝各自独立地由本类型接管（空集合 / 空列表 = **这个接缝不声明**，继续走世界原有的确定性节拍）：
@@ -61,6 +87,16 @@ public sealed class SimulatedProcScript
     public int ScriptedGrantCount { get; }
 
     /// <summary>
+    /// 鹰眼这条接缝的**证据等级**。语音见 <see cref="SimulatedProcEvidence"/>：
+    /// `GrantObserved` 表示这份脚本来自日志里每次 grant 的因果证据，世界**只发有证据的那几发**，
+    /// 不与序号回看通道取并集、不回落到概率采样（空集合 = 日志证明零次发放）。
+    ///
+    /// 未显式给等级、但声明了任一通道时，等级解析成 <see cref="SimulatedProcEvidence.CastOnlyInference"/>——
+    /// 那正是老调用的语义（按记录倒推的序号假设），逐位不变。
+    /// </summary>
+    public SimulatedProcEvidence HawksEyeEvidence { get; }
+
+    /// <summary>
     /// 按集合/数组构造。两个参数都可为 null（= 那个接缝不声明）。
     /// 鹰眼序号必须 ≥ 1；重复序号会去重（集合语义），但显式传 0 或负数当场抛——
     /// 那是"1-based 契约"被用错了，静默吞掉只会让脚本看起来生效而实际差一位。
@@ -68,7 +104,8 @@ public sealed class SimulatedProcScript
     public SimulatedProcScript(
         IEnumerable<int>? hawksEyeAfterWeaponUse = null,
         IEnumerable<IEnumerable<bool>>? repertoirePerSong = null,
-        IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyeAfterActionUse = null)
+        IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyeAfterActionUse = null,
+        SimulatedProcEvidence hawksEyeEvidence = SimulatedProcEvidence.Unscripted)
     {
         var hawksEye = new HashSet<int>();
         if (hawksEyeAfterWeaponUse is not null)
@@ -127,5 +164,13 @@ public sealed class SimulatedProcScript
 
         RepertoirePerSong = new ReadOnlyCollection<IReadOnlyList<bool>>(songs);
         ScriptedGrantCount = HawksEyeAfterWeaponUse.Count + perActionGrants + grants;
+
+        // 证据等级：显式给了就用它；没给但声明了任一鹰眼通道 ⇒ 老调用的语义（按记录倒推的假设）。
+        // 显式 `GrantObserved` 却两个通道都空是合法的：那表示"日志证明零次发放"，世界必须一发都不给。
+        HawksEyeEvidence = hawksEyeEvidence != SimulatedProcEvidence.Unscripted
+            ? hawksEyeEvidence
+            : HawksEyeAfterWeaponUse.Count > 0 || perActionGrants > 0
+                ? SimulatedProcEvidence.CastOnlyInference
+                : SimulatedProcEvidence.Unscripted;
     }
 }

@@ -167,7 +167,8 @@ public static class FactsExportCommand
         spec.Preconditions?.Select(ToCondition).ToArray() ?? [],
         spec.AppliedStatuses?.Select(ToAppliedStatus).ToArray() ?? [],
         spec.GaugeEffects?.Select(ToGaugeEffect).ToArray() ?? [],
-        spec.ConsumedStatuses?.ToArray() ?? []);
+        spec.ConsumedStatuses?.ToArray() ?? [],
+        spec.ConsumeOnlyFirstAvailableStatus);
 
     private static string KeyOf(uint actionId) =>
         SimulatedActionSpecs.TryGetBardActionKey(actionId, out var key) ? key : $"action-{actionId}";
@@ -290,7 +291,8 @@ public sealed record FactsAction(
     FactsCondition[] Preconditions,
     FactsAppliedStatus[] AppliedStatuses,
     FactsGaugeEffect[] GaugeEffects,
-    uint[] ConsumedStatuses);
+    uint[] ConsumedStatuses,
+    bool ConsumeOnlyFirstAvailableStatus = false);
 
 public sealed record FactsStatus(uint Id, string Key, long DurationMs, float PotencyPerTick, long TickIntervalMs);
 

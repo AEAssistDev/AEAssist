@@ -80,7 +80,15 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>照着一条效果改量谱。没有模型时静默跳过（效果是内容，量谱结构不在）。</summary>
-    private void ApplyGaugeEffect(in SimulatedGaugeEffect effect) => _gaugeModel?.Apply(effect);
+    private void ApplyGaugeEffect(in SimulatedGaugeEffect effect)
+    {
+        if (_gaugeModel is not { } model)
+            return;
+        model.Apply(effect);
+        // 动作触发的即时复唱效果不能滞留到下一次 Advance（例如九天连箭的贤者诗心）。
+        while (model.TryTakeRecastAdvance(out var recastGroup, out var advanceMs))
+            AdvanceRecastGroup(recastGroup, advanceMs);
+    }
 
     /// <summary>让会到期的量谱字段递减。模型说它的量谱不随时间变时不做任何事。</summary>
     /// <param name="deltaMs">这一段推进的毫秒数。</param>

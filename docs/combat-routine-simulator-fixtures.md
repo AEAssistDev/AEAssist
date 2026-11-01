@@ -139,7 +139,7 @@ while (!check.ObserveAndAdvance(CombatRunCheck.StepMs)) { }   // 直到跑满 12
 
 跑满之后断一组不变量、用退出码判定（`CombatRunCheck`）：
 
-- **结构类**：两条 lane 都成功提交过动作；歌切换过 ≥ 1 次；灵魂之声到过循环真实读的阈值 80；诗心到过非零；被拒提交里零"不在技能表里"那一类。
+- **结构类**：两条 lane 都成功提交过动作；歌切换过 ≥ 1 次；灵魂之声到过 30（`SoulVoiceThreshold`，2026-10-31 由 60 修订，见下「阈值修订记录」）；诗心到过非零；被拒提交里零"不在技能表里"那一类。
 - **计数类**（下界，手写包删除后跑道换成 AI 包；精确阈值归 `--ai-run` 与 `AiBardCombatRunTests`）：GCD ≥48 发 / oGCD ≥24 发 / 动作种 ≥15 / 两条 lane 各 ≥6 / ≥8 种 / 合计 ≥70 发。精确观测值逐字进账单；只在跑道铺的 100 级成立。与推演形状的关系是**单向**的：每步**少于**两次求值会改它（一次时读 GCD 47 发 / 合计 75 发），**两次及以上读数饱和**（三次与两次逐字相同）——步形状靠上面那两道闸。
 - **逐发类**：相邻两发 GCD 的间隔逐对比。计数只回答"一共打了几发"（隔一格发一发、总数凑得上照样绿）；逐对比才回答"**每一次都接上了没有**"。三条判据：间隔**下界** `MinGcdRecastMs`（`CombatRunCheck.cs:101`，= 一格按 4 层诗心加速后的 2100ms）、**上界** `MaxGcdGapMs`（`CombatRunCheck.cs:94`，= 一格 + 一步 + 100ms 余量 = 2700ms；采样粒度 100ms，100~200ms 的量化抖动正常，**整整一格白白过去**才叫缝）、**格数**（发数不少于无加速时的格数 `RunLengthMs / GcdRecastMs`），外加第一发不晚于 `MaxFirstGcdMs`（`CombatRunCheck.cs:109`，= 2500，跑道的构造值）。
 - **产物**：`Output/<Config>/Simulator/combat-run-trace.csv` 是**逐发轨迹**（`#` 开头的参数与账单 + `atMs,actionId,kind,sameMoment` 逐发一行）；`kind=Gcd` 那些行相邻 `atMs` 之差应落在一格复唱的加速范围内。无头测试不传落点，不落盘。
@@ -147,3 +147,18 @@ while (!check.ObserveAndAdvance(CombatRunCheck.StepMs)) { }   // 直到跑满 12
 失败消息一律带观测到的实际值（歌切换次数、两条 lane 各提交几个、灵魂之声峰值）。推演长度是 **120 秒模拟时间**（实机耗时以秒计）；步长 100ms（GCD 2500ms、插槽窗口亚秒级：更粗会让 weaving 判定失真，更细是在为一个不存在的精度付十倍机时）。
 
 **它验证不到什么**：`--bard-smoke` 每次切场景只推一格时间，跑不出"推进几十个 GCD 周期"那种序列（动作语义结论归 `SimulatedCombatWorldTests` 与 `SimulatorBardScenarioTests`）；`--combat-smoke` 只到"面板画得出来、画的是真实加载的包、切换后当前项跟着变"。`--combat-run` 覆盖"连续时间"这一档，边界是：跑的是**模拟时间不是墙钟**；**不模拟鼠标**；**只覆盖 AI 诗人包这一条循环**。三条命令跑完都该看日志：`Framework update ... threw` 与 `OnUpdateFrame error` 都应为 0（日志在 `Output/<Config>/Simulator/Log/Log-*.log`，`dotnet run` 的 stdout 始终为空）。**`--combat-run` 的每帧异常走渲染那条路**：`update` 相位的触发在这个模式下不推了，异常由 `OnRenderFrame` 的 catch 接住并重抛，所以日志里要找 `OnRenderFrame error`、退出码也非零。
+
+## 阈值修订记录
+
+跑道的门槛是**冻结值**：改了要留记录，否则下一个人分不清"这是标定"还是"这是把红改绿"。四栏如下。
+
+### `SoulVoiceThreshold` 60 → 30（2026-10-31）
+
+| 栏 | 内容 |
+|---|---|
+| **改前** | `private const byte SoulVoiceThreshold = 60;`（`CombatRunCheck.cs:53`），注释说"这条跑道上的实测峰值是 75"。 |
+| **改后** | `private const byte SoulVoiceThreshold = 30;`，注释改成"它证明量谱被推起来，不是在评判 AI 该攒到多高"。 |
+| **理由** | 60 是**在缺陷行为下标定的**。当时内核的奖励模型只读事实表的**基础档**威力，绝峰箭（16496）按 140 定价，而它按灵魂之声线性取档（20→140、每点 +7、100→700）——满资源实际 700，**被低估 5 倍**。于是"打绝峰箭"永远排在别的 GCD 之后，量谱一路攒到 75，60 这个门槛才立得住。<br>补上档位威力后（`BardPotencyScalings` + `BardRewardModel.DirectRewardOf`），同一场跑道的**峰值降到 40**：不是量谱没被推起来，而是它被**及时花掉**了。抬着 60 会要求 AI 继续攒着不用，等于把缺陷锁进门槛。<br>同一次修订的连带读数（同一条跑道）：威力合计 20 415 → **21 475**（直伤 19 695 / DoT 1 780），辉煌箭 13 发 **15 段（纷乱箭加成 2 段）**，GCD 49 发 / oGCD 45 发，歌切换 3 次。 |
+| **改动时是否已看过 sealed 结果** | **不适用**：这条门槛在模拟器跑道（`test/AEAssist4.Simulator`）上，不在 `docs/contracts/planner-acceptance-v1.md` 的 sealed 评估里，两者没有共享的冻结结果。它自己的判据是"这条跑道上的实测值"，改前改后都由 `SimulatorBardScenarioTests` 当场重算。 |
+
+**这条修订为什么不算"把红改绿"**：判据的方向没变（仍然是"量谱被动作推起来过"），变的只是"推起来"在这条跑道上的最小值；而同时变好的两个读数（威力 +1 060、辉煌箭加成从 0 段到 2 段）是**独立于这个门槛**的——它们由 `AiBardCombatRunTests` 与 `SimulatorBardScenarioTests` 的其余断言各自把关，不受 `SoulVoiceThreshold` 影响。

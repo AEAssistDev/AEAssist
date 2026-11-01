@@ -132,6 +132,23 @@ public readonly record struct PlanFirstIntentToken(
 /// 所以 GCD lane 必须给 oGCD 的首动作让路。**反过来不成立**：oGCD 的首动作不占 GCD 槽，
 /// 让 oGCD lane 空着等 GCD 只会白丢插槽。不对称是机制事实，不是实现偷懒。
 /// </para>
+/// <para>
+/// <b>让路必须以"对方现在真的接得住"为前提。</b> 只看 token 的 lane 就硬让，会让两种情形
+/// 白丢整整一格 GCD（2 500 ms）：
+/// </para>
+/// <list type="bullet">
+/// <item><description>oGCD lane 这一帧**根本没有插槽**（`ExecutionWindow.CanSubmitOgcd` 为假：
+/// 动画锁未清零、本周期插槽已用尽、或 GCD 还没起转）。让了路，GCD 不发、oGCD 也发不出，
+/// 这一格就整格空掉。</description></item>
+/// <item><description>冷启动：第一次 GCD 之前 `weavesThatFit` 为 0，oGCD lane 天然关着。
+/// 若方案首动作恰好是 oGCD，两条 lane 会互相等到永远（实测 200 帧 0 发，见
+/// `docs/ai-acr/negative-results.md`）。</description></item>
+/// </list>
+/// <para>
+/// 所以让路门额外要求 <c>otherLaneCanSubmit</c>：拿不到这个读数的调用方必须传
+/// <c>false</c>（"我不知道它接不接得住" ⇒ 不让路），而不是默认放行让路。
+/// 让错的方向是不出手，那比少插一发 oGCD 严重得多。
+/// </para>
 /// </summary>
 public static class PlanFirstIntentGate
 {
@@ -140,7 +157,13 @@ public static class PlanFirstIntentGate
     /// <param name="lane">提问的 lane。</param>
     /// <param name="nowMs">当前帧时刻。</param>
     /// <param name="planVersion">当前计划版本；与 token 里那个不等即视为没有 token。</param>
-    public static PlanLaneRouting Route(in PlanFirstIntentToken token, PlanIntentLane lane, long nowMs, long planVersion)
+    /// <param name="otherLaneCanSubmit">
+    /// 首动作所属的那条 lane **这一帧是否接得住**（能不能真的把它提交出去）。
+    /// 只对"GCD 给 oGCD 让路"这一档有意义；传 <c>false</c> 时不让路。
+    /// </param>
+    public static PlanLaneRouting Route(
+        in PlanFirstIntentToken token, PlanIntentLane lane, long nowMs, long planVersion,
+        bool otherLaneCanSubmit = false)
     {
         if (!token.IsValidAt(nowMs, planVersion))
             return PlanLaneRouting.Free;
@@ -148,14 +171,17 @@ public static class PlanFirstIntentGate
             return PlanLaneRouting.Own;
         // 只有"给 oGCD 让路"这一档是硬让路：GCD 一发会把 oGCD 的槽用掉。
         // 到期与否不影响让路——**没到期的首动作更该让**，那一格本来就不该有别的动作。
-        return token.Lane == PlanIntentLane.Ogcd && lane == PlanIntentLane.Gcd
+        // 但"接不住就别让"：见类型 doc，让了也只是白空一格。
+        return token.Lane == PlanIntentLane.Ogcd && lane == PlanIntentLane.Gcd && otherLaneCanSubmit
             ? PlanLaneRouting.Yield
             : PlanLaneRouting.Weave;
     }
 
     /// <summary>本 lane 是否必须**返回不决策**（§5.2 ② 的判据落点）。</summary>
-    public static bool MustYield(in PlanFirstIntentToken token, PlanIntentLane lane, long nowMs, long planVersion) =>
-        Route(in token, lane, nowMs, planVersion) == PlanLaneRouting.Yield;
+    public static bool MustYield(
+        in PlanFirstIntentToken token, PlanIntentLane lane, long nowMs, long planVersion,
+        bool otherLaneCanSubmit = false) =>
+        Route(in token, lane, nowMs, planVersion, otherLaneCanSubmit) == PlanLaneRouting.Yield;
 
     /// <summary>
     /// 归属 lane **现在该不该出手**：路由是 <see cref="PlanLaneRouting.Own"/> 且已到 <see cref="PlanFirstIntentToken.NotBeforeMs"/>。

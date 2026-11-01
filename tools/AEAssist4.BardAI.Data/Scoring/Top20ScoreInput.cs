@@ -6,6 +6,11 @@ namespace AEAssist4.BardAI.Data.Scoring;
 /// 计分输入的一行：一份 parse 在某一侧（AI 多 seed 之一 / 人类观测轨迹）的冻结模型读数。
 /// 只承认已声明的字段；缺字段、类型不对、数值非有限都直接抛，不做默认值补全——
 /// 缺项进 <see cref="Top20Score"/> 的排除清单，而不是悄悄当 0。
+/// <para>
+/// <see cref="PartyDelta"/> 可空，而且是**故意**可空的：`dPartyDelta: 0` 是"这一场团辅贡献确实是 0"，
+/// 字段缺席是"没测"。两者在 `--party-weight≠0` 时的结论不同（前者可比，后者不可比），
+/// 用一个 `0d` 把缺席填平就再也分不出来。
+/// </para>
 /// </summary>
 public sealed record Top20ScoreInputRow(
     string ParseId,
@@ -14,7 +19,7 @@ public sealed record Top20ScoreInputRow(
     string EnvironmentHash,
     string ModelHash,
     double Personal,
-    double PartyDelta,
+    double? PartyDelta,
     IReadOnlyDictionary<string, double> Metrics);
 
 /// <summary>计分输入的两侧名字。</summary>
@@ -76,9 +81,10 @@ public static class Top20ScoreInput
                 var environmentHash = RequiredString(root, "environmentHash", origin);
                 var modelHash = RequiredString(root, "modelHash", origin);
                 var personal = RequiredFinite(root, "dPersonal", origin);
+                // 缺席必须是 null，不是 0：`--party-weight≠0` 时前者排除、后者可比，混同会静默改变样本集。
                 var partyDelta = root.TryGetProperty("dPartyDelta", out _)
                     ? RequiredFinite(root, "dPartyDelta", origin)
-                    : 0d;
+                    : (double?)null;
 
                 var metrics = new SortedDictionary<string, double>(StringComparer.Ordinal);
                 if (root.TryGetProperty("metrics", out var metricsElement) && metricsElement.ValueKind != JsonValueKind.Null)

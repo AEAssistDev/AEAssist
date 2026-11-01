@@ -23,7 +23,23 @@ public sealed class WorldFramePump
     private Action<CombatFrame>? _onFrame;
 
     /// <summary>在一个世界上装好调度器/发布器。世界可以是一个 `Fork()` 出来的分支。</summary>
-    public WorldFramePump(SimulatedCombatWorld world, IRotationCallbackHost rotation, int eventCapacity = 64)
+    /// <param name="world">要推演的世界。</param>
+    /// <param name="rotation">包的 rotation 回调宿主。</param>
+    /// <param name="eventCapacity">帧里事件缓冲的容量。</param>
+    /// <param name="executionHost">
+    /// 执行宿主；null = 用世界的标准实现 <see cref="WorldExecutionHost"/>。
+    ///
+    /// <para>
+    /// 存在的理由是**拒绝路径只有在这里才走得到**：窗口关、`ValidateLive` 拒发、
+    /// `Request` 返回 false 三种提交失败，用标准宿主一次也造不出来（世界要么能放、要么
+    /// 在 `Freeze` 阶段就被挡在动作表外面）。验收 1 要钉的正是那三条，所以宿主必须可换。
+    /// </para>
+    /// </param>
+    public WorldFramePump(
+        SimulatedCombatWorld world,
+        IRotationCallbackHost rotation,
+        int eventCapacity = 64,
+        IActionExecutionHost? executionHost = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(rotation);
@@ -32,7 +48,7 @@ public sealed class WorldFramePump
             world, new TargetMemory(), eventCapacity: eventCapacity, declaredActions: CreateEntries());
         Scheduler = new CombatScheduler(diagnosticsEnabled: false);
         Scheduler.InstallPublication(rotation);
-        ExecutionHost = new WorldExecutionHost(world);
+        ExecutionHost = executionHost ?? new WorldExecutionHost(world);
         _rotation = rotation;
         _pump = Pump;
     }
@@ -46,8 +62,15 @@ public sealed class WorldFramePump
     /// <summary>这一段的生产调度器——**唯一提交路径**。</summary>
     public CombatScheduler Scheduler { get; }
 
-    /// <summary>把契约目标翻译成世界对象 id 的执行宿主。</summary>
-    public WorldExecutionHost ExecutionHost { get; }
+    /// <summary>
+    /// 实际使用的执行宿主。默认是世界的标准实现；构造时传入替身时就是那个替身。
+    ///
+    /// <para>
+    /// 类型是接口而不是 <see cref="WorldExecutionHost"/>：验收 1 的三种拒绝路径要靠替身
+    /// 才造得出来（见构造函数的 <c>executionHost</c> 参数）。
+    /// </para>
+    /// </summary>
+    public IActionExecutionHost ExecutionHost { get; }
 
     /// <summary>
     /// 推进 <paramref name="durationMs"/> 并逐帧求值。`onFrame` 在每帧的调度器执行**之后**调用

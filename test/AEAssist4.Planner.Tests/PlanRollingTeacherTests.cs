@@ -443,4 +443,80 @@ public sealed class PlanRollingTeacherTests
                 $"n={segmentCount}: a stitched trajectory must be replayable, got NaN");
             Assert.InRange(residual, -0.01f, 0.01f);
         }
-    }}
+    }
+
+    /// <summary>
+    /// **滚动只改搜索视界，不改真实战斗终点**（验收 6 的机制面）。
+    ///
+    /// <para>
+    /// 旧实现在每段开头写 <c>state.CombatEndMs = horizon</c>，于是"战斗在段末结束"
+    /// 这个假事实一路传下去：每一段都被判成 <see cref="PlanEpisodeTermination.CombatEnded"/>，
+    /// 一份只滚了三段的标签因此能自称走完了整场战斗。计划 §4.2 第 1 条禁止这个。
+    /// </para>
+    /// <para>
+    /// 判据两侧：**短滚动**（3 段 × 1 000ms ≪ 60 000ms 的战斗）必须是截断，
+    /// 且它的 <c>IsValueEstimate</c> 必须是 false；而**长滚动**覆盖到战斗终点时
+    /// 才允许是完整回报。只测前一侧会被"永远报截断"的实现骗过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void RollingNeverMovesTheRealCombatEndToTheSegmentHorizon()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref seed, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        var shortRoll = PlanRollingTeacher.LabelRolling(
+            kernel, seed, segmentHorizonMs: 1_000, segmentCount: 3,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        Assert.True(shortRoll.IsUsable);
+        // 3 000ms 的轨迹离 60 000ms 的战斗终点还很远 ⇒ 这是截断，不是终局。
+        Assert.Equal(PlanEpisodeTermination.HorizonReached, shortRoll.Termination);
+        Assert.False(
+            shortRoll.IsValueEstimate,
+            "a roll that stops 57 seconds short of the combat end is not a complete return");
+
+        // 反过来：截断的标签仍然要报出它真的赚到的那些，不能因此变成 NaN。
+        Assert.False(float.IsNaN(shortRoll.ReturnToGo), "a truncated roll must still report what it earned");
+    }
+
+    /// <summary>
+    /// **截断的滚动绝不伪造非零尾项，也不冒充完整回报。**
+    ///
+    /// <para>
+    /// 这条钉的是验收 5 与验收 6 的交界：<c>ReturnToGo</c> 的数值必须与
+    /// <c>IsValueEstimate</c> 的来源标记一致。截断时前者只报"已经赚到的"，
+    /// 后者由终止档判成 false；两者不许互相矛盾。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ATruncatedRollReportsWhatItEarnedAndSaysSo()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref seed, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        var label = PlanRollingTeacher.LabelRolling(
+            kernel, seed, segmentHorizonMs: 1_000, segmentCount: 2,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        Assert.True(label.IsUsable);
+        Assert.False(label.IsValueEstimate, "a truncated roll must not claim to be a complete return");
+        Assert.True(label.Termination.IsTruncated(), $"expected a truncation, got {label.Termination.Describe()}");
+
+        // 数值仍是这条轨迹真实赚到的（可重放、非 NaN），而不是被尾项推到 0 或 NaN。
+        var residual = PlanTeacher.ReplayResidual(
+            kernel, seed, label.Trajectory, label, seed.NowMs + 2_000);
+        Assert.False(float.IsNaN(residual), "the truncated label must still be replayable");
+        Assert.False(float.IsNaN(label.ReturnToGo));
+    }
+}

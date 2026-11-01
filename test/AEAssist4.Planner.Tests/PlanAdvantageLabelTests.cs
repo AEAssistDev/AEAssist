@@ -200,7 +200,7 @@ public sealed class PlanAdvantageLabelTests
     /// 契约给的两组判据在这里各取一个**真实**案例：
     /// </para>
     /// <list type="bullet">
-    /// <item><description><b>同威力、不同后果</b>：`venomous-bite`(100) 与 `rain-of-death`(117)
+    /// <item><description><b>同威力、不同后果</b>：`stormbite`(7407) 与 `rain-of-death`(117)
     /// 威力都是 100，前者挂 DoT、后者什么都不挂。若表示只编码威力，这两个选择同形，
     /// 模型永远分不出它们。</description></item>
     /// <item><description><b>同动作、不同目标</b>：同一个动作瞄两个不同的生命周期身份。</description></item>
@@ -213,7 +213,7 @@ public sealed class PlanAdvantageLabelTests
     public void SemanticallyDifferentChoicesNeverEncodeToTheSameLabel()
     {
         // ① 同威力、不同后果：两个真实动作，威力都是 100。
-        var venomous = BardActionTable.Find(100);
+        var venomous = BardActionTable.Find(7_407);
         var rainOfDeath = BardActionTable.Find(117);
         Assert.NotNull(venomous);
         Assert.NotNull(rainOfDeath);
@@ -261,19 +261,19 @@ public sealed class PlanAdvantageLabelTests
         var rainOfDeath = -1;
         for (var index = 0; index < candidateCount; index++)
         {
-            if (buffer[index].ActionId == 100)
+            if (buffer[index].ActionId == 7_407)
                 venomous = index;
             if (buffer[index].ActionId == 117)
                 rainOfDeath = index;
         }
 
-        Assert.True(venomous >= 0, "venomous-bite(100) must be a candidate at this state");
+        Assert.True(venomous >= 0, "stormbite(7407) must be a candidate at this state");
         Assert.True(rainOfDeath >= 0, "rain-of-death(117) must be a candidate at this state");
 
         // **必须比较"标签"，不是"动作"。**
         //
         // 上一版这里写 `Assert.NotEqual(buffer[venomous], buffer[rainOfDeath])`——
-        // 那两个 `PlanAction` 的 `ActionId` 本来就不同（100 vs 117），断言恒真，
+        // 那两个 `PlanAction` 的 `ActionId` 本来就不同（7407 vs 117），断言恒真，
         // 而它**从未碰到** `PlanAdvantageLabel` 或 `Consequence`。
         // 评审把它判成 blocker 是对的：测试名承诺"同威力不同后果可区分"，
         // 实际只证明了"两个不同 id 的动作不相等"。
@@ -282,7 +282,7 @@ public sealed class PlanAdvantageLabelTests
         PlanAdvantageLabel? rainLabel = null;
         for (var index = 0; index < count; index++)
         {
-            if (labels[index].ActionId == 100)
+            if (labels[index].ActionId == 7_407)
                 venomousLabel = labels[index];
             if (labels[index].ActionId == 117)
                 rainLabel = labels[index];
@@ -347,7 +347,7 @@ public sealed class PlanAdvantageLabelTests
         // 实测同一帧上 `candidates=0` 而 `legalPerIsLegal=33`。
         // 那条矛盾只在"逐点问 `IsLegal`"的调用方上显形（今天的三个消费者都先查
         // `IsTerminal`，所以是潜伏的），但潜伏不等于没有。
-        var probe = PlanAction.Of(100, PlanActionKind.Gcd, PlanTarget.EnemyOf(7UL, 1));
+        var probe = PlanAction.Of(7_407, PlanActionKind.Gcd, PlanTarget.EnemyOf(7UL, 1));
         foreach (var terminal in new[] { combatEnded, dead })
         {
             Assert.False(
@@ -416,6 +416,15 @@ public sealed class PlanAdvantageLabelTests
 
         foreach (var spec in BardActionTable.Actions)
         {
+            // **被替换掉的低级形态不在候选域里，跳过。**
+            //
+            // 候选域会挡掉那七对替换边（`97 heavy-shot` 在 76 级之后不存在了），
+            // 而这条测试的形状是"候选域里有的，`IsLegal` 必须也说可以"。
+            // 拿一条按设计就不进域的动作去比对，只会得到恒假的 `legalButAbsent`
+            // ——实测正好是 7，就是那七对。
+            if (BardActionTable.IsSuperseded(spec.ActionId))
+                continue;
+
             var target = BardActionTable.RequiresHostileTarget(spec)
                 ? PlanTarget.EnemyOf(7UL, 1)
                 : PlanTarget.Self;

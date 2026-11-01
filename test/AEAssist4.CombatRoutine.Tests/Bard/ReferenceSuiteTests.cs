@@ -22,7 +22,13 @@ public class ReferenceSuiteTests
     // 2026-10-30 R1.2（诗心 4/5 网格 → 80% 独立伯努利采样）重钉：29 058.59 → **29 092.31**（+33.72，+0.12%）。
     // 这不是尺子换了，是**被量的世界**换了：同一份权重、同一批场景，世界给出的 proc 序列变了。
     // 逐字节不变的仍是场景表、权重与 120 秒折算（本类其余四条用例钉的正是那一层）。
-    private const double SelectionAggregateBaseline = 29092.31;
+    // 2026-10-30 机制纠错：满诗心继续给 SV、贤者歌 EA 当场减 CD、Barrage 保留鹰眼。
+    // 同场景与旧策略实测 29 470.97；这是世界修正后的基线，不是策略收益或 Top20 认证。
+    // 2026-11-01（§61）再钉：29 470.97 → **29 457.80**（−13.17，−0.045 %）。不是尺子换了，又是
+    // **被量的世界**换了——`lindwurm` 这一场跑在 `SimulatedCombatWorld` 上，而世界刚补上"时间轴声明的
+    // 不可选中那一段里 DoT 不跳"。日志侧同一件事：那份副本 42 份 parse 里，声明窗口内的诗人 DoT 跳是
+    // **0 / 8 661**。另四个场景没有时间轴窗口，读数一分未动——这正是"变的是这一场，不是尺子"的证据。
+    private const double SelectionAggregateBaseline = 29457.80;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

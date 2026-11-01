@@ -32,6 +32,13 @@ public static class FidelityStrictMatcher
     public readonly record struct StrictExclusion(StrictLogEvent Event, string Reason);
 
     /// <summary>
+    /// 配对本身（日志序号 → 世界序号）。计数只回答"多少条"，行级对账表要的是**哪一条配哪一条**：
+    /// 计划 §4.1 要求逐条记 `世界事件 ID` 与 `匹配关系`，没有这一层就只能报汇总数。
+    /// 序号是调用方两张列表里的位置，不在这里重新编号。
+    /// </summary>
+    public readonly record struct StrictPair(int LogIndex, int WorldIndex);
+
+    /// <summary>
     /// 严格配对结果。`LogTotal` / `WorldTotal` 是**各自全部**事件数（排除的另计），
     /// 于是 recall = matched / LogTotal、precision = matched / WorldTotal 都自带真实分母。
     /// </summary>
@@ -62,6 +69,12 @@ public static class FidelityStrictMatcher
         public double MissRate => LogTotal + WorldTotal <= 0
             ? 0d
             : (double)((LogTotal - Matched) + (WorldTotal - Matched)) / (LogTotal + WorldTotal);
+
+        /// <summary>
+        /// 每一对成功的配对（日志序号 → 世界序号）。默认空：手写 <see cref="StrictMatch"/> 的调用点
+        /// 不该被迫多传一个列表。行级对账表读这一项，见 <see cref="StrictPair"/>。
+        /// </summary>
+        public IReadOnlyList<StrictPair> Pairs { get; init; } = [];
     }
 
     /// <summary>
@@ -78,6 +91,7 @@ public static class FidelityStrictMatcher
 
         var used = new bool[world.Count];
         var unmatchedLog = new List<StrictLogEvent>();
+        var pairs = new List<StrictPair>();
         var gcdMatched = 0;
         var ogcdMatched = 0;
         var gcdLogTotal = 0;
@@ -93,8 +107,9 @@ public static class FidelityStrictMatcher
                 ogcdWorldTotal++;
         }
 
-        foreach (var entry in log)
+        for (var logIndex = 0; logIndex < log.Count; logIndex++)
         {
+            var entry = log[logIndex];
             if (entry.IsGcd)
                 gcdLogTotal++;
             else
@@ -131,6 +146,7 @@ public static class FidelityStrictMatcher
             }
 
             used[best] = true;
+            pairs.Add(new StrictPair(logIndex, best));
             if (entry.IsGcd)
                 gcdMatched++;
             else
@@ -157,7 +173,10 @@ public static class FidelityStrictMatcher
             ogcdWorldTotal,
             unmatchedLog,
             unmatchedWorld,
-            excluded ?? []);
+            excluded ?? [])
+        {
+            Pairs = pairs,
+        };
     }
 
     /// <summary>

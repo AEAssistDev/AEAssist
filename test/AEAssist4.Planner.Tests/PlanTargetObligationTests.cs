@@ -32,6 +32,40 @@ public sealed class PlanTargetObligationTests
         return state;
     }
 
+    /// <summary>
+    /// **数义务窗口内的落地次数。**
+    ///
+    /// 全局计数在"候选域修好之后"已经不是义务的判据了：最优解本来就会打几发
+    /// 带目标动作，义务要求的是"这几发里有多少落在窗口内"。
+    /// </summary>
+    private static int CountTargetedInWindow(PlanResult result, long fromMs, long toMs)
+    {
+        var targeted = 0;
+        long now = 0;
+        foreach (var step in result.Steps.ToArray())
+        {
+            if (step.IsAdvance)
+            {
+                now = step.AdvancedToMs;
+                continue;
+            }
+
+            if (step.Action.IsWait)
+            {
+                now = step.Action.WaitUntilMs;
+                continue;
+            }
+
+            if (!step.Action.Target.IsEnemy)
+                continue;
+
+            if (now >= fromMs && now < toMs)
+                targeted++;
+        }
+
+        return targeted;
+    }
+
     private static int CountTargetedActions(PlanResult result)
     {
         var targeted = 0;
@@ -68,25 +102,38 @@ public sealed class PlanTargetObligationTests
         var buffer = new PlanAction[PlanCapacity.CandidateActions];
         var limits = PlanOracleLimits.Small;
 
-        // ① 不注入：这个起点上最优解不含带目标动作。
+        // ① 不注入：这个起点上最优解**在义务窗口里**不含带目标动作。
+        //
+        // **判据必须按窗口量，不能按全局量。**
+        //
+        // 修完"候选域里混进了已被替换的低级动作"之后，最优解在全局上本来就有
+        // 3 发带目标动作（`3560` 伶牙俐齿），全局计数 `== 0` 恒假——那量的是
+        // "场上有没有敌人"，不是"义务承不承重"。窗口内的计数才是义务真正管的事：
+        // 实测基线 `inWindow = 2`，而 `requiredCount = 4` 时注入后 `inWindow = 4`。
         var plain = PlanOracle.Solve(kernel, start, start.NowMs + 16_000, limits, buffer);
         Assert.Equal(PlanResultStatus.Feasible, plain.Status);
-        Assert.Equal(0, CountTargetedActions(plain));
+        var baselineInWindow = CountTargetedInWindow(plain, 2_000, 14_000);
+        Assert.Equal(2, baselineInWindow);
 
-        // ② 注入一条**不点名 id** 的目标面义务：窗口 [2000, 14000) 内至少落地 2 次。
+        // ② 注入一条**不点名 id** 的目标面义务：窗口 [2000, 14000) 内至少落地 4 次。
+        //    基线已经是 2 次，所以这条义务要求搜索**再腾出两发**——它真的承重。
         var injected = start;
         Assert.True(injected.TryAddTargetObligation(
-            requiredCount: 2,
+            requiredCount: 4,
             startMs: start.NowMs + 2_000,
             endMs: start.NowMs + 14_000,
             PlanFactStamp.Observed));
 
         var forced = PlanOracle.Solve(kernel, injected, injected.NowMs + 16_000, limits, buffer);
         Assert.Equal(PlanResultStatus.Feasible, forced.Status);
+        var forcedInWindow = CountTargetedInWindow(forced, 2_000, 14_000);
         Assert.True(
-            CountTargetedActions(forced) >= 2,
-            $"the target obligation requires 2 landed effects but the plan has " +
-            $"{CountTargetedActions(forced)} targeted actions");
+            forcedInWindow >= 4,
+            $"the target obligation requires 4 landed effects inside [2000,14000) but the plan has " +
+            $"{forcedInWindow} (baseline was {baselineInWindow})");
+        Assert.True(
+            forcedInWindow > baselineInWindow,
+            $"the obligation must actually change the plan: baseline {baselineInWindow}, forced {forcedInWindow}");
     }
 
     /// <summary>

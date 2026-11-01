@@ -50,6 +50,33 @@ public sealed class FidelityGateTests
     }
 
     [Fact]
+    public void WorldTicksOnAnotherTargetAreNeverCountedForThisWindow()
+    {
+        // 双目标副本里两个 boss 各挂一套 DoT。世界侧的跳必须按目标身份归到自己的窗口，
+        // 否则"另一个目标上的跳"会被算进这个窗口，读数只会显示"世界跳多了"，看不出是别人的。
+        const long secondBoss = 99L;
+        var window = new FidelityDotWindow(CausticBite, BossActor, 0, 30_000);
+        var logTicks = Ticks(CausticBite, BossActor, 3_000, 6_000, 9_000);
+
+        // 主目标只有 3 跳，另一个目标在同一窗口里也有 3 跳：按状态算会得到 6 跳。
+        var worldTicks = new[]
+        {
+            new FidelityLogTick(CausticBite, BossActor, 3_000),
+            new FidelityLogTick(CausticBite, BossActor, 6_000),
+            new FidelityLogTick(CausticBite, BossActor, 9_000),
+            new FidelityLogTick(CausticBite, secondBoss, 4_000),
+            new FidelityLogTick(CausticBite, secondBoss, 7_000),
+            new FidelityLogTick(CausticBite, secondBoss, 10_000),
+        };
+
+        var match = FidelityMeasurement.MeasureDotWindows([window], logTicks, worldTicks, BossActor);
+        Assert.Equal(1, match.Windows);
+        Assert.Equal(1, match.Passed);
+        Assert.Equal(0, match.CoverageExcess);
+        Assert.Equal(3, match.WorldTicks);
+    }
+
+    [Fact]
     public void DotWindowWithTheRightTickCountButWrongTimesIsAttributedToTiming()
     {
         var window = new FidelityDotWindow(Stormbite, BossActor, 0, 30_000);
@@ -73,6 +100,39 @@ public sealed class FidelityGateTests
         var match = FidelityMeasurement.MeasureDotWindows([bossWindow, addWindow], logTicks, worldTicks, BossActor);
         Assert.Equal(1, match.Windows);
         Assert.Equal(1, match.Passed);
+        Assert.Equal(1, match.OffTargetWindows);
+        Assert.Equal(2, match.OffTargetLogTicks);
+
+        // 同一个 `addTargetId` 一到，同一个窗口就进分母了 —— 这正是全目标口径（§4.4 ③）要的东西。
+        // 它与上面那条**不是**互斥的两套实现：同一个测量函数，只是把"这个目标算不算"由调用方决定。
+        // 所以两条断言必须并排存在，否则"小怪被排除"和"小怪能进"会看起来像互相矛盾的说法。
+        var withAdd = FidelityMeasurement.MeasureDotWindows(
+            [bossWindow, addWindow], logTicks, worldTicks, BossActor, null, null, 0, addTargetId: 99);
+        Assert.Equal(2, withAdd.Windows);
+        Assert.Equal(0, withAdd.OffTargetWindows);
+        // 但世界侧那条小怪的跳一条都没有（`worldTicks` 只造了主目标的），所以它**不能**算通过：
+        // 把小怪计进分母跟"小怪复现了"是两件事，合起来读才对。
+        Assert.Equal(1, withAdd.Passed);
+        Assert.Equal(1, withAdd.CoverageDeficit);
+    }
+
+    [Fact]
+    public void AnAddTargetOnlyCountsWindowsOnThatExactActor()
+    {
+        // 世界只有一个 add 格。若把"每个小怪 target 都算进门"，就等于把它们合并到同一个实体上——
+        // 那正是 §5.2 第 6 条禁止的 "merge an add into a boss"，只是换了个方向。
+        // 这条钉住：只有被点名的那个 actor 进分母，另一个小怪仍留在 off-target。
+        var bossWindow = new FidelityDotWindow(Stormbite, BossActor, 0, 30_000);
+        var chosen = new FidelityDotWindow(Stormbite, 99, 0, 30_000);
+        var other = new FidelityDotWindow(Stormbite, 123, 0, 30_000);
+        var logTicks = Ticks(Stormbite, BossActor, 3_000, 6_000)
+            .Concat(Ticks(Stormbite, 99, 3_000, 6_000))
+            .Concat(Ticks(Stormbite, 123, 3_000, 6_000)).ToArray();
+        var worldTicks = Ticks(Stormbite, BossActor, 3_000, 6_000);
+
+        var match = FidelityMeasurement.MeasureDotWindows(
+            [bossWindow, chosen, other], logTicks, worldTicks, BossActor, null, null, 0, addTargetId: 99);
+        Assert.Equal(2, match.Windows);
         Assert.Equal(1, match.OffTargetWindows);
         Assert.Equal(2, match.OffTargetLogTicks);
     }
@@ -109,23 +169,28 @@ public sealed class FidelityGateTests
     [Fact]
     public void BuffStartIsAnchoredToTheApplyingCastAndEndComparesDurations()
     {
+        // 锚点**只认包级证据**：`packetID` 指向的那条 `cast` 事件就是"哪个动作、什么时候发的"。
+        // 没有包号时如实报 `unanchored`——不再按"向前 1000 ms 内最近一发同动作"猜一个出来，
+        // 那个近似会把说不清原因的事件也凑出一个原因，`AnchoredStartMs` 就不再是观测值。
         var root = NewTempRepository();
         try
         {
             WriteCache(root, "SYNTH5", 1, bard: 1,
-                BuffEvent(1_000, "applybuff", BattleVoice, target: 1),
+                BuffEvent(1_000, "applybuff", BattleVoice, target: 1, packetId: 4_242),
                 BuffEvent(19_000, "removebuff", BattleVoice, target: 1));
             var parse = SyntheticSequence("SYNTH5");
-            var log = FidelityLogEvents.Load(root, parse);
 
-            var interval = Assert.Single(log.BuffIntervals);
-            // SyntheticSequence 的 118 在 2000 ms；applybuff 在 1000 ms，向前 1000 ms 内没有 cast，
-            // 所以这条是 unanchored 的。把 cast 铺到 400 ms 再测锚点。
-            Assert.Null(interval.AnchoredStartMs);
+            // 只有 buff、没有对应的 cast：区间照常成立，但锚点为空。
+            var unanchored = FidelityLogEvents.Load(root, parse);
+            var unanchoredInterval = Assert.Single(unanchored.BuffIntervals);
+            Assert.Null(unanchoredInterval.AnchoredStartMs);
 
-            var anchoredParse = SyntheticSequence("SYNTH5");
-            anchoredParse.Actions[1] = Action(400, 118, "ogcd");
-            var anchored = FidelityLogEvents.Load(root, anchoredParse);
+            // 补上同一包号的 cast（400 ms 那一发）：锚点就是它的时刻。
+            WriteCache(root, "SYNTH5", 1, bard: 1,
+                BuffEvent(1_000, "applybuff", BattleVoice, target: 1, packetId: 4_242),
+                BuffEvent(19_000, "removebuff", BattleVoice, target: 1),
+                CastEvent(400, 118, packetId: 4_242));
+            var anchored = FidelityLogEvents.Load(root, parse);
             var anchoredInterval = Assert.Single(anchored.BuffIntervals);
             Assert.Equal(400L, anchoredInterval.AnchoredStartMs);
 
@@ -135,6 +200,43 @@ public sealed class FidelityGateTests
             Assert.Equal(1, match.Anchored);
             Assert.Equal(1, match.Matched);
             Assert.Equal(0, match.DurationMismatch);
+        }
+        finally
+        {
+            DeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public void AWorldIntervalThatEndsWhenTheLogRemovesTheBuffAlsoMatches()
+    {
+        // **止边有两类同样合法的证据**，这条钉住第二类。
+        //
+        // 第一类（上一条测试）：世界的时长等于 `applybuff → removebuff` 的时长，差值把这个
+        // "applybuff 比 cast 晚一个动画锁"的常量抵消掉。
+        // 第二类（这条）：世界末端就落在日志的 `removebuff` 上——实测 m2s 有 10/98 段
+        // `worldEnd − removebuff = 0`，而 `applybuff` 比 `cast` 晚 600 ms，于是"时长相等"
+        // 这条会差出整整一个动画锁、被 300 ms 窗判死，可两侧说的是同一个物理时刻。
+        var root = NewTempRepository();
+        try
+        {
+            WriteCache(root, "SYNTH6", 1, bard: 1,
+                BuffEvent(1_000, "applybuff", BattleVoice, target: 1, packetId: 4_243),
+                BuffEvent(19_000, "removebuff", BattleVoice, target: 1),
+                CastEvent(400, 118, packetId: 4_243));
+            var parse = SyntheticSequence("SYNTH6");
+            var log = FidelityLogEvents.Load(root, parse);
+            var interval = Assert.Single(log.BuffIntervals);
+            Assert.Equal(400L, interval.AnchoredStartMs);
+
+            // 世界从 cast（400）起、到日志 removebuff（19 000）止：时长 18 600 比日志的 18 000
+            // 多出 600 ms（= 动画锁），但绝对止边**逐毫秒相同**。
+            var match = FidelityMeasurement.MatchAnchoredBuffIntervals(
+                log.BuffIntervals, [new FidelityBuffInterval(BattleVoice, 400, 19_000)]);
+            Assert.Equal(1, match.Anchored);
+            Assert.Equal(1, match.Matched);
+            Assert.Equal(0, match.DurationMismatch);
+            Assert.Equal(0, match.Missing);
         }
         finally
         {
@@ -229,12 +331,13 @@ public sealed class FidelityGateTests
         };
 
         // 锚点落在三发 burst-shot 与那一发 heavy-shot 上（`Repertoire` 不参与）。
-        var anchors = new List<FidelityProcAnchor>
+        // 全部是 `PacketExact`：两路证据指向同一条 cast，时刻取 cast 的时刻。
+        var anchors = new List<FidelityProcGrant>
         {
-            new(HawksEye, 1_000),
-            new(HawksEye, 3_000),
-            new(HawksEye, 4_500),
-            new(HawksEye, 6_000),
+            Grant(HawksEye, 1_000, burstShot),
+            Grant(HawksEye, 3_000, burstShot),
+            Grant(HawksEye, 4_500, heavyShot),
+            Grant(HawksEye, 6_000, burstShot),
         };
 
         var all = ProcScriptDeriver.DeriveHawksEyePerAction(rows, anchors);
@@ -258,6 +361,86 @@ public sealed class FidelityGateTests
         var renumbered = ProcScriptDeriver.DeriveHawksEyePerAction(rows, anchors, rejectedSame);
         Assert.Equal([1, 2], renumbered[burstShot].Order().ToArray());
         Assert.Equal([1], renumbered[heavyShot].Order().ToArray());
+    }
+
+    /// <summary>一条"包级两路一致"的 causal grant：时刻就是那条 cast 的时刻。</summary>
+    private static FidelityProcGrant Grant(uint statusId, long castAtMs, uint causeActionId) =>
+        new(statusId, castAtMs, causeActionId, FidelityProcAttribution.PacketExact);
+
+    [Fact]
+    public void OnlyCausalGrantsMayProduceAProcScriptEntry()
+    {
+        // 计划 §5.2 第 1 条：packet 缺失或原因歧义必须**显式**记 unmatched/ambiguous，
+        // 而不是"找最近一发 cast"把猜出来的原因包装成精确。这里钉的是那条边界——
+        // 歧义与缺失一律不产生 grant，因为世界无法区分"日志没说"和"日志说不是"。
+        var burstShot = 16_495u;
+        var rows = new List<FflogsReferenceSequence.ActionRow>
+        {
+            GcdRow(1_000, burstShot, "burst-shot"),
+            GcdRow(3_000, burstShot, "burst-shot"),
+        };
+
+        var causal = ProcScriptDeriver.DeriveHawksEyePerAction(rows,
+        [
+            new(HawksEye, 1_000, burstShot, FidelityProcAttribution.PacketExact),
+            // `SingleEvidence` 也算 causal：一路证据也指向这一发，只是没法交叉验证。
+            new(HawksEye, 3_000, burstShot, FidelityProcAttribution.SingleEvidence),
+        ]);
+        Assert.Equal([1, 2], causal[burstShot].Order().ToArray());
+
+        var withNoise = ProcScriptDeriver.DeriveHawksEyePerAction(rows,
+        [
+            new(HawksEye, 1_000, burstShot, FidelityProcAttribution.Ambiguous),
+            new(HawksEye, 3_000, burstShot, FidelityProcAttribution.Unmatched),
+        ]);
+        Assert.Empty(withNoise);
+
+        // 原因动作没声明这个状态：日志说"是它发的"，而世界不会在它身上发，挂不上。
+        var wrongCause = ProcScriptDeriver.DeriveHawksEyePerAction(rows,
+        [
+            new(HawksEye, 1_000, 7_409u, FidelityProcAttribution.PacketExact),
+        ]);
+        Assert.Empty(wrongCause);
+
+        // 时刻对不上任何一条记录：不能就近凑一个。
+        var offGrid = ProcScriptDeriver.DeriveHawksEyePerAction(rows,
+        [
+            new(HawksEye, 2_000, burstShot, FidelityProcAttribution.PacketExact),
+        ]);
+        Assert.Empty(offGrid);
+    }
+
+    [Fact]
+    public void TheLogReaderJoinsThePacketInASecondPass()
+    {
+        // 计划 §5.2 第 1 条要求**两遍** join：先收事件、再解析。原因 `cast` 晚于 `applybuff`
+        // 到达是常态（同毫秒排序先给 buff，实测 379 条鹰眼、80 条 BlastReady 就是这样），
+        // 边读边查会把它们全判成"没有包级证据"，`3861` 的 anchored 数就会从 946 掉到 543。
+        //
+        // 这条钉的就是"第二遍"：`cast` 事件写在 `applybuff` **之后**，两路仍然必须 join 上。
+        var package = NewTempRepository();
+        try
+        {
+            // `cast` 事件写在 `applybuff` **之后**：第一遍 join 会漏掉，第二遍才能配上。
+            // 诗人 actor 是 1（与 `SyntheticSequence().BardActorId` 一致，否则 `Locate` 会拒掉这份缓存）。
+            WriteCache(package, "SYNTH-JOIN", 1, 1,
+                """{"timestamp":1000,"type":"applybuff","sourceID":1,"targetID":1,"ability":{"guid":1003861,"name":"Hawk's Eye"},"packetID":9001,"extraAbility":{"guid":16495,"name":"Burst Shot","type":128},"targetable":1}""",
+                """{"timestamp":1000,"type":"cast","sourceID":1,"targetID":1,"ability":{"guid":16495,"name":"Burst Shot"},"packetID":9001,"targetable":1}""");
+            var log = FidelityLogEvents.Load(package, SyntheticSequence("SYNTH-JOIN"));
+            // 两遍 join 成功：一条 causal grant，时刻是 cast 的（这里是同一时刻）。
+            var grant = Assert.Single(log.ProcGrants);
+            Assert.Equal(FidelityProcAttribution.PacketExact, grant.Attribution);
+            Assert.Equal(16_495u, grant.CauseActionId);
+            Assert.Equal(0, log.ProcGrantDiagnostics.Ambiguous);
+            Assert.Equal(0, log.ProcGrantDiagnostics.Unmatched);
+            // 区间也拿到了同一个锚点：第二遍解析才可能成功。
+            var interval = Assert.Single(log.BuffIntervals);
+            Assert.Equal(1_000L, interval.AnchoredStartMs);
+        }
+        finally
+        {
+            DeleteDirectory(package);
+        }
     }
 
     [Fact]
@@ -337,6 +520,51 @@ public sealed class FidelityGateTests
     }
 
     [Fact]
+    public void ACastWithNoLoggedTargetStaysInBothDenominators()
+    {
+        // 2026-11-01：`target: none` 曾经进排除表。排除表只削减**日志侧**分母，而世界侧对同一发
+        // 照样提交、照样留在 `worldTotal` 里 —— 于是 precision 被"日志侧已经赦免过的那些事件"扣分。
+        // 实测 lindwurm 20 份 parse 共 361 条 `target: none`，只砍日志分母这一件事就让
+        // precision 从 96.52 % 掉到 90.65 %，而 recall 一分不涨。
+        //
+        // 现在改成用**世界同一条规则**补目标（非敌对动作落队友、敌对动作落主目标），
+        // 两侧目标口径一致。这条测试钉的就是"它还在两边分母里"。
+        var root = NewTempRepository();
+        try
+        {
+            var sequence = SyntheticSequence("SYNTH-NO-TARGET") with
+            {
+                Actions =
+                [
+                    Action(1_000, 7_406, "gcd"),
+                    // 战斗之声是自身 buff，日志里常常没有 target 字段。
+                    Action(2_000, 118, "ogcd") with { Target = "none" },
+                    Action(3_500, 7_407, "gcd"),
+                ],
+            };
+            WriteSyntheticSequence(root, sequence);
+            var request = new FidelityFightRequest(
+                root, "synthetic", "lindwurm", new FidelityFightThresholds("lindwurm", 0.99, 0.95, 0.95));
+            var strict = FidelityFightRunner.Measure(request).Strict;
+
+            // 三发全在日志分母里，一条都不许进排除表。
+            Assert.Equal(3, strict.LogTotal);
+            Assert.DoesNotContain(strict.Excluded, item => item.Event.ActionId == 118u);
+            // 两条恒等式一起读才是"两侧同粒度"：世界侧交出去的每一发要么配上、要么留在残差里，
+            // 而它**没有**被排除表悄悄挪出分母。
+            Assert.Equal(strict.LogTotal, strict.Matched + strict.UnmatchedLog.Count);
+            Assert.Equal(strict.WorldTotal, strict.Matched + strict.UnmatchedWorld.Count);
+            Assert.True(
+                strict.WorldTotal >= 3,
+                $"the world handed out {strict.WorldTotal} event(s), fewer than the three logged ones");
+        }
+        finally
+        {
+            DeleteDirectory(root);
+        }
+    }
+
+    [Fact]
     public void TheFightSummaryKeepsTheUnmatchedEventsItCounts()
     {
         // 汇总层的 `matched` / `logTotal` / `worldTotal` 一直是真数，而 `unmatchedLog` /
@@ -380,6 +608,55 @@ public sealed class FidelityGateTests
         {
             DeleteDirectory(root);
         }
+    }
+
+    [Fact]
+    public void TheDeltaHistogramCountsEveryWindowExactlyOnce()
+    {
+        // `tickCountDelta` 是"每个窗口的世界跳数 − 日志跳数"的分布。它的每一档之和必须**等于窗口数**，
+        // 否则把分布与 `n` 并排放时两边对不上，而两边各自看起来都很正常：曾经这里每次循环加了两次
+        // （m2s 实测各档之和 852 对 426 个窗口），没有任何断言会红。
+        var windows = new List<FidelityDotWindow>();
+        var logTicks = new List<FidelityLogTick>();
+        var worldTicks = new List<FidelityLogTick>();
+        for (var index = 0; index < 6; index++)
+        {
+            var start = index * 30_000L;
+            windows.Add(new FidelityDotWindow(CausticBite, BossActor, start, start + 30_000));
+            logTicks.AddRange(Ticks(CausticBite, BossActor, start + 3_000, start + 6_000));
+            // 交替：偶数窗多一跳、奇数窗正好，制造两种非零档。
+            if (index % 2 == 0)
+                worldTicks.AddRange(Ticks(CausticBite, BossActor, start + 3_000, start + 6_000, start + 9_000));
+            else
+                worldTicks.AddRange(Ticks(CausticBite, BossActor, start + 3_000, start + 6_000));
+        }
+
+        var match = FidelityMeasurement.MeasureDotWindows(
+            windows, logTicks, worldTicks, BossActor);
+        Assert.Equal(6, match.Windows);
+        var histogram = 0;
+        foreach (var bucket in match.TickCountDelta)
+            histogram += bucket.Count;
+        Assert.Equal(match.Windows, histogram);
+        // 三个 +1、三个 0。
+        Assert.Equal(3, match.TickCountDelta.Single(bucket => bucket.Delta == 1).Count);
+        Assert.Equal(3, match.TickCountDelta.Single(bucket => bucket.Delta == 0).Count);
+    }
+
+    [Fact]
+    public void TheGlobalTickRecallNeverExceedsProcessedLogTicks()
+    {
+        // `dot.globalRecall` 的分母是**主目标上的**日志跳，分子就必须同口径。以前世界侧把挂在 add /
+        // 另一个 boss 上的跳也递进来，m2s 报出 5522/4720 = 117 % —— 一个召回率不可能超过 100 % 的读数。
+        // 这条钉的就是口径：配对函数本身只认同状态、±100 ms，但**不能**拿别人的跳去凑主目标的账。
+        var logTicks = Ticks(CausticBite, BossActor, 3_000, 6_000, 9_000);
+        var otherTargetTicks = Ticks(CausticBite, 99, 3_000, 6_000, 9_000, 12_000, 15_000);
+        var matched = FidelityMeasurement.MatchDotTicksGlobal(logTicks, otherTargetTicks);
+
+        // 目标身份不在这个函数的键里（两侧都只传时刻），所以它会把 add 上的跳算成命中——
+        // 这正是调用方必须先按目标筛的原因。断言的是"筛之前会超、筛之后不会"。
+        Assert.Equal(3, matched);
+        Assert.True(matched <= logTicks.Length);
     }
 
     [Fact]
@@ -591,13 +868,17 @@ public sealed class FidelityGateTests
                 "casts", "dot", "buff", "dotExtraTicks", "damage", "controls", "parses", "reasons",
                 "blockedByHarness", "certification", "untested",
             ]);
-            AssertKeys(rootElement.GetProperty("casts"), ["n", "skipped", "note", "canonical", "direct", "strict"]);
+            AssertKeys(rootElement.GetProperty("casts"), ["n", "skipped", "note", "canonical", "direct", "strict", "procGrants"]);
             AssertKeys(rootElement.GetProperty("dot"),
             [
                 "n", "emptyWindows", "passedWindows", "passed", "rate", "scope", "coverage", "failures",
                 "tickCountDelta", "logTicks", "worldTicks", "worldTickRatio", "globalRecall", "globalMatched",
-                "applies", "excess", "offTarget", "perStatus",
+                "applies", "excess", "offTarget", "allTargets", "perStatus",
             ]);
+            // 全目标口径（§4.4 ③）与 `dot` 并列存在，形状固定：外部读者按 key 匹配。
+            AssertKeys(rootElement.GetProperty("dot").GetProperty("allTargets"),
+                ["n", "emptyWindows", "passedWindows", "rate", "logTicks", "worldTicks", "matchedTicks",
+                 "offTargetWindows", "offTargetLogTicks", "note"]);
             AssertKeys(rootElement.GetProperty("dot").GetProperty("coverage"),
                 ["onTargetWindows", "totalWindows", "offTargetWindows", "onTargetTicks", "offTargetTicks", "excludedShare"]);
             AssertKeys(rootElement.GetProperty("buff"),
@@ -776,6 +1057,304 @@ public sealed class FidelityGateTests
         Assert.Equal(2, match.Missing);
     }
 
+    [Fact]
+    public void OneAoEPacketCountsAsOneExecutionAndItsExtraTargetsAreReportedApart()
+    {
+        // §57：日志对 AoE 按目标各记一条 `damage`（同 `packetID`），而世界一次 `TryUseAction`
+        // 只结算一条。分母按命中数、分子按发动数时这一项必然偏低，偏低多少由 AoE 密度决定
+        // （实测 lindwurm 2.9 % / m1s 7.7 % / m2s 17.6 %）。这条钉住"折叠成发动数"，
+        // 并钉住折叠前的命中数仍然可读——否则"分母为什么变了"无从查起。
+        var anchors = new List<FidelityMeasurement.LogCast>();
+        var log = new List<FidelityLogDamage>
+        {
+            new(7_409, 1_000, 700),   // 同一次发动，命中三个目标
+            new(7_409, 1_130, 700),
+            new(7_409, 1_260, 700),
+            new(16_495, 3_000, 701),  // 另一次发动
+        };
+        foreach (var entry in log)
+            anchors.Add(new FidelityMeasurement.LogCast(entry.ActionId, true, entry.AtMs));
+
+        var world = new List<DiagnosticDamageEvent>
+        {
+            new(1_000, 7_409, 1, 100f),
+            new(3_000, 16_495, 1, 100f),
+        };
+
+        var match = FidelityMeasurement.MatchDamage(log, world, new HashSet<uint> { 7_409, 16_495 }, anchors);
+
+        // 四条日志行折叠成两次发动，两次都配上了世界。
+        Assert.Equal(2, match.LogTotal);
+        Assert.Equal(2, match.Matched);
+        Assert.Equal(0, match.Missing);
+        // 折叠前的命中数单独可读，差额就是 AoE 多出来的那两条。
+        Assert.Equal(4, match.TargetHits);
+    }
+
+    [Fact]
+    public void RowsWithoutAPacketIdAreNeverFoldedTogether()
+    {
+        // 缺包号的行没有"同一次发动"的证据，逐条各算一次。把它们并成一条会让任何缺包号的
+        // 日志看起来都像"世界少打了几发"，方向恰好相反（是分母被缩小）。
+        var log = new List<FidelityLogDamage>
+        {
+            new(7_409, 1_000),
+            new(7_409, 1_100),
+            new(7_409, 1_200),
+        };
+        var anchors = new List<FidelityMeasurement.LogCast>
+        {
+            new(7_409, true, 1_000),
+            new(7_409, true, 1_100),
+            new(7_409, true, 1_200),
+        };
+
+        var match = FidelityMeasurement.MatchDamage(log, [], new HashSet<uint> { 7_409 }, anchors);
+
+        Assert.Equal(3, match.LogTotal);
+        Assert.Equal(3, match.TargetHits);
+        Assert.Equal(3, match.Missing);
+    }
+
+
+    [Fact]
+    public void OneApplyAndTwoRefreshesStayThreeGrantsEvenWhenTheyMergeIntoOneInterval()
+    {
+        // 计划 §5.3 第一条：一次 apply + 两次 refresh 合成一个持续区间之后，grant 仍然是**三条**。
+        // 区间回答的是"这条 buff 什么时候挂着"，回答不了"发过几次"；从合并后的 on 区间反推
+        // grant 数会永远得到 1，而 3861 这类高频 proc 的真实发数是认证的主分母。
+        var root = NewTempRepository();
+        try
+        {
+            WriteCache(root, "SYNTH-GRANT", 1, bard: 1,
+                CastEvent(1_000, 16_495, packetId: 100),
+                BuffEvent(1_000, "applybuff", HawksEye, target: 1, packetId: 100, extraActionId: 16_495),
+                // 两次 refresh 都带上自己的包号与效果动作：三条 grant 各有各的原因。
+                CastEvent(3_000, 16_495, packetId: 101),
+                BuffEvent(3_000, "refreshbuff", HawksEye, target: 1, packetId: 101, extraActionId: 16_495),
+                CastEvent(5_000, 97, packetId: 102),
+                BuffEvent(5_000, "refreshbuff", HawksEye, target: 1, packetId: 102, extraActionId: 97),
+                BuffEvent(9_000, "removebuff", HawksEye, target: 1));
+            var log = FidelityLogEvents.Load(root, SyntheticSequence("SYNTH-GRANT"));
+
+            // 区间只有一条（刷新不切段）。
+            var interval = Assert.Single(log.BuffIntervals);
+            Assert.Equal((HawksEye, 1_000L, 9_000L), (interval.StatusId, interval.StartMs, interval.EndMs));
+
+            // grant 是三条，各自带着自己的原因动作。
+            Assert.Equal(3, log.ProcGrants.Count);
+            Assert.Equal([(16_495u, 1_000L), (16_495u, 3_000L), (97u, 5_000L)],
+                log.ProcGrants.Select(grant => (grant.CauseActionId, grant.CastAtMs)).ToArray());
+            Assert.Equal(3, log.ProcGrantDiagnostics.PacketExact);
+            Assert.Equal(0, log.ProcGrantDiagnostics.Ambiguous);
+            Assert.Equal(0, log.ProcGrantDiagnostics.Unmatched);
+        }
+        finally
+        {
+            DeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public void DuplicateLinesFromAPageBoundaryNeitherAddNorRemoveAGrant()
+    {
+        // 计划 §5.2 ① 的"稳定去重"：同一份 events.jsonl 被分页取回时，边界附近的行会整行重复。
+        // 重复行不是"又发了一次 proc"。这里钉两件事：
+        //   ① 完全相同的重复行只算一条；
+        //   ② **同刻但不同包号**的两条是真事件，不能被压成一条——去重键必须带事件身份，
+        //      只按"时刻 + 状态"去重会把同一毫秒里的两次真实发放吞掉一条。
+        var root = NewTempRepository();
+        try
+        {
+            var first = CastEvent(1_000, 16_495, packetId: 200);
+            var firstGrant = BuffEvent(
+                1_000, "applybuff", HawksEye, target: 1, packetId: 200, extraActionId: 16_495);
+            var second = CastEvent(1_000, 16_495, packetId: 201);
+            var secondGrant = BuffEvent(
+                1_000, "applybuff", HawksEye, target: 1, packetId: 201, extraActionId: 16_495);
+            WriteCache(root, "SYNTH-DUP", 1, bard: 1,
+                first,
+                firstGrant,
+                // 分页边界：前两行原样又出现一次。
+                first,
+                firstGrant,
+                // 同一毫秒的另一条真事件：包号不同，必须各自留下。
+                second,
+                secondGrant);
+            var log = FidelityLogEvents.Load(root, SyntheticSequence("SYNTH-DUP"));
+
+            // 两条 grant 的时刻与原因动作都相同，凭配对后的字段分不开——这正是去重键
+            // 必须带**事件身份**（含包号）而不是"时刻 + 状态"的原因。
+            Assert.Equal(2, log.ProcGrants.Count);
+            Assert.All(log.ProcGrants, grant => Assert.Equal(1_000L, grant.CastAtMs));
+            Assert.Equal(2, log.ProcGrantDiagnostics.PacketExact);
+
+            // 输入顺序变化不改变结果：把重复行挪到文件开头，grant 数与归因不变。
+            WriteCache(root, "SYNTH-DUP", 1, bard: 1,
+                first,
+                second,
+                secondGrant,
+                firstGrant,
+                firstGrant);
+            var reordered = FidelityLogEvents.Load(root, SyntheticSequence("SYNTH-DUP"));
+            Assert.Equal(2, reordered.ProcGrants.Count);
+            Assert.Equal(2, reordered.ProcGrantDiagnostics.PacketExact);
+        }
+        finally
+        {
+            DeleteDirectory(root);
+        }
+    }
+
+
+    [Fact]
+    public void EveryCountStaysConservedWhenAnEventIsMissingOnOneSide()
+    {
+        // 计划 §5.3 第五条：多段伤害、重复输入、缺一个 log/world 事件 ⇒ **计数守恒**、
+        // recall/precision ≤ 1、unmatched 表非空时整场汇总不能把它丢掉。
+        // 这三条是同一条不变式的三个面：分母不能靠"少算一点"变小。
+        var anchors = new List<FidelityMeasurement.LogCast>
+        {
+            new(7_409, true, 1_000),
+            new(7_409, true, 3_500),
+            new(16_495, true, 6_000),
+        };
+        // 日志：第一发三段的直伤只记成一条（多段在日志侧还是一发），第三发世界没有。
+        var log = new List<FidelityLogDamage>
+        {
+            new(7_409, 1_100),
+            new(7_409, 3_600),
+            new(16_495, 6_100),
+        };
+        // 世界：给第一发重复一条（同一动作、同一锚点），第二发缺失。
+        var world = new List<DiagnosticDamageEvent>
+        {
+            new(1_000, 7_409, 1, 100f),
+            new(1_000, 7_409, 1, 100f),
+            new(6_000, 16_495, 1, 100f),
+        };
+
+        var match = FidelityMeasurement.MatchDamage(log, world, new HashSet<uint> { 7_409, 16_495 }, anchors);
+
+        // ① 计数守恒：两侧各自的"总数 = 配上 + 没配上"，一分都不许在汇总时蒸发。
+        Assert.Equal(log.Count, match.LogTotal);
+        Assert.Equal(match.LogTotal, match.Matched + match.Missing);
+        Assert.Equal(match.WorldTotal, match.Matched + match.Extra);
+
+        // ② 率不可能超过 1（这道门以前出过 117 % 的读数，因为分子与分母用了不同口径）。
+        Assert.InRange(match.Rate, 0d, 1d);
+
+        // ③ 缺掉的那一发**点名**留在 missing 里（记的是日志里的伤害时刻，不是锚点），
+        // 重复的那一条进 extra——不静默丢、也不互相抵。
+        Assert.Equal(2, match.Matched);
+        Assert.Equal(1, match.Missing);
+        Assert.Equal(1, match.Extra);
+        Assert.Equal(3_600L, Assert.Single(match.MissingEvents).AtMs);
+    }
+
+
+    [Fact]
+    public void AnEmptyGrantStreamStaysAnExplicitZeroInsteadOfBeingBackfilledFromCasts()
+    {
+        // 计划 §5.3 第二条：v2 明明没有 grant、后面却打了 proc 动作 ⇒ 如实暴露"复现不了"，
+        // **不许**从 cast-only 推断回补。这是一条关于"分母从哪里来"的边界：如果把"打过辉煌箭"
+        // 倒推成"那之前一定有鹰眼"，认证就会用推断的运气去对账观测的运气，缺的那一段永远看不见。
+        var refulgent = 7_409u;
+        var burstShot = 16_495u;
+        var rows = new List<FflogsReferenceSequence.ActionRow>
+        {
+            GcdRow(1_000, burstShot, "burst-shot"),
+            // 这一发辉煌箭在日志里打出来了，但没有任何 grant 事件支撑它。
+            GcdRow(3_500, refulgent, "refulgent-arrow"),
+        };
+
+        var observed = ProcScriptDeriver.DeriveFromGrants(rows, []);
+
+        // ① 显式空脚本 = "日志证明零次发放"，不是"没有脚本，请随机"。
+        Assert.Equal(SimulatedProcEvidence.GrantObserved, observed.Script.HawksEyeEvidence);
+        Assert.Empty(observed.Script.HawksEyeAfterActionUse);
+        Assert.Empty(observed.Script.HawksEyeAfterWeaponUse);
+        Assert.Equal(0, observed.HawksEyeGrants);
+        Assert.Equal(0, observed.Script.ScriptedGrantCount);
+        Assert.Equal("grant-observed", observed.HawksEyeEvidenceName);
+
+        // ② 同一份记录走 cast-only 推断会给出"发过"，证据等级也必须**另标一档**——
+        // 两条路不能互相冒充，否则"补上了"与"观测到了"在报告里长得一模一样。
+        var inferred = ProcScriptDeriver.DeriveWithDiagnostics(rows);
+        Assert.NotEmpty(inferred.Script.HawksEyeAfterWeaponUse);
+        Assert.Equal(SimulatedProcEvidence.CastOnlyInference, inferred.Script.HawksEyeEvidence);
+        Assert.Equal("cast-inference", inferred.HawksEyeEvidenceName);
+        // 就是这一条差距：推断说发过 1 次，观测说有 0 次。它必须留在读数里，不能被回补抹平。
+        Assert.Equal(1, inferred.HawksEyeGrants);
+        Assert.NotEqual(inferred.Script.ScriptedGrantCount, observed.Script.ScriptedGrantCount);
+    }
+
+
+    [Fact]
+    public void TwoTargetsAreNeverCrossedAndAMissingDotIsNotInventedByIronJaws()
+    {
+        // 计划 §5.3 第四条：双目标、两条 DoT 同时到期与错开到期、目标提前消失都要**分别保留**，
+        // 绝不串目标；真正缺失的 DoT 不能被新造出来。这条钉的是日志侧窗口的构造，
+        // 也就是"哪一条 DoT 在哪一个目标上从什么时候挂到什么时候"。
+        var add = 99L;
+        var root = NewTempRepository();
+        try
+        {
+            WriteCache(root, "SYNTH-TWO-TARGETS", 1, bard: 1,
+                // 主目标：两条 DoT 同时开、错开关。
+                DebuffEvent(1_000, "applydebuff", CausticBite, BossActor),
+                DebuffEvent(1_000, "applydebuff", Stormbite, BossActor),
+                DebuffEvent(20_000, "removedebuff", CausticBite, BossActor),
+                DebuffEvent(30_000, "removedebuff", Stormbite, BossActor),
+                // 小怪：只有一条 DoT，且随目标消失而提前关（它不是被刷新，是被移除）。
+                DebuffEvent(5_000, "applydebuff", CausticBite, add),
+                DebuffEvent(9_000, "removedebuff", CausticBite, add),
+                // 小怪身上的另一条 DoT 从头到尾没有：世界不能因为主目标有就替它补一条。
+                DebuffEvent(12_000, "refreshdebuff", Stormbite, BossActor),
+                // 跳伤：每个窗口都要有自己的跳，否则零跳的窗口会被整窗排除出分母（`dot.emptyWindows`），
+                // 那样"窗口分成主目标三条 / 小怪一条"这件事就测不出来了。
+                DebuffEvent(3_000, "damage", CausticBite, BossActor),
+                DebuffEvent(6_000, "damage", CausticBite, BossActor),
+                DebuffEvent(3_000, "damage", Stormbite, BossActor),
+                DebuffEvent(6_000, "damage", Stormbite, BossActor),
+                DebuffEvent(15_000, "damage", Stormbite, BossActor),
+                DebuffEvent(6_000, "damage", CausticBite, add));
+            var log = FidelityLogEvents.Load(root, SyntheticSequence("SYNTH-TWO-TARGETS"));
+
+            // 四条窗口：主目标两条 + 小怪一条 + 主目标刷新后的一条。
+            Assert.Equal(4, log.DotWindows.Count);
+            var onBoss = log.DotWindows.Where(window => window.TargetId == BossActor).ToArray();
+            var onAdd = log.DotWindows.Where(window => window.TargetId == add).ToArray();
+            Assert.Equal(3, onBoss.Length);
+            var addWindow = Assert.Single(onAdd);
+
+            // 小怪那条：起点 5000、终点是它自己的移除时刻（9000），**不是**主目标的 20000/30000。
+            Assert.Equal((CausticBite, 5_000L, 9_000L), (addWindow.StatusId, addWindow.StartMs, addWindow.EndMs));
+
+            // 主目标两条同时开、错开关：各自按自己的移除走，谁也不延长谁。
+            Assert.Contains(onBoss, window =>
+                window.StatusId == CausticBite && window.StartMs == 1_000 && window.EndMs == 20_000);
+            Assert.Contains(onBoss, window =>
+                window.StatusId == Stormbite && window.StartMs == 1_000 && window.EndMs == 12_000);
+            // 12 000 那次刷新给 Stormbite 开了第二段；它挂在主目标上，不挂在小怪上。
+            Assert.Contains(onBoss, window =>
+                window.StatusId == Stormbite && window.StartMs == 12_000 && window.TargetId == BossActor);
+
+            // 小怪身上从头到尾只有 CausticBite：没有任何一条 Stormbite 窗口落在它身上。
+            Assert.DoesNotContain(onAdd, window => window.StatusId == Stormbite);
+
+            // 窗口分组时只数主目标：小怪那一条必须出现在 off-target 一侧，不进认证分母。
+            var match = FidelityMeasurement.MeasureDotWindows(
+                log.DotWindows, log.DotTicks, log.DotTicks, BossActor);
+            Assert.Equal(3, match.Windows);
+            Assert.Equal(1, match.OffTargetWindows);
+        }
+        finally
+        {
+            DeleteDirectory(root);
+        }
+    }
+
     private static void AssertKeys(JsonElement element, string[] expected)
     {
         var actual = element.EnumerateObject().Select(property => property.Name).ToArray();
@@ -843,15 +1422,44 @@ public sealed class FidelityGateTests
         return ticks;
     }
 
-    private static string BuffEvent(long timestamp, string type, uint status, int target) =>
-        JsonSerializer.Serialize(new
+    /// <param name="extraActionId">
+    /// 第二路因果证据（`extraAbility.guid`，日志直接写出"这一发是谁的效果"）。真实缓存里两路
+    /// 齐备是常态（实测 91 份、3829 条 grant 全部两路存在），只留包号一路会被降级成
+    /// `SingleEvidence`——那是对的，但没有第二路就测不出一条 `PacketExact`。
+    /// </param>
+    private static string BuffEvent(
+        long timestamp, string type, uint status, int target, long? packetId = null, uint? extraActionId = null)
+    {
+        var payload = new Dictionary<string, object?>
         {
-            timestamp,
-            type,
-            sourceID = 1,
-            targetID = target,
-            ability = new { guid = 1_000_000 + status },
-        });
+            ["timestamp"] = timestamp,
+            ["type"] = type,
+            ["sourceID"] = 1,
+            ["targetID"] = target,
+            ["ability"] = new { guid = 1_000_000 + status },
+        };
+        if (packetId is { } packet)
+            payload["packetID"] = packet;
+        if (extraActionId is { } extra)
+            payload["extraAbility"] = new { guid = extra };
+        return JsonSerializer.Serialize(payload);
+    }
+
+    /// <summary>一条诗人自己的 `cast` 事件：`packetID` 就是它与 buff 事件之间的因果链。</summary>
+    private static string CastEvent(long timestamp, uint actionId, long? packetId = null)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["timestamp"] = timestamp,
+            ["type"] = "cast",
+            ["sourceID"] = 1,
+            ["targetID"] = 1,
+            ["ability"] = new { guid = actionId },
+        };
+        if (packetId is { } packet)
+            payload["packetID"] = packet;
+        return JsonSerializer.Serialize(payload);
+    }
 
     private static string DamageEvent(long timestamp, uint actionId) =>
         JsonSerializer.Serialize(new
@@ -861,6 +1469,18 @@ public sealed class FidelityGateTests
             sourceID = 1,
             targetID = 9,
             ability = new { guid = actionId },
+        });
+
+    // 目标身上的 DoT：日志里按 `ability.guid = 1_000_000 + 状态 id` 编，`sourceID` 是诗人自己
+    // （`FidelityLogEvents` 在 `applydebuff` 分支上仍按诗人过滤，只有 `death` 豁免）。
+    private static string DebuffEvent(long timestamp, string type, uint status, long target) =>
+        JsonSerializer.Serialize(new
+        {
+            timestamp,
+            type,
+            sourceID = 1,
+            targetID = target,
+            ability = new { guid = 1_000_000u + status },
         });
 
     // death 事件不带 ability、也不该由诗人的 sourceID 过滤；这里故意用别人的 source。

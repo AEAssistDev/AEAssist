@@ -161,7 +161,19 @@ public static class BardMechanics
             case "owns-status":
                 return OwnsStatus(state, condition.StatusId);
             case "owns-any-status":
-                return OwnsStatus(state, condition.StatusId);
+                // **二选一：两条里任意一条在身即可**，第二个 id 在 `Value` 里
+                // （事实表把它写成 `owns-any-status` + `statusId` + `value`）。
+                //
+                // 这一格曾经只判 `StatusId`、把 `Value` 丢掉，后果是**辉煌箭的前提被收窄成"必须有鹰眼"**：
+                // 真机上纷乱箭（128）自己就能让辉煌箭可打（客户端说明"发动时造成3次伤害"），
+                // 而内核在只有 128、没有 3861 时判它不合法 ⇒ 搜索**永远不会规划"纷乱箭 → 辉煌箭"这一对**，
+                // 只会在鹰眼已经挂着时顺手把 128 一起消费掉。读数就是 `--combat-run` 的
+                // 「辉煌箭 7 发 / 7 段（纷乱箭加成 0 段）」——段数加成恒 0，而奖励模型改对了也没用，
+                // 因为那一对根本没被枚举出来过。
+                //
+                // 与奖励模型的分段修正（`BardHitScalings`）是**两件事**：那个让"3 段"值钱，
+                // 这个让"能打"成立。少任何一个，这一对都不会出现在轨迹里。
+                return OwnsStatus(state, condition.StatusId) || OwnsStatus(state, (uint)condition.Value);
             case "gauge-at-least":
                 return TryReadConditionField(state, condition.Field, out var atLeast) && atLeast >= condition.Value;
             case "gauge-equals":
@@ -296,8 +308,8 @@ public static class BardMechanics
     }
 
     /// <summary>
-    /// 获得诗心（并同步灵魂之声）。**到上限时没有"获得"，灵魂之声也不加**——
-    /// 满层判定在真机上同样是浪费。
+    /// 获得诗心事件：满层仍给灵魂之声；贤者不存层数而即时减少碎心箭组复唱。
+    /// 自然判定与九天连箭共用这一入口。
     /// </summary>
     public static void GrantRepertoire(ref PlannerState state, int stacks, long nowMs)
     {
@@ -305,17 +317,17 @@ public static class BardMechanics
             return;
 
         var song = SongOf(state);
+        if (song == 0)
+            return;
         var max = MaxRepertoireFor(song);
         var current = GaugeOf(state, PlanGaugeField.Repertoire);
         var next = Math.Clamp(current + stacks, 0, Math.Max(0, max));
-        var gained = next - current;
-        if (gained <= 0)
-            return;
-
         state.SetGauge(PlanGaugeField.Repertoire, next, PlannerClock.UnknownMs, PlanFactStamp.Applied);
         var soulVoice = GaugeOf(state, PlanGaugeField.SoulVoice);
-        var nextSoulVoice = Math.Clamp(soulVoice + (SoulVoicePerRepertoire * gained), 0, MaxSoulVoice);
+        var nextSoulVoice = Math.Clamp(soulVoice + (SoulVoicePerRepertoire * stacks), 0, MaxSoulVoice);
         state.SetGauge(PlanGaugeField.SoulVoice, nextSoulVoice, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+        if (song == SongMagesBallad)
+            AdvanceRecastGroup(ref state, Facts.BalladRecastGroup, Facts.BalladRecastReductionMs * stacks, nowMs);
     }
 
     /// <summary>消耗诗心（完美音调吃掉 4 层），不返还灵魂之声。</summary>
@@ -1054,12 +1066,7 @@ public static class BardMechanics
 
         if (SongOf(state) == SongMagesBallad)
         {
-            // 贤者歌的诗心不加层数（它的效果是即时减复唱），但"获得诗心"这件事照样发生：
-            // 灵魂之声照样 +5（官方 Soul Voice 特性）。
-            var soulVoice = Math.Clamp(
-                GaugeOf(state, PlanGaugeField.SoulVoice) + SoulVoicePerRepertoire, 0, MaxSoulVoice);
-            state.SetGauge(PlanGaugeField.SoulVoice, soulVoice, PlannerClock.UnknownMs, PlanFactStamp.Applied);
-            AdvanceRecastGroup(ref state, Facts.BalladRecastGroup, Facts.BalladRecastReductionMs, atMs);
+            GrantRepertoire(ref state, 1, atMs);
 
             if (emitter.IsEnabled)
             {

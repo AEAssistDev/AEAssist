@@ -39,13 +39,28 @@ public static class FidelityLogEvents
         var dotRemovals = new List<(long AtMs, uint StatusId, long TargetId)>();
         var dotTicks = new List<FidelityLogTick>();
         var tickKeys = new HashSet<string>(StringComparer.Ordinal);
-        var buffEvents = new List<(long AtMs, uint StatusId, string Type)>();
+        var buffEvents = new List<(long AtMs, uint StatusId, string Type, long PacketId)>();
         // 直伤：**不分「关键 / 非关键」**，世界打过的每一条都收进来，分类在报告层按动作表做。
         // 与 DoT 分开两本账，是因为 DoT 那本要按 (状态, 目标) 开会话窗口，直伤不需要。
         var damageEvents = new List<FidelityLogDamage>();
         var autoAttacks = new List<long>();
         var unmodelled = new SortedDictionary<uint, (int Applied, int Refreshed)>();
         var deaths = new List<FidelityLogDeath>();
+        // grant 流的**原始观测**：只收"这个世界建模为脚本化 proc 的状态"的每次 apply/refresh。
+        // 先全部收下来，循环结束后再做 packet join——关联必须与事件到达顺序无关，边读边 join
+        // 会让"原因 cast 出现在 apply 之后"（实测 379 条鹰眼、80 条 BlastReady 就是同毫秒先出现）
+        // 永远 join 不上。
+        var rawGrants = new List<(long AtMs, uint StatusId, long PacketId, uint ExtraActionId)>();
+        // 诗人自己的 cast 事件（逐条原始身份）：行级对账表用，见 `FidelityLogCast`。
+        var casts = new List<FidelityLogCast>();
+        // grant 的**事件身份**去重。§5.2 ① 要求"稳定去重"：同一份 `events.jsonl` 被分页
+        // 抓取时，边界附近的事件可能整行重复出现两次。重复行不是"又发了一次 proc"——
+        // 不去重会让 `matched` 凭空多出一条，而读数上看起来只是"覆盖率变高了"。
+        // 键取事件的完整身份（时刻 / 状态 / 类型 / 目标 / 包号 / 效果动作），**不能只取时刻+状态**：
+        // 同一毫秒内两条真正不同的 apply（不同包号）是合法事件，压掉就把真的吞了。
+        var grantKeys = new HashSet<string>(StringComparer.Ordinal);
+        // packet → (cast 时刻, 动作 id)。第二遍 join 的唯一索引，只收诗人自己投出的 cast。
+        var castByPacket = new Dictionary<long, (long AtMs, uint ActionId)>();
 
         var lineNumber = 0;
         foreach (var line in File.ReadLines(eventsPath))
@@ -71,6 +86,28 @@ public static class FidelityLogEvents
                 if (!item.TryGetProperty("type", out var typeElement) || typeElement.ValueKind != JsonValueKind.String)
                     continue;
                 var type = typeElement.GetString();
+                if (type == "cast")
+                {
+                    // 第一遍只建索引：诗人自己投出的 `cast` 按 `packetID` 记下时刻与动作 id。
+                    // 不按事件顺序 join——原因事件可能在 apply 之后到达（同毫秒排序先给 buff，
+                    // 实测 379 条鹰眼、80 条 BlastReady 就是这样）。
+                    if (TryReadInt64(item, "packetID", out var castPacket)
+                        && TryReadInt64(item, "sourceID", out var castSource) && castSource == bard
+                        && item.TryGetProperty("ability", out var castAbility)
+                        && castAbility.TryGetProperty("guid", out var castGuid)
+                        && castGuid.ValueKind == JsonValueKind.Number)
+                    {
+                        var castAtMs = ReadRelativeMs(item, located.StartTime, fightEndMs);
+                        castByPacket[castPacket] = (castAtMs, castGuid.GetUInt32());
+                        // 行级对账表要的原始身份：包号能指回同一个包里的 apply/damage 事件，
+                        // 行号能指回原始文件里的那一行。两者都不是参考序列能推出来的东西。
+                        TryReadInt64(item, "targetID", out var castTarget);
+                        casts.Add(new FidelityLogCast(castGuid.GetUInt32(), castAtMs, castPacket, castTarget, lineNumber));
+                    }
+
+                    continue;
+                }
+
                 if (type is not ("applydebuff" or "refreshdebuff" or "removedebuff" or "damage" or "applybuff"
                     or "refreshbuff" or "removebuff" or "death"))
                     continue;
@@ -132,7 +169,11 @@ public static class FidelityLogEvents
                             break;
                         }
 
-                        damageEvents.Add(new FidelityLogDamage(guid, atMs));
+                        // 包号一并带上：FFLogs 对 AoE 按目标各记一条 `damage`（同包号、不同 targetID），
+                        // 而世界一次结算只出一条。没有包号就分不出"一次发动命中三次"和"打了三次"，
+                        // `critical-mapping` 的分母会系统性偏大（§57）。
+                        var damagePacket = TryReadInt64(item, "packetID", out var damageId) ? damageId : 0L;
+                        damageEvents.Add(new FidelityLogDamage(guid, atMs, damagePacket));
                         break;
                     }
 
@@ -142,7 +183,29 @@ public static class FidelityLogEvents
                             break;
                         if (FidelityLogData.IsModelledBuff(status))
                         {
-                            buffEvents.Add((atMs, status, type));
+                            // 区间的动作锚点：**只认包级证据**（`packetID` 直接指向产生这一发的
+                            // `cast` 事件）。包号在这里只**记下**，解析推迟到整个文件读完——
+                            // 原因 `cast` 可能出现在 `applybuff` 之后（同毫秒排序先给 buff，
+                            // 实测 379 条鹰眼、80 条 BlastReady 就是这样），边读边查会漏掉它们。
+                            var packet = TryReadInt64(item, "packetID", out var anchorPacket) ? anchorPacket : 0L;
+                            buffEvents.Add((atMs, status, type, packet));
+
+                            // grant 流：**每条 apply/refresh 各记一条**，不并进持续区间。
+                            // 合并后的 on 区间只能回答"这条 buff 什么时候挂着"，回答不了
+                            // "发过几次"——三次发放合成一段区间就是三份证据，不是一份。
+                            if (type is "applybuff" or "refreshbuff"
+                                && ProcScriptStatuses.Contains(status))
+                            {
+                                // 事件身份去重，见 `grantKeys` 的注释。重复行必须**完全**一致才算重复：
+                                // 同刻不同包号是两条真事件，不能压成一条。
+                                var identity = string.Create(
+                                    CultureInfo.InvariantCulture,
+                                    $"{atMs}:{status}:{type}:{(hasTarget ? targetId : 0)}:{packet}:{ReadExtraAbilityGuid(item)}");
+                                if (grantKeys.Add(identity))
+                                {
+                                    rawGrants.Add((atMs, status, packet, ReadExtraAbilityGuid(item)));
+                                }
+                            }
                         }
                         else if (type is "applybuff" or "refreshbuff")
                         {
@@ -161,7 +224,8 @@ public static class FidelityLogEvents
         var windows = BuildDotWindows(dotApplies, dotRemovals, fightEndMs);
         dotTicks.Sort(static (left, right) => left.AtMs.CompareTo(right.AtMs));
         deaths.Sort(static (left, right) => left.AtMs.CompareTo(right.AtMs));
-        var intervals = BuildBuffIntervals(buffEvents, parse.Actions, fightEndMs, out var procAnchors);
+        var grants = BuildProcGrants(rawGrants, castByPacket, out var grantDiagnostics);
+        var intervals = BuildBuffIntervals(buffEvents, castByPacket, fightEndMs);
         var unmodelledRows = new List<FidelityUnmodelledBuff>(unmodelled.Count);
         foreach (var (statusId, counts) in unmodelled)
             unmodelledRows.Add(new FidelityUnmodelledBuff(statusId, counts.Applied, counts.Refreshed));
@@ -170,7 +234,10 @@ public static class FidelityLogEvents
         autoAttacks.Sort();
 
         return new FidelityLogData(true, null, windows, dotTicks, intervals, unmodelledRows,
-            ReadBossActors(located.Directory), deaths, damageEvents, autoAttacks, procAnchors);
+            ReadBossActors(located.Directory), deaths, damageEvents, autoAttacks, grants, grantDiagnostics)
+        {
+            Casts = casts,
+        };
     }
 
     // 相对时刻：与导入器同一条口径（`timestamp - meta.startTime`）。缺 timestamp 的行按 0 处理
@@ -249,50 +316,48 @@ public static class FidelityLogEvents
     // **refresh 也算打开**：有些日志里诗人自己的歌 buff 只有 refreshbuff（首次 apply 在战斗开始前，
     // 或那次自施没被记录），只认 applybuff 会把整段 on 区间漏掉。
     // 合并后每个状态在每个 on 段里只有**一条**区间——刷新不切段。
-    // 同时给每个 applybuff 区间算**动作锚点**：在同一施加动作、1000 ms 内向前找最近的一发 cast。
-    // 日志的 applybuff 比 cast 晚约一个动画锁（实测 141 的 p50 = −624 ms），门必须按 cast 比。
+    //
+    // **区间的动作锚点只认包级证据**（旧版在这里算 `FindAnchor`，即"同一施加动作、1000 ms 内
+    // 向前找最近一发"）。那个锚点是时间无关的近似：它假设"apply 之后回看 1 秒内那一发就是原因"，
+    // 会把找不到原因的事件也凑一个原因出来。现在锚点来自 `packetID` → 那条 `cast` 事件的时刻，
+    // 而解析必须**整个文件读完之后**做：原因 `cast` 晚于 `applybuff` 是常态（同毫秒排序先给 buff，
+    // 实测 379 条鹰眼、80 条 BlastReady 就是这样），边读边查会把它们全判成"没有包级证据"。
     private static List<FidelityBuffInterval> BuildBuffIntervals(
-        List<(long AtMs, uint StatusId, string Type)> events,
-        IReadOnlyList<FflogsReferenceSequence.ActionRow> casts,
-        long fightEndMs,
-        out List<FidelityProcAnchor> procAnchors)
+        List<(long AtMs, uint StatusId, string Type, long AnchorMs)> events,
+        Dictionary<long, (long AtMs, uint ActionId)> castByPacket,
+        long fightEndMs)
     {
-        procAnchors = [];
         var ordered = events
-            .Select((entry, index) => (entry.AtMs, entry.StatusId, entry.Type, index))
+            .Select((entry, index) => (entry.AtMs, entry.StatusId, entry.Type, entry.AnchorMs, index))
             .OrderBy(entry => entry.AtMs)
             .ThenBy(entry => entry.index)
             .ToArray();
-        var open = new Dictionary<uint, (long StartMs, bool Observed, long? AnchorMs)>();
+        var open = new Dictionary<uint, (long StartMs, bool Observed, long AnchorMs)>();
         var intervals = new List<FidelityBuffInterval>();
         foreach (var entry in ordered)
         {
+            // 包号 → cast 时刻。解析不到就给 null：宁可如实报 `unanchored`，也不拿"最近的一发"顶上。
+            long? anchor = entry.AnchorMs != 0 && castByPacket.TryGetValue(entry.AnchorMs, out var cast)
+                ? cast.AtMs
+                : null;
             switch (entry.Type)
             {
                 case "applybuff":
                     if (!open.ContainsKey(entry.StatusId))
-                    {
-                        var anchor = FindAnchor(entry.StatusId, entry.AtMs, casts);
-                        open[entry.StatusId] = (entry.AtMs, true, anchor);
-                        // 逐发接缝要的是"哪个动作的哪一发"：锚点只在这一条链上算过，别处再算一次
-                        // 就会和 <see cref="FidelityBuffInterval.AnchoredStartMs"/> 悄悄分叉。
-                        if (anchor is { } anchoredAt)
-                            procAnchors.Add(new FidelityProcAnchor(entry.StatusId, anchoredAt));
-                    }
-
+                        open[entry.StatusId] = (entry.AtMs, true, anchor ?? 0L);
                     break;
 
                 case "refreshbuff":
                     // 只在"没有开着的区间"时开：这时真正的 apply 没被记录，起点是下界而不是读数。
                     if (!open.ContainsKey(entry.StatusId))
-                        open[entry.StatusId] = (entry.AtMs, false, null);
+                        open[entry.StatusId] = (entry.AtMs, false, anchor ?? 0L);
                     break;
 
                 case "removebuff":
                     if (open.Remove(entry.StatusId, out var state) && entry.AtMs > state.StartMs)
                     {
                         intervals.Add(new FidelityBuffInterval(entry.StatusId, state.StartMs, entry.AtMs,
-                            state.Observed, state.AnchorMs));
+                            state.Observed, state.AnchorMs > 0 ? state.AnchorMs : null));
                     }
 
                     break;
@@ -302,10 +367,8 @@ public static class FidelityLogEvents
         foreach (var (statusId, state) in open)
         {
             if (fightEndMs > state.StartMs)
-            {
                 intervals.Add(new FidelityBuffInterval(statusId, state.StartMs, fightEndMs, state.Observed,
-                    state.AnchorMs));
-            }
+                    state.AnchorMs > 0 ? state.AnchorMs : null));
         }
 
         intervals.Sort(static (left, right) =>
@@ -316,61 +379,179 @@ public static class FidelityLogEvents
         return intervals;
     }
 
-    // 施加某状态的动作 id（从技能表的 AppliedStatuses 推，不在这里抄一份 id 表）。
-    private static readonly IReadOnlyDictionary<uint, IReadOnlyList<uint>> BuffApplierActions = BuildBuffAppliers();
+    // 这个世界建模为**脚本化 proc** 的状态（`Proc != None`），从技能表推，不抄 id 表。
+    // grant 流只收这些：别的自身 buff（爆发药、歌）没有"这一次发没发"的概念，
+    // 收进来只会让"发过几次"变成一个没有语义的数。
+    private static readonly System.Collections.Frozen.FrozenSet<uint> ProcScriptStatuses =
+        BuildProcScriptStatuses();
 
-    private static IReadOnlyDictionary<uint, IReadOnlyList<uint>> BuildBuffAppliers()
+    private static System.Collections.Frozen.FrozenSet<uint> BuildProcScriptStatuses()
     {
-        var map = new Dictionary<uint, SortedSet<uint>>();
+        var ids = new HashSet<uint>();
         foreach (var spec in SimulatedActionSpecs.BardDefaults)
         {
             if (spec.AppliedStatuses is not { } statuses)
                 continue;
             for (var index = 0; index < statuses.Count; index++)
             {
-                var status = statuses[index];
-                if (status.Side != SimulatedStatusSide.Self)
-                    continue;
-                if (!map.TryGetValue(status.StatusId, out var ids))
-                {
-                    ids = [];
-                    map[status.StatusId] = ids;
-                }
-
-                ids.Add(spec.ActionId);
-                if (spec.CanonicalId != 0)
-                    ids.Add(spec.CanonicalId);
+                if (statuses[index].Proc != SimulatedProcKind.None)
+                    ids.Add(statuses[index].StatusId);
             }
         }
 
-        var result = new Dictionary<uint, IReadOnlyList<uint>>(map.Count);
-        foreach (var (statusId, ids) in map)
-            result[statusId] = [.. ids];
-        return result;
+        return System.Collections.Frozen.FrozenSet.ToFrozenSet(ids);
     }
 
-    // 同一个施加动作、1000 ms 内向前找最近的一发 cast；找不到返回 null（区间标 unanchored）。
-    private static long? FindAnchor(
-        uint statusId,
-        long applyMs,
-        IReadOnlyList<FflogsReferenceSequence.ActionRow> casts)
+    // 一条 apply/refresh 的 `extraAbility.guid`：**这一发是谁打出来的**，日志自己给的。没有则 0。
+    private static uint ReadExtraAbilityGuid(JsonElement item)
     {
-        if (!BuffApplierActions.TryGetValue(statusId, out var actionIds))
-            return null;
-        var best = -1L;
-        for (var index = 0; index < casts.Count; index++)
+        if (!item.TryGetProperty("extraAbility", out var extra) || extra.ValueKind != JsonValueKind.Object)
+            return 0;
+        return extra.TryGetProperty("guid", out var guid) && guid.ValueKind == JsonValueKind.Number
+            ? guid.GetUInt32()
+            : 0;
+    }
+
+    // **双遍 packet join**：把每条 grant 观测关联到产生它的那个动作。
+    //
+    // 两路**互相独立**的证据，必须都对上才算 `PacketExact`：
+    //   ① `extraAbility.guid` —— 日志在 apply/refresh 事件里直接写出"这是哪个动作的效果"；
+    //   ② `packetID` join 到的 `cast` —— 同一个包里的施法事件，给出时刻与动作 id。
+    // 实测 91 份缓存、3829 条 `1003861` grant：两路**全部存在**，且 1464 条能与 cast join 的有
+    // 1464 条 `extraAbility.guid` 与 cast 完全一致（0 分歧）。所以两路同时可用时，一致是常态、
+    // 不一致就是真歧义，必须报出来而不是挑一个。
+    //
+    // 一行多段伤害、同毫秒事件乱序、分页边界都不影响：这条链只按 packet 与动作 id 对账，
+    // 不按"离谁最近"。这正是旧 `FindAnchor`（1000 ms 内向前找最近一发）做不到的事——
+    // 它会为找不到原因的事件也凑一个原因出来。
+    private static List<FidelityProcGrant> BuildProcGrants(
+        List<(long AtMs, uint StatusId, long PacketId, uint ExtraActionId)> raw,
+        Dictionary<long, (long AtMs, uint ActionId)> castByPacket,
+        out FidelityProcGrantDiagnostics diagnostics)
+    {
+        var grants = new List<FidelityProcGrant>(raw.Count);
+        var exact = 0;
+        var single = 0;
+        var ambiguous = 0;
+        var unmatched = 0;
+
+        for (var index = 0; index < raw.Count; index++)
         {
-            var cast = casts[index];
-            if (cast.T > applyMs || applyMs - cast.T > 1_000 || cast.T <= best)
+            var entry = raw[index];
+            var packetAction = 0u;
+            var packetAt = 0L;
+            if (entry.PacketId != 0 && castByPacket.TryGetValue(entry.PacketId, out var cast))
+            {
+                packetAction = cast.ActionId;
+                packetAt = cast.AtMs;
+            }
+
+            var extraAction = entry.ExtraActionId;
+
+            uint cause;
+            FidelityProcAttribution attribution;
+            long causeAt;
+            if (packetAction != 0 && extraAction != 0)
+            {
+                if (packetAction == extraAction)
+                {
+                    cause = extraAction;
+                    causeAt = packetAt;
+                    attribution = FidelityProcAttribution.PacketExact;
+                }
+                else
+                {
+                    // 两路指向不同动作：日志自相矛盾，不得挑一个当成原因。
+                    cause = 0;
+                    causeAt = 0;
+                    attribution = FidelityProcAttribution.Ambiguous;
+                }
+            }
+            else if (packetAction != 0)
+            {
+                cause = packetAction;
+                causeAt = packetAt;
+                attribution = FidelityProcAttribution.SingleEvidence;
+            }
+            else if (extraAction != 0)
+            {
+                // 只有 `extraAbility` 没有可 join 的 cast：动作可信，时刻只能退回施加时刻
+                // （不是"最近的一发 cast"——回退到猜测会把单路证据包装成精确）。
+                cause = extraAction;
+                causeAt = entry.AtMs;
+                attribution = FidelityProcAttribution.SingleEvidence;
+            }
+            else
+            {
+                cause = 0;
+                causeAt = 0;
+                attribution = FidelityProcAttribution.Unmatched;
+            }
+
+            if (attribution is FidelityProcAttribution.Ambiguous or FidelityProcAttribution.Unmatched)
+            {
+                if (attribution == FidelityProcAttribution.Ambiguous)
+                    ambiguous++;
+                else
+                    unmatched++;
                 continue;
-            if (cast.Id is <= 0 or > uint.MaxValue)
-                continue;
-            if (!actionIds.Contains((uint)cast.Id))
-                continue;
-            best = cast.T;
+            }
+
+            // 原因动作必须**真的声明了这个状态**：否则日志说"X 发的"，而世界不会在 X 上发，
+            // 这条 grant 挂不上。降成单路证据而不是静默计入发数——发数没变，但"这条归因可靠吗"
+            // 的答案变了，报告必须看得见。
+            if (!DeclaresStatus(cause, entry.StatusId))
+            {
+                single++;
+            }
+            else if (attribution == FidelityProcAttribution.PacketExact)
+            {
+                exact++;
+            }
+            else
+            {
+                single++;
+            }
+
+            grants.Add(new FidelityProcGrant(entry.StatusId, causeAt, cause, attribution));
         }
 
-        return best < 0 ? null : best;
+        grants.Sort(static (left, right) =>
+        {
+            var byTime = left.CastAtMs.CompareTo(right.CastAtMs);
+            return byTime != 0 ? byTime : left.StatusId.CompareTo(right.StatusId);
+        });
+        diagnostics = new FidelityProcGrantDiagnostics(exact, single, ambiguous, unmatched);
+        return grants;
+    }
+
+    // 这个动作在技能表里声明了这条状态吗（只在 `AppliedStatuses` 里找，不解释条件）。
+    private static bool DeclaresStatus(uint actionId, uint statusId)
+    {
+        if (!ActionSpecs.TryGetValue(actionId, out var spec) || spec.AppliedStatuses is not { } statuses)
+            return false;
+        for (var index = 0; index < statuses.Count; index++)
+        {
+            if (statuses[index].StatusId == statusId)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static readonly IReadOnlyDictionary<uint, SimulatedActionSpec> ActionSpecs = BuildActionSpecs();
+
+    private static IReadOnlyDictionary<uint, SimulatedActionSpec> BuildActionSpecs()
+    {
+        var map = new Dictionary<uint, SimulatedActionSpec>();
+        foreach (var spec in SimulatedActionSpecs.BardDefaults)
+        {
+            map[spec.ActionId] = spec;
+            if (spec.CanonicalId != 0)
+                map.TryAdd(spec.CanonicalId, spec);
+        }
+
+        return map;
     }
 
     // actors.json 里 subType = Boss 的 actor：m1s/m2s 的"第二个 Boss actor"（阶段切换）与 add 要分开报。

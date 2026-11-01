@@ -111,6 +111,47 @@ public sealed class DirectWorldReplayTests
             "a script that suddenly carries repertoire rows is not the same script");
     }
 
+    /// <summary>
+    /// **只被动画锁挡住的 DoT 施法会被重试，别的动作不会。** `wait` 的两个加数（剩余 GCD、自己的复唱）
+    /// 都不含动画锁：当前一条动作的锁还没还完、而 GCD 与复唱都读 0 时，`wait` 算出来是 0，于是
+    /// `wait is > 0 and <= 500` 不成立——这一发**一次重试都没有**就被记成"当前不就绪"。
+    ///
+    /// <para>
+    /// 对 DoT 施法这一条代价特别大：`3560`（Iron Jaws）的两条 DoT 是 `RefreshOnly`，丢一发就等于
+    /// 那两条到期后再也续不上。实测（lindwurm，20 份 parse）boss=24 的 `107 915` 一次
+    /// （`lock=197`、`gcd=0`、`cd=0`）直接让 DoT 在 `110 519` 到期后整场消失，此后 6 发 Iron Jaws
+    /// 全部空转；修好之后 lindwurm 的 `dot-windows-main-target` 从 92.9 涨到 100.0 %。
+    /// </para>
+    ///
+    /// <para>
+    /// 反面同时钉住：非 DoT 的 GCD 在这种形状下**仍然不重试**。把 GCD 一律纳入动画锁会让三场 cast
+    /// 掉到 93.8 / 95.1 / 89.4 %（重排队推着世界时钟走，后面每一条都跟着晚）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ADotCastBlockedOnlyByTheAnimationLockIsRetriedAndAPlainGcdIsNot()
+    {
+        // GCD 复唱 400 ms、动画锁 600 ms：1 500 ms 那一发记录时 GCD 已经转好（1 400 到），
+        // 但前一个动作的锁要到 1 600 才还完 ⇒ `wait` 的两个加数都是 0，只有锁挡着。
+        const long gcdMs = 400;
+
+        var dotRun = DirectWorldReplay.Run(
+            Sequence(Row(1_000, 7_407, "gcd"), Row(1_500, 7_406, "gcd")),
+            FightSchedule.Free, gcdDurationMs: gcdMs, dotPhaseMs: 0, stepMs: 10);
+        var dot = AttemptFor(dotRun, 7_406);
+        Assert.True(dot.Accepted, $"a DoT cast blocked only by the lock must be retried: {dot.Reason}");
+        Assert.True(dot.QueuedMs > 0, "the DoT cast should have been requeued, not fired immediately");
+        Assert.True(dot.SubmittedAtMs >= 1_600, $"submitted at {dot.SubmittedAtMs} ms, inside the lock");
+
+        // 同一个形状的普通 GCD：不重试（把 GCD 一律纳入动画锁会让三场 cast 掉到 93.8 / 95.1 / 89.4 %）。
+        var plainRun = DirectWorldReplay.Run(
+            Sequence(Row(1_000, 7_407, "gcd"), Row(1_500, 100, "gcd")),
+            FightSchedule.Free, gcdDurationMs: gcdMs, dotPhaseMs: 0, stepMs: 10);
+        var plain = AttemptFor(plainRun, 100);
+        Assert.Equal(0, plain.QueuedMs);
+        Assert.False(plain.Accepted, "a plain GCD in this shape is still not requeued");
+    }
+
     private static DirectWorldReplay.Attempt AttemptFor(DirectWorldReplay.Result run, long actionId)
     {
         foreach (var attempt in run.Attempts)

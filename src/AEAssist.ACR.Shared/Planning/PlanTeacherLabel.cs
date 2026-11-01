@@ -48,31 +48,26 @@ public readonly record struct PlanTeacherLabel(
     public PlanStep[] Trajectory { get; init; } = [];
 
     /// <summary>
-    /// 这份标签的 <see cref="ReturnToGo"/> **是不是真的价值估计**（而不只是轨迹的累计奖励）。
+    /// 这份标签的 <see cref="ReturnToGo"/> **是不是一次到真实终局的完整回报**
+    /// （而不只是某个搜索窗口里赚到的那一段）。
     ///
     /// <para>
-    /// P3 第三次评审 B2：真实诗人域上 `ReturnToGo` 逐位等于累计奖励——
-    /// `HorizonScore(末端, 末端)` 按定义恒 0，`TerminalValue` 因战斗终点远在末端之后而返回 `NaN`。
-    /// 于是那个数**不是** "从该状态出发的期望收益"，只是"这条轨迹已经赚到的"。
+    /// <b>判据不是"尾项非零"。</b> 那条旧判据（<c>|视界分| + |末端估值| > 0</c>）看着像是
+    /// "从数值识别来源"，实际是在惩罚一件正确的事：从被标注状态一路走到**真实终局**时，
+    /// 终局之后没有未来，`V(终局) = 0` 是**对的**；末端的视界分同样是 0。
+    /// 于是"完整回报"恰好等于"累计未来奖励"，旧判据却把它判成"不是价值估计"。
     /// </para>
     /// <para>
-    /// 这个字段存在的理由是**让下游能分辨**。一个 `IsUsable` 为真、数值有限、
-    /// 却没有一格读数提示"它不是 ReturnToGo"的标签，比一个明确报错的标签更危险——
-    /// 后者会被发现，前者会被当成训练目标。
+    /// 计划 §2.4 的裁决把两件事分开：**来源**由终止档回答
+    /// （<see cref="Termination"/> 是不是真终局 <see cref="PlanEpisodeTermination.CombatEnded"/>
+    /// / <see cref="PlanEpisodeTermination.Died"/>），**数值**只回答"读不读得出"。
+    /// 非法的是拿短搜索窗口冒充战斗终点、混入 root 之前的历史、无来源地补尾值——
+    /// 这三件都不是"尾值恰好为零"。
     /// </para>
     /// <para>
-    /// <b>它是计算出来的，不是声明的。</b> P3 第五次评审 N3 指出：`PlanTeacher.Label`
-    /// 原来写死 `IsValueEstimate = true`，而真实域实测 `rtt − cum ≡ 0`
-    /// （h=600/1800/5000/20000 全部 delta=0）——**那是一个虚假声明**。
-    /// </para>
-    /// <para>
-    /// 根因是恒等式：标签末端必然 `NowMs == horizon` ⇒ `HorizonScore = 0`；
-    /// 而 `HorizonOf` 把 `CombatEndMs` 收紧到视界 ⇒ `TerminalValue = 0`。
-    /// 两项之和恒为 0，所以 `ReturnToGo` 就是累计奖励。
-    /// </para>
-    /// <para>
-    /// 所以判据只能从**数值**来：两项估值之和是否真的非零。
-    /// 声明式布尔永远可能说谎，而"估值为 0"是一个可核对的事实。
+    /// 所以这个字段现在是**来源标志**：真终局的完整回报为真，截断窗口的回报为假。
+    /// 一份截断标签的数值仍然有意义（它是"这条轨迹已经赚到的"），但它不是
+    /// `ReturnToGo`，不能当训练目标——见 <see cref="IsTerminalSample"/>。
     /// </para>
     /// </summary>
     public bool IsValueEstimate { get; init; }
@@ -135,17 +130,30 @@ public readonly record struct PlanTeacherLabel(
     public readonly bool IsTerminalSample => IsUsable && Termination.IsTerminal();
 
     /// <summary>
-    /// 用**已知的估值分量**构造一份标签，并据此决定 <see cref="IsValueEstimate"/>。
+    /// 判断一份 <see cref="ReturnToGo"/> **是不是到真实终局的完整回报**。
     ///
     /// <para>
-    /// 生成方不再有机会"声称"它是价值估计——只能把两个估值分量交出来。
-    /// 任一分量读不出（`NaN`）或两者之和为 0 时，它就是"轨迹的累计奖励"。
+    /// 判据只有来源：数值读得出，且这次标注停在**真终局**
+    /// （<see cref="PlanEpisodeTermination.CombatEnded"/> 或 <see cref="PlanEpisodeTermination.Died"/>）。
+    /// 窗口到期、预算用完、步数封顶、信息缺失——这四档都是"我们不再往下看了"，
+    /// 它们产出的数仍然有意义（是这条轨迹已经赚到的），但**不是** <c>ReturnToGo</c>。
+    /// </para>
+    /// <para>
+    /// <b>为什么不再看数值。</b> 旧判据是 <c>|视界分| + |末端估值| &gt; 0</c>，它想回答的是
+    /// "这个数里有没有未来成分"，实际却把唯一正确的答案判成错的：走到真实终局时，
+    /// 终局之后没有未来，两项都必须是 0。计划 §2.4 的裁决原话是
+    /// "完整执行到真实终局的未来累计奖励，就是有效的 Monte Carlo return；真终局 <c>V=0</c> 正确"。
+    /// </para>
+    /// <para>
+    /// 于是"零"不再是一个可以据以判否的读数：一份**合法**的零回报（真终局、轨迹上什么都没赚到）
+    /// 与一份**非法**的零尾值（拿窗口冒充终点）在数值上完全同形，只能靠
+    /// <see cref="Termination"/> 分开。这也正是计划里那句"不能凭数值识别来源"的意思。
     /// </para>
     /// </summary>
-    public static bool ComputeIsValueEstimate(float cumulativeReward, float horizonScore, float terminalValue) =>
-        !float.IsNaN(horizonScore)
-        && !float.IsNaN(terminalValue)
-        && Math.Abs(horizonScore) + Math.Abs(terminalValue) > 0f;
+    /// <param name="returnToGo">标签的回报值；<c>NaN</c> 表示读不出。</param>
+    /// <param name="termination">这次标注停下来的原因。</param>
+    public static bool ComputeIsValueEstimate(float returnToGo, PlanEpisodeTermination termination) =>
+        !float.IsNaN(returnToGo) && termination.IsTerminal();
 
     /// <summary>这份标签能不能当训练目标。</summary>
     public readonly bool IsUsable => !float.IsNaN(ReturnToGo) && Confidence != PlanTeacherConfidence.Unusable;

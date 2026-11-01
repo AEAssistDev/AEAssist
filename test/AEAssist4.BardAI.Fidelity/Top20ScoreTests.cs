@@ -325,6 +325,84 @@ public sealed class Top20ScoreTests
         }
     }
 
+    /// <summary>
+    /// `--party-weight` 是判据的一部分，必须进 `settingsHash`。契约写着"本命令不允许中途换
+    /// `--party-weight` 而不换 `settingsHash`"——回执里没有这个字段时，权重 0 与 1 会得到同一个哈希，
+    /// 那句话就落空了。
+    /// </summary>
+    [Fact]
+    public void ThePartyWeightIsPartOfTheSettingsHash()
+    {
+        var fixture = Fixture.Create()
+            .PartyRow("p1", "r1", "lindwurm", 100d, [110d], referencePartyDelta: 4d, aiPartyDeltas: [3d]);
+
+        var unweighted = fixture.Run(partyWeight: 0d);
+        var weighted = fixture.Run(partyWeight: 1d);
+
+        // 结果集与设置都"看起来一样"，只有权重不同。
+        Assert.Equal(unweighted.Inputs.ParsesJoined, weighted.Inputs.ParsesJoined);
+        Assert.Equal(0d, unweighted.Settings.PartyWeight);
+        Assert.Equal(1d, weighted.Settings.PartyWeight);
+        Assert.NotEqual(unweighted.SettingsHash, weighted.SettingsHash);
+
+        // 权重真的进了主判据：0 时 R = 110/100，1 时 R = (110+3)/(100+4)。
+        Assert.Equal(1.1d, unweighted.Damage.Point, 12);
+        Assert.Equal(113d / 104d, weighted.Damage.Point, 12);
+
+        // 同一份权重跑两次仍然逐位相同（否则"同输入同哈希"也不成立）。
+        Assert.Equal(weighted.SettingsHash, fixture.Run(partyWeight: 1d).SettingsHash);
+    }
+
+    /// <summary>
+    /// 合法的 `dPartyDelta: 0` 与"根本没写这个字段"是两件事：前者代表团辅贡献确实是 0、配对可比，
+    /// 后者代表没测、加权下不可比。用一个 `0d` 填平缺席，就会把真缺失当成合法 0 放进来，
+    /// 同时把合法 0 当成缺失踢出去——两个方向都反了。
+    /// </summary>
+    [Fact]
+    public void ALegitimateZeroPartyDeltaIsNotTheSameAsAMissingOne()
+    {
+        // p1 写了 dPartyDelta: 0（合法 0），p2 没写这个键（缺失）。两边 dPersonal 相同。
+        var fixture = Fixture.Create()
+            .PartyRow("p1", "r1", "lindwurm", 100d, [110d], referencePartyDelta: 0d, aiPartyDeltas: [0d])
+            .PartyRow("p2", "r2", "lindwurm", 100d, [110d], referencePartyDelta: null, aiPartyDeltas: [null]);
+
+        // 权重为 0（默认）时团辅项根本不参与，两条都该在样本里。
+        var unweighted = fixture.Run(partyWeight: 0d);
+        Assert.Equal(2, unweighted.Damage.Parses);
+        Assert.DoesNotContain(unweighted.Exclusions, row => string.Equals(row.Reason, "party-term-missing", StringComparison.Ordinal));
+
+        // 权重非 0 时：合法 0 的那条**留下**（团辅贡献真是 0），没写字段的那条**排除**。
+        var weighted = fixture.Run(partyWeight: 1d);
+        Assert.Equal(1, weighted.Damage.Parses);
+        var exclusion = Assert.Single(
+            weighted.Exclusions,
+            row => string.Equals(row.Reason, "party-term-missing", StringComparison.Ordinal));
+        Assert.Equal("p2", exclusion.ParseId);
+        Assert.DoesNotContain(weighted.Exclusions, row => string.Equals(row.ParseId, "p1", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// AI 侧同一分界：多 seed 里只要有一个缺 `dPartyDelta`，这一对就不能加权——
+    /// 一半 seed 按 0 算、一半按实测算，平均出来的数没有含义。缺的是参考侧还是 AI 侧都要排除。
+    /// </summary>
+    [Fact]
+    public void AnAiSeedWithoutPartyDeltaExcludesThePairUnderANonZeroWeight()
+    {
+        // seed 0 有 0（合法），seed 1 缺字段（没测）：整对在加权下不可比。
+        var fixture = Fixture.Create()
+            .PartyRow("p1", "r1", "lindwurm", 100d, [110d, 110d], referencePartyDelta: 5d, aiPartyDeltas: [0d, null]);
+
+        var weighted = fixture.Run(partyWeight: 1d);
+        Assert.Equal(0, weighted.Damage.Parses);
+        var exclusion = Assert.Single(
+            weighted.Exclusions,
+            row => string.Equals(row.Reason, "party-term-missing", StringComparison.Ordinal));
+        Assert.Contains("ai seed 1", exclusion.Detail, StringComparison.Ordinal);
+
+        // 权重为 0 时同一个配对没有这个问题。
+        Assert.Equal(1, fixture.Run(partyWeight: 0d).Damage.Parses);
+    }
+
     private static double[] Repeated(double value, int count)
     {
         var values = new double[count];
@@ -377,7 +455,25 @@ public sealed class Top20ScoreTests
             IReadOnlyList<double> aiValues,
             params (string Id, double Reference, double Ai)[] metrics)
         {
-            _samples.Add(new Sample(parseId, reportGroup, fight, reference, aiValues, metrics));
+            _samples.Add(new Sample(parseId, reportGroup, fight, reference, aiValues, metrics, null, null));
+            return this;
+        }
+
+        /// <summary>
+        /// 带团辅项的一对样本。两侧的 `dPartyDelta` 各自可空：`null` = 那一侧根本没写这个字段，
+        /// `0` = 写了且确实是 0。`--party-weight≠0` 时前者排除、后者可比——两条新用例钉的就是这个分界。
+        /// </summary>
+        public Fixture PartyRow(
+            string parseId,
+            string reportGroup,
+            string fight,
+            double reference,
+            IReadOnlyList<double> aiValues,
+            double? referencePartyDelta,
+            IReadOnlyList<double?> aiPartyDeltas)
+        {
+            _samples.Add(new Sample(
+                parseId, reportGroup, fight, reference, aiValues, [], referencePartyDelta, aiPartyDeltas));
             return this;
         }
 
@@ -446,9 +542,21 @@ public sealed class Top20ScoreTests
             {
                 var environment = EnvironmentOf(sample.ParseId);
                 if (!_aiOnly.Contains(sample.ParseId))
-                    lines.Add(Json(sample.ParseId, Top20ScoreSides.Reference, 0, environment, sample.Reference, sample.Metrics, aiSide: false));
+                {
+                    lines.Add(Json(
+                        sample.ParseId, Top20ScoreSides.Reference, 0, environment, sample.Reference,
+                        sample.Metrics, aiSide: false, partyDelta: sample.ReferencePartyDelta));
+                }
+
                 for (var seed = 0; seed < sample.Ai.Count; seed++)
-                    lines.Add(Json(sample.ParseId, Top20ScoreSides.Ai, seed, environment, sample.Ai[seed], sample.Metrics, aiSide: true));
+                {
+                    var seedDelta = sample.AiPartyDeltas is not null && seed < sample.AiPartyDeltas.Count
+                        ? sample.AiPartyDeltas[seed]
+                        : null;
+                    lines.Add(Json(
+                        sample.ParseId, Top20ScoreSides.Ai, seed, environment, sample.Ai[seed],
+                        sample.Metrics, aiSide: true, partyDelta: seedDelta));
+                }
             }
 
             File.WriteAllLines(path, lines);
@@ -458,7 +566,8 @@ public sealed class Top20ScoreTests
         public Top20ScoreReport Run(
             Func<Top20ScoreSettings, Top20ScoreSettings>? settings = null,
             Top20ModelErrorCertificate? certificate = null,
-            Top20ScoreKpiDeclarations? kpis = null)
+            Top20ScoreKpiDeclarations? kpis = null,
+            double partyWeight = 0d)
         {
             var baseSettings = new Top20ScoreSettings(Repetitions: 1_000);
             return Top20ScoreCalculator.Run(new Top20ScoreRequest(
@@ -467,7 +576,8 @@ public sealed class Top20ScoreTests
                 GeneratedOn: "2026-10-30",
                 Settings: settings is null ? baseSettings : settings(baseSettings),
                 ModelErrorCertificate: certificate,
-                KpiDeclarations: kpis));
+                KpiDeclarations: kpis,
+                PartyWeight: partyWeight));
         }
 
         private string EnvironmentOf(string parseId) =>
@@ -480,7 +590,8 @@ public sealed class Top20ScoreTests
             string environment,
             double personal,
             IReadOnlyList<(string Id, double Reference, double Ai)> metrics,
-            bool aiSide)
+            bool aiSide,
+            double? partyDelta)
         {
             var builder = new StringBuilder();
             builder.Append("{\"parseId\":\"").Append(parseId).Append('"')
@@ -489,6 +600,10 @@ public sealed class Top20ScoreTests
                 .Append(",\"environmentHash\":\"").Append(environment).Append('"')
                 .Append(",\"modelHash\":\"model\"")
                 .Append(",\"dPersonal\":").Append(personal.ToString("R", CultureInfo.InvariantCulture));
+            // 缺席就不写这个键——不是写 0。读取器靠"键在不在"区分合法 0 与没测。
+            if (partyDelta is { } delta)
+                builder.Append(",\"dPartyDelta\":").Append(delta.ToString("R", CultureInfo.InvariantCulture));
+
             if (metrics.Count > 0)
             {
                 builder.Append(",\"metrics\":{");
@@ -514,6 +629,8 @@ public sealed class Top20ScoreTests
             string Fight,
             double Reference,
             IReadOnlyList<double> Ai,
-            IReadOnlyList<(string Id, double Reference, double Ai)> Metrics);
+            IReadOnlyList<(string Id, double Reference, double Ai)> Metrics,
+            double? ReferencePartyDelta,
+            IReadOnlyList<double?>? AiPartyDeltas);
     }
 }

@@ -44,6 +44,47 @@ public sealed partial class SimulatedCombatWorld
     /// </summary>
     public long Advance(long deltaMs)
     {
+        // 队列里那一发的放出时刻必须**精确落在它自己的毫秒上**，不能等这一段推进走完再放。
+        // 不切这一刀，放出时刻会晚到这段末尾：一次 200 ms 的推进能让冷却只剩 20 ms 的动作晚 180 ms 落地，
+        // 而调用方按"推进一次 = 世界走一步"读结果时，看到的是一发凭空的迟到。
+        //
+        // 切法：先推进到下一条车道的放出时刻（跑完整套演化），放出来，再推进剩下的部分。
+        // 两条车道各切各的——它们互不等待，一次推进里可能先后放出两发。
+        // 循环必然终止：`FireQueued` 先把车道清空再提交，而提交用 `allowQueue: false`，
+        // 不会把同一发再排回去，所以每一轮至少放出一发并清空一条车道。
+        var remaining = deltaMs;
+        while (true)
+        {
+            var nextFire = EarliestFireAtMs();
+            if (nextFire < 0)
+                return AdvanceCore(remaining);
+
+            var untilFire = nextFire - _clock.ElapsedMs;
+            if (untilFire > remaining)
+                return AdvanceCore(remaining);
+
+            if (untilFire > 0)
+            {
+                AdvanceCore(untilFire);
+                remaining -= untilFire;
+            }
+
+            // 到点了：把此刻该放的那些放出来（可能两条车道同时到点）。
+            FireDueQueued();
+        }
+    }
+
+    // 放出现在就到点的那几发。两条车道各自判定——它们在真机上本来就不是同一扇门。
+    private void FireDueQueued()
+    {
+        if (_hasQueuedGcd && _queuedGcd.FireAtMs <= _clock.ElapsedMs)
+            FireQueued(SimulatedActionKind.Gcd);
+        if (_hasQueuedOgcd && _queuedOgcd.FireAtMs <= _clock.ElapsedMs)
+            FireQueued(SimulatedActionKind.Ogcd);
+    }
+
+    private long AdvanceCore(long deltaMs)
+    {
         var from = _clock.ElapsedMs;
         var now = _clock.Advance(deltaMs);
         // 战斗时间只在这段推进**处于战斗中**时走：倒计时那一段不算。它排在其它演化之前，
@@ -132,6 +173,13 @@ public sealed partial class SimulatedCombatWorld
         _dotTickPhaseMs = normalized;
     }
 
+    /// <summary>
+    /// 这一毫秒是否落在时间轴声明的"不可选中"段里。只读 `_schedule`，不判目标：`FightWindow.Untargetable`
+    /// 的语义就是"整段战斗的敌人一律选不中"（见 `FightSchedule.WindowAt`）。
+    /// </summary>
+    private bool IsScheduleUntargetableAt(long atMs) =>
+        (_schedule.WindowAt(atMs) & FightWindow.Untargetable) != 0;
+
     // 倒计时递减，到期的整条删掉（`TryCopyStatuses` 里不能出现"剩余为 0"的状态，否则 ACR 会在
     // 真机永远不会出现的状态上做判断）。剩余读不到（null）表示"不知道什么时候到期"，不动它。
     private void AdvanceStatuses(long deltaMs)
@@ -161,6 +209,14 @@ public sealed partial class SimulatedCombatWorld
                 // 目标已经消失（或还没出现）的那一跳不结算：DoT 挂在目标身上，目标不在就没有这一跳。
                 // 与 `FinalizeTimelineTargets` 分工——那个负责移除，这里负责"消失点之后的跳不结算"。
                 if (IsTimelineTargetGoneAt(_statuses[index].TargetObjectId, tickAtMs))
+                    continue;
+                // 时间轴声明"目标不可选中"的那一跳不结算。与上一条守卫的分工：那个管"目标这一侧不存在"
+                // （死亡/未出现/已离场），这个管"整段战斗的敌人一律选不中"。两者都从同一份 `_schedule` 读，
+                // 而世界已经据它把 `IsTargetable` 置假、也拒绝对敌动作（`SimulatedCombatWorld.Action.cs`）；
+                // 若这里仍跳，同一份声明就在两个地方给了两个答案。
+                // 日志侧的对照：lindwurm 42 份、m1s 28 份缓存里，声明窗口内的诗人 DoT 跳是 **0 / 8 661**
+                // 与 **0 / 7 039**；m2s 只有 16 / 9 420（0.17 %）。所以这条守卫丢的不是"真实日志跳"。
+                if (IsScheduleUntargetableAt(tickAtMs))
                     continue;
                 // 源头记的是**状态 id**：跳伤害的是这条 DoT，动作只管把它挂上去（刷新可能换动作）。
                 DealDamage(_statuses[index].StatusId, runtime.Potency, runtime.SnapshotMultiplier, isDot: true,

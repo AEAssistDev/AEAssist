@@ -112,8 +112,20 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>
     /// 提交一个动作。**校验全过才改状态**：任何一条不过都是一个字段都不改，并返回带原因的失败——
     /// "什么都没做但报成功"会让调用方以为发出去了，那是最坏的一种模拟。
+    ///
+    /// <para>
+    /// 冷却还差一点（在 <see cref="QueueWindowMs"/> 以内）时**接受并排进队列**，到点再真正放出来，
+    /// 与游戏的动作队列同一条语义——真机的 `UseAction` 在这个窗口里返回 true 而不是 false。
+    /// 详见 <c>SimulatedCombatWorld.Queue.cs</c>。
+    /// </para>
     /// </summary>
-    public ActionUseResult TryUseAction(uint actionId, ActionKind actionKind, ResolvedActionTarget target)
+    public ActionUseResult TryUseAction(uint actionId, ActionKind actionKind, ResolvedActionTarget target) =>
+        TryUseActionCore(actionId, actionKind, target, allowQueue: true);
+
+    // 提交的实现。`allowQueue` 只在"从队列放出来"那条路径上为 false——否则放出来的那一发若仍差一点
+    // 时间，会把自己重新排进队列，于是同一个动作永远在队列里打转、一次也不落地。
+    private ActionUseResult TryUseActionCore(
+        uint actionId, ActionKind actionKind, ResolvedActionTarget target, bool allowQueue)
     {
         // 来源整体不可用 = 环境没起来，与"这个动作没声明"分开报，调用方才能分辨是哪一类问题。
         if (_sourceLost)
@@ -144,7 +156,9 @@ public sealed partial class SimulatedCombatWorld
         if (!PreconditionsMet(spec, out var unmet))
             return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"动作 {actionId} 前提不满足：{Describe(unmet)}");
 
-        if (!IsReady(actionId))
+        // 资源不随时间变化，**不能靠排队绕过**：不够就是失败，排进去只会在放出来那一刻再失败一次，
+        // 而宿主那时已经收到过"成功"，它不会再等一个它没预期的失败。
+        if (_player.CurrentMp < spec.ResourceCost)
             return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"动作 {actionId} 当前不就绪");
 
         if (!TryValidateTarget(actionId, target, out var targetFailure))
@@ -156,18 +170,30 @@ public sealed partial class SimulatedCombatWorld
         // DoT 黑名单是目标数据（时间轴的 `dotBlacklist`），必须在**改状态之前**拒绝：
         // 先扣复唱、再静默不挂 DoT 会让调用方以为这一发成立，而实际什么都没铺。
         // 只挡"挂到目标身上的、有跳伤的"状态；自身 buff 与纯 debuff 不受影响。
-        if (spec.AppliedStatuses is { } blacklistCandidates)
+        // 排队路径也先过它：排进去再在放出来那一刻才失败，等于让宿主先收到"成功"再收到一个它没预期的失败。
+        if (BlockedDotStatusId(spec, statusTarget) is var blockedStatusId && blockedStatusId != 0)
+            return Fail(actionId, ActionUseFailureKind.TargetResolutionFailed,
+                $"目标 {statusTarget} 在 DoT 黑名单里，不能施加 {blockedStatusId}");
+
+        // 时间上还差多少才放得出来。**冷却没好不再一律拒绝**：游戏的动作队列在
+        // ≤ `QueueWindowMs` 的窗口里会接受这一发、等冷却归零那一刻再放出来，
+        // 真机的 `UseAction` 在这个窗口里返回 true。窗口外仍是硬拒。
+        var waitMs = UsableInMs(spec);
+        if (waitMs > 0)
         {
-            for (var index = 0; index < blacklistCandidates.Count; index++)
+            if (!allowQueue || waitMs > QueueWindowMs)
+                return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"动作 {actionId} 当前不就绪");
+            // 每条车道各一格：再投一个同车道、需要等待的动作**拒绝而不是顶掉**。顶掉会让
+            // "日志里明明打出去了"变成无声的丢失，重放读数偏小且没有任何断言会红。
+            // 另一条车道不受影响——GCD 排着队时 oGCD 照样能穿进去打，那就是编织。
+            if (HasQueuedOn(spec.Kind))
             {
-                var status = blacklistCandidates[index];
-                if (status.Side == SimulatedStatusSide.Self || status.Potency <= 0)
-                    continue;
-                if (!IsDotBlacklisted(statusTarget))
-                    continue;
-                return Fail(actionId, ActionUseFailureKind.TargetResolutionFailed,
-                    $"目标 {statusTarget} 在 DoT 黑名单里，不能施加 {status.StatusId}");
+                return Fail(actionId, ActionUseFailureKind.UseActionFailed,
+                    $"动作 {actionId} 当前不就绪：{spec.Kind} 车道上已有一发 {PeekQueuedOn(spec.Kind).ActionId} 在等");
             }
+
+            Enqueue(actionId, actionKind, in spec, target, waitMs);
+            return ActionUseResult.Success;
         }
 
         // ── ② 改状态 ──
@@ -286,7 +312,7 @@ public sealed partial class SimulatedCombatWorld
         var hits = ResolveHits(spec, castGauge);
         var damageMultiplier = DamageMultiplierFor(statusTarget);
         for (var hit = 0; hit < hits; hit++)
-            DealDamage(actionId, potency, damageMultiplier, isDot: false);
+            DealDamage(actionId, potency, damageMultiplier, isDot: false, targetObjectId: statusTarget);
 
         // 消耗放在伤害结算**之后**：段数与威力取档要看到这一发落下时身上还挂着的那条状态。
         // 先消耗会把"纷乱箭的 3 段"算成 1 段，而那时没有任何东西会红——伤害只是变小了。

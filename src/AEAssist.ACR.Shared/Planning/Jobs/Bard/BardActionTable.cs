@@ -27,6 +27,32 @@ public static class BardActionTable
     /// <summary>失血箭那一族的复唱组：失血箭 / 死亡箭雨 / 碎心箭共享三层充能。</summary>
     public const int BloodletterRecastGroup = 9;
 
+    /// <summary>
+    /// **这一发在满级是不是已经被别的形态取代了。**
+    ///
+    /// <para>
+    /// 事实表同时记着"同一槽位的低级形态"与"升级形态"，并用 <c>ReplacementMinLevel</c>
+    /// 指明从哪一级起后者取代前者（<c>16495 burst-shot</c> 在 76 级取代 <c>97 heavy-shot</c>，
+    /// 如此七对）。内核没有等级概念，它只知道 100 级这一档——于是**低级形态根本不该进候选域**。
+    /// </para>
+    /// <para>
+    /// 放它们进去的后果不是"多一个选择"，而是**方案签得出来、一发也交不出去**：
+    /// 搜索会挑 97（160 威力，和 16495 一样能占一个 GCD 格），而包的动作目录里只有 16495
+    /// （<c>BardActions.TryFindByCanonicalId</c> 反向查的是 <c>CanonicalId</c>）。
+    /// 桥因此以 `unknown-action` 拒绝签 token，`PlansAdopted` 照涨、`SubmissionHandedOut` 恒 0。
+    /// </para>
+    /// </summary>
+    public static bool IsSuperseded(int actionId)
+    {
+        foreach (var action in GeneratedFacts.Actions)
+        {
+            if (action.ReplacementMinLevel > 0 && action.CanonicalId == (uint)actionId)
+                return true;
+        }
+
+        return false;
+    }
+
     // 独占组的键从 100 起分配，避开事实表里出现过的组号（9 / 57）。
     private const int ExclusiveGroupBase = 100;
 
@@ -104,7 +130,8 @@ public static class BardActionTable
                 Preconditions = fact.Preconditions,
                 GaugeEffects = fact.GaugeEffects,
                 AppliedStatuses = fact.AppliedStatuses,
-                ConsumedStatuses = fact.ConsumedStatuses
+                ConsumedStatuses = fact.ConsumedStatuses,
+                ConsumeOnlyFirstAvailableStatus = fact.ConsumeOnlyFirstAvailableStatus
             };
         }
 
@@ -177,6 +204,9 @@ public sealed class BardActionSpec
 
     /// <summary>提交成功时从自己身上移除的状态。</summary>
     public uint[] ConsumedStatuses { get; init; } = [];
+
+    /// <summary>按优先级只消耗首个存在的状态，其余保留。</summary>
+    public bool ConsumeOnlyFirstAvailableStatus { get; init; }
 
     /// <summary>这个动作是否是 GCD（决定它吃不吃 GCD 槽）。</summary>
     public bool IsGcd => Kind == PlanActionKind.Gcd;

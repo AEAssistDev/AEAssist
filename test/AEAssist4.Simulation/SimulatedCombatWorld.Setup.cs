@@ -161,6 +161,8 @@ public sealed partial class SimulatedCombatWorld
         // 刚发生的动作报出去（`CopyEvents` 是唯一生产点、`OnPublished` 是唯一清除点，
         // 中间隔一次 `Reset` 时没人清）。这一条属于"同一个 setup 必须给出同一个起点"。
         _pendingAction = null;
+        // 队列也是上一场留下的：不清的话下一场第一次推进就会把上一场排到一半的一发放出去。
+        ClearQueue();
         // 动作序号**故意不清**：它是个只增不减的计数器，唯一的用途是"相对上一次读取有没有推进"，
         // 保留它不影响任何判断（真实环境里换个场景也不会让游戏那个序号回到 0）。
         // 它也是帧侧事件分区的唯一来源，清掉会让下一次 `ReadActionSequence` 把一个历史动作

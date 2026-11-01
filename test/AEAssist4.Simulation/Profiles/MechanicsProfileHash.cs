@@ -90,6 +90,7 @@ public static class MechanicsProfileHash
         AppendGaugeEffects(builder, spec.GaugeEffects);
         builder.Append(",\"consumedStatuses\":");
         AppendConsumed(builder, spec.ConsumedStatuses);
+        builder.Append(",\"consumeOnlyFirstAvailableStatus\":").Append(spec.ConsumeOnlyFirstAvailableStatus ? '1' : '0');
         builder.Append('}');
     }
 

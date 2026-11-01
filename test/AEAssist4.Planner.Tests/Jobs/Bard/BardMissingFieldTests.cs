@@ -114,7 +114,8 @@ public sealed class BardMissingFieldTests
         Assert.Equal(0, BardMechanics.GaugeOf(state, PlanGaugeField.Repertoire));
         Assert.Equal(4, BardMechanics.GaugeOf(state, PlanGaugeField.EthosStacks));
         Assert.Equal((int)BardMechanics.EthosDurationMs, BardMechanics.GaugeOf(state, PlanGaugeField.EthosRemainingMs));
-        Assert.Equal(20, BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice));
+        // 14 次机会的求积命中 floor(14 * .8) = 11 次；满层之后仍给灵魂之声。
+        Assert.Equal(55, BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice));
     }
 
     /// <summary>

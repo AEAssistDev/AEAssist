@@ -127,7 +127,7 @@ public sealed class PlanCheckpointTests
         var count = kernel.CandidateActions(seeded, buffer, out _);
         for (var index = 0; index < count; index++)
         {
-            if (buffer[index].ActionId != 100 || buffer[index].Target.Enemy.IsNone)
+            if (buffer[index].ActionId != 7_406 || buffer[index].Target.Enemy.IsNone)
                 continue;
 
             kernel.Apply(seeded, buffer[index], out var afterDot, out _);

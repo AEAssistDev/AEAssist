@@ -475,8 +475,13 @@ public sealed class PlanTeacherTests
 
         // ① 可满足：方案里必须真的出现该动作。
         var satisfiable = seed;
+        // **点名的动作必须在 100 级真实存在。**
+        //
+        // 上一版点的是 100（venomous-bite）：它在 64 级之后已被 7406（caustic-bite）取代，
+        // 于是候选域里根本没有它，义务永远无法满足，搜索只能报
+        // `BudgetExhaustedWithoutFeasible`——这不是"义务绑不住"，是夹具点了一个不存在的动作。
         Assert.True(satisfiable.TryAddObligation(
-            PlanConstraintKind.ActionObligation, 100,
+            PlanConstraintKind.ActionObligation, 7_406,
             seed.NowMs + 2_000, seed.NowMs + 8_000, PlanFactStamp.Observed));
 
         var satisfied = PlanOracle.Solve(kernel, satisfiable, satisfiable.NowMs + 10_000, PlanOracleLimits.Small, buffer);
@@ -485,7 +490,7 @@ public sealed class PlanTeacherTests
         var played = 0;
         foreach (var step in satisfied.Steps.ToArray())
         {
-            if (!step.IsAdvance && step.Action.ActionId == 100)
+            if (!step.IsAdvance && step.Action.ActionId == 7_406)
                 played++;
         }
 
@@ -574,48 +579,91 @@ public sealed class PlanTeacherTests
         Assert.Contains("candidate", problem, StringComparison.OrdinalIgnoreCase);
     }
     /// <summary>
-    /// **`IsValueEstimate` 必须从数值算出来，不能由生成方声明**（P3 第五次评审 N3）。
+    /// **"完整回报"的判据是来源（终止档），不是尾项数值。**
     ///
     /// <para>
-    /// 修前 `PlanTeacher.Label` 写死 `IsValueEstimate = true`，而真实域实测
-    /// `rtt − cum ≡ 0`（h=600/1800/5000/20000 全部 delta=0）——**那是一个虚假声明**。
-    /// 根因是恒等式：标签末端必然 `NowMs == horizon` ⇒ `HorizonScore = 0`；
-    /// 而 `HorizonOf` 把 `CombatEndMs` 收紧到视界 ⇒ `TerminalValue = 0`。
+    /// 旧判据是 <c>|视界分| + |末端估值| &gt; 0</c>，理由写的是"从数值识别来源"。
+    /// 它把唯一正确的答案判成了错的：**走到真实终局时，终局之后没有未来，
+    /// 那两项本来就该是 0**。计划 §2.4 的裁决原话是"从被标注状态开始、完整执行到
+    /// 真实终局的未来累计奖励，就是有效的 Monte Carlo return；真终局 <c>V=0</c> 正确"，
+    /// 非法的是"短搜索窗口冒充终点 / 混入 root 之前历史 / 无来源补尾值"。
     /// </para>
     /// <para>
-    /// 判据两侧：① 真实域上 `Label` 必须**不**声称是价值估计（两项估值确实为 0）；
-    /// ② 而 `ComputeIsValueEstimate` 在估值分量为真非零时必须返回 `true`
-    /// ——否则一个"永远返回 false"的实现也能过第 ① 条。
+    /// 判据四侧，少任何一侧都能被一个偷懒实现骗过：
+    /// </para>
+    /// <list type="number">
+    /// <item><description>真终局 + 正回报 ⇒ <c>true</c>（否则"永远 false"就过关了）；</description></item>
+    /// <item><description>真终局 + **零**回报 ⇒ <c>true</c>——合法零回报不因数值是零而失去来源；</description></item>
+    /// <item><description>截断（窗口到期）⇒ <c>false</c>，哪怕数值是正的；</description></item>
+    /// <item><description>读不出（<c>NaN</c>）⇒ <c>false</c>。</description></item>
+    /// </list>
+    /// </summary>
+    [Fact]
+    public void ACompleteReturnIsRecognisedByItsTerminationNotByANonZeroTail()
+    {
+        // ①② 真终局：正回报与零回报都必须算数。
+        Assert.True(PlanTeacherLabel.ComputeIsValueEstimate(100f, PlanEpisodeTermination.CombatEnded));
+        Assert.True(
+            PlanTeacherLabel.ComputeIsValueEstimate(0f, PlanEpisodeTermination.CombatEnded),
+            "a legitimate zero return to a real terminal must not lose its provenance just because it is zero");
+        Assert.True(PlanTeacherLabel.ComputeIsValueEstimate(0f, PlanEpisodeTermination.Died));
+
+        // ③ 截断不是终局：窗口到期、预算用完、步数封顶、信息缺失，四档都要判否。
+        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, PlanEpisodeTermination.HorizonReached));
+        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, PlanEpisodeTermination.BudgetReached));
+        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, PlanEpisodeTermination.CapReached));
+        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, PlanEpisodeTermination.InformationGap));
+        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, PlanEpisodeTermination.Unknown));
+
+        // ④ 读不出就是读不出。
+        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(float.NaN, PlanEpisodeTermination.CombatEnded));
+    }
+
+    /// <summary>
+    /// **端到端：走完整场战斗的标签是完整回报，尾项为零，且数值等于累计奖励。**
+    ///
+    /// <para>
+    /// 这是验收 5 的行为面。旧实现下这一支会被判成"不是价值估计"——不是因为它错了，
+    /// 而是因为它的尾项恰好是 0。反过来，一个只滚到窗口末尾的标签必须判否，
+    /// **哪怕它的数值是正的**。
+    /// </para>
+    /// <para>
+    /// 夹具是玩具内核：<c>CreateStart</c> 把 <c>CombatEndMs</c> 钉在内核构造视界上，
+    /// 所以"标注视界 = 内核视界"就是"走到真实终局"，而"标注视界 &lt; 内核视界"
+    /// 就是"只看了战斗的一段"。
     /// </para>
     /// </summary>
     [Fact]
-    public void IsValueEstimateIsComputedFromTheNumbersNotDeclared()
+    public void ALabelThatReachesTheCombatEndIsACompleteReturnWithAZeroTail()
     {
-        // ② 有真估值时必须是 true（防"永远 false"）。
-        Assert.True(PlanTeacherLabel.ComputeIsValueEstimate(100f, 250f, 0f));
-        Assert.True(PlanTeacherLabel.ComputeIsValueEstimate(100f, 0f, 250f));
-        // 两项都为 0，或读不出 ⇒ false。
-        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, 0f, 0f));
-        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, float.NaN, 250f));
-        Assert.False(PlanTeacherLabel.ComputeIsValueEstimate(100f, 250f, float.NaN));
-
-        // ① 真实域：Label 的两项估值都是 0，所以它必须如实说"我不是价值估计"。
-        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        const int horizonMs = 5_000;
+        var kernel = new ToyKernel([new ToyActionSpec { ActionId = 1, Potency = 100f }], horizonMs);
         var start = kernel.CreateStart();
-        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
-            ref start, PlanTargetId.For(7UL, 1));
         var buffer = new PlanAction[PlanCapacity.CandidateActions];
 
-        foreach (var horizonMs in new long[] { 600, 1_800, 5_000, 20_000 })
-        {
-            var label = PlanTeacher.Label(kernel, start, start.NowMs + horizonMs, PlanOracleLimits.Small, buffer);
-            if (!label.IsUsable)
-                continue;
+        // 视界正好覆盖战斗终点 ⇒ 走完整场战斗。
+        var whole = PlanTeacher.Label(kernel, start, start.NowMs + horizonMs, PlanOracleLimits.Small, buffer);
+        Assert.True(whole.IsUsable, "the fixture must label the whole combat");
+        Assert.Equal(PlanEpisodeTermination.CombatEnded, whole.Termination);
+        Assert.True(
+            whole.IsValueEstimate,
+            "a label that reached the real combat end is a complete return; its zero tail does not disprove that");
 
-            Assert.False(
-                label.IsValueEstimate,
-                $"h={horizonMs}: the label's ReturnToGo is the cumulative reward, so it must not claim to be a value estimate");
-        }
+        // **不得伪造非零尾项**：走到终局时末端两项必须是 0，所以回报 == 累计奖励。
+        var replayed = PlanTeacher.ReplayResidual(
+            kernel, start, whole.Trajectory, whole, start.NowMs + horizonMs);
+        Assert.False(float.IsNaN(replayed), "the label must be replayable");
+        Assert.Equal(whole.ReturnToGo, whole.ReturnToGo - replayed, 3);
+
+        // 只滚到战斗的一段 ⇒ 截断，不许冒充完整回报，哪怕数值是正的。
+        var partial = PlanTeacher.Label(
+            kernel, start, start.NowMs + 2_500, PlanOracleLimits.Small, buffer);
+        Assert.True(partial.IsUsable, "the fixture must also label a truncated window");
+        Assert.Equal(PlanEpisodeTermination.HorizonReached, partial.Termination);
+        Assert.True(partial.ReturnToGo > 0f, "the fixture must give the truncated window a positive return");
+        Assert.False(
+            partial.IsValueEstimate,
+            "a window that stops short of the combat end is not a complete return, however positive its number");
     }
     /// <summary>
     /// **推进边必须记录跨过区间的被动收益**（P3 第五次评审 B1，blocker）。
@@ -651,7 +699,7 @@ public sealed class PlanTeacherTests
         var dotApplied = false;
         for (var index = 0; index < count; index++)
         {
-            if (buffer[index].ActionId != 100 || buffer[index].Target.Enemy.IsNone)
+            if (buffer[index].ActionId != 7_406 || buffer[index].Target.Enemy.IsNone)
                 continue;
 
             kernel.Apply(seeded, buffer[index], out var afterDot, out _);
@@ -743,4 +791,88 @@ public sealed class PlanTeacherTests
 
         // ③ 读数未知时 `HasLabels` 必须为假——下游不会把 NaN 当 0 用。
         Assert.False(sample.HasLabels);
-    }}
+    }
+
+    /// <summary>
+    /// **`LabelAllScenarios` 的三个出口必须彼此可分辨**：空种子退回求积、单种子退化成一条世界线、
+    /// 多种子才是均值 + 方差。
+    ///
+    /// <para>
+    /// 为什么这条值得单独立一条：这三条路给出的 `ReturnToGo` 都是"一个可用的浮点数"，
+    /// 读数上完全同形。若"没开场景"与"开了 N=0"给出两套不同的训练数据，
+    /// 那这件事只会表现为"重训出来的模型略有不同"，而不会表现为一条失败。
+    /// </para>
+    /// <para>
+    /// 视界按每个状态自己算这条也在这里再钉一次：起点沿用 <see cref="LabelAllUsesEachStatesOwnHorizon"/>
+    /// 的采样方式，晚起点 + 短视界会直接抛 `ArgumentOutOfRangeException`。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void LabelAllScenariosDistinguishesNoScenariosOneScenarioAndMany()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var seed = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref seed, PlanTargetId.For(7UL, 1));
+
+        var samples = new PlannerState[4];
+        var count = new PlanStateSampler(kernel, seed: 7).Sample(seed, 60_000, 4, 2, samples);
+        Assert.True(count > 1);
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var limits = PlanCurriculum.LimitsFor(
+            PlanCurriculum.Step(PlanCurriculumStage.BasicMechanics), PlanOracleLimits.Small);
+
+        var quadrature = new PlanTeacherLabel[count];
+        var empty = new PlanTeacherLabel[count];
+        var single = new PlanTeacherLabel[count];
+        var many = new PlanTeacherLabel[count];
+
+        var produced = PlanTeacher.LabelAllScenarios(
+            kernel, samples.AsSpan(0, count), 1_800, limits, buffer, quadrature, []);
+        Assert.Equal(count, produced);
+
+        // 零个种子与"不传种子"必须是同一件事，逐位相同。
+        produced = PlanTeacher.LabelAll(
+            kernel, samples.AsSpan(0, count), 1_800, limits, buffer, empty);
+        Assert.Equal(count, produced);
+        for (var index = 0; index < count; index++)
+        {
+            Assert.Equal(empty[index].ReturnToGo, quadrature[index].ReturnToGo);
+            Assert.Equal(empty[index].RolloutCount, quadrature[index].RolloutCount);
+            Assert.True(float.IsNaN(quadrature[index].ReturnToGoVariance));
+        }
+
+        // 一条世界线：rollout 数为 1，方差按定义 NaN（不是 0）。
+        ulong[] one = [3UL];
+        produced = PlanTeacher.LabelAllScenarios(
+            kernel, samples.AsSpan(0, count), 1_800, limits, buffer, single, one);
+        Assert.Equal(count, produced);
+        for (var index = 0; index < count; index++)
+        {
+            if (!single[index].IsUsable)
+                continue;
+
+            Assert.Equal(1, single[index].RolloutCount);
+            Assert.True(float.IsNaN(single[index].ReturnToGoVariance), "one rollout has no variance; NaN is not 0");
+        }
+
+        // 多条世界线：至少有一条给出了可读方差，且 rollout 数与种子数一致。
+        ulong[] manySeeds = [3UL, 5UL, 8UL, 13UL];
+        produced = PlanTeacher.LabelAllScenarios(
+            kernel, samples.AsSpan(0, count), 1_800, limits, buffer, many, manySeeds);
+        Assert.Equal(count, produced);
+        var varianceReadable = 0;
+        for (var index = 0; index < count; index++)
+        {
+            if (!many[index].IsUsable)
+                continue;
+
+            Assert.Equal(manySeeds.Length, many[index].RolloutCount);
+            if (!float.IsNaN(many[index].ReturnToGoVariance))
+                varianceReadable++;
+        }
+
+        Assert.True(varianceReadable > 0, "enumerating four world lines must make the variance readable somewhere");
+    }
+}

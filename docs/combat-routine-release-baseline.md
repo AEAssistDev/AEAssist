@@ -144,4 +144,11 @@ dotnet build AEAssist4.sln -c Experimental
 
 **CI 盖不到的一件事**：第 4 条的基线是本机测出来的 `B/frame` 绝对值。换一台 CPU 或运行时版本不同的 runner，稳态档那几十字节的固定开销可能整片对不上。真在 runner 上红了，先排除这一条再当代码回归查。
 
+**本机（开发机）与 CI 的两处已知偏差**：这两条都**不是**代码缺陷，改的是"怎么在这台机器上跑同一条命令"，`gate.yml` 一个字都不动。
+
+1. **`dotnet test` 在这台机器上起不来 testhost。** 五个测试工程（`net10.0-windows`、`Microsoft.NET.Test.Sdk` 18.0.1 + `xunit.v3` 3.2.2 + `xunit.runner.visualstudio` 3.1.5）全都在 testhost 启动时崩 `System.ComponentModel.Win32Exception (5): 拒绝访问。`，栈是 `ProcessManager.OpenProcess` → `Process.EnsureWatchingForExit` → `PlatformAbstractions.ProcessHelper.SetExitCallback`——VSTest 要 `OpenProcess` 监视被拉起的进程，本机安全策略拒了这一步。**绕法是绕过 testhost，不是改代码**：直接跑 xunit v3 的 in-process runner，`test/<工程>/bin/x64/Release/<工程>.exe -automated -noColor`，同一批用例跑得完、exit code 语义相同。`--filter` 的"排除两条既有红"在那边用 `-method- '<全限定名>'` 表达（**注意**：这两个方法所在的类是 `AEAssist4.CombatRoutine.Tests.PriorityRequestTests` / `...DetachedSettlementClockTests`，命名空间里**没有** `.Scheduling` 段——目录不参与命名空间）。
+2. **`%TEMP%`（`C:\Users\<user>\AppData\Local\Temp`）对测试进程不可写。** 症状是 `Directory.CreateDirectory` 抛 `UnauthorizedAccessException: Access to the path '...\AEAssist4.Tests\<guid>' is denied.`，一次红 146 条，而同一身份下 PowerShell 手工建同一路径却成功。跑测试前把 `$env:TEMP` / `$env:TMP` 指到仓内目录（如 `.tmp\ae4test`）即可，146 条全绿。
+
+带这两处绕法的本地串跑脚本是 `artifacts/gate-run.ps1`（按上表顺序跑完九步并打印汇总表）；**它不替代 CI**，只是让本机能复现同一组判定。
+
 **这份 CI 尚未在真实 runner 上验证**：第 1、2、4、6、7 条只在本地实测过 exit 0。不要在任何地方把"runner 上能过"写成已验证。

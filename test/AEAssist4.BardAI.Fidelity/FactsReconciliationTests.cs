@@ -54,6 +54,7 @@ public sealed class FactsReconciliationTests
                 AssertGaugeEffect(left.GaugeEffects![effect], right.GaugeEffects[effect], $"{where} effect[{effect}]");
 
             Assert.Equal(left.ConsumedStatuses ?? [], right.ConsumedStatuses);
+            Assert.Equal(left.ConsumeOnlyFirstAvailableStatus, right.ConsumeOnlyFirstAvailableStatus);
         }
     }
 

@@ -72,16 +72,63 @@ public sealed class FidelityCertificationBuilderTests
     {
         var none = FidelityCertificationBuilder.Build(Measurement(offTargetWindows: 0, offTargetBoss: 0, offTargetOther: 0));
         Assert.Equal(FidelityCertification.Status.NotApplicable, none[3].Status);
-        Assert.Contains("single-target replay limit", none[3].Detail, StringComparison.Ordinal);
+        Assert.Contains("a main-target-only gate cannot hide a shortfall", none[3].Detail, StringComparison.Ordinal);
 
-        // 有窗就必须报 UNTESTED，并把"几个在第二 boss、几个在 add"写出来——
-        // 不能因为"重放测不了"就从分母里消失。
+        // 有窗但全目标口径一个都量不出来（分母 0）⇒ 必须报 UNTESTED，并把"几个在第二 boss、几个在 add"
+        // 写出来——不能因为"现在测不了"就从分母里消失。
         var some = FidelityCertificationBuilder.Build(Measurement(offTargetWindows: 88, offTargetBoss: 40, offTargetOther: 48));
         Assert.Equal(FidelityCertification.Status.Untested, some[3].Status);
         Assert.Equal(88, some[3].Denominator);
         Assert.Null(some[3].Measured);
         Assert.Contains("40 on a second boss actor", some[3].Detail, StringComparison.Ordinal);
         Assert.Contains("48 on adds", some[3].Detail, StringComparison.Ordinal);
+
+        // 小怪格与第二 boss 格现在**都默认开**（§48 / §49 / §59），"世界表达不了"这个理由不再成立，
+        // 所以 detail 必须写"两个落点都开着"，并且**不得**再声称落点因为"读数变差"被关掉。
+        Assert.Contains("still outside the all-target denominator", some[3].Detail, StringComparison.Ordinal);
+        Assert.Contains("are both on by default", some[3].Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECOND_TARGET=1", some[3].Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("made the reading worse", some[3].Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 全目标口径一旦量得出来，`dot-all-targets` 就**必须**用它的分子分母，不能借门那一份。
+    ///
+    /// 这条是 §50 的直接延续：读数早就有了（`dot.allTargets` 自 §52 起写进报告），而认证项还在报
+    /// `UNTESTED`——"测了但没人读"比"没测"更难发现，因为两者在报告里长得一模一样。
+    /// 夹具刻意让两个口径**不同**（门 8/10，全目标 12/20），从而分辨用的是哪一份。
+    /// </summary>
+    [Fact]
+    public void DotAllTargetsReadsTheAllTargetNumbersNotTheGatesOwn()
+    {
+        var items = FidelityCertificationBuilder.Build(
+            Measurement(dotWindows: 10, dotPassed: 8, dotAllWindows: 20, dotAllPassed: 12));
+
+        var allTargets = items[3];
+        Assert.Equal(12, allTargets.Numerator);
+        Assert.Equal(20, allTargets.Denominator);
+        Assert.Equal(0.6, allTargets.Measured!.Value, 6);
+        Assert.Equal(FidelityCertification.Status.Fail, allTargets.Status);
+
+        // 门自己那一项仍在报主目标口径，两条不许互相污染。
+        Assert.Equal(8, items[2].Numerator);
+        Assert.Equal(10, items[2].Denominator);
+    }
+
+    /// <summary>
+    /// 全目标口径里也含主目标，所以它的分母**永远不小于**门的那个分母。
+    ///
+    /// 这是最便宜的一条结构不变量：如果哪天有人把 `DotAll` 误接成"只数非主目标"，两个数的相对大小会立刻反过来，
+    /// 而率本身可能仍然看起来合理。
+    /// </summary>
+    [Fact]
+    public void TheAllTargetDenominatorNeverShrinksBelowTheMainTargetOne()
+    {
+        var items = FidelityCertificationBuilder.Build(
+            Measurement(dotWindows: 10, dotPassed: 9, dotAllWindows: 31, dotAllPassed: 20));
+
+        Assert.True(items[3].Denominator >= items[2].Denominator);
+        Assert.True(items[3].Numerator >= items[2].Numerator);
     }
 
     [Fact]
@@ -238,6 +285,8 @@ public sealed class FidelityCertificationBuilderTests
         int strictWorld = 10,
         int dotWindows = 10,
         int dotPassed = 9,
+        int dotAllWindows = 0,
+        int dotAllPassed = 0,
         int offTargetWindows = 0,
         int offTargetBoss = 0,
         int offTargetOther = 0,
@@ -286,6 +335,21 @@ public sealed class FidelityCertificationBuilderTests
             OffTargetBossWindows = offTargetBoss,
             OffTargetOtherWindows = offTargetOther,
         };
+
+        // 全目标口径（§4.4 ③）：与门那一份**分开**，由调用方给的分子分母决定。
+        var dotAll = new FidelityMeasurement.DotMatch(
+            Windows: dotAllWindows,
+            Passed: dotAllPassed,
+            LogTicks: dotAllWindows * 10,
+            WorldTicks: dotAllWindows * 10,
+            MatchedTicks: dotAllPassed * 10,
+            Statuses: [],
+            CoverageDeficit: 0,
+            CoverageExcess: 0,
+            Timing: 0,
+            TickCountDelta: [],
+            OffTargetWindows: 0,
+            OffTargetLogTicks: 0);
 
         FidelityMeasurement.BuffAnchoredStatusMatch Row(uint statusId, int matched, int anchored) =>
             new(statusId, anchored, anchored, 0, matched, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -397,6 +461,7 @@ public sealed class FidelityCertificationBuilderTests
         {
             Strict = strict,
             Damage = damageMatch,
+            DotAll = dotAll,
         };
     }
 }

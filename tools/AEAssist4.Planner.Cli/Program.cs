@@ -42,6 +42,7 @@ internal static class Program
             "replan" => RunReplan(args),
             "bench" => RunBench(args),
             "drills" => RunDrills(args),
+            "train-model" => RunTrainModel(args),
             _ => Fail($"unknown command: {args[0]}")
         };
     }
@@ -62,6 +63,7 @@ internal static class Program
         Console.WriteLine("  bench [--rounds N]        per-frame latency and allocation percentiles");
         Console.WriteLine("  drills                    five failure-drill classifications (P5 item 4)");
         Console.WriteLine("  explore [--budget N]             state exploration, trajectory improvement, budget sweep, rolling labels");
+        Console.WriteLine("  train-model [--starts N] [--budget N] [--scenarios N] [--out PATH]  collect rollout labels and fit the development model bundle");
         Console.WriteLine();
         Console.WriteLine("exit codes: 0 pass, 1 gate failed, 2 usage error");
         return ExitOk;
@@ -636,6 +638,275 @@ internal static class Program
         // 在退出码上不可分，脚本无法只重跑前者。
         return failures == 0 ? ExitOk : FailGate($"drills: {failures} scenario(s) misclassified");
     }
+
+    /// <summary>
+    /// **开发训练冒烟**（计划 §4.2 第 5–6 条 / 验收 7）：采样状态 → 用完整回报标签 → 拟合 → 落盘 bundle。
+    ///
+    /// <para>
+    /// 它落在 <c>WP-Teacher-dev</c> 这一层：产物<b>未认证</b>，<c>source=dev-uncertified</c>、
+    /// <c>dirtySnapshot=true</c>，报告行里也写着 <c>uncertified</c>。不得用它替代外部保真认证，
+    /// 也不得据此声称 Top20 收益。
+    /// </para>
+    /// <para>
+    /// <b>两个装置上的要求，写在这里因为它们是这条命令能不能产出任何样本的前提：</b>
+    /// </para>
+    /// <list type="number">
+    /// <item><description>
+    /// <b>真实战斗终点必须落在采样起点之后一个视界以内。</b> 完整回报标签的定义是
+    /// "从被标注状态走到真实终局"，而 <c>PlanCurriculum</c> 的视界是 600–20 000。
+    /// 若把 <c>BardPlanningKernel(60_000)</c> 当固定终点、又不改采样起点，那么
+    /// <c>Termination</c> 恒为 <c>HorizonReached</c> ⇒ <b>一条完整回报都产不出来</b>。
+    /// 这里按阶段把每个起点的 <c>CombatEndMs</c> 钉在"起点 + 本阶段视界"，
+    /// 让这一段窗口真的覆盖战斗终点。这不是把搜索视界冒充终点：终点是**给定并标注到**的，
+    /// 换视界会同时换终点，而"换终点算不算同一个问题"由标签自己的 `Termination` 回答。
+    /// </description></item>
+    /// <item><description>
+    /// <b>节点预算要显式给小。</b> <c>Small</c> 的 500 000 节点在真实诗人域上单次标注就要
+    /// 数十秒（六阶段 × N 起点会跑成小时级）。开发冒烟要的是"整条链路跑通且标签是完整回报"，
+    /// 不是"标签最优"；预算小只会让 <c>Confidence</c> 停在 <c>BudgetLimited</c>，
+    /// <b>不影响</b> <c>Termination</c> 与 <c>ReturnToGo</c> 的可读性。
+    /// </description></item>
+    /// </list>
+    /// <para>
+    /// <b>训练样本只收完整回报标签。</b> 截断标签（预算/上限/视界截止）首版不进训练
+    /// ——计划 §4.2 第 3 条——但条数与原因要报出来，否则"用了多少数据"无法复核。
+    /// 这条规则的唯一实现是 <c>label.IsValueEstimate</c>，而它现在判的是
+    /// <b>终止档</b>而不是"尾项非零"（验收 5 改的就是这件事）。
+    /// </para>
+    /// <para>
+    /// **落盘前必须过装载器**：拿 <c>Inspect</c> 的判据把刚导出的 bundle 自己验一遍。
+    /// 不验的话"导出的东西装不回去"要等到有人真去装载时才发现，而那时它已经在磁盘上了。
+    /// </para>
+    /// </summary>
+    private static int RunTrainModel(string[] args)
+    {
+        var starts = 4;
+        var budget = 20_000;
+        var scenarios = 0;
+        string? outPath = null;
+        for (var index = 1; index < args.Length; index++)
+        {
+            if (args[index] is "--scenarios" && index + 1 < args.Length)
+            {
+                if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out scenarios) || scenarios < 0)
+                    return Fail($"--scenarios needs a non-negative integer, got '{args[index]}'");
+
+                continue;
+            }
+
+            if (args[index] is "--starts" && index + 1 < args.Length)
+            {
+                if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out starts) || starts <= 0)
+                    return Fail($"--starts needs a positive integer, got '{args[index]}'");
+
+                continue;
+            }
+
+            if (args[index] is "--budget" && index + 1 < args.Length)
+            {
+                if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out budget) || budget <= 0)
+                    return Fail($"--budget needs a positive integer, got '{args[index]}'");
+
+                continue;
+            }
+
+            if (args[index] is "--out" && index + 1 < args.Length)
+            {
+                outPath = args[++index];
+                continue;
+            }
+
+            return Fail($"train-model: unknown option '{args[index]}'");
+        }
+
+        var output = outPath ?? Path.Combine("artifacts", "planner", "plan-model.dev.bundle.json");
+
+        // 终点定在 60 000，但**每段窗口的终点跟着起点走**（见方法注释第 1 条）。
+        var kernel = new BardPlanningKernel(60_000);
+        var root = kernel.CreateStart();
+        BardPlanningKernel.AddTarget(ref root, PlanTargetId.For(7UL, 1));
+
+        var features = new float[PlanFeatures.Count];
+        var mask = new byte[PlanFeatures.MaskBytes];
+        var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
+        var samples = new PlannerState[8];
+        var labels = new PlanTeacherLabel[8];
+        var examples = new List<PlanTrainingExample>(capacity: 256);
+        var truncated = 0;
+        var unreadable = 0;
+        var perStage = new List<string>(capacity: 64);
+
+        // **场景种子是"世界线编号"，不是随机数。** 这一批状态共用同一组种子，
+        // 于是"换一个起点"与"换一批运气"是两件事（配对比较）。
+        // `--scenarios 0` 表示不枚举，退回 `floor(n·p)` 求积。
+        var seeds = new ulong[scenarios];
+        for (var index = 0; index < scenarios; index++)
+            seeds[index] = (ulong)(index + 1);
+        var rolloutTotal = 0L;
+        var varianceSamples = 0;
+        var varianceSum = 0d;
+
+        foreach (var step in PlanCurriculum.Steps)
+        {
+            // `Small` 的 500 000 节点是"自证最优"档的预算；开发冒烟不需要自证，
+            // 按 `--budget` 给。预算小只会让 `Confidence` 停在 `BudgetLimited`，
+            // 不影响 `Termination` 与 `ReturnToGo` 的可读性。
+            var stageLimits = PlanCurriculum.LimitsFor(step, PlanOracleLimits.Small with { NodeBudget = budget });
+            for (var start = 0; start < starts; start++)
+            {
+                // 每个起点注入对应的机制面，并让采样器走一段——起点不同，标签才覆盖不同局面。
+                var staged = root;
+                PlanCurriculum.ApplyMechanicSurface(step.Stage, ref staged);
+                var sampler = new PlanStateSampler(kernel, seed: 7UL);
+                var walked = sampler.Walk(staged, step.HorizonMs, 1 + start);
+                var count = sampler.Sample(walked, step.HorizonMs, 8, 4, samples);
+                if (count <= 0)
+                    continue;
+
+                // **把战斗终点钉在本段窗口的末端**：`LabelAll` 收的是相对视界，
+                // 于是每个起点的终点 = `states[i].NowMs + step.HorizonMs`。
+                // 只有让终点落进窗口，`Termination` 才可能是 `CombatEnded`；
+                // 否则每一条都会被判 `HorizonReached`，一条完整回报都产不出来。
+                for (var index = 0; index < count; index++)
+                    samples[index].CombatEndMs = samples[index].NowMs + step.HorizonMs;
+
+                var produced = PlanTeacher.LabelAllScenarios(
+                    kernel, samples.AsSpan(0, count), step.HorizonMs, stageLimits, candidateBuffer, labels, seeds);
+
+                var stageTerminal = 0;
+                for (var index = 0; index < produced; index++)
+                {
+                    var label = labels[index];
+                    if (!label.IsUsable)
+                    {
+                        unreadable++;
+                        continue;
+                    }
+
+                    // **方差要报出来，不能被均值静默掉。** 场景枚举的全部价值就在这里：
+                    // 同一道题在不同世界线下给出 0 与 100 的差别，是"这个局面有多看运气"，
+                    // 而不是噪声。`RolloutCount > 1` 时它必然可读（单条按定义是 NaN）。
+                    if (label.RolloutCount > 0)
+                        rolloutTotal += label.RolloutCount;
+                    if (!float.IsNaN(label.ReturnToGoVariance))
+                    {
+                        varianceSamples++;
+                        varianceSum += label.ReturnToGoVariance;
+                    }
+
+                    if (!label.IsValueEstimate)
+                    {
+                        truncated++;
+                        continue;
+                    }
+
+                    stageTerminal++;
+
+                    // 视界用**标签自己的**那个：`LabelAll` 收的是相对量，这里要与它一致。
+                    PlanFeatures.Write(samples[index], samples[index].NowMs + step.HorizonMs, features, mask);
+
+                    // episode 键要让"同一段游走里的相邻状态"落在同一侧，否则验证集里全是
+                    // 训练集邻居，验证损失会明显偏乐观。这里用「阶段 + 起点」当分组：
+                    // 同一个起点散出来的 8 个状态是同一次游走，天然相关。
+                    examples.Add(new PlanTrainingExample(
+                        (float[])features.Clone(),
+                        label.ReturnToGo,
+                        $"stage{(int)step.Stage}-start{start:00}"));
+                }
+
+                perStage.Add($"{step.Stage}/s{start:00}:terminal={stageTerminal}/{produced}");
+            }
+        }
+
+        Console.WriteLine(
+            $"train-model: examples={examples.Count} truncated={truncated} unreadable={unreadable} "
+            + $"starts={starts} budget={budget} stages={PlanCurriculum.Steps.Length} scenarios={scenarios}");
+
+        // **场景口径必须留在读数里。** 均值分与它的方差是两件事：方差可读的样本数少于
+        // 样本数，说明"这条读数是单世界线猜的"，而不是"这个局面很稳定"。
+        if (scenarios > 0)
+        {
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"train-model: rollouts={rolloutTotal} varianceKnown={varianceSamples} "
+                + $"meanVariance={(varianceSamples == 0 ? 0d : varianceSum / varianceSamples):G6}"));
+        }
+
+        // **每个起点都印出来**：一条完整回报都没产出的阶段，问题在装置（终点没落进窗口、
+        // 预算太小），而"聚合总数"看不出是哪一种。
+        foreach (var line in perStage)
+            Console.WriteLine($"  train-model: {line}");
+
+        if (examples.Count < 16)
+        {
+            return FailGate(
+                $"train-model: only {examples.Count} complete-return example(s); need at least 16 to split three ways "
+                + "(a stage with terminal=0 produced no complete return — check that the combat end lands inside its window)");
+        }
+
+        PlanTrainingReport report;
+        try
+        {
+            report = PlanMlpTrainer.Train(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(examples));
+        }
+        catch (ArgumentException error)
+        {
+            return Fail($"train-model: {error.Message}");
+        }
+
+        var factsHash = FactsHashOf();
+        var mechanicsHash = MechanicsHashOf(kernel);
+        var bundle = PlanMlpTrainer.ToBundle(report, factsHash, mechanicsHash);
+
+        // **先验再写。** 装载器是"这份 bundle 能不能用"的唯一判据，导出侧自己再写一套
+        // 只会出现两套判据；直接借它。
+        var environment = new PlanModelLoadEnvironment(factsHash, mechanicsHash);
+        var verdict = PlanModelBundleLoader.Inspect(bundle, environment);
+        if (!verdict.IsAccepted)
+        {
+            return FailGate(
+                $"train-model: the exported bundle would be refused ({verdict.Rejection}: {verdict.Detail})");
+        }
+
+        // 走一遍真实装载：`Inspect` 只对账黄金向量，`Load` 还会把模型真正建出来。
+        _ = PlanModelBundleLoader.Load(bundle, environment);
+        PlanModelBundleSerializer.Save(bundle, output);
+
+        // **重载一遍再报读数**：落盘的那份才是交付物，内存里那份不是。
+        var reloaded = PlanModelBundleSerializer.LoadFile(output);
+        var model = PlanModelBundleLoader.Load(reloaded, environment);
+        var probe = examples[0].Features;
+        var drift = Math.Abs(model.Evaluate(probe) - report.Predict(probe));
+
+        Console.WriteLine($"train-model: {report.Describe()}");
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"train-model: split={report.TrainCount}/{report.ValidationCount}/{report.SealedCount} "
+            + $"bestEpoch={report.BestEpoch} epochs={report.EpochsRun} "
+            + $"trainMSE={report.TrainLoss:G6} validationMSE={report.ValidationLoss:G6} "
+            + $"targetScale={report.TargetScale:G6}"));
+        Console.WriteLine(
+            $"train-model: out={output} bundleHash={reloaded.Hash} reloadDrift={drift:G3} "
+            + "certification=none scope=development-only");
+
+        if (!(drift <= 1e-4f))
+            return FailGate($"train-model: the reloaded bundle drifts {drift:G6} from the trained model");
+
+        // **每个集合至少要两条。** 一条的话"验证损失"只是那一条的误差，样本方差无处可算，
+        // 而它读起来与"验证过了"完全同形。这在本装置上很容易触发：划分按 episode 键哈希分桶，
+        // 只有十几个 episode 时桶分配可以极度倾斜（实测 `--starts 6` 得到 8/1/7）。
+        // 所以这不是"数据太少"的软提示，而是**读数会撒谎**的硬条件。
+        if (report.TrainCount < 2 || report.ValidationCount < 2 || report.SealedCount < 2)
+        {
+            return FailGate(
+                $"train-model: the split came out {report.TrainCount}/{report.ValidationCount}/{report.SealedCount}; "
+                + "every bucket needs at least two episodes or its loss is a single sample dressed up as a measurement "
+                + "(raise --starts to add episodes)");
+        }
+
+        return ExitOk;
+    }
+
 
     private static int RunBench(string[] args)
     {

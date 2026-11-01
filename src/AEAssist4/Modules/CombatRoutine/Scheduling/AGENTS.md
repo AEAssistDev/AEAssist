@@ -34,6 +34,7 @@ Plan/Resolver 只在 `InCombat != false`、倒计时内、或倒计时归零后�
 - 关闸绑定发起它的那次激活：释放条件是"GCD 进排队窗口"或"周期号翻页"之一，且激活仍在进行（`IsCycleClosed`）；被打断不释放（`Interrupt` 只清 `_bound`，不动 `_activePlan` / `State`）。
 - 打断的契约是"交回求值"：`Interrupt` 清 `_bound`、`ResetStepBudget`、装回 `_lastIntentKind` / `_lastIntentLane`、清 `_heldCycleThisStep`、`_previousOutcome = Interrupted`；刻意没有"下帧重评"标志。可见性判据是 `ProgressSequence`，不是 `TransitionSequence`，且排除 `ExecuteSelected`。
 - attempt 只从 Submitted 转移一次，副作用统一在 `OnAttemptTransition` 按固定顺序做；结算上下文逐帧传入（`_settleAtMs` / `_settleRotation` / `_settleFrame` / `_settleDeliver`），`Stop(rotation, frame)` 不是无参 `Stop()`。
+- **"只结算一次"有两层，缺一层不露馅**：`AttemptLedger.Transition` 的 `if (attempt.State != ActionAttemptState.Submitted) return;` 与 `FindMatchingAttempt` 开头的 `attempt.State != ActionAttemptState.Submitted` 过滤各自都能挡住重复结算。给这两层写回归时，**变异只改一层测试不会红**（另一层挡住了），要两条一起改才能验证。判据用**新 `SourceSequence` 的确认事件**驱动；重发同一个 batch 会被 `_consumedEvents` 那层去重挡掉，`Transition` 的守卫根本没被走到——那样的测试在守卫坏掉时仍然绿。回归：`AttemptLedgerTests.ASuccessfulSubmissionIsLinkedToOneAttemptExactlyOnce`（账本：提交边恰好一条 `Submitted`、`SubmittedCount == 1`、确认/超时/取消三条边重复到达不新增）与 `CombatSchedulerTests.ASubmissionLinksItsResultToTheOneAttemptItCreated`（签发处：`LastResult.AttemptId == Attempts[0].Id`）。
 - 包侧回调一律走 `_callbackFrame`，不把 `CombatFrame` 结构体往接口形参上传；帧外入口先 `PackageView(frame)`。
 - 异常隔离在边界：resolver → `NoDecision`、plan → `CallbackFault` 中止、`OnUpdate` → 只记诊断；都不许往外冒泡。调试日志全部包在 `_diagnosticsEnabled` 里。
 

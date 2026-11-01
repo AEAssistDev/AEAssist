@@ -45,7 +45,7 @@ public class ProcScriptDerivationTests
         Assert.Equal(0, derivation.Songs);
         Assert.False(derivation.DegenerateRefulgent);
         Assert.Equal(
-            "script=derived grants=2 songs=0 assumption=repertoire:full",
+            "script=derived grants=2 songs=0 assumption=repertoire:full hawks=cast-inference",
             derivation.Describe());
     }
 
@@ -247,18 +247,26 @@ public class ProcScriptDerivationTests
         // 永远拿不到宽限（实测 lindwurm 两条由同一技能施加的 DoT 各 205 窗，世界侧跳数却差 20 %：
         // 1200 = 2384 / 1201 = 1955，`coverageShortfall` 9 vs 45）。多格之后两条都能续，多出来的
         // 只有 DoT 跳伤害，调度侧仍一格不动。
+        // 2026-10-30 机制纠错（满层 SV、贤者歌 EA、Barrage 单状态消耗）后的固定 seed 快照。
+        // 输入发数不变；提交 5208→5339，GCD 2790→2866，oGCD 2418→2473。
+        // 这是未认证重放基线迁移，不是策略改进；旧宽限/推导的历史解释不构成机制证据。
+        // 2026-11-01（§61）再钉：十个计数格**仍然逐字不变**，只有 mean potency 68 346 → **68 192**
+        // （−154）。形状与上一条同源：世界补上"时间轴声明的不可选中那一段里 DoT 不跳"之后，
+        // lindwurm 的 `[209900,221500)` 少掉的是**日志里本来也没有的那些跳**（42 份 parse 实测
+        // 声明窗口内诗人 DoT 跳 0 / 8 661）。跳数变、调度不变，正是"只动了 DoT 结算"的证据；
+        // 若这一列哪天跟着变，说明那条守卫漏进了别处。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
-        Assert.Equal(5_208, rows.Sum(static row => row.Submitted));
+        Assert.Equal(5_339, rows.Sum(static row => row.Submitted));
         Assert.Equal(6_006, rows.Sum(static row => row.TotalActions));
-        Assert.Equal(3_272, rows.Sum(static row => row.Delayed));
-        Assert.Equal(666, rows.Sum(static row => row.Dropped));
+        Assert.Equal(3_239, rows.Sum(static row => row.Delayed));
+        Assert.Equal(535, rows.Sum(static row => row.Dropped));
         Assert.Equal(67, rows.Sum(static row => row.Skipped));
-        Assert.Equal(2_790, rows.Sum(static row => row.GcdSubmitted));
+        Assert.Equal(2_866, rows.Sum(static row => row.GcdSubmitted));
         Assert.Equal(3_234, rows.Sum(static row => row.GcdTotal));
-        Assert.Equal(2_418, rows.Sum(static row => row.OgcdSubmitted));
+        Assert.Equal(2_473, rows.Sum(static row => row.OgcdSubmitted));
         Assert.Equal(2_705, rows.Sum(static row => row.OgcdTotal));
-        Assert.Equal(64_741d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
+        Assert.Equal(68_192d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
     }
 
     // ── 脚手架 ──────────────────────────────────────────────────────

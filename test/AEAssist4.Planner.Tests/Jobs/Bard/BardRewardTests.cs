@@ -139,7 +139,7 @@ public sealed class BardRewardTests
         Assert.NotEqual(20f, value);
 
         // 整段转移收益也要一起变未知：局部返回 NaN 而上层把它当 0 加起来，等于把未知吞掉。
-        var action = PlanAction.Of(97, PlanActionKind.Gcd, PlanTarget.Self);
+        var action = PlanAction.Of(16_495, PlanActionKind.Gcd, PlanTarget.Self);
         Assert.True(float.IsNaN(BardRewardModel.TransitionReward(unlocked, action, 0, 3_000)));
 
         // 到期时刻未知同样是"还剩几跳未知"，不能当成"永远跳下去"。
@@ -322,7 +322,10 @@ public sealed class BardRewardTests
         var dotApplied = false;
         for (var index = 0; index < count; index++)
         {
-            if (buffer[index].Target.Enemy.IsNone)
+            // **必须挑一个真的挂 DoT 的动作。** 上一版只要求"带敌对目标"，
+            // 于是它可能挑到重斩这类只给资源、不留跳伤的动作，`HorizonScore` 读 0
+            // 与"被动收益没实现"分不开。这里直接按 1201（Stormbite）过滤。
+            if (buffer[index].ActionId != 7_407 || buffer[index].Target.Enemy.IsNone)
                 continue;
 
             kernel.Apply(dotState, buffer[index], out var afterDot, out _);
@@ -364,6 +367,159 @@ public sealed class BardRewardTests
         // 训练标签仍然未知：它与截断补偿是同一个函数作用在不同的参上，可算性不会更宽。
         // 为了"看起来完整"填 0 正是这一轮要消灭的错。
         Assert.True(float.IsNaN(kernel.EstimateReturnToGo(state, 30_000)));
+    }
+
+    /// <summary>
+    /// **档位威力必须真的进到奖励里**，不是只在内核里有一张表。
+    ///
+    /// <para>
+    /// 这条测试存在的理由是一次失败的自证：`BardPotencyScalingParityTests` 只验
+    /// <see cref="BardPotencyScalings.PotencyOf"/> 与世界侧一致，**不经过奖励模型**。
+    /// 把 `DirectRewardOf` 里的 `PotencyOf` 换回裸 `spec.Potency`，那一组照样全绿——
+    /// 表是对的、没人用它。这正是 §32 记的"绕过被测层去验证那一层"的老陷阱。
+    /// </para>
+    /// <para>
+    /// 手算（区间取 3000，落在支援窗 <c>[5 s, 25 s)</c> 之外，系数 1.0；状态里没有 DoT，被动 0）：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>绝峰箭（16496，事实表基础档 140）在灵魂之声 100 时
+    /// <c>140 + 7 × (100 − 20) = 700</c>；没有这个量谱字段时退回 140；
+    /// 灵魂之声为 0（低于基准 20）时也退回 140，**不是** <c>140 − 7 × 20 = 0</c>。</description></item>
+    /// <item><description>完美音调（7404，基础档 220）在诗心 3 层时 360、1 层时 100。</description></item>
+    /// </list>
+    /// </summary>
+    [Fact]
+    public void TransitionRewardPricesTheDeclaredPotencyTier()
+    {
+        var apex = PlanAction.Of(16_496, PlanActionKind.Gcd, PlanTarget.Self);
+        var pitch = PlanAction.Of(7_404, PlanActionKind.Ogcd, PlanTarget.Self);
+
+        // 支援窗之外：系数恒 1.0，手算的秒数可以直接比对。
+        Assert.False(BardRewardModel.PartyProfile.IsInSupportWindow(3_000));
+
+        var fullSoulVoice = StateWithGauge(PlanGaugeField.SoulVoice, 100);
+        Assert.Equal(700f, BardRewardModel.TransitionReward(fullSoulVoice, apex, 0, 3_000), 3);
+
+        var noGauge = StateWithGauge(PlanGaugeField.SoulVoice, 0);
+        Assert.Equal(140f, BardRewardModel.TransitionReward(noGauge, apex, 0, 3_000), 3);
+
+        var threeRepertoire = StateWithGauge(PlanGaugeField.Repertoire, 3);
+        Assert.Equal(360f, BardRewardModel.TransitionReward(threeRepertoire, pitch, 0, 3_000), 3);
+
+        var oneRepertoire = StateWithGauge(PlanGaugeField.Repertoire, 1);
+        Assert.Equal(100f, BardRewardModel.TransitionReward(oneRepertoire, pitch, 0, 3_000), 3);
+    }
+
+    /// <summary>
+    /// 自身增伤（猛者强击 / 光明神的最终乐章 / 贤者的叙事谣）必须真的进奖励路径。
+    /// </summary>
+    /// <remarks>
+    /// 这条与 `BardDamageModifierParityTests` 成对：那条只验表对不对，把 `ProductAt` 从
+    /// `DirectRewardOf` 里摘掉时它**照样全绿**——表是对的、没人用。§32 与 §33 里那个陷阱
+    /// 已经踩过两次，所以这里判的是 `TransitionReward` 上的绝对值。
+    ///
+    /// 取 3 000 毫秒：支援窗是 `[5 s, 25 s)`，窗外系数恒 1.0，手算的威力可以直接比。
+    /// </remarks>
+    [Fact]
+    public void TransitionRewardPricesTheDeclaredDamageModifiers()
+    {
+        var refulgent = PlanAction.Of(7_409, PlanActionKind.Gcd, PlanTarget.Self);
+        Assert.False(BardRewardModel.PartyProfile.IsInSupportWindow(3_000));
+
+        // 无自身 buff：辉煌箭基础档 280。
+        var bare = StateWithGauge(PlanGaugeField.SoulVoice, 0);
+        Assert.Equal(280f, BardRewardModel.TransitionReward(bare, refulgent, 0, 3_000), 3);
+
+        // 猛者强击 ×1.15。
+        var raging = StateWithSelfStatus(StateWithGauge(PlanGaugeField.SoulVoice, 0),
+            BardDamageModifiers.RagingStrikes, stacks: 1, expiresAtMs: 20_000);
+        Assert.Equal(280f * 1.15f, BardRewardModel.TransitionReward(raging, refulgent, 0, 3_000), 3);
+
+        // 光明神的最终乐章：3 种尾声 ⇒ ×1.06。
+        var finale = StateWithSelfStatus(StateWithGauge(PlanGaugeField.SoulVoice, 0),
+            BardDamageModifiers.RadiantFinale, stacks: 3, expiresAtMs: 20_000);
+        Assert.Equal(280f * 1.06f, BardRewardModel.TransitionReward(finale, refulgent, 0, 3_000), 3);
+
+        // 两者同时挂着时相乘，不是取大者。
+        var both = StateWithSelfStatus(raging, BardDamageModifiers.RadiantFinale, stacks: 3, expiresAtMs: 20_000);
+        Assert.Equal(280f * 1.15f * 1.06f, BardRewardModel.TransitionReward(both, refulgent, 0, 3_000), 3);
+
+        // 过期之后不再乘。判据要挑**两个口径都不重叠**的时刻：支援窗是 [5 s, 25 s)，
+        // 所以 3 000（窗外、buff 在）与 26 000（窗外、buff 已到期）可以干净对比；
+        // 19 999 落在窗内 ×1.15，拿它验"buff 过期"会混进第二项。
+        Assert.Equal(280f * 1.15f * 1.06f, BardRewardModel.TransitionReward(both, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f, BardRewardModel.TransitionReward(both, refulgent, 25_000, 26_000), 3);
+        Assert.True(BardRewardModel.PartyProfile.IsInSupportWindow(19_999), "19 999 落在支援窗内，不能拿来验 buff 过期");
+        Assert.False(BardRewardModel.PartyProfile.IsInSupportWindow(26_000));
+    }
+
+    /// <summary>
+    /// 发动率增益（战斗之声 141 / 放浪神的小步舞曲 2216 / 军神的赞美歌 2218）必须真的进奖励路径。
+    /// </summary>
+    /// <remarks>
+    /// 这条与 `BardRateModifierParityTests` 成对：那条只验表对不对，把 `MultiplierAt` 从
+    /// `DirectRewardOf` 里摘掉时它**照样全绿**——表是对的、没人用。§32 / §33 / 第六段
+    /// 已踩过三次同一个陷阱，所以这里判的是 `TransitionReward` 上的绝对值。
+    ///
+    /// 取 3 000 毫秒：支援窗是 `[5 s, 25 s)`，窗外系数恒 1.0，手算的威力可以直接比。
+    /// </remarks>
+    [Fact]
+    public void TransitionRewardPricesTheDeclaredRateModifiers()
+    {
+        var refulgent = PlanAction.Of(7_409, PlanActionKind.Gcd, PlanTarget.Self);
+        Assert.False(BardRewardModel.PartyProfile.IsInSupportWindow(3_000));
+
+        // 无发动率增益：辉煌箭基础档 280（这条同时钉住"补这一层不改无增益读数"）。
+        var bare = StateWithGauge(PlanGaugeField.SoulVoice, 0);
+        Assert.Equal(280f, BardRewardModel.TransitionReward(bare, refulgent, 0, 3_000), 3);
+
+        // 战斗之声：直击 +20% ⇒ 期望 ×1.05（世界侧 0.20 × (1.25 − 1)）。
+        var voice = StateWithSelfStatus(StateWithGauge(PlanGaugeField.SoulVoice, 0),
+            BardRateModifiers.BattleVoice, stacks: 1, expiresAtMs: 20_000);
+        Assert.Equal(280f * 1.05f, BardRewardModel.TransitionReward(voice, refulgent, 0, 3_000), 3);
+
+        // 放浪神的小步舞曲：暴击 +2% ⇒ 预期系数 1.028/1.02。
+        var minuet = StateWithSelfStatus(StateWithGauge(PlanGaugeField.SoulVoice, 0),
+            BardRateModifiers.WanderersMinuet, stacks: 1, expiresAtMs: 45_000);
+        Assert.Equal(280f * (1.028f / 1.02f), BardRewardModel.TransitionReward(minuet, refulgent, 0, 3_000), 3);
+
+        // 军神的赞美歌：直击 +3%。
+        var paeon = StateWithSelfStatus(StateWithGauge(PlanGaugeField.SoulVoice, 0),
+            BardRateModifiers.ArmysPaeon, stacks: 1, expiresAtMs: 45_000);
+        Assert.Equal(280f * 1.0075f, BardRewardModel.TransitionReward(paeon, refulgent, 0, 3_000), 3);
+
+        // 过期之后不再乘。挑两个口径都不重叠的时刻：3 000（窗外、buff 在）、26 000（窗外、已到期）。
+        Assert.Equal(280f * 1.05f, BardRewardModel.TransitionReward(voice, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f, BardRewardModel.TransitionReward(voice, refulgent, 25_000, 26_000), 3);
+    }
+
+    // 往状态里再挂一条自身状态（不改动已有的那些）。
+    private static PlannerState StateWithSelfStatus(PlannerState state, uint statusId, byte stacks, long expiresAtMs)
+    {
+        var slot = new PlanStatusSlot
+        {
+            StatusId = statusId,
+            Stacks = stacks,
+            SourceObjectId = 0,
+            Stamp = PlanFactStamp.Applied
+        };
+        slot.RefreshUntil(expiresAtMs, stacks, PlanFactStamp.Applied);
+        state.SelfStatuses[state.SelfStatusCount] = slot;
+        state.SelfStatusCount++;
+        return state;
+    }
+
+    // 造一个只带一个量谱字段的状态（没有敌人、没有 DoT、没有自身状态）。
+    private static PlannerState StateWithGauge(PlanGaugeField field, int value)
+    {
+        var state = default(PlannerState);
+        state.NowMs = 0;
+        state.GcdDurationMs = 2_500;
+        state.Hp = 100_000;
+        state.MaxHp = 100_000;
+        state.CombatEndMs = 120_000;
+        Assert.True(state.SetGauge(field, value, PlannerClock.UnknownMs, PlanFactStamp.Observed));
+        return state;
     }
 
     // 造一个带一条已锁定 DoT 的状态。

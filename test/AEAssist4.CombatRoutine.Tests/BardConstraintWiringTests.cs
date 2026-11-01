@@ -189,6 +189,96 @@ public class BardConstraintWiringTests
         Assert.NotEqual(BardAction.IronJaws, constrained.LastGcd);
     }
 
+    /// <summary>
+    /// **生产 resolver 连续 100 帧重建约束：内容不变时版本不跳，外部来源不被吃掉。**
+    ///
+    /// <para>
+    /// 这一条与 <see cref="PlanConstraintSourceTests.RebuildingTheSameConstraintsOneHundredTimesDoesNotMoveTheVersion"/>
+    /// 的分工：那一条直接调生产者（<see cref="BardConstraintSource.ContributeMerged"/>），
+    /// 证明的是"生产者自己幂等"；这一条走**生产 resolver**（<c>BardPolicy.ResolveGcd</c> 每帧
+    /// 触发 <c>BardResolver.Refresh</c> 里那条重建路径），证明的是"接线之后仍然幂等"。
+    /// </para>
+    /// <para>
+    /// 判据三句缺一不可：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>100 帧里 <see cref="BardPolicy.ConstraintVersionChanges"/> **一次都不涨**——
+    /// 涨了就说明每帧都在"非空 → 空 → 非空"，任何按版本复用方案的消费者都会退化成每帧重规划；</description></item>
+    /// <item><description>中途塞进来的外部约束（来源以 <c>ai.bard:</c> 开头，但**不是**本生产者写的）
+    /// 一帧之后**仍然在**——按前缀清理的实现会在这里整批丢掉；</description></item>
+    /// <item><description>玩家真的按下禁止之后，版本**必须**涨一次——否则上面两句可以用"从不更新"糊过去。</description></item>
+    /// </list>
+    /// </summary>
+    [Fact]
+    public void TheProductionResolverKeepsTheConstraintVersionStableAcrossHundredFrames()
+    {
+        var world = WorldWithBothDots(burst: false);
+        var control = NewControl();
+        var constraints = new PlanConstraintSet();
+        var policy = BardPolicy.Create(new BardPolicyOptions { Control = control, Constraints = constraints });
+
+        // ① 头一帧建立基线（此后每帧都走同一份重建路径）。
+        policy.ResolveGcd(Observe(world));
+        Assert.True(policy.LastConstraintCount is not null, "the fixture must actually give the resolver a constraint set");
+        var baselineVersion = policy.LastConstraintVersion;
+        var baselineChanges = policy.ConstraintVersionChanges;
+
+        // ② 中途塞一条**别人的**约束：来源同前缀，但所有权不是本生产者的。
+        //
+        //    前缀一样是故意的：按 `StartsWith("ai.bard:")` 清理的实现在这里会把它当自己人丢掉，
+        //    而丢掉没有任何读数可见（条数只少一条，与"玩家刚解除一条禁爆发"完全同形）。
+        //    这一句直接写集合（`TryAdd`）会让集合版本涨一次，但那是**测试自己**动的，
+        //    不是 resolver 重建动的——下面的判据看的正是后者。
+        var foreign = PlanConstraint.Create(
+            PlanConstraintKind.ActionBan,
+            PlanHardness.Hard,
+            PlanConstraintOwnership.ExternalHeld,
+            777,
+            0,
+            long.MaxValue,
+            "ai.bard: timeline window (planner constraint)");
+        constraints.TryAdd(foreign, 0);
+
+        // ③ 连续 100 帧。世界在推进（帧时刻每帧都变），但**控制与外部来源都没变**。
+        for (var frame = 0; frame < 100; frame++)
+        {
+            world.Advance(100);
+            policy.ResolveGcd(Observe(world));
+
+            Assert.Contains(constraints.Constraints.ToArray(), candidate => candidate.Subject == 777);
+
+            // **重建一次都不许动版本**：内容没变，版本编码的是内容。
+            Assert.Equal(baselineChanges, policy.ConstraintVersionChanges);
+            Assert.Equal(policy.LastConstraintVersion, constraints.ConstraintVersion);
+        }
+
+        // ④ 反向对照：玩家真的按下"停爆发"之后，版本必须涨一次。
+        //
+        //    没有这一句，上面几条都能被"从不更新版本"的实现满足——那种实现会让
+        //    "按了热键但规划器看不见"重新变成静默失效。
+        var changesBeforePress = policy.ConstraintVersionChanges;
+        control.SuppressBurst(30_000, world.MonotonicTimeMs);
+        world.Advance(100);
+        policy.ResolveGcd(Observe(world));
+        Assert.True(
+            policy.ConstraintVersionChanges > changesBeforePress,
+            "pressing the player control must move the constraint version");
+
+        // ⑤ **同帧两条 lane 也只许重建一次。**
+        //
+        //    `BardResolver.Refresh` 每帧被两条 lane 各调一次，门在 `BardDecisionLoop.TryBeginRefresh`。
+        //    门失效的症状是"同一帧重建两次"，而这在约束内容不变时**看不出来**（版本本来就不动），
+        //    所以必须换个判据：计数按**重建次数**而不是版本增量。
+        var rebuildsBefore = policy.ConstraintRebuilds;
+        var changesBeforeBothLanes = policy.ConstraintVersionChanges;
+        world.Advance(100);
+        var bothLaneFrame = Observe(world);
+        policy.ResolveGcd(bothLaneFrame);
+        policy.ResolveOgcd(bothLaneFrame);
+        Assert.Equal(rebuildsBefore + 1, policy.ConstraintRebuilds);
+        Assert.Equal(changesBeforeBothLanes, policy.ConstraintVersionChanges);
+    }
+
     // ── 夹具 ────────────────────────────────────────────────────────────────
 
     // 一份"什么开关都开着"的控制状态，并且时钟已就位（`IsBlocked` 需要它才判约束）。

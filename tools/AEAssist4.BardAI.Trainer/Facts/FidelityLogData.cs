@@ -23,8 +23,25 @@ public sealed record FidelityLogData(
     IReadOnlyList<FidelityLogDeath> Deaths,
     IReadOnlyList<FidelityLogDamage> DamageEvents,
     IReadOnlyList<long> AutoAttacks,
-    IReadOnlyList<FidelityProcAnchor> ProcAnchors)
+    IReadOnlyList<FidelityProcGrant> ProcGrants,
+    FidelityProcGrantDiagnostics ProcGrantDiagnostics)
 {
+    /// <summary>
+    /// 事件缓存里**诗人自己投出的** `cast` 事件，逐条带原始身份（包号 / 源行号 / 目标 actor）。
+    ///
+    /// <para>
+    /// 参考序列（`reference-sequences.jsonl`）只留了归一化后的 `(t, id, target 桶)`，把"这条施法在原始
+    /// 事件流里是哪一行、包号是多少"丢掉了。计划 §4.1 的行级对账表要求逐条记「原始 log event ID、
+    /// packet、source/target actor」，所以这一层必须从缓存里再读一遍——它是**证据**，
+    /// 不是参考序列能推出来的东西。
+    /// </para>
+    /// <para>
+    /// 事件缓存缺失时是空列表（`EventsAvailable=false`），此时对账表里那一列留空并在原因里写明，
+    /// 不能填 0 冒充"包号是 0"。
+    /// </para>
+    /// </summary>
+    public IReadOnlyList<FidelityLogCast> Casts { get; init; } = [];
+
     /// <summary>
     /// **B6 回归棘轮**（报告里 `gate` 那一列）覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218。
     ///
@@ -62,7 +79,8 @@ public sealed record FidelityLogData(
 
     /// <summary>没有事件缓存时的空数据。</summary>
     public static FidelityLogData Unavailable(string reason) =>
-        new(false, reason, [], [], [], [], [], [], [], [], []);
+        new(false, reason, [], [], [], [], [], [], [], [], [],
+            new FidelityProcGrantDiagnostics(0, 0, 0, 0));
 
     /// <summary>某条 DoT 状态在日志里算不算 DoT（报告/测试共用一份判据）。</summary>
     public static bool IsDot(uint statusId) => statusId is 1_200 or 1_201;
@@ -120,6 +138,17 @@ public readonly record struct FidelityDotWindow(uint StatusId, long TargetId, lo
 public readonly record struct FidelityLogTick(uint StatusId, long TargetId, long AtMs);
 
 /// <summary>
+/// 一条原始 `cast` 事件的身份。`Line` 是 `events.jsonl` 里的 1 基行号（分页重复行会各占一行），
+/// 它是"这条证据在原始文件里的位置"，比对账表里的任何计数都更能定位问题。
+/// </summary>
+public readonly record struct FidelityLogCast(
+    uint ActionId,
+    long AtMs,
+    long PacketId,
+    long TargetId,
+    int Line);
+
+/// <summary>
 /// 日志里诗人自身 buff 的一段 on 区间：`applybuff`/首个 `refreshbuff` 打开、`removebuff` 或战斗结束关闭。
 ///
 /// `StartObserved=false` 表示这段是**一条 refreshbuff 开的**（真正的 applybuff 在观测窗之外或没被记录），
@@ -143,18 +172,74 @@ public readonly record struct FidelityUnmodelledBuff(uint StatusId, int Applied,
 ///
 /// 不带目标：`critical-mapping` 问的是"这一发直伤世界有没有打出来"，不是"打在谁身上"——
 /// 后者已经是 cast 那本账的事（`StrictMatcher` 里按目标一对一）。
+///
+/// **带包号**（`PacketId`，`0` = 日志没给）：FFLogs 对 AoE 能力**按目标各记一条** `damage`
+/// （同 `packetID`、不同 `targetID`、时间戳相差 132–268 ms），而世界一次 `TryUseAction` 只结算一条。
+/// 包号是唯一能把"一次发动"从"多次命中"还原回来的证据；不带它，两边的"一发"定义就不同
+/// （见 `docs/ai-acr/negative-results.md` 第 57 节）。
 /// </summary>
-public readonly record struct FidelityLogDamage(uint ActionId, long AtMs);
+public readonly record struct FidelityLogDamage(uint ActionId, long AtMs, long PacketId = 0);
 
 /// <summary>日志里的死亡事件（actor id + 相对时刻）：DoT 多余跳的"目标已死"归因用。</summary>
 public readonly record struct FidelityLogDeath(long TargetId, long AtMs);
 
 /// <summary>
-/// 日志里一次 proc 发放的**动作锚点**：哪个动作、在哪个时刻、发的是哪个状态。
-///
-/// 为什么不复用 <see cref="FidelityBuffInterval.AnchoredStartMs"/>：那条链只给出"时刻"，而逐发
-/// 接缝要的是"哪一个动作的哪一发"。锚定规则与 <see cref="FidelityBuffInterval"/> 相同——
-/// 在**同一施加动作**的 `cast` 里、1000 ms 内向前找最近的一发（日志的 `applybuff` 比 `cast`
-/// 晚约一个动画锁）。实测鹰眼 946 段全部落在 0–2 ms 内，锚点是逐发的唯一事实来源。
+/// 一次 proc 发放的**因果证据强度**。等级只由证据本身决定，不由"离哪一发最近"决定。
 /// </summary>
-public readonly record struct FidelityProcAnchor(uint StatusId, long CastAtMs);
+public enum FidelityProcAttribution : byte
+{
+    /// <summary>
+    /// 包级因果：`packetID` join 到的 `cast` 与 `extraAbility.guid` **两路独立证据一致**，
+    /// 且那个动作确实声明了这个状态。这是唯一可以标"观测到了"的等级。
+    /// </summary>
+    PacketExact = 0,
+
+    /// <summary>
+    /// 只有一路证据（有 `extraAbility` 但没有可 join 的 `cast`，或反之），或两路一致但那个动作
+    /// 没有声明该状态。因果动作可信，但仍不是双路对账过的读数。
+    /// </summary>
+    SingleEvidence = 1,
+
+    /// <summary>两路证据指向**不同的**动作：原因歧义，不得当成精确归因。</summary>
+    Ambiguous = 2,
+
+    /// <summary>两路都没有：无法归因。这一条**不产生 grant**，只在诊断里计数。</summary>
+    Unmatched = 3,
+}
+
+/// <summary>一次 proc 发放的因果证据：哪个动作发的、什么时候发、证据有多硬。</summary>
+public readonly record struct FidelityProcGrant(
+    uint StatusId,
+    long CastAtMs,
+    uint CauseActionId,
+    FidelityProcAttribution Attribution)
+{
+    /// <summary>这一条能不能当作"日志证明发过"的读数（歧义与无证据都不行）。</summary>
+    public bool IsCausal => Attribution is FidelityProcAttribution.PacketExact
+        or FidelityProcAttribution.SingleEvidence;
+}
+
+/// <summary>
+/// 一份 parse 的 grant 流归因诊断。**分母必须留在这里**：多少条真的归因上了、多少条歧义、
+/// 多少条没法归因——只报"归因成功"的那部分会让覆盖率看起来比实际高。
+/// </summary>
+public readonly record struct FidelityProcGrantDiagnostics(
+    int PacketExact,
+    int SingleEvidence,
+    int Ambiguous,
+    int Unmatched)
+{
+    /// <summary>这份日志里一共观测到多少次 proc 施加/刷新事件。</summary>
+    public int Total => PacketExact + SingleEvidence + Ambiguous + Unmatched;
+
+    /// <summary>可用于脚本的 grant 数（双路一致 + 单路证据）。</summary>
+    public int Causal => PacketExact + SingleEvidence;
+
+    /// <summary>没有归因上的比例（0–1）。报告必须带这一行，否则"脚本发了几次"无法被质疑。</summary>
+    public float UnattributedShare => Total == 0 ? 0f : (Ambiguous + Unmatched) / (float)Total;
+
+    /// <summary>报告行：`grants=exact N single N ambiguous N unmatched N share=…`。</summary>
+    public string Describe() => string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"grants=exact {PacketExact} single {SingleEvidence} ambiguous {Ambiguous} unmatched {Unmatched} share={UnattributedShare:0.0000}");
+}

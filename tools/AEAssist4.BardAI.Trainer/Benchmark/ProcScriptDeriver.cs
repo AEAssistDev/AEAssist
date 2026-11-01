@@ -86,8 +86,9 @@ public static class ProcScriptDeriver
     public static SimulatedProcScript Derive(
         IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
         IReadOnlyList<int>? acceptedPrefix,
-        IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyePerAction = null) =>
-        DeriveWithDiagnostics(actions, acceptedPrefix, hawksEyePerAction).Script;
+        IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyePerAction = null,
+        SimulatedProcEvidence hawksEyeEvidence = SimulatedProcEvidence.Unscripted) =>
+        DeriveWithDiagnostics(actions, acceptedPrefix, hawksEyePerAction, hawksEyeEvidence).Script;
 
     /// <summary>
     /// 与 <see cref="Derive"/> 同一份推导，另外把诊断带出来（报告用）：发放数、歌数、
@@ -103,7 +104,8 @@ public static class ProcScriptDeriver
     public static Derivation DeriveWithDiagnostics(
         IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
         IReadOnlyList<int>? acceptedPrefix,
-        IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyePerAction = null)
+        IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyePerAction = null,
+        SimulatedProcEvidence hawksEyeEvidence = SimulatedProcEvidence.Unscripted)
     {
         ArgumentNullException.ThrowIfNull(actions);
         if (acceptedPrefix is not null && acceptedPrefix.Count != actions.Count(row => row.Kind == "gcd") + 1)
@@ -161,7 +163,7 @@ public static class ProcScriptDeriver
         }
 
         var repertoire = DeriveRepertoire(actions, out var repertoireGrants);
-        var script = new SimulatedProcScript(hawksEye, repertoire, hawksEyePerAction);
+        var script = new SimulatedProcScript(hawksEye, repertoire, hawksEyePerAction, hawksEyeEvidence);
         return new Derivation(script, hawksEye.Count, repertoireGrants, repertoire.Count, refulgents, degenerate);
     }
 
@@ -184,14 +186,16 @@ public static class ProcScriptDeriver
     /// </summary>
     public static IReadOnlyDictionary<uint, IReadOnlySet<int>> DeriveHawksEyePerAction(
         IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
-        IReadOnlyList<FidelityProcAnchor> anchors,
+        IReadOnlyList<FidelityProcGrant> grants,
         IReadOnlySet<int>? acceptedGcdIndices = null,
         uint statusId = 3_861u)
     {
         ArgumentNullException.ThrowIfNull(actions);
-        ArgumentNullException.ThrowIfNull(anchors);
+        ArgumentNullException.ThrowIfNull(grants);
 
-        // 每个 GCD 的 (时刻, 动作 id)，按时刻升序；锚点在其中做"时刻 <= 锚点"的最近前驱。
+        // 每个 GCD 的 (时刻, 动作 id)，按时刻升序；`RecordedIndex` 是**时间序**里的 1-based 位置，
+        // 与 `AlignProcScript` 的 `gcdSeen` 同口径（那里的 `acceptedPrefix` 与 `acceptedGcdIndices`
+        // 都在 `OrderBy(t)` 的序列上数）。
         var gcds = new List<(long AtMs, long Id, int RecordedIndex)>(actions.Count);
         foreach (var row in actions)
         {
@@ -200,69 +204,103 @@ public static class ProcScriptDeriver
         }
 
         gcds.Sort(static (left, right) => left.AtMs.CompareTo(right.AtMs));
-
-        // `RecordedIndex` 是**时间序**里的 1-based 位置，与 `AlignProcScript` 的 `gcdSeen` 同口径
-        // （那里的 `acceptedPrefix` 与 `acceptedGcdIndices` 都在 `OrderBy(t)` 的序列上数）。
         for (var index = 0; index < gcds.Count; index++)
             gcds[index] = (gcds[index].AtMs, gcds[index].Id, index + 1);
 
-        var grants = new Dictionary<uint, SortedSet<int>>();
-        // 每个动作"到目前为止记录了几发"——**必须按动作分开数**。数全局第几发 GCD 会退回
-        // 旧序号的老毛病：重放漏掉一发**别的**动作，此后每个数都前移一位。世界的 `useOrdinal`
-        // 是 `_usedActionCounts[slot] + 1`（这个动作自己的成功提交次数），键必须与它同源。
+        // `CastAtMs` → 那一发的 GCD 下标。**包级归因给出的是"哪个动作、在哪个时刻"**，
+        // 所以这里只需要把时刻对到记录里的那一行；不再"向前回看最近一发 cast"——
+        // 那个近似会为找不到原因的事件也凑一个原因出来（`FidelityProcAnchor` 时代的做法）。
+        var gcdIndexByTime = new Dictionary<long, int>(gcds.Count);
+        for (var index = 0; index < gcds.Count; index++)
+            gcdIndexByTime.TryAdd(gcds[index].AtMs, index);
+
+        // 逐动作计数（**必须按动作分开数**）：数全局第几发 GCD 会退回旧序号的老毛病——
+        // 重放漏掉一发**别的**动作，此后每个数都前移一位。世界的 `useOrdinal` 是
+        // `_usedActionCounts[slot] + 1`（这个动作自己的成功提交次数），键必须与它同源。
+        //
+        // 只数世界真的接受了的那些（给了 `acceptedGcdIndices` 时）：世界的 `useOrdinal` 只在
+        // **成功提交**上推进，按记录数会把被拒的那几发也算进去——症状正是"位置对得上的那些
+        // delta 全是 0，其余整段错开"（实测 m1s 的 `3861` startDelta p50 = 0 而 p90 = 4 903 ms）。
         var ordinalByAction = new Dictionary<uint, int>();
-        var nextGcd = 0;
-        for (var index = 0; index < anchors.Count; index++)
+        var ordinalOfGcd = new int[gcds.Count];
+        for (var index = 0; index < gcds.Count; index++)
         {
-            var anchor = anchors[index];
-            if (anchor.StatusId != statusId)
+            var current = gcds[index];
+            if (current.Id is not (> 0 and <= uint.MaxValue))
+                continue;
+            if (acceptedGcdIndices is not null && !acceptedGcdIndices.Contains(current.RecordedIndex))
+                continue;
+            var id = (uint)current.Id;
+            var ordinal = ordinalByAction.GetValueOrDefault(id) + 1;
+            ordinalByAction[id] = ordinal;
+            ordinalOfGcd[index] = ordinal;
+        }
+
+        var result = new Dictionary<uint, SortedSet<int>>();
+        for (var index = 0; index < grants.Count; index++)
+        {
+            var grant = grants[index];
+            if (grant.StatusId != statusId || !grant.IsCausal)
+                continue;
+            if (grant.CauseActionId == 0 || !HawksEyeProcActions.Contains(grant.CauseActionId))
+                continue;
+            if (!gcdIndexByTime.TryGetValue(grant.CastAtMs, out var gcdIndex))
                 continue;
 
-            // 重扫一遍太贵也容易错：锚点按 `cast` 时刻升序成立（`BuildBuffIntervals` 按事件时刻走），
-            // 所以这里各自记住游标，每个 GCD 只在自己的动作上被数一次。
-            //
-            // **只数世界真的接受了的那些**（给了 `acceptedGcdIndices` 时）。世界的 `useOrdinal` 是
-            // `_usedActionCounts[slot] + 1`，只在**成功提交**上推进；按记录数会把被拒的那几发也算进去，
-            // 于是此后这个动作的每个序号都前移一位——症状正是"位置对得上的那些 delta 全是 0，
-            // 其余整段错开"（实测 m1s 的 `3861` startDelta p50 = 0 而 p90 = 4 903 ms）。
-            while (nextGcd < gcds.Count && gcds[nextGcd].AtMs <= anchor.CastAtMs)
-            {
-                var current = gcds[nextGcd];
-                if (current.Id is > 0 and <= uint.MaxValue
-                    && (acceptedGcdIndices is null || acceptedGcdIndices.Contains(current.RecordedIndex)))
-                {
-                    var id = (uint)current.Id;
-                    ordinalByAction[id] = ordinalByAction.GetValueOrDefault(id) + 1;
-                }
-
-                nextGcd++;
-            }
-
-            if (nextGcd == 0)
+            // 序号必须是**这一发自己的**第几次提交；0 说明这一发之前同动作一发都没被接受，
+            // 无法表达（世界的序号从 1 起）。
+            var ordinal = ordinalOfGcd[gcdIndex];
+            if (ordinal < 1)
                 continue;
 
-            var actionId = gcds[nextGcd - 1].Id is > 0 and <= uint.MaxValue
-                ? (uint)gcds[nextGcd - 1].Id
-                : 0u;
-            var ordinal = actionId == 0 ? 0 : ordinalByAction.GetValueOrDefault(actionId);
-
-            // 序号从 1 起；`ordinal == 0` 说明这一发之前没有 GCD（记录起点缺前驱），无法表达。
-            if (ordinal < 1 || !HawksEyeProcActions.Contains(actionId))
-                continue;
-
-            if (!grants.TryGetValue(actionId, out var set))
+            if (!result.TryGetValue(grant.CauseActionId, out var set))
             {
                 set = [];
-                grants[actionId] = set;
+                result[grant.CauseActionId] = set;
             }
 
             set.Add(ordinal);
         }
 
-        var result = new Dictionary<uint, IReadOnlySet<int>>(grants.Count);
-        foreach (var (actionId, set) in grants)
-            result[actionId] = set.ToFrozenSet();
-        return result;
+        var script = new Dictionary<uint, IReadOnlySet<int>>(result.Count);
+        foreach (var (actionId, set) in result)
+            script[actionId] = set.ToFrozenSet();
+        return script;
+    }
+
+    /// <summary>
+    /// 从**观测到的 grant 流**推一份脚本，与 <see cref="Derive"/> 的 cast-only 推断**互斥**。
+    ///
+    /// 两条路的区别不是精度高低，而是**证据等级**：
+    ///   * <see cref="Derive"/> 看到的是"打过辉煌箭"，于是假设"那么之前必有鹰眼"，再按回看窗口
+    ///     补齐所有可挂点——实测这样能白送 650 次假 grant，同时漏掉 50 次真的；
+    ///   * 本方法看到的是日志自己写下的"这一发产生了这次 grant"（packet 与 extraAbility 双路 join，
+    ///     `FidelityProcAttribution` 四档）。它因此**不需要**回看窗口，也**不允许**回落到概率采样。
+    ///
+    /// 关键性质：即使一个 grant 都没有，返回的脚本也带 <see cref="SimulatedProcEvidence.GrantObserved"/>，
+    /// 世界会把它读成"日志证明零次发放"而不是"没有脚本，请随机"。这正是 §5.2 第 3 条要求的语义：
+    /// 显式空脚本 ≠ 无脚本。
+    /// </summary>
+    public static Derivation DeriveFromGrants(
+        IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
+        IReadOnlyList<FidelityProcGrant> grants,
+        IReadOnlySet<int>? acceptedGcdIndices = null)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(grants);
+
+        var perAction = DeriveHawksEyePerAction(actions, grants, acceptedGcdIndices);
+        var repertoire = DeriveRepertoire(actions, out var repertoireGrants);
+        // 序号通道**留空**：这一档只发有因果证据的那几发，OR 上回看窗口就退化成推断。
+        var script = new SimulatedProcScript(
+            hawksEyeAfterWeaponUse: null,
+            repertoire,
+            perAction,
+            SimulatedProcEvidence.GrantObserved);
+        var granted = 0;
+        foreach (var (_, ordinals) in perAction)
+            granted += ordinals.Count;
+        return new Derivation(script, granted, repertoireGrants, repertoire.Count, grants.Count, DegenerateRefulgent: false);
     }
 
     /// <summary>
@@ -326,8 +364,20 @@ public static class ProcScriptDeriver
         /// <summary>诗心那一侧的口径（报告逐字带的一行）。</summary>
         public string Assumption => RepertoireAssumption;
 
+        /// <summary>
+        /// 鹰眼那一侧的**证据等级**，报告逐字带。`grant-observed` 表示脚本只发日志证明发放过的那几发；
+        /// `cast-inference` 表示按"打过辉煌箭 ⇒ 之前必有鹰眼"倒推的假设。两者不能互相冒充。
+        /// </summary>
+        public string HawksEyeEvidenceName => Script.HawksEyeEvidence switch
+        {
+            SimulatedProcEvidence.GrantObserved => "grant-observed",
+            SimulatedProcEvidence.CastOnlyInference => "cast-inference",
+            _ => "unscripted",
+        };
+
         /// <summary>报告行：`script=derived grants=NN songs=N assumption=repertoire:full`。</summary>
         public string Describe() =>
-            $"script=derived grants={Script.ScriptedGrantCount} songs={Songs} assumption={RepertoireAssumption}";
+            $"script=derived grants={Script.ScriptedGrantCount} songs={Songs} assumption={RepertoireAssumption}"
+            + $" hawks={HawksEyeEvidenceName}";
     }
 }

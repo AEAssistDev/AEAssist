@@ -299,6 +299,39 @@ public sealed class BardPolicy
     /// <summary>本场到目前为止，为“另一个焦点”提交的 DoT GCD 数（诊断；不参与决策）。</summary>
     public int TargetedDotGcds => _resolver.TargetedDotGcds;
 
+    /// <summary>
+    /// 最近一帧重建后约束集里的条数（`null` = 生产没给约束集）。
+    ///
+    /// <para>
+    /// 只证明"重建跑了"，不证明"合并对了"——后者要看 <see cref="ConstraintVersionChanges"/>：
+    /// 内容不变时版本必须不动，而"按前缀清掉外部来源"的实现会让它每帧跳一次。
+    /// </para>
+    /// </summary>
+    public int? LastConstraintCount => _resolver.LastConstraintCount;
+
+    /// <summary>最近一帧约束集的版本（`null` = 没有约束集）。内容变才变。</summary>
+    public long? LastConstraintVersion => _resolver.LastConstraintVersion;
+
+    /// <summary>
+    /// **生产路径上约束版本一共变过几次**（只在内容真的变了时递增）。
+    ///
+    /// <para>
+    /// 验收 4 的机械判据：控制不变、外部来源不变的连续帧里，这个计数必须不涨。
+    /// 与"每帧打印版本"相比它不依赖人眼——版本抖动正是那种"看起来一切正常"的错。
+    /// </para>
+    /// </summary>
+    public int ConstraintVersionChanges => _resolver.ConstraintVersionChanges;
+
+    /// <summary>
+    /// 约束集一共被重建过多少次（每帧至多一次）。
+    ///
+    /// <para>
+    /// 与 <see cref="ConstraintVersionChanges"/> 是两个判据：内容不变时版本不动，
+    /// 于是"同一帧被两条 lane 各重建一次"在版本上看不出来——那个计数在这里。
+    /// </para>
+    /// </summary>
+    public int ConstraintRebuilds => _resolver.ConstraintRebuilds;
+
     public BardAction LastOgcd => _resolver.LastOgcd;
 
     public bool HasGcd => _resolver.HasGcd;
@@ -325,6 +358,19 @@ public sealed class BardPolicy
 
     /// <summary>本帧签发的计划版本（与 <see cref="FirstIntent"/> 一起读；每帧递增）。</summary>
     public long IntentVersion => _resolver.IntentVersion;
+
+    /// <summary>
+    /// **本帧规划器看到的真实状态**（只读诊断面），停在当帧投影那一格；
+    /// 验收 2 的"真实状态 `NowMs` 等于帧"读这一格。语义见 <see cref="BardResolver.CurrentPlannerState"/>。
+    /// </summary>
+    public PlannerState CurrentPlannerState => _resolver.CurrentPlannerState;
+
+    /// <summary>
+    /// **搜索眼里的这个状态值多少**（只读诊断面）。语义见
+    /// <see cref="BardResolver.EstimateValueOf"/>：生产视界内的回报，拿不到真终局时退回下界。
+    /// 它恒为 `NaN` 会让最佳优先退化成贪心，而那时方案照样产得出来——所以要有回归盯着这一格。
+    /// </summary>
+    public float EstimateReturnToGoOf(in PlannerState state) => _resolver.EstimateValueOf(state);
 
     /// <summary>最近一帧 GCD lane 是不是**因为首动作 token 让了路**而返回的不决策。</summary>
     public bool LastGcdYieldedToFirstIntent => _resolver.LastGcdYieldedToFirstIntent;
@@ -400,6 +446,72 @@ public sealed class BardPolicy
     /// </summary>
     public PlanLoopOutcome LastLoopOutcome => _resolver.LastLoopOutcome;
 
+    /// <summary>
+    /// **交出去之后拿到回执、因而被划掉的那几发**（计划 §6 验收 1 的正向计数）。
+    ///
+    /// <para>
+    /// 与 <see cref="PlanAttempts"/> 一起读：后者涨只说明在算，这一格涨才说明方案真的在推进。
+    /// </para>
+    /// </summary>
+    public int SubmissionConsumed => _resolver.SubmissionConsumed;
+
+    /// <summary>
+    /// **把方案首动作交出去过多少次**（计划 §6 验收 1 的分母）。与 <see cref="SubmissionConsumed"/>
+    /// 之差 = "交过但没拿到回执"的次数；拒绝**不偷走方案**，所以这个数会涨到宿主收下为止。
+    /// </summary>
+    public int SubmissionHandedOut => _resolver.SubmissionHandedOut;
+
+    /// <summary>
+    /// 上面那一发里由 **GCD lane** 交出的数量。
+    /// <para>
+    /// 与 <see cref="OgcdFromFirstIntentHandedOut"/> 一起构成"方案覆盖了多少机会"的唯一可靠口径：
+    /// 帧里读 `LastGcd/OgcdFromFirstIntent` 会被跨帧粘住的标志骗（我先后用它量出 120 与 0
+    /// 两个方向相反的错误数），而这两个计数器只在真正登记移交的那一行 +1。
+    /// </para>
+    /// </summary>
+    public int GcdFromFirstIntentHandedOut => _resolver.GcdFromFirstIntentHandedOut;
+
+    /// <summary>上面那一发里由 **oGCD lane** 交出的数量。</summary>
+    public int OgcdFromFirstIntentHandedOut => _resolver.OgcdFromFirstIntentHandedOut;
+
+    /// <summary>
+    /// **GCD 这一发是靠旧搜索回退选的**，不是方案给的（计划 §8 第 5 条的判据读数）。
+    /// <para>
+    /// **它不应当为 0，也不应当被追成 0。** 实测 60 秒 / 600 帧停在 120，而那 120 次里有相当
+    /// 一部分是 lane 在 GCD 就绪**之前**把动作提前排进宿主队列（会在 2 500 ms 边界上落地），
+    /// 属于本职。把它堵成 0 的尝试已撤回：单场 GCD 从 49 发掉到 38 发、出现 2 次整格空转
+    /// （`docs/ai-acr/negative-results.md` §31）。覆盖率的判据是
+    /// `PlannerCoverageTests.EveryGcdOpportunityIsFilledByThePlanAndTheFallbackDoesThePreQueueWork`
+    /// （实测 24/24 个 GCD 机会都由方案交出），**不是**这个数为 0。
+    /// </para>
+    /// <para>
+    /// 没有时钟的装配（训练器 / `Create(weights)` / fidelity 的脚本宿主）不开规划回路，
+    /// 这个数会照常涨——那是设计使然，不是缺陷。
+    /// </para>
+    /// </summary>
+    public int GcdSearchFallbacks => _resolver.GcdSearchFallbacks;
+
+    /// <summary>
+    /// **oGCD 这一发是靠旧搜索回退选的**，不是方案给的。
+    /// <para>
+    /// 与 <see cref="GcdSearchFallbacks"/> 分开数：两条 lane 的机会密度不同（GCD 每格一次、
+    /// oGCD 每格多个插槽），合成一个数就看不出"哪条 lane 还没被接管"。实测 600 帧 / 60 秒：
+    /// oGCD 41 个机会里 25 个由方案交出。
+    /// </para>
+    /// </summary>
+    public int OgcdSearchFallbacks => _resolver.OgcdSearchFallbacks;
+
+    /// <summary>
+    /// **oGCD lane 交出去的发数里有多少是歌**（`WanderersMinuet` / `MagesBallad` / `ArmysPaeon`）。
+    /// </summary>
+    /// <remarks>
+    /// 这个数一旦归零，说明歌这条通道断了——但那不会在覆盖率计数器上报警：
+    /// 我曾据"41 个 oGCD 机会里只有 6 次走回退"判断摘掉 oGCD 的 `Select` 损失很小，
+    /// 实测歌切换 3 → 0、威力 −17 %、oGCD 46 → 20 发（`negative-results.md` §32）。
+    /// 旧 `Select` 在 oGCD 侧不是"回退"，是歌的唯一入口。
+    /// </remarks>
+    public int SongHandedOut => _resolver.SongHandedOut;
+
     /// <summary>回路最近一次请求重算的理由。`VersionsUnchanged` 表示这一帧不是因重算而停。</summary>
     public PlanReplanReason LastLoopReplanReason => _resolver.LastLoopReplanReason;
 
@@ -411,6 +523,21 @@ public sealed class BardPolicy
 
     /// <summary>最近一次交出方案是不是已证的（穷尽且域收全）；为假时它只是 incumbent。</summary>
     public bool LastPlanIsComplete => _resolver.LastPlanIsComplete;
+
+    /// <summary>最近一次搜索因为什么停的。`HasPlan` 为假时要看这个才知道是"预算不够"还是"域穷尽了"。</summary>
+    public PlanSearchStopReason LastPlanStopReason => _resolver.LastPlanStopReason;
+
+    /// <summary>最近一次搜索展开了多少个节点。</summary>
+    public int LastPlanExpandedNodes => _resolver.LastPlanExpandedNodes;
+
+    /// <summary>最近一次搜索自己报出来的耗时（微秒）。</summary>
+    public long LastPlanElapsedMicroseconds => _resolver.LastPlanElapsedMicroseconds;
+
+    /// <summary>最近一次交出去的方案的分数；`NaN` = 没有方案或分数读不出（视界之外的叶子价值还没建）。</summary>
+    public float LastPlanScore => _resolver.LastPlanScore;
+
+    /// <summary>最近一次交出去的方案的步数；0 = 没有方案。</summary>
+    public int LastPlanSteps => _resolver.LastPlanSteps;
 
     // ── P2.5 的死亡/恢复读数（诊断；不参与打分） ─────────────────────────────────────
     /// <summary>玩家此刻是否死亡（策略自己看的边沿，不依赖时间轴）。</summary>

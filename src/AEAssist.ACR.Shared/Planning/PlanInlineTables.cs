@@ -83,7 +83,7 @@ public struct PlanTimelineEventTable
 /// 动作提交次数表的内联缓冲（容量 <see cref="PlanCapacity.ActionUseCounters"/>）。
 ///
 /// <para>
-/// 2 字节/格（<c>int ActionId</c> + <c>int Count</c> = 8 字节）、8 格 = 64 字节，
+/// 8 字节/格（<c>int ActionId</c> + <c>int Count</c> 各 4 字节）、40 格 = 320 字节，
 /// 从 8 KiB 预算里让出来。**不要选"按动作 id 直接索引"的数组**：那要 36978 格。
 /// </para>
 /// </summary>

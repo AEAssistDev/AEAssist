@@ -8,7 +8,7 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 
 - `Assets/` — 夹具 JSON：`broken.loc.zh-cn.json`、`benchmark-profile.json`
 - `Authoring/` — 设置读取、帧查询、意图、resolver 命名、AOE 几何、本地化覆盖、热键输入
-- `Bard/` — 诗人核心规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective 与特征、FFLogs 重放、boss 轴契约、观测 → `PlannerState` 的投影（`BardProjectionTests`）；首动作 token 的路由、落地与**消费**在 `PlanFirstIntentTests`（`AConsumedStepIsNotSignedAgainOnTheNextFrame` 必须用长视界 + 跨过一整格 GCD，否则会被"越过视界"/"GCD 未就绪"两条无关判据盖成假绿）
+- `Bard/` — 诗人核心规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective 与特征、FFLogs 重放、boss 轴契约、观测 → `PlannerState` 的投影（`BardProjectionTests`）；首动作 token 的路由、落地与**消费**在 `PlanFirstIntentTests`（`AConsumedStepIsNotSignedAgainOnTheNextFrame` 必须用长视界 + 跨过一整格 GCD，否则会被"越过视界"/"GCD 未就绪"两条无关判据盖成假绿）；**方案覆盖率**的永久读数在 `PlannerCoverageTests`（`PlanAttempts == PlansAdopted + EmptyPlanAttempts` 是主判据，`PlanAttempts <= frames` 只是补充——后者在"每条 lane 各记一次"的变异下照样通过，实测 416 < 600）
 - `Contracts/` — 契约反射快照、ABI 边界、发布器故障、21 职业量谱映射
 - `Dataset/` — 训练器 `Dataset/` 与 `Fflogs/` 的跨层门禁
 - `DocsNets/` — 五条文档/规格网

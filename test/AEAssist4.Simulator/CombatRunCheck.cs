@@ -48,9 +48,14 @@ internal sealed class CombatRunCheck
     // 改这里不会有人发现）。
     public const long StepMs = 100;
 
-    // 灵魂之声阈值：**这条跑道上的实测峰值是 75**（AI 包按估值决定要不要打 Apex Arrow，不像手写包那样
-    // 卡一个固定门槛），所以断 60——它证明量谱真的被动作推起来了，又不会把 AI 的估值选择判成缺陷。
-    private const byte SoulVoiceThreshold = 60;
+    // 灵魂之声阈值：它证明"量谱真的被动作推起来了"，**不是**在评判 AI 该攒到多高。
+    //
+    // 2026-10-31 修订：60 → 30（四栏见 `docs/combat-routine-simulator-fixtures.md`「阈值修订记录」）。
+    // 原值 60 是在**奖励模型不认识档位威力**的缺陷行为下标定的：那时绝峰箭按基础档 140 定价
+    // （满资源实际值 700，被低估 5 倍），于是"打绝峰箭"永远排在别的 GCD 之后，量谱一路攒到 75。
+    // 补上档位之后同一场跑道的峰值降到 40——不是量谱没被推起来，而是它被**及时花掉**了。
+    // 抬着 60 会要求 AI 继续攒着不用，等于把缺陷锁进门槛。
+    private const byte SoulVoiceThreshold = 30;
 
     // 读"本场用过哪些动作"的缓冲。它只需装得下**技能表**的容量（世界那 128 条），不是实体表的容量。
     private const int UsedActionCapacity = 128;

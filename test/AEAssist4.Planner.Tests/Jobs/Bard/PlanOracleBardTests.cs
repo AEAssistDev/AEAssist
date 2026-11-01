@@ -145,12 +145,19 @@ public sealed class PlanOracleBardTests
             report.OracleResult.Reward.Score - report.ReferenceResult.Reward.Score,
             report.Gap);
 
-        // 手算：最优是 `纷乱箭(0) → 共鸣箭(640) → 推进 → 侧风诱导箭(400)`，参照是
-        // `侧风诱导箭(400) → 帝国箭(260) → 爆发射击(220)`。`1040 − 880 = 160`。
+        // 手算：最优是 `纷乱箭(0) → 辉煌箭(3×280=840) → 推进 → 侧风诱导箭(400)`，参照是
+        // `侧风诱导箭(400) → 帝国箭(260) → 爆发射击(220)`。`1240 − 880 = 360`。
         // **不许**再改成 0：那个 0 是"proc 门控动作永久非法"的症状。
-        Assert.Equal(1_040f, report.OracleResult.Reward.Score);
+        //
+        // 2026-10-30 之前这里钉的是 `1040 / 160`，最优轨迹的第二发是共鸣箭(640)。
+        // 那条轨迹是**搜索域被缺陷收窄**的产物：`BardMechanics` 的 `owns-any-status`
+        // 只读第一个状态 id，于是辉煌箭的前提被读成"必须有鹰眼 3861"，"纷乱箭 → 辉煌箭"
+        // 这一对从来没被枚举出来过。判据修好之后 oracle 在同一道题上多走一条 840 的
+        // 分支（`1040 − 640 + 840 = 1240`）。**这不是域放宽带来的假收益**：
+        // 两侧都仍自证最优 / 未触顶，且 840 就是世界侧 `BardHitScalings` 声明的 3 段。
+        Assert.Equal(1_240f, report.OracleResult.Reward.Score);
         Assert.Equal(880f, report.ReferenceResult.Reward.Score);
-        Assert.Equal(160f, report.Gap);
+        Assert.Equal(360f, report.Gap);
         Assert.False(report.IsReferenceOptimal(), "the greedy cannot see a two-step setup; it must not be reported as optimal");
 
         // 参照搜索的 Score 必须按契约的三项之和来报。只报累计收益会让两侧量纲不同，

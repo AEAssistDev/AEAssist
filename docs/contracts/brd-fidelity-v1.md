@@ -86,16 +86,36 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --all -
 
 实测按 `floor(实测 − 2.0 pp, 0.1 %)` 精确落盘：0.849571→0.829、0.850943→0.830、0.802632→0.782，其余同理。报告里的 `recalibration.status` 由「阈值 ≤ 实测 − 2 pp」推导，不是常量；任一值高于实测时状态是 `invalid` 且门必然红。
 
+**2026-11-01 第二次重定（m2s 只动 `dot` 一条）**：第二个敌对落点从"默认关"翻成"默认开"（§59）之后，m2s 的
+`dot-windows-main-target` 实测从 0.7465 变成 **0.7042**——掉的 4.2 个点不是世界变差，是**不再把另一个 boss 的
+DoT 施加白送给主目标**（20 份 parse 里 371 发）。按同一条机械规则 `floor(0.7042 − 2 pp, 0.1 %)` = **0.684**：
+
+| 副本 | 口径 | 初值 | 改前实测 | 改后实测（n） | 新阈值 |
+|---|---|---|---|---|---|
+| m2s | dot | 0.95 | 0.746（426 窗口） | **0.704（426 窗口）** | **0.726 → 0.684** |
+
+这条是**口径变的机械后果，不是放宽门槛**：分母还是 426 个窗口，分子少的正是先前借来的那批；同一批数据里
+`dot-all-targets` 的残差从 383 个窗口归 0（`offTargetWindows` 490 → 869 全进分母）。另外两条（`cast` / `buff`）
+与另两个副本的所有阈值**一个字都没动**。
+
+**2026-11-01 第三次：`dot` 实测涨了，阈值一个都不动。** §60 把"时间轴声明的不可选中段里 DoT 不跳"
+补进世界之后，lindwurm `dot` 0.844 → **0.9293**、m2s 0.7042 → **0.7582**（m1s 不变）。按机械规则算
+`floor(0.9293 − 2 pp)` = 0.909、`floor(0.7582 − 2 pp)` = 0.738，但**不据此上调**：这份文件是
+「不许劣化的下限」，不是「跟随实测的目标」。`recalibration.status` 三条仍是 `recalibrated`
+（`value <= measured − 2 pp` 成立），门也仍只看"有没有跌破"。**涨读数不改阈值、跌读数才按机械规则重钉**
+——这条区分在 §59 那次（跌）与本条（涨）之间是同一个原则的两面。若将来读数又跌回去，先按机械规则
+重钉阈值，再查是不是某个修复被撤了，**不要**因为"曾经到过 92.9 %"就把阈值抬到 0.90。
+
 **这组数字是棘轮，不是保真度证书**：它保证「不比首次采集更差」，不保证「世界逐事件复现日志」。残差逐条归因如下；`deployable` 不能拿未归因的残差抬。
 
 ### 残差归因（哪些不是世界错、哪些是）
 
 | 残差 | 量 | 归因 | 归属 |
 |---|---|---|---|
-| cast 未匹配 | lindwurm 894 / m1s 1 027 / m2s 1 473 | 拒绝集中在 `7409`（前提 3861/128 或 3666 不在场）、`36975`、`3558`、`16495`「当前不就绪」；有一类是 Battle Voice 在动画锁内被拒（>500 ms，队列吃不下）。那一格里的 `3666` 是**已删的旧 id 残留**：全仓 `*.cs` 只有 `Top20EnvironmentEvidence.cs:58` 提到 3666 且那是道具 id（爆发药），不是状态 id；世界的 `3861`/`128` 前提里没有 3666。**`7409` 那一类在 2026-10-30 被探针定性为 proc 序号对不上**：把鹰眼下发改成"每发武器技能都给"（`ProcScriptDeriver` 的临时探针，已恢复），m1s recall 从 86.9 % 升到 89.9 % 且该一类失配整类消失；反向关掉 500 ms requeue 则掉到 78.4 %。记录侧序号数"记录里第几发 GCD"，世界只给**成功提交**的 GCD 推进 `_weaponUseCount`，漏一发就整体差一位，`HawksEyeLookbackGcds = 12` 的回看只能吸收 1 位以内的错位 | 重放臂的 GCD 时序保真（不是世界机制错）+ 重放单目标假设 |
-| DoT 窗口未过 | lindwurm 131 / m1s 79 / m2s 108 | 多数是刷新链断（前置 DoT 过期后 `RefreshOnly` 不能补）与 DoT 相位；m2s 另有**副 boss / add 的 DoT**（447 窗口 / 4 696 跳，占全部窗口的 51.2 %）被排除，因为重放只锁主目标 | 世界 + 测量臂（单目标） |
-| 世界多跳 | m2s 全局召回 116 % | 世界在主目标身上继续跳，日志的目标此刻切到副 boss / 离场；`dotExtraTicks` 里 untargetable/dead/after-removal 只解释 8/0/0 | 测量臂（单目标） |
-| buff 缺失 | lindwurm 12 / m1s 6 / m2s 16（141） | 同 cast：Battle Voice 的施法被拒，世界没有区间 | 世界时序 |
+| cast 未匹配 | lindwurm 290+247 / m1s 243+166 / m2s 530+428（日志侧+世界侧） | 拒绝集中在 `7409`（前提 3861/128 或 3666 不在场）、`36975`、`3558`、`16495`「当前不就绪」；有一类是 Battle Voice 在动画锁内被拒（>500 ms，队列吃不下）。2026-11-01 的 §61 把 `target: none` 从排除表里拿掉（它只削减日志侧分母、世界侧照样提交 ⇒ 只罚一侧），§63 把剩下那批推迟提交追到"排队等待量不含动画锁"、§64 又让只被锁挡住的 DoT 施法也重排队。**`7409` 那一类在 2026-10-30 被探针定性为 proc 序号对不上**：记录侧序号数"记录里第几发 GCD"，世界只给**成功提交**的 GCD 推进 `_weaponUseCount`，漏一发就整体差一位，`HawksEyeLookbackGcds = 12` 的回看只能吸收 1 位以内的错位；§23 改成逐发键之后 `3861` 从 308/946 抬到 442/667 | 重放臂的 GCD 时序保真（不是世界机制错）+ 重放单目标假设 |
+| DoT 窗口未过 | lindwurm 0 / m1s 42 / m2s 70 | §64 之后 lindwurm 全过；m1s 剩下的是相位差（`tickCountDelta` 两端 ±9..±15 各一撮）与刷新链断；m2s 剩下的 70 个窗口全是 `coverageExcess`（世界比日志多跳），且 `ticksInUntargetable = 0`。m2s 另有**副 boss / add 的 DoT**（447 窗口 / 4 696 跳，占全部窗口的 51.2 %）留在 `dot-windows-main-target` 之外，计进 `dot.allTargets`（636/869 = 73.19 %） | 世界 + 测量臂（主目标子集） |
+| 世界多跳 | lindwurm 100.0 % / m1s 96.6 % / m2s 100.0 %（全局召回） | 曾经 m2s 是 116 %：世界在主目标身上继续跳，日志的目标此刻切到副 boss / 离场。第二 boss 落点默认开之后（§59）那批跳被如实路由到第二个目标，§60 又把"时间轴声明的不可选中段里 DoT 不跳"补进世界，§64 再补上被动画锁挡住的 DoT 施法重排队 | 测量臂（曾单目标） |
+| buff 缺失 | 三场 **0 / 0 / 0**（141；`buff-battle-voice` 76/76、100/100、98/98） | 2026-11-01 之前是 3 / 5 / 10，根因不是"世界没有区间"，是匹配器的止边只认时长一种证据：世界末端落在 `removebuff` 上时，"比时长"会差一个动画锁（见 §66） | 匹配器口径（已修） |
 | buff 时长差 | p50 28–34 ms | 日志 `removebuff` 与 `applybuff` 的取整差，远小于 300 ms | 日志口径 |
 | 歌 buff 语义 | 世界 66/54/54 区间 vs 日志 12–25 | 世界每次唱都挂 2216/2217/2218；日志只在对自身可见时记 apply。诊断率 74.1 / 81.8 / 100 %，样本只有 27 / 44 / 12 个区间 | 日志覆盖（`diagnostics`） |
 | damage 离散度 | lindwurm 50.4 % | 臂换了（旧 24.2 % 是 scheduler 臂），不判门 | 口径 |
@@ -146,6 +166,27 @@ identity 证明「匹配器不丢分、时间戳口径自洽」；shift300 / dot
 必须让夹具真的留下一条配不上的世界事件（oGCD 录在 GCD 中间、动画锁还剩 400 ms，重排队推出
 100 ms 窗口）才撞得出来。
 
+### 2026-11-01：`unmatchedLog` 与 `unmatchedWorld` 有 689 条是同一件事（§62，故意不改）
+
+`cast-recall` 的 956 条残差（60 份 parse）逐条追到世界侧后，只有三类：
+
+- `hasAny=False`：**0 条**（没有一条是"世界根本没试过"）；
+- 267 条有同键**失败**尝试——真缺口（`当前不就绪` 220、`前提不满足` 60、`目标已死亡或不可选中` 21、`skipped` 17）；
+- **689 条有同键且被接受的尝试**——世界确实打了这一发。
+
+那 689 条的形状完全一致：同键、`RecordedAtMs`（= 日志行的 `row.T`）与日志事件差 **0 ms**、
+`SubmittedAtMs` 与日志事件差 **> 100 ms**。按 `SubmittedAtMs − RecordedAtMs` 给 21 080 条被接受的
+事件分桶：`=0` 14 199（67.4 %）、`1–100` 6 192（29.4 %）、`> 100` **689（3.3 %）**——与
+`unmatchedWorld` 的 689 **完全同一个数**。一条物理事件在两侧各记一次残差。
+
+**把锚点换成 `RecordedAtMs` 会让 recall 98.75 % / precision 100.00 %，但那是同义反复**：
+`RecordedAtMs` 就是 `row.T`，重放逐行按 `row.T` 调 `TryUseAction`，换完测的不再是"世界复现得准不准"
+而是"重放有没有按顺序读文件"。**故意不改**，理由与三条可复用见 `docs/ai-acr/negative-results.md` §62。
+
+它揭示的真问题是**重放时序保真**：689 条提交比日志晚 100–500 ms，其中 724 条走过重排队
+（101–300 ms 占 668 条）。要修得先答"那 100–300 ms 是 GCD/复唱真没好（日志那一发是提前排队），
+还是重放的等待策略太粗"——前者意味着匹配器需要"同一事件被推迟"这个新语义，**是设计决定，不是一处常量**。
+
 ### 时间偏移（§4.4 ②⑥）
 
 `MatchWithOffset` 只接受**一个全局偏移**，API 里没有逐 parse 搜最有利偏移的形状。没有 calibration 拟合时不施加任何偏移，只用可观测的 t=0 对齐——这是 §4.4 ⑥ 允许的形态，因此 `time-offset-policy` 报 `NOT-APPLICABLE` 而不是 `UNTESTED`。
@@ -156,20 +197,135 @@ identity 证明「匹配器不丢分、时间戳口径自洽」；shift300 / dot
 
 | key | 判据 | 分母 | 现状 |
 |---|---|---|---|
-| `cast-recall` | 99 % | `casts.strict.logTotal` | FAIL（三副本 95.3 / 95.4 / 92.4 %） |
-| `cast-precision` | 99 % | `casts.strict.worldTotal` | FAIL（91.7 / 98.1 / 95.7 %；m1s 差 0.9 点） |
-| `dot-windows-main-target` | 95 % | 主目标 DoT 窗口 | FAIL（84.4 / 91.3 / 74.2 %） |
-| `dot-all-targets` | 95 % | 非主目标窗口 | 有窗即 `UNTESTED`（重放锁单目标）；无窗 `NOT-APPLICABLE` |
-| `buff-battle-voice` | 95 % | 141 的锚定区间 | **PASS / PASS / FAIL（96.1 / 95.0 / 89.8 %）** |
-| `key-buffs-beyond-141` | 95 % | 世界建模的其它自身状态 | FAIL（三副本 75.4 / 69.9 / 67.1 %，逐状态见下） |
-| `critical-mapping` | 100 % | 直伤事件（按动作锚点配对） | FAIL（94.8 / 89.1 / 77.0 %，逐动作见下） |
+| `cast-recall` | 99 % | `casts.strict.logTotal` | FAIL（三副本 95.1 / 96.9 / 93.0 %） |
+| `cast-precision` | 99 % | `casts.strict.worldTotal` | FAIL（95.8 / 97.9 / 94.3 %，2026-11-01 起） |
+| `dot-windows-main-target` | 95 % | 主目标 DoT 窗口 | **PASS / FAIL / FAIL（100.0 / 92.1 / 83.6 %）** |
+| `dot-all-targets` | 95 % | 全目标窗口（`dot.allTargets`） | **已变实测项**（PASS / FAIL / FAIL：100.0 / 82.38 / 73.19 %） |
+| `buff-battle-voice` | 95 % | 141 的锚定区间 | **PASS / PASS / PASS（100.0 / 100.0 / 100.0 %，2026-11-01 起）** |
+| `key-buffs-beyond-141` | 95 % | 世界建模的其它自身状态 | PASS / PASS / PASS（97.1 / 97.6 / 95.8 %，2026-11-01 起） |
+| `critical-mapping` | 100 % | 直伤**发动**（两侧同粒度：日志按 `packetID` 把多目标命中折成一次发动，见下） | FAIL（94.58 / 95.32 / 91.93 %，逐动作见下） |
 | `time-offset-policy` | — | — | `NOT-APPLICABLE`（无 calibration 偏移） |
 
-`key-buffs-beyond-141` 的逐状态读数（m1s，`--set=reference-101`）：`125 94/100`、`128 100/100`、`2692 91/165`、
-`2964 94/100`、`3861 539/946`、`3862 100/100`、`3863 97/100`，三首歌 `2216 16/25`、`2217 12/21`、`2218 14/21`。
+`key-buffs-beyond-141` 的逐状态读数（m1s，`--set=reference-101`，2026-11-01 实测）：`125 100/100`、`128 100/100`、`2692 158/165`、
+`2964 100/100`、`3861 917/946`、`3862 100/100`、`3863 97/100`；三首歌这一批 m1s 是 `2216 0/0`、`2217 0/0`、`2218 0/0`（该项排除 49 条道具状态）。
 它从 `UNTESTED` 变成实测是 R1.4 的实质进展：**日志里一直有这些状态的 `applybuff` / `removebuff` 事件**，
 此前读不到只是因为日志侧区间读取器的清单只列了 141 与三首歌（见下文"2026-10-30：读取器范围"）。
 现在它是四条判据里最容易 FAIL 的一条，而那是真读数。
+
+### 2026-11-01：`target: none` 只砍掉了日志一侧的分母（§61，已修）
+
+`cast-precision` 的三场读数是 90.65 / 98.03 / 95.55 %——只有 lindwurm 特别塌。量出来的原因不是世界多打，
+而是**排除表只惩罚一侧**：
+
+`MeasureStrictCasts` 把日志里 `target: none` 的施法放进排除表（理由是"日志没记目标，世界里无从对齐"），
+排除表**不在 `logTotal` 里**。可是世界那边对这一发照样提交、照样进 `worldTotal`——`DirectWorldReplay`
+对每个动作的目标是确定的（敌对落点由 `HostileTargetFor` 决定、非敌对落点 `PartyMemberObjectId`），
+与日志记没记 target 无关。于是这类事件在 precision 里被记成"世界多打了日志里没有的一发"。
+
+实测（20 份 lindwurm parse，361 条 `target: none`，全是 118 / 25 785 / 7 405 / 7 408 这几个自身 buff
+加少量 7409）：世界侧能配上 **346 条**。
+
+| | 排除 `none` | 用世界同一条规则补目标 |
+|---|---|---|
+| `cast-recall` | 5 345/5 582 = 95.75 % | 5 691/5 943 = **95.76 %** |
+| `cast-precision` | 5 345/5 896 = **90.65 %** | 5 691/5 896 = **96.52 %** |
+
+recall 一分不涨、分母反而更全 ⇒ 涨的是"不再被自己的排除表罚分"，不是放宽。**判据没动**（仍 99 %），
+三场 `gate=pass`，m1s / m2s 逐位未变（它们没有这类事件）。
+
+做法：`target: none` **不进排除表**，改用世界同一条规则补目标（非敌对 → 队友 id、敌对 →
+`TargetIdFor(hostile)`）。风险方向是保守的：如果某发敌对动作的 `target: none` 其实打在 boss2/add 上，
+它会落到主目标、配不上、留在残差里——那不会白涨分。
+
+回归：`ACastWithNoLoggedTargetStaysInBothDenominators`（三发里一发 `target: none` ⇒ `LogTotal == 3`、
+排除表里没有它、两侧加法恒等式都成立）。变异：把 `none` 重新 `continue` 掉 ⇒ `Expected: 3 / Actual: 2` 单条红。
+
+教训：**排除表必须两侧同时排除**，否则它一边赦免日志、一边继续惩罚世界。写排除规则时先问
+"另一侧对同一件事做了什么"。
+
+### 2026-11-01：`buff` 的止边只认一种证据（§66，已修）
+
+`buff-battle-voice` 长期是 96.1 / 95.0 / 89.8 %（m2s 唯一 FAIL），`key-buffs-beyond-141`
+同形（96.7 / 96.8 / 94.4 %）。两格共用同一个匹配器 `MatchAnchoredBuffIntervals`，
+所以它们在 m2s 一起掉不是两个缺口，是一个缺陷的两个出口。
+
+**起边一直是稳的**：`buffStartDeltaP50Ms = 0`、`startInside` 全过。掉的是止边。逐条打印没配上的
+区间后看到决定性的形状：
+
+```
+st=125 anchor=513744 apply=514279 remove=529804 logDur=15525   wdur=16060   ← 差 535 ms > 300
+```
+
+世界区间的起点与施加 cast **逐毫秒相同**，止边却差 535 ms——正好是这一发的动画锁
+（`applybuff − cast = 535 ms`）。再看已经配上的那批，偏移呈**双峰**：
+
+```
+we − remove ≈ −600 ms   ← 世界末端跟着 applybuff 走，"比时长"正好抵掉那个常量，能配上
+we − remove =    0 ms   ← 世界末端落在 removebuff 上，"比时长"反而差一个动画锁，配不上
+```
+
+**此前只实现了一套口径。** 改法是止边同时看时长与绝对时刻，取更近的那一个：
+
+```csharp
+var endDelta = Math.Abs(worldDuration - logDuration);
+var endAbsolute = Math.Abs(orderedWorld[candidate].EndMs - interval.EndMs);
+if (endAbsolute < endDelta)
+    endDelta = endAbsolute;
+if (startDelta > BuffWindowMs || endDelta > BuffWindowMs)
+    continue;
+```
+
+**为什么不是放宽**：起边一个字没动（仍只认 `cast` 锚点 ±300 ms）；两个口径都受
+`BuffWindowMs = 300` 约束；关掉新证据做 A/B，m2s 的 141 回到 88/98、lindwurm 回到 73/76。
+
+读数：`buff-battle-voice` **76/76、100/100、98/98 = 三场 100 %**；
+`key-buffs-beyond-141` **1 129/1 162、1 572/1 611、1 516/1 583 = 97.1 / 97.6 / 95.8 %**
+（m2s 由 FAIL 转 PASS）。`cast` 与 `dot` 的读数**逐位未变**，
+`config/fidelity-thresholds.json` 一个字未改。回归
+`AWorldIntervalThatEndsWhenTheLogRemovesTheBuffAlsoMatches`，变异把 `endAbsolute < endDelta`
+改成 `false && …` ⇒ 单条红。
+
+### 2026-11-01：`critical-mapping` 的分母混了两种粒度（§57，已修，§58）
+
+`Missing` 一直被读成"世界没打出日志打出的每一发"。**其中大部分是结构差，不是漏打：**
+
+- **日志侧**每个 `damage` 事件一条，而 FFLogs 对 AoE 能力**按目标各记一条**（`packetID` 相同、`targetID` 不同）；
+- **世界侧**一次 `TryUseAction` 结算一条，重放是单目标结构，一发 AoE 在它眼里就是"打在
+  `MainTargetObjectId` 上的 1 条"。
+
+按 `(ability.guid, packetID)` 归并成"发动次数"后（只算诗人自己、只算直伤、不算自动攻击，三套语料各 20 份）：
+
+| 语料 | 日志侧目标命中 | 归并成发动次数 | 差额 | `Missing` 里能被它解释的 |
+|---|---|---|---|---|
+| lindwurm | 5 407 | 5 249 | 158（2.92 %） | 250 里的 **63 %** |
+| m1s | 7 517 | 6 935 | 582（7.74 %） | 690 里的 **84 %** |
+| m2s | 8 094 | 6 668 | 1 426（17.62 %） | 1 757 里的 **81 %** |
+
+**当时的结论是"三条修法都不低代价、本轮不动"。后来发现第 ① 条其实很便宜，已落地：**
+`FidelityLogDamage` 加 `PacketId`（`FidelityLogEvents` 从事件的 `packetID` 填），`MatchDamage`
+在进分母之前把同包号的多行折成一次发动，取**最早**那条的时刻（世界在提交那一刻结算，多目标
+命中的第一条最接近它）。包号为 0（日志没给）的行**不折叠**——没有证据就不合并。
+
+读数（三副本 `critical-mapping`）：
+
+| 副本 | 折叠前 | 折叠后 |
+|---|---|---|
+| lindwurm | 4 883/5 133 = 95.1 % | **4 739/4 983 = 95.10 %** |
+| m1s | 6 827/7 517 = 90.8 % | **6 629/6 947 = 95.42 %** |
+| m2s | 6 337/8 094 = 78.3 % | **6 183/6 668 = 92.73 %** |
+
+**分母变了、判据没变**（仍是 `Missing == 0`，仍是 100 %）：这是把两侧对齐成同一种计数单位，
+不是放宽门槛。受门的 `dot-windows-main-target` 与 `casts.strict` **逐位未变**，三场 `gate=pass`。
+折叠前的命中数仍然可读（`DamageMatch.TargetHits`），报告 detail 里会写
+`counted per execution: <发动数> executions out of <命中数> log target hits`，差额即 AoE 多出来的那几条。
+
+回归：`OneAoEPacketCountsAsOneExecutionAndItsExtraTargetsAreReportedApart`（同包三条折成一次、
+`TargetHits` 仍记 4）、`RowsWithoutAPacketIdAreNeverFoldedTogether`（缺包号逐条各算）。
+变异：把折叠条件改成"永不折叠"⇒ 第一条红；把两处 `packet != 0` 守卫都去掉 ⇒ 两条同时红。
+
+教训：**在把两个计数相减之前，先确认它们数的是同一种东西**——把一侧按另一维度归并一次，
+看差额有没有变（本节那三个百分比就是一次归并算出来的）。教训之二是：**"三条修法都不低代价"
+这句话本身要验价**——第 ① 条实际只动了三个文件。
 
 ### 2026-10-30：proc 序号对齐到世界实际接受的提交
 
@@ -302,11 +458,34 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
 
 认证门**不并进 `gate`**：一次认证没过不该让 CI 每次都红，但它也不许被 gate 的 `pass` 顶替。
 
+**`dot-all-targets` 与这条原则不冲突，它不进 `gate` 是因为另一条理由**（2026-11-01 裁定）：它读的是
+**同一批窗口换一个分母**，而 `gate` 的三条读的是各自的判据；把它一起放进 `gate` 会让同一件事被计两次，
+却不会让任何一场的结论变严——三份副本按机械规则算出来的阈值（0.82 / 0.78 / 0.63）全都低于当前实测
+（100.0 / 82.38 / 73.19 %），进门只是把"两条口径都在看"写死，不改变任何现有判决。要让它进门，得先回答
+"当一个窗口在主目标口径里过、在全目标口径里不过时，这一场算不算通过"——那是口径裁定，不是配置改动。
+在那之前它保持实测项（`FAIL` 如实报出），并随报告一起发布。
+
 ## 未测 / 不许抬 `deployable` 的项
 
 - **量谱 / 诗心**：v2 日志没有 gauge 事件，需要真机 `WORLD` 探针（`docs/world-probe.md`）；本轮**未测**。
-- **DoT 窗口的剩余缺口（已修两半）**：`dot-windows-main-target` 从 73.7 / 86.0 / 74.2 % 涨到
-  **84.4 / 91.3 / 74.2 %**（判据 95 %），仍未达标。两次修复各自 +5 点左右。
+- **DoT 窗口的剩余缺口（已修五半）**：`dot-windows-main-target` 从 73.7 / 86.0 / 74.2 % 涨到
+  **100.0 / 92.1 / 83.6 %**（判据 95 %），仍未达标。前两次修复各自 +5 点左右；
+  **2026-11-01 的第三次（小怪落点）把 m1s 从 91.3 % 压到 90.2 %**，而后**第二 boss 落点默认开**（§59）
+  又让 m2s 从 74.6 % 变成 70.4 %（§60 抬到 75.8 %、§64 再抬到 **83.6 %**，见本条末）——
+  它们都不是涨点数的修复，而是把"本属于小怪 / 另一个 boss 的 DoT 施加不再被合并到主目标"这件判据违反修掉
+  （见 `docs/ai-acr/negative-results.md` §48 / §49 / §59）。m1s 那 0.9 点**是原来白送的分**：`party` 桶里
+  79 条 Coffinmaker（`subType=NPC`）的小怪 DoT 施加此前一直在给主目标续 DoT，摘掉之后主目标的
+  `worldTicks` 从 5 992 掉到 5 913、`coverageShortfall` 24 → 30；m2s 那 4.2 点同理，是 371 发本属于
+  第二个 boss 的施加（主目标 `worldTicks` 4 982 → 4 651）。两处代价都由门槛的机械规则吸收
+  （m2s `dot` 棘轮 0.726 → 0.684），**不是放宽**。
+  **第四次（§60，2026-11-01）是把"时间轴声明的不可选中段里 DoT 不跳"补进世界**：`SimulatedCombatWorld.AdvanceStatuses`
+  原来只跳过"目标这一侧不存在"，不跳过 `FightSchedule` 声明的整段 untargetable，于是 lindwurm 的
+  `[209900,221500)` 与 m2s 的 `[106000,117600)` 里世界照常每 3 秒一跳、日志一跳都没有。补上之后
+  lindwurm 84.4 → **92.9 %**、m2s 70.4 → **75.8 %**、全目标 55.70 → **67.32 %**，而 `logTicks` 与
+  `casts.strict` 三场逐位未变（分母没被改小）。这条判据的日志侧证据：lindwurm 42 份 parse 的 8 661 条诗人
+  DoT 跳里 **0 条**落在声明窗口内、m2s 21 份的 9 420 条里 16 条（0.17 %），且 lindwurm 42 份全部在窗口附近
+  有 `targetable=0` 的 `targetabilityupdate`。详见 `docs/ai-acr/negative-results.md` §60（含我先把这条
+  判成假修复、再用一个**跨语料统计错误**作依据撤回、最后按语料分组重算判回真修复的完整来回）。
   修掉的第一半：负 delta 的窗口里绝大多数是**整段战斗后段没有世界跳**，不是零散错拍——20 份 parse 里
   18 份的 `maxWorld` 与 `maxLog` 相差不到 100 ms，另有 2 份的世界 DoT 跳**提前终止**
   （`fQrtxmF2LpcKJYPj-f4` 世界停在 381 745 ms、日志到 519 717 ms，差 138 s；
@@ -320,6 +499,25 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
   DoT 都没有了，而重放里没有人补（`Iron Jaws` 是唯一的续法）。实测该形态：`fQrtxmF2LpcKJYPj-f4` 的世界
   DoT 到期于 382 149 ms、日志 `removedebuff` 在 382 759 ms，而日志的 3560 落在 **382 359 ms**——
   正好在两者之间那 610 ms 的缝里。
+  **第五次（§64，2026-11-01）是重排队等不到锁。** `DirectWorldReplay` 的 GCD 分支
+  `wait = max(剩余 GCD, 自己的复唱)` **不含动画锁**：两者都读 0、只有前一个动作的锁没还完时
+  `wait` 是 0，`wait is > 0 and <= 500` 不成立 ⇒ 这一发一次重试都没有。对 `RefreshOnly` 的
+  Iron Jaws 这是一次就断整场。实测 lindwurm 20 份 parse 里 `107 915` 那一发（`lock=197`、`gcd=0`、
+  `cd=0`）让 boss=24 的 DoT 在 `110 519` 到期后再也没续上，此后 6 发 Iron Jaws 全部空转。
+  修法只补"`wait` 本来就是 0"且动作**会挂 DoT**的情形（`AppliesDot` 直扫技能表，不抄 id），
+  读数 92.9 → **100.0 %**（lindwurm）、90.2 → **92.1 %**、75.8 → **83.6 %**，全目标
+  67.32 → **73.19 %**；代价是 `casts.strict` 各掉 0.6 / 0.1 / 0.8 个点（重排队推着世界时钟走）。
+  范围只取 DoT 施法：不限动作的版本 DoT 逐位相同、cast 更低（94.5 / 95.7 / 90.5 %），
+  把锁一律并进 `Max` 则 cast 掉到 93.8 / 95.1 / 89.4 %。详见 `docs/ai-acr/negative-results.md` §64。
+  **剩下的一半（§65，2026-11-01）登记为"重放结构表达不了"，不再按缺陷修。** m1s 22 条、m2s 70 条
+  失败窗口**全部是 `coverage-excess`**（世界跳满、日志提前停）：m2s 21 份缓存的 9 420 条诗人 DoT 跳里
+  落在**该目标自己** `targetable=0` 区间的只有 **3 条（0.03 %）**，而相邻跳间隔 > 6 秒的 426 个空档里有
+  **309 个（72.5 %）** 含"该 actor 单独离场"——日志是双 boss 交替在场、诗人一直在打还站着的那个。
+  重放侧 `TrainingWorld.Entities` 铺的全是静态实体、一个时间轴目标都没有，`FightSchedule` 又只有全局
+  `segments`（语义是"整段战斗的敌人一律选不中"），世界没有"两个 boss 轮流当主目标"这个概念。
+  两条捷径都否掉：写进全局 `segments` 会让另一个 boss 一起哑（给 m1s 补一段全局 `untargetable` 让
+  `cast` 掉 538 发、`dot` 一分不涨），按 parse 喂"主目标离场区间"等于让被测口径独享一份别的口径
+  看不见的输入（与 §48 否掉排除表同一条理由）。详见 `docs/ai-acr/negative-results.md` §65。
   **修法**：`SimulatedCombatWorld` 记下"最近一次到期移除的状态 id / 目标 / 时刻"（`_expiredStatusIds`
   等三张表，`AdvanceStatuses` 里写），`ShouldApplyStatus` 的 `RefreshOnly` 分支在这条状态**刚刚到期**
   且距移除不超过 `RefreshOnlyGraceMs = 1_900` 时也判"挂着"。1900 ms 取自实测结算延迟的上界，且小于
@@ -338,20 +536,60 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
   回归测试 `test/AEAssist4.CombatRoutine.Tests/Bard/B1aSemanticsTests.cs` 的
   `BothDotsThatExpiredInTheSameStepAreStillRefreshable` 钉这个形状（把 `RecordExpiredStatus` 变异成
   永远只留一格 ⇒ 它单条红）。
-  m2s 仍停在 74.2 % 且不归这条机制：它的 `world/log ticks` 已是 105.3 %（世界比日志多跳），
-  51.2 % 的窗口算 off-target，归 `dot-all-targets`。
+  m2s 当时停在 74.2 % 且不归这条机制：它的 `world/log ticks` 已是 105.3 %（世界比日志多跳），
+  51.2 % 的窗口算 off-target，归 `dot-all-targets`。（§59 / §60 之后这条读数变了：`world/log`
+  是 4 505/4 720 = 95.4 %、主目标率 75.8 %，见本条末。）
   测试 `B1aSemanticsTests.IronJawsStillRefreshesADotThatOnlyJustExpiredButNeverInventsOne` 两个方向都钉：
   宽限改成 0 ⇒ 红（续不上）；`RefreshOnly` 整个短路 ⇒ 红（凭空铺出来）。
-  **剩下的缺口**：m2s 停在 74.2 %，而它的 `world/log ticks` 已经是 `105.3 %`（世界比日志**多**跳）——
+  **剩下的缺口**：m2s 当时停在 74.2 %，而它的 `world/log ticks` 是 `105.3 %`（世界比日志**多**跳）——
   那是**多目标**口径（`coverage on-target 426/873`，51.2 % 的窗口被算成 off-target），归 `dot-all-targets`，
-  不是这条单目标机制能修的。m1s 停在 91.3 % 的两种形状（`tickCountDelta` 两端各一撮：`−15..−7` 与 `+9..+14`）
+  不是这条单目标机制能修的。m1s 当时停在 91.3 % 的两种形状（`tickCountDelta` 两端各一撮：`−15..−7` 与 `+9..+14`）
   也查过并撤回了一种改法：27 份 parse 确实共享一段 Boss 离场（交集 `[68807, 113652]`，长 44 845 ms，
   全语料 19 265 条 DoT 跳落在其中 **0 条**，与 m2s 的 6.64 % 相反），但给它补全局 `untargetable` 段会让
   **cast recall 7349 → 6811（−538 发）** 而 dot 一分不涨（484/530 → 484/530）——那 44.8 秒里诗人打了
   8 346 发（占 7.05 %）在 add 上，全局段把 add 一起关掉了；要表达得用逐目标的 `SpawnMs` / `DespawnMs`。
   `m1s.json` 的 `segments: []` 因此不是漏填：`evidence` 的判据是"连续 GCD 空档"，而 Boss 离场期间没有空档
   （[negative-results.md](../ai-acr/negative-results.md) §22）。
-- **多目标**：重放只锁主目标，副 boss / add 的 DoT 窗口被排除并按副本计量；B6 **不认证**多目标 DoT，归属 C1/C2 的轴与后续的目标化重放。R1.4 把它登记为 `dot-all-targets` 的 `UNTESTED`（有窗时）或 `NOT-APPLICABLE`（无窗时），不再只写在一句备注里。
+- **多目标**：副 boss / add 的 DoT 窗口仍被排除在 `dot-windows-main-target` 之外、按副本计量，B6 **不认证**多目标 DoT，归属 C1/C2 的轴与后续的目标化重放。R1.4 曾把它登记为 `dot-all-targets` 的 `UNTESTED`（有窗时）或 `NOT-APPLICABLE`（无窗时）。
+  但**"重放表达不了"这半句已经过期**（2026-11-01）：世界侧现在有三个敌对落点——主目标、第二 boss
+  （`TrainingWorld.SecondaryTargetObjectId = 8`，精确路由 `Target == "boss2"`，**默认开**，`SECOND_TARGET=0` 才关）、
+  小怪（`AddTargetObjectIds = 9/10/11`，**默认开**，按 `ActionRow.ActorTarget` 逐 actor 路由）。
+  **2026-11-01 再进一步：这一项已经从 `UNTESTED` 变成实测项。** 它有分母有命中（`dot.allTargets`：
+  92.9 / 80.75 / 67.32 %（§60 之后）→ **100.0 / 82.38 / 73.19 %**（§64 之后），lindwurm 因此由 FAIL 转 **PASS**，另两个副本仍 **FAIL**——
+  比 `UNTESTED` 难看，但那才是真实位置：`UNTESTED` 读起来像"没测"，而实际是"测了，差距 4–22 个点"。
+  `FidelityCertificationBuilder.DotAllTargets` 读 `measurement.DotAll` 的分子分母（**不借门那一份**），只在分母为 0 时才退回 `UNTESTED` / `NOT-APPLICABLE`。
+  回归 `test/AEAssist4.BardAI.Fidelity/FidelityCertificationBuilderTests.cs` 三条：原有一条改写（分母为 0 时的
+  理由）+ `DotAllTargetsReadsTheAllTargetNumbersNotTheGatesOwn`（两个口径刻意不同，判用的是哪一份）+
+  `TheAllTargetDenominatorNeverShrinksBelowTheMainTargetOne`（结构不变量）。变异（改读门的分母）⇒ 单条红。
+  见 [negative-results.md](../ai-acr/negative-results.md) §39 / §48 / §49 / §52 / §54 / §55。
+- **全目标口径已经有了独立读数（2026-11-01，§52）**：`dot.allTargets` 与门读的 `dot` 并列存在。
+  同一份世界、同一批跳，只把"重放能表达的每个目标"计入门——主目标 + 第二 boss（默认开）+ **每份 parse
+  里窗口最多的前三个小怪 actor**（三个落点，2026-11-01 起，§54）。读数 **100.0 / 82.38 / 73.19 %**（判据 95 %，仍 FAIL）。
+  三件事必须在同一段里说清：
+  1. **门的读数被改过三次（2026-11-01）**：先是第二落点默认开（§59）把 `dot-windows-main-target` 从
+     84.4 / 90.2 / **74.6 %** 变成 84.4 / 90.2 / **70.4 %**——m2s 掉的 4.2 个点**不是世界变差**，是它不再把
+     另一个 boss 的 DoT 施加白送给主目标（20 份 parse 里 371 发）；主目标 `worldTicks` 4 982 → 4 651。
+    m2s 的 `dot` 阈值按同一条机械规则重定到 **0.684**（见「首轮重定」末）。然后 §60 把"时间轴声明的
+    不可选中段里 DoT 不跳"补进世界，三场变成 **92.9 / 90.2 / 75.8 %**（全目标 92.9 / 80.75 / 67.32 %），
+    这次是**涨**，阈值一个都不动（见「第三次」）。最后 §64 让"只被动画锁挡住的 DoT 施法"也重排队，
+    三场再抬到 **100.0 / 92.1 / 83.6 %**（全目标 100.0 / 82.38 / 73.19 %），阈值仍然一个不动。把一个长期受门的指标
+    换分母或换结算口径而不改名，读数会看起来"退步"或"进步"，实际只是换了口径（§39 的教训）。
+  2. **小怪落点是三格不是一格**（2026-11-01，§54）：`TrainingWorld.AddTargetObjectIds = [9, 10, 11]`。
+     60 份 parse 的小怪 DoT 窗口按 actor 集中度是 `top1=83.6 % / top2=96.7 % / top3=100 %`，而 actor
+     数分布 `0:20 / 1:33 / 2:4 / 3:3` **没有 4 个的 parse** ⇒ 三格是这批语料的上确界。分配依据是
+     `ActionRow.ActorTarget`（原始日志 actor id，同批新增的列），表外的 actor 落第 0 格并如实计入残差。
+     **m1s 的率从 83.5 % 掉到 80.75 % 是修好**：分母 589 → 613（+24 个此前根本不在读数里的窗口），
+     分子 492 → 495，残差 25 → 0——看见之后只有 3 个通过、21 个失败。
+  3. **第二落点默认开之后 m2s 的残差归零**：`dot.allTargets` 从 `n=490 / off=383 / 65.3 %` 变成
+     `n=869 / off=0 / 55.70 %`（§64 之后同分母 636/869 = 73.19 %）——"能表达的全计入门"的完整形态就是这个，
+     第一次读数里的率下降是因为那 383 个此前不计的窗口**大部分没通过**。`SECOND_TARGET=0` 可以退回
+     单落点口径做 A/B。
+  回归：`FidelityGateTests` 的 `DotWindowsOnAddsAreReportedSeparatelyAndExcludedFromTheGate`
+  追加两条（同一批窗口给 `addTargetId` 之后进分母，但 `Passed` 不涨、`CoverageDeficit` 为 1——
+  **计进分母 ≠ 复现了**），新增 `AnAddTargetOnlyCountsWindowsOnThatExactActor`；`AddTargetTests` 新增
+  `ThreeAddActorsLandInThreeDistinctSlots` 与 `AnActorOutsideTheTableFallsBackToTheFirstSlotAndBossCastsStayOnTheBoss`。
+  变异（关掉 `onAdd` 判据）两条同时红；变异（关掉 actor 路由）`ThreeAddActorsLandInThreeDistinctSlots` 单条红。
+  报告 schema 快照同步加了 `dot.allTargets` 的字段集。
 - **damage**：不判门（口径待定）。
 - **队友 buff 相位**：属于环境（C3），不是本闸的口径。
 - **141 之外的自身 buff**：世界建模 10 个自身状态（125 / 128 / 2692 / 2964 / 3861 / 3862 / 3863 + 三首歌

@@ -88,8 +88,35 @@ public static class FflogsSequenceImporter
         return (guid >= ItemGuidFloor ? "item" : "unknown", false);
     }
 
-    /// <summary>target actor id → 分类。boss 是"非自施 target 的众数"（并列取 id 小的，确定性）。</summary>
-    internal static string ClassifyTarget(long? target, int bardActorId, int bossActorId)
+    /// <summary>
+    /// target actor id → 分类。boss 是"非自施 target 的众数"（并列取 id 小的，确定性）。
+    ///
+    /// <para>
+    /// **`boss2` 是 2026-10-31 补的**。此前只有 `boss` / `self` / `party` / `none` 四档，
+    /// 于是"打到第二个 boss"与"打到小怪"混成同一个 `party`，而 m2s 正是双 boss 交替的副本。
+    /// 只拆出 `boss2` 而不拆 `add`：`subType` 里 `NPC` 同时装着"Watery Grave 这类小怪"与
+    /// "Environment"（负 targetID 的 AoE 落点），没有可靠判据能把两者分开，**不猜**。
+    /// 计划 §5.6 曾把这个混同记成"要真做双 target 必须先解决的前置问题"，但那个前提本身不成立：
+    /// `actors.json` 里本来就带 `subType`，`FidelityLogEvents.ReadBossActors` 早就在读它。
+    /// 实测 m2s 21 份 parse 的 8303 次施法：众数 boss 43.3 %、**另一个 boss 27.7 %**、环境/NPC 23.9 %、
+    /// 自施 5.1 % ⇒ 混在一起的那 27.7 % 是一个真实且不小的量，不是可以忽略的噪声。
+    /// </para>
+    /// <para>
+    /// `bossActors` 是 `actors.json` 里 `subType == "Boss"` 的全部 actor id（可含众数 boss 自己）。
+    /// 传 `null` 表示"没有这份清单"（草稿通道/旧调用方），此时退回旧的四档分类——**不猜**。
+    ///
+    /// <para>
+    /// **负 targetID 归 `party`**（环境落点，不是 actor）。实测它们全是 AoE（死亡箭雨 / Ladonsbite /
+    /// Shadowbite / Apex Arrow …），`actors.json` 里的 `id=-1 name=Environment` 是 FFLogs 表示
+    /// "这一发没有单一目标"的哨兵，硬塞进某个 boss 会让方向完全错。
+    /// </para>
+    /// </para>
+    /// </summary>
+    internal static string ClassifyTarget(
+        long? target,
+        int bardActorId,
+        int bossActorId,
+        IReadOnlySet<long>? bossActors = null)
     {
         if (target is null or 0)
             return "none";
@@ -97,6 +124,8 @@ public static class FflogsSequenceImporter
             return "self";
         if (bossActorId != 0 && target == bossActorId)
             return "boss";
+        if (bossActors is not null && bossActors.Contains(target.Value))
+            return "boss2";
         return "party";
     }
 

@@ -630,7 +630,8 @@ public class BardDamageModelTests
             pre: stage => WithGauge(stage, codas: 2), note: "两枚尾声");
         // 尾声 0 时它开不了：模型 0、世界也 0（提交失败）。
         readings.AddZero(BardAction.RadiantFinale, FlatNoBuffStage, RadiantFinale, "尾声 0");
-        readings.AddSwitch(BardAction.Barrage, FlatNoBuffStage, Barrage, pre: WithHawksEye, filler: RefulgentArrow);
+        // 只比较首发的两段额外伤害。长臂会把保留下来的鹰眼再打一发，混入后续资源收益。
+        readings.AddSwitch(BardAction.Barrage, FlatNoBuffStage, Barrage, windowMs: 600, pre: WithHawksEye, filler: RefulgentArrow);
 
         // 歌：45 秒覆盖臂。
         readings.AddSwitch(BardAction.WanderersMinuet, FlatNoBuffStage, WanderersMinuet, windowMs: 45_000);
@@ -667,7 +668,7 @@ public class BardDamageModelTests
         readings.AddZero(BardAction.RagingStrikes, RagingWindowStage, RagingStrikes, "已在窗内");
         readings.AddSwitch(BardAction.BattleVoice, RagingWindowStage, BattleVoice);
         readings.AddSwitch(BardAction.RadiantFinale, RagingWindowStage, RadiantFinale, note: "两枚尾声");
-        readings.AddSwitch(BardAction.Barrage, RagingWindowStage, Barrage, pre: WithHawksEye, filler: RefulgentArrow);
+        readings.AddSwitch(BardAction.Barrage, RagingWindowStage, Barrage, windowMs: 600, pre: WithHawksEye, filler: RefulgentArrow);
 
         readings.Calibrate();
         return readings;
@@ -690,7 +691,7 @@ public class BardDamageModelTests
         readings.AddZero(BardAction.RagingStrikes, FullWindowStage, RagingStrikes, "已在窗内");
         readings.AddZero(BardAction.RadiantFinale, FullWindowStage, RadiantFinale, "已在窗内");
         readings.AddSwitch(BardAction.BattleVoice, FullWindowStage, BattleVoice);
-        readings.AddSwitch(BardAction.Barrage, FullWindowStage, Barrage, pre: WithHawksEye, filler: RefulgentArrow);
+        readings.AddSwitch(BardAction.Barrage, FullWindowStage, Barrage, windowMs: 600, pre: WithHawksEye, filler: RefulgentArrow);
 
         readings.Calibrate();
         return readings;

@@ -259,11 +259,16 @@ public sealed partial class SimulatedCombatWorld
         return 1;
     }
 
-    // 一个伤害事件（直伤）：发动率取**当下**的。
-    private void DealDamage(uint sourceId, float potency, float multiplier, bool isDot)
+    // 一个伤害事件（直伤）：发动率取**当下**的，目标取这一发实际解析出来的那个。
+    //
+    // **直伤也要记目标。** 原先这里不带 `targetObjectId`，于是 `_damageLog` 里每一条直伤的
+    // `TargetObjectId` 都是 0：双目标场次里"这一发打的是主 boss 还是第二 boss"在账上读不出来，
+    // 逐目标对账只能把它当成无主伤害。修的是同一个 `DealDamage` 的默认参数，不改任何结算。
+    private void DealDamage(uint sourceId, float potency, float multiplier, bool isDot, ulong? targetObjectId = null)
     {
         var (criticalRate, criticalMultiplier, directHitRate, directHitMultiplier) = CurrentHitRates();
-        DealDamage(sourceId, potency, multiplier, isDot, criticalRate, criticalMultiplier, directHitRate, directHitMultiplier);
+        DealDamage(sourceId, potency, multiplier, isDot, criticalRate, criticalMultiplier, directHitRate, directHitMultiplier,
+            targetObjectId);
     }
 
     // 伤害事件的核心：发动率/倍率由调用方给——直伤传当下，DoT 传**施加那一刻的快照**（`StatusRuntime`）。

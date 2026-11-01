@@ -297,12 +297,24 @@ public sealed partial class SimulatedCombatWorld
     {
         if (status.Proc == SimulatedProcKind.HawksEye && _procScript is { } hawksScript)
         {
+            // **观测到的 grant 流是最高优先级**：日志里那一条 `applybuff` 有 packet 级因果证据，
+            // 它说"这一发给了"就是给了、说"没给"就是没给。这一档**不与序号通道取并集**、
+            // 也不回落到概率采样——否则"哪个更容易给就给"会把覆盖率当成绩，实测白送 650 次
+            // 假 grant、漏 50 次真的（计划 §7.2）。
+            if (hawksScript.HawksEyeEvidence == SimulatedProcEvidence.GrantObserved)
+            {
+                return hawksScript.HawksEyeAfterActionUse.Count > 0
+                    && hawksScript.HawksEyeAfterActionUse.TryGetValue(actionId, out var observed)
+                    && observed.Contains(useOrdinal);
+            }
+
             // 逐发通道优先：键是 `(动作 id, 这个动作自己的第几次提交)`。它不受"重放漏了一发别的 GCD"
             // 影响，而全局武器技能序号会——那正是 §19 家族七次尝试全部落空的原因。
             //
             // **两处都用**而不是"有逐发就不看序号"：逐发通道只覆盖有日志证据的那几发（实测 946 段
             // 对应 946 发），而序号那条覆盖的是"这一发之后世界该有鹰眼"的整段可达范围。回看窗口
             // （`HawksEyeLookbackGcds`）在序号那条上的作用就是给世界多个可挂点，不是多给运气。
+            // 这一档是 `CastOnlyInference`：两路都只是**推断**、没有观测证据，才允许取并集。
             if (hawksScript.HawksEyeAfterActionUse.Count > 0
                 && hawksScript.HawksEyeAfterActionUse.TryGetValue(actionId, out var ordinals)
                 && ordinals.Contains(useOrdinal))
@@ -341,12 +353,33 @@ public sealed partial class SimulatedCombatWorld
 
     // 消耗自己身上的状态（辉煌箭吃鹰眼与纷乱箭）。判据与 `OwnsStatus` 同一条：目标是自己、施加者也是自己；
     // 别人挂的同 id 状态不算"自己的 proc"，不能替它吃掉。
+    //
+    // `ConsumeOnlyFirstAvailableStatus` = 按 `ConsumedStatuses` 的顺序**只吃第一个还挂着的**，
+    // 其余保留。辉煌箭/影噬箭靠它实现真机语义：纷乱箭优先、没有纷乱箭才吃鹰眼，**不能一次双吃**——
+    // 两者同存时第二发仍可用鹰眼（FFLogs 的移除事件与官方纷乱箭说明一致）。
     private void ConsumeStatuses(in SimulatedActionSpec spec)
     {
         if (spec.ConsumedStatuses is not { } consumed)
             return;
         for (var index = 0; index < consumed.Count; index++)
+        {
+            if (spec.ConsumeOnlyFirstAvailableStatus
+                && IndexOfOwnedStatus(consumed[index]) < 0)
+            {
+                continue;
+            }
+
             RemoveOwnedStatus(consumed[index]);
+            if (spec.ConsumeOnlyFirstAvailableStatus)
+                return;
+        }
+    }
+
+    // 自己身上这条状态的下标；没有则 -1。判据与 `RemoveOwnedStatus` / `OwnsStatus` 一致。
+    private int IndexOfOwnedStatus(uint statusId)
+    {
+        var index = IndexOfStatus(_statuses, _statusCount, _player.ObjectId, statusId);
+        return index >= 0 && _statuses[index].SourceObjectId == _player.ObjectId ? index : -1;
     }
 
     // 两张表同下标、同生命周期，所以删一条必须**一起搬**。只搬 `_statuses` 会让后面每一条的 DoT 快照

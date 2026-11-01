@@ -35,12 +35,18 @@ public sealed class PlanFirstIntentTests
     // ── 纯值层：路由 ────────────────────────────────────────────────────────
 
     /// <summary>
-    /// **GCD lane 必须给 oGCD 的首动作让路，oGCD lane 必须不让。**
+    /// <summary>
+    /// **GCD lane 给 oGCD 的首动作让路，oGCD lane 不让——但只在 oGCD lane 这一帧真的接得住时。**
     ///
     /// <para>
     /// 不对称是机制事实：GCD 一发占掉 GCD 槽与动画锁，那一格里本来能插的 oGCD 就没了；
     /// 反过来 oGCD 不占 GCD 槽，让 oGCD lane 空等只是白丢插槽。把两边写成对称的
     /// "谁不归我就让路"会同时造成两种损失，而且读数上只表现为"少打了几个 oGCD"。
+    /// </para>
+    /// <para>
+    /// <b>但让路是有前提的</b>：`otherLaneCanSubmit` 为假（动画锁没清零、插槽已用尽、
+    /// 或冷启动 `weavesThatFit == 0`）时让路换不来那一发 oGCD，只会白丢一格 GCD。
+    /// 实测单场因此少 21 发 GCD、出现"整整一格 2 500 ms 空掉"。
     /// </para>
     /// </summary>
     [Fact]
@@ -50,13 +56,23 @@ public sealed class PlanFirstIntentTests
 
         Assert.Equal(
             PlanLaneRouting.Yield,
+            PlanFirstIntentGate.Route(
+                in token, PlanIntentLane.Gcd, 1_000, planVersion: 7, otherLaneCanSubmit: true));
+        Assert.True(PlanFirstIntentGate.MustYield(
+            in token, PlanIntentLane.Gcd, 1_000, planVersion: 7, otherLaneCanSubmit: true));
+
+        // **接不住就别让**：同一条 token，oGCD lane 这一帧插不进去时 GCD 照常出手。
+        Assert.Equal(
+            PlanLaneRouting.Weave,
             PlanFirstIntentGate.Route(in token, PlanIntentLane.Gcd, 1_000, planVersion: 7));
-        Assert.True(PlanFirstIntentGate.MustYield(in token, PlanIntentLane.Gcd, 1_000, planVersion: 7));
+        Assert.False(PlanFirstIntentGate.MustYield(in token, PlanIntentLane.Gcd, 1_000, planVersion: 7));
 
         Assert.Equal(
             PlanLaneRouting.Own,
-            PlanFirstIntentGate.Route(in token, PlanIntentLane.Ogcd, 1_000, planVersion: 7));
-        Assert.False(PlanFirstIntentGate.MustYield(in token, PlanIntentLane.Ogcd, 1_000, planVersion: 7));
+            PlanFirstIntentGate.Route(
+                in token, PlanIntentLane.Ogcd, 1_000, planVersion: 7, otherLaneCanSubmit: true));
+        Assert.False(PlanFirstIntentGate.MustYield(
+            in token, PlanIntentLane.Ogcd, 1_000, planVersion: 7, otherLaneCanSubmit: true));
 
         // 首动作是 GCD 时，oGCD lane 只能插花，不能顶掉它。
         var gcdToken = Token(16495, PlanIntentLane.Gcd, planVersion: 7);
@@ -278,8 +294,13 @@ public sealed class PlanFirstIntentTests
     [Fact]
     public void TheGcdLaneReturnsNoDecisionWhileAnOgcdFirstIntentIsLive()
     {
-        var frame = Observe(WorldWithBothDots());
+        // 必须落在"oGCD lane 这一帧真的接得住"的帧上：GCD 转好那一刻 `weavesThatFit == 0`，
+        // 让路换不来任何 oGCD，判据会正确地说"不让"。
+        var frame = Observe(WorldWithBothDotsMidGcd());
         var nowMs = frame.Header.SampledAtMs;
+        Assert.True(
+            frame.ExecutionWindow.CanSubmitOgcd,
+            "the fixture must land on a frame where the oGCD lane can actually submit");
 
         // ① 基线：没有方案时，GCD lane 真的会出手。
         var baseline = BardPolicy.Create(BardTuning.Prior);
@@ -426,7 +447,7 @@ public sealed class PlanFirstIntentTests
     }
 
     /// <summary>
-    /// **一步方案交出去之后就不能再签同一发。**
+    /// **一步方案交出去、并且**真的交上了**之后就不能再签同一发。**
     ///
     /// <para>
     /// 首动作 token 的契约是"这一帧该由哪条 lane 交出哪一个动作"。它说"哪一个"，
@@ -434,46 +455,253 @@ public sealed class PlanFirstIntentTests
     /// 每帧重签同一发，而视界是 2 秒（约三到四发 GCD）。
     /// </para>
     /// <para>
-    /// 第一帧消费首动作，第二帧（跨过一整格 GCD、视界远未到期）必须**不再**由那条方案决定。
-    /// 判据两侧：第一帧 `LastGcdFromFirstIntent` 真、第二帧假。
+    /// <b>这条测试在验收 1 之后必须走真实调度器。</b>它此前是直接调
+    /// <see cref="BardPolicy.ResolveGcd"/> 拿到 intent 就算数——而那条路上**根本没有执行历史**，
+    /// 于是"宿主收下了这一发"这个事实从来不存在。验收 1 把消费改成按回执之后，
+    /// 直接调 lane 的写法会让方案永远不推进（读数是 `SubmissionConsumed == 0`），
+    /// 也就是说它测的不再是游标，而是"没有回执会不会不推进"。
     /// </para>
     /// <para>
-    /// <b>这条测试撞过两次假绿，两条理由都是独立判据，与游标无关，所以必须各自排除：</b>
-    /// 用 `GcdPlan` 自带的两秒视界时，第二帧不签是因为"越过视界"；把视界放长到二十秒
-    /// 但只推进 600 ms 时，第二帧不签是因为"GCD 还没转好、内核判不合法"。两者都会让
-    /// 一条**完全不推进游标**的实现通过。只有视界远长于测试跨度 **加** 跨过一整格 GCD
-    /// 之后仍然重签，才是游标的问题。
+    /// 判据两侧：第一帧由方案决定且宿主真的收下（`SubmissionConsumed` 涨）；
+    /// 第二帧（跨过一整格 GCD、视界远未到期）必须**不再**由那条方案决定。
     /// </para>
     /// </summary>
     [Fact]
     public void AConsumedStepIsNotSignedAgainOnTheNextFrame()
     {
         var world = WorldWithBothDots();
-        var firstFrame = Observe(world);
-        var nowMs = firstFrame.Header.SampledAtMs;
-
         var planned = BardPolicy.Create(BardTuning.Prior);
+        // **必须走真实调度器**：`ExecutionHistory` 是调度器的 `AttemptLedger` 写的，
+        // 直接调 `ResolveGcd` 的路径上它恒为空，回执永远不会到。
+        var pump = new WorldFramePump(world, new PolicyRotationHost(planned));
+
         // **视界必须远长于测试跨过的时间**：拿 `GcdPlan` 的两秒视界会测不到游标——
         // 第二帧之所以不再由方案决定，会是因为"越过视界"这条早就在的判据，
         // 而不是因为那一步被消费掉了。这里给二十秒。
-        planned.AdoptPlan(WithHorizon(GcdPlan(nowMs, BardAction.IronJaws), nowMs + 20_000));
+        //
+        // 方案在**推第一帧之前**装上：`WorldWithBothDots` 收尾时 GCD 刚好转好，
+        // 先跑一帧基线会让策略自己占掉那一格，于是方案首动作在下一帧不合法，
+        // 测试就会以"GCD 没转好"这条独立理由变红（与游标无关）。
+        planned.AdoptPlan(WithHorizon(GcdPlan(world.MonotonicTimeMs, BardAction.IronJaws), world.MonotonicTimeMs + 20_000));
 
-        Assert.Equal(ResolverOutcome.Execute, planned.ResolveGcd(firstFrame).Outcome);
-        Assert.True(planned.LastGcdFromFirstIntent, "the first frame must be decided by the plan");
+        pump.Run(100, 100, 1);
+        Assert.True(planned.LastGcdFromFirstIntent, "the first frame after adoption must be plan-decided");
         Assert.Equal(BardAction.IronJaws, planned.LastGcd);
+        Assert.Equal(1, planned.SubmissionHandedOut);
 
-        // 同一发真的打出去（否则第二帧看到的还是"没打过"，本测试就测不到游标）。
-        Assert.True(Use(world, BardAction.IronJaws), "the dummy must accept Iron Jaws");
         // **必须跨过一格 GCD**：只推进几百毫秒的话，第二帧之所以不签，是因为 GCD 还没转好、
         // 内核判不合法——那同样是"越过视界"之外的一条独立理由。要撞的是游标，就得让
         // 首动作在第二帧**完全合法**。
-        world.Advance(2_600);
+        //
+        // 这一段同时是**回执**必须真的到的地方：提交发生在第一帧，而调度器在 GCD 转好之前
+        // 根本不会问 resolver（`_resolvers.Resolve` 只在窗口开着时调），所以回执只能在
+        // 这之后的某一帧被消化。以前它由"交出即消费"满足，现在只有调度器写下 `Submitted` 才算数。
+        pump.Run(2_600, 100, 1);
 
-        var secondFrame = Observe(world);
-        planned.ResolveGcd(secondFrame);
+        Assert.Equal(1, planned.SubmissionConsumed);
         Assert.False(
             planned.LastGcdFromFirstIntent,
             "the single-step plan has been consumed; re-signing it decides the same action twice");
+    }
+
+    /// <summary>
+    /// **验收 1：宿主拒收时方案的那一步不许被划掉。**
+    ///
+    /// <para>
+    /// 计划 §6 验收 1 的原话是"返回意图 ≠ 提交成功"。改动前两条 lane 一交出意图就
+    /// `ConsumeFirstIntent()`，于是三种拒绝（窗口关、`ValidateLive` 拒发、`Request` 返回 false）
+    /// 都会**偷走方案的一步**：读数是"方案在推进"，而执行历史里一条 `Submitted` 都没有。
+    /// </para>
+    /// <para>
+    /// 判据成对：交出数涨（<see cref="BardPolicy.SubmissionHandedOut"/>）、消费数**不涨**
+    /// （<see cref="BardPolicy.SubmissionConsumed"/>），且下一帧把**同一发**再交一次——
+    /// 后者是"游标没动"的直接证据。只测前两条的话，一个"交出就清登记、从此不再交"的实现也能通过。
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData(RejectionKind.ValidateLive)]
+    [InlineData(RejectionKind.Request)]
+    public void ARejectedSubmissionDoesNotConsumeThePlanStep(RejectionKind kind)
+    {
+        var world = WorldWithBothDots();
+        var planned = BardPolicy.Create(BardTuning.Prior);
+        var host = new RejectingExecutionHost(kind);
+        var pump = new WorldFramePump(world, new PolicyRotationHost(planned), executionHost: host);
+
+        planned.AdoptPlan(WithHorizon(
+            GcdPlan(world.MonotonicTimeMs, BardAction.IronJaws), world.MonotonicTimeMs + 20_000));
+
+        pump.Run(100, 100, 1);
+        Assert.True(planned.LastGcdFromFirstIntent, "the plan's first action is what the lane hands out");
+        Assert.Equal(1, planned.SubmissionHandedOut);
+        Assert.Equal(0, planned.SubmissionConsumed);
+
+        // 跨过一格 GCD 再跑：拒绝**不许**让方案前进，所以同一发必须被再交一次。
+        pump.Run(2_600, 100, 1);
+        Assert.True(planned.SubmissionConsumed == 0, "a rejected submission must never consume the step");
+        Assert.True(
+            planned.SubmissionHandedOut > 1,
+            $"the rejected step must be offered again: handed={planned.SubmissionHandedOut}");
+    }
+
+    /// <summary>
+    /// **验收 1 的第五条：高优先级抢占不消费候选。**
+    ///
+    /// <para>
+    /// 计划原文（§3.1 第 2 条）："高优先级抢占、窗口拒绝、`ValidateLive` 失败或 `Request=false`
+    /// 没有匹配的成功提交，因此不消费、不记成已执行；下一帧重新规划。"
+    /// </para>
+    /// <para>
+    /// 本仓的执行顺序让这条的形态很具体：`SelectIntent` 依次取 Forced → 宿主 utility → 激活 plan →
+    /// **`High`** → resolver 链（`src/AEAssist4/Modules/CombatRoutine/Scheduling/CombatScheduler.cs:459-551`），
+    /// 于是 High 请求选中的那一帧，两条 lane **根本不会被问到**——方案的首动作既不会交出去，
+    /// 也就不该被划掉。判据必须成对：抢占帧上"交出数不涨、消费数不涨"，且抢占过去之后
+    /// **同一发仍然交得出来**（后者才是"那一步还在"的直接证据；只测前一句的话，一个
+    /// "抢占时顺手清掉登记"的实现也能通过）。
+    /// </para>
+    /// <para>
+    /// <b>这条测试能分辨什么、不能分辨什么，写在代码里而不只是写在注释里：</b>它分辨不出
+    /// "交出即消费"那一版（那一版在 lane 没被问到时也不消费）。分辨它的那一支是
+    /// <see cref="ARejectedSubmissionDoesNotConsumeThePlanStep"/>——那里 lane 交出了动作而宿主拒收。
+    /// 两条合起来才是 §6 验收 1 的完整面：**没有匹配的成功提交，就不消费**，无论没提交的原因是
+    /// 拒收还是压根没轮到这一帧。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void APreemptionLeavesThePlanCandidateForTheNextFrame()
+    {
+        // 停在一格 GCD 的中间：这一帧 `CanSubmitOgcd` 为真，High 的 oGCD 请求才有资格被选中。
+        var world = WorldWithBothDotsMidGcd();
+
+        // 先**只观察**一帧确认窗口：`Observe` 用的宿主永不出手，世界不会因为这次调用多出一发。
+        // 但它拿到的窗口是调度器真算过一次的；直接用发布器发布的帧不行——那个帧的
+        // `ExecutionWindow` 还是默认值，插槽一律为关（第一版就是这么红的）。
+        var observed = Observe(world);
+        Assert.True(
+            observed.ExecutionWindow.CanSubmitOgcd,
+            $"the fixture must land on a frame where the High oGCD request is selectable: window={observed.ExecutionWindow}");
+
+        var planned = BardPolicy.Create(BardTuning.Prior);
+        var rotation = new PolicyRotationHost(planned);
+        var host = new CountingExecutionHost(new WorldExecutionHost(world));
+        var pump = new WorldFramePump(world, rotation, executionHost: host);
+
+        // 请求只用到帧的 `ActionStates` 与 `Header.SampledAtMs`（`Freeze` 与时刻），
+        // 这两样发布器给的帧里都是真的；窗口不参与入队校验。
+        CombatFrame frame = default;
+        Assert.True(pump.Publisher.TryPublish(captured => frame = captured), "the fixture must publish a frame");
+
+        var request = pump.Scheduler.SubmitPriorityRequest(
+            new PriorityRequestTemplate(
+                "test.preempt",
+                BardActions.Of(BardAction.WanderersMinuet).Key,
+                ActionLane.Ogcd,
+                PriorityClass.High,
+                10,
+                ActionTarget.Self,
+                WeaveTiming.Asap,
+                5_000,
+                null,
+                null,
+                PriorityInterruptionPolicy.PreservePlan),
+            // `SessionKey` 是 `IRotationCallbackHost` 的**默认实现**（`=> default`），
+            // `PolicyRotationHost` 自己没有覆盖它，所以必须按接口取，不能按具体类型取。
+            ((IRotationCallbackHost)rotation).SessionKey,
+            pump.Scheduler.Epoch,
+            new InvocationIdentity(new RotationIdentity(new PackageId("test"), new RotationId("test")), InvocationKind.NamedCommand, "preempt"),
+            frame,
+            host,
+            rotation);
+        Assert.Equal(PriorityRequestSubmitOutcome.Accepted, request.Outcome);
+
+        planned.AdoptPlan(WithHorizon(
+            GcdPlan(world.MonotonicTimeMs, BardAction.IronJaws), world.MonotonicTimeMs + 20_000));
+
+        // ── 抢占帧 ──
+        var requestsBefore = host.Requests;
+        pump.Run(100, 100, 1);
+
+        Assert.Equal(requestsBefore + 1, host.Requests);
+        Assert.Contains(
+            pump.Scheduler.PriorityRequestHistory.Entries.ToArray(),
+            entry => entry.RequestId == request.RequestId && entry.State == PriorityRequestHistoryState.Submitted);
+        Assert.Equal(0, planned.SubmissionHandedOut);
+        Assert.Equal(0, planned.SubmissionConsumed);
+        Assert.False(planned.LastGcdFromFirstIntent, "the GCD lane is not even asked on a preempted frame");
+
+        // ── 抢占过去之后：同一发必须还在 ──
+        // 跨过一格 GCD（此刻 GCD 与动画锁都已转好），让方案的首动作重新完全合法。
+        pump.Run(2_600, 100, 1);
+        Assert.True(
+            planned.SubmissionHandedOut > 0,
+            $"the preempted step must still be offered afterwards: handed={planned.SubmissionHandedOut}");
+    }
+
+    /// <summary>
+    /// 记请求次数的执行宿主：其余行为全部转给世界的标准宿主。
+    ///
+    /// <para>
+    /// 抢占那条测试要判"这一帧真的发生了一次提交"，而 <see cref="WorldExecutionHost"/> 不报次数
+    /// （它的 `Request` 直接落到世界上）。**只加计数、不改任何一步的判定**：三条路径原样转发，
+    /// 于是"世界能不能放这一发"仍然由世界自己回答——替身只多一个整数。
+    /// </para>
+    /// </summary>
+    private sealed class CountingExecutionHost(IActionExecutionHost inner) : IActionExecutionHost
+    {
+        public int Requests { get; private set; }
+
+        public FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame) => inner.Freeze(intent, frame);
+
+        public AEAssist4.CombatRoutine.Contracts.ErrorCode ValidateLive(
+            ActionIntent intent, uint actualId, ResolvedActionTarget target) =>
+            inner.ValidateLive(intent, actualId, target);
+
+        public bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target)
+        {
+            Requests++;
+            return inner.Request(intent, actualId, target);
+        }
+    }
+
+    /// <summary>宿主拒收的方式（验收 1 点名的三条里的两条；窗口关由调度器在 resolver 之前挡掉）。</summary>
+    public enum RejectionKind
+    {
+        /// <summary>`ValidateLive` 判动作此刻不可用。</summary>
+        ValidateLive,
+
+        /// <summary>`Request` 返回 false（游戏没接受这一发）。</summary>
+        Request,
+    }
+
+    /// <summary>
+    /// 会拒收的执行宿主：其余行为与 <see cref="WorldExecutionHost"/> 同形，只把一条路径改成拒绝。
+    ///
+    /// <para>
+    /// 世界自己的宿主造不出拒绝（能放的动作一律放行），所以验收 1 的拒绝路径**只能**在这里造。
+    /// 它不是"更宽松的替身"：目标与动作 id 都照真实现那样锁，拒收只发生在点名的那一步。
+    /// </para>
+    /// </summary>
+    private sealed class RejectingExecutionHost(RejectionKind kind) : IActionExecutionHost
+    {
+        public int Requests { get; private set; }
+
+        public FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame) =>
+            new(
+                AEAssist4.CombatRoutine.Contracts.ErrorCode.None,
+                1,
+                ResolvedActionTarget.ForObjectId(TrainingWorld.MainTargetObjectId));
+
+        public AEAssist4.CombatRoutine.Contracts.ErrorCode ValidateLive(
+            ActionIntent intent, uint actualId, ResolvedActionTarget target) =>
+            kind == RejectionKind.ValidateLive
+                ? AEAssist4.CombatRoutine.Contracts.ErrorCode.ActionUnavailable
+                : AEAssist4.CombatRoutine.Contracts.ErrorCode.None;
+
+        public bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target)
+        {
+            Requests++;
+            return kind != RejectionKind.Request;
+        }
     }
 
     /// <summary>
@@ -500,6 +728,20 @@ public sealed class PlanFirstIntentTests
         Assert.Equal(ResolverOutcome.Execute, planned.ResolveGcd(frame).Outcome);
         Assert.False(planned.LastGcdFromFirstIntent, "an unknown action id must not be forced into the lane");
         Assert.Equal(baseline.LastGcd, planned.LastGcd);
+
+        // **lane 层的 `unknown-action` 一次都没被走到，而这正是分层的证据。**
+        //
+        // `TryResolveFirstIntent` 有五道拒绝、五档原因码，其中四档在今天的流水线上**够不到**：
+        // token 由 `BardPlannerBridge.TryReadFirstIntent` 签发，而它在签之前已经问过
+        // `_kernel.IsLegal`——包不认识的动作 id 在那一层就被拒（`unknown action`），
+        // lane 种类与 token 的 lane 由 `PlanFirstIntentGate.Route` 保证一致，
+        // 目标身份来自同一帧的同一份投影。所以这四档是**纵深防御**，不是可达路径。
+        //
+        // 这条断言钉的是那个顺序：方案被拒时，读数是"根本没签出 token"，不是"签了又被 lane 拒"。
+        // 若哪天有人放宽 `TryReadFirstIntent` 的合法性门，这一行会立刻变红，逼着他同时更新
+        // 原因码的期望——那正是"两层守卫哪一层在起作用"必须可读的理由（§6 验收 3 的
+        // "控制与目标变化当帧撤销"读的就是这条链）。
+        Assert.Null(planned.LastIntentRejectReason);
     }
 
     /// <summary>
@@ -554,8 +796,11 @@ public sealed class PlanFirstIntentTests
     [Fact]
     public void TheOwnedOgcdLaneEmitsTheActionThePlanSays()
     {
-        var frame = Observe(WorldWithBothDots());
+        var frame = Observe(WorldWithBothDotsMidGcd());
         var nowMs = frame.Header.SampledAtMs;
+        Assert.True(
+            frame.ExecutionWindow.CanSubmitOgcd,
+            "the fixture must land on a frame where the oGCD lane can actually submit");
 
         var planned = BardPolicy.Create(BardTuning.Prior);
         planned.AdoptPlan(OgcdPlan(nowMs, BardAction.WanderersMinuet));
@@ -634,66 +879,117 @@ public sealed class PlanFirstIntentTests
     }
 
     /// <summary>
-    /// **方案回路只产方案、不驱动执行——这是当前如实存在的缺口，不是待修的 bug 报告。**
+    /// **验收 2：每帧一次搜索、至多一次请求、状态停在当帧、生产不模拟执行。**
     ///
     /// <para>
-    /// `BardPlannerBridge.AdvanceThroughOneEvent` 只跑回路、**丢弃它交出的 `next`**。
-    /// 2026-10-30 试过接上（采用 `next` 并让 `AdvanceToNextEvent` 让路），结果是回路
-    /// 一步都执行不了，所以整段撤回。原因是两个前提互斥：
+    /// 这条替换掉原来钉"回路产方案但被丢弃"的那一条。缺口本身已经按计划 §3.1 ③ 处置：
+    /// 生产 bridge **不再调用** `PlanExecutionLoop.Step`，而是每帧用真实投影跑一次有预算的搜索。
+    /// 于是判据整个反过来——原来的 `StalePlan` 指纹不该再出现，而下面五件事必须成立。
     /// </para>
     /// <list type="number">
-    /// <item><description>每帧第一步是重新 `Project(...)`，把 `NowMs` 钉在**本帧**时刻；</description></item>
-    /// <item><description>缓存里的方案建在**上一帧**的锚点上，它的推进步是绝对时刻
-    /// （实测 `adv->5900`，而 `now=5650`）；</description></item>
-    /// <item><description>`PlanExecutionLoop.StepAdvance` 用内核在**当前**状态重新导出下一个事件
-    /// （实测 7650，就是视界本身），与方案记的 5900 不等即判 `LateArrival` + `StalePlan`，
-    /// 游标原地不动 ⇒ 每帧"方案可用 → 执行时判晚到 → 重算"，`StepsExecuted` 恒为 0。</description></item>
+    /// <item><description>两 lane 同帧只跑一次搜索：20 帧 ⇒ `PlanAttempts == 20`，不是 40。</description></item>
+    /// <item><description>每次尝试恰好对应一次"接受"或一次"空"：`attempts == adopted + empty`。</description></item>
+    /// <item><description>真实状态停在当帧：`State.NowMs == 帧时刻`，不因为搜索而被推到未来。</description></item>
+    /// <item><description>生产路径不执行回路的步：`LoopStepsExecuted` 与两个结论计数恒 0。</description></item>
+    /// <item><description>**不以 `LoopStepsExecuted` 增长为成功**（计划 §6 验收 2 原话）——
+    /// 这条测试不拿它当判据，而是拿 `PlanAttempts` 与 `PlansAdopted`。</description></item>
     /// </list>
     /// <para>
-    /// 所以这条测试钉的是**缺口的存在**：`PlansAdopted` 涨、`LoopStepsExecuted` 恒 0、
-    /// 出口恒是 `NeedsPlan`。它变红有两种可能，都要先查清再改判据：
-    /// 谁真的把回路接上了（那时该换成正向断言），或者回路连方案都产不出来了。
-    /// </para>
-    /// <para>
-    /// 详见 `docs/ai-acr/negative-results.md` 的对应小节。
+    /// 帧间隔 250 ms 与 <see cref="BardPlannerBridge.MinReplanIntervalMs"/> 相等，所以每帧都能真的算，
+    /// 不存在"被下限压下"的帧把计数搅乱。`OwnerClock` 每次读都前进 1µs，预算因此真的会到期。
     /// </para>
     /// </summary>
     [Fact]
-    public void ThePlanLoopProducesPlansButItsStepsAreDiscarded()
+    public void TheOwnerSearchesOncePerFrameOnTheRealProjectedState()
     {
         var world = WorldWithBothDots();
         var clock = new OwnerClock();
         var planned = BardPolicy.Create(new BardPolicyOptions { Tuning = BardTuning.Prior, Clock = clock });
 
-        Assert.True(planned.PlannerLoopEnabled, "a clock must switch the execution loop on");
+        Assert.True(planned.PlannerLoopEnabled, "a clock must switch the owner on");
 
-        for (var frame = 0; frame < 20; frame++)
+        const int frames = 20;
+        for (var frame = 0; frame < frames; frame++)
         {
             world.Advance(frame == 0 ? 100 : 250);
             clock.AdvanceMs(250);
             var observed = Observe(world);
+            var nowMs = observed.Header.SampledAtMs;
+
+            // ① 两 lane 同帧：先 GCD 再 oGCD，两条都会走 `Refresh`。
             planned.ResolveGcd(observed);
             planned.ResolveOgcd(observed);
+
+            // ③ 真实状态停在当帧。
+            Assert.Equal(nowMs, planned.CurrentPlannerState.NowMs);
         }
 
-        // 方案侧是活的：每帧都在预算内产出并被接受。
+        // ① 一次搜索 = 一次 `PlanAttempts`；两条 lane 不许各算一次。
+        Assert.Equal(frames, planned.PlanAttempts);
+
+        // ② 每次尝试落在"接受"或"空"这两档之一。
+        Assert.Equal(planned.PlanAttempts, planned.PlansAdopted + planned.EmptyPlanAttempts);
         Assert.True(
             planned.PlansAdopted > 0,
-            $"the owner never adopted a plan: attempts={planned.PlanAttempts}");
+            $"the owner never adopted a plan: attempts={planned.PlanAttempts} "
+            + $"adopted={planned.PlansAdopted} empty={planned.EmptyPlanAttempts}");
 
-        // 执行侧是死的：丢弃 `next` 的直接后果。
+        // ④ 生产路径不再执行回路的步。
         Assert.Equal(0, planned.LoopStepsExecuted);
         Assert.Equal(0, planned.LoopProvisionalExecutions + planned.LoopConclusiveExecutions);
-        Assert.Equal(PlanLoopOutcome.NeedsPlan, planned.LastLoopOutcome);
 
-        // **`StalePlan` 是这条缺口的指纹**：不是"没方案"（那是 `ColdStart`），
-        // 而是"方案在、但每帧都被判成已经过时"。它一变，说明 StepAdvance 的
-        // 时刻比对行为被改过，上面的解释就得重写。
-        Assert.Equal(PlanReplanReason.StalePlan, planned.LastLoopReplanReason);
+        // 原来那条缺口指纹（每帧判 `StalePlan`）不该再出现：现在每帧都真的算过一次。
+        Assert.NotEqual(PlanReplanReason.StalePlan, planned.LastLoopReplanReason);
+    }
+
+    /// <summary>
+    /// **验收 3：首步是未来的推进时，本帧就等——不穿过推进去签后面那一发。**
+    ///
+    /// <para>
+    /// 方案形状是 `[推进, 动作]`，推进落在一个 GCD 之后。旧实现在签 token 的循环里写
+    /// `if (step.IsAdvance) continue;`：它越过推进步，把后面那一发提前签出来，于是方案里
+    /// 的时间结构在两条 lane 眼里根本不存在——"先等到 X 再打"退化成了"现在就打"。
+    /// 计划 §3.1 ③ 的原话是"首步是未来推进，输出等待，不穿过推进找动作"。
+    /// </para>
+    /// <para>
+    /// 判据两侧：① 推进还没到时 `FirstIntent.IsUsed` 假、`LastGcdFromFirstIntent` 假
+    /// （lane 回到自己的判据，等于等待）；② 推进到期之后，同一份方案的那一发就签得出来、
+    /// 且由它决定。第二条必不可少：只钉"未到时不签"，一个永远签不出来的实现也能通过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AFutureAdvanceMakesTheLaneWaitInsteadOfSkippingAhead()
+    {
+        var world = WorldWithBothDots();
+        var firstFrame = Observe(world);
+        var nowMs = firstFrame.Header.SampledAtMs;
+
+        // 没有时钟 ⇒ 执行回路不开 ⇒ 缓存里那份方案不会被每帧重算顶掉，
+        // 于是这两帧读到的都是同一条方案的同一个游标。
+        var planned = BardPolicy.Create(BardTuning.Prior);
+        Assert.False(planned.PlannerLoopEnabled);
+
+        var advanceToMs = nowMs + 900;
+        planned.AdoptPlan(AdvanceThenGcdPlan(nowMs, advanceToMs, BardAction.IronJaws));
+
+        // ① 推进还没到：这一帧不签，lane 不会被方案左右。
+        planned.ResolveGcd(firstFrame);
+        Assert.False(
+            planned.FirstIntent.IsUsed,
+            "the first plan step is an advance in the future; signing the action behind it erases the wait");
+        Assert.False(planned.LastGcdFromFirstIntent, "the lane must fall back to its own judgement while waiting");
+
+        // ② 推进到期：同一份方案的那一发现在签得出来，并且真的决定了这一发。
+        world.Advance((advanceToMs - nowMs) + 100);
+        var secondFrame = Observe(world);
+        planned.ResolveGcd(secondFrame);
+        Assert.True(
+            planned.LastGcdFromFirstIntent,
+            $"the advance came due at {advanceToMs}; the action behind it must decide the lane now");
+        Assert.Equal(BardAction.IronJaws, planned.LastGcd);
     }
 
     // ── 夹具 ────────────────────────────────────────────────────────────────
-
     private static PlanFirstIntentToken Token(
         int actionId,
         PlanIntentLane lane,
@@ -726,6 +1022,38 @@ public sealed class PlanFirstIntentTests
     /// <summary>换掉一条方案的视界。游标类判据必须把"越过视界"这条独立理由排除掉。</summary>
     private static PlanCacheEntry WithHorizon(PlanCacheEntry entry, long horizonMs) =>
         entry with { HorizonMs = horizonMs };
+
+    /// <summary>
+    /// 一条 **`[推进, 动作]`** 形状的方案：先等到 <paramref name="advanceToMs"/>，再打那一发。
+    ///
+    /// <para>
+    /// 这个形状不是人造的：`PlanDeadlineSearch` 的推进边就产出 <see cref="PlanStep.Advance"/>，
+    /// 而 `GreedyDiveForSeed` 的注释记着"只做动作不推进会让 `steps=0`"，所以真实方案里
+    /// 推进步与动作步**交替出现**。但既有夹具（<see cref="GcdPlan(long, BardAction, PlanTarget?)"/> 等）
+    /// 全是"只有一步动作"，于是"首步是未来推进"这一档在旧测试里根本没有落点。
+    /// </para>
+    /// <para>
+    /// 视界给到 `now + 20 000`：这条测试要撞的是"推进步还没到"，不能让"越过视界"抢先解释掉它。
+    /// </para>
+    /// </summary>
+    private static PlanCacheEntry AdvanceThenGcdPlan(
+        long nowMs,
+        long advanceToMs,
+        BardAction action,
+        PlanTarget? target = null)
+    {
+        var planAction = new PlanAction(
+            (int)BardActions.Of(action).CanonicalId,
+            PlanActionKind.Gcd,
+            target ?? PlanTarget.EnemyOf(TrainingWorld.MainTargetObjectId, 1));
+
+        return new PlanCacheEntry(
+            PlanStateVersions.Initial,
+            [PlanStep.Advance(advanceToMs), PlanStep.FromAction(planAction)],
+            nowMs,
+            nowMs + 20_000,
+            Score: 0f);
+    }
 
     private static PlanCacheEntry GcdPlan(long nowMs, int actionId, PlanTarget? target = null)
     {
@@ -799,6 +1127,24 @@ public sealed class PlanFirstIntentTests
         Assert.True(Use(world, BardAction.CausticBite), "the dummy must accept Caustic Bite");
         world.Advance(2_500);
         world.Advance(100);
+        return world;
+    }
+
+    /// <summary>
+    /// 同 <see cref="WorldWithBothDots"/>，但停在**一格 GCD 的中间**：动画锁已清零、
+    /// GCD 还剩一千多毫秒，于是宿主算得出 `CanSubmitOgcd == true`。
+    ///
+    /// <para>
+    /// 让路判据要看这一个读数，所以测让路的用例必须落在这种帧上。在"GCD 刚好转好"的帧
+    /// （`weavesThatFit == 0`）让路换不来任何 oGCD，判据会正确地说"不让"——用那种帧去测让路，
+    /// 测到的是另一件事。
+    /// </para>
+    /// </summary>
+    private static SimulatedCombatWorld WorldWithBothDotsMidGcd()
+    {
+        var world = WorldWithBothDots();
+        Assert.True(Use(world, BardAction.IronJaws), "the dummy must accept Iron Jaws");
+        world.Advance(1_000);
         return world;
     }
 

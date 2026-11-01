@@ -54,7 +54,12 @@
 
 ## 当前计划
 
-- [跨职业模型驱动战斗规划器重建计划](plans/2026-10-26-model-based-combat-planner.md) — 职业机制内核、时间化约束与机制义务、无手写策略的离线教师、价值训练与在线滚动规划；**P0 进行中**（契约已冻结、落点已定、最小 oracle 与执行反馈夹具已落地，首轮评审修复中），P1–P6 未开始。不要求旧策略与训练产物兼容。
+- [诗人 Top20 交付计划](<plans/2026-11-01-bard-top20-delivery-plan.md>) — W0 到 W6 七个阶段与各自的退出条件；主判据是逐副本 `P_effective` 比值 R，旧策略整体删除、不留过渡路径。
+- [诗人 Top20 状态表](<plans/2026-11-01-bard-status.md>) — 阶段、门禁、保真、性能、数据、缺口六块的最新实测读数与出处；W0 明细在 `artifacts/reports/w0/`。
+- [诗人 Top20 门禁复核](<plans/2026-11-01-bard-gates-review.md>) — 对现行九步门禁的拟议变更，**未获确认前不生效**；现行判据仍以交付计划与 `combat-routine-release-baseline.md` 为准。
+- [诗人 Top20 解阻任务卡](<plans/2026-10-30-bard-top20-unblock.md>) — 本轮机制纠错与实测；下一步分 WP-MPC、WP-Teacher-dev、WP-Replay，不把 helper 或类型层完成当作生产接管/认证完成。
+- [诗人 Top20 Review 与执行补充](<plans/2026-10-30-bard-top20-refactor-review.md>) — 原审查、阶段记录及纠错；旧完成声明须结合解阻页复核。
+- [跨职业模型驱动战斗规划器重建计划](<plans/2026-10-26-model-based-combat-planner.md>) — 前序设计与阶段记录；当前聚焦诗人 Top20，第二职业暂停，不从旧 P0 标记推断实际进度。
 
 ## 归档（非现行）
 

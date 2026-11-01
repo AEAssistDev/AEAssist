@@ -38,6 +38,39 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(ActionAttemptState.Submitted, scheduler.Attempts[0].State);
     }
 
+    /// <summary>
+    /// **一次成功提交只关联一个 <see cref="AttemptId"/>，重复终态不再签发新 attempt**（计划 §6 验收 1 的第五句在宿主侧的落点）。
+    ///
+    /// <para>
+    /// `AttemptLedgerTests.ASuccessfulSubmissionIsLinkedToOneAttemptExactlyOnce` 钉的是历史条数；
+    /// 这一条钉的是**签发处**：`LastResult.AttemptId` 必须就是那条 attempt 自己的 id，
+    /// 且重复确认不会让 `SubmittedCount` 涨、不会多出第二条 attempt——一个"每次结算都新建一条"的实现
+    /// 在 ledger 上是干净的（历史里每条都对应一条 attempt），只有从这个入口看才露馅。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ASubmissionLinksItsResultToTheOneAttemptItCreated()
+    {
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 2_500, duration: 2_500), host, new TestRotation(Intent(10)), true, false));
+
+        var id = scheduler.LastResult.AttemptId;
+        Assert.NotNull(id);
+        Assert.Equal(scheduler.Attempts[0].Id, id!.Value);
+        Assert.Equal(1L, scheduler.SubmittedCount);
+
+        // 两次确认：第一次结算这一发，第二次匹配不到任何在途 attempt（记 External），
+        // 两条都不许让提交计数或 attempt 条数再涨。
+        var first = new CombatEvent(CombatEventKind.ActionEffect, 7, 10, 101, 2, 1);
+        var second = new CombatEvent(CombatEventKind.ActionEffect, 7, 10, 101, 2, 2);
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(101, gcd: 2_500, duration: 2_500), host, null, true, false), [first, second], 101);
+
+        Assert.Single(scheduler.Attempts);
+        Assert.Equal(1L, scheduler.SubmittedCount);
+        Assert.Equal(ActionAttemptState.Confirmed, scheduler.Attempts[0].State);
+    }
+
     [Fact]
     public void HostReceivesFrozenLocationTarget()
     {

@@ -229,7 +229,14 @@ public sealed class PlanValueGuidanceTests
     {
         var start = Start(out var kernel);
         var buffer = new PlanAction[PlanCapacity.CandidateActions];
-        var horizons = new long[] { 1_200, 1_800 };
+        // **`h=600` 是那一层"没有可补的差距"。**
+        //
+        // 2026-10-30 修掉 `owns-any-status` 只读第一个 id 的缺陷之后，`1_200` 与 `1_800`
+        // 上都出现了可补差距（660 → 840、880 → 1240），"至少一层并列"的样本
+        // 因此不再存在——不是读数变差，而是搜索域真的变宽了。`h=600` 上三者同为 400
+        //（`oracle == greedy == guided`）：这一格短到放不下"纷乱箭(107) → 辉煌箭(7409)"
+        // 这一对（中间隔一整格 GCD 2 500 ms），没有可补的差距，正是这条断言要的证据。
+        var horizons = new long[] { 600, 1_200, 1_800 };
 
         var strictlyBetter = 0;
         var tied = 0;

@@ -50,8 +50,13 @@ public sealed class BardPlannerBridgeTests
 
         Assert.Equal(1, bridge.AdvanceCount);
         Assert.NotNull(kind);
-        // 事件必须落在 (now, now + 2s] 里：推进不解过去的事件，也不解视界外的。
-        Assert.InRange(atMs, 3_001, 5_000);
+        // 事件必须落在 (now, now + 视界] 里：推进不解过去的事件，也不解视界外的。
+        //
+        // 视界本身**不是**这条测试的判据：它是"搜索往前看多远"，随 GCD 周期走
+        // （见 `BardPlannerBridge.EventHorizonMs` 的注释：原来写死 2_000，比一格 GCD 的
+        // 2_500 还短，于是方案结构上串不起两个 GCD）。这里只钉"落在视界内"这件事，
+        // 所以读公开的读数而不是复述一个数字——写死 5_000 会让下一次调视界时这条测试假红。
+        Assert.InRange(atMs, 3_001, 3_000 + bridge.EventHorizonMilliseconds);
         Assert.True(bridge.State.NowMs >= 3_000);
     }
 
@@ -212,9 +217,8 @@ public sealed class BardPlannerBridgeTests
 
         Assert.True(bridge.PlannerLoopEnabled);
         Assert.True(
-            bridge.LoopReplanRequests > 0,
-            $"the loop never asked for a plan: outcome={bridge.LastLoopOutcome}, reason={bridge.LastLoopReplanReason}");
-        Assert.True(bridge.PlanAttempts > 0, "the loop asked but the bridge never ran a search");
+            bridge.PlanAttempts > 0,
+            $"the bridge never ran a search: outcome={bridge.LastLoopOutcome}, reason={bridge.LastLoopReplanReason}");
         Assert.Equal(
             bridge.PlanAttempts,
             bridge.PlansAdopted + bridge.EmptyPlanAttempts);
@@ -225,15 +229,25 @@ public sealed class BardPlannerBridgeTests
     }
 
     /// <summary>
-    /// **两次产出方案之间有下限，被压下的请求要计数。**
+    /// **每个决策帧都跑一次搜索，没有重算间隔下限。**
     ///
     /// <para>
-    /// 没有下限时，一个"预算内总也搜不出完整轨迹"的世界会让每一帧都付一次 800µs——
-    /// 那不是"更及时"，是每帧固定烧掉一截预算。下限期间不是忽略：`DeferredReplans` 涨。
+    /// 这条测试原来钉的是相反的行为（`MinReplanIntervalMs = 250` 会压下除第一帧之外的
+    /// 每次尝试，于是 <c>PlanAttempts == 1</c>、<c>DeferredReplans == 9</c>）。那个行为
+    /// **在相位上是错的**：方案的第一步取决于**这一刻**世界里哪些动作合法，而节流让方案
+    /// 总是产出于 GCD 未就绪的那一帧（首步因此是 oGCD）；等 GCD 转好时缓存里那份方案的
+    /// 首步仍然是 oGCD。实测（600 帧 / 60 秒）节流时 `gcdFromPlan = 0`、`handed = 21`，
+    /// 去掉后 `gcdFromPlan = 473`、`handed = 45`。
+    /// </para>
+    /// <para>
+    /// 于是这条测试现在钉两件事：① 同一帧时刻发布 10 次 ⇒ 10 次都搜索（计划 §3.1 ②
+    /// 的"每个决策帧跑一次"，而 <c>DeferredReplans</c> 恒 0 就是"没有节流"的指纹）；
+    /// ② 每次仍然**只算一次**（加法恒等式 `PlanAttempts == PlansAdopted + EmptyPlanAttempts`），
+    /// 这一半防的是"每条 lane 各记一次"那类偏离。
     /// </para>
     /// </summary>
     [Fact]
-    public void ReplanAttemptsAreThrottledInFrameTime()
+    public void EveryDecisionFrameRunsOneSearchAndThereIsNoThrottle()
     {
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
@@ -242,7 +256,6 @@ public sealed class BardPlannerBridgeTests
         var bridge = new BardPlannerBridge(clock: clock);
         var observation = new BardObservation();
 
-        // 同一帧时刻重复投影：`MinReplanIntervalMs = 250` 会压下除第一帧之外的每次尝试。
         for (var index = 0; index < 10; index++)
             Assert.True(harness.Publish(combatFrame =>
             {
@@ -251,9 +264,12 @@ public sealed class BardPlannerBridgeTests
             }));
 
         Assert.True(bridge.PlannerLoopEnabled);
-        Assert.True(bridge.LoopReplanRequests > 1, "the fixture needs the loop to keep asking");
-        Assert.Equal(1, bridge.PlanAttempts);
-        Assert.Equal(bridge.LoopReplanRequests - 1, bridge.DeferredReplans);
+        Assert.Equal(10, bridge.PlanAttempts);
+        Assert.Equal(0, bridge.DeferredReplans);
+        Assert.Equal(
+            bridge.PlanAttempts,
+            bridge.PlansAdopted + bridge.EmptyPlanAttempts);
+        Assert.Equal(PlanLoopOutcome.NeedsPlan, bridge.LastLoopOutcome);
     }
 
     /// <summary>
@@ -603,16 +619,102 @@ public sealed class BardPlannerBridgeTests
     }
 
     /// <summary>
-    /// **`ProjectedState` 是投影起点，`State` 是推进之后**——`DeclaredVersions` 只与前者配对。
+    /// **敌人身上的 DoT 槽位必须带锁定快照，否则搜索整条链读不出分数。**
     ///
     /// <para>
-    /// 评审指出：两个状态属性并排暴露、名字都不带方向，而版本是按**推进前**的状态派生的。
-    /// 把 `State` 当 `live` 传给 `Step(live, declared)` 会让"版本属于起点、状态属于下一步"
-    /// 错配，而读数上完全看不出来。这条把两者的关系钉死。
+    /// 这条钉的是一次**静默的全面失效**：槽位的 `DotSnapshot` 曾经恒为
+    /// <see cref="PlanDotSnapshot.Unlocked"/>（注释说"观测层不报面板数"，而观测层其实从 W1 起
+    /// 就逐帧给出 `BardState.CausticSnapshotMultiplier`/`StormSnapshotMultiplier`）。
+    /// 后果不是精度下降：`BardRewardModel.TryResolveTickWindow` 对未知倍率返回 false，
+    /// 于是 `DotSlotValueOver` → `PassiveValueOver` → `TransitionReward` 一路 NaN，
+    /// 任何跨过 DoT 区间的边都读不出分，播种的 incumbent 被打分丢掉，`HasPlan` 恒假。
+    /// 实测（800 µs 生产预算、600 帧）是 `PlanAttempts=117`、`PlansAdopted=0`——
+    /// 读数上完全看不出"规划器从来没产出过方案"。
+    /// </para>
+    /// <para>
+    /// 判据分三层，缺一层就测不出上面那句话：① DoT 槽位**锁定了**且倍率是观测值；
+    /// ② 非 DoT 状态**保持未锁定**（"这不是 DoT"与"读不到"不能混为一谈）；
+    /// ③ 倍率读不到时**不编一个 1.0**，仍然未锁定。
     /// </para>
     /// </summary>
     [Fact]
-    public void ProjectedStateIsTheStartAndStateIsTheAdvancedResult()
+    public void TheProjectedDotSlotsCarryTheObservedSnapshotMultiplier()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+        harness.Statuses.Add(new StatusSnapshot(7, 1_200, 1, 30_000, 1));
+        harness.Statuses.Add(new StatusSnapshot(7, 1_201, 1, 30_000, 1));
+        // 一条非 DoT 的 debuff：它必须留在未锁定档。
+        harness.Statuses.Add(new StatusSnapshot(7, 1_255, 1, 30_000, 1));
+
+        // 观测层给的是**施加那一刻**的面板倍率；1.15 对应挂猛者时的快照。
+        const float multiplier = 1.15f;
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            observation.SetDotSnapshotMultipliers(multiplier, multiplier);
+            bridge.AdvanceThroughOneEvent(observation, frame);
+        }));
+
+        var statuses = bridge.State.Enemies[0].Statuses;
+        var caustic = Find(statuses, 1_200);
+        var storm = Find(statuses, 1_201);
+        var other = Find(statuses, 1_255);
+
+        Assert.True(caustic.DotSnapshot.IsLocked);
+        Assert.True(storm.DotSnapshot.IsLocked);
+        // 倍率是**观测值**，不是 `OneMilli` 这样的默认值：拿默认值填等于声称"没有团辅"。
+        Assert.Equal(1_150, caustic.DotSnapshot.DamageMultiplierMilli);
+        Assert.Equal(1_150, storm.DotSnapshot.DamageMultiplierMilli);
+        // 锁定时刻不晚于当帧：搜索需要的是一个已知的、可用来给跳窗定界的时刻。
+        Assert.Equal(3_000L, caustic.DotSnapshot.LockedAtMs);
+
+        // ② 非 DoT 状态留未锁定。
+        Assert.False(other.DotSnapshot.IsLocked);
+
+        // ③ 倍率读不到（这里是 0，观测层未初始化时的默认值）⇒ 不锁定，而不是记成"1.0 倍"。
+        var unread = new BardPlannerBridge();
+        var unreadObservation = new BardObservation();
+        Assert.True(harness.Publish(frame =>
+        {
+            unreadObservation.Refresh(frame);
+            unreadObservation.SetDotSnapshotMultipliers(0f, 0f);
+            unread.AdvanceThroughOneEvent(unreadObservation, frame);
+        }));
+        Assert.False(Find(unread.State.Enemies[0].Statuses, 1_200).DotSnapshot.IsLocked);
+    }
+
+    private static PlanStatusSlot Find(PlanEnemyStatusTable statuses, uint statusId)
+    {
+        for (var index = 0; index < PlanCapacity.EnemyStatusesPerEnemy; index++)
+        {
+            if (statuses[index].StatusId == statusId)
+                return statuses[index];
+        }
+
+        throw new InvalidOperationException($"status {statusId} is not on the projected enemy");
+    }
+
+    /// <summary>
+    /// **`State` 与 `ProjectedState` 就是本帧投影，桥不再把它们推到未来。**
+    ///
+    /// <para>
+    /// 评审当初指出的是：两个状态属性并排暴露、名字都不带方向，而版本是按**推进前**的状态派生的，
+    /// 把 `State` 当 `live` 传给 `Step(live, declared)` 会让"版本属于起点、状态属于下一步"错配。
+    /// 那正是 2026-10-30 摘掉执行回路之前的样子。
+    /// </para>
+    /// <para>
+    /// 现在桥里没有那一步了——计划 §3.1 ③："生产 bridge 不调用模拟执行回路，也不把自身权威状态
+    /// 推进到未来"。于是两者**逐位相等**，而且等于帧时刻；`LastEventAtMs` 仍在，但它只是
+    /// "下一个机制边界在哪"的读数，不再写回状态。这条测试钉的就是这件事：
+    /// 谁要是又把 `_state` 推到未来，这里会红。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheBridgeStopsItsStateAtTheCurrentFrame()
     {
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
@@ -627,10 +729,10 @@ public sealed class BardPlannerBridgeTests
         }));
 
         Assert.Equal(3_000, bridge.ProjectedState.NowMs);
-        Assert.True(
-            bridge.State.NowMs >= bridge.ProjectedState.NowMs,
-            $"state must not move backwards: projected={bridge.ProjectedState.NowMs} advanced={bridge.State.NowMs}");
+        Assert.Equal(3_000, bridge.State.NowMs);
         Assert.True(bridge.AdvanceCount > 0);
+        // 下一个机制边界仍是读数，且它一定在未来——只是不再写回 `State`。
+        Assert.True(bridge.LastEventAtMs > bridge.State.NowMs);
     }
 
     /// <summary>

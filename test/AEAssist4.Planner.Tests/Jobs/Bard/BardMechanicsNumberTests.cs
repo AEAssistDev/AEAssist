@@ -106,16 +106,12 @@ public sealed class BardMechanicsNumberTests
     }
 
     /// <summary>
-    /// **诗心上限按歌分：军神 4、放浪神 3、贤者 0（不给层数）**，且到上限后灵魂之声不再涨。
-    ///
-    /// <para>
-    /// 手算：军神连给 9 层 → 停在 4 层、灵魂之声 <c>4 × 5 = 20</c>（第 5 层起"没有获得"，
-    /// 所以灵魂之声也不加 —— 满层判定在真机上同样是浪费）。
-    /// 把上限写成统一的 4 会让放浪神多攒一层；把"到上限仍加灵魂之声"会让灵魂之声虚高。
-    /// </para>
+    /// 诗心上限按歌分：军神 4、放浪神 3、贤者 0。满层不阻止获得事件给灵魂之声。
+    /// 手算：连续获得 9 次诗心，层数到上限，但灵魂之声仍为 9 × 5 = 45。
+    /// 官方 Soul Voice 特性与本地 FFLogs 满层量谱事件共同支持此预期。
     /// </summary>
     [Fact]
-    public void RepertoireCapFollowsTheSongAndStopsSoulVoice()
+    public void RepertoireCapFollowsTheSongButDoesNotStopSoulVoice()
     {
         Assert.Equal(4, BardMechanics.MaxRepertoireFor(BardMechanics.SongArmysPaeon));
         Assert.Equal(3, BardMechanics.MaxRepertoireFor(BardMechanics.SongWanderersMinuet));
@@ -137,8 +133,7 @@ public sealed class BardMechanicsNumberTests
                 BardMechanics.GrantRepertoire(ref state, 1, 0);
 
             Assert.Equal(cap, BardMechanics.GaugeOf(state, PlanGaugeField.Repertoire));
-            // 灵魂之声 = 层数 × 5，且**到上限之后不再涨**。
-            Assert.Equal(cap * BardMechanics.SoulVoicePerRepertoire, BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice));
+            Assert.Equal(45, BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice));
         }
     }
 
@@ -156,17 +151,15 @@ public sealed class BardMechanicsNumberTests
         Assert.Equal(5, BardMechanics.SoulVoicePerRepertoire);
         Assert.Equal(100, BardMechanics.MaxSoulVoice);
 
-        // 灵魂之声的增量按**实际获得**的层数算（到上限之后不再涨），所以逐层给：
-        // 军神上限 4 层 ⇒ 灵魂之声 20。
+        // 灵魂之声按获得事件计数，独立于诗心可见层数上限。
         var state = StoppedSongState();
         BardMechanics.SingSong(ref state, BardMechanics.SongArmysPaeon, state.NowMs);
-        var soulBefore = BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice);
 
         for (var grant = 0; grant < 30; grant++)
             BardMechanics.GrantRepertoire(ref state, 1, state.NowMs);
 
         Assert.Equal(4, BardMechanics.GaugeOf(state, PlanGaugeField.Repertoire));
-        Assert.Equal(soulBefore + 20, BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice));
+        Assert.Equal(100, BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice));
 
         // 直接抬到上限附近再给一层：钳在 100。
         var nearCap = state.Clone();
@@ -175,7 +168,7 @@ public sealed class BardMechanicsNumberTests
         BardMechanics.GrantRepertoire(ref nearCap, 1, state.NowMs);
         Assert.Equal(100, BardMechanics.GaugeOf(nearCap, PlanGaugeField.SoulVoice));
 
-        // 上限之外没有"获得"：灵魂之声也不再涨。
+        // 灵魂之声自身的 100 上限仍然有效。
         var atCap = state.Clone();
         atCap.SetGauge(PlanGaugeField.SoulVoice, 100, PlannerClock.UnknownMs, PlanFactStamp.Applied);
         atCap.SetGauge(PlanGaugeField.Repertoire, 4, PlannerClock.UnknownMs, PlanFactStamp.Applied);
@@ -442,6 +435,49 @@ public sealed class BardMechanicsNumberTests
         BardMechanics.AdvanceTo(ref at30000, 30_000);
         Assert.Equal(3, at30000.RecastGroups[groupIndex].Charges);
         Assert.Equal(PlannerClock.UnknownMs, at30000.RecastGroups[groupIndex].NextChargeAtMs);
+    }
+
+    /// <summary>九天连箭在贤者歌内即时给灵魂之声并推进复唱，与自然诗心同义。</summary>
+    [Fact]
+    public void EmpyrealInBalladGrantsSoulVoiceAndAdvancesRecastImmediately()
+    {
+        var kernel = new BardPlanningKernel(120_000);
+        var state = kernel.CreateStart();
+        BardMechanics.SingSong(ref state, BardMechanics.SongMagesBallad, 0);
+        Assert.True(kernel.Apply(state, PlanAction.Of(110, PlanActionKind.Ogcd, PlanTarget.Self), out state, out _));
+        BardMechanics.AdvanceTo(ref state, 600);
+        var group = state.IndexOfRecastGroup(BardActionTable.BloodletterRecastGroup);
+        Assert.Equal(15_000, state.RecastGroups[group].NextChargeAtMs);
+        var action = PlanAction.Of(3558, PlanActionKind.Ogcd, PlanTarget.Self);
+        Assert.True(kernel.IsLegal(state, action, out _));
+        Assert.True(kernel.Apply(state, action, out state, out _));
+        Assert.Equal(7_500, state.RecastGroups[group].NextChargeAtMs);
+        Assert.Equal(5, BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice));
+        Assert.Equal(0, BardMechanics.GaugeOf(state, PlanGaugeField.Repertoire));
+    }
+
+    /// <summary>纷乱箭与鹰眼同存时，两个合法武器技能分别消耗二者，第三个不可用。</summary>
+    [Theory]
+    [InlineData(7409)]
+    [InlineData(16494)]
+    public void BarrageConsumesOnlyItsOwnStatusBeforeHawksEye(int actionId)
+    {
+        var kernel = new BardPlanningKernel(120_000);
+        var state = kernel.CreateStart();
+        state.SelfStatusCount = 2;
+        state.SelfStatuses[0] = new PlanStatusSlot { StatusId = 128, ExpiresAtMs = 10_000, Stamp = PlanFactStamp.Observed };
+        state.SelfStatuses[1] = new PlanStatusSlot { StatusId = 3861, ExpiresAtMs = 30_000, Stamp = PlanFactStamp.Observed };
+        var action = PlanAction.Of(actionId, PlanActionKind.Gcd, PlanTarget.Self);
+        Assert.True(kernel.IsLegal(state, action, out _));
+        Assert.True(kernel.Apply(state, action, out state, out _));
+        Assert.Equal(-1, BardMechanics.IndexOfSelfStatus(state, 128));
+        Assert.True(BardMechanics.IndexOfSelfStatus(state, 3861) >= 0);
+        BardMechanics.AdvanceTo(ref state, 2_500);
+        Assert.True(kernel.IsLegal(state, action, out _));
+        Assert.True(kernel.Apply(state, action, out state, out _));
+        Assert.Equal(-1, BardMechanics.IndexOfSelfStatus(state, 3861));
+        BardMechanics.AdvanceTo(ref state, 5_000);
+        Assert.False(kernel.IsLegal(state, action, out _));
     }
 
     // Muse 曲线的期望值（千分比的乘数 ×1 000 000 便于用整数断言）。

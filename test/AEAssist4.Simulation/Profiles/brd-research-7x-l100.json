@@ -2,9 +2,9 @@
   "id": "brd-research-7x-l100",
   "title": "Bard 7.x level-100 mechanics profile (deployable; B6 ratchet)",
   "schemaVersion": 3,
-  "tableHash": "f546d9e48d1921aa5217dd00501d2b1b94cabd405c68b7ff87cc18a3c8eaf5ea",
+  "tableHash": "bf0e39fba5be4fe336719a21b66ee5a4d81cfc07f0bc193779d65147bd24a8fb",
   "facts": {
-    "factsHash": "5ff77253b3b8bf2a2caf4fced3fdd802fd38acd108efdbc5bb0510219e26725e",
+    "factsHash": "a1fba106c1c4948831179d6727c5ca4fce585d9ad6d59ab0fc4fb7fc176b23dd",
     "actions": 40,
     "statuses": 15
   },

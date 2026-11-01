@@ -31,9 +31,9 @@ public static class PlanCapacity
     /// </para>
     /// <para>
     /// 每格 <see cref="PlanRecastSlot"/> 实测 32 字节，24 格 = 768 字节，
-    /// 比 12 格多花 384 字节。P1 修复轮又加了动作提交计数表（16 格 × 8 字节 = 128）
-    /// 与一个量谱字段（+24）及义务表（8 格 × 40 = 320），`PlannerState` 现为 **7344 字节**（89.6%），
-    /// 仍在 <see cref="StateByteBudget"/> 的 95% 线（7782）以下，**余量 438**。
+    /// 比 12 格多花 384 字节。P1 修复轮又加了动作提交计数表（40 格 × 8 字节 = 320）
+    /// 与一个量谱字段（+24）及义务表（8 格 × 40 = 320），`PlannerState` 现为 **7536 字节**（91.99%），
+    /// 仍在 <see cref="StateByteBudget"/> 的 95% 线（7782）以下，**余量 246**。
     ///
     /// <para>
     /// **义务表那一格是 40 而不是 32 字节**：`TargetObligation` 需要 `RequiredCount` 与
@@ -67,25 +67,38 @@ public static class PlanCapacity
     /// 跟踪"每个动作成功提交了几次"的条数上限（proc 采样的语义键要用它当同刻序号）。
     ///
     /// <para>
-    /// 16 = 诗人今天**声明了 proc 概率的那 7 条动作**（鹰眼挂在 97 / 106 / 3560 / 7406 / 7407 / 16495 / 25783
-    /// 上，`ProcPermille` 是 200 或 350）余量 9 格。**不是**按"全部动作"定的：整表 40 条一格 8 字节
-    /// 就是 320 字节，而真正要问"这是第几次提交"的只有那几条。
-    /// 确切条数由 <c>BardCapacityGateTests</c> 从事实表数出来钉住，不靠这段注释。
+    /// 40 = 事实表的**全部动作**。这一条曾经是 16，按"声明了 proc 概率的那 7 条动作
+    /// （97 / 106 / 3560 / 7406 / 7407 / 16495 / 25783）余量 9 格"定的，理由是
+    /// "真正要问这是第几次提交的只有那几条"。
+    /// </para>
+    /// <para>
+    /// <b>那个理由与 <see cref="PlannerState.RecordActionUse"/> 的实际行为不符。</b>
+    /// 计数对所有动作生效（门禁 <c>TheUseCounterAdvancesForActionsWithoutStatuses</c>
+    /// 钉住这一点，理由写在 <c>BardPlanningKernel.ApplyStatuses</c>：用了几次只有一个答案，
+    /// 不该因为这一发顺带挂了什么而改变）。于是任何走过 16 条以上**不同**动作的深搜
+    /// 都会在 <see cref="PlannerState.RecordActionUse"/> 里抛，症状是"计划一个都交不出来"
+    /// —— 实测 12 格视界 × 800µs 预算下 216 次尝试里 204 次撞在这里。
+    /// </para>
+    /// <para>
+    /// 40 格 × 8 字节 = 320 字节：<see cref="PlannerState"/> 从 7344 涨到 7536（91.99%），
+    /// 95% 线 7782，**余量 246**。按整表定容量是刻意的：容量比消费者的需要窄，
+    /// 就会在"消费者其实已经更宽"之后才炸，而炸的位置离原因很远。
     /// </para>
     /// <para>
     /// 容量不足时 <see cref="PlannerState.RecordActionUse"/> **抛**，不静默不记：
     /// 不记的那条动作，随机键的序号永远停在第 1 次，症状只是"buff 覆盖率偏高"。
-    /// 门禁测试 <c>EveryProcGatedActionIsRepresentable</c> 在事实表新增带概率的动作而这里没跟上时红。
+    /// 门禁测试 <c>EveryActionInTheFactTableIsRepresentable</c> 与 <c>ProcGatedActionCountMatchesTheCapacity</c>
+    /// 在事实表变动而这里没跟上时红。
     /// </para>
     /// </summary>
-    public const int ActionUseCounters = 16;
+    public const int ActionUseCounters = 40;
     /// <summary>
     /// 状态里跟踪的义务条数上限。
     ///
     /// <para>
     /// 8 = "一个窗口里同时欠着几件事"的合理上界（防击退 + 减伤覆盖 + 一次指定动作 + 一次触发）。
     /// 每格 <see cref="PlanObligationSlot"/> 实测 **40** 字节，8 格 = 320 字节；
-    /// <see cref="PlannerState"/> 现 **7344** 字节（89.6%），95% 线 7782，**余量 438** —— 装得下，但只剩约 10 格的空间。
+    /// <see cref="PlannerState"/> 现 **7536** 字节（91.99%），95% 线 7782，**余量 246** —— 装得下，但只剩约 6 格的空间。
     /// </para>
     /// <para>
     /// 超容量时 <see cref="PlannerState.TryAddObligation"/> **返回 false**（不抛）：

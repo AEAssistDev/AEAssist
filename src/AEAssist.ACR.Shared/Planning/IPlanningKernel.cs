@@ -245,6 +245,80 @@ public interface IPlanningKernel
     ulong ModelHash => 0UL;
 
     /// <summary>
+    /// <see cref="Apply"/> 的**按场景枚举**重载：机会节点由 <paramref name="source"/> 裁决，
+    /// 而不是走 `floor(n·p)` 那条单轨迹。
+    ///
+    /// <para>
+    /// <b>为什么是重载而不是给 <see cref="Apply"/> 加参数。</b>加参数会让 4 个实现者与 150 多处
+    /// 调用点全部要回答"我现在是哪一档"，而正确答案其实由"有没有场景"决定。
+    /// 默认实现**忽略来源、转发到无场景那条**，于是纯机制内核（玩具、脚本、测试替身）
+    /// 一行都不用改，语义也逐位不变——它们本来就不掷骰。
+    /// </para>
+    /// <para>
+    /// <b><paramref name="source"/> 为 <c>null</c> 必须与不传完全等价</b>：那表示"这次搜索没有声明场景"，
+    /// 于是退回求积。<c>null</c> 不是"随机坏了"。
+    /// </para>
+    /// </summary>
+    /// <param name="state">入口状态。</param>
+    /// <param name="action">要应用的动作（假定已通过 <see cref="IsLegal"/>）。</param>
+    /// <param name="source">场景来源；<c>null</c> 表示按求积。</param>
+    /// <param name="nextState">下一状态。</param>
+    /// <param name="effectiveAtMs">生效时刻。</param>
+    bool Apply(
+        in PlannerState state,
+        in PlanAction action,
+        IPlanRandomSource? source,
+        out PlannerState nextState,
+        out long effectiveAtMs)
+    {
+        _ = source;
+        return Apply(state, action, out nextState, out effectiveAtMs);
+    }
+
+    /// <summary>
+    /// <see cref="AdvanceToNextEvent"/> 的**按场景枚举**重载：推进途中跨过的机会节点
+    /// 由 <paramref name="source"/> 裁决。默认实现忽略来源、转发。
+    /// </summary>
+    /// <param name="state">入口状态。</param>
+    /// <param name="horizonMs">视界。</param>
+    /// <param name="source">场景来源；<c>null</c> 表示按求积。</param>
+    /// <param name="nextState">推进后的状态。</param>
+    /// <param name="atMs">下一个事件。</param>
+    bool AdvanceToNextEvent(
+        in PlannerState state,
+        long horizonMs,
+        IPlanRandomSource? source,
+        out PlannerState nextState,
+        out PlanEventKey atMs)
+    {
+        _ = source;
+        return AdvanceToNextEvent(state, horizonMs, out nextState, out atMs);
+    }
+
+    /// <summary>
+    /// <see cref="AdvanceTo(in PlannerState, long, in PlanRandomOutcome, IPlanEventSink?)"/> 的
+    /// **按场景枚举**重载：推进途中跨过的机会节点由 <paramref name="source"/> 裁决。
+    ///
+    /// <para>
+    /// 默认实现转发到无场景那条（<c>null</c> 与不传等价）。真正实现场景语义的机制自己覆写：
+    /// 今天只有 <c>BardPlanningKernel</c>，因为只有它会跨过诗心/鹰眼这类判定边界。
+    /// </para>
+    /// </summary>
+    /// <param name="state">入口状态。</param>
+    /// <param name="toMs">推进到哪一刻（必须严格晚于 <c>state.NowMs</c>）。</param>
+    /// <param name="source">场景来源；<c>null</c> 表示按求积。</param>
+    /// <param name="events">可选的事件接收端；<c>null</c> 表示不收集。</param>
+    PlanTransitionResult AdvanceTo(
+        in PlannerState state,
+        long toMs,
+        IPlanRandomSource? source,
+        IPlanEventSink? events)
+    {
+        _ = source;
+        return AdvanceTo(state, toMs, PlanRandomOutcome.None, events);
+    }
+
+    /// <summary>
     /// **动作转移的唯一入口**：应用一个动作，拿到"下一状态 + 生效时刻 + 区间收益 + 待裁决随机"。
     ///
     /// <para>

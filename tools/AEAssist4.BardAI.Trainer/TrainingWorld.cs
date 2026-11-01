@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
@@ -20,6 +21,57 @@ public static class TrainingWorld
 
     /// <summary>主目标 ObjectId（与模拟器一致）。</summary>
     public const ulong MainTargetObjectId = 7;
+
+    /// <summary>
+    /// 第二个敌对落点（双 boss 副本才铺）。与 <see cref="MainTargetObjectId"/> 平级、独立的实体。
+    ///
+    /// <para>
+    /// 它存在的理由是 m2s：那份副本是两个 boss 交替上场，日志里 22.8 % 的诗人施法落在**另一个
+    /// boss** 上（20 份 parse 共 7591 发里 1731 发）。单目标重放把这些全算在主 boss 头上，
+    /// 于是"这个 DoT 挂在谁身上"根本表达不出来。
+    /// </para>
+    /// <para>
+    /// **只有确认打在第二个 boss 上的施法才落这里。** 2026-10-31 第一次尝试把日志归成 `party`
+    /// 的敌对动作**全部**丢到第二落点，代价是严格 cast 93.8 % → 76.6 %：`party` 那个分类里
+    /// 混着"第二个 boss"与"小怪"，而小怪本该打主 boss。现在 `ClassifyTarget` 能分出 `boss2`，
+    /// 所以只把 `boss2` 挪过来。
+    /// </para>
+    /// </summary>
+    public const ulong SecondaryTargetObjectId = 8;
+
+    /// <summary>
+    /// 小怪的落点（有 add 的副本才铺）。与主目标、第二 boss 平级、独立的实体。
+    ///
+    /// <para>
+    /// 它存在的理由是 §5.2 第 6 条那句「**不能为了匹配把 add 合并为 boss**」：m2s 里
+    /// 三条 DoT 施法（`7406`/`7407`/`3560`）按桶是 `boss=276 / boss2=257 / party=52`，而 `party`
+    /// 那 52 发回原始 `events.jsonl` 按 `targetID` 符号重数后是 **309 条全正 id**（`dotNeg=0`）
+    /// ⇒ 全是真实小怪，一条环境哨兵都没有。此前它们两种 `SECOND_TARGET` 配置下都落主 boss，
+    /// 正是判据点名禁止的"合并"。
+    /// </para>
+    /// <para>
+    /// **只有单目标 DoT 施加（`7406`/`7407`/`3560`）在 `party` 桶里才落这里。** 其余 `party`
+    /// 敌对动作不挪：`party` 还混着环境落点（负 targetID 的 AoE 哨兵），而 AoE 动作打小怪本身
+    /// 就该由主目标代表——§36 那条"不猜"的经验仍然适用，这里只对**不可能有 AoE 落点**的
+    /// 单目标 DoT 动作开这个口。
+    /// </para>
+    /// </summary>
+    public const ulong AddTargetObjectId = 9;
+
+    /// <summary>
+    /// 小怪落点的**全部格子**（3 个）。索引 0 就是 <see cref="AddTargetObjectId"/>。
+    ///
+    /// <para>
+    /// **为什么要三格而不是一格。** 60 份 parse 的小怪 DoT 窗口按 actor 集中度：最强的 1 个覆盖
+    /// **83.6 %**、前 2 个 **96.7 %**、前 3 个 **100 %**。只有一格时剩下 16.4 % 要么丢掉（判据欠账），
+    /// 要么塞进同一格（add 之间互相合并，§5.2 第 6 条禁止）。三格把这件事做到结构与日志同形：
+    /// 每份 parse 里窗口最多的前三个 actor 各占一格，剩下的才如实留在残差里。
+    /// </para>
+    /// <para>
+    /// 三格是**上界**而不是常数：`Create` 的 `addSlots` 决定实际铺几个，没有小怪的日志铺 0 个。
+    /// </para>
+    /// </summary>
+    public static readonly ulong[] AddTargetObjectIds = [9, 10, 11];
 
     /// <summary>训练跑道等级。</summary>
     public const byte Level = 100;
@@ -74,7 +126,24 @@ public static class TrainingWorld
     /// ——`--opener=3g100` 在旧跑道上会静默退化成"没有起手"。opener 对照必须用 pull 跑道。
     /// </para>
     /// </summary>
-    public static SimulatedCombatWorld Create(bool pullReady = true, long? gcdDurationMs = null)
+    /// <param name="secondTarget">
+    /// 是否多铺一个敌对落点（<see cref="SecondaryTargetObjectId"/>）。默认 **false**：绝大多数跑道是单目标，
+    /// 多一个敌对实体会改掉"敌人数量"这类事实，从而改掉所有读它的机制。只有双 boss 副本的重放传 true。
+    /// </param>
+    /// <param name="addTarget">
+    /// 是否多铺一个小怪落点（<see cref="AddTargetObjectId"/>）。默认 **false**，理由同上：多一个敌对实体
+    /// 会改掉"敌人数量"这类事实。只有确实有 add 目标 DoT 施法的重放传 true。
+    /// </param>
+    /// <param name="addSlots">
+    /// 铺几个小怪落点（0–3，见 <see cref="AddTargetObjectIds"/>）。0 与 `addTarget: false` 等价。
+    /// 由重放按"这份日志里有多少个不同的小怪 actor 真被打过 DoT"决定，见 §53。
+    /// </param>
+    public static SimulatedCombatWorld Create(
+        bool pullReady = true,
+        long? gcdDurationMs = null,
+        bool secondTarget = false,
+        bool addTarget = false,
+        int addSlots = 0)
     {
         // 每次建世界都核：这是训练/评测的唯一入口，profile 漂了必须在这里停，
         // 而不是等读数异常再有人怀疑"机制口径换了"。
@@ -101,7 +170,7 @@ public static class TrainingWorld
         world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
         world.SetEncounter(SimulatedCombatWorld.DefaultEncounter);
         world.SetUserTargetObservation(TargetObservationOrigin.User, MainTargetObjectId, CombatEntityCategory.Hostile);
-        world.SetEntities([Friendly(PartyMemberObjectId), Hostile(MainTargetObjectId, Vector3.Zero, "Training Dummy")]);
+        world.SetEntities(Entities(secondTarget, addTarget, addSlots));
         world.SetParty([
             new PartyMemberSnapshot(1, PartyMemberObjectId, JobId.Bard, Level, 100, 100, 10_000, 10_000, false)
             {
@@ -139,6 +208,30 @@ public static class TrainingWorld
         return world;
     }
 
+    /// <summary>
+    /// 这条跑道铺哪些实体。落点按需叠加：主目标永远有，第二 boss 与小怪各自可独立打开。
+    /// 顺序固定（友善 → 主 → 第二 boss → 小怪），因为 `SetEntities` 的顺序会影响"敌人数量"之外的
+    /// 一些读数（例如取第一个敌对做默认目标），固定顺序让三条组合之间没有额外差异。
+    /// </summary>
+    private static SimEntity[] Entities(bool secondTarget, bool addTarget, int addSlots = 0)
+    {
+        var entities = new List<SimEntity>(7) { Friendly(PartyMemberObjectId), Hostile(MainTargetObjectId, Vector3.Zero, "Training Dummy") };
+        if (secondTarget)
+            entities.Add(Hostile(SecondaryTargetObjectId, new Vector3(0f, 0f, 5f), "Training Dummy 2"));
+        // `addTarget: true` 且没给 `addSlots` 时至少铺一格——旧调用点（以及只传布尔的那条路）
+        // 行为逐位不变；新调用点用 `addSlots` 精确说要几格。
+        var slots = addTarget ? Math.Clamp(addSlots <= 0 ? 1 : addSlots, 1, AddTargetObjectIds.Length) : Math.Clamp(addSlots, 0, AddTargetObjectIds.Length);
+        for (var index = 0; index < slots; index++)
+        {
+            entities.Add(Hostile(
+                AddTargetObjectIds[index],
+                new Vector3(0f, 0f, 10f + (index * 5f)),
+                index == 0 ? "Training Add" : $"Training Add {index + 1}"));
+        }
+
+        return [.. entities];
+    }
+
     private static SimEntity Friendly(ulong id) => new(
         new EntitySnapshot(id, 1, CombatEntityCategory.Friendly, Vector3.Zero, 0, 0, null, null, null, null,
             true, false, false, null, DummyHp, DummyHp, null, null, null)
@@ -152,8 +245,7 @@ public static class TrainingWorld
         new EntitySnapshot(id, 1, CombatEntityCategory.Hostile, position, 1, 0, null, null, null, null,
             true, true, false, true, DummyHp, DummyHp, null, null, null)
         {
-            IsBoss = id == MainTargetObjectId,
-            ShieldPercent = 0
+            IsBoss = id is MainTargetObjectId or SecondaryTargetObjectId,            ShieldPercent = 0
         },
         name);
 }

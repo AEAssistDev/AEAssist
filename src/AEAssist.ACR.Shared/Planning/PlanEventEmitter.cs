@@ -26,6 +26,7 @@ public struct PlanEventEmitter
     private readonly int _epoch;
     private readonly PlanRandomPolicy _policy;
     private readonly PlanRandomOutcome _outcome;
+    private readonly IPlanRandomSource? _source;
     private int _sequence;
     private PlanRandomRequest _request;
     private PlanRandomKey _pendingKey;
@@ -50,6 +51,34 @@ public struct PlanEventEmitter
         _epoch = epoch;
         _policy = policy;
         _outcome = outcome;
+        _source = null;
+        _sequence = 0;
+        _request = PlanRandomRequest.None;
+        _pendingKey = PlanRandomKey.None;
+        _stopped = false;
+        Overflowed = false;
+    }
+
+    /// <summary>
+    /// 建一个**按场景枚举**的发射器：每个待裁决判定交给 <paramref name="source"/> 裁决。
+    ///
+    /// <para>
+    /// 这是替掉 `floor(n·p)` 单轨迹的那条路（见 <see cref="PlanRandomPolicy.Scenario"/>）：
+    /// 同一条世界线上所有候选用同一个来源，于是"配对随机场景"成立；
+    /// 换一个 seed 就是另一条世界线。**来源为 <c>null</c> 时退回求积**——
+    /// 那仍然是"没有场景声明"的诚实口径，而不是"随机坏了"。
+    /// </para>
+    /// </summary>
+    /// <param name="sink">接收端；<c>null</c> 表示不收集事件。</param>
+    /// <param name="epoch">这次结算的世代号（调用方保证单调）。</param>
+    /// <param name="source">场景来源；<c>null</c> 时退回 <see cref="PlanRandomPolicy.Quadrature"/>。</param>
+    public PlanEventEmitter(IPlanEventSink? sink, int epoch, IPlanRandomSource? source)
+    {
+        _sink = sink;
+        _epoch = epoch;
+        _policy = source is null ? PlanRandomPolicy.Quadrature : PlanRandomPolicy.Scenario;
+        _outcome = PlanRandomOutcome.None;
+        _source = source;
         _sequence = 0;
         _request = PlanRandomRequest.None;
         _pendingKey = PlanRandomKey.None;
@@ -171,6 +200,29 @@ public struct PlanEventEmitter
 
         if (_policy == PlanRandomPolicy.Quadrature)
         {
+            outcome = new PlanRandomOutcome(request.Key, PlanRandomSampler.Quadrature(request));
+            return true;
+        }
+
+        if (_policy == PlanRandomPolicy.Scenario)
+        {
+            // **来源答不了就退回求积**，而不是"停下等世界"：这一档的语义是
+            // "我在按场景枚举"，一个答不了某个键的来源不是世界没裁决，
+            // 而是这个场景没覆盖到它。退回求积让搜索继续，且与不声明场景时逐位一致。
+            //
+            // **答案必须对上被问的那个键**：这一句不是防御性编程，是"世界未来不可见"的
+            // 唯一执行点。来源拿到的是 request，答回来的却是自己的 key——若它答的是
+            // 一个未来时刻的判定（例如实现里按"最近一次请求"而不是"这次请求"裁决），
+            // 照单全收就等于让当前决策读到未来的运气，而读数上只会显示"分数略高"。
+            // Explicit 档一直有这个校验（见下面 `_outcome.Answers`），Scenario 档不能少。
+            if (_source is not null
+                && _source.TryJudge(request, out var scenario)
+                && scenario.Answers(request.Key))
+            {
+                outcome = scenario;
+                return true;
+            }
+
             outcome = new PlanRandomOutcome(request.Key, PlanRandomSampler.Quadrature(request));
             return true;
         }

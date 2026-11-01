@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -109,6 +111,7 @@ public static class FidelityCommand
         string? generatedOn = null;
         string? thresholdsPath = null;
         string? output = null;
+        string? castLedgerPath = null;
         var all = false;
         var reportOnly = false;
         foreach (var argument in args)
@@ -149,6 +152,16 @@ public static class FidelityCommand
                 continue;
             }
 
+            // §4.1 的行级对账表：单独一份 JSONL 落点，与报告同源但不同文件。
+            // 不做成报告里的一个数组，是因为它逐条事件、每场几万行——塞进被棘轮读的
+            // `artifacts/reports/fidelity/*.json` 会让那份报告的 diff 没法读，也会让
+            // `FidelityGateTests` 的"两跑字节相同"变成两跑几百 KB 逐行比对。
+            if (argument.StartsWith("--cast-ledger=", StringComparison.Ordinal))
+            {
+                castLedgerPath = argument["--cast-ledger=".Length..];
+                continue;
+            }
+
             if (string.Equals(argument, "--report-only", StringComparison.Ordinal))
             {
                 reportOnly = true;
@@ -164,6 +177,9 @@ public static class FidelityCommand
         // `--all` 写三份固定落点 + summary，一个 --out 只能覆盖其中一份，语义不成立：直接拒绝。
         if (all && output is not null)
             throw new ArgumentException("--all writes fixed report paths and cannot be combined with --out.");
+        // 行级对账表同理：`--all` 会测三场，一个路径写三份会互相覆盖。
+        if (all && castLedgerPath is not null)
+            throw new ArgumentException("--all writes fixed report paths and cannot be combined with --cast-ledger.");
 
         var root = repositoryRoot is null ? RepositoryRoot.Find() : Path.GetFullPath(repositoryRoot);
         var thresholdsPathResolved = ResolveUnder(root, thresholdsPath, FidelityThresholds.DefaultPath);
@@ -192,6 +208,14 @@ public static class FidelityCommand
                 ? Path.Combine(root, DefaultOutputDirectory, singleFight + ".json")
                 : ResolveUnder(root, output, output);
             WriteJson(path, report);
+            if (castLedgerPath is not null)
+            {
+                var ledgerPath = ResolveUnder(root, castLedgerPath, castLedgerPath);
+                WriteCastLedger(ledgerPath, measurement);
+                Console.WriteLine($"  cast-ledger={RepositoryPath.Display(ledgerPath)}"
+                                  + $" rows={measurement.CastLedger.Count}");
+            }
+
             PrintFight(measurement, thresholds, reportOnly);
             Console.WriteLine($"  report={RepositoryPath.Display(path)}");
             return Gate(measurement, thresholds, reportOnly) == "fail" ? 1 : 0;
@@ -274,7 +298,7 @@ public static class FidelityCommand
                 directArm = "same replay without the proc script; attribution only, never the gate",
                 dotWindow = "window = [apply/refresh debuff event time, earliest of next same-status same-target event / removedebuff / fight end); only windows on the parse's boss actor count; a window with zero log ticks is excluded from the denominator and reported as dot.emptyWindows; pass iff |worldTicks - logTicks| <= 1 AND at least (logTicks - 1) log ticks pair one-to-one with a world tick within 100 ms; rate = passed windows / windows",
                 dotScope = DotScope,
-                dotOffTarget = "windows on a second boss actor (phase change) or on adds are reported separately under dot.coverage and excluded from the gate: the replay always targets the single main target",
+                dotOffTarget = "windows on a target this window rate does not count are reported separately under dot.coverage and excluded from the rate: the second boss (counted only when SECOND_TARGET is not 0, which is the default) and the add actors a parse's three add slots do not cover. The slot mechanics are exact, so what is left here is the measurement scope of dot-windows-main-target, not a quality verdict: set SECOND_TARGET=0 to see the single-slot scope, in which every DoT cast lands on the main boss and a chunk of applies the log attributes to the other boss is given to the main target for free. The reason string under dot.offTarget carries the measured numbers",
                 dotGlobalRecall = "secondary diagnostic: all log DoT ticks vs all world DoT ticks, one-to-one by (status, 100 ms)",
                 dotShift400 = "negative control: the canonical arm's own world DoT windows and ticks, with every world tick shifted +400 ms; the rate must fall below the fight's DoT threshold",
                 dotShift50 = "positive control: the same windows and ticks with every world tick shifted +50 ms (inside the 100 ms tolerance); the rate must stay >= 99 %",
@@ -327,6 +351,20 @@ public static class FidelityCommand
                     unmatchedLog = measurement.Strict.UnmatchedLog.Count,
                     unmatchedWorld = measurement.Strict.UnmatchedWorld.Count,
                     excluded = measurement.Strict.Excluded.Count,
+                },
+                // 逐发因果的证据质量：这把 cast / buff 读数的"世界为什么没发那一发"从猜测
+                // 变成可以逐档核对的东西。`ambiguous`/`unmatched` 非零说明日志本身说不出
+                // 那一发的原因动作，**不是**世界漏了——计划 §5.2 第 1 条要求这个区分显式可见。
+                procGrants = new
+                {
+                    total = measurement.ProcGrants.Total,
+                    causal = measurement.ProcGrants.Causal,
+                    packetExact = measurement.ProcGrants.PacketExact,
+                    singleEvidence = measurement.ProcGrants.SingleEvidence,
+                    ambiguous = measurement.ProcGrants.Ambiguous,
+                    unmatched = measurement.ProcGrants.Unmatched,
+                    unattributedShare = measurement.ProcGrants.UnattributedShare,
+                    note = "packetExact = the buff's packetID and extraAbility point at the same cast; singleEvidence = only one of the two routes resolved; ambiguous/unmatched produce NO grant (we refuse to guess a cause by looking at the nearest cast)",
                 },
             },
             dot = new
@@ -387,7 +425,20 @@ public static class FidelityCommand
                     addsWindows = measurement.Dot.OffTargetOtherWindows,
                     addsLogTicks = measurement.Dot.OffTargetOtherLogTicks,
                     measured = false,
-                    reason = "the replay always targets the single main target; DoTs on a second boss actor (phase change) or on adds cannot be reproduced",
+                    reason = "a window on a target that this window rate does not count is reported here instead of being counted against the world. The add slots (TrainingWorld.AddTargetObjectIds = 9/10/11) and the second-boss slot (TrainingWorld.SecondaryTargetObjectId = 8, on unless SECOND_TARGET=0) both route exactly, so the replay CAN express most of these; what is left here is the part it structurally cannot reach plus, when SECOND_TARGET=0, every window on the second boss. It is a three-add-slot world: one parse's add DoT windows can span two or three different actors (60 parses: 20 with none, 13 with one, 24 with two, 3 with three), and on that sample the three ranked actors cover 100% of the add windows, so what stays outside is the residue of a parse that reaches for more actors than there are slots. The all-target scope that does count them is under dot.allTargets; this window rate (dot-windows-main-target) keeps the main-target denominator it has always had. See docs/ai-acr/negative-results.md sections 39 / 48 / 49 / 52 / 54",
+                },
+                allTargets = new
+                {
+                    n = measurement.DotAll.Windows,
+                    emptyWindows = measurement.DotAll.EmptyWindows,
+                    passedWindows = measurement.DotAll.Passed,
+                    rate = Rate(measurement.DotAll.Passed, measurement.DotAll.Windows),
+                    logTicks = measurement.DotAll.LogTicks,
+                    worldTicks = measurement.DotAll.WorldTicks,
+                    matchedTicks = measurement.DotAll.MatchedTicks,
+                    offTargetWindows = measurement.DotAll.OffTargetWindows,
+                    offTargetLogTicks = measurement.DotAll.OffTargetLogTicks,
+                    note = "the same world, the same ticks, but every target the replay can express is counted in: main boss, second boss (on unless SECOND_TARGET=0) and up to three add actors of each parse. This is the scope §4.4 (3) asks for. It is NOT what the dot gate reads - dot-windows-main-target keeps its own main-target denominator so its history stays comparable",
                 },
                 perStatus = measurement.Dot.Statuses.Select(status => new
                 {
@@ -1167,6 +1218,114 @@ public static class FidelityCommand
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
         File.WriteAllText(path, JsonSerializer.Serialize(value, JsonOptions));
+    }
+
+    /// <summary>行级对账表的落盘格式：JSONL，第一行是表头（计数与守恒自检），其后一行一条事件。</summary>
+    private static readonly JsonSerializerOptions LedgerJsonOptions = new()
+    {
+        WriteIndented = false,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
+    /// <summary>
+    /// 写 §4.1 的 cast 行级对账表。
+    ///
+    /// <para>
+    /// 表头写的是**守恒自检**而不是再抄一遍报告里的率：`matched + unmatchedLog = logTotal`、
+    /// `matched + unmatchedWorld = worldTotal`，两条都由行数现算，并额外与
+    /// <see cref="FidelityStrictMatcher.StrictMatch"/> 上的同一组计数比对。两边不一致时**抛异常**——
+    /// 一张漏行的对账表比没有对账表更糟，因为它看起来像完整证据。
+    /// </para>
+    /// </summary>
+    private static void WriteCastLedger(string path, FidelityFightMeasurement measurement)
+    {
+        var rows = measurement.CastLedger;
+        var matched = 0;
+        var unmatchedLog = 0;
+        var unmatchedWorld = 0;
+        var excluded = 0;
+        foreach (var row in rows)
+        {
+            switch (row.Outcome)
+            {
+                case FidelityCastLedgerOutcome.Matched:
+                    matched++;
+                    break;
+                case FidelityCastLedgerOutcome.UnmatchedLog:
+                    unmatchedLog++;
+                    break;
+                case FidelityCastLedgerOutcome.UnmatchedWorld:
+                    unmatchedWorld++;
+                    break;
+                case FidelityCastLedgerOutcome.Excluded:
+                    excluded++;
+                    break;
+                default:
+                    throw new InvalidDataException(
+                        $"cast ledger: unknown outcome '{row.Outcome}' on {row.Report}/{row.FightId}.");
+            }
+        }
+
+        var strict = measurement.Strict;
+        var problems = new List<string>();
+        if (matched + unmatchedLog != strict.LogTotal)
+        {
+            problems.Add($"matched({matched}) + unmatchedLog({unmatchedLog}) != strict.LogTotal({strict.LogTotal})");
+        }
+
+        if (matched + unmatchedWorld != strict.WorldTotal)
+        {
+            problems.Add(
+                $"matched({matched}) + unmatchedWorld({unmatchedWorld}) != strict.WorldTotal({strict.WorldTotal})");
+        }
+
+        if (excluded != strict.Excluded.Count)
+        {
+            problems.Add($"excluded({excluded}) != strict.Excluded.Count({strict.Excluded.Count})");
+        }
+
+        if (problems.Count > 0)
+        {
+            throw new InvalidDataException(
+                $"cast ledger for '{measurement.Fight}' does not balance: {string.Join("; ", problems)}.");
+        }
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        using var writer = new StreamWriter(path, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        writer.Write(JsonSerializer.Serialize(
+            new
+            {
+                kind = "header",
+                schema = FidelityCastLedger.Schema,
+                fight = measurement.Fight,
+                set = measurement.Set,
+                parses = measurement.ParseCount,
+                counts = new
+                {
+                    matched,
+                    unmatchedLog,
+                    unmatchedWorld,
+                    excluded,
+                    logTotal = strict.LogTotal,
+                    worldTotal = strict.WorldTotal,
+                },
+                conservation = new
+                {
+                    logBalances = matched + unmatchedLog == strict.LogTotal,
+                    worldBalances = matched + unmatchedWorld == strict.WorldTotal,
+                    excludedBalances = excluded == strict.Excluded.Count,
+                },
+            },
+            LedgerJsonOptions));
+        writer.Write('\n');
+        foreach (var row in rows)
+        {
+            writer.Write(JsonSerializer.Serialize(row with { Kind = "row" }, LedgerJsonOptions));
+            writer.Write('\n');
+        }
     }
 
     private sealed record FidelitySummaryRow(

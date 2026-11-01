@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
@@ -65,18 +65,38 @@ public static class FidelityCertificationBuilder
                 ? $"no comparable DoT window: {measurement.Dot.EmptyWindows} window(s) had zero log ticks"
                 : "no DoT window on the main target inside the log window");
 
-    // §4.4 ③：DoT 要覆盖**所有有效目标实例**。重放只打一个主目标，所以：
-    //   日志里没有非主目标窗口 → 这个副本结构上测不出差别，NOT-APPLICABLE（有理由，不是免检）；
-    //   有 → 这些窗口本来就在分母外，认证不成立，UNTESTED 且把数字写出来。
+    // §4.4 ③：DoT 要覆盖**所有有效目标实例**。这一项曾经一直报 `UNTESTED`，理由写的是"重放只打主目标"——
+    // 那个理由在 `TrainingWorld.AddTargetObjectId` 落地之后就不成立了，而状态码没变所以没人喊（§50）。
+    // 现在它读 `measurement.DotAll`（全目标口径，§52）：主目标 + 第二 boss（默认开，`SECOND_TARGET=0` 关）+ 每份
+    // parse 里 DoT 窗口最多的三个小怪 actor。分母 = 能表达的全部窗口，**门外剩下的才是真的残差**。
+    //
+    // 三条口径写死在这里：
+    //   * 分母取 `DotAll.Windows`，**不取** `Dot.Windows`——后者是门自己那一份，拿它当分母就是把上面这条
+    //     重新变回"只数主目标"。
+    //   * 有窗口但分母为 0 ⇒ `UNTESTED`，并如实写出门外还剩多少（第二 boss 那块要靠 `SECOND_TARGET=0` 才会留在门外）。
+    //     那是**未测**，不是通过。
+    //   * 门外窗口为 0 且分母为 0 ⇒ `NOT-APPLICABLE`（这个副本没有非主目标 DoT，结构上测不出差别）。
     private static FidelityCertification.Item DotAllTargets(FidelityFightMeasurement measurement)
     {
+        var all = measurement.DotAll;
         var offTarget = measurement.Dot.OffTargetWindows;
+
+        if (all.Windows > 0)
+        {
+            return FidelityCertification.Judge(
+                "dot-all-targets",
+                all.Passed,
+                all.Windows,
+                FidelityCertification.DotTarget,
+                "no DoT window the replay can express");
+        }
+
         if (offTarget <= 0)
         {
             return FidelityCertification.NotApplicable(
                 "dot-all-targets",
                 FidelityCertification.DotTarget,
-                "this parse set records no DoT window off the main target, so the single-target replay limit cannot hide a shortfall here");
+                "this parse set records no DoT window off the main target, so a main-target-only gate cannot hide a shortfall here");
         }
 
         return new FidelityCertification.Item(
@@ -87,7 +107,10 @@ public static class FidelityCertificationBuilder
             offTarget,
             FidelityCertification.Status.Untested,
             $"{offTarget} DoT window(s) ({measurement.Dot.OffTargetBossWindows} on a second boss actor, "
-            + $"{measurement.Dot.OffTargetOtherWindows} on adds) are outside the gate: the replay always targets one main target");
+            + $"{measurement.Dot.OffTargetOtherWindows} on adds) are still outside the all-target denominator. The replay "
+            + "can express them: the add slots (TrainingWorld.AddTargetObjectIds = 9/10/11) and the second-boss slot "
+            + "(TrainingWorld.SecondaryTargetObjectId = 8) are both on by default, so a window left out here means the "
+            + "parse needs more slots than the replay has. See docs/ai-acr/negative-results.md sections 39 / 48 / 49 / 52 / 54 / 59");
     }
 
     // 95 %：141 Battle Voice 的锚定区间（起点按施加 cast 比、时长按 removebuff − applybuff 比）。
@@ -176,6 +199,16 @@ public static class FidelityCertificationBuilder
         var detail = new System.Text.StringBuilder();
         detail.Append(CultureInfo.InvariantCulture,
             $"direct hits {damage.Matched}/{damage.LogTotal}, missing {damage.Missing}, extra {damage.Extra}");
+
+        // 分母的粒度必须写出来：`LogTotal` 是**发动数**，而日志按目标命中各记一条。
+        // 两者在有 AoE 的副本里差得多（实测 lindwurm 2.9 % / m1s 7.7 % / m2s 17.6 %），
+        // 不写清楚会让人把它读成"世界漏打"（§57）。
+        if (damage.TargetHits > damage.LogTotal)
+        {
+            // 注意：这一整句必须写成**一个**插值串（用 `+` 拼普通字符串会退化成 `Append(char*, int)` 重载）。
+            detail.Append(string.Create(CultureInfo.InvariantCulture,
+                $"; counted per execution: {damage.LogTotal} executions out of {damage.TargetHits} log target hits (an AoE is one execution but one hit per target)"));
+        }
 
         // 逐动作点名最容易漏的那几个（缺的比多的更值得看，报告里先列缺的）。
         var missingActions = new List<string>();

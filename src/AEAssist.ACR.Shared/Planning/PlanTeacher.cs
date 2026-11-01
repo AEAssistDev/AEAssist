@@ -235,6 +235,15 @@ public static class PlanTeacher
             ? PlanTeacherConfidence.Proven
             : PlanTeacherConfidence.BudgetLimited;
 
+        // **"完整回报"的判据是终止档，不是末端数值。**
+        //
+        // 我曾想加一条"末端估值可读 ⇒ 战斗已经结束"的升级判据，那是错的：
+        // `EstimateTerminalValue` 可读只说明**这个内核愿意回答**，不说明未来真的定了。
+        // 玩具内核的默认实现恒返回 0，用它当"未来已结束"的证据会把每一条
+        // 截断标签都升级成终局——那正是计划 §2.4 明禁的"截断冒充终局"。
+        //
+        // `Classify` 已经做了正确的事：窗口覆盖到调用方的 `CombatEndMs` 就是
+        // `CombatEnded`，短于它就是 `HorizonReached`。所以这里不再加工。
         return new PlanTeacherLabel(
             StateKey: key,
             AtMs: state.NowMs,
@@ -243,15 +252,15 @@ public static class PlanTeacher
             ExpandedNodes: result.Statistics.ExpandedNodes,
             StepCount: steps.Length)
         {
-            // `Label` 走的是 `PlanOracle.Solve`，它的 `Score` = 累计收益 + 视界剩余 + 末端补偿，
-            // 而 oracle 只在**末端可读**时才收这个末端——所以这个数确实带估值分量。
-            // **计算出来，不声明。** P3 第五次评审 N3：原来写死 `true`，
-            // 而真实域实测 `rtt - cum ≡ 0`（h=600/1800/5000/20000 全部 delta=0）
-            // ——那是一个虚假声明。判据只能从数值来：两项估值之和是否真的非零。
-            IsValueEstimate = PlanTeacherLabel.ComputeIsValueEstimate(
-                cumulativeReward: result.Reward.CumulativeReward,
-                horizonScore: result.Reward.HorizonScore,
-                terminalValue: result.Reward.TerminalValue),
+            // **`IsValueEstimate` 由终止档判定，不由数值判定。**
+            //
+            // 旧判据是"两项估值之和非零"，而它在真实域上恒假——不是因为这标签有问题，
+            // 而是因为**走到终局时那两项本来就该是 0**。计划 §2.4 把"来源"交给终止档：
+            // 停在 `CombatEnded`/`Died` 的才是到真实终局的完整回报；窗口到期、
+            // 预算用完、步数封顶、信息缺失这四档产出的数只是"这条轨迹已经赚到的"。
+            //
+            // 写成"计算"而不是"声明"的理由没变：调用方不能声称，只能把终止档交出来。
+            IsValueEstimate = PlanTeacherLabel.ComputeIsValueEstimate(result.Reward.Score, termination),
 
             // **把轨迹一起带走**：null-test 要重放的就是这一条，
             // 而不是"再调一次 Solve 拿到的那一条"。
@@ -261,6 +270,94 @@ public static class PlanTeacher
             Termination = termination,
             RolloutCount = 1,
             ReturnToGoVariance = float.NaN
+        };
+    }
+
+    /// <summary>
+    /// **按场景枚举打标签**：在同一道题上跑 <paramref name="seeds"/> 条独立世界线，取均值。
+    ///
+    /// <para>
+    /// 这是 <see cref="Aggregate"/> 之前那一步的**正确输入来源**。`Label` 的单次版本
+    /// 走的是 `floor(n·p)` 求积——它在期望上不偏，但形状是"一条确定轨迹"，
+    /// 在非线性处（资源上限、阈值档位、连击长度）与真期望不同。用多条世界线取平均，
+    /// 方差才会以 <c>ReturnToGoVariance</c> 的形式留在读数上，而不是被静默平均掉。
+    /// </para>
+    /// <para>
+    /// <b>空 <paramref name="seeds"/> 等价于 <see cref="Label"/>。</b>那条路仍然走求积，
+    /// 于是"没给种子"与"给了零个种子"不会给出两个不同的标签——它们是同一件事。
+    /// </para>
+    /// <para>
+    /// <b>它不叫 `Label` 的替换版。</b>求积版本仍然是默认（生产 MPC 每帧只有几百微秒，
+    /// 跑不起 N 条世界线）；这条是**离线教师**用的，代价是 N 倍预算。
+    /// </para>
+    /// </summary>
+    /// <param name="kernel">机制内核（必须纯）。</param>
+    /// <param name="state">被标注的状态。</param>
+    /// <param name="horizonMs">视界终点（绝对时刻）。</param>
+    /// <param name="limits">教师预算。</param>
+    /// <param name="candidateBuffer">候选缓冲。</param>
+    /// <param name="seeds">世界线种子；空表示按求积打一条。</param>
+    public static PlanTeacherLabel LabelScenarios(
+        IPlanningKernel kernel,
+        in PlannerState state,
+        long horizonMs,
+        PlanOracleLimits limits,
+        Span<PlanAction> candidateBuffer,
+        IReadOnlyList<ulong> seeds)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+        ArgumentNullException.ThrowIfNull(seeds);
+
+        // 没有场景就是求积那一条：两条路必须给出**同一个**标签，否则"要不要用场景"
+        // 会变成一个改变训练数据的开关，而它在读数上完全看不出来。
+        if (seeds.Count == 0)
+            return Label(kernel, state, horizonMs, limits, candidateBuffer);
+
+        var ensemble = PlanScenarioEnsemble.Run(kernel, state, horizonMs, limits, candidateBuffer, seeds);
+        var key = state.ComputeCheapKey();
+
+        // 终止档按**调用方给的起点**判，与单条版本同一条理由（见 `Label` 的长注释）。
+        //
+        // 多世界线下"搜索有没有截断"要按**最严**的那一条读：只要有一条没证完最优，
+        // 这条标签就不是完整回报。把 N 条里最好的一条拿出来盖章，等于用抽样里最幸运的
+        // 那一次代表整体——那正是 `Aggregate` 明禁的多数票。
+        var informationGap = false;
+        foreach (var scenario in ensemble.Scenarios)
+        {
+            if (scenario.Plan.OracleStatistics.UnscoredTerminals > 0)
+                informationGap = true;
+        }
+
+        var termination = PlanEpisodeTerminations.Classify(
+            state, horizonMs, searchTruncated: !ensemble.AllProven, informationGap);
+
+        if (ensemble.ScoredCount == 0 || float.IsNaN(ensemble.MeanScore))
+            return PlanTeacherLabel.Unusable(key, state.NowMs, termination);
+
+        // 可信度：只有**每一条**都自证最优时才敢自称 Proven。多数票给少数派的截断盖章
+        // 与 `Aggregate` 是同一条纪律，理由也一样。
+        var confidence = ensemble.AllProven
+            ? PlanTeacherConfidence.Proven
+            : PlanTeacherConfidence.BudgetLimited;
+
+        // 轨迹取**第一条**世界线的那一份：它是唯一能让 null-test 重放的东西。
+        // 均值对应的轨迹在按世界线枚举的口径下并不存在（每条线的动作序列都可以不同），
+        // 拿任何一条冒充"均值轨迹"都是造一个不存在的事实。
+        var trajectory = ensemble.Scenarios[0].Plan.Steps.ToArray();
+
+        return new PlanTeacherLabel(
+            StateKey: key,
+            AtMs: state.NowMs,
+            ReturnToGo: ensemble.MeanScore,
+            Confidence: confidence,
+            ExpandedNodes: ensemble.Scenarios[0].Plan.Statistics.ExpandedNodes,
+            StepCount: trajectory.Length)
+        {
+            IsValueEstimate = PlanTeacherLabel.ComputeIsValueEstimate(ensemble.MeanScore, termination),
+            Trajectory = trajectory,
+            Termination = termination,
+            RolloutCount = ensemble.ScoredCount,
+            ReturnToGoVariance = ensemble.Variance
         };
     }
 
@@ -294,6 +391,60 @@ public static class PlanTeacher
             // 而测试用的都是 `NowMs = 0` 的起点。这正是"类型进生产路径"的价值。
             destination[index] = Label(
                 kernel, states[index], states[index].NowMs + horizonMs, limits, candidateBuffer);
+
+        return count;
+    }
+
+    /// <summary>
+    /// 在一批状态上**按场景枚举**生成标签，返回实际产出的条数。
+    ///
+    /// <para>
+    /// 与 <see cref="LabelAll"/> 的唯一差别是每条标签走 <see cref="LabelScenarios"/>：
+    /// 同一道题跑 <paramref name="seeds"/> 条独立世界线再取均值。视界同样按每个状态
+    /// 自己算（绝对时刻），理由见 <see cref="LabelAll"/> 的长注释。
+    /// </para>
+    /// <para>
+    /// <b>同一批状态共用同一组种子。</b>这不是省事：共用才让"这一批里谁更难"的比较
+    /// 面对同一批运气（配对），而每个状态各自的动作时刻不同，键不同，运气也就不会真的
+    /// 相同——共用种子只是让"换状态"与"换运气"两件事分开。
+    /// </para>
+    /// <para>
+    /// <b>空种子等价于 <see cref="LabelAll"/>。</b>于是"没开场景"与"开了但 N=0"不会
+    /// 给出两套训练数据。
+    /// </para>
+    /// </summary>
+    /// <param name="kernel">机制内核（必须纯）。</param>
+    /// <param name="states">被标注的状态。</param>
+    /// <param name="horizonMs">每条标签的相对视界。</param>
+    /// <param name="limits">教师预算。</param>
+    /// <param name="candidateBuffer">候选缓冲。</param>
+    /// <param name="destination">输出；长度不足时只写前 <c>min(states, destination)</c> 条。</param>
+    /// <param name="seeds">世界线种子；空表示退回求积。</param>
+    public static int LabelAllScenarios(
+        IPlanningKernel kernel,
+        ReadOnlySpan<PlannerState> states,
+        long horizonMs,
+        PlanOracleLimits limits,
+        Span<PlanAction> candidateBuffer,
+        Span<PlanTeacherLabel> destination,
+        IReadOnlyList<ulong> seeds)
+    {
+        ArgumentNullException.ThrowIfNull(seeds);
+
+        if (seeds.Count == 0)
+            return LabelAll(kernel, states, horizonMs, limits, candidateBuffer, destination);
+
+        var count = Math.Min(states.Length, destination.Length);
+        for (var index = 0; index < count; index++)
+        {
+            destination[index] = LabelScenarios(
+                kernel,
+                states[index],
+                states[index].NowMs + horizonMs,
+                limits,
+                candidateBuffer,
+                seeds);
+        }
 
         return count;
     }
@@ -390,22 +541,14 @@ public static class PlanTeacher
             Termination = combined,
             RolloutCount = contributors,
             ReturnToGoVariance = variance,
-            // 均值带不带估值分量，靠"有没有哪一次读出了非零估值"判——
-            // 不能声明，因为声明式的布尔永远可能说谎（同 `IsValueEstimate` 那条教训）。
-            IsValueEstimate = AnyValueEstimate(rollouts)
+            // **均值的来源由合并后的终止档决定，不由"有没有哪一次数值非零"决定。**
+            //
+            // `Combine` 的语义正好是这里要的：只要有一条续跑是截断的，合并档就是那一条，
+            // 于是"八次里七次跑到终局、一次窗口到期"的均值不会被标成完整回报——
+            // 那个均值确实混进了一段窗口收益，它没有资格叫 `ReturnToGo`。
+            // 反过来，全部跑到终局的均值即使数值为 0 也是完整回报。
+            IsValueEstimate = PlanTeacherLabel.ComputeIsValueEstimate(mean, combined)
         };
-    }
-
-    // 有没有任何一次续跑的估值分量真的非零。
-    private static bool AnyValueEstimate(ReadOnlySpan<PlanTeacherLabel> rollouts)
-    {
-        foreach (var rollout in rollouts)
-        {
-            if (rollout.IsValueEstimate)
-                return true;
-        }
-
-        return false;
     }
 
     /// <summary>

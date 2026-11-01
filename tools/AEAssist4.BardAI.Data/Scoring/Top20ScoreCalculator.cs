@@ -108,14 +108,15 @@ public static class Top20ScoreCalculator
                 continue;
             }
 
-            if (request.PartyWeight != 0d && reference.PartyDelta == 0d)
+            if (request.PartyWeight != 0d && reference.PartyDelta is null)
             {
                 exclusions.Add(new Top20ScoreExclusion(row.ParseId, "party-term-missing",
                     "reference row carries no dPartyDelta while --party-weight is non-zero; the weighted pair is not comparable"));
                 continue;
             }
 
-            var referenceValue = reference.Personal + (request.PartyWeight * reference.PartyDelta);
+            var referenceDelta = reference.PartyDelta ?? 0d;
+            var referenceValue = reference.Personal + (request.PartyWeight * referenceDelta);
             if (!(referenceValue > 0d))
             {
                 exclusions.Add(new Top20ScoreExclusion(row.ParseId, "reference-nonpositive",
@@ -124,9 +125,20 @@ public static class Top20ScoreCalculator
             }
 
             var seeds = aiRows.OrderBy(ai => ai.Seed).ToList();
+            // AI 侧同一条判据：任一个 seed 缺 `dPartyDelta` 就不能加权——半个 seed 是 0、半个是实测，平均出来的数没有含义。
+            var seedMissingDelta = request.PartyWeight != 0d
+                ? seeds.FirstOrDefault(ai => ai.PartyDelta is null)
+                : null;
+            if (seedMissingDelta is not null)
+            {
+                exclusions.Add(new Top20ScoreExclusion(row.ParseId, "party-term-missing",
+                    $"ai seed {seedMissingDelta.Seed} carries no dPartyDelta while --party-weight is non-zero; the weighted pair is not comparable"));
+                continue;
+            }
+
             var aiValues = new double[seeds.Count];
             for (var index = 0; index < seeds.Count; index++)
-                aiValues[index] = seeds[index].Personal + (request.PartyWeight * seeds[index].PartyDelta);
+                aiValues[index] = seeds[index].Personal + (request.PartyWeight * seeds[index].PartyDelta.GetValueOrDefault());
 
             pairs.Add(new Pair(row, referenceValue, reference.Metrics, aiValues, seeds));
         }
@@ -208,6 +220,7 @@ public static class Top20ScoreCalculator
                 settings.ExceedThreshold,
                 settings.BootstrapSeed,
                 settings.PrimarySuperiorityFight,
+                request.PartyWeight,
                 ThresholdsFrozen: false),
             new Top20ScoreInputs(
                 manifest.Schema,

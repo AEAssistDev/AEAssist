@@ -185,6 +185,60 @@ public sealed class AttemptLedgerTests
         Assert.Equal(ActionAttemptState.Submitted, ambiguous.Attempts[1].State);
     }
 
+    /// <summary>
+    /// **一发成功提交只关联一个 <see cref="AttemptId"/>，终态重复到达不会再记一条**（计划 §6 验收 1 的第五句）。
+    ///
+    /// <para>
+    /// 判据分两半，缺一半就能被一个错实现蒙过去：
+    /// ① 提交边**恰好一条**——一个"每次结算都顺手补写一条 Submitted"的实现会在这里露馅；
+    /// ② 终态重复到达**不新增**——一个"每次事件都追加一条终态"的实现只在第二半露馅。
+    /// </para>
+    /// <para>
+    /// ② 用的是**新 sequence** 的确认事件，而不是重发同一个 batch：`Correlate` 自己有一层
+    /// `_consumedEvents` 去重，重发同一 sequence 会被那层挡掉，于是"状态机只结算一次"这个
+    /// 真正要钉的守卫根本没被走到——那条测试会在它坏掉时仍然绿。
+    /// 沿超时与取消两条边各补一次，是因为它们各有独立的循环，不会被确认那条覆盖。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ASuccessfulSubmissionIsLinkedToOneAttemptExactlyOnce()
+    {
+        var ledger = new AttemptLedger(attemptCapacity: 8, historyCapacity: 32, log: static _ => { });
+        var attempt = Attempt(actualId: 700);
+        ledger.Add(attempt);
+        ledger.RecordSubmitted(attempt, occurredAtMs: 1_000);
+
+        // ① 提交边：一条历史、一个计数。
+        Assert.Equal(1L, ledger.SubmittedCount);
+        Assert.Equal(1, Count(ledger.Snapshot().Entries.Span, attempt.Id, ExecutionHistoryState.Submitted));
+
+        // ② 确认边：`Transition` 写一条、编排层补写一条（两条携带的事实不同源，见上一条测试）。
+        ledger.Correlate(Batch(actionId: 700, sequence: 50, windowEndMs: 1_400, error: ErrorCode.None), Epoch, static (_, _, _) => { });
+        ledger.RecordTerminal(ledger.Attempts[0], requestId: new RequestId(9), occurredAtMs: 1_450, ActionAttemptState.Confirmed);
+        Assert.Equal(2, Terminals(ledger.Snapshot().Entries.Span, attempt.Id).Count);
+
+        // ③ 终态重复到达：三条边都不许再写。
+        ledger.Correlate(Batch(actionId: 700, sequence: 51, windowEndMs: 1_600, error: ErrorCode.None), Epoch, static (_, _, _) => { });
+        ledger.Expire(nowMs: 10_000, static (_, _, _) => { });
+        ledger.CancelSubmitted(static (_, _, _) => { });
+
+        var history = ledger.Snapshot().Entries.Span;
+        Assert.Equal(ActionAttemptState.Confirmed, ledger.Attempts[0].State);
+        Assert.Equal(1, Count(history, attempt.Id, ExecutionHistoryState.Submitted));
+        Assert.Equal(2, Terminals(history, attempt.Id).Count);
+        // 提交计数是"提交过几发"，重复结算不许把它抬高。
+        Assert.Equal(1L, ledger.SubmittedCount);
+    }
+
+    private static int Count(ReadOnlySpan<ExecutionHistoryEntry> entries, AttemptId id, ExecutionHistoryState state)
+    {
+        var found = 0;
+        foreach (var entry in entries)
+            if (entry.AttemptId == id && entry.State == state)
+                found++;
+        return found;
+    }
+
     private static List<ExecutionHistoryEntry> Terminals(ReadOnlySpan<ExecutionHistoryEntry> entries, AttemptId id)
     {
         var found = new List<ExecutionHistoryEntry>();

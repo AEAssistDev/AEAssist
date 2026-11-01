@@ -506,6 +506,44 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(1, withSong.Repertoire);
     }
 
+    // 满层诗心不阻止灵魂之声；自然判定和九天连箭都必须如此。
+    [Theory]
+    [InlineData(BardSong.ArmysPaeon, 4)]
+    [InlineData(BardSong.WanderersMinuet, 3)]
+    public void CappedRepertoireStillGrantsSoulVoice(BardSong song, int cap)
+    {
+        var world = ReadyWorld(SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 3558));
+        world.SetPlayerLevel(100);
+        SetBardSong(world, song, (byte)cap);
+        world.DeclareProcScript(new SimulatedProcScript(repertoirePerSong: [[true]]));
+        world.Advance(3_000);
+        Assert.Equal(cap, world.Repertoire);
+        Assert.Equal(5, world.SoulVoice);
+        Assert.True(world.TryUseAction(3558, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        Assert.Equal(cap, world.Repertoire);
+        Assert.Equal(10, world.SoulVoice);
+    }
+
+    // 贤者下九天连箭的减复唱必须提交当场兑现，不能等下一帧，也不能给可见诗心层数。
+    [Fact]
+    public void EmpyrealInBalladImmediatelyAdvancesTheBloodletterGroup()
+    {
+        var world = ReadyWorld(
+            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 3558),
+            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 36975));
+        world.SetPlayerLevel(100);
+        SetBardSong(world, BardSong.MagesBallad);
+        Assert.True(world.TryUseAction(36975, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        world.Advance(600);
+        Assert.Equal(14_400f, world.GetNextChargeMs(36975));
+        Assert.True(world.TryUseAction(3558, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        Assert.Equal(6_900f, world.GetNextChargeMs(36975));
+        Assert.Equal(0, world.Repertoire);
+        Assert.Equal(5, world.SoulVoice);
+        world.Advance(1);
+        Assert.Equal(6_899f, world.GetNextChargeMs(36975));
+    }
+
     // 直伤按**当前**增伤面板记账：Raging Strikes 在身时 220 × 1.15 = 253。
     [Fact]
     public void DirectDamageUsesTheLiveBuffMultiplier()
@@ -584,6 +622,45 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(20d, world.PotencyByStatus.GetValueOrDefault(1200u));
         world.Advance(1_000);                                    // t=6000：全局第二跳
         Assert.Equal(40d, world.PotencyByStatus.GetValueOrDefault(1200u));
+    }
+
+    // 时间轴声明"整段战斗的敌人一律选不中"的那一跳不结算。与"目标消失"是两个独立事实：
+    // 目标还在（`IsPresent`）、DoT 也还挂着，只是这一跳不该发生。
+    // 判据 = 窗口内外的**跳数**：世界从 0 起按 3 秒节拍跳，500 ms 施加、推进到 13 500 ms，
+    // 跳点落在 3 000 / 6 000 / 9 000 / 12 000 秒；声明 [4 000, 10 000) 不可选中之后只剩两头两跳。
+    // 对照臂（不声明那段）必须四跳全落——否则"两跳"可能来自别的机制，测不出这条守卫。
+    [Fact]
+    public void DotTicksDoNotLandInsideADeclaredUntargetableWindow()
+    {
+        static SimulatedActionSpec Dot() =>
+            SimulatedActionSpec.Gcd(7406, animationLockMs: 0) with
+            {
+                Level = 64,
+                Potency = 150,
+                AppliedStatuses = [new SimulatedAppliedStatus(1200, 45_000, Potency: 20f)]
+            };
+
+        static int TicksIn(SimulatedActionSpec dot)
+        {
+            var world = ReadyWorld(dot);
+            world.Advance(500);
+            Assert.True(world.TryUseAction(
+                7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+            world.Advance(13_000);
+            return world.DamageLog.Count(row => row.IsDot);
+        }
+
+        var withWindow = ReadyWorld(Dot());
+        withWindow.SetSchedule(new FightSchedule([new FightSegment(4_000, 10_000, FightWindow.Untargetable)]));
+        withWindow.Advance(500);
+        Assert.True(withWindow.TryUseAction(
+            7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        withWindow.Advance(13_000);
+        Assert.Equal(2, withWindow.DamageLog.Count(row => row.IsDot));
+        // 两跳各按快照的 20 威力结算，被压掉的中间两跳一分不进。
+        Assert.Equal(40d, withWindow.PotencyByStatus.GetValueOrDefault(1200u));
+
+        Assert.Equal(4, TicksIn(Dot()));
     }
 
     // DoT 存量 = "还没跳的每一跳按快照折算成期望伤害"。45 秒 = 15 跳，跳掉一跳就少一跳。
@@ -763,6 +840,27 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(840d, world.TotalPotency);
         Assert.Equal(840d, world.PotencyByAction[7409]);
         Assert.False(OwnsStatus(world, PlayerObjectId, 128));  // 这一发把纷乱箭吃掉
+    }
+
+    // FFLogs 双状态样本只移除纷乱箭；第二发才消耗保留的鹰眼。
+    [Theory]
+    [InlineData(7409u)]
+    [InlineData(16494u)]
+    public void BarrageTakesPriorityWithoutConsumingHawksEye(uint actionId)
+    {
+        var world = ReadyWorld(SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == actionId));
+        world.SetPlayerLevel(100);
+        world.SetStatuses([
+            new StatusSnapshot(PlayerObjectId, 128, PlayerObjectId, 10_000, 1),
+            new StatusSnapshot(PlayerObjectId, 3861, PlayerObjectId, 30_000, 1)]);
+        Assert.True(world.TryUseAction(actionId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        Assert.False(OwnsStatus(world, PlayerObjectId, 128));
+        Assert.True(OwnsStatus(world, PlayerObjectId, 3861));
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(actionId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        Assert.False(OwnsStatus(world, PlayerObjectId, 3861));
+        world.Advance(2_500);
+        Assert.False(world.TryUseAction(actionId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
     }
 
     // 纷乱箭对 AoE 不是加段数，而是**换威力**：影噬箭 200 → 300（客户端说明原文）。

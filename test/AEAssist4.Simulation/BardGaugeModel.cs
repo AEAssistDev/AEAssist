@@ -382,15 +382,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
         if (!granted)
             return;
 
-        if (bard.ActiveSong == BardSong.MagesBallad)
-        {
-            // 贤者歌的诗心不加层数（效果是即时减复唱），但"获得诗心"这件事照样发生：灵魂之声照样 +5（官方特性）。
-            _gauge = bard with { SoulVoice = Clamp(bard.SoulVoice + SoulVoicePerRepertoire, MaxSoulVoice) };
-            _pendingRecastGroup = HeartbreakRecastGroup;
-            _pendingRecastMs += BalladRecastReductionMs;
-            return;
-        }
-
+        // 自然判定与九天连箭共用获得诗心的后果，不按来源分两套机制。
         _gauge = GrantRepertoire(bard, 1);
     }
 
@@ -407,18 +399,21 @@ internal sealed class BardGaugeModel : JobGaugeModel
         return (uint)tickInSong < (uint)ticks.Count && ticks[tickInSong];
     }
 
-    // 获得诗心并同步灵魂之声（官方 Soul Voice 特性：每获得一层 +5）。到当前歌的上限时没有"获得"，
-    // 灵魂之声也不加——满层判定在真机上同样是浪费。
-    private static BardGauge GrantRepertoire(in BardGauge gauge, int stacks)
+    // 获得诗心是一次事件，不等于可见层数的增加：军神/放浪神满层仍给灵魂之声。
+    // 贤者的同一事件即时减复唱而不存层数；自然判定与九天连箭都走这里。
+    private BardGauge GrantRepertoire(in BardGauge gauge, int stacks)
     {
-        var next = Clamp(gauge.Repertoire + stacks, MaxRepertoireFor(gauge.ActiveSong));
-        var gained = next - gauge.Repertoire;
-        if (gained <= 0)
+        if (stacks <= 0 || gauge.ActiveSong == BardSong.None)
             return gauge;
+        if (gauge.ActiveSong == BardSong.MagesBallad)
+        {
+            _pendingRecastGroup = HeartbreakRecastGroup;
+            _pendingRecastMs += BalladRecastReductionMs * stacks;
+        }
         return gauge with
         {
-            Repertoire = next,
-            SoulVoice = Clamp(gauge.SoulVoice + (SoulVoicePerRepertoire * gained), MaxSoulVoice)
+            Repertoire = Clamp(gauge.Repertoire + stacks, MaxRepertoireFor(gauge.ActiveSong)),
+            SoulVoice = Clamp(gauge.SoulVoice + (SoulVoicePerRepertoire * stacks), MaxSoulVoice)
         };
     }
 

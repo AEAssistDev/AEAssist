@@ -675,6 +675,18 @@ public sealed class BardPlanningKernel : IPlanningKernel
 
         foreach (var spec in BardActionTable.Actions)
         {
+            // **被替换掉的低级形态不进候选域。**
+            //
+            // 事实表里 `97 heavy-shot` 与 `16495 burst-shot` 是**同一个槽位的两种形态**：
+            // 76 级以后前者再也不存在。内核没有等级概念，于是它把两者都当候选，
+            // 而搜索更喜欢 97（160 威力、同样是"零成本 GCD"，在搜索眼里和 16495 一样能占格），
+            // 方案便以 `97` 开头。桥要把它交给宿主时，包的动作目录里根本没有这个 id
+            // （`BardActions.TryFindByCanonicalId` 只认 16495），于是 `LastIntentRejectReason`
+            // 停在 `unknown-action`，**方案签得出来但一发也交不出去**。
+            // 症状：`PlansAdopted > 0`、`SubmissionHandedOut == 0`、GCD 全程由旧束搜索兜住。
+            if (BardActionTable.IsSuperseded(spec.ActionId))
+                continue;
+
             if (BardActionTable.RequiresHostileTarget(spec))
             {
                 for (var index = 0; index < targetCount; index++)
@@ -845,9 +857,15 @@ public sealed class BardPlanningKernel : IPlanningKernel
             return false;
         }
 
-        // 消耗自己身上的状态（辉煌箭吃鹰眼与纷乱箭）。
+        // 与世界相同：二选一资源按声明顺序消耗首个存在项，不双吃。
         foreach (var consumed in spec.ConsumedStatuses)
+        {
+            if (BardMechanics.IndexOfSelfStatus(next, consumed) < 0)
+                continue;
             BardMechanics.ConsumeSelfStatus(ref next, consumed);
+            if (spec.ConsumeOnlyFirstAvailableStatus)
+                break;
+        }
 
         // **义务推进**：这一发的生效效果可能完成一条动作义务 / 效果义务 / 触发要求。
         //
@@ -1039,8 +1057,74 @@ public sealed class BardPlanningKernel : IPlanningKernel
             return false;
         }
 
+        // **GCD 已经是好的时候，这里**不**挡。**
+        //
+        // 曾经在这里加过一道"GCD 就绪就不许推进"的门，动机是对的：推进步跨过的是
+        // "这段里没有别的机制事件"，而 GCD 就绪意味着这段时间里本来可以出一发，
+        // 让它跨过去方案就变成"站着不动等 DoT 自己跳"，被动收益照算，于是这条边
+        // 在搜索眼里比"现在出一发"更值钱（实测同一帧 1888.8 对 1503.6）。
+        //
+        // **但那道门放错了层。** `AdvanceToNextEvent` 是机制原语：复唱恢复、义务截止、
+        // 读条结束、动画锁结束都要靠它走过去，而这些推进与"这段时间里能不能出 GCD"
+        // 无关。放在这里挡会连带挡掉 33 条既有语义（实测 `BardEventScheduleTests`
+        // 等 33 条转红）。"什么时候该推进、什么时候该出招"是**搜索的取舍**，
+        // 所以这条规则在 `PlanDeadlineSearch` 的推进边上，不在这里。
         var advanced = state.Clone();
         Advance(ref advanced, atMs.DueAtMs);
+        nextState = advanced;
+        return nextState.NowMs > state.NowMs;
+    }
+
+    /// <summary>
+    /// **按场景枚举的推进**：这一段里跨过的机会节点（诗心边界、鹰眼判定）交给
+    /// <paramref name="source"/> 裁决，而不是走 `floor(n·p)` 单轨迹。
+    ///
+    /// <para>
+    /// 为什么推进也需要它：诗心判定落在歌的 3 秒计时器上，而"推进到下一个事件"正是跨过它的地方。
+    /// 只给动作边加场景、推进边仍走求积，会让**大部分判定**还是那条单轨迹——
+    /// 于是"按场景枚举"只覆盖了一小半，读数上却看不出差别。
+    /// </para>
+    /// <para>
+    /// <paramref name="source"/> 为 <c>null</c> 时与无场景那条逐位一致。
+    /// </para>
+    /// </summary>
+    public bool AdvanceToNextEvent(
+        in PlannerState state,
+        long horizonMs,
+        IPlanRandomSource? source,
+        out PlannerState nextState,
+        out PlanEventKey atMs)
+    {
+        if (source is null)
+            return AdvanceToNextEvent(state, horizonMs, out nextState, out atMs);
+
+        if (!BardEventSchedule.TryResolve(state, horizonMs, out atMs))
+        {
+            nextState = state;
+            return false;
+        }
+
+        if (atMs.DueAtMs <= state.NowMs)
+        {
+            nextState = state;
+            atMs = default;
+            return false;
+        }
+
+        var emitter = new PlanEventEmitter(sink: null, epoch: 0, source);
+        var advanced = state.Clone();
+        BardMechanics.AdvanceTo(ref advanced, atMs.DueAtMs, ref emitter);
+
+        // 场景来源在推进途中撞上"答不了"时，这一段的裁决就被跳过了——那会让
+        // 场景枚举悄悄退回求积且不留痕迹。**停下并报告没有推进**，让调用方看到这一条走不通，
+        // 而不是拿一个混合口径的状态继续算。
+        if (emitter.Stopped)
+        {
+            nextState = state;
+            atMs = default;
+            return false;
+        }
+
         nextState = advanced;
         return nextState.NowMs > state.NowMs;
     }
@@ -1129,6 +1213,37 @@ public sealed class BardPlanningKernel : IPlanningKernel
     }
 
     /// <summary>
+    /// **按场景枚举的动作转移**：机会节点交给 <paramref name="source"/> 裁决。
+    ///
+    /// <para>
+    /// 这是替掉 `floor(n·p)` 单轨迹的那条路（<see cref="PlanRandomPolicy.Scenario"/>）。
+    /// 与 <see cref="ApplyAction(in PlannerState, in PlanAction, in PlanRandomOutcome, IPlanEventSink?)"/>
+    /// 的差别只有一处：裁决来源从"世界给的那一个 outcome"换成"这条世界线"。**结算规则仍是
+    /// 同一个 <see cref="ApplyCore"/>**——两份机制的分叉不会有任何断言看得见。
+    /// </para>
+    /// <para>
+    /// <b>它与 Explicit 档不是一回事。</b>Explicit 是"世界告诉我发生了什么"；这里是
+    /// "我假设发生了这条世界线上的事"。前者停下来等，后者继续算。认证与重放只许用前者。
+    /// </para>
+    /// <para>
+    /// <paramref name="source"/> 为 <c>null</c> 时与 <see cref="Apply"/> 逐位一致（退回求积）。
+    /// </para>
+    /// </summary>
+    public bool Apply(
+        in PlannerState state,
+        in PlanAction action,
+        IPlanRandomSource? source,
+        out PlannerState nextState,
+        out long effectiveAtMs)
+    {
+        if (source is null)
+            return Apply(state, action, out nextState, out effectiveAtMs);
+
+        var emitter = new PlanEventEmitter(sink: null, epoch: 0, source);
+        return ApplyCore(state, action, ref emitter, out nextState, out effectiveAtMs);
+    }
+
+    /// <summary>
     /// 时间推进的唯一入口，带事件：逐段走 <see cref="BardEventSchedule"/>，
     /// 每段用同一个 <see cref="RewardOfTransition"/> 计价。
     /// </summary>
@@ -1162,6 +1277,68 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 诗心层数与复唱推进都依赖裁决结果，先提交一半就是造一个既没发生也不干净的状态。
             if (emitter.Stopped)
                 return PlanTransitionResult.Pending(state, emitter.RandomRequest);
+
+            if (next.NowMs <= before.NowMs)
+                return PlanTransitionResult.Invalid(current, "advance did not move forward");
+
+            var segment = RewardOfTransition(before, default, next, before.NowMs, next.NowMs);
+            if (float.IsNaN(segment))
+                return PlanTransitionResult.Invalid(state, "advance reward is unreadable");
+
+            reward += segment;
+            current = next;
+        }
+
+        return new PlanTransitionResult(current, toMs, reward, emitter.RandomRequest);
+    }
+
+    /// <summary>
+    /// **按场景枚举的时间推进**：机会节点交给 <paramref name="source"/> 裁决。
+    ///
+    /// <para>
+    /// 与 <see cref="Apply(in PlannerState, in PlanAction, IPlanRandomSource?, out PlannerState, out long)"/>
+    /// 同一个口径（<see cref="PlanRandomPolicy.Scenario"/>），也同一个循环结构：逐段走
+    /// <see cref="BardEventSchedule"/>、每段用同一个 <see cref="RewardOfTransition"/> 计价。
+    /// **两处唯一的差别是裁决来源**——求积换成"这条世界线"。
+    /// </para>
+    /// <para>
+    /// <paramref name="source"/> 为 <c>null</c> 时与
+    /// <see cref="AdvanceTo(in PlannerState, long, in PlanRandomOutcome, IPlanEventSink?)"/> 逐位一致。
+    /// </para>
+    /// </summary>
+    public PlanTransitionResult AdvanceTo(
+        in PlannerState state,
+        long toMs,
+        IPlanRandomSource? source,
+        IPlanEventSink? events)
+    {
+        if (source is null)
+            return AdvanceTo(state, toMs, PlanRandomOutcome.None, events);
+
+        if (!PlannerClock.IsKnown(toMs))
+            return PlanTransitionResult.Invalid(state, "advance target time is unknown");
+
+        if (toMs <= state.NowMs)
+            return PlanTransitionResult.Invalid(state, "advance must move strictly forward");
+
+        var emitter = new PlanEventEmitter(events, epoch: 1, source);
+        var current = state;
+        var reward = 0f;
+
+        while (current.NowMs < toMs)
+        {
+            var stepToMs = toMs;
+            if (BardEventSchedule.TryResolve(current, toMs, out var at) && at.DueAtMs > current.NowMs)
+                stepToMs = at.DueAtMs;
+
+            var before = current;
+            var next = current;
+            BardMechanics.AdvanceTo(ref next, stepToMs, ref emitter);
+
+            // 来源答不了这一处判定（尚未覆盖到的接缝）时停下：段内后果一个都还没提交，
+            // 把已走到的干净状态交出去，不造一个半截状态。
+            if (emitter.Stopped)
+                return PlanTransitionResult.Invalid(current, "the scenario source does not cover this seam");
 
             if (next.NowMs <= before.NowMs)
                 return PlanTransitionResult.Invalid(current, "advance did not move forward");

@@ -44,6 +44,31 @@ public static class PlanOracle
         long horizonMs,
         PlanOracleLimits limits,
         Span<PlanAction> candidateBuffer)
+        => Solve(kernel, start, horizonMs, limits, candidateBuffer, randomSource: null);
+
+    /// <summary>
+    /// 在小问题上穷举求最优，**并在给定的世界线上算**。
+    ///
+    /// <para>
+    /// <paramref name="randomSource"/> 为 <c>null</c> 时与不传逐位一致（走 <c>floor(n·p)</c> 求积）。
+    /// 给了来源时，每个机会节点由它按 `(seed, key)` 裁决，于是这次求解算的是**那一条世界线**的
+    /// 最优值，不是期望。跑 N 条世界线取平均才是期望——这正是计划 §8 第 3 条要求的
+    /// "独立场景采样，验证概率和为 1、手算期望、世界未来不可见"。
+    /// </para>
+    /// <para>
+    /// <b>它不是把随机塞进规划器的后门。</b>来源只回答"这条世界线上这一次命中了吗"，
+    /// 不回答"未来会怎样"：它的输入是语义键（接缝 + 绝对时刻 + 同刻序号），
+    /// 与"候选走了哪条分支"无关，所以同一刻触发同一处判定在两条候选上拿到同一个结果。
+    /// 一个能读到未来的来源会让这个性质消失，而它一消失，配对比较就成了噪声。
+    /// </para>
+    /// </summary>
+    public static PlanResult Solve(
+        IPlanningKernel kernel,
+        in PlannerState start,
+        long horizonMs,
+        PlanOracleLimits limits,
+        Span<PlanAction> candidateBuffer,
+        IPlanRandomSource? randomSource)
     {
         ArgumentNullException.ThrowIfNull(kernel);
         limits.Validate();
@@ -126,7 +151,7 @@ public static class PlanOracle
         // `GreedyFailed` **不计**——那是"算完了没找到"，不参与最优性证明。
         var supportIndeterminate = supportVerdict == PlanSupportVerdict.Indeterminate;
 
-        return new OracleSearch(kernel, horizonMs, limits, candidateBuffer).Run(seeded, supportIndeterminate, supportVerdict);
+        return new OracleSearch(kernel, horizonMs, limits, candidateBuffer, randomSource).Run(seeded, supportIndeterminate, supportVerdict);
     }
 
     /// <summary>
@@ -178,6 +203,15 @@ public static class PlanOracle
         private readonly IPlanningKernel _kernel;
         private readonly long _horizonMs;
         private readonly PlanOracleLimits _limits;
+        // **这一场搜索面对的是哪一条世界线**；`null` 表示"没有声明场景"，于是走求积。
+        //
+        // 它存在的理由（计划 §8 第 3 条）：`floor(n·p)` 的单轨迹给的是"14 次 80% 恰好 11 次"，
+        // 而真期望是 11.2。线性收益下两者恰好一致，非线性处（资源上限、阈值档位、连击长度）
+        // 不一致。声明了场景之后，每个机会节点由 `(seed, key)` 裁决，跑 N 条世界线取平均才是期望。
+        //
+        // **它绝不能由运行时随机填充**：`null` 与"世界没裁决"是两件事，前者是"我按求积算"，
+        // 后者是"我停下等世界"（`PlanRandomPolicy.Explicit`）。这份搜索永远不等世界。
+        private readonly IPlanRandomSource? _randomSource;
         // 候选池：**按递归层分区**的同一块数组（一次分配、逐层一格不重叠区域）。
         //
         // 这里曾经是整个搜索共用的一份 `PlanAction[]`（`_candidateBuffer`）：`Expand` 把它交给
@@ -241,11 +275,13 @@ public static class PlanOracle
             IPlanningKernel kernel,
             long horizonMs,
             PlanOracleLimits limits,
-            Span<PlanAction> candidateBuffer)
+            Span<PlanAction> candidateBuffer,
+            IPlanRandomSource? randomSource = null)
         {
             _kernel = kernel;
             _horizonMs = horizonMs;
             _limits = limits;
+            _randomSource = randomSource;
             // 区域长度就是调用方给的缓冲长度：**域容量语义与修复前逐位相同**。
             _regionLength = candidateBuffer.Length;
             // 第一层现在就分配，且按 1 层起步：搜索深度为 1 的题（起点即末端 / 只展开一层）
@@ -664,7 +700,9 @@ public static class PlanOracle
 
                 if (!_kernel.IsLegal(state, action, out _))
                     continue;
-                if (!_kernel.Apply(state, action, out var nextState, out var effectiveAtMs))
+                // 有场景就按场景裁决（同一条世界线），没有就退回求积——两条路的结算规则
+                // 都是内核里同一个 `ApplyCore`，差别只在"这个机会节点算成命中还是不命中"。
+                if (!_kernel.Apply(state, action, _randomSource, out var nextState, out var effectiveAtMs))
                     continue;
 
                 // **越过视界的候选不是候选。** 内核判合法用的是**机制自己的**视界，
@@ -717,7 +755,7 @@ public static class PlanOracle
         /// </summary>
         private void ExpandToNextEvent(in PlannerState state, float accumulatedReward, int actionCount, int waitCount, int advanceCount, int level)
         {
-            if (!_kernel.AdvanceToNextEvent(state, _horizonMs, out var nextState, out var atMs))
+            if (!_kernel.AdvanceToNextEvent(state, _horizonMs, _randomSource, out var nextState, out var atMs))
                 return;
             if (atMs.DueAtMs <= state.NowMs || nextState.NowMs <= state.NowMs)
                 return;

@@ -533,6 +533,10 @@ public sealed class BardWorldParityTests
         world.DeclarePotencyScalings([.. SimulatedActionSpecs.BardPotencyScalings]);
         world.DeclareLinearPotencyScalings([.. SimulatedActionSpecs.BardLinearPotencyScalings]);
         world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
+        // 机制对账必须给两边同一条 outcome 轨迹，不能比较世界采样与规划求积的运气。
+        // 此夹具复现内核当前 floor(n * .8) 的单歌结果；不证明它等于随机策略的期望。
+        world.DeclareProcScript(new SimulatedProcScript(repertoirePerSong:
+            [[false, true, true, true, true, false, true, true, true, true, false, true, true, true]]));
 
         var entities = targets.Length == 0 ? [Target] : targets;
         var span = new SimEntity[entities.Length];

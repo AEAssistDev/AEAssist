@@ -129,7 +129,7 @@ public static class BardRewardModel
     /// </summary>
     public static float TransitionReward(in PlannerState before, in PlanAction action, long fromMs, long toMs)
     {
-        var direct = action.IsWait ? 0f : DirectRewardOf(action.ActionId, toMs);
+        var direct = action.IsWait ? 0f : DirectRewardOf(in before, action.ActionId, toMs);
         if (float.IsNaN(direct))
             return float.NaN;
 
@@ -210,16 +210,44 @@ public static class BardRewardModel
         return float.NaN;
     }
 
-    // 动作自身在某个生效时刻的伤害：威力 × 那一刻的团队支援窗系数。
+    // 动作自身在某个生效时刻的伤害：威力 × 段数 × 那一刻的团队支援窗系数。
     // 动作不在事实表里时**没有伤害**（0 是读数：这个 id 不产生伤害），不是 NaN。
-    private static float DirectRewardOf(int actionId, long effectiveAtMs)
+    //
+    // **段数要乘进来**：`spec.Potency` 是"一段"的威力。纷乱箭让下一发单体武器技能打 3 段
+    // （`BardHitScalings`），而 128 自己 0 威力、在状态表里只活 10 秒。少了这一乘，
+    // "打纷乱箭再打辉煌箭"与"直接打辉煌箭"在搜索眼里同价甚至更差，于是搜索永远不排这一对——
+    // `--combat-run` 的「辉煌箭 7 发 / 7 段（纷乱箭加成 0 段）」就是这个读数
+    // （实测 `delta = 0`，见 `BardHitScalings` 的注释）。
+    //
+    // **档位也要算进来**：`spec.Potency` 是"基础档"。绝峰箭按灵魂之声线性取档
+    // （20→140、100→700）、完美音调按诗心取档（100/220/360）、返场余音按尾声种类数取档
+    // （700/800/1100）、影噬箭/百首龙牙箭在纷乱箭下威力变 300/220。少了这一层，
+    // 满资源时绝峰箭被低估 5 倍，于是"攒着不用"成了搜索眼里的最优。
+    // 与段数是**两件事**：段数管"打几段"，档位管"一段值多少"，两个都要乘。
+    //
+    // **自身增伤同样要算**：猛者强击 ×1.15、光明神的最终乐章 1+2%×尾声、贤者的叙事谣 ×1.01
+    // （`BardDamageModifiers`）。少了这一层，爆发窗内的一次转移与窗外同价，而推进边会结算被动
+    // ⇒ 搜索偏爱"先推进再看"，爆发从"该抓住的窗口"退化成"随手打的技能"。
+    // 它与上面两层仍是三件不同的事：段数管"打几段"、档位管"一段值多少"、增伤管"这一刻乘多少"。
+    //
+    // **发动率也要算**（`BardRateModifiers`）：战斗之声 141（直击 +20%）、放浪神的小步舞曲 2216
+    // （暴击 +2%）、军神的赞美歌 2218（直击 +3%）改的是**判定概率**，不是伤害倍率，所以不在
+    // `BardDamageModifiers` 里。少了这一层，`118` 这一发（威力 0、141 又不在增伤表里）在搜索眼里
+    // **恰好值 0 分**——它只能靠结构豁免被唱出来。这是四件不同的事里的第四件：
+    // 段数、档位、增伤、概率。
+    private static float DirectRewardOf(in PlannerState state, int actionId, long effectiveAtMs)
     {
         var spec = BardActionTable.Find(actionId);
         if (spec is null)
             return 0f;
         if (spec.Potency <= 0f)
             return 0f;
-        return spec.Potency * PartyProfile.PlayerDamageFactorAt(effectiveAtMs);
+
+        var potency = BardPotencyScalings.PotencyOf(in state, actionId, spec.Potency);
+        var hits = BardHitScalings.HitsOf(in state, actionId);
+        var buffs = BardDamageModifiers.ProductAt(in state, effectiveAtMs);
+        var rates = BardRateModifiers.MultiplierAt(in state, effectiveAtMs);
+        return potency * hits * buffs * rates * PartyProfile.PlayerDamageFactorAt(effectiveAtMs);
     }
 
     // 一条 DoT 在一段区间里跳出来的总伤害。任何一个数读不到就是 NaN（不是 0、不是按 1.0 算）。

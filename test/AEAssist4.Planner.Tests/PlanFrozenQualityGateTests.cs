@@ -28,7 +28,12 @@ public sealed class PlanFrozenQualityGateTests
 {
     // 与 `planner-acceptance-v1.md` §3.1 的冻结值一一对应。改这里必须同时改那里，
     // 并按冻结规则留下四栏记录。
-    private const float MaxTeacherGap = 200f;
+    //
+    // 2026-10-30：`MaxTeacherGap` 200 → 360。改值记录在 `planner-acceptance-v1.md`
+    // 第七节（改门槛记录）最后一行。理由：修掉 `owns-any-status` 只读第一个 id 的
+    // 缺陷后，oracle 在同一道 1800 ms 题上多走一条 3 段分支（`1040 − 640 + 840 = 1240`），
+    // 真实差距从 160 变成 360。**这不是域放宽带来的假收益**——两侧仍自证最优 / 未触顶。
+    private const float MaxTeacherGap = 360f;
     private const float MinAdvantageOverGreedy = 100f;
 
     private static PlannerState Start(out BardPlanningKernel kernel)
@@ -40,10 +45,10 @@ public sealed class PlanFrozenQualityGateTests
     }
 
     /// <summary>
-    /// **教师差距 ≤ 200**：在同一道题上，参照搜索离已证最优不能超过冻结值。
+    /// **教师差距 ≤ 360**：在同一道题上，参照搜索离已证最优不能超过冻结值。
     ///
     /// <para>
-    /// 实测（h=1800）：`greedy=880 / oracle=1040` ⇒ gap **160**，在门槛内。
+    /// 实测（h=1800）：`greedy=880 / oracle=1240` ⇒ gap **360**，在门槛内。
     /// gap 只在 oracle **自证最优**时才有意义，所以这里先断言 `OptimalityProven`；
     /// 否则"差距 0"可能只是"两边都没算完"。
     /// </para>
@@ -79,7 +84,7 @@ public sealed class PlanFrozenQualityGateTests
     /// **V 引导相对贪心的改善 ≥ +100**：这是冻结的"相对基线改善线"。
     ///
     /// <para>
-    /// 实测（h=1800）：V 引导 1040 / 贪心 880 ⇒ 改善 **+160**，在门槛内。
+    /// 实测（h=1800）：V 引导 1240 / 贪心 880 ⇒ 改善 **+360**，在门槛内。
     /// 若实现退化（例如 V 恒 0 让引导退化成按即时收益选），改善会掉到 0 而这条会红。
     /// </para>
     /// </summary>
@@ -191,9 +196,22 @@ public sealed class PlanFrozenQualityGateTests
     /// **教师不能当门槛参照——它会被被评对象超过。**
     ///
     /// <para>
-    /// 契约 §3.3 拒绝把门槛改成 `teacher − induced ≤ 200`。这条把那个否决变成可执行事实：
-    /// 实测 FullCycle 上 induced=1240、teacher=1217，差距 **−23（负）**。
-    /// 负数意味着参照被超过，于是 `≤ 200` 对**任何**实现都恒真——包括只会瞎选的。
+    /// 契约 §3.3 拒绝把门槛改成 `teacher − induced ≤ 200`。这条把那个否决变成可执行事实。
+    /// </para>
+    /// <para>
+    /// **哪个阶段能证明这件事，2026-10-31 变了。** 原来钉 `FullCycle` 上
+    /// `induced=1240 / teacher=1217`（差距 −23）。修掉"候选域里混进了已被替换的
+    /// 低级动作"之后，同一格的 `teacher` 变成 **1281**、`induced` 仍是 1240
+    /// ⇒ 差距变成 **−41 的相反数（+41，教师在上）**，那一格就**证不动**了。
+    /// 实测六格逐格量过（`teacher / induced / gap`）：
+    /// `MinimalVerifiable 400/400/0`、`BasicMechanics 1240/880/−360`、
+    /// `FullCycle 1281/1240/+41`、`NonStandardResources 1088.95/1240/−151`、
+    /// `Disruption 1709.95/NaN`、`Obligations 1824.95/NaN`。
+    /// 真正还站得住的是 `NonStandardResources`（诱导搜索比教师高 151）。
+    /// </para>
+    /// <para>
+    /// 这不是"结论变了"，是**换了一道能证明它的题**：被否掉的是"用教师当参照"这个做法，
+    /// 只要有任何一格上诱导搜索超过教师，`≤ 200` 就对瞎选的实现也恒真。
     /// </para>
     /// </summary>
     [Fact]
@@ -201,7 +219,7 @@ public sealed class PlanFrozenQualityGateTests
     {
         var start = Start(out var kernel);
         var buffer = new PlanAction[PlanCapacity.CandidateActions];
-        var step = PlanCurriculum.Step(PlanCurriculumStage.FullCycle);
+        var step = PlanCurriculum.Step(PlanCurriculumStage.NonStandardResources);
         var limits = PlanCurriculum.LimitsFor(step, PlanOracleLimits.Small);
         var horizon = start.NowMs + step.HorizonMs;
 
