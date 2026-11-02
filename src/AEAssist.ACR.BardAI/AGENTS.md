@@ -13,6 +13,7 @@
 
 ## 直属文件
 
+- `BardModelBundleResource` — 嵌入的值模型产物与启动装载：`ReadBundle`/`Accept`/`Load`/`RequireConsistentTopology`/`IsUsableForProduction`。
 - `BardAiPackageEntry` — 唯一 `IRoutinePackage`，兼 `ICombatRoutinePackageHost`；持有 `BardControl`，重载后开关仍在。
 - `BardAiRotationEntry` — 唯一 rotation 组合入口（catalog / 起手规则 / 两条 lane 的 resolver / 命令 / `UI` / `OnEnter`）；`Create` 取 `ICombatTimeline` 快照，缺省 `BardTimeline.Empty`，每帧检查换轴。
 - `BardAiSettings` — 控制面 typed schema：控件、热键、mutation、预设、浮层窗格。
@@ -92,7 +93,7 @@
 
 - 约束重建：`BardConstraintSource.ContributeMerged` 一次原子替换（暂存集贡献 → 保留 `!Owns(source)` 的逐条 → 追加 → 一次 `ReplaceAll`），`Owns` 按**精确来源**四档判，不按 `ai.bard:` 前缀（前缀属于整包，会误删时间轴窗口/义务等第二个生产者）。装不下时 `full > 0` 由 `_diagnostics.NoteConstraintOverflow` 记成可观测读数。
 - 搜索口径（R3.1）：`PlanDeadlineSearch` 的**推进边**必须用 `kernel.RewardOfTransition(node.State, default, advanced, fromMs, toMs)` 结算跨过的被动——默认动作 `ActionId == 0`、`IsWait == false`，`BardRewardModel.DirectRewardOf(0)` 返回 0，所以这个调用恰好只返回被动，与 `PlanIndependentReplay` 同一表达式。**动作边**展开前必须独立过 `IsLegal`（`Apply` 更宽松，复唱组没充能仍可能返回 true ⇒ 交出重放器会拒绝的轨迹）。结果里 `Score` **始终是重放可复现的 ledger 数**，`EstimatedTotal` 才是含叶值估值的比较分；`Feasibility` 三态只在 `DomainComplete` 时才允许给出 `Feasible`/`ProvenInfeasible`，否则一律 `Unknown`（"没找到"不许冒充"不存在"）。前沿空的归因按 `PlanSearchTruncation` 分档，`Exhausted` 只在三个维度都没截断时成立。
-- 模型产物（R4.2）：`src/AEAssist.ACR.Shared/Planning/` 下的 `PlanFeatures`（68 维定序特征表）/`PlanMlp`/`PlanModelBundle`/`PlanModelBundleLoader`/`LoadedPlanModel`/`PlanModelBundleSerializer` 是一套**冻结产物**的载体。判据只有一处 —— `PlanModelBundle` 只保存字段（属性全可空），`PlanModelBundleLoader.Inspect/Load` 是唯一判定者，`LoadedPlanModel` 构造函数私有（只有 loader 能造）。**别把校验写回产物构造器**：那样 loader 里的分支就永远是死代码，"看起来在检查、实际是装饰"。黄金向量必须是导出时用同一套前向算出来的，加载时强制要 `MissingInput` 与 `Saturated` 各至少一条，容差用装载环境声明的而不是产物自报的。**包启动接线仍未做**（`Load` 今天没有任何生产调用方，`BardAiPackageEntry.CreateRotation` 也没有加载模型的路径），所以"坏产物会让 ACR 不启动"仍不成立。
+- 模型产物（R4.2）：`src/AEAssist.ACR.Shared/Planning/` 下的 `PlanFeatures`（68 维定序特征表）/`PlanMlp`/`PlanModelBundle`/`PlanModelBundleLoader`/`LoadedPlanModel`/`PlanModelBundleSerializer` 是一套**冻结产物**的载体。判据只有一处 —— `PlanModelBundle` 只保存字段（属性全可空），`PlanModelBundleLoader.Inspect/Load` 是唯一判定者，`LoadedPlanModel` 构造函数私有（只有 loader 能造）。**别把校验写回产物构造器**：那样 loader 里的分支就永远是死代码，"看起来在检查、实际是装饰"。黄金向量必须是导出时用同一套前向算出来的，加载时强制要 `MissingInput` 与 `Saturated` 各至少一条，容差用装载环境声明的而不是产物自报的。**包启动接线已做**（`BardModelBundleResource`：产物以嵌入资源 `plan-model.bundle.json` 编进单 DLL，`BardAiPackageEntry.CreateRotation` 在做出任何决策之前先 `Load` 再 `RequireConsistentTopology`），所以"坏产物会让 ACR 不启动"现在是**真的**，由 `tests/Bard/BardModelBundleWiringTests` 钉住。两条硬约定：①嵌入资源的逻辑名与 `BardModelBundleResource.ResourceName` 必须逐字相同；②`PlanModelIdentity` 是 facts/mechanics 两个哈希的**唯一**出处，CLI 与运行时都调它——两侧各算一套会让装载校验恒不通过（曾真发生过，产物 `a3a4d9b2…` vs 事实表 `a1fba106…`）。
 
 ## 基因组
 

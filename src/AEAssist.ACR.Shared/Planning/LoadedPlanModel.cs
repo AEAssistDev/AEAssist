@@ -53,6 +53,13 @@ public sealed class LoadedPlanModel
     /// 超界之所以要抛而不是裁剪：把超界输入悄悄夹到边界上，会让"模型没见过这种输入"
     /// 完全消失，而输出看起来仍然合理。
     /// </para>
+    /// <para>
+    /// <b>战斗状态不能直接调这一个。</b>特征是"这一帧看到的世界"，而战斗里合法出现的组合
+    /// 远超训练集见过的那些：训练集的 `InputUpperBound` 是**训练行的最大值**，
+    /// 一场里出现一个没见过的增益条数或量谱读数就会越界。越界抛异常是对的判据，
+    /// 但把它当成"这一帧的出招选择"就等于让 ACR 在第一次遇到新情况时停下。
+    /// 战斗路径用 <see cref="TryEvaluate"/>。
+    /// </para>
     /// </summary>
     /// <exception cref="InvalidDataException">输入宽不符、超界或非有限。</exception>
     public float Evaluate(ReadOnlySpan<float> features)
@@ -63,6 +70,21 @@ public sealed class LoadedPlanModel
                 nameof(features), features.Length, $"a feature row is exactly {PlanFeatures.Count} wide");
         }
 
+        GuardRange(features);
+
+        var row = new float[PlanFeatures.Count];
+        features.CopyTo(row);
+        Bundle.Normalization.Apply(row);
+        return Mlp.Forward(row);
+    }
+
+    /// <summary>
+    /// 查界：非有限或越界都抛。"什么算合格输入"**只有这一处定义**——
+    /// <see cref="TryEvaluate"/> 复用同一段循环，只是把"抛"换成"返回 false"。
+    /// 分成两份查界代码时，改了一侧就会让校验与战斗对同一行特征给出不同结论。
+    /// </summary>
+    private void GuardRange(ReadOnlySpan<float> features)
+    {
         for (var index = 0; index < features.Length; index++)
         {
             var value = features[index];
@@ -76,11 +98,45 @@ public sealed class LoadedPlanModel
                         $"Model input rejected: feature {index} = {value:R} is outside the declared range [{InputLowerBound:R}, {InputUpperBound:R}]."));
             }
         }
+    }
 
-        var row = new float[PlanFeatures.Count];
+    /// <summary>
+    /// <b>战斗路径用的估值</b>：越界或非有限时返回 <c>false</c>，由调用方决定退到哪一支。
+    ///
+    /// <para>
+    /// 与 <see cref="Evaluate"/> 的区别只在<b>失败怎么表达</b>，判据本身一个字没松：
+    /// 同一个越界、同一个非有限、同一段查界循环。<see cref="Evaluate"/> 抛是因为它在
+    /// "校验产物"的语境里用（装载、黄金向量、诊断），那里崩掉正是想要的；
+    /// 这里返回 false，因为它在"这一帧该做什么"的语境里用，而那里没有"停下"这个选项。
+    /// </para>
+    /// <para>
+    /// <paramref name="scratch"/> 由调用方提供（至少 <see cref="PlanFeatures.Count"/> 宽）。
+    /// 本类型是<b>不可变</b>的（见类型注释），不持有任何可写缓冲；而这条路径每帧被问上千次，
+    /// 每次新开一个行数组会把"估值"变成分配热点。缓冲的所有权因此归调用方。
+    /// </para>
+    /// </summary>
+    /// <param name="features">一行原始特征（未归一）。</param>
+    /// <param name="scratch">归一化用的临时行，长度须为 <see cref="PlanFeatures.Count"/>。</param>
+    /// <param name="value">成功时为估值；失败时不写。</param>
+    public bool TryEvaluate(ReadOnlySpan<float> features, Span<float> scratch, out float value)
+    {
+        value = 0f;
+        if (features.Length != PlanFeatures.Count || scratch.Length < PlanFeatures.Count)
+            return false;
+        for (var index = 0; index < features.Length; index++)
+        {
+            var raw = features[index];
+            if (!float.IsFinite(raw))
+                return false;
+            if (raw < InputLowerBound || raw > InputUpperBound)
+                return false;
+        }
+
+        var row = scratch[..PlanFeatures.Count];
         features.CopyTo(row);
         Bundle.Normalization.Apply(row);
-        return Mlp.Forward(row);
+        value = Mlp.Forward(row);
+        return true;
     }
 
     /// <summary>从产物装载（把构造权留给 loader）。</summary>

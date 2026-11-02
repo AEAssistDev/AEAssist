@@ -511,6 +511,51 @@ public static class FidelityFightRunner
         };
     }
 
+    /// <summary>
+    /// 把日志里的**真实目标 actor** 回填进参考序列的 <see cref="FflogsReferenceSequence.ActionRow.ActorTarget"/>。
+    ///
+    /// <para>
+    /// `reference-102` 里的 `reference-sequences.jsonl` 是在 <c>actorTarget</c> 这一列加进 schema **之前**
+    /// 生成的，反序列化后每一行都是 0——重放因此永远走不进"按 actor 分配落点"那条路，路由把
+    /// `party` 桶里打在小怪身上的 GCD 全送进主目标格，再由世界正确地拒掉，账面读起来像是"世界错了"。
+    /// 实测这一条让 m2s 的 `casts` 从 0.9950 掉到 0.9112，而 `[339900,392900)` 那 290 发是全部差额。
+    /// </para>
+    /// <para>
+    /// 回填靠 `(abilityGuid, 相对时刻)` 这个**精确**连接：诗人 cast 事件与参考序列同源，实测 20 份
+    /// parse 全部命中、0 缺失。不回写磁盘——`reference-sequences.jsonl` 是生成的产物，改它等于让
+    /// 缓存与生成器脱钩；这里每次加载时补，生成器那边仍然是唯一的写入方。
+    /// </para>
+    /// <para>
+    /// 已经带 `actorTarget` 的行**不动**：以后重新导入时这些值来自 `FflogsV2Importer`，与这里的连接
+    /// 同源同值；只在为 0 时补，避免两套口径互相覆盖。
+    /// </para>
+    /// </summary>
+    private static void BackfillActorTargets(FflogsReferenceSequence parse, FidelityLogData log)
+    {
+        if (parse.Actions.Count == 0 || log.Casts.Count == 0)
+            return;
+
+        var byKey = new Dictionary<(uint ActionId, long AtMs), long>(log.Casts.Count);
+        for (var index = 0; index < log.Casts.Count; index++)
+        {
+            var cast = log.Casts[index];
+            if (cast.TargetId > 0)
+                byKey[(cast.ActionId, cast.AtMs)] = cast.TargetId;
+        }
+
+        if (byKey.Count == 0)
+            return;
+
+        for (var index = 0; index < parse.Actions.Count; index++)
+        {
+            var action = parse.Actions[index];
+            if (action.ActorTarget != 0 || action.Id is <= 0 or > uint.MaxValue)
+                continue;
+            if (byKey.TryGetValue(((uint)action.Id, action.T), out var actorTarget))
+                parse.Actions[index] = action with { ActorTarget = actorTarget };
+        }
+    }
+
     // 一条 parse 的四次重放与对账。
     private static ParseRun MeasureParse(
         FflogsReferenceSequence parse,
@@ -533,6 +578,7 @@ public static class FidelityFightRunner
         }
 
         var log = FidelityLogEvents.Load(repositoryRoot, parse);
+        BackfillActorTargets(parse, log);
         var phase = log.DotTicks.Count == 0 ? 0 : (3_000 - (log.DotTicks[0].AtMs % 3_000)) % 3_000;
         var gcd = MedianGcd(logCasts);
         // **两条推导互斥，不是取并集**（`docs/plans/2026-10-30-bard-top20-unblock.md` §5.2 第 3 条）：
@@ -587,13 +633,14 @@ public static class FidelityFightRunner
         var addActorIds = addTarget ? AddActorIds(parse, log, secondBossActorIdEarly) : [];
         var canonical = DirectWorldReplay.Run(
             parse, schedule, gcd, phase, StepMs, procScript, statusTimeline: true, secondTarget: secondTarget,
-            addTarget: addTarget, addActors: addActorIds);
+            addTarget: addTarget, addActors: addActorIds, secondBossActorId: secondBossActorIdEarly,
+            actorGameIds: log.ActorGameIds);
         procScript = AlignProcScript(
             parse, schedule, gcd, phase, procScript, ref canonical, log.ProcGrants, hawksPerAction, secondTarget,
-            addTarget, addActorIds);
+            addTarget, addActorIds, secondBossActorIdEarly, log.ActorGameIds);
         var direct = DirectWorldReplay.Run(
             parse, schedule, gcd, phase, StepMs, secondTarget: secondTarget, addTarget: addTarget,
-            addActors: addActorIds);
+            addActors: addActorIds, secondBossActorId: secondBossActorIdEarly, actorGameIds: log.ActorGameIds);
         var canonicalExecuted = Executed(canonical);
         var cast = FidelityMeasurement.MatchCasts(logCasts, canonicalExecuted);
         var directCast = FidelityMeasurement.MatchCasts(logCasts, Executed(direct));
@@ -606,8 +653,8 @@ public static class FidelityFightRunner
         var strictWorldEvidence = new List<FidelityWorldEvidence?>(canonical.Attempts.Count);
         var strictExcluded = new List<FidelityStrictMatcher.StrictExclusion>();
         var strictCast = MeasureStrictCasts(
-            parse, log.Casts, canonical, secondTarget, addTarget, strictLog, strictLogEvidence, strictWorld,
-            strictWorldEvidence, strictExcluded);
+            parse, log.Casts, canonical, secondTarget, addTarget, addActorIds, strictLog, strictLogEvidence,
+            strictWorld, strictWorldEvidence, strictExcluded);
         // §4.1 的行级对账表：同一份配对摊成逐条事件，不重算任何判据。
         // `attempts` 传的是**全部**投递（含被拒的）：没有它，未匹配只能写"100 ms 内没有世界执行"，
         // 而"世界压根没投递"与"世界投了被拒"在计数上完全一样、修法相反。
@@ -658,7 +705,9 @@ public static class FidelityFightRunner
             if (attempt.Accepted)
                 continue;
             var key = attempt.Reason == "skipped"
-                ? $"action {attempt.ActionId}: skipped (not in the world action table)"
+                ? DirectWorldReplay.IsDeliberatelyExcluded(attempt.ActionId)
+                    ? $"action {attempt.ActionId}: not run on purpose (see BardActions.DeliberatelyExcludedActionIds)"
+                    : $"action {attempt.ActionId}: skipped (not in the world action table)"
                 : $"action {attempt.ActionId}: {attempt.Reason}";
             reasons[key] = reasons.GetValueOrDefault(key) + 1;
         }
@@ -817,6 +866,7 @@ public static class FidelityFightRunner
         DirectWorldReplay.Result canonical,
         bool secondTarget,
         bool addTarget,
+        IReadOnlyList<long> addActors,
         List<FidelityStrictMatcher.StrictLogEvent> log,
         List<FidelityCastEvidence?> logEvidence,
         List<FidelityStrictMatcher.StrictWorldEvent> world,
@@ -871,14 +921,20 @@ public static class FidelityFightRunner
             // 这里照抄那条规则 ⇒ 两侧目标口径一致。风险是"敌对动作的 `target: none` 其实是打在
             // boss2/add 上"，此时它会落主目标、配不上、留在残差里——**保守方向**，不会白涨分。
             var hostile = HostileAction((uint)action.Id);
-            var explicitBoss2 = secondTarget && string.Equals(action.Target, "boss2", StringComparison.Ordinal);
-            var explicitAdd = addTarget
-                              && string.Equals(action.Target, "party", StringComparison.Ordinal)
-                              && action.Id is 7_406 or 7_407 or 3_560;
+            // **目标必须用世界同一条规则算**，不能在这里另写一份。`HostileTargetFor` 是重放真正用的
+            // 那一个（`DirectWorldReplay.cs` 里 `ResolvedActionTarget.ForObjectId(HostileTargetFor(...))`），
+            // 它按参考序列这一行的 `Target`/`ActorTarget` 决定落主目标、第二 boss 还是某一格小怪。
+            // 这里以前自己拼 `secondBoss`/`add` 两条特例，只对 `7406/7407/3560` 开小怪口子；而
+            // 2026-11-02 起小怪落点对**所有** `party` 上的动作生效（`actorTarget` 回填之后），
+            // 于是日志侧说"打主目标 7"、世界侧说"打小怪格 9"——同一发在严格口径里同时算漏打和
+            // 多发。实测这一处不一致就是 m2s `casts` 卡在 0.911 的全部原因（`unmatchedLog=666`
+            // 里绝大多数是 `[339900,392900)` 那段打在小怪身上的 GCD）。
             log.Add(new FidelityStrictMatcher.StrictLogEvent(
                 (uint)action.Id,
                 action.Kind == "gcd",
-                TargetIdFor(hostile, explicitBoss2, explicitAdd),
+                hostile
+                    ? (long)DirectWorldReplay.HostileTargetFor(action, secondTarget, addTarget, addActors)
+                    : (long)TrainingWorld.PartyMemberObjectId,
                 action.T));
             // 原始身份只在**能唯一认领**时给：同 (动作, 时刻) 有多条原始 cast 时按文件顺序先进先出，
             // 耗尽后留空——宁可没有证据，也不能把别人的包号贴到这一行上。
@@ -935,22 +991,6 @@ public static class FidelityFightRunner
 
         return attempts;
     }
-
-    /// <summary>
-    /// 日志里的目标格换成**世界**的 object id。两侧必须在同一个 id 空间里比：
-    /// 日志里的 boss 是 FFLogs actor id（例如 24），世界里的 boss 是 `TrainingWorld.MainTargetObjectId`（7）。
-    /// 直接拿 actor id 去比会让每一条都判"目标不符"。
-    ///
-    /// 敌我判定以动作定义为准、不看日志的 target 字段：那个字段把"第二个 boss / 小怪"也叫 `party`。
-    /// </summary>
-    private static long TargetIdFor(bool hostile, bool secondBoss = false, bool add = false) =>
-        hostile
-            ? (long)(add
-                ? TrainingWorld.AddTargetObjectId
-                : secondBoss
-                    ? TrainingWorld.SecondaryTargetObjectId
-                    : TrainingWorld.MainTargetObjectId)
-            : (long)TrainingWorld.PartyMemberObjectId;
 
     /// <summary>这条动作在世界里是不是打敌对目标。定义查不到时按敌对处理（诗人绝大多数动作如此）。</summary>
     private static bool HostileAction(uint actionId) =>
@@ -1023,7 +1063,9 @@ public static class FidelityFightRunner
         IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyePerAction = null,
         bool secondTarget = false,
         bool addTarget = false,
-        IReadOnlyList<long>? addActors = null)
+        IReadOnlyList<long>? addActors = null,
+        long secondBossActorId = 0,
+        IReadOnlyDictionary<long, uint>? actorGameIds = null)
     {
         var gcdRows = parse.Actions.Where(static row => row.Kind == "gcd").ToArray();
         if (gcdRows.Length == 0)
@@ -1073,7 +1115,8 @@ public static class FidelityFightRunner
 
             var rerun = DirectWorldReplay.Run(
                 parse, schedule, gcd, phase, StepMs, next, statusTimeline: true, secondTarget: secondTarget,
-            addTarget: addTarget, addActors: addActors);
+            addTarget: addTarget, addActors: addActors, secondBossActorId: secondBossActorId,
+            actorGameIds: actorGameIds);
             if (AcceptedCount(rerun) <= AcceptedCount(canonical))
             {
                 // 对齐之后反而更差：留着上一轮那份，别为了"序号对齐"丢掉实际复现数。
@@ -1099,6 +1142,14 @@ public static class FidelityFightRunner
         return accepted;
     }
 
+    // 世界这一侧参与 cast 配对的时刻 = **cast 边**（这一发在世界的哪一毫秒被按下去），不是
+    // 它真正落地的时刻。两条理由：
+    //   * 日志侧给的是 cast 边。配对比的是"同一发有没有被复现"，那就得两边比同一只边；
+    //     拿生效时刻比，等于要求世界的排队延迟也逐毫秒复现，而那不是这指标在问的事。
+    //   * 真机的 500 ms 队列让生效时刻本来就该晚于 cast 边（`CombatScheduler.ActionQueueWindowMs`）。
+    //     以前这里传 `SubmittedAtMs`，于是为了让排队成功的那 32–41 % 还能配上，配对容差不得不放到
+    //     100 ms——一个容差同时替两种口径兜底，正是"同一个窗口两个答案"。
+    // 现在两侧都落在 cast 边上（`SubmittedAtMs − QueuedMs`），误差是 0，容差才能收到 1 ms。
     private static FidelityMeasurement.ExecutedCast[] Executed(DirectWorldReplay.Result run)
     {
         var accepted = new List<FidelityMeasurement.ExecutedCast>(run.Attempts.Count);
@@ -1108,7 +1159,7 @@ public static class FidelityFightRunner
             if (!attempt.Accepted)
                 continue;
             accepted.Add(new FidelityMeasurement.ExecutedCast(
-                attempt.ActionId, attempt.Lane == ResolverLane.Gcd, attempt.SubmittedAtMs));
+                attempt.ActionId, attempt.Lane == ResolverLane.Gcd, attempt.SubmittedAtMs - attempt.QueuedMs));
         }
 
         return accepted.ToArray();

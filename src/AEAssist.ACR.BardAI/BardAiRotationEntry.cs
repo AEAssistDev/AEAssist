@@ -14,18 +14,10 @@ public sealed class BardAiRotationEntry
     /// <summary>rotation 的稳定 id。</summary>
     public const string RotationId = "ai.bard";
 
-    // 起手只对"这一把"请求一次。**不能拿宿主的执行历史当"这一把还没出手"**：`ExecutionHistory`
-    // 是跨场滚动的（`AttemptLedger` 只在容量满时淘汰，不在换场时清空），第一场之后它永远非空，
-    // 于是第二把起手再也不会被请求。这里用倒计时/战斗状态自己的边沿做去重。
-    private bool _openerRequested;
-
     // 运行期的规划器约束集：**包内唯一的一份**，由 resolver 每帧重写、由候选门读取。
     // 放在 rotation 入口而不是 `BardControl` 里：约束是"这一刻搜索域里什么不许做"，
     // 控制层是"玩家按了什么"——后者只是前者的一个来源。
     private readonly PlanConstraintSet _constraints = new();
-    private bool _wasInCountdown;
-    private bool _wasInCombat;
-    private long? _lastCombatElapsedMs;
     // 时间轴来源与最后一次已投影的快照。`Create` 之后时间轴可能才被宿主解析出来，
     // 所以两条决策 lane 每帧调一次 `RefreshTimeline`；引用没变就不重建。
     private ICombatTimeline? _timelineSource;
@@ -53,7 +45,7 @@ public sealed class BardAiRotationEntry
     public static IReadOnlyList<PlanDefinition> CreateOpenerPlans(BardControl control) =>
         BardAiPlans.Build(control);
 
-    /// <summary>设置里的起手短名（`3g100` / `prepull` …）→ plan key；未知值回退默认起手。</summary>
+    /// <summary>设置里的起手短名（`3g100` / `fr100` …）→ plan key；未知值回退默认起手。</summary>
     public static string OpenerPlanKey(string? openerSetting) => BardAiSettings.KeyForOpener(openerSetting);
 
     /// <summary>
@@ -64,26 +56,38 @@ public sealed class BardAiRotationEntry
         BardAiPlans.AllowedBy(openerPlanKey, control);
 
     /// <summary>不带宿主能力的构造：测试与工具用，控制面仍可用（只是没有聊天反馈）。</summary>
-    public Rotation Create() => Create(new BardControl(), null);
+    public Rotation Create() => Create(new BardControl(), null, null);
 
     /// <summary>
     /// 生产装配。<paramref name="control"/> 由包入口持有并跨 rotation 重建复用：
     /// 玩家按下的"临时关爆发"不该因为一次热重载就被悄悄清掉。
+    ///
+    /// <para>
+    /// <paramref name="valueModel"/> 是包入口装载好的离线价值模型，一路传到
+    /// <c>BardPlannerBridge</c>。<b>可以为 null</b>：测试、工具、benchmark 都不该被一份
+    /// 159 KB 的产物拴住，它们用闭式兜底（模型没接之前的行为）。
+    /// </para>
     /// </summary>
-    public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host)
+    public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host, LoadedPlanModel? valueModel = null)
     {
-        var policy = CreatePolicy(control, host);
+        var policy = CreatePolicy(control, host, valueModel);
         var commands = new BardAiCommands(control, host);
         return Rotation.Create()
             .ActionCatalog(BardActions.Catalog)
-            // 起手是**数据**（`Ai/Runtime/BardAiPlans.cs`，与手写包共用同一份序列）：显式请求、固定执行，
-            // 起手之后才交回策略。见 `BardAiPlans` 的注释与设计文档 §31。
-            .Plans(BardAiPlans.Build(control))
-            // Always lane 只有一条规则：**在倒计时里/开打后 3 秒内**把用户选的那套起手请求出来。
-            // 它排在两条决策 lane 之前，所以起手一定先于策略的逐帧决策接管。
-            .Resolver(ResolverLane.Always, "opener", (frame, context) => StartOpener(frame, context, control))
-            // 两条 lane 各只有一个 resolver：意图与动作都在 policy 内部分别算，声明序不参与优先级。
-            // context 是**唯一**的设置入口——policy 只在拿到它时才同步手动控制。
+            // **这里没有 `.Plans(...)`，也没有 Always lane 的起手请求**（计划 §5 W2 的删除项）。
+            //
+            // 以前这里声明 `BardAiPlans.Build(control)`，再由 Always lane 在倒计时/开打后 3 秒内
+            // 把选中的那套起手 `RequestPlan` 出来：起手是一份写死的 45 秒序列，plan 激活后
+            // 每一步按序执行，策略在这段时间里根本不参与。它的存在理由是"每帧 argmax 表达不了
+            // 顺序依赖"，但那说的是**旧的每帧打分**；现在的 owner 求的是整条轨迹（`PlanDeadlineSearch`），
+            // 顺序依赖本来就是它的输出，不需要另一个人先抢 45 秒。
+            //
+            // 删掉之后，"开打前预铺 DoT"这类动作由 owner 自己在预拉窗口里签出来
+            // （`PlanFirstIntentToken.IsPrePull` → `ActionIntent.PrePull`，宿主按
+            // `ExecutionWindow.PrePullOpenMs` 封顶）。
+            //
+            // **不做可切回旧路径**：留一个"回退到固定起手"的开关，等于给任何新方案的缺陷
+            // 准备了一条掩盖它的路；计划 §5 要求失败时修新方案。
             .Resolver(ResolverLane.Gcd, "policy", (frame, context) =>
             {
                 RefreshTimeline(policy);
@@ -99,12 +103,11 @@ public sealed class BardAiRotationEntry
             .Command(commands.SuppressDot)
             .Ui(BardAiSettings.Ui)
             // 被选中/重开一场时清掉"首次观测时刻"，否则时间特征会沿用上一场的起点。
-            // 起手去重也一起清：换回来时可能正好是新的一把。
             .OnEnter(_ => ResetForNewRotation(policy));
     }
 
     // 独立成方法给测试/工具注入假宿主用：装配结果（时间轴）与 `Create` 是同一份。
-    internal BardPolicy CreatePolicy(BardControl control, ICombatRoutineHostAbilities? host)
+    internal BardPolicy CreatePolicy(BardControl control, ICombatRoutineHostAbilities? host, LoadedPlanModel? valueModel = null)
     {
         _timelineSource = host?.Services.Get<ICombatTimeline>();
         _timelineLog = host?.Log;
@@ -134,6 +137,10 @@ public sealed class BardAiRotationEntry
             // 但仍然**只接预算，不接决策权**：`Step` 交出的下一状态被丢弃，选招仍是束搜索。
             // 那一层要按"决策权变更"单独一轮做（计划 §12 的 R4.3）。
             Clock = host?.Services.Get<ICombatRoutineClock>(),
+            // 离线价值模型（W4）。**只有生产入口给得出它**——包入口在 `CreateRotation` 里
+            // 从嵌入资源装载、校验拓扑，再传到这里。其余构造路径（测试、工具、
+            // trainer、benchmark）传 null，走闭式兜底。
+            ValueModel = valueModel,
         };
         var policy = BardPolicy.Create(options);
         LogTimelineState(_timelineSchedule, initial: true);
@@ -143,10 +150,6 @@ public sealed class BardAiRotationEntry
     private void ResetForNewRotation(BardPolicy policy)
     {
         policy.Reset();
-        _openerRequested = false;
-        _wasInCountdown = false;
-        _wasInCombat = false;
-        _lastCombatElapsedMs = null;
         // 重新进 rotation 时让下一帧重新投影时间轴：宿主可能已经换了一场/换了一份轴。
         _timelineSchedule = null;
         policy.ReplaceTimeline(BardTimeline.Empty);
@@ -188,66 +191,12 @@ public sealed class BardAiRotationEntry
         log.Info($"Bard AI: timeline active ({schedule.Segments.Count} windows, {schedule.Targets.Count} targets, length={schedule.LengthMs}ms).");
     }
 
-    // 起手的时机口径与手写包（`BardTriggerTable.OpenerDue`）一致：倒计时里、或者开打后 3 秒内。
-    // 去重不用宿主的全局执行历史，见字段注释。
+    // **固定起手的生产实现已删除**（计划 §5 W2）。
     //
-    // **手动控制比起手更硬**：倒计时里两条决策 lane 不跑，控制状态不会由 `SyncControl` 刷新，
-    // 所以这里自己读一次设置同步进 `control`，再问"这一整套序列允不允许跑完"。玩家关掉爆发之后，
-    // 起手不该照样把猛者/战斗之声/光明神/纷乱箭按出去（此前受限场景实测出 5 次违规提交）。
-    private ResolverResult StartOpener(ICombatFrame frame, IResolverContext context, BardControl control)
-    {
-        if (!OpenerDue(frame))
-            return ResolverResult.NoDecision;
-
-        control.ApplySettings(
-            burstDisabled: !context.ReadBool(BardAiSettings.BurstEnabled),
-            dotDisabled: !context.ReadBool(BardAiSettings.DotEnabled),
-            banned: BardControl.ParseBannedActions(context.ReadStringList(BardAiSettings.BannedActions)));
-        var openerKey = BardAiSettings.KeyForOpener(context.ReadOption(BardAiSettings.Opener));
-        if (!BardAiPlans.AllowedBy(openerKey, control))
-            return ResolverResult.NoDecision;
-
-        // 请求交出去就记下"这一把已经起手"。宿主拒绝（Busy/UnknownPlan）时不重试：plan key 与
-        // 目录是同一份声明，UnknownPlan 属于装配错误，该在启动/测试里暴露，而不是每帧重试掩盖。
-        _openerRequested = true;
-        return ResolverResult.RequestPlan(new PlanRequest(openerKey, "ai.bard.opener"));
-    }
-
-    private bool OpenerDue(ICombatFrame frame)
-    {
-        var countdown = frame.Encounter.CountdownRemainingMs is >= 0;
-        var inCombat = frame.Encounter.InCombat == true;
-
-        // 新一次倒计时 = 新的一把（取消后重新 /countdown 也算）。这是最可靠的"开打前"边沿。
-        if (countdown && !_wasInCountdown)
-            _openerRequested = false;
-        _wasInCountdown = countdown;
-
-        // 一场战斗结束（InCombat true→false）后允许下一把重新起手。**不在"倒计时结束、InCombat
-        // 还没翻真"的那几帧清**：那会把倒计时里已经请求过的起手忘掉，归零后再请求一次，整段重来。
-        if (!inCombat && _wasInCombat)
-            _openerRequested = false;
-        _wasInCombat = inCombat;
-
-        // 部分环境没有 CombatElapsedMs；真机有。它回退（新一场）时同样允许重新起手。
-        if (frame.Encounter.CombatElapsedMs is { } elapsed)
-        {
-            if (_lastCombatElapsedMs is { } last && elapsed < last)
-                _openerRequested = false;
-            _lastCombatElapsedMs = elapsed;
-        }
-
-        if (_openerRequested)
-            return false;
-        // 倒计时里只要这一把还没有请求过就请求：起手自己的第一步带 `countdown: 1_500`，会等到锚点。
-        if (countdown)
-            return true;
-        if (!inCombat)
-            return false;
-        return frame.Encounter.CombatElapsedMs is { } combatElapsed
-            ? combatElapsed <= 3_000
-            // 没有"这场打了多久"这个事实（模拟器/采样缺口）时，退到"这一战还没有任何提交"。
-            // 这是唯一还会读全局历史的地方，只在事实缺失时生效。
-            : frame.ExecutionHistory.Entries.IsEmpty;
-    }
+    // 这里原来有 `StartOpener`（Always lane 的请求者）与 `OpenerDue`（倒计时/开打 3 秒内的去重边沿）。
+    // 它们服务的是一条"写死 45 秒序列、策略在整段里不参与"的路径。删掉的理由写在上面的装配注释里；
+    // 保留的任何一条"切回旧起手"的口子都会成为新方案缺陷的遮羞布。
+    //
+    // 下面三个方法**只剩离线用途**：训练器的对照组（`--opener=...`）要在同一套调度器里复现
+    // "有固定起手时能打多少"，那是**测量**旧做法，不是生产决策。生产装配不再引用它们。
 }

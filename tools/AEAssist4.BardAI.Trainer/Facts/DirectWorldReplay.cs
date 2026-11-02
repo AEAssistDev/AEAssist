@@ -30,7 +30,9 @@ public static class DirectWorldReplay
         bool statusTimeline = false,
         bool secondTarget = false,
         bool addTarget = false,
-        IReadOnlyList<long>? addActors = null)
+        IReadOnlyList<long>? addActors = null,
+        long secondBossActorId = 0,
+        IReadOnlyDictionary<long, uint>? actorGameIds = null)
     {
         var world = TrainingWorld.Create(
             pullReady: true,
@@ -41,7 +43,7 @@ public static class DirectWorldReplay
         // B6 诊断：只在报告要读 buff 区间时打开；关着时世界不分配任何东西（默认关）。
         if (statusTimeline)
             world.EnableStatusTimeline();
-        world.SetSchedule(schedule);
+        world.SetSchedule(BindTimelineTargets(schedule, secondTarget, parse.BossActorId, secondBossActorId, actorGameIds));
         world.SetDotTickPhase(dotPhaseMs);
         world.DeclareProcScript(procScript);
         var attempts = new List<Attempt>();
@@ -156,6 +158,20 @@ public static class DirectWorldReplay
     public static bool IsExecutable(long actionId) => TryResolveAction(actionId, out _);
 
     /// <summary>
+    /// 这一发是不是**我们明知存在、但有意不打**的动作（见
+    /// <see cref="BardActions.DeliberatelyExcludedActionIds"/>）。
+    ///
+    /// <para>
+    /// 与"世界动作表里根本没这个 id"分开：前者是我们做出的取舍，后者是表没对齐。两者都记
+    /// `skipped`、都留在 cast 分母里，但**报告里的原因串不同**——否则将来有人看到"跳过 6 发"
+    /// 会以为缺口是漏配，然后花时间去加一个决定过不要的动作。
+    /// </para>
+    /// </summary>
+    public static bool IsDeliberatelyExcluded(long actionId) =>
+        actionId is > 0 and <= uint.MaxValue
+        && Array.IndexOf(BardActions.DeliberatelyExcludedActionIds, (uint)actionId) >= 0;
+
+    /// <summary>
     /// 这一发是不是 DoT 施法（第一次铺或只续不铺都算）。
     ///
     /// <para>
@@ -187,6 +203,85 @@ public static class DirectWorldReplay
     }
 
     /// <summary>
+    /// 把时间轴里声明的目标绑到这条跑道实际铺出来的格子上。
+    ///
+    /// <para>
+    /// 时间轴按 `DataId` 说"这是谁"（实战里 ObjectId 每次进本都变），而训练跑道铺的是同一个木桩模板
+    /// （DataId 全为 1），靠 DataId 一个也绑不上。绑不上就意味着目标级事实（可选中区间）进不了世界——
+    /// 世界于是只按全局窗判，两个 boss 各自升降这件事直接丢掉。
+    /// </para>
+    /// <para>
+    /// 对位**按 actor 的实际角色**，不按声明顺序：`bossActorId` 这个 actor 的 gameID → 主目标格，
+    /// `secondBossActorId` 的 gameID → 第二 boss 格。理由是 `HostileTargetFor` 已经把
+    /// `target = boss` 的行送到主目标格、`boss2` 的行送到第二格——声明若按相反顺序绑，
+    /// 世界就会拿 Deep Blue 的可选中区间去裁决落在 Red Hot 上的施法，两边的账同时错。
+    /// </para>
+    /// <para>
+    /// 没有声明目标、或没有 actor↔gameID 证据时原样返回，行为与以前逐位一致。
+    /// </para>
+    /// </summary>
+    private static FightSchedule BindTimelineTargets(
+        FightSchedule schedule,
+        bool secondTarget,
+        long bossActorId,
+        long secondBossActorId,
+        IReadOnlyDictionary<long, uint>? actorGameIds)
+    {
+        var targets = schedule.Timeline.Targets;
+        if (targets.Count == 0 || actorGameIds is not { Count: > 0 })
+            return schedule;
+
+        var mainGameId = actorGameIds.TryGetValue(bossActorId, out var mainId) ? mainId : 0u;
+        var secondGameId = secondTarget && actorGameIds.TryGetValue(secondBossActorId, out var secondId)
+            ? secondId
+            : 0u;
+        if (mainGameId == 0 && secondGameId == 0)
+            return schedule;
+
+        var bound = new TimelineTarget[targets.Count];
+        var changed = false;
+        for (var index = 0; index < targets.Count; index++)
+        {
+            var target = targets[index];
+            if (target.ObjectId != 0)
+            {
+                bound[index] = target;
+                continue;
+            }
+
+            if (mainGameId != 0 && target.DataId == mainGameId)
+            {
+                bound[index] = target.BindTo(TrainingWorld.MainTargetObjectId);
+                changed = true;
+                continue;
+            }
+
+            if (secondGameId != 0 && target.DataId == secondGameId)
+            {
+                bound[index] = target.BindTo(TrainingWorld.SecondaryTargetObjectId);
+                changed = true;
+                continue;
+            }
+
+            // 声明了一个这条跑道没铺的目标（第三个小怪、或只有一个 boss 的副本）：
+            // 留着不绑。世界按 DataId 找不到就自己新建一个实体——那比"悄悄绑到主目标上"诚实，
+            // 后者会把两份可选中区间叠成一团，而且没人能从读数里看出来。
+            bound[index] = target;
+        }
+
+        if (!changed)
+            return schedule;
+
+        var timeline = schedule.Timeline;
+        return new FightSchedule(new TimelineSchedule(
+            timeline.LengthMs,
+            timeline.Segments,
+            timeline.DotBlacklist,
+            bound,
+            timeline.BurstWindows));
+    }
+
+    /// <summary>
     /// 这一发敌对动作该落在哪个目标格。
     ///
     /// <para>
@@ -211,24 +306,36 @@ public static class DirectWorldReplay
     {
         if (secondTarget && string.Equals(row.Target, "boss2", StringComparison.Ordinal))
             return TrainingWorld.SecondaryTargetObjectId;
+
+        // **`party` 上的施法按日志里的真实 actor 找小怪格，不区分动作族。**
+        //
+        // 这一支限制在 DoT 族（`7406`/`7407`/`3560`）时，m2s 掉 7.2 个点：那份日志在
+        // `[339900,392900)`（两个 boss 同时不可选中）里有 **290 发 `16495` 的 `target=party`**，
+        // 全部被送回主目标 7，而 7 当时不可选中 ⇒ 世界如实拒收 ⇒ `casts.strict` 0.9938 → 0.9215，
+        // 失败理由里「目标 7 已死亡或不可选中」290 条。日志证明诗人当时打的是小怪
+        // （actor 24 Watery Grave），所以错的是路由，不是世界。
+        //
+        // 安全性来自两个已有的守卫：`ActorTarget > 0` 挡掉负 targetID 的环境 AoE 哨兵
+        // （它们归 `party` 但不是 actor），表外 actor 走下面的兜底。
+        if (addTarget
+            && string.Equals(row.Target, "party", StringComparison.Ordinal)
+            && row.ActorTarget > 0
+            && addActors is { Count: > 0 } routedActors)
+        {
+            for (var index = 0; index < routedActors.Count && index < TrainingWorld.AddTargetObjectIds.Length; index++)
+            {
+                if (routedActors[index] == row.ActorTarget)
+                    return TrainingWorld.AddTargetObjectIds[index];
+            }
+        }
+
         if (addTarget
             && string.Equals(row.Target, "party", StringComparison.Ordinal)
             && row.Id is 7_406 or 7_407 or 3_560)
         {
-            // 有逐 actor 的落点表时按**日志里的真实 actor** 分配：同一个 parse 里三个不同的小怪
-            // 各占一格，而不是全塞进第 0 格（那是 add 之间互相合并，§5.2 第 6 条禁止）。
-            if (addActors is { Count: > 0 } actors && row.ActorTarget > 0)
-            {
-                for (var index = 0; index < actors.Count && index < TrainingWorld.AddTargetObjectIds.Length; index++)
-                {
-                    if (actors[index] == row.ActorTarget)
-                        return TrainingWorld.AddTargetObjectIds[index];
-                }
-
-                // 表外的 actor（该 parse 第 4 个及以后的小怪）仍落第 0 格：这是**已知残差**，
-                // 由 `dot.offTarget` 如实报出来，而不是悄悄算作通过。
-            }
-
+            // DoT 族落在表外 actor 上时仍给第 0 格：这是**已知残差**，由 `dot.offTarget`
+            // 如实报出来，而不是悄悄算作通过。非 DoT 动作落表外 actor 时不借这一格——
+            // 那会把一发本该打在 boss 上的普通 GCD 记到一个假目标头上。
             return TrainingWorld.AddTargetObjectId;
         }
 

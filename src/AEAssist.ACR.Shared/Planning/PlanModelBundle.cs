@@ -56,6 +56,11 @@ public sealed class PlanModelBundle
     /// <param name="mechanicsHash">机制哈希。</param>
     /// <param name="goldenTolerance">导出时使用的容差（**只做追溯**；装载用环境声明的那个）。</param>
     /// <param name="golden">黄金向量。</param>
+    /// <param name="certification">
+    /// 这份产物被允许用在哪里（见 <see cref="PlanModelCertification"/>）。
+    /// 默认 <see cref="PlanModelCertification.Development"/>：**没显式声明认证过的都是 dev**，
+    /// 因为"忘了写"导致的错误方向应该是"少用"，不是"用错了还以为认证过"。
+    /// </param>
     public PlanModelBundle(
         int version,
         string? createdUtc,
@@ -73,7 +78,8 @@ public sealed class PlanModelBundle
         string? factsHash,
         string? mechanicsHash,
         float goldenTolerance,
-        IReadOnlyList<PlanGoldenVector>? golden)
+        IReadOnlyList<PlanGoldenVector>? golden,
+        PlanModelCertification certification = PlanModelCertification.Development)
     {
         Version = version;
         CreatedUtc = createdUtc;
@@ -92,7 +98,14 @@ public sealed class PlanModelBundle
         MechanicsHash = mechanicsHash;
         GoldenTolerance = goldenTolerance;
         Golden = golden;
+        Certification = certification;
     }
+
+    /// <summary>
+    /// 这份产物被允许用在哪里。**进哈希**：改了声明就是另一份产物，
+    /// 否则"把 dev 标成 certified"会是一次不留痕迹的改动。
+    /// </summary>
+    public PlanModelCertification Certification { get; }
 
     /// <summary>bundle 的语义版本。</summary>
     public int Version { get; }
@@ -177,6 +190,9 @@ public sealed class PlanModelBundle
             .Append(ComputeBudgetMicroseconds.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(',')
             .Append(NodeBudget.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
         builder.Append("facts=").Append(FactsHash ?? "<null>").Append(";mechanics=").Append(MechanicsHash ?? "<null>").Append('\n');
+        // 认证等级进哈希：把 dev 标成 certified 必须改变产物身份，否则那会是一次
+        // "改了声明但哈希不变"的改动——正是拒载机制最该覆盖的形态。
+        builder.Append("certification=").Append((byte)Certification).Append('\n');
         builder.Append("goldenTolerance=").Append(Format(GoldenTolerance)).Append('\n');
         for (var index = 0; index < (Golden?.Count ?? 0); index++)
         {

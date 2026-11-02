@@ -159,7 +159,11 @@ public class DecisionDatasetTests
     {
         var fight = RunSynthetic();
         var parse = fight.Parses[0];
-        var point = parse.Points.First(static candidate => candidate.Probe.Chosen is not null);
+        // 取**第一处不一致**的点，不是第一处有选择的点。W2 之后 owner 的起手与 fixture 的人
+        // 在前两拍已经一致（鸣神箭、烈毒咬箭都选对），若仍取"第一处有选择"，这条用例会退化成
+        // "跑一个双方都同意的点、然后断言有后悔"，那是自相矛盾。判据（不一致才产生后悔）不变，
+        // 改的只是挑点的方式。
+        var point = parse.Points.First(static candidate => candidate.Probe.Chosen is not null && candidate.Probe.Chosen != candidate.Human);
         var report = DecisionRegret.Run(
             new FightDecisionReading("fixture", "free", [parse with
             {

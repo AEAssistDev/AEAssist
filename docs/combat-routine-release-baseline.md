@@ -105,6 +105,7 @@ dotnet build AEAssist4.sln -c Experimental
 | B0.5 Fidelity 边界与 Codegen smoke | `Fidelity` |
 | 规划器内核跨层门禁（契约/三态/约束/标签/oracle gap/执行反馈） | `Planner` |
 | 规划器执行回路的退出码门禁（`replan --frames 200 --require-coverage`） | `Planner execution loop` |
+| ACR 端到端验收（`--ai-run`：倒计时预拉 + 六阶段行为） | `AI run` |
 | 第 4 条 benchmark 阈值 | `Benchmark gate` |
 | 第 6 条 分析器测试 | `Analyzer tests` |
 | 第 7 条 实验配置构建 | `Build experimental configuration` |
@@ -115,6 +116,7 @@ dotnet build AEAssist4.sln -c Experimental
 
 **A7 的 KPI 门现在只读**：`eval kpi --allow-research --suite=reference --thresholds=config/thresholds-7.5.json --json=artifacts/reports/kpi/ci.json`，逐行打印 `PASS` / `BELOW-MEAN` / `REGRESSION` / `SKIP` / `MISSING`，汇总行记 `gate rows=… pass=… below-mean=… regression=… skip=… no-reference=… missing=… mode=read-only`，退出码恒 0。判定界是 `R` 的 95 % CI：比 `R` 差但仍在 CI 内只报 `BELOW-MEAN`，超出 CI 才是 `REGRESSION`。**门跑的是 C4 的三副本参考集**：`--suite=reference` 与门槛文件的 `fights[].fight` 同名（`lindwurm` / `m1s` / `m2s`，各 `n=20`），所以三条副本都吃到自己的相对门槛、`no-reference=0`；硬项 `control-violations > 0`、`dot-uptime < 0.95`（该场没关 DoT 时）逐副本各判一行。**不要改回 `--suite=selection`**：那个套件里只有 `lindwurm` 一场同名，其余是合成场景，会退回旧口径的 `no-reference` 打满、m1s/m2s 一个数都不判。**也不要加 `--fail-on-regression`**：B6 已在 2026-10-26 按重定条款通过（见 [brd-fidelity-v1.md](contracts/brd-fidelity-v1.md)），但三条副本上共有 **17 条 `REGRESSION`**（lindwurm 8：burst-window-actions、own-buff-align-share、idle-free/empyreal-arrow、idle-free/sidewinder、idle-aligned/armys-paeon、idle-aligned/battle-voice、dot-clip/caustic、dot-clip/storm；m1s 5：burst-window-actions、own-buff-align-share、idle-aligned/armys-paeon、dot-clip/caustic、dot-clip/storm；m2s 4：burst-window-actions、own-buff-align-share、dot-clip/caustic、dot-clip/storm），是 D 阶段要修的 KPI 缺口；加了会让 CI 常红。判红时点因此**推迟到 D8 这 17 条清零**，届时在**同一次改动**里同步本节与 YAML。判红项只含硬项（`control-violations > 0`、`dot-uptime < 0.95` 且该场没关 DoT）与相对门槛；两条既有调度红测试不在本门内。合成场景（`free` / `burst-locked` / `dot-locked` / `banned`）仍只打 `no-reference`、硬项照判，但它们不在 `reference` 套件里。
 
+**`AI run` 是 ACR 唯一的端到端验收，2026-11-03 才进的门禁**：跑 `dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run`（无头、约 2 秒），判六个阶段——自由场、关爆发、关 DoT、禁用两个能力技、定时爆发、倒计时开怪。它此前长期不在任何门禁里，于是带病运行了很久：查到那条缺陷时，规划器在倒计时还剩 **14.9 秒**就把 25 秒的爆发 buff 开掉，整段加成窗落在开怪之前。动作合法、也确实放出去了，所以从"有没有出手"的读数上完全看不出来，只有这条端到端验收会问"开怪之前出手了吗"。**必须用 `Output/Release/` 的 DLL**：`Output/Debug/Simulator/` 下的同名件可能是一份旧构建，跑它等于验一个没构建的版本。它排在 `Benchmark gate` 之前——两者互不依赖，但端到端失败比 benchmark 失败更该先看到，且它只花 2 秒。
 **Test 的 `--filter` 只排除两条既有红**：`PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety` 与 `DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements`（计划 D8/A7 明确不计入验收）。排除只为让门禁能绿；本地仍按全量跑。
 
 **第 2 条这一步里还骑着五张文档/规格网**：Test 步骤的 `--filter` 不碰它们，所以全量测试会连下面五条一起判：

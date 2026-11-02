@@ -84,14 +84,14 @@ struct AEAssist4.CombatRoutine.Contracts.ActionExecutionResult
   property AEAssist4.CombatRoutine.Contracts.ErrorCode ErrorCode { get; set; }
   property System.Boolean Succeeded { get; set; }
 struct AEAssist4.CombatRoutine.Contracts.ActionIntent
-  ctor(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, AEAssist4.CombatRoutine.Contracts.ActionKind Kind, AEAssist4.CombatRoutine.Contracts.ActionLane Lane, AEAssist4.CombatRoutine.Contracts.ActionTarget Target, AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave, System.Int64? DeadlineMs, System.Boolean HoldGcdCycle, System.String Source, AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy)
+  ctor(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, AEAssist4.CombatRoutine.Contracts.ActionKind Kind, AEAssist4.CombatRoutine.Contracts.ActionLane Lane, AEAssist4.CombatRoutine.Contracts.ActionTarget Target, AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave, System.Int64? DeadlineMs, System.Boolean HoldGcdCycle, System.String Source, AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy, System.Boolean PrePull)
   method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ActionIntent other)
   method System.Boolean Equals(System.Object obj)
   method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ActionIntent left, AEAssist4.CombatRoutine.Contracts.ActionIntent right)
   method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ActionIntent left, AEAssist4.CombatRoutine.Contracts.ActionIntent right)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, out AEAssist4.CombatRoutine.Contracts.ActionKind Kind, out AEAssist4.CombatRoutine.Contracts.ActionLane Lane, out AEAssist4.CombatRoutine.Contracts.ActionTarget Target, out AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave, out System.Int64? DeadlineMs, out System.Boolean HoldGcdCycle, out System.String Source, out AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy)
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, out AEAssist4.CombatRoutine.Contracts.ActionKind Kind, out AEAssist4.CombatRoutine.Contracts.ActionLane Lane, out AEAssist4.CombatRoutine.Contracts.ActionTarget Target, out AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave, out System.Int64? DeadlineMs, out System.Boolean HoldGcdCycle, out System.String Source, out AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy, out System.Boolean PrePull)
   property AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey { get; set; }
   property AEAssist4.CombatRoutine.Contracts.ActionKind Kind { get; set; }
   property AEAssist4.CombatRoutine.Contracts.ActionLane Lane { get; set; }
@@ -99,6 +99,7 @@ struct AEAssist4.CombatRoutine.Contracts.ActionIntent
   property AEAssist4.CombatRoutine.Contracts.ConfirmPolicy ConfirmPolicy { get; set; }
   property AEAssist4.CombatRoutine.Contracts.WeaveTiming Weave { get; set; }
   property System.Boolean HoldGcdCycle { get; set; }
+  property System.Boolean PrePull { get; set; }
   property System.Int64? DeadlineMs { get; set; }
   property System.String Source { get; set; }
 enum AEAssist4.CombatRoutine.Contracts.ActionKind
@@ -751,14 +752,14 @@ enum AEAssist4.CombatRoutine.Contracts.ExecutionHistoryState
   enum TimedOut = 3
   enum Cancelled = 4
 struct AEAssist4.CombatRoutine.Contracts.ExecutionWindow
-  ctor(System.Int64 GcdCycle, System.Int64? GcdDurationMs, System.Int64? GcdRemainingMs, System.Int64? GcdQueueOpenMs, System.Int64? AnimationLockRemainingMs, System.Int64? EstimatedLatencyMs, System.Int64? SafetyMarginMs, System.Int64? WeaveLockBudgetMs, System.Int32 WeavesThatFit, System.Int32 AllowedWeaves, System.Int32 ConfirmedWeaveCount, System.Int32 SubmittedWeaveReservations, System.Int32 SubmittedReservations, System.Int32 RemainingWeaveCapacity, System.Boolean CanSubmitGcd, System.Boolean OgcdQueueOpen, System.Boolean CanSubmitOgcd, System.Boolean SecondHalfOpen, System.Boolean ClosedForCycle)
+  ctor(System.Int64 GcdCycle, System.Int64? GcdDurationMs, System.Int64? GcdRemainingMs, System.Int64? GcdQueueOpenMs, System.Int64? AnimationLockRemainingMs, System.Int64? EstimatedLatencyMs, System.Int64? SafetyMarginMs, System.Int64? WeaveLockBudgetMs, System.Int32 WeavesThatFit, System.Int32 AllowedWeaves, System.Int32 ConfirmedWeaveCount, System.Int32 SubmittedWeaveReservations, System.Int32 SubmittedReservations, System.Int32 RemainingWeaveCapacity, System.Boolean CanSubmitGcd, System.Boolean OgcdQueueOpen, System.Boolean CanSubmitOgcd, System.Boolean SecondHalfOpen, System.Boolean ClosedForCycle, System.Int64? PrePullOpenMs)
   method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ExecutionWindow other)
   method System.Boolean Equals(System.Object obj)
   method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ExecutionWindow left, AEAssist4.CombatRoutine.Contracts.ExecutionWindow right)
   method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ExecutionWindow left, AEAssist4.CombatRoutine.Contracts.ExecutionWindow right)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(out System.Int64 GcdCycle, out System.Int64? GcdDurationMs, out System.Int64? GcdRemainingMs, out System.Int64? GcdQueueOpenMs, out System.Int64? AnimationLockRemainingMs, out System.Int64? EstimatedLatencyMs, out System.Int64? SafetyMarginMs, out System.Int64? WeaveLockBudgetMs, out System.Int32 WeavesThatFit, out System.Int32 AllowedWeaves, out System.Int32 ConfirmedWeaveCount, out System.Int32 SubmittedWeaveReservations, out System.Int32 SubmittedReservations, out System.Int32 RemainingWeaveCapacity, out System.Boolean CanSubmitGcd, out System.Boolean OgcdQueueOpen, out System.Boolean CanSubmitOgcd, out System.Boolean SecondHalfOpen, out System.Boolean ClosedForCycle)
+  method System.Void Deconstruct(out System.Int64 GcdCycle, out System.Int64? GcdDurationMs, out System.Int64? GcdRemainingMs, out System.Int64? GcdQueueOpenMs, out System.Int64? AnimationLockRemainingMs, out System.Int64? EstimatedLatencyMs, out System.Int64? SafetyMarginMs, out System.Int64? WeaveLockBudgetMs, out System.Int32 WeavesThatFit, out System.Int32 AllowedWeaves, out System.Int32 ConfirmedWeaveCount, out System.Int32 SubmittedWeaveReservations, out System.Int32 SubmittedReservations, out System.Int32 RemainingWeaveCapacity, out System.Boolean CanSubmitGcd, out System.Boolean OgcdQueueOpen, out System.Boolean CanSubmitOgcd, out System.Boolean SecondHalfOpen, out System.Boolean ClosedForCycle, out System.Int64? PrePullOpenMs)
   property System.Boolean CanSubmitGcd { get; set; }
   property System.Boolean CanSubmitOgcd { get; set; }
   property System.Boolean ClosedForCycle { get; set; }
@@ -776,6 +777,7 @@ struct AEAssist4.CombatRoutine.Contracts.ExecutionWindow
   property System.Int64? GcdDurationMs { get; set; }
   property System.Int64? GcdQueueOpenMs { get; set; }
   property System.Int64? GcdRemainingMs { get; set; }
+  property System.Int64? PrePullOpenMs { get; set; }
   property System.Int64? SafetyMarginMs { get; set; }
   property System.Int64? WeaveLockBudgetMs { get; set; }
 class AEAssist4.CombatRoutine.Contracts.FrameQuery
@@ -945,8 +947,8 @@ interface AEAssist4.CombatRoutine.Contracts.IRoutinePackage
   method System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.RotationInfo> GetRotations()
   property AEAssist4.CombatRoutine.Contracts.PackageId PackageId { get; }
 class AEAssist4.CombatRoutine.Contracts.IntentBuild
-  method AEAssist4.CombatRoutine.Contracts.ResolverResult Gcd(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, AEAssist4.CombatRoutine.Contracts.ActionTarget? target)
-  method AEAssist4.CombatRoutine.Contracts.ResolverResult Ogcd(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, AEAssist4.CombatRoutine.Contracts.WeaveTiming weave, AEAssist4.CombatRoutine.Contracts.ActionTarget? target, AEAssist4.CombatRoutine.Contracts.ConfirmPolicy confirm)
+  method AEAssist4.CombatRoutine.Contracts.ResolverResult Gcd(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, AEAssist4.CombatRoutine.Contracts.ActionTarget? target, System.Boolean prePull)
+  method AEAssist4.CombatRoutine.Contracts.ResolverResult Ogcd(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, AEAssist4.CombatRoutine.Contracts.WeaveTiming weave, AEAssist4.CombatRoutine.Contracts.ActionTarget? target, AEAssist4.CombatRoutine.Contracts.ConfirmPolicy confirm, System.Boolean prePull)
   method AEAssist4.CombatRoutine.Contracts.ResolverResult Potion(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, AEAssist4.CombatRoutine.Contracts.WeaveTiming weave)
 struct AEAssist4.CombatRoutine.Contracts.InvocationIdentity
   ctor(AEAssist4.CombatRoutine.Contracts.RotationIdentity Rotation, AEAssist4.CombatRoutine.Contracts.InvocationKind Kind, System.String Key)
@@ -2068,7 +2070,8 @@ struct AEAssist4.CombatRoutine.Contracts.TimelineSegment
   property System.Int64 EndMs { get; set; }
   property System.Int64 StartMs { get; set; }
 class AEAssist4.CombatRoutine.Contracts.TimelineTarget
-  ctor(System.String id, System.UInt32 dataId, AEAssist4.CombatRoutine.Contracts.TimelineTargetRole role, System.Int64 spawnMs, System.Int64? despawnMs, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineInterval> targetable, System.UInt32? bnpcNameId, System.String name)
+  ctor(System.String id, System.UInt32 dataId, AEAssist4.CombatRoutine.Contracts.TimelineTargetRole role, System.Int64 spawnMs, System.Int64? despawnMs, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineInterval> targetable, System.UInt32? bnpcNameId, System.String name, System.UInt64 objectId)
+  method AEAssist4.CombatRoutine.Contracts.TimelineTarget BindTo(System.UInt64 objectId)
   property AEAssist4.CombatRoutine.Contracts.TimelineTargetRole Role { get; }
   property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineInterval> Targetable { get; }
   property System.Int64 SpawnMs { get; }
@@ -2077,6 +2080,7 @@ class AEAssist4.CombatRoutine.Contracts.TimelineTarget
   property System.String Name { get; }
   property System.UInt32 DataId { get; }
   property System.UInt32? BnpcNameId { get; }
+  property System.UInt64 ObjectId { get; }
 enum AEAssist4.CombatRoutine.Contracts.TimelineTargetRole
   enum Focus = 0
   enum Aoe = 1

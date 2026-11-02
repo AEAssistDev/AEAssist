@@ -310,6 +310,18 @@ public sealed partial class SimulatedCombatWorld
     // 绑定必须跳过已经被另一条时间轴目标占用的 id：两个同 DataId 的 add 不能抢同一个实体。
     private void BindOrCreateTimelineTarget(ref TimelineTargetRuntime runtime, int index)
     {
+        // 显式绑定优先：合成世界已经把目标铺好了（重放按日志观察到的 actor 区间落回训练跑道实体）。
+        // 实战路径 `ObjectId == 0`，仍然走下面的 DataId 绑定。
+        if (runtime.Target.ObjectId is var explicitObjectId and not 0
+            && TryGetEntity(explicitObjectId, out var bound)
+            && IndexOfTimelineTarget(bound.Snapshot.ObjectId) < 0)
+        {
+            runtime.ObjectId = bound.Snapshot.ObjectId;
+            runtime.Name = bound.Name;
+            runtime.Created = false;
+            return;
+        }
+
         if (TryFindBindableEntity(runtime.Target.DataId, out var existing))
         {
             runtime.ObjectId = existing.Snapshot.ObjectId;
@@ -471,6 +483,39 @@ public sealed partial class SimulatedCombatWorld
         return runtime.Dead
                || atMs < target.SpawnMs
                || (target.DespawnMs is { } despawn && atMs >= despawn);
+    }
+
+    // 某个时刻**这一个目标自己**是否打不到。与 `IsTimelineTargetGoneAt` 的分工：那个管"目标不在"
+    // （死亡/未出现/已离场），这个管"目标在、但这一刻选不中"。
+    //
+    // m2s 是这条判据的来由：两个 boss 各有独立的不可选中区间，互相错开。诗人在 Red Hot 升空的
+    // [89570,152836) 里对它 0 次命中、同时对 Deep Blue 81 次命中——一份**全局**窗口给不出这个答案，
+    // 它只能把两个 boss 一起关掉。时间轴契约里 `TimelineTarget.Targetable` 本来就是为目标各自准备的；
+    // 在那之前 DoT 跳伤只查全局窗，于是目标升高之后仍在跳。
+    //
+    // 非时间轴实体返回 false：它们只受全局窗管，那条守卫在调用点已经判过。
+    private bool IsTimelineTargetUntargetableAt(ulong objectId, long atMs)
+    {
+        var index = IndexOfTimelineTarget(objectId);
+        if (index < 0)
+            return false;
+        var runtime = _timelineTargets[index];
+        var target = runtime.Target;
+        if (runtime.Dead
+            || atMs < target.SpawnMs
+            || (target.DespawnMs is { } despawn && atMs >= despawn))
+            return true;
+        // 空区间 = 整个存活期都可选中（与 `TimelineTarget.Targetable` 的文档一致）。
+        if (target.Targetable.Count == 0)
+            return false;
+        for (var cursor = 0; cursor < target.Targetable.Count; cursor++)
+        {
+            var interval = target.Targetable[cursor];
+            if (atMs >= interval.StartMs && atMs < interval.EndMs)
+                return false;
+        }
+
+        return true;
     }
 
     private void UpdateTimelineTargetView(int index)

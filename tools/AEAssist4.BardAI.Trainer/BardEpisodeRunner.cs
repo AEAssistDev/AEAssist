@@ -31,7 +31,7 @@ public readonly record struct EpisodeOptions(
     bool FeedTimeline = true,
     // 这一场的 rotation：AI 策略 / 手写对照组。
     TrainerRotation Rotation = TrainerRotation.Ai,
-    // AI 策略要请求的起手 plan key（null = 不请求，起手也交给策略；`prepull` 见 `BardAiPlans`）。
+    // AI 策略要请求的起手 plan key（null = 不请求，起手也交给策略）。
     string? OpenerPlanKey = null,
     // 跑道：true = GCD 就绪（开打那一刻，见 `TrainingWorld.Create`）；false = 旧跑道（GCD 刚打出去）。
     bool PullReady = true,
@@ -64,7 +64,13 @@ public readonly record struct EpisodeOptions(
     // D6：束搜索的两个结构整数（--ogcd-per-slot= / --gcd-branches=）。默认值就是包内常量
     // （2 / 6），不给这两个开关时读数逐位不变。它们只改搜索的展开面，不改任何世界/阈值。
     int OgcdPerSlot = BardSequenceSearch.OgcdPerSlot,
-    int GcdBranches = BardSequenceSearch.GcdBranches)
+    int GcdBranches = BardSequenceSearch.GcdBranches,
+    // 倒计时：非 null 时世界以"还有这么多毫秒开怪"起步（`InCombat = false` + 倒计时读数）。
+    // null（默认）= 直接以开打态起步，读数与引入前逐位相同。
+    //
+    // 存在的理由：倒计时期间的出手现在全由规划器算（`PlannerState.InCountdown` +
+    // `BardPlanningKernel` 的预拉门），而那条路径只有在世界真的报倒计时时才被走到。
+    long? CountdownMs = null)
 {
 }
 
@@ -267,6 +273,21 @@ public sealed class BardEpisodeRunner
 
         _scenario = scenario;
         _control.ApplySettings(scenario.BurstBlocked, scenario.DotBlocked, scenario.BannedActions);
+
+        // **倒计时跑道**：`CountdownMs` 非 null 时把整场掀回"还没开怪"。
+        //
+        // 放在这里（每场一次、世界时间还没动）而不是构造函数里：同一个 runner 会按不同
+        // options 连跑几场，倒计时是**这一场的跑道属性**。两件必须一起改：
+        // `InCombat = false` 与 `CountdownRemainingMs`。任缺一件，投影出来的状态都会退回
+        // "已经在战斗"，预拉那条路径根本走不到。
+        if (options.CountdownMs is { } countdown)
+        {
+            _world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with
+            {
+                InCombat = false,
+                CountdownRemainingMs = countdown,
+            });
+        }
         // 队友 buff 只有一份模型：世界在 `TrainingWorld.Create` 声明的 `SimulatedPartySpec.Default`
         //（所有职业、所有副本同一段"爆发期第 5–25 秒 ×1.15"）。这里不再按副本改写相位——C3 的
         // 逐 parse 分位在 2026-10-26 按「简单统一建模」的决定移除（见 negative-results §18）。
@@ -323,11 +344,33 @@ public sealed class BardEpisodeRunner
         // E1：观察窗在开跑前落地（起点 ≤ 0 的窗从"开打前"起算，第一帧的提交属于它）。
         StartWatchWindows(options.WatchWindows);
 
+        // **开怪由驱动侧决定，不由世界替它决定**。
+        //
+        // 世界对倒计时的契约是"只把读数推到 0 就停"（`SimulatedCountdownTests` 与
+        // `SimulatedPartyModelTests` 都钉着这一条：`InCombat` 的翻转是场景/宿主的事）。
+        // 真机上开怪是外部事件；一条"从倒计时起步"的跑道里，它等价于**倒计时走完**。
+        // 所以在这里补那一脚：读数到 0 且还没进战斗时把 `InCombat` 翻真。
+        //
+        // 不补这一脚的形状：整场都停在 `InCombat = false`，战斗相关性判据一直说"还没开打"，
+        // `CombatElapsedMs` 不累加，队友窗口永远不触发，读数看起来像"策略不出手"。
+        void PullWhenTheCountdownReachesZero(long _)
+        {
+            if (options.CountdownMs is null)
+                return;
+            var encounter = _world.Encounter;
+            if (encounter.InCombat == true)
+                return;
+            if (encounter.CountdownRemainingMs is > 0)
+                return;
+            _world.SetEncounter(encounter with { InCombat = true, CountdownRemainingMs = null });
+        }
+
         _pump.Run(
             durationMs,
             options.StepMs,
             options.EvaluationsPerStep,
-            _callback);
+            _callback,
+            afterAdvance: PullWhenTheCountdownReachesZero);
 
         return BuildResult(durationMs);
     }

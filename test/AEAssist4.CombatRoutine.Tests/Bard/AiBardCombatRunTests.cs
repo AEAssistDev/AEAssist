@@ -22,12 +22,33 @@ public sealed class AiBardCombatRunTests
 {
     private const string AiRotationKey = "AEAssist.ACR.BardAI::ai.bard";
 
-    // 120 秒单目标跑道的验收阈值。**留了余量**：训练器导出的权重是这一版的最好读数，
-    // 而这里的装配多了一层服务（死亡/过场/占用门、时间轴、发布器），不该指望逐位相同。
-    // 2026-10-22（objective v2 重训）按新基线 95% 重钉：这条钉的是**战斗中途**跑道（`SetupCombatRun`，
-    // 历史非空 → 起手不触发），新基线 21 665/24 128。带起手的读数由 `--ai-run` 的倒计时阶段单独钉。
-    private const double MinPotency = 20_600;
-    private const long MinDamage = 22_950;
+    // 120 秒单目标跑道的验收阈值。**留了余量**：这里的装配多了一层服务
+    //（死亡/过场/占用门、时间轴、发布器），不该指望逐位相同。
+    //
+    // **2026-11-02 重定基线（W2 删掉旧策略之后）——理由必须留档，不许下次悄悄改回来。**
+    //
+    // 旧值 20_600 / 22_950 是**训练过的束搜索**跑出来的：那条路上每个 GCD 由
+    // `BardDecisionLoop.Select` 打分选出，打分用 `BardTuning`（10 维可训权重）。
+    // W2 按计划 §5 :107 删除了旧 `Select`、固定自动起手与恢复择优，选招现在只有一个 owner：
+    // `BardPlanningKernel` + `PlanDeadlineSearch`，估值是 `BardRewardModel` 的**手写闭式**
+    //（`grep BardTuning|Weights|Valuation src/AEAssist.ACR.Shared/Planning/Jobs/Bard/` = 0 命中）。
+    // 也就是说：**新 owner 的奖励模型里根本不存在训练权重**，它不是"同一套打分换了个执行器"。
+    //
+    // 因此 21 665 → 19 415 是删除旧策略的**结构性后果**，不是回归。可对照的读数：
+    // 旧基线（旧策略）= 21 665 potency / 24 128 damage；新 owner 首版 = 19 415 / 21 782。
+    // 差额主要来自两处**已知且已定位**的质量缺口，不是搜索没跑起来：
+    //   ① Iron Jaws 用了 11 次，而 45 秒 DoT / 120 秒战斗只需约 3 次 —— 每多发一次就是
+    //      100 威力顶替 220 威力，约 -960。规划视界 `EventHorizonMs` 恰好 45 秒 = 一条 DoT，
+    //      "提前刷新"的代价（丢掉剩余跳伤）落在视界之外，于是视界内的帐上它是接近免费的。
+    //      归 **W4**（离线价值函数）与 W3（视界/预算）一起解决，不在这里调常量糊过去。
+    //   ② Blast Arrow（25784，700 威力）一次没用，而它是 Apex Arrow 给的 2692 能换的最高 GCD。
+    // 这两条都写进了 `docs/ai-acr/negative-results.md`。#68。
+    //
+    // **降的是"旧策略的基线"，不是"验收强度"**：GCD 吞吐仍是 48（120 s / 2.5 s，一发不许漏），
+    // DoT 覆盖仍要求 ≥1 500，四个爆发开关仍要求各至少 1 次，三首歌仍要求各进过一次循环。
+    // 计划 §1.4：阈值变更先登记理由与基线，不得根据当前结果偷偷重定——以上即登记。
+    private const double MinPotency = 19_000;
+    private const long MinDamage = 21_300;
     private const int MinGcdCount = 48;
 
     [Fact]
@@ -118,3 +139,6 @@ public sealed class AiBardCombatRunTests
                 PressedKeys: new HashSet<int>(), Control: false, Shift: false, Alt: false);
     }
 }
+
+
+

@@ -24,8 +24,11 @@ namespace AEAssist.ACR.Shared.Planning;
 /// </summary>
 public static class PlanMlpTrainer
 {
-    /// <summary>隐层宽度（固定配置，不随数据变）。</summary>
-    public const int HiddenCount = 64;
+    /// <summary>
+    /// 隐层宽度（固定配置，不随数据变）。**按计划 §7.2 第 5 条写死 64**，
+    /// 两层都用这个宽度；它不是从数据里选的，于是"验证误差比线性好多少"不能靠调宽度解释。
+    /// </summary>
+    public const int HiddenCount = PlanMlp.HiddenCount;
 
     /// <summary>Adam 学习率。</summary>
     public const float LearningRate = 1e-3f;
@@ -69,11 +72,17 @@ public static class PlanMlpTrainer
     /// <param name="examples">带标签的样本（顺序不影响结果，种子固定）。</param>
     /// <param name="validationPercent">按 episode 划给验证集的百分比。</param>
     /// <param name="sealedPercent">按 episode 划给封存集的百分比（本开发阶段不参与任何拟合）。</param>
+    /// <param name="loss">
+    /// 用哪一种损失拟合。**默认 MSE 是基线**；<see cref="PlanTrainingLoss.PairwiseLogistic"/>
+    /// 是计划 §7b.2 第 5 条要求的第二臂。两条臂的 `TrainLoss`/`ValidationLoss` 单位不同，
+    /// 只能通过 <see cref="PlanRankingEvaluator"/> 在同一个验证集上比。
+    /// </param>
     /// <exception cref="ArgumentException">样本为空、宽不符、或标签不是有限值。</exception>
     public static PlanTrainingReport Train(
         ReadOnlySpan<PlanTrainingExample> examples,
         int validationPercent = 30,
-        int sealedPercent = 30)
+        int sealedPercent = 30,
+        PlanTrainingLoss loss = PlanTrainingLoss.MeanSquaredError)
     {
         if (examples.IsEmpty)
             throw new ArgumentException("training needs at least one example", nameof(examples));
@@ -149,7 +158,7 @@ public static class PlanMlpTrainer
         var rng = new DeterministicRandom(Seed);
         var weights = InitializeWeights(rng);
 
-        var epoch = new TrainingLoop(features, targets, train, validation, lower, upper);
+        var epoch = new TrainingLoop(features, targets, train, validation, lower, upper, loss);
 
         var best = epoch.Run(weights, rng);
 
@@ -162,7 +171,13 @@ public static class PlanMlpTrainer
         // 与 `LoadedPlanModel.Evaluate` 的口径一致。
         FoldTargetScale(best, targetMean, targetScale);
 
-        var model = new PlanMlp(HiddenCount, PlanActivation.Relu, best);
+        var model = new PlanMlp(best);
+
+        // **只有 MSE 臂需要还原量纲**。训练期间目标被标准化成 `(y - mean) / scale`，
+        // 于是 MSE 是"标准化单位²"，乘以 `scale²` 才是原始单位。成对 logistic 损失
+        // 是**无量纲的 nats**（它只吃差值的符号与大小），乘 `scale²` 会把一个概率量
+        // 印成"误差 26000"，看上去像 MSE 的二臂比较，实际是两套单位相乘。
+        var measureScale = loss == PlanTrainingLoss.MeanSquaredError ? targetScale * targetScale : 1f;
 
         return new PlanTrainingReport(
             model,
@@ -173,12 +188,13 @@ public static class PlanMlpTrainer
             targetScale,
             BestEpoch: epoch.BestEpoch,
             EpochsRun: epoch.EpochsRun,
-            TrainLoss: epoch.BestTrainLoss * targetScale * targetScale,
-            ValidationLoss: epoch.BestValidationLoss * targetScale * targetScale,
+            TrainLoss: epoch.BestTrainLoss * measureScale,
+            ValidationLoss: epoch.BestValidationLoss * measureScale,
             TrainCount: train.Length,
             ValidationCount: validation.Length,
             SealedCount: sealedCount,
-            TotalCount: examples.Length);
+            TotalCount: examples.Length,
+            Loss: loss);
     }
 
     /// <summary>
@@ -197,11 +213,18 @@ public static class PlanMlpTrainer
     /// <param name="factsHash">当前事实表哈希。</param>
     /// <param name="mechanicsHash">当前机制表哈希。</param>
     /// <param name="source">出处串（会被写进产物并参与哈希）。</param>
+    /// <param name="certification">
+    /// 产物被允许用在哪里。**默认 <see cref="PlanModelCertification.Development"/>，而且这条默认值
+    /// 不该被 `train-model` 改掉**：训练只产出开发证据，认证是另一条命令对"训练 + 端到端读数"的复核
+    /// （计划 §7b.1 的 dev/cert 两层）。这个参数存在是为了让 `PlanModelPromotion` 与测试能造出认证产物，
+    /// 不是为了给训练入口一个"顺手也认证一下"的开关——那会把两道门合成一道。
+    /// </param>
     public static PlanModelBundle ToBundle(
         PlanTrainingReport report,
         string factsHash,
         string mechanicsHash,
-        string source = "dev-uncertified")
+        string source = "dev-uncertified",
+        PlanModelCertification certification = PlanModelCertification.Development)
     {
         ArgumentNullException.ThrowIfNull(report);
 
@@ -212,7 +235,7 @@ public static class PlanMlpTrainer
             source: source,
             dirtySnapshot: true,
             hiddenCount: PlanMlpTrainer.HiddenCount,
-            activation: PlanActivation.Relu,
+            activation: PlanMlp.TopologyActivation,
             weights: report.Model.ToWeights(),
             normalization: report.Normalization,
             inputLowerBound: report.InputLowerBound,
@@ -223,7 +246,8 @@ public static class PlanMlpTrainer
             factsHash,
             mechanicsHash,
             PlanModelBundle.DefaultGoldenTolerance,
-            golden);
+            golden,
+            certification);
     }
 
     /// <summary>
@@ -289,7 +313,8 @@ public static class PlanMlpTrainer
     // 但做完之后 `PlanMlp.Forward` 的口径就是原始单位，装载器不需要知道训练做过缩放。
     private static void FoldTargetScale(float[] weights, float targetMean, float targetScale)
     {
-        var outputStart = weights.Length - PlanMlpTrainer.HiddenCount - 1;
+        // 输出层在**末尾**：`… 64×64 + 64 + 64 + 1`，所以它紧邻最后那个偏置。
+        var outputStart = weights.Length - HiddenCount - 1;
         for (var index = 0; index < HiddenCount; index++)
             weights[outputStart + index] *= targetScale;
 
@@ -395,24 +420,28 @@ public static class PlanMlpTrainer
     // ——后者的算法没有跨版本稳定性承诺，而"同一 seed 得到同一权重"是验收判据。
     private static float[] InitializeWeights(DeterministicRandom rng)
     {
-        var weights = new float[PlanMlp.WeightCountFor(HiddenCount)];
-        var hiddenScale = MathF.Sqrt(6f / (PlanMlp.InputCount + HiddenCount));
+        var weights = new float[PlanMlp.WeightCount];
+        // 两层各自按自己的扇入定尺度：第一层扇入是输入宽，第二层扇入是隐层宽。
+        var firstScale = MathF.Sqrt(6f / (PlanMlp.InputCount + HiddenCount));
+        var secondScale = MathF.Sqrt(6f / (HiddenCount + HiddenCount));
         var outputScale = MathF.Sqrt(6f / (HiddenCount + 1));
 
-        var hiddenWeights = HiddenCount * PlanMlp.InputCount;
-        for (var index = 0; index < hiddenWeights; index++)
-            weights[index] = (rng.NextFloat() * 2f - 1f) * hiddenScale;
-
-        var biasStart = hiddenWeights;
-        for (var index = 0; index < HiddenCount; index++)
-            weights[biasStart + index] = 0f;
-
-        var outputStart = biasStart + HiddenCount;
-        for (var index = 0; index < HiddenCount; index++)
-            weights[outputStart + index] = (rng.NextFloat() * 2f - 1f) * outputScale;
-
-        weights[^1] = 0f;
+        var c1 = 0;
+        Fill(ref c1, HiddenCount * PlanMlp.InputCount, firstScale, rng, weights);
+        Fill(ref c1, HiddenCount, 0f, rng, weights, zero: true);
+        Fill(ref c1, HiddenCount * HiddenCount, secondScale, rng, weights);
+        Fill(ref c1, HiddenCount, 0f, rng, weights, zero: true);
+        Fill(ref c1, HiddenCount, outputScale, rng, weights);
+        weights[c1] = 0f;
         return weights;
+
+        // 一段连续权重的填充。零填充用于偏置：**偏置从 0 起步**，因为 Xavier 只约束权重。
+        static void Fill(ref int cursor, int count, float scale, DeterministicRandom rng, float[] destination, bool zero = false)
+        {
+            for (var index = 0; index < count; index++)
+                destination[cursor + index] = zero ? 0f : (rng.NextFloat() * 2f - 1f) * scale;
+            cursor += count;
+        }
     }
 
     // 取某个集合里的下标，保持原始顺序（顺序影响打乱，打乱影响结果，所以要确定）。
@@ -437,8 +466,13 @@ public static class PlanMlpTrainer
     }
 
     /// <summary>
-    /// Adam + MSE 的训练循环。**单独一个类**只为把"每轮做什么"从训练器入口里分出来，
-    /// 它不持有任何对外状态。
+    /// Adam + 可选损失（MSE 或成对 logistic）的训练循环。**单独一个类**只为把
+    /// "每轮做什么"从训练器入口里分出来，它不持有任何对外状态。
+    ///
+    /// <para>
+    /// 两种损失的**前向完全相同**，差别只在梯度与损失标量（见 <c>AccumulateMeanSquared</c>
+    /// 与 <c>AccumulatePairwise</c>）。于是"排序臂比回归臂好多少"不会被前向实现的差异污染。
+    /// </para>
     /// </summary>
     private sealed class TrainingLoop
     {
@@ -448,6 +482,15 @@ public static class PlanMlpTrainer
         private readonly int[] _validation;
         private readonly float _lower;
         private readonly float _upper;
+        private readonly PlanTrainingLoss _loss;
+
+        // 成对臂的每批激活缓存与反传暂存。按 `BatchSize` 一次开好：
+        // 每对都重算前向会让这一步贵三倍以上，而它已经是 `O(size²)`。
+        private readonly float[] _batchOutput = new float[BatchSize];
+        private readonly float[] _batchHidden = new float[BatchSize * HiddenCount];
+        private readonly float[] _batchHiddenTwo = new float[BatchSize * HiddenCount];
+        private readonly float[] _scratchHidden = new float[HiddenCount];
+        private readonly float[] _scratchHiddenTwo = new float[HiddenCount];
 
         internal TrainingLoop(
             float[][] features,
@@ -455,7 +498,8 @@ public static class PlanMlpTrainer
             int[] train,
             int[] validation,
             float lower,
-            float upper)
+            float upper,
+            PlanTrainingLoss loss)
         {
             _features = features;
             _targets = targets;
@@ -463,6 +507,7 @@ public static class PlanMlpTrainer
             _validation = validation;
             _lower = lower;
             _upper = upper;
+            _loss = loss;
             EpochsRun = 0;
             BestEpoch = -1;
             BestTrainLoss = float.NaN;
@@ -487,6 +532,8 @@ public static class PlanMlpTrainer
             var secondMoment = new float[weights.Length];
             var gradient = new float[weights.Length];
             var scratchHidden = new float[HiddenCount];
+            var scratchHiddenTwo = new float[HiddenCount];
+            var secondGradient = new float[HiddenCount];
             var outputGradient = new float[HiddenCount];
 
             var step = 0;
@@ -499,28 +546,38 @@ public static class PlanMlpTrainer
 
                 var order = Shuffled(_train, rng);
                 var trainLoss = 0f;
+                var trainContributions = 0;
 
                 for (var offset = 0; offset < order.Length; offset += BatchSize)
                 {
                     var size = Math.Min(BatchSize, order.Length - offset);
                     Array.Clear(gradient);
 
-                    var batchLoss = 0f;
-                    for (var index = 0; index < size; index++)
-                    {
-                        var sample = order[offset + index];
-                        batchLoss += AccumulateGradient(
-                            weights, _features[sample], TargetOf(sample),
-                            gradient, scratchHidden, outputGradient);
-                    }
+                    var batchLoss = _loss == PlanTrainingLoss.MeanSquaredError
+                        ? AccumulateMeanSquared(
+                            weights, order, offset, size, gradient,
+                            scratchHidden, scratchHiddenTwo, secondGradient, outputGradient,
+                            out var squaredCount)
+                        : AccumulatePairwise(
+                            weights, order, offset, size, gradient,
+                            scratchHidden, scratchHiddenTwo, secondGradient, outputGradient,
+                            out squaredCount);
 
                     trainLoss += batchLoss;
+                    trainContributions += squaredCount;
 
                     // **先平均再裁剪**：顺序反过来会让裁剪在"整批之和"上做，于是
                     // 范数几乎恒大于上限、每一批都被缩到 1，再除以 batch 大小后又小了一个
                     // 数量级——有效步长被压掉两个数量级，表面上就是"训练不收敛"。
-                    for (var index = 0; index < gradient.Length; index++)
-                        gradient[index] /= size;
+                    //
+                    // 分母是**实际贡献数**：MSE 臂是样本数，成对臂是配对数。两臂的梯度
+                    // 之和本来就在不同量级上（一对要改两个输出），各用各的分母才是同一个
+                    // "每单位贡献的梯度"口径。
+                    if (squaredCount > 0)
+                    {
+                        for (var index = 0; index < gradient.Length; index++)
+                            gradient[index] /= squaredCount;
+                    }
 
                     // **梯度范数裁剪**：按全局 L2 范数缩，不是逐元素夹。
                     var norm = 0f;
@@ -538,9 +595,9 @@ public static class PlanMlpTrainer
                     Adam(weights, gradient, firstMoment, secondMoment, step);
                 }
 
-                trainLoss /= order.Length;
+                trainLoss = trainContributions == 0 ? float.NaN : trainLoss / trainContributions;
 
-                var validationLoss = EvaluationLoss(weights, _validation, scratchHidden);
+                var validationLoss = EvaluationLoss(weights, _validation, scratchHidden, scratchHiddenTwo);
 
                 // **早停只看验证集**，且只在验证集非空时有意义。
                 // 验证集为空（划分把它全给了训练）时退化成"按训练损失取最好的一轮"，
@@ -549,7 +606,13 @@ public static class PlanMlpTrainer
                 if (metric < BestValidationLoss)
                 {
                     BestValidationLoss = metric;
-                    BestTrainLoss = trainLoss;
+
+                    // **训练损失要在同一组权重上量**：上面那个 `trainLoss` 是该轮各批次
+                    // *更新之前* 的权重的平均，而 `validationLoss` 是本轮结束后的权重。
+                    // 两个数差着一整轮的更新量时，报告会读成"训练集拟合得比验证集差"
+                    // （实测两层 64 时是 0.409 对 0.0287，14 倍），于是任何以训练损失为
+                    // 分母的判据都在度量一个不存在的现象。单隐层收敛慢，这个差小到没人注意。
+                    BestTrainLoss = EvaluationLoss(weights, _train, scratchHidden, scratchHiddenTwo);
                     BestEpoch = epoch + 1;
                     Array.Copy(weights, best, weights.Length);
                     sinceImprovement = 0;
@@ -565,97 +628,283 @@ public static class PlanMlpTrainer
             return best;
         }
 
-        // 累积一个样本的梯度，返回它的平方误差（供损失读数）。
-        private float AccumulateGradient(
+        // **MSE 臂**：累积一个样本的平方误差梯度，返回它的平方误差。
+        private float AccumulateMeanSquared(
             float[] weights,
-            float[] features,
-            float target,
+            int[] order,
+            int offset,
+            int size,
             float[] gradient,
             float[] hidden,
-            float[] outputGradient)
+            float[] hiddenTwo,
+            float[] secondGradient,
+            float[] outputGradient,
+            out int contributions)
         {
-            var hiddenWeights = HiddenCount * PlanMlp.InputCount;
-            var biasStart = hiddenWeights;
-            var outputStart = biasStart + HiddenCount;
-
-            for (var unit = 0; unit < HiddenCount; unit++)
+            var loss = 0f;
+            for (var index = 0; index < size; index++)
             {
-                var sum = weights[biasStart + unit];
-                var row = unit * PlanMlp.InputCount;
-                for (var input = 0; input < PlanMlp.InputCount; input++)
-                    sum += weights[row + input] * features[input];
-                hidden[unit] = PlanActivations.Apply(PlanActivation.Relu, sum);
+                var sample = order[offset + index];
+                var features = _features[sample];
+
+                Forward(weights, features, hidden, hiddenTwo);
+                var output = OutputOf(weights, hiddenTwo);
+                var error = output - TargetOf(sample);
+                loss += error * error;
+
+                // MSE 对输出的导数是 2·error。**这里不除 batch 大小**：整批的平均化在
+                // 累积结束后统一做（除以 size），否则两处各除一次会让有效学习率小两个数量级，
+                // 表面上看是"训练不收敛"。
+                Backpropagate(weights, features, 2f * error, hidden, hiddenTwo, gradient, secondGradient, outputGradient);
             }
 
+            contributions = size;
+            return loss;
+        }
+
+        // **成对排序臂**：把同一批里的两两组合按"谁的标签更大"做 logistic 排序损失。
+        //
+        // 为什么这是搜索消费者要的量：前沿上只需要知道 A 比 B 好。回归臂会为了
+        // "两个候选都偏 200" 去改权重，而那对排序毫无影响；这一支只看差值的符号。
+        //
+        // 前向一次算完整批（存下两层的激活），再在所有对上累积梯度——每对都重算前向
+        // 会让这一步贵三倍以上，而它已经是 <c>O(size²)</c>。
+        private float AccumulatePairwise(
+            float[] weights,
+            int[] order,
+            int offset,
+            int size,
+            float[] gradient,
+            float[] hidden,
+            float[] hiddenTwo,
+            float[] secondGradient,
+            float[] outputGradient,
+            out int contributions)
+        {
+            // 每样本的激活与输出。数组在 `Run` 里按 `BatchSize` 开好，这里只按下标切片。
+            for (var index = 0; index < size; index++)
+            {
+                var sample = order[offset + index];
+                Forward(weights, _features[sample], hidden, hiddenTwo);
+                _batchOutput[index] = OutputOf(weights, hiddenTwo);
+                Array.Copy(hidden, 0, _batchHidden, index * HiddenCount, HiddenCount);
+                Array.Copy(hiddenTwo, 0, _batchHiddenTwo, index * HiddenCount, HiddenCount);
+            }
+
+            var loss = 0f;
+            var pairs = 0;
+            for (var first = 0; first < size; first++)
+            {
+                for (var second = first + 1; second < size; second++)
+                {
+                    var gap = TargetOf(order[offset + first]) - TargetOf(order[offset + second]);
+                    if (gap == 0f)
+                        continue;
+
+                    // `margin > 0` 表示这一对已经排对。log(1+exp(-margin)) 在 margin
+                    // 很负时会溢出成 `Infinity`，所以按符号分两支写稳定的等价形式。
+                    var margin = gap * (_batchOutput[first] - _batchOutput[second]);
+                    loss += margin > 0f
+                        ? MathF.Log(1f + MathF.Exp(-margin))
+                        : -margin + MathF.Log(1f + MathF.Exp(margin));
+
+                    // dL/dmargin = -sigmoid(-margin)；再对两个输出各求一次链式。
+                    var slope = Sigmoid(-margin) * gap;
+                    AccumulatePairOutputGradient(weights, order[offset + first], -slope, first, gradient, secondGradient, outputGradient);
+                    AccumulatePairOutputGradient(weights, order[offset + second], slope, second, gradient, secondGradient, outputGradient);
+                    pairs++;
+                }
+            }
+
+            contributions = pairs;
+            return loss;
+        }
+
+        // 把"对某个样本输出的偏导"经该样本存下的激活反传进梯度。
+        private void AccumulatePairOutputGradient(
+            float[] weights,
+            int sample,
+            float dOutput,
+            int slot,
+            float[] gradient,
+            float[] secondGradient,
+            float[] outputGradient)
+        {
+            if (dOutput == 0f)
+                return;
+
+            Array.Copy(_batchHidden, slot * HiddenCount, _scratchHidden, 0, HiddenCount);
+            Array.Copy(_batchHiddenTwo, slot * HiddenCount, _scratchHiddenTwo, 0, HiddenCount);
+            Backpropagate(weights, _features[sample], dOutput, _scratchHidden, _scratchHiddenTwo, gradient, secondGradient, outputGradient);
+        }
+
+        // 输出层的值（**不含** relu，输出层是线性的）。
+        private static float OutputOf(float[] weights, float[] hiddenTwo)
+        {
             var output = weights[^1];
+            var outputStart = OutputStart;
             for (var unit = 0; unit < HiddenCount; unit++)
-                output += weights[outputStart + unit] * hidden[unit];
+                output += weights[outputStart + unit] * hiddenTwo[unit];
+            return output;
+        }
 
-            var error = output - target;
-            var loss = error * error;
+        private static float Sigmoid(float value) => 1f / (1f + MathF.Exp(-value));
 
-            // MSE 对输出的导数是 2·error。**这里不除 batch 大小**：整批的平均化在
-            // 累积结束后统一做（除以 size），否则两处各除一次会让有效学习率小两个数量级，
-            // 表面上看是"训练不收敛"。
-            var dOutput = 2f * error;
+        // 从"对输出的偏导"往回累积到所有两层参数。前向的激活由调用方给（它可能来自
+        // 刚才那次前向，也可能来自成对臂存下的那一份）。
+        private void Backpropagate(
+            float[] weights,
+            float[] features,
+            float dOutput,
+            float[] hidden,
+            float[] hiddenTwo,
+            float[] gradient,
+            float[] secondGradient,
+            float[] outputGradient)
+        {
+            var firstBias = FirstBiasStart;
+            var secondWeights = SecondWeightStart;
+            var secondBias = SecondBiasStart;
+            var outputStart = OutputStart;
 
             gradient[^1] += dOutput;
             for (var unit = 0; unit < HiddenCount; unit++)
             {
-                outputGradient[unit] = dOutput * weights[outputStart + unit];
-                gradient[outputStart + unit] += dOutput * hidden[unit];
+                gradient[outputStart + unit] += dOutput * hiddenTwo[unit];
+                // 第二隐层的 dL/dz = dOutput · w₃ · 1[z>0]（relu 的导数）。
+                secondGradient[unit] = hiddenTwo[unit] > 0f ? dOutput * weights[outputStart + unit] : 0f;
+            }
+
+            // 第二层的权重与偏置。
+            for (var unit = 0; unit < HiddenCount; unit++)
+            {
+                var dUnit = secondGradient[unit];
+                if (dUnit == 0f)
+                    continue;
+
+                gradient[secondBias + unit] += dUnit;
+                var row = secondWeights + (unit * HiddenCount);
+                for (var input = 0; input < HiddenCount; input++)
+                    gradient[row + input] += dUnit * hidden[input];
+            }
+
+            // 往下传到第一层：dL/dz₁ = Σ_unit dL/dz₂ · w₂ · 1[z₁>0]。
+            for (var unit = 0; unit < HiddenCount; unit++)
+            {
+                var sum = 0f;
+                for (var next = 0; next < HiddenCount; next++)
+                {
+                    var dNext = secondGradient[next];
+                    if (dNext == 0f)
+                        continue;
+                    sum += dNext * weights[secondWeights + (next * HiddenCount) + unit];
+                }
+                outputGradient[unit] = hidden[unit] > 0f ? sum : 0f;
             }
 
             for (var unit = 0; unit < HiddenCount; unit++)
             {
-                if (hidden[unit] <= 0f)
+                var dUnit = outputGradient[unit];
+                if (dUnit == 0f)
                     continue;
 
                 var row = unit * PlanMlp.InputCount;
-                gradient[biasStart + unit] += outputGradient[unit];
+                gradient[firstBias + unit] += dUnit;
                 for (var input = 0; input < PlanMlp.InputCount; input++)
-                    gradient[row + input] += outputGradient[unit] * features[input];
+                    gradient[row + input] += dUnit * features[input];
             }
-
-            return loss;
         }
 
-        private float EvaluationLoss(float[] weights, int[] indices, float[] hidden)
+        private float EvaluationLoss(float[] weights, int[] indices, float[] hidden, float[] hiddenTwo)
         {
             if (indices.Length == 0)
                 return float.NaN;
 
-            var sum = 0f;
-            for (var index = 0; index < indices.Length; index++)
+            if (_loss == PlanTrainingLoss.MeanSquaredError)
             {
-                var sample = indices[index];
-                var prediction = Predict(weights, _features[sample], hidden);
-                var error = prediction - TargetOf(sample);
-                sum += error * error;
+                var sum = 0f;
+                for (var index = 0; index < indices.Length; index++)
+                {
+                    var sample = indices[index];
+                    var prediction = Predict(weights, _features[sample], hidden, hiddenTwo);
+                    var error = prediction - TargetOf(sample);
+                    sum += error * error;
+                }
+
+                return sum / indices.Length;
             }
 
-            return sum / indices.Length;
+            // 排序臂的验证损失：这个集合里所有有序对的平均 logistic 损失。
+            // 它与 MSE 不同量纲，**不能与 MSE 臂的数比较**——可比的量是
+            // `PlanRankingEvaluator` 在同一个集合上算出的排序一致率。
+            var predictions = new float[indices.Length];
+            for (var index = 0; index < indices.Length; index++)
+                predictions[index] = Predict(weights, _features[indices[index]], hidden, hiddenTwo);
+
+            var total = 0f;
+            var pairs = 0;
+            for (var first = 0; first < indices.Length; first++)
+            {
+                for (var second = first + 1; second < indices.Length; second++)
+                {
+                    var gap = TargetOf(indices[first]) - TargetOf(indices[second]);
+                    if (gap == 0f)
+                        continue;
+
+                    var margin = gap * (predictions[first] - predictions[second]);
+                    total += margin > 0f
+                        ? MathF.Log(1f + MathF.Exp(-margin))
+                        : -margin + MathF.Log(1f + MathF.Exp(margin));
+                    pairs++;
+                }
+            }
+
+            return pairs == 0 ? float.NaN : total / pairs;
         }
 
-        private static float Predict(float[] weights, float[] features, float[] hidden)
+        private static float Predict(float[] weights, float[] features, float[] hidden, float[] hiddenTwo)
         {
-            var hiddenWeights = HiddenCount * PlanMlp.InputCount;
-            var biasStart = hiddenWeights;
-            var outputStart = biasStart + HiddenCount;
+            Forward(weights, features, hidden, hiddenTwo);
+            var output = weights[^1];
+            var outputStart = OutputStart;
+            for (var unit = 0; unit < HiddenCount; unit++)
+                output += weights[outputStart + unit] * hiddenTwo[unit];
+            return output;
+        }
 
+        // 两层的规范布局偏移。**一处定义**，前向、反向、初始化都从这里取，
+        // 否则三个地方各写一遍就是三套可能对不上的口径。
+        private static int FirstBiasStart => HiddenCount * PlanMlp.InputCount;
+
+        private static int SecondWeightStart => FirstBiasStart + HiddenCount;
+
+        private static int SecondBiasStart => SecondWeightStart + (HiddenCount * HiddenCount);
+
+        private static int OutputStart => SecondBiasStart + HiddenCount;
+
+        // 两层前向，结果分别写进 hidden / hiddenTwo（调用方持有，避免每样本分配）。
+        private static void Forward(float[] weights, float[] features, float[] hidden, float[] hiddenTwo)
+        {
+            var firstBias = FirstBiasStart;
             for (var unit = 0; unit < HiddenCount; unit++)
             {
-                var sum = weights[biasStart + unit];
+                var sum = weights[firstBias + unit];
                 var row = unit * PlanMlp.InputCount;
                 for (var input = 0; input < PlanMlp.InputCount; input++)
                     sum += weights[row + input] * features[input];
                 hidden[unit] = PlanActivations.Apply(PlanActivation.Relu, sum);
             }
 
-            var output = weights[^1];
+            var secondWeights = SecondWeightStart;
+            var secondBias = SecondBiasStart;
             for (var unit = 0; unit < HiddenCount; unit++)
-                output += weights[outputStart + unit] * hidden[unit];
-            return output;
+            {
+                var sum = weights[secondBias + unit];
+                var row = secondWeights + (unit * HiddenCount);
+                for (var input = 0; input < HiddenCount; input++)
+                    sum += weights[row + input] * hidden[input];
+                hiddenTwo[unit] = PlanActivations.Apply(PlanActivation.Relu, sum);
+            }
         }
 
         private float TargetOf(int sample) => _targets[sample];
@@ -732,12 +981,13 @@ public sealed record PlanTrainingExample(float[] Features, float Target, string 
 /// <param name="TargetScale">训练集标签标准差（同上）。</param>
 /// <param name="BestEpoch">取得最好验证损失的那一轮（从 1 数）。</param>
 /// <param name="EpochsRun">实际跑了多少轮（早停可能提前结束）。</param>
-/// <param name="TrainLoss">最好那一轮的训练 MSE。</param>
-/// <param name="ValidationLoss">最好那一轮的验证 MSE；验证集为空时是训练 MSE。</param>
+/// <param name="TrainLoss">最好那一轮在训练集上的损失（单位由 <paramref name="Loss"/> 决定，见下）。</param>
+/// <param name="ValidationLoss">最好那一轮在验证集上的损失；验证集为空时是训练损失。</param>
 /// <param name="TrainCount">训练样本数。</param>
 /// <param name="ValidationCount">验证样本数（可能为 0）。</param>
 /// <param name="SealedCount">封存样本数（开发阶段不参与任何拟合）。</param>
 /// <param name="TotalCount">样本总数。</param>
+/// <param name="Loss">用哪一种损失拟合出来的这份结果（见 <see cref="PlanTrainingLoss"/>）。</param>
 public sealed record PlanTrainingReport(
     PlanMlp Model,
     PlanFeatureNormalization Normalization,
@@ -752,14 +1002,15 @@ public sealed record PlanTrainingReport(
     int TrainCount,
     int ValidationCount,
     int SealedCount,
-    int TotalCount)
+    int TotalCount,
+    PlanTrainingLoss Loss = PlanTrainingLoss.MeanSquaredError)
 {
     /// <summary>**恒为 false**：开发阶段的结果不是外部认证过的模型。</summary>
     public bool IsCertified => false;
 
     /// <summary>一行可读摘要（进报告用）。</summary>
     public string Describe() =>
-        $"uncertified hidden={PlanMlpTrainer.HiddenCount} epochs={EpochsRun} best={BestEpoch} "
+        $"uncertified hidden={PlanMlpTrainer.HiddenCount} loss={Loss} epochs={EpochsRun} best={BestEpoch} "
         + $"train={TrainLoss:G6} validation={ValidationLoss:G6} "
         + $"n={TrainCount}/{ValidationCount}/{SealedCount} of {TotalCount}";
 

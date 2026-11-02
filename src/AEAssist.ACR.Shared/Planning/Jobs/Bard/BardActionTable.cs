@@ -44,13 +44,24 @@ public static class BardActionTable
     /// </summary>
     public static bool IsSuperseded(int actionId)
     {
+        // 静态不可变事实，问一次就够了：`CandidateActions` 每节点按每条动作调一次，
+        // 而它原本每次都扫一遍 40 条事实表。缓存成 `HashSet` 后是常数时间。
+        return SupersededIds.Contains(actionId);
+    }
+
+    /// <summary>被更高级形态取代的动作 id 集合（`IsSuperseded` 的热路径缓存）。</summary>
+    private static readonly HashSet<int> SupersededIds = BuildSupersededIds();
+
+    private static HashSet<int> BuildSupersededIds()
+    {
+        var set = new HashSet<int>();
         foreach (var action in GeneratedFacts.Actions)
         {
-            if (action.ReplacementMinLevel > 0 && action.CanonicalId == (uint)actionId)
-                return true;
+            if (action.ReplacementMinLevel > 0)
+                set.Add((int)action.CanonicalId);
         }
 
-        return false;
+        return set;
     }
 
     // 独占组的键从 100 起分配，避开事实表里出现过的组号（9 / 57）。
@@ -64,13 +75,22 @@ public static class BardActionTable
     /// <summary>按机制侧动作 id 查规格；找不到返回 <c>null</c>。</summary>
     public static BardActionSpec? Find(int actionId)
     {
-        foreach (var spec in Table)
-        {
-            if (spec.ActionId == actionId)
-                return spec;
-        }
+        // 走 id → 下标表而不是线性扫。`Find` 在 `IsLegal` 里是热路径：
+        // 每个搜索节点要按 26 条候选各查一次，线性扫 40 条 × 26 × 每帧数百节点
+        // 是实测里 `IsLegal` 那 7.27 µs/节点的主要来源之一。表是静态不可变的，
+        // 所以在静态构造里建一次即可。
+        return ByActionId.TryGetValue(actionId, out var index) ? Table[index] : null;
+    }
 
-        return null;
+    /// <summary>动作 id → <see cref="Table"/> 下标的反查表（`Find` 的热路径索引）。</summary>
+    private static readonly Dictionary<int, int> ByActionId = BuildByActionId();
+
+    private static Dictionary<int, int> BuildByActionId()
+    {
+        var map = new Dictionary<int, int>(Table.Length);
+        for (var index = 0; index < Table.Length; index++)
+            map[Table[index].ActionId] = index;
+        return map;
     }
 
     /// <summary>
@@ -99,6 +119,32 @@ public static class BardActionTable
         foreach (var status in spec.AppliedStatuses)
         {
             if (string.Equals(status.Side, "target", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 这个动作是否**发起**一条挂在目标身上、会周期性跳伤害的 DoT。
+    ///
+    /// <para>
+    /// 判据取"声明里有一条 <c>side=target</c> 且到期时长达到 <see cref="GeneratedFacts.DotDurationMs"/>
+    /// 一档的状态"——即那条东西真的会跳满 45 秒，而不是一个短 debuff。用它的是
+    /// <see cref="BardPlanningKernel.IsLegal"/> 的寿命门：只有这类动作的收益会被目标的剩余寿命
+    /// 截断，短 debuff 与纯伤害技能不受影响。
+    /// </para>
+    /// <para>
+    /// 不按动作 id 写名单：事实表已经说清"这一发挂什么、挂多久"，第二份名单只会与它跑开。
+    /// </para>
+    /// </summary>
+    public static bool IsDotAction(in BardActionSpec spec)
+    {
+        foreach (var status in spec.AppliedStatuses)
+        {
+            if (!string.Equals(status.Side, "target", StringComparison.Ordinal))
+                continue;
+            if (status.DurationMs >= GeneratedFacts.DotDurationMs)
                 return true;
         }
 

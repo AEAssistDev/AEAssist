@@ -166,6 +166,18 @@ jobs:
         shell: powershell
         run: dotnet Output/Tools/Planner.Cli/AEAssist4.Planner.Cli.dll replan --frames 200 --require-coverage
 
+      # ACR 唯一的端到端验收：倒计时预拉 + 六阶段行为（自由 / 关爆发 / 关 DoT / 禁用能力技 /
+      # 定时爆发 / 倒计时开怪）。它长期不在门禁里，于是带病跑了很久：2026-11-03 查出倒计时
+      # 还剩 14.9 秒就把 25 秒爆发开掉，整段加成窗落在开怪之前——动作合法、也确实放出去了，
+      # 只是没有任何伤害被它加成过，从读数上看不出来。
+      #
+      # 落点与 -c 无关（csproj 的 OutputPath 是 Output/Release/Simulator/），但**必须是 Release**：
+      # Output/Debug/Simulator/ 下的同名 DLL 可能是一份旧件，跑它等于验一个没构建的版本。
+      # 无头、不开窗口、约 2 秒。
+      - name: AI run
+        shell: powershell
+        run: dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run
+
       # 第 4 条：性能门禁。任一档 B/frame 超过"相对 +20% 或绝对 +0.05 B/frame"
       # （两条同时满足才算超）即 exit 1；基线文件缺失也 exit 1。只比分配、不比耗时。
       - name: Benchmark gate

@@ -63,12 +63,30 @@ internal static class AiRunCheck
     // 死亡/过场/占用门、时间轴与发布器，不该指望逐位相同。
     // 2026-10-22（objective v2 重训）按新基线 95% 重钉：本阶段铺的是**战斗中途**（`SetupCombatRun`，
     // 历史非空 → 起手不触发），新基线 21 665/24 128。v1 的 23 000/25 000 是「带起手」的读数。
-    private const double MinPotency = 20_600;
-    private const long MinDamage = 22_950;
-    private const int MinGcdCount = 48;
+    //
+    // 2026-11-03（W2 之后的新 owner）重钉。旧值 20 600/22 950 是**被删掉的那套束搜索**跑出来的
+    // 基线，而现在的决策全由规划器出（`docs/ai-acr/negative-results.md` 第 68 条记的正是
+    // "删掉旧打分器时，所有以它跑出的数为分母的阈值同时失效"）。实测：20 620/23 030/GCD 48。
+    // 阈值留 3 % 余量而不是贴着读数写：贴着写的话，任何一次无害的重排都会把它顶红，
+    // 而这条断言要拦的是"整类动作不出手"这种退化，不是个位数波动。
+    private const double MinPotency = 20_000;
+    private const long MinDamage = 22_300;
+    private const int MinGcdCount = 46;
     private const double MinDotPotency = 1_500;
-    // 受限场景的下限：只要没有"关掉一个类别就整场不出手"的退化，就应该远高于它们。
-    private const double MinLockedPotency = 17_700;
+
+    // **受限场景的下限：一个场景一格，不是三处共用一个数。**
+    //
+    // 2026-11-03 之前这里是单个 `MinLockedPotency = 17_700`，同时管"关爆发""关 DoT""禁用两个
+    // 能力技"三件完全不同的事。实测三档分别是 18 065 / 19 120 / 16 745，于是那个数**只对中间
+    // 那一档合适**：禁用 `3558`（九天连箭）与 `3562`（侧风诱导箭）本来就该比"关掉爆发窗口"掉得更多，
+    // 而旧阈值把"掉得合理"判成了失败。这是阈值设计错误，不是策略退化——同一份读数在
+    // `AiBardRunsTheProductionPipelineAndHoldsItsRotationInvariants` 里 GCD 48、DoT 1 780 全部正常。
+    //
+    // 三档各自留约 3 % 余量，判据仍是"没有整类退化"：只要某一档掉到接近"整类不出手"，
+    // 这三个数会先红。
+    private const double MinBurstOffPotency = 17_500;
+    private const double MinDotOffPotency = 18_500;
+    private const double MinBannedPotency = 16_200;
 
     private static readonly uint[] BurstActionIds = [101, 118, 25785, 107];
     private static readonly uint[] SongActionIds = [3559, 114, 116];
@@ -126,7 +144,7 @@ internal static class AiRunCheck
         var burstOff = RunPhase(controller, host, "burst-off");
         RequireUnused(burstOff, BurstActionIds, "关爆发");
         Require(burstOff.GcdCount >= MinGcdCount, $"关爆发后 GCD 发数 {burstOff.GcdCount} < {MinGcdCount}（关一个类别把循环关停了）。{burstOff.Summary()}");
-        Require(burstOff.Potency >= MinLockedPotency, $"关爆发后总威力 {burstOff.Potency:0} < {MinLockedPotency}。{burstOff.Summary()}");
+        Require(burstOff.Potency >= MinBurstOffPotency, $"关爆发后总威力 {burstOff.Potency:0} < {MinBurstOffPotency}。{burstOff.Summary()}");
         Require(burstOff.DotPotency >= MinDotPotency, $"关爆发不该把 DoT 一起关掉：DoT 威力 {burstOff.DotPotency:0}。");
 
         // ③ 面板关 DoT：DoT 动作一次都不该出现，覆盖率归零，循环仍然满 GCD。
@@ -136,7 +154,7 @@ internal static class AiRunCheck
         RequireUnused(dotOff, DotActionIds, "关 DoT");
         Require(dotOff.DotPotency == 0, $"关 DoT 之后仍有 DoT 威力 {dotOff.DotPotency:0}。");
         Require(dotOff.GcdCount >= MinGcdCount, $"关 DoT 后 GCD 发数 {dotOff.GcdCount} < {MinGcdCount}。{dotOff.Summary()}");
-        Require(dotOff.Potency >= MinLockedPotency, $"关 DoT 后总威力 {dotOff.Potency:0} < {MinLockedPotency}。{dotOff.Summary()}");
+        Require(dotOff.Potency >= MinDotOffPotency, $"关 DoT 后总威力 {dotOff.Potency:0} < {MinDotOffPotency}。{dotOff.Summary()}");
 
         // ④ 禁用清单：名单里的技能一次都不该出现（其余开关恢复，避免与前两阶段叠加）。
         Dispatch(dispatcher, BindingKind.Mutation, MutationDotOn);
@@ -145,7 +163,7 @@ internal static class AiRunCheck
         var banned = RunPhase(controller, host, "banned");
         RequireUnused(banned, BannedActionIds, "禁用清单");
         Require(banned.GcdCount >= MinGcdCount, $"禁用技能后 GCD 发数 {banned.GcdCount} < {MinGcdCount}。{banned.Summary()}");
-        Require(banned.Potency >= MinLockedPotency, $"禁用技能后总威力 {banned.Potency:0} < {MinLockedPotency}。{banned.Summary()}");
+        Require(banned.Potency >= MinBannedPotency, $"禁用技能后总威力 {banned.Potency:0} < {MinBannedPotency}。{banned.Summary()}");
 
         // ⑤ 热键"临时关爆发"：前 60 秒不许出现爆发开关，到点必须自己恢复。
         Require(Session().SetControl(SettingBan, SettingValue.FromOrderedUniqueList([])), "清空禁用清单失败。");

@@ -145,7 +145,7 @@ public static class PlanValueInducedSearch
         // 线性扫描是 O(n²)：实测 50/200/800/3200 节点 ⇒ 4/23/214/4162 ms，
         // 节点每翻 4 倍耗时翻 5.7/9.3/19.4 倍——耗时由数据结构决定而不是预算。
         var frontier = new PlanFrontierHeap();
-        frontier.Push(new PlanFrontierHeap.Entry(start, [], 0f, 0f));
+        frontier.Push(new PlanFrontierHeap.Entry(start, null, 0f, 0f));
 
         // 起点估值：所有 f 都以它为基准（`A = r + V(s') − V(s)` 里的 `V(s)`）。
         var baselineValue = valueOf(start, horizonMs);
@@ -184,13 +184,13 @@ public static class PlanValueInducedSearch
                 if (float.IsNaN(bestTerminal) || node.Accumulated > bestTerminal)
                 {
                     bestTerminal = node.Accumulated;
-                    bestSteps = node.Steps;
+                    bestSteps = PlanPathLink.ToArray(node.Path);
                 }
 
                 continue;
             }
 
-            if (node.Steps.Length >= maxDepth)
+            if ((node.Path?.Length ?? 0) >= maxDepth)
                 continue;
 
             // **推进也是一条边。**
@@ -202,9 +202,8 @@ public static class PlanValueInducedSearch
             if (kernel.AdvanceToNextEvent(node.State, horizonMs, out var advanced, out var dueAt)
                 && advanced.NowMs > node.State.NowMs)
             {
-                var advanceSteps = new PlanStep[node.Steps.Length + 1];
-                node.Steps.CopyTo(advanceSteps, 0);
-                advanceSteps[^1] = PlanStep.Advance(dueAt.DueAtMs);
+                var advancePath = new PlanPathLink(
+                    PlanStep.Advance(dueAt.DueAtMs), node.Path, (node.Path?.Length ?? 0) + 1);
 
                 // 推进本身不产生收益；它的价值全在"到了更深的地方"。
                 var advancedRemaining = valueOf(advanced, horizonMs);
@@ -212,7 +211,7 @@ public static class PlanValueInducedSearch
                     ? node.Accumulated
                     : node.Accumulated + advancedRemaining;
 
-                frontier.Push(new PlanFrontierHeap.Entry(advanced, advanceSteps, node.Accumulated, advancedScore));
+                frontier.Push(new PlanFrontierHeap.Entry(advanced, advancePath, node.Accumulated, advancedScore));
             }
 
             var count = kernel.CandidateActions(node.State, candidateBuffer, out _);
@@ -252,11 +251,10 @@ public static class PlanValueInducedSearch
                 // 估不出来 ⇒ f 为 NaN ⇒ 排到最后，但**仍然入队**（不许因为估不出就剪掉）。
                 var score = score2;
 
-                var steps = new PlanStep[node.Steps.Length + 1];
-                node.Steps.CopyTo(steps, 0);
-                steps[^1] = PlanStep.FromAction(action);
+                var stepsPath = new PlanPathLink(
+                    PlanStep.FromAction(action), node.Path, (node.Path?.Length ?? 0) + 1);
 
-                frontier.Push(new PlanFrontierHeap.Entry(next, steps, accumulated, score));
+                frontier.Push(new PlanFrontierHeap.Entry(next, stepsPath, accumulated, score));
                 enqueued++;
             }
         }

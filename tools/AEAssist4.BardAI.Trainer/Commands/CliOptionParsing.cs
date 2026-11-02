@@ -15,13 +15,22 @@ internal static class CliOptionParsing
         value ?? throw new ArgumentException($"--{key} requires a value.");
 
     // `--opener=none` 表示"连起手也交给策略"；其余短名走包内同一张表（未知值当场抛，不静默回退成 3G100）。
+    //
+    // **`prepull` 不再是合法取值**：它以前指向本包自己的 `opener.prepull`（只钉倒计时 1.5 秒的
+    // 狂风蚀箭）。那条 plan 已删除——倒计时期间的出手现在全由规划器按落地延迟算。
+    // 这里让它落进 `_` 分支当场抛，比"静默回退成 3G100"好：后者会让一个仍在用旧脚本的
+    // 基线口径被悄悄换成另一套起手，而读数上看不出任何变化。
     internal static string? ResolveOpener(string name) => name switch
     {
         "none" => null,
-        "1g100" or "2g100" or "3g100" or "3g7080" or "5g70" or "fr100" or "prepull" =>
+        "1g100" or "2g100" or "3g100" or "3g7080" or "5g70" or "fr100" =>
             BardAiRotationEntry.OpenerPlanKey(name),
+        "prepull" => throw new ArgumentException(
+            "--opener=prepull no longer exists: the pre-pull decision moved into the planner "
+            + "(the countdown is projected into PlannerState and the kernel's pre-pull landing guard "
+            + "decides which action may land before the pull). Use none|1g100|2g100|3g100|3g7080|5g70|fr100."),
         _ => throw new ArgumentException(
-            $"Unknown --opener '{name}' (expected none|1g100|2g100|3g100|3g7080|5g70|fr100|prepull)."),
+            $"Unknown --opener '{name}' (expected none|1g100|2g100|3g100|3g7080|5g70|fr100)."),
     };
 
     internal static TrainerRotation ResolveRotation(string name) => name switch

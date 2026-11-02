@@ -300,7 +300,7 @@ public sealed class CombatScheduler
 
     public void InterruptPlan(long nowMs) => _plan.Interrupt(nowMs);
 
-    public ExecutionWindow CalculateWindow(ExecutionHostState state)
+    public ExecutionWindow CalculateWindow(ExecutionHostState state, long? prePullOpenMs = null)
     {
         // 复唱剩余归零 = 这一圈的排队窗口已经走到头。ledger 用它判断"排队那一发还会不会来"（见 `Summarize`）。
         var (confirmedWeaves, submittedGcd, submittedOgcd) = _attempts.Summarize(_epoch, state.GcdCycle, state.NowMs, state.GcdRemainingMs <= 0);
@@ -315,6 +315,22 @@ public sealed class CombatScheduler
         // 只判 duration 一个 0 会把"读不到"错当成"没有周期"，oGCD lane 会在读不到 GCD 时敞开，
         // 比原来返回 0（只放行 GCD lane）更糟。回归网：`AnUnreadableGcdDoesNotReportTheGcdAsReady`。
         var noGcdCycle = state.GcdDurationMs <= 0 && state.GcdRemainingMs <= 0;
+        // **GCD 已就绪、周期还在跑的那个瞬间，oGCD 是"独立一发"，不是"织入"。**
+        //
+        // 织入的物理含义是"要塞进这一段 GCD 剩余时间里"：分子 `GcdRemainingMs - 锁 - 延迟 - 余量`
+        // 在 `GcdRemainingMs == 0` 时必然为负 ⇒ 容量 0。但 `GcdRemainingMs == 0` 意味着
+        // **GCD 已经转好、只是还没交下一发**，这一段根本没有 GCD 在走，oGCD 打出去不挤占任何东西
+        // ——它就是"下一发 GCD 之前顺手交的那一发"，与 `noGcdCycle` 是同一件事的两种到达方式。
+        //
+        // 按 0 算会造成一个真实的死锁（`DeathRecoveryPolicyTests` 的死亡场景实测）：复活后规划器
+        // 把 oGCD 排在首步（内核认为合法），宿主容量 0 恒拒，GCD lane 又因首动作归 oGCD lane 而
+        // 让路 ⇒ **两边加起来整整 10 秒零动作**，且每帧重算仍排同一发（世界没变）。
+        //
+        // 修在宿主这一层而不是内核的 `IsLegal` 里：这是**装配的窗口算术**，不是职业的合法性事实。
+        // 一度把它写成内核判据（"GCD 就绪时 oGCD 非法"），代价是候选域在最常见的时刻失去 oGCD，
+        // 一次跑出 29 条红（`CandidateDomainCoversEveryActionKind` 看不到 `Ogcd`、
+        // `BardWorldParityTests` 在"歌 116"上与世界分叉）。细节见那条撤掉的注释。
+        var standaloneOgcd = state.GcdDurationMs > 0 && state.GcdRemainingMs <= 0;
         // 实际可容纳插数：从动画锁清零那一刻起算，每插消耗一份锁预算，
         // 最后一插要留出"自身锁 + 延迟 + 余量"，保证 GCD 结束前放得下；预算非法视为不可插。
         var weavesThatFit = noGcdCycle ? policyMaximum
@@ -370,8 +386,61 @@ public sealed class CombatScheduler
             ogcdQueueOpen,
             canOgcd,
             secondHalfOpen,
-            closed);
+            closed,
+            prePullOpenMs);
     }
+
+    /// <summary>
+    /// 倒计时活着时返回"距离开怪还有多少毫秒"，否则 null。
+    /// </summary>
+    /// <remarks>
+    /// 这个读数与 `playable` 是两个不同的东西，别合并：`playable` 说的是"战斗已经开始了"，
+    /// 它决定要不要跑普通决策 lane；而这个读数说的是"外部承诺再过多少毫秒就开打"，
+    /// 它决定**预拉动作能不能落地**。合并起来就回到"倒计时里只允许请求固定 plan"。
+    /// <para>
+    /// **窗口从"最后一刻"改成"整个倒计时"**：以前这里写的是 `remaining &lt;= PrePullLeadMs`，
+    /// 于是"能提前多久出手"由宿主用 1.5 秒一刀切。可"提前多久"本来就该由**动作自己的落地延迟**
+    /// 与"会不会提前把 Boss 拉起来"决定——爆发药可以提前几秒喝，武器技能只能压到最后一刻。
+    /// 那件事只有规划器算得出来（它知道每个候选的读条与目标需求），宿主不该替它决定。
+    /// 现在宿主只回答"还在倒计时吗、还剩多久"，判据在
+    /// `BardPlanningKernel.IsLegal` 的预拉门上。
+    /// </para>
+    /// </remarks>
+    private static long? PrePullOpenMsOf(in CombatFrame frame)
+    {
+        if (frame.Encounter.InCombat == true)
+            return null;
+        if (frame.Encounter.CountdownRemainingMs is not { } remaining || remaining < 0)
+            return null;
+        return remaining;
+    }
+
+    /// <summary>
+    /// 预拉窗口的**命名保留位**。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 以前这里是"预拉窗口的长度"（1 500 ms），现在窗口是"整个倒计时"，
+    /// 这个常量不再封顶任何东西。保留它是因为它是**对外可见的读数**（`ContractsSurface.txt`
+    /// 与测试读它），而删掉一个公开常量会连带改契约快照；留着并如实说明它已经不封顶，
+    /// 比让读者从"常量还在、语义没了"里猜要好。
+    /// </para>
+    /// <para>
+    /// 真正的判据在包侧：<see cref="ActionIntent.PrePull"/> 由作者声明，
+    /// 而"提前这么久会不会把 Boss 拉起来"由规划内核按动作的落地延迟算。
+    /// </para>
+    /// </remarks>
+    public const long PrePullLeadMs = 1_500;
+
+    /// <summary>
+    /// 这一发意图是不是"作者显式声明的预拉动作"，且此刻真的在预拉窗口里。
+    /// </summary>
+    /// <remarks>
+    /// 两条同时成立才算数：<c>intent.PrePull</c>（作者声明）与 <c>window.PrePullOpenMs is not null</c>
+    /// （宿主封顶）。缺一条都按普通意图处理——**默认不许在开怪前出手**，因为那会把 Boss 拉起来。
+    /// </remarks>
+    private static bool IsPrePullAllowed(ActionIntent intent, in ExecutionWindow window)
+        => intent.PrePull && window.PrePullOpenMs is not null;
 
     // ─────────────────────────── 帧管线 ───────────────────────────
     //
@@ -401,7 +470,7 @@ public sealed class CombatScheduler
         TryActivateOpener(frame);
         Settle(frame, hostState.NowMs, rotation, enabled && !paused && !_stopped);
         _priority.Queue.Expire(hostState.NowMs);
-        LastWindow = CalculateWindow(hostState);
+        LastWindow = CalculateWindow(hostState, PrePullOpenMsOf(frame));
         // 包侧回调统一看到补齐后的帧：发布帧 + 本帧执行窗口 + scheduler 持有的两份历史。每帧只构造一次并只装箱一次。
         var packageFrame = PackageView(frame);
         LastFrame = packageFrame;
@@ -541,18 +610,35 @@ public sealed class CombatScheduler
         // Resolver 链：InCombat 明确为 false（战斗外）时不开放，**开怪窗口与倒计时里除外**——倒计时归零是
         // 外部给的"马上开打"，第一发本来就落在服务器把 InCombat 翻成 true 之前。没有这条例外，
         // 任何"没有脚本化 opener"的 ACR（AI 诗人包、Demo2）在倒计时结束后都一发不出（2026-10-18 真机）。
-        // **倒计时里是受限扫描**：只跑 Always 守卫/触发、只接受"请求 plan"（见 `planRequestsOnly`）——
-        // 起手必须在倒计时里就能被请求出来（15 秒倒计时预铺 DoT 靠它），但普通规则提前出手会把 Boss 拉起来。
-        // 事实未知（null，生产帧不会出现）时保守放行。
+        //
+        // **倒计时里不是"完全不许出手"，而是"只许出手那一发显式声明的预拉动作"。**
+        // 旧实现是"倒计时里只跑 Always 守卫、只接受请求 plan"（见 `planRequestsOnly`），
+        // 那等于把倒计时的选招权交给一份写死的序列：能预铺 DoT，是因为有人在 `BardOpeners` 里
+        // 抄了一条 `countdown: 1_500` 的步骤；换一个别的"该在开打前做的事"就得再抄一条。
+        // W2 把这件事翻过来：倒计时进到最后 `PrePullLeadMs` 之内时，两条决策 lane 照常跑，
+        // 但它们交出的意图只有 `ActionIntent.PrePull == true` 的才会被接受（`IsPrePullAllowed`）。
+        // 谁该预拉、预拉哪一发，由 owner 自己从当帧事实决定；宿主只负责封顶时间窗——
+        // 猜错也不会把 Boss 提前拉起来，因为窗口在倒计时取消时立刻消失。
         var playable = frame.Encounter.InCombat != false || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
         if (rotation == null || (!playable && !countdownRunning))
             return default;
-        var (intent, stopFrame) = _resolvers.Resolve(rotation, _callbackFrame, _epoch, LastWindow, planRequestsOnly: !playable);
+        var (intent, stopFrame) = _resolvers.Resolve(
+            rotation,
+            _callbackFrame,
+            _epoch,
+            LastWindow,
+            planRequestsOnly: !playable && !countdownRunning,
+            prePullOnly: !playable && countdownRunning);
         if (stopFrame)
             return new(null, DecisionSource.None, null, true);
         if (intent is not null)
+        {
+            // 战斗还没开始：只有作者显式声明的预拉动作能落地，其余一律当"这一帧没有决定"。
+            if (!playable && !IsPrePullAllowed(intent.Value, LastWindow))
+                return default;
             return new(intent, DecisionSource.Resolver, null, false);
+        }
         // resolver 链没给出动作：把刚才给 GCD 让位的那一步交出去。这一帧它只是排在 GCD 后面，没有被丢掉。
         return deferredPlanIntent is { } deferred ? new(deferred, DecisionSource.Plan, null, false) : default;
     }

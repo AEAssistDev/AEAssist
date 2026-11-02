@@ -8,8 +8,30 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Tests;
 using Core = AEAssist4.CombatRoutine;
 
-const int WarmupFrames = 10_000;
-const int MeasurementFrames = 100_000;
+// **帧数默认就是门禁用的那组，但可以由环境变量覆盖。**
+//
+// 一万预热 + 十万测量，整套本机约十五分钟。W3 要在算法层面反复问"这一版比上一版快多少"，
+// 每改一行等十五分钟、一天只做得了两三次实验。覆盖口子只给**探索**用：
+// 报告里照原样写出实际用的帧数（`benchmark-results.md` 的 Warmup / Measurement 两行），
+// 所以一份用 2 000 帧量出来的报告不可能被误读成门禁读数；门禁脚本不设这两个变量，
+// 走的就是默认值。
+//
+// 解析失败一律抛出而不是静默退回默认——静默退回会让"我以为在快速迭代"与
+// "其实在跑十五分钟"长得一模一样。
+static int BenchFrames(string name, int fallback)
+{
+    var text = Environment.GetEnvironmentVariable(name);
+    if (string.IsNullOrWhiteSpace(text))
+        return fallback;
+    if (int.TryParse(text, out var frames) is false || frames <= 0)
+        throw new ArgumentException($"{name} must be a positive integer, got '{text}'.");
+    return frames;
+}
+
+// 这两个函数而不是常量：下面 `Profile` 与 `Run` 都是 **static 局部函数**，
+// 静态局部函数不能捕获局部变量，只能再调一个静态局部函数。
+static int WarmupFrames() => BenchFrames("AE4_BENCH_WARMUP_FRAMES", 10_000);
+static int MeasurementFrames() => BenchFrames("AE4_BENCH_FRAMES", 100_000);
 // 绝对地板：低于它的差异一律不算回归。它是实测校准出来的，依据与算术见 AGENTS.md 的"回归判定"一节。
 // 必须放在顶层语句最前面——顶层语句里的局部函数看不见它后面声明的局部常量。
 const double DefaultMinAbsoluteBytes = 0.05;
@@ -98,8 +120,8 @@ static int Run(BenchmarkOptions options, IReadOnlyList<BenchmarkProfile> profile
 {
     var result = new BenchmarkArtifact(
         DateTimeOffset.UtcNow,
-        WarmupFrames,
-        MeasurementFrames,
+        WarmupFrames(),
+        MeasurementFrames(),
         Environment.Version.ToString(),
         // 环境变量没设也不该在报告里留空：性能文档要求报告必须能看出这一项。
         // 记 "unset" 是说"这次没显式设过"（.NET 10 的 TieredPGO 默认开着），不是断言它关了。
@@ -150,18 +172,20 @@ static int Run(BenchmarkOptions options, IReadOnlyList<BenchmarkProfile> profile
 static BenchmarkProfile Profile(string name, Func<IFrameScenario> create)
 {
     using var scenario = create();
-    for (var i = 0; i < WarmupFrames; i++) scenario.Frame();
+    var warmup = WarmupFrames();
+    var measurement = MeasurementFrames();
+    for (var i = 0; i < warmup; i++) scenario.Frame();
     GC.Collect();
     GC.WaitForPendingFinalizers();
     GC.Collect();
-    var samples = new long[MeasurementFrames];
+    var samples = new long[measurement];
     // 高压帧单列：审查 §6.5 明确要求"不能用大量 idle 帧降低 p99"，也不能把
     // 每 250ms 一次的重规划摊进所有帧里报。所以场景可以声明"这一帧是不是高压帧"，
     // 两套分布分开统计。没有声明的档，高压集合为空，报告里留 0。
     var heavy = new List<long>(capacity: 1024);
     var heavyClass = scenario as IScenarioFrameClass;
     var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-    for (var i = 0; i < MeasurementFrames; i++)
+    for (var i = 0; i < measurement; i++)
     {
         var start = Stopwatch.GetTimestamp();
         scenario.Frame();
@@ -179,13 +203,13 @@ static BenchmarkProfile Profile(string name, Func<IFrameScenario> create)
     var report = scenario as IScenarioReport;
     return new(
         name,
-        allocated / (double)MeasurementFrames,
+        allocated / (double)measurement,
         samples.Average() * tickNs,
         Percentile(samples, .95) * tickNs,
         Percentile(samples, .99) * tickNs,
         // **最大值单列**：审查 §6.5 要求报告"最大观测值"，而 p99 在有界样本上永远看不见尾部。
         samples[^1] * tickNs,
-        MeasurementFrames,
+        measurement,
         report?.NoPlanRate,
         report?.Note,
         heavySamples.Length,

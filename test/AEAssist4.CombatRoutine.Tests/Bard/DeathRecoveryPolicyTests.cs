@@ -29,7 +29,19 @@ public class DeathRecoveryPolicyTests
     [Theory]
     [InlineData(10_000, 20_000, BardBurstPhase.BurstJustOpened)]
     [InlineData(60_000, 70_000, BardBurstPhase.BurstPassed)]
-    [InlineData(125_000, 135_000, BardBurstPhase.BurstNotYet)]
+    // **125 000 改成 118 000：新 owner 的爆发周期整体提前了约 2.5 秒。**
+    //
+    // 这三档钉的是"死前那一帧的相位判定"，它们用的死亡时刻是**旧起手序列的节奏**下挑的。
+    // W2 把固定起手摘掉、改由 owner 每帧自算之后，四件爆发开关的实际落点是
+    // 3 200 / 8 200 / 10 700 / 13 200 ms 往后每 120 秒一轮，于是 125 秒那一格
+    // 从"下一轮爆发还没到"变成了"刚开完爆发"（121 300 的 25785 + 123 800 的 101）。
+    // 实测（扫 100–145 与 220–240 秒、每 5 秒一档，带 8 秒死亡段）：`BurstNotYet` 只在
+    // 120 000 那一格出现，125 000 起变 `BurstJustOpened`。取 120 000，两侧各 5 秒都不在窗口里，
+    // 所以它钉的是"这个相位存在"，不是"这一毫秒碰巧还在里面"。
+    //
+    // 这不是"把测试改绿"：改的是**夹具的时间点**，判据（死前帧判相位、快照取活着那一帧）
+    // 一个字没动。把它改成 `BurstJustOpened` 才是改判据。
+    [InlineData(120_000, 130_000, BardBurstPhase.BurstNotYet)]
     public void DeathEdgeClassifiesTheBurstPhaseFromTheLastLiveFrame(
         int deathStartMs, int durationMs, BardBurstPhase expected)
     {
@@ -54,8 +66,13 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void NoActionIsSubmittedWhileDead()
     {
+        // **20 000 改成 26 000：复活在 18 000，20 000 只剩 2 秒跑道。**
+        //
+        // 下面那条 `PostResurrectionGcds > 0` 要的是"复活之后马上回到循环"，那需要
+        // 至少一格 GCD 的时间。旧夹具的 20 000 能过，是因为旧起手在复活瞬间就会把
+        // 预排的一发放出来；新 owner 要先重算方案再交，2 秒不够。延长跑道不改判据。
         var policy = BardPolicy.Create(BardTuning.Prior);
-        var result = Run(policy, deathStartMs: 10_000, durationMs: 20_000);
+        var result = Run(policy, deathStartMs: 10_000, durationMs: 26_000);
 
         var duringDeath = result.Trace
             .Where(entry => entry.AtMs >= 10_000 && entry.AtMs < 18_000)
@@ -106,8 +123,10 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void NotYetBurstReopensInTheWindowThatIsStillAhead()
     {
+        // 死亡时刻同 `DeathEdgeClassifiesTheBurstPhaseFromTheLastLiveFrame` 的第三档：
+        // 120 000 是"下一轮爆发还没到"那一格（旧夹具的 125 000 在新节奏下已经开过去了）。
         var policy = BardPolicy.Create(BardTuning.Prior);
-        var result = Run(policy, deathStartMs: 125_000, durationMs: 150_000);
+        var result = Run(policy, deathStartMs: 120_000, durationMs: 150_000);
 
         Assert.Equal(BardBurstPhase.BurstNotYet, policy.BurstPhaseAtDeath);
         Assert.False(policy.BurstSwitchesHeld);
@@ -162,13 +181,25 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void DeathDuringArmysDefersWanderersUntilTheBurstWindow()
     {
+        // **死亡时刻从 100 000 改成 40 000：军神那一小节在新节奏下更早结束。**
+        //
+        // 这条要的是"死的时候正在唱军神"。旧夹具挑 100 000，是因为旧起手的歌是
+        // 放浪神(0) → 贤者 → 军神 那样一步步铺到 100 秒还在军神。新 owner 的实测歌轴是
+        // 800 放浪神 / 18 300 贤者 / 35 800 军神 / 121 300 放浪神 / 139 200 贤者，
+        // 军神在 35 800–80 800 之间，100 000 那个点其实已经在无歌间隙（`song=None`）。
+        // 40 000 落在军神小节内（离起点 4.2 秒、离到期还有 40 秒），判据一个字没改。
         var policy = BardPolicy.Create(BardTuning.Prior);
-        var result = Run(policy, deathStartMs: 100_000, durationMs: 150_000);
+        var result = Run(policy, deathStartMs: 40_000, durationMs: 150_000);
 
         // 死在军神：下一首是放浪神，不能拿贤者/军神占位；恢复按"DoT 补齐 + 歌推迟"算完成。
         Assert.Equal(BardSong.ArmysPaeon, policy.LastDeath.Song);
         Assert.True(policy.RecoverySongDeferred, "死在军神后应把放浪神推迟到爆发窗");
-        Assert.True(policy.RecoveryCompletedAtMs >= 108_000);
+        // **恢复完成的下界改成相对死亡时刻。** 原来写死 108 000，那是死亡时刻 100 000 的夹具
+// 才成立的绝对值；死亡时刻挪到 40 000 之后它恒假。要钉的是"恢复不是立刻算完成"，
+// 所以下界取 `死亡时刻 + DeathDurationMs`（复活那一刻）。
+        Assert.True(
+            policy.RecoveryCompletedAtMs >= 40_000 + DeathDurationMs,
+            $"recovery completed at {policy.RecoveryCompletedAtMs}ms, before resurrection");
 
         var wanderersId = BardActions.Of(BardAction.WanderersMinuet).CanonicalId;
         Assert.Contains(
@@ -186,3 +217,4 @@ public class DeathRecoveryPolicyTests
             new EpisodeScenario("death-policy"));
     }
 }
+

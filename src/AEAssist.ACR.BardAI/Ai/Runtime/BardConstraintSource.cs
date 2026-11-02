@@ -41,12 +41,30 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     private const string DotSource = "ai.bard: dot suppression (planner constraint)";
     private const string BanSource = "ai.bard: banned action (planner constraint)";
 
+    /// <summary>
+    /// 复活后 10 秒不许重上"已经在身上的 DoT"（计划 §5 :107 的恢复限制）。
+    ///
+    /// <para>
+    /// 单独一个来源串，不和 <see cref="DotSource"/>（玩家/开关的 DoT 禁用）混用：
+    /// 两者重叠时 `PlanConstraintSet` 会看到两条内容不同的约束指向同一个动作，
+    /// 合并成一条会把"谁的窗口"这件事弄丢，而 `Owns` 按精确来源判归属，混用会让
+    /// 下一个生产者误删。
+    /// </para>
+    /// </summary>
+    private const string RecoveryDotSource = "ai.bard: post-resurrection dot guard (planner constraint)";
+
     private readonly BardControl _control;
 
+    /// <summary>恢复控制器的只读视图：只用来读那条 DoT 重上门的窗口。</summary>
+    private readonly BardRecoveryController? _recovery;
+
     /// <summary>构造：直接读 <paramref name="control"/> 的当前状态。</summary>
-    public BardConstraintSource(BardControl control)
+    /// <param name="control">玩家控制层。</param>
+    /// <param name="recovery">恢复控制器；为 null 时这一来源不贡献（老夹具与离线工具不必建它）。</param>
+    public BardConstraintSource(BardControl control, BardRecoveryController? recovery = null)
     {
         _control = control ?? throw new ArgumentNullException(nameof(control));
+        _recovery = recovery;
     }
 
     /// <inheritdoc />
@@ -66,7 +84,8 @@ public sealed class BardConstraintSource : IPlanConstraintSource
         string.Equals(source, SourceName, StringComparison.Ordinal)
         || string.Equals(source, BurstSource, StringComparison.Ordinal)
         || string.Equals(source, DotSource, StringComparison.Ordinal)
-        || string.Equals(source, BanSource, StringComparison.Ordinal);
+        || string.Equals(source, BanSource, StringComparison.Ordinal)
+        || string.Equals(source, RecoveryDotSource, StringComparison.Ordinal);
 
     /// <summary>
     /// 每帧重建约束集的**唯一正确顺序**：贡献先落暂存集 → 保留别人的 → 一次原子替换。
@@ -134,12 +153,54 @@ public sealed class BardConstraintSource : IPlanConstraintSource
         return mergedCount;
     }
 
+    // 本帧观察到的那条 DoT 重上门：哪些动作真的"已经在目标身上"。
+    //
+    // 这三个布尔是**每帧事实**，不能由 `Contribute` 自己推：约束源只拿得到 `nowMs`，
+    // 而这条门是**按目标**的（"已经在身上的那条不许重上，缺的那条仍要补"）。
+    // 由 lane 在 `Refresh` 里用当帧观测填好、紧接着重建约束集，两者读同一帧状态。
+    private bool _dotGuardActive;
+    private long _dotGuardUntilMs = PlannerClock.UnknownMs;
+    private bool _dotGuardCaustic;
+    private bool _dotGuardStorm;
+
+    /// <summary>
+    /// 每帧登记一次"这条 DoT 重上门此刻关着哪些动作"。
+    /// </summary>
+    /// <param name="target">当帧的当前目标（读它的两条 DoT 在不在）。</param>
+    /// <param name="nowMs">本帧时刻，与 <c>Advance</c> 同一时钟。</param>
+    /// <param name="guardUntilMs">门的右端点；<c>UnknownMs</c> 表示没在恢复。</param>
+    public void ObserveDotGuard(in BardTarget target, long nowMs, long guardUntilMs)
+    {
+        _dotGuardActive = PlannerClock.IsKnown(guardUntilMs) && nowMs < guardUntilMs;
+        _dotGuardUntilMs = guardUntilMs;
+        var valid = _dotGuardActive && target.IsValid;
+        _dotGuardCaustic = valid && target.HasCaustic;
+        _dotGuardStorm = valid && target.HasStorm;
+    }
+
     /// <inheritdoc />
     public int Contribute(long nowMs, PlanConstraintSet destination, out int full)
     {
         ArgumentNullException.ThrowIfNull(destination);
         full = 0;
         var written = 0;
+
+        // ⓪ 复活后的 DoT 重上门：**进入合法性**，不是在 lane 上拦。
+        //
+        // 只禁"目标身上已经有的那条"（以及两条都在时的伶牙俐齿），缺的那条仍然可以补——
+        // 这是原有语义，`BlocksDotAfterResurrection` 的文档写着同一句话。
+        // 窗口两端都已知（起点是复活时刻，终点是复活 + 10 秒），所以走 `AddWindowed`。
+        if (_dotGuardActive)
+        {
+            var guarded = new List<(BardAction Action, PlanActionKind Kind)>(3);
+            if (_dotGuardCaustic)
+                guarded.Add((BardAction.CausticBite, PlanActionKind.Gcd));
+            if (_dotGuardStorm)
+                guarded.Add((BardAction.Stormbite, PlanActionKind.Gcd));
+            if (_dotGuardCaustic && _dotGuardStorm)
+                guarded.Add((BardAction.IronJaws, PlanActionKind.Gcd));
+            written += AddWindowed(destination, nowMs, _dotGuardUntilMs, [.. guarded], RecoveryDotSource, nowMs, ref full);
+        }
 
         // ① 定时抑制：**绝对窗口** [按下, 解禁)。两端都已知，于是规划器能把它排进未来。
         written += AddIfActive(

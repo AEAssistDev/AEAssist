@@ -113,6 +113,15 @@ public sealed class AddTargetTests
     /// <summary>
     /// 表外的小怪（该 parse 第 4 个及以后）仍落第 0 格——那是**已知残差**，由 `dot.offTarget`
     /// 如实报出来；但**主目标的施法绝不能被它的表吸走**。
+    ///
+    /// <para>
+    /// **`party` 上的非 DoT 动作按 actor 路由到小怪格（2026-11-02 起）**：这一支此前限制在
+    /// DoT 族，实测让 m2s 的 `casts.strict` 从 0.9938 掉到 0.9215——那份日志在两个 boss
+    /// 同时不可选中的 `[339900,392900)` 里有 **290 发 `16495` 的 `target=party`**，
+    /// 全被送回主目标 7 而 7 当时不可选中，于是世界如实拒收。日志证明诗人打的是小怪，
+    /// 所以错的是路由。`Row("party", 7_409, 301)` 因此现在期望**小怪格**，而 `boss` 上的
+    /// 同名动作仍必须留在主目标——那一条才是这条用例真正的判据。
+    /// </para>
     /// </summary>
     [Fact]
     public void AnActorOutsideTheTableFallsBackToTheFirstSlotAndBossCastsStayOnTheBoss()
@@ -122,11 +131,19 @@ public sealed class AddTargetTests
             TrainingWorld.AddTargetObjectId,
             DirectWorldReplay.HostileTargetFor(Row("party", 7_406, 999), secondTarget: false, addTarget: true, addActors: actors));
         Assert.Equal(
-            TrainingWorld.MainTargetObjectId,
+            TrainingWorld.AddTargetObjectIds[0],
             DirectWorldReplay.HostileTargetFor(Row("party", 7_409, 301), secondTarget: false, addTarget: true, addActors: actors));
         Assert.Equal(
             TrainingWorld.MainTargetObjectId,
             DirectWorldReplay.HostileTargetFor(Row("boss", 7_406, 301), secondTarget: false, addTarget: true, addActors: actors));
+        Assert.Equal(
+            TrainingWorld.MainTargetObjectId,
+            DirectWorldReplay.HostileTargetFor(Row("boss", 7_409, 301), secondTarget: false, addTarget: true, addActors: actors));
+
+        // 负 targetID 的环境 AoE 哨兵归 `party` 但不是 actor：不许借小怪格。
+        Assert.Equal(
+            TrainingWorld.MainTargetObjectId,
+            DirectWorldReplay.HostileTargetFor(Row("party", 7_409, -1), secondTarget: false, addTarget: true, addActors: actors));
     }
 
     private static FflogsReferenceSequence.ActionRow Row(string target, long id, long actorTarget = 0) => new()

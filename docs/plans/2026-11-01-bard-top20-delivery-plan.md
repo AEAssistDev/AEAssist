@@ -55,14 +55,16 @@
 
 ```
 W0 冻结证据与最小回路
- ├─ W1 外部因果重放 ──────────────┐
+ ├─ W1 外部因果重放 ──────────────────────┐
  ├─ W2 统一动作协议与活性 ── W3 等预算搜索 ─┤
- └─ W4-dev 完整教师与训练 ────────┤
+ └─ W4a 环境感知（时间轴进内核）            │
+              ↓                            │
+      W4b 完整教师与训练（以 W4a 的特征表为准）┤
                                    ↓
-              W4 冻结训练 → W5 模拟对照验收 → W6 部署（实机可选）
+             W4 冻结训练 → W5 模拟对照验收 → W6 部署（实机可选）
 ```
 
-W1、W2 和 W4-dev 基于 W0 可并行，按文件所有权分工。W1 可与 W2/W4 并行；比较依赖的关键机制/数据未就绪时该模拟项 UNTESTED，不得用另一侧默认值凑结果。W2 在隔离的实施分支直接移除旧策略，不把它作为过渡行为或 fallback。
+W1、W2 和 W4a 基于 W0 可并行，按文件所有权分工。W1 可与 W2/W4a 并行；比较依赖的关键机制/数据未就绪时该模拟项 UNTESTED，不得用另一侧默认值凑结果。W2 在隔离的实施分支直接移除旧策略，不把它作为过渡行为或 fallback。**W4b 必须等 W4a 的 `PlannerState` 时间轴表与 `PlanFeatures` 定型后再开始训练**，否则特征表在训练中途变布局会让已训 bundle 全部失效。
 
 ## 3. W0：复现基线与数据冻结
 
@@ -121,7 +123,45 @@ W1、W2 和 W4-dev 基于 W0 可并行，按文件所有权分工。W1 可与 W2
 
 **退出**：面向完整高压帧与多种负载，p99 ≤1ms、max ≤2ms，满足原提前量 ≥200ms 的测试定义；概率、不可预知和手算 oracle 对照通过；歌、资源、DoT、目标及有效 GCD 不因省算力消失。单次实验达标不等于发布，硬件、样本数和实际有效机会必须报告。若目标不可达，停在实验报告并提出明确取舍，不能直接把阈值改大。
 
-## 7. W4：真实终局教师与可部署价值模型
+## 7. W4a：环境感知（时间轴进内核）
+
+**位置**：W4a 排在 W4b 之前。理由见本节的"为什么它必须排在价值模型之前"。
+
+### 7a.0 为什么它必须排在价值模型之前
+
+W2 收尾时把爆发开关的价值交给了 `BardPlannerBridge.BuffCarryValue`，而它只算**已挂**增伤的剩余价值。于是一个矛盾在读数里露出来：九天（`Empyreal Arrow`，260 威力 / 15 000 ms 复唱）在 **1 300 ms** 就被交出，而三件爆发在 9 100 / 10 700 / 11 600 ms。这不是"拟合得不够准"，是**估值里没有"这笔伤害压在窗口内值多少"这一项**——早交早转严格占优。
+
+同一时期的第二个读数更直接：节点预算 **250 与 2 000 的质量逐位相同**。搜索加深不再变好，是**估值排序饱和**的特征。
+
+所以"换一个更强的函数类"解决不了这两件事。而把时间轴送进内核，恰好同时给这两件事提供**非学习**的解：内核能看见"13 000 ms 后进阶段、28 000 ms 内不可选中"，就自己会把爆发推迟，而不需要任何权重。
+
+**同时要明确 W4a 不声称什么**：它不改善"副本没有时间轴时"的行为。时间轴缺席（`BardTimeline.Empty`）时本阶段全部退化到 W3 结束时的逐位行为，读数必须逐位不变——这是一条验收判据，不是一句说明。
+
+### 7a.1 现状与缺口（实测，不是推测）
+
+- `git grep 'BardTimeline\|TimelineSchedule' -- src/AEAssist.ACR.Shared/Planning` **零命中**。`BardTimeline` 今天只有两个消费者：`BardWindowPlanner`（避开不可选中窗算窗起点）与 `BardObservation`（DoT 黑名单、`despawnMs`）。**规划内核 `PlannerState` 对"接下来会发生什么"一无所知**，它只知道当前帧。
+- 内核里其实**已经有载体**：`PlanTimelineEvent`（`Kind` / `AtMs` / `Subject` / `EndMs` / `Stamp`）与 `PlanTimelineEventKind`（`None` / `Damage` / `Knockback` / `TargetableWindow` / `PhaseChange` / `CombatEnd`），容量 `PlanCapacity.TimelineEvents = 32`。**缺的不是数据结构，是生产者与消费者**：`PlannerState` 里那张表今天没有任何代码往里写，`IsLegal` 也不读它。
+- 视界是固定 15 格 GCD = 37 500 ms（`BardPlannerBridge.cs:87`）。"第二次爆发挪到 140 000 ms"这个决策的信息在 140 000 ms，与当前帧的距离远超这个值。**加长固定视界不是答案**：24 格与 36 格都实测过，36 格让 `EveryBattleVoiceWindowContainsEnoughGcds` 红（`BV window at 15800ms has only 2 GCDs`）、战斗场 `potency=0`、`ReferenceSuiteTests` 掉到 2 628.68。视界不是越长越好，是"跨过下一个已知里程碑"才好。
+
+### 7a.2 四条改动
+
+1. **时间轴进 `PlannerState`**：新增 `BardTimelineProjection`，把 `BardTimeline` 的窗口（`Untargetable` / `Invulnerable` / `ActionLocked`）、阶段切换、目标出现/消失、`FightEndMs` 投影成 `PlanTimelineEvent` 写进 `PlannerState.Events`。**只投影"相对当前帧未来"的事件**，且全部带 `PlanFactStamp` 标明来源；截断到 32 条时按**时间最近优先**，并在报告里记一条截断计数——静默丢弃远期事件会让"为什么不躲"永远查不出来。
+2. **`IsLegal` 读时间轴**：视界内若某动作的**生效时刻**落在不可选中/锁行动窗内，判非法并给理由串（形如 `the action lands inside a known untargetable window [t0,t1)`）。这条要复用 W2 已有的"生效时刻 ≠ 可提交时刻"口径（`EffectiveAtMs` vs `NotBeforeMs`），否则 GCD 的 500 ms 排队窗会让判定差一整格。
+3. **视界按事件切**：`EventHorizonMs` 从常量改成 `max(15 格, 到下一个已知里程碑的距离 + 一格)`。里程碑来自上面那张表。**这样 140 000 ms 的阶段不需要 140 000 ms 的固定视界**——只需要在 130 000 ms 之后的那个决策帧，视界能跨过 140 000 ms。上限单独设一档（建议 `PlanCapacity.TimelineEvents` 条内最远事件，且不超过 6 格之外的一个硬上限，实测后定），防止一条错误的时间轴把视界拉到几分钟、每帧搜索变糊。
+4. **关注目标的 DoT 义务**：`PlanConstraintKind.EffectObligation` 今天**没有任何生产者**。让 `BardConstraintSource` 加第五个来源串 `FocusDotSource`，在"关注目标缺一条 DoT 且 `EstimatedRemainingLifeMs` 够 `MinimumDotTicks`"时产出一条义务。这条**先做成软约束（加权）**，只有当读数证明软约束不够时才升级成硬义务——硬义务会让状态不可接受，而"关注目标马上就要死了"是合法的不满足理由。
+
+### 7a.3 验收
+
+- **退化判据**：`BardTimeline.Empty` 下，三场保真度读数与 W3 结束时**逐位相同**（lindwurm 0.998149 / m1s 0.997952 / m2s 0.993808），`ReferenceSuiteTests` 聚合不变。
+- **因果判据**：合成一个"20 000 ms 后进 8 000 ms 不可选中窗"的时间轴夹具，断言爆发开关**不在**窗内交出、且推后到窗后；同一个夹具去掉时间轴后开关回到窗内——两侧差异只能来自时间轴。
+- **新读数**：`FocusDot` 覆盖率在 m2s 上从当前值升到接近 1.0（当前双 DoT 同时在线率见状态表），且 `dot` 主指标不退。
+- **不做的**：不改 `config/fidelity-thresholds.json` 的任何阈值来"对齐"读数。
+
+### 7a.4 与 W4b 的接口
+
+W4a 结束后，`PlannerState` 里的时间轴事件表就是**特征**的一部分。W4b 的 `PlanFeatures` 要把"到下一个不可选中窗的距离""到下一个阶段的距离""窗口内剩余 GCD 槽数"这几维固化进去——**顺序在 W4a 定型之后**，否则特征表会在训练中途改变布局，已训的 bundle 全部失效。
+
+## 7b. W4b：真实终局教师与可部署价值模型
 
 ### 7.1 开发与认证分开
 
@@ -130,15 +170,28 @@ W1、W2 和 W4-dev 基于 W0 可并行，按文件所有权分工。W1 可与 W2
 
 ### 7.2 教师标签与数据
 
+0. **先修转移奖励的定价，再谈函数类。** 两条已实测的定价错误必须在采集教师标签**之前**修掉，否则教师会把这些错误当成真值学进去：
+   - **刷新已挂 DoT 时，被顶掉的剩余跳没有结算**。`RefreshDotUntil` 直接把到期推后，于是"提前刷新"在转移收益里近乎免费。实测症状：伶牙俐齿 150 000 ms 内刷 **7 次**、最近间隔 **15 000 ms**。
+   - **窗口内价值没有进入转移奖励**。`BuffCarryValue` 只算**已挂**增伤的剩余价值，不算"这一发如果压在窗口里能多打多少"。实测症状：九天在 **1 300 ms** 交出，三件爆发在 9 100 / 10 700 / 11 600 ms。
+   两条修完都要**重扫视界与节点预算**（W3 的 15 格与 250 是配着旧估值选的），且必须比对逐位读数——按本仓纪律，加一项"看起来对"的估值后读数逐位不变就该删掉它。
 1. 每条 episode 有真实 `CombatEndMs`、root 时刻与来源、独立随机种子、求解预算和终止原因。滚动决策可用短搜索窗口，**不得改真实终点**；实际执行/推进到真实结束的 root 后收益为完整回报，真终局 tail=0 完全合法，不以 tail 非零判断标签有效。
 2. 记录总尝试、完成/截断/非法/不可观测数及各状态分层覆盖。先报告截断率和幸存样本可能的选择偏差；不能把只完成的低难度样本悄悄当全分布。截断样本首版不进入完整回报训练，但不从报告中消失。
 3. 同根使用独立世界线估计均值和样本方差，`n=1` 方差为未知；世界 RNG 与规划 RNG 分离，教师不能读未来。先用少量可手算 toy 对照，再对职业完整场景记录预算、完成率、标签范围及随机方差。旧 floor(n·p) 单条轨迹不是对非线性回报的普遍无偏期望。
 4. 按 episode/report/玩家分组避免泄漏，相邻状态和同 report 不跨训练/验证；统计每个副本、死亡/停手、歌和资源状态的分布。归一化只用训练集；冻结验证和 sealed 的访问纪律。
 5. 按原目标实现固定特征 **两层 64 单元 MLP**（具体维度/激活/归一化写入 bundle schema），除确定性测试外做真实权重训练。现有 `68→64→1` 单隐层只能作开发 smoke，不能自行改写最终目标。离线训练器可以先用固定 seed 的简单 Adam/MSE，预登记超参、分组和早停条件，再以验证集比较，不拿训练 loss 冒充战力。
+   - **拓扑固定 8 641 个参数**（`64×68 + 64 + 64×64 + 64 + 64 + 1`）。产物只能声明这一种形状与 relu 这一种激活，别的拓扑/激活一律按 `PlanBundleRejection.Shape` 拒载——留一个"任意隐层宽"的后门，就等于给"验证误差比线性好多少"多一个无人登记的调节旋钮，而这一阶段要回答的正是"这个函数类够不够"。
+   - **训练目标与消费者要对齐**。搜索消费者要的是**排序**（在前沿上把对的候选排前面），而 MSE 回归优化的是**数值误差**。两个候选的真值差 30、预测各偏 200 时，回归梯度仍在惩罚一个对排序无影响的偏差。**先以 MSE 建立基线，再以成对排序损失作为第二臂在同批留出样本上比**（`PlanValueModelSelection` 已有"同批样本比验证误差"的架子，加一列读数即可）。这不是"换个更花的损失"，而是"让训练的量和被考核的量是同一个量"。
+   - **函数类对照臂保持三条**：`blind`（常数）、`linear`（`PlanLinearValue`）、`mlp`（本类型）。**GBDT 暂不列为第四条**：它在表格式小样本上常常更强，但分支化推理难逐位复现、权重更大、嵌入要自写，在数据量确认之前引入它会同时破坏"可逐位复核"与"跨宿主可复现"两条承诺。数据量确认后若 MLP 仍明显落后，再单独立项评估。
 6. 导出真实 tensor、归一化、facts/feature/model hash 和训练数据身份，构建嵌入单 DLL；运行时只在初始化校验一次，坏形状/非有限/hash 错直接报错、不启动 ACR。黄金向量跨导出/重载/生产推理比较；生产路径必须有实际 loader 和消费者，bundle 文件存在不算部署。不能读取文件或挂墙钟进入每帧推理。
 7. 用小 oracle、完全相同状态的等预算策略、完整开发 episode 分别检验 `G+V` 与模型误差、排序、随机分布；资源未来收益反例包括唱歌后获得 SV 再可达消费，区分终端零值、截断与重复计价。不能根据某一窗口零回报就断言唯一修法是影子价格。
 
 **退出**：完整场景可追溯到真实终点，报告截断和覆盖；训练/验证无泄漏、重复 seed 结果可复现；导出与嵌入生产的预测一致且坏权重拒载。dev 与 cert 的报告、目录、hash 和主张分开。
+
+**额外的退出判据（今天让 W4 不能算完成的三条）**：
+
+- **坏产物必须真的能让 ACR 不启动**。`PlanModelBundleLoader.Load` 今天**没有任何生产调用方**——`src/AEAssist.ACR.BardAI/AGENTS.md:95` 自己写着"所以'坏产物会让 ACR 不启动'仍不成立"。bundle 文件存在不算部署：必须有真实的加载接线（`BardAiPackageEntry.CreateRotation` 里加载、初始化校验一次、之后每帧推理不读文件也不读墙钟）。这条不满足，W4 整体不算完成。
+- **三条对照臂的验证误差必须同批可比**，且报告里写清"MLP 比线性好多少、是否好到值得这个复杂度"。只报训练 loss 不算。
+- **标注缺失即 UNTESTED**：`PlannerState` 里读不到的时间轴事实、没有标签的 root、被截断的 episode，各自要有可数计数，不能从报告里消失。
 
 ## 8. W5 模拟验收与 W6 部署
 
@@ -165,10 +218,11 @@ W1、W2 和 W4-dev 基于 W0 可并行，按文件所有权分工。W1 可与 W2
 
 ## 10. 建议的下一次执行任务卡
 
-**优先建立唯一新 AI 决策链，同时做最小真实数据对账；不再保留旧策略作为运行依赖。**
+**当前任务：W4a —— 把时间轴送进内核，让"下一段环境"第一次成为可规划的事实。**
 
-- **目标**：冻结 1 个有两个目标切换的开发 parse，建立逐 actor 的时间轴与 20–50 条人工复核事件的因果对账；对一个未匹配根因写最小反例，再决定是否改世界。补齐实际版本/hash 和一对一匹配统计。
-- **可能落点**：先读 [DirectWorldReplay](<../../tools/AEAssist4.BardAI.Trainer/Facts/DirectWorldReplay.cs>)、[FidelityLogEvents](<../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityLogEvents.cs>)、[世界时间轴](<../../test/AEAssist4.Simulation/SimulatedCombatWorld.Schedule.cs>)及对应测试；按现有职责选最小变更，不预先假定是哪一侧的错。
-- **输入**：本地 v2 缓存与当前世界；完整路径、report/fight/actor、hash 写报告。不读取凭据或触发下载；独立测试报告不进入开发和调参。
-- **验收**：重复运行事件表一致；每条事件有来源和目标身份，匹配两侧守恒；合成双目标生命周期反例包含可选状态变化与目标重入；给出实际失败项/未证机制；没有数据就 UNTESTED，不靠改变分母制造通过。
-- **并行 W2 最小任务**：删除新 ACR 的旧 `Select`、固定自动起手和恢复择优；新 owner 处理 GCD 排队、oGCD 歌和倒计时。用真实 scheduler 的拒绝/成功路径及完整模拟场验证；失败修新方案，禁止旧 fallback。W4-dev 可由不同 owner 并行推进。
+- **目标**：`PlannerState` 的时间轴事件表**第一次有生产者**，`IsLegal` 第一次读它，视界第一次按事件切。判据是 7a.3 的三条：无轴逐位退化、有轴因果可见、`FocusDot` 覆盖上升。
+- **可能落点**：`src/AEAssist.ACR.Shared/Planning/PlanTimelineEvent.cs` 与 `PlanTimelineEventKind.cs`（载体已在，缺生产/消费者）、`PlannerState.cs`、`Jobs/Bard/BardPlanningKernel.cs`（`IsLegal`）、`src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs`（投影与视界）、`Ai/Valuation/BardConstraintSource.cs`（`FocusDotSource`）、`src/AEAssist.ACR.BardAI/Ai/Runtime/BardTimeline.cs` 与 `BardTimelineAdapter.cs`（阶段与目标出现/消失要能表达）。按现有职责选最小变更，不预先假定是哪一侧的错。
+- **输入**：`docs/contracts/` 里的时间轴契约；`test/AEAssist4.Simulation/SimulatedCombatWorld.Schedule.cs` 的既有时间轴语义；m2s 的按 actor 区间（20 份 parse 的共识值）作为现成夹具来源。
+- **验收**：`BardTimeline.Empty` 下三场保真度逐位不变；合成"20 000 ms 后进 8 000 ms 不可选中窗"夹具里爆发不在窗内交出、去掉时间轴后回到窗内；`FocusDot` 覆盖率有实测提升且 `dot` 主指标不退；时间轴缺席时所有新读数显示 0 而不是"看起来正常"。
+- **禁改**：`config/fidelity-thresholds.json` 的任何阈值；`BardActions.DeliberatelyExcludedActionIds`（已按决定关闭）；W2 已删的旧 `Select`/固定起手/恢复择优不得以任何形式复活。
+- **W4b 的并行边界**：可以并行推进**不依赖特征表布局**的部分（训练器两层反向传播、bundle 形状固定与拒载、生产加载接线），但**权重训练必须等 W4a 的特征表定型**。

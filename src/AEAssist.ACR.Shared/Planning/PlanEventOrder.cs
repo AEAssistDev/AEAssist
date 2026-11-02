@@ -25,8 +25,15 @@ public static class PlanEventOrder
     /// 于是"已知的环境事件影响决策"这句话在推进路径上始终不成立。排序理由写在
     /// <see cref="PlanEventKind"/> 自己的文档里。
     /// </para>
+    /// <para>
+    /// 19 → 20（2026-11-03）：补上 <see cref="PlanEventKind.PullBoundary"/>。
+    /// 同一条理由的第三种形态：开怪时刻不在推进路径上，于是"等开怪再开"这条路
+    /// **在搜索空间里不存在**（读数与两种被否掉的改法写在那个枚举成员的文档里）。
+    /// 它必须排在 <see cref="PlanEventKind.WaitBoundary"/> **之前**（契约：派生事件最后结算），
+    /// 于是 `WaitBoundary` 从 18 顺延到 19——那两格的相对次序没有变，只是让出了下标。
+    /// </para>
     /// </summary>
-    public const int KindCount = 19;
+    public const int KindCount = 20;
 
     /// <summary>
     /// 全部种类按结算顺序排列：下标即"第几个结算"。边界测试逐项比对这份表与枚举，
@@ -52,6 +59,7 @@ public static class PlanEventOrder
         PlanEventKind.EnemyDisappeared,
         PlanEventKind.RandomResolution,
         PlanEventKind.ObligationDeadline,
+        PlanEventKind.PullBoundary,
         PlanEventKind.WaitBoundary
     ];
 

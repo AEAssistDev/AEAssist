@@ -63,6 +63,30 @@ public struct PlannerState
     /// <summary>动画锁剩余是不是一个真实读数（true = 读不到）。同 <see cref="GcdRemainingUnknown"/> 的理由。</summary>
     public bool AnimationLockUnknown;
 
+    /// <summary>
+    /// 本帧宿主还能接几个 oGCD（`ExecutionWindow.WeavesThatFit` 的读数）。
+    ///
+    /// <para>
+    /// **只有 <see cref="WeaveCapacityKnown"/> 为真时它才参与判定**，而且"没有读数"必须等于
+    /// "不拦"——极性与 <see cref="GcdRemainingUnknown"/> 正好相反。直接写动作的调用点
+    /// （教师、内核测试、离线标签）不会填它；若把默认的 0 读成"一格都织不进去"，
+    /// 那些路径上的能力技会整批消失。
+    /// </para>
+    /// <para>
+    /// **为什么这条事实必须进状态**：宿主在"GCD 已就绪、周期还在跑"的那一格算出的容量是 0
+    /// （`(GcdRemainingMs - 动画锁 - 延迟 - 余量) / 编织预算`），于是"现在就放这发能力技"
+    /// 永远交不出去；可它仍在方案里、仍是首步，于是两条 lane 一起空转
+    /// （实测复活后整整 10 秒零动作）。读数进状态之后，搜索才能自己排到"下一格再放"，
+    /// 而不是每帧重算、再被宿主拒一次。
+    /// </para>
+    /// </summary>
+    public int WeaveSlotsAvailable;
+
+    /// <summary>
+    /// <see cref="WeaveSlotsAvailable"/> 是不是宿主的真实读数（false = 没报，不参与判定）。
+    /// </summary>
+    public bool WeaveCapacityKnown;
+
     /// <summary>施法动作 id；0 表示没在读条。</summary>
     public int CastActionId;
 
@@ -179,6 +203,48 @@ public struct PlannerState
     /// <summary>战斗终点估计（战斗毫秒）；未知为 <see cref="PlannerClock.UnknownMs"/>。</summary>
     public long CombatEndMs;
 
+    /// <summary>
+    /// **距离开怪还有多少毫秒**（倒计时读数）；<see cref="PlannerClock.UnknownMs"/> = 没有倒计时在跑。
+    ///
+    /// <para>
+    /// **为什么这条事实必须进状态**：倒计时期间规划器原本拿不到它，于是每一帧都按"战斗已经开始"
+    /// 规划——于是"现在打这一发"与"再过 N 毫秒打这一发"在搜索里是同一件事。预拉动作那时只能靠
+    /// 宿主一段**写死的 1.5 秒窗口**加一个**写死的动作 id** 打出去（`BardOpeners` 里
+    /// `stormbite countdown: 1_500`），决策权根本不在规划器手里。读数进状态之后，"什么时候该预拉、
+    /// 拉哪一发"才能在搜索里被算出来。
+    /// </para>
+    /// <para>
+    /// **它是"还剩多少"，不是"还剩多久可以动手"**：能不能动手由内核的预拉门判（见
+    /// <see cref="Jobs.Bard.BardPlanningKernel"/> 的 <c>PrePullLandingGuardMs</c>），两件事分开才
+    /// 不会把"现在离得很远"与"这一发会造成伤害"混成同一个结论。
+    /// </para>
+    /// </summary>
+    public long CountdownRemainingMs;
+
+    /// <summary>
+    /// 是否**正在倒计时**（还没开怪）。
+    ///
+    /// <para>
+    /// **极性刻意是"在倒计时里"而不是"没有倒计时"**：默认值 <c>false</c> 必须等于"正常战斗"，
+    /// 否则每一个今天直接写 <see cref="NowMs"/> 的调用点（教师、内核测试、全部离线标签）都会在
+    /// 一夜之间被当成开怪前——症状是那些路径上的伤害动作整批变非法。
+    /// </para>
+    /// <para>
+    /// 与 <see cref="CountdownRemainingMs"/> 分开的理由：<c>long</c> 的默认值是 0，而 0 的含义是
+    /// "倒计时刚好归零"，那恰好是最危险的一档（所有动作都变得合法）。用一个独立的位说清
+    /// "到底有没有倒计时这回事"，比让每个读者去和哨兵值比对可靠。
+    /// </para>
+    /// </summary>
+    public bool InCountdown;
+
+    /// <summary>
+    /// 开怪时刻（绝对毫秒）= `NowMs + CountdownRemainingMs`；没有倒计时时为
+    /// <see cref="PlannerClock.UnknownMs"/>。
+    /// </summary>
+    public readonly long PullAtMs => InCountdown && PlannerClock.IsKnown(CountdownRemainingMs)
+        ? NowMs + CountdownRemainingMs
+        : PlannerClock.UnknownMs;
+
     // ── 量谱（职业无关的具名槽表） ──────────────────────────────────
 
     /// <summary>
@@ -293,6 +359,12 @@ public struct PlannerState
             GcdRemainingMs = PlannerClock.Remaining(NowMs + GcdRemainingMs, atMs);
         if (!AnimationLockUnknown)
             AnimationLockRemainingMs = PlannerClock.Remaining(NowMs + AnimationLockRemainingMs, atMs);
+        // 倒计时随推进一起走。**到点不清位**：`InCountdown` 说的是"这一帧的观测有没有倒计时"，
+        // 它由投影决定（下一帧宿主不再报倒计时，投影就把它关掉）；搜索内部把时间推过开怪点
+        // 只说明"那之后已经开打了"，动作集因此自然变宽——这正是要的，光靠计数不清位
+        // 会让"推进到开怪之后"这一步仍然受预拉门约束，于是搜索永远等不到开打。
+        if (InCountdown && PlannerClock.IsKnown(CountdownRemainingMs))
+            CountdownRemainingMs = PlannerClock.Remaining(NowMs + CountdownRemainingMs, atMs);
         CastRemainingMs = PlannerClock.Remaining(NowMs + CastRemainingMs, atMs);
         ComboRemainingMs = PlannerClock.Remaining(NowMs + ComboRemainingMs, atMs);
         NowMs = atMs;
@@ -376,6 +448,148 @@ public struct PlannerState
         }
 
         return declared ? false : null;
+    }
+
+    /// <summary>
+    /// 给定时刻、给定主体，是否落在一条**已声明的不可选中区间**里。
+    ///
+    /// <para>
+    /// 与 <see cref="IsInsideDeclaredTargetableWindow"/> 的关系是"否定式 vs 肯定式"，不是补集：
+    /// 那个方法回答"时间轴有没有说这一段能打"，本方法回答"时间轴有没有说这一段打不到"。
+    /// 两条都可以沉默，沉默就是"不知道"——不是"能打"也不是"不能打"。
+    /// </para>
+    /// <para>
+    /// <b>为什么返回布尔而不是可空。</b> 这里的调用方（`IsLegal` 里的生效时刻判定）只需要
+    /// "有没有一条可靠的声明说此刻打不到"。没有声明时它不该否决动作，而"没有声明"与
+    /// "有声明且此刻能打"在<em>这个方向上</em>是同一个后果（放行），所以不必区分。
+    /// 区分它们的地方是<see cref="IsInsideDeclaredTargetableWindow"/>那一侧，那里
+    /// "没声明"与"声明了但不在窗内"后果相反。
+    /// </para>
+    /// <para>
+    /// 只认**可靠**戳（<see cref="PlanFactStamp.IsReliable"/>）：估计出来的窗口可以拿来排序候选，
+    /// 但不能否决一次合法动作——用一个猜测证明"这一发打不到"，比不判更糟。
+    /// </para>
+    /// <para>
+    /// 主体口径与可攻击区间一致：`Subject` 是 <see cref="PlanTargetId.None"/> 的声明对整个环境生效；
+    /// 否则只对**这个**主体生效。开场两只敌人时"A 升空"不该把打 B 的技能也挡掉。
+    /// </para>
+    /// </summary>
+    /// <param name="atMs">要判定的时刻（生效时刻，不是可提交时刻）。</param>
+    /// <param name="subject">这条动作打的是谁；<see cref="PlanTargetId.None"/> 表示不区分主体。</param>
+    public readonly bool IsInsideDeclaredUntargetableWindow(long atMs, PlanTargetId subject)
+    {
+        for (var index = 0; index < TimelineEventCount; index++)
+        {
+            var slot = TimelineEvents[index];
+            if (slot.Kind != PlanTimelineEventKind.UntargetableWindow || !slot.Stamp.IsReliable)
+                continue;
+
+            if (!slot.Subject.IsNone && !slot.Subject.Equals(subject))
+                continue;
+
+            // 半开区间 [AtMs, EndMs)，与可攻击区间同一口径。
+            //
+            // 终点不可用（未知、或 EndMs <= AtMs）时按 **long.MaxValue** 读，即"从这一刻起一直关着"。
+            // 取这个方向的理由与可攻击区间那边**相反**，是有意的：在可攻击区间上把畸形声明
+            // 读成"永远开着"会让窗口失效；在这里读成"永远关着"会让整场没有敌对动作。
+            // 后者看起来更危险，但它只会发生在**声明本身已经畸形**的时候，而畸形声明最该
+            // 显形的方式就是立刻停手；相反地，"读成永远开着"等于把一条写坏的声明静默降级成
+            // 不存在的声明——那才是查不出来的那一类。
+            var end = PlannerClock.IsKnown(slot.EndMs) && slot.EndMs > slot.AtMs
+                ? slot.EndMs
+                : long.MaxValue;
+            if (atMs >= slot.AtMs && atMs < end)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 给定时刻是否落在一条**已声明的锁行动区间**里（含等待）。
+    ///
+    /// <para>
+    /// 与 <see cref="PlanConstraintKind.ActionLock"/> 同一语义、不同远近：那条约束描述
+    /// "此刻已经被锁住"（当前帧事实），本方法读的是时间轴声明的**将来**区间。
+    /// 两条都成立时后果相同（什么都不许做），所以调用方可以只判一次。
+    /// </para>
+    /// <para>
+    /// 锁行动是**环境级**的：时间轴说"整段不能行动"时不区分面向谁，因此这里不看
+    /// <see cref="PlanTimelineEvent.Subject"/>。这不是省事——按主体判会让"A 的锁"漏掉
+    /// "打 B 的动作"，而锁的来源通常是玩家自己的状态（被击倒、过场），与环境里的敌人无关。
+    /// </para>
+    /// <para>
+    /// 同样只认可靠戳，终点口径与 <see cref="IsInsideDeclaredUntargetableWindow"/> 一致（未知按一直关着）。
+    /// </para>
+    /// </summary>
+    public readonly bool IsInsideDeclaredActionLockWindow(long atMs)
+    {
+        for (var index = 0; index < TimelineEventCount; index++)
+        {
+            var slot = TimelineEvents[index];
+            if (slot.Kind != PlanTimelineEventKind.ActionLockWindow || !slot.Stamp.IsReliable)
+                continue;
+
+            var end = PlannerClock.IsKnown(slot.EndMs) && slot.EndMs > slot.AtMs
+                ? slot.EndMs
+                : long.MaxValue;
+            if (atMs >= slot.AtMs && atMs < end)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 从 <paramref name="fromMs"/> 起的下一条**已声明里程碑**时刻（严格晚于 <paramref name="fromMs"/>），
+    /// 没有则返回 <see cref="PlannerClock.UnknownMs"/>。
+    ///
+    /// <para>
+    /// "里程碑"指会改变合法性的那些：不可选中窗口两端、锁行动窗口两端、阶段切换、战斗终点。
+    /// 伤害/击退不在其中——它们不改变"能不能出手"，把它们算进来只会让视界在无谓的地方变长。
+    /// </para>
+    /// <para>
+    /// <b>为什么需要它。</b> 固定视界在"决策信息在下一次爆发"这类情形下结构性地看不见：
+    /// 第二次爆发在 140 000 ms，而视界是 37 500 ms，于是"该攒还是该花"这个判断在跨越
+    /// 里程碑之前的每一帧都只有一个答案。把视界按里程碑切一刀，就只需要在里程碑之前的
+    /// 那一帧跨过去，而不需要把每一帧的视界都拉到几分钟。
+    /// </para>
+    /// <para>
+    /// 只认可靠戳：用一条估计出来的里程碑去拉长视界，会让搜索预算花在一个可能不存在的时刻上。
+    /// </para>
+    /// </summary>
+    public readonly long NextDeclaredMilestoneAfter(long fromMs)
+    {
+        var earliest = PlannerClock.UnknownMs;
+        for (var index = 0; index < TimelineEventCount; index++)
+        {
+            var slot = TimelineEvents[index];
+            if (!slot.IsUsed || !slot.Stamp.IsReliable)
+                continue;
+
+            switch (slot.Kind)
+            {
+                case PlanTimelineEventKind.UntargetableWindow:
+                case PlanTimelineEventKind.ActionLockWindow:
+                case PlanTimelineEventKind.TargetableWindow:
+                    if (slot.AtMs > fromMs && (!PlannerClock.IsKnown(earliest) || slot.AtMs < earliest))
+                        earliest = slot.AtMs;
+                    if (slot.EndMs > fromMs && (!PlannerClock.IsKnown(earliest) || slot.EndMs < earliest))
+                        earliest = slot.EndMs;
+                    break;
+
+                case PlanTimelineEventKind.PhaseChange:
+                case PlanTimelineEventKind.CombatEnd:
+                    if (slot.AtMs > fromMs && (!PlannerClock.IsKnown(earliest) || slot.AtMs < earliest))
+                        earliest = slot.AtMs;
+                    break;
+
+                default:
+                    break;
+            }
+        }
+
+        return earliest;
     }
 
     /// <summary>搜索视界：战斗终点与调用方给的视界取小。</summary>
@@ -669,6 +883,13 @@ public struct PlannerState
             return false;
         if (CastActionId != other.CastActionId || CastRemainingMs != other.CastRemainingMs)
             return false;
+        if (WeaveSlotsAvailable != other.WeaveSlotsAvailable || WeaveCapacityKnown != other.WeaveCapacityKnown)
+            return false;
+        // 倒计时进相等判定：同一场内"还剩 1 200 ms"与"还剩 900 ms"的合法动作集不同
+        // （预拉窗口按动作自己的落地延迟算），所以它们是**不同的节点**。少比这一项，
+        // 搜索会把"早一点开怪"那条分支当成同一个节点吃掉。
+        if (InCountdown != other.InCountdown || CountdownRemainingMs != other.CountdownRemainingMs)
+            return false;
         if (Resource != other.Resource || ComboRemainingMs != other.ComboRemainingMs || ComboStep != other.ComboStep)
             return false;
         if (Hp != other.Hp || Mp != other.Mp || ShieldPercent != other.ShieldPercent || IsDead != other.IsDead)
@@ -849,6 +1070,8 @@ public struct PlannerState
         hash = Mix(hash, GcdRemainingUnknown ? 1UL : 0UL);
         hash = Mix(hash, (ulong)AnimationLockRemainingMs);
         hash = Mix(hash, AnimationLockUnknown ? 1UL : 0UL);
+        hash = Mix(hash, (ulong)WeaveSlotsAvailable);
+        hash = Mix(hash, WeaveCapacityKnown ? 1UL : 0UL);
         hash = Mix(hash, (ulong)CastActionId);
         hash = Mix(hash, (ulong)CastRemainingMs);
         hash = Mix(hash, (ulong)Resource);
@@ -873,6 +1096,9 @@ public struct PlannerState
         hash = Mix(hash, (ulong)ActionUseCount);
         hash = Mix(hash, (ulong)Phase);
         hash = Mix(hash, (ulong)CombatEndMs);
+        // 倒计时进键（`ValueEquals` 比了它，单向约定要求这里必须有）。
+        hash = Mix(hash, InCountdown ? 1UL : 0UL);
+        hash = Mix(hash, (ulong)CountdownRemainingMs);
         hash = Mix(hash, (ulong)TimelineEventCount);
 
         // 事件内容也进键：`ValueEquals` 比了它，这里就必须有它（单向约定）。

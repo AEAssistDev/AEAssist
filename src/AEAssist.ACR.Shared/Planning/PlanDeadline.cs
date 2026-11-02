@@ -147,12 +147,40 @@ public readonly struct PlanDeadline
     private readonly long _deadlineMicroseconds;
     private readonly long _startMicroseconds;
 
-    private PlanDeadline(IPlanClock clock, long startMicroseconds, long deadlineMicroseconds)
+    // **"没有时间预算"与"时间预算为零"必须是两件事。**
+    //
+    // `default(PlanDeadline)`（`_clock` 为 null）今天表示"零预算、立刻到期"，
+    // 这条语义被 `PlanDeadlineSearch` 的"零预算先问时间"用着，不能改。
+    // 但离线/训练器装配里根本没有亚帧时钟，它们的确定性来自**节点预算**：
+    // 没有时钟就跑不了搜索，只能不搜索——于是"唯一 owner"退化成"只有生产才有 owner"，
+    // 而 §5 要求 Wait 与 NoDecision 在任何装配下都必须分开（owner 得先发话）。
+    // 所以额外开一个显式的 `Unbounded` 档：时间上永不到期，由调用方的节点预算兜底。
+    private readonly bool _unbounded;
+
+    private PlanDeadline(IPlanClock clock, long startMicroseconds, long deadlineMicroseconds, bool unbounded = false)
     {
         _clock = clock;
         _startMicroseconds = startMicroseconds;
         _deadlineMicroseconds = deadlineMicroseconds;
+        _unbounded = unbounded;
     }
+
+    /// <summary>
+    /// **时间上永不到期的预算**：给"确定性边界由节点预算提供"的装配用。
+    ///
+    /// <para>
+    /// 它存在是因为 `Clock` 曾经同时扮演两个角色——"亚帧时钟"与"要不要开规划器"的开关。
+    /// 后者是错的：没有时钟只能说明**不能按墙钟截止**，不能说明"不该决策"。
+    /// 训练器、fidelity 的脚本宿主、`BardPolicy.Create()` 全都不传时钟，于是那些装配里
+    /// 规划器整条链不存在、`TryReadFirstIntent` 恒 false，两条 lane 只能各自去问束搜索——
+    /// 那正是"唯一 owner"不成立的地方。
+    /// </para>
+    /// <para>
+    /// <b>用它的调用方必须同时给 <c>nodeBudget</c></b>，否则搜索会跑到前沿耗尽为止。
+    /// 这不是约定而是用法：`PlanDeadlineSearch.Run` 的两个预算本来就是正交的。
+    /// </para>
+    /// </summary>
+    public static PlanDeadline Unbounded => new(null!, 0, long.MaxValue, unbounded: true);
 
     /// <summary>
     /// 从"现在"开始、给出 <paramref name="budgetMicroseconds"/> 的预算。
@@ -168,14 +196,24 @@ public readonly struct PlanDeadline
 
     /// <summary>还剩多少微秒（可能为负，表示已经超了）。</summary>
     public long RemainingMicroseconds =>
-        _clock is null ? 0 : _deadlineMicroseconds - _clock.ElapsedMicroseconds;
+        _unbounded ? long.MaxValue : _clock is null ? 0 : _deadlineMicroseconds - _clock.ElapsedMicroseconds;
 
     /// <summary>到目前用掉多少微秒。</summary>
     public long ElapsedMicroseconds =>
-        _clock is null ? 0 : _clock.ElapsedMicroseconds - _startMicroseconds;
+        _unbounded ? 0 : _clock is null ? 0 : _clock.ElapsedMicroseconds - _startMicroseconds;
 
     /// <summary>是否还有预算继续展开。</summary>
-    public bool HasBudget => _clock is not null && RemainingMicroseconds > 0;
+    public bool HasBudget => _unbounded || (_clock is not null && RemainingMicroseconds > 0);
+
+    /// <summary>
+    /// 这一份预算是否有时间上界。
+    ///
+    /// <para>
+    /// 读数是给"超预算率"那类统计用的：<see cref="Unbounded"/> 那档没有时间上界，
+    /// 把它算进"按时完成"的分母会让那个比值永远是 1。
+    /// </para>
+    /// </summary>
+    public bool IsTimeBounded => !_unbounded;
 
     /// <summary>
     /// 是否**应该停**：没有预算了，或者已经超时。

@@ -101,9 +101,19 @@ public sealed class BardPolicy
         _valuation = BardValuation.FromTuning(tuning);
         _observation.Valuation = _valuation;
         _control = options.Control ?? new BardControl();
-        // 约束集：给了就用调用方那份（生产入口每帧往里喂玩家控制），不给就 null ——
-        // 候选门逐位不变，于是"接了约束"不会顺手改掉默认行为。
-        _constraints = options.Constraints;
+        // 约束集：**永远有一份**。给了就用调用方那份（生产入口每帧往里喂玩家控制），
+        // 没给就自建一份空的——调用方那份仍然会被用，自建只是"包自己的生产者不能是可选的"。
+        //
+        // **这条以前是 `_constraints = options.Constraints;`，即"不给就 null"，而那是个缺陷。**
+        // 实测（`DeathRecoveryPolicyTests` 的死亡恢复场景，训练器与一批夹具都走
+        // `BardPolicy.Create(BardTuning.Prior)`、不传 `Constraints`）：复活后的 DoT 重上门
+        // 是**包自己的生产者**（`BardConstraintSource.ObserveDotGuard`），而它在
+        // `if (_constraints is { } constraintSet)` 里，于是约束集为 null 时它整段不执行；
+        // 恢复限制只剩 lane 上那道 `BlocksDotAfterResurrection` 否决。
+        // 否决的结果是"方案提了、lane 拒了、没人接手"⇒ 复活后整整 10 秒零 GCD
+        // （第一发在 28 000，复活在 18 000）。这正好是计划 §5 :107 点名的形状：
+        // 恢复限制必须进**合法性**，不能只在 lane 上拦。
+        _constraints = options.Constraints ?? new PlanConstraintSet();
         // **同一个实例挂两份引用**：决策循环按 `PlanConstraintSet` 判、控制层按 `IsBlocked` 判，
         // 两者必须是同一份——否则"约束改了但控制层还看着旧的"会是一条静默分叉。
         _control.Constraints = _constraints;
@@ -126,9 +136,9 @@ public sealed class BardPolicy
                 IronJawsSafetyMs = options.IronJawsSafetyMs,
                 ForceWindowMs = options.ForceWindowMs,
                 Tuning = _tuning,
-                Constraints = options.Constraints,
+                Constraints = _constraints,
             });
-        _resolver = new BardResolver(_observation, _control, _memory, _recovery, _diagnostics, _decision, _constraints, options.Clock);
+        _resolver = new BardResolver(_observation, _control, _memory, _recovery, _diagnostics, _decision, _constraints, options.Clock, options.ValueModel);
         // 两个接缝与时间轴：落点与搬家前的对象初始化器逐项相同（`Timeline` 走属性、诊断走 `_diagnostics`）。
         Timeline = options.Timeline ?? BardTimeline.Empty;
         OgcdCommitObserver = options.OgcdCommitObserver;
@@ -475,31 +485,26 @@ public sealed class BardPolicy
     public int OgcdFromFirstIntentHandedOut => _resolver.OgcdFromFirstIntentHandedOut;
 
     /// <summary>
-    /// **GCD 这一发是靠旧搜索回退选的**，不是方案给的（计划 §8 第 5 条的判据读数）。
+    /// **GCD lane 这一帧方案没有说话**（等待 / 无方案 / 非法，分档见 `BardResolver.RecordPlanSilence`）。
     /// <para>
-    /// **它不应当为 0，也不应当被追成 0。** 实测 60 秒 / 600 帧停在 120，而那 120 次里有相当
-    /// 一部分是 lane 在 GCD 就绪**之前**把动作提前排进宿主队列（会在 2 500 ms 边界上落地），
-    /// 属于本职。把它堵成 0 的尝试已撤回：单场 GCD 从 49 发掉到 38 发、出现 2 次整格空转
-    /// （`docs/ai-acr/negative-results.md` §31）。覆盖率的判据是
-    /// `PlannerCoverageTests.EveryGcdOpportunityIsFilledByThePlanAndTheFallbackDoesThePreQueueWork`
-    /// （实测 24/24 个 GCD 机会都由方案交出），**不是**这个数为 0。
+    /// 旧读数 `GcdSearchFallbacks` 已随旧束搜索入口一起删除：它的语义是"这一发最后由束搜索选出"，
+    /// 而那个入口在 W2 不再存在，继续保留只会让人以为"回退还在、只是没触发"。
+    /// 新读数的语义是"这一帧方案没给 GCD lane 动作"，它**不应当是 0 也不应当被追成 0**：
+    /// GCD 还没转好、方案在等队列窗口、玩家禁了动作，都会落在这里。
     /// </para>
     /// <para>
-    /// 没有时钟的装配（训练器 / `Create(weights)` / fidelity 的脚本宿主）不开规划回路，
-    /// 这个数会照常涨——那是设计使然，不是缺陷。
+    /// 它要与 <see cref="GcdFromFirstIntentHandedOut"/> 一起读：后者是"方案交了几发"，
+    /// 前者是"方案没说话几帧"。两个都在涨说明方案在工作；只有前者为 0 而后者暴涨，
+    /// 才说明方案链路断了。
     /// </para>
     /// </summary>
-    public int GcdSearchFallbacks => _resolver.GcdSearchFallbacks;
+    public int GcdPlanSilences => _resolver.GcdPlanSilences;
 
-    /// <summary>
-    /// **oGCD 这一发是靠旧搜索回退选的**，不是方案给的。
-    /// <para>
-    /// 与 <see cref="GcdSearchFallbacks"/> 分开数：两条 lane 的机会密度不同（GCD 每格一次、
-    /// oGCD 每格多个插槽），合成一个数就看不出"哪条 lane 还没被接管"。实测 600 帧 / 60 秒：
-    /// oGCD 41 个机会里 25 个由方案交出。
-    /// </para>
-    /// </summary>
-    public int OgcdSearchFallbacks => _resolver.OgcdSearchFallbacks;
+    /// <summary>**oGCD lane 这一帧方案没有说话**（口径同 <see cref="GcdPlanSilences"/>）。</summary>
+    public int OgcdPlanSilences => _resolver.OgcdPlanSilences;
+
+    /// <summary>本帧方案说了什么：动作 / 等待（带原因）/ 没方案。</summary>
+    public PlanFirstIntentReading IntentReading => _resolver.IntentReading;
 
     /// <summary>
     /// **oGCD lane 交出去的发数里有多少是歌**（`WanderersMinuet` / `MagesBallad` / `ArmysPaeon`）。
@@ -508,7 +513,9 @@ public sealed class BardPolicy
     /// 这个数一旦归零，说明歌这条通道断了——但那不会在覆盖率计数器上报警：
     /// 我曾据"41 个 oGCD 机会里只有 6 次走回退"判断摘掉 oGCD 的 `Select` 损失很小，
     /// 实测歌切换 3 → 0、威力 −17 %、oGCD 46 → 20 发（`negative-results.md` §32）。
-    /// 旧 `Select` 在 oGCD 侧不是"回退"，是歌的唯一入口。
+    /// 那次实测的对手是"旧 `Select` 是歌的唯一入口"，而 W2 之后歌不归束搜索管：
+    /// 它由规划内核（`SingSong` / `ExpireSong` / `Repertoire`）作为一等状态转移算出来。
+    /// 这个计数因此从"旧路径的见证"变成"新路径的必测项"——归零就是新方案的缺陷，要修方案。
     /// </remarks>
     public int SongHandedOut => _resolver.SongHandedOut;
 
@@ -631,3 +638,4 @@ public sealed class BardPolicy
         IronJawsSafetyMs = IronJawsSafetyMs,
     };
 }
+

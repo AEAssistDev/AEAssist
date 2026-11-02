@@ -43,6 +43,32 @@ public sealed record FidelityLogData(
     public IReadOnlyList<FidelityLogCast> Casts { get; init; } = [];
 
     /// <summary>
+    /// 原始的 `targetabilityupdate` 事件：`(actor, atMs, targetable)`。
+    ///
+    /// <para>
+    /// 这条事件是"某个 actor 自己能不能被选为目标"的**唯一日志证据**。它和全局不可选中段是两件事：
+    /// m2s 里两个 boss 各自升降、区间错开，诗人对升空的那个 0 次命中、对另一个 81 次命中——
+    /// 一份全局窗只能把两个一起关掉。时间轴契约里 `TimelineTarget.Targetable` 本来就是按目标准备的，
+    /// 这个列表就是填它的数据来源。
+    /// </para>
+    /// <para>
+    /// 停在文件末尾仍不可选中的 actor **没有闭合事件**，这里如实留成开区间（`ToMs` 为空），
+    /// 由消费方按战斗长度收口——补一个假的闭合时刻会让"它到底什么时候回来"变成猜测。
+    /// </para>
+    /// </summary>
+    public IReadOnlyList<FidelityTargetabilityUpdate> TargetabilityUpdates { get; init; } = [];
+
+    /// <summary>
+    /// `actors.json` 里的 `actor id → gameID`（即 DataId）映射。
+    ///
+    /// <para>
+    /// 两套 id 必须能互相翻译：日志事件、参考序列的 `actorTarget`、`BossActorId` 都用 actor id，
+    /// 而时间轴文件用 gameID 说"这是哪个 boss"。没有这张表，任何"按 actor 的声明"都落不回世界实体。
+    /// </para>
+    /// </summary>
+    public IReadOnlyDictionary<long, uint> ActorGameIds { get; init; } = new Dictionary<long, uint>();
+
+    /// <summary>
     /// **B6 回归棘轮**（报告里 `gate` 那一列）覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218。
     ///
     /// 这份清单是**冻结的**：棘轮问的是"这一版比上一版退步了吗"，它的分母一旦变动，
@@ -147,6 +173,17 @@ public readonly record struct FidelityLogCast(
     long PacketId,
     long TargetId,
     int Line);
+
+/// <summary>
+/// 一条 `targetabilityupdate` 事件：`ActorId` 这个 actor 从 `AtMs` 起能不能被选中。
+///
+/// 这是**按 actor** 的事实，不是全场的。`Targetable=false` 期间这个 actor 接不到新 DoT、
+/// 身上的 DoT 也不跳（日志实测：m2s 里升空 boss 在整个区间内 0 次命中，另一个 boss 同期 81 次）。
+/// </summary>
+public readonly record struct FidelityTargetabilityUpdate(
+    long ActorId,
+    long AtMs,
+    bool Targetable);
 
 /// <summary>
 /// 日志里诗人自身 buff 的一段 on 区间：`applybuff`/首个 `refreshbuff` 打开、`removebuff` 或战斗结束关闭。

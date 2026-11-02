@@ -69,7 +69,7 @@ public readonly record struct PlanFirstIntentToken(
     int ActionId,
     // 归属 lane。
     PlanIntentLane Lane,
-    // 可以提交的最早时刻；`UnknownMs` = 没有下界。
+    // **可以向宿主提交的最早时刻**（不是生效时刻，见 `EffectiveAtMs`）；`UnknownMs` = 没有下界。
     long NotBeforeMs,
     // 失效时刻（不含）；`UnknownMs` = 永不过期（**只在显式声明"这条意图本该立刻提交"时使用**）。
     long ExpiresAtMs,
@@ -80,6 +80,36 @@ public readonly record struct PlanFirstIntentToken(
     // 签发它的帧时刻。
     long FrameMs)
 {
+    /// <summary>
+    /// **游戏里实际生效的时刻**——与 <see cref="NotBeforeMs"/> 是两件事，计划 §5.1 明确要求分开。
+    ///
+    /// <para>
+    /// 真实宿主的 GCD 队列窗口是 500 ms（`CombatScheduler.ActionQueueWindowMs`）：
+    /// 一个 GCD 在 `GcdRemainingMs <= 500` 时就能提交，但它落在下一个 GCD 边界上。
+    /// 若把"现在能交"记成"现在就生效"，读数里就出现一个 500 ms 的谎——`notBefore`
+    /// 与 `effective` 混成同一个字段时，那个谎**不可能**被任何断言抓到。
+    /// </para>
+    /// <para>
+    /// 它是**声明**，不是保证：宿主仍可能拒绝。执行侧只拿它对账"这一发本该在哪一刻落地"，
+    /// 不许据此把动作当成已经发生过（计划 §5.1 最后一句）。
+    /// </para>
+    /// </summary>
+    public long EffectiveAtMs { get; init; }
+
+    /// <summary>
+    /// 这一发是**预拉动作**：倒计时还没走完、战斗还没开始，但它允许提前落地。
+    ///
+    /// <para>
+    /// 它与 <see cref="NotBeforeMs"/> 的关系是"结论与依据"：预拉窗口开着时 owner 才把
+    /// `NotBeforeMs` 提前到此刻，并把这一位置为真；宿主侧只认这一位
+    /// （<c>CombatScheduler.IsPrePullAllowed</c>），所以"提前交"不会变成"随便在开打前出手"。
+    /// </para>
+    /// <para>
+    /// 默认假：不显式声明的意图在战斗开始前一律不许落地——那会把 Boss 提前拉起来。
+    /// </para>
+    /// </summary>
+    public bool IsPrePull { get; init; }
+
     /// <summary>没有 token。空值与"显式作废"是同一件事，不需要第二个空值。</summary>
     public static PlanFirstIntentToken None => default;
 

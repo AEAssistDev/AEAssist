@@ -329,8 +329,12 @@ public static class FidelityCastLedger
                 && attempt.IsGcd == entry.IsGcd
                 && string.Equals(attempt.Reason, "skipped", StringComparison.Ordinal))
             {
-                return $"the replay skipped action {entry.ActionId} at {entry.AtMs} ms before reaching the world: "
-                       + "the id resolves in the facts table but has no entry in the action catalog";
+                return DirectWorldReplay.IsDeliberatelyExcluded(entry.ActionId)
+                    ? $"the replay skipped action {entry.ActionId} at {entry.AtMs} ms on purpose: "
+                      + "the package deliberately keeps it out of the decision space (see BardActions.DeliberatelyExcludedActionIds), "
+                      + "so the cast stays in the denominator and counts against recall"
+                    : $"the replay skipped action {entry.ActionId} at {entry.AtMs} ms before reaching the world: "
+                      + "the id resolves in the facts table but has no entry in the action catalog";
             }
         }
 

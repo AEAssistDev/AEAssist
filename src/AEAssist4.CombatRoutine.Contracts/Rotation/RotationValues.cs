@@ -202,7 +202,15 @@ public readonly record struct ActionIntent(
     // 意图来源标识（诊断用）。
     string Source = "",
     // 确认策略（默认等待服务器回包）。
-    ConfirmPolicy ConfirmPolicy = ConfirmPolicy.AwaitServer);
+    ConfirmPolicy ConfirmPolicy = ConfirmPolicy.AwaitServer,
+    // **声明"这一发可以在开怪之前落地"**（默认 false）。
+    //
+    // 只有显式声明的意图才会在倒计时里被宿主接受，而且只在这个窗口里：
+    // `CountdownRemainingMs in [0, CombatScheduler.PrePullLeadMs)`。
+    // 默认 false 的理由是"提前出手会把 Boss 拉起来"——那是事故，不是起手；
+    // 而"倒计时最后 1.5 秒预铺 DoT"必须能做到，所以需要一个**由作者声明、由宿主封顶**的口子，
+    // 而不是回到"倒计时里只允许请求固定 plan"（那会把选招权交给一份写死的序列）。
+    bool PrePull = false);
 
 /// <summary>Resolver 返回的决策值。</summary>
 public readonly record struct ResolverResult(
@@ -273,7 +281,14 @@ public readonly record struct ExecutionWindow(
     // 本 GCD 后半段是否已开（进入后本周期剩余插槽都按 Asap 处理）。
     bool SecondHalfOpen,
     // 本 GCD 周期是否已关闸：本周期不再提交任何动作，等下个周期。
-    bool ClosedForCycle);
+    bool ClosedForCycle,
+    // **预拉窗口**：倒计时已经进到最后 `PrePullLeadMs` 之内时，这里是"距离开怪还有多少毫秒"；
+    // 否则 null。
+    //
+    // 它是倒计时里唯一能让普通决策 lane 出手的凭据：帧事实说"还没进战斗"，
+    // 但外部承诺"再过这么多毫秒就开怪"。作者据此把一发显式声明的
+    // `ActionIntent.PrePull` 交出去（预铺 DoT 就是这一发），宿主只在这个窗口里接受它。
+    long? PrePullOpenMs = null);
 
 // ─────────────────────────── 动作执行与结果 ───────────────────────────
 

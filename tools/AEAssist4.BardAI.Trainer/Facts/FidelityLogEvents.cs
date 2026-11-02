@@ -53,6 +53,7 @@ public static class FidelityLogEvents
         var rawGrants = new List<(long AtMs, uint StatusId, long PacketId, uint ExtraActionId)>();
         // 诗人自己的 cast 事件（逐条原始身份）：行级对账表用，见 `FidelityLogCast`。
         var casts = new List<FidelityLogCast>();
+        var targetabilityUpdates = new List<FidelityTargetabilityUpdate>();
         // grant 的**事件身份**去重。§5.2 ① 要求"稳定去重"：同一份 `events.jsonl` 被分页
         // 抓取时，边界附近的事件可能整行重复出现两次。重复行不是"又发了一次 proc"——
         // 不去重会让 `matched` 凭空多出一条，而读数上看起来只是"覆盖率变高了"。
@@ -103,6 +104,24 @@ public static class FidelityLogEvents
                         // 行号能指回原始文件里的那一行。两者都不是参考序列能推出来的东西。
                         TryReadInt64(item, "targetID", out var castTarget);
                         casts.Add(new FidelityLogCast(castGuid.GetUInt32(), castAtMs, castPacket, castTarget, lineNumber));
+                    }
+
+                    continue;
+                }
+
+                // `targetabilityupdate` 没有 ability 字段，而且 source == target（actor 自报的可选中变化），
+                // 所以必须在能力字段检查与诗人 source 过滤**之前**处理：按诗人过滤会把另一个 boss 的
+                // 升空事件整批丢掉，而"另一个 boss 此刻还能不能打"正是这条事件要回答的问题。
+                if (type == "targetabilityupdate")
+                {
+                    if (TryReadInt64(item, "targetID", out var targetableActor)
+                        && item.TryGetProperty("targetable", out var targetableElement)
+                        && targetableElement.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    {
+                        targetabilityUpdates.Add(new FidelityTargetabilityUpdate(
+                            targetableActor,
+                            ReadRelativeMs(item, located.StartTime, fightEndMs),
+                            targetableElement.GetBoolean()));
                     }
 
                     continue;
@@ -237,7 +256,40 @@ public static class FidelityLogEvents
             ReadBossActors(located.Directory), deaths, damageEvents, autoAttacks, grants, grantDiagnostics)
         {
             Casts = casts,
+            TargetabilityUpdates = targetabilityUpdates,
+            ActorGameIds = ReadActorGameIds(located.Directory),
         };
+    }
+
+    // actor id → gameID（DataId）。时间轴文件按 gameID 声明目标，日志与本表按 actor id 说话，
+    // 缺了这张表两边就接不上（见 `FidelityLogData.ActorGameIds`）。
+    private static IReadOnlyDictionary<long, uint> ReadActorGameIds(string directory)
+    {
+        var path = Path.Combine(directory, "actors.json");
+        if (!File.Exists(path))
+            return new Dictionary<long, uint>();
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+                return new Dictionary<long, uint>();
+            var map = new Dictionary<long, uint>();
+            foreach (var actor in document.RootElement.EnumerateArray())
+            {
+                if (!TryReadInt64(actor, "id", out var id))
+                    continue;
+                if (!actor.TryGetProperty("gameID", out var gameId) || gameId.ValueKind != JsonValueKind.Number)
+                    continue;
+                if (gameId.TryGetUInt32(out var value) && value != 0)
+                    map[id] = value;
+            }
+
+            return map;
+        }
+        catch (JsonException)
+        {
+            return new Dictionary<long, uint>();
+        }
     }
 
     // 相对时刻：与导入器同一条口径（`timestamp - meta.startTime`）。缺 timestamp 的行按 0 处理

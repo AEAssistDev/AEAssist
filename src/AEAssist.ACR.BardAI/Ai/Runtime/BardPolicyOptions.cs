@@ -100,4 +100,20 @@ public sealed record BardPolicyOptions
     /// </para>
     /// </summary>
     public ICombatRoutineClock? Clock { get; init; }
+
+    /// <summary>
+    /// **W4 的离线价值模型**；null = 用闭式兜底（模型接入之前的行为）。
+    ///
+    /// <para>
+    /// 它替换的是 <c>BardPlannerBridge.EstimateReturnToGo</c> 里那段手写的下界修正，
+    /// <b>不碰合法性</b>：`IsLegal`、候选域、搜索预算都不读它。所以"给了模型"与
+    /// "没给模型"可能选出不同的方案，但都不会交出非法动作。
+    /// </para>
+    /// <para>
+    /// null 是正常状态：测试、工具、trainer、benchmark 都不该被一份 159 KB 的产物拴住。
+    /// 生产路径由 <c>BardAiPackageEntry.CreateRotation</c> 从嵌入资源装载后传进来——
+    /// 那条路径上如果装载失败，ACR 起不来（见 `BardModelBundleResource`）。
+    /// </para>
+    /// </summary>
+    public LoadedPlanModel? ValueModel { get; init; }
 }

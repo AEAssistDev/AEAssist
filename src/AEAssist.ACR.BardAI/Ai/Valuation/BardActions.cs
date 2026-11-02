@@ -26,6 +26,34 @@ public static class BardActions
     /// <summary>动作条数；权重数组按它开尺寸。</summary>
     public static readonly int Count = Enum.GetValues<BardAction>().Length;
 
+    /// <summary>
+    /// **被有意排除在决策空间之外**的诗人动作（按规范 id）。
+    ///
+    /// <para>
+    /// 事实表里还有五条诗人 ogcd 不在 <see cref="BardAction"/> 里，这是刻意的，不是漏配：
+    /// <list type="bullet">
+    /// <item><c>112 repelling-shot</c>（后跃射击）——位移，零威力。</item>
+    /// <item><c>7551</c>/<c>7553</c>/<c>7554</c>（伤头/伤脚/伤腿）——打断与减速，25 威力，
+    /// 低于任何一发普通 GCD 的 180，且对免疫打断的目标完全无效。</item>
+    /// <item><c>7557 peloton</c>——团队加速，零威力，战斗外才有意义。</item>
+    /// </list>
+    /// 它们都**不产生输出**，进决策空间只会给搜索增加与本职业目标无关的分支（还会挤掉
+    /// `PlanCapacity.CandidateActions` 的额度）。所以这里显式登记"我们知道它们存在、且不要它们"，
+    /// 而不是让"缺 5 条"在缺口表里长期挂成一个看起来像待修的缺陷。
+    /// </para>
+    /// <para>
+    /// **它们仍留在保真度的 cast 分母里**：`DirectWorldReplay` 对这类 mapped cast 记 <c>skipped</c>
+    /// （三场实测 6 / 7 / 4 发），`FidelityCastLedger` 会按动作 id 逐条说明原因——见
+    /// `DirectWorldReplay.IsExecutable`。也就是说"不打它们"不会让 recall 变好看，分母里照样扣着。
+    /// </para>
+    /// <para>
+    /// 若将来要重新评估（例如某个副本里减速真的能换出一发输出），把它加进 <see cref="Defs"/>
+    /// 与 <see cref="BardAction"/> 末尾，同时改 <see cref="SlotCapacity"/>——注意那会改变权重数组
+    /// 的形状，`BardTuning` 与 bundle schema 都要一起改。
+    /// </para>
+    /// </summary>
+    public static readonly uint[] DeliberatelyExcludedActionIds = [112u, 7551u, 7553u, 7554u, 7557u];
+
     // 枚举成员数 = 内联表容量，且**取值必须是 0..SlotCapacity-1 的稠密整数**（内联表按下标寻址，
     // 显式值 `Foo = 30` 会让 Count 仍等于 28、却写下标 30 越界）。
     static BardActions()

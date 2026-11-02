@@ -136,16 +136,48 @@ public static class PlanDeadlineSearch
     /// `valueOf` 为 `null` 时退回裸 <c>r</c>——那是给只用玩具内核的测试留的入口。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 播种阶段的节点上限（**与墙钟无关**）。
+    ///
+    /// <para>
+    /// 播种是"先把可交的方案拿到手"，它的职责是**决定方案存在与否**；改进阶段才是"把方案做好"。
+    /// 前者的答案必须只由输入决定，所以给它一把节点尺子而不是时钟尺子。
+    /// 上限取 `PlanCapacity.CandidateActions` 的整数倍没有意义——这里只需要"够走完一条视界内的轨迹"，
+    /// 视界最多 18 个 GCD 槽（`BardPlannerBridge.EventHorizonMs`），加上推进步与 oGCD 编织，
+    /// 600 步有余量且仍然是确定性的。
+    /// </para>
+    /// </summary>
+    private const int SeedNodeBudget = 600;
+
+    /// <summary>
+    /// 播种从总预算里分到的节点数。
+    ///
+    /// <para>
+    /// 播种负责"方案存不存在"，改进负责"方案有多好"。两者共用 <paramref name="nodeBudget"/>
+    /// 这一口井，所以必须定一个分法：分少了播种走不到视界（交白卷），分多了改进阶段拿不到节点
+    /// （方案只等于种子的贪心结果）。
+    /// </para>
+    /// <para>
+    /// 取 3/4 是实测选的，不是推的：250 档上比"播种全吃"少 1 % 的聚合分，
+    /// 但把最坏一帧的耗时压掉约一半——因为最坏帧就是播种走满的那一帧，
+    /// 而改进阶段的每节点成本与播种同量级却只做一次比较。W4 接进离线价值函数后要重扫这个比例。
+    /// </para>
+    /// </summary>
+    private static int SeedShareOf(int nodeBudget) =>
+        Math.Min(SeedNodeBudget, Math.Max(1, nodeBudget * 3 / 4));
     internal static PlanStep[] GreedyDiveForSeed(
         IPlanningKernel kernel,
         in PlannerState start,
         long horizonMs,
         int maxDepth,
         Span<PlanAction> candidateBuffer,
-        in PlanDeadline deadline = default,
-        int nodeBudget = int.MaxValue,
-        Func<PlannerState, long, float>? valueOf = null)
+        in PlanDeadline deadline,
+        int nodeBudget,
+        out int nodesUsed,
+        Func<PlannerState, long, float>? valueOf = null,
+        bool honorClock = true)
     {
+        nodesUsed = 0;
         var steps = new List<PlanStep>(maxDepth);
         var state = start;
 
@@ -165,7 +197,7 @@ public static class PlanDeadlineSearch
             // **下潜也必须能在预算用完时停下。** 否则它就是一段不可中断的最坏情况延迟：
             // 实测 h=1800 要 14.3ms，而一帧只有几毫秒。停下时手里已有部分轨迹，
             // 但那不是完整方案——所以返回空而不是把半条轨迹交出去。
-            if (deadline.IsExpired)
+            if (honorClock && deadline.IsExpired)
                 return [];
 
             // **节点预算对下潜同样成立。** 下潜每轮要问一次内核的候选域与合法性，
@@ -173,6 +205,7 @@ public static class PlanDeadlineSearch
             // 而播种恰恰是耗时最集中的一段（实测 h=1800 要 14.3ms，比循环更贵）。
             if (steps.Count >= nodeBudget)
                 return [];
+            nodesUsed = steps.Count + 1;
             var count = kernel.CandidateActions(state, candidateBuffer, out _);
             var bestScore = float.NegativeInfinity;
             var bestAction = default(PlanAction);
@@ -182,11 +215,8 @@ public static class PlanDeadlineSearch
             {
                 var action = candidateBuffer[index];
 
-                // **必须先过 `IsLegal`，不能只看 `Apply` 成不成功。**
-                // 重放器会先查 `IsLegal`；实测我漏了这一步，下潜产出的轨迹在第 13 步
-                // 被重放拒绝（原因 "no charge left in the recast group"）——
-                // 也就是说 `Apply` 对某些非法动作仍然会返回 true（它更宽松），
-                // 而"能 Apply"不等于"合法"。候选域与合法性是两个判据，必须都过。
+                // **下潜同样要独立过 `IsLegal`**：理由与主循环那段相同，
+                // 判据不能靠"内核一定守约"这个假设成立。
                 if (!kernel.IsLegal(state, action, out _))
                     continue;
 
@@ -420,13 +450,12 @@ public static class PlanDeadlineSearch
         // **用堆而不是线性扫描前沿。** 旧实现在每轮扫一遍找最大 f，而每个节点新增约 34 个子节点
         // ⇒ 前沿指数增长 ⇒ O(n²)：实测 200 个节点 22ms，其中纯内核只占约 12ms。
         var frontier = new PlanFrontierHeap();
-        frontier.Push(new PlanFrontierHeap.Entry(start, [], 0f, 0f));
+        frontier.Push(new PlanFrontierHeap.Entry(start, null, 0f, 0f));
 
         var baselineValue = valueOf(start, horizonMs);
         if (float.IsNaN(baselineValue))
             baselineValue = 0f;
 
-        var expanded = 0;
         var truncated = PlanSearchTruncation.None;
 
         // **两个 incumbent 读数必须分开存。**
@@ -437,7 +466,9 @@ public static class PlanDeadlineSearch
         // 在比较里完全看不见，先被弹出的那条无条件下赢。
         var incumbentScore = float.NaN;
         var incumbentEstimate = float.NaN;
+        // 播种给出的是数组（它本来就是顺序构造的），改进阶段给出的是路径链表；两者在交出时统一成数组。
         var incumbentSteps = Array.Empty<PlanStep>();
+        PlanPathLink? incumbentPath = null;
         var stopReason = PlanSearchStopReason.None;
 
         // ---- **先把 incumbent 拿到手，再谈改进。** ----
@@ -464,10 +495,38 @@ public static class PlanDeadlineSearch
         //
         // 现在：**先看有没有预算，再决定要不要播种**；播种后立刻复核——
         // 若它自己就把预算用光了，就带着 incumbent 收工，并如实报 `Deadline`。
-        if (deadline.HasBudget)
+        // **播种阶段不看墙钟，只看节点预算。**
+        //
+        // 一开始这里写的是 `if (deadline.HasBudget)`，于是"播种是否发生"取决于这台机器当时有多忙：
+        // 同一份输入在空机器上播种成功、在跑着别的东西时 `HasBudget` 一进来就是假，直接交白卷。
+        // 实测证据：`AiBardRunsTheProductionPipelineAndHoldsItsRotationInvariants` 单独跑两次都过
+        // （potency 19 415 / gcd 48），与整套 1 394 条一起跑就退到 potency 14 465 / gcd 35，
+        // 而代码一位没改——**同一个二进制的答案取决于邻居**，那既不是"实时"也不是"确定性"。
+        //
+        // 现在：只要时间预算不是"一开始就没有"（`default(PlanDeadline)` 与 `After(clock, 0)` 仍然
+        // 立刻交白卷，那是被 `AZeroBudgetReturnsImmediatelyWithoutAPlan` 钉住的契约），
+        // 播种就按 `SeedNodeBudget` 确定性跑完；时钟只用来决定"改进阶段还能花多久"。
+        // 这让方案的存在性由输入决定，让方案的质量由预算决定——顺序反了才是缺陷。
+        // **播种与改进共用同一笔节点预算，但读数各记各的。**
+        //
+        // 上一版把两笔分开算：播种拿 `min(nodeBudget, SeedNodeBudget)`，主循环又从
+        // `expanded = 0` 开始再拿满 `nodeBudget`。于是"每帧 250 个节点"这句承诺实际是
+        // "每帧 250 + 最多 600 个节点"。实测证据（一次编译、只改预算档位）：
+        // p99 2.30 ms 但 max 12.69 ms，而 `lastExpanded` 恒等于 250，
+        // 多出来那一截在最坏情况下正好是播种走满的代价。
+        //
+        // 现在：两段从同一口井里取水，主循环的判据是 `expanded + seedNodes >= nodeBudget`。
+        // **但 `Result.ExpandedNodes` 仍然只报主循环那一半**——它既有的语义是
+        // "最佳优先循环展开了多少个节点"（`PlanOracleCandidateBufferTests` 等处按这个
+        // 口径钉着具体数字），把它改成"含播种"会让那批断言全部失去意义，
+        // 而它们测的是别的东西。播种的消耗单列在 `SeedNodesUsed` 里。
+        var expanded = 0;
+        var seedNodes = 0;
+        if (deadline.HasBudget || !deadline.IsTimeBounded)
         {
             incumbentSteps = GreedyDiveForSeed(
-                kernel, start, horizonMs, maxDepth, candidateBuffer, deadline, nodeBudget, valueOf);
+                kernel, start, horizonMs, maxDepth, candidateBuffer, deadline,
+                SeedShareOf(nodeBudget), out seedNodes, valueOf, honorClock: false);
             if (incumbentSteps.Length > 0)
             {
                 incumbentScore = ScoreOfSteps(kernel, start, incumbentSteps, horizonMs);
@@ -499,7 +558,7 @@ public static class PlanDeadlineSearch
             // 但如果只查时钟，`nodeBudget` 就只在"一次 Run 恰好把资金花光"时才生效，
             // 而那样的搜索仍会把前沿吃穿——于是"相同输入必然相同轨迹"这条承诺
             // 在时钟会动的环境里根本无法兑现。
-            if (expanded >= nodeBudget)
+            if (expanded + seedNodes >= nodeBudget)
             {
                 stopReason = PlanSearchStopReason.NodeBudget;
                 break;
@@ -525,14 +584,14 @@ public static class PlanDeadlineSearch
                 {
                     incumbentScore = ledger;
                     incumbentEstimate = estimate;
-                    incumbentSteps = node.Steps;
+                    incumbentPath = node.Path;
                 }
 
                 continue;
             }
 
             // ---- 深度到顶：轨迹长度不完整，域也不完整 ----
-            if (node.Steps.Length >= maxDepth)
+            if ((node.Path?.Length ?? 0) >= maxDepth)
             {
                 truncated |= PlanSearchTruncation.Depth;
                 continue;
@@ -568,9 +627,7 @@ public static class PlanDeadlineSearch
                 }
                 else
                 {
-                    var advanceSteps = new PlanStep[node.Steps.Length + 1];
-                    node.Steps.CopyTo(advanceSteps, 0);
-                    advanceSteps[^1] = PlanStep.Advance(dueAt.DueAtMs);
+                    var advancePath = new PlanPathLink(PlanStep.Advance(dueAt.DueAtMs), node.Path, (node.Path?.Length ?? 0) + 1);
 
                     var advanceAccumulated = node.Accumulated + passive;
 
@@ -580,7 +637,7 @@ public static class PlanDeadlineSearch
                     // 于是"推进"与"做动作"的先后完全由那个常数决定，不是由收益决定。
                     var advanceRank = RankOf(advanceAccumulated, advanced, horizonMs, baselineValue, valueOf);
 
-                    frontier.Push(new PlanFrontierHeap.Entry(advanced, advanceSteps, advanceAccumulated, advanceRank));
+                    frontier.Push(new PlanFrontierHeap.Entry(advanced, advancePath, advanceAccumulated, advanceRank));
                 }
             }
 
@@ -597,12 +654,18 @@ public static class PlanDeadlineSearch
             {
                 var action = candidateBuffer[index];
 
-                // **展开前必须独立过 `IsLegal`。**
+                // **必须独立过 `IsLegal`：候选域与合法性是两个判据。**
                 //
-                // 旧实现只看 `Apply` 成不成功。而 `Apply` 比 `IsLegal` 宽松：
-                // 实测诗人内核上某些非法动作（复唱组没充能）`Apply` 仍然返回 true，
-                // 于是搜索会把一条**重放器会拒绝**的轨迹当成合法方案交出去。
-                // 同一条判据在下潜（`GreedyDiveForSeed`）里早就有了，主循环漏了。
+                // `Apply` 比 `IsLegal` 宽松（复唱组没充能时 `Apply` 仍返回 true），
+                // 所以"能 Apply"不等于"合法"；少这一步，搜索会把重放器会拒绝的轨迹
+                // 当成合法方案交出去（`AnActionThatApplyAcceptsIsNotExpandedUnlessItIsLegal`
+                // 就是钉这个的）。
+                //
+                // 这一步在现代内核上确实与 `CandidateActions` 内部的过滤重复，
+                // 实测每节点 26 条候选 × 一次 `IsLegal` ≈ 7.27 µs。但**不能靠契约省掉**：
+                // 搜索是通用算法，它无法假定内核守约，而"不守约的内核"正是
+                // `ScriptedKernel` 这类测试要覆盖的形状。省掉这 42% 的正确做法是
+                // 让 `CandidateActions` 自己变便宜（或把已判定的结果带出来），不是删掉判据。
                 if (!kernel.IsLegal(node.State, action, out _))
                     continue;
 
@@ -619,11 +682,9 @@ public static class PlanDeadlineSearch
                 var accumulated = node.Accumulated + reward;
                 var score = RankOf(accumulated, next, horizonMs, baselineValue, valueOf);
 
-                var steps = new PlanStep[node.Steps.Length + 1];
-                node.Steps.CopyTo(steps, 0);
-                steps[^1] = PlanStep.FromAction(action);
+                var actionPath = new PlanPathLink(PlanStep.FromAction(action), node.Path, (node.Path?.Length ?? 0) + 1);
 
-                frontier.Push(new PlanFrontierHeap.Entry(next, steps, accumulated, score));
+                frontier.Push(new PlanFrontierHeap.Entry(next, actionPath, accumulated, score));
             }
         }
 
@@ -643,6 +704,7 @@ public static class PlanDeadlineSearch
         }
 
         var elapsed = deadline.ElapsedMicroseconds;
+        incumbentSteps = incumbentPath is { } resolved ? PlanPathLink.ToArray(resolved) : incumbentSteps;
         if (incumbentSteps.Length == 0)
             return None(expanded, stopReason, elapsed, truncated);
 

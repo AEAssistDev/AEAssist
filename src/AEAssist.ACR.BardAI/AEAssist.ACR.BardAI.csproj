@@ -32,6 +32,13 @@
     <!-- 宿主按 `<程序集>.loc.<lang>.json` 找外部翻译源；两份表都要覆盖 LabelKey 全集。 -->
     <EmbeddedResource Include="loc\zh-CN.json" />
     <EmbeddedResource Include="loc\en.json" />
+    <!-- **值模型产物，编进单个 DLL**：W6 要求"打包单 DLL"，而 W4 的退出判据要求
+         "生产路径必须有实际 loader 和消费者，bundle 文件存在不算部署"。
+         所以它必须是嵌入资源而不是旁边的一个 JSON 文件——宿主那里只有一个 DLL。
+         逻辑名固定为 `AEAssist.ACR.BardAI.plan-model.bundle.json`，由
+         `BardModelBundleResource.ResourceName` 引用；两边改名会在启动时立刻抛。 -->
+    <EmbeddedResource Include="Resources\plan-model.bundle.json"
+                      LogicalName="AEAssist.ACR.BardAI.plan-model.bundle.json" />
   </ItemGroup>
   <!-- 起手序列与 plan 序列机是独立源码（`src/AEAssist.ACR.Shared/`）：链接进本程序集而不是引用工程
        ——ACR 包必须是单个 DLL，跨包引用会让 ALC 里的类型身份分叉。训练器的对照组读同一份形状。 -->

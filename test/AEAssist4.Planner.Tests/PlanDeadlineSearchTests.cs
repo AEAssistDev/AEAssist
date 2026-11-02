@@ -246,7 +246,9 @@ public sealed class PlanDeadlineSearchTests
             // 而下潜现在受预算约束（否则它会在 1µs 预算下照样付 14ms 墙钟）。
             var dive = PlanDeadlineSearch.GreedyDiveForSeed(
                 kernel, start, horizon, 40, buffer,
-                PlanDeadline.After(new FakeClock(), 1_000_000));
+                PlanDeadline.After(new FakeClock(), 1_000_000),
+                int.MaxValue,
+                out _);
             Assert.True(dive.Length > 0, $"h={horizonMs}: the dive must produce a trajectory");
 
             Assert.True(

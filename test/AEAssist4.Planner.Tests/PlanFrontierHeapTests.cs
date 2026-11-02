@@ -31,11 +31,11 @@ public sealed class PlanFrontierHeapTests
     private static PlanFrontierHeap.Entry Entry(float score, int depth)
     {
         // 用 `NowMs` 造出可区分的状态；depth 用步数体现。
-        var steps = new PlanStep[depth];
+        PlanPathLink? path = null;
         for (var index = 0; index < depth; index++)
-            steps[index] = PlanStep.Advance(600 * (index + 1));
+            path = new PlanPathLink(PlanStep.Advance(600 * (index + 1)), path, index + 1);
 
-        return new PlanFrontierHeap.Entry(StateAt(100 * depth), steps, score, score);
+        return new PlanFrontierHeap.Entry(StateAt(100 * depth), path, score, score);
     }
 
     /// <summary>**f 大者先出队。**</summary>
@@ -95,9 +95,9 @@ public sealed class PlanFrontierHeapTests
 
         // 同分 ⇒ 更深者先。用 `>= ` 比较而不是断言数组长度相等，
         // 避免 xUnit2013（那条规则针对"用 Equal 查集合大小"）。
-        var deepest = heap.Pop().Steps.Length;
-        var middle = heap.Pop().Steps.Length;
-        var shallowest = heap.Pop().Steps.Length;
+        var deepest = (heap.Pop().Path?.Length ?? 0);
+        var middle = (heap.Pop().Path?.Length ?? 0);
+        var shallowest = (heap.Pop().Path?.Length ?? 0);
 
         Assert.True(deepest == 3, $"the deepest entry must pop first, got depth {deepest}");
         Assert.True(middle == 2, $"then the middle, got depth {middle}");
@@ -118,9 +118,10 @@ public sealed class PlanFrontierHeapTests
         var heap = new PlanFrontierHeap();
 
         // 三条同分、同深、状态不同。
-        var first = new PlanFrontierHeap.Entry(StateAt(100), [PlanStep.Advance(600)], 1f, 1f);
-        var second = new PlanFrontierHeap.Entry(StateAt(200), [PlanStep.Advance(600)], 1f, 1f);
-        var third = new PlanFrontierHeap.Entry(StateAt(300), [PlanStep.Advance(600)], 1f, 1f);
+        var shared = new PlanPathLink(PlanStep.Advance(600), null, 1);
+        var first = new PlanFrontierHeap.Entry(StateAt(100), shared, 1f, 1f);
+        var second = new PlanFrontierHeap.Entry(StateAt(200), shared, 1f, 1f);
+        var third = new PlanFrontierHeap.Entry(StateAt(300), shared, 1f, 1f);
 
         heap.Push(first);
         heap.Push(second);

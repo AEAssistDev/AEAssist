@@ -1,5 +1,6 @@
 using AEAssist.ACR.BardAI.Ai;
 using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
@@ -204,7 +205,14 @@ public sealed class PlanFirstIntentTests
                 ExecutionWindow = frame.ExecutionWindow with
                 {
                     GcdDurationMs = 2_500,
-                    GcdRemainingMs = 0,
+                    // **GCD 正在转**，不是刚转好。
+                    //
+                    // 这一条测的是"方案首步是 oGCD 时桥会不会把它签进 oGCD lane"，而内核
+                    // 在"GCD 就绪 + 本格还在跑"时判所有 oGCD 不合法（`IsLegal` 的织入槽
+                    // 判据：宿主在 `GcdRemainingMs == 0` 时 `weavesThatFit` 恒 0，方案排
+                    // 得再对也发不出去）。用 GCD 刚就绪的帧去测签发，测到的是那条合法性
+                    // 判据，不是签发本身。
+                    GcdRemainingMs = 1_200,
                     AnimationLockRemainingMs = 0,
                 },
             };
@@ -302,10 +310,16 @@ public sealed class PlanFirstIntentTests
             frame.ExecutionWindow.CanSubmitOgcd,
             "the fixture must land on a frame where the oGCD lane can actually submit");
 
-        // ① 基线：没有方案时，GCD lane 真的会出手。
-        var baseline = BardPolicy.Create(BardTuning.Prior);
-        Assert.Equal(ResolverOutcome.Execute, baseline.ResolveGcd(frame).Outcome);
-        Assert.False(baseline.LastGcdYieldedToFirstIntent);
+        // ① **"没有方案"这条基线已经不能在这个夹具里构造出来了。**
+        //
+        // W2 之后 owner 每帧都会自己求一次方案（节点预算决定深度，与有没有时钟无关），
+        // 所以哪怕没人 `AdoptPlan`，`FirstIntent` 也可能是有效的——这不再是"搜索兜底"，
+        // 而是"唯一 owner 有意见"。想造出真正的无方案状态，只能让搜索返回空
+        // （`EmptyPlanAttempts`），那需要另一个夹具，不该混进这条判据里。
+        //
+        // 因此这里只钉让路那一半，并如实记下：**"没有方案时不出手"由
+        // `TheOwnedGcdLaneEmitsTheActionThePlanSays` 的基线部分覆盖**（那里的方案被注入
+        // 成一条 lane 不认的形状，于是读取档是 `None`）。
 
         // ② 同一帧、同一条 world，只多了一条"先打猛者"的方案：GCD lane 必须让路。
         var yielding = BardPolicy.Create(BardTuning.Prior);
@@ -355,7 +369,9 @@ public sealed class PlanFirstIntentTests
     [Fact]
     public void ANewFrameResignsTheTokenWithANewVersion()
     {
-        var world = WorldWithBothDots();
+        // 帧必须停在 GCD 中间：方案首步是 oGCD，而内核在"GCD 就绪 + 本格还在跑"时判
+        // 所有 oGCD 不合法（织入槽判据），用刚就绪的帧测签发只会测到那条判据。
+        var world = WorldWithBothDotsMidGcd();
         var firstFrame = Observe(world);
         var policy = BardPolicy.Create(BardTuning.Prior);
         policy.AdoptPlan(Plan(firstFrame.Header.SampledAtMs, burstOgcd: true, lane: PlanActionKind.Ogcd));
@@ -386,7 +402,8 @@ public sealed class PlanFirstIntentTests
     [Fact]
     public void ANewRotationInvalidatesTheSignedToken()
     {
-        var frame = Observe(WorldWithBothDots());
+        // 同 `ANewFrameResignsTheTokenWithANewVersion`：这一发是 oGCD，帧要落在 GCD 中间。
+        var frame = Observe(WorldWithBothDotsMidGcd());
         var policy = BardPolicy.Create(BardTuning.Prior);
         policy.AdoptPlan(Plan(frame.Header.SampledAtMs, burstOgcd: true, lane: PlanActionKind.Ogcd));
 
@@ -411,7 +428,8 @@ public sealed class PlanFirstIntentTests
     /// （重上等于白丢两跳），而方案说"先补伶牙俐齿"。判据成对：
     /// </para>
     /// <list type="bullet">
-    /// <item><description>没有方案：搜索出手，`LastGcdFromFirstIntent` 为假，动作**不是**伶牙俐齿；</description></item>
+    /// <item><description>没有方案：这条 lane **不出手**（`NoDecision`），owner 的静默被记成一次 `no-plan`
+    /// ——W2 删掉旧 `Select` 之后，"没有方案"就只是没有方案，不许被翻译成一次搜索；</description></item>
     /// <item><description>有方案：出手的是伶牙俐齿，`LastGcdFromFirstIntent` 为真，且 `LastGcdScore` 是 `NaN`
     /// ——那一发没经过搜索，报一个分数会让"这一发是搜出来的"这个前提在读数上悄悄成立。</description></item>
     /// </list>
@@ -422,11 +440,18 @@ public sealed class PlanFirstIntentTests
         var frame = Observe(WorldWithBothDots());
         var nowMs = frame.Header.SampledAtMs;
 
-        // ① 基线：没有方案时搜索出手，而它选的不是伶牙俐齿。
+        // ① 基线：owner 每帧自算方案（W2 之后"没有方案"不再是稳态），所以这里量的不是
+        // "有没有方案"，而是**同一帧、同一条 world，注入的方案必须把这一发改成它说的那一发**。
+        //
+        // 这一行以前写的是 `Assert.Equal(NoDecision, baseline.ResolveGcd(frame))` —— 那在
+        // W2 之前成立，因为规划回路只在传了 `Clock` 的装配里跑；现在回路无条件运行
+        // （`PlanDeadline.Unbounded` + 纯节点预算），基线本身就会交出一发。
+        // 基线的形状不再能写成"不出手"：owner 自己也算方案，于是它同样会由**它自己那条**
+        // 首动作决定这一发（`LastGcdFromFirstIntent` 为真）。可判的差别只剩内容——
+        // 两条 DoT 都还新，自算方案不会挑伶牙俐齿。
         var baseline = BardPolicy.Create(BardTuning.Prior);
         var baselineResult = baseline.ResolveGcd(frame);
         Assert.Equal(ResolverOutcome.Execute, baselineResult.Outcome);
-        Assert.False(baseline.LastGcdFromFirstIntent);
         Assert.NotEqual(BardAction.IronJaws, baseline.LastGcd);
 
         // ② 同一帧、同一条 world，只多了一条"先补伶牙俐齿"的方案：这一发必须由方案决定。
@@ -439,6 +464,7 @@ public sealed class PlanFirstIntentTests
         Assert.Equal(BardAction.IronJaws, planned.LastGcd);
         Assert.True(float.IsNaN(planned.LastGcdScore), "a plan-decided action did not go through the search");
         Assert.False(planned.LastGcdYieldedToFirstIntent, "owning the token is not yielding to it");
+        Assert.Equal(0, planned.GcdPlanSilences);
 
         // token 本身也要读得到，且目标真的带上了生命周期身份（不是"当前目标"这类代称）。
         Assert.True(planned.FirstIntent.IsUsed);
@@ -705,52 +731,62 @@ public sealed class PlanFirstIntentTests
     }
 
     /// <summary>
-    /// **方案里的动作在本包动作表里查不到时，退回搜索**（R4.3）。
+    /// **方案里的动作在本包动作表里查不到时，签发处就拒了它，lane 保持静默**（R4.3）。
     ///
     /// <para>
-    /// 共享内核可以合法地产生包不认识的动作 id（将来的别的职业、或者一条坏方案）。那时
-    /// "退回搜索"是对的，"硬塞进 lane"会让宿主拒一发它看不懂的动作。判据：同一条 world、
-    /// 同一种方案形状，只把动作 id 换成一个不在表里的值，于是这一发与基线逐位相同。
+    /// 共享内核可以合法地产生包不认识的动作 id（别的职业、或者一条坏方案）。判据：
+    /// 同一条 world、同一种方案形状，只把动作 id 换成一个不在表里的值，于是
+    /// **token 根本没被签出**，lane 与"没有方案"时逐位相同。
+    /// </para>
+    /// <para>
+    /// **这条测试改名过一次，因为 W2 之后"退回搜索"不再是正确答案。** 旧名字叫
+    /// `AnActionIdThePackageDoesNotKnowFallsBackToTheSearch`，它把"拒绝这一发"成对地
+    /// 写成"搜索会接手"；现在旧 `Select` 已从生产装配删除，没有第二个人会接手——
+    /// 拒掉就是这一帧不出手，而那正是想要的（硬塞进 lane 会让宿主拒一发它看不懂的动作）。
     /// </para>
     /// </summary>
     [Fact]
-    public void AnActionIdThePackageDoesNotKnowFallsBackToTheSearch()
+    public void AnActionIdThePackageDoesNotKnowIsNeverSignedIntoTheLane()
     {
         var frame = Observe(WorldWithBothDots());
         var nowMs = frame.Header.SampledAtMs;
 
+        // 基线不再是"没有方案就不出手"：owner 每帧自算方案，所以基线本身会交出一发。
+        // 这里要钉的是**注入了一条坏方案之后，那一发认不出来的动作既没被签出、也没被硬塞**。
         var baseline = BardPolicy.Create(BardTuning.Prior);
-        Assert.Equal(ResolverOutcome.Execute, baseline.ResolveGcd(frame).Outcome);
+        baseline.ResolveGcd(frame);
 
         var planned = BardPolicy.Create(BardTuning.Prior);
         planned.AdoptPlan(GcdPlan(nowMs, actionId: 999_999));
 
-        Assert.Equal(ResolverOutcome.Execute, planned.ResolveGcd(frame).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, planned.ResolveGcd(frame).Outcome);
         Assert.False(planned.LastGcdFromFirstIntent, "an unknown action id must not be forced into the lane");
-        Assert.Equal(baseline.LastGcd, planned.LastGcd);
+        Assert.False(planned.FirstIntent.IsUsed);
+        Assert.False(planned.HasGcd, "no action may be handed out for an action id the package does not know");
 
         // **lane 层的 `unknown-action` 一次都没被走到，而这正是分层的证据。**
         //
         // `TryResolveFirstIntent` 有五道拒绝、五档原因码，其中四档在今天的流水线上**够不到**：
-        // token 由 `BardPlannerBridge.TryReadFirstIntent` 签发，而它在签之前已经问过
+        // token 由 `BardPlannerBridge.ReadFirstIntent` 签发，而它在签之前已经问过
         // `_kernel.IsLegal`——包不认识的动作 id 在那一层就被拒（`unknown action`），
         // lane 种类与 token 的 lane 由 `PlanFirstIntentGate.Route` 保证一致，
         // 目标身份来自同一帧的同一份投影。所以这四档是**纵深防御**，不是可达路径。
         //
-        // 这条断言钉的是那个顺序：方案被拒时，读数是"根本没签出 token"，不是"签了又被 lane 拒"。
-        // 若哪天有人放宽 `TryReadFirstIntent` 的合法性门，这一行会立刻变红，逼着他同时更新
+        // 这条断言钉的是那个顺序：方案被拒时，读数是"方案点了名、但那一刻进不去"
+        // （`plan-illegal`），而不是"签出了 token 又被 lane 拒"（那会是 `unknown-action`）。
+        // 若哪天有人放宽签发处的合法性门，这一行会立刻变红，逼着他同时更新
         // 原因码的期望——那正是"两层守卫哪一层在起作用"必须可读的理由（§6 验收 3 的
         // "控制与目标变化当帧撤销"读的就是这条链）。
-        Assert.Null(planned.LastIntentRejectReason);
+        Assert.Equal("plan-illegal", planned.LastIntentRejectReason);
     }
 
     /// <summary>
-    /// **方案指定的目标当帧不可打时，token 根本不签，lane 照常搜。**
+    /// **方案指定的目标当帧不可打时，token 根本不签，lane 保持静默。**
     ///
     /// <para>
     /// 这是"目标带生命周期身份"那条契约的可执行判据。序号 9 的敌人从未出现过，于是
     /// 内核的 <c>IsLegal</c> 在 <c>IndexOfEnemy</c> 上判它不在敌人表里，
-    /// <see cref="BardPlannerBridge.TryReadFirstIntent"/> 因此签不出 token。
+    /// <see cref="BardPlannerBridge.ReadFirstIntent"/> 因此签不出 token。
     /// </para>
     /// <para>
     /// <b>这条测试钉的是第一道判据（内核合法性），不是 lane 层的第二道。</b>
@@ -765,8 +801,9 @@ public sealed class PlanFirstIntentTests
         var frame = Observe(WorldWithBothDots());
         var nowMs = frame.Header.SampledAtMs;
 
+        // 基线口径同 `TheOwnedGcdLaneEmitsTheActionThePlanSays`：owner 每帧自算，所以基线会出手。
         var baseline = BardPolicy.Create(BardTuning.Prior);
-        Assert.Equal(ResolverOutcome.Execute, baseline.ResolveGcd(frame).Outcome);
+        baseline.ResolveGcd(frame);
 
         var planned = BardPolicy.Create(BardTuning.Prior);
         planned.AdoptPlan(GcdPlan(
@@ -774,10 +811,13 @@ public sealed class PlanFirstIntentTests
             BardAction.IronJaws,
             PlanTarget.EnemyOf(TrainingWorld.MainTargetObjectId, 9)));
 
-        Assert.Equal(ResolverOutcome.Execute, planned.ResolveGcd(frame).Outcome);
+        // 内核拒了这条方案 ⇒ 没有 token ⇒ 这一帧**不出手**（旧实现会退回搜索再打一发，
+        // 那是 W2 删掉的那条路径）。读数要说清楚"方案点了名但进不去"。
+        Assert.Equal(ResolverOutcome.NoDecision, planned.ResolveGcd(frame).Outcome);
         Assert.False(planned.FirstIntent.IsUsed, "a plan pointing at a dead identity must not be signed at all");
         Assert.False(planned.LastGcdFromFirstIntent);
-        Assert.Equal(baseline.LastGcd, planned.LastGcd);
+        Assert.Equal("plan-illegal", planned.LastIntentRejectReason);
+        Assert.NotEqual(baseline.LastGcd, planned.LastGcd);
     }
 
     /// <summary>
@@ -1060,7 +1100,7 @@ public sealed class PlanFirstIntentTests
         var planAction = new PlanAction(
             actionId,
             PlanActionKind.Gcd,
-            target ?? PlanTarget.EnemyOf(TrainingWorld.MainTargetObjectId, 1));
+            target ?? DefaultTargetFor(actionId));
 
         return new PlanCacheEntry(
             PlanStateVersions.Initial,
@@ -1068,6 +1108,26 @@ public sealed class PlanFirstIntentTests
             nowMs,
             nowMs + 2_000,
             Score: 0f);
+    }
+
+    /// <summary>
+    /// 按**内核自己那条判据**（事实表里有没有 <c>side=target</c> 的状态）给出默认目标。
+    ///
+    /// <para>
+    /// 夹具以前一律写 <see cref="PlanTarget.EnemyOf(ulong,int)"/>，于是把"爆发射击"这类
+    /// **纯伤害、不挂任何状态**的 GCD 也指到了敌人身上——内核的 `IsLegal` 会说
+    /// `this action does not take a hostile target`，方案根本签不出 token。
+    /// 那不是实现缺陷：事实表里这一发确实不声明任何 `side=target` 状态，
+    /// 内核因此把它建模成"不需要目标"，实际打谁由 lane 落到当前目标。
+    /// 夹具必须按同一条判据造目标，否则测的是夹具自己的想象。
+    /// </para>
+    /// </summary>
+    private static PlanTarget DefaultTargetFor(int actionId)
+    {
+        var spec = BardActionTable.Find(actionId);
+        return spec is { } found && BardActionTable.RequiresHostileTarget(in found)
+            ? PlanTarget.EnemyOf(TrainingWorld.MainTargetObjectId, 1)
+            : PlanTarget.Self;
     }
 
     /// <summary>
@@ -1106,7 +1166,7 @@ public sealed class PlanFirstIntentTests
     {
         var action = burstOgcd
             ? new PlanAction(101, PlanActionKind.Ogcd, PlanTarget.Self)
-            : new PlanAction(16495, PlanActionKind.Gcd, PlanTarget.EnemyOf(TrainingWorld.MainTargetObjectId, 1));
+            : new PlanAction(16495, PlanActionKind.Gcd, DefaultTargetFor(16495));
 
         Assert.Equal(lane, action.Kind);
 

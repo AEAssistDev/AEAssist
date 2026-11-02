@@ -45,6 +45,24 @@ public sealed class BardRecoveryController
     private int _recoveryGcds;
     private long _recoveryCompletedAtMs = NeverMs;
     private long _dotGuardUntilMs = NeverMs;
+
+    /// <summary>
+    /// 复活后那条 DoT 重上门关掉的时刻（`NeverMs` = 没在恢复）。
+    ///
+    /// <para>
+    /// 暴露它的唯一理由是**把它变成规划约束**：这条门以前只活在 lane 的
+    /// `BlocksDotAfterResurrection` 里，而 W2 摘掉旧 `Select` 之后，"lane 拒了"已经没有
+    /// 第二个决策者接手。实测（死亡 10 000–18 000 的恢复场景）：方案首步是伶牙俐齿，
+    /// lane 以 `dot-guard` 拒、GCD lane 当帧静默，**复活后整整 10 秒零 GCD**（第一发在 28 000）。
+    /// 把同一件事写进 `PlanConstraintSet` 之后，内核自己就不会再提这一发（计划 §5 :107
+    /// "恢复限制进入合法性，选招仍归唯一 owner"）。
+    /// </para>
+    /// </summary>
+    public long DotGuardUntilMs => _dotGuardUntilMs;
+
+    /// <summary>这条 DoT 重上门还在生效（`[复活时刻, DotGuardUntilMs)` 的右端点还没到）。</summary>
+    public bool DotGuardActiveAt(long nowMs) =>
+        _dotGuardUntilMs != NeverMs && nowMs < _dotGuardUntilMs;
     // 恢复计数的去重：`RecordGcd` 会同时被决策与执行历史各喂一次，同一发的时间差不到 1.5 秒。
     private long _resurrectedAtElapsedMs = NeverMs;
     private long _recoveryLastGcdAtMs = NeverMs;

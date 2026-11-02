@@ -24,6 +24,45 @@ public sealed class BardPlanningKernel : IPlanningKernel
     private readonly long _animationLockMs;
     private readonly PlanConstraintSet? _constraints;
 
+    /// <summary>
+    /// 给一个目标铺 DoT 时，它至少要还能跳出这么多跳（4 跳 = 12 秒）。
+    ///
+    /// <para>
+    /// 取 4 是因为它是两条 DoT 里**更宽**的那一档下限（烈毒咬箭 4 跳、鸣神箭 5 跳），
+    /// 也就是这条门只会否掉"明显跳不完"的情形（目标只剩一两跳的空间），
+    /// 不会替估值决定"这一发值不值得"。门槛再抬就会变成第二套策略判据，
+    /// 而那正是 `docs/ai-acr/negative-results.md` 记着的坑。
+    /// </para>
+    /// </summary>
+    private const int MinimumDotTicks = 4;
+
+    /// <summary>
+    /// 预拉保护期：**会命中目标的动作**，它的伤害生效时刻必须落在开怪前最后这么多毫秒之内。
+    ///
+    /// <para>
+    /// 这一条是硬约束："倒计时还剩 300 ms 之前就把 Boss 拉起来"是不允许的。
+    /// </para>
+    /// </summary>
+    private const long PrePullLandingGuardMs = 300;
+
+    /// <summary>
+    /// "按下技能 → 伤害真正生效"的延迟：真机上这段大约一到一秒半。
+    ///
+    /// <para>
+    /// **为什么必须显式建模**：事实表里诗人所有 GCD 的 `CastMs` 都是 0（瞬发武器技能没有读条），
+    /// 于是"生效时刻 = 当前时刻"在数据上看着是对的，实际不是——按下与伤害落地之间隔着动画锁、
+    /// 服务端结算与回包。少了这一段，任何"提前按下去、让伤害卡在开怪那一瞬落地"的预拉
+    /// 都无法表达，只能靠宿主写死一个 1.5 秒窗口。
+    /// </para>
+    /// <para>
+    /// **1 200 这个值是从观测反推的，不是拍的**：玩家普遍把第一发 DoT 压在倒计时剩 1.5 秒左右，
+    /// 而判据要求伤害不能在还剩 300 ms 之前落地。两者相减正好 1 200 ms ⇒
+    /// "剩 1 500 ms 时按下 ⇒ 1 200 ms 后落地 ⇒ 落在剩 300 ms 的位置"，恰好踩在线上被允许；
+    /// 再早（剩 1 600 ms 按下）就会被这条门拒掉。
+    /// </para>
+    /// </summary>
+    private const long PrePullLandingDelayMs = 1_200;
+
     /// <summary>构造诗人内核。</summary>
     /// <param name="horizonMs">搜索视界。</param>
     /// <param name="animationLockMs">默认动画锁（事实表里每个动作自带，这个只是兜底）。</param>
@@ -492,6 +531,20 @@ public sealed class BardPlanningKernel : IPlanningKernel
                 return false;
             }
 
+            // **时间轴上的锁行动窗口，对等待同样是区间判定。**
+            //
+            // 与上面那条约束同一个理由：等待要么整段落在锁之外，要么就不合法。只判发起时刻
+            // 会让"在锁开始前一毫秒发起、一直等到锁结束之后"这一手在实现上合法，
+            // 而那正是这条判据想禁止的形状（锁住的是"能不能做决定"）。
+            //
+            // 端点口径与 `IsProhibitedOver` 一致：等待覆盖 (NowMs, WaitUntilMs]，锁覆盖 [StartMs, EndMs)，
+            // 因此"刚好等到锁开始那一毫秒"合法（两段相接不相交），"落到锁中间"与"跨过锁末"都不合法。
+            if (SpansDeclaredActionLock(state, state.NowMs, action.WaitUntilMs))
+            {
+                reason = "wait spans a declared action-lock window";
+                return false;
+            }
+
             reason = null;
             return true;
         }
@@ -513,6 +566,22 @@ public sealed class BardPlanningKernel : IPlanningKernel
             return false;
         }
 
+        // 织入容量：**宿主的读数进状态之后，这里才判得对。**
+        //
+        // 逆着写过两版都错：写成 `IsLegal` 的硬判据会让内核与世界分叉（GCD 就绪时游戏里
+        // oGCD 随时可用），写成候选域的过滤又会让第一发之前（GCD 也是"就绪且在跑"）连
+        // 起手都做不了。真正的缺口是**内核不知道宿主这一格接不接得住**，于是它把一发
+        // 交不出去的能力技忠实地排成首步，两条 lane 互让、整格空转（实测复活后 10 秒零动作）。
+        //
+        // 现在容量是状态里的一个读数（`WeaveSlotsAvailable` + `WeaveCapacityKnown`）：
+        // 内核照常认为"能做"，只是把它排到下一格；`WeaveCapacityKnown == false`（夹具、
+        // 教师、离线标签）时这条门完全不参与，判定与以前逐位相同。
+        if (!spec.IsGcd && state.WeaveCapacityKnown && state.WeaveSlotsAvailable <= 0)
+        {
+            reason = "the host has no weave slot open this frame";
+            return false;
+        }
+
         // 动画锁挡**所有**动作，GCD 也挡。世界侧 `IsReady` 对三种 kind 一视同仁地要求
         // `_animationLockMs <= 0`，而 `UseAction` 给每一发（GCD 与 oGCD 一样）都抬高它——
         // 只给 oGCD 记账会让内核认为"GCD 之后可以立刻接一发 oGCD（甚至立刻下一发 GCD）"。
@@ -527,6 +596,69 @@ public sealed class BardPlanningKernel : IPlanningKernel
         if (state.AnimationLockRemainingMs > 0)
         {
             reason = "the animation lock is still running";
+            return false;
+        }
+
+        // **时间轴：按生效时刻判，不按发起时刻判。**
+        //
+        // 这一条与 W2 那条"可提交时刻 ≠ 生效时刻"是同一件事的另一面：GCD 有 500 ms 提前排队窗，
+        // 一发在 t 提交的 GCD 在 t+500 才生效。用发起时刻去判"会不会落在升空里"，
+        // 判的其实是上一格，误差正好一整格——而且在读数上完全看不出来（动作合法、也真的放出去了）。
+        // `EffectiveInstantOf` 是 `ApplyAction` 结算复唱与跳伤用的同一个算式，这里复用它是刻意的：
+        // 合法性说的"生效"必须与转移说的"生效"是同一个时刻，否则两者会在边界上互相打架。
+        var effectiveMs = EffectiveInstantOf(state.NowMs, spec);
+
+        // **预拉：提前出手不能把战斗拉起来。**
+        //
+        // 倒计时期间有一类动作可以在开怪前落地而**不造成伤害**：自身 buff（猛者/战斗之声/光明神/
+        // 纷乱箭/放浪神）、爆发药、位移。它们的落地时刻早于开怪完全没有副作用——真机上爆发药可以
+        // 提前几秒喝，增益类技能也可以在开怪前就挂上。另一类动作会立刻命中目标（GCD 武器技能、
+        // 直接伤害的能力技），它们一旦在开怪前生效就把 Boss 拉起来了。
+        //
+        // 所以这条门按**落地时刻**判，而不是按动作 id 判：
+        //
+        //   落地时刻 = 生效时刻 + `PrePullLandingDelayMs`
+        //            = （现在 + 读条）+ 按下到伤害生效的那段延迟
+        //
+        // 判据只有一条：**会命中目标的动作，伤害不许在"开怪前还剩 `PrePullLandingGuardMs` 之前"
+        // 落地**。于是"提前多少毫秒可以按下"是**算出来的**：读条 0 的瞬发 GCD 在剩 1 500 ms 时
+        // 按下 ⇒ 落地落在剩 300 ms 处，恰好踩线；剩 1 600 ms 时按下就超了。
+        //
+        // **为什么不做成"哪些 id 可以预拉"的名单**：名单是死数据，发一个新技能就要改一处，
+        // 而且它表达不了"同一发在还剩 2 秒时能拉、还剩 5 秒时不能拉"。判据要的是**时刻**。
+        //
+        // **不命中目标的动作不受这条门约束**：自身 buff 与爆发药在开怪前生效本来就没有副作用，
+        // 能提前多久由复唱/量谱/药水冷却决定。
+        if (state.InCountdown)
+        {
+            var pullAtMs = state.PullAtMs;
+            if (PlannerClock.IsKnown(pullAtMs))
+            {
+                var hitsTarget = spec.Potency > 0f || BardActionTable.RequiresHostileTarget(spec);
+                if (hitsTarget)
+                {
+                    var landingMs = effectiveMs + PrePullLandingDelayMs;
+                    var earliestAllowedMs = pullAtMs - PrePullLandingGuardMs;
+                    if (landingMs < earliestAllowedMs)
+                    {
+                        reason = "this action would land at "
+                            + landingMs
+                            + " ms, "
+                            + (earliestAllowedMs - landingMs)
+                            + " ms before the pre-pull line of "
+                            + earliestAllowedMs
+                            + " ms (the pull is at "
+                            + pullAtMs
+                            + " ms)";
+                        return false;
+                    }
+                }
+            }
+        }
+
+        if (state.IsInsideDeclaredActionLockWindow(effectiveMs))
+        {
+            reason = "the action lands inside a known action-lock window";
             return false;
         }
 
@@ -567,9 +699,26 @@ public sealed class BardPlanningKernel : IPlanningKernel
             //
             // **必须把目标一起传进去**：开场两只敌人时"A 现在无敌"与"B 现在能打"可以同时成立，
             // 只按时刻判会让给 A 声明的窗口把打 B 的动作也挡掉（多挡比少挡更难发现）。
-            if (state.IsInsideDeclaredTargetableWindow(state.NowMs, action.Target.Enemy) == false)
+            //
+            // 判的是**生效时刻**（`effectiveMs`），与上面锁行动窗、与 `ApplyAction` 的结算时刻同一个口径。
+            if (state.IsInsideDeclaredTargetableWindow(effectiveMs, action.Target.Enemy) == false)
             {
                 reason = "a declared targetable window says this instant cannot be attacked";
+                return false;
+            }
+
+            // **时间轴宣布的不可选中区间，按生效时刻否决。**
+            //
+            // 与上面那条是互补的两种声明：那条说"什么时候行"，这条说"什么时候不行"。
+            // 少了这一条会怎样：`BardObservation` 只把时间轴的 `despawnMs` 与 DoT 黑名单读进去，
+            // 窗口只影响"窗起点怎么选"，**不影响合法性**——于是"20 秒后升空 8 秒"这条声明
+            // 在搜索里完全不存在，爆发照样压在窗里，读数上一切正常。
+            //
+            // 与槽位读数（`Enemies[i].IsActionable`）的关系：那一刻的真实可选中性只能由**当前帧**
+            // 回答，将来还没有发生。所以两者都必须有：槽位管"现在能不能打"，这条管"这一发落地时能不能打"。
+            if (state.IsInsideDeclaredUntargetableWindow(effectiveMs, action.Target.Enemy))
+            {
+                reason = "the action lands inside a known untargetable window";
                 return false;
             }
 
@@ -580,6 +729,29 @@ public sealed class BardPlanningKernel : IPlanningKernel
             {
                 reason = $"the target is out of range ({distance / 1_000f} yalms > {spec.RangeYalms} yalms)";
                 return false;
+            }
+
+            // **DoT 要跳得完才铺。**
+            //
+            // 一条 DoT 的价值全在跳数上，而跳数被"目标还能在场多久"截断：给一个 3 秒后消失的
+            // 目标铺 45 秒 DoT，一条也跳不出来，可是估值只按 `ExpiresAtMs` 算满跳
+            // （`BardRewardModel.PassiveValueOver` 不知道目标会先走），于是它会**优先**挑这个目标
+            // ——越是要死的目标越"便宜地"拿到一条满额收益。这不是策略口味问题：把收益算对的前提
+            // 是"这条 DoT 真的会跳"，而那个前提由寿命决定，所以判据属于合法性。
+            //
+            // 门槛 4 跳（12 秒）取的是现有搜索侧对烈毒咬箭的下限（`RequiredDotTicks`），
+            // 也就是两条 DoT 里**更宽**的那一档：它只会否掉明显跳不完的情形，不会替估值
+            // 决定"这一发值不值得"。
+            //
+            // 寿命未知（-1）时放行：不知道就交给估值，不据此拒绝（与距离未知时不判射程同口径）。
+            if (BardActionTable.IsDotAction(spec))
+            {
+                var ticks = state.Enemies[enemyIndex].DotTicksWithin(GeneratedFacts.DotDurationMs, GeneratedFacts.DotTickMs);
+                if (ticks < MinimumDotTicks)
+                {
+                    reason = $"the target will only live {ticks} dot ticks, below the {MinimumDotTicks}-tick floor";
+                    return false;
+                }
             }
         }
 
@@ -686,6 +858,20 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 症状：`PlansAdopted > 0`、`SubmissionHandedOut == 0`、GCD 全程由旧束搜索兜住。
             if (BardActionTable.IsSuperseded(spec.ActionId))
                 continue;
+
+            // **oGCD 不因"GCD 已就绪"被排除，这里也不判。**
+            //
+            // 我先后把这个条件试过两个位置，都错了：
+            //   * 放进 `IsLegal` ⇒ 内核说"非法"、世界说"合法"，`BardWorldParityTests` 在歌 116 上
+            //     当场分叉，28 条红；
+            //   * 放进这里（候选域）⇒ `CandidateDomainCoversEveryActionKind` 看不到 `Ogcd`，
+            //     20 条红——而且**语义上就错**：开场第一发之前 GCD 就是"就绪且周期在跑"，
+            //     真实玩法里那时照样放爆发药与猛者/战斗之声，把它们排除掉连起手都做不了。
+            //
+            // 真正的缺陷不在"该不该考虑 oGCD"，而在**宿主把这一刻的容量算成了 0**：
+            // `weavesThatFit` 的分子 `GcdRemainingMs - 锁 - 延迟 - 余量` 在 `GcdRemainingMs == 0`
+            // 时必然为负，于是"GCD 已转好、还没交下一发"这个瞬间任何 oGCD 都被拒。
+            // 那是装配的窗口算术，修在 `CombatScheduler.CalculateWindow`（见那里的 `standaloneOgcd`）。
 
             if (BardActionTable.RequiresHostileTarget(spec))
             {
@@ -963,6 +1149,60 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// </list>
     /// </summary>
     public static long EffectiveInstantOf(long nowMs, in BardActionSpec spec) => nowMs + spec.CastMs;
+
+    /// <summary>
+    /// <c>(fromMs, toMs]</c> 这一段里有没有任何一刻落在**已声明的锁行动区间**内。
+    ///
+    /// <para>
+    /// 端点口径跟 <see cref="PlanConstraintSet.IsProhibitedOver"/> 完全一致：等待覆盖
+    /// <c>(fromMs, toMs]</c>（左开右闭），锁覆盖 <c>[StartMs, EndMs)</c>。于是"刚好等到锁开始
+    /// 那一毫秒"（<c>toMs == StartMs</c>）合法——两段相接不相交；"落到锁中间"与"跨过锁末"都不合法。
+    /// </para>
+    /// <para>
+    /// 实现上不做逐毫秒扫描：对每条锁区间判一次相交即可，条数是 `TimelineEventCount`（个位数）。
+    /// 这也解释了为什么它不复用 <see cref="PlannerState.IsInsideDeclaredActionLockWindow"/>——
+    /// 那个是点查询，区间判定要靠两端的比较。
+    /// </para>
+    /// </summary>
+    private static bool SpansDeclaredActionLock(in PlannerState state, long fromMs, long toMs)
+    {
+        if (toMs <= fromMs)
+            return false;
+
+        for (var index = 0; index < state.TimelineEventCount; index++)
+        {
+            var slot = state.TimelineEvents[index];
+            if (slot.Kind != PlanTimelineEventKind.ActionLockWindow || !slot.Stamp.IsReliable)
+                continue;
+
+            // 终点不可用时按"一直锁着"读，与点查询那边同口径。
+            var start = slot.AtMs;
+            var end = PlannerClock.IsKnown(slot.EndMs) && slot.EndMs > slot.AtMs
+                ? slot.EndMs
+                : long.MaxValue;
+
+            // 半开区间相交：锁是 [start, end)，等待是 (from, to]，两者有交集当且仅当
+            // 存在整数毫秒 t 同时满足 start <= t < end 与 from < t <= to。
+            // 也就是 max(start, from + 1) <= min(end - 1, to)。
+            //
+            // 拆成两个比较而不是真的算 max/min：`end` 可能是 `long.MaxValue`（终点未知），
+            // 而 `long.MaxValue - 1` 虽然不溢出、`from + 1` 在极端值上会——保持纯比较更省心。
+            if (start > toMs)
+                continue;
+            if (fromMs >= end)
+                continue;
+
+            // 到这里两段[大致]重叠，只剩一种合法情形要排掉：等待**正好结束在锁开始**那一刻
+            // （toMs == start）。那时 (from, to] 与 [start, end) 相接而不相交。
+            if (toMs == start)
+                continue;
+
+            return true;
+        }
+
+        return false;
+    }
+
     private static void ApplyGaugeEffects(ref PlannerState state, in BardActionSpec spec, long effectiveAtMs)
     {
         foreach (var effect in spec.GaugeEffects)

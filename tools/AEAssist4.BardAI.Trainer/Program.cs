@@ -13,7 +13,8 @@ namespace AEAssist4.BardAI.Trainer;
 ///   fflogs-* — 国服 FFLogs 参考循环 / boss 轴的导入；
 ///   fflogs-v2-* — FFLogs v2（OAuth + GraphQL）下载完整事件流并跑探针（不建世界、不认 `CliOptions`）；
 ///   death-recovery — P2.5 死亡/复活恢复矩阵：boss × 死亡时刻 × 目标数，逐格对同窗无死亡基线；
-///   ogcd-loss — P4 测量：每 boss 一场默认臂，统计 SecondOgcd 的 planned/recovered/replaced/lost。
+///   ogcd-loss — P4 测量：每 boss 一场默认臂，统计 SecondOgcd 的 planned/recovered/replaced/lost；
+///   plan-model-reading — 端到端对照：同一批 seed 各跑一次"装模型 / 闭式兜底"，产出 W4-cert 要的读数。
 ///
 /// 除 `trace` 外默认都跑**四个场景**（正常 / 关爆发 / 关 DoT / 禁用技能）：
 /// 训练与评测必须看同一组局面，否则"受限时还能不能打"没有任何读数。
@@ -204,6 +205,7 @@ internal static class Program
                 "trace" => EpisodeCommands.Trace(options),
                 "death-recovery" => DeathRecoveryMatrix.Run(options),
                 "ogcd-loss" => OgcdLossRunner.Run(options),
+                "plan-model-reading" => PlanModelReadingCommand.Run(options),
                 _ => UnknownCommand(mode),
             };
 
@@ -241,11 +243,11 @@ internal static class Program
             AEAssist4.BardAI.Trainer
 
               baseline [--episode-ms=150000] [--weights=path] [--schedule=free|demo|immune]
-                       [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
+                       [--opener=none|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
               train    [--generations=200] [--population=24] [--sigma=0.05] [--lr=0.05]
                        [--episode-ms=150000] [--threads=N] [--seed=N] [--perturb=<seed>] [--weights=path]
-                       [--free-only] [--opener=none|prepull|3g100|…] [--schedule=free|demo|immune]
+                       [--free-only] [--opener=none|3g100|…] [--schedule=free|demo|immune]
                        [--death-family] [--ruler=off|from:to] [--sigma-scale=off|auto|path]
                        [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
                        [--ogcd-per-slot=N] [--gcd-branches=N]
@@ -274,7 +276,7 @@ internal static class Program
                        (skipped by --report-only) / 2 bad arguments or files.
 
               eval     --weights=path [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
-                       [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
+                       [--opener=none|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
                        [--suite=train|heldout|selection|reference|death] [--against=path]
                        [--threads=N] [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
@@ -419,7 +421,7 @@ internal static class Program
                        把权重 + 它所属的候选空间哈希打成一个可拒绝的交付文件。
                        不给 --weights 时导出包内嵌的那一份；打印 bundle/catalog 哈希。
               trace    --weights=path [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
-                       [--opener=none|prepull|3g100|…] [--rotation=ai|handwritten]
+                       [--opener=none|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
                death-recovery --weights=path --allow-research [--out=artifacts/reports/death-recovery]
                         [--bosses=lindwurm,m1s,m2s] [--death-ms=8000]
@@ -445,6 +447,20 @@ internal static class Program
                         refulgent-arrow / other). Writes report.md and report.json. Read-only: the
                         diagnostic never feeds back into the decision, score or search buffers.
 
+               plan-model-reading --model=artifacts/planner/dev/plan-model.bundle.json
+                        [--weights=path] [--seeds=10000:10005] [--episode-ms=150000] [--schedule=free]
+                        [--out=artifacts/planner/dev/plan-model.reading.json]
+                        End-to-end potency reading for a candidate value model: the same seeds and the same
+                        world run twice, once with the model wired into BardPolicyOptions.ValueModel and once
+                        on the closed-form fallback, so the delta is the model's contribution and nothing else.
+                        Writes a PlanProductionReading (instrument=trainer:bard-episode-runner) that
+                        `certify-model --reading=` consumes. Loads the bundle through PlanModelIdentity +
+                        PlanModelBundleLoader first: a bundle production would refuse is never measured.
+                        Seeds outside train/validation are rejected — a certification reading is an
+                        iteration step and may not burn the sealed set. Exit: 0 measured and the candidate is
+                        at least as good as the baseline / 1 the candidate scored below it (that is exactly
+                        the certificate gate's WorseThanBaseline verdict) / 2 bad arguments or files.
+
             场景：不给限制参数时 baseline/eval 跑全部四个场景（正常/关爆发/关 DoT/禁用）；
             trace 只跑正常场景。给了任一限制参数就只跑那一个组合。
             时间轴：free = 木桩全程可打（默认，150 秒）；demo = 十分钟、六段"上天/锁行动"（策略看得见）；
@@ -452,8 +468,8 @@ internal static class Program
             里的 boss 轴（实战标定，一个 boss 一份）按 id 取用——例如 lindwurm = 国服 FFLogs encounter 104
             前 20 诗人标定的实战时间轴（209.9~221.5s 一段 Untargetable，总长 390 秒）。
             给了非 free 的时间轴而没给 --episode-ms 时，时长按"最后一个窗口 + 1 分钟"自动取。
-            起手：默认 3g100（生产同款固定序列）；`prepull` = 只钉住倒计时 1.5 秒的狂风蚀箭、
-            其余交给策略；`none` = 连那一发也不钉。
+            起手：默认 3g100（生产同款固定序列）；`none` = 连起手也交给策略。
+            （`prepull` 已取消：倒计时期间的出手改由规划器按落地延迟算，不再有一条写死 id 的 plan。）
             rotation：ai（默认）或 handwritten（手写 3G 起手 + 优先级表，对照臂，不需要 --weights）。
             suite=selection：训练器跨代选优用的**固定选择集**（free/burst-locked/dot-locked/banned/lindwurm，
             见 docs/contracts/objective-v2.md §3）；轮换禁用与 mix* 只服务候选 fitness。

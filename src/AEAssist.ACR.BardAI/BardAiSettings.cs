@@ -68,8 +68,8 @@ public static class BardAiSettings
         BardActions.Defs,
         static def => new UiOption(def.Key.Value, "ai.bard.action." + def.Key.Value));
 
-    // 起手候选项：六套内置起手（与手写包同一份数据 `BardOpeners`），取值是短名，标签单独一条文案；
-    // `prepull` 是本包自己的对照版（只预铺狂风，起手交给策略）。
+    // 起手候选项：六套内置起手（与手写包同一份数据 `BardOpeners`），取值是短名，标签单独一条文案。
+    // **不再有 `prepull` 那一项**：倒计时期间出手什么、提前多久，现在由规划器按落地延迟自己算。
     private static readonly IReadOnlyList<UiOption> OpenerOptions =
     [
         new UiOption("1g100", "ai.bard.opener.1g100"),
@@ -78,12 +78,17 @@ public static class BardAiSettings
         new UiOption("3g7080", "ai.bard.opener.3g7080"),
         new UiOption("5g70", "ai.bard.opener.5g70"),
         new UiOption("fr100", "ai.bard.opener.fr100"),
-        new UiOption("prepull", "ai.bard.opener.prepull"),
     ];
 
     /// <summary>设置项 <see cref="Opener"/> 的短名 → plan key；未知值回退到内置默认（3G100）。</summary>
+    /// <remarks>
+    /// 以前这里有一条 `opener == "prepull"` 的分支，指向本包自己那套"只钉一条预铺 DoT"的 plan。
+    /// 那套已经删掉（预拉现在由规划器按落地延迟自己算），于是这里只剩"把短名映射到
+    /// `BardOpeners` 的 plan key"这一件事。传 `"prepull"` 会回退到内置默认——
+    /// 与传任何未知短名同一待遇，不会静默变成另一套逻辑。
+    /// </remarks>
     public static string KeyForOpener(string? opener)
-        => opener == "prepull" ? BardAiPlans.PrepullKey : BardOpeners.KeyForSetting(opener) ?? BardOpeners.Default;
+        => BardOpeners.KeyForSetting(opener) ?? BardOpeners.Default;
 
     /// <summary>控制面板：三个"实战里要能立刻改"的开关/清单 + 一个恢复按钮。</summary>
     private static readonly IReadOnlyList<UiControl> Controls =

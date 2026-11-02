@@ -25,9 +25,9 @@ public sealed class PlanModelBundleTests
 {
     private static string Hash(char c) => new(c, 64);
 
-    // 一个恒等归一 + 隐层宽 2 的最小可装载模型。
+    // 一个恒等归一 + 本 build 固定拓扑（两层 64）的可装载模型。
     private static PlanModelBundle Bundle(
-        int hiddenCount = 2,
+        int hiddenCount = PlanMlp.HiddenCount,
         PlanActivation activation = PlanActivation.Relu,
         string? facts = null,
         string? mechanics = null,
@@ -43,22 +43,16 @@ public sealed class PlanModelBundleTests
         string? createdUtc = "2026-10-30T00:00:00.0000000Z")
     {
         var normalizationValue = normalization ?? PlanFeatureNormalization.Identity;
-        var actualWeights = weights ?? ZeroWeights(hiddenCount);
+        var actualWeights = weights ?? ZeroWeights();
 
         // 黄金向量默认按**完好**的形状与权重算：本组测试里有几条故意把权重/激活/隐层宽弄坏，
         // 那种情况下必须给出一份完好的黄金向量，否则夹具本身会先被 `PlanMlp` 拒掉
         // （而"坏权重进不了 `PlanMlp`"正是它的职责）。装载器的形状判据排在黄金对账之前，
-        // 所以"黄金向量是按 2 宽算的、产物却声明 0 宽"不会影响那几条测试要钉的结论。
-        var goldenHidden = hiddenCount > 0 && hiddenCount <= PlanMlp.MaxHiddenCount ? hiddenCount : 2;
-        var goldenWeights = actualWeights.All(float.IsFinite) && actualWeights.Count == PlanMlp.WeightCountFor(goldenHidden)
+        // 所以"黄金向量是按固定拓扑算的、产物却声明别的宽"不会影响那几条测试要钉的结论。
+        var goldenWeights = actualWeights.All(float.IsFinite) && actualWeights.Count == PlanMlp.WeightCount
             ? actualWeights
-            : ZeroWeights(goldenHidden);
-        var goldenActivation = activation is PlanActivation.Relu or PlanActivation.Tanh or PlanActivation.Identity
-            ? activation
-            : PlanActivation.Relu;
+            : ZeroWeights();
         var goldenValue = golden ?? BuildGolden(
-            goldenHidden,
-            goldenActivation,
             normalizationValue,
             goldenWeights,
             inputLowerBound,
@@ -88,12 +82,13 @@ public sealed class PlanModelBundleTests
 
     // 全零权重：输出恒等于 outputBias（0），于是黄金向量的期望值也是 0——
     // 这刻意让"隐层偏置没被加上"这类错误看不出来，所以另写一条非零权重的测试。
-    private static float[] ZeroWeights(int hiddenCount) => new float[PlanMlp.WeightCountFor(hiddenCount)];
+    private static float[] ZeroWeights() => new float[PlanMlp.WeightCount];
 
-    // 一组非零权重：隐层偏置非零、输出权重非零，于是任何"漏加某一项"的实现都会给出不同读数。
-    private static float[] WeightsWithBias(int hiddenCount)
+    // 一组非零权重：两层偏置都非零、输出权重非零，于是任何"漏加某一项"或"漏掉某一层"
+    // 的实现都会给出不同读数。
+    private static float[] WeightsWithBias()
     {
-        var weights = new float[PlanMlp.WeightCountFor(hiddenCount)];
+        var weights = new float[PlanMlp.WeightCount];
         for (var index = 0; index < weights.Length; index++)
             weights[index] = 0.01f * (index + 1);
         return weights;
@@ -103,15 +98,12 @@ public sealed class PlanModelBundleTests
     // `activationForGolden` 与 `weightsForGolden` 允许与产物不同：本组里"产物坏了"的那几条
     // 要的是一份**完好**的黄金向量，否则夹具会先被 `PlanMlp` 拒掉。
     private static PlanGoldenVector[] BuildGolden(
-        int hiddenCount,
-        PlanActivation activation,
         PlanFeatureNormalization normalization,
         IReadOnlyList<float> weights,
         float lower,
-        float upper,
-        PlanActivation? activationForGolden = null)
+        float upper)
     {
-        var mlp = new PlanMlp(hiddenCount, activationForGolden ?? activation, [.. weights]);
+        var mlp = new PlanMlp([.. weights]);
         var kinds = new[]
         {
             PlanGoldenVectorKind.Sample,
@@ -184,7 +176,7 @@ public sealed class PlanModelBundleTests
     [Fact]
     public void AWeightCountThatDoesNotMatchTheShapeIsRejected()
     {
-        var weights = new float[PlanMlp.WeightCountFor(2) + 1];
+        var weights = new float[PlanMlp.WeightCount + 1];
 
         var verdict = PlanModelBundleLoader.Inspect(Bundle(weights: weights), Environment());
 
@@ -196,7 +188,7 @@ public sealed class PlanModelBundleTests
     [Fact]
     public void ANonFiniteWeightIsRejected()
     {
-        var weights = ZeroWeights(2);
+        var weights = ZeroWeights();
         weights[3] = float.NaN;
 
         Assert.Equal(
@@ -228,7 +220,7 @@ public sealed class PlanModelBundleTests
     [Fact]
     public void AMissingGoldenCategoryIsRejected()
     {
-        var complete = BuildGolden(2, PlanActivation.Relu, PlanFeatureNormalization.Identity, ZeroWeights(2), -1e9f, 1e9f);
+        var complete = BuildGolden(PlanFeatureNormalization.Identity, ZeroWeights(), -1e9f, 1e9f);
 
         var withoutMissing = Array.FindAll(complete, vector => vector.Kind != PlanGoldenVectorKind.MissingInput);
         Assert.Equal(
@@ -261,8 +253,8 @@ public sealed class PlanModelBundleTests
     public void AGoldenMismatchIsRejected()
     {
         // 非零权重才让对账有意义：全零权重下两条不同的前向仍然给出同一个 0。
-        var good = WeightsWithBias(2);
-        var golden = BuildGolden(2, PlanActivation.Relu, PlanFeatureNormalization.Identity, good, -1e9f, 1e9f);
+        var good = WeightsWithBias();
+        var golden = BuildGolden(PlanFeatureNormalization.Identity, good, -1e9f, 1e9f);
 
         var tampered = (float[])good.Clone();
         tampered[0] += 10f;
@@ -338,7 +330,7 @@ public sealed class PlanModelBundleTests
     public void TheHashCoversContentAndNotTheExportStamp()
     {
         var first = Bundle();
-        var second = Bundle(weights: WeightsWithBias(2));
+        var second = Bundle(weights: WeightsWithBias());
 
         Assert.NotEqual(first.Hash, second.Hash);
 
@@ -357,8 +349,8 @@ public sealed class PlanModelBundleTests
     [Fact]
     public void TheToleranceComesFromTheLoadEnvironmentNotFromTheBundle()
     {
-        var good = WeightsWithBias(2);
-        var golden = BuildGolden(2, PlanActivation.Relu, PlanFeatureNormalization.Identity, good, -1e9f, 1e9f);
+        var good = WeightsWithBias();
+        var golden = BuildGolden(PlanFeatureNormalization.Identity, good, -1e9f, 1e9f);
 
         var tampered = (float[])good.Clone();
         tampered[0] += 0.5f;
@@ -369,9 +361,15 @@ public sealed class PlanModelBundleTests
             PlanBundleRejection.GoldenMismatch,
             PlanModelBundleLoader.Inspect(loose, Environment()).Rejection);
 
-        // 环境放宽到 1e9 才允许通过——证明拒的原因确实是容差，而不是别的什么。
-        var permissive = Environment() with { GoldenTolerance = 1e9f };
-        Assert.True(PlanModelBundleLoader.Inspect(loose, permissive).IsAccepted);
+        // 环境放宽才允许通过——证明拒的原因确实是容差，而不是别的什么。
+        //
+        // 为什么是 1e20 而不是随手一个"很大"：`BuildGolden` 的 `Saturated` 向量把 68 个输入全部按
+        // 上界（默认 1e9）填满，两层 64 宽的前向会把它放大到约 3.4e19，而 float32 在那个量级上的
+        // ulp 已经是 1e12 量级。任何小于 ulp 的绝对容差都会拒绝一份**正确**的产物，所以这里的"宽松"
+        // 必须比输出本身还大。生产产物的标签是威力量级（几百），这个天文数字只在测试夹具里出现。
+        var permissive = Environment() with { GoldenTolerance = 1e20f };
+        var permissiveVerdict = PlanModelBundleLoader.Inspect(loose, permissive);
+        Assert.True(permissiveVerdict.IsAccepted, $"a permissive tolerance still rejected the bundle: {permissiveVerdict.Detail}");
     }
 
     /// <summary>装载失败必须是抛：`Load` 不给调用方"尽力而为地读下去"的机会。</summary>
@@ -391,8 +389,8 @@ public sealed class PlanModelBundleTests
     {
         // 权重里隐层偏置非零、输出权重非零：全零输入下的输出就是 `w₂ · relu(b₁) + b₂`，
         // 一个漏加 b₁ 的前向会给出另一个值。
-        var weights = WeightsWithBias(2);
-        var golden = BuildGolden(2, PlanActivation.Relu, PlanFeatureNormalization.Identity, weights, -1e9f, 1e9f);
+        var weights = WeightsWithBias();
+        var golden = BuildGolden(PlanFeatureNormalization.Identity, weights, -1e9f, 1e9f);
         var zero = Array.Find(golden, vector => vector.Kind == PlanGoldenVectorKind.Zero);
 
         Assert.NotEqual(0f, zero.Expected);
@@ -403,10 +401,12 @@ public sealed class PlanModelBundleTests
     [Fact]
     public void TheActivationIsPartOfTheHash()
     {
-        var weights = WeightsWithBias(2);
+        var weights = WeightsWithBias();
         var relu = Bundle(weights: weights, activation: PlanActivation.Relu);
         var tanh = Bundle(weights: weights, activation: PlanActivation.Tanh);
 
+        // 两份产物**都装不进去**（激活固定 relu），但它们仍是不同的模型身份——
+        // 哈希必须先把这件事说清楚，否则"改了激活但哈希不变"会让拒载机制失效。
         Assert.NotEqual(relu.Hash, tanh.Hash);
         Assert.Contains("activation=1", tanh.ToCanonicalString(), StringComparison.Ordinal);
     }
@@ -418,23 +418,36 @@ public sealed class PlanModelBundleTests
         var verdict = PlanModelBundleLoader.Inspect(Bundle(activation: (PlanActivation)200), Environment());
 
         Assert.Equal(PlanBundleRejection.Shape, verdict.Rejection);
-        Assert.Contains("unrecognised activation", verdict.Detail ?? string.Empty, StringComparison.Ordinal);
+        // 理由串现在比对的是"本 build 的固定激活"，所以它报的是不匹配而不是"不认识"。
+        // 这一点刻意保留：`Inspect` 不该去猜一个未知枚举值叫什么名字。
+        Assert.Contains("activation 200 is not the fixed", verdict.Detail ?? string.Empty, StringComparison.Ordinal);
 
-        // 解析口也对同一件事负责：不认识的名字不许被当成 relu。
+        // 解析口对"不认识"负责：不认识的名字不许被当成 relu。
         Assert.Throws<InvalidDataException>(() => PlanActivations.Parse("swish"));
         Assert.Equal(PlanActivation.Tanh, PlanActivations.Parse("tanh"));
     }
 
-    /// <summary>隐层宽越界 → 拒绝（防止一个坏产物让每帧分配几百 KB）。</summary>
+    /// <summary>
+    /// **拓扑是固定的**：声明别的隐层宽的产物一律拒载，不论那个宽度本身是否"合理"。
+    ///
+    /// <para>
+    /// 这条取代了原先的"宽度越界才拒"。区别是要回答的问题变了：以前问"这个宽度物理上可行吗"，
+    /// 现在问"这份产物是不是给这一版代码的"。后者不能靠区间回答——64 与 128 都在旧区间里，
+    /// 但只有 64 是本 build 的形状。
+    /// </para>
+    /// </summary>
     [Fact]
-    public void AHiddenWidthOutsideTheAllowedRangeIsRejected()
+    public void ADeclaredTopologyOtherThanTheFixedOneIsRejected()
     {
         Assert.Equal(
             PlanBundleRejection.Shape,
             PlanModelBundleLoader.Inspect(Bundle(hiddenCount: 0), Environment()).Rejection);
         Assert.Equal(
             PlanBundleRejection.Shape,
-            PlanModelBundleLoader.Inspect(Bundle(hiddenCount: PlanMlp.MaxHiddenCount + 1), Environment()).Rejection);
+            PlanModelBundleLoader.Inspect(Bundle(hiddenCount: PlanMlp.HiddenCount * 2), Environment()).Rejection);
+
+        // 反向对照：声明本 build 拓扑的同一份产物必须被接受——否则上两条会因为"全都拒"而假绿。
+        Assert.True(PlanModelBundleLoader.Inspect(Bundle(), Environment()).IsAccepted);
     }
 
     /// <summary>出处/单位/哈希为空 → 拒绝（那些字段进哈希，也进追溯）。</summary>
@@ -473,8 +486,8 @@ public sealed class PlanModelBundleTests
     [Fact]
     public void TheLoadedModelReproducesEveryGoldenVector()
     {
-        var weights = WeightsWithBias(2);
-        var golden = BuildGolden(2, PlanActivation.Relu, PlanFeatureNormalization.Identity, weights, -1e9f, 1e9f);
+        var weights = WeightsWithBias();
+        var golden = BuildGolden(PlanFeatureNormalization.Identity, weights, -1e9f, 1e9f);
         var model = PlanModelBundleLoader.Load(Bundle(weights: weights, golden: golden), Environment());
 
         foreach (var vector in golden)
@@ -497,9 +510,9 @@ public sealed class PlanModelBundleTests
     [Fact]
     public void ARoundTripKeepsTheHashAndTheGoldenVectors()
     {
-        var weights = WeightsWithBias(3);
-        var golden = BuildGolden(3, PlanActivation.Tanh, PlanFeatureNormalization.Identity, weights, -1e9f, 1e9f);
-        var original = Bundle(hiddenCount: 3, activation: PlanActivation.Tanh, weights: weights, golden: golden);
+        var weights = WeightsWithBias();
+        var golden = BuildGolden(PlanFeatureNormalization.Identity, weights, -1e9f, 1e9f);
+        var original = Bundle(hiddenCount: PlanMlp.HiddenCount, weights: weights, golden: golden);
 
         var restored = PlanModelBundleSerializer.FromJson(PlanModelBundleSerializer.ToJson(original));
 
@@ -526,7 +539,7 @@ public sealed class PlanModelBundleTests
         // 反向对照：把权重改一个最低位，哈希必须变——证明上面那条相等不是"哈希恒等"。
         var tamperedWeights = (float[])weights.Clone();
         tamperedWeights[0] = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(tamperedWeights[0]) + 1);
-        var tampered = Bundle(hiddenCount: 3, activation: PlanActivation.Tanh, weights: tamperedWeights, golden: golden);
+        var tampered = Bundle(hiddenCount: PlanMlp.HiddenCount, weights: tamperedWeights, golden: golden);
         Assert.NotEqual(original.Hash, PlanModelBundleSerializer.FromJson(PlanModelBundleSerializer.ToJson(tampered)).Hash);
     }
 
@@ -542,7 +555,7 @@ public sealed class PlanModelBundleTests
     [Fact]
     public void ANonFiniteWeightCannotBeSerializedAtAll()
     {
-        var weights = ZeroWeights(2);
+        var weights = ZeroWeights();
         weights[0] = float.NaN;
 
         Assert.Throws<ArgumentException>(

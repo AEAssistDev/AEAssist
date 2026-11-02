@@ -1,24 +1,55 @@
 {
   "id": "m2s",
   "schemaVersion": 2,
-  "title": "CN FFLogs encounter 102 (Red Hot and Deep Blue, zone 73) bard top-20 reference; two common untargetable windows",
+  "title": "CN FFLogs encounter 102 (Red Hot and Deep Blue, zone 73) bard top-20 reference; two bosses with independent untargetable phases",
   "encounter": 102,
   "zone": 73,
   "schedule": {
-    "lengthMs": 532600,
+    "lengthMs": 573300,
     "segments": [
       { "startMs": 106000, "endMs": 117600, "window": "untargetable" },
       { "startMs": 162500, "endMs": 178300, "window": "untargetable" }
     ],
     "dotBlacklist": [],
-    "targets": [],
+    "targets": [
+      {
+        "id": "red-hot",
+        "dataId": 19287,
+        "name": "Red Hot",
+        "role": "focus",
+        "spawnMs": 0,
+        "despawnMs": 573300,
+        "targetable": [
+          [0, 89600],
+          [152900, 162700],
+          [178300, 339900],
+          [392900, 573300]
+        ]
+      },
+      {
+        "id": "deep-blue",
+        "dataId": 19288,
+        "name": "Deep Blue",
+        "role": "focus",
+        "spawnMs": 0,
+        "despawnMs": 573300,
+        "targetable": [
+          [0, 106900],
+          [118200, 162700],
+          [178300, 293600],
+          [304900, 339900],
+          [392900, 438200],
+          [449500, 573300]
+        ]
+      }
+    ],
     "burstWindows": []
   },
   "evidence": [
     {
       "kind": "fflogs",
       "reference": "artifacts/fflogs/reference-102/reference-sequences.jsonl",
-      "claim": "20 top-aDPS bard parses (ranks 1-20, v2 events). Every parse has a GCD gap covering [105967,117625) and another covering [162474,178372): the latest last-GCD-before is 105967 ms and 162474 ms, the earliest first-GCD-after is 117625 ms and 178372 ms. No GCD lands inside either rounded window. Total length = median kill duration 532620 ms rounded down to 532600 ms."
+      "claim": "20 top-aDPS bard parses (ranks 1-20, v2 events). Every parse has a GCD gap covering [105967,117625) and another covering [162474,178372): the latest last-GCD-before is 105967 ms and 162474 ms, the earliest first-GCD-after is 117625 ms and 178372 ms. No GCD lands inside either rounded window. Total length = 573300 ms, the longest of the 20 parses (rank 12 hkBNVnytdMvfQwTF = 573270) rounded up to 100 ms. It was previously 532600 (the median kill), which silently truncated 17 of the 20 parses: their last bard damage events run to 543403 ms, so every cast past the median was scored against a world whose boss had already despawned. The fidelity runner replays each parse to its own duration; the schedule length only has to be an upper bound that no parse exceeds."
     },
     {
       "kind": "fflogs",
@@ -29,14 +60,30 @@
       "kind": "code",
       "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
       "claim": "Boundary rule: start = ceil100(latest last-GCD-before + 1), end = floor100(earliest first-GCD-after - 1); window type from self-casts inside the gap."
+    },
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/v2-102-a*/**/f*/events.jsonl",
+      "claim": "Per-actor targetable intervals come from the `targetabilityupdate` events (sourceID == targetID == the actor, `targetable` boolean). Red Hot (gameID 19287) and Deep Blue (gameID 19288) each raise and lower independently: all 20 parses report the Red Hot gaps [~89.6,~152.9), [~162.7,~178.3), [~339.9,~392.9) and the Deep Blue gaps [~106.9,~118.2), [~162.7,~178.3), [~293.6,~304.9), [~339.9,~392.9), [~438.2,~449.5), spread under 1.5 s per boundary. The two bosses are only simultaneously untargetable in [162.7,178.3) and [339.9,392.9)."
+    },
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/v2-102-a*/**/f*/events.jsonl",
+      "claim": "The per-actor intervals are a hard rule, not a tendency: inside the Red Hot gap [89570,152836) of rank 1 the bard lands 0 damage events on Red Hot and 81 on Deep Blue. Across all 20 parses only 4 of 9420 bard DoT ticks land inside a per-actor untargetable interval, versus 16 inside the two rounded global windows. Tick grid covered by a DoT window totals 11538; 1264 of those fall inside per-actor gaps and only 10274 outside, so a world that ignores them over-ticks by about 858 against the observed 9416."
     }
   ],
   "unresolved": [
     {
       "id": "untargetable-vs-invulnerable",
-      "question": "During the two phases, is the boss untargetable or invulnerable (attacks land but deal no damage)?",
+      "question": "During the two global phases, is the boss untargetable or invulnerable (attacks land but deal no damage)?",
       "currentDefault": "Untargetable: no top-20 parse lands a GCD inside either window, and the cast-only feed cannot distinguish the two; untargetable is the conservative model.",
       "probe": "A report with damage events (global site) or a WORLD probe showing whether casts landed during the phases."
+    },
+    {
+      "id": "global-vs-per-actor-windows",
+      "question": "The two global `segments` were rounded from GCD gaps and are a strict subset of the per-actor intervals for one boss; should they stay as a global statement at all?",
+      "currentDefault": "Kept. Measured both ways on the 20-parse set: with them, cast 0.993808 / dot 1.0 / allTargets 0.919448; with `segments: []`, cast 0.993940 / dot 1.0 / allTargets 0.921749. The difference is one cast and two windows out of 7591 / 869, i.e. the global windows are now almost entirely redundant with the per-actor intervals. They stay because they are the only statement that also gates entities with no timeline target entry (adds, and any actor the schedule does not name), and because dropping a declared window to gain 0.01 percentage points is the kind of edit that later reads as a fix.",
+      "probe": "A parse set large enough to show whether the global windows ever hold for only one boss."
     }
   ]
 }

@@ -26,6 +26,17 @@ internal sealed class CliOptions
     public string? WeightsPath { get; private set; }
     public string? OutputPath { get; private set; }
 
+    /// <summary>
+    /// `plan-model-reading --model=path`：要量的候选价值模型产物。
+    ///
+    /// <para>
+    /// 只有那条命令读它：**其它命令都不装模型**。理由不是省事——训练/评估/基准的读数要与历史
+    /// 逐位可比，而 `ValueModel` 一旦非 null 就换掉了 <c>EstimateReturnToGo</c> 那一支，
+    /// 读数会整体平移。要测装了模型之后打多少，就显式跑那条命令。
+    /// </para>
+    /// </summary>
+    public string? ModelPath { get; private set; }
+
     /// <summary>`eval kpi --json=path`：契约 JSON 的落盘路径（不给时只打印控制台表）。</summary>
     public string? JsonPath { get; private set; }
 
@@ -305,6 +316,7 @@ internal sealed class CliOptions
                 case "step-ms": options.Episode = options.Episode with { StepMs = CliOptionParsing.ParseInt(key, value) }; break;
                 case "evals": options.Episode = options.Episode with { EvaluationsPerStep = CliOptionParsing.ParseInt(key, value) }; break;
                 case "weights": options.WeightsPath = CliOptionParsing.Require(key, value); break;
+                case "model": options.ModelPath = CliOptionParsing.Require(key, value); break;
                 case "proc-script": options.ProcScriptPath = CliOptionParsing.Require(key, value); break;
                 case "fail-below": options.FailBelow = CliOptionParsing.ParseDouble(key, value); break;
                 case "out": options.OutputPath = CliOptionParsing.Require(key, value); break;

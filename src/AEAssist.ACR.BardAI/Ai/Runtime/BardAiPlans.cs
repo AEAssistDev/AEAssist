@@ -16,14 +16,6 @@ internal static class BardAiPlans
     /// <summary>起手整段的截止时间：与手写包同一口径（一段起手最长 45 秒）。</summary>
     private const long OpenerDeadlineMs = 45_000;
 
-    /// <summary>
-    /// 「只预铺一发狂风蚀箭，之后全交给策略」的 plan key。**这是本包自己的第七套起手**，
-    /// 不进 `BardOpeners`（那是固定起手表，不是"把起手交给模型"）：
-    /// 它存在的意义是当**对照组**——量"固定 3G 序列"与"只钉住预铺 DoT、其余由权重自己排"差多少。
-    /// 训练器 `--opener=prepull` 与设置页里那一项都用这个 key。
-    /// </summary>
-    public const string PrepullKey = "opener.prepull";
-
     /// <summary>构建全部内置起手（每套一个 plan，键与手写包相同；末尾追加本包自己的预铺版）。</summary>
     /// <summary>
     /// 构建全部内置起手，**不带每步复检**。只用于"列 plan 清单"这类与执行无关的场合——
@@ -38,9 +30,15 @@ internal static class BardAiPlans
     public static IReadOnlyList<PlanDefinition> Build() => Build(control: null);
 
     /// <summary>构建全部内置起手，并把 <paramref name="control"/> 作为每一步的复检判据。</summary>
+    /// <remarks>
+    /// **不再追加 `opener.prepull`。** 那一套的作用是把"倒计时 1.5 秒预铺狂风蚀箭"钉成一条 plan；
+    /// 现在预拉由规划器按落地延迟自己算（`PlannerState.InCountdown` +
+    /// `BardPlanningKernel` 的预拉门），再留一条写死 id 的 plan 就是**第二套预拉逻辑**——
+    /// 而它会在规划器已经决定"这一发不该拉"时照样把技能按出去。
+    /// </remarks>
     public static IReadOnlyList<PlanDefinition> Build(BardControl? control)
     {
-        var plans = new List<PlanDefinition>(BardOpeners.All.Count + 1);
+        var plans = new List<PlanDefinition>(BardOpeners.All.Count);
         foreach (var openerKey in BardOpeners.All)
         {
             if (BardOpeners.Sequence(openerKey) is { } sequence)
@@ -50,8 +48,6 @@ internal static class BardAiPlans
             }
         }
 
-        plans.Add(PlanSequence.BuildOpener(
-            PrepullKey, OpenerDeadlineMs, PrepullSequence(), BardActions.Entries, GuardFor(control)));
         return plans;
     }
 
@@ -85,10 +81,6 @@ internal static class BardAiPlans
             || !BardActions.TryParseKey(key.Value, out var actionId)
             || !control.IsBlocked(actionId);
     }
-    // 一步：倒计时 1.5 秒预铺狂风蚀箭（真机上 DoT 先落地，开打那一刻它已经在跳）。
-    // 歌、第二条 DoT、四件爆发、以及之后每一拍的全部 oGCD 都由策略按权重排——这正是"AI 自己规划起手"。
-    private static SequenceStep[] PrepullSequence() => SequenceStep.Number(
-        SequenceStep.Gcd(new ActionCatalogKey("stormbite"), countdown: 1_500));
 
     /// <summary>
     /// 玩家手动控制是否允许这一套起手整段跑完：序列里**每一步**的动作都不在禁用名单/类别开关里。
@@ -115,6 +107,5 @@ internal static class BardAiPlans
         return true;
     }
 
-    private static SequenceStep[]? SequenceOf(string openerKey) =>
-        openerKey == PrepullKey ? PrepullSequence() : BardOpeners.Sequence(openerKey);
+    private static SequenceStep[]? SequenceOf(string openerKey) => BardOpeners.Sequence(openerKey);
 }

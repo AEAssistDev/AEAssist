@@ -43,6 +43,7 @@ internal static class Program
             "bench" => RunBench(args),
             "drills" => RunDrills(args),
             "train-model" => RunTrainModel(args),
+            "certify-model" => RunCertifyModel(args),
             _ => Fail($"unknown command: {args[0]}")
         };
     }
@@ -63,7 +64,8 @@ internal static class Program
         Console.WriteLine("  bench [--rounds N]        per-frame latency and allocation percentiles");
         Console.WriteLine("  drills                    five failure-drill classifications (P5 item 4)");
         Console.WriteLine("  explore [--budget N]             state exploration, trajectory improvement, budget sweep, rolling labels");
-        Console.WriteLine("  train-model [--starts N] [--budget N] [--scenarios N] [--out PATH]  collect rollout labels and fit the development model bundle");
+        Console.WriteLine("  train-model [--starts N] [--budget N] [--walk-steps N] [--scenarios N] [--loss mse|pairwise|both] [--out PATH]  collect rollout labels and fit the development model bundle");
+        Console.WriteLine("  certify-model --report PATH --reading PATH --certified-on YYYY-MM-DD [--from PATH] [--out-dir PATH] [--profile ID]  promote a development bundle to certified and sign it");
         Console.WriteLine();
         Console.WriteLine("exit codes: 0 pass, 1 gate failed, 2 usage error");
         return ExitOk;
@@ -438,27 +440,19 @@ internal static class Program
     // **它们是"这次跑用的到底是什么"的凭据，不是装饰。** 每个都由对应的**真实事实**拼成：
     // 事实表的内容、模型相关的读数、策略的名字。凭空写一个常量会让版本门变成仪式——
     // 永远相同，永远通过，永远什么也拦不住。
+    //
+    // **事实表哈希与机制哈希不再在这里算**：它们搬到 `PlanModelIdentity`（共享层）去了。
+    // 原因是一次实测——CLI 原先自己按 `ActionId:Key;` 拼串算 factsHash（产物里落的是
+    // `a3a4d9b2…`），而运行时手里只有 `GeneratedFacts.FactsHash`（`a1fba106…`），
+    // 两个值不同 ⇒ 装载校验**恒不通过**，于是"坏产物会让 ACR 不启动"这条判据根本立不起来。
+    // 谁算这两份身份都只许调 `PlanModelIdentity`，不许在调用侧再拼一次串。
 
-    // 事实表哈希：动作条数与全部动作 id 的规范串。
-    private static string FactsHashOf()
-    {
-        var builder = new System.Text.StringBuilder();
-        foreach (var spec in BardActionTable.Actions)
-            builder.Append(spec.ActionId).Append(':').Append(spec.Key).Append(';');
-        return Sha256(builder.ToString());
-    }
+    // 事实表哈希：共享层的唯一定义。
+    private static string FactsHashOf() => PlanModelIdentity.FactsHash;
 
-    // 机制哈希：定视界下起手状态的量谱与资源读数（机制变了它就会变）。
-    private static string MechanicsHashOf(IPlanningKernel kernel)
-    {
-        var probe = ((BardPlanningKernel)kernel).CreateStart();
-        var builder = new System.Text.StringBuilder();
-        builder.Append("gcd=").Append(probe.GcdDurationMs)
-            .Append(";hp=").Append(probe.Hp)
-            .Append(";mp=").Append(probe.Mp)
-            .Append(";gauges=").Append(probe.GaugeSlotCount);
-        return Sha256(builder.ToString());
-    }
+    // 机制哈希：共享层的唯一定义（起点状态从内核拿）。
+    private static string MechanicsHashOf(IPlanningKernel kernel) =>
+        PlanModelIdentity.MechanicsHashOf(((BardPlanningKernel)kernel).CreateStart());
 
     // 模型哈希：这次产出的标签规模与 V 的量级（标签口径变了它就会变）。
     private static string ModelHashOf(int labelCount, float value) =>
@@ -681,9 +675,60 @@ internal static class Program
     private static int RunTrainModel(string[] args)
     {
         var starts = 4;
-        var budget = 20_000;
+        // **默认预算与段长是"能产出完整回报"的组合**，不是"跑得最快"的组合。
+        //
+        // 实测（`--starts 4 --fight-length 60000`）：
+        // · 段长 4 000 + 预算 8 000 / 200 000 / 500 000 ⇒ **全部 `budget-reached`**，
+        //   一条完整回报都没有。段长 4 000 的搜索空间在 50 万节点里搜不完；
+        // · 段长 1 000 + 预算 500 000 ⇒ `examples=86`、`horizon-reached=77`，7 秒。
+        //
+        // 也就是说"段越短越好"不是玄学：段长决定**单次搜索的规模**，而
+        // `PlanOracleLimits.Small` 的 50 万节点在 4 000 ms 的诗人域上不够用。
+        // 默认值取后者：一条跑不通的命令，参数再快也没有意义。
+        var budget = 500_000;
         var scenarios = 0;
+        var fightLengthMs = 60_000;
+        // **滚动教师的段长**。0 = 不让滚动（一次搜索扫到战斗终点）。
+        //
+        // 大于 0 时，段数由"还剩多久到终点 / 段长"算出来，而**不是**独立参数：
+        // 段数是"要走多少步才能到终点"的结果，把它当输入会让两个参数互相矛盾
+        // （实测 `--segments 6` 配 `FullCycle` 的 12 000 视界只覆盖 72 秒的
+        // 一部分，于是 179 条里 179 条仍是 `BudgetReached`——段数够、每段视界太大）。
+        var segmentHorizonMs = 1_000;
+
+        // **每次游走走多深**（`--walk-steps`）。
+        //
+        // 这个数不是"锦上添花"的调参：它决定了采样状态能走多远离开场。
+        // 实测（2026-11-03，`--starts 16 --budget 2000000`）：深度 4 时 265 条样本里
+        // 只有 **22 条**（8.3 %）带活着的 DoT，且 `slots=22` ⇒ 每条恰好**一个**。
+        // 而诗人要在 DoT 覆盖上打出基线（端到端缺口 `dot=1300/4815`），样本里就必须
+        // 有"多条 DoT 同时在跳"的局面；深度 4 的游走根本走不到那里——28 个候选里
+        // 只有约 2 个是上 DoT，四步内同时保留两条的概率极低。
+        // 所以这个缺口是**采不到**，不是特征看不见，也不是网络学不会（三者修法不同）。
+        //
+        // 但**"更深更好"是错的**，这是实测出来的，不是先验：同一批留出 seed 上
+        // （`plan-model-reading --seeds 10000:10010` 与 `10100:10110` 两批独立复核）
+        // 端到端威力随深度**单峰**，峰在 6：
+        //
+        //   深度 | DoT 行/槽  | 10000–10010 | 10100–10110
+        //     4   |  22 / 22   |   130 860   |   142 975
+        //     6   |  39 / 44   |   162 885   |   167 035   ← 峰
+        //     8   |  63 / 67   |    23 980   |    45 065
+        //    12   |  85 / 97   |    19 110   |    未测
+        //
+        // 深 8/12 的崩塌**不是样本不够**（例子数 265/289/279/291 基本持平，
+        // 且深 12 的截断数最低 120 条、最好标注），也不是确定性问题（同一参数
+        // 重跑 `bundleHash` 逐位相同）。**崩塌机制尚未查清**，按计划 §7b 第 3 条
+        // 记为 UNTESTED，不在这里编理由。默认值取实测峰而不是"取大一点"。
+        var walkSteps = 6;
         string? outPath = null;
+        // **哪一条损失臂产出要落盘的产物**
+        //
+        // `mse` 是基线（产出的 bundle 与改动前逐位相同）。`pairwise` 是计划 §7b.2 第 5 条要求的
+        // 第二臂。`both` 在**同一批样本**上把两条臂都训练一遍，落盘 MSE 那条，另一条只用于
+        // 报告——这是唯一能让"排序臂比回归臂好多少"成为可复核读数的跑法：两条臂共享划分、
+        // 共享验证集，于是差值里不含抽样噪声。
+        var lossName = "mse";
         for (var index = 1; index < args.Length; index++)
         {
             if (args[index] is "--scenarios" && index + 1 < args.Length)
@@ -702,6 +747,30 @@ internal static class Program
                 continue;
             }
 
+            if (args[index] is "--fight-length" && index + 1 < args.Length)
+            {
+                if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out fightLengthMs) || fightLengthMs <= 0)
+                    return Fail($"--fight-length needs a positive integer, got '{args[index]}'");
+
+                continue;
+            }
+
+            if (args[index] is "--segment-horizon" && index + 1 < args.Length)
+            {
+                if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out segmentHorizonMs) || segmentHorizonMs <= 0)
+                    return Fail($"--segment-horizon needs a positive integer, got '{args[index]}'");
+
+                continue;
+            }
+
+            if (args[index] is "--walk-steps" && index + 1 < args.Length)
+            {
+                if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out walkSteps) || walkSteps <= 0)
+                    return Fail($"--walk-steps needs a positive integer, got '{args[index]}'");
+
+                continue;
+            }
+
             if (args[index] is "--budget" && index + 1 < args.Length)
             {
                 if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out budget) || budget <= 0)
@@ -716,13 +785,35 @@ internal static class Program
                 continue;
             }
 
+            if (args[index] is "--loss" && index + 1 < args.Length)
+            {
+                lossName = args[++index];
+                if (lossName is not ("mse" or "pairwise" or "both"))
+                    return Fail($"--loss must be mse, pairwise or both, got '{lossName}'");
+
+                continue;
+            }
+
             return Fail($"train-model: unknown option '{args[index]}'");
         }
 
-        var output = outPath ?? Path.Combine("artifacts", "planner", "plan-model.dev.bundle.json");
+        // **开发产物落在自己的目录里**（计划 §7b 退出判据末句："dev 与 cert 的报告、目录、
+        // hash 和主张分开"）。
+        //
+        // 三条里"目录"是最便宜的一条，也是唯一能靠肉眼判断的一条：`artifacts/planner/dev/`
+        // 只放训练直接产出的东西（bundle + report），`artifacts/planner/cert/` 只放被认证过、
+        // 会真的被包装载的那一份（bundle + report + certificate）。两个目录里文件名相同，
+        // 于是"这份 bundle 是从哪条路来的"由它所在的目录回答，而不是由读者去核对哈希。
+        var devDirectory = Path.Combine("artifacts", "planner", "dev");
+        var output = outPath ?? Path.Combine(devDirectory, "plan-model.bundle.json");
 
-        // 终点定在 60 000，但**每段窗口的终点跟着起点走**（见方法注释第 1 条）。
-        var kernel = new BardPlanningKernel(60_000);
+        // **内核视界 = 战斗长度**，而每个状态的终点由 `--fight-length` 给定。
+        //
+        // 两者必须对齐：`BardPlanningKernel` 的构造视界同时是 `CreateStart()` 写进
+        // `state.CombatEndMs` 的那个数（见 `BardPlanningKernel.CreateStart` 的注释），
+        // 而 `IsTerminal` 也用它在推进路径上截断。让它们来自同一个参数，
+        // 就不会出现"标签说战斗 60 秒、搜索 20 秒就判终止"这种两套终点。
+        var kernel = new BardPlanningKernel(fightLengthMs);
         var root = kernel.CreateStart();
         BardPlanningKernel.AddTarget(ref root, PlanTargetId.For(7UL, 1));
 
@@ -731,10 +822,34 @@ internal static class Program
         var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
         var samples = new PlannerState[8];
         var labels = new PlanTeacherLabel[8];
+        // 滚动教师的轨迹缓冲。`--fight-length / horizon` 上取整后就是段数上界，
+        // 这里给足：每段一步的话最坏是"段数 × 每段最大动作数"。算少了会让
+        // `LabelRolling` 在缓冲写满处提前收手（它**不会**越界），读数上看不出原因。
+        var trajectory = new PlanStep[PlanCapacity.CandidateActions * 4];
         var examples = new List<PlanTrainingExample>(capacity: 256);
+        // **每条样本除了特征行，还要留住它的状态与视界。**
+        //
+        // 三条对照臂的特征**不是同一组维度**：`PlanLinearValue` 用 3 维
+        // （`FeaturesOf(state, horizon)`），MLP 用 68 维（`PlanFeatures`）。
+        // 第一版我让线性臂去吃那 68 维行，它立刻抛
+        // `a feature row must have 3 entries`——那不是缺陷，是设计：
+        // 两个函数类的输入本来就不同，"同批可比"说的是**同一批留出状态**，
+        // 不是"同一行数字"。留住状态才能真正让它们在同一个验证集上比。
+        var exampleStates = new List<PlannerState>(capacity: 256);
+        var exampleHorizons = new List<long>(capacity: 256);
         var truncated = 0;
         var unreadable = 0;
         var perStage = new List<string>(capacity: 64);
+
+        // **截断样本不从报告里消失**（计划 §7b.2 第 2 条）。
+        //
+        // 它们首版不进训练（完整回报的定义要求走到真实终局），但"丢了多少条、为什么丢"
+        // 必须可数：只报 `examples=N` 的话，"20 条里 8 条截断"与"只有 12 条样本"
+        // 在读数上完全同形，而前者说明**幸存样本有选择偏差**（能走到终局的状态
+        // 往往是难度较低的），后者只是数据少。
+        var truncatedByKind = new int[Enum.GetValues<PlanEpisodeTermination>().Length];
+        var coverage = new int[PlanCurriculum.Steps.Length];
+        var stageIndex = 0;
 
         // **场景种子是"世界线编号"，不是随机数。** 这一批状态共用同一组种子，
         // 于是"换一个起点"与"换一批运气"是两件事（配对比较）。
@@ -759,19 +874,28 @@ internal static class Program
                 PlanCurriculum.ApplyMechanicSurface(step.Stage, ref staged);
                 var sampler = new PlanStateSampler(kernel, seed: 7UL);
                 var walked = sampler.Walk(staged, step.HorizonMs, 1 + start);
-                var count = sampler.Sample(walked, step.HorizonMs, 8, 4, samples);
+                var count = sampler.Sample(walked, step.HorizonMs, 8, walkSteps, samples);
                 if (count <= 0)
                     continue;
 
-                // **把战斗终点钉在本段窗口的末端**：`LabelAll` 收的是相对视界，
-                // 于是每个起点的终点 = `states[i].NowMs + step.HorizonMs`。
-                // 只有让终点落进窗口，`Termination` 才可能是 `CombatEnded`；
-                // 否则每一条都会被判 `HorizonReached`，一条完整回报都产不出来。
+                // **战斗终点是给定的事实，不是"本段视界的末端"**（计划 §7b.1）。
+                //
+                // 上一版这里写的是 `samples[index].CombatEndMs = samples[index].NowMs + step.HorizonMs`，
+                // 然后注释里声称"这不是把搜索视界冒充终点"。那句话是错的：把终点设成
+                // 视界末端之后，`ClassifyWindow` 永远走 `horizonMs >= CombatEndMs` 那一支
+                // （表达式上就是相等），于是 `HorizonReached` 这一档**结构上不可达**，
+                // 100 % 的标签都被读成"走到真实终局"，而它们实际上只走到窗口末端。
+                // 这正是计划 §4.2 第 1 条禁止的形状：**固定真实终点，滚动只改搜索视界**。
+                //
+                // 终点来自 `--fight-length`，与每个阶段的视界无关：短视界的阶段因此
+                // **必然**产出截断样本，而那正是"截断率"这个读数存在的意义。
+                // 把长战斗装进短视界的工具是滚动教师（`PlanRollingTeacher.LabelRolling`），
+                // 它**不改终点**，只是把一次搜索切成若干段、每段末端接下一段。
                 for (var index = 0; index < count; index++)
-                    samples[index].CombatEndMs = samples[index].NowMs + step.HorizonMs;
+                    samples[index].CombatEndMs = samples[index].NowMs + fightLengthMs;
 
-                var produced = PlanTeacher.LabelAllScenarios(
-                    kernel, samples.AsSpan(0, count), step.HorizonMs, stageLimits, candidateBuffer, labels, seeds);
+                var produced = LabelByRolling(
+                    kernel, samples.AsSpan(0, count), fightLengthMs, stageLimits, candidateBuffer, labels, segmentHorizonMs);
 
                 var stageTerminal = 0;
                 for (var index = 0; index < produced; index++)
@@ -794,17 +918,71 @@ internal static class Program
                         varianceSum += label.ReturnToGoVariance;
                     }
 
+                    coverage[stageIndex]++;
+
                     if (!label.IsValueEstimate)
                     {
                         truncated++;
+                        // **按终止档分开数**：`BudgetReached` 与 `HorizonReached` 的处置
+                        // 完全不同（加钱 vs 换视界/用滚动教师），压成一个总数会让
+                        // "我该做什么"在读数上消失。
+                        if (label.Termination.IsKnown())
+                            truncatedByKind[(int)label.Termination]++;
                         continue;
                     }
 
                     stageTerminal++;
 
                     // 视界用**标签自己的**那个：`LabelAll` 收的是相对量，这里要与它一致。
-                    PlanFeatures.Write(samples[index], samples[index].NowMs + step.HorizonMs, features, mask);
-
+                    //
+                    // **但"标签自己的视界"不能是搜索视界**（2026-11-02 修）。
+                    //
+                    // 上一版写的是 `samples[index].NowMs + step.HorizonMs`，也就是**本段课程的视界**。
+                    // 六格课程的视界是 600 / 1 800 / 12 000 / 14 000 / 16 000 / 20 000，于是
+                    // `PlanFeatures.OffsetRemainingMs` 这**一维特征在全部样本里只有六个取值**，
+                    // 而标签是"到真实终点的回报"——两者根本不是同一个量：前者是搜索框多大，
+                    // 后者是还能打多久。模型于是在这一维上拟合出**虚假的负相关**
+                    // （实测：同一状态把剩余从 4 000 抬到 37 500，估值从 117 490 掉到 117 392）。
+                    //
+                    // 而这个负相关在生产侧是致命的：`PlanDeadlineSearch.RankOf` 用
+                    // `accumulated + (V(next) − V(start))` 排序，于是"让时间前进"会让 `V` 变大 ⇒
+                    // 前沿排序从"奖励前进"翻转成"奖励拖延"，方案首步全是 `Wait`。
+                    // 实测（`plan-model-reading`，seeds 10005–10009）装模型的臂**五个种子全部
+                    // `gcd=0`**，而把模型换成常数 0 的对照臂拿到 `potency=17840 gcd=53/56`。
+                    //
+                    // 现在写的是**与生产同一个量**：`EventHorizonMs`（= 15 个 GCD 槽 = 37 500）。
+                    // 于是"从此刻起往后看多久"这件事在两侧**逐位相同**，特征行不再携带
+                    // "本段搜索框多大"这个训练期才有的信息。`--fight-length` 的默认值
+                    // 已同步成同一个数，标签与特征因此覆盖同一个跨度。
+                    // 特征行必须**只由生产看得见的事实**构成。
+                    //
+                    // 上面 `samples[index].CombatEndMs = NowMs + fightLengthMs` 是为**标签**服务的：
+                    // 要算"到真实终点的回报"，教师必须知道终点在哪。但同一个字段也是特征
+                    // （`PlanFeatures.OffsetCombatRemainingMs`），而生产侧的投影**永远留未知**
+                    // （`BardPlannerBridge.Project` 走 `CombatEndMs = UnknownMs`：插件不知道这场
+                    // 什么时候结束，也不该假装知道）。
+                    //
+                    // 不分开的后果实测（2026-11-02，同一状态只改这一个字段）：
+                    //   终点已知 → 估值 **+60 576**；终点未知（= 生产）→ 估值 **−360 498**。
+                    // 两者不是差一点，是**符号相反、量级差一个数量级**；而模型在全部训练样本里
+                    // 只见过"已知"那一支，于是生产侧一直在它从没见过的输入上取值。
+                    //
+                    // `Mp` 是同一类错误的第二个实例：`CreateStart` 把它写成 10 000（"满资源"），
+                    // 生产投影**从不写它**（`Project` 从 `EmptyUnknown` 起，那里是 0）。
+                    // 于是训练集这一列是常数 10 000、方差≈0、尺度=1，生产侧 (0 − 10 000) / 1
+                    // 直接给出 **z = −10 000**，经第一层放大后把整行推到饱和区。
+                    // 实测（`AE4_PROBE`，2026-11-02）：`outliers=7:0(z=-10000)` 恒在首位；
+                    // 而内核里 `grep 'state\.Mp'` **零命中**——这一列不含任何决策信息。
+                    //
+                    // 所以写特征时把这两项抹回生产取值（**只抹副本**，标签那份不动）。
+                    var featureState = samples[index];
+                    featureState.CombatEndMs = PlannerClock.UnknownMs;
+                    featureState.Mp = 0;
+                    PlanFeatures.Write(
+                        featureState,
+                        featureState.NowMs + PlanFeatures.LookAheadMs,
+                        features,
+                        mask);
                     // episode 键要让"同一段游走里的相邻状态"落在同一侧，否则验证集里全是
                     // 训练集邻居，验证损失会明显偏乐观。这里用「阶段 + 起点」当分组：
                     // 同一个起点散出来的 8 个状态是同一次游走，天然相关。
@@ -812,15 +990,85 @@ internal static class Program
                         (float[])features.Clone(),
                         label.ReturnToGo,
                         $"stage{(int)step.Stage}-start{start:00}"));
+                    exampleStates.Add(samples[index]);
+                    exampleHorizons.Add(samples[index].NowMs + step.HorizonMs);
                 }
 
                 perStage.Add($"{step.Stage}/s{start:00}:terminal={stageTerminal}/{produced}");
             }
+
+            stageIndex++;
         }
 
         Console.WriteLine(
             $"train-model: examples={examples.Count} truncated={truncated} unreadable={unreadable} "
-            + $"starts={starts} budget={budget} stages={PlanCurriculum.Steps.Length} scenarios={scenarios}");
+            + $"starts={starts} budget={budget} stages={PlanCurriculum.Steps.Length} scenarios={scenarios} "
+            + $"fightLength={fightLengthMs}");
+
+        // **截断按档分开报，且覆盖率按阶段分开报**（计划 §7b.2 第 2 条）。
+        //
+        // 载荷的选择偏差是这件事的重点：能走到真实终局的状态往往是"难度较低"的那些，
+        // 于是"只用完整回报训练"这件事本身会系统性地把难局面排除掉。
+        // 不把这两行印出来，`examples=N` 会被读成"这套数据代表了整场战斗"。
+        {
+            var kindCounts = new List<string>(capacity: 4);
+            foreach (var kind in Enum.GetValues<PlanEpisodeTermination>())
+            {
+                var count = truncatedByKind[(int)kind];
+                if (count > 0)
+                    kindCounts.Add($"{kind.Describe()}={count}");
+            }
+
+            var truncatedKinds = kindCounts.Count == 0 ? "none" : string.Join('+', kindCounts);
+            Console.WriteLine($"train-model: truncatedKinds={truncatedKinds}");
+
+            var covered = 0;
+            for (var index = 0; index < coverage.Length; index++)
+                covered += coverage[index];
+            if (covered > 0)
+            {
+                var perStageCoverage = new List<string>(capacity: coverage.Length);
+                for (var index = 0; index < coverage.Length; index++)
+                    perStageCoverage.Add($"{PlanCurriculum.Steps[index].Stage}={coverage[index]}");
+                Console.WriteLine($"train-model: labelled={covered} perStage={string.Join('|', perStageCoverage)}");
+            }
+        }
+
+        // **DoT 覆盖必须是读数，不能从报告里消失**（计划 §7b 额外退出判据第 3 条）。
+        //
+        // 理由不是"多印一行没坏处"，而是这一维的缺失会在端到端读数上伪装成"模型学不好"：
+        // `plan-model-reading` 的缺口集中在 DoT（候选 1 300 / 基线 4 815），而"缺口在 DoT"
+        // 有三种完全不同的成因——①样本里根本没有挂着的 DoT（采不到）②样本里有但特征行看不见它
+        // （表示缺失）③两样都有而网络没学会（拟合失败）。三者的修法互不相同，而
+        // `examples=265` 这一个数对它们完全同形。
+        //
+        // `DotSnapshot.IsLocked` 是**可靠的 DoT 标记**：全仓只有 `RefreshDotUntil` 会锁快照，
+        // 而它只被 `BardMechanics` 施加 DoT 的两处调用。普通 buff 走 `RefreshUntil`，不锁。
+        {
+            var withDot = 0;
+            var dotSlots = 0;
+            for (var index = 0; index < exampleStates.Count; index++)
+            {
+                var state = exampleStates[index];
+                var found = 0;
+                for (var enemyIndex = 0; enemyIndex < state.EnemyCount; enemyIndex++)
+                {
+                    for (var statusIndex = 0; statusIndex < PlanCapacity.EnemyStatusesPerEnemy; statusIndex++)
+                    {
+                        var slot = state.Enemies[enemyIndex].Statuses[statusIndex];
+                        if (slot.IsUsed && slot.DotSnapshot.IsLocked && slot.IsActiveAt(state.NowMs))
+                            found++;
+                    }
+                }
+
+                if (found > 0)
+                    withDot++;
+                dotSlots += found;
+            }
+
+            Console.WriteLine(
+                $"train-model: dotCoverage rows={withDot}/{exampleStates.Count} slots={dotSlots}");
+        }
 
         // **场景口径必须留在读数里。** 均值分与它的方差是两件事：方差可读的样本数少于
         // 样本数，说明"这条读数是单世界线猜的"，而不是"这个局面很稳定"。
@@ -844,15 +1092,130 @@ internal static class Program
                 + "(a stage with terminal=0 produced no complete return — check that the combat end lands inside its window)");
         }
 
+        // **落盘的那条臂**：`--loss mse`（默认，与改动前逐位相同）或 `--loss pairwise`。
+        // `both` 落盘 MSE，另训一条成对臂只为读数——两条臂必须在同一次 `Train` 调用里
+        // 拿到同一份划分（`PlanDatasetSplit` 的种子是常量），否则它们的验证集不同。
+        var primaryLoss = lossName == "pairwise"
+            ? PlanTrainingLoss.PairwiseLogistic
+            : PlanTrainingLoss.MeanSquaredError;
+
         PlanTrainingReport report;
         try
         {
-            report = PlanMlpTrainer.Train(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(examples));
+            report = PlanMlpTrainer.Train(
+                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(examples),
+                loss: primaryLoss);
         }
         catch (ArgumentException error)
         {
             return Fail($"train-model: {error.Message}");
         }
+
+        // **三条对照臂必须在同一批留出样本上比**（计划 §7b.2 第 5 条与额外退出判据第 2 条）。
+        //
+        // 这条读数是 W4 唯一能回答"MLP 值不值这个复杂度"的地方，而它很容易被写坏：
+        // 三条臂各用一份自己的划分时，它们比的是三个不同的验证集，差值里混着抽样噪声。
+        // 所以划分只算一次（复刻训练器内部那条 `PlanDatasetSplit.Assign` 的调用），
+        // 三条臂全部落在同一批 validation 行上。
+        //
+        // `blind` 不能省：它是"不用模型"这个候选。没有它，"linear 的误差是 15 195"
+        // 无法读成"好"或"坏"——实测盲搜是它的 29 倍，而那个倍数才是可比较的量。
+        var groupKeys = new string[examples.Count];
+        for (var index = 0; index < examples.Count; index++)
+            groupKeys[index] = examples[index].EpisodeKey;
+
+        var buckets = new PlanDatasetSplit.Bucket[examples.Count];
+        PlanDatasetSplit.Assign(groupKeys, validationPercent: 30, sealedPercent: 30, buckets);
+
+        var validationRows = new List<int>(capacity: examples.Count);
+        var trainRows = new List<int>(capacity: examples.Count);
+        for (var index = 0; index < examples.Count; index++)
+        {
+            if (buckets[index] == PlanDatasetSplit.Bucket.Validation)
+                validationRows.Add(index);
+            else if (buckets[index] == PlanDatasetSplit.Bucket.Train)
+                trainRows.Add(index);
+        }
+
+        if (validationRows.Count == 0 || trainRows.Count == 0)
+        {
+            return FailGate(
+                $"train-model: the shared split came out train={trainRows.Count} validation={validationRows.Count}; "
+                + "the three arms cannot be compared on an empty side");
+        }
+
+        var validationFeatures = new float[validationRows.Count][];
+        var validationTargets = new float[validationRows.Count];
+        var trainFeatures = new float[trainRows.Count][];
+        var trainTargets = new float[trainRows.Count];
+        for (var index = 0; index < validationRows.Count; index++)
+        {
+            validationFeatures[index] = examples[validationRows[index]].Features;
+            validationTargets[index] = examples[validationRows[index]].Target;
+        }
+
+        for (var index = 0; index < trainRows.Count; index++)
+        {
+            trainFeatures[index] = examples[trainRows[index]].Features;
+            trainTargets[index] = examples[trainRows[index]].Target;
+        }
+
+        // 线性臂的特征**自己算**：`PlanLinearValue.FeaturesOf(state, horizon)` 是 3 维
+        // （剩余视域、自身状态条数、首个敌人状态条数），与 MLP 的 68 维不是同一组。
+        // 让三条臂"同批可比"靠的是**同一个划分**（下面这几十行），不是同一行数字。
+        var linearAll = new float[examples.Count][];
+        for (var index = 0; index < examples.Count; index++)
+            linearAll[index] = PlanLinearValue.FeaturesOf(exampleStates[index], exampleHorizons[index]);
+
+        var linearValidationFeatures = new float[validationRows.Count][];
+        var linearTrainFeatures = new float[trainRows.Count][];
+        for (var index = 0; index < validationRows.Count; index++)
+            linearValidationFeatures[index] = linearAll[validationRows[index]];
+        for (var index = 0; index < trainRows.Count; index++)
+            linearTrainFeatures[index] = linearAll[trainRows[index]];
+
+        // 线性臂**只在训练行上拟合**，否则它的验证误差是"偷看过答案"的。
+        var linear = PlanLinearValue.Fit(linearTrainFeatures, trainTargets);
+
+        // MLP 臂走训练器自己的 `Predict`（含归一化与标签尺度还原），
+        // 与导出后那个模型走的是同一条前向——换成 `report.Model.Forward` 会少掉两处变换。
+        var mlpSquareError = 0d;
+        for (var index = 0; index < validationRows.Count; index++)
+        {
+            var predicted = report.Predict(validationFeatures[index]);
+            var error = predicted - validationTargets[index];
+            mlpSquareError += (double)error * error;
+        }
+
+        // **训练侧的误差也要按 MSE 口径算，不能直接拿 `report.TrainLoss`。**
+        //
+        // 那个字段的单位由 `--loss` 决定：MSE 臂是威力²，成对臂是 nats。直接塞进
+        // `PlanValueModelReading.TrainError` 会在成对臂那一列印出"训练 0.69 / 验证 26000"，
+        // 而两个数根本不是一个量——读起来像"严重过拟合"，实际是两个单位并排放。
+        // `TrainError` 只用于说明（不参与选择），但它被印在同一条读数行里，
+        // 混口径会让整行失去可读性。这里统一成 MSE。
+        var mlpTrainSquareError = 0d;
+        for (var index = 0; index < trainRows.Count; index++)
+        {
+            var predicted = report.Predict(trainFeatures[index]);
+            var error = predicted - trainTargets[index];
+            mlpTrainSquareError += (double)error * error;
+        }
+
+        var readings = new PlanValueModelReading[]
+        {
+            new(PlanValueModelSelection.BlindName,
+                TrainError: PlanValueModelSelection.BlindMeanSquaredError(trainTargets),
+                ValidationError: PlanValueModelSelection.BlindMeanSquaredError(validationTargets)),
+            new(PlanValueModelSelection.LinearName,
+                TrainError: PlanValueModelSelection.MeanSquaredError(linear, linearTrainFeatures, trainTargets),
+                ValidationError: PlanValueModelSelection.MeanSquaredError(linear, linearValidationFeatures, validationTargets)),
+            new("mlp",
+                TrainError: (float)(mlpTrainSquareError / trainRows.Count),
+                ValidationError: (float)(mlpSquareError / validationRows.Count)),
+        };
+
+        var chosen = PlanValueModelSelection.ChooseByValidation(readings);
 
         var factsHash = FactsHashOf();
         var mechanicsHash = MechanicsHashOf(kernel);
@@ -870,6 +1233,10 @@ internal static class Program
 
         // 走一遍真实装载：`Inspect` 只对账黄金向量，`Load` 还会把模型真正建出来。
         _ = PlanModelBundleLoader.Load(bundle, environment);
+
+        // `Save` 直接写文件、不建目录（见 `PlanModelBundleSerializer.Save` 的注释：
+        // 它不知道调用方想往哪放）。目录在这里建，而且要在写之前建。
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
         PlanModelBundleSerializer.Save(bundle, output);
 
         // **重载一遍再报读数**：落盘的那份才是交付物，内存里那份不是。
@@ -883,14 +1250,107 @@ internal static class Program
             CultureInfo.InvariantCulture,
             $"train-model: split={report.TrainCount}/{report.ValidationCount}/{report.SealedCount} "
             + $"bestEpoch={report.BestEpoch} epochs={report.EpochsRun} "
-            + $"trainMSE={report.TrainLoss:G6} validationMSE={report.ValidationLoss:G6} "
+            + $"trainLoss={report.TrainLoss:G6} validationLoss={report.ValidationLoss:G6} loss={report.Loss} "
             + $"targetScale={report.TargetScale:G6}"));
         Console.WriteLine(
             $"train-model: out={output} bundleHash={reloaded.Hash} reloadDrift={drift:G3} "
-            + "certification=none scope=development-only");
+            + $"certification={reloaded.Certification} scope={(reloaded.Certification == PlanModelCertification.Certified ? "production" : "development-only")}");
+
+        // **三条对照臂的同批读数**（计划 §7b.2 第 5 条）。`chosen` 是 `ChooseByValidation`
+        // 在**这一批**样本上选出来的名字——它不是"最终部署哪个模型"的决定，
+        // 而是"这三个函数类在这批数据上谁更准"的可复核答案。
+        {
+            var arms = new List<string>(capacity: 3);
+            foreach (var reading in readings)
+            {
+                arms.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{reading.Name}:train={reading.TrainError:G6},val={reading.ValidationError:G6}"));
+            }
+
+            var mlpOverBlind = readings[0].ValidationError > 0f
+                ? readings[2].ValidationError / readings[0].ValidationError
+                : float.NaN;
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"train-model: arms={string.Join('|', arms)} chosen={readings[chosen].Name} "
+                + $"mlpOverBlind={mlpOverBlind:G4} validationRows={validationRows.Count}"));
+        }
 
         if (!(drift <= 1e-4f))
             return FailGate($"train-model: the reloaded bundle drifts {drift:G6} from the trained model");
+
+        // **两臂的排序一致率**（计划 §7b.2 第 5 条：搜索要的是排序，不是数值精度）。
+        //
+        // 这一步存在的理由：`TrainLoss`/`ValidationLoss` 在两臂之间**单位不同**
+        // （MSE 是威力²，成对 logistic 是 nats），把它们并排印出来再挑小的，比的是
+        // 两个不同的量。唯一可比的量是"在**同一个验证集**上排对了多少对"，
+        // 而它必须由同一个函数（`PlanRankingEvaluator`）算出来。
+        //
+        // `blind` 与 `linear` 也一起过这个函数：没有它们，"mlp 排对 0.83" 无法读成
+        // 好还是坏——"比盲猜好多少"才是那个可复核的倍数。
+        //
+        // 这三个数还要写进报告文件：认证凭据的证据栏就是从这里来的，而凭据不许
+        // 由人手填——所以它们必须先成为文件，而不是只在 stdout 上流过一次。
+        var reportMseAgreement = float.NaN;
+        var reportLinearAgreement = float.NaN;
+        var reportRankingPairs = 0;
+        var reportChosenAgreement = float.NaN;
+        {
+            PlanTrainingReport? pairwise = primaryLoss == PlanTrainingLoss.PairwiseLogistic
+                ? report
+                : null;
+            if (lossName is "both" && pairwise is null)
+            {
+                try
+                {
+                    pairwise = PlanMlpTrainer.Train(
+                        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(examples),
+                        loss: PlanTrainingLoss.PairwiseLogistic);
+                }
+                catch (ArgumentException error)
+                {
+                    return Fail($"train-model: the pairwise arm failed: {error.Message}");
+                }
+            }
+
+            var ranking = new List<string>(capacity: 4);
+
+            // 盲搜：恒 0，于是它把所有对都判成"打平"，一致率是 0 而不是 0.5。
+            var blind = PlanRankingEvaluator.Measure(
+                validationFeatures, validationTargets, static _ => 0f);
+            ranking.Add($"{PlanValueModelSelection.BlindName}:{blind.Describe()}");
+
+            var linearRank = PlanRankingEvaluator.Measure(
+                linearValidationFeatures, validationTargets, linear.ValueOf);
+            ranking.Add($"{PlanValueModelSelection.LinearName}:{linearRank.Describe()}");
+            reportLinearAgreement = linearRank.Agreement;
+            reportRankingPairs = linearRank.Comparable;
+
+            if (primaryLoss == PlanTrainingLoss.MeanSquaredError)
+            {
+                var mseRank = PlanRankingEvaluator.Measure(
+                    validationFeatures, validationTargets, report.Predict);
+                ranking.Add($"mlp-mse:{mseRank.Describe()}");
+                reportMseAgreement = mseRank.Agreement;
+            }
+
+            if (pairwise is not null)
+            {
+                var pairRank = PlanRankingEvaluator.Measure(
+                    validationFeatures, validationTargets, pairwise.Predict);
+                ranking.Add($"mlp-pair:{pairRank.Describe()}");
+                if (primaryLoss == PlanTrainingLoss.PairwiseLogistic)
+                    reportChosenAgreement = pairRank.Agreement;
+            }
+
+            if (primaryLoss == PlanTrainingLoss.MeanSquaredError)
+                reportChosenAgreement = reportMseAgreement;
+
+            Console.WriteLine(
+                $"train-model: ranking={string.Join('|', ranking)} "
+                + $"pairs={blind.Comparable} gap={PlanRankingMetric.MinimumTargetGap:G2}");
+        }
 
         // **每个集合至少要两条。** 一条的话"验证损失"只是那一条的误差，样本方差无处可算，
         // 而它读起来与"验证过了"完全同形。这在本装置上很容易触发：划分按 episode 键哈希分桶，
@@ -904,7 +1364,286 @@ internal static class Program
                 + "(raise --starts to add episodes)");
         }
 
+        // **把这一批的读数落成文件**（计划 §7b 退出判据末句：dev 与 cert 的"报告"也要分开）。
+        //
+        // 凭据的证据栏（样本数、验证行数、排序一致率、线性臂一致率）全部从这里来，
+        // 而凭据**不许由人手填**——手填的证据与手填的 `certification` 是同一件事。
+        // 所以报告必须先成为一个文件，认证命令再去读它；读者也能独立核对"凭据里的 0.7540
+        // 是不是这次训练真的量出来的"。
+        var reportPath = Path.Combine(
+            Path.GetDirectoryName(Path.GetFullPath(output))!, "plan-model.report.json");
+        var evidence = new PlanModelReport(
+            PlanModelReport.CurrentVersion,
+            reloaded.Hash,
+            reloaded.FactsHash,
+            reloaded.MechanicsHash,
+            report.Loss,
+            examples.Count,
+            truncated,
+            validationRows.Count,
+            reportChosenAgreement,
+            reportLinearAgreement,
+            reportRankingPairs,
+            report.TargetScale);
+        PlanModelEvidenceSerializer.Save(PlanModelEvidenceSerializer.ToJson(evidence), reportPath);
+        Console.WriteLine($"train-model: report={reportPath} {evidence.Describe()}");
+
         return ExitOk;
+    }
+
+    /// <summary>
+    /// **把一份开发产物升格成认证产物，并签一份凭据**（计划 §7b.1 的 `W4-cert` 与 §7b 退出判据末句）。
+    ///
+    /// <para>
+    /// 它是 `train-model` 的**另一条路**，不是它的开关，理由有三条：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>
+    /// <b>输入不同。</b>训练只看得见标签；认证还要看得见**端到端读数**（同一场景下装了模型
+    /// 与退回闭式各打多少）。后者由另一台仪器量（`BardEpisodeRunner` 的生产调度链），
+    /// 在训练进程里根本不存在。
+    /// </description></item>
+    /// <item><description>
+    /// <b>失败的方式不同。</b>训练失败的处置是"继续训练"；认证失败的处置可能是"去测端到端"
+    /// 或"这个模型其实打不过 fallback"。合成一条命令会让后两件事在读数上同形。
+    /// </description></item>
+    /// <item><description>
+    /// <b>它必须能被单独重跑。</b>环境冻结之后重采重训只换产物；而"拿同一份产物重新签一次"
+    /// 不该顺带重训——那会让凭据与产物之间多出一层没人要的耦合。
+    /// </description></item>
+    /// </list>
+    /// <para>
+    /// <b>落点固定是 <c>artifacts/planner/cert/</c>，而且只写一份 bundle。</b>三个文件同名
+    /// 同目录（`plan-model.bundle.json` / `plan-model.report.json` / `plan-model.certificate.json`），
+    /// 于是"这份东西够不够格上生产"由**它所在的目录**回答——这正是计划要求
+    /// "dev 与 cert 的目录分开"的意思。未通过判定时**什么都不写**：写一份过不了门的产物
+    /// 只会让下一个人以为它通过了。
+    /// </para>
+    /// </summary>
+    private static int RunCertifyModel(string[] args)
+    {
+        string? fromPath = null;
+        string? reportPath = null;
+        string? readingPath = null;
+        string? outDirectory = null;
+        string? certifiedOn = null;
+        string? profileId = null;
+
+        for (var index = 1; index < args.Length; index++)
+        {
+            if (args[index] is "--from" or "--report" or "--reading" or "--out-dir" or "--certified-on" or "--profile")
+            {
+                if (index + 1 >= args.Length)
+                    return Fail($"certify-model: {args[index]} needs a value");
+
+                var value = args[++index];
+                switch (args[index - 1])
+                {
+                    case "--from": fromPath = value; break;
+                    case "--report": reportPath = value; break;
+                    case "--reading": readingPath = value; break;
+                    case "--out-dir": outDirectory = value; break;
+                    case "--certified-on": certifiedOn = value; break;
+                    default: profileId = value; break;
+                }
+
+                continue;
+            }
+
+            return Fail($"certify-model: unknown option '{args[index]}'");
+        }
+
+        if (string.IsNullOrWhiteSpace(fromPath))
+            return Fail("certify-model: --from is required (the development bundle to promote)");
+        if (string.IsNullOrWhiteSpace(reportPath))
+            return Fail("certify-model: --report is required (written by train-model)");
+        if (string.IsNullOrWhiteSpace(readingPath))
+            return Fail("certify-model: --reading is required (the end-to-end potency reading)");
+        if (string.IsNullOrWhiteSpace(certifiedOn))
+            return Fail("certify-model: --certified-on is required (the environment freeze date, YYYY-MM-DD)");
+
+        // **日期是手填的唯一一栏，所以它必须真的像日期。**
+        // 它不是装饰：认证的含义就是"对着哪一天冻结的世界签的"，一个 `2026-13-45`
+        // 或者 `latest` 会让这句话失去意义，而它又不会参与任何计算，于是永远不会自己暴露。
+        if (!DateOnly.TryParseExact(
+                certifiedOn,
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out _))
+        {
+            return Fail($"certify-model: --certified-on must be YYYY-MM-DD, got '{certifiedOn}'");
+        }
+
+        PlanModelBundle development;
+        PlanModelReport report;
+        PlanProductionReading reading;
+        try
+        {
+            development = PlanModelBundleSerializer.LoadFile(fromPath);
+            report = PlanModelEvidenceSerializer.ReadReport(File.ReadAllText(reportPath));
+            reading = PlanModelEvidenceSerializer.ReadReading(File.ReadAllText(readingPath));
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return Fail($"certify-model: {error.Message}");
+        }
+
+        // **报告必须说的是这份产物。** 训练报告自带 `bundleHash`，取出来对一次——
+        // 不对就说明有人把两份不同批次的文件配到了一起，那种组合的读数不属于任何产物。
+        if (!string.Equals(report.BundleHash, development.Hash, StringComparison.Ordinal))
+        {
+            return Fail(
+                $"certify-model: the report measured bundle {report.BundleHash ?? "<null>"} "
+                + $"but this bundle hashes to {development.Hash}; they are not the same run");
+        }
+
+        // **端到端读数也必须是这份产物量出来的。** 这里允许空哈希，含义是
+        // "这一栏测的是闭式基线"（见 `PlanProductionReading.BundleHash` 的注释），
+        // 但**候选那一侧**不许空：没有候选读数就没有"装上去会不会更好"的证据。
+        if (string.IsNullOrWhiteSpace(reading.BundleHash))
+        {
+            return Fail(
+                "certify-model: the reading does not name a candidate bundle; a baseline-only reading "
+                + "cannot certify anything");
+        }
+
+        if (!string.Equals(reading.BundleHash, development.Hash, StringComparison.Ordinal))
+        {
+            return Fail(
+                $"certify-model: the reading measured bundle {reading.BundleHash} "
+                + $"but this bundle hashes to {development.Hash}");
+        }
+
+        var certified = PlanModelPromotion.ToCertified(development);
+        var environment = new PlanModelLoadEnvironment(certified.FactsHash ?? string.Empty, certified.MechanicsHash ?? string.Empty);
+
+        // **升格后的产物必须仍然装得进当前构建。** 换 `source` 会换哈希，但结构不能变；
+        // 这一步把"升格"与"装载"接在一起，避免出现"认证过了、但装载器拒收"的产物。
+        var verdict = PlanModelBundleLoader.Inspect(certified, environment);
+        if (!verdict.IsAccepted)
+        {
+            return FailGate(
+                $"certify-model: the promoted bundle would be refused ({verdict.Rejection}: {verdict.Detail})");
+        }
+
+        _ = PlanModelBundleLoader.Load(certified, environment);
+
+        var certificate = PlanModelPromotion.Issue(
+            certified, report, reading, certifiedOn, string.IsNullOrWhiteSpace(profileId) ? null : profileId);
+
+        // **判定只在这里做一次，而且先判再写。** 顺序反了会留下一份"文件都在、门没过"的
+        // `cert/` 目录，而那正是这个目录最不该有的状态。
+        var acceptance = PlanModelCertificateGate.Evaluate(certificate, certified, in environment);
+        var refusal = PlanModelCertificateGate.DescribeRefusal(certificate, certified, in environment);
+        Console.WriteLine($"certify-model: {certificate.Describe()}");
+
+        if (acceptance != PlanCertificateVerdict.Accepted)
+        {
+            Console.WriteLine($"certify-model: verdict={acceptance} (nothing written)");
+            return FailGate($"certify-model: {acceptance}: {refusal}");
+        }
+
+        var directory = outDirectory ?? Path.Combine("artifacts", "planner", "cert");
+        Directory.CreateDirectory(directory);
+
+        var bundlePath = Path.Combine(directory, "plan-model.bundle.json");
+        var evidencePath = Path.Combine(directory, "plan-model.report.json");
+        var certificatePath = Path.Combine(directory, "plan-model.certificate.json");
+
+        // **证书最后写。** 它是"这一对文件已通过判定"的封条：先写封条会留下一份
+        // 证书说"通过"、而旁边的 bundle 还没落地（或写了一半）的目录。
+        PlanModelBundleSerializer.Save(certified, bundlePath);
+        PlanModelEvidenceSerializer.Save(PlanModelEvidenceSerializer.ToJson(report), evidencePath);
+        PlanModelCertificateSerializer.Save(certificate, certificatePath);
+
+        // 重载一遍再报：落盘的那份才是交付物。
+        var reloaded = PlanModelBundleSerializer.LoadFile(bundlePath);
+        var restored = PlanModelCertificateSerializer.LoadFile(certificatePath);
+        var reread = PlanModelCertificateGate.Evaluate(restored, reloaded, in environment);
+        Console.WriteLine(
+            $"certify-model: out={directory} bundleHash={reloaded.Hash} certification={reloaded.Certification} "
+            + $"verdict={reread}");
+
+        if (reread != PlanCertificateVerdict.Accepted)
+        {
+            return FailGate(
+                $"certify-model: the files on disk no longer pass ({reread}); the certificate does not describe what was written");
+        }
+
+        return ExitOk;
+    }
+
+    /// <summary>
+    /// **按阶段批量标注，滚动或不滚动。** 返回实际写进 <paramref name="destination"/> 的条数。
+    ///
+    /// <para>
+    /// 两个入口的差别只有一件事：<b>搜索视界是"一段"还是"整场"</b>。
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>
+    /// <c>segments == 1</c>：一次搜索扫到本阶段视界的末端。战斗终点比它远，
+    /// 于是每一条都会判 <c>HorizonReached</c>——**那是正确的读数**，不是缺陷：
+    /// 短视界的搜索本来就看不到终局。这一支保留下来是因为它便宜，
+    /// 而且它给出的截断率是"这套课程能看到多远"的基线。
+    /// </description></item>
+    /// <item><description>
+    /// <c>segments &gt; 1</c>：走 <see cref="PlanRollingTeacher.LabelRolling"/>，
+    /// 每段一次搜索、末端状态接下一段，直到段数用完或走到真实终点。
+    /// <b>它不改 <c>CombatEndMs</c></b>——终点始终是 <c>--fight-length</c> 给的那一个，
+    /// 滚动改变的只是"每次搜索看多远"。这正是计划 §7b.1 要求的形状，
+    /// 也是旧实现在这里做错的地方（旧版把终点钉在段末，于是每段都"走到了终局"）。
+    /// </description></item>
+    /// </list>
+    /// <para>
+    /// <b>它与 <c>LabelAllScenarios</c> 不是同一条路的两个开关</b>：场景枚举是
+    /// "同一道题掷 N 次骰子"，滚动是"把一道长题切成 N 段"。两者可以叠，
+    /// 但叠起来要三次预算相乘（段 × 世界线 × 节点），开发冒烟阶段不值得，
+    /// 所以这里用 <c>--segments</c> 明确二选一。
+    /// </para>
+    /// </summary>
+    private static int LabelByRolling(
+        BardPlanningKernel kernel,
+        ReadOnlySpan<PlannerState> states,
+        long fightLengthMs,
+        PlanOracleLimits limits,
+        PlanAction[] candidateBuffer,
+        Span<PlanTeacherLabel> destination,
+        int segmentHorizonMs)
+    {
+        if (segmentHorizonMs <= 0)
+        {
+            // 不滚动：一次搜索扫到"起点 + 段长"的默认段长就是本阶段视界，
+            // 这里用第一个状态的视界差算不出来，所以走"整场"那一支——
+            // 由调用方给的 `limits` 与终点共同决定停在哪里。
+            var written = 0;
+            for (var index = 0; index < states.Length; index++)
+            {
+                var horizon = states[index].NowMs + fightLengthMs;
+                destination[index] = PlanTeacher.Label(kernel, states[index], horizon, limits, candidateBuffer);
+                written++;
+            }
+
+            return written;
+        }
+
+        var total = 0;
+        var trajectory = new PlanStep[PlanCapacity.CandidateActions * 4];
+        for (var index = 0; index < states.Length; index++)
+        {
+            // **段数由"还剩多久到终点"算出来**，不是外部给的。
+            // 少一段就够不到终点（标签仍是截断），多一段就是空转。
+            var remaining = states[index].CombatEndMs - states[index].NowMs;
+            var segments = remaining <= 0
+                ? 1
+                : (int)Math.Min(int.MaxValue, (remaining + segmentHorizonMs - 1) / segmentHorizonMs);
+
+            destination[index] = PlanRollingTeacher.LabelRolling(
+                kernel, states[index], segmentHorizonMs, segments, limits, candidateBuffer, trajectory);
+            total++;
+        }
+
+        return total;
     }
 
 

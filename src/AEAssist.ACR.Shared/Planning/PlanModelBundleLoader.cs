@@ -61,15 +61,29 @@ public static class PlanModelBundleLoader
         if (string.IsNullOrWhiteSpace(bundle.MechanicsHash))
             return Reject(PlanBundleRejection.Shape, "the bundle does not carry a mechanics hash");
 
-        // ③ 拓扑：隐层宽必须在允许区间内，权重条数由它唯一决定。
-        if (bundle.HiddenCount <= 0 || bundle.HiddenCount > PlanMlp.MaxHiddenCount)
+        // ②b 认证等级必须是**已知的**枚举值。未知值不能按 "None/Development" 读：
+        // 那会把一份将来才有的等级（比如 Required）静默降级成 dev，而两边都自洽。
+        // 注意：**dev 产物本身是可以装载的**——装载回答"这个文件能不能被读成一份模型"，
+        // 不回答"它该不该当生产估值来源"。后者由 `BardModelBundleResource.LoadForProduction` 判。
+        if (bundle.Certification is not (PlanModelCertification.Development or PlanModelCertification.Certified))
         {
             return Reject(
                 PlanBundleRejection.Shape,
-                $"hidden width {bundle.HiddenCount} is outside 1..{PlanMlp.MaxHiddenCount}");
+                $"certification {(byte)bundle.Certification} is not a known level");
         }
 
-        var expectedWeights = PlanMlp.WeightCountFor(bundle.HiddenCount);
+        // ③ 拓扑：**形状是固定的，不是可选的**。计划 §7.2 第 5 条把"两层 64 单元"写成
+        // 目标本身，所以一份声明了别的拓扑的产物不是"另一种模型"，而是给别的一版代码的。
+        // 这里刻意不留"任意隐层宽"的后门：留了它，"验证误差比线性好多少"就多出一个
+        // 无人登记的调节旋钮，而 W4 要回答的正是"这个函数类够不够"。
+        if (bundle.HiddenCount != PlanMlp.HiddenCount)
+        {
+            return Reject(
+                PlanBundleRejection.Shape,
+                $"hidden width {bundle.HiddenCount} is not the fixed {PlanMlp.HiddenCount}x{PlanMlp.HiddenLayerCount} topology");
+        }
+
+        var expectedWeights = PlanMlp.WeightCount;
         if (bundle.Weights is null)
             return Reject(PlanBundleRejection.Shape, "the bundle carries no weights");
 
@@ -77,17 +91,16 @@ public static class PlanModelBundleLoader
         {
             return Reject(
                 PlanBundleRejection.Shape,
-                $"bundle carries {bundle.Weights.Count} weights, hidden width {bundle.HiddenCount} needs {expectedWeights}");
+                $"bundle carries {bundle.Weights.Count} weights, the two-layer topology needs {expectedWeights}");
         }
 
-        // ④ 激活：不认识的档必须在这里被拦下（不是等到某次前向）。
-        try
+        // ④ 激活：**同样固定**。前向只实现 relu，一份声明 tanh 的产物在推理端会静默按
+        // relu 算——那是"训练时 tanh、推理时 relu"这个经典错误的产物形态。
+        if (bundle.Activation != PlanMlp.TopologyActivation)
         {
-            _ = PlanActivations.Describe(bundle.Activation);
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            return Reject(PlanBundleRejection.Shape, $"unrecognised activation {(byte)bundle.Activation}");
+            return Reject(
+                PlanBundleRejection.Shape,
+                $"activation {(byte)bundle.Activation} is not the fixed {(byte)PlanMlp.TopologyActivation}");
         }
 
         // ⑤ 归一统计：长度、有限性、尺度为正。
@@ -201,7 +214,7 @@ public static class PlanModelBundleLoader
             }
         }
 
-        var mlp = new PlanMlp(bundle.HiddenCount, bundle.Activation, [.. bundle.Weights]);
+        var mlp = new PlanMlp([.. bundle.Weights]);
         var row = new float[PlanFeatures.Count];
         for (var index = 0; index < bundle.Golden.Count; index++)
         {
@@ -234,8 +247,13 @@ public static class PlanModelBundleLoader
     public static LoadedPlanModel Load(PlanModelBundle? bundle, in PlanModelLoadEnvironment environment)
     {
         Inspect(bundle, environment).ThrowIfRejected();
-        var model = new PlanMlp(bundle!.HiddenCount, bundle.Activation, [.. bundle.Weights!]);
-        return LoadedPlanModel.Create(bundle, model);
+        // `ThrowIfRejected` 只保证"判定通过"，编译器看不到它对可空性的影响，
+        // 所以这里显式取一次非空引用。**不要**改成 `bundle!`：那会把"校验真的跑过"
+        // 这件事从代码里抹掉，而这个方法存在的全部理由就是"校验没通过就不返回模型"。
+        var accepted = bundle ?? throw new InvalidDataException("the bundle is null");
+        var weights = accepted.Weights ?? throw new InvalidDataException("the bundle carries no weights");
+        var model = new PlanMlp([.. weights]);
+        return LoadedPlanModel.Create(accepted, model);
     }
 
     // 加载时必须有这两类向量——只拿正常样本对账会漏掉"隐层偏置没加上"这类错误。

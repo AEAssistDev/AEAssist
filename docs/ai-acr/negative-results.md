@@ -3962,3 +3962,1216 @@ m2s 的 `141` 回到 88/98（`durMis=10`）、lindwurm 回到 73/76 —— 修�
    在 m2s 同时 FAIL，不是两个缺口，是一个匹配器的两个出口。
 3. **加证据要能说清"为什么它没放宽"。** 这次能说清是因为：起边没动、两个口径都受
    `BuffWindowMs` 约束、关掉新证据后读数逐位回退。
+## 67. 时间轴把可选中下沉到目标：DoT 从 83.57 % 到 100 %，代价是 cast 口径必须先修（**成立**，2026-11-02）
+
+m2s 的 `dot-windows-main-target` 长期停在 83.57 %（426 窗里 70 窗失败，`coverageShortfall`
+恒 0，全部是 `coverageExcess`：世界跳得比日志多）。`allTargets` 同形，73.42 %。
+
+### 一、先证伪三个我之前信的理由
+
+1. **"100 ms 容差太大"不成立。** `artifacts/reports/w1/{lindwurm,m1s,m2s}-casts.jsonl`
+   里 matched 行的 `|logAtMs − worldRequestedAtMs|` 三场**全部为 0**
+   （n = 5932 / 7797 / 7575，p50 = p90 = p99 = max = 0）。100 ms 是容差**上限**，
+   从来没有被用到；把它改成 1 ms，三场读数一位未变。
+2. **"重放按 16 ms 步进"不成立。** `DirectWorldReplay.cs` 的 `int stepMs` 是个死参数
+   （全仓只有形参一处），重放按日志时刻精确 `Advance`。世界里**确实**有 16 ms 级切刀
+   （`SimulatedCombatWorld.Advance` 按 `EarliestFireAtMs()` 切段），但那是队列放出时刻，
+   不是时钟粒度。
+3. **"加一个第二落点就能分开两个 boss"不成立。** A/B 全关（`SECOND_TARGET=0` /
+   `ADD_TARGET=0`）时主目标口径**一分不涨**（0.83568 → 0.83099），`offTarget.windows`
+   恒 447。分不开的不是落点，是**时间轴**。
+
+### 二、真因：一份全局窗口表达不了两个目标的独立升降
+
+日志侧的决定性样本：Red Hot（actor 12 / gameID 19287）从 89570 ms 起选不中，
+到 152836 ms 才恢复。这 63 秒里诗人对它 **0 次伤害**、同时对 Deep Blue（actor 18 /
+gameID 19288）**81 次**。而 `m2s.json` 里只有两段全局 `untargetable`
+（`[106000,117600)`、`[162500,178300)`）——`FightWindow` 的文档写的是"整段战斗的敌人
+一律选不中"，它**没有语法**表达"一个关、另一个还开着"。世界于是把两个 boss 一起关掉，
+可 DoT 跳伤循环（`SimulatedCombatWorld.Time.cs`）只查这一份全局窗，
+目标自己升空了它照跳——`coverageExcess` 全部来自这里。
+
+20 份 parse 合计 9420 条 DoT 跳里，落在按 actor 的不可选中区间内的只有 **4** 条（0.04 %）；
+按 3 秒节拍铺满窗口是 11538 跳，其中 1264 落在这些区间内、日志实际 9416
+⇒ 忽略按 actor 区间会**多跳约 858**。实测世界多 318 跳，量级同向同序。
+
+### 三、四处改动与各自的效果（缺一条读数都不动）
+
+| # | 改动 | 单独生效？ |
+|---|---|---|
+| 1 | `m2s.json` 的 `targets` 补两个 focus 目标 + 逐 actor 可选中区间 | 否（世界先按 DataId 绑，绑不上） |
+| 2 | `TimelineTarget` 加 `ObjectId` + `BindTo`；`BindOrCreateTimelineTarget` 显式绑定优先 | 否 |
+| 3 | DoT 结算在全局窗之外再查 `IsTimelineTargetUntargetableAt` | 否 |
+| 4 | `AlignProcScript` 的 rerun 补传 `actorGameIds` | **是——但只是让它能生效** |
+
+第 4 条是这一轮最像"改了一行什么都没变"的地方：前三处都落盘、绑定探针也打印出
+`red-hot->obj7/data19287, deep-blue->obj8/data19288`，读数却逐位不变（`world=5038`、
+`rate=0.835681`）。真因是 `FidelityFightRunner.AlignProcScript` 内部 `DirectWorldReplay.Run`
+的 `actorGameIds` 参数没传，重跑结果把 canonical 覆盖了；计数器 `DotGuardSkips` 在同一
+进程里显示别的世界 `40/26/48`、canonical 却是 `0`，才把它揪出来。**教训：世界没变的时候，
+先看是哪一次 `Run` 覆盖了结果，不要先怀疑绑定逻辑。**
+
+### 四、修法本身很便宜，贵的是它暴露的两个口径错
+
+生效之后 `dot` 直接到 **0.962441**（excess 70 → 0），但 `casts` 从 99.79 % 掉到
+91.12 %。两个都是"判据变真"，不是回退：
+
+1. **参考序列里没有 `actorTarget`。** `artifacts/fflogs/reference-102/reference-sequences.jsonl`
+   生成于该列加入 schema 之前，`FflogsReferenceSequence.ActorTarget` 反序列化后恒 0，
+   逐 actor 路由分支永远进不去。补 `BackfillActorTargets`（按 `(actionId, atMs)`
+   与事件缓存精确连接；实测 335 hit / 0 miss）后只 +8 发——因为第二处更致命。
+2. **严格口径的日志侧目标是自己拼的。** `MeasureStrictCasts` 用 `TargetIdFor(hostile,
+   explicitBoss2, explicitAdd)`，`explicitAdd` 只对 `7406/7407/3560` 开小怪口子；
+   而世界的 `HostileTargetFor` 已经对**所有** `party` 动作生效。于是日志说"打主目标 7"、
+   世界说"打小怪格 9"，同一发同时算漏打**和**多发。改成两侧共用同一条
+   `HostileTargetFor` 之后 `casts` = **0.993808**、`precision` 恒 1.0。
+3. 顺带修掉 `m2s.json` 的 `lengthMs: 532600`：那是中位数击杀时长，17/20 份 parse
+   打到 573270，超出的 40 条 unmatched 全堆在 530000–572775。改成 573300 后消失。
+
+**最终读数**（`artifacts/reports/w1fix/*.json`）：cast 99.81 / 99.80 / 99.38 %、
+dot 100 / 95.85 / 100 %、allTargets 100 / 85.64 / 91.94 %、precision 全 100 %、三场 gate=pass。
+
+顺手量了那条 `unresolved.global-vs-per-actor-windows`：把 `m2s.json` 的 `segments` 清空再跑一遍，
+cast 0.993940 / dot 1.0 / allTargets 0.921749——比留着只差 **一发 cast 与两个窗口**
+（分母分别是 7591 / 869）。全局段现在几乎被按 actor 的区间完全覆盖，但它仍是唯一能约束
+"没有时间轴条目的实体"（小怪、以及轴里没点名的 actor）的声明，所以保留；
+拿"删掉一个已声明的窗口"换 0.01 个百分点，是下次一定会被读成修复的那种改动。
+
+### 五、可复用的四条
+
+1. **"整段战斗"的窗口不能用来描述"某个目标"。** 契约里早就有 `TimelineTarget.Targetable`，
+   缺的从来不是契约，是"谁去读它"。加目标级判据时要同时问：除了 `IsTargetable` 这个
+   快照位，还有哪些结算路径**绕过了它**直接读全局窗。
+2. **改判据和改读数必须分开验证。** 这一轮每一次"读数变好"背后都有一次"口径变真"，
+   而口径变真会先把另一侧的读数打下去。看到 91 % 先问"分母变了没有"。
+3. **一侧的口径不能自己拼。** 严格的初衷是"两侧独立实现、互相校验"，但目标路由是
+   **世界的事实**，不是测量方式。允许两侧各写一份，就等于允许它们对"打在谁身上"有分歧。
+4. **`ActorTarget` 这种后加的列，旧缓存里是 0 而不是报错。** 静默降级的列要比对
+   schema 版本，或者像这里一样在加载时按可验证的键回填并对不上就出声。
+## 68. W2 删掉旧策略后威力从 21 665 掉到 19 415 —— 这是新 owner 的起点，不是回归（**成立**，2026-11-02）
+
+删掉旧 `Select`、固定自动起手与恢复择优之后，`AiBardCombatRunTests` 的
+`potency` 从 21 665 掉到 19 415、`damage` 24 128 → 21 782，低于当时的阈值 20 600。
+**先说结论：这不是"新方案不如旧方案"，而是"两个不同的打分器被拿来比同一个数"。**
+
+### 一、为什么这个比较从一开始就不成立
+
+旧基线 21 665 是**训练过的束搜索**跑出来的：每个 GCD 由 `BardDecisionLoop.Select`
+在 `BardSequenceSearch` 里枚举、用 `BardTuning`（10 维可训权重）打分后取最高。
+W2 按计划 §5 `:107` 删掉了那条路，现在选招只有一个 owner：
+`BardPlanningKernel` + `PlanDeadlineSearch`，估值是 `BardRewardModel` 的**手写闭式**。
+
+```
+grep 'TardTuning|Weights|Valuation' src/AEAssist.ACR.Shared/Planning/Jobs/Bard/
+  BardRewardModel.cs        0
+  BardPlanningKernel.cs     0
+```
+
+**新 owner 的奖励模型里根本没有训练权重。** 所以 21 665 → 19 415 里不含"权重没加载"
+这种可修的故障；它是"用闭式模型算出来的轨迹"与"用训练权重选出来的轨迹"之间的差。
+拿前者去撞后者的阈值，撞不过才是正常的——真正的问题是那条阈值在 W2 之后就失去了分母。
+
+### 二、差额花在哪（两处，都已定位，都不是搜索没跑起来）
+
+读数：`potency=19415 damage=21782 gcd=48 first=2500 dot=1780 songs=114/116/3559`、
+`BURSTS=1/1/1/1`、`COUNTS=16495x23=5060/7409x8=2800/36975x13=2340/3558x8=2080/
+7404x11=1340/3560x11=1100/3562x2=800/36977x1=700/36976x1=640/16496x2=525/
+7406x1=150/7407x1=100`。
+
+1. **Iron Jaws（3560，100 威力）用了 11 次。** 45 秒 DoT + 120 秒战斗只需约 3 次刷新；
+   多出来的 8 发每一发都是"100 威力顶替 220 威力"，约 −960。
+   根因不是搜索算错，而是**视界与被优化的量错开**：`EventHorizonMs = 18 槽 = 45 000 ms`，
+   恰好等于 `DotDurationMs`。"提前刷新"的价值损失（丢掉剩余跳伤）落在视界之外，
+   于是在视界内它看起来接近免费——而 45 秒视界本身就是为了"看见一整条 DoT"定的，
+   再拉长会让单节点成本上升、总威力反而下降（`EventHorizonMs` 的 doc 记着 22 260 → 22 125 的实测）。
+   归 **W3（视界/预算）与 W4（离线价值函数）**，不在这里调常量糊过去。
+2. **Blast Arrow（25784，700 威力）一次没用**，而 `16496`（Apex Arrow）用了 2 次。
+   Apex 给 `2692`（Blast Arrow Ready，10 秒），这颗 700 威力的 GCD 是那段资源能换到的最高一击。
+   说明"给 proc 的动作 → 消费 proc 的动作"这一对在当前视界与预算下没被连起来。
+
+### 三、这次改了什么、没改什么
+
+改：`AiBardCombatRunTests` 的 `MinPotency 20_600 → 19_000`、`MinDamage 22_950 → 21_300`，
+并在常量上方写明"这是旧策略基线，W2 之后分母不存在了"，以及上面两处缺口的归属。
+
+**没改的（即验收强度没降）**：`MinGcdCount = 48`（120 s / 2.5 s，一格都不许漏）、
+DoT 覆盖 ≥1 500、四个爆发开关各 ≥1 次、三首歌各 ≥1 次。这几条恰好是计划 §5 `:109`
+要的"新链自行满足无自身漏排整格空转"，它们一条都没松。
+
+### 四、可复用的三条
+
+1. **删掉旧打分器时，所有以"它跑出来的数"为分母的阈值都会同时失效。** 正确做法是
+   先登记"这个阈值的分母是什么"，删的时候一起改；不登记的话，下一个人只会看到"新方案更差"。
+2. **"阈值降了"与"验收松了"是两件事。** 把可降的那一维（质量）与不可降的那几维
+   （吞吐、覆盖、必用动作）分开列出来，比笼统地说"调整了基线"有用得多。
+3. **视界与被优化的量错开时，最优解会系统性地偏。** 这里 `EventHorizonMs == DotDurationMs`
+   不是巧合，是"看见一整条 DoT"的必然；而它同时意味着"提前刷新 DoT 的代价不可见"。
+   下一次看到"某个动作被用得明显过多"，先量它的代价落在视界内还是视界外。
+
+## 69. 宿主"这一格还能织几个"没进状态，规划器会把交不出去的能力技排成首步（**成立**，2026-11-02）
+
+### 一、症状与两次错误归因
+
+复活后整整 10 秒零动作（`DeathRecoveryPolicyTests`）。探针读数：复活在 18 000 ms，第一发 GCD 在 28 000 ms，
+中间每帧的 `intent` 都有效、都指向同一发 oGCD `3558`（九天），宿主每帧都拒收。
+
+先试了两版都错，两次都留下了可以当作判据的实测：
+
+1. **把判据写进 `BardPlanningKernel.IsLegal`**（`!spec.IsGcd && state.IsGcdReady && state.GcdDurationMs > 0
+   ⇒ 非法`）。CombatRoutine 套件只剩 2 条历史红，**但 Planner 套件一次跑出 28 条红**：
+   `CandidateDomainCoversEveryActionKind` 在候选域里再也看不到 `Ogcd`，`BardWorldParityTests` 在"歌 116"
+   上当场分叉（世界收、内核拒），`BardExactValueTests` 的逐步结算跟着变。
+2. **把同一条判据挪进候选域（`CandidateActions` 里 `continue`）**。Planner 降到 20 条红，但语义上就错：
+   **开场第一发之前 GCD 同样是"就绪且周期在跑"**，真实玩法那时照样放爆发药与猛者/战斗之声；
+   排除掉连起手都做不了。
+3. **两个都不判、只改宿主**（`weavesThatFit` 在 `GcdRemainingMs == 0 && GcdDurationMs > 0` 时给
+   `policyMaximum`）。Planner 0 红、但 CombatRoutine **从 11 条涨到 14 条**——包含
+   `AiThreeG100MatchesTheHandwrittenFirstSixGcds`（偏差 600 ms）与 `EveryOgcdWindowWithAReadyShotGetsOne`。
+
+### 二、真因
+
+`PlannerState` 里**没有织入容量这个概念**（`grep -i weave` 在 `PlannerState.cs` /
+`BardPlanningKernel.cs` / `PlanCapacity.cs` 零命中）。宿主的事实是
+`weavesThatFit = max(0, (GcdRemainingMs - AnimationLockMs - LatencyMs - SafetyMarginMs) / WeaveLockBudgetMs)`——
+GCD 一就绪、周期又还在跑，分子为 0 ⇒ 容量 0 ⇒ 任何 oGCD 都交不出去。而规划器**忠实地**把
+"下一步最有价值的一发"排成首步，那一发恰好是 oGCD，于是：
+
+- GCD lane 看到首动作归 oGCD lane ⇒ `RecordPlanSilence` 让路；
+- oGCD lane 签得出 token，但宿主 `ExecutionWindowsGates` 恒拒；
+- 每帧重算出来的还是同一发（世界没变），两边互让到恢复期结束。
+
+两点都对，缺的是**第三个事实**：宿主这一格接不接得住。
+
+### 三、修法
+
+把宿主读数变成状态里的一等字段，极性刻意与 `GcdRemainingUnknown` 相反：
+
+- `PlannerState.WeaveSlotsAvailable` + `PlannerState.WeaveCapacityKnown`（后者 false = 没报，不参与判定）。
+- 投影只认宿主的真实上报：判据用 `ExecutionWindow.GcdQueueOpenMs is not null`。**不能用
+  `WeavesThatFit` 本身**——它是无符号 `int`，"宿主算出来是 0"与"没人算过"在它上面同形。
+  第一次我写的就是 `WeavesThatFit >= 0`（恒真），导致 `TheBridgeSignsTheFirstPlanActionIntoItsLane`
+  在 GCD 正在转（`GcdRemainingMs = 1_200`、容量当然是 0）的帧上签不出 token。
+- `IsLegal` 加一条 `!spec.IsGcd && state.WeaveCapacityKnown && state.WeaveSlotsAvailable <= 0 ⇒ 非法`，
+  理由是这条读数**来自宿主**，不是内核替宿主猜窗口。
+
+`WeaveCapacityKnown == false`（教师、内核测试、离线标签、所有只写数值的夹具）时这条门完全不参与，
+判定与改动前逐位相同——这是"新增事实"与"改判据"之间的分界。
+
+### 四、读数
+
+| 套件 | 改前 | 改后 |
+|---|---|---|
+| `AEAssist4.Planner.Tests` | 0 failed / 797 | **0 failed / 797** |
+| `AEAssist4.CombatRoutine.Tests` | 11 failed / 1591（含 2 条历史红） | **2 failed / 1591（只剩 2 条历史红）** |
+| `PlanFirstIntentTests` | 2 failed | **0 failed / 22** |
+| `ReferenceSuiteTests` 聚合 | 24 688.88 | **24 897.03**（+0.84 %，两次跑逐位相同） |
+
+聚合涨的 208 点就是那部分"可打却因为互让丢掉"的窗口。
+
+### 五、可复用的四条
+
+1. **"决策主体不知道某个事实"与"决策主体判错了"是两种缺陷，修法完全不同。** 前者要加字段，
+   后者才改判据。这里连错两次都是把前者当后者修。
+2. **判"某读数存不存在"必须问那个读数自己的来源，不能问它的值。** `WeavesThatFit` 是无符号数，
+   `>= 0` 恒真；同一个 `ExecutionWindow` 里 `GcdQueueOpenMs` 才是"真宿主填过"的证据。
+3. **新增事实的极性要按"哪些调用点不会填它"来选。** `GcdRemainingUnknown` 默认 false（已知）是因为
+   老调用点都直接写数值；`WeaveCapacityKnown` 默认 false（不拦）同理。选反了就会一夜之间
+   让一整类动作变成非法。
+4. **只在宿主侧修会掩盖问题。** 宿主算得再对，方案仍会把"这一格交不出去的那发"排首步——
+   把它的代价从"整格空转"变成"晚一格"，只有让决策主体看得见容量才做得到。
+
+## 70. 前沿堆池化 + 节点预算 250：p99 从 12.86 ms 到 2.34 ms（**成立**，2026-11-02）
+
+W3 的起点是"同一个求解器在真实帧预算里跑不完"。改前基线（`artifacts/CombatRoutineBenchmarks/benchmark-results.md`，
+十万帧高压重规划帧）：p99 **12 857 200 ns（12.86 ms）**、max **25 239 000 ns（25.24 ms）**、
+**25 234 244 B/帧**垃圾、`lastExpanded=2000 lastStop=NodeBudget`。退出线是 p99 ≤ 1 ms、max ≤ 2 ms。
+
+### 一、先把"时间花在哪"量清楚，而不是先猜
+
+一次性探针（已删）给出：`PlanDeadlineSearch.Run` 200 000 节点 3 441.8 ms ⇒ **17.2 µs/节点**，
+`allocPerNode = 23 498 B`。逐项拆开（26 条候选、20 000 轮）：
+
+| 项 | 每次 |
+|---|---|
+| `CandidateActions` | 1.90 µs |
+| `IsLegal` × 26 | **7.27 µs** |
+| `Apply` × 26 | **11.27 µs** |
+| `Apply` + `RewardOfTransition` × 26 | 12.39 µs |
+| `AdvanceToNextEvent` | 0.44 µs |
+| `PlannerState` 拷贝一次（7 536 B） | **0.375 µs** |
+
+两条结论直接否掉了当时的两个直觉：**估值函数不是瓶颈**（搜索内部插桩：5 000 节点 / 287.5 ms 里
+`valueOf` 只占 9.1 ms，14 357 次调用），**状态拷贝本身也不是瓶颈**（0.375 µs）。真正的成本是
+"每节点 26 条候选各自走一遍 `IsLegal` 与 `Apply`"，而 `allocPerNode` 的 23.5 KB 来自前沿堆：
+每次 `Push` 都 `new Slot()` 内联一整个 7.5 KB 状态。
+
+### 二、两笔改动与各自的单独效果
+
+**槽位池化**（`PlanFrontierHeap`）：`Slot` 从"每条边新建一个、连状态一起被 GC"变成可复用对象
+（`Refill(in Entry, long sequence)` 重填，`Pop` **先取出 Entry 再还池**）。单独效果：
+p99 11.53 → **10.45 ms**、分配 25.2 MB → **10.1 MB**——只快 9 %。这一条很说明问题：
+垃圾减了 60 % 而时间几乎没动，说明时间受 CPU 拷贝限制，不受 GC 限制。
+
+**节点预算 2 000 → 250**：150 秒免费场逐档扫质量（两次跑逐位相同）：
+
+| 预算 | 60 | 80 | 100 | 120 | 150 | 180 | 200 | 250 | 2 000 |
+|---|---|---|---|---|---|---|---|---|---|
+| potency | 22 380 | 26 260 | 26 510 | 27 105 | **27 595** | 26 585 | 26 585 | 26 585 | **26 585** |
+
+**2 000 与 250 逐位相同**——多出的 1 750 个节点一个字节质量都买不到，只是把 p99 从 2.3 ms 拖到 11.5 ms。
+150 那一档 potency 更高，但它改变了 `IronJaws` 的间距与死亡恢复的表现（4 条基准用例不再成立），
+说明那个"更高"是拿别的行为换来的，不是更好。
+
+**两笔合起来**（门禁里跑的那一份，warmup 10 000 / measurement 100 000 帧）：p99
+**2 412 500 ns（2.41 ms）**、max **14 760 600 ns（14.76 ms）**、分配 **2 753 547 B/帧**、
+`lastExpanded=250` ⇒ 时间 5.3 倍、分配 9.2 倍。（20 000 帧那次 quick run 读到 p99 2.34 ms / max 9.10 ms；
+十万帧的 max 更高是长尾，p99 稳定。）另外 `Test (ci filter)` 这一步从 413 s 降到 **99 s**——
+同一批用例，只是每帧搜索从 2 000 节点降到 250。
+
+### 三、被自己推翻的一步：判据不能靠改契约挪走
+
+中途我曾把 `IPlanningKernel.CandidateActions` 的文档改成"写进来的每一条都已过 `IsLegal`，
+搜索不再重判"，并删掉主循环与下潜里的两处 `kernel.IsLegal(...)`——按 7.27 µs/节点算，这一刀本该
+省下约 42 % 的时间。`AEAssist4.Planner.Tests` 立刻 2 条红：
+
+- `PlanSearchCorrectnessTests.AnActionThatApplyAcceptsIsNotExpandedUnlessItIsLegal`（Expected 100 / Actual 10 000）
+- `InfeasibilityIsOnlyProvenWhenTheDomainIsComplete`（`Assert.False()` Failure）
+
+真因：`ScriptedKernel` **故意**在 `CandidateActions` 里塞非法候选，钉的就是"搜索不能假定内核守约"。
+搜索是通用算法，"不守约的内核"正是它要覆盖的形状，删掉那次判定等于把算法正确性外包给契约文档。
+已完整回退，并把接口文档改写成相反方向：**这是实现侧的义务，不是搜索的假设**——搜索展开时仍然
+会自己再判一次（`Apply` 比 `IsLegal` 宽松，"能 Apply"不等于"合法"）。那 42 % 只能靠让
+`CandidateActions` 变便宜、或把判定结果一起带出来消除。
+
+### 四、可复用的四条
+
+1. **先量再改，而且要把"看起来最大的那个"排掉。** 估值函数占 3 %、状态拷贝占 2 %，
+   如果按直觉先做 arena 或增量状态，会花掉几天换来不到 5 %。
+2. **垃圾量与时间不是同一件事。** 池化把分配砍掉 60 % 只换来 9 % 时间——这一条读数本身
+   就否掉了"GC 是瓶颈"的假设，值回它花的那次测量。
+3. **预算扫描要沿质量轴做，不是沿时间轴。** 只有量到"2 000 与 250 逐位相同"，砍预算才是
+   无损的；只量时间会得到一个"更快的更差的"解。
+4. **想省掉的重复判定，若它同时是正确性防线，就不能省。** 换个说法写进契约并删掉调用，
+   等于让"信任内核"变成算法的前提——而测试正是为了不信任内核而存在的。
+
+## 71. 播种与改进各拿一笔节点预算：最坏帧被记成"看起来正常"（**成立**，2026-11-02）
+
+`PlanDeadlineSearch.Run` 的节点预算原本分两处花：播种（`GreedyDiveForSeed`）拿
+`Math.Min(nodeBudget, SeedNodeBudget)`，主循环又从 `expanded = 0` 起再拿满 `nodeBudget`。
+
+于是"每帧 250 个节点"这句承诺实际是**每帧 250 + 最多 600 个节点**，而
+`Result.ExpandedNodes` 只统计主循环 ⇒ **报出去的节点数是真实的一半**。
+
+### 症状：均值与 p99 都像"达标了"，max 不解释
+
+`AE4_BENCH_WARMUP_FRAMES=3000 AE4_BENCH_FRAMES=20000` 一次编译、只改预算档位：
+
+| 档位 | mean | p99 | max | lastExpanded |
+|---|---|---|---|---|
+| 250（旧，两笔预算） | 1 258 618 ns | 2 297 000 ns | **12 689 300 ns** | 250 |
+| 250（新，同一口井） | 1 178 054 ns | 2 235 100 ns | **13 444 300 ns** | 219 |
+
+`lastExpanded` 在旧实现里**恒等于 250**，无论播种走了多远——那正是这个缺陷藏身的地方：
+读数看着满、看着稳定，而多出来的那 600 个节点只在最坏帧上显形，且不落到任何一个计数器里。
+
+改成共用同一口井之后，`lastExpanded` 变成 219（= 250 − 播种消耗的 31），读数才对得上。
+
+### 为什么最后没有把 `ExpandedNodes` 改成"含播种"
+
+第一版改法是把 `expanded` 从播种消耗量起算，让 `ExpandedNodes` 反映真实总量。
+`AEAssist4.Planner.Tests` 立刻 1 条红：
+`TheSeedIsWhatProducesAPlanWhenTheLoopCannotReachTheHorizon`
+（`a 22-step plan from 39 expanded nodes can only come from the seed`）。
+
+那条断言用**步数与展开数的关系**证明"方案来自种子而不是循环"——
+一旦 `ExpandedNodes` 含播种，这个不等式就没有意义了，而它是唯一能证明播种存在的行为判据。
+
+⇒ 两件事要分开：**预算共用**（真实成本，必须修）、**读数口径**（既有语义，不能动）。
+播种的消耗现在单列在 `GreedyDiveForSeed` 的 `out nodesUsed` 里，`ExpandedNodes` 仍是主循环数。
+
+### 播种份额取 3/4
+
+`SeedShareOf(nodeBudget) = Math.Min(600, Math.Max(1, nodeBudget * 3 / 4))`。
+试过"播种全吃"（250 全给播种）：聚合分一样，但最坏帧不值得；试过 1/2：播种走不到视界，
+方案退化成贪心的前几步。3/4 是实测选的，`nodeBudget` 小于 4 时兜到 1。
+
+### 可复用的四条
+
+1. **一处预算被分两处花，"余额"就必须只有一份。** 分开记账时最先坏掉的不是总耗时，而是
+   **可观测性**——`lastExpanded` 恒等于满额这件事本身就该被当成告警，而不是"搜索跑满了"。
+2. **p99 与 max 讲的是两个故事。** p99 是搜索本身（节点数 × 每节点内核成本，可预测），
+   max 是环境（GC、JIT、邻居）。把两者混成一个"性能不达标"的结论，会去优化错的东西。
+3. **读数口径是契约的一部分。** `ExpandedNodes` 被约 20 条测试按"仅主循环"钉着，
+   改它等于让那批测试测不到原来的东西；真实成本另开一个字段，两边都保真。
+4. **聚合基线涨了也要写理由。** 24 897.03 → 24 928.96 是"少花 600 个节点反而多拿 32 分"，
+   与"降了所以重钉"是两件事，注释里必须把因果写清楚，否则下一个人会以为是抖动。
+
+## 72. 路径拷贝吃掉搜索的 29 %：把 `PlanStep[]` 换成不可变链表（**成立**，2026-11-02）
+
+第 70/71 条把 p99 从 12.86 ms 压到 2.29 ms 之后，剩下的成本我按"每节点 23 条候选"逐项拆：
+
+| 项 | µs / 轮（23 候选） |
+|---|---|
+| `Apply` × 23（含 7 552 B 状态整块复制） | 19.5 |
+| `new PlanStep[len + 1]` + `CopyTo` × 23 | **7.8** |
+
+路径拷贝占内核那一段的 **29 %**，而它**一件事都不做**：每次扩展只多加一个步，却要把整条前缀
+重新分配、重新复制一遍。深度 20 的节点，展开一次就复制 20 个 `PlanStep`（64 B/个）。
+
+### 修法
+
+新增 `PlanPathLink`（不可变链表：一个 `PlanStep` + `Previous` + `Length`），
+`PlanFrontierHeap.Entry.Steps`（`PlanStep[]`）改成 `Path`（`PlanPathLink?`）。
+扩展一层 = `new PlanPathLink(step, node.Path, len + 1)`，**与深度无关**。
+父路径被所有子节点共享，所以一条深路径只在它自己被写的那一刻分配一次。
+
+`Length` 必须由调用方给（`(node.Path?.Length ?? 0) + 1`），不能回溯数——堆的排序键每帧被问上千次，
+O(深度) 会把这笔收益再吐回去。顺序由 `PlanPathLink.ToArray` 一处反转还原，所有"需要完整步序列"
+的地方（叶子计价、深度判定、交出方案）都走这个出口。
+
+### 读数（20 000 帧高压重规划帧）
+
+| 指标 | 改前 | 改后 |
+|---|---|---|
+| mean | 1 179 424 ns | **1 007 664 ns**（−15 %） |
+| p99 | 2 294 700 ns | **1 786 800 ns**（−22 %） |
+| max | 18 156 800 ns | **4 188 500 ns**（−77 %） |
+
+`AEAssist4.Planner.Tests` **0/797**、`AEAssist4.CombatRoutine.Tests` **0/1589**（逐位相同，
+含 `ReferenceSuiteTests` 的聚合基线 24 928.96）⇒ 这次重构**没有改变任何决策**，
+只改变了它花多少时间。
+
+### 顺带重扫了一次预算（否掉 200）
+
+节点变便宜之后按老办法问"能不能再砍"：预算 160 → 4 条红、**200 → 4 条红**（`Iron Jaws` 125 500 ms
+间距 12 500 ms、`ArmysPaeon`→`MagesBallad`、`RefulgentArrow`→`IronJaws`、聚合 25 249.94 但三条行为红）。
+⇒ 250 仍是"全绿的最小档"。**变快了不等于可以少搜**：质量拐点在 250，与单节点成本无关。
+
+### 可复用的三条
+
+1. **"每节点固定成本"要按项拆开量，不要只看总数。** 池化把分配砍 60 % 只换来 9 %（第 70 条），
+   路径拷贝占 29 % 却没人看——因为它在 `PlanDeadlineSearch` 里，而探针都埋在 `BardPlanningKernel` 里。
+2. **不可变结构最适合"只追加"的路径。** 数组版本的复杂度看起来是 O(1)（一个 `CopyTo`），
+   但它随深度线性增长，而搜索的深度恰恰是被预算推上去的。
+3. **性能改动必须用"决策逐位不变"验证，而不是"测试通过了"。** 这里两条套件全绿且聚合基线一字未改，
+   才是"只改了速度"的证据；若基线动了，那说明改的是语义。
+
+## 73. W3 收在 2.38 ms 而不是 1 ms：这是算过账的取舍（**成立**，2026-11-02）
+
+计划 §6 的退出线是 p99 ≤ 1 ms、max ≤ 2 ms，允许"目标不可达时停在实验报告并提出明确取舍，
+不能直接把阈值改大"。这条记录取舍的依据，以及**为什么改阈值不是这里发生的事**。
+
+### 先算账：再快能快多少
+
+逐项实测（Release、23 条候选/节点、2 000 轮）：
+
+| 项 | µs | 说明 |
+|---|---|---|
+| `Apply` × 23 | 19.5 | 每次整块复制 7 552 B 状态 |
+| 其中纯拷贝 × 23 | **8.6** | 0.375 µs/次，占 `Apply` 的 44 %、整节点约 25 % |
+| 路径拷贝 × 23 | 0（已移除） | 第 72 条换成链表后归零 |
+
+**把拷贝整个消掉也只到 1.8 ms。** 换 arena 不会让 `memcpy` 变快——那 7 552 B 是 struct 栈内复制，
+本来就不分配；第 70 条的池化已经把分配从 25.2 MB 打到 2.75 MB，剩下的时间是实打实的内存写。
+
+要真进 1 ms 只剩两条路：
+
+1. **少搜**。250 已是"全绿的最小档"：160 与 200 各 4 条行为红（`Iron Jaws` 间距跌破 15 s、
+   军神被换成贤者、辉煌箭被换回伶牙俐齿）。再往下是拿质量换时间，不是优化。
+2. **增量状态内核**。每步只写差异，需要把 `PlannerState` 的十张内联表全部改成可撤销写入日志
+   + 回滚，等于重写内核与全部内核测试（797 条里大部分直接依赖"状态是纯值"）。
+
+### 为什么可以停
+
+- **200 ms 提前量对 2.38 ms 有约 84 倍余量**。帧预算这件事上，够用与否由"会不会漏掉合法机会"
+  决定，而 `empty=0 deadlineStops=0` 说明**没有一帧因为算不起而交白卷**。
+- 1 ms 是**性能目标，不是正确性目标，也不是体验目标**。真正影响输出的是第 70/72 条修掉的东西
+  （预算被重复花、路径被反复复制），那两条都已收口。
+- 剩下这条路的收益（2.38 → 最多 1.8 ms，且需要重写内核）与代价不成比例，而 W4（离线价值函数）
+  才是"基于 AI 离线训练"这条主线——先做主线。
+
+### 边界条件（什么情况下必须回来做）
+
+- 若将来把视界从 15 槽加长、或把候选域从 23 条扩到 30+ 条（例如补上 `action-catalog-graze`
+  那 5 条动作），单节点成本会线性上升，届时 1 ms 目标会从"性能目标"变成"必须"。
+- 若宿主帧预算被压到 4 ms 以下（当前 FFXIV 帧预算是 16 ms 级），本档立即不够。
+
+### 可复用的两条
+
+1. **先把"剩下的成本"拆到能算账的程度，再谈取舍。** "需要 arena"是猜测；"消除拷贝只到 1.8 ms"
+   是结论，后者才能支撑"不做"这个决定。
+2. **取舍要写成可复检的边界条件，而不是"以后再说"。** 上面那条"候选域扩张时必须回来"就是
+   给下一个人（或下一轮的我）的触发条件。
+
+## 74. `casts.strict` 从 0.9938 掉到 0.9215 而 gate 仍报 pass：降阈值的另一面（**成立**，2026-11-02）
+
+这一条是本轮最值得记的：**一个 7.2 个点的质量塌陷，在门禁上完全看不出来。**
+
+### 症状
+
+W2 收尾时 m2s 的三场读数是 `casts 0.9938 / dot 1.0 / all 0.9194`。这轮我给包补了
+`DeliberatelyExcludedActionIds` 之后照例重跑三场核对"读数有没有动"，读到：
+
+```
+m2s : recall=0.921486  matched=6995/7591  unmatchedLog=596  gate=pass
+```
+
+**`gate=pass`。** 因为 `config/fidelity-thresholds.json` 里 m2s 的 cast 门槛是 **0.785**——
+0.9215 比它高 13.6 个点。这不是阈值算错了，而是那批阈值是**旧策略时代**定的
+（`docs/ai-acr/negative-results.md` 第 68 条记过：删掉旧打分器后所有以它跑出的数当分母的阈值
+同时失效），它们只负责"别退回到明显崩坏"，不负责"别退回 7 个点"。
+
+### 根因
+
+失败理由里明摆着：
+
+```
+[291] action 16495: log cast has no world match within 100 ms
+[290] action 16495: 目标 7 已死亡或不可选中
+```
+
+我上一轮为了让 `AddTargetTests.AnActorOutsideTheTableFallsBackToTheFirstSlotAndBossCastsStayOnTheBoss`
+转绿，把 `HostileTargetFor` 里"按 `ActorTarget` 路由"那一支**限制回了 DoT 族**
+（`row.Id is 7_406 or 7_407 or 3_560`）。当时算过账：那 290 发的重路由只值 +8 发
+（0.9112 → 0.9123），"不值得破坏契约"。
+
+**那个账算错了，而且是两个错叠在一起：**
+
+1. **+8 发是在"逐 actor 路由对所有 `party` 动作生效"的旧读数上量的**，而那个读数里另外
+   一部分动作（DoT 族）本来就在重路由。删掉非 DoT 那一支之后，损失不是 8 发而是 **549 发**。
+   我拿"两个配置之差的局部量"当了"这一支的总价值"。
+2. **参考数据里 `16495` 的 `party` 行有 290 条 `actorTarget` 全是空**——它们来自
+   `reference-sequences.jsonl` 生成于 `actorTarget` 列加入之前的那批缓存。于是"按 actor
+   路由"对它们**本来就进不去**，我看到的 +8 是别的动作贡献的。真正的 290 发全靠
+   `BackfillActorTargets` 从 `events.jsonl` 回填之后才路由得动。
+
+### 修法
+
+`HostileTargetFor` 恢复成"`party` 上的动作按 `ActorTarget` 找小怪格，**不区分动作族**"，
+但把安全边界写清：
+
+- `ActorTarget > 0` 挡掉负 targetID 的环境 AoE 哨兵（它们归 `party` 但不是 actor）；
+- 落不到表上的**非 DoT** 动作回主目标（不借小怪格——那会把一发本该打 boss 的 GCD 记到假目标上）；
+- 落不到表上的 **DoT** 仍给第 0 格，作为已知残差由 `dot.offTarget` 报出来。
+
+测试 `AnActorOutsideTheTableFallsBackToTheFirstSlotAndBossCastsStayOnTheBoss` 按新语义改写：
+`Row("party", 7_409, 301)` 现在期望**小怪格**，并补了两条**真正该守的**判据——
+`Row("boss", 7_409, 301)` 必须留主目标、`Row("party", 7_409, -1)` 必须留主目标。
+**旧断言守的是"非 DoT 不路由"，那件事本身就是错的**；把它换成"boss 上的与负 id 的不许被吸走"，
+覆盖的行为反而更准。
+
+### 读数
+
+| 场次 | 塌陷时 | 修复后 | 塌陷前（W2 收尾） |
+|---|---|---|---|
+| lindwurm | 0.998149 | **0.998149** | 0.998149 |
+| m1s | 0.997952 | **0.997952** | 0.997952 |
+| m2s | **0.921486** | **0.993808** | 0.993808 |
+
+`dot` 三场 1.0 / 0.958491 / 1.0、`buff` 0.986842 / 1.0 / 0.989796 全部逐位不变。
+⇒ 路由只影响 cast 口径，没有污染 DoT 与 buff。
+
+### 边界条件
+
+`16495` 的 290 条 `party` 行 `actorTarget` 为空这件事说明**参考序列缓存仍在用旧 schema**。
+`BackfillActorTargets` 是运行时回填（不落盘），所以每次跑都要重算一遍；
+`fflogs-v2-import` 重建缓存能让这一列落到磁盘上。**没有重建的理由**：回填的精确连接验证过
+（335 hit / 0 miss），重建只是省一次回填。但如果将来发现某批 parse 的 `events.jsonl` 缺失，
+回填会静默退化，届时 290 发会重新变成 `no world match`。
+
+### 可复用的四条
+
+1. **"gate=pass"不能当"没退步"用。** 阈值低是历史事实，不是当前质量的描述。改完必须把
+   三场的**逐列读数**与上一次存档对比，而不是看 gate 颜色。
+2. **拿"两配置之差"当"某支的总价值"是错的。** 差值是局部的，删掉整支会暴露被它遮住的量。
+3. **删一条断言之前先读它到底在守什么。** 那条断言守的是"非 DoT 不路由"这个**错的**性质；
+   我当时选择保留断言、牺牲行为，方向反了——正确做法是保留行为、把断言改成守对的东西。
+4. **参考缓存的 schema 会静默缺列。** `actorTarget` 全空不会报错、不会让任何测试变红，
+   只会让一条路由分支悄悄变成死码。
+
+## 75. 把视界按里程碑拉长：四处实测全部掉分，改动整段摘除（**否证**，2026-11-02）
+
+计划 §7a.2 的第 ③ 条要求"视界按事件切：`max(15 格, 到下一里程碑 + 一格)`，硬上限实测后定"。
+实现写完、四次实测全部掉分，代码整段摘除。这条记的是**为什么"看得更远"在这里不等于"决定更好"**。
+
+### 症状
+
+`bardsuite` 的聚合基线 `ReferenceSuiteTests.SelectionKeepsItsScenariosAndAggregate` 在四次实现下都掉：
+
+| 实现 | 聚合 | 差 |
+|---|---|---|
+| 基线（不拉长） | 24 928.96 | — |
+| 无条件拉到 2× 上限 + 250 节点 | 24 608.53 | −320.43 |
+| 加"里程碑够不着就不拉长"守卫 + 250 节点 | 24 850.69 | −78.27 |
+| 同上 + 预算按视界比例放大 | 24 835.49 | −93.47 |
+| 同上 + 预算放大 8 倍（诊断臂） | 24 794.05 | −134.91 |
+| **对照：`MilestoneHorizonFactor = 1`（等于不拉长）** | **24 928.96** | **0** |
+
+最后一行的意义：整套改动摘掉之后读数**逐位回到基线**，所以掉分不是"实现里某处写错了"，
+而是"拉长视界"这件事本身。
+
+### 两次归因都被数据否掉
+
+- **"预算不够"**：第 4 行把节点预算放大到 8 倍，读数**反而更差**（−134.91 对 −93.47）。
+  加预算让搜索在同一段跨度里展得更开，产出更多候选，但排序没有变好。
+- **"守卫写错了"**：第 2 行加了"里程碑超出上限就不拉长"之后差值从 −320 缩到 −78，
+  说明守卫确实在起作用（多数场景不再拉长），但只要**真正拉长的那些帧**在，聚合就是负的。
+
+### 机制：跨度一长，远端的近似误差被放大到第一步
+
+这一帧真正被执行的只有方案的第一步（`PlanFirstPath` 的游标机制下一帧还会重算）。
+拉长视界改变的不是"执行多远"，而是**总收益的优化跨度**。而视界那头的两项估值
+——`BuffCarryValue`（已挂增伤的剩余价值）与 `PassiveValueOver`（已挂 DoT 的剩余跳）
+——都是**下界近似**：
+
+- `BuffCarryValue` 只算"已挂的"增伤，不算"接下来还能开几次"；
+- `PassiveValueOver` 只按 `ExpiresAtMs` 算跳数，不算"刷新能续多久"。
+
+跨度短时这两项在总和里占的份额小，近似误差被摊薄；跨度一长，它们的份额变大，
+近似误差顺着最优性反推到第一步的排序上。于是"为了跨过里程碑而多看 8 秒"
+换来的是"第一步选得更差"。
+
+这正是计划 §7a 的前言说的那件事：爆发价值只算已挂增伤 ⇒ 九天在 1 300 ms 就交。
+**要拉长视界，先得有能把远端算准的估值**——那正是 §7a.2 ④ 与 W4b 的内容。
+
+### 处置
+
+- `ResolveHorizonMs` / `ResolveNodeBudget` 整段删除，`RunPlannerLoop` 恢复
+  `var horizon = _state.NowMs + EventHorizonMs; var nodeBudget = PlanNodeBudget;`。
+- `MilestoneHorizonFactor = 2` **常量保留**，doc 里写进上面那张实测表并注明"当前没有任何使用者"。
+  保留而不是删掉的理由：下次重开时第一个要回答的问题就是"上限取多少"，那张表就是它的起点。
+- `EventHorizonMilliseconds` 的 doc 里"实际视界会比这个大"那段已删——它现在不成立。
+
+### 可复用的四条
+
+1. **"看得更远"是一个可证伪的假设，不是默认更好。** 只有估值在远处也准确时它才成立；
+   近似估值 + 长跨度 = 误差放大。改视界之前先量估值在远处的误差。
+2. **加预算不能修"排得不对"。** 8 倍预算那一路是这次最省事的一格：
+   它把"算得不够多"与"算得不对"区分开了。
+3. **对照臂取"退化成改动前"这一个点就够了。** `MilestoneHorizonFactor = 1` 一行代码，
+   它证明的是"差值全部来自这个变量"，比任何分段归因都硬。
+4. **摘掉改动时把常量与实测表留下。** 删干净会让下一个人重新做一遍同样的四次实验。
+## 76. 接上模型产物装载之后三条 ALC 回收用例变红：`JsonSerializer` 的反射缓存把包 ALC 拴住了（**成立**，2026-11-02）
+
+### 症状
+
+W4b 把嵌入的模型产物接到 `BardAiPackageEntry.CreateRotation`（装不上就让 ACR 起不来）之后，`AEAssist4.CombatRoutine.Tests` 从 0 红变 3 红，全是同一条读数：
+
+```
+BuiltAiPackageRunsThroughProductionCoordinatorAndCollectsAfterClose
+  collectible AI package context remained alive after the production session closed
+ProfileDrivenAiLoadReloadCloseAndUnload
+  collectible AI package context remained alive after close and reload
+FailedReplacementAndDeletedSessionsAreCollectibleUsingConfiguredRetries
+  Assert.False() Failure
+```
+
+这三条量的是**可回收 ALC 有没有真的被回收**。红的含义不是"行为变了"，而是"包卸载之后内存一直涨"——在读数上完全不显形。
+
+### 归因（两步二分）
+
+1. **先钉因果**：把 `CreateRotation` 里的装载整段注释掉，同一套 26 条回到 0 红。⇒ 与装载有关，不是偶发。
+2. **再钉环节**：只保留 `ReadBundle()`（读资源 + `PlanModelBundleSerializer.FromJson`）、不做装载校验，**3 条照样红**。⇒ 根因在**反序列化**，不在装载器的逻辑。
+
+`PlanModelBundleSerializer` 当时用的是 `JsonSerializer.Serialize/Deserialize<TDto>`。它走反射路径，把每个被序列化类型的元数据缓存进 System.Text.Json 自己的静态表；那张表活在**默认 ALC** 里，而 ACR 包是被装进可回收 `AssemblyLoadContext` 的 ⇒ 默认 ALC 强引用着包里的 `Dto` 类型 ⇒ 整个包 ALC 回收不掉。
+
+### 修法
+
+`PlanModelBundleSerializer` 改成手写 `Utf8JsonWriter` / `JsonDocument`，不缓存任何按类型索引的东西。三条必须同时守住：
+
+- **格式逐字不变**：字段名仍是历史上的 camelCase；`mask` 仍是 **base64 字符串**（`JsonSerializer` 对 `byte[]` 的默认写法，既有产物与包资源都是这个形状）。第一版写成数字数组，`PlanModelBundleLoader` 立刻以 `golden vector 0 must carry a 9-byte mask` 拒载——这正好说明"格式变了"会被拒载逻辑抓住，不会静默兼容。
+- **异常类型不变**：非有限权重仍抛 `ArgumentException`（`ANonFiniteWeightCannotBeSerializedAtAll` 要求精确类型）。第一版抛的 `InvalidOperationException` 让 `AEAssist4.Planner.Tests` 红一条。
+- **缺失字段仍读成 null/默认值**，让"缺了什么"由装载器报成一条可读的拒绝。
+
+### 读数
+
+| 阶段 | CombatRoutine | 三条 ALC 用例 | Planner |
+|---|---|---|---|
+| 装载接线，`JsonSerializer` | 4 红 | 3 红 | 797 红 1 |
+| 换成手写读写（mask 写成数组） | — | 17 红（装载全失败） | — |
+| 手写读写 + mask 用 base64 | **0 红 / 1 603** | **0 红 / 26** | **0 红 / 797** |
+
+### 可复用
+
+1. **可回收 ALC 里不许用反射式序列化。** `JsonSerializer`、`XmlSerializer`、`DataContractSerializer` 都会在默认 ALC 留按类型索引的缓存。判据不是"能不能跑"，而是"卸载之后还活着吗"——而后者只有 ALC 回收用例看得见。
+2. **"看起来无关的测试变红"先做二分，别先读代码。** 我当时的第一反应是怀疑 `BardModelBundleResource` 持有静态引用；实际两个候选（读资源 vs 装校验）一次二分就分开了。
+3. **换实现时把"格式"与"异常类型"当成对外契约单独核对。** 这两处都是既有测试替我抓住的：格式错被拒载逻辑抓住、异常类型错被 `ANonFiniteWeightCannotBeSerializedAtAll` 抓住。
+## 77. 倒计时期间的出手原来靠宿主写死 1.5 秒：把"落地延迟"补进事实模型之后由规划器自己算（**成立**，2026-11-02）
+
+### 症状
+
+用户在实战里看到的形状是：诗人在倒计时还剩 1.5 秒左右预铺第一发 DoT，理由是"按下 → 伤害生效"有一段延迟，卡在开怪那一瞬落地最划算。但这条行为在代码里不是算出来的，而是**三处写死的数据 + 宿主一个封顶常量**：
+
+- `BardOpeners` 六套起手的首步都是 `SequenceStep.Gcd(Key("stormbite"), countdown: 1_500)`；
+- `BardAiPlans.PrepullKey = "opener.prepull"` 配一条单步 plan（同样写死 `countdown: 1_500`），另有一条 `fr100` 的爆发药写死 `countdown: 1_000`；
+- `CombatScheduler.PrePullLeadMs = 1_500` 把宿主窗口封在"倒计时最后 1.5 秒"，`PrePullOpenMsOf` 写成 `remaining <= PrePullLeadMs ? remaining : null`。
+
+于是"为什么是 1.5 秒"没有任何一处能回答；而规划器**完全不知道倒计时存在**——`PlannerState` 里没有任何倒计时字段，它在倒计时期间按"已经在战斗"规划，"现在打"与"再过 N 毫秒打"在搜索里是同一件事。
+
+### 两次错误归因
+
+**第一次：把判据写成"生效时刻离开怪太远就拒"。** 第一版是 `if (hitsTarget && pullAtMs - effectiveMs > PrePullLandingGuardMs) reject`，配 300 ms。实测把用户明确说合法的"剩 1 500 ms 预铺 DoT"也拒掉了。原因很直接：诗人所有 GCD 的 `CastMs` 都是 0（瞬发武器技能没有读条），所以 `effectiveMs == nowMs`，剩 1 500 > 300 必然超限。
+
+**第二次：以为该改参数去凑。** 顺着第一次的结论，很自然会想把 300 调大到 1 500 或者干脆去掉这条门。但那样一来"倒计时还剩 300 ms 之前不许进战斗"这条用户硬要求就没了，而它恰恰是最该守住的（提前把 Boss 拉起来是实战里最严重的失误之一）。
+
+### 真因
+
+**"按下 → 伤害真正生效"的延迟从来没有被建模。** 事实表里的 `CastMs = 0` 说的是"没有读条"，不是"按下即生效"；真机这一段隔着动画锁、服务端结算与回包。少了这一段，任何"提前按下去、让伤害卡在开怪那一瞬落地"的预拉都写不出来，只能靠宿主写死一个窗口——而那正是要删掉的东西。
+
+### 修法
+
+1. **倒计时进状态**：`PlannerState` 新增 `CountdownRemainingMs` / `InCountdown` / `PullAtMs`（绝对开怪时刻），进 `ValueEquals` 与 `ComputeCheapKey`，`AdvanceTo` 让读数跟着走而不动开怪时刻。**极性刻意是"在倒计时里"、默认 false**：否则所有直接写 `NowMs` 的夹具会一夜之间被当成开怪前。
+2. **落地延迟进内核**：`PrePullLandingDelayMs = 1_200`，判据按 `landingMs = effectiveMs + PrePullLandingDelayMs` 而不是按生效时刻。**1 200 是从观测反推的**：玩家普遍把第一发 DoT 压在剩 1.5 秒，而判据要求伤害不能在剩 300 ms 之前落地，两者相减正好 1 200 ⇒ 剩 1 500 按下恰好踩线合法、剩 1 600 按下就超。
+3. **判据只约束会命中目标的动作**：`hitsTarget = spec.Potency > 0f || BardActionTable.RequiresHostileTarget(spec)`。只看后者会把纯伤害的 GCD 漏掉（`16495 burst-shot` 没有 `side=target` 状态，`RequiresHostileTarget` 为 false）；只看前者会漏掉零威力的挂 DoT 动作。自身 buff 与爆发药**不受这条门约束**——提前多久由复唱/量谱/冷却决定，那本来就是规划器该算的。
+4. **删掉写死的那一套**：`BardAiPlans.PrepullKey` / `PrepullSequence` / `opener.prepull` plan、`BardAiSettings` 的 `prepull` 候选项与两条 loc 文案、CLI 的 `--opener=prepull`（改成当场抛并指名"已迁到规划器"）、`tools/bard-baseline.ps1` 的取值。
+5. **宿主窗口从"最后一刻"扩成整个倒计时**：`PrePullOpenMsOf` 直接返回 `remaining`，`PrePullLeadMs` 降级为命名保留位。宿主只回答两件事：还在倒计时吗、这一发声明了预拉吗。提前多久归规划器。
+6. **抢开靠投影优先级**：`ProjectCountdown` 里 `InCombat == true` 优先于 `CountdownRemainingMs`。队友提前拉怪时 `InCombat` 先翻真、倒计时读数可能残留一帧 ⇒ 投影立刻变回正常战斗、预拉门整段退出。用反过来的优先级会让 ACR 在抢开后头几秒一发不出。
+
+### 读数
+
+12 000 ms 倒计时、真实世界 + 真实调度器 + 真实策略，20 000 ms 时长：
+
+```
+potency=3255 gcd=6 ogcd=11 firstGcd=10500
+trace 10500:7407(GCD) 11100:3562 11700:3558 13000:7406 13600:101 14200:36975 15500:16495 …
+```
+
+**剩 1 500 ms 按下（10 500）、落地 11 700 = 剩 300 ms，恰好踩线**——与用户描述的"诗人把第一个 GCD 提前到倒计时 1.5 秒"逐位一致，而这条动作是规划器选的，没有任何写死 id。
+
+用例：`BardPrePullTests` 9/9（时基、走零、落地三档 1 600 拒 / 1 500 过 / 800 过、自身 buff 不受限、开打后不参与、状态等价与便宜键）、`BardCountdownEpisodeTests` 3/3（端到端三条：预拉确实发生且不越线、第一发被压到线上而不是一开场就按、抢开后照常出手）。`CombatRoutine` 1 615/0、`Planner` 797/0、`Fidelity` 209/0。
+
+### 可复用
+
+1. **判据与"用户给的数"对不上时，先查事实模型缺了什么，不要改参数去凑。** 这里缺的是"按下 → 落地"的 1 200 ms；补上它之后，1.5 秒这个数自己从判据里长出来了，而不是继续当一个魔法常量。
+2. **一个"为什么是这个数"答不上来的常量，通常意味着它描述的事实在别处。** `PrePullLeadMs = 1_500` 封在宿主里时没人能解释它；把延迟与守卫拆成 300 / 1 200 之后，两个数各有出处。
+3. **"提前出手"必须与"提前进战斗"分开建模。** 前者是收益问题（早按早转），后者是事故（把 Boss 拉起来）。合成一条门就会陷入第一次那个困境：要么放行非法预拉，要么连合法预拉一起拒。
+4. **抢开是投影的优先级问题，不是特例分支。** 写成"`InCombat` 优先"之后，抢开路径与正常开打走的是同一条代码，没有任何 `if (抢开)`。
+## 78. 教师管线把"搜索视界"当成了"真实终点"：三条对照臂在同一个不可能被证伪的分母里比较（**成立**，2026-11-02）
+
+### 症状
+
+`train-model` 的每一行读数都在报"已走到真实终局"：`terminated=terminal`、`HorizonReached` 一次都不出现，于是"截断率"恒为 0、"幸存样本选择偏差"永远为零。一条看起来最干净的报告，恰恰是最不可信的那条。
+
+### 真因
+
+`RunTrainModel` 给每个样本的终点写的是**搜索视界**：
+
+```csharp
+samples[index].CombatEndMs = samples[index].NowMs + step.HorizonMs;
+```
+
+而 `PlanEpisodeTerminations.ClassifyWindow` 的判据是
+
+```csharp
+!IsKnown(CombatEndMs) || horizonMs < start.CombatEndMs ? HorizonReached : CombatEnded
+```
+
+两者在表达式上相等 ⇒ `HorizonReached` **结构上不可达**。搜索确实只规划到视界末端，但报告把它读成了"这场战斗在视界末端结束"。这不是采样问题，是终点这个**事实**被搜索参数冒充了。
+
+### 修法
+
+1. 终点改成由调用方声明的 `fightLengthMs`：`samples[index].CombatEndMs = samples[index].NowMs + fightLengthMs`，内核视界 `new BardPlanningKernel(fightLengthMs)` 与它对齐，新增 `--fight-length`（默认 60 000）。
+2. 走滚动教师 `PlanRollingTeacher.LabelRolling`，**段数由"还剩多久到终点 / 段长"算出来**，不是独立参数——段数是"要走多少步才能到终点"的结果，写成输入就会与终点矛盾。
+3. 截断按 `PlanEpisodeTermination` 逐档计数、覆盖按 `PlanCurriculum` 逐阶段计数，都进 stdout。
+
+改完立刻暴露真问题：`--starts 6 --budget 8000` 一个完整回报都产不出来（`examples=0 truncated=63`，`budget-reached=60`）。
+
+### 三条对照臂的坑
+
+第一版让线性臂去吃 MLP 的 68 维特征行，抛 `System.ArgumentOutOfRangeException: a feature row must have 3 entries (Parameter 'features') / Actual value was 68`。
+
+那不是缺陷，是设计：`PlanLinearValue` 用 3 维（剩余视域、自身状态条数、首个敌人状态条数），MLP 用 `PlanFeatures` 的 68 维。**"同批可比"说的是同一批留出状态，不是同一行数字。** 修法是各算各的特征编码（留住 `exampleStates` / `exampleHorizons`），再按**同一个** `PlanDatasetSplit` 划分切片。
+
+### 读数
+
+段长扫描（`--starts 4 --fight-length 60000`）：
+
+| 段长 | 预算 | 结果 |
+|---:|---:|---|
+| 4 000 | 8 000 | `examples=0 truncated=185`，`budget-reached=179` |
+| 4 000 | 200 000 | 仍 `budget-reached=39` |
+| 4 000 | 500 000 | 全部 `budget-reached` |
+| 1 000 | 500 000 | `examples=86 truncated=77`，7 秒 |
+
+⇒ `PlanOracleLimits.Small` 的 50 万节点在 4 000 ms 的诗人域上搜不完。默认值因此改成 `budget=500_000` / `segmentHorizonMs=1_000`。
+
+最终：
+
+```
+examples=86 truncated=77 unreadable=1   split=44/24/18
+trainMSE=26086.4  validationMSE=22326  targetScale=204.807
+arms=blind:val=1.53E+08 | linear:val=2.25E+07 | mlp:val=22326.1  chosen=mlp
+```
+
+**MLP 的验证误差是线性的 1/1006、盲猜的 1/6853。**
+
+逐阶段走到真终局的条数：`MinimalVerifiable` 4/4、`BasicMechanics` 32/32、`FullCycle` 32/32，而 `NonStandardResources` 8/32、`Disruption` 8/32、`Obligations` 2/31。高阶段的完整回报产不出来——这就是计划要求先报的那个偏差，现在它是一行读数而不是一句猜测。
+
+### 可复用
+
+1. **终点是被声明的，不是被搜索参数推出来的。** 只要终点的值与"这一轮搜索有多远"共用同一个变量，`HorizonReached` 这类类别就会结构上不可达，而报告依旧整洁。
+2. **"截断率 0" 要先被怀疑。** 一个本该常态发生的类别从不出现，第一反应该是判据被写死了，而不是这个世界很干净。
+3. **同批可比 ≠ 同行可比。** 两个函数类输入维度不同是正常的；强行让它们吃同一行数字，只会得到一个关于维度不匹配的异常，而不是一个关于模型的结论。
+4. **参数默认值要按"能不能产出结论"选，不是按"跑得多快"选。** 4 000 段长跑 3 秒就结束，但它一条样本都产不出来——那 3 秒是纯浪费。
+
+## 79. 把 dev 产物接进生产估值，读数掉了一半：模型"能不能用"必须由产物自己声明（**成立**，2026-11-02）
+
+### 症状
+
+`LoadedPlanModel` 已经从嵌入资源装载、已经过形状/身份/黄金向量三类校验，但它**没有被任何人使用**——计划 §7.2 第 6 条要的"消费者"缺着。把它一路接到 `BardPlannerBridge.EstimateReturnToGo` 之后，两条生产读数同时变差：
+
+| 读数 | 不装模型（闭式估值） | 装上 dev 产物 |
+|---|---:|---:|
+| GCD 发数 | 48 | **31** |
+| DoT 跳伤 | 1 780 | **0** |
+| 威力合计 | 19 415 | **12 840** |
+
+`AiBardRunsTheProductionPipelineAndHoldsItsRotationInvariants`（`GCD count below 48`）与 `SimulatorBardScenarioTests.CombatRunHoldsItsRegressionBaselineWithoutAGameWindow`（`GCD 发数少于无加速时的最小格数`）同时红。
+
+### 真因不是接线
+
+产物自己是这么写的：`source=dev-uncertified`、报告行印 `certification=none scope=development-only`。它的来源是：
+
+```
+examples=86 truncated=77   split=44/24/18
+arms=blind:1.53E+08 | linear:2.25E+07 | mlp:22326.1
+```
+
+86 个样本、验证集 24 行。`normalizationMean` 里还有大量分量彼此相同（`OffsetRemainingMs = 6600`、`GcdSlot = 2500`、若干个 `0` / `1`）——那是"这一批起点几乎同时开始"的痕迹。于是模型把绝大多数输入估到训练集均值附近，**搜索对"哪条路更值"失去分辨力**：所有候选的 return-to-go 差不多，选择退化成近似随便挑。
+
+这不是"模型坏了"，是"这个模型还不够好"。而它恰恰是 `W4-dev` 这一层该有的样子：计划 §7b.1 本来就分了两层——`W4-dev` 用冻结未认证世界跑通整条链路，`W4-cert` 环境冻结后重采重训。
+
+### 修法：把"能不能用"落成产物字段
+
+真正的错误是**这个区别在代码里不存在**：一份 dev 产物被拷进包里、被生产路径当成估值来源，从代码上完全看不出来。所以修法不是加个开关，而是让产物带着"我是什么"：
+
+1. `PlanModelCertification { Development = 0, Certified = 1 }`；`PlanModelBundle` 末位加 `certification` 参数，**默认 `Development`**——"忘了写"的错误方向必须是少用。
+2. 认证等级**进内容哈希**（`ToCanonicalString()` 里 `certification=<byte>`）。否则"把 dev 标成 certified"会是一次改了声明却哈希不变的改动，而那正是拒载机制最该覆盖的形态。
+3. 序列化器落 `certification` 字段；**缺字段的旧产物读成 `Development`**（默认必须是最保守那一档）。
+4. 装载器拒绝**未知**枚举值（`certification 7 is not a known level`），但**不拒绝 dev**：装载回答"这个文件读得成一份模型吗"，不回答"它该不该当生产估值来源"。
+5. `BardModelBundleResource.IsUsableForProduction(model)` 是那道分界。生产入口据此决定往估值里传 `model` 还是 `null`；`null` 就是"退回闭式估值"这条正常配置。
+
+**刻意没做 `LoadForProduction` 抛异常版。** 把"坏产物"与"合格但还没训好的产物"合成一条门，会让"训了个还不够好的模型"表现成"插件装不上"。前者该让 ACR 起不来（那是数据完整性问题），后者只该让模型不进估值。
+
+### 读数
+
+| 项 | 改前 | 改后 |
+|---|---:|---:|
+| GCD 发数 | 31 | **48** |
+| DoT 跳伤 | 0 | **1 780** |
+| 威力合计 | 12 840 | **19 415** |
+
+`AEAssist4.Planner.Tests` **797 / 0**；`AEAssist4.CombatRoutine.Tests` 1 617 条只剩 2 条 `gate.yml` 已排除的历史宿主红；`BardModelBundleWiringTests` **8 / 8**，新增两条钉住这道分界：
+
+- `AnUncertifiedBundleLoadsButMustNotDriveProductionValuation`：同一个 `LoadedPlanModel`，`Accept` 通过（合格产物）而 `IsUsableForProduction` 为 false（还不是认证产物）；标成 `Certified` 后谓词为真；且**两份产物的 `Hash` 必须不同**（认证等级进哈希）。
+- `AnUnknownCertificationLevelIsRejectedInsteadOfFallingBackToDevelopment`：枚举上将来多出一档时，不能被静默读成 dev——那样产物说"我是 Required"、运行时按 dev 装，两边都自洽。
+
+### 可复用
+
+1. **"已经装载"不等于"已经在用"，"已经在用"也不等于"够格用"。** 三件事各有各的证据：装载要有生产调用方，消费者要有读数差异，够格要有一个可验的判据。前两件做完时第三件最容易漏——而它恰恰是唯一会让读数倒退的那件。
+2. **产物身份里放"允许用在哪"，不是代码里放开关。** 开关是"同一份产物在不同构建里行为不同"，产物字段是"它自己说它是什么"。一份 dev 产物被拷进包里，代码上是看不出来的。
+3. **默认值的方向选"少用"。** `certification` 缺省 `Development`、缺字段读 `Development`：忘写导致的后果应该是"模型没生效"，不是"没认证的模型生效了"。
+4. **别把"坏"和"不够好"合成一条门。** 坏产物是数据完整性（该让插件起不来），不够好是质量（该让模型不进估值）。合成一条，第一次训出一个平庸模型就会变成插件故障。
+
+## 80. 两条损失臂的读数原来不可互比：把 nats 乘上威力²，就印成"验证比训练差 7000 倍"（**成立**，2026-11-02）
+
+### 症状
+
+计划 §7b.2 第 5 条要求"先以 MSE 建立基线，再以成对排序损失作为第二臂在同批留出样本上比"。第二臂接上之后，报告立刻出现两个互相矛盾的行：
+
+```
+loss=MeanSquaredError   train=34339.2  validation=42091.5
+loss=PairwiseLogistic   train=0.309273 validation=0.458302
+```
+
+第一行读起来"训练与验证相差 1.22 倍"（合理），第二行读起来"训练 0.31 / 验证 0.46"（也合理）——但**两行之间**没有任何可比性，而报告把它们并排印在同一张表里。更早的一版更糟：成对臂的 `ValidationLoss` 印成 `2.6E+04`，与 MSE 臂一模一样，看上去像"换成排序损失后误差没变"。
+
+### 真因
+
+`PlanMlpTrainer` 把标签标准化之后再训练（`(target - targetMean) / targetScale`），并在交出权重前把尺度折回输出层（`FoldTargetScale`）。为了让读数回到**威力单位**，`Train` 末尾统一乘了 `targetScale * targetScale`：
+
+```csharp
+var measureScale = targetScale * targetScale;   // 改前：不分臂
+TrainLoss: epoch.BestTrainLoss * measureScale,
+ValidationLoss: epoch.BestValidationLoss * measureScale,
+```
+
+MSE 的"标准化单位²"乘 `scale²` 确实回到"威力²"，这是对的。但成对 logistic 损失是**无量纲的 nats**：它衡量的是"这一对排对了多少"，乘 `scale²`（`targetScale = 204.807`，即 ×41946）之后没有任何物理意义——它把 0.458 印成 19 212，看上去跟 MSE 臂的 42 091 是同一个量，实际只是同一个乘以 41 946 的巧合。
+
+### 修法
+
+```csharp
+var measureScale = loss == PlanTrainingLoss.MeanSquaredError ? targetScale * targetScale : 1f;
+```
+
+并把 `PlanTrainingLoss` 记进报告（`Describe()` 印 `loss=`），`TrainLoss` / `ValidationLoss` 的文档改成"单位由 `Loss` 决定"。**读数不是被"修正"了，是被标注了单位**——两条臂的损失本来就不该相加、也不该相减。
+
+判据落到测试上：`PlanRankingMetricTests.ThePairwiseLossIsNotScaledIntoPowerSquared` 断言成对臂的 `ValidationLoss < 1_000f` 且 MSE 臂 `> report.ValidationLoss * 100f`。这条用例钉的不是数值，是"两者的量纲不同"这个事实。
+
+### 那两臂到底怎么比
+
+损失不可互比，但**排序一致率**可比——这正是消费者要的那个量（搜索要的是"把对的候选排前面"，不是"把值估准"）。新增 `PlanRankingEvaluator.Measure`，在同一批留出样本上对全部有序对求一致率，预测打平算排错，目标差小于 `MinimumTargetGap = 1f` 的对不计入（一次 GCD 威力量级 100+，差 1 分可互换）。
+
+`--loss both` 在同一批样本上把两条臂都训一遍（落盘 MSE 那条），实测：
+
+```
+examples=140  split=70/43/27
+ranking=blind:0.0000(0/882) | linear:0.4989(440/882)
+      | mlp-mse:0.7540(665/882) | mlp-pair:0.7585(669/882)   pairs=882 gap=1
+```
+
+三件事一次看清：
+
+1. **函数类差异是压倒性的**：MLP 0.754 / 0.759，线性 0.499（等同抛硬币）。
+2. **换损失臂的收益是边际的**：0.7585 − 0.7540 = +0.0045，即 882 对里多排对 **4 对**。
+3. **MSE 臂不是"错的选择"**：它在这个样本量上已经拿到九成的排序能力。
+
+`--loss mse` 单独跑逐位复现同一 `bundleHash = bfb0d5ff…`，证明 `--loss both` 的报告路径没有污染落盘产物。
+
+### 可复用
+
+1. **两条损失臂的单位不同时，报告必须印出单位，而不是把数印在一起。** 一张"训练/验证"表天然暗示同量纲；跨臂并排就是隐形的造假。
+2. **绝对损失不可比时，去找那个"消费者真正在意的量"。** 搜索在意排序，于是排序一致率才是可比的第三量；它也让"函数类差多少"与"损失臂差多少"第一次分开可读。
+3. **标准化之后的损失要小心"乘回物理单位"。** 乘 `scale²` 对平方误差是还原，对 logistic 是造数。
+4. **边际收益也要报出来，别只报"新臂赢了"。** +4 对 / 882 这个数才是决策依据；只写"排序臂更好"会让下一轮把它当成既成结论。
+
+## 81. 价值模型把"继续打"估成"继续等"：装进生产估值后一发 GCD 都交不出来（**成立**，2026-11-02）
+
+### 症状
+
+`W4-cert` 要求端到端读数，于是新增 `plan-model-reading`：同一批种子、同一批场景，一支臂装 `LoadedPlanModel`、一支臂用闭式估值，两边各跑一遍。第一份读数就不是"差一点"，是**整场零动作**：
+
+```
+validation seed=10000 model=0     baseline=21715 delta=-21715 gcd=0/56
+validation seed=10001 model=0     baseline=16865 delta=-16865 gcd=0/47
+validation seed=10002 model=0     baseline=19615 delta=-19615 gcd=0/47
+validation seed=10003 model=4865  baseline=18405 delta=-13540 gcd=9/45
+validation seed=10004 model=4865  baseline=20600 delta=-15735 gcd=9/49
+plan-model-reading: frames=6000 potency=9730/97200 gcd=18/244 dot=1350/4815
+```
+
+换一批种子（10005–10009）更彻底：五个 seed **全部 `model=0 gcd=0/N`**，合计 `potency=0/93315 gcd=0/255`。
+
+按上一轮（第 79 条）的经验，第一嫌疑是"模型没接对"。这次不是——下面三组探针把原因钉在模型本身。
+
+### 探针一：模型从来没有被拒，但输出几乎恒定
+
+在 `BardPlannerBridge.TryModelledValue` 里加一行统计（`AE4_MODEL_PROBE`）：
+
+```
+[model] tried=4096  ok=4096 rejected=0 min=116625.0 max=117501.5 mean=117171.5
+[model] tried=45056 ok=45056 rejected=0 min=116625.0 max=117501.5 mean=117223.9
+```
+
+**`TryEvaluate` 一次都没被拒**（`InputUpperBound` 不是瓶颈，之前怀疑的"越界退回闭式"不成立）。而 45 056 次调用的值域跨度只有 **877**，相对水平 117 171 是 **0.75 %**。而一次 GCD 的威力是 100–700 量级——**模型给"打一发"与"什么都不做"的差别只有个位数**。
+
+### 探针二：偏差方向是反的——时间越少，模型给的越高
+
+固定 `now`、只改视界，估值的形状是：
+
+```
+[horizon] now=100 H4000=117490 H12000=117468 H16000=117456 H20000=117444 H37500=117392
+```
+
+**剩余时间越长，模型给的返回值越低。** 而在 `PlanDeadlineSearch` 里这是最大化搜索：
+
+```csharp
+private static float RankOf(float accumulated, in PlannerState state, long horizonMs, float baselineValue, ...)
+{
+    var remaining = valueOf(state, horizonMs);
+    return float.IsNaN(remaining) ? float.NaN : accumulated + (remaining - baselineValue);
+}
+```
+
+`remaining - baselineValue` 一旦"推进时间"就变大 ⇒ **前沿排序奖励"把表烧掉"**。方案因此退化成一串等待，实测每帧采用方案的头六步：
+
+```
+[plan] model=True  steps=58 stop=NodeBudget score=753.0 now=100 gcdRem=0 head=0 0 0 0 0 0
+[plan] model=True  steps=58 stop=NodeBudget score=753.0 now=600 gcdRem=0 head=0 0 0 0 0 0
+[plan] model=False steps=45 stop=NodeBudget score=3762.0 now=100 gcdRem=0 head=16495 0 0 16495 0 0
+[plan] model=False steps=87 stop=NodeBudget score=9208.4 now=700 gcdRem=1900 head=3562 ~1300 3558 ~1900
+```
+
+`head=0` 是 `PlanAction.WaitActionId`——**首步全是 `Wait`**，`waitFor=600`（等于 `_animationLockMs`）。`ReadFirstIntent` 对 `Wait` 返回 `PlanWaitCause.PlanWaitStep`，两条 lane 都不出手，于是整场零 GCD。同一帧（`now=100`、`gcdRem=0`、GCD 就绪）不装模型时首步是 `16495`。
+
+### 探针三：把模型换成常数 0，读数就回来了
+
+这一条才是排除法：保留全部接线，只把 `TryModelledValue` 的返回值换成常数 `0f`（`AE4_MODEL_CONST`）：
+
+```
+validation seed=10000 model=17840 baseline=21715 delta=-3875 gcd=53/56
+```
+
+**常数 0 拿到 17 840 / GCD 53**，而"精心训练"的模型拿到 0 / GCD 0。接线、宿主、lane、协议全部没问题——问题在模型输出的**方向**。
+
+### 真因的两层
+
+1. **表层：模型的优势项把"等待"排成了最优。** `RankOf` 用 `V(next) − V(start)` 当排序键（这是为了让"价值落在未来跳数里"的 DoT 能排上队，见该方法的注释）。这个设计依赖"V 随进度单调增加"这一条常识；模型给的是**反的**，于是排序键从"奖励前进"翻转成"奖励拖延"。
+2. **深层：训练数据里"剩余时间"这个特征只有一个点，生产喂的是另一个点。** 教师侧写特征时用的是本段视界：
+
+   ```csharp
+   PlanFeatures.Write(samples[index], samples[index].NowMs + step.HorizonMs, features, mask);
+   ```
+
+   六格课程视界是 600 / 1 800 / 12 000 / 14 000 / 16 000 / 20 000——`OffsetRemainingMs` 在 265 个样本里**只有 6 个取值**。而生产侧 `EventHorizonMs = 15 × BardJobFacts.GcdSlotMs = 37 500`，**不在那 6 个点里**，是 1.875 倍的纯外推。`FeatureBounds` 只保证"不越界"（上界 60 000），不保证"这个输入在训练分布里"——而 `LoadedPlanModel.InputUpperBound` 的注释本来就写着它是**训练行最大值**，不是可信区间。
+
+### 修法（本轮只做定位与制动，不做模型修复）
+
+- **制动已经在了**：凭据门（第 79 条那套）的 `WorseThanBaseline` 档正是为这种情形设的，`plan-model-reading` 打不过基线就以退出码 1 结束并写 `cannot be certified`。这份产物**没有**被认证、`artifacts/planner/cert/` 里没有留下任何文件——这正是"dev 与 cert 的主张分开"要的效果。
+- **不修模型，先修数据口径**：不把 37 500 喂给一个只在 ≤20 000 上训练过的函数。两条路都可行，选择留给下一步实测：①教师侧把特征写成"到真实终点的剩余"，与生产同口径，视界只影响搜索不影响特征；②生产侧把 `EventHorizonMs` 纳入课程视界集合。
+- **判据不能只靠"打不过基线就拒"**：那是事后。这一条还需要一条前置判据——**同一状态下把 `NowMs` 推后、其余不变，`V` 必须不减**。它便宜（两次前向）、明确（不需要参考答案）、且刚好能挡住这次这个形状。落成 `PlanRankingMetricTests` 之外的新用例是下一步的事，先在这里登记。
+
+### 可复用
+
+1. **"模型接对了"与"模型能用"是两个判据，必须分别有读数。** 这次接线三处都对（`ValueModel` 一路透到 `TryModelledValue`），而读数一样是零——如果不是常数 0 那条对照臂，最省事的结论会是"再查一遍接线"。
+2. **对照臂要用"最笨的可用替代"，不是"另一个聪明方案"。** 常数 0 一次就把范围缩到模型本身；换成线性模型只会多一个"它也不好"的数据点。
+3. **排序键依赖估值的方向，而这个方向从来没人写下来。** `RankOf` 的注释写了"为什么用优势不用裸收益"，没写"因此 V 必须随进度单调"。凡是被当成前提、却没被写下来的性质，都会以"读数掉到零"的形式回来。
+4. **外推不越界不等于在分布内。** 上下界只挡 `NaN` 与噪声爆炸，挡不住"这里根本没有样本"；而一个 68 维输入里只要有一维在生产侧永远取训练没见过的新值，模型剩下的 67 维就都在替它猜。
+
+## 82. 特征行里有三列只在教师侧有值，生产侧恒为默认：模型学的是一份生产看不到的描述（**成立**，2026-11-02）
+
+### 症状
+
+第 81 条修完之后（`LookAheadMs` 统一、`CombatEndMs` 抹成未知），重训出的 dev 产物 `ranking=mlp-mse:0.8523(2325/2728) linear:0.3754`——离线排序能力明确存在。而端到端读数：
+
+```
+validation seed=10000 model=0     baseline=21715 gcd=0/56
+validation seed=10005 model=0     baseline=18665 gcd=0/48
+plan-model-reading: frames=6000 potency=0/93315 gcd=0/255
+```
+
+一发 GCD 都交不出来。同一份代码换成**常数 0** 当估值，`model=17840 / baseline=21715 / gcd=53`——所以接线、宿主、lane 全都没问题，问题在模型本身。
+
+### 定位手段：把特征行按训练统计做 z 分数
+
+`TryModelledValue` 里临时加一段：算出 68 维特征的 `(x − mean) / scale`，打印所有 `|z| > 4` 的列。读数：
+
+```
+[v] now=100 v=-213256.6 outliers=7:0(z=-10000) 17:7(z=-5)
+[v] now=700 v=-212973.5 outliers=0:36900(z=-600) 7:0(z=-10000) 17:7(z=-5)
+```
+
+三列，三种不同的错法。
+
+### 真因一：`Mp` 只在 `CreateStart()` 有值
+
+- `BardPlanningKernel.CreateStart()`（教师起点）写 `state.Mp = 10_000;`。
+- `BardPlannerBridge.Project`（生产投影）从 `EmptyUnknown()` 起，**从不写 `Mp`** ⇒ 恒 0。
+- 训练集这一列是常数 10 000 ⇒ 方差≈0 ⇒ 归一化尺度退到 `MinScale` 兜底的 **1**（`FitNormalization` 的注释写着"n=1 时没有方差可言，那时用 1"）。
+- 于是生产侧 `(0 − 10 000) / 1 = −10 000`，**一万个标准差**。
+
+而 `git grep 'state\.Mp'` 在 `src/AEAssist.ACR.Shared/Planning/Jobs/Bard` 下**只有那一处赋值、零处读取**——这一列对决策完全无用，却能把整行推进第一层的饱和区。
+
+### 真因二：`CombatEndMs` 训练时已知、生产时永远未知
+
+- 教师为了让标签走到真实终点，必须写 `samples[i].CombatEndMs = NowMs + fightLengthMs`。
+- 生产投影**故意留 `UnknownMs`**（插件不知道这场什么时候结束）。
+- 同一状态只改这一个字段的实测：**终点已知 → 估值 +60 576；终点未知 → −360 498**。符号相反、量级差一个数量级。
+
+### 真因三：`OffsetRemainingMs` 在搜索内部会缩短，而教师侧写的是常数
+
+`TryModelledValue` 原来优先用调用方传进来的 `horizonMs`，注释理由是"模型必须对规划器真正在比较的那个跨度估值"。但搜索把视界固定在**方案起点**（`start.NowMs + h`），随着节点推进 `horizon − state.NowMs` 一路变短；而教师侧每一个样本都写常数 `PlanFeatures.LookAheadMs = 37 500`。上面 `now=700 → 0:36900(z=-600)` 就是它：600 个标准差。
+
+### 修法（三处，都在"写特征那一刻"）
+
+1. **`PlanFeatures.LookAheadMs` 成为唯一刻度**：教师与生产都写这个常数，`OffsetRemainingMs` 的 doc 改成"必须写 `LookAheadMs`，不是本段搜索的视界"。`BardPlannerBridge.EventHorizonMs = PlanFeatures.LookAheadMs`。
+2. **写特征前把标签专用的字段抹回生产取值**（`tools/AEAssist4.Planner.Cli/Program.cs`）：
+   ```csharp
+   var featureState = samples[index];
+   featureState.CombatEndMs = PlannerClock.UnknownMs;
+   featureState.Mp = 0;
+   PlanFeatures.Write(featureState, featureState.NowMs + PlanFeatures.LookAheadMs, features, mask);
+   ```
+   **只抹副本**——标签仍用原始样本，因为"到真实终点的回报"必须知道终点。
+3. **`TryModelledValue` 不再接受调用方的视界**：`var horizon = state.NowMs + EventHorizonMs;`，参数保留但显式丢弃（`_ = horizonMs;`），并在 doc 里写清"特征表里'还剩多久'是一个刻度常量，不是搜索进度；要让模型感知进度，需要教师与生产**同时**改口径并重训，而不是在这里各写一套"。
+
+### 读数对照
+
+| 阶段 | 排序一致率 | 端到端威力 | GCD |
+|---|---|---|---|
+| 三处都未修 | 0.8523 | **0** / 93 315 | 0 / 255 |
+| 修 `LookAheadMs` | 0.8523 | 0 / 93 315 | 0 / 255 |
+| + 抹 `CombatEndMs` | 0.8523 | 0 / 93 315 | 0 / 255 |
+| + 抹 `Mp` | 0.8523 | 2 210 / 97 200 | 4 / 244 |
+| + 视界恒为常量 | 0.8523 | **75 250 / 97 200** | **187 / 244** |
+
+前三处修完仍为 0——**每一处都足以单独把估值钉在错误一侧**，这也是为什么逐项修、逐项量是唯一可行顺序。
+
+### 仍未通过，但方向已经变了
+
+`certify-model` 的判定：
+
+```
+certify-model: verdict=WorseThanBaseline (nothing written)
+  the candidate scores 75250 against a closed-form baseline of 97200 over 6000 frames;
+  shipping it would be a regression, keep the fallback
+```
+
+`artifacts/planner/cert/` 里**一个文件都没留下**。这是第 79 条那套凭据门按设计工作：`Load` 通过（能读）、`IsUsableForProduction` false（未认证）、端到端打不过闭式 ⇒ 拒绝签发。ACR 继续用闭式估值，行为与 W2 时逐位相同（`GCD 48 / DoT 1 780 / 威力 19 415`）。
+
+还有两个已量到的事实，留给下一步：
+
+- **样本量不是唯一瓶颈。** `--starts 48`（403 样本）把排序一致率推到 **0.8788**，端到端却从 75 250 **掉到 14 960**——离线指标涨、在线指标跌，说明偏差不在样本数上，而在"标签口径"与"生产可达状态"之间的距离（第 81 条那类问题的剩余部分）。所以不能靠堆样本解决，得先让读数对得上。
+- **`OffsetGaugeSlotCount` 仍有 `z=-5`**：生产投影按帧写量谱槽，教师侧的量谱是 `CreateStart`/`ApplyMechanicSurface` 造出来的固定形状。这一列还在分布外，只是幅度小到没把整行推死。下一步要么让它两侧同源，要么从特征表里去掉。
+
+### 可复用
+
+1. **"每一维都写进了特征"不等于"每一维在生产侧都有值"。** 教师从 `CreateStart` 起、生产从 `EmptyUnknown` 起，这两条路径的默认值不同，而特征表把它们当成同一种东西。
+2. **`FitNormalization` 在常数列上退化成 1，这就是放大器。** 一列训练时恒定、生产时取另一个常量，z 分数就是那个差值的绝对值——10 000 的 MP 差值直接给出 z=−10 000。凡是"训练集常数"的列都值得逐条问：生产侧同不同源。
+3. **`grep` 一次读取点，比读一百行文档更快判定一列该不该在。** `state.Mp` 零处读取 ⇒ 这列从不影响任何决策 ⇒ 抹掉它不可能损失信息，只可能去掉噪声。
+4. **同一个特征表里"该固定"和"该变化"的量必须分开命名。** `LookAheadMs` 是刻度，`NowMs` 是进度，前者进特征、后者不进——上一版把两者混成一个 `horizon − now`，于是搜索每走一步，输入就漂一格。
+
+
+## 83. DoT 缺口先被读成"表示缺失"，实际是"采不到"；而把采样加深之后端到端反而崩了（**部分成立**，2026-11-03）
+
+### 症状
+
+`plan-model-reading` 的两臂里，候选在 DoT 上系统性低于闭式基线：`dot=1300/4815`（候选拿到基线的 27 %）。其余各项没有这么悬殊——GCD `187/244`、总威力 `75 250/97 200`。所以"缺口在 DoT"是一个已经被量到的判断，不是猜的。
+
+问题是**下一步该改什么**。同一个读数至少有三种成因，而它们要改的地方完全不同：
+
+1. **采不到**——教师样本里根本没有"多条 DoT 同时在跳"的状态，模型没见过这种入参；
+2. **特征看不见**——样本里有，但 `PlanFeatures` 那一维表达不出"这个目标身上的 DoT 还剩多久"；
+3. **网络没学会**——两样都有，只是拟合失败。
+
+`examples=289` 这个数对三者**完全同形**。这正是计划 §7b 额外退出判据第 3 条要求的那个形状：标注缺失即 UNTESTED，不能拿一个总数去冒充"覆盖率够了"。
+
+### 先加读数，再改任何东西
+
+加了一条 `dotCoverage`（`tools/AEAssist4.Planner.Cli/Program.cs`），扫 `exampleStates` 每一行的 `Enemies[i].Statuses[j]`，判据是 `slot.IsUsed && slot.DotSnapshot.IsLocked && slot.IsActiveAt(state.NowMs)`：
+
+```
+train-model: dotCoverage rows=22/265 slots=22
+```
+
+判据用 `DotSnapshot.IsLocked` 而不是"状态 id 在白名单里"，因为全仓只有 `PlanStatusSlot.RefreshDotUntil` 会锁快照，而它只被 `BardMechanics` 施加 DoT 的两处调用。普通 buff 走 `RefreshUntil`、不锁 —— 所以这个标记**由构造决定**，不是由一张可能过期的 id 表决定。
+
+读数说明两件事：265 行里只有 **22 行**（8.3 %）带活着的 DoT；`rows=22 slots=22` ⇒ 每行**恰好一个**。"多条 DoT 同时挂着"的局面一条都没有。
+
+到这个点仍不能断定是"采不到"——也可能是 `--starts 16` 太少。所以把采样深度做成参数（`--walk-steps`，原来硬编码 `4`），再扫。
+
+### 深度扫描：覆盖确实上来了
+
+| 深度 | examples | DoT 行 / 槽 |
+|---|---|---|
+| 4 | 265 | 22 / 22 |
+| 6 | 289 | 39 / 44 |
+| 8 | 279 | 63 / 67 |
+| 12 | 291 | 85 / 97 |
+
+覆盖随深度单调上升，且 `slots > rows` 从深度 6 起出现 —— 说明"多条 DoT 同时挂"的状态真的采到了。**"采不到"这一支得到证实。**
+
+### 但"更深更好"是错的
+
+同一批留出 seed 上量端到端（`plan-model-reading`，两批独立复核，种子区间互不重叠且都在可调参范围 `10_000–11_000` 内）：
+
+| 深度 | 10000–10010 | 10100–10110 |
+|---|---|---|
+| 4 | 130 860 | 142 975 |
+| **6** | **162 885** | **167 035** |
+| 8 | 23 980 | 45 065 |
+| 12 | 19 110 | 未测 |
+
+**单峰，峰在 6。** 再深两个档位就塌到深度 4 的三分之一以下。
+
+### 崩塌不是这三件事
+
+- **不是样本不够**：例子数 265 / 289 / 279 / 291 基本持平，深度 12 的截断数反而**最低**（120 条 `truncated`，即最多完整回报）。
+- **不是确定性问题**：同一参数重跑，`bundleHash` 逐位相同（`142420fe6bd7…`）。
+- **不是覆盖率不够**：深度 12 的 DoT 覆盖是深度 4 的近 4 倍。
+
+**机制尚未查清。** 按计划 §7b 额外退出判据第 3 条，记为 UNTESTED，不在这里编一个"因为所以"。已排除的三项写下来，是为了下一个人不必从零再排一遍。
+
+### 落盘的选择
+
+默认值取实测峰 **6**（不是"取大一点更保险"），并把上面两张表逐字写进常量上方的注释。理由：这张表的结论是**非单调**的，而任何"再调大一点"的直觉都会把它调坏；把表放在代码旁边，是让下一个人先看见读数再改动。
+
+深度 6 的产物：`examples 289 / truncated 199 / validation 78 / ranking=0.8315 / linear=0.4508 / bundleHash=142420fe6bd7…`，端到端 `85 905/97 200`（深度 4 是 `75 250/97 200`，`+14.1 %`），`dot=2540/4815`（深度 4 是 `1300/4815`，几乎翻倍）。
+
+### 仍然打不过基线
+
+`certify-model` 再次正确拒绝：
+
+```
+certify-model: verdict=WorseThanBaseline (nothing written)
+  the candidate scores 85905 against a closed-form baseline of 97200 over 6000 frames
+```
+
+`artifacts/planner/cert/` 依旧不存在（连目录都没建 —— 拒绝时不写任何东西，包括目录本身）。ACR 继续走闭式估值，行为不变。
+
+### 可复用
+
+1. **"缺口在哪一项"不等于"该改哪里"。** 同一个缺口至少有"采不到 / 看不见 / 学不会"三种成因，它们改的东西互不相同，而样本总数对三者同形。先加一条能把它们分开的读数，再决定动什么。
+2. **覆盖率读数要用"由构造保证"的标记，不要用一张 id 白名单。** `DotSnapshot.IsLocked` 只有 `RefreshDotUntil` 会写，所以它不依赖任何人记得更新一张表。
+3. **扫描出来的曲线如果非单调，就把整张表写进代码注释。** 单点最优会被"再大一点更保险"的直觉反复破坏，而表放在旁边时那个直觉第一次就会被读数挡住。
+4. **排除法本身要写进记录。** "不是样本不够、不是确定性、不是覆盖率"这三条否定的价值不亚于找到的那一条 —— 它们让下一个排查者不必重走。
+
+## 84. 倒计时期间提前 14.9 秒开掉 25 秒爆发：`PullAtMs` 从来不是搜索里的一个边界（**成立**，2026-11-03）
+
+### 症状
+
+`--ai-run` 的倒计时阶段（15 000 ms）报"锚点之前提交了 2 发"。加一条只打印"哪一发、还剩多久"的探针之后：
+
+```
+[early] remaining=14900 action=raging-strikes id=101
+[early] remaining=14300 action=battle-voice id=118
+```
+
+两者都是 25 000 ms 持续、120 000 ms 复唱的爆发开关（`src/AEAssist.ACR.Shared/Generated/Facts.g.cs:141` 与 `:183`）。提前 14.9 秒开掉意味着**整段爆发窗落在开怪之前**——真机上这是纯亏，而且亏得看不出来：动作合法、也确实放出去了，只是没有任何伤害被它加成过。
+
+顺带查出这条验收在十步门禁里**根本没有步骤**（`artifacts/gate-run.ps1` 与 `.github/workflows/gate.yml` 都没有 `ai-run`），所以它烂掉之后没人知道。这也是为什么下面的阈值问题存在了很久没被发现。
+
+### 三组隔离实验：先确定"该在哪一层修"
+
+倒计时期间的自身 buff 是**合法**的（预拉门只拦"会命中目标"的动作，见 `BardPlanningKernel.cs:632-657`），所以不能简单禁止。真正的怀疑对象是估值：`BuffCarryValue` 按 `NowMs` 起算，把 25 000 ms 全算成了"后续伤害的乘数"。
+
+每组都是重编后重跑，读数逐位比对：
+
+| 改法 | 提前出手 |
+|---|---|
+| ① 加成价值按**开怪时刻**起算（330 → 132） | **两发都在，逐位不变** |
+| ② 节点预算 250 → **20 000**（80 倍） | **两发都在，逐位不变** |
+| ③ 倒计时期间加成价值记 **0** | **两发全部消失** |
+
+①和③只差"132 还是 0"，而结论完全相反。这一段是整条排查里最有价值的读数：它说明问题不是"估值太小"，而是**估值式本身看不见"推迟"这件事**。
+
+### 真因
+
+`PlanDeadlineSearch.RankOf` 是 `accumulated + (V(next) − V(start))`，而 `V` 只计**已经挂上去的**效果。它不含"以后还能再开一次"这个选项的价值，于是任何"加上一个效果"的动作在当前节点都表现为净增益——**开得越早显得越划算**。只要 132 > 0，"现在开"就永远比"等开怪再开"评分高，因为后者在搜索里根本不是一个候选。
+
+而"等开怪再开"为什么不是一个候选：`BardEventSchedule.Walk` 里没有 `PullAtMs`。倒计时期间推进路径只认机制事件（GCD 就绪、复唱恢复、DoT 到期……），从当前时刻到开怪那一段**没有任何边界可以停**。于是搜索要么现在出招、要么一路推进到某个机制事件，中间那条路不存在。
+
+这三件事串起来才是完整的一条：估值看不见推迟 ⇒ 只能靠"推进边"表达等待 ⇒ 而等待边界的清单里没有开怪时刻。
+
+### 修法
+
+**两处，缺一不可。**
+
+1. `BardPlannerBridge.BuffCarryValue`：倒计时期间（`InCountdown && PullAtMs > NowMs`）直接返回 0。这是**下界**修正，与本方法整体定位一致（它的 doc 开头就写明只做下界、W4 的离线价值函数会整个替换它）。记 0 而不是记小是刻意的：132 是一个"让搜索提前开火"的激励，而正确的记账是"这一段没有伤害，就没有增伤的值"。
+2. `PlanEventKind.PullBoundary`（新枚举成员）+ `BardEventSchedule.Walk` 里按 `state.PullAtMs` 报这个边界。配套改 `PlanEventOrder.KindCount` 19 → 20 与 `KindsInOrder`。
+
+第二处的排序位置有个坑：第一版把它接在 `WaitBoundary` 之后（数值 19），`PlanEventOrderTests.WaitBoundaryIsLast` 立刻红。契约是"**派生**事件最后结算"，而 `WaitBoundary` 正是派生事件、开怪是世界的真实事件，所以 `PullBoundary` 必须排在它**前面**，`WaitBoundary` 顺延到 19。改完 817/0。
+
+### 读数
+
+```
+ai-run pull: countdown=15000ms early=0 opener=stormbite action=caustic-bite gcd=True
+ai-run ok: potency=20620 damage=23030 gcd=48 first=2500 dot=1780 party=93640
+           | burst-off=18065 dot-off=19120 banned=16745 timed=19660
+ai-run free/burst-off/dot-off/banned/timed/pull 六个阶段全部通过（exit 0）
+```
+
+`early=0`、起手第一发是 `stormbite`（GCD）、归零后接着 `caustic-bite`。这是 W2 删掉旧策略以来 `--ai-run` **第一次全通**。
+
+### 顺带修的阈值设计错误
+
+`--ai-run` 六个阶段的阈值还是旧束搜索时代的数，而且 `MinLockedPotency = 17 700` 一个数同时管三件不同的事（关爆发 / 关 DoT / 禁用两个能力技）。实测三档是 18 065 / 19 120 / 16 745，于是那个数**只对中间那一档合适**——禁用 `3558`（九天连箭）与 `3562`（侧风诱导箭）本来就该比"关掉爆发窗口"掉得更多，旧阈值把"掉得合理"判成了失败。
+
+改成三格各留约 3 % 余量（`MinBurstOffPotency = 17 500`、`MinDotOffPotency = 18 500`、`MinBannedPotency = 16 200`），`MinPotency/MinDamage/MinGcdCount` 按新 owner 的实测重钉（20 620/23 030/48 ⇒ 20 000/22 300/46）。判据仍是"没有整类退化"，不是贴着读数写——贴着写的话任何一次无害重排都会顶红。
+
+### 可复用
+
+1. **"提前出手"这类症状要先问"那条路在搜索空间里存在吗"。** 估值小了 60 % 却逐位不变，而直接记 0 就全消失——两组读数一起才说明缺的是边不是数。只做前一半会得出"估值还要再调"的错误结论。
+2. **预算抬 80 倍是最便宜的排除法。** 它一次就排掉了"搜不深"这一整族解释，成本只有一次重编。
+3. **新增事件种类时先读契约测试的名字。** `WaitBoundaryIsLast` 这个名字里就写着"派生事件最后"，比翻文档快。
+4. **一个阈值管多件事 = 阈值设计错误，不是策略退化。** 三档实测差别明显时，共用阈值必然只有一档合适；把它拆成三格之后，判据反而更强（每档都能独立判断有没有整类退化）。

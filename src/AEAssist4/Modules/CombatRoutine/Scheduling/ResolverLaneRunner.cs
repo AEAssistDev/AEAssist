@@ -16,11 +16,26 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
     public void Reset() => _resolvers.Reset();
 
     /// <param name="planRequestsOnly">
-    /// 倒计时里（还没进战斗）的**受限扫描**：只跑 Always 守卫/触发，且**只接受"请求 plan"**。
-    /// 普通规则在开怪前出手会把 Boss 提前拉起来——那不是起手，是事故；而"起手"本身必须能在倒计时里
-    /// 被请求出来（15 秒倒计时预铺 DoT 就靠这条）。触发规则执行自己的序列走 plan 通道，不受这条限制。
+    /// **完全不可玩**时的受限扫描：只跑 Always 守卫/触发，且**只接受"请求 plan"**。
+    /// 普通规则在这里出手会把 Boss 提前拉起来——那不是起手，是事故。
     /// </param>
-    public (ActionIntent? Intent, bool StopFrame) Resolve(IRotationCallbackHost rotation, FrameView callbackFrame, long epoch, in ExecutionWindow window, bool planRequestsOnly = false)
+    /// <param name="prePullOnly">
+    /// **倒计时里**的受限扫描：三条 lane 照常跑（谁该预拉由 owner 自己从当帧事实决定），
+    /// 但只有 <see cref="ActionIntent.PrePull"/> 为真的意图能被交出去。
+    ///
+    /// <para>
+    /// 它与 <paramref name="planRequestsOnly"/> 是两件事，别合并：那个是"外面根本还没打算开打"，
+    /// 这个是"还有 N 毫秒就开打、作者显式声明了一发要提前落地"。合并起来就等于回到
+    /// "倒计时只能请求固定 plan"——那会把预拉动作的选择权交给一份写死的序列。
+    /// </para>
+    /// </param>
+    public (ActionIntent? Intent, bool StopFrame) Resolve(
+        IRotationCallbackHost rotation,
+        FrameView callbackFrame,
+        long epoch,
+        in ExecutionWindow window,
+        bool planRequestsOnly = false,
+        bool prePullOnly = false)
     {
         var registrations = _resolvers.Ensure(rotation);
         Span<ResolverLane> lanes = stackalloc ResolverLane[3];
@@ -84,8 +99,11 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                 }
                 if (result.Outcome == ResolverOutcome.Execute)
                 {
-                    // 倒计时里的受限扫描不交动作：守卫/触发以外的结果一律当"没决定"。
+                    // 完全不可玩的受限扫描不交动作：守卫/触发以外的结果一律当"没决定"。
                     if (planRequestsOnly)
+                        continue;
+                    // 倒计时里只放行作者显式声明的预拉动作（窗口由宿主封顶，见 `ExecutionWindow.PrePullOpenMs`）。
+                    if (prePullOnly && !result.Intent.PrePull)
                         continue;
                     return (result.Intent, false);
                 }

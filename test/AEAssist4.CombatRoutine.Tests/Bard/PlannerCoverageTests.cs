@@ -131,13 +131,17 @@ public sealed class PlannerCoverageTests
     /// 我先后用它量出过 `120`（真值 24）与 `0`（真值 24）两个方向相反的错误数。
     /// </para>
     /// <para>
-    /// <b>当前实测（600 帧 / 60 秒 / 每次读时钟 1 µs）：`GcdFromFirstIntentHandedOut = 24`、
-    /// `GcdSearchFallbacks = 120`。</b> GCD 窗口开约 144 帧，机会 24 次 ⇒ 方案交出全部 24 个机会。
+    /// <b>当前实测（600 帧 / 60 秒 / 每次读时钟 1 µs）：`GcdFromFirstIntentHandedOut = 24`。</b>
+    /// GCD 窗口开约 144 帧，机会 24 次 ⇒ 方案交出全部 24 个机会。
     /// </para>
     /// <para>
-    /// <b>`GcdSearchFallbacks = 120` 不是"另外 120 发由旧搜索决定"</b>：120 ≈ 24 × 5，
-    /// 是同一格在 GCD 转好前约 500 ms 的队列窗口里被反复提同一发（100 ms 一帧）。
-    /// 拿它当分子会把缺口夸大五倍——这一条是本文件早期版本犯的错。
+    /// <b>W2 之前这里还有一条 `GcdSearchFallbacks = 120` 的断言，现已随旧束搜索入口一起删除。</b>
+    /// 那个数约等于 24 × 5，是同一格在 GCD 转好前约 500 ms 的队列窗口里被反复问同一发
+    /// （100 ms 一帧）——它是"旧搜索在替 lane 提前排队"的见证，而不是缺口。
+    /// 提前排队现在归 owner：`ReadFirstIntent` 用 `notBeforeMs = effectiveAtMs - GcdQueueOpenMs`
+    /// 把"窗口开了、可以提前交"表达成一等的 Action，窗口还没开时表达成
+    /// `Wait(QueueWindowNotOpen, notBeforeMs)`。所以 `<see cref="BardPolicy.GcdPlanSilences"/>`
+    /// 记的是"方案这一帧没给 GCD lane 动作"，它可以不是 0，也不该被追成 0。
     /// </para>
     /// <para>
     /// <b>这条测试的第一版写的是"回退一次都不许被走到"，靠的是"把回退换成 `throw` 从未被触发"这个
@@ -145,14 +149,9 @@ public sealed class PlannerCoverageTests
     /// `NoDecision`（那是异常隔离，本身是对的），于是 `throw` 触发了 120 次而我一次都没看见。
     /// **凡是"没观察到异常所以没发生"的结论，都要先确认这一层不吞异常。**
     /// </para>
-    /// <para>
-    /// 判据**曾经**试图把回退追成 0（加 `PlanHoldsAnOpinion` 标志）。那是个坏交易：
-    /// 单场 GCD 从 49 发掉到 38 发、出现 2 次整格空转（`docs/ai-acr/negative-results.md` §31）。
-    /// 现在钉的是"每个 GCD 机会都由方案交出"，并**显式断言回退仍在被问**——那正是提前排队在做的事。
-    /// </para>
     /// </summary>
     [Fact]
-    public void EveryGcdOpportunityIsFilledByThePlanAndTheFallbackDoesThePreQueueWork()
+    public void EveryGcdOpportunityIsFilledByThePlan()
     {
         var world = TrainingWorld.Create();
         WarmGcd(world);
@@ -180,19 +179,15 @@ public sealed class PlannerCoverageTests
         // **方案覆盖每一个 GCD 机会。**
         //
         // 这一条量的是核心问题：那些 GCD 是不是真的由方案决定。实测 24/24。
-        // 曾经把它和"回退一次都没被问过"混在一起写过，那是个错误目标——回退里有相当一部分
-        // 是 lane 在 GCD 就绪**之前**把动作提前排进宿主队列（见下面 `GcdSearchFallbacks` 那段），
-        // 那是这条 lane 该做的事，堵掉会让整格空转。
         Assert.Equal(opportunities, policy.GcdFromFirstIntentHandedOut);
-        // **回退仍在被问，而且应该被问。** 它们在 GCD 就绪**之前**的队列窗口里就把动作选出来、
-        // 提前排进宿主队列——那一发会在 2 500 ms 边界上落地。
-        // 我试过把"方案在说等"的帧堵成 `NoDecision`，实测单场 GCD 从 49 发掉到 38 发、
-        // 出现 2 次整格空转（`CombatRunCheck` 报"有 2 次整整一格 GCD 白白过去"）。
-        // 所以这条判据钉的是**方案覆盖了每一个 GCD 机会**，不是"搜索一次都没被问"。
+        // **没有第二条决策路径了。** 旧读数 `GcdSearchFallbacks`（实测 120）随旧束搜索入口
+        // 一起删除：W2 之后 GCD lane 只执行方案，方案没说话的那一帧记成 `GcdPlanSilences`
+        // 并直接 `NoDecision`。所以这里钉的是**它确实在计数**（而不是"它等于某个值"）：
+        // GCD 还没转好、方案在等队列窗口、玩家禁了动作，都会落进去。
         Assert.True(
-            policy.GcdSearchFallbacks > 0,
-            $"the fallback is expected to do the pre-queue work: " +
-            $"fallbacks={policy.GcdSearchFallbacks} opp={opportunities}");
+            policy.GcdPlanSilences > 0,
+            $"the plan-silence counter never moved: silences={policy.GcdPlanSilences} " +
+            $"opp={opportunities} handed={policy.GcdFromFirstIntentHandedOut}");
     }
 
     /// <summary>
@@ -211,8 +206,8 @@ public sealed class PlannerCoverageTests
     /// </para>
     /// <para>
     /// 那为什么还留着这条？因为它钉的是另外两个形状：① 方案确实接管过 oGCD（<c>&gt; 0</c>，
-    /// 一旦 DoT 快照 / 视界 / 让路门坏掉会一起塌回 0）；② oGCD 的回退通道仍被调用过
-    /// （<c>OgcdSearchFallbacks &gt; 0</c>，那是歌的唯一入口，摘掉会威力 −17 %）。
+    /// 一旦 DoT 快照 / 视界 / 让路门坏掉会一起塌回 0）；② oGCD lane 的"方案没说话"计数
+    /// 确实在动（<c>OgcdPlanSilences &gt; 0</c>，W2 之后这取代了旧的 `OgcdSearchFallbacks`）。
     /// <b>它不该被读成覆盖率。</b>
     /// </para>
     /// </summary>
@@ -257,9 +252,9 @@ public sealed class PlannerCoverageTests
             $"the plan claims an oGCD in every window (opp={opportunities}) — that means it fires " +
             "when nothing is ready; check EveryOgcdWindowWithAReadyShotGetsOne");
         Assert.True(
-            policy.OgcdSearchFallbacks > 0,
-            $"the oGCD fallback is expected to still be consulted: " +
-            $"fallbacks={policy.OgcdSearchFallbacks} opp={opportunities}");
+            policy.OgcdPlanSilences > 0,
+            $"the plan-silence counter never moved on the oGCD lane: " +
+            $"silences={policy.OgcdPlanSilences} opp={opportunities}");
     }
 
     /// <summary>
@@ -367,14 +362,14 @@ public sealed class PlannerCoverageTests
     /// </para>
     /// <para>
     /// <b>覆盖率计数器完全看不出这件事</b>：歌没了之后 `OgcdFromFirstIntentHandedOut` 与
-    /// `OgcdSearchFallbacks` 照常算得出来，只是整条 lane 变成"只插伤害、不换歌"。
+    /// `OgcdPlanSilences` 照常算得出来，只是整条 lane 变成"只插伤害、不换歌"。
     /// 所以这个数必须单独可见，并且有回归钉住它不是 0。
     /// </para>
     /// <para>
-    /// 探针读数（600 帧 / 60 秒）：`songPos=1 songNonPos=1 other=11` —— 歌走两条路，
-    /// 其中一支是"分数不为正也出手"的结构通道（换歌的单格收益读不出来），另一支是普通路径。
-    /// **这个计数把两条路都算上**；曾试图只数结构支并断言 <c>&gt; 0</c>，实测那一支在这份
-    /// 夹具里一次都没触发，那样写是一条假红。
+    /// <b>W2 之后这条判据的对手换了。</b> 旧 `Select` 删除后歌不再经过束搜索：它由规划内核
+    /// （`SingSong` / `ExpireSong` / `Repertoire`）作为一等状态转移算出来。所以
+    /// `SongHandedOut` 从"旧路径的见证"变成"新路径的必测项"——它归零就是新方案的缺陷，
+    /// 要修方案，不能把旧 `Select` 放回来（计划 §5 的"不允许旧策略 fallback"）。
     /// </para>
     /// </summary>
     [Fact]
@@ -396,7 +391,7 @@ public sealed class PlannerCoverageTests
         Assert.True(
             policy.SongHandedOut > 0,
             $"the song channel never fired: songs={policy.SongHandedOut} " +
-            $"ogcdFallbacks={policy.OgcdSearchFallbacks} handed={policy.SubmissionHandedOut} " +
+            $"ogcdSilences={policy.OgcdPlanSilences} handed={policy.SubmissionHandedOut} " +
             "(songs would stop switching entirely)");
     }
 

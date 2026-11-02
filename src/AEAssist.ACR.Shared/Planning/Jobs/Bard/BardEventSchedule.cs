@@ -181,6 +181,21 @@ public static class BardEventSchedule
         if (PlannerClock.IsKnown(state.CombatEndMs))
             at.Offer(state.CombatEndMs, PlanEventKind.CombatTerminal, 0);
 
+        // 开怪时刻：倒计时期间**唯一**能把"等到开怪再出招"表示出来的边界。
+        //
+        // 收在这里的理由与义务截止点逐字相同：没有生产者时那件事在推进路径上不存在。
+        // 差别是它缺得更彻底——`PullAtMs` 是**推导出来的**（`NowMs + CountdownRemainingMs`），
+        // 不是状态里一个独立的计时器，所以谁也没想起来给它报一个边界。
+        //
+        // 读数与两种被否掉的改法写在 `PlanEventKind.PullBoundary` 的文档里：
+        // 节点预算抬 80 倍、加成价值按开怪起算，两种改法都逐位不变。
+        //
+        // **归零之后不再报**：`CountdownRemainingMs == 0` 时那个"边界"就是现在，
+        // 而 `Offer` 本来就挡 `dueAtMs <= NowMs`；`InCountdown` 为 false 时整段跳过，
+        // 于是战斗中这一步不产生任何事件、与改动前逐位一致。
+        if (state.InCountdown && PlannerClock.IsKnown(state.PullAtMs))
+            at.Offer(state.PullAtMs, PlanEventKind.PullBoundary, 0);
+
         // 时间轴事件（已知的伤害 / 击退 / 可攻击区间 / 阶段切换 / 战斗终点）。
         //
         // **这一段是"填了但没人读"的修复点。** 在此之前 `PlannerState.TimelineEvents`
@@ -221,6 +236,27 @@ public static class BardEventSchedule
                     at.Offer(scheduled.AtMs, PlanEventKind.EnemyTargetabilityChanged, index * 2);
                     if (PlannerClock.IsKnown(scheduled.EndMs))
                         at.Offer(scheduled.EndMs, PlanEventKind.EnemyTargetabilityChanged, index * 2 + 1);
+                    break;
+
+                case PlanTimelineEventKind.UntargetableWindow:
+                    // 与上面同一条理由的两端，方向相反：这一段是"打不到"。
+                    //
+                    // **必须停在这两端上**，否则"20 秒后升空 8 秒"这条声明对推进路径不可见：
+                    // 搜索会一路连推几十个 GCD 越过整个窗口，等落到窗口里才发现没有合法动作，
+                    // 而那时"提前把爆发花掉"的可选方案早就被推过去了。
+                    at.Offer(scheduled.AtMs, PlanEventKind.EnemyTargetabilityChanged, index * 2);
+                    if (PlannerClock.IsKnown(scheduled.EndMs))
+                        at.Offer(scheduled.EndMs, PlanEventKind.EnemyTargetabilityChanged, index * 2 + 1);
+                    break;
+
+                case PlanTimelineEventKind.ActionLockWindow:
+                    // 锁行动也停两端。种类上归到 `PhaseChanged` 是刻意的：锁的来源通常是阶段性的
+                    // 不可行动（过场、被击倒），而 `PlanEventKind` 里没有单独的"锁"那一格，
+                    // 补一格要同时动 `PlanEventOrder.KindCount` 与总序，收益只有读数上一个名字。
+                    // 落到这一格的效果是对的：推进路径停在这里，`IsLegal` 在那里按锁窗口拒绝动作。
+                    at.Offer(scheduled.AtMs, PlanEventKind.PhaseChanged, index * 2);
+                    if (PlannerClock.IsKnown(scheduled.EndMs))
+                        at.Offer(scheduled.EndMs, PlanEventKind.PhaseChanged, index * 2 + 1);
                     break;
 
                 case PlanTimelineEventKind.CombatEnd:

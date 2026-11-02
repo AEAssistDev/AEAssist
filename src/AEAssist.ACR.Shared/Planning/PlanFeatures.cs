@@ -75,9 +75,43 @@ public static class PlanFeatures
     /// <summary>掩码需要的字节数（一位一特征）。</summary>
     public const int MaskBytes = (Count + 7) / 8;
 
+    /// <summary>
+    /// **特征行往后看的固定跨度**（毫秒）= 15 个 GCD 槽 = 37 500。
+    ///
+    /// <para>
+    /// <see cref="OffsetRemainingMs"/> 这个下标**必须**是它，而不是"本段搜索的视界"。
+    /// 两者在训练期会悄悄分叉：搜索视界是工程参数（课程六格 600…20 000，为了在节点预算内
+    /// 自证最优而故意压小），而"还能打多久"是局面事实。用搜索视界写这一维等于把
+    /// "我的搜索框多大"当成特征喂给网络，而生产侧根本没有"搜索框"这个概念。
+    /// </para>
+    /// <para>
+    /// <b>实测的后果。</b>2026-11-02：训练侧写 `<c>NowMs + step.HorizonMs</c>`，
+    /// 这一维在全部 265 个样本里只有六个取值；生产侧传 `<c>NowMs + 37 500</c>`
+    /// （`BardPlannerBridge.EventHorizonMs`），**完全落在训练分布外**。模型因此在这一维上
+    /// 拟合出虚假的负相关（剩余 4 000 → 估值 117 490，剩余 37 500 → 117 392），
+    /// 而 <c>PlanDeadlineSearch.RankOf</c> 用 <c>V(next) − V(start)</c> 做最大化排序，
+    /// 于是"让时间前进"被读成"价值更高" ⇒ 方案首步全是 `Wait` ⇒ 两条 lane 都不出手。
+    /// 读数：装模型的臂五个种子全部 `gcd=0`；把模型换成常数 0 的对照臂 `gcd=53/56`。
+    /// </para>
+    /// <para>
+    /// 两侧现在用同一个常量（`BardPlannerBridge.EventHorizonMs` 也改成引用它），
+    /// 于是"从此刻起往后看多久"这件事逐位相同。改这个值等于改特征语义，
+    /// 会让已有产物全部对不上，所以它是常量而不是参数。
+    /// </para>
+    /// <para>
+    /// 写成字面量而不是 `15 * BardJobFacts.GcdSlotMs`：本类型被多个工程以
+    /// <c>&lt;Compile Include&gt;</c> 链进来，其中几个同时嵌入一份事实表源码，
+    /// 引用它会撞 CS0433（双程序集歧义）。注释里写明它的来源与推导即可。
+    /// </para>
+    /// </summary>
+    public const int LookAheadMs = 37_500;
+
     // ── 总览段：每个下标的含义。下标本身常量，避免"第 7 个是什么"这种问题。 ──
 
-    /// <summary>距视界还有多少毫秒。</summary>
+    /// <summary>
+    /// 距视界还有多少毫秒。**写进去的视界必须是 <see cref="LookAheadMs"/>**，
+    /// 不是本段搜索的视界——理由见 <see cref="LookAheadMs"/> 的注释。
+    /// </summary>
     public const int OffsetRemainingMs = 0;
 
     /// <summary>GCD 剩余毫秒。</summary>

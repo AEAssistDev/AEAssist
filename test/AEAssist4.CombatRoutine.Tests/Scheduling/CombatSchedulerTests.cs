@@ -532,7 +532,7 @@ public sealed partial class CombatSchedulerTests
     }
 
     [Fact]
-    public void CountdownWindowRunsPlansButNotResolvers()
+    public void CountdownWindowRunsPlansAndOnlyAcceptsPrePullFromResolvers()
     {
         var harness = new HeadlessCombatHarness();
         harness.Encounter = new EncounterSnapshot(false, null, 15_000, 1, null, DutyState.InProgress, null, false, true, false, null);
@@ -544,10 +544,65 @@ public sealed partial class CombatSchedulerTests
         // 倒计时窗口视为战斗相关：Plan（opener）照常推进并提交。
         Assert.Single(scheduler.Attempts);
 
-        // 同窗口内 Resolver 不开放：倒计时期间由 Plan 负责，避免 resolver 与 opener 抢动作。
+        // 同窗口内 Resolver **照常被调用**，但它交出的意图只有显式声明 `PrePull` 的才落地。
+        //
+        // 旧语义是"倒计时里 resolver 完全不开放"（`planRequestsOnly`），那等于把倒计时的
+        // 选招权交给一份写死的序列：能预铺 DoT，是因为有人在 `BardOpeners` 里抄了一条
+        // `countdown: 1_500` 的步骤。W2 把这件事翻过来——谁该预拉、预拉哪一发，由 owner
+        // 从当帧事实决定。
+        //
+        // **"提前多久"也已不归宿主管**：`PrePullOpenMs` 现在覆盖整个倒计时，
+        // 判据在包侧的规划内核（按动作的落地延迟算，见 `BardPlanningKernel` 的预拉门）。
+        // 宿主只回答两件事：还在倒计时吗（`PrePullOpenMs` 非 null）、这一发声明了预拉吗。
+        //
+        // 所以这里钉两件事：①lane 被问到了（`Calls == 1`，与"被静默跳过"截然不同）；
+        // ②它交出的非预拉意图一发都没提交（`Attempts` 不增长）。
         var resolverRotation = new CountingRotation(Intent(11));
         harness.Execute(scheduler, new HarnessExecutionHost(), resolverRotation);
-        Assert.Equal(0, resolverRotation.Calls);
+        Assert.Equal(1, resolverRotation.Calls);
+        Assert.Single(scheduler.Attempts);
+    }
+
+    [Fact]
+    public void CountdownWindowAcceptsPrePullIntentButNotAPlainOne()
+    {
+        // 两个窗口一起钉，因为**宿主对两者的待遇现在相同**——这正是这条用例要守的语义。
+        //
+        // 以前 `PrePullOpenMs` 封顶在 `PrePullLeadMs`（1 500 ms）：倒计时还剩 15 秒时它是 null，
+        // 连显式声明预拉的意图也不许落地。那个封顶把"提前多久"这件**需要按动作落地延迟算**
+        // 的事写成了宿主常量，而爆发药能提前几秒喝、武器技能只能压到最后一刻——
+        // 两者的差别宿主看不见。现在窗口是整个倒计时，判据在包的规划内核里，
+        // 宿主只区分"声明了预拉"与"没声明"。
+        var near = new HeadlessCombatHarness();
+        near.Encounter = new EncounterSnapshot(false, null, 1_200, 1, null, DutyState.InProgress, null, false, true, false, null);
+        var farOut = new HeadlessCombatHarness();
+        farOut.Encounter = new EncounterSnapshot(false, null, 15_000, 1, null, DutyState.InProgress, null, false, true, false, null);
+
+        // 非预拉：两个窗口都一颗不提交。
+        var nearPlainScheduler = new CombatScheduler();
+        var nearPlain = new CountingRotation(Intent(11));
+        near.Execute(nearPlainScheduler, new HarnessExecutionHost(), nearPlain);
+        Assert.Equal(1, nearPlain.Calls);
+        Assert.Empty(nearPlainScheduler.Attempts);
+
+        var farPlainScheduler = new CombatScheduler();
+        var farPlain = new CountingRotation(Intent(11));
+        farOut.Execute(farPlainScheduler, new HarnessExecutionHost(), farPlain);
+        Assert.Equal(1, farPlain.Calls);
+        Assert.Empty(farPlainScheduler.Attempts);
+
+        // 预拉：两个窗口都放行——宿主不再替规划器决定"太早了"。
+        var nearPrePullScheduler = new CombatScheduler();
+        var nearPrePull = new CountingRotation(Intent(12) with { PrePull = true });
+        near.Execute(nearPrePullScheduler, new HarnessExecutionHost(), nearPrePull);
+        Assert.Equal(1, nearPrePull.Calls);
+        Assert.Single(nearPrePullScheduler.Attempts);
+
+        var farPrePullScheduler = new CombatScheduler();
+        var farPrePull = new CountingRotation(Intent(13) with { PrePull = true });
+        farOut.Execute(farPrePullScheduler, new HarnessExecutionHost(), farPrePull);
+        Assert.Equal(1, farPrePull.Calls);
+        Assert.Single(farPrePullScheduler.Attempts);
     }
 
     [Fact]

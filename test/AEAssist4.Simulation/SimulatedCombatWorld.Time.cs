@@ -211,12 +211,15 @@ public sealed partial class SimulatedCombatWorld
                 if (IsTimelineTargetGoneAt(_statuses[index].TargetObjectId, tickAtMs))
                     continue;
                 // 时间轴声明"目标不可选中"的那一跳不结算。与上一条守卫的分工：那个管"目标这一侧不存在"
-                // （死亡/未出现/已离场），这个管"整段战斗的敌人一律选不中"。两者都从同一份 `_schedule` 读，
-                // 而世界已经据它把 `IsTargetable` 置假、也拒绝对敌动作（`SimulatedCombatWorld.Action.cs`）；
-                // 若这里仍跳，同一份声明就在两个地方给了两个答案。
-                // 日志侧的对照：lindwurm 42 份、m1s 28 份缓存里，声明窗口内的诗人 DoT 跳是 **0 / 8 661**
-                // 与 **0 / 7 039**；m2s 只有 16 / 9 420（0.17 %）。所以这条守卫丢的不是"真实日志跳"。
+                // （死亡/未出现/已离场），这个管"目标在、但这一刻选不中"。
+                //
+                // 这里判**两个层次**：全局窗（整段战斗的敌人一律选不中）与目标自己的可选中区间。
+                // 只看全局窗在 m2s 上是错的：两个 boss 各自升降、区间错开，诗人在 Red Hot 升空的
+                // [89570,152836) 里对它 0 次命中、同时对 Deep Blue 81 次命中。一份全局窗给不出这个答案，
+                // 只能把两个 boss 一起关掉——于是目标升高之后 DoT 还在跳，`coverageExcess` 全部来自这里。
                 if (IsScheduleUntargetableAt(tickAtMs))
+                    continue;
+                if (IsTimelineTargetUntargetableAt(_statuses[index].TargetObjectId, tickAtMs))
                     continue;
                 // 源头记的是**状态 id**：跳伤害的是这条 DoT，动作只管把它挂上去（刷新可能换动作）。
                 DealDamage(_statuses[index].StatusId, runtime.Potency, runtime.SnapshotMultiplier, isDot: true,

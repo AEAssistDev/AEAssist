@@ -59,6 +59,14 @@ internal sealed class BardResolver
     // 这件事只可能由忘记重签造成——那正是 `Reset`/`InvalidateFirstIntent` 要防住的。
     private PlanFirstIntentToken _firstIntent;
 
+    // **方案这一帧说的话**（计划 §5 固定语义）：动作、等待（带原因与下次复核时刻）、还是没方案。
+    //
+    // 它必须与 token 分开存：token 只有"有动作"一种形状，而"等待"与"没有方案"在这条链上
+    // 要走向**不同**的去处——等待是方案的主意（本帧什么都不做），没有方案才是 owner 没发话。
+    // 旧实现把两者都压成 `token = None`，于是 lane 分不出"该等"与"没人管"，
+    // 只能对两种情况都回去问束搜索，而那正是"Wait 被静默翻译成旧 Select"。
+    private PlanFirstIntentReading _intentReading;
+
     // 版本每帧 +1：token 里的 `PlanVersion` 于是永远只等于**签发那一帧**的版本，
     // 而上一帧的 token 在下一帧必然版本不符。这是"不跨帧沿用"的机械保证。
     private long _intentVersion;
@@ -120,35 +128,28 @@ internal sealed class BardResolver
     public int OgcdFromFirstIntentHandedOut { get; private set; }
 
     /// <summary>
-    /// **GCD 这一发最后是靠旧搜索回退选的**，不是方案给的。
+    /// **GCD lane 这一帧方案没有说话**（等待 / 无方案 / 非法，分档见 <see cref="RecordPlanSilence"/>）。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 计划 §8 第 5 条的完成判据是"生产不再调用旧择优入口"。这句话要能被证伪，就必须可数：
-    /// 只数"方案交了多少发"不够——方案交不出的那些帧会被束搜索悄悄补上，而读数上看不出区别。
+    /// 它取代了 <c>GcdSearchFallbacks</c>。旧计数的语义是"这一发最后由旧束搜索选出"——
+    /// 那个入口在 W2 已被删除，所以它现在恒为 0，继续留着只会让人以为"回退还在、只是没触发"。
+    /// 新计数的语义是"这一帧方案没给 GCD lane 动作"，它**不应当是 0 也不应当被追成 0**：
+    /// GCD 还没转好、方案在等队列窗口、玩家禁了动作，都会落在这里。
     /// </para>
     /// <para>
-    /// **它不应当为 0，也不应当被追成 0。** 实测 600 帧 / 60 秒：24 个 GCD 机会全部由方案交出，
-    /// 而这个数停在 120——那 120 次里有相当一部分发生在 GCD 就绪**之前**的队列窗口里，作用是把
-    /// 动作提前排进宿主队列（会在 2 500 ms 边界上落地）。把它堵成 0 的尝试已撤回：单场 GCD 从
-    /// 49 发掉到 38 发，并出现 2 次整格空掉（见 `docs/ai-acr/negative-results.md` §31）。
-    /// 判据是覆盖率（`PlannerCoverageTests.EveryGcdOpportunityIsFilledByThePlanAndTheFallbackDoesThePreQueueWork`），
-    /// **不是**这个计数为 0。没有时钟的装配（训练器、`BardPolicy.Create(weights)`、fidelity 的
-    /// 脚本宿主）不开规划回路，方案缓存永远是空的，这里会照常涨——那是设计使然，不是缺陷。
+    /// 它与 <see cref="GcdFromFirstIntentHandedOut"/> 一起读才有意义：后者是"方案交了几发"，
+    /// 前者是"方案没说话几帧"。两个都涨说明方案在工作；只有后者为 0 而前者暴涨，
+    /// 才说明方案链路断了。
     /// </para>
     /// </remarks>
-    public int GcdSearchFallbacks { get; private set; }
+    public int GcdPlanSilences { get; private set; }
 
-    /// <summary>
-    /// **oGCD 这一发最后是靠旧搜索回退选的**，不是方案给的。
-    /// </summary>
-    /// <remarks>
-    /// 与 <see cref="GcdSearchFallbacks"/> 同一口径，但数值形状完全不同：oGCD 的机会比 GCD 多
-    /// （一个 GCD 周期里有多个插槽），实测 600 帧 / 60 秒是 41 个机会、25 个由方案交出。
-    /// **两个 lane 分开数**是必要的——它们一个是"每格一次"、一个是"每格多次"，
-    /// 合成一个数会让"哪条 lane 还没被接管"看不出来。
-    /// </remarks>
-    public int OgcdSearchFallbacks { get; private set; }
+    /// <summary>**oGCD lane 这一帧方案没有说话**（口径同 <see cref="GcdPlanSilences"/>）。</summary>
+    public int OgcdPlanSilences { get; private set; }
+
+    /// <summary>本帧方案说了什么（只读诊断面）。</summary>
+    public PlanFirstIntentReading IntentReading => _intentReading;
 
     /// <summary>
     /// **oGCD lane 交出去的发数里，有多少是歌**（`WanderersMinuet` / `MagesBallad` / `ArmysPaeon`）。
@@ -184,7 +185,8 @@ internal sealed class BardResolver
         BardDiagnostics diagnostics,
         BardDecisionLoop decision,
         PlanConstraintSet? constraints,
-        ICombatRoutineClock? clock = null)
+        ICombatRoutineClock? clock = null,
+        LoadedPlanModel? valueModel = null)
     {
         _observation = observation;
         _control = control;
@@ -193,9 +195,9 @@ internal sealed class BardResolver
         _diagnostics = diagnostics;
         _decision = decision;
         _constraints = constraints;
-        _constraintSource = new BardConstraintSource(control);
+        _constraintSource = new BardConstraintSource(control, recovery);
         _noteRecoveryGcd = recovery.NoteRecoveryGcd;
-        _planning = new BardPlannerBridge(constraints, clock);
+        _planning = new BardPlannerBridge(constraints, clock, valueModel);
     }
 
     /// <summary>最近一帧第二层选中的 GCD（没有时为 <see cref="BardAction.BurstShot"/>，看 <see cref="HasGcd"/>）。</summary>
@@ -442,11 +444,23 @@ internal sealed class BardResolver
         // 为什么必须在决策**之前**：GCD 一发会占掉 GCD 槽与动画锁，那一格里本来能插的那发 oGCD
         // 就没了。而宿主永远先问 GCD lane——不在这里让，这条协议根本表达不出来。
         //
-        // **但只在 oGCD lane 这一帧真的接得住时才让。** 判据取宿主自己算出来的窗口
-        // （`CanSubmitOgcd` = 队列开放且还有插槽容量）：动画锁没清零、本周期插槽已用尽、
-        // GCD 还没起转（冷启动 `weavesThatFit == 0`）时，让路的结果是 GCD 不发、oGCD 也发不出，
-        // 整整一格 2 500 ms 空掉。实测（`AiBardCombatRunTests`）单场因此少 21 发 GCD。
-        if (PlanFirstIntentGate.MustYield(
+        // **但只在 oGCD lane 这一帧真的接得住、且不会白掉一格 GCD 时才让。** 两个条件缺一不可：
+        //
+        // ① 宿主真的接得住：判据取宿主算出来的窗口（`CanSubmitOgcd`）。接不住时让路，结果是
+        //    GCD 不发、oGCD 也发不出，整整空掉一格。实测（`AiBardCombatRunTests`）单场少 21 发 GCD。
+        //
+        // ② **GCD 槽还没就绪**（`GcdRemainingMs > 0`）。这是诗人玩法的硬约束，不是记账细节：
+        //    GCD 已经转好意味着这一格该交的就是 GCD；把它换成 oGCD，那一发 GCD 会按 oGCD 的
+        //    动画锁（实测 588–600 ms）整体后推，而 GCD 是诗人输出的主体，推出去的时间**买不回来**。
+        //    oGCD 完全可以等下一格 GCD 起转后插进间隙里——那里的织入是免费的。
+        //
+        //    实测（`BardAiOpenerCadenceTests.AiThreeG100MatchesTheHandwrittenFirstSixGcds`）：
+        //    不判 ② 时开场第一发 GCD 被推到 600 ms，整条起手比手写基线慢一格；
+        //    `ActionValueTests.PolicyDoesNotChooseIronJawsWhenBothDotsAreHealthyAndNoBurst`、
+        //    `BardConstraintWiringTests` 的两条、`PlanFirstIntentTests.TheOwnedGcdLaneEmitsTheAction
+        //    ThePlanSays` 也都是同一个形状：GCD 就绪时 GCD lane 让路 ⇒ 那一格没有 GCD 可交。
+        var gcdSlotIdle = frame.ExecutionWindow.GcdRemainingMs is not { } remainingMs || remainingMs > 0;
+        if (gcdSlotIdle && PlanFirstIntentGate.MustYield(
                 in _firstIntent, PlanIntentLane.Gcd, nowMs, _intentVersion,
                 otherLaneCanSubmit: frame.ExecutionWindow.CanSubmitOgcd))
         {
@@ -464,25 +478,15 @@ internal sealed class BardResolver
         if (!FrameQuery.HasAttackableTarget(frame))
             return ResolverResult.NoDecision;
 
-        // 恢复期的 DoT 优先：死亡后目标身上的 DoT 可能还在（不重上），也可能已经掉了（先补）。
-        // 搜索的 GCD 贪心会把刚转好的爆发开关排在缺 DoT 之前；这里只覆盖"恢复尚未完成且
-        // 焦点缺一条 DoT"的几帧，缺口补完就回正常搜索。
-        if (_recovery.TryRecoveryDot(
-                _observation.State,
-                _observation,
-                _control,
-                out var recoveryDot,
-                out var recoveryTarget))
-        {
-            HasGcd = true;
-            LastGcd = recoveryDot;
-            LastGcdTarget = recoveryTarget;
-            LastGcdCandidate = recoveryDot;
-            LastGcdScore = float.PositiveInfinity;
-            TargetedDotGcds++;
-            RecordGcd(recoveryDot, _observation.State.ElapsedMs);
-            return IntentBuild.Gcd(BardActions.Of(recoveryDot).Key, recoveryTarget.ToActionTarget());
-        }
+        // **恢复期不再"替你选一发"**（计划 §5 W2：恢复限制进入合法性，选招仍归唯一 owner）。
+        //
+        // 这里原来是 `_recovery.TryRecoveryDot(...)`：死亡恢复未完成、焦点缺一条 DoT 时，
+        // resolver 直接绕过搜索把那一发交出去。它是一段**第二决策者**——规划器不知道它的存在，
+        // 于是"这一发是谁决定的"在读数上分成两套口径，而恢复期恰恰是最需要单一 owner 的时候。
+        //
+        // 现在恢复期的限制留在两条硬门上（`TryResolveFirstIntent` 的 `dot-guard` 与
+        // `burst-switch-held`）：方案可以提出任何动作，但恢复期内它必须过这两道门。
+        // 选哪一发仍由方案说，lane 只执行或拒绝。
 
         // **首动作归本 lane：token 决定这一发**（计划 §5.2 ①②，R4.3）。
         //
@@ -519,64 +523,28 @@ internal sealed class BardResolver
                 BardActions.Of(intentGcd).Key,
                 BardActions.Of(intentGcd).Target == ActionTargetCompatibility.Hostile
                     ? intentGcdTarget?.ToActionTarget() ?? ActionTarget.CurrentTarget
-                    : ActionTarget.Self);
+                    : ActionTarget.Self,
+                prePull: _firstIntent.IsPrePull);
         }
 
-        // 两个焦点时，决策循环的 `EnsureSequenceDecision` 会分别以当前目标与另一个焦点为根各跑一次
-        // 短视界，选分数更高的一条；这里只负责把决策上的目标落到返回值。
+        // **方案没说话就等——不回去问束搜索**（计划 §5 W2 的删除项）。
         //
-        // **这是搜索回退，它必须可数**（计划 §8 第 5 条）。实测 600 帧 / 60 秒、每次读时钟前进
-        // 1 µs：`GcdSearchFallbacks = 120`，而方案交出的 GCD 是 24 发。
+        // 这一段原来是 `_decision.Select(BardActionTag.Gcd, ...)`：方案没给动作时，lane 自己
+        // 再跑一次束搜索补一发。它在覆盖率读数上长得像"好事"（`GcdSearchFallbacks = 120`
+        // 曾经被读成"提前一拍排队的工作量"），但它是**第二个决策者**：
+        //   - 同一帧里方案说 A、搜索说 B 时，交出去的是 B，而方案的那一步没有作废；
+        //   - 恢复期、DoT 门槛、爆发保持这三道判定各写两份（方案一份、搜索一份）；
+        //   - "这一发是谁决定的"从读数上消失，于是任何"新方案更差"的判断都无法归因。
         //
-        // **不能因此删掉它**：没有时钟的装配（训练器、`BardPolicy.Create(weights)`、fidelity
-        // 的脚本宿主）根本不开规划回路，方案缓存永远是空的，删掉这里等于让那些路径一发 GCD
-        // 都不出。所以选择让它**可数**——`GcdSearchFallbacks` 每次真的靠它选出一发就 +1，
-        // 于是"生产不再调用旧择优入口"变成一条能读数、能写进门禁的判据，而不是一句无法证伪的话。
-        //
-        // **一条我必须记住的教训**：我曾把这段换成 `throw`，观察到"一次都没触发"，据此写下
-        // "这条路径已经不再被走到"。那是假的——`ResolverLaneRunner.cs:48` 把 resolver 抛出的
-        // 异常一律吞成 `NoDecision`（异常隔离，本身是对的），120 次抛出一次都没让我看见。
-        // **凡是"没观察到异常所以没发生"的结论，先确认这一层不吞异常。**
-        //
-        // **试过"方案说了话就别问搜索"，撤回了。** 那 120 次回退里有相当一部分不是噪声：
-        // 它们在 GCD 就绪**之前**的队列窗口里就已经选出动作、提前排进宿主队列——真实流水线上
-        // 那一发会在 2 500 ms 边界上落地。把这几帧堵成 `NoDecision` 之后，单场 GCD 从 49 发
-        // 掉到 38 发、`min/avg/max = 2100/3148/30000`，并且出现 2 次整格空掉（`CombatRunCheck`
-        // 报"有 2 次整整一格 GCD 白白过去"）。⇒ **提前一拍排队不是替方案改主意，是这条 lane
-        // 本来就必须做的事**；方案说"下一格打这一发"时，本帧先按搜索把队排上，两者不冲突。
-        // 判据因此保留在"方案覆盖了多少个 GCD 机会"（`PlannerCoverageTests`），而不是
-        // "搜索一次都没被问过"。
-        var state = _observation.State;
-        var best = _decision.Select(BardActionTag.Gcd, in state, config.Timeline, _diagnostics, out var score);
-        // 本帧的搜索决策（`Select` 之后读，本方法内不再重算）：目标与"这一发是不是搜索选的那一发"都从它来。
-        var decision = _decision.SequenceDecision;
-        LastGcdCandidate = best;
-        LastGcdScore = score;
-        // 出手阈值：`score <= 0` 时不出手。0 分的候选（防御 oGCD 等）在 `0 <= 0` 下本来就不出手。
-        if (best is not { } action || score <= 0f)
-            return ResolverResult.NoDecision;
-        GcdSearchFallbacks++;
-        // 死亡恢复的两条硬门：刚开完爆发就死时不许把没交的开关单独补开；复活后 10 秒内
-        // 目标身上已有的 DoT 不重上（"掉了才补"）。搜索的第一槽已经 mask 过，这里是执行侧兜底。
-        if (HeldBurstSwitch(action)
-            || _recovery.BlocksDotAfterResurrection(
-                action,
-                decision.Target ?? state.CurrentTarget,
-                TimelineNow(in state, in config)))
-        {
-            return ResolverResult.NoDecision;
-        }
-
-        HasGcd = true;
-        LastGcd = action;
-        var target = decision.Gcd == action
-            ? decision.Target
-            : null;
-        LastGcdTarget = target;
-        if (target is not null && BardCandidateGate.IsDotAction(action))
-            TargetedDotGcds++;
-        RecordGcd(action, _observation.State.ElapsedMs);
-        return IntentBuild.Gcd(BardActions.Of(action).Key, target?.ToActionTarget());
+        // §31 记录过"堵死回退 → 整格空转 2 次、GCD 49→38"的实测。**那次失败的成因不是
+        // "不该有回退"，而是回退当时独自承担了"提前一拍排队"**：方案（旧实现）
+        // 只在 GCD 就绪之后才说话，队列窗口里的那几帧本来就没人管。
+        // 现在这件事由 owner 自己做了——`ReadFirstIntent` 用
+        // `notBeforeMs = effectiveAtMs - GcdQueueOpenMs` 把"窗口开了、可以提前交"表达成
+        // **一等的 Action**，窗口没开时表达成 `Wait(QueueWindowNotOpen, notBeforeMs)`。
+        // 所以这条 lane 不再需要自己判"要不要提前排"。
+        RecordPlanSilence(PlanIntentLane.Gcd);
+        return ResolverResult.NoDecision;
     }
 
     /// <summary>oGCD lane 的决策：返回 catalog-backed intent 或不出手。</summary>
@@ -589,23 +557,22 @@ internal sealed class BardResolver
         var state = _observation.State;
         if (state.IsDead)
             return ResolverResult.NoDecision;
-        // 复活后先补歌：搜索的 oGCD 贪心会先抢刚转好的爆发开关。只覆盖"恢复尚未完成且没有歌"
-        // 的几帧，歌一起来就回正常搜索。
-        if (_recovery.TryRecoverSong(
-                _observation.State,
-                _observation,
-                _control,
-                _decision.SongPlan,
-                out var recoverySong))
-        {
-            HasOgcd = true;
-            LastOgcd = recoverySong;
-            ref readonly var songDef = ref BardActions.Of(recoverySong);
-            // P4 只读测量：这也是 oGCD lane 真的交出去的一发（恢复期补歌绕过了搜索，
-            // 对当前周期的计划来说它是"计划之外的动作"）。
-            NoteOgcdCommit(recoverySong);
-            return IntentBuild.Ogcd(songDef.Key, WeaveTiming.Asap, ActionTarget.Self);
-        }
+        // **复活后也不再由这里补歌**（计划 §5 W2 的第二个删除项）。
+        //
+        // 这里原来是 `_recovery.TryRecoverSong(...)`：死亡恢复未完成、且 `state.Song == None` 时，
+        // oGCD lane 直接绕过方案把"循环里的下一首歌"交出去。当时的理由是"恢复期没有歌是一个
+        // 可判定的缺失，补它的动作是唯一的那一发，没有选哪一发的空间"。那个理由不成立：
+        //
+        //   * 它**每次都会命中**，一直持续到歌真的起来了为止；而宿主要么因为 GCD 锁、要么因为
+        //     复唱没转好而拒绝它，于是它每帧都交、每帧都不落地。实测（`[10000/20000]` 死亡场景）
+        //     复活后整整 10 秒没有任何动作落地：GCD lane 为一条 oGCD 首动作让路，oGCD lane 被这段
+        //     抢先返回 `MagesBallad`，两边加起来就是一整段空转。
+        //   * 它挑的歌来自 `NextSongInCycle(_deathSnapshot.Song)` —— 一套**只属于恢复期**的选歌逻辑，
+        //     与规划内核里 `SingSong` 那套一等状态转移并列。同一个问题两个答案，正是"第二决策者"。
+        //
+        // 现在歌由方案说（内核里歌是 `SingSong`/`ExpireSong`/`Repertoire` 的一等转移，估值里
+        // 也有对应的持续收益）。恢复期的限制若真需要，应当写成 `PlanConstraintSet` 里的硬禁令——
+        // 那是"进入合法性"，不是"另一个人替你选"。
         // 本帧的 oGCD 选择在 `BardDecisionLoop` 里，lane 只负责把它落到返回值。第二发不进任何跨帧
         // 通道（S4：周期承诺已删除，实测是冗余通道）——它由下一帧的正常选择重新算出。
         //
@@ -625,58 +592,69 @@ internal sealed class BardResolver
             _pendingSubmission = new PendingSubmission(intentOgcd, intentDef.Key, frame.Header.SampledAtMs, IsGcd: false);
             SubmissionHandedOut++;
             OgcdFromFirstIntentHandedOut++;
+            // 歌现在也走这条通道（旧 `Select` 曾独自承担它）。归零 = 方案不唱歌 = 缺陷。
+            if (intentOgcd is BardAction.WanderersMinuet or BardAction.MagesBallad or BardAction.ArmysPaeon)
+                SongHandedOut++;
             return IntentBuild.Ogcd(
                 intentDef.Key,
                 WeaveTiming.Asap,
                 intentDef.Target == ActionTargetCompatibility.Hostile
                     ? intentOgcdTarget?.ToActionTarget() ?? ActionTarget.CurrentTarget
-                    : ActionTarget.Self);
+                    : ActionTarget.Self,
+                prePull: _firstIntent.IsPrePull);
         }
 
-        var best = _decision.Select(BardActionTag.Ogcd, in state, config.Timeline, _diagnostics, out var score);
-        var decision = _decision.SequenceDecision;
-        LastOgcdCandidate = best;
-        LastOgcdScore = score;
-        // 爆发开关是**瞬发 oGCD，越早插越好**。旧实现要求"本 GCD 后半段"才让它们参与，于是每格第一个
-        // 插槽永远被九天/碎心拿走，猛者等整体延后一拍（起手爆发错位、120 秒窗跟着漂）；提交门对 `Asap`
-        // 在任何相位都放行，这个自加的相位门没有收益。B 的歌轴是**结构动作**：单格 `SwitchValue` 会把
-        // 当前歌的剩余覆盖全额记成机会成本，所以这一发不过出手阈值，只在搜索确实从那一档选中时生效。
-        var structuralSongPlan = _decision.SongPlan == BardSongPlan.Auto
-                                 && decision.SongPlanPick
-                                 && best is BardAction.WanderersMinuet or BardAction.MagesBallad or BardAction.ArmysPaeon;
-        if (best is not { } action
-            || (score <= 0f && !structuralSongPlan))
-            return ResolverResult.NoDecision;
-        if (HeldBurstSwitch(action))
-            return ResolverResult.NoDecision;
-        // **歌必须单独可数。** 这一发如果不是方案给的（走回退），那它只能是旧 `Select` 选的；
-        // 而歌的唯一入口就在那条路上。我曾只看"41 个 oGCD 机会里只有 6 次走回退"就判断
-        // 摘掉 oGCD 的 `Select` 损失很小，实测歌切换 3 → 0、威力 −17 %、oGCD 46 → 20 发：
-        // 那是"整条歌通道被关掉"的形状，覆盖率计数器上完全看不出来。
-        // 详见 `docs/ai-acr/negative-results.md` §32。
-        if (action is BardAction.WanderersMinuet or BardAction.MagesBallad or BardAction.ArmysPaeon)
-            SongHandedOut++;
+        // **方案没说话就等——oGCD lane 同一口径**（计划 §5 W2）。
+        //
+        // 这里原来是 `_decision.Select(BardActionTag.Ogcd, ...)`。§32 记录过摘掉它之后
+        // "歌切换 3→0、威力 −17 %"的实测，因此它长期被当成"歌的唯一入口"不能删。
+        // 那个结论在当时是对的，但它描述的是**旧方案不产歌**这一事实：
+        // 束搜索的单格打分把当前歌的剩余覆盖全额记成机会成本，于是歌永远得不到正分，
+        // 只能靠 `structuralSongPlan` 那一支兜；而规划器（`BardPlanningKernel`）里
+        // 歌是一等的状态转移（`SingSong` / `ExpireSong` / `Repertoire`），它算的是
+        // 换歌之后整条轨迹的收益，不需要"单格收益为正"这个前提。
+        //
+        // 所以这条 lane 现在也只执行方案。歌是否还唱得出来是 W2 的一条必测项
+        // （`SongHandedOut`），它一旦掉到 0 就说明新方案的歌通道有问题，那要修方案，
+        // 不能靠把旧 `Select` 偷偷放回来。
+        RecordPlanSilence(PlanIntentLane.Ogcd);
+        return ResolverResult.NoDecision;
+    }
 
-        HasOgcd = true;
-        LastOgcd = action;
-        // 与 GCD 同一口径：这一发是搜索选出来的，而不是方案给的。两条 lane 的回退各自可数，
-        // 才能把"方案覆盖了多少个机会"拆开看——实测 60 秒 / 600 帧、每次读时钟 1 µs：
-        // GCD 侧 24 个机会全由方案交出、回退被问 120 次；oGCD 侧 41 个机会里 25 个由方案交出。
-        OgcdSearchFallbacks++;
-        ref readonly var def = ref BardActions.Of(action);
-        // 两条 lane 的插槽都是 Asap：有位置就放，相位由调度器的窗口与动作自身的复唱决定。
-        // 第二个焦点的搜索若选中了敌对 oGCD，也要跟同一条序列的目标；自身 buff 仍打自己。
-        var sequenceTarget = decision.FirstOgcd == action
-            ? decision.Target
-            : null;
-        var target = def.Target == ActionTargetCompatibility.Hostile
-            ? sequenceTarget?.ToActionTarget() ?? ActionTarget.CurrentTarget
-            : ActionTarget.Self;
-
-        // P4 只读测量：这一发就是 oGCD lane 交出去的候选。宿主每帧至多一次提交；GCD 优先时
-        // 这一发会在下一帧再返回，诊断侧按帧去重且对重复动作幂等。
-        NoteOgcdCommit(action);
-        return IntentBuild.Ogcd(def.Key, WeaveTiming.Asap, target);
+    /// <summary>
+    /// **记一次"方案这一帧没有说话"**（计划 §5 的固定语义：等待、无方案、非法目标必须分开）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 分开记的理由只有一个：这三种情形**要做的事完全不同**。等待是方案的主意（照做，
+    /// 什么都不用改）；无方案是方案源没发话（要么它是真的没解、要么它还没算完）；
+    /// 非法是方案点了一发此刻进不去的动作（要修的是桥的合法性投影，不是 lane）。
+    /// 压成一个"没出手"的计数，上面三种就只能靠猜。
+    /// </para>
+    /// <para>
+    /// 死亡与"没有可攻击目标"不进这个计数：那两条是**帧事实**不允许出手，
+    /// 与方案有没有发话无关，混进来会让"方案静默率"随玩家死亡一起漂。
+    /// </para>
+    /// </remarks>
+    private void RecordPlanSilence(PlanIntentLane lane)
+    {
+        LastIntentRejectReason = _intentReading.Kind switch
+        {
+            PlanIntentKind.Wait => _intentReading.WaitCause switch
+            {
+                PlanWaitCause.PlanWaitStep => "plan-wait-step",
+                PlanWaitCause.QueueWindowNotOpen => "plan-wait-queue-window",
+                PlanWaitCause.Illegal => "plan-illegal",
+                PlanWaitCause.UnknownAction => "plan-unknown-action",
+                PlanWaitCause.NoLane => "plan-no-lane",
+                _ => "plan-wait"
+            },
+            _ => "no-plan"
+        };
+        if (lane == PlanIntentLane.Gcd)
+            GcdPlanSilences++;
+        else
+            OgcdPlanSilences++;
     }
 
     // 第二发提交计数入口：生产恒记账；观察者默认 `null`（训练器 `ogcd-loss` 才挂实现）。
@@ -704,16 +682,28 @@ internal sealed class BardResolver
         if (!_decision.TryBeginRefresh(now))
             return;
 
-        // **设置 → 约束**：控制层刚同步完，立刻把它翻译成规划器约束。
+        // 目标表与窗口用同一份快照：先投影再刷新，观测层才能把 `despawnMs`/黑名单与 live actor 绑在一起。
+        _observation.Timeline = config.Timeline;
+        _observation.Refresh(frame);
+        // W1：DoT 的快照倍率是跨帧事实（观测层按帧重建），由会话记忆写回去——三条 DoT 的 `Potency`
+        // 在 `SetDotSnapshotMultipliers` 里按新倍率重算。**必须在读 `state` 之前**：后面所有打分
+        // 都读这一帧的 `View(...)`。
+        _memory.ProjectDotSnapshots(frame, _observation);
+        var state = _observation.State;
+
+        // **设置 → 约束**：观测刚刷新完，立刻把它翻译成规划器约束。
         //
-        // 位置有两个约束，两个都来自实测：
-        //   ① **必须在 `TryBeginRefresh` 门之后**。放在门之前（本方法早期的写法）会让
-        //      同一帧被两条 lane 各重建一次——内容没变时版本不动，所以这个"重建两次"
-        //      在版本读数上完全看不出来，只有按重建次数才数得到（`ConstraintRebuilds`
-        //      就是这么来的），而代价是每帧多一次 256 格的合并数组分配。
-        //   ② **必须在投影与搜索之前**。玩家按下"停爆发"的那一帧里，规划器拿着上一帧的
-        //      空约束就会选出爆发，而那一发已经提交出去了。
-        // 门之后的这一段与"投影 → 搜索"同属本帧唯一的一次刷新，两条都满足。
+        // 位置有三个约束，都来自实测：
+        //   ① **必须在 `TryBeginRefresh` 门之后**。放在门之前会让同一帧被两条 lane 各重建
+        //      一次——内容没变时版本不动，所以这个"重建两次"在版本读数上完全看不出来，
+        //      只有按重建次数才数得到（`ConstraintRebuilds` 就是这么来的），代价是每帧多
+        //      一次 256 格的合并数组分配。
+        //   ② **必须在 `_observation.Refresh` 之后**。复活后的 DoT 重上门是**按目标**的
+        //      （"身上已有的那条不许重上，缺的仍要补"），判据只能在当帧观测里读。
+        //      放在投影之前时它只能拿上一帧的目标，于是复活当帧约束与观测错开一格。
+        //   ③ **必须在搜索之前**。玩家按下"停爆发"的那一帧里，规划器拿着上一帧的空约束
+        //      就会选出爆发，而那一发已经提交出去了。
+        // 门之后的这一段与"投影 → 搜索"同属本帧唯一的一次刷新，三条都满足。
         if (_constraints is { } constraintSet)
         {
             // 时基必须是**同一个**：`BardControl.Advance` 用的就是这个 `SampledAtMs`，
@@ -740,6 +730,13 @@ internal sealed class BardResolver
             // 不能拿"上一帧重建后的版本"当基线：任何外部来源在帧间写集合（时间轴窗口、
             // 义务）都会让那个比较看见差，于是读数把**别人的写**算到重建头上，
             // 而"重建在抖动"与"别人改了内容"是两件必须分得开的事。
+            //
+            // **复活后的 DoT 重上门**（`ObserveDotGuard`）也要在这里登记，理由见上面第 ② 条。
+            // 它与 lane 上那道 `BlocksDotAfterResurrection` 不是重复保险，是分工：
+            // 合法性管"能不能规划"，lane 门管"这一帧交不交得出去"。实测（死亡 10 000–18 000）：
+            // 只有 lane 门时方案首步是伶牙俐齿、lane 以 `dot-guard` 拒、GCD lane 当帧静默，
+            // **复活后整整 10 秒零 GCD**（第一发在 28 000）。合法性补上之后内核自己就不再提它。
+            _constraintSource.ObserveDotGuard(state.CurrentTarget, nowMs, _recovery.DotGuardUntilMs);
             var versionBefore = constraintSet.ConstraintVersion;
             var written = _constraintSource.ContributeMerged(nowMs, constraintSet, _constraintScratch, out var full);
             LastConstraintCount = written;
@@ -753,14 +750,6 @@ internal sealed class BardResolver
                 _diagnostics.NoteConstraintOverflow(full);
             }
         }
-        // 目标表与窗口用同一份快照：先投影再刷新，观测层才能把 `despawnMs`/黑名单与 live actor 绑在一起。
-        _observation.Timeline = config.Timeline;
-        _observation.Refresh(frame);
-        // W1：DoT 的快照倍率是跨帧事实（观测层按帧重建），由会话记忆写回去——三条 DoT 的 `Potency`
-        // 在 `SetDotSnapshotMultipliers` 里按新倍率重算。**必须在读 `state` 之前**：后面所有打分
-        // 都读这一帧的 `View(...)`。
-        _memory.ProjectDotSnapshots(frame, _observation);
-        var state = _observation.State;
         // 战斗时刻倒着走 = 观测层重锚了（倒计时开始/结束、进战斗、新一场）：跨帧记录全部作废
         // （相等也作废，见 `BardDecisionLoop.DropCrossFrameStateBefore`）。
         _decision.DropCrossFrameStateBefore(state.ElapsedMs, TimelineNow(in state, in config));
@@ -819,7 +808,7 @@ internal sealed class BardResolver
             _planning.AdvanceThroughOneEvent(_observation, frame);
             // 投影与回路都走完之后才签首动作：它读的是**当帧**已采用的方案与已投影的状态。
             // 签在推进之前会拿到上一帧的游标位置，签在投影之前会拿到上一帧的状态。
-            SignFirstIntent(now);
+            SignFirstIntent(now, frame.ExecutionWindow);
         }
         else
         {
@@ -843,13 +832,14 @@ internal sealed class BardResolver
     /// 不依赖任何调用方记得把旧 token 清掉。
     /// </para>
     /// </summary>
-    private void SignFirstIntent(long nowMs)
+    private void SignFirstIntent(long nowMs, in ExecutionWindow window)
     {
         _intentFrameMs = nowMs;
         _intentVersion++;
-        _firstIntent = _planning.TryReadFirstIntent(nowMs, _intentVersion, out var signed)
-            ? signed
-            : PlanFirstIntentToken.None;
+        // 读的是**带宿主窗口**的那一版：owner 得知道 500 ms 队列窗口什么时候开，
+        // 否则"这一发是能提前排、还是根本还早"它说不出来，只能交给 lane 去猜。
+        _intentReading = _planning.ReadFirstIntent(nowMs, _intentVersion, in window);
+        _firstIntent = _intentReading.HasAction ? _intentReading.Token : PlanFirstIntentToken.None;
     }
 
     /// <summary>作废本帧的 token：两条 lane 回到各自的判据（§5.2 ⑥ 的"当帧即撤销"）。</summary>
@@ -858,6 +848,7 @@ internal sealed class BardResolver
         _intentFrameMs = PlannerClock.UnknownMs;
         _intentVersion++;
         _firstIntent = PlanFirstIntentToken.None;
+        _intentReading = PlanFirstIntentReading.None(PlannerClock.UnknownMs);
     }
 
     private bool HeldBurstSwitch(BardAction action) => _recovery.HeldBurstSwitch(action);

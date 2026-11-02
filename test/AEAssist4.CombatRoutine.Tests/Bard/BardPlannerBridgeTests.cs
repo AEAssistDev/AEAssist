@@ -147,16 +147,23 @@ public sealed class BardPlannerBridgeTests
     }
 
     /// <summary>
-    /// **没有亚帧时钟时，执行回路整条不开。**
+    /// **没有亚帧时钟时，执行回路照常跑，边界由节点预算提供。**
     ///
     /// <para>
-    /// 这是默认配置（生产装配在宿主未注册 `ICombatRoutineClock` 时也是这一档）：
-    /// 没有可用的微秒时钟就做不到"预算到期"，而假装能截止的回路会在一帧里跑满整个状态空间。
-    /// 所以判据是"一次都没有尝试"，不是"尝试了但很快"。
+    /// 这条用例以前钉的是相反的事："没有时钟就一次都不尝试"。那个设计把 `Clock` 同时当成了
+    /// "亚帧时钟"与"要不要开规划器"两个角色，而后者是错的：没有时钟只说明**不能按墙钟截止**，
+    /// 不能说明"不该决策"。代价是凡是没传时钟的装配（训练器 10 处 `BardPolicy.Create`、
+    /// 脚本宿主、`BardPolicy.Create()`）规划器整条链不存在，两条 lane 只能各自去问束搜索——
+    /// "唯一 owner"在那些路径上根本不成立，而覆盖率计数器照常涨、读数上完全看不出来。
+    /// </para>
+    /// <para>
+    /// 现在的判据分两件事写：<c>PlannerLoopEnabled</c> 仍为假（**没有墙钟预算**，这是真的），
+    /// 但 <c>PlanAttempts</c> 必须涨（决策发生过）。确定性由 `PlanNodeBudget` 提供——
+    /// 同一份输入在同一台机器上得到同一份方案，与邻居占了多少 CPU 无关。
     /// </para>
     /// </summary>
     [Fact]
-    public void WithoutAClockThePlannerLoopStaysOff()
+    public void WithoutAClockThePlannerLoopStillDecidesWithANodeBudget()
     {
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
@@ -174,9 +181,12 @@ public sealed class BardPlannerBridgeTests
             }));
         }
 
+        // 没有墙钟：`PlannerLoopEnabled` 说的是"没有时间预算"，这是事实，不该被改成 true。
         Assert.False(bridge.PlannerLoopEnabled);
-        Assert.Equal(0, bridge.PlanAttempts);
-        Assert.Equal(0, bridge.PlansAdopted);
+        // 但决策照样发生：5 帧就是 5 次求解，而且每次都有归宿。
+        Assert.Equal(5, bridge.PlanAttempts);
+        Assert.Equal(bridge.PlanAttempts, bridge.PlansAdopted + bridge.EmptyPlanAttempts);
+        // "预算未冻结"在两种装配下都成立，含义不同：这里是没有可冻结的墙钟预算。
         Assert.False(bridge.BudgetFrozen);
     }
 
@@ -273,28 +283,80 @@ public sealed class BardPlannerBridgeTests
     }
 
     /// <summary>
-    /// **预算在按读推进的时钟下真的会到期，而且这件事有计数。**
+    /// **墙钟不影响答案：同一个世界、同一个负载，两个不同的时钟得出逐位相同的方案。**
     ///
     /// <para>
-    /// 与下一条测试是一对，缺任何一条都能让"预算正常工作"这句话在没有证据的情况下被写出来：
-    /// 这一条证明 <see cref="PlanSearchStopReason.Deadline"/> 那一档**可达且被计数**，
-    /// 下一条证明**量化时钟下它不可达**。
+    /// 这一条替换掉了原来的一对测试（`TheBudgetActuallyStopsTheSearchWhenTheClockAdvancesWithinOneSearch`
+    /// 与 `AClockThatOnlyMovesBetweenFramesNeverExercisesTheBudget`）。那两条钉的是
+    /// "搜索会不会被墙钟掐断"，而 W2 把墙钟从决策路径上摘掉了：`RunPlannerLoop` 现在恒用
+    /// `PlanDeadline.Unbounded` + `PlanNodeBudget`，两档装配走同一条路径。于是"预算能不能
+    /// 截止"不再是行为契约，**"时钟变不变都不改答案"才是**。
     /// </para>
     /// <para>
-    /// <b>为什么把每次读推进取得这么大（400µs / 800µs 预算）。</b> 这一条钉的是**接线**，
-    /// 不是"搜索能在中途停下"：后者由 `PlanDeadlineSearchTests.AnAdvancingClockStopsTheSearchOnTime`
-    /// （5µs/读、200µs 预算，断言 `Deadline` 且展开数 > 0）在规划器层证过。
-    /// 桥这一层只要证明"到期时它报 `Deadline` 且 `DeadlineStops` 涨"。
+    /// 为什么这条比原来那对更重要：实测证据是同一个二进制、同一份代码，
+    /// `AiBardRunsTheProductionPipelineAndHoldsItsRotationInvariants` 单独跑是
+    /// `potency 19 415 / gcd 48 / 通过`，与全套 1 394 条一起跑就退成
+    /// `potency 14 465 / gcd 35 / 失败`——差别只在邻居占了多少 CPU。
+    /// 一个由邻居决定答案的求解器谈不上"同一个解法"，而那种对不上在读数上与"方案质量差"
+    /// 完全同形，靠读数是查不出来的。只有拿同一份输入在两种时钟下对比才查得出来。
     /// </para>
     /// <para>
-    /// 反过来取值太小时这条测试会**假绿**：实测 100µs/读 + 800µs 预算时，
-    /// 这个世界的搜索空间在 6 次读以内就穷尽了（`stop=Exhausted expanded=2`），
-    /// 于是"预算到期"这一档根本没有机会被走到——断言仍可能通过，但通过的原因不是预算。
-    /// 取 400µs 让预算先于任何展开到期，判据才落在它该落的地方。
+    /// 三种时钟：每次读都前进（最容易被掐断）、帧间才前进（`VirtualClock` 的形状，一次搜索内恒为常量）、
+    /// 以及不接时钟。三者的 `LastPlanSteps` / `LastPlanScore` / `LastPlanStopReason` / `PlansAdopted`
+    /// 必须逐位相同。`DeadlineStops` 允许不同——它是"这台机器当时撑不住了"的读数，
+    /// 但它不许改变方案，这正是这一条要证明的事。
     /// </para>
     /// </summary>
     [Fact]
-    public void TheBudgetActuallyStopsTheSearchWhenTheClockAdvancesWithinOneSearch()
+    public void TheClockDoesNotChangeTheAnswer()
+    {
+        static (int Steps, float Score, PlanSearchStopReason Stop, int Adopted) Run(ICombatRoutineClock? clock)
+        {
+            var harness = new HeadlessCombatHarness();
+            harness.NowMs = 3_000;
+            var bridge = new BardPlannerBridge(clock: clock);
+            var observation = new BardObservation();
+
+            for (var frame = 0; frame < 24; frame++)
+            {
+                harness.NowMs += 500;
+                (clock as FrameQuantizedClock)?.Advance();
+                Assert.True(harness.Publish(combatFrame =>
+                {
+                    observation.Refresh(combatFrame);
+                    bridge.AdvanceThroughOneEvent(observation, combatFrame);
+                }));
+            }
+
+            Assert.True(bridge.PlanAttempts > 0, "the fixture needs at least one search to make the claim meaningful");
+            return (bridge.LastPlanSteps, bridge.LastPlanScore, bridge.LastPlanStopReason, bridge.PlansAdopted);
+        }
+
+        var advancing = Run(new StepClock { MicrosecondsPerRead = 400 });
+        var quantized = Run(new FrameQuantizedClock { StepMs = 12 });
+        var clockless = Run(null);
+
+        Assert.Equal(clockless, advancing);
+        Assert.Equal(clockless, quantized);
+    }
+
+    /// <summary>
+    /// **预算仍然被记录，只是不再决定答案。**
+    ///
+    /// <para>
+    /// `ReplanBudgetMicros` 没有消失：它作为"这一档在真实帧上跑得动"的目标值保留，
+    /// 计划 §6 的 p99 ≤ 1 ms / max ≤ 2 ms 要靠 W3 把算法做快，而不是靠把答案切碎到看起来很快。
+    /// 所以这里固定的是**记账**：搜索真的展开过节点、真的报出了耗时。
+    /// </para>
+    /// <para>
+    /// 判据为什么不再是 `DeadlineStops > 0`：节点预算（`PlanNodeBudget`）先于墙钟到，
+    /// 一次被节点预算停住的搜索完全正常，而它不再证明任何关于墙钟的事。
+    /// 反过来 `LastPlanElapsedMicroseconds` 在量化时钟下一次搜索内恒为 0——那是时钟的性质，
+    /// 不是缺陷，所以这一条只断言**不接时钟也照常决策**与**记账不伪造**。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheBudgetIsStillRecordedEvenThoughItNoLongerDecidesTheAnswer()
     {
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
@@ -303,7 +365,6 @@ public sealed class BardPlannerBridgeTests
         var bridge = new BardPlannerBridge(clock: clock);
         var observation = new BardObservation();
 
-        // 帧间隔取毫秒整数倍，且大于 `MinReplanIntervalMs`，让每次重算都真的跑。
         for (var frame = 0; frame < 12; frame++)
         {
             harness.NowMs += 500;
@@ -314,20 +375,17 @@ public sealed class BardPlannerBridgeTests
             }));
         }
 
+        Assert.True(bridge.PlannerLoopEnabled);
         Assert.True(bridge.PlanAttempts > 0, "the loop never ran a search");
-        Assert.True(clock.Reads > 0, "the search never asked the clock for the time");
-        Assert.True(
-            bridge.DeadlineStops > 0,
-            $"the budget never stopped a search: attempts={bridge.PlanAttempts} "
-            + $"lastStop={bridge.LastPlanStopReason} elapsed={bridge.LastPlanElapsedMicroseconds}us "
-            + $"expanded={bridge.LastPlanExpandedNodes} reads={clock.Reads}");
-        Assert.True(bridge.LastPlanBudgetExercised, "the last search must have been stopped by the deadline");
-        Assert.True(
-            bridge.LastPlanElapsedMicroseconds > 0,
-            "a search that was stopped by the deadline must report time spent");
-        // 到点又没交出方案时**不许伪造**：要么接受、要么记空。
+        // 时钟仍然接着（`PlannerLoopEnabled` 为真），但**一次都没被读**。
+        // 这正好是"墙钟不参与决策"的直接证据：不是把它接错了，而是搜索路径上不再有人问它几点。
+        Assert.Equal(0, clock.Reads);
+        Assert.True(bridge.LastPlanExpandedNodes > 0, "a search that decides the plan must have expanded nodes");
         Assert.Equal(bridge.PlanAttempts, bridge.PlansAdopted + bridge.EmptyPlanAttempts);
+        // 节点预算先到，所以这里**不**断言 `Deadline`：那条路只在机器真的撑不住时才走。
+        Assert.False(bridge.BudgetFrozen);
     }
+
 
     /// <summary>
     /// **量化时钟（`VirtualClock` 的形状）下 `Deadline` 不可达，而读数会把这件事说出来。**

@@ -52,12 +52,27 @@ public sealed class PlannerStatePurityTests
         for (var index = 0; index < 16; index++)
             Sink(state.Clone());
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 1_000; index++)
-            Sink(state.Clone());
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        // 分 10 批、每批 100 次，取**最小**的一批作为结果。
+        //
+        // 为什么不一次量 1000 次：分层编译的 OSR 重新编译会在某一刻落进这段循环中间，
+        // 把一次性的分配记进同一个线程计数器。2026-11-02 十步门禁里这条用例报
+        // `Expected: 0 / Actual: 4872`，同一个二进制单独跑三次都是 797/0；4872 也不是
+        // 一次整块状态复制（7552 字节）的量级，形状就是"某一批被污染"。
+        //
+        // 取最小批没有削弱判据：真有字段变成引用类型或堆数组，每一批都会非零，
+        // 最小批同样非零——判据仍然是"稳态复制 0 字节"，只是不再把一次性噪声算进去。
+        var best = long.MaxValue;
+        for (var batch = 0; batch < 10; batch++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var index = 0; index < 100; index++)
+                Sink(state.Clone());
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (allocated < best)
+                best = allocated;
+        }
 
-        Assert.Equal(0, allocated);
+        Assert.Equal(0, best);
     }
 
     /// <summary>改副本不污染原件：复制真的是深拷贝（含内联数组）。</summary>

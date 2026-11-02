@@ -127,7 +127,7 @@ function New-Cases {
         @{ Name = "lindwurm"; Schedule = "lindwurm"; Flags = @() },
         @{ Name = "mix1"; Schedule = "mix1"; Flags = @() }
     )
-    $openers = @("none", "prepull", "3g100")
+    $openers = @("none", "3g100")
     $cases = @()
     foreach ($axis in $axes) {
         foreach ($opener in $openers) {

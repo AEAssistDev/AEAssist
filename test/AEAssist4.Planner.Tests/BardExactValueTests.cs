@@ -132,8 +132,28 @@ public sealed class BardExactValueTests
         var checkedSteps = 0;
         foreach (var step in result.Steps.ToArray())
         {
-            if (step.IsAdvance || state.NowMs >= horizon)
+            if (state.NowMs >= horizon)
+                break;
+
+            // **推进步必须真的推进状态**。这里原来写的是 `if (step.IsAdvance ...) continue;`，
+            // 也就是把推进步整个跳过、状态停在原地，然后拿"本该在 t=600ms 才打的那一发"去
+            // 在 t=0 上结算 —— 于是量出来的从来不是"方案里那一步"，而是"同一发在更早时刻"。
+            //
+            // 织入槽判据（`!spec.IsGcd && state.IsGcdReady && state.GcdDurationMs > 0`）落地之前，
+            // 那种错位的动作**恰好**还是合法的，两条路径的差只在收益相减时抵消掉，所以差值仍是
+            // 0.01 以内；判据落地之后，错位的那一发变成"GCD 就绪时的 oGCD"，而规划器在方案里
+            // 那个位置放的是**别的**动作（`3562` 而不是 `3558`，差 180 = 侧风诱导箭与九天的威力差），
+            // 于是 V 的差与这一步的收益对不上。
+            //
+            // 教训：轨迹回放类断言里"跳过不结算的步"等于换了一条轨迹去量；该推就得推。
+            if (step.IsAdvance)
+            {
+                var advanced = kernel.AdvanceTo(state, step.AdvancedToMs, PlanRandomOutcome.None, events: null);
+                if (!advanced.IsValid)
+                    break;
+                state = advanced.NextState;
                 continue;
+            }
 
             if (!kernel.Apply(state, step.Action, out var next, out var effectiveAtMs))
                 continue;

@@ -1,4 +1,6 @@
 using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 using AEAssist4.CombatRoutine.Contracts;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.BardAI")]
@@ -30,10 +32,37 @@ public sealed class BardAiPackageEntry : IRoutinePackage, ICombatRoutinePackageH
             MaxLevel: 100)
     ];
 
-    public Rotation CreateRotation(RotationId rotationId) =>
-        rotationId.Value == BardAiRotationEntry.RotationId
-            ? new BardAiRotationEntry().Create(_control, _host)
-            : throw new ArgumentOutOfRangeException(nameof(rotationId));
+    /// <summary>
+    /// 建立 rotation，**先把值模型产物装起来**，再把模型交给 rotation 当它估值的来源。
+    ///
+    /// <para>
+    /// 顺序是判据的一部分：装载失败要在<b>做出任何决策之前</b>抛出，否则 ACR 会先跑起来、
+    /// 再在某帧里第一次用到模型时炸掉——那时读数已经混进了半场。
+    /// 见 <see cref="BardModelBundleResource"/> 的说明。
+    /// </para>
+    /// <para>
+    /// 模型从这里一路传到 <c>BardPlannerBridge.EstimateReturnToGo</c>：包入口装载 →
+    /// rotation → <see cref="BardPolicyOptions.ValueModel"/> → bridge。
+    /// **但只有认证产物才真的进估值**：装载成功回答"这个文件读得成一份模型"，
+    /// 不回答"它够不够格当生产估值来源"（计划 §7b.1 的 dev/cert 两层）。
+    /// 未认证时仍然装载、仍然校验——那样"坏产物让 ACR 起不来"这条判据照样成立，
+    /// 而"模型还不够好"不会被伪装成插件故障。
+    /// </para>
+    /// <para>
+    /// 注意它<b>不影响合法性</b>：模型只替换"离视界还远的地方值多少"，
+    /// `IsLegal`、候选域、搜索预算都不读它。所以"装了模型 vs 没装"这两个配置
+    /// 出的方案可能不同，但**都不会交出非法动作**。
+    /// </para>
+    /// </summary>
+    public Rotation CreateRotation(RotationId rotationId)
+    {
+        if (rotationId.Value != BardAiRotationEntry.RotationId)
+            throw new ArgumentOutOfRangeException(nameof(rotationId));
+        var kernel = new BardPlanningKernel(long.MaxValue);
+        var model = BardModelBundleResource.Load(kernel.CreateStart());
+        BardModelBundleResource.RequireConsistentTopology(model);
+        return new BardAiRotationEntry().Create(_control, _host, BardModelBundleResource.IsUsableForProduction(model) ? model : null);
+    }
 
     /// <summary>会话开始：留下宿主能力门面，供热键命令输出提示。</summary>
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

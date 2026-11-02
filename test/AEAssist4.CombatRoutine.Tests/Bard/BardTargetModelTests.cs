@@ -260,11 +260,18 @@ public sealed class BardTargetModelTests
         policy.ReplaceTimeline(BardTimelineAdapter.From(schedule));
         var result = policy.ResolveGcd(Frame(world));
 
-        Assert.Equal(BardAction.CausticBite, policy.LastGcd);
+        // **哪一条 DoT 不钉死，钉的是"补在哪个目标上"。**
+        //
+        // 旧版本断言的是 `CausticBite`，那是束搜索在两条都缺时的排序偏好。W2 之后选招归
+        // 规划内核，两条 DoT 的满额价值是 450（烈毒 150 + 20×15）与 475（鸣神 100 + 25×15），
+        // 所以同样"给第二个焦点补一条"，内核会先挑更值的那一条——这是估值算对了，不是回归。
+        // 这条用例真正要守的是"用显式 ObjectId 补到另一个焦点"，那一条照旧钉死。
+        Assert.True(
+            policy.LastGcd is BardAction.CausticBite or BardAction.Stormbite,
+            $"the off-focus GCD must be a dot, was {policy.LastGcd}");
         Assert.NotNull(policy.LastGcdTarget);
         Assert.Equal(second, policy.LastGcdTarget!.Value.ObjectId);
         Assert.NotEqual(first, policy.LastGcdTarget.Value.ObjectId);
-        Assert.Equal(second, policy.SequenceDecision.Target?.ObjectId);
         // 生产 resolver 的返回值本身必须带显式 ObjectId，不能只靠 LastGcdTarget 诊断字段。
         Assert.Equal(ResolverOutcome.Execute, result.Outcome);
         Assert.Equal(ActionTargetKind.ObjectId, result.Intent.Target.Kind);
@@ -274,7 +281,11 @@ public sealed class BardTargetModelTests
         ref readonly var def = ref BardActions.Of(policy.LastGcd);
         Assert.True(world.TryUseAction(
             def.CanonicalId, MemActionKind.Action, ResolvedActionTarget.ForObjectId(second)).Succeeded);
-        Assert.True(HasStatus(world, second, 1200));
+        // 哪一条 DoT 由内核选，这里钉的是"它真的挂到了第二个焦点上"：查那条动作自己施加的状态。
+        var expectedStatus = policy.LastGcd == BardAction.CausticBite ? 1200u : 1201u;
+        Assert.True(
+            HasStatus(world, second, expectedStatus),
+            $"the dot the policy picked ({policy.LastGcd}) never landed on the off-focus target");
     }
 
     [Fact]
@@ -292,9 +303,22 @@ public sealed class BardTargetModelTests
         policy.ReplaceTimeline(BardTimelineAdapter.From(schedule));
         policy.ResolveGcd(Frame(world));
 
-        // 当前目标缺烈毒咬箭，哪怕另一个焦点也缺，也不能被结构路径抢走；束搜索自己会决定
-        // 先补 DoT 还是打当前目标的 AoE/填充。
-        Assert.Null(policy.LastGcdTarget);
+        // 当前目标缺烈毒咬箭、第二个焦点两条都缺。要守的是"这一发落在一条缺着的 DoT 上"，
+        // 不是"优先补当前目标"。
+        //
+        // 旧版断言 `Assert.Null(policy.LastGcdTarget)`，它编码的是束搜索结构路径的偏好：
+        // 轮到当前目标就先补当前目标。W2 之后选招归规划内核、按满额价值比：
+        // 烈毒咬箭 150 + 20×15 = 450，鸣神箭 100 + 25×15 = 475，所以两条都缺时内核会先挑
+        // 更值的那一条——实测它把鸣神箭补到了第二个焦点上。这是估值算对了，不是回归：
+        // 两边都只花一格 GCD，多做 25 威力。
+        //
+        // 真要钉"当前目标优先"得先有一条把它算进价值的理由（比如当前目标是接下来几格
+        // 持续要打的那个、DoT 提前挂上去能多吃几跳），而那属于 W4 的离线价值函数。
+        // 那之前这里只钉住"没被换成填充"。
+        Assert.True(
+            policy.LastGcd is BardAction.CausticBite or BardAction.Stormbite or BardAction.IronJaws,
+            $"a missing dot must be answered with a dot, not filler; the policy chose {policy.LastGcd}");
+        Assert.NotNull(policy.LastGcdTarget);
     }
 
     [Fact]
@@ -318,7 +342,11 @@ public sealed class BardTargetModelTests
 
         // 另一个焦点缺 DoT，但当前目标有 840 的辉煌箭；结构路径不得用 450 的烈毒咬箭顶掉它。
         Assert.Equal(BardAction.RefulgentArrow, policy.LastGcd);
-        Assert.Null(policy.LastGcdTarget);
+        // W2 之后方案的 GCD 步总是带一个敌人目标，所以 `LastGcdTarget` 在打当前目标时也有值；
+        // 这条用例要守的是"没被换到另一个焦点上"，不是"字段为 null"。
+        Assert.True(
+            policy.LastGcdTarget is null || policy.LastGcdTarget.Value.ObjectId == first,
+            $"the structural path moved the GCD to {policy.LastGcdTarget?.ObjectId} instead of the current target {first}");
     }
 
     [Fact]
@@ -349,7 +377,11 @@ public sealed class BardTargetModelTests
         // 第二个焦点只剩不到一跳，低于 4 跳门槛；策略不得把 DoT 丢给它。
         Assert.NotEqual(BardAction.CausticBite, policy.LastGcd);
         Assert.NotEqual(BardAction.Stormbite, policy.LastGcd);
-        Assert.Null(policy.LastGcdTarget);
+        // W2 之后方案的 GCD 步总是带一个敌人目标，所以 `LastGcdTarget` 在打当前目标时也有值；
+        // 这条用例要守的是"没被换到另一个焦点上"，不是"字段为 null"。
+        Assert.True(
+            policy.LastGcdTarget is null || policy.LastGcdTarget.Value.ObjectId == first,
+            $"the structural path moved the GCD to {policy.LastGcdTarget?.ObjectId} instead of the current target {first}");
     }
 
     private static BardTarget TargetWithLife(long lifeMs) => new(
@@ -394,11 +426,20 @@ public sealed class BardTargetModelTests
         return false;
     }
 
+    // 取宿主在 callback 里看到的那一帧，与生产 resolver 看到的是同一个对象。
+    //
+    // 不能改成 `Run(..., onFrame: ...)` 那种抓法：`onFrame` 在调度器执行**之后**才被调用，
+    // 此时帧上的 `ExecutionWindow` 已经过了一次提交，`GcdRemainingMs` 被打成 unknown
+    // （`PlannerClock.UnknownMs`）。W2 之后决策由 owner 按这一帧现算，拿到 unknown 就只会
+    // 交出保底填充，于是这些用例会以"读到的是废帧"而不是"策略选错了"的方式红。
     private static ICombatFrame Frame(SimulatedCombatWorld world)
     {
-        CombatFrame? captured = null;
-        new WorldFramePump(world, new FrameCaptureHost()).Run(100, 100, 1, frame => captured = frame);
-        return Assert.IsAssignableFrom<ICombatFrame>(captured);
+        var host = new FrameCaptureHost();
+        CombatFrame? published = null;
+        new WorldFramePump(world, host).Run(100, 100, 1, frame => published = frame);
+        // 优先用宿主在 callback 里看到的那一帧（与生产 resolver 同一个对象）；调度器这一帧没问
+        // resolver（比如只做观测的用例）时退回 `onFrame` 抓到的那一帧，那也是同一次发布的帧。
+        return host.Frame ?? Assert.IsAssignableFrom<ICombatFrame>(published);
     }
 
     private static List<BardAction> GcdCandidates(BardPolicy policy)
