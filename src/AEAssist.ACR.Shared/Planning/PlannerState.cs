@@ -87,6 +87,31 @@ public struct PlannerState
     /// </summary>
     public bool WeaveCapacityKnown;
 
+    /// <summary>
+    /// **开关层**（用户 2026-11-03 的第 ① 条）：这一帧算不算在爆发窗里。
+    ///
+    /// <para>
+    /// 它由观测投影填（<c>BardPlannerBridge.ProjectDurations</c> 按
+    /// <see cref="BardBurstWindow.IsOpenAt"/> 算），不是由搜索推出来的——"现在几点、队伍窗在不在"
+    /// 是外部事实，不是决策。搜索只**消费**它：窗外不带目标伤害的能力技里，
+    /// <see cref="BardBurstSwitches.IsSwitch"/> 为真的那些一律不进候选域。
+    /// </para>
+    /// <para>
+    /// **为什么不是"关掉就算非法"**：那会让 `IsLegal` 与"这发能不能打"混为一谈，
+    /// 而窗外的开关**完全合法**（玩家手按照样打得出去，只是不该由规划器挑）。
+    /// 这与归属门 G14 的同一条理由：域里没有它，不等于它不合法。
+    /// </para>
+    /// <para>
+    /// **极性与 <see cref="WeaveCapacityKnown"/> 相反**：默认值必须等于"窗开着"，
+    /// 否则教师、内核测试、离线标签这些不填它的路径会一夜之间失去所有爆发开关。
+    /// </para>
+    /// </summary>
+    public bool InBurstWindow;
+
+    /// <summary>
+    /// <see cref="InBurstWindow"/> 是不是真实读数（false = 没报，按"窗开着"处理）。
+    /// </summary>
+    public bool BurstWindowKnown;
     /// <summary>施法动作 id；0 表示没在读条。</summary>
     public int CastActionId;
 
@@ -885,6 +910,9 @@ public struct PlannerState
             return false;
         if (WeaveSlotsAvailable != other.WeaveSlotsAvailable || WeaveCapacityKnown != other.WeaveCapacityKnown)
             return false;
+
+        if (InBurstWindow != other.InBurstWindow || BurstWindowKnown != other.BurstWindowKnown)
+            return false;
         // 倒计时进相等判定：同一场内"还剩 1 200 ms"与"还剩 900 ms"的合法动作集不同
         // （预拉窗口按动作自己的落地延迟算），所以它们是**不同的节点**。少比这一项，
         // 搜索会把"早一点开怪"那条分支当成同一个节点吃掉。
@@ -1071,6 +1099,8 @@ public struct PlannerState
         hash = Mix(hash, AnimationLockUnknown ? 1UL : 0UL);
         hash = Mix(hash, (ulong)WeaveSlotsAvailable);
         hash = Mix(hash, WeaveCapacityKnown ? 1UL : 0UL);
+        hash = Mix(hash, InBurstWindow ? 1UL : 0UL);
+        hash = Mix(hash, BurstWindowKnown ? 1UL : 0UL);
         hash = Mix(hash, (ulong)CastActionId);
         hash = Mix(hash, (ulong)CastRemainingMs);
         hash = Mix(hash, (ulong)Resource);

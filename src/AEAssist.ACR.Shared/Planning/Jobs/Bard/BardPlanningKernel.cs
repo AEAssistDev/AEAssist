@@ -873,6 +873,20 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 时必然为负，于是"GCD 已转好、还没交下一发"这个瞬间任何 oGCD 都被拒。
             // 那是装配的窗口算术，修在 `CombatScheduler.CalculateWindow`（见那里的 `standaloneOgcd`）。
 
+            // **开关层**（用户 2026-11-03 第 ① 条）：窗外不交爆发开关。
+            //
+            // 用户的原话（术语按国服写）："在不进入爆发时，对于诗人来说，放浪神/双 buff/猛者/纷乱等技能是不会使用的，
+            // 这应该是一个天然的剪枝策略"。这句话在搜索里成立的理由不是"省时间"，而是
+            // **窗外交出去的那几个乘区状态没有任何东西可乘**：猛者/战斗之声/光明神的全部价值
+            // 都在窗内的后续 GCD 上，纷乱箭的价值在下一发辉煌箭。窗外交 = 纯损失一次复唱。
+            //
+            // 判据只放在**候选域**、不放进 `IsLegal`：窗外的开关完全合法（玩家手按照样打得出），
+            // 只是不该由规划器挑。这与归属门 G14 是同一条理由。
+            //
+            // `BurstWindowKnown == false` 时这一条**完全不参与**——教师、内核测试、离线标签
+            // 都不填它，默认必须等于"窗开着"，否则那些路径一夜之间失去所有爆发开关。
+            if (state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(in spec))
+                continue;
             if (BardActionTable.RequiresHostileTarget(spec))
             {
                 for (var index = 0; index < targetCount; index++)

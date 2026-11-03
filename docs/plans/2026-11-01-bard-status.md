@@ -167,6 +167,24 @@ cast 一列是 W1 补上世界动作队列、按 cast 边配对之后的值（�
 
 认证线是 99 / 95 / 95 / 100，`cast` 与 `dot` 两列三场全部过线，`dot-all-targets` 只有 lindwurm 到线（m1s 85.64 %、m2s 91.94 %），所以认证整体仍 FAIL。棘轮规则是 `floor(measured - 2.0 pp, 0.1 %)`、clamp `[0.60, 0.99]`、永不超过实测（`config/fidelity-thresholds.json` v7.5）。
 
+## 开关层：策略的第一层已经落地（2026-11-03）
+
+用户第 ① 条要的是**策略分两层**：第一层（开关层）只回答"现在在不在爆发窗里"，
+第二层（行为策略）在窗外天然不交放浪神 / 双 buff / 猛者 / 纷乱。
+
+落点三个文件：`BardBurstSwitches`（名单从事实表形状推，不写死）、`BardBurstWindow`（窗的开合判据）、
+`PlannerState.InBurstWindow` / `BurstWindowKnown`（**极性：没报 ⇒ 按窗开着**）+ 候选域门
+（只减候选、不减合法性——窗外的开关玩家手按照样打得出去）。
+
+`--ai-run` 六阶段全通且**逐位不变**，重训后 `bundleHash` 与落地前**逐位相同**（`49faa0a8…`）。
+这两件事都不是"开关层没用"，而是它**按设计不参与**：教师状态的 `BurstWindowKnown` 是 false，
+窗外的行没被剪；而 120 秒战斗里四个 110~120 秒复唱的开关让窗几乎恒开。
+真正的收益要等 S5 的阶段图把"0s/150s 进、30s/180s 退"写成场景事实。
+
+一轮被当场否决的实现记在 `docs/plans/2026-11-03-bard-value-model-rework.md` 的 S3b-①：
+按队友支援窗相位算窗，在 `timed-burst` 阶段（关爆发 60 秒 / 阶段长 120 秒）解除时正落在窗与窗之间。
+**没有一条全局周期能假装知道"该不该开爆发"。**
+
 ## 性能
 
 `replan high-pressure frames`（`artifacts/CombatRoutineBenchmarks/benchmark-results.md`，warmup 10 000 帧、measurement 100 000 帧，门禁里跑出来的那一份）：均值 1 498 959.93 ns、p95 1 064 695.96 ns、**p99 2 246 800 ns、max 17 463 700 ns**、无方案率 0 %、`lastStop=NodeBudget lastExpanded=219`。

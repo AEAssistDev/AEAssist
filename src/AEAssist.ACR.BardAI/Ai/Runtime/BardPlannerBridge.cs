@@ -225,6 +225,9 @@ public sealed class BardPlannerBridge
     // 谁给了模型，谁就要接受"估值分布变了 ⇒ 方案可能变了"。
     private readonly LoadedPlanModel? _valueModel;
 
+    // 开关层的第一窗：见过任何一条开关状态之后才按周期判（见 ProjectTargets 之后的投影）。
+    private bool _burstWindowSeen;
+
     private readonly PlanAction[] _candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
     private long _lastPlanAttemptMs = long.MinValue;
 
@@ -1055,7 +1058,14 @@ public sealed class BardPlannerBridge
         ProjectInFlight(frame, ref state);
         ProjectGaps(frame);
         ProjectTargets(frame, ref state, in facts);
-
+        // **开关层**（用户 2026-11-03 第 ① 条）：这一帧在不在爆发窗里。
+        //
+        // 判据完全由状态自己回答（见 `BardBurstWindow`）：身上挂着开关状态 ⇒ 窗在跑；
+        // 开关全部在冷却里 ⇒ 窗关着；有开关转好了 ⇒ 窗开着（"欠着的那一窗"）。
+        // **不读队伍支援窗的相位**：那是每个副本的时间轴事实（S5 的阶段图），
+        // 用一条全局 120 秒周期假装知道它，会在 `--ai-run` 的 `timed-burst` 阶段直接判错。
+        state.InBurstWindow = BardBurstWindow.IsOpen(in state);
+        state.BurstWindowKnown = true;
         // **时间轴进状态（W4a 改动 1）。**
         //
         // 放在最后一步：前面的投影都可能往 `_gaps` 里写缺口，而时间轴投影自己也要报截断计数，
