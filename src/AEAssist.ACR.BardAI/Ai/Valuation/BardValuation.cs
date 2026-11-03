@@ -20,12 +20,12 @@ public readonly record struct BardValuation
     private const long PartyBuffLookaheadBaseMs = 30_000;
 
     /// <summary>
-    /// 伶牙俐齿刷新窗口的**先验**（毫秒）：DoT 剩余 ≤ 它才值得为一个 GCD 花掉伶牙俐齿。它是
-    /// `BardObservation` 改造前写死的 8 000，也是搜索侧候选资格（`BardSequenceSearch.IronJawsDue`）用的数。
+    /// 伶牙俐齿刷新窗口的**先验**（毫秒）：原为 `BardObservation` 改造前写死的 8 000。
+    /// 本项在决策侧无消费者（搜索侧已改为通过倍率比与安全策略判定；见 docs/ai-acr/open-gaps.md 第 8 条 X4）；仅作为先验保留。
     /// </summary>
     public const long DefaultDotRefreshWindowMs = 8_000;
 
-    /// <summary>伶牙俐齿刷新窗口（毫秒）：DoT 剩余 ≤ 它才计刷新价值（3 000..15 000）。</summary>
+    /// <summary>伶牙俐齿刷新窗口（毫秒）：仅由 <see cref="FromTuning"/> 读入并夹取存储，本项在决策侧无消费者（X4）。</summary>
     public long DotRefreshWindowMs { get; init; }
 
     /// <summary>换歌估值的分母（毫秒）：`当前歌价值 × 剩余 / 它` 是拍掉剩余时间的机会成本（20 000..90 000）。</summary>

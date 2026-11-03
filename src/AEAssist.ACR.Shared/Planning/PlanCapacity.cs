@@ -32,8 +32,8 @@ public static class PlanCapacity
     /// <para>
     /// 每格 <see cref="PlanRecastSlot"/> 实测 32 字节，24 格 = 768 字节，
     /// 比 12 格多花 384 字节。P1 修复轮又加了动作提交计数表（40 格 × 8 字节 = 320）
-    /// 与一个量谱字段（+24）及义务表（8 格 × 40 = 320），`PlannerState` 现为 **7536 字节**（91.99%），
-    /// 仍在 <see cref="StateByteBudget"/> 的 95% 线（7782）以下，**余量 246**。
+    /// 与一个量谱字段（+24）及义务表（8 格 × 40 = 320），`PlannerState` 现为 **7760 字节**（94.73%），
+    /// 仍在 <see cref="StateByteBudget"/> 的 95% 线（7782）以下，**余量仅 22 字节**。
     ///
     /// <para>
     /// **义务表那一格是 40 而不是 32 字节**：`TargetObligation` 需要 `RequiredCount` 与
@@ -96,8 +96,7 @@ public static class PlanCapacity
     /// —— 实测 12 格视界 × 800µs 预算下 216 次尝试里 204 次撞在这里。
     /// </para>
     /// <para>
-    /// 40 格 × 8 字节 = 320 字节：<see cref="PlannerState"/> 从 7344 涨到 7536（91.99%），
-    /// 95% 线 7782，**余量 246**。按整表定容量是刻意的：容量比消费者的需要窄，
+    /// 40 格 × 8 字节 = 320 字节。按整表定容量是刻意的：容量比消费者的需要窄，
     /// 就会在"消费者其实已经更宽"之后才炸，而炸的位置离原因很远。
     /// </para>
     /// <para>
@@ -114,7 +113,7 @@ public static class PlanCapacity
     /// <para>
     /// 8 = "一个窗口里同时欠着几件事"的合理上界（防击退 + 减伤覆盖 + 一次指定动作 + 一次触发）。
     /// 每格 <see cref="PlanObligationSlot"/> 实测 **40** 字节，8 格 = 320 字节；
-    /// <see cref="PlannerState"/> 现 **7536** 字节（91.99%），95% 线 7782，**余量 246** —— 装得下，但只剩约 6 格的空间。
+    /// <see cref="PlannerState"/> 现 **7760** 字节（94.73%），95% 线 7782，**余量仅 22 字节** —— 已无余量，任何新增字段都要先降容量。
     /// </para>
     /// <para>
     /// 超容量时 <see cref="PlannerState.TryAddObligation"/> **返回 false**（不抛）：
@@ -145,8 +144,8 @@ public static class PlanCapacity
     /// <para>
     /// 槽位**按最大血量降序**排（见 <c>BardPlannerBridge</c> 的投影），所以前两个位置就是
     /// 副本的"主目标 / 副目标"，第 3 位起是 AoE 群体。排序是稳定的：血量相同时按
-    /// <see cref="PlanTargetId.LifecycleOrdinal"/> 定序，否则同一帧两次投影会给出不同的下标，
-    /// 而特征行按位置取值，那个抖动会直接喂进模型。
+    /// <c>ObjectId</c> 升序定序（<see cref="PlanTargetId.LifecycleOrdinal"/> 用于槽内身份排序），
+    /// 保证确定性定序，避免同一帧两次投影给出不同下标。
     /// </para>
     /// <para>
     /// 与 <see cref="EnemyStatusesPerEnemy"/> 的取舍写在那一边：两个维度的乘积受
@@ -158,7 +157,10 @@ public static class PlanCapacity
     /// <summary>已知环境事件（伤害/击退/可攻击区间边界）条数上限。</summary>
     public const int TimelineEvents = 32;
 
-    /// <summary>状态里内联保留的事件队列条数上限。</summary>
+    /// <summary>
+    /// 事件调度缓冲容量上限（成对死件，<see cref="PlannerState"/> 无此字段，生产无引用；为测试兼容暂保留，标记已过时）。
+    /// </summary>
+    [Obsolete("Dead code with no production consumer; retained only for test compatibility.")]
     public const int EventQueue = 16;
 
     /// <summary>在途动作槽位数上限（已提交未生效 + 已生效未确认）。</summary>
@@ -202,6 +204,10 @@ public static class PlanCapacity
     /// <summary>
     /// 状态结构的**字节预算**（P0 的设计约束，不是运行时检查）。超过它就说明某处把
     /// 一个定点问题写成了"每帧复制一张大表"，P5 的每决策分配门会先撞在这里。
+    /// <para>
+    /// <see cref="PlannerState"/> 现值为 7760 字节（94.73%），距 95% 线（7782）余量仅 22 字节。
+    /// 字节预算与余量只在此处统一维护，任何新增字段必须先降其它表的容量。
+    /// </para>
     /// </summary>
     public const int StateByteBudget = 8 * 1024;
 }

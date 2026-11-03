@@ -77,7 +77,7 @@ public sealed class PlanProgressSequenceTests
         scheduler.RegisterPlans([PlanDefinition.Create("plan", PlanKind.Sequence, PlanActivationPolicy.Explicit)
             .WithSteps([new("01.first"), new("02.second")])
             .WithCallback((_, _) => PlanStepResult.Wait)]);
-        var rotation = new ScriptedPlanRotation([PlanStepResult.Execute(Intent(10)), PlanStepResult.Wait]);
+        var rotation = new ScriptedStepsRotation([PlanStepResult.Execute(Intent(10)), PlanStepResult.Wait]);
         var host = new Host();
         Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("plan", "test")));
 
@@ -147,7 +147,7 @@ public sealed class PlanProgressSequenceTests
         public void Dispose() { }
     }
 
-    private sealed class ScriptedPlanRotation(IReadOnlyList<PlanStepResult> results) : IRotationCallbackHost
+    private sealed class ScriptedStepsRotation(IReadOnlyList<PlanStepResult> results) : IRotationCallbackHost
     {
         private int _index;
         public string Name => "test";

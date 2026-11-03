@@ -10,6 +10,7 @@ using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutio
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -17,7 +18,11 @@ namespace AEAssist4.CombatRoutine;
 [Service]
 public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost
 {
+    private const int SnapshotSchemaVersion = 5;
     private const uint SprintId = 3;
+    // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖。
+    private const long CodePathRequestTtlMs = 3_000;
+    private const int CodePathRequestPriority = 100;
     private readonly CombatScheduler _execution = new();
     private readonly GcdCycleTracker _gcdCycles = new();
     private readonly IMemApiAction _actions;
@@ -86,7 +91,17 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private LogOnceSet _timelineHotkeyMissGate;
     private LogOnceSet _timelineRequestMissGate;
 
-    public CombatRoutineService(IMemApiAction actions, IMemApiAura auras, IMemApiDuty duty, IMemApiClient client, ICombatFrameSnapshotSource source, Configuration configuration, IDalamudPluginInterface pluginInterface, EncounterTimelineLoader timelineLoader, CombatTimelineService timelineSnapshot, IWorldProbe probe)
+    [ActivatorUtilitiesConstructor]
+    public CombatRoutineService(
+        IMemApiAction actions,
+        IMemApiAura auras,
+        IMemApiClient client,
+        ICombatFrameSnapshotSource source,
+        Configuration configuration,
+        IDalamudPluginInterface pluginInterface,
+        EncounterTimelineLoader timelineLoader,
+        CombatTimelineService? timelineSnapshot,
+        IWorldProbe probe)
     {
         _actions = actions;
         _auras = auras;
@@ -100,6 +115,22 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _pluginConfigDirectory = pluginInterface.GetPluginConfigDirectory();
         _frames = new CombatFramePublisher(source, new TargetMemory());
         _enabled = configuration.CombatRoutine.IsEnabled;
+    }
+
+    [Obsolete("Retained for test compatibility; duty parameter is obsolete and no longer used.")]
+    public CombatRoutineService(
+        IMemApiAction actions,
+        IMemApiAura auras,
+        IMemApiDuty? duty,
+        IMemApiClient client,
+        ICombatFrameSnapshotSource source,
+        Configuration configuration,
+        IDalamudPluginInterface pluginInterface,
+        EncounterTimelineLoader timelineLoader,
+        CombatTimelineService? timelineSnapshot,
+        IWorldProbe probe)
+        : this(actions, auras, client, source, configuration, pluginInterface, timelineLoader, timelineSnapshot, probe)
+    {
     }
 
     public bool IsEnabled
@@ -156,7 +187,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             CoreLogger.Info($"ACR state: stopped={value}");
         }
     }
-    public CombatRoutineSnapshot Snapshot => new(5, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts);
+    public CombatRoutineSnapshot Snapshot => new(SnapshotSchemaVersion, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts);
     internal void ProcessFrame(CombatRoutineHotkeys hotkeys, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
         if (_updating)
@@ -165,7 +196,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _updating = true;
         // 时刻必须在 try 里面取：`_source` 是可替换的快照源（Simulator 与测试都有自己的实现），
         // 它抛异常时如果这个赋值在 try 外面，`finally` 就不会跑，`_updating` 永远停在 true，
-        // 之后每一帧都在 `:145` 直接返回——整条战斗链当场死掉，而且日志里只剩下一片安静。
+        // 之后每一帧都在重入保护处直接返回——整条战斗链当场死掉，而且日志里只剩下一片安静。
         // catch 里用的仍然是同一个时刻：它由 `catch` 从局部变量读，不会另取一次。
         long monotonicMs = 0;
         try
@@ -189,10 +220,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         }
     }
 
-    // 帧发布回调抛异常时的故障日志。**这里必须在时间上收敛**：旧写法是每次都打整条异常，
-    // 一个每帧抛的 ACR 就是 60 条 Error/秒，而 Error 那个 sink 是同步落盘的（不走 async 队列），
-    // 等于在框架线程上每秒做 60 次磁盘 I/O；同时主日志的 async 缓冲会被填满，把别的日志一起丢掉。
-    // 所以首次打完整异常，之后的重复折叠成计数。
+    // 帧发布回调抛异常时的故障日志。首条记录完整堆栈，后续重复异常按类型折叠成计数，避免高频异常引发框架线程上的同步落盘与 I/O 阻塞。
     private void EmitPipelineFault(Exception exception, long monotonicMs)
     {
         var type = exception.GetType().Name;
@@ -540,10 +568,6 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     public string? ActiveTimelineName => _activeTimelineName;
     public void SelectTimeline(string? candidateName) => _timelineOverride = string.IsNullOrWhiteSpace(candidateName) ? null : candidateName;
     public ContractExecutionResult RequestSprint(string source = "ui-sprint") => RequestUtility(new(UtilityKind.Sprint, "sprint", source));
-    // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖
-    // （要更长的 TTL 或不同的打断策略，就改用声明式模板——那才是策略该待的地方）。
-    private const long CodePathRequestTtlMs = 3_000;
-    private const int CodePathRequestPriority = 100;
 
     public bool InvokeNamedCommand(string name, string? invokerKey = null)
     {
@@ -649,13 +673,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     {
         if (_rotation is null)
             return ContractErrorCode.StaleSession;
-        // 窗口不在这里判：它已经由 ExecutionWindowGates.Allows 在 CombatScheduler.Submit 里回答过，
-        // 而那个函数区分意图来源（计划步骤按物理上限、常规决策按宿主策略上限）。
-        // 2026-10-18 之前这里自己又判了一次，用的是更窄的 window.CanSubmitOgcd（策略上限 2），
-        // 于是计划的第三插在同一次提交里先被放行、再被拒——而拒绝走 Fail(WindowUnavailable) →
-        // PlanCoordinator.MapAbort → LiveValidation，被记成步骤失败（oGCD 步默认 Retry，三次之后整段 plan Abort）。
-        // 同一个事实两个答案，作者那里"三个 O 步就是三插"于是取决于当时的动画锁。
-        // 回归网 CombatRoutineServiceWindowTests。
+        // 窗口不在此处校验：已由 ExecutionWindowGates.Allows 在 CombatScheduler.Submit 中判决完毕。
+        // 此处不再重复判定，避免策略上限（如常规 2 插）冲突覆盖 plan 允许的第三插物理上限。
+        // 回归网：CombatRoutineServiceWindowTests。
         // 道具/药水只有两个事实：背包里有没有、道具自己的复唱转没转。
         // 缺一个就当场失败——不建 attempt、不重试，调用方（plan 步骤）按"直接跳过"处理。
         if (intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion)
@@ -752,7 +772,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             ? "ACR rotation: none selected"
             : $"ACR rotation: selected key={rotation.Key} session={rotation.SessionKey} jobs=[{string.Join(",", rotation.SupportedJobs)}]");
         var catalog = rotation?.Rotation is PackageRotationProxy package ? package.Metadata.ActionCatalog.Entries : [];
-        _frames?.ConfigureActions(catalog.Select(entry => new ActionSamplerEntry(entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution)).ToArray());
+        _frames.ConfigureActions(catalog.Select(entry => new ActionSamplerEntry(entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution)).ToArray());
         // 换 rotation 就是换时间轴数据源：候选、生效项、用户的临时选择全部作废，下一帧重新解析。
         _timelineOwner = default;
         _appliedTimelineOverride = null;

@@ -111,7 +111,7 @@ Standard 面 SHALL 渲染由 `UiControl`、设置与热键组成的封闭 `Rotat
 契约 SHALL 定义 `ICustomUiTab` 接口，含 `string TabNameKey { get; }`（词条键，由宿主本地化成显示名）与 `void Draw(ICustomUiTabContext context)`（ACR 在这里直接调 ImGui 绘制）。接口 SHALL NOT 引用 ImGui 类型。`ICustomUiTabContext` SHALL 只提供文本解析：按文本 id 取当前语言的显示字符串，含带参数的形式（占位符写在词条值里，如 `"歌曲：{0}"`），词条不存在时原样返回 id、不抛异常。它 SHALL NOT 暴露 renderer、宿主服务、`CombatFrame`、动作提交面，也 SHALL NOT 携带任何会话标识。**这是作者能拿到的唯一宿主能力**：tab 形参曾经完全为空，之所以放开，是因为作者引用不到宿主承载翻译的门面，界面文案否则只能硬编码英文（本 capability 的旧版本曾写明"接口 SHALL NOT 接收宿主 context 参数"，那条已被这条收窄取代）。`Draw()` 的有效期是单次渲染帧，ACR SHALL NOT 在 `Draw()` 返回后保留任何界面资源引用（popup ID、clipper 等），也 SHALL NOT 跨帧保留传进来的 context。
 
 #### Scenario: ACR 声明一个调试 tab
-- **WHEN** ACR 提供一个实现 `ICustomUiTab` 的类，在 `Draw(context)` 里调用 `ImGui.Text(context.Resolve("acr.demo.bard.debug.song", state.LastConfirmedSong))`
+- **WHEN** ACR 提供一个实现 `ICustomUiTab` 的类，在 `Draw(context)` 里调用 `ImGui.Text(context.Resolve("acr.bardai.debug.song", state.LastConfirmedSong))`
 - **THEN** 宿主在 rotation 界面窗口里渲染该 tab，按当前语言显示该词条与数值，界面上不出现英文标识符
 
 #### Scenario: context 不提供文案以外的能力
@@ -119,8 +119,8 @@ Standard 面 SHALL 渲染由 `UiControl`、设置与热键组成的封闭 `Rotat
 - **THEN** 只有按文本 id 取字符串的两条 `Resolve` 重载，没有 renderer、宿主服务、帧或动作提交入口（`ContractsAbiPhaseOneTests.CustomUiTabContextExposesTextResolutionOnly`）
 
 #### Scenario: TabNameKey 被本地化
-- **WHEN** ACR 声明 `TabNameKey = "acr.demo.bard.tab.debug"`
-- **THEN** 宿主经 `App.Loc("acr.demo.bard.tab.debug")` 取本地化显示名，作为 tab 标签
+- **WHEN** ACR 声明 `TabNameKey = "acr.bardai.tab.debug"`
+- **THEN** 宿主经 `App.Loc("acr.bardai.tab.debug")` 取本地化显示名，作为 tab 标签
 
 ### Requirement: 宿主在 Standard 页签之后渲染每个自由 tab
 

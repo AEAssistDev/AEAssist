@@ -45,6 +45,8 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     private LogPeriodicGate _planCallbackFaultRepeat;
     private LogOnceSet _executionEventFaultGate;
     private LogPeriodicGate _executionEventFaultRepeat;
+    private LogPeriodicGate _planWindowBlockGate;
+    private LogPeriodicGate _planWaitGate;
     // 无决策区间：从上次真的提交了动作算起。"这个状态持续了多久"比"现在是什么状态"有用得多。
     private long? _noDecisionSinceMs;
     // 本帧 resolver 链走过几条规则、其中几条给出了决策。用来区分"规则跑了但都说 no"
@@ -52,22 +54,8 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     private int _rulesEvaluated;
     private int _rulesDecided;
     // plan 迁移探测器的观测值：状态机自己的迁移历史是热路径上不该读的（AsReadOnly 会分配），
-    // 所以由编排层每帧比一次标量。**`ProgressSequence` 必须在比较集里**：前四个标量只回答
-    // "plan 现在是什么状态"，而 `Interrupt` 一个都不改（plan 仍然是 Active、仍然在同一个步骤上），
-    // 于是"按了应急热键之后起手就不动了"在日志与面板上都完全不存在。序号才是"刚刚发生过一次迁移"。
-    //
-    // **比的是 `ProgressSequence`，不是 `TransitionSequence`**：后者连 `Waited` 也 +1，而等待型步骤
-    // 每帧都给一条 `Waited`（参考 ACR 在动作不可用时就是每帧返回 Wait），于是这个探测器的输出频率
-    // 会等于帧率——实测 30 个连续 Wait 帧发 30 条 `ACR plan:`，128 条的诊断环形缓冲几秒内被冲干净，
-    // 面板上别的行全被挤掉。`ProgressSequence` 只在非 `Waited` 的迁移上走。
-    //
-    // **比 `ProgressSequence` 还不够：`ExecuteSelected` 也得排除**（2026-10-18）。
-    // 一个 GCD 步骤的意图在它还没进排队窗口时会被提交门挡回来，而 `Select` 在提交门**之前**——
-    // 于是这个步骤每帧都被"选中"一次、每帧记一条 `ExecuteSelected`，步骤本身一步没动。
-    // 真机实测（`Log-2026101715.log`，17 分钟）：`ACR plan:` 1009 行，其中同一个步骤
-    // `08.raging-strikes#7 last=ExecuteSelected` 占 249 行 / 2.4 秒——恰好是帧率。
-    // 所以判据落在 `ActivePlan.ProgressSequence` 里（那里排除了两种"一帧一次的常态"），
-    // **这里刻意一行都不改**：缺陷在"什么算进展"，不在"在哪探测"。
+    // 所以由编排层每帧比一次标量。ProgressSequence 必须在比较集里，以检测中断等未改变状态标量的迁移。
+    // 比的是 ProgressSequence，不是 TransitionSequence（后者包含每帧常态的 Waited 与 ExecuteSelected，会导致刷屏）。
     private PlanState _observedPlanState = PlanState.Idle;
     private PlanAbortReason _observedPlanAbort = PlanAbortReason.None;
     private PlanCancellationReason _observedPlanCancel = PlanCancellationReason.None;
@@ -122,14 +110,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     // 整包没有声明对应 policy 的 opener 时要不要报一条（同一个 policy 只报一次）。
     public bool ShouldLogOpenerMiss(int policy) => enabled && _openerMissGate.ShouldLog(policy);
 
-    // plan 卡住的两条诊断（各 3 秒最多一条）。
-    //
-    // 存在的理由是一次真实的排障：真机上"倒计时结束了一个技能都没放"，而整份日志里既没有
-    // `no-decision`（那是 resolver 链的），也没有 `submit failed`（提交根本没走到）——
-    // plan 路径的"停在某一步等"**当时是完全静默的**，只能靠面板上那个不动的 `plan=` 读数猜。
-    // 现在两种卡法各有一条：产出了意图但被提交门挡住（window-blocked），以及步骤回调一直给 Wait。
-    private LogPeriodicGate _planWindowBlockGate;
-    private LogPeriodicGate _planWaitGate;
+    // plan 卡住的两条诊断（各 3 秒最多一条）：区分被提交门挡住与步骤等待。
     public bool ShouldLogPlanWindowBlock(long nowMs) => enabled && _planWindowBlockGate.ShouldLog(nowMs, 3_000);
     public bool ShouldLogPlanWait(long nowMs) => enabled && _planWaitGate.ShouldLog(nowMs, 3_000);
 
@@ -155,9 +136,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         // 变成 Debug 构建下真实可见的输出。先判级别再插值——Release 里 Serilog 也会过滤掉，
         // 但那时字符串已经白拼了一遍。
         //
-        // **镜像按 (诊断键) 250ms 限流，环形缓冲不限**。理由是一次真机实测（2026-10-17，17 分钟）：
-        // 全场 2602 行 DBG 里有一大截是同一句 `ACR diag: Resolver:Always:target-guard:StopForFrame`
-        // ——没目标时它每帧一条，约 104 行/秒。镜像的用途是"这段状态还在不在"，不是"复刻帧率"。
+        // **镜像按 (诊断键) 250ms 限流，环形缓冲不限**：没目标时每帧产生一条诊断，镜像限流只保留状态是否存在，不按帧率无谓输出。
         //
         // 键取**整行的哈希**：诊断行的形状是 `Kind:subject:outcome`（`Resolver:{key}:{outcome}`、
         // `Error:{code}:{action}:{source}`、`ACR plan: ...`），同一段状态每帧产生的行逐字相同，
@@ -245,7 +224,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         // 通常几秒一次）；被门控挡在门外的那些帧连这行字符串都不会拼。
         // **别写成 `plan?.…`**：上面那道 `plan is null` 早返回已经把流分析收窄成非空，
         // 这里再补一个 `?.` 会把它**退回"可能为空"**，于是下一行拼消息时 CS8602 说 `plan` 可能为空。
-        // `LastProgressKind` 是**非可空**的 `PlanTransitionKind`（`PlanStateMachine.cs:93`），所以这里直接
+        // `LastProgressKind` 是**非可空**的 `PlanTransitionKind`（`PlanStateMachine.cs:101`），所以这里直接
         // `ToString()`。以前写的是 `last?.ToString() ?? "-"`，那个 `"-"` 分支从来没有值走过——
         // 它看起来像"还没进展时报个横线"，实际永远打的是枚举的第一个成员。
         var last = plan.LastProgressKind;

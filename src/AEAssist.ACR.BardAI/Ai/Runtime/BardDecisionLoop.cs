@@ -57,8 +57,8 @@ internal readonly record struct BardDecisionConfig
 }
 
 /// <summary>
-/// **搜索 / 选招 / 开窗决策**：① 选招（<see cref="Select"/> 走 <see cref="BardSequenceSearch"/>）；
-/// ② 搜索缓存与双焦点仲裁（<see cref="EnsureSequenceDecision"/>）；
+/// **搜索 / 选招 / 开窗决策**：① 搜索与选招（<see cref="EnsureSequenceDecision"/> 走 <see cref="BardSequenceSearch"/>）；
+/// ② 搜索缓存与双焦点仲裁；
 /// ③ 开窗迟滞（<see cref="EnsureWindowStart"/>）。
 /// **不持有 <see cref="BardPolicy"/>**：构造注入它真正依赖的四个组件（<see cref="BardObservation"/> /
 /// <see cref="BardControl"/> / <see cref="BardSessionMemory"/> / <see cref="BardRecoveryController"/>）
@@ -264,25 +264,6 @@ internal sealed class BardDecisionLoop
         return count;
     }
 
-    // ── 选招 ────────────────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// 指定 lane 的选招：读本帧的搜索决策（同一帧 GCD / oGCD 读到的是同一个结果）。
-    /// 返回 `null` = 这一帧没有合法候选。
-    /// </summary>
-    /// <param name="lane">要选的 tag（GCD / oGCD）。</param>
-    /// <param name="state">本帧状态（调用方已刷新过的那一份）。</param>
-    /// <param name="timeline">外部时间轴（策略输入，按参数传）。</param>
-    /// <param name="diagnostics">只读诊断面（周期观察与 SecondOgcd 计划测量写在这里）。</param>
-    /// <param name="bestScore">出手阈值用的那一个数，与 `CopyCandidates` 同一把尺。</param>
-    public BardAction? Select(
-        BardActionTag lane,
-        in BardState state,
-        BardTimeline timeline,
-        BardDiagnostics diagnostics,
-        out float bestScore) =>
-        SelectBySequenceSearch(lane, in state, timeline, diagnostics, out bestScore);
-
     // ── 束搜索臂 ──────────────────────────────────────────────────────────────────
     //
     // 那个数不是"这一发此刻值多少"，而是"把这一发放进未来 N 个 GCD 槽里跑一遍，整条序列的
@@ -290,22 +271,10 @@ internal sealed class BardDecisionLoop
     // oGCD 必然来自同一条序列）；② 候选集与 mask 一个字不动（第一槽用帧上的 `view.Ready` 再叠
     // `BardControl`，往后几槽用 `BardRollout.CanUse`，搜索绕不过玩家控制）；③ 出手阈值是
     // `ObjectiveDamage(chosen)`，`score <= 0` 不出手。
-    private BardAction? SelectBySequenceSearch(
-        BardActionTag lane,
-        in BardState state,
-        BardTimeline timeline,
-        BardDiagnostics diagnostics,
-        out float bestScore)
-    {
-        var decision = EnsureSequenceDecision(in state, timeline, diagnostics);
-        var action = lane == BardActionTag.Gcd ? decision.Gcd : decision.FirstOgcd;
-        var scoringState = decision.Target is { } target
-            ? BardCandidateGate.ProjectTargetState(in state, in target) : state;
-        bestScore = action is { } chosen ? ModelScore(chosen, in scoringState) : float.NegativeInfinity;
-        return action;
-    }
-
-    private BardSequenceDecision EnsureSequenceDecision(
+    /// <summary>
+    /// 确保本帧已计算束搜索决策（同一帧第二次进入直接返回缓存）。
+    /// </summary>
+    public BardSequenceDecision EnsureSequenceDecision(
         in BardState state,
         BardTimeline timeline,
         BardDiagnostics diagnostics)

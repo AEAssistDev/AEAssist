@@ -2,7 +2,7 @@ namespace AEAssist.ACR.Shared.Planning;
 
 /// <summary>
 /// 世界侧的**裁决器**：把 <see cref="PlanRandomRequest"/> 与 <see cref="PlanRandomKey"/> 变成一个
-/// <see cref="PlanRandomOutcome"/>（<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.3）。
+/// <see cref="PlanRandomOutcome"/>。
 ///
 /// <para>
 /// <b>按语义键采样，不按流消费。</b>每次裁决只读 <c>(seed, key)</c> 两个输入算一个哈希，

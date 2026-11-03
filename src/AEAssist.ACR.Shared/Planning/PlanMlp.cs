@@ -12,10 +12,8 @@ namespace AEAssist.ACR.Shared.Planning;
 /// 少存一层元数据就少一处可能对不上的地方。
 /// </para>
 /// <para>
-/// <b>为什么两层而不是一层</b>：计划 §7.2 第 5 条点名"按原目标实现固定特征<b>两层 64 单元
-/// MLP</b>……现有 <c>68→64→1</c> 单隐层只能作开发 smoke，不能自行改写最终目标"。
-/// 单隐层版本**已被这一条取代**（它只在 W4 之前跑过开发 smoke，从未发布）；对照臂是
-/// <see cref="PlanLinearValue"/>，两者在同一批留出样本上的验证误差由
+/// <b>为什么两层而不是一层</b>：固定特征<b>两层 64 单元 MLP</b>（输入宽 <see cref="PlanFeatures.Count"/> = 165 维，两隐层宽 64）。
+/// 对照臂是 <see cref="PlanLinearValue"/>，两者在同一批留出样本上的验证误差由
 /// <see cref="PlanValueModelSelection"/> 比。
 /// 本类型不声称自己更好，它只提供一个**可被拒载、可被逐位复核**的候选。
 /// </para>
@@ -85,7 +83,9 @@ public sealed class PlanMlp
 
     /// <summary>
     /// **规范顺序**的权重条数：
-    /// <c>64×68 + 64 + 64×64 + 64 + 64 + 1 = 8 641</c>。
+    /// 由 <c>(HiddenCount, InputCount)</c> 派生，当前输入特征为 165 维，
+    /// 权重数为 14 785（HiddenCount=64）：
+    /// <c>64×165 + 64 + 64×64 + 64 + 64 + 1 = 14 785</c>。
     /// </summary>
     public static int WeightCount =>
         (HiddenCount * InputCount) + HiddenCount + (HiddenCount * HiddenCount) + HiddenCount + HiddenCount + 1;

@@ -1,7 +1,7 @@
 namespace AEAssist4.Config;
 
 // Update 管线优先级集中定义。越小越先执行。
-// [Update(UpdatePriorities.Xxx)] 引用这些常量；新增每帧服务时在此声明，编号**追加到现有最大值之后**（2 与 4 是历史空槽，不复用）。
+// IFrameworkUpdate.Priority 引用这些常量；新增每帧服务时在此声明，编号**追加到现有最大值之后**（2 与 4 是历史空槽，不复用）。
 public static class UpdatePriorities
 {
     public const int SyncContextDrain = 0;
@@ -16,7 +16,7 @@ public static class UpdatePriorities
     public const int CombatRoutine = 5;
     public const int ModuleUpdate = 6;
     // 浮层布局的节流落盘（`Framework/Windows/RotationOverlayRenderer`）：拖动窗格之后最多每
-    // 500ms 写一次盘。放在 ModuleUpdate 之后是因为它**不参与任何决策**——它只把渲染器攒下的
+    // 500ms 落盘一次。放在 ModuleUpdate 之后是因为它**不参与任何决策**——它只把渲染器攒下的
     // 位置写进 `overlay-layout.json`，早一点晚一点不影响本帧任何结果。
     public const int OverlayLayoutFlush = 7;
 }

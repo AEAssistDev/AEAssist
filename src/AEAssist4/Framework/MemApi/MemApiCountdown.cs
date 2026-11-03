@@ -35,7 +35,6 @@ internal sealed class MemApiCountdown : IMemApiCountdown
     }
 
     // 倒计时对话框的 FFXIVClientStructs 内存布局（只取 Timer/Active/Initiator 字段）。
-// 内部结构：倒计时对话框内存布局（字段偏移固定）。。
     [StructLayout(LayoutKind.Explicit)]
     internal struct CountdownData
     {

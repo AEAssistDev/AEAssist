@@ -78,9 +78,7 @@ internal sealed class ActivePlan
     /// <list type="bullet">
     /// <item>`Waited`：参考 ACR 在动作不可用时就是每帧返回 Wait。</item>
     /// <item>`ExecuteSelected`：步骤给出了意图，但提交门把它挡了回来（窗口没开）时，
-    /// `Select` 下一帧照样再被调一次。真机实测（2026-10-17，17 分钟 4632 行日志）：
-    /// `ACR plan:` 1009 行，其中同一个步骤 `08.raging-strikes#7 last=ExecuteSelected`
-    /// 就占 249 行 / 2.4 秒——恰好是帧率。</item>
+    /// `Select` 下一帧照样再被调一次。若计入进展会导致诊断环形缓冲被每帧常态刷满。</item>
     /// </list>
     /// 两个都算进去的后果不是"日志长"，而是 128 条的诊断环形缓冲 1.2 秒被冲干净，
     /// 出问题时面板上永远只有最近一秒。比这个数则只在"真的发生了什么"时报
@@ -92,9 +90,7 @@ internal sealed class ActivePlan
     /// 把 <see cref="ProgressSequence"/> 推到当前值的那一次迁移的种类（**`Waited` 与 `ExecuteSelected` 都不算**）。
     /// </summary>
     /// <remarks>
-    /// 它是给日志用的：`progress=27` 只说明"这一步上发生过 27 次进展"，答不出"是重试、跳过、确认，
-    /// 还是被 forced 请求反复打断"。2026-10-17 真机上起手卡在某一步、`progress` 一路涨到 27，
-    /// 从日志里分不出是重试耗尽还是被反复打断——只能回源码猜。
+    /// 它是给日志用的，供诊断区分是重试、跳过、确认还是被 forced 请求打断等具体进展类型。
     /// **种类不参与"变没变"的比较**（比较维度仍然是 `ProgressSequence`）：`Waited` 每帧都产生一条，
     /// 拿种类去比就等于每帧一行，正是 `ProgressSequence` 存在的理由。
     /// </remarks>
@@ -158,8 +154,7 @@ internal sealed class ActivePlan
     // 倒计时事实的逐帧观测。**取消与归零必须分开**：`CountdownRemainingMs` 消失本身不说明是哪一种，
     // 唯一可用的证据是"消失前最后读到多少"——归零前一定会读数掉到接近 0，取消则停在任意值。
     //
-    // 以前没有这一档，`IsEligible` 把 null 一律当 0，于是**取消倒计时会让 opener 当场开打**：
-    // 2026-10-18 真机取消在 6.6 秒，Demo 的 `01.windbite` 立刻提交（`source=plan.01.windbite`）。
+    // 以前没有这一档，`IsEligible` 把 null 一律当 0，若倒计时中途被取消会导致 opener 误开怪。
     public void ObserveCountdown(in CombatFrame frame)
     {
         if (State != PlanState.Active || Step.CountdownOffsetMs is null)

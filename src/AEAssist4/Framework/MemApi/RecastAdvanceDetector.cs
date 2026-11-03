@@ -25,7 +25,7 @@ internal static class RecastAdvanceDetector
     /// <summary>没有可判定的组（宁可不报）。</summary>
     public const int NotFound = -1;
 
-    // 两级证据的强度。ActionId 变了是最specific的证据；同一动作又打了一发只能靠资源条回退推断。
+    // 两级证据的强度。ActionId 变了是最明确的证据；同一动作又打了一发只能靠资源条回退推断。
     private const int SignalNone = 0;
     private const int SignalElapsedDrop = 1;
     private const int SignalActionChanged = 2;
@@ -92,16 +92,9 @@ internal static class RecastAdvanceDetector
 /// "是哪个组刚被重新触发"（判据本体是 <see cref="RecastAdvanceDetector"/>，这里只管基线换 generation）。
 /// </summary>
 /// <remarks>
-/// **换基线的规则只有一条：每一帧都换。** 这条规则值得单独一个类型，是因为 2026-10-17 真机上剩下的那一类
-/// 超时（3 次 `burst-shot`）根因就在这里，而不在判据里：以前只在序号推进的那一帧换基线，于是"同一动作连续
-/// 两发、中间没有别的动作"时，基线停在上一发刚把资源条归零那一侧（两边的 `Elapsed` 都还在"刚归零"的毫秒级
-/// ——本机日志不记这两个读数，所以这里是量级示意而不是实测值），"资源条被拉回去"这条二级证据就成了掷硬币。
-/// 每一帧都换，基线上停着的就是这一发落地之前的满值（一个 GCD 周期的量级），回退永远看得见。
-///
-/// 真机判据（2026-10-17 日志 `Log-2026101704.log`）：认得出的提交在 +10~15ms 就被确认，那 3 次认不出的
-/// 也发生在自己提交之后 +10ms 且都是同一动作连发；而中间夹了一发 oGCD 的同类配对全都认得出
-/// （夹在中间那发会把基线换到"这一圈已经攒了大半"那一侧）。前一条排除了"序号推进时复唱组还没更新"
-/// ——按那种解释，认得出的那些不可能在 +10ms 就被确认——剩下的解释就是基线落在归零那一侧。
+/// 换基线的规则是每一帧都换。
+/// 若只在序号推进的那一帧换基线，当"同一动作连续两发且中间没有别的动作"时，基线会停留在上一发刚把资源条归零的一侧，
+/// 导致无法通过资源条回退识别再次触发；每帧更新基线才能保证对比到动作落地前的高位读数。
 /// </remarks>
 internal sealed class RecastGroupBaseline
 {

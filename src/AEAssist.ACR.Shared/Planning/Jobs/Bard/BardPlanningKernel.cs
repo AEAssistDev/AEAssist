@@ -149,8 +149,6 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// 折过 `_horizonMs` 了。</description></item>
     /// </list>
     /// <para>
-    /// 曾经的理由是"生产路径上 `CombatEndMs = NowMs + 2000`，折它等于折'现在'"——
-    /// 那条具体解释随 R2.1 拆开视界与终点而失效，但结论没变，且现在有更强的理由：
     /// 折一个恒为 <see cref="PlannerClock.UnknownMs"/> 的字段只会让哈希看起来更"完整"，
     /// 而它一个 bit 的信息都没多。
     /// </para>
@@ -204,7 +202,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 只折 `ObjectId` 会把"旧身体"与"新身体"折成同一个环境——而旧身体身上的 DoT 快照
             // 与义务必须随重生作废，这正是这个序号存在的全部理由。
             // 时间轴主体那一支折了它，`ValueEquals` 与 `ComputeCheapKey` 也比了它；
-            // 这里漏掉是**单点不一致**，独立评审实测指出，已补。
+            // 保持环境哈希口径一致。
             hash = Fold(hash, (ulong)enemy.Identity.LifecycleOrdinal);
             hash = Fold(hash, (ulong)(enemy.IsTargetable ? 1 : 0));
             hash = Fold(hash, (ulong)(enemy.IsInvulnerable ? 1 : 0));
@@ -294,7 +292,6 @@ public sealed class BardPlanningKernel : IPlanningKernel
         BardActionTable.Find(actionId) is { } spec ? spec.Kind : null;
 
     /// <summary>
-    /// <summary>
     /// 给起点状态填一个**可攻击的敌人**。
     ///
     /// <para>
@@ -341,24 +338,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         state.Hp = 100_000;
         state.MaxHp = 100_000;
         state.Mp = 10_000;
-        // **起点的 `CombatEndMs` 不能取内核构造时的视界。**
-        //
-        // 评审 P3 那批 `h=600..3500 全 BudgetExhausted / gap=NaN` 的根因就在这里：
-        // `_horizonMs` 是**构造内核时**给的值（比如 30 000），而 `PlanOracle.Solve` 接受的
-        // 是**每次调用**的视界（比如 600）。于是末端状态 `NowMs = 600 < CombatEndMs = 30 000`，
-        // `BardRewardModel.TerminalValue` 判"未来还没结束" ⇒ 返回 `NaN` ⇒
-        // **每一个末端都读不出分数** ⇒ `UnscoredTerminals` 暴涨 ⇒ 搜索永远拿不到结论。
-        //
-        // 实测：同一个内核 h=600 ⇒ `unscored=55 / BudgetExhausted`；
-        // 内核视界也设 600 ⇒ `unscored=0 / Feasible`。
-        //
-        // 留未知（`UnknownMs`）而不是写死一个数：起点的战斗终点**本来就该由调用方定**
-        // （`PlanOracle` 会用自己的视界去算 `HorizonOf`）。写死任何一个值都会在
-        // "调用方换了视界"时变成错的那个。
-        // 取 `_horizonMs`（构造内核时的视界）而不是 `UnknownMs`：这样"末端的 `NowMs`
-        // 已经到视界"与"战斗真的结束了"在夹具上是同一件事，`PlanOracle` 的打分才闭合。
-        // **这条理由只对夹具成立**——它对生产路径是错的（视界不是战斗终点，见计划 §6.2 ①），
-        // 所以生产投影走 `EmptyUnknown`，那里 `CombatEndMs` 是 `UnknownMs`。
+        // 起点状态取内核视界作为战斗终点（适用于夹具/求解器环境，保证 TerminalValue 可求值；生产环境走 EmptyUnknown 为 UnknownMs）。
         state.CombatEndMs = _horizonMs;
         // 起点状态**当场带上模型版本**：不是等调用方记得补一次 `WithModelHash`。
         // 缓存键的第四个分量从第一帧起就非 0，于是"模型换了"这件事在缓存层立刻可见。
@@ -485,16 +465,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <inheritdoc />
     public bool IsLegal(in PlannerState state, in PlanAction action, out string? reason)
     {
-        // **终止状态没有任何合法动作。**
-        //
-        // `CandidateActions` 已经委托 `IsTerminal`（那个修复在 P4 第 2 条），但 `IsLegal`
-        // 之前仍然是**第二个真相源**：它照样对终止状态返回 true。实测那个状态下
-        // `candidates=0` 而 `legalPerIsLegal=33`——同一帧上"没有候选"与
-        // "33 个都合法"同时为真。
-        //
-        // 今天没有活着的消费者会读错（三处调用方都先查 `IsTerminal`），
-        // 但任何**逐点**问 `IsLegal` 的调用方（优势标签、候选模型、估值）都会拿到假的"可以"。
-        // 所以这里补上，让"终止"只有一个判据来源。
+        // 终止状态没有任何合法动作（与 IsTerminal 统一判据）。
         if (IsTerminal(state, _horizonMs))
         {
             reason = "the state is terminal, so no action is legal";
@@ -781,40 +752,14 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <inheritdoc />
     public int CandidateActions(in PlannerState state, Span<PlanAction> destination, out bool truncated)
     {
-
-        // **终止状态没有任何合法延续。**
-        //
-        // P4 第 2 条（"终止状态"测试）实测暴露：`IsTerminal` 判对了
-        // （已死 / 战斗已结束 / 越过视界 / 越过战斗终点），但**候选枚举从不问它**。
-        // 后果是一组很难发现的读数：
-        //   - `IsCombatEnded = true` 的状态仍报 **33 个候选、且 33 个都过 `IsLegal`**；
-        //   - `NowMs == horizon` 的状态同样报 33 个，而 oracle 在那个状态上返回
-        //     `Infeasible(WindowTooShort, "the combat end has already passed")`——
-        //     于是"域里明明有 33 个合法动作"与"这个状态不可行"同时为真。
-        //
-        // 这不是无害的：任何"在终止状态上看还有哪些选择"的调用方（优势标签、候选模型、
-        // 逐点估值）都会拿到 33 个假选择，并在它们之间比较出一个假优势。
-        // `IsTerminal` 是**唯一**的判据来源，所以这里直接委托它，不另写一套条件。
+        // 终止状态没有任何合法延续，直接委托 IsTerminal 统一判据。
         if (IsTerminal(state, _horizonMs))
         {
             truncated = false;
             return 0;
         }
 
-        // **义务已经错过 ⇒ 这一刻起没有任何合法延续，返回 0 让搜索把它记成死路。**
-        //
-        // P3 第四次评审 N1（blocker）：真实内核**缺**这条判据，而 `ToyKernel`
-        // 在同一个位置有它。后果是"义务在真实域完全不承重"，实测：
-        //   - `ActionObligation#100@[2000,8000)`、视界 10 000 ⇒ oracle 报
-        //     `Feasible score=1516`，而方案里**一次都没打 100**，末端已 `Missed`；
-        //   - 把 subject 换成域里不存在的 `999_999` ⇒ 结果**逐字节相同**（1516 / 13 步）。
-        //
-        // 违反 `planner-acceptance-v1.md` 的必过门"义务无解不得静默成功"。
-        // 而 406 条测试全绿，因为它们跑的是 `ToyKernel`——**测试替身比被测实现更严格**，
-        // 这是最难发现的一类缺口：替身守住了契约，真身没有。
-        //
-        // 直接后果之一是 `PlanCurriculum.ApplyMechanicSurface` 变成装饰：
-        // 第 4/5/6 格注入义务后 oracle 方案逐字节不变、分数逐位相同。
+        // 义务已经错过 ⇒ 这一刻起没有任何合法延续，返回 0 让搜索记成死路。
         if (state.MissedObligationCount > 0)
         {
             truncated = false;
@@ -1089,11 +1034,8 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// 少了这半边，鹰眼（每 3 次）与重射（每 5 次）会永远在第 1 次就成立，于是每次打都挂一条新 buff。
     /// </para>
     /// <para>
-    /// <b>计数对所有动作生效，不只对有状态的那些。</b> 早退分支曾经放在计数之前，于是
-    /// 40 条动作里**没声明状态的 23 条**（含光明神的最终乐章、行吟、冲刺、全部减伤）
-    /// 的 <see cref="PlannerState.ActionUseCountOf"/> 恒为 0，而它的文档写的是"已经被成功提交了几次"
-    /// —— 那句话对那 23 条是假的。今天没有消费者会读错（声明节拍的 7 条都有状态），
-    /// 但"用了几次"这个问题只有一个答案，不该因为"这一发顺带挂了什么"而改变。
+    /// <b>计数对所有动作生效，不只对有状态的那些。</b>
+    /// 确保未声明状态的动作同样正确累计成功提交次数。
     /// </para>
     /// </summary>
     private static bool ApplyStatuses(
@@ -1427,8 +1369,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         EstimateTerminalValue(state, horizonMs);
 
     /// <summary>
-    /// 动作转移的唯一入口，带事件与显式随机裁决
-    /// （<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.2）。
+    /// 动作转移的唯一入口，带事件与显式随机裁决。
     ///
     /// <para>
     /// 与默认实现的区别只有一处：推进到生效时刻的那段走

@@ -18,10 +18,9 @@ namespace AEAssist4.Framework.Services;
 // 代价是续体在本帧内联执行：写长了会拖住本帧后续阶段（CombatRoutine 优先级 5、ModuleUpdate 6）。
 // 所以等待方在续体里只做该做的那点事，别顺手塞耗时逻辑。
 //
-// 老仓（`AEAssist/Core/Coroutine.cs`）是同一个模型——`WaitAsync` + `Dictionary` + 每帧 `Update`，
-// 全文零同步原语，51 个调用点。这里换成最小堆只是把到期判定从 O(n) 降到 O(log n)，模型没变。
+// 内部采用最小堆实现，到期判定开销为 O(log n)。
 [Service]
-public class TimerManager : IDisposable, IFrameworkUpdate
+public sealed class TimerManager : IDisposable, IFrameworkUpdate
 {
     int IFrameworkUpdate.Priority => UpdatePriorities.Timer;
     private readonly PriorityQueue<TimerEntry, long> _heap = new();
@@ -36,8 +35,8 @@ public class TimerManager : IDisposable, IFrameworkUpdate
         _dispatcher = dispatcher;
     }
 
-    // 释放时不再检查框架线程：`App.Shutdown` 先摘掉 `IFramework.Update` 订阅（`App.cs:109`）
-    // 再释放容器（`App.cs:118`），走到这里时到期路径已经不会被驱动了——这里是单线程模型里
+    // 释放时不再检查框架线程：`App.Shutdown` 先摘掉 `IFramework.Update` 订阅（`App.cs:128`）
+    // 再释放容器（`App.cs:137-138`），走到这里时到期路径已经不会被驱动了——这里是单线程模型里
     // 唯一一个"不在框架线程上也无所谓"的入口，而那个无所谓由调用顺序保证。
     public void Dispose()
     {

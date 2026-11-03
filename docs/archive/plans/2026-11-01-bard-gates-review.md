@@ -1,10 +1,11 @@
-﻿# 诗人 Top20：验收指标与门禁瘦身审查
+# 诗人 Top20：验收指标与门禁瘦身审查
 
-日期：2026-11-01。范围：静态审查当前工作区、CI、评估器、测试与[交付计划](<2026-11-01-bard-top20-delivery-plan.md>)；不是本轮重跑的测试结果。审查基线为 `HEAD 43b794f` 加当时的未提交改动，不能将 HEAD 当作完整代码版本。本文件是**拟议变更清单**：没有删除任何测试、修改 CI 或放宽既有线上发布门。
+> **归档（非现行）**：指标与门禁瘦身审查拟议清单，未作为正式变更批准，已移入归档。
+日期：2026-11-01。范围：静态审查当前工作区、CI、评估器、测试与[交付计划](<../../plans/2026-11-01-bard-top20-delivery-plan.md>)；不是本轮重跑的测试结果。审查基线为 `HEAD 43b794f` 加当时的未提交改动，不能将 HEAD 当作完整代码版本。本文件是**拟议变更清单**：没有删除任何测试、修改 CI 或放宽既有线上发布门。
 
 目标仍是从真实 FFLogs 抽象环境，以模拟为主比较新 AI 与 Top20 参考；五原则须分别展示，旧策略彻底删除，不设置 fallback，实机测试可选。精简的意思是**删掉不回答目标问题或会误判的门**，不是把未测项标成通过，也不是取消核心正确性检查。
 
-> **与现有计划的关系：** 现行[交付计划 §1.3](<2026-11-01-bard-top20-delivery-plan.md#L42-L48>)仍要求五原则逐项独立、必测未测不通过；本文建议将部分固定阈值降为诊断，属于**提议改变最终验收**，不是已批准的变更。用户确认之前，执行者仍按原计划逐项报告并保留原门，不得拿本文作为删门或放宽上线的授权。修正错误分母与可比性是计量纠错，不等于自动删除该原则或改变产品目标。
+> **与现有计划的关系：** 现行[交付计划 §1.3](<../../plans/2026-11-01-bard-top20-delivery-plan.md#L42-L48>)仍要求五原则逐项独立、必测未测不通过；本文建议将部分固定阈值降为诊断，属于**提议改变最终验收**，不是已批准的变更。用户确认之前，执行者仍按原计划逐项报告并保留原门，不得拿本文作为删门或放宽上线的授权。修正错误分母与可比性是计量纠错，不等于自动删除该原则或改变产品目标。
 
 ## 1. 把“能继续开发”和“最终达到目标”分开
 
@@ -15,7 +16,7 @@
 | C. 性能/发布 | 判定单 DLL 的同一构建在目标环境中能否使用 | 没有可用权重、无法加载、违反接口或无法稳定满足已约定的实际帧预算/活性需求 | 基于 Debug、不同机器或不同版本产物的无效对比；单次未经确认的调度噪声 |
 
 - A/B/C 是不同结论，不将 A 的通过叫做 Top20，通过 B 也不等于真实 FFLogs 排名。**最终 B 必须使用未参与训练和调参的独立 report；缺失时最终 B 为 UNTESTED，开发集仅可报告开发结果。** 可以在 B 为 `UNTESTED` 或失败时继续开发；不能在报告或发布时把它改写为通过。
-- 保留[原计划](<2026-11-01-bard-top20-delivery-plan.md#L100-L110>)倒计时受限请求与取消、防误拉、真实宿主拒绝/反馈反例；权重坏在初始化时报错不启动，运行时非有限推理等致命不变量破坏须停止 ACR，不能被吞成持续 Wait。
+- 保留[原计划](<../../plans/2026-11-01-bard-top20-delivery-plan.md#L100-L110>)倒计时受限请求与取消、防误拉、真实宿主拒绝/反馈反例；权重坏在初始化时报错不启动，运行时非有限推理等致命不变量破坏须停止 ACR，不能被吞成持续 Wait。
 - 按变更范围执行 A 中相关测试；主分支集成可跑全套。真实外部数据只在显式选用该数据的 B 评估中是必需输入，普通本地测试不因为下载或凭据而无法运行。
 - 以下变化是**拟议**而非新测量值，也不自动覆盖已确定的原计划验收线。对建议改变的数字和独立硬门，须经用户确认并预登记；不能因为数字写过一次就当作物理真理，更不能看完正式测试结果再偷偷调整。
 
@@ -42,22 +43,22 @@
 
 | 当前门/位置 | 实际作用或问题 | 处置 |
 |---|---|---|
-| [CI](<../../.github/workflows/gate.yml#L94-L105>) 的构建、facts 导出与生成校验 | 发现编译错误与事实表与生成物对不上 | **保留 A**；生成校验只需要一条权威入口和可复现输入。 |
-| [KPI CI](<../../.github/workflows/gate.yml#L113-L125>) | 未传 `--fail-on-regression`，是只读报告，不是现行效果门；注释与[发布基线](<../combat-routine-release-baseline.md#L112-L116>)的历史记录不一致 | **保留为可选诊断**，修正说明。新 B 门从可比较的机会与计分协议建立；不能把现有命令 exit 0 当作指标达标。 |
-| [旧 KPI 判定](<../../tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs#L165-L208>) / [硬 DoT](<../../tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs#L226-L247>) | 未测项可能 skip；参考均值 CI 不是 AI−参考差的配对 CI；未区分所有有价值目标机会时固定 95% 会误判 | **重新定义或降级**，保留每项原始读数与分母；有机会缺数据不得伪装通过；参考不可比较不自动补成零。 |
-| [fidelity 棘轮](<../contracts/brd-fidelity-v1.md#L69-L85>) | 实测值减 2pp 的防回退尺，不是外部正确性；固定阈值过时也未必有代表性 | **保留核心合成因果/配对行为测试**；旧棘轮转历史趋势。正式模拟报告看对主分有影响的数据覆盖和不确定性，不再以旧棘轮替代模型可信性。 |
-| [Top20 计分](<../../tools/AEAssist4.BardAI.Data/Scoring/Top20ScoreCalculator.cs#L310-L348>) | 逐副本重采样混入其他副本；[seed 截断](<../../tools/AEAssist4.BardAI.Data/Scoring/Top20ScoreCalculator.cs#L558-L585>)与 bootstrap 不一致；[零团辅](<../../tools/AEAssist4.BardAI.Data/Scoring/Top20ScoreCalculator.cs#L111-L129>)被当缺失；总体判定不能替代逐副本 | **修复后才可作 B 主门**。最小反例：某副本变更不影响另一副本结果；seed 阶梯逐层一致；合法 0 与缺失区分；总体通过但一副本失败仍不能通过；缺必测数据不能报告通过。 |
-| [规划质量冻结门](<../../test/AEAssist4.Planner.Tests/PlanFrozenQualityGateTests.cs#L32-L36>) | 360 分来自 1.8 秒小题；[引导测试](<../../test/AEAssist4.Planner.Tests/PlanFrozenQualityGateTests.cs#L91-L125>)用 oracle 值，不是生产模型；[其他测试](<../../test/AEAssist4.Planner.Tests/PlanCurriculumInductionTests.cs#L90-L96>)还写 200 | **移除“完整战斗教师/部署模型质量门”解释**；保留小题合法性、可重放、穷尽证明及手算值等有效反例，重命名为局部诊断。200 与 360 不是同一问题的自动等价替换，先核对各自题域。不要再由文档数字解析来证明产品质量。 |
-| [CI replan](<../../.github/workflows/gate.yml#L165-L167>) | CLI 特定夹具对旧 `PlanExecutionLoop` 注入 provisional 以测覆盖；该模拟回路不等于[生产桥](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L737-L759>) | **迁移**：现有内核测试可保留到其调用方删除；真实生产门改为新 owner + 真实 scheduler 的等待、排队、拒绝、提交、反馈与完整场活性。先有替代测试，再移除旧路径及其专属门。 |
-| [战斗固定计数](<../combat-routine-release-baseline.md#L56>) | 120 秒场景固定 GCD/oGCD/动作种类，容易把策略样式当正确性 | **改为机会与动作落地**；保留专门的明确歌循环/资源/控制反例和全场活性。历史具体数量只作诊断，不通过降低数字“修”失败。 |
-| [历史 proc 重放](<../../test/AEAssist4.CombatRoutine.Tests/Bard/ProcScriptDerivationTests.cs#L146-L188>) | 名称称 99%，实际上仅断言 ≥0.82，且缺 gitignored 数据时直接 return 显示通过；固定重放汇总多次随世界重钉 | **修正假信号**：改名如实为历史下限；无数据显式 skipped/unavailable，不能绿成通过。历史聚合值降诊断，保留脚本确定性、序号、非法 grant 和合法性等有分辨力的行为测试。 |
-| [模拟器六阶段](<../../test/AEAssist4.Simulator/AiRunCheck.cs#L78-L120>) | 当前 workflow 未执行完整 `--ai-run`；已有测试覆盖其部分行为，不等于完整 CLI 六阶段全过。`--bard-smoke` 前置测试也不等于十场实跑 | **保留不可重复的真实装配/控制/倒计时行为**：抽取共享场景并补缺口，CI 与按需 smoke 分工；窗口绘制仍须人工验证，不以单个模拟场声称全覆盖。 |
-| [文档表格网](<../../test/AEAssist4.BardAI.Fidelity/Top20BoundaryTests.cs#L95-L157>) | 固定 ≥50 删除行、≥30 必测行以及阶段名；路径存在不等于行为验证，可能阻碍删除旧类型 | **去掉行数/阶段打勾门**，保留共享源码/程序集实际引用边界；旧策略移除须按原计划逐符号确认旧 beam/Window/Song、固定起手、10 维调参与旧价值层不再编入新 ACR，并结合生产构造/调用路径及行为反例验证。目录导航和文档行号只作独立文档检查，不能充当战斗质量。 |
-| [历史 Selection 快照](<../../test/AEAssist4.CombatRoutine.Tests/Bard/ReferenceSuiteTests.cs#L19-L31>) / [重放伤害比](<../../test/AEAssist4.CombatRoutine.Tests/Bard/FflogsReplayTests.cs#L143-L180>) | 前者 29 457.80 是旧策略固定场景的历史快照，不是 Top20；后者以缺绝对刻度的模拟伤害除真实 aDPS，只断言相对离散度，不能称保真认证，缺日志时 return 假绿 | **降为研究诊断**并明确数据不可用；保留合成重放确定性、真实调度和独立手算伤害用例，不要凭旧策略绝对值阻碍新策略。 |
-| [预算结果测试](<../../test/AEAssist4.Planner.Tests/PlanTeacherTests.cs#L204-L223>) | 真实 30 秒域硬断言 `BudgetLimited`，更强的真实最优证明反而会失败 | **迁移**：把截断不得冒充最优放到受控低预算反例；真实域保留轨迹可重放，允许如实得到更强证明。滚动局部最优不等于全局最优的测试继续保留。 |
-| [目录假负例](<../../test/AEAssist4.CombatRoutine.Tests/DocsNets/DirectoryNavigationTests.cs#L50-L59>) | 只检查文档不含 `__probe__`，没调用主判定器，不能证明违规目录被拒 | **删除该假自证或抽取共享判定并用正反例测试**；保留必要的扫描非空检查。不是要求删除所有文档测试。 |
-| [CI 已排除的两条宿主测试](<../../.github/workflows/gate.yml#L131-L139>) | [关窗 TTL/预留不得绕过射程检查](<../../test/AEAssist4.CombatRoutine.Tests/Scheduling/PriorityRequestTests.cs#L83-L105>)和[分离结算历史时钟/cutoff](<../../test/AEAssist4.CombatRoutine.Tests/Scheduling/DetachedSettlementClockTests.cs#L111-L156>)被精确排除；本次未复跑，不能断言当前失败或已修复 | **保留显式隔离与 issue/原因**，单独重跑定位；修复真实行为或经证据修正失效断言后恢复硬门。不能静默扩大过滤让 CI 看起来全绿。 |
-| [基准](<../../test/AEAssist4.CombatRoutine.Benchmarks/Program.cs#L319-L335>) | 大多数档判分配变化；高压重规划只报告，p99/max 无阈值。14 档的成本需实测，不能无依据称慢 | **保留核心分配回归**；高压性能测量迁移到目标机器/按需或定时任务的候选，先测成本和方差。报告需明确哪些档仅报告，不能声称高压实时预算已通过。 |
+| [CI](<../../../.github/workflows/gate.yml#L94-L105>) 的构建、facts 导出与生成校验 | 发现编译错误与事实表与生成物对不上 | **保留 A**；生成校验只需要一条权威入口和可复现输入。 |
+| [KPI CI](<../../../.github/workflows/gate.yml#L113-L125>) | 未传 `--fail-on-regression`，是只读报告，不是现行效果门；注释与[发布基线](<../../combat-routine-release-baseline.md#L112-L116>)的历史记录不一致 | **保留为可选诊断**，修正说明。新 B 门从可比较的机会与计分协议建立；不能把现有命令 exit 0 当作指标达标。 |
+| [旧 KPI 判定](<../../../tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs#L165-L208>) / [硬 DoT](<../../../tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs#L226-L247>) | 未测项可能 skip；参考均值 CI 不是 AI−参考差的配对 CI；未区分所有有价值目标机会时固定 95% 会误判 | **重新定义或降级**，保留每项原始读数与分母；有机会缺数据不得伪装通过；参考不可比较不自动补成零。 |
+| [fidelity 棘轮](<../../contracts/brd-fidelity-v1.md#L69-L85>) | 实测值减 2pp 的防回退尺，不是外部正确性；固定阈值过时也未必有代表性 | **保留核心合成因果/配对行为测试**；旧棘轮转历史趋势。正式模拟报告看对主分有影响的数据覆盖和不确定性，不再以旧棘轮替代模型可信性。 |
+| [Top20 计分](<../../../tools/AEAssist4.BardAI.Data/Scoring/Top20ScoreCalculator.cs#L310-L348>) | 逐副本重采样混入其他副本；[seed 截断](<../../../tools/AEAssist4.BardAI.Data/Scoring/Top20ScoreCalculator.cs#L558-L585>)与 bootstrap 不一致；[零团辅](<../../../tools/AEAssist4.BardAI.Data/Scoring/Top20ScoreCalculator.cs#L111-L129>)被当缺失；总体判定不能替代逐副本 | **修复后才可作 B 主门**。最小反例：某副本变更不影响另一副本结果；seed 阶梯逐层一致；合法 0 与缺失区分；总体通过但一副本失败仍不能通过；缺必测数据不能报告通过。 |
+| [规划质量冻结门](<../../../test/AEAssist4.Planner.Tests/PlanFrozenQualityGateTests.cs#L32-L36>) | 360 分来自 1.8 秒小题；[引导测试](<../../../test/AEAssist4.Planner.Tests/PlanFrozenQualityGateTests.cs#L91-L125>)用 oracle 值，不是生产模型；[其他测试](<../../../test/AEAssist4.Planner.Tests/PlanCurriculumInductionTests.cs#L90-L96>)还写 200 | **移除“完整战斗教师/部署模型质量门”解释**；保留小题合法性、可重放、穷尽证明及手算值等有效反例，重命名为局部诊断。200 与 360 不是同一问题的自动等价替换，先核对各自题域。不要再由文档数字解析来证明产品质量。 |
+| [CI replan](<../../../.github/workflows/gate.yml#L165-L167>) | CLI 特定夹具对旧 `PlanExecutionLoop` 注入 provisional 以测覆盖；该模拟回路不等于[生产桥](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L737-L759>) | **迁移**：现有内核测试可保留到其调用方删除；真实生产门改为新 owner + 真实 scheduler 的等待、排队、拒绝、提交、反馈与完整场活性。先有替代测试，再移除旧路径及其专属门。 |
+| [战斗固定计数](<../../combat-routine-release-baseline.md#L56>) | 120 秒场景固定 GCD/oGCD/动作种类，容易把策略样式当正确性 | **改为机会与动作落地**；保留专门的明确歌循环/资源/控制反例和全场活性。历史具体数量只作诊断，不通过降低数字“修”失败。 |
+| [历史 proc 重放](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/ProcScriptDerivationTests.cs#L146-L188>) | 名称称 99%，实际上仅断言 ≥0.82，且缺 gitignored 数据时直接 return 显示通过；固定重放汇总多次随世界重钉 | **修正假信号**：改名如实为历史下限；无数据显式 skipped/unavailable，不能绿成通过。历史聚合值降诊断，保留脚本确定性、序号、非法 grant 和合法性等有分辨力的行为测试。 |
+| [模拟器六阶段](<../../../test/AEAssist4.Simulator/AiRunCheck.cs#L78-L120>) | 当前 workflow 未执行完整 `--ai-run`；已有测试覆盖其部分行为，不等于完整 CLI 六阶段全过。`--bard-smoke` 前置测试也不等于十场实跑 | **保留不可重复的真实装配/控制/倒计时行为**：抽取共享场景并补缺口，CI 与按需 smoke 分工；窗口绘制仍须人工验证，不以单个模拟场声称全覆盖。 |
+| [文档表格网](<../../../test/AEAssist4.BardAI.Fidelity/Top20BoundaryTests.cs#L95-L157>) | 固定 ≥50 删除行、≥30 必测行以及阶段名；路径存在不等于行为验证，可能阻碍删除旧类型 | **去掉行数/阶段打勾门**，保留共享源码/程序集实际引用边界；旧策略移除须按原计划逐符号确认旧 beam/Window/Song、固定起手、10 维调参与旧价值层不再编入新 ACR，并结合生产构造/调用路径及行为反例验证。目录导航和文档行号只作独立文档检查，不能充当战斗质量。 |
+| [历史 Selection 快照](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/ReferenceSuiteTests.cs#L19-L31>) / [重放伤害比](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/FflogsReplayTests.cs#L143-L180>) | 前者 29 457.80 是旧策略固定场景的历史快照，不是 Top20；后者以缺绝对刻度的模拟伤害除真实 aDPS，只断言相对离散度，不能称保真认证，缺日志时 return 假绿 | **降为研究诊断**并明确数据不可用；保留合成重放确定性、真实调度和独立手算伤害用例，不要凭旧策略绝对值阻碍新策略。 |
+| [预算结果测试](<../../../test/AEAssist4.Planner.Tests/PlanTeacherTests.cs#L204-L223>) | 真实 30 秒域硬断言 `BudgetLimited`，更强的真实最优证明反而会失败 | **迁移**：把截断不得冒充最优放到受控低预算反例；真实域保留轨迹可重放，允许如实得到更强证明。滚动局部最优不等于全局最优的测试继续保留。 |
+| [目录假负例](<../../../test/AEAssist4.CombatRoutine.Tests/DocsNets/DirectoryNavigationTests.cs#L50-L59>) | 只检查文档不含 `__probe__`，没调用主判定器，不能证明违规目录被拒 | **删除该假自证或抽取共享判定并用正反例测试**；保留必要的扫描非空检查。不是要求删除所有文档测试。 |
+| [CI 已排除的两条宿主测试](<../../../.github/workflows/gate.yml#L131-L139>) | [关窗 TTL/预留不得绕过射程检查](<../../../test/AEAssist4.CombatRoutine.Tests/Scheduling/PriorityRequestTests.cs#L83-L105>)和[分离结算历史时钟/cutoff](<../../../test/AEAssist4.CombatRoutine.Tests/Scheduling/DetachedSettlementClockTests.cs#L111-L156>)被精确排除；本次未复跑，不能断言当前失败或已修复 | **保留显式隔离与 issue/原因**，单独重跑定位；修复真实行为或经证据修正失效断言后恢复硬门。不能静默扩大过滤让 CI 看起来全绿。 |
+| [基准](<../../../test/AEAssist4.CombatRoutine.Benchmarks/Program.cs#L319-L335>) | 大多数档判分配变化；高压重规划只报告，p99/max 无阈值。14 档的成本需实测，不能无依据称慢 | **保留核心分配回归**；高压性能测量迁移到目标机器/按需或定时任务的候选，先测成本和方差。报告需明确哪些档仅报告，不能声称高压实时预算已通过。 |
 
 ## 4. 性能：真实预算与噪声分开
 

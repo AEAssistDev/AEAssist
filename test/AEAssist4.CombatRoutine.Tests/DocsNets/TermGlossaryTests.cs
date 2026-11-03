@@ -186,21 +186,5 @@ public sealed class TermGlossaryTests
             || relativePath.Contains($"/{excluded.Path}", StringComparison.Ordinal))
         || ExcludedSegments.Any(segment => relativePath.Contains(segment, StringComparison.Ordinal));
 
-    // 从测试程序集与当前目录各往上找一次 `AEAssist4.sln`：`dotnet test` 的 cwd 与仓库根不一定一致。
-    private static string RepositoryRoot()
-    {
-        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
-        {
-            var directory = new DirectoryInfo(start);
-            while (directory is not null)
-            {
-                if (File.Exists(Path.Combine(directory.FullName, "AEAssist4.sln")))
-                    return directory.FullName;
-                directory = directory.Parent;
-            }
-        }
-
-        throw new InvalidOperationException(
-            $"找不到仓库根（含 AEAssist4.sln 的目录）。BaseDirectory={AppContext.BaseDirectory}，cwd={Directory.GetCurrentDirectory()}");
-    }
+    private static string RepositoryRoot() => RepositoryRoots.Find();
 }

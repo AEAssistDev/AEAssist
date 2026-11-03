@@ -1,11 +1,13 @@
-> 回答什么问题 / 读者 / 不回答什么：回答 D4「续期价值」的**机读形状**——两种模型（`state` = 44 个状态特征的 `V(s)`；`advantage` = 44 + 21 个动作特征的 `Q(s,a)`）的特征名字与顺序、单位、出处、`utility.json` 的字段、`utilityHash` 规则、拟合方法与装载校验；读者是拿这份文件接叶子、复现拟合、或改特征表的人。不回答职业事实（见 [brd-facts-v1.md](brd-facts-v1.md)）、不回答影子价格（见 [brd-prices-v1.md](brd-prices-v1.md)）、不回答 KPI 门槛（见 [brd-kpi-v1.md](brd-kpi-v1.md)）、不回答读数叙述（见 [ai-acr/readings.md](../ai-acr/readings.md)）与负结果（见 [ai-acr/negative-results.md](../ai-acr/negative-results.md)）。
+> **归档（非现行）**：旧续期价值契约已废弃归档，代码已在 R4.3 彻底删除。
+>
+> 回答什么问题 / 读者 / 不回答什么：回答 D4「续期价值」的**机读形状**——两种模型（`state` = 44 个状态特征的 `V(s)`；`advantage` = 44 + 21 个动作特征的 `Q(s,a)`）的特征名字与顺序、单位、出处、`utility.json` 的字段、`utilityHash` 规则、拟合方法与装载校验；读者是拿这份文件接叶子、复现拟合、或改特征表的人。不回答职业事实（见 [brd-facts-v1.md](../../contracts/brd-facts-v1.md)）、不回答影子价格（见 [brd-prices-v1.md](brd-prices-v1.md)）、不回答 KPI 门槛（见 [brd-kpi-v1.md](../../contracts/brd-kpi-v1.md)）、不回答读数叙述（见 [ai-acr/readings.md](../../ai-acr/readings.md)）与负结果（见 [ai-acr/negative-results.md](../../ai-acr/negative-results.md)）。
 
 > **D4 已中止，代码已删（R4.3）。** 两轮都没过判据①：第一轮 combined −6.912 %、第二轮 −6.608 %（门槛 +0.4968 %），
-> 失败机制见 [negative-results.md §16](../ai-acr/negative-results.md)。`BardUtility` 一族五个类型、训练器 `Utility/` 与
+> 失败机制见 [negative-results.md §16](../../ai-acr/negative-results.md)。`BardUtility` 一族五个类型、训练器 `Utility/` 与
 > `eval utility` 已按边界契约的删除清单移除，**生产装配里没有这条臂，也没有 `--utility` / `--utility-model` 开关**。
 > 本文保留为**历史契约**：`artifacts/utility*/` 下的产物仍是那两次实验的复现证据，但现行代码里不会找到实现。
 >
-> 状态（2026-10-26，D4 round 2）：**动作条件模型已实现（`model = "advantage"`），第一轮（`model = "state"`）的契约与字节保持不变**。第二轮把目标从「学 `V` 的水平」改成「学 `Q(s,a)`」：44 个状态特征之外再加 **21 个动作特征**（7 个动作类别 + 14 个状态×动作交互），拟合目标改成采样器已经产出的**逐动作 Monte-Carlo Q 行**（同一状态内的动作对照，状态主项吸收时间/水平）。诱导策略在**每个决策帧**上取 `argmax_a Q(s,a)`（生产第一槽候选面）并把第一槽 GCD 钉死；叶子用 `Damage + max_a Q(s_leaf, a)` 给 oGCD / 续跑排序。`argmax_a Q(s,a) = argmax_a (Q(s,a) − V(s))`（同一帧上 `V` 与动作无关），所以排序是动作条件的。**缩减轮实测（500 状态 / 3 131 条逐动作 MC，29.6 min）**：free −5.708 %、lindwurm −7.919 %、combined −6.608 %，`dotUptime` **100 % / 100 %**（第一轮的 DoT 崩溃修好了），配对 seed ci95 **[−1 963.3, −1 584.1]**；判据①未过（−6.608 % < +0.4968 %），按 D4 中止保持 opt-in、默认路径逐位不变（29 058.59）。**拟合读数**：整体 r² 0.970 / 0.968，但 **contrast r² = −2.51 / −3.14**——动作条件项没有解释同一状态内不同动作的 Q 差（整体 r² 只是状态水平），这既是本轮掉分的直接原因，也是下一轮必须先修的地方。读数与负结果由 owner 记入 [readings.md](../ai-acr/readings.md) 与 [negative-results.md](../ai-acr/negative-results.md)。
+> 状态（2026-10-26，D4 round 2）：**动作条件模型已实现（`model = "advantage"`），第一轮（`model = "state"`）的契约与字节保持不变**。第二轮把目标从「学 `V` 的水平」改成「学 `Q(s,a)`」：44 个状态特征之外再加 **21 个动作特征**（7 个动作类别 + 14 个状态×动作交互），拟合目标改成采样器已经产出的**逐动作 Monte-Carlo Q 行**（同一状态内的动作对照，状态主项吸收时间/水平）。诱导策略在**每个决策帧**上取 `argmax_a Q(s,a)`（生产第一槽候选面）并把第一槽 GCD 钉死；叶子用 `Damage + max_a Q(s_leaf, a)` 给 oGCD / 续跑排序。`argmax_a Q(s,a) = argmax_a (Q(s,a) − V(s))`（同一帧上 `V` 与动作无关），所以排序是动作条件的。**缩减轮实测（500 状态 / 3 131 条逐动作 MC，29.6 min）**：free −5.708 %、lindwurm −7.919 %、combined −6.608 %，`dotUptime` **100 % / 100 %**（第一轮的 DoT 崩溃修好了），配对 seed ci95 **[−1 963.3, −1 584.1]**；判据①未过（−6.608 % < +0.4968 %），按 D4 中止保持 opt-in、默认路径逐位不变（29 058.59）。**拟合读数**：整体 r² 0.970 / 0.968，但 **contrast r² = −2.51 / −3.14**——动作条件项没有解释同一状态内不同动作的 Q 差（整体 r² 只是状态水平），这既是本轮掉分的直接原因，也是下一轮必须先修的地方。读数与负结果由 owner 记入 [readings.md](../../ai-acr/readings.md) 与 [negative-results.md](../../ai-acr/negative-results.md)。
 >
 > 状态（2026-10-26，D4 round 1）：缩减轮（reduced-round）未过判据①，价值层保持 opt-in。`eval utility` 按本契约跑通一次缩减轮（**29.1 min / 20 核**：11 场、500 状态 / 3 222 转移 / 3 131 场 MC 续跑、10 轮上限），产物在 `artifacts/utility/`（`utility.json` + `Utility.g.cs` + `fit.json` / `fit.md`）。V_0 对 MC 目标的 r² = **0.972**，留出 Bellman 残差在第 4 轮最低（170 437）后反升；诱导策略在 `free` + `lindwurm` 上 **−5.258 % / −9.324 %**，combined（120 秒折算）**−6.912 %**（判据①门槛 +0.4968 %），`dotUptime` **55.8 % / 34.3 %**（判据③门槛 95 %），配对 seed ci95 **[−1 115.6, −786.4]**（判据②要求下界 > 0）。失败机制：线性 V 的水平被时间特征吃掉、分区投影后 DoT 剩余系数仍为负 ⇒ 叶子惩罚补 DoT；根因是函数类里没有状态×动作交互。**口径提醒**：`artifacts/utility/fit.json` 当前落盘的是**后一次复跑**的诱导读数（free −4.443 % / lindwurm −5.863 %、combined −5.021 %、dotUptime 76.9 % / 63.3 %，`eval --suite=selection` 27 706.89）；本段上面的 −5.258 / −9.324 / −6.912 %、55.8 / 34.3 % 是**更早一次运行**的读数，两者不要混用。第二轮的空口复现检查用的是落盘那份：`--utility-model=state` 的代码路径与它逐项对上（同一份系数与 `utilityHash`，free 40 909.4 / lindwurm 95 811.0）。
 > **没有接 Codegen**：价值层是 opt-in、`Utility.g.cs` 不参与编译，训练器里的确定性写入器按本文件的规范形状直接生成；`utilityHash` 的规范 JSON 只在 `UtilityDocument` 一处实现。
@@ -200,6 +202,6 @@ Utility != null:  Damage + max_a Q(s, a)        （不再加 TerminalStock；mod
 
 # 不做什么
 
-- 不定义职业事实（[brd-facts-v1.md](brd-facts-v1.md)）、影子价格（[brd-prices-v1.md](brd-prices-v1.md)）或 KPI 门槛（[brd-kpi-v1.md](brd-kpi-v1.md)）。
+- 不定义职业事实（[brd-facts-v1.md](../../contracts/brd-facts-v1.md)）、影子价格（[brd-prices-v1.md](brd-prices-v1.md)）或 KPI 门槛（[brd-kpi-v1.md](../../contracts/brd-kpi-v1.md)）。
 - 不作为奖励或验收读数：V 是搜索的叶分，目标值仍是 `ObjectiveValue = ExpectedDamage + PartyBuffDamage`。
 - 不跨过 mask：玩家控制、DoT 黑名单、死亡恢复与宿主契约永远是硬约束（计划 §纪律 6）。

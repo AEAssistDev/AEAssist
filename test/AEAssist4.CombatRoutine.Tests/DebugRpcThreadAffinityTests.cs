@@ -226,7 +226,7 @@ public sealed class DebugRpcThreadAffinityTests
         public string LogDirectory { get; } = logDirectory;
     }
 
-    private sealed class FakeLogLevel : IDebugLogLevelController
+    private sealed class InertLogLevel : IDebugLogLevelController
     {
         public string Current => "Information";
 
@@ -247,7 +247,7 @@ public sealed class DebugRpcThreadAffinityTests
             _configuration.DebugRpc.Port = port;
             _server = new DebugRpcServer(
                 _dispatcher,
-                new DebugRpcRouter(new DebugProjector(providers), _state, new FakeLogLevel()),
+                new DebugRpcRouter(new DebugProjector(providers), _state, new InertLogLevel()),
                 _state,
                 _configuration,
                 new FakePaths(_logDirectory),

@@ -4,7 +4,7 @@ namespace AEAssist.ACR.Shared.Planning;
 /// **开发用训练器**：把带完整回报标签的样本拟合成一个 <see cref="PlanMlp"/>。
 ///
 /// <para>
-/// 配置是**写死的开发起点**，不是调优结果：<c>68 → 64 ReLU → 1</c>、MSE、Adam
+/// 配置是**写死的开发起点**，不是调优结果：<c>165 → 64 ReLU → 64 ReLU → 1</c>（输入宽 = <see cref="PlanFeatures.Count"/>）、MSE、Adam
 /// <c>lr=1e-3</c>、batch <c>128</c>、最多 <c>100</c> epochs、验证 patience <c>10</c>、
 /// 梯度范数裁剪 <c>1</c>、seed <c>7</c>。计划 §4.2 第 5 条要求它可复现，
 /// 所以这些数字必须是常量而不是可传参数——一个"参数都能调"的训练器没法回答
@@ -48,7 +48,7 @@ public static class PlanMlpTrainer
     /// </para>
     /// <para>
     /// 单调性仍然有保证：`Patience = 10` 意味着连续十轮不降就退出，
-    /// 所以最坏情况是 400 轮 × 每轮一次全量验证（248 行 × 101 维，实测每轮约 0.3 秒）。
+    /// 所以最坏情况是 400 轮 × 每轮一次全量验证（248 行 × <see cref="PlanFeatures.Count"/> 维，实测每轮约 0.3 秒）。
     /// </para>
     /// </summary>
     public const int MaxEpochs = 400;
@@ -995,7 +995,7 @@ public static class PlanMlpTrainer
 }
 
 /// <summary>
-/// 一条训练样本：**已经是原始（未归一化）特征**的 68 维行、目标值、以及 episode 身份。
+/// 一条训练样本：**已经是原始（未归一化）特征**的行（宽 = <see cref="PlanFeatures.Count"/>，165 维）、目标值、以及 episode 身份。
 ///
 /// <para>
 /// 为什么特征存成 <c>float[]</c> 而不是 <c>ReadOnlySpan</c>：样本要进

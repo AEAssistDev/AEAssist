@@ -218,34 +218,6 @@ public sealed class FightPhaseTests
     [Fact]
     public void AnHpPhaseGraphInTheAxisFileBecomesAbsoluteSegments()
     {
-        const string Json = """
-        {
-          "id": "blood-axis-fixture",
-          "title": "blood axis fixture",
-          "lengthMs": 300000,
-          "schedule": {
-            "lengthMs": 300000,
-            "segments": [
-              { "startMs": 0, "endMs": 8000, "window": "untargetable" }
-            ],
-            "phases": [
-              {
-                "name": "phase-1",
-                "trigger": { "kind": "time", "atMs": 0 },
-                "scripts": [ { "offsetMs": 0, "durationMs": 8000, "window": "untargetable" } ]
-              },
-              {
-                "name": "phase-2",
-                "trigger": { "kind": "hp-below", "hpPercent": 70 },
-                "scripts": [ { "offsetMs": 8000, "durationMs": 5000, "window": "untargetable" } ]
-              }
-            ]
-          },
-          "evidence": [ { "kind": "probe", "reference": "fixture", "claim": "synthetic fixture for the phase graph" } ],
-          "unresolved": []
-        }
-        """;
-
         var file = FightScheduleFile.Parse(Axis(PhasesJson), "blood-axis-fixture.json");
         Assert.NotNull(file.Phases);
         Assert.True(file.Phases!.NeedsResolution);

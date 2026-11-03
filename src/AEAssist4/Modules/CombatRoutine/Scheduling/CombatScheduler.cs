@@ -10,8 +10,9 @@ using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTarget
 namespace AEAssist4.CombatRoutine;
 
 // 战斗调度核心：resolver/计划/优先级请求/实用动作汇入同一调度器，帧内至多一次成功动作提交。
-// 职责只有编排——attempt 记账（AttemptLedger）、优先级请求（PriorityRequestQueue）、
-// plan 状态机（ActivePlan）、resolver 目录（ResolverDirectory）各自独立成件。
+// 职责只有编排——Plan 协调（PlanCoordinator）、优先级请求门面（PriorityRequestFacade）、
+// resolver 目录（ResolverDirectory）、lane 执行器（ResolverLaneRunner）、
+// attempt 记账（AttemptLedger）与诊断（SchedulerDiagnostics）各自独立成件。
 public sealed class CombatScheduler
 {
     public const float ActionQueueWindowMs = 500;
@@ -64,12 +65,9 @@ public sealed class CombatScheduler
     private JobId? _observedJob;
     // 倒计时归零后的"开怪窗口"结束时刻（帧时间轴）。**这是宿主唯一能从战斗外把 ACR 拉进决策的信号。**
     //
-    // 2026-10-18 真机故障：`SelectIntent` 的 resolver 分支在 `InCombat == false` 时直接返回，
-    // 而倒计时归零到第一发动作落地之间游戏仍然报"不在战斗"。于是**没有脚本化 opener 的 ACR**
-    // （AI 诗人包、Demo2）在倒计时结束后一发都不出手，日志里只剩一行
-    // `ACR opener: no opener plan declared for policy=Countdown`，随后 `countdown=-`、`inCombat=0`、
-    // `attempts=+0`。倒计时是**外部给的"马上开打"承诺**，不是某个 ACR 的实现细节，不该要求
-    // 每个包都写一个 opener 才能开工。
+    // 倒计时归零到第一发动作落地之间游戏仍报不在战斗（InCombat == false）。若仅靠 InCombat 判定，
+    // 未声明脚本化 opener 的 ACR 在倒计时归零后将无法出手。
+    // 因此开怪窗口作为外部承诺，允许在倒计时到点后短时间内放行常规决策。
     private long _pullWindowUntilMs;
     // 上一帧看到的倒计时剩余（null = 这一刻没有倒计时）。只用来识别"倒计时从最后一秒内消失"。
     private long? _lastCountdownMs;
@@ -228,6 +226,7 @@ public sealed class CombatScheduler
         }
     }
 
+    // 仅供测试/离线使用：使用 LastFrame 结算。
     public void Stop()
     {
         if (_stopped) return;
@@ -278,8 +277,8 @@ public sealed class CombatScheduler
         _plan.Cancel(PlanCancellationReason.Stop, frame.Header.SampledAtMs);
         _priority.PendingUtility = null;
         if (!_entered || rotation == null) return;
-        // Reset 不再是独立时机（v12）：Stop 只投这一次 Exit。留这一行是为了记下"这里少了一个 OnReset"。
-        // 结果丢掉同上：Exit 的 fault 不许挡住 stop（spec: rotation-loading:156），registry 已经记了 Warning。
+        // Stop 投 Exit，不投 OnReset——OnReset 没有独立时机。
+        // 结果丢掉同上：Exit 的 fault 不许挡住 stop（spec: rotation-loading:152），registry 已经记了 Warning。
         _ = rotation.OnExit();
         _entered = false;
     }
@@ -353,14 +352,9 @@ public sealed class CombatScheduler
         var closed = state.GcdRemainingMs > ActionQueueWindowMs && _plan.IsCycleClosed(state.GcdCycle);
         var canGcd = !_stopped && !closed && !state.IsCasting && !submittedGcd && state.GcdRemainingMs <= ActionQueueWindowMs;
         // oGCD 队列事实只看"能不能发"；容量够不够由提交门按具体意图判定（plan 的第三插会放宽到物理上限）。
-        // **不在途就整条关**（原来的 `submittedOgcd == 0` 已被删掉，2026-10-17 真机故障）：
-        // 一个在途的 oGCD 本来就通过 `usedWeaves`（`confirmedWeaves + submittedOgcd`）占着一个插槽，
-        // 再叠一道"在途就整条 lane 关"只会把"游戏那边认不出这一发、要等 3000ms 超时"变成
-        // 三秒里一发 oGCD 都插不进去——真机上就是"充能满了的 Empyreal Arrow / Sidewinder 很少用"。
-        // 动画锁那道门（`AnimationLockMs <= 0`）仍然保证不会在锁里硬插：实测诗人 20 条动作的锁都是
-        // 588–593ms（`WORLD lock` 的 `peak`，见 `docs/combat-routine-release-baseline.md` 的
-        // "动画锁实测"），而提交侧的 `MemApiAction.IsReady` 也把锁算进"不就绪"——所以这里放开只会让
-        // 意图在 `ValidateLive` 里被拒，不会多插一发。
+        // 在途 oGCD 已通过 usedWeaves（confirmedWeaves + submittedOgcd）扣减插槽容量，
+        // 不再额外要求 submittedOgcd == 0，避免单发未确认动作阻塞整个 oGCD 通道。
+        // 动画锁（AnimationLockMs <= 0）与提交侧校验保证不会在后摇期间出招。
         var ogcdQueueOpen = !_stopped && !closed && !state.IsCasting && state.AnimationLockMs <= 0;
         var canOgcd = ogcdQueueOpen && remainingWeaves > 0;
         // 后半段相位：GCD 后半段开始（如 2.5s GCD 在剩 (2.5-0.5)/2 = 1.0s 时开启）。
@@ -416,20 +410,16 @@ public sealed class CombatScheduler
     }
 
     /// <summary>
-    /// 预拉窗口的**命名保留位**。
+    /// 预拉窗口的历史保留常量（已弃用）。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 以前这里是"预拉窗口的长度"（1 500 ms），现在窗口是"整个倒计时"，
-    /// 这个常量不再封顶任何东西。保留它是因为它是**对外可见的读数**（`ContractsSurface.txt`
-    /// 与测试读它），而删掉一个公开常量会连带改契约快照；留着并如实说明它已经不封顶，
-    /// 比让读者从"常量还在、语义没了"里猜要好。
-    /// </para>
-    /// <para>
-    /// 真正的判据在包侧：<see cref="ActionIntent.PrePull"/> 由作者声明，
-    /// 而"提前这么久会不会把 Boss 拉起来"由规划内核按动作的落地延迟算。
+    /// 历史实现曾将预拉窗口封顶在倒计时最后 1 500 ms。当前倒计时窗口已扩展为整个倒计时（见 <see cref="PrePullOpenMsOf"/>），
+    /// 调度器不再使用此常量进行封顶。实际预拉合法性由包侧规划器根据动作前摇与落地延迟判定。
+    /// 保留此常量仅供兼容既有契约注释与外部引用。
     /// </para>
     /// </remarks>
+    [Obsolete("PrePullLeadMs is no longer used by scheduler; lead gating moved to package side.")]
     public const long PrePullLeadMs = 1_500;
 
     /// <summary>
@@ -567,9 +557,6 @@ public sealed class CombatScheduler
                             + $"closed={LastWindow.ClosedForCycle} ogcdOpen={LastWindow.OgcdQueueOpen} canGcd={LastWindow.CanSubmitGcd} "
                             + $"weaves={LastWindow.ConfirmedWeaveCount}+{LastWindow.SubmittedWeaveReservations}/{LastWindow.AllowedWeaves} secondHalf={LastWindow.SecondHalfOpen}");
                     // 被挡回来的是 plan 的 oGCD、而 GCD 现在就能交出去：这一帧不许连 GCD lane 一起停。
-                    // 钉的缺陷（D1，2026-10-21）：3G100 的 09.radiant-finale（插槽 0）与 11.empyreal-arrow
-                    // 被提交门挡回后这里直接返回，resolver 的 GCD 一直没机会，直到步骤预算耗尽（StepTimedOut
-                    // → Skip）才在 8.2s / 11.2s 补上——两拍各晚 500ms。
                     // 只放行 GCD：这一步是 oGCD 且 GCD 进了排队窗口时，本周期物理插槽本来就是 0
                     // （`weavesThatFit==0`，见 `CalculateWindow`），resolver 的 Gcd lane 不会挤掉它想要的插槽。
                     if (plannedIntent.Lane == ActionLane.Gcd || !LastWindow.CanSubmitGcd)
@@ -577,11 +564,9 @@ public sealed class CombatScheduler
                 }
                 else
                 {
-                    // GCD 优先：这一帧 GCD 已经进排队窗口、而这一步是"有位置就插"的 oGCD 时，先让 GCD lane 出招。
-                    //
-                    // 真机故障（2026-10-17）：起手的 Asap oGCD 与 19ms 后的 GCD 落在同一个 GCD 边界上，
-                    // 游戏按顺序先执行 oGCD，它的动画锁让那一圈 GCD 晚 638ms 才起转——日志里就是 3.058s 那条间隔。
-                    // 让位只顺延一帧：resolver 链没给出 GCD 时（下面那个分支）这一步仍会被交出去，所以不会卡住。
+                    // GCD 优先：这一帧 GCD 已经进排队窗口、而这一步是"有位置就插"（Asap）的 oGCD 时，先让 GCD lane 出招。
+                    // 若先执行 oGCD，其后摇动画锁会导致那一圈 GCD 延迟起转。
+                    // 让位只顺延一帧：resolver 链若未给出 GCD，本步骤后续仍会提交。
                     if (ShouldLetGcdGoFirst(plannedIntent))
                         deferredPlanIntent = plannedIntent;
                     else
@@ -607,18 +592,10 @@ public sealed class CombatScheduler
         if (high is not null)
             return new(high.Intent, DecisionSource.HighRequest, high, false);
 
-        // Resolver 链：InCombat 明确为 false（战斗外）时不开放，**开怪窗口与倒计时里除外**——倒计时归零是
-        // 外部给的"马上开打"，第一发本来就落在服务器把 InCombat 翻成 true 之前。没有这条例外，
-        // 任何"没有脚本化 opener"的 ACR（AI 诗人包、Demo2）在倒计时结束后都一发不出（2026-10-18 真机）。
-        //
-        // **倒计时里不是"完全不许出手"，而是"只许出手那一发显式声明的预拉动作"。**
-        // 旧实现是"倒计时里只跑 Always 守卫、只接受请求 plan"（见 `planRequestsOnly`），
-        // 那等于把倒计时的选招权交给一份写死的序列：能预铺 DoT，是因为有人在 `BardOpeners` 里
-        // 抄了一条 `countdown: 1_500` 的步骤；换一个别的"该在开打前做的事"就得再抄一条。
-        // W2 把这件事翻过来：倒计时进到最后 `PrePullLeadMs` 之内时，两条决策 lane 照常跑，
-        // 但它们交出的意图只有 `ActionIntent.PrePull == true` 的才会被接受（`IsPrePullAllowed`）。
-        // 谁该预拉、预拉哪一发，由 owner 自己从当帧事实决定；宿主只负责封顶时间窗——
-        // 猜错也不会把 Boss 提前拉起来，因为窗口在倒计时取消时立刻消失。
+        // Resolver 链：InCombat 明确为 false（战斗外）时不开放，开怪窗口与倒计时里除外——倒计时归零是
+        // 外部给的马上开打信号，第一发本来就落在服务器把 InCombat 翻成 true 之前。
+        // 倒计时里两条决策 lane 照常执行，但仅当意图显式声明 ActionIntent.PrePull 且处于预拉窗口时才被接受（见 IsPrePullAllowed）。
+        // 预拉选择权由包侧根据动作前摇与落地延迟自主决定，避免硬编码时机。
         var playable = frame.Encounter.InCombat != false || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
         if (rotation == null || (!playable && !countdownRunning))
@@ -821,11 +798,7 @@ public sealed class CombatScheduler
             Deliver(_settleRotation, settleFrame, attempt, _settleDeliver);
     }
 
-    // 超时/被拒那一行以前只有一个 `evidence=None` 常量，等于没写判据。这里补一条**能分病因**的读数：
-    // 这一发此刻在不在复唱里。在复唱里（剩余 > 0）说明它确实执行过，那么病因是"动作序号推进了但反查不出
-    // 是哪个动作"（少报，见 `MemApiCombatFrameSnapshotSource` 的 identity miss）；不在复唱里说明
-    // 游戏压根没执行它。两者的排查方向完全不同，而在此之前它们长得一模一样——
-    // 2026-10-17 真机 10 条超时只能靠人肉对复唱组才分清。
+    // 超时/被拒诊断输出复唱状态：在复唱里（剩余 > 0）说明动作确实执行过但未关联到事件；不在复唱中说明动作未被服务端执行。
     private string DescribeAttemptRecast(ActionAttempt attempt)
     {
         if (_settleFrame is not { } frame)

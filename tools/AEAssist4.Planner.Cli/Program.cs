@@ -27,6 +27,23 @@ internal static class Program
     private const int ExitGateFailed = 1;
     private const int ExitUsage = 2;
 
+    /// <summary>
+    /// 滚动教师那条轨迹缓冲的上限步数。
+    ///
+    /// <para>
+    /// 旧值是 `PlanCapacity.CandidateActions * 4` = 92 格，**装不下一次滚到 60 000 ms 终点的轨迹**：
+    /// 段长 1 000 ms 在诗人域里一段走 1~3 步，实测只有 37 % 的样本滚到了终点，
+    /// 其余 63 % 被 `LabelRolling` 的"放不下就 break"截成 `HorizonReached` 而丢掉
+    /// （`truncatedKinds=horizon-reached=157`，一条 `CapReached` 都没有）。
+    /// </para>
+    /// <para>
+    /// 上限按最坏情形给：终点 600 000 ms ÷ 段长 1 000 ms = 600 段，每段交点步数上界取
+    /// 16（诗人一段 1 000 ms 里最多两三发 GCD 加织入，16 已是宽松值）。多出来的内存是
+    /// 600 × 96 × 64 B ≈ 3.5 MB 的 <c>PlanStep</c> 值数组，只在本命令里活一次。
+    /// </para>
+    /// </summary>
+    private const int MaxRollingTrajectorySteps = 600 * 16;
+
     private static int Main(string[] args)
     {
         if (args.Length == 0 || args[0] is "--help" or "-h" or "help")
@@ -64,8 +81,10 @@ internal static class Program
         Console.WriteLine("  bench [--rounds N]        per-frame latency and allocation percentiles");
         Console.WriteLine("  drills                    five failure-drill classifications (P5 item 4)");
         Console.WriteLine("  explore [--budget N]             state exploration, trajectory improvement, budget sweep, rolling labels");
-        Console.WriteLine("  train-model [--starts N] [--budget N] [--walk-steps N] [--scenarios N] [--loss mse|pairwise|both] [--out PATH]  collect rollout labels and fit the development model bundle");
-        Console.WriteLine("  certify-model --report PATH --reading PATH --certified-on YYYY-MM-DD [--from PATH] [--out-dir PATH] [--profile ID]  promote a development bundle to certified and sign it");
+        Console.WriteLine("  train-model [--starts N] [--budget N] [--walk-steps N] [--scenarios N] [--fight-length MS] [--segment-horizon MS] [--loss mse|pairwise|sibling|both] [--probe-label [N]] [--out PATH]");
+        Console.WriteLine("                            collect rollout labels and fit the development model bundle");
+        Console.WriteLine("  certify-model --report PATH --reading PATH --certified-on YYYY-MM-DD [--from PATH] [--out-dir PATH] [--profile ID]");
+        Console.WriteLine("                            promote a development bundle to certified and sign it");
         Console.WriteLine();
         Console.WriteLine("exit codes: 0 pass, 1 gate failed, 2 usage error");
         return ExitOk;
@@ -435,36 +454,7 @@ internal static class Program
         return ExitOk;
     }
 
-    // ── 产物头的四个哈希 ────────────────────────────────────────────────
-    //
-    // **它们是"这次跑用的到底是什么"的凭据，不是装饰。** 每个都由对应的**真实事实**拼成：
-    // 事实表的内容、模型相关的读数、策略的名字。凭空写一个常量会让版本门变成仪式——
-    // 永远相同，永远通过，永远什么也拦不住。
-    //
-    // **事实表哈希与机制哈希不再在这里算**：它们搬到 `PlanModelIdentity`（共享层）去了。
-    // 原因是一次实测——CLI 原先自己按 `ActionId:Key;` 拼串算 factsHash（产物里落的是
-    // `a3a4d9b2…`），而运行时手里只有 `GeneratedFacts.FactsHash`（`a1fba106…`），
-    // 两个值不同 ⇒ 装载校验**恒不通过**，于是"坏产物会让 ACR 不启动"这条判据根本立不起来。
-    // 谁算这两份身份都只许调 `PlanModelIdentity`，不许在调用侧再拼一次串。
-
-    // 事实表哈希：共享层的唯一定义。
-    private static string FactsHashOf() => PlanModelIdentity.FactsHash;
-
-    // 机制哈希：共享层的唯一定义（起点状态从内核拿）。
-    private static string MechanicsHashOf(IPlanningKernel kernel) =>
-        PlanModelIdentity.MechanicsHashOf(((BardPlanningKernel)kernel).CreateStart());
-
-    // 模型哈希：这次产出的标签规模与 V 的量级（标签口径变了它就会变）。
-    private static string ModelHashOf(int labelCount, float value) =>
-        Sha256(string.Create(CultureInfo.InvariantCulture, $"labels={labelCount};v={value:F4}"));
-
-    // 策略哈希：策略名 + schema（换策略必须换哈希）。
-    private static string PolicyHashOf(string policyName) =>
-        Sha256($"{policyName};{PlannerArtifactHeader.CurrentSchema};{PlannerArtifactHeader.CurrentVersion}");
-
-    private static string Sha256(string value) =>
-        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(value)));
+    // ── 产物头的四个哈希已提取至 ArtifactHashes ───────────────────────
 
     /// <summary>
     /// **sealed test**：一次性、冻结后的评估。
@@ -534,34 +524,6 @@ internal static class Program
     /// 用一个还没冻结的门槛去判"通过"，正是本仓反复禁止的形状。
     /// </para>
     /// </summary>
-    /// <summary>在可达状态上拟合一个线性 V（一次性训练成本，bench 不把它计入每帧读数）。</summary>
-    private static PlanLinearValue FitLinearValue(
-        IPlanningKernel kernel,
-        in PlannerState state,
-        long horizonMs,
-        Span<PlanAction> candidateBuffer)
-    {
-        var reachable = new PlannerState[512];
-        var reachCount = PlanCoverage.EnumerateReachable(
-            kernel, [state], depth: 3, reachable, default, candidateBuffer, out _);
-
-        var window = horizonMs - state.NowMs;
-        var features = new List<float[]>();
-        var targets = new List<float>();
-        for (var index = 0; index < reachCount; index++)
-        {
-            var sample = reachable[index];
-            var sampleHorizon = sample.NowMs + window;
-            var target = BardExactValue.ReturnToGo(
-                kernel, sample, sampleHorizon, PlanOracleLimits.Small, candidateBuffer);
-            if (float.IsNaN(target))
-                continue;
-            features.Add(PlanLinearValue.FeaturesOf(sample, sampleHorizon));
-            targets.Add(target);
-        }
-
-        return PlanLinearValue.Fit(features.ToArray(), targets.ToArray());
-    }
 
     /// <summary>
     /// **异常演练读数**（P5 第 4 项）：晚到、提交失败、状态滞后、控制变化、模型拒载。
@@ -758,6 +720,7 @@ internal static class Program
         // 报告——这是唯一能让"排序臂比回归臂好多少"成为可复核读数的跑法：两条臂共享划分、
         // 共享验证集，于是差值里不含抽样噪声。
         var lossName = "mse";
+        var probeLabelLimit = Environment.GetEnvironmentVariable("AE4_LBL_PROBE") is { Length: > 0 } ? 6 : 0;
         for (var index = 1; index < args.Length; index++)
         {
             if (args[index] is "--scenarios" && index + 1 < args.Length)
@@ -820,6 +783,18 @@ internal static class Program
                 if (lossName is not ("mse" or "pairwise" or "sibling" or "both"))
                     return Fail($"--loss must be mse, pairwise, sibling or both, got '{lossName}'");
 
+                continue;
+            }
+
+            if (args[index] is "--probe-label")
+            {
+                var probeLimit = 6;
+                if (index + 1 < args.Length && int.TryParse(args[index + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedLimit) && parsedLimit >= 0)
+                {
+                    probeLimit = parsedLimit;
+                    index++;
+                }
+                probeLabelLimit = probeLimit;
                 continue;
             }
 
@@ -969,6 +944,15 @@ internal static class Program
 
                     if (!label.IsValueEstimate)
                     {
+                        if (probeLabelLimit > 0 && truncated < probeLabelLimit)
+                        {
+                            var probeState = samples[index];
+                            Console.WriteLine(
+                                $"probe-label: steps={label.StepCount} term={label.Termination.Describe()} "
+                                + $"now={probeState.NowMs} end={probeState.CombatEndMs} "
+                                + $"remaining={probeState.CombatEndMs - probeState.NowMs} rtt={label.ReturnToGo:F1}");
+                        }
+
                         truncated++;
                         // **按终止档分开数**：`BudgetReached` 与 `HorizonReached` 的处置
                         // 完全不同（加钱 vs 换视界/用滚动教师），压成一个总数会让
@@ -1344,8 +1328,8 @@ internal static class Program
 
         var chosen = PlanValueModelSelection.ChooseByValidation(readings);
 
-        var factsHash = FactsHashOf();
-        var mechanicsHash = MechanicsHashOf(kernel);
+        var factsHash = ArtifactHashes.FactsHashOf();
+        var mechanicsHash = ArtifactHashes.MechanicsHashOf(kernel);
         var bundle = PlanMlpTrainer.ToBundle(report, factsHash, mechanicsHash);
 
         // **先验再写。** 装载器是"这份 bundle 能不能用"的唯一判据，导出侧自己再写一套
@@ -1631,7 +1615,8 @@ internal static class Program
                     case "--reading": readingPath = value; break;
                     case "--out-dir": outDirectory = value; break;
                     case "--certified-on": certifiedOn = value; break;
-                    default: profileId = value; break;
+                    case "--profile": profileId = value; break;
+                    default: return Fail($"certify-model: unknown option '{args[index - 1]}'");
                 }
 
                 continue;
@@ -1815,7 +1800,20 @@ internal static class Program
         }
 
         var total = 0;
-        var trajectory = new PlanStep[PlanCapacity.CandidateActions * 4];
+
+        // **轨迹缓冲必须按"会滚多少段"给够**，否则标签全部截断却不报警（2026-11-04 修）。
+        //
+        // 实测：`examples=248 truncated=157`，而 `truncatedKinds=horizon-reached=157`
+        // ——**一条都不是 `CapReached`**。瓶颈不是节点的数，是这个 92 格的缓冲：
+        // 段长 1 000 ms 在诗人域里一段走 1~3 步，滚到 60 000 ms 的终点要几十段，
+        // 而 `LabelRolling` 在 `steps.Length > trajectory.Length - written` 时**直接 break**，
+        // 交出"滚了若干段"的标签：它诚实地报了 `HorizonReached`（确实只到窗口没到终点），
+        // 但 63 % 的样本因此进不了训练，而读数是 `horizon-reached` 不是 `cap-reached`
+        // ——"窗口到了"与"我放不下"在现有终止档里**没有区分**，这正是它长期没被发现的原因。
+        //
+        // 上限按"最长的那条轨迹"给：`(fightLength / segmentHorizon + 1)` 段 × 每段步数上界。
+        // 调用方传不进来，所以这里用一份保守的上界（终点最远 600 000 ms、段长最小 1 000 ms）。
+        var trajectory = new PlanStep[MaxRollingTrajectorySteps];
         for (var index = 0; index < states.Length; index++)
         {
             // **段数由"还剩多久到终点"算出来**，不是外部给的。
@@ -1885,7 +1883,7 @@ internal static class Program
             // 预热：第一轮包含 JIT 与静态初始化，计进去会把 p99 抬高一个数量级，
             // **在该场景上拟合一个线性 V**（一次性训练成本，不计入每帧读数）。
             // 用常数估值器量的数会系统性低估真实代价——线上跑的一定是拟合模型。
-            var value = FitLinearValue(kernel, state, horizon, candidateBuffer);
+            var value = FitLinearValueHelper.FitLinearValue(kernel, state, horizon, candidateBuffer);
 
             // 而那与"稳态每帧多慢"无关。
             _ = PlanValueInducedSearch.Run(
@@ -2484,10 +2482,10 @@ internal static class Program
             // 与 `explore` 走的是同一套 `FactsHashOf`/`MechanicsHashOf`/`ModelHashOf`/`PolicyHashOf`，
             // 所以"sealed 用的是哪份产物"与"部署门认的是哪份产物"是同一个口径。
             ArtifactHash: PlannerArtifactHeader.Create(
-                FactsHashOf(),
-                MechanicsHashOf(kernel),
-                ModelHashOf(fitLabelCount, float.IsNaN(meanOfMeans) ? float.NaN : meanOfMeans),
-                PolicyHashOf("sealed-curriculum")).ComputeSelfHash(),
+                ArtifactHashes.FactsHashOf(),
+                ArtifactHashes.MechanicsHashOf(kernel),
+                ArtifactHashes.ModelHashOf(fitLabelCount, float.IsNaN(meanOfMeans) ? float.NaN : meanOfMeans),
+                ArtifactHashes.PolicyHashOf("sealed-curriculum")).ComputeSelfHash(),
             Stages: string.Join(",", frozenStages.Select(stage => stage.ToString())),
             StartsPerStage: 8,
             MeanGap: float.IsNaN(meanOfMeans) ? "NaN" : meanOfMeans.ToString("F1", CultureInfo.InvariantCulture),
@@ -2609,159 +2607,6 @@ internal static class Program
     {
         Console.Error.WriteLine(message);
         return ExitGateFailed;
-    }
-
-    /// <summary>
-    /// 自检用的玩具机制：一个 GCD 动作，potency 100，在 <c>[2500, 5000)</c> 内 ×2。
-    /// 它刻意与测试工程里的 `ToyKernel` 同构（但独立实现），这样"两处算出一致"才有意义。
-    /// </summary>
-    private sealed class SelfTestKernel : IPlanningKernel
-    {
-        private const int ActionId = 1;
-        private const long GcdMs = 2_500;
-
-        public PlannerState CreateStart()
-        {
-            var state = default(PlannerState);
-            state.NowMs = 0;
-            state.GcdDurationMs = GcdMs;
-            state.Hp = 100_000;
-            state.MaxHp = 100_000;
-            state.CombatEndMs = 5_000;
-            return state;
-        }
-
-        public bool IsLegal(in PlannerState state, in PlanAction action, out string? reason)
-        {
-            if (action.IsWait)
-            {
-                if (action.WaitUntilMs <= state.NowMs || action.WaitUntilMs > 5_000)
-                {
-                    reason = "wait moves outside the horizon";
-                    return false;
-                }
-
-                reason = null;
-                return true;
-            }
-
-            if (state.GcdRemainingMs > 0)
-            {
-                reason = "gcd is not ready";
-                return false;
-            }
-
-            reason = null;
-            return true;
-        }
-
-        public int CandidateActions(in PlannerState state, Span<PlanAction> destination, out bool truncated)
-        {
-            truncated = false;
-            var count = 0;
-            var attack = PlanAction.Of(ActionId, PlanActionKind.Gcd, PlanTarget.Self);
-            if (IsLegal(state, attack, out _))
-            {
-                if (count < destination.Length)
-                    destination[count++] = attack;
-                else
-                    truncated = true;
-            }
-
-            Span<PlanWaitInstant> instants = stackalloc PlanWaitInstant[4];
-            var instantCount = 0;
-            if (state.GcdRemainingMs > 0)
-                instants[instantCount++] = PlanWaitInstant.At(state.NowMs + state.GcdRemainingMs, PlanWaitReason.NextReadiness);
-            if (state.NowMs < 2_500)
-                instants[instantCount++] = PlanWaitInstant.At(2_500, PlanWaitReason.TransitionBoundary);
-
-            Span<PlanAction> waits = stackalloc PlanAction[PlanCapacity.WaitCandidates];
-            Span<PlanWaitReason> reasons = stackalloc PlanWaitReason[PlanCapacity.WaitCandidates];
-            var waitCandidates = PlanWaitGenerator.Generate(state.NowMs, 5_000, instants[..instantCount], waits, reasons);
-            // 等待生成器自报的截断同样要往外传：否则"等待被丢掉"与"本来没有等待"同形。
-            truncated |= waitCandidates.Truncated;
-            for (var index = 0; index < waitCandidates.Count; index++)
-            {
-                if (count >= destination.Length)
-                {
-                    truncated = true;
-                    break;
-                }
-
-                destination[count++] = waits[index];
-            }
-
-            return count;
-        }
-
-        public bool Apply(in PlannerState state, in PlanAction action, out PlannerState nextState, out long effectiveAtMs)
-        {
-            nextState = state;
-            effectiveAtMs = state.NowMs;
-
-            if (action.IsWait)
-            {
-                nextState.AdvanceTo(action.WaitUntilMs);
-                return true;
-            }
-
-            // GCD 动作在 NowMs 生效，下一格在 NowMs + GcdMs 打开；推进到那一刻时 GCD 已经就绪，
-            // 所以剩余量为 0（这与测试工程里的 ToyKernel 同一口径）。
-            nextState.AdvanceTo(state.NowMs + GcdMs);
-            nextState.GcdRemainingMs = 0;
-            return true;
-        }
-
-        public float RewardOfTransition(in PlannerState before, in PlanAction action, in PlannerState after, long fromMs, long toMs)
-        {
-            if (action.IsWait)
-                return 0f;
-            return toMs >= 2_500 && toMs < 5_000 ? 200f : 100f;
-        }
-
-        /// <summary>
-        /// 搜索区间剩余部分的收益：走到视界的那一刻区间已经用尽，**确定的 0**；
-        /// 没走到末端时本内核不估这段价值（返回 <c>NaN</c>，理由与 <see cref="EstimateTerminalValue"/> 同一段注释）。
-        /// </summary>
-        public float HorizonScore(in PlannerState state, long horizonMs) =>
-            state.NowMs >= horizonMs ? 0f : float.NaN;
-
-        public bool IsTerminal(in PlannerState state, long horizonMs) => state.NowMs >= horizonMs;
-
-        public bool AdvanceToNextEvent(in PlannerState state, long horizonMs, out PlannerState nextState, out PlanEventKey atMs)
-        {
-            var nextMs = Math.Min(horizonMs, state.NowMs + Math.Max(state.GcdRemainingMs, 0));
-            nextState = state;
-            nextState.AdvanceTo(nextMs);
-            atMs = PlanEventOrder.Key(nextMs, PlanEventKind.GcdReady);
-            return true;
-        }
-
-        /// <summary>
-        /// 视界截断补偿：本内核里视界就是战斗结束（<see cref="CreateStart"/> 把 <c>CombatEndMs</c> 设成 5000），
-        /// 所以末端之后**确实没有未来**，<c>0</c> 是确定的结论而不是"没算出来"。
-        /// 若将来这个自检内核允许视界早于战斗结束，这里就必须改成真算，否则 0 会变成乐观的假话。
-        /// </summary>
-        public float EstimateTerminalValue(in PlannerState state, long horizonMs) =>
-            state.NowMs >= horizonMs ? 0f : float.NaN;
-
-        /// <summary>
-        /// 训练标签 <c>ReturnToGo</c>：**本自检不算它**，返回 <see cref="float.NaN"/>（"算不出"）。
-        ///
-        /// <para>
-        /// 这里曾经写过一个闭式替代量——"剩余槽位数 × 每发威力"——它恰好是契约
-        /// （<c>docs/contracts/planner-v1.md</c> "收益与标签"）点名禁止的那类式子：它把窗口倍率整段漏掉，
-        /// 于是标签系统性低估临近窗口的状态。契约对"算不出"的要求是**返回 NaN**，不是返回一个像样的近似。
-        /// </para>
-        /// <para>
-        /// 为什么不在这里补一次真倒推：那需要在 CLI 里再抄一份带记忆表的倒推（<c>ToyKernel</c> 已经有一份，
-        /// 且在测试工程里被断言着），两份实现迟早分叉，而分叉时没有任何断言看得见——正是这条禁令要防的形状。
-        /// 本命令的职责是**链接验证**（共享内核在包 / 测试 / CLI 三处编的是同一份源码，且 oracle 在这里跑得出数），
-        /// 不是产生训练标签；`oracle-selftest` 复核的是累计收益与手算最优值，不读这个字段。
-        /// 标签的正确性由测试工程里 `ToyKernel` 的倒推与其 Bellman 断言承担。
-        /// </para>
-        /// </summary>
-        public float EstimateReturnToGo(in PlannerState state, long horizonMs) => float.NaN;
     }
 
     /// <summary>
@@ -3125,10 +2970,10 @@ internal static class Program
         // 这里用"这次实际产出了什么"拼出规范串再取 SHA256：它至少能区分
         // "换了动作表 / 换了模型 / 换了策略"这三件事，而不是一个永远相同的占位值。
         var header = PlannerArtifactHeader.Create(
-            FactsHashOf(),
-            MechanicsHashOf(kernel),
-            ModelHashOf(advantageLabels.Count, advantageMax),
-            PolicyHashOf("explore-advantage"));
+            ArtifactHashes.FactsHashOf(),
+            ArtifactHashes.MechanicsHashOf(kernel),
+            ArtifactHashes.ModelHashOf(advantageLabels.Count, advantageMax),
+            ArtifactHashes.PolicyHashOf("explore-advantage"));
 
         // 过版本门：用同一个头装载一次（真实路径），再用一个**改过的头**证明它会被拒载。
         var dataset = PlanAdvantageDataset.Load(header, header, advantageLabels.ToArray());

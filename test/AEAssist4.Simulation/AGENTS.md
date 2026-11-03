@@ -9,12 +9,12 @@
 - `Profiles/` — 机制 profile 的契约类型与 JSON（`MechanicsProfileManifest` / `MechanicsProfileHash` / `MechanicsEvidence` / `MechanicsUnresolved` / `ProfileNotCalibratedException`）；不进世界、不改机制数值。
 - `Schedules/` — boss 时间轴的契约与数据（`FightScheduleFile` + 一个 boss 一份 JSON），由宿主调 `FightSchedules.LoadDirectory` 注册进 `Resolve`。
 - 直属类型：
-  - 世界与时基：`SimulatedCombatWorld`（`sealed partial`，按职责分文件 `Time` / `Setup` / `SpecTable` / `FixedTable` / `Gauge` / `Effects` / `Submission` / `Action` / `Recast` / `Damage` / `Frame` / `ObjectFacts` / `Schedule` / `Party` + 状态与共用值 `cs`）、`VirtualClock`、`SimEntity`、`SimulatedPlayer`、`StatusRuntime`
+  - 世界与时基：`SimulatedCombatWorld`（`sealed partial`，按职责分 16 个 partial 文件：`Action` / `Damage` / `Effects` / `FixedTable` / `Frame` / `Gauge` / `ObjectFacts` / `Party` / `Queue` / `Recast` / `Schedule` / `Setup` / `SpecTable` / `StatusTimeline` / `Submission` / `Time` + 状态与共用值 `SimulatedCombatWorld.cs`）、`VirtualClock`、`SimEntity`、`SimulatedPlayer`、`StatusRuntime`、`QueuedFire`、`QueueBlocker`、`DiagnosticDamageEvent`
   - 技能表：`SimulatedActionSpec`、`SimulatedActionSpecs`、`SimulatedActionKind`、`SimulatedSkillCondition`、`SimulatedConditionKind`
-  - 量谱：`JobGaugeModel`、`BardGaugeModel`、`BardGaugeEffects`、`GaugeTimeScope`、`SimulatedGaugeField`、`SimulatedGaugeFieldId`、`SimulatedGaugeEffect`、`SimulatedGaugeEffectKind`、`SimulatedGaugeRule`、`SimulatedGaugeRegistry`
-  - 状态与 proc：`SimulatedAppliedStatus`、`SimulatedStatusSide`、`SimulatedProcScript`、`SimulatedProcKind`、`SimulatedProcSampler`、`SimulatedProcSource`、`DiagnosticStatusEvent`（B6 只读状态时间线的事件）、`DiagnosticStatusChange`
+  - 量谱：`BardGaugeFacts`、`JobGaugeModel`、`BardGaugeModel`、`BardGaugeEffects`、`GaugeTimeScope`、`SimulatedGaugeField`、`SimulatedGaugeFieldId`、`SimulatedGaugeEffect`、`SimulatedGaugeEffectKind`、`SimulatedGaugeRule`、`SimulatedGaugeRegistry`
+  - 状态与 proc：`SimulatedAppliedStatus`、`SimulatedStatusSide`、`SimulatedProcScript`、`SimulatedProcEvidence`、`SimulatedProcKind`、`SimulatedProcSampler`、`SimulatedProcSource`、`DiagnosticStatusEvent`（B6 只读状态时间线的事件）、`DiagnosticStatusChange`
   - 伤害与威力：`SimulatedCombatStats`、`SimulatedHitRates`、`SimulatedRateModifier`、`SimulatedDamageModifier`、`SimulatedDamageSide`、`SimulatedPotencyScaling`、`SimulatedPotencyTier`、`SimulatedLinearPotencyScaling`、`SimulatedHitScaling`、`SimulatedHitTier`
-  - 队伍与时间轴：`SimulatedPartySpec`、`FightSchedule`、`FightSegment`、`FightWindow`、`FightSchedules`、`WorldTimelineTarget`
+  - 阶段、队伍与时间轴：`FightPhase`、`FightPhaseTrigger`、`FightPhaseTriggerKind`、`FightPhaseScript`、`FightPhaseGraph`、`FightPhaseExpansion`、`FightPhaseResolution`、`FightSchedule`、`FightSegment`、`FightWindow`、`FightSchedules`、`WorldTimelineTarget`、`SimulatedPartySpec`
   - 对象层：`WorldObjects`、`WorldObjectReader`、`WorldObjectFacts`、`WorldGameObject`、`WorldCharacter`、`WorldPlayerCharacter`、`WorldBattleChara`、`WorldPartyMember`、`WorldCustomizeData`
 
 ## 推进与时间

@@ -19,8 +19,7 @@ public sealed class CombatRoutineFrameCoordinator(
 {
     int IFrameworkUpdate.Priority => UpdatePriorities.CombatRoutine;
 
-    // 首帧自动加载所有 ACR 包。以前只有用户手动点"重载全部 ACR"按钮才会加载，
-    // 导致插件启动后 ACR 面板空白、倒计时触发 opener 时没有 rotation 可选。
+    // 首帧自动加载所有 ACR 包，确保插件启动后面板与开怪可用。
     private bool _autoLoaded;
 
     public void OnFrameworkUpdate()

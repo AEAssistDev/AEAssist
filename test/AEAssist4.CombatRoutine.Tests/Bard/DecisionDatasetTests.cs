@@ -177,15 +177,7 @@ public class DecisionDatasetTests
             workers: 1);
         Assert.Equal(1, report.Selected);
         Assert.Equal(1, report.Candidates);
-        if (report.Decisions.Count == 0)
-        {
-            // 同一动作（策略与人类都选它）没有后悔：抽样只取不一致的点，所以这里本来就不该有候选；
-            // 走到这里说明 fixture 的人/我选择一致，测试的意图是"不伪造后悔"，不是失败。
-            Assert.True(point.Probe.Chosen == point.Human);
-            return;
-        }
-
-        var decision = report.Decisions[0];
+        var decision = Assert.Single(report.Decisions);
         Assert.NotEqual(decision.Ours, decision.Human);
         Assert.True(double.IsFinite(decision.Regret));
         Assert.Equal(decision.HumanQ - decision.OurQ, decision.Regret, 6);

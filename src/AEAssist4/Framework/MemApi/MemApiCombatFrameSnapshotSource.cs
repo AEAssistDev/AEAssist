@@ -48,7 +48,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     // `combat.IsMoving()` 报的是 `bool?`：读不到时是 `null`（未知），不会被压成 `false`。
     // `false` 在别处意味着"可以放技能"，而 `PlayerSnapshot.IsMoving` 那个可空位本来就是为"未知"留的，
-    // 所以这里直接把未知传下去，不再在中间塌成乐观值（`MemApiInterface/AGENTS.md` 约定 6/7）。
+    // 所以这里直接把未知传下去，不再在中间塌成乐观值（见 `MemApi/AGENTS.md` 的"读不到时取哪一侧"一节）。
     public PlayerSnapshot? ReadPlayer()
     {
         var player = objectTable.LocalPlayer;

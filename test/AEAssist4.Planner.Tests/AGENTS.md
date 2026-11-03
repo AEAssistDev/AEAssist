@@ -8,7 +8,7 @@
 
 ## 目录
 
-- `Oracle/` — 小问题精确 oracle 与其手算基准（≤ 6 个动作、≤ 30 秒，穷举或 DP）。
+- `Oracle/` — 小问题精确 oracle 与其手算基准（常规 ≤ 6 个动作、≤ 30 秒；剪枝可观测性用例会把视界放宽到 40 秒，穷举或 DP）。
 - `Feedback/` — 执行反馈夹具：提交 / 生效 / 确认 / 拒绝 / 超时五条边。
 - 直属 `*Tests.cs` — 时间与事件全序、状态纯度与置信度、约束冲突政策、三态互斥、标签算术、产物拒载、
   转移结果与事件（推进也计收益、等待与推进同路、事件身份不按内容去重、无 sink 时逐字相同、溢出可判定）、
@@ -16,13 +16,14 @@
 - `PlanTeacherTerminationTests.cs` — **截断不得冒充终局**（R4.1）。`PlanEpisodeTermination` 七档的
   逐条判据：窗口早于战斗终点 / 盖住终点 / 死亡 / 战斗终点未知 / `Combine` 三条合并规则 /
   `Aggregate` 的样本方差与最弱可信度 / `PlanSample.Validate` 的两条新判据 / 滚动教师逐段合并。
-- `PlanModelBundleTests.cs` — **模型产物拒载与黄金向量对账**（R4.2）。24 条：十档
-  `PlanBundleRejection` 里的八档各有正反两侧断言（版本 / 形状 / 非有限 / 环境哈希 / 黄金缺失 /
-  黄金不符 / 归一秒度 / 钉住的哈希 / 空出处），外加"容差来自装载环境而**不是**产物自报的"、
+- `PlanModelBundleTests.cs` — **模型产物拒载与黄金向量对账**（R4.2）。24 条：`PlanBundleRejection`
+  的九档里，八档各有正反两侧断言（版本 / 形状 / 非有限 / 环境哈希 / 黄金缺失 /
+  黄金不符 / 归一秒度 / 钉住的哈希 / 空出处），`InputOutOfBounds` 由 `AnOutOfBoundsInputIsRejected` 单独覆盖，
+  外加"容差来自装载环境而**不是**产物自报的"、
   "哈希只看内容不看导出时刻"、"非有限值连落盘都做不到"、"往返后内容哈希相同且仍可装载"。
   **这批测试同时是"判据只有一处"的守护者**：校验若被写回 `PlanModelBundle` 的构造器，
   那些 `Inspect` 断言就会变成构造期抛异常而当场红。
-- `Jobs/Bard/BardRewardTests.cs` — 收益模型的手算绝对值门。第 6 条
+- `Jobs/Bard/BardRewardTests.cs` — 收益模型的手算绝对值门。
   `PerTargetSnapshotsAreIndependentAndTheTickPhaseIsGlobal`（R1.1 补测）钉住"逐目标一份快照"
   与"跳伤相位全局"：两个目标倍率 1.25 / 1.0 ⇒ 45（不是 40 或 50）、只刷第二个 ⇒ 53、
   解锁第二个目标 ⇒ 整段 `NaN`（不是 45）、锁定了但倍率读不到 ⇒ `NaN`（不是 20）、

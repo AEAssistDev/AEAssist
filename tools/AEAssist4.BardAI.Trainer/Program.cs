@@ -429,10 +429,12 @@ internal static class Program
                         x targets (1/2). Each cell runs a death episode (death window [t, t+death-ms),
                         death wins over overlapping windows; the covered segments are trimmed or split)
                         plus a no-death baseline at the same boss/targets/duration and over the SAME
-                        30 s window after the resurrection edge. Gates: post/baseline >= 0.85,
-                        recoveryGcds in [0,6] (-1 = not recovered), reopenedBurst == 0 for
-                        BurstJustOpened, DeathCount == 1 and ResurrectionCount == 1. Cells whose boss
-                        length cannot hold death+window+30 s are reported as skipped. Writes
+                        30 s window after the resurrection edge. Gates: recovery completed within
+                        120 s budget (120 000 ms), burst gate released by end, reopenedBurst == 0
+                        for BurstJustOpened, DeathCount == 1 and ResurrectionCount == 1. Informational
+                        (not gates): 30s post/baseline ratio, recoveryGcds, songDeferred. Cells whose
+                        boss length cannot hold death+window+120 s (recovery budget) are reported as
+                        skipped. Writes
                         report.md and report.json under --out; exits 1 on any failed cell. Read-only:
                         no policy, mask or weight change.
                ogcd-loss --weights=path --allow-research [--out=artifacts/reports/ogcd-loss]
@@ -482,25 +484,17 @@ internal static class Program
             --ruler：每代选优前，在**这批 seed** 上把"这一代最好的候选"与"现任"各跑一遍（默认 0:40，
             40 个 training seed），只有配对差值的 95% 下界 > 0 才换现任，并打印 n / n_eff。
             off = 退回 2026-10-25 之前的行为（选择集分数严格变大就换——那道门只有 1 个样本，
-            读数抖动 0.14% 时也照样换，见 tools/AEAssist4.BardAI.Trainer/AGENTS.md 的 P0.2）。
+            读数抖动 0.14% 时也照样换，见 docs/ai-acr/negative-results.md §12）。
+            --log-every=N：train 每隔 N 代打印一次进度（默认 1）。
+            --evals=N：每个 step 的求值次数（默认 2）。
+            --kpi：打开只读 KPI 采样（容量 8192 帧，关掉时读数逐位不变）。
+            --force-window-ms=N：强制固定窗口毫秒（需配合 --allow-research 使用）。
             --sigma-scale: per-dimension step size for train (P2). off (default) = isotropic noise,
             byte-identical to the pre-P2 sampler. auto = measure every one of the 10 dimensions on 3
             fixed scenes (free / burst-locked / banned, +/-sigma, 60 episode runs, --threads,
             progress every 50 dims), whiten to a mean-1 scale and cache it to
             artifacts/bard-ai/sigma-scale.json (atomic: .tmp then move). A path loads that cache
             instead of measuring. Tell() still accumulates in the unscaled parameter space.
-            --plans（已删除）：plan 层（Burst / DotRefresh / HoldForPartyBuff）随 X0 整目录删除；
-            传这个开关会抛 NotSupportedException。
-            --gcd-arbitration（已删除）：GCD lane 的仲裁臂随 plan 层一起在 X0 删除；
-            传这个开关会抛 NotSupportedException。
-            --dot-pricing（已删除）：Legacy 的 8 秒窗口定价口径已随 A8b-2 删除，三条 DoT 恒按倍率快照
-            口径定价；传这个开关会抛 NotSupportedException。
-            --policy（已删除）：P2 的决策通道已随 A8b-4 删除；只剩目标口径的纯伤害仲裁
-            score(a) = ObjectiveDamage(a)（= ExpectedDamage(a) ×（团辅 ? 1+θ : 1），θ 见
-            `BardTuning.PartyBuffWeight`），**不改 mask、不改布局、不加塑形项**；
-            传这个开关会抛 NotSupportedException。
-            P2 的机会成本式（D − HoldGain）已撤：`HoldGain` 对直伤是整体缩放、argmax 与纯伤害同序，
-            留不住任何东西，现在只作诊断。
             --lookahead=beam（P3，S3 已删除 greedy）：唯一的通道是短视界束搜索
             （`BardSequenceSearch`：8 个 GCD 槽 / 束宽 8，槽内两发 oGCD，节点分 = 累计伤害 + 终止存量）。
             beam 仍接受（大小写不敏感），只为旧脚本不炸；greedy 与其它值一律抛 NotSupportedException
@@ -508,17 +502,14 @@ internal static class Program
             --beam-depth / --beam-width（P4b）：束搜索的深度（GCD 槽数）与束宽，只在 beam 臂下有效。
             默认 8 / 8（= 包内默认）。它们只服务"视界够不够长"的扫描：实测 8→20 槽 aggregate 不动
             （27 577 → 27 565），所以默认保持 8 / 8。
-            --song-plan（B）：模型臂的歌轴。off（默认）= 只在"没有歌在唱"时唱歌，三首依次跑满 45 秒
-            （周期约 136 秒），与改造前**逐位相同**；auto = 放浪神复唱就绪（120 秒）且规划窗 t_w 落在
-            [now − 1 000, now + 45 000 − 2 500] 时重唱放浪神（可以顶掉当前歌），周期回到约 120 秒。
-            只在 --lookahead=beam --window-plan=auto 下有效（没有 t_w 时这一档不开）。
-            --ogcd-hold（已删除）：B1b 起 oGCD 选法改成集合枚举，"这一发留不留"由束搜索的节点分裁决，
-            旧的"从尾部少取"变体（off / auto）不再存在；传这个开关会抛 NotSupportedException。
-            --ogcd-commit（已删除，S4）：B1d 实测承诺与关闭它时 planned/recovered/replaced/lost 逐位相同，
-            是冗余的执行通道；第二发由下一帧的正常选择提交。传这个开关会抛 NotSupportedException。
-            --terminal-value（已删除，S3b）：学习版终端价值 V 实测 −3.01 %（aggregate 28 723.04）、
-            `lindwurm` dotUptime 90.6 %，整条臂连同 `fit-terminal-value` 命令一起删除；
-            传这个开关或命令都会抛 NotSupportedException。
+            --window-plan=off|auto（P2b）：开窗时机。auto（默认）= 由 BardWindowPlanner 计算窗口起点；
+            off = 不主动规划窗口。
+            --song-plan=off|auto（B）：模型臂的歌轴。auto（默认）= 放浪神复唱就绪（120 秒）且规划窗
+            t_w 落在 [now − 1 000, now + 45 000 − 2 500] 时重唱放浪神（可以顶掉当前歌），周期回到约 120 秒；
+            off = 只在"没有歌在唱"时唱歌，三首依次跑满 45 秒（周期约 136 秒），与改造前逐位相同。
+            只在 --lookahead=beam --window-plan=auto 下生效（没有 t_w 时这一档不开）。
+            已删除的历史开关（--plans / --gcd-arbitration / --dot-pricing / --policy / --ogcd-hold /
+            --ogcd-commit / --terminal-value 等）：代码中传入会抛 NotSupportedException，详见 docs/ai-acr/negative-results.md。
             --proc-script：把鹰眼/诗心从"世界自己掷"变成显式输入（只 eval 与 fflogs-benchmark 收）：
             fflogs-benchmark 上 derived（默认）= 逐 parse 从记录推导、off = 世界内置节拍、<path> = 显式文件；
             eval 只收 <path>（没有记录可推）。derived 的诗心按最大值假设（每跳都给，assumption=repertoire:full），

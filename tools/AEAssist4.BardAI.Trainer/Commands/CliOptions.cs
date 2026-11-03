@@ -201,9 +201,6 @@ internal sealed class CliOptions
     /// <summary>`--rotation` 的原始取值（null = 没给，默认 AI）。</summary>
     public string? RotationName { get; private set; }
 
-    /// <summary>`--runway` 的原始取值（null = 没给，默认 pull）。</summary>
-    public string? RunwayName { get; private set; }
-
     /// <summary>只用正常场景训练（第二阶段的"把木桩上限再往上推一点"）。</summary>
     public bool FreeOnly { get; private set; }
 
@@ -291,7 +288,6 @@ internal sealed class CliOptions
                     break;
                 case "runway":
                     var runwayName = CliOptionParsing.Require(key, value).Trim().ToLowerInvariant();
-                    options.RunwayName = runwayName;
                     options.Episode = options.Episode with
                     {
                         PullReady = runwayName switch

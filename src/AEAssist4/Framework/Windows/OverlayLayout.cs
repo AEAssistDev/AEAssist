@@ -53,8 +53,7 @@ public sealed record OverlayLayout(
 // 渲染器与设置页只读这里的常量——同一个区间写第二遍就必然写歪一次。
 internal static class OverlayLayoutLimits
 {
-    // 载荷格式版本。v2：删掉 width/height/buttonWidth/buttonHeight/fontScale——窗格改自适应，
-    // 旧文件里多出来的那五个字段读的时候被忽略，其余值（位置、显隐、alpha、顺序）原样保留。
+    // 载荷格式当前版本。旧版本多余字段反序列化时忽略。
     internal const int SchemaVersion = 2;
 
     // 每行个数的区间。

@@ -34,26 +34,8 @@ internal sealed class Clock : IClock, IComputeClock
 
     public long ElapsedMicroseconds => MicrosecondsOf(_stopwatch.ElapsedTicks, Stopwatch.Frequency);
 
-    // ticks -> 微秒，**必须**先除后取余，不能写成 `ticks * 1_000_000 / frequency`。
-    //
-    // 朴素式每 2^64 / 1_000_000 个 tick 重复一次，在 10MHz（本机 `Stopwatch.Frequency`）下
-    // 这个周期是 18 446 744 073 709 tick ≈ 21.35 天。第一次越界在 tick 9 223 372 036 854（≈10.675 天），
-    // 那一刻乘积越过 long.MaxValue，读数从 +922 337 203 685 直接掉到 -922 337 203 685
-    // （一次约 1.844674407370e12 微秒的倒退），随后逐 tick 回升到 0，再在 21.35 天那一格跳回 +
-    // ——**这是锯齿，不是"变成负数之后慢慢恢复"**。过了第一个周期也不会自己好，每 21.35 天复发，
-    // 直到进程重启。
-    //
-    // 实际后果分两种，别混：
-    //   · 一次判定里 deadline 与 now 落在锯齿的**同一段**：斜率仍然是 1，`截止 - 现在` 是对的，
-    //     只是两边都偏了一个常数，相减抵消。
-    //   · 落在**翻转两边**：差值被夸大。实测一条在 10.6 天构造、预算 5000 微秒的 deadline，
-    //     在 10.7 天读到 `remaining = 1 836 034 407 870` 微秒 ≈ 21.25 天，`IsExpired` 恒为假
-    //     ——正是这次改动要消灭的那个病。
-    //
-    // 错的是**算术**、不是策略，所以没有任何读数能暴露它，只能不给它机会。
-    //
-    // 先除后取余的代价是丢两次整除的余数：绝对值上界 < 1 微秒（`(ticks % frequency) * 1_000_000
-    // / frequency` 的小数部分），相对"一帧几毫秒的预算"完全无关。
+    // ticks -> 微秒：必须先整除再取余累加，不能写成朴素式 `ticks * 1_000_000 / frequency`，
+    // 后者乘积会在约 10.6 天（10MHz 下）溢出 long.MaxValue 导致负数与差值失真。
     internal static long MicrosecondsOf(long ticks, long frequency)
     {
         if (frequency <= 0) return 0;

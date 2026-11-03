@@ -1,8 +1,7 @@
 namespace AEAssist.ACR.Shared.Planning;
 
 /// <summary>
-/// 一次随机判定已经掷出的结果，**由世界交给纯机制**，机制自己不取样
-/// （<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.3）。
+/// 一次随机判定已经掷出的结果，**由世界交给纯机制**，机制自己不取样。
 ///
 /// <para>
 /// 契约的原话是"纯机制接收显式 outcome，世界负责取样；planner 拿概率分布，不能拿世界 RNG 对象、

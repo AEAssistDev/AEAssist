@@ -31,7 +31,7 @@ Core 的公共异步出口 SHALL 返回 `ContextFreeTask` / `ContextFreeTask<T>`
 
 框架线程上 SHALL NOT 安装任何 ambient `SynchronizationContext`。
 
-`AEAssist4.Overlay` 工程 SHALL 豁免 CA2007（它依赖 `OverlayThread` 装的 `WindowsFormsSynchronizationContext`，WebView2/WinForms 的线程亲和要求裸 `await` 回 STA 线程）；`test/` 同样豁免（xunit 自带的上下文是良性的）。
+测试工程（`test/`）豁免 CA2007（xunit 自带的上下文是良性的）；生产工程一律受严格检查。
 
 #### Scenario: 有人在 Core 里裸 await Task
 

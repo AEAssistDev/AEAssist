@@ -54,20 +54,20 @@
 
 ## 当前计划
 
+- [诗人战斗算法攻坚与工程解耦计划](<plans/2026-11-04-bard-algorithmic-and-structural-roadmap.md>) — Phase 1–4：攻克 32 条门禁回归断言（团辅对齐与剪 DoT 治理）、PlannerState 扩容、BardPlannerBridge 三职责拆分与实机高保真验收。
 - [诗人 Top20 交付计划](<plans/2026-11-01-bard-top20-delivery-plan.md>) — W0 到 W6 七个阶段与各自的退出条件；主判据是逐副本 `P_effective` 比值 R，旧策略整体删除、不留过渡路径。
 - [诗人价值模型返工计划](<plans/2026-11-03-bard-value-model-rework.md>) — S1–S6 六步（换 ledger / 搜索加速与兄弟支配裁剪 / 整段轨迹 / 同父兄弟对训练目标 / 时间轴阶段图含血量轴 / 重跑认证），回答"离线指标一直涨、端到端一直不涨"；排在 W4b 之后、W5 之前。
 - [诗人 Top20 状态表](<plans/2026-11-01-bard-status.md>) — 阶段、门禁、保真、性能、数据、缺口六块的最新实测读数与出处；W0 明细在 `artifacts/reports/w0/`。
-- [诗人 Top20 门禁复核](<plans/2026-11-01-bard-gates-review.md>) — 对现行九步门禁的拟议变更，**未获确认前不生效**；现行判据仍以交付计划与 `combat-routine-release-baseline.md` 为准。
-- [诗人 Top20 解阻任务卡](<plans/2026-10-30-bard-top20-unblock.md>) — 本轮机制纠错与实测；下一步分 WP-MPC、WP-Teacher-dev、WP-Replay，不把 helper 或类型层完成当作生产接管/认证完成。
-- [诗人 Top20 Review 与执行补充](<plans/2026-10-30-bard-top20-refactor-review.md>) — 原审查、阶段记录及纠错；旧完成声明须结合解阻页复核。
-- [跨职业模型驱动战斗规划器重建计划](<plans/2026-10-26-model-based-combat-planner.md>) — 前序设计与阶段记录；当前聚焦诗人 Top20，第二职业暂停，不从旧 P0 标记推断实际进度。
 
 ## 归档（非现行）
 
-历史计划与实验记录保留决策与读数出处，**不作为现行依据**；现行参考见 [ai-acr/README.md](ai-acr/README.md)，负结果索引见 [ai-acr/negative-results.md](ai-acr/negative-results.md)。
+历史计划、实验记录与废弃契约保留决策与读数出处，**不作为现行依据**；现行参考见 [ai-acr/README.md](ai-acr/README.md)，负结果索引见 [ai-acr/negative-results.md](ai-acr/negative-results.md)。
 
+- [2026-11-01-bard-gates-review.md](archive/plans/2026-11-01-bard-gates-review.md) — 诗人 Top20 门禁复核：拟议变更清单（归档）。
+- [2026-10-30-bard-top20-unblock.md](archive/plans/2026-10-30-bard-top20-unblock.md) — 诗人 Top20 解阻任务卡：机制纠错与实测阶段记录（归档）。
+- [2026-10-30-bard-top20-refactor-review.md](archive/plans/2026-10-30-bard-top20-refactor-review.md) — 诗人 Top20 审查与执行补充：原审查与阶段记录（归档）。
+- [2026-10-26-model-based-combat-planner.md](archive/plans/2026-10-26-model-based-combat-planner.md) — 跨职业模型驱动战斗规划器重建计划：前序设计与阶段记录（归档）。
 - [2026-10-25-bard-ai-rebuild-program.md](archive/plans/2026-10-25-bard-ai-rebuild-program.md) — 评估面 → 事实层 → 环境层 → D0 天花板测量 → 训练与价值 → 版本升级演练。**2026-10-26 关闭**：A–C 与 D0/D1/D2/D6 交付；价格（D3）与续期价值（D4）两轮负结果，D5/X4/X5 按中止条款不做。
-
 - [2026-10-23-window-order-and-dot-timing.md](archive/plans/2026-10-23-window-order-and-dot-timing.md)
 - [2026-10-23-buff-coverage-and-distillation.md](archive/plans/2026-10-23-buff-coverage-and-distillation.md)
 - [2026-10-24-window-aware-policy-proposal.md](archive/plans/2026-10-24-window-aware-policy-proposal.md)
@@ -78,6 +78,11 @@
 - [2026-10-25-bard-ai-refactor-and-learning.md](archive/plans/2026-10-25-bard-ai-refactor-and-learning.md) — A/B 阶段与 T1–T7 的执行记录与读数出处。
 - [2026-10-26-bard-ai-structure-and-leftovers.md](archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md) — BardAI 结构与遗留项收敛：结构审计、`Experimental` 隔离补全、死件清理、目录落地、训练器 T0、W10 训练与契约（S1–S8）。
 
+### 归档契约（非现行）
+
+- [brd-prices-v1.md](archive/contracts/brd-prices-v1.md) — 影子价格 JSON：五个系数、NNLS 拟合、`tableHash` / `pricesHash`。**D3 已中止、代码已删（R4.3）**，本文仅存历史契约。
+- [brd-utility-v1.md](archive/contracts/brd-utility-v1.md) — D4 续期价值：44 个特征与出处、`utility.json` / `Utility.g.cs`、`utilityHash`、拟合值迭代与装载校验。**D4 已中止、代码已删（R4.3）**，本文仅存历史契约。
+
 ## 契约
 
 - [contracts/](contracts/) — 跨层机读契约：
@@ -87,18 +92,16 @@
   - [mechanics.md](contracts/mechanics.md) — 机制 profile 的 JSON schema、`tableHash` 算法、部署门。
   - [trajectory-v1.md](contracts/trajectory-v1.md) — episode JSONL 字段、seed/split 分区、配对 bootstrap。
   - [observation-v1.md](contracts/observation-v1.md) — 观察层的在途/新鲜度投影。
-- [brd-projection-v1.md](contracts/brd-projection-v1.md) — 观测 → `PlannerState` 的投影：`EmptyUnknown` 起点、三条已知性载体、五列字段矩阵（来源/单位/已知性/失效/消费者）、`PlanningHorizonEnd` 与 `CombatEnd` 分离。
+  - [brd-projection-v1.md](contracts/brd-projection-v1.md) — 观测 → `PlannerState` 的投影：`EmptyUnknown` 起点、三条已知性载体、五列字段矩阵（来源/单位/已知性/失效/消费者）、`PlanningHorizonEnd` 与 `CombatEnd` 分离。
   - [brd-kpi-v1.md](contracts/brd-kpi-v1.md) — 五原则 KPI 的机读契约：指标 id、公式、分母、采样时机与未测写法。
   - [brd-thresholds-v1.md](contracts/brd-thresholds-v1.md) — 相对门槛 JSON：`R`、样本下限、判定粒度、bootstrap 与刷新流程。
   - [brd-facts-v1.md](contracts/brd-facts-v1.md) — 职业事实 JSON：动作 / 状态 / 量谱字段、`factsHash` 与 `BardJobFacts` / `SimulatedActionSpec` 的对账。
-  - [brd-prices-v1.md](contracts/brd-prices-v1.md) — 影子价格 JSON：五个系数、NNLS 拟合、`tableHash` / `pricesHash`。**D3 已中止、代码已删（R4.3）**，本文仅存历史契约。
   - [brd-fidelity-v1.md](contracts/brd-fidelity-v1.md) — B6 事件级保真度：报告 schema、cast / DoT 窗口 / buff / damage 口径、阈值重定规则与首轮读数。
   - [fight-schedule.md](contracts/fight-schedule.md) — boss 轴 JSON 格式与边界规则。
   - [brd-axes-v1.md](contracts/brd-axes-v1.md) — 机器共识轴：逐秒可选中/目标数/停手投票、窗口合并、与人工轴 ±1000 ms 对比门、单 parse 草稿差异分类。
   - [brd-party-buffs-v1.md](contracts/brd-party-buffs-v1.md) — 队友 buff 相位（只读证据）：`applybuff`/`refreshbuff`/`removebuff` 的 source 分类、首次挂载与时长分布、逐秒覆盖、`n >= 10`；训练侧消费已于 2026-10-26 撤销（统一固定窗，见负结果 §18）。
   - [brd-decisions-v1.md](contracts/brd-decisions-v1.md) — 决策点数据集：`(状态, 候选集, 人类选择)`、例外分类、`partitionOk` / `worldAgrees` 对账、分层一致率与后悔分桶。
   - [brd-ceiling-v1.md](contracts/brd-ceiling-v1.md) — D0 一步改进：顺序贪心与逐帧优势上界的区分、120 秒折算、门与空值自检。
-  - [brd-utility-v1.md](contracts/brd-utility-v1.md) — D4 续期价值：44 个特征与出处、`utility.json` / `Utility.g.cs`、`utilityHash`、拟合值迭代与装载校验。**D4 已中止、代码已删（R4.3）**，本文仅存历史契约。
   - [brd-structure-v1.md](contracts/brd-structure-v1.md) — D6 结构参数坐标搜索：四个整数、写死网格、配对下界 / 噪声线 / 留出轴 / 墙钟的门算术与 `eval structure`。
   - [brd-top20-manifest-v1.md](contracts/brd-top20-manifest-v1.md) — R0 冻结清单：60 份 dev parse 的身份、逐份已知性（属性 / 装备 / 武器伤害 / 食物 / 队友 buff / 药水）、SHA256、报告级分组、按 report 的划分与 13 条门；`data audit` 的离线只读产物。
   - [brd-top20-score-v1.md](contracts/brd-top20-score-v1.md) — R0 计分尺子：等权 ratio of means、按 report 聚类的配对 bootstrap、单侧 5 % 分位下界与两侧精度区间、未取整阈值比较、模型误差证书下的保守下界、Holm 多重校正、按方向的 KPI 界与四种主张等级；`data score` 的离线只读产物。

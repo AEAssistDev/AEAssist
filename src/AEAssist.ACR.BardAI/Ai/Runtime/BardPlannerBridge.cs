@@ -43,7 +43,8 @@ public sealed class BardPlannerBridge
     // 于是 MPC 只覆盖了 22 发 GCD 里的 2 发，其余全由旧 `Select` 决定——
     // 而旧 `Select` 不认识"纷乱箭买 3 段辉煌箭"，`--combat-run` 的「纷乱箭加成 0 段」由此而来。
     //
-    // 取 18 个 GCD 周期（45 秒 = `GeneratedFacts.DotDurationMs`）。三条硬读数把它夹在中间：
+    // 历史上曾取 18 个 GCD 周期（45 秒 = `GeneratedFacts.DotDurationMs`），但当前事实已收敛至 15 个 GCD 周期
+    // （37.5 秒 = `PlanFeatures.LookAheadMs`，见下文详述）。历史上有三条硬读数把它夹在中间：
     //   ① **必须够长到装下"动作 → 转好 → 动作"**（3 个周期的那一版只做到这一步）；
     //   ② **必须够长到看见 DoT 的整段收益**：一条 DoT 挂 45 秒、每 3 秒一跳，而
     //      `PassiveValueOver`/`HorizonScore` 只算**区间内**的跳数。视界 7 500 ms 时
@@ -91,35 +92,6 @@ public sealed class BardPlannerBridge
     // 两边一旦分叉就会重演 2026-11-02 那次"模型把继续打估成继续等"的事故
     // （详见 `PlanFeatures.LookAheadMs` 的注释与 `negative-results.md` 第 81 条）。
     private const long EventHorizonMs = PlanFeatures.LookAheadMs;
-
-    /// <summary>
-    /// 按里程碑拉长视界时最多拉成固定视界的几倍。
-    ///
-    /// <para>
-    /// 2 倍的来源是"最坏也只多花一倍节点"：节点预算是固定的，视界翻倍时同样的预算覆盖
-    /// 双倍时间，单节点的有效覆盖减半。再大就进入"看得远但看得糊"的区间，而那一档的读数
-    /// 只表现为质量下降，看不出成因（36 格固定视界的实测就是这个形状）。
-    /// </para>
-    /// <para>
-    /// <b>本常量当前没有任何使用者</b>，因为"按里程碑拉长视界"（计划 §7a.2 ③）已实现并
-    /// 实测否掉，代码从树里摘掉了。保留常量与下表的唯一理由是让下一个人不必重跑一遍：
-    /// </para>
-    /// <list type="table">
-    /// <item><description>无条件拉到 2 倍上限 + 250 节点 ⇒ 聚合 24 608.53（−320.43）</description></item>
-    /// <item><description>加"里程碑够不着就不拉长"守卫 + 250 节点 ⇒ 24 850.69（−78.27）</description></item>
-    /// <item><description>同上 + 预算按比例放大 ⇒ 24 835.49（−93.47）</description></item>
-    /// <item><description>同上 + 预算放大到 8 倍（诊断臂）⇒ 24 794.05（−134.91）</description></item>
-    /// <item><description>因子临时设为 1（等于不拉长）⇒ <b>24 928.96，逐位回到基线</b></description></item>
-    /// </list>
-    /// <para>
-    /// 最后一行是关键：掉分全部来自视界本身，与内核的时间轴规则无关；8 倍预算那一路排除了
-    /// "预算不够"，加预算反而更差，说明长跨度本身在把决策拉偏——本帧真正被执行的只有方案
-    /// 第一步，而跨度一长，远端（两个都是下界近似）在总和里的权重变大，近似误差会顺着
-    /// 最优性反推到第一步。等 W4b 的可学价值函数经实测证明远端不劣于近端时再重开这一条。
-    /// 记录在 `docs/ai-acr/negative-results.md` 第 75 条。
-    /// </para>
-    /// </summary>
-    private const long MilestoneHorizonFactor = 2;
 
     // **内核的构造期视界：这里是"没有固定视界"。**
     //
@@ -170,13 +142,10 @@ public sealed class BardPlannerBridge
     // 在线搜索的步数上限。
     //
     // 这条数字必须**跟着视界走**，不能跟着"以前实测够用"走：一发 GCD 在方案里占三步
-    // （动作 → 动画锁结束 → GCD 转好），视界 12 格就要 36 步以上。曾写死 24
-    // （当时的视界只有 1800ms），视界涨到 12 格之后它成了真正的天花板：
-    // 播种走不到视界就返回空，`HasPlan` 恒假，读数只显示 `PlansAdopted = 0`。
-    // 按格数算再留一倍余量，保证"每个 GCD 格都给得起三步"。
-    // 它必须随 <see cref="EventHorizonMs"/> 一起涨：视界 18 格却留 12 格深度的那版，
-    // 深搜会在见到快照之前就撞深度上限（同一形状的缺陷，只是换了一侧）。
-    private const int PlanMaxDepth = 2 * 18 * 3;
+    // （动作 → 动画锁结束 → GCD 转好），当前视界为 15 格（37.5 秒 = `PlanFeatures.LookAheadMs`），
+    // 就要 45 步以上。按格数算再留一倍余量，保证"每个 GCD 格都给得起三步"。
+    // 它必须随 <see cref="EventHorizonMs"/> 一起保持一致：取 2 × 15 × 3 = 90。
+    private const int PlanMaxDepth = 2 * 15 * 3;
 
     // 单次搜索的**节点预算**：决定答案的那把尺子，线上与离线共用同一个常量。
     //
@@ -212,7 +181,6 @@ public sealed class BardPlannerBridge
 
     // 缓存里那份方案是"外部注入"还是"本类自算"。见 `AdoptPlan` 与 `StoreOwnPlan`。
     private bool _externalPlan;
-    private readonly ICombatRoutineClock? _clock;
     private readonly Func<long>? _clockMicroseconds;
     private readonly Func<PlannerState, long, float> _valueOf;
 
@@ -224,9 +192,6 @@ public sealed class BardPlannerBridge
     // 测试都不该被一个 159 KB 的产物拴住，它们用闭式兜底就能跑（那正是 W4b 之前的行为）。
     // 谁给了模型，谁就要接受"估值分布变了 ⇒ 方案可能变了"。
     private readonly LoadedPlanModel? _valueModel;
-
-    // 开关层的第一窗：见过任何一条开关状态之后才按周期判（见 ProjectTargets 之后的投影）。
-    private bool _burstWindowSeen;
 
     private readonly PlanAction[] _candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
     private long _lastPlanAttemptMs = long.MinValue;
@@ -286,7 +251,6 @@ public sealed class BardPlannerBridge
         _cache = new PlanReplanCache();
         _valueModel = valueModel;
         _valueOf = EstimateReturnToGo;
-        _clock = clock;
         if (clock is null)
             return;
 

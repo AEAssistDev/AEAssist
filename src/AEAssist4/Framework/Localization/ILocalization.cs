@@ -13,10 +13,10 @@ public interface ILocalization
 
     event Action? LanguageChanged;
 
-    // 注册外部翻译源（如 ACR package）。扫描 assembly 内嵌的 loc.{lang}.json 资源，原样合并到全局翻译字典。
+    // 注册外部翻译源（如 ACR package）。扫描 assembly 内嵌的 loc.{lang}.json 资源，补入全局翻译字典（内置表优先，外部源只补缺失的 key）。
     // sourceId 用于后续注销，通常为 package id。
     void RegisterTranslations(string sourceId, Assembly assembly);
 
-    // 注销外部翻译源，逐 key 移除该 source 注册的全部翻译。
+    // 注销外部翻译源并整体重建 overlay（该源贡献的 key 一并消失）。
     void UnregisterTranslations(string sourceId);
 }

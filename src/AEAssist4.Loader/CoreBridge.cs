@@ -87,7 +87,7 @@ public class CoreBridge
             var entryType = assembly.GetType(CoreEntryTypeName);
             if (entryType == null)
             {
-                _log.Error($"CoreEntry type not found in Core assembly");
+                _log.Error("CoreEntry type not found in Core assembly");
                 return;
             }
 

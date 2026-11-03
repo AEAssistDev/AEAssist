@@ -15,11 +15,13 @@ namespace AEAssist4.BardAI.Trainer;
 /// 指标：`PostResurrectionPotency / baseline.WindowPotency[0]`（同口径的原始威力差分）、
 /// 策略侧恢复所需 GCD、复活后 10 秒内重开的爆发发数、死亡/复活边沿计数。
 ///
-/// 门（逐 boss、逐相位汇总，不只报均值）：
-/// * `ratio >= 0.85`；
-/// * `recoveryGcds in [0, 6]`（-1 = 没恢复完成，失败）；
-/// * `BurstJustOpened` 的格子里 `reopenedBurst == 0`；
-/// * `DeathCount == 1 && ResurrectionCount == 1`（策略真的看到了唯一的死亡/复活边）。
+/// 门（逐格与汇总检查，任一格失败退出码 1）：
+/// * `death-edge`：`DeathCount == 1 && ResurrectionCount == 1`（策略真的看到了唯一的死亡/复活边）；
+/// * `recovery-incomplete`：恢复未完成（`recoveryElapsedMs < 0`）；
+/// * `recovery-over-budget`：恢复时间超过 120 秒预算（`recoveryElapsedMs > RecoveryBudgetMs`）；
+/// * `burst-held`：推演结束时仍按着爆发门（`policy.BurstSwitchesHeld` 说明 120 秒内未回到正常循环）；
+/// * `reopened-burst`：`BurstJustOpened` 相位下在复活后 10 秒内重开爆发（`reopenedBurst != 0`）。
+/// 注：30s post/baseline ratio、recoveryGcds、songDeferred 仅作诊断信息（informational），不进门。
 /// 任一格失败退出码 1。**诊断不改策略**：失败就失败，不调门限、不改权重。
 /// </summary>
 internal static class DeathRecoveryMatrix

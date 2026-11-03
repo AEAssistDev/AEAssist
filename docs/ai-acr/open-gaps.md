@@ -1,8 +1,8 @@
-> 回答什么问题 / 读者 / 不回答什么：回答「程序收口时还有哪些缺口、每条缺口的证据在哪、关掉它需要做什么」；读者是下一轮接手的人。不回答「为什么某条方向被否决」（见 [negative-results.md](negative-results.md)）、不回答当前读数（见 [readings.md](readings.md)）、不回答计划本身（归档在 [docs/archive/plans/](../../archive/plans/)）。
+> 回答什么问题 / 读者 / 不回答什么：回答「程序收口时还有哪些缺口、每条缺口的证据在哪、关掉它需要做什么」；读者是下一轮接手的人。不回答「为什么某条方向被否决」（见 [negative-results.md](negative-results.md)）、不回答当前读数（见 [readings.md](readings.md)）、不回答计划本身（归档在 [docs/archive/plans/](../archive/plans/)）。
 
 # 未关闭的缺口（2026-10-26 审计）
 
-审计对象是归档计划 [2026-10-25-bard-ai-rebuild-program.md](../../archive/plans/2026-10-25-bard-ai-rebuild-program.md) 的每一阶段：逐条核对「退出条件」与实际产物。下表只列**没有关掉**的东西；已经交付的部分见计划的执行状态表与 [readings.md](readings.md)。
+审计对象是归档计划 [2026-10-25-bard-ai-rebuild-program.md](../archive/plans/2026-10-25-bard-ai-rebuild-program.md) 的每一阶段：逐条核对「退出条件」与实际产物。下表只列**没有关掉**的东西；已经交付的部分见计划的执行状态表与 [readings.md](readings.md)。
 
 ## 阻断级
 

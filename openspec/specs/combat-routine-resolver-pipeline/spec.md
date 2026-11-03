@@ -32,12 +32,12 @@ resolver SHALL 只返回封闭集合 `NoDecision`、`Execute`、`StopLane`、`St
 - **WHEN** resolver 返回 `PlanRequest`，且宿主接受该请求
 - **THEN** 本帧不再产生动作提交，plan 序列从下一帧接管；若宿主以 `Busy` 或 `UnknownPlan` 拒绝，则按 `NoDecision` 继续询问同队列后续的 resolver
 
-### Requirement: resolver 的异常策略是封闭的
-每条 resolver SHALL 声明 `Continue` 或 `Disable`。出异常时，`Continue` SHALL 运行下一个 resolver；`Disable` SHALL 在当前发布内幂等地禁用该 resolver。异常 SHALL 记成有界值诊断，且不得逃逸执行阶段。
+### Requirement: resolver 的异常处理在调用边界受保护与隔离
+宿主调用每条 resolver 时 SHALL 在单次调用边界内进行异常捕获与隔离保护。resolver 回调抛出的任何异常 SHALL NOT 逃逸执行阶段打断整帧主循环。若抛出设置访问异常 `SettingAccessException`，宿主 SHALL 将其归类为设置故障 `SettingFault` 并停用当前轮转；若抛出其他未捕获异常，宿主 SHALL 记录调用失败诊断并作为无决策安全跳过，同队列后续 resolver 继续按顺序运行。
 
-#### Scenario: Resolver 使用 `Disable` 策略抛出异常
-- **WHEN** resolver 的回调抛出异常
-- **THEN** 本帧及后续帧都不再调用它，其他 resolver 继续按顺序运行
+#### Scenario: Resolver 回调抛出未捕获异常
+- **WHEN** resolver 的回调抛出未捕获异常
+- **THEN** 异常被调用边界捕获隔离且不冒泡逃逸，宿主记录调用失败诊断，同队列后续 resolver 继续按顺序运行
 
 ### Requirement: 候选选择只在本地进行
 resolver MAY 在内部选择候选，但宿主 SHALL NOT 跨 resolver 比较分数，也 SHALL NOT 暴露通用的意图提交 API。

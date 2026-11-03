@@ -3,6 +3,7 @@ using AEAssist4.Framework.Windows;
 
 namespace AEAssist4.CombatRoutine.Ui;
 
+// ACR 作者 UI 运行期会话接口：持有单个 ACR 的配置快照、热键、预设与持久化状态。
 public interface IRotationUiSession : IAsyncDisposable
 {
     SettingsOwner Owner { get; }

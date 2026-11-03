@@ -366,7 +366,7 @@ public class BardReferenceKpiFactReaderTests
     [Fact]
     public void ReadingTheSameDatasetTwiceGivesTheSameFacts()
     {
-        var dataset = Dataset(
+        FflogsCachedDataset BuildDataset() => Dataset(
             durationMs: 120_000,
             bosses: [20L],
             events:
@@ -379,7 +379,12 @@ public class BardReferenceKpiFactReaderTests
                 Targetability(40_000, 20, 1),
             ]);
 
-        Assert.Equal(Signature(Read(dataset)), Signature(Read(dataset)));
+        var first = Read(BuildDataset());
+        var second = Read(BuildDataset());
+
+        Assert.NotSame(first, second);
+        Assert.NotEmpty(Signature(first));
+        Assert.Equal(Signature(first), Signature(second));
     }
 
     // ── 爆发窗投影差 / DoT 快照倍率 / 末段刷新 ───────────────────────────────

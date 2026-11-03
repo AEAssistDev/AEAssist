@@ -75,7 +75,7 @@ public static class App
         services.GetRequiredService<IFramework>().Update += OnFrameworkUpdate;
     }
 
-    // Priority：越小越先；未标记的排到最后。
+    // Priority：越小越先执行。
     private static int GetUpdatePriority(IFrameworkUpdate update) => update.Priority;
 
     // 每帧服务的收集：剔除环境声明排除的那些，再按 Priority 排序。

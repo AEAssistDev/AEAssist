@@ -85,8 +85,8 @@ internal sealed class MemApiDuty : IMemApiDuty
     public unsafe byte? LevelSyncLevel()
     {
         // 这个 `gameMain == null` 分支今天**不可达**：`GameMain.Instance()` 取不到时直接抛
-        // `InvalidOperationException`，不会返回 null（判据与可达化改法见
-        // `MemApi/AGENTS.md` 的"哪些守卫今天是死代码"一节）。别因为测不到就删掉它。
+        // `InvalidOperationException`，不会返回 null（判据与死分支说明见
+        // `MemApi/AGENTS.md` 的"Instance() 的两种读不到"一节）。别因为测不到就删掉它。
         var gameMain = FFXIVClientStructs.FFXIV.Client.Game.GameMain.Instance();
         if (gameMain == null) return null;
         var currentContentID = gameMain->CurrentContentFinderConditionId;
@@ -106,12 +106,9 @@ internal sealed class MemApiDuty : IMemApiDuty
         return _clientState.TerritoryType;
     }
 
-    // **本任务是"只挡住解引用"，不是修好它**：签名返回 `byte`（不可空），而 0 的语义是"天气晴朗"——
-    // 所以读不到时**没有保守值可取**，返回 0 是个乐观值。目标槽位 `EncounterSnapshot.WeatherId`
-    // 本来就是 `byte?`（"未知"该由 null 表达），改签名不在本任务允许的范围内，所以这条信息丢失照旧。
-    // 与 `MockMemApiDuty.cs:26` 今天的 `?? 0` 至少是一致的，已记进任务报告 concerns。
-    // 别再顺手把它改成"读不到就抛"——那会让一次天气读取失败带走整帧。
-    // 这个 `env != null` 分支今天不可达（`EnvManager.Instance()` 抛而不返回 null），同 `LevelSyncLevel`。
+    // 天气读不到时返回 0（乐观值），因为签名是不可空 byte；改签名会牵动 EncounterSnapshot.WeatherId。
+    // 不能改成抛——一次天气读取失败不该带走整帧。
+    // 该 env != null 分支今天不可达（EnvManager.Instance() 抛而不返回 null，见 MemApi/AGENTS.md 的"Instance() 的两种读不到"一节）。
     public unsafe byte GetWeatherId()
     {
         var env = FFXIVClientStructs.FFXIV.Client.Graphics.Environment.EnvManager.Instance();

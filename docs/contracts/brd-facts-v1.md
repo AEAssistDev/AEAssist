@@ -1,4 +1,4 @@
-﻿> 回答什么问题 / 读者 / 不回答什么：回答「动作 / 状态 / 量谱事实」的**机读形状**——`facts.json` 的字段、每个字段的出处与证据等级、`factsHash` 的规范 JSON 与 SHA-256 规则，以及它与现有 `BardJobFacts` / `SimulatedActionSpec` 的差异；读者是写 B5 数据管道、生成器与重放工程的人。不回答价格（见 [brd-prices-v1.md](brd-prices-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答机制裁决的执行顺序（见 [mechanics.md](mechanics.md) 与 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答「动作 / 状态 / 量谱事实」的**机读形状**——`facts.json` 的字段、每个字段的出处与证据等级、`factsHash` 的规范 JSON 与 SHA-256 规则，以及它与现有 `BardJobFacts` / `SimulatedActionSpec` 的差异；读者是写 B5 数据管道、生成器与重放工程的人。不回答价格（见已归档契约 [brd-prices-v1.md](../archive/contracts/brd-prices-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答机制裁决的执行顺序（见 [mechanics.md](mechanics.md) 与 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）。
 
 > 状态：**B5 已落地（生成 + 对账，不换表）**。`schema = "brd-facts-v1"`、`version = 1`；`facts.json` 由 `facts-export` 生成，`Facts.g.cs` 由 Codegen 生成；`SimulatedActionSpecs.BardDefaults` 仍是手写源，整表替换留给 X3。字段名以本文件为准。
 
@@ -298,7 +298,7 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 
 # 不做什么
 
-- 不做价格与门槛：那是 [brd-prices-v1.md](brd-prices-v1.md) 与 [brd-thresholds-v1.md](brd-thresholds-v1.md)。
+- 不做价格与门槛：那是已归档的 [brd-prices-v1.md](../archive/contracts/brd-prices-v1.md) 与现行的 [brd-thresholds-v1.md](brd-thresholds-v1.md)。
 - 不记录策略偏好、训练参数或 `BardTuning`：facts 是职业事实，不是可调项。
 - 不搬 `BardPotencyScalings` / `BardLinearPotencyScalings` / `BardHitScalings` / `BardDamageModifiers` / `BardRateModifiers` / `BardGaugeRules` 这六张表（见「事实源范围」）。
 

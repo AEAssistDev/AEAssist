@@ -1,5 +1,6 @@
 # Bard Top20 解阻：真实帧 MPC、完整回报教师与因果重放
 
+> **归档（非现行）**：本轮机制纠错与实测已完成并交付，后续工作由现行交付计划接管，已移入归档。
 日期：2026-10-30。静态审查起点：`HEAD 43b794f`（审查开始时工作区 clean）。本页是纠错决定与后续任务卡，配合[原始审查计划](<2026-10-30-bard-top20-refactor-review.md>)使用；代码行号指审查时的实现，后续修改可能使行号移动。
 
 > **交付边界：本轮已修正三项机制，并完成构建、回归与真实缓存重放对照，详见 §7。运行 MPC 接管、完整 teacher 与因果 replay 仍未实施。** 本文及旧计划/边界表已纠正错误完成声明；不得把计划文字、类型容器、helper 测试通过写成生产链已经闭合。没有新下载 FFLogs、读取凭据或运行实机。
@@ -17,39 +18,39 @@
 
 ### 2.1 反复投影与绝对推进冲突的真正原因
 
-[生产桥:583–628](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L583-L628>)先从真实帧投影，再调用回路，并另行推进模拟状态。[RunPlannerLoop:1166–1228](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L1166-L1228>)调用 `loop.Step(_state, declared, out _, in observation)`，还以 250 ms 间隔限制重规划。
+[生产桥:583–628](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L583-L628>)先从真实帧投影，再调用回路，并另行推进模拟状态。[RunPlannerLoop:1166–1228](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L1166-L1228>)调用 `loop.Step(_state, declared, out _, in observation)`，还以 250 ms 间隔限制重规划。
 
-[StepAdvance:338–366](<../../src/AEAssist.ACR.Shared/Planning/PlanExecutionLoop.cs#L338-L366>)从本帧真实投影重新推导下一事件，再要求 `atMs.DueAtMs == wantedAtMs`。但缓存路径包含此前搜索假定已经发生的动作、效果与事件，真实投影不保证包含这些假设。[负结果 §20](<../ai-acr/negative-results.md#L337-L357>)记录了 `now=5650`、缓存 `advance=5900`、重新推导 `kernelNext=7650`，于是 `LateArrival/StalePlan`；尝试采用 `next` 后仍是 `attempts=20 / adopted=20 / steps=0`。
+[StepAdvance:338–366](<../../../src/AEAssist.ACR.Shared/Planning/PlanExecutionLoop.cs#L338-L366>)从本帧真实投影重新推导下一事件，再要求 `atMs.DueAtMs == wantedAtMs`。但缓存路径包含此前搜索假定已经发生的动作、效果与事件，真实投影不保证包含这些假设。[负结果 §20](<../../ai-acr/negative-results.md#L337-L357>)记录了 `now=5650`、缓存 `advance=5900`、重新推导 `kernelNext=7650`，于是 `LateArrival/StalePlan`；尝试采用 `next` 后仍是 `attempts=20 / adopted=20 / steps=0`。
 
 这不是“所有绝对时间缓存都不可能”，而是把**假想轨迹的下一事件**当成**真实环境必须出现的下一事件**。冻结投影会失去权威事实；同帧追时会虚构真实时间；放宽相等判断没有补齐缺失因果。
 
-更严重的是，[StepAction:414–422](<../../src/AEAssist.ACR.Shared/Planning/PlanExecutionLoop.cs#L414-L422>)在真实宿主提交前执行 `IsLegal → _kernel.Apply → StepsExecuted++ → AdvanceCursor`。即使丢弃 `next`，缓存游标仍已改变。仅修好 advance，可能开始跳过从未真实提交的动作。
+更严重的是，[StepAction:414–422](<../../../src/AEAssist.ACR.Shared/Planning/PlanExecutionLoop.cs#L414-L422>)在真实宿主提交前执行 `IsLegal → _kernel.Apply → StepsExecuted++ → AdvanceCursor`。即使丢弃 `next`，缓存游标仍已改变。仅修好 advance，可能开始跳过从未真实提交的动作。
 
 **裁决：生产 bridge 停止调用 `PlanExecutionLoop.Step`；保留搜索内部模拟推进。** 不以 `LoopStepsExecuted > 0` 验收线上接管，不再执行[旧计划:528](<2026-10-30-bard-top20-refactor-review.md#L528>)“同帧追时或暂停投影”的错误二选一。
 
 ### 2.2 等待被擦除，token 又被提前消费
 
-- [TryReadFirstIntent:502–542](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L502-L542>)先对齐过去的推进步，随后又跳过全部推进步，包括未来的等待，并给动作写 `NotBefore=now`。这会把“等到未来再打”改成“现在合法就打”。
-- [GCD lane:287–307](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L287-L307>)在返回意图前 `ConsumeFirstIntent`、`RecordGcd`；[oGCD lane:376–394](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L376-L394>)同样提前消费并记提交诊断。
-- [现有首意图测试:449–476](<../../test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs#L449-L476>)使用 `ResolveGcd + Use(world)`，没有经过宿主窗口、`ValidateLive`、`Request` 拒绝路径，不能证明消费时机正确。
+- [TryReadFirstIntent:502–542](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L502-L542>)先对齐过去的推进步，随后又跳过全部推进步，包括未来的等待，并给动作写 `NotBefore=now`。这会把“等到未来再打”改成“现在合法就打”。
+- [GCD lane:287–307](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L287-L307>)在返回意图前 `ConsumeFirstIntent`、`RecordGcd`；[oGCD lane:376–394](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L376-L394>)同样提前消费并记提交诊断。
+- [现有首意图测试:449–476](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs#L449-L476>)使用 `ResolveGcd + Use(world)`，没有经过宿主窗口、`ValidateLive`、`Request` 拒绝路径，不能证明消费时机正确。
 
 **裁决：MPC 首版没有生产轨迹游标可消费。** lane 返回候选只写候选诊断；执行记忆只读真实提交/结算历史。首个尚未发生的推进步意味着 `Wait`，不得跳过它去拿后面的动作。
 
 ### 2.3 “唯一链”与约束接线仍未闭合
 
-[GCD 恢复 DoT:260–274](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L260-L274>)、[oGCD 恢复歌:356–369](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L356-L369>)仍在 token 之前自动择优；[GCD 旧 Select:313](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L313>)、[oGCD 旧 Select:397](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L397>)仍可在 token 不提供动作时接管。`Free/Weave` 也不能成为第二套策略选招的许可。
+[GCD 恢复 DoT:260–274](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L260-L274>)、[oGCD 恢复歌:356–369](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L356-L369>)仍在 token 之前自动择优；[GCD 旧 Select:313](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L313>)、[oGCD 旧 Select:397](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L397>)仍可在 token 不提供动作时接管。`Free/Weave` 也不能成为第二套策略选招的许可。
 
-[生产约束合并:469–485](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L469-L485>)仍按 `ai.bard:` 前缀过滤并 `ReplaceAll([])` 后重添；已有的 [ContributeMerged:93](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardConstraintSource.cs#L93>)尚未接入该路径。[RecordGcd helper:719–720](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L719-L720>)也仍存在。因此[原计划:281](<2026-10-30-bard-top20-refactor-review.md#L281>)关于这些已删除/已接线的表述不能作为当前完成证据。
+[生产约束合并:469–485](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L469-L485>)仍按 `ai.bard:` 前缀过滤并 `ReplaceAll([])` 后重添；已有的 [ContributeMerged:93](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardConstraintSource.cs#L93>)尚未接入该路径。[RecordGcd helper:719–720](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L719-L720>)也仍存在。因此[原计划:281](<2026-10-30-bard-top20-refactor-review.md#L281>)关于这些已删除/已接线的表述不能作为当前完成证据。
 
 **裁决：先断生产调用，再另包清理遗留类型。** 不把一次 MPC 接管扩大成全仓旧目录删除。恢复的禁止条件进入同一约束/合法性来源；恢复要选哪招也交同一求解器。
 
 ### 2.4 “尾项非零才是价值标签”是错误验收
 
-[ComputeIsValueEstimate:145–148](<../../src/AEAssist.ACR.Shared/Planning/PlanTeacherLabel.cs#L145-L148>)用 `Math.Abs(horizonScore) + Math.Abs(terminalValue) > 0f` 判定标签是不是价值估计；[对应测试:592–617](<../../test/AEAssist4.Planner.Tests/PlanTeacherTests.cs#L592-L617>)明确断言两尾项为零就必须为 false。[滚动教师测试:356–398](<../../test/AEAssist4.Planner.Tests/PlanRollingTeacherTests.cs#L356-L398>)也把 `ReturnToGo == cumulative reward` 当成否定理由。
+[ComputeIsValueEstimate:145–148](<../../../src/AEAssist.ACR.Shared/Planning/PlanTeacherLabel.cs#L145-L148>)用 `Math.Abs(horizonScore) + Math.Abs(terminalValue) > 0f` 判定标签是不是价值估计；[对应测试:592–617](<../../../test/AEAssist4.Planner.Tests/PlanTeacherTests.cs#L592-L617>)明确断言两尾项为零就必须为 false。[滚动教师测试:356–398](<../../../test/AEAssist4.Planner.Tests/PlanRollingTeacherTests.cs#L356-L398>)也把 `ReturnToGo == cumulative reward` 当成否定理由。
 
 正确关系是：从被标注状态开始，完整执行到**真实终局**的未来累计奖励，就是有效的 Monte Carlo return。真终局 `V=0` 正确；因此 `return == 累计未来奖励` 不构成缺陷。非法的是把短搜索窗口冒充战斗终点、混入 root 之前的历史收益，或没有来源地补尾值，不是“尾值恰好为零”。非终局 bootstrap 的预测也可能合法地等于零，不能凭数值识别来源。
 
-[PlanRollingTeacher:105](<../../src/AEAssist.ACR.Shared/Planning/PlanRollingTeacher.cs#L105>)每段写 `state.CombatEndMs = horizon`，不能直接称完整终局教师。[CLI:175–181](<../../tools/AEAssist4.Planner.Cli/Program.cs#L175-L181>)单次 `LabelAll` 也不是多次独立 rollout；[Aggregate:327–395](<../../src/AEAssist.ACR.Shared/Planning/PlanTeacher.cs#L327-L395>)只是可复用的聚合原语。
+[PlanRollingTeacher:105](<../../../src/AEAssist.ACR.Shared/Planning/PlanRollingTeacher.cs#L105>)每段写 `state.CombatEndMs = horizon`，不能直接称完整终局教师。[CLI:175–181](<../../../tools/AEAssist4.Planner.Cli/Program.cs#L175-L181>)单次 `LabelAll` 也不是多次独立 rollout；[Aggregate:327–395](<../../../src/AEAssist.ACR.Shared/Planning/PlanTeacher.cs#L327-L395>)只是可复用的聚合原语。
 
 **裁决：根据 root、真实终止原因、信息来源判定标签可训练性；不得为了让标志为 true 伪造非零 tail。** 证据等级与终止原因仍正交：窗口内最优可以是 `Proven`，但不因此变成完整终局回报。
 
@@ -59,7 +60,7 @@
 
 ### 3.1 实施顺序与固定接口选择
 
-1. 在现成的 [Rotation.OnUpdate / Events:93–95](<../../src/AEAssist4.CombatRoutine.Contracts/Rotation/Rotation.cs#L93-L95>)接 owner 与反馈；[当前 rotation 装配:77–103](<../../src/AEAssist.ACR.BardAI/BardAiRotationEntry.cs#L77-L103>)尚未接这两条。不要新造 ABI。
+1. 在现成的 [Rotation.OnUpdate / Events:93–95](<../../../src/AEAssist4.CombatRoutine.Contracts/Rotation/Rotation.cs#L93-L95>)接 owner 与反馈；[当前 rotation 装配:77–103](<../../../src/AEAssist.ACR.BardAI/BardAiRotationEntry.cs#L77-L103>)尚未接这两条。不要新造 ABI。
 2. owner 每个启用且发布的决策帧只运行一次：同步控制和约束、读已结算执行历史、投影真实帧、做一次有预算搜索，输出本帧 `Action` 或 `Wait(reason,nextReviewAt)`。不持有借用的帧对象；跨调用只留纯值。
 3. 生产 bridge 不调用模拟执行回路，也不把自身权威状态推进到未来。搜索内部仍可用 `_kernel.Apply/AdvanceToNextEvent` 展开候选；结果只提取**当前首步**。若首步是未来推进，输出等待，不穿过推进找动作。
 4. 两 lane 只读同一份本帧决策：只有归属 lane、已到期且真实复检合法的动作可返回意图；另一 lane、等待、失效、无 incumbent 都不选替代招。移除生产旧 `Select`、恢复自动择优、选择时 `ConsumeFirstIntent/RecordGcd` 与伪提交统计。
@@ -68,7 +69,7 @@
 
 ### 3.2 反馈接缝，不加事务系统
 
-[调度器:402–428](<../../src/AEAssist4/Modules/CombatRoutine/Scheduling/CombatScheduler.cs#L402-L428>)已有 `Settle → OnUpdate → Select → Commit`；[提交路径:630–663](<../../src/AEAssist4/Modules/CombatRoutine/Scheduling/CombatScheduler.cs#L630-L663>)在真实 `Request` 成功后才产生 `AttemptId`、记录 `Submitted` 并投递事件。[Deliver:873–878](<../../src/AEAssist4/Modules/CombatRoutine/Scheduling/CombatScheduler.cs#L873-L878>)刷新包视图；[ExecutionHistory:39–61](<../../src/AEAssist4.CombatRoutine.Contracts/CombatFrame/ExecutionHistory.cs#L39-L61>)包含 attempt、动作、施法者、目标、时间和状态。
+[调度器:402–428](<../../../src/AEAssist4/Modules/CombatRoutine/Scheduling/CombatScheduler.cs#L402-L428>)已有 `Settle → OnUpdate → Select → Commit`；[提交路径:630–663](<../../../src/AEAssist4/Modules/CombatRoutine/Scheduling/CombatScheduler.cs#L630-L663>)在真实 `Request` 成功后才产生 `AttemptId`、记录 `Submitted` 并投递事件。[Deliver:873–878](<../../../src/AEAssist4/Modules/CombatRoutine/Scheduling/CombatScheduler.cs#L873-L878>)刷新包视图；[ExecutionHistory:39–61](<../../../src/AEAssist4.CombatRoutine.Contracts/CombatFrame/ExecutionHistory.cs#L39-L61>)包含 attempt、动作、施法者、目标、时间和状态。
 
 实现仅需：lane 返回时暂存本帧候选的 frame/action/target；`Submitted` 事件凭 `AttemptId` 查历史，匹配本帧候选后才建立提交关联。现有帧内同步、至多一次请求顺序足够，无需新增 token 传输协议。高优先级抢占、窗口拒绝、`ValidateLive` 失败或 `Request=false` 没有匹配的成功提交，因此不消费、不记成已执行；下一帧重新规划。
 
@@ -82,7 +83,7 @@
 
 **验收 4 已闭合：`ContributeMerged` 接入生产路径。**
 
-- [BardResolver.Refresh:493–536](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L493-L536>) 原来自己拼这份合并：按 `Source.StartsWith("ai.bard:")` 数出"外部的"、`ReplaceAll([])`、再逐条 `TryAdd` 回来、最后 `Contribute` 一遍。那是计划 §3.1 第 6 条点名的两处错——按前缀误删同前缀的第二个生产者，以及清空那一瞬间版本"非空 → 空 → 非空"跳两次。现在改走 [ContributeMerged:93](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardConstraintSource.cs#L93>)：贡献先落暂存集 → 按**精确来源**保留别人的 → 一次原子替换。
+- [BardResolver.Refresh:493–536](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L493-L536>) 原来自己拼这份合并：按 `Source.StartsWith("ai.bard:")` 数出"外部的"、`ReplaceAll([])`、再逐条 `TryAdd` 回来、最后 `Contribute` 一遍。那是计划 §3.1 第 6 条点名的两处错——按前缀误删同前缀的第二个生产者，以及清空那一瞬间版本"非空 → 空 → 非空"跳两次。现在改走 [ContributeMerged:93](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardConstraintSource.cs#L93>)：贡献先落暂存集 → 按**精确来源**保留别人的 → 一次原子替换。
 - 读数三层转发：`BardResolver` / `BardPolicy` 各加 `LastConstraintCount`、`LastConstraintVersion`、`ConstraintVersionChanges`、`ConstraintRebuilds`。
 - **同时修掉一个自己发现的真缺陷**：约束重建原本在 `BardDecisionLoop.TryBeginRefresh` 那道"每帧一次"的门**之前**，于是同一帧被 GCD 与 oGCD 两条 lane 各重建一次。内容不变时版本不动，所以这个"重建两次"在版本读数上完全看不出来（实测 100 帧里 `ConstraintRebuilds` 比版本变化多 1，`Expected: 103 / Actual: 104`）；代价是每帧多一次 256 格合并数组分配。已把整段移到门之后——门之后与"投影 → 搜索"同属本帧唯一一次刷新，"约束必须在搜索之前是最新的"这条仍然成立。
 - 回归 `TheProductionResolverKeepsTheConstraintVersionStableAcrossHundredFrames`（`test/AEAssist4.CombatRoutine.Tests/BardConstraintWiringTests.cs`）：走**生产 resolver**（`BardPolicy.ResolveGcd`）连续 100 帧，判据四句——① `ConstraintVersionChanges` 一次都不涨；② 中途塞进来的同前缀外部约束（`ai.bard: timeline window (planner constraint)`，`ExternalHeld`）100 帧后仍在；③ 玩家真的按下停爆发后版本必须涨一次；④ 同帧两条 lane 只重建一次（`ConstraintRebuilds + 1`）。
@@ -216,7 +217,7 @@ P5 两条）；`Planner.Tests` **764/0**；`BardAI.Fidelity` **157/0**；`Top20B
 2. 标签 root 是被标注状态；累计 root 之后的未来收益，不能带入过去 ledger。真实终局尾值为零。预算/步数/时间截止必须记录 `truncated`，终点未知也不冒充终局；首版不做 bootstrap。
 3. 同一 root 用独立 seed 续跑，记录均值、样本方差、有效 rollout 数及总尝试数；`n=1` 方差不可估，保留 `NaN` 而非假零。截断样本首版不进训练，但报告数量、覆盖率和失败原因，不能把幸存样本均值包装成全样本估计。确定性 toy 不为凑次数重复同一条轨迹。
 4. 改掉“非零 tail 才有效”的标志和测试；保留截断不得冒充终局、真终局不携带非零未来尾值的约束。
-5. 先复用现有[单隐层 PlanMlp:4–46](<../../src/AEAssist.ACR.Shared/Planning/PlanMlp.cs#L4-L46>)：固定开发配置 `68 → 64 ReLU → 1`，MSE、Adam `lr=1e-3`、batch `128`、最多 `100` epochs、验证 patience `10`、梯度 clip `1`、seed `7`。这只是可复现的开发起点，不是已调优配置，不为 smoke 扩成两隐层。
+5. 先复用现有[单隐层 PlanMlp:4–46](<../../../src/AEAssist.ACR.Shared/Planning/PlanMlp.cs#L4-L46>)：固定开发配置 `68 → 64 ReLU → 1`，MSE、Adam `lr=1e-3`、batch `128`、最多 `100` epochs、验证 patience `10`、梯度 clip `1`、seed `7`。这只是可复现的开发起点，不是已调优配置，不为 smoke 扩成两隐层。
 6. 按 episode 分组划分，不能同轨迹相邻状态泄漏到验证集；归一化和标签尺度只拟合训练集。tiny complete-return 数据证明能拟合，固定 seed 复现；导出/重载预测一致、黄金向量一致，复用既有 bundle 唯一 loader 判据。
 
 **完成判据：下文验收 5–7 全过，报告显式标注未认证；不以训练 loss 下降代替外部保真或游戏效果结论。**
@@ -227,9 +228,9 @@ P5 两条）；`Planner.Tests` **764/0**；`BardAI.Fidelity` **157/0**；`Top20B
 
 | 项 | 落点 | 读数 |
 |---|---|---|
-| 验收 5：`IsValueEstimate` 判据 | [PlanTeacherLabel:145–148](<../../src/AEAssist.ACR.Shared/Planning/PlanTeacherLabel.cs#L145-L148>) 改为 `ComputeIsValueEstimate(float returnToGo, PlanEpisodeTermination termination)` | 旧三参签名删除；真终局+零回报 ⇒ true；五档截断 ⇒ false |
-| 验收 6：滚动教师不再钉终点 | [PlanRollingTeacher:104–106](<../../src/AEAssist.ACR.Shared/Planning/PlanRollingTeacher.cs#L104-L106>) 删去 `state.CombatEndMs = horizon`；接缝截断与搜索截断分离 | `Planner.Tests` 756/0（当时） |
-| 验收 7：训练器 | 新增 [PlanMlpTrainer.cs](<../../src/AEAssist.ACR.Shared/Planning/PlanMlpTrainer.cs>) | `Planner.Tests` **762 / Failed 0**，其中 `PlanMlpTrainerTests` 6 条 |
+| 验收 5：`IsValueEstimate` 判据 | [PlanTeacherLabel:145–148](<../../../src/AEAssist.ACR.Shared/Planning/PlanTeacherLabel.cs#L145-L148>) 改为 `ComputeIsValueEstimate(float returnToGo, PlanEpisodeTermination termination)` | 旧三参签名删除；真终局+零回报 ⇒ true；五档截断 ⇒ false |
+| 验收 6：滚动教师不再钉终点 | [PlanRollingTeacher:104–106](<../../../src/AEAssist.ACR.Shared/Planning/PlanRollingTeacher.cs#L104-L106>) 删去 `state.CombatEndMs = horizon`；接缝截断与搜索截断分离 | `Planner.Tests` 756/0（当时） |
+| 验收 7：训练器 | 新增 [PlanMlpTrainer.cs](<../../../src/AEAssist.ACR.Shared/Planning/PlanMlpTrainer.cs>) | `Planner.Tests` **762 / Failed 0**，其中 `PlanMlpTrainerTests` 6 条 |
 | 验收 7：CLI 入口 | `train-model [--starts N] [--budget N] [--out PATH]` | `--starts 8 --budget 50000` ⇒ exit 0，`reloadDrift=0` |
 
 **装置前提 1：真实战斗终点必须落在采样起点之后一个视界以内。** 完整回报标签的定义是"从被标注状态走到真实终局"，而 `PlanCurriculum` 的视界是 600–20 000。用 `BardPlanningKernel(60_000)` 当固定终点时，每个采样起点都在 60 000 之前、视界又远小于它 ⇒ `Termination` 恒为 `HorizonReached` ⇒ **一条完整回报都产不出来**，而报错只会说"样本太少"。`train-model` 因此按阶段把每个起点的 `CombatEndMs` 钉在"起点 + 本阶段视界"。这不是把搜索视界冒充终点：终点是给定并标注到的，换视界同时换终点，而"换了终点还算不算同一个问题"由标签自己的 `Termination` 回答。
@@ -260,11 +261,11 @@ train-model: uncertified hidden=64 epochs=35 best=25 train=369.96 validation=0.3
 
 ### 5.1 现有证据与必须保留的事实
 
-- [FflogsEvent:64–66](<../../tools/AEAssist4.BardAI.Trainer/Fflogs/FflogsEvent.cs#L64-L66>)已有 `PacketId`。但[日志 buff 合并:248–316](<../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityLogEvents.cs#L248-L316>)只在新 `applybuff` 打开区间时生成 proc anchor；区间内 `refreshbuff` 被合并，不能恢复每一次真实 grant。[FindAnchor:352–366](<../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityLogEvents.cs#L352-L366>)还是按时间回看最近 cast。
-- [v2 ReadHawksEye:327–347](<../../tools/AEAssist4.BardAI.Trainer/Fflogs/FflogsV2Importer.cs#L327-L347>)已经读取 apply 和 refresh；问题不是它完全没读 refresh，而是后续[按 OrdinalBefore 归因:24–64](<../../tools/AEAssist4.BardAI.Trainer/Fflogs/FflogsV2ProcScript.cs#L24-L64>)仍丢失 packet 级原因。
-- [cast-only 推断:123–165](<../../tools/AEAssist4.BardAI.Trainer/Benchmark/ProcScriptDeriver.cs#L123-L165>)为让后面的 proc 动作可达，向前多个候选处补 grant；[世界 ProcAllows:296–323](<../../test/AEAssist4.Simulation/SimulatedCombatWorld.Effects.cs#L296-L323>)将逐动作证据通道与全局回看通道作 OR。这不是一份严格的观测 grant 脚本。
-- [世界 RefreshOnly 判定:156–223](<../../test/AEAssist4.Simulation/SimulatedCombatWorld.Effects.cs#L156-L223>)用刚到期记录恢复可刷新性，[宽限常量:73](<../../test/AEAssist4.Simulation/SimulatedCombatWorld.cs#L73>)为 `1_900 ms`。它把“应用晚于 cast”的时序误差变成“到期后还能复活”的机制特权。
-- [严格匹配器:79–160](<../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityStrictMatcher.cs#L79-L160>)已有 used 标记、动作/lane/目标键及 unmatched 表。这是一对一计数的正确骨架，应保留，不退回按相近时间反复复用事件。
+- [FflogsEvent:64–66](<../../../tools/AEAssist4.BardAI.Trainer/Fflogs/FflogsEvent.cs#L64-L66>)已有 `PacketId`。但[日志 buff 合并:248–316](<../../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityLogEvents.cs#L248-L316>)只在新 `applybuff` 打开区间时生成 proc anchor；区间内 `refreshbuff` 被合并，不能恢复每一次真实 grant。[FindAnchor:352–366](<../../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityLogEvents.cs#L352-L366>)还是按时间回看最近 cast。
+- [v2 ReadHawksEye:327–347](<../../../tools/AEAssist4.BardAI.Trainer/Fflogs/FflogsV2Importer.cs#L327-L347>)已经读取 apply 和 refresh；问题不是它完全没读 refresh，而是后续[按 OrdinalBefore 归因:24–64](<../../../tools/AEAssist4.BardAI.Trainer/Fflogs/FflogsV2ProcScript.cs#L24-L64>)仍丢失 packet 级原因。
+- [cast-only 推断:123–165](<../../../tools/AEAssist4.BardAI.Trainer/Benchmark/ProcScriptDeriver.cs#L123-L165>)为让后面的 proc 动作可达，向前多个候选处补 grant；[世界 ProcAllows:296–323](<../../../test/AEAssist4.Simulation/SimulatedCombatWorld.Effects.cs#L296-L323>)将逐动作证据通道与全局回看通道作 OR。这不是一份严格的观测 grant 脚本。
+- [世界 RefreshOnly 判定:156–223](<../../../test/AEAssist4.Simulation/SimulatedCombatWorld.Effects.cs#L156-L223>)用刚到期记录恢复可刷新性，[宽限常量:73](<../../../test/AEAssist4.Simulation/SimulatedCombatWorld.cs#L73>)为 `1_900 ms`。它把“应用晚于 cast”的时序误差变成“到期后还能复活”的机制特权。
+- [严格匹配器:79–160](<../../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityStrictMatcher.cs#L79-L160>)已有 used 标记、动作/lane/目标键及 unmatched 表。这是一对一计数的正确骨架，应保留，不退回按相近时间反复复用事件。
 
 ### 5.2 固定实施决定
 
@@ -272,7 +273,7 @@ train-model: uncertified hidden=64 epochs=35 best=25 train=369.96 validation=0.3
 2. **grant 流与持续区间是两个产物。** 每条有证据的 apply/refresh 都保留 grant 记录；持续区间仍可合并用于 uptime，但绝不能从合并后的 on 区间反推 grant。一个 packet 可有合法多段伤害、多个效果；按效果事件身份去重，不把全部压成一条，也不把同一 grant 重复计数。
 3. **v2 grant-only 与 cast-only 推断分开。** 有 v2 grant 观测时，脚本只发有因果证据的 grant，不 OR 旧全局序号回看、不补最近前驱、不与随机采样混用。显式空 grant 脚本表示零次 grant，不等于“无脚本，恢复随机”。只有 cast 的输入保留独立的推断/假设证据等级与独立报告，不能通过混合脚本冒充 v2 精确复现。已知数据缺口要报覆盖不足，不能用推断填完后仍标 exact。
 4. **按效果拆时刻，不给所有事件加同一个延迟。** 在动作 cast/snapshot 边界冻结所需量谱、增伤与暴击/直击等快照；对确实延迟应用的目标伤害/DoT/减益，排入带目标身份、快照和到期时刻的因果事件队列；自身即时状态、资源消耗等按对应事实在即时边处理。延迟包只使用冻结数据，不在落地时重读已经变化的 buff。具体即时/延迟分类来自事实与 packet 证据，不靠整场拟合常数。
-5. **去掉 1.9 秒复活宽限必须与因果队列同包。** 不先删宽限让整场 DoT 崩掉，也不继续扩大宽限。队列区分 cast 时刷新资格/快照与目标应用时刻；到期/移除/目标消失同刻有确定顺序。只有在合法因果动作捕获了刷新资格时才按规则应用；cast 时本就不存在或已真正过期的 DoT，不得因“最近到期”而复活。改写[现有宽限测试:166–229](<../../test/AEAssist4.CombatRoutine.Tests/Bard/B1aSemanticsTests.cs#L166-L229>)，用真实因果夹具替换“刚过期还能续”的期待，不是简单删测试。
+5. **去掉 1.9 秒复活宽限必须与因果队列同包。** 不先删宽限让整场 DoT 崩掉，也不继续扩大宽限。队列区分 cast 时刷新资格/快照与目标应用时刻；到期/移除/目标消失同刻有确定顺序。只有在合法因果动作捕获了刷新资格时才按规则应用；cast 时本就不存在或已真正过期的 DoT，不得因“最近到期”而复活。改写[现有宽限测试:166–229](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/B1aSemanticsTests.cs#L166-L229>)，用真实因果夹具替换“刚过期还能续”的期待，不是简单删测试。
 6. **保留双 target。** packet 因果关系、延迟效果、DoT 槽、快照、到期、跳伤和计数都保留目标身份及生命周期；不能为了匹配把 add 合并为 boss。同一 cast 对两目标的合法效果各自计入，目标消失后不投递到另一目标。
 7. **计数一对一，禁止 recall > 1。** cast 与效果按各自事件类型和分母匹配，不混用“一发多段”与“多发 cast”。保留 `matched + unmatchedLog == logTotal`、`matched + unmatchedWorld == worldTotal`；`matched <= min(logTotal, worldTotal)`，分母非零时 recall/precision 均在 `[0,1]`。无分母报不可测；禁止用夹紧到 1 隐藏重复计数。
 
@@ -284,7 +285,7 @@ train-model: uncertified hidden=64 epochs=35 best=25 train=369.96 validation=0.3
 - 双目标、两条 DoT 同时到期与错开到期、目标提前消失：分别保留，绝不串目标；真正缺失的 DoT 不能被 Iron Jaws 新造。
 - 多段伤害、重复输入、缺一个 log/world 事件：计数守恒，recall/precision 不超过 1，unmatched 表非空时整场汇总不能丢失。
 
-测试落点优先复用[v2 导入测试](<../../test/AEAssist4.CombatRoutine.Tests/Dataset/FflogsV2ImporterTests.cs>)、[保真门测试](<../../test/AEAssist4.BardAI.Fidelity/FidelityGateTests.cs>)、[世界语义测试](<../../test/AEAssist4.CombatRoutine.Tests/Bard/B1aSemanticsTests.cs>)。先合成夹具过因果与计数，再用冻结真实数据报告回归；不得把旧回看 OR 带来的高 recall 当作新实现必须原样保留的正确性证据。
+测试落点优先复用[v2 导入测试](<../../../test/AEAssist4.CombatRoutine.Tests/Dataset/FflogsV2ImporterTests.cs>)、[保真门测试](<../../../test/AEAssist4.BardAI.Fidelity/FidelityGateTests.cs>)、[世界语义测试](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/B1aSemanticsTests.cs>)。先合成夹具过因果与计数，再用冻结真实数据报告回归；不得把旧回看 OR 带来的高 recall 当作新实现必须原样保留的正确性证据。
 
 ### 5.4 2026-10-30 实施记录（WP-Replay 第一遍）
 
@@ -368,8 +369,8 @@ DoT 读数一分未涨、6 条基线回归转红 ⇒ 那组数字不是可用的
 
 | 位置 | 曾经的改法 |
 |---|---|
-| [TrainingWorld.cs](../../tools/AEAssist4.BardAI.Trainer/TrainingWorld.cs) | `SecondaryTargetObjectId = 8`；`Create(..., bool secondTarget = false)` 在真时多放一个敌对实体 |
-| [DirectWorldReplay.cs](../../tools/AEAssist4.BardAI.Trainer/Facts/DirectWorldReplay.cs) | `Run(...)` 末尾加 `bool secondTarget = false`；`HostileTargetFor(row, secondTarget)`——日志 `Target` 写 `party` 的敌对动作落第二落点 |
+| [TrainingWorld.cs](../../../tools/AEAssist4.BardAI.Trainer/TrainingWorld.cs) | `SecondaryTargetObjectId = 8`；`Create(..., bool secondTarget = false)` 在真时多放一个敌对实体 |
+| [DirectWorldReplay.cs](../../../tools/AEAssist4.BardAI.Trainer/Facts/DirectWorldReplay.cs) | `Run(...)` 末尾加 `bool secondTarget = false`；`HostileTargetFor(row, secondTarget)`——日志 `Target` 写 `party` 的敌对动作落第二落点 |
 
 读数：
 
@@ -384,9 +385,9 @@ DoT 读数一分未涨、6 条基线回归转红 ⇒ 那组数字不是可用的
 
 | 位置 | 改法 |
 |---|---|
-| [FidelityFightRunner.cs](../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityFightRunner.cs) | `WorldDotWindows` 找"同状态的下一个事件"时**同时比目标**：`events[next].TargetObjectId != current.TargetObjectId` 也 `continue` |
-| [FidelityMeasurement.cs](../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityMeasurement.cs) | `CollectWorldTicks` 补 `tick.TargetId != window.TargetId` |
-| [FidelityFightRunner.cs](../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityFightRunner.cs) | `WorldDotTicks` 加 `long bossActorId` 参数：`> 0` 时把世界的 ObjectId 换算成日志 actor id，`<= 0` 保留原值（identity 与两条平移控制臂是**世界自比自**） |
+| [FidelityFightRunner.cs](../../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityFightRunner.cs) | `WorldDotWindows` 找"同状态的下一个事件"时**同时比目标**：`events[next].TargetObjectId != current.TargetObjectId` 也 `continue` |
+| [FidelityMeasurement.cs](../../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityMeasurement.cs) | `CollectWorldTicks` 补 `tick.TargetId != window.TargetId` |
+| [FidelityFightRunner.cs](../../../tools/AEAssist4.BardAI.Trainer/Facts/FidelityFightRunner.cs) | `WorldDotTicks` 加 `long bossActorId` 参数：`> 0` 时把世界的 ObjectId 换算成日志 actor id，`<= 0` 保留原值（identity 与两条平移控制臂是**世界自比自**） |
 
 **新增回归**：`FidelityGateTests.WorldTicksOnAnotherTargetAreNeverCountedForThisWindow`（`FidelityGateTests` 45 → 46）——同一窗口里另一个目标也有 3 跳，按状态算会得到 6 跳；判据 `Windows == 1` / `Passed == 1` / `CoverageExcess == 0` / `WorldTicks == 3`。变异（去掉 `tick.TargetId != window.TargetId`）⇒ 单条红 `Expected: 1 / Actual: 0`，恢复后 163 / 0。
 
@@ -523,13 +524,13 @@ reason 与 `dotOffTarget` 口径说明按实测数字重写（不留"重放永�
 
 | # | 必须观察到的行为 | 代码/测试落点 |
 |---|---|---|
-| 1 | 真实 scheduler 下，窗口关、ValidateLive 拒绝、Request=false 均不产生 Submitted，也不推进执行记忆；成功恰好关联一次 AttemptId，终态重复不重记；高优先级抢占不消费候选 | [宿主提交:630–663](<../../src/AEAssist4/Modules/CombatRoutine/Scheduling/CombatScheduler.cs#L630-L663>)；改造[绕过宿主的测试:449–476](<../../test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs#L449-L476>)；「一次 AttemptId / 终态不重记」两条在 [AttemptLedgerTests](<../../test/AEAssist4.CombatRoutine.Tests/Scheduling/AttemptLedgerTests.cs>) 与 [CombatSchedulerTests](<../../test/AEAssist4.CombatRoutine.Tests/Scheduling/CombatSchedulerTests.cs>)（见 §3.4 末条） |
-| 2 | 同帧两 lane 仅一次规划、至多一次请求；真实状态 NowMs 等于 frame；生产不模拟执行 Apply/Advance，不以 LoopStepsExecuted 增长为成功 | [桥:583–628](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L583-L628>)；替换[钉住旧缺口的测试:662–693](<../../test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs#L662-L693>) |
-| 3 | `[future advance, action]` 在未来前只等待；无 incumbent/拒绝/过期不旧 fallback；控制与目标变化当帧撤销，不被 250 ms 挡住；deadline 有/无 incumbent 两支均覆盖 | [首意图提取:502–542](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L502-L542>)；反转[旧 fallback 期待:489–503](<../../test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs#L489-L503>) |
-| 4 | 生产 resolver 连续 100 帧稳定非空约束不翻版本，双 lane 不翻版本，toggle 只变一次；同包前缀但非本来源约束不删除 | [生产合并:469–485](<../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L469-L485>)；已有[helper 测试:413–509](<../../test/AEAssist4.CombatRoutine.Tests/PlanConstraintSourceTests.cs#L413-L509>)必须补生产接线覆盖 |
-| 5 | 完整真实终局 G 可以等于累计未来奖励且 tail=0；截断不能当终局，合法零 bootstrap 也不因数值零失去来源；不伪造非零尾项 | 改[错误数值判据测试:592–617](<../../test/AEAssist4.Planner.Tests/PlanTeacherTests.cs#L592-L617>)；保留[终止语义:72–116](<../../test/AEAssist4.Planner.Tests/PlanTeacherTerminationTests.cs#L72-L116>)与[终局尾值:327–346](<../../test/AEAssist4.Planner.Tests/PlanTeacherTerminationTests.cs#L327-L346>) |
-| 6 | 手算中途 root 到固定真实终点；root 之前收益不入标签，搜索 horizon 不改 CombatEnd；截断首版不训练且报告覆盖；同 root 独立 seed 均值/样本方差正确，n=1 方差 NaN | [滚动 teacher:105](<../../src/AEAssist.ACR.Shared/Planning/PlanRollingTeacher.cs#L105>)；[聚合测试:182–228](<../../test/AEAssist4.Planner.Tests/PlanTeacherTerminationTests.cs#L182-L228>) |
-| 7 | tiny complete-return 数据可拟合；固定 seed 可复现；episode 分组、train-only 归一化；导出/重载同预测与黄金向量；非有限/错 hash 拒载；报告标明未认证 | [现有模型](<../../src/AEAssist.ACR.Shared/Planning/PlanMlp.cs>)与[bundle 测试](<../../test/AEAssist4.Planner.Tests/PlanModelBundleTests.cs>) |
+| 1 | 真实 scheduler 下，窗口关、ValidateLive 拒绝、Request=false 均不产生 Submitted，也不推进执行记忆；成功恰好关联一次 AttemptId，终态重复不重记；高优先级抢占不消费候选 | [宿主提交:630–663](<../../../src/AEAssist4/Modules/CombatRoutine/Scheduling/CombatScheduler.cs#L630-L663>)；改造[绕过宿主的测试:449–476](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs#L449-L476>)；「一次 AttemptId / 终态不重记」两条在 [AttemptLedgerTests](<../../../test/AEAssist4.CombatRoutine.Tests/Scheduling/AttemptLedgerTests.cs>) 与 [CombatSchedulerTests](<../../../test/AEAssist4.CombatRoutine.Tests/Scheduling/CombatSchedulerTests.cs>)（见 §3.4 末条） |
+| 2 | 同帧两 lane 仅一次规划、至多一次请求；真实状态 NowMs 等于 frame；生产不模拟执行 Apply/Advance，不以 LoopStepsExecuted 增长为成功 | [桥:583–628](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L583-L628>)；替换[钉住旧缺口的测试:662–693](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs#L662-L693>) |
+| 3 | `[future advance, action]` 在未来前只等待；无 incumbent/拒绝/过期不旧 fallback；控制与目标变化当帧撤销，不被 250 ms 挡住；deadline 有/无 incumbent 两支均覆盖 | [首意图提取:502–542](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs#L502-L542>)；反转[旧 fallback 期待:489–503](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs#L489-L503>) |
+| 4 | 生产 resolver 连续 100 帧稳定非空约束不翻版本，双 lane 不翻版本，toggle 只变一次；同包前缀但非本来源约束不删除 | [生产合并:469–485](<../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs#L469-L485>)；已有[helper 测试:413–509](<../../../test/AEAssist4.CombatRoutine.Tests/PlanConstraintSourceTests.cs#L413-L509>)必须补生产接线覆盖 |
+| 5 | 完整真实终局 G 可以等于累计未来奖励且 tail=0；截断不能当终局，合法零 bootstrap 也不因数值零失去来源；不伪造非零尾项 | 改[错误数值判据测试:592–617](<../../../test/AEAssist4.Planner.Tests/PlanTeacherTests.cs#L592-L617>)；保留[终止语义:72–116](<../../../test/AEAssist4.Planner.Tests/PlanTeacherTerminationTests.cs#L72-L116>)与[终局尾值:327–346](<../../../test/AEAssist4.Planner.Tests/PlanTeacherTerminationTests.cs#L327-L346>) |
+| 6 | 手算中途 root 到固定真实终点；root 之前收益不入标签，搜索 horizon 不改 CombatEnd；截断首版不训练且报告覆盖；同 root 独立 seed 均值/样本方差正确，n=1 方差 NaN | [滚动 teacher:105](<../../../src/AEAssist.ACR.Shared/Planning/PlanRollingTeacher.cs#L105>)；[聚合测试:182–228](<../../../test/AEAssist4.Planner.Tests/PlanTeacherTerminationTests.cs#L182-L228>) |
+| 7 | tiny complete-return 数据可拟合；固定 seed 可复现；episode 分组、train-only 归一化；导出/重载同预测与黄金向量；非有限/错 hash 拒载；报告标明未认证 | [现有模型](<../../../src/AEAssist.ACR.Shared/Planning/PlanMlp.cs>)与[bundle 测试](<../../../test/AEAssist4.Planner.Tests/PlanModelBundleTests.cs>) |
 
 ### 6.1 2026-11-01 复验（逐项点名跑，不靠全量绿代替）
 
@@ -560,7 +561,7 @@ reason 与 `dotOffTarget` 口径说明按实测数字重写（不留"重放永�
   两套求解器值函数不兼容），见 §8.1 与 `negative-results.md` §40。
 - 认证冻结世界后的正式发布门：需要真实 FFLogs 凭据与实机，**属于认证阻断，不报为通过**。
 
-[DecisionObservationTests](<../../test/AEAssist4.CombatRoutine.Tests/Bard/DecisionObservationTests.cs>)当前主要覆盖 pending/history/freshness，不包含“候选返回后宿主拒绝不得 RecordGcd”的完整回归；不能把它当作验收 1 的替代品。
+[DecisionObservationTests](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/DecisionObservationTests.cs>)当前主要覆盖 pending/history/freshness，不包含“候选返回后宿主拒绝不得 RecordGcd”的完整回归；不能把它当作验收 1 的替代品。
 
 ## 7. 本轮机制修正、证据与实测
 
@@ -572,7 +573,7 @@ reason 与 `dotOffTarget` 口径说明按实测数字重写（不留"重放永�
 | 诗心满层仍增加 Soul Voice | 两侧 `GrantRepertoire` 按成功 grant 次数加5 SV，不按可见层数增量；SV上限100。世界 `CappedRepertoireStillGrantsSoulVoice`、内核 `RepertoireCapFollowsTheSongButDoesNotStopSoulVoice` | AP/WM 满层不阻止SV增长；自然判定和EA共用后果入口 |
 | 贤者歌 EA 即时减少共享 CD | 世界动作 `ApplyGaugeEffect` 后立即 drain pending recast；内核当场减组CD。世界 `EmpyrealInBalladImmediatelyAdvancesTheBloodletterGroup`、内核 `EmpyrealInBalladGrantsSoulVoiceAndAdvancesRecastImmediately` | EA后CD 14400→6900，推进1ms后6899，不二次结算；SV+5、不积诗心层 |
 
-行为回归落点：[世界测试](<../../test/AEAssist4.CombatRoutine.Tests/SimulatedCombatWorldTests.cs>)、[内核数值测试](<../../test/AEAssist4.Planner.Tests/Jobs/Bard/BardMechanicsNumberTests.cs>)。新字段贯通技能表→facts-export→Codegen→生成事实→内核动作表，并进入 tableHash；未手改生成物。[事实逐字段对账](<../../test/AEAssist4.BardAI.Fidelity/FactsReconciliationTests.cs>)及[hash敏感性测试](<../../test/AEAssist4.CombatRoutine.Tests/Bard/MechanicsProfileManifestTests.cs>)补充布尔字段与消费顺序断言。
+行为回归落点：[世界测试](<../../../test/AEAssist4.CombatRoutine.Tests/SimulatedCombatWorldTests.cs>)、[内核数值测试](<../../../test/AEAssist4.Planner.Tests/Jobs/Bard/BardMechanicsNumberTests.cs>)。新字段贯通技能表→facts-export→Codegen→生成事实→内核动作表，并进入 tableHash；未手改生成物。[事实逐字段对账](<../../../test/AEAssist4.BardAI.Fidelity/FactsReconciliationTests.cs>)及[hash敏感性测试](<../../../test/AEAssist4.CombatRoutine.Tests/Bard/MechanicsProfileManifestTests.cs>)补充布尔字段与消费顺序断言。
 
 - factsHash：`a1fba106c1c4948831179d6727c5ca4fce585d9ad6d59ab0fc4fb7fc176b23dd`。
 - tableHash：`bf0e39fba5be4fe336719a21b66ee5a4d81cfc07f0bc193779d65147bd24a8fb`。profile仍是研究口径；hash一致不等于机制已获外部认证，尤其量谱算法变更不全在动作表hash覆盖内。
@@ -582,12 +583,12 @@ reason 与 `dotOffTarget` 口径说明按实测数字重写（不留"重放永�
 
 [官方诗人职业指南](<https://na.finalfantasyxiv.com/jobguide/bard/>)给出 EA 获得诗心、每次诗心增加5 SV、Barrage增强一次RA/Shadowbite等规则；本轮用本地缓存交叉核对，不把官方文字无法区分的状态共存行为靠猜测实现。
 
-- 41份缓存中，13次RA在128与3861共存时，13/13仅移除128（0–2ms），3861继续保留至少2496ms。例如[缓存事件](<../../artifacts/fflogs/v2/GMVC9JRTn4Ndj2vW/f5/events.jsonl#L5850>)相对战斗时刻138226ms。
+- 41份缓存中，13次RA在128与3861共存时，13/13仅移除128（0–2ms），3861继续保留至少2496ms。例如[缓存事件](<../../../artifacts/fflogs/v2/GMVC9JRTn4Ndj2vW/f5/events.jsonl#L5850>)相对战斗时刻138226ms。
 - 同歌、同gaugeID的满层状态仍SV+5：AP观察237次、WM12次；另MB在0诗心层时SV+5观察510次。`sourceID=null`不能直接等同数据无用；复用已有量谱解码，但同报告多诗人时仍须单独证明actor归属，不能拿职业层面证据冒充逐parse身份。
 - proc packet审计：1142条apply与19条refresh，共1161次鹰眼grant，均能按source/packet/extraAbility关联到0–2ms内的cast；其中379条鹰眼、80条BlastReady在同毫秒排序中先于cast，故必须双遍join。[FFLogs calculateddamage说明](<https://cn.fflogs.com/scripting-api-docs/ff/interfaces/RpgLogs.CalculatedDamageEvent.html>)与[xivanalysis适配器](<https://github.com/xivanalysis/xivanalysis/blob/dawntrail/src/reportSources/legacyFflogs/eventAdapter/translate.ts>)也区分动作、伤害计算与执行事件。
 - cast-only倒推得到1761次grant，packet观测为1161次；逐事件比较有650次假grant及50次真实遗漏。OR回看不是单纯换候选位置，而会白送运气。
 - cast→calculateddamage观测为0ms；cast→实际damage中位延迟：IJ624ms、毒1293ms、风1292ms、RA/Burst1470ms、Apex1069ms、Blast1648ms。不能把所有效果整体平移同一个常数。
-- 27条DoT状态记录满足 `cast < expiry/remove < apply`，支持cast捕获刷新资格后延迟应用，不支持到期后cast仍能复活。例[IJ cast](<../../artifacts/fflogs/v2/16wByGTpaPXvb7WH/f1/events.jsonl#L13086-L13087>)在312642ms，[移除与应用](<../../artifacts/fflogs/v2/16wByGTpaPXvb7WH/f1/events.jsonl#L13107-L13111>)分别为313176与313266ms。1.9秒宽限暂保留，按WP-Replay同包替换。
+- 27条DoT状态记录满足 `cast < expiry/remove < apply`，支持cast捕获刷新资格后延迟应用，不支持到期后cast仍能复活。例[IJ cast](<../../../artifacts/fflogs/v2/16wByGTpaPXvb7WH/f1/events.jsonl#L13086-L13087>)在312642ms，[移除与应用](<../../../artifacts/fflogs/v2/16wByGTpaPXvb7WH/f1/events.jsonl#L13107-L13111>)分别为313176与313266ms。1.9秒宽限暂保留，按WP-Replay同包替换。
 
 ### 7.3 验证结果与范围
 
@@ -600,18 +601,18 @@ dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --bard-smoke
 dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify
 ```
 
-- [完整Release构建](<../../artifacts/reports/top20-unblock/release-build-final.txt>)：成功，0警告/0错误。
-- [Planner完整回归](<../../artifacts/reports/top20-unblock/planner-tests.txt>)：753，Failed0。
-- [Fidelity合成门禁](<../../artifacts/reports/top20-unblock/fidelity-tests-final.txt>)：153，Failed0。它不是60parse外部认证。
-- [Combat完整回归](<../../artifacts/reports/top20-unblock/combat-tests-final.txt>)：Total1559，Errors0，Failed2，NotRun1。两条失败为此前边界文档已承认的宿主问题：`DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements` expected117100/actual139100；`PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety` expected1/actual2。未修改它们来压绿；不能宣称全套通过。
-- `--bard-smoke`退出0；[本次Simulator日志](<../../Output/Release/Simulator/Log/Log-2026103023.log>)未见 `Framework update ... threw` 或 `OnUpdateFrame error`。这是场景启动烟测，不是长战斗策略验收。
-- Codegen verify逐字节一致；新增字段对账、布尔切换与消费顺序hash断言补齐后，[最终定向回归](<../../artifacts/reports/top20-unblock/targeted-tests-final.txt>)121条、Failed0，Fidelity全套再跑153条、Failed0。独立只读审查未发现三项修复的阻断bug。
+- [完整Release构建](<../../../artifacts/reports/top20-unblock/release-build-final.txt>)：成功，0警告/0错误。
+- [Planner完整回归](<../../../artifacts/reports/top20-unblock/planner-tests.txt>)：753，Failed0。
+- [Fidelity合成门禁](<../../../artifacts/reports/top20-unblock/fidelity-tests-final.txt>)：153，Failed0。它不是60parse外部认证。
+- [Combat完整回归](<../../../artifacts/reports/top20-unblock/combat-tests-final.txt>)：Total1559，Errors0，Failed2，NotRun1。两条失败为此前边界文档已承认的宿主问题：`DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements` expected117100/actual139100；`PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety` expected1/actual2。未修改它们来压绿；不能宣称全套通过。
+- `--bard-smoke`退出0；[本次Simulator日志](<../../../Output/Release/Simulator/Log/Log-2026103023.log>)未见 `Framework update ... threw` 或 `OnUpdateFrame error`。这是场景启动烟测，不是长战斗策略验收。
+- Codegen verify逐字节一致；新增字段对账、布尔切换与消费顺序hash断言补齐后，[最终定向回归](<../../../artifacts/reports/top20-unblock/targeted-tests-final.txt>)121条、Failed0，Fidelity全套再跑153条、Failed0。独立只读审查未发现三项修复的阻断bug。
 
 旧固定seed快照相应迁移：Selection 29092.31→29470.97；off重放提交5208→5339、GCD2790→2866、oGCD2418→2473、mean potency64741→68346。Barrage短窗模型探针改为只量首发，避免把保留鹰眼的后续资源收益混成两段额外伤害。**这些是机制改正后的尺子迁移，不是策略提升或Top20结论。**
 
 ### 7.4 冻结真实60parse的修正前后对照（非认证）
 
-报告位于[本轮产物目录](<../../artifacts/reports/top20-unblock/>)，分别为 `before-reference*.json` 与 `after-reference*.json`；同一输入只改上述机制，使用report-only，没有调低阈值。
+报告位于[本轮产物目录](<../../../artifacts/reports/top20-unblock/>)，分别为 `before-reference*.json` 与 `after-reference*.json`；同一输入只改上述机制，使用report-only，没有调低阈值。
 
 | 旧测量口径 | lindwurm | m1s | m2s |
 |---|---:|---:|---:|

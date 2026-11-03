@@ -87,8 +87,7 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
         // 为什么必须有这道闸：plan 的触发条件写在 ACR 的 resolver 里，而对一次"提交被拒"（射程/视线/
         // 目标失效）**作者拿不到任何回调**——`ValidateLive` 失败时不创建 attempt，于是没有执行事件。
         // 作者因此无法为这种失败实现退避：它的条件依旧成立（比如"没有歌在唱"），只能每帧重触发。
-        // 实测（2026-10-17 真机）：一个首步必然失败的 plan 以 ~26 次/秒 的节奏激活→重试 3 次→中止，
-        // 每秒往共享日志里灌约 200 行，把 10MB 上限的滚动日志冲掉——那份日志是排查一切问题的唯一落盘痕迹。
+        // 若不节流，一个首步必然失败的 plan 会以高频节奏反复激活、重试并中止，冲掉滚动日志。
         //
         // 节流窗口内返回 `Busy`（"这个 plan 现在拿不到宿主"，与"已有 plan 在运行"同一个语义档），
         // 于是 `ResolverLaneRunner` 按既有约定**继续往下扫**：低优先规则照常兜底，
@@ -144,9 +143,6 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
         return (null, policy, false);
     }
 
-    // 步骤预算的"能动"判定：手空着（动画锁清零、没在读条）、本周期没被关闸。
-    // 这一步最近给的意图落在 GCD 槽位时，还要 GCD 已经进排队窗口——不然一个紧跟在上个 GCD 后面的
-    // GCD 步骤会把整份预算烧在等 GCD 转好上，永远轮不到自己那一拍。
     // 倒计时的逐帧观测 + 取消处置。**必须排在 `CheckBoundaries` 之前**：步骤预算的"能不能动"
     // 要读这一帧的取消判定，晚一帧就多烧一帧预算，也可能多出去一发动作。
     //
@@ -164,6 +160,9 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
         diagnostics.Record($"PlanCountdownCancelled:{plan.PlanKey}");
     }
 
+    // 步骤预算的"能动"判定：手空着（动画锁清零、没在读条）、本周期没被关闸。
+    // 这一步最近给的意图落在 GCD 槽位时，还要 GCD 已经进排队窗口——不然一个紧跟在上个 GCD 后面的
+    // GCD 步骤会把整份预算烧在等 GCD 转好上，永远轮不到自己那一拍。
     public bool CanStepAct(in ExecutionHostState state, in ExecutionWindow window)
     {
         if (state.IsCasting || state.AnimationLockMs > 0 || window.ClosedForCycle)

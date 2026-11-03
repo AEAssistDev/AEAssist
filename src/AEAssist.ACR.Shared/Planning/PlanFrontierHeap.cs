@@ -38,7 +38,7 @@ internal sealed class PlanFrontierHeap
 
     // **节点对象回收池。**
     //
-    // `Slot` 里按值内联了一个 `PlannerState`（7 536 字节），所以每次 `Push` 都会分配约 7.5 KB。
+    // `Slot` 里按值内联了一个 `PlannerState`（7760 字节，见 <see cref="PlanCapacity.StateByteBudget"/>），所以每次 `Push` 都会分配约 7.8 KB。
     // 实测一个节点平均入队 3.3 次 ⇒ 每节点 24.7 KB 垃圾，2000 节点的一帧就是 49 MB——
     // 那不是"分配慢"，而是把 gen0 拖成每一帧多次回收（基准读数 p99 11.5 ms 的绝大部分）。
     //
@@ -60,13 +60,12 @@ internal sealed class PlanFrontierHeap
         SiftUp(_items.Count - 1);
     }
 
-    /// <summary>带插入序号的条目：同键时序号小者（先入）优先，复现旧实现的稳定顺序。</summary>
     /// <summary>
     /// 带插入序号的条目：同键时序号小者（先入）优先，复现旧实现的稳定顺序。
     ///
     /// <para>
-    /// **必须是引用类型，不能是 struct。** 实测依据：`Entry` 内含 `PlannerState`（7776 字节），
-    /// 若 `Slot` 是值类型，`List<Slot>` 每个元素就是 7.8KB，而 `List` 倍增扩容要**整体拷贝**。
+    /// **必须是引用类型，不能是 struct。** 实测依据：`Entry` 内含 `PlannerState`（7760 字节，见 <see cref="PlanCapacity.StateByteBudget"/>），
+    /// 若 `Slot` 是值类型，`List<Slot>` 每个元素就是约 7.8 KB，而 `List` 倍增扩容要**整体拷贝**。
     /// 展开一个节点会入队约 34 个条目，`List` 要长到 64 槽 ⇒ 累计拷贝约 900KB。
     /// 实测吻合：`budget=0` 分配 64 B，`budget=1` 分配 **917 872 B**——
     /// 那 917KB 全在**第一个节点展开时**，不是逐节点成本。
@@ -135,25 +134,14 @@ internal sealed class PlanFrontierHeap
     /// 若改成"堆只能保证父先于子"，就在 60 个节点上退化成 `steps=0`（实测复现）。
     /// </para>
     /// </summary>
-    private static bool RanksBefore(in Entry a, in Entry b)
-    {
-        var rankA = float.IsNaN(a.Score) ? float.NegativeInfinity : a.Score;
-        var rankB = float.IsNaN(b.Score) ? float.NegativeInfinity : b.Score;
-        if (rankA != rankB)
-            return rankA > rankB;
-
-        // 同分（含两个都是 NaN）⇒ 更深的优先。
-        return (a.Path?.Length ?? 0) > (b.Path?.Length ?? 0);
-    }
-
     /// <summary>
     /// **比较键**：把 (f, 深度) 压成一个可全序比较的值，使"同分取最深"成为
     /// **全局可维持**的堆不变量。
     ///
     /// <para>
-    /// 单纯用 `RanksBefore` 做父子比较时，堆只保证"父不劣于子"，而"全局最深"是一个
+    /// 单纯以节点分数做父子比较时，堆只保证"父不劣于子"，而"全局最深"是一个
     /// 全局性质：当很多节点同分时，一个深节点可能埋在另一棵子树里永远不会浮上来。
-    /// 把深度编进键里之后，最深者一定在堆顶——这才是旧线性扫描的等价语义。
+    /// 把深度编进键（<see cref="SortKey"/>）里之后，最深者一定在堆顶——这才是旧线性扫描的等价语义。
     /// </para>
     /// </summary>
     private readonly record struct SortKey(double Primary, int Depth, long NegSequence) : IComparable<SortKey>

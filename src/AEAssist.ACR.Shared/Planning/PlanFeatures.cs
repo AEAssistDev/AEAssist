@@ -80,7 +80,7 @@ public static class PlanFeatures
     /// 原来只有一个"量谱槽数"，那是"我记了几个字段"，不是"现在是哪首歌、几个诗心"。
     /// </para>
     /// <para>
-    /// 与 `Mp` 那次的形状完全一样（第 82 条）：教师侧 `CreateStart` 把量谱写满，
+    /// 与 `Mp` 的处理方式一致：教师侧 `CreateStart` 把量谱写满，
     /// 生产投影按帧写同样的字段，**但特征行里从来没有它们的值**。
     /// 差别只在于 `Mp` 是"有一列但恒 0"，这里连列都没有。
     /// </para>
@@ -98,22 +98,7 @@ public static class PlanFeatures
     /// <summary>目标槽段的下标。</summary>
     public const int OffsetEnemies = OffsetGauges + GaugeSectionCount;
 
-    /// <summary>
-    /// 每个目标槽的条数：HP 比例、状态条数、可打性、无敌、距离、剩余寿命、
-    /// **自身 DoT 的最早剩余毫秒**、**自身 DoT 的条数**。
-    ///
-    /// <para>
-    /// 后两条是 2026-11-03 补的，起因是一份逐动作读数：模型产出的方案里
-    /// `iron-jaws`（3560，刷 DoT）**一发都没有**，而闭式基线每五场刷 17 次，
-    /// 直接导致 `dot=2645/4815`。
-    /// </para>
-    /// <para>
-    /// 原来的槽里只有"状态条数"——那既分不出"这条是不是我的 DoT"，也分不出
-    /// "还剩两跳还是还剩十跳"。于是"该刷新了"与"刚刷过"在输入上完全同形，
-    /// 网络只能学到"平均该多久刷一次"，而正确做法是**看着剩余跳数决定**。
-    /// </para>
-    /// </summary>
-    /// <summary>烈毒咬箭箭的 DoT 状态 id（生成事实表 Facts.g.cs 的 Dots 里 caustic-bite 那一行）。</summary>
+    /// <summary>烈毒咬箭的 DoT 状态 id（生成事实表 Facts.g.cs 的 Dots 里 caustic-bite 那一行）。</summary>
     private const uint CausticBiteStatusId = 1200u;
 
     /// <summary>狂风蚀箭的 DoT 状态 id（同上 stormbite 那一行）。</summary>
@@ -123,23 +108,25 @@ public static class PlanFeatures
     /// 每个目标槽的列数（`EnemyStride`）。
     ///
     /// <para>
-    /// 列含义（2026-11-03 扩到 12）：
+    /// 列含义（12 列）：
     /// `+0 HP 比例`、`+1 状态条数`、`+2 可攻击`、`+3 无敌`、`+4 距离`、`+5 剩余可打寿命`、
     /// `+6 自己挂的 DoT 条数`、`+7 最早那条的剩余`、
     /// `+8 是否挂着自己的烈毒咬箭`、`+9 是否挂着自己的狂风蚀箭`、
     /// `+10 是否属于 AoE 群体（下标 ≥ 2）`、`+11 以它为圆心的 AoE 覆盖数`。
     /// </para>
     /// <para>
+    /// 后两条 DoT 列（+8/+9）提供精确的身份判定：区分"该刷新了"与"刚刷过"，
+    /// 解决只有状态条数时 DoT 刷新时机无法判定的问题。
+    /// </para>
+    /// <para>
     /// 为什么 `+10` 要单独写出来，而不是让模型从下标自己推：
-    /// 下标是"按最大血量降序排完之后的位次"，用户那句"第 3 个起通常是临时小怪"是**语义**，
+    /// 下标是"按最大血量降序排完之后的位次"，"第 3 个起通常是临时小怪"是**语义**，
     /// 而语义不该指望模型从 `index >= 2` 里学出来。
     /// </para>
     /// <para>
-    /// `+11` 是用户明确要求的 AoE 选靶依据（原话见 `PlanEnemySlot.AoeCoverage`）：
-    /// "不能简单的记录坐标，这个没啥意义，应该是根据 AoE 技能的目标选择逻辑，
-    /// 来确定当前选哪个目标，可以让 AoE 技能覆盖比较多的单位"。
+    /// `+11` 是 AoE 选靶依据（见 <see cref="PlanEnemySlot.AoeCoverage"/>）：
     /// 写的是**覆盖数**而不是坐标——坐标对决策没有直接含义，覆盖数才是"打这个 vs 打那个"
-    /// 的比较依据。0 表示投影层没算过（见那个字段的注释）。
+    /// 的比较依据。0 表示投影层没算过。
     /// </para>
     /// </summary>
     public const int EnemyStride = 12;
@@ -464,7 +451,7 @@ public static class PlanFeatures
                 order[used++] = index;
         }
 
-        // 插入排序：最多 4 个元素，而且它**必须稳定**——同序数的两个槽
+        // 插入排序：最多 8 个元素（EnemySlots），而且它**必须稳定**——同序数的两个槽
         // 只有在身份完全相同时才出现，那条路径上顺序无关紧要。
         for (var index = 1; index < used; index++)
         {

@@ -12,7 +12,7 @@ namespace AEAssist4.Framework.Diagnostics;
 // 回环 HTTP 服务器：接受循环 + 每连接一个处理任务 + 把取值排到框架线程。
 //
 // **为什么这里用 `TaskCompletionSource` 不违反 `FrameworkThreadHandoff` 的那条禁令**
-// （`Framework/Async/FrameworkThreadHandoff.cs:5-16`）：那条禁令针对的是 `SwitchToFrameworkThread()`，
+// （`Framework/Services/FrameworkThreadHandoff.cs:5-16`）：那条禁令针对的是 `SwitchToFrameworkThread()`，
 // 它的承诺是"续体**保证**在框架线程上继续"——用 TCS 就只能赌"完成时续体会被内联"，而那只保证约 92%。
 // 这里的承诺完全不同：等待方是**请求线程**，它只要求"拿到一个结果或明确超时"，对在哪个线程上继续
 // 没有任何亲和要求。所以 TCS 在这里是正确工具，不是被禁的那个用法。
@@ -38,7 +38,7 @@ internal sealed class DebugRpcServer(
     // 等框架线程排空的上限。取值本身很便宜（读一个快照），2 秒已经远大于"卡了一下"。
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromMilliseconds(2000);
 
-    // 累积缓冲一次给够：协议层的三条上限是单行 8 KB / 头块 16 KB / body 64 KB，80 KB 留有余量。
+    // 累积缓冲一次给够：协议层上限为头块 16 KB + body 64 KB = 80 KB。
     private const int ReceiveBufferBytes = 8 * 1024;
     private const int AccumulatedBufferBytes = 80 * 1024;
 

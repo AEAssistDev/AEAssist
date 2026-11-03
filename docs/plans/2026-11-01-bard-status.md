@@ -1,6 +1,6 @@
 # 诗人 Top20：现行状态表
 
-只记实测事实与出处。计划与判据见 [2026-11-01-bard-top20-delivery-plan.md](2026-11-01-bard-top20-delivery-plan.md)；门禁的拟议变更见 [2026-11-01-bard-gates-review.md](2026-11-01-bard-gates-review.md)。
+只记实测事实与出处。计划与判据见 [2026-11-01-bard-top20-delivery-plan.md](2026-11-01-bard-top20-delivery-plan.md)；门禁的拟议变更见归档文件 [2026-11-01-bard-gates-review.md](../archive/plans/2026-11-01-bard-gates-review.md)。
 
 基线身份：`HEAD 43b794fa8691676dd19cf438c7992e1d3beb3e3c` 加工作区内容（工作区 dirty，不是干净 HEAD）。SDK 10.0.101，Windows 10.0.26200，i7-12700K，31.8 GB。机器可读清单在 `artifacts/reports/w0/run-manifest.json`，W0 明细见 `artifacts/reports/w0/w0-report.md`。
 

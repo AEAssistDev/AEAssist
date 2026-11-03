@@ -35,7 +35,8 @@
 | `schedule.segments[]` | object[] | 全局窗口；`startMs ≥ 0`、`endMs > startMs`、`window` 是 `untargetable|invulnerable|action-locked|player-dead` 的 `+` 组合；升序不重叠 |
 | `schedule.dotBlacklist[]` | object[] | 可选；`{ dataId, name? }`，`dataId > 0` 且唯一；这些单位不能被施加 DoT |
 | `schedule.targets[]` | object[] | 可选；目标表。同一时刻最多 2 个 `focus`；`aoe` 可多个 |
-| `schedule.burstWindows[]` | object[] | 可选；`{ startMs, endMs, mode: allowed|forbidden }`；20 秒窗必须整体落在 allowed 内，forbidden 与窗重叠即禁止 |
+| `schedule.burstWindows[]` | object[] | 可选；`{ startMs, endMs, mode: allowed|forbidden }`；约束 `startMs ≥ 0`、`endMs > startMs`、`endMs ≤ lengthMs`；整窗落位由估值侧（如 `BardWindowSchedule`）判定，不在本契约校验面 |
+| `schedule.phases[]` | object[] | 可选；动态阶段图；定义阶段切换触发器与伴随脚本窗口；缺省或空数组时解析为 null（与空图刻意区分） |
 | `evidence[]` | object[] | **至少一条**；`kind` ∈ `fflogs|code|probe|external`；v2 日志标定是主证据源 |
 | `unresolved[]` | object[] | 必填可为空；每条 `id` 唯一，`question`/`currentDefault`/`probe` 非空 |
 
@@ -56,6 +57,31 @@
 （`targetable` 为空时后一项恒真）。`action-locked` 只锁玩家动作，不改变目标的可选中；
 全局 `invulnerable` 独立生效。目标存活期与预计死亡时间用于 DoT 估值；`despawnMs` 是时间轴的预计值，
 策略侧再用 HP/伤害速率外推取较早者。
+
+### `phases[]`
+
+定义阶段图（`FightPhaseGraph`），按触发事件动态激活阶段并展开脚本窗口（`FightPhaseScript`）。
+
+| 字段 | 类型 | 约束 |
+|---|---|---|
+| `name` | string | 必填，阶段名 |
+| `trigger` | object | 必填；`kind` 区分触发类型，且**只允许出现该类型用到的单一参数键** |
+| `scripts[]` | object[] | 必填；伴随该阶段展开的窗口脚本列表 |
+
+`trigger` 的五种形式：
+- `{ "kind": "time", "atMs": long }`：时间到达（`atMs ≥ 0`）
+- `{ "kind": "hp-below", "hpPercent": float }`：目标血量低于指定百分比（`0 < hpPercent ≤ 100`）
+- `{ "kind": "ability-cast", "actionId": uint }`：施放指定技能（`actionId > 0`）
+- `{ "kind": "actor-spawn", "nameId": uint }`：生成特定实体（`nameId > 0`）
+- `{ "kind": "voice-line", "text": string }`：出现台词（非空文本）
+
+`scripts[]` 每项字段：
+- `offsetMs`（long，必填）：相对于阶段触发时刻的起算偏移
+- `durationMs`（long，必填）：窗口持续时长（`> 0`）
+- `window`（string，必填）：`untargetable|invulnerable|action-locked|player-dead` 的 `+` 组合
+- `targetId`（string?，可选）：绑定的特定目标 id；缺省为全局窗口
+
+> **说明**：当前 shipped 轴（`m1s`/`m2s`/`lindwurm`）未启用 `phases`，缺省或空数组解析为 `null`；该字段用于动态阶段图测试与未来复杂机制展开。
 
 ## 世界侧消费（P0b）
 
@@ -103,6 +129,7 @@ DoT 黑名单是硬 mask（三条 DoT 不进候选，世界侧同样拒绝）。
 ## 测试
 
 - `test/AEAssist4.CombatRoutine.Tests/Bard/FightScheduleFileTests.cs` — 解析矩阵、注册表语义、shipped 目录一致性。
+- `test/AEAssist4.CombatRoutine.Tests/Bard/FightPhaseTests.cs` — 阶段图解析、触发器求值与动态窗口展开。
 - `test/AEAssist4.CombatRoutine.Tests/Bard/ScheduleCliTests.cs` — `--schedule=` 的 CLI 链。
 - `test/AEAssist4.CombatRoutine.Tests/SimulatedCombatWorldTests.cs` — lindwurm 标定数值的世界侧钉住。
 - `test/AEAssist4.CombatRoutine.Tests/SimulatedCombatWorldTimelineTests.cs` — 目标出现/消失、逐目标可选中、两个 focus 各带 DoT、DoT 黑名单、`dataId` 绑定。

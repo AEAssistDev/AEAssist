@@ -107,9 +107,7 @@ internal sealed class LocalizationService : ILocalization, IDisposable
         using var stream = asm.GetManifestResourceStream(resourceName);
         if (stream == null) return null;
 
-        // 内置表坏了由调用方接着回退（`Load` 用 `??` 串着：当前语言 → en.json → 空表），不是让整个
-        // i18n 起不来。这里只说"这份表没生效"——`file` 本身就是 en.json 时"回退到 en.json"是句假话，
-        // 而回退链的下一档是什么归调用方。
+        // 读表失败只记"这份表没生效"，具体回退链由调用方通过 ?? 串接处理。
         var table = TryReadTable(stream, out var failure);
         if (failure is not null)
             CoreLogger.Warning($"Built-in localization table {resourceName} could not be read; its entries do not take effect. {failure}");

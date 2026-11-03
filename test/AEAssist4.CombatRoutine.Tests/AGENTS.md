@@ -20,17 +20,18 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 - `Scheduling/` — 决策管线、窗口、时间来源、暂停线性化、优先请求
 - `Ui/` — `RotationUi*` / `Hotkey*` / `Overlay*` / `CustomUiTab*` / `ImGuiEx*`
 
-## 直属类型（38 个测试类）
+## 直属类型（44 个测试类）
 
 - 世界与模拟器：`SimulatedCombatWorldTests`、`SimulatedCombatWorldTimelineTests`、`SimulatedActionKeyTableTests`、`SimulatedActionLedgerTests`、`SimulatedBardEffectDataTests`、`SimulatedCountdownTests`、`SimulatedGaugeEffectTests`、`SimulatedGaugeRuleTests`、`SimulatedPartyModelTests`、`SimulatedSkillTableTests`、`BardSmokeCheckTests`、`SimulatorArgumentTests`、`SimulatorLevelArgumentTests`
 - Debug RPC：`DebugRpcAuthTests`、`DebugRpcCombatSectionsTests`、`DebugRpcEndToEndTests`、`DebugRpcHttpTests`、`DebugRpcProjectionTests`、`DebugRpcRuntimeSectionTests`、`DebugRpcSchedulerSurfaceTests`、`DebugRpcSettingsTests`、`DebugRpcStatsSectionTests`、`DebugRpcThreadAffinityTests`、`DebugVerdictRegisterTests`
+- 时钟、约束与反例：`ClockPrecisionTests`、`ComputeClockTests`、`BardConstraintWiringTests`、`PlanConstraintSourceTests`、`EventLedgerCounterexampleTests`、`TargetLifecycleCounterexampleTests`
 - 设置与界面：`OrderedListEditTests`、`OverlayGridTests`、`OverlayLayoutEditTests`、`OverlayLayoutReconcileTests`、`OverlayLayoutSessionTests`、`SettingPresetTests`、`DefaultsResetTests`、`UiSectionsTests`、`StepFormattingTests`、`SchedulingPolicyHintTests`、`PlanProgressSequenceTests`、`LogKeyPeriodicGateTests`、`HostAbilitiesClockTests`、`RecycledTargetIdentityTests`
 
 ## 横向不变量
 
 1. `xUnit1051` / `xUnit1031` / `xUnit2013` / `xUnit2029` 在本工程是编译错误。
 2. 无头进程没有 ImGui context：真 ImGui 调用是进程级访问违例；判据只落在纯函数、纯数据、订阅表与 IL 上。
-3. `[Collection("CoreLogger Dalamud sink")]` 里的类不能并行：`ProductionAcceptanceTests`、`SimulatorBardScenarioTests`、`RotationUiTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`——都碰进程级日志双写目标，撞上就是假红。碰 `SetDalamudLog` 的测试必须进这个 collection。
+3. `[Collection("CoreLogger Dalamud sink")]` 里的类不能并行：`ProductionAcceptanceTests`、`SimulatorBardScenarioTests`、`RotationUiTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`DebugRpcEndToEndTests`、`DebugRpcSettingsTests`、`AiBardCombatRunTests`、`WorldProbeBardLinesTests`——都碰进程级日志双写目标，撞上就是假红。碰 `SetDalamudLog` 的测试必须进这个 collection。
 4. `--no-build` 有两个输出目录（`bin/x64/Release/`、`bin/Release/`）：加 `-p:Platform=x64`，否则读到上一份 DLL。
 5. "作者能读到的事实"两侧都落测试：Contracts 侧钉读不到（`null`/`false`），BardAI/Core 侧钉真实判决。
 6. Snapshot 测试源必须报不支持的分区，不虚构宿主事实（`TryCopy*` false 且 `count = 0`）；字段取值照原样发布，不把内容上界写成判定。
@@ -67,6 +68,14 @@ dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64
 $env:TEMP="G:\Work\AEAssist4\.tmp\ae4test"; $env:TMP=$env:TEMP
 New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
 test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.exe -noColor
+```
+
+### 重生成契约面基线
+
+`ContractsSurfaceTests` 在契约面变更后重写 `ContractsSurface.txt`：
+
+```powershell
+dotnet run --project test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 -- -explicit only -method '*RegeneratingTheBaselineWritesTheSameContent*'
 ```
 
 改了 Contracts/Core/BardAI 公开表面、`FrozenRotation` 集合、`CombatScheduler` 最终时刻语义或 DI 注册之后，整套都要跑。

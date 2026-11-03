@@ -1,10 +1,12 @@
-> 回答什么问题 / 读者 / 不回答什么：回答「影子价格」的**机读形状**——`prices.json` 的五个系数、单位、拟合方法（NNLS）、样本 / 日期 / `factsHash` 出处与 `pricesHash` 规则；读者是写 B5 价格拟合、B5 生成器与求解器叶分的人。不回答职业事实（见 [brd-facts-v1.md](brd-facts-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答续期价值 `V` 本身（见 [ai-acr/target-architecture.md](../ai-acr/target-architecture.md) 的分层）。
+> **归档（非现行）**：旧影子价格契约已废弃归档，代码已在 R4.3 彻底删除。
+>
+> 回答什么问题 / 读者 / 不回答什么：回答「影子价格」的**机读形状**——`prices.json` 的五个系数、单位、拟合方法（NNLS）、样本 / 日期 / `factsHash` 出处与 `pricesHash` 规则；读者是写 B5 价格拟合、B5 生成器与求解器叶分的人。不回答职业事实（见 [brd-facts-v1.md](../../contracts/brd-facts-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](../../contracts/brd-thresholds-v1.md)）、不回答续期价值 `V` 本身（见 [ai-acr/target-architecture.md](../../ai-acr/target-architecture.md) 的分层）。
 
 > 状态：**已实装（D3，2026-10-26）**。`schema = "brd-prices-v1"`、`version = 1`；真实 `prices.json` 与
 > `Prices.g.cs` 已在 `artifacts/prices/` 产出（不参与编译）。**v1 固定 5 个系数**；扩展（第 6、7 个）走 v2，不在 v1 加可选键。
 >
 > **D3 已中止，代码已删（R4.3）。** 实验结论：接进叶子后 Selection −0.73 %、留出 −1.98 %，门（留出劣化 ≤ 0.5 %）不过；见
-> [negative-results.md §15](../ai-acr/negative-results.md)。`BardPrices`、训练器 `Prices/` 与 `eval prices` 已按边界契约的删除清单移除，
+> [negative-results.md §15](../../ai-acr/negative-results.md)。`BardPrices`、训练器 `Prices/` 与 `eval prices` 已按边界契约的删除清单移除，
 > **生产装配里没有这条臂，也没有 `--prices` 开关**。本文保留为**历史契约**：`artifacts/prices/` 下的产物仍是那次实验的复现证据，
 > 若将来重启价格层，读本文能知道当年的形状与两处口径落差，但**不会**在现行代码里找到实现。
 >
@@ -16,7 +18,7 @@
 > 在 5 列上求，不做跨特征信息；② `windowSecond` 的扰动对象是**世界的队友支援窗**（本契约的来源特征），叶子读的是
 > **策略自己的爆发窗剩余**——两个窗不是同一个对象，系数是代理、不是严格可迁移的斜率；③ `dotThreeSecondRemaining`
 > 与叶子已有的 `TerminalStock` 覆盖范围重叠（同一批 DoT 剩余会被记两次）。②③ 是 D3 实测掉分的主要嫌疑（见计划 D3
-> 状态与 [negative-results.md](../ai-acr/negative-results.md)）。
+> 状态与 [negative-results.md](../../ai-acr/negative-results.md)）。
 
 # 一句话
 
@@ -63,7 +65,7 @@
 - 任何系数为 `null` → B5 生成器**拒绝出包**；`Codegen --verify` 报红。
 - 五个键必须都在 `coefficients` 里（值可为 `null`）；不能新增第 6 个键（v1 固定 5 个，扩展走 v2）。
 - **单位**：本版的 `y` 与 `β` 都用 `ObjectiveValue = ExpectedDamage + PartyBuffDamage` 的伤害单位（威力 × 增伤倍率），
-  与 [brd-kpi-v1.md](brd-kpi-v1.md) 同口径；不是原始威力。0 只表示"NNLS 把负的无约束斜率压到边界"，不是"没有价格"。
+  与 [brd-kpi-v1.md](../../contracts/brd-kpi-v1.md) 同口径；不是原始威力。0 只表示"NNLS 把负的无约束斜率压到边界"，不是"没有价格"。
 
 # `pricesHash`
 
@@ -106,5 +108,5 @@ Exact + Π + Σ price·x − gcdOpportunity × 已用 GCD 槽
 # 不做什么
 
 - 不拟合 `V` 的水平，不写截距，不做值迭代的替代品。
-- 不定义事实（[brd-facts-v1.md](brd-facts-v1.md)）或门槛（[brd-thresholds-v1.md](brd-thresholds-v1.md)）。
-- 不作为奖励或验收读数：价格是求解器的叶分，KPI 在 [brd-kpi-v1.md](brd-kpi-v1.md)。
+- 不定义事实（[brd-facts-v1.md](../../contracts/brd-facts-v1.md)）或门槛（[brd-thresholds-v1.md](../../contracts/brd-thresholds-v1.md)）。
+- 不作为奖励或验收读数：价格是求解器的叶分，KPI 在 [brd-kpi-v1.md](../../contracts/brd-kpi-v1.md)。

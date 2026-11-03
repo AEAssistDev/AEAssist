@@ -1,14 +1,13 @@
 namespace AEAssist.ACR.Shared.Planning;
 
 /// <summary>
-/// 结算过程中的**事件发射器**：持有世代号与序号计数器，把
-/// <see cref="PlanStateEvent"/> 编好身份后交给可选的 sink
-/// （<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.2）。
+/// 结算过程中的**事件发射器**：持有 epoch 与序号计数器，把
+/// <see cref="PlanStateEvent"/> 编好身份后交给可选的 sink。
 ///
 /// <para>
 /// <b>为什么是 <c>struct</c> 且按 <c>ref</c> 传。</b>推进与动作的结算路径上会穿五层私有方法
 /// （<c>AdvanceTo</c> → <c>ApplySlice</c> → <c>JudgeProcBoundaries</c> → …）。
-/// 用类就意味着一路分配，而 §6.5 要求稳态零分配；用 <c>ref</c> 传结构体则编译成同一个栈槽。
+/// 用类就意味着一路分配，而要求稳态零分配；用 <c>ref</c> 传结构体则编译成同一个栈槽。
 /// </para>
 /// <para>
 /// <b>没有 sink 时不是"什么都不做"，是"什么都不记"。</b>
@@ -17,7 +16,7 @@ namespace AEAssist.ACR.Shared.Planning;
 /// </para>
 /// <para>
 /// <b>序号从 1 起、只在一次结算内单调。</b>它回答"这是本次结算的第几条"，
-/// 与绝对时刻无关：两跳 DoT 落在同一毫秒仍是第 3、第 4 条。跨结算的身份靠世代号区分。
+/// 与绝对时刻无关：两跳 DoT 落在同一毫秒仍是第 3、第 4 条。跨结算的身份靠 epoch 区分。
 /// </para>
 /// </summary>
 public struct PlanEventEmitter
@@ -34,7 +33,7 @@ public struct PlanEventEmitter
 
     /// <summary>建一个发射器。</summary>
     /// <param name="sink">接收端；<c>null</c> 表示不收集事件。</param>
-    /// <param name="epoch">这次结算的世代号（调用方保证单调）。</param>
+    /// <param name="epoch">这次结算的 epoch（调用方保证单调）。</param>
     public PlanEventEmitter(IPlanEventSink? sink, int epoch)
         : this(sink, epoch, PlanRandomPolicy.Quadrature, PlanRandomOutcome.None)
     {
@@ -42,7 +41,7 @@ public struct PlanEventEmitter
 
     /// <summary>建一个发射器，并指定随机裁决的策略与世界给出的 outcome。</summary>
     /// <param name="sink">接收端；<c>null</c> 表示不收集事件。</param>
-    /// <param name="epoch">这次结算的世代号（调用方保证单调）。</param>
+    /// <param name="epoch">这次结算的 epoch（调用方保证单调）。</param>
     /// <param name="policy">遇到未裁决判定时怎么办（见 <see cref="PlanRandomPolicy"/>）。</param>
     /// <param name="outcome">世界已裁决的结果；<see cref="PlanRandomOutcome.None"/> 表示没给。</param>
     public PlanEventEmitter(IPlanEventSink? sink, int epoch, PlanRandomPolicy policy, in PlanRandomOutcome outcome)
@@ -70,7 +69,7 @@ public struct PlanEventEmitter
     /// </para>
     /// </summary>
     /// <param name="sink">接收端；<c>null</c> 表示不收集事件。</param>
-    /// <param name="epoch">这次结算的世代号（调用方保证单调）。</param>
+    /// <param name="epoch">这次结算的 epoch（调用方保证单调）。</param>
     /// <param name="source">场景来源；<c>null</c> 时退回 <see cref="PlanRandomPolicy.Quadrature"/>。</param>
     public PlanEventEmitter(IPlanEventSink? sink, int epoch, IPlanRandomSource? source)
     {
@@ -89,7 +88,7 @@ public struct PlanEventEmitter
     /// <summary>是否在收集事件。</summary>
     public readonly bool IsEnabled => _sink is not null;
 
-    /// <summary>世代号。</summary>
+    /// <summary>epoch 号。</summary>
     public readonly int Epoch => _epoch;
 
     /// <summary>已经发出的条数。</summary>

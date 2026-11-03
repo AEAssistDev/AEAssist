@@ -11,7 +11,7 @@ namespace AEAssist4.Framework.Di;
 
 // DI 组合根：集中编排容器构建。
 // IDalamudHost 服务袋属性由源生成器补全 AddGeneratedDalamudServices partial hook；
-// [Service]/[Update] 标记的服务由源生成器补全 AddGeneratedServices partial hook；
+// [Service] 标记的服务由源生成器补全 AddGeneratedServices partial hook；
 // [Module] 标记的 IModuleStartup / IModule 由源生成器补全 AddGeneratedModules partial hook。
 // 这里只做"无法用标记表达"的少量注册（如 Configuration 从宿主加载）。
 internal static partial class ServiceRegistrar
@@ -36,7 +36,7 @@ internal static partial class ServiceRegistrar
         // 从 IDalamudHost 提取所有 Dalamud 单服务注册进 DI，使业务代码可直接构造注入。
         AddGeneratedDalamudServices(services);
 
-        // [Service]/[Update] 标记的框架服务与 MemApi 适配器 → 源生成注册。
+        // [Service] 标记的框架服务与 MemApi 适配器 → 源生成注册。
         AddGeneratedServices(services);
 
         // **`Clock` 的两个身份。** `Clock` 只标无参 `[Service]`（生成器给它 `AddSingleton<Clock>()`），

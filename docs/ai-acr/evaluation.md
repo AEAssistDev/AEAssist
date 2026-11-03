@@ -153,7 +153,7 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 
 这三条都是**定义级**的决定，`eval kpi` 按此实现；改动任何一条都会让历史读数不可比。
 
-1. **空转的分母是有效复唱，读数来自世界**。带充能的技能共用一个复唱组，碎心箭那一组每吃一次贤者的诗心就减 7 500 ms（[`AdvanceRecastGroup`](../../test/AEAssist4.Simulation/SimulatedCombatWorld.Gauge.cs:94)）。用静态 15 秒 × 3 层反算，会把一次 378 秒的战斗算成「最多 28 发」，而实际可以打到 46 发——`idle-free` 因此逐帧读世界充能与 `recastMs`。
+1. **空转的分母是有效复唱，读数来自世界**。带充能的技能共用一个复唱组，碎心箭那一组每吃一次贤者的诗心就减 7 500 ms（[`AdvanceRecastGroup`](<../../test/AEAssist4.Simulation/SimulatedCombatWorld.Gauge.cs#L94>)）。用静态 15 秒 × 3 层反算，会把一次 378 秒的战斗算成「最多 28 发」，而实际可以打到 46 发——`idle-free` 因此逐帧读世界充能与 `recastMs`。
 2. **覆盖率的分母是世界此刻的有效 GCD 复唱，不是总时长**。`abc-uptime` 逐帧积 `activeDt / gcdRecastMs`，军神/Muse 的加速直接进分母，歌段里的 GCD 也照常进分子；读数可以超过 1，超过是信号，不夹到 100 %。旧字段（`EpisodeResult.EmpyrealCoverage` 那类按总时长推期望的读数）保留原样，只作旧口径对照。
 3. **对齐按威力加权**。旧字段 `BuffCoveredDamageRatio` 是「命中发数之比」（`BardEpisodeRunner.cs:557`），对原则 1 不成立；KPI 的 `party-align-share` / `own-buff-align-share` 用「威力 × 窗内 / 威力总和」，且把"队友支援窗"与"自己增伤窗"分开算。
 

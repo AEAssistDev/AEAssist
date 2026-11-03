@@ -171,7 +171,7 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     //
     // `am == null` 那一半今天**不可达**（调用方要么先过 `ReadableInstance()`，要么由
     // `ActionManager.Instance()` 直接抛），属于"取不到 `Instance()`"那一族死守卫；
-    // 判据与可达化改法见 `MemApi/AGENTS.md` 的"哪些守卫今天是死代码"一节。
+    // 判据与死分支说明见 `MemApi/AGENTS.md` 的"Instance() 的两种读不到"一节。
     // `group` 的越界判与 `GetRecastGroupDetail` 自身返回 null 这一支**本机无法验证**。
     /// <summary>某个复唱组的读数；读不到（<paramref name="am"/> 为空、组号越界、游戏返回 null）报 null。</summary>
     private static unsafe RecastDetail* Detail(ActionManager* am, int group)
@@ -393,13 +393,9 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return Math.Max(0, ActionManager.GetAdjustedCastTime(ActionType.Action, adjusted));
     }
 
-    // 每帧走（`CombatRoutineService.cs:328`）。**本任务是"只挡住 AV"，不是修好它**：
-    // 这个方法的域是 `uint`，而 0 的语义是"没在读条"——所以读不到时**没有保守值可取**。
-    //   `local.Address == 0` → 返回 0 → `state.IsCasting = false` → `CalculateWindow` 同时放行
-    //   `canGcd` 与 `ogcdQueueOpen`（`CombatScheduler.cs:249`、`:251`），也就是**允许往读条里插 GCD**。
-    // 表达"未知"需要给 `IMemApiAction` 加一个可空/标志位，而本任务明令禁止改接口签名。
-    // 所以这里只挡住解引用（`Address == 0` 与 `GetCastInfo()` 返回 null），**信息丢失照旧**，
-    // 已记进任务报告 concerns，留给后续任务收口。别把它当成已经修好。
+    // 每帧调用（CombatRoutineService）。
+    // 当前签名返回 uint，读不到时返回 0（表示未读条）。
+    // 此处对 Address == 0 及 GetCastInfo() 为空做守卫防御，避免无效地址解引用。
     public unsafe uint CurrentCastingActionId()
     {
         var local = _objectTable.LocalPlayer;

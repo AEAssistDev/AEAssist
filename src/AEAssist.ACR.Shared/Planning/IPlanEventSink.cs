@@ -1,8 +1,7 @@
 namespace AEAssist.ACR.Shared.Planning;
 
 /// <summary>
-/// 结算事件的接收端：纯机制把这次转移真正落账的每一条变化推给它
-/// （<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.2）。
+/// 结算事件的接收端：纯机制把这次转移真正落账的每一条变化推给它。
 ///
 /// <para>
 /// <b>为什么是 sink 而不是返回值里的数组。</b>一次 45 秒歌的推进可能发几十条事件，

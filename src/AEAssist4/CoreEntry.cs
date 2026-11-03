@@ -163,7 +163,7 @@ public class CoreEntry : IDisposable
     }
 
     // 构建时间戳：真机上"这次跑的是哪一版"最便宜的判据。Loader 用 `LoadFromStream` 装 Core，
-    // `Assembly.Location` 为空（`CoreBridge.cs:158-168`），所以按约定路径 `{baseDir}/AEAssist4/AEAssist4.dll`
+    // `Assembly.Location` 为空（`CoreBridge.cs:179-189`），所以按约定路径 `{baseDir}/AEAssist4/AEAssist4.dll`
     // 取 Core dll 的写入时间；拿不到再退到 Loader 自己的路径，最后才用程序集位置。
     private static string DescribeBuildUtc(string baseDir, string? loaderLocation)
     {

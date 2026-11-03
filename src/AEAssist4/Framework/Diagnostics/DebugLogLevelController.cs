@@ -8,7 +8,7 @@ namespace AEAssist4.Framework.Diagnostics;
 // `IDebugLogLevelController` 的生产实现：把调试端点的 `/loglevel` 接到 `CoreLogger` 上。
 //
 // **改级别必须双向镜像 `CombatRoutine.VerboseLog`。** `App.Initialize` 只有"verbose 为真就降级"
-// 这一条**单向**路径（`App.cs:45-46`），不镜像的话：在端点上开了 Debug、重启插件、级别被那条单向路径
+// 这一条**单向**路径（`App.cs:59-60`），不镜像的话：在端点上开了 Debug、重启插件、级别被那条单向路径
 // 之外的东西悄悄改回编译默认——用户看到的是"我明明开了，重启之后又没了"，而且没有任何日志解释。
 [Service(typeof(IDebugLogLevelController))]
 internal sealed class DebugLogLevelController(Configuration configuration, IDalamudPluginInterface pluginInterface) : IDebugLogLevelController

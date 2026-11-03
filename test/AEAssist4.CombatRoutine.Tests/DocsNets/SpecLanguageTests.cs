@@ -388,21 +388,5 @@ public sealed class SpecLanguageTests
             .OrderBy(entry => entry.Capability, StringComparer.Ordinal);
     }
 
-    // 与 `DocReferenceTests.RepositoryRoot` 同一套口径：从 `AppContext.BaseDirectory` 与 cwd
-    // 各向上找一次含 `AEAssist4.sln` 的目录。**不猜工作目录**——按 cwd 相对路径找会在
-    // `dotnet test` 与"在仓库根跑 `dotnet run`"两种情形下给出不同答案。
-    private static string RepositoryRoot()
-    {
-        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
-        {
-            for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
-            {
-                if (File.Exists(Path.Combine(directory.FullName, "AEAssist4.sln")))
-                    return directory.FullName;
-            }
-        }
-
-        throw new InvalidOperationException(
-            $"找不到仓库根（含 AEAssist4.sln 的目录）。BaseDirectory={AppContext.BaseDirectory}，cwd={Directory.GetCurrentDirectory()}");
-    }
+    private static string RepositoryRoot() => RepositoryRoots.Find();
 }

@@ -489,7 +489,7 @@ A1─A2─A3─A4─A5─A6─A7
 
 > 状态（2026-10-26）：**已实现，缩减轮（29.1 min / 20 核）未过判据①，价值层保持 opt-in、默认路径未改**。
 > `eval utility`（`tools/AEAssist4.BardAI.Trainer/Utility/`，schema `brd-utility-v1`，口径见
-> [brd-utility-v1.md](../../contracts/brd-utility-v1.md)）跑通了完整一轮：训练族 11 场、**500 个决策状态 /
+> [brd-utility-v1.md](../../archive/contracts/brd-utility-v1.md)）跑通了完整一轮：训练族 11 场、**500 个决策状态 /
 > 3 222 条转移 / 3 131 场 MC 续跑**；V_0 = 采样状态上的 `max_a Q^π(s,a)`（ceiling 式续跑，R² **0.972**）；
 > 拟合值迭代 10 轮上限，留出 Bellman 残差在第 4 轮最低（170 437，伤害²）、第 5 轮反升即停。
 > **诱导策略**（叶子 = `Damage + V(s)`）在 `free` + `lindwurm`：**−5.258 % / −9.324 %**；combined

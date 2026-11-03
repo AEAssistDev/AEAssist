@@ -199,7 +199,7 @@
 | 投影字段矩阵的五列归类与 `EmptyUnknown` 构造 | R2.1 | 已定，见 `docs/contracts/brd-projection-v1.md` | 已定 |
 | 计算预算口径：`1ms`/`2ms` 计到哪一步（观测/复核/推理/重规划/两车道合计） | R3.2 | R3.2 结论：**`2ms` 是"同帧两车道合计"的端到端上界，不是每条 lane 各 2ms**；`800µs` 是**单次重规划搜索**的预算（`BardPlannerBridge.ReplanBudgetMicros`），观测与投影不计入其中、计入帧总时长。高压帧实测 p99 0.89ms/max 2.20ms 是这条口径的直接读数 | 已定 |
 | 教师预算与标签截断口径（多 rollout、方差、teacher 版本） | R4.1 | `PlanEpisodeTermination`（七档）+ `PlanTeacherLabel.Termination/RolloutCount/ReturnToGoVariance` + `PlanTeacher.Aggregate`（样本方差，n−1）；`teacher-labels` 每格报 `terminal=/truncated=/term=` | 已定 |
-| 模型 bundle 的拒载边界与"ACR 不启动"的呈现 | R4.2 | 判据收敛到**一处**：`PlanModelBundleLoader.Inspect/Load` 是唯一判定者，`PlanModelBundle` 构造器只保存（第一版把校验写进构造器，于是装载器里那些分支永远执行不到——"看起来在检查、实际是装饰"，已返工）。十档 `PlanBundleRejection` 每档对应一种处置（版本/形状/非有限/环境/黄金缺失/黄金不符/归一/超界/哈希）；生产路径只走 `Load`，它**抛**而不返回可忽略的值。**仍未定**的只有包启动接线（谁来调 `Load` 并把拒绝变成"包不启动"），归 R4.3 | 已定 |
+| 模型 bundle 的拒载边界与"ACR 不启动"的呈现 | R4.2 | 判据收敛到**一处**：`PlanModelBundleLoader.Inspect/Load` 是唯一判定者，`PlanModelBundle` 构造器只保存（第一版把校验写进构造器，于是装载器里那些分支永远执行不到——"看起来在检查、实际是装饰"，已返工）。九档 `PlanBundleRejection` 每档对应一种处置（版本/形状/非有限/环境/黄金缺失/黄金不符/归一/超界/哈希）；生产路径只走 `Load`，它**抛**而不返回可忽略的值。**仍未定**的只有包启动接线（谁来调 `Load` 并把拒绝变成"包不启动"），归 R4.3 | 已定 |
 | 旧 schema 显式拒绝名单（配置键、权重长度、报告版本） | R4.3 | 只落了**已删两层的部分**：`--prices` / `--utility` / `eval prices` / `eval utility` 现在按未知参数退出码 2（`Program.cs` 的 `KnownEvalSubcommands` 与 `CliOptions` 的 `case` 表里都已没有它们），这就是 D3/D4 的拒绝名单。但**配置键与权重长度**那两类还要等主链删除：`BardTuning` 10 维与 `BardPolicyOptions` 的旧字段都还在用，现在写"拒绝名单"只能凭空许诺。主链没删，这份名单就无从定 | 未决 |
 
 ## 验证

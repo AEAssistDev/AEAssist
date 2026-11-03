@@ -8,7 +8,7 @@ namespace AEAssist4.CombatRoutine;
 // 本类直接返回各自托底值，不向调用方抛异常。
 //
 // **生命周期通知（Enter/Exit）是那条"托底值"规则的例外**：它们把调用结果交回调用方——"作者的 OnEnter
-// 炸了"是宿主必须据以让 selection 失败的事实（spec: combat-routine-rotation-loading:156），
+// 炸了"是宿主必须据以让 selection 失败的事实（spec: combat-routine-rotation-loading:152），
 // 而那条 Warning 还要写出异常类型与原文，一个 bool 表达不了这些。
 //
 // 另一个例外是设置读取出错（SettingAccessException）：那是作者写错了 key 或 reader，静默吞掉会表现为
@@ -17,9 +17,8 @@ namespace AEAssist4.CombatRoutine;
 //
 // 这条短路有**唯一一个例外**：selection 失败之后那次**补偿 Exit**（`OnExitForFailedSelection`）。
 // 它是唯一一次穿透——理由是那个 Failed selection 的成因往往就是这个 fault 本身，而 spec 要求
-// "Enter fault 使 selection 失败并尝试一次 Exit"（`openspec/specs/combat-routine-rotation-loading/spec.md:156`）。
-// 不穿透的后果是**什么都不留下**：短路按"成功"返回，调用方分不出"没投递"和"投递成功"，
-// 清理被跳过这件事连一行日志都没有（Task 1.4 的 fix round 就是补这个缺口）。
+// "Enter fault 使 selection 失败并尝试一次 Exit"（`openspec/specs/combat-routine-rotation-loading/spec.md:152`）。
+// 不穿透的后果是短路按"成功"返回，调用方分不出"没投递"和"投递成功"，清理被跳过且不留日志。
 public sealed class PackageRotationProxy : IRotationCallbackHost
 {
     private readonly PackageInvocationRegistry _registry;

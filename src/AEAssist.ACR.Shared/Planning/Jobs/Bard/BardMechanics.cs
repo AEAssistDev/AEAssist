@@ -701,8 +701,7 @@ public static class BardMechanics
     }
 
     /// <summary>
-    /// 同上，但把这一段里真正落账的每一条变化发到 <paramref name="emitter"/>
-    /// （<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.2）。
+    /// 同上，但把这一段里真正落账的每一条变化发到 <paramref name="emitter"/>。
     ///
     /// <para>
     /// <b>事件与收益必须是同一段切分的两种读法。</b>所以这里不另算一遍边界：
@@ -728,17 +727,7 @@ public static class BardMechanics
             ApplySlice(ref state, PlannerClock.IsKnown(next) ? next : toMs, ref emitter);
         }
 
-        // **时间推过义务窗口的末端就必须把它标成错过。**
-        //
-        // P3 第四次评审 N1 的**真正根因**：`MarkMissedObligations` 只在
-        // `AdvanceObligations`（应用动作那条路径）里被调用，而**时间推进**这条路径不调用它。
-        // 于是"等过了窗口"的义务永远不会变成 `Missed`，`CandidateActions` 里那条
-        // "已错过 ⇒ 返回 0"的判据也永远不触发。
-        //
-        // 实测（修前）：一条 `ActionObligation#100@[2000,8000)`、视界 10 000，
-        // oracle 报 `Feasible score=1516`，方案里一次都没打 100；
-        // 把 subject 换成域里不存在的 `999_999` ⇒ 结果**逐字节相同**。
-        // 违反 `planner-acceptance-v1.md` 必过门"义务无解不得静默成功"。
+        // 时间推过义务窗口末端必须标记为错过，避免时间推进路径上超期义务漏标。
         state.MarkMissedObligations();
     }
 

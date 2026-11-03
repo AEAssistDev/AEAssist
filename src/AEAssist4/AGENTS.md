@@ -8,7 +8,7 @@ Core 不实现 `IDalamudPlugin`。宿主与 Core 之间的契约面只有 `IDala
 - `CoreEntry` — 两个 `Initialize`：Loader 反射路径收 17 个 Dalamud 服务后自建 `DalamudServiceHost`，Simulator 路径收 `IServiceCollection` + overrides；构造里注册模块、注册窗口、挂 `App.Shutdown`、把主窗口 `IsOpen` 置真。
 - `IDalamudHost` — 宿主服务袋，18 个只读属性。
 - `DalamudServiceHost` — 17 个构造参数；`UiBuilder` 由 `IDalamudPluginInterface` 派生，不单独传。
-- `AssemblyInfo` — 只有程序集属性。
+- `AssemblyInfo.cs` — 只有程序集 InternalsVisibleTo 属性，无顶层类型。
 
 `IDalamudHost` 的 18 与 `DalamudServiceHost` 的 17 是同一事实的两个数字，必须与 `Loader/CoreBridge.cs` 的 `EntrySignature` 长度一致；`HostServiceSurfaceTests` 盯着这条。加宿主服务要同时改 `IDalamudHost`、`DalamudServiceHost`、`CoreEntry` 的 Loader 重载三处。
 

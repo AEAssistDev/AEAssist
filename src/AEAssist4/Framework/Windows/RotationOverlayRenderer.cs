@@ -195,7 +195,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         {
             if (FindPane(layout, pane.Key) is not { } row)
             {
-                // 对不上只可能是"声明在会话中途变过"，而它在会话生命周期里是冻结的。
+                // 对不上只可能是"声明在会话中途变过"，而它在会话生命周期里是锁定的。
                 // 真出现时按"要下发一次"处理，而不是每帧都用旧位置硬画。
                 pane.PushGeometry = true;
                 continue;

@@ -10,7 +10,7 @@ namespace AEAssist4.Framework.Windows;
 //
 // 三条判据：
 // ①只改被点名的那一格（`Update` 的索引找不到就**原样返回同一个实例**，回调一次都不调）；
-// ②没变化就返回同一个实例（页面据它跳过落盘，否则每帧拖滑杆会排队写一次盘）；
+// ②没变化就返回同一个实例（页面据它跳过落盘，否则每帧拖滑杆会排队落盘一次）；
 // ③越界数值走 `OverlayLayoutLimits` 的区间——与 reconcile 读取时用的是同一份常量。
 internal static class OverlayLayoutEdit
 {

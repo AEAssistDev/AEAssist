@@ -133,8 +133,6 @@ internal sealed class MemApiTarget : IMemApiTarget
         return target.OnlineStatus.RowId == 15;
     }
 
-    // 下面三个各自只剩"判定"，读取本身搬到了 `ITargetFacts`（见那个接口的说明）：
-    // 撞内存与撞数据表的部分由环境回答，判定留在这里跑真实代码。
     public bool CanUseActionOn(IGameObject? target, uint actionId) =>
         _facts.CanUseActionOn(target, actionId);
 

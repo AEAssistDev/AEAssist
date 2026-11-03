@@ -518,7 +518,7 @@ public sealed class RotationManager : IDisposable
             return false;
         }
         var previous = _currentRotation;
-        // spec: rotation-loading:156 —— Enter fault 使 selection 失败：不选中、不写持久化，并补一次 Exit。
+        // spec: combat-routine-rotation-loading:152 —— Enter fault 使 selection 失败：不选中、不写持久化，并补一次 Exit。
         //
         // 这里**故意没有 try/catch**：作者的异常在 registry 的调用边界就被隔离成结果
         // （`PackageInvocationRegistry.Invoke` 的职责 1，`InvocationResult.Fault`），

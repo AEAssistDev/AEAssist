@@ -6,7 +6,7 @@ namespace AEAssist.ACR.Shared.Planning;
 /// <see cref="PlanResultStatus.BudgetExhaustedWithoutFeasible"/>，不能是 <see cref="PlanResultStatus.Infeasible"/>）。
 ///
 /// <para>
-/// 默认值就是契约里"小问题"的定义：**动作数 ≤ 6、视界 ≤ 30 s**。等待数也单列一个上限，
+/// 默认上限（针对“小问题”求解）：**动作数 ≤ 6、视界 ≤ 30 s**。等待数也单列一个上限，
 /// 因为纯粹的时间推进同样会撑爆搜索，而它与"打了几个动作"是两件事。
 /// </para>
 /// </summary>
@@ -18,7 +18,7 @@ public readonly record struct PlanOracleLimits(
     // 节点预算。
     int NodeBudget)
 {
-    /// <summary>契约定义的小问题上限：6 个动作、6 次等待、50 万节点。</summary>
+    /// <summary>小问题默认上限：6 个动作、6 次等待、50 万节点。</summary>
     public static PlanOracleLimits Small { get; } = new(6, 6, 500_000)
     {
         // **默认就打开支持检查。**

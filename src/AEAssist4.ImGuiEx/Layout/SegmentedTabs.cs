@@ -63,14 +63,14 @@ public static class SegmentedTabs
         var barMax = barMin + new Vector2(total, barHeight);
         var drawList = ImGui.GetWindowDrawList();
 
-        // Container: rounded card-colored pill with border
+        // 容器：圆角药丸底 + 边框
         drawList.AddRectFilled(barMin, barMax, ImGui.GetColorU32(ImGuiCol.FrameBg, 0.5f), barHeight / 2f, ImDrawFlags.None);
         drawList.AddRect(barMin, barMax, ImGui.GetColorU32(ImGuiCol.Border, 0.65f), barHeight / 2f, ImDrawFlags.None);
 
-        // Occupy layout space
+        // 占住布局空间
         ImGui.Dummy(new Vector2(total, barHeight));
 
-        // Hit testing only when the window itself is hovered (popup overlays must not switch tabs)
+        // 只在窗口本身被悬停时做命中测试（弹层不能切页签）
         var hovered = -1;
         if (ImGui.IsWindowHovered())
         {
@@ -92,7 +92,7 @@ public static class SegmentedTabs
                 Selected[id] = active = hovered;
         }
 
-        // Segments
+        // 各分段
         var gold = ImGui.GetColorU32(new Vector4(0.9f, 0.75f, 0.2f, 1f));
         var textOnGold = ImGui.GetColorU32(new Vector4(0.11f, 0.12f, 0.15f, 1f));
         var cursorX2 = barMin.X + framePad;

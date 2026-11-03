@@ -192,7 +192,7 @@ public static class BardProjectionMatrix
 
     private static readonly BardProjectionField[] Table =
     [
-        // ---- (1) GCD base and speed, recast groups, animation lock, queued and in-flight ----
+        // ---- (1) GCD 基础与速度、复唱组、动画锁、队列与在途 ----
         new(GcdRemainingMs, GroupGcd, BardProjectionProvenance.Observed, BardProjectionUse.Legality),
         // 单槽时长：帧报了就用帧的，没报保留模型常数（技能速度的保守近似，不是"缺值读成 0"）。
         new(GcdDurationMs, GroupGcd, BardProjectionProvenance.Derived, BardProjectionUse.Valuation),
@@ -202,7 +202,7 @@ public static class BardProjectionMatrix
         new(InFlight, GroupGcd, BardProjectionProvenance.Observed, BardProjectionUse.Legality),
         new(Cast, GroupGcd, BardProjectionProvenance.Observed, BardProjectionUse.Legality),
 
-        // ---- (2) self statuses, song, song timing, Muse/Ethos, Coda, resources and procs ----
+        // ---- (2) 自身状态、歌、歌时序、军神/绝诗、尾声、资源与触发 ----
         new(SelfStatuses, GroupSelf, BardProjectionProvenance.Observed, BardProjectionUse.Legality),
         new(ActiveSong, GroupSelf, BardProjectionProvenance.Observed, BardProjectionUse.Legality),
         new(SongRemainingMs, GroupSelf, BardProjectionProvenance.Observed, BardProjectionUse.Legality),
@@ -211,7 +211,7 @@ public static class BardProjectionMatrix
         new(MuseEthos, GroupSelf, BardProjectionProvenance.Absent, BardProjectionUse.Valuation),
         new(GlobalProcTicks, GroupSelf, BardProjectionProvenance.Absent, BardProjectionUse.Valuation),
 
-        // ---- (3) per-target identity, lifecycle, targetability, distance, DoT expiry ----
+        // ---- (3) 单目标身份、生命周期、可选目标状态、距离、DoT 到期 ----
         new(EnemyIdentity, GroupTarget, BardProjectionProvenance.Derived, BardProjectionUse.Legality),
         new(EnemyTargetable, GroupTarget, BardProjectionProvenance.Observed, BardProjectionUse.Legality),
         new(EnemyHp, GroupTarget, BardProjectionProvenance.Observed, BardProjectionUse.Valuation),
@@ -219,7 +219,7 @@ public static class BardProjectionMatrix
         new(EnemyHitbox, GroupTarget, BardProjectionProvenance.Absent, BardProjectionUse.Valuation),
         new(EnemyDots, GroupTarget, BardProjectionProvenance.Observed, BardProjectionUse.Valuation),
 
-        // ---- (4) party buffs, player controls, obligations, timeline ----
+        // ---- (4) 团辅、玩家控制、机制义务、时间轴 ----
         // 队友 buff 相位：观测层算得出（`BardState.PartyBuffActive`），但 `PlannerState` 里
         // **没有对应字段**，所以它进不了推演。标 `Absent` 说的是"这个维度结构上到不了规划器"。
         new(PartyBuffs, GroupEnvironment, BardProjectionProvenance.Absent, BardProjectionUse.Valuation),
@@ -233,7 +233,7 @@ public static class BardProjectionMatrix
         new(TimelineEvents, GroupEnvironment, BardProjectionProvenance.Absent, BardProjectionUse.Legality),
         new(Phase, GroupEnvironment, BardProjectionProvenance.Absent, BardProjectionUse.Valuation),
 
-        // ---- (5) source loss, event gaps, history cutoff, epoch and publication generation ----
+        // ---- (5) 来源衰减、事件缺口、历史截断、纪元与发布代次 ----
         new(Versions, GroupProvenance, BardProjectionProvenance.Derived, BardProjectionUse.Legality),
         new(SessionEpoch, GroupProvenance, BardProjectionProvenance.Observed, BardProjectionUse.Legality),
         new(HistoryCutoffMs, GroupProvenance, BardProjectionProvenance.Observed, BardProjectionUse.Legality),

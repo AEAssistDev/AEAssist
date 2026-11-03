@@ -4,8 +4,7 @@ namespace AEAssist.ACR.Shared.Planning;
 
 /// <summary>
 /// 一个动作或一段推进**结算完成后的完整转移结果**：
-/// <c>nextState + emittedEvents + nextRandomRequest + validity</c>
-/// （<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.2）。
+/// <c>nextState + emittedEvents + nextRandomRequest + validity</c>。
 ///
 /// <para>
 /// <b>为什么单独一个类型而不是多 out 参数。</b>§4.2 点名"<c>ApplyAction</c> 与

@@ -17,9 +17,8 @@ public enum LogLevel
 // Core 独立日志门面：Serilog 文件日志 + 可选 Dalamud IPluginLog 双写。
 //
 // 三个 sink 字段是 volatile 的：它们在 `App.Initialize` 里由框架线程写一次，而**读发生在任意
-// 线程上**——WebSocket 接收循环、`Process.OutputDataReceived` 的回调线程、命名管道 IPC 的 RPC
-// 线程都在记日志。volatile 保证那些线程看得见已经装好的 sink，而不是一个陈旧的 null（那会让
-// 日志静默消失，且只在多线程负载下偶发）。
+// 线程上**——`DebugRpcServer` 的线程池接受循环、`FrameworkDispatcher` 的投递续体都在记日志。
+// volatile 保证那些线程看得见已经装好的 sink，而不是一个陈旧的 null（那会让日志静默消失，且只在多线程负载下偶发）。
 public static class CoreLogger
 {
     // 编译期默认级别：Debug 构建收 Debug 及以上，Release 收 Information 及以上。

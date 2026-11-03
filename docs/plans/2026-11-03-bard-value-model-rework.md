@@ -600,5 +600,5 @@ banned 16400 / timed 19660 restored=4 / pull early=0`）；重训 `bundleHash=49
 **结论：问题描述成立（资源确实没进奖励、溢出确实免费），方向不成立。**
 留给 S3（整段轨迹）之后再试——那时 `apex` 与 `blast` 出现在同一段轨迹里，
 "存够再打"可以被搜索自己发现，不需要外部定价。详见
-[negative-results 第 89 条](../../ai-acr/negative-results.md)。
+[negative-results 第 89 条](../ai-acr/negative-results.md)。
 

@@ -5,9 +5,7 @@ namespace AEAssist.ACR.Shared.Planning;
 ///
 /// <para>
 /// 它按契约（<c>docs/contracts/planner-v1.md</c> "状态"）分成七组 + 版本：自己 / 状态 / 执行 / 生存 /
-/// 每个敌人 / 环境 / 版本。P0 把**字段形状**全部落地，但只有 oracle 用到的那几组被真正接线
-/// （GCD 与复唱、在途动作、敌人可攻击性、战斗终点）；其余字段先带
-/// <see cref="PlanFactConfidence.Unknown"/> 存在，等 P1 逐项填——**不用乐观默认值顶替**。
+/// 每个敌人 / 环境 / 版本。未知字段带 <see cref="PlanFactConfidence.Unknown"/> 存在，不用乐观默认值顶替。
 /// </para>
 /// <para>
 /// **为什么是一个大 struct 而不是一堆引用类型**：搜索要对状态做成千上万次复制，
@@ -988,9 +986,8 @@ public struct PlannerState
                 return false;
         }
 
-        // 自己身上还有两个"影响决策但当时没进比较"的字段：读条可打断与减伤/免疫。
-        // 减伤与免疫不做进状态的理由见 `ValueEquals` 的文档（它们是**派生**读数）——
-        // 但可打断是真的独立事实，漏掉它会让"可打断"与"不可打断"同形。
+        // 减伤与免疫是派生读数，进特征行但不进 ValueEquals；
+        // 而 CastInterruptible 是独立事实，参与比较避免"可打断"与"不可打断"同形。
         if (CastInterruptible != other.CastInterruptible)
             return false;
 

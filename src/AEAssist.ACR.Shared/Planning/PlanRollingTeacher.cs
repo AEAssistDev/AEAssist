@@ -119,7 +119,19 @@ public static class PlanRollingTeacher
             lastWindowTermination = segmentTermination;
 
             if (result.Status != PlanResultStatus.Feasible || !result.Reward.HasScore)
+            {
+                if (Environment.GetEnvironmentVariable("AE4_ROLL_PROBE") is { Length: > 0 })
+                {
+                    var evidence = result.Evidence.IsEmpty
+                        ? "none"
+                        : string.Join(',', result.Evidence.Span.ToArray().Select(static item => item.Kind.ToString()));
+                    Console.WriteLine(
+                        $"roll-probe: seg={segment} break=infeasible status={result.Status} "
+                        + $"hasScore={result.Reward.HasScore} evidence={evidence} now={state.NowMs}");
+                }
+
                 break;
+            }
 
             anyFeasible = true;
             allProven &= result.OptimalityProven;
@@ -137,7 +149,11 @@ public static class PlanRollingTeacher
             // 正确处置：放不下就**在这一段之前停下**——已写进去的那部分是自洽的，
             // 而没有写进去的收益不许出现在标签里。
             if (steps.Length > trajectory.Length - written)
+            {
+                if (Environment.GetEnvironmentVariable("AE4_ROLL_PROBE") is { Length: > 0 })
+                    Console.WriteLine($"roll-probe: seg={segment} break=buffer steps={steps.Length} written={written} cap={trajectory.Length}");
                 break;
+            }
 
             var replayFrom = state;
             for (var index = 0; index < steps.Length; index++)
@@ -149,7 +165,11 @@ public static class PlanRollingTeacher
             // 只带步与收益）。重放是**可复核的**——它与 `PlanTeacher.ReplayResidual`
             // 走同一条路，于是"分段拼接"与"null-test"共用一套语义，不会分叉。
             if (!TryReplay(kernel, replayFrom, steps, out var advanced, out var segmentReward))
+            {
+                if (Environment.GetEnvironmentVariable("AE4_ROLL_PROBE") is { Length: > 0 })
+                    Console.WriteLine($"roll-probe: seg={segment} break=replay steps={steps.Length}");
                 break;
+            }
 
             cumulative += segmentReward;
             state = advanced;

@@ -19,7 +19,7 @@
 
 #### Scenario: 用户重载全部 ACR
 - **WHEN** 用户在 CombatRoutine UI 里点重载全部 ACR
-- **THEN** UI 展示已加载、已跳过或失败的记录，并在 demo DLL 可用时展示 `Demo Bard`
+- **THEN** UI 展示已加载、已跳过或失败的记录，并在包可用时展示对应轮转（如 `ai.bard`）
 
 #### Scenario: 用户改变启用状态
 - **WHEN** 用户在 CombatRoutine UI 里改变启用状态

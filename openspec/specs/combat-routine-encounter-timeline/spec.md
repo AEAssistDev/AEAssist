@@ -16,8 +16,8 @@
 **加载失败 SHALL 留下可见的诊断**：宿主 SHALL 对非 `Loaded` 的结局记录一条含结局、诊断与文件路径的警告，并 SHALL NOT 丢弃运行时 `Publish` 的返回值。候选发现阶段对读不出身份字段的文件 MAY 静默跳过（那是每次扫目录都会发生的事，逐条告警会刷屏），但在真正加载该文件时 SHALL 给出具体诊断。
 
 #### Scenario: 进入特定 Boss 战
-- **WHEN** 玩家进入 territoryId=1122 且当前 rotation 为 `demo.bard`
-- **THEN** 宿主扫描 `Timelines/1122/`，留下顶层 `acrId == "demo.bard"` 的文件作为候选
+- **WHEN** 玩家进入 territoryId=1122 且当前 rotation 为 `ai.bard`
+- **THEN** 宿主扫描 `Timelines/1122/`，留下顶层 `acrId == "ai.bard"` 的文件作为候选
 
 #### Scenario: 没有匹配的时间轴时回退
 - **WHEN** territoryId=1122 没有对应目录且 `default/` 存在

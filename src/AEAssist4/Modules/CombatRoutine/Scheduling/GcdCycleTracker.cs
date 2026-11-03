@@ -3,6 +3,7 @@ namespace AEAssist4.CombatRoutine;
 // GCD 周期跟踪：统计本次战斗内的 GCD 周期号（每转完一圈 +1）。
 // 判断依据是"GCD 结束时刻"（now + 剩余时长）：正常每转一圈，结束时刻会整体前移约一个 GCD 时长，
 // 据此进入新周期；排队裁剪和采样抖动造成的小幅前移/回退不算新周期。
+// 公开类型：Trainer 工具与测试直接引用此类进行离线帧推进与回放。
 public sealed class GcdCycleTracker
 {
     // 新周期阈值：结束时刻前移超过 250ms 才算新的一圈 GCD；排队裁剪的延迟远小于它。

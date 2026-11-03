@@ -6,10 +6,11 @@ namespace AEAssist.ACR.BardAI.Ai;
 /// 默认值（<see cref="Prior"/>）逐个等于它们原先散落处的硬编码常量（θ = 2.0、DoT 刷新窗 8 000 /
 /// 倍率比 1.216 / 完美音调余量 200 / 绝峰箭压窗 5 000、开窗提前量 250 与死区 0.04、两个溢出价 35 / 140、
 /// oGCD 集合分支上限 4），所以传 <see cref="Prior"/> 时读数与改造前逐位相同。
-/// **每一维都有决策侧的消费者**（2026-10-25 接线，见各字段注释）：θ → `BardDamageModel.ObjectiveDamage`
-/// 与 `BardWindowPlanner.WindowScore`；刷新窗 → 诊断标签；倍率比 → `IronJawsDue`；
+/// **9 维有决策侧的消费者**（2026-10-25 接线，见各字段注释）：θ → `BardDamageModel.ObjectiveDamage`
+/// 与 `BardWindowPlanner.WindowScore`；倍率比 → `IronJawsDue`；
 /// 压窗 → `ApexArrowDue`；余量 → `PitchPerfectDue`；提前量 → 开窗门；死区 → `ChooseWindowStart`；
 /// 两个溢出价 → `BardRollout` 的量谱结算；分支上限 → `CollectOgcdOptions`。
+/// `DotRefreshWindowMs` 在决策侧无消费者（X4，见 `docs/ai-acr/open-gaps.md` 第 8 条，保留只为 10 维基因组兼容）。
 /// **单位是"实际值"，不是权重数组里的原始系数**：换算只发生在消费点（例如
 /// <see cref="BardValuation.FromTuning"/> 对 DoT 刷新窗夹取一次），训练器搜的就是它真正想要的数。
 /// </summary>
@@ -27,8 +28,8 @@ public readonly record struct BardTuning
     public float PartyBuffWeight { get; init; } = 2.0f;
 
     /// <summary>
-    /// DoT 刷新窗口（毫秒）：DoT 剩余 ≤ 它才计刷新价值（3 000..15 000，现值 8 000）。估值侧由
-    /// <see cref="BardValuation.FromTuning"/> 读它。
+    /// DoT 刷新窗口（毫秒）：3 000..15 000，现值 8 000。无决策侧消费者（X4，搜索侧已改走倍率比与安全冗余）；
+    /// 估值侧由 <see cref="BardValuation.FromTuning"/> 读入夹取，保留槽位以兼容 10 维基因组。
     /// </summary>
     public long DotRefreshWindowMs { get; init; } = 8_000L;
 

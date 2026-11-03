@@ -10,7 +10,7 @@ namespace AEAssist4.ImGuiEx.Primitives;
 /// <para>
 /// **参数一律是显示文本，不是 i18n key**：本库不引用 Core，也不该知道 i18n 的存在——调用点自己
 /// <c>App.Loc("...")</c> 之后把结果传进来（并在那行调用后面写出它显示什么，那是项目级约定）。
-/// 本库所有带 `label` 的参数都是这个口径，与 <see cref="Controls.ComboSelector"/> / <see cref="Layout.Section"/> 一致。
+/// 本库所有带 `label` 的参数都是这个口径。
 /// </para>
 /// <para>
 /// **本类的实现用 `TextUnformatted` 而不是 `Text`**：`ImGui.Text` 走的是 printf 那一套，文案里出现

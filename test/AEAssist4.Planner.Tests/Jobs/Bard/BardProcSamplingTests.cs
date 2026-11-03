@@ -170,7 +170,7 @@ public sealed class BardProcSamplingTests
                 differing++;
         }
 
-        Assert.True(differing > 0, "四个 seed 都给 11 次说明采样没在采样（或者键没折进 seed）。");
+        Assert.True(differing > 0, "four seeds all yielded 11 draws, so the sampler is not sampling (or the seed key is not mixed in)");
     }
 
     /// <summary>求积在 p = 1/3 时**先不给**：`floor(1/3) = 0`、`floor(2/3) = 0`、`floor(3/3) = 1`。</summary>

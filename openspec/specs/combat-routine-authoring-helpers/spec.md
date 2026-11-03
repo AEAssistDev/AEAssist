@@ -7,17 +7,17 @@
 ## Requirements
 
 ### Requirement: 帧查询使用宿主提供的 helper
-Contracts SHALL 提供 `FrameQuery.Action(in CombatFrame, ActionCatalogKey)`（返回匹配的 `ActionStateSnapshot?`）与 `FrameQuery.Status(in CombatFrame, ulong targetObjectId, uint statusId)`（返回匹配的 `StatusSnapshot?`），使 ACR 作者不必手写每帧 O(n) 扫描。**这些 helper SHALL NOT 自己逐条扫描**：动作与状态查询 SHALL 走帧携带的查询索引，逐条扫描只作为"这一帧没有索引"时的回退（手工构造的帧、尚未装载 catalog 的帧）。索引为空是"没有索引"，SHALL NOT 被当作"查不到"。frame 参数 SHALL 是 `in TFrame` 泛型约束 `where TFrame : ICombatFrame`，使宿主握着具体 `CombatFrame` 时调用不装箱。Helper SHALL 只读取当前帧分区、遵守分区的 `Availability`（`Unavailable` 时返回 `null`），且 SHALL NOT 在返回之后保留帧、span 或任何借用引用。Contracts SHALL 另外在 `FrameQuery` 上提供这些战斗查询 helper：`ActionReady(in CombatFrame, ActionCatalogKey)` 返回 `bool`（动作可用、已解锁、可使用且 id 已解析）；`ActionReadySoon(in CombatFrame, ActionCatalogKey, long withinMs)` 返回 `bool`（动作已解锁，且剩余冷却在给定窗口之内）；`HasOwnedStatus(in CombatFrame, uint statusId)` 返回 `bool`（玩家自己身上带着由自己施加的状态）；`OwnedStatusRemaining(in CombatFrame, ulong targetObjectId, params uint[] statusIds)` 返回 `long?`（第一条匹配的、由玩家自己施加的状态的剩余毫秒数，没有则为 null）；`RecentlyUsedAction(in CombatFrame, ActionCatalogKey, long windowMs)` 返回 `bool`（动作在窗口之内已提交或已确认）；`HasAttackableTarget(in CombatFrame)` 返回 `bool`；`CountNearTarget(in CombatFrame, float radiusYalms)` 返回 `int`；`TryCurrentEntity(in CombatFrame, out EntitySnapshot)` 返回 `bool`。作者 MAY 仍然直接扫描分区，但 Demo 参考 rotation SHALL 在每一次按 key 的动作、状态、目标与历史查询上都用这些 helper。原先叫 `FrameFind` 的类型已改名为 `FrameQuery`；旧名字 SHALL NOT 出现在新代码里。
+Contracts SHALL 提供 `FrameQuery.Action(in CombatFrame, ActionCatalogKey)`（返回匹配的 `ActionStateSnapshot?`）与 `FrameQuery.Status(in CombatFrame, ulong targetObjectId, uint statusId)`（返回匹配的 `StatusSnapshot?`），使 ACR 作者不必手写每帧 O(n) 扫描。**这些 helper SHALL NOT 自己逐条扫描**：动作与状态查询 SHALL 走帧携带的查询索引，逐条扫描只作为"这一帧没有索引"时的回退（手工构造的帧、尚未装载 catalog 的帧）。索引为空是"没有索引"，SHALL NOT 被当作"查不到"。frame 参数 SHALL 是 `in TFrame` 泛型约束 `where TFrame : ICombatFrame`，使宿主握着具体 `CombatFrame` 时调用不装箱。Helper SHALL 只读取当前帧分区、遵守分区的 `Availability`（`Unavailable` 时返回 `null`），且 SHALL NOT 在返回之后保留帧、span 或任何借用引用。Contracts SHALL 另外在 `FrameQuery` 上提供这些战斗查询 helper：`ActionReady(in CombatFrame, ActionCatalogKey)` 返回 `bool`（动作可用、已解锁、可使用且 id 已解析）；`ActionReadySoon(in CombatFrame, ActionCatalogKey, long withinMs)` 返回 `bool`（动作已解锁，且剩余冷却在给定窗口之内）；`HasOwnedStatus(in CombatFrame, uint statusId)` 返回 `bool`（玩家自己身上带着由自己施加的状态）；`OwnedStatusRemaining(in CombatFrame, ulong targetObjectId, params uint[] statusIds)` 返回 `long?`（第一条匹配的、由玩家自己施加的状态的剩余毫秒数，没有则为 null）；`RecentlyUsedAction(in CombatFrame, ActionCatalogKey, long windowMs)` 返回 `bool`（动作在窗口之内已提交或已确认）；`HasAttackableTarget(in CombatFrame)` 返回 `bool`；`CountNearTarget(in CombatFrame, float radiusYalms)` 返回 `int`；`TryCurrentEntity(in CombatFrame, out EntitySnapshot)` 返回 `bool`。作者 MAY 仍然直接扫描分区，但参考 rotation SHALL 在每一次按 key 的动作、状态、目标与历史查询上都用这些 helper。类型名是 `FrameQuery`。
 
-**`OwnedStatusRemaining` SHALL 额外提供 1 个与 2 个状态 id 的零分配重载**，使"双 DoT 一族的新旧 id"这类调用不必经 `params` 分配数组；`params` 重载 SHALL 保留但只用于三个及以上 id 的非热路径。它的宿主实现 SHALL 把"施加者是自己"放进扫描条件里（先取首条再判施加者会漏掉玩家自己那条——同一对 `(目标, 状态)` 允许有多条，别人施加的可能排在前面），并在有索引时沿同键链走到底。**规格与实现不得再互相矛盾**：既要求"Demo 的每次 keyed 查询都走这些 helper"、又让 helper 每次调用分配一个数组，等于逼作者二选一。Demo SHALL NOT 为绕开这条 helper 的分配而保留私有扫描。
+**`OwnedStatusRemaining` SHALL 额外提供 1 个与 2 个状态 id 的零分配重载**，使"双 DoT 一族的新旧 id"这类调用不必经 `params` 分配数组；`params` 重载 SHALL 保留但只用于三个及以上 id 的非热路径。它的宿主实现 SHALL 把"施加者是自己"放进扫描条件里（先取首条再判施加者会漏掉玩家自己那条——同一对 `(目标, 状态)` 允许有多条，别人施加的可能排在前面），并在有索引时沿同键链走到底。**规格与实现不得再互相矛盾**：既要求"每次 keyed 查询都走这些 helper"、又让 helper 每次调用分配一个数组，等于逼作者二选一。参考 rotation SHALL NOT 为绕开这条 helper 的分配而保留私有扫描。
 
 #### Scenario: 分区不可用时查动作状态
 - **WHEN** resolver 在 `ActionStates` 分区为 `Unavailable` 时调用 `FrameQuery.Action`
 - **THEN** helper 返回 `null`，resolver 把该动作当作未就绪，而不是去扫一个空 span
 
-#### Scenario: 作者删掉手写扫描
-- **WHEN** Demo 的 resolver 原先调的是一个私有的 `Ready(frame, "iron-jaws")` helper
-- **THEN** 迁移之后它调用 `FrameQuery.ActionReady(frame, BardActions.IronJawsKey)`，那个私有扫描 helper 已删除
+#### Scenario: 作者使用动作就绪 helper
+- **WHEN** resolver 检查动作是否就绪
+- **THEN** 它调用 `FrameQuery.ActionReady(frame, actionKey)`，不进行私有手写扫描
 
 #### Scenario: 作者检查玩家状态
 - **WHEN** resolver 要检查玩家身上有没有鹰眼 buff
@@ -31,8 +31,8 @@ Contracts SHALL 提供 `FrameQuery.Action(in CombatFrame, ActionCatalogKey)`（�
 - **WHEN** 同一对 `(目标, 状态)` 有多条，别人施加的那条槽位更小
 - **THEN** `OwnedStatusRemaining` 仍能找到玩家自己施加的那条并返回其剩余时间，而不是报 null
 
-#### Scenario: Demo 不再有绕开 helper 的私有扫描
-- **WHEN** 审查者搜索 Demo 源码里直接遍历 `frame.Statuses.Span` 的私有 helper
+#### Scenario: 参考实现不再有绕开 helper 的私有扫描
+- **WHEN** 审查者搜索参考 rotation 源码里直接遍历 `frame.Statuses.Span` 的私有 helper
 - **THEN** 不存在这类为规避 `params` 分配而保留的扫描
 
 #### Scenario: 手工构造的帧照常查询
@@ -67,10 +67,10 @@ Contracts SHALL 在 `Geometry/` 下提供一组"冻结在世界空间"的形状�
 - **THEN** 判定退回保守结论（单体），而不是用一个缺参数的形状继续算
 
 ### Requirement: 插槽时机显式声明，不推导
-Contracts SHALL NOT 提供任何推导插槽时机的 helper（原来的 `ExecutionWindowExtensions.PreferWeave` 已删除）。`WeaveTiming` SHALL 由作者按动作语义显式声明：默认 `Asap`（有位置就放），爆发类 buff 才标 `SecondHalf`（等后半窗口）。作者侧代码 SHALL NOT 替调用方重新推导时机开关，也 SHALL NOT 把容量或三插资格混进时机值：这些 SHALL 来自 `ExecutionWindow`（`AllowedWeaves`/`RemainingWeaveCapacity`/`SecondHalfOpen`）或宿主策略，而不是作者的时机声明。
+Contracts SHALL NOT 提供任何推导插槽时机的 helper。`WeaveTiming` SHALL 由作者按动作语义显式声明：默认 `Asap`（有位置就放），爆发类 buff 才标 `SecondHalf`（等后半窗口）。作者侧代码 SHALL NOT 替调用方重新推导时机开关，也 SHALL NOT 把容量或三插资格混进时机值：这些 SHALL 来自 `ExecutionWindow`（`AllowedWeaves`/`RemainingWeaveCapacity`/`SecondHalfOpen`）或宿主策略，而不是作者的时机声明。
 
 #### Scenario: 作者声明爆发窗意图
-- **WHEN** Demo 的爆发 resolver 想在第二半窗口放猛者强击
+- **WHEN** 爆发 resolver 想在第二半窗口放猛者强击
 - **THEN** 它用 `IntentBuild.Ogcd(key, WeaveTiming.SecondHalf)` 显式构造这个意图
 
 #### Scenario: 普通能力技不写时机
@@ -82,7 +82,7 @@ Contracts SHALL NOT 提供任何推导插槽时机的 helper（原来的 `Execut
 - **THEN** 意图上不带第三插声明；容量由宿主提交门裁决
 
 ### Requirement: 类型化设置读取使用按 kind 划分的宿主 helper
-Contracts SHALL 在 `AEAssist4.CombatRoutine.Contracts.Authoring` 命名空间（静态类 `CallbackContextSettingsExtensions`）提供一组 `ICallbackContext` 扩展方法：`ReadBool`→`bool`、`ReadInt`→`long`、`ReadFloat`→`double`、`ReadString`→`string`、`ReadOption`→`string`、`ReadStringList`→`IReadOnlyList<string>`、`ReadSteps`→`IReadOnlyList<CustomOpenerStep>`。它们 SHALL **恰好一对一**对应 `SettingValueKind`（Bool / Int64 / FiniteDouble / Text / OptionKey / OrderedUniqueList / CustomOpenerSteps）；类型由方法名决定，作者不传 kind，也 SHALL NOT 有 fallback 参数。严格一对一：`ReadString` 只接受 `Text`，Select 控件必须用 `ReadOption`。key 没声明过、或 reader 与控件类型对不上 SHALL 抛 `SettingAccessException`（携带 `Key`/`Expected`/`Actual`），SHALL NOT 静默回退。理由：宿主对每个声明过的 key 都保证有值——`RotationUiService` 建 session 时 `Reconcile` 会给每个非 button 控件填声明里的 `DefaultValue`（配置文件缺失/损坏/类型不符也回落到它），且建 session 时就校验过 `DefaultValue` 的 kind 与控件类型匹配——所以这两种错只可能是作者写错。副作用：作者新增一条设置读取，SHALL 同步在 `RotationUi` 里声明该 key，否则调用时会抛。`ICallbackContext` SHALL 只暴露 `ExecutionEpoch`/`Invocation`/`TryGetSetting`（最后一个供扩展方法用，作者 SHALL NOT 直接调）。Demo 参考 rotation SHALL 用这些 helper 替代五个几乎重复的 reader 方法。
+Contracts SHALL 在 `AEAssist4.CombatRoutine.Contracts.Authoring` 命名空间（静态类 `CallbackContextSettingsExtensions`）提供一组 `ICallbackContext` 扩展方法：`ReadBool`→`bool`、`ReadInt`→`long`、`ReadFloat`→`double`、`ReadString`→`string`、`ReadOption`→`string`、`ReadStringList`→`IReadOnlyList<string>`、`ReadSteps`→`IReadOnlyList<CustomOpenerStep>`。它们 SHALL **恰好一对一**对应 `SettingValueKind`（Bool / Int64 / FiniteDouble / Text / OptionKey / OrderedUniqueList / CustomOpenerSteps）；类型由方法名决定，作者不传 kind，也 SHALL NOT 有 fallback 参数。严格一对一：`ReadString` 只接受 `Text`，Select 控件必须用 `ReadOption`。key 没声明过、或 reader 与控件类型对不上 SHALL 抛 `SettingAccessException`（携带 `Key`/`Expected`/`Actual`），SHALL NOT 静默回退。理由：宿主对每个声明过的 key 都保证有值——`RotationUiService` 建 session 时 `Reconcile` 会给每个非 button 控件填声明里的 `DefaultValue`（配置文件缺失/损坏/类型不符也回落到它），且建 session 时就校验过 `DefaultValue` 的 kind 与控件类型匹配——所以这两种错只可能是作者写错。副作用：作者新增一条设置读取，SHALL 同步在 `RotationUi` 里声明该 key，否则调用时会抛。`ICallbackContext` SHALL 只暴露 `ExecutionEpoch`/`Invocation`/`TryGetSetting`（最后一个供扩展方法用，作者 SHALL NOT 直接调）。参考 rotation SHALL 统一使用这些 helper 读取配置设置。
 
 #### Scenario: 读一个没声明过的 key
 - **WHEN** resolver 对一个从未在 `RotationUi` 里声明过的 key 调用 `ReadBool("nope")`
@@ -97,7 +97,7 @@ Contracts SHALL 在 `AEAssist4.CombatRoutine.Contracts.Authoring` 命名空间�
 - **THEN** 它直接拿到当前值，自己的代码里没有兜底分支
 
 ### Requirement: 意图构造使用宿主 helper
-Contracts SHALL 提供一个名为 `IntentBuild` 的静态类：`Gcd(ActionCatalogKey key, ActionTarget? target = null)` 返回带 `ActionKind.Gcd`/`ActionLane.Gcd`/`CurrentTarget` 的 `ResolverResult.Execute(...)`，`Ogcd(ActionCatalogKey key, WeaveTiming weave = WeaveTiming.Asap, ActionTarget? target = null, ConfirmPolicy confirm = ConfirmPolicy.AwaitServer)` 返回带 `ActionKind.Ogcd`/`ActionLane.Ogcd` 的 `ResolverResult.Execute(...)`，`Potion(ActionCatalogKey key, WeaveTiming weave = WeaveTiming.Asap)` 返回带 `ActionKind.Potion`/`Self` 的 `ResolverResult.Execute(...)`。时机 SHALL 默认 `Asap`，使普通能力技不需要时机参数；`HoldGcdCycle` SHALL NOT 支持通过这些 helper 设置（那是 plan 步骤自己构造意图时的事），容量 SHALL NOT 出现在意图上（plan 的步骤布局即容量声明，常规决策按宿主配置）。Demo 参考 rotation SHALL 用 `IntentBuild` 而不是私有的 `Gcd()`/`Ogcd()`/`Potion()` helper。
+Contracts SHALL 提供一个名为 `IntentBuild` 的静态类：`Gcd(ActionCatalogKey key, ActionTarget? target = null)` 返回带 `ActionKind.Gcd`/`ActionLane.Gcd`/`CurrentTarget` 的 `ResolverResult.Execute(...)`，`Ogcd(ActionCatalogKey key, WeaveTiming weave = WeaveTiming.Asap, ActionTarget? target = null, ConfirmPolicy confirm = ConfirmPolicy.AwaitServer)` 返回带 `ActionKind.Ogcd`/`ActionLane.Ogcd` 的 `ResolverResult.Execute(...)`，`Potion(ActionCatalogKey key, WeaveTiming weave = WeaveTiming.Asap)` 返回带 `ActionKind.Potion`/`Self` 的 `ResolverResult.Execute(...)`。时机 SHALL 默认 `Asap`，使普通能力技不需要时机参数；`HoldGcdCycle` SHALL NOT 支持通过这些 helper 设置（那是 plan 步骤自己构造意图时的事），容量 SHALL NOT 出现在意图上（plan 的步骤布局即容量声明，常规决策按宿主配置）。参考 rotation SHALL 用 `IntentBuild` 构造动作意图，而不是私有的意图构造 helper。
 
 #### Scenario: 作者构造一个 GCD 意图
 - **WHEN** resolver 决定打强力射击
@@ -108,11 +108,11 @@ Contracts SHALL 提供一个名为 `IntentBuild` 的静态类：`Gcd(ActionCatal
 - **THEN** 它调用 `IntentBuild.Ogcd(BardActions.BloodletterKey)`，意图携带 `Weave = Asap`
 
 ### Requirement: 热键组合键使用具名虚拟键常量
-Contracts SHALL 提供具名虚拟键（VK）常量，放在名为 `VirtualKeys` 的静态类里（例如 `VK_J`、`VK_P`、`VK_M`），使 ACR 作者不必传裸的整数键码。这些常量 SHALL 是 `const int` 字段，其值就是底层的 VK 键码，且 Demo 参考 rotation 里构造 `RotationHotkey.DefaultChord` 时 SHALL 按名字引用它们。原先叫 `HotkeyKeys` 的类型已改名为 `VirtualKeys`；旧名字 SHALL NOT 出现在新代码里。
+Contracts SHALL 提供具名虚拟键（VK）常量，放在名为 `VirtualKeys` 的静态类里（例如 `VK_J`、`VK_P`、`VK_M`），使 ACR 作者不必传裸的整数键码。这些常量 SHALL 是 `const int` 字段，其值就是底层的 VK 键码，且参考 rotation 里构造 `RotationHotkey.DefaultChord` 时 SHALL 按名字引用它们。类型名是 `VirtualKeys`。
 
 #### Scenario: 作者声明一个默认热键组合键
-- **WHEN** Demo 声明一个原先写成 `new HotkeyChord(74, ...)` 的热键
-- **THEN** 迁移之后它引用 `VirtualKeys.VK_J`，rotation 源码里不再出现裸的整数键码
+- **WHEN** rotation 声明一个热键
+- **THEN** 它引用 `VirtualKeys.VK_J` 等具名常量，源码里不出现裸的整数键码
 
 ### Requirement: helper 文件按模块命名
 Contracts 的作者工装 SHALL 按用途分类暴露，不设一个包罗万象的通用工具类：帧数据查询、意图构造、设置读取、虚拟键常量各有自己独立的 API 面。作者按用途就能找对地方，不必猜一个万能类的名字。时机推导不提供扩展——插槽时机由作者显式声明，没有可推导的默认值。

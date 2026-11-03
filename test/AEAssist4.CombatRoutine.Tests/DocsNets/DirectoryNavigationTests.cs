@@ -84,22 +84,5 @@ public sealed class DirectoryNavigationTests
         => path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
             || path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase);
 
-    private static string RepositoryRoot()
-    {
-        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
-        {
-            for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
-            {
-                if (File.Exists(Path.Combine(directory.FullName, "AEAssist4.sln")))
-                    return directory.FullName;
-            }
-        }
-
-        throw new InvalidOperationException(
-            string.Format(
-                CultureInfo.InvariantCulture,
-                "找不到仓库根（含 AEAssist4.sln 的目录）。BaseDirectory={0}，cwd={1}",
-                AppContext.BaseDirectory,
-                Directory.GetCurrentDirectory()));
-    }
+    private static string RepositoryRoot() => RepositoryRoots.Find();
 }

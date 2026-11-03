@@ -1,15 +1,14 @@
 namespace AEAssist.ACR.Shared.Planning;
 
 /// <summary>
-/// 一次结算产生的**状态事件**：世界或纯机制真正落账的那一条变化
-/// （<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.2）。
+/// 一次结算产生的**状态事件**：世界或纯机制真正落账的那一条变化。
 ///
 /// <para>
 /// <b>为什么需要它。</b>今天的一次转移只返回 <c>nextState</c> 与一个区间标量
 /// <c>RewardOfTransition</c>；"这 3 秒里到底发生了什么"完全不可读。于是
 /// 同一个 <c>+15</c> 可能来自"挂上的 DoT 跳了两跳"，也可能来自"歌换了、诗心加了一层"，
-/// 而判据无从区分。§4.2 要求"事件含 epoch/序号/来源/目标分身/因果/时刻/效果类别/数值/证据来源，
-/// 同一事件只入账一次"——本类型就是那条事件的载体。
+/// 而判据无从区分。事件含 epoch/序号/来源/目标分身/因果/时刻/效果类别/数值/证据来源，
+/// 同一事件只入账一次——本类型就是那条事件的载体。
 /// </para>
 /// <para>
 /// <b>身份是 (Epoch, Sequence)，不是内容。</b>两跳 DoT 在同一毫秒、打同一个目标、数值相同，
@@ -54,10 +53,10 @@ public readonly struct PlanStateEvent
         Stamp = stamp;
     }
 
-    /// <summary>结算世代：同一次 <c>Advance</c>/<c>Apply</c> 发出的所有事件共享它。</summary>
+    /// <summary>结算 epoch：同一次 <c>Advance</c>/<c>Apply</c> 发出的所有事件共享它。</summary>
     public int Epoch { get; }
 
-    /// <summary>世代内序号：从 1 起单调递增，跨世代重置。</summary>
+    /// <summary>epoch 内序号：从 1 起单调递增，跨 epoch 重置。</summary>
     public int Sequence { get; }
 
     /// <summary>同刻全序键（时刻 + 事件种类 + 来源序）。</summary>
@@ -89,7 +88,7 @@ public readonly struct PlanStateEvent
     public PlanFactStamp Stamp { get; }
 
     /// <summary>
-    /// 事件身份相同：同世代同序号。
+    /// 事件身份相同：同 epoch 同序号。
     /// **这是"只入账一次"的唯一判据**，不要用内容比较代替。
     /// </summary>
     public bool SameIdentityAs(in PlanStateEvent other) =>

@@ -9,10 +9,7 @@ namespace AEAssist4.Framework.Lifecycle;
 // 它**不是**"某环境跳过某优先级"或"跳过任意服务"的通用开关：声明按具体类型逐项给出，且必须带理由。
 // 默认（线上）没有任何实现被注册，全部每帧服务照常执行。
 //
-// 匹配用的是**被收集实例的实际类型**。这条判据成立的前提是这些类一律 self-registration
-// （`ServiceRegistrationGenerator` 对每个 `[Service]` 类发 `AddSingleton<Impl>()`，`IFrameworkUpdate`
-// 描述符再指向它），所以实例的实际类型就是那个具体类型。将来若有每帧服务是装饰/代理注册的，
-// 这条判据要改成可赋值判定，或把声明改成接口——写在这里免得下一个人重新推。
+// 匹配用的是**被收集实例的实际类型**。在现有约定下，每帧服务均为具体类自身注册，实例的实际类型与声明的具体类型一致。
 public interface IFrameworkUpdateSuppression
 {
     /// <summary>被排除的每帧服务的**具体类型**。</summary>

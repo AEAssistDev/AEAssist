@@ -6,7 +6,4 @@ public static class ModuleOrder
 {
     public const int Home = 0;
     public const int CombatRoutine = 100;
-    // public const int Gathering = 200;
-    // public const int Crafting = 300;
-    // public const int Settings = 999;
 }

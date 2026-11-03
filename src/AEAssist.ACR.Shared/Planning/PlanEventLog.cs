@@ -2,8 +2,7 @@ namespace AEAssist.ACR.Shared.Planning;
 
 /// <summary>
 /// 有界的事件收集器：把一次转移发出的事件按顺序收下来，满了就置
-/// <see cref="Overflowed"/> 并停止收
-/// （<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.2）。
+/// <see cref="Overflowed"/> 并停止收。
 ///
 /// <para>
 /// <b>这是诊断/重放用的旁路，不是热路径。</b>搜索的每个节点都不需要事件明细，

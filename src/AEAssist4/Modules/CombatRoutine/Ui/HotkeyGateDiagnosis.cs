@@ -36,8 +36,7 @@ internal static class HotkeyGateDiagnosis
     /// </param>
     public static string? Describe(HostInputState input, bool inCombat, IReadOnlyList<(string Key, HotkeyChord Chord, bool CombatOnly)> effective)
     {
-        // 六条布尔门：与 `EvaluateHotkeys` 开头那个早返回一一对应。`_closed`（会话已关闭）不在这里：
-        // 那是会话生命周期而不是输入事实，而且关闭路径上热键表已经清空，调用方根本不会走到这里。
+        // 五条输入布尔门：与 `EvaluateHotkeys` 开头提前退出分支的输入条件一一对应（不含 `_closed` 会话生命周期状态）：
         var gated = !input.IsFocused || input.IsTyping || input.IsPaused || !input.IsEnabled || input.IsStopped;
 
         var held = 0;

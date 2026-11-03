@@ -4,7 +4,7 @@ namespace AEAssist4.CombatRoutine;
 
 // 生命周期**通知**（Enter/Exit）的调用结果。
 //
-// 为什么不是 `void` + "失败就算成功"：Enter 的 fault 是一条独立的宿主行为（spec: rotation-loading:156
+// 为什么不是 `void` + "失败就算成功"：Enter 的 fault 是一条独立的宿主行为（spec: combat-routine-rotation-loading:152
 // 要求它使 selection 失败并补一次 Exit），调用方必须拿得到"没进去"这个事实；而"为什么没进去"
 // （异常类型 + 原文）必须能出现在那条 Warning 里，否则作者看到的还是"点了没反应"。
 // 失败详情由 `PackageInvocationRegistry.Invoke` 随 `InvocationResult.Fault` 交出来。
@@ -59,7 +59,7 @@ public interface IRotationCallbackHost : IDisposable
     /// <summary>"退出"通知：停手、切职、被替换或会话关闭前调用一次。失败时返回 <see cref="LifecycleNoticeResult.Faulted"/>，不抛。</summary>
     LifecycleNoticeResult OnExit() => LifecycleNoticeResult.Success;
     /// <summary>
-    /// "Enter 没成功、selection 失败"之后那一次**补偿 Exit**（spec: rotation-loading:156 的 "SHALL attempt one Exit"）。
+    /// "Enter 没成功、selection 失败"之后那一次**补偿 Exit**（spec: combat-routine-rotation-loading:152 的 "SHALL attempt one Exit"）。
     /// 与 <see cref="OnExit"/> 的唯一区别是它**穿透 faulted 短路**：那个短路挡的是"继续给一个已停用的 rotation
     /// 派发回调"，而补偿 Exit 是一次性清理义务——rotation 已经因设置读取出错停用（正是 Enter 自己抛的
     /// <see cref="SettingAccessException"/> 置的位），不穿透就永远不会被投递。

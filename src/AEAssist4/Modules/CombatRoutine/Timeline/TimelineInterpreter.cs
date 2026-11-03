@@ -234,7 +234,7 @@ public sealed class TimelineInterpreter(
                     //      "进入该节点之后经过指定毫秒"要在每一轮都成立，所以每一轮的 deadline 与
                     //      "本轮有没有触发过"都得重新起算。不清的话第 2 轮起会被上一轮的标记挡下：
                     //      `delay 0` 的三轮循环要烧 3 帧，`delay(50)` 的 deadline 从第 2 轮起根本
-                    //      不参与判断（与 `docs/combat-routine-timeline-format.md:17` 对不上）。
+                    //      不参与判断（与 `docs/combat-routine-timeline-format.md:19` 对不上）。
                     // **`wait` 槽位不许动这个标记**：`wait` 是电平触发的闸门，不是时长——
                     // "条件成立期间每帧最多一次"就是它该有的样子（`WaitIsLevelTriggered...` 那条
                     // 测试钉的就是它）。清了它，`loop(0)[wait true, action]` 会在一次 Tick 里把

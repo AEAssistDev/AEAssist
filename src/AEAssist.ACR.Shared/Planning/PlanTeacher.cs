@@ -382,13 +382,8 @@ public static class PlanTeacher
         for (var index = 0; index < count; index++)
             // **视界是绝对时刻，所以每个状态要相对它自己算。**
             //
-            // 与 `PlanReconciler.Run` 同一条缺陷、同一条修法：`PlanOracle.Solve` 的
-            // `horizonMs` 是绝对时刻且校验 `>= start.NowMs`，而一批状态各自的 `NowMs`
-            // 不同（采样器实测 600…16700）。传同一个值会让"晚状态 + 短视界"直接抛
-            // `ArgumentOutOfRangeException`。
-            //
-            // 这条缺陷是**接进 CLI 之后才暴露的**——它在此之前只在测试里被调用，
-            // 而测试用的都是 `NowMs = 0` 的起点。这正是"类型进生产路径"的价值。
+            // 注意 `PlanOracle.Solve` 的 `horizonMs` 是绝对时刻且校验 `>= start.NowMs`，
+            // 采样状态各自的 `NowMs` 不同，因此以 `states[index].NowMs + horizonMs` 计算各自视界。
             destination[index] = Label(
                 kernel, states[index], states[index].NowMs + horizonMs, limits, candidateBuffer);
 

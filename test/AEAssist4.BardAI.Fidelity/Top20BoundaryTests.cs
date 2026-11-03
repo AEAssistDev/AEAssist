@@ -139,7 +139,16 @@ public sealed class Top20BoundaryTests
 
             foreach (var path in CitedPaths(row[1]))
             {
-                Assert.True(File.Exists(Path.Combine(root, path)), item + " cites a missing file: " + path);
+                var resolved = Path.Combine(root, path);
+                if (!File.Exists(resolved) && path.StartsWith("docs/plans/", StringComparison.Ordinal))
+                {
+                    var archived = Path.Combine(root, "docs", "archive", "plans", Path.GetFileName(path));
+                    if (File.Exists(archived))
+                    {
+                        resolved = archived;
+                    }
+                }
+                Assert.True(File.Exists(resolved), item + " cites a missing file: " + path);
             }
 
             // 只有**已经交付**的阶段能写 PASS / NOT-APPLICABLE：未来的必测项一律 UNTESTED 或 FAIL，

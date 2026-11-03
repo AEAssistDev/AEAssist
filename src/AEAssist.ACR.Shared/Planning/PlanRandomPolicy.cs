@@ -1,8 +1,7 @@
 namespace AEAssist.ACR.Shared.Planning;
 
 /// <summary>
-/// 纯机制遇到一个**还没被裁决**的随机判定时该怎么办
-/// （<c>docs/plans/2026-10-30-bard-top20-refactor-review.md</c> §4.3）。
+/// 纯机制遇到一个**还没被裁决**的随机判定时该怎么办。
 ///
 /// <para>
 /// 两档的分工是**世界模型**与**规划求积**的分工，不是精度差别：

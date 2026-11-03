@@ -28,8 +28,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // * **不判文档写得好不好**：只判名字出现过。一份把类型名塞进一行清单的文档和一份逐条讲清了
 //   "它负责什么"的文档，在这条网眼里一样合格。前半句的活归评审。
-
-
+// * **不判未自带 AGENTS.md 的目录**：那些目录属于"非重要目录"（见 docs/conventions/documentation.md），
 //   由父级目录表覆盖，归属无法机械判定，所以不在本网的断言面里。
 //   覆盖面因此是"**自带 `AGENTS.md` 的那些目录**"。
 // * **不判 `test/`**：那棵树的文档正在分卷（S21 的 T5.6），类型也以测试类为主，名字与文件一一对应，
@@ -240,18 +239,5 @@ public sealed class AgentsTypeInventoryTests
                 && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string RepositoryRoot()
-    {
-        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
-        {
-            for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
-            {
-                if (File.Exists(Path.Combine(directory.FullName, "AEAssist4.sln")))
-                    return directory.FullName;
-            }
-        }
-
-        throw new InvalidOperationException(
-            $"找不到仓库根（含 AEAssist4.sln 的目录）。BaseDirectory={AppContext.BaseDirectory}，cwd={Directory.GetCurrentDirectory()}");
-    }
+    private static string RepositoryRoot() => RepositoryRoots.Find();
 }

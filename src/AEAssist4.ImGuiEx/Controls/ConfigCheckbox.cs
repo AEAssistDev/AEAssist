@@ -25,15 +25,4 @@ public static class ConfigCheckbox
         }
         return false;
     }
-
-    /// <summary>
-    /// 带 tooltip 的版本。
-    /// </summary>
-    public static bool Draw(string label, bool currentValue, Action<bool> onSave, string tooltip)
-    {
-        var changed = Draw(label, currentValue, onSave);
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(tooltip);
-        return changed;
-    }
 }

@@ -2,7 +2,7 @@
 
 > 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 历史负结果只否定被测实现与前提，不是机制禁令。2026-10-30 复核已推翻 §19–23 的若干归因：回看会多给 proc，投影不与 MPC 冲突，cast 与目标应用不能折成一个时刻。更正见[解阻证据与任务卡](<../plans/2026-10-30-bard-top20-unblock.md>)；禁止仅凭旧 recall 下降阻止正确机制修复。
+> 历史负结果只否定被测实现与前提，不是机制禁令。2026-10-30 复核已推翻 §19–23 的若干归因：回看会多给 proc，投影不与 MPC 冲突，cast 与目标应用不能折成一个时刻。更正见[解阻证据与任务卡](<../archive/plans/2026-10-30-bard-top20-unblock.md>)；禁止仅凭旧 recall 下降阻止正确机制修复。
 
 # 使用方式
 
@@ -337,7 +337,7 @@ cast 只多 2 / 11 / 16 发（噪声量级），3861 在 m1s/m2s **反而低于�
 
 ## 20. 把执行回路交出的 `next` 接上（不成立；回路一步也执行不了，`StepsExecuted` 恒为 0）
 
-计划 `docs/plans/2026-10-30-bard-top20-refactor-review.md:524` 记的缺口是"**方案源本身仍未接线**"：`BardPlannerBridge.AdvanceThroughOneEvent` 拿 `RunPlannerLoop` 跑了一步，却把它交出的 `next` 无条件丢弃，于是缓存里的方案只用来给首动作签 token，游标一步都不前进。看起来是一处 `if` 的事，试完发现不是。
+计划 `docs/archive/plans/2026-10-30-bard-top20-refactor-review.md:524` 记的缺口是"**方案源本身仍未接线**"：`BardPlannerBridge.AdvanceThroughOneEvent` 拿 `RunPlannerLoop` 跑了一步，却把它交出的 `next` 无条件丢弃，于是缓存里的方案只用来给首动作签 token，游标一步都不前进。看起来是一处 `if` 的事，试完发现不是。
 
 **改法**（四处，全部编译通过）：`RunPlannerLoop` 返回 `LoopStep(bool Executed, PlannerState Next, PlanEventKind? Kind, long AtMs)`；执行档返回 `new LoopStep(true, next, ...)`，其余出口返回 `default`；`AdvanceThroughOneEvent` 在执行档采用 `loop.Next` 并 **不再** 走 `AdvanceToNextEvent`（两条路都推进会把同一个事件算两次）。
 
@@ -506,7 +506,7 @@ reOn:     n=27 min=68303 p50=68723 max=69074
 
 ## 24. 「摘掉旧 `Select`」之前必须先修三个静默缺陷（**三个都成立**，2026-10-30）
 
-计划 `docs/plans/2026-10-30-bard-top20-unblock.md:77` 的最后一条完成判据是「生产不再调用旧择优入口」。直接摘 `Select` 之前先量了"接上真实时钟后方案能覆盖多少发 GCD"，答案是 **0**，而且**读数是静默的**：`PlanAttempts=122`、`PlansAdopted=0`、`EmptyPlanAttempts=122`，看起来像"回路正常在跑、只是暂时没方案"。三个真缺陷叠在一起：
+计划 `docs/archive/plans/2026-10-30-bard-top20-unblock.md:77` 的最后一条完成判据是「生产不再调用旧择优入口」。直接摘 `Select` 之前先量了"接上真实时钟后方案能覆盖多少发 GCD"，答案是 **0**，而且**读数是静默的**：`PlanAttempts=122`、`PlansAdopted=0`、`EmptyPlanAttempts=122`，看起来像"回路正常在跑、只是暂时没方案"。三个真缺陷叠在一起：
 
 **A. planner 投影把敌人 DoT 槽位的快照写成未锁定。** `BardPlannerBridge.ProjectEnemyStatuses` 里 `DotSnapshot = PlanDotSnapshot.Unlocked`，注释理由是"DoT 快照今天没有生产者（观测层不报面板数）"——**那句注释早已过时**，`BardSessionMemory.ProjectDotSnapshots` 从 W1 起就在每次 DoT 刷新时拍倍率（经 `BardObservation.SetDotSnapshotMultipliers` 写进 `BardTarget.Caustic/StormSnapshotMultiplier`）。
 
@@ -1394,7 +1394,7 @@ A/B 实测（同一棵树，只改这一个常量与随之的 `PlanMaxDepth`，�
 计划 §5.2 第 6 条（重放保留双 target）连着四遍没做成，每次都停在同一句话上：
 "要真做这一条，得先解决'日志的 `party` 分不出第二 boss 与小怪'这个前置问题
 （`FflogsSequenceImporter.ClassifyTarget` 只产 `boss` / `self` / `party` / `none` 四档）"
-（`docs/plans/2026-10-30-bard-top20-unblock.md` §5.5 末）。
+（`docs/archive/plans/2026-10-30-bard-top20-unblock.md` §5.5 末）。
 
 这句话是**从一次探针读数推出来的**，而那个读数本身是错的。
 
@@ -1764,7 +1764,7 @@ Output**，那才是能对照的基线。
 
 ## 40. §8 第 3 条的"在线分支加权"不是没接线，是**接上之后一条世界线都跑不完**（2026-11-01）
 
-计划 `docs/plans/2026-10-30-bard-top20-unblock.md` 的 §8 第 3 条要求"枚举小分支或独立场景采样，验证概率和为 1、手算期望、世界未来不可见"。离线那一半已经关了（接缝、`PlanScenarioEnsemble`、`PlanTeacher.LabelScenarios`、CLI `--scenarios N` 都在），剩的争议是"生产每帧那 800 µs 的 `PlanDeadlineSearch` 为什么还在走求积"。这一节把它量清：不是不想接，是**接上之后在当前预算里连一条可行的世界线都出不来**。
+计划 `docs/archive/plans/2026-10-30-bard-top20-unblock.md` 的 §8 第 3 条要求"枚举小分支或独立场景采样，验证概率和为 1、手算期望、世界未来不可见"。离线那一半已经关了（接缝、`PlanScenarioEnsemble`、`PlanTeacher.LabelScenarios`、CLI `--scenarios N` 都在），剩的争议是"生产每帧那 800 µs 的 `PlanDeadlineSearch` 为什么还在走求积"。这一节把它量清：不是不想接，是**接上之后在当前预算里连一条可行的世界线都出不来**。
 
 ### 一、先确认场景枚举在真内核上**真的会分叉**
 
@@ -2325,7 +2325,7 @@ Actual:   "unknown-action"
 
 ### 这条判据今天确实被违反，而且违反得很干净
 
-计划 `docs/plans/2026-10-30-bard-top20-unblock.md:276` 的原文是：
+计划 `docs/archive/plans/2026-10-30-bard-top20-unblock.md:276` 的原文是：
 
 > **保留双 target。** … **不能为了匹配把 add 合并为 boss**。同一 cast 对两目标的合法效果各自计入，
 > 目标消失后不投递到另一目标。
@@ -2620,7 +2620,7 @@ m2s       measured=0.7465 threshold=0.726 margin=-0.0205 compliant=True
 ⇒ 门槛是 `measured − 2 pp` 的函数，**分母换了它就跟着换**，根本不需要"重新定标"这种审批。
 
 **第二句：我上一轮为了论证"不动"，把 `dot-all-targets` 说成口径未决，可计划早就把口径写死了。**
-`docs/plans/2026-10-30-bard-top20-unblock.md:276` 原文：
+`docs/archive/plans/2026-10-30-bard-top20-unblock.md:276` 原文：
 
 > **保留双 target。** packet 因果关系、延迟效果、DoT 槽、快照、到期、跳伤和计数都保留目标身份及
 > 生命周期；**不能为了匹配把 add 合并为 boss**。**同一 cast 对两目标的合法效果各自计入**，目标消失后

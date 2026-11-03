@@ -1,5 +1,6 @@
 # 跨职业模型驱动战斗规划器重建计划
 
+> **归档（非现行）**：跨职业第二职业计划暂停，已移入归档。
 > 日期：2026-10-26。状态：计划已落盘，实现未开始。
 > 本文是待实施计划，不是当前代码能力说明；文中的模块、类型和命令均为目标设计，除非明确标为现有证据。
 > 授权范围：记录架构与实施计划，不代表已授权执行整项重建。
@@ -65,15 +66,15 @@
 
 | 当前证据 | 新架构处置 |
 |---|---|
-| [生产装配](../../src/AEAssist.ACR.BardAI/BardAiRotationEntry.cs) 使用先验参数，研究价值层不是默认生产依赖 | 不把旧训练产物当新系统起点 |
-| [观察层](../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardObservation.cs) 将部分 proc 剩余时间压成 bool | 完整保留实际剩余时间与层数 |
-| [快照记忆](../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardSessionMemory.cs) 用跨帧启发式维护两份快照 | 按目标身份、状态与施加事件维护快照及置信度 |
-| [搜索展开](../../src/AEAssist.ACR.BardAI/Ai/Search/BardSequenceSearch.cs) 固定槽推进，带职业资格门与结构动作剪枝 | 共享事件时间模型、通用搜索及可验证剪枝 |
-| [固定序列执行](../../src/AEAssist.ACR.Shared/PlanSequence.cs) 与普通策略候选不是同一控制入口 | 所有自动动作统一约束复检，不保留自动固定起手旁路 |
+| [生产装配](../../../src/AEAssist.ACR.BardAI/BardAiRotationEntry.cs) 使用先验参数，研究价值层不是默认生产依赖 | 不把旧训练产物当新系统起点 |
+| [观察层](../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardObservation.cs) 将部分 proc 剩余时间压成 bool | 完整保留实际剩余时间与层数 |
+| [快照记忆](../../../src/AEAssist.ACR.BardAI/Ai/Runtime/BardSessionMemory.cs) 用跨帧启发式维护两份快照 | 按目标身份、状态与施加事件维护快照及置信度 |
+| [搜索展开](../../../src/AEAssist.ACR.BardAI/Ai/Search/BardSequenceSearch.cs) 固定槽推进，带职业资格门与结构动作剪枝 | 共享事件时间模型、通用搜索及可验证剪枝 |
+| [固定序列执行](../../../src/AEAssist.ACR.Shared/PlanSequence.cs) 与普通策略候选不是同一控制入口 | 所有自动动作统一约束复检，不保留自动固定起手旁路 |
 | 旧采样器（`Trainer/Utility/UtilitySampler.cs`，随 D4 在 R4.3 删除）的 MC 整场分、局部搜索分与续期语义混用 | 全新标签契约，严格区分累计收益、有限视界收益与 return-to-go |
 | 旧动作特征（`BardUtilityActionFeatures.cs`，随 D4 在 R4.3 删除）存在组内动作碰撞 | 动作身份、机制后果与状态交互可区分，增加碰撞测试 |
 | 旧拟合迭代（`Trainer/Utility/UtilityFit.cs`，随 D4 在 R4.3 删除）的残差评估与保存版本错位 | 新训练器逐版本记录参数、评价与选择，测试保存一致性 |
-| [发布基准](../../test/AEAssist4.CombatRoutine.Benchmarks/Program.cs) 不覆盖真实 Bard 搜索耗时 | 新建真实规划器端到端时间与分配门 |
+| [发布基准](../../../test/AEAssist4.CombatRoutine.Benchmarks/Program.cs) 不覆盖真实 Bard 搜索耗时 | 新建真实规划器端到端时间与分配门 |
 
 旧结果可作历史对照，不作为新教师、最优性证据或必须逐位复现的门。
 
@@ -1160,8 +1161,8 @@ gap 的分母、收益接近零时的处理、绝对差和时间窗边界必须�
 - “搜索没有找到方案，因此要求无解。”
 - “比当前策略好，因此已经基本最优。”
 
-当前记录：**P0 已通过**。契约已冻结（[planner-v1.md](../contracts/planner-v1.md)、
-[planner-acceptance-v1.md](../contracts/planner-acceptance-v1.md)），模块落点已定（共享源码
+当前记录：**P0 已通过**。契约已冻结（[planner-v1.md](../../contracts/planner-v1.md)、
+[planner-acceptance-v1.md](../../contracts/planner-acceptance-v1.md)），模块落点已定（共享源码
 `src/AEAssist.ACR.Shared/Planning/` 链接进包 / 测试 / CLI 三处），第二职业定为机工士，
 最小 oracle 与执行反馈夹具已落地。P0 历经**七轮独立评审、六次 FAIL**（收益语义、约束语义、
 oracle 精确性、以及"两种不同的东西被压成一个值"这一族缺陷），第七轮判 PASS，

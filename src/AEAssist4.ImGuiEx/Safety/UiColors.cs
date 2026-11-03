@@ -21,9 +21,6 @@ public static class UiColors
     /// <summary>信息/提示状态（蓝色）。</summary>
     public static readonly Vector4 Info = new(0.3f, 0.7f, 1f, 1f);
 
-    /// <summary>禁用/次要文本（灰色）。</summary>
-    public static readonly Vector4 Muted = new(0.5f, 0.5f, 0.5f, 1f);
-
     /// <summary>
     /// 条件推送颜色。condition=false 时不推送，Dispose 也不弹出。
     /// </summary>

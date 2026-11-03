@@ -1,110 +1,61 @@
 # AEAssist4.BardAI.Trainer — 离线训练与评估
 
-不开游戏与窗口：把 `SimulatedCombatWorld` 与 Core 的生产调度器（`CombatScheduler` + `CombatFramePublisher`）接起来，补一个 `IActionExecutionHost`；产物是 JSON。排两条决策 lane；起手 plan 由 `--opener=` 选（`none` = 交给策略）。`net10.0-windows`，输出 `Output/Tools/BardAI.Trainer/`，引用 Core + Simulation + BardAI，不引用 Simulator 工程。
+离线无头训练与评估：将 `SimulatedCombatWorld` 与 Core 生产调度器（`CombatScheduler` + `CombatFramePublisher`）对接，提供 `IActionExecutionHost`。输出 JSON。起手序列由 `--opener=` 选（`none` 为交给策略）。输出目录 `Output/Tools/BardAI.Trainer/`，引用 Core + Simulation + BardAI，禁止引用 Simulator。
 
-训练器铺“开打那一刻”并声明起手 plan；`--ai-run` 铺“战斗中途”（历史非空 → 起手不触发），两边读数不逐位相同。
+## 目录结构
 
-## 目录
+- `Commands/` — CLI 子命令实现类与 `CliOptions`。
+- `Benchmark/` — FFLogs 重放、`ProcScript*` 与 `SequenceRotationHost`，只做重放不进 fitness。
+- `Ceiling/` — D0 一步改进（`brd-ceiling-v1`），只读评估，不改策略与世界。
+- `Interventions/` — 候选观测面快照（`GcdCandidateSnapshot`）与强制决策接缝。
+- `Dataset/` — 参考循环行形状与死亡/停手类型。
+- `DeathRecovery/` — P2.5 死亡恢复矩阵：boss × 死亡时点 × 目标数，评估恢复门禁与报告。
+- `Episode/` — episode 分区、套件、轨迹、配对统计；`TrainingPerturbation`（C5 训练世界扰动，评估路径永不构造）。
+- `Export/` — `PolicyBundle`、`CsvTable` 与 schema 哈希。
+- `Fflogs/` — FFLogs v2 网络通道与草稿。
+- `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
+- `OgcdLoss/` — P4 `ogcd-loss` 统计与分桶报告。
+- `Facts/` — B6 事件级保真度（`fidelity` 子命令与 runner）。
+- `Decisions/` — D1 决策点数据集与 D2 分层一致率。
+- `Structure/` — D6 束搜索结构参数搜索。
 
-- `Commands/` — 按命令域拆的 static 类 + `CliOptions`：每个命令一个类（`EvalCommand` / `BenchmarkCommand` / `EpisodeCommands` / `TrainCommand` / `KpiCommand` / `ReferenceKpiCommand` / `ThresholdsCommand` / `CeilingCommand` / `StructureCommand` / `DecisionsCommand`），共享的 episode 评估与权重装载各归一处（`EpisodeEvaluation` / `GenomeLoader` / `Stats`），路径规则共用 `RepositoryPath`，A7 的阈值读取 / `config/` 发现在 `KpiGateThresholdsFile`；`Program` 只留 `Main`/分发/`Help`。（`PriceCommand` / `UtilityCommand` 随 D3/D4 研究臂在 R4.3 删除。）
-- `Benchmark/` — FFLogs 重放、`ProcScript*`、`SequenceRotationHost`；只做重放，不进 fitness。现行重放仍混用逐动作证据与 cast-only 回看 OR，尚非严格观测复现。`acceptedPrefix[k]` 必须是前 k 条记录 GCD 中的成功数；现有 AlignProcScript 有写入先于累计的 off-by-one，待修。2026-10-30 packet 审计证明回看多给 proc，撤回“不许日志锚定”“回看不是多给运气”的旧禁令。正确改造为双遍 packet/source/extraAbility 关联，apply+refresh 独立 grant 流；完整 v2 与 cast-only 假设严格分开，不 OR，不向拒绝源动作之前迁移 grant。详见[WP-Replay](<../../docs/plans/2026-10-30-bard-top20-unblock.md#L105>)；旧读数保留在负结果记录，不作为机制真值。
-- `Ceiling/` — D0 一步改进：`CeilingSequential`（顺序贪心 D0 / 子样 16 槽 D0b）、`CeilingHarness`（基线与上界臂、空值自检、并行）、`CeilingArithmetic`（子样 / 120 秒折算 / 门）、`CeilingReport`（`brd-ceiling-v1`）；`eval ceiling` 消费，只读、不改策略与世界。
-- `Interventions/` — 只留候选观测面快照（`GcdCandidateSnapshot`）与 D0 的强制决策接缝（`ForcedDecisionPlan`，默认不构造）。W1/E2 的窗内序号强制与时段禁用钩子已在 X2 删除。
-- `Dataset/` — 参考循环行形状与 v2 导入共用的死亡/停手类型。
-- `DeathRecovery/` — P2.5 `death-recovery` 矩阵：boss × 死亡时刻 × 目标数的死亡场 + 同窗无死亡基线，门与 `report.md` / `report.json`。
-- `Episode/` — episode 分区、套件、轨迹、配对统计；`EpisodePolicyOptions` 是 `EpisodeOptions` → `BardPolicyOptions` 的唯一映射；`LeadTimeAnalyzer` / `LeadTimeReport` 是 B4 的纯函数分析器与报告值；`TrainingPerturbation`（C5）是训练侧扰动的纯值：`(seed, 场景)` → 五项固定偏移，**评估路径不构造它**。队友 buff **没有**按副本的相位源：世界对每一场都用同一份 `SimulatedPartySpec.Default`（爆发期第 5–25 秒 ×1.15），C3 的逐 parse 分位装载器已于 2026-10-26 删除。
-- `Export/` — `PolicyBundle`、`CsvTable`（RFC 4180）与候选 schema 哈希。
-- `Fflogs/` — v2（OAuth + GraphQL）网络通道；`fflogs-v2-schedule` 草稿。
-- `Kpi/` — 五原则 KPI：只读采样环与计算器（`BardKpiCalculator`、`BardKpiJson`、`BardKpiTable`）；`eval kpi` 消费，不改决策/读数。
-- `Kpi/Reference/` — 参考侧 KPI：v2 事件 + 重放铺同一个 `BardKpiInput`；事件流只由 `BardReferenceKpiFactReader` 读，`eval kpi-reference` 消费。
-- `Kpi/Thresholds/` — A6 相对门槛：`BardThresholdsCalculator`（汇总 → `brd-thresholds-v1`）+ `BardThresholdsJudge`（判定粒度 / 不可比动作表）+ `BardBootstrap` / `BardDeterministicRandom`（逐份值重采样的确定性 CI）；`eval kpi-thresholds` 消费。
-- `Kpi/Gate/` — A7 KPI 门（只读判定）：`BardKpiGate`（纯函数：报告 × 门槛 → 逐行 pass/regression/skip/missing）+ `BardKpiGateReport` / `BardKpiGateRow` / `BardKpiGateScenario` / `BardKpiGateThresholds`；`eval kpi --thresholds` 消费，不读世界、不读文件。
-- `OgcdLoss/` — P4 `ogcd-loss`：跑默认臂、统计 `SecondOgcd` 的计划/兑现/替换/丢失与逐动作分桶，写 `report.md`/`report.json`。**`BardOgcdCommitDiagnostics` 也在这里**——包内只留 `IBardOgcdCommitObserver` 接缝与一个恒 `null` 的挂点；记账口径未改。
-- `Facts/` — B6 事件级保真度：`FidelityCommand`（`fidelity` 子命令）+ `FidelityFightRunner` / `FidelityMeasurement` / `FidelityLogData` / `FidelityLogEvents` / `FidelityThresholds` / `DirectWorldReplay` / `FidelityRotationHost` / `ProcScriptDeriver`；只读参考侧日志、直接驱动世界，写 `artifacts/reports/fidelity/`。阈值是实测棘轮，口径见 `docs/contracts/brd-fidelity-v1.md`。**`FidelityLogData` 有三份状态清单，别合并**：`GateBuffStatuses`（棘轮用，冻结 141+三首歌——分母一改历史阈值就不可比）、`CertifiedBuffStatuses`（认证用，从技能表 `AppliedStatuses` 且 `Side == Self` 推全部自身 buff）、`ExcludedBuffStatuses`（只有药 49，道具施法不在重放路径里）。`IsModelledBuff` 读的是**认证**那份；日志侧读取器与世界侧过滤共用它，所以"要不要进门"必须由报告层决定，不能混进这里。
-  **直伤与 DoT 的 `SourceId` 不在同一个空间，别在世界里伪造**：`DiagnosticDamageEvent.SourceId` 对直伤记**动作 id**（它就是日志 `ability.guid`），对 DoT 记**状态 id 本身**（`1_200`/`1_201`）——世界状态机以状态 id 为键，`FidelityFightRunner.WorldDotTicks` 的 `IsDot(SourceId)` 也靠它。
-  **整场汇总必须保住三张未配对表，不能只累加数量**：`FidelityFightRunner` 曾把逐 parse 的 `.Count` 加进三个 `int`、构造整场的 `StrictMatch` 时又填字面量 `[]`，于是 `unmatchedLog` / `unmatchedWorld` / `excluded` **恒为 0**（实测应为 297/464/424、464/136/42、679/305/53）。判据是加法恒等式 `matched + unmatchedLog == logTotal`、`matched + unmatchedWorld == worldTotal`；`FidelityGateTests.TheFightSummaryKeepsTheUnmatchedEventsItCounts` 钉住它，**夹具必须真的留下一发配不上的世界事件**（前两版合成夹具逐条复现，把列表换回 `[]` 照样绿）。日志侧 DoT 伤害的 `ability.guid` 是 `1_000_000 + statusId`，那一百万在 `FidelityMeasurement.DotStatusOf` 里补。配对**锚到 cast**（`DamageAnchorMs = 2_000`）而不是 `damage.timestamp`：后者比 `cast` 晚 533–1955 ms，直接比会把每一发都判成没对上（第一次读数 `56/7517` 就是这个假象）。
-  **`DirectWorldReplay` 当前等待实现仍待因果重构**：GCD 取 `max(剩余 GCD, 复唱)`，oGCD 取 `max(动画锁, 复唱)`，500 ms 内重试。真实动画锁也约束 GCD；不能因补等待后旧 recall 下降就宣布机制不需要它。需分别记录请求/接受/应用时刻，修源动作身份、proc 与延迟效果，再判等待路径；不得放宽真实合法性或让世界时间倒退换分。
-  **双目标重放试过并回滚，只留下"按目标比"的口径**：给世界加第二个敌对落点（`party` 分类的敌对动作落过去）会让严格 cast 从 93.8 % 掉到 **76.6 %**——日志的 `party` 分了"第二 boss"与"小怪"两类，多出来的落点把本该打主 boss 的动作丢到 dummy 上，成功提交数从每份约 532 涨到约 1500。代价 17 点换 +0.4 点仅用于诊断的 DoT，已整体撤回。**留下的**是：`WorldDotWindows` 找同状态下一个事件时**同时比 `TargetObjectId`**、`CollectWorldTicks` 比 `TargetId`、`WorldDotTicks` 带 `long bossActorId` 参数做 ObjectId→日志 actor id 换算。**世界自比自的三条臂（identity、`dotShift400`、`dotShift50`）必须传 `bossActorId: 0` 表示不换算**，否则一个窗口都配不上（实测 `dotShift400 windows=0`）。忘了换算的症状是 `cast` 列正常而 `dot` 列塌到 0；忘了不换算的症状是控制臂归零——两种形状都像 DoT 逻辑坏了。`FidelityGateTests.WorldTicksOnAnotherTargetAreNeverCountedForThisWindow` 钉住按目标比这一条。
-  **"日志的 `party` 分不出第二 boss"是错的，别再拿它当前置问题**：`actors.json` 里一直有 `subType`，`FidelityLogEvents.ReadBossActors` 早就在读。实测 m2s 21 份 parse 的 8 303 次施法里，另一个 `subType=Boss` 占 **27.7 %**（众数 boss 43.3 %、环境哨兵 15.1 %、NPC 8.8 %、self 5.1 %）。`ClassifyTarget` 已加 `boss2` 档（判序 `none` → `self` → `boss` → `boss2` → `party`），`bossActors` 传 `null` 退回旧四档、**空集 ≠ null**。只拆 `boss2` 不拆 `add`：`subType` 的 `NPC` 同时装着"Watery Grave 这类小怪"与 `id=-1 name=Environment`（负 targetID 的 AoE 落点），没有可靠判据。`ActionRow.Target` 全仓只有 `FidelityFightRunner` 判 `"none"` 一处消费者，所以加这一档**不改任何已冻结读数**（三场逐位未变）——§5.2 第 6 条仍不勾，缺的是世界侧多落点。回归 `test/AEAssist4.BardAI.Fidelity/TargetClassificationTests.cs`；读数与教训见 [negative-results.md](../../docs/ai-acr/negative-results.md) §36。
-  **`fflogs-v2-*` 必须先读缓存再问凭据**：凭据原来在 `cache.Read` 之前加载，于是"重新分类、重算脚本、校对读数"这些**一个请求都不发**的用法也被要求先有一对可用的 client id/secret（实测整份数据在磁盘上仍报 "credentials are missing"）。现在命中缓存就直接用，未命中才 `FflogsCredentials.Load` + 下载。回归 `test/AEAssist4.BardAI.Fidelity/FflogsOfflineReadTests.cs` 三条：有缓存必须 `exit 0`、没缓存+没凭据必须 `exit 2`、只有 `meta.json` 的目录算没有缓存；变异（在读缓存前插一行 `FflogsCredentials.Load`）只让第一条红。**该组测试必须清空 `FFLOGS_CLIENT_ID`/`FFLOGS_CLIENT_SECRET` 再还原**，否则这台机器上真配了凭据就测不出这件事。
-  **第二个敌对落点默认开（2026-11-01，§59 从"默认关"翻过来）；机制完整，别当它是没做完**：`TrainingWorld.SecondaryTargetObjectId = 8`、`DirectWorldReplay.HostileTargetFor(row, secondTarget)`（**只**把 `Target == "boss2"` 的施法送第二落点，`party`/`add` 仍打主 boss）、`NeedsSecondTarget(parse)`、`WorldDotTicks(run, bossActorId, secondBossActorId)`（**每个跳按自己的目标换算**）、`MeasureDotWindows(..., long secondBossTargetId = 0)`（第二 boss 的窗口可计入门）都在；**2026-11-01（§59）起第二个落点默认开**，`SECOND_TARGET=0` 才关。**当时默认关，理由记的是"口径未决"——那个理由已经过期（见本条末）**：m2s 单落点 74.2 % → 双落点只计主目标 70.0 % → 两 boss 都计入门 59.6 %（主目标 298/426、第二 boss 182/379 = 48 %）。**主目标自己也掉 4.2 个点**，但这**不是**"资源被分摊"——同脚本两臂的 cast 逐位相同（`7121/7591`、`worldTotal 7453`），脚本重放从不重选 GCD。真形状：**单落点那臂把每一发 DoT 都砸在主目标身上（815 发，第二落点 0 发），双落点那臂按日志把其中 371 发送到第二个 boss**；两侧 DoT 总时长几乎没变（21 156 801 → 20 975 042 ms，−0.86 %）。⇒ 两个数不是"好/差"而是**口径不同**：`=0` 白送主目标一批本属于另一个 boss 的施加。**别用 74.2 > 70.0 论证"双落点更差"**；2026-11-01（§59）已按"日志算在哪个 boss 就记在哪个 boss"翻成默认开，剩下的不是口径决定而是"那 371 发该不该借给主目标"——答案是不该。详见 [negative-results.md](../../docs/ai-acr/negative-results.md) §39 的更正块。回归 `test/AEAssist4.BardAI.Fidelity/SecondTargetTests.cs` 三条（路由只认 `boss2`、关掉时一格不挪、只有 `boss2` 才要第二落点），变异（把路由改成"任何非空 target 都去第二落点"）⇒ 单条红。
-  **小怪落点（第三格）与第二 boss 相反：默认开，因为它是判据违反而不是口径问题**：`TrainingWorld.AddTargetObjectId = 9`、`Create(..., bool addTarget = false)`、`HostileTargetFor(row, secondTarget, addTarget)` 第三条分支（`party` 上的**三条单目标 DoT** `7406`/`7407`/`3560` → 小怪格；`party` 上别的动作仍打主 boss，因为 `party` 还混着负 targetID 的环境 AoE 哨兵，AoE 打小怪本来就该由主目标代表）、`NeedsAddTarget(parse)`、`WorldDotTicks` 里小怪格的跳记成 `AddTargetActorId = -2`（**负 id 不可能撞车**，这些跳必然落进 off-target）。`ADD_TARGET=0` 只用于 A/B。**读数两个方向走**：m2s 74.2 → **74.6 %**、m1s 91.3 → **90.2 %**、lindwurm 不动。m1s 那 −1.1 点是**原来白送的分**——`party` 桶里 79 条 Coffinmaker（`subType=NPC`）的小怪 DoT 施加此前一直被合并到主 boss、等于替主目标续 DoT；如实分开后 `worldTicks` 5 992 → 5 913、`coverageShortfall` 24 → 30（`applies.world` 592 → 587，`log` 620 与 `rejectedCasts` 7 不变，`casts.strict` 7579 两臂相同）。⇒ `91.3` 与 `90.2` 是"把小怪的量算给 boss"与"如实分开"两套口径，不是好与差。回归 `test/AEAssist4.BardAI.Fidelity/AddTargetTests.cs` 五条（三条 DoT 进 add 格而 `7409`/`16495`/`3558`/`7404` 留主目标、非 add 桶不挪、关掉时一格不挪、两格互不干扰、没 add 施法就不要第三格），变异（摘掉路由那一支）⇒ 前两条红、后三条仍绿。详见 [negative-results.md](../../docs/ai-acr/negative-results.md) §48 / §49。
-  **小怪落点已经是三格不是一格（2026-11-01，§54）**：`TrainingWorld.AddTargetObjectIds = [9, 10, 11]`、`Create(..., int addSlots = 0)`（`addTarget: true` 且没给 `addSlots` 时仍只铺一格，**旧调用点行为逐位不变**）。一格装不下的根因不在重放、在数据管道：`ActionRow.Target` 是归桶后的字符串，`party` 一个桶装着所有小怪 ⇒ 加了 `ActionRow.Target` 之外的第二列 `ActorTarget`（原始日志 actor id，`FflogsV2Importer` 写 `cast.Target ?? 0`），`HostileTargetFor(row, secondTarget, addTarget, addActors)` 按它逐 actor 分配落点，`WorldDotTicks` / `MeasureDotWindows` 收整表 `addTargetIds`。判据来自分布：60 份 parse 的小怪 DoT 窗口 `top1=83.6 % / top2=96.7 % / top3=100 %`，actor 数 `0:20 / 1:33 / 2:4 / 3:3`（**没有 4 个的 parse**）⇒ 三格是上确界，不是拍的数。全目标口径 m1s **83.5 → 80.75 %**（分母 589 → 613、分子 492 → 495、残差 25 → 0）——**掉率是修好**，受门的 `dot-windows-main-target` 三场逐位未变。回归 `ThreeAddActorsLandInThreeDistinctSlots` / `AnActorOutsideTheTableFallsBackToTheFirstSlotAndBossCastsStayOnTheBoss`，变异（关掉 actor 路由）单条红。**教训**：`AddSlotActorOf(...) is { } x ? x : addActorId` 把"null 表示不适用"与"null 表示没有值"压成一支，会让**主目标的每一跳都贴到小怪 actor 上**——不崩、不红、只在读数上变差；函数的 `null` 有几种意思，用之前先数。
-  **`dot-all-targets` 已经是实测项，不再是 `UNTESTED`（2026-11-01，§55）**：`FidelityCertificationBuilder.DotAllTargets` 读 `measurement.DotAll` 的分子分母——**不借 `measurement.Dot` 那一份**（那是门自己的主目标口径，借它等于把这一项重新变回"只数主目标"）。只有 `DotAll.Windows == 0` 时才退回 `UNTESTED`（门外还剩多少、卡在 `SECOND_TARGET=1` 上一并写出）或 `NOT-APPLICABLE`（本副本没有非主目标 DoT）。读数 `NOT-APPLICABLE`/`UNTESTED` → **`FAIL` 92.9 / 80.75 / 67.32 %**（lindwurm / m1s / m2s；§60 之后），`certification.verdict` 三场都是 `fail`——**这条改动不让任何一项变通过**，它只把"差 30 个点"从"没测"里拆出来。受门的 `dot-windows-main-target` 与 `gate` 逐位未变。回归 `FidelityCertificationBuilderTests` 加两条：`DotAllTargetsReadsTheAllTargetNumbersNotTheGatesOwn`（夹具让两口径刻意不同：门 8/10、全目标 12/20）与 `TheAllTargetDenominatorNeverShrinksBelowTheMainTargetOne`（结构不变量：含主目标的口径不可能小于只数主目标的），变异（改读门的分母）⇒ 单条红。**判据是"这条读数在报告里有谁消费"，不是"它在报告里存在"**——§52 把读数、JSON 字段、schema 快照三步都做了，唯独认证项没读它。
-  **`critical-mapping` 的日志侧已折成"一次发动"，别再按"命中一个目标"读它（2026-11-01，§58）**：`FidelityLogDamage` 带 `PacketId`，`FidelityMeasurement.MatchDamage` 在进分母之前把同包号的多行折成一次（时刻取最早那条），**包号为 0 的行不折叠**。`DamageMatch.LogTotal` 是**发动数**、`TargetHits` 是折叠前的命中数，两者只在有 AoE 时不同，detail 里会写 `counted per execution: … out of … log target hits`。读数 78.3 → **92.73 %**（m1s 95.42、lindwurm 95.10），判据仍是 `Missing == 0`、受门的读数逐位未变。回归 `OneAoEPacketCountsAsOneExecutionAndItsExtraTargetsAreReportedApart` / `RowsWithoutAPacketIdAreNeverFoldedTogether`；**两道 `packet != 0` 守卫各自单独摘掉都不红**（与 §46 的"两层守卫"同形），要一起摘才见红。
-  **`buff` 的止边必须同时看时长与绝对时刻（2026-11-01，§66）**：`MatchAnchoredBuffIntervals` 原来只用 `|世界时长 − 日志时长| <= 300` 判止边。世界末端跟着 `applybuff` 走时这正好抵掉那个常量，但世界末端落在 `removebuff` 上时会差一个动画锁（实测 535 ms）⇒ 判成 `durationMismatch`。现在取 `min(时长差, 绝对止边差)`，**起边仍只认 `cast` 锚点 ±300 ms、一个字没动**。读数 `buff-battle-voice` 三场 **100 %**、`key-buffs-beyond-141` **97.1 / 97.6 / 95.8 %（m2s 由 FAIL 转 PASS）**，`cast` 与 `dot` 逐位未变。回归 `AWorldIntervalThatEndsWhenTheLogRemovesTheBuffAlsoMatches`；**已匹配样本的 `we − remove` 若呈双峰，说明有两类止边，不是噪声**。
-- `Decisions/` — D1 决策点数据集 + D2 分层一致率/后悔：`DecisionReplayHost`（B6 重放 + 影子策略观察 + D2 的切换点续跑）、`DecisionDatasetRunner`（逐 parse 重放与对账）、`DecisionJson`（`brd-decisions-v1` 的 JSONL / summary）、`DecisionStrata`（窗内/窗外、单/双目标、停手前后、死亡/复活之后）、`DecisionRegret`（Q(human) vs Q(ours) 与分桶）；`eval decisions` 消费，只读，口径见 `docs/contracts/brd-decisions-v1.md`。
-- `Structure/` — D6 结构参数：`StructureConfig` / `StructureGrid` / `StructureGridSet`（四个整数与写死网格）、`StructureGate`（门算术的纯函数：0.3 % 噪声线 / 配对下界 / 两侧劣化 ≤ 0.5 % / 单配置墙钟 ≤ 20 s）、`StructureSearch`（训练族 11 场 × 配对种子的两轮坐标搜索 + Selection / HeldOut 补查）、`StructureReport`（`brd-structure-v1` 的规范 JSON / Markdown，口径见 `docs/contracts/brd-structure-v1.md`）；`eval structure` 消费，只报告门、不决定退出码。
+## 核心规则与不变量
 
-## 直属类型
+1. **Profile 门禁**：`TrainingWorld` 初始化必须通过 `Profile.RequireDeployable`；研究口径必须给 `--allow-research`；`tableHash` 不匹配拒绝启动。
+2. **严格确定性**：同 seed 两次运行逐位一致；世界内部不用 `System.Random`；100ms 一步、同帧求值两次。
+3. **场景分区**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（mix5..8，永不参与选优）、`Death`。
+4. **目标函数**：`ObjectiveValue = ExpectedDamage + PartyBuffDamage`，无塑形项；120 秒折算加权。
+5. **跨代选优**：仅用 `Selection()`；0.3% 以下视作噪声不作结论；`--ruler` 需 95% 置信下界 > 0 才晋升。
+6. **Bundle 拒绝**：严格校验候选空间哈希、`BardTuning.Count` 长度与显式哈希。
+7. **隔离边界**：禁止在此引用 Simulator；训练器不修改包逻辑，仅调谐参数与生成产物。
+8. **评估永不扰动**：`--perturb` 仅 `train` 生效；任何评估命令传入均返回退出码 2。
+9. **队友 Buff**：全局统一为 `SimulatedPartySpec.Default`（每 120s 窗口 [5s, 25s) 增伤 ×1.15），无分副本改写。
+10. **B6 保真度规则**：
+    - 直伤 `SourceId` 记录动作 ID；DoT 记录状态 ID（`1200`/`1201`）；汇总必须保留未配对列表。
+    - 自比自控制臂传 `bossActorId: 0`；多目标按 actor 路由至主目标、`boss2` 与小怪槽（三格）。
+    - 匹配锚定施法时刻（`DamageAnchorMs = 2000`）；buff 止边综合考量时长与绝对时刻。
+11. **已删除开关**：历史开关（`--plans`、`--dot-pricing`、`--policy` 等）传入即抛 `NotSupportedException`，负结果与读数详见 `docs/ai-acr/negative-results.md`。
 
-`Program`、`TrainingWorld`、`BardEpisodeRunner`、`WorldFramePump`、`PolicyRotationHost`、`HandwrittenBardRotation`、`WorldExecutionHost`、`RepositoryRoot`、`DecisionTrace`、`TrainerRotation`、`EpisodeScenario`、`EpisodeScenarios`、`EpisodeResult`、`EpisodeOptions`、`EpisodeTrace`、`EpisodeSuiteResult`、`EvolutionStrategy`、`SigmaScale`。
-
-## 不变量
-
-1. profile 门：`TrainingWorld.Configure` / `Create` 先过 `Profile.RequireDeployable`；研究口径要 `--allow-research`；`tableHash` 不符不放行。
-2. 确定性：同 seed 两跑逐位相同；世界不用 `Random`；episode 100ms 一步、同帧求值两次；每个候选一个实例。
-3. 场景分区：`Training`（11 场轮换）/ `Selection`（5 场固定）/ `HeldOut`（mix5..8）/ `Death` / `TrainingWithDeaths`。`Selection` 是唯一跨代尺子；`mix5..8` 永不参与选优。
-4. 目标：`ObjectiveValue = ExpectedDamage + PartyBuffDamage`，没有塑形项；聚合按 120 秒折算，权重 2:1:1:1 + 窗口场次 1.5。
-5. 跨代比大小只用 `Selection()`；0.3% 以下不作结论；`--ruler` 配对 seed 只有 95% 下界 > 0 才换。
-6. bundle 拒绝：候选空间哈希、构造期长度（`BardTuning.Count`）、显式哈希；字段顺序/动作序号/长度同批改。
-7. plan 不走策略候选集；请求前先问 `BardAiRotationEntry.OpenerAllowedBy`。
-8. 时间轴交给两处（世界 `SetSchedule` 与策略 `ToTimeline`）；`--no-timeline` 只拿掉策略输入。
-9. 不在此引用 Simulator 工程；训练器不改包行为，只换基因组/开关。
-10. **评估路径永不扰动**：`--perturb=<seed>` 只 `train` 收；`eval` / `eval kpi` / `run` / `trace` / `baseline` 传它一律退出码 2（不是静默忽略）。`EpisodeOptions.PerturbSeed` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 一行扰动代码都不走；`eval --suite=selection` 的 aggregate 29 457.80 是这条的回归读数（2026-10-30 R1.2 为 29 092.31；满层 SV、贤者歌 EA、Barrage 消耗机制修正后为 29 470.97；**2026-11-01 §60 起 29 457.80**——世界补上"时间轴声明的不可选中段里 DoT 不跳"之后 lindwurm 那一场少跳 13.17 分，另四个无时间轴窗口的场景一分未动；不是策略收益或外部认证）。**D3 的 `--prices` 与 D4 的 `--utility` 已在 R4.3 随两条研究臂一起删除**（`BardPrices` 一族、`BardUtility` 一族、`Prices/`、`Utility/`、`eval prices`、`eval utility`、`Prices.g.cs`/`Utility.g.cs` 的写出），现在 CLI 不再接受这两个开关——传了按未知参数退出码 2；两条实验的读数与负结果留在 `docs/ai-acr/`。队友 buff 只有一份模型（世界 `SimulatedPartySpec.Default`：每 120 秒的 `[5 s, 25 s)` 段把玩家伤害 ×1.15，与职业无关），没有训练/评估两套相位，也没有按副本改写的开关。
-
-## 命令与开关
+## 常用命令与关键参数
 
 ```powershell
-dotnet run --project tools/AEAssist4.BardAI.Trainer -- train --generations=200 --population=24 --opener=3g100 --runway=pull --out=artifacts/bard-ai/genome-plan.json
-dotnet run --project tools/AEAssist4.BardAI.Trainer -- eval --weights=artifacts/bard-ai/genome-plan.json --suite=selection
-dotnet run --project tools/AEAssist4.BardAI.Trainer -- eval --suite=selection --against=old.json
-dotnet run --project tools/AEAssist4.BardAI.Trainer -- death-recovery --allow-research --out=artifacts/reports/death-recovery
+dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- train --generations=200 --population=24 --opener=3g100 --out=artifacts/bard-ai/genome-plan.json
+dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- eval --weights=artifacts/bard-ai/genome-plan.json --suite=selection
+dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- eval kpi --allow-research --tag=a1 --json=artifacts/reports/kpi/a1.json
+dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- death-recovery --allow-research --out=artifacts/reports/death-recovery
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight=lindwurm
 ```
 
-- `death-recovery`：默认矩阵 = 3 boss（lindwurm/m1s/m2s）× 死亡时刻 0/30/60/100/120/130/180/300 秒 × 1/2 目标；`--bosses=` / `--death-ms=8000`。每格死亡场 `[t, t+death-ms)` + 同 boss/目标数/时长的无死亡基线，复活后跑 125 秒；门 = 恢复在 120 秒预算内完成、`BurstJustOpened` 的 `reopenedBurst == 0`、`DeathCount == 1 && ResurrectionCount == 1`，任何失败格退出码 1；`recoveryGcds` 只作诊断。报告写到 `--out`（默认 `artifacts/reports/death-recovery`）。
-- `ogcd-loss`：P4 只读探针。每 boss 跑一场默认臂，统计 `SecondOgcd` 的 planned/recovered/replaced/lost 与 damage/utility 两栏；`--bosses=` / `--targets=1|2`。默认 `OgcdPerSlot=2` 时 `planned` 应大于 0；报告写到 `--out`（默认 `artifacts/reports/ogcd-loss`），不改决策。
-- `--suite=train|heldout|selection|reference|death`；`run` 另有 `--seeds=`、`--split=`、`--bootstrap`。`reference` 是 C4 的三副本参考集（`lindwurm`/`m1s`/`m2s`，场景名与 `fights[].fight` 同名，`killScale=1.00`、无控制/禁用/运气脚本、单目标），**只服务 A7 的 KPI 门**，不进 `Selection()`、不参与选优。**`eval --suite` 按场景并行**：`--threads` 默认核数、`--threads=1` 逐场串行；每场一份 `BardPolicy`，读数与串行逐位相同（只有墙钟变化，见 [performance.md](../../docs/ai-acr/performance.md)）。
-- `--weights=path`：10 维 `BardTuning` 基因组（`ToWeights()` 顺序）；`GenomeLoader.LoadWeights` 只认这个长度，其它（含已删除的旧 388 维布局）一律抛。
-- `--schedule=free|demo|immune|mix1..mix8|<boss轴id>`；`--rotation=handwritten` 是对照臂。
-- `--window-plan=off|auto`（默认 auto）；`--song-plan=off|auto`（默认 auto）。
-- `--kpi`：打开只读 KPI 采样（`EpisodeOptions.CollectKpi`，默认关；`EpisodeResult.KpiSamples`）。每帧一条 `BardKpiFrame` + 28 条动作行，同刻去重、容量 8192 帧；只采样、不参与决策，关掉时读数逐位不变。
-- `--perturb=<seed>`（只 `train`，C5）：训练期世界扰动开关，默认关。`TrainingPerturbation.For(seed, 场景)` 用固定 SplitMix64 流（`BardDeterministicRandom`，种子 = seed × 场景名 ordinal FNV-1a，不用 `System.Random`）派生五项偏移：DoT 跳动相位 ±1.5 s、GCD 复唱 ±100 ms、队友支援窗起点 ±2 s、目标寿命 ±min(2 s, 5 % × 声明的 `despawnMs` 窗口)；提交延迟 ±100 ms 只生成、**不应用**（`BardPolicyOptions` 没有 decision lead 旋钮，100 ms 泵步长是生产时序）。同一代里所有候选共享同一组偏移；换 seed 或换场景就换偏移。评估侧永远走未扰动路径。
-- **已删除的开关**：`--policy` / `--terminal-value` / `--ogcd-hold` / `--ogcd-commit` / `--plans` / `--gcd-arbitration` / `--dot-pricing` / `--legacy-pad` 一律抛 `NotSupportedException`（`--lookahead=greedy` 同样）；逐条见 [negative-results.md](../../docs/ai-acr/negative-results.md) §4/§11/§12。`--lookahead=beam` 仍接受（只为旧脚本不炸）。X2 另外删掉 `--windows` / `--arms` / `--beam` / `--candidates` / `--parses`（只服务已删除的实验命令），同样抛 `NotSupportedException`。C3 的 `--party-buffs` / `--party-buffs-quantile` 在 2026-10-26 随「队友 buff 统一建模」一起删除（见 [negative-results.md](../../docs/ai-acr/negative-results.md) §18）：队友 buff 只剩世界那一份固定窗口，没有按副本改写的输入。
-- `--beam-depth=N` / `--beam-width=N`（默认 8/8）与 `--ogcd-per-slot=N` / `--gcd-branches=N`（默认 2/6，D6）：束搜索的四个结构整数。它们经 `EpisodeOptions` → `BardPolicyOptions` → `BardSearchSettings` 进入 `BardSequenceSearch`，**不给时读数与引入前逐位相同**（`eval --suite=selection` 机制修正后为 29 470.97，2026-11-01 §60 起为 29 457.80）。`--ruler=off|from:to`。
-- `--fail-below=<score>`（只 `eval` 收）：报完分数之后判门，分数**严格小于**它 → 退出码 1（相等通过）；不给就仍恒 0。`eval` 判 average objective、`eval --suite=...` 判 aggregate objective；其它子命令传它会抛 `ArgumentException`（退出码 2）。
-- `--lead-time` / `--lead-time-json=<path>`（只 `eval` 收）：B4 提交提前量表；默认落 `artifacts/reports/lead-time/<scope>.json`，不给时输出逐字节不变。分析器在 `Episode/LeadTimeAnalyzer.cs`（纯函数），`--ai-run` 本轮未接（真实管线无逐帧候选面）。
-- `eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression]`：强制 `CollectKpi`，跑选中场景，打印五原则表与未测清单；`--json` 落 `brd-kpi-v1` JSON。拒绝 `--rotation=handwritten` 与 `--fail-below`。`--thresholds` 只读比较（读 `brd-thresholds-v1`；不给路径时发现 `config/thresholds-*.json`，恰好一份才用），逐行打 `PASS` / `REGRESSION` / `SKIP` / `MISSING`，恒退出 0；`--fail-on-regression` 时任一回归退出 1。只有 scenario 名与 `fights[].fight` 同名才比，合成场景打 `no-reference`；**要判三个副本就配 `--suite=reference`**（`lindwurm`/`m1s`/`m2s`，各吃到自己的门槛行），`--suite=selection` 只有 `lindwurm` 一场，其余仍是 `no-reference`；硬项 `control-violations > 0` / `dot-uptime < 0.95`（`DotBlocked` 场次除外）在任何场景都判、逐副本各一行。只读阶段 CI 不带这个 flag（B6 之后才转判红）。
-- `eval kpi-reference [--sets=a,b,c] [--out=…] [--json=path] [--limit=N] [--require-full]`：参考侧同一套 KPI（v2 事件 + 重放，不建世界；缓存要过序列身份校验 ≥99%）。逐份 `<out>/<set>/kpi-<code>-f<fight>.json` + 汇总 JSON；缺数据逐条报原因（不补 0），有缺失且 `--require-full` → 退出码 1、某集 measured=0 → 2。口径见 `brd-kpi-v1.md` 的「参考侧输入（A5）」。
-- `eval kpi-thresholds --summary=<path> --version=7.5 --generated-on=YYYY-MM-DD [--sets=a,b,c] [--fight-map=set=fight,…] [--out=…] [--config-out=…] [--against=<old summary|old thresholds>]`：把参考侧汇总（version 2，带逐份 `values`）折成相对门槛 `brd-thresholds-v1`（`R`、`n`、95 % bootstrap CI、`judge` / `status`）。`n ≥ 10` 才出线，掩码 / 不适用 / 只报各写状态、不补 0；`--generated-on` 必填且不读墙钟，同输入两跑逐字节相同；同一段文本写 `--out` 与 `--config-out`（后者进 git，A7 的 CI 只读）。`--against` 只打控制台。字段与刷新流程见 `docs/contracts/brd-thresholds-v1.md`。
-- `eval ceiling --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--decisions=N] [--subsample=0.25] [--workers=N] [--out=artifacts/reports/ceiling] [--weights=path]`：D0 一步改进（`brd-ceiling-v1`）。**真 D0 = 顺序贪心策略**：沿当前轨迹的每个决策点，用生产策略续跑评估每个候选（`Q(s,a)` = 收场 `ExpectedDamage + PartyBuffDamage`），应用 argmax，推进到下一帧再评估；增益 = 整条贪心 episode 对基线。`D0b` 同一算法、每 `stride` 帧用 16 槽续跑评估，`D0b − D0` 比两条整条 episode。报告另留 `D0SumOfAdvantages`（每帧独立对同一基线比再求和）——那些差不可相加，只作上界、不进 gate。候选 = 策略自己的 ready GCD 候选面（`GcdCandidateSnapshot`，上限 20，顺序确定）；oGCD 留在生产策略的续跑里（包不暴露逐帧 oGCD 选项表，且本轮不改包）。combined 用 `EpisodeSuite.Aggregate` 的 120 秒折算公式与 Selection 权重（free 2.0 / lindwurm 1.5）。gate 只报告、不决定退出码：sequential combined D0 ≥ +0.3 % 且顺序 episode 的 dotUptime ≥ 95 % 且 ControlViolations = 0。`--out` 是目录（写 `ceiling.json` + `ceiling.md`）。
-- `eval structure --generated-on=YYYY-MM-DD [--seeds=0:1] [--workers=N] [--out=artifacts/reports/structure] [--weights=path] [--beam-depth=N] [--beam-width=N] [--ogcd-per-slot=N] [--gcd-branches=N]`：D6 结构参数的**坐标搜索 × 2 轮**（`brd-structure-v1`，口径见 [brd-structure-v1.md](../../docs/contracts/brd-structure-v1.md)）。网格写死 depth `4/6/8/10/12`、width `4/8/12/16`、ogcdPerSlot `1/2/3`、gcdBranches `4/6/8`；每个候选在训练族 11 场 × `--seeds` 个配对代上与现任**同场**求值，配对差值给 95 % bootstrap 下界。坐标胜者要同时满足训练相对增益 > 0.3 %、配对下界 > 0、单配置墙钟 ≤ 20 s，并且 Selection / HeldOut（mix5..8）两轴劣化都 ≤ 0.5 %。起始值 = 命令行四个整数（默认 8/8/2/6）。两轮四坐标全部落在噪声线内 ⇒ 报告 `stopReason=frozen-noise` 并写「不再搜」，否则冻结现值或给出新配置。产物 `structure.json` + `structure.md`；门只报告、不决定退出码（与 `eval ceiling` 同）。`--generated-on` 必填且不读墙钟；`wallClockMs` 是唯一不逐位可复现的字段。默认 `--seeds=0:1`（11 场一代；20 秒/配置预算只容得下一代——`0:3` 会把样本翻三倍，depth=12 实测约 34 秒，撞墙钟门），未给 `--workers` 时按满核（≤ 20）并行配对样本。
-- `eval ceiling` 不消费 `--prices` / `--utility`——**这两个开关已在 R4.3 删除**，现在传它按未知参数退出码 2。
+- `death-recovery`：3 boss × 8 死亡时点 × 1/2 目标。五档真实门禁：① `death-edge`（死亡/复活各 1 次）；② `recovery-incomplete`；③ `recovery-over-budget`（120s 预算内完成）；④ `burst-held`（爆发锁释放）；⑤ `reopened-burst`（`BurstJustOpened` 时 `reopenedBurst == 0`）。30s post/baseline 比值与 `recoveryGcds` 仅为诊断信息，不构成门禁。
+- `--suite=train|heldout|selection|reference|death`：`eval --suite` 按场景并行（`--threads`）。
+- `--weights=path`：必须为 10 维 `BardTuning` 基因组。
+- `--window-plan=off|auto`：开窗时机规划，默认 `auto`。
+- `--song-plan=off|auto`：歌轴规划，默认 `auto`（在 `--lookahead=beam --window-plan=auto` 下生效；120s 且窗口在范围内时重唱放浪神）。
+- `--fail-below=<score>`：`eval` 门禁，低于阈值返回退出码 1。
+- `--lead-time`：打印 B4 决策提前量分析并输出报告。
 
+## 退出码
 
-## 评估口径
-
-- `eval` 报均值与 [最差..最好]；`Selection` 的 aggregate 是 120 秒折算后的加权分。
-- 旧的 `intent-match` / `dot-timing` / `window-order` 命令已在 X2 删除（传命令名抛 `NotSupportedException`）；窗内一致率与顺序的读数由 `eval decisions` / `eval ceiling` / `fidelity` 接管。
-- `fit-terminal-value` 已删除（S3b：V 实测 −3.01 %，`--lambda` 一并删除，传入抛 `NotSupportedException`）。
-- 训练与评估的基因组是 10 维 `BardTuning`（`Prior` 等于改造前的硬编码常量）；388 维解码已删除（X1）。
-- 训练日志跟 `--out` 走；`--allow-research` 才放行研究 profile。
-
-## 验证
-
-**计时相关的一律用 `-c Release`。** 同一份代码 Debug 比 Release 慢约 3.2 倍（`eval --suite=selection`：Debug 12.1 s / Release 3.6 s，i7-12700K），因为束搜索是纯标量热循环。两个配置写到**同一个** `Output/Tools/BardAI.Trainer/`，所以"最后一个 build 的配置"会覆盖前一个——跑长任务前先确认自己刚 build 的是 Release；见 [performance.md](../../docs/ai-acr/performance.md)。
-
-```powershell
-dotnet build tools/AEAssist4.BardAI.Trainer -c Release
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
-  --allow-research
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research `
-  --tag=a1 --json=artifacts/reports/kpi/a1.json
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval decisions `
-  --sets=reference,reference-101,reference-102 --generated-on=2026-10-26 --verify --regret=8
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval structure `
-  --generated-on=2026-10-26 --allow-research
-```
-
-现行参考：`docs/ai-acr/README.md`；上一份计划（已完成）：`docs/archive/plans/2026-10-26-bard-ai-structure-and-leftovers.md`。
+- 0：执行成功且通过门禁。
+- 1：执行完成但门禁未达标。
+- 2：用法错误、参数非法或数据缺失。

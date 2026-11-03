@@ -28,7 +28,7 @@ internal sealed class MemApiCombat : IMemApiCombat
     // ── GCD ──────────────────────────────────────────────────────────
 
     // 读的是复唱组 0，**不是 GCD 那个组（57/58）**：这里只补判空，不改既有语义。
-    // 这个成员今天零消费方（见 `MemApiInterface/AGENTS.md` 的存量清单），组号对不对没人验证过；
+    // 这个成员今天零消费方，组号对不对没人验证过；
     // 判空与读数正确性是两件事，顺手改组号会让"这次改动只补了判空"这句话不成立。
     //
     // 返回的 `0f` **没有**跟着 `MemApiAction.GcdUnreadableRemainingMs` 取 600：这个值不进
@@ -36,7 +36,7 @@ internal sealed class MemApiCombat : IMemApiCombat
     // 0 没人会被它骗到。看到这两个 0 长得不一样别当成漏改。
     public unsafe float LastGcdRemainingMs()
     {
-        // 这个 `am == null` 与下面的 `detail == null` 今天都**不可达**（见 AGENTS.md 同名一节）。
+        // 这个 `am == null` 与下面的 `detail == null` 今天都**不可达**（见 MemApi/AGENTS.md 的"Instance() 的两种读不到"一节）。
         var am = ActionManager.Instance();
         if (am == null) return 0f;
         var detail = am->GetRecastGroupDetail(0);
@@ -80,11 +80,11 @@ internal sealed class MemApiCombat : IMemApiCombat
     // ── 移动 ─────────────────────────────────────────────────────
 
     // 读不到时报 `null`（未知），**不报 false**：`false` 在别处意味着"可以放技能"，拿它顶替"没读到"
-    // 是个乐观值（`MemApiInterface/AGENTS.md` 约定 6/7）。`PlayerSnapshot.IsMoving` 是 `bool?`，
+    // 是个乐观值（见 `MemApi/AGENTS.md` 的"读不到时取哪一侧"一节）。`PlayerSnapshot.IsMoving` 是 `bool?`，
     // 所以未知能一路传到作者侧，不需要在某一层被迫塌成 false。
     //
     // 这个 `null` 分支今天**不可达**：`AgentMap.Instance()` 取不到时直接抛 `InvalidOperationException`，
-    // 不会返回 `null`。能让它可达的改法见 `MemApi/AGENTS.md` 的"哪些守卫今天是死代码"一节。
+    // 不会返回 `null`。详见 `MemApi/AGENTS.md` 的"Instance() 的两种读不到"一节。
     // **别因为"测不到"就把这个三元式改回 `&&`**——那是把"未知"重新压成乐观值。
     public unsafe bool? IsMoving()
     {
@@ -148,7 +148,7 @@ internal sealed class MemApiCombat : IMemApiCombat
     // 正是它挡住了下面那次对 0 地址的解引用。对抗性证据：拿掉它之后
     // `SimulatedObjectLayerTests.RealCombatAdaptersNeverDereferenceAZeroAddress` 当场以 NRE 变红。
     // **别把它和"取不到 `Instance()`"那一族混为一谈**（那一族才是死代码），见 `MemApi/AGENTS.md`
-    // 的"哪些守卫今天是死代码"一节里的两族对照。
+    // 的"Instance() 的两种读不到"一节里的两族对照。
     public unsafe bool IsTargetable(ICharacter? chara)
     {
         if (chara == null || chara.Address == 0) return false;

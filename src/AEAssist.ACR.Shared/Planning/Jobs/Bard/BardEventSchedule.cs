@@ -70,17 +70,10 @@ public static class BardEventSchedule
     /// </para>
     /// <para>
     /// <b>缓冲不够时置 <paramref name="truncated"/>，而且丢的一定是总序尾部。</b>
-    /// 这条保证曾经是假的：文档写着"先排序后截断"，代码却是先按 <c>Walk</c> 的顺序填满
-    /// 再排（<see cref="PlanEventOrder.Sort"/> 只作用于 <c>destination[..Written]</c>），
-    /// 于是缓冲不够时丢掉的是"最后被走到的那几条"而不是总序尾部——诊断清单可能丢掉
-    /// **最早**那个键，而文档还声称不会。执行评审实测发现了这一点。
-    /// </para>
-    /// <para>
-    /// 现在改为**按总序插入**：每收一个键就用
+    /// 采用**按总序插入**：每收一个键就用
     /// <see cref="PlanEventOrder.Compare(in PlanEventKey, in PlanEventKey)"/> 找到它该在的位置，
-    /// 把已收的后面几条挪一格；缓冲满时只有新键排在**已有尾部之前**才挤掉尾部，
-    /// 否则直接丢新键。于是"留下来的总是最小的那些"与"留下来的有序"是同一件事，
-    /// 两条都不再依赖填充顺序。
+    /// 把已收的后面几条挪一格；缓冲满时只有新键排在已有尾部之前才挤掉尾部，
+    /// 否则直接丢新键，确保留下来的总是总序最小的那些且保持有序。
     /// </para>
     /// </summary>
     public static int CollectAt(

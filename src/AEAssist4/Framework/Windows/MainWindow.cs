@@ -15,6 +15,7 @@ internal sealed class MainWindow : Window
 {
     private readonly ModuleManager _moduleManager;
     private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly string? _buildDateText;
 
     public MainWindow(ModuleManager moduleManager, IDalamudPluginInterface pluginInterface)
         : base("AEAssist4##MainWindow")
@@ -26,6 +27,19 @@ internal sealed class MainWindow : Window
             MinimumSize = new Vector2(600, 400),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
+
+        var assemblyLocation = typeof(CoreEntry).Assembly.Location;
+        if (!string.IsNullOrEmpty(assemblyLocation))
+        {
+            try
+            {
+                _buildDateText = File.GetLastWriteTime(assemblyLocation).ToString("yyyy-MM-dd");
+            }
+            catch (Exception ex)
+            {
+                CoreLogger.Warning($"{ex}");
+            }
+        }
     }
 
     public override void Draw()
@@ -34,8 +48,7 @@ internal sealed class MainWindow : Window
         var leftWidth = Math.Max(avail.X * 0.3f, 200);
         var rightWidth = avail.X - leftWidth;
 
-        // 两个子窗口都是固定尺寸 + 边框。配对由 UiLayout.Child 内部的 ImRaii 保证——
-        // 以前这里是 `try/finally`，中途抛异常靠 finally 补 EndChild，现在连补都不用写。
+        // 左右两个子窗口固定尺寸且带边框，配对由 UiLayout.Child 内部的 ImRaii 保证。
         UiLayout.Child("##LeftPanel", new Vector2(leftWidth, avail.Y), DrawLeftPanel);
         UiLayout.SameLine(() => UiLayout.Child("##RightPanel", new Vector2(rightWidth, avail.Y), DrawRightPanel));
     }
@@ -46,18 +59,9 @@ internal sealed class MainWindow : Window
         UiText.Label(manifest.Name ?? "AEAssist4");
         UiText.Disabled($"v{manifest.AssemblyVersion}");
 
-        var assemblyLocation = typeof(CoreEntry).Assembly.Location;
-        if (!string.IsNullOrEmpty(assemblyLocation))
+        if (!string.IsNullOrEmpty(_buildDateText))
         {
-            try
-            {
-                var buildDate = File.GetLastWriteTime(assemblyLocation);
-                UiText.Disabled(buildDate.ToString("yyyy-MM-dd"));
-            }
-            catch (Exception ex)
-            {
-                CoreLogger.Warning($"{ex}");
-            }
+            UiText.Disabled(_buildDateText);
         }
 
         UiLayout.Divider();

@@ -292,18 +292,9 @@ public sealed class PlanGreedyReferenceSolver : IPlanReferenceSolver
         // 真实诗人域上这条**总是**触发：瞬发动作 `Apply` 之后 `NowMs` 不变
         // （只抬 `AnimationLockRemainingMs`），于是 `IsTerminal` 在打到视界之前
         // 永远为假，而 `HorizonScore`/`EstimateTerminalValue` 在非末端返回 `NaN`。
-        // 实测：真实域 h=600，oracle `Feasible score=400`，贪心 `BudgetExhausted`。
-        //
-        // **读不出分数就不报 `Feasible`（三态纪律），但这在诗人域上不该发生了。**
-        //
-        // 这段原来写着"参照求解器的真实局限：玩具域可对账，诗人域给不出分数"。
-        // 那个结论**已被推翻**：修掉推进边"用动作之前的快照"之后，诗人域能给出分数
-        // （实测 h=600 → 400 分、h=1800 → 880 分）。
-        //
-        // 保留这个检查的理由与域无关，是契约要求：`IPlanReferenceSolver` 的文档明写
-        // "找不到解时返回 `BudgetExhaustedWithoutFeasible`，不许报 `Infeasible`"，
-        // 而"有步但读不出分"同样不能冒充 `Feasible`——那会让 `Compare` 拿一个
-        // 无法排序的结果当答案。
+        // 读不出分数就不报 Feasible（三态纪律）：
+        // 依据 IPlanReferenceSolver 规范，找不到有效评分时返回 BudgetExhaustedWithoutFeasible，
+        // 避免用无评分的结果冒充 Feasible。
         if (!reward2.HasScore)
             return Budget(steps, cumulative, expanded, maxDepth, limits, start, horizonMs);
 

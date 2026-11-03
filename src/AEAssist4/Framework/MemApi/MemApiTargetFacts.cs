@@ -8,10 +8,7 @@ using Lumina.Excel.Sheets;
 
 namespace AEAssist4.Framework.MemApi;
 
-// `ITargetFacts` 的线上实现：把三处游戏读取原样搬过来。
-//
-// 这三段以前内联在 `MemApiTarget` 里（`CanUseActionOn`/`HasPositional`/`ShieldPercent`），行为一字不改——
-// 搬动只是为了让它们成为"一个环境可以替换的一层"，判定与几何仍然留在 `MemApiTarget` 里跑真实代码。
+// `ITargetFacts` 的线上实现：封装对内存与数据表的原始事实读取（CanUseActionOn / IsOmnidirectional / ShieldPercent），供可替换的环境隔离使用。
 [Service(typeof(ITargetFacts))]
 internal sealed class MemApiTargetFacts : ITargetFacts
 {
