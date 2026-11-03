@@ -185,6 +185,28 @@ cast 一列是 W1 补上世界动作队列、按 cast 边配对之后的值（�
 按队友支援窗相位算窗，在 `timed-burst` 阶段（关爆发 60 秒 / 阶段长 120 秒）解除时正落在窗与窗之间。
 **没有一条全局周期能假装知道"该不该开爆发"。**
 
+### 时间轴上的爆发时段接管开关层（2026-11-03，同日续）
+
+上面那句"要等场景事实"已经接上：`schedule.burstWindows` 从 schema v2 起就在轴文件里
+（`TimelineBurstWindow(StartMs, EndMs, Allowed|Forbidden)`，半开区间），但全仓只有训练器的
+`DecisionStrata.DeclaredBurst` 读它做统计，**策略侧一个字都没读**。现在补齐四处：
+
+1. `BardTimeline` 收下声明并给出 `bool? BurstAllowanceAt(long nowMs)`；
+   **三态不是布尔**——没声明 ⇒ `null`（退回状态自己的答案，无轴路径逐位不变）、
+   命中 `Allowed` ⇒ `true`、命中 `Forbidden` ⇒ `false`（**压过同段的 `Allowed`**）、
+   声明了但没命中 ⇒ `null`（写成 `false` 会让没写全的轴把策略锁死）。
+2. `BardTimelineAdapter.From` 与训练器 `BardEpisodeRunner.ToTimeline` 都传下去（否则离线与在线又分叉）。
+3. `BardPlannerBridge.Project` 改成两级：`时间轴的答案 ?? BardBurstWindow.IsOpen(...)`，顺序不能反。
+4. 5 条用例：三态各一条（含重叠时禁止优先）、一条证明声明真的写进了规划起点、一条端到端
+   （前 12 秒禁止 ⇒ 禁止段内零开关、之后至少一发）。
+
+端到端那条的第一版是红的（`action 101 was submitted at 3200ms, inside a forbidden burst window`），
+原因不是判据而是**夹具自己没喂轴**（`FeedTimeline: false` 把 `BardTimeline.Empty` 塞给策略）——
+它反过来证明桥只在时间轴说话时改口。
+
+`--ai-run` 六阶段仍全通且逐位不变（三份轴文件的 `burstWindows` 目前都是空数组，走的是第 ① 条）；
+`Planner` 822/0、`CombatRoutine` 1629/0。**这条现在是通路不是收益**：要填真实数据才兑现。
+
 ## 阶段图：血量轴第一次可以被写出来（2026-11-03）
 
 用户提的那种轴——**阶段由血量触发、阶段内的机制是相对偏移**——在原来的

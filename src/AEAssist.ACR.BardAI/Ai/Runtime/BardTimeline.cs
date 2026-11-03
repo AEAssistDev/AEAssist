@@ -20,16 +20,22 @@ public sealed class BardTimeline
     private readonly BardTimelineWindow[] _windows;
     private readonly TimelineTarget[] _targets;
     private readonly uint[] _dotBlacklist;
+    private readonly TimelineBurstWindow[] _burstWindows;
 
     /// <summary>没有时间轴。**这是默认值**，也是"时间轴缺席时退回什么"的答案：什么都不知道。</summary>
     public static BardTimeline Empty { get; } = new([], null);
 
     /// <summary>构造。<paramref name="fightEndMs"/> 是**估计**（不知道就传 null，不要编一个真值）。</summary>
+    /// <param name="burstWindows">
+    /// 音量轴声明的爆发时段（`schedule.burstWindows`）。**空 = 没有声明**，
+    /// 于是开关层退回"按开关状态自己判断"（见 <see cref="BurstAllowanceAt"/>）。
+    /// </param>
     public BardTimeline(
         IReadOnlyList<BardTimelineWindow> windows,
         long? fightEndMs = null,
         IReadOnlyList<TimelineTarget>? targets = null,
-        IReadOnlyList<uint>? dotBlacklist = null)
+        IReadOnlyList<uint>? dotBlacklist = null,
+        IReadOnlyList<TimelineBurstWindow>? burstWindows = null)
     {
         ArgumentNullException.ThrowIfNull(windows);
         _windows = new BardTimelineWindow[windows.Count];
@@ -57,6 +63,18 @@ public sealed class BardTimeline
             for (var index = 0; index < _dotBlacklist.Length; index++)
                 _dotBlacklist[index] = dotBlacklist[index];
         }
+
+        if (burstWindows is null)
+        {
+            _burstWindows = [];
+        }
+        else
+        {
+            _burstWindows = new TimelineBurstWindow[burstWindows.Count];
+            for (var index = 0; index < _burstWindows.Length; index++)
+                _burstWindows[index] = burstWindows[index];
+        }
+
         FightEndMs = fightEndMs;
     }
 
@@ -88,7 +106,54 @@ public sealed class BardTimeline
     public bool HasFacts => _windows.Length > 0
                             || FightEndMs is not null
                             || _targets.Length > 0
-                            || _dotBlacklist.Length > 0;
+                            || _dotBlacklist.Length > 0
+                            || _burstWindows.Length > 0;
+
+    /// <summary>时间轴声明的音量轴爆发时段（按声明顺序；空 = 没有声明）。</summary>
+    public IReadOnlyList<TimelineBurstWindow> BurstWindows => _burstWindows;
+
+    /// <summary>
+    /// 这一时刻**时间轴有没有要求**开/关爆发：`true` = 要求开、`false` = 要求关、
+    /// `null` = 时间轴没说话（见下方的判据说明）。
+    ///
+    /// <para>
+    /// <b>为什么这条声明之前没人读。</b> `schedule.burstWindows` 从 schema v2 起就在文件里，
+    /// 但只有训练器的决策分层（`DecisionStrata`）读它做统计，**策略侧一个字都没读**。
+    /// 于是"0s/150s 进、30s/180s 退"这种用户明确提出的场景在 ACR 里根本没有落点，
+    /// 开关层只能靠"哪个开关转好了"猜——那不是场景事实，那是复唱表。
+    /// </para>
+    /// <para>
+    /// <b>判据。</b>
+    /// ① 没有声明（<see cref="BurstWindows"/> 为空）⇒ `null`，调用方退回既有判据，逐位不变。
+    /// ② 命中 `Allowed` 时段 ⇒ `true`。
+    /// ③ 命中 `Forbidden` 时段 ⇒ `false`（它压过 `Allowed`：两者重叠时，
+    ///    "这个时间段不许开"是更硬的一条，写轴的人用它表达"这里在演出/机制里"）。
+    /// ④ 声明了但没有一条命中 ⇒ `null`。**不是 `false`**：没命中不等于"全场都不许开"，
+    ///    那会让没写全的轴把策略锁死，而读数上看起来像"策略变笨了"。
+    /// </para>
+    /// <para>
+    /// 两个边界都按半开区间 `[StartMs, EndMs)` 判，与 <see cref="IsInside"/> 同口径。
+    /// </para>
+    /// </summary>
+    /// <param name="nowMs">战斗毫秒。</param>
+    public bool? BurstAllowanceAt(long nowMs)
+    {
+        if (_burstWindows.Length == 0)
+            return null;
+
+        var allowed = false;
+        for (var index = 0; index < _burstWindows.Length; index++)
+        {
+            ref readonly var window = ref _burstWindows[index];
+            if (nowMs < window.StartMs || nowMs >= window.EndMs)
+                continue;
+            if (window.Mode == TimelineBurstMode.Forbidden)
+                return false;
+            allowed = true;
+        }
+
+        return allowed ? true : null;
+    }
 
     /// <summary>
     /// 时间轴查询用的当前时刻（战斗毫秒）。

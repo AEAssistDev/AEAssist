@@ -1060,11 +1060,17 @@ public sealed class BardPlannerBridge
         ProjectTargets(frame, ref state, in facts);
         // **开关层**（用户 2026-11-03 第 ① 条）：这一帧在不在爆发窗里。
         //
-        // 判据完全由状态自己回答（见 `BardBurstWindow`）：身上挂着开关状态 ⇒ 窗在跑；
-        // 开关全部在冷却里 ⇒ 窗关着；有开关转好了 ⇒ 窗开着（"欠着的那一窗"）。
-        // **不读队伍支援窗的相位**：那是每个副本的时间轴事实（S5 的阶段图），
-        // 用一条全局 120 秒周期假装知道它，会在 `--ai-run` 的 `timed-burst` 阶段直接判错。
-        state.InBurstWindow = BardBurstWindow.IsOpen(in state);
+        // 判据分两级，顺序不能反：
+        // ① **时间轴说了算**（`schedule.burstWindows`）：用户要的那种场景——"开场立即进入爆发 /
+        //    0s、150s 进，30s、180s 退"——是**场景事实**，只有副本的轴知道。声明了 `Allowed`
+        //    就是要求开，声明了 `Forbidden` 就是不许开（压过 `Allowed`）。
+        // ② 时间轴没说话（没声明、或这段落在声明之外）才退回状态自己的答案（见 `BardBurstWindow`）：
+        //    身上挂着开关状态 ⇒ 窗在跑；开关全部在冷却里 ⇒ 窗关着；有开关转好了 ⇒ 窗开着。
+        //
+        // **不读队伍支援窗的相位**：那是拿一条全局 120 秒周期假装知道副本，
+        // 用它在 `--ai-run` 的 `timed-burst` 阶段直接判错（见计划文档 S3b-①）。
+        var declaredBurst = observation.Timeline.BurstAllowanceAt(facts.TimelineElapsedMs ?? state.NowMs);
+        state.InBurstWindow = declaredBurst ?? BardBurstWindow.IsOpen(in state);
         state.BurstWindowKnown = true;
         // **时间轴进状态（W4a 改动 1）。**
         //

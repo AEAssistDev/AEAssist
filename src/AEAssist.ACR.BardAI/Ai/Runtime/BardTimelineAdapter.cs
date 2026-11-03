@@ -40,6 +40,7 @@ public static class BardTimelineAdapter
             windows,
             schedule.LengthMs > 0 ? schedule.LengthMs : null,
             schedule.Targets,
-            blacklist);
+            blacklist,
+            schedule.BurstWindows);
     }
 }

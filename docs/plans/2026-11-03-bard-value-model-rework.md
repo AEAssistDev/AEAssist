@@ -334,6 +334,45 @@ banned 16400 / timed 19660 restored=4 / pull early=0`）。重训后 `bundleHash
 窗外的行根本没有被剪；而 120 秒战斗里四个 110~120 秒复唱的开关让窗几乎恒开。
 真正的收益要等 S5 的阶段图把"0s/150s 进、30s/180s 退"写成场景事实才会显形。
 
+#### 已落地（2026-11-03）：时间轴上的爆发时段接管开关层
+
+上节最后那句"要等场景事实"在这一步接上了。副本的轴里**早就有**这个字段——
+`schedule.burstWindows`（`TimelineBurstWindow(StartMs, EndMs, Allowed|Forbidden)`，半开区间）
+从 schema v2 起就在文件里，`m1s.json` / `m2s.json` / `lindwurm.json` 也都写着它。
+但 `Select-String` 全仓只有训练器的 `DecisionStrata.DeclaredBurst` 读它做统计，
+**策略侧一个字都没读**——于是用户那句话在 ACR 里根本没有落点。
+
+四处改动，缺一不可：
+
+1. `BardTimeline` 收下这份声明（构造第 5 参 `burstWindows`，`HasFacts` 一并算上），
+   并给出 `bool? BurstAllowanceAt(long nowMs)`。**返回值是三态不是布尔**，判据四条：
+   ① 没声明 ⇒ `null`（调用方退回既有判据，无轴路径逐位不变）；
+   ② 命中 `Allowed` ⇒ `true`；
+   ③ 命中 `Forbidden` ⇒ `false`，且**压过同段的 `Allowed`**——写轴的人用它表达"这里在演出/机制里"；
+   ④ 声明了但这一刻没命中 ⇒ `null`。**第四条是最容易写错的一条**：写成 `false`
+   等于宣布"没写到的时段全场不许开爆发"，没写全的轴会把策略锁死，而读数上看起来像"策略变笨了"。
+2. `BardTimelineAdapter.From` 与训练器的 `BardEpisodeRunner.ToTimeline` 都把它传下去——
+   训练器不喂同一份，episode 里的策略就看不到爆发时段，离线与在线又分叉。
+3. `BardPlannerBridge.Project` 的开关层从"状态自己回答"改成两级：
+   `state.InBurstWindow = observation.Timeline.BurstAllowanceAt(...) ?? BardBurstWindow.IsOpen(in state);`
+   **顺序不能反**：场景事实优先，时间轴没说话才退回状态自己的答案。
+4. 新增 5 条用例（`test/AEAssist4.CombatRoutine.Tests/Bard/BardBurstWindowFromTimelineTests.cs`）：
+   三态判据各一条（含"允许与禁止重叠时禁止优先"）、一条"声明真的写进了规划起点"
+   （只差一份爆发时段的两臂，`InBurstWindow` 必须不同）、一条端到端
+   （30 秒战斗、前 12 秒禁止：**禁止段内一发开关都没有**，**12 秒之后至少有一发**）。
+
+> 最后那条用例的第一版是红的：`action 101 was submitted at 3200ms, inside a forbidden burst window`。
+> 原因不是判据，而是**夹具自己没喂轴**——`EpisodeOptions.FeedTimeline: false` 让
+> `BardEpisodeRunner` 把 `BardTimeline.Empty` 塞给策略，桥那一级自然读到 `null`。
+> 这条红的价值正在于此：它证明"桥确实只在时间轴说话时改口"，而不是自己编。
+
+**读数**：`--ai-run` 六阶段仍全通且逐位不变（`free 20620 / burst-off 18065 / dot-off 19755 /
+banned 16400 / timed 19660 / pull early=0`）——因为三条随仓的轴文件里 `burstWindows` 目前都是**空数组**，
+"没声明"走的是第 ① 条。`Planner` 822/0、`CombatRoutine` 1629/0（`-method-` 排除两条既有红）。
+
+**仍未做**：这三份轴文件的 `burstWindows` 需要真实数据才能填（要把 FFLogs 的队伍爆发窗，
+或者阶段图里"开场 / 0s、150s"这类事实写进去）；填之前它只是一条**可用的通路**，不是已兑现的收益。
+
 ### S3b · DoT 价值：两种实现都被否决（2026-11-03）
 
 用户第 ② 条要求「buff 增益后的当前与未来收益 × 未来生效率 − 被覆盖的收益」。

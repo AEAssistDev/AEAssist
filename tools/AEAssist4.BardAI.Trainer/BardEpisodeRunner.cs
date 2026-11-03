@@ -398,7 +398,7 @@ public sealed class BardEpisodeRunner
         var blacklist = new uint[schedule.Timeline.DotBlacklist.Count];
         for (var index = 0; index < blacklist.Length; index++)
             blacklist[index] = schedule.Timeline.DotBlacklist[index].DataId;
-        return new BardTimeline(windows, fightEnd, schedule.Timeline.Targets, blacklist);
+        return new BardTimeline(windows, fightEnd, schedule.Timeline.Targets, blacklist, schedule.Timeline.BurstWindows);
     }
 
     private static BardTimelineFlags ToFlags(FightWindow window)
