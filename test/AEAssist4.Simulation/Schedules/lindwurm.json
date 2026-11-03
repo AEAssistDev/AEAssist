@@ -12,7 +12,12 @@
     ],
     "dotBlacklist": [],
     "targets": [],
-    "burstWindows": []
+    "burstWindows": [
+      { "startMs": 1000, "endMs": 25200, "mode": "allowed" },
+      { "startMs": 122200, "endMs": 146700, "mode": "allowed" },
+      { "startMs": 242400, "endMs": 270300, "mode": "allowed" },
+      { "startMs": 363300, "endMs": 390000, "mode": "allowed" }
+    ]
   },
   "evidence": [
     {
@@ -34,6 +39,16 @@
       "kind": "code",
       "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
       "claim": "Calibration method: downtime alignment across top-20, enemy-cast cross-check, conservative boundary tightening, window-type criteria."
+    },
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/v2*/**/f*/events.jsonl",
+      "claim": "Burst windows come from the bard's own switches, not from party buffs. 33 of the v2 parses carry a bard and all 33 emit casts of 101/107/118/25785; grouping by 'a gap of more than 20 s starts a new wave' gives four waves covered 33/33 whose first switch lands at 1207-5126, 122410-126613, 242667-250214 and 363536-371017 ms. Party-buff signals were tried first and rejected: they covered only 14-17 of 27 parses and their intervals overlapped each other, so they cannot be declared as non-overlapping allowed windows."
+    },
+    {
+      "kind": "code",
+      "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
+      "claim": "Window derivation: start = floor100(cluster minimum - 200), end = floor100(cluster maximum + 20000), the tail being the 20 s duration of the switches themselves. The fourth window is clipped to lengthMs because a window may not end past the fight. This declaration is what moved a reading for the first time under the first evaluation principle: `lindwurm` partyBuff went from 9456 to 10640 once the planner stopped spending its burst before 242 s, i.e. the three self-buffs now land inside the party window instead of ahead of it."
     }
   ],
   "unresolved": [

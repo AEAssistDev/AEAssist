@@ -44,11 +44,11 @@
       }
     ],
     "burstWindows": [
-      { "startMs": 3000, "endMs": 16000, "mode": "allowed" },
-      { "startMs": 123700, "endMs": 140400, "mode": "allowed" },
-      { "startMs": 245000, "endMs": 266700, "mode": "allowed" },
-      { "startMs": 365500, "endMs": 404800, "mode": "allowed" },
-      { "startMs": 490900, "endMs": 528200, "mode": "allowed" }
+      { "startMs": 2000, "endMs": 25400, "mode": "allowed" },
+      { "startMs": 122600, "endMs": 159500, "mode": "allowed" },
+      { "startMs": 243600, "endMs": 267900, "mode": "allowed" },
+      { "startMs": 390900, "endMs": 418700, "mode": "allowed" },
+      { "startMs": 511800, "endMs": 541500, "mode": "allowed" }
     ]
   },
   "evidence": [
@@ -76,6 +76,16 @@
       "kind": "fflogs",
       "reference": "artifacts/fflogs/v2-102-a*/**/f*/events.jsonl",
       "claim": "The per-actor intervals are a hard rule, not a tendency: inside the Red Hot gap [89570,152836) of rank 1 the bard lands 0 damage events on Red Hot and 81 on Deep Blue. Across all 20 parses only 4 of 9420 bard DoT ticks land inside a per-actor untargetable interval, versus 16 inside the two rounded global windows. Tick grid covered by a DoT window totals 11538; 1264 of those fall inside per-actor gaps and only 10274 outside, so a world that ignores them over-ticks by about 858 against the observed 9416."
+    },
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/v2-102-a*/**/f*/events.jsonl",
+      "claim": "Burst windows come from the bard's own switches, not from party buffs. All 20 parses emit casts of 101/107/118/25785; grouping by 'a gap of more than 20 s starts a new wave' gives waves at 2229-5354 (20/20), 122837-139427 (20/20), 243813-247845 (17/20) with a 3/20 straggler at 261635-263695, 391106-398612 (20/20) and 512014-521485 (18/20). Three waves are not unanimous, which is expected on a two-boss fight where the second boss dies at a different time per parse; the window still spans the cluster because 17 and 18 of 20 agree."
+    },
+    {
+      "kind": "code",
+      "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
+      "claim": "Window derivation: start = floor100(cluster minimum - 200), end = floor100(cluster maximum + 20000), the 20 s tail being the duration of the switches themselves. The 3/20 straggler wave at 261635 ms is absorbed into the third window's tail rather than declared separately: a window covering 3 of 20 parses is not a schedule fact, it is the tail of a burst that started late because those teams were still finishing the transition."
     }
   ],
   "unresolved": [

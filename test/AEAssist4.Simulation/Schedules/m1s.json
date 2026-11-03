@@ -9,7 +9,13 @@
     "segments": [],
     "dotBlacklist": [],
     "targets": [],
-    "burstWindows": []
+    "burstWindows": [
+      { "startMs": 1400, "endMs": 25400, "mode": "allowed" },
+      { "startMs": 123500, "endMs": 149100, "mode": "allowed" },
+      { "startMs": 244300, "endMs": 269300, "mode": "allowed" },
+      { "startMs": 365100, "endMs": 390200, "mode": "allowed" },
+      { "startMs": 485100, "endMs": 513000, "mode": "allowed" }
+    ]
   },
   "evidence": [
     {
@@ -21,6 +27,16 @@
       "kind": "code",
       "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
       "claim": "Window rule: keep only gaps >= 4 s that almost every parse shares; declare a window only when the latest last-GCD-before and the earliest first-GCD-after across parses leave an interval with no GCD inside."
+    },
+    {
+      "kind": "fflogs",
+      "reference": "artifacts/fflogs/v2-101-a*/**/f*/events.jsonl",
+      "claim": "Burst windows come from the bard's own switches, not from party buffs. All 20 parses emit casts of 101/107/118/25785 (raging strikes, barrage, battle voice, radiant finale); grouping them by 'a gap of more than 20 s starts a new wave' yields exactly five waves, each covered 20/20, whose first switch lands at 1604-5307, 123762-129057, 244537-249240, 365379-370184 and 485385-492969 ms. The spread inside a wave is 3.7-7.6 s: the bards agree on when to burst but spend the four switches over several GCDs, so a window pinned to the earliest cast would cover only the head of the wave."
+    },
+    {
+      "kind": "code",
+      "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
+      "claim": "Window derivation: start = floor100(cluster minimum - 200), end = floor100(cluster maximum + 20000). The 20 s tail is the measured duration of the switches themselves (GeneratedFacts: raging strikes, battle voice and radiant finale are all 20 s), so the window covers the full payoff of a wave even when a parse defers its last switch to the cluster maximum. Deriving the end from the cluster MINIMUM instead scored worse, not better: the reference-suite aggregate measured 24591.88 with `[start-200, start+20000)`, 26340.74 with cluster-minimum tails, and 26530.06 with the rule above."
     }
   ],
   "unresolved": [
