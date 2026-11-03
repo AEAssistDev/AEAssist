@@ -6,13 +6,14 @@
 
 ## 目录结构
 
-- 直属 `Program.cs`：CLI 入口分发。子命令包含 `facts` / `axes` / `buffs` / `audit` / `score`（`ingest` / `reference` 待实装桩）。
+- 直属 `Program.cs`：CLI 入口分发。子命令包含 `facts` / `axes` / `buffs` / `audit` / `score` / `ingest` / `reference`。
 - `Cache/`：FFLogs v2 缓存与参考序列的只读解码（`meta.json` / `actors.json` / `reference-sequences.jsonl`）。
 - `Facts/`：B2 DoT 全局时钟复核，解析事件与跳数分段并输出对账报告。
 - `Axes/`：C1/C2 机器共识轴，按参考序列连接缓存并进行逐秒投票与人工轴对比。
 - `Buffs/`：C3 队友 buff 相位分布与覆盖率统计。
 - `Top20/`：R0.1/R0.2 冻结清单与 R1.3 环境事实采集（`data audit` 产出 `brd-top20-manifest`）。
 - `Scoring/`：R0.3 计分尺子（`data score` 计算 ratio of means、聚类 bootstrap 与单侧置信下界）。
+- `Reference/`：B2/B5 的归一与冻结（`data ingest` 把 v2 缓存归一成 `reference-sequences.jsonl`，`data reference` 把序列冻结成 `manifest.json`）。
 
 ## 引用边界与不变量
 
@@ -32,6 +33,8 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data axes --generated-
 dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data buffs --generated-on=2026-10-26 --out=artifacts/reports/party-buffs
 dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data audit --generated-on=2026-10-30 --source-commit=<sha> --source-worktree=dirty --out=artifacts/reports/data/top20-audit.json
 dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data score --manifest=artifacts/reports/data/top20-audit.json --results=artifacts/reports/data/top20-results.jsonl --generated-on=2026-10-30
+dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data ingest --corpus=artifacts/fflogs --set=reference
+dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data reference --corpus=artifacts/fflogs --set=reference
 ```
 
 - `data facts`：递归扫描缓存目录，去重后分析 DoT 全局时钟对齐并生成报告（`brd-facts-v1`）。
@@ -39,12 +42,14 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data score --manifest=
 - `data buffs`：归类队友 buff 来源（队友/自己/未知），统计首次挂载与覆盖区间（`brd-party-buffs-v1`）。
 - `data audit`：扫描 60 份 parse，提取环境证据并冻结为机读清单（`brd-top20-manifest-v1`，10 项必守门 + 3 项 UNTESTED）。
 - `data score`：读取冻结清单与两侧结果，执行报告级聚类 bootstrap，计算单侧 95% 下界与 Holm 校正（`brd-top20-score-v1`）。
+- `data ingest`：把**已下载好的** v2 缓存归一成 `<corpus>/<set>/reference-sequences.jsonl`；零网络、零凭据（下载器是 Trainer 的 `fflogs-v2-fetch`）。分类只查 `artifacts/codegen/facts.json`，不猜；诗人身份**按参考集那一行**走（缓存记的是下载那次挑的人，可能不是榜上那位），可 `--actor=<id>` 覆盖。
+- `data reference`：把序列冻结成 `manifest.json`（`version 2` 记 `factsHash` + 可复算的 `actionTableHash`，不是 `MechanicsProfileHash`）。
 
 ## 退出码
 
 - 0：正常执行完毕且通过门禁。
 - 1：门禁失败（`data axes`、`data audit`、`data score` 必守门未通过，或 `data facts` 无可用缓存）。
-- 2：参数缺失、文件格式错误、桩命令或未知命令。
+- 2：参数缺失、文件格式错误或未知命令。
 
 ## 验证
 

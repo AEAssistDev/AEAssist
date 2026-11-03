@@ -1,6 +1,7 @@
 using AEAssist4.BardAI.Data.Axes;
 using AEAssist4.BardAI.Data.Buffs;
 using AEAssist4.BardAI.Data.Facts;
+using AEAssist4.BardAI.Data.Reference;
 using AEAssist4.BardAI.Data.Scoring;
 using AEAssist4.BardAI.Data.Top20;
 
@@ -12,8 +13,8 @@ namespace AEAssist4.BardAI.Data;
 /// 否则是循环论证（见 `docs/ai-acr/target-architecture.md` 的「两条边界」）。
 ///
 /// `data facts` 已落 B2 的 DoT 全局时钟复核；`data axes` 已落 C1/C2 的逐秒共识轴与人工轴对比；
-/// `data buffs` 已落 C3 的队友 buff / 自己 buff 相位分布；
-/// `ingest` / `reference` 仍只报「B2/B5 落地」并以退出码 2 结束。不做静默 0：一个还没实现的管道打 0
+/// `data buffs` 已落 C3 的队友 buff / 自己 buff 相位分布；`data ingest` 落"已有 v2 缓存 → 参考序列"
+/// 的离线归一；`data reference` 落参考集的冻结清单。不做静默 0：一个还没实现的管道打 0
 /// 会让 CI 与脚本以为数据已经产出。
 /// </summary>
 public static class Program
@@ -55,16 +56,14 @@ public static class Program
         if (string.Equals(subcommand, "score", StringComparison.Ordinal))
             return Top20ScoreCommand.Run(args[2..]);
 
-        if (string.Equals(subcommand, "ingest", StringComparison.Ordinal)
-            || string.Equals(subcommand, "reference", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"data {subcommand}: lands with B2/B5 (not implemented yet).");
-            return 2;
-        }
+        if (string.Equals(subcommand, "ingest", StringComparison.Ordinal))
+            return IngestCommand.Run(args[2..]);
+
+        if (string.Equals(subcommand, "reference", StringComparison.Ordinal))
+            return ReferenceManifestCommand.Run(args[2..]);
 
         Console.Error.WriteLine(
-            $"unknown data subcommand '{subcommand}' (expected ingest|facts|axes|buffs|audit|score|reference).");
-        return 2;
+            $"unknown data subcommand '{subcommand}' (expected ingest|facts|axes|buffs|audit|score|reference).");        return 2;
     }
 
     private static bool IsHelp(string argument) =>
@@ -77,8 +76,11 @@ public static class Program
         Console.WriteLine("""
             AEAssist4.BardAI.Data
 
-              data ingest     [--corpus=<dir>] [--report=<path>]
-                              Pull / normalize FFLogs v2 events into artifacts/fflogs/**.
+              data ingest     [--corpus=artifacts/fflogs] [--set=reference]
+                              [--report=<code>] [--fight=<id>] [--actor=<id>]
+                              [--facts=artifacts/codegen/facts.json] [--out=<path>]
+                              Normalize already-cached v2 events into <corpus>/<set>/reference-sequences.jsonl.
+                              Zero network, zero credentials: the downloader is fflogs-v2-fetch.
               data facts      [--corpus=<dir>] [--report=<path>] [--fight=<id>]
                               Recheck the DoT global tick clock from cached v2 events.
               data axes       [--set=reference|reference-101|reference-102] [--fight=<id>]
@@ -106,8 +108,11 @@ public static class Program
                               Score the paired AI/human rows: equal-weight ratio of means, report-clustered
                               bootstrap with a one-sided 5% bound, Holm or pre-registered superiority, and
                               KPI direction bounds. Damage certification needs a --model-error certificate.
-              data reference  [--corpus=<dir>] [--report=<dir>] [--min-parses=<n>]
-                              Build the reference sequence list used by kpi-reference / thresholds.
+              data reference  [--corpus=artifacts/fflogs] [--set=reference] [--min-parses=1]
+                              [--facts=artifacts/codegen/facts.json]
+                              [--sequences=<path>] [--out=<path>]
+                              Freeze the reference set into <corpus>/<set>/manifest.json: parse count,
+                              kind split, per-guid histogram, per-parse identity, action-table hash.
 
             `data facts` reads v2 caches and writes the dot-clock report; it never writes the cache.
             `data axes` reads the reference set's 20 v2 caches and writes one `<fight>.json` per fight plus
@@ -118,8 +123,9 @@ public static class Program
             closed (exit 1) when a required gate is not PASS, e.g. a missing `--source-commit`.
             `data score` reads only the frozen manifest plus the two-sided row file (and the optional
             certificate / KPI declarations): zero network, zero credentials, no model weights, no damage recompute.
-            `ingest` / `reference` still report "lands with B2/B5" and exit 2. None of them
-            exit 0 without producing its declared output.
+            `data ingest` and `data reference` are cache-only too: zero network, zero credentials. `ingest`
+            rewrites the sequence file from caches that are already on disk, `reference` freezes it into a
+            manifest. None of them exit 0 without producing their declared output.
 
             Boundary: this assembly references the BCL only. It must not reference
             AEAssist4 / AEAssist4.Simulation / AEAssist.ACR.BardAI (cycle argument), enforced by

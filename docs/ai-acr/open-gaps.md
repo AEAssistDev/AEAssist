@@ -7,9 +7,10 @@
 ## 阻断级
 
 1. **版更流水线不可重放（E1 没跑通）**
-   - 现象：演练脚本缺第 10 步 `gate`；`data ingest` / `data reference` 仍是桩（`tools/AEAssist4.BardAI.Data/Program.cs` 打印 "lands with B2/B5" 并退出 2）；`data facts` 只做 DoT 时钟复核、不做事实推导；演练自己的 S6 记录 `eval utility` 退出码 2。
-   - 为什么是阻断级：立项理由是**版更成本**，而这条链正是"改版本 → 重推数据 → 重跑门槛"的唯一路径。
-   - 关掉需要：实现 `gate` 汇总器 + `ingest` / `reference` 正文，然后用修好的脚本（`549cb24`）重跑一次 7.5→7.6 并把新报告写回 `artifacts/reports/version-drill/`。
+   - 现象：演练脚本缺第 10 步 `gate`；`data facts` 只做 DoT 时钟复核、不做事实推导；演练自己的 S6 记录 `eval utility` 退出码 2。
+   - 已关掉的一半（2026-11-04）：`data ingest` / `data reference` 不再是桩。`ingest` 把**已下载的** v2 缓存归一成 `<corpus>/<set>/reference-sequences.jsonl`（零网络零凭据，分类只查 `artifacts/codegen/facts.json`，诗人身份按参考集那一行走，可 `--actor=` 覆盖）；`reference` 把序列冻结成 `manifest.json`（`version 2`，记 `factsHash` 与可复算的 `actionTableHash`）。实测在 `artifacts/fflogs` 上重归一 20 份：动作条数、`bardActorId`、`bossActorId` 与旧文件**逐份一致**，六项计数（6006 / 3234 / 2709 / 35 / 28 / 5943）逐项吻合。
+   - 为什么仍是阻断级：缺下载正文以外的**编排**——`gate` 汇总器仍未实现，所以「改版本 → 重推数据 → 重跑门槛」还不能一条命令走完；`ingest` 只管"已下载的缓存"，下载器仍是 Trainer 的 `fflogs-v2-fetch`。
+   - 关掉需要：实现 `gate` 汇总器，然后用修好的脚本（`549cb24`）重跑一次 7.5→7.6 并把新报告写回 `artifacts/reports/version-drill/`。
 
 ## 重要
 

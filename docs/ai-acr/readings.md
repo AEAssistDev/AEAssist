@@ -900,7 +900,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 在 `--utility-ruler=off` 下撞到空样本 bootstrap 崩溃（已修成「判据②不评、失败关闭」），未知命令现在一律退出 2；
 ② **DoT 时长两个源**——世界读 `GeneratedFacts.DotDurationMs`（gauge 42000），`facts.json.statuses[]` 仍写 45000，
 `factsHash` 只覆盖 statuses、看不见真正改世界的字段，只改 gauge 会让 `FactsReconciliationTests` 红；
-③ `data ingest` / `data facts`（事实推导）/ `data reference` 仍是桩：7.6 的门槛只能换版本号，不能真重算。
+③ `data facts`（事实推导）仍是桩，`data ingest` / `data reference` 已于 2026-11-04 实装（归一 v2 缓存 → 参考序列、序列 → `manifest.json`，实测 20 份重归一与旧文件逐份一致）：7.6 的参考侧仍只能换版本号，因为缺 7.6 的日志本身，不是缺命令。
 
 # 重放说明
 

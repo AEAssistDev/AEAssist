@@ -38,7 +38,13 @@
    现在 **6,992 字节 = 85.35%**，距 90% 线余 380、距 95% 线余 790，且**没有降任何一维容量**。
    见 §五。
 3. **离线数据流水线未闭环**：
-   `tools/AEAssist4.BardAI.Data` 中 `data ingest` 和 `data reference` 仍为桩实现，版本更新后实战日志到离线训练集和回放环境的数据流不可自动化重放。
+   `tools/AEAssist4.BardAI.Data` 中 `data ingest` 和 `data reference` 立项时仍是桩实现，版本更新后实战日志到离线
+   训练集和回放环境的数据流不可自动化重放。**已于 2026-11-04 实装**：`ingest` 把已下载的 v2 缓存归一成
+   `<corpus>/<set>/reference-sequences.jsonl`（零网络零凭据，分类只查 `artifacts/codegen/facts.json`，诗人身份
+   按参考集那一行走，可 `--actor=` 覆盖），`reference` 把序列冻结成 `manifest.json`（`version 2`，记 `factsHash`
+   与可复算的 `actionTableHash`）。在 `artifacts/fflogs` 上重归一 20 份实测：动作条数 / `bardActorId` /
+   `bossActorId` 与旧文件逐份一致，六项计数（6006 / 3234 / 2709 / 35 / 28 / 5943）逐项吻合。**仍未闭环的是
+   编排**：下载正文只有 Trainer 的 `fflogs-v2-fetch` 手工通道，`gate` 汇总器仍缺。见 §五。
 4. **超大类的高认知负载**：
    `src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs` 立项时有 2,229 行，单类承担了状态投影、
    意图派发、估值桥接三重职责。**已于 2026-11-04 拆开**：现 **882 行**，投影 → `BardStateProjector`、
@@ -103,7 +109,8 @@
 - **目标读数**：
   - ✅ `PlannerState` 余量由 22 字节提升至 $\ge 512$ 字节（总字节预算占用 $\le 90\%$）
     ——**实测 6,992 字节 = 85.35%，90% 线余 380、95% 线余 790**
-  - `data ingest` / `data reference` 退出码由 2 变为 0，生成合法中间缓存（**未开始**）
+  - ✅ `data ingest` / `data reference` 退出码由 2 变为 0，生成合法中间缓存
+    ——**2026-11-04 实装并在 `artifacts/fflogs` 真实数据上验证**（见下方"具体工作"第 2 条）
 - **具体工作**：
   1. **`PlannerState` 紧凑内存重构**（✅ 已完成，做法与立项设想不同）：
      - 立项设想的是"标志位压 bitfield + 时间戳转 `ushort` 偏移"。**实际做法是字段按打包重排**：
@@ -114,10 +121,35 @@
      - 顺带把 `PlannerStatePurityTests.StateStaysWithinByteBudget` 的判据从 95% 线**收紧到
        90% 线**：95% 那条线在实测里等于没有线（当时离它只剩 22 字节，下一次加字段的答案必然
        是去调大预算）。
-  2. **离线数据管道实装**：
-     - 补全 `AEAssist4.BardAI.Data` 中的 `ingest` 与 `reference` 子命令，打通战斗解析、时间轴切分与回放格式转化。
-  3. **认证产物门禁跑通**：
-     - 实现 `artifacts/planner/cert/` 凭据生成逻辑，打通模型误差认证流水线。
+  2. **离线数据管道实装**（✅ 已完成，范围比立项设想窄）：
+     - 立项写的是"打通战斗解析、时间轴切分与回放格式转化"。**实际做的是两个命令的正文**，
+       且刻意不碰网络与下载：`ingest` 只吃**已下载的** v2 缓存（下载器仍是 Trainer 的
+       `fflogs-v2-fetch`），`reference` 只吃序列文件。
+     - `data ingest`：`--corpus/--facts/--set/--report/--fight/--actor/--out`。三件套
+       `{meta.json, actors.json, events.jsonl}` 缺一件就报 `"v2 cache is incomplete, missing {file}: {dir}"`。
+       **分类只查 `artifacts/codegen/facts.json`**（`FactsActionTable.Classify` 与
+       `FflogsSequenceImporter.Classify` 逐条同源：表内按表 `mapped=true`，表外
+       `guid >= 1_000_000 ? "item" : "unknown"` 且 `mapped=false`），不猜。自动攻击（guid 8）
+       整条剔除、guid 0 剔除。**诗人身份按参考集那一行走**——缓存的 `meta.bardActorId` 记的是
+       下载那次挑的人，实测有一份缓存记 9 而榜上是 241（该缓存里 9 号 0 条 cast、241 号 434 条），
+       所以批量重归一用参考集行的 id，`--actor=<id>` 只是显式覆盖。
+     - `data reference`：`--corpus/--set/--facts/--sequences/--out/--min-parses`，产 `manifest.json`
+       （`SchemaVersion = 2`，记 `factsHash` 与**可复算**的 `actionTableHash`；老文件的
+       `tableHash 123d0cab…` 那套 Data 算不出来，也不是 facts.json 的摘要）。
+     - 两个命令共用一个 `DataCli.TryValue`（同时吃 `--x=v` 与 `--x v`）——`FactsDotClockCommand`
+       与 `Top20AuditCommand` 各抄过一份，新代码不抄第三份。
+  3. **认证产物门禁跑通**（⛔ 流水线已成型，门未过；**维持门不过就留空**）：
+     - `certify-model` 早在 `tools/AEAssist4.Planner.Cli` 里实现了（参数 `--from/--report/--reading/
+       --certified-on/--out-dir/--profile`，**空格分隔，不吃 `--key=value`**），判据链完整：
+       校验 report 与 reading 的 `bundleHash` 都等于 dev bundle 的 hash → 推广证书 →
+       `PlanModelBundleLoader.Inspect/Load` → `PlanModelCertificateGate.Evaluate` → **先判后写**
+       （非 `Accepted` 时打印 `certify-model: verdict={acceptance} (nothing written)` 并退 1）→
+       依次写 bundle / report / certificate → 重载复判。
+     - 实测（2026-11-04）：`verdict=WorseThanBaseline`，候选端到端 115,274.6 vs 闭式基线
+       121,399.9（6,000 帧，95.0%），与 `2026-11-01-bard-status.md` 的 W4a/W4b 读数一致。
+       ⇒ **`artifacts/planner/cert/` 至今不存在是正确状态**：门不过就不该有产物。
+     - 因此本项改述为「流水线成型、门未过」，**"让模型真的打过基线"划给 Phase 1**（那是 W4 的正题，
+       工作量远大于本阶段）。
 
 ### Phase 3: 架构深层解耦与巨型类拆分（P2）
 
@@ -200,6 +232,17 @@ xunit 版本号都在 csproj 里）。`test/AEAssist4.Simulation/AGENTS.md` 先�
 | `BardPlannerBridge.cs` 行数 | 2,229 | **882** | ✅ 达标（要求 ≤900） |
 | 构建警告数 | 6（全 `CS0618`） | **0** | ✅ 达标（§四 第 1 条） |
 | `[Obsolete]` 死桩 | 2（`EventQueue` / `PlanEventKeyTable`） | **0** | ✅ |
+| `data ingest` / `data reference` | 桩，退 2 | **退 0，产 `reference-sequences.jsonl` 与 `manifest.json`** | ✅ 达标 |
+| `artifacts/planner/cert/` | 立项要求"跑通" | **判据链跑通，`verdict=WorseThanBaseline` 拒写，目录不存在** | ⛔ 门未过（按决策留空） |
+
+`data reference` 在 `artifacts/fflogs` 上的实测：`parses=20 actions=6006 gcd=3234 ogcd=2709
+item=35 unknown=28 mapped=5943 deaths=0`，与 2026-10-21 的旧 manifest **六项计数逐项吻合**；
+`actionTableHash=2a4fb5b4e187…`、`factsHash=a1fba106c1c4…`（后者与 `facts.json` 自报一致）。
+`data ingest` 重归一 20 份：动作条数 / `bardActorId` / `bossActorId` **逐份一致**，
+只有 19 条 `target` 标签不同（`actorTarget = -1` 的 AoE：新判 `party`，旧文件写 `none`）——
+旧文件写于 2026-10-21，而"负 targetID 归 `party`"这条规则是 `5da5f459`（2026-11-02）才加的，
+`reference-101` / `reference-102` 同期产物里 `none` 计数均为 0，且 `DirectWorldReplay.HostileTargetFor`
+对 `none` 与 `party` 都送主目标，**读数无影响**。
 
 拆分后的四个文件：`BardPlannerBridge.cs` 882 / `BardStateProjector.cs` 1,026 /
 `BardFirstIntentPort.cs` 293 / `BardValueEstimator.cs` 236。
@@ -208,7 +251,7 @@ xunit 版本号都在 csproj 里）。`test/AEAssist4.Simulation/AGENTS.md` 先�
 
 - `dotnet build AEAssist4.sln -c Debug -p:Platform=x64` → **0 警告 0 错误**
 - `AEAssist4.Planner.Tests` → **826/826**
-- `AEAssist4.BardAI.Fidelity` → **209/209**
+- `AEAssist4.BardAI.Fidelity` → **215/215**（Phase 3 拆分时 209；新增 6 条 `ReferencePipelineTests`）
 - `AEAssist4.Analyzers.Tests` → **44/44**
 - DocsNets 五类（`DocReferenceTests` / `AgentsTypeInventoryTests` / `DirectoryNavigationTests` /
   `SpecLanguageTests` / `TermGlossaryTests`）→ **17/17**
