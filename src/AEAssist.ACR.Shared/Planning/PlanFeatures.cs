@@ -37,11 +37,30 @@ namespace AEAssist.ACR.Shared.Planning;
 /// </summary>
 public static class PlanFeatures
 {
-    /// <summary>目标槽上限。超过这个数在 <see cref="FlagEnemiesTruncated"/> 里报。</summary>
-    public const int EnemySlots = 4;
+    /// <summary>
+    /// 目标槽上限。超过这个数在 <see cref="FlagEnemiesTruncated"/> 里报。
+    ///
+    /// <para>
+    /// **2026-11-03 从 4 抬到 8**，与 <see cref="PlanCapacity.Enemies"/> 同步。
+    /// 位置含义固定：**下标 0/1 是"主目标 / 副目标"，下标 2 起是 AoE 群体**。
+    /// 用户提出"通常第 3 个开始的目标都是临时小怪，一般用 AoE、甚至可以不铺 DoT"，
+    /// 所以特征行不需要对第 3 个之后的每个目标都给全套字段——它们只需要
+    /// "有几个、离多远、还能打多久"，那由 <see cref="EnemyStride"/> 里的距离与寿命两列承担。
+    /// </para>
+    /// </summary>
+    public const int EnemySlots = PlanCapacity.Enemies;
 
-    /// <summary>自身状态槽上限。超过这个数在 <see cref="FlagSelfStatusesTruncated"/> 里报。</summary>
-    public const int SelfStatusSlots = 6;
+    /// <summary>自身状态槽上限。超过这个数在 <see cref="FlagSelfStatusesTruncated"/> 里报。
+    ///
+    /// <para>
+    /// 6 → 8 是 2026-11-03 与状态 id 一起改的。诗人的自身增益在同一时刻可以同时挂着
+    /// 猛者（125）、战斗之声（118）、鹰眼（3861）、纷乱箭（128）、光明神的最终乐章（2964）、
+    /// 放浪神/军神/贤者的战歌加成、爆发药（49）——按剩余时间降序取前 6 个时，
+    /// **决定能不能打辉煌箭的那两条（3861/128）很容易被挤掉**，而挤掉之后模型看到的
+    /// 还是"没有身份"，补这一维就白补了。
+    /// </para>
+    /// </summary>
+    public const int SelfStatusSlots = 8;
 
     // ── 头部：把一整行切成"总览 + 目标槽 + 自身状态槽"三段。 ──
 
@@ -51,11 +70,79 @@ public static class PlanFeatures
     /// <summary>总览段的条数。</summary>
     public const int SummaryCount = 32;
 
-    /// <summary>目标槽段的下标。</summary>
-    public const int OffsetEnemies = OffsetSummary + SummaryCount;
+    /// <summary>量谱段的下标（紧跟总览段，按 <see cref="PlanGaugeField"/> 的枚举值直达）。
+    ///
+    /// <para>
+    /// **为什么量谱要有自己的段，而不是只报一个"量谱槽数"。**
+    /// 2026-11-03 的逐动作读数暴露了它：模型产出的方案里 `pitch-perfect`（7404，贤者叙事谣）
+    /// 是 **33 发 vs 基线 12 发**，而它的前提是 `active-song=3` 且 `repertoire >= 1`
+    /// （见 `Facts.g.cs:214`）——这两条在原来的特征行里**完全不存在**。
+    /// 原来只有一个"量谱槽数"，那是"我记了几个字段"，不是"现在是哪首歌、几个诗心"。
+    /// </para>
+    /// <para>
+    /// 与 `Mp` 那次的形状完全一样（第 82 条）：教师侧 `CreateStart` 把量谱写满，
+    /// 生产投影按帧写同样的字段，**但特征行里从来没有它们的值**。
+    /// 差别只在于 `Mp` 是"有一列但恒 0"，这里连列都没有。
+    /// </para>
+    /// <para>
+    /// 按枚举值直达而不是按槽位顺序：量谱槽在状态里是按写入顺序排的
+    /// （`PlannerState.SetGauge` 追加），顺序在两个世界里不一定相同，
+    /// 而"第 3 个槽是什么"这种事一旦进入特征行，模型就会学到一条不成立的规律。
+    /// </para>
+    /// </summary>
+    public const int OffsetGauges = OffsetSummary + SummaryCount;
 
-    /// <summary>每个目标槽的条数：HP 比例、状态条数、可打性、无敌、距离、剩余寿命。</summary>
-    public const int EnemyStride = 6;
+    /// <summary>量谱段的条数 = <see cref="PlanGaugeField.GlobalProcTicks"/> + 1。</summary>
+    public const int GaugeSectionCount = 13;
+
+    /// <summary>目标槽段的下标。</summary>
+    public const int OffsetEnemies = OffsetGauges + GaugeSectionCount;
+
+    /// <summary>
+    /// 每个目标槽的条数：HP 比例、状态条数、可打性、无敌、距离、剩余寿命、
+    /// **自身 DoT 的最早剩余毫秒**、**自身 DoT 的条数**。
+    ///
+    /// <para>
+    /// 后两条是 2026-11-03 补的，起因是一份逐动作读数：模型产出的方案里
+    /// `iron-jaws`（3560，刷 DoT）**一发都没有**，而闭式基线每五场刷 17 次，
+    /// 直接导致 `dot=2645/4815`。
+    /// </para>
+    /// <para>
+    /// 原来的槽里只有"状态条数"——那既分不出"这条是不是我的 DoT"，也分不出
+    /// "还剩两跳还是还剩十跳"。于是"该刷新了"与"刚刷过"在输入上完全同形，
+    /// 网络只能学到"平均该多久刷一次"，而正确做法是**看着剩余跳数决定**。
+    /// </para>
+    /// </summary>
+    /// <summary>烈毒咬箭箭的 DoT 状态 id（生成事实表 Facts.g.cs 的 Dots 里 caustic-bite 那一行）。</summary>
+    private const uint CausticBiteStatusId = 1200u;
+
+    /// <summary>狂风蚀箭的 DoT 状态 id（同上 stormbite 那一行）。</summary>
+    private const uint StormbiteStatusId = 1201u;
+
+    /// <summary>
+    /// 每个目标槽的列数（`EnemyStride`）。
+    ///
+    /// <para>
+    /// 列含义（2026-11-03 扩到 12）：
+    /// `+0 HP 比例`、`+1 状态条数`、`+2 可攻击`、`+3 无敌`、`+4 距离`、`+5 剩余可打寿命`、
+    /// `+6 自己挂的 DoT 条数`、`+7 最早那条的剩余`、
+    /// `+8 是否挂着自己的烈毒咬箭`、`+9 是否挂着自己的狂风蚀箭`、
+    /// `+10 是否属于 AoE 群体（下标 ≥ 2）`、`+11 以它为圆心的 AoE 覆盖数`。
+    /// </para>
+    /// <para>
+    /// 为什么 `+10` 要单独写出来，而不是让模型从下标自己推：
+    /// 下标是"按最大血量降序排完之后的位次"，用户那句"第 3 个起通常是临时小怪"是**语义**，
+    /// 而语义不该指望模型从 `index >= 2` 里学出来。
+    /// </para>
+    /// <para>
+    /// `+11` 是用户明确要求的 AoE 选靶依据（原话见 `PlanEnemySlot.AoeCoverage`）：
+    /// "不能简单的记录坐标，这个没啥意义，应该是根据 AoE 技能的目标选择逻辑，
+    /// 来确定当前选哪个目标，可以让 AoE 技能覆盖比较多的单位"。
+    /// 写的是**覆盖数**而不是坐标——坐标对决策没有直接含义，覆盖数才是"打这个 vs 打那个"
+    /// 的比较依据。0 表示投影层没算过（见那个字段的注释）。
+    /// </para>
+    /// </summary>
+    public const int EnemyStride = 12;
 
     /// <summary>目标槽段的条数。</summary>
     public const int EnemySectionCount = EnemySlots * EnemyStride;
@@ -63,8 +150,21 @@ public static class PlanFeatures
     /// <summary>自身状态槽段的下标。</summary>
     public const int OffsetSelfStatuses = OffsetEnemies + EnemySectionCount;
 
-    /// <summary>每个自身状态槽的条数：剩余时间、层数。</summary>
-    public const int SelfStatusStride = 2;
+    /// <summary>每个自身状态槽的条数：**状态 id**、剩余时间、层数。
+    ///
+    /// <para>
+    /// 状态 id 是 2026-11-03 补的，起因与目标槽那两条同一份逐动作读数：模型产出的方案里
+    /// `refulgent-arrow`（7409，280 威力）只有 12 发而闭式基线 62 发，被 29 发
+    /// `burst-shot`（16495，220 威力）顶替。
+    /// </para>
+    /// <para>
+    /// 7409 的前提是 `owns-any-status`（鹰眼 3861 或纷乱箭 128，见 `Facts.g.cs`）。
+    /// 而原来这一行只有一个"自身状态条数"，**没有任何身份**：模型分不出
+    /// "有鹰眼，可以打 280"和"没有，只能打 220"，只能学到一个比例。
+    /// 一个条数在 0..6 之间变化、身份却有十几种，这两件事在输入空间里差着一个映射。
+    /// </para>
+    /// </summary>
+    public const int SelfStatusStride = 3;
 
     /// <summary>自身状态槽段的条数。</summary>
     public const int SelfStatusSectionCount = SelfStatusSlots * SelfStatusStride;
@@ -239,6 +339,19 @@ public static class PlanFeatures
     /// <summary>视界未知（于是"距视界还有多少"写 0）。</summary>
     public const int FlagHorizonUnknown = 10;
 
+    /// <summary>读不到的量：某个目标已挂 DoT 的到期时刻未知（于是那两条写 0）。</summary>
+    public const int FlagEnemyDotExpiryUnknown = 11;
+
+    /// <summary>读不到的量：至少一个量谱字段不在状态里（于是那些列写 0）。
+    ///
+    /// <para>
+    /// 这一位与 <see cref="FlagHpUnknown"/> 同类：**"读不到"与"值是 0"必须能分开**。
+    /// 诗人的 `repertoire=0` 与"没记这个字段"在数值上都是 0，而前者是
+    /// "现在打不了 pitch-perfect"、后者是"这一整列都是假的"。
+    /// </para>
+    /// </summary>
+    public const int FlagGaugeMissing = 12;
+
     /// <summary>
     /// 把状态写进 <paramref name="destination"/>（长度必须等于 <see cref="Count"/>），
     /// 并把掩码清零后按位设置。
@@ -306,6 +419,7 @@ public static class PlanFeatures
         destination[OffsetOutstandingObligationCount] = state.OutstandingObligationCount(nowMs);
         destination[OffsetMissedObligationCount] = state.MissedObligationCount;
         destination[OffsetGaugeSlotCount] = state.GaugeSlotCount;
+        WriteGaugeSection(state, destination, mask);
         destination[OffsetRecastGroupCount] = state.RecastGroupCount;
         destination[OffsetPhase] = state.Phase;
         destination[OffsetComboStep] = state.ComboStep;
@@ -325,6 +439,18 @@ public static class PlanFeatures
 
         WriteEnemySlots(state, destination, mask, nowMs);
         WriteSelfStatusSlots(state, destination, mask, nowMs);
+    }
+
+    // 量谱段：按 `PlanGaugeField` 的枚举值直达，读不到就留 0 并置位。
+    private static void WriteGaugeSection(in PlannerState state, Span<float> destination, Span<byte> mask)
+    {
+        for (var field = 1; field < GaugeSectionCount; field++)
+        {
+            if (state.TryGetGauge((PlanGaugeField)field, out var value))
+                destination[OffsetGauges + field] = value;
+            else
+                Set(mask, FlagGaugeMissing);
+        }
     }
 
     // 目标槽：按生命周期序数排序后取前 EnemySlots 个。
@@ -384,12 +510,70 @@ public static class PlanFeatures
             destination[offset + 3] = enemy.IsInvulnerable ? 1 : 0;
             destination[offset + 4] = enemy.DistanceMilliYalms;
 
+            // **这个目标身上的 DoT 还剩多久、还剩几条。**
+            //
+            // 判据用 `DotSnapshot.IsLocked` 而不是状态 id 白名单：全仓只有
+            // `PlanStatusSlot.RefreshDotUntil` 会锁快照（普通 buff 走 `RefreshUntil`，不锁），
+            // 所以"是不是 DoT"由构造保证，不靠一张会过期的名单。
+            //
+            // 写的是**最早**那个的剩余，不是总和：刷新的判据是"最早那条快到期了"，
+            // 而两条 DoT 各剩 5 秒与 40 秒时，真正该动手的是 5 秒那条。
+            var dotStatuses = 0;
+            var earliestDotRemaining = long.MaxValue;
+            for (var status = 0; status < PlanCapacity.EnemyStatusesPerEnemy; status++)
+            {
+                var slot = enemy.Statuses[status];
+                if (!slot.IsUsed || !slot.DotSnapshot.IsLocked || !slot.IsActiveAt(nowMs))
+                    continue;
+
+                dotStatuses++;
+                var remainingDot = slot.RemainingAtMs(nowMs);
+                if (remainingDot < earliestDotRemaining)
+                    earliestDotRemaining = remainingDot;
+            }
+
+            destination[offset + 6] = dotStatuses;
+            if (dotStatuses == 0)
+            {
+                // **没挂 DoT 时写 0 毫秒而不是留 0 值加标记。**
+                // "剩余 0"与"没有 DoT"在这里是同一件事（要刷），与
+                // "有 DoT 但到期时刻读不到"才是两件事——后者落进掩码。
+                destination[offset + 7] = 0;
+            }
+            else if (earliestDotRemaining == long.MaxValue)
+            {
+                Set(mask, FlagEnemyDotExpiryUnknown);
+            }
+            else
+            {
+                destination[offset + 7] = earliestDotRemaining;
+            }
+
+            // **两条 DoT 的身份要分开写，不能只写"条数"。**
+            //
+            // 2026-11-03 实测：端到端 `stormbite`（7407）发 0 次、`caustic-bite`（7406）发 4 次
+            // （闭式基线 5 次），于是 `iron-jaws`（3560）**永远不合法**——它的前提是目标身上
+            // 同时挂着 1200 与 1201 两条 DoT，缺一条就只能打基础那条。
+            // 而原来的特征行只给"DoT 条数"，模型从输入里分不出"挂的是哪条"，
+            // 也就学不到"该补的另一条是哪条"。这与我此前给自身状态补 state id 是同一类缺陷：
+            // **只要动作的前提点名了某个状态，输入里就必须能读出"它是不是挂着"。**
+            destination[offset + 8] = HasDot(enemy, CausticBiteStatusId, nowMs) ? 1f : 0f;
+            destination[offset + 9] = HasDot(enemy, StormbiteStatusId, nowMs) ? 1f : 0f;
+
             // 剩余寿命：只有声明过可打窗口才读得到。**不拿血量推**——那是另一个量。
             var remaining = RemainingTargetableMs(state, enemy.Identity, nowMs);
             if (remaining.HasValue)
                 destination[offset + 5] = remaining.Value;
             else
                 Set(mask, FlagEnemyLifeUnknown);
+
+            // **下标 ≥ 2 就是 AoE 群体的一部分**（用户："通常第 3 个开始的目标都是临时小怪"）。
+            // 写一位而不是让模型从位置自己推：位次是排序的结果，语义是排序的理由，两者不同。
+            destination[offset + 10] = index >= 2 ? 1f : 0f;
+
+            // **以它为圆心的 AoE 覆盖数**（用户要求的选靶依据，见 `PlanEnemySlot.AoeCoverage`）。
+            // 0 = 投影层没算过，消费方按单体处理；不算缺失，所以不置掩码位。
+            destination[offset + 11] = enemy.AoeCoverage;
         }
     }
 
@@ -459,11 +643,20 @@ public static class PlanFeatures
         {
             var status = state.SelfStatuses[order[index]];
             var offset = OffsetSelfStatuses + index * SelfStatusStride;
+
+            // **状态 id 放在这一槽最前面。**
+            //
+            // 顺序不是随便排的：`SelfStatusSlots` 从 6 提到 8 之后，前面那几槽装的是
+            // "剩余时间最长的"，而决定"能不能打辉煌箭"的鹰眼（3861）恰恰可能是短命的那条。
+            // 所以身份必须与剩余时间、层数**同槽送出**——否则排序规则一变，
+            // 模型看到的那一行就整体变了，而这一变在读数是"权重全部重新学一遍"。
+            destination[offset] = status.StatusId;
+
             if (status.HasKnownExpiry)
-                destination[offset] = status.RemainingAtMs(nowMs);
+                destination[offset + 1] = status.RemainingAtMs(nowMs);
             else
                 Set(mask, FlagSelfStatusExpiryUnknown);
-            destination[offset + 1] = status.Stacks;
+            destination[offset + 2] = status.Stacks;
         }
     }
 
@@ -473,4 +666,37 @@ public static class PlanFeatures
 
     // 置位。
     private static void Set(Span<byte> mask, int flag) => mask[flag >> 3] |= (byte)(1 << (flag & 7));
+
+    /// <summary>
+    /// 目标身上是否挂着某一条 DoT（<paramref name="statusId"/> 1200 烈毒咬箭 / 1201 狂风蚀箭）。
+    ///
+    /// <para>
+    /// 判据仍要 `DotSnapshot.IsLocked`：状态槽里挂着一个 id 只能说明"有这个名字的状态"，
+    /// 而 DoT 的**价值**在快照里（跳伤按施加时的暴击/直击算）。两者都要，缺一个就不算。
+    /// </para>
+    /// <para>
+    /// **归属不在这里判**，因为这一层看不到"我是谁"：`PlannerState` 里没有自身 ObjectId
+    /// （身份属于观测，不属于推演）。过滤发生在投影层
+    /// （`BardPlannerBridge.ProjectEnemyStatuses` 只收 `SourceObjectId == playerId` 的那几条），
+    /// 所以进到状态表里的每一条**都已经是我施加的**。这个分工是有意的：
+    /// 推演层回答"有没有"，观测层回答"是不是我的"——把归属塞进推演会让每个内核测试
+    /// 都要多填一个自身 id，而它与"这一帧该怎么打"无关。
+    /// </para>
+    /// </summary>
+    private static bool HasDot(in PlanEnemySlot slot, uint statusId, long nowMs)
+    {
+        for (var index = 0; index < PlanCapacity.EnemyStatusesPerEnemy; index++)
+        {
+            var status = slot.Statuses[index];
+            if (status.IsUsed
+                && status.StatusId == statusId
+                && status.DotSnapshot.IsLocked
+                && status.IsActiveAt(nowMs))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

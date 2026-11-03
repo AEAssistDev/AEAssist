@@ -133,10 +133,13 @@ public static class PlanModelCertificateGate
             return PlanCertificateVerdict.InsufficientEvidence;
         }
 
-        // ⑥ 接了它会不会更差。
-        if (!float.IsFinite(certificate.ProductionPotency)
-            || !float.IsFinite(certificate.BaselinePotency)
-            || certificate.ProductionPotency < certificate.BaselinePotency)
+        // ⑥ 接了它会不会更差。比的是**总贡献增益**（含增伤与发动率期望、含团辅给队友的增量），
+        //    不是原始威力——拿原始威力比，等于问"把爆发对齐窗口之后威力涨了多少"，答案恒为 0。
+        //    打平不算更差：README 里"接模型的唯一理由是打得多"要的是"不比闭式差"，
+        //    把打平判红会让一份只在窄场景下略强的模型永远过不了线。
+        if (!double.IsFinite(certificate.ProductionGain)
+            || !double.IsFinite(certificate.BaselineGain)
+            || certificate.ProductionGain < certificate.BaselineGain)
         {
             return PlanCertificateVerdict.WorseThanBaseline;
         }
@@ -177,6 +180,6 @@ public static class PlanModelCertificateGate
             PlanCertificateVerdict.InsufficientEvidence => FormattableString.Invariant(
                 $"the certificate does not carry enough evidence (examples {certificate?.Examples ?? 0} of {MinimumExamples}, validation {certificate?.ValidationRows ?? 0}, frames {certificate?.ProductionFrames ?? 0}, agreement {certificate?.RankingAgreement ?? float.NaN} vs linear {certificate?.LinearAgreement ?? float.NaN}, need +{MinimumAdvantageOverLinear}); measure it, or keep training"),
             _ => FormattableString.Invariant(
-                $"the candidate scores {certificate?.ProductionPotency ?? float.NaN} against a closed-form baseline of {certificate?.BaselinePotency ?? float.NaN} over {certificate?.ProductionFrames ?? 0} frames; shipping it would be a regression, keep the fallback"),
+                $"the candidate earns {certificate?.ProductionGain ?? double.NaN:F1} of contribution against a closed-form baseline of {certificate?.BaselineGain ?? double.NaN:F1} over {certificate?.ProductionFrames ?? 0} frames; shipping it would be a regression, keep the fallback"),
         };
 }

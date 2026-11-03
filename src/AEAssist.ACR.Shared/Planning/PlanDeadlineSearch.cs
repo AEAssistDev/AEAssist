@@ -471,6 +471,34 @@ public static class PlanDeadlineSearch
         PlanPathLink? incumbentPath = null;
         var stopReason = PlanSearchStopReason.None;
 
+        // ---- **置换表：把树搜索换成图搜索。** ----
+        //
+        // 实测（`AE4_DUP_PROBE`，`replan --frames 200`）：**1 196 032 次弹出里有 801 124 次
+        // （67.0 %）是已经展开过的等价状态**，其中 797 573 次的累计收益**完全相等**、
+        // 只有 3 549 次严格更差。
+        //
+        // 那些副本的来源是"到达顺序不同的同一状态"——先 A 后 B 与先 B 后 A 往往落到同一个状态。
+        // 树搜索把它们当两条独立分支各展开一遍（每展开一次要遍历 23 条候选、每条一次
+        // `IsLegal` + 一次 `Apply`），而马尔可夫性保证：**状态相同且累计收益相同 ⇒ 往后能拿到
+        // 多少完全一样**，所以两条路径里留一条就够。
+        //
+        // 键用 `PlannerState.ComputeCheapKey()`。它的契约是单向的（`ValueEquals` 为真 ⇒ 键相等，
+        // 反向不保证），所以理论上 64 位碰撞会让一次"其实不同"的弹出被剪掉。仓库里
+        // `PlanCheckpoint`、`PlanCoverage`、`PlanCurriculumInduction`、`PlanDeclaredVersions`
+        // 四处已经按同一个假设用这个键做缓存桶，这里与它们同一风险等级。
+        //
+        // **但便宜键本身不够用：它不含 `NowMs`。** 第一版直接用它做剪枝键，立刻有一条契约
+        // 转红（`PlanExecutionLoopTests.ARealPlanWhoseTimelineMovedIsReportedAsALateArrival`：
+        // "the fixture needs the timeline event as the first station, got action(3560,Gcd)"）——
+        // 那条夹具的推进步被动收益恰好是 0，于是"推进到 600 ms、累计 0"与"根节点、累计 0"
+        // 撞进同一格，剪枝条件是 `<=` 就把整条推进边吃掉，方案的首步从 `advance(600)` 变成
+        // 一个动作。`ValueEquals` 也不比 `NowMs`（它比的是**相对**剩余量），所以拿它兜底同样
+        // 不够。⇒ 键必须是"便宜键 + 绝对时刻"，剪枝条件是 `<=` 才有意义。
+        // **键必须是"便宜键 + 绝对时刻"这个二元组，不是把两者异或到一起。**
+        // 异或会引入额外的碰撞面：两个都不同、(key, now) 恰好配成同一结果的节点会被误判成同一个，
+        // 而那种缺陷只表现为"偶尔少一条方案"，极难归因。用元组就没有这一层。
+        Dictionary<(long Key, long NowMs), float>? expandedBest = new();
+
         // ---- **先把 incumbent 拿到手，再谈改进。** ----
         //
         // 这是本轮最重要的修正。原设计里"推进边"是**唯一能到达视界的边**，
@@ -565,6 +593,29 @@ public static class PlanDeadlineSearch
             }
 
             var node = frontier.Pop();
+
+            // 置换表剪枝（见上面 `expandedBest` 的长注释）。
+            //
+            // **不记 `expanded`、不消耗节点预算**：这一格没有做任何内核工作
+            // （没调 `CandidateActions`、没调 `IsLegal`、没调 `Apply`），把它算进预算
+            // 等于"预算花在什么都没做上"。这也让 `ExpandedNodes` 的既有语义
+            // （"最佳优先循环展开了多少个节点"）保持为"真的展开了几次"。
+            if (expandedBest is { } best)
+            {
+                var key = (node.State.ComputeCheapKey(), node.State.NowMs);
+                if (best.TryGetValue(key, out var previous))
+                {
+                    if (node.Accumulated <= previous)
+                        continue;
+
+                    best[key] = node.Accumulated;
+                }
+                else
+                {
+                    best[key] = node.Accumulated;
+                }
+            }
+
             expanded++;
 
             // ---- 叶子：一个走到视界的完整轨迹 ----

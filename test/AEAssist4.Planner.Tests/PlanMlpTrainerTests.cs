@@ -406,7 +406,11 @@ public sealed class PlanMlpTrainerTests
         Assert.Equal(64, PlanMlpTrainer.HiddenCount);
         Assert.Equal(1e-3f, PlanMlpTrainer.LearningRate);
         Assert.Equal(128, PlanMlpTrainer.BatchSize);
-        Assert.Equal(100, PlanMlpTrainer.MaxEpochs);
+        // `MaxEpochs` 是**安全阀**，不是"训练刚好这么久"的旋钮：真正的停止条件是 `Patience`。
+        // 断言它 >= 100 而不是 == 某个常量，因为这个数被撞到过（2026-11-03：`bestEpoch=100
+        // epochs=100` 意味着验证损失还在降就被截断），而改它的理由来自读数、不该由测试钉死具体值。
+        // 仍然断言一个下界：小到会被正常训练撞上的值就是缺陷。
+        Assert.True(PlanMlpTrainer.MaxEpochs >= 100, $"MaxEpochs is {PlanMlpTrainer.MaxEpochs}, too small to let patience decide");
         Assert.Equal(10, PlanMlpTrainer.Patience);
         Assert.Equal(1f, PlanMlpTrainer.GradientClip);
         Assert.Equal(7UL, PlanMlpTrainer.Seed);

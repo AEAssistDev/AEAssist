@@ -29,8 +29,23 @@ namespace AEAssist.ACR.Shared.Planning;
 /// </summary>
 public sealed class PlanModelCertificate
 {
-    /// <summary>凭据格式版本。字段含义变化时加一；版本不符一律视为对不上。</summary>
-    public const int CurrentVersion = 1;
+    /// <summary>
+    /// 凭据格式版本。字段含义变化时加一；版本不符一律视为对不上。
+    ///
+    /// <para>
+    /// **2 起端到端那一栏从"总威力"换成"总贡献增益"。** 版本 1 记的是原始威力——不含增伤、
+    /// 不含暴击/直击期望。拿它当"这份模型值不值得上线"的判据，等于问"把爆发对齐队友窗口
+    /// 之后原始威力涨了多少"，而那个问题的答案永远是 0。换成
+    /// `ExpectedDamage + PartyBuffDamage` 之后，同一份读数才与五原则第 1 条
+    /// （高威力对齐爆发）、第 3 条（DoT 快照收益）说的是同一个量。
+    /// </para>
+    /// <para>
+    /// 加版本而不是原地改字段，是因为旧凭据里的 `productionPotency` 与新的增益**量纲不同**
+    /// （前者不含任何倍率，后者全部乘过）。一个"恰好打平"的旧读数会被读成"增益与基线相当"，
+    /// 这是能骗过凭据门的那类错，必须让它直接对不上。
+    /// </para>
+    /// </summary>
+    public const int CurrentVersion = 2;
 
     /// <summary>按字段原样构造。**不做任何校验**（见类注释）。</summary>
     /// <param name="version">凭据格式版本。</param>
@@ -46,8 +61,8 @@ public sealed class PlanModelCertificate
     /// <param name="rankingAgreement">被认证模型在留出集上的排序一致率。</param>
     /// <param name="linearAgreement">线性对照臂在同一批留出集上的排序一致率。</param>
     /// <param name="productionFrames">端到端生产场景的帧数；0 表示没测。</param>
-    /// <param name="productionPotency">端到端生产场景的总威力。</param>
-    /// <param name="baselinePotency">同一场景下**闭式估值基线**的总威力。</param>
+    /// <param name="productionGain">端到端生产场景的总贡献增益（`ExpectedDamage + PartyBuffDamage`）。</param>
+    /// <param name="baselineGain">同一场景下**闭式估值基线**的总贡献增益。</param>
     /// <param name="productionGcdCount">端到端生产场景的 GCD 数。</param>
     public PlanModelCertificate(
         int version,
@@ -63,8 +78,8 @@ public sealed class PlanModelCertificate
         float rankingAgreement,
         float linearAgreement,
         int productionFrames,
-        float productionPotency,
-        float baselinePotency,
+        double productionGain,
+        double baselineGain,
         int productionGcdCount)
     {
         Version = version;
@@ -80,8 +95,8 @@ public sealed class PlanModelCertificate
         RankingAgreement = rankingAgreement;
         LinearAgreement = linearAgreement;
         ProductionFrames = productionFrames;
-        ProductionPotency = productionPotency;
-        BaselinePotency = baselinePotency;
+        ProductionGain = productionGain;
+        BaselineGain = baselineGain;
         ProductionGcdCount = productionGcdCount;
     }
 
@@ -124,11 +139,16 @@ public sealed class PlanModelCertificate
     /// <summary>端到端生产场景的帧数；<c>0</c> 表示**没测**。</summary>
     public int ProductionFrames { get; }
 
-    /// <summary>端到端生产场景的总威力。</summary>
-    public float ProductionPotency { get; }
+    /// <summary>
+    /// 端到端生产场景的总贡献增益（`ExpectedDamage + PartyBuffDamage`）。
+    ///
+    /// 不是原始威力：见 <see cref="CurrentVersion"/> 与
+    /// <see cref="PlanProductionReading.GainExplain"/>。
+    /// </summary>
+    public double ProductionGain { get; }
 
-    /// <summary>同一场景下闭式估值基线的总威力。</summary>
-    public float BaselinePotency { get; }
+    /// <summary>同一场景下闭式估值基线的总贡献增益。</summary>
+    public double BaselineGain { get; }
 
     /// <summary>端到端生产场景的 GCD 数。</summary>
     public int ProductionGcdCount { get; }
@@ -139,6 +159,6 @@ public sealed class PlanModelCertificate
         $"certified-on={CertifiedOn ?? "<null>"} bundle={BundleHash ?? "<null>"} "
         + $"examples={Examples} truncated={Truncated} validation={ValidationRows} loss={Loss} "
         + $"ranking={RankingAgreement:G4} linear={LinearAgreement:G4} "
-        + $"production={ProductionPotency:G6}/{BaselinePotency:G6} "
+        + $"gain={ProductionGain:F1}/{BaselineGain:F1} "
         + $"frames={ProductionFrames} gcd={ProductionGcdCount}");
 }

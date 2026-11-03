@@ -60,8 +60,24 @@ public static class PlanCapacity
     /// </summary>
     public const int GaugeSlots = 16;
 
-    /// <summary>每个敌人身上跟踪的 DoT/状态条数上限。</summary>
-    public const int EnemyStatusesPerEnemy = 8;
+    /// <summary>
+    /// 每个敌人身上跟踪的 DoT/状态条数上限。
+    ///
+    /// <para>
+    /// **2026-11-03 从 8 降到 4，为的是把 <see cref="Enemies"/> 从 4 抬到 8。**
+    /// 实测 `PlannerState` 当时 7568 字节（预算 8192、95% 线 7782），
+    /// 单个 <see cref="PlanEnemySlot"/> 624 字节，其中状态表 8×72 = 576。
+    /// 两条路算下来：8 目标 × 8 状态 = +2496（超预算），
+    /// 8 目标 × 4 状态 = 2688 对 2496，净 **+192**，总 7760，落在 95% 线下。
+    /// </para>
+    /// <para>
+    /// 4 条够用的理由：诗人在单个目标身上只有**两条**自己的 DoT（烈毒咬箭 1200 / 狂风蚀箭 1201），
+    /// 再多两条余量给别的 debuff。真正需要"很多状态"的是**多目标**，而那件事
+    /// 由 <see cref="Enemies"/> 那一维承担——每个目标 4 条 × 8 个目标比 8 条 × 4 个目标更有用：
+    /// 多目标场景里决定打法的是"哪个目标还挂着我的 DoT"，不是"单个目标身上有几条"。
+    /// </para>
+    /// </summary>
+    public const int EnemyStatusesPerEnemy = 4;
 
     /// <summary>
     /// 跟踪"每个动作成功提交了几次"的条数上限（proc 采样的语义键要用它当同刻序号）。
@@ -117,8 +133,27 @@ public static class PlanCapacity
     /// </para>
     /// </summary>
     public const int ConstraintConflicts = 8;
-    /// <summary>跟踪的敌人条数上限。双目标副本 + 未来的多目标留余量。</summary>
-    public const int Enemies = 4;
+    /// <summary>
+    /// 跟踪的敌人条数上限。
+    ///
+    /// <para>
+    /// **2026-11-03 从 4 抬到 8**（用户提出：实际战斗可能有多个目标，
+    /// 但通常从第 3 个开始就是临时小怪，一般用 AoE 处理、甚至可以不铺 DoT）。
+    /// 8 是"够用且不再涨"的档：更多目标的价值集中在 AoE，而 AoE 只关心"有几个、离多远"，
+    /// 不关心第 9 个是谁。
+    /// </para>
+    /// <para>
+    /// 槽位**按最大血量降序**排（见 <c>BardPlannerBridge</c> 的投影），所以前两个位置就是
+    /// 副本的"主目标 / 副目标"，第 3 位起是 AoE 群体。排序是稳定的：血量相同时按
+    /// <see cref="PlanTargetId.LifecycleOrdinal"/> 定序，否则同一帧两次投影会给出不同的下标，
+    /// 而特征行按位置取值，那个抖动会直接喂进模型。
+    /// </para>
+    /// <para>
+    /// 与 <see cref="EnemyStatusesPerEnemy"/> 的取舍写在那一边：两个维度的乘积受
+    /// <see cref="StateByteBudget"/> 约束，抬这一维就得降另一维。
+    /// </para>
+    /// </summary>
+    public const int Enemies = 8;
 
     /// <summary>已知环境事件（伤害/击退/可攻击区间边界）条数上限。</summary>
     public const int TimelineEvents = 32;

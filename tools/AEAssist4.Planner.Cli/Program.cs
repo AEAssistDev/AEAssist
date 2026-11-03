@@ -720,7 +720,24 @@ internal static class Program
         // 且深 12 的截断数最低 120 条、最好标注），也不是确定性问题（同一参数
         // 重跑 `bundleHash` 逐位相同）。**崩塌机制尚未查清**，按计划 §7b 第 3 条
         // 记为 UNTESTED，不在这里编理由。默认值取实测峰而不是"取大一点"。
+        // **步数决定了游走的可达时长。**
+        //
+        // 实测（`[walk]` 探针）：一条 20 步的游走走满 20 步却只推进到 7 900~11 700 ms
+        // ——平均每步只走 400~600 ms，因为随机选中的大多是动画锁短的 oGCD 与 `Wait`。
+        //
+        // 但**不要把步数调大来补 DoT 覆盖**：`--walk-steps 140` 确实把 `dotCoverage`
+        // 从 `21/448` 提到 `248/487`、离线排序一致率 `0.8138 → 0.9452`，
+        // 却在线上把 `gain=115390 / gcd=242` 崩成 `26409 / gcd=37`——
+        // 随机策略走得越远，状态越偏离"开局附近真实会出现的局面"。
+        // DoT 的老化状态由 `PlanStateSampler.WalkDotAges` 用**机制事件**造，不靠走远。
         var walkSteps = 6;
+        // **采样的可达时长与标签侧共用 `step.HorizonMs`，不是分开的两个量。**
+        //
+        // 曾试过把采样窗口拉到 45 000 ms（一个完整 DoT 生命周期，理由是"只有走满
+        // 生命周期，训练集里才会出现 DoT 快到期、`iron-jaws` 才有价值的局面"），
+        // 试过 `WalkDotAges`（让机制事件把 DoT 推老），也试过 `--walk-steps 140`。
+        // 三条路都是拿在线换离线：端到端 gain 从 108 266.7 掉到 81 474.4 / 26 408.9。
+        // 全已回退，读数记在 `docs/ai-acr/negative-results.md` 第 86 条。
         string? outPath = null;
         // **哪一条损失臂产出要落盘的产物**
         //
@@ -822,6 +839,9 @@ internal static class Program
         var candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
         var samples = new PlannerState[8];
         var labels = new PlanTeacherLabel[8];
+        // 沿途游走最多留 `walkSteps + 1` 个状态；缓冲按这个开，不按 `samples.Length`，
+        // 因为等距抽样要在**整条游走**上取点（取宽一点才能挑到 DoT 生命周期各段）。
+        var alongBuffer = new PlannerState[64];
         // 滚动教师的轨迹缓冲。`--fight-length / horizon` 上取整后就是段数上界，
         // 这里给足：每段一步的话最坏是"段数 × 每段最大动作数"。算少了会让
         // `LabelRolling` 在缓冲写满处提前收手（它**不会**越界），读数上看不出原因。
@@ -872,8 +892,23 @@ internal static class Program
                 // 每个起点注入对应的机制面，并让采样器走一段——起点不同，标签才覆盖不同局面。
                 var staged = root;
                 PlanCurriculum.ApplyMechanicSurface(step.Stage, ref staged);
+
+                // **让一部分起点上先挂好自己的 DoT**（2026-11-03 新增，理由见 `PrimeTargetDots`）。
+                //
+                // 不加这一步的实测：状态集里只有 13.5 % 的行带 DoT（`dotCoverage rows=39/289`），
+                // 于是"该刷新了"在训练集里几乎没有样本，端到端 `iron-jaws` **0 发**（闭式 17 发）、
+                // `dot` 2 690 / 4 815。这不是估值算错，是训练集里缺这个局面。
+                //
+                // **只对一半起点做**（`start % 2 == 0`），刻意保留"目标身上没有我的 DoT"这一类
+                // 起手局面：全部预铺会让模型只见过"已经在跳"的状态，反过来学不到"什么时候该补"。
+                // 预铺用真实转移推进（`PrimeTargetDots` 内部调 `Apply`），不改写状态。
+                if (start % 2 == 0)
+                    PlanCurriculum.PrimeTargetDots(kernel, ref staged);
+
                 var sampler = new PlanStateSampler(kernel, seed: 7UL);
                 var walked = sampler.Walk(staged, step.HorizonMs, 1 + start);
+
+                // 采样仍走随机游走的一小段。WalkDotAges（让机制事件把 DoT 推老）试过，端到端更差：(gain 108266.7 -> 81474.4)；--walk-steps 140 也试过，同样更差（gain 26408.9）。两条路都在拿在线换离线，已回退，见 negative-results 第 86 条。
                 var count = sampler.Sample(walked, step.HorizonMs, 8, walkSteps, samples);
                 if (count <= 0)
                     continue;
@@ -1047,6 +1082,10 @@ internal static class Program
         {
             var withDot = 0;
             var dotSlots = 0;
+            // DoT 剩余时间的分布：`iron-jaws`（3560，100 威力）的价值全在"还剩几跳会被顶掉"，
+            // 而 45 秒 DoT 在 60 秒战斗里只有两三次刷新点。若训练集里"剩余很短"的行太少，
+            // 模型学不到"该刷了"——那是**采集**缺口，不是表示缺口（第 83 条那次把两者混淆过）。
+            var expiryBuckets = new int[6];
             for (var index = 0; index < exampleStates.Count; index++)
             {
                 var state = exampleStates[index];
@@ -1057,7 +1096,17 @@ internal static class Program
                     {
                         var slot = state.Enemies[enemyIndex].Statuses[statusIndex];
                         if (slot.IsUsed && slot.DotSnapshot.IsLocked && slot.IsActiveAt(state.NowMs))
+                        {
                             found++;
+                            var remaining = slot.ExpiresAtMs - state.NowMs;
+                            var bucket = remaining < 5_000 ? 0
+                                : remaining < 10_000 ? 1
+                                : remaining < 20_000 ? 2
+                                : remaining < 30_000 ? 3
+                                : remaining < 40_000 ? 4
+                                : 5;
+                            expiryBuckets[bucket]++;
+                        }
                     }
                 }
 
@@ -1068,7 +1117,23 @@ internal static class Program
 
             Console.WriteLine(
                 $"train-model: dotCoverage rows={withDot}/{exampleStates.Count} slots={dotSlots}");
-        }
+            if (dotSlots > 0)
+            {
+                Console.WriteLine(
+                    $"train-model: dotExpiry <5s={expiryBuckets[0]} <10s={expiryBuckets[1]} " +
+                    $"<20s={expiryBuckets[2]} <30s={expiryBuckets[3]} <40s={expiryBuckets[4]} " +
+                    $"<45s={expiryBuckets[5]}");
+            }
+
+            // 样本的**时刻分布**：游走到底走了几步，是"到期桶全落在 40–45 秒"的唯一可能来源之一
+            // （另一个是"采样只取终点"，那样即使走 20 步也只看得到最后一刻）。
+            var nowTimes = new List<long>(exampleStates.Count);
+            foreach (var state in exampleStates)
+                nowTimes.Add(state.NowMs);
+            nowTimes.Sort();
+            Console.WriteLine(
+                $"train-model: sampleNow min={nowTimes[0]} p50={nowTimes[nowTimes.Count / 2]} " +
+                $"p90={nowTimes[nowTimes.Count * 9 / 10]} max={nowTimes[^1]}");        }
 
         // **场景口径必须留在读数里。** 均值分与它的方差是两件事：方差可读的样本数少于
         // 样本数，说明"这条读数是单世界线猜的"，而不是"这个局面很稳定"。
@@ -2346,6 +2411,34 @@ internal static class Program
     // `IsSelfConsistent` 三个**派生**值。它们是读的时候现算的，不是被记录下来的事实，
     // 却和真正的字段长得一样——审计时无法分辨"这条记录声明自己完整"与"这条记录确实完整"。
     // 凭据文件里只该有人填过或程序测定过的字段。
+    /// <summary>
+    /// 这个状态身上是否挂着一条还在跑的 DoT。
+    ///
+    /// <para>
+    /// 判据用 <c>DotSnapshot.IsLocked</c> 而不是状态 id 白名单：全仓只有
+    /// <c>PlanStatusSlot.RefreshDotUntil</c> 会锁快照，普通增益走 <c>RefreshUntil</c> 不锁。
+    /// 用 id 名单就得在 CLI 里再维护一份"哪些是 DoT"，那是第二个真相源。
+    /// </para>
+    /// </summary>
+    private static bool HasActiveDot(in PlannerState state)
+    {
+        for (var enemy = 0; enemy < state.EnemyCount; enemy++)
+        {
+            var slot = state.Enemies[enemy];
+            if (!slot.IsUsed)
+                continue;
+
+            for (var index = 0; index < PlanCapacity.EnemyStatusesPerEnemy; index++)
+            {
+                var status = slot.Statuses[index];
+                if (status.IsUsed && status.DotSnapshot.IsLocked && status.IsActiveAt(state.NowMs))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void WriteSealedRecord(string path, PlanSealedRunRecord record, bool overwrite)
     {
         var directory = Path.GetDirectoryName(path);

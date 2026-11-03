@@ -618,12 +618,23 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **别人打在目标身上的 DoT 不算诗人的。**
+    /// **两条来路都不是玩家自己打的 DoT 都不算诗人的。**
     ///
     /// <para>
-    /// 来源不是玩家时跳过。否则"目标身上已经有这条状态"会因为队友的 DoT 凭空成立，
-    /// 而 `RefreshOnly` 的动作（`Iron Jaws` 一族）会被放进搜索域——它打出去却是从零施加。
-    /// 来源读不到（`null`）时反而要收下：那时"可能是自己挂的"比"当作不是"更保守。
+    /// 一条来源是 42（另一个诗人），一条来源读不到（`null`）。旧契约对这两条分开处理：
+    /// 别人的跳过、来源未知的**收下**（理由是"可能是自己挂的，收下比判成不存在更保守"）。
+    /// 2026-11-03 用户指出实际战斗可能有两个诗人同队，那条理由在那一刻失效：
+    /// 另一个诗人的 DoT 与我的**状态 id 完全相同**（1200/1201），只有 `SourceObjectId` 不同，
+    /// 而"来源读不到"在双诗人队里最常见的成因恰恰就是"这是另一个诗人挂的、观测没给来源"。
+    /// 收下它的后果不是"重复施加"（那是旧注释担心的），而是更糟的一种：
+    /// **以为自己的 DoT 还在，于是不刷新**——快照倍率与跳伤都不是我的，却按我的收益在算。
+    /// </para>
+    /// <para>
+    /// 所以契约改成正向判据：只有 `SourceObjectId == 玩家` 才进表，两种非自己的来路
+    /// 都落进 <see cref="BardPlannerBridge.ForeignEnemyStatuses"/> 这个归属读数
+    /// （与 <see cref="BardPlannerBridge.DroppedEnemyStatuses"/> 那个容量读数分开）。
+    /// 代价是"观测读不到来源"时会把一条真是自己的 DoT 当不存在——那是退化成"看不见"，
+    /// 有 `BardProjectionMatrix.EnemyDots` 可以报缺口；算错了没有任何地方能发现。
     /// </para>
     /// </summary>
     [Fact]
@@ -633,8 +644,10 @@ public sealed class BardProjectionTests
         harness.NowMs = 3_000;
         // 施加者是 42（队友），不是玩家 1。
         harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.CausticBite, 42, 15_000, 0));
-        // 来源未知的那条必须收下。
+        // 来源未知的那条同样不收：双诗人队里它最常见就是"另一个诗人挂的"。
         harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.Stormbite, null, 15_000, 0));
+        // 玩家自己挂的那条必须收下——否则这条用例会退化成"什么都收不到"也能过。
+        harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.Stormbite, 1, 12_000, 0));
 
         var bridge = new BardPlannerBridge();
         var observation = new BardObservation();
@@ -647,7 +660,16 @@ public sealed class BardProjectionTests
 
         var state = bridge.ProjectedState;
         Assert.Equal(0u, FindEnemyStatusOrZero(state, BardStatusIds.CausticBite));
-        Assert.NotEqual(0u, FindEnemyStatusOrZero(state, BardStatusIds.Stormbite));
+
+        // 自己那条在，且到期时刻按**自己那条**的剩余算（12 000 而不是别人的 15 000）。
+        var storm = FindEnemyStatusOrZero(state, BardStatusIds.Stormbite);
+        Assert.NotEqual(0u, storm);
+        var slot = FindEnemyStatus(state, BardStatusIds.Stormbite);
+        Assert.Equal(3_000L + 12_000L, slot.ExpiresAtMs);
+
+        // 归属读数：两条非自己的（42 的烈毒咬箭、来源未知的狂风蚀箭）都被记下来。
+        Assert.Equal(2L, bridge.ForeignEnemyStatuses);
+        Assert.Equal(0L, bridge.DroppedEnemyStatuses);
     }
 
     /// <summary>

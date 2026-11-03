@@ -43,6 +43,18 @@ public sealed class PlanStateSampler
     /// 提前停止**不是错误**：它说明这个起点走到头了，返回的状态仍然是一个合法状态。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 从 <paramref name="start"/> 出发随机游走 <paramref name="maxSteps"/> 步，返回**终点**。
+    ///
+    /// <para>
+    /// **只给终点，不给途经点。** "想让 DoT 有机会被推老"这类需求不能靠加深这一步——
+    /// 2026-11-03 实测 `--walk-steps 140` 把离线排序一致率从 0.8138 拉到 0.9452，
+    /// 而在线从 `gain 115390 / gcd 242` 崩到 `26409 / gcd 37`：走得越远，交出来的状态
+    /// 越不像"开局附近真实会出现的局面"，而生产侧每一场都从开局开始。
+    /// 要造"挂着 DoT 且快到期"的局面，用真实转移去预铺（`PlanCurriculum.PrimeTargetDots`），
+    /// 不要拿随机游走的深度换。
+    /// </para>
+    /// </summary>
     /// <param name="start">起点（通常是 <see cref="IPlanningKernel"/> 的起始状态）。</param>
     /// <param name="horizonMs">视界；游走不会越过它。</param>
     /// <param name="maxSteps">最多走几步。</param>
@@ -97,6 +109,13 @@ public sealed class PlanStateSampler
             // 正确的判据是"这一发有没有推动**任何**机械量"：要么时刻前进，
             // 要么被 `Apply` 接受后 GCD/动画锁/量谱/复唱里有东西变了。
             // 用一个**只比时刻与几个机械标量**的判据，不用 `ValueEquals`（它不含时刻）。
+            //
+            // 2026-11-03 试过把这段换成 `ComputeCheapKey`（理由是它含敌人状态槽的
+            // `ExpiresAtMs`/`DotSnapshot`，听起来更完整）：**读数逐位不变**
+            // （`bundleHash=d9236ce2…`、`dotCoverage rows=39/289`）。
+            // 因为给目标上 DoT 的 GCD 本来就会改 `GcdRemainingMs`，旧判据从来没挡住它——
+            // `dotCoverage` 低的原因不在这一步。加一项"看起来更对"的判据而不比对逐位读数，
+            // 就会把一个不存在的缺陷当成修好了。
             if (next.NowMs == state.NowMs
                 && next.GcdRemainingMs == state.GcdRemainingMs
                 && next.AnimationLockRemainingMs == state.AnimationLockRemainingMs
@@ -110,6 +129,99 @@ public sealed class PlanStateSampler
         }
 
         return state;
+    }
+
+    /// <summary>
+    /// 从 <paramref name="start"/> 出发，让**机制事件本身**把时间推到当前 DoT 快到期的那几档，
+    /// 把途经状态交出来。
+    ///
+    /// <para>
+    /// 存在的理由（2026-11-03 两次实测）：诗人 DoT 持续 45 000 ms，而六格课程的最大视界是
+    /// 20 000 ms、`Sample` 又只交**终点** ⇒ 训练集里每一行带 DoT 的状态都是"刚挂上"的
+    /// （`dotExpiry` 的 `<30s` 三个桶恒为 0），而 `iron-jaws`（3560）的全部价值就在
+    /// "还剩几跳会被顶掉"上，端到端因此发 **0** 次（闭式基线 17 次）。
+    /// </para>
+    /// <para>
+    /// **为什么不靠"游走得更深"。** 试过：`--walk-steps 140` 能把 `dotCoverage` 从
+    /// `21/448` 提到 `248/487`、离线排序一致率从 `0.8138` 提到 `0.9452`，
+    /// **但在线从 `gain=115390`、`gcd=242` 崩到 `26409`、`gcd=37`**。
+    /// 原因不是过拟合，而是**分布变了**：随机策略走得越远，它交出来的状态越不像
+    /// "开局附近真实会出现的局面"，而生产侧每一场都从开局开始。
+    /// 加深采样是在用"离线更像话"换"在线更不像话"。
+    /// </para>
+    /// <para>
+    /// 本方法走的是另一条路：**推进时间，不做决策**。挂上 DoT 之后一路
+    /// <see cref="IPlanningKernel.AdvanceToNextEvent"/>，得到的就是"同一场战斗里
+    /// DoT 自然老去"的那些状态——它是可达的、分布内的，而且必然经过快到期那一段。
+    /// </para>
+    /// </summary>
+    /// <param name="start">起点（通常是刚挂上 DoT 的状态）。</param>
+    /// <param name="horizonMs">视界；推进不会越过它。</param>
+    /// <param name="destination">接收途经状态的缓冲；写满即停。</param>
+    public int WalkDotAges(in PlannerState start, long horizonMs, Span<PlannerState> destination)
+    {
+        if (destination.IsEmpty)
+            return 0;
+
+        // 到了这几档就留一个状态：DoT 的决策价值正是在"还剩几跳"上分段。
+        ReadOnlySpan<int> thresholds = [40_000, 30_000, 20_000, 10_000, 5_000];
+        var next = 0;
+        var state = start;
+        var written = 0;
+
+        // 步数上限只是防跑飞；正常由 `IsTerminal` 或"快照耗尽"收手。
+        for (var step = 0; step < 256 && written < destination.Length; step++)
+        {
+            if (_kernel.IsTerminal(state, horizonMs))
+                break;
+
+            while (next < thresholds.Length && EarliestDotRemaining(state) < thresholds[next])
+            {
+                destination[written++] = state;
+                next++;
+                if (written >= destination.Length)
+                    return written;
+            }
+
+            if (!_kernel.AdvanceToNextEvent(state, horizonMs, out var advanced, out _))
+                break;
+
+            if (advanced.NowMs <= state.NowMs)
+                break;
+
+            state = advanced;
+        }
+
+        // 走到视界尽头仍未跨完整段：把最后一个状态也留下，它至少是"更老"的。
+        if (written < destination.Length && written == 0)
+            destination[written++] = state;
+
+        return written;
+    }
+
+    /// <summary>当前状态里最早到期的那条 DoT 还剩多久；没有 DoT 时返回 <see cref="long.MaxValue"/>。</summary>
+    private static long EarliestDotRemaining(in PlannerState state)
+    {
+        var earliest = long.MaxValue;
+        for (var enemy = 0; enemy < state.EnemyCount; enemy++)
+        {
+            var slot = state.Enemies[enemy];
+            if (!slot.IsUsed)
+                continue;
+
+            for (var index = 0; index < PlanCapacity.EnemyStatusesPerEnemy; index++)
+            {
+                var status = slot.Statuses[index];
+                if (!status.IsUsed || !status.DotSnapshot.IsLocked || !status.IsActiveAt(state.NowMs))
+                    continue;
+
+                var remaining = status.RemainingAtMs(state.NowMs);
+                if (remaining < earliest)
+                    earliest = remaining;
+            }
+        }
+
+        return earliest;
     }
 
     /// <summary>

@@ -241,6 +241,18 @@ public sealed class BardPlannerBridge
     private long _droppedInFlight;
     private long _droppedEnemyStatuses;
 
+    /// <summary>
+    /// 被丢掉的目标状态条数中，因"不是自己施加的"而丢的那部分。
+    ///
+    /// <para>
+    /// 单独计数而不是混进 <see cref="_droppedEnemyStatuses"/>：后者是**容量**读数
+    /// （"我只看到这么多"），这一条是**归属**读数（"这条不是我的"）。
+    /// 两者混在一起时，双诗人队里"我的 DoT 被别人的挤掉"会表现成容量不足，
+    /// 于是下一次会去调大容量——而真正该做的是把状态表按施加者过滤。
+    /// </para>
+    /// </summary>
+    private long _foreignEnemyStatuses;
+
     // 每帧投影时收集的"这一帧没读到"的字段名；投影结束后交给 `ProjectionGaps`。
     private readonly List<string> _gaps = [];
 
@@ -525,6 +537,17 @@ public sealed class BardPlannerBridge
     /// （容量 <see cref="PlanCapacity.EnemyStatusesPerEnemy"/>）。
     /// </summary>
     public long DroppedEnemyStatuses => _droppedEnemyStatuses;
+
+    /// <summary>
+    /// 累计因为**不是自己施加的**而没有进投影的敌人状态条数（双诗人队里最常见的就是另一个诗人的 DoT）。
+    ///
+    /// <para>
+    /// 与 <see cref="DroppedEnemyStatuses"/> 分开报：那一条是容量，这一条是归属。
+    /// 这个数长期非零说明队里真的有别的诗人在铺 DoT，规划器看到的是"我的两条 DoT 都在/不在"，
+    /// 而不是"目标身上有几条 DoT"——这两件事在双诗人队里会分叉。
+    /// </para>
+    /// </summary>
+    public long ForeignEnemyStatuses => _foreignEnemyStatuses;
 
     /// <summary>最近一帧投影里**结构上量不到**的字段名（来自 <see cref="BardProjectionMatrix"/>）。</summary>
     public IReadOnlyList<string> ProjectionAbsentFields => BardProjectionMatrix.AbsentFields();
@@ -1469,10 +1492,214 @@ public sealed class BardPlannerBridge
         var focusB = facts.FocusTargetB;
 
         _targets.BeginFrame();
+
+        // **先投当前目标与两个焦点，再按最大血量补满到 8 个。**
+        //
+        // 顺序不是随意的：前三个位置有语义（0 = 当前目标、1/2 = 时间轴声明的主/副焦点），
+        // 而 3 起是"这一帧能看到的其他敌对单位"（用户：通常第 3 个开始是临时小怪）。
+        // 所以不能简单"按血量排序取前 8"——那会把当前目标挤到随机位置，
+        // 而 `PlanFeatures` 的下标含义、以及 `BardTargetModelTests` 里
+        // "当前目标在槽 0" 的既有契约都依赖它。
         AddTarget(frame, ref state, in current, facts.NowMs);
         AddTarget(frame, ref state, in focusA, facts.NowMs);
         AddTarget(frame, ref state, in focusB, facts.NowMs);
+
+        // 有空位时，用帧上其余敌对单位按**最大血量降序**补满。
+        if (state.EnemyCount < PlanCapacity.Enemies)
+            AddRemainingTargets(frame, ref state, facts.NowMs);
+
         _targets.EndFrame();
+    }
+
+    /// <summary>
+    /// 把帧上其余**敌对、可选中、未死**的实体按最大血量降序补进空闲槽位。
+    ///
+    /// <para>
+    /// 用户提出实际战斗可能有多个目标、但通常第 3 个起是临时小怪，且要求
+    /// "为减少计算量最多考虑 8 个目标，按最大血量排序，多余的直接忽略"。
+    /// 这一支就是那个排序：血量最大的先占槽，超出的进 <see cref="DroppedTargets"/>。
+    /// </para>
+    /// <para>
+    /// 排序键是 `(MaxHp 降序, ObjectId 升序)`。**第二个键不能省**：
+    /// `frame.Entities` 的顺序不保证跨帧稳定，只按血量排会让两个同血量的单位
+    /// 在两帧之间交换槽位，而特征行按位置取值——那个抖动会直接喂进模型。
+    /// 用 `ObjectId` 当决胜键是确定的，且同一场战斗里它不变。
+    /// </para>
+    /// <para>
+    /// 判据是"敌对 + 可选中 + 未死"，与 <c>FrameQuery.CountHostileHits</c> 同口径。
+    /// **不等同于 `IsAttackable`**：后者还要求这个槽位是当前目标或焦点
+    /// （见 <c>BardTarget.IsAttackable</c>），而这里要的正是"其余那些"。
+    /// </para>
+    /// </summary>
+    private void AddRemainingTargets(ICombatFrame frame, ref PlannerState state, long nowMs)
+    {
+        var free = PlanCapacity.Enemies - state.EnemyCount;
+        if (free <= 0)
+            return;
+
+        var entities = frame.Entities.Span;
+
+        // 候选下标放栈上：一屏敌对单位最多几十个，固定 64 足够；
+        // 溢出的部分直接不参与（它们都是血量靠后的小怪，本来也会被 8 槽截掉）。
+        var capacity = Math.Min(entities.Length, MaxRemainingCandidates);
+        Span<int> candidates = stackalloc int[capacity];
+        var count = 0;
+        for (var index = 0; index < entities.Length && count < capacity; index++)
+        {
+            var entity = entities[index];
+            if (entity.IsHostile != true || entity.IsTargetable != true || entity.IsDead == true)
+                continue;
+            if (AlreadyProjected(ref state, entity.ObjectId))
+                continue;
+            candidates[count++] = index;
+        }
+
+        if (count == 0)
+            return;
+
+        // 插入排序（候选很少，且**必须稳定**：同血量同 ObjectId 只可能来自重复条目）。
+        for (var index = 1; index < count; index++)
+        {
+            var pending = candidates[index];
+            var probe = index - 1;
+            while (probe >= 0 && RanksBefore(in entities[candidates[probe]], in entities[pending]))
+            {
+                candidates[probe + 1] = candidates[probe];
+                probe--;
+            }
+
+            candidates[probe + 1] = pending;
+        }
+
+        for (var index = 0; index < count && state.EnemyCount < PlanCapacity.Enemies; index++)
+            ProjectEntityAsEnemy(frame, ref state, in entities[candidates[index]], nowMs);
+    }
+
+    /// <summary>参与"按最大血量补槽"的候选上限。超出的不参与排序，直接当作被截掉。</summary>
+    private const int MaxRemainingCandidates = 64;
+
+    /// <summary>这个 ObjectId 是否已经占了槽位（当前目标 / 焦点 / 本轮已补的）。</summary>
+    private static bool AlreadyProjected(ref PlannerState state, ulong objectId)
+    {
+        for (var index = 0; index < state.EnemyCount; index++)
+        {
+            if (state.Enemies[index].Identity.ObjectId == objectId)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 把一个**非当前目标、非焦点**的实体作为敌人投进槽位。
+    ///
+    /// <para>
+    /// 与 <see cref="AddTarget"/> 的差别只有两处：没有 `BardTarget` 那一层
+    /// （所以拿不到 `EstimatedRemainingLifeMs` 与 DoT 黑名单，寿命按未知 -1 写），
+    /// 以及 HP 取自实体的**绝对** `CurrentHp/MaxHp` 后换算成百分比——
+    /// 因为 `PlanEnemySlot.Hp/MaxHp` 的既有口径就是 0..100 的相对量对。
+    /// </para>
+    /// </summary>
+    private void ProjectEntityAsEnemy(
+        ICombatFrame frame, ref PlannerState state, in EntitySnapshot entity, long nowMs)
+    {
+        BardPlanningKernel.AddTarget(ref state, _targets.Observe(entity.ObjectId));
+
+        var slot = state.Enemies[state.EnemyCount - 1];
+        slot.IsTargetable = entity.IsTargetable == true;
+
+        if (FrameQuery.HpPercent(entity) is { } percent)
+        {
+            slot.Hp = (uint)Math.Clamp(percent, 0, 100);
+            slot.MaxHp = 100;
+            slot.HasKnownHp = true;
+        }
+        else
+        {
+            slot.Hp = 0;
+            slot.MaxHp = 0;
+            slot.HasKnownHp = false;
+        }
+
+        slot.DistanceMilliYalms = FrameQuery.HitboxDistanceYalms(frame.Player, entity) is { } distance
+            ? (int)Math.Round(distance * 1000f, MidpointRounding.AwayFromZero)
+            : -1;
+        slot.HitboxRadiusMilliYalms = entity.HitboxRadiusYalms is { } radius
+            ? (int)Math.Round(radius * 1000f, MidpointRounding.AwayFromZero)
+            : -1;
+
+        // 以这个实体为 AoE 中心的覆盖数（见 `GreedyCoverage`）。
+        slot.AoeCoverage = (byte)Math.Min(GreedyCoverage(frame, in entity), byte.MaxValue);
+
+        // 没有时间轴身份 ⇒ 读不到剩余寿命。**按未知写 -1**，不按"无穷"写：
+        // 后者会让估值给一个马上要消失的临时小怪铺满一条 45 秒的 DoT。
+        slot.EstimatedRemainingLifeMs = PlanEnemySlot.UnknownRemainingLifeMs;
+
+        ProjectEnemyStatuses(frame, ref slot, entity.ObjectId, nowMs, default);
+
+        state.Enemies[state.EnemyCount - 1] = slot;
+    }
+
+    /// <summary>按 ObjectId 从实体表取坐标再算覆盖数；取不到返回 0（= 没算过）。</summary>
+    private static byte TryCoverageAt(ICombatFrame frame, ulong objectId)
+    {
+        foreach (var entity in frame.Entities.Span)
+        {
+            if (entity.ObjectId == objectId)
+                return (byte)Math.Min(GreedyCoverage(frame, in entity), byte.MaxValue);
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// **贪心 AoE 覆盖数**：以 <paramref name="center"/> 为圆心、<paramref name="radiusYalms"/> 为半径，
+    /// 数一发群体技能能打到几个敌对单位（含中心自己）。
+    ///
+    /// <para>
+    /// 用户的原话（2026-11-03）："这个位置关系，我觉得不能简单的记录坐标，这个没啥意义，
+    /// 应该是根据 AoE 技能的目标选择逻辑，来确定当前选哪个目标，可以让 AoE 技能覆盖比较多的单位
+    /// （贪心算法即可，不要求精准，高难环境几乎很少需要使用 AoE 技能的时候）。"
+    /// </para>
+    /// <para>
+    /// 所以这里算的是**答案**：不是把坐标塞进规划状态让规划器自己再算一遍，
+    /// 而是在投影层用一次圆判定把"这个中心能覆盖几个"折成一个字节。
+    /// 判定复用 `FrameQuery.CountHostileHits` 与 `AoeCircle`——那个函数已经把
+    /// "可攻击 + 敌对 + 存活 + hitbox 相交"这四条写在一处，本方法与它同口径，
+    /// 免得将来两处对"算不算命中"给出不同答案。
+    /// </para>
+    /// <para>
+    /// **形状口径是圆形、半径 5 雅尔姆**：诗人的群体武器技能（影噬箭 16494 / 百首龙牙箭 25783）
+    /// 都是"目标周围"的圆形 AoE，游戏内半径 5 雅尔姆。不做逐动作的精确形状枚举——
+    /// 用户明确说"不要求精准"，而精确形状（扇形/直线的朝向）要读目标的 `FacingRadians`，
+    /// 那是另一个观测维度，收益远小于它的复杂度。
+    /// </para>
+    /// <para>
+    /// 读数口径与用户的要求一致：**高难环境几乎不用 AoE**，所以这个量只在特征行里当一位使用，
+    /// 不参与合法性判定——它不该让单体循环因为"覆盖数不够"而拒掉某个 GCD。
+    /// </para>
+    /// </summary>
+    private static int GreedyCoverage(ICombatFrame frame, in EntitySnapshot center)
+    {
+        if (center.PositionYalms is not { } origin)
+            return 0;
+
+        return FrameQuery.CountHostileHits(frame, new AoeCircle(origin, AoeCoverageRadiusYalms));
+    }
+
+    /// <summary>
+    /// 群体技能的覆盖半径（雅尔姆）。诗人 AoE 的公共口径，见 <see cref="GreedyCoverage"/>。
+    /// </summary>
+    private const float AoeCoverageRadiusYalms = 5f;
+
+    /// <summary>血量大的排前面；同血量按 ObjectId 升序（见 <see cref="AddRemainingTargets"/> 的注释）。</summary>
+    private static bool RanksBefore(in EntitySnapshot first, in EntitySnapshot second)
+    {
+        var firstHp = first.MaxHp ?? 0u;
+        var secondHp = second.MaxHp ?? 0u;
+        if (firstHp != secondHp)
+            return firstHp > secondHp;
+        return first.ObjectId < second.ObjectId;
     }
 
     private void AddTarget(ICombatFrame frame, ref PlannerState state, in BardTarget target, long nowMs)
@@ -1531,6 +1758,11 @@ public sealed class BardPlannerBridge
         // 但"没读过"不是"可以填 0"的理由：填 0 等于声明这个目标没有碰撞箱。
         slot.HitboxRadiusMilliYalms = -1;
 
+        // **以这个目标为 AoE 中心的覆盖数**（见 `GreedyCoverage` 的注释）。
+        // 需要坐标，而 `BardTarget` 不带坐标（它是策略层的值，只放决策要用的量），
+        // 所以从实体表里按 ObjectId 再取一次。取不到就留 0 = 没算过。
+        slot.AoeCoverage = TryCoverageAt(frame, target.ObjectId);
+
         // 剩余寿命：观测层**有**这个读数（`BardTarget.EstimatedRemainingLifeMs`，
         // 由 `TargetLifeEstimator` 从时间轴的 despawn 与目标的可选中剩余推），
         // 不填就等于把"还能活 3 秒"当成"活到无穷"——估值会给一个马上要消失的目标
@@ -1556,8 +1788,22 @@ public sealed class BardPlannerBridge
     /// <para>
     /// 只收**玩家施加的**那几条：`StatusSnapshot.SourceObjectId` 等于玩家才进表。
     /// 别人打的 DoT 不是诗人的资源，把它们算进"已经有这条状态"会让刷新判断凭空成立。
-    /// 来源读不到（null）时**也收**——那是"不知道谁挂的"，比"当作不是自己挂的"更保守：
-    /// 后者会把一条真实存在、可能正是自己挂的 DoT 判成不存在，于是重复施加。
+    /// </para>
+    /// <para>
+    /// **来源读不到（null）时不再收下。** 旧实现在这一支写了"比'当作不是自己挂的'更保守：
+    /// 后者会把一条真实存在、可能正是自己挂的 DoT 判成不存在，于是重复施加"。
+    /// 那句话只在**队里只有一个诗人**时成立。用户指出实际战斗可能有 ≥2 个诗人
+    /// （2026-11-03），此时"来源未知"最常见的成因就是**另一个诗人的 DoT**
+    /// ——它和我的 DoT 状态 id 完全一样（1200/1201），只是 `SourceObjectId` 不同。
+    /// 收下它的后果不是"重复施加"，而是更糟的一种：**以为自己的 DoT 还在，于是不刷新**
+    /// ——快照倍率是别人的、跳伤也不是我的，而规划器把它当成自己的收益在算。
+    /// </para>
+    /// <para>
+    /// 所以判据改成正向的：只有 `SourceObjectId == playerId` 才收。
+    /// 代价是"观测层读不到来源"的帧里我会把一条真是自己的 DoT 当不存在（少一条信息），
+    /// 收益是**不会把别人的 DoT 算成自己的**。后者会让策略系统性错，
+    /// 前者只是退化成"看不见"——而看不见有 `BardProjectionMatrix.EnemyDots` 这个缺口可以报，
+    /// 算错了没有任何地方能发现。
     /// </para>
     /// <para>
     /// 到期读不到的状态**不填**：`PlanStatusSlot.IsActiveAt` 对未知到期本来就返回 false，
@@ -1573,9 +1819,17 @@ public sealed class BardPlannerBridge
         {
             if (status.TargetObjectId != objectId || status.StatusId == 0)
                 continue;
-            // 玩家自己挂的才算；来源未知（null）时按"可能是玩家挂的"收下。
-            if (status.SourceObjectId is { } source && source != playerId)
+            // **只收玩家自己施加的**（2026-11-03，用户指出可能有两个诗人同队）。
+            //
+            // 旧实现在这里写 `if (status.SourceObjectId is { } source && source != playerId) continue;`，
+            // 即"来源未知时也收下"。那条在单诗人队里只是保守，在双诗人队里是**错的**：
+            // 另一个诗人的 DoT 与我的状态 id 相同（1200/1201），收下它会让规划器
+            // 以为"我的 DoT 还在"而不刷新——快照倍率与跳伤都不是我的，却按我的收益在算。
+            if (status.SourceObjectId != playerId)
+            {
+                _foreignEnemyStatuses++;
                 continue;
+            }
             if (status.RemainingMs is not { } remaining)
                 continue;
             if (count >= PlanCapacity.EnemyStatusesPerEnemy)
@@ -1867,8 +2121,7 @@ public sealed class BardPlannerBridge
 
         var horizon = state.NowMs + EventHorizonMs;
         PlanFeatures.Write(in state, horizon, _featureRow, _featureMask);
-        var ok = _valueModel.TryEvaluate(_featureRow, _featureScratch, out value) && float.IsFinite(value);
-        return ok;
+        return _valueModel.TryEvaluate(_featureRow, _featureScratch, out value) && float.IsFinite(value);
     }
 
     // 特征行与掩码是**跨调用复用**的：这条路径每帧被问上千次，每次新开

@@ -118,8 +118,19 @@ public sealed class PlanModelReport
 /// </summary>
 public sealed class PlanProductionReading
 {
-    /// <summary>读数格式版本。</summary>
-    public const int CurrentVersion = 1;
+    /// <summary>
+    /// 读数格式版本。
+    ///
+    /// <para>
+    /// **2 起判据换了ledger。** 版本 1 只记总威力（<see cref="Potency"/>），而那是
+    /// "不含增伤与暴击/直击的原始威力"（`SimulatedCombatWorld.TotalPotency` 的注释写得很清楚）。
+    /// 五原则第 1 条要求的"高威力对齐爆发"、第 3 条要求的"DoT 快照收益"，在那一本账上
+    /// **一分都读不出来**：把三个 GCD 挪进猛者 + 战斗之声窗口，真实伤害涨 5~6 %，
+    /// 原始威力一点不动。于是"接模型"与"接模型之后打得多不多"是两件互不相干的事。
+    /// 版本 2 把判据换成 <see cref="Gain"/>，原始威力降级成诊断读数。
+    /// </para>
+    /// </summary>
+    public const int CurrentVersion = 2;
 
     /// <summary>
     /// **这份读数是用哪台仪器量出来的。**
@@ -138,21 +149,25 @@ public sealed class PlanProductionReading
     /// <param name="instrument">量出这份读数的仪器（见 <see cref="TrainerInstrument"/>）。</param>
     /// <param name="bundleHash">被测量的候选产物哈希；空串表示"没装模型，测的是闭式基线"。</param>
     /// <param name="frames">端到端跑的帧数（0 = 没测）。</param>
-    /// <param name="potency">候选配置的总威力。</param>
-    /// <param name="baselinePotency">闭式估值基线的总威力。</param>
+    /// <param name="gain">候选配置的**总贡献增益**（见 <see cref="GainExplain"/>）；判据就是它。</param>
+    /// <param name="baselineGain">闭式估值基线的总贡献增益。</param>
     /// <param name="gcdCount">候选配置的 GCD 发数。</param>
     /// <param name="baselineGcdCount">基线的 GCD 发数。</param>
-    /// <param name="dotPotency">候选配置的 DoT 威力。</param>
-    /// <param name="baselineDotPotency">基线的 DoT 威力。</param>
+    /// <param name="potency">候选配置的原始威力（诊断，不参与判据）。</param>
+    /// <param name="baselinePotency">基线的原始威力（诊断）。</param>
+    /// <param name="dotPotency">候选配置的 DoT 威力（诊断）。</param>
+    /// <param name="baselineDotPotency">基线的 DoT 威力（诊断）。</param>
     public PlanProductionReading(
         int version,
         string? instrument,
         string? bundleHash,
         int frames,
-        float potency,
-        float baselinePotency,
+        double gain,
+        double baselineGain,
         int gcdCount,
         int baselineGcdCount,
+        float potency,
+        float baselinePotency,
         float dotPotency,
         float baselineDotPotency)
     {
@@ -160,10 +175,12 @@ public sealed class PlanProductionReading
         Instrument = instrument;
         BundleHash = bundleHash;
         Frames = frames;
-        Potency = potency;
-        BaselinePotency = baselinePotency;
+        Gain = gain;
+        BaselineGain = baselineGain;
         GcdCount = gcdCount;
         BaselineGcdCount = baselineGcdCount;
+        Potency = potency;
+        BaselinePotency = baselinePotency;
         DotPotency = dotPotency;
         BaselineDotPotency = baselineDotPotency;
     }
@@ -180,11 +197,11 @@ public sealed class PlanProductionReading
     /// <summary>端到端帧数；<c>0</c> 表示没测。</summary>
     public int Frames { get; }
 
-    /// <summary>候选配置总威力。</summary>
-    public float Potency { get; }
+    /// <summary>候选配置的总贡献增益（判据）。</summary>
+    public double Gain { get; }
 
-    /// <summary>基线总威力。</summary>
-    public float BaselinePotency { get; }
+    /// <summary>闭式估值基线的总贡献增益。</summary>
+    public double BaselineGain { get; }
 
     /// <summary>候选配置 GCD 发数。</summary>
     public int GcdCount { get; }
@@ -192,17 +209,50 @@ public sealed class PlanProductionReading
     /// <summary>基线 GCD 发数。</summary>
     public int BaselineGcdCount { get; }
 
-    /// <summary>候选配置 DoT 威力。</summary>
+    /// <summary>候选配置原始威力。**诊断读数，不参与判据**（版本 1 曾被当成判据，见 <see cref="CurrentVersion"/>）。</summary>
+    public float Potency { get; }
+
+    /// <summary>基线原始威力。诊断读数。</summary>
+    public float BaselinePotency { get; }
+
+    /// <summary>候选配置 DoT 威力。诊断读数。</summary>
     public float DotPotency { get; }
 
-    /// <summary>基线 DoT 威力。</summary>
+    /// <summary>基线 DoT 威力。诊断读数。</summary>
     public float BaselineDotPotency { get; }
+
+    /// <summary>
+    /// <see cref="Gain"/> 到底是什么，以及为什么它必须是判据。
+    ///
+    /// <para>
+    /// 它是 <b>`ExpectedDamage + PartyBuffDamage`</b>——前者把每一发/每一跳乘上
+    /// 当时的增伤、发动率期望、信念与 DoT 速度，后者是玩家团辅给队友带来的<b>增量</b>
+    /// 伤害（不含队友的基础 DPS，那与策略无关）。
+    /// </para>
+    /// <para>
+    /// 三本账必须分清，否则"提升了"会变成一句读不出数字的话：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description><c>TotalPotency</c>（本类的 <see cref="Potency"/>）：原始威力，不含增伤/暴击/直击。
+    /// 与真机 ACT 的 potency 同口径，所以它适合**对照 FFLogs**，不适合当优化判据。</description></item>
+    /// <item><description><c>TotalAdjustedPotency</c>：加了暴击/直击的实测倍率，仍不含增伤。</description></item>
+    /// <item><description><c>TotalExpectedDamage</c>：把暴击/直击换成**期望**（对相位不敏感），再乘增伤与信念。
+    /// 期望而非实测是刻意的：本环境里暴击/直击是确定性节拍，换一个动作就能把相位整体错位，
+    /// 实测值因此会刷出 +6~8 % 的假收益（设计文档 §17）。</description></item>
+    /// </list>
+    /// </summary>
+    public static string GainExplain =>
+        "gain = ExpectedDamage + PartyBuffDamage: each hit/tick multiplied by its own damage "
+        + "modifiers, expected crit/direct (phase-insensitive), plus the party's *incremental* "
+        + "damage from the player's buffs. Raw potency is a diagnostic, not the criterion.";
 
     /// <summary>一行可读摘要。</summary>
     public string Describe() => string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
-        $"instrument={Instrument ?? "<null>"} frames={Frames} potency={Potency:G6}/{BaselinePotency:G6} "
-        + $"gcd={GcdCount}/{BaselineGcdCount} dot={DotPotency:G6}/{BaselineDotPotency:G6}");
+        $"instrument={Instrument ?? "<null>"} frames={Frames} "
+        + $"gain={Gain:F1}/{BaselineGain:F1} delta={Gain - BaselineGain:+0.0;-0.0;0.0} "
+        + $"gcd={GcdCount}/{BaselineGcdCount} "
+        + $"potency={Potency:G6}/{BaselinePotency:G6} dot={DotPotency:G6}/{BaselineDotPotency:G6}");
 }
 
 /// <summary>
@@ -251,10 +301,12 @@ public static class PlanModelEvidenceSerializer
             WriteNullableString(writer, "instrument", reading.Instrument);
             WriteNullableString(writer, "bundleHash", reading.BundleHash);
             writer.WriteNumber("frames", reading.Frames);
-            WriteFinite(writer, "potency", reading.Potency);
-            WriteFinite(writer, "baselinePotency", reading.BaselinePotency);
+            WriteFinite(writer, "gain", reading.Gain);
+            WriteFinite(writer, "baselineGain", reading.BaselineGain);
             writer.WriteNumber("gcdCount", reading.GcdCount);
             writer.WriteNumber("baselineGcdCount", reading.BaselineGcdCount);
+            WriteFinite(writer, "potency", reading.Potency);
+            WriteFinite(writer, "baselinePotency", reading.BaselinePotency);
             WriteFinite(writer, "dotPotency", reading.DotPotency);
             WriteFinite(writer, "baselineDotPotency", reading.BaselineDotPotency);
             writer.WriteEndObject();
@@ -283,6 +335,10 @@ public static class PlanModelEvidenceSerializer
     }
 
     /// <summary>读端到端读数。</summary>
+    /// <remarks>
+    /// **缺 <c>gain</c> 的旧文件读成 NaN，读成 0 会让凭据门把"没量过增益"当成"增益为零"**
+    /// 并通过 <c>WorseThanBaseline</c> 之后的所有档。版本的拒绝交给凭据门（它先比版本号）。
+    /// </remarks>
     public static PlanProductionReading ReadReading(string json)
     {
         var root = Root(json, "production reading");
@@ -291,10 +347,12 @@ public static class PlanModelEvidenceSerializer
             GetString(root, "instrument"),
             GetString(root, "bundleHash"),
             GetInt(root, "frames") ?? 0,
-            GetFloat(root, "potency") ?? float.NaN,
-            GetFloat(root, "baselinePotency") ?? float.NaN,
+            GetFloat(root, "gain") ?? double.NaN,
+            GetDouble(root, "baselineGain") ?? double.NaN,
             GetInt(root, "gcdCount") ?? 0,
             GetInt(root, "baselineGcdCount") ?? 0,
+            GetFloat(root, "potency") ?? float.NaN,
+            GetFloat(root, "baselinePotency") ?? float.NaN,
             GetFloat(root, "dotPotency") ?? float.NaN,
             GetFloat(root, "baselineDotPotency") ?? float.NaN);
     }
@@ -348,6 +406,18 @@ public static class PlanModelEvidenceSerializer
         writer.WriteNumber(name, value);
     }
 
+    private static void WriteFinite(Utf8JsonWriter writer, string name, double value)
+    {
+        if (!double.IsFinite(value))
+        {
+            throw new ArgumentException(
+                $"the plan model evidence field '{name}' is not finite; evidence records measurements only",
+                nameof(name));
+        }
+
+        writer.WriteNumber(name, value);
+    }
+
     private static string? GetString(JsonElement root, string name) =>
         root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.String
             ? element.GetString()
@@ -362,6 +432,14 @@ public static class PlanModelEvidenceSerializer
     private static float? GetFloat(JsonElement root, string name) =>
         root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.Number
             && element.TryGetSingle(out var value)
+            ? value
+            : null;
+
+    // 读双精度：`gain` 是伤害量级（几万到几十万），float 的 7 位有效数字够用但两份读数
+    // 相减时会把"差 0.3 %"这种结论的精度吃掉一半。
+    private static double? GetDouble(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.Number
+            && element.TryGetDouble(out var value)
             ? value
             : null;
 }
@@ -443,8 +521,8 @@ public static class PlanModelPromotion
             report.RankingAgreement,
             report.LinearAgreement,
             reading.Frames,
-            reading.Potency,
-            reading.BaselinePotency,
+            reading.Gain,
+            reading.BaselineGain,
             reading.GcdCount);
     }
 }

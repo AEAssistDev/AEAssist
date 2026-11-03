@@ -151,6 +151,20 @@ dotnet build AEAssist4.sln -c Experimental
 1. **`dotnet test` 在这台机器上起不来 testhost。** 五个测试工程（`net10.0-windows`、`Microsoft.NET.Test.Sdk` 18.0.1 + `xunit.v3` 3.2.2 + `xunit.runner.visualstudio` 3.1.5）全都在 testhost 启动时崩 `System.ComponentModel.Win32Exception (5): 拒绝访问。`，栈是 `ProcessManager.OpenProcess` → `Process.EnsureWatchingForExit` → `PlatformAbstractions.ProcessHelper.SetExitCallback`——VSTest 要 `OpenProcess` 监视被拉起的进程，本机安全策略拒了这一步。**绕法是绕过 testhost，不是改代码**：直接跑 xunit v3 的 in-process runner，`test/<工程>/bin/x64/Release/<工程>.exe -automated -noColor`，同一批用例跑得完、exit code 语义相同。`--filter` 的"排除两条既有红"在那边用 `-method- '<全限定名>'` 表达（**注意**：这两个方法所在的类是 `AEAssist4.CombatRoutine.Tests.PriorityRequestTests` / `...DetachedSettlementClockTests`，命名空间里**没有** `.Scheduling` 段——目录不参与命名空间）。
 2. **`%TEMP%`（`C:\Users\<user>\AppData\Local\Temp`）对测试进程不可写。** 症状是 `Directory.CreateDirectory` 抛 `UnauthorizedAccessException: Access to the path '...\AEAssist4.Tests\<guid>' is denied.`，一次红 146 条，而同一身份下 PowerShell 手工建同一路径却成功。跑测试前把 `$env:TEMP` / `$env:TMP` 指到仓内目录（如 `.tmp\ae4test`）即可，146 条全绿。
 
-带这两处绕法的本地串跑脚本是 `artifacts/gate-run.ps1`（按上表顺序跑完九步并打印汇总表）；**它不替代 CI**，只是让本机能复现同一组判定。
+带这两处绕法的本地串跑脚本是 `artifacts/gate-run.ps1`；**它不替代 CI**，只是让本机能复现同一组判定。它的步骤集合与上表**逐项相同**（十一项：Build / Facts+Codegen / KPI read-only / Test / Fidelity / Planner / Planner execution loop / AI run / Benchmark gate / Analyzer tests），差别只在**怎么排**：
+
+**串行是 253 秒，而其中只有 Benchmark 那一步在判数值基线**（135 秒，占一半以上），其余十项都是"改了 A 会不会碰坏 B"的免疫检查。把它们排成一列，等于让最慢的一步决定每次改动的反馈周期。脚本因此按依赖关系并行，并分三档：
+
+| 档 | 跑什么 | 实测 | 什么时候用 |
+|---|---|---|---|
+| `-Tier quick` | Build + 六个并行项 | **70 秒** | 改一处逻辑 |
+| `-Tier std` | quick 的全部 + `Planner execution loop` + `AI run`，**跳过 Benchmark** | **72 秒** | 日常提交（默认） |
+| `-Tier full` | 十一项全跑 | 约 150 秒 | 发布前，或碰了下面四个文件时 |
+
+第一组并行的六项是 `Facts+Codegen`（合成一个进程顺序跑，因为后者读前者写出的 `facts.json`）、`KPI read-only`、`Test`、`Fidelity`、`Planner`、`Analyzer tests`。它们互不依赖，各自是独立进程、只读 `Build` 的产物、写各自的输出路径。第二组两项 `Planner execution loop` 与 `AI run` 同理。
+
+**跳过 Benchmark 是有条件安全的，不是降低验收强度**：那条基线的量（每帧分配 `B/frame` 与高压帧 p99）只有在碰了 `PlanDeadlineSearch` / `PlannerState` / `BardPlannerBridge` / `PlanFeatures` 时才可能变，而那三处的**行为**判据在 `Planner` 套件与 `Planner execution loop` 里另有覆盖（逐位读数、`lastExpanded`、`stopReason`）。门槛值一个字没动，只是不在这条路径上每次都重测一遍。改了这四个文件就必须 `-Tier full`。
+
+并行实现有一个坑值得记下来：第一版用 `Start-Job` + `Receive-Job`，每个 job 的日志都是**零字节**——`Receive-Job` 接的是 job 自己 PowerShell 会话的流，而会话里起的 `dotnet` 是外部进程，输出没被接住。第二版改用 `System.Diagnostics.Process` 直连，又发现**无参 `WaitForExit()` 会等到重定向流关闭**，而流句柄是整个进程组共享的，于是先退出的子进程一直等到最后一个退出，秒列全是同一个数（Fidelity / Planner / Analyzers 都记 63 秒，实际分别是 1 / 44 / 3 秒）。现在用 `.ExitTime - .StartTime` 记时长。
 
 **这份 CI 尚未在真实 runner 上验证**：第 1、2、4、6、7 条只在本地实测过 exit 0。不要在任何地方把"runner 上能过"写成已验证。

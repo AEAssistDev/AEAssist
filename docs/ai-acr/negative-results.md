@@ -5175,3 +5175,305 @@ ai-run free/burst-off/dot-off/banned/timed/pull 六个阶段全部通过（exit 
 2. **预算抬 80 倍是最便宜的排除法。** 它一次就排掉了"搜不深"这一整族解释，成本只有一次重编。
 3. **新增事件种类时先读契约测试的名字。** `WaitBoundaryIsLast` 这个名字里就写着"派生事件最后"，比翻文档快。
 4. **一个阈值管多件事 = 阈值设计错误，不是策略退化。** 三档实测差别明显时，共用阈值必然只有一档合适；把它拆成三格之后，判据反而更强（每档都能独立判断有没有整类退化）。
+
+## 85. 归一化只按训练集的方差缩放、不设上界：生产侧 z 到 400，模型给排序叠的是噪声（**成立**，2026-11-03）
+
+### 症状
+
+特征行从 68 维扩到 113 维（补自身状态身份、目标 DoT 剩余、量谱段，见上一条的取证）之后，**离线指标全面改善、在线端全面恶化**：
+
+| 量 | 扩维前（68 维） | 扩维后（113 维） |
+|---|---|---|
+| `trainLoss` | 53 113.9 | **23 154.6** |
+| `validationLoss` | 68 225.1 | **53 557.1** |
+| 排序一致率 `mlp-mse` | 0.8352 | **0.8443** |
+| 线性臂 | 0.4508 | 0.4508 |
+| 端到端 `gain` | 96 396.9 | **77 684.4** |
+| 端到端 `gcd` | 213 / 244 | **135 / 244** |
+
+离线每一项都变好，在线每一样都变差——这不是"训练不足"，是**训练与考核不是同一个量**的第四种形态。
+
+### 先量再改：逐列探针
+
+`PlanFeatures` 写到 `PlanMlpTrainer.FitNormalization` 用训练集算的 `(mean, scale)` 上。探针按 `|(x − mean) / scale| > 8` 计数，跑 5 个 seed（390 万行）：
+
+```
+feature-probe: rows=3908544 columns=101
+feature-probe: col=36  over= 3373769 maxAbsZ=    234.0 mean=    0.04 scale=    0.43 seen=[0.0, 100.0]
+feature-probe: col=2   over= 1536932 maxAbsZ=    400.0 mean= 2500.00 scale=    1.00 seen=[2100.0, 2500.0]
+feature-probe: col=44  over=  586067 maxAbsZ=     13.0 mean=    0.00 scale=    1.00 seen=[0.0, 13.0]
+feature-probe: col=40  over=  468411 maxAbsZ=  30000.0 mean=    0.00 scale=    1.00 seen=[0.0, 30000.0]
+feature-probe: col=89  over=  320363 maxAbsZ=   3863.0 mean=    0.00 scale=    1.00 seen=[0.0, 3863.0]
+feature-probe: col=93  over=  204703 maxAbsZ=  19400.0 mean=    0.00 scale=    1.00 seen=[0.0, 19400.0]
+```
+
+**`col=2` 是 `OffsetGcdDurationMs`：训练集里恒为 2500（`scale` 退化成 1），真机换一把速度不同的武器就是 2100 ⇒ z = −400。** 20 多列同形，`col=36` 有 86 % 的行超界。这与第 82 条 `Mp` 的 z=−10 000 是同一条缺陷重复了二十遍——那次只有一列，所以只表现为"永远不发 GCD"，这次列多，表现成"发得出来但排错"。
+
+### 四组交叉读数（同一份产物、同一批 seeds 10000–10004）
+
+| 干预 | gain / 121 399.9 | gcd / 244 |
+|---|---|---|
+| 不干预 | 77 684（64 %） | 135 |
+| 只把**负输出**夹到 0 | **61 290（50 %）** | 107 |
+| 把**模型输出**夹进 [0, 500] / [0, 1500] / [0, 4000] | 96 401 / 96 401 / 96 401 | 230 |
+| 把**输入 z** 夹到 ±0 / ±1 / ±2 / ±4 | 96 401 / **106 926** / 105 416 / 108 281 | 230 / **239** / 236 / 224 |
+
+两个反直觉的数字各说了一件事：
+
+- **只夹负值反而更差。** 说明模型输出的噪声是**双向**的，"把它压到不产生负分"不是修，是把一侧的偏差换成另一侧。三档上界逐位相同（96 401）说明真正起作用的是"把极端正值压下来"，而具体压到多少并不敏感——这不是调参问题。
+- **把输入 z 夹住比夹输出好 10 个百分点。** 原因清楚：夹输入改的是**参数量纲**（每列回到网络见过的范围），夹输出只是把一个已经算坏的值截断。
+
+### 改法
+
+夹在**归一化变换本身**（`PlanFeatureNormalization.Apply`），不是夹在推理侧：
+
+```csharp
+var z = (features[index] - Mean[index]) / Scale[index];
+features[index] = z > MaximumAbsoluteZ ? MaximumAbsoluteZ
+    : z < -MaximumAbsoluteZ ? -MaximumAbsoluteZ : z;
+```
+
+`PlanFeatureNormalization.MaximumAbsoluteZ = 4f`。三条理由：
+
+1. **两侧共用同一段代码。** `PlanMlpTrainer.Train` 也调 `Apply`，所以训练集本身也被夹一遍——"网络见到的输入范围"与"生产能送进来的范围"逐位相同。只夹推理侧就是又造一条"训练和考核不是同一个量"。
+2. **取 4 而不是 1。** 四档扫描里 1 与 4 的端到端最接近（106 927 / 108 281），而 4 保留 3 个标准差的信息量；取 1 会把 87 % 的行压成同一个值，把中间段也扔掉。
+3. **上界是判据的一部分。** 改它等于换一份模型，旧产物必须重训——所以它是 `const` 且有 doc，而不是可配。
+
+### 读数（改后）
+
+```
+train-model: trainLoss=23033.4 validationLoss=52902.3 ranking=mlp-mse:0.8447(2496/2955)|linear:0.4508
+             bundleHash=d9236ce2a2be98f8c60ce6069921943b9116de0331c9c44a601820258402740d reloadDrift=0
+plan-model-reading: gain=108266.7/121399.9 delta=-13133.2 gcd=218/244 potency=89305/97200 dot=1000/4815
+```
+
+端到端从 77 684 回到 **108 267**（+39 %），GCD 135 → 218；离线几乎不动（`ranking` 0.8443 → 0.8447）。**离线不动、在线大幅回升，正是"这条缺陷只存在于生产侧"的签名。**
+
+仍未通过 `certify-model`（缺口 13 133 / 121 400 = 10.8 %），剩两处已定位：
+
+- `iron-jaws 3560` 仍是 **0 发**（闭式 17 发），`dot 1000 / 4815`。这一条是**采集**问题（`dotCoverage rows=39/289`，只有 13 % 的样本状态带 DoT），不是表示缺失——表示已经有了（目标槽 +6/+7 两条）。
+- `refulgent-arrow 7409` 27 / 62（−35）与 `burst-shot 16495` 165 / 131（+34）配对出现，仍是"分不出有没有鹰眼"的残留。特征行现在有状态 id（`col=83` 见过 3863），但训练集里 `3861` 只在少数样本出现，5 个 seed 的验证集分到的更少。
+
+### 可复用
+
+1. **"离线涨、在线跌"要先把生产侧输入逐列量一遍，不要先怪模型容量。** 这条链上已经出现四次同形（`Mp` 恒 0、`CombatEndMs` 符号相反、`RemainingMs` 缩短、这次二十列 z 爆炸），每次的定位成本都是一次探针，猜的成本是几轮训练。
+2. **归一化必须有上界，且上界要进契约。** 只按训练集方差缩放的变换在训练集外是**无界**的，而生产永远在训练集外。上界写进 `Apply` 才能保证两侧同源。
+3. **夹输入 vs 夹输出要分开测。** 两者差 10 个百分点，而"夹输出"看起来更直接——只看一个会得出"夹紧没用"的结论。
+4. **只夹一侧的偏差不是修。** 负值夹到 0 更差的读数，是这条最好的证据：噪声如果双向，单向截断只是把中位数挪了。
+
+## 86. `iron-jaws` 发 0 发的真因是目标槽只写"DoT 条数"、不写"是哪条"（**成立**，2026-11-03）
+
+### 症状
+
+`plan-model-reading` 的逐动作表（同批 seeds 10000–10004，基线 121 399.9）：
+
+```
+plan-model-reading: instrument=trainer:bard-episode-runner frames=6000
+  gain=108266.7/121399.9 delta=-13133.2 gcd=218/244 potency=89305/97200 dot=1000/4815
+plan-model-reading: action refulgent-arrow  id=7409  candidate=  27 baseline=  62 delta=-35
+plan-model-reading: action burst-shot       id=16495 candidate= 165 baseline= 131 delta=+34
+plan-model-reading: action iron-jaws        id=3560  candidate=   0 baseline=  17 delta=-17
+plan-model-reading: action stormbite        id=7407  candidate=   0 baseline=   3 delta= -3
+plan-model-reading: action caustic-bite     id=7406  candidate=   4 baseline=   5 delta= -1
+```
+
+两条读数放在一起才成链：`stormbite` 一次都不发 ⇒ `iron-jaws` **永远不合法**。
+
+### 真因
+
+`Facts.g.cs` 里 `stormbite`（7407）与 `caustic-bite`（7406）各自施加**一条** DoT（`1201` / `1200`，均为 45 000 ms）。`iron-jaws`（3560）的前提是目标身上**同时**挂着两条，缺一条就只剩"打基础那条"。
+
+而 `PlanFeatures` 的目标槽只写了两列 DoT 相关的量：
+
+- `+6 = dotStatuses`（挂着几条）
+- `+7 = earliestDotRemaining`（最早那条的剩余）
+
+**没有"挂的是哪一条"。** 于是"挂着烈毒咬箭、缺狂风蚀箭"与"挂着狂风蚀箭、缺烈毒咬箭"在输入里**完全同形**（都是 `dotStatuses = 1`、`earliestDotRemaining` 相近），模型没有任何依据决定"该补哪一条"，只能学到一个平均值——最省事的那一支就是两条都不补。
+
+这与第 85 条、以及此前给自身状态补 state id 那次是**同一类缺陷**：只要动作的前提点名了某个状态，输入里就必须能读出"它是不是挂着"。
+
+### 修法
+
+`src/AEAssist.ACR.Shared/Planning/PlanFeatures.cs`：
+
+- `EnemyStride` 8 → **10**，目标槽新增
+  `destination[offset + 8] = HasDot(enemy, CausticBiteStatusId, nowMs) ? 1f : 0f;`
+  `destination[offset + 9] = HasDot(enemy, StormbiteStatusId, nowMs) ? 1f : 0f;`
+- 新增 `private const uint CausticBiteStatusId = 1200u;` / `StormbiteStatusId = 1201u`（出处写进注释：生成事实表 `Dots` 里 `caustic-bite` / `stormbite` 那两行）。
+- 新增 `private static bool HasDot(in PlanEnemySlot slot, uint statusId, long nowMs)`：判据同时要求 `StatusId == statusId` **且** `DotSnapshot.IsLocked` **且** `IsActiveAt(nowMs)`。前两条缺一不可——挂着同名状态不等于它是 DoT，DoT 的价值在快照里。
+
+### 读数
+
+| 量 | 修前 | 修后 |
+|---|---|---|
+| `stormbite` 7407 | 0 发 | **9 发** |
+| `dot` | 1 000 / 4 815 | **3 730 / 4 815** |
+| `gain` | 108 266.7 | **114 681.2**（基线 121 399.9 ⇒ 94.5 %） |
+| `gcd` | 218 / 244 | **224 / 244** |
+| 离线 `ranking` | 0.8447 | 0.8501 |
+
+样本与离线几乎不动（`examples=289`、`ranking` +0.005），在线 `dot` 翻近四倍 —— 又一次"离线不动、在线大幅回升"，与第 85 条同一个签名。
+
+`iron-jaws` 仍是 **0 发**。原因已收敛到一个可量的事实：样本里"两条 DoT 同时挂着"的状态仍然极少（`dotCoverage rows=39/289 slots=44`，平均每条状态只挂 1.1 条），而 `iron-jaws` 只在两者都在时合法。
+
+### 试过但更差的两条路（都记在这里，免得再走一遍）
+
+**① 把随机游走加深。** `--walk-steps 140`（默认 6）：`dotCoverage rows=21/448 → 248/487`、`sampleNow p90=28550 max=39600`、离线 `ranking 0.8138 → 0.9452`——**但在线从 `gain=115390 / gcd=242` 崩到 `26409 / gcd=37`**。
+
+原因不是过拟合，是**分布变了**：随机策略走得越远，交出来的状态越不像"开局附近真实会出现的局面"，而生产侧每一场都从开局开始。加深采样是拿在线换离线。
+
+**② 用机制事件把 DoT 推老（`PlanStateSampler.WalkDotAges`）。** 思路是把"挂上 DoT 之后让时间自然流逝"的状态直接造出来，按 `40_000 / 30_000 / 20_000 / 10_000 / 5_000` 五个剩余档各留一个。实测确实造出来了（`dotExpiry <5s=6 <20s=30 <40s=24`、`sampleNow max=46200`），但端到端 **`gain=81474.4 / gcd=175`**，比不做还差。
+
+两条都已在 `tools/AEAssist4.Planner.Cli/Program.cs` 里回退，并按逐位读数验证回到 `gain=108266.7 / gcd=218`。
+
+### 可复用
+
+1. **"某动作发 0 次"要先去它的前提里数一遍状态，再去看数据量。** 这次真因是两条 DoT 的身份在特征里同形，而不是样本不够——却先花了两次训练去试"造更多带 DoT 的样本"。
+2. **`dotStatuses > 0` 不等于"能做 DoT 决策"。** 只要动作前提点名了具体状态 id，槽位就得写身份；写成计数就只能表达"有几条"。
+3. **加深采样会把分布推出生产轨迹。** 离线一致率从 0.81 涨到 0.95、在线从 95 % 掉到 22 %，这条对照表是"离线指标不是判据"最贵的一次证据。
+4. **每个"更聪明的采样器"都要先过逐位读数的关。** 两条路子都写了几十行、各自只花一次训练与一次读数就否掉了；如果先写文档再测，成本是这几倍。
+## 87. 两处"训练集里没有这个局面"：DoT 预铺与 `MaxEpochs` 被撞到（**成立**，2026-11-03）
+
+### 症状
+
+第 86 条修完 DoT 身份之后，`iron-jaws` 仍是 **0 发**（闭式 17 发），`dot` 只有 2 690 / 4 815。同一份产物换 ledger 后的端到端读数是 `gain=113051.8/121399.9`（93.1 %）。
+
+两个看起来无关的读数放在一起才成链：
+
+```
+train-model: examples=289 truncated=199 unreadable=56
+train-model: dotCoverage rows=39/289 slots=44
+train-model: split=137/78/74 bestEpoch=100 epochs=100
+```
+
+- `dotCoverage rows=39/289` ⇒ 只有 **13.5 %** 的训练行带 DoT。而"该刷新了"这个决策**只在那些行里才存在**——模型见过 39 次之后学到的是"多数局面没有 DoT"，于是永远不刷新。
+- `bestEpoch=100 epochs=100` ⇒ **训练撞到了 `MaxEpochs` 才停**，不是 `Patience`。也就是验证损失还在降的时候被截断。
+
+### 真因
+
+两条都是"训练集里没有这个局面"，不是估值算错：
+
+1. **DoT 局面采不到。** 起点是 `BardPlanningKernel.CreateStart()`，它身上一条 DoT 都没有；`PlanStateSampler` 的随机游走只有 6 步（`--walk-steps`），6 步之内要依次挂上两条 DoT 再走到"快到期"的概率极低。`iron-jaws` 的前提是**两条都挂着**，于是它几乎从不出现在样本里。
+2. **`MaxEpochs = 100` 是安全阀，却被当成了训练时长。** 真正的停止条件是 `Patience = 10`（验证损失连续十轮不降）。样本难度一变大（本轮加了预铺，样本从 289 变成 248），100 轮就不够收敛，于是"这一轮训练比上一轮差"看上去像"预铺让模型变差了"。
+
+### 修法
+
+**① `PlanCurriculum.PrimeTargetDots`（`src/AEAssist.ACR.Shared/Planning/PlanCurriculum.cs`）**——`PrimeSelfBuffs` 的对偶：那边挑"不带目标"的动作，这边挑"带目标"的；两边都要求真实转移的正收益、都调 `Apply` 而不是改写状态。**不写死任何动作 id**：DoT 的可操作定义是"这个动作之后我的 DoT 覆盖条数变多了"，判据是结果不是名单（写名单就等于手写优先级）。
+
+配套 `CountOwnedDots(in PlannerState)` 用 `slot.DotSnapshot.IsLocked && slot.IsActiveAt(nowMs)` 数覆盖：`IsLocked` 由构造保证（全仓只有 `RefreshDotUntil` 锁快照），`IsActiveAt` 排除"已经过期但还没被清掉"的那条——不排除的话"刷新一条还剩 2 秒的"与"挂一条新的"会被判成同一件事。
+
+接线在 `tools/AEAssist4.Planner.Cli/Program.cs` 的采样循环里，**只对一半起点做**（`start % 2 == 0`）：全部预铺会让模型只见过"已经在跳"的状态，反过来学不到"什么时候该补"。
+
+**② `PlanMlpTrainer.MaxEpochs` 100 → 400。** 注释改成"不是调参旋钮，是安全阀"，并记下这次被撞到的事实。`Patience` 仍是真正的停止条件，最坏情况 400 轮 × 全量验证实测约 0.3 秒/轮。
+
+`test/AEAssist4.Planner.Tests/PlanMlpTrainerTests.cs` 的 `Assert.Equal(100, PlanMlpTrainer.MaxEpochs)` 改成 `Assert.True(MaxEpochs >= 100, ...)`：那个数被撞到过，而改它的理由来自读数、不该由测试钉死具体值；但下界仍要断言——小到会被正常训练撞上的值就是缺陷。
+
+### 读数（同一批 seeds 10000–10004，基线 121 399.9）
+
+| 阶段 | `dot` | `iron-jaws` | `gain` | `gcd` | 离线 `ranking` |
+|---|---|---|---|---|---|
+| 第 86 条之后 | 2 690 / 4 815 | 0 / 17 | 113 051.8（93.1 %） | 227 / 244 | 0.8548 |
+| 只加 DoT 预铺 | **4 055** | **8** | 110 431.2（91.0 %） | 220 | 0.8214 |
+| 再解 `MaxEpochs` | 3 025 | 3 | **115 274.6（95.0 %）** | 224 | 0.8116 |
+
+`dotCoverage` 从 **39/289（13.5 %）** 变成 **133/248（53.6 %）**。
+
+注意中间那一行：**只加预铺时总 gain 反而下降了**（113 051 → 110 431），而 `dot` 从 2 690 涨到 4 055。这不是"预铺有害"——同一轮里 `bestEpoch=100 epochs=100`，模型被截断了。解掉上限之后 gain 回到 115 274。**三个数必须一起看**：`dot` 涨、`gain` 跌、`epochs` 撞上限，只有第三条能解释前两条。
+
+同时注意离线指标与在线是**反向**的：`ranking` 从 0.8548 一路降到 0.8116，`validationLoss` 从 48 048 涨到 62 175，而在线 `gain` 从 93.1 % 涨到 95.0 %。样本量 248 对 101 维特征本就容易过拟合，排序读数在这里又一次不是判据（第 85、86 条同一签名）。
+
+### 仍未关闭
+
+`gain=115274.6` 距基线还差 **6 125**（5.0 %），凭据门仍判 `WorseThanBaseline`、`artifacts/planner/cert/` 不写。剩余缺口的构成：`iron-jaws` 3 / 17、`refulgent-arrow` 42 / 62（proc 触发率仍偏低）、辅助技能（`troubadour` / `arms-length` / `second-wind` / `natures-minne`）各 0 发。这三类的共同点是**样本里都稀有**，下一步应当继续按"这个局面采不到"的方向查，而不是调网络。
+
+### 可复用
+
+1. **`bestEpoch == MaxEpochs` 是缺陷读数，不是正常终止。** 训练日志里两个数相等时，那一轮的任何对比都不成立——先把上限抬开再比。
+2. **"某动作发 0 次"要分三层查：合法性 / 特征可辨识 / 样本里有这个局面。** 第 86 条修的是第二层，本条修的是第三层；两次都被误读成"模型学不会"。
+3. **预铺要用真实转移，判据要用结果。** `PrimeTargetDots` 挑的是"`Apply` 之后覆盖条数变多"，不是"id 在 DoT 名单里"；写名单等于手写优先级（§10.2）。
+4. **只预铺一半起点。** 全铺会消掉"身上没有我的 DoT"这一类起手局面，模型反过来学不到"什么时候该补"。
+5. **离线与在线反向时，先怀疑样本分布而不是网络容量。** 本轮 `validationLoss` +29 %、`ranking` −0.043，在线 +2 %。
+## 88. 给 DoT 续期加势函数：DoT 覆盖从 3 025 拉满到 4 815，同时把刷新变成 spam（**否决**，2026-11-03）
+
+### 动机
+
+用户第 ② 条要求："DOT 的价值计算……应该可以直接用 buff 增益后的当前和未来收益 x(未来生效率, 即考虑目标提前死亡, 上天等)-被覆盖的收益来计算"。第 86 条已经让"目标身上的 DoT 是哪一条"进入目标槽（`+6/+7` 两列），第 87 条让训练集里有 53.6 % 的行带 DoT。剩下的问题是：`TransitionReward` 只看 `DirectRewardOf + PassiveValueOver`，而后者的窗口是**切片** `[fromMs, toMs]`——续期那一步里被顶掉的剩余跳伤没有出现在任何一项里。
+
+修法：把"已经承诺的 DoT 剩余跳伤"做成势函数 `φ(s) = PromiseValueOver(s)`，加进转移奖励：
+
+```
+TransitionReward(before, action, after, from, to)
+  = DirectRewardOf(action) + PassiveValueOver(before, from, to) + (φ(after) − φ(before))
+```
+
+其中 `φ` 的每条 DoT 终点取 `min(到期时刻, NowMs + EstimatedRemainingLifeMs)`——"未来生效率"就是目标提前死亡/上天那一项；未知寿命不打折。
+
+### 读数（决定性）
+
+| 量 | 改前 | 改后 |
+|---|---|---|
+| `dot` | 3 025 / 4 815 | **4 815 / 4 815（拉满）** |
+| 端到端 `gain` | 115 274.6（95.0 %） | **117 243.7 / 118 361.7（99.06 %）** |
+| `gcd` | 224 | 232 |
+| `TrainLoss` | — | **6 745.96**（原 62 000 量级） |
+
+端到端几乎追平闭式，`dot` 满分。**如果只看这两个数，这是一次成功的改动。**
+
+### 否决理由
+
+十步门禁里 `Test (ci filter)` 变成 **7 条红**，全部指向同一件事：
+
+```
+BardAiSnapshotTests.IronJawsIsACandidateButNotChosenWhenNoBurstAndDotsAreHealthy
+  the GCD lane chose Iron Jaws with healthy DoTs and no burst: IronJaws
+ActionValueTests.PolicyDoesNotChooseIronJawsWhenBothDotsAreHealthyAndNoBurst
+  the GCD lane picked Iron Jaws: IronJaws
+BurstWindowUtilizationTests.IronJawsRefreshCadenceMatchesTheMeasuredBaseline
+  Iron Jaws at 46900ms is only 14300ms after the previous one; the measured baseline never goes below 15 s
+BurstWindowUtilizationTests.IronJawsIsARefreshNotASpam
+  Assert.InRange Failure: Value not in range (1-10), Actual: 12
+PlanFirstIntentTests.TheOwnedGcdLaneEmitsTheActionThePlanSays
+  Assert.NotEqual Failure: Expected: Not IronJaws, Actual: IronJaws
+CeilingTests.CandidateEnumerationIsDeterministicOrderedAndCapped
+  Expected: RefulgentArrow, Actual: IronJaws
+ReferenceSuiteTests.SelectionKeepsItsScenariosAndAggregate
+  Expected: 24928.96, Actual: 24697.67
+```
+
+**机制**：`φ(after) − φ(before)` 在"续期"这一步是**正的**——`ExpiresAtMs` 被推后 45 000 ms，`PromiseValueOver` 变大，于是续期不仅不付"被顶掉的跳伤"的代价，还拿到一笔净增益。搜索学到的是"续期永远赚"，刷新间隔从 15 s 缩到 14.3 s 并继续下降。
+
+这正是我在第 86 条之后写进计划文档的那条纪律的反例：**势函数整形必须满足"续期是中性而不是收益"**。`φ` 用的是"从此刻起还能跳多少"，而 DoT 的到期被推后时这个量必然变大，除非同时扣掉 before 那一侧的剩余——也就是 `φ` 应该定义成**绝对时间轴上不受决策影响的量**，而 DoT 的到期时刻本身就是决策的结果，不满足无环条件。
+
+### 结论与后续
+
+- 改动已**整段撤销**（`BardRewardModel.cs`、`BardPlanningKernel.cs`、`BardRewardTests.cs`、`BardSongValuationTests.cs` 四处 `git checkout`），撤销后门禁 `-Tier std` 九项全绿（Build 2 / Facts+Codegen 1 / KPI 27 / Test 62 / Fidelity 2 / Planner 49 / Analyzers 3 / Planner loop 2 / AI run 7）。
+- 用户第 ② 条的要求**没有因此被否决**：被否决的是"用此刻起的剩余跳伤做势函数"这一种实现。正确的落点是第 86 条那块 `DotSnapshot` 上——续期时按"快照倍率 × 被顶掉的跳数"在 `TransitionReward` 里**显式扣一笔**，而不是靠势函数差分间接表达。
+- 可复用三条：
+  1. **势函数差分只在"该量不受本步决策影响"时才等于净收益**。DoT 到期时刻是本步决策的输出，所以 `φ` 必然把续期算成赚。
+  2. **`dot` 曲线拉满不是好消息本身**。`dot=4815/4815` 与 `IronJaws 12 次 > 上限 10` 是同一件事的两种读法，只看前者会放过 spam。
+  3. **端到端 99 % 也可以是一条错路**。这次若能认证，产出的会是一个"每 14 秒刷一次 DoT"的 ACR——`gain` 读数看不出来，只有逐动作表和使用率上限能拦住。
+### 第二种实现：显式扣除被顶掉的跳伤（同样否决）
+
+第 88 条的结论是"正确的落点是显式扣一笔，而不是势函数差分"。按这个方向又做了一版：
+`TransitionReward` 多收一个 `after` 参数，新增 `ClippedDotValue(before, after)`——判据只有一条：
+**同一敌人身上的同一条 DoT 在 `after` 里还在、但 `ExpiresAtMs` 被推后了**，就按快照倍率扣掉
+`[after.NowMs, beforeSlot.ExpiresAtMs)` 这个窗口里的跳伤。不给延长出来那段记任何收益。
+
+这一版在语义上是对的（续期不是收益、被顶掉的确实损失），读数仍然否决：
+
+| 量 | 基线 | 势函数差分 | 显式扣除 |
+|---|---|---|---|
+| 端到端 `gain` | 115 274.6（95.0 %） | 117 243.7（99.06 %） | **112 893.4 / 123 540.6（91.4 %）** |
+| `dot` | 3 025 / 4 815 | 4 815 / 4 815 | 3 125 / 4 815 |
+| `gcd` | 224 | 232 | 222 |
+| `iron-jaws` | 3 / 17 | 12（spam） | **2 / 17** |
+| `Planner` 套件 | 818 / 0 | 818 / 0 | **818 / 1**（`PlanTrajectoryImproverTests.TheImprovedScoreIsRecomputedFromTheStartNotTakenFromTheSuffix`：`a 3-action baseline must be improvable within a larger budget`） |
+
+两个方向都错，而且错法相反：
+
+- **势函数差分**让续期变成净收益 ⇒ 刷新过频（12 次）。
+- **显式扣除**让续期变成净损失 ⇒ 刷新过少（2 次）。扣的那笔是**真损失**，但搜索没拿到"续期之后那 45 秒仍然赚"的那一半——因为 `PassiveValueOver` 只结算**本切片** `[from, to]`，续期后的跳伤要等后面每一段推进边才逐跳结算，而搜索在视界内看不完。于是"刷新 = 净亏 45 秒的剩余 + 本切片的零收益"，而"不刷新 = 亏掉整条 DoT"。两害相权时它选了不刷新。
+
+对称的错法指向同一件事：**DoT 的价值必须在一个能同时看见"被顶掉的"和"续期后新赚的"的窗口里结算**，而这个窗口不能是一个切片，也不能是一个势。两个候选方案都是在一个静止的量上做差分，所以都偏。真正需要的是"按 DoT 的完整生命周期结算一次"——落点在 `PlanDotSnapshot` 上先算出这条 DoT 从挂上到到期（或目标消失）的**总期望收益**，再让续期决策比较"总收益 − 已实现部分"，而不是逐切片累加。
+
+两条改动均已撤销，撤销后 `-Tier std` 九项全绿（Build 3 / Facts+Codegen 1 / KPI 27 / Test 61 / Fidelity 3 / Planner 49 / Analyzers 4 / Planner loop 2 / AI run 7），产物 `bundleHash=49faa0a84e7cd0de…` 与基线逐位相同。

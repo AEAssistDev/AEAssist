@@ -893,8 +893,7 @@ public struct PlannerState
         if (Resource != other.Resource || ComboRemainingMs != other.ComboRemainingMs || ComboStep != other.ComboStep)
             return false;
         if (Hp != other.Hp || Mp != other.Mp || ShieldPercent != other.ShieldPercent || IsDead != other.IsDead)
-            return false;
-        if (IsCombatEnded != other.IsCombatEnded || IsActionLocked != other.IsActionLocked)
+            return false;        if (IsCombatEnded != other.IsCombatEnded || IsActionLocked != other.IsActionLocked)
             return false;
         // 义务：条数 + 逐格（种类/主体/窗口/状态）。只比条数会让"同样两条、不同进度"
         // 被判成同一个节点，于是已完成的义务被重做。
@@ -1077,6 +1076,16 @@ public struct PlannerState
         hash = Mix(hash, (ulong)Resource);
         hash = Mix(hash, (ulong)Hp);
         hash = Mix(hash, (ulong)Mp);
+        // 下面这五项是 `ValueEquals` 比了、而这个键此前漏掉的。漏掉它们时本键仍满足
+        // "`ValueEquals` 为真 ⇒ 键相等"（单向约定只要求这个方向），所以四处缓存桶一直没出问题；
+        // 但**用它做搜索去重就会误剪**：同一格"护盾 20 %"与"护盾 0 %"、"连击第 2 步"与"第 1 步"
+        // 折成同一个键，剪掉的是一条真的不同的分支。补进来只让键更细，单向约定只会更容易成立。
+        hash = Mix(hash, (ulong)ComboRemainingMs);
+        hash = Mix(hash, (ulong)ComboStep);
+        hash = Mix(hash, (ulong)ShieldPercent);
+        hash = Mix(hash, IsDead ? 1UL : 0UL);
+        hash = Mix(hash, IsCombatEnded ? 1UL : 0UL);
+        hash = Mix(hash, IsActionLocked ? 1UL : 0UL);
         hash = Mix(hash, (ulong)SelfStatusCount);
         hash = Mix(hash, (ulong)EnemyCount);
         hash = Mix(hash, (ulong)InFlightCount);
@@ -1150,6 +1159,11 @@ public struct PlannerState
             hash = Mix(hash, (ulong)Enemies[index].Identity.LifecycleOrdinal);
             hash = Mix(hash, Enemies[index].Identity.ObjectId);
             hash = Mix(hash, Enemies[index].Hp);
+            // 敌人身上"还能不能打"的两项 `ValueEquals` 比了，键也必须比：
+            // 一个刚变成不可选中的目标与一个还打得到的，后续能做的事完全不同。
+            hash = Mix(hash, Enemies[index].IsTargetable ? 1UL : 0UL);
+            hash = Mix(hash, Enemies[index].IsInvulnerable ? 1UL : 0UL);
+            hash = Mix(hash, Enemies[index].HasKnownHp ? 1UL : 0UL);
 
             // 敌人身上的 DoT 快照也进键：`ValueEquals` 比了它，键就必须有它，
             // 否则"同一到期时刻、不同锁定倍率"的两个状态会撞进同一个桶（单向约定被破坏）。
@@ -1160,6 +1174,7 @@ public struct PlannerState
                     continue;
                 hash = Mix(hash, slot.StatusId);
                 hash = Mix(hash, (ulong)slot.ExpiresAtMs);
+                hash = Mix(hash, (ulong)slot.Stacks);
                 hash = Mix(hash, (ulong)slot.DotSnapshot.ComputeCheapKey());
             }
         }

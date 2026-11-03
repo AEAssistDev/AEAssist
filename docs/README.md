@@ -55,6 +55,7 @@
 ## 当前计划
 
 - [诗人 Top20 交付计划](<plans/2026-11-01-bard-top20-delivery-plan.md>) — W0 到 W6 七个阶段与各自的退出条件；主判据是逐副本 `P_effective` 比值 R，旧策略整体删除、不留过渡路径。
+- [诗人价值模型返工计划](<plans/2026-11-03-bard-value-model-rework.md>) — S1–S6 六步（换 ledger / 搜索加速与兄弟支配裁剪 / 整段轨迹 / 同父兄弟对训练目标 / 时间轴阶段图含血量轴 / 重跑认证），回答"离线指标一直涨、端到端一直不涨"；排在 W4b 之后、W5 之前。
 - [诗人 Top20 状态表](<plans/2026-11-01-bard-status.md>) — 阶段、门禁、保真、性能、数据、缺口六块的最新实测读数与出处；W0 明细在 `artifacts/reports/w0/`。
 - [诗人 Top20 门禁复核](<plans/2026-11-01-bard-gates-review.md>) — 对现行九步门禁的拟议变更，**未获确认前不生效**；现行判据仍以交付计划与 `combat-routine-release-baseline.md` 为准。
 - [诗人 Top20 解阻任务卡](<plans/2026-10-30-bard-top20-unblock.md>) — 本轮机制纠错与实测；下一步分 WP-MPC、WP-Teacher-dev、WP-Replay，不把 helper 或类型层完成当作生产接管/认证完成。

@@ -33,8 +33,8 @@ public sealed class PlanModelCertificateGateTests
         int productionFrames = 1_200,
         float ranking = 0.70f,
         float linear = 0.50f,
-        float productionPotency = 19_415f,
-        float baselinePotency = 19_415f,
+        double productionGain = 24_600d,
+        double baselineGain = 24_600d,
         int productionGcdCount = 48,
         int truncated = 0,
         PlanTrainingLoss loss = PlanTrainingLoss.MeanSquaredError) =>
@@ -52,8 +52,8 @@ public sealed class PlanModelCertificateGateTests
             ranking,
             linear,
             productionFrames,
-            productionPotency,
-            baselinePotency,
+            productionGain,
+            baselineGain,
             productionGcdCount);
 
     // 恒等归一 + 本 build 固定拓扑（两层 64）的最小可装载产物。
@@ -295,6 +295,12 @@ public sealed class PlanModelCertificateGateTests
     /// 1200 帧从 GCD 48 / 威力 19 415 掉到 GCD 31 / 威力 12 840。那时候如果没有这一档，
     /// 掉分会一直等到有人去比对读数为它才发现。
     /// </para>
+    /// <para>
+    /// <b>比的是总贡献增益，不是原始威力。</b>2026-11-03 之前这一档比的是 `TotalPotency`，
+    /// 而那个量不含增伤、不含发动率期望 ⇒ "把爆发对齐队友窗口""让 DoT 快照吃满增益"在它上面
+    /// 一分不动。一本读不出差别的账会把"策略变好了"和"策略没变"判成同一个结果；
+    /// 换成 `ExpectedDamage + PartyBuffDamage` 之后，同一份读数才与五原则第 1、3 条同量纲。
+    /// </para>
     /// </summary>
     [Fact]
     public void ACertificateThatScoresBelowTheBaselineIsRefused()
@@ -304,19 +310,44 @@ public sealed class PlanModelCertificateGateTests
         Assert.Equal(
             PlanCertificateVerdict.WorseThanBaseline,
             PlanModelCertificateGate.Evaluate(
-                Certificate(productionPotency: 12_840f, baselinePotency: 19_415f), bundle, Environment()));
+                Certificate(productionGain: 12_840d, baselineGain: 19_415d), bundle, Environment()));
 
         var refusal = PlanModelCertificateGate.DescribeRefusal(
-            Certificate(productionPotency: 12_840f, baselinePotency: 19_415f), bundle, Environment());
+            Certificate(productionGain: 12_840d, baselineGain: 19_415d), bundle, Environment());
         Assert.Contains("keep the fallback", refusal!, StringComparison.Ordinal);
 
         // 反向对照：打平就够（不要求赢过基线，只要求不更差）——门槛写在"更差才拒"。
         Assert.True(PlanModelCertificateGate.CanDeploy(
-            Certificate(productionPotency: 19_415f, baselinePotency: 19_415f), bundle, Environment()));
+            Certificate(productionGain: 19_415d, baselineGain: 19_415d), bundle, Environment()));
 
         // 多打一点当然也接受。
         Assert.True(PlanModelCertificateGate.CanDeploy(
-            Certificate(productionPotency: 20_100f, baselinePotency: 19_415f), bundle, Environment()));
+            Certificate(productionGain: 20_100d, baselineGain: 19_415d), bundle, Environment()));
+    }
+
+    /// <summary>
+    /// **原始威力相同、增益不同 ⇒ 判据必须跟着增益走。**
+    ///
+    /// <para>
+    /// 这一条钉的正是"换 ledger"本身：两行凭据的 `potency` 一样（都是 19 415），
+    /// 增益一高一低。旧判据会把它们判成同一个结果（都通过），新判据必须只放行高的那一份。
+    /// 反过来说，如果哪天有人把判据换回原始威力，这条会红。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheCriterionFollowsContributionAndNotRawPotency()
+    {
+        var bundle = Bundle();
+
+        // 原始威力与基线一模一样，但增益只有 88 % ⇒ 真实收益是负的，必须拒。
+        Assert.Equal(
+            PlanCertificateVerdict.WorseThanBaseline,
+            PlanModelCertificateGate.Evaluate(
+                Certificate(productionGain: 17_100d, baselineGain: 19_415d), bundle, Environment()));
+
+        // 原始威力同样一模一样，增益 104 % ⇒ 接。
+        Assert.True(PlanModelCertificateGate.CanDeploy(
+            Certificate(productionGain: 20_190d, baselineGain: 19_415d), bundle, Environment()));
     }
 
     /// <summary>判据顺序：哈希不符的产物必须报成"对不上"，而不是"证据不足"——继续训练修不好它。</summary>
@@ -330,8 +361,8 @@ public sealed class PlanModelCertificateGateTests
             bundleHash: Hash('e'),
             examples: 1,
             productionFrames: 0,
-            productionPotency: 0f,
-            baselinePotency: 19_415f);
+            productionGain: 0d,
+            baselineGain: 19_415d);
         Assert.Equal(
             PlanCertificateVerdict.BundleMismatch,
             PlanModelCertificateGate.Evaluate(both, bundle, Environment()));
@@ -367,8 +398,8 @@ public sealed class PlanModelCertificateGateTests
         Assert.Equal(original.RankingAgreement, restored.RankingAgreement);
         Assert.Equal(original.LinearAgreement, restored.LinearAgreement);
         Assert.Equal(original.ProductionFrames, restored.ProductionFrames);
-        Assert.Equal(original.ProductionPotency, restored.ProductionPotency);
-        Assert.Equal(original.BaselinePotency, restored.BaselinePotency);
+        Assert.Equal(original.ProductionGain, restored.ProductionGain);
+        Assert.Equal(original.BaselineGain, restored.BaselineGain);
         Assert.Equal(original.ProductionGcdCount, restored.ProductionGcdCount);
 
         // 缺字段读成默认值（由判定器报告），不在反序列化时炸。

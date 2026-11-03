@@ -452,6 +452,124 @@ public static class PlanCurriculum
         return advanced;
     }
 
+    /// <summary>
+    /// **让起点上挂着"我自己的 DoT"**——<see cref="PrimeSelfBuffs"/> 的对偶。
+    ///
+    /// <para>
+    /// 为什么需要它（2026-11-03 实测）：`train-model` 的状态集里只有 **13.5 %** 的行带 DoT
+    /// （`dotCoverage rows=39/289 slots=44`），而"该刷新 DoT 了"这件事在标签上表现为
+    /// "现在打 100 威力换 45 秒的持续收益"，只在那些行里才有样本。样本少到 39 行时，
+    /// 网络学到的就是"多数局面没有 DoT"，于是端到端 **`iron-jaws` 0 发**（闭式 17 发）、
+    /// `dot` 只有 2 690 / 4 815。这不是估值算错，是**训练集里几乎没有这个问题**。
+    /// </para>
+    /// <para>
+    /// 判据与 <see cref="PrimeSelfBuffs"/> 完全对偶：那边挑"不带目标"的动作，这边挑"带目标"的；
+    /// 两边都要求真实转移的正收益、都用 `Apply` 而不是改写状态。
+    /// **不写死任何动作 id**：DoT 的可操作定义是"这个动作会给敌方目标挂上一条有快照的持续伤害"，
+    /// 而这一点由 `Apply` 之后的真实状态表达，不由名单表达（写名单就等于手写优先级，§10.2）。
+    /// </para>
+    /// <para>
+    /// 挑"覆盖到的状态条数增加最多"的那一发：第一次烈毒/狂风各挂一条，
+    /// 之后伶牙俐齿会同时刷新两条——这正是需要被采到的局面。
+    /// </para>
+    /// </summary>
+    /// <returns>实际推进了几步（0 表示起点已经挂满或域里没有带目标的 DoT）。</returns>
+    public static int PrimeTargetDots(IPlanningKernel kernel, ref PlannerState state, int maxSteps = 4)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var advanced = 0;
+
+        for (var step = 0; step < maxSteps; step++)
+        {
+            var count = kernel.CandidateActions(state, buffer, out _);
+            if (count <= 0)
+                break;
+
+            var before = CountOwnedDots(in state);
+            var bestIndex = -1;
+            var bestAfter = before;
+
+            for (var index = 0; index < count; index++)
+            {
+                var action = buffer[index];
+
+                // 与 `PrimeSelfBuffs` 对偶：那边要"不带目标"，这边要"带目标"。
+                if (action.IsWait || action.Target.Enemy.IsNone)
+                    continue;
+                if (!kernel.IsLegal(state, action, out _))
+                    continue;
+                if (!kernel.Apply(state, action, out var next, out _))
+                    continue;
+
+                // 判据是**结果**：这一发之后我的 DoT 覆盖有没有变多。
+                // 只用"有没有挂上"会让第二发（两种 DoT 各一条）与第一发打平，
+                // 于是预置停在一条 DoT 上；比覆盖条数才能推到"两条都挂着"。
+                var after = CountOwnedDots(in next);
+                if (after <= bestAfter)
+                    continue;
+
+                bestAfter = after;
+                bestIndex = index;
+            }
+
+            if (bestIndex < 0)
+                break;
+
+            if (!kernel.Apply(state, buffer[bestIndex], out var applied, out _))
+                break;
+
+            state = applied;
+            advanced++;
+
+            // 同 `PrimeSelfBuffs`：动作全瞬发，`Apply` 之后 `NowMs` 不变而 GCD 已进冷却，
+            // 不推进时间的话下一轮域里只剩等待，预置永远只打一发。
+            if (!kernel.AdvanceToNextEvent(state, state.NowMs + 3_000, out var advancedState, out _))
+                break;
+
+            if (advancedState.NowMs <= state.NowMs)
+                break;
+
+            state = advancedState;
+        }
+
+        return advanced;
+    }
+
+    /// <summary>
+    /// 数"我挂在敌人身上的、带快照的持续伤害"一共有几条。
+    ///
+    /// <para>
+    /// 判据用 <see cref="PlanStatusSlot.DotSnapshot"/> 的 `IsLocked` 而不是状态 id 白名单：
+    /// 全仓只有 `PlanStatusSlot.RefreshDotUntil` 会锁快照，普通增益走 `RefreshUntil` 不锁
+    /// ⇒ 由构造保证"锁了的都是 DoT"。而"是不是我挂的"由归属过滤在投影层完成，
+    /// 进到状态表里的每条都已经是我施加的（见 `BardPlannerBridge.ProjectEnemyStatuses`）。
+    /// </para>
+    /// <para>
+    /// **不过期的不算**：`IsActiveAt(state.NowMs)` 为假的那条对本发决策没有价值，
+    /// 算进来的话"刷新一条还剩 2 秒的 DoT"与"挂一条新的"会被判成同一件事。
+    /// </para>
+    /// </summary>
+    private static int CountOwnedDots(in PlannerState state)
+    {
+        var total = 0;
+        for (var enemyIndex = 0; enemyIndex < state.EnemyCount; enemyIndex++)
+        {
+            // 按值取：`state` 是 `in`（只读），`Enemies` 的索引器返回的是引用型访问，
+            // 在只读接收者上不能绑 `ref`（CS8329）。这里只读不写，复制 336 字节可接受。
+            var enemy = state.Enemies[enemyIndex];
+            for (var statusIndex = 0; statusIndex < PlanCapacity.EnemyStatusesPerEnemy; statusIndex++)
+            {
+                var slot = enemy.Statuses[statusIndex];
+                if (slot.DotSnapshot.IsLocked && slot.IsActiveAt(state.NowMs))
+                    total++;
+            }
+        }
+
+        return total;
+    }
+
     /// <summary>取某一格的参数；级别越界时抛出（课程表是固定的六格）。</summary>
     public static PlanCurriculumStep Step(PlanCurriculumStage stage)
     {

@@ -36,8 +36,22 @@ public static class PlanMlpTrainer
     /// <summary>每批样本数。</summary>
     public const int BatchSize = 128;
 
-    /// <summary>最多训练多少轮。</summary>
-    public const int MaxEpochs = 100;
+    /// <summary>
+    /// 最多训练多少轮。
+    ///
+    /// <para>
+    /// **不是调参旋钮，是安全阀**：真正的停止条件是 <see cref="Patience"/>（验证损失连续不降）。
+    /// 2026-11-03 实测到它被撞到：加了 DoT 预铺之后训练集难度变大，`bestEpoch` 正好等于
+    /// 100（`bestEpoch=100 epochs=100`），也就是**验证损失还在降的时候被这一行截断**，
+    /// 于是那一轮训练的读数比上一轮差，看上去像"预铺让模型变差了"。
+    /// 抬到 400 让 `Patience` 决定什么时候停——它才是"拟合够了"的判据。
+    /// </para>
+    /// <para>
+    /// 单调性仍然有保证：`Patience = 10` 意味着连续十轮不降就退出，
+    /// 所以最坏情况是 400 轮 × 每轮一次全量验证（248 行 × 101 维，实测每轮约 0.3 秒）。
+    /// </para>
+    /// </summary>
+    public const int MaxEpochs = 400;
 
     /// <summary>验证损失连续多少轮不降就停。</summary>
     public const int Patience = 10;

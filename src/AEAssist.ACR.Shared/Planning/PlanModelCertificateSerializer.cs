@@ -35,8 +35,10 @@ public static class PlanModelCertificateSerializer
     private const string RankingAgreementName = "rankingAgreement";
     private const string LinearAgreementName = "linearAgreement";
     private const string ProductionFramesName = "productionFrames";
-    private const string ProductionPotencyName = "productionPotency";
-    private const string BaselinePotencyName = "baselinePotency";
+    // 版本 2 起记增益而不是原始威力；旧名（productionPotency / baselinePotency）不再读，
+    // 读它们会让一份量纲不同的旧记录混进新判据。版本号不同本来就会被判定器判 BundleMismatch。
+    private const string ProductionGainName = "productionGain";
+    private const string BaselineGainName = "baselineGain";
     private const string ProductionGcdCountName = "productionGcdCount";
 
     /// <summary>序列化成 JSON 文本。</summary>
@@ -62,8 +64,8 @@ public static class PlanModelCertificateSerializer
             WriteFinite(writer, RankingAgreementName, certificate.RankingAgreement);
             WriteFinite(writer, LinearAgreementName, certificate.LinearAgreement);
             writer.WriteNumber(ProductionFramesName, certificate.ProductionFrames);
-            WriteFinite(writer, ProductionPotencyName, certificate.ProductionPotency);
-            WriteFinite(writer, BaselinePotencyName, certificate.BaselinePotency);
+            WriteFinite(writer, ProductionGainName, certificate.ProductionGain);
+            WriteFinite(writer, BaselineGainName, certificate.BaselineGain);
             writer.WriteNumber(ProductionGcdCountName, certificate.ProductionGcdCount);
             writer.WriteEndObject();
         }
@@ -107,8 +109,8 @@ public static class PlanModelCertificateSerializer
                 GetFloat(root, RankingAgreementName) ?? float.NaN,
                 GetFloat(root, LinearAgreementName) ?? float.NaN,
                 GetInt(root, ProductionFramesName) ?? 0,
-                GetFloat(root, ProductionPotencyName) ?? float.NaN,
-                GetFloat(root, BaselinePotencyName) ?? float.NaN,
+                GetDouble(root, ProductionGainName) ?? double.NaN,
+                GetDouble(root, BaselineGainName) ?? double.NaN,
                 GetInt(root, ProductionGcdCountName) ?? 0);
         }
     }
@@ -135,9 +137,9 @@ public static class PlanModelCertificateSerializer
             writer.WriteString(name, value);
     }
 
-    private static void WriteFinite(Utf8JsonWriter writer, string name, float value)
+    private static void WriteFinite(Utf8JsonWriter writer, string name, double value)
     {
-        if (!float.IsFinite(value))
+        if (!double.IsFinite(value))
         {
             throw new ArgumentException(
                 $"the plan model certificate field '{name}' is not finite; a certificate records measured values only",
@@ -161,6 +163,12 @@ public static class PlanModelCertificateSerializer
     private static float? GetFloat(JsonElement root, string name) =>
         root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.Number
             && element.TryGetSingle(out var value)
+            ? value
+            : null;
+
+    private static double? GetDouble(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.Number
+            && element.TryGetDouble(out var value)
             ? value
             : null;
 }
