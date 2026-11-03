@@ -672,6 +672,18 @@ internal static class Program
     /// 不验的话"导出的东西装不回去"要等到有人真去装载时才发现，而那时它已经在磁盘上了。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 落盘那条臂在 `ranking=` 里的名字。**名字必须跟着损失种类走**：三条臂读的是同一个
+    /// `PlanRankingMetric`，但模型不同，印成同一个 `mlp-mse` 会让"换了损失之后排序变差"这件事
+    /// 从报告里消失。
+    /// </summary>
+    private static string LossArmName(PlanTrainingLoss loss) => loss switch
+    {
+        PlanTrainingLoss.PairwiseLogistic => "mlp-pair",
+        PlanTrainingLoss.PairwiseWithinGroup => "mlp-sibling",
+        _ => "mlp-mse",
+    };
+
     private static int RunTrainModel(string[] args)
     {
         var starts = 4;
@@ -805,8 +817,8 @@ internal static class Program
             if (args[index] is "--loss" && index + 1 < args.Length)
             {
                 lossName = args[++index];
-                if (lossName is not ("mse" or "pairwise" or "both"))
-                    return Fail($"--loss must be mse, pairwise or both, got '{lossName}'");
+                if (lossName is not ("mse" or "pairwise" or "sibling" or "both"))
+                    return Fail($"--loss must be mse, pairwise, sibling or both, got '{lossName}'");
 
                 continue;
             }
@@ -1125,6 +1137,52 @@ internal static class Program
                     $"<45s={expiryBuckets[5]}");
             }
 
+            // **组内标签差有多大**（S4 的前置读数）。
+            //
+            // 组内一致率随样本量**下降**（0.7203 → 0.6966 → 0.6692）而全对一致率单调上升，
+            // 这有两种可能：①网络把容量花在大分差对上（可改用组内损失修）②组内的标签差
+            // 本身就在 `MinimumTargetGap = 1` 附近，即"这一发打哪个"在这批标签上几乎无差别
+            // （那就不是网络的问题，是标签/采样的分辨率不够）。两者的处置完全相反，
+            // 所以先把这个分布量出来再动手。
+            {
+                var gaps = new List<double>(capacity: examples.Count * 4);
+                for (var first = 0; first < exampleStates.Count; first++)
+                {
+                    for (var second = first + 1; second < exampleStates.Count; second++)
+                    {
+                        if (!string.Equals(
+                                examples[first].EpisodeKey, examples[second].EpisodeKey, StringComparison.Ordinal))
+                            continue;
+
+                        gaps.Add(Math.Abs((double)examples[first].Target - examples[second].Target));
+                    }
+                }
+
+                if (gaps.Count > 0)
+                {
+                    gaps.Sort();
+                    double Quantile(double q)
+                    {
+                        var position = q * (gaps.Count - 1);
+                        var lower = (int)Math.Floor(position);
+                        var upper = Math.Min(gaps.Count - 1, lower + 1);
+                        return gaps[lower] + ((gaps[upper] - gaps[lower]) * (position - lower));
+                    }
+
+                    var informative = 0;
+                    foreach (var gap in gaps)
+                    {
+                        if (gap >= PlanRankingMetric.MinimumTargetGap)
+                            informative++;
+                    }
+
+                    Console.WriteLine(
+                        $"train-model: siblingGaps pairs={gaps.Count} informative={informative} "
+                        + $"p25={Quantile(0.25):F1} median={Quantile(0.5):F1} p75={Quantile(0.75):F1} "
+                        + $"max={gaps[^1]:F1} gap={PlanRankingMetric.MinimumTargetGap:G2}");
+                }
+            }
+
             // 样本的**时刻分布**：游走到底走了几步，是"到期桶全落在 40–45 秒"的唯一可能来源之一
             // （另一个是"采样只取终点"，那样即使走 20 步也只看得到最后一刻）。
             var nowTimes = new List<long>(exampleStates.Count);
@@ -1157,12 +1215,16 @@ internal static class Program
                 + "(a stage with terminal=0 produced no complete return — check that the combat end lands inside its window)");
         }
 
-        // **落盘的那条臂**：`--loss mse`（默认，与改动前逐位相同）或 `--loss pairwise`。
-        // `both` 落盘 MSE，另训一条成对臂只为读数——两条臂必须在同一次 `Train` 调用里
+        // **落盘的那条臂**：`--loss mse`（默认，与改动前逐位相同）、`pairwise`（全局对）、
+        // 或 `sibling`（组内对，见 `PlanTrainingLoss.PairwiseWithinGroup`）。
+        // `both` 落盘 MSE，另训全局成对臂只为读数——两条臂必须在同一次 `Train` 调用里
         // 拿到同一份划分（`PlanDatasetSplit` 的种子是常量），否则它们的验证集不同。
-        var primaryLoss = lossName == "pairwise"
-            ? PlanTrainingLoss.PairwiseLogistic
-            : PlanTrainingLoss.MeanSquaredError;
+        var primaryLoss = lossName switch
+        {
+            "pairwise" => PlanTrainingLoss.PairwiseLogistic,
+            "sibling" => PlanTrainingLoss.PairwiseWithinGroup,
+            _ => PlanTrainingLoss.MeanSquaredError,
+        };
 
         PlanTrainingReport report;
         try
@@ -1362,20 +1424,25 @@ internal static class Program
         var reportRankingPairs = 0;
         var reportChosenAgreement = float.NaN;
         {
-            PlanTrainingReport? pairwise = primaryLoss == PlanTrainingLoss.PairwiseLogistic
-                ? report
-                : null;
-            if (lossName is "both" && pairwise is null)
+            // 三条对照臂：全局成对、组内成对。落盘那条若本身就是其中之一，直接复用
+            // （同一次 `Train` 才有同一份划分）；否则**只在 `--loss both` 时**现训，
+            // 因为每次训练都是一分钟量级，默认路径不该为一个读数付两倍时间。
+            PlanTrainingReport? pairwise = primaryLoss == PlanTrainingLoss.PairwiseLogistic ? report : null;
+            PlanTrainingReport? siblingArm = primaryLoss == PlanTrainingLoss.PairwiseWithinGroup ? report : null;
+            if (lossName is "both")
             {
                 try
                 {
-                    pairwise = PlanMlpTrainer.Train(
+                    pairwise ??= PlanMlpTrainer.Train(
                         System.Runtime.InteropServices.CollectionsMarshal.AsSpan(examples),
                         loss: PlanTrainingLoss.PairwiseLogistic);
+                    siblingArm ??= PlanMlpTrainer.Train(
+                        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(examples),
+                        loss: PlanTrainingLoss.PairwiseWithinGroup);
                 }
                 catch (ArgumentException error)
                 {
-                    return Fail($"train-model: the pairwise arm failed: {error.Message}");
+                    return Fail($"train-model: a comparison arm failed: {error.Message}");
                 }
             }
 
@@ -1392,25 +1459,80 @@ internal static class Program
             reportLinearAgreement = linearRank.Agreement;
             reportRankingPairs = linearRank.Comparable;
 
+            // **落盘那条臂的读数**：它的名字由损失种类决定，不是由"是不是默认臂"决定。
+            // 早先这里只有 `if (primaryLoss == MeanSquaredError)` 与 `pairwise` 两支，
+            // 于是 `--loss sibling` 既没印读数、也没给 `reportChosenAgreement` 赋值，
+            // 一路走到 `PlanModelReport` 的非有限校验才炸——报告字段要比 stdout 先对齐。
+            var chosenRank = PlanRankingEvaluator.Measure(
+                validationFeatures, validationTargets, report.Predict);
+            ranking.Add($"{LossArmName(primaryLoss)}:{chosenRank.Describe()}");
             if (primaryLoss == PlanTrainingLoss.MeanSquaredError)
-            {
-                var mseRank = PlanRankingEvaluator.Measure(
-                    validationFeatures, validationTargets, report.Predict);
-                ranking.Add($"mlp-mse:{mseRank.Describe()}");
-                reportMseAgreement = mseRank.Agreement;
-            }
+                reportMseAgreement = chosenRank.Agreement;
 
-            if (pairwise is not null)
+            if (pairwise is not null && primaryLoss != PlanTrainingLoss.PairwiseLogistic)
             {
                 var pairRank = PlanRankingEvaluator.Measure(
                     validationFeatures, validationTargets, pairwise.Predict);
                 ranking.Add($"mlp-pair:{pairRank.Describe()}");
-                if (primaryLoss == PlanTrainingLoss.PairwiseLogistic)
-                    reportChosenAgreement = pairRank.Agreement;
             }
 
+            if (siblingArm is not null && primaryLoss != PlanTrainingLoss.PairwiseWithinGroup)
+            {
+                var siblingRank = PlanRankingEvaluator.Measure(
+                    validationFeatures, validationTargets, siblingArm.Predict);
+                ranking.Add($"mlp-sibling:{siblingRank.Describe()}");
+            }
+
+            reportChosenAgreement = chosenRank.Agreement;
+
+            // **同一决策点内部的一致率**（S4 的判据：搜索只比兄弟候选）。
+            //
+            // 组键就是 episode 键（`stage{阶段}-start{起点}`）：那 8 个状态由同一次随机游走
+            // 散出来，共享前缀，正是"同一个父状态下的候选"的样本形态。
+            //
+            // 为什么必须与全对一致率一起印：这两个数会**反序**。实测（2026-11-03 样本量曲线）
+            // 全对一致率 0.7058 → 0.8116 → 0.8582 单调上升，而端到端增益在 248 样本见顶后
+            // 从 115 275 回落到 112 831、DoT 从 3 025 掉到 1 295。只盯全对一致率会一路
+            // 往上调样本量，然后在线上看到回落——因为样本越多，涨的主要是"跨 episode 的
+            // 大分差对"的可分辨力（那种对差几千），而不是"这一发打哪个"这种差一两百的对。
+            var siblingGroups = new long[validationRows.Count];
+            {
+                var ids = new Dictionary<string, long>(StringComparer.Ordinal);
+                for (var index = 0; index < validationRows.Count; index++)
+                {
+                    var key = examples[validationRows[index]].EpisodeKey;
+                    if (!ids.TryGetValue(key, out var id))
+                    {
+                        id = ids.Count;
+                        ids.Add(key, id);
+                    }
+
+                    siblingGroups[index] = id;
+                }
+            }
+
+            var blindSibling = PlanRankingEvaluator.MeasureWithinGroups(
+                validationFeatures, validationTargets, siblingGroups, static _ => 0f);
+            var linearSibling = PlanRankingEvaluator.MeasureWithinGroups(
+                linearValidationFeatures, validationTargets, siblingGroups, linear.ValueOf);
+            var sibling = new List<string>(capacity: 2)
+            {
+                $"{PlanValueModelSelection.BlindName}:{blindSibling.Describe()}",
+                $"{PlanValueModelSelection.LinearName}:{linearSibling.Describe()}",
+            };
             if (primaryLoss == PlanTrainingLoss.MeanSquaredError)
-                reportChosenAgreement = reportMseAgreement;
+            {
+                sibling.Add($"mlp-mse:{PlanRankingEvaluator.MeasureWithinGroups(validationFeatures, validationTargets, siblingGroups, report.Predict).Describe()}");
+            }
+
+            if (siblingArm is not null)
+            {
+                sibling.Add($"mlp-sibling:{PlanRankingEvaluator.MeasureWithinGroups(validationFeatures, validationTargets, siblingGroups, siblingArm.Predict).Describe()}");
+            }
+
+            Console.WriteLine(
+                $"train-model: rankingSibling={string.Join('|', sibling)} "
+                + $"pairs={blindSibling.Comparable} groups={siblingGroups.Distinct().Count()}");
 
             Console.WriteLine(
                 $"train-model: ranking={string.Join('|', ranking)} "

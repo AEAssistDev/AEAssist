@@ -322,4 +322,137 @@ public sealed class PlanRankingMetricTests
 
         return [.. keys];
     }
+
+    /// <summary>
+    /// **组内一致率只数同一组内的对。** 跨组的对无论排得多离谱都不进分母。
+    ///
+    /// <para>
+    /// 这是与 <see cref="PlanRankingEvaluator.Measure"/> 的**唯一**区别，所以用同一份
+    /// 数据同一次预测同时算两个读数：组内必须比全局高——本夹具里跨组的两行目标相同、
+    /// 预测差得很远，全局会记一次排错，组内根本不看它。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheWithinGroupMetricIgnoresPairsFromDifferentGroups()
+    {
+        // 两组内部的顺序都与预测同向，但**跨组**的那几对把预测顺序颠倒了
+        // （第 0 行预测最高却和目标最高的第 2 行同值）。于是组内 2/2，全局 3/4。
+        var features = Rows(4f, 3f, 2f, 1f);
+        var targets = new[] { 40f, 30f, 40f, 30f };
+        var groups = new long[] { 0, 0, 1, 1 };
+
+        var within = PlanRankingEvaluator.MeasureWithinGroups(
+            features, targets, groups, static row => row[0]);
+        var global = PlanRankingEvaluator.Measure(features, targets, static row => row[0]);
+
+        // 组内只看 (0,1) 与 (2,3)：40 > 30 且预测 4 > 3、(2 > 1) ⇒ 两对都对。
+        Assert.Equal(2, within.Comparable);
+        Assert.Equal(2, within.Agreed);
+        Assert.Equal(1f, within.Agreement);
+
+        // 全局 6 对里 (0,2) 与 (1,3) 同目标不可比，剩 4 对里 (1,2) 排错 ⇒ 3/4。
+        Assert.Equal(4, global.Comparable);
+        Assert.Equal(3, global.Agreed);
+        Assert.NotEqual(global.Agreement, within.Agreement);
+    }
+
+    /// <summary>
+    /// **一组只有一行时它不贡献任何对**：分母是 0，读数必须是 <c>NaN</c> 而不是 0
+    /// ——"没有可比对"与"一对都没排对"是两件事，后者会让选型把模型判成最差。
+    /// </summary>
+    [Fact]
+    public void GroupsOfOneRowContributeNoPairsAndLeaveTheAgreementUndefined()
+    {
+        var features = Rows(1f, 2f, 3f);
+        var targets = new[] { 10f, 20f, 30f };
+        var groups = new long[] { 0, 1, 2 };
+
+        var metric = PlanRankingEvaluator.MeasureWithinGroups(
+            features, targets, groups, static row => row[0]);
+
+        Assert.Equal(0, metric.Comparable);
+        Assert.Equal(0, metric.Agreed);
+        Assert.True(float.IsNaN(metric.Agreement));
+
+        // `Describe` 保留分子分母（"0/0" 本身是有信息量的），但必须以 `NaN` 开头，
+        // 否则报告里会读成一个具体的比例。
+        Assert.StartsWith("NaN", metric.Describe(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// **长度不一致直接抛。** 组键与行必须一一对应；错配会让"这行属于哪一组"变成
+    /// 按错位读的答案，而它不会以任何形似错误的样子出现在读数里。
+    /// </summary>
+    [Fact]
+    public void AGroupListThatDoesNotMatchTheRowsIsRejected()
+    {
+        var features = Rows(1f, 2f);
+        var targets = new[] { 10f, 20f };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => PlanRankingEvaluator.MeasureWithinGroups(
+            features, targets, new long[] { 0 }, static row => row[0]));
+    }
+
+    /// <summary>
+    /// **组内损失臂学的是组内顺序，而不是全局顺序。** 夹具刻意让两者反向：
+    /// 组内"步数越大目标越高"，而组间偏移把这个关系在整个数据集上翻了过来
+    /// （组号越大，基线越低、特征越大）。
+    ///
+    /// <para>
+    /// 于是同一个共享网络无法两全：拟合全局要负斜率，拟合组内要正斜率。**这条用例
+    /// 钉的正是"损失函数决定它优化哪个量"**，所以判据必须看组内一致率，
+    /// 而不是看两条臂的损失值（分母不同，不可互比）。
+    /// </para>
+    /// <para>
+    /// 反向对照：同一份数据上用 MSE 训练的那条臂，组内一致率必须明显更低——否则
+    /// "组内臂更好"就可能只是"两条臂都能学到"，而那样这个功能就没有存在理由。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheWithinGroupArmLearnsTheOrderingInsideEachGroup()
+    {
+        var keys = EpisodeKeys(6);
+        var examples = new List<PlanTrainingExample>(capacity: keys.Length * 4);
+        for (var episode = 0; episode < keys.Length; episode++)
+        {
+            for (var step = 0; step < 4; step++)
+            {
+                var features = new float[PlanFeatures.Count];
+                // 组内随 step 增，组间随组号再抬 10 —— 合起来让全局关系反向。
+                features[0] = step + (10f * episode);
+                for (var index = 1; index < features.Length; index++)
+                    features[index] = 0.25f;
+
+                examples.Add(new PlanTrainingExample(
+                    features,
+                    (step * 1_000f) - (3_000f * episode),
+                    keys[episode]));
+            }
+        }
+
+        var groups = new long[examples.Count];
+        for (var index = 0; index < examples.Count; index++)
+            groups[index] = keys.AsSpan().IndexOf(examples[index].EpisodeKey);
+        var rows = examples.Select(example => example.Features).ToArray();
+        var targets = examples.Select(example => example.Target).ToArray();
+
+        var sibling = PlanMlpTrainer.Train(
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(examples),
+            loss: PlanTrainingLoss.PairwiseWithinGroup);
+        var regression = PlanMlpTrainer.Train(
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(examples),
+            loss: PlanTrainingLoss.MeanSquaredError);
+
+        var siblingMetric = PlanRankingEvaluator.MeasureWithinGroups(
+            rows, targets, groups, sibling.Predict);
+        var regressionMetric = PlanRankingEvaluator.MeasureWithinGroups(
+            rows, targets, groups, regression.Predict);
+
+        Assert.True(
+            siblingMetric.Agreement > 0.9f,
+            $"the within-group arm reached only {siblingMetric.Describe()} where every pair is locally consistent");
+        Assert.True(
+            regressionMetric.Agreement < siblingMetric.Agreement,
+            $"the regression arm reached {regressionMetric.Describe()}, no worse than the sibling arm's {siblingMetric.Describe()}");
+    }
 }

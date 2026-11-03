@@ -172,7 +172,24 @@ public static class PlanMlpTrainer
         var rng = new DeterministicRandom(Seed);
         var weights = InitializeWeights(rng);
 
-        var epoch = new TrainingLoop(features, targets, train, validation, lower, upper, loss);
+        // **组键**：同一个 episode 里的样本是兄弟候选（同一次游走散出、共享父路径），
+        // `PairwiseWithinGroup` 臂只在组内配对。这里把字符串键折成稠密下标，
+        // 因为训练循环每批都要查它，而字符串比较会在 `O(size²)` 的内层里做。
+        var groupIds = new Dictionary<string, int>(StringComparer.Ordinal);
+        var groups = new int[examples.Length];
+        for (var index = 0; index < examples.Length; index++)
+        {
+            var key = examples[index].EpisodeKey!;
+            if (!groupIds.TryGetValue(key, out var id))
+            {
+                id = groupIds.Count;
+                groupIds.Add(key, id);
+            }
+
+            groups[index] = id;
+        }
+
+        var epoch = new TrainingLoop(features, targets, groups, train, validation, lower, upper, loss);
 
         var best = epoch.Run(weights, rng);
 
@@ -492,6 +509,7 @@ public static class PlanMlpTrainer
     {
         private readonly float[][] _features;
         private readonly float[] _targets;
+        private readonly int[] _groups;
         private readonly int[] _train;
         private readonly int[] _validation;
         private readonly float _lower;
@@ -509,6 +527,7 @@ public static class PlanMlpTrainer
         internal TrainingLoop(
             float[][] features,
             float[] targets,
+            int[] groups,
             int[] train,
             int[] validation,
             float lower,
@@ -517,6 +536,7 @@ public static class PlanMlpTrainer
         {
             _features = features;
             _targets = targets;
+            _groups = groups;
             _train = train;
             _validation = validation;
             _lower = lower;
@@ -576,7 +596,6 @@ public static class PlanMlpTrainer
                             weights, order, offset, size, gradient,
                             scratchHidden, scratchHiddenTwo, secondGradient, outputGradient,
                             out squaredCount);
-
                     trainLoss += batchLoss;
                     trainContributions += squaredCount;
 
@@ -707,11 +726,21 @@ public static class PlanMlpTrainer
 
             var loss = 0f;
             var pairs = 0;
+            var withinGroup = _loss == PlanTrainingLoss.PairwiseWithinGroup;
             for (var first = 0; first < size; first++)
             {
                 for (var second = first + 1; second < size; second++)
                 {
-                    var gap = TargetOf(order[offset + first]) - TargetOf(order[offset + second]);
+                    // **组内臂只认同一条轨迹里的对**。批次是随机打散的，一条轨迹的
+                    // 兄弟候选只占其中一小部分，所以这一支每批能用的对照数远少于全局臂
+                    // ——它不是"更省的全局臂"，是一个**不同的量**（见
+                    // `PlanTrainingLoss.PairwiseWithinGroup` 的实测反序）。
+                    var firstSample = order[offset + first];
+                    var secondSample = order[offset + second];
+                    if (withinGroup && _groups[firstSample] != _groups[secondSample])
+                        continue;
+
+                    var gap = TargetOf(firstSample) - TargetOf(secondSample);
                     if (gap == 0f)
                         continue;
 
@@ -724,8 +753,8 @@ public static class PlanMlpTrainer
 
                     // dL/dmargin = -sigmoid(-margin)；再对两个输出各求一次链式。
                     var slope = Sigmoid(-margin) * gap;
-                    AccumulatePairOutputGradient(weights, order[offset + first], -slope, first, gradient, secondGradient, outputGradient);
-                    AccumulatePairOutputGradient(weights, order[offset + second], slope, second, gradient, secondGradient, outputGradient);
+                    AccumulatePairOutputGradient(weights, firstSample, -slope, first, gradient, secondGradient, outputGradient);
+                    AccumulatePairOutputGradient(weights, secondSample, slope, second, gradient, secondGradient, outputGradient);
                     pairs++;
                 }
             }
@@ -851,16 +880,21 @@ public static class PlanMlpTrainer
             // 排序臂的验证损失：这个集合里所有有序对的平均 logistic 损失。
             // 它与 MSE 不同量纲，**不能与 MSE 臂的数比较**——可比的量是
             // `PlanRankingEvaluator` 在同一个集合上算出的排序一致率。
+            // 组内臂的分母是组内对，所以它与全局臂的损失也不可互比（分母不同）。
             var predictions = new float[indices.Length];
             for (var index = 0; index < indices.Length; index++)
                 predictions[index] = Predict(weights, _features[indices[index]], hidden, hiddenTwo);
 
             var total = 0f;
             var pairs = 0;
+            var withinGroup = _loss == PlanTrainingLoss.PairwiseWithinGroup;
             for (var first = 0; first < indices.Length; first++)
             {
                 for (var second = first + 1; second < indices.Length; second++)
                 {
+                    if (withinGroup && _groups[indices[first]] != _groups[indices[second]])
+                        continue;
+
                     var gap = TargetOf(indices[first]) - TargetOf(indices[second]);
                     if (gap == 0f)
                         continue;

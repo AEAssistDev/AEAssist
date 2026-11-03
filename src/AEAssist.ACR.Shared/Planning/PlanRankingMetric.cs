@@ -41,10 +41,8 @@ public readonly record struct PlanRankingMetric(int Agreed, int Comparable)
         return $"{agreement}({Agreed}/{Comparable})";
     }
 }
-
 /// <summary>
 /// **在同一个验证集上给任意估值函数算排序一致率。**
-///
 /// <para>
 /// 它是 <see cref="PlanRankingMetric"/> 的唯一计算入口。两条臂（MSE 与成对损失）
 /// 各自训练出权重，然后都从这里过一遍——这样"哪条臂排序更好"是两个可比值相减，
@@ -93,6 +91,70 @@ public static class PlanRankingEvaluator
                 comparable++;
                 var predicted = predictions[first] - predictions[second];
                 // 预测打平（含 NaN 差值）算排错：一个分不出顺序的估值器对前沿没有帮助。
+                if (gap > 0f ? predicted > 0f : predicted < 0f)
+                    agreed++;
+            }
+        }
+
+        return new PlanRankingMetric(agreed, comparable);
+    }
+
+    /// <summary>
+    /// **只在同一个决策点内部**数排对比例：<paramref name="groups"/> 相同的一批行才算一对。
+    ///
+    /// <para>
+    /// <b>为什么还需要这个读数。</b> <see cref="Measure"/> 数的是"验证集里任意两行"，
+    /// 而搜索实际只比较<b>同一父状态下的兄弟候选</b>。两个分布不是同一个量：前者里大量是
+    /// 跨 episode 的行（"这一场打到 300 秒"对"那一场打到 60 秒"，差几千），后者是
+    /// "这一发打烈毒咬箭还是爆发射击"（差一两百）。
+    /// </para>
+    /// <para>
+    /// <b>实测过反序。</b> 2026-11-03 的样本量曲线：样本 138 / 248 / 352 的全对一致率是
+    /// 0.7058 → 0.8116 → 0.8582（单调上升），而同一批产物在 `plan-model-reading` 上的
+    /// 端到端增益是 103 145 → 115 275 → <b>112 831</b>（在 248 见顶后回落），DoT 从
+    /// 3 025 掉到 1 295。只盯全对一致率会一路往上调样本量，然后在线上看到回落。
+    /// 所以报告必须两个都印，凭据只认与搜索同分布的那一个。
+    /// </para>
+    /// <para>
+    /// <b>组键的产生方式。</b> 由调用方给（`train-model` 用"阶段 + 起点 + 视界"），
+    /// 本类型不猜——组是数据集的属性，不是估值器的属性。
+    /// </para>
+    /// </summary>
+    public static PlanRankingMetric MeasureWithinGroups(
+        ReadOnlySpan<float[]> features,
+        ReadOnlySpan<float> targets,
+        ReadOnlySpan<long> groups,
+        Func<ReadOnlySpan<float>, float> predict)
+    {
+        ArgumentNullException.ThrowIfNull(predict);
+        if (features.Length != targets.Length || features.Length != groups.Length)
+            throw new ArgumentOutOfRangeException(nameof(groups), groups.Length, "features, targets and groups must be the same length");
+
+        var predictions = new float[features.Length];
+        for (var index = 0; index < features.Length; index++)
+            predictions[index] = float.IsNaN(targets[index]) ? float.NaN : predict(features[index]);
+
+        var agreed = 0;
+        var comparable = 0;
+        for (var first = 0; first < features.Length; first++)
+        {
+            if (!float.IsFinite(predictions[first]))
+                continue;
+
+            for (var second = first + 1; second < features.Length; second++)
+            {
+                if (groups[first] != groups[second])
+                    continue;
+
+                if (!float.IsFinite(predictions[second]))
+                    continue;
+
+                var gap = targets[first] - targets[second];
+                if (MathF.Abs(gap) < PlanRankingMetric.MinimumTargetGap)
+                    continue;
+
+                comparable++;
+                var predicted = predictions[first] - predictions[second];
                 if (gap > 0f ? predicted > 0f : predicted < 0f)
                     agreed++;
             }
