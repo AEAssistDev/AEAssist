@@ -17,8 +17,13 @@ public static class TimelineScheduleReader
         if (schedule.ValueKind != JsonValueKind.Object)
             throw new FormatException($"Timeline schedule {origin} must be a JSON object.");
 
+        // `phases` 是**阶段图**（计划 S5）的输入：阶段起点（时间 / 血量跌破 / 读条 / 刷怪 / 台词）
+        // 加阶段内相对偏移的脚本。它由数据层与模拟世界消费、展开成绝对段之后才变成
+        // `segments`；这里只需容忍这个键，不能把它当成拼错的字段拒掉——写轴的人会把
+        // 阶段图与这次标定出来的绝对段写在同一个 `schedule` 里，两者的关系见
+        // `test/AEAssist4.Simulation/Schedules/FightScheduleFile.cs` 的 `Phases`。
         EnsureOnlyProperties(schedule, origin,
-            "lengthMs", "segments", "dotBlacklist", "targets", "burstWindows");
+            "lengthMs", "segments", "dotBlacklist", "targets", "burstWindows", "phases");
 
         var lengthMs = RequiredLong(schedule, "lengthMs", origin);
         if (lengthMs <= 0)

@@ -35,7 +35,8 @@ public sealed class FightScheduleFile
     private FightScheduleFile(
         string id, string? title, int? encounter, int? zone, string? patch,
         long lengthMs, FightSchedule schedule,
-        IReadOnlyList<MechanicsEvidence> evidence, IReadOnlyList<MechanicsUnresolved> unresolved)
+        IReadOnlyList<MechanicsEvidence> evidence, IReadOnlyList<MechanicsUnresolved> unresolved,
+        FightPhaseGraph? phases = null)
     {
         Id = id;
         Title = title;
@@ -46,6 +47,7 @@ public sealed class FightScheduleFile
         Schedule = schedule;
         Evidence = evidence;
         Unresolved = unresolved;
+        Phases = phases;
     }
 
     /// <summary>轴的稳定 id（= 文件名去掉 `.json` = `Resolve` 的键）。</summary>
@@ -74,6 +76,21 @@ public sealed class FightScheduleFile
 
     /// <summary>未确认项（可空列表；不阻断使用，但必须可见）。</summary>
     public IReadOnlyList<MechanicsUnresolved> Unresolved { get; }
+
+    /// <summary>
+    /// **阶段图（S5）**：可选。它让"血量轴"第一次可以被表达——阶段起点是血量跌破 / 读条 /
+    /// 刷怪 / 台词，阶段内的窗口是**相对该阶段起点**的偏移。
+    ///
+    /// <para>
+    /// 它与 <see cref="Schedule"/> 的关系：<see cref="Schedule"/> 是"这次标定（某个击杀速度）下
+    /// 展开好的绝对段"，世界与策略直接用那一份；阶段图是**写轴的人的输入**，
+    /// 要换成另一个击杀速度时重新给一份 <see cref="FightPhaseResolution"/> 再展开，不必改文件。
+    /// </para>
+    /// <para>
+    /// null = 这份轴不是阶段化的（绝大多数时间轴副本都是这种情况）。
+    /// </para>
+    /// </summary>
+    public FightPhaseGraph? Phases { get; }
 
     /// <summary>从磁盘读一份轴文件；任何格式问题都抛，不返回半份。</summary>
     public static FightScheduleFile Load(string path)
@@ -144,7 +161,11 @@ public sealed class FightScheduleFile
                 throw new InvalidDataException($"Fight schedule {origin} lists no evidence; a boss timeline without calibration evidence belongs nowhere.");
             var unresolved = ParseUnresolved(root, origin);
 
-            return new FightScheduleFile(id, title, encounter, zone, patch, timeline.LengthMs, schedule, evidence, unresolved);
+            // **阶段图（S5）**：可选。有它的时候 `schedule.segments` 是"这次标定的那一刻"，
+            // 消费方可以改用阶段图 + 一份解析展开——见 `FightScheduleFile.Phases`。
+            var phases = ParsePhases(root, origin);
+
+            return new FightScheduleFile(id, title, encounter, zone, patch, timeline.LengthMs, schedule, evidence, unresolved, phases);
         }
     }
 
@@ -183,6 +204,103 @@ public sealed class FightScheduleFile
         }
 
         return evidence;
+    }
+
+    /// <summary>
+    /// 解析可选的 `schedule.phases`。
+    ///
+    /// <para>
+    /// 形状（全部字段都写清，缺一个就抛——半张阶段图会让展开少掉整段窗口）：
+    /// </para>
+    /// <code>
+    /// "phases": [
+    ///   { "name": "phase-1", "trigger": { "kind": "time", "atMs": 0 },
+    ///     "scripts": [ { "offsetMs": 0, "durationMs": 8000, "window": "untargetable" } ] }
+    /// ]
+    /// </code>
+    /// <para>
+    /// `trigger.kind` ∈ `time|hp-below|ability-cast|actor-spawn|voice-line`，
+    /// 各自带 `atMs` / `hpPercent` / `actionId` / `nameId` / `text`。
+    /// **只收该类触发真正用到的那一个键**：多写一个键等于"以为填了另一类"，
+    /// 而展开时那一类不会被读到。
+    /// </para>
+    /// </summary>
+    private static FightPhaseGraph? ParsePhases(JsonElement root, string origin)
+    {
+        if (!root.TryGetProperty("schedule", out var schedule) || schedule.ValueKind != JsonValueKind.Object)
+            return null;
+        if (!schedule.TryGetProperty("phases", out var phases))
+            return null;
+        if (phases.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException($"Fight schedule {origin} has a non-array schedule.phases.");
+
+        var parsed = new List<FightPhase>(phases.GetArrayLength());
+        foreach (var entry in phases.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException($"Fight schedule {origin} has a non-object phase entry.");
+            EnsureOnlyProperties(entry, origin, "name", "trigger", "scripts");
+
+            var name = RequiredString(entry, "name", origin);
+            var trigger = ParsePhaseTrigger(RequiredProperty(entry, "trigger", origin), origin, name);
+
+            var scriptEntries = RequiredArray(entry, "scripts", origin);
+            var scripts = new List<FightPhaseScript>(scriptEntries.GetArrayLength());
+            foreach (var scriptEntry in scriptEntries.EnumerateArray())
+            {
+                if (scriptEntry.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException($"Fight schedule {origin} phase '{name}' has a non-object script entry.");
+                EnsureOnlyProperties(scriptEntry, origin, "offsetMs", "durationMs", "window", "targetId");
+                scripts.Add(new FightPhaseScript(
+                    RequiredLong(scriptEntry, "offsetMs", origin),
+                    RequiredLong(scriptEntry, "durationMs", origin),
+                    ParseWindow(RequiredString(scriptEntry, "window", origin), origin),
+                    OptionalString(scriptEntry, "targetId", origin)));
+            }
+
+            parsed.Add(new FightPhase(name, trigger, scripts));
+        }
+
+        return parsed.Count == 0 ? null : new FightPhaseGraph(parsed);
+    }
+
+    private static FightPhaseTrigger ParsePhaseTrigger(JsonElement trigger, string origin, string phaseName)
+    {
+        if (trigger.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException($"Fight schedule {origin} phase '{phaseName}' has a non-object trigger.");
+
+        var kind = RequiredString(trigger, "kind", origin);
+        switch (kind)
+        {
+            case "time":
+                EnsureOnlyProperties(trigger, origin, "kind", "atMs");
+                return FightPhaseTrigger.Time(RequiredLong(trigger, "atMs", origin));
+            case "hp-below":
+                EnsureOnlyProperties(trigger, origin, "kind", "hpPercent");
+                try
+                {
+                    return FightPhaseTrigger.HpBelow(RequiredFloat(trigger, "hpPercent", origin));
+                }
+                catch (ArgumentOutOfRangeException exception)
+                {
+                    throw new InvalidDataException(
+                        $"Fight schedule {origin} phase '{phaseName}' has an invalid hpPercent: {exception.Message}", exception);
+                }
+
+            case "ability-cast":
+                EnsureOnlyProperties(trigger, origin, "kind", "actionId");
+                return FightPhaseTrigger.AbilityCast((uint)RequiredLong(trigger, "actionId", origin));
+            case "actor-spawn":
+                EnsureOnlyProperties(trigger, origin, "kind", "nameId");
+                return FightPhaseTrigger.ActorSpawn((uint)RequiredLong(trigger, "nameId", origin));
+            case "voice-line":
+                EnsureOnlyProperties(trigger, origin, "kind", "text");
+                return FightPhaseTrigger.VoiceLine(RequiredString(trigger, "text", origin));
+            default:
+                throw new InvalidDataException(
+                    $"Fight schedule {origin} phase '{phaseName}' has trigger kind '{kind}' "
+                    + "(expected time|hp-below|ability-cast|actor-spawn|voice-line).");
+        }
     }
 
     private static IReadOnlyList<MechanicsUnresolved> ParseUnresolved(JsonElement root, string origin)
@@ -259,6 +377,34 @@ public sealed class FightScheduleFile
         if (!element.TryGetInt32(out var value))
             throw new InvalidDataException($"Fight schedule {origin} field '{name}' must be a 32-bit integer when present.");
         return value;
+    }
+
+    private static FightWindow ParseWindow(string text, string origin)
+    {
+        var flags = FightWindow.None;
+        foreach (var token in text.Split('+', StringSplitOptions.TrimEntries))
+        {
+            flags |= token switch
+            {
+                "untargetable" => FightWindow.Untargetable,
+                "invulnerable" => FightWindow.Invulnerable,
+                "action-locked" => FightWindow.ActionLocked,
+                "player-dead" => FightWindow.PlayerDead,
+                _ => throw new InvalidDataException(
+                    $"Fight schedule {origin} has window '{text}'; expected tokens untargetable|invulnerable|action-locked|player-dead joined by '+'."),
+            };
+        }
+
+        if (flags == FightWindow.None)
+            throw new InvalidDataException($"Fight schedule {origin} has window '{text}'; a script must declare at least one window flag.");
+        return flags;
+    }
+
+    private static float RequiredFloat(JsonElement root, string name, string origin)
+    {
+        if (!root.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Number)
+            throw new InvalidDataException($"Fight schedule {origin} needs numeric '{name}'.");
+        return (float)value.GetDouble();
     }
 
     private static long RequiredLong(JsonElement root, string name, string origin)

@@ -185,6 +185,30 @@ cast 一列是 W1 补上世界动作队列、按 cast 边配对之后的值（�
 按队友支援窗相位算窗，在 `timed-burst` 阶段（关爆发 60 秒 / 阶段长 120 秒）解除时正落在窗与窗之间。
 **没有一条全局周期能假装知道"该不该开爆发"。**
 
+## 阶段图：血量轴第一次可以被写出来（2026-11-03）
+
+用户提的那种轴——**阶段由血量触发、阶段内的机制是相对偏移**——在原来的
+`FightSchedule`（只有绝对 `StartMs/EndMs`）里**没有语言可以写**。所以不是"判定了它不是血量轴"，
+而是"从来没表达过"。现在有了一整套：
+
+| 层 | 落点 | 钉住什么 |
+|---|---|---|
+| 类型 | `test/AEAssist4.Simulation/FightPhase.cs` | 五类触发（`time` / `hp-below` / `ability-cast` / `actor-spawn` / `voice-line`）+ 阶段内相对脚本 |
+| 展开 | `FightPhaseExpansion.cs` | 阶段名 → 起点毫秒，`ToSegments` / `ToSchedule` / `Matches`（逐段比三个字段） |
+| 轴文件 | `FightScheduleFile` 的 `schedule.phases` | 写轴的人有语言可用；`null` = 不是阶段化的，与"空图"刻意区分 |
+| 用例 | `test/AEAssist4.CombatRoutine.Tests/Bard/FightPhaseTests.cs`（7/7） | m2s 逐段往返、缺解析必抛、血量轴因果可见、重叠必抛、轴文件读出来再展开 |
+
+**三条拒绝比三条接受更重要**：缺阶段解析、负起点、展开后重叠——全部抛。
+半张图展开出来的窗口比"完全没有轴"更危险：世界会按缺段的表翻转可选中位，
+而读数看起来正常（第 74 条同一类失败）。
+
+m2s 的判定没有改变：18 份 parse 的首个边界落在 89 000…90 144 ms（跨度 1 144 ms），
+击杀时长 466 749…573 270 ms（跨度 106 521 ms），`corr = −0.118`，边界时 boss 血量 6 %…95 % 乱跳
+⇒ 它是**时间轴副本**。阶段图不是为了改它，是为了让另一种形态**能被写下来**。
+
+仍未做：`Phases` 还没接到 `FightSchedules` / `SimulatedCombatWorld` 的消费侧（世界仍只吃展开好的
+`Schedule`）；数据侧的 95/85/75/65 分位抽样与偏移稳定性分析未开始。
+
 ## 性能
 
 `replan high-pressure frames`（`artifacts/CombatRoutineBenchmarks/benchmark-results.md`，warmup 10 000 帧、measurement 100 000 帧，门禁里跑出来的那一份）：均值 1 498 959.93 ns、p95 1 064 695.96 ns、**p99 2 246 800 ns、max 17 463 700 ns**、无方案率 0 %、`lastStop=NodeBudget lastExpanded=219`。

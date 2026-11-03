@@ -264,6 +264,36 @@ action caustic-bite id=7406 candidate=  4 baseline=   5 delta= -1
 
 **不做。** 不改 `config/fidelity-thresholds.json`；不把"血量轴"的实现当成"所有副本都是血量轴"。
 
+#### 已落地（2026-11-03）：类型、展开、轴文件解析、7 条用例
+
+三件事分开了做，因为它们的失败方式不同：
+- **类型与展开**（`test/AEAssist4.Simulation/FightPhase.cs`、`FightPhaseExpansion.cs`）：
+  `FightPhaseTriggerKind` 五档、`FightPhaseScript(OffsetMs, DurationMs, Window, TargetId)`、
+  `FightPhase`、`FightPhaseGraph`（构造时查重名 + 逐条 `Validate`）、
+  `FightPhaseResolution`（阶段名 → 起点毫秒）、
+  `FightPhaseExpansion.ToSegments` / `ToSchedule` / `Matches`。
+  **三条拒绝**：缺阶段解析、负起点、展开后重叠——都抛，不猜也不合并。
+  "不猜"是本步最重要的一条：半张图展开出来的窗口比"完全没有轴"更危险，
+  世界会按缺段的表翻转可选中位而读数看起来正常（第 74 条同一类失败）。
+- **轴文件**（`test/AEAssist4.Simulation/Schedules/FightScheduleFile.cs` 的 `schedule.phases`）：
+  `"phases": [{ "name", "trigger": { "kind": …, 各带一个键 }, "scripts": [{ "offsetMs", "durationMs", "window", "targetId"? }] }]`。
+  每类触发只收自己那一个键（`atMs` / `hpPercent` / `actionId` / `nameId` / `text`）——
+  多写一个键等于"以为填了另一类"，而展开时那一类不会被读到。
+  `Phases` 为 `null` 表示"这份轴不是阶段化的"，与"空图"刻意区分：
+  空图会让展开交出空表，缺席要走原来那条绝对段的路。
+  `src/AEAssist4/Modules/CombatRoutine/Timeline/TimelineScheduleReader.cs` 的
+  `EnsureOnlyProperties` 加上了 `phases`——否则写轴的人把阶段图与这次标定的绝对段写在同一个
+  `schedule` 里会被当成拼错字段拒掉。
+- **用例**（`test/AEAssist4.CombatRoutine.Tests/Bard/FightPhaseTests.cs` 7/7）：
+  相对偏移按两份解析整体平移、m2s 逐段往返、缺解析必抛（并断言错误消息里带缺失阶段名）、
+  血量轴夹具的因果可见（快 90 000 / 慢 160 000 两份日志在不同时刻命中同一个偏移，
+  而绝对段写法只在其中一份里命中）、重叠必抛、触发校验、
+  **轴文件里的血量轴阶段图读出来再展开**（同时钉"没有 `phases` 时是 null"）。
+
+**仍未做**：`Phases` 还没有接到 `FightSchedules` / `SimulatedCombatWorld` 的消费侧
+（世界目前只吃展开好的 `Schedule`）；数据侧的 95/85/75/65 分位抽样与偏移稳定性分析未开始；
+三场保真度"时间轴缺席时逐位不变"尚未随本步重测。
+
 ### S3b-① · 开关层（2026-11-03，已落地）
 
 用户第 ① 条要的是**策略分两层**：第一层（开关层）只回答"现在在不在爆发窗里"，
