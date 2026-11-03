@@ -32,8 +32,18 @@ public static class PlanCapacity
     /// <para>
     /// 每格 <see cref="PlanRecastSlot"/> 实测 32 字节，24 格 = 768 字节，
     /// 比 12 格多花 384 字节。P1 修复轮又加了动作提交计数表（40 格 × 8 字节 = 320）
-    /// 与一个量谱字段（+24）及义务表（8 格 × 40 = 320），`PlannerState` 现为 **7760 字节**（94.73%），
-    /// 仍在 <see cref="StateByteBudget"/> 的 95% 线（7782）以下，**余量仅 22 字节**。
+    /// 与一个量谱字段（+24）及义务表（8 格 × 40 = 320）。`PlannerState` 现为 **6992 字节**（85.35%），
+    /// 距 <see cref="StateByteBudget"/> 的 95% 线（7782）还有 790 字节，距 90% 线（7372）还有 380。
+    /// </para>
+    ///
+    /// <para>
+    /// **2026-11-04 那 768 字节是从填充里捡回来的，不是降容量换来的**：`PlanStatusSlot` 原来按
+    /// "语义分组"排字段（`uint | long | byte | ulong | bool | stamp | snapshot`），72 字节里有 16 字节
+    /// 是纯对齐填充。这个槽位在状态里出现 48 次（自身 16 + 8 目标 × 每目标 4），所以只重排字段
+    /// （小字段凑满 8 字节、大结构放最后）就把它压到 56 字节，48 × 16 = 768 全部落回预算。
+    /// **判据不是"猜对齐"，是 `PlannerStatePurityTests.StateStaysWithinByteBudget` 的实测读数**——
+    /// 以后再往状态里加字段，先跑那条用例看数字，不要按"加了几个 int 就是 +多少字节"推。
+    /// </para>
     ///
     /// <para>
     /// **义务表那一格是 40 而不是 32 字节**：`TargetObligation` 需要 `RequiredCount` 与
@@ -113,7 +123,8 @@ public static class PlanCapacity
     /// <para>
     /// 8 = "一个窗口里同时欠着几件事"的合理上界（防击退 + 减伤覆盖 + 一次指定动作 + 一次触发）。
     /// 每格 <see cref="PlanObligationSlot"/> 实测 **40** 字节，8 格 = 320 字节；
-    /// <see cref="PlannerState"/> 现 **7760** 字节（94.73%），95% 线 7782，**余量仅 22 字节** —— 已无余量，任何新增字段都要先降容量。
+    /// <see cref="PlannerState"/> 现 **6992** 字节（85.35%），95% 线 7782，距 90% 线（7372）还有 380 字节。
+    /// 新增字段前先看 `PlannerStatePurityTests.StateStaysWithinByteBudget` 的实测占用，别按字段数推。
     /// </para>
     /// <para>
     /// 超容量时 <see cref="PlannerState.TryAddObligation"/> **返回 false**（不抛）：
@@ -157,12 +168,6 @@ public static class PlanCapacity
     /// <summary>已知环境事件（伤害/击退/可攻击区间边界）条数上限。</summary>
     public const int TimelineEvents = 32;
 
-    /// <summary>
-    /// 事件调度缓冲容量上限（成对死件，<see cref="PlannerState"/> 无此字段，生产无引用；为测试兼容暂保留，标记已过时）。
-    /// </summary>
-    [Obsolete("Dead code with no production consumer; retained only for test compatibility.")]
-    public const int EventQueue = 16;
-
     /// <summary>在途动作槽位数上限（已提交未生效 + 已生效未确认）。</summary>
     public const int InFlight = 4;
 
@@ -205,8 +210,14 @@ public static class PlanCapacity
     /// 状态结构的**字节预算**（P0 的设计约束，不是运行时检查）。超过它就说明某处把
     /// 一个定点问题写成了"每帧复制一张大表"，P5 的每决策分配门会先撞在这里。
     /// <para>
-    /// <see cref="PlannerState"/> 现值为 7760 字节（94.73%），距 95% 线（7782）余量仅 22 字节。
-    /// 字节预算与余量只在此处统一维护，任何新增字段必须先降其它表的容量。
+    /// <see cref="PlannerState"/> 现值 **6992 字节**（85.35%：距 90% 线 7372 还有 380、距 95% 线 7782 还有 790）。
+    /// 2026-11-04 之前是 7760（94.73%、余量 22），那 768 字节是重排 <see cref="PlanStatusSlot"/>
+    /// 字段顺序、消掉对齐填充捡回来的（详见 <see cref="RecastGroups"/> 的说明），**没有降任何一维容量**。
+    /// </para>
+    /// <para>
+    /// 字节预算与余量只在此处统一维护，任何新增字段必须先跑
+    /// `PlannerStatePurityTests.StateStaysWithinByteBudget`（它实测 `Unsafe.SizeOf&lt;PlannerState&gt;()`）。
+    /// **判据是那条用例的读数，不是本注释里的数字**——注释会落后于结构体，用例不会。
     /// </para>
     /// </summary>
     public const int StateByteBudget = 8 * 1024;

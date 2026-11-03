@@ -184,45 +184,15 @@ public sealed class BardPlannerBridge
     private readonly Func<long>? _clockMicroseconds;
     private readonly Func<PlannerState, long, float> _valueOf;
 
-    // W4 的离线价值模型。**只影响"离视界还远的地方值多少"，不改任何合法性判据**：
-    // 它替换的是 `EstimateReturnToGo` 里那段手写闭式兜底，不是 `IsLegal`、不是候选域、
-    // 也不是搜索本身。
-    //
-    // 为 null 是**正常状态**，不是配置错误：训练器、教师、内核夹具、以及所有只跑数值的
-    // 测试都不该被一个 159 KB 的产物拴住，它们用闭式兜底就能跑（那正是 W4b 之前的行为）。
-    // 谁给了模型，谁就要接受"估值分布变了 ⇒ 方案可能变了"。
-    private readonly LoadedPlanModel? _valueModel;
-
     private readonly PlanAction[] _candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
     private long _lastPlanAttemptMs = long.MinValue;
 
-    // 把帧上的 ObjectId 折成规划器的生命周期身份。**它必须是跨帧的**：
-    // 序号的意义就是"这一次出现"与"上一次出现"不同，单帧内发号发不出这个区别。
-    private readonly PlannerTargetLifecycles _targets = new();
-
-    // 缓存键四元组的派生。**同样必须跨帧复用**：每帧新建一个的话状态版本永远从 1 开始，
+    // 缓存键四元组的派生。**必须跨帧复用**：每帧新建一个的话状态版本永远从 1 开始，
     // "世界变了"这一档就永远是死的（见 `PlanDeclaredVersions` 的文档）。
     private readonly PlanDeclaredVersions _versions = new();
 
-    // 容量溢出计数（只读读数，不进状态）。
-    private long _droppedSelfStatuses;
-    private long _droppedInFlight;
-    private long _droppedEnemyStatuses;
-
-    /// <summary>
-    /// 被丢掉的目标状态条数中，因"不是自己施加的"而丢的那部分。
-    ///
-    /// <para>
-    /// 单独计数而不是混进 <see cref="_droppedEnemyStatuses"/>：后者是**容量**读数
-    /// （"我只看到这么多"），这一条是**归属**读数（"这条不是我的"）。
-    /// 两者混在一起时，双诗人队里"我的 DoT 被别人的挤掉"会表现成容量不足，
-    /// 于是下一次会去调大容量——而真正该做的是把状态表按施加者过滤。
-    /// </para>
-    /// </summary>
-    private long _foreignEnemyStatuses;
-
-    // 每帧投影时收集的"这一帧没读到"的字段名；投影结束后交给 `ProjectionGaps`。
-    private readonly List<string> _gaps = [];
+    // 投影那一半（含生命周期发号器、缺口清单、容量溢出计数）。见 `BardStateProjector`。
+    private readonly BardStateProjector _projector = new();
 
     // 每帧从当帧观测**重投影**，而不是接着上一帧的状态往下滚。
     //
@@ -249,8 +219,9 @@ public sealed class BardPlannerBridge
     {
         _kernel = new BardPlanningKernel(KernelHorizonMs, constraints: constraints);
         _cache = new PlanReplanCache();
-        _valueModel = valueModel;
-        _valueOf = EstimateReturnToGo;
+        _intents = new BardFirstIntentPort(_kernel, _cache, () => ProjectedState);
+        _values = new BardValueEstimator(_kernel, EventHorizonMs, valueModel);
+        _valueOf = _values.EstimateReturnToGo;
         if (clock is null)
             return;
 
@@ -481,29 +452,23 @@ public sealed class BardPlannerBridge
     /// <summary>最近一帧投影出的敌人槽位数（含当前目标与焦点目标，按 ObjectId 去重）。</summary>
     public int ProjectedTargetCount => _state.EnemyCount;
 
-    /// <summary>
-    /// 累计因为容量已满而**没有**进投影的目标数。
-    ///
-    /// <para>
-    /// 它单独暴露而不是让 `AddTarget` 抛：容量是 <see cref="PlanCapacity.Enemies"/>，
-    /// 而一帧最多三个目标（当前 + 两个焦点），正常路径走不到。但"走不到"不等于"不许有读数"——
-    /// 一旦有人往投影里加第四个目标，这里会先涨，而不是让帧循环里抛一个
-    /// `InvalidOperationException`。
-    /// </para>
-    /// </summary>
-    public long DroppedTargets { get; private set; }
+    // 投影读数**全部转发给 `_projector`**：这些数由投影期间累积，桥只是它们的出口。
+    // 转发而不是复制，是为了让"容量满了没进投影"这类计数只有一个家（复制一份就会两处不同步）。
+
+    /// <summary>累计因为容量已满而**没有**进投影的目标数。</summary>
+    public long DroppedTargets => _projector.DroppedTargets;
 
     /// <summary>累计因为容量已满而**没有**进投影的自身状态条数（容量 <see cref="PlanCapacity.SelfStatuses"/>）。</summary>
-    public long DroppedSelfStatuses => _droppedSelfStatuses;
+    public long DroppedSelfStatuses => _projector.DroppedSelfStatuses;
 
     /// <summary>累计因为容量已满而**没有**进投影的在途动作条数（容量 <see cref="PlanCapacity.InFlight"/>）。</summary>
-    public long DroppedInFlight => _droppedInFlight;
+    public long DroppedInFlight => _projector.DroppedInFlight;
 
     /// <summary>
     /// 累计因为容量已满而**没有**进投影的敌人状态条数
     /// （容量 <see cref="PlanCapacity.EnemyStatusesPerEnemy"/>）。
     /// </summary>
-    public long DroppedEnemyStatuses => _droppedEnemyStatuses;
+    public long DroppedEnemyStatuses => _projector.DroppedEnemyStatuses;
 
     /// <summary>
     /// 累计因为**不是自己施加的**而没有进投影的敌人状态条数（双诗人队里最常见的就是另一个诗人的 DoT）。
@@ -514,7 +479,7 @@ public sealed class BardPlannerBridge
     /// 而不是"目标身上有几条 DoT"——这两件事在双诗人队里会分叉。
     /// </para>
     /// </summary>
-    public long ForeignEnemyStatuses => _foreignEnemyStatuses;
+    public long ForeignEnemyStatuses => _projector.ForeignEnemyStatuses;
 
     /// <summary>最近一帧投影里**结构上量不到**的字段名（来自 <see cref="BardProjectionMatrix"/>）。</summary>
     public IReadOnlyList<string> ProjectionAbsentFields => BardProjectionMatrix.AbsentFields();
@@ -532,7 +497,7 @@ public sealed class BardPlannerBridge
     /// 永远不进这里，而在 <see cref="ProjectionAbsentFields"/> 里。
     /// </para>
     /// </summary>
-    public IReadOnlyList<string> ProjectionGaps { get; private set; } = [];
+    public IReadOnlyList<string> ProjectionGaps => _projector.ProjectionGaps;
 
     /// <summary>
     /// 本帧时间轴投影的读数：写了几条、丢了几条、下一个里程碑在哪。
@@ -543,7 +508,7 @@ public sealed class BardPlannerBridge
     /// `Dropped &gt; 0` 尤其不能静默——截断掉的远期事件正是"为什么不躲"的答案。
     /// </para>
     /// </summary>
-    public BardTimelineProjection.Result TimelineProjection { get; private set; }
+    public BardTimelineProjection.Result TimelineProjection => _projector.TimelineProjection;
 
     /// <summary>
     /// **本帧投影对应的版本四元组**——即调用方该拿去当缓存键 / 传给执行回路的那一份。
@@ -567,7 +532,7 @@ public sealed class BardPlannerBridge
     /// </summary>
     public void Reset()
     {
-        _targets.Reset();
+        _projector.Reset();
         _versions.Reset();
         _state = default;
         ProjectedState = default;
@@ -575,7 +540,6 @@ public sealed class BardPlannerBridge
         LastEventKind = null;
         LastEventAtMs = PlannerClock.UnknownMs;
         AdvanceCount = 0;
-        DroppedTargets = 0;
 
         // 新一场：缓存必须清空（旧方案的有效性前提已经变了），累计读数重新开始。
         _cache.Clear();
@@ -683,256 +647,30 @@ public sealed class BardPlannerBridge
         return false;
     }
 
+    // **首动作端口**：读方案、判合法性、签 token。它需要"这一刻的投影"，而投影的
+    // 唯一持有者是本类（`ProjectedState`），所以用闭包把读取口交给它，而不是让它
+    // 自己缓存一份快照——缓存一份就会让 `IsLegal` 判在上一帧的世界里。
+    private readonly BardFirstIntentPort _intents;
+
     /// <summary>
     /// 把当帧**方案**里的首个动作读成一张首动作 token（计划 §5.2 ①）。
-    ///
-    /// <para>
-    /// 它是那条"唯一链"今天在 `src/` 里唯一真实存在的方案源：token 里的动作、目标与 lane
-    /// 全部来自 <see cref="PlanReplanCache"/> 里那条已采用的方案，而不是任何一条 lane 自己的求值。
-    /// </para>
-    /// <para>
-    /// <b>为什么还要判合法性。</b> 方案是上一帧（或更早）产出的；期间目标可能死了、资源可能被
-    /// 别的东西花掉、连击可能断了。把这些读数原样当"现在该做的事"，等于把过期方案当成实时意图。
-    /// 不合法就不签 token —— 两条 lane 回到各自的判据，那也是改动前的行为。
-    /// </para>
-    /// <para>
-    /// <b>为什么有效期只有一格 GCD。</b> 没有上界时，一个宿主永远拒绝的 oGCD 会让 GCD lane
-    /// 永远让路（死锁）；有上界最多让掉一格，之后重新判。这一点与"不靠缓存了几毫秒猜有效"不冲突：
-    /// 上界是**协议的一部分**（一次让路的范围），不是一个陈旧度猜测。
-    /// </para>
-    /// <para>
-    /// 返回 <c>false</c>（含"缓存里没有方案"、"方案已越视界"、"首动作不是 lane 动作"）时
-    /// <paramref name="token"/> 是 <see cref="PlanFirstIntentToken.None"/>。
-    /// </para>
-    /// <para>
-    /// **返回 <c>false</c> 有两种意思，而调用方拿不到区分**：一种是"没有可用的方案"
-    /// （缓存空 / 已越视界 / 首步不属于任何 lane），另一种是"方案说了话，而它说的是等"
-    /// （首步是未来推进、首步是一等 `Wait`、或首步动作此刻不合法）。
-    /// </para>
-    /// <para>
-    /// <b>我试过把两者用一个"方案有意见"的标志分开，撤回了。</b> 理由是那些"方案在说等"
-    /// 的帧里，lane 用搜索把动作**提前一拍排进宿主队列**是这条 lane 本来的职责：
-    /// 实测把它们堵成 `NoDecision` 之后，单场 GCD 从 49 发掉到 38 发、出现 2 次整格空转
-    /// （`CombatRunCheck` 报"有 2 次整整一格 GCD 白白过去"）。判据因此留在
-    /// "方案覆盖了多少个 GCD 机会"（`PlannerCoverageTests`），而不是"搜索一次都没被问过"。
-    /// </para>
+    /// 实现见 <see cref="BardFirstIntentPort.TryReadFirstIntent"/>。
     /// </summary>
-    /// <param name="nowMs">当帧时刻。</param>
-    /// <param name="planVersion">当前计划版本（由持有者维护；token 原样带上它）。</param>
-    /// <param name="token">签出的 token。</param>
-    public bool TryReadFirstIntent(long nowMs, long planVersion, out PlanFirstIntentToken token)
-    {
-        var reading = ReadFirstIntent(nowMs, planVersion, default);
-        token = reading.Token;
-        return reading.HasAction;
-    }
+    public bool TryReadFirstIntent(long nowMs, long planVersion, out PlanFirstIntentToken token) =>
+        _intents.TryReadFirstIntent(nowMs, planVersion, out token);
 
     /// <summary>
     /// **owner 这一帧的意见**：动作、等待（带原因与下一次复查时刻）、或"没有方案"。
-    ///
-    /// <para>
-    /// 这是计划 §5 固定语义的落点。旧入口 <see cref="TryReadFirstIntent"/> 只回答"有没有动作"，
-    /// 于是"方案说等"与"没有方案"在两条 lane 眼里是同一个 <c>false</c>，它们只能各自去问
-    /// 束搜索——那正是"等着的格被顺手交了一发"（§31 记录的整格空转就是这么来的）。
-    /// </para>
-    /// <para>
-    /// <b><paramref name="window"/> 参与判据，这是本轮的第二处架构改动。</b>
-    /// 真实宿主的 GCD 队列窗口是 500 ms：一发 GCD 在 `GcdRemainingMs <= 500` 时就能提交，
-    /// 却落在下一个 GCD 边界上。旧实现把"能交的时刻"直接当成"现在"，于是"提前一拍排队"
-    /// 这件事只能由 lane 侧的旧 `Select` 顺手做掉——而它顺手做掉的是**方案的时间结构**。
-    /// 现在 owner 自己算两个时刻：<see cref="PlanFirstIntentToken.NotBeforeMs"/> 是**可提交**时刻，
-    /// <see cref="PlanFirstIntentToken.EffectiveAtMs"/> 是**落地**时刻，两者相差一个队列窗口。
-    /// </para>
-    /// <para>
-    /// 窗口还没开时返回 <see cref="PlanWaitCause.QueueWindowNotOpen"/>，`NextReviewMs` 就是那个
-    /// 可提交时刻——于是"等"是可数的、有下界的，而不是每帧重新猜一次。
-    /// </para>
+    /// 实现见 <see cref="BardFirstIntentPort.ReadFirstIntent"/>。
     /// </summary>
-    /// <param name="nowMs">当帧时刻。</param>
-    /// <param name="planVersion">当前计划版本。</param>
-    /// <param name="window">宿主本帧的执行窗口（决定"现在能不能交"）。</param>
-    public PlanFirstIntentReading ReadFirstIntent(long nowMs, long planVersion, in ExecutionWindow window)
-    {
-        // **越过视界就不签。**
-        //
-        // 这一条不能只靠 `IsLegal`：动作本身往往仍然合法（GCD 转好了、资源还在），
-        // 于是"方案早就不覆盖这一刻了"这件事在合法性上**完全看不出来**。
-        // 症状是首动作被无限期重签，GCD lane 一直让路给一条两秒前的方案——
-        // 与"不跨帧沿用"是同一个失效方向，只是入口在视界而不是版本。
-        if (_cache.Entry is not { } entry)
-            return PlanFirstIntentReading.None(nowMs);
-
-        if (PlannerClock.IsKnown(entry.HorizonMs) && nowMs >= entry.HorizonMs)
-            return PlanFirstIntentReading.None(nowMs);
-
-        // 对齐到当帧：游标之前的推进步已经落在过去，它们描述的是历史，不是"现在该做什么"。
-        if (entry.AlignTo(nowMs) is not { } aligned)
-            return PlanFirstIntentReading.None(nowMs);
-
-        // **首步是什么就是什么，不穿过推进步去找动作。**
-        //
-        // 这里原来写的是 `if (step.IsAdvance) continue;` —— 循环越过推进步，把后面的动作
-        // 提前签出来。那等于把方案里的"等"擦掉：方案说"先等到 5 900，再打这一发"，
-        // 桥却在本帧就签了那一发，于是"等待"这一段在两条 lane 眼里根本不存在，
-        // 方案的时间结构只剩动作序列。计划 §3.1 ③ 的原话是"首步是未来推进，输出等待，
-        // 不穿过推进找动作"，`continue` 正是它禁止的那个形状。
-        //
-        // `AlignTo` 已经跳过所有**落在过去**的推进步，所以走到这里的推进步一定在未来：
-        // 在它到期之前，方案说的事还没轮到，这一帧就是不签（lane 回到各自的判据，等于等待）。
-        var step = aligned.Steps[aligned.StepIndex];
-        if (step.IsAdvance)
-        {
-            // **方案在说等，而且现在说得出来了。**
-            //
-            // 以前这一支返回 `false`——于是"方案说等到 5 900" 与"根本没有方案"在 lane 眼里
-            // 是同一件事，两条 lane 只能各自去问束搜索。§31 记录过那次尝试：加了标志位之后
-            // 整格 GCD 空转 2 次、GCD 从 49 掉到 38。**那次失败的原因不是"分开"错了，而是
-            // 分开之后没有任何人接手"提前一拍排队"**——旧 `Select` 被堵死，队列就没人排了。
-            //
-            // 现在的形状不同：等待本身带 `NextReviewMs`（= 方案说的那一刻），而
-            // **队列窗口内的排行动作由 `Action` 档自己承担**（见下面 `NotBeforeMs` 那一段）。
-            // 也就是说这套协议把"§31 里旧 `Select` 顺手做掉的那件事"接了过来，
-            // 而不是把它禁掉。
-            return PlanFirstIntentReading.Wait(PlanWaitCause.PlanWaitStep, step.AdvancedToMs);
-        }
-
-        var action = step.Action;
-        if (!action.HasAction)
-        {
-            // 一等 `Wait` 动作：方案判断此刻不该出手，`WaitUntilMs` 就是下一次复查时刻。
-            return PlanFirstIntentReading.Wait(PlanWaitCause.PlanWaitStep, action.WaitUntilMs);
-        }
-
-        PlanIntentLane lane;
-        switch (action.Kind)
-        {
-            case PlanActionKind.Gcd:
-                lane = PlanIntentLane.Gcd;
-                break;
-            case PlanActionKind.Ogcd:
-                lane = PlanIntentLane.Ogcd;
-                break;
-            // 物品/药水/等待都不是两条 lane 职责内的动作：没有归属就报 `NoLane`，
-            // 而不是硬塞进某一条 lane（那会让那条 lane 去交一个它不会交的动作）。
-            default:
-                return PlanFirstIntentReading.Wait(PlanWaitCause.NoLane, nowMs);
-        }
-
-        // **这里**不判"宿主这一帧还有没有编织插槽"。
-        //
-        // 我一度在这里加过一道 `!window.OgcdQueueOpen && window.WeavesThatFit <= 0` 的门，
-        // 理由是"方案说有 oGCD、宿主发不出去，那一格就白空了"。**那道门是错的，已删**：
-        // 让路本来就已经消费了同一条宿主事实——`PlanFirstIntentGate.MustYield` 的
-        // `otherLaneCanSubmit` 参数传的就是 `frame.ExecutionWindow.CanSubmitOgcd`。
-        // 在签发处再判一次，等于给同一件事造第二个真相源，而两者对"报了窗口但没有插槽"
-        // 与"整份窗口都没报"这两种情形的判断并不一致：夹具里 `GcdRemainingMs = 0`
-        // （GCD 已就绪、这一帧一个编织都塞不下）会被这道门读成"不许签"，
-        // 于是**首动作是 oGCD 的方案在测试夹具里根本签不出来**——`PlanFirstIntentTests`
-        // 里钉着 token 形状的那几条因此整片变红，而它们与这条门想防的症状毫无关系。
-        //
-        // 结论：签发只回答"方案说了什么、这一发此刻合不合法"；"这一帧能不能交出去"
-        // 归宿主窗口与 `ExecutionWindowGates`，"要不要让路"归 `MustYield`。三者各管一段。
-
-        // **"包不认识这个动作"与"这一发该等"在这里合成为 `Illegal`，由 lane 再拆一次。**
-        //
-        // 桥分不开这两件事（`IsLegal` 对两者都只说"不合法"），而 lane 分得开：它要按机制 id
-        // 反查 catalog（`BardActions.TryFindByCanonicalId`）、要按 lane 判动作族、要判目标还在不在。
-        // 所以拆分的责任放在 lane（`BardResolver.TryResolveFirstIntent` 的五个理由），
-        // 桥只诚实报"方案点名了这一发，但此刻进不去"。**旧实现连这一档都没有**：
-        // 它返回 `false`，于是"方案说不合法"与"没有方案"完全同形。
-        if (!_kernel.IsLegal(ProjectedState, action, out _))
-            return PlanFirstIntentReading.Wait(PlanWaitCause.Illegal, nowMs);
-
-        // **两个时刻，必须分开**（计划 §5.1）。
-        //
-        //   ① `NotBeforeMs`   = 可以向宿主提交的最早时刻（窗口里就能交）
-        //   ② `EffectiveAtMs` = 这一发生效的时刻（GCD 周期边界）
-        //
-        // 真实宿主的窗口是 500 ms：`CanSubmitGcd` 在 `GcdRemainingMs <= 500` 时为真，
-        // 也就是说提交时刻可以比生效时刻**早整整一个窗口**。旧实现把 `NotBeforeMs` 写成
-        // `nowMs`、`ExpiresAtMs` 写成 `nowMs + GcdDurationMs`，于是"能交"与"生效"是同一个数——
-        // 那一格提前排队的动作在读数里永远说自己"现在就生效了"。
-        //
-        // 现在：GCD 的可提交时刻 = 下一个 GCD 边界往前推一个队列窗口（宿主真的会收下的最早时刻），
-        // 生效时刻 = 那个 GCD 边界。窗口还没开时返回等待，`NextReviewMs` 就是可提交时刻。
-        var gcdDurationMs = ProjectedState.GcdDurationMs;
-        var effectiveAtMs = lane == PlanIntentLane.Gcd
-            ? PlannerClock.IsKnown(ProjectedState.NextGcdAtMs) && ProjectedState.NextGcdAtMs > nowMs
-                ? ProjectedState.NextGcdAtMs
-                : nowMs
-            : nowMs;
-        var queueWindowMs = window.GcdQueueOpenMs ?? 0;
-        // **倒计时里的预拉**：宿主说"还有 N 毫秒开怪"时，这一发的生效时刻就在开怪之后，
-        // 而"现在"还没进战斗。不让它提前交出去，预铺 DoT 就永远落在开怪之后，等于放弃了一整格。
-        //
-        // 只放宽 `NotBeforeMs`（可提交时刻），`EffectiveAtMs` 仍是真实生效时刻：
-        // 动作在倒计时里被排进队列，真正落地要等 GCD 转好——计划 §5 要求"可排队"与
-        // "已生效"分开，这两个字段就是那条线。是否真的是预拉动作由 lane 标记
-        // （`ActionIntent.PrePull`），宿主只认那个标记，所以这里放宽不会被当成"随便出手"。
-        if (window.PrePullOpenMs is not null)
-        {
-            var prePullToken = new PlanFirstIntentToken(
-                action.ActionId,
-                lane,
-                nowMs,
-                nowMs + gcdDurationMs,
-                action.Target.Enemy,
-                planVersion,
-                nowMs)
-            {
-                EffectiveAtMs = effectiveAtMs,
-                IsPrePull = true
-            };
-            return PlanFirstIntentReading.Action(in prePullToken, nowMs);
-        }
-        var notBeforeMs = lane == PlanIntentLane.Gcd
-            ? Math.Max(nowMs, effectiveAtMs - queueWindowMs)
-            : nowMs;
-
-        // 窗口还没开：不是"没方案"，也不是"这一发不合法"，是**还不到交的时刻**。
-        // 这一档必须能数出来——它就是"提前一拍排队"的全部工作量所在。
-        if (notBeforeMs > nowMs)
-            return PlanFirstIntentReading.Wait(PlanWaitCause.QueueWindowNotOpen, notBeforeMs);
-
-        var token = new PlanFirstIntentToken(
-            action.ActionId,
-            lane,
-            notBeforeMs,
-            nowMs + gcdDurationMs,
-            action.Target.Enemy,
-            planVersion,
-            nowMs)
-        {
-            EffectiveAtMs = effectiveAtMs
-        };
-        return PlanFirstIntentReading.Action(in token, nowMs);
-    }
+    public PlanFirstIntentReading ReadFirstIntent(long nowMs, long planVersion, in ExecutionWindow window) =>
+        _intents.ReadFirstIntent(nowMs, planVersion, in window);
 
     /// <summary>
     /// **记下"首动作已经交出去了"**，于是下一帧不再从同一格重签。
-    ///
-    /// <para>
-    /// 首动作 token 回答的是"这一帧该由哪条 lane 交出哪一个动作"。它说"哪一个"就隐含
-    /// "交出去之后这一步就过去了"——否则同一条方案会在它的**整个视界**里每帧重签同一发。
-    /// 视界通常是两秒（三到四发 GCD），症状是"方案说先补伶仃、结果连补三次"。
-    /// </para>
-    /// <para>
-    /// 今天这条路径只在 <c>Own</c> 分支命中时被调用（<see cref="BardResolver"/>）。**没有它
-    /// 也能跑**，因为视界到点会整体换方案；那正是这个缺陷此前没被发现的原因——它被
-    /// "视界很短"掩盖着，一旦有人把视界放长（或者方案里有多步）就立刻露出。
-    /// </para>
-    /// <para>
-    /// 只推进一格而不是清空：方案里剩下的步仍然要按顺序交出去。推进到末尾之后
-    /// <see cref="PlanCacheEntry.AlignTo"/> 会返回 null，取首动作自然变成"没有"。
-    /// </para>
+    /// 实现见 <see cref="BardFirstIntentPort.ConsumeFirstIntent"/>。
     /// </summary>
-    public void ConsumeFirstIntent()
-    {
-        if (_cache.Entry is not { } entry)
-            return;
-
-        _cache.Store(entry.AdvanceCursor());
-    }
+    public void ConsumeFirstIntent() => _intents.ConsumeFirstIntent();
 
     /// <summary>
     /// **本帧决策面：把当帧观测投影成规划起点，然后做一次有预算搜索。**
@@ -957,7 +695,7 @@ public sealed class BardPlannerBridge
 
         var now = frame.Header.SampledAtMs;
         var horizonMs = now + EventHorizonMs;
-        _state = Project(observation, frame, horizonMs);
+        _state = Project(observation, frame);
         ProjectedState = _state;
         AdvanceCount++;
 
@@ -982,7 +720,7 @@ public sealed class BardPlannerBridge
     }
 
     /// <summary>
-    /// 把当帧观测投影成规划起点状态。
+    /// 把当帧观测投影成规划起点状态（实现搬到了 <see cref="BardStateProjector"/>）。
     ///
     /// <para>
     /// **这个投影放在包内，不放在共享内核里**：内核（`AEAssist.ACR.Shared/Planning/`）
@@ -995,898 +733,8 @@ public sealed class BardPlannerBridge
     /// 判成合法或非法，而两种结果都没有可见症状。
     /// </para>
     /// </summary>
-    private PlannerState Project(BardObservation observation, ICombatFrame frame, long horizonMs)
-    {
-        // **起点是 `EmptyUnknown`，不是 `CreateStart`。**
-        //
-        // `CreateStart` 是训练/教师夹具的起点：满层复唱、满资源、量谱写 11 个"已知的 0"、
-        // `CombatEndMs` 取构造视界。那些假设对离线标签成立（"这一场从头开始"），
-        // 对生产帧是**编造**：玩家可能正在冷却、正在读条、量谱可能根本读不到。
-        // 计划 §5.1 的原话就是"不得从 `CreateStart()` 带出满 CD、满资源、预设歌或完整状态时长"。
-        _gaps.Clear();
-        var state = _kernel.EmptyUnknown();
-        var facts = observation.State;
-
-        state.NowMs = facts.NowMs;
-
-        // **`CombatEndMs` 保持 `UnknownMs`：视界不是战斗终点**（计划 §6.2 ①）。
-        // 终点未知时的编码就是"未知"，不是"h"。把 h 写进来会让 `TerminalValue` 在视界处
-        // 返回 0，于是"叶子价值没估"从读数上整个消失。
-        // 真正需要"在 h 处收住"的地方（搜索打分）由 `PlanScoringWindow` 显式裁剪并报 `IsTruncated`。
-        ProjectHealth(ref state, in facts);
-        ProjectDurations(frame, ref state);
-        ProjectCountdown(frame, ref state);
-        ProjectSelf(frame, ref state, in facts);
-        ProjectGauge(ref state, frame);
-        ProjectRecastGroups(frame, ref state);
-        ProjectInFlight(frame, ref state);
-        ProjectGaps(frame);
-        ProjectTargets(frame, ref state, in facts);
-        // **开关层**（用户 2026-11-03 第 ① 条）：这一帧在不在爆发窗里。
-        //
-        // 判据分两级，顺序不能反：
-        // ① **时间轴说了算**（`schedule.burstWindows`）：用户要的那种场景——"开场立即进入爆发 /
-        //    0s、150s 进，30s、180s 退"——是**场景事实**，只有副本的轴知道。声明了 `Allowed`
-        //    就是要求开，声明了 `Forbidden` 就是不许开（压过 `Allowed`）。
-        // ② 时间轴没说话（没声明、或这段落在声明之外）才退回状态自己的答案（见 `BardBurstWindow`）：
-        //    身上挂着开关状态 ⇒ 窗在跑；开关全部在冷却里 ⇒ 窗关着；有开关转好了 ⇒ 窗开着。
-        //
-        // **不读队伍支援窗的相位**：那是拿一条全局 120 秒周期假装知道副本，
-        // 用它在 `--ai-run` 的 `timed-burst` 阶段直接判错（见计划文档 S3b-①）。
-        var declaredBurst = observation.Timeline.BurstAllowanceAt(facts.TimelineElapsedMs ?? state.NowMs);
-        state.InBurstWindow = declaredBurst ?? BardBurstWindow.IsOpen(in state);
-        state.BurstWindowKnown = true;
-        // **时间轴进状态（W4a 改动 1）。**
-        //
-        // 放在最后一步：前面的投影都可能往 `_gaps` 里写缺口，而时间轴投影自己也要报截断计数，
-        // 放在最后能让"这一帧到底读到了多少"集中在同一次出口里。
-        //
-        // `observation.Timeline` 是策略每帧推进来的那一份（与 `BardPolicy.Timeline` 同一对象），
-        // 不是从帧里读的——时间轴是宿主发布的**声明**，不随帧变化。
-        TimelineProjection = BardTimelineProjection.Project(ref state, observation.Timeline, in facts);
-        if (TimelineProjection.Dropped > 0)
-            _gaps.Add(BardProjectionMatrix.TimelineEvents + ":truncated");
-
-        ProjectionGaps = _gaps.ToArray();
-
-        return state;
-    }
-
-    /// <summary>
-    /// **血量与死亡**：观测层只给**百分比**，所以按 100 缩放成自洽的相对量。
-    ///
-    /// <para>
-    /// 机制判据（"会不会死"）只用比例，所以这个换算不引入误差；但它**不能**当真实 HP
-    /// 用在伤害计算上——那属于 P3 的伤害模型，不在这里。
-    /// </para>
-    /// <para>
-    /// 读不到百分比时**留 0 并且不假装满血**：`state.Hp = 0` 在机制判据里就是"一个打就死"，
-    /// 那是保守方向；写 100 会让"会不会死"这个判据永远说不会。
-    /// </para>
-    /// </summary>
-    private void ProjectHealth(ref PlannerState state, in BardState facts)
-    {
-        state.MaxHp = 100;
-        state.Hp = facts.IsDead ? 0u : (uint)Math.Clamp(facts.PlayerHpPercent, 0, 100);
-        state.IsDead = facts.IsDead;
-    }
-
-    /// <summary>
-    /// GCD 剩余、动画锁、读条：**读得到就照搬，读不到留 `UnknownMs`**。
-    ///
-    /// <para>
-    /// 这里最关键的一条是"读不到 ≠ 0"。`UnknownMs` 在 `IsLegal` 里会让 GCD lane 拒绝起手
-    /// （不知道能不能按就先不按），而 0 会让它立刻放行——后者等于在观测缺失时连打两个 GCD。
-    /// 旧的 `BardObservation` 把 `window.GcdRemainingMs ?? 0` 记进 `BardState`，
-    /// 于是"窗口没给"与"GCD 已就绪"在投影里无法区分；本方法因此直接读帧，
-    /// 不看那个已经丢掉可空性的读数。
-    /// </para>
-    /// </summary>
-    /// <summary>
-    /// 倒计时：**把"还有多久开怪"投影成状态里的一等事实**。
-    ///
-    /// <para>
-    /// 两个来源都要看，缺一不可：
-    /// </para>
-    /// <list type="number">
-    /// <item><description><c>Encounter.InCombat == true</c> ⇒ 一定不在倒计时里。**抢开**走的正是这条路：
-    /// 队友在倒计时还剩两秒时把 Boss 拉起来，于是 <c>InCombat</c> 先翻真、<c>CountdownRemainingMs</c>
-    /// 还可能残留一帧。这里让 <c>InCombat</c> 优先，投影立刻变成"正常战斗"，
-    /// 预拉门整段不参与——ACR 因此不会还按"离开怪还有 1.2 秒"去排那几发预拉。</description></item>
-    /// <item><description>否则读 <c>CountdownRemainingMs</c>；为负或缺失 ⇒ 没有倒计时。</description></item>
-    /// </list>
-    /// <para>
-    /// **`InCountdown` 与数值分开写**：<c>long</c> 的默认 0 含义是"刚好归零"，那恰好是
-    /// 最危险的一档（所有动作都该合法）。用独立的位说清"有没有倒计时这回事"。
-    /// </para>
-    /// </summary>
-    private static void ProjectCountdown(ICombatFrame frame, ref PlannerState state)
-    {
-        var encounter = frame.Encounter;
-        if (encounter.InCombat == true
-            || encounter.CountdownRemainingMs is not { } remaining
-            || remaining < 0)
-        {
-            state.InCountdown = false;
-            state.CountdownRemainingMs = PlannerClock.UnknownMs;
-            return;
-        }
-
-        state.InCountdown = true;
-        state.CountdownRemainingMs = remaining;
-    }
-
-    private static void ProjectDurations(ICombatFrame frame, ref PlannerState state)
-    {
-        var window = frame.ExecutionWindow;
-        // 读不到时**同时**写未知哨兵与未知位。只写哨兵不够：`IsGcdReady` 是
-        // `GcdRemainingMs <= 0`，而哨兵是 `long.MinValue`，于是"读不到"会被读成
-        // "已经就绪"——正好是 §5.1 禁止的缺值归一。数值留哨兵是为了让漏判未知的
-        // 代码一眼算出离谱数，位是为了让真正的判定拿得到真相。
-        if (window.GcdRemainingMs is { } gcdRemaining)
-        {
-            state.GcdRemainingMs = Math.Max(0, gcdRemaining);
-            state.GcdRemainingUnknown = false;
-        }
-        else
-        {
-            state.GcdRemainingMs = PlannerClock.UnknownMs;
-            state.GcdRemainingUnknown = true;
-        }
-
-        if (window.AnimationLockRemainingMs is { } animationLock)
-        {
-            state.AnimationLockRemainingMs = Math.Max(0, animationLock);
-            state.AnimationLockUnknown = false;
-        }
-        else
-        {
-            state.AnimationLockRemainingMs = PlannerClock.UnknownMs;
-            state.AnimationLockUnknown = true;
-        }
-
-        // 织入容量：**宿主报了才写，没报就保持"未知"**。
-        //
-        // 极性刻意与上面两项相反：`GcdRemainingUnknown` 的默认值必须等于"已知"（否则所有直接
-        // 写数值的调用点一夜之间变成未知），而这里的默认值必须等于"不拦"（否则所有不填它的
-        // 调用点会以为一格都织不进去，能力技整批消失）。
-        //
-        // 判据用 `GcdQueueOpenMs` 而不是 `WeavesThatFit` 本身：后者是无符号的 `int`，
-        // "宿主算出来是 0"与"没人算过"在它上面同形；而队列窗口只有真宿主会填
-        // （`CalculateWindow` 每次都写 `(long)ActionQueueWindowMs`），夹具构造的
-        // `ExecutionWindow` 留 null。这正是"这条读数存不存在"该问的问题。
-        if (window.GcdQueueOpenMs is not null)
-        {
-            state.WeaveSlotsAvailable = Math.Max(0, window.WeavesThatFit);
-            state.WeaveCapacityKnown = true;
-        }
-        else
-        {
-            state.WeaveSlotsAvailable = 0;
-            state.WeaveCapacityKnown = false;
-        }
-
-        // GCD 单槽时长：帧报了就用帧的（技能速度会改它），没报**保留** `EmptyUnknown` 给的
-        // 模型常数。这里与上面两项不同——那一项读不到必须留未知，因为"能不能按"取决于它；
-        // 而单槽时长只影响"按了以后多久能再按"的估值，用模型常数是**有意的保守近似**，
-        // 不是把缺失读成 0。所以它没有未知位，矩阵里标 `Derived`。
-        if (window.GcdDurationMs is { } gcdDuration && gcdDuration > 0)
-            state.GcdDurationMs = gcdDuration;
-
-        // 读条：`IsCasting` 为真且两个字段都可读才填；否则按"没在读条"填 0。
-        // 这里 0 是**正确的**已知值（不是缺省值）：玩家没有读条是绝大多数帧的常态，
-        // 而 `CastRemainingMs = 0` 在 `IsLegal` 里就是"没有读条挡着"。
-        var casting = frame.Player.IsCasting == true;
-        state.CastActionId = casting ? (int)(frame.Player.CastActionId ?? 0u) : 0;
-        state.CastRemainingMs = casting ? Math.Max(0, frame.Player.CastRemainingMs ?? 0) : 0;
-        state.CastInterruptible = false;
-    }
-
-    /// <summary>
-    /// **自身状态表**：帧里挂在玩家身上的每一条都进 `SelfStatuses`。
-    ///
-    /// <para>
-    /// 旧投影一条都不填，于是 `BardMechanics` 的所有 proc 前提（鹰眼、弹幕、爆破箭、
-    /// 共鸣箭、返场余音）在推演里恒为"没有"，那些动作在搜索域里**结构上不可达**。
-    /// 那不是"少了一点精度"，是搜索域缺一整块。
-    /// </para>
-    /// <para>
-    /// 到期未知的状态**不填**而不是填一个 0：`PlanStatusSlot.IsActiveAt` 本来就对未知到期返回
-    /// false，填一条未知到期的反而会占掉一个槽位（容量 16）并把真正已知的挤出去。
-    /// </para>
-    /// </summary>
-    private void ProjectSelf(ICombatFrame frame, ref PlannerState state, in BardState facts)
-    {
-        var playerId = frame.Player.ObjectId;
-        if (playerId == 0)
-            return;
-
-        foreach (var status in frame.Statuses.Span)
-        {
-            if (status.TargetObjectId != playerId || status.StatusId == 0)
-                continue;
-            if (state.SelfStatusCount >= PlanCapacity.SelfStatuses)
-            {
-                _droppedSelfStatuses++;
-                continue;
-            }
-
-            state.SelfStatuses[state.SelfStatusCount++] = new PlanStatusSlot
-            {
-                StatusId = status.StatusId,
-                ExpiresAtMs = status.RemainingMs is { } remaining
-                    ? facts.NowMs + Math.Max(0, remaining)
-                    : PlannerClock.UnknownMs,
-                Stacks = status.Stacks ?? 0,
-                SourceObjectId = status.SourceObjectId ?? 0,
-                CanDispel = status.CanDispel == true,
-                Stamp = PlanFactStamp.Observed,
-                // 自身状态上没有"跳伤倍率"这回事：它是敌人的 DoT 才有的面板读数。
-                // 锁定它只会给一条与伤害无关的 slot 编一个不存在的数，保持未锁定。
-                DotSnapshot = PlanDotSnapshot.Unlocked
-            };
-        }
-    }
-
-    /// <summary>
-    /// **量谱**：只在帧真的给了量谱时填，读不到时**一个字段都不进表**。
-    ///
-    /// <para>
-    /// 这与 `CreateStart` 的"写 11 个已知的 0"是两种不同的断言：
-    /// 写 0 = "我知道它现在是 0"；不进表 = "我不知道"。`TryGetGauge` 返回 false
-    /// 会让依赖它的动作判不合法，而填 0 会让"没在唱歌"这个结论凭空成立。
-    /// </para>
-    /// <para>
-    /// 帧契约的 `BardGauge` 只有 `ActiveSong / SongRemainingMs / Repertoire / SoulVoice /
-    /// Coda1..3 + LastSong`，**没有 Muse/Ethos 与 GlobalProcTicks**，所以那两行在
-    /// <see cref="BardProjectionMatrix"/> 里标 `Absent`——不是这一帧没读到，是结构上没有。
-    /// </para>
-    /// </summary>
-    private void ProjectGauge(ref PlannerState state, ICombatFrame frame)
-    {
-        if (frame.JobGauge?.Bard is not { } gauge)
-        {
-            _gaps.Add(BardProjectionMatrix.ActiveSong);
-            return;
-        }
-
-        SetGauge(ref state, PlanGaugeField.ActiveSong, (int)gauge.ActiveSong);
-        SetGauge(ref state, PlanGaugeField.SongRemainingMs, (int)Math.Max(0, gauge.SongRemainingMs));
-        SetGauge(ref state, PlanGaugeField.Repertoire, gauge.Repertoire);
-        SetGauge(ref state, PlanGaugeField.SoulVoice, gauge.SoulVoice);
-
-        // 尾声按**种类**填，不按槽位顺序填。
-        //
-        // 两侧的分组维度不一样：内核的 `CodaMage/CodaArmy/CodaWanderer` 是**三种尾声各一位**，
-        // 而帧的 `Coda1/2/3` 是**三个槽**（谁先拿到谁占前面）——`FrameQuery.CodaCount` 数的就是
-        // "三个槽里有几个非 None"，与槽号无关。所以 `Coda2 == Mage` 时那个 Mage 必须落到
-        // `CodaMage`，按位置写成 `CodaArmy = (Coda2 == Army ? 1 : 0)` 会把它**整个丢掉**，
-        // 而丢掉的后果是尾声计数少一：`RadiantFinale` 的层数与 `Apex Arrow` 的门都跟着错，
-        // 读数上只表现为"那两发偶尔不合法"。
-        var hasMage = gauge.Coda1 == BardCoda.Mage || gauge.Coda2 == BardCoda.Mage || gauge.Coda3 == BardCoda.Mage;
-        var hasArmy = gauge.Coda1 == BardCoda.Army || gauge.Coda2 == BardCoda.Army || gauge.Coda3 == BardCoda.Army;
-        var hasWanderer = gauge.Coda1 == BardCoda.Wanderer
-            || gauge.Coda2 == BardCoda.Wanderer
-            || gauge.Coda3 == BardCoda.Wanderer;
-        SetGauge(ref state, PlanGaugeField.CodaMage, hasMage ? 1 : 0);
-        SetGauge(ref state, PlanGaugeField.CodaArmy, hasArmy ? 1 : 0);
-        SetGauge(ref state, PlanGaugeField.CodaWanderer, hasWanderer ? 1 : 0);
-    }
-
-    /// <summary>
-    /// **复唱组层数**：按帧的动作状态表逐组填真实充能。
-    ///
-    /// <para>
-    /// 这条是 §5.1 最直接的落点。`EmptyUnknown` 给所有组 0 层（"不知道还有没有层"），
-    /// 而 0 层会让**所有带复唱的动作用不了**——搜索域只剩等待。所以必须逐组问一遍：
-    /// </para>
-    /// <list type="bullet">
-    /// <item><description>帧的动作条目带 `RecastGroup` 且 `CurrentCharges` 可读 ⇒ 按组号填层数，
-    /// 并用 `NextChargeRemainingMs` 推下一层到期；</description></item>
-    /// <item><description>读不到 ⇒ 该组保持 0 层 + `Unknown` 戳。**这是有意的**：
-    /// 不知道有没有层就别按，比少按一次糟得多（计划 §5.1 的"决定合法性的未知 ⇒ 不提交"）。</description></item>
-    /// </list>
-    /// <para>
-    /// 同一组有多条动作条目时取**最大层数**：失血箭一族三个动作共享组 9，
-    /// 任意一条报出的层数都是同一个数的读数，而它们之间可能只回填了一部分。
-    /// 取最大而不是"第一条"是为了不因为表序就丢掉信息。
-    /// </para>
-    /// </summary>
-    private void ProjectRecastGroups(ICombatFrame frame, ref PlannerState state)
-    {
-        var states = frame.ActionStates.Span;
-        if (states.IsEmpty)
-            return;
-
-        foreach (var action in states)
-        {
-            if (action.CurrentCharges is not { } current)
-                continue;
-            if (GroupKeyOf(in action) is not { } groupKey)
-                continue;
-
-            for (var slot = 0; slot < state.RecastGroupCount; slot++)
-            {
-                ref var group = ref state.RecastGroups[slot];
-                if (group.GroupKey != groupKey)
-                    continue;
-
-                // 同一组可能有多条动作条目（失血箭一族共享组 9），取**最大层数**：
-                // 任意一条报的都是同一个数的读数，取最大是为了不因为表序就丢掉信息。
-                //
-                // **判据不能只写 `current > group.Charges`。** 起点 `EmptyUnknown` 把每组置成
-                // 0 层 + `Unknown` 戳，而"0 层正在转"的组观测到的层数也是 0——`0 > 0` 为假，
-                // 于是那个组**一次都不会被写**：层数永远 0、`NextChargeAtMs` 永远是 `UnknownMs`。
-                // 后果分两段：`IsLegal` 认为那条 oGCD 永远不合法（它一次都不会被排进方案），
-                // 而 `BardMechanics` 的 `ChargeRestored` 又靠这个时刻排序、`IsKnown` 为假就
-                // `continue`——于是方案的时间轴上**根本没有这些 oGCD 的就绪时刻**。
-                // 实测（oGCD 插槽帧、41 个复唱组）：880 次组观测里 506 次是这种
-                // "0 层 + Unknown"，覆盖 16 个组；修好后是 195 次、5 个组，而"已知到期时刻"
-                // 的观测从 10 次升到 307 次——**状态终于带上了 oGCD 的恢复时刻**。
-                // 注意：这一条**没能**把 oGCD 覆盖率推上去（probe 读数 handed 22 → 21），
-                // 它修的是"状态里那一格是不是未知"，不是"方案会不会去用它"。
-                // 所以判据是"这一组本帧还没被观测过"或"层数更高"，不是"层数更高"。
-                if (current > group.Charges || group.Stamp != PlanFactStamp.Observed)
-                {
-                    var perCharge = action.CooldownDurationMs is > 0 and var duration
-                        ? Math.Max(group.PerChargeMs, duration)
-                        : group.PerChargeMs;
-                    group.Charges = current;
-                    group.NextChargeAtMs = action.NextChargeRemainingMs is { } next && next > 0
-                        ? state.NowMs + next
-                        : current >= group.MaxCharges
-                            ? PlannerClock.UnknownMs
-                            : state.NowMs + perCharge;
-                    group.Stamp = PlanFactStamp.Observed;
-                }
-
-                break;
-            }
-        }
-    }
-
-    /// <summary>
-    /// 把帧里的一个动作状态归到内核的复唱组键。
-    ///
-    /// <para>
-    /// **必须按动作 id 查事实表，不能拿帧里的 `RecastGroup` 直接比。** 那个字段是游戏自己的
-    /// 冷却组下标，而内核的组键是 <see cref="BardActionTable.GroupKeyOf"/> 派生的：GCD/失血箭族
-    /// 两档（57/9）碰巧同值，但**独占动作在内核里是 `100 + 动作 id`**，游戏侧报的是 -1/0。
-    /// 直接比的结果是所有独占组永远填不上——而那些组正是一大半 oGCD 的复唱，读数上
-    /// 只表现为"那些动作从来不合法"，很难归因。
-    /// </para>
-    /// </summary>
-    private static int? GroupKeyOf(in ActionStateSnapshot action)
-    {
-        if (action.CanonicalId == 0)
-            return null;
-        return BardActionTable.Find((int)action.CanonicalId) is { } spec
-            ? BardActionTable.GroupKeyOf(spec)
-            : null;
-    }
-
-    /// <summary>
-    /// **在途动作**：从执行历史里取还没定论的那些，按 `AttemptId` 折叠成一条。
-    ///
-    /// <para>
-    /// 计划 §5.5 的第一条要求：`BardObservation` 直接数 `Submitted` 是**追加式历史的误读**
-    /// ——同一个 attempt 后面还会追加 `Confirmed`/`Rejected`，旧的那条 `Submitted` 并不会消失。
-    /// 所以这里按 `AttemptId` 归并，**取终态**：有 `Confirmed`/`Rejected`/`TimedOut`
-    /// 就不再是"在途"，只有真正没定论的才进表。
-    /// </para>
-    /// <para>
-    /// 没有任何 id 的条目（宿主没给 `AttemptId`）按 `(ActionId, OccurredAtMs)` 也归不了，
-    /// 只能逐条看待：它们各自进表，宁可多条也不许把两条不同的提交合并成一条。
-    /// </para>
-    /// </summary>
-    private void ProjectInFlight(ICombatFrame frame, ref PlannerState state)
-    {
-        var history = frame.ExecutionHistory;
-        var entries = history.Entries.Span;
-        if (entries.IsEmpty)
-            return;
-
-        // `CutoffMs > 0` 表示历史被截断过：表里看到的"没有在途"不等于"真的没有"。
-        // 这个缺口由 `ProjectionGaps` 单独记，这里不做补偿性猜测。
-        for (var index = 0; index < entries.Length; index++)
-        {
-            var entry = entries[index];
-            if (entry.State != ExecutionHistoryState.Submitted)
-                continue;
-
-            // 同一个 attempt 的后续条目会覆盖前面的：后出现的更接近终态。
-            var settled = false;
-            for (var later = index + 1; later < entries.Length; later++)
-            {
-                var next = entries[later];
-                if (next.AttemptId != entry.AttemptId)
-                    continue;
-                if (next.State is ExecutionHistoryState.Confirmed
-                    or ExecutionHistoryState.Rejected
-                    or ExecutionHistoryState.Cancelled
-                    or ExecutionHistoryState.TimedOut)
-                {
-                    settled = true;
-                    break;
-                }
-            }
-
-            if (settled)
-                continue;
-
-            if (state.InFlightCount >= PlanCapacity.InFlight)
-            {
-                _droppedInFlight++;
-                break;
-            }
-
-            state.InFlight[state.InFlightCount++] = new PlanInFlightEntry
-            {
-                Action = PlanAction.Wait(entry.EffectiveAtMs),
-                AttemptId = entry.AttemptId.Sequence,
-                SubmittedAtMs = entry.OccurredAtMs,
-                EffectiveAtMs = entry.EffectiveAtMs,
-                // **在途项上这个字段恒未知**——见 `PlanInFlightEntry.ObservedConfirmedAtMs`
-                // 的 P2 评审 N2 裁决：有确认记录 ⇒ 已结算 ⇒ 不在在途表里。
-                ObservedConfirmedAtMs = PlannerClock.UnknownMs,
-                State = PlanInFlightState.Submitted
-            };
-        }
-    }
-
-    /// <summary>
-    /// **把这一帧的"没读到"记成缺口**（§5.1 最后一句"history gap 可见"）。
-    ///
-    /// <para>
-    /// 只记**会因为缺它而改变决策**的那几项。把所有可空字段都记一遍的后果是清单永远非空、
-    /// 于是没有人再看它——一份总是报警的清单与没有清单等价。
-    /// </para>
-    /// </summary>
-    private void ProjectGaps(ICombatFrame frame)
-    {
-        var window = frame.ExecutionWindow;
-        if (window.GcdRemainingMs is null)
-            _gaps.Add(BardProjectionMatrix.GcdRemainingMs);
-        if (window.AnimationLockRemainingMs is null)
-            _gaps.Add(BardProjectionMatrix.AnimationLockRemainingMs);
-
-        // 执行历史被截断：表里"没有在途"不等于"真的没有"。
-        if (frame.ExecutionHistory.CutoffMs > 0)
-            _gaps.Add(BardProjectionMatrix.HistoryCutoffMs);
-
-        // 事件源丢过事件：与上一项同理，但成因不同（宿主丢批 vs 本地剪枝），分开记。
-        if (frame.Events.Loss.Kind != EventLossKind.Complete)
-            _gaps.Add(BardProjectionMatrix.HistoryCutoffMs + ":event-loss");
-
-        // 帧头没有会话号 ⇒ 无法证明"同一个 ObjectId 是同一场里的那个"。
-        if (frame.Header.RuntimeSessionId == 0)
-            _gaps.Add(BardProjectionMatrix.SessionEpoch);
-    }
-
-    private void ProjectTargets(ICombatFrame frame, ref PlannerState state, in BardState facts)
-    {
-        // 属性/字段不能直接按 `in` 传给方法（CS8156），所以先落地成局部变量。
-        // 这不复制整个 BardState —— `BardTarget` 本身很小，且投影本来就要读它们。
-        var current = facts.CurrentTarget;
-        var focusA = facts.FocusTargetA;
-        var focusB = facts.FocusTargetB;
-
-        _targets.BeginFrame();
-
-        // **先投当前目标与两个焦点，再按最大血量补满到 8 个。**
-        //
-        // 顺序不是随意的：前三个位置有语义（0 = 当前目标、1/2 = 时间轴声明的主/副焦点），
-        // 而 3 起是"这一帧能看到的其他敌对单位"（用户：通常第 3 个开始是临时小怪）。
-        // 所以不能简单"按血量排序取前 8"——那会把当前目标挤到随机位置，
-        // 而 `PlanFeatures` 的下标含义、以及 `BardTargetModelTests` 里
-        // "当前目标在槽 0" 的既有契约都依赖它。
-        AddTarget(frame, ref state, in current, facts.NowMs);
-        AddTarget(frame, ref state, in focusA, facts.NowMs);
-        AddTarget(frame, ref state, in focusB, facts.NowMs);
-
-        // 有空位时，用帧上其余敌对单位按**最大血量降序**补满。
-        if (state.EnemyCount < PlanCapacity.Enemies)
-            AddRemainingTargets(frame, ref state, facts.NowMs);
-
-        _targets.EndFrame();
-    }
-
-    /// <summary>
-    /// 把帧上其余**敌对、可选中、未死**的实体按最大血量降序补进空闲槽位。
-    ///
-    /// <para>
-    /// 用户提出实际战斗可能有多个目标、但通常第 3 个起是临时小怪，且要求
-    /// "为减少计算量最多考虑 8 个目标，按最大血量排序，多余的直接忽略"。
-    /// 这一支就是那个排序：血量最大的先占槽，超出的进 <see cref="DroppedTargets"/>。
-    /// </para>
-    /// <para>
-    /// 排序键是 `(MaxHp 降序, ObjectId 升序)`。**第二个键不能省**：
-    /// `frame.Entities` 的顺序不保证跨帧稳定，只按血量排会让两个同血量的单位
-    /// 在两帧之间交换槽位，而特征行按位置取值——那个抖动会直接喂进模型。
-    /// 用 `ObjectId` 当决胜键是确定的，且同一场战斗里它不变。
-    /// </para>
-    /// <para>
-    /// 判据是"敌对 + 可选中 + 未死"，与 <c>FrameQuery.CountHostileHits</c> 同口径。
-    /// **不等同于 `IsAttackable`**：后者还要求这个槽位是当前目标或焦点
-    /// （见 <c>BardTarget.IsAttackable</c>），而这里要的正是"其余那些"。
-    /// </para>
-    /// </summary>
-    private void AddRemainingTargets(ICombatFrame frame, ref PlannerState state, long nowMs)
-    {
-        var free = PlanCapacity.Enemies - state.EnemyCount;
-        if (free <= 0)
-            return;
-
-        var entities = frame.Entities.Span;
-
-        // 候选下标放栈上：一屏敌对单位最多几十个，固定 64 足够；
-        // 溢出的部分直接不参与（它们都是血量靠后的小怪，本来也会被 8 槽截掉）。
-        var capacity = Math.Min(entities.Length, MaxRemainingCandidates);
-        Span<int> candidates = stackalloc int[capacity];
-        var count = 0;
-        for (var index = 0; index < entities.Length && count < capacity; index++)
-        {
-            var entity = entities[index];
-            if (entity.IsHostile != true || entity.IsTargetable != true || entity.IsDead == true)
-                continue;
-            if (AlreadyProjected(ref state, entity.ObjectId))
-                continue;
-            candidates[count++] = index;
-        }
-
-        if (count == 0)
-            return;
-
-        // 插入排序（候选很少，且**必须稳定**：同血量同 ObjectId 只可能来自重复条目）。
-        for (var index = 1; index < count; index++)
-        {
-            var pending = candidates[index];
-            var probe = index - 1;
-            while (probe >= 0 && RanksBefore(in entities[candidates[probe]], in entities[pending]))
-            {
-                candidates[probe + 1] = candidates[probe];
-                probe--;
-            }
-
-            candidates[probe + 1] = pending;
-        }
-
-        for (var index = 0; index < count && state.EnemyCount < PlanCapacity.Enemies; index++)
-            ProjectEntityAsEnemy(frame, ref state, in entities[candidates[index]], nowMs);
-    }
-
-    /// <summary>参与"按最大血量补槽"的候选上限。超出的不参与排序，直接当作被截掉。</summary>
-    private const int MaxRemainingCandidates = 64;
-
-    /// <summary>这个 ObjectId 是否已经占了槽位（当前目标 / 焦点 / 本轮已补的）。</summary>
-    private static bool AlreadyProjected(ref PlannerState state, ulong objectId)
-    {
-        for (var index = 0; index < state.EnemyCount; index++)
-        {
-            if (state.Enemies[index].Identity.ObjectId == objectId)
-                return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// 把一个**非当前目标、非焦点**的实体作为敌人投进槽位。
-    ///
-    /// <para>
-    /// 与 <see cref="AddTarget"/> 的差别只有两处：没有 `BardTarget` 那一层
-    /// （所以拿不到 `EstimatedRemainingLifeMs` 与 DoT 黑名单，寿命按未知 -1 写），
-    /// 以及 HP 取自实体的**绝对** `CurrentHp/MaxHp` 后换算成百分比——
-    /// 因为 `PlanEnemySlot.Hp/MaxHp` 的既有口径就是 0..100 的相对量对。
-    /// </para>
-    /// </summary>
-    private void ProjectEntityAsEnemy(
-        ICombatFrame frame, ref PlannerState state, in EntitySnapshot entity, long nowMs)
-    {
-        BardPlanningKernel.AddTarget(ref state, _targets.Observe(entity.ObjectId));
-
-        var slot = state.Enemies[state.EnemyCount - 1];
-        slot.IsTargetable = entity.IsTargetable == true;
-
-        if (FrameQuery.HpPercent(entity) is { } percent)
-        {
-            slot.Hp = (uint)Math.Clamp(percent, 0, 100);
-            slot.MaxHp = 100;
-            slot.HasKnownHp = true;
-        }
-        else
-        {
-            slot.Hp = 0;
-            slot.MaxHp = 0;
-            slot.HasKnownHp = false;
-        }
-
-        slot.DistanceMilliYalms = FrameQuery.HitboxDistanceYalms(frame.Player, entity) is { } distance
-            ? (int)Math.Round(distance * 1000f, MidpointRounding.AwayFromZero)
-            : -1;
-        slot.HitboxRadiusMilliYalms = entity.HitboxRadiusYalms is { } radius
-            ? (int)Math.Round(radius * 1000f, MidpointRounding.AwayFromZero)
-            : -1;
-
-        // 以这个实体为 AoE 中心的覆盖数（见 `GreedyCoverage`）。
-        slot.AoeCoverage = (byte)Math.Min(GreedyCoverage(frame, in entity), byte.MaxValue);
-
-        // 没有时间轴身份 ⇒ 读不到剩余寿命。**按未知写 -1**，不按"无穷"写：
-        // 后者会让估值给一个马上要消失的临时小怪铺满一条 45 秒的 DoT。
-        slot.EstimatedRemainingLifeMs = PlanEnemySlot.UnknownRemainingLifeMs;
-
-        ProjectEnemyStatuses(frame, ref slot, entity.ObjectId, nowMs, default);
-
-        state.Enemies[state.EnemyCount - 1] = slot;
-    }
-
-    /// <summary>按 ObjectId 从实体表取坐标再算覆盖数；取不到返回 0（= 没算过）。</summary>
-    private static byte TryCoverageAt(ICombatFrame frame, ulong objectId)
-    {
-        foreach (var entity in frame.Entities.Span)
-        {
-            if (entity.ObjectId == objectId)
-                return (byte)Math.Min(GreedyCoverage(frame, in entity), byte.MaxValue);
-        }
-
-        return 0;
-    }
-
-    /// <summary>
-    /// **贪心 AoE 覆盖数**：以 <paramref name="center"/> 为圆心、<paramref name="radiusYalms"/> 为半径，
-    /// 数一发群体技能能打到几个敌对单位（含中心自己）。
-    ///
-    /// <para>
-    /// 用户的原话（2026-11-03）："这个位置关系，我觉得不能简单的记录坐标，这个没啥意义，
-    /// 应该是根据 AoE 技能的目标选择逻辑，来确定当前选哪个目标，可以让 AoE 技能覆盖比较多的单位
-    /// （贪心算法即可，不要求精准，高难环境几乎很少需要使用 AoE 技能的时候）。"
-    /// </para>
-    /// <para>
-    /// 所以这里算的是**答案**：不是把坐标塞进规划状态让规划器自己再算一遍，
-    /// 而是在投影层用一次圆判定把"这个中心能覆盖几个"折成一个字节。
-    /// 判定复用 `FrameQuery.CountHostileHits` 与 `AoeCircle`——那个函数已经把
-    /// "可攻击 + 敌对 + 存活 + hitbox 相交"这四条写在一处，本方法与它同口径，
-    /// 免得将来两处对"算不算命中"给出不同答案。
-    /// </para>
-    /// <para>
-    /// **形状口径是圆形、半径 5 雅尔姆**：诗人的群体武器技能（影噬箭 16494 / 百首龙牙箭 25783）
-    /// 都是"目标周围"的圆形 AoE，游戏内半径 5 雅尔姆。不做逐动作的精确形状枚举——
-    /// 用户明确说"不要求精准"，而精确形状（扇形/直线的朝向）要读目标的 `FacingRadians`，
-    /// 那是另一个观测维度，收益远小于它的复杂度。
-    /// </para>
-    /// <para>
-    /// 读数口径与用户的要求一致：**高难环境几乎不用 AoE**，所以这个量只在特征行里当一位使用，
-    /// 不参与合法性判定——它不该让单体循环因为"覆盖数不够"而拒掉某个 GCD。
-    /// </para>
-    /// </summary>
-    private static int GreedyCoverage(ICombatFrame frame, in EntitySnapshot center)
-    {
-        if (center.PositionYalms is not { } origin)
-            return 0;
-
-        return FrameQuery.CountHostileHits(frame, new AoeCircle(origin, AoeCoverageRadiusYalms));
-    }
-
-    /// <summary>
-    /// 群体技能的覆盖半径（雅尔姆）。诗人 AoE 的公共口径，见 <see cref="GreedyCoverage"/>。
-    /// </summary>
-    private const float AoeCoverageRadiusYalms = 5f;
-
-    /// <summary>血量大的排前面；同血量按 ObjectId 升序（见 <see cref="AddRemainingTargets"/> 的注释）。</summary>
-    private static bool RanksBefore(in EntitySnapshot first, in EntitySnapshot second)
-    {
-        var firstHp = first.MaxHp ?? 0u;
-        var secondHp = second.MaxHp ?? 0u;
-        if (firstHp != secondHp)
-            return firstHp > secondHp;
-        return first.ObjectId < second.ObjectId;
-    }
-
-    private void AddTarget(ICombatFrame frame, ref PlannerState state, in BardTarget target, long nowMs)
-    {
-        if (!target.IsValid)
-            return;
-
-        // 当前目标与焦点目标可以是同一个；同一个 ObjectId 只占一个槽位。
-        for (var index = 0; index < state.EnemyCount; index++)
-        {
-            if (state.Enemies[index].Identity.ObjectId == target.ObjectId)
-                return;
-        }
-
-        if (state.EnemyCount >= PlanCapacity.Enemies)
-        {
-            DroppedTargets++;
-            return;
-        }
-
-        // `AddTarget` 会按"观测到的满血"填默认值；下面随即用真实观测覆盖它。
-        // 复用它是为了把身份发号、容量检查与 Stamp 三件事留在**一处**，
-        // 而不是在包里再抄一份槽位构造。
-        BardPlanningKernel.AddTarget(ref state, _targets.Observe(target.ObjectId));
-
-        var slot = state.Enemies[state.EnemyCount - 1];
-        slot.IsTargetable = target.IsTargetable;
-
-        if (target.HpPercent is { } percent)
-        {
-            // 与自身 HP 同一口径：0..100 的相对量（观测层给的就是百分比）。
-            // 不能把它当真实 HP 去算伤害——那属于 P3 的伤害模型。
-            slot.Hp = (uint)Math.Clamp(percent, 0, 100);
-            slot.MaxHp = 100;
-            slot.HasKnownHp = true;
-        }
-        else
-        {
-            // 观测层读不到血量：**留未知**，不写 0 也不留 `AddTarget` 的"满血"默认值。
-            // 后者更糟：它让"读不到"看起来像"满血"，而那份默认值会进 `ValueEquals` 与缓存键。
-            slot.Hp = 0;
-            slot.MaxHp = 0;
-            slot.HasKnownHp = false;
-        }
-
-        // **距离未知时必须显式写 -1，不能留给结构体默认值。**
-        // 评审实测指出：`AddTarget` 只填身份/HP/可打性/Stamp，`DistanceMilliYalms` 留在
-        // 结构体零值 0——那不是"未知"（-1），而是"贴着玩家"这个肯定性事实。
-        // 今天 `IsLegal` 对 0 与 -1 的行为相同（都放过），所以决策不变；
-        // 但状态里记着的事实是错的，而下一个读它的人没有理由怀疑。
-        slot.DistanceMilliYalms = target.DistanceYalms is { } distance
-            ? (int)Math.Round(distance * 1000f, MidpointRounding.AwayFromZero)
-            : -1;
-
-        // 碰撞箱半径观测层没有 ⇒ 显式 -1。`IsLegal` 今天根本不读它，
-        // 但"没读过"不是"可以填 0"的理由：填 0 等于声明这个目标没有碰撞箱。
-        slot.HitboxRadiusMilliYalms = -1;
-
-        // **以这个目标为 AoE 中心的覆盖数**（见 `GreedyCoverage` 的注释）。
-        // 需要坐标，而 `BardTarget` 不带坐标（它是策略层的值，只放决策要用的量），
-        // 所以从实体表里按 ObjectId 再取一次。取不到就留 0 = 没算过。
-        slot.AoeCoverage = TryCoverageAt(frame, target.ObjectId);
-
-        // 剩余寿命：观测层**有**这个读数（`BardTarget.EstimatedRemainingLifeMs`，
-        // 由 `TargetLifeEstimator` 从时间轴的 despawn 与目标的可选中剩余推），
-        // 不填就等于把"还能活 3 秒"当成"活到无穷"——估值会给一个马上要消失的目标
-        // 铺满一条按 45 秒计价的 DoT，而读数上看不出错。
-        slot.EstimatedRemainingLifeMs = target.EstimatedRemainingLifeMs is { } lifeMs
-            ? (int)Math.Min(lifeMs, int.MaxValue)
-            : -1;
-
-        ProjectEnemyStatuses(frame, ref slot, target.ObjectId, nowMs, in target);
-
-        state.Enemies[state.EnemyCount - 1] = slot;
-    }
-
-    /// <summary>
-    /// **敌人身上挂着的状态**（两条 DoT 与任何别的 debuff）逐条进这个槽位的状态表。
-    ///
-    /// <para>
-    /// 这是 `BardProjectionMatrix.EnemyDots` 那一行的落点。旧投影一张敌人状态表都不填，
-    /// 后果与"自身状态一条不填"同形但更隐蔽：`BardMechanics` 的 `RefreshOnly` 前提
-    /// （"目标身上已经有这条状态才刷新"）在推演里恒为假，于是"刷 DoT"这条路径
-    /// **结构上不在搜索域里**，而搜索仍然能交出一份看起来完整的方案。
-    /// </para>
-    /// <para>
-    /// 只收**玩家施加的**那几条：`StatusSnapshot.SourceObjectId` 等于玩家才进表。
-    /// 别人打的 DoT 不是诗人的资源，把它们算进"已经有这条状态"会让刷新判断凭空成立。
-    /// </para>
-    /// <para>
-    /// **来源读不到（null）时不再收下。** 旧实现在这一支写了"比'当作不是自己挂的'更保守：
-    /// 后者会把一条真实存在、可能正是自己挂的 DoT 判成不存在，于是重复施加"。
-    /// 那句话只在**队里只有一个诗人**时成立。用户指出实际战斗可能有 ≥2 个诗人
-    /// （2026-11-03），此时"来源未知"最常见的成因就是**另一个诗人的 DoT**
-    /// ——它和我的 DoT 状态 id 完全一样（1200/1201），只是 `SourceObjectId` 不同。
-    /// 收下它的后果不是"重复施加"，而是更糟的一种：**以为自己的 DoT 还在，于是不刷新**
-    /// ——快照倍率是别人的、跳伤也不是我的，而规划器把它当成自己的收益在算。
-    /// </para>
-    /// <para>
-    /// 所以判据改成正向的：只有 `SourceObjectId == playerId` 才收。
-    /// 代价是"观测层读不到来源"的帧里我会把一条真是自己的 DoT 当不存在（少一条信息），
-    /// 收益是**不会把别人的 DoT 算成自己的**。后者会让策略系统性错，
-    /// 前者只是退化成"看不见"——而看不见有 `BardProjectionMatrix.EnemyDots` 这个缺口可以报，
-    /// 算错了没有任何地方能发现。
-    /// </para>
-    /// <para>
-    /// 到期读不到的状态**不填**：`PlanStatusSlot.IsActiveAt` 对未知到期本来就返回 false，
-    /// 填进去只会占掉一个槽位（每敌容量 8）并把真正已知的挤出去。
-    /// </para>
-    /// </summary>
-    private void ProjectEnemyStatuses(
-        ICombatFrame frame, ref PlanEnemySlot slot, ulong objectId, long nowMs, in BardTarget target)
-    {
-        var playerId = frame.Player.ObjectId;
-        var count = 0;
-        foreach (var status in frame.Statuses.Span)
-        {
-            if (status.TargetObjectId != objectId || status.StatusId == 0)
-                continue;
-            // **只收玩家自己施加的**（2026-11-03，用户指出可能有两个诗人同队）。
-            //
-            // 旧实现在这里写 `if (status.SourceObjectId is { } source && source != playerId) continue;`，
-            // 即"来源未知时也收下"。那条在单诗人队里只是保守，在双诗人队里是**错的**：
-            // 另一个诗人的 DoT 与我的状态 id 相同（1200/1201），收下它会让规划器
-            // 以为"我的 DoT 还在"而不刷新——快照倍率与跳伤都不是我的，却按我的收益在算。
-            if (status.SourceObjectId != playerId)
-            {
-                _foreignEnemyStatuses++;
-                continue;
-            }
-            if (status.RemainingMs is not { } remaining)
-                continue;
-            if (count >= PlanCapacity.EnemyStatusesPerEnemy)
-            {
-                _droppedEnemyStatuses++;
-                break;
-            }
-
-            slot.Statuses[count++] = new PlanStatusSlot
-            {
-                StatusId = status.StatusId,
-                ExpiresAtMs = nowMs + Math.Max(0, remaining),
-                Stacks = status.Stacks ?? 0,
-                SourceObjectId = status.SourceObjectId ?? 0,
-                CanDispel = status.CanDispel == true,
-                Stamp = PlanFactStamp.Observed,
-                // **DoT 槽位必须带锁定快照，否则整条规划链读不出分数。**
-                //
-                // 原来这里写 `Unlocked`，注释说"观测层不报面板数"——那是**过时的**：
-                // 观测层从 W1 起就有 `CausticSnapshotMultiplier`/`StormSnapshotMultiplier`
-                // （`BardSessionMemory.ProjectDotSnapshots` 在每次刷新时重拍，
-                // 值来自 `BardDamageModel.CurrentMultiplier`，即"施加那一刻的面板"）。
-                //
-                // 后果不是"少一点精度"，而是**搜索交不出方案**：`BardRewardModel.TryResolveTickWindow`
-                // 对 `DamageMultiplierMilli == UnknownMilli` 返回 false ⇒ `DotSlotValueOver` 返回 NaN
-                // ⇒ `PassiveValueOver`/`TransitionReward` 返回 NaN ⇒ 每条含"等待"或推进的边都读不出分
-                // ⇒ `ScoreOfSteps` 返回 NaN ⇒ 贪心播种的 incumbent 被丢掉 ⇒ `HasPlan` 恒假。
-                // 实测（800µs 生产预算、暖机后 600 帧）：`PlanAttempts=122`、`PlansAdopted=0`，
-                // 而把预算放宽只是让别的路径偶尔侥幸交出一条（`adopted=13` 仍靠退化的 0 分方案）。
-                DotSnapshot = LockDotSnapshot(status.StatusId, nowMs, in target)
-            };
-        }
-    }
-
-    /// <summary>
-    /// 给一条敌人状态拍 DoT 快照：**只认诗人那两条 DoT**，其余状态保持未锁定。
-    ///
-    /// <para>
-    /// 非 DoT 状态留 <see cref="PlanDotSnapshot.Unlocked"/> 是刻意的：那表示"这个状态不跳伤害"，
-    /// 而"这是 DoT 但面板读不到"是另一回事。后者在今天不该出现——面板倍率由观测层逐帧给出。
-    /// </para>
-    /// <para>
-    /// 暴击/直击发动率在这里填 <see cref="PlanDotSnapshot.UnknownMilli"/>：观测层没有这三项，
-    /// 而填 0 就是"这一跳永远不暴击"，是一个会被当成读数的默认值。伤害倍率是**唯一**可读的那项，
-    /// 也正是 <see cref="BardRewardModel.TryResolveTickWindow"/> 判断"这条 DoT 能不能算"的那项。
-    /// </para>
-    /// </summary>
-    private static PlanDotSnapshot LockDotSnapshot(uint statusId, long nowMs, in BardTarget target)
-    {
-        if (statusId != BardStatusIds.CausticBite && statusId != BardStatusIds.Stormbite)
-            return PlanDotSnapshot.Unlocked;
-
-        var multiplier = statusId == BardStatusIds.CausticBite
-            ? target.CausticSnapshotMultiplier
-            : target.StormSnapshotMultiplier;
-
-        // 倍率不是有限正数（NaN / 0 / 负数）⇒ 观测层这本就没读到，保持未锁定。
-        if (!(multiplier > 0f) || float.IsInfinity(multiplier))
-            return PlanDotSnapshot.Unlocked;
-
-        var snapshot = PlanDotSnapshot.Unlocked;
-        snapshot.Lock(
-            // 锁定时刻用**观测时刻**而不是施加时刻：观测层只保证"这条状态在当帧仍然挂着，
-            // 且它的倍率就是这一帧读到的那个"。搜索需要的是一个不晚于 `NowMs` 的已知时刻，
-            // 用它给 `TryResolveTickWindow` 的 `Math.Max(fromMs, LockedAtMs)` 定界。
-            nowMs,
-            (int)Math.Round(multiplier * 1_000f, MidpointRounding.AwayFromZero),
-            PlanDotSnapshot.UnknownMilli,
-            PlanDotSnapshot.UnknownMilli,
-            PlanDotSnapshot.UnknownMilli,
-            PlanDotSnapshot.UnknownMilli,
-            PlanFactStamp.Observed);
-        return snapshot;
-    }
-
-    private static void SetGauge(ref PlannerState state, PlanGaugeField field, int value) =>
-        state.SetGauge(field, value, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+    private PlannerState Project(BardObservation observation, ICombatFrame frame) =>
+        _projector.Project(_kernel, observation, frame);
 
     /// <summary>
     /// **本帧一次有预算的搜索**：先问触发器要不要算，再在预算内搜一次，把方案交给缓存。
@@ -2022,208 +870,13 @@ public sealed class BardPlannerBridge
         LastPlanSteps = plan.StepCount;
     }
 
-    // 在线搜索的状态估值。
-    //
-    // **`EstimateReturnToGo` 对战斗中央的状态一律返回 `NaN`**：链路是
-    // `BardPlanningKernel.EstimateReturnToGo` → `EstimateTerminalValue` → `BardRewardModel.TerminalValue`，
-    // 只有"战斗结束 / 过 `CombatEndMs` / 死亡"三种情形返回 0，其余全是 `NaN`
-    // （`BardRewardModel.cs` 的 `TerminalValue` 分支，理由写在它的 doc 里：拿不到就只说拿不到）。
-    // 于是 `PlanDeadlineSearch.Run` 里每条动作边的分数都是 `NaN`，而前沿堆把 `NaN` 排在最后
-    // （`PlanFrontierHeap.cs` 的 `Push`/`Pop`）⇒ **"最佳优先"退化成"深层优先"，实际交出去的
-    // 是贪婪播种那一条**。
-    //
-    // 那个退化不是抽象的：实测（视界 45 000、节点预算 20 000、真内核、带一个敌人的起点）——
-    // 冷起点交出的方案是 `3562,0,3558,0,16495,0,36975,0,...`，**一条 DoT 都没有**，
-    // 因为贪婪播种只按"即时转移收益"排序，而两条 DoT 的即时收益（150 / 100）低于
-    // 直线射击（220）与侧风（400）。唱了放浪神之后更糟：方案退化成一串铁颚 ×18。
-    // 把估值换成 `HorizonScore` 后，同一份输入交出 `7407,3562,3558,36975,...,7406,...`
-    // 并带上 **12 条 DoT**，ledger 分数从 6 655 升到 **7 480**（冷）/ 3 093 升到 **5 965**（唱过歌）。
-    //
-    // **所以这里做"能读就读、读不到退回可读的那部分"**：`V` 读不到时用
-    // `BardRewardModel.HorizonScore`——它只算"已经挂上的 DoT 在剩余区间跳多少"，
-    // 不猜还没做的决策（`HorizonScore` 的 doc 逐字写了这条界线），是唯一诚实的可读部分。
-    // 它是**下界**，不是 `V`：`LastPlanScore` 因此仍是下界口径，不能与离线标签直接比。
-    //
-    // 不传常数（`0f`）的理由与上面同源：那会让 f 退化成"只比累计收益"，
-    // 前置条件变成"谁先被打出来谁赢"，与"哪条路更值"无关。
-    private float EstimateReturnToGo(PlannerState state, long horizonMs)
-    {
-        var terminal = _kernel.EstimateReturnToGo(state, horizonMs);
-        if (!float.IsNaN(terminal))
-            return terminal;
-
-        if (TryModelledValue(in state, horizonMs, out var modelled))
-            return modelled;
-
-        var passive = _kernel.HorizonScore(state, horizonMs);
-        if (float.IsNaN(passive))
-            passive = 0f;
-
-        return passive + BuffCarryValue(in state, horizonMs);
-    }
-
-    // **W4 的离线价值模型在这里被真正消费。**
-    //
-    // 它替换的是上面那段"下界兜底"，不是合法性判据、不是候选域、也不是搜索——本类其余部分
-    // 对"有没有模型"完全无知。
-    //
-    // 三条边界，任何一条不满足就退回闭式兜底（不是返回 0、不是抛）：
-    //   ① **终止状态先走内核那一档**：`EstimateReturnToGo` 在战斗结束 / 越过终点 / 死亡时
-    //      返回 0，那个 0 是定义的一部分，不能被模型的预测覆盖。
-    //   ② **训练集没见过的输入**：`TryEvaluate` 的越界与 `Evaluate` 是同一条判据，只是返回
-    //      false 而不是抛。战斗里合法出现的组合远超训练集（`InputUpperBound` 是训练行最大值），
-    //      一条没见过的增益条数就足以越界——那时用闭式兜底继续打，比让 ACR 停下来诚实。
-    //      这类失败**每帧都会被遇到**，所以它不是异常路径，是正常路径的一支。
-    //   ③ **模型的预测口径是"到视界的累计伤害"**，与 `HorizonScore + BuffCarryValue` 同一个量纲
-    //      （都是伤害点），所以两者可以互换，**但不能相加**——模型已经把 DoT 与增伤的贡献算进
-    //      去了，再叠一次就是重复计价。
-    //
-    // 视界**恒为 `NowMs + EventHorizonMs`**，不看调用方传进来的那一个。
-    //
-    // 上一版这里写的是"取调用方给的那个（搜索里恒为 `NowMs + EventHorizonMs`）"，理由是
-    // "模型必须对规划器真正在比较的那个跨度估值"。那句话在搜索**内部**是错的：搜索把
-    // 视界固定在方案起点（`start.NowMs + h`），于是随着节点推进，`horizon − state.NowMs`
-    // 一路变短——而教师侧写特征时每一个样本都写常数 `PlanFeatures.LookAheadMs`。
-    //
-    // 实测（`AE4_PROBE` 打印 `|z| > 4` 的特征，2026-11-02）：
-    //   `now=100` → 无该列异常（正好 37500）；`now=700` → `0:36900(z=-600)`。
-    // 训练集中这一列方差≈0 ⇒ 尺度=1 ⇒ 生产侧那点缩短在模型看来是 **600 个标准差**，
-    // 整行被推到饱和区。修完 `Mp` 之后估值仍在 −21 万这一侧，主因就是它。
-    //
-    // 结论：特征表里"还剩多久"是**一个刻度常量**，不是搜索进度。要让模型感知进度就得
-    // 由教师与生产**同时**改成随节点变化的口径，那是重训一次的事，不是在这里各写一套。
-    private bool TryModelledValue(in PlannerState state, long horizonMs, out float value)
-    {
-        _ = horizonMs;
-        value = 0f;
-        if (_valueModel is null)
-            return false;
-
-        var horizon = state.NowMs + EventHorizonMs;
-        PlanFeatures.Write(in state, horizon, _featureRow, _featureMask);
-        return _valueModel.TryEvaluate(_featureRow, _featureScratch, out value) && float.IsFinite(value);
-    }
-
-    // 特征行与掩码是**跨调用复用**的：这条路径每帧被问上千次，每次新开
-    // `float[68] + byte[9]` 会把估值变成分配热点（W3 量过：整帧 2.75 MB）。
-    // `PlanFeatures.Write` 自己会清零两者，所以复用不会留下上一次的位。
-    private readonly float[] _featureRow = new float[PlanFeatures.Count];
-    private readonly float[] _featureScratch = new float[PlanFeatures.Count];
-    private readonly byte[] _featureMask = new byte[PlanFeatures.MaskBytes];
-
-    // **已挂自身增伤的"携带价值"**：这些 buff 还能让我多打多少伤害。
-    //
-    // 为什么必须有这一项：`HorizonScore` 只算"已经挂上的 DoT 在剩余区间跳多少"，
-    // 而诗人的爆发开关（猛者强击 101 / 战斗之声 118 / 光明神的最终乐章 25785 / 纷乱箭 107）
-    // **自身威力是 0**，它们的全部价值都体现在"接下来二十秒里每一发都乘 1.15"。
-    // 于是"现在开爆发"与"现在打一发填充"在任何只看即时伤害的估值下都是 0 : 220——
-    // 搜索永远不会主动先开爆发，方案里的 101 只是主循环偶然展开到的位置。
-    //
-    // 实测（`AiBardRunsTheProductionPipelineAndHoldsItsRotationInvariants`，1200 帧）：
-    // 没有这一项时，每帧采用的方案里 101/107/118 排在第 17–20 步，而 lane 只执行第 0 步
-    // ⇒ 120 秒里四个爆发开关**一发都没用**，GCD 48 发、威力 18 655（阈值 20 600）。
-    //
-    // **这是一项明确的下界修正，不是"未来决策"的替代量。**
-    // 它只回答"已经挂着的加成在剩下的时间里值多少"，按"每个 GCD 槽塞一发填充"结算，
-    // 不假设任何还没做的决策，也不猜爆发窗什么时候开。`TerminalValue` 仍然是
-    // `NaN`/0 三档，没有被这里污染——这一项只进**估值兜底**，W4 的离线价值函数会把它整个替换掉。
-    //
-    // 只算**有已知到期时间**的槽位：没有到期时间的加成不能外推（那等于假设它永远挂着）。
-    private static float BuffCarryValue(in PlannerState state, long horizonMs)
-    {
-        var combined = BardDamageModifiers.ProductAt(in state, state.NowMs)
-            * BardRateModifiers.MultiplierAt(in state, state.NowMs);
-        if (!(combined > 1f))
-            return 0f;
-
-        var earliestExpiry = long.MaxValue;
-        for (var index = 0; index < state.SelfStatusCount; index++)
-        {
-            var slot = state.SelfStatuses[index];
-            if (!slot.IsUsed || !slot.HasKnownExpiry)
-                continue;
-            if (slot.ExpiresAtMs > state.NowMs && slot.ExpiresAtMs < earliestExpiry)
-                earliestExpiry = slot.ExpiresAtMs;
-        }
-
-        if (earliestExpiry == long.MaxValue)
-            return 0f;
-
-        // **开怪之前的增伤不产生任何价值。**
-        //
-        // 倒计时期间可以合法地提前挂自身增益（`BardPlanningKernel` 的预拉门只拦"会命中目标"的动作，
-        // 自身 buff 不受限——真机上也能提前开），但那段时间里没有任何伤害在结算，
-        // 所以增益不该在开怪之前记任何账。
-        //
-        // 读数（`--ai-run` 倒计时阶段，2026-11-03）：15 000 ms 倒计时里，规划器在还剩
-        // **14 900 ms** 就交了猛者（101）、14 300 ms 交了战斗之声（118）。两者都是 25 000 ms
-        // 的爆发开关，提前 14.9 秒开掉意味着整段爆发窗落在开怪之前。
-        //
-        // 三组隔离实验确定了"该在哪一层修"（每一组都重编后重跑）：
-        //   ① 把加成价值**按开怪时刻起算**（14.9 秒浪费 ⇒ 只剩 10.1 秒，330 → 132）：
-        //      读数**逐位不变**。132 仍是正数，而搜索看到的是"现在开立刻 +132"。
-        //   ② 把节点预算从 250 抬到 **20 000**（80 倍）：读数**逐位不变**。
-        //      ⇒ 不是搜不深，是加深也没有更好的路可找。
-        //   ③ 倒计时期间直接记 **0**：两发提前出手**全部消失**。
-        //
-        // ①和③的差别暴露了真正的结构：`RankOf` 是 `accumulated + (V(next) − V(start))`，
-        // 而 `V` 只计**已经挂上去的**效果——它不含"以后还能开一次"这个选项的价值。
-        // 于是任何"加上一个效果"的动作在当前节点都表现为净增益，**开得越早显得越划算**，
-        // 而"等到开怪再开"在估值里根本不会出现。这不是数值大小问题，是这条估值式看不见
-        // "推迟"这件事（同一族缺陷在本文件 `TryModelledValue` 的注释里也记了一次：
-        // 那时候的形态是视界随节点缩短）。
-        //
-        // 所以修在这里、并且是**记 0 而不是记小**：倒计时期间那 25 秒确实在被消耗，
-        // 但把 132 记在"现在"会给出一个让搜索提前开火的激励，而正确的记账是——
-        // 这一段没有伤害，就没有增伤的值；等真开打了（`PullAtMs <= NowMs`）才从 0 起算。
-        // 这是一个**下界**，与 `BuffCarryValue` 整体的定位一致（本方法的 doc 开头就写明
-        // 它只做下界修正、W4 的离线价值函数会把它整个替换掉）。
-        if (state.InCountdown && PlannerClock.IsKnown(state.PullAtMs) && state.PullAtMs > state.NowMs)
-            return 0f;
-
-        var until = Math.Min(earliestExpiry, horizonMs);
-        var remaining = until - state.NowMs;
-        if (remaining <= 0)
-            return 0f;
-
-        var gcdSlots = remaining / BardJobFacts.GcdSlotMs;
-        return gcdSlots * BuffCarryFillerPotency * (combined - 1f);
-    }
-
-    // 携带价值里那发"填充"的威力：直线射击 220。取常数而不是每次搜索都去问动作表，
-    // 是因为这一项是**估值**，不是结算；换成别的填充只改比例，不改排序。
-    private const float BuffCarryFillerPotency = 220f;
+    // **状态估值**：三档互斥（内核终止值 → 离线模型 → 闭式下界）。见 `BardValueEstimator`。
+    // 搜索拿到的是它的方法组，所以估值只在这一处被选择，而不是在搜索里再分一次支。
+    private readonly BardValueEstimator _values;
 
     /// <summary>
     /// **同一个估值函数对外的只读入口**：给回归用，让它能问"搜索眼里的这个状态值多少"。
-    ///
-    /// <para>
-    /// 之所以要暴露：这个函数曾经恒返回 `NaN`（理由与读数见上面
-    /// <see cref="EstimateReturnToGo"/> 的整段注释），而那时**没有任何一条测试看得见它**——
-    /// 方案照样被产出、被采用、被交出，只是全部来自贪婪播种那一条轨迹。
-    /// 读数上唯一的痕迹是"方案里一条 DoT 都没有"，而那件事此前被解释成"预算不够"。
-    /// 把入口开在这里，回归才能直接钉住"读得出有限值"。
-    /// </para>
-    /// <para>
-    /// 视界取生产用的 <c>EventHorizonMs</c>（从这里往前推一整条 DoT），与搜索内部一致。
-    /// </para>
+    /// 实现见 <see cref="BardValueEstimator.EstimateValueOf"/>。
     /// </summary>
-    public float EstimateValueOf(in PlannerState state) =>
-        EstimateReturnToGo(state, state.NowMs + EventHorizonMs);
+    public float EstimateValueOf(in PlannerState state) => _values.EstimateValueOf(in state);
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

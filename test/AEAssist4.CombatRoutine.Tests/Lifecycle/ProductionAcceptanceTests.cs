@@ -961,13 +961,12 @@ public sealed class ProductionAcceptanceTests
             Actions = (ActionProxy)(object)actions;
             var auras = DispatchProxyStub.Create<IMemApiAura>((method, _) => method.Name == "IsInCombat" ? true : method.Name == "IsBetweenAreas" ? false : DispatchProxyStub.Default(method.ReturnType));
             var client = DispatchProxyStub.Create<IMemApiClient>((method, _) => method.Name == "get_IsDead" ? false : method.Name == "get_CurrentJob" ? (JobId?)JobId.Bard : DispatchProxyStub.Default(method.ReturnType));
-            var duty = DispatchProxyStub.Create<IMemApiDuty>((method, _) => DispatchProxyStub.Default(method.ReturnType));
             var commands = DispatchProxyStub.Create<ICommandManager>((method, _) => method.Name is "AddHandler" or "RemoveHandler" ? false : DispatchProxyStub.Default(method.ReturnType));
             var chatGui = DispatchProxyStub.Create<IChatGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
             var toastGui = DispatchProxyStub.Create<IToastGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
             var timeline = new TimelineInterpreter();
             Timeline = timeline;
-            Service = new(actions, auras, duty, client, Source, configuration, plugin, new EncounterTimelineLoader(), new CombatTimelineService(), new WorldProbe(configuration, actions, auras));
+            Service = new(actions, auras, client, Source, configuration, plugin, new EncounterTimelineLoader(), new CombatTimelineService(), new WorldProbe(configuration, actions, auras));
             var dispatcher = new BindingDispatcher(Service, _ui);
             Manager = new(Service, client, _ui, new StubLocalization(), plugin, commands, chatGui, toastGui, configuration, HostServices(), timeline);
             var hotkeys = new CombatRoutineHotkeys(_ui, dispatcher, new EmptyInput(), new HotkeyCapture());
@@ -1230,7 +1229,29 @@ public sealed class ProductionAcceptanceTests
             var service = (CombatRoutineService)RuntimeHelpers.GetUninitializedObject(typeof(CombatRoutineService));
             typeof(CombatRoutineService).GetField("_execution", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(service, new CombatScheduler());
+            // `_frames` 也得补上：`GetUninitializedObject` 不跑字段初始化器，而这个字段是 `readonly` 的
+            // 对象引用（默认 null）。`ICombatRoutineHost.SetCurrentRotation` 会调
+            // `_frames.ConfigureActions(...)` 把包的动作目录冻进采样计划，于是**只要这个用例走到
+            // 卸载/换 rotation，就会在 `Dispose` 的 `SetCurrentRotation(null)` 上 NRE**——症状是
+            // 15 条 `ProductionAcceptanceTests` 一起红，而栈顶停在一个与用例断言毫无关系的行上。
+            // 生产里这个字段在构造函数里建（`CombatRoutineService.cs` 的 `new CombatFramePublisher(...)`），
+            // 所以夹具"补一个真发布者"就是在补齐构造，而不是在迁就一条实现细节。
+            typeof(CombatRoutineService).GetField("_frames", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(service, new CombatFramePublisher(new SilentSnapshotSource(), new TargetMemory()));
             return service;
+        }
+
+        // 只会被 `SetCurrentRotation` 用到 `ConfigureActions` 的夹具源：一帧都不采，
+        // 所以每个 `TryCopy*` 都答"没有"。它存在只是为了让 `CombatFramePublisher` 能构造出来。
+        private sealed class SilentSnapshotSource : ICombatFrameSnapshotSource
+        {
+            public long MonotonicTimeMs => 0;
+            public CombatFrameHeader ReadHeader(long sampledAtMs) => new(sampledAtMs, 1, 1);
+            public PlayerSnapshot? ReadPlayer() => null;
+            public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count) { count = 0; return false; }
+            public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count) { count = 0; return false; }
+            public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count) { count = 0; return false; }
+            public int CopyEvents(long windowStartMs, long windowEndMs, Span<CombatEvent> destination, out EventLoss loss) { loss = default; return 0; }
         }
     }
 

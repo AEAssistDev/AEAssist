@@ -38,11 +38,11 @@ internal sealed class PlanFrontierHeap
 
     // **节点对象回收池。**
     //
-    // `Slot` 里按值内联了一个 `PlannerState`（7760 字节，见 <see cref="PlanCapacity.StateByteBudget"/>），所以每次 `Push` 都会分配约 7.8 KB。
+    // `Slot` 里按值内联了一个 `PlannerState`（2026-11-04 实测 6992 字节，见 <see cref="PlanCapacity.StateByteBudget"/>；下文按当时读数记的 7760 不减其结论），所以每次 `Push` 都会分配约 7 KB。
     // 实测一个节点平均入队 3.3 次 ⇒ 每节点 24.7 KB 垃圾，2000 节点的一帧就是 49 MB——
     // 那不是"分配慢"，而是把 gen0 拖成每一帧多次回收（基准读数 p99 11.5 ms 的绝大部分）。
     //
-    // 出队时把槽位还回池里，同一个对象被反复重填：拷贝那 7.5 KB 的代价还在（实测 0.375 µs），
+    // 出队时把槽位还回池里，同一个对象被反复重填：拷贝那 6.8 KB 的代价还在（实测 0.375 µs），
     // 但**不再产生垃圾**。这一条不改变任何搜索语义——`Pop` 已经把 `Entry` 取走，
     // 槽位此后就是死的。
     private readonly Stack<Slot> _pool = [];
@@ -64,7 +64,8 @@ internal sealed class PlanFrontierHeap
     /// 带插入序号的条目：同键时序号小者（先入）优先，复现旧实现的稳定顺序。
     ///
     /// <para>
-    /// **必须是引用类型，不能是 struct。** 实测依据：`Entry` 内含 `PlannerState`（7760 字节，见 <see cref="PlanCapacity.StateByteBudget"/>），
+    /// **必须是引用类型，不能是 struct。** 实测依据：`Entry` 内含 `PlannerState`（2026-11-04 实测 6992 字节，
+    /// 见 <see cref="PlanCapacity.StateByteBudget"/>；当时的读数 7760 与下面的数字都是那一轮量的），
     /// 若 `Slot` 是值类型，`List<Slot>` 每个元素就是约 7.8 KB，而 `List` 倍增扩容要**整体拷贝**。
     /// 展开一个节点会入队约 34 个条目，`List` 要长到 64 槽 ⇒ 累计拷贝约 900KB。
     /// 实测吻合：`budget=0` 分配 64 B，`budget=1` 分配 **917 872 B**——

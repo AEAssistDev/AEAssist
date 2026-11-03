@@ -1,6 +1,6 @@
 # AEAssist4.BardAI.Fidelity — 事件级保真度（B0.5 桩，B6 落地）
 
-B6 的重放工程：把日志动作重放进模拟世界、逐事件对账，回答「世界与日志差在哪」。B0.5 只有两条门禁：**Data 的引用边界**与 **Codegen `--verify` 空输入 smoke**；没有重放逻辑。`net10.0-windows`、`Platforms=x64`，xunit v3（版本与 `AEAssist4.CombatRoutine.Tests` 一致）。
+B6 的重放工程：把日志动作重放进模拟世界、逐事件对账，回答「世界与日志差在哪」。B0.5 只有两条门禁：**Data 的引用边界**与 **Codegen `--verify` 空输入 smoke**；没有重放逻辑。
 
 ## 目录
 

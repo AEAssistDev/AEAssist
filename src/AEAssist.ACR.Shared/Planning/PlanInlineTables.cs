@@ -41,15 +41,6 @@ public struct PlanEnemyTable
     private PlanEnemySlot _element0;
 }
 
-/// <summary>事件队列的内联缓冲（成对死件，<see cref="PlannerState"/> 未内联此表，生产无引用；为测试兼容暂保留，标记已过时）。</summary>
-[Obsolete("Dead code with no production consumer; retained only for test compatibility.")]
-[System.Runtime.CompilerServices.InlineArray(PlanCapacity.EventQueue)]
-public struct PlanEventKeyTable
-{
-    // 唯一元素；[InlineArray] 要求恰好一个实例字段。
-    private PlanEventKey _element0;
-}
-
 /// <summary>在途动作的内联缓冲（容量 <see cref="PlanCapacity.InFlight"/>）。</summary>
 [System.Runtime.CompilerServices.InlineArray(PlanCapacity.InFlight)]
 public struct PlanInFlightTable

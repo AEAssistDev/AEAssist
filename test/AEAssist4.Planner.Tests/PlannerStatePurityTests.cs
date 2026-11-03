@@ -31,12 +31,18 @@ public sealed class PlannerStatePurityTests
             size <= PlanCapacity.StateByteBudget,
             $"PlannerState is {size} bytes, over the {PlanCapacity.StateByteBudget}-byte budget.");
 
-        // 往上留的余量也要有下限：贴着上限（> 95%）说明下一次加字段必然撞墙，
+        // 往上留的余量也要有下限：贴着上限说明下一次加字段必然撞墙，
         // 那时就会有人在压力下去调大 StateByteBudget，而不是先问"这张表真的需要这么大吗"。
+        //
+        // **这条线 2026-11-04 从 95% 收到 90%**（路线图 Phase 2）。原因不是"想留更多余量"，
+        // 而是 95% 那条线在实测里等于没有线：当时 7760/8192 = 94.73%，离 95% 只剩 22 字节，
+        // 于是"下一次加字段"的答案是**必然**去调大预算，这条断言在场却什么也没拦住。
+        // 90%（7372 字节）意味着至少要留出小半张状态表的空间，加表的人必须先做取舍。
         Assert.True(
-            size <= PlanCapacity.StateByteBudget * 95 / 100,
+            size <= PlanCapacity.StateByteBudget * 90 / 100,
             $"PlannerState is {size} bytes: inside {PlanCapacity.StateByteBudget} but using "
-            + $"{size * 100 / PlanCapacity.StateByteBudget}% of the budget, so the next field would hit the wall.");
+            + $"{size * 100 / PlanCapacity.StateByteBudget}% of the budget, above the 90% line "
+            + $"({PlanCapacity.StateByteBudget * 90 / 100} bytes), so the next field would hit the wall.");
     }
 
     /// <summary>
@@ -114,7 +120,6 @@ public sealed class PlannerStatePurityTests
         Assert.Equal(PlanCapacity.SelfStatuses, LengthOf<PlanStatusSlotTable, PlanStatusSlot>());
         Assert.Equal(PlanCapacity.EnemyStatusesPerEnemy, LengthOf<PlanEnemyStatusTable, PlanStatusSlot>());
         Assert.Equal(PlanCapacity.Enemies, LengthOf<PlanEnemyTable, PlanEnemySlot>());
-        Assert.Equal(PlanCapacity.EventQueue, LengthOf<PlanEventKeyTable, PlanEventKey>());
         Assert.Equal(PlanCapacity.InFlight, LengthOf<PlanInFlightTable, PlanInFlightEntry>());
         Assert.Equal(PlanCapacity.TimelineEvents, LengthOf<PlanTimelineEventTable, PlanTimelineEvent>());
     }

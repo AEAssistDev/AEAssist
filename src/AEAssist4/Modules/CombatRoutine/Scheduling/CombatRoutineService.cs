@@ -117,22 +117,6 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _enabled = configuration.CombatRoutine.IsEnabled;
     }
 
-    [Obsolete("Retained for test compatibility; duty parameter is obsolete and no longer used.")]
-    public CombatRoutineService(
-        IMemApiAction actions,
-        IMemApiAura auras,
-        IMemApiDuty? duty,
-        IMemApiClient client,
-        ICombatFrameSnapshotSource source,
-        Configuration configuration,
-        IDalamudPluginInterface pluginInterface,
-        EncounterTimelineLoader timelineLoader,
-        CombatTimelineService? timelineSnapshot,
-        IWorldProbe probe)
-        : this(actions, auras, client, source, configuration, pluginInterface, timelineLoader, timelineSnapshot, probe)
-    {
-    }
-
     public bool IsEnabled
     {
         get => _enabled;

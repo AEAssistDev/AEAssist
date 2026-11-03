@@ -1,4 +1,4 @@
-# AEAssist4 文档索引
+﻿# AEAssist4 文档索引
 
 | 内容 | 位置 |
 |---|---|
@@ -54,7 +54,7 @@
 
 ## 当前计划
 
-- [诗人战斗算法攻坚与工程解耦计划](<plans/2026-11-04-bard-algorithmic-and-structural-roadmap.md>) — Phase 1–4：攻克 32 条门禁回归断言（团辅对齐与剪 DoT 治理）、PlannerState 扩容、BardPlannerBridge 三职责拆分与实机高保真验收。
+- [诗人战斗算法攻坚与工程解耦计划](<plans/2026-11-04-bard-algorithmic-and-structural-roadmap.md>) — Phase 1–4：消解 23 条只读 KPI 门的 `REGRESSION` 读数（团辅对齐与剪 DoT 治理）、PlannerState 扩容、BardPlannerBridge 三职责拆分与实机高保真验收；§五 登记实测读数与常红集。
 - [诗人 Top20 交付计划](<plans/2026-11-01-bard-top20-delivery-plan.md>) — W0 到 W6 七个阶段与各自的退出条件；主判据是逐副本 `P_effective` 比值 R，旧策略整体删除、不留过渡路径。
 - [诗人价值模型返工计划](<plans/2026-11-03-bard-value-model-rework.md>) — S1–S6 六步（换 ledger / 搜索加速与兄弟支配裁剪 / 整段轨迹 / 同父兄弟对训练目标 / 时间轴阶段图含血量轴 / 重跑认证），回答"离线指标一直涨、端到端一直不涨"；排在 W4b 之后、W5 之前。
 - [诗人 Top20 状态表](<plans/2026-11-01-bard-status.md>) — 阶段、门禁、保真、性能、数据、缺口六块的最新实测读数与出处；W0 明细在 `artifacts/reports/w0/`。
@@ -130,3 +130,4 @@
 2. **`Contracts` 的命名空间字面上嵌在 Core 模块命名空间之下**：`AEAssist4.CombatRoutine.Contracts` 看起来像 Core 模块的子命名空间，但它是独立 ABI 程序集，不引用 Core。
 3. **`ActionKind` 在两个命名空间各有一份**：`Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.ActionKind`（Action/Item/Potion）。同时引用两边时要加别名区分。
 4. **`Framework/MemApiInterface/` 与 `Framework/MemApi/` 共用命名空间** `AEAssist4.Framework.MemApi`。因此“业务代码只依赖接口层”无法用 `using` 判断，只能看实际引用的类型名。
+

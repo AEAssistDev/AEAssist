@@ -56,7 +56,9 @@ public struct PlanEnemySlot
     /// </para>
     /// <para>
     /// 放在 <see cref="IsInvulnerable"/> 之后是刻意的：它落在结构体原有的填充里，
-    /// 实测 `PlanEnemySlot` 仍是 336 字节、`PlannerState` 仍是 7760 字节。
+    /// 加它时实测 `PlanEnemySlot` 仍是 336 字节、`PlannerState` 仍是 7760 字节。
+    /// （2026-11-04 之后两者分别是 272 / 6992——那是重排 <see cref="PlanStatusSlot"/> 字段顺序的收益，
+    /// 与本字段无关；判据始终是 `PlannerStatePurityTests.StateStaysWithinByteBudget` 的实测读数。）
     /// </para>
     /// </summary>
     public byte AoeCoverage;

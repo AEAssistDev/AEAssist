@@ -24,23 +24,34 @@ namespace AEAssist.ACR.Shared.Planning;
 /// </summary>
 public struct PlanStatusSlot
 {
-    /// <summary>状态 id（0 表示这个槽位没用）。</summary>
-    public uint StatusId;
-
-    /// <summary>绝对到期时刻（战斗毫秒）；未知为 <see cref="PlannerClock.UnknownMs"/>。</summary>
-    public long ExpiresAtMs;
+    // ── 字段顺序按**打包**排，不是按语义分组（2026-11-04，Phase 2 容量）─────────────────
+    //
+    // 这个槽位在 `PlannerState` 里出现 16（自身）+ 8×4（每敌 8 个目标、每目标 4 条）= 48 次，
+    // 所以每省 1 字节就是 48 字节。原顺序是 `uint | long | byte | ulong | bool | stamp | snapshot`，
+    // 那个顺序在 `Stacks` 之后塞进 7 字节填充、在 `CanDispel`/`Stamp` 之后又塞进一截，
+    // 实测 72 字节里有 16 字节是纯填充。改成下面这个顺序后是 56 字节，
+    // 48 × 16 = 768 字节回到预算里，**一维容量都没有降**。
+    //
+    // 顺序的判据只有一条：小字段凑满 8 字节，8 字节对齐的字段各自落位，大结构放最后。
+    // 读字段时不要假设它挨着谁——下面的成员注释与访问器才是契约。
 
     /// <summary>层数；0 表示这个状态没有层数概念（不是"0 层"）。</summary>
     public byte Stacks;
-
-    /// <summary>施加者的对象 id；0 表示未知/自身。</summary>
-    public ulong SourceObjectId;
 
     /// <summary>是否可驱散。</summary>
     public bool CanDispel;
 
     /// <summary>这个状态是谁施加的、有多可信。</summary>
     public PlanFactStamp Stamp;
+
+    /// <summary>状态 id（0 表示这个槽位没用）。</summary>
+    public uint StatusId;
+
+    /// <summary>绝对到期时刻（战斗毫秒）；未知为 <see cref="PlannerClock.UnknownMs"/>。</summary>
+    public long ExpiresAtMs;
+
+    /// <summary>施加者的对象 id；0 表示未知/自身。</summary>
+    public ulong SourceObjectId;
 
     /// <summary>
     /// DoT 的面板快照（施加/刷新那一刻锁定）。非 DoT 状态留成 <see cref="PlanDotSnapshot.Unlocked"/>

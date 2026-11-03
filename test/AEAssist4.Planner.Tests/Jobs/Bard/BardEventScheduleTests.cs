@@ -21,6 +21,11 @@ namespace AEAssist4.Planner.Tests.Jobs.Bard;
 /// </summary>
 public sealed class BardEventScheduleTests
 {
+    // 缓冲尺寸只由**测试自己**关心（`CollectAt` 按调用方给的 Span 定容量，内核没有"事件队列容量"这回事）。
+    // 曾经借 `PlanCapacity.EventQueue` 取这个数，于是那条常量看起来像生产约定；
+    // 它其实只是这几个夹具的长度，写在这里就够了。
+    private const int EventBufferCapacity = 16;
+
     private static BardPlanningKernel MakeKernel(long horizonMs = 120_000) => new(horizonMs);
 
     /// <summary>
@@ -91,7 +96,7 @@ public sealed class BardEventScheduleTests
         state.RecastGroups[groupIndex].Charges = 1;
         state.RecastGroups[groupIndex].NextChargeAtMs = state.NowMs + at;
 
-        var buffer = new PlanEventKey[PlanCapacity.EventQueue];
+        var buffer = new PlanEventKey[EventBufferCapacity];
         var count = BardEventSchedule.CollectAt(state, state.NowMs + at, 120_000, buffer, out var truncated);
 
         Assert.False(truncated);
@@ -527,7 +532,7 @@ public sealed class BardEventScheduleTests
 
         // 与"缓冲够大时的首个"对齐：两条路径对"哪个键排在前面"必须给同一个答案，
         // 否则"截断只丢尾部"这句话就只是截断路径上的局部说法。
-        var roomy = new PlanEventKey[PlanCapacity.EventQueue];
+        var roomy = new PlanEventKey[EventBufferCapacity];
         var roomyCount = BardEventSchedule.CollectAt(state, state.NowMs + at, 120_000, roomy, out var roomyTruncated);
         Assert.False(roomyTruncated);
         Assert.True(roomyCount >= 2, $"the fixture must offer at least two co-instant events, got {roomyCount}");

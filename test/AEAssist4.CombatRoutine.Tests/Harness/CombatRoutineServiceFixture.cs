@@ -52,7 +52,6 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
         Service = new CombatRoutineService(
             CombatRoutineServiceStubs.Action(),
             CombatRoutineServiceStubs.Aura(),
-            CombatRoutineServiceStubs.Duty(),
             CombatRoutineServiceStubs.Client(),
             this,
             configuration,
@@ -185,8 +184,6 @@ internal static class CombatRoutineServiceStubs
     public static IMemApiAura Aura() => Proxy<IMemApiAura>((method, _) => method.Name == "IsInCombat" ? true : DispatchProxyStub.Default(method.ReturnType));
 
     public static IMemApiClient Client() => Proxy<IMemApiClient>((method, _) => method.Name == "get_LocalPlayer" ? new PlayerInfo("test", 100, JobId.Bard, (uint)CombatRoutineServiceFixture.ActorId) : DispatchProxyStub.Default(method.ReturnType));
-
-    public static IMemApiDuty Duty() => Proxy<IMemApiDuty>((_, _) => null);
 
     public static Dalamud.Plugin.IDalamudPluginInterface PluginInterface() => Proxy<Dalamud.Plugin.IDalamudPluginInterface>((method, _) => method.Name == "GetPluginConfigDirectory" ? Path.GetTempPath() : DispatchProxyStub.Default(method.ReturnType));
 
