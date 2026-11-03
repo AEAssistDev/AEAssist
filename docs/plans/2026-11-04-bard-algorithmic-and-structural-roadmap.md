@@ -173,7 +173,11 @@
        `EventBufferCapacity`（那个数只是夹具长度，从来不是生产约定）。
      - 同批消掉的还有 `CombatRoutineService` 的 duty 参数过时重载（它贡献了最后 2 条 `CS0618`）。
        **至此构建达成 §四 第 1 条要求的 0 警告**——在 2026-11-04 之前它并不成立（6 条 `CS0618`）。
-  3. **治理 `artifacts/` 下遗留的大型临时 worktree 缓存**（**未开始**，见 §五 的实测清单）。
+  3. **治理 `artifacts/` 下遗留的大型临时 worktree 缓存**（✅ 已清到安全边界，见 §5.4）：
+     5 个提交在 `main` 上可达的 `git worktree` 已全部移除（约 3.9 GB）。留下来的每一条都在
+     §5.4 写明了"删了会丢什么"：三个不是 worktree 的源码快照、两棵变异测试冻结树、
+     `perf/rollout-inline`（`e007839` 不可达且与 `main` 有 935 行差异，需人工比对）、
+     日志输入、构建中间产物、benchmark 结果。
 
 ### Phase 4: 实机高保真与发布准备（P3）
 
@@ -213,9 +217,9 @@ xunit 版本号都在 csproj 里）。`test/AEAssist4.Simulation/AGENTS.md` 先�
 合流——`AGENTS.md` 只留一小节指针。65 个类型名一个没删，改完 DocsNets 17/17 复跑通过。
 
 链总和那半条也是达标的：活树 20 份文件、最长链未超 35 KB。另外
-`docs/conventions/check-agents-chains.ps1` **没有排除 `artifacts/`**，而 `artifacts/` 下躺着 8 个 detached
-工作树，于是它报出 33 条"超预算链"——那些全是 `artifacts/` 里的历史副本，不是活树。看结论时要按活树读
-（必要时先清理 §5.4 的缓存，检查器顺手也就干净了）。
+`docs/conventions/check-agents-chains.ps1` **没有排除 `artifacts/`**，于是它把 `artifacts/` 里的历史副本
+也算进链里、报出一批"超预算链"——那些不是活树。看结论时要按活树读（§5.4 清理之后仍有
+不是 `git worktree` 的源码快照副本在里面，所以这条缺口**不会**因为清理而消失）。
 
 ---
 
@@ -281,25 +285,37 @@ item=35 unknown=28 mapped=5943 deaths=0`，与 2026-10-21 的旧 manifest **六�
 `--fail-on-regression` 会让 CI 常红，判红时点推迟到这 23 条清零，届时在**同一次改动**里同步
 发布基线文档与 `gate.yml`）。
 
-### 5.4 `artifacts/` 遗留缓存（Phase 3 第 3 项，未开始）
+### 5.4 `artifacts/` 遗留缓存（Phase 3 第 3 项，已清到安全边界）
 
-总量 **13,253 MB**（磁盘 G: 尚余 503 GB，不紧张）。`artifacts/` 已在 `.gitignore` 里，不进版本库。
-其中体积最大的几块：
+清理前总量 **13,253 MB**（磁盘 G: 余 503 GB，不紧张）。`artifacts/` 已在 `.gitignore` 里，不进版本库。
 
-| 路径 | 体积 | 状态 |
+**已清（2026-11-04，按"只清可达的临时工作树"的决策）**：5 个提交在 `main` 上可达的
+`git worktree` 全部 `git worktree remove --force`，共回收约 **3.9 GB**：
+
+| 路径 | 体积 | 清理前状态 |
 |---|---|---|
-| `artifacts/planner-work` | 8,366.9 MB | 含 2 个 detached 工作树（`tmp/wp3-v2` 有 3 个未跟踪 `.bak`、`tmp/wp45-final` 干净），其提交均已在 `main` 上可达 |
-| `artifacts/wt-head` | 1,150.4 MB | detached `43b794f`，提交已在 `main` 可达，工作区干净 |
-| `artifacts/fflogs` | 958.3 MB | 原始日志，数据管道要用的输入 |
-| `artifacts/worktrees` | 868.8 MB | `perf/rollout-inline` 工作树，该分支有 1 个 `main` 上没有的提交 `e007839` |
-| `artifacts/tmp` | 522.3 MB | 含 `wt-probe` 工作树（提交已在 `main` 可达） |
-| `artifacts/build` | 325.1 MB | 构建中间产物 |
-| `artifacts/p3r2-wt` | 195.4 MB | detached `954ccf9`，提交已在 `main` 可达 |
-| `artifacts/CombatRoutineBenchmarks` | 184.6 MB | benchmark 结果 |
+| `artifacts/planner-work/tmp/wp3-v2` | 1,203.9 MB | detached `b0d7741b`，可达；3 个未跟踪 `.bak` 已核对是**旧版本副本**（活文件更大更新） |
+| `artifacts/planner-work/tmp/wp45-final` | 1,202.8 MB | detached `d12d8091`，可达，工作区干净 |
+| `artifacts/wt-head` | 1,150.4 MB | detached `43b794fa`，可达，干净 |
+| `artifacts/p3r2-wt` | 195.4 MB | detached `954ccf9d`，可达，干净 |
+| `artifacts/tmp/wt-probe` | 175.1 MB | detached `a9fe4215`，可达，干净 |
 
-外加仓外三个 review 工作树：`G:\Work\AEAssist4-review3` / `-review4` / `-review5`，
-各有 1 个未提交改动，末次提交均不在 `main` 分支上（都是 P3 阶段的历史快照）。
+`git worktree list` 现在只剩：主树、`artifacts/worktrees/perf`（`e007839`，**保留**）、
+以及仓外三个 review 工作树（**保留**）。
 
-**清理前必须先确认两件事**：① `perf/rollout-inline` 的 `e007839` 是否要保留（它是唯一一个
-`main` 上不可达的工作树提交）；② 三个仓外 review 工作树里的未提交改动是否还有价值。
-其余工作树的提交都已在 `main` 历史里，删掉工作树不会丢任何提交。
+**未清（每条都确认过"删了会丢什么"）**：
+
+| 路径 | 体积 | 为什么留着 |
+|---|---|---|
+| `artifacts/planner-work/tmp/wp1-review` / `wp2-review` / `wp45-review` | 1,217 + 1,218 + 1,219 MB | **不是** `git worktree`（没有 `.git`），是 2026-10-27/28 的完整源码快照副本，含当时的 review 报告与 probe 脚本 |
+| `artifacts/planner-work/tmp/frozen` / `iso` | 1,304 + 344 MB | 变异测试的冻结树与隔离树，同样不是 worktree；`mut1.ps1` / `mut2.ps1` 与 `mut-results.txt` 是那批实验的唯一记录 |
+| `artifacts/worktrees/perf` | 868.8 MB | `perf/rollout-inline` 有 1 个 `main` 上不可达的提交 `e007839`（三张逐动作表改 `[InlineArray]`）。**且不能直接丢弃**：`main` 已用另一条路径重写了同一批代码（`ActionTables.cs` 在 `main` 上存在，但 `git diff main e007839` 在 `Ai/Search` 与 `Ai/Valuation` 上仍有 935 行差异），合并前需人工比对 |
+| `artifacts/fflogs` | 958.3 MB | 原始日志，数据管道（`data ingest` / `data axes` / `eval kpi-reference`）的输入 |
+| `artifacts/build` | 325.1 MB | 构建中间产物，删了下次全量重编译 |
+| `artifacts/CombatRoutineBenchmarks` | 184.6 MB | benchmark 结果，发布门禁的对照读数 |
+
+仓外三个 review 工作树（`G:\Work\AEAssist4-review3` / `-review4` / `-review5`）各有 1 个未跟踪的
+`tools/P3Probe|P4Probe|P5Probe/`，其余干净；按决策**不动**。
+
+⇒ **本项可标"已完成到安全边界"**：所有能从 `main` 重建的东西都清了，剩下每一条都写明了
+"删了会丢什么"。
