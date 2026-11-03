@@ -43,7 +43,13 @@
         ]
       }
     ],
-    "burstWindows": []
+    "burstWindows": [
+      { "startMs": 3000, "endMs": 16000, "mode": "allowed" },
+      { "startMs": 123700, "endMs": 140400, "mode": "allowed" },
+      { "startMs": 245000, "endMs": 266700, "mode": "allowed" },
+      { "startMs": 365500, "endMs": 404800, "mode": "allowed" },
+      { "startMs": 490900, "endMs": 528200, "mode": "allowed" }
+    ]
   },
   "evidence": [
     {

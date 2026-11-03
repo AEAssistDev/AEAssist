@@ -50,15 +50,27 @@ public sealed class BardBurstWindowFromTimelineTests
     }
 
     [Fact]
-    public void AnAllowedWindowOpensAndOutsideItTheAnswerIsUnknown()
+    public void AnAllowedListClosesEverythingOutsideIt()
     {
+        // 正列表（点名爆发时段）：窗外**不许**开，否则"30 秒退"这条执行不了。
         var timeline = TimelineWith(new TimelineBurstWindow(0, 20_000, TimelineBurstMode.Allowed));
 
         Assert.True(timeline.BurstAllowanceAt(0));
         Assert.True(timeline.BurstAllowanceAt(19_999));
 
         // 半开区间：右端点是"下一个时刻"，不属于这一段。
-        Assert.Null(timeline.BurstAllowanceAt(20_000));
+        Assert.False(timeline.BurstAllowanceAt(20_000));
+        Assert.False(timeline.BurstAllowanceAt(60_000));
+    }
+
+    [Fact]
+    public void AForbiddenListLeavesTheRestUnknownRatherThanClosed()
+    {
+        // 负列表（只排除几段）：没写到的时段**不知道**，退回开关表自己的答案。
+        var timeline = TimelineWith(new TimelineBurstWindow(20_000, 24_000, TimelineBurstMode.Forbidden));
+
+        Assert.False(timeline.BurstAllowanceAt(20_000));
+        Assert.Null(timeline.BurstAllowanceAt(0));
         Assert.Null(timeline.BurstAllowanceAt(60_000));
     }
 
@@ -75,7 +87,8 @@ public sealed class BardBurstWindowFromTimelineTests
         Assert.False(timeline.BurstAllowanceAt(20_000));
         Assert.False(timeline.BurstAllowanceAt(29_999));
         Assert.False(timeline.BurstAllowanceAt(35_000));
-        Assert.Null(timeline.BurstAllowanceAt(40_000));
+        // 40 000 之后禁止段已过，但这份声明里有 `Allowed`（0~30s）⇒ 正列表，窗外不许。
+        Assert.False(timeline.BurstAllowanceAt(40_000));
     }
 
     /// <summary>

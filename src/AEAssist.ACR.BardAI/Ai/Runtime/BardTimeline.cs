@@ -125,14 +125,24 @@ public sealed class BardTimeline
     /// <para>
     /// <b>判据。</b>
     /// ① 没有声明（<see cref="BurstWindows"/> 为空）⇒ `null`，调用方退回既有判据，逐位不变。
-    /// ② 命中 `Allowed` 时段 ⇒ `true`。
-    /// ③ 命中 `Forbidden` 时段 ⇒ `false`（它压过 `Allowed`：两者重叠时，
-    ///    "这个时间段不许开"是更硬的一条，写轴的人用它表达"这里在演出/机制里"）。
-    /// ④ 声明了但没有一条命中 ⇒ `null`。**不是 `false`**：没命中不等于"全场都不许开"，
-    ///    那会让没写全的轴把策略锁死，而读数上看起来像"策略变笨了"。
+    /// ② 命中 `Forbidden` 时段 ⇒ `false`。它**压过** `Allowed`：两者重叠时，
+    ///    "这段时间不许开"是更硬的一条，写轴的人用它表达"这里在演出/机制里"。
+    /// ③ 命中 `Allowed` 时段 ⇒ `true`。
+    /// ④ 声明了但没有一条命中 ⇒ **看这份声明是正列表还是负列表**：
+    ///    只写了 `Allowed`（正列表："爆发就在这几段") ⇒ `false`，窗外不许开；
+    ///    只写了 `Forbidden`（负列表："除了这几段哪都行"）⇒ `null`，退回既有判据。
+    /// </para>
+    /// <para>
+    /// <b>为什么第 ④ 条要分正负。</b> 只看"命中没命中"实现过两版，都错：
+    /// 一律返回 `null` 时，轴**只能加上许可、不能收回许可**——`Allowed` 声明"127 秒开爆发"
+    /// 并不能阻止策略在 60 秒自己开一轮，于是"0s/150s 进、30s/180s 退"里的"退"根本执行不了；
+    /// 一律返回 `false` 时，只写了几段 `Forbidden` 的轴会把整场锁成不许开爆发，
+    /// 而读数上看起来像"策略变笨了"（第 74 条同型：判据生效范围写错，症状出现在别处）。
+    /// 正负列表把两件事分开：写 `Allowed` 的人是在**点名**爆发时段，写 `Forbidden` 的人是在**排除**。
     /// </para>
     /// <para>
     /// 两个边界都按半开区间 `[StartMs, EndMs)` 判，与 <see cref="IsInside"/> 同口径。
+    /// 声明了 `Allowed` 时它会**收紧**开关层，所以轴文件里写它之前先确认那几段确实是爆发时段。
     /// </para>
     /// </summary>
     /// <param name="nowMs">战斗毫秒。</param>
@@ -142,9 +152,12 @@ public sealed class BardTimeline
             return null;
 
         var allowed = false;
+        var hasAllowed = false;
         for (var index = 0; index < _burstWindows.Length; index++)
         {
             ref readonly var window = ref _burstWindows[index];
+            if (window.Mode == TimelineBurstMode.Allowed)
+                hasAllowed = true;
             if (nowMs < window.StartMs || nowMs >= window.EndMs)
                 continue;
             if (window.Mode == TimelineBurstMode.Forbidden)
@@ -152,7 +165,11 @@ public sealed class BardTimeline
             allowed = true;
         }
 
-        return allowed ? true : null;
+        if (allowed)
+            return true;
+
+        // 正列表（写了 Allowed）⇒ 窗外不许；负列表（只写了 Forbidden）⇒ 窗外未知。
+        return hasAllowed ? false : null;
     }
 
     /// <summary>
