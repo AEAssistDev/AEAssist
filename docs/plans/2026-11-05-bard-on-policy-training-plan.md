@@ -1,0 +1,98 @@
+# 诗人 AI：在线回报残差训练方案（2026-11-05）
+
+> 状态：**已定稿，P0.1 已部分执行**。接管 [2026-11-04 训练闭环重建](2026-11-04-bard-training-loop-rebuild.md) 的后续部分；
+> 该文 §二 的"教师标签 + 回归"路线降为对照工具，不再作为主路线。
+> 数据来源：《ACR-AI技术交接.md》+ 仓库现状（读数均来自上述计划与 `docs/ai-acr/` 记录）。
+
+## 一、诊断（为什么要换范式）
+
+| 事实 | 读数 |
+|---|---|
+| 生产决策链 | `BardResolver` → `BardPlannerBridge` → `PlanDeadlineSearch`，闭式估值 + 截止期搜索；束搜索无生产入口 |
+| 10 维 `BardTuning` | 21 轮扰动签名不变（`ea3e7bb133d2`）、objective 118807、408 动作 ⇒ **全 inert**，调参无信号 |
+| 价值模型 | certification=0，被门挡成 null，生产路径从未执行模型叶子 |
+| 搜索预算 | 节点 250→20000 读数不变 ⇒ 闭式估值饱和 |
+| oracle | 60s 视界证不了最优；stability 2/6、3/6；标签 72/72 截断 |
+| 模型 vs 闭式 | 离线排序↑、在线↓；闭式 121,399.9 > 模型 115,274.6（WorseThanBaseline） |
+
+**旧范式三缺陷**：① 标签依赖搜索配置（stability 低）；② 训练分布 ≠ 搜索叶子分布；③ 训练目标（回归标签）≠ 搜索目标（整场伤害）。
+
+**新范式**：不拟合教师标签；让生产策略在世界里真跑，用**到真实终点的账本回报 − 闭式估值**当残差标签，只学"闭式估值错了多少"。
+
+## 二、已冻结的决策（用户 m00022）
+
+1. 放弃教师标签+回归，走在线回报残差。
+2. 无时长上限；初期验证单场约 **150 s**（120 s 循环 + 30 s 多一次爆发期）。
+3. `own-buff-align-share` / `dot-clip-per-min` 回归**先修，后学习**。
+4. 独立测试集由子 agent 拉取（`artifacts/fflogs-heldout/`，封存，仅最终验收，禁止调参）。
+
+## 三、路线
+
+### P0 冻结尺子（不改策略，只改量具）
+
+- **P0.1 清工作区**：提交 `StabilityCommand.cs` / `tools/bard-stability.sh` / `BardFixture.AdvanceTo`；统一 stability 判据（现行口径 `spread/signal`，`repeat` 恒 0，见 `StabilityCommand.cs:314`）；订正过期文档状态与旧注释（`BardResolver.cs` "不参与选招"已订正）。
+- **P0.2 `eval e2e`**：三时间表 lindwurm / m1s / m2s × N=32 种子、150 s 整场；
+  配对均值 + 95% CI；噪声底线（两组不相交种子）；五原则（bard-eval skill）；轨迹签名；`ValueModelledHits` / `ClosedFormHits`。
+  **采纳门** = 配对差下界 > 0 且硬项 KPI 不退且 GCD 数不降。骨架复用 `PlanModelReadingCommand`（两臂配对）与 `EpisodeEvaluation`。
+- **P0.3 修分数计算**：`Top20ScoreCalculator` / `data score` 的跨副本聚类污染、seed 阶梯截断，各补反例测试。
+- **P0.4 量 R**：`R = ΣP_AI / ΣP_ref`，逐副本单侧 95% 下界，门 0.98；盘点 21 条 REGRESSION 现状（m1s own-buff-align-share 0.582→0.296 是 §5.5 计价对齐后遗留回归）。
+- **P0.5 `eval reconcile` 累计版**：账目与 replaygap 对齐检查，`unattributed` 必须为 0。
+
+退出条件：同一策略连跑两次 `eval e2e` 签名逐位一致；噪声底线已量出；R 与 KPI 基线落档。
+
+### P1 反事实偏离找"真错"
+
+对每个决策点的每个候选强制首动作，之后按生产策略在**共同随机数**下续跑；advantage 拆 direct / dot / party；
+`unattributed = 0`；剔除 repeat / signal 不达标的局面；输出"错误清单"（闭式估值在哪些局面选错、错多少）。
+产物是 P2 的靶子，也是 P3 的验证集。
+
+### P2 结构修复（先于学习）
+
+每次只改一项，读数不变就删，不改 `fidelity-thresholds.json` 与 KPI 判据：
+
+1. DoT 续期定价按**被顶掉的有效剩余时长**而非跳数（修 `dot-clip-per-min`）。
+2. 窗口内价值 / W4a 时间轴投影（修 `own-buff-align-share`）。
+3. `FillPotency` 保留评审（23→19）。
+4. m1s 回归二分定位。
+
+退出：两条回归回到 KPI 门内，且 `eval e2e` 配对差下界 ≥ 0。
+
+### P3 在线回报残差价值学习
+
+- 模型：`V(s) = ClosedForm(s) + clip(rθ(s), ±κ)`；κ 小保证最坏退化为闭式。
+- 数据：叶子查询日志钩子；DAgger 式迭代 k = 0..3（第 k 轮用第 k-1 轮策略采样）；标签 = 到真实终点账本回报 − 闭式。
+- 训练世界随机化队友增益窗口；按 episode / 种子 / 副本分组切分，杜绝泄漏。
+- 损失：Huber + 同父配对排序辅助损失；选型看验证集**同父组内排序 + 遗憾**。对照：blind / linear。
+- 采纳门：`ModelledHits > 0` 且三档和 == Calls；打乱权重改变签名；配对下界 > 0 且超噪声底线；等待率 / GCD 不劣；无硬项 KPI 回退。
+- **止损**：连续 2 轮无下界 > 0，或 k = 3 仍不过门 ⇒ 放弃学习路线，回到 P2/P5。
+
+### P4 认证与接线
+
+`certify-model`（空格参数，不绕门）→ W5 R 下界 ≥ 0.98 → 独立集一次性验收 → `BardAiPackageEntry.CreateRotation` 接线 → p99（现 2.34 ms，门 1 ms）。
+
+### P5 可选
+
+低维调参（只调生产真消费的参数，先过扰动门）、搜索蒸馏、ES 并行。
+
+## 四、独立测试集
+
+`artifacts/fflogs-heldout/`：与开发集 report 不相交的未见 Top20；README 声明"封存，仅最终验收"。调参、选型、止损判断一律不得读取。
+
+## 五、风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| 150 s 单场样本短，噪声大 | N=32 配对 + 噪声底线；门用 CI 下界不用均值 |
+| 残差标签方差大 | κ 夹取、Huber、同父配对排序辅助损失 |
+| 训练分布漂移 | DAgger 迭代；叶子查询日志直接取自搜索叶子 |
+| 沙箱不可写用户 Temp | 测试/读数输出落 `artifacts/` 下 |
+| 改动混淆 | P2 每次一项；每项带 `eval e2e` 前后读数 |
+
+## 六、执行顺序（当前进度）
+
+- [x] P0.1：stability 口径统一、旧注释/状态订正
+- [ ] P0.1：提交工作区
+- [x] P0.2 `eval e2e`：命令已落地（Commands/E2eCommand.cs）；自检 3 副本×32 种子×150s，96/96 场轨迹签名一致、配对差全 0（artifacts/reports/e2e/selfcheck.json，约 2 分钟）；待办：用真实候选量噪声底线与对闭式基线的读数
+- [ ] P0.3 / P0.4 / P0.5
+- [x] 回收子 agent 的独立测试集：artifacts/fflogs-heldout/（heldout-101/102/104 各 20 份，rank 为榜内位置约 21–53，与开发集 report/玩家名交集为空，README 声明仅最终验收；`data audit` 尚不认封存集名）
+- [ ] P1 → P2 → P3 …
