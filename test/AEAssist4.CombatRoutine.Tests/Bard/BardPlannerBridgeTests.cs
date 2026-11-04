@@ -191,6 +191,54 @@ public sealed class BardPlannerBridgeTests
     }
 
     /// <summary>
+    /// **三档估值互斥，且"哪一档真的被走过"是读数而不是推测**（计划 P0.1）。
+    ///
+    /// <para>
+    /// 这条用例存在的理由是这两天最贵的一课：改动估值项之后读数不动，可能是"这项没用"，
+    /// 也可能是"这项根本没被调用"，两者在 KPI 上无法区分，于是每一轮实验都在猜。
+    /// 把三档各自计数之后，<c>Calls</c> 在涨而 <c>ModelledHits</c> 恒为 0 就直接读成
+    /// "离线模型在这条路径上是死的"——这正是生产当前的实情
+    /// （`plan-model.bundle.json` 的 `certification: 0` 让 `IsUsableForProduction` 恒假，
+    /// 传进 `BardResolver` 的是 `null`）。
+    /// </para>
+    /// <para>
+    /// 判据只钉**恒等式**，不钉某一档的具体次数：跑多少帧、域有多大取决于机器，
+    /// 但"每次调用恰好落进一个档位"是定义的一部分。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ValueTiersAreMutuallyExclusiveAndCountable()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var bridge = new BardPlannerBridge();
+        var observation = new BardObservation();
+
+        for (var frame = 0; frame < 5; frame++)
+        {
+            harness.NowMs += 250;
+            Assert.True(harness.Publish(combatFrame =>
+            {
+                observation.Refresh(combatFrame);
+                bridge.AdvanceThroughOneEvent(observation, combatFrame);
+            }));
+        }
+
+        // ① 估值真的被调用过——否则下面那条恒等式会以 0 == 0 的方式"通过"。
+        Assert.True(bridge.ValueCalls > 0, "the search never asked for a state value");
+        // ② 三档互斥且穷尽。
+        Assert.True(bridge.ValueTiersSumToCalls,
+            $"tiers do not sum to calls: terminal={bridge.ValueTerminalHits} "
+            + $"modelled={bridge.ValueModelledHits} closed={bridge.ValueClosedFormHits} "
+            + $"calls={bridge.ValueCalls}");
+        // ③ 没有接模型时，档二必须一次都不命中，档三必须承担全部调用。
+        Assert.Equal(0, bridge.ValueModelledHits);
+        Assert.Equal(0, bridge.ValueModelRejectedHits);
+        Assert.Equal(bridge.ValueCalls, bridge.ValueClosedFormHits);
+    }
+
+    /// <summary>
     /// **给了时钟，执行回路就在真实帧上跑起来，并且真的尝试过产出方案。**
     ///
     /// <para>

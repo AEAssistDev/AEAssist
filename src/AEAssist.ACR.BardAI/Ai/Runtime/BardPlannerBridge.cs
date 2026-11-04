@@ -563,6 +563,7 @@ public sealed class BardPlannerBridge
         LastPlanElapsedMicroseconds = 0;
         LastPlanExpandedNodes = 0;
         DeadlineStops = 0;
+        _values.ResetCounters();
     }
 
     /// <summary>
@@ -873,6 +874,33 @@ public sealed class BardPlannerBridge
     // **状态估值**：三档互斥（内核终止值 → 离线模型 → 闭式下界）。见 `BardValueEstimator`。
     // 搜索拿到的是它的方法组，所以估值只在这一处被选择，而不是在搜索里再分一次支。
     private readonly BardValueEstimator _values;
+
+    /// <summary>估值函数的调用次数（P0.1）。四档之和必须恒等于它。</summary>
+    public long ValueCalls => _values.Calls;
+
+    /// <summary>档一命中：内核终止值。</summary>
+    public long ValueTerminalHits => _values.TerminalHits;
+
+    /// <summary>档二命中：W4 离线价值模型。</summary>
+    public long ValueModelledHits => _values.ModelledHits;
+
+    /// <summary>档三命中：闭式兜底 <c>HorizonScore + BuffCarryValue</c>。</summary>
+    public long ValueClosedFormHits => _values.ClosedFormHits;
+
+    /// <summary>模型在、但输入越界被退回的次数（模型覆盖率读数，不是异常）。</summary>
+    public long ValueModelRejectedHits => _values.ModelRejectedHits;
+
+    /// <summary>
+    /// **P0.1 的加法恒等式**：三档互斥，任何一次调用恰好落进一个档位。
+    ///
+    /// <para>
+    /// 它是一条**可机械判定**的自检：只要有一档不为 0，就说明那条分支在生产上真的被走过；
+    /// 反过来，`ValueCalls` 在涨而 `ValueModelledHits` 恒为 0，就直接证明"离线模型在这条路径上没被消费"，
+    /// 不必再靠"改了模型读数不动的"去反推。
+    /// </para>
+    /// </summary>
+    public bool ValueTiersSumToCalls =>
+        ValueTerminalHits + ValueModelledHits + ValueClosedFormHits == ValueCalls;
 
     /// <summary>
     /// **同一个估值函数对外的只读入口**：给回归用，让它能问"搜索眼里的这个状态值多少"。

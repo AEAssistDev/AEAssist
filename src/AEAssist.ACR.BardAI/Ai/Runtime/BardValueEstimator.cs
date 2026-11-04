@@ -68,19 +68,65 @@ public sealed class BardValueEstimator
     // 前置条件变成"谁先被打出来谁赢"，与"哪条路更值"无关。
     public float EstimateReturnToGo(PlannerState state, long horizonMs)
     {
+        Calls++;
+
         var terminal = _kernel.EstimateReturnToGo(state, horizonMs);
         if (!float.IsNaN(terminal))
+        {
+            TerminalHits++;
             return terminal;
+        }
 
         if (TryModelledValue(in state, horizonMs, out var modelled))
+        {
+            ModelledHits++;
             return modelled;
+        }
 
         var passive = _kernel.HorizonScore(state, horizonMs);
         if (float.IsNaN(passive))
             passive = 0f;
 
+        ClosedFormHits++;
         return passive + BuffCarryValue(in state, horizonMs);
     }
+
+    /// <summary>
+    /// **三档命中的计数**（P0.1）。三档互斥，任何一次调用恰好落进一个档位。
+    ///
+    /// <para>
+    /// 之所以必须先有这组数：改动过的估值项到底走没走进生产，此前只能靠"读数字变没变"去猜，
+    /// 而读数不变既可能是"这项没用"、也可能是"这项根本没被调用"。两者在读数上无法区分。
+    /// 有了计数器，`Calls` 涨而某一档一次没涨，就说明那条分支在生产上是死的。
+    /// </para>
+    /// <para>
+    /// 判据（计划 P0.1）：<c>TerminalHits + ModelledHits + ClosedFormHits == Calls</c> 恒成立。
+    /// </para>
+    /// </summary>
+    public long Calls { get; private set; }
+
+    /// <summary>档一：内核终止值（战斗结束 / 越过终点 / 死亡）。</summary>
+    public long TerminalHits { get; private set; }
+
+    /// <summary>档二：W4 离线价值模型命中。</summary>
+    public long ModelledHits { get; private set; }
+
+    /// <summary>档三：闭式兜底（<c>HorizonScore + BuffCarryValue</c>）。</summary>
+    public long ClosedFormHits { get; private set; }
+
+    /// <summary>模型存在但输入越界 / 预测不可用，退回闭式兜底的次数。</summary>
+    public long ModelRejectedHits { get; private set; }
+
+    /// <summary>把计数清零（每回合开始时调，与 `BardPlannerBridge` 的其余读数同一步）。</summary>
+    public void ResetCounters()
+    {
+        Calls = 0;
+        TerminalHits = 0;
+        ModelledHits = 0;
+        ClosedFormHits = 0;
+        ModelRejectedHits = 0;
+    }
+
 
     // **W4 的离线价值模型在这里被真正消费。**
     //
@@ -121,7 +167,15 @@ public sealed class BardValueEstimator
 
         var horizon = state.NowMs + _horizonMs;
         PlanFeatures.Write(in state, horizon, _featureRow, _featureMask);
-        return _valueModel.TryEvaluate(_featureRow, _featureScratch, out value) && float.IsFinite(value);
+        if (!_valueModel.TryEvaluate(_featureRow, _featureScratch, out value) || !float.IsFinite(value))
+        {
+            // 模型在，但这一个状态被越界判据挡下来。**这是正常路径的一支**（战斗里合法出现的
+            // 组合远超训练集），所以单独计数：它是"模型覆盖率"的读数，不是异常。
+            ModelRejectedHits++;
+            return false;
+        }
+
+        return true;
     }
 
     // 特征行与掩码是**跨调用复用**的：这条路径每帧被问上千次，每次新开
