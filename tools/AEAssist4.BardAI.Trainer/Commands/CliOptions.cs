@@ -21,8 +21,13 @@ internal sealed class CliOptions
     public int Threads { get; private set; } = Environment.ProcessorCount;
     public int LogEvery { get; private set; } = 1;
     public int Repeats { get; private set; } = 1;
-    public EpisodeOptions Episode { get; private set; } =
-        new(150_000, 100, 2, OpenerPlanKey: BardAiRotationEntry.OpenerPlanKey("3g100"));
+    // **默认不请求起手 plan**（P2.1，2026-11-05）：生产包 `BardAiRotationEntry` 已经没有
+    // `.Plans(...)`，起手与预拉都由规划器自己签（`PlanFirstIntentToken.IsPrePull`）。
+    // 训练器里再钉一份 45 秒写死序列，量的就不是出厂策略：实测 lindwurm 上它把
+    // `dot-clip-per-min` 从 10.7 秒/分顶到 16.95（单条 `caustic-bite` 12.64 vs 参考 10.67），
+    // 那 5 秒/分的差全是 plan 第 04 步在 3.8 秒时重铺毒咬、把还剩 42.5 秒的那跳顶掉。
+    // 要量固定起手仍然显式写 `--opener=3g100`。
+    public EpisodeOptions Episode { get; private set; } = new(150_000, 100, 2);
     public string? WeightsPath { get; private set; }
     public string? OutputPath { get; private set; }
 

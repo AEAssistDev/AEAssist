@@ -91,8 +91,15 @@ public class DeathRecoveryPolicyTests
         // 30 秒死：起手铺的两条 DoT 都还在目标身上（DoT 不随玩家死亡消失）。
         var result = Run(policy, deathStartMs: 30_000, durationMs: 55_000);
 
+        // **窗口上界从 48 000 收到 45 000：45 秒之后续期是对的，不是"重铺"。**
+        //
+        // 起手的两条 DoT 落在 100 / 2 600 ms，时长 45 秒 ⇒ 自然到期 45 100 / 47 600 ms。
+        // 旧窗口右端 48 000 因此包含了"目标身上那条已经到期、必须补一发"的那一段；P2.1 把
+        // 「剩余 17–35 秒就提前续」的候选压掉之后，45 500 ms 的那发 stormbite 正是**到期后续**，
+        // 而旧行为是提前续过（剩余充足），所以窗口里恰好什么都看不到——测试靠缺陷才成立。
+        // 45 000 之前两条 DoT 必然还在（最早到期 45 100），这一段才是"不该重铺"要钉的东西。
         var reapplied = result.Trace
-            .Where(entry => entry.AtMs >= 38_000 && entry.AtMs < 48_000)
+            .Where(entry => entry.AtMs >= 38_000 && entry.AtMs < 45_000)
             .Where(entry => entry.ActionId is var id && (id == CausticId || id == StormId || id == IronJawsId))
             .ToArray();
         Assert.Empty(reapplied);

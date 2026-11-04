@@ -121,7 +121,9 @@ public sealed class PlanGreedyRolloutTests
     private static BardPlanningKernel MakeKernel() => new(HorizonMs);
 
     /// <summary>闭式兜底那一档：已挂上的 DoT 在视界内还会跳多少（无模型时的估值）。</summary>
-    private static float ValueOf(PlannerState state, long horizonMs) => KernelOf.Value.HorizonScore(state, horizonMs);
+    // `Value` 的可空标注是 ThreadLocal 的通用签名，这里的工厂永远返回实例（`ThreadLocal<T>` 只在
+    // `T` 有默认构造时才会给出 null）。`!` 是有意为之：不要为了消一个警告把内核改成可空类型。
+    private static float ValueOf(PlannerState state, long horizonMs) => KernelOf.Value!.HorizonScore(state, horizonMs);
 
     /// <summary>估值要用同一个内核实例（内核无状态，但别每个候选造一个）。</summary>
     private static readonly System.Threading.ThreadLocal<BardPlanningKernel> KernelOf =

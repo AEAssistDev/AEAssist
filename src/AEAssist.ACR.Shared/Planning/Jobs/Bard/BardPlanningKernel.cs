@@ -839,14 +839,25 @@ public sealed class BardPlanningKernel : IPlanningKernel
                     var aimed = PlanAction.Of(spec.ActionId, spec.Kind, PlanTarget.EnemyOf(targets[index]));
                     if (!IsLegal(state, aimed, out _))
                         continue;
-                if (ownershipConstraints is { } aimedOwners && aimedOwners.IsHeldByPlayerOrExternal(
-                    state.NowMs, aimed.ActionId, aimed.Kind, aimed.Target.Enemy))
-                {
-                    // 归属门（G14）：玩家/外部按住的那一发不进候选——
-                    // 玩家自己会打，规划器再挑一次等于把同一发算两次。
-                    // 它**仍然合法**（`IsLegal` 已放行），所以冲突时照样是可行性证据。
-                    continue;
-                }
+
+                    // **续期门**：只续期的动作在"不值得续"的时候不进候选域。
+                    //
+                    // 与下面的爆发开关、上面的归属门同一条理由：它**合法**（玩家手按照样打得出），
+                    // 只是不该由规划器挑。实测（2026-11-05，P2.1）150 s 的 lindwurm 里 21 次
+                    // 伶牙俐齿全在剩余 17–35 秒时续；把它整条禁掉之后同一场
+                    // `objective 86619 → 87270`、`direct 59845 → 60585`，而 `dot` 一位都没变——
+                    // 那些续期换来的跳伤恰好是零，只花掉了 GCD。
+                    if (!BardDotRefreshGate.ShouldOffer(in state, spec, targets[index]))
+                        continue;
+
+                    if (ownershipConstraints is { } aimedOwners && aimedOwners.IsHeldByPlayerOrExternal(
+                        state.NowMs, aimed.ActionId, aimed.Kind, aimed.Target.Enemy))
+                    {
+                        // 归属门（G14）：玩家/外部按住的那一发不进候选——
+                        // 玩家自己会打，规划器再挑一次等于把同一发算两次。
+                        // 它**仍然合法**（`IsLegal` 已放行），所以冲突时照样是可行性证据。
+                        continue;
+                    }
 
                     total++;
                     if (written < destination.Length)
@@ -859,14 +870,15 @@ public sealed class BardPlanningKernel : IPlanningKernel
             var action = PlanAction.Of(spec.ActionId, spec.Kind, PlanTarget.Self);
             if (!IsLegal(state, action, out _))
                 continue;
-                if (ownershipConstraints is { } selfOwners && selfOwners.IsHeldByPlayerOrExternal(
-                    state.NowMs, action.ActionId, action.Kind, action.Target.Enemy))
-                {
-                    // 归属门（G14）：玩家/外部按住的那一发不进候选——
-                    // 玩家自己会打，规划器再挑一次等于把同一发算两次。
-                    // 它**仍然合法**（`IsLegal` 已放行），所以冲突时照样是可行性证据。
-                    continue;
-                }
+
+            if (ownershipConstraints is { } selfOwners && selfOwners.IsHeldByPlayerOrExternal(
+                state.NowMs, action.ActionId, action.Kind, action.Target.Enemy))
+            {
+                // 归属门（G14）：玩家/外部按住的那一发不进候选——
+                // 玩家自己会打，规划器再挑一次等于把同一发算两次。
+                // 它**仍然合法**（`IsLegal` 已放行），所以冲突时照样是可行性证据。
+                continue;
+            }
 
             total++;
             if (written < destination.Length)
