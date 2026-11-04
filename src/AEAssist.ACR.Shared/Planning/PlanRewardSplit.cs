@@ -37,4 +37,17 @@ public readonly record struct PlanRewardSplit(float Direct, float Dot, float Par
 
     /// <summary>三段是否都读得出。<c>false</c> 表示这组拆账不能当读数用。</summary>
     public bool IsKnown => float.IsFinite(Direct) && float.IsFinite(Dot) && float.IsFinite(Party);
+
+    /// <summary>
+    /// 读不出来的拆账：三段都是 <c>NaN</c>。
+    ///
+    /// <para>
+    /// 它存在是为了让"算不出"有一个**具名**的形状。调用方写
+    /// <c>new PlanRewardSplit(float.NaN, float.NaN, float.NaN)</c> 也能得到同一个值，
+    /// 但那行字在任何地方看起来都像是随手填的缺省值；具名之后，"这里我知道自己算不出"
+    /// 与"这里我忘了填"在代码里长得不一样。
+    /// </para>
+    /// </summary>
+    public static PlanRewardSplit Unreadable { get; } =
+        new(float.NaN, float.NaN, float.NaN);
 }

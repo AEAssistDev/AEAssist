@@ -36,16 +36,10 @@ internal static class ReconcileCommand
     private const long LookAheadMs = 37_500;
     private const int SearchDepth = 90;
     private const int SearchNodeBudget = 250;
-    private const int TargetObjectId = 7;
 
-    // 第二个局面的形状：唱歌 → 上 DoT → 推过 9 秒（3 跳）。
-    private const int MagesBallad = 114;
-    private const int CausticBite = 7_406;
-
-    /// <summary>`caustic-bite` 施加在目标身上的那条 DoT 状态 id（见 facts.json）。</summary>
-    private const uint CausticBiteStatus = 1_200;
-
-    private const long EngagedAdvanceMs = 9_000;
+    // 第二个局面的形状（唱歌 → 上 DoT → 推过 9 秒）住在 `BardFixture` 里：
+    // `eval siblings` 用的是同一个起点，两份各写一份夹具迟早会漂开。
+    private const int TargetObjectId = BardFixture.TargetObjectId;
 
     /// <summary>
     /// 拆账用的区间长度。取 6 000 ms（两个 DoT 跳间隔）而不是一格 GCD，
@@ -64,11 +58,10 @@ internal static class ReconcileCommand
 
     private static int Reconcile(bool coldStart)
     {
-        var kernel = new BardPlanningKernel(KernelHorizonMs);
-        var start = kernel.CreateStart();
-        BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(TargetObjectId, 1));
+        var kernel = BardFixture.CreateKernel(KernelHorizonMs);
+        var start = BardFixture.CreateStart(kernel);
 
-        if (!coldStart && !Engage(kernel, ref start, out var reason))
+        if (!coldStart && !BardFixture.Engage(kernel, ref start, out var reason))
         {
             Console.Error.WriteLine($"reconcile: could not build the engaged fixture: {reason}");
             return 1;
@@ -192,89 +185,6 @@ internal static class ReconcileCommand
         return 0;
     }
 
-    /// <summary>
-    /// 造"有内容的局面"：唱歌、给目标上 DoT、推过三跳。
-    ///
-    /// <para>
-    /// **只走内核自己的接口**（<see cref="IPlanningKernel.Apply"/> /
-    /// <see cref="IPlanningKernel.AdvanceToNextEvent"/>），不直接改状态字段：
-    /// 手改状态会让这个夹具绕过机制层，于是它量到的东西与生产路径无关。
-    /// </para>
-    /// </summary>
-    private static bool Engage(BardPlanningKernel kernel, ref PlannerState state, out string reason)
-    {
-        var song = PlanAction.Of(MagesBallad, PlanActionKind.Ogcd, PlanTarget.Self);
-        if (!kernel.Apply(state, song, out var afterSong, out _))
-        {
-            reason = "the kernel rejected the song";
-            return false;
-        }
-
-        state = afterSong;
-        var dot = PlanAction.Of(CausticBite, PlanActionKind.Gcd, PlanTarget.EnemyOf(TargetObjectId, 1));
-        if (!kernel.Apply(state, dot, out var afterDot, out _))
-        {
-            reason = "the kernel rejected the DoT";
-            return false;
-        }
-
-        state = afterDot;
-
-        // 推到**固定**的一刻，而不是"推三次下一个事件"。
-        //
-        // `AdvanceToNextEvent` 的粒度由事件决定（下一跳 DoT、复唱转好、歌到点），
-        // 三次可能只走 7.5 秒、也可能一步就跨过歌的 45 秒到期——后一种会把刚上的 DoT
-        // 一起送走，夹具于是变成另一种局面，读数也就失去了可比性。
-        // `AdvanceTo` 是"时间推进的唯一入口"，钉死终点后这个夹具才是可复现的。
-        var advanced = kernel.AdvanceTo(state, EngagedAdvanceMs, PlanRandomOutcome.None, events: null);
-        if (!advanced.IsValid)
-        {
-            reason = "the kernel could not advance to the engaged instant";
-            return false;
-        }
-
-        state = advanced.NextState;
-
-        // 守住这个夹具的**前提**：9 秒时歌还在唱、DoT 还在跳。前提不成立说明机制变了，
-        // 这时候读数没有意义，直接报出来比悄悄跑下去好。
-        if (BardMechanics.SongOf(in state) == 0)
-        {
-            reason = "the song is gone before the engaged instant";
-            return false;
-        }
-
-        // DoT 挂**在敌人身上**（7406 是动作 id；它施加的状态是 1200），不是自身状态。
-        // 第一版这里查了 `IndexOfSelfStatus(CausticBite)`，恒为 -1，夹具因此一步都跑不过去。
-        if (!HasEnemyDot(in state, CausticBiteStatus))
-        {
-            reason = "the DoT is gone before the engaged instant";
-            return false;
-        }
-
-        reason = string.Empty;
-        return true;
-    }
-
     private static double Difference(double left, double right) =>
         double.IsNaN(left) || double.IsNaN(right) ? double.NaN : left - right;
-
-    /// <summary>
-    /// 目标身上是否还有那条 DoT。DoT 状态挂在敌人槽位上（<see cref="PlanEnemySlot.Statuses"/>），
-    /// 与自身状态表是两张表——查错表只会得到恒假的答案。
-    /// </summary>
-    private static bool HasEnemyDot(in PlannerState state, uint statusId)
-    {
-        var slot = state.IndexOfEnemy(PlanTargetId.For(TargetObjectId, 1));
-        if (slot < 0)
-            return false;
-
-        var statuses = state.Enemies[slot].Statuses;
-        for (var index = 0; index < PlanCapacity.EnemyStatusesPerEnemy; index++)
-        {
-            if (statuses[index].StatusId == statusId && statuses[index].IsActiveAt(state.NowMs))
-                return true;
-        }
-
-        return false;
-    }
 }

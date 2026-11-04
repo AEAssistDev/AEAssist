@@ -326,6 +326,92 @@ dotnet Output/Tools/Planner.Cli/AEAssist4.Planner.Cli.dll train-model --fight-le
 
 ---
 
+## 二之四、P2 执行结果（2026-11-04 实测，P2.1/P2.2 已落地）
+
+### 新增命令 `eval siblings`
+
+`tools/AEAssist4.BardAI.Trainer/Commands/SiblingsCommand.cs`，与 `eval reconcile` 共用
+`Commands/BardFixture.cs`（同一个夹具：冷起点 + 交战局面，后者在 9 000 ms 处挂着 caustic-bite）。
+
+从**同一个父状态**出发，把每一条合法候选各自当首动作，然后**在同一条世界线上**
+（`ScenarioRandomSource(seed)`，与 oracle 共享）续跑到 60 秒视界，逐行打印：
+
+```
+action / teacher / model / rollout / regret / oracle / replaygap | direct dot party
+```
+
+`rollout` 与 `teacher` 都是**沿路径逐段累加** `BardPlanningKernel.RewardSplitOfTransition` 得到的三段拆账，
+末端把 `HorizonScore`（全是已挂 DoT 的剩余跳）记进 `dot`。`replaygap` 是"重放总数 − oracle 自报总数"，
+实测恒 `0`，证明拆账走的是搜索走过的那条路。
+
+### 决定性发现：**oracle 在 60 秒视界上无法证明最优**
+
+这是 P2 最重要的结果，它推翻了"拿教师当真值"这个前提：
+
+| 视界 | 动作上限 | 节点预算 | expanded | `BudgetReached` | `OptimalityProven` |
+|---|---|---|---|---|---|
+| 60 000 | 8 | 150 000 | 150 009 | **是** | **否** |
+| 15 000 | 8 | 400 000 | 400 007 | **是** | **否** |
+| 15 000 | 4 | 400 000 | 400 004 | **是** | **否** |
+| 15 000 | 3 | 400 000 | 400 004 | **是** | **否** |
+| 15 000 | 2 | 400 000 | 15 164 | 否 | **否**（`ActionCapPrunes=128 296`） |
+
+即使把动作数压到 2、预算抬到 40 万，`CapReached` 仍为真——动作上限剪掉 12.8 万条分支。
+**这个问题的真最优在这台机器上算不出来**；oracle 给出的永远只是一个被剪断的现职解。
+
+因此第一版读数里 **24 行的 `regret` 全是负数**（"贪心续跑比最优还高"）。那不是策略赢，是教师没解完。
+
+### 修正后的口径：参照改成**实测**
+
+既然真最优不可得，参照就换成实测：把每条候选真的续跑一遍，以其中最强者为参照。
+它是真最优的**下界**，且可复现，不依赖任何预算是否够。排序也改为按 `rollout` 降序。
+
+**交战局面实测（seed=12345，60 秒视界）：**
+
+```
+best      rollout=raging-strikes teacher=stormbite model=stormbite
+          agree=False agreeTeacher=True agreeRolloutTeacher=False
+modelpick rollout=2159.386 reference=2435.839 shortfall=276.453
+regret    measured reference raging-strikes beats model's stormbite by 276.453
+          | direct 285.983 dot -52.428 party 42.898 unattributed -0
+```
+
+`unattributed = 0`：差额**全部**归到三段之一，没有剩下无法解释的部分。这就是 P2.2 要的成品读数。
+
+**冷起点实测：**
+
+```
+best      rollout=caustic-bite teacher=stormbite model=stormbite
+          agree=False agreeTeacher=True
+modelpick rollout=2030.055 reference=2030.055 shortfall=0
+regret    measured reference caustic-bite beats model's stormbite by 0
+          | direct 0 dot 0 party 0 unattributed 0
+```
+
+冷起点上 `shortfall=0` 是**并列**（两条候选续跑收益逐位相同），不是"模型对了"。
+
+### 已修的五处口径错位
+
+1. `model` 列 26 行全等（问了父状态，对每个候选都是常数）→ 改问 `afterAction`，再加首步那一发。
+2. `dot` 段恒 0（拆账窗口取了首步的 `effectiveAtMs`）→ 改为整条续跑逐段累加。
+3. `rollout` ≈11 464 而 `teacher` ≈2 000（rollout 走了深度 90 的 `PlanDeadlineSearch`）→ 改成按生产口径自己逐步选，步数上限与教师同一额度。
+4. `rollout` 高于 `teacher`（两边不在同一条世界线）→ 统一用 `ScenarioRandomSource`。
+5. **拆账重放崩 `ConsumeCharge`**（重放走求积档，oracle 走过的那条世界线上有的 proc 这里没有）→ 把 `source` 传进重放。
+
+### 新增命令行选项
+
+`--horizon`（续跑视界）、`--oracle-budget`、`--oracle-actions`、`--oracle-waits`。
+它们存在的唯一理由是让"oracle 到底证没证明最优"可以被扫出来而不是靠改代码去试，
+并且每次运行都把 `OptimalityProven` / `CapReached` / 各路剪枝计数印出来。
+
+### P2.3 未开始
+
+教师段长 1 000 / 2 500 / 5 000 与预算的交叉验证、排序稳定率，留待下一阶段。
+上面那条"oracle 证不了最优"是它必须先解决的问题：在真最优不可得的前提下，
+"排序稳定率"只能对**实测参照**定义，而实测参照本身随视界变化。
+
+---
+
 ## 三、与现行 Phase 1 的关系
 
 现行路线图 Phase 1 的目标是消解 23 条只读 KPI `REGRESSION`。本计划**不改那四类指标的目标值**，只改"用什么手段"：

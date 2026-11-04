@@ -123,6 +123,27 @@ internal sealed class CliOptions
     /// </summary>
     public int RegretLimit { get; private set; }
 
+    /// <summary>
+    /// `eval siblings` 的续跑视界（毫秒，0 = 用命令自己的缺省）。
+    ///
+    /// <para>
+    /// 它存在的理由是一条实测：60 秒视界 + 8 个动作的 oracle 在交战夹具上
+    /// **每一条候选都撞满节点预算**（expanded=150 009、BudgetReached=true、OptimalityProven=false）。
+    /// 于是"教师值"根本不是最优值，只是一个被剪断的最优候选，贪心续跑超过它成了常态。
+    /// 要让读数有意义，必须能把视界缩到 oracle 真能证明最优的那一档，并且**把证明状态印出来**。
+    /// </para>
+    /// </summary>
+    public int SiblingHorizonMs { get; private set; }
+
+    /// <summary>`eval siblings` 的 oracle 节点预算（0 = 用命令自己的缺省）。</summary>
+    public int OracleBudget { get; private set; }
+
+    /// <summary>`eval siblings` 的 oracle 动作数上限（0 = 用命令自己的缺省）。</summary>
+    public int OracleActions { get; private set; }
+
+    /// <summary>`eval siblings` 的 oracle 等待数上限（0 = 用命令自己的缺省）。</summary>
+    public int OracleWaits { get; private set; }
+
     public string? ExportPath { get; private set; }
     public bool LockBurst { get; private set; }
     public bool LockDot { get; private set; }
@@ -348,6 +369,12 @@ internal sealed class CliOptions
                 // eval decisions：两跑逐字节校验 + D2 的后悔评估上限。
                 case "verify": options.VerifyDecisions = true; break;
                 case "regret": options.RegretLimit = CliOptionParsing.ParseInt(key, value); break;
+                // eval siblings：视界与 oracle 预算。两个都要能从命令行改，
+                // 否则"oracle 到底证没证明最优"就只能靠改代码去试。
+                case "horizon": options.SiblingHorizonMs = CliOptionParsing.ParseInt(key, value); break;
+                case "oracle-budget": options.OracleBudget = CliOptionParsing.ParseInt(key, value); break;
+                case "oracle-actions": options.OracleActions = CliOptionParsing.ParseInt(key, value); break;
+                case "oracle-waits": options.OracleWaits = CliOptionParsing.ParseInt(key, value); break;
                 case "export": options.ExportPath = CliOptionParsing.Require(key, value); break;
                 case "lock-burst": options.LockBurst = true; break;
                 case "lock-dot": options.LockDot = true; break;
@@ -507,6 +534,14 @@ internal sealed class CliOptions
             throw new ArgumentException("--workers must be at least 1.");
         if (options.RegretLimit < 0)
             throw new ArgumentException("--regret must not be negative (0 = off).");
+        if (options.SiblingHorizonMs < 0)
+            throw new ArgumentException("--horizon must not be negative (0 = default).");
+        if (options.OracleBudget < 0)
+            throw new ArgumentException("--oracle-budget must not be negative (0 = default).");
+        if (options.OracleActions < 0)
+            throw new ArgumentException("--oracle-actions must not be negative (0 = default).");
+        if (options.OracleWaits < 0)
+            throw new ArgumentException("--oracle-waits must not be negative (0 = default).");
         // D6 的两个结构整数：oGCD 预算超过一个集合的缓冲容量只是越界，GCD 分支超过动作总数只是空转。
         if (options.Episode.OgcdPerSlot is < 1 or > BardSequenceSearch.MaxOgcdOptions)
             throw new ArgumentException(
