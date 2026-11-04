@@ -1,4 +1,4 @@
-using AEAssist.ACR.Shared.Planning;
+﻿using AEAssist.ACR.Shared.Planning;
 using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
@@ -43,6 +43,30 @@ internal static class BardFixture
         var start = kernel.CreateStart();
         BardPlanningKernel.AddTarget(ref start, PlanTargetId.For(TargetObjectId, 1));
         return start;
+    }
+
+    /// <summary>
+    /// 把交战局面再往前推到 <paramref name="atMs"/>，用来看"DoT 快到期"这类局面的读数。
+    ///
+    /// <para>
+    /// 存在的理由是 P2.3 的结论：冷起点与刚唱完歌这两个局面上，改一个搜索切法造成的
+    /// 抖动（噪声）是"第一名领先第二名"（信号）的 5–8 倍，于是它们证不了模型对错。
+    /// 而"DoT 还剩几秒到期时刷不刷"这种局面的真实差额是一整条 DoT，
+    /// 量级上本来就该压过抖动——用它才可能得到噪声 &lt; 信号的读数。
+    /// </para>
+    /// </summary>
+    internal static bool AdvanceTo(BardPlanningKernel kernel, ref PlannerState state, long atMs, out string reason)
+    {
+        var advanced = kernel.AdvanceTo(state, atMs, PlanRandomOutcome.None, events: null);
+        if (!advanced.IsValid)
+        {
+            reason = $"the kernel could not reach {atMs}ms";
+            return false;
+        }
+
+        state = advanced.NextState;
+        reason = string.Empty;
+        return true;
     }
 
     /// <summary>

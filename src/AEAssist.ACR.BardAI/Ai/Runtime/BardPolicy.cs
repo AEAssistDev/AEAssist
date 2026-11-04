@@ -540,6 +540,9 @@ public sealed class BardPolicy
     /// <summary>最近一次搜索自己报出来的耗时（微秒）。</summary>
     public long LastPlanElapsedMicroseconds => _resolver.LastPlanElapsedMicroseconds;
 
+    /// <summary>估值调用次数与三档命中（端到端读数的"模型到底被消费了没有"）；只读诊断面。</summary>
+    public (long Calls, long Terminal, long Modelled, long ClosedForm) ValueTierCounters => _resolver.ValueTierCounters;
+
     /// <summary>最近一次交出去的方案的分数；`NaN` = 没有方案或分数读不出（视界之外的叶子价值还没建）。</summary>
     public float LastPlanScore => _resolver.LastPlanScore;
 

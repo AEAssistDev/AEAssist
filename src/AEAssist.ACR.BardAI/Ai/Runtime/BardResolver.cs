@@ -394,6 +394,10 @@ internal sealed class BardResolver
     /// <summary>最近一次搜索自己报出来的耗时（微秒）。</summary>
     public long LastPlanElapsedMicroseconds => _planning.LastPlanElapsedMicroseconds;
 
+    /// <summary>估值调用次数与三档命中（端到端读数用；语义见 <see cref="BardPlannerBridge.ValueCalls"/>）。</summary>
+    public (long Calls, long Terminal, long Modelled, long ClosedForm) ValueTierCounters =>
+        (_planning.ValueCalls, _planning.ValueTerminalHits, _planning.ValueModelledHits, _planning.ValueClosedFormHits);
+
     /// <summary>最近一次交出去的方案的分数。`NaN` = 没有方案，或分数读不出。</summary>
     public float LastPlanScore => _planning.LastPlanScore;
 
@@ -789,17 +793,12 @@ internal sealed class BardResolver
         if (!_recovery.IsDead)
             _recovery.RecordLiveState(in state);
 
-        // **让规划器每帧从当帧事实出发走一步**（P2 阶段评审的头条）。
+        // **让规划器每帧从当帧事实出发走一步**。
         //
-        // P0–P2 建起来的整条链（状态机 / 机制模型 / 事件全序 / 义务推进 / 非法性判定）
-        // 在接通当时**从未在战斗路径上执行过一次**。这句话在第 84 轮之后要改口径：
-        // `BardPlanningKernel` 今天在 `src/` 里**有**构造点（`BardPlannerBridge.cs:91`，
-        // 以及同一文件里可选回路路径的那几处），所以"零构造点"是过时的说法，已删。
-        // 这里做的是**最小接通**：每帧把观测投影成规划起点，跑一次「推进到下一个事件」。
-        //
-        // 它今天**不参与选招**（选招仍由束搜索做）——把规划器接进选招是 P3/P5 的工作，
-        // 而那需要先有"规划器给的方案优于束搜索"的证据。这里是那条证据链的第一环：
-        // 先让它在真实帧上跑起来，再看它算出什么。
+        // 现状（2026-11-05 订正）：规划器**就是**生产选招路径——生产决策链是
+        // `BardResolver` → `BardPlannerBridge` → `PlanDeadlineSearch`，束搜索已无生产入口
+        // （见 docs/plans/2026-11-04-bard-training-loop-rebuild.md 的 P0.2/P0.3 调用图结论）。
+        // 本处每帧把观测投影成规划起点并刷新规划状态；此前这里写的"不参与选招"是历史说法，已删。
         //
         // 为什么不在这里 `PlanOracle.Solve`：完整 oracle 是离线/短时域工具
         // （实测 h=2400 需 25 秒），每帧跑会把帧预算烧穿。推进步是 O(状态) 的。

@@ -25,6 +25,7 @@ internal static class Program
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
+        "stability", "e2e",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -186,6 +187,21 @@ internal static class Program
                 && args[1].Equals("siblings", StringComparison.OrdinalIgnoreCase))
             {
                 return SiblingsCommand.Run(options);
+            }
+
+            // `eval stability`（P2.3）：同一批同父候选，按不同的教师段长与预算各排一次序，
+            // 报"谁排第一"稳不稳。稳定率低不是错误，是"这个局面不该被用来评级"这个结论。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("stability", StringComparison.OrdinalIgnoreCase))
+            {
+                return StabilityCommand.Run(options);
+            }
+
+            // `eval e2e`（训练方案 P0.2）：候选臂 vs 闭式基线的端到端配对读数，唯一的采纳尺子。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("e2e", StringComparison.OrdinalIgnoreCase))
+            {
+                return E2eCommand.Run(options);
             }
 
             // `eval decisions`（D1）：重放参考集、导出决策点数据集 + 一致率/后悔分桶。
