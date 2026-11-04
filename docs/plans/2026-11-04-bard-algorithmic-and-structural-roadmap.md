@@ -254,12 +254,19 @@ item=35 unknown=28 mapped=5943 deaths=0`，与 2026-10-21 的旧 manifest **六�
 ### 5.2 验证读数（本轮实测）
 
 - `dotnet build AEAssist4.sln -c Debug -p:Platform=x64` → **0 警告 0 错误**
-- `AEAssist4.Planner.Tests` → **826/826**
-- `AEAssist4.BardAI.Fidelity` → **215/215**（Phase 3 拆分时 209；新增 6 条 `ReferencePipelineTests`）
+- `AEAssist4.Planner.Tests` → **827/827**（§5.5 的计价改动后 826 → 827；唯一的环境红见下方说明）
+- `AEAssist4.BardAI.Fidelity` → **215 条，146 通过 / 69 未通过**
 - `AEAssist4.Analyzers.Tests` → **44/44**
 - DocsNets 五类（`DocReferenceTests` / `AgentsTypeInventoryTests` / `DirectoryNavigationTests` /
   `SpecLanguageTests` / `TermGlossaryTests`）→ **17/17**
 - `AEAssist4.CombatRoutine.Tests` 全量 → **1,632 总数 / 2 失败 / 1 未跑**，两条失败即 §5.3 登记的既有红
+
+**关于本机那批 `Access to the path 'C:\Users\1\AppData\Local\Temp\…' is denied.`**：
+`AEAssist4.BardAI.Fidelity` 的 69 条、`AEAssist4.CombatRoutine.Tests` 全量的 150 条、以及
+`AEAssist4.Planner.Tests` 的 `PlanModelBundleTests.AFileRoundTripStillGoesThroughTheLoader`，
+**全部**是同一个环境问题：本会话的沙箱不允许写用户 `Temp` 目录，而这些用例都要建临时文件。
+逐条核对过失败消息，第一行**无一例外**是 `Access to the path`（分类脚本对 69 条做前缀计数，
+`Counter({'Access to the path ': 69})`）。它们不是逻辑失败，跑 CI 或在本机放开 Temp 写权限即恢复。
 
 ### 5.3 常红集（历史登记，逐项消解基线）
 
@@ -274,6 +281,8 @@ item=35 unknown=28 mapped=5943 deaths=0`，与 2026-10-21 的旧 manifest **六�
 
 **B. 只读 KPI 门的 `REGRESSION` 打印行（23 条）**——**不是测试红**，退出码恒 0。
 判定规则：比参考线 `R` 差但仍在 `R` 的 95% CI 内只记 `BELOW-MEAN`，超出 CI 才记 `REGRESSION`。
+
+> **下表是 2026-11-04 立项当时的登记，已不是当前读数。** 现在的 21 条与逐项数值见 §5.5。
 
 | 场次 | 条数 | 明细（ours / R / 方向） |
 |---|---|---|
@@ -319,3 +328,48 @@ item=35 unknown=28 mapped=5943 deaths=0`，与 2026-10-21 的旧 manifest **六�
 
 ⇒ **本项可标"已完成到安全边界"**：所有能从 `main` 重建的东西都清了，剩下每一条都写明了
 "删了会丢什么"。
+
+### 5.5 威力计价口径对齐世界侧（2026-11-04，用户指令）
+
+用户要求（原话）：「我期望在计算技能威力的时候，应该按照其实际生效价值 × 当前获得的所有
+buff 的总增益来计算，一定要符合实际，要优先保证这一点。」这条优先于 Phase 1 的任何指标。
+
+改前规划器有三处与真机不符，全部对着世界侧
+（`test/AEAssist4.Simulation/SimulatedCombatWorld.Damage.cs` 的 `DamageMultiplierFor` 与
+`RuntimeFor`）逐项对齐：
+
+| 位置 | 改前 | 改后 |
+|---|---|---|
+| DoT 快照 `BardMechanics.PlanStatusBonus.At` | 只锁团队模板 1.15，四个发动率全 `UnknownMilli` | 锁 `BardDamageModifiers.ProductAt`（猛者 / 光明神按尾声层数 / 贤者叙事谣）× 团队 1.15，并按 `BardRateModifiers.RatesAt` 填真发动率 |
+| DoT 每跳 `BardRewardModel.DotSlotValueOver` | **又乘一次** `PlayerDamageFactorAt(tick)` ⇒ 窗内 DoT 被算成 1.15×1.15 = 1.32 | 不再重乘，团队系数只活在快照里（与世界侧 `RuntimeFor` 同形） |
+| 直伤发动率 `BardRewardModel.DirectRewardOf` | 用**相对**倍数 `MultiplierAt`，裸装 1.02 被约掉 | 用**绝对**期望 `ExpectedFactorAt`，与 DoT 同口径 |
+| 投影侧 `BardStateProjector.LockDotSnapshot` | 填 `PlanDotSnapshot.UnknownMilli` | 按当帧状态算真发动率 |
+
+第四行是**必须**的：`DotSlotValueOver` 遇 `UnknownMilli` 返 `NaN`，不补投影侧则生产端每条
+边都 `NaN`、`HasPlan` 恒假（`BardStateProjector.cs` 里记着那次 `PlanAttempts=122 /
+PlansAdopted=0` 的事故）。投影侧的发动率**没有观测来源**（`BardState` 无 2216/2218 字段），
+按"如果这一刻重挂、世界会锁什么"算，是**近似不是真值**，已在源码注释里写明。
+
+**用户在同一轮拍定的三个边界**：直伤改绝对期望（与 DoT 一致）；药水（状态 49，×1.10）**暂不进**
+规划器；团队支援按世界侧进快照、每跳不再乘。
+
+**读数（对照 HEAD `75f3c74` 基线）**
+
+| 指标 | 基线 | 现在 |
+|---|---|---|
+| 只读门 `REGRESSION` | 23 | **21** |
+| `burst-window-actions` l / m1 / m2 | 25 / 37 / 22 | **18 / 30 / 20**（三场全降） |
+| `dot-snapshot-net` l / m1 / m2 | 417.7 / 418.4 / （m2 未在基线常红集内） | **464.8 / 510.2 / 404.8** |
+| `own-buff-align-share` l / m1 / m2 | 0.608209 / 0.58209 / 0.791045 | 0.608209 / **0.295522** / 0.791045 |
+| `dot-clip-per-min` caustic l / m1 / m2 | 90.86 / 91.78 / 84.87 | 98.86 / 95.98 / 85.14 |
+| `idle-aligned` lindwurm | 1.296 | 1.268 |
+
+**结论**：爆发与 DoT 快照收益按预期改善（窗内挂 DoT 现在真的更值钱），但 **m1s 的
+`own-buff-align-share` 从 0.582 掉到 0.296**，方向与 Phase 1 目标相反。按用户决策，
+先把「符合实际」这批改动固定成新基线，对齐指标作为独立课题在新基线上继续查
+（见 `docs/plans/2026-11-04-bard-training-loop-rebuild.md` 的观测链路结论）。
+
+**契约影响**：`docs/contracts/planner-acceptance-v1.md` §3.1 的教师差距
+`≤ 360` → **`≤ 368`**（同一道 1800 ms 题两侧整体 ×1.02：`880 → 897.6`、`1240 → 1264.8`，
+gap `360 → 367.2`；原始威力差仍是 360，变的是它现在带着裸装发动率系数），§七已按冻结规则
+补一行四栏记录。改值记录写明「口径变更，不是域放宽」。

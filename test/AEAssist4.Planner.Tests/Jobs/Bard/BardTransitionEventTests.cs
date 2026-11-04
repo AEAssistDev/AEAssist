@@ -33,17 +33,21 @@ public sealed class BardTransitionEventTests
     /// **推进也计被动收益，且收益与事件是同一段结算的两种读法。**
     ///
     /// <para>
-    /// 手算（相位 0 ⇒ 跳伤落在 3000/6000/9000 这些绝对时刻）：
+    /// 手算（相位 0 ⇒ 跳伤落在 3000/6000/9000 这些绝对时刻，快照增伤 1.0、期望发动率 1.0
+    /// ⇒ 每跳 20）：
     /// </para>
     /// <list type="bullet">
-    /// <item><description><c>[0, 3000)</c> 一跳，落在 3000；支援窗外倍率 1.0
-    /// ⇒ 收益 <c>20</c>，事件 1 条、金额合计 <c>20</c>。**两者必须相等**。</description></item>
-    /// <item><description><c>[0, 9000)</c> 三跳；6000 与 9000 落在支援窗内，
-    /// 收益按逐跳的队友系数加权重 <c>20 + 23 + 23 = 66</c>，而事件金额合计仍是
-    /// <c>60</c>——事件记的是**快照伤害**，队友系数是收益侧的加权，
-    /// 不是 DoT 自己打出的那份伤害。这个差不是缺陷，但必须被钉住：
-    /// 若哪天有人把两者写成同一份，这里的两条断言会同时红。</description></item>
+    /// <item><description><c>[0, 3000)</c> 一跳，落在 3000 ⇒ 收益 <c>20</c>，事件 1 条、
+    /// 金额合计 <c>20</c>。**两者必须相等**。</description></item>
+    /// <item><description><c>[0, 9000)</c> 三跳 ⇒ 收益 <c>3 × 20 = 60</c>，事件金额合计同样是
+    /// <c>60</c>——支援窗系数只在施加那一刻进快照，不在每跳上再乘一遍
+    /// （见 <c>BardRewardTests.PartySupportWindowDoesNotMultiplyAgainPerTick</c>），
+    /// 所以这里两条读数**应当相等**。</description></item>
     /// </list>
+    /// <para>
+    /// 2026-11-04 之前这个差是 6（66 vs 60），来源是"快照锁一份窗系数、每跳又乘一份"。
+    /// 那个双乘在支援窗里挂的 DoT 上会把 1.15 算成 1.32，与真机不符，已按世界侧口径改掉。
+    /// </para>
     /// </summary>
     [Fact]
     public void AdvanceRewardsThePassiveValueAndEmitsTheTicksBehindIt()
@@ -64,12 +68,12 @@ public sealed class BardTransitionEventTests
         var longHop = kernel.AdvanceTo(state, 9_000, PlanRandomOutcome.None, log);
 
         Assert.True(longHop.IsValid, longHop.Reason);
-        Assert.Equal(66f, longHop.Reward, 3);
+        Assert.Equal(60f, longHop.Reward, 3);
         Assert.Equal(3, log.CountOf(PlanEventEffect.DotTick));
 
-        // 快照伤害合计是 60；差额 6 正是支援窗内两跳的 15% 队友系数。
+        // 收益与事件同源：三跳各 20，合计 60，差额 0。
         Assert.Equal(60f, log.SumOf(PlanEventEffect.DotTick), 3);
-        Assert.Equal(6f, longHop.Reward - log.SumOf(PlanEventEffect.DotTick), 3);
+        Assert.Equal(0f, longHop.Reward - log.SumOf(PlanEventEffect.DotTick), 3);
     }
 
     /// <summary>
@@ -105,10 +109,15 @@ public sealed class BardTransitionEventTests
     /// **动作与它内部那段推进都算进同一个 reward。**
     ///
     /// <para>
-    /// 手算（烈毒咬基础威力 150、瞬发 ⇒ 生效时刻就是提交时刻、窗外系数 1.0）：
-    /// 动作收益 <c>150</c>；区间 <c>[0, 0)</c> 没有跳伤 ⇒ 合计 <c>150</c>。
-    /// 若有人把动作收益与推进收益相加两次，会得到 300；若漏掉动作，会得到 0。
+    /// 手算（烈毒咬基础威力 150、瞬发 ⇒ 生效时刻就是提交时刻、支援窗外 ⇒ 增伤 1.0；
+    /// 期望发动率按裸装 5% 暴击 ×1.4 结算 ⇒ ×1.02）：
+    /// 动作收益 <c>150 × 1.02 = 153</c>；区间 <c>[0, 0)</c> 没有跳伤 ⇒ 合计 <c>153</c>。
+    /// 若有人把动作收益与推进收益相加两次，会得到 306；若漏掉动作，会得到 0。
     /// 两个错都"看起来正常"。
+    /// </para>
+    /// <para>
+    /// 2026-11-04 之前这里钉的是 <c>150</c>：那时直伤用**相对**发动率系数，裸装 1.02 被约掉。
+    /// 用户要求"按实际生效价值算"之后改成与 DoT 同一个绝对口径，于是裸装那一发也要乘 1.02。
     /// </para>
     /// </summary>
     [Fact]
@@ -125,7 +134,7 @@ public sealed class BardTransitionEventTests
             log);
 
         Assert.True(applied.IsValid, applied.Reason);
-        Assert.Equal(150f, applied.Reward, 3);
+        Assert.Equal(153f, applied.Reward, 3);
         Assert.Equal(state.NowMs, applied.EffectiveAtMs);
         Assert.Equal(0, log.CountOf(PlanEventEffect.DotTick));
     }

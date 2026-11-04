@@ -33,11 +33,21 @@ namespace AEAssist.ACR.Shared.Planning.Jobs.Bard;
 /// 而这里只是把世界已经声明的事实算进去。
 /// </para>
 /// <para>
-/// <b>为什么用比值而不是绝对值。</b> 这里的公式给的是"相对于无增益时刻的倍数"：
-/// 没有这三条状态时恒为 1。基础面板的暴击/直击期望（裸装 5% / 0%）**不进**直伤定价，
-/// 理由是那条差今天已经存在且与增益无关：它是一份对所有直伤一视同仁的常数，
-/// 加进来会凭空改变"直伤 vs DoT 已锁定快照"的相对权重——那是另一件事，不该混在这次修复里。
-/// 用比值只补"这三条状态让下一刻值多少"，既不改无增益时的任何读数，也不必给全世界重新定标。
+/// <b>两个口径，别再混用（2026-11-04 用户定）。</b>
+/// </para>
+/// <list type="bullet">
+/// <item><description><see cref="ExpectedFactorAt"/> = <b>绝对</b>期望系数，
+/// <c>(1 + 暴击率 × 0.4) × (1 + 直击率 × 0.25)</c>。直伤定价用它：世界侧每一发都实打实乘了
+/// 这 1.02（裸装 5% 暴击），把基准约掉等于让规划器的伤害尺度与世界差 2%。
+/// 用户原话：「技能威力应该按照实际生效价值 × 当前获得的所有 buff 的总增益来计算」。</description></item>
+/// <item><description><see cref="MultiplierAt"/> = <b>相对</b>倍数（无增益时恒 1）。
+/// 只有 <c>BardValueEstimator.BuffCarryValue</c> 用它——那算的是"已挂增益还能多打多少"，
+/// 是增量，基准必须约掉。</description></item>
+/// </list>
+/// <para>
+/// 旧文档写过「用比值只补增益、不动无增益读数」，那是一个**标定选择**而不是事实；
+/// 它的代价正是用户指出的那条：直伤与世界差 2%，而 DoT 快照按绝对口径走，
+/// 于是"直伤 vs DoT"的相对权重被这 2% 悄悄扭了一下。
 /// </para>
 /// </summary>
 public static class BardRateModifiers
@@ -96,23 +106,17 @@ public static class BardRateModifiers
     };
 
     /// <summary>
-    /// 这一刻 <paramref name="state"/> 身上所有发动率增益折算出的**期望伤害倍数**（相对无增益时刻）。
+    /// 这一刻 <paramref name="state"/> 身上的**绝对**暴击/直击发动率（含裸装基准，钳在 0..1）。
     ///
     /// <para>
-    /// 判据与世界侧逐条伤害事件的期望结算同形（<c>SimulatedCombatWorld.Damage.cs</c> 的
-    /// <c>(1 + 暴击率 × (暴击倍率 − 1)) × (1 + 直击率 × (直击倍率 − 1))</c>），
-    /// 差别只有一处：这里取的是**相对无增益时刻的比值**，所以没有这三条状态时恒为 1。
-    /// </para>
-    /// <para>
-    /// <b>DoT 不读这里</b>：DoT 的发动率在施加那一刻就锁进了 <see cref="PlanDotSnapshot"/>
-    /// （<c>CriticalHitRateMilli</c> / <c>DirectHitRateMilli</c>），每跳都用那份快照。
-    /// 顺手把它也算进 DoT 每跳收益会把同一份增益算两遍。
+    /// 它是"这一发按多少判定概率结算"的唯一出处：直伤定价（<see cref="ExpectedFactorAt"/>）
+    /// 与 DoT 快照（<c>BardMechanics.PlanStatusBonus</c>）都从这里取数，不再各写一遍。
     /// </para>
     /// </summary>
-    public static float MultiplierAt(in PlannerState state, long atMs)
+    public static void RatesAt(in PlannerState state, long atMs, out float criticalRate, out float directRate)
     {
-        var criticalRate = BaseCriticalRate;
-        var directRate = BaseDirectRate;
+        var critical = BaseCriticalRate;
+        var direct = BaseDirectRate;
 
         for (var index = 0; index < state.SelfStatusCount; index++)
         {
@@ -125,12 +129,56 @@ public static class BardRateModifiers
             if (slot.HasKnownExpiry && atMs >= slot.ExpiresAtMs)
                 continue;
 
-            criticalRate += CriticalRateBonusOf(slot.StatusId);
-            directRate += DirectRateBonusOf(slot.StatusId);
+            critical += CriticalRateBonusOf(slot.StatusId);
+            direct += DirectRateBonusOf(slot.StatusId);
         }
 
-        var baseExpected = ExpectedFactor(BaseCriticalRate, BaseDirectRate);
-        var liveExpected = ExpectedFactor(criticalRate, directRate);
+        criticalRate = Math.Clamp(critical, 0f, 1f);
+        directRate = Math.Clamp(direct, 0f, 1f);
+    }
+
+    /// <summary>
+    /// 这一刻的**绝对**期望伤害系数：<c>(1 + 暴击率 × 0.4) × (1 + 直击率 × 0.25)</c>。
+    ///
+    /// <para>
+    /// 这与世界侧逐条伤害事件的期望结算逐字同形（<c>SimulatedCombatWorld.Damage.cs</c> 的
+    /// <c>(1 + 暴击率 × (暴击倍率 − 1)) × (1 + 直击率 × (直击倍率 − 1))</c>），
+    /// <b>不约掉裸装基准</b>：没有任何发动率增益时它读 **1.02**（5% × 1.4 那一条），
+    /// 而不是 1。理由与用户 2026-11-04 的要求同源——"按实际生效价值算，不与实际脱钩"：
+    /// 世界每一发都实打实乘了这 1.02，把分母约掉等于让规划器的伤害尺度与世界差 2%。
+    /// </para>
+    /// <para>
+    /// 与 <see cref="MultiplierAt"/> 的分工：那一个是**相对**无增益时刻的比值（给
+    /// "已挂增益还能多打多少"这种增量记账用），这里是**绝对**系数（给"这一发值多少"用）。
+    /// 两者不能互换：增量记账用绝对值会恒多出 2%。
+    /// </para>
+    /// </summary>
+    public static float ExpectedFactorAt(in PlannerState state, long atMs)
+    {
+        RatesAt(in state, atMs, out var criticalRate, out var directRate);
+        return ExpectedFactor(criticalRate, directRate);
+    }
+
+    /// <summary>裸装基准下的期望伤害系数（5% 暴击 ⇒ <b>1.02</b>），即"一点增益都没有"那一档。</summary>
+    public static float BaseExpectedFactor => ExpectedFactor(BaseCriticalRate, BaseDirectRate);
+
+    /// <summary>
+    /// 这一刻 <paramref name="state"/> 身上所有发动率增益折算出的**相对**倍数（无增益时恒为 1）。
+    ///
+    /// <para>
+    /// 唯一消费者是 <c>BardValueEstimator.BuffCarryValue</c>：它算的是"已挂增益还能多打多少"，
+    /// 那是**增量**，基准必须约掉。直伤定价走 <see cref="ExpectedFactorAt"/>（绝对值），不读这里。
+    /// </para>
+    /// <para>
+    /// <b>DoT 两条都不读</b>：它的发动率在施加那一刻就锁进了 <see cref="PlanDotSnapshot"/>
+    /// （<c>CriticalHitRateMilli</c> / <c>DirectHitRateMilli</c>），每跳都用那份快照。
+    /// 顺手把它也算进 DoT 每跳收益会把同一份增益算两遍。
+    /// </para>
+    /// </summary>
+    public static float MultiplierAt(in PlannerState state, long atMs)
+    {
+        var liveExpected = ExpectedFactorAt(in state, atMs);
+        var baseExpected = BaseExpectedFactor;
 
         // 分母恒为有限正数（基准暴击率 5% ⇒ 1.02），不必防 0。仍然显式判一次，
         // 免得以后有人把基准改成 0 / 负数时得到 NaN 并污染整条奖励路径。

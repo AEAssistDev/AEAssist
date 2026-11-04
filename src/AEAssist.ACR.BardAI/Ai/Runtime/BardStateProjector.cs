@@ -750,7 +750,7 @@ public sealed class BardStateProjector
         // 后者会让估值给一个马上要消失的临时小怪铺满一条 45 秒的 DoT。
         slot.EstimatedRemainingLifeMs = PlanEnemySlot.UnknownRemainingLifeMs;
 
-        ProjectEnemyStatuses(frame, ref slot, entity.ObjectId, nowMs, default);
+        ProjectEnemyStatuses(frame, ref state, ref slot, entity.ObjectId, nowMs, default);
 
         state.Enemies[state.EnemyCount - 1] = slot;
     }
@@ -886,7 +886,7 @@ public sealed class BardStateProjector
             ? (int)Math.Min(lifeMs, int.MaxValue)
             : -1;
 
-        ProjectEnemyStatuses(frame, ref slot, target.ObjectId, nowMs, in target);
+        ProjectEnemyStatuses(frame, ref state, ref slot, target.ObjectId, nowMs, in target);
 
         state.Enemies[state.EnemyCount - 1] = slot;
     }
@@ -926,7 +926,12 @@ public sealed class BardStateProjector
     /// </para>
     /// </summary>
     private void ProjectEnemyStatuses(
-        ICombatFrame frame, ref PlanEnemySlot slot, ulong objectId, long nowMs, in BardTarget target)
+        ICombatFrame frame,
+        ref PlannerState state,
+        ref PlanEnemySlot slot,
+        ulong objectId,
+        long nowMs,
+        in BardTarget target)
     {
         var playerId = frame.Player.ObjectId;
         var count = 0;
@@ -974,7 +979,7 @@ public sealed class BardStateProjector
                 // ⇒ `ScoreOfSteps` 返回 NaN ⇒ 贪心播种的 incumbent 被丢掉 ⇒ `HasPlan` 恒假。
                 // 实测（800µs 生产预算、暖机后 600 帧）：`PlanAttempts=122`、`PlansAdopted=0`，
                 // 而把预算放宽只是让别的路径偶尔侥幸交出一条（`adopted=13` 仍靠退化的 0 分方案）。
-                DotSnapshot = LockDotSnapshot(status.StatusId, nowMs, in target)
+                DotSnapshot = LockDotSnapshot(in state, status.StatusId, nowMs, in target)
             };
         }
     }
@@ -987,12 +992,29 @@ public sealed class BardStateProjector
     /// 而"这是 DoT 但面板读不到"是另一回事。后者在今天不该出现——面板倍率由观测层逐帧给出。
     /// </para>
     /// <para>
-    /// 暴击/直击发动率在这里填 <see cref="PlanDotSnapshot.UnknownMilli"/>：观测层没有这三项，
-    /// 而填 0 就是"这一跳永远不暴击"，是一个会被当成读数的默认值。伤害倍率是**唯一**可读的那项，
-    /// 也正是 <see cref="BardRewardModel.TryResolveTickWindow"/> 判断"这条 DoT 能不能算"的那项。
+    /// <b>增伤倍率来自观测层</b>（<see cref="BardTarget.CausticSnapshotMultiplier"/> 等，是施加那一刻
+    /// 真值 <c>BardDamageModel.CurrentMultiplier</c> 的拷贝）。
+    /// <b>暴击/直击发动率没有观测来源</b>（<see cref="BardState"/> 只记猛者/战斗之声/光明神三条，
+    /// 看不见 <c>2216</c>/<c>2218</c>），所以按**当帧状态**用
+    /// <see cref="BardRateModifiers.RatesAt"/> 算一份——那是"如果这一刻重新挂，世界会锁什么"。
+    /// </para>
+    /// <para>
+    /// <b>为什么不再填 Unknown（2026-11-04 用户定：威力要按实际生效价值 × 全部增益算）。</b>
+    /// 2026-11-04 起 <see cref="BardRewardModel"/> 的 <c>DotSlotValueOver</c> 会把任一未知发动率
+    /// 折算成整条 `NaN`——因为世界侧 <c>RuntimeFor</c> 锁的确实是完整发动率（战斗之声挂着时挂的 DoT
+    /// 到期后仍按 +20% 直击结算）。继续填 Unknown 的后果不是"少一点精度"，而是**每条带 DoT 的边
+    /// 都读不出分** ⇒ `HasPlan` 恒假（就是本文件上面那段事故注释记的那一次）。
+    /// </para>
+    /// <para>
+    /// <b>这是近似，不是真值，必须说清楚</b>：真值锁在施加那一刻，而投影只能看到"现在"。
+    /// 两条能改变发动率的增益（放浪神的小步舞曲 2216 / 军神的赞美歌 2218）在这套链路上进不了
+    /// <see cref="BardState"/>，所以 DoT 挂上之后 buff 到期、或挂的时候 buff 不在，这里的发动率
+    /// 会与真值差一段。选"当帧实算"而不是"Unknown"，是因为前者是一个**可对账的数**（拿当帧
+    /// `frame.Statuses` 一比就知道差多少），后者是一个会让整条规划链空转的洞。
     /// </para>
     /// </summary>
-    private static PlanDotSnapshot LockDotSnapshot(uint statusId, long nowMs, in BardTarget target)
+    private static PlanDotSnapshot LockDotSnapshot(
+        in PlannerState state, uint statusId, long nowMs, in BardTarget target)
     {
         if (statusId != BardStatusIds.CausticBite && statusId != BardStatusIds.Stormbite)
             return PlanDotSnapshot.Unlocked;
@@ -1005,6 +1027,8 @@ public sealed class BardStateProjector
         if (!(multiplier > 0f) || float.IsInfinity(multiplier))
             return PlanDotSnapshot.Unlocked;
 
+        BardRateModifiers.RatesAt(in state, nowMs, out var criticalRate, out var directRate);
+
         var snapshot = PlanDotSnapshot.Unlocked;
         snapshot.Lock(
             // 锁定时刻用**观测时刻**而不是施加时刻：观测层只保证"这条状态在当帧仍然挂着，
@@ -1012,13 +1036,18 @@ public sealed class BardStateProjector
             // 用它给 `TryResolveTickWindow` 的 `Math.Max(fromMs, LockedAtMs)` 定界。
             nowMs,
             (int)Math.Round(multiplier * 1_000f, MidpointRounding.AwayFromZero),
-            PlanDotSnapshot.UnknownMilli,
-            PlanDotSnapshot.UnknownMilli,
-            PlanDotSnapshot.UnknownMilli,
-            PlanDotSnapshot.UnknownMilli,
+            ToMilli(criticalRate),
+            ToMilli(BardRateModifiers.CriticalMultiplier),
+            ToMilli(directRate),
+            ToMilli(BardRateModifiers.DirectMultiplier),
             PlanFactStamp.Observed);
         return snapshot;
     }
+
+    // 千分比：与 `BardMechanics.PlanStatusBonus` 的 `ToMilli` 同一口径（四舍五入到最近整数，
+    // 不是截断）。1.15 截断会掉到 1149，而世界那一发确实是 1.15 倍。
+    private static int ToMilli(float value) =>
+        (int)MathF.Round(value * 1_000f, MidpointRounding.AwayFromZero);
 
     private static void SetGauge(ref PlannerState state, PlanGaugeField field, int value) =>
         state.SetGauge(field, value, PlannerClock.UnknownMs, PlanFactStamp.Applied);

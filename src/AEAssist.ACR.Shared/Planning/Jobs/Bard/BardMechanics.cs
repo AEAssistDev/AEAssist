@@ -572,29 +572,51 @@ public static class BardMechanics
         int DirectHitMultiplierMilli)
     {
         /// <summary>
-        /// 在某个生效时刻锁定的面板数。
+        /// 在某个生效时刻锁定的面板数。**与世界侧 <c>SimulatedCombatWorld.Damage.cs</c> 的
+        /// <c>RuntimeFor</c> 同口径**：增伤倍率 = 自身所有增益的乘积 × 队伍支援窗系数，
+        /// 发动率 = 绝对暴击/直击率（含裸装基准），倍率 = 1.4 / 1.25。
         ///
         /// <para>
-        /// <b>增伤倍率只算契约冻结的团队模板</b>（支援窗 <c>[5 s, 25 s)</c> ×1.15）：
-        /// 猛者强击 / 光明神的最终乐章 / 战歌 / 药水那几条的倍率写在
-        /// <c>SimulatedActionSpec.BardDamageModifiers</c>（世界侧），**没有**进 <c>facts.json</c>，
-        /// 所以规划器读不到它们。这里如实**只锁算得出的那一份**，不按 1.0 假装知道有增伤。
+        /// <b>2026-11-04 用户定（「按实际生效价值 × 当前获得的所有 buff 的总增益算」）。</b>
+        /// 旧实现只锁 <see cref="PlanPartyProfile.Baseline"/> 的团队模板 1.15，把猛者强击 / 光明神
+        /// 的最终乐章 / 贤者的叙事谣全丢掉，四个发动率填 <see cref="PlanDotSnapshot.UnknownMilli"/>。
+        /// 后果是"爆发窗里挂的 DoT"在规划器眼里与窗外同价，而那正是诗人最值钱的一次决策。
         /// </para>
         /// <para>
-        /// <b>暴击/直击的发动率与倍率一律是 <see cref="PlanDotSnapshot.UnknownMilli"/></b>：
-        /// 那是玩家面板（<c>SimulatedCombatStats</c>）折算出来的，同样不在事实表里。
-        /// 它们不进 <see cref="BardRewardModel"/> 的每跳收益（那份算术只用增伤倍率），
-        /// 所以"未知"在这里是**读不到**而不是**算错**——按 1.0 或 0 填反而是断言。
-        /// 见 <c>progress.md</c> §未建模项。
+        /// 旧注释说那几条倍率"没有进 <c>facts.json</c>，所以规划器读不到它们"——**那句话是错的**：
+        /// 它们一直在 <see cref="BardDamageModifiers"/>（内核侧，与
+        /// <c>SimulatedActionSpec.BardDamageModifiers</c> 由 <c>BardPotencyScalingParityTests</c> 那一族的
+        /// 对账测试钉着），只是这里没去调它。<see cref="BardRateModifiers"/> 同理。
+        /// </para>
+        /// <para>
+        /// <b>药水（状态 49，×1.10）仍然不在里面</b>：<c>facts.json</c> 只导动作不导道具状态，
+        /// 所以 49 永远进不了 <see cref="PlannerState.SelfStatuses"/>，<see cref="BardDamageModifiers.Potion"/>
+        /// 那一条在这里天然不命中。用户 2026-11-04 明确「暂不进，先只管能看到的 buff」。
+        /// 观测侧不受影响：投影用的是观测层拍下来的倍率，那一份含药水。
+        /// </para>
+        /// <para>
+        /// <b>入参必须带 <paramref name="state"/></b>：没有它就看不见身上任何一条增益。
         /// </para>
         /// </summary>
-        public static PlanStatusBonus At(long effectiveAtMs) => new(
-            DamageMultiplierMilli: (int)MathF.Round(
-                PlanPartyProfile.Baseline.PlayerDamageFactorAt(effectiveAtMs) * BardRewardModel.MilliScale),
-            CriticalHitRateMilli: PlanDotSnapshot.UnknownMilli,
-            CriticalHitMultiplierMilli: PlanDotSnapshot.UnknownMilli,
-            DirectHitRateMilli: PlanDotSnapshot.UnknownMilli,
-            DirectHitMultiplierMilli: PlanDotSnapshot.UnknownMilli);
+        public static PlanStatusBonus At(in PlannerState state, long effectiveAtMs)
+        {
+            var multiplier = BardDamageModifiers.ProductAt(in state, effectiveAtMs)
+                             * PlanPartyProfile.Baseline.PlayerDamageFactorAt(effectiveAtMs);
+
+            BardRateModifiers.RatesAt(in state, effectiveAtMs, out var criticalRate, out var directRate);
+
+            return new PlanStatusBonus(
+                DamageMultiplierMilli: ToMilli(multiplier),
+                CriticalHitRateMilli: ToMilli(criticalRate),
+                CriticalHitMultiplierMilli: ToMilli(BardRateModifiers.CriticalMultiplier),
+                DirectHitRateMilli: ToMilli(directRate),
+                DirectHitMultiplierMilli: ToMilli(BardRateModifiers.DirectMultiplier));
+        }
+
+        // 千分比：**向上取整到最接近的整数**（`AwayFromZero`）而不是截断。
+        // 1.1500 与 1.1499 在截断下会掉到 1149，而世界侧那一发确实是 1.15 倍。
+        private static int ToMilli(float value) =>
+            (int)MathF.Round(value * BardRewardModel.MilliScale, MidpointRounding.AwayFromZero);
     }
 
     /// <summary>

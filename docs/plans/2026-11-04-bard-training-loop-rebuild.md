@@ -1,0 +1,184 @@
+# 2026-11-04 训练闭环重建计划：先证明链路被消费，再谈训练
+
+> 状态：**待评审**（尚未开工；本文只定顺序与退出条件，不含实施改动）
+> 提出日期：2026-11-04
+> 触发来源：外部评审建议（P0–P3 四段），本文逐条核对后重排
+> 前序计划：[诗人战斗算法攻坚与工程解耦计划](2026-11-04-bard-algorithmic-and-structural-roadmap.md)（Phase 2/3 已完成并提交，Phase 1 进行中）
+
+---
+
+## 零、为什么要另起一份计划
+
+外部评审的核心判断是：**"目前项目推进慢，先别继续随机调网络或扩大训练量，先拿 20–50 个真实关键决策点，把'同一个状态下为什么选 A 而不选 B'逐笔算清楚。"** 这个方向我同意，理由不是它更新，而是它和我这两天的实测结论指向同一处——Phase 1 期间所有"调参"实验的读数都不动（见 §一 的三条负数结果），说明**我调的那条链路没有被端到端消费**。
+
+但我逐条核对后发现，评审建议里有两处与仓库现状不符，必须先纠正再据此排期，否则会把工期花在已经做完的事情上：
+
+| 评审说法 | 实测 | 处置 |
+|---|---|---|
+| "修复或禁用无效的 `--scenarios`" | **成立，且比评审说的更彻底**：`Program.cs:663` 解析、`:864-866` 建出 `seeds[]`，但 `seeds` **创建后从未被读取**——`LabelByRolling`（`:1777-1784`）的签名里根本没有种子参数，`:924` 的调用点也没传。`:1182` 的 `if (scenarios > 0)` 只决定是否打印 `rollouts=` 行，而 `PlanRollingTeacher.cs:236` 恒写 `RolloutCount = 1` ⇒ 那一行永远打 `rollouts=<样本数>`。`PlanTeacher.LabelAllScenarios` 存在但**只有 `teacher-labels` 命令（`:203`）走 `LabelAll` 非场景版**，`train-model` 一次都没调它 | 提为 **P1.0（最高优先）**：先修或物理删掉这个参数 |
+| "旧 ES 默认配置约 349 场/代" | 默认 `Population = 24`（`CliOptions.cs:16`），每候选跑 `EpisodeScenarios.Training` 的 **11 场**（`EpisodeScenarios.cs:141-165`）⇒ 单代 **264** 场；另有每代一次的 `Selection()` **5 场** + 默认 ruler `0:40` 的 **40** 个 seed × 2 份权重 = **80** 场 ⇒ 合计约 **349 场/代**（264+5+80），与评审的 349 吻合 | 评审此处正确，P3 保留原判 |
+
+---
+
+## 一、已确认的硬事实（本轮实测，不是转述）
+
+### 1.1 生产端从不读训练权重
+
+```
+grep -rn "BardTuning.Prior" --include=*.cs src/
+  src/AEAssist.ACR.BardAI/BardAiRotationEntry.cs:117:            Tuning = BardTuning.Prior,
+  src/AEAssist.ACR.BardAI/Ai/Runtime/BardPolicy.cs:94:  ?? (options.Weights is null ? BardTuning.Prior : ...)
+  ...
+grep -rn "weights.json|LoadWeights|GenomeLoader" --include=*.cs src/
+  （零命中）
+```
+
+`BardAiRotationEntry.CreatePolicy`（生产装配的**唯一**入口）里 `Tuning = BardTuning.Prior` 是**写死的**。`src/` 下没有任何代码读取训练产出的权重文件，也没有任何从设置项注入权重的路径。**训练器能产出的 10 维基因组，生产端一次都没用过。**
+
+这直接改变了 P0 的写法：P0 不是"验证训练出来的东西有没有被用到"，而是**它现在确实没被用到，先决定要不要接、怎么接**。
+
+### 1.2 价值模型同样没进生产
+
+`src/AEAssist.ACR.BardAI/Resources/plan-model.bundle.json` 实测 `certification: 0`（= `Development`，不是 `Certified`），因此：
+
+```csharp
+// BardAiPackageEntry.CreateRotation
+return new BardAiRotationEntry().Create(_control, _host,
+    BardModelBundleResource.IsUsableForProduction(model) ? model : null);
+```
+
+`IsUsableForProduction` 要求 `Certification == Certified` ⇒ 传进去的是 `null` ⇒ `BardValueEstimator` 三档里第二档（离线模型）**在生产上恒不命中**，实际走的永远是第三档 `HorizonScore + BuffCarryValue`。
+
+这与 `certify-model` 的实测一致：`verdict=WorseThanBaseline (nothing written)`，`artifacts/planner/cert/` 至今不存在。**认证门是对的，不该绕过**（用户 m00948 决策 2 已明确"维持门不过就留空"）。
+
+### 1.3 缺少"模型命中 / 越界回退 / 闭式兜底"的计数
+
+```csharp
+// BardValueEstimator.EstimateReturnToGo
+var terminal = _kernel.EstimateReturnToGo(state, horizonMs);
+if (!float.IsNaN(terminal)) return terminal;          // 档一：内核终止值
+if (TryModelledValue(in state, horizonMs, out var m)) // 档二：离线模型
+    return m;
+... return passive + BuffCarryValue(...);             // 档三：闭式兜底
+```
+
+三档**互斥**、代码里写得清楚，但**没有任何计数器记录哪一档真正命中**。`grep -rn "Modelled" src/` 只有这三处，全是实现、无读数。⇒ 评审 P0 第 2 条（"分别记录模型命中、越界回退、闭式兜底的次数"）是**真缺口**，且是本计划第一优先要补的东西。
+
+### 1.4 训练侧与生产侧的口径差异（0.5 秒的真实代价）
+
+| 环节 | 值 | 出处 |
+|---|---|---|
+| 生产特征/搜索视界 | **37 500 ms**（15 格） | `PlanFeatures.cs:194` `LookAheadMs`；`BardPlannerBridge.cs:94` `EventHorizonMs` |
+| 训练标签的终点 | **60 000 ms** | `tools/AEAssist4.Planner.Cli/Program.cs:140` `new BardPlanningKernel(60_000)`、`:664` `fightLengthMs = 60_000` |
+| 训练标签的段长 | **1 000 ms**（默认） | `Program.cs:671` `segmentHorizonMs = 1_000` |
+
+评审说的"60 秒标签、37.5 秒特征"**成立**，差别是 22 500 ms 而非 22.5 秒的一半。这一段在 P1 要正面对账。
+
+### 1.5 Phase 1 期间三条"读数不动"的负数结果
+
+这三条是"链路没被消费"的直接观测证据：
+
+1. `BardTuning.DotRefreshRatio` 五档扫描（1.216 / 1.4 / 1.7 / 2.2 / 3.5），端到端读数**逐位相同**（`regression=23`，`dot-clip caustic=90.856237`）。原因：`trace` 的 4 096 条决策里 **4 096 条 GCD 分都是 `NaN`**，即每个 GCD 都来自规划方案（first-intent），束搜索的 `ImmediateDamage/LeafScore` 在这条路径上零投票权。
+2. `BuffCarryValue` 归零、逐槽乘团辅、幅度扫 0.25–8 五组实验：没有一档把 `regression` 降到 23 以下，幅度轴**非单调**。
+3. 节点预算 250 → 20 000（**80 倍**）：同一起点的开关位置**逐位不变**，只有分数从 9 625.899 变 9 670.899。
+
+⇒ 在这些"调了等于没调"的现象被解释之前，继续调参或扩数据都是浪费。
+
+### 1.6 `--scenarios` 是死参数（评审命中，比原说法更彻底）
+
+```csharp
+// tools/AEAssist4.Planner.Cli/Program.cs:863-866
+var seeds = new ulong[scenarios];
+for (var index = 0; index < scenarios; index++)
+    seeds[index] = (ulong)(index + 1);
+```
+
+`seeds` 创建后**从未被读取**。`LabelByRolling`（`:1777-1784`）签名是
+`(kernel, states, fightLengthMs, limits, candidateBuffer, destination, segmentHorizonMs)`——没有种子参数，`:924` 的调用点也没传。
+
+后果链：
+- `PlanRollingTeacher.cs:236` 恒写 `RolloutCount = 1` ⇒ `label.RolloutCount > 0` 恒真 ⇒ `rolloutTotal` 恒等于样本数；
+- `:1182` 的 `if (scenarios > 0)` 只控制**是否打印** `train-model: rollouts=...` 这一行，不改变任何标签；
+- `PlanTeacher.LabelAllScenarios` / `PlanScenarioEnsemble` 在 `src/` 里是完整实现，但 `train-model` 一次都没调过它们（`grep -rn "LabelAllScenarios" tools/` 只命中 `Program.cs:1771` 的一行注释）；
+- `Program.cs:1771-1775` 的文档注释自己写着"场景枚举是'同一道题掷 N 次骰子'，滚动是'把一道长题切成 N 段'……所以这里用 `--segments` 明确二选一"——**说明作者知道这两条路不同，但把"二选一"实现成了"永远选滚动、`--scenarios` 静默失效"**。
+
+最恶劣的一点不是功能缺失，而是**它会打印一行看起来正常的 `rollouts=` 读数**，让"我枚举了世界线"这件事有假证据。
+
+---
+
+## 二、计划（重排后的 P0–P3）
+
+评审的四段方向保留，但**顺序与内容按 §一 的事实重排**。每一阶段的退出条件都可机械判定。
+
+### P0 先证明链路被消费（最高优先）
+
+**目标**：回答"我改的这一项，生产到底读不读"。
+
+| # | 工作 | 判据 |
+|---|---|---|
+| P0.1 | 给 `BardValueEstimator` 三档加计数器（`TerminalHits` / `ModelledHits` / `ModelOutOfBounds` / `ClosedFormHits`），经 `BardPlannerBridge` 暴露成只读读数 | 一次 `--ai-run` 后四项之和 == 估值调用次数 |
+| P0.2 | 在固定小型确定性场景（单 boss、无 proc 随机、60 秒）上对 10 维逐维做**大幅扰动**（每维 ×0.5 与 ×2.0），记录动作序列签名与 ledger 收益 | 每一维都产出"改前/改后"两行读数；序列签名相同则标注 `inert` |
+| P0.3 | 把 P0.2 的结果落成一张表：**该维在生产路径上有无消费者** | 每一维都能给出"生产消费了没有"的结论，且与 §1.1 的静态检查一致 |
+| P0.4 | 明确区分三份产物：开发模型（embedded，`certification=0`）、已认证模型（`artifacts/planner/cert/`，当前为空）、生产当前模型（现在 = 无，走闭式兜底） | 路线图与 `docs/ai-acr/open-gaps.md` 里三者的描述不再混用 |
+
+**退出条件**：每次实验都能回答"改的是哪一条链路、生产实际消费了没有"。**任一条读不出消费关系，就不许进 P1。**
+
+**已知会命中的结论**（可以先写进文档）：`DotRefreshRatio` 与 `DotRefreshWindowMs` 两维在生产路径上是 `inert`（无消费者），前者已有五档扫描证据、后者在 `BardTuning.cs` 注释里自己写着"X4，无决策侧消费者"。
+
+### P1 修实验装置，再相信实验数字
+
+| # | 工作 | 判据 |
+|---|---|---|
+| P1.0 | **修或删 `--scenarios`**：当前是纯死参数（`seeds[]` 建而不读，`LabelByRolling` 不接种子）。二选一：① 把种子接进滚动教师，真正枚举世界线；② 物理删掉 `--scenarios` 与 `seeds[]`，让 CLI 帮助不再声称它有效 | 选了 ①：`N=0` 与 `N=4` 产出不同 `RolloutCount` 与不同标签值；选了 ②：`grep -rn "scenarios" tools/AEAssist4.Planner.Cli/` 只剩 `--segments` 那条 |
+| P1.1 | 测试断言真实 rollout 次数与使用的种子，而不只是比产物 hash | 新测试断言 `label.RolloutCount == N` 且换种子改变标签 |
+| P1.2 | 标签时间跨度与生产对齐：把 `fightLengthMs`（当前 60 000）与 `LookAheadMs`（37 500）的差**显式登记**，并为 37 500 口径跑一组对照标签 | 两组标签在同一验证集上的误差差值与解释写进文档 |
+| P1.3 | 教师收益拆项：`direct` / `dot` / `party` 三段分别记账（当前 `BardRewardModel` 里 `DirectRewardOf` 与 `PassiveValueOver` 已分开，但 `party` 折进 `ProductAt`，没有独立读数） | 三段之和 == 总收益，且能指出哪一段被双算 |
+| P1.4 | 固定状态下逐项对账：**标签值 → 特征行 → 线上估值 → 最终分数** | 四个数在同一行上可并列打印，差异逐项可解释 |
+
+**退出条件**：同一个固定状态的标签、特征、线上估值和最终分数，可以逐项对账。
+
+### P2 少量高质量决策样本（20–50 个），不堆大数据集
+
+针对三类关键局面：**DoT 续期 / 爆发窗开关 / proc 消耗**。
+
+| # | 工作 | 判据 |
+|---|---|---|
+| P2.1 | 从同一个父状态分别执行**全部合法候选动作**，后续用相同环境、相同随机条件续跑 | 每个候选一行：`action / 教师值 / 模型值 / 实际续跑收益` |
+| P2.2 | 输出"模型选 A、但 B 高多少、差在哪笔收益" | 差额能拆到 `direct/dot/party` 三段之一 |
+| P2.3 | 用不同教师段长（1 000 / 2 500 / 5 000）与预算交叉验证同一批样本 | 排序稳定率可报；不稳定就说明样本本身赢家不唯一 |
+
+**退出条件**：能明确指出模型错在哪里，而不是只得到一个更高或更低的总体 loss。
+
+### P3 只有前面稳定后，才谈训练耗时与模型结构
+
+评审的 349 场/代已核对成立（§零）。但**在 P0 证明链路被消费之前，优化并行度没有意义**。
+
+保留为待办，不排期：ES 并行度、模型结构（层数/宽度）、`train-model` 的分段拼接成本。
+
+---
+
+## 三、与现行 Phase 1 的关系
+
+现行路线图 Phase 1 的目标是消解 23 条只读 KPI `REGRESSION`。本计划**不改那四类指标的目标值**，只改"用什么手段"：
+
+- **停止**继续在 `BuffCarryValue` / `DotRefreshRatio` / 视界格数 / 节点预算上做扫参——四条轴都已被证明对读数无效或方向错误（§1.5）。
+- **转向**先做 P0，把"哪条链路被消费"钉住；再按 P1/P2 去修真正被消费的那一段。
+- Phase 1 里**唯一保留的进行中改动**是 `BardValueEstimator.FillPotency`（把窗内填充从常数 220 换成按该状态真实可打的 GCD 威力）。它把 `regression` 从 23 降到 **19**、`pass/30`、lindwurm 的 `own-buff-align-share` 从 0.608 升到 **1.0（PASS）**，是目前唯一被证实能移动读数的改动。是否保留由评审决定。
+
+---
+
+## 四、明确不做
+
+1. **不通过修改认证标志强行上线模型**（用户 m00948 决策 2：门不过就留空）。
+2. **不在 `src/` 里加权重加载通道**用来"先跑起来"——那会让"训练产物未进生产"这个事实被永久掩盖。
+3. **不加回固定起手 / 旧决策路径**作为退路（`BardAiRotationEntry.cs:79-90` 已记明理由）。
+4. **不为了读数好看去改 KPI 判据**（`BardKpiGate` 的三档判定与参考线不动）。
+
+---
+
+## 五、待评审确认的四个决策点
+
+1. **P1.0 的 `--scenarios` 怎么处理**：① 把种子接进 `PlanRollingTeacher.LabelRolling`（真枚举世界线，但要处理"段 × 世界线 × 节点"三次预算相乘，`Program.cs:1771-1775` 明说开发冒烟阶段不值得）；② 物理删掉 `--scenarios` 与 `seeds[]`，只在帮助里保留 `--segments`。**我倾向 ②**：现在没有任何一份产物是场景枚举产出的，删掉它比修一条从没被用过的路更省，而且删掉后"这条读数不可信"就变成了编译期事实。
+2. **P0.2 的扰动实验放哪一层**：`BardTuning` 十维是"收益参数"，生产写死 `Prior`；要验证"扰动会不会改动作序列"，得先有一条**能把权重塞进生产装配**的路径（现在没有）。是加一条仅供实验的注入点，还是只在训练器侧做扰动？
+3. **§三 那条 `FillPotency` 改动是否保留**：它把 regression 从 23 降到 19、lindwurm 的 `own-buff-align-share` 从 0.608 升到 1.0，但改掉了"窗内按 220 填充"这个既有设计。
+4. **P1.2 的对照标签要不要重训一次**：把 `fightLengthMs` 从 60 000 改成 37 500 会让已有 `artifacts/planner/dev/` 产物全部对不上，需要重跑 `train-model`。

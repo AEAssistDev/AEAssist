@@ -81,7 +81,7 @@ internal static class Program
         Console.WriteLine("  bench [--rounds N]        per-frame latency and allocation percentiles");
         Console.WriteLine("  drills                    five failure-drill classifications (P5 item 4)");
         Console.WriteLine("  explore [--budget N]             state exploration, trajectory improvement, budget sweep, rolling labels");
-        Console.WriteLine("  train-model [--starts N] [--budget N] [--walk-steps N] [--scenarios N] [--fight-length MS] [--segment-horizon MS] [--loss mse|pairwise|sibling|both] [--probe-label [N]] [--out PATH]");
+        Console.WriteLine("  train-model [--starts N] [--budget N] [--walk-steps N] [--fight-length MS] [--segment-horizon MS] [--loss mse|pairwise|sibling|both] [--probe-label [N]] [--out PATH]");
         Console.WriteLine("                            collect rollout labels and fit the development model bundle");
         Console.WriteLine("  certify-model --report PATH --reading PATH --certified-on YYYY-MM-DD [--from PATH] [--out-dir PATH] [--profile ID]");
         Console.WriteLine("                            promote a development bundle to certified and sign it");
@@ -660,7 +660,6 @@ internal static class Program
         // `PlanOracleLimits.Small` 的 50 万节点在 4 000 ms 的诗人域上不够用。
         // 默认值取后者：一条跑不通的命令，参数再快也没有意义。
         var budget = 500_000;
-        var scenarios = 0;
         var fightLengthMs = 60_000;
         // **滚动教师的段长**。0 = 不让滚动（一次搜索扫到战斗终点）。
         //
@@ -723,14 +722,6 @@ internal static class Program
         var probeLabelLimit = Environment.GetEnvironmentVariable("AE4_LBL_PROBE") is { Length: > 0 } ? 6 : 0;
         for (var index = 1; index < args.Length; index++)
         {
-            if (args[index] is "--scenarios" && index + 1 < args.Length)
-            {
-                if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out scenarios) || scenarios < 0)
-                    return Fail($"--scenarios needs a non-negative integer, got '{args[index]}'");
-
-                continue;
-            }
-
             if (args[index] is "--starts" && index + 1 < args.Length)
             {
                 if (!int.TryParse(args[++index], NumberStyles.Integer, CultureInfo.InvariantCulture, out starts) || starts <= 0)
@@ -858,16 +849,6 @@ internal static class Program
         var coverage = new int[PlanCurriculum.Steps.Length];
         var stageIndex = 0;
 
-        // **场景种子是"世界线编号"，不是随机数。** 这一批状态共用同一组种子，
-        // 于是"换一个起点"与"换一批运气"是两件事（配对比较）。
-        // `--scenarios 0` 表示不枚举，退回 `floor(n·p)` 求积。
-        var seeds = new ulong[scenarios];
-        for (var index = 0; index < scenarios; index++)
-            seeds[index] = (ulong)(index + 1);
-        var rolloutTotal = 0L;
-        var varianceSamples = 0;
-        var varianceSum = 0d;
-
         foreach (var step in PlanCurriculum.Steps)
         {
             // `Small` 的 500 000 节点是"自证最优"档的预算；开发冒烟不需要自证，
@@ -927,17 +908,6 @@ internal static class Program
                     {
                         unreadable++;
                         continue;
-                    }
-
-                    // **方差要报出来，不能被均值静默掉。** 场景枚举的全部价值就在这里：
-                    // 同一道题在不同世界线下给出 0 与 100 的差别，是"这个局面有多看运气"，
-                    // 而不是噪声。`RolloutCount > 1` 时它必然可读（单条按定义是 NaN）。
-                    if (label.RolloutCount > 0)
-                        rolloutTotal += label.RolloutCount;
-                    if (!float.IsNaN(label.ReturnToGoVariance))
-                    {
-                        varianceSamples++;
-                        varianceSum += label.ReturnToGoVariance;
                     }
 
                     coverage[stageIndex]++;
@@ -1033,7 +1003,7 @@ internal static class Program
 
         Console.WriteLine(
             $"train-model: examples={examples.Count} truncated={truncated} unreadable={unreadable} "
-            + $"starts={starts} budget={budget} stages={PlanCurriculum.Steps.Length} scenarios={scenarios} "
+            + $"starts={starts} budget={budget} stages={PlanCurriculum.Steps.Length} "
             + $"fightLength={fightLengthMs}");
 
         // **截断按档分开报，且覆盖率按阶段分开报**（计划 §7b.2 第 2 条）。
@@ -1176,16 +1146,6 @@ internal static class Program
             Console.WriteLine(
                 $"train-model: sampleNow min={nowTimes[0]} p50={nowTimes[nowTimes.Count / 2]} " +
                 $"p90={nowTimes[nowTimes.Count * 9 / 10]} max={nowTimes[^1]}");        }
-
-        // **场景口径必须留在读数里。** 均值分与它的方差是两件事：方差可读的样本数少于
-        // 样本数，说明"这条读数是单世界线猜的"，而不是"这个局面很稳定"。
-        if (scenarios > 0)
-        {
-            Console.WriteLine(string.Create(
-                CultureInfo.InvariantCulture,
-                $"train-model: rollouts={rolloutTotal} varianceKnown={varianceSamples} "
-                + $"meanVariance={(varianceSamples == 0 ? 0d : varianceSum / varianceSamples):G6}"));
-        }
 
         // **每个起点都印出来**：一条完整回报都没产出的阶段，问题在装置（终点没落进窗口、
         // 预算太小），而"聚合总数"看不出是哪一种。
@@ -1768,10 +1728,11 @@ internal static class Program
     /// </description></item>
     /// </list>
     /// <para>
-    /// <b>它与 <c>LabelAllScenarios</c> 不是同一条路的两个开关</b>：场景枚举是
-    /// "同一道题掷 N 次骰子"，滚动是"把一道长题切成 N 段"。两者可以叠，
-    /// 但叠起来要三次预算相乘（段 × 世界线 × 节点），开发冒烟阶段不值得，
-    /// 所以这里用 <c>--segments</c> 明确二选一。
+    /// <b>它是 <c>train-model</c> 唯一的标注路径</b>。`--scenarios` 已于 2026-11-04 物理删除：
+    /// 那个参数解析后建出的种子数组从未被读取（本方法的签名里没有种子参数），
+    /// 于是它只影响一行读数的打印、不影响任何标签——保留它等于给"我枚举了世界线"留下假证据。
+    /// 场景枚举的能力仍在 <c>PlanTeacher.LabelAllScenarios</c>（`test/AEAssist4.Planner.Tests/
+    /// PlanTeacherTests.cs:811` 覆盖三个出口），只是 `train-model` 不再声称自己在用它。
     /// </para>
     /// </summary>
     private static int LabelByRolling(

@@ -33,7 +33,14 @@ public sealed class PlanFrozenQualityGateTests
     // 第七节（改门槛记录）最后一行。理由：修掉 `owns-any-status` 只读第一个 id 的
     // 缺陷后，oracle 在同一道 1800 ms 题上多走一条 3 段分支（`1040 − 640 + 840 = 1240`），
     // 真实差距从 160 变成 360。**这不是域放宽带来的假收益**——两侧仍自证最优 / 未触顶。
-    private const float MaxTeacherGap = 360f;
+    //
+    // 2026-11-04：`MaxTeacherGap` 360 → 368。改值记录同样在第七节最后一行。理由：
+    // 直伤与 DoT 改成同一个**绝对**期望发动率口径后（裸装 5% 暴击 ×1.4 ⇒ ×1.02，
+    // 见 `BardRewardModel.DirectRewardOf`），同一道题两侧读数整体 ×1.02：
+    // `greedy=897.6 / oracle=1264.8` ⇒ gap **367.2**。差距的**原始威力构成没变**
+    // （仍是 360 点：`1240 − 880`），变的只是它现在带着发动率系数。门槛跟着实测上调，
+    // 不是下调去凑读数。
+    private const float MaxTeacherGap = 368f;
     private const float MinAdvantageOverGreedy = 100f;
 
     private static PlannerState Start(out BardPlanningKernel kernel)
@@ -45,10 +52,11 @@ public sealed class PlanFrozenQualityGateTests
     }
 
     /// <summary>
-    /// **教师差距 ≤ 360**：在同一道题上，参照搜索离已证最优不能超过冻结值。
+    /// **教师差距 ≤ 368**：在同一道题上，参照搜索离已证最优不能超过冻结值。
     ///
     /// <para>
-    /// 实测（h=1800）：`greedy=880 / oracle=1240` ⇒ gap **360**，在门槛内。
+    /// 实测（h=1800）：`greedy=897.6 / oracle=1264.8` ⇒ gap **367.2**，在门槛内。
+    /// （原始威力口径是 `greedy=880 / oracle=1240`；2026-11-04 直伤改绝对期望口径后整体 ×1.02。）
     /// gap 只在 oracle **自证最优**时才有意义，所以这里先断言 `OptimalityProven`；
     /// 否则"差距 0"可能只是"两边都没算完"。
     /// </para>
@@ -84,7 +92,8 @@ public sealed class PlanFrozenQualityGateTests
     /// **V 引导相对贪心的改善 ≥ +100**：这是冻结的"相对基线改善线"。
     ///
     /// <para>
-    /// 实测（h=1800）：V 引导 1240 / 贪心 880 ⇒ 改善 **+360**，在门槛内。
+    /// 实测（h=1800）：V 引导 1264.8 / 贪心 897.6 ⇒ 改善 **+367.2**，在门槛内。
+    /// （原始威力口径是 1240 / 880；直伤改绝对期望口径后两侧同乘 1.02，改善线基数仍按 +100 冻结。）
     /// 若实现退化（例如 V 恒 0 让引导退化成按即时收益选），改善会掉到 0 而这条会红。
     /// </para>
     /// </summary>

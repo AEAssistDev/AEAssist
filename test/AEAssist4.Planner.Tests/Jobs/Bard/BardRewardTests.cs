@@ -28,21 +28,28 @@ public sealed class BardRewardTests
     private const uint CausticBiteStatus = 1200u;
     private const uint StormbiteStatus = 1201u;
 
+    // 裸装期望发动率系数：暴击 5% × 倍率 1.4 ⇒ 1.02，直击 0% ⇒ 1。直伤与 DoT 走同一个绝对口径。
+    private const float BaseExpected = 1.02f;
+
     /// <summary>
     /// **区间内的 DoT 跳数是按全局 3 秒相位数出来的，不是"一跳"。**
     ///
     /// <para>
-    /// 手算（<c>DotTickMs = 3000</c>，相位 0 ⇒ 跳伤落在 3000/6000/9000… 这些**绝对**时刻上）：
+    /// 手算（<c>DotTickMs = 3000</c>，相位 0 ⇒ 跳伤落在 3000/6000/9000… 这些**绝对**时刻上；
+    /// 快照在 0 毫秒锁定到增伤 ×1.0、期望发动率 ×1.0 ⇒ 每跳 20）：
     /// </para>
     /// <list type="bullet">
-    /// <item><description><c>(0, 3000]</c> → 1 跳，落在 3000，在支援窗外 ⇒ <c>20 × 1.0 = 20</c>；</description></item>
-    /// <item><description><c>(0, 9000]</c> → 3 跳（3000/6000/9000）。3000 在窗外，
-    /// 6000 与 9000 在 <c>[5 s, 25 s)</c> 内 ⇒ <c>20 + 20×1.15 + 20×1.15 = 20 + 23 + 23 = 66</c>。</description></item>
+    /// <item><description><c>(0, 3000]</c> → 1 跳，落在 3000 ⇒ <c>20</c>；</description></item>
+    /// <item><description><c>(0, 9000]</c> → 3 跳（3000/6000/9000）⇒ <c>3 × 20 = 60</c>。</description></item>
     /// </list>
     /// <para>
     /// 把跳数写成"一跳"（丢掉 <c>/DotTickMs</c>）会得到 20 与 20，两条断言都会红。
-    /// 这也顺带钉住了"逐跳各按自己那一刻的窗口系数"，而不是整段取一个平均值——
-    /// 平均会得到 <c>3 × 20 × (某个中间倍率)</c>，不等于 66。
+    /// </para>
+    /// <para>
+    /// <b>2026-11-04 起每跳不再乘团队支援窗系数</b>：窗口与世界侧 <c>DamageMultiplierFor</c> 同口径，
+    /// 只在施加那一刻进快照（见 <see cref="PartySupportIsLockedIntoTheSnapshot"/>）。所以这里三个落点
+    /// （3000 在窗外、6000 与 9000 在 <c>[5 s, 25 s)</c> 内）**同价**，合计 60 而不是旧实现的 66——
+    /// 那 6 点差额来自"每跳再乘一遍窗相位"，与"爆发窗里挂的 DoT 被算成 1.15×1.15"是同一个错。
     /// </para>
     /// </summary>
     [Fact]
@@ -54,7 +61,7 @@ public sealed class BardRewardTests
         Assert.Equal(3, BardRewardModel.CountTicksOver(0, 9_000));
 
         Assert.Equal(20f, BardRewardModel.PassiveValueOver(state, 0, 3_000), 3);
-        Assert.Equal(66f, BardRewardModel.PassiveValueOver(state, 0, 9_000), 3);
+        Assert.Equal(60f, BardRewardModel.PassiveValueOver(state, 0, 9_000), 3);
 
         // 区间左开右闭：连续两段必须恰好把边界那一跳算一次，不多不少。
         var firstHalf = BardRewardModel.PassiveValueOver(state, 0, 3_000);
@@ -149,28 +156,31 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// **团队支援窗只乘窗口内的那部分。**
+    /// **团队支援窗只进快照，不在每跳上再乘一遍。**
     ///
     /// <para>
-    /// 基线模板：120 秒循环、玩家伤害 ×1.15 落在 <c>[5 s, 25 s)</c>（见 <see cref="PlanPartyProfile"/>）。
-    /// 手算三种情形（一跳 20 × 锁定倍率 1.0）：
+    /// 这是 2026-11-04 用户定下「按实际生效价值 × 当前获得的所有 buff 的总增益算」之后
+    /// 对齐世界侧的结果：<c>SimulatedCombatWorld.Damage.cs</c> 的 <c>DamageMultiplierFor</c> 是玩家伤害
+    /// （直伤 <b>与 DoT 快照</b>）唯一的增伤入口，支援窗的 ×1.15 在那里乘一次、
+    /// <c>RuntimeFor</c> 施加那一刻把它锁进 <c>StatusRuntime.SnapshotMultiplier</c>，
+    /// 之后每跳读的是这个快照值——<b>不会再按跳的落点去查窗相位</b>。
     /// </para>
-    /// <list type="bullet">
-    /// <item><description>完全在窗外 <c>(0, 3000]</c>：落点 3000 ⇒ <c>20 × 1.0 = 20</c>；</description></item>
-    /// <item><description>完全在窗内 <c>(4000, 6000]</c>：落点 6000 ⇒ <c>20 × 1.15 = 23</c>；</description></item>
-    /// <item><description>跨边界 <c>(2000, 8000]</c>：3000 在窗外、6000 在窗内 ⇒ <c>20 + 23 = 43</c>。</description></item>
-    /// </list>
     /// <para>
-    /// 第三种是这条测试的重点：整段取一个倍率（无论取哪一边）都得不到 43，
-    /// 只有逐跳按各自那一刻结算才得到。窗口是**右开**的，所以 25000 那一跳不算窗内，这里也钉住。
+    /// 旧实现两头都乘：<c>PlanStatusBonus.At</c> 锁了窗系数、<c>DotSlotValueOver</c> 又按
+    /// <c>PlayerDamageFactorAt(TickAtMs(tick))</c> 乘一次。支援窗里挂的 DoT 因此被算成
+    /// <c>1.15 × 1.15 = 1.32</c>，而真值只有 1.15。
+    /// </para>
+    /// <para>
+    /// 手算（一跳 20、快照倍率锁在 1.0）：三个区间**同价**，都等于 <c>跳数 × 20</c>。
+    /// 特别钉住 <c>(4000, 6000]</c>：它的落点在窗内，旧实现会得到 23。
     /// </para>
     /// </summary>
     [Fact]
-    public void PartySupportWindowMultipliesOnlyInside()
+    public void PartySupportWindowDoesNotMultiplyAgainPerTick()
     {
         var state = StateWithCausticBite(multiplierMilli: 1_000, expiresAtMs: 45_000);
 
-        // 先钉住模板本身的口径，免得下面三个数是照着错的窗口算的。
+        // 先钉住模板本身的口径，免得下面的推论是照着错的窗口算的。
         var profile = BardRewardModel.PartyProfile;
         Assert.False(profile.IsInSupportWindow(3_000));
         Assert.True(profile.IsInSupportWindow(6_000));
@@ -179,16 +189,53 @@ public sealed class BardRewardTests
 
         // ① 完全在窗外。
         Assert.Equal(20f, BardRewardModel.PassiveValueOver(state, 0, 3_000), 3);
-        // ② 完全在窗内。
-        Assert.Equal(23f, BardRewardModel.PassiveValueOver(state, 4_000, 6_000), 3);
-        // ③ 跨边界：20 + 23，不是 2 × 20 也不是 2 × 23。
-        Assert.Equal(43f, BardRewardModel.PassiveValueOver(state, 2_000, 8_000), 3);
-        Assert.NotEqual(40f, BardRewardModel.PassiveValueOver(state, 2_000, 8_000), 3);
-        Assert.NotEqual(46f, BardRewardModel.PassiveValueOver(state, 2_000, 8_000), 3);
+        // ② 完全在窗内：快照没含窗系数 ⇒ 仍是 20，不是 23。
+        Assert.Equal(20f, BardRewardModel.PassiveValueOver(state, 4_000, 6_000), 3);
+        Assert.NotEqual(23f, BardRewardModel.PassiveValueOver(state, 4_000, 6_000), 3);
+        // ③ 跨边界：两跳都是 20。
+        Assert.Equal(40f, BardRewardModel.PassiveValueOver(state, 2_000, 8_000), 3);
+        Assert.NotEqual(43f, BardRewardModel.PassiveValueOver(state, 2_000, 8_000), 3);
 
-        // 窗口右开：落到 25000 的那一跳按窗外算（24 秒起算、跨过 25 秒边界）。
-        // (24000, 27000] 只有 27000 一跳且在窗外 ⇒ 20。
-        Assert.Equal(20f, BardRewardModel.PassiveValueOver(state, 24_000, 27_000), 3);
+        // ④ 窗系数确实存在于**另一处**：施加时锁进快照的那一份。
+        //    把它写进快照（1150 千分比）就得到 23/跳——证明这条测试不是"把窗系数删了"，
+        //    而是"它只在快照里出现一次"。
+        var lockedInsideWindow = StateWithCausticBite(multiplierMilli: 1_150, expiresAtMs: 45_000);
+        Assert.Equal(23f, BardRewardModel.PassiveValueOver(lockedInsideWindow, 4_000, 6_000), 3);
+    }
+
+    /// <summary>
+    /// **支援窗在施加那一刻进快照**：同一发 DoT，窗内挂与窗外挂，每跳差 15%。
+    ///
+    /// <para>
+    /// 判的是 <see cref="BardMechanics.PlanStatusBonus.At"/> 的绝对值——它是内核里唯一
+    /// "把状态折算成快照面板数"的地方。世界侧同口径：<c>RuntimeFor</c> 调
+    /// <c>DamageMultiplierFor</c>，那份含 <c>PartySupportMultiplier</c>。
+    /// </para>
+    /// <para>
+    /// 两个判据必须同时成立：窗内是 1150（含 1.15），窗外是 1000（不含）。
+    /// 只断言窗内会把"永远乘 1.15"放过去；只断言窗外会把"从来不乘"放过去。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void PartySupportIsLockedIntoTheSnapshot()
+    {
+        var state = StateWithGauge(PlanGaugeField.SoulVoice, 0);
+
+        var outside = BardMechanics.PlanStatusBonus.At(in state, 3_000);
+        Assert.Equal(1_000, outside.DamageMultiplierMilli);
+
+        var inside = BardMechanics.PlanStatusBonus.At(in state, 6_000);
+        Assert.Equal(1_150, inside.DamageMultiplierMilli);
+
+        // 边界：窗是右开的 [5 s, 25 s)。
+        Assert.Equal(1_000, BardMechanics.PlanStatusBonus.At(in state, 25_000).DamageMultiplierMilli);
+        Assert.Equal(1_150, BardMechanics.PlanStatusBonus.At(in state, 24_999).DamageMultiplierMilli);
+
+        // 发动率也必须是绝对口径（裸装 5% 暴击 / 0% 直击 / 1.4 / 1.25），不是 Unknown。
+        Assert.Equal(50, outside.CriticalHitRateMilli);
+        Assert.Equal(0, outside.DirectHitRateMilli);
+        Assert.Equal(1_400, outside.CriticalHitMultiplierMilli);
+        Assert.Equal(1_250, outside.DirectHitMultiplierMilli);
     }
 
     /// <summary>
@@ -252,13 +299,13 @@ public sealed class BardRewardTests
         Assert.Equal(20f, BardRewardModel.PassiveValueOver(late, 0, 3_000), 3);
         Assert.Equal(0, BardRewardModel.CountTicksOver(0, 3_499) - 1);
 
-        // 在 1000 毫秒刷新（阶段不重置）：(0, 9000] 仍是 3 跳 ⇒ 20 + 23 + 23 = 66。
+        // 在 1000 毫秒刷新（阶段不重置）：(0, 9000] 仍是 3 跳 ⇒ 60（快照每跳 20）。
         var relocked = late.Clone();
         relocked.Enemies[0].Statuses[0].RefreshDotUntil(
             45_000, 1, PlanFactStamp.Applied, 1_000, 1_000, 0, 1_600, 0, 1_250);
-        Assert.Equal(66f, BardRewardModel.PassiveValueOver(relocked, 0, 9_000), 3);
-        // 从刷新起算的相位 (4000, 7000] 只有 2 跳 ⇒ 46，不是 66。
-        Assert.NotEqual(46f, BardRewardModel.PassiveValueOver(relocked, 0, 9_000), 3);
+        Assert.Equal(60f, BardRewardModel.PassiveValueOver(relocked, 0, 9_000), 3);
+        // 从刷新起算的相位 (4000, 7000] 只有 2 跳 ⇒ 40，不是 60。
+        Assert.NotEqual(40f, BardRewardModel.PassiveValueOver(relocked, 0, 9_000), 3);
 
         // ④ **锁定了但倍率读不到**是第三种状态，与"未锁定"不同、与"锁到 1.0"更不同。
         //
@@ -398,16 +445,16 @@ public sealed class BardRewardTests
         Assert.False(BardRewardModel.PartyProfile.IsInSupportWindow(3_000));
 
         var fullSoulVoice = StateWithGauge(PlanGaugeField.SoulVoice, 100);
-        Assert.Equal(700f, BardRewardModel.TransitionReward(fullSoulVoice, apex, 0, 3_000), 3);
+        Assert.Equal(700f * BaseExpected, BardRewardModel.TransitionReward(fullSoulVoice, apex, 0, 3_000), 3);
 
         var noGauge = StateWithGauge(PlanGaugeField.SoulVoice, 0);
-        Assert.Equal(140f, BardRewardModel.TransitionReward(noGauge, apex, 0, 3_000), 3);
+        Assert.Equal(140f * BaseExpected, BardRewardModel.TransitionReward(noGauge, apex, 0, 3_000), 3);
 
         var threeRepertoire = StateWithGauge(PlanGaugeField.Repertoire, 3);
-        Assert.Equal(360f, BardRewardModel.TransitionReward(threeRepertoire, pitch, 0, 3_000), 3);
+        Assert.Equal(360f * BaseExpected, BardRewardModel.TransitionReward(threeRepertoire, pitch, 0, 3_000), 3);
 
         var oneRepertoire = StateWithGauge(PlanGaugeField.Repertoire, 1);
-        Assert.Equal(100f, BardRewardModel.TransitionReward(oneRepertoire, pitch, 0, 3_000), 3);
+        Assert.Equal(100f * BaseExpected, BardRewardModel.TransitionReward(oneRepertoire, pitch, 0, 3_000), 3);
     }
 
     /// <summary>
@@ -426,29 +473,29 @@ public sealed class BardRewardTests
         var refulgent = PlanAction.Of(7_409, PlanActionKind.Gcd, PlanTarget.Self);
         Assert.False(BardRewardModel.PartyProfile.IsInSupportWindow(3_000));
 
-        // 无自身 buff：辉煌箭基础档 280。
+        // 无自身 buff：辉煌箭基础档 280，乘裸装期望系数 1.02。
         var bare = StateWithGauge(PlanGaugeField.SoulVoice, 0);
-        Assert.Equal(280f, BardRewardModel.TransitionReward(bare, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f * BaseExpected, BardRewardModel.TransitionReward(bare, refulgent, 0, 3_000), 3);
 
         // 猛者强击 ×1.15。
         var raging = StateWithSelfStatus(StateWithGauge(PlanGaugeField.SoulVoice, 0),
             BardDamageModifiers.RagingStrikes, stacks: 1, expiresAtMs: 20_000);
-        Assert.Equal(280f * 1.15f, BardRewardModel.TransitionReward(raging, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f * BaseExpected * 1.15f, BardRewardModel.TransitionReward(raging, refulgent, 0, 3_000), 3);
 
         // 光明神的最终乐章：3 种尾声 ⇒ ×1.06。
         var finale = StateWithSelfStatus(StateWithGauge(PlanGaugeField.SoulVoice, 0),
             BardDamageModifiers.RadiantFinale, stacks: 3, expiresAtMs: 20_000);
-        Assert.Equal(280f * 1.06f, BardRewardModel.TransitionReward(finale, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f * BaseExpected * 1.06f, BardRewardModel.TransitionReward(finale, refulgent, 0, 3_000), 3);
 
         // 两者同时挂着时相乘，不是取大者。
         var both = StateWithSelfStatus(raging, BardDamageModifiers.RadiantFinale, stacks: 3, expiresAtMs: 20_000);
-        Assert.Equal(280f * 1.15f * 1.06f, BardRewardModel.TransitionReward(both, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f * BaseExpected * 1.15f * 1.06f, BardRewardModel.TransitionReward(both, refulgent, 0, 3_000), 3);
 
         // 过期之后不再乘。判据要挑**两个口径都不重叠**的时刻：支援窗是 [5 s, 25 s)，
         // 所以 3 000（窗外、buff 在）与 26 000（窗外、buff 已到期）可以干净对比；
         // 19 999 落在窗内 ×1.15，拿它验"buff 过期"会混进第二项。
-        Assert.Equal(280f * 1.15f * 1.06f, BardRewardModel.TransitionReward(both, refulgent, 0, 3_000), 3);
-        Assert.Equal(280f, BardRewardModel.TransitionReward(both, refulgent, 25_000, 26_000), 3);
+        Assert.Equal(280f * BaseExpected * 1.15f * 1.06f, BardRewardModel.TransitionReward(both, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f * BaseExpected, BardRewardModel.TransitionReward(both, refulgent, 25_000, 26_000), 3);
         Assert.True(BardRewardModel.PartyProfile.IsInSupportWindow(19_999), "19 999 落在支援窗内，不能拿来验 buff 过期");
         Assert.False(BardRewardModel.PartyProfile.IsInSupportWindow(26_000));
     }
@@ -469,28 +516,28 @@ public sealed class BardRewardTests
         var refulgent = PlanAction.Of(7_409, PlanActionKind.Gcd, PlanTarget.Self);
         Assert.False(BardRewardModel.PartyProfile.IsInSupportWindow(3_000));
 
-        // 无发动率增益：辉煌箭基础档 280（这条同时钉住"补这一层不改无增益读数"）。
+        // 无发动率增益：辉煌箭基础档 280 × 裸装期望系数 1.02（5% 暴击、1.4 倍）。
         var bare = StateWithGauge(PlanGaugeField.SoulVoice, 0);
-        Assert.Equal(280f, BardRewardModel.TransitionReward(bare, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f * BaseExpected, BardRewardModel.TransitionReward(bare, refulgent, 0, 3_000), 3);
 
-        // 战斗之声：直击 +20% ⇒ 期望 ×1.05（世界侧 0.20 × (1.25 − 1)）。
+        // 战斗之声：直击 +20% ⇒ 期望系数 1.02 × 1.05（世界侧 0.20 × (1.25 − 1)）。
         var voice = StateWithSelfStatus(StateWithGauge(PlanGaugeField.SoulVoice, 0),
             BardRateModifiers.BattleVoice, stacks: 1, expiresAtMs: 20_000);
-        Assert.Equal(280f * 1.05f, BardRewardModel.TransitionReward(voice, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f * BaseExpected * 1.05f, BardRewardModel.TransitionReward(voice, refulgent, 0, 3_000), 3);
 
-        // 放浪神的小步舞曲：暴击 +2% ⇒ 预期系数 1.028/1.02。
+        // 放浪神的小步舞曲：暴击 +2% ⇒ 期望系数 1.028（绝对，不是 1.028/1.02）。
         var minuet = StateWithSelfStatus(StateWithGauge(PlanGaugeField.SoulVoice, 0),
             BardRateModifiers.WanderersMinuet, stacks: 1, expiresAtMs: 45_000);
-        Assert.Equal(280f * (1.028f / 1.02f), BardRewardModel.TransitionReward(minuet, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f * 1.028f, BardRewardModel.TransitionReward(minuet, refulgent, 0, 3_000), 3);
 
-        // 军神的赞美歌：直击 +3%。
+        // 军神的赞美歌：直击 +3% ⇒ 1.02 × 1.0075。
         var paeon = StateWithSelfStatus(StateWithGauge(PlanGaugeField.SoulVoice, 0),
             BardRateModifiers.ArmysPaeon, stacks: 1, expiresAtMs: 45_000);
-        Assert.Equal(280f * 1.0075f, BardRewardModel.TransitionReward(paeon, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f * BaseExpected * 1.0075f, BardRewardModel.TransitionReward(paeon, refulgent, 0, 3_000), 3);
 
         // 过期之后不再乘。挑两个口径都不重叠的时刻：3 000（窗外、buff 在）、26 000（窗外、已到期）。
-        Assert.Equal(280f * 1.05f, BardRewardModel.TransitionReward(voice, refulgent, 0, 3_000), 3);
-        Assert.Equal(280f, BardRewardModel.TransitionReward(voice, refulgent, 25_000, 26_000), 3);
+        Assert.Equal(280f * BaseExpected * 1.05f, BardRewardModel.TransitionReward(voice, refulgent, 0, 3_000), 3);
+        Assert.Equal(280f * BaseExpected, BardRewardModel.TransitionReward(voice, refulgent, 25_000, 26_000), 3);
     }
 
     // 往状态里再挂一条自身状态（不改动已有的那些）。

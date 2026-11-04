@@ -1047,7 +1047,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     {
         var useOrdinal = state.ActionUseCountOf(spec.ActionId) + 1;
         var target = action.Target.IsEnemy ? action.Target.Enemy : PlanTargetId.None;
-        var bonus = BardMechanics.PlanStatusBonus.At(effectiveAtMs);
+        var bonus = BardMechanics.PlanStatusBonus.At(in state, effectiveAtMs);
 
         if (spec.AppliedStatuses.Length == 0)
         {

@@ -246,11 +246,23 @@ public static class BardRewardModel
         var potency = BardPotencyScalings.PotencyOf(in state, actionId, spec.Potency);
         var hits = BardHitScalings.HitsOf(in state, actionId);
         var buffs = BardDamageModifiers.ProductAt(in state, effectiveAtMs);
-        var rates = BardRateModifiers.MultiplierAt(in state, effectiveAtMs);
+        // **绝对期望系数**，不是"相对无增益时刻的倍数"（2026-11-04 用户定：「按实际生效价值 ×
+        // 当前获得的所有 buff 的总增益来计算」）。世界侧每一发都乘了裸装那 1.02
+        // （5% × 1.4），约掉它等于让规划器的伤害尺度与世界差 2%，而 DoT 快照按绝对口径走
+        // ⇒ "直伤 vs DoT"的相对权重被悄悄扭掉。
+        var rates = BardRateModifiers.ExpectedFactorAt(in state, effectiveAtMs);
         return potency * hits * buffs * rates * PartyProfile.PlayerDamageFactorAt(effectiveAtMs);
     }
 
     // 一条 DoT 在一段区间里跳出来的总伤害。任何一个数读不到就是 NaN（不是 0、不是按 1.0 算）。
+    //
+    // **每跳只读快照，不再读当下的团队支援窗相位**（2026-11-04 用户定）。
+    //
+    // 旧实现是 `tickPotency * multiplier * PartyProfile.PlayerDamageFactorAt(TickAtMs(tick))`，
+    // 而 `BardMechanics.PlanStatusBonus.At` 又把同一个 1.15 锁进了快照 ⇒ 窗口内挂的 DoT
+    // 被算成 1.15 × 1.15 = 1.32。世界侧只有一处：`RuntimeFor` 在施加那一刻把
+    // `DamageMultiplierFor`（含 `PartySupportMultiplier`）拍进 `SnapshotMultiplier`，
+    // 之后每跳都不再看窗相位。这里改成同口径。
     private static float DotSlotValueOver(in PlanStatusSlot slot, float tickPotency, long fromMs, long toMs)
     {
         if (!TryResolveTickWindow(slot, fromMs, toMs, out var firstTick, out var lastTick, out var multiplier))
@@ -259,11 +271,46 @@ public static class BardRewardModel
         if (lastTick < firstTick)
             return 0f;
 
+        // **快照里的发动率也要算**：战斗之声挂着时挂上去的 DoT，buff 到期之后每跳仍按 20% 直击结算
+        // （世界侧 `RuntimeFor` 锁的是完整暴击/直击率，注释逐字写了这一条）。
+        // 读不到发动率时**不按 0 或 1 兜底**——那是一个会被当成读数的默认值，
+        // 而世界侧那一刻确实按某个概率结算。`UnknownMilli` ⇒ 整条收益未知。
+        var expected = ExpectedFactorOf(in slot);
+        if (float.IsNaN(expected))
+            return float.NaN;
+
         var total = 0f;
         for (var tick = firstTick; tick <= lastTick; tick++)
-            total += tickPotency * multiplier * PartyProfile.PlayerDamageFactorAt(TickAtMs(tick));
+            total += tickPotency * multiplier * expected;
 
         return total;
+    }
+
+    // 一条快照锁定的 (暴击率, 直击率) 折算成期望系数，与世界侧同形。
+    //
+    // **未知就是未知**：任一发动率是 `UnknownMilli` ⇒ `NaN`。按 1.0 兜底会让
+    // "我不知道它按多少结算"与"我知道它不暴击"同价——后者是一个会被当成读数的断言。
+    private static float ExpectedFactorOf(in PlanStatusSlot slot)
+    {
+        var snapshot = slot.DotSnapshot;
+        var criticalRateMilli = snapshot.CriticalHitRateMilli;
+        var criticalMultiplierMilli = snapshot.CriticalHitMultiplierMilli;
+        var directRateMilli = snapshot.DirectHitRateMilli;
+        var directMultiplierMilli = snapshot.DirectHitMultiplierMilli;
+
+        if (criticalRateMilli == PlanDotSnapshot.UnknownMilli
+            || criticalMultiplierMilli == PlanDotSnapshot.UnknownMilli
+            || directRateMilli == PlanDotSnapshot.UnknownMilli
+            || directMultiplierMilli == PlanDotSnapshot.UnknownMilli)
+            return float.NaN;
+
+        var criticalRate = criticalRateMilli / (float)MilliScale;
+        var criticalMultiplier = criticalMultiplierMilli / (float)MilliScale;
+        var directRate = directRateMilli / (float)MilliScale;
+        var directMultiplier = directMultiplierMilli / (float)MilliScale;
+
+        return (1f + (criticalRate * (criticalMultiplier - 1f)))
+               * (1f + (directRate * (directMultiplier - 1f)));
     }
 
     /// <summary>

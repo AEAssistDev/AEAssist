@@ -207,12 +207,58 @@ public sealed class BardValueEstimator
             return 0f;
 
         var gcdSlots = remaining / BardJobFacts.GcdSlotMs;
-        return gcdSlots * BuffCarryFillerPotency * (combined - 1f);
+        return gcdSlots * FillPotency(in state) * (combined - 1f);
     }
 
-    // 携带价值里那发"填充"的威力：直线射击 220。取常数而不是每次搜索都去问动作表，
-    // 是因为这一项是**估值**，不是结算；换成别的填充只改比例，不改排序。
-    private const float BuffCarryFillerPotency = 220f;
+    // 携带价值里那发"填充"按多少威力算。
+    //
+    // **曾经是常数 220（直线射击）。那个常数让爆发窗的定价失真到看不见对齐。**
+    //
+    // 读数（lindwurm `trace`，2026-11-04）：第 2 个爆发窗只有 9.3 秒 4 个 GCD，
+    // 因为光明神在 123 600 就开了（此时猛者还没好），两者的交集被压到
+    // `134 300..143 600`。若把光明神压到 129 200（与猛者同时），交集正好 20 秒、7 个 GCD。
+    // 搜索不肯等，不是因为它算不出"等更值"，而是因为它把窗内每格记成 220：
+    // 光明神单独 20 秒 = 8 × 220 × 0.02 ≈ **35.2**，压缩成满窗 = 8 × 220 × 0.17 ≈ **40.5**，
+    // 只多 5.3，而晚开 5.6 秒在 `DelayCost` 里值 ≈ 9.9 ⇒ 永远不划算。
+    // 真实价值在那几个 700 级威力的 GCD 上（4 个额外 GCD × 700 × 0.17 ≈ **476**），
+    // 220 这个填充威力把它整个抹掉了。
+    //
+    // 现在改成读**这一刻真正打得出多高**：扫一遍技能表，跳过被取代的低级形态，
+    // 满足前提的 GCD 里取最大威力。这与 `IsLegal` 用的是同一批判据（`BardMechanics.Satisfies`），
+    // 不新增第二个真相。取不到任何合法 GCD 时退回 220——那一格本来也塞不进东西。
+    private static float FillPotency(in PlannerState state)
+    {
+        var best = 0f;
+        foreach (var spec in BardActionTable.Actions)
+        {
+            if (!spec.IsGcd)
+                continue;
+            if (BardActionTable.IsSuperseded(spec.ActionId))
+                continue;
+
+            var legal = true;
+            foreach (var condition in spec.Preconditions)
+            {
+                if (BardMechanics.Satisfies(in state, in condition))
+                    continue;
+                legal = false;
+                break;
+            }
+
+            if (!legal)
+                continue;
+
+            var potency = BardPotencyScalings.PotencyOf(in state, spec.ActionId, spec.Potency);
+            if (potency > best)
+                best = potency;
+        }
+
+        return best > 0f ? best : BuffCarryFillerFallbackPotency;
+    }
+
+    // 一个 GCD 都不可用时的退路：直线射击的 220。这个数只在"什么都打不出"时出现，
+    // 而那正是窗内本来也没有东西可乘的情形，取值高低不影响排序。
+    private const float BuffCarryFillerFallbackPotency = 220f;
 
     /// <summary>
     /// **同一个估值函数对外的只读入口**：给回归用，让它能问"搜索眼里的这个状态值多少"。
