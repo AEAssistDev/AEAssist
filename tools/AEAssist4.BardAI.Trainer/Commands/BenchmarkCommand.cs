@@ -121,7 +121,11 @@ internal static class BenchmarkCommand
         var delayed = rows.Sum(static row => row.Delayed);
         var dropped = rows.Sum(static row => row.Dropped);
         var skipped = rows.Sum(static row => row.Skipped);
+        // **未轮到的那一档必须进账**：没有它，`total − submitted − dropped − skipped` 在实测里
+        // 每场剩 38–46 发无处可去，而提交率的分母就成了一个读不出来的数。
+        var pending = rows.Sum(static row => row.Pending);
         var totalActions = rows.Sum(static row => row.TotalActions);
+        var reconciled = submitted + dropped + skipped + pending == totalActions;
         var submissionRate = totalActions == 0 ? 0d : (double)submitted / totalActions;
         // **两个通道分开报**：oGCD 有队头阻塞（记录常落在 GCD 后半段，调度器没给插槽），
         // 与 GCD 通道的可重放性不是同一件事；门的口径只对 GCD。
@@ -135,9 +139,25 @@ internal static class BenchmarkCommand
         var adpsDamage = rows.Sum(static row => row.ADpsDamage);
         var fidelityRatio = adpsDamage <= 0 ? 0d : replayedDamage / adpsDamage;
         var meanRecordedBase = Stats.Mean(recordedBasePotencies);
+        // 丢弃补偿后的参考均值：`dropped + pending` 按"本场平均每发提交威力"补回去。
+        // 报它是因为 m2s 的 `R = 1.074` 在补偿后落到 `1.0045`——不报这一列，
+        // "AI 打赢了参考"这个读法会被重放损耗偷偷制造出来。
+        var compensatedPotencies = new List<double>(rows.Count);
+        foreach (var row in rows)
+            compensatedPotencies.Add(row.CompensatedPotency);
+        var meanCompensatedPotency = Stats.Mean(compensatedPotencies);
         Console.WriteLine(
             $"mean sim-priced potency={meanPotency:0} median={medianPotency:0} submission={submissionRate:P1} "
-            + $"({submitted}/{totalActions}; delayed={delayed} dropped={dropped} skipped={skipped})");
+            + $"({submitted}/{totalActions}; delayed={delayed} dropped={dropped} skipped={skipped} pending={pending})");
+        // **重放账必须闭合。** 不闭合时提交率是一个分母读不出来的数，任何基于它的比值都不该被引用。
+        Console.WriteLine(
+            reconciled
+                ? $"replay ledger: closed (submitted {submitted} + dropped {dropped} + skipped {skipped} + pending {pending} = {totalActions})"
+                : $"replay ledger: NOT closed (submitted {submitted} + dropped {dropped} + skipped {skipped} + pending {pending}"
+                  + $" = {submitted + dropped + skipped + pending}, total {totalActions}) -- the submission rate is not readable");
+        Console.WriteLine(
+            $"drop-compensated potency: mean={meanCompensatedPotency:0} (+{meanCompensatedPotency - meanPotency:0} vs sim-priced;"
+            + " dropped and pending refilled at the per-parse mean potency per submitted action)");
         // **两种口径分开写**：`aiRatio` 只用 sim-priced。recordedBase 是参考列，任何门/比值都不许读它
         // （完美音调的档位在解析里不可辨，那一列对带档位/多段的动作只按基础值计——拿它做比值等于换了一把尺子）。
         Console.WriteLine(
@@ -227,6 +247,8 @@ internal static class BenchmarkCommand
             {
                 ["meanPotency"] = Stats.Round(meanPotency, 2),
                 ["medianPotency"] = Stats.Round(medianPotency, 2),
+                // 丢弃补偿后的参考均值（一阶补偿；见 `FflogsReplay.Result.CompensatedPotency`）。
+                ["dropCompensatedMeanPotency"] = Stats.Round(meanCompensatedPotency, 2),
                 ["meanRecordedCastsBasePotency"] = Stats.Round(meanRecordedBase, 2),
                 ["minPotency"] = Stats.Round(Stats.Min(potencies), 2),
                 ["maxPotency"] = Stats.Round(Stats.Max(potencies), 2),
@@ -234,6 +256,8 @@ internal static class BenchmarkCommand
                 ["delayed"] = delayed,
                 ["dropped"] = dropped,
                 ["skipped"] = skipped,
+                ["pending"] = pending,
+                ["ledgerClosed"] = reconciled,
                 ["totalActions"] = totalActions,
                 ["submissionRate"] = Stats.Round(submissionRate, 4),
                 ["gcdSubmitted"] = gcdSubmitted,
@@ -329,6 +353,8 @@ internal static class BenchmarkCommand
         ["delayed"] = row.Delayed,
         ["dropped"] = row.Dropped,
         ["skipped"] = row.Skipped,
+        ["pending"] = row.Pending,
+        ["ledgerClosed"] = row.Reconciles,
         ["totalActions"] = row.TotalActions,
         ["submissionRate"] = Stats.Round(row.SubmissionRate, 4),
         ["gcdSubmitted"] = row.GcdSubmitted,

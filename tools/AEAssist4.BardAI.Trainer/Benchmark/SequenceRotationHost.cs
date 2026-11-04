@@ -112,6 +112,31 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     /// <summary>提交率 = <see cref="Submitted"/> / <see cref="TotalActions"/>。</summary>
     public double SubmissionRate => TotalActions == 0 ? 0d : (double)Submitted / TotalActions;
 
+    /// <summary>
+    /// **战斗结束时还排在队里、一次都没轮到的动作数**（两条 lane 各自光标之后的部分）。
+    ///
+    /// <para>
+    /// 这一档此前**不存在**，于是账目是漏的：<c>total − submitted − dropped − skipped</c>
+    /// 在实测里每场都剩 38–46 发无处可去（lindwurm 46 / m1s 43 / m2s 38）。剩下的那些不是"丢了"，
+    /// 是**来不及**——它们的记录时刻落在战斗结束之后，或者一直被更早的队头挡着。
+    /// 把它单列出来，账才闭得上：<c>total = submitted + dropped + skipped + pending</c>。
+    /// </para>
+    /// <para>
+    /// 它与 <see cref="Delayed"/> 不重叠：迟到过但最终交出去的发记在 <c>submitted</c> 里。
+    /// </para>
+    /// </summary>
+    public int Pending => (_gcdQueue.Count - _gcdIndex) + (_ogcdQueue.Count - _ogcdIndex);
+
+    /// <summary>
+    /// 账目是否闭合：<c>total = submitted + dropped + skipped + pending</c>。
+    ///
+    /// <para>
+    /// 这是"重放侧对账"的判据本体。它为假时，报告里的提交率不再是一个可以拿去比大小的数——
+    /// 因为分母里的钱有一部分既没交出去也没记成丢弃，读者无从知道它去哪了。
+    /// </para>
+    /// </summary>
+    public bool Reconciles => Submitted + Dropped + Skipped + Pending == TotalActions;
+
     /// <inheritdoc />
     public string Name => "AI Bard (fflogs replay)";
 

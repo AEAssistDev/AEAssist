@@ -73,6 +73,35 @@ public class FflogsReplayTests
     }
 
     [Fact]
+    public void ActionsStillQueuedAtFightEndAreCountedSoTheLedgerCloses()
+    {
+        // 排在队尾、到战斗结束还没轮到的动作此前**没有任何一档收留**：`total − submitted − dropped − skipped`
+        // 每场都剩 38–46 发（实测 lindwurm 46 / m1s 43 / m2s 38）。剩下的是"来不及"而不是"丢了"，
+        // 所以必须单列成 pending，否则提交率的分母里有一部分钱既没交出去也没记成丢弃。
+        var parse = Parse(
+            Row(500, 16495, "gcd", true),
+            Row(30_000, 101, "ogcd", true),
+            Row(31_000, 7406, "gcd", true)) with { DurationMs = 20_000 };
+
+        var result = FflogsReplay.Run(parse, FightSchedules.Free);
+
+        Assert.Equal(1, result.Submitted);
+        Assert.Equal(0, result.Dropped);
+        Assert.Equal(2, result.Pending);
+        Assert.Equal(3, result.TotalActions);
+        Assert.True(result.Reconciles,
+            $"submitted={result.Submitted} + dropped={result.Dropped} + skipped={result.Skipped} "
+            + $"+ pending={result.Pending} != total={result.TotalActions}");
+
+        // 补偿是**加法**：把没交出去的那些按"每发已提交平均威力"补回去，读数只会变大。
+        // 这条钉住方向——补偿要是把读数补小，那说明分母/分子接反了。
+        Assert.True(result.CompensatedPotency >= result.TotalPotency,
+            $"compensated={result.CompensatedPotency:0.##} < raw={result.TotalPotency:0.##}");
+        Assert.True(result.CompensatedPotency > result.TotalPotency,
+            "pending actions exist, so the compensation must move the reading");
+    }
+
+    [Fact]
     public void TheSameSyntheticSequenceReplaysBitIdentical()
     {
         var parse = Parse(

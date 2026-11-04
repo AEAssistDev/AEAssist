@@ -17,7 +17,7 @@
 
 **旧范式三缺陷**：① 标签依赖搜索配置（stability 低）；② 训练分布 ≠ 搜索叶子分布；③ 训练目标（回归标签）≠ 搜索目标（整场伤害）。
 
-**新范式**：不拟合教师标签；让生产策略在世界里真跑，用**到真实终点的账本回报 − 闭式估值**当残差标签，只学"闭式估值错了多少"。
+**新范式**：不拟合教师标签；让生产策略在世界里真跑，用**到真实终点的 ledger 回报 − 闭式估值**当残差标签，只学"闭式估值错了多少"。
 
 ## 二、已冻结的决策（用户 m00022）
 
@@ -60,7 +60,7 @@
 ### P3 在线回报残差价值学习
 
 - 模型：`V(s) = ClosedForm(s) + clip(rθ(s), ±κ)`；κ 小保证最坏退化为闭式。
-- 数据：叶子查询日志钩子；DAgger 式迭代 k = 0..3（第 k 轮用第 k-1 轮策略采样）；标签 = 到真实终点账本回报 − 闭式。
+- 数据：叶子查询日志钩子；DAgger 式迭代 k = 0..3（第 k 轮用第 k-1 轮策略采样）；标签 = 到真实终点 ledger 回报 − 闭式。
 - 训练世界随机化队友增益窗口；按 episode / 种子 / 副本分组切分，杜绝泄漏。
 - 损失：Huber + 同父配对排序辅助损失；选型看验证集**同父组内排序 + 遗憾**。对照：blind / linear。
 - 采纳门：`ModelledHits > 0` 且三档和 == Calls；打乱权重改变签名；配对下界 > 0 且超噪声底线；等待率 / GCD 不劣；无硬项 KPI 回退。
@@ -84,7 +84,7 @@
 |---|---|
 | 150 s 单场样本短，噪声大 | N=32 配对 + 噪声底线；门用 CI 下界不用均值 |
 | 残差标签方差大 | κ 夹取、Huber、同父配对排序辅助损失 |
-| 训练分布漂移 | DAgger 迭代；叶子查询日志直接取自搜索叶子 |
+| 训练分布对不上 | DAgger 迭代；叶子查询日志直接取自搜索叶子 |
 | 沙箱不可写用户 Temp | 测试/读数输出落 `artifacts/` 下 |
 | 改动混淆 | P2 每次一项；每项带 `eval e2e` 前后读数 |
 
@@ -95,10 +95,20 @@
 - [x] P0.2 `eval e2e`：命令已落地（Commands/E2eCommand.cs）；自检 3 副本×32 种子×150s，96/96 场轨迹签名一致、配对差全 0（artifacts/reports/e2e/selfcheck.json，约 2 分钟）；待办：用真实候选量噪声底线与对闭式基线的读数
 - [x] P0.3 计分器修复（`Top20ScoreCalculator`）：逐战斗/精度阶梯的重采样簇改为由传入的 pair 现分（旧实现回取全集簇，别的战斗 / 截断前的 seed 混进来）；重采样改为嵌套（抽 report 簇后在 parse 内重抽 AI seed，seed 噪声进入区间）。三条反例入 `test/AEAssist4.BardAI.Fidelity/Top20ScoreTests.cs`（seed 噪声进区间 / 加 seed 在 seed 有方差时收窄 / 同簇双战斗互不污染），22/22 通过（需 `TEMP=artifacts/tmp` 运行，沙箱不可写用户 Temp）
 - [x] P0.4 R 读数（先验权重，60 份 dev，AI 在每份 parse 自己的时长与时间轴上跑 4 个扰动种子 10000..10004，`eval ratio`；artifacts/reports/p0.4/ratio-full.json，`data score` → artifacts/reports/data/top20-score.json）：
-  - lindwurm R=0.885 lower95=0.866；m1s R=0.885 lower95=0.871；m2s R=1.074 lower95=1.061（m2s>1 可疑：参考重放被 delayed/dropped 压低，待 P0.5 对账核实）；pooled R=0.9486 lower95=0.928 <门 0.98
+  - lindwurm R=0.885 lower95=0.866；m1s R=0.885 lower95=0.871；m2s R=1.074 lower95=1.061（m2s>1 可疑：参考重放被 delayed/dropped 压低——**已由 P0.5 核实**：这是重放损耗，丢弃补偿后回落到 0.9995）；pooled R=0.9486 lower95=0.928 <门 0.98
   - AI 比参考多打 GCD（lindwurm 162.3/154.4、m1s 216.6/209.3、m2s 211.2/194.4）却伤害更低 ⇒ 差距在“每个 GCD 的价值”（DoT/增益对齐），不是空转
   - 21 条 REGRESSION（`eval kpi --suite=reference --thresholds=config/thresholds-7.5.json`，artifacts/reports/p0.4/kpi-ref.log）：dot-clip-per-min 六条（ours 85–99 s/min vs 参考 8–11，**一个数量级**）、burst-window-actions 三条（18/30/20 vs 1.6/2.15/5.05）、own-buff-align-share 两条（lindwurm 0.608/0.771；m1s 0.296/0.745）、dot-snapshot-net 两条（lindwurm 465/654；m1s 510/611）、idle-aligned 七条（barrage/battle-voice/raging-strikes/wanderers-minuet 等）、dot-uptime lindwurm 0.969/0.988
   - 判断：dot-clip 与 burst-window-actions 的量级差最像“口径/定价问题”而非策略问题，P2 先查
-- [ ] P0.5
+- [x] P0.5 `eval reconcile` 累计版（artifacts/reports/p0.5/reconcile.log，退出码 0）：
+  - `PlanCumulativeLedger.TryAccumulate`（`src/AEAssist.ACR.Shared/Planning/PlanCumulativeLedger.cs`）：把一条轨迹的每一步都拆成 direct/dot/party 三段累加，**每一步**都与 `kernel.RewardOfTransition` 对账（相对容差 1e-3），段和与 kernel 总额的差记作 `Unattributed`。`KernelTotal = 累计 + horizon`，**不含 terminal**——terminal 是估值不是已赚的钱，混进来会让"对不上的是估值"与"对不上的是漏记"变成同一件事。
+  - 读数（闭式 fixture，cold + engaged 各两条轨迹）：oracle 轨迹 12 步 cold `sum=kernel=1201.05 unattributed=0.000122`、engaged `1291.478/1291.478 unattributed=0`；生产单步前瞻轨迹 6 步 `1193.4/1193.4 unattributed=0`、`1503.215/1503.215 unattributed=0.000122`；四条 `stepResidual≈0`（最大 1.5e-5）、`aligned=True`、`replaygap=0`。**累计账目与 replaygap 对齐，unattributed 为 0。**
+  - 单步拆账保留（`direct=288.456 dot=41.208 party=43.268 transition=372.932`），engaged fixture 仍卡 `dot>0 && party>0`。
+- [x] P0.5 重放侧账目闭合（`artifacts/reports/p0.5/ratio-full.json`，60 份 parse 全部 `ledger=closed`）：
+  - 旧账 `total − submitted − dropped − skipped` 每场剩 38–46 发无处可去（lindwurm 46 / m1s 43 / m2s 38）：那是**战斗结束时还排在队里**的动作，此前没有任何一档收留。新增 `SequenceRotationHost.Pending`（两 lane 光标之后的余量），账变成 `total = submitted + dropped + skipped + pending`。
+  - 补偿口径 `FflogsReplay.Result.CompensatedPotency = 总威力 + (dropped + pending) × 每发已提交平均威力`；**一阶中性化，不是精确重定价**（丢掉的是爆发药或高价值 GCD 时会低估）。
+  - R 与重放提交率的逐 parse 相关：lindwurm r=−0.974、m1s r=−0.972、m2s r=−0.822（对 dropped 同量级正相关）。"AI 赢的场次"正是"参考重放丢得最多的场次"。
+  - 原始 → 丢弃补偿后：lindwurm 0.8854 (0.8659) → **0.8501** (0.8430–0.8588)；m1s 0.8854 (0.8710) → **0.8564** (0.8522–0.8615)；m2s 1.0741 (1.0614) → **0.9995** (0.9924–1.0076)；pooled 0.9486 (0.9276) → **0.9037** (0.8884–0.9225)。补偿后的区间显著收窄（每份 parse 的丢弃方差被抹掉），但点估计仍是同一条结论。
+  - **m2s>1 定论：是重放损耗，不是策略优势。** 补掉丢掉的那部分后它回落到 1.000，且原始 R 与丢弃量强相关。同时 lindwurm/m1s 补偿后**更低**（0.885→0.850/0.856）⇒ 真实缺口比 P0.4 记录的更大，不是更小。
+  - 落点：`eval ratio` 每场与 pooled 多打一行 `R(drop-compensated)=… delta=… ledger=closed|OPEN`；JSON 每份 parse 增 `replay{submitted,dropped,skipped,pending,totalActions,ledgerClosed}` 与 `compensatedRatio`。新测试 `FflogsReplayTests.ActionsStillQueuedAtFightEndAreCountedSoTheLedgerCloses` 钉住"队尾未轮到 ⇒ pending"与"补偿只会把读数补大"。
 - [x] 回收子 agent 的独立测试集：artifacts/fflogs-heldout/（heldout-101/102/104 各 20 份，rank 为榜内位置约 21–53，与开发集 report/玩家名交集为空，README 声明仅最终验收；`data audit` 尚不认封存集名）
 - [ ] P1 → P2 → P3 …

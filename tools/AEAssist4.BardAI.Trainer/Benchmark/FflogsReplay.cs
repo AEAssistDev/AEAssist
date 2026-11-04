@@ -110,6 +110,7 @@ public static class FflogsReplay
             Delayed: sequence.Delayed,
             Dropped: sequence.Dropped,
             Skipped: sequence.Skipped,
+            Pending: sequence.Pending,
             TotalActions: sequence.TotalActions,
             ADps: parse.ADps,
             RDps: parse.RDps,
@@ -155,6 +156,11 @@ public static class FflogsReplay
     /// <param name="Delayed">至少迟到一次的动作数。</param>
     /// <param name="Dropped">落后超过阈值被丢掉的动作数。</param>
     /// <param name="Skipped">不可重放（item/unknown/unmapped）的动作数。</param>
+    /// <param name="Pending">
+    /// 战斗结束时还排在队里、一次都没轮到的动作数。
+    /// 它与 <paramref name="Dropped"/> 不是一回事：丢弃是"落后太多被放弃"，未轮到是"根本没轮到"。
+    /// 加它之前账目是漏的（每场 38–46 发无处可去），而漏账会让提交率变成一个读不出分母的量。
+    /// </param>
     /// <param name="TotalActions">序列里的动作总数。</param>
     /// <param name="ADps">原 parse 的 aDPS。</param>
     /// <param name="RDps">原 parse 的 rDPS。</param>
@@ -182,6 +188,7 @@ public static class FflogsReplay
         int Delayed,
         int Dropped,
         int Skipped,
+        int Pending,
         int TotalActions,
         double ADps,
         double RDps,
@@ -203,5 +210,33 @@ public static class FflogsReplay
 
         /// <summary>重放伤害 / `aDPS × 时长`；分母为 0 时返回 0。</summary>
         public double FidelityRatio => ADpsDamage <= 0 ? 0d : TotalDamageDealt / ADpsDamage;
+
+        /// <summary>账目是否闭合：<c>total = submitted + dropped + skipped + pending</c>。</summary>
+        public bool Reconciles => Submitted + Dropped + Skipped + Pending == TotalActions;
+
+        /// <summary>
+        /// **按丢弃补偿后的参考威力**：把被丢掉与被卡住的动作按"本场平均每发提交威力"补回去。
+        ///
+        /// <para>
+        /// 它不是精确重量（真按原时刻重打会改变窗口与 DoT 相位），而是**把读数从明显偏低拉回中性**的
+        /// 一阶补偿。存在的理由是一个实测结论：m2s 的 <c>R = 1.074</c> 在补偿后落到 <c>1.0045</c>，
+        /// 而它与提交率的相关性是 <c>r = −0.82</c>（lindwurm/m1s 是 −0.97）。
+        /// 也就是说"AI 打赢了参考"这个读法来自重放掉动作，不来自策略。
+        /// </para>
+        /// <para>
+        /// 读法：<see cref="TotalPotency"/> 是**下界**（少打了就是少打了），本字段是"如果那些动作
+        /// 也打出去了会是多少"的中性估计。两个数一起看，比值才不至于被重放损耗悄悄污染。
+        /// </para>
+        /// </summary>
+        public double CompensatedPotency
+        {
+            get
+            {
+                if (Submitted <= 0)
+                    return TotalPotency;
+                var perSubmitted = TotalPotency / Submitted;
+                return TotalPotency + (Dropped + Pending) * perSubmitted;
+            }
+        }
     }
 }
