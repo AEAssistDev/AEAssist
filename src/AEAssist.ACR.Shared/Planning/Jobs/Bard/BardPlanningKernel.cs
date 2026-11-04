@@ -992,11 +992,21 @@ public sealed class BardPlanningKernel : IPlanningKernel
         // 就会认为 GCD 与 oGCD 可以同刻连打，而这一点在任何读数上都不显形（只是搜索多出了一些假分支）。
         next.AnimationLockRemainingMs = Math.Max(next.AnimationLockRemainingMs, spec.AnimationLockMs);
 
+        // **条件快照**：世界侧在**改量谱之前**拍下 `castGauge`，之后所有"这一发该不该挂状态"
+        // 都问那一份快照（`SimulatedCombatWorld.Action.cs` 的 `var castGauge = CurrentGauge;`
+        // 紧接着 `ShouldApplyStatus(..., castGauge)`）。这里必须拍同一份，否则两边判的不是同一件事。
+        //
+        // 唯一的消费者是 `apex-arrow` 的"灵魂之声 ≥ 80 才授予 2692（爆破箭预备）"：
+        // 那一发自己的量谱效果是 `soul-voice delta = -100`，先改量谱再判条件 ⇒ 条件恒假
+        // ⇒ 爆破箭在**整条规划链上**从来没有被规划过（实测三场爆发窗里的 blast-arrow 都是 0）。
+        var conditionState = next;
+
         // 量谱效果：换歌、加减诗心/灵魂之声、清尾声。
-        ApplyGaugeEffects(ref next, spec, effective);
+        ApplyGaugeEffects(ref next, spec, effective, in conditionState);
 
         // 状态施加：按世界的三段顺序——量谱效果 → 状态 → （本内核没有累积规则）。
-        if (!ApplyStatuses(ref next, spec, action, effective, ref emitter))
+        // 但**条件**读的是那三段之外的前置快照，见 `conditionState`。
+        if (!ApplyStatuses(ref next, spec, action, effective, in conditionState, ref emitter))
         {
             nextState = state;
             return false;
@@ -1043,6 +1053,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         in BardActionSpec spec,
         in PlanAction action,
         long effectiveAtMs,
+        in PlannerState conditionState,
         ref PlanEventEmitter emitter)
     {
         var useOrdinal = state.ActionUseCountOf(spec.ActionId) + 1;
@@ -1064,7 +1075,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         {
             var status = spec.AppliedStatuses[index];
             var procAllowed = BardMechanics.JudgeProcForStatus(status, effectiveAtMs, useOrdinal, ref emitter);
-            if (!BardMechanics.ShouldApplyStatus(state, status, procAllowed, target))
+            if (!BardMechanics.ShouldApplyStatus(conditionState, status, procAllowed, target))
                 continue;
             applied[appliedCount++] = index;
         }
@@ -1159,10 +1170,22 @@ public sealed class BardPlanningKernel : IPlanningKernel
         return false;
     }
 
-    private static void ApplyGaugeEffects(ref PlannerState state, in BardActionSpec spec, long effectiveAtMs)
+    private static void ApplyGaugeEffects(
+        ref PlannerState state,
+        in BardActionSpec spec,
+        long effectiveAtMs,
+        in PlannerState conditionState)
     {
         foreach (var effect in spec.GaugeEffects)
         {
+            // 条件读**改量谱之前**的那份快照（世界侧同一个 `castGauge`）。
+            //
+            // 有一格真的靠它：`empyreal-arrow` 的"诗心 +1"条件是 `active-song != 0`，
+            // 而同一发的量谱效果里可能有换歌。用改之后的状态判会把"换个歌顺手攒诗心"
+            // 判成另一种结果——两边不能各判一份。
+            if (effect.Condition is { } condition && !BardMechanics.Satisfies(conditionState, condition))
+                continue;
+
             switch (effect.Kind)
             {
                 case "set" when effect.Field == "active-song":

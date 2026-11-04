@@ -38,6 +38,9 @@ public sealed class BardWorldParityTests
     private const uint WanderersMinuet = 3559;
     private const uint CausticBite = 7406;
     private const uint Stormbite = 7407;
+    private const uint ApexArrow = 16496;
+    // 爆破箭预备：绝峰箭在灵魂之声 ≥ 80 时授予，爆破箭（25784）吃掉它。两边同一条 id。
+    private const uint BlastReady = 2692;
     private const int Target = 7;
     private const int SecondTarget = 9;
 
@@ -260,6 +263,60 @@ public sealed class BardWorldParityTests
                 Assert.DoesNotContain("rng", parameter.Name!, StringComparison.OrdinalIgnoreCase);
             }
         }
+    }
+
+    /// <summary>
+    /// **绝峰箭的条件时点：状态条件读的是"改量谱之前"的那一份快照。**
+    ///
+    /// <para>
+    /// 世界侧在 <c>TryUseActionCore</c> 里先把 <c>CurrentGauge</c> 拍成一个局部变量（<c>castGauge</c>），
+    /// 然后才施加量谱效果，之后两个施加状态的循环都拿那份快照判条件。规划内核曾经反着来：
+    /// 先扣灵魂之声、再判条件，于是 <c>apex-arrow</c> 的「灵魂之声 ≥ 80 才授予 2692」在**整条规划链上**
+    /// 从来没有成立过，爆破箭（25784，前提 <c>owns-status 2692</c>）一发也排不出来。
+    /// </para>
+    /// <para>
+    /// 这条测试把"打完绝峰箭之后两边手上都有 2692"钉死。它同时覆盖两个方向：≥ 80 时两边都给，
+    /// 20 ~ 79 时两边都不给——只测前一半的话，"无条件授予 2692"这种错法照样能过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void BothSidesGrantBlastReadyOnlyAboveEightySoulVoice()
+    {
+        Assert.True(GrantsBlastReady(100), "the world and the kernel must both grant 2692 at soul voice 100");
+        Assert.False(GrantsBlastReady(70), "neither side may grant 2692 below the soul voice 80 threshold");
+    }
+
+    // 打完一发绝峰箭，返回"两边手上是否都有爆破箭预备"。两侧答案还必须彼此一致。
+    private static bool GrantsBlastReady(byte soulVoice)
+    {
+        var world = NewWorld();
+        var kernel = new BardPlanningKernel(120_000);
+        var state = NewKernelState(kernel, Target);
+        world.SetCurrentTarget(Target);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.None, 0, 0, soulVoice, BardCoda.None, BardCoda.None, BardCoda.None)));
+        state.SetGauge(PlanGaugeField.SoulVoice, soulVoice, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+
+        // 绝峰箭**不指向敌人**：它的声明里没有 `side=target` 的状态，两边都把它当成自身动作。
+        // 用 `UseInBoth` 会先撞在"这个动作不接受敌对目标"上，那是目标形状门，不是本测试要测的东西。
+        SettleBoth(world, kernel, state, out var next);
+        var used = world.TryUseAction(ApexArrow, MemApiActionKind.Action,
+            ResolvedActionTarget.ForObjectId(world.Player.ObjectId));
+        Assert.True(used.Succeeded, $"the world rejected {ApexArrow}: {used}");
+
+        var apex = PlanAction.Of((int)ApexArrow, PlanActionKind.Gcd, PlanTarget.Self);
+        Assert.True(kernel.IsLegal(next, apex, out var why), $"the kernel rejected {ApexArrow} at {next.NowMs} ms: {why}");
+        Assert.True(kernel.Apply(next, apex, out var applied, out _));
+        next = applied;
+
+        var worldHasIt = world.TryGetStatus(BlastReady, (uint)world.Player.ObjectId, out _);
+        var kernelHasIt = BardMechanics.IndexOfSelfStatus(next, BlastReady) >= 0;
+        Assert.Equal(worldHasIt, kernelHasIt);
+
+        // 灵魂之声必须真的被扣掉了：这条挡住"条件改对了但量谱效果没跑"的半修。
+        Assert.Equal(0, world.SoulVoice);
+        Assert.Equal(0, BardMechanics.GaugeOf(next, PlanGaugeField.SoulVoice));
+        return worldHasIt;
     }
 
     // ── 逐字段比较 ───────────────────────────────────────────────────
