@@ -91,8 +91,14 @@
 ## 六、执行顺序（当前进度）
 
 - [x] P0.1：stability 口径统一、旧注释/状态订正
-- [ ] P0.1：提交工作区
+- [x] P0.1：提交工作区（5b32a59 / 43f9cd0）
 - [x] P0.2 `eval e2e`：命令已落地（Commands/E2eCommand.cs）；自检 3 副本×32 种子×150s，96/96 场轨迹签名一致、配对差全 0（artifacts/reports/e2e/selfcheck.json，约 2 分钟）；待办：用真实候选量噪声底线与对闭式基线的读数
-- [ ] P0.3 / P0.4 / P0.5
+- [x] P0.3 计分器修复（`Top20ScoreCalculator`）：逐战斗/精度阶梯的重采样簇改为由传入的 pair 现分（旧实现回取全集簇，别的战斗 / 截断前的 seed 混进来）；重采样改为嵌套（抽 report 簇后在 parse 内重抽 AI seed，seed 噪声进入区间）。三条反例入 `test/AEAssist4.BardAI.Fidelity/Top20ScoreTests.cs`（seed 噪声进区间 / 加 seed 在 seed 有方差时收窄 / 同簇双战斗互不污染），22/22 通过（需 `TEMP=artifacts/tmp` 运行，沙箱不可写用户 Temp）
+- [x] P0.4 R 读数（先验权重，60 份 dev，AI 在每份 parse 自己的时长与时间轴上跑 4 个扰动种子 10000..10004，`eval ratio`；artifacts/reports/p0.4/ratio-full.json，`data score` → artifacts/reports/data/top20-score.json）：
+  - lindwurm R=0.885 lower95=0.866；m1s R=0.885 lower95=0.871；m2s R=1.074 lower95=1.061（m2s>1 可疑：参考重放被 delayed/dropped 压低，待 P0.5 对账核实）；pooled R=0.9486 lower95=0.928 <门 0.98
+  - AI 比参考多打 GCD（lindwurm 162.3/154.4、m1s 216.6/209.3、m2s 211.2/194.4）却伤害更低 ⇒ 差距在“每个 GCD 的价值”（DoT/增益对齐），不是空转
+  - 21 条 REGRESSION（`eval kpi --suite=reference --thresholds=config/thresholds-7.5.json`，artifacts/reports/p0.4/kpi-ref.log）：dot-clip-per-min 六条（ours 85–99 s/min vs 参考 8–11，**一个数量级**）、burst-window-actions 三条（18/30/20 vs 1.6/2.15/5.05）、own-buff-align-share 两条（lindwurm 0.608/0.771；m1s 0.296/0.745）、dot-snapshot-net 两条（lindwurm 465/654；m1s 510/611）、idle-aligned 七条（barrage/battle-voice/raging-strikes/wanderers-minuet 等）、dot-uptime lindwurm 0.969/0.988
+  - 判断：dot-clip 与 burst-window-actions 的量级差最像“口径/定价问题”而非策略问题，P2 先查
+- [ ] P0.5
 - [x] 回收子 agent 的独立测试集：artifacts/fflogs-heldout/（heldout-101/102/104 各 20 份，rank 为榜内位置约 21–53，与开发集 report/玩家名交集为空，README 声明仅最终验收；`data audit` 尚不认封存集名）
 - [ ] P1 → P2 → P3 …

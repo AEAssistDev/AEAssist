@@ -403,6 +403,53 @@ public sealed class Top20ScoreTests
         Assert.Equal(1, fixture.Run(partyWeight: 0d).Damage.Parses);
     }
 
+    [Fact]
+    public void SeedNoiseEntersTheIntervalInsteadOfBeingAZeroErrorConstant()
+    {
+        // 单个 report、AI 的 8 个 seed 在 80/120 间摆动：只有一个簇，簇重采样本身给不出任何宽度。
+        // 旧实现把 seed 均值当常数 ⇒ 下界 == 点估计（假精度）；嵌套重采样后 seed 噪声必须让下界落到点估计之下。
+        var report = Fixture.Create()
+            .Row("p1", "r1", "lindwurm", 100d, [80d, 120d, 80d, 120d, 80d, 120d, 80d, 120d])
+            .Run();
+
+        Assert.Equal(1d, report.Damage.Point, 12);
+        Assert.True(report.Damage.LowerOneSided < 1d, $"lower={report.Damage.LowerOneSided}");
+        Assert.True(report.Damage.UpperTwoSided > 1d, $"upper={report.Damage.UpperTwoSided}");
+    }
+
+    [Fact]
+    public void MoreSeedsNarrowTheIntervalWhenTheSeedsActuallyVary()
+    {
+        // 精度阶梯的另一面：seed 真有方差时，加 seed 应当（只通过 seed 噪声这一项）收窄半宽；
+        // 前一条测试证明全等 seed 不收窄，这一条证明阶梯不是摆设。
+        var report = Fixture.Create()
+            .Row("p1", "r1", "lindwurm", 100d, [80d, 120d, 80d, 120d, 80d, 120d, 80d, 120d])
+            .Run();
+
+        var ladder = report.Precision.Where(row => row.Fight == "lindwurm").OrderBy(row => row.SeedCount).ToList();
+        var two = ladder.First(row => row.SeedCount == 2);
+        var eight = ladder.First(row => row.SeedCount == 8);
+        Assert.True(eight.HalfWidth < two.HalfWidth, $"2 seeds={two.HalfWidth} 8 seeds={eight.HalfWidth}");
+    }
+
+    [Fact]
+    public void AFightRatioDoesNotReadPairsOfAnotherFightSharingTheReportGroup()
+    {
+        // 同一个 report 簇里放两场战斗（现实里一份 report 可含多场）：逐战斗的 R 只该由本战斗的 pair 算。
+        // 旧实现按簇 id 回取"全集的簇"，把别的战斗的 pair 一并带进重采样：lindwurm 的 R 被 m1s 的 2.0 污染。
+        var report = Fixture.Create()
+            .Row("p1", "r1", "lindwurm", 100d, [50d])
+            .Row("p2", "r1", "m1s", 100d, [200d])
+            .Run();
+
+        var lindwurm = report.Fights.Single(fight => fight.Fight == "lindwurm").Ratio;
+        var m1s = report.Fights.Single(fight => fight.Fight == "m1s").Ratio;
+        Assert.Equal(0.5d, lindwurm.Point, 12);
+        Assert.Equal(0.5d, lindwurm.LowerOneSided, 12);
+        Assert.Equal(2d, m1s.Point, 12);
+        Assert.Equal(2d, m1s.LowerOneSided, 12);
+    }
+
     private static double[] Repeated(double value, int count)
     {
         var values = new double[count];

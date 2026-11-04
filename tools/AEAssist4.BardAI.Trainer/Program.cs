@@ -25,7 +25,7 @@ internal static class Program
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
-        "stability", "e2e",
+        "stability", "e2e", "ratio",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -195,6 +195,13 @@ internal static class Program
                 && args[1].Equals("stability", StringComparison.OrdinalIgnoreCase))
             {
                 return StabilityCommand.Run(options);
+            }
+
+            // `eval ratio`（训练方案 P0.4）：AI 在每份 parse 自己的时长/时间轴上的 R 与单侧 95% 下界。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("ratio", StringComparison.OrdinalIgnoreCase))
+            {
+                return RatioCommand.Run(options);
             }
 
             // `eval e2e`（训练方案 P0.2）：候选臂 vs 闭式基线的端到端配对读数，唯一的采纳尺子。

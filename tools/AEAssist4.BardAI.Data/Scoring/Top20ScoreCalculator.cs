@@ -337,19 +337,14 @@ public static class Top20ScoreCalculator
             return new Top20ScoreRatio(double.NaN, double.NaN, double.NaN, double.NaN, 0, 0);
 
         var point = PointRatio(pairs);
-        var clusterIds = pairs.Select(pair => pair.Row.ReportGroup).Distinct(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
-        var usedClusters = clusters.Where(cluster => clusterIds.Contains(cluster.Id)).ToList();
+        // 重采样的簇**只由传进来的这批 pair 现分**：旧实现从全集的簇里抽，簇里还带着别的战斗 / 被截断前的 seed，
+        // 子集区间（逐战斗、精度阶梯）因此读到了不属于自己的样本。
+        var usedClusters = ClustersOf(pairs);
         var means = new double[settings.Repetitions];
         // 每个统计量一条独立流：报告里的 R 与"某场战斗的 R"不会因为多算了一场而各自漂移。
         var random = new ScoreRandom((ulong)settings.BootstrapSeed ^ ScoreRandom.SeedFor("ratio|" + streamKey));
-        var buffer = new List<Pair>();
         for (var repetition = 0; repetition < settings.Repetitions; repetition++)
-        {
-            buffer.Clear();
-            for (var pick = 0; pick < usedClusters.Count; pick++)
-                buffer.AddRange(usedClusters[random.NextIndex(usedClusters.Count)].Pairs);
-            means[repetition] = PointRatio(buffer);
-        }
+            means[repetition] = ResampledRatio(usedClusters, random);
 
         Array.Sort(means);
         return new Top20ScoreRatio(
@@ -359,6 +354,34 @@ public static class Top20ScoreCalculator
             Quantile(means, Top20ScoreQuantiles.TwoSidedLowerPercent),
             usedClusters.Count,
             pairs.Count);
+    }
+
+    // 把一批 pair 按 report 现分簇：重采样单位是整份 report（它名下的 pair 一起进出）。
+    private static List<List<Pair>> ClustersOf(IReadOnlyList<Pair> pairs) =>
+        pairs.GroupBy(pair => pair.Row.ReportGroup, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => group.OrderBy(pair => pair.Row.ParseId, StringComparer.Ordinal).ToList())
+            .ToList();
+
+    // 一次嵌套 bootstrap：先抽 report 簇，再在每个被抽中的 pair 内重抽 seed。
+    // AI 的 seed 噪声因此进入区间，而不是把 seed 均值当成零误差的常数（交付计划 §W5 的要求）。
+    private static double ResampledRatio(List<List<Pair>> clusters, ScoreRandom random)
+    {
+        var numerator = 0d;
+        var denominator = 0d;
+        for (var pick = 0; pick < clusters.Count; pick++)
+        {
+            foreach (var pair in clusters[random.NextIndex(clusters.Count)])
+            {
+                var sum = 0d;
+                for (var draw = 0; draw < pair.Ai.Length; draw++)
+                    sum += pair.Ai[random.NextIndex(pair.Ai.Length)];
+                numerator += sum / pair.Ai.Length;
+                denominator += pair.Reference;
+            }
+        }
+
+        return denominator == 0d ? double.NaN : numerator / denominator;
     }
 
     private static double PointRatio(IReadOnlyList<Pair> pairs)
@@ -402,17 +425,12 @@ public static class Top20ScoreCalculator
         if (pairs.Count == 0)
             return 1d;
 
-        var clusterIds = pairs.Select(pair => pair.Row.ReportGroup).Distinct(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
-        var usedClusters = clusters.Where(cluster => clusterIds.Contains(cluster.Id)).ToList();
+        var usedClusters = ClustersOf(pairs);
         var random = new ScoreRandom((ulong)settings.BootstrapSeed ^ ScoreRandom.SeedFor("superiority|" + fight));
-        var buffer = new List<Pair>();
         var atOrBelow = 0;
         for (var repetition = 0; repetition < settings.Repetitions; repetition++)
         {
-            buffer.Clear();
-            for (var pick = 0; pick < usedClusters.Count; pick++)
-                buffer.AddRange(usedClusters[random.NextIndex(usedClusters.Count)].Pairs);
-            if (PointRatio(buffer) <= settings.ExceedThreshold)
+            if (ResampledRatio(usedClusters, random) <= settings.ExceedThreshold)
                 atOrBelow++;
         }
 
