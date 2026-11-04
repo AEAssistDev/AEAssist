@@ -157,6 +157,64 @@ for (var index = 0; index < scenarios; index++)
 
 ---
 
+## 二之二、P0 执行结果（2026-11-04 实测，已完成）
+
+### P0.1 三档命中计数器（已提交 `93386d5`）
+
+`BardValueEstimator` 新增 `Calls` / `TerminalHits` / `ModelledHits` / `ClosedFormHits` / `ModelRejectedHits`，
+经 `BardPlannerBridge` 暴露成 `ValueCalls` / `ValueModelledHits` / ... / `ValueTiersSumToCalls`，
+与 `Reset()` 的其他读数同步清零。回归 `ValueTiersAreMutuallyExclusiveAndCountable` 钉两条：
+三档之和 == 调用次数；**没有接模型时 `ModelledHits` 恒为 0、`ClosedFormHits` 吃掉全部调用**——
+后者就是生产今天的实情（§1.2 的静态结论，现在有了运行时读数）。
+
+### P0.2 / P0.3 十维扰动：**全部 10 维在生产路径上都是 `inert`**
+
+实验：`trace --weights=<扰动基因组> --schedule=m1s --episode-ms=540000`，
+每维 ×0.5 与 ×2.0 各一轮，共 20 轮 + 1 轮基线。产物 `artifacts/tmp/p02/`，脚本 `artifacts/tmp/sweep-tuning.sh`。
+
+| 读数 | 值 |
+|---|---|
+| objective | **118 807**（21 轮逐位相同） |
+| 动作序列签名（提交轨迹 md5 前 12 位） | **`ea3e7bb133d2`**（21 轮逐位相同） |
+| 提交动作条数 | **408**（21 轮相同） |
+
+权重**确实被加载了**：故意给一个 2 维 `w` 数组会被明确拒绝
+（`'bad.json' contains a 2-element 'w' array; expected 10 (current genome). Unsupported lengths are rejected, not decoded.`），
+所以"扰动无效"不是文件没读到。
+
+**原因（静态已闭合）**：`BardTuning` 十维的运行时消费者全部在**束搜索链**
+（`BardSequenceValuation` / `BardWindowPlanner` / `BardRollout` / `BardOgcdOptions`），
+而束搜索的入口 `BardDecisionLoop.EnsureSequenceDecision` **全仓零外部调用者**；
+生产决策链是 `BardResolver` → `BardPlannerBridge` → `PlanDeadlineSearch`，
+`grep -rn "BardTuning|tuning\." ` 在 `BardPlannerBridge.cs` 与 `BardPlanningKernel.cs` 里**零命中**。
+
+⇒ **P0 的退出条件达成了**：这条链路的消费关系现在有读数（P0.2 的 21 行相同签名）与静态证据（调用图）两侧互相印证，
+不再是"改了没反应"的猜测。
+
+**由此得到一个必须正面的结论**：10 维基因组里**没有任何一维**能影响今天的生产决策。
+在这件事被改动之前，`train-model` 训练出来的东西即使接进生产也不会改变任何一发动作——
+这与 §1.1（生产写死 `BardTuning.Prior`）是两个独立的阻塞点，两个都成立。
+
+| `BardTuning` 维 | 运行时消费者 | 生产可达 |
+|---|---|---|
+| `PartyBuffWeight` | `BardDamageModel.PartyBuffFactor` / `BardSequenceValuation` | 否 |
+| `DotRefreshWindowMs` | `BardValuation.DotRefreshWindowMs`（doc 已自述"无决策侧消费者，X4"） | 否 |
+| `DotRefreshRatio` | `BardSequenceValuation.ShouldRefreshDot` | 否 |
+| `ApexHoldForWindowMs` | `BardSequenceValuation.ApexArrowDue` | 否 |
+| `PitchPerfectSlackMs` | `BardSequenceValuation` 收尾余量 | 否 |
+| `WindowGateLeadMs` | `BardWindowPlanner.Allows` | 否 |
+| `WindowDeadZone` | `BardWindowPlanner.ChooseWindowStart` | 否 |
+| `SoulVoiceOverflowPrice` | `BardRollout` 量谱结算 | 否 |
+| `RepertoireOverflowPrice` | `BardRollout` 量谱结算 | 否 |
+| `OgcdSetBranches` | `BardOgcdOptions` 分支截断 | 否 |
+
+**下一步（P1 之前必须做）**：二选一——① 把束搜索重新接成生产决策者（等于回退 W2 的删除项，与"单一 owner"冲突）；
+② 承认束搜索是**离线蒸馏专用**，把那 10 维从"可训基因组"降级为"离线近似参数"，
+生产侧的决策质量改由规划器自身的估值与搜索承担。**我按 ② 推进**（理由：W2 删掉回退是刻意的架构选择，
+`BardResolver.cs:530-547` 的注释逐字记录了"第二决策者"的三种害处）。
+
+---
+
 ## 三、与现行 Phase 1 的关系
 
 现行路线图 Phase 1 的目标是消解 23 条只读 KPI `REGRESSION`。本计划**不改那四类指标的目标值**，只改"用什么手段"：
