@@ -141,6 +141,48 @@ public static class BardRewardModel
     }
 
     /// <summary>
+    /// 一次转移收益的三段拆账（P1.3）：**自身直伤 / DoT 跳伤 / 团队支援窗增量**。
+    ///
+    /// <para>
+    /// 三段**互斥且穷尽**——<c>Direct + Dot + Party</c> 恒等于 <see cref="TransitionReward"/> 的返回值
+    /// （两者都是 `NaN` 时一起是 `NaN`）。这条恒等式是拆账能当读数用的前提：
+    /// 少一段、多一段、或者某一段被重复折进另一段，都会当场破掉它。
+    /// </para>
+    /// <para>
+    /// <b>为什么需要这一段拆分。</b>旧口径里团队支援的 +15% 折在
+    /// <see cref="BardDamageModifiers.ProductAt"/> 的返回里，与"猛者强击 ×1.15""光明神 ×1+2%×尾声"
+    /// 混成一个数。于是"队伍那份贡献到底多大"没有任何读数——它既不能与外部参考线对账，
+    /// 也不能在改团队模板时被单独复核。拆出来之后 `Party` 就是队伍那一段的绝对量。
+    /// </para>
+    /// <para>
+    /// <b>已知的不可分项（如实登记，不猜）。</b>DoT 的跳伤读的是施加那一刻**锁住的**快照倍率，
+    /// 那个数已经是"自身 buff × 队伍支援"的乘积，事后无法再把队伍那一份还原出来。
+    /// 所以 `Party` **只覆盖自身直伤的那一段**；快照里的队伍份留在 `Dot` 里。
+    /// 这个口径会让 `Party` 系统性偏低，但它是可算的——比一个按比例摊派的假数诚实。
+    /// </para>
+    /// </summary>
+    public static PlanRewardSplit TransitionRewardSplit(
+        in PlannerState before, in PlanAction action, long fromMs, long toMs)
+    {
+        // 等待不是"什么都没发生"：它照样累积被动（DoT 在等待期间照跳），
+        // 所以这里只把 direct 置零，passive 仍要算——否则等待的拆账会低估 0 而不是 DoT 那一段。
+        var direct = action.IsWait ? 0f : DirectRewardOf(in before, action.ActionId, toMs);
+        var passive = PassiveValueOver(before, fromMs, toMs);
+        if (float.IsNaN(direct) || float.IsNaN(passive))
+            return new PlanRewardSplit(float.NaN, float.NaN, float.NaN);
+
+        if (direct <= 0f)
+            return new PlanRewardSplit(0f, passive, 0f);
+
+        // 队伍那份从直伤里**剥出来**而不是另外加一遍：`DirectRewardOf` 已经把
+        // `PartyProfile.PlayerDamageFactorAt` 乘进去了，再单列一份就是双算。
+        // 用同一个乘区反解，所以三段之和逐位回到 `TransitionReward`。
+        var partyFactor = PartyProfile.PlayerDamageFactorAt(toMs);
+        var party = partyFactor > 0f ? direct * (partyFactor - 1f) / partyFactor : 0f;
+        return new PlanRewardSplit(direct - party, passive, party);
+    }
+
+    /// <summary>
     /// 搜索区间**剩余部分**的收益（<see cref="IPlanningKernel.HorizonScore"/>）。
     ///
     /// <para>

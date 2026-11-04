@@ -540,6 +540,121 @@ public sealed class BardRewardTests
         Assert.Equal(280f * BaseExpected, BardRewardModel.TransitionReward(voice, refulgent, 25_000, 26_000), 3);
     }
 
+    /// <summary>
+    /// 拆账必须与总数逐位相等（P1.3）：<c>Direct + Dot + Party</c> 恒等于
+    /// <see cref="BardRewardModel.TransitionReward"/>。
+    /// </summary>
+    /// <remarks>
+    /// 这条恒等式是拆账敢当读数用的唯一依据。它会在三种情况下变红：
+    /// 某一段被重复折进另一段、某一段被漏掉、或者 `Party` 的剥法用错了乘区。
+    /// 因此这是唯一必须守住的断言——单看某一段的数值漂了，只要总数没漂就还在容忍范围内；
+    /// 总数漂了，整份拆账就不能用来对账。
+    ///
+    /// 覆盖四种形态：窗外普通 GCD、窗内普通 GCD、带 DoT 的推进、带量谱档位的绝峰箭。
+    /// 窗内那一格是重点：`Party` 只有在支援窗里才非零，而它必须从 `Direct` 里剥出来，
+    /// 不是额外加一份。
+    /// </remarks>
+    [Fact]
+    public void TransitionRewardSplitAlwaysSumsToTheTotal()
+    {
+        var refulgent = PlanAction.Of(7_409, PlanActionKind.Gcd, PlanTarget.Self);
+        var apex = PlanAction.Of(16_496, PlanActionKind.Gcd, PlanTarget.Self);
+        var wait = PlanAction.Wait(9_000);
+
+        var bare = StateWithGauge(PlanGaugeField.SoulVoice, 0);
+        var withSoulVoice = StateWithGauge(PlanGaugeField.SoulVoice, 100);
+        var withDot = StateWithCausticBite(multiplierMilli: 1_150, expiresAtMs: 45_000);
+
+        // (状态, 动作, 区间起, 区间止) —— 每个组合都单独对一次总数。
+        var cases = new (PlannerState State, PlanAction Action, long FromMs, long ToMs)[]
+        {
+            (bare, refulgent, 0, 3_000),          // 支援窗外
+            (bare, refulgent, 0, 6_000),          // 支援窗内 [5 s, 25 s)
+            (bare, refulgent, 0, 20_000),         // 窗内且 DoT 跳数多
+            (withSoulVoice, apex, 0, 6_000),      // 档位取满 + 窗内
+            (withDot, wait, 0, 9_000),            // 等待：只有被动累积
+            (withDot, refulgent, 0, 9_000),       // 被动 + 自身
+        };
+
+        foreach (var item in cases)
+        {
+            var expected = BardRewardModel.TransitionReward(in item.State, item.Action, item.FromMs, item.ToMs);
+            var split = BardRewardModel.TransitionRewardSplit(in item.State, item.Action, item.FromMs, item.ToMs);
+
+            Assert.True(split.IsKnown, $"{item.Action.ActionId} @{item.ToMs}: split should be readable");
+            Assert.Equal(expected, split.Total, 3);
+            Assert.Equal(expected, split.Direct + split.Dot + split.Party, 3);
+        }
+    }
+
+    /// <summary>
+    /// `Party` 只在支援窗内非零，且它是从直伤里**剥出来**的，不是额外加的一份。
+    /// </summary>
+    /// <remarks>
+    /// 判据用绝对量：窗外 `Party == 0`；窗内 `Party == Direct_ref × (1.15 − 1) / 1.15`。
+    /// 这条与 <see cref="TransitionRewardSplitAlwaysSumsToTheTotal"/> 分工不同——那条守总数，
+    /// 这条守"队伍那一段真的被单独拿出来了"，否则拆账就退化成 `Party` 恒 0 的摆设。
+    /// </remarks>
+    [Fact]
+    public void TransitionRewardSplitIsolatesThePartyWindow()
+    {
+        var refulgent = PlanAction.Of(7_409, PlanActionKind.Gcd, PlanTarget.Self);
+        var bare = StateWithGauge(PlanGaugeField.SoulVoice, 0);
+
+        Assert.False(BardRewardModel.PartyProfile.IsInSupportWindow(3_000));
+        var outside = BardRewardModel.TransitionRewardSplit(bare, refulgent, 0, 3_000);
+        Assert.Equal(0f, outside.Party, 3);
+        Assert.Equal(280f * BaseExpected, outside.Direct, 3);
+
+        Assert.True(BardRewardModel.PartyProfile.IsInSupportWindow(6_000));
+        var inside = BardRewardModel.TransitionRewardSplit(bare, refulgent, 0, 6_000);
+        // 窗外 280×1.02，窗内多乘 1.15 ⇒ 队伍那一段是其中的 (0.15/1.15)。
+        Assert.Equal(280f * BaseExpected * 1.15f, inside.Direct + inside.Party, 3);
+        Assert.Equal(280f * BaseExpected * 1.15f * 0.15f / 1.15f, inside.Party, 3);
+        Assert.Equal(280f * BaseExpected, inside.Direct, 3);
+    }
+
+    /// <summary>
+    /// 固定状态上的**逐项对账**（P1.4）：三段各自等于它的独立来源，不是一个总数被拆成三段。
+    /// </summary>
+    /// <remarks>
+    /// 与 <see cref="TransitionRewardSplitAlwaysSumsToTheTotal"/> 的区别：那条只守"加起来对"，
+    /// 一条把三段的账面胡乱摊派、但总和碰巧相等的实现也能通过它。这里逐段各自钉住来源：
+    /// <list type="bullet">
+    /// <item><description><c>Dot</c> 必须逐位等于 <see cref="BardRewardModel.PassiveValueOver"/>——它是同一个读数的另一个出口。</description></item>
+    /// <item><description><c>Direct</c> 必须等于"同一发动作在支援窗外的价格"，即队伍那一份被剥掉之后剩下的本体。</description></item>
+    /// <item><description><c>Party</c> 必须等于两者的差，而不是一个独立的估算。</description></item>
+    /// </list>
+    /// 这三条一起把"拆账"钉成**重构**（同一笔账换形状），而不是**第二个算子**。
+    /// </remarks>
+    [Fact]
+    public void TransitionRewardSplitReconcilesEachSegmentAgainstItsOwnSource()
+    {
+        var refulgent = PlanAction.Of(7_409, PlanActionKind.Gcd, PlanTarget.Self);
+        // 窗口内、且带着一条已锁定的 DoT：三段同时非零，才验得出"谁来自哪里"。
+        var state = StateWithCausticBite(multiplierMilli: 1_150, expiresAtMs: 45_000);
+
+        const long FromMs = 0;
+        const long ToMs = 9_000; // 支援窗 [5 s, 25 s) 内，DoT 跳 3 次。
+        Assert.True(BardRewardModel.PartyProfile.IsInSupportWindow(ToMs));
+
+        var split = BardRewardModel.TransitionRewardSplit(state, refulgent, FromMs, ToMs);
+
+        // 1. DoT 段 = 被动累积。同一个读数、两个出口，必须逐位相同。
+        Assert.Equal(BardRewardModel.PassiveValueOver(state, FromMs, ToMs), split.Dot, 3);
+        Assert.True(split.Dot > 0f, "the fixture must actually tick a DoT, otherwise this reconciles nothing");
+
+        // 2. 直伤段 = 同一发在支援窗外的价格（队伍那份已被剥走）。
+        //    支援窗外的系数恒 1.0，所以这里直接拿窗外时刻算一次对照。
+        var outside = BardRewardModel.TransitionRewardSplit(state, refulgent, 0, 3_000);
+        Assert.Equal(outside.Direct, split.Direct, 3);
+
+        // 3. 队伍段 = 总数里剩下的那一块，不是独立估值。
+        var total = BardRewardModel.TransitionReward(state, refulgent, FromMs, ToMs);
+        Assert.Equal(total - split.Direct - split.Dot, split.Party, 3);
+        Assert.True(split.Party > 0f, "the party window must contribute when the action lands inside it");
+    }
+
     // 往状态里再挂一条自身状态（不改动已有的那些）。
     private static PlannerState StateWithSelfStatus(PlannerState state, uint statusId, byte stacks, long expiresAtMs)
     {

@@ -24,7 +24,7 @@ internal static class Program
     // `eval` 认识的全部子命令；不在里面的裸参数必须退出 2（不能悄悄退化成 plain eval）。
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds",
+        "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -170,6 +170,14 @@ internal static class Program
                 && args[1].Equals("structure", StringComparison.OrdinalIgnoreCase))
             {
                 return StructureCommand.Run(options);
+            }
+
+            // `eval reconcile`（P1.4）：在固定局面上把标签值 / 特征行 / 线上估值 / 最终分数
+            // 并排打出来，并让三段拆账与总收益对账。只读、不建世界、不写任何产物。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("reconcile", StringComparison.OrdinalIgnoreCase))
+            {
+                return ReconcileCommand.Run(options);
             }
 
             // `eval decisions`（D1）：重放参考集、导出决策点数据集 + 一致率/后悔分桶。

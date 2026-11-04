@@ -215,6 +215,74 @@ for (var index = 0; index < scenarios; index++)
 
 ---
 
+## 二之三、P1 执行结果（2026-11-04 实测，P1.3 / P1.4 已完成）
+
+### P1.3 收益拆成 direct / dot / party 三段
+
+新增 `PlanRewardSplit`（`src/AEAssist.ACR.Shared/Planning/PlanRewardSplit.cs`）与
+`BardRewardModel.TransitionRewardSplit`，内核侧出口是 `RewardSplitOfTransition`。
+
+**为什么必须先拆**：拆之前队伍支援的 +15% 折在 `BardDamageModifiers.ProductAt` 的返回值里，
+与猛者强击、光明神、歌叠成一个数。于是"队伍那一份贡献了多少"没有任何读数——
+问这个问题只能靠手算，而手算过的两次结论都不同。
+
+**三段的口径**（写进类型 doc，不是口头约定）：
+
+| 段 | 覆盖什么 | 已知偏差 |
+|---|---|---|
+| `Direct` | 自身直伤，**已扣掉队伍份** | 无 |
+| `Dot` | DoT 跳伤，按施加那一刻锁住的快照倍率算 | **含队伍份**（快照里队伍与自身已相乘，事后无法还原） |
+| `Party` | 自身直伤里的队伍支援那一份 | 只覆盖直伤，不含 DoT 快照里的队伍份 |
+
+所以 `Party` 系统性偏低，但它是**可算**的。想把它补全，必须让 `PlanDotSnapshot`
+额外记一个"队伍倍率"字段——那是改存储布局，不在 P1.3 范围内，登记为后续项。
+
+**验收**（三条测试，`BardRewardTests` 13/13 通过）：
+1. `TransitionRewardSplitAlwaysSumsToTheTotal` — 六种形态逐格断言三段之和 == 总收益。
+2. `TransitionRewardSplitIsolatesThePartyWindow` — 窗外 `Party == 0`；窗内 `Direct == 280×1.02`、
+   `Party == 280×1.02×0.15`，并断言 `Direct + Party` 等于带支援的总数（证明队伍份是**剥出来**的、
+   不是另外加了一遍）。
+3. `TransitionRewardSplitReconcilesEachSegmentAgainstItsOwnSource` — 逐段钉住来源，
+   防止"胡乱摊派但总和相等"的实现蒙混过关。
+
+**踩到的一个坑（值得记）**：第一版写 `if (action.IsWait) return new PlanRewardSplit(0f, 0f, 0f);`
+提前返回，把等待期间的 DoT 累积丢了——等待不是"什么都没发生"，它照样跳 DoT。
+测试立刻报 `Expected: 69 / Actual: 0`。改成只在 `direct <= 0f` 时短路、`passive` 照算。
+
+### P1.4 `eval reconcile`：四个数并排可比
+
+`tools/AEAssist4.BardAI.Trainer/Commands/ReconcileCommand.cs`，在固定局面上打出
+教师标签值 / 特征行摘要 / 线上估值 / 搜索最终分数，外加三段拆账与档位计数器。
+
+**判据是"差异可解释"，不是"四个数相等"。** 相等反而是错的——它们回答四个不同问题：
+
+| 读数 | 回答什么 | 冷起点实测 |
+|---|---|---|
+| `label` | 到**战斗终点**（60 s）的完整回报，教师只许 6 个非等待动作 | 1406.325 |
+| `features` | 生产视界（37.5 s）下的特征行 | count=165 nonZero=11 |
+| `estimate` | 截断补偿项（闭式兜底，无模型） | **0** |
+| `search` | 搜索累计，含估值看不见的首步收益 | 7749.549 |
+
+**两个夹具各跑一遍**：冷起点 + 战斗局面（唱歌 → 上 DoT → 推到 9 s）。
+只跑冷起点会让"闭式估值恒为 0"这个已知缺陷看起来像命令的实现问题。
+
+战斗局面实测：`label=1469.417`、`estimate=278.048`、`search=10261.91`、
+`split direct=288.456 / dot=41.208 / party=43.268`，三段**全部非零**、和 == 总收益。
+
+**两次把"跑通了"当成功的教训**（都写在命令的注释里）：
+- 第一版拆账区间取一格 GCD（2 500 ms），DoT 每 3 000 ms 跳一次 ⇒ `dot` 恒为 0，命令却退 0。
+  改成 6 000 ms（跨至少一个跳点），并**加断言**：战斗局面下 `dot`、`party` 必须 > 0，否则退 1。
+- 第一版用 `AdvanceToNextEvent` 推三次"下一个事件"，粒度由事件决定 ⇒ 一次可能跨过歌的
+  45 秒到期、把刚上的 DoT 一起送走。改成 `AdvanceTo` 钉死到 9 000 ms。
+- 第一版查 DoT 用的是 `IndexOfSelfStatus`，但 DoT 挂在**敌人槽位**（`PlanEnemySlot.Statuses`）
+  ⇒ 恒为 -1，夹具一步都过不去。
+
+**这个命令现在的价值**：`estimate=0` 不再需要重新推一遍"是不是坏了"（命令自己打 note）；
+"标签比搜索小 5 倍"不再需要重新查一遍（`maxActions=6` 就印在那一行上）；
+三段拆账是否对得上，是命令的**退出码**，不再靠人想起来去比。
+
+---
+
 ## 三、与现行 Phase 1 的关系
 
 现行路线图 Phase 1 的目标是消解 23 条只读 KPI `REGRESSION`。本计划**不改那四类指标的目标值**，只改"用什么手段"：
