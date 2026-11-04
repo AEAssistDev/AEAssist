@@ -144,6 +144,16 @@ internal sealed class CliOptions
     /// <summary>`eval siblings` 的 oracle 等待数上限（0 = 用命令自己的缺省）。</summary>
     public int OracleWaits { get; private set; }
 
+    /// <summary>
+    /// `eval deviants` 每条轨迹最多采多少个决策点（0 = 用命令自己的缺省 40）。
+    ///
+    /// <para>
+    /// 存在的理由是可重复：决策点越多，一条轨迹上的局面越接近相邻帧的重复，
+    /// 而"同一个错误被数十遍"会把错误清单的排序变成采样密度的排序。
+    /// </para>
+    /// </summary>
+    public int DeviantPoints { get; private set; }
+
     public string? ExportPath { get; private set; }
     public bool LockBurst { get; private set; }
     public bool LockDot { get; private set; }
@@ -375,6 +385,8 @@ internal sealed class CliOptions
                 case "oracle-budget": options.OracleBudget = CliOptionParsing.ParseInt(key, value); break;
                 case "oracle-actions": options.OracleActions = CliOptionParsing.ParseInt(key, value); break;
                 case "oracle-waits": options.OracleWaits = CliOptionParsing.ParseInt(key, value); break;
+                // eval deviants：每条轨迹采多少个决策点。
+                case "points": options.DeviantPoints = CliOptionParsing.ParseInt(key, value); break;
                 case "export": options.ExportPath = CliOptionParsing.Require(key, value); break;
                 case "lock-burst": options.LockBurst = true; break;
                 case "lock-dot": options.LockDot = true; break;
@@ -542,6 +554,8 @@ internal sealed class CliOptions
             throw new ArgumentException("--oracle-actions must not be negative (0 = default).");
         if (options.OracleWaits < 0)
             throw new ArgumentException("--oracle-waits must not be negative (0 = default).");
+        if (options.DeviantPoints < 0)
+            throw new ArgumentException("--points must not be negative (0 = default).");
         // D6 的两个结构整数：oGCD 预算超过一个集合的缓冲容量只是越界，GCD 分支超过动作总数只是空转。
         if (options.Episode.OgcdPerSlot is < 1 or > BardSequenceSearch.MaxOgcdOptions)
             throw new ArgumentException(

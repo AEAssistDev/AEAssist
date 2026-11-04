@@ -325,67 +325,9 @@ internal static class ReconcileCommand
         PlanOracleLimits limits)
     {
         var values = new BardValueEstimator(kernel, horizonMs - start.NowMs, valueModel: null);
-        var steps = new List<PlanStep>(limits.MaxActions);
-        var state = start;
-        for (var step = 0; step < limits.MaxActions && state.NowMs < horizonMs; step++)
-        {
-            var count = kernel.CandidateActions(state, buffer, out _);
-            if (count <= 0)
-                break;
-
-            var found = false;
-            var bestScore = float.NegativeInfinity;
-            var bestAction = default(PlanAction);
-            for (var index = 0; index < count; index++)
-            {
-                var candidate = buffer[index];
-
-                // 等待与动作走同一条转移入口：`Apply` 自己认等待，但等待不能越过视界。
-                PlannerState next;
-                long effectiveAtMs;
-                if (candidate.IsWait)
-                {
-                    var waitUntil = Math.Min(candidate.WaitUntilMs, horizonMs);
-                    if (waitUntil <= state.NowMs)
-                        continue;
-
-                    var advanced = kernel.AdvanceTo(state, waitUntil, source: null, events: null);
-                    if (!advanced.IsValid)
-                        continue;
-
-                    next = advanced.NextState;
-                    effectiveAtMs = waitUntil;
-                }
-                else
-                {
-                    if (!kernel.Apply(state, candidate, out next, out effectiveAtMs))
-                        continue;
-                }
-
-                var immediate = kernel.RewardOfTransition(state, candidate, next, state.NowMs, effectiveAtMs);
-                var tail = values.EstimateReturnToGo(next, horizonMs);
-                if (float.IsNaN(immediate) || float.IsNaN(tail))
-                    continue;
-
-                var score = immediate + tail;
-                if (score <= bestScore)
-                    continue;
-
-                bestScore = score;
-                bestAction = candidate;
-                found = true;
-            }
-
-            if (!found)
-                break;
-
-            steps.Add(PlanStep.FromAction(bestAction));
-            if (!kernel.Apply(state, bestAction, out var advancedNext, out _))
-                break;
-
-            state = advancedNext;
-        }
-
-        return steps.ToArray();
+        return PlanGreedyRollout.Steps(
+            kernel, start, horizonMs, buffer, limits.MaxActions,
+            (state, horizon) => values.EstimateReturnToGo(state, horizon),
+            source: null);
     }
 }

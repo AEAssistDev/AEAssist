@@ -25,7 +25,7 @@ internal static class Program
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
-        "stability", "e2e", "ratio",
+        "stability", "e2e", "ratio", "deviants",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -209,6 +209,13 @@ internal static class Program
                 && args[1].Equals("e2e", StringComparison.OrdinalIgnoreCase))
             {
                 return E2eCommand.Run(options);
+            }
+
+            // `eval deviants`（训练方案 P1）：反事实偏离，找"闭式估值挑错了"的局面与差额。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("deviants", StringComparison.OrdinalIgnoreCase))
+            {
+                return DeviantsCommand.Run(options);
             }
 
             // `eval decisions`（D1）：重放参考集、导出决策点数据集 + 一致率/后悔分桶。

@@ -111,4 +111,13 @@
   - **m2s>1 定论：是重放损耗，不是策略优势。** 补掉丢掉的那部分后它回落到 1.000，且原始 R 与丢弃量强相关。同时 lindwurm/m1s 补偿后**更低**（0.885→0.850/0.856）⇒ 真实缺口比 P0.4 记录的更大，不是更小。
   - 落点：`eval ratio` 每场与 pooled 多打一行 `R(drop-compensated)=… delta=… ledger=closed|OPEN`；JSON 每份 parse 增 `replay{submitted,dropped,skipped,pending,totalActions,ledgerClosed}` 与 `compensatedRatio`。新测试 `FflogsReplayTests.ActionsStillQueuedAtFightEndAreCountedSoTheLedgerCloses` 钉住"队尾未轮到 ⇒ pending"与"补偿只会把读数补大"。
 - [x] 回收子 agent 的独立测试集：artifacts/fflogs-heldout/（heldout-101/102/104 各 20 份，rank 为榜内位置约 21–53，与开发集 report/玩家名交集为空，README 声明仅最终验收；`data audit` 尚不认封存集名）
-- [ ] P1 → P2 → P3 …
+- [x] P1 反事实偏离（`eval deviants`，artifacts/reports/p1/deviants.log + .json）：
+  - 口径：沿生产策略采点（同一父状态只算一次；实测最强与次强之差不到最强 1% 的局面不算），每点把**每个**合法候选强制成首动作，之后在共同随机数下续跑到**模型自己看到的视界**（45 s）；整段过 `PlanCumulativeLedger` ⇒ `regret = 实测最强 − 模型挑中`、`delta = best.Split − model.Split`、`unattributed = regret − delta.Total`。
+  - 共同随机数落在 `ScenarioRandomSource(seed)`：按键（语义键 = 接缝 + 绝对时刻 + 同时刻序号）取值、**没有游标**，所以每个候选拿到的是同一串判决 ⇒ 候选之间的差是策略差不是运气差。
+  - 续跑预算用**时间**不用步数：一个"步"既可能是 GCD 也可能是 oGCD，固定步数会让先打 oGCD 的分支白赚一个 GCD。早先按 6 步比较时 21/22 个局面都是"barrage 赢、模型打了某一发 GCD"、差额恒为 891.48（两发 refulgent）——那是步数口径差。
+  - 对账：169 条错误行最大 `|unattributed| = 0.0027`，单条轨迹 `worstUnattributed` 最大 0.0039（数千量级上的单精度累加）；汇总 0.0175 的容差按 1e-4 × 汇总差额给（汇总是逐行残差相加，固定绝对阈值会把正常舍入判成错账）。
+  - 读数（8 条世界线 × 40 点，`--seeds=10000:10004 --points=40`）：`points=169 evaluated=180 skippedSignal=11 errors=169`，`regret=242472.6`，拆账 `direct=+237483.7 dot=−3304.5 party=+8293.3`。**169/169 个局面都"选错"，而错法只有一个方向**：实测最强全是"不占 GCD 的那一发"（barrage 107、wanderers-minuet 36、armys-paeon 19、battle-voice 6、heartbreak-shot 1），模型挑中的全是占 GCD 的那一发（burst-shot 69、refulgent-arrow 31、empyreal-arrow 23、stormbite/caustic-bite 各 8、sidewinder 8、raging-strikes 8、apex-arrow 5、iron-jaws 4、radiant-finale 3、radiant-encore 2）。
+  - **机制（这才是靶子）**：闭式尾项 `V = HorizonScore + BuffCarryValue` 只认"已挂 DoT 的剩余跳伤"与"已挂增伤的携带价值"，**缺两项**——① 未来 GCD 的伤害流；② stock（纷乱箭状态 / 充能 / 量谱）。于是占 GCD 的动作把约 220 威力的即时伤害记进 `immediate`，不占 GCD 的动作 `immediate=0` 而全部价值都在后续：纷乱箭的模型分**恰好 0**（尾项也读不到状态 128，它不在增伤表里），实测续跑 1937。这不是"169 个孤立坏局面"，是**一个缺失的估值项**。
+  - 边界：这条只污染"一步前瞻 + 闭式 V 排序"这条路径；生产走 90 步搜索、沿途结算真实累计回报，所以**不能读成"生产在这 169 个点上打错"**。但 P3 要学的残差正是这一项，P2 的"窗口内价值 / W4a 时间轴投影"也要先补它。
+  - 读数用途：错误清单逐行落 `artifacts/reports/p1/deviants.json`，`summary` 与逐轨迹计数落 `.log`；它就是 P3 的验证集。
+- [ ] P2 结构修复 → P3 在线回报残差价值学习
