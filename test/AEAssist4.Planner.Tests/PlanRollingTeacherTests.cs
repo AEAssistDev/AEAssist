@@ -519,4 +519,48 @@ public sealed class PlanRollingTeacherTests
         Assert.False(float.IsNaN(residual), "the truncated label must still be replayable");
         Assert.False(float.IsNaN(label.ReturnToGo));
     }
+
+    /// <summary>
+    /// **滚动标签报 `RolloutCount = 1`，不是段数**（P1.1 的回归网）。
+    ///
+    /// <para>
+    /// 这条守的是一个**语义**而不是一个数：段与段是串起来的（后一段从上一段末端继续），
+    /// 它们不是同一状态上的平行抽样。把段数记进 <see cref="PlanTeacherLabel.RolloutCount"/>
+    /// 会让下游以为"这里有 3 条独立世界线的方差"，于是拿 <c>ReturnToGoVariance</c>
+    /// 去做置信加权——而那个方差是编出来的。
+    /// </para>
+    /// <para>
+    /// 判据取"段数变化、`RolloutCount` 不变"：只断言一条标签等于 1 会被
+    /// "段数本来就只有 1"骗过去，所以这里同一状态下跑 1 段与 3 段，两侧都必须报 1。
+    /// </para>
+    /// <para>
+    /// 同时钉住方差是 <c>NaN</c> 而不是 0：一次 rollout 估不出方差，0 会被读成
+    /// "测过了，方差为零，非常确定"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void RollingCountsAsOneRolloutNoMatterHowManySegments()
+    {
+        var kernel = new AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel(60_000);
+        var start = kernel.CreateStart();
+        AEAssist.ACR.Shared.Planning.Jobs.Bard.BardPlanningKernel.AddTarget(
+            ref start, PlanTargetId.For(7UL, 1));
+
+        var buffer = new PlanAction[PlanCapacity.CandidateActions];
+        var steps = new PlanStep[PlanCapacity.CandidateActions];
+
+        var one = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 1_000, segmentCount: 1,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        var three = PlanRollingTeacher.LabelRolling(
+            kernel, start, segmentHorizonMs: 1_000, segmentCount: 3,
+            limits: PlanOracleLimits.Small, buffer, steps);
+
+        Assert.True(one.IsUsable && three.IsUsable);
+        Assert.Equal(1, one.RolloutCount);
+        Assert.Equal(1, three.RolloutCount);
+        Assert.True(float.IsNaN(one.ReturnToGoVariance), "one rollout has no variance; NaN is not 0");
+        Assert.True(float.IsNaN(three.ReturnToGoVariance), "segments are chained, not parallel draws");
+    }
 }

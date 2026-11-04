@@ -215,7 +215,7 @@ for (var index = 0; index < scenarios; index++)
 
 ---
 
-## 二之三、P1 执行结果（2026-11-04 实测，P1.3 / P1.4 已完成）
+## 二之三、P1 执行结果（2026-11-04 实测，P1.0–P1.4 全部完成）
 
 ### P1.3 收益拆成 direct / dot / party 三段
 
@@ -281,6 +281,49 @@ for (var index = 0; index < scenarios; index++)
 "标签比搜索小 5 倍"不再需要重新查一遍（`maxActions=6` 就印在那一行上）；
 三段拆账是否对得上，是命令的**退出码**，不再靠人想起来去比。
 
+### P1.2 标签跨度对齐：60 000 与 37 500 的对照
+
+**登记**（把 §1.4 的分歧变成一次实测，而不是一句"有差异"）：
+
+| 口径 | `--fight-length` | 出处 |
+|---|---|---|
+| 生产特征/搜索视界 | **37 500 ms** | `src/AEAssist.ACR.Shared/Planning/PlanFeatures.cs:194` `LookAheadMs`；`src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs:94` `EventHorizonMs` |
+| 训练标签终点（默认） | **60 000 ms** | `tools/AEAssist4.Planner.Cli/Program.cs` 的 `fightLengthMs` |
+
+**对照实验**（同一份课程、同一份采样，只改终点）：
+
+```
+dotnet Output/Tools/Planner.Cli/AEAssist4.Planner.Cli.dll train-model --fight-length 37500 --out artifacts/tmp/p12-short
+dotnet Output/Tools/Planner.Cli/AEAssist4.Planner.Cli.dll train-model --fight-length 60000 --out artifacts/tmp/p12-long
+```
+
+| 读数 | 37 500（= 生产口径） | 60 000（= 现状） |
+|---|---|---|
+| `examples` / `truncated` | 72 / **72** | 72 / **72** |
+| `ranking`（成对排序一致率） | **0.7406**（237/320） | 0.5265（169/321） |
+| `rankingSibling`（同父候选） | **0.5714**（36/63） | 0.5312（34/64） |
+| `mlpOverBlind` | **0.001846** | 0.0006643 |
+| 验证集 loss | 157 996 | **103 723** |
+| `targetScale` | 189.648 | 181.491 |
+
+**三条结论**：
+
+1. **两个口径下 `truncated` 都等于 `examples`（72/72）**。没有一条标签是完整回报——
+   滚动教师在默认段长（1 000 ms）下从来没走到战斗终点。这比"两个终点差 22.5 秒"更严重：
+   差别不在终点取多远，而在**根本没有一条标签看到了终点**。
+2. **缩短到生产口径反而让排序变好**（0.5265 → 0.7406），代价是验证集 MSE 变大
+   （103 723 → 157 996）。这不是矛盾：MSE 被 `targetScale` 放大，
+   而排序一致率才是规划器实际用到的那个性质（它要选动作，不要预测绝对回报）。
+   ⇒ **标签跨度和生产视界对齐是有收益的**，但收益体现在排序上，不体现在 MSE 上。
+   拿 MSE 当选择依据会选错——这一点必须写在文档里，否则下一次又会拿 103 723 当"更好"。
+3. **`--fight-length` 不是"标签跨度"这一个旋钮**：它也改 `PlanStateSampler` 的游走边界
+   （`states[index].CombatEndMs`），于是两组实验的**样本本身**就不同。
+   两个口径的差异因此不能全部归给"终点取多远"，还有"采到的状态分布不同"这一份。
+   要单独量后者，得先固定样本、只改终点——那是另一件事，登记为后续项。
+
+**产物**：`artifacts/tmp/p12-short`、`artifacts/tmp/p12-long`（都是 `PlanModelBundle` JSON，
+`certification=Development`、`source=dev-uncertified`、`dirtySnapshot=true`）。
+
 ---
 
 ## 三、与现行 Phase 1 的关系
@@ -308,3 +351,5 @@ for (var index = 0; index < scenarios; index++)
 2. **P0.2 的扰动实验放哪一层**：`BardTuning` 十维是"收益参数"，生产写死 `Prior`；要验证"扰动会不会改动作序列"，得先有一条**能把权重塞进生产装配**的路径（现在没有）。是加一条仅供实验的注入点，还是只在训练器侧做扰动？
 3. **§三 那条 `FillPotency` 改动是否保留**：它把 regression 从 23 降到 19、lindwurm 的 `own-buff-align-share` 从 0.608 升到 1.0，但改掉了"窗内按 220 填充"这个既有设计。
 4. **P1.2 的对照标签要不要重训一次**：把 `fightLengthMs` 从 60 000 改成 37 500 会让已有 `artifacts/planner/dev/` 产物全部对不上，需要重跑 `train-model`。
+
+---
