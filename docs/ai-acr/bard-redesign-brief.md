@@ -610,3 +610,18 @@ C 档，应保留：
   5. 第二 boss 路由开启；add 路由未开（addTarget=false）。
 - 成本：M=16 全量 683 状态约 74 s（单进程）。
 - 未决：是否加入多步候选或放大 M 复核；路线停裁定归主代理。
+
+## P1 π₀ 行为克隆读数（学习策略）
+
+- 产物：`artifacts/reports/pi0/pi0-report.json`（`eval pi0 --allow-research` 写出；`artifacts/` 已 gitignore）。代码：`tools/AEAssist4.BardAI.Trainer/Pi0/`（纯 C#，线性 softmax，手写 Adam，无 ML 依赖）。测试：`test/AEAssist4.BardAI.Fidelity/LearnedPi0Tests.cs`（4 条，同种子权重逐位一致、标签窗口手算例、零权重 NLL = ln k、并列取小下标）。
+- 模型：29 类（28 个 BardAction + NONE）× 59 特征 + 偏置 = 1740 参数；特征只含时间轴派生量（SV、Repertoire、Coda、歌、血量充能、BardStatus、队友窗、GCD 剩余、就绪位），不含 boss、rank、player。
+- 标签：每个 GCD 锚点产出一对决策点（GCD 车道 + oGCD 车道）；oGCD 标签 = 锚点后 (t_g, t_g+N·700] 内第一条 oGCD，无则 NONE。主 N=1；敏感性 N=3 仅作留出读数。
+- 数据集（60 parse，决策点 N=1 共 23 456）：reference 3 234 GCD / 3 234 oGCD（其中 NONE 2 606）；reference-101 4 330 / 4 330（NONE 3 637）；reference-102 4 164 / 4 164（NONE 3 230）。强制并入掩码（重放与日志不同步）GCD 合计 5 534、oGCD 合计 616。
+- 留出（N=1）：boss 留出（训练 reference+reference-101，验证 reference-102）top-1 0.8327、NLL 0.521；parse 留出（随机 80/20，SplitSeed 固定）top-1 0.8647。top-1 与 NLL 仅为读数，不是验收。
+- 闭环：boss 留出模型在 reference-102 的 20 副本上以同条件重放（FightSchedule.Free、median GCD、日志推出的 ProcScript、ProcSeed）。R = π₀ 威力 / 参考威力：中位 0.4558，最小 0.387，最大 0.546；20 副本全部完赛，控制违规 0，R<1 占比 100%。bootstrap 2000 次对中位数的单侧 5% 下界 0.4386、95% 上界 0.4609（报告 `closedLoopRatio`）；R<1 占比 1.0。
+- selection 五场（free / burst-locked / dot-locked / banned / lindwurm）：全部完赛，违规 0；仅合法性读数，无逐场参考威力。
+- 按动作威力差（参考 − π₀，20 副本求和）：Refulgent Arrow 287 000 vs 48 160；Stormbite 14 800 vs 232 600（过度施放）；Empyreal Arrow 173 680 vs 15 600；Heartbreak 152 100 vs 21 780；Apex/Blast/Rain of Death/Ladonsbite 为 0。Ladonsbite 与 Rain of Death 为 AoE，按计划 §0 排除在候选外，属设计内缺口。
+- KPI 五原则：未测（eval kpi 的采样挂在 BardPolicy 的 PolicyRotationHost 上，π₀ 宿主未接 BardKpiSampler；报告中明确写"未测"，未补 0）。
+- 判定：π₀ 作废、P2 从随机初始化起步（闭环 R 中位 0.456 < 1.0）。
+- 失败原因（推断，未逐项消融）：① 特征不足：无窗口距离、溢出比、DoT 剩余时长，π₀ 不知道何时该织爆发或刷新 DoT；② 标签过短：N=1 的 oGCD 标签只覆盖一个 700 ms 槽，爆发/织入的多发意图没有被监督；③ 动作空间：每 GCD 只产出一个单步锚点，多步协同（先 DoT 后爆发）无法表达；④ Stormbite 过度施放提示 DoT 刷新缺特征。
+- 偏差（均写入报告 deviations）：oGCD 未展开为 3 个织入槽；闭环只跑 reference-102 的 20 副本（训练集不进闭环）；selection 无参考威力，不做比值。

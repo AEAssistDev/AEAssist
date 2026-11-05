@@ -26,6 +26,7 @@ internal static class Program
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
         "stability", "e2e", "ratio", "deviants", "fit-candidates", "leaf-log", "leaf-train", "r-read", "prefix-cost", "learned-ceiling",
+        "pi0",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -164,6 +165,13 @@ internal static class Program
                 && args[1].Equals("r-read", StringComparison.OrdinalIgnoreCase))
             {
                 return RReadCommand.Run(options);
+            }
+
+            // `eval pi0`（P1 π₀ 行为克隆）：数据集 + 留出 + 闭环 + 报告；只写 artifacts/reports/pi0/，需要世界故放在 Configure 之后。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("pi0", StringComparison.OrdinalIgnoreCase))
+            {
+                return Pi0.Pi0Command.Run(options);
             }
 
             // `eval prefix-cost`（P0-④ 方案 b）：前缀重放的逐位一致性 + 每切点耗时，写 artifacts/reports/state-injection/。
