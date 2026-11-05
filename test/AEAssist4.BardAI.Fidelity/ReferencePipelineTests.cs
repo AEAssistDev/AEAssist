@@ -16,8 +16,7 @@ namespace AEAssist4.BardAI.Fidelity;
 /// 清单的六项计数与逐 guid 直方图能从序列独立复算出来。
 /// </para>
 /// <para>
-/// 不读真实 artifacts：所有缓存与序列都在临时目录里现造。真实语料的读数在
-/// `docs/plans/2026-11-04-bard-algorithmic-and-structural-roadmap.md` §五。
+/// 不读真实 artifacts：所有缓存与序列都在临时目录里现造。真实语料的读数由 `data reference` / `eval kpi` 在运行时产出。
 /// </para>
 /// </summary>
 public sealed class ReferencePipelineTests

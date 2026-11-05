@@ -27,6 +27,7 @@
 | 决定「这条方向要不要再试」 | [negative-results.md](negative-results.md) |
 | 查「收口时还欠什么」 | [open-gaps.md](open-gaps.md) |
 | 第一次读这个包 | [overview.md](overview.md) |
+| 看生产现状、职业机制与学习策略改造的决策（含现行计划入口） | [bard-redesign-brief.md](bard-redesign-brief.md) |
 
 ## 文档
 

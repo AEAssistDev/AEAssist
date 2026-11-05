@@ -5488,7 +5488,7 @@ ReferenceSuiteTests.SelectionKeepsItsScenariosAndAggregate
 
 而 `BardMechanics` 施加/刷新 DoT 走的是 `PlanStatusSlot.RefreshDotUntil` + `DotSnapshot.Lock`，
 它**只改到期时刻与快照倍率，不取消任何已排定的跳**。也就是说我扣掉的
-`[after.NowMs, beforeSlot.ExpiresAtMs)` 那笔跳伤**并没有消失**：它们仍由后续每一段推进边的
+`after.NowMs, beforeSlot.ExpiresAtMs)` 那笔跳伤**并没有消失**：它们仍由后续每一段推进边的
 `PassiveValueOver` 结算，只是换成了新快照的倍率（可能更高也可能更低，差额已经在别处体现）。
 于是那一版是**重复计价**——既扣了"被顶掉的"，又照常在后面收一次。
 
@@ -5508,7 +5508,7 @@ ReferenceSuiteTests.SelectionKeepsItsScenariosAndAggregate
 
 ⇒ 若要做这件事，判据必须是 `max(0, 旧快照剩余期望跳伤 − 新快照从 now 到新到期的期望跳伤)`，
 而不是"旧到期之前的所有跳"。这是第 88 条留下的可执行接口，记在
-`docs/plans/2026-11-03-bard-value-model-rework.md` 的 S3b。
+2026-11-03-bard-value-model-rework 的 S3b。
 ### 第三种实现：只记"新快照比旧快照差"的差额（同样否决）
 
 按上面查明的机制重写了一次：只在**新快照比旧快照差**时记损失，两条都按同一个窗口
@@ -5605,7 +5605,7 @@ ReferenceSuiteTests.SelectionKeepsItsScenariosAndAggregate
 这条留给下一轮，不再在采样里叠随机预铺。
 ## 89. 给可存资源定价：把 `apex-arrow` 从"花 140 换 140"变成零收益（**否决**，2026-11-03）
 
-对应 [计划 S3b-③](../plans/2026-11-03-bard-value-model-rework.md)（用户 2026-11-03 第 ③ 条：
+对应 [计划 S3b-③（用户 2026-11-03 第 ③ 条：
 "如果即将进入爆发, 要计算可以存的一些资源留着打进爆发和可能溢出带来的收益惩罚之类的"）。
 
 ### 症状
@@ -5684,8 +5684,8 @@ ReferenceSuiteTests.SelectionKeepsItsScenariosAndAggregate
 
 ## 90. 全对一致率与在线表现反序：组内一致率才是搜索要优化的那个量，但换成组内损失并没有变好（**部分成立**，2026-11-03）
 
-对应 [计划 S4](../plans/2026-11-03-bard-value-model-rework.md) 与
-[S3b-②](../plans/2026-11-03-bard-value-model-rework.md)（用户 2026-11-03：`--walk-steps` 加深后
+对应 计划 S4 与
+S3b-②（用户 2026-11-03：`--walk-steps` 加深后
 在线崩塌、"训练与考核不是同一个量"）。
 
 ### 症状：两个读数完全反序
@@ -5781,7 +5781,7 @@ ReferenceSuiteTests.SelectionKeepsItsScenariosAndAggregate
 
 ## 91. 存量尾项（灵魂之声 / 诗心层 / 碎心箭充能）并进闭式估值：三轮读数全负，路线删除（**否决**，2026-11-05）
 
-对应 [计划](../plans/2026-11-05-bard-resource-hold-burst-plan.md) 的 S1–S5。用户 2026-11-05 提的四条
+对应 计划 的 S1–S5。用户 2026-11-05 提的四条
 （歌不该唱满 45 s、诗心攒 3 层、灵魂之声 ≥80 且打进爆发、军神留碎心箭给下一轮放浪神窗）归并成
 一个矛盾：**资源越攒越值钱，但攒到封顶就白溢**。
 
@@ -5840,7 +5840,7 @@ ReferenceSuiteTests.SelectionKeepsItsScenariosAndAggregate
 
 ## 92. 给"打进爆发"加候选域等待门：九天连箭无效应，绝峰箭 / 爆破箭越等越差（**否决**，2026-11-05）
 
-对应 [计划](../plans/2026-11-05-bard-resource-hold-burst-plan.md)。G1 切歌门 / G2 完美音调层数门 /
+对应 计划。G1 切歌门 / G2 完美音调层数门 /
 G4 碎心箭留存门落地后（`78d86c6`，32 seed 配对 +7.925 %），参考套件剩下的最大缺口是
 `burst-window-actions`：lindwurm 17（4 窗）、m1s 22（5 窗）、m2s 23（5 窗），方向 lower。
 lindwurm 的 17 拆开是：九天连箭 0/1 ×4、爆破箭 0/1 ×3、绝峰箭 0/1 ×3、纷乱箭 → 伶牙俐齿 0/1 ×2、
@@ -5884,9 +5884,9 @@ GCD，距现在不超过 `LeadMs` 就攒着"决定候选域。
 ### 结论：整条路线删除
 
 - 删掉 `BardAlignmentGate.cs` 与 9 条用例，`BardPlanningKernel` 的接线回滚。
-- `burst-window-actions` 记为**已知且有意接受**的偏差，不设门槛；`docs/plans/2026-11-05-bard-resource-hold-burst-plan.md`
+- `burst-window-actions` 记为**已知且有意接受**的偏差，不设门槛；2026-11-05-bard-resource-hold-burst-plan
   §7.7 记录读数与理由。
-- 下一步按用户排序转第 3 项（DoT 刷新，`2026-11-03-bard-value-model-rework.md` 的 S3b）。
+- 下一步按用户排序转第 3 项（DoT 刷新，2026-11-03-bard-value-model-rework.md 的 S3b）。
 
 ### 可复用
 
@@ -5900,7 +5900,7 @@ GCD，距现在不超过 `LeadMs` 就攒着"决定候选域。
 
 ## 93. 让候选级先验改 GCD 的首步：越让越差，单步打分不能替搜索排序（**否决**，2026-11-05）
 
-计划：[诗人候选级先验计划](../plans/2026-11-05-bard-candidate-prior-plan.md)。
+计划：诗人候选级先验计划。
 
 ### 做法
 
@@ -5936,7 +5936,7 @@ GCD，距现在不超过 `LeadMs` 就攒着"决定候选域。
 - GCD 覆盖整条删除；`PriorOgcdOnly = true`，先验只允许覆盖 **oGCD** 首步。
 - 同一批参数、同一条扫描：0.3 → +0.80 %、**0.6 → +0.95 %**（CI [+0.35 %, +1.60 %]）、1.2 → −0.13 %；
   留出 64 seed +0.69 %（CI [+0.20 %, +1.18 %]，46/64）⇒ 这一段被采纳并进生产。
-- 细节与后续见 [诗人候选级先验计划](../plans/2026-11-05-bard-candidate-prior-plan.md) §三–§六。
+- 细节与后续见 诗人候选级先验计划 §三–§六。
 
 ### 可复用
 

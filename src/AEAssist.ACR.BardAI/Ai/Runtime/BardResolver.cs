@@ -799,7 +799,7 @@ internal sealed class BardResolver
         //
         // 现状（2026-11-05 订正）：规划器**就是**生产选招路径——生产决策链是
         // `BardResolver` → `BardPlannerBridge` → `PlanDeadlineSearch`，束搜索已无生产入口
-        // （见 docs/plans/2026-11-04-bard-training-loop-rebuild.md 的 P0.2/P0.3 调用图结论）。
+        // （调用图见 docs/ai-acr/bard-redesign-brief.md §2.1）。
         // 本处每帧把观测投影成规划起点并刷新规划状态；此前这里写的"不参与选招"是历史说法，已删。
         //
         // 为什么不在这里 `PlanOracle.Solve`：完整 oracle 是离线/短时域工具
