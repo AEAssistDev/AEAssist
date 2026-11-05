@@ -61,7 +61,7 @@ public static class LearnedPolicyClosedLoop
     }
 
     // 时刻 t 的上下文：所属（或之后最近的）Raging Strikes 窗口 + 窗内剩余 GCD 决策数。
-    private static LearnedLabelCutContext ContextAt(IReadOnlyList<FflogsReferenceSequence.ActionRow> rows, long t, long duration)
+    internal static LearnedLabelCutContext ContextAt(IReadOnlyList<FflogsReferenceSequence.ActionRow> rows, long t, long duration)
     {
         var window = LearnedLabelSyncPoint.WindowAt(rows, t, duration);
         var gcds = 0;

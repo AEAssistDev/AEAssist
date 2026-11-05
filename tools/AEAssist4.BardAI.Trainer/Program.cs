@@ -26,7 +26,7 @@ internal static class Program
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
         "stability", "e2e", "ratio", "deviants", "fit-candidates", "leaf-log", "leaf-train", "r-read", "prefix-cost", "learned-ceiling",
-        "pi0", "p2-labels", "p2-train",
+        "pi0", "p2-labels", "p2-train", "p2-dagger",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -52,6 +52,10 @@ internal static class Program
         // `eval p2-train`（P2-c 学习策略）：`--epochs=` / `--lr=` 等不是 CliOptions 的键，同样在 CliOptions 解析之前分发。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("p2-train", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.Policy.LearnedPolicyCommand.Run(args);
+
+        // `eval p2-dagger`（P2-d 一轮 DAgger）：`--seeds=`、`--epsilon=` 等同样在 CliOptions 之前剥离。
+        if (mode == "eval" && args.Length > 1 && args[1].Equals("p2-dagger", StringComparison.OrdinalIgnoreCase))
+            return AEAssist4.BardAI.Trainer.Policy.LearnedDaggerCommand.Run(args);
 
         // FFLogs v2 的两条命令**不建世界**，参数面与 `CliOptions` 完全不同；放进那套解析会让每个
         // 既有子命令都多背几个开关，所以在它之前分发。

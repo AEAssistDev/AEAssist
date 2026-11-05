@@ -34,17 +34,35 @@ public static class LearnedLabelEvaluator
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(statesPerParse);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(seeds);
 
+        var cutSeed = LearnedCeilingSeeds.For(LearnedLabelConstants.BaseSeed, setIndex, parse.Rank, CutSeedGcdIndex, 0);
+        var cuts = LearnedLabelCutSampler.Select(parse, statesPerParse, cutSeed);
+        return EvaluateCuts(parse, setName, setIndex, cuts, seeds, LearnedLabelConstants.BaseSeed);
+    }
+
+    /// <summary>
+    /// 对给定切点逐个评估（P2-d DAgger 用：切点来自探索轨迹而非参考序列）。<paramref name="baseSeed"/> 决定全部 CRN 种子家族；
+    /// 与 <see cref="Evaluate"/> 共用同一段评估代码，<see cref="Evaluate"/> 传 <see cref="LearnedLabelConstants.BaseSeed"/>。
+    /// </summary>
+    internal static IReadOnlyList<LearnedLabelRow> EvaluateCuts(
+        FflogsReferenceSequence parse,
+        string setName,
+        int setIndex,
+        IReadOnlyList<LearnedLabelCut> cuts,
+        int seeds,
+        ulong baseSeed)
+    {
+        ArgumentNullException.ThrowIfNull(parse);
+        ArgumentNullException.ThrowIfNull(cuts);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(seeds);
+
         var gcd = DecisionDatasetRunner.MedianGcd(parse.Actions);
         var gcdMs = gcd ?? 2_500L;
         var secondTarget = DirectWorldReplay.NeedsSecondTarget(parse);
         var rows = PrefixReplay.SortedRows(parse);
-        var cutSeed = LearnedCeilingSeeds.For(LearnedLabelConstants.BaseSeed, setIndex, parse.Rank, CutSeedGcdIndex, 0);
-        var cuts = LearnedLabelCutSampler.Select(parse, statesPerParse, cutSeed);
-
         var result = new List<LearnedLabelRow>(cuts.Count);
         foreach (var cut in cuts)
         {
-            var row = EvaluateCut(parse, rows, setName, setIndex, cut, gcd, gcdMs, secondTarget, seeds);
+            var row = EvaluateCut(parse, rows, setName, setIndex, cut, gcd, gcdMs, secondTarget, seeds, baseSeed);
             if (row is not null)
                 result.Add(row);
         }
@@ -62,14 +80,15 @@ public static class LearnedLabelEvaluator
         long? gcd,
         long gcdMs,
         bool secondTarget,
-        int seeds)
+        int seeds,
+        ulong baseSeed)
     {
         var window = LearnedLabelSyncPoint.WindowAt(rows, cut.TimeMs, parse.DurationMs);
         var syncMs = LearnedLabelSyncPoint.SyncMs(window, cut.TimeMs, parse.DurationMs);
         var context = new LearnedLabelCutContext(window, parse.DurationMs, CountGcdsInWindow(rows, cut.TimeMs, window));
 
         // 快照所用种子与切点行对应的 CRN 种子家族一致（快照本身不依赖随机）。
-        var snapshotSeed = LearnedCeilingSeeds.For(LearnedLabelConstants.BaseSeed, setIndex, parse.Rank, cut.RowIndex, 0);
+        var snapshotSeed = LearnedCeilingSeeds.For(baseSeed, setIndex, parse.Rank, cut.RowIndex, 0);
         var snapshot = LearnedLabelSnapshotReader.Capture(parse, cut, context, gcd, secondTarget, snapshotSeed);
         if (snapshot is null)
             return null;
@@ -96,7 +115,7 @@ public static class LearnedLabelEvaluator
             outcomes[candidate] = new LearnedLabelRolloutOutcome[seeds];
             for (var seedIndex = 0; seedIndex < seeds; seedIndex++)
             {
-                var seed = LearnedCeilingSeeds.For(LearnedLabelConstants.BaseSeed, setIndex, parse.Rank, cut.RowIndex, seedIndex);
+                var seed = LearnedCeilingSeeds.For(baseSeed, setIndex, parse.Rank, cut.RowIndex, seedIndex);
                 outcomes[candidate][seedIndex] = LearnedLabelRollout.Run(truncated, gcd, secondTarget, seed);
             }
         }
