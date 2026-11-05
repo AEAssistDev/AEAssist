@@ -25,7 +25,7 @@ internal static class Program
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
-        "stability", "e2e", "ratio", "deviants",
+        "stability", "e2e", "ratio", "deviants", "leaf-log", "leaf-train",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -216,6 +216,22 @@ internal static class Program
                 && args[1].Equals("deviants", StringComparison.OrdinalIgnoreCase))
             {
                 return DeviantsCommand.Run(options);
+            }
+
+            // `eval leaf-log`（训练方案 P3）：把叶子状态、闭式估值与实测回报写进 JSONL，
+            // 供残差模型训练。它是 P3 的"数据钩子"，本身不训练任何东西。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("leaf-log", StringComparison.OrdinalIgnoreCase))
+            {
+                return LeafLogCommand.Run(options);
+            }
+
+            // `eval leaf-train`（训练方案 P3）：把叶子日志训成残差价值模型，
+            // 同时报线性 / 盲两条对照臂的验证损失。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("leaf-train", StringComparison.OrdinalIgnoreCase))
+            {
+                return LeafTrainCommand.Run(options);
             }
 
             // `eval decisions`（D1）：重放参考集、导出决策点数据集 + 一致率/后悔分桶。

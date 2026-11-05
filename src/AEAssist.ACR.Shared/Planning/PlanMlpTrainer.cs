@@ -59,6 +59,30 @@ public static class PlanMlpTrainer
     /// <summary>梯度**全局范数**的裁剪上限。</summary>
     public const float GradientClip = 1f;
 
+    /// <summary>
+    /// Huber 的 δ，单位是**标准化之后的标签**（训练期目标被除以训练集标准差）。
+    ///
+    /// <para>
+    /// 取 1 的意思是"误差超过一个标准差之后改按线性计"：在这个数据上残差的标准差本身就是
+    /// "正常样本的偏差"，比它更大的偏差按定义是少数派。δ 取得更小会让绝大多数样本走线性段，
+    /// 那等于悄悄换成了一个绝对误差损失（L1 在原点的导数不连续，Adam 在原点会抖）；
+    /// 取得更大则退化回 MSE，白加一个参数。
+    /// </para>
+    /// </summary>
+    public const float HuberDelta = 1f;
+
+    /// <summary>
+    /// <see cref="PlanTrainingLoss.HuberRanking"/> 里排序辅助项的权重 λ。
+    ///
+    /// <para>
+    /// 两项各自除以自己的贡献数（样本数 / 对数）后再相加，所以 λ 是"一个对数 vs 一个样本"
+    /// 的兑换比，不是"总量比"。取 0.5 是因为排序项在这条路线上是**辅助**：残差标签的数值口径
+    /// 由 Huber 项守住，排序项只负责同一父状态下的相对顺序——它判错时的代价由搜索的备选兜底，
+    /// 而数值口径判错时模型会整体偏移。λ &gt; 1 会让验证损失被对数主导，早停也就跟着只看排序。
+    /// </para>
+    /// </summary>
+    public const float HuberRankingWeight = 0.5f;
+
     /// <summary>初始化与打乱用的种子。</summary>
     public const ulong Seed = 7;
 
@@ -204,11 +228,15 @@ public static class PlanMlpTrainer
 
         var model = new PlanMlp(best);
 
-        // **只有 MSE 臂需要还原量纲**。训练期间目标被标准化成 `(y - mean) / scale`，
-        // 于是 MSE 是"标准化单位²"，乘以 `scale²` 才是原始单位。成对 logistic 损失
-        // 是**无量纲的 nats**（它只吃差值的符号与大小），乘 `scale²` 会把一个概率量
-        // 印成"误差 26000"，看上去像 MSE 的二臂比较，实际是两套单位相乘。
-        var measureScale = loss == PlanTrainingLoss.MeanSquaredError ? targetScale * targetScale : 1f;
+        // **回归口径的两臂需要还原量纲**。训练期间目标被标准化成 `(y - mean) / scale`，
+        // 于是 MSE 是"标准化单位²"、Huber 是"标准化单位的混合幂"，两者都乘 `scale²`
+        // 才回到原始单位（Huber 的还原是近似的：超过 δ 的那一段本该乘 `scale`，这里统一乘
+        // `scale²` 让它与 MSE 臂共用同一个读数刻度，见 `PlanTrainingLoss.Huber`）。
+        // 成对 logistic 损失是**无量纲的 nats**（它只吃差值的符号与大小），乘 `scale²`
+        // 会把一个概率量印成"误差 26000"，看上去像 MSE 的二臂比较，实际是两套单位相乘。
+        var measureScale = loss is PlanTrainingLoss.MeanSquaredError or PlanTrainingLoss.Huber or PlanTrainingLoss.HuberRanking
+            ? targetScale * targetScale
+            : 1f;
 
         return new PlanTrainingReport(
             model,
@@ -250,14 +278,24 @@ public static class PlanMlpTrainer
     /// （计划 §7b.1 的 dev/cert 两层）。这个参数存在是为了让 `PlanModelPromotion` 与测试能造出认证产物，
     /// 不是为了给训练入口一个"顺手也认证一下"的开关——那会把两道门合成一道。
     /// </param>
+    /// <param name="labelUnit">
+    /// 产物输出代表什么，**进哈希**。默认 <c>"return-to-go"</c>（回归整份回报）；
+    /// P3 的残差臂传 <see cref="PlanResidualLabel.LabelUnit"/>，装载方据此把输出与闭式相加。
+    /// 两个口径的权重**不可互换**：把残差当回报用会低估几千，把回报当残差用会高估几千，
+    /// 而两者都不会在装载期报错——所以单位必须是产物的一部分，而不是调用方的口头约定。
+    /// </param>
     public static PlanModelBundle ToBundle(
         PlanTrainingReport report,
         string factsHash,
         string mechanicsHash,
         string source = "dev-uncertified",
-        PlanModelCertification certification = PlanModelCertification.Development)
+        PlanModelCertification certification = PlanModelCertification.Development,
+        string labelUnit = "return-to-go")
     {
         ArgumentNullException.ThrowIfNull(report);
+
+        if (string.IsNullOrWhiteSpace(labelUnit))
+            throw new ArgumentException("label unit must be declared; it is what tells a loader how to read the output", nameof(labelUnit));
 
         var golden = BuildGoldenVectors(report);
         return new PlanModelBundle(
@@ -271,7 +309,7 @@ public static class PlanMlpTrainer
             normalization: report.Normalization,
             inputLowerBound: report.InputLowerBound,
             inputUpperBound: report.InputUpperBound,
-            labelUnit: "return-to-go",
+            labelUnit,
             computeBudgetMicroseconds: 0,
             nodeBudget: 0,
             factsHash,
@@ -556,6 +594,11 @@ public static class PlanMlpTrainer
 
         internal float BestValidationLoss { get; private set; }
 
+        // **哪些臂只在组内配对**：组内成对臂自己，加上 HuberRanking 的辅助项。
+        // 写在一处而不是每处各写一遍"== PairwiseWithinGroup"：漏改一处会让混合臂的
+        // 排序项悄悄变成全局对，而那正是这条路线已经量过的反序（见 `PlanTrainingLoss`）。
+        private bool WithinGroupPairs => _loss is PlanTrainingLoss.PairwiseWithinGroup or PlanTrainingLoss.HuberRanking;
+
         internal float[] Run(float[] initialWeights, DeterministicRandom rng)
         {
             var weights = (float[])initialWeights.Clone();
@@ -565,6 +608,10 @@ public static class PlanMlpTrainer
             var firstMoment = new float[weights.Length];
             var secondMoment = new float[weights.Length];
             var gradient = new float[weights.Length];
+
+            // 混合臂的第二条梯度：排序项单独累积，然后按 λ 加到 `gradient` 上。
+            // 其它臂不分配（`null`），于是"多出来的一条缓冲"只在真的用它的那一臂存在。
+            var pairGradient = _loss == PlanTrainingLoss.HuberRanking ? new float[weights.Length] : null;
             var scratchHidden = new float[HiddenCount];
             var scratchHiddenTwo = new float[HiddenCount];
             var secondGradient = new float[HiddenCount];
@@ -587,17 +634,58 @@ public static class PlanMlpTrainer
                     var size = Math.Min(BatchSize, order.Length - offset);
                     Array.Clear(gradient);
 
-                    var batchLoss = _loss == PlanTrainingLoss.MeanSquaredError
-                        ? AccumulateMeanSquared(
+                    float batchLoss;
+                    var squaredCount = 1;
+
+                    // **已经按各项自己的贡献数归一过**。
+                    //
+                    // 只有混合臂（HuberRanking）走这一支：它要把"回归项/样本数"与
+                    // "λ·排序项/对数"加起来，两项分母不同，所以不能在累积完只除一次
+                    // ——那样除的是谁的分母都说不清。这面旗子让下面那段统一的除法跳过它。
+                    var normalized = false;
+
+                    if (_loss == PlanTrainingLoss.HuberRanking)
+                    {
+                        // 两条梯度分开累积、各自归一、再按 λ 相加：共用一份缓冲会让
+                        // "先累积回归再累积排序"变成"排序项按回归项的分母缩放"。
+                        var regressionLoss = AccumulateRegression(
                             weights, order, offset, size, gradient,
                             scratchHidden, scratchHiddenTwo, secondGradient, outputGradient,
-                            out var squaredCount)
-                        : AccumulatePairwise(
+                            huber: true, out var regressionCount);
+                        var pairLoss = AccumulatePairwise(
+                            weights, order, offset, size, pairGradient!,
+                            scratchHidden, scratchHiddenTwo, secondGradient, outputGradient,
+                            out var pairCount);
+
+                        var regressionScale = regressionCount > 0 ? 1f / regressionCount : 0f;
+                        var pairScale = pairCount > 0 ? HuberRankingWeight / pairCount : 0f;
+                        for (var index = 0; index < gradient.Length; index++)
+                        {
+                            gradient[index] = (gradient[index] * regressionScale)
+                                + (pairGradient![index] * pairScale);
+                        }
+
+                        batchLoss = (regressionCount > 0 ? regressionLoss * regressionScale : 0f)
+                            + (pairCount > 0 ? pairLoss * pairScale : 0f);
+                        normalized = true;
+                    }
+                    else if (_loss is PlanTrainingLoss.MeanSquaredError or PlanTrainingLoss.Huber)
+                    {
+                        batchLoss = AccumulateRegression(
+                            weights, order, offset, size, gradient,
+                            scratchHidden, scratchHiddenTwo, secondGradient, outputGradient,
+                            huber: _loss == PlanTrainingLoss.Huber, out squaredCount);
+                    }
+                    else
+                    {
+                        batchLoss = AccumulatePairwise(
                             weights, order, offset, size, gradient,
                             scratchHidden, scratchHiddenTwo, secondGradient, outputGradient,
                             out squaredCount);
+                    }
+
                     trainLoss += batchLoss;
-                    trainContributions += squaredCount;
+                    trainContributions += normalized ? 1 : squaredCount;
 
                     // **先平均再裁剪**：顺序反过来会让裁剪在"整批之和"上做，于是
                     // 范数几乎恒大于上限、每一批都被缩到 1，再除以 batch 大小后又小了一个
@@ -606,7 +694,7 @@ public static class PlanMlpTrainer
                     // 分母是**实际贡献数**：MSE 臂是样本数，成对臂是配对数。两臂的梯度
                     // 之和本来就在不同量级上（一对要改两个输出），各用各的分母才是同一个
                     // "每单位贡献的梯度"口径。
-                    if (squaredCount > 0)
+                    if (!normalized && squaredCount > 0)
                     {
                         for (var index = 0; index < gradient.Length; index++)
                             gradient[index] /= squaredCount;
@@ -661,8 +749,14 @@ public static class PlanMlpTrainer
             return best;
         }
 
-        // **MSE 臂**：累积一个样本的平方误差梯度，返回它的平方误差。
-        private float AccumulateMeanSquared(
+        // **回归臂**：MSE 与 Huber 共用这一支。两者的前向完全相同，只有"误差怎么变成梯度的
+        // 系数"与"损失标量怎么算"不同：MSE 是 e²、导数 2e；Huber 在 |e| ≤ δ 时也是 e²/2、导数 e，
+        // 超过 δ 时是 δ(|e| − δ/2)、导数 δ·sign(e)。
+        //
+        // 两段在 |e| = δ 处值与导数都连续，所以"越过 δ 之后梯度突然变小"不是断点，是设计：
+        // 这正是离群样本不该继续主导方向的意思。δ 用的是**标准化单位**
+        // （见 `PlanMlpTrainer.HuberDelta`），所以它相对标签尺度自动缩放。
+        private float AccumulateRegression(
             float[] weights,
             int[] order,
             int offset,
@@ -672,6 +766,7 @@ public static class PlanMlpTrainer
             float[] hiddenTwo,
             float[] secondGradient,
             float[] outputGradient,
+            bool huber,
             out int contributions)
         {
             var loss = 0f;
@@ -683,12 +778,33 @@ public static class PlanMlpTrainer
                 Forward(weights, features, hidden, hiddenTwo);
                 var output = OutputOf(weights, hiddenTwo);
                 var error = output - TargetOf(sample);
-                loss += error * error;
 
-                // MSE 对输出的导数是 2·error。**这里不除 batch 大小**：整批的平均化在
-                // 累积结束后统一做（除以 size），否则两处各除一次会让有效学习率小两个数量级，
-                // 表面上看是"训练不收敛"。
-                Backpropagate(weights, features, 2f * error, hidden, hiddenTwo, gradient, secondGradient, outputGradient);
+                float slope;
+                if (!huber)
+                {
+                    loss += error * error;
+
+                    // MSE 对输出的导数是 2·error。**这里不除 batch 大小**：整批的平均化在
+                    // 累积结束后统一做（除以 size），否则两处各除一次会让有效学习率小两个数量级，
+                    // 表面上看是"训练不收敛"。
+                    slope = 2f * error;
+                }
+                else
+                {
+                    var magnitude = MathF.Abs(error);
+                    if (magnitude <= HuberDelta)
+                    {
+                        loss += 0.5f * error * error;
+                        slope = error;
+                    }
+                    else
+                    {
+                        loss += HuberDelta * (magnitude - (0.5f * HuberDelta));
+                        slope = error > 0f ? HuberDelta : -HuberDelta;
+                    }
+                }
+
+                Backpropagate(weights, features, slope, hidden, hiddenTwo, gradient, secondGradient, outputGradient);
             }
 
             contributions = size;
@@ -726,7 +842,7 @@ public static class PlanMlpTrainer
 
             var loss = 0f;
             var pairs = 0;
-            var withinGroup = _loss == PlanTrainingLoss.PairwiseWithinGroup;
+            var withinGroup = WithinGroupPairs;
             for (var first = 0; first < size; first++)
             {
                 for (var second = first + 1; second < size; second++)
@@ -863,15 +979,30 @@ public static class PlanMlpTrainer
             if (indices.Length == 0)
                 return float.NaN;
 
-            if (_loss == PlanTrainingLoss.MeanSquaredError)
+            // **混合臂的验证损失只看回归那一段。** 早停问的是"数值口径还准不准"；
+            // 排序项是辅助，它的可读口径是 `PlanRankingEvaluator` 的一致率（报告里另算），
+            // 把两项按 λ 加起来当验证损失会让"验证损失"变成两套单位的混合物——
+            // 那正是 `PlanTrainingLoss` 的 doc 反复警告的那种比较。
+            if (_loss is PlanTrainingLoss.MeanSquaredError or PlanTrainingLoss.Huber or PlanTrainingLoss.HuberRanking)
             {
+                var squared = _loss == PlanTrainingLoss.MeanSquaredError;
                 var sum = 0f;
                 for (var index = 0; index < indices.Length; index++)
                 {
                     var sample = indices[index];
                     var prediction = Predict(weights, _features[sample], hidden, hiddenTwo);
                     var error = prediction - TargetOf(sample);
-                    sum += error * error;
+                    if (squared)
+                    {
+                        sum += error * error;
+                    }
+                    else
+                    {
+                        var magnitude = MathF.Abs(error);
+                        sum += magnitude <= HuberDelta
+                            ? 0.5f * error * error
+                            : HuberDelta * (magnitude - (0.5f * HuberDelta));
+                    }
                 }
 
                 return sum / indices.Length;
@@ -887,7 +1018,7 @@ public static class PlanMlpTrainer
 
             var total = 0f;
             var pairs = 0;
-            var withinGroup = _loss == PlanTrainingLoss.PairwiseWithinGroup;
+            var withinGroup = WithinGroupPairs;
             for (var first = 0; first < indices.Length; first++)
             {
                 for (var second = first + 1; second < indices.Length; second++)

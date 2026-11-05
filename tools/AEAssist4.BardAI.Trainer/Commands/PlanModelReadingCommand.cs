@@ -90,6 +90,19 @@ internal static class PlanModelReadingCommand
         var gcdCount = 0;
         var baselineGcdCount = 0;
 
+        // **三档估值计数的累计**（计划 §P3 采纳门的第一条：`ModelledHits > 0` 且三档和 == `Calls`）。
+        // 这三个数原本只有 `eval e2e` 会打，于是"模型接进去了但一次没被问到"这种情形
+        // 在端到端读数上完全看不出来：增益照样是某个数，只是它描述的是闭式估值。
+        var calls = 0L;
+        var terminalHits = 0L;
+        var modelledHits = 0L;
+        var closedFormHits = 0L;
+        var baselineCalls = 0L;
+
+        // 两条臂的轨迹签名是否逐场不同（采纳门第四条：打乱权重必须改变签名）。
+        // 全同说明模型没改变任何一发动作——那时增益差异只可能来自别的地方。
+        var identicalSignatures = 0;
+
         // **逐动作计数**（五原则第 4 条：用细项指标而不是全局期望）。
         //
         // 缺口只报成一个总数时，"模型差 17 %"无法落到任何一条要改的地方上：可能是爆发窗口
@@ -132,6 +145,15 @@ internal static class PlanModelReadingCommand
             Accumulate(candidateActions, candidateEpisode.UsedActions);
             Accumulate(baselineActions, baselineEpisode.UsedActions);
 
+            var tiers = candidate.ValueTierCounters;
+            calls += tiers.Calls;
+            terminalHits += tiers.Terminal;
+            modelledHits += tiers.Modelled;
+            closedFormHits += tiers.ClosedForm;
+            baselineCalls += baseline.ValueTierCounters.Calls;
+            if (Signature(candidateEpisode) == Signature(baselineEpisode))
+                identicalSignatures++;
+
             Console.WriteLine(
                 $"{split.ToString().ToLowerInvariant()} seed={seed} "
                 + $"gain={candidateEpisode.ObjectiveValue:F0}/{baselineEpisode.ObjectiveValue:F0} "
@@ -155,6 +177,14 @@ internal static class PlanModelReadingCommand
             baselineDotPotency);
 
         Console.WriteLine($"plan-model-reading: {reading.Describe()}");
+
+        // 采纳门读数（计划 §P3）。**三档和必须等于 Calls**：和小于 Calls 说明有调用没被计入，
+        // 那时"模型命中率"这个比例的分子分母来自两个不同的总体，读出来的百分比没有意义。
+        var tiersClosed = terminalHits + modelledHits + closedFormHits == calls;
+        Console.WriteLine(
+            $"plan-model-reading: tiers calls={calls} terminal={terminalHits} modelled={modelledHits} "
+            + $"closedForm={closedFormHits} sum==calls={(tiersClosed ? "yes" : "NO")} "
+            + $"baselineCalls={baselineCalls} identicalSignatures={identicalSignatures}");
         WriteActionTable(candidateActions, baselineActions);
 
         var output = options.OutputPath ?? Path.Combine("artifacts", "planner", "dev", "plan-model.reading.json");
@@ -177,6 +207,24 @@ internal static class PlanModelReadingCommand
     }
 
     /// <summary>把一份逐场 `UsedActions` 累加进总表。</summary>
+    // 轨迹签名：逐发 `(时刻, 动作, 是否 GCD)` 的 SHA-256 前 12 位十六进制。
+    //
+    // 与 `eval e2e` 里那份是同一个口径，但**不能共用**：那个在 `E2eCommand` 里是 private，
+    // 而这里要判"模型有没有改变任何一发动作"。口径不同会让"签名不同"变成一个假阳性。
+    private static string Signature(EpisodeResult result)
+    {
+        var builder = new System.Text.StringBuilder(result.Trace.Count * 12);
+        foreach (var entry in result.Trace)
+        {
+            builder.Append(entry.AtMs).Append(':').Append(entry.ActionId);
+            builder.Append(entry.IsGcd ? "g;" : "o;");
+        }
+
+        var hash = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(builder.ToString()));
+        return Convert.ToHexString(hash.AsSpan(0, 6)).ToLowerInvariant();
+    }
+
     private static void Accumulate(Dictionary<uint, int> destination, IReadOnlyDictionary<uint, int> source)
     {
         foreach (var pair in source)

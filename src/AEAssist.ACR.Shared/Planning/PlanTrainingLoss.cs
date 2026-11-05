@@ -43,4 +43,36 @@ public enum PlanTrainingLoss
     /// </para>
     /// </summary>
     PairwiseWithinGroup = 2,
+
+    /// <summary>
+    /// Huber 稳健回归（P3 主臂的回归项）。
+    ///
+    /// <para>
+    /// 残差标签是重尾的：多数样本的残差是几十，少数是几百，并按定义还要过 <c>±κ</c> 截断。
+    /// MSE 会让那几个大残差决定梯度方向，于是网络把容量花在"把极端样本拉回来"，而这一侧
+    /// 恰恰是模型最没有把握的样本。Huber 在 <c>|e| ≤ δ</c> 时就是平方误差，超过 δ 之后线性——
+    /// 保留正常样本的拟合，限制离群样本的话语权。
+    /// </para>
+    /// <para>
+    /// **<c>TrainLoss</c>/<c>ValidationLoss</c> 的还原口径与 MSE 同**（标准化单位的 Huber
+    /// 乘 <c>scale²</c>），所以这两个数与 MSE 臂近似可比；近似而不是相等，因为超过 δ 的那一段
+    /// 已经不是平方了。与成对臂的损失**仍然不可比**（那是 nats）。
+    /// </para>
+    /// </summary>
+    Huber = 3,
+
+    /// <summary>
+    /// Huber 回归 + 同父配对排序辅助损失（计划 §P3 写的那一条）。
+    ///
+    /// <para>
+    /// 两项各自归一化后按权重相加：<c>L = Huber/样本数 + λ · PairwiseWithinGroup/对数</c>，
+    /// λ = <see cref="PlanMlpTrainer.HuberRankingWeight"/>。分别归一化的理由是两者分母不同
+    /// （样本 vs 对），直接相加会让样本多的批次被排序项主导，而样本数与对数之比随轨迹长度变化。
+    /// </para>
+    /// <para>
+    /// 为什么需要辅助项：残差标签的**绝对值**很难学准（它含随机数、含对手行为），而搜索只问
+    /// "同一父状态下哪个更强"。Huber 项保住数值口径，组内排序项保住搜索真正消费的顺序。
+    /// </para>
+    /// </summary>
+    HuberRanking = 4,
 }

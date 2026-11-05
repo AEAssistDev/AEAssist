@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.Shared;
+using AEAssist.ACR.Shared;
 using AEAssist.ACR.Shared.Planning;
 using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 
@@ -83,13 +83,39 @@ public sealed class BardValueEstimator
             return modelled;
         }
 
+        ClosedFormHits++;
+        return ClosedFormValue(in state, horizonMs);
+    }
+
+    /// <summary>
+    /// 闭式兜底：<c>HorizonScore + BuffCarryValue</c>。
+    ///
+    /// <para>
+    /// 抽成一个方法是因为它有两个消费者：档三的返回值，以及**残差模型**的还原基数
+    /// （<see cref="PlanResidualLabel.Compose"/>）。两处各写一遍就会有两套可能对不上的口径，
+    /// 而残差口径对不上时的症状是"模型装上了、读数却像没装"。
+    /// </para>
+    /// </summary>
+    private float ClosedFormValue(in PlannerState state, long horizonMs)
+    {
         var passive = _kernel.HorizonScore(state, horizonMs);
         if (float.IsNaN(passive))
             passive = 0f;
 
-        ClosedFormHits++;
         return passive + BuffCarryValue(in state, horizonMs);
     }
+
+    /// <summary>
+    /// **闭式估值**（档三那条：<c>HorizonScore + BuffCarryValue</c>），供残差标签取样。
+    ///
+    /// <para>
+    /// 单开一个公开入口而不是让取样方自己拼：残差 = 实测 − 闭式，而"闭式"必须是生产代码
+    /// 真正会加回去的那个数。取样方若自己写一份近似，训出来的残差就与生产还原时的基数不同，
+    /// 症状是"模型装上了、估值却整体偏移"。
+    /// </para>
+    /// </summary>
+    public float ClosedFormValueOf(in PlannerState state, long horizonMs) =>
+        ClosedFormValue(in state, horizonMs);
 
     /// <summary>
     /// **三档命中的计数**（P0.1）。三档互斥，任何一次调用恰好落进一个档位。
@@ -166,13 +192,43 @@ public sealed class BardValueEstimator
             return false;
 
         var horizon = state.NowMs + _horizonMs;
-        PlanFeatures.Write(in state, horizon, _featureRow, _featureMask);
+
+        // **特征行的两个字段必须在这里归零，不能指望调用方**（P3）。
+        // 训练集的特征是"生产投影"的形状：`CombatEndMs` 未知、`Mp` = 0（生产每帧从
+        // `BardPlanningKernel.EmptyUnknown` 投影，这两个字段本来就是这样）。而离线世界线
+        // （`eval leaf-log`、`eval siblings`、planner 测试）里的状态带着内核自己的视界与
+        // 真实法力值，直接写进特征行就是**训练分布之外的一行**，装载器的越界判据会
+        // 一个不落地拒掉。
+        //
+        // 实测：在没有这一行的时候，`eval leaf-log --model=…` 的 45 154 次估值里
+        // `modelled=0 / rejected=45154`，于是 DAgger 的第 1~3 轮采到的分布与第 0 轮
+        // 逐字节相同（`leaf-k1/k2/k3.jsonl` 与 `leaf-k0.jsonl` 同哈希）——模型从没被问过，
+        // 而"采样器升幅 min=0 max=0"是唯一能看出来的线索。
+        var featureState = state;
+        featureState.CombatEndMs = PlannerClock.UnknownMs;
+        featureState.Mp = 0;
+        PlanFeatures.Write(in featureState, horizon, _featureRow, _featureMask);
         if (!_valueModel.TryEvaluate(_featureRow, _featureScratch, out value) || !float.IsFinite(value))
         {
             // 模型在，但这一个状态被越界判据挡下来。**这是正常路径的一支**（战斗里合法出现的
             // 组合远超训练集），所以单独计数：它是"模型覆盖率"的读数，不是异常。
             ModelRejectedHits++;
             return false;
+        }
+
+        // **残差产物要加回闭式基数**（P3）。模型输出的是"闭式错在哪"，不是回报本身；
+        // 不加这一行会把估值压成差额（几十到几百），搜索会把所有状态看成几乎等价，
+        // 症状是"模型装上了、方案却退化成随便打"。
+        //
+        // 判据取产物里的 `LabelUnit` 而不是构造期开关：口径属于产物，属于哈希的一部分，
+        // 于是"同一份权重按残差读"与"按回报读"不可能被同一份配置混用。
+        if (string.Equals(_valueModel.Bundle.LabelUnit, PlanResidualLabel.LabelUnit, StringComparison.Ordinal))
+        {
+            var scale = OpenLoopScaleOf(in state, horizon);
+            if (scale > 0f)
+                value = PlanResidualLabel.Compose(ClosedFormValue(in state, horizon), value, scale);
+            else
+                value = ClosedFormValue(in state, horizon);
         }
 
         return true;
@@ -261,7 +317,12 @@ public sealed class BardValueEstimator
             return 0f;
 
         var gcdSlots = remaining / BardJobFacts.GcdSlotMs;
-        return gcdSlots * FillPotency(in state) * (combined - 1f);
+        // 这里保留兜底常数：携带价值是一个**下界修正**，它必须总能给出一个数。
+        var filler = BestLegalGcdPotency(in state);
+        if (filler <= 0f)
+            filler = BuffCarryFillerFallbackPotency;
+
+        return gcdSlots * filler * (combined - 1f);
     }
 
     // 携带价值里那发"填充"按多少威力算。
@@ -281,6 +342,18 @@ public sealed class BardValueEstimator
     // 满足前提的 GCD 里取最大威力。这与 `IsLegal` 用的是同一批判据（`BardMechanics.Satisfies`），
     // 不新增第二个真相。取不到任何合法 GCD 时退回 220——那一格本来也塞不进东西。
     private static float FillPotency(in PlannerState state)
+    {
+        var best = BestLegalGcdPotency(in state);
+        return best > 0f ? best : BuffCarryFillerFallbackPotency;
+    }
+
+    // 一个**合法** GCD 的最高威力；一个都打不出时返回 0（不是 220）。
+    //
+    // 与 `FillPotency` 分开是必须的：携带价值那边遇到 0 要退回 220 才能给出下界，
+    // 而残差的分母遇到 0 必须**判成读不到**——把 220 当分母会造出一个量纲正确、
+    // 含义错误的标签（实测 1 280 条里有 71 条落进这个坑：战斗实际上已经打不动了，
+    // 分母却还是"15 格 × 220"）。
+    private static float BestLegalGcdPotency(in PlannerState state)
     {
         var best = 0f;
         foreach (var spec in BardActionTable.Actions)
@@ -307,12 +380,50 @@ public sealed class BardValueEstimator
                 best = potency;
         }
 
-        return best > 0f ? best : BuffCarryFillerFallbackPotency;
+        return best > 0f ? best : 0f;
     }
 
     // 一个 GCD 都不可用时的退路：直线射击的 220。这个数只在"什么都打不出"时出现，
     // 而那正是窗内本来也没有东西可乘的情形，取值高低不影响排序。
     private const float BuffCarryFillerFallbackPotency = 220f;
+
+    /// <summary>
+    /// **开环填充尺度**：从 <paramref name="state"/> 到视界还剩几个 GCD 槽 × 当前填充威力。
+    ///
+    /// <para>
+    /// 它是残差标签的**分母**（<see cref="PlanResidualLabel.Ratio"/>）。理由见那个类的 doc：
+    /// 闭式只算已挂效果、不算还没做的决策，于是 <c>实测 − 闭式</c> 几乎就是"未来那十几发 GCD 的伤害"
+    /// （实测中位数 3 179，而闭式本身 95 分位只有 1 546）。直接回归这个差额等于从零学 V；
+    /// 除上这个尺度之后，标签变成"这段实际产出是开环填充的几倍"，量级 0–2，才是可学的量。
+    /// </para>
+    /// <para>
+    /// 不乘当前增伤：乘上去会让标签随爆发窗变化（同一局面在窗内窗外的分母差 15 %），
+    /// 而"开环能打出多少"是这局面的稳定标尺。乘增伤的那部分差额本身就该由模型去学。
+    /// </para>
+    /// <para>
+    /// 战斗已结束、槽位为零、视界已知在终点之外时返回 <c>0</c>——调用方据此判 <c>NaN</c> 并丢弃，
+    /// 而不是拿一个零分母去算出一个无穷大的标签。
+    /// </para>
+    /// </summary>
+    public float OpenLoopScaleOf(in PlannerState state, long horizonMs)
+    {
+        var until = horizonMs;
+        if (PlannerClock.IsKnown(state.CombatEndMs) && state.CombatEndMs < until)
+            until = state.CombatEndMs;
+
+        var remaining = until - state.NowMs;
+        if (remaining <= 0)
+            return 0f;
+
+        var gcdSlots = remaining / BardJobFacts.GcdSlotMs;
+        if (gcdSlots <= 0)
+            return 0f;
+
+        // 一个合法 GCD 都打不出时**没有可比尺度**：返回 0，让调用方把这条样本丢掉，
+        // 而不是拿兜底常数 220 造一个看起来正常的分母。
+        var filler = BestLegalGcdPotency(in state);
+        return filler > 0f ? gcdSlots * filler : 0f;
+    }
 
     /// <summary>
     /// **同一个估值函数对外的只读入口**：给回归用，让它能问"搜索眼里的这个状态值多少"。
