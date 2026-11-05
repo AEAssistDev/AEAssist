@@ -1,6 +1,7 @@
 using AEAssist.ACR.BardAI.Ai;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 
 namespace AEAssist.ACR.BardAI;
 
@@ -68,9 +69,9 @@ public sealed class BardAiRotationEntry
     /// 159 KB 的产物拴住，它们用闭式兜底（模型没接之前的行为）。
     /// </para>
     /// </summary>
-    public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host, LoadedPlanModel? valueModel = null)
+    public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host, LoadedPlanModel? valueModel = null, BardCandidatePrior? candidatePrior = null)
     {
-        var policy = CreatePolicy(control, host, valueModel);
+        var policy = CreatePolicy(control, host, valueModel, candidatePrior);
         var commands = new BardAiCommands(control, host);
         return Rotation.Create()
             .ActionCatalog(BardActions.Catalog)
@@ -107,7 +108,7 @@ public sealed class BardAiRotationEntry
     }
 
     // 独立成方法给测试/工具注入假宿主用：装配结果（时间轴）与 `Create` 是同一份。
-    internal BardPolicy CreatePolicy(BardControl control, ICombatRoutineHostAbilities? host, LoadedPlanModel? valueModel = null)
+    internal BardPolicy CreatePolicy(BardControl control, ICombatRoutineHostAbilities? host, LoadedPlanModel? valueModel = null, BardCandidatePrior? candidatePrior = null)
     {
         _timelineSource = host?.Services.Get<ICombatTimeline>();
         _timelineLog = host?.Log;
@@ -141,6 +142,10 @@ public sealed class BardAiRotationEntry
             // 从嵌入资源装载、校验拓扑，再传到这里。其余构造路径（测试、工具、
             // trainer、benchmark）传 null，走闭式兜底。
             ValueModel = valueModel,
+            // 候选级先验（`BardCandidatePriorResource`）：**只给生产入口**。
+            // 它不参与估值、不参与 `IsLegal`、不参与搜索预算，只在桥给出方案之后
+            // 用先验给候选域打分、领先超过余量就替换首步——而且只替换 oGCD。
+            CandidatePrior = candidatePrior,
         };
         var policy = BardPolicy.Create(options);
         LogTimelineState(_timelineSchedule, initial: true);

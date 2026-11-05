@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 
 namespace AEAssist.ACR.BardAI.Ai;
 
@@ -186,7 +187,8 @@ internal sealed class BardResolver
         BardDecisionLoop decision,
         PlanConstraintSet? constraints,
         ICombatRoutineClock? clock = null,
-        LoadedPlanModel? valueModel = null)
+        LoadedPlanModel? valueModel = null,
+        BardCandidatePrior? candidatePrior = null)
     {
         _observation = observation;
         _control = control;
@@ -197,7 +199,7 @@ internal sealed class BardResolver
         _constraints = constraints;
         _constraintSource = new BardConstraintSource(control, recovery);
         _noteRecoveryGcd = recovery.NoteRecoveryGcd;
-        _planning = new BardPlannerBridge(constraints, clock, valueModel);
+        _planning = new BardPlannerBridge(constraints, clock, valueModel, candidatePrior);
     }
 
     /// <summary>最近一帧第二层选中的 GCD（没有时为 <see cref="BardAction.BurstShot"/>，看 <see cref="HasGcd"/>）。</summary>

@@ -4,6 +4,7 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -70,7 +71,12 @@ public readonly record struct EpisodeOptions(
     //
     // 存在的理由：倒计时期间的出手现在全由规划器算（`PlannerState.InCountdown` +
     // `BardPlanningKernel` 的预拉门），而那条路径只有在世界真的报倒计时时才被走到。
-    long? CountdownMs = null)
+    long? CountdownMs = null,
+    // 候选级线性先验（--candidate-prior=<json>）。
+    // null（默认）= 不装，桥的行为与引入前逐位相同；非 null 时桥在搜索之后用它给候选域打分，
+    // 首选领先超过余量就替换方案首步（见 `BardPlannerBridge.ApplyCandidatePrior`）。
+    // 它不进估值、不进 `IsLegal`、不进搜索预算——只做首步的最后一道选择。
+    BardCandidatePrior? CandidatePrior = null)
 {
 }
 

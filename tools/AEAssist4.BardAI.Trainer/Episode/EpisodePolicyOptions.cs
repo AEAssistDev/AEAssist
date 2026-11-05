@@ -1,5 +1,6 @@
 using AEAssist.ACR.BardAI.Ai;
 using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -37,6 +38,7 @@ internal static class EpisodePolicyOptions
         SongPlan = episode.SongPlan,
         ForceWindowMs = episode.ForceWindowMs,
         ValueModel = valueModel,
+        CandidatePrior = episode.CandidatePrior,
     };
 }
 

@@ -1,4 +1,5 @@
 using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI.Ai;
@@ -116,4 +117,20 @@ public sealed record BardPolicyOptions
     /// </para>
     /// </summary>
     public LoadedPlanModel? ValueModel { get; init; }
+
+    /// <summary>
+    /// **候选级线性先验**（可选）。非 null 时，桥在搜索给出方案后用它给当帧候选域打分，
+    /// 首选领先超过余量就替换方案首步。
+    ///
+    /// <para>
+    /// 它与 <see cref="ValueModel"/> 是两种东西：估值模型给**状态**打分（参与搜索的叶值），
+    /// 这个给**动作**打分（只做首步的最后一道选择）。前者两次实测都让表现变差，
+    /// 后者在离线标签上前提成立（留出点 top-1 0.845 / 后悔值 37.8 威力，闭式是 0.211 / 543）。
+    /// </para>
+    /// <para>
+    /// null 是正常状态：默认不装。装上之后的效果必须用 <c>run</c> 同 seed 配对读数判，
+    /// 关掉再跑一遍就是它的对照。
+    /// </para>
+    /// </summary>
+    public BardCandidatePrior? CandidatePrior { get; init; }
 }

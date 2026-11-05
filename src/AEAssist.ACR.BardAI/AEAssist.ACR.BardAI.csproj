@@ -39,6 +39,10 @@
          `BardModelBundleResource.ResourceName` 引用；两边改名会在启动时立刻抛。 -->
     <EmbeddedResource Include="Resources\plan-model.bundle.json"
                       LogicalName="AEAssist.ACR.BardAI.plan-model.bundle.json" />
+    <!-- **候选级线性先验**（`eval fit-candidates` 的产物）：同样必须是嵌入资源，
+         宿主那里只有一个 DLL。逻辑名与 `BardCandidatePriorResource.ResourceName` 一致。 -->
+    <EmbeddedResource Include="Resources\candidate-prior.json"
+                      LogicalName="AEAssist.ACR.BardAI.candidate-prior.json" />
   </ItemGroup>
   <!-- 起手序列与 plan 序列机是独立源码（`src/AEAssist.ACR.Shared/`）：链接进本程序集而不是引用工程
        ——ACR 包必须是单个 DLL，跨包引用会让 ALC 里的类型身份分叉。训练器的对照组读同一份形状。 -->

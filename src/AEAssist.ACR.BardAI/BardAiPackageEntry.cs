@@ -61,7 +61,14 @@ public sealed class BardAiPackageEntry : IRoutinePackage, ICombatRoutinePackageH
         var kernel = new BardPlanningKernel(long.MaxValue);
         var model = BardModelBundleResource.Load(kernel.CreateStart());
         BardModelBundleResource.RequireConsistentTopology(model);
-        return new BardAiRotationEntry().Create(_control, _host, BardModelBundleResource.IsUsableForProduction(model) ? model : null);
+        // 候选级先验：与值模型不同，它没有 certification 档位，采纳依据是配对读数
+        // （32 seed +0.95 %、留出 64 seed +0.69 %，两次 CI 下界都为正）。产物坏就让装配失败。
+        var prior = BardCandidatePriorResource.Load();
+        return new BardAiRotationEntry().Create(
+            _control,
+            _host,
+            BardModelBundleResource.IsUsableForProduction(model) ? model : null,
+            prior);
     }
 
     /// <summary>会话开始：留下宿主能力门面，供热键命令输出提示。</summary>

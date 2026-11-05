@@ -110,10 +110,11 @@ public sealed class ComputeClockTests
         var create = typeof(BardAiRotationEntry).GetMethod(
             "CreatePolicy", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         Assert.NotNull(create);
-        // 第三个实参是值模型。本用例只问"宿主时钟有没有被接进规划回路"，所以显式传 null——
-        // null 就是"不装模型、走闭式估值"这条正常配置（见 `BardPolicyOptions.ValueModel`），
-        // 而不是某种降级。反射调用必须给满实参个数，`Invoke` 不会替你补可选参数。
-        return Assert.IsType<BardPolicy>(create.Invoke(entry, [new BardControl(), host, null]));
+        // 第三个实参是值模型、第四个是候选级先验。本用例只问"宿主时钟有没有被接进规划回路"，
+        // 所以都显式传 null——null 就是"不装模型 / 不装先验、走闭式估值"这条正常配置
+        // （见 `BardPolicyOptions.ValueModel` / `CandidatePrior`），而不是某种降级。
+        // 反射调用必须给满实参个数，`Invoke` 不会替你补可选参数。
+        return Assert.IsType<BardPolicy>(create.Invoke(entry, [new BardControl(), host, null, null]));
     }
 
     private static ServiceProvider BuildSimulatorServices(out SimulatedCombatWorld world)

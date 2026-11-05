@@ -1,3 +1,4 @@
+using System.Globalization;
 using AEAssist.ACR.Shared;
 using AEAssist.ACR.Shared.Planning;
 using AEAssist.ACR.Shared.Planning.Jobs.Bard;
@@ -185,6 +186,51 @@ public sealed class BardPlannerBridge
     private readonly Func<PlannerState, long, float> _valueOf;
 
     private readonly PlanAction[] _candidateBuffer = new PlanAction[PlanCapacity.CandidateActions];
+
+    // 候选级先验（可选）。非 null 时，每帧在搜索给出方案之后，用先验给**当前候选域**打分；
+    // 若先验的首选与方案的第一个动作不同、且领先超过 `PriorOverrideMargin`，就替换方案首步。
+    //
+    // **为什么只替换首步**：本仓的方案是每帧重算的（没有节流，见 `PlanPlanned` 的注释），
+    // 因此真正被执行的只有第一个动作步骤；后面几步只影响版本比较与签 token 的形状。
+    // 整条重排会让方案不再是一条搜索过的一致轨迹，而"首步替换 + 下一帧再搜"是自洽的。
+    private readonly BardCandidatePrior? _candidatePrior;
+
+    // 先验打分用的独立缓冲。**不能借 `_candidateBuffer`**：搜索会把候选写进自己的缓冲，
+    // 而先验是在搜索**之后**才枚举候选的，共用会让两边互相覆盖。
+    private readonly PlanAction[] _priorBuffer = new PlanAction[PlanCapacity.CandidateActions];
+    private readonly float[] _priorFeatures = new float[PlanFeatures.Count];
+    private readonly byte[] _priorMask = new byte[PlanFeatures.MaskBytes];
+
+    /// <summary>
+    /// 先验要领先多少才允许覆盖搜索的首步（单位 = 拟合时组内标准化的威力）。
+    ///
+    /// <para>
+    /// **0.6 是扫出来的**（32 seed，同 seed 配对，基线 = 不装先验）：
+    /// 0.3 → −12.34 %、0.6 → −0.73 %、1.2 → −0.37 %、2.5 → −0.25 % —— 一路都对不上，
+    /// 因为"让先验改 GCD 的顺序"本身就在和搜索最强的那一半打架。把覆盖限制在 **oGCD**
+    /// （见 <see cref="AllowsPriorOverride"/>）之后同一条扫描变成 0.3 → +0.80 %、
+    /// **0.6 → +0.95 %**、1.2 → −0.13 %；留出 64 seed（10064–10127）0.6 是 **+0.69 %**
+    /// （CI [+0.20 %, +1.18 %]，46/64 改善）。
+    /// </para>
+    /// </summary>
+    private const float PriorOverrideMargin = 0.6f;
+
+    /// <summary>
+    /// 先验只允许覆盖 **oGCD** 的首步。
+    ///
+    /// <para>
+    /// GCD 的先后是搜索最擅长的那一半（它按 37.5 秒的 ledger 比较整条轨迹），而先验是单步打分；
+    /// 让单步打分去改 GCD 顺序，实测把 −0.4 % 变成 −12 %（见上）。oGCD 不同：它们不占 GCD 槽，
+    /// 先后只影响"这一发能不能赶进爆发窗"，正是标签要回答的那种局部问题。
+    /// </para>
+    /// </summary>
+    private const bool PriorOgcdOnly = true;
+
+    /// <summary>先验覆盖过多少次首步（0 = 装着但从不触发，读数与空转要认真区分）。</summary>
+    public long CandidatePriorOverrides { get; private set; }
+
+    /// <summary>先验被问过多少次（每个决策帧一次，即使没覆盖）。</summary>
+    public long CandidatePriorQueries { get; private set; }
     private long _lastPlanAttemptMs = long.MinValue;
 
     // 缓存键四元组的派生。**必须跨帧复用**：每帧新建一个的话状态版本永远从 1 开始，
@@ -215,13 +261,14 @@ public sealed class BardPlannerBridge
     /// 也**不**在宿主提交之前替方案"执行"任何一步（计划 §3.1 ③）。
     /// </para>
     /// </summary>
-    public BardPlannerBridge(PlanConstraintSet? constraints = null, ICombatRoutineClock? clock = null, LoadedPlanModel? valueModel = null)
+    public BardPlannerBridge(PlanConstraintSet? constraints = null, ICombatRoutineClock? clock = null, LoadedPlanModel? valueModel = null, BardCandidatePrior? candidatePrior = null)
     {
         _kernel = new BardPlanningKernel(KernelHorizonMs, constraints: constraints);
         _cache = new PlanReplanCache();
         _intents = new BardFirstIntentPort(_kernel, _cache, () => ProjectedState);
         _values = new BardValueEstimator(_kernel, EventHorizonMs, valueModel);
         _valueOf = _values.EstimateReturnToGo;
+        _candidatePrior = candidatePrior;
         if (clock is null)
             return;
 
@@ -861,7 +908,8 @@ public sealed class BardPlannerBridge
 
         // 版本用**本帧派生**的那一份，而不是 `plan` 自己算的：缓存的比较对象就是每帧派生出来的
         // 声明版本，两边必须同源。`IsConclusive` 直接取搜索的结论档（只有穷尽才算证完）。
-        StoreOwnPlan(new PlanCacheEntry(DeclaredVersions, plan.Steps, _state.NowMs, horizon, plan.Score)
+        var steps = _candidatePrior is null ? plan.Steps : ApplyCandidatePrior(plan.Steps);
+        StoreOwnPlan(new PlanCacheEntry(DeclaredVersions, steps, _state.NowMs, horizon, plan.Score)
         {
             IsConclusive = plan.IsComplete,
         });
@@ -871,8 +919,87 @@ public sealed class BardPlannerBridge
         LastPlanSteps = plan.StepCount;
     }
 
-    // **状态估值**：三档互斥（内核终止值 → 离线模型 → 闭式下界）。见 `BardValueEstimator`。
-    // 搜索拿到的是它的方法组，所以估值只在这一处被选择，而不是在搜索里再分一次支。
+    /// <summary>
+    /// 用候选级先验覆盖方案的**第一步**动作。
+    ///
+    /// <para>
+    /// 触发条件三条，缺一不可：①这一帧的方案首步是**动作**（推进步骤没有动作可比）；
+    /// ②先验在这个局面上有参数；③首选与方案首步不同，且领先超过 <see cref="PriorOverrideMargin"/>。
+    /// 余量是必须的：先验是线性模型，同分附近的排序本身不可靠，而搜索给出的那条至少是一条
+    /// 完整轨迹的首步——只在先验明确更优时才值得破坏它。
+    /// </para>
+    /// <para>
+    /// 覆盖只改首步，`steps` 的其余部分原样保留；缓存的分数也保持搜索那一份，
+    /// 因为"这条轨迹值多少"是搜索的结论，不该被一次局部替换冒名顶替。因此这里同时记
+    /// <see cref="CandidatePriorOverrides"/>，让"装着但从不触发"和"装了但结论不同"可分辨。
+    /// </para>
+    /// </summary>
+    private PlanStep[] ApplyCandidatePrior(PlanStep[] steps)
+    {
+        CandidatePriorQueries++;
+        if (steps.Length == 0 || !steps[0].IsAction)
+            return steps;
+
+        var prior = _candidatePrior!;
+        PlanFeatures.Write(in _state, prior.LookAheadMs, _priorFeatures, _priorMask);
+
+        var first = steps[0].Action;
+        var firstScored = TryScoreAction(first, out var firstScore);
+        var count = _kernel.CandidateActions(in _state, _priorBuffer, out _);
+
+        var bestAction = first;
+        var bestScore = firstScored ? firstScore : float.NegativeInfinity;
+        var found = false;
+        for (var index = 0; index < count; index++)
+        {
+            var candidate = _priorBuffer[index];
+            if (candidate.Kind == PlanActionKind.Wait)
+                continue;
+
+            var spec = BardActionTable.Find(candidate.ActionId);
+            if (spec is null || !prior.TryScore(spec, _priorFeatures, out var score))
+                continue;
+
+            // 只允许覆盖成 oGCD：理由与读数见 `PriorOgcdOnly`。
+            if (PriorOgcdOnly && candidate.Kind != PlanActionKind.Ogcd)
+                continue;
+
+            if (!found || score > bestScore)
+            {
+                found = true;
+                bestScore = score;
+                bestAction = candidate;
+            }
+        }
+
+        if (!found || bestAction.ActionId == first.ActionId)
+            return steps;
+
+        // 方案首步没有参数时**不覆盖**：先验对它没有意见，而我们没有任何依据说另一个动作更好。
+        // （实测：一旦允许这条分支，未参与训练的爆破箭/绝峰箭那一格会被随便一个动作顶掉，
+        // 整场读数在十几个 seed 上全线下降——那是把"先验没意见"读成了"先验反对"。）
+        if (!firstScored)
+            return steps;
+
+        if (bestScore - firstScore <= PriorOverrideMargin)
+            return steps;
+
+        var patched = new PlanStep[steps.Length];
+        Array.Copy(steps, patched, steps.Length);
+        patched[0] = PlanStep.FromAction(bestAction);
+        CandidatePriorOverrides++;
+        return patched;
+    }
+
+    /// <summary>先验对方案首步的打分；没有参数时返回 false。</summary>
+    private bool TryScoreAction(in PlanAction action, out float score)
+    {
+        score = 0f;
+        var spec = BardActionTable.Find(action.ActionId);
+        return spec is not null && _candidatePrior!.TryScore(spec, _priorFeatures, out score);
+    }
+
+    // **状态估值**：三档互斥（内核终止值 → 离线模型 → 闭式下界）。见 `BardValueEstimator`。    // 搜索拿到的是它的方法组，所以估值只在这一处被选择，而不是在搜索里再分一次支。
     private readonly BardValueEstimator _values;
 
     /// <summary>估值函数的调用次数（P0.1）。四档之和必须恒等于它。</summary>

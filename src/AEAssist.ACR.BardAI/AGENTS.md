@@ -14,6 +14,8 @@
 ## 直属文件
 
 - `BardModelBundleResource` — 嵌入的值模型产物与启动装载。
+- `BardCandidatePriorResource` — 嵌入的候选级先验（`candidate-prior.json`）与启动装载；
+  它给**动作**打分（只覆盖 oGCD 首步），与给**状态**估值的值模型是两条线。
 - `BardAiPackageEntry` — 唯一 `IRoutinePackage`，持有 `BardControl`。
 - `BardAiRotationEntry` — 唯一 rotation 组合入口（catalog / 起手 / lane resolver / 命令 / UI / `OnEnter`）。
 - `BardAiSettings` — 控制面 typed schema：控件、热键、mutation、预设。

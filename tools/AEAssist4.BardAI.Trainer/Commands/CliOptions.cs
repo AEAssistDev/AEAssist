@@ -2,6 +2,7 @@ using System.Globalization;
 using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Ai;
 using AEAssist4.Simulation;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -182,6 +183,12 @@ internal sealed class CliOptions
     /// </para>
     /// </summary>
     public bool DeviantSearchContinuation { get; private set; }
+
+    /// <summary>`eval fit-candidates --lambda=`：候选级线性打分器的 L2 强度。</summary>
+    public float CandidateFitLambda { get; private set; }
+
+    /// <summary>`eval fit-candidates --split-seed=`：小于它的种子进训练段，其余留出。</summary>
+    public int CandidateFitSplitSeed { get; private set; }
 
     public string? ExportPath { get; private set; }
     public bool LockBurst { get; private set; }
@@ -419,6 +426,11 @@ internal sealed class CliOptions
                 // eval deviants：把全部候选读数（同父成对）也落进 --json，供候选级训练。
                 case "pairs": options.DeviantPairs = true; break;
                 case "search-continuation": options.DeviantSearchContinuation = true; break;
+                // eval fit-candidates：L2 强度与训练/留出分段。
+                // 名字**不能**叫 `--lambda`：那个键是 S3b 的墓碑（下面会抛 NotSupportedException），
+                // 复活它会悄悄改变"这个开关被删除过"的语义。
+                case "l2": options.CandidateFitLambda = (float)CliOptionParsing.ParseDouble(key, value); break;
+                case "split-seed": options.CandidateFitSplitSeed = CliOptionParsing.ParseInt(key, value); break;
                 case "export": options.ExportPath = CliOptionParsing.Require(key, value); break;
                 case "lock-burst": options.LockBurst = true; break;
                 case "lock-dot": options.LockDot = true; break;
@@ -496,6 +508,15 @@ internal sealed class CliOptions
                 case "gcd-branches":
                     // D6：GCD 分支上限（出厂 6）。结构动作永远并进候选，不占这个额度。
                     options.Episode = options.Episode with { GcdBranches = CliOptionParsing.ParseInt(key, value) };
+                    break;
+                case "candidate-prior":
+                    // 候选级线性先验（`eval fit-candidates` 的产物）。装上之后桥会在每帧
+                    // 用先验给候选域打分、领先超余量就替换方案首步；不装时行为逐位不变。
+                    options.Episode = options.Episode with
+                    {
+                        CandidatePrior = LoadCandidatePrior(value)
+                            ?? throw new ArgumentException($"--candidate-prior={value} is not a candidate prior fit."),
+                    };
                     break;
                 case "force-window-ms":
                     // 诊断（P2b-fix3）：把某一轮爆发窗钉死在指定绝对时刻。要 --allow-research。
@@ -627,5 +648,16 @@ internal sealed class CliOptions
         if (fights.Count == 0)
             throw new ArgumentException("--fights needs at least one Selection fight name.");
         return fights;
+    }
+
+    // `--candidate-prior=<json>`：读一份 `eval fit-candidates` 的产物。
+    // 读不出（文件不存在 / 形状不对）时返回 null，由调用点抛——**绝不静默当成"没有先验"**，
+    // 那会让一次"装了但没生效"的对照实验看起来像"装了但没差别"。
+    private static BardCandidatePrior? LoadCandidatePrior(string? value)
+    {
+        var path = CliOptionParsing.Require("candidate-prior", value);
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"--candidate-prior={path} does not exist.", path);
+        return BardCandidatePrior.TryParse(File.ReadAllText(path));
     }
 }

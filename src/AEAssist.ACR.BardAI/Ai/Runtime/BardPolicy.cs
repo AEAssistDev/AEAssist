@@ -138,7 +138,7 @@ public sealed class BardPolicy
                 Tuning = _tuning,
                 Constraints = _constraints,
             });
-        _resolver = new BardResolver(_observation, _control, _memory, _recovery, _diagnostics, _decision, _constraints, options.Clock, options.ValueModel);
+        _resolver = new BardResolver(_observation, _control, _memory, _recovery, _diagnostics, _decision, _constraints, options.Clock, options.ValueModel, options.CandidatePrior);
         // 两个接缝与时间轴：落点与搬家前的对象初始化器逐项相同（`Timeline` 走属性、诊断走 `_diagnostics`）。
         Timeline = options.Timeline ?? BardTimeline.Empty;
         OgcdCommitObserver = options.OgcdCommitObserver;
