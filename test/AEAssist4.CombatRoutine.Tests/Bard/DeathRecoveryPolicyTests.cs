@@ -188,24 +188,25 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void DeathDuringArmysDefersWanderersUntilTheBurstWindow()
     {
-        // **死亡时刻从 100 000 改成 40 000：军神那一小节在新节奏下更早结束。**
+        // 这条要的是"死的时候正在唱军神"。
         //
-        // 这条要的是"死的时候正在唱军神"。旧夹具挑 100 000，是因为旧起手的歌是
-        // 放浪神(0) → 贤者 → 军神 那样一步步铺到 100 秒还在军神。新 owner 的实测歌轴是
-        // 800 放浪神 / 18 300 贤者 / 35 800 军神 / 121 300 放浪神 / 139 200 贤者，
-        // 军神在 35 800–80 800 之间，100 000 那个点其实已经在无歌间隙（`song=None`）。
-        // 40 000 落在军神小节内（离起点 4.2 秒、离到期还有 40 秒），判据一个字没改。
+        // 歌轴被 G1 切歌门改回整周期之后，这里的实测轴是
+        // 放浪神 3 200 / 贤者 48 200 / 军神 91 200 / 放浪神 125 800，
+        // 所以 100 000 又落回军神小节内（离起点 8.8 秒、离切歌点还有 23 秒）。
+        // 中间那版夹具用 40 000，是因为切歌门前歌轴是 800 放浪神 / 18 300 贤者 /
+        // 35 800 军神 / 121 300 放浪神，40 000 在军神内而 100 000 落在无歌间隙；
+        // 门落地后轴变了，夹具跟着轴走，判据一个字没改。
         var policy = BardPolicy.Create(BardTuning.Prior);
-        var result = Run(policy, deathStartMs: 40_000, durationMs: 150_000);
+        var result = Run(policy, deathStartMs: 100_000, durationMs: 150_000);
 
         // 死在军神：下一首是放浪神，不能拿贤者/军神占位；恢复按"DoT 补齐 + 歌推迟"算完成。
         Assert.Equal(BardSong.ArmysPaeon, policy.LastDeath.Song);
         Assert.True(policy.RecoverySongDeferred, "死在军神后应把放浪神推迟到爆发窗");
         // **恢复完成的下界改成相对死亡时刻。** 原来写死 108 000，那是死亡时刻 100 000 的夹具
-// 才成立的绝对值；死亡时刻挪到 40 000 之后它恒假。要钉的是"恢复不是立刻算完成"，
+// 才成立的绝对值；死亡时刻挪走后它更早就恒假。要钉的是"恢复不是立刻算完成"，
 // 所以下界取 `死亡时刻 + DeathDurationMs`（复活那一刻）。
         Assert.True(
-            policy.RecoveryCompletedAtMs >= 40_000 + DeathDurationMs,
+            policy.RecoveryCompletedAtMs >= 100_000 + DeathDurationMs,
             $"recovery completed at {policy.RecoveryCompletedAtMs}ms, before resurrection");
 
         var wanderersId = BardActions.Of(BardAction.WanderersMinuet).CanonicalId;

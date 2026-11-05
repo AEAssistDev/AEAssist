@@ -1,4 +1,5 @@
 using AEAssist.ACR.Shared;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI.Ai;
@@ -9,6 +10,12 @@ namespace AEAssist.ACR.BardAI.Ai;
 /// 贤者的期望威力高于军神，多给贤者、少给军神。
 /// 这里只给纯值；真正的"到点切歌"由 oGCD lane 执行。切歌是**提前**切（当前歌还剩 1~2 秒），
 /// 不是等它自然到期，所以不会在周期里留下无歌空档。
+///
+/// <para>
+/// <b>算术只有一份。</b>这些常量与函数现在已经下沉到共享内核
+/// （<see cref="BardSongCycle"/>）——切歌门要在候选域里判"到点没有"，而内核看不见包。
+/// 本类型保留下来只作为包内的旧引用面，逐项转调那边；两份数字并存就是两个真相。
+/// </para>
 /// </summary>
 public static class BardSongSchedule
 {
@@ -22,58 +29,58 @@ public static class BardSongSchedule
     /// 两首团辅歌的提前量（毫秒）：它们各自要在团辅窗之前重唱，所以固定让出 2 秒——**唯一的**经验值；
     /// 军神段由周期剩多少推出来，不再手写。
     /// </summary>
-    public const long LeadMs = 2_000;
+    public const long LeadMs = BardSongCycle.LeadMs;
 
     /// <summary>军神段的保底下限（毫秒）：算出来比它还短说明周期常量配错了，回退到 43/43/34。</summary>
-    public const long MinArmysMs = 20_000;
+    public const long MinArmysMs = BardSongCycle.MinArmysMs;
 
     /// <summary>保底方案：周期常量异常时用的手调值（43 / 43 / 34）。</summary>
-    public const long FallbackCutMs = 43_000;
+    public const long FallbackCutMs = BardSongCycle.FallbackCutMs;
 
     /// <summary>放浪神段长度：歌自然时长减去团辅歌的提前量（45 − 2 = 43 秒）。</summary>
-    public static long WanderersCutMs => SongDurationMs - LeadMs;
+    public static long WanderersCutMs => BardSongCycle.WanderersCutMs;
 
     /// <summary>贤者段长度：与放浪神同为团辅歌，同样让出 2 秒（43 秒）。</summary>
-    public static long MagesCutMs => SongDurationMs - LeadMs;
+    public static long MagesCutMs => BardSongCycle.MagesCutMs;
 
     /// <summary>
     /// 军神段长度：**由周期剩多少推出来**（120 − 43 − 43 = 34 秒）。算出来越界（≤ <see cref="MinArmysMs"/>
     /// 或 &gt; 歌自然时长）时回退到保底方案，不让一个错常量变成"军神唱 0 秒"。
     /// </summary>
-    public static long ArmysCutMs
-    {
-        get
-        {
-            var remaining = CycleMs - WanderersCutMs - MagesCutMs;
-            return remaining is >= MinArmysMs and <= SongDurationMs ? remaining : FallbackCutMs;
-        }
-    }
+    public static long ArmysCutMs => BardSongCycle.ArmysCutMs;
 
-    public static long CutDurationMs(BardSong song) => song switch
-    {
-        BardSong.WanderersMinuet => WanderersCutMs,
-        BardSong.MagesBallad => MagesCutMs,
-        BardSong.ArmysPaeon => ArmysCutMs,
-        _ => 0,
-    };
+    public static long CutDurationMs(BardSong song) => BardSongCycle.CutDurationMs(song);
 
     /// <summary>
     /// 离自然到期还有多久就开始切：提前量 = 歌自然时长 − 切歌时长。放浪神/贤者 2 秒（43 秒切），
     /// 军神 11 秒（34 秒切）——不唱满，也不留空档。
     /// </summary>
-    public static long CutLeadMs(BardSong song) => song switch
-    {
-        BardSong.WanderersMinuet or BardSong.MagesBallad or BardSong.ArmysPaeon =>
-            SongDurationMs - CutDurationMs(song),
-        _ => 0,
-    };
+    public static long CutLeadMs(BardSong song) => BardSongCycle.CutLeadMs(song);
 
-    public static BardSong Next(BardSong song) => song switch
-    {
-        BardSong.WanderersMinuet => BardSong.MagesBallad,
-        BardSong.MagesBallad => BardSong.ArmysPaeon,
-        _ => BardSong.WanderersMinuet,
-    };
+    /// <summary>
+    /// 歌在一个周期里的起点偏移（毫秒）：放浪神从 0 开始；贤者接在放浪神切歌时长之后；军神接在前两段之后。
+    /// 只由切歌时长推出，不写死 43 / 34。
+    /// </summary>
+    /// <param name="song">当前歌（<see cref="BardSong.None"/> 无周期位置，按 0）。</param>
+    public static long CycleOffsetMs(BardSong song) => BardSongCycle.CycleOffsetMs(song);
+
+    /// <summary>
+    /// 距**下一次放浪神开始**还有多久（战斗毫秒）：即下一个放浪神爆发窗的兑现点。
+    ///
+    /// <para>
+    /// 位置 = <see cref="CycleOffsetMs"/> + 当前歌已唱时长，对 <see cref="CycleMs"/> 取模；
+    /// 下一次放浪神在一个周期后的同一位置，所以返回 <c>CycleMs − 位置</c>。位置恰为 0（刚开始放浪神）时返回整整一个周期，
+    /// 即严格晚于当前，与 <c>BardEventSchedule</c> 的"严格晚于"同口径。
+    /// </para>
+    /// </summary>
+    /// <param name="song">当前歌。</param>
+    /// <param name="songElapsedMs">当前歌已唱时长（毫秒，负数按 0）。</param>
+    /// <param name="msUntil">输出：距下一次放浪神开始的毫秒数（返回 <c>true</c> 时有效）。</param>
+    /// <returns>当前没有歌（<see cref="BardSong.None"/>）时返回 <c>false</c>，不编造位置。</returns>
+    public static bool TryMsUntilNextWanderers(BardSong song, long songElapsedMs, out long msUntil)
+        => BardSongCycle.TryMsUntilNextWanderers(song, songElapsedMs, out msUntil);
+
+    public static BardSong Next(BardSong song) => BardSongCycle.Next(song);
 
     public static BardAction Action(BardSong song) => song switch
     {

@@ -855,6 +855,33 @@ public sealed class BardPlanningKernel : IPlanningKernel
             if (!BardApexGate.ShouldOffer(in state, in spec))
                 continue;
 
+            // **切歌门**（G1）：歌没到该切的时刻、或者切的不是周期里的下一首 ⇒ 不进候选域。
+            //
+            // 与上面三条同一条理由：不到点的换歌**合法**，只是不该由规划器挑。
+            // 实测（2026-11-05，lindwurm）歌轴完全不听周期——贤者唱 25 秒就切、放浪神只唱 15.6 秒，
+            // 军神从 51.3 秒唱到自然到期 96.3 秒，而贤者要到 130.7 秒才转好，中间 34.4 秒没有歌。
+            // 换歌在搜索眼里是"立刻拿到新歌的诗心/加速"，代价是"旧歌剩下的那几跳"，
+            // 而那几跳落在截断视界之外——与续期门当初"续一次像是白赚几跳"是同一个账面错觉。
+            if (!BardSongCutGate.ShouldOffer(in state, in spec))
+                continue;
+
+            // **完美音调层数门**（G2）：诗心没攒满、又还来得及再攒一层 ⇒ 不进候选域。
+            //
+            // 完美音调吃掉全部诗心，威力分档 100 / 220 / 360（1 / 2 / 3 层）。2 层就交等于
+            // 白送"再等一拍就多 140 威力"的那一拍。实测（2026-11-05，lindwurm）
+            // 6 发里 5 发落在 2 层以下，KPI `resource-waste` 记 `pitchPerfectLowRepertoire=11`。
+            if (!BardPitchPerfectGate.ShouldOffer(in state, in spec))
+                continue;
+
+            // **碎心箭留存门**（G4）：军神期间、充能没满、下一轮放浪神窗落得进视界 ⇒ 不进候选域。
+            //
+            // 碎心箭与死亡箭雨共用 3 层充能（15 秒一层），是唯一"有伤害、但打进爆发窗更值"的存量。
+            // 实测（2026-11-05，lindwurm）军神期 93.8 / 109.0 / 123.8 秒各交一发，切到放浪神时
+            // 手上是空的；用户第 4 条要求"军神期间留一些，切回放浪神爆发时打进去"。
+            // 满层就交（复唱满层停走，攒着等于少打），窗口比一层复唱还近时才破例攒着。
+            if (!BardHeartbreakGate.ShouldOffer(in state, in spec))
+                continue;
+
             if (BardActionTable.RequiresHostileTarget(spec))
             {
                 for (var index = 0; index < targetCount; index++)

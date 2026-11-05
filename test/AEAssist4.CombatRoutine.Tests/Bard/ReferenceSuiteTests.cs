@@ -95,7 +95,27 @@ public class ReferenceSuiteTests
     // 涨的方向与 W5 一致：`eval ratio` pooled 0.9800 → **1.0189**（下界 0.9585 → 0.9972 首次越门）、
     // `own-buff-align-share` 三场全 1.0、`resource-waste` 的 `apexLowSoulVoice` 10/16/15 → 0/0/0。
     // **不是尺子松了**：`gate-regression` 仍是 10 条。
-    private const double SelectionAggregateBaseline = 26053.90;
+    // 2026-11-05（G1 切歌门 + G2 完美音调层数门再钉）：26 053.90 → **27 973.75**（+1 919.85，+7.37 %）。
+    // 下游两条代码改动都在内核候选域：`BardSongCutGate` 只允许在"歌剩余 ≤ 该首的切歌提前量"才换到
+    // 循环里的下一首（放浪神/贤者 2 000 ms、军神 11 000 ms，常数由 `BardSongCycle` 从 45 s 与 120 s
+    // 推出），`BardPitchPerfectGate` 把"诗心未满层、但下一跳诗心仍赶得上切歌点"的完美音调压掉。
+    // 方向与 KPI 一致：`--suite=reference` 的 `free` 场 `resource-waste` 11 → **0**
+    //（层数分桶 0/11/1/0 → 0/0/0/5，五发全在三层时交出），`abc-uptime` 100.1 % → 100.6 %，
+    // `burst-window-actions` 8 → 9；32 seed 同 `--episode-ms=150000` 的前后配对
+    // `run` 读数 mean **+7.925 %**（95 % CI [+6.800 %, +9.063 %]，32/32 全改善）。
+    // 唯一变差的 KPI 是 `refulgent-proc-waste` 3 → 5：切歌节奏拉长后纷乱箭的 15 秒 proc 有两次
+    // 落在换歌后的空档里——记在这里，不假装没有。
+    // **不是尺子松了**：歌轴从"贤者 25 s → 放浪神 15.6 s → 军神 80.8 s + 34.4 s 无歌"变成
+    // 43/34/43 的整周期，是用户第 1 条诉求本身（45 秒那跳撞上歌曲到期，等于白发）。
+    // 2026-11-05（G4 碎心箭留存门再钉）：27 973.75 → **27 985.89**（+12.14，+0.043 %）。
+    // 下游唯一改动是内核候选域里的一条：军神期、窗外、下一轮放浪神窗落进 20 秒内时，
+    // 未满层的碎心箭不进候选域（满层且窗口比一层复唱还远时照交，不把复唱攒死）。
+    // 方向与配对读数一致但量级很小：128 seed 同 `--episode-ms=150000` 的前后配对
+    // `run` 读数 mean **+0.157 %**（95 % CI [+0.021 %, +0.285 %]），每场平均多 0.44 发碎心箭。
+    // KPI 那边 `resource-waste` 仍为 0、`refulgent-proc-waste` 维持 4；
+    // `burst-window-actions` 9 → 8、`pitchPerfectLowRepertoire` 分桶 0/0/0/5 → 0/0/1/4
+    // 都在同一档噪声内——记在这里，不假装没有。
+    private const double SelectionAggregateBaseline = 27985.89;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 
