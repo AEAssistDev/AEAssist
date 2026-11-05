@@ -26,7 +26,7 @@ internal static class Program
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
         "stability", "e2e", "ratio", "deviants", "fit-candidates", "leaf-log", "leaf-train", "r-read", "prefix-cost", "learned-ceiling",
-        "pi0",
+        "pi0", "p2-labels",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -44,6 +44,10 @@ internal static class Program
         }
         if (args.Length == 0 || mode is "help" or "--help" or "-h")
             return Help();
+
+        // `eval p2-labels`（P2-b 反事实标签）：`--seeds=M` 与 CliOptions 的 from:to 冲突，所以在 CliOptions 解析之前分发。
+        if (mode == "eval" && args.Length > 1 && args[1].Equals("p2-labels", StringComparison.OrdinalIgnoreCase))
+            return LearnedLabelCommand.Run(args);
 
         // FFLogs v2 的两条命令**不建世界**，参数面与 `CliOptions` 完全不同；放进那套解析会让每个
         // 既有子命令都多背几个开关，所以在它之前分发。
