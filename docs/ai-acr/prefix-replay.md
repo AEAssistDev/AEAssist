@@ -58,3 +58,23 @@
 - ~~`eval utility --fights=free,lindwurm --workers=20`（缩减轮，约 30 s）：`utilityHash` 与 `induced` 逐场增益。~~ **该命令随 D4 在 R4.3 删除**，这条基线不再可取；前缀重放改造要用的对照改看下面两条。
 - `eval ceiling --fights=free,lindwurm --workers=16 --generated-on=2026-10-26`：`nullTest` / `D0` / `D0b`。
 - `eval --suite=selection --allow-research`：29 092.31（2026-10-30 R1.2 之前是 29 058.59——世界换了 proc 采样，不是尺子换了；改造后仍必须与**当时**的锚点逐位相同，所以先重跑一次把新锚点抄下来）。
+
+## P0-④ 状态注入验证（学习策略）
+
+- 结论：采用方案 (b) 前缀重放，未做快照（方案 a）。理由：`SimulatedCombatWorld` 没有 Clone/Snapshot/Restore，可变字段约 84 个（含 JobGaugeModel、StatusRuntime），加快照必须改 Simulation；(b) 不动 Simulation，且直接检验"同种子同前缀逐位一致"，这是快照续跑成立的前提。
+- 实现（tools/AEAssist4.BardAI.Trainer/StateInjection/）：PrefixReplay（截断与切点）、PrefixReplayRun（从零重放 + 逐行探针）、ReplayStateProbe（只读逐行读数：ActiveSong、Repertoire、SoulVoice、TotalDamageDealt、StatusTimeline 条数等）、PrefixReplayIdentity（逐位比较）、PrefixCostCommand（`eval prefix-cost`）。
+- 逐位一致性：
+  - 测试 test/AEAssist4.BardAI.Fidelity/LearnedStateInjectionTests.cs（3 条）：合成 parse 与真实 reference 首条，每份 6 个切点；同前缀两次，全部读数与结果字段相等；丢弃中断运行后整条重放与基线相等。
+  - 真实数据：60 份 parse、600 个切点，同前缀两次不一致 0，前缀对整条历史不一致 0。
+- 成本（artifacts/reports/state-injection/prefix-replay-cost.json，已 gitignore）：
+  - 每切点前缀：中位 0.98 ms，均值 1.03 ms。
+  - 整条重放中位：reference 1.87 ms、reference-101 1.92 ms、reference-102 1.92 ms。
+  - K = 5000 个采样点估算：约 5.1 s（单核，实测均值 × K）；约 0.26 s 是单核除以 20 的假设值，未实测并行。
+- 边界与注意：
+  1. 该成本只计世界推进，不含策略决策（学习策略每帧的前向推理）。它是下界，策略接入后必须重测。
+  2. rank 1 的整条首跑为 34.7 ms，明显高于其他 parse（推测为 JIT 预热，未单独验证）；中位数不受其影响。
+  3. "中断续跑"测试只证明中断不污染后续运行；状态注入本身（从切点 t 恢复）没有被测，因为世界没有恢复 API。
+- 失败项：本轮无失败。
+- 未决（推荐默认）：
+  1. 策略接入后前缀成本是否可接受：推荐默认，重测 K 点成本，若超过 60 s 再转方案 (a)。
+  2. 是否在世界中加只读状态摘要（方案 (a) 增量）：推荐默认不做，等前缀成本超标再议。
