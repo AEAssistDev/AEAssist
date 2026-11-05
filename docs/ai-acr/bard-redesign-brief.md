@@ -589,3 +589,24 @@ C 档，应保留：
 - 棘轮：`config/fidelity-thresholds.json` 本轮未写入。schema `brd-fidelity-thresholds-v1` 只允许 `fights.{lindwurm,m1s,m2s}.{cast,dot,buff}` 比率，本轮读数（GCD、倍率、相位）不是这三类比率，无法入门槛，也未改 schema。
 - 数据缺口：光明神层数与军神层数在 applybuff 中不可得；缺 DoT 到期后仍施放 3560 的样本；歌窗内 Muse+军神同时出现仅 14 次。
 - 测试：`test/AEAssist4.BardAI.Fidelity/LearnedFactAlignmentTests.cs`（7 条，合成数据，手算期望写在断言旁）。
+
+## P0.5 天花板读数（学习策略）
+
+- 命令与产物：`eval learned-ceiling`（已注册于 Program.cs）→ `artifacts/reports/learned-ceiling/ceiling.json`；代码 `tools/AEAssist4.BardAI.Trainer/LearnedCeiling/`；测试 `test/AEAssist4.BardAI.Fidelity/LearnedCeilingTests.cs`（7 条，手算 regret / 交叉拟合 / 分位数 + 同种子两次逐位一致）。
+- 范围：60 份参考 parse（reference / 101 / 102 各 20），683 个结构性 GCD 决策位：窗起点 120、歌切换 114、IJ 前 116、DoT 施加 117、目标切换 96、随机 120。
+- K = 4（四类手写邻域）+ 参考 = 5 候选：NONE / 延后一槽 / 换 DoT 目标（boss↔boss2）/ 时机后移 ≤500 ms。理由：没有学习策略可提供 top-K，这四类是离散邻域的全集。
+- M = 16 个 CRN 种子（超出计划 M≈4–8）。理由：M=4 时交叉拟合两半各仅 2 种子，in-sample 0.508% 与交叉拟合 −0.294% 分歧不可判；M=16 后两者收敛为 0.183% / −0.133%。
+- 指标：regret = max_候选 均值 − 参考均值；占 Σ 参考整场威力（7 138 467，M 种子均值）。
+  - in-sample 总和 0.183%（13 050）：取 max 有向上偏置，作上界参考。
+  - 交叉拟合总和 −0.133%（−9 469）：选择与评估种子分离，判定以此为准。
+- 单状态分布（占所在 parse 参考威力 %）：中位 0，p90 0.053，均值 0.017；按类型 in-sample 占比：窗起点 0.013、歌切换 0.025、IJ 前 0.038、DoT 施加 0.026、目标切换 0.017、随机 0.064。
+- 最佳候选计数（683）：参考 517、时机后移 98、延后一槽 49、NONE 19、换目标 0（69 个可用状态中从未胜出）。
+- 判定：交叉拟合 −0.133% 与 in-sample 0.183% 均 < 0.3%，满足"路线停"数值阈值。仅为建议，由主代理裁定，本节不终止计划。
+- 解读限制：
+  1. 增益只覆盖"单步偏离参考 + 参考续接"的四类邻域，不是最优多步策略的上界；学习策略若依赖多步协同，本读数不覆盖。
+  2. 候选是手写邻域，不是学习器的 top-K。
+  3. 续跑为 t=0 整场重放，价值 = TotalExpectedDamage + PartyBuffDamage（期望口径，同训练评分）；未实现 D7 截断残值（偏差：未计残值，代价是每次续跑整场）。
+  4. 结构性时刻由动作 id 代理（101 / 114·116·3559 / 3560 / AppliesDot / 目标切换），未读真实资源阈值与 DoT 剩余时间。
+  5. 第二 boss 路由开启；add 路由未开（addTarget=false）。
+- 成本：M=16 全量 683 状态约 74 s（单进程）。
+- 未决：是否加入多步候选或放大 M 复核；路线停裁定归主代理。

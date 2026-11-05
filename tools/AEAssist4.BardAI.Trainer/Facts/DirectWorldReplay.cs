@@ -33,7 +33,8 @@ public static class DirectWorldReplay
         IReadOnlyList<long>? addActors = null,
         long secondBossActorId = 0,
         IReadOnlyDictionary<long, uint>? actorGameIds = null,
-        IReplayRowObserver? observer = null)
+        IReplayRowObserver? observer = null,
+        ulong? procSeed = null)
     {
         var world = TrainingWorld.Create(
             pullReady: true,
@@ -47,6 +48,9 @@ public static class DirectWorldReplay
         world.SetSchedule(BindTimelineTargets(schedule, secondTarget, parse.BossActorId, secondBossActorId, actorGameIds));
         world.SetDotTickPhase(dotPhaseMs);
         world.DeclareProcScript(procScript);
+        // P0.5 天花板的 CRN 接缝：显式给了种子就覆盖世界默认种子（未给时逐位保持原行为）。
+        if (procSeed is { } procSeedValue)
+            world.DeclareProcSeed(procSeedValue);
         var attempts = new List<Attempt>();
         var probes = new List<StatusProbe>();
         // 已排进队列、还没有真正放出来的那些发。世界的队列只有一格，所以这里正常情况下至多一条；

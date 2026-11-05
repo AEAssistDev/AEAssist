@@ -25,7 +25,7 @@ internal static class Program
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
-        "stability", "e2e", "ratio", "deviants", "fit-candidates", "leaf-log", "leaf-train", "r-read", "prefix-cost",
+        "stability", "e2e", "ratio", "deviants", "fit-candidates", "leaf-log", "leaf-train", "r-read", "prefix-cost", "learned-ceiling",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -172,6 +172,14 @@ internal static class Program
                 && args[1].Equals("prefix-cost", StringComparison.OrdinalIgnoreCase))
             {
                 return PrefixCostCommand.Run(options);
+            }
+
+            // `eval learned-ceiling`（P0.5）：结构性状态上的 CRN 续跑 regret 天花板；写 artifacts/reports/learned-ceiling/ceiling.json。
+            // 需要世界（同 prefix-cost，放在 `TrainingWorld.Configure` 之后）。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("learned-ceiling", StringComparison.OrdinalIgnoreCase))
+            {
+                return LearnedCeilingCommand.Run(options);
             }
 
             // `eval ceiling` 是 eval 域下的独立命令（D0 一步改进下界）：它自己建基线/候选续跑，
