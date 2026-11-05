@@ -176,3 +176,14 @@
     - `BardValueEstimator` 的填充威力拆成两支：`FillPotency`（携带价值用，打不出合法 GCD 时退回 220，保证是下界）与 `BestLegalGcdPotency`（残差分母用，打不出就返回 0 让样本被丢弃）。合成一支会让"没有可比尺度"的叶子拿到一个量纲正确、含义错误的分母。
   - 读数全部落 `artifacts/reports/p3/`：`dagger.log`（四轮完整输出）、`leaf-k{0..3}.jsonl`、`residual-k{0..3}.json`、`reading-k{0..3}.json`、`e2e-k{0,2}.json`。
   - **留给 P5 的一句**：如果以后重开，先解决"标签与搜索的问题不同构"——要么把标签改成**同父候选对的差值**（这需要 `eval deviants` 那种成对采样，而不是单点 `V(s)`），要么把模型接成**候选级**而不是状态级。这两条都不在本轮承诺内。
+
+- [x] P4 起步：绝峰箭空烧资源（apex-arrow 缺陷）—— **R 的 raw 下界首次越过 0.98**
+  - 诊断：`eval kpi` 的 `resource-waste` 三场都报 `apexLowSoulVoice=10 / 16 / 15`，而爆破箭一发都没有。事实表说清了原因：`16496 apex-arrow` 自身前置只是 `soul-voice >= 20`，它挂的 `2692`（爆破箭预备）才带 `soul-voice >= 80`；`25784 blast-arrow` 700 威力、只认 `2692`。低于 80 就交 = 白烧 100 灵魂之声换 140 威力。
+  - 消融先证伪"打了也白打"：`trace --ban=apex-arrow` 反而 `objective` 89447 → 89869（+422）、`potency` +430，那 10 发是**净亏**。
+  - 修法 `src/AEAssist.ACR.Shared/Planning/Jobs/Bard/BardApexGate.cs`（新）：从事实表反推门槛（扫 `AppliedStatuses[].Condition` 里 `gauge-at-least soul-voice` 的最大值 ⇒ 80，**无 id 硬编码**），`ShouldOffer` 三条件——量谱读不到 ⇒ 不判、`< 80` ⇒ 不进候选、**窗开着才交**。调用点在 `BardPlanningKernel.CandidateActions` 的锚序门之后、`RequiresHostileTarget` 之前。
+  - 为什么"窗"是必需的第二条：只加量谱门槛时 `trace objective` 89447 → 93233（+4.2 %），但 `own-buff-align-share` 1.0 → **0.743**（`casts=12 covered=6060 total=8160`），四发爆破箭里三发落在窗外——2692 的价值全在"700 威力那发落进增益窗"，`eval kpi` 正是这么读的。加上窗口条件后 `trace objective=93288 potency=70990 (direct=65340/dot=5650)`、回归数回到 10、`own-buff-align-share` 三场全 1.0（`casts=11 covered=7460 total=7460`）、`apexLowSoulVoice` 10 → **0**。
+  - **W5 读数**（`artifacts/reports/p4/ratio-apex.json`，60 份 dev，4 扰动种子）：lindwurm R=**0.9526** (0.9315–0.9802)、m1s **0.9551** (0.9394–0.9766)、m2s **1.1477** (1.1339–1.1641)、pooled **1.0189 (lower95 0.9972) → meets the 0.98 gate**。对比修前 pooled 0.9800 (0.9585)，**+3.9 个点，下界首次越门**。丢弃补偿后 0.9146 / 0.9238 / 1.0680 / 0.9707（下界 0.9551）——补偿口径还没越门，原因是参考重放损耗，不是策略。
+  - 剩余 10 条 KPI 回归（`artifacts/reports/p4/kpi-apexgate2.log`）里，`burst-window-actions`（18/17/19 vs 1.6/2.15/5.05）与 `idle-aligned wanderers-minuet`（0.308/0.318/0.433 vs 0.039/0.048/0.222）是 P2.4 已定性的口径项；`dot-uptime 0.9658 vs 0.988`、`dot-snapshot-net 536.2 vs 653.7`、`idle-aligned battle-voice` 三条待办。
+  - 测试：`test/AEAssist4.Planner.Tests/Jobs/Bard/BardApexGateTests.cs`（5 条：门槛从 2692 那条推出为 80 / 79 不放行 80 放行 / 量谱读不到不判 / 窗外不放行、窗内放行、未报窗口按开着处理 / 不误伤其他动作）。planner 套件 `Total: 862, Errors: 0, Failed: 0`。
+  - 顺带读数：Release 基准 `p99 = 1.62 ms`（门 1 ms，未达；计划里 2.34 ms 是历史 Debug 读数）、`B/frame` 1 552 890 → **1 121 145**（−27.8 %，分配侧已改善）；`SelectionAggregateBaseline` 连带重钉两次：P2.2 锚序门 25 303.33 → 25 444.61（+0.56 %）；本轮绝峰箭门 25 444.61 → **26 053.90**（+2.39 %，`gate-regression` 仍是 10 条、`own-buff-align-share` 全 1.0，不是尺子松了）。
+  - 待办（P4 剩余）：`leaf-train` 落 `PlanModelReport` 以喂 `certify-model --report` → 独立集 `artifacts/fflogs-heldout/` 一次性验收 → `BardAiPackageEntry.CreateRotation` 接线 → p99 门。

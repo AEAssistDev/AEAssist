@@ -82,7 +82,20 @@ public class ReferenceSuiteTests
     // 另注：基线只覆盖 `--suite=selection` 的五场（不与 P0.4 的 KPI 门槛共用判据），所以
     // 续期门在这里涨 256 点与 KPI 里 `dot-snapshot-net` 掉下来是两件事——前者按 `objective`
     // 算总期望伤害，后者按快照增益算续期质量，方向本来就不同。
-    private const double SelectionAggregateBaseline = 25303.33;
+    // 2026-11-05（P2.2 锚序门再钉）：25 303.33 → **25 444.61**（+141.28，+0.56 %）。这一档只有
+    // 一条代码改动在它下游——`a6ce196` 把"非锚爆发开关"压到锚（猛者）之后再进候选域；P2.3 与
+    // P2.4 都只改文档。P2.1 那个提交（`f903e7c`）上这条测试是绿的，所以这 141 点整份归给锚序门
+    // （在 `73bccdc` 的 worktree 上复查过，读数 25 444.61 逐位相同）。涨的方向与 KPI 一致：
+    // `own-buff-align-share` 0.738806 → 1.0（lindwurm 的 4 发光明神余韵从"2 发落在猛者窗外"
+    // 变成全在窗内），窗内 GCD 从"高一点但脱窗"换成"吃满增益"。**不是尺子松了**：同一轮
+    // `dot-clip-per-min` 仍是 10.687、`gate-regression` 11 → 10。
+    // 2026-11-05（P4 绝峰箭门再钉）：25 444.61 → **26 053.90**（+609.29，+2.39 %）。这一档只有一条
+    // 代码改动在它下游——`BardApexGate` 把"灵魂之声 < 80 就交绝峰箭"压掉（那批实测净亏：
+    // `trace --ban=apex-arrow` 后 objective 89447 → 89869），并把交出时机压进爆发窗。
+    // 涨的方向与 W5 一致：`eval ratio` pooled 0.9800 → **1.0189**（下界 0.9585 → 0.9972 首次越门）、
+    // `own-buff-align-share` 三场全 1.0、`resource-waste` 的 `apexLowSoulVoice` 10/16/15 → 0/0/0。
+    // **不是尺子松了**：`gate-regression` 仍是 10 条。
+    private const double SelectionAggregateBaseline = 26053.90;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

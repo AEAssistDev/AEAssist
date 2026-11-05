@@ -844,6 +844,17 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 全局回归条数 11 → 10。
             if (state.BurstWindowKnown && !BardBurstAnchor.MayOffer(in state, in spec))
                 continue;
+
+            // **资源门**（P4 补）：绝峰箭在灵魂之声够不到"打完给预备"那条线时不进候选域。
+            //
+            // 同样只放候选域：门槛之下这一发完全合法，只是不该由规划器挑。
+            // 实测（2026-11-05，lindwurm）10 发绝峰箭全在灵魂之声 < 80 时交出，
+            // 而爆破箭（那份预备的唯一出口）一发都没有；整条禁掉后
+            // `objective 89447 → 89869`、`potency 67620 → 68050`。
+            // 门槛值从事实表里那条施加条件读，不写死。
+            if (!BardApexGate.ShouldOffer(in state, in spec))
+                continue;
+
             if (BardActionTable.RequiresHostileTarget(spec))
             {
                 for (var index = 0; index < targetCount; index++)
