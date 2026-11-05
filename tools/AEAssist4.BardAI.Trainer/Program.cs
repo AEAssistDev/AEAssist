@@ -25,7 +25,7 @@ internal static class Program
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
-        "stability", "e2e", "ratio", "deviants", "fit-candidates", "leaf-log", "leaf-train",
+        "stability", "e2e", "ratio", "deviants", "fit-candidates", "leaf-log", "leaf-train", "r-read",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -157,6 +157,14 @@ internal static class Program
                 throw new ArgumentException("--fail-below is only supported by eval.");
             if (options.LeadTime && mode is not "eval")
                 throw new ArgumentException("--lead-time is only supported by eval.");
+
+            // `eval r-read`（P0-① R 读数）：参考侧 60 条 parse 的重放读数（窗起点资源、IJ 覆盖浪费、溢出损失），
+            // 需要世界来重放，所以放在 `TrainingWorld.Configure` 之后；只写 artifacts/reports/r-read/，不扰动、不改源数据。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("r-read", StringComparison.OrdinalIgnoreCase))
+            {
+                return RReadCommand.Run(options);
+            }
 
             // `eval ceiling` 是 eval 域下的独立命令（D0 一步改进下界）：它自己建基线/候选续跑，
             // 不跑 EvalCommand 的分数路径。与 `eval kpi` 同一种"第二个参数就是子命令"的分发。

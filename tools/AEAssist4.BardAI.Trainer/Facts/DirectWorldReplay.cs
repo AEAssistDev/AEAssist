@@ -32,7 +32,8 @@ public static class DirectWorldReplay
         bool addTarget = false,
         IReadOnlyList<long>? addActors = null,
         long secondBossActorId = 0,
-        IReadOnlyDictionary<long, uint>? actorGameIds = null)
+        IReadOnlyDictionary<long, uint>? actorGameIds = null,
+        IReplayRowObserver? observer = null)
     {
         var world = TrainingWorld.Create(
             pullReady: true,
@@ -65,6 +66,8 @@ public static class DirectWorldReplay
             if (delta > 0)
                 world.Advance(delta);
             FlushQueuedFires(world, attempts, pending, ref firesSeen);
+            // R 读数的只读观察点：推进与排队发刷新之后、提交动作之前（observer 为 null 时无任何效果）。
+            observer?.BeforeRow(world, row);
             var before = probe ? Snapshot(world) : [];
             ref readonly var definition = ref BardActions.Of(action);
             var target = definition.Target == ActionTargetCompatibility.Hostile
