@@ -86,4 +86,7 @@ public sealed record LearnedDecisionSnapshot
 
     /// <summary>队友增益循环内相位毫秒，0..120000。</summary>
     public required double PartyWindowPhaseMs { get; init; }
+
+    /// <summary>读不出的量及原因（P2 数据集 unread 标记）；空 = 全部已读。取值为 NaN 的字段必在此登记。</summary>
+    public IReadOnlyList<string> UnreadFields { get; init; } = [];
 }

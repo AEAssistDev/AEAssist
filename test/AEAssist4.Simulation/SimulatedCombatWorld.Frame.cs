@@ -98,6 +98,25 @@ public sealed partial class SimulatedCombatWorld
         return false;
     }
 
+    /// <summary>P2 快照只读：按目标 + 状态 id 读 DoT 施加/刷新那一刻锁定的快照倍率；不在场返回 false，不改任何状态。</summary>
+    public bool TryGetStatusSnapshotMultiplier(uint statusId, uint targetObjectId, out double multiplier)
+    {
+        for (var index = 0; index < _statusCount; index++)
+        {
+            if (_statuses[index].TargetObjectId == targetObjectId && _statuses[index].StatusId == statusId)
+            {
+                multiplier = _statusRuntimes[index].SnapshotMultiplier;
+                return true;
+            }
+        }
+
+        multiplier = 0;
+        return false;
+    }
+
+    /// <summary>P2 快照只读：此刻若施加 DoT 会拍下的玩家增伤倍率（与 DamageMultiplierFor 同一入口）；不改任何状态。</summary>
+    public float CurrentDamageMultiplierFor(ulong targetObjectId) => DamageMultiplierFor(targetObjectId);
+
     public bool TryReadGauge(out JobGaugePayload gauge)
     {
         gauge = CurrentGauge;
