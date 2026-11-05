@@ -159,6 +159,30 @@ internal sealed class CliOptions
     /// </summary>
     public int DeviantPoints { get; private set; }
 
+    /// <summary>
+    /// `eval deviants --pairs`：除了错误清单，还把每个决策点的**全部候选读数**落进 `--json`。
+    ///
+    /// <para>
+    /// 错误清单只留"闭式挑错的那一行"，对训练没有用——训练要的是同一父状态下**所有**候选的
+    /// 实测回报，这样才有组内可比性（同父成对）。不开这个开关就维持旧输出与旧文件大小。
+    /// </para>
+    /// </summary>
+    public bool DeviantPairs { get; private set; }
+
+    /// <summary>
+    /// `eval deviants --search-continuation`：续跑改用生产的截止期搜索，而不是单步贪心。
+    ///
+    /// <para>
+    /// 成对标签的全部意义是"如果我这一发这么打，后面按生产策略走能得多少"。单步贪心
+    /// （<c>PlanGreedyRollout.TryChoose</c>）与生产（<c>PlanDeadlineSearch.Run</c>）**不是同一个策略**：
+    /// 贪心只看一步加尾项估值，实测它从不唱歌、从不用 barrage/碎心箭，于是"强制这一发"
+    /// 会把这些动作的全部未来价值都记成收益——标签因此偏向策略本来就不用的动作。
+    /// 这个开关把续跑换成与 <c>BardPlannerBridge</c> 同一条装配（同一视界、同一节点预算），
+    /// 让"后面按生产策略走"这句话字面成立。代价是每一步都要搜一次，采样慢一到两个数量级。
+    /// </para>
+    /// </summary>
+    public bool DeviantSearchContinuation { get; private set; }
+
     public string? ExportPath { get; private set; }
     public bool LockBurst { get; private set; }
     public bool LockDot { get; private set; }
@@ -392,6 +416,9 @@ internal sealed class CliOptions
                 case "oracle-waits": options.OracleWaits = CliOptionParsing.ParseInt(key, value); break;
                 // eval deviants：每条轨迹采多少个决策点。
                 case "points": options.DeviantPoints = CliOptionParsing.ParseInt(key, value); break;
+                // eval deviants：把全部候选读数（同父成对）也落进 --json，供候选级训练。
+                case "pairs": options.DeviantPairs = true; break;
+                case "search-continuation": options.DeviantSearchContinuation = true; break;
                 case "export": options.ExportPath = CliOptionParsing.Require(key, value); break;
                 case "lock-burst": options.LockBurst = true; break;
                 case "lock-dot": options.LockDot = true; break;

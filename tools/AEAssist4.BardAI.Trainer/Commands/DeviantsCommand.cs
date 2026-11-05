@@ -56,6 +56,20 @@ internal static class DeviantsCommand
     /// </para>
     /// </summary>
     private const int MaxRolloutSteps = 64;
+
+    /// <summary>
+    /// `--search-continuation` 下续跑用的三个生产常数，照抄 `BardPlannerBridge`：
+    /// 视界 `PlanFeatures.LookAheadMs`（37 500 ms）、深度 `PlanMaxDepth`（2 × 15 × 3 = 90）、
+    /// 节点预算 `PlanNodeBudget`（250）。**必须照抄而不是另取**：这条续跑的全部合法性
+    /// 就来自"它与生产是同一份装配"，一旦这里的数字与生产不同，标签又变成另一个策略的读数。
+    /// </summary>
+    private const long ProductionLookAheadMs = 37_500;
+
+    /// <summary>见 <see cref="ProductionLookAheadMs"/>：生产的搜索深度上限。</summary>
+    private const int ProductionMaxDepth = 2 * 15 * 3;
+
+    /// <summary>见 <see cref="ProductionLookAheadMs"/>：生产的单次搜索节点预算。</summary>
+    private const int ProductionNodeBudget = 250;
     /// <summary>种子起点（与 `eval e2e` / `eval ratio` 同一档训练分区）。</summary>
     private const int DefaultFirstSeed = 10_000;
 
@@ -100,22 +114,50 @@ internal static class DeviantsCommand
             throw new ArgumentException("--seeds must describe a non-empty range (from < to).");
 
         var fixtures = new[] { "cold", "engaged" };
-        var readings = new List<TrajectoryReading>((lastSeed - firstSeed) * fixtures.Length);
+        var collectPairs = options.DeviantPairs;
+        var searchContinuation = options.DeviantSearchContinuation;
+
+        // 每条轨迹（夹具 × 种子）自成一体：自己的内核、自己的随机源、自己的估值器，
+        // 轨迹之间没有共享可变状态。因此可以按轨迹并行，而**输出顺序必须固定**——
+        // 读数会进 `--json`，顺序随线程调度变会让两次跑出两份不同的文件。
+        var jobs = new List<(string Fixture, ulong Seed)>((lastSeed - firstSeed) * fixtures.Length);
         foreach (var fixture in fixtures)
         {
             for (var seed = firstSeed; seed < lastSeed; seed++)
-                readings.Add(Measure(fixture, (ulong)seed, horizonMs, pointsPerTrajectory));
+                jobs.Add((fixture, (ulong)seed));
         }
+
+        var collected = new TrajectoryReading[jobs.Count];
+        var threads = options.Threads > 0 ? options.Threads : 1;
+        if (threads > 1)
+        {
+            Parallel.For(
+                0,
+                jobs.Count,
+                new ParallelOptions { MaxDegreeOfParallelism = threads },
+                index => collected[index] = Measure(jobs[index].Fixture, jobs[index].Seed, horizonMs, pointsPerTrajectory, collectPairs, searchContinuation));
+        }
+        else
+        {
+            for (var index = 0; index < jobs.Count; index++)
+                collected[index] = Measure(jobs[index].Fixture, jobs[index].Seed, horizonMs, pointsPerTrajectory, collectPairs, searchContinuation);
+        }
+
+        var readings = new List<TrajectoryReading>(collected);
 
         var points = readings.Sum(static reading => reading.Points);
         var evaluated = readings.Sum(static reading => reading.Evaluated);
         var repeats = readings.Sum(static reading => reading.SkippedRepeat);
         var signals = readings.Sum(static reading => reading.SkippedSignal);
         var errors = readings.SelectMany(static reading => reading.Errors).ToArray();
+        var pairs = readings.SelectMany(static reading => reading.Point).ToArray();
+        var candidateRows = pairs.Sum(static row => row.Candidates.Count);
 
         Console.WriteLine(
             $"deviants horizon={horizonMs}ms fixtures=cold,engaged seeds={firstSeed}:{lastSeed}"
             + $" points={points} evaluated={evaluated} skippedRepeat={repeats} skippedSignal={signals} errors={errors.Length}");
+        if (collectPairs)
+            Console.WriteLine($"deviants: pairs points={pairs.Length} candidates={candidateRows}");
 
         foreach (var reading in readings)
         {
@@ -196,6 +238,24 @@ internal static class DeviantsCommand
                     error.Candidates,
                     error.ModelMeasured,
                 }),
+                candidatePoints = collectPairs
+                    ? pairs.Select(static row => new
+                    {
+                        row.Fixture,
+                        row.Seed,
+                        row.AtMs,
+                        row.Features,
+                        candidates = row.Candidates.Select(static candidate => new
+                        {
+                            candidate.Key,
+                            candidate.Model,
+                            candidate.Measured,
+                            candidate.Direct,
+                            candidate.Dot,
+                            candidate.Party,
+                        }),
+                    })
+                    : null,
             };
             File.WriteAllText(jsonPath, JsonSerializer.Serialize(payload, JsonOptions));
             Console.WriteLine($"deviants: out={jsonPath}");
@@ -225,6 +285,33 @@ internal static class DeviantsCommand
     /// <summary>一个候选在某个决策点上的读数。</summary>
     private readonly record struct CandidateReading(int Index, string Key, float Model, float Measured, PlanRewardSplit Split);
 
+    /// <summary>
+    /// 落盘的一个候选行（`--pairs`）：同父状态下每个候选的"模型分"与"实测回报"。
+    ///
+    /// <para>
+    /// 这是候选级训练标签的唯一来源——组内可比，且实测回报已经过三段对账
+    /// （`unattributed ≈ 0`）。训练要回答的是"同一父状态里哪个候选更好"，
+    /// 只有整组齐全时这个问题才有意义，所以错误清单里那些"只留一行"的数据不能当标签。
+    /// </para>
+    /// </summary>
+    private readonly record struct CandidateRow(string Key, float Model, float Measured, float Direct, float Dot, float Party);
+
+    /// <summary>
+    /// 落盘的一个决策点：一条父状态 + 它的全部候选 + 该状态的**特征行**。
+    ///
+    /// <para>
+    /// 特征行是生产口径（`PlanFeatures.Write`，跨度固定 37 500 ms），与 `eval leaf-log`
+    /// 落的那一份同源；带它出来的目的是让候选级模型能看见上下文——只靠候选描述符的话，
+    /// 同一父状态内的候选排序就退化成一张静态动作表。
+    /// </para>
+    /// </summary>
+    private readonly record struct PointRow(
+        string Fixture,
+        ulong Seed,
+        long AtMs,
+        IReadOnlyList<float> Features,
+        IReadOnlyList<CandidateRow> Candidates);
+
     /// <summary>一条世界线（副本 × 种子）的采集结果。</summary>
     private readonly record struct TrajectoryReading(
         string Fixture,
@@ -236,7 +323,8 @@ internal static class DeviantsCommand
         int Mismatches,
         float RegretTotal,
         float WorstUnattributed,
-        IReadOnlyList<ErrorRow> Errors);
+        IReadOnlyList<ErrorRow> Errors,
+        IReadOnlyList<PointRow> Point);
 
     /// <summary>错误清单的一行：闭式估值挑中的那一发不是实测最强的那一发。</summary>
     private readonly record struct ErrorRow(
@@ -255,7 +343,13 @@ internal static class DeviantsCommand
         int Candidates,
         float ModelMeasured);
 
-    private static TrajectoryReading Measure(string fixture, ulong seed, long horizonMs, int maxPoints)
+    private static TrajectoryReading Measure(
+        string fixture,
+        ulong seed,
+        long horizonMs,
+        int maxPoints,
+        bool collectPairs,
+        bool searchContinuation)
     {
         var kernel = BardFixture.CreateKernel(KernelHorizonMs);
         var start = BardFixture.CreateStart(kernel);
@@ -263,7 +357,7 @@ internal static class DeviantsCommand
             && !BardFixture.Engage(kernel, ref start, out var reason))
         {
             Console.Error.WriteLine($"deviants: could not build the engaged fixture: {reason}");
-            return new TrajectoryReading(fixture, seed, 0, 0, 0, 0, 0, 0f, 0f, []);
+            return new TrajectoryReading(fixture, seed, 0, 0, 0, 0, 0, 0f, 0f, [], []);
         }
 
         var horizon = start.NowMs + horizonMs;
@@ -273,6 +367,7 @@ internal static class DeviantsCommand
         var source = new ScenarioRandomSource(seed);
 
         var errors = new List<ErrorRow>();
+        var pairs = new List<PointRow>();
         var seen = new HashSet<(long, long)>();
         var points = 0;
         var evaluated = 0;
@@ -298,7 +393,7 @@ internal static class DeviantsCommand
             }
             else
             {
-                var point = Evaluate(kernel, state, buffer.AsSpan(0, count), continuation, horizon, values, source, fixture, seed);
+                var point = Evaluate(kernel, state, buffer.AsSpan(0, count), continuation, horizon, values, source, fixture, seed, collectPairs, searchContinuation);
                 if (point is { } reading)
                 {
                     evaluated++;
@@ -310,6 +405,10 @@ internal static class DeviantsCommand
                     else
                     {
                         points++;
+                        // 成对表落在"有分辨力"的局面之后，与 points 同一口径：被信号门剔掉的局面
+                        // 里"谁最强"本身就是噪声，拿它当标签会把噪声教给模型。
+                        if (collectPairs)
+                            pairs.Add(new PointRow(fixture, seed, reading.AtMs, reading.Features, reading.Rows));
                         if (reading.Error is { } error)
                         {
                             errors.Add(error);
@@ -321,13 +420,13 @@ internal static class DeviantsCommand
             }
 
             // 沿生产策略走一步（与正在被评的那份续跑同一口径：首步收益 + 后继估值）。
-            if (!PlanGreedyRollout.TryChoose(kernel, state, horizon, buffer.AsSpan(0, count), values.EstimateReturnToGo, source, out var step))
+            if (!TryFollow(kernel, state, horizon, buffer.AsSpan(0, count), values, source, searchContinuation, out var step))
                 break;
 
             state = step.Next;
         }
 
-        return new TrajectoryReading(fixture, seed, points, evaluated, repeats, signals, mismatches, regretTotal, worstUnattributed, errors);
+        return new TrajectoryReading(fixture, seed, points, evaluated, repeats, signals, mismatches, regretTotal, worstUnattributed, errors, pairs);
     }
 
     /// <summary>一个决策点的读数。</summary>
@@ -337,7 +436,65 @@ internal static class DeviantsCommand
         float Best,
         float Signal,
         float WorstUnattributed,
+        IReadOnlyList<float> Features,
+        IReadOnlyList<CandidateRow> Rows,
         ErrorRow? Error);
+
+    /// <summary>
+    /// 续跑一步：<paramref name="search"/> 为假时走单步贪心，为真时走与生产同一条装配。
+    ///
+    /// <para>
+    /// 两条路返回同一个 <see cref="PlanGreedyRollout.Choice"/> 形状，调用方不必知道用的是哪条——
+    /// 它们只读 <c>Action</c> / <c>Next</c> / <c>EffectiveAtMs</c>。<c>Immediate</c> 与 <c>Tail</c>
+    /// 在搜索路径上**没有对应物**（搜索给的是整条轨迹的 ledger 分），因此留 0：
+    /// 不要拿它当"这一步值多少"，它只在贪心路径上才是那个数。
+    /// </para>
+    /// </summary>
+    private static bool TryFollow(
+        BardPlanningKernel kernel,
+        in PlannerState state,
+        long horizonMs,
+        ReadOnlySpan<PlanAction> candidates,
+        BardValueEstimator values,
+        IPlanRandomSource source,
+        bool search,
+        out PlanGreedyRollout.Choice choice)
+    {
+        if (!search)
+            return PlanGreedyRollout.TryChoose(kernel, state, horizonMs, candidates, values.EstimateReturnToGo, source, out choice);
+
+        choice = default;
+        // 缓冲必须与 `candidates` 分开：搜索会往自己的候选缓冲里写，而调用方还在读原数组。
+        var searchBuffer = new PlanAction[PlanCapacity.CandidateActions];
+        var plan = PlanDeadlineSearch.Run(
+            kernel,
+            state,
+            state.NowMs + ProductionLookAheadMs,
+            PlanDeadline.Unbounded,
+            ProductionMaxDepth,
+            values.EstimateReturnToGo,
+            searchBuffer,
+            ProductionNodeBudget);
+        if (!plan.HasPlan)
+            return false;
+
+        var first = plan.Steps[0];
+        if (first.IsAdvance)
+        {
+            var advanced = kernel.AdvanceTo(state, first.AdvancedToMs, source, events: null);
+            if (!advanced.IsValid)
+                return false;
+
+            choice = new PlanGreedyRollout.Choice(default, advanced.NextState, first.AdvancedToMs, 0f, 0f);
+            return true;
+        }
+
+        if (!kernel.Apply(state, first.Action, source, out var next, out var effectiveAtMs))
+            return false;
+
+        choice = new PlanGreedyRollout.Choice(first.Action, next, effectiveAtMs, 0f, 0f);
+        return true;
+    }
 
     /// <summary>
     /// 在 <paramref name="parent"/> 上把每个候选强制成首动作，再按生产单步前瞻续跑到视界。
@@ -356,7 +513,9 @@ internal static class DeviantsCommand
         BardValueEstimator values,
         IPlanRandomSource source,
         string fixture,
-        ulong seed)
+        ulong seed,
+        bool collectPairs,
+        bool searchContinuation)
     {
         var readings = new List<CandidateReading>(candidates.Length);
         var worstUnattributed = 0f;
@@ -412,9 +571,9 @@ internal static class DeviantsCommand
                 if (followCount <= 0)
                     break;
 
-                if (!PlanGreedyRollout.TryChoose(
+                if (!TryFollow(
                         kernel, cursor, horizonMs, continuation.AsSpan(0, followCount),
-                        values.EstimateReturnToGo, source, out var follow))
+                        values, source, searchContinuation, out var follow))
                     break;
 
                 // 越过窗口的那一步不要：续跑停在窗口边界，剩下的交给下面的 advance 段。
@@ -469,9 +628,33 @@ internal static class DeviantsCommand
 
         var gap = float.IsFinite(second) ? best.Measured - second : best.Measured;
 
+        // 整组候选的读数（`--pairs` 才会被用到，构造代价是一次小循环）。
+        var rows = new CandidateRow[readings.Count];
+        for (var index = 0; index < readings.Count; index++)
+        {
+            var reading = readings[index];
+            rows[index] = new CandidateRow(
+                reading.Key,
+                reading.Model,
+                reading.Measured,
+                reading.Split.Direct,
+                reading.Split.Dot,
+                reading.Split.Party);
+        }
+
+        // 特征行只在成对采集时才写：`PlanFeatures.Write` 要遍历目标与自身状态槽，
+        // 默认路径（只出错误清单）没必要为一份不落盘的数组付这笔钱。
+        float[] features = [];
+        if (collectPairs)
+        {
+            features = new float[PlanFeatures.Count];
+            var mask = new byte[PlanFeatures.MaskBytes];
+            PlanFeatures.Write(in parent, PlanFeatures.LookAheadMs, features, mask);
+        }
+
         if (best.Index == model.Index)
         {
-            return new PointEvaluation(parent.NowMs, readings.Count, best.Measured, gap, worstUnattributed, null);
+            return new PointEvaluation(parent.NowMs, readings.Count, best.Measured, gap, worstUnattributed, features, rows, null);
         }
 
         // 错误清单：差多少、差在哪一段。
@@ -500,6 +683,6 @@ internal static class DeviantsCommand
             readings.Count,
             model.Measured);
 
-        return new PointEvaluation(parent.NowMs, readings.Count, best.Measured, gap, worstUnattributed, error);
+        return new PointEvaluation(parent.NowMs, readings.Count, best.Measured, gap, worstUnattributed, features, rows, error);
     }
 }
