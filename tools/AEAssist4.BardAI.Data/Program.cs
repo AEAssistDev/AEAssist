@@ -1,3 +1,4 @@
+using AEAssist4.BardAI.Data.Alignment;
 using AEAssist4.BardAI.Data.Axes;
 using AEAssist4.BardAI.Data.Buffs;
 using AEAssist4.BardAI.Data.Facts;
@@ -62,8 +63,12 @@ public static class Program
         if (string.Equals(subcommand, "reference", StringComparison.Ordinal))
             return ReferenceManifestCommand.Run(args[2..]);
 
+        if (string.Equals(subcommand, "align", StringComparison.Ordinal))
+            return FactAlignmentCommand.Run(args[2..]);
+
         Console.Error.WriteLine(
-            $"unknown data subcommand '{subcommand}' (expected ingest|facts|axes|buffs|audit|score|reference).");        return 2;
+            $"unknown data subcommand '{subcommand}' (expected ingest|facts|axes|buffs|audit|score|reference|align).");
+        return 2;
     }
 
     private static bool IsHelp(string argument) =>
@@ -108,6 +113,11 @@ public static class Program
                               Score the paired AI/human rows: equal-weight ratio of means, report-clustered
                               bootstrap with a one-sided 5% bound, Holm or pre-registered superiority, and
                               KPI direction bounds. Damage certification needs a --model-error certificate.
+              data align      [--corpus=artifacts/fflogs] [--sets=reference,reference-101,reference-102]
+                              [--report=artifacts/reports/facts-alignment/facts-readings.json]
+                              [--grace-ms=1900] --generated-on=YYYY-MM-DD
+                              Read GCD interval, multiplier, DoT grace and 3 s tick phase from cached v2 parses.
+                              Writes brd-facts-alignment-v1; zero network, zero credentials.
               data reference  [--corpus=artifacts/fflogs] [--set=reference] [--min-parses=1]
                               [--facts=artifacts/codegen/facts.json]
                               [--sequences=<path>] [--out=<path>]
