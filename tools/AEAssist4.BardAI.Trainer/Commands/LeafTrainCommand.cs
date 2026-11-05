@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using AEAssist.ACR.BardAI.Ai;
 using AEAssist.ACR.Shared.Planning;
@@ -67,7 +68,7 @@ internal static class LeafTrainCommand
         }
 
         var report = PlanMlpTrainer.Train(examples, ValidationPercent, SealedPercent, loss);
-        var linear = FitLinearControl(examples);
+        var linear = FitLinearControl(examples, out var linearWeights);
         var blind = BlindControl(examples);
 
         Console.WriteLine(
@@ -101,6 +102,42 @@ internal static class LeafTrainCommand
         PlanModelBundleSerializer.Save(bundle, output);
 
         Console.WriteLine($"  bundle={output} hash={bundle.Hash[..16]} label={bundle.LabelUnit}");
+
+        // **报告（`PlanModelReport`）与产物一起落盘。**
+        //
+        // 没有它，`certify-model --report` 就没有输入，"训练只产开发证据、认证是另一次调用"
+        // 这条结构约束在这里断掉：产物能造出来，却永远走不到认证那一步。
+        // 三个哈希必须取**重新装载后**的值（`reloaded.Hash/FactsHash/MechanicsHash`），
+        // 不能拿内存里那份对象的：认证会逐字比对报告与产物文件的哈希，
+        // 序列化往返只要有一处不同，报告就指向一份不存在的产物。
+        //
+        // 排序一致率**在这里真算**，不是填 0：`PlanModelCertificateGate` 要求
+        // `RankingAgreement - LinearAgreement >= 0.05`，填 0 会让任何产物都过不了门，
+        // 填 1 会让任何产物都过门——两种都等于把这一栏变成常数。
+        var siblings = MeasureSiblingRanking(examples, report, linearWeights);
+        Console.WriteLine(
+            $"  rankingSibling mlp={siblings.Mlp.Describe()} linear={siblings.Linear.Describe()}"
+            + $" groups={siblings.Groups}");
+
+        var reloaded = PlanModelBundleSerializer.LoadFile(output);
+        var reportPath = Path.ChangeExtension(output, ".report.json");
+        var reportDirectory = Path.GetDirectoryName(Path.GetFullPath(reportPath))!;
+        Directory.CreateDirectory(reportDirectory);
+        var evidence = new PlanModelReport(
+            PlanModelReport.CurrentVersion,
+            reloaded.Hash,
+            reloaded.FactsHash,
+            reloaded.MechanicsHash,
+            report.Loss,
+            report.TrainCount + report.ValidationCount + report.SealedCount,
+            truncated: log.Discarded,
+            report.ValidationCount,
+            siblings.Mlp.Agreement,
+            siblings.Linear.Agreement,
+            siblings.Mlp.Comparable,
+            report.TargetScale);
+        PlanModelEvidenceSerializer.Save(PlanModelEvidenceSerializer.ToJson(evidence), reportPath);
+        Console.WriteLine($"  report={reportPath}");
 
         // 装载判据：产物必须能被**生产装载器**接受，否则后面所有读数都是幻觉。
         var verdict = PlanModelBundleLoader.Inspect(bundle, in environment);
@@ -199,7 +236,7 @@ internal static class LeafTrainCommand
     /// 岭项是**数值稳定手段**，且是固定的、可复现的，不是"调出来的超参"。
     /// </para>
     /// </summary>
-    private static ControlReading FitLinearControl(PlanTrainingExample[] examples)
+    private static ControlReading FitLinearControl(PlanTrainingExample[] examples, out double[] weights)
     {
         var rows = BuildRows(examples);
         var targets = Targets(examples);
@@ -231,14 +268,78 @@ internal static class LeafTrainCommand
                 ata[column, index] = ata[index, column];
         }
 
-        var weights = Solve(ata, atb, dimension);
+        weights = Solve(ata, atb, dimension);
         var probe = new float[dimension];
+        var solution = weights;
         return Evaluate("linear", rows, examples, (features, row) =>
         {
             Array.Copy(row, probe, dimension);
-            return Dot(weights, probe);
+            return Dot(solution, probe);
         });
     }
+
+    /// <summary>
+    /// **同父排序一致率**：把验证集里的样本按 episode 分组，让两条臂在同一批组内对上打分。
+    ///
+    /// <para>
+    /// 为什么必须"同父"：`PlanModelReport` 的 `RankingAgreement - LinearAgreement` 是认证门的
+    /// 一票（`PlanModelCertificateGate.MinimumAdvantageOverLinear`）。若允许跨 episode 比较，
+    /// 那条差值主要在说"这场战斗比那场值钱"——两臂都会答对，差值被抹平；
+    /// 而同父比较问的才是"同一局面里 A 与 B 谁更值"，那正是搜索要用的性质。
+    /// </para>
+    /// <para>
+    /// 只有验证集参与：排序一致率是**选择**读数，用训练行算它会泄漏。
+    /// </para>
+    /// </summary>
+    private static SiblingRanking MeasureSiblingRanking(
+        PlanTrainingExample[] examples,
+        PlanTrainingReport report,
+        double[] linearWeights)
+    {
+        var rows = new List<float[]>(capacity: examples.Length);
+        var targets = new List<float>(capacity: examples.Length);
+        var groups = new List<long>(capacity: examples.Length);
+        var ids = new Dictionary<string, long>(StringComparer.Ordinal);
+
+        for (var index = 0; index < examples.Length; index++)
+        {
+            if (PlanDatasetSplit.BucketOf(examples[index].EpisodeKey, ValidationPercent, SealedPercent)
+                != PlanDatasetSplit.Bucket.Validation)
+                continue;
+
+            if (!ids.TryGetValue(examples[index].EpisodeKey, out var group))
+            {
+                group = ids.Count;
+                ids.Add(examples[index].EpisodeKey, group);
+            }
+
+            rows.Add(examples[index].Features);
+            targets.Add(examples[index].Target);
+            groups.Add(group);
+        }
+
+        if (rows.Count < 2)
+            return new SiblingRanking(new PlanRankingMetric(0, 0), new PlanRankingMetric(0, 0), 0);
+
+        var featureSpan = CollectionsMarshal.AsSpan(rows);
+        var targetSpan = CollectionsMarshal.AsSpan(targets);
+        var groupSpan = CollectionsMarshal.AsSpan(groups);
+        var probe = new float[PlanFeatures.Count];
+
+        var mlp = PlanRankingEvaluator.MeasureWithinGroups(
+            featureSpan, targetSpan, groupSpan, report.Predict);
+        var linear = PlanRankingEvaluator.MeasureWithinGroups(
+            featureSpan, targetSpan, groupSpan, features =>
+            {
+                var length = Math.Min(features.Length, probe.Length);
+                features[..length].CopyTo(probe);
+                return length == linearWeights.Length ? Dot(linearWeights, probe) : 0f;
+            });
+
+        return new SiblingRanking(mlp, linear, ids.Count);
+    }
+
+    private readonly record struct SiblingRanking(PlanRankingMetric Mlp, PlanRankingMetric Linear, int Groups);
 
     /// <summary>高斯消元解 <c>A w = b</c>（带部分主元）。奇异时返回全零（= 退化成盲基线）。</summary>
     private static double[] Solve(double[,] matrix, double[] rhs, int dimension)
