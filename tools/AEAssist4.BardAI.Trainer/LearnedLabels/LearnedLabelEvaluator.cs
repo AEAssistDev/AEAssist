@@ -119,7 +119,7 @@ public static class LearnedLabelEvaluator
             cut.Moment,
             LearnedFeatureVector.Build(snapshot));
 
-        return new LearnedLabelRow(sample, candidates, bracket.Value0, bracket.Value1, best, regret, bracket.Status);
+        return new LearnedLabelRow(sample, candidates, bracket.Value0, bracket.Value1, best, regret, bracket.Status, snapshot.UnreadFields);
     }
 
     // 候选的可读描述：NONE 的动作 id 为 0；延后用下一行的动作；换目标翻转 boss/boss2；时机用实际后移量。

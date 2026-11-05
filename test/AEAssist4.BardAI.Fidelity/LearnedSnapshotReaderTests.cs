@@ -108,6 +108,35 @@ public sealed class LearnedSnapshotReaderTests
         Assert.Contains(snapshot.UnreadFields, f => f.StartsWith("MindWindCharge", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// 未读指示端到端：心神风（无声明）与 SV / Repertoire 溢出未读时，特征的未读指示 50、51、52 为 1，
+    /// 对应数值维（12、13、18–21）写 0，不是 NaN 也不是静默的 1。
+    /// </summary>
+    [Fact]
+    public void UnreadSnapshotRaisesIndicatorDimensionsAndWritesZeroValues()
+    {
+        // 放血已声明（已读），心神风 / 溢出未读。
+        var features = LearnedFeatureVector.Build(Read(NewWorld(BardSpec(BloodletterId)), 0));
+        Assert.Equal(0f, features[48]);     // 放血已读
+        Assert.Equal(1f, features[50]);     // 心神风未读
+        Assert.Equal(0f, features[12]);
+        Assert.Equal(0f, features[13]);
+        Assert.Equal(1f, features[51]);     // SV 溢出未读
+        Assert.Equal(0f, features[18]);
+        Assert.Equal(0f, features[21]);
+        Assert.Equal(1f, features[52]);     // Repertoire 溢出未读
+        Assert.Equal(0f, features[19]);
+        Assert.Equal(0f, features[20]);
+    }
+
+    /// <summary>已读指示：未声明的放血（110 不在 world 声明中）→ 指示 48 = 1；声明后（已读）→ 指示 48 = 0。同一世界仅差一条声明。</summary>
+    [Fact]
+    public void DeclaredChargeClearsItsIndicatorDimension()
+    {
+        Assert.Equal(1f, LearnedFeatureVector.Build(Read(NewWorld(), 0))[48]);
+        Assert.Equal(0f, LearnedFeatureVector.Build(Read(NewWorld(BardSpec(BloodletterId)), 0))[48]);
+    }
+
     /// <summary>占位消除：SV 未满、Repertoire 无歌（上限 0）时，溢出时刻不是 0 也不是 +∞，而是 NaN 且登记 unread。</summary>
     [Fact]
     public void OverflowIsUnreadUnlessAlreadyAtCap()

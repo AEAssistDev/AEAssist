@@ -37,6 +37,40 @@ public sealed class LearnedLabelDatasetTests
     }
 
     /// <summary>
+    /// 未读字段元信息：JSONL 每行都有 <c>unreadFields</c> 数组；内容与内存行的 <see cref="LearnedLabelRow.UnreadFields"/> 逐项一致；
+    /// 心神风无动作声明，任何切点的快照都必须登记 MindWindCharge 未读，因此每行数组非空且含该项。
+    /// </summary>
+    [Fact]
+    public void JsonlCarriesUnreadFieldsThatMatchTheSnapshot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "p2unread-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var rows = LearnedLabelEvaluator.Evaluate(SyntheticParse(), "reference", 0, statesPerParse: 3, seeds: 2);
+            Assert.NotEmpty(rows);
+            var path = Path.Combine(root, "unread.jsonl");
+            LearnedLabelDataset.Write(path, rows);
+
+            var lines = File.ReadAllLines(path);
+            Assert.Equal(rows.Count, lines.Length);
+            for (var index = 0; index < lines.Length; index++)
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(lines[index]);
+                Assert.True(doc.RootElement.TryGetProperty("unreadFields", out var field));
+                Assert.Equal(System.Text.Json.JsonValueKind.Array, field.ValueKind);
+                var written = field.EnumerateArray().Select(e => e.GetString()).ToArray();
+                Assert.Equal(rows[index].UnreadFields.ToArray(), written);
+                Assert.Contains(written, f => f is not null && f.StartsWith("MindWindCharge", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
     /// 括号手算：候选 0（参考）伤害 100、无遗留；候选 1 伤害 90、SV 100（= 1 单位）。
     /// 0 估值下参考胜（100 > 90）；1× 下单位 = 90/1 = 90，候选 1 得 90 + 90 = 180 > 100，排序翻转 → 丢弃。
     /// 另一个保留例：候选 1 伤害 120、无遗留，两种估值下都胜 → 保留。

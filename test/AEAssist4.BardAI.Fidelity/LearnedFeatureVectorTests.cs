@@ -111,6 +111,74 @@ public sealed class LearnedFeatureVectorTests
         AssertDim(v, 45, 1f);           // 存活 +∞ 饱和
         AssertDim(v, 46, 1f);           // 队友窗在场
         AssertDim(v, 47, 0.5f);         // 相位 60000 / 120000
+
+        // 未读指示 48–54：手算例的烈毒咬 / 心神风 MaxCharges=0（读不出），其余输入均已读出。
+        AssertDim(v, 48, 0f);           // 放血 MaxCharges=3，已读
+        AssertDim(v, 49, 1f);           // 烈毒咬 MaxCharges=0，读不出 → 10 维已写 0
+        AssertDim(v, 50, 1f);           // 心神风 MaxCharges=0，读不出 → 12 维已写 0
+        AssertDim(v, 51, 0f);           // SV 溢出 40000 已读
+        AssertDim(v, 52, 0f);           // Repertoire 溢出 5000 已读
+        AssertDim(v, 53, 0f);           // 烈毒咬在场且快照 1.0 已读
+        AssertDim(v, 54, 0f);           // 狂风蚀箭不在场（快照 1.0 已读）
+    }
+
+    // ── (f) 未读指示：读不出的输入数值维写 0 且指示为 1；已读（含真实 0）指示为 0 ─────────
+
+    [Fact]
+    public void UnreadInputsWriteZeroAndRaiseTheirIndicatorDimension()
+    {
+        var snapshot = HandSnapshot() with
+        {
+            BloodletterCharge = new LearnedChargeReading(-1, -1, double.NaN),
+            SoulVoiceOverflowMs = double.NaN,
+            RepertoireOverflowMs = double.NaN,
+            CausticBiteDot = new LearnedDotReading(RemainingMs: 30_000d, SnapshotMultiplier: double.NaN),
+            StormbiteDot = new LearnedDotReading(RemainingMs: 10_000d, SnapshotMultiplier: double.NaN),
+        };
+        var v = LearnedFeatureVector.Build(snapshot);
+
+        // 放血未读：充能两维写 0，指示 48 = 1。
+        AssertDim(v, 48, 1f);
+        AssertDim(v, 8, 0f);
+        AssertDim(v, 9, 0f);
+        // SV / Repertoire 溢出未读：比值与"窗前溢出"写 0，指示 51 / 52 = 1。
+        AssertDim(v, 51, 1f);
+        AssertDim(v, 18, 0f);
+        AssertDim(v, 21, 0f);
+        AssertDim(v, 52, 1f);
+        AssertDim(v, 19, 0f);
+        AssertDim(v, 20, 0f);
+        // 烈毒咬在场且快照未读：+4、+5（26、27）写 0，指示 53 = 1；剩余 / 跳数 / 续满增量等已读维保持。
+        AssertDim(v, 53, 1f);
+        AssertDim(v, 26, 0f);
+        AssertDim(v, 27, 0f);
+        AssertDim(v, 22, 2f / 3f);
+        AssertDim(v, 23, 10f / 15f);
+        // 狂风蚀箭在场（剩余 10000）且快照未读：+4、+5（35、36）写 0，指示 54 = 1；剩余与有效跳数（3 跳）仍写出。
+        AssertDim(v, 54, 1f);
+        AssertDim(v, 35, 0f);
+        AssertDim(v, 36, 0f);
+        AssertDim(v, 31, 10_000f / 45_000f);
+        AssertDim(v, 32, 3f / 15f);
+    }
+
+    [Fact]
+    public void FullyReadInputsLeaveEveryIndicatorDimensionAtZero()
+    {
+        // 所有输入组都读出（含真实 0 的充能 / 溢出）：48–54 全为 0。
+        var snapshot = HandSnapshot() with
+        {
+            CausticBiteCharge = new LearnedChargeReading(1, 1, 0d),
+            MindWindCharge = new LearnedChargeReading(0, 2, 45_000d),
+            SoulVoice = 100,
+            Repertoire = 5,
+        };
+        var v = LearnedFeatureVector.Build(snapshot);
+        for (var index = 48; index <= 54; index++)
+            AssertDim(v, index, 0f);
+        // 真实 0 与读不出区分：心神风 0/2 已读，充能层数维为 0 但指示为 0；满层倒计时 45000/60000 = 0.75。
+        AssertDim(v, 12, 0f);
+        AssertDim(v, 13, 0.75f);
     }
 
     [Fact]
@@ -141,7 +209,7 @@ public sealed class LearnedFeatureVectorTests
     [Fact]
     public void LengthEqualsFeatureCountAndNamesAgree()
     {
-        Assert.Equal(48, LearnedFeatureVector.FeatureCount);
+        Assert.Equal(55, LearnedFeatureVector.FeatureCount);
         Assert.Equal(LearnedFeatureVector.FeatureCount, LearnedFeatureVector.Build(HandSnapshot()).Length);
         Assert.Equal(LearnedFeatureVector.FeatureCount, LearnedFeatureVector.FeatureNames.Count);
         Assert.Throws<ArgumentException>(() =>
@@ -220,6 +288,8 @@ public sealed class LearnedFeatureVectorTests
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
+    //
+    // 注：(f) 的未读指示用例与 SnapshotReaderTests 的端到端用例共同钉住 48–54 的语义。
 
     private static void AssertDim(float[] v, int index, float expected) =>
         Assert.True(
