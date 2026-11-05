@@ -832,6 +832,18 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 都不填它，默认必须等于"窗开着"，否则那些路径一夜之间失去所有爆发开关。
             if (state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(in spec))
                 continue;
+
+            // **锚序门**（P2.2）：非锚的开关只在锚已经挂着时才进候选域。
+            //
+            // 与上面的窗外门、下面的续期门同一条理由：它们都**合法**，只是不该由规划器挑。
+            // 实测（2026-11-05，lindwurm `eval kpi --opener=none`）：光明神的最终乐章在
+            // 122700 就开了，猛者到 124600 才开，于是第 2 个窗 `[129700..142700)` 只有
+            // 13 秒 / 5 个 GCD——三条 20 秒 buff 的交集被"先开的那条"白烧掉了一段。
+            // 把非锚开关压到锚之后再进候选，`own-buff-align-share` 0.738806 → 1.0、
+            // `burst-window-actions` 18 → 19（窗更短但每窗补的项更少），
+            // 全局回归条数 11 → 10。
+            if (state.BurstWindowKnown && !BardBurstAnchor.MayOffer(in state, in spec))
+                continue;
             if (BardActionTable.RequiresHostileTarget(spec))
             {
                 for (var index = 0; index < targetCount; index++)
