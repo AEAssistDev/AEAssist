@@ -50,6 +50,36 @@ public static class BardSafetyPolicy
     }
 
     /// <summary>
+    /// **这一拍必须补 DoT**：与 <see cref="MustRefresh(in BardRollout, in BardState, long)"/> 同一组判据，
+    /// 但直接读当帧的 <see cref="BardState"/>。
+    ///
+    /// <para>
+    /// 两层链路里没有 rollout：L1 只对"这一发立刻兑现多少"定价，不模拟未来格。所以安全层改成读帧上
+    /// 已经有的四个剩余（两条 DoT + 三件爆发里最后掉的那件）和两条快照倍率——它们在根 rollout 上
+    /// 与 <see cref="BardRollout.Start"/> 铺进去的值逐位相同，两条路径因此不会给出相反答案。
+    /// </para>
+    /// </summary>
+    /// <param name="state">这一拍的状态（读剩余与快照倍率）。</param>
+    /// <param name="safetyMs">安全冗余（毫秒）；≤ 0 表示关掉这条强制。</param>
+    public static bool MustRefresh(in BardState state, long safetyMs)
+    {
+        if (safetyMs <= 0 || state.CausticRemainingMs <= 0 || state.StormRemainingMs <= 0)
+            return false;
+
+        var low = Math.Min(state.CausticRemainingMs, state.StormRemainingMs);
+        if (state.Song == BardSong.ArmysPaeon && low <= safetyMs)
+            return true;
+
+        var lastBuff = Math.Max(
+            state.RagingRemainingMs,
+            Math.Max(state.BattleVoiceRemainingMs, state.RadiantFinaleRemainingMs));
+        if (lastBuff <= 0 || lastBuff > safetyMs)
+            return false;
+        var mNow = BardDamageModel.CurrentMultiplier(in state);
+        return mNow > state.CausticSnapshotMultiplier || mNow > state.StormSnapshotMultiplier;
+    }
+
+    /// <summary>
     /// **设置秒数 → 安全冗余毫秒**：夹到 0–5 秒再四舍五入。非有限值（`NaN` / `±Infinity`）与非正数
     /// 一律按 0（= 关掉这条强制）。
     /// </summary>

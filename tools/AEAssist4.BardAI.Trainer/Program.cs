@@ -26,7 +26,7 @@ internal static class Program
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
         "stability", "e2e", "ratio", "deviants", "fit-candidates", "leaf-log", "leaf-train", "r-read", "prefix-cost", "learned-ceiling",
-        "pi0", "p2-labels", "p2-train", "p2-dagger", "p2-diag", "greedy", "two-layer",
+        "pi0", "p2-labels", "p2-train", "p2-dagger", "p2-diag", "greedy", "two-layer", "two-layer-shadow",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -60,6 +60,10 @@ internal static class Program
         // `eval two-layer`（两层架构 L1 的 G0 读数）：与 greedy 同参数面，走同一套世界与口径。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerEvalCommand.Run(args);
+
+        // `eval two-layer-shadow`（W4 影子对照）：同场景跑旧链与新链，比动作谱与威力。
+        if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer-shadow", StringComparison.OrdinalIgnoreCase))
+            return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerShadowCommand.Run(args);
 
         // `two-layer-train`（反事实 DAgger 训练 L2 位策略）：不挂在 eval 下，因为它写模型文件。
         if (mode.Equals("two-layer-train", StringComparison.OrdinalIgnoreCase))

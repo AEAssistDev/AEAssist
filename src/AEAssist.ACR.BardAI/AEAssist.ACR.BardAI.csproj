@@ -43,6 +43,10 @@
          宿主那里只有一个 DLL。逻辑名与 `BardCandidatePriorResource.ResourceName` 一致。 -->
     <EmbeddedResource Include="Resources\candidate-prior.json"
                       LogicalName="AEAssist.ACR.BardAI.candidate-prior.json" />
+    <!-- **L2 位策略**（`two-layer-train` 的产物）：指挥层唯一的模型参数。同样是嵌入资源，
+         逻辑名与 `DirectivePolicyResource.ResourceName` 一致；产物是纯文本、逐字节可复现。 -->
+    <EmbeddedResource Include="Resources\directive-policy.txt"
+                      LogicalName="AEAssist.ACR.BardAI.directive-policy.txt" />
   </ItemGroup>
   <!-- 起手序列与 plan 序列机是独立源码（`src/AEAssist.ACR.Shared/`）：链接进本程序集而不是引用工程
        ——ACR 包必须是单个 DLL，跨包引用会让 ALC 里的类型身份分叉。训练器的对照组读同一份形状。 -->

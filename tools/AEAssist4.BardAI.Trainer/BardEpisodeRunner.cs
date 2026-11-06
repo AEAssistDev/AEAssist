@@ -201,11 +201,17 @@ public sealed class BardEpisodeRunner
     /// 重放 host 的"这一发就绪了吗"必须读同一个世界的读数，先建 host 再建世界就做不到这一点。
     /// 场景控制是全新的一份（重放没有手动控制设定），诊断按"没有策略"处理。
     /// </summary>
+    /// <param name="control">
+    /// 这一场的控制层。默认 null = 自建一份（所有既有调用点逐位不变）。**影子对照必须传**：
+    /// 场景开关（关爆发 / 关 DoT / 禁用名单）写在 <see cref="Run"/> 拿到的那份对象上，
+    /// 而 rotation 若读另一份控制层，"关掉爆发"这场就完全不生效、对新链不公平。
+    /// </param>
     public BardEpisodeRunner(
         Func<SimulatedCombatWorld, IRotationCallbackHost> createRotation,
         bool pullReady = true,
-        long? gcdDurationMs = null)
-        : this(null, null, new BardControl(), pullReady, null, createRotation, gcdDurationMs)
+        long? gcdDurationMs = null,
+        BardControl? control = null)
+        : this(null, null, control ?? new BardControl(), pullReady, null, createRotation, gcdDurationMs)
     {
     }
     // 两个公开构造的公共部分。`policy` 为 null = 这一场的决策不由 `BardPolicy` 做

@@ -1,0 +1,293 @@
+using AEAssist.ACR.BardAI;
+using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.Shared.Planning;
+using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests.Bard;
+
+/// <summary>
+/// **W2 的验收网**：把旧链代劳的四件协议与安全职责（约束集、死亡恢复的爆发保持、织入预算、
+/// 伶牙俐齿安全冗余）钉在 <see cref="BardTwoLayerResolver"/> 上。
+///
+/// <para>
+/// 每条都成对：织入预算"满了不出手"必须同时"没满就出手"，安全层"该补时必须补"必须同时
+/// "关掉这条强制就不补"，手动关闭"禁了就不出"必须同时"不禁就出"。只测前一半的话，
+/// 一个永远不出手的实现能让整组测试通过。
+/// </para>
+/// </summary>
+public sealed class TwoLayerSafetyTests
+{
+    // ── 织入预算 ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// **一格 GCD 里宿主报剩余织入容量为 0 时，oGCD 车道不出手。**
+    ///
+    /// <para>
+    /// 内核只判"这一帧还有没有槽"（`WeaveSlotsAvailable`），它不随本格已交出的发数递减，
+    /// 所以这条预算必须由 resolver 自己按宿主的 `RemainingWeaveCapacity` 与 GCD 周期计数箍住。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheWeaveBudgetStopsASubmissionWhenTheHostReportsNoCapacity()
+    {
+        var spent = NewResolver(directive: PartyFire);
+        var blocked = Resolve(spent, Frame(remainingWeaveCapacity: 0), PlanActionKind.Ogcd);
+        Assert.Equal(ResolverOutcome.NoDecision, blocked.Outcome);
+        Assert.False(spent.HasOgcd);
+        Assert.True(spent.WeaveBudgetRejections > 0, "the rejection must be counted");
+
+        // 反向对照：同一帧但容量回来了就必须出手（否则"永远不出手"也能让上一句通过）。
+        var open = NewResolver(directive: PartyFire);
+        Assert.Equal(
+            ResolverOutcome.Execute,
+            Resolve(open, Frame(), PlanActionKind.Ogcd).Outcome);
+        Assert.True(open.HasOgcd);
+    }
+
+    // ── 手动关闭（约束集） ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// **玩家手动关掉爆发时，三个爆发开关根本不进候选域**（不是"提出来再被拒"）。
+    ///
+    /// <para>
+    /// 旧链在 `TryResolveFirstIntent` 里以 `burst-switch-held` 拒掉，读数上表现为"方案提了但没落地"。
+    /// 两层只有一个决策者，所以改成候选域过滤：约束集由 `BardConstraintSource` 每帧重建，
+    /// `BardPlanningKernel.IsLegal` 读同一份集合，L1 于是看不见它们。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AManualBurstBanKeepsTheSwitchesOutOfTheCandidates()
+    {
+        // 对照组：没关爆发时，Party 组点着 → L1 交爆发开关（Fire 候选优先，并列取目录序号小者）。
+        var open = NewResolver(directive: PartyFire);
+        Assert.Equal(ResolverOutcome.Execute, Resolve(open, Frame(), PlanActionKind.Ogcd).Outcome);
+        Assert.Equal(BardAction.RagingStrikes, open.LastOgcd);
+
+        // 关掉爆发：同一帧、同一位图，必须交不出任何爆发开关。
+        var control = new BardControl();
+        control.ApplySettings(burstDisabled: true, dotDisabled: false, banned: 0);
+        var banned = NewResolver(directive: PartyFire, control: control);
+        Resolve(banned, Frame(), PlanActionKind.Ogcd);
+        Assert.False(
+            banned.HasOgcd && IsBurstSwitch(banned.LastOgcd),
+            $"a burst switch must never be submitted while the player has it switched off (got {banned.LastOgcd})");
+    }
+
+    // ── 伶牙俐齿安全冗余 ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// **军神期间两条 DoT 快断时，安全层把这一格改判成伶牙俐齿**，并记一次改判。
+    ///
+    /// <para>
+    /// 判据在 `BardSafetyPolicy.MustRefresh(in BardState, safetyMs)`：不是"伶牙俐齿收益高"，
+    /// 而是"再晚就补不到原来那份"。所以这里钉的是改判本身——关掉冗余（0）时改判计数必须为 0，
+    /// 否则一个"永远优先伶牙俐齿"的实现也能让前一句通过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheIronJawsSafetyLayerOverridesTheGreedyChoice()
+    {
+        var forced = NewResolver(directive: ReleaseEverything);
+        Assert.Equal(
+            ResolverOutcome.Execute,
+            Resolve(forced, DotsAboutToLapse(), PlanActionKind.Gcd, ironJawsSafetyMs: 2_000).Outcome);
+        Assert.Equal(BardAction.IronJaws, forced.LastGcd);
+        Assert.Equal(1, forced.IronJawsOverrides);
+
+        var off = NewResolver(directive: ReleaseEverything);
+        Resolve(off, DotsAboutToLapse(), PlanActionKind.Gcd, ironJawsSafetyMs: 0);
+        Assert.Equal(0, off.IronJawsOverrides);
+    }
+
+    // ── 死亡恢复的爆发保持 ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// **刚开完爆发就死、复活之后，三个爆发开关不许立刻补开**（等到下一个 120 秒周期）。
+    ///
+    /// <para>
+    /// 这条判据在旧链里是 `BardResolver.TryResolveFirstIntent` 的 `burst-switch-held` 拒绝；
+    /// 两层没有第二决策者，所以改成把这三个开关从候选域里剔掉（`ApplySafetyLayer`）。
+    /// 这里同时钉住反向对照：同一套帧、只是死前没有爆发 buff 时，Party 位点着就必须交得出开关
+    /// ——否则一个"永远不交爆发"的实现也能让前一句通过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ADiedDuringBurstHoldsTheSwitchesUntilTheNextCycle()
+    {
+        // 死前刚开完爆发（猛者还在身上）→ 复活后保持。
+        var held = AfterDyingWithBurstOpen();
+        Assert.True(held.Recovery.BurstSwitchesHeld, "dying right after opening burst must arm the hold");
+        Resolve(held.Resolver, Frame(nowMs: 9_500), PlanActionKind.Ogcd);
+        Assert.False(
+            held.Resolver.HasOgcd && IsBurstSwitch(held.Resolver.LastOgcd),
+            $"a held burst switch must not be submitted after resurrection (got {held.Resolver.LastOgcd})");
+        Assert.True(held.Resolver.RecoveryVetoes > 0, "the veto must be counted");
+
+        // 反向对照：死前没开过爆发 → 同样的复活帧必须交得出开关。
+        var open = AfterDyingWithoutBurst();
+        Assert.False(open.Recovery.BurstSwitchesHeld);
+        Assert.Equal(ResolverOutcome.Execute, Resolve(open.Resolver, Frame(nowMs: 9_500), PlanActionKind.Ogcd).Outcome);
+        Assert.Equal(BardAction.RagingStrikes, open.Resolver.LastOgcd);
+    }
+
+    // ── 夹具 ────────────────────────────────────────────────────────────────
+
+    // 全部 Fire 组关、全部 Release 组开：L1 只在释放组里按 Gain 选（等于"纯贪心"）。
+    private static BardDirectiveSource ReleaseEverything =>
+        static (in PlannerState _, PlanActionKind _) => BardDirective.ReleaseEverything;
+
+    // Party 位点着：爆发开关成为 Fire 候选，L1 一定先打它（Fire 优先于任何 Gain）。
+    private static BardDirectiveSource PartyFire =>
+        static (in PlannerState _, PlanActionKind _) =>
+            BardDirective.ReleaseEverything.With(BardDirectiveGroup.Party, true);
+
+    private static bool IsBurstSwitch(BardAction action) =>
+        action is BardAction.RagingStrikes or BardAction.BattleVoice or BardAction.RadiantFinale;
+
+    private static BardTwoLayerResolver NewResolver(
+        BardDirectiveSource? directive = null,
+        BardControl? control = null,
+        BardRecoveryController? recovery = null) =>
+        new(
+            new BardObservation(),
+            control ?? new BardControl(),
+            new BardSessionMemory(),
+            recovery ?? new BardRecoveryController(),
+            new BardDiagnostics(),
+            new PlanConstraintSet(),
+            net: null,
+            directiveSource: directive ?? ReleaseEverything);
+
+    private static ResolverResult Resolve(
+        BardTwoLayerResolver resolver,
+        ICombatFrame frame,
+        PlanActionKind lane,
+        long ironJawsSafetyMs = BardSafetyPolicy.DefaultIronJawsSafetyMs)
+    {
+        var config = new BardTwoLayerConfig
+        {
+            Timeline = BardTimeline.Empty,
+            IronJawsSafetyMs = ironJawsSafetyMs,
+        };
+        return lane is PlanActionKind.Ogcd
+            ? resolver.ResolveOgcd(frame, context: null, in config)
+            : resolver.ResolveGcd(frame, context: null, in config);
+    }
+
+    /// <summary>一格刚转好、两个织入槽都在的帧（`remainingWeaveCapacity` 可压成 0）。</summary>
+    private static ICombatFrame Frame(int remainingWeaveCapacity = 2, long nowMs = 3_000) =>
+        BuildFrame(nowMs, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity);
+
+    /// <summary>军神期间两条 DoT 各剩 1 / 2 秒的帧：安全层判据的"快断"分支。</summary>
+    private static ICombatFrame DotsAboutToLapse() =>
+        BuildFrame(nowMs: 3_000, song: BardSong.ArmysPaeon, causticMs: 1_000, stormMs: 2_000, remainingWeaveCapacity: 2);
+
+    // 死前开着爆发（猛者还在身上）→ 走死亡恢复的"刚开完爆发"那一档。
+    private static (BardTwoLayerResolver Resolver, BardRecoveryController Recovery) AfterDyingWithBurstOpen() =>
+        AfterDying(raging: true);
+
+    // 死前没开过爆发 → 同一时刻复活时三件开关都该能交。
+    private static (BardTwoLayerResolver Resolver, BardRecoveryController Recovery) AfterDyingWithoutBurst() =>
+        AfterDying(raging: false);
+
+    /// <summary>
+    /// 走完"活 → 死 → 复活"三帧，返回复活后的 resolver。
+    ///
+    /// <para>
+    /// 三帧必须各换一个时刻：`Refresh` 同一帧时刻只跑一次，用同一个 `nowMs` 喂三次等于只喂了第一次。
+    /// 死亡判定读的是死前最后一帧的观测（`RecordLiveState`），所以第一帧必须是"活着且如实带着爆发"。
+    /// </para>
+    /// </summary>
+    private static (BardTwoLayerResolver Resolver, BardRecoveryController Recovery) AfterDying(bool raging)
+    {
+        var recovery = new BardRecoveryController();
+        var resolver = NewResolver(directive: PartyFire, recovery: recovery);
+
+        // ① 活着：爆发（或不爆发）的最后一帧。
+        Resolve(resolver, BuildFrame(3_000, BardSong.None, 0, 0, 2, raging: raging), PlanActionKind.Gcd);
+
+        // ② 死亡帧：玩家不可出手，状态机在这里记下死前相位。
+        Resolve(resolver, BuildFrame(5_000, BardSong.None, 0, 0, 2, dead: true), PlanActionKind.Gcd);
+
+        // ③ 复活帧：DoT 门已过（复活窗内的 DoT 由约束集挡，这里只关心爆发开关）。
+        Resolve(resolver, BuildFrame(9_000, BardSong.None, 0, 0, 2), PlanActionKind.Gcd);
+        Assert.False(recovery.IsDead, "the fixture must end alive");
+        Assert.Equal(1, recovery.ResurrectionCount);
+
+        return (resolver, recovery);
+    }
+
+    private static ICombatFrame BuildFrame(
+        long nowMs,
+        BardSong song,
+        long causticMs,
+        long stormMs,
+        int remainingWeaveCapacity,
+        bool dead = false,
+        bool raging = false)
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = nowMs;
+        harness.Player = harness.Player!.Value with { IsDead = dead };
+        harness.Gauge = new JobGaugePayload(JobGaugeKind.Bard, 1, new BardGauge(
+            song,
+            song is BardSong.None ? 0 : 30_000,
+            0,
+            0,
+            BardCoda.None,
+            BardCoda.None,
+            BardCoda.None));
+
+        // 动作状态表必须喂进去：投影层只从 `frame.ActionStates` 才知道复唱组有几层充能，
+        // 空表会让所有动作以"no charge left"被拒。
+        harness.ConfigureActions([.. BardActions.Catalog.Entries.Select(entry => new ActionSamplerEntry(
+            entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution))]);
+
+        // 目标要显式声明敌对且存活：`FrameQuery.HasAttackableTarget` 要求 `IsHostile == true`。
+        harness.Entities.Clear();
+        harness.Entities.Add(new EntitySnapshot(
+            7, 1, CombatEntityCategory.Hostile, default, 1, 0, null, null, null, null,
+            IsTargetable: true, IsHostile: true, IsDead: false, InCombat: true,
+            CurrentHp: 1_000_000, MaxHp: 1_000_000, CurrentMp: 0, MaxMp: 0, CurrentTargetObjectId: null));
+
+        // DoT 挂在目标身上、爆发挂在自己身上；施加者都是玩家自己（`OwnedStatusRemaining` 的判据）。
+        harness.Statuses.Clear();
+        if (causticMs > 0)
+            harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.CausticBite, 1, causticMs, 1));
+        if (stormMs > 0)
+            harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.Stormbite, 1, stormMs, 1));
+        if (raging)
+            harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.RagingStrikes, 1, 15_000, 1));
+
+        ICombatFrame captured = null!;
+        Assert.True(harness.Publish(frame =>
+        {
+            captured = frame with
+            {
+                ExecutionWindow = new ExecutionWindow(
+                    GcdCycle: 1,
+                    GcdDurationMs: 2_500,
+                    GcdRemainingMs: 0,
+                    GcdQueueOpenMs: 0,
+                    AnimationLockRemainingMs: 0,
+                    EstimatedLatencyMs: 0,
+                    SafetyMarginMs: 0,
+                    WeaveLockBudgetMs: 600,
+                    WeavesThatFit: 2,
+                    AllowedWeaves: 2,
+                    ConfirmedWeaveCount: 0,
+                    SubmittedWeaveReservations: 0,
+                    SubmittedReservations: 0,
+                    RemainingWeaveCapacity: remainingWeaveCapacity,
+                    CanSubmitGcd: true,
+                    OgcdQueueOpen: true,
+                    CanSubmitOgcd: true,
+                    SecondHalfOpen: false,
+                    ClosedForCycle: false),
+            };
+        }));
+        return captured;
+    }
+}

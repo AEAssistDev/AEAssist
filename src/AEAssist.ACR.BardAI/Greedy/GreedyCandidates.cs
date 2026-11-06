@@ -54,6 +54,7 @@ public static class GreedyCandidates
             if (verdict is BardDirectiveVerdict.Skip)
                 continue;
             var isFire = verdict is BardDirectiveVerdict.Fire;
+            var isAoe = (definition.Tags & BardActionTag.Aoe) != 0;
 
             if (BardActionTable.RequiresHostileTarget(spec))
             {
@@ -63,12 +64,20 @@ public static class GreedyCandidates
                         continue;
                     total += Emit(
                         kernel, in state, catalog, actionId, lane, isFire,
-                        PlanTarget.EnemyOf(state.Enemies[enemy].Identity), destination, ref written);
+                        PlanTarget.EnemyOf(state.Enemies[enemy].Identity), isAoe ? CoverageFactor(in state, enemy) : 1,
+                        destination, ref written);
                 }
             }
             else
             {
-                total += Emit(kernel, in state, catalog, actionId, lane, isFire, PlanTarget.Self, destination, ref written);
+                // 不带敌对目标形状的动作走自身目标，但**群体技能仍然要按覆盖数放大**：
+                // 目录里 `Ladonsbite` / `Shadowbite` 声明的是 Self（事实表里它们也没有 target 侧
+                // 状态，内核因此只接受 `PlanTarget.Self`），而它们的伤害实际落在"当前目标周围"。
+                // 覆盖数取槽 0（= 当前目标）那一格——那正是这发会落在的位置。
+                total += Emit(
+                    kernel, in state, catalog, actionId, lane, isFire, PlanTarget.Self,
+                    isAoe ? CurrentTargetCoverage(in state) : 1,
+                    destination, ref written);
             }
         }
 
@@ -85,6 +94,7 @@ public static class GreedyCandidates
         PlanActionKind lane,
         bool isFire,
         PlanTarget target,
+        int coverage,
         Span<GreedyCandidate> destination,
         ref int written)
     {
@@ -96,10 +106,29 @@ public static class GreedyCandidates
         if (!float.IsFinite(gain))
             return 0;
 
+        // **群体技能按覆盖数放大**：`PlanEnemySlot.AoeCoverage` 是投影层用一次圆判定数出来的
+        // "以这个敌人为圆心能打到几个"（0 = 没算过，按单体处理）。旧链在 `BardDamageModel`
+        // 里也用 `Math.Max(1, HostileCount)` 放大同一批动作，这里沿用同一口径——
+        // 训练器是单目标场景（覆盖恒 1），所以读数口径不变。
+        if (coverage > 1)
+            gain *= coverage;
+
         if (written < destination.Length)
-            destination[written++] = new GreedyCandidate(catalog, in action, gain, isFire);
+            destination[written++] = new GreedyCandidate(catalog, in action, gain, isFire, coverage);
         return 1;
     }
+
+    // 群体技能以这个敌人为中心能打到几个。0（没算过）按 1 处理，见 `PlanEnemySlot.AoeCoverage`。
+    private static int CoverageFactor(in PlannerState state, int enemy)
+    {
+        var coverage = state.Enemies[enemy].AoeCoverage;
+        return coverage <= 1 ? 1 : coverage;
+    }
+
+    // 自身目标的群体技能落在"当前目标周围"，所以覆盖数取槽 0。槽 0 不是当前目标（投影层
+    // 保证当前目标先占槽 0，这里的兜底只是防投影退化）时按单体处理。
+    private static int CurrentTargetCoverage(in PlannerState state) =>
+        state.EnemyCount > 0 ? CoverageFactor(in state, 0) : 1;
 
     // 车道只按目录标签分：标签是静态事实，和词表/权重同源。
     private static bool LaneMatches(in BardActionDef definition, PlanActionKind lane) => lane switch
