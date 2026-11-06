@@ -25,6 +25,9 @@ public sealed record LearnedPolicyTrainingConfig
     /// <summary>regret 权重下限（潜在威力单位，须 &gt; 0）。</summary>
     public double WeightFloor { get; init; } = 1.0d;
 
+    /// <summary>样本权重模式；默认 <see cref="WeightMode.MaxRegretFloor1"/>（P2-c 口径），<see cref="WeightMode.Uniform1"/> 为恒 1 对照。</summary>
+    public WeightMode WeightMode { get; init; } = WeightMode.MaxRegretFloor1;
+
     /// <summary>校验超参合法性；非法抛 <see cref="ArgumentOutOfRangeException"/>。</summary>
     public void Validate()
     {

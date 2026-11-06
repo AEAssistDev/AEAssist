@@ -1,3 +1,4 @@
+using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Learned;
 using AEAssist4.BardAI.Trainer.Policy;
 using Xunit;
@@ -90,6 +91,37 @@ public sealed class LearnedPolicyTests
         for (var c = 0; c < 3; c++)
             model.Weights[c * LearnedFeatureVector.FeatureCount + 18] += 123.0d;
         Assert.Equal(scoreBefore, model.Score(x, 0), precision: 12);
+    }
+
+    // 权重模式：Uniform1 下每个样本权重恒为 1；默认 MaxRegretFloor1 下权重 = max(regret 最大值, 1)（1 为下限）。
+    // 词表只含 NONE 候选（闭环可实现），所有行标签都落在词表内，便于只检查权重。
+    [Fact]
+    public void WeightModeUniform1GivesEverySampleWeightOneAndDefaultIsMaxRegretFloor()
+    {
+        var noneCandidate = new LearnedLabelCandidate(LearnedCeilingCandidateKind.None, 0, null, 0);
+        var rows = new[] { 2.5d, 0.4d, 0d }
+            .Select(regretMax => new LearnedLabelRow(
+                new LearnedLabelStateSample("reference", 1, 0, 0, LearnedLabelMoment.WindowStart, new float[LearnedFeatureVector.FeatureCount]),
+                [noneCandidate],
+                [0d],
+                [0d],
+                0,
+                [regretMax],
+                LearnedLabelBracketStatus.Kept,
+                []))
+            .ToList();
+        var vocabulary = LearnedPolicyCandidateVocabulary.FromRows(rows);
+        Assert.Equal(1, vocabulary.Count);
+
+        // Uniform1：三行权重都是 1（包括 regret = 2.5 的行）。
+        var uniform = LearnedPolicySampleBuilder.Build("reference", rows, vocabulary, 1d, WeightMode.Uniform1);
+        Assert.Equal(3, uniform.Samples.Count);
+        Assert.All(uniform.Samples, sample => Assert.Equal(1d, sample.Weight));
+
+        // 默认：max(regret, 1) → 2.5、1、1。
+        var defaults = LearnedPolicySampleBuilder.Build("reference", rows, vocabulary, weightFloor: 1d);
+        Assert.Equal([2.5d, 1d, 1d], defaults.Samples.Select(sample => sample.Weight).ToArray());
+        Assert.Equal(new LearnedPolicyTrainingConfig().WeightMode, WeightMode.MaxRegretFloor1);
     }
 
     // 合成样本：每行若干非零特征，标签随机但确定（SplitMix 种子），用于确定性测试。

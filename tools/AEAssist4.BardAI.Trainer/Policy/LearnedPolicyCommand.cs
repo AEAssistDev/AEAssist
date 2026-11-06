@@ -9,6 +9,7 @@ namespace AEAssist4.BardAI.Trainer.Policy;
 /// <summary>
 /// `eval p2-train`（P2-c 学习策略训练 + 闭环 held-out）：在 reference + reference-101 的已保留标签上训练（regret 加权 softmax 交叉熵），
 /// reference-102 仅做验证与闭环（20 副本，口径同 π₀）。参数在 CliOptions 之前解析（见 <see cref="LearnedPolicyArgs"/>）。
+/// `--weight=max-regret|uniform` 选择样本权重（默认 max-regret，即 P2-c 口径；uniform 为恒 1 对照）。
 /// 退出码：参数错误 / 缺标签或缺参考 → 2；否则 0（读数写在报告里，不靠退出码判定达标）。
 /// </summary>
 internal static class LearnedPolicyCommand
@@ -67,11 +68,11 @@ internal static class LearnedPolicyCommand
         var vocabulary = LearnedPolicyCandidateVocabulary.FromRows(trainRows);
 
         var trainBatches = LearnedPolicyConstants.TrainSets
-            .Select(set => LearnedPolicySampleBuilder.Build(set, rowsBySet[set], vocabulary, config.WeightFloor))
+            .Select(set => LearnedPolicySampleBuilder.Build(set, rowsBySet[set], vocabulary, config.WeightFloor, config.WeightMode))
             .ToList();
         var trainSamples = trainBatches.SelectMany(batch => batch.Samples).ToList();
         var heldBatch = LearnedPolicySampleBuilder.Build(
-            LearnedPolicyConstants.HeldOutSet, rowsBySet[LearnedPolicyConstants.HeldOutSet], vocabulary, config.WeightFloor);
+            LearnedPolicyConstants.HeldOutSet, rowsBySet[LearnedPolicyConstants.HeldOutSet], vocabulary, config.WeightFloor, config.WeightMode);
 
         var trained = LearnedPolicyTrainer.Train(trainSamples, vocabulary.Count, config);
         var model = trained.Model;
@@ -110,7 +111,9 @@ internal static class LearnedPolicyCommand
                 $"0x{config.Seed:X}",
                 $"0x{config.Seed ^ LearnedPolicyConstants.ShuffleSalt:X}",
                 config.WeightFloor,
-                "w = max(regret 向量最大值, WeightFloor)；regret = 候选种子均值 − 参考种子均值（按 0 估值）"),
+                config.WeightMode == WeightMode.Uniform1
+                    ? "w = 1（对照：Uniform1，不看 regret）；regret = 候选种子均值 − 参考种子均值（按 0 估值）"
+                    : "w = max(regret 向量最大值, WeightFloor)；regret = 候选种子均值 − 参考种子均值（按 0 估值）"),
             CandidateCount: vocabulary.Count,
             Features: model.Features,
             ParameterCount: model.ParameterCount,

@@ -10,7 +10,7 @@ namespace AEAssist4.BardAI.Trainer.Policy;
 /// <param name="Remaining">剥离 P2 键后的参数，原序保留。</param>
 internal sealed record LearnedPolicyArgs(LearnedPolicyTrainingConfig Config, string[] Remaining)
 {
-    /// <summary>拆分 args：识别 --epochs= --batch= --lr= --l2= --seed= --floor=，其余原样保留。非法值抛 <see cref="ArgumentException"/>。</summary>
+    /// <summary>拆分 args：识别 --epochs= --batch= --lr= --l2= --seed= --floor= --weight=，其余原样保留。非法值抛 <see cref="ArgumentException"/>。</summary>
     public static LearnedPolicyArgs Split(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -20,6 +20,7 @@ internal sealed record LearnedPolicyArgs(LearnedPolicyTrainingConfig Config, str
         var l2 = new LearnedPolicyTrainingConfig().L2;
         var seed = new LearnedPolicyTrainingConfig().Seed;
         var floor = new LearnedPolicyTrainingConfig().WeightFloor;
+        var weightMode = new LearnedPolicyTrainingConfig().WeightMode;
         var remaining = new List<string>();
         foreach (var arg in args)
         {
@@ -35,6 +36,8 @@ internal sealed record LearnedPolicyArgs(LearnedPolicyTrainingConfig Config, str
                 floor = ParseDouble(arg, "--floor=");
             else if (arg.StartsWith("--seed=", StringComparison.Ordinal))
                 seed = ParseSeed(arg["--seed=".Length..]);
+            else if (arg.StartsWith("--weight=", StringComparison.Ordinal))
+                weightMode = ParseWeightMode(arg["--weight=".Length..]);
             else
                 remaining.Add(arg);
         }
@@ -47,6 +50,7 @@ internal sealed record LearnedPolicyArgs(LearnedPolicyTrainingConfig Config, str
             L2 = l2,
             Seed = seed,
             WeightFloor = floor,
+            WeightMode = weightMode,
         };
         config.Validate();
         return new LearnedPolicyArgs(config, remaining.ToArray());
@@ -65,6 +69,14 @@ internal sealed record LearnedPolicyArgs(LearnedPolicyTrainingConfig Config, str
             throw new ArgumentException($"{key} expects a number, got '{arg[key.Length..]}'.");
         return value;
     }
+
+    // 权重模式：max-regret（默认，P2-c 口径）或 uniform（对照，恒为 1）。
+    private static WeightMode ParseWeightMode(string text) => text switch
+    {
+        "max-regret" => WeightMode.MaxRegretFloor1,
+        "uniform" => WeightMode.Uniform1,
+        _ => throw new ArgumentException($"--weight expects max-regret|uniform, got '{text}'."),
+    };
 
     // 种子支持 0x 十六进制或十进制。
     private static ulong ParseSeed(string text)

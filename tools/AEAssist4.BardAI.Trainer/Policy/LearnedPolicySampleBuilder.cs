@@ -6,12 +6,14 @@ namespace AEAssist4.BardAI.Trainer.Policy;
 /// </summary>
 public static class LearnedPolicySampleBuilder
 {
-    /// <summary>构建一个集的样本。标签不在词表内的行计入 <see cref="LearnedPolicySampleBatch.DroppedLabelOutOfVocab"/>。</summary>
+    /// <summary>构建一个集的样本。标签不在词表内的行计入 <see cref="LearnedPolicySampleBatch.DroppedLabelOutOfVocab"/>。
+    /// <paramref name="mode"/> 缺省为 <see cref="WeightMode.MaxRegretFloor1"/>（既有调用点不变）；<see cref="WeightMode.Uniform1"/> 时权重恒为 1。</summary>
     public static LearnedPolicySampleBatch Build(
         string set,
         IEnumerable<LearnedLabelRow> rows,
         LearnedPolicyCandidateVocabulary vocabulary,
-        double weightFloor)
+        double weightFloor,
+        WeightMode mode = WeightMode.MaxRegretFloor1)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(vocabulary);
@@ -41,7 +43,8 @@ public static class LearnedPolicySampleBuilder
             }
 
             var maxRegret = row.Regret.Length == 0 ? 0d : row.Regret.Max();
-            var weight = Math.Max(maxRegret, weightFloor);
+            // 对照模式 Uniform1：权重恒为 1；默认模式：max(regret 最大值, floor)。
+            var weight = mode == WeightMode.Uniform1 ? 1d : Math.Max(maxRegret, weightFloor);
             var hasUnread = false;
             for (var i = LearnedPolicyConstants.UnreadFirstIndex; i <= LearnedPolicyConstants.UnreadLastIndex; i++)
             {
