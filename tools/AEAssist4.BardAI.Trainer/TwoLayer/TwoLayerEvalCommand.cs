@@ -1,7 +1,9 @@
 ﻿using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AEAssist.ACR.BardAI.Ai;
 using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 using AEAssist4.BardAI.Trainer.Pi0;
 using AEAssist4.BardAI.Trainer.Policy;
 using AEAssist4.Simulation;
@@ -32,10 +34,11 @@ internal static class TwoLayerEvalCommand
         string directiveMode;
         int segments;
         int passes;
+        string? modelPath;
         CliOptions options;
         try
         {
-            var split = SplitArgs(args, out sets, out copies, out directiveMode, out segments, out passes);
+            var split = SplitArgs(args, out sets, out copies, out directiveMode, out segments, out passes, out modelPath);
             options = CliOptions.Parse(split);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or NotSupportedException)
@@ -84,7 +87,7 @@ internal static class TwoLayerEvalCommand
 
             var replicas = new List<TwoLayerReplicaReading>();
             foreach (var parse in parses.Take(copies))
-                replicas.Add(TwoLayerReplicaRunner.Run(parse, set, ProviderFor(parse, directiveMode)));
+                replicas.Add(TwoLayerReplicaRunner.Run(parse, set, ProviderFor(parse, directiveMode, modelPath)));
             summaries.Add(Summarize(set, replicas));
         }
 
@@ -92,7 +95,9 @@ internal static class TwoLayerEvalCommand
         IReadOnlyList<TwoLayerActionRow> table = heldOut is null ? new List<TwoLayerActionRow>() : ActionTable(heldOut.Replicas);
         var report = new TwoLayerEvalReport(
             Schema: "two-layer-v1",
-            Directive: directiveMode is "g1"
+            Directive: directiveMode is "model"
+                ? "模型位策略：DirectiveFeatures → 10 个逻辑回归头（反事实 DAgger 训练），位图直接驱动 L1。"
+                : directiveMode is "g1"
                 ? "G1：每个决策点从参考序列取该打的动作翻译成位图（Fire 组标 Fire；L1 选了别的释放组就标 Hold 再选，最多 4 轮），不做训练。"
                 : "G0：放行全开（Fire 全 0），L2 未接入；读数只反映 L1 的精确威力算术与不积攒口径。",
             L1: "GreedyExecutor：Fire 优先（组内按目录序号），其余取最大即时 Gain，并列按目录序号；oGCD 最优 ≤ 0 不织；填充 GCD 永不 Hold。",
@@ -120,13 +125,14 @@ internal static class TwoLayerEvalCommand
     }
 
     // 拆分参数：--sets / --copies 由本命令处理，其余原序交给 CliOptions。
-    private static string[] SplitArgs(string[] args, out string[] sets, out int copies, out string directiveMode, out int segments, out int passes)
+    private static string[] SplitArgs(string[] args, out string[] sets, out int copies, out string directiveMode, out int segments, out int passes, out string? modelPath)
     {
         sets = [LearnedPolicyConstants.HeldOutSet, .. LearnedPolicyConstants.TrainSets];
         directiveMode = "g0";
         segments = 4;
         passes = 2;
         copies = 20;
+        modelPath = null;
         var remaining = new List<string>();
         foreach (var arg in args.Skip(2))
         {
@@ -144,6 +150,7 @@ internal static class TwoLayerEvalCommand
                     "g0" => "g0",
                     "g1" => "g1",
                     "g2" => "g2",
+                    "model" => "model",
                     _ => throw new ArgumentException($"--directive accepts g0 or g1, got '{requested}'."),
                 };
             }
@@ -156,6 +163,10 @@ internal static class TwoLayerEvalCommand
             {
                 if (!int.TryParse(arg["--passes=".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out passes) || passes < 1)
                     throw new ArgumentException($"--passes expects a positive integer, got '{arg["--passes=".Length..]}'.");
+            }
+            else if (arg.StartsWith("--model=", StringComparison.Ordinal))
+            {
+                modelPath = arg["--model=".Length..];
             }
             else if (arg.StartsWith("--copies=", StringComparison.Ordinal))
             {
@@ -172,13 +183,24 @@ internal static class TwoLayerEvalCommand
     }
 
     // 按口径给副本配 L2：g0 = 无指挥（全放行），g1 = 参考序列推导位。
-    private static TwoLayerRoutineHost.DirectiveSource? ProviderFor(FflogsReferenceSequence parse, string mode)
+    private static TwoLayerRoutineHost.DirectiveSource? ProviderFor(FflogsReferenceSequence parse, string mode, string? modelPath)
     {
         if (mode is "g0")
             return null;
 
-        var provider = new ReferenceDirectiveProvider(parse);
-        return (in PlannerState state, PlanActionKind lane) => provider.For(in state, lane);
+        if (mode is "model")
+        {
+            var path = RepositoryPath.Resolve(modelPath, "artifacts/two-layer/directive-policy.txt");
+            if (!File.Exists(path))
+                throw new InvalidDataException($"model file not found: {RepositoryPath.Display(path)}");
+            if (!DirectiveNet.TryParse(File.ReadAllText(path), out var net) || net is null)
+                throw new InvalidDataException($"model file is not a {DirectiveNet.FormatTag} document: {RepositoryPath.Display(path)}");
+            var provider = new ModelDirectiveProvider(new BardPlanningKernel(long.MaxValue), net);
+            return provider.For;
+        }
+
+        var reference = new ReferenceDirectiveProvider(parse);
+        return (in PlannerState state, PlanActionKind lane) => reference.For(in state, lane);
     }
 
     // 汇总一集：R 的中位与 bootstrap 上下界（与贪心基线同种子、同重采样数）、违规与完成数、Fire/回退计数。
@@ -252,5 +274,7 @@ internal static class TwoLayerEvalCommand
         "L1 只比较即时 Gain，不含视界尾值（HorizonScore）；CombatEndMs 保持未知，节点价值不由 L1 判。",
     ];
 }
+
+
 
 

@@ -61,6 +61,10 @@ internal static class Program
         if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerEvalCommand.Run(args);
 
+        // `two-layer-train`（反事实 DAgger 训练 L2 位策略）：不挂在 eval 下，因为它写模型文件。
+        if (mode.Equals("two-layer-train", StringComparison.OrdinalIgnoreCase))
+            return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerTrainCommand.Run(args);
+
         // `eval p2-dagger`（P2-d 一轮 DAgger）：`--seeds=`、`--epsilon=` 等同样在 CliOptions 之前剥离。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("p2-dagger", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.Policy.LearnedDaggerCommand.Run(args);

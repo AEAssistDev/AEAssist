@@ -11,6 +11,7 @@
 - `Ai/Diagnostics/` — 只读诊断面与训练器接缝。
 - `Greedy/` — L1 贪心执行层：精确即时收益（直伤 + DoT 差值）、候选生成、选择与并列规则。
 - `Directive/` — L2 指挥层的二值位指令：组表、Fire / Release / Skip 判定与动作映射。
+- `Learned/` — L2 的模型面：34 维特征（状态 + L1 每组 Gain 向量）与 10 头线性位策略、纯文本权重往返。
 - `loc/` — `zh-CN.json` / `en.json`：两份键集合必须一致。
 
 ## 直属文件

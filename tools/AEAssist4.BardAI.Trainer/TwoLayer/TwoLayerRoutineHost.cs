@@ -59,6 +59,9 @@ public sealed class TwoLayerRoutineHost : IRotationCallbackHost
     /// <summary>L2 的指挥来源。默认放行全开（G0）；G1/G2 换掉它，宿主其余部分不动。</summary>
     public DirectiveSource DirectiveProvider { get; set; } = static (in PlannerState _, PlanActionKind _) => BardDirective.ReleaseEverything;
 
+    /// <summary>宿主使用的规划内核（模型侧构特征时要靠它枚举候选）。</summary>
+    public BardPlanningKernel Kernel => _kernel;
+
     /// <summary>GCD 车道做出的动作次数。</summary>
     public int GcdActions { get; private set; }
 

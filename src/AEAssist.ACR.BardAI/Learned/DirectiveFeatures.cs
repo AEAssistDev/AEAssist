@@ -1,0 +1,175 @@
+﻿using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+
+namespace AEAssist.ACR.BardAI.Ai;
+
+/// <summary>
+/// L2 的特征面（纯函数、定长、不含 boss 身份）：状态量 + L1 暴露给指挥层的"每组最佳 Gain 向量"。
+///
+/// <para>
+/// **为什么把 Gain 向量放进特征**：两层的唯一耦合就在这里。指挥层不需要自己算威力，它只需要知道
+/// "现在放行完美音调值多少、绝峰值多少、填充值多少"，再决定要不要把这几个组按住。把 Gain 当输入而不是
+/// 让模型从资源状态里反推，模型小得多、样本效率也高得多（计划 §3.2）。
+/// </para>
+/// <para>
+/// 组增益取该组里**最高**的合法候选 Gain，没有合法候选时记 0；填充 Gain 取无组（释放组之外）的 GCD
+/// 最佳 Gain。全部按千分之一威力归一，NaN 记 0——特征里的 NaN 会让训练发散，而"算不出来"与"值 0"
+/// 在指挥层没有区别（该组的 Fire 会被硬掩码拒绝，本就轮不到 L2 决定）。
+/// </para>
+/// </summary>
+public static class DirectiveFeatures
+{
+    /// <summary>状态量个数（下标 0..22）。</summary>
+    public const int StateCount = 23;
+
+    /// <summary>10 个指令组各一格，末尾一格给"填充 GCD"。</summary>
+    public const int GainCount = 11;
+
+    /// <summary>特征总长度。</summary>
+    public const int Length = StateCount + GainCount;
+
+    private const float GcdSlotMs = 2_500f;
+    private const float DotWindowMs = 45_000f;
+    private const long PartyBuffCycleMs = 120_000;
+    private const long PartyBuffDurationMs = 20_000;
+    private const long PartyBuffStartMs = 5_000;
+
+    /// <summary>按状态、车道与位图构造一行特征；<paramref name="buffer"/> 至少 <see cref="GreedyCandidates.Capacity"/> 长。</summary>
+    public static void Build(
+        BardPlanningKernel kernel,
+        in PlannerState state,
+        PlanActionKind lane,
+        in BardDirective directive,
+        Span<GreedyCandidate> buffer,
+        Span<float> destination)
+    {
+        if (destination.Length < Length)
+            throw new ArgumentException($"features need {Length} slots", nameof(destination));
+
+        BuildState(in state, destination[..StateCount]);
+        BuildGains(kernel, in state, lane, in directive, buffer, destination[StateCount..]);
+    }
+
+    /// <summary>只填状态量（0..22），不跑候选枚举——用于训练数据里的"状态快照"。</summary>
+    public static void BuildState(in PlannerState state, Span<float> destination)
+    {
+        var song = BardMechanics.SongOf(state);
+        var repertoireMax = song == 0 ? 4 : BardMechanics.MaxRepertoireFor(song);
+        var (partyActive, untilParty, toNextParty) = PartyWindow(state.NowMs);
+
+        destination[0] = Fraction(state.NowMs, DotWindowMs);
+        destination[1] = Fraction(state.GcdRemainingMs, GcdSlotMs);
+        destination[2] = state.WeaveCapacityKnown ? Math.Min(2, state.WeaveSlotsAvailable) / 2f : 1f;
+        destination[3] = song == 0 ? 0f : 1f;
+        destination[4] = Fraction(BardMechanics.GaugeOf(state, PlanGaugeField.SongRemainingMs), DotWindowMs);
+        destination[5] = Fraction(BardMechanics.GaugeOf(state, PlanGaugeField.Repertoire), repertoireMax);
+        destination[6] = Fraction(BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice), BardMechanics.MaxSoulVoice);
+        destination[7] = Fraction(BardMechanics.CodaCountOf(state), 3f);
+        destination[8] = Fraction(MaxDotRemaining(in state, BardStatusIds.CausticBite), DotWindowMs);
+        destination[9] = Fraction(MaxDotRemaining(in state, BardStatusIds.Stormbite), DotWindowMs);
+        destination[10] = partyActive ? 1f : 0f;
+        destination[11] = Fraction(untilParty, PartyBuffDurationMs);
+        destination[12] = Fraction(toNextParty, PartyBuffCycleMs);
+        destination[13] = Fraction(MaxDotMultiplier(in state, BardStatusIds.CausticBite), 1_250f);
+        destination[14] = Fraction(MaxDotMultiplier(in state, BardStatusIds.Stormbite), 1_250f);
+        destination[15] = Fraction(state.EnemyCount, 3f);
+        destination[16] = state.MaxHp > 0 ? Math.Clamp(state.Hp / (float)state.MaxHp, 0f, 1f) : 1f;
+        destination[17] = Fraction(RemainingCombatMs(in state), PartyBuffCycleMs);
+        destination[18] = BardMechanics.GaugeOf(state, PlanGaugeField.GlobalProcTicks) % 5 / 5f;
+        destination[19] = HasSelf(in state, BardStatusIds.HawksEye) ? 1f : 0f;
+        destination[20] = HasSelf(in state, BardStatusIds.Barrage) ? 1f : 0f;
+        destination[21] = HasSelf(in state, BardStatusIds.BlastArrowReady) ? 1f : 0f;
+        destination[22] = HasSelf(in state, BardStatusIds.ResonantArrowReady) ? 1f : 0f;
+    }
+
+    /// <summary>填 Gain 向量：每个组的最高 Gain（0..9），最后一格给填充 GCD。</summary>
+    public static void BuildGains(
+        BardPlanningKernel kernel,
+        in PlannerState state,
+        PlanActionKind lane,
+        in BardDirective directive,
+        Span<GreedyCandidate> buffer,
+        Span<float> destination)
+    {
+        for (var index = 0; index < GainCount; index++)
+            destination[index] = 0f;
+
+        var count = GreedyCandidates.Collect(kernel, in state, in directive, lane, buffer, out _);
+        for (var index = 0; index < count; index++)
+        {
+            var candidate = buffer[index];
+            var group = BardDirectiveGroups.GroupOf(candidate.Action.ActionId);
+            var slot = group is BardDirectiveGroup.None ? GainCount - 1 : (int)group - 1;
+            var gain = float.IsFinite(candidate.Gain) ? Math.Max(0f, candidate.Gain) : 0f;
+            if (gain > destination[slot])
+                destination[slot] = gain;
+        }
+
+        for (var index = 0; index < GainCount; index++)
+            destination[index] = Math.Clamp(destination[index] / 1_000f, 0f, 2f);
+    }
+
+    // 队友团辅的固定相位（brief 决策 2/6 的无轴口径）：每 120 秒的 [5s, 25s) 增伤。
+    private static (bool Active, long UntilMs, long ToNextMs) PartyWindow(long nowMs)
+    {
+        var phase = nowMs - PartyBuffStartMs;
+        var offset = phase % PartyBuffCycleMs;
+        if (offset < 0)
+            offset += PartyBuffCycleMs;
+
+        return offset < PartyBuffDurationMs
+            ? (true, PartyBuffDurationMs - offset, 0)
+            : (false, 0, PartyBuffCycleMs - offset);
+    }
+
+    private static long MaxDotRemaining(in PlannerState state, uint statusId)
+    {
+        var best = 0L;
+        for (var enemy = 0; enemy < state.EnemyCount; enemy++)
+        {
+            for (var slot = 0; slot < PlanCapacity.EnemyStatusesPerEnemy; slot++)
+            {
+                var status = state.Enemies[enemy].Statuses[slot];
+                if (!status.IsUsed || status.StatusId != statusId || !status.HasKnownExpiry)
+                    continue;
+
+                var remaining = status.ExpiresAtMs - state.NowMs;
+                if (remaining > best)
+                    best = remaining;
+            }
+        }
+
+        return best;
+    }
+
+    private static long MaxDotMultiplier(in PlannerState state, uint statusId)
+    {
+        var best = 0L;
+        for (var enemy = 0; enemy < state.EnemyCount; enemy++)
+        {
+            for (var slot = 0; slot < PlanCapacity.EnemyStatusesPerEnemy; slot++)
+            {
+                var status = state.Enemies[enemy].Statuses[slot];
+                if (!status.IsUsed || status.StatusId != statusId)
+                    continue;
+
+                var multiplier = status.DotSnapshot.DamageMultiplierMilli;
+                if (multiplier != PlanDotSnapshot.UnknownMilli && multiplier > best)
+                    best = multiplier;
+            }
+        }
+
+        return best;
+    }
+
+    private static bool HasSelf(in PlannerState state, uint statusId) =>
+        BardMechanics.IndexOfSelfStatus(in state, statusId) >= 0;
+
+    private static long RemainingCombatMs(in PlannerState state) =>
+        state.CombatEndMs > state.NowMs ? state.CombatEndMs - state.NowMs : 0;
+
+    private static float Fraction(long value, float scale) => scale <= 0f ? 0f : Math.Clamp(value / scale, 0f, 2f);
+
+    private static float Fraction(float value, float scale) => scale <= 0f ? 0f : Math.Clamp(value / scale, 0f, 2f);
+}
+

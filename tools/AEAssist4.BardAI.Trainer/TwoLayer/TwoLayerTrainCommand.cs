@@ -1,0 +1,272 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AEAssist.ACR.BardAI.Ai;
+using AEAssist4.BardAI.Trainer.Pi0;
+using AEAssist4.BardAI.Trainer.Policy;
+using AEAssist4.Simulation;
+
+namespace AEAssist4.BardAI.Trainer.TwoLayer;
+
+/// <summary>一轮训练的读数。</summary>
+public sealed record DirectiveTrainRound(
+    int Round,
+    double BaseRatio,
+    int Snapshots,
+    int Probes,
+    int Useful,
+    int Samples,
+    int Dataset,
+    string NetHash);
+
+/// <summary>`two-layer-train` 的报告。</summary>
+public sealed record DirectiveTrainReport(
+    string Schema,
+    string Method,
+    int Rounds,
+    int Probes,
+    int Hold,
+    double MinDelta,
+    int Epochs,
+    float LearningRate,
+    float L2,
+    IReadOnlyList<DirectiveTrainRound> Rounds_,
+    string ModelPath,
+    string DatasetPath,
+    IReadOnlyList<string> Deviations);
+
+/// <summary>
+/// `two-layer-train`：反事实 DAgger 训练 L2 位策略（计划 §4.2 的 T3 主回路）。
+///
+/// <para>
+/// 每轮：对每个训练副本跑基线闭环并记录决策快照 → 均匀抽 <c>--probes</c> 个决策点、对 10 位各做一次
+/// "翻转 H 次决策" 的 CRN 复跑 → ΔR 超过 <c>--min-delta</c> 的探针变成标签（翻转更好=翻转值，
+/// 翻转更差=原值），权重为 |ΔR| → 用累计数据集重新拟合 10 个逻辑回归头 → 覆盖模型文件。
+/// </para>
+/// <para>
+/// 不读参考动作（参考只作 R 的分母，与 G1 的口径不同——G1 是上界代理，本命令是自举）。退出码 2 只在
+/// 参数/数据缺失时给；训练本身失败（样本全空）会写进报告并返回 1。
+/// </para>
+/// </summary>
+internal static class TwoLayerTrainCommand
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
+
+    private const string DefaultReportPath = "artifacts/reports/two-layer/two-layer-train-report.json";
+    private const string DefaultModelPath = "artifacts/two-layer/directive-policy.txt";
+    private const string DefaultDatasetPath = "artifacts/two-layer/directive-dataset.jsonl";
+
+    /// <summary>入口（args[0] = "two-layer-train"）。</summary>
+    public static int Run(string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        var sets = new[] { LearnedPolicyConstants.HeldOutSet };
+        int copies = 1;
+        int probes = 2;
+        int hold = 4;
+        int rounds = 4;
+        int epochs = 40;
+        double minDelta = 1e-4;
+        string? modelOption = null;
+        string? datasetOption = null;
+        var remaining = new List<string>();
+        try
+        {
+            foreach (var arg in args.Skip(1))
+            {
+                if (arg.StartsWith("--sets=", StringComparison.Ordinal))
+                    sets = ParseSets(arg["--sets=".Length..]);
+                else if (arg.StartsWith("--copies=", StringComparison.Ordinal))
+                    copies = ParsePositive(arg["--copies=".Length..], "--copies");
+                else if (arg.StartsWith("--probes=", StringComparison.Ordinal))
+                    probes = ParsePositive(arg["--probes=".Length..], "--probes");
+                else if (arg.StartsWith("--hold=", StringComparison.Ordinal))
+                    hold = ParsePositive(arg["--hold=".Length..], "--hold");
+                else if (arg.StartsWith("--rounds=", StringComparison.Ordinal))
+                    rounds = ParsePositive(arg["--rounds=".Length..], "--rounds");
+                else if (arg.StartsWith("--epochs=", StringComparison.Ordinal))
+                    epochs = ParsePositive(arg["--epochs=".Length..], "--epochs");
+                else if (arg.StartsWith("--min-delta=", StringComparison.Ordinal))
+                {
+                    if (!double.TryParse(arg["--min-delta=".Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out minDelta)
+                        || minDelta < 0)
+                    {
+                        throw new ArgumentException($"--min-delta expects a non-negative number, got '{arg}'.");
+                    }
+                }
+                else if (arg.StartsWith("--model=", StringComparison.Ordinal))
+                    modelOption = arg["--model=".Length..];
+                else if (arg.StartsWith("--dataset=", StringComparison.Ordinal))
+                    datasetOption = arg["--dataset=".Length..];
+                else
+                    remaining.Add(arg);
+            }
+
+            TrainingWorld.Configure(CliOptions.Parse(remaining.ToArray()).AllowResearch);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or NotSupportedException
+                                              or ProfileNotCalibratedException or IOException)
+        {
+            Console.Error.WriteLine(exception.Message);
+            return 2;
+        }
+
+        var modelPath = RepositoryPath.Resolve(modelOption, DefaultModelPath);
+        var datasetPath = RepositoryPath.Resolve(datasetOption, DefaultDatasetPath);
+        var reportPath = RepositoryPath.Resolve(null, DefaultReportPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(modelPath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(datasetPath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
+        var dataRoot = RepositoryPath.Resolve(PrefixCostCommand.DefaultDataRoot);
+
+        var parses = new List<(string Set, FflogsReferenceSequence Parse)>();
+        foreach (var set in sets)
+        {
+            var setParses = LoadParses(dataRoot, set);
+            if (setParses.Count == 0)
+            {
+                Console.Error.WriteLine($"no parses for set '{set}' under {dataRoot}");
+                return 2;
+            }
+
+            foreach (var parse in setParses.Take(copies))
+                parses.Add((set, parse));
+        }
+
+        var samples = new List<DirectiveSample>();
+        var net = File.Exists(modelPath) && DirectiveNet.TryParse(File.ReadAllText(modelPath), out var loaded) && loaded is not null
+            ? loaded
+            : DirectiveNet.Zero;
+
+        var readings = new List<DirectiveTrainRound>(rounds);
+        for (var round = 1; round <= rounds; round++)
+        {
+            var baseRatios = new List<double>();
+            var snapshots = 0;
+            var probesRun = 0;
+            var useful = 0;
+            var added = 0;
+            foreach (var (set, parse) in parses)
+            {
+                var reading = DirectiveDagger.RunRound(parse, set, net, samples, probes, hold, minDelta);
+                if (!double.IsNaN(reading.BaseRatio))
+                    baseRatios.Add(reading.BaseRatio);
+                snapshots += reading.Snapshots;
+                probesRun += reading.Probes;
+                useful += reading.Useful;
+                added += reading.Samples;
+            }
+
+            net = DirectivesFit(samples, epochs);
+            var modelText = net.Serialize();
+            File.WriteAllText(modelPath, modelText);
+            var median = Median(baseRatios);
+            readings.Add(new DirectiveTrainRound(
+                round, median, snapshots, probesRun, useful, added, samples.Count, FitHash(modelText)));
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"round={round} baseMedian={median:0.####} probes={probesRun} useful={useful} dataset={samples.Count}"));
+        }
+
+        WriteDataset(datasetPath, samples);
+        var report = new DirectiveTrainReport(
+            Schema: "two-layer-train-v1",
+            Method: "反事实 DAgger：每轮基线闭环记录决策快照，均匀抽点把某一位翻转 H 次决策后同种子 CRN 复跑，ΔR 超阈值即打标签（翻转更好=翻转值/否则原值），权重 |ΔR|；10 个逻辑回归头加权交叉熵。",
+            Rounds: rounds,
+            Probes: probes,
+            Hold: hold,
+            MinDelta: minDelta,
+            Epochs: epochs,
+            LearningRate: DirectiveTrainer.DefaultLearningRate,
+            L2: DirectiveTrainer.DefaultL2,
+            Rounds_: readings,
+            ModelPath: RepositoryPath.Display(modelPath),
+            DatasetPath: RepositoryPath.Display(datasetPath),
+            Deviations: Deviations());
+
+        File.WriteAllText(reportPath, JsonSerializer.Serialize(report, JsonOptions));
+        Console.WriteLine($"model={RepositoryPath.Display(modelPath)} dataset={RepositoryPath.Display(datasetPath)}");
+        Console.WriteLine($"out={RepositoryPath.Display(reportPath)}");
+        return samples.Count == 0 ? 1 : 0;
+    }
+
+    private static DirectiveNet DirectivesFit(List<DirectiveSample> samples, int epochs) =>
+        DirectiveTrainer.Fit(samples, epochs);
+
+    // 数据集的 JSONL：一行一个样本，特征数组定长 34，浮点用 invariant 的 R 格式，跨机器逐字节一致。
+    private static void WriteDataset(string path, IReadOnlyList<DirectiveSample> samples)
+    {
+        using var writer = new StreamWriter(path, append: false);
+        foreach (var sample in samples)
+        {
+            var features = string.Join(',', sample.Features.Select(
+                value => value.ToString("R", CultureInfo.InvariantCulture)));
+            var label = sample.Label ? "true" : "false";
+            var weight = sample.Weight.ToString("R", CultureInfo.InvariantCulture);
+            writer.Write(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{{\"lane\":\"{sample.Lane}\",\"group\":{(int)sample.Group},\"label\":{label},\"weight\":{weight},\"nowMs\":{sample.NowMs},\"features\":[{features}]}}"));
+            writer.Write('\n');
+        }
+    }
+
+    private static IReadOnlyList<string> Deviations() =>
+    [
+        "标签来自自举闭环的 ΔR，不是参考序列的动作；G1 的逐决策参考位不参与训练。",
+        "探针只翻转一位、持续 H 次决策；位间交互（例如 Song 与 Finale 同时开）没有探针覆盖。",
+        "闭环 targets=1，位对多目标的影响本命令不测。",
+        "模型是线性逻辑回归，不是计划里的小 MLP；样本量小的情况下这是有意降级，换 MLP 前先看 selection 增益。",
+        "模型文件是纯文本（directive-net-v1），不是计划里写的 directive-policy.json；格式见 DirectiveNet.Serialize。",
+    ];
+
+    private static string[] ParseSets(string raw)
+    {
+        var sets = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (sets.Length == 0)
+            throw new ArgumentException("--sets expects a comma-separated list.");
+        return sets;
+    }
+
+    private static int ParsePositive(string raw, string option)
+    {
+        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) || value <= 0)
+            throw new ArgumentException($"{option} expects a positive integer, got '{raw}'.");
+        return value;
+    }
+
+    private static double Median(List<double> values)
+    {
+        if (values.Count == 0)
+            return double.NaN;
+        var sorted = values.OrderBy(v => v).ToArray();
+        var middle = sorted.Length / 2;
+        return sorted.Length % 2 == 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
+    }
+
+    // 模型指纹：对序列化文本做 FNV-1a，写进报告方便对照"这份读数用的是哪份权重"。
+    private static string FitHash(string text)
+    {
+        var hash = 14695981039346656037UL;
+        foreach (var character in text)
+        {
+            hash ^= character;
+            hash *= 1099511628211UL;
+        }
+
+        return hash.ToString("x16", CultureInfo.InvariantCulture);
+    }
+
+    private static List<FflogsReferenceSequence> LoadParses(string dataRoot, string set)
+    {
+        var path = Path.Combine(dataRoot, set, FflogsSequenceImporter.SequencesFileName);
+        if (!File.Exists(path))
+            return [];
+        var sequences = new List<FflogsReferenceSequence>(FflogsSequenceImporter.ReadSequences(path));
+        sequences.Sort(static (left, right) => left.Rank.CompareTo(right.Rank));
+        return sequences;
+    }
+}

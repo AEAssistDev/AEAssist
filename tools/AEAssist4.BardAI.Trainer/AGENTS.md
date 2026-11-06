@@ -18,7 +18,7 @@
 - `Facts/` — B6 事件级保真度（`fidelity` 子命令与 runner）。
 - `Decisions/` — D1 决策点数据集与 D2 分层一致率。
 - `Structure/` — D6 束搜索结构参数搜索。
-- `TwoLayer/` — 两层架构闭环：L1 贪心执行层宿主（world → `BardStateProjector` → 精确即时收益）、单副本重放与 `eval two-layer` 报告（schema `two-layer-v1`）。
+- `TwoLayer/` — 两层架构闭环：L1 贪心执行层宿主（world → `BardStateProjector` → 精确即时收益）、单副本重放、`eval two-layer` 报告（schema `two-layer-v1`）、反事实 DAgger 训练（`two-layer-train`）与模型位策略评估（`--directive=model`）。
 
 ## 核心规则与不变量
 

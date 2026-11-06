@@ -186,5 +186,22 @@
 - 结论：不偷看参考、只靠位级指挥的上限约 0.93–0.94，已过 §4.1 的 0.9 线，**不需再补 L1 算术**；G1 与 G2 的差（0.98 vs 0.94）就是指挥层的全部信息缺口，正是 T3 要学的东西。
 - 顺带确认：`DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements` 与 `PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety` 在 HEAD（`dc100a80`）上就红，与本线改动无关（worktree 复现），本轮不修。
 
+### T3（完成）
+- 代码：`src/AEAssist.ACR.BardAI/Learned/`（`DirectiveFeatures` 34 维 = 23 个状态量 + 10 组最佳 Gain + 填充 Gain；`DirectiveNet` 10 头线性、纯文本权重往返）、`tools/AEAssist4.BardAI.Trainer/TwoLayer/`（`ModelDirectiveProvider` 记录决策快照并支持探针覆盖、`DirectiveDagger` CRN 反事实标签、`TwoLayerTrainCommand` 即 `two-layer-train`）。`eval two-layer` 加 `--directive=model --model=`。
+- 训练口径：`LearnedPolicyConstants.TrainSet` 用 `reference`（另一次用 `reference,reference-101` 合训），**held-out `reference-102` 不参与训练**。上一轮"在 ref-102 上训练"的 0.8936 只作闭环可用性验证，已弃用。
+- 训练曲线（`two-layer-train --sets=reference --copies=1 --probes=4 --rounds=8`，每轮 40 探针）：0.5583 → 0.7401 → 0.7671 → 0.795 → 0.795 → 0.795 → 0.795 → 0.795；有效样本 10/3/7/2/2/2/2/2，累计 30 条。第 4 轮起增益为 0，已满足 §4.2 的"末两轮增益 < 0.3%"退出条件。
+- 模型读数（5 副本，`artifacts/reports/two-layer/two-layer-model8-report.json`；4 轮合训版报 `two-layer-model-report.json` 数值相同）：
+
+| 集 | 模型中位 | 95% 区间 | 对照 G0 |
+|---|---|---|---|
+| reference-102 | 0.8762 | [0.8650, 0.8936] | 0.7836 |
+| reference | 0.7956 | [0.7921, 0.8213] | 0.7116 |
+| reference-101 | 0.8080 | [0.7942, 0.8179] | 0.7137 |
+
+  违规 0、完成 15/15、Target 回退 0、每副本 Fire 100–125 次。三集分别比 G0 高 9.3 / 8.4 / 9.4 个百分点，**泛化成立**（held-out 从未参与训练与选优）。
+- 与上限的差：G2 8 段 0.9368 是"教练给出的分段时间表"，模型 0.8762 与之差 6 个百分点。线性模型的权重集中在少数几个偏置上，实际学到的是**接近静态的位图**（Song / Finale / BarragePotion 放行、Apex / DotRefresh 关闭、Party 恒关），没有利用时间相位——这正是 G2 分段收益的来源。若要继续加产能，应给模型时间相位特征（或分段输出、隐层），而不是增加轮数：8 轮里第 4 轮后标签已无新信息。
+- 单测：`test/AEAssist4.CombatRoutine.Tests/Bard/DirectiveNetTests.cs` 六条（零模型全关、得分符号决定位、序列化逐位往返、拒绝外来/截断文档、线性可分样本能学、空样本返回零模型）。两层单测合计 17 条全绿；DocsNets 在 `DOC_REFERENCE_SOFT=1` 下 17 条全绿。
+- 教训：零模型不是"放行全开"而是"全部 Hold"（释放组的位关掉等于 Skip），所以第一轮 baseMedian 从 0.56 起步是定义使然；另外反事实标签的噪声使早期轮次只有 1/4 探针有用，训练样本长期在 30 条量级，模型容量（34×10）远未饱和，**瓶颈在标签信息量而不是拟合能力**。
+
 ### 下一步
-T3：反事实 DAgger 回路（每位翻转持续 4 个 GCD、M 种子、括号检验），训练 L2 位策略。
+T4：一次切换——把生产决策路径换成 L1（精确即时收益）+ L2（模型位策略），删除旧链，同步 `docs/ai-acr/` 与两份 `AGENTS.md`。门禁：`--ai-run` 六阶段、每帧分配基准、`gate.yml` 的 Test 步骤全绿、`eval` selection 不低于切换前基线（0.3% 内视为持平）。
