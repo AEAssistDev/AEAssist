@@ -72,6 +72,6 @@ HP 外推式：`current × 观测窗口 / (earlier − current)`，中间量用 
 | DoT 黑名单 | 是 | `BardTimelineAdapter.cs:35-37` |
 | `TimelineSchedule.BurstWindows`（爆发开 / 关时段） | **否**；适配器不读、`BardTimeline` 也没有这个字段 | `BardTimelineAdapter.cs:14-44` |
 
-时基：窗口的 t=0 是战斗开始；查询一律走 `BardTimeline.NowMs`，优先 `BardState.TimelineElapsedMs`，没有这条事实才退回 `ElapsedMs`（`BardTimeline.cs:93-104`、`BardState.cs:61-66`）。没有时间轴时是 `BardTimeline.Empty`（`BardTimeline.cs:24-25`），开窗只看固定队友相位。
+时基：窗口的 t=0 是战斗开始；查询一律走 `BardTimeline.NowMs`，优先 `BardState.TimelineElapsedMs`，没有这条事实才退回 `ElapsedMs`（`BardTimeline.cs:177-179`、`BardState.cs:61-66`）。没有时间轴时是 `BardTimeline.Empty`（`BardTimeline.cs:24-25`），开窗只看固定队友相位。
 
 生产接线：`BardAiRotationEntry` 从宿主 `ICombatTimeline` 取当前快照，缺省 `Empty` 并打一条可见日志，两条 lane 每帧检查换轴（`BardAiRotationEntry.RefreshTimeline`）。测试：`AdapterMapsWindowsAndSupportsTheCombinedTimelineClock`、`AdapterMapsTargetsAndDotBlacklistWithoutInventingBinding`、`TimelineClockPrefersCombatElapsedButFallsBackToElapsedWithoutATimeline`、`RotationEntryProjectsTheHostTimelineIntoThePolicy`（`BardTimelineWiringTests`）。

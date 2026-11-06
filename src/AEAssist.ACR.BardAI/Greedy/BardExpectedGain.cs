@@ -1,0 +1,137 @@
+using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+
+namespace AEAssist.ACR.BardAI.Ai;
+
+/// <summary>
+/// L1 的收益算术：一次动作在"现在"值多少。**只有算术，没有规则。**
+///
+/// <para>
+/// 直伤部分逐字复用 <c>BardRewardModel.DirectRewardOf</c>（威力档位 × 段数 × 自身增伤 ×
+/// 发动率 × 队伍支援），DoT 部分是"结算后的剩余跳伤 − 结算前的剩余跳伤"：新铺的按新快照、
+/// 被覆盖的按旧快照，两者都在同一时刻按同一窗口计。这样"刷新一条还剩 40 秒的 DoT"
+/// 只赚到新的几跳，"覆盖一条还剩 2 秒的 DoT"才会付代价——不需要任何额外的比较规则。
+/// </para>
+/// <para>
+/// **为什么 DoT 差值要走 `kernel.Apply` 而不是自己拍快照**：快照锁定、幂等刷新、伶牙俐齿
+/// 同时续两条、DoT 的 proc 判定都在 <c>BardMechanics.TryApplyStatus</c> 里；在估值里再实现一遍
+/// 就是第二份机制，两份机制的分叉没有任何断言看得见。所以这里先结算，再只对**发生变化**的槽位
+/// 求差——没变的槽位差值恒为 0，跳过它们也避免了一条读不到快照的无关 DoT 把整发候选毒成 NaN。
+/// </para>
+/// <para>
+/// 零直接威力的动作（爆发开关/歌/药水）本来就不该在这里估值：它们返回的 0 是"这发不产生直伤"，
+/// 不是"这发不值钱"。是否打、什么时候打由 L2 的 Fire 位回答。
+/// </para>
+/// </summary>
+public static class BardExpectedGain
+{
+    /// <summary>
+    /// 动作 <paramref name="action"/> 在 <paramref name="state"/> 下的即时收益；
+    /// 不可结算或读数未知时返回 <see cref="float.NaN"/>（调用方必须跳过，不许按 0 兜底）。
+    /// </summary>
+    public static float Of(BardPlanningKernel kernel, in PlannerState state, in PlanAction action)
+    {
+        if (!kernel.Apply(state, action, out var after, out var effectiveAtMs))
+            return float.NaN;
+
+        var direct = BardRewardModel.DirectRewardOf(state, action.ActionId, effectiveAtMs);
+        var total = direct + DotDelta(state, after, effectiveAtMs);
+        return float.IsFinite(total) ? total : float.NaN;
+    }
+
+    /// <summary>
+    /// 结算前后**发生变化**的敌方 DoT 槽位剩余跳伤差值（结算后 − 结算前）。
+    /// 窗口起点是生效时刻，终点同时受槽位到期与目标剩余寿命约束。
+    ///
+    /// <para>
+    /// **刷新要扣掉"到期后按基准倍率重挂"的反事实基线**（<c>docs/plans/2026-10-24-dot-snapshot-and-three-intents.md</c> §1）：
+    /// 不刷新时，旧 DoT 到期后会以基准倍率 1.0 重新挂上，所以"新到期 − 旧到期"那几跳并不是白赚，
+    /// 它们只是替换了将来本来就会有的那几跳。差值口径下必须显式减掉，否则伶牙俐齿会在两条 DoT
+    /// 都还剩 30 多秒时被反复选中——纯即时贪心看不到"这次刷新顶掉的是下一次刷新"。
+    /// 这条是算术，不是规则：满倍率下它的值恰好等于伶牙俐齿本体（100），与手写基线的
+    /// <c>BardDotValuation.RefreshEquivalentPotency</c> 同解。
+    /// </para>
+    /// </summary>
+    public static float DotDelta(in PlannerState before, in PlannerState after, long effectiveAtMs)
+    {
+        var total = 0f;
+        var enemyCount = Math.Min(before.EnemyCount, PlanCapacity.Enemies);
+        for (var enemy = 0; enemy < enemyCount; enemy++)
+        {
+            var remainingLifeMs = before.Enemies[enemy].EstimatedRemainingLifeMs;
+            var lifeEndMs = remainingLifeMs > 0 ? before.NowMs + remainingLifeMs : long.MaxValue;
+            for (var slotIndex = 0; slotIndex < PlanCapacity.EnemyStatusesPerEnemy; slotIndex++)
+            {
+                var previous = before.Enemies[enemy].Statuses[slotIndex];
+                var next = after.Enemies[enemy].Statuses[slotIndex];
+                if (!SlotChanged(in previous, in next))
+                    continue;
+
+                var beforeValue = SlotValue(in previous, effectiveAtMs, lifeEndMs);
+                var afterValue = SlotValue(in next, effectiveAtMs, lifeEndMs);
+                if (float.IsNaN(beforeValue) || float.IsNaN(afterValue))
+                    return float.NaN;
+
+                var baseline = IsRefresh(in previous, effectiveAtMs)
+                    ? BaselineValue(in previous, in next, effectiveAtMs, lifeEndMs)
+                    : 0f;
+                if (float.IsNaN(baseline))
+                    return float.NaN;
+
+                total += afterValue - beforeValue - baseline;
+            }
+        }
+
+        return total;
+    }
+
+    /// <summary>槽位在生效时刻是否仍然在场（刷新），而不是新铺。</summary>
+    private static bool IsRefresh(in PlanStatusSlot previous, long effectiveAtMs) =>
+        previous.IsUsed && previous.HasKnownExpiry && previous.ExpiresAtMs > effectiveAtMs;
+
+    /// <summary>
+    /// 反事实基线：旧到期之后到新到期之间那几跳，本来会以基准倍率 1.0 重挂，因此不算刷新赚到的。
+    /// 一跳按 <paramref name="next"/> 的快照发动率折算期望（发动率与倍率是两件事）。
+    /// </summary>
+    private static float BaselineValue(
+        in PlanStatusSlot previous,
+        in PlanStatusSlot next,
+        long effectiveAtMs,
+        long lifeEndMs)
+    {
+        if (!next.HasKnownExpiry || !next.IsUsed)
+            return 0f;
+        if (!BardRewardModel.TryGetDotPotency(next.StatusId, out var tickPotency))
+            return 0f;
+
+        var fromMs = Math.Max(effectiveAtMs, previous.ExpiresAtMs);
+        var toMs = Math.Min(next.ExpiresAtMs, lifeEndMs);
+        if (toMs <= fromMs)
+            return 0f;
+
+        var ticks = BardRewardModel.CountTicksOver(fromMs, toMs);
+        if (ticks <= 0)
+            return 0f;
+
+        var expected = BardRewardModel.ExpectedFactorOf(in next);
+        return float.IsNaN(expected) ? float.NaN : tickPotency * ticks * expected;
+    }
+
+    /// <summary>一个 DoT 槽位从 <paramref name="fromMs"/> 到 <paramref name="toMs"/> 的剩余跳伤。</summary>
+    public static float SlotValue(in PlanStatusSlot slot, long fromMs, long toMs)
+    {
+        if (!slot.IsUsed)
+            return 0f;
+        if (!BardRewardModel.TryGetDotPotency(slot.StatusId, out var tickPotency))
+            return 0f;
+        return BardRewardModel.DotSlotValueOver(slot, tickPotency, fromMs, toMs);
+    }
+
+    // 槽位是否被这一发改过：到期、状态 id、快照倍率、锁定时刻任一变化都算。
+    // 只比"会不会改变每跳价值/跳数"的字段，不算 Stamp/Stacks —— 层数与来源不影响剩余跳伤。
+    private static bool SlotChanged(in PlanStatusSlot before, in PlanStatusSlot after) =>
+        before.StatusId != after.StatusId
+        || before.ExpiresAtMs != after.ExpiresAtMs
+        || before.DotSnapshot.DamageMultiplierMilli != after.DotSnapshot.DamageMultiplierMilli
+        || before.DotSnapshot.LockedAtMs != after.DotSnapshot.LockedAtMs;
+}

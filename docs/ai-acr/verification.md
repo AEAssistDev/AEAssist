@@ -43,7 +43,7 @@
 
 | 命令 | 能证明 | 不能证明 |
 |---|---|---|
-| `--ai-run` | 六阶段都还能出手、没有异常；失败抛 `InvalidOperationException`（`AiRunCheck.cs:346`） | 分数不劣（它没有对照） |
+| `--ai-run` | 六阶段都还能出手、没有异常；失败抛 `InvalidOperationException`（`AiRunCheck.cs:366`） | 分数不劣（它没有对照） |
 | `eval --suite=selection` | 5 场固定选择集的 objective 与逐场读数 | 默认不设门：不给 `--fail-below` 时进程恒返回 0，分数变差也 exit 0 |
 | `death-recovery` | 恢复矩阵的全格恢复门（格数见 [recovery.md](recovery.md)）；失败格退出码 1 | 不覆盖非死亡场景 |
 | `bard-baseline.ps1 -Diff` | 默认路径的轨迹与读数逐位一致 | 不覆盖 B 阶段的新行为（那要另建基线） |

@@ -26,7 +26,7 @@ internal static class Program
     {
         "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
         "stability", "e2e", "ratio", "deviants", "fit-candidates", "leaf-log", "leaf-train", "r-read", "prefix-cost", "learned-ceiling",
-        "pi0", "p2-labels", "p2-train", "p2-dagger", "p2-diag", "greedy",
+        "pi0", "p2-labels", "p2-train", "p2-dagger", "p2-diag", "greedy", "two-layer",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
@@ -56,6 +56,10 @@ internal static class Program
         // `eval greedy`（贪心基线，不训练）：`--sets=` / `--copies=` 不是 CliOptions 的键，在 CliOptions 之前分发。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("greedy", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.Policy.LearnedGreedyCommand.Run(args);
+
+        // `eval two-layer`（两层架构 L1 的 G0 读数）：与 greedy 同参数面，走同一套世界与口径。
+        if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer", StringComparison.OrdinalIgnoreCase))
+            return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerEvalCommand.Run(args);
 
         // `eval p2-dagger`（P2-d 一轮 DAgger）：`--seeds=`、`--epsilon=` 等同样在 CliOptions 之前剥离。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("p2-dagger", StringComparison.OrdinalIgnoreCase))

@@ -351,7 +351,7 @@ cast 只多 2 / 11 / 16 发（噪声量级），3861 在 m1s/m2s **反而低于�
 ```
 
 - 方案**是可用**的（`usable=True`），游标处那一步是"推进到 5900"，而 `now=5650` —— 合法；
-- 但 `PlanExecutionLoop.StepAdvance`（`src/AEAssist.ACR.Shared/Planning/PlanExecutionLoop.cs:354-357`）拿内核在**当前**状态重新导出下一个事件，实测 `kernelNext=7650`（恰好是视界本身，因为这一帧没有别的到期事件），与 5900 不等 ⇒ 判 `LateArrival` + `StalePlan`，游标原地不动；
+- 但 `PlanExecutionLoop.StepAdvance`（`src/AEAssist.ACR.Shared/Planning/PlanExecutionLoop.cs:338-341`）拿内核在**当前**状态重新导出下一个事件，实测 `kernelNext=7650`（恰好是视界本身，因为这一帧没有别的到期事件），与 5900 不等 ⇒ 判 `LateArrival` + `StalePlan`，游标原地不动；
 - 每帧如此，于是每帧"方案可用 → 执行时判晚到 → 重算并接受新方案"，`PlansAdopted` 每帧 +1 而 `StepsExecuted` 恒 0。**读数上看不出异常**，这正是它危险的地方。
 
 **根因是前提互斥，不是接线位置。** 每帧第一步是 `_state = Project(...)`，把 `NowMs` 钉在**本帧**时刻；而缓存里的方案建在**上一帧**的锚点上，它的推进步是**绝对时刻**。这两个假设单独都成立，合在一起必然让方案的推进步落在"当前时刻与下一事件之间"甚至是过去。把 `EventHorizonMs` 调大只会让方案活得更久、每帧仍重建，不解决"方案的绝对时刻与每帧重投影的时刻不在同一条时间轴上"。
@@ -1775,7 +1775,7 @@ perSeed=500    feasible=4/4 mean=2108.8 var=1424.7 scores=[2087.0,2087.0,2096.0,
 perSeed=10000  feasible=4/4 mean=2281.2 var=1010.0 scores=[2294.0,2294.0,2234.0,2303.0]
 ```
 
-**四种子里有两种给出不同分数**，方差 1424.7 / 1010.0 都是非零实数。⇒ 随机接缝（`PlanRandomSource.HawksEye` 与 `SongRepertoire`，`src/AEAssist.ACR.Shared/Planning/Jobs/Bard/BardMechanics.cs:417` 与 `:1055`）在真实诗人域上**确实是会分叉的接缝**，场景枚举的语义没坏。
+**四种子里有两种给出不同分数**，方差 1424.7 / 1010.0 都是非零实数。⇒ 随机接缝（`HawksEye` 在 `src/AEAssist.ACR.Shared/Planning/Jobs/Bard/BardMechanics.cs:417`、`SongRepertoire` 在 `src/AEAssist.ACR.Shared/Planning/Jobs/Bard/BardMechanics.cs:1066`）在真实诗人域上**确实是会分叉的接缝**，场景枚举的语义没坏。
 
 ### 二、但它要的预算比生产多一到两个数量级
 
@@ -1799,7 +1799,7 @@ perSeed=10000  feasible=4/4 mean=2281.2 var=1010.0 scores=[2294.0,2294.0,2234.0,
 
 ### 四、还有一条独立的不兼容：两条路的估值函数不同
 
-`PlanDeadlineSearch.Run` 收的是 `Func<PlannerState, long, float> valueOf`，生产传 `_valueOf`（`BardPlannerBridge.cs:169` → `EstimateReturnToGo` → `BardRewardModel.HorizonScore`，`NaN` 语义严格）。`PlanOracle.Solve` 走自己的 `PlanOracleLimits` + `RankedScore`。同一个起点、同一视界：
+`PlanDeadlineSearch.Run` 收的是 `Func<PlannerState, long, float> valueOf`，生产传 `_valueOf`（`BardPlannerBridge.cs:186` → `EstimateReturnToGo` → `BardRewardModel.HorizonScore`，`NaN` 语义严格）。`PlanOracle.Solve` 走自己的 `PlanOracleLimits` + `RankedScore`。同一个起点、同一视界：
 
 ```
 PlanDeadlineSearch 4 000 节点 → hasPlan=True steps=66 score=6655.0
@@ -1953,7 +1953,7 @@ if (current > group.Charges)
 后果是双重的：
 
 1. `IsLegal` 看层数，认为那条 oGCD **永远不合法**——它一次都不会被排进方案；
-2. `BardMechanics.cs:795` 的 `ChargeRestored` 靠 `NextChargeAtMs` 排进时间轴，
+2. `BardMechanics.cs:848` 的 `ChargeRestored` 靠 `NextChargeAtMs` 排进时间轴，
    `IsKnown` 为假就 `continue`，于是方案的时间轴上**没有这些 oGCD 的就绪时刻**。
 
 ### 五、修法与读数

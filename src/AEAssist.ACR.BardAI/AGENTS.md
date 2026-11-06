@@ -9,6 +9,8 @@
 - `Ai/Search/` — 束搜索、rollout、oGCD 集合与搜索请求；逐动作表使用 `[InlineArray]`，复制不分配。
 - `Ai/Valuation/` — 职业数据、伤害 / DoT / 歌 / 窗估值、参数集。
 - `Ai/Diagnostics/` — 只读诊断面与训练器接缝。
+- `Greedy/` — L1 贪心执行层：精确即时收益（直伤 + DoT 差值）、候选生成、选择与并列规则。
+- `Directive/` — L2 指挥层的二值位指令：组表、Fire / Release / Skip 判定与动作映射。
 - `loc/` — `zh-CN.json` / `en.json`：两份键集合必须一致。
 
 ## 直属文件

@@ -1,7 +1,7 @@
 # 投影契约（brd-projection v1）
 
 规划器吃的是 `PlannerState`，世界给的是 `ICombatFrame`。两者之间那一步叫**投影**，实现在
-`src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs:427` 的 `Project`。
+`src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs:784` 的 `Project`。
 本契约规定：**哪些字段被投影、凭什么、读不到时是什么、谁在消费它。**
 
 契约的动机是一句话：**投影不许编造。** 冷启动（第一帧）与中途接管（换场、读条中、
@@ -131,7 +131,7 @@
 | 队友 buff 相位 | `Absent` | — | 结构性缺失 | 观测层算得出 `BardState.PartyBuffActive`，但 `PlannerState` **没有对应字段** | Valuation | 无 |
 | `Constraints` | `Derived`（内核构造参数 `BardPlanningKernel(constraints:)`） | — | 随构造给定 | 桥构造时传 null ⇒ 规划器看不见玩家控制 | Legality | `IsLegal` 的约束评估 |
 | `Obligations[]` | `Absent` | — | 结构性缺失 | 今天没有投影写入点 | Valuation | `BardEventSchedule`（读了但没有内容） |
-| `TimelineEvents[]` | `Absent` | — | **有消费者但没有生产者** | 桥从不填它 ⇒ "时间轴影响决策"在生产路径上不成立 | Legality | `BardEventSchedule`（`BardEventSchedule.cs:196`） |
+| `TimelineEvents[]` | `Absent` | — | **有消费者但没有生产者** | 桥从不填它 ⇒ "时间轴影响决策"在生产路径上不成立 | Legality | `BardEventSchedule`（`BardEventSchedule.cs:25`） |
 | `Phase` | `Absent` | — | 结构性缺失 | 没有投影写入点 | Valuation | — |
 
 **`TimelineEvents` 这一行的诚实之处**：`PlannerState.TimelineEvents` 确实有消费者

@@ -277,7 +277,7 @@ public static class BardRewardModel
     // `BardDamageModifiers` 里。少了这一层，`118` 这一发（威力 0、141 又不在增伤表里）在搜索眼里
     // **恰好值 0 分**——它只能靠结构豁免被唱出来。这是四件不同的事里的第四件：
     // 段数、档位、增伤、概率。
-    private static float DirectRewardOf(in PlannerState state, int actionId, long effectiveAtMs)
+    public static float DirectRewardOf(in PlannerState state, int actionId, long effectiveAtMs)
     {
         var spec = BardActionTable.Find(actionId);
         if (spec is null)
@@ -305,7 +305,7 @@ public static class BardRewardModel
     // 被算成 1.15 × 1.15 = 1.32。世界侧只有一处：`RuntimeFor` 在施加那一刻把
     // `DamageMultiplierFor`（含 `PartySupportMultiplier`）拍进 `SnapshotMultiplier`，
     // 之后每跳都不再看窗相位。这里改成同口径。
-    private static float DotSlotValueOver(in PlanStatusSlot slot, float tickPotency, long fromMs, long toMs)
+    public static float DotSlotValueOver(in PlanStatusSlot slot, float tickPotency, long fromMs, long toMs)
     {
         if (!TryResolveTickWindow(slot, fromMs, toMs, out var firstTick, out var lastTick, out var multiplier))
             return float.NaN;
@@ -332,7 +332,7 @@ public static class BardRewardModel
     //
     // **未知就是未知**：任一发动率是 `UnknownMilli` ⇒ `NaN`。按 1.0 兜底会让
     // "我不知道它按多少结算"与"我知道它不暴击"同价——后者是一个会被当成读数的断言。
-    private static float ExpectedFactorOf(in PlanStatusSlot slot)
+    public static float ExpectedFactorOf(in PlanStatusSlot slot)
     {
         var snapshot = slot.DotSnapshot;
         var criticalRateMilli = snapshot.CriticalHitRateMilli;
