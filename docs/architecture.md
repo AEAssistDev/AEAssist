@@ -33,8 +33,10 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 | `test/AEAssist4.Analyzers.Tests` | 测试 | 分析器与源生成器的 behavioral 测试 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | Exe | 性能 profile |
 | `test/AEAssist4.BardAI.Fidelity` | 测试 | 事件级保真度（B6）与数据管道门禁 |
-| `tools/AEAssist4.BardAI.Trainer` | Exe | 离线训练与评估 |
+| `tools/AEAssist4.BardAI.Trainer` | Exe | 诗人离线训练与评估 |
 | `tools/AEAssist4.BardAI.Data` | Exe | 数据管道：逐秒共识轴、队友 buff 分布、Dot 全局时钟复核 |
+| `tools/AEAssist4.CombatRoutine.Training` | 类库 | 通用保真测量 / 对齐 / 认证与职业 profile，供 Trainer 与 Fidelity 复用 |
+| `tools/AEAssist4.Timeline.Validator` | Exe | 时间轴与 fight schedule 的离线合法性校验 |
 
 `src/AEAssist4.CombatRoutine.Ai/` 是独立工程：通用 `Planning/` 内核与 `BardJobFacts` / `Facts.g.cs`。它不引用 Contracts 或 Core，由 Core 引用并随插件发布到 `AEAssist4/`；`PackageAssemblyLoadContext` 把 `typeof(PlannerState).Assembly` 登记为宿主共享程序集，BardAI 以 `ProjectReference Private="false"` 使用它。包目录因而仍只有单个 `BardAI.dll`，规划器类型在宿主与包内是同一份。模拟世界与测试同样引用该工程。语义见 [contracts/planner-v1.md](contracts/planner-v1.md)。
 

@@ -22,6 +22,7 @@
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 发布门禁的每帧分配基准。 |
 | `tools/AEAssist4.BardAI.Trainer` | 离线训练与评估，复用 `CombatScheduler` + `CombatFramePublisher` + `SimulatedCombatWorld`；不引用 Simulator。 |
 | `tools/AEAssist4.BardAI.Data` | 数据管道：`axes`（C1/C2 逐秒共识轴 + 1 秒边界比对）、`buffs`（C3 队友 buff 起始分布）、`facts`（Dot 全局时钟复核）、`ingest`（v2 缓存 → 参考序列）、`reference`（序列 → 参考集清单）已实装。只 BCL，不引用世界。 |
+| `tools/AEAssist4.CombatRoutine.Training` | 通用保真测量 / 对齐 / 认证与职业 profile；Fidelity 与 Trainer 共用，职业 id 由 `FidelityProfile` 注入。 |
 | `tools/AEAssist4.Timeline.Validator` | 时间轴离线校验 CLI：`--file` / `--dir` 校验 schema 2 与触发器树，退出码 0/1/2；复用 `TimelineScheduleReader`，供外部生成工具在落盘前自查。 |
 | `test/AEAssist4.BardAI.Fidelity` | 事件级保真度（B6）与数据管道门禁：`fidelity` 报告契约、`data axes` / `data buffs` 的合成夹具与逐字节确定性、Data 引用边界 + Codegen 空输入 smoke。 |
 
