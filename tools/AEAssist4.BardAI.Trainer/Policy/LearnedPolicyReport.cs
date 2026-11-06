@@ -27,7 +27,10 @@ public sealed record LearnedPolicyReplicaReading(
     int ControlViolations,
     int NoneChoices,
     bool Completed,
-    string? Error);
+    string? Error,
+    double ReferenceNonAoePotency = double.NaN,
+    double PolicyNonAoePotency = double.NaN,
+    double NonAoeRatio = double.NaN);
 
 /// <summary>每个集在训练管线中的样本计数。</summary>
 /// <param name="Set">集名。</param>
@@ -91,4 +94,6 @@ public sealed record LearnedPolicyReport(
     int ControlViolations,
     int Completed,
     double Pi0ReferenceMedianRatio,
-    IReadOnlyList<string> Deviations);
+    IReadOnlyList<string> Deviations,
+    string AoeMode = "SingleTargetUniform",
+    Pi0RatioSummary? NonAoeClosedLoopRatio = null);

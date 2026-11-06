@@ -22,7 +22,7 @@ public static class LearnedPolicyClosedLoop
         ArgumentNullException.ThrowIfNull(parse);
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(vocabulary);
-        var reference = Pi0ClosedLoop.ReferencePotency(parse);
+        var reference = ReferenceReading(parse);
         try
         {
             var gcd = DecisionDatasetRunner.MedianGcd(parse.Actions);
@@ -39,25 +39,44 @@ public static class LearnedPolicyClosedLoop
             var finished = pump.Run((int)duration, Pi0Constants.StepMs, evaluationsPerStep: 2, onFrame: _ => monitor.Observe());
             monitor.Observe();
             var potency = SumPotency(world.DamageLog);
+            var nonAoe = AoeDamageFilter.NonAoePotency(world.DamageLog);
             var completed = finished && !world.IsPlayerDead;
             return new LearnedPolicyReplicaReading(
                 set,
                 parse.Rank,
                 duration,
-                reference,
+                reference.Potency,
                 potency,
-                reference > 0 ? potency / reference : double.NaN,
+                reference.Potency > 0 ? potency / reference.Potency : double.NaN,
                 monitor.Gcd,
                 monitor.Ogcd,
                 monitor.Violations,
                 host.NoneChoices,
                 completed,
-                null);
+                null,
+                reference.NonAoePotency,
+                nonAoe,
+                reference.NonAoePotency > 0 ? nonAoe / reference.NonAoePotency : double.NaN);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)
         {
-            return new LearnedPolicyReplicaReading(set, parse.Rank, parse.DurationMs, reference, 0, double.NaN, 0, 0, 0, 0, false, exception.Message);
+            return new LearnedPolicyReplicaReading(set, parse.Rank, parse.DurationMs, reference.Potency, 0, double.NaN, 0, 0, 0, 0, false, exception.Message,
+                reference.NonAoePotency, 0, double.NaN);
         }
+    }
+
+    // 参考重放（与 Pi0ClosedLoop.ReferencePotency 同参数）：同时给出全部威力与非 AoE 威力。两侧共用同一结算口径（世界逐事件，AoE 单体）。
+    private static (double Potency, double NonAoePotency) ReferenceReading(FflogsReferenceSequence parse)
+    {
+        var result = DirectWorldReplay.Run(
+            parse,
+            FightSchedule.Free,
+            gcdDurationMs: DecisionDatasetRunner.MedianGcd(parse.Actions),
+            dotPhaseMs: 0,
+            stepMs: Pi0Constants.StepMs,
+            procScript: ProcScriptDeriver.Derive(parse.Actions),
+            procSeed: Pi0Constants.ProcSeed);
+        return (SumPotency(result.DamageLog), AoeDamageFilter.NonAoePotency(result.DamageLog));
     }
 
     // 时刻 t 的上下文：所属（或之后最近的）Raging Strikes 窗口 + 窗内剩余 GCD 决策数。

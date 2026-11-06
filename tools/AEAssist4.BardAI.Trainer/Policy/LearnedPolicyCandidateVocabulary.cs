@@ -35,15 +35,21 @@ public sealed class LearnedPolicyCandidateVocabulary
         return FormattableString.Invariant($"{candidate.Kind}|{candidate.ActionId}|{candidate.Target ?? string.Empty}|{candidate.TimingOffsetMs}");
     }
 
-    /// <summary>闭环可实现的候选：NONE，或无目标切换、非 AoE、在模拟技能表中的动作。</summary>
-    public static bool IsRealizable(LearnedLabelCandidate candidate)
+    /// <summary>闭环可实现的候选（按当前进程口径 <see cref="AoeHandlingScope.Current"/>）。</summary>
+    public static bool IsRealizable(LearnedLabelCandidate candidate) => IsRealizable(candidate, AoeHandlingScope.Current);
+
+    /// <summary>
+    /// 闭环可实现的候选：NONE，或无目标切换、且在模拟技能表中的动作；AoE 动作在 <see cref="AoeHandling.Excluded"/> 下排除，
+    /// 在 <see cref="AoeHandling.SingleTargetUniform"/> 下按单体进入词表。
+    /// </summary>
+    public static bool IsRealizable(LearnedLabelCandidate candidate, AoeHandling mode)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         if (candidate.Kind == LearnedCeilingCandidateKind.None)
             return true;
         if (candidate.Target is not null)
             return false;
-        return Pi0Candidates.TryActionOf(candidate.ActionId, out var action) && Pi0Candidates.IsEligible(action);
+        return Pi0Candidates.TryActionOf(candidate.ActionId, out var action) && Pi0Candidates.IsEligible(action, mode);
     }
 
     /// <summary>由标签行构建词表（只取可实现候选，去重，字典序）。</summary>

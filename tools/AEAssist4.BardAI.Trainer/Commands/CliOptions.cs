@@ -198,6 +198,12 @@ internal sealed class CliOptions
     /// <summary>允许用未校准的机制 profile 跑；当前只有研究 profile，所以每个子命令都要显式带它。</summary>
     public bool AllowResearch { get; private set; }
 
+    /// <summary>AoE 口径（`--aoe=single|excluded`，默认 single：AoE 按单体结算并进入候选域；excluded 为旧 π₀ 排除口径，用于复现旧读数）。</summary>
+    public AoeHandling Aoe { get; private set; } = AoeHandling.SingleTargetUniform;
+
+    /// <summary>P2 标签目录（`--labels=`，只被 `eval p2-train` 消费；不给时用 LearnedPolicyConstants.LabelsDirectory）。</summary>
+    public string? LabelsPath { get; private set; }
+
     /// <summary>这一场的时间轴（`--schedule=free|demo|immune|mix1..mix8|<boss-id>`；boss-id 是 `Schedules/*.json` 的 id）。</summary>
     public FightSchedule Schedule { get; private set; } = FightSchedules.Free;
 
@@ -579,6 +585,15 @@ internal sealed class CliOptions
                 case "death-ms": options.DeathWindowMs = CliOptionParsing.ParseInt(key, value); break;
                 // P4 ogcd-loss：这一场用几个目标（1 默认；2 = 两个对称 focus）。
                 case "targets": options.OgcdLossTargets = CliOptionParsing.ParseInt(key, value); break;
+                // AoE 口径：single（默认，按单体结算并进候选）/ excluded（旧 π₀ 排除）。进程级静态值同步写入。
+                // P2 标签目录：p2-train 从这里读 reference / reference-101 / reference-102 的 JSONL（不给时读原产物目录）。
+                case "labels": options.LabelsPath = CliOptionParsing.Require(key, value); break;
+                case "aoe":
+                    if (!AoeHandlingScope.TryParse(CliOptionParsing.Require(key, value), out var aoeMode))
+                        throw new ArgumentException("--aoe expects single|excluded.");
+                    options.Aoe = aoeMode;
+                    AoeHandlingScope.Set(aoeMode);
+                    break;
                 default: throw new ArgumentException($"Unknown option '--{key}'.");
             }
         }

@@ -30,11 +30,17 @@ public static class Pi0Candidates
         return SimulatedActionSpecs.TryGetBardActionId(def.Key.Value, out gameId);
     }
 
-    /// <summary>动作是否进入候选域（非 AoE 且在模拟技能表里有游戏 id）。</summary>
-    public static bool IsEligible(BardAction action)
+    /// <summary>动作是否进入候选域（按当前进程口径 <see cref="AoeHandlingScope.Current"/>）。</summary>
+    public static bool IsEligible(BardAction action) => IsEligible(action, AoeHandlingScope.Current);
+
+    /// <summary>
+    /// 动作是否进入候选域。<see cref="AoeHandling.SingleTargetUniform"/>：AoE 动作按单体处理，只要模拟技能表有游戏 id 即可进入；
+    /// <see cref="AoeHandling.Excluded"/>：AoE 动作排除（旧 π₀ 行为）。两种口径下都要求模拟技能表有游戏 id。
+    /// </summary>
+    public static bool IsEligible(BardAction action, AoeHandling mode)
     {
         ref readonly var def = ref BardActions.Of(action);
-        if ((def.Tags & BardActionTag.Aoe) != 0)
+        if (mode == AoeHandling.Excluded && (def.Tags & BardActionTag.Aoe) != 0)
             return false;
         return TryGameId(action, out _);
     }

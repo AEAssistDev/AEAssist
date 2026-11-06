@@ -50,7 +50,7 @@ internal static class LearnedPolicyCommand
         var config = policyArgs.Config;
         var outPath = RepositoryPath.Resolve(options.OutputPath, LearnedPolicyConstants.ReportPath);
         Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
-        var labelsDir = RepositoryPath.Resolve(LearnedPolicyConstants.LabelsDirectory);
+        var labelsDir = RepositoryPath.Resolve(options.LabelsPath, LearnedPolicyConstants.LabelsDirectory);
         var dataRoot = RepositoryPath.Resolve(PrefixCostCommand.DefaultDataRoot);
 
         var rowsBySet = new Dictionary<string, IReadOnlyList<LearnedLabelRow>>(StringComparer.Ordinal);
@@ -87,6 +87,8 @@ internal static class LearnedPolicyCommand
 
         var ratios = replicas.Where(r => r.Error is null && !double.IsNaN(r.Ratio)).Select(r => r.Ratio).ToList();
         var ratioSummary = Pi0Bootstrap.Summarize(ratios, LearnedPolicyConstants.BootstrapSeed, LearnedPolicyConstants.BootstrapResamples);
+        var nonAoeRatios = replicas.Where(r => r.Error is null && !double.IsNaN(r.NonAoeRatio)).Select(r => r.NonAoeRatio).ToList();
+        var nonAoeSummary = Pi0Bootstrap.Summarize(nonAoeRatios, LearnedPolicyConstants.BootstrapSeed, LearnedPolicyConstants.BootstrapResamples);
         var violations = replicas.Sum(r => r.ControlViolations);
         var completed = replicas.Count(r => r.Completed && r.Error is null);
 
@@ -128,6 +130,8 @@ internal static class LearnedPolicyCommand
             ControlViolations: violations,
             Completed: completed,
             Pi0ReferenceMedianRatio: LearnedPolicyConstants.Pi0ReferenceMedianRatio,
+            AoeMode: AoeHandlingScope.Current.ToString(),
+            NonAoeClosedLoopRatio: nonAoeSummary,
             Deviations: Deviations());
 
         File.WriteAllText(outPath, JsonSerializer.Serialize(report, JsonOptions));
