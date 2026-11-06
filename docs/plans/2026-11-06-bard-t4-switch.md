@@ -292,5 +292,19 @@ W1 的两个坑（都已进注释，别重复踩）：
 - 机器门禁：`DocReferenceTests`（4）、`AgentsTypeInventoryTests`（3）、`DirectoryNavigationTests`（2）、`TermGlossaryTests`（6）、`SpecLanguageTests`（5）全绿。
 
 **一处机械坑值得记**：`DocReferenceTests` 的硬层会解析**任何**反引号里的 `path:NN`，句子里写"已在 T4 删除"没有用——形状还在就会去查文件。批量折叠要用正则把已删文件的 `` `Xxx.cs:NN` `` 折成 `` `Xxx` ``，并且**必须先排除 `docs/archive/`**（那里面的行号属于历史快照，改了就失真）。
+## 10. 收尾（2026-11-06，完成）
 
+提交：2c9f02dd feat(bard-two-layer): switch production to two layers and delete the beam-search chain (T4 W5-W9)（313 个文件，+1320 / −89149）。W1–W4 在 7d7f7cf1。
 
+§2 的六条门禁逐条复验：
+
+| 门禁 | 结果 |
+|---|---|
+| --ai-run 六阶段 | exit 0；free 23180 / burst-off 21710 / dot-off 22420 / banned 18800 / timed 22080 restored=2 / pull early=0 opener=stormbite。切换前旧链 free 是 21890 |
+| 全量测试 | Total: 1574, Errors: 0, Failed: 2, Not Run: 1；两条红是 PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety 与 DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements，gate.yml 早已用 --filter 排除 |
+| 文档网 | 五张共 17 条全绿（DOC_REFERENCE_SOFT=1，与 CI 同口径） |
+| selection 代理（ref-101） | 切换后 0.9517（5 副本中位），高于切换前；SelectionAggregateBaseline 由 27985.89 重钉到 29066.32 |
+| 每帧分配 | 	wo-layer decisions 4333 B/frame，进分配门禁 |
+| Release / Experimental | -c Release 0 错误（2 条既有 xUnit2000 警告）；Debug 0 警告 0 错误 |
+
+两条已知缺口记在这里，不再当未决项：oGCD 发数比旧链少（影子对照 burst-locked 场景 −9.9%，来自贪心看不见心灵之弓三档资源池的次序收益）；防御类动作恒不出（零威力 ⇒ L1 价 0，位表无对应组）。两条都在 §8 有独立的处置问题。
