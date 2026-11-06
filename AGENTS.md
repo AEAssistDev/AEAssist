@@ -10,7 +10,7 @@
 | `src/AEAssist4.Loader` | 实际的 Dalamud 插件，不引用 Core：按类型名 `AEAssist4.CoreEntry` + Dalamud 签名反射调用 `CoreEntry.Initialize`；`OnResolving` 优先复用已加载的 Dalamud/Lumina/ImGui。 |
 | `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` 配对的裸调用替换）、`Layout/`、`Controls/`、`Safety/`。不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 9 条诊断（`AEAS0001`–`AEAS0009`）+ 3 个 `IIncrementalGenerator`，产出 DI 注册与每帧注册。 |
-| `src/AEAssist4.BardAI.Codegen` | 构建期生成（B0.5 桩）：`--verify` 空输入门；只认 JSON，不引用业务程序集。 |
+| `src/AEAssist4.BardAI.Codegen` | 构建期生成：`--verify` 空输入门；只认 JSON，不引用业务程序集。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果；不引用 Core。没有 ABI 版本号与校验，兼容性由共享源码、编译期与 `ContractsSurface.txt` 保证。 |
 | `src/AEAssist4.CombatRoutine.Ai` | 公共 AI 工程：通用规划内核 `Planning/` + 职业事实 `BardJobFacts` / `Generated/Facts.g.cs`。Core 引用并随插件发布，包 ALC 共享；ACR 包仍是单 DLL。`BardJobFacts` 是职业事实的唯一源。 |
 | `src/AEAssist4.CombatRoutine.Timeline` | 公共时间轴工程：`TimelineScheduleReader`（schema 2 解析与校验）+ `CombatTimeline` 通用查询基类。Core 发布并由包 ALC 共享；职业时间轴继承它，只加职业扩展。 |
@@ -24,7 +24,7 @@
 | `tools/AEAssist4.BardAI.Data` | 数据管道：`axes`（C1/C2 逐秒共识轴 + 1 秒边界比对）、`buffs`（C3 队友 buff 起始分布）、`facts`（Dot 全局时钟复核）、`ingest`（v2 缓存 → 参考序列）、`reference`（序列 → 参考集清单）已实装。只 BCL，不引用世界。 |
 | `tools/AEAssist4.CombatRoutine.Training` | 通用保真测量 / 对齐 / 认证与职业 profile；Fidelity 与 Trainer 共用，职业 id 由 `FidelityProfile` 注入。 |
 | `tools/AEAssist4.Timeline.Validator` | 时间轴离线校验 CLI：`--file` / `--dir` 校验 schema 2 与触发器树，退出码 0/1/2；复用 `TimelineScheduleReader`，供外部生成工具在落盘前自查。 |
-| `test/AEAssist4.CombatRoutine.Fidelity` | 事件级保真度（B6）与数据管道门禁：`fidelity` 报告契约、`data axes` / `data buffs` 的合成夹具与逐字节确定性、Data 引用边界 + Codegen 空输入 smoke。 |
+| `test/AEAssist4.CombatRoutine.Fidelity` | 事件级保真度与数据管道门禁：`fidelity` 报告契约、`data axes` / `data buffs` 的合成夹具与逐字节确定性、Data 引用边界 + Codegen 空输入 smoke。 |
 
 ## 构建
 
