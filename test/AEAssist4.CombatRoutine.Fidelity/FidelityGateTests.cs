@@ -54,7 +54,7 @@ public sealed class FidelityGateTests
     {
         // 双目标副本里两个 boss 各挂一套 DoT。世界侧的跳必须按目标身份归到自己的窗口，
         // 否则"另一个目标上的跳"会被算进这个窗口，读数只会显示"世界跳多了"，看不出是别人的。
-        const long secondBoss = 99L;
+        long secondBoss = JobIds.Current.Actor("fidelityGate", "secondBoss");
         var window = new FidelityDotWindow(CausticBite, BossActor, 0, 30_000);
         var logTicks = Ticks(CausticBite, BossActor, 3_000, 6_000, 9_000);
 

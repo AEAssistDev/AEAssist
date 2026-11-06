@@ -15,6 +15,12 @@
 - `Scoring/`：R0.3 计分尺子（`data score` 计算 ratio of means、聚类 bootstrap 与单侧置信下界）。
 - `Reference/`：B2/B5 的归一与冻结（`data ingest` 把 v2 缓存归一成 `reference-sequences.jsonl`，`data reference` 把序列冻结成 `manifest.json`）。
 
+### 通用与诗人专属
+
+- 通用：`Cache/`（v2 缓存解码）、`Reference/`（序列归一与冻结）、`Scoring/`（ratio of means、聚类 bootstrap、Holm）。它们只依赖 BCL，不认职业 id。
+- 诗人专属：`Axes/`、`Buffs/`、`Facts/`、`Alignment/`、`Top20/`。这些目录的名字、字段与门槛都绑定诗人事实。
+- 不再拆程序集：通用部分体量小，且报告类型与诗人字段共用同一套 DTO；拆出去只会多一个发布面。真正与职业无关的训练/保真测量在 `tools/AEAssist4.CombatRoutine.Training`，职业 id 由 `FidelityProfile` 注入。
+
 ## 引用边界与不变量
 
 1. **纯 BCL 约束**：禁止引用 `AEAssist4`、`AEAssist4.Simulation`、`AEAssist.ACR.BardAI`、`Contracts` 或 `Shared`。由 `DataBoundaryTests` 严格断言保护。

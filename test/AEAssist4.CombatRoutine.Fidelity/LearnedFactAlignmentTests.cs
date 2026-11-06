@@ -12,8 +12,8 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 public sealed class LearnedFactAlignmentTests
 {
     private static readonly int Bard = (int)JobIds.Current.Actor("factAlignment", "bard");
-    private const ulong TargetA = 24;
-    private const ulong TargetB = 25;
+    private static readonly ulong TargetA = (ulong)JobIds.Current.Actor("factAlignment", "targetA");
+    private static readonly ulong TargetB = (ulong)JobIds.Current.Actor("factAlignment", "targetB");
     private static readonly uint Caustic = FidelityReplayFacts.StatusGuidOffset + JobIds.Current.Statuses.CausticBite;
     private static readonly uint Storm = FidelityReplayFacts.StatusGuidOffset + JobIds.Current.Statuses.Stormbite;
     private static readonly uint IronJaws = JobIds.Current.Actions.IronJaws;

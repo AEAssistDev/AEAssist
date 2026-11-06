@@ -2,6 +2,8 @@
 
 重放工程：把日志动作重放进模拟世界、逐事件对账，回答「世界与日志差在哪」；另含 **Data 的引用边界**、**Codegen `--verify` smoke** 与数据管道门禁。
 
+保留为独立工程的原因：它是唯一的逐事件重放门禁（CI 独立一步），删除等于放弃“世界能不能代表日志”的证据；测量/对齐/认证实现已抽到 `AEAssist4.CombatRoutine.Training`，本工程只留诗人场景、配置与断言。
+
 ## 目录
 
 - 直属 `DataBoundaryTests.cs`：两条边界断言——`AEAssist4.BardAI.Data` 的程序集引用 ⊆ BCL 白名单；csproj 源码无 ProjectReference、`Compile Include` 只指向自己目录。另断言入口类型公开。

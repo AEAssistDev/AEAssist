@@ -1,12 +1,12 @@
 namespace AEAssist4.CombatRoutine.Ai;
 
 /// <summary>
-/// 诗人**职业事实的唯一源**（W9）：时间口径与威力口径各写一次。发布包（`src/AEAssist.ACR.BardAI`）
-/// 与模拟世界（`test/AEAssist4.Simulation`）都以 `<Compile Include>` 链接同一份源码。
+/// 诗人**职业事实的唯一源**：时间口径与威力口径各写一次。发布包（`src/AEAssist.ACR.BardAI`）
+/// 与模拟世界（`test/AEAssist4.Simulation`）都引用同一个 AI 程序集，由宿主共享。
 ///
 /// <para>
 /// 这些数是 FFXIV 侧的事实（GCD 2.5 s、歌 45 s / 120 s、DoT 3 s × 15 跳、各动作威力），不是策略参数：
-/// 可调项在 `Ai/Valuation/BardTuning.cs` 与 `Ai/Valuation/BardValuation.cs`，不在这里。改本文件等于改职业事实，
+/// 可调项在 `src/AEAssist.ACR.BardAI/Valuation/BardTuning.cs` 与 `Valuation/BardValuation.cs`，不在这里。改本文件等于改职业事实，
 /// 必须同时核对 `docs/ffxiv-brd-pve.md` 的对应条目与世界的 `SimulatedActionSpec`。
 /// </para>
 /// <para>
