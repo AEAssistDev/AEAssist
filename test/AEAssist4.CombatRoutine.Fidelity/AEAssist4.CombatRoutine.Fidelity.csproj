@@ -12,9 +12,8 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
   </ItemGroup>
   <ItemGroup>
-    <!-- B6 的重放工程：这一轮只要边界与 Codegen smoke。Simulation 是将来重放的对象；
-         Data 是被断言"不引用世界"的那个程序集；Codegen 只为 verify 空输入 smoke 而引用。
-         Trainer 是 B6 的测量/报告实现（门与对齐器都在那边）：测试直接驱动它的纯函数与报告序列化。 -->
+    <!-- 重放与数据管道门禁：Simulation 是被重放的对象；Data 是被断言"不引用世界"的程序集；
+         Codegen 只为 verify 空输入 smoke；Training 提供通用测量/对齐/认证，Trainer 提供诗人侧日志读取、重放与报告入口。 -->
     <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
