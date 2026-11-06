@@ -71,6 +71,8 @@ internal static class TwoLayerTrainCommand
         int rounds = 4;
         int epochs = 40;
         double minDelta = 1e-4;
+        float learningRate = DirectiveTrainer.DefaultLearningRate;
+        var teacher = "cf";
         string? modelOption = null;
         string? datasetOption = null;
         var remaining = new List<string>();
@@ -97,6 +99,20 @@ internal static class TwoLayerTrainCommand
                     {
                         throw new ArgumentException($"--min-delta expects a non-negative number, got '{arg}'.");
                     }
+                }
+                else if (arg.StartsWith("--lr=", StringComparison.Ordinal))
+                {
+                    if (!float.TryParse(arg["--lr=".Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out learningRate)
+                        || learningRate <= 0f)
+                    {
+                        throw new ArgumentException($"--lr expects a positive number, got '{arg}'.");
+                    }
+                }
+                else if (arg.StartsWith("--teacher=", StringComparison.Ordinal))
+                {
+                    teacher = arg["--teacher=".Length..];
+                    if (teacher is not ("cf" or "g1"))
+                        throw new ArgumentException($"--teacher expects 'cf' or 'g1', got '{arg}'.");
                 }
                 else if (arg.StartsWith("--model=", StringComparison.Ordinal))
                     modelOption = arg["--model=".Length..];
@@ -137,14 +153,20 @@ internal static class TwoLayerTrainCommand
                 parses.Add((set, parse));
         }
 
+        if (teacher is "g1")
+            return RunImitation(parses, epochs, modelPath, datasetPath, reportPath, probes, hold, minDelta);
+
         var samples = new List<DirectiveSample>();
         var net = File.Exists(modelPath) && DirectiveNet.TryParse(File.ReadAllText(modelPath), out var loaded) && loaded is not null
             ? loaded
             : DirectiveNet.Zero;
 
         var readings = new List<DirectiveTrainRound>(rounds);
+        var bestText = net.Serialize();
+        var bestRatio = double.NegativeInfinity;
         for (var round = 1; round <= rounds; round++)
         {
+            var roundStartText = net.Serialize();
             var baseRatios = new List<double>();
             var snapshots = 0;
             var probesRun = 0;
@@ -161,16 +183,23 @@ internal static class TwoLayerTrainCommand
                 added += reading.Samples;
             }
 
-            net = DirectivesFit(samples, epochs);
-            var modelText = net.Serialize();
-            File.WriteAllText(modelPath, modelText);
             var median = Median(baseRatios);
+            if (median > bestRatio)
+            {
+                bestRatio = median;
+                bestText = roundStartText;
+            }
+
+            net = DirectivesFit(samples, epochs, net, learningRate);
+            var modelText = net.Serialize();
             readings.Add(new DirectiveTrainRound(
                 round, median, snapshots, probesRun, useful, added, samples.Count, FitHash(modelText)));
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"round={round} baseMedian={median:0.####} probes={probesRun} useful={useful} dataset={samples.Count}"));
         }
+
+        File.WriteAllText(modelPath, bestText);
 
         WriteDataset(datasetPath, samples);
         var report = new DirectiveTrainReport(
@@ -181,7 +210,7 @@ internal static class TwoLayerTrainCommand
             Hold: hold,
             MinDelta: minDelta,
             Epochs: epochs,
-            LearningRate: DirectiveTrainer.DefaultLearningRate,
+            LearningRate: learningRate,
             L2: DirectiveTrainer.DefaultL2,
             Rounds_: readings,
             ModelPath: RepositoryPath.Display(modelPath),
@@ -194,8 +223,100 @@ internal static class TwoLayerTrainCommand
         return samples.Count == 0 ? 1 : 0;
     }
 
-    private static DirectiveNet DirectivesFit(List<DirectiveSample> samples, int epochs) =>
-        DirectiveTrainer.Fit(samples, epochs);
+    private static DirectiveNet DirectivesFit(
+        List<DirectiveSample> samples,
+        int epochs,
+        DirectiveNet? initial = null,
+        float learningRate = DirectiveTrainer.DefaultLearningRate) =>
+        DirectiveTrainer.Fit(samples, epochs, learningRate, initial: initial);
+
+    /// <summary>
+    /// 按位调样本权重：
+    /// <list type="bullet">
+    /// <item>Fire 组（零威力动作的直接触发）正例稀少，按类平衡，避免"从不按"的退化解；</item>
+    /// <item>Release 组（放行/按住）默认就是放行，保持自然比例，否则会把 Apex / 完美音调等整组按死。</item>
+    /// </list>
+    /// </summary>
+    private static List<DirectiveSample> BalanceWeights(IReadOnlyList<DirectiveSample> samples)
+    {
+        var positive = new int[BardDirective.BitCount];
+        var negative = new int[BardDirective.BitCount];
+        foreach (var sample in samples)
+        {
+            var index = (int)sample.Group - 1;
+            if (sample.Label)
+                positive[index]++;
+            else
+                negative[index]++;
+        }
+
+        var balanced = new List<DirectiveSample>(samples.Count);
+        foreach (var sample in samples)
+        {
+            var index = (int)sample.Group - 1;
+            var weight = 1f;
+            if (BardDirectiveGroups.ModeOf(sample.Group) == BardDirectiveMode.Fire)
+            {
+                var count = sample.Label ? positive[index] : negative[index];
+                weight = count == 0 ? 0f : 1f / count;
+            }
+
+            balanced.Add(sample with { Weight = weight });
+        }
+
+        return balanced;
+    }
+
+    /// <summary>G1 模仿：逐决策把参考推导的位图当标签，密集监督（每步 10 位）。</summary>
+    private static int RunImitation(
+        List<(string Set, FflogsReferenceSequence Parse)> parses,
+        int epochs,
+        string modelPath,
+        string datasetPath,
+        string reportPath,
+        int probes,
+        int hold,
+        double minDelta)
+    {
+        var samples = new List<DirectiveSample>();
+        var ratios = new List<double>();
+        var calls = 0;
+        foreach (var (set, parse) in parses)
+        {
+            var reading = DirectiveDagger.CollectImitation(parse, set, samples);
+            if (!double.IsNaN(reading.BaseRatio))
+                ratios.Add(reading.BaseRatio);
+            calls += reading.Snapshots;
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"imitation set={set} rank={parse.Rank} ratio={reading.BaseRatio:0.####} samples={reading.Samples}"));
+        }
+
+        var net = DirectiveTrainer.Fit(BalanceWeights(samples), Math.Max(epochs, 120));
+        var modelText = net.Serialize();
+        File.WriteAllText(modelPath, modelText);
+        WriteDataset(datasetPath, samples);
+        var round = new DirectiveTrainRound(
+            1, Median(ratios), calls, 0, 0, samples.Count, samples.Count, FitHash(modelText));
+        var report = new DirectiveTrainReport(
+            Schema: "two-layer-train-v1",
+            Method: "G1 模仿：参考推导指令在训练副本上逐决策给每位的标签（密集监督），10 个逻辑回归头加权交叉熵。",
+            Rounds: 1,
+            Probes: probes,
+            Hold: hold,
+            MinDelta: minDelta,
+            Epochs: Math.Max(epochs, 120),
+            LearningRate: DirectiveTrainer.DefaultLearningRate,
+            L2: DirectiveTrainer.DefaultL2,
+            Rounds_: [round],
+            ModelPath: RepositoryPath.Display(modelPath),
+            DatasetPath: RepositoryPath.Display(datasetPath),
+            Deviations: Deviations());
+        File.WriteAllText(reportPath, JsonSerializer.Serialize(report, JsonOptions));
+        Console.WriteLine($"model={RepositoryPath.Display(modelPath)} dataset={RepositoryPath.Display(datasetPath)}");
+        Console.WriteLine($"out={RepositoryPath.Display(reportPath)}");
+        return samples.Count == 0 ? 1 : 0;
+    }
 
     // 数据集的 JSONL：一行一个样本，特征数组定长 34，浮点用 invariant 的 R 格式，跨机器逐字节一致。
     private static void WriteDataset(string path, IReadOnlyList<DirectiveSample> samples)

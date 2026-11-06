@@ -35,9 +35,67 @@ public static class BardExpectedGain
             return float.NaN;
 
         var direct = BardRewardModel.DirectRewardOf(state, action.ActionId, effectiveAtMs);
-        var total = direct + DotDelta(state, after, effectiveAtMs);
+        var total = direct
+            + DotDelta(state, after, effectiveAtMs)
+            + ResourceDelta(state, after, action.ActionId, effectiveAtMs, direct);
         return float.IsFinite(total) ? total : float.NaN;
     }
+
+    /// <summary>
+    /// 资源进出的即时差价。目前只有绝峰箭（16496）一个消费者——它把灵魂之声一次清空。
+    ///
+    /// <para>
+    /// **为什么要把灵魂之声按边际价扣回去**：绝峰箭的档位威力本身就是 20→140、每点 +7，
+    /// 也就是"7 威力 / 点灵魂之声"。扣掉 <c>7 × 当前灵魂之声</c> 之后，这一发的净收益恰好是
+    /// "它比把资源攒着多出来的那部分"：灵魂之声不满 80 时净收益为 0（不如填充 GCD），
+    /// 满 80 时多出爆裂箭预兆那一段（<c>BardStatusIds.BlastArrowReady</c> 只在施放瞬间
+    /// 灵魂之声 ≥ 80 才授予，见 `Generated/Facts.g.cs:107`）。不扣这一项，即时贪心会在
+    /// 灵魂之声 40 左右就把绝峰箭打出去，700 威力的爆裂箭永远解锁不了。
+    /// </para>
+    /// <para>
+    /// 这条是算术（资源的机会成本），不是规则：不看时间轴、不看剩余战斗时长，只把"这次消耗
+    /// 掉的东西值多少"算进同一发里。已经握着爆裂箭预兆时不重复计价——那一段是 Training 侧
+    /// 的既有授予，重复加会把绝峰箭抬过真实价值。
+    /// </para>
+    /// <para>
+    /// 折算用的是**这一发自己的每点价值**（<paramref name="direct"/> 除以档位威力），所以增伤、
+    /// 发动率、队伍支援、段数这些倍率天然跟着走，不需要在别处再乘一遍。
+    /// </para>
+    /// </summary>
+    private static float ResourceDelta(
+        in PlannerState before,
+        in PlannerState after,
+        int actionId,
+        long effectiveAtMs,
+        float direct)
+    {
+        if (actionId != BardPotencyScalings.ApexArrow || direct <= 0f)
+            return 0f;
+
+        var soulVoice = BardMechanics.GaugeOf(in before, PlanGaugeField.SoulVoice);
+        if (soulVoice <= 0)
+            return 0f;
+
+        var potency = BardPotencyScalings.PotencyOf(
+            in before,
+            actionId,
+            BardActions.Of(BardAction.ApexArrow).BasePotency);
+        if (potency <= 0f)
+            return 0f;
+
+        var bank = direct * (BardPotencyScalings.SoulVoicePotencyPerPoint * soulVoice) / potency;
+        if (soulVoice < BardPotencyScalings.SoulVoiceBase)
+            return -bank;
+        if (HasBlastReady(in before) || !HasBlastReady(in after))
+            return -bank;
+        return BardRewardModel.DirectRewardOf(
+            in before,
+            (int)BardActions.Of(BardAction.BlastArrow).CanonicalId,
+            effectiveAtMs) - bank;
+    }
+
+    private static bool HasBlastReady(in PlannerState state) =>
+        BardMechanics.IndexOfSelfStatus(in state, BardStatusIds.BlastArrowReady) >= 0;
 
     /// <summary>
     /// 结算前后**发生变化**的敌方 DoT 槽位剩余跳伤差值（结算后 − 结算前）。

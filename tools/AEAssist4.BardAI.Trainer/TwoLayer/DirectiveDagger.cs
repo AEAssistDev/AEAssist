@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Ai;
 using AEAssist.ACR.Shared.Planning;
 using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 
@@ -91,6 +91,21 @@ public static class DirectiveDagger
         return new DirectiveRoundReading(baseRatio, snapshots.Count, probesRun, useful, samples.Count - before);
     }
 
+    /// <summary>跑一遍 G1 闭环，把每个决策点的位图当监督标签收集起来（不做任何探针复跑）。</summary>
+    public static DirectiveRoundReading CollectImitation(
+        FflogsReferenceSequence parse,
+        string set,
+        List<DirectiveSample> samples)
+    {
+        var teacher = new TeacherDirectiveProvider(
+            new BardPlanningKernel(long.MaxValue),
+            new ReferenceDirectiveProvider(parse));
+        var before = samples.Count;
+        var reading = TwoLayerReplicaRunner.Run(parse, set, teacher.For);
+        samples.AddRange(teacher.Samples);
+        return new DirectiveRoundReading(reading.Ratio, teacher.Calls, 0, 0, samples.Count - before);
+    }
+
     private static List<DirectiveSnapshot> PickSnapshots(List<DirectiveSnapshot> snapshots, int probes)
     {
         if (probes >= snapshots.Count)
@@ -117,16 +132,22 @@ public static class DirectiveTrainer
     /// <summary>L2 正则默认值。</summary>
     public const float DefaultL2 = 1e-3f;
 
-    /// <summary>从样本拟合一个 <see cref="DirectiveNet"/>。</summary>
+    /// <summary>从样本拟合一个 <see cref="DirectiveNet"/>；<paramref name="initial"/> 非空时从它热启动。</summary>
     public static DirectiveNet Fit(
         IReadOnlyList<DirectiveSample> samples,
         int epochs,
         float learningRate = DefaultLearningRate,
         float l2 = DefaultL2,
-        ulong seed = 0x5DEECE66DUL)
+        ulong seed = 0x5DEECE66DUL,
+        DirectiveNet? initial = null)
     {
         var weights = new float[BardDirective.BitCount * DirectiveNet.InputCount];
         var bias = new float[BardDirective.BitCount];
+        if (initial is not null)
+        {
+            initial.CopyParameters(weights, bias);
+        }
+
         if (samples.Count == 0)
             return new DirectiveNet(weights, bias);
 

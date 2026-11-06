@@ -27,6 +27,8 @@ public sealed class TwoLayerGreedyTests
     private const uint CausticBiteStatus = 1200;
     private const int BurstShot = 16495;
     private const int ApexArrow = 16496;
+    private const int BlastArrow = 25784;
+    private const uint BlastArrowReady = 2692;
 
     private static readonly PlanTargetId EnemyIdentity = PlanTargetId.For(400UL, 1);
 
@@ -182,6 +184,37 @@ public sealed class TwoLayerGreedyTests
             Assert.Equal(a[index].Action.ActionId, b[index].Action.ActionId);
             Assert.Equal(a[index].Gain, b[index].Gain);
         }
+    }
+
+    /// <summary>
+    /// 绝峰箭要把消耗掉的灵魂之声按同一发的边际价扣回去：档位威力正好是"每点 7 威力"，
+    /// 所以灵魂之声不满 80 时净收益为 0（不如填充 GCD），满 80 时净收益恰好是爆裂箭那一段。
+    ///
+    /// <para>
+    /// 这条钉住的是一个真实缺口：不扣资源成本时，L1 会在灵魂之声 40 左右就打绝峰箭，
+    /// 而 <c>blast-ready(2692)</c> 只在施放瞬间灵魂之声 ≥ 80 才授予，于是 700 威力的爆裂箭
+    /// 永远打不出来（ref-102 的参考序列有 8 发）。
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData(60, 0f)]
+    [InlineData(100, 1f)]
+    public void ApexArrowChargesSoulVoiceAtItsOwnMarginalPrice(int soulVoice, float blastShare)
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var state = BareState();
+        Assert.True(state.SetGauge(PlanGaugeField.SoulVoice, soulVoice, 0, PlanFactStamp.Observed));
+        var action = PlanAction.Of(ApexArrow, PlanActionKind.Gcd, PlanTarget.Self);
+
+        Assert.True(kernel.IsLegal(state, action, out var reason), reason);
+        var gain = BardExpectedGain.Of(kernel, state, action);
+        Assert.True(float.IsFinite(gain), "Apex Arrow gain must stay finite");
+
+        Assert.True(kernel.Apply(state, action, out var after, out var effectiveAtMs));
+        var blast = BardRewardModel.DirectRewardOf(state, BlastArrow, effectiveAtMs);
+        Assert.Equal(blast * blastShare, gain, Relative(blast));
+        // 满灵魂之声这一发确实给了爆裂箭预备，不满则不给——缺口就在这里。
+        Assert.Equal(soulVoice >= 80, BardMechanics.IndexOfSelfStatus(in after, BlastArrowReady) >= 0);
     }
 
     // 跳数 × 每跳威力 × 快照倍率 × 期望发动率（期望 = 暴击与直击两条独立乘区）。
