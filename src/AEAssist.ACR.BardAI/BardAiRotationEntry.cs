@@ -101,6 +101,12 @@ public sealed class BardAiRotationEntry
             // 热键绑的两个命名命令（"临时关爆发/DoT"）：mutation 只能写固定值，表达不了时长。
             .Command(commands.SuppressBurst)
             .Command(commands.SuppressDot)
+            // 防御类四件（行吟/大地神的抒情恋歌/光阴神的礼赞凯歌/亲疏自行）：完全看副本时间轴，
+            // 由轴上的 command 节点按时刻拉动。它们是零威力，L1 的收益算术永远选不中，也不进 L2 的位表。
+            .Command(commands.Troubadour)
+            .Command(commands.NaturesMinne)
+            .Command(commands.WardensPaean)
+            .Command(commands.ArmsLength)
             .Ui(BardAiSettings.Ui)
             // 被选中/重开一场时清掉"首次观测时刻"，否则时间特征会沿用上一场的起点。
             .OnEnter(_ => ResetForNewRotation(policy));

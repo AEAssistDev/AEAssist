@@ -25,6 +25,7 @@
 | `DirectiveFeatures` / `DirectiveNet` | `Learned/` | L2 的 34 维特征与 10 头线性位策略（纯文本往返） |
 | `BardCandidateGate` | `Ai/Decision/BardCandidateGate.cs` | 剩余判据：`IsBurstWindowOpen` / `ActionInRange` / `AllowedByKnowledge` |
 | `BardSafetyPolicy` | `Ai/Decision/BardSafetyPolicy.cs` | 安全冗余改判（伶牙俐齿），在贪心之后覆盖 |
+| `BardDefensiveRules` | `Ai/Decision/BardDefensiveRules.cs` | 防御类零威力 oGCD 的硬性触发（血量阈值，不训练） |
 | `BardJobFacts` | 同名（链接进包与模拟世界） | 唯一职业数据表（GCD / 歌 / DoT / 威力），与模拟世界同源 |
 | `BardDamageModel` / `BardDotValuation` | 同名 | 动作 → 伤害；DoT 跳数 / 快照 / 刷新 |
 | `BardTuning` | 同名（`BardTuning.Prior`） | 10 维可训参数集（两层不再消费搜索项） |
@@ -45,6 +46,7 @@
 | 零威力动作只在 L2 Fire 时出手 | 学习策略 | `DirectiveApplier.Judge` = `Fire` / `Allow` / `Skip` |
 | 开爆发 / 开歌 / 上 DoT 的时机 | 学习策略 | L2 的 10 个二值位（[tuning.md](tuning.md)） |
 | 伶牙俐齿必须刷新 | 安全冗余（用户设置） | `BardSafetyPolicy.MustRefresh(in BardState, long)`，命中即改判（加价不行） |
+| 防御类零威力动作何时交 | 硬性规则（不训练） | 内丹按 `BardDefensiveRules.Trigger` 的自身血量阈值；行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 亲疏自行由副本轴 `command` 节点经 `BardControl.RequestDefensive` 请求，三秒窗口内由 resolver 认领 |
 | 换歌（提前切歌会白烧剩余覆盖） | 职业结构 | `BardSongCutGate.ShouldOffer`，在候选域里拦掉 |
 | 外部时间轴窗禁爆发 | 环境事实 | `PlannerState.BurstWindowKnown && !InBurstWindow`，在候选域里拦掉 |
 | 群体技能按覆盖数放大 | 环境事实 | `PlanEnemySlot.AoeCoverage` → `GreedyCandidates.Collect` 的 `coverage` 乘子 |

@@ -170,7 +170,7 @@ W4 是唯一的"两套并存"，只活在训练器/模拟器的诊断开关后�
 4. **起手**：固定起手已删，阶段⑥要求倒计时里第一发是 GCD 且锚点前零发。新链靠 #1 的预拉逻辑达成，但"预铺哪一条 DoT"由 L1 的 Gain 决定——两条同值时取目录序号小者（73 在 74 之前，即烈毒咬箭先于狂风蚀箭），与旧链一致，但这是巧合而非设计。
 5. **模型资源的口径**：入包的是 G1 蒸馏产物（`directive-policy-imitation2.txt`），不是 CF 产物。若后续线上希望"随版本再训"，需要一条 `two-layer-train --teacher=g1` 的可复现命令与数据清单。
 6. **oGCD 发数少于旧链**（W4 影子对照实录：四个场景 62→51、41→30、45→32、33→24）。差在 `heartbreak-shot` 与 `pitch-perfect` 的次序收益上——两者共用心灵之弓的三档资源池，贪心只看得见本发。三条候选处置：①接受（威力差已在 3% 内，GCD 发数完全一致）；②给 oGCD 车道加一步"同资源池的动作按池价值排序"的手写优先序；③让 L2 多输出一位"心灵之弓攒着"。倾向 ①，因为它不改手写面；真要做，②比③便宜。
-7. **防御类 oGCD 恒不出**（`troubadour`/`natures-minne`/`wardens-paean`/`second-wind`/`arms-length`）。它们零威力，L1 的 Gain 恒为 0，位表里也没有对应的组；旧链靠序列分的防御权重会打。要么在 L1 之外加一条"受伤/减伤窗口"的触发规则（会打破 §1 的三类手写边界），要么承认这一版不做。需要用户裁一次。
+7. **防御类 oGCD 恒不出**（`troubadour`/`natures-minne`/`wardens-paean`/`second-wind`/`arms-length`）。它们零威力，L1 的 Gain 恒为 0，位表里也没有对应的组；旧链靠序列分的防御权重会打。 → **已裁并已落地（2026-11-06，W9 之后单独一轮）**：用户裁定"不需要训练，写成硬性规则，比如血量 < 30% 使用内丹，行吟这种完全看时间轴规划"。实现见 §11；它没有打破 §1 的三类手写边界——防御规则属于"协议与安全硬掩码"那一类，且内丹的阈值是用户设置而不是学出来的参数。
 
 ## 9. 进度
 
@@ -304,7 +304,46 @@ W1 的两个坑（都已进注释，别重复踩）：
 | 全量测试 | Total: 1574, Errors: 0, Failed: 2, Not Run: 1；两条红是 PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety 与 DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements，gate.yml 早已用 --filter 排除 |
 | 文档网 | 五张共 17 条全绿（DOC_REFERENCE_SOFT=1，与 CI 同口径） |
 | selection 代理（ref-101） | 切换后 0.9517（5 副本中位），高于切换前；SelectionAggregateBaseline 由 27985.89 重钉到 29066.32 |
-| 每帧分配 | 	wo-layer decisions 4333 B/frame，进分配门禁 |
+| 每帧分配 | `two-layer decisions` 4333 B/frame，进分配门禁 |
 | Release / Experimental | -c Release 0 错误（2 条既有 xUnit2000 警告）；Debug 0 警告 0 错误 |
 
-两条已知缺口记在这里，不再当未决项：oGCD 发数比旧链少（影子对照 burst-locked 场景 −9.9%，来自贪心看不见心灵之弓三档资源池的次序收益）；防御类动作恒不出（零威力 ⇒ L1 价 0，位表无对应组）。两条都在 §8 有独立的处置问题。
+两条已知缺口记在这里，不再当未决项：oGCD 发数比旧链少（影子对照 burst-locked 场景 −9.9%，来自贪心看不见心灵之弓三档资源池的次序收益，用户裁定"后续再评估"）；防御类动作恒不出（零威力 ⇒ L1 价 0，位表无对应组）——**后者已按用户裁定改成硬性规则，见 §11**。
+
+## 11. 防御类零威力 oGCD 的硬性规则（2026-11-06，W9 之后单独一轮）
+
+用户裁定：这五件动作（行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 内丹 / 亲疏自行）**不训练**，写成硬性规则——内丹按自身血量阈值，行吟这类完全看副本时间轴。它把 §8 未决第 7 条关掉，而且没有打破 §1 的三类手写边界：这些规则是"协议与安全硬掩码"，阈值是用户设置而非学出来的参数，时间轴时刻是玩家自己写的。
+
+### 11.1 为什么必须有
+
+BardExpectedGain.Of 对零威力动作返回 0，而 GreedyExecutor.Select 在 oGCD 车道上要求 `Gain > 0`，于是这五件在两层里**一次都不会出手**（W4 影子对照的"防御类全灭"）。这不是调参能修的：它们的价值不在威力里。
+
+### 11.2 两条来源，都是"改判"
+
+| 来源 | 实现 | 判据 |
+|---|---|---|
+| 自身血量阈值（内丹） | `Ai/Decision/BardDefensiveRules.cs`：`Trigger(in BardState, int playerHpPercent)` | `!state.IsDead && state.PlayerHpPercent <= playerHpPercent` ⇒ `SecondWind`；阈值 ≤0 = 关；夹到 10–90% |
+| 副本时间轴（其余四件） | `BardControl.RequestDefensive` + `BardAiCommands` 的四个命名命令 | 轴上的 `{"kind":"command","name":"Troubadour"}` 节点写入请求，三秒窗口内由 resolver 认领 |
+
+两者都插在 `ApplySafetyLayer` 之后、`GreedyExecutor.Select` 之前（与 GCD 车道的 `ForcedIronJaws` 同形）：命中就把选中项改成那件动作并存进 `DefensiveOverrides`。**改判而不是加价**——零威力动作加价也排不到第一，而且加价会污染 L1 的读数含义。
+
+### 11.3 为什么走命名命令，不改 Contracts
+
+时间轴里没有"高伤害机制"这个概念（`TimelineWindowFlags` 的语义是"打不了"，且模拟侧对同一枚举做 `(byte)` 强转，加成员会引入未定义值）。宿主已经有"轴上的节点调 ACR 命名命令"这条路（`TimelineActions.NamedCommandInvocationAction` → `CombatRoutineService` 按 `rotation` 的 `Freeze().Commands` 校验并派发），所以四件防御动作注册成命令即可，**零 ABI 改动**。
+
+命令只写请求、不返回 `NamedCommandResult.Execute(intent)`：那条路走 `SubmitPriorityRequest`，会绕开织布预算与"只有一个决策者"的结构。
+
+### 11.4 设置项
+
+`BardAiSettings.DefensiveHp = "defensive_hp"`，`SettingsList` 里一个 10–90%（步长 5、默认 30%）的滑块，两份 loc 各加 `ai.bard.defensive_hp` / `ai.bard.defensive_hp_hint`。`BardPolicyOptions.DefensiveHpPercent` 是训练器/工具侧的固定入口，生产每帧从设置同步（`ClampPlayerHpPercent`）。
+
+### 11.5 验证
+
+| 项 | 结果 |
+|---|---|
+| `TwoLayerDefensiveTests`（7 条） | 阈值内交内丹 / 健康不交 / 阈值 0 关掉 / 时间轴请求满血也交 / 过期请求不生效 / 请求优先于血线 / 禁用名单里不硬来 —— 全绿 |
+| `TwoLayerDefensiveCommandTests`（6 条） | 四个命令各写请求 / 三秒过期 / rotation 注册六条命令 / 结果为 `Completed` 而非 `Execute` —— 全绿 |
+| `AEAssist4.CombatRoutine.Tests.Bard` | 74 / 74 |
+| `--ai-run` 六阶段 | exit 0，读数与改前**逐位相同**（free 23180 / burst-off 21710 / dot-off 22420 / banned 18800 / timed 22080 restored=2 / pull early=0）。木桩场景既没有低血也没有轴命令，规则不触发——这正是期望的"零回归" |
+| 文档网 | 五张 17 / 17 绿（`DOC_REFERENCE_SOFT=1`） |
+
+剩下的问题只有一个：真副本里"什么时候是高伤害机制"要靠轴文件写对，而这属于内容而非代码——轴写错时症状是"这一发没交"，resolver 不做推断。

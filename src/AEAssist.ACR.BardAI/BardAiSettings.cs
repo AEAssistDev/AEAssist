@@ -27,6 +27,13 @@ public static class BardAiSettings
     /// <summary>伶牙俐齿安全冗余（秒）：爆发窗最后这段时间、或军神里双 DoT 只剩这段时间时必须补。</summary>
     public const string IronJawsSafety = "iron_jaws_safety";
 
+    /// <summary>
+    /// 防御类硬性规则的血量阈值（百分比）：自身血量不高于它时交内丹。0 = 关掉这条规则。
+    /// 这五件防御动作威力为零，L1 的收益算术永远选不中它们，必须由阈值规则接管（见
+    /// <see cref="BardDefensiveRules"/>）。
+    /// </summary>
+    public const string DefensiveHp = "defensive_hp";
+
     /// <summary>起手序列（短名取值见 `BardOpeners.KeyForSetting`：`2g100`/`3g100`/`fr100` …）。</summary>
     public const string Opener = "opener";
 
@@ -167,6 +174,17 @@ public static class BardAiSettings
             Step: 0.5)
         {
             DescriptionKey = "ai.bard.iron_jaws_safety_hint", // 爆发窗最后这么久、或军神里双 DoT 只剩这么久时立刻补
+        },
+        new UiControl(
+            DefensiveHp,
+            "ai.bard.defensive_hp", // 内丹血量阈值（%）
+            UiControlKind.Slider,
+            SettingValue.FromFiniteDouble(BardDefensiveRules.DefaultPlayerHpPercent),
+            Minimum: BardDefensiveRules.MinimumPlayerHpPercent,
+            Maximum: BardDefensiveRules.MaximumPlayerHpPercent,
+            Step: 5)
+        {
+            DescriptionKey = "ai.bard.defensive_hp_hint", // 自身血量降到这个比例以下时交内丹；防御类其余动作由副本时间轴拉动
         },
     ];
 

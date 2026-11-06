@@ -15,6 +15,12 @@ public readonly record struct BardTwoLayerConfig
 
     /// <summary>伶牙俐齿安全冗余（毫秒）的入口值；玩家设置项 `iron_jaws_safety` 同步过来。</summary>
     public long IronJawsSafetyMs { get; init; }
+
+    /// <summary>
+    /// 防御类硬性规则的血量阈值（百分比）；玩家设置项 `defensive_hp` 同步过来。
+    /// 0 = 关掉这条规则（见 <see cref="BardDefensiveRules"/>）。
+    /// </summary>
+    public int DefensiveHpPercent { get; init; }
 }
 
 /// <summary>
@@ -97,6 +103,10 @@ public sealed class BardTwoLayerResolver
     // 伶牙俐齿安全冗余（毫秒）：首帧取配置，之后每帧跟随玩家设置项。
     // 用 -1 当"还没同步过"的哨兵，0 是合法值（= 关掉这条强制）。
     private long _ironJawsSafetyMs = -1;
+
+    // 防御类硬性规则的血量阈值（百分比）：首帧取配置，之后每帧跟随玩家设置项。
+    // 用 -1 当"还没同步过"的哨兵，0 是合法值（= 关掉这条规则）。
+    private int _defensiveHpPercent = -1;
 
     // 本 GCD 周期已经交出的 oGCD 数：**内核不递减** `WeaveSlotsAvailable`，宿主的
     // `RemainingWeaveCapacity` 也只在一帧一帧地走，所以这条预算必须自己记。
@@ -213,6 +223,12 @@ public sealed class BardTwoLayerResolver
     /// <summary>当前生效的伶牙俐齿安全冗余（毫秒）；0 = 关掉这条强制。</summary>
     public long IronJawsSafetyMs => _ironJawsSafetyMs < 0 ? 0 : _ironJawsSafetyMs;
 
+    /// <summary>当前生效的防御规则血量阈值（百分比）；0 = 关掉这条规则。</summary>
+    public int DefensiveHpPercent => _defensiveHpPercent < 0 ? 0 : _defensiveHpPercent;
+
+    /// <summary>最近一次因防御硬性规则改判的次数（诊断：规则真的生效过几次）。</summary>
+    public int DefensiveOverrides { get; private set; }
+
     /// <summary>
     /// 让下一帧重新刷新（锚点换了但跨帧记录要留着时用，语义同旧链的 `BardDecisionLoop.InvalidateFrame`）。
     /// 与 <see cref="Reset"/> 的区别：这里不清会话记忆、不丢位图与待对账的提交。
@@ -232,6 +248,7 @@ public sealed class BardTwoLayerResolver
         _lastDirective = BardDirective.ReleaseEverything;
         _pendingSubmission = null;
         _ironJawsSafetyMs = -1;
+        _defensiveHpPercent = -1;
         _weaveCycle = NeverMs;
         _weaveSubmittedInCycle = 0;
         Array.Fill(_fireHoldSinceMs, NeverMs);
@@ -314,7 +331,16 @@ public sealed class BardTwoLayerResolver
         count = ApplySafetyLayer(count, PlanActionKind.Ogcd);
         LastCandidateCount = count;
 
-        if (!GreedyExecutor.Select(_allowed.AsSpan(0, count), PlanActionKind.Ogcd, out var choice))
+        // **防御类硬性规则**：与 GCD 车道的伶牙俐齿安全层同形——改判，不是加价。
+        // 这五件威力为零，L1 的即时收益给不出正数，永远轮不到它们；而"血线低了该自愈"是外部意图，
+        // 训练数据里没有，只能由阈值规则接管（见 `BardDefensiveRules`）。
+        GreedyCandidate choice;
+        var defensive = ForcedDefensive(count);
+        if (defensive >= 0)
+        {
+            choice = _allowed[defensive];
+        }
+        else if (!GreedyExecutor.Select(_allowed.AsSpan(0, count), PlanActionKind.Ogcd, out choice))
         {
             NoneChoices++;
             return ResolverResult.NoDecision;
@@ -396,6 +422,57 @@ public sealed class BardTwoLayerResolver
         return -1;
     }
 
+    // 防御硬性规则命中时返回它在候选里的下标；不命中、规则关掉或这一格没有那件动作返回 -1。
+    //
+    // 两个来源，**外部意图优先**：
+    // ① 时间轴命令的请求（`BardControl.RequestDefensive`）——副本轴知道机制什么时候落地；
+    // ② 血量阈值（`BardDefensiveRules.Trigger`）——自己快死了先自愈。
+    // 两者都是"改判"而不是"加价"：这五件动作威力为 0，`BardExpectedGain` 给不出正数，
+    // 加价会让它们在收益上仍然排不到第一。
+    private int ForcedDefensive(int count)
+    {
+        // 时间轴请求的有效窗口由控制层自己倒计时（用帧时基），这里只问"这一格有没有"。
+        if (_control.TryTakeRequestedDefensive(_control.NowMs, out var requested))
+        {
+            var index = IndexOfCandidate(count, requested);
+            if (index >= 0)
+            {
+                DefensiveOverrides++;
+                return index;
+            }
+        }
+
+        if (_defensiveHpPercent <= 0)
+            return -1;
+
+        // 属性不能按 `in` 传（CS8156）：先落地成局部变量再交给判据（与 `ForcedIronJaws` 同一个坑）。
+        var state = _observation.State;
+        if (BardDefensiveRules.Trigger(in state, _defensiveHpPercent) is not { } action)
+            return -1;
+
+        var hit = IndexOfCandidate(count, action);
+        if (hit < 0)
+        {
+            // 还在复唱里、或被玩家禁掉：`IsLegal` / 禁用名单已经把它挡在候选域外。
+            // 规则不许硬来——没有候选就是"这一发交不出去"，走正常的收益选择。
+            return -1;
+        }
+
+        DefensiveOverrides++;
+        return hit;
+    }
+
+    private int IndexOfCandidate(int count, BardAction action)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            if (_allowed[index].Catalog == action)
+                return index;
+        }
+
+        return -1;
+    }
+
     // 本 GCD 周期里已经交了几发 oGCD。宿主的 `RemainingWeaveCapacity` 是权威，这个周期计数是
     // "同一帧被问两次、而宿主的预留还没回写"时的兜底——没有它一个格能交出三发。
     private bool IsWeaveBudgetSpent(ICombatFrame frame)
@@ -432,6 +509,12 @@ public sealed class BardTwoLayerResolver
             _ironJawsSafetyMs = config.IronJawsSafetyMs;
         if (context is not null)
             _ironJawsSafetyMs = BardSafetyPolicy.ClampSafetyMs(context.ReadFloat(BardAiSettings.IronJawsSafety));
+
+        // 防御规则的阈值同期同步：同一种形状（首帧取配置快照，之后每帧跟随设置项）。
+        if (_defensiveHpPercent < 0)
+            _defensiveHpPercent = config.DefensiveHpPercent;
+        if (context is not null)
+            _defensiveHpPercent = BardDefensiveRules.ClampPlayerHpPercent(context.ReadFloat(BardAiSettings.DefensiveHp));
 
         if (now == _refreshedAtMs)
             return;

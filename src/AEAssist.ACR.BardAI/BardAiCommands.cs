@@ -27,6 +27,36 @@ public sealed class BardAiCommands
     public NamedCommandResult SuppressDot(ICombatFrame frame, INamedCommandContext context) =>
         Suppress(frame, context, burst: false);
 
+    // 时间轴请求的防御动作是"下一格交这件"，有效窗口只有三秒：防御减伤靠的是命中帧，
+    // 而副本轴写的是"机制落地前多久拉一下"。取得比一个 GCD 长、比一次复唱短，
+    // 于是轴写早了会被下一格立刻认领，写晚了也不会在十几秒后才生效。
+    // 为什么不用设置项：它是外部数据给的**时刻**，不是一个玩家偏好。
+    private const long DefensiveRequestWindowMs = 3_000;
+
+    /// <summary>时间轴命令：请求行吟（团队减伤）。</summary>
+    public NamedCommandResult Troubadour(ICombatFrame frame, INamedCommandContext context) =>
+        RequestDefensive(frame, BardAction.Troubadour);
+
+    /// <summary>时间轴命令：请求大地神的抒情恋歌（治疗量提升）。</summary>
+    public NamedCommandResult NaturesMinne(ICombatFrame frame, INamedCommandContext context) =>
+        RequestDefensive(frame, BardAction.NaturesMinne);
+
+    /// <summary>时间轴命令：请求光阴神的礼赞凯歌（解除可驱散减益）。</summary>
+    public NamedCommandResult WardensPaean(ICombatFrame frame, INamedCommandContext context) =>
+        RequestDefensive(frame, BardAction.WardensPaean);
+
+    /// <summary>时间轴命令：请求亲疏自行（防击退）。</summary>
+    public NamedCommandResult ArmsLength(ICombatFrame frame, INamedCommandContext context) =>
+        RequestDefensive(frame, BardAction.ArmsLength);
+
+    private NamedCommandResult RequestDefensive(ICombatFrame frame, BardAction action)
+    {
+        // 时基与消费方同一个（resolver 每帧 `BardControl.Advance(frame.Header.SampledAtMs)`）。
+        _control.RequestDefensive(action, DefensiveRequestWindowMs, frame.Header.SampledAtMs);
+        _host?.Log.Info($"defensive request: {BardActions.Of(action).Key.Value}");
+        return NamedCommandResult.Completed;
+    }
+
     private NamedCommandResult Suppress(ICombatFrame frame, INamedCommandContext context, bool burst)
     {
         // 时长按秒存（人按秒想事），时间按毫秒走；换算只在这一处。

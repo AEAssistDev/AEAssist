@@ -7,7 +7,7 @@
 ## 目录
 
 - `Ai/Runtime/` — 一帧事实、跨帧记忆、恢复、执行与编排（含 `BardTwoLayerResolver`）。
-- `Ai/Decision/` — 候选判据与安全层。
+- `Ai/Decision/` — 候选判据、安全层与防御硬性规则（`BardDefensiveRules`）。
 - `Ai/Valuation/` — 职业动作目录、伤害 / DoT / 歌 / 窗估值、参数集。
 - `Ai/Diagnostics/` — 只读诊断面与提交测量接缝。
 - `Greedy/` — L1 贪心执行层：精确即时收益（直伤 + DoT 差值 + 灵魂之声存量）、候选生成、选择与并列规则。
@@ -22,7 +22,7 @@
 - `BardAiPackageEntry` — 唯一 `IRoutinePackage`，持有 `BardControl`；`CreateRotation` 只装载位策略。
 - `BardAiRotationEntry` — 唯一 rotation 组合入口（catalog / 起手 / lane resolver / 命令 / UI / `OnEnter`）。
 - `BardAiSettings` — 控制面 typed schema：控件、热键、mutation、预设。
-- `BardAiCommands` — 命名命令 `SuppressBurst` / `SuppressDot`。
+- `BardAiCommands` — 命名命令：`SuppressBurst` / `SuppressDot`（手动）与 `Troubadour` / `NaturesMinne` / `WardensPaean` / `ArmsLength`（时间轴拉动防御动作）。
 
 ## 运行时
 
@@ -39,6 +39,7 @@
 - 目标：当前 + 最多两个 `focus`，寿命由 `TargetLifeEstimator` 估算；敌对动作对每个已用敌人各生成一条候选，收益按 `PlanEnemySlot.AoeCoverage` 乘群体覆盖数。
 - 死亡/复活：`BardRecoveryController` 识别死亡边沿，按死前相位重置与恢复，复活 10 秒内不重上已有 DoT，歌重起、资源重置；`BurstSwitchesHeld` 期间爆发开关被候选域剔除。
 - 伶牙俐齿安全：`BardSafetyPolicy.MustRefresh(in BardState, long)` 命中时 L1 直接改判成交出伶牙俐齿（不投票、加价也不行），设置值经 `ClampSafetyMs` 夹到 0–5 秒。
+- 防御类零威力 oGCD（行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 内丹 / 亲疏自行）：威力为 0，L1 的收益算术永远选不中，**完全不训练**，由 `BardDefensiveRules` 与命名命令两条来源改判——内丹按自身血量阈值（设置项 `defensive_hp`，30% 默认、10–90% 滑块），其余四件由副本轴上的 `command` 节点按时刻拉动（`BardControl.RequestDefensive` 三秒窗口，resolver 在候选域里认领）。
 - 预拉：倒计时窗口内（`ExecutionWindow.PrePullOpenMs` 非 null）交出的意图带 `prePull: true`；零威力动作（歌 / 爆发开关）开怪前不发。
 - 提交回执：交出不等于做到——登记 `PendingSubmission`，扫 `ExecutionHistory` 命中同 key 的 `Submitted` 才计 `SubmissionConsumed`。
 - 内核视界：`new BardPlanningKernel(long.MaxValue)`，在线终止由死亡 / `CombatEndMs` / 投影出的空未知状态决定。
@@ -72,6 +73,7 @@
 - `Learned/DirectiveNet.cs` — 10 头线性位策略与纯文本权重往返。
 - `Ai/Valuation/BardTuning.cs` — 10 维可训参数集（两层不再消费搜索项）。
 - `Ai/Decision/BardSafetyPolicy.cs` — 安全层规则（用户设置驱动，不参与训练）。
+- `Ai/Decision/BardDefensiveRules.cs` — 防御类零威力 oGCD 的硬性触发规则（血量阈值，不参与训练）。
 - `Ai/Diagnostics/BardDiagnostics.cs` — 只读诊断面与提交测量接缝。
 
 ## 验证

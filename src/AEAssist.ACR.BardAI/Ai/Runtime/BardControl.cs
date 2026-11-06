@@ -36,6 +36,15 @@ public sealed class BardControl
     // 上一次推进用的帧时刻：同一帧会被两条 lane 各问一次。
     private long _lastAdvanceMs = long.MinValue;
 
+    // 时间轴请求的防御动作（外部意图）：动作 + 失效时刻（帧时间）。
+    //
+    // **为什么经控制层而不是让命令直接提交意图**：两层只有一个决策者，织入预算、动画锁、
+    // 预拉窗口这些边界全压在 resolver 里；命令直接 `NamedCommandResult.Execute` 会绕开它们
+    // （那是优先级请求的另一条路，两次提交还会抢同一个织入槽）。这里只记"有人要求下一格交这件"，
+    // 由 resolver 在自己的候选域里认领——它认不出（复唱没转好、被玩家禁掉）就自然过期。
+    private BardAction _requestedDefensive;
+    private long _requestedDefensiveUntilMs = long.MinValue;
+
     /// <summary>爆发是否被关掉（设置开关或定时抑制任一成立）。</summary>
     public bool BurstBlocked => _burstDisabled || IsSuppressed(_burstSuppressUntilMs, _lastAdvanceMs);
 
@@ -126,13 +135,51 @@ public sealed class BardControl
         startField = PlannerClock.IsKnown(startField) && startField <= nowMs ? startField : nowMs;
     }
 
-    /// <summary>清掉定时抑制（保留设置开关与禁用名单）。</summary>
+    /// <summary>清掉定时抑制（保留设置开关、禁用名单与时间轴请求的防御动作）。</summary>
     public void ClearTimedSuppression()
     {
         _burstSuppressUntilMs = long.MinValue;
         _dotSuppressUntilMs = long.MinValue;
         _burstSuppressStartMs = long.MinValue;
         _dotSuppressStartMs = long.MinValue;
+    }
+
+    /// <summary>时间轴请求一个防御动作（行吟 / 光阴神的礼赞凯歌等），在 <paramref name="durationMs"/> 内有效。</summary>
+    /// <remarks>
+    /// 走控制层而不是命令直接提交意图：两层只有一个决策者，织入预算与动画锁都压在 resolver 里，
+    /// 旁路提交会跳过它们。这里只记"有人要求下一格交这件"，由 resolver 在自己的候选域里认领。
+    /// 同一件动作连按两次取更晚的失效时刻；不同动作后写覆盖先写（时间轴按时刻排布，不会同时发两条）。
+    /// </remarks>
+    public void RequestDefensive(BardAction action, long durationMs, long nowMs)
+    {
+        if (durationMs <= 0 || !PlannerClock.IsKnown(nowMs))
+            return;
+
+        var until = nowMs + durationMs;
+        if (_requestedDefensive == action && PlannerClock.IsKnown(_requestedDefensiveUntilMs)
+            && _requestedDefensiveUntilMs >= until)
+        {
+            return;
+        }
+
+        _requestedDefensive = action;
+        _requestedDefensiveUntilMs = until;
+    }
+
+    /// <summary>时间轴请求的防御动作是否仍在有效期内，是则返回它。</summary>
+    /// <remarks>过了有效期不清字段：清理发生在 <see cref="Advance"/> 里，读侧只看"是否还在未来"。</remarks>
+    public bool TryTakeRequestedDefensive(long nowMs, out BardAction action)
+    {
+        if (_requestedDefensiveUntilMs != long.MinValue
+            && PlannerClock.IsKnown(nowMs)
+            && _requestedDefensiveUntilMs > nowMs)
+        {
+            action = _requestedDefensive;
+            return true;
+        }
+
+        action = default;
+        return false;
     }
 
     /// <summary>这个动作是否被手动禁止（禁用名单 + 爆发/DoT 类别开关）。</summary>

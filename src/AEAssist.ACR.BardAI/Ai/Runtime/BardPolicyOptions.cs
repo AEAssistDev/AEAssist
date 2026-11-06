@@ -55,6 +55,12 @@ public sealed record BardPolicyOptions
     /// <summary>伶牙俐齿安全冗余（毫秒，≤0 = 关）；生产每帧从用户设置同步，训练器给固定值。</summary>
     public long IronJawsSafetyMs { get; init; } = BardSafetyPolicy.DefaultIronJawsSafetyMs;
 
+    /// <summary>
+    /// 防御类硬性规则的血量阈值（百分比，≤0 = 关）；生产每帧从用户设置同步，训练器给固定值。
+    /// 它是"自身血量低于这个比例就交内丹"的判据，与 L2 的位表无关（见 <see cref="BardDefensiveRules"/>）。
+    /// </summary>
+    public int DefensiveHpPercent { get; init; } = BardDefensiveRules.DefaultPlayerHpPercent;
+
     /// <summary>外部时间轴；null = <see cref="BardTimeline.Empty"/>（纯反应式）。生产用 `ReplaceTimeline` 换轴。</summary>
     public BardTimeline? Timeline { get; init; }
 
