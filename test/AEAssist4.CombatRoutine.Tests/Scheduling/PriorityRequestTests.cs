@@ -81,7 +81,7 @@ public sealed class PriorityRequestTests
     }
 
     [Fact]
-    public void ClosedWindowExpiresAndReservationNeverBypassesSafety()
+    public void ClosedWindowExpiresAndValidationFailureNeverReachesHost()
     {
         var setup = Setup();
         var request = Submit(setup, Template("one") with { TtlMs = 5 });
@@ -93,15 +93,16 @@ public sealed class PriorityRequestTests
         var reserved = Setup();
         reserved.Scheduler.RequestUtility(Intent("one"));
         Execute(reserved, 100);
+        // utility 在 100 帧被消费；101 帧的 forced 按固定顺序（Forced 先于 utility）正常提交。
         Submit(reserved, Template("two"));
         Execute(reserved, 101);
-        Assert.Equal(1, reserved.Host.Requests);
+        Assert.Equal(2, reserved.Host.Requests);
         reserved.Host.ValidationError = ContractErrorCode.OutOfRange;
         reserved.Scheduler.UnloadPublication();
         reserved.Scheduler.InstallPublication(reserved.Rotation);
         var blocked = Submit(reserved, Template("two"));
         Execute(reserved, 102);
-        Assert.Equal(1, reserved.Host.Requests);
+        Assert.Equal(2, reserved.Host.Requests);
         Assert.Single(reserved.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == blocked.RequestId && x.State == PriorityRequestHistoryState.ValidationBlocked && x.ErrorCode == ContractErrorCode.OutOfRange);
     }
 

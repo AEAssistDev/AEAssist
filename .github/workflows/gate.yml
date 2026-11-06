@@ -106,8 +106,6 @@ jobs:
       # PASS / BELOW-MEAN / REGRESSION / SKIP / MISSING 与汇总行；合成场景才打 no-reference。
       # 硬项 control-violations / dot-uptime 逐副本各判一行。
       #
-      # **必须放在 Test 之前**：Test 有两条既有红（PriorityRequestTests /
-      # DetachedSettlementClockTests，不计入验收），fail-fast 之后这一步就不可达。
       # 本步骤只依赖上面 Build 的产物，与测试结果无关。
       #
       # **不要加 --fail-on-regression**：B6 通过前只读并标注「世界未过保真度」，
@@ -123,16 +121,11 @@ jobs:
       # 第 2 条：测试。**-p:Platform=x64 不能省**：bin/ 下同时有 bin/Release 与
       # bin/x64/Release 两份产物，不加这个参数（尤其配 --no-build 时）会静默读到旧 DLL。
       # 五张文档/规格网跟着一起跑（没有排除）；DOC_REFERENCE_SOFT=1 把行号软项转硬。
-      #
-      # **排除两条既有红**：PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety
-      # 与 DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements
-      # 是既有失败、不计入验收。排除只为让门禁能绿；本地仍按全量跑（见发布基线）。
-      # **必须按完整方法名过滤**：按类名会连带排掉同类的绿测试。
       - name: Test
         shell: powershell
         env:
           DOC_REFERENCE_SOFT: "1"
-        run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --filter "FullyQualifiedName!~PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety&FullyQualifiedName!~DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements"
+        run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64
 
       # Fidelity 工程的边界与 Codegen smoke（Data 只引用 BCL；Codegen 空输入 → 0）。
       # 与 CombatRoutine.Tests 是两个工程，必须单独跑。
