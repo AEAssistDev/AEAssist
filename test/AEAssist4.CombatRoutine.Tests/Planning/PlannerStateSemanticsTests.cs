@@ -1,4 +1,4 @@
-using AEAssist.ACR.Shared.Planning;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
@@ -317,7 +317,7 @@ public sealed class PlannerStateTests
     /// <para>
     /// 技能速度会按此刻的动作速度重写单次时长，而"还要多久"与"用掉一层之后怎么计"
     /// 都读它。只比层数与下一层时刻，会把"同一层数、不同单次时长"的两个槽判成相同——
-    /// 这是本轮修掉的一个真实漏项（`PlannerState.cs` 的比较里当时只有 GroupKey/Charges/NextChargeAtMs）。
+    /// 这是真实漏项：`PlannerState.cs` 的比较里只有 GroupKey/Charges/NextChargeAtMs。
     /// </para>
     /// </summary>
     [Fact]
@@ -379,7 +379,7 @@ public sealed class PlannerStateTests
     /// **环境一组必须参与比较。**
     ///
     /// <para>
-    /// 这一组此前**完全没比**。后果不是"少一次改变判定"，而是：已知的战斗终点不同的两个状态
+    /// 这一组若不参与比较，后果不是"少一次改变判定"，而是：已知的战斗终点不同的两个状态
     /// 会被判成同一个节点，于是搜索以为还有很久，把动作排到战斗结束之后。
     /// </para>
     /// </summary>

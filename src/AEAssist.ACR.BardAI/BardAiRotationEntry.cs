@@ -1,14 +1,16 @@
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist.ACR.Shared.Planning;
-using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist.ACR.BardAI.Bard;
 
 namespace AEAssist.ACR.BardAI;
 
 /// <summary>
 /// 唯一 rotation 的组合入口：动作目录 + 两条 lane 各一个 resolver + 手动控制的 UI/命令。
-/// **决策在 <see cref="BardPolicy"/>（每帧编排）与 <see cref="BardDecisionLoop"/>（搜索 / 选招 / 开窗，A1-4）里**，
-/// 这里只做"契约接线"——换一版权重不需要动这个文件。
+/// 决策在 <see cref="BardPolicy"/> 与 <see cref="BardTwoLayerResolver"/> 里，这里只做契约接线。
 /// </summary>
 public sealed class BardAiRotationEntry
 {
@@ -64,8 +66,7 @@ public sealed class BardAiRotationEntry
     /// 玩家按下的"临时关爆发"不该因为一次热重载就被悄悄清掉。
     ///
     /// <para>
-    /// 两层架构下这里**不再有待装配的模型产物**：L2 的位策略由 <see cref="BardPolicy"/> 自己从
-    /// 嵌入资源装载（<see cref="DirectivePolicyResource"/>），价值模型与候选先验已随旧搜索链一起删除。
+    /// L2 的位策略由 <see cref="BardPolicy"/> 自行从嵌入资源装载（<see cref="DirectivePolicyResource"/>）。
     /// </para>
     /// </summary>
     public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host)
@@ -74,20 +75,7 @@ public sealed class BardAiRotationEntry
         var commands = new BardAiCommands(control, host);
         return Rotation.Create()
             .ActionCatalog(BardActions.Catalog)
-            // **这里没有 `.Plans(...)`，也没有 Always lane 的起手请求**（计划 §5 W2 的删除项）。
-            //
-            // 以前这里声明 `BardAiPlans.Build(control)`，再由 Always lane 在倒计时/开打后 3 秒内
-            // 把选中的那套起手 `RequestPlan` 出来：起手是一份写死的 45 秒序列，plan 激活后
-            // 每一步按序执行，策略在这段时间里根本不参与。它的存在理由是"每帧 argmax 表达不了
-            // 顺序依赖"，但那说的是**旧的每帧打分**；现在的 owner 求的是整条轨迹（`PlanDeadlineSearch`），
-            // 顺序依赖本来就是它的输出，不需要另一个人先抢 45 秒。
-            //
-            // 删掉之后，"开打前预铺 DoT"这类动作由 owner 自己在预拉窗口里签出来
-            // （`PlanFirstIntentToken.IsPrePull` → `ActionIntent.PrePull`，宿主按
-            // `ExecutionWindow.PrePullOpenMs` 封顶）。
-            //
-            // **不做可切回旧路径**：留一个"回退到固定起手"的开关，等于给任何新方案的缺陷
-            // 准备了一条掩盖它的路；计划 §5 要求失败时修新方案。
+            // 生产装配不声明固定起手 plan；开打前预铺 DoT 等动作由 owner 在预拉窗口内签出。
             .Resolver(ResolverLane.Gcd, "policy", (frame, context) =>
             {
                 RefreshTimeline(policy);
@@ -177,12 +165,6 @@ public sealed class BardAiRotationEntry
         log.Info($"Bard AI: timeline active ({schedule.Segments.Count} windows, {schedule.Targets.Count} targets, length={schedule.LengthMs}ms).");
     }
 
-    // **固定起手的生产实现已删除**（计划 §5 W2）。
-    //
-    // 这里原来有 `StartOpener`（Always lane 的请求者）与 `OpenerDue`（倒计时/开打 3 秒内的去重边沿）。
-    // 它们服务的是一条"写死 45 秒序列、策略在整段里不参与"的路径。删掉的理由写在上面的装配注释里；
-    // 保留的任何一条"切回旧起手"的口子都会成为新方案缺陷的遮羞布。
-    //
-    // 下面三个方法**只剩离线用途**：训练器的对照组（`--opener=...`）要在同一套调度器里复现
-    // "有固定起手时能打多少"，那是**测量**旧做法，不是生产决策。生产装配不再引用它们。
+    // 以下三个方法只服务离线对照：训练器 `--opener=...` 在同一套调度器里复现固定起手读数，生产装配不引用。
 }
+

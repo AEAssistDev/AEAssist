@@ -1,4 +1,4 @@
-﻿using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.MemApi;
@@ -121,7 +121,7 @@ public static class SimulatorEnvironment
     // `CanUseActionOn` 拿 `Address == 0` 去调游戏内存，而不是 `MockTargetFacts` 那句能指点下一步的
     // `NotSupportedException`。归属表里"三处读取由 `ITargetFacts` 回答"这句话，落点就是这里。
     //
-    // 这条漏过一次，而且当时的机械核对看不见它：核对按 `IMemApi` 前缀过滤，而 `ITargetFacts` 一条都不占。
+    // 这条最容易漏，机械核对也看不见它：核对按 `IMemApi` 前缀过滤，而 `ITargetFacts` 一条都不占。
     // 现在核对比对**容器里的全部注册项**，"表里有、注册项里没有"与"注册项里有、表里没有"都会当场变红。
 
     public static readonly NarrowPortBinding[] Ports =

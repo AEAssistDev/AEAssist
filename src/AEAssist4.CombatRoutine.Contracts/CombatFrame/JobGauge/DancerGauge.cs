@@ -1,4 +1,4 @@
-﻿namespace AEAssist4.CombatRoutine.Contracts;
+namespace AEAssist4.CombatRoutine.Contracts;
 
 // 舞者量谱纯值快照。
 

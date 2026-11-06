@@ -1,6 +1,9 @@
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
@@ -8,7 +11,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// **W2 的验收网**：把旧链代劳的四件协议与安全职责（约束集、死亡恢复的爆发保持、织入预算、
+/// **两层协议的验收网**：把单层代劳的四件协议与安全职责（约束集、死亡恢复的爆发保持、织入预算、
 /// 伶牙俐齿安全冗余）钉在 <see cref="BardTwoLayerResolver"/> 上。
 ///
 /// <para>
@@ -52,7 +55,7 @@ public sealed class TwoLayerSafetyTests
     /// **玩家手动关掉爆发时，三个爆发开关根本不进候选域**（不是"提出来再被拒"）。
     ///
     /// <para>
-    /// 旧链在 `TryResolveFirstIntent` 里以 `burst-switch-held` 拒掉，读数上表现为"方案提了但没落地"。
+    /// 单层决策在 `TryResolveFirstIntent` 里以 `burst-switch-held` 拒掉，读数上表现为"方案提了但没落地"。
     /// 两层只有一个决策者，所以改成候选域过滤：约束集由 `BardConstraintSource` 每帧重建，
     /// `BardPlanningKernel.IsLegal` 读同一份集合，L1 于是看不见它们。
     /// </para>
@@ -107,7 +110,7 @@ public sealed class TwoLayerSafetyTests
     /// **刚开完爆发就死、复活之后，三个爆发开关不许立刻补开**（等到下一个 120 秒周期）。
     ///
     /// <para>
-    /// 这条判据在旧链里是 `BardResolver.TryResolveFirstIntent` 的 `burst-switch-held` 拒绝；
+    /// 这条判据在单层里是 `BardResolver.TryResolveFirstIntent` 的 `burst-switch-held` 拒绝；
     /// 两层没有第二决策者，所以改成把这三个开关从候选域里剔掉（`ApplySafetyLayer`）。
     /// 这里同时钉住反向对照：同一套帧、只是死前没有爆发 buff 时，Party 位点着就必须交得出开关
     /// ——否则一个"永远不交爆发"的实现也能让前一句通过。
@@ -291,3 +294,4 @@ public sealed class TwoLayerSafetyTests
         return captured;
     }
 }
+

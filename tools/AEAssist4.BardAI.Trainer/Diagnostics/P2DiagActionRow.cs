@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.BardAI.Trainer.Pi0;
 
 namespace AEAssist4.BardAI.Trainer.Diagnostics;
@@ -19,3 +22,4 @@ public sealed record P2DiagActionRow(
     double PolicyDirectPotency,
     double RefDotPotency,
     double PolicyDotPotency);
+

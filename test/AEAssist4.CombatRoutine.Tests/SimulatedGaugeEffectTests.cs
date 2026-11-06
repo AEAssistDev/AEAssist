@@ -72,8 +72,8 @@ public class SimulatedGaugeEffectTests
     }
 
     // 诗心的内容上限按歌分：军神 4 档（官方 "Can be stacked up to 4 times"），放浪神 3 档。
-    // 两个钳制是两个可能各自写错的地方——这里的 3 曾经是错的，而且错法很隐蔽：
-    // 它照着宿主那条同样写错的判定抄，于是世界永远造不出"诗心 = 4"这个真机上必然出现的样本。
+    // 两个钳制是两个可能各自写错的地方——这里的 3 一旦照着宿主那条同样写错的判定抄，
+    // 世界就永远造不出"诗心 = 4"这个真机上必然出现的样本。
     [Fact]
     public void PaeonRepertoireAccumulationClampsAtFour()
     {
@@ -165,7 +165,7 @@ public class SimulatedGaugeEffectTests
 
     // 两个世界各自铺过一次量谱之后必须互不可见。世界的 `_gaugeModel` 在 `SetGauge` 之前是
     // `CreateDefault()` 造的那一份（归属于自己），`SetGauge` 只能换种类、不能换成共用实例——
-    // 共用实例会让"同一 setup → 同一结果"在并行跑测试时不成立（曾表现为随机某条量谱用例翻红）。
+    // 共用实例会让"同一 setup → 同一结果"在并行跑测试时不成立（表现为随机某条量谱用例翻红）。
     [Fact]
     public void TwoWorldsDoNotShareGaugeState()
     {

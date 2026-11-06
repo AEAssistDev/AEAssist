@@ -1,5 +1,9 @@
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist.ACR.BardAI.Bard;
+using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI;
@@ -65,7 +69,7 @@ public static class BardAiSettings
     /// <summary>热键：临时关 DoT（时长取 <see cref="LockSeconds"/>）。</summary>
     public const string HotkeySuppressDot = "ai.dot.suppress";
 
-    // —— 浮层窗格键（布局存档按它存；沿用宿主合成窗格的键，已有布局不会因为"改成声明式"而丢掉）——
+    // —— 浮层窗格键（布局存档按它存；沿用宿主合成窗格的键，既有布局存档因此仍然有效）——
     public const string OverlayPaneControls = "controls";
 
     public const string OverlayPaneHotkeys = "hotkeys";
@@ -76,7 +80,7 @@ public static class BardAiSettings
         static def => new UiOption(def.Key.Value, "ai.bard.action." + def.Key.Value));
 
     // 起手候选项：六套内置起手（与手写包同一份数据 `BardOpeners`），取值是短名，标签单独一条文案。
-    // **不再有 `prepull` 那一项**：倒计时期间出手什么、提前多久，现在由规划器按落地延迟自己算。
+    // **没有 `prepull` 那一项**：倒计时期间出手什么、提前多久，由规划器按落地延迟自己算。
     private static readonly IReadOnlyList<UiOption> OpenerOptions =
     [
         new UiOption("1g100", "ai.bard.opener.1g100"),
@@ -89,9 +93,8 @@ public static class BardAiSettings
 
     /// <summary>设置项 <see cref="Opener"/> 的短名 → plan key；未知值回退到内置默认（3G100）。</summary>
     /// <remarks>
-    /// 以前这里有一条 `opener == "prepull"` 的分支，指向本包自己那套"只钉一条预铺 DoT"的 plan。
-    /// 那套已经删掉（预拉现在由规划器按落地延迟自己算），于是这里只剩"把短名映射到
-    /// `BardOpeners` 的 plan key"这一件事。传 `"prepull"` 会回退到内置默认——
+    /// 这里只做"把短名映射到 `BardOpeners` 的 plan key"这一件事；预拉由规划器按落地延迟
+    /// 自己算，不算起手的一环。传 `"prepull"` 会回退到内置默认——
     /// 与传任何未知短名同一待遇，不会静默变成另一套逻辑。
     /// </remarks>
     public static string KeyForOpener(string? opener)
@@ -261,3 +264,4 @@ public static class BardAiSettings
         Panes = Panes,
     };
 }
+

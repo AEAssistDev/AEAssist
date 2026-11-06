@@ -1,7 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
@@ -312,7 +315,7 @@ internal static class BenchmarkCommand
     }
 
     // AI 臂：与训练/评测同一条跑道（pull-ready、生产 3G100 起手），只换时长与时间轴。
-    // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除；束搜索参数随 T4 的 W7 删除。
+    // 实验臂（`--plans` / `--gcd-arbitration`）与束搜索参数都没有对应语义。
     private static EpisodeResult RunBenchmarkPolicy(
         float[] weights, FightSchedule schedule, int durationMs, BardSongPlan songPlan)
     {
@@ -375,3 +378,4 @@ internal static class BenchmarkCommand
             },
     };
 }
+

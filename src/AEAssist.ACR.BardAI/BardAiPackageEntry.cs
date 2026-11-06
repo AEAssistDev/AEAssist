@@ -1,6 +1,9 @@
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared.Planning;
-using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist.ACR.BardAI.Bard;
 using AEAssist4.CombatRoutine.Contracts;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.BardAI")]
@@ -41,8 +44,7 @@ public sealed class BardAiPackageEntry : IRoutinePackage, ICombatRoutinePackageH
     /// 见 <see cref="DirectivePolicyResource"/> 的说明。
     /// </para>
     /// <para>
-    /// 两层架构下这里只剩一份产物：L2 的十位策略（嵌入 `directive-policy.txt`，与离线训练产物
-    /// 逐字节相同）。旧链的价值模型与候选先验已随搜索链一起删除，所以不再有"认证档位"这一层。
+    /// 装配只装载 L2 的十位策略（嵌入 `directive-policy.txt`，与离线训练产物逐字节相同）。
     /// </para>
     /// </summary>
     public Rotation CreateRotation(RotationId rotationId)
@@ -60,3 +62,4 @@ public sealed class BardAiPackageEntry : IRoutinePackage, ICombatRoutinePackageH
     /// <summary>会话结束：丢掉门面（宿主随后会卸载 ALC，留着也没法用）。</summary>
     public void Stop() => _host = null;
 }
+

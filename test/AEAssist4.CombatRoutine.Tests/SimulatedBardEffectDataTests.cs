@@ -16,7 +16,7 @@ public class SimulatedBardEffectDataTests
 {
     // ── 表驱动：声明本身 ─────────────────────────────────────────────
 
-    // 每一行都对着客户端状态表核过（状态 id 在 `AEAssist.ACR.BardAI/Ai/Valuation/BardActions.cs` 的 `Defs` 里也有同值声明）。
+    // 每一行都对着客户端状态表核过（状态 id 在 `src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 的 `Defs` 里也有同值声明）。
     // 只声明 **ACR 真的会读**的那些状态（`HasOwnedStatus` / `OwnedStatusRemaining`）——
     // 声明一个没人读的状态是给后人制造"这条为什么在这"的疑问。
     [Theory]

@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答模型驱动规划器的**机读语义**——时间与时钟、状态、动作、约束与义务、三态结果、收益与标签、样本与产物、随机信息边界、固定团队模板；读者是写内核 / 状态估计 / 执行桥 / 教师 / 训练器的人。不回答在线预算与验收门槛（见 [planner-acceptance-v1.md](planner-acceptance-v1.md)）、不回答实施阶段与退出条件（见已归档的 [规划器重建计划](../archive/plans/2026-10-26-model-based-combat-planner.md)）、不回答诗人职业事实的出处（见 [brd-facts-v1.md](brd-facts-v1.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答模型驱动规划器的**机读语义**——时间与时钟、状态、动作、约束与义务、三态结果、收益与标签、样本与产物、随机信息边界、固定团队模板；读者是写内核 / 状态估计 / 执行桥 / 教师 / 训练器的人。不回答在线预算与验收门槛、不回答诗人职业事实的出处（见 [brd-facts-v1.md](brd-facts-v1.md)）。
 
 > 状态：**P0 冻结**。本文件里的类型名与语义是后续所有阶段（P1–P6）的契约；改它们等于改契约，必须同步改共享源码、测试与本节状态行。
 
@@ -7,17 +7,17 @@
 规划器内核是**共享源码**，不是独立程序集：
 
 ```text
-src/AEAssist.ACR.Shared/Planning/        规划器共享源码（无 csproj，两层架构下只剩包与 CombatRoutine.Tests 两处链接面）
+src/AEAssist4.CombatRoutine.Ai/Planning/        规划器共享源码（无 csproj，两层架构下只剩包与 CombatRoutine.Tests 两处链接面）
     ├─ 以 <Compile Include> 链接进 ACR 包（AEAssist.ACR.BardAI，单 DLL）
     └─ 以 <Compile Include> 链接进 test/AEAssist4.CombatRoutine.Tests
 ```
 
 理由是有先例的硬约束，不是风格偏好：ACR 包必须单 DLL，跨包引用会让可回收 `AssemblyLoadContext` 里的类型身份分叉
-（`src/AEAssist.ACR.BardAI/AEAssist.ACR.BardAI.csproj`、`docs/architecture.md`）。`src/AEAssist.ACR.Shared/` 没有
+（`src/AEAssist.ACR.BardAI/AEAssist.ACR.BardAI.csproj`、`docs/architecture.md`）。`src/AEAssist4.CombatRoutine.Ai/` 没有
 csproj，它的 `BardJobFacts.cs` / `Generated/Facts.g.cs` 已经以同一手法同时供包与模拟世界使用。
 
-命名空间 `AEAssist.ACR.Shared.Planning`（目录不参与命名空间）。职业机制扩展放
-`AEAssist.ACR.Shared.Planning.Jobs.<Job>`，一个职业一组文件。
+命名空间 `AEAssist4.CombatRoutine.Ai.Planning`（目录不参与命名空间）。职业机制扩展放
+`AEAssist4.CombatRoutine.Ai.Planning.Jobs.<Job>`，一个职业一组文件。
 
 # 时间与时钟
 
@@ -359,8 +359,7 @@ ReturnToGo(s) − ReturnToGo(s') = r
 - 完整 `V` 已含 DoT、资源与剩余 buff 的后果，**不再无条件叠加同一存量的价格**。
 - 真实 reward 与 overflow 类启发式分开；引入塑形必须声明新目标并验证不改变期望最优策略。
 - 选择动作时可学 advantage 或 pairwise 排序；动作身份、资源变化、状态后果必须可区分。
-  碰撞（两个语义不同的动作被编码成同一个特征）是**硬项**，要求和判据见
-  [planner-acceptance-v1.md](planner-acceptance-v1.md) §2.2。
+  碰撞（两个语义不同的动作被编码成同一个特征）是**硬项**：两个语义不同的动作不得共享同一特征。
 - **未知不是零**：`ReturnToGo` / `TerminalValue` 读不到时用 `NaN` 或显式 `Has…` 标志，
   不得用 `0` 顶替（`0` 表示"确实没有未来了"）。
 
@@ -460,3 +459,4 @@ ReturnToGo(s) − ReturnToGo(s') = r
 **交出去之后必须把这一步划掉**。首动作 token 回答的是"这一帧该由哪条 lane 交出哪一个动作"。它说"哪一个"，就隐含"交出去之后这一步就过去了"——所以命中 `Own` 之后调用方要推进游标，而不是让下一帧从同一格重签。
 
 少了这一句，同一条方案会在它的**整个视界**里每帧重签同一发：视界两秒等于三到四发 GCD，症状是"方案说先补伶仃、连补三次"。它长期没被发现，是因为视界到点会整体换方案——到期这件事把游标没动盖住了。判据要**同时**排除两条会假绿的理由：视界（用一条远长于测试跨度的方案，否则第二帧不签是因为"越过视界"）与就绪（跨过一整格 GCD，否则不签是因为"GCD 还没转好"）。两条都排除之后仍然重签，才是游标的问题。只推进一格、不清空：方案里剩下的步仍然要按顺序交出去。
+

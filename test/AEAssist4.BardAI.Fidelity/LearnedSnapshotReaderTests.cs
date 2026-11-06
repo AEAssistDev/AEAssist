@@ -1,6 +1,6 @@
 using System.Linq;
 using System.Numerics;
-using AEAssist.ACR.Shared;
+using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Learned;
 using AEAssist4.CombatRoutine.Contracts;

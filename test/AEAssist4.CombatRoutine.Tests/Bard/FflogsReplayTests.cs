@@ -75,7 +75,7 @@ public class FflogsReplayTests
     [Fact]
     public void ActionsStillQueuedAtFightEndAreCountedSoTheLedgerCloses()
     {
-        // 排在队尾、到战斗结束还没轮到的动作此前**没有任何一档收留**：`total − submitted − dropped − skipped`
+        // 排在队尾、到战斗结束还没轮到的动作**没有一档收留**：`total − submitted − dropped − skipped`
         // 每场都剩 38–46 发（实测 lindwurm 46 / m1s 43 / m2s 38）。剩下的是"来不及"而不是"丢了"，
         // 所以必须单列成 pending，否则提交率的分母里有一部分钱既没交出去也没记成丢弃。
         var parse = Parse(

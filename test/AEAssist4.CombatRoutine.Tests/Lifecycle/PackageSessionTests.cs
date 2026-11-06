@@ -113,7 +113,7 @@ public sealed class PackageSessionTests
         var resolve = registry.Register(session, PackageCallbackKind.Resolve, (Action)(() => phases.Add("resolve")));
         var exit = registry.Register(session, PackageCallbackKind.Exit, (Action)(() => phases.Add("exit")));
         // 关闭窗口放行的只有 Exit 这一类：Enter/Update 与普通回调一样被拒。
-        // 拆分前它们共用同一个 Lifecycle cell，所以那时这两条会被误放行——这是本次收窄掉的洞。
+        // 分成独立类之后它们各占一个 cell；共用同一个 cell 时这两条会被误放行——这是必须收住的洞。
         var enter = registry.Register(session, PackageCallbackKind.Enter, (Action)(() => phases.Add("enter")));
         var update = registry.Register(session, PackageCallbackKind.Update, (Action)(() => phases.Add("update")));
 

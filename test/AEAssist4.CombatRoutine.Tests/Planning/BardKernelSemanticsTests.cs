@@ -1,6 +1,6 @@
-using AEAssist.ACR.Shared;
-using AEAssist.ACR.Shared.Planning;
-using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using AEAssist4.CombatRoutine.Ai;
+using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist.ACR.BardAI.Bard;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;

@@ -4,7 +4,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 调度器取数出口相关测试。
 //
-// 调试投影要回答"宿主此刻看到了什么"，而这两样此前只活在调度器内部：`ExecutionHostState` 是
+// 调试投影要回答"宿主此刻看到了什么"，而这两样只活在调度器内部：`ExecutionHostState` 是
 // `RunFrame` 的局部变量、`CombatFrame` 只躺在 `CombatScheduler.LastFrame`（私有给包侧视图用）。
 // 这条把"它们能被读到、且就是这一帧的值"钉住。
 public sealed class DebugRpcSchedulerSurfaceTests

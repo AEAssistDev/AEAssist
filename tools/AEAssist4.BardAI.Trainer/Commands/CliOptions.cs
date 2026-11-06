@@ -1,8 +1,11 @@
 using System.Globalization;
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.Simulation;
-using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using AEAssist.ACR.BardAI.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -106,7 +109,7 @@ internal sealed class CliOptions
     public string CommandLine { get; private set; } = string.Empty;
 
     /// <summary>
-    /// `eval decisions --verify` / `--regret=N` 的残留开关：D1 随 T4 下线，两个开关现在只用来
+    /// `eval decisions --verify` / `--regret=N` 的残留开关：D1 已下线，两个开关现在只用来
     /// 让老命令行拿到一句"这个子命令没了"（`Program` 里统一报错），不再参与任何评测。
     /// </summary>
     public bool VerifyDecisions { get; private set; }
@@ -398,7 +401,7 @@ internal sealed class CliOptions
                 case "fail-on-regression": options.FailOnRegression = true; break;
                 case "in": options.InputPath = CliOptionParsing.Require(key, value); break;
                 case "axis": options.AxisName = CliOptionParsing.Require(key, value); break;
-                // eval decisions 的两个开关：子命令随 T4 下线了，但参数仍要能解析出来，
+                // eval decisions 的两个开关：子命令已下线，但参数仍要能解析出来，
                 // 好让 `Program` 回一句"这个子命令没了"而不是"未知选项 --verify"。
                 case "verify": options.VerifyDecisions = true; break;
                 case "regret": options.RegretLimit = CliOptionParsing.ParseInt(key, value); break;
@@ -438,7 +441,7 @@ internal sealed class CliOptions
                 case "ruler": options.Ruler = CliOptionParsing.Require(key, value); break;
                 case "sigma-scale": options.SigmaScale = CliOptionParsing.Require(key, value).Trim(); break;
                 case "plans":
-                    // P4 的 plan 层已整目录删除（X0）：包里没有这层，训练器也不再能打开它。
+                    // 训练器没有 plan 层，这个开关没有替代语义。
                     throw new NotSupportedException(
                         "--plans was removed in X0; the plan layer no longer exists.");
                 case "windows":
@@ -446,19 +449,19 @@ internal sealed class CliOptions
                 case "beam":
                 case "candidates":
                 case "parses":
-                    // X2：这几个开关只服务已删除的 dot-timing / window-order 实验，没有替代语义。
+                    // 这几个开关不属于任何现存实验，没有替代语义。
                     throw new NotSupportedException(
                         $"已删除 X2：--{key} 只服务已删除的 dot-timing / window-order 实验。");
                 case "gcd-arbitration":
-                    // W1 的 GCD 仲裁臂随 plan 层一起删除（X0）。
+                    // GCD 仲裁臂只存在于 plan 层，没有替代语义。
                     throw new NotSupportedException(
                         "--gcd-arbitration was removed in X0 together with the plan layer.");
                 case "dot-pricing":
-                    // W1 的 DoT 定价 A/B 臂已删除（A8b-2）：三条 DoT 恒按倍率快照口径定价。
+                    // DoT 定价没有 A/B 臂：三条 DoT 恒按倍率快照口径定价。
                     throw new NotSupportedException(
                         "--dot-pricing was removed in A8b-2; DoT pricing is always the snapshot basis.");
                 case "legacy-pad":
-                    // 旧填充臂（A8b-4 之前的占位/补齐路径）已删除；文档把它列在"已删除的开关"里，
+                    // 旧填充臂（占位/补齐路径）不存在，也没有替代语义；
                     // 这里补上墓碑，免得它落到 `Unknown option`（两者都退出 2，但文案不同）。
                     throw new NotSupportedException(
                         "--legacy-pad was removed in A8b-4; no padding arm exists.");
@@ -471,8 +474,8 @@ internal sealed class CliOptions
                         + "(SimulatedPartySpec.Default, [5 s, 25 s) x1.15); see negative-results section 18.");
                 case "lookahead":
                 {
-                    // P3 的前瞻臂已收成单通道（S3）：`beam` 仍接受（大小写不敏感）以便旧脚本不炸，
-                    // 但它不再进 `EpisodeOptions`——发布包的 `BardLookaheadMode` 与 greedy 臂都已删除。
+                    // 前瞻臂只剩单通道：`beam` 仍接受（大小写不敏感）以便旧脚本不炸，
+                    // 但它不再进 `EpisodeOptions`——发布包没有 greedy 臂。
                     // `greedy` 与其它值一律抛，不静默回落到单通道。
                     var lookaheadName = CliOptionParsing.Require(key, value).Trim();
                     if (!string.Equals(lookaheadName, "beam", StringComparison.OrdinalIgnoreCase))
@@ -491,39 +494,39 @@ internal sealed class CliOptions
                 case "candidate-prior":
                 case "force-window-ms":
                 case "window-plan":
-                    // 束搜索的六个展开面参数 + 开窗时机 + 候选先验：全部随旧搜索链在 T4 的 W7 下线。
+                    // 束搜索的六个展开面参数 + 开窗时机 + 候选先验：全部没有对应语义。
                     // 两层没有束、没有候选先验，换歌与开窗由 L2 的十位 Directive 决定。
                     throw new NotSupportedException(
-                        $"已删除 T4：--{key}={value} 属于束搜索链，它在 T4 的 W7 随搜索一起下线；"
-                        + " 换歌与开窗现在由 L2 的十位 Directive 决定，没有搜索宽度可调。"
-                        + " The beam-search knobs were removed in T4.");
+                        $"不支持：--{key}={value} 属于束搜索参数；"
+                        + " 换歌与开窗由 L2 的十位 Directive 决定，没有搜索宽度可调。"
+                        + " The beam-search knobs are not supported by the two-layer chain.");
                 case "song-plan":
                     // 歌轴开关只剩一个含义：复活后要不要主动续歌（`BardSongPlan`）。
                     // 正常换歌归 L2 的 Song 位，这里读不到。
                     options.Episode = options.Episode with { SongPlan = CliOptionParsing.ResolveSongPlan(CliOptionParsing.Require(key, value)) };
                     break;
                 case "ogcd-hold":
-                    // C 的 oGCD 留已删除：B1b 起选法改成集合枚举，"留一发"由搜索分支回答（方案 §3.4）。
+                    // oGCD 留没有对应语义：选法改成集合枚举，"留一发"由集合分支回答。
                     throw new NotSupportedException(
                         "--ogcd-hold was removed in B1b; oGCD sets are enumerated by the search.");
                 case "ogcd-commit":
-                    // B1c 的 oGCD 周期承诺已删除（S4）：B1d 实测它与关闭时 planned/recovered/replaced/lost
-                    // 逐位相同，是冗余的执行通道——第二发由下一帧的正常选择提交。
+                    // oGCD 周期承诺是冗余通道：实测它与关闭时 planned/recovered/replaced/lost
+                    // 逐位相同——第二发由下一帧的正常选择提交。
                     throw new NotSupportedException(
                         $"已删除：S4，承诺是冗余通道；--ogcd-commit={value} 不再存在。"
                         + " The oGCD commitment channel was removed in S4.");
                 case "terminal-value":
-                    // P4a② 的学习版终端价值 V 已删除（S3b）：实测 −3.01 %（aggregate 28 723.04），
-                    // 比 P2 之前更差，整条臂连同 `fit-terminal-value` 一起移除。
+                    // 学习版终端价值 V 实测 −3.01 %（aggregate 28 723.04），
+                    // 比固定终端价值更差，整条臂连同 `fit-terminal-value` 都不存在。
                     throw new NotSupportedException(
                         $"已删除 S3b：V 实测 −3.01 %（aggregate 28 723.04）；--terminal-value={value} 不再存在。"
                         + " The learned terminal value arm was removed in S3b.");
                 case "lambda":
-                    // `fit-terminal-value --lambda=` 随 S3b 一起删除（V 已不存在，没有拟合）。
+                    // `fit-terminal-value --lambda=` 没有对应语义（V 不存在，没有拟合）。
                     throw new NotSupportedException(
                         $"已删除 S3b：V 实测 −3.01 %；--lambda={value} 只服务已删除的 fit-terminal-value。");
                 case "policy":
-                    // P2 的决策通道已删除（A8b-4）：只剩模型评分器一条通道。
+                    // 决策通道没有对应语义：只剩模型评分器一条通道。
                     throw new NotSupportedException(
                         "--policy was removed in A8b-4; the only channel is the model scorer.");
                 case "seeds":
@@ -610,3 +613,4 @@ internal sealed class CliOptions
         return fights;
     }
 }
+

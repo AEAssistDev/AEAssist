@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答「动作 / 状态 / 量谱事实」的**机读形状**——`facts.json` 的字段、每个字段的出处与证据等级、`factsHash` 的规范 JSON 与 SHA-256 规则，以及它与现有 `BardJobFacts` / `SimulatedActionSpec` 的差异；读者是写 B5 数据管道、生成器与重放工程的人。不回答价格（见已归档契约 [brd-prices-v1.md](../archive/contracts/brd-prices-v1.md)）、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答机制裁决的执行顺序（见 [mechanics.md](mechanics.md) 与 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答「动作 / 状态 / 量谱事实」的**机读形状**——`facts.json` 的字段、每个字段的出处与证据等级、`factsHash` 的规范 JSON 与 SHA-256 规则，以及它与现有 `BardJobFacts` / `SimulatedActionSpec` 的差异；读者是写 B5 数据管道、生成器与重放工程的人。不回答价格、不回答门槛（见 [brd-thresholds-v1.md](brd-thresholds-v1.md)）、不回答机制裁决的执行顺序（见 [mechanics.md](mechanics.md) 与 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）。
 
 > 状态：**B5 已落地（生成 + 对账，不换表）**。`schema = "brd-facts-v1"`、`version = 1`；`facts.json` 由 `facts-export` 生成，`Facts.g.cs` 由 Codegen 生成；`SimulatedActionSpecs.BardDefaults` 仍是手写源，整表替换留给 X3。字段名以本文件为准。
 
@@ -279,7 +279,7 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 
 # 与现有代码的对账（B5 要修正 / 故意保留）
 
-| 事实 | `BardJobFacts`（`src/AEAssist.ACR.Shared/BardJobFacts.cs`） | `SimulatedActionSpec`（`test/AEAssist4.Simulation/SimulatedActionSpec.cs`） | 处置 |
+| 事实 | `BardJobFacts`（`src/AEAssist4.CombatRoutine.Ai/BardJobFacts.cs`） | `SimulatedActionSpec`（`test/AEAssist4.Simulation/SimulatedActionSpec.cs`） | 处置 |
 |---|---|---|---|
 | GCD 基础 2 500 ms | `GcdSlotMs` | `GcdRecastMs = BardJobFacts.GcdSlotMs`，另有 `GcdMsForSkillSpeed` | **故意保留**：facts 只存基础复唱；有效复唱由 C 阶段的技能速度模型算，不写成常量 |
 | 歌 45 s / 120 s recast | `SongDurationMs` / `SongCycleMs` | 三首歌用 `BardJobFacts.SongDurationMs` / `SongCycleMs` | **一致**，B5 直接搬 |
@@ -298,7 +298,7 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 
 # 不做什么
 
-- 不做价格与门槛：那是已归档的 [brd-prices-v1.md](../archive/contracts/brd-prices-v1.md) 与现行的 [brd-thresholds-v1.md](brd-thresholds-v1.md)。
+- 不做价格与门槛：门槛见现行的 [brd-thresholds-v1.md](brd-thresholds-v1.md)；价格不在本契约范围内。
 - 不记录策略偏好、训练参数或 `BardTuning`：facts 是职业事实，不是可调项。
 - 不搬 `BardPotencyScalings` / `BardLinearPotencyScalings` / `BardHitScalings` / `BardDamageModifiers` / `BardRateModifiers` / `BardGaugeRules` 这六张表（见「事实源范围」）。
 
@@ -360,11 +360,11 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 `--verify` 与已有 JSON 逐字节比对。Codegen：
 
 ```
-dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs
-dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs
+dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs
+dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs
 ```
 
-`Facts.g.cs` 生成 `namespace AEAssist.ACR.Shared` 的 `GeneratedFacts`：11 个 const（与 `BardJobFacts`
+`Facts.g.cs` 生成 `namespace AEAssist4.CombatRoutine.Ai` 的 `GeneratedFacts`：11 个 const（与 `BardJobFacts`
 同名同值）、`FactsHash`、`Actions[]` / `Statuses[]` / `Gauge`（中性 record，不引用世界）。生成文件头写
 来源 schema/version 与 `factsHash`；`--verify` 不一致退出 1，没有输入退出 0。
 
@@ -375,3 +375,4 @@ dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=ar
 （E1 演练：改 `gauge.dotDurationMs` 45000→42000 会让 DoT 窗口从 68.0 % 掉到 22.0 %，而 `factsHash` 不变）。
 因此这是**已知缺口**：哈希覆盖 `statuses[]` 却看不见真正改世界的字段，只改 gauge 会让 `FactsReconciliationTests`
 在 45000 vs 42000 上红。修法（下一轮）：让 `factsHash` 覆盖 gauge，或让 statuses 从 gauge 派生、只留一个源。
+

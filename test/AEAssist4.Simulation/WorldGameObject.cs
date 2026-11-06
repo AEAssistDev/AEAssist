@@ -282,7 +282,7 @@ public static class WorldObjectReader
                 // 与帧里的玩家分区（那里 IsDead 会跟着变）是同一批事实的两个答案。
                 IsTargetable: !player.IsDead,
                 // 读条从世界的咏唱状态来：帧里的玩家分区读的是同一处（`ReadPlayer`）。
-                // 曾经这里写死 false/0/null，于是"世界说在咏唱、对象表说没在咏唱"。
+                // 写死 false/0/null 会让"世界说在咏唱、对象表说没在咏唱"。
                 IsCasting: world.CastingActionId != 0,
                 CastActionId: world.CastingActionId,
                 CastRemainingMs: world.CastRemainingMs,

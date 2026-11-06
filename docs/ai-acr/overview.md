@@ -1,8 +1,8 @@
 > 回答什么问题 / 读者 / 不回答什么：回答这个包的范围、非目标、一帧的决策顺序与名词；读者是第一次读 `AEAssist.ACR.BardAI` 的人；不回答具体公式（见 [valuation.md](valuation.md)）、判据归属（见 [decision-path.md](decision-path.md)）与验证命令（见 [verification.md](verification.md)）。
 
-> 代码行号锚定 2026-11-06 的 T4 切换（两层架构上线）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+> 代码行号锚定两层架构的当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 本文写**当下**的形态：L1 精确收益贪心 + L2 十位二值指挥。T4 之前的束搜索形状只在 [negative-results.md](negative-results.md) 与 [T4 切换方案](../plans/2026-11-06-bard-t4-switch.md) 里作为记录保留。
+> 本文写**当下**的形态：L1 精确收益贪心 + L2 十位二值指挥。
 
 # 范围与非目标
 
@@ -22,9 +22,9 @@
 
 - 不做低等级替换链、完整 AoE 循环、爆发药规划、真实机制脚本。
 - 不模拟真实队友技能：队友伤害只按固定相位与固定倍率计。
-- 不做全周期（120 秒以上）规划：L1 只看当前这一发的精确收益，L2 只看 34 维标量特征；两层都没有"往后推 N 步"的搜索。历史读数与为什么放弃搜索见 [negative-results.md](negative-results.md)。
+- 不做全周期（120 秒以上）规划：L1 只看当前这一发的精确收益，L2 只看 34 维标量特征；两层都没有"往后推 N 步"的搜索；相关负结果见 [negative-results.md](negative-results.md)。
 - 不改宿主契约与模拟世界的战斗机制；包只通过 ACR 契约提交动作。
-- 不恢复 oGCD 档位贪心；需要对照时查归档计划里的读数，不在发布包里留第二份实现（方案 §4.3-P1）。
+- 不做 oGCD 档位贪心；发布包里只有一份实现。
 
 ## 一帧的决策顺序
 
@@ -61,10 +61,8 @@
 | 灵魂之声（Soul Voice） | 量谱资源；绝峰箭 / 爆裂箭的兑换池 | `BardMechanics.MaxSoulVoice`、`BardExpectedGain.ResourceDelta` |
 | 尾声（Coda） | 三首歌各给一种，光明神按种类数加伤 | `BardMechanics.CodaCountOf` |
 | 爆发窗 `t_w` | L2 的四个 Fire 组（Party / Finale / Song / BarragePotion）点亮后由 L1 落地 | `BardDirectiveGroups`、`DirectiveNet` |
-| 位（Directive） | 十个二值开关：四个 Fire 组 + 六个 Release 组 | `Directive/BardDirective.cs` |
+| 位（Directive） | 十个二值开关：四个 Fire 组 + 六个 Release 组 | `Decision/BardDirective.cs` |
 | 保底 / 兜底 | 没有时间轴或没有覆盖信息时仍能工作的固定值或固定序列 | `BardSongSchedule` 的固定表（见 [valuation.md](valuation.md)） |
-| 承诺 | 跨帧执行契约：一个 GCD 周期内不改口 | **已删除（S4）**：B1d 实测冗余，读数见 [negative-results.md](negative-results.md) §4 |
-| 意图标签 | 派生诊断标签（`PinnedIntent ?? ClassifyIntent(...)`），不参与动作排序 | **已删除（X2）**：旧实验（`intent-match` / 训练器意图计数）已删，包内不再产出该标签 |
 | DoT 黑名单 | 时间轴声明「不可施加 DoT」的 `dataId`；硬约束 | `BardTimeline.IsDotBlacklisted`、`BardStateProjector` |
 | 候选资格 | 只决定「现在能不能进候选」，不改估值 | `GreedyCandidates.Collect`（`kernel.IsLegal` + 位 + 时间轴窗禁 + 换歌门） |
 | 安全冗余 | 用户可调的提前量，不是收益参数 | `BardSafetyPolicy.DefaultIronJawsSafetyMs`（判据 `BardSafetyPolicy.MustRefresh`）、`BardAiSettings` 的 `iron_jaws_safety` |

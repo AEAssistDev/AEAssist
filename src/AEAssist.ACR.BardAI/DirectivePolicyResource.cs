@@ -1,5 +1,8 @@
-using System.Reflection;
-using AEAssist.ACR.BardAI.Ai;
+﻿using System.Reflection;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist.ACR.BardAI;
 
@@ -53,3 +56,4 @@ public static class DirectivePolicyResource
     /// <summary>仅供诊断：这份资源来自哪个程序集（断言"包内那份"与"测试读的那份"同一份时用）。</summary>
     public static Assembly Assembly => typeof(DirectivePolicyResource).Assembly;
 }
+

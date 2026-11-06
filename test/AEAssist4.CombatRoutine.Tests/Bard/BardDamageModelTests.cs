@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
@@ -10,7 +13,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// **模型-世界一致性网**（P1，`docs/plans/2026-10-24-model-first-refactor.md` §2 的硬约束 2）：
+/// **模型-世界一致性网**：
 /// <see cref="BardDamageModel.ExpectedDamage"/> 对世界伤害的预言逐动作钉住。
 ///
 /// <para>
@@ -258,7 +261,7 @@ public class BardDamageModelTests
         Assert.True(equivalent < 220f, $"等价威力口径里窗外刷新打不过填充：{equivalent}");
     }
 
-    // P2fix 修正 1 的两个性质自检（`docs/plans/2026-10-24-model-first-refactor.md` 之后的口径）：
+    // 两个性质自检：
     //   * `M = M_old = 1`（窗前/无 buff 的常态）时伶牙俐齿 = `100·M`——它不是一个"白赚"的 GCD；
     //   * `M / M_old = 1.5`、`n = 11` 时 = **487.5**（对应等价威力 325，正好比 220 的填充高 105）。
     [Fact]
@@ -1178,3 +1181,4 @@ public class BardDamageModelTests
         public void Dispose() { }
     }
 }
+

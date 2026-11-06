@@ -1,6 +1,9 @@
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
@@ -13,7 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// <para>
 /// 为什么必须有这组测试：这五件动作威力为 0，<see cref="BardExpectedGain"/> 给不出正数，
 /// <see cref="GreedyExecutor"/> 在 oGCD 车道上又要求收益大于 0——没有硬性规则时它们**永远**不出手
-/// （T4 的影子对照里"五件防御动作全灭"就是这条）。于是"规则真的生效"与"规则不许硬来"都必须钉住。
+/// （影子对照里"五件防御动作全灭"就是这条）。于是"规则真的生效"与"规则不许硬来"都必须钉住。
 /// </para>
 /// <para>
 /// 每条都成对：该交时必须交得出，不该交时必须交不出来。只测前一半的话，一个永远交内丹的实现也能通过。
@@ -215,3 +218,4 @@ public sealed class TwoLayerDefensiveTests
         return captured;
     }
 }
+

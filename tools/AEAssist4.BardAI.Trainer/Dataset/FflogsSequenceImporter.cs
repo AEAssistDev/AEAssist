@@ -11,7 +11,7 @@ namespace AEAssist4.BardAI.Trainer;
 ///
 /// 为什么在 C# 里做而不是在下载脚本里做：`kind`/`mapped` 要查 `SimulatedActionSpecs.BardDefaults`
 /// （只有这边有技能表），输出要守 Dataset 的确定性口径（无时间戳、同输入同字节）。
-/// v1 的 `fflogs-import` 子命令已删除；这份归一逻辑由 v2 导入、重放/评测与 `fflogs-v2-schedule` 草稿共用。
+/// 这份归一逻辑由 v2 导入、重放/评测与 `fflogs-v2-schedule` 草稿共用。
 /// </summary>
 public static class FflogsSequenceImporter
 {
@@ -92,12 +92,12 @@ public static class FflogsSequenceImporter
     /// target actor id → 分类。boss 是"非自施 target 的众数"（并列取 id 小的，确定性）。
     ///
     /// <para>
-    /// **`boss2` 是 2026-10-31 补的**。此前只有 `boss` / `self` / `party` / `none` 四档，
-    /// 于是"打到第二个 boss"与"打到小怪"混成同一个 `party`，而 m2s 正是双 boss 交替的副本。
+    /// **`boss2` 单独一档**。只有 `boss` / `self` / `party` / `none` 四档时，"打到第二个 boss"
+    /// 与"打到小怪"混成同一个 `party`，而 m2s 正是双 boss 交替的副本。
     /// 只拆出 `boss2` 而不拆 `add`：`subType` 里 `NPC` 同时装着"Watery Grave 这类小怪"与
     /// "Environment"（负 targetID 的 AoE 落点），没有可靠判据能把两者分开，**不猜**。
-    /// 计划 §5.6 曾把这个混同记成"要真做双 target 必须先解决的前置问题"，但那个前提本身不成立：
-    /// `actors.json` 里本来就带 `subType`，`FidelityLogEvents.ReadBossActors` 早就在读它。
+    /// 做双 target 不需要先解决别的什么问题：`actors.json` 里本来就带 `subType`，
+    /// `FidelityLogEvents.ReadBossActors` 早就在读它。
     /// 实测 m2s 21 份 parse 的 8303 次施法：众数 boss 43.3 %、**另一个 boss 27.7 %**、环境/NPC 23.9 %、
     /// 自施 5.1 % ⇒ 混在一起的那 27.7 % 是一个真实且不小的量，不是可以忽略的噪声。
     /// </para>

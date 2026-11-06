@@ -1,4 +1,4 @@
-﻿namespace AEAssist4.BardAI.Trainer;
+namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 配对差值的 bootstrap 结果：均值 + 置信区间（区间跨 0 = "这点差异还分不出来"）。
@@ -21,9 +21,9 @@ public readonly record struct PairedBootstrapResult(
 /// 配对 bootstrap：同一批 seed 上两条策略的**差值**重采样，给 95% 置信区间。
 /// 用显式 xorshift（固定种子）而不是 `Random`：报告要可复现，重跑一次区间必须一样。
 /// <para>
-/// **`n_eff` 是这条尺子的命门**：2026-10-25 复核时 `EpisodeScenarios.ForSeed` 只有 8 个格子，
+/// **`n_eff` 是这条尺子的命门**：`EpisodeScenarios.ForSeed` 只有 8 个格子时，
 /// 40 个 seed 只给出 13 个不同读数，bootstrap 把重复场景当独立样本、把区间算窄约 1.75 倍。
-/// 修法见 `tools/AEAssist4.BardAI.Trainer/AGENTS.md` 的 P0.1（去别名），那之后 40 个 seed
+/// 去掉别名后 40 个 seed 给出 35 个不同读数。**区间任何时候都必须与 `n`/`n_eff` 一起报**，
 /// 给出 35 个不同读数。**区间任何时候都必须与 `n`/`n_eff` 一起报**，只报区间等于不知道它有多窄。
 /// </para>
 /// </summary>

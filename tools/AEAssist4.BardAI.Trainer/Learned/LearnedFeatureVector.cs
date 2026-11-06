@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer.Learned;
 
@@ -263,3 +266,4 @@ public static class LearnedFeatureVector
     private static double SanitizeNonNegative(double value) =>
         double.IsFinite(value) && value >= 0d ? value : 0d;
 }
+

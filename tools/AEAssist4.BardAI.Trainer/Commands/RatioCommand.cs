@@ -1,8 +1,11 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
@@ -411,3 +414,4 @@ internal static class RatioCommand
         return hash;
     }
 }
+

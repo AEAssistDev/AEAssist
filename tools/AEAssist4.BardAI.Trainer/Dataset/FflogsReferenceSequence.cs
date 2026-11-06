@@ -17,7 +17,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 歌与自施）/ `party`（其他 actor，含负 targetID 的 AoE 环境落点）/ `none`（无目标事件）。
 /// FFLogs 的 actor id 跨报告不稳定，存分类才可比。
 ///
-/// **`boss2` 是 2026-10-31 补的**：此前"打到第二个 boss"与"打到小怪"混成同一个 `party`，
+/// **`boss2` 单独一档**：只有 boss/self/party/none 时"打到第二个 boss"与"打到小怪"会混成同一个 `party`，
 /// 而 m2s 实测 27.7 % 的施法打在另一个 boss 上（见 `FflogsSequenceImporter.ClassifyTarget`）。
 /// 它只影响参考序列的**标注**，不改任何已冻结的读数——重放仍按动作定义选目标格。
 /// </summary>

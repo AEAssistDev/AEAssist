@@ -1,5 +1,8 @@
 using System.Reflection;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 
@@ -18,8 +21,8 @@ public class BardAiPlanCoverageTests
 
         // 六套与手写包共用的起手，**仅此六套**。
         //
-        // 这里以前断言 7 套并点名 `opener.prepull`——本包自己那套"只钉倒计时 1.5 秒的狂风蚀箭、
-        // 其余交给策略"。那套已删除：预拉现在由规划器按动作的落地延迟自己算
+        // 这里只认 6 套。本包没有"只钉倒计时 1.5 秒的狂风蚀箭、其余交给策略"那套 plan：
+        // 预拉由规划器按动作的落地延迟自己算
         // （`PlannerState.InCountdown` + `BardPlanningKernel` 的预拉门），
         // 再留一条写死 id 的 plan 就是**第二套预拉逻辑**，会在规划器已经决定"这一发不该拉"时
         // 照样把技能按出去。所以这条断言反过来：清单里**不该**再有它。
@@ -49,7 +52,7 @@ public class BardAiPlanCoverageTests
 
     private static IReadOnlyList<PlanDefinition> BuildPlans()
     {
-        var type = typeof(BardActions).Assembly.GetType("AEAssist.ACR.BardAI.Ai.BardAiPlans");
+        var type = typeof(BardActions).Assembly.GetType("AEAssist.ACR.BardAI.Runtime.BardAiPlans");
         Assert.NotNull(type);
         // **显式选零参数那个重载**：`Build` 现在有两个（无参与带 `control`）。
         // 只按名字取会撞 `TargetParameterCountException`，而那在读数上像"plan 构建失败"。
@@ -66,3 +69,4 @@ public class BardAiPlanCoverageTests
         return separator >= 0 ? stepKey[(separator + 1)..] : stepKey;
     }
 }
+

@@ -1,10 +1,10 @@
 # AEAssist4.Simulation — 模拟战斗世界
 
-纯库：唯一持有可变战斗状态的地方。时间由虚拟时钟推进，帧按 `ICombatFrameSnapshotSource` 回填，动作机制按 `IMemApiAction` 回答。引用 Core 与 Contracts；Dalamud/Lumina 仅以 `Private=false` 提供对象层形状，无 `OutputPath`。职业事实（GCD / 歌 / DoT / 威力）读 `Shared/BardJobFacts.cs`，与发布包同源。机制细节（威力分表、尾声、降级表、场景清单）见[fixture 指南](../../docs/combat-routine-simulator-fixtures.md)。
+纯库：唯一持有可变战斗状态的地方。时间由虚拟时钟推进，帧按 `ICombatFrameSnapshotSource` 回填，动作机制按 `IMemApiAction` 回答。引用 Core、Contracts 与 AI；Dalamud/Lumina 仅以 `Private=false` 提供对象层形状，无 `OutputPath`。职业事实（GCD / 歌 / DoT / 威力）读 `AEAssist4.CombatRoutine.Ai` 的 `BardJobFacts`，与发布包同源。机制细节（威力分表、尾声、降级表、场景清单）见[fixture 指南](../../docs/combat-routine-simulator-fixtures.md)。
 
 ## 目录结构
 
-- `Shared/` 从 `src/AEAssist.ACR.Shared/` 链接进来（`BardJobFacts.cs`）：职业事实唯一源，不引入程序集引用。
+- 职业事实与规划内核经 `AEAssist4.CombatRoutine.Ai` 程序集引用：事实唯一源，与包共享同一份类型。
 - `Profiles/` 机制 profile 的契约与 JSON（`MechanicsProfileManifest` / `MechanicsProfileHash` / `MechanicsEvidence` / `MechanicsUnresolved` / `ProfileNotCalibratedException`），不进世界、不改机制数值。
 - `Schedules/` boss 时间轴（`FightScheduleFile` + 一 boss 一份 JSON），宿主调 `FightSchedules.LoadDirectory` 注册进 `Resolve`。
 - 直属类型：
@@ -58,3 +58,4 @@
 ## 验证
 
 `dotnet build test/AEAssist4.Simulation`；改这里至少跑一次 `--bard-smoke`，日志里 `Framework update ... threw` 与 `OnUpdateFrame error` 都应为 0。测试走 `dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~Simulated"`。
+

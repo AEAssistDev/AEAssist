@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine;
 using AEAssist4.Simulation;
@@ -10,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 // 动作 id 的唯一来源：AI 诗人包的 catalog（手写包删掉之后，模拟器里只剩这一个 ACR 包）。
-using BardActions = AEAssist.ACR.BardAI.Ai.BardActions;
+using BardActions = AEAssist.ACR.BardAI.Valuation.BardActions;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
@@ -342,3 +345,4 @@ public sealed class SimulatorBardScenarioTests
                 PressedKeys: new HashSet<int>(), Control: false, Shift: false, Alt: false);
     }
 }
+

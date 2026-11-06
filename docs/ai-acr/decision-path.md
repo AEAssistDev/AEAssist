@@ -1,8 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答每个目标模块负责什么、一条判据归哪一层、改代码前必须守住哪些不变量；读者是改决策 / 贪心执行 / 位策略 / 估值的人；不回答公式推导（见 [valuation.md](valuation.md)）与训练流程（见 [tuning.md](tuning.md)）。
 
-> 代码行号锚定 2026-11-06 的 T4 切换（两层架构上线，旧束搜索链整链删除）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
-
-> **T4 起点：旧链已不在。** `BardResolver` / `BardDecisionLoop` / `BardSequenceSearch` / `BardRollout` / `BardPlannerBridge` / `BardTargetArbiter` / `BardWindowPlanner` / `BardOgcdOptions` 这批类型已随 T4 的 W6/W7 删除；本文写的是当下的两层实现，历史形状只在 [negative-results.md](negative-results.md) 与 [T4 切换方案](../plans/2026-11-06-bard-t4-switch.md) 里作为记录保留。
+> 代码行号锚定两层架构的当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
 # 目标架构与装配
 
@@ -12,23 +10,23 @@
 |---|---|---|
 | `BardAiPackageEntry` | 同名 | 唯一 `IRoutinePackage`；`CreateRotation` 只装载位策略（`DirectivePolicyResource.Load()`），装不上就让装配失败 |
 | `BardAiRotationEntry` | 同名 | 动作目录、两条 lane 的 resolver、命令与 UI；**唯一装配入口**是 `BardAiRotationEntry.Create`，策略经 `BardPolicy.Create` + `BardPolicyOptions` 装配 |
-| `BardTwoLayerResolver` | `Ai/Runtime/BardTwoLayerResolver.cs` | 每帧执行面：刷新 → 投影 → 约束重建 → 死亡边沿 → L2 位 → L1 选择 → 提交；`BardPolicy` 只有一行转发 |
+| `BardTwoLayerResolver` | `Runtime/BardTwoLayerResolver.cs` | 每帧执行面：刷新 → 投影 → 约束重建 → 死亡边沿 → L2 位 → L1 选择 → 提交；`BardPolicy` 只有一行转发 |
 | `BardFrameFacts` | `BardObservation` + `BardState` | 一帧只读事实：State / Timeline / Control |
 | `BardStateProjector` | 同名 | world → `PlannerState` 的唯一投影入口（宿主的伤口径都在这里） |
 | `BardSessionMemory` | 同名 | 上一发 GCD、窗起点、DoT 刷新与快照、历史水位 |
 | `BardRecoveryController` | 同名 | 死亡 / 复活、补歌、补 DoT、爆发开关保持 |
-| `GreedyCandidates` | `Greedy/GreedyCandidates.cs` | **唯一**候选域：车道、位过滤、覆盖数、`kernel.IsLegal`、约束集 |
-| `BardExpectedGain` | `Greedy/BardExpectedGain.cs` | **唯一**打分：直伤 + DoT 差值 + 灵魂之声存量 |
-| `GreedyExecutor` | `Greedy/GreedyExecutor.cs` | 选择与并列：Fire 优先 → 最大 Gain → 目录序号小者 |
-| `BardDirective` / `BardDirectiveGroups` | `Directive/` | 10 位位图、Fire / Release 组表与动作映射 |
-| `DirectiveApplier` | `Directive/DirectiveApplier.cs` | 位 + 动作 → `Skip` / `Allow` / `Fire` 三态 |
-| `DirectiveFeatures` / `DirectiveNet` | `Learned/` | L2 的 34 维特征与 10 头线性位策略（纯文本往返） |
-| `BardCandidateGate` | `Ai/Decision/BardCandidateGate.cs` | 剩余判据：`IsBurstWindowOpen` / `ActionInRange` / `AllowedByKnowledge` |
-| `BardSafetyPolicy` | `Ai/Decision/BardSafetyPolicy.cs` | 安全冗余改判（伶牙俐齿），在贪心之后覆盖 |
-| `BardDefensiveRules` | `Ai/Decision/BardDefensiveRules.cs` | 防御类零威力 oGCD 的硬性触发（血量阈值，不训练） |
+| `GreedyCandidates` | `Decision/GreedyCandidates.cs` | **唯一**候选域：车道、位过滤、覆盖数、`kernel.IsLegal`、约束集 |
+| `BardExpectedGain` | `Decision/BardExpectedGain.cs` | **唯一**打分：直伤 + DoT 差值 + 灵魂之声存量 |
+| `GreedyExecutor` | `Decision/GreedyExecutor.cs` | 选择与并列：Fire 优先 → 最大 Gain → 目录序号小者 |
+| `BardDirective` / `BardDirectiveGroups` | `Decision/` | 10 位位图、Fire / Release 组表与动作映射 |
+| `DirectiveApplier` | `Decision/DirectiveApplier.cs` | 位 + 动作 → `Skip` / `Allow` / `Fire` 三态 |
+| `DirectiveFeatures` / `DirectiveNet` | `Decision/` | L2 的 34 维特征与 10 头线性位策略（纯文本往返） |
+| `BardCandidateGate` | `Decision/BardCandidateGate.cs` | 剩余判据：`IsBurstWindowOpen` / `ActionInRange` / `AllowedByKnowledge` |
+| `BardSafetyPolicy` | `Decision/BardSafetyPolicy.cs` | 安全冗余改判（伶牙俐齿），在贪心之后覆盖 |
+| `BardDefensiveRules` | `Decision/BardDefensiveRules.cs` | 防御类零威力 oGCD 的硬性触发（血量阈值，不训练） |
 | `BardJobFacts` | 同名（链接进包与模拟世界） | 唯一职业数据表（GCD / 歌 / DoT / 威力），与模拟世界同源 |
 | `BardDamageModel` / `BardDotValuation` | 同名 | 动作 → 伤害；DoT 跳数 / 快照 / 刷新 |
-| `BardTuning` | 同名（`BardTuning.Prior`） | 10 维可训参数集（两层不再消费搜索项） |
+| `BardTuning` | 同名（`BardTuning.Prior`） | 10 维可训参数集（两层不消费搜索项） |
 | `BardDiagnostics` | 同名 | 诊断；热路径一次 null 判断；`IBardOgcdCommitObserver` 是提交测量接缝 |
 
 **默认值**：`BardPolicyOptions` 的 init 初值（本文不抄值）。装配入口只有 `BardPolicy.Create`，它只收 `BardPolicyOptions`：训练器经 `EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射过来。唯一可训参数集是 `BardTuning`（[tuning.md](tuning.md)）。
@@ -56,7 +54,7 @@
 两条容易误判的边界：
 
 - **防御动作的价是 0，不是被 mask**：`BardExpectedGain` 对零威力动作返回 0，且它们没有对应的 L2 组，所以事实上不出手。文档写「本包不打防御技」，不写「交给估值」。
-- **伶牙俐齿是改判，不是加价**：`BardSafetyPolicy` 命中时 `BardTwoLayerResolver` 直接把选择换成伶牙俐齿并计 `IronJawsOverrides`；把它做成增益项会让它和爆发箭竞争，实测会把 68 个 GCD 从 220 威力换成 100 威力（[T4 切换方案](../plans/2026-11-06-bard-t4-switch.md) §9 的 W2 段）。
+- **伶牙俐齿是改判，不是加价**：`BardSafetyPolicy` 命中时 `BardTwoLayerResolver` 直接把选择换成伶牙俐齿并计 `IronJawsOverrides`；把它做成增益项会让它和爆发箭竞争，实测会把 68 个 GCD 从 220 威力换成 100 威力。
 
 # 不变量
 

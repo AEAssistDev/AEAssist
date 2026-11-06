@@ -1,6 +1,6 @@
-# AEAssist4.BardAI.Fidelity — 事件级保真度（B0.5 桩，B6 落地）
+# AEAssist4.BardAI.Fidelity — 事件级保真度
 
-B6 的重放工程：把日志动作重放进模拟世界、逐事件对账，回答「世界与日志差在哪」。B0.5 只有两条门禁：**Data 的引用边界**与 **Codegen `--verify` 空输入 smoke**；没有重放逻辑。
+重放工程：把日志动作重放进模拟世界、逐事件对账，回答「世界与日志差在哪」；另含 **Data 的引用边界**、**Codegen `--verify` smoke** 与数据管道门禁。
 
 ## 目录
 
@@ -23,26 +23,26 @@ B6 的重放工程：把日志动作重放进模拟世界、逐事件对账，�
   直伤那一半在同一个文件里另有四条：`TheDamageReaderKeepsDirectHitsAndAutoAttacksOnSeparateTracks`（直伤留在原始 `guid` 空间、DoT 伤害仍归 DoT、自动攻击走独立通道）、`ADirectHitIsMatchedOnItsCastAnchorNotOnTheDamageTimestamp`（**锚到 cast 而不是 `damage.timestamp`**；同一夹具传空锚点必须判成没对上）、`AnActionTheWorldDoesNotModelIsNamedInsteadOfCountedAgainstIt`（`Unmapped` 是**逐事件列表**不是计数，按动作汇总的是 `UnmappedByAction`）、`OneWorldHitCannotBeReusedToMatchSeveralLogHits`（贪心配对一条世界事件只配一次）。变异读数：`AnchorOf(...)` 换成 `entry.AtMs` ⇒ 第二条红；`IsAutoAttack` 短路 ⇒ 第三条红；`IsDot` 只认状态 id 不认 `1_000_000 + statusId` ⇒ 第三条红。
 - 直属 `Top20ScoreTests.cs`：R0.3 计分尺子的合成样本门禁——手算 ratio of means、完全相等的样本不给优效、重复种子不增加有效样本、种子梯子缩不小按 report 聚类的区间、门判在聚类下界而不是点估计、未取整阈值拒绝 0.979999、KPI 按方向取上下界且 `referenceRelative` 容差在同一次重采样上重算、Holm 单调且 `--primary-fight` 跳过校正、缺一侧的行落排除而不是补值、环境哈希不符让 `paired-identity` 失败、无误差证书只发 in-model、两次运行 `settingsHash` 相同、单侧下界不是两侧下端的改名、命令用法错误与必守门失败退出码。
 - 直属 `Top20AuditTests.cs`：R0.1/R0.2 冻结清单的合成语料门禁——完整 parse 建行与 10 条必守门、缺 `events.jsonl` 落排除而不是补 0、稀疏 `combatantinfo` 让 substats 保持 `unknown` 且带 reason、重复缓存按动作序列身份选对副本、同 report 多场共用一份分组与划分、两跑逐字节相同且从不读 `.token.json`、`--out` 落进语料 / 未知 `--set` / 缺 `--source-commit` / schedule 与常量不符四种失败面。
-- 直属 `Top20BoundaryTests.cs`：R0.4 任务边界的文档—工程对账——「源码 owner 矩阵」逐工程与 `<Compile Include>` 反解结果相等，「共享源码树不是工程」断言 `AEAssist.ACR.Shared` 下没有 `.csproj`/`.props`/`.targets`，「逐符号删除清单」每个符号在 `src` 下真有声明且类别与阶段在冻结集合内——**证据格写了「已删（阶段）」的行反过来要求 `src` 下找不到声明**（只改文档不删代码、删了代码不改文档，两边都会红），「必测项证据」只能四态且引用的证据文件真实存在、R1–R6 的行不许写成 PASS 或 NOT-APPLICABLE，「未决决策」每行带阶段、证据来源与已定/进行中/未决。
+- 直属 `AiSharedBoundaryTests.cs`：AI 工程与包的边界——旧 `src/AEAssist.ACR.Shared` 树不存在；AI csproj 无外部 `Compile Include`；包 csproj 无 `Compile Include` 且 AI/Contracts 都 `Private="false"`；Core 引用 AI 且不引用 ACR；ALC 共享 `typeof(PlannerState).Assembly`；Simulation 引用 AI。
 - 直属 `Top20EnvironmentTests.cs`：R1.3 逐 parse 环境事件证据折成不可变 `EnvironmentSpec` 的语义测试。
 
 ## 直属类型
 
-`AddTargetTests`、`AxesConsensusTests`、`CodegenVerifyTests`、`DataBoundaryTests`、`DirectWorldReplayTests`、`FactsDotClockTests`、`FactsReconciliationTests`、`FflogsOfflineReadTests`、`FidelityCastLedgerTests`、`FidelityCertificationBuilderTests`、`FidelityCertificationTests`、`FidelityGateTests`、`FidelityStrictMatcherTests`、`PartyBuffsTests`、`SecondTargetTests`、`TargetClassificationTests`、`Top20AuditTests`、`Top20BoundaryTests`、`Top20EnvironmentTests`、`Top20ScoreTests`。
+`AddTargetTests`、`AiSharedBoundaryTests`、`AxesConsensusTests`、`CodegenVerifyTests`、`DataBoundaryTests`、`DirectWorldReplayTests`、`FactsDotClockTests`、`FactsReconciliationTests`、`FflogsOfflineReadTests`、`FidelityCastLedgerTests`、`FidelityCertificationBuilderTests`、`FidelityCertificationTests`、`FidelityGateTests`、`FidelityStrictMatcherTests`、`PartyBuffsTests`、`SecondTargetTests`、`TargetClassificationTests`、`Top20AuditTests`、`Top20EnvironmentTests`、`Top20ScoreTests`。
 
 ## 引用
 
-- `test/AEAssist4.Simulation`：B6 重放的对象（B0.5 不调用）。
+- `test/AEAssist4.Simulation`：重放的对象。
 - `tools/AEAssist4.BardAI.Data`：被边界测试断言的那个程序集。
 - `src/AEAssist4.BardAI.Codegen`：只为在进程内调 `Program.Main(["--verify", ...])`；不是数据边界的一部分。
-- `tools/AEAssist4.BardAI.Trainer`：B6 的测量/对齐/报告实现；测试直接调它的纯函数与 `BuildReport`（`InternalsVisibleTo`）。
-- `src/AEAssist.ACR.BardAI`：只以 `Aliases=bardai` 引用，避开与世界同名的 `AEAssist.ACR.Shared` 生成类型。
+- `tools/AEAssist4.BardAI.Trainer`：保真度测量/对齐/报告实现；测试直接调它的纯函数与 `BuildReport`（`InternalsVisibleTo`）。
+- `src/AEAssist.ACR.BardAI`：诗人包的动作目录与调优先验；职业事实在 `AEAssist4.CombatRoutine.Ai`，世界与包共享同一份类型。
 
 ## 本地约定
 
 - 测试只碰 `TemporaryDirectory` 风格的临时目录；不读真缓存、不写 `artifacts/`。
 - `Codegen --verify` 的输入目录由测试自己建；默认目录 `artifacts/codegen` 是否存在不影响测试。
-- B6 的重放断言在这一层：`FidelityGateTests` 用合成数据集跑 `FidelityFightRunner`（不读真实 artifacts），并把报告 JSON 两跑对比。
+- 重放断言在这一层：`FidelityGateTests` 用合成数据集跑 `FidelityFightRunner`（不读真实 artifacts），并把报告 JSON 两跑对比。
 
 ## 验证
 
@@ -52,3 +52,4 @@ test/AEAssist4.BardAI.Fidelity/bin/x64/Debug/AEAssist4.BardAI.Fidelity.exe -noCo
 ```
 
 CI 用 `dotnet test test/AEAssist4.BardAI.Fidelity -c Release -p:Platform=x64`；本机 vstest testhost 不可用时用上面的 in-process runner（TMP/TEMP 指到工作区）。
+

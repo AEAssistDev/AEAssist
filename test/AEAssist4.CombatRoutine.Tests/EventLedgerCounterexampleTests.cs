@@ -83,7 +83,7 @@ public sealed class EventLedgerCounterexampleTests
     /// <summary>
     /// 一发一目标：两发单体各打一个目标，各落一个事件。**手算**：2 个目标 × 150 威力 = 300，
     /// 且两个事件的 <c>TargetObjectId</c> 必须不同——这就是"这一发打在谁身上"在账上可读的前提
-    /// （那个字段曾经恒为 0，双目标场次的逐目标对账因此读不出来）。
+    /// （那个字段恒为 0 时，双目标场次的逐目标对账读不出来）。
     /// </summary>
     [Fact]
     public void OneCastPerTargetKeepsTheTargetOnEachEvent()

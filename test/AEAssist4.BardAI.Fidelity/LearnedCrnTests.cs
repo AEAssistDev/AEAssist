@@ -13,7 +13,7 @@ namespace AEAssist4.BardAI.Fidelity;
 ///
 /// <para>
 /// 只经过 <see cref="SimulatedCombatWorld"/> 的公开面（<c>TryUseAction</c> / <c>Advance</c> / <c>StatusTimeline</c>）。
-/// <c>SimulatedProcSampler</c> 是 internal，而 Simulation 只对 <c>AEAssist4.Planner.Tests</c> 开放 InternalsVisibleTo，
+/// <c>SimulatedProcSampler</c> 是 internal，本测试工程不在 <c>InternalsVisibleTo</c> 里，
 /// 所以这里无法直接调用 <c>Judge</c>；改为测"世界对外表现出的 proc 判定"，这正是 CRN 要保证的东西。
 /// </para>
 ///

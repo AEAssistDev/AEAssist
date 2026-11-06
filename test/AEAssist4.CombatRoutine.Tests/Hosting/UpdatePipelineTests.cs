@@ -14,7 +14,7 @@ public sealed class UpdatePipelineTests
     // 对每个实现了 IFrameworkUpdate 的 [Service] 类自动补上——所以这里断言的是"生成器的覆盖是完整的"：
     // 任何新增的每帧服务只要标了 [Service]，就应当出现在管线里。
     //
-    // 这条曾经断过：7 个实现里只有 2 个注册成了 IFrameworkUpdate，另外 5 个的 OnFrameworkUpdate
+    // 这条最容易断：7 个实现里只有 2 个注册成了 IFrameworkUpdate 时，另外 5 个的 OnFrameworkUpdate
     // 从不执行。漏掉的类不报错——FrameworkDispatcher 的投递队列因此永不排空，从非框架线程
     // await SwitchToFrameworkThread() 会一直等下去。分析器 AEAS0006 挡不住这个：
     // 它查的是"有没有标 [Service]"，不是"注册成了哪个接口"。

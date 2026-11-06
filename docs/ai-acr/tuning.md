@@ -1,8 +1,8 @@
 > 回答什么问题 / 读者 / 不回答什么：回答哪些参数能训、现值是多少、怎么跑训练与评估、什么算过、哪些参数不进训练；读者是调参与验收的人；不回答估值公式（见 [valuation.md](valuation.md)）与逐格恢复读数（见 [recovery.md](recovery.md)）。
 
-> 代码行号锚定 2026-11-06 的 T4 切换（两层架构上线）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+> 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> **T4 起可训的东西只有一件：L2 的位策略。** `BardTuning` 仍是 10 维且仍能往返（`BardPolicy.Create(float[])` 只收 10 维，既有基因组与设置不必改），但两层不消费它的搜索项——束深、束宽、`OgcdPerSlot`、`GcdBranches`、开窗参数随旧链在 T4 删除，那几维现在只影响 `BardObservation.ExpectedPotency` 这条**不参与 L1 打分**的读法。
+> **可训的东西只有一件：L2 的位策略。** `BardTuning` 是 10 维且能往返（`BardPolicy.Create(float[])` 只收 10 维，训练器与设置按这个形状读取），但两层不消费它的搜索项——束深、束宽、`OgcdPerSlot`、`GcdBranches`、开窗参数没有消费者，那几维只影响 `BardObservation.ExpectedPotency` 这条**不参与 L1 打分**的读法。
 
 # L2 的模型（真正在训的东西）
 
@@ -34,7 +34,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll two-layer-train 
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer --allow-research
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer --directive=g1 --allow-research   # 参考教师上限
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer --directive=g2 --allow-research   # 坐标搜索上界
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-shadow --allow-research           # 与旧链影子对照
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-shadow --allow-research           # 与影子实现对照
 ```
 
 **反事实 DAgger 目前是负结果**：热启动（种子 = G1 蒸馏的 0.9681）后逐轮退化到 0.80–0.88，降 lr、加 epoch、拉长 H 都只是让退化变慢。原因是 30 条样本里没有"何时该开"的正例——探针看到的 ΔR 全是"这几位别开"。已加 keep-best 守卫（每轮存轮首模型，轮末实测更好才替换，最终落盘最好那一版），但口径本身没修好。读数与口径见 [negative-results.md](negative-results.md)。
@@ -44,19 +44,19 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-s
 | 字段 | 先验 | 两层的消费者 |
 |---|---:|---|
 | `PartyBuffWeight` θ | 2.0 | `BardDamageModel.ObjectiveDamage` / `PartyBuffFactor`（读数用，不进 L1） |
-| `DotRefreshWindowMs` | 8 000 | **无**（X4 起就是死维，只经 `BardValuation.FromTuning` 夹取） |
-| `DotRefreshRatio` R | 1.216 | **无**（原先的门 `BardDotRefreshGate` 只服务旧候选域；L1 自带反事实基线） |
-| `ApexHoldForWindowMs` | 5 000 | **无**（原 `ApexArrowDue`；现在绝峰箭的时机归 L2 的 Apex 位 + `ResourceDelta` 的存量定价） |
-| `PitchPerfectSlackMs` | 200 | **无**（原 `PitchPerfectDue`；现在归 L2 的 PitchPerfect 位） |
-| `WindowGateLeadMs` | 250 | **无**（开窗打分随旧链删除） |
+| `DotRefreshWindowMs` | 8 000 | **无**（死维，只经 `BardValuation.FromTuning` 夹取） |
+| `DotRefreshRatio` R | 1.216 | **无**（门 `BardDotRefreshGate` 用固定的 8 000 ms，不读这条参数；L1 自带反事实基线） |
+| `ApexHoldForWindowMs` | 5 000 | **无**（绝峰箭的时机归 L2 的 Apex 位 + `ResourceDelta` 的存量定价） |
+| `PitchPerfectSlackMs` | 200 | **无**（归 L2 的 PitchPerfect 位） |
+| `WindowGateLeadMs` | 250 | **无**（没有消费者） |
 | `WindowDeadZone` D | 0.04 | **无**（同上） |
-| `SoulVoiceOverflowPrice` | 35 | **无**（原 `BardRollout` 的溢出负分；现在 `BardExpectedGain.ResourceDelta` 按边际价值算，不用常数） |
+| `SoulVoiceOverflowPrice` | 35 | **无**（`BardExpectedGain.ResourceDelta` 按边际价值算，不用常数） |
 | `RepertoireOverflowPrice` | 140 | **无**（同上） |
-| `OgcdSetBranches` | 4 | **无**（oGCD 集合枚举随旧链删除） |
+| `OgcdSetBranches` | 4 | **无**（没有消费者） |
 
 结构上限 `OgcdPerSlot = 2` 由 `BardTwoLayerResolver.MaxWeavesPerCycle` 承担，仍不进训练空间。
 
-**为什么留着这十维**：`BardPolicy.Create(float[])`、训练器的 `--weights=`、既有 `weights.json` 与 `BardTuningTests` 都按 10 维走；删字段会让历史基因组整批失效，而它已经不参与决策、留着没有风险。真要清掉，是一次独立的"基因组降维"改造，与 T4 无关。
+**为什么留着这十维**：`BardPolicy.Create(float[])`、训练器的 `--weights=`、既有 `weights.json` 与 `BardTuningTests` 都按 10 维走；它不参与决策，保留没有风险。清掉它是一次独立的"基因组降维"改造。
 
 # 安全参数不进训练
 
@@ -75,10 +75,10 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-s
 |---|---|---|
 | 噪声线 | 同一份 `Selection` 上 < 0.3 % 不作结论 | 训练器打印的 ruler 提示 |
 | 换人判据 | 配对 seed 的 95 % 下界 > 0 才晋升 | `--ruler` / `--bootstrap` |
-| 两层 R | `eval two-layer` 的 held-out 中位 ≥ 切换前；当前 5 副本 **1.0411**（均值 1.0434、单侧下界 1.0295） | [readings.md](readings.md) |
+| 两层 R | `eval two-layer` 的 held-out 中位 ≥ 基线（R = 1.0）；当前 5 副本 **1.0411**（均值 1.0434、单侧下界 1.0295） | [readings.md](readings.md) |
 | 影子对照 | 两链 GCD 发数相对差 ≤ 5 %、DoT 威力相对差 ≤ 5 % | `eval two-layer-shadow`（schema `two-layer-shadow-v1`） |
 | 端到端 | `--ai-run` 六阶段全过（含关爆发 / 关 DoT / 禁用名单 / 定时抑制恢复 / 倒计时预拉） | `test/AEAssist4.Simulator/AiRunCheck.cs` |
-| 结构 | `dotUptime ≥ 95 %`、`ControlViolations = 0` | 方案 §6.2 |
+| 结构 | `dotUptime ≥ 95 %`、`ControlViolations = 0` | `tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs` |
 | 安全层 | `death-recovery` 全格通过；DoT 断档事件 = 0；不看 aggregate | [recovery.md](recovery.md) |
 | 分配 | `two-layer decisions` 档不超基线（当前 4333 B/frame、no-plan 0.00 %） | `test/AEAssist4.CombatRoutine.Benchmarks` |
 

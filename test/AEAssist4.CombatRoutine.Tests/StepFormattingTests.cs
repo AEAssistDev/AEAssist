@@ -6,7 +6,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // `UiControl.Step` 必须真的有读者。
 //
-// 它曾经是死字段：`DrawInteger` 硬编码拖动速度 1f、`DrawSlider` 用的是没有步进的 SliderFloat，
+// 它不能是死字段：`DrawInteger` 硬编码拖动速度 1f、`DrawSlider` 用的是没有步进的 SliderFloat，
 // 于是作者写的 `step: 1_000`（爆发保留那类毫秒设置）一格一格拖也走不完。Drag 控件本身在无头
 // 进程里调不了（没有 ImGui context 就是进程级访问违例），所以把"速度/格式串"抽成纯函数来钉。
 public sealed class StepFormattingTests

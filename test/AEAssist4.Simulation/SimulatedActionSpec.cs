@@ -1,4 +1,4 @@
-using AEAssist.ACR.Shared;
+using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Simulation;
@@ -197,14 +197,14 @@ public static class SimulatedActionSpecs
         AppliedStatuses = [new SimulatedAppliedStatus(BardPotionStatusId, BardPotionStatusDurationMs, Side: SimulatedStatusSide.Self)]
     };
 
-    // 1-100 替换链上会出现的全部动作 id（现役 `AEAssist.ACR.BardAI/Ai/Valuation/BardActions.cs` 加上低级形态）。
+    // 1-100 替换链上会出现的全部动作 id（现役 `src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 加上低级形态）。
     // id 抄自那张 catalog 与客户端数据，改客户端版本时跟着重核。
     //
     // **等级、替换链、复唱与充能是查证后人工填上去的数据，不是从 catalog 反推的**：那份 catalog 只声明
     // id/种类/目标兼容性/`RequiresReplacementResolution`，**没有等级、复唱、时长**（`Contracts` 的既定
     // 边界）。它唯一的用处是**校验动作集合**——凡是排查到的动作，都应在 `Entries` 里找得到对应条目；
-    // 找不到就是这份表或那份 catalog 有一处错了。分档规则（多源一致 / 单源 / 约定）与残留不确定项见
-    // `openspec/changes/2026-10-15-simulator-skill-table-and-levels/design.md` 第八节；逐条分档见下面两段的头注释。
+    // 找不到就是这份表或那份 catalog 有一处错了。分档规则（多源一致 / 单源 / 约定）与残留不确定项见下面
+    // 两段的头注释。
     //
     // 一条替换边**只有一个源头**：升级形态用 `CanonicalId` 指回低级形态，学会门（`Level`）与替换门
     // （`ReplacementMinLevel`）都写在**升级形态**上，`Declare` 据此建出 `低级 → 升级` 那条边；低级形态
@@ -593,7 +593,7 @@ public static class SimulatedActionSpecs
     // null 与 0 是两件事——"这条 key 没有固定 id" vs "根本没这条 key"——**分开报**，别把前者写成后者：
     // 起手检查拿到 0 会说"key 表漏了这一条"，而真相是那一类动作本来就不该在这张表里。
     //
-    // 键抄自 `src/AEAssist.ACR.BardAI/Ai/Valuation/BardActions.cs` 的 `ActionCatalogKey`，低级形态的键按客户端数据补，改版本时跟着重核。
+    // 键抄自 `src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 的 `ActionCatalogKey`，低级形态的键按客户端数据补，改版本时跟着重核。
     private static readonly Dictionary<string, uint?> BardActionIdsByKey = new(StringComparer.Ordinal)
     {
         ["heavy-shot"] = 97, ["straight-shot"] = 98, ["venomous-bite"] = 100, ["raging-strikes"] = 101,

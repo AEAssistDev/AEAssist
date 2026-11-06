@@ -1,5 +1,5 @@
 using System.Numerics;
-using AEAssist.ACR.Shared;
+using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
@@ -26,7 +26,7 @@ namespace AEAssist4.Simulation;
 // 环境下问"这个技能还要多久"，答案必须是同一个算法算出来的，否则模拟器的结论在真机上不成立，
 // 而这类偏差不会被任何测试自动抓到（所以配了一条对照测试，见 `SimulatedCombatWorldTests`）。
 //
-// 不随战斗变化的静态数据（技能/物品名字典、爆发药清单、图标）不进这里，它们留在原来的替身里。
+// 不随战斗变化的静态数据（技能/物品名字典、爆发药清单、图标）不进世界。
 // 动作规格（`SimulatedActionSpec`）是另一回事：它是一张**由环境持有的技能表**（等价于真机上的 Lumina
 // `Action` 表，`SimulatedActionSpecs`），进世界的是数据不是状态，判据见那个类型的注释。
 public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, IMemApiAction

@@ -58,8 +58,8 @@ public sealed class PlanDefinition
 
 // ─────────────────────────── 通用请求与执行事件 ───────────────────────────
 
-/// <summary>通用（非战斗）动作种类。药水与物品的宿主代发路径已删除——
-/// 作者改用普通 catalog 条目（药水把 CanonicalId 声明为 0，由宿主按用户配置解析物品 id）。</summary>
+/// <summary>通用（非战斗）动作种类：药水与物品走普通 catalog 条目
+/// （药水把 CanonicalId 声明为 0，由宿主按用户配置解析物品 id）。</summary>
 public enum UtilityKind : byte
 {
     /// <summary>冲刺。</summary>

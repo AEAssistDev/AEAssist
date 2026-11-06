@@ -14,7 +14,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 纯加法同样会让它失败：那是故意的——基线的 diff 就是"这次扩大了 ABI 面"的可见证据。
 // 门禁的两半在这里分家：`PublicSurfaceMatchesTheBaseline` 只读、**永不写文件、也不读任何环境变量**；
 // 会写文件的重生成是另一条 `Explicit = true` 的路径，常规 `dotnet test` 跑不到它（只列一行 Skipped、不计入总数）。
-// 从前这两半是同一条：一个 `AEASSIST4_REGENERATE_CONTRACTS_SURFACE=1` 就能让它重写被跟踪的基线
+// 这两半若是同一条：一个 `AEASSIST4_REGENERATE_CONTRACTS_SURFACE=1` 就能让它重写被跟踪的基线
 // 然后零断言返回——泄漏进 CI 的环境变量因此能让整条门禁空转。
 public sealed class ContractsSurfaceTests
 {
@@ -32,7 +32,7 @@ public sealed class ContractsSurfaceTests
     // 门禁的第一条性质是"常规 `dotnet test` 不可能改动被跟踪的文件"。这条测试把断言路径整段跑一遍，
     // 再要求基线**一字未动**。mtime 那一半是承重的：`File.WriteAllText` 写回同样的内容时字节不变、
     // hash 看不见这次写，只有最后写入时间会动——而"写了、但内容碰巧一样"正是那个环境变量让门禁
-    // 空转的形态（当时它把基线重写成与渲染结果一致的内容，所以 git 与 hash 都看不出发生过什么）。
+    // 空转的形态（把基线重写成与渲染结果一致的内容，所以 git 与 hash 都看不出发生过什么）。
     [Fact]
     public void TheBaselineIsNotTouchedByANormalRun()
     {

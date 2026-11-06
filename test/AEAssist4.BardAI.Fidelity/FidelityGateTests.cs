@@ -522,7 +522,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void ACastWithNoLoggedTargetStaysInBothDenominators()
     {
-        // 2026-11-01：`target: none` 曾经进排除表。排除表只削减**日志侧**分母，而世界侧对同一发
+        // `target: none` 不能进排除表。排除表只削减**日志侧**分母，而世界侧对同一发
         // 照样提交、照样留在 `worldTotal` 里 —— 于是 precision 被"日志侧已经赦免过的那些事件"扣分。
         // 实测 lindwurm 20 份 parse 共 361 条 `target: none`，只砍日志分母这一件事就让
         // precision 从 96.52 % 掉到 90.65 %，而 recall 一分不涨。
@@ -568,7 +568,7 @@ public sealed class FidelityGateTests
     public void TheFightSummaryKeepsTheUnmatchedEventsItCounts()
     {
         // 汇总层的 `matched` / `logTotal` / `worldTotal` 一直是真数，而 `unmatchedLog` /
-        // `unmatchedWorld` / `excluded` 曾经是**写死的 0**：它们按列表长度报数，但汇总
+        // `unmatchedWorld` / `excluded` 若是**写死的 0**：它们按列表长度报数，但汇总
         // 只把逐 parse 的 `.Count` 加进 `int`，构造 `StrictMatch` 时又把三个列表位置填成
         // 字面量 `[]`。于是"世界侧有几百发没配上"这件事在整场读数里看不见，precision 的
         // 分母也解释不了自己。
@@ -614,7 +614,7 @@ public sealed class FidelityGateTests
     public void TheDeltaHistogramCountsEveryWindowExactlyOnce()
     {
         // `tickCountDelta` 是"每个窗口的世界跳数 − 日志跳数"的分布。它的每一档之和必须**等于窗口数**，
-        // 否则把分布与 `n` 并排放时两边对不上，而两边各自看起来都很正常：曾经这里每次循环加了两次
+        // 否则把分布与 `n` 并排放时两边对不上，而两边各自看起来都很正常：每次循环加两次
         // （m2s 实测各档之和 852 对 426 个窗口），没有任何断言会红。
         var windows = new List<FidelityDotWindow>();
         var logTicks = new List<FidelityLogTick>();

@@ -1,9 +1,8 @@
-extern alias bardai;
-
+﻿
 using AEAssist4.BardAI.Trainer.Policy;
 using Xunit;
-using BardAction = bardai::AEAssist.ACR.BardAI.Ai.BardAction;
-using BardDotValuation = bardai::AEAssist.ACR.BardAI.Ai.BardDotValuation;
+using BardAction = AEAssist.ACR.BardAI.Valuation.BardAction;
+using BardDotValuation = AEAssist.ACR.BardAI.Valuation.BardDotValuation;
 
 namespace AEAssist4.BardAI.Fidelity;
 
@@ -67,3 +66,4 @@ public sealed class LearnedGreedyTests
         Assert.Null(LearnedGreedyScorer.PickOgcd(new List<(BardAction Action, float Value)>()));
     }
 }
+

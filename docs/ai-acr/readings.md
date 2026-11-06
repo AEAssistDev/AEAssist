@@ -1,10 +1,10 @@
-> 回答什么问题 / 读者 / 不回答什么：回答默认路径现在的一组可复现读数（命令、日期、范围）与「零权重相同」这条事实；读者是要对照改动前后的人；不回答历史读数（见 `docs/archive/plans/`）与调参方法（见 [tuning.md](tuning.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答默认路径现在的一组可复现读数（命令、日期、范围）与「零权重相同」这条事实；读者是要对照改动前后的人；不回答历史读数与调参方法（见 [tuning.md](tuning.md)）。
 
-> 代码行号锚定 2026-11-06 的 T4 切换（两层架构上线）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+> 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> T4 起生产是两层（L1 精确收益贪心 + L2 十位二值指挥），旧搜索链已整链删除。**本文件下半部分的读数都是 T4 之前的**，作为对照尺保留；现行读数见紧接着的这一节。
+> 生产是两层（L1 精确收益贪心 + L2 十位二值指挥）。**本文件下半部分的读数按旧口径采集**，作为对照尺保留；现行读数见紧接着的这一节。
 
-# 两层（T4，2026-11-06 本机）
+# 两层（2026-11-06 本机）
 
 命令（单副本约 3.3 秒跑完 466 秒战斗）：
 
@@ -21,9 +21,9 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer -
 
 影子对照（`eval two-layer-shadow`，两链跑同一 `BardEpisodeRunner`、共用同一份 `BardControl`）：GCD 发数四个场景**逐个相等**、DoT 威力相对差 ≤ 2.9%、目标值 −9.9%~+2.5%。已知缺口：oGCD 发数偏少（62→51）与防御类 oGCD 恒为 0。
 
-`--ai-run`（`test/AEAssist4.Simulator/AiRunCheck.cs`）：六阶段全绿，free 场 `potency=23180 damage=25735 gcd=49 dot=1760`；对照切换前旧链 free 21890。分配：`two-layer decisions` 档 4333 B/frame、no-plan 0.00%。
+`--ai-run`（`test/AEAssist4.Simulator/AiRunCheck.cs`）：六阶段全绿，free 场 `potency=23180 damage=25735 gcd=49 dot=1760`；对照值 free 21890。分配：`two-layer decisions` 档 4333 B/frame、no-plan 0.00%。
 
-# 当前基线（A0，2026-10-25 本机）
+# Selection 基线（2026-10-25 本机）
 
 命令：
 
@@ -60,7 +60,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 | 均值 | 44 447 | 33 675 | 39 575 | 4 872 | — | — |
 
 **aggregate objective = 29 614.02（旧口径，B3 前；B3 后见文末）**（对 A0 是 −0.098 %，对 b1 的 29 564.26 是 +0.169 %）。墙钟约 10 s。
-`--ogcd-commit=on` 的 **29 601.34**（默认 29 614.02）是这条 A/B 臂的读数；通道已随 S4 删除，读数与出处归档在 [negative-results.md](negative-results.md) §4。
+`--ogcd-commit=on` 的 **29 601.34**（默认 29 614.02）是这条 A/B 臂的读数；通道已随 S4 删除，读数与出处见 [negative-results.md](negative-results.md) §4。
 
 # `BardTuning` 接线后（2026-10-25，先验 = 改造前）
 
@@ -75,7 +75,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 - 先验（`{"w":[2,8000,1.216,5000,200,250,0.04,35,140,4]}`）：**aggregate = 29 614.02（旧口径，B3 前）**，逐场与上一节相同；
   同轮 `tools/bard-baseline.ps1 -Diff -Against b5` 18/18 + `eval-selection` 全 PASS。
 - 极端基因组（`{"w":[4,15000,1.4,10000,1000,0,0.2,100,400,4]}`）：**29 490.16**——改造前这一行与先验**逐位相同**
-  （方案 §4.4 的"0 影响"读数），现在不同，说明参数真的进了决策。
+  （早前同一探针的"0 影响"读数），现在不同，说明参数真的进了决策。
 - `dotUptime` 不变：100.0 / 98.9 / 0.0 / 98.6 / 98.7 %；`death-recovery` 46 run / 0 failed / 2 skipped。
 
 ## `BardTuning` 单维探针（2026-10-25 本机）
@@ -111,17 +111,16 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 | `WindowDeadZone` | 0.02 / 0.04 / 0.08 → 29 614.02（只有 ≥ ~0.1 才改变挪窗决策） |
 
 最优单维 +0.077 % 落在 0.3 % 噪声线内 ⇒ **手写先验在这 5 场没有被单维搜索打败，默认保持先验**。多维 / 配对 seed /
-留出轴的真实训练（方案 §4.4）本轮没有跑。
+留出轴的真实训练本轮没有跑。
 
-# 388 维权重（已删除）
+# 388 维权重（旧口径）
 
-- 本组读数是 **A0（重构前）** 用 `src/AEAssist.ACR.BardAI/Ai/weights.json`（388 维）跑出的；该文件已于
-  2026-10-25 删除（`PolicyWeights.Load()` 只返回先验）。
+- 本组读数是 **A0（重构前）** 用 `src/AEAssist.ACR.BardAI/Ai/weights.json`（388 维）跑出的；该文件已不在仓库里，`PolicyWeights.Load()` 现在只返回先验。
 - **388 维权重在默认路径不参与决策**：`Model + Beam` 的动作排序只读 `BardDamageModel.ObjectiveDamage`。
-- **零权重读数相同**（2026-10-25 本机，方案 §1.3）：把 388 个值全部置 0、其余参数与默认一致，
+- **零权重读数相同**（2026-10-25 本机）：把 388 个值全部置 0、其余参数与默认一致，
   `eval --suite=selection` 的 aggregate 与逐场值与上表逐位相同；删文件后的先验读数同样逐位相同
   （`bard-baseline.ps1 -Diff -Against a0` 的 18 组 trace + eval 全 PASS）。
-- 因此「要不要重训 388 维」的答案不是重训，而是先让参数接入决策（方案 §4.4）。**2026-10-25 已接入**：
+- 因此「要不要重训 388 维」的答案不是重训，而是先让参数接入决策。**2026-10-25 已接入**：
   `BardTuning` 的 10 维现在有决策侧消费者，见上一节与 [tuning.md](tuning.md)。
 
 # 本轮读数（2026-10-25/26，S6c 之后）
@@ -170,7 +169,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 
 R10 的门是 `songCycleMs ∈ [117, 123]` 秒 ⇒ 三轴都过：我们 120.2–120.9 秒，参考 120.9 秒。
 `buffCoverage.song.onBurst.share`：参考侧 1.0、我们 1.0（`lindwurm` 的 160 秒窗两侧都被完全覆盖）。
-报告是本地 `artifacts/reports/intent-match/` 下的 gitignored 产物（X2 后该命令已删除），按「读数不存仓库产物」只在这里写数字与命令。
+报告是本地 `artifacts/reports/intent-match/` 下的 gitignored 产物（该命令不在当前代码中），按「读数不存仓库产物」只在这里写数字与命令。
 
 ## S7 十维坐标搜索（2026-10-25）
 
@@ -190,7 +189,7 @@ R10 的门是 `songCycleMs ∈ [117, 123]` 秒 ⇒ 三轴都过：我们 120.2�
 
 ## 规模（S6c 之后）
 
-发布包 47 个 `.cs` / 7 355 非空行 / 注释 32.74 % / 最大文件 775（`BardRollout`，T4 已删）/ `BardPolicy` 323（T4 后约 400 行）；
+发布包 47 个 `.cs` / 7 355 非空行 / 注释 32.74 % / 最大文件 775（`BardRollout`）/ `BardPolicy` 323；
 训练器 `Program.cs` 1 871 → **283** 非空行，`Commands/` 10 个文件（最大 349 非空行）。
 
 # KPI 基线（A4，2026-10-25 本机）
@@ -438,14 +437,14 @@ B3 前（旧口径）：诗心判定跟目标身上的全局 DoT 3 秒节拍；B
 旧 `6F3462CB…F001FB38` → 新 `1F2F9987…FC8F777A`；`eval` 文件哈希
 旧 `E89BE2AD…1CA1` → 新 `19B2E0F8…2ACD0DDE`。18 组 trace + eval-selection 已用
 `tools/bard-baseline.ps1 -Tag b3` 重钉（`artifacts/baselines/b3/`，manifest 记 `commit=6611fc6 dirty=True`）；
-`--ai-run` 逐场读数单独采集（提交 `c3003a1`，无窗口环境下的无头读数；不在 `artifacts/baselines/b3/` 的 18 组里）。这些不是真机六阶段验收——后者仍未做（计划 B7 / E1）。
+`--ai-run` 逐场读数单独采集（提交 `c3003a1`，无窗口环境下的无头读数；不在 `artifacts/baselines/b3/` 的 18 组里）。这些不是真机六阶段验收——后者仍未做。
 
 **归因**（不是「45 s 歌少第 15 次判定」）：
-(a) 旧网格在相位合适时能把 12 次塞进 34.1 s 军神、15 次塞进 43 s 歌（即计划写的 14/15、11/12）；
+(a) 旧网格在相位合适时能把 12 次塞进 34.1 s 军神、15 次塞进 43 s 歌（即 14/15、11/12）；
 新网格固定 14 / 11。
 (b) 判定相位整体平移 0.7–1.7 s，改变 PP / Apex 时机（free-3g100 的 PP 24.0 → 25.8 s、8 → 7 次）。
 (c) 包内 rollout 仍按旧网格预测诗心（本批已修，改成歌判定 14/14/11，
-DoT 只结算伤害；修完后上述读数又重钉了一次。该 rollout 已在 T4 删除）。
+DoT 只结算伤害；修完后上述读数又重钉了一次。该 rollout 不在当前代码中）。
 `dotUptime` 没有下降（lindwurm 98.7 % → 100.0 %）。
 
 # B4 提交提前量（2026-10-26 本机）
@@ -690,7 +689,7 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data buffs --generated
   伪 actor 的团辅也不落到玩家。两者排除在 `teammateBuffs` 之外，列在 `unknownSources[]`。
 - **自身团辅**单独一栏：Battle Voice / Troubadour / Radiant Finale 都是 n=20，p50 起始
   4.9/14.3/5.6 s（lindwurm）；歌 2216/2217/2218 的 p50 约 1.8 / 45 / 87 s。
-- **消费者规则（计划 C3）**：训练读 `firstStarts`（每份 parse 一个样本 = 20 份分布）；
+- **消费者规则（消费者规则）**：训练读 `firstStarts`（每份 parse 一个样本 = 20 份分布）；
   评测只读固定分位或固定 seed，不随机抽样，保持 `trajectory-v1` 的确定性。
 - **2026-10-26 收口**：这条消费规则**已取消**。队友 buff 改回统一建模（世界对每一场、每个职业都用
   `SimulatedPartySpec.Default`：`[5 s, 25 s)` ×1.15），`train --party-buffs*` 与 `PartyBuffPhaseSet`
@@ -707,7 +706,7 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data buffs --generated
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval ceiling --fights=free,lindwurm --workers=16 --generated-on=2026-10-26
 ```
 
-口径（`brd-ceiling-v1`）：真 D0 = **顺序贪心策略**——沿当前轨迹的每个 GCD 决策点，对每个候选用生产策略续跑到结束算
+口径：真 D0 = **顺序贪心策略**——沿当前轨迹的每个 GCD 决策点，对每个候选用生产策略续跑到结束算
 `Q(s,a)`，应用 argmax，推进到下一帧再评估；增益 = 整条贪心 episode 对基线。候选 = 策略自己的 ready GCD 面（5–9 个，
 上限 20；oGCD 不在候选里，由续跑的生产策略决定）。`D0b` 同一算法、每 4 帧用 16 槽续跑。
 
@@ -735,7 +734,7 @@ lindwurm 是 `burst-shot → iron-jaws`（DoT 续期）、`iron-jaws → refulge
 
 # D3 影子价格（2026-10-26 本机；负结果）
 
-> **代码已删（R4.3）**：`eval prices` 与 `BardPrices` 随删除清单移除，下面的命令与 `--prices` 读数都是历史记录，现行树里已不可重跑。
+> **旧口径**：`eval prices` 与 `BardPrices` 不在当前代码中，下面的命令与 `--prices` 读数是早前记录，现行树里不可重跑。
 
 ```powershell
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval prices --generated-on=2026-10-26 `
@@ -765,14 +764,14 @@ r² 0.516，rmse 训练 159.84 / 留出 165.76（mean |y| 184.59）；系数全�
 
 `dotUptime` 98.6 %（Selection 的 DoT 场次）/ 99.6 %（Heldout），`ControlViolations = 0`。
 
-**判定：门不过**（留出劣化 ≤ 0.5 % 要求 −1.98 %，Selection 也掉 0.73 %）→ 按计划 D3 中止条款
+**判定：门不过**（留出劣化 ≤ 0.5 % 要求 −1.98 %，Selection 也掉 0.73 %）→ 中止
 **不接默认路径**；默认叶子仍是「只算 DoT 的终值」，`--prices` 默认 null、读数逐字节不变。
 主因：DoT 剩余与叶子已有的 `TerminalStock` 重复计数；窗口价拟合的是世界支援窗、叶子读的是策略能看到的
 爆发窗；GCD 机会价在等深束槽里不可辨识。详见 [negative-results.md](negative-results.md) §15。
 
 # D4 续期价值 `V`（2026-10-26 本机；缩减轮，负结果）
 
-> **代码已删（R4.3）**：`eval utility` 与 `BardUtility` 一族随删除清单移除，下面的命令与 `--utility*` 读数都是历史记录，现行树里已不可重跑。
+> **旧口径**：`eval utility` 与 `BardUtility` 一族不在当前代码中，下面的命令与 `--utility*` 读数是早前记录，现行树里不可重跑。
 
 ```powershell
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval utility --generated-on=2026-10-26 `
@@ -817,7 +816,7 @@ FVI 轮数（1 vs 10）都测过，全部逐位一致。此后 `fit.json` 的 `d
 **为什么失败（机制，不是噪声）**：V 的**水平**被时间特征吃掉（elapsed +153 996、fightRemaining +126 534），
 分区投影后 **DoT 剩余系数仍为负**（caustic −2 170、storm −729），叶子因此惩罚补 DoT → DoT 覆盖崩
 → 伤害掉。根因是「拟合 V 的水平 + 资源项与时间强共线」的目标形式；满轮约 3× 状态（外推 ≈1.38 h），
-同形式不会翻盘。按计划 D4 中止：**保留 D0 一步续跑做离线测量，热路径维持现行搜索**；价值层
+同形式不会翻盘。判定中止：**保留 D0 一步续跑做离线测量，热路径维持现行搜索**；价值层
 `--utility` 保持 opt-in，默认 null、selection 逐字节不变（29 058.59，两跑 stdout SHA-256 相同）。
 `utilityHash` 与完整系数表在 `artifacts/utility/fit.json` / `fit.md`（**可重跑**；同一份 `dataset` 参数下逐位可复现，见上表）。
 # D6 结构参数（2026-10-26 本机；冻结现值）
@@ -836,14 +835,14 @@ width 4/8/12/16、ogcdPerSlot 1/2/3、gcdBranches 4/6/8；训练族 11 场 × �
 | ogcdPerSlot | 1/3 | −0.021 % / 0 % | — | 9–11 s | noise-line（3 与 2 逐位相同） |
 | gcdBranches | 4/8 | 0.000 % | [−18.3..17.8] / 0 | 10–11 s | noise-line（8 与 6 逐位相同） |
 
-**判定：全部落在 0.3 % 噪声线内 → 冻结现值 8/8/2/6，写「不再搜」**（计划 D6 中止条款）。
+**判定：全部落在 0.3 % 噪声线内 → 冻结现值 8/8/2/6，写「不再搜」**（中止条款）。
 默认路径逐字节不变（selection 29 058.59；显式传旧默认值的 stdout SHA-256 与不传相同）；
 注入是真的（`--ogcd-per-slot=1` → 29 231.86）。`eval structure` 只报告门、不决定退出码。
 
 
 ## D4 第二轮（advantage 模型，2026-10-26）
 
-第一轮是状态-only 的 `V(s)`，这一轮按计划原文改学 **逐动作** `Q(s,a)`：44 状态特征 + **21 动作特征**
+第一轮是状态-only 的 `V(s)`，这一轮改学 **逐动作** `Q(s,a)`：44 状态特征 + **21 动作特征**
 （类别 + 交互：`dotRemaining × isDotRefresh`、`soulVoice × isProcSpender`、`blastReady × isApexOrBlast` 等），
 逐动作 MC 的 Q 行作目标，一次分区岭回归。数据集同第一轮（500 状态 / 3 222 转移 / 3 131 行）。
 
@@ -859,7 +858,7 @@ DoT 覆盖率被动作交互从 34–56 % 拉回 100 %，但代价是**偏早刷
 「状态有多好」的水平，解释不了「同一个状态里哪个动作更好」的差；线性动作特征不足以排序。
 `utilityHash = e8be22b8…`（产物在 `artifacts/utility-advantage/`）。
 
-**两轮都未过判据① → 按计划 D4 中止**：保留 D0 一步续跑做离线测量，热路径维持现行搜索；
+**两轮都未过判据① → 判定中止**：保留 D0 一步续跑做离线测量，热路径维持现行搜索；
 `--utility` 两轮都保持 opt-in，默认路径逐字节 29 058.59。下一轮若再试，问题不在采样量，在函数类
 （需要非线性/交互更细的模型，或把排序交给 pairwise 层），那是新方法。
 
@@ -891,7 +890,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval decisions `
 **口径说明**：决策帧要求世界**真的能交**（GCD 归零且无动画锁），所以重放有滞后（pooled p50 67 ms、
 p90 153 ms、p99 2.4 s），summary 里的 `lagMs.p90` 是**最差 parse 的 p90**，不是汇总 p90；
 世界拒绝人类具体动作的 1 144 帧仍记为决策点（`humanApplied=false`），不进一致率分母。
-一致率不是目标函数（计划 D2）。
+一致率不是目标函数。
 
 
 # E1 版本升级演练（2026-10-26 本机，7.5→7.6 假补丁）
@@ -926,3 +925,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。
 - `eval` 默认只打印、不设门（不给 `--fail-below=<score>` 时进程恒返回 0）；这里的数字是回归尺，不是放行条件（[verification.md](verification.md)）。
 - `--ai-run` 的读数与训练器不逐位相同（训练器铺「开打那一刻」，`--ai-run` 铺「战斗中途」）；两者各自对照自己的基线，不互比。
+

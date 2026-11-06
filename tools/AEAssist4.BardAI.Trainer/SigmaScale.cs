@@ -1,8 +1,11 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -380,3 +383,4 @@ public static class SigmaScale
         return (sorted[lower] * (1 - weight)) + (sorted[upper] * weight);
     }
 }
+

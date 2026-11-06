@@ -61,7 +61,7 @@ internal static class Program
         if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerEvalCommand.Run(args);
 
-        // `eval two-layer-shadow`（W4 影子对照）：同场景跑旧链与新链，比动作谱与威力。
+        // `eval two-layer-shadow`（影子对照）：同场景跑两组装配，比动作谱与威力。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer-shadow", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerShadowCommand.Run(args);
 
@@ -125,12 +125,12 @@ internal static class Program
             return 2;
         }
 
-        // D1（决策点数据集）随 T4 下线：它的接缝是束搜索的候选面，两层没有候选打分可抓。
+        // D1（决策点数据集）不适用于两层：它的接缝是束搜索的候选面，两层没有候选打分可抓。
         // 参数还在 `CliOptions` 里（其它子命令共用解析器），但给了就是错，不能静默忽略。
         if (options.VerifyDecisions || options.RegretLimit > 0)
         {
             Console.Error.WriteLine(
-                $"--verify and --regret belonged to 'eval decisions', which was removed in T4 (got '{mode}').");
+                $"--verify and --regret require 'eval decisions', which the two-layer chain does not provide (got '{mode}').");
             return 2;
         }
 
@@ -222,14 +222,14 @@ internal static class Program
             }
 
             // `eval ceiling` / `eval structure` / `eval decisions` / `eval e2e` / `ogcd-loss` /
-            // `plan-model-reading` 都在 T4 随旧链一起下线：它们量的都是束搜索的形状（候选面、
-            // 结构整数、决策点一致性、ogcd 提交损失、价值分层计数器）。两层没有这些量。
+            // `plan-model-reading` 都已下线：它们量的都是束搜索的形状（候选面、
+            // 结构整数、决策点一致性、oGCD 提交损失、价值分层计数器），两层没有这些量。
             // 名字保留在这里，让老命令行拿到一句明确的墓碑而不是"未知命令"。
             if (mode == "eval" && args.Length > 1
                 && (args[1].Equals("ceiling", StringComparison.OrdinalIgnoreCase)
                     || args[1].Equals("structure", StringComparison.OrdinalIgnoreCase)))
             {
-                return RemovedInT4(args[1]);
+                return UnsupportedCommand(args[1]);
             }
 
             // `eval reconcile`（P1.4）：在固定局面上把标签值 / 特征行 / 线上估值 / 最终分数
@@ -237,7 +237,7 @@ internal static class Program
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("reconcile", StringComparison.OrdinalIgnoreCase))
             {
-                return RemovedInT4("reconcile");
+                return UnsupportedCommand("reconcile");
             }
 
             // `eval siblings`（P2.1/P2.2）：从同一个父状态出发，把每一个合法候选各续跑一遍，
@@ -245,15 +245,15 @@ internal static class Program
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("siblings", StringComparison.OrdinalIgnoreCase))
             {
-                return RemovedInT4("siblings");
+                return UnsupportedCommand("siblings");
             }
 
-            // `eval stability`（P2.3）随旧搜索链一起下线：它量的"同父候选谁排第一"来自 oracle
+            // `eval stability` 已下线：它量的"同父候选谁排第一"来自 oracle
             // 续跑值，两层没有候选面也没有 oracle。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("stability", StringComparison.OrdinalIgnoreCase))
             {
-                return RemovedInT4("eval stability");
+                return UnsupportedCommand("eval stability");
             }
 
             // `eval ratio`（训练方案 P0.4）：AI 在每份 parse 自己的时长/时间轴上的 R 与单侧 95% 下界。
@@ -263,25 +263,25 @@ internal static class Program
                 return RatioCommand.Run(options);
             }
 
-            // `eval e2e` 与 `eval decisions` 同批下线（见上）。
+            // `eval e2e` 与 `eval decisions` 同样没有对应语义（见上）。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("e2e", StringComparison.OrdinalIgnoreCase))
             {
-                return RemovedInT4("e2e");
+                return UnsupportedCommand("e2e");
             }
 
             // `eval deviants`（训练方案 P1）：反事实偏离，找"闭式估值挑错了"的局面与差额。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("deviants", StringComparison.OrdinalIgnoreCase))
             {
-                return RemovedInT4("deviants");
+                return UnsupportedCommand("deviants");
             }
 
             // `eval fit-candidates`：把 `--pairs` 的同父候选标签拟合成候选级线性打分器（产物可被生产装载）。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("fit-candidates", StringComparison.OrdinalIgnoreCase))
             {
-                return RemovedInT4("eval fit-candidates");
+                return UnsupportedCommand("eval fit-candidates");
             }
 
             // `eval leaf-log`（训练方案 P3）：把叶子状态、闭式估值与实测回报写进 JSONL，
@@ -289,7 +289,7 @@ internal static class Program
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("leaf-log", StringComparison.OrdinalIgnoreCase))
             {
-                return RemovedInT4("eval leaf-log");
+                return UnsupportedCommand("eval leaf-log");
             }
 
             // `eval leaf-train`（训练方案 P3）：把叶子日志训成残差价值模型，
@@ -297,14 +297,14 @@ internal static class Program
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("leaf-train", StringComparison.OrdinalIgnoreCase))
             {
-                return RemovedInT4("eval leaf-train");
+                return UnsupportedCommand("eval leaf-train");
             }
 
-            // `eval decisions`（D1）随 T4 下线，理由同上。
+            // `eval decisions`（D1）已下线，理由同上。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("decisions", StringComparison.OrdinalIgnoreCase))
             {
-                return RemovedInT4("decisions");
+                return UnsupportedCommand("decisions");
             }
 
             // `eval kpi` 是 eval 域下的独立命令：它需要强制 CollectKpi 并改走 KPI 计算器，
@@ -335,8 +335,8 @@ internal static class Program
                 "bundle" => EpisodeCommands.ExportBundle(options),
                 "trace" => EpisodeCommands.Trace(options),
                 "death-recovery" => DeathRecoveryMatrix.Run(options),
-                "ogcd-loss" => RemovedInT4("ogcd-loss"),
-                "plan-model-reading" => RemovedInT4("plan-model-reading"),
+                "ogcd-loss" => UnsupportedCommand("ogcd-loss"),
+                "plan-model-reading" => UnsupportedCommand("plan-model-reading"),
                 _ => UnknownCommand(mode),
             };
 
@@ -346,7 +346,7 @@ internal static class Program
         {
             // 参数/数据文件校验失败走退出码 2，不把栈打给用户（与 profile 门同一个出口）。
             // `InvalidDataException` 来自 `--schedule`/`--proc-script` 的严格解析：坏文件是用户输入错，不是崩溃。
-            // `NotSupportedException` 是墓碑（已删除的命令/开关）：同样退出 2，不落到未处理异常。
+            // `NotSupportedException` 是墓碑（没有对应语义的命令/开关）：同样退出 2，不落到未处理异常。
             Console.Error.WriteLine(exception.Message);
             return 2;
         }
@@ -368,13 +368,13 @@ internal static class Program
         return 2;
     }
 
-    // T4 下线的一批子命令：它们量的都是束搜索的形状（候选面、结构整数、决策点一致性、
+    // 不支持的一批子命令：它们量的都是束搜索的形状（候选面、结构整数、决策点一致性、
     // oGCD 提交损失、价值分层计数器），两层没有这些量。给一句明确的墓碑 + 退出 2，
     // 而不是让老脚本拿到"未知命令"去猜是不是拼错。
-    private static int RemovedInT4(string command)
+    private static int UnsupportedCommand(string command)
     {
         Console.Error.WriteLine(
-            $"'{command}' was removed in T4 together with the beam-search chain; "
+            $"'{command}' is not supported by the two-layer chain; "
             + "the two-layer chain has no candidates to score. Use 'eval' / 'eval kpi' / 'eval two-layer'.");
         return 2;
     }
@@ -471,8 +471,8 @@ internal static class Program
                        two-sample mean-difference CI; a v1 summary or an old thresholds JSON gives
                        point differences labelled no-samples. Exit: 0 ok / 2 bad arguments or input
                        (summary version != 2, formulaHash mismatch, values disagree with mean).
-              (eval ceiling / structure / decisions / e2e / ogcd-loss / plan-model-reading were removed in T4
-              together with the beam-search chain; they now print a tombstone and exit 2.)
+              (eval ceiling / structure / decisions / e2e / ogcd-loss / plan-model-reading are not supported
+              by the two-layer chain; they print a tombstone and exit 2.)
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                        [--trace-jsonl=path] [--bootstrap] [--against=path] [--episode-ms=...]
                        [--opener=...] [--runway=...] [--weights=path]

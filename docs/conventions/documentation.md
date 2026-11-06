@@ -32,7 +32,7 @@
 - 用现在时陈述事实；不写“以前”“曾”“后来”“本次”“已删除”“已重命名”“新增”。
 - 不写变更动机、方案对比、执行过程、里程碑、进度、待办。
 - 不写主观评价（“清晰”“优雅”“更好”）。
-- 不写已完成的计划或设计稿。`docs/plans/` 只放当前正在执行的计划；完成后移入 `docs/archive/plans/`，并在顶部写明"归档（非现行）"。
+- 不保留已完成的计划或设计稿。计划完成后删除原文，只把仍然有效的决策与结论并入现行参考文档；不设 `docs/plans/` 与 `docs/archive/`。
 - 外部事实（游戏版本、API 行为）注明适用版本，不写成仓库的变更。
 
 文档与代码冲突时以代码为准，修正文档。
@@ -44,10 +44,8 @@
 | 可写成 WHEN/THEN 的行为契约 | `openspec/specs/<capability>/spec.md` |
 | 跨领域的现行参考（架构、契约、格式、发布基线、性能） | `docs/` |
 | 目录导航与本地约定 | 最近祖先目录的 `AGENTS.md` |
-| 当前正在执行的计划 | `docs/plans/` |
-| 历史变更与设计过程 | `openspec/changes/archive/`、`docs/archive/plans/` |
 
-`docs/` 只放现行参考。`docs/plans/` 只保留当前正在执行的计划，完成后移入 `docs/archive/plans/`；`history/`、`design/` 不设。
+`docs/` 只放现行参考；计划、历史变更与设计过程在完成后删除，不设 `docs/plans/`、`docs/archive/`、`history/`、`design/`。
 
 ## 同步与校验
 

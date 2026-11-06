@@ -193,7 +193,7 @@ public sealed class PriorityRequestTests
         public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) { ResolverCalls++; return idle ? ResolverResult.NoDecision : ResolverResult.Execute(Intent("one")); }
         // 形参必须是 `ICombatFrame`：接口成员收的是它，写成 `CombatFrame` 就不算实现，
         // 于是这里的 PlanCalls 永远停在 0，`ForcedInterruptsPlanWhileHighRunsBeforeResolver` 里
-        // 那条"plan 一次都没被求值"的断言会变成恒真——它曾经就是这样（Task 1.6 实测）。
+        // 那条"plan 一次都没被求值"的断言会变成恒真——实测就是这样。
         public PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation) { PlanCalls++; return PlanStepResult.Execute(Intent("two")); }
         public void Dispose() { }
     }

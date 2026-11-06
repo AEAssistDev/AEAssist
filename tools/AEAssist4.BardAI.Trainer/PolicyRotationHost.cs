@@ -1,5 +1,8 @@
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -19,8 +22,8 @@ namespace AEAssist4.BardAI.Trainer;
 /// "第一帧请求"；起手第一步自己的 `countdown: 1_500` 在 `PlanStateMachine` 里仍然要等到
 /// 锚点（没有倒计时时它按开打时刻算，见 `BardOpeners` 的预铺 DoT 步骤）。
 ///
-/// 旧的候选观测面（`GcdCandidateSnapshot`）与强制决策接缝（`ForcedDecisionPlan`）随 D0/D1
-/// 两个子系统一起在 T4 下线：它们服务的是束搜索的候选打分，两层没有候选打分可抓。
+/// 候选观测面（`GcdCandidateSnapshot`）与强制决策接缝（`ForcedDecisionPlan`）不在装配里：
+/// 它们服务的是束搜索的候选打分，两层没有候选打分可抓。
 /// </summary>
 public sealed class PolicyRotationHost : IRotationCallbackHost
 {
@@ -155,3 +158,4 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
         return ResolverResult.RequestPlan(new PlanRequest(planKey, "trainer.opener"));
     }
 }
+

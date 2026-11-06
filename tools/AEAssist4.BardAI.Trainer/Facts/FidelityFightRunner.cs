@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 
@@ -581,11 +584,11 @@ public static class FidelityFightRunner
         BackfillActorTargets(parse, log);
         var phase = log.DotTicks.Count == 0 ? 0 : (3_000 - (log.DotTicks[0].AtMs % 3_000)) % 3_000;
         var gcd = MedianGcd(logCasts);
-        // **两条推导互斥，不是取并集**（`docs/plans/2026-10-30-bard-top20-unblock.md` §5.2 第 3 条）：
+        // **两条推导互斥，不是取并集**：
         //   * 日志里有因果证据（packet / extraAbility 双路 join 成功）⇒ 只发有证据的那几发，
         //     不 OR 回看窗口、不补最近前驱、不回落到概率采样；证据为空也表示"日志证明零次发放"；
         //   * 没有因果证据（v0/v1 语料）⇒ 退回 cast-only 推断，并在报告里标成推断等级。
-        // 以前这两条取并集，等于"哪个更容易给就给"：实测能白送 650 次假 grant、同时漏掉 50 次真的。
+        // 取并集等于"哪个更容易给就给"：实测能白送 650 次假 grant、同时漏掉 50 次真的。
         var logHasCausalGrants = log.ProcGrants.Any(static grant => grant.IsCausal);
         var hawksPerAction = logHasCausalGrants
             ? ProcScriptDeriver.DeriveHawksEyePerAction(parse.Actions, log.ProcGrants)
@@ -824,13 +827,13 @@ public static class FidelityFightRunner
                 // 所以这个数只能从这里补。补不上就会报 "excluded: none"——把实测存在的排除项说没了。
                 AutoAttacks = log.AutoAttacks.Count,
             },
-            // §4.1 行级对账表：逐条事件，与上面的 `Strict` 计数同源。
+            // 行级对账表：逐条事件，与上面的 `Strict` 计数同源。
             CastLedger = ledger,
         };
         return new ParseRun(row, identityCast, identityDot, shiftCast, dotShift400, dotShift50, skipped,
             // 全局跳召回必须与 `dot.logTicks` **同口径**：分母只数主目标上的日志跳（离目标的窗口在
             // `dot.coverage` 里被排除），所以分子也只能在主目标上配。传全部日志跳会把 add / 另一个 boss
-            // 上的跳也算成"世界复现了"，m2s 曾因此报出 5522/4720 = 117 %。
+            // 上的跳也算成"世界复现了"，m2s 会因此报出 5522/4720 = 117 %。
             FidelityMeasurement.MatchDotTicksGlobal(
                 BossTargetTicks(log.DotTicks, parse.BossActorId), worldTicks),
             log.DotWindows.Count, worldApplies, rejectedDotCasts);
@@ -1915,3 +1918,4 @@ public sealed record FidelityControls(
     FidelityControlResult DotShift400,
     FidelityControlResult DotShift50,
     double ShiftThreshold);
+

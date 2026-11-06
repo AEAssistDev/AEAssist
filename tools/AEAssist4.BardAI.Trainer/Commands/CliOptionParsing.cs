@@ -1,6 +1,9 @@
 using System.Globalization;
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -16,8 +19,8 @@ internal static class CliOptionParsing
 
     // `--opener=none` 表示"连起手也交给策略"；其余短名走包内同一张表（未知值当场抛，不静默回退成 3G100）。
     //
-    // **`prepull` 不再是合法取值**：它以前指向本包自己的 `opener.prepull`（只钉倒计时 1.5 秒的
-    // 狂风蚀箭）。那条 plan 已删除——倒计时期间的出手现在全由规划器按落地延迟算。
+    // **`prepull` 不再是合法取值**：本包没有只钉倒计时 1.5 秒狂风蚀箭的起手 plan，
+    // 倒计时期间的出手全由规划器按落地延迟算。
     // 这里让它落进 `_` 分支当场抛，比"静默回退成 3G100"好：后者会让一个仍在用旧脚本的
     // 基线口径被悄悄换成另一套起手，而读数上看不出任何变化。
     internal static string? ResolveOpener(string name) => name switch
@@ -40,15 +43,15 @@ internal static class CliOptionParsing
         _ => throw new ArgumentException($"Unknown --rotation '{name}' (expected ai|handwritten)."),
     };
 
-    // `--plans` / `--gcd-arbitration` 的 plan 层已整目录删除（X0），解析分支只留墓碑。
+    // `--plans` / `--gcd-arbitration` 没有对应语义：plan 层整个不存在，解析分支只留墓碑。
 
-    // `--dot-pricing=legacy|snapshot` 已删除（A8b-2）：三条 DoT 恒按倍率快照口径定价。
+    // `--dot-pricing=legacy|snapshot` 没有对应语义：三条 DoT 恒按倍率快照口径定价。
 
-    // `--policy` 已删除（A8b-4）：只剩模型评分器一条通道，解析分支只留墓碑。
+    // `--policy` 没有对应语义：只剩模型评分器一条通道，解析分支只留墓碑。
 
-    // `--lookahead=greedy` 已删除（S3）：只剩 Model + Beam 一条通道，解析分支只留墓碑
+    // `--lookahead=greedy` 没有对应语义：只剩 Model + Beam 一条通道，解析分支只留墓碑
     // （`beam` 仍在解析分支里接受，见上）。
-    // `--window-plan=off|auto` 随开窗时机一起在 T4 的 W7 删除：开窗已归 L2 的十位 Directive。
+    // `--window-plan=off|auto` 没有对应语义：开窗已归 L2 的十位 Directive。
 
     // `--song-plan=off|auto` 只影响复活后要不要主动续歌（`BardSongPlan`）；正常换歌归 L2 的 Song 位。
     internal static BardSongPlan ResolveSongPlan(string name) => name.Trim().ToLowerInvariant() switch
@@ -58,13 +61,13 @@ internal static class CliOptionParsing
         _ => throw new ArgumentException($"Unknown --song-plan '{name}' (expected off|auto)."),
     };
 
-    // `--ogcd-commit=off|on` 已删除（S4）：承诺是冗余通道（B1d 的 planned/recovered/replaced/lost 与
+    // `--ogcd-commit=off|on` 没有对应语义：承诺是冗余通道（planned/recovered/replaced/lost 与
     // 关闭时逐位相同），解析分支只留墓碑。
 
-    // `--terminal-value=off|auto` 已删除（S3b）：学习版终端价值 V 实测 −3.01 %（aggregate 28 723.04）、
+    // `--terminal-value=off|auto` 没有对应语义：学习版终端价值 V 实测 −3.01 %（aggregate 28 723.04）、
     // `lindwurm` dotUptime 90.6 %，两项都没过门；解析分支只留墓碑（见上）。
 
-    // `--arms` 随 X2 删除：dot-timing 的预注册臂（move-force / move-natural / clip）已不存在。
+    // `--arms` 没有对应语义：dot-timing 的预注册臂（move-force / move-natural / clip）不存在。
 
     // `--bosses`：逗号分隔的 boss 轴 id。去重但保留命令行顺序（报告顺序 = 给定顺序）；
     // 空表当场抛——空矩阵会零格通过，那是最糟的"假绿"。
@@ -137,3 +140,4 @@ internal static class CliOptionParsing
             ? parsed
             : throw new ArgumentException($"--{key} must be a number.");
 }
+

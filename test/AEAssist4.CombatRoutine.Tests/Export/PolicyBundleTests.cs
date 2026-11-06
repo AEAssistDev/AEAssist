@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.BardAI.Trainer;
 using Xunit;
 
@@ -74,3 +77,4 @@ public class PolicyBundleTests
     // 先验基因组就是"当前这一版能跑"的那一份（10 维 `BardTuning`）。
     private static float[] Prior() => BardTuning.Prior.ToWeights();
 }
+

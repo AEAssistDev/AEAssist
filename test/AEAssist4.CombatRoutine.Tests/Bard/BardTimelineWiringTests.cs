@@ -1,7 +1,10 @@
 using System.Numerics;
 using System.Reflection;
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
@@ -150,8 +153,8 @@ public sealed class BardTimelineWiringTests
         var createPolicy = typeof(BardAiRotationEntry).GetMethod(
             "CreatePolicy", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(createPolicy);
-        // 两层的 `CreatePolicy` 只剩两个参数（控制层与宿主）：值模型与候选级先验随旧搜索链在 T4
-        // 一起下线，L2 的模型走包里嵌入的 `directive-policy.txt`。反射 `Invoke` 必须给满实参个数。
+        // 两层的 `CreatePolicy` 只剩两个参数（控制层与宿主）：值模型与候选级先验不在两层的装配里，
+        // L2 的模型走包里嵌入的 `directive-policy.txt`。反射 `Invoke` 必须给满实参个数。
         var policy = Assert.IsType<BardPolicy>(createPolicy.Invoke(entry, [new BardControl(), host]));
 
         Assert.Equal(120_000, policy.Timeline.FightEndMs);
@@ -253,3 +256,4 @@ public sealed class BardTimelineWiringTests
         default,
         default);
 }
+

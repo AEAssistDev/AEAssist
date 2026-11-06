@@ -33,7 +33,7 @@ public class MechanicsProfileManifestTests
             manifest.Evidence.Where(item => item.Kind == "owner"),
             item => Assert.True(item.Claim.StartsWith("owner:", StringComparison.Ordinal), $"owner claim must start with 'owner:': {item.Claim}"));
 
-        // B7：每条曾挂起的机制问题都要在证据里留下可审计的去向，而不是被静默删掉。
+        // 每条挂起的机制问题都要在证据里留下可审计的去向，而不是被静默删掉。
         var text = string.Join('\n', manifest.Evidence.Select(item => item.Reference + " " + item.Claim));
         foreach (var id in new[]
                  {

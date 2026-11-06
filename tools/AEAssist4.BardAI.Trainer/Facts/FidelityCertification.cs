@@ -8,7 +8,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// （<see cref="CastTarget"/> 99 % / <see cref="DotTarget"/> 95 % / <see cref="BuffTarget"/> 95 % /
 /// <see cref="CriticalTarget"/> 100 %），达不到就是没达到，**不许用棘轮读数冒充**。
 ///
-/// 四态（见 `docs/plans/2026-10-30-bard-top20-refactor-review.md` §4.4 "未测不得通过"）：
+/// 四态（"未测不得通过"）：
 /// <list type="bullet">
 /// <item><c>PASS</c>：分母非空且达到判据。</item>
 /// <item><c>FAIL</c>：分母非空且未达到判据。</item>

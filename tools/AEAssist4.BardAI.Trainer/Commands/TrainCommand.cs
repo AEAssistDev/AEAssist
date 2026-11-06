@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -205,7 +208,7 @@ internal static class TrainCommand
             var free = bestRun[0];
             var violations = bestRun.Sum(run => run.ControlViolations);
             // 25 个字段按 `TrainLogColumns` 的顺序给；`--ruler=off` 时五个 ruler 列是空串
-            // （原来那串手写的 ",,,,," 已删除——空串由 `CsvTable` 照常当空字段写出去）。
+            // （不要手写 ",,,,,"：空串由 `CsvTable` 照常当空字段写出去）。
             csv.AddRow(
                 generation.ToString(CultureInfo.InvariantCulture),
                 Inv($"{generationBest:0.###}"),
@@ -345,3 +348,4 @@ internal static class TrainCommand
     private static double PotencyAt(EpisodeResult[] runs, int index) =>
         runs.Length > index ? runs[index].TotalPotency : 0;
 }
+

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -34,6 +35,8 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
         TryAddHostAssembly(() => typeof(Dalamud.Bindings.ImGui.ImGui).Assembly);
         TryAddHostAssembly(() => typeof(Lumina.Excel.Sheets.Action).Assembly);
         TryAddHostAssembly(() => typeof(FFXIVClientStructs.FFXIV.Client.Game.GameMain).Assembly);
+        // AI 公共 dll 随 Core 发布，包与宿主必须共用同一份规划内核类型。
+        TryAddHostAssembly(() => typeof(PlannerState).Assembly);
     }
 
     public PackageAssemblyLoadContext(string entryAssemblyPath, PackageSessionKey sessionKey)

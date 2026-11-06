@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.BardAI.Trainer;
 using Xunit;
 
@@ -77,3 +80,4 @@ public sealed class BardEpisodeRunnerTests
             .Run(options, new EpisodeScenario("violation-banned", BannedActions: banned));
         Assert.Equal(0, constrained.ControlViolations);
     }}
+

@@ -1,4 +1,4 @@
-﻿namespace AEAssist4.CombatRoutine.Contracts;
+namespace AEAssist4.CombatRoutine.Contracts;
 
 // 钐镰客量谱纯值快照。
 

@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 括号判定（计划 §5 第 5 步）：对每个候选的 M 个续跑结果，分别按遗留资源 0 与 1× 估值，
+/// 括号判定：对每个候选的 M 个续跑结果，分别按遗留资源 0 与 1× 估值，
 /// 取均值后比较两种估值下的候选排序（均值降序，平手取靠前下标）；排序完全一致才保留标签。
 /// 1× 估值：遗留 = (SV/100 + Repertoire/5) × 该续跑的平均每 GCD 伤害（<see cref="LearnedLabelConstants.LeftoverUnitRule"/>）。
 /// </summary>

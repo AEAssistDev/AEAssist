@@ -206,7 +206,7 @@ public sealed class TimelineInterpreterTests
     {
         // 没有让步点的有限循环会在一帧里跑完所有轮次，每轮都入队一次动作——"动作总数 ≤
         // ActionCapacity"这条发布期校验管不住队列长度，所以队列必须自己兜底：
-        // 本帧装不下就整批留到下一帧，既不越界（曾经会 IndexOutOfRange），也不悄悄丢掉。
+        // 本帧装不下就整批留到下一帧，既不越界（否则会 IndexOutOfRange），也不悄悄丢掉。
         var timeline = Loaded(new TimelineLoopNode(300, [Action(new NamedCommandInvocationAction("tick"))]));
 
         var dispatched = 0;

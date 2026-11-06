@@ -10,13 +10,13 @@ dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --out
 
 结果写到 `artifacts/CombatRoutineBenchmarks/benchmark-results.json` 和 `benchmark-results.md`。报告必须同时保存 runtime、x64、TieredPGO、Server GC、预热与测量帧数。
 
-除全体帧的分布外，报告另有一张 **Heavy frames and liveness** 表：声明了「这一帧是高压帧」的档（当前只有 `two-layer decisions`）在这里单列高压帧数、占比、**高压帧 p99 与 max**、无方案率与该档的判据读数。这样分表的理由是审查 §6.5 的两条硬要求——不能用大量 idle 帧压低 p99，且「无方案率」不是耗时、混进纳秒列会让那一格失去单位。
+除全体帧的分布外，报告另有一张 **Heavy frames and liveness** 表：声明了「这一帧是高压帧」的档（当前只有 `two-layer decisions`）在这里单列高压帧数、占比、**高压帧 p99 与 max**、无方案率与该档的判据读数。这样分表的理由有两条：不能用大量 idle 帧压低 p99；「无方案率」不是耗时，混进纳秒列会让那一格失去单位。
 
 机器不同不能只按绝对纳秒比较：先比较同机前后结果和分配，再解释延迟变化。分配是回归信号，延迟不是——同机重跑的 mean 能在 30% 幅度上摆动（`action lookup` 实测在 2701.05 与 2140.87 之间），拿它当阈值就是噪声门禁。
 
 这条命令同时是门禁：它拿 `test/AEAssist4.CombatRoutine.Benchmarks/Assets/benchmark-baseline.json` 里的 `B/frame` 逐档比对，超"相对 +20% 或绝对 +0.05 B/frame"（两条同时满足才算超）即 exit 1，基线文件缺失同样 exit 1。只比分配，不比耗时。判定语义见 [发布与客户端基线](combat-routine-release-baseline.md)；发布集共 14 档（清单见下表）。
 
-**14 档全部在分配门禁里**（`Program.cs`）。T4 之后没有"按计算时钟展开节点"的档了：两层的每步都是确定量（一次投影 + 一次位判定 + 遍历 28 条候选），分配合法地构成回归信号，所以原来的豁免分支（`SpeedBoundProfile`）连同它服务的 `replan high-pressure frames` 档一起删除。如果将来再引入预算型搜索，豁免的口径要重新论证，不能直接照抄。
+**14 档全部在分配门禁里**（`Program.cs`）。没有"按计算时钟展开节点"的档：两层的每步都是确定量（一次投影 + 一次位判定 + 遍历 28 条候选），分配合法地构成回归信号，分配门禁不设豁免分支。如果引入预算型搜索，豁免口径要重新论证，不能直接照抄。
 
 ## 判读规则
 
@@ -51,7 +51,7 @@ dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --out
 
 整体帧的 `max` 一列普遍在十几万到四十万纳秒（0.15–0.4 ms），那是系统的抢占与 JIT 抖动，不是这条路径的固有成本——它恰恰说明**为什么 max 必须与 p99 分开报**：p99 在有界样本上永远看不见尾部，而"偶发一帧慢 0.3 ms"与"每帧慢 0.3 ms"是两件完全不同的事。
 
-### 两层决策帧（T4）
+### 两层决策帧
 
 | Heavy frames | 占比 | 高压帧 p99 | 高压帧 max | 无方案率 | 判据读数 |
 |---:|---:|---:|---:|---:|---|

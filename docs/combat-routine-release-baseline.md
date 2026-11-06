@@ -4,7 +4,7 @@
 
 - **Contracts 契约面**：没有 ABI 版本号，宿主也不做版本校验。兼容性由"宿主永远提供自己那一份 Contracts"（`PackageAssemblyLoadContext.cs:49`）、共享源码 + 编译期与契约面基线快照 `ContractsSurface.txt` 保证；破坏性改动在同一次提交里改完仓内全部调用点。
 - ACR 信任模型：仓库和发布流程控制的受信任内部 DLL；不是第三方分发、安全沙箱、签名或 capability 系统。
-- ACR identity：仓库现行的包是 package `AEAssist.ACR.BardAI`、rotation `ai.bard`；手写 Demo/Demo2 两个包已删除。
+- ACR identity：仓库现行的包是 package `AEAssist.ACR.BardAI`、rotation `ai.bard`；没有其他包。
 - 游戏客户端：Dawntrail 7.3，等级同步 1-100，动作数据按 2026-07-12 客户端数据核对。
 - 运行环境：Windows 10+ x64、.NET 10、当前项目支持的 XIVLauncherCN/Dalamud dev API。
 
@@ -38,7 +38,7 @@ openspec validate --all --strict
 #    （net10.0、不引 Dalamud dev DLL、在内存里搭编译），所以第 2 条不会带上它。
 dotnet test test/AEAssist4.Analyzers.Tests -c Release -p:Platform=x64
 
-# 7) 实验构建配置。X0 已把 `src/AEAssist.ACR.BardAI/Experimental/`（plan 层）整目录删除；
+# 7) 实验构建配置。`src/AEAssist.ACR.BardAI/Experimental/`（plan 层）不在仓库里；
 #    配置本身保留，这一步证明 `-c Experimental` 仍能构建（0 error）。
 dotnet build AEAssist4.sln -c Experimental
 ```
@@ -53,7 +53,7 @@ dotnet build AEAssist4.sln -c Experimental
 
 `two-layer decisions` 这一档参与该门禁：两层决策的每一步都是确定量（不按计算时钟展开节点，机器快慢不改变每帧做了多少事），分配与耗时都可以当阈值。它同时单独报告高压帧 p99/max 与无方案率（高压帧 = GCD 真的转好、真的要做决定的那 0.64% 帧）。
 
-`--combat-run` 是三条模拟器命令里唯一跑**连续模拟时间**的那条。计数类断言钉的是**下界**（手写包删除后跑道换成 AI 包；它的决策面在并行调整，精确阈值归 `--ai-run` 与 `AiBardCombatRunTests`）：GCD ≥48 发 / oGCD ≥24 发 / 动作种 ≥15 / 两条 lane 各 ≥6 / ≥8 种 / 合计 ≥70 发（**只在跑道铺的 100 级成立**）。精确观测值逐字进账单。逐发类断言逐对比相邻两发 GCD 的间隔，判据是没有一格 GCD 白白过去，产物是 `Output/<Config>/Simulator/combat-run-trace.csv`。这组数是**推演形状**的函数，形状只由 `CombatRunCheck.EvaluationsPerStep`（`CombatRunCheck.cs:72`，= 一步里生产管线被推几次，目前 2）定义；窗口路径与无头测试都只经 `CombatRunCheck.ObserveAndAdvance`（`CombatRunCheck.cs:242`）推演，所以读数与窗口循环的 update:render 比值无关。改动世界行为时重跑一遍并把观测值抄回 `CombatRunCheck.Verify`。
+`--combat-run` 是三条模拟器命令里唯一跑**连续模拟时间**的那条。计数类断言钉的是**下界**（跑道是 AI 包；它的决策面在并行调整，精确阈值归 `--ai-run` 与 `AiBardCombatRunTests`）：GCD ≥48 发 / oGCD ≥24 发 / 动作种 ≥15 / 两条 lane 各 ≥6 / ≥8 种 / 合计 ≥70 发（**只在跑道铺的 100 级成立**）。精确观测值逐字进账单。逐发类断言逐对比相邻两发 GCD 的间隔，判据是没有一格 GCD 白白过去，产物是 `Output/<Config>/Simulator/combat-run-trace.csv`。这组数是**推演形状**的函数，形状只由 `CombatRunCheck.EvaluationsPerStep`（`CombatRunCheck.cs:72`，= 一步里生产管线被推几次，目前 2）定义；窗口路径与无头测试都只经 `CombatRunCheck.ObserveAndAdvance`（`CombatRunCheck.cs:242`）推演，所以读数与窗口循环的 update:render 比值无关。改动世界行为时重跑一遍并把观测值抄回 `CombatRunCheck.Verify`。
 
 形状的关系是**单向**的：每步**少于**两次求值会改它（一次时同一段推演读 GCD 47 发 / 合计 75 发），**两次及以上读数饱和**（三次与两次逐字相同）——计数基线证明不了步形状没被改。挡它的是两道闸：`ObserveAndAdvance` 入口的 `FrameCount` 对账（`CombatRunCheck.cs:251-257`，**窗口那份宿主对象 xUnit 看不见，只有这道闸拦得住"窗口又在每帧钩子里补推一次"**），以及无头测试对整场总数的等式断言（1200 步 × `EvaluationsPerStep`）。
 
@@ -92,30 +92,30 @@ dotnet build AEAssist4.sln -c Experimental
 
 门禁的自动化版本是 `.github/workflows/gate.yml`（GitHub Actions，唯一的 job 名 `gate`）。**本节是 CI 故事的唯一出处**；那份 YAML 顶部的注释与本节的取舍一致。
 
-**在 CI 里的是上面第 1、2、4、6、7 条，外加 A7 的 KPI 只读、B0.5 的 Codegen / Fidelity 两个步骤与规划器的跨层门禁和退出码门禁**，命令**逐字照抄**（要改判定口径就三处一起改：本节、YAML、本地）：
+**在 CI 里的是上面第 1、2、4、6、7 条，外加 KPI 只读、Codegen / Fidelity 两个步骤与规划器的跨层门禁和退出码门禁**，命令**逐字照抄**（要改判定口径就三处一起改：本节、YAML、本地）：
 
 | 门禁第几条 | 步骤名 |
 |---|---|
 | runner 前置检查（`Verify Dalamud dev assemblies`，缺 DLL 就点名路径红） | `Verify Dalamud dev assemblies` |
 | 第 1 条 构建 | `Build` |
 | B5 facts 导出（`facts-export --out=artifacts/codegen/facts.json`） | `Facts export` |
-| B0.5 Codegen verify（带 `--in` / `--out`，校验提交的 `Facts.g.cs`） | `Codegen verify` |
+| Codegen verify（带 `--in` / `--out`，校验提交的 `Facts.g.cs`） | `Codegen verify` |
 | A7 KPI 只读（`eval kpi --suite=reference --thresholds=config/thresholds-7.5.json`） | `KPI read-only` |
 | 第 2 条 测试（含 `-p:Platform=x64`，排除两条既有红） | `Test` |
-| B0.5 Fidelity 边界与 Codegen smoke | `Fidelity` |
+| Fidelity 边界与 Codegen smoke | `Fidelity` |
 | ACR 端到端验收（`--ai-run`：倒计时预拉 + 六阶段行为） | `AI run` |
 | 第 4 条 benchmark 阈值 | `Benchmark gate` |
 | 第 6 条 分析器测试 | `Analyzer tests` |
 | 第 7 条 实验配置构建 | `Build experimental configuration` |
 
-各步骤之间 fail-fast：前一条红了后面不跑。**实验配置构建必须排最后**：ACR 落点与 `-c` 无关，先跑 Experimental 会把 Release 包覆盖成实验版。**KPI 只读必须排在 Test 之前**：Test 里有两条既有红，fail-fast 之后 KPI 步骤就不可达了；它只依赖 `Build` 的产物。**Facts export 与 Codegen verify 紧跟 Build**（两者都只依赖构建产物；Codegen verify 读 Facts export 写出的 `facts.json`，所以顺序不能反）；**Fidelity 紧跟 Test**（独立测试工程，与 `CombatRoutine.Tests` 无引用关系）。原先把规划器内核与执行回路排在这里的两步（`Planner` / `Planner execution loop`），随诗人两层架构的 T4 切换连同 `test/AEAssist4.Planner.Tests`、`tools/AEAssist4.Planner.Cli` 一起下线——它们钉的内核语义测试已搬进 `test/AEAssist4.CombatRoutine.Tests/Planning/`，跟其余测试同一条命令跑。
+各步骤之间 fail-fast：前一条红了后面不跑。**实验配置构建必须排最后**：ACR 落点与 `-c` 无关，先跑 Experimental 会把 Release 包覆盖成实验版。**KPI 只读必须排在 Test 之前**：Test 里有两条既有红，fail-fast 之后 KPI 步骤就不可达了；它只依赖 `Build` 的产物。**Facts export 与 Codegen verify 紧跟 Build**（两者都只依赖构建产物；Codegen verify 读 Facts export 写出的 `facts.json`，所以顺序不能反）；**Fidelity 紧跟 Test**（独立测试工程，与 `CombatRoutine.Tests` 无引用关系）。规划器内核与执行回路没有独立门禁步骤；它们钉的内核语义测试在 `test/AEAssist4.CombatRoutine.Tests/Planning/`，跟其余测试同一条命令跑。
 
-**B0.5 的两个脚手架步骤**：`Codegen verify` 跑 `dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs`（OutputPath 与 `-c` 无关，直接用 `Build` 的产物），校验提交的 `Facts.g.cs` 逐字节等于从 `facts.json` 重新生成的结果。**不带 `--in` / `--out` 的写法不等于 CI 这一步**：它的默认值（`FactsCodegen.cs` 的 `DefaultInput` / `DefaultOutput`）恰好等于上面那组 flag，所以行为一样，但"命令逐字照抄"这条要求写实际命令。空输入门是**脚手架阶段**的产物（B5 之前没有真实输入，`--verify` 只打印 `nothing to verify` 并退出 0），B5 之后不会走到。`Fidelity` 跑 `dotnet test test/AEAssist4.BardAI.Fidelity -c Release -p:Platform=x64`，断言 `AEAssist4.BardAI.Data` 的程序集引用 ⊆ BCL 白名单、csproj 无 ProjectReference / 无外部 `Compile Include`，并跑 Codegen 的空输入 smoke。
+**Codegen verify 与 Fidelity**：`Codegen verify` 跑 `dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs`（OutputPath 与 `-c` 无关，直接用 `Build` 的产物），校验提交的 `Facts.g.cs` 逐字节等于从 `facts.json` 重新生成的结果。**不带 `--in` / `--out` 的写法不等于 CI 这一步**：它的默认值（`FactsCodegen.cs` 的 `DefaultInput` / `DefaultOutput`）恰好等于上面那组 flag，所以行为一样，但"命令逐字照抄"这条要求写实际命令。`--verify` 遇到空输入时打印 `nothing to verify` 并退出 0。`Fidelity` 跑 `dotnet test test/AEAssist4.BardAI.Fidelity -c Release -p:Platform=x64`，断言 `AEAssist4.BardAI.Data` 的程序集引用 ⊆ BCL 白名单、csproj 无 ProjectReference / 无外部 `Compile Include`，并跑 Codegen 的空输入 smoke。
 
 **A7 的 KPI 门现在只读**：`eval kpi --allow-research --suite=reference --thresholds=config/thresholds-7.5.json --json=artifacts/reports/kpi/ci.json`，逐行打印 `PASS` / `BELOW-MEAN` / `REGRESSION` / `SKIP` / `MISSING`，汇总行记 `gate rows=… pass=… below-mean=… regression=… skip=… no-reference=… missing=… mode=read-only`，退出码恒 0。判定界是 `R` 的 95 % CI：比 `R` 差但仍在 CI 内只报 `BELOW-MEAN`，超出 CI 才是 `REGRESSION`。**门跑的是 C4 的三副本参考集**：`--suite=reference` 与门槛文件的 `fights[].fight` 同名（`lindwurm` / `m1s` / `m2s`，各 `n=20`），所以三条副本都吃到自己的相对门槛、`no-reference=0`；硬项 `control-violations > 0`、`dot-uptime < 0.95`（该场没关 DoT 时）逐副本各判一行。**不要改回 `--suite=selection`**：那个套件里只有 `lindwurm` 一场同名，其余是合成场景，会退回旧口径的 `no-reference` 打满、m1s/m2s 一个数都不判。**也不要加 `--fail-on-regression`**：B6 已在 2026-10-26 按重定条款通过（见 [brd-fidelity-v1.md](contracts/brd-fidelity-v1.md)），但三条副本上共有 **17 条 `REGRESSION`**（lindwurm 8：burst-window-actions、own-buff-align-share、idle-free/empyreal-arrow、idle-free/sidewinder、idle-aligned/armys-paeon、idle-aligned/battle-voice、dot-clip/caustic、dot-clip/storm；m1s 5：burst-window-actions、own-buff-align-share、idle-aligned/armys-paeon、dot-clip/caustic、dot-clip/storm；m2s 4：burst-window-actions、own-buff-align-share、dot-clip/caustic、dot-clip/storm），是 D 阶段要修的 KPI 缺口；加了会让 CI 常红。判红时点因此**推迟到 D8 这 17 条清零**，届时在**同一次改动**里同步本节与 YAML。判红项只含硬项（`control-violations > 0`、`dot-uptime < 0.95` 且该场没关 DoT）与相对门槛；两条既有调度红测试不在本门内。合成场景（`free` / `burst-locked` / `dot-locked` / `banned`）仍只打 `no-reference`、硬项照判，但它们不在 `reference` 套件里。
 
-**`AI run` 是 ACR 唯一的端到端验收，2026-11-03 才进的门禁**：跑 `dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run`（无头、约 2 秒），判六个阶段——自由场、关爆发、关 DoT、禁用两个能力技、定时爆发、倒计时开怪。它此前长期不在任何门禁里，于是带病运行了很久：查到那条缺陷时，规划器在倒计时还剩 **14.9 秒**就把 25 秒的爆发 buff 开掉，整段加成窗落在开怪之前。动作合法、也确实放出去了，所以从"有没有出手"的读数上完全看不出来，只有这条端到端验收会问"开怪之前出手了吗"。**必须用 `Output/Release/` 的 DLL**：`Output/Debug/Simulator/` 下的同名件可能是一份旧构建，跑它等于验一个没构建的版本。它排在 `Benchmark gate` 之前——两者互不依赖，但端到端失败比 benchmark 失败更该先看到，且它只花 2 秒。
-**Test 的 `--filter` 只排除两条既有红**：`PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety` 与 `DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements`（计划 D8/A7 明确不计入验收）。排除只为让门禁能绿；本地仍按全量跑。
+**`AI run` 是 ACR 唯一的端到端验收**：跑 `dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run`（无头、约 2 秒），判六个阶段——自由场、关爆发、关 DoT、禁用两个能力技、定时爆发、倒计时开怪。它要抓的缺陷是倒计时阶段过早开爆发：加成窗整段落在开怪之前。动作合法、也确实放出去了，"有没有出手"的读数看不出来，只有端到端验收会问"开怪之前出手了吗"。**必须用 `Output/Release/` 的 DLL**：`Output/Debug/Simulator/` 下的同名件可能是一份旧构建，跑它等于验一个没构建的版本。它排在 `Benchmark gate` 之前——两者互不依赖，但端到端失败比 benchmark 失败更该先看到，且它只花 2 秒。
+**Test 的 `--filter` 只排除两条既有红**：`PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety` 与 `DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements`（不计入验收）。排除只为让门禁能绿；本地仍按全量跑。
 
 **第 2 条这一步里还骑着五张文档/规格网**：Test 步骤的 `--filter` 不碰它们，所以全量测试会连下面五条一起判：
 
@@ -131,7 +131,7 @@ dotnet build AEAssist4.sln -c Experimental
 
 十个 `run` 步骤（runner 前置检查 / 构建 / Facts export / Codegen verify / KPI 只读 / 测试 / Fidelity / benchmark / 分析器测试 / 实验配置构建）都显式写 `shell: powershell`（Windows PowerShell 5.1，不是 `pwsh`）：Actions 在 Windows 上的默认 shell 是 PowerShell 7，自建 Windows 机器上不保证装了它。
 
-**规划器内核的门槛口径仍在文档里，只是入口换了**：内核语义（约束冲突政策、三态结果、标签算术、Dot 快照相位）的测试现由 `Test` 步骤覆盖——文件在 `test/AEAssist4.CombatRoutine.Tests/Planning/`，不再有独立的 `Planner` 步骤与 `replan` CLI 退出码门禁。数值门槛（单决策预算、gap 上限、教师差距、风险包络）原本冻结在 [contracts/planner-acceptance-v1.md](contracts/planner-acceptance-v1.md) §3；两层架构不再做搜索，这些门槛随搜索链一起作废，文档保留为历史。
+**规划器内核的门槛口径**：内核语义（约束冲突政策、三态结果、标签算术、Dot 快照相位）的测试由 `Test` 步骤覆盖——文件在 `test/AEAssist4.CombatRoutine.Tests/Planning/`；没有独立的 `Planner` 步骤或 `replan` CLI 退出码门禁。数值门槛（单决策预算、gap 上限、教师差距、风险包络）不参与验收：两层不搜索，这些量没有对应的执行面。
 
 **没有进 CI 的是第 3 条与第 5 条**：
 
@@ -166,3 +166,4 @@ dotnet build AEAssist4.sln -c Experimental
 并行实现有一个坑值得记下来：第一版用 `Start-Job` + `Receive-Job`，每个 job 的日志都是**零字节**——`Receive-Job` 接的是 job 自己 PowerShell 会话的流，而会话里起的 `dotnet` 是外部进程，输出没被接住。第二版改用 `System.Diagnostics.Process` 直连，又发现**无参 `WaitForExit()` 会等到重定向流关闭**，而流句柄是整个进程组共享的，于是先退出的子进程一直等到最后一个退出，秒列全是同一个数（Fidelity / Analyzers 都记 63 秒，实际分别是 1 / 3 秒）。现在用 `.ExitTime - .StartTime` 记时长。
 
 **这份 CI 尚未在真实 runner 上验证**：第 1、2、4、6、7 条只在本地实测过 exit 0。不要在任何地方把"runner 上能过"写成已验证。
+

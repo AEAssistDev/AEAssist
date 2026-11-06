@@ -18,8 +18,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 三条设计约束，改动前先读：
 /// 1. **规则定义文件必须留着自己被禁的词**（`docs/conventions/comments-and-i18n.md`、根 `AGENTS.md`），
 ///    否则"别用哪个词"这句话说不清；所以它们整份排除。
-/// 2. **历史记录整段排除**（`openspec/changes/archive/`）：那里的行号与被禁词是归档时的事实快照。
-/// 3. **本文件自己排除自己**：黑名单表里就写着那些词。
+/// 2. **本文件自己排除自己**：黑名单表里就写着那些词。
 /// </summary>
 public sealed class TermGlossaryTests
 {
@@ -67,8 +66,7 @@ public sealed class TermGlossaryTests
         ("docs/conventions/comments-and-i18n.md", "规则定义：必须写出被禁的词才能说明不许用哪个"),
         ("docs/ffxiv-cn-terminology-sources.md", "国服译名对照表：必须写出错译名才能说明该改成什么"),
         ("AGENTS.md", "规则定义（根）：同一条裁决表在这里也有一份摘录"),
-        ("test/AEAssist4.CombatRoutine.Tests/DocsNets/TermGlossaryTests.cs", "本文件：黑名单表自己写着这些词"),
-        ("openspec/changes/archive/", "已归档的变更提案：被禁词是归档时的事实快照")
+        ("test/AEAssist4.CombatRoutine.Tests/DocsNets/TermGlossaryTests.cs", "本文件：黑名单表自己写着这些词")
     ];
 
     /// <summary>

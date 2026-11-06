@@ -1,4 +1,4 @@
-﻿namespace AEAssist4.CombatRoutine.Contracts;
+namespace AEAssist4.CombatRoutine.Contracts;
 
 // 赤魔法师量谱纯值快照。
 

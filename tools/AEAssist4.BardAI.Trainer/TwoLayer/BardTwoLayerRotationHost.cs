@@ -1,6 +1,9 @@
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -12,8 +15,8 @@ namespace AEAssist4.BardAI.Trainer.TwoLayer;
 /// <para>
 /// 与 <see cref="TwoLayerRoutineHost"/> 的区别是"谁做决定"：那个宿主直接把
 /// <see cref="GreedyExecutor"/> 接到世界上（G0/G1/G2/模型的读数臂），这个宿主走的是
-/// W5 之后生产要用的那条链——约束集、死亡恢复、伶牙俐齿安全、织入预算、预拉标志全在 resolver 里。
-/// W4 的影子对照必须用它，否则对照的是"简化臂 vs 旧链"，而不是"切换后的新链 vs 旧链"。
+/// 生产用的那条链——约束集、死亡恢复、伶牙俐齿安全、织入预算、预拉标志全在 resolver 里。
+/// 影子对照必须用它，否则对照的是"简化臂 vs 影子臂"，而不是"生产装配 vs 影子臂"。
 /// </para>
 /// <para>
 /// **控制层必须由调用方共享**：`BardEpisodeRunner` 在每场开跑前把场景（关爆发 / 关 DoT / 禁用名单）
@@ -44,7 +47,7 @@ public sealed class BardTwoLayerRotationHost : IRotationCallbackHost
     /// <param name="control">这一场的控制层；场景开关就写在它上面。</param>
     /// <param name="constraints">生产约束集；不给则自建一份并挂给控制层。</param>
     /// <param name="net">L2 位策略；不给则读包里嵌入的那一份。</param>
-    /// <param name="timeline">这一场的时间轴（与旧链同一份）。</param>
+    /// <param name="timeline">这一场的时间轴（与影子臂同一份）。</param>
     /// <param name="ironJawsSafetyMs">伶牙俐齿安全冗余的初值。</param>
     /// <param name="directiveSource">位图来源替换接缝（对照用；生产传 null 走 <paramref name="net"/>）。</param>
     public BardTwoLayerRotationHost(
@@ -110,3 +113,4 @@ public sealed class BardTwoLayerRotationHost : IRotationCallbackHost
     {
     }
 }
+

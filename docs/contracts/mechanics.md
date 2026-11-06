@@ -54,9 +54,20 @@
 deployable = (unresolved 为空) ∧ ( ≥1 probe ∨ (≥1 owner ∧ ≥1 log) )
 ```
 
-`owner` 可以替代 `probe` 的证明力，但**必须配至少一条 `log`**；`log` 的 `n < 10` 不能当证据。校验已实装；**B7 才使用**（B1a 只加证据，不翻 `deployable`）。`owner` 不能替代 B6 的保真度。
+`owner` 只在同时存在至少一条 `log` 时支持 `deployable`；`log` 的 `n < 10` 不能当证据。`owner` 不能替代保真度测量。
 
-`owner` / `log` 的校验在 `MechanicsProfileManifest.Parse`：`EvidenceKinds` 加这两个值、`CurrentSchemaVersion = 3`，并校验 claim 前缀、`log` 的样本数与 `facts.factsHash == GeneratedFacts.FactsHash`。现有研究 profile 已迁到 `schemaVersion: 3`。
+`owner` / `log` 的校验在 `MechanicsProfileManifest.Parse`：`EvidenceKinds` 加这两个值、`CurrentSchemaVersion = 3`，并校验 claim 前缀、`log` 的样本数与 `facts.factsHash == GeneratedFacts.FactsHash`。
+
+## owner 裁决（当前研究 profile）
+
+| id | 裁决 |
+|---|---|
+| `dot-tick-phase` | 所有 DoT 共用一个以 Reset 为锚的 3 s 全局跳时钟；刷新不重相位。 |
+| `cast-end-application` | 效果在提交路径结算；诗人没有读条动作，因此读条结束结算不可观测。 |
+| `self-buff-ordering` | 自身 buff 或量谱变化先于同一动作的直伤落地。 |
+| `auto-attack-excluded` | 两侧都不建模自动攻击，也不进入任何计分。 |
+| `song-judgement-count` | 45 s 歌曲判 14 次 Repertoire（43 s 切歌 14 次、34 s 军神 11 次），首次在 3 s；45.0 s 到期本身不判；时钟是歌曲自己的 3 s 钟，`SetSong` 重置。 |
+| `input-queue-depth` | 不模拟客户端输入队列；宿主队列窗 500 ms（`CombatScheduler.ActionQueueWindowMs`），决策至少在 GCD 就绪前 200 ms 备好，目标 300 ms。 |
 
 ## 校验（`Load`/`Parse` 必抛，不返回半份清单）
 

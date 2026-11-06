@@ -44,7 +44,7 @@ public sealed class SimulatedObjectLayerTests
     // 同一条记录在"这一帧的实体分区"与"提交前的实时读取"两条路上必须是同一个 DataId。
     //
     // 提交前的 live 校验拿锁定时抄下来的 DataId 当同一性佐证，两条路对不上就会把**正常**的提交判成
-    // `TargetUnavailable`——而这条缝在这里是真实的：`TryReadLiveEntity` 给本地玩家那一支曾经写死
+    // `TargetUnavailable`——而这条缝在这里是真实的：`TryReadLiveEntity` 给本地玩家那一支若写死
     // `DataId: 0`，而帧的实体分区里那条记录带的是场景铺的值。弱判据（只比 ObjectId）看不到这个分歧，
     // 所以它一直没被发现。对象层早就报的是 `(uint)player.Job`（`WorldObjectReader` 的玩家支），
     // 这里钉的就是"三处说的是同一件事"。
@@ -70,7 +70,7 @@ public sealed class SimulatedObjectLayerTests
         }
 
         // 本地玩家那一支是这条用例补的那条缝：对象层报的是 `(uint)player.Job`，而这里的实时读取
-        // 曾经写死 `DataId: 0`。两者必须是同一个数——玩家记录才是玩家那条记录的权威来源。
+        // 若写死 `DataId: 0`。两者必须是同一个数——玩家记录才是玩家那条记录的权威来源。
         Assert.True(world.TryReadLiveEntity(PlayerObjectId, out var player));
         Assert.Equal((uint)JobId.Bard, player.DataId);
         Assert.Equal(1u, partition[TargetObjectId].DataId);

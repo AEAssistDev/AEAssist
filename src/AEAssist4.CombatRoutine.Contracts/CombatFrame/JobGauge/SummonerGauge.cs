@@ -1,4 +1,4 @@
-﻿namespace AEAssist4.CombatRoutine.Contracts;
+namespace AEAssist4.CombatRoutine.Contracts;
 
 // 召唤师量谱相关纯值枚举与快照。
 

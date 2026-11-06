@@ -28,7 +28,7 @@ public sealed class DebugRpcSettingsTests
     [Fact]
     public void BothLanguageFilesCarryEveryDebugRpcKey()
     {
-        // 这条有真实前科：面板上曾经显示过裸 key（`combat.authoring_standard`）。
+        // 面板上出现裸 key（`combat.authoring_standard`）就是这条测试要挡的形态。
         // 两份表键集不一致时，缺失的那一份会把 key 原样显示给用户——不抛异常、不打日志。
         var english = Keys("en.json");
         var chinese = Keys("zh-cn.json");

@@ -252,7 +252,7 @@ public sealed partial class SimulatedCombatWorld
         // 抛异常——它只预期"成功 / 带原因的失败"。也不在这一层兜"整次失败"：那算另一条 lane
         //（`CanApplyStatus`）的语义。要让预检成为聚合判据，改动点在 `Action.cs` 的预检循环里
         //（先把本次会新增的**不同键**条数数出来，超了就走已有的 `Fail(..., "状态表满了，挂不上 {id}")`），
-        // 不在这一层。这条是既有缺口，本次重构只做搬运、不动它。
+        // 不在这一层。这条是已知缺口，本文不改它。
         if (_statusCount >= _statuses.Length)
             return;
         _statusRuntimes[_statusCount] = RuntimeFor(status, targetObjectId);

@@ -10,13 +10,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
-  </ItemGroup>
-
-  <!-- 职业事实的唯一源（W9）：包与模拟世界都改读它。链接源码而不是引用工程——Simulation 是纯库，
-       和发布包一样不引入第二个程序集，包里那份 `BardJobFacts` 的类型身份也不受影响。 -->
-  <ItemGroup>
-    <Compile Include="..\..\src\AEAssist.ACR.Shared\BardJobFacts.cs" Link="Shared\BardJobFacts.cs" />
-    <Compile Include="..\..\src\AEAssist.ACR.Shared\Generated\Facts.g.cs" Link="Shared\Generated\Facts.g.cs" />
+    <!-- 职业事实与规划内核来自宿主共享的 AI dll，世界与包读同一份类型。 -->
+    <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Ai\AEAssist4.CombatRoutine.Ai.csproj" />
   </ItemGroup>
 
   <!-- 只为实现 IGameObject/ICharacter/IBattleChara 一族接口（对象层），不读 Dalamud 的任何实现：
@@ -36,14 +31,5 @@
       <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
       <Private>false</Private>
     </Reference>
-  </ItemGroup>
-
-  <!-- 让 Planner.Tests 能直接对拍两个采样器：世界的 `SimulatedProcSampler` 与共享的
-       `PlanRandomSampler` 必须对**每一个键**给出同一个结果。两份实现是刻意的（链接同一批源码
-       会在引用世界的工程里撞出 CS0436），所以"它们一致"必须是一条自动化断言，而不是一句注释。 -->
-  <ItemGroup>
-    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
-      <_Parameter1>AEAssist4.Planner.Tests</_Parameter1>
-    </AssemblyAttribute>
   </ItemGroup>
 </Project>

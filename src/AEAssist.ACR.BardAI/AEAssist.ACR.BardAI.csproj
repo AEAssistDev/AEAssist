@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
+    <!-- AI 公共 dll 由宿主提供，不进包目录：包仍然只有一个 DLL。 -->
+    <ProjectReference Include="..\AEAssist4.CombatRoutine.Ai\AEAssist4.CombatRoutine.Ai.csproj" Private="false" />
   </ItemGroup>
 
   <!-- AEAS 门禁：文案、ImGui 直调、契约面纪律都在编译期挡。 -->
@@ -32,25 +34,11 @@
     <!-- 宿主按 `<程序集>.loc.<lang>.json` 找外部翻译源；两份表都要覆盖 LabelKey 全集。 -->
     <EmbeddedResource Include="loc\zh-CN.json" />
     <EmbeddedResource Include="loc\en.json" />
-    <!-- **L2 位策略**（`two-layer-train` 的产物）：指挥层唯一的模型参数。同样是嵌入资源，
-         逻辑名与 `DirectivePolicyResource.ResourceName` 一致；产物是纯文本、逐字节可复现。
-         T4 起这里是**唯一**的模型资源：旧的 `plan-model.bundle.json` 与 `candidate-prior.json`
-         随搜索链在 W7 删除。 -->
+    <!-- L2 位策略：指挥层唯一的模型参数，嵌入资源，逻辑名与
+         `DirectivePolicyResource.ResourceName` 一致；纯文本、逐字节可复现。 -->
     <EmbeddedResource Include="Resources\directive-policy.txt"
                       LogicalName="AEAssist.ACR.BardAI.directive-policy.txt" />
   </ItemGroup>
-  <!-- 起手序列与 plan 序列机是独立源码（`src/AEAssist.ACR.Shared/`）：链接进本程序集而不是引用工程
-       ——ACR 包必须是单个 DLL，跨包引用会让 ALC 里的类型身份分叉。训练器的对照组读同一份形状。 -->
-  <ItemGroup>
-    <Compile Include="..\AEAssist.ACR.Shared\SequenceStep.cs" Link="Shared\SequenceStep.cs" />
-    <Compile Include="..\AEAssist.ACR.Shared\PlanSequence.cs" Link="Shared\PlanSequence.cs" />
-    <Compile Include="..\AEAssist.ACR.Shared\BardOpeners.cs" Link="Shared\BardOpeners.cs" />
-    <!-- 职业事实的唯一源（W9）：包与模拟世界都改读它。 -->
-    <Compile Include="..\AEAssist.ACR.Shared\BardJobFacts.cs" Link="Shared\BardJobFacts.cs" />
-    <Compile Include="..\AEAssist.ACR.Shared\Generated\Facts.g.cs" Link="Shared\Generated\Facts.g.cs" />
-    <!-- 模型驱动规划器的共享内核：包、测试与离线 CLI 编同一份源码。
-         包必须保持单 DLL，所以只能链接源码，不能引用工程。 -->
-    <Compile Include="..\AEAssist.ACR.Shared\Planning\**\*.cs" LinkBase="Shared\Planning" />
-  </ItemGroup>
+
 
 </Project>

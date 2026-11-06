@@ -146,7 +146,7 @@ public sealed class SimulatorEnvironmentTests
         // "契约接口 → Core 适配器"的映射，只有走过 `ServiceRegistrar.Register` + `SimulatorEnvironment.Apply`
         // 的容器才看得见它。
         //
-        // **这里曾经断言它等于 `IClock.ElapsedMicroseconds`，而那正是缺陷本身。**
+        // **断言它等于 `IClock.ElapsedMicroseconds` 正是缺陷本身。**
         // 环境表把 `IClock` 换成模拟世界的虚拟时钟（只在 `world.Advance()` 时前进），
         // 于是"搜索还能花多久"这个问题永远得到同一个答案 ⇒ `PlanDeadline.IsExpired` 恒假 ⇒
         // `Deadline` 这一档结构上不可达，搜索把前沿吃穿才回来，读数却与"问题很小"同形。
@@ -250,7 +250,7 @@ public sealed class SimulatorEnvironmentTests
     // WebView2/CefSharp 那条链一起拆掉，留着它只会让这条网对"框架服务整体消失"这种真回归失明；
     // 浮层的 `RotationOverlayRenderer` 是另一件事，它活着、优先级 7，这里不钉它是因为本环境里它被排除）。
     // `FrameworkDispatcher` 与 `TimerManager` 特意在列：它们各自有过"注册漏了、于是投递队列永不排空 /
-    // 定时器永不触发"的真实历史（见 src/AEAssist4/Framework/AGENTS.md 与 src/AEAssist4/AGENTS.md）。
+    // 定时器永不触发"的真实故障（见 src/AEAssist4/Framework/AGENTS.md 与 src/AEAssist4/AGENTS.md）。
     [Fact]
     public void SimulatorFrameChainKeepsTheProductionServicesAndDropsTheSuppressedOne()
     {
@@ -277,8 +277,8 @@ public sealed class SimulatorEnvironmentTests
         SimulatorEnvironment.Apply(services, new SimulatedCombatWorld());
 
         // **全部**描述符，不做前缀过滤：这个集合是空的 + 一次 Apply，所以里面每一条都出自三张表，
-        // 过滤本来就是多余的。曾经这里按 `IMemApi` 前缀筛，于是 `ITargetFacts`——那一轮唯一新加的
-        // 接口——掉在视野外，它没被注册了整整一轮都没人发现。
+        // 过滤本来就是多余的。按 `IMemApi` 前缀筛时，`ITargetFacts`——那一轮唯一新加的接口——
+        // 掉在视野外，它没被注册都没人发现。
         return services.Select(descriptor => descriptor.ServiceType).ToHashSet();
     }
 }

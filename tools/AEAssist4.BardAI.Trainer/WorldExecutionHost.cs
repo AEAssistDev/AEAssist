@@ -59,8 +59,8 @@ public sealed class WorldExecutionHost(SimulatedCombatWorld world) : IActionExec
 
     // 与生产 `CombatRoutineService.IActionExecutionHost.Request`（`CombatRoutineService.cs:726`）同一口径：
     // Item/Potion 走 MemApi 的 Item 种类，其余走 Action。世界的 `TryUseAction` 会把提交种类与声明核对
-    // （药 spec 的 Kind 是 Potion），此前这里写死 Action，药水步骤永远"类别与声明不符"→ Skip——
-    // 训练器跑道上药水一次都没有真的提交过。
+    // （药 spec 的 Kind 是 Potion），若写死 Action，药水步骤永远"类别与声明不符"→ Skip——
+    // 训练器跑道上药水必须真的提交，不能被 Skip 掉。
     private static MemActionKind KindOf(ActionIntent intent) =>
         intent.Kind is ContractActionKind.Item or ContractActionKind.Potion ? MemActionKind.Item : MemActionKind.Action;
 

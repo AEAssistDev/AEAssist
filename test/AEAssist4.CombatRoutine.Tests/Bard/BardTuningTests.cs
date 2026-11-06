@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -8,7 +11,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <list type="number">
 /// <item>先验逐字段等于改造前散落在各处的硬编码常量，所以接进任何消费者都是零回退。</item>
 /// <item>10 维基因组经 `ToWeights` / `FromWeights` 往返必须逐位相等。</item>
-/// <item>只认 10 维；其它长度（含已删除的旧 388 维布局）当场抛，不静默落先验。</item>
+/// <item>只认 10 维；其它长度（含 388 维布局）当场抛，不静默落先验。</item>
 /// </list>
 /// </summary>
 public class BardTuningTests
@@ -132,3 +135,4 @@ public class BardTuningTests
         Assert.Equal(4f, weights[9]);
     }
 }
+

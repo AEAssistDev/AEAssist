@@ -1,4 +1,4 @@
-namespace AEAssist4.BardAI.Trainer;
+﻿namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 一条**逐动作**的 KPI 读数：父指标 id + 动作键（<see cref="BardActions.Of"/> 的 catalog key，
@@ -6,7 +6,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 让"合计是多少"永远能拆回"哪个技能贡献了多少"。
 /// </summary>
 /// <param name="Metric">父指标 id（idle-free / idle-aligned / first-use-offset / dot-* / resource-waste）。</param>
-/// <param name="Action">动作 catalog key（与 <see cref="AEAssist.ACR.BardAI.Ai.BardAction"/> 一一对应）。</param>
+/// <param name="Action">动作 catalog key（与 <see cref="AEAssist.ACR.BardAI.Valuation.BardAction"/> 一一对应）。</param>
 /// <param name="Value">该动作的读数（单位见 <paramref name="Unit"/>）。</param>
 /// <param name="Unit">单位（casts / ms / potency / seconds/min / count）。</param>
 public readonly record struct BardKpiActionMetric(
@@ -14,3 +14,4 @@ public readonly record struct BardKpiActionMetric(
     string Action,
     double Value,
     string Unit);
+

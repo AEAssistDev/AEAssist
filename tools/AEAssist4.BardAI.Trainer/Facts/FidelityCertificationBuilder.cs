@@ -65,10 +65,9 @@ public static class FidelityCertificationBuilder
                 ? $"no comparable DoT window: {measurement.Dot.EmptyWindows} window(s) had zero log ticks"
                 : "no DoT window on the main target inside the log window");
 
-    // §4.4 ③：DoT 要覆盖**所有有效目标实例**。这一项曾经一直报 `UNTESTED`，理由写的是"重放只打主目标"——
-    // 那个理由在 `TrainingWorld.AddTargetObjectId` 落地之后就不成立了，而状态码没变所以没人喊（§50）。
-    // 现在它读 `measurement.DotAll`（全目标口径，§52）：主目标 + 第二 boss（默认开，`SECOND_TARGET=0` 关）+ 每份
-    // parse 里 DoT 窗口最多的三个小怪 actor。分母 = 能表达的全部窗口，**门外剩下的才是真的残差**。
+    // DoT 要覆盖**所有有效目标实例**。判据读 `measurement.DotAll`（全目标口径）：主目标 + 第二 boss
+    // （默认开，`SECOND_TARGET=0` 关）+ 每份 parse 里 DoT 窗口最多的三个小怪 actor。分母 = 能表达的全部窗口，
+    // **门外剩下的才是真的残差**。只打主目标的口径会把"重放没打第二 boss"整段算成通过。
     //
     // 三条口径写死在这里：
     //   * 分母取 `DotAll.Windows`，**不取** `Dot.Windows`——后者是门自己那一份，拿它当分母就是把上面这条

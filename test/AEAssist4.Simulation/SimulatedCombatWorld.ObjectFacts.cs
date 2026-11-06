@@ -27,7 +27,7 @@ public sealed partial class SimulatedCombatWorld
                 // 在队伍里就是 PartyMember，否则 Friendly——本地玩家不会是敌对。
                 //
                 // `DataId` 与对象层同源：`WorldObjectReader` 的玩家支报 `(uint)player.Job`（那里读的是玩家
-                // 记录，不是实体记录）。这里曾经写死 0，于是"提交前实时读到的玩家"与"帧的实体分区里
+                // 记录，不是实体记录）。这里写死 0 时，"提交前实时读到的玩家"与"帧的实体分区里
                 // 那条玩家记录"是两个 DataId——弱判据（只比 ObjectId）看不见这个分歧，而锁定了同一性佐证
                 // 之后它会把**正常**的给自己上 buff 判成 `TargetUnavailable`（2026-10-16 实测：`--combat-run`
                 // 从 GCD 48 发 / oGCD 28 发掉到 4 发 / 2 发）。

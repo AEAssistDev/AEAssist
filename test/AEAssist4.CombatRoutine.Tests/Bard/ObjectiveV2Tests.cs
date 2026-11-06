@@ -1,6 +1,9 @@
 using System.Reflection;
 using System.Text.Json;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
@@ -119,7 +122,7 @@ public class ObjectiveV2Tests
             Assert.Equal(BardTuning.Count, loaded.Length);
             Assert.Equal(genome, BardTuning.FromWeights(loaded));
 
-            // 388 是已删除的旧布局：它和 358 一样抛，错误里点名期望的长度与实际长度。
+            // 388 是 10 维之前的布局：它和 358 一样抛，错误里点名期望的长度与实际长度。
             File.WriteAllText(legacyPath, JsonSerializer.Serialize(new { w = new float[388] }));
             var legacy = Assert.Throws<ArgumentException>(() => GenomeLoader.LoadWeights(legacyPath));
             File.WriteAllText(badPath, JsonSerializer.Serialize(new { w = new float[358] }));
@@ -186,3 +189,4 @@ public class ObjectiveV2Tests
         };
     }
 }
+

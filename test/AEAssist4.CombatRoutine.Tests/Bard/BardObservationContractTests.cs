@@ -1,5 +1,8 @@
 using System.Numerics;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 using Xunit;
@@ -9,7 +12,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <summary>
 /// 队友支援窗口的**跨层契约**：包看不到世界（`SimulatedPartySpec` 在训练/模拟工程里），
 /// 所以 `BardObservation` 有意重复了一份常量。两边不一致不会报错，只会让策略相位与世界的 +15% 错开；
-/// 这组测试就是那道闸。它是从已删除的 `BardPartyBuffFeatureTests` 里保留的非特征部分。
+/// 这组测试就是那道闸，只钉非特征部分。
 /// </summary>
 public class BardObservationContractTests
 {
@@ -82,3 +85,4 @@ public class BardObservationContractTests
         default,
         default);
 }
+

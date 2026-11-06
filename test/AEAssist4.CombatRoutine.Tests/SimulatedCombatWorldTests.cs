@@ -1652,8 +1652,8 @@ public sealed class SimulatedCombatWorldTests
     }
 
     // 咏唱：提交一个带读条的动作之后，"正在读条"这件事在**三条路**上必须是同一个答案——
-    // `IMemApiAction.CurrentCastingActionId`、帧里的玩家分区、对象层。曾经对象层的玩家支把
-    // IsCasting/CastActionId/CastRemainingMs 写死成 false/0/null（帧里说在咏唱、对象表说没在），
+    // `IMemApiAction.CurrentCastingActionId`、帧里的玩家分区、对象层。对象层的玩家支把
+    // IsCasting/CastActionId/CastRemainingMs 写死成 false/0/null 时，帧里说在咏唱、对象表说没在，
     // 而它的注释还写着"这里报世界那份"。这条钉住三处同源。
     //
     // 顺带钉住读条期间的**就绪门**：真实适配器的 `IsReady` 是 `GetActionStatus(...) == 0` 这个
@@ -1701,8 +1701,8 @@ public sealed class SimulatedCombatWorldTests
 
     // 动画锁：提交之后置位、挡住别的动作的就绪读数与提交，随时间递减到 0 后放开。
     //
-    // "挡住就绪"这一档是这次补上的：真实适配器的 `IsReady` 是 catch-all，动画锁期间不是 0。
-    // 世界少了它，会在刚放完一发之后立刻说"还能放"——而这条路径此前**根本走不到**，
+    // "挡住就绪"这一档必须钉：真实适配器的 `IsReady` 是 catch-all，动画锁期间不是 0。
+    // 世界少了它，会在刚放完一发之后立刻说"还能放"——而这条路径按场景声明验不了，
     // 因为动作规格的工厂不暴露 `AnimationLockMs`、没有任何场景声明过它。
     [Fact]
     public void AnimationLockBlocksReadinessUntilItElapses()

@@ -19,11 +19,7 @@
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Data\AEAssist4.BardAI.Data.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.BardAI.Codegen\AEAssist4.BardAI.Codegen.csproj" />
-    <!-- Trainer 会把诗人包带进来，而包与世界都编译同一份 `AEAssist.ACR.Shared`（GeneratedFacts 等）。
-         显式给包一个 alias，避免这些类型在与 Simulation 的同名类型之间二义；本工程不需要包的全局类型。 -->
-    <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj">
-      <Aliases>bardai</Aliases>
-    </ProjectReference>
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Simulation 的对象层要实现 Dalamud 接口；引用它就要让类型加载找得到那套 DLL（与其它测试工程同口径）。 -->

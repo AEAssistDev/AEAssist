@@ -1,8 +1,8 @@
 > 回答什么问题 / 读者 / 不回答什么：回答伤害、DoT、战歌、爆发窗与灵魂之声各自怎么折成同一个数、单位是什么、代码承认哪些边界；读者是改估值或核对读数的人；不回答判据归哪层（见 [decision-path.md](decision-path.md)）与参数现值（见 [tuning.md](tuning.md)）。
 
-> 代码行号锚定 2026-11-06 的 T4 切换（两层架构上线）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+> 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 现行估值只有一处消费者：**L1 的 `BardExpectedGain.Of`**。它算的是"这一发的精确即时收益"，不是"未来 N 步的总收益"——旧链的叶子分、终端存量、开窗打分已随 T4 删除，那些段落只在 [negative-results.md](negative-results.md) 里作为记录保留。
+> 现行估值只有一处消费者：**L1 的 `BardExpectedGain.Of`**。它算的是"这一发的精确即时收益"，不是"未来 N 步的总收益"；L2 的位策略只用候选收益做掩码与排序，没有叶子分、终端存量或开窗打分。
 
 # 单位
 
@@ -84,7 +84,7 @@ SwitchValue(target)     = CoverageValue(target, 45s) − CoverageValue(current, 
 
 **两层没有开窗打分。** 开不开爆发由 L2 的四个 Fire 组决定（Party / Finale / Song / BarragePotion），L1 只在组点亮时按目录序号把动作打出去。所以：
 
-- 没有死区 `D`、没有门提前量、没有窗口候选枚举——这些参数随旧链在 T4 删除（`BardTuning` 的字段还在，但两层不消费）。
+- 没有死区 `D`、没有门提前量、没有窗口候选枚举；`BardTuning` 的对应字段仍在，但两层不消费。
 - 外部时间轴若声明"这段时间不要开爆发"，`GreedyCandidates.Collect` 直接把这几个动作从候选域里去掉（`PlannerState.BurstWindowKnown && !InBurstWindow`）。这条是**硬掩码**，不是估值。
 - 兜底：`BardTwoLayerResolver.ApplyFireWatchdog` 保证某个 Fire 组被按住满 20 秒后强制点亮（`FireWatchdogOverrides` 计数）。它是"玩家要求开的时候最终会开"的协议保证，不是策略。
 

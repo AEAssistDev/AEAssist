@@ -1,6 +1,5 @@
-extern alias bardai;
 
-using AEAssist.ACR.Shared;
+using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 using Xunit;
@@ -253,8 +252,8 @@ public sealed class FactsReconciliationTests
 
     // ── 包目录 ↔ 生成事实表 ───────────────────────────────────────────────────
     //
-    // 包（`src/AEAssist.ACR.BardAI`）以 alias `bardai` 引入：它与世界都编译同一份
-    // `AEAssist.ACR.Shared`，不加别名会与 `Simulation` 里的同名类型二义。
+    // 包（`src/AEAssist.ACR.BardAI`）的动作表以全限定名引入（`AEAssist.ACR.BardAI.Valuation.BardActions.Defs`，
+    // 见下面的测试），与 `Simulation` 的生成事实表逐字段对账。
 
     /// <summary>
     /// **包的每个动作都必须与生成事实表逐字段一致。**
@@ -277,7 +276,7 @@ public sealed class FactsReconciliationTests
     [Fact]
     public void PackageCatalogMatchesTheGeneratedFacts()
     {
-        var defs = bardai::AEAssist.ACR.BardAI.Ai.BardActions.Defs;
+        var defs = AEAssist.ACR.BardAI.Valuation.BardActions.Defs;
         Assert.NotEmpty(defs);
 
         foreach (var def in defs)
@@ -309,3 +308,4 @@ public sealed class FactsReconciliationTests
         return null;
     }
 }
+

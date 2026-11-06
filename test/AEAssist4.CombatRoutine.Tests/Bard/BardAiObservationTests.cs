@@ -1,5 +1,8 @@
-using System.Numerics;
-using AEAssist.ACR.BardAI.Ai;
+﻿using System.Numerics;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 
@@ -83,3 +86,4 @@ public class BardAiObservationTests
         default,
         default);
 }
+

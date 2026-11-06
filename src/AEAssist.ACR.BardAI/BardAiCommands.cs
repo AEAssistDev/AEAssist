@@ -1,5 +1,8 @@
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI;
@@ -67,7 +70,7 @@ public sealed class BardAiCommands
         // 会把窗口起点变成一个没人验证过的猜测，所以起点只从帧里取——
         // 拿不到时传 UnknownMs，于是 `SuppressBurst` 不写任何东西（"不知道起点" ≠ "起点是 0"）。
         // **与消费方同一个时基**：resolver 每帧用 `frame.Header.SampledAtMs` 判定约束
-        // （`BardResolver.Refresh` → `BardControl.Advance`）。这里若改用
+        // （`BardTwoLayerResolver.ResolveGcd` → `BardControl.Advance`）。这里若改用
         // `Encounter.CombatElapsedMs`，真机上两者相差"插件启动到开怪"的时长，
         // 抑制窗口会落在一个消费方读不到的位置——按一次热键就是空操作。
         var nowMs = frame.Header.SampledAtMs;
@@ -82,3 +85,4 @@ public sealed class BardAiCommands
         return NamedCommandResult.Completed;
     }
 }
+

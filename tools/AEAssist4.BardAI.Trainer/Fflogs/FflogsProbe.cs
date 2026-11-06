@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 
 namespace AEAssist4.BardAI.Trainer;
 

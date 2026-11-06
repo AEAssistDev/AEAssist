@@ -191,7 +191,7 @@ public sealed class FidelityCertificationBuilderTests
     [Fact]
     public void CriticalMappingIsMeasuredInsteadOfHeldUntested()
     {
-        // §4.4 ⑤：这一项曾经恒 UNTESTED（只对账 cast）。现在世界侧记直伤、日志侧读直伤之后，
+        // 这一项必须实测，不许留 UNTESTED（只对账 cast 时它恒 UNTESTED）。世界侧记直伤、日志侧读直伤之后，
         // 它有了真正的分母，于是"没测"这个状态不该再出现。
         var items = FidelityCertificationBuilder.Build(Measurement(
             damageMatched: 95,

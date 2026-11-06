@@ -1,4 +1,4 @@
-﻿namespace AEAssist4.CombatRoutine.Contracts;
+namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>量谱分区的通用载荷：按 Kind 区分具体量谱结构。</summary>
 /// <remarks>

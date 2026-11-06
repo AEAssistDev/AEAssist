@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.BardAI.Trainer.Policy;
 
 namespace AEAssist4.BardAI.Trainer.Diagnostics;
@@ -15,3 +18,4 @@ public sealed record P2DiagReplicaResult(
     int HostDecisions,
     IReadOnlyDictionary<BardAction, int> PolicyCasts,
     IReadOnlyDictionary<uint, double> PolicyPotencyBySource);
+

@@ -1,7 +1,10 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Ai.Planning;
 
 namespace AEAssist4.BardAI.Trainer.TwoLayer;
 
@@ -132,3 +135,4 @@ public sealed record G2SearchReport(
     double BaselineReferencePotency,
     IReadOnlyList<string> Bits,
     IReadOnlyList<G2Step> Trace);
+

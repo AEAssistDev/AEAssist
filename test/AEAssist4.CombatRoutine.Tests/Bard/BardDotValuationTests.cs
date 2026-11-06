@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -182,3 +185,4 @@ public class BardDotValuationTests
             HasPotionBuff = potion,
         };
 }
+

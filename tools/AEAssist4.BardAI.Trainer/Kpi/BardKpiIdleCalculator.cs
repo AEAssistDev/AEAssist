@@ -1,6 +1,9 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -267,3 +270,4 @@ internal static class BardKpiIdleCalculator
             string.Create(CultureInfo.InvariantCulture, $"casts={castSkills} violations={violations}{detail}")));
     }
 }
+

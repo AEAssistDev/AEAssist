@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -53,3 +56,4 @@ internal static class BardReferenceKpiStatusIds
     /// <summary>鹰眼的时长回落值（毫秒）：实测 `duration = 30000`，只在缺字段时使用。</summary>
     public const long HawksEyeDurationFallbackMs = 30_000;
 }
+

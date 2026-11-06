@@ -1,11 +1,10 @@
-extern alias bardai;
-using AEAssist4.BardAI.Trainer;
+﻿using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Learned;
 using AEAssist4.BardAI.Trainer.Pi0;
 using AEAssist4.BardAI.Trainer.Policy;
 using AEAssist4.Simulation;
 using Xunit;
-using BardAction = bardai::AEAssist.ACR.BardAI.Ai.BardAction;
+using BardAction = AEAssist.ACR.BardAI.Valuation.BardAction;
 using FflogsRow = AEAssist4.BardAI.Trainer.FflogsReferenceSequence.ActionRow;
 
 namespace AEAssist4.BardAI.Fidelity;
@@ -90,3 +89,4 @@ public sealed class AoeHandlingTests
         Target = "boss",
     };
 }
+

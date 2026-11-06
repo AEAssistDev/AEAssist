@@ -266,7 +266,7 @@ public sealed class FrameworkThreadingTests
         }, TestContext.Current.CancellationToken);
 
         // `WaitAsync` 超时会抛 `TimeoutException` 而不是返回 false，所以判据写成 catch——
-        // 语义与原来的 `blocked.Wait(15s) == false` 一致：**卡住就是失败**。
+        // 语义与 `blocked.Wait(15s) == false` 一致：**卡住就是失败**。
         try
         {
             await blocked.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);

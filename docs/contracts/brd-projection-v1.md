@@ -1,7 +1,7 @@
 # 投影契约（brd-projection v1）
 
 执行面吃的是 `PlannerState`，世界给的是 `ICombatFrame`。两者之间那一步叫**投影**，实现在
-`BardStateProjector` 的 `Project`（T4 起唯一的投影入口；此前的 `BardPlannerBridge.Project` 已随旧链删除）。
+`BardStateProjector` 的 `Project`（唯一的投影入口）。
 本契约规定：**哪些字段被投影、凭什么、读不到时是什么、谁在消费它。**
 
 契约的动机是一句话：**投影不许编造。** 冷启动（第一帧）与中途接管（换场、读条中、
@@ -10,7 +10,7 @@
 
 ## 起点：`EmptyUnknown` 而不是 `CreateStart`
 
-`EmptyUnknown`（`src/AEAssist.ACR.Shared/Planning/Jobs/Bard/BardPlanningKernel.cs:385`）与
+`EmptyUnknown`（`src/AEAssist.ACR.BardAI/Bard/BardPlanningKernel.cs:385`）与
 `CreateStart`（同文件 `:296`）的差别，就是"编造"与"不编造"的差别：
 
 | | `CreateStart` | `EmptyUnknown` |
@@ -36,12 +36,12 @@
 1. **哨兵值** `PlannerClock.UnknownMs = long.MinValue`。选 `long.MinValue` 而不是 `-1`
    是为了让漏判未知的减法一眼算出离谱数（`NowMs + UnknownMs` 会得到负数）。
 2. **显式未知位**。`PlannerState.GcdRemainingUnknown` / `AnimationLockUnknown`
-   （`src/AEAssist.ACR.Shared/Planning/PlannerState.cs:49`、`:64`）。
+   （`src/AEAssist4.CombatRoutine.Ai/Planning/PlannerState.cs:49`、`:64`）。
    **只写哨兵不够**：`IsGcdReady` 是 `GcdRemainingMs <= 0`，而 `long.MinValue <= 0` 为真，
    于是"读不到"会被读成"已经就绪"——正好是 §5.1 禁止的缺值归一。
    位的**极性是反的**（`Unknown` 而非 `Known`）：默认 `false` 必须等于"已知"，
    否则今天所有直接写 `GcdRemainingMs` 的调用点会一夜之间变成"读数未知"。
-3. **`PlanFactStamp`**（`src/AEAssist.ACR.Shared/Planning/PlanFactStamp.cs`）。
+3. **`PlanFactStamp`**（`src/AEAssist4.CombatRoutine.Ai/Planning/PlanFactStamp.cs`）。
    零值即未知；`IsKnown` 答"有没有数"，`IsReliable`（`Measured`/`Exact`）答"能不能进硬判定"。
    `PlanEnemySlot.IsActionable` 就用 `Stamp.IsReliable`，估计值不许过门。
 
@@ -49,7 +49,7 @@
 
 五列 = **来源 / 单位与时间域 / 已知性 / 失效条件 / 消费者**。
 机器可核对的三列（来源档、用途档、分组）写在
-`src/AEAssist.ACR.BardAI/Ai/Runtime/BardProjectionMatrix.cs` 的 `Rows` 里，由
+`src/AEAssist.ACR.BardAI/Runtime/BardProjectionMatrix.cs` 的 `Rows` 里，由
 `BardProjectionTests` 逐行钉住；本表补上散文两列。
 
 **来源档**三个取值，含义固定：
@@ -159,10 +159,10 @@
 终点未知时唯一合法的编码就是"未知"。把 `h` 写进去会让 `TerminalValue` 在视界处返回 0，
 于是"叶子价值没估"从读数上整个消失——那不是一个估计被设得太乐观，而是**缺陷变得不可见**。
 
-T4 之后两层不设视界（`new BardPlanningKernel(long.MaxValue)`），所以这条从"防止把 `h` 写进
+两层不设视界（`new BardPlanningKernel(long.MaxValue)`），所以这条从"防止把 `h` 写进
 `CombatEndMs`"退化成"**只有真终局才写 `CombatEndMs`**"：`BardStateProjector` 只在时间轴给了
 `FightEndMs`（或战斗真的结束时）才填它，其余一律 `UnknownMs`。`PlanScoringWindow.Prepare`
-（`src/AEAssist.ACR.Shared/Planning/PlanScoringWindow.cs:52`）与它的 `IsTruncated` 标注仍在内核里，
+（`src/AEAssist4.CombatRoutine.Ai/Planning/PlanScoringWindow.cs:52`）与它的 `IsTruncated` 标注仍在内核里，
 只是线上路径不再用它裁剪。
 
 **代价要写下来**：执行面今天**没有 `V(h)` 的估计**（那是 R3.1 的"统一 G+V"），
@@ -183,7 +183,7 @@ T4 之后两层不设视界（`new BardPlanningKernel(long.MaxValue)`），所�
 
 ## 相关
 
-- 计划与验收口径：`docs/plans/2026-10-30-bard-top20-refactor-review.md` §5.1、§6.2
 - 规划器状态与事实标记：`docs/contracts/planner-v1.md`
 - 观察层（投影的输入）：`docs/contracts/observation-v1.md`
-- 删除/改造清单：`docs/contracts/brd-top20-boundary-v1.md`
+
+

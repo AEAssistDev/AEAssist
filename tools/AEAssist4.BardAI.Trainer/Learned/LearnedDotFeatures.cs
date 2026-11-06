@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer.Learned;
 
@@ -42,3 +45,4 @@ public static class LearnedDotFeatures
         return 3f * (FullTicks + n * (snapshot - 1f)) / 37f;
     }
 }
+

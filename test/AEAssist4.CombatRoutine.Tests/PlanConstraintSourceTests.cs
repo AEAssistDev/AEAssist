@@ -1,6 +1,9 @@
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -398,10 +401,10 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **内容不变的每帧重建不得推进约束版本**（计划 §5.5 第三条）。
+    /// **内容不变的每帧重建不得推进约束版本**。
     ///
     /// <para>
-    /// 原来的写法是「先 <c>ReplaceAll([])</c> 再加回来」。集合在那一瞬间真的是空的，
+    /// 写成「先 <c>ReplaceAll([])</c> 再加回来」时，集合在那一瞬间真的是空的，
     /// <c>ReplaceAll</c> 的内容比较看到"非空 → 空 → 非空"的变化，于是版本每帧跳一级。
     /// 任何按版本判"能不能复用上一份方案"的消费者都会退化成每帧重规划。
     /// </para>
@@ -508,3 +511,4 @@ public sealed class PlanConstraintSourceTests
         Assert.False(source.Owns(string.Empty));
     }
 }
+

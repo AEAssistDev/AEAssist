@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -66,3 +69,4 @@ public sealed class BardKpiSamples
     public string Describe() =>
         $"frames={_frames.Length} truncated={(Truncated ? "true" : "false")} actions={BardActions.Count}";
 }
+

@@ -73,7 +73,7 @@ public class SimulatedGaugeRuleTests
 
     // 同一类别的规则可以有多条，逐条施加。**诗心那条规则自己会把灵魂之声抬 5**：量谱模型按官方
     // Soul Voice 特性在"获得诗心"时加灵魂之声（`GrantRepertoire`），所以这里看到 50 + 5（诗心）+ 5（第二条规则）
-    // = 60。以前诗人还声明过一条"歌里每 GCD +5"的规则，叠在这个模型上就是双记——那条已删除。
+    // = 60。歌里每 GCD +5 不能叠在这个模型上，否则双记。
     [Fact]
     public void EveryMatchingRuleApplies()
     {

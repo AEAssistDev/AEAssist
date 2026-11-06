@@ -12,8 +12,8 @@
 | `src/AEAssist4.Analyzers` | 9 条诊断（`AEAS0001`–`AEAS0009`）+ 3 个 `IIncrementalGenerator`，产出 DI 注册与每帧注册。 |
 | `src/AEAssist4.BardAI.Codegen` | 构建期生成（B0.5 桩）：`--verify` 空输入门；只认 JSON，不引用业务程序集。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果；不引用 Core。没有 ABI 版本号与校验，兼容性由共享源码、编译期与 `ContractsSurface.txt` 保证。 |
-| `src/AEAssist.ACR.Shared` | `BardOpeners` / `PlanSequence` / `SequenceStep` / `BardJobFacts` 源码，以 `<Compile Include>` 链接进包与模拟世界；ACR 包必须是单 DLL。`BardJobFacts` 是职业事实的唯一源。 |
-| `src/AEAssist.ACR.BardAI` | 默认诗人包：`Model + Beam + WindowPlan.Auto + SongPlan.Auto`；可训参数是 10 维 `BardTuning`（旧 388 维解码已删除，X1）。手动控制层走标准控件与 mutation。 |
+| `src/AEAssist4.CombatRoutine.Ai` | 公共 AI 工程：通用规划内核 `Planning/` + 职业事实 `BardJobFacts` / `Generated/Facts.g.cs`。Core 引用并随插件发布，包 ALC 共享；ACR 包仍是单 DLL。`BardJobFacts` 是职业事实的唯一源。 |
+| `src/AEAssist.ACR.BardAI` | 默认诗人包：L1 精确收益贪心 + L2 二值位指挥；可训参数是 10 维 `BardTuning`；职业共用源码在 `Bard/`。手动控制层走标准控件与 mutation。 |
 | `test/AEAssist4.Simulation` | 模拟战斗世界：唯一持有可变战斗状态；时间由虚拟时钟推进，帧按 `ICombatFrameSnapshotSource` 回填，动作机制按 `IMemApiAction` 回答。 |
 | `test/AEAssist4.Simulator` | Mock 全部 Dalamud 服务与撞墙的 MemApi 适配器，直接引用 Core；`SimulatorEnvironment.Apply` 按三张表替换帧来源、`IClock` 与 `IMemApiAction`。 |
 | `test/AEAssist4.CombatRoutine.Tests` | 契约、调度、生命周期、Bard 场景与文档网的跨层门禁；引用真实 BardAI DLL、Simulator、Simulation 与 Trainer。 |
@@ -65,7 +65,7 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头�
 - `docs/combat-routine-release-baseline.md` — 发布门禁与支持范围
 - `docs/ai-acr/README.md` — AI 诗人包索引
 - `docs/contracts/` — 训练与模拟的跨层机读契约
-- `openspec/specs/` — 行为契约；`openspec/changes/archive/` — 历史提案
+- `openspec/specs/` — 行为契约
 
 代码地图是 MCP stdio 服务 `.dsh/codemap-mcp/`（工具名 `mcp__codemap__codemap`，索引在 `.dsh/codemap/`，已 gitignore）。顺序：`map` → `CODE_MAP.md` → `outline` → `read` → `refs`。
 
@@ -75,3 +75,4 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头�
 2. `Contracts` 的命名空间字面上嵌在 Core 模块命名空间下，但它是独立 ABI 程序集，不引用 Core。
 3. `ActionKind` 有两份：`Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.ActionKind`（Action/Item/Potion）；同时引用要加别名。
 4. `Framework/MemApiInterface/` 与 `Framework/MemApi/` 共用命名空间 `AEAssist4.Framework.MemApi`；“只依赖接口层”只能看类型名，不能看 `using`。
+

@@ -3,7 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -11,9 +14,9 @@ namespace AEAssist4.BardAI.Trainer;
 /// 交付单元：**一次导出把"权重 + 它属于哪个候选空间 + 出处"绑在一起**。
 ///
 /// <para>
-/// 为什么需要它：权重曾经以裸数组进包，失败模式可能是静默的：长度不符时回退先验，
+/// 为什么需要它：裸数组进包的失败模式是静默的：长度不符时回退先验，
 /// 或动作枚举追加让旧下标整体错位，打得出一套"看起来变笨"的循环但不报错。
-/// P2 那次"训练族变好、生产对照变差"就是换权重时没有可拒绝的契约。
+/// 换权重时没有可拒绝的契约，就出现过"训练族变好、生产对照变差"。
 /// </para>
 ///
 /// <para>
@@ -166,3 +169,4 @@ public sealed class PolicyBundle
         WriteIndented = true,
     };
 }
+

@@ -1,5 +1,8 @@
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist.ACR.BardAI.Bard;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.Simulation;
 using Xunit;
@@ -128,3 +131,4 @@ public sealed class BardCountdownEpisodeTests
         return runner.Run(options, scenario);
     }
 }
+

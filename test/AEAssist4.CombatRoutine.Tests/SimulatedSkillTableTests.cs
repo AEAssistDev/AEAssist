@@ -396,14 +396,13 @@ public class SimulatedSkillTableTests
         Assert.Contains("80", world.LastFailureReason);
     }
 
-    // ── 诗人技能表的数据（Task 6）────────────────────────────────────
+    // ── 诗人技能表的数据 ────────────────────────────────────
     //
-    // 数值来自 web 查证，按来源分档（多源一致 / 单源 / 约定）；分档规则与残留不确定项见
-    // `openspec/changes/2026-10-15-simulator-skill-table-and-levels/design.md` 第八节。
+    // 数值来自 web 查证，按来源分档（多源一致 / 单源 / 约定）；分档规则与残留不确定项见各条上方的来源注释。
     // 真机上这些数值来自 Lumina 的 Action 表（模拟环境里那是物理墙），所以它们只能人工写进表里——
     // 而"等级写错"就是"某个等级下哪些技能可学会"答错，没有第二处读数能纠正它。
 
-    // design 第八节验收口径第 1 条：跑满级 ACR 是主用例，所以 100 级下整套 catalog 必须全部解锁。
+    // 验收口径：跑满级 ACR 是主用例，所以 100 级下整套 catalog 必须全部解锁。
     //
     // 这条同时是**低级形态必须进表**的理由：`ResolveActionId` 在替换门以下会停在原形态，原形态不在
     // 表里，帧就会把"这个技能你现在有"答成 `NotDeclared`——那不是"还没学会"，是"根本没这东西"。
@@ -414,7 +413,7 @@ public class SimulatedSkillTableTests
         world.DeclareRange(SimulatedActionSpecs.BardDefaults);
         world.SetPlayerLevel(100);
 
-        foreach (var entry in AEAssist.ACR.BardAI.Ai.BardActions.Entries)
+        foreach (var entry in AEAssist.ACR.BardAI.Valuation.BardActions.Entries)
         {
             if (entry.CanonicalId == 0) continue;   // 药水条目由 SetPotionItemId 解析，另算
             Assert.True(world.IsUnlocked(entry.CanonicalId), $"100 级下 {entry.CanonicalId} 应当已解锁");
@@ -452,7 +451,7 @@ public class SimulatedSkillTableTests
     }
 
     // 一条边**只有一个源头**：`Declare` 按 `CanonicalId` 建规范边、按 `ReplacementInto` 建显式边，
-    // 两边都写会让同一条边有两个可能各自变得不一致的源头。这条不变式此前只写在 `Declare` 的注释里
+    // 两边都写会让同一条边有两个可能各自变得不一致的源头。这条不变式只写在 `Declare` 的注释里
     // （"仓库里没有一条规格同时带……"），这里把它变成表上的断言，`Declare` 里另有一道当场抛的守卫。
     [Fact]
     public void NoBardRowCarriesBothEdgeKinds()
@@ -474,7 +473,7 @@ public class SimulatedSkillTableTests
     // 裁决 2 的**行为半边**：门以下，低级形态不仅要"行在表里"，而且要**真的查得到**。
     //
     // 行存在（表长断言）与 `Level`（等级表断言）各自都被别的测试钉着，但"这两者合起来在**真实表**上
-    // 给出什么答案"此前没有任何测试直接盯着——而这正是 spec 禁止塌陷的那一处：75 级下 97 必须解析成
+    // 给出什么答案"没有任何测试直接盯着——而这正是 spec 禁止塌陷的那一处：75 级下 97 必须解析成
     // 97 **且** 97 在表里，帧上答 `Available`、作者侧报 `None`（不是 `NotDeclared`，那是"根本没这东西"）。
     // 少了 `Gcd(97)` 那一行，这两个答案里没有一个是对的，而**没有任何东西会红**。
     //
@@ -989,3 +988,4 @@ public class SimulatedSkillTableTests
         return -1;
     }
 }
+

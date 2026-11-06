@@ -1,4 +1,4 @@
-using AEAssist.ACR.Shared.Planning;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;

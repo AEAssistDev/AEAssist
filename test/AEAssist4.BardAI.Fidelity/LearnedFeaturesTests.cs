@@ -1,7 +1,6 @@
-extern alias bardai;
-using AEAssist4.BardAI.Trainer.Learned;
+﻿using AEAssist4.BardAI.Trainer.Learned;
 using Xunit;
-using BardDotValuation = bardai::AEAssist.ACR.BardAI.Ai.BardDotValuation;
+using BardDotValuation = AEAssist.ACR.BardAI.Valuation.BardDotValuation;
 
 namespace AEAssist4.BardAI.Fidelity;
 
@@ -146,3 +145,4 @@ public sealed class LearnedFeaturesTests
         Assert.Equal(long.MaxValue, LearnedTimelineMask.PermitUntil(0, []));
     }
 }
+

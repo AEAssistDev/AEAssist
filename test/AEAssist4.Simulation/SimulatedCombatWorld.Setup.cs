@@ -108,9 +108,9 @@ public sealed partial class SimulatedCombatWorld
         // 世界线的 seed 也是"这一场"的身份：同一 setup 必须从同一条运气起跑。
         ProcSeed = SimulatedProcSampler.DefaultSeed;
         // 复唱（动作与道具）、动画锁、咏唱也都清掉，于是**同一个 setup 一定给出同一个起点**，
-        // 与"同一 setup + 同一推进序列 → 逐帧一致"这条要求对得上。阶段 0 只有道具复唱，当时
-        // 按"游戏自己维护的计时不会因为换个场景归零"保留；动作复唱组进来之后这条会变成
-        // "同一个 Select 两次跑出不同结果"，确定性的起点比它重要。
+        // 与"同一 setup + 同一推进序列 → 逐帧一致"这条要求对得上。动作复唱组若保留，
+        // 就会变成"同一个 Select 两次跑出不同结果"；确定性的起点更重要。
+        //
         _recastCount = 0;
         _itemRecastCount = 0;
         // 窄口子的两组原始事实**确实是场景自己声明的**（`DeclareOmnidirectional`/`DeclareActionUsable`），跟着一起清。

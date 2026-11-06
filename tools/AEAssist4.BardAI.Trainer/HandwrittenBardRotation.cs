@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -12,8 +15,8 @@ namespace AEAssist4.BardAI.Trainer;
 /// 规则口径（7.0 诗人通用循环，来源是 NGA `tid=41932841` 与 Wotou 的 3G/5G 谱系）：
 ///   * **起手**：`3g100` —— 倒计时 1.5 秒预铺狂风蚀箭 → 放浪神歌 → 碎心箭 → 烈毒咬箭 → 药 →
 ///     猛者（后半）→ 爆发射击 → 战斗之声（前半）+ 光明神（后半）→ 填充一击拿九天的插槽 → 返场余音。
-///     与 `src/AEAssist.ACR.Shared/BardOpeners.cs` 的同一份序列逐条一致（这里是手写 ACR 自己的副本，
-///     因为训练器不引用 ACR 包，也不能引用 `AEAssist.ACR.Shared` 的 internal 数据）；**改那一边要同步改这里**，
+    ///     与 `src/AEAssist.ACR.BardAI/Bard/BardOpeners.cs` 的同一份序列逐条一致（这里是手写 ACR 自己的副本，
+    ///     因为训练器不引用 ACR 包，也不能引用 `AEAssist.ACR.BardAI` 的 internal 数据）；**改那一边要同步改这里**，
 ///     否则"AI vs 手写"的对照会同时量到起手差异。
 ///   * **歌轴**：放浪神 → 贤者 → 军神，按"当前歌剩 2 / 5 / 8 秒"切（45 秒歌 × 3 首必须压进 120 秒复唱周期，
 ///     所以总得提前 15 秒切；把提前量全给军神 = 让 120 秒爆发落在军神收尾的 10 秒「军神的加护」上）。
@@ -406,3 +409,4 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
         PlanFailurePolicy Failure,
         long? CountdownMs);
 }
+

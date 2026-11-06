@@ -59,7 +59,7 @@ public sealed class FightPhaseTests
     /// **用 m2s 反向验证**：它是时间轴副本，把它的绝对段逐段写成阶段图、再展开，必须逐段相同。
     ///
     /// <para>
-    /// 这条用例是"迁移到阶段图语言"的验收方式。只比段数会漏掉整段偏移，所以
+    /// 这条用例是阶段图语言的验收方式。只比段数会漏掉整段偏移，所以
     /// <see cref="FightPhaseExpansion.Matches"/> 比的是三个字段全等。
     /// </para>
     /// </summary>

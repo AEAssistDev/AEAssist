@@ -2,8 +2,11 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer.TwoLayer;
@@ -49,16 +52,16 @@ public sealed record ShadowReport(
     IReadOnlyList<string> Deviations);
 
 /// <summary>
-/// `eval two-layer-shadow`：**W4 的影子对照**——同一个场景分别跑旧链（<see cref="BardPolicy"/>）、
-/// 新链（<see cref="BardTwoLayerRotationHost"/> + <see cref="BardTwoLayerResolver"/>），比动作谱与威力。
+/// `eval two-layer-shadow`：**影子对照**——同一个场景分别跑影子装配（<see cref="BardPolicy"/>）、
+/// 生产装配（<see cref="BardTwoLayerRotationHost"/> + <see cref="BardTwoLayerResolver"/>），比动作谱与威力。
 ///
 /// <para>
 /// 两边共用同一份 <see cref="BardControl"/>（场景开关写在它上面），所以"关爆发 / 关 DoT / 禁用名单"
-/// 对两条链是同一个约束源；差异只可能来自决策本身。这条命令只在训练器里存在，生产装配不含它。
+/// 对两个装配是同一个约束源；差异只可能来自决策本身。这条命令只在训练器里存在，生产装配不含它。
 /// </para>
 /// <para>
-/// 判据（计划 §4 W4）：GCD 发数与 DoT 威力两条链相差 ≤ 5%。目标值只报不判——新链不追求在
-/// 木桩上追平旧链的绝对分数（指挥层还是 G1 蒸馏的那版），要判的是"切换后循环没有走形"。
+/// 判据：GCD 发数与 DoT 威力两条装配相差 ≤ 5%。目标值只报不判——生产装配不追求在
+/// 木桩上追平影子装配的绝对分数（指挥层还是 G1 蒸馏的那版），要判的是"循环没有走形"。
 /// </para>
 /// </summary>
 internal static class TwoLayerShadowCommand
@@ -190,7 +193,7 @@ internal static class TwoLayerShadowCommand
         return [.. remaining];
     }
 
-    // 旧链：生产装配同形（不声明起手 plan），控制层由 runner 自建并按场景写入。
+    // 影子臂：与生产装配同形（不声明起手 plan），控制层由 runner 自建并按场景写入。
     private static EpisodeResult RunOldChain(EpisodeOptions episode, EpisodeScenario scenario)
     {
         var policy = BardPolicy.Create(new BardPolicyOptions());
@@ -198,7 +201,7 @@ internal static class TwoLayerShadowCommand
             .Run(episode, scenario);
     }
 
-    // 新链：控制层与约束集由本方法持有并交给 runner，场景开关才真的作用到 resolver 的候选域上。
+    // 生产臂：控制层与约束集由本方法持有并交给 runner，场景开关才真的作用到 resolver 的候选域上。
     // 返回宿主持有的 resolver，用于把"为什么没出手"的计数一并写进报告。
     private static (EpisodeResult Result, BardTwoLayerResolver Resolver) RunNewChain(
         EpisodeOptions episode,
@@ -327,3 +330,4 @@ internal static class TwoLayerShadowCommand
         + "而位表里没有对应的组。旧链靠序列分的防御权重会打。这是**已知缺口**，不是本命令能判的。",
     ];
 }
+

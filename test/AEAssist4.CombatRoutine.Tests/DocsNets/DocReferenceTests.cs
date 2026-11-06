@@ -48,11 +48,6 @@ public sealed class DocReferenceTests
         // 被拒时把 TEMP 指到这里，测试会在扫描过程中自行创建/删除它 —— 枚举途中被删就是
         // `DirectoryNotFoundException`，而它本来也不是文档。
         ".tmp/",
-        // 归档的变更提案：历史记录，按 `openspec/changes/archive/` 的约定不维护行号。
-        "openspec/changes/archive/",
-        // 归档的计划与历史记录：按 `docs/archive/` 的约定，里面的行号是取证当时的快照，
-        // 不随代码重钉（与 `openspec/changes/archive/` 同类：历史记录不维护行号）。
-        "docs/archive/",
     ];
 
     // 构建产物在**任何深度**都要跳过：`src/AEAssist4/obj/Release/generated/…` 里的生成文件不是源码，
@@ -127,24 +122,6 @@ public sealed class DocReferenceTests
         var scannedReferences = 0;
         var ambiguous = 0;
 
-        // 点名排除的路径必须真的存在：写错一个字符，那份文档/目录就会被当成"该扫的"重新扫一遍，
-        // 而排除它的理由（当年快照）还在——两种情况下都不会有人发现规则已经失效。
-        var verified = 0;
-        foreach (var excluded in ExcludedPaths)
-        {
-            // 易失/本地/构建目录（.tmp、artifacts、Output 等）在干净检出时不一定存在；
-            // 但受版本控制的归档路径与显式排除的文件必须存在。
-            if (excluded is ".git/" or "Output/" or "bin/" or "obj/" or "artifacts/" or ".superpowers/" or ".tmp/")
-                continue;
-
-            var full = Path.Combine(root, excluded.Replace('/', Path.DirectorySeparatorChar));
-            Assert.True(
-                excluded.EndsWith('/') ? Directory.Exists(full) : File.Exists(full),
-                $"排除清单里点名的路径不存在：{excluded} —— 改名之后要同步这份清单");
-            verified++;
-        }
-        Assert.True(verified > 0, "排除清单中没有需要验证存在性的受控路径或文件。");
-
         foreach (var document in documents)
         {
             scannedFiles++;
@@ -178,14 +155,7 @@ public sealed class DocReferenceTests
 
                 var lastCitedLine = LastLineOf(range);
                 if (lastCitedLine > lineCount)
-                {
-                    // 计划文档（docs/plans/）记录的是立项当时的快照行号；当目标文件后续精简治理后，
-                    // 若目标文件依然存在，计划文档内的历史行号引用不作为硬项报错。
-                    if (RepositoryRelative(root, document).StartsWith("docs/plans/", StringComparison.OrdinalIgnoreCase))
-                        continue;
-
                     problems.Add($"{RepositoryRelative(root, document)} → `{cited}:{range}`：**越界**（该文件只有 {lineCount} 行）");
-                }
             }
         }
 
@@ -650,15 +620,6 @@ public sealed class DocReferenceTests
             var candidate = Path.GetFullPath(Path.Combine(baseDirectory, normalized));
             if (File.Exists(candidate))
                 return candidate;
-        }
-
-        // 若引用的计划已被归档至 docs/archive/plans/，回退匹配归档路径
-        if (normalized.StartsWith($"docs{Path.DirectorySeparatorChar}plans{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
-        {
-            var fileName = Path.GetFileName(normalized);
-            var archived = Path.Combine(root, "docs", "archive", "plans", fileName);
-            if (File.Exists(archived))
-                return archived;
         }
 
         return null;

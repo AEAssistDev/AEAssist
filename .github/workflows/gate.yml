@@ -2,8 +2,6 @@
 #
 # 门禁命令的权威清单在 docs/combat-routine-release-baseline.md「发布门禁」；
 # 步骤清单、顺序与取舍只在那份文档的「CI」一节，本文件不抄。
-# 这里曾经抄过一份十二步的箭头清单，它和那一节对不上过（"实验臂构建" vs "实验配置构建"）——
-# 靠"不一致时以那一节为准"兜着，兜到有人真的去比才发现。所以现在只留指路。
 #
 # 本文件只写读 YAML 的人当场需要知道的东西。
 #
@@ -20,7 +18,6 @@
 #   * 第 5 条 openspec validate：CLI 不是本仓库依赖，runner 上装不到可复现版本。
 #     SpecLanguageTests 覆盖其中最容易退化的一条规则（Purpose 长度与形状）。
 #
-# 本文件尚未在真实 runner 上跑过；第一次跑通后把实测结论抄回发布基线文档的「CI」一节。
 
 name: gate
 
@@ -93,7 +90,7 @@ jobs:
       # 而且 Loader 不在测试工程的引用闭包里，只有整体构建才编译它。
       - name: Build
         shell: powershell
-        run: dotnet build AEAssist4.sln -c Release
+        run: dotnet build AEAssist4.sln -c Release -p:Platform=x64
 
       # B5：先从世界动作表导出 facts.json（只读，不建世界），再逐字节校验提交的 Facts.g.cs。
       # 生成器落点与 -c 无关（csproj 的 OutputPath 是 Output/Tools/BardAI.Codegen/）。
@@ -102,19 +99,18 @@ jobs:
         run: dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
       - name: Codegen verify
         shell: powershell
-        run: dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs
+        run: dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs
 
-      # A7：KPI 门（**只读阶段**）。跑 C4 的三副本参考集 `--suite=reference`
+      # KPI 门（**只读阶段**）。跑三副本参考集 `--suite=reference`
       # （lindwurm / m1s / m2s，场景名与门槛的 fights[].fight 同名），逐行打印
-      # PASS / BELOW-MEAN / REGRESSION / SKIP / MISSING 与汇总行；合成场景才打 no-reference，
-      # 这条命令一条都没有。硬项 control-violations / dot-uptime 逐副本各判一行。
-      # 换成 `--suite=selection` 会退回"只判 lindwurm、其余 no-reference"，那是 A7 的旧口径。
+      # PASS / BELOW-MEAN / REGRESSION / SKIP / MISSING 与汇总行；合成场景才打 no-reference。
+      # 硬项 control-violations / dot-uptime 逐副本各判一行。
       #
-      # **必须放在 Test 之前**：Test 里还有两条**既有红**（PriorityRequestTests /
-      # DetachedSettlementClockTests，计划 D8/A7 明确「不计入验收」），fail-fast 之后这一步就不可达了。
+      # **必须放在 Test 之前**：Test 有两条既有红（PriorityRequestTests /
+      # DetachedSettlementClockTests，不计入验收），fail-fast 之后这一步就不可达。
       # 本步骤只依赖上面 Build 的产物，与测试结果无关。
       #
-      # **不要加 --fail-on-regression**：计划 A7 写明 B6 通过前只读并标注「世界未过保真度」，
+      # **不要加 --fail-on-regression**：B6 通过前只读并标注「世界未过保真度」，
       # 不因回归判红（当前基线有回归，加 flag 会让 CI 立刻红）。B6 之后改成带这个 flag，
       # 并把同一句话抄进 docs/combat-routine-release-baseline.md 的「CI」一节。
       #
@@ -130,24 +126,22 @@ jobs:
       #
       # **排除两条既有红**：PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety
       # 与 DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements
-      # 是既有失败、计划 D8/A7 明确「不计入验收」。排除只为让门禁能绿；本地仍按全量跑（见发布基线）。
-      # **必须按完整方法名过滤**：按类名会连带排掉同类的 11 条绿测试（2026-10-26 复核发现）。
+      # 是既有失败、不计入验收。排除只为让门禁能绿；本地仍按全量跑（见发布基线）。
+      # **必须按完整方法名过滤**：按类名会连带排掉同类的绿测试。
       - name: Test
         shell: powershell
         env:
           DOC_REFERENCE_SOFT: "1"
         run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --filter "FullyQualifiedName!~PriorityRequestTests.ClosedWindowExpiresAndReservationNeverBypassesSafety&FullyQualifiedName!~DetachedSettlementClockTests.ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements"
 
-      # B0.5：Fidelity 工程的边界与 Codegen smoke（Data 只引用 BCL；Codegen 空输入 → 0）。
+      # Fidelity 工程的边界与 Codegen smoke（Data 只引用 BCL；Codegen 空输入 → 0）。
       # 与 CombatRoutine.Tests 是两个工程，必须单独跑。
       - name: Fidelity
         shell: powershell
         run: dotnet test test/AEAssist4.BardAI.Fidelity -c Release -p:Platform=x64
 
       # ACR 唯一的端到端验收：倒计时预拉 + 六阶段行为（自由 / 关爆发 / 关 DoT / 禁用能力技 /
-      # 定时爆发 / 倒计时开怪）。它长期不在门禁里，于是带病跑了很久：2026-11-03 查出倒计时
-      # 还剩 14.9 秒就把 25 秒爆发开掉，整段加成窗落在开怪之前——动作合法、也确实放出去了，
-      # 只是没有任何伤害被它加成过，从读数上看不出来。
+      # 定时爆发 / 倒计时开怪）。
       #
       # 落点与 -c 无关（csproj 的 OutputPath 是 Output/Release/Simulator/），但**必须是 Release**：
       # Output/Debug/Simulator/ 下的同名 DLL 可能是一份旧件，跑它等于验一个没构建的版本。
@@ -175,7 +169,7 @@ jobs:
       # 先跑 Experimental 会把 Release 包覆盖成实验版，后面的测试与性能门禁就读错产物。
       - name: Build experimental configuration
         shell: powershell
-        run: dotnet build AEAssist4.sln -c Experimental
+        run: dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
 
       # benchmark 红了也要留下报告——那正是要看它的时刻。
       - name: Upload benchmark report

@@ -1,11 +1,10 @@
-extern alias bardai;
-using AEAssist4.BardAI.Trainer;
+﻿using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Learned;
 using AEAssist4.BardAI.Trainer.Pi0;
 using AEAssist4.Simulation;
 using Xunit;
-using BardAction = bardai::AEAssist.ACR.BardAI.Ai.BardAction;
-using BardActions = bardai::AEAssist.ACR.BardAI.Ai.BardActions;
+using BardAction = AEAssist.ACR.BardAI.Valuation.BardAction;
+using BardActions = AEAssist.ACR.BardAI.Valuation.BardActions;
 using FflogsRow = AEAssist4.BardAI.Trainer.FflogsReferenceSequence.ActionRow;
 
 namespace AEAssist4.BardAI.Fidelity;
@@ -113,3 +112,4 @@ public sealed class LearnedPi0Tests
         Assert.Equal(BitsOf(expected), BitsOf(actual));
     }
 }
+

@@ -248,7 +248,7 @@ public sealed class BardScenarioController
         // PostOpener 场景再往前铺一步：开场爆发刚打完 20 秒。上面公共那一份已经把单目标布局与目标身上
         // 那两条 DoT 铺好了（"打到一半"本来就有 DoT 在跳），这里只补这个时点特有的那几项。
         //
-        // 铺的是**起手那几发**——`AEAssist.ACR.BardAI/Ai/Runtime/BardAiPlans.cs` 的开场序列里一起交出去的
+        // 铺的是**起手那几发**——`src/AEAssist.ACR.BardAI/Runtime/BardAiPlans.cs` 的开场序列里一起交出去的
         // Battle Voice / Wanderer's Minuet / Radiant Finale / 药水 / Raging Strikes，加上爆发窗口里那一发
         // Barrage。差任何一个，这个场景就不诚实：拿它调循环会看到某个本该在复唱里的技能脱节地开出去。
         // Wanderer's Minuet 不铺复唱，而是铺成"正在唱"——它在那一刻交出去，此刻的后果就是歌在生效。
@@ -452,7 +452,7 @@ public sealed class BardScenarioController
     // 为什么必须是这个值而不是"打到一半"，见 `SetupCombatRun` 的注释。
     private const long GcdSeedElapsedMs = 0;
 
-    // PostOpener 场景要铺进复唱里的那四个爆发手段。id 与 `AEAssist.ACR.BardAI/Ai/Valuation/BardActions.cs` 同一批——
+    // PostOpener 场景要铺进复唱里的那四个爆发手段。id 与 `src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 同一批——
     // 模拟器项目不依赖任何 ACR 包，所以这里只能写字面量，靠注释点名（表里那几条同 id 的复唱时长是
     // `SimulatedActionSpecs` 那边的真机值）。
     private const uint RagingStrikesId = 101, BattleVoiceId = 118, RadiantFinaleId = 25785, BarrageId = 107;

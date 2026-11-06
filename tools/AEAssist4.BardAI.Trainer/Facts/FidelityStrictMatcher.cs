@@ -4,7 +4,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// R1.4 的**严格**外部认证匹配器：与 <see cref="FidelityMeasurement"/> 的回归棘轮分开，因为两者的分母
 /// 口径不一样，混用会让"棘轮没退步"被读成"世界复现了日志"。
 ///
-/// 三条硬规则（`docs/plans/2026-10-30-bard-top20-refactor-review.md` §4.4）：
+/// 三条硬规则：
 /// 1. **按 (动作, 目标, 成功事件类型) 一对一**。同一份日志事件不能匹配两个世界事件，反之亦然；
 ///    只用 `(actionId, lane)` 配对会让"打在 boss 上"和"打在自己身上"的同名动作互相顶替。
 /// 2. **双向遗漏都要报**：precision（世界多出来的）与 recall（日志没被复现的）分别给分母，

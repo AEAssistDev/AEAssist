@@ -14,12 +14,12 @@ namespace AEAssist4.Simulation;
 /// 同一条世界线重放也不需要复位任何游标。
 /// </para>
 /// <para>
-/// <b>为什么世界这边另有一份实现而不是链接共享源码。</b>共享的
-/// `AEAssist.ACR.Shared.Planning` 被 `<c>Compile Include</c>` 链进 ACR 包与 Planner.Tests；
-/// 世界的程序集若也链同一批文件，引用世界的 Planner.Tests 就会撞出同名类型（CS0436），
-/// 与 `BardJobFacts` 当初的处理完全一样。所以这里保留一份最小实现，
-/// 并由 `test/AEAssist4.Planner.Tests/Jobs/Bard/BardProcSamplingTests.cs` 钉住
-/// **两份实现对每一个键给出同一个结果**——对拍是契约，重复不是。
+/// <b>为什么世界这边另有一份最小实现。</b>共享侧的裁决器是
+/// `src/AEAssist4.CombatRoutine.Ai/Planning/PlanRandomSampler.cs` 的 `PlanRandomSampler`，
+/// 它吃 `PlanRandomRequest` / `PlanRandomKey`（planner 的语义键 + 伯努利参数）；
+/// 世界的 proc 只需 `(seed, 接缝, 绝对时刻, 同刻序号)` → 固定布尔这一层算术，
+/// 键的口径不同就不共用同一个入口，于是这里保留一份最小实现——与 `BardJobFacts`
+/// 同属"两边各有一份、改一边要同步另一边"的情形。
 /// </para>
 /// <para>
 /// 哈希不用 <c>string.GetHashCode</c> 也不用 <c>Random</c>：前者每进程随机化，

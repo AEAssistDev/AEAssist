@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.BardAI.Trainer;
 using Xunit;
 
@@ -8,7 +11,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // 钉的缺陷（D1）：AI 的 09.radiant-finale / 10.radiant-encore 在等待与 Skip 期间仍占着 GCD
 // 周期，策略到 8.2 秒才补 burst-shot，于是 5.2→8.2、8.2→11.2 各丢 500ms；`VoluntaryGapMs`
-// 是 2700，这两拍被记成 2 个 gap（`EpisodeResult.GcdGaps` 计数；v1 曾每拍扣 900，objective v2 起
+// 是 2700，这两拍被记成 2 个 gap（`EpisodeResult.GcdGaps` 计数；v1 每拍扣 900，objective v2 起
 // 只作诊断）。手写包同序但 GCD 不空，
 // 说明问题在 AI 的 plan/策略/调度交互，不在 3G100 数据本身。
 //
@@ -74,18 +77,16 @@ public class BardAiOpenerCadenceTests
         Assert.InRange(empyreal.AtMs, 1, 11_500);
         Assert.InRange(encore.AtMs, 1, 11_500);
 
-        // **"九天在返场余音之前"不再是两层的契约**（T4 切换后实测反了：九天 8 200 ms、余音 5 100 ms）。
+        // **"九天在返场余音之前"不是两层的契约**（实测反了：九天 8 200 ms、余音 5 100 ms）。
         //
-        // 旧链的这条顺序来自 3G100 那份**写死的 45 秒序列**（第 11 步刚好排在返场余音之后），
-        // 不是策略推出来的；两层没有起手 plan，顺序由 L1 与位表决定：四件爆发开关（猛者/战斗之声/
-        // 光明神/纷乱箭）是 Fire 组，Fire 候选在 oGCD 车道里**永远优先于**同名次的释放组候选，
+        // 两层没有起手 plan，顺序由 L1 与位表决定：四件爆发开关（猛者/战斗之声/光明神/纷乱箭）
+        // 是 Fire 组，Fire 候选在 oGCD 车道里**永远优先于**同名次的释放组候选，
         // 于是四个开关先吃掉两个 GCD 的四个织入槽（每格 2 个），九天被挤到第 4 个 GCD。
         //
         // 代价量过：九天 8 200 ms 交、15 秒复唱 ⇒ 第二发 23 200 ms，仍在 `[5 s, 25 s)` 的团辅窗内，
-        // 开场窗也不缺这一发（总发数与旧链同为 8）。所以这里改成记录实测，不再拿旧起手的既定序列
-        // 当契约；真正的判据是"两发都在开场窗内"，上面两条断言。
+        // 开场窗也不缺这一发（总发数 8）。真正的判据是"两发都在开场窗内"，见下面两条断言。
         //
-        // 记为已知缺口（T4 §9）：若日后要给 oGCD 排"窗口价值"，这条顺序会自己翻回来。
+        // 已知缺口：若日后要给 oGCD 排"窗口价值"，这条顺序会自己翻回来。
         Assert.True(
             empyreal.AtMs < 11_500 && encore.AtMs < 11_500,
             $"九天 {empyreal.AtMs}ms / 余音 {encore.AtMs}ms 有发掉出了开场窗");
@@ -103,8 +104,8 @@ public class BardAiOpenerCadenceTests
     // 同一份权重、同一份 3G100 plan、同一条 pull 跑道：与生产包读到的就是这一个权重数组。
     private static EpisodeResult RunAi()
     {
-        // AI 与手写包共用 ``src/AEAssist.ACR.Shared/BardOpeners.cs`` 的同一份 plan key；包被删掉之后
-        // 这里只能写字面量（`BardOpeners.ThreeG100` 的值，键漂了这条测试当场红）。
+        // AI 与手写包共用 `src/AEAssist.ACR.BardAI/Bard/BardOpeners.cs` 的同一份 plan key；训练器不引用
+        // 包，所以这里只能写字面量（`BardOpeners.ThreeG100` 的值，键漂了这条测试当场红）。
         var runner = new BardEpisodeRunner(BardPolicy.Create(BardTuning.Prior), "opener.3g100");
         return runner.Run(Options(), FreeThirtySeconds());
     }

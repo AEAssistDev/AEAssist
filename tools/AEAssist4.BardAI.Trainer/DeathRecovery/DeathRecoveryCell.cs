@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -107,3 +110,4 @@ internal sealed class DeathRecoveryCell
     /// <summary>一格的人读坐标（失败清单 / 摘要里的 `FailedCells` 用）。</summary>
     internal string Coordinate => $"{Boss}/t{DeathAtMs}/x{TargetCount}";
 }
+

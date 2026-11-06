@@ -3,8 +3,11 @@ using System.Runtime;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Ai;
-using AEAssist.ACR.Shared.Planning;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Tests;
@@ -342,7 +345,7 @@ static List<string> Compare(
     var failures = new List<string>();
     foreach (var profile in actualProfiles)
     {
-        // T4 之后所有档都进分配门禁：`two-layer decisions` 不再按计算时钟展开节点，
+        // 所有档都进分配门禁：`two-layer decisions` 不按计算时钟展开节点，
         // 每帧的分配量是确定值（候选缓冲与特征缓冲都在构造时预分配）。
         var value = baseline[profile.Name];
         var overshoot = profile.BytesPerFrame - value;
@@ -691,7 +694,7 @@ sealed class LookupSource(int statusCount) : ICombatFrameSnapshotSource
     }
 }
 
-// **决策高压帧**：审查 §6.5 的"决策那一帧有多长"那一项，T4 切换后量的是两层执行面。
+// **决策高压帧**：量"决策那一帧有多长"，即两层执行面的每帧成本。
 //
 // 这一档量的是**每帧真的做了一次决策**的那些帧有多长，而不是所有帧的平均——后者会被
 // 大量 idle 帧摊平，正是审查明令禁止的报法。所以场景声明 `IsHeavyFrame`，
@@ -947,3 +950,4 @@ sealed record BaselineProfile(string Name, double BytesPerFrame);
 
 // 命令行开关的解析结果。--min-absolute 与 --max-regression 是两个独立旋钮，别合成一个。
 sealed record BenchmarkOptions(string OutputDirectory, string BaselinePath, double MaxRegressionPercent, double MinAbsoluteBytes, bool UpdateBaseline);
+

@@ -1,4 +1,7 @@
-using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -8,8 +11,8 @@ namespace AEAssist4.BardAI.Trainer;
 /// 由 <see cref="BardEpisodeRunner"/> 自己消费。
 ///
 /// <para>
-/// T4 起这里只剩两项：基因组与歌轴。束搜索的深度/束宽/oGCD 每槽/GCD 分支/开窗时机/强制开窗/
-/// 候选先验全部随搜索链下线——两层的选择由 L1 的即时收益与 L2 的十位 Directive 决定，
+/// 这里只剩两项：基因组与歌轴。束搜索的深度/束宽/oGCD 每槽/GCD 分支/开窗时机/强制开窗/
+/// 候选先验都不在训练器里——两层的选择由 L1 的即时收益与 L2 的十位 Directive 决定，
 /// 没有可以调的搜索宽度。
 /// </para>
 /// </summary>
@@ -27,3 +30,4 @@ internal static class EpisodePolicyOptions
         SongPlan = episode.SongPlan,
     };
 }
+

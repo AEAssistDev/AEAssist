@@ -1,5 +1,5 @@
-using AEAssist.ACR.Shared.Planning;
-using AEAssist.ACR.Shared.Planning.Jobs.Bard;
+using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist.ACR.BardAI.Bard;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
@@ -625,7 +625,7 @@ public sealed class BardRewardTests
     /// <item><description><c>Direct</c> 必须等于"同一发动作在支援窗外的价格"，即队伍那一份被剥掉之后剩下的本体。</description></item>
     /// <item><description><c>Party</c> 必须等于两者的差，而不是一个独立的估算。</description></item>
     /// </list>
-    /// 这三条一起把"拆账"钉成**重构**（同一笔账换形状），而不是**第二个算子**。
+    /// 这三条一起把"拆账"钉成**同账换形**，而不是**第二个算子**。
     /// </remarks>
     [Fact]
     public void TransitionRewardSplitReconcilesEachSegmentAgainstItsOwnSource()

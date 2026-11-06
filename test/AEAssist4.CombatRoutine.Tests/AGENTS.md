@@ -17,7 +17,7 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 - `Harness/` — 无头夹具与替身（`HeadlessCombatHarness` 一族）
 - `Hosting/` — 线程、每帧管线、宿主服务面、时间轴解释器
 - `Lifecycle/` — 包会话、ALC 回收、生产验收
-- `Planning/` — 内核语义门禁：`PlannerState`、DoT 快照、约束集、Bard 内核与奖励（T4 从 `Planner.Tests` 搬来，剥掉的是"引擎怎么搜"，留下的是"内核怎么算"）
+- `Planning/` — 内核语义门禁：`PlannerState`、DoT 快照、约束集、Bard 内核与奖励；只测"内核怎么算"，不测"引擎怎么搜"
 - `Scheduling/` — 决策管线、窗口、时间来源、暂停线性化、优先请求
 - `Ui/` — `RotationUi*` / `Hotkey*` / `Overlay*` / `CustomUiTab*` / `ImGuiEx*`
 
@@ -91,4 +91,4 @@ dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --out
 
 只比每帧分配 `B/frame`，不比耗时：`overshoot > --min-absolute`(0.05) 且 `actual > 基线 × (1 + --max-regression/100)`(20) 才算回归；基线 `Assets/benchmark-baseline.json`（14 档，从仓库源路径读），profile 增删后跑 `--update-baseline`，集合对不上就红。退出码 0 达标 / 1 超阈值或基线缺失 / 2 用法或格式错误。
 
-`two-layer decisions` 这一档量的是**两层执行面在自己的决策点上**的每帧成本（`BardTwoLayerResolver` + `BardObservation` + `BardStateProjector`，60 fps 的 GCD 相位）。它的分配是确定量（不随时钟展开节点），**已进分配门禁**；报告里另单列高压帧 p99/max 与无方案率（`IScenarioReport` / `IScenarioFrameClass`），那一列只看不设门。T4 之前这里量的是 `replan high-pressure frames`（规划器在线重规划），随旧链一起换掉了。
+`two-layer decisions` 这一档量的是**两层执行面在自己的决策点上**的每帧成本（`BardTwoLayerResolver` + `BardObservation` + `BardStateProjector`，60 fps 的 GCD 相位）。它的分配是确定量（不随时钟展开节点），**已进分配门禁**；报告里另单列高压帧 p99/max 与无方案率（`IScenarioReport` / `IScenarioFrameClass`），那一列只看不设门。
