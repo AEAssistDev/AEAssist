@@ -1,8 +1,9 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist.ACR.BardAI.Bard;
 using Xunit;
 
@@ -31,7 +32,7 @@ public sealed class BardTimelineKernelTests
         // 时间轴的 t=0 是战斗开始；本帧在战斗开始后 5 000 ms，而**帧采样时刻**刻意取一个
         // 完全不同的数（123 456），这样"用了哪条时钟"在读数上就能分辨。
         var timeline = new BardTimeline(
-            [new BardTimelineWindow(20_000, 28_000, BardTimelineFlags.Untargetable)],
+            [new TimelineSegment(20_000, 28_000, TimelineWindowFlags.Untargetable)],
             fightEndMs: null,
             targets: [],
             dotBlacklist: []);
@@ -76,7 +77,7 @@ public sealed class BardTimelineKernelTests
     public void WithoutATimelineClockNothingIsProjectedBecauseAGuessedOffsetMovesTheWindow()
     {
         var timeline = new BardTimeline(
-            [new BardTimelineWindow(20_000, 28_000, BardTimelineFlags.Untargetable)],
+            [new TimelineSegment(20_000, 28_000, TimelineWindowFlags.Untargetable)],
             fightEndMs: null,
             targets: [],
             dotBlacklist: []);

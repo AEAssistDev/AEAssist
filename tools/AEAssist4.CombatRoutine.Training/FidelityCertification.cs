@@ -1,4 +1,4 @@
-namespace AEAssist4.BardAI.Trainer;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// R1.4 的**认证门**（与 B6 的回归棘轮是两件事）。

@@ -17,9 +17,19 @@
          Trainer 是 B6 的测量/报告实现（门与对齐器都在那边）：测试直接驱动它的纯函数与报告序列化。 -->
     <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />
+    <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Data\AEAssist4.BardAI.Data.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.BardAI.Codegen\AEAssist4.BardAI.Codegen.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="AEAssist4.CombatRoutine.Training" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 职业 id 的场景配置：JobIds 从输出目录的 Scenarios/ 下读，换职业只换文件不改编译。 -->
+    <Content Include="Scenarios\*-ids.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
   <ItemGroup>
     <!-- Simulation 的对象层要实现 Dalamud 接口；引用它就要让类型加载找得到那套 DLL（与其它测试工程同口径）。 -->

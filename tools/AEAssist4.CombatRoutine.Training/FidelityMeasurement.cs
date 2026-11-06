@@ -1,6 +1,6 @@
 using AEAssist4.Simulation;
 
-namespace AEAssist4.BardAI.Trainer;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// B6 的四条对齐口径（纯函数，不读世界、不读文件）。报告里的每个比率都必须能由这几个函数算出来，
@@ -18,6 +18,11 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 public static class FidelityMeasurement
 {
+    /// <summary>
+    /// 当前职业的保真事实。由职业适配层在模块初始化时设置；测量本身不认任何职业 id。
+    /// </summary>
+    public static FidelityProfile Profile { get; set; } = FidelityProfile.Empty;
+
     /// <summary>cast 配对容差。</summary>
     public const long CastWindowMs = 100;
 
@@ -184,7 +189,7 @@ public static class FidelityMeasurement
             // 不进直伤分母。**两种写法都要认**：读取器交出来的是原始 `guid`（`1_001_200`），
             // 而 `IsDot` 认的是状态 id（`1_200`）——只认后者会让 DoT 伤害被当成"表外动作"，
             // 静默滑进 `Unmapped`，于是这一项的分母少了一大块而没人发现。
-            if (FidelityLogData.IsDot(entry.ActionId) || FidelityLogData.IsDot(DotStatusOf(entry.ActionId)))
+            if (Profile.IsDot(entry.ActionId) || Profile.IsDot(DotStatusOf(entry.ActionId)))
             {
                 dotLog++;
                 var dotHit = false;
@@ -199,7 +204,7 @@ public static class FidelityMeasurement
                 continue;
             }
 
-            if (FidelityLogData.IsAutoAttack(entry.ActionId))
+            if (Profile.IsAutoAttack(entry.ActionId))
             {
                 autoAttacks++;
                 unmapped.Add(entry);
@@ -297,7 +302,7 @@ public static class FidelityMeasurement
     /// 直伤的 `guid` 原样返回（它本来就是动作 id），所以可以直接喂给 `IsDot` 而不必先判大小。
     /// </summary>
     private static uint DotStatusOf(uint actionId) =>
-        actionId >= FidelityLogEvents.StatusGuidOffset ? actionId - FidelityLogEvents.StatusGuidOffset : actionId;
+        actionId >= FidelityReplayFacts.StatusGuidOffset ? actionId - FidelityReplayFacts.StatusGuidOffset : actionId;
 
     /// <summary>
     /// 一条 `damage` 事件对应的**施加动作时刻**：在同一动作 id 之前 <see cref="DamageAnchorMs"/> 内
@@ -525,8 +530,8 @@ public static class FidelityMeasurement
         // 铺行的范围 = 认证范围（全部建模的自身 buff）。**这不改动棘轮读数**：棘轮只读
         // status 141 那一行，而扩范围不会改变任何单个状态的配对（141 实测 89/100 不变）。
         var statusIds = new SortedSet<uint>();
-        for (var index = 0; index < FidelityLogData.CertifiedBuffStatuses.Count; index++)
-            statusIds.Add(FidelityLogData.CertifiedBuffStatuses[index]);
+        for (var index = 0; index < Profile.CertifiedBuffStatuses.Count; index++)
+            statusIds.Add(Profile.CertifiedBuffStatuses[index]);
         for (var index = 0; index < log.Count; index++)
             statusIds.Add(log[index].StatusId);
         for (var index = 0; index < world.Count; index++)
@@ -932,8 +937,8 @@ public static class FidelityMeasurement
         ArgumentNullException.ThrowIfNull(worldTicks);
 
         var statusIds = new SortedSet<uint>();
-        for (var index = 0; index < FidelityLogData.DotStatuses.Count; index++)
-            statusIds.Add(FidelityLogData.DotStatuses[index]);
+        for (var index = 0; index < Profile.DotStatuses.Count; index++)
+            statusIds.Add(Profile.DotStatuses[index]);
         for (var index = 0; index < windows.Count; index++)
             statusIds.Add(windows[index].StatusId);
 
@@ -1144,8 +1149,8 @@ public static class FidelityMeasurement
         // 铺行的范围 = 认证范围（全部建模的自身 buff）。**这不改动棘轮读数**：棘轮只读
         // status 141 那一行，而扩范围不会改变任何单个状态的配对（141 实测 89/100 不变）。
         var statusIds = new SortedSet<uint>();
-        for (var index = 0; index < FidelityLogData.CertifiedBuffStatuses.Count; index++)
-            statusIds.Add(FidelityLogData.CertifiedBuffStatuses[index]);
+        for (var index = 0; index < Profile.CertifiedBuffStatuses.Count; index++)
+            statusIds.Add(Profile.CertifiedBuffStatuses[index]);
         for (var index = 0; index < log.Count; index++)
             statusIds.Add(log[index].StatusId);
         for (var index = 0; index < world.Count; index++)

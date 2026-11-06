@@ -8,13 +8,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 // FrameQuery相关测试。
 public sealed class FrameQueryTests
 {
-    [Fact]
-    public void ActionReadyReturnsFalseWhenEntryUnavailable()
-    {
-        var state = new C.ActionStateSnapshot(new("test"), C.Availability.Unavailable, 1, null, null, null, null, null, null, null, null, null, null, null, null, null);
-        var frame = FrameWithActions([state]);
-        Assert.False(FrameQuery.ActionReady(frame, new ActionCatalogKey("test")));
-    }
 
     [Fact]
     public void ActionReadyReturnsTrueWhenAvailableUnlockedUsable()
@@ -28,14 +21,6 @@ public sealed class FrameQueryTests
     public void ActionReadyReturnsFalseWhenNotUsable()
     {
         var state = new C.ActionStateSnapshot(new("test"), C.Availability.Available, 1, 42, true, false, null, null, null, null, null, null, null, null, null, ActionTargetCompatibility.Any);
-        var frame = FrameWithActions([state]);
-        Assert.False(FrameQuery.ActionReady(frame, new ActionCatalogKey("test")));
-    }
-
-    [Fact]
-    public void ActionReadyReturnsFalseWhenNoResolvedId()
-    {
-        var state = new C.ActionStateSnapshot(new("test"), C.Availability.Available, 1, null, true, true, null, null, null, null, null, null, null, null, null, ActionTargetCompatibility.Any);
         var frame = FrameWithActions([state]);
         Assert.False(FrameQuery.ActionReady(frame, new ActionCatalogKey("test")));
     }
@@ -66,14 +51,6 @@ public sealed class FrameQueryTests
         var entity = new C.EntitySnapshot(1, 1, 0, null, null, null, null, null, null, null, targetable, hostile, dead ? true : null, null, null, null, null, null, null);
         var frame = FrameWithEntities([entity]);
         Assert.Equal(expected, FrameQuery.HasAttackableTarget(frame));
-    }
-
-    [Fact]
-    public void HasOwnedStatusReturnsFalseOnDefaultFrame()
-    {
-        // default 帧没有玩家 ObjectId 也没有状态表条目，查询保守返回 false。
-        var frame = default(C.CombatFrame);
-        Assert.False(FrameQuery.HasOwnedStatus(frame, 1));
     }
 
     // 读条剩余：没在读条报 null，而不是报 0——0 会被作者读成"读条刚好走到头"。

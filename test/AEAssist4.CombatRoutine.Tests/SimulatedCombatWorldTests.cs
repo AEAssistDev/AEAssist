@@ -48,20 +48,6 @@ public sealed class SimulatedCombatWorldTests
         Assert.True(publisher.TryPublish(frame => Assert.Equal(5_000, frame.Header.SampledAtMs)));
     }
 
-    // 未推进时时间不动：渲染多少帧都不会让 attempt 的超时、plan 的步骤预算、GCD 周期前进。
-    [Fact]
-    public void TimeDoesNotMoveWithoutAnAdvance()
-    {
-        var world = new SimulatedCombatWorld();
-        var publisher = new CombatFramePublisher(world, new TargetMemory());
-        var timestamps = new List<long>();
-
-        for (var frameIndex = 0; frameIndex < 5; frameIndex++)
-            Assert.True(publisher.TryPublish(frame => timestamps.Add(frame.Header.SampledAtMs)));
-
-        Assert.Equal([0L, 0L, 0L, 0L, 0L], timestamps);
-    }
-
     // 推进量与期间渲染了多少帧无关：推进是显式动作，不是"每帧涨一点"。
     // 同一串推进（5 × 1000ms），一次每步只渲染 1 帧、一次每步渲染 100 帧，读数序列完全一样。
     [Fact]

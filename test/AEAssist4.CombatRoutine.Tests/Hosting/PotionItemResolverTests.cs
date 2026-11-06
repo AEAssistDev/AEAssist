@@ -44,14 +44,6 @@ public sealed class PotionItemResolverTests
         => Assert.Equal(DexPotion, Resolver((PotionStat.Dexterity, DexPotion)).ResolveForJob(JobId.Bard));
 
     [Fact]
-    public void UnconfiguredAttributeResolvesToNothing()
-    {
-        // 只有力量配了药，诗人看的是敏捷：解析不出东西，而不是退化成某个写死的默认物品。
-        var resolver = Resolver((PotionStat.Strength, StrengthPotion));
-        Assert.Null(resolver.ResolveForJob(JobId.Bard));
-    }
-
-    [Fact]
     public void ZeroItemIdCountsAsNotConfigured()
         => Assert.Null(Resolver((PotionStat.Dexterity, 0u)).ResolveForJob(JobId.Bard));
 

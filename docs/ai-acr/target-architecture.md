@@ -26,11 +26,11 @@
 | 工程 | 职责 | 引用 | 产物 |
 |---|---|---|---|
 | `src/AEAssist4.CombatRoutine.Ai` | 通用规划内核 + 职业事实的**纯值类型** + 生成的常量表；宿主、包与世界共用同一份 | 无（仅 BCL） | 宿主共享 DLL |
-| `src/AEAssist.ACR.BardAI` | 运行时：观察 → 状态 → 候选 → 求解 → 提交；含 UI 与设置 | Contracts、CombatRoutine.Ai | 单 DLL |
+| `src/AEAssist.ACR.BardAI` | 运行时：观察 → 状态 → 候选 → 求解 → 提交；含 UI 与设置 | Contracts、CombatRoutine.Ai、CombatRoutine.Timeline | 单 DLL |
 | `src/AEAssist4.BardAI.Codegen`（新） | 构建期：把 `facts` / `thresholds` / `prices` 的 JSON 生成 `.g.cs`，并输出 `tableHash` | 无 | 生成源码 + 哈希 |
 | `tools/AEAssist4.BardAI.Data`（新） | 数据管道：拉取、归一、推导 facts 草案、共识轴、门槛校准；**不引用世界** | 无（仅 BCL + JSON） | `artifacts/**` 的 JSON |
 | `tools/AEAssist4.BardAI.Trainer` | 评估与训练：世界重放、rollout、价格拟合、KPI、一致率、门 | Core、Simulation、BardAI、Data | 报告 + 权重 + 门槛 |
-| `test/AEAssist4.BardAI.Fidelity`（新） | 事件级保真度：日志动作重放进世界，逐事件对账 | Simulation、Data | 测试与报告 |
+| `test/AEAssist4.BardAI.Fidelity` | 事件级保真度：日志动作重放进世界，逐事件对账 | Simulation、Data | 测试与报告 |
 | `test/AEAssist4.CombatRoutine.Tests` | 跨层门禁与既有场景 | 全部 | 测试 |
 
 **两条边界**：
@@ -137,7 +137,7 @@ gate          --baseline=… --candidate=…      # 汇总门
 `eval utility`、`fit value`、`gate`（汇总器）；其中价格与续期价值方向已排除，见
 [negative-results.md](negative-results.md) §15/§16。
 
-旧命令（`eval` / `train` / `trace` / `death-recovery` / `ogcd-loss`）在迁移期保留，语义不变；`train` 的 ES 路径降级为「结构搜索的一次实验」，不再是主训练入口。`intent-match` / `dot-timing` / `window-order` 三个旧实验命令已在 X2 删除（与 `Benchmark/IntentMatch` / `DotTimingExperiment` / `WindowOrderExperiment` / `BuffCoverage` 一起），窗内一致率与顺序读数改由 `eval decisions` / `eval ceiling` / `fidelity` 承担。
+`eval` / `train` / `trace` / `death-recovery` / `ogcd-loss` 仍可用；`train` 的 ES 路径是结构搜索的一次实验，不是主训练入口。窗内一致率与顺序读数由 `eval decisions` / `eval ceiling` / `fidelity` 承担。
 
 ## 目录形状（目标态）
 

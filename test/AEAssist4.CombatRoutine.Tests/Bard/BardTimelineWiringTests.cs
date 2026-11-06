@@ -34,11 +34,11 @@ public sealed class BardTimelineWiringTests
         Assert.False(timeline.IsEmpty);
         Assert.Equal(120_000, timeline.FightEndMs);
         Assert.Equal(3, timeline.Windows.Count);
-        Assert.True(timeline.IsInside(15_000, BardTimelineFlags.Untargetable));
-        Assert.True(timeline.IsInside(31_000, BardTimelineFlags.Invulnerable));
-        Assert.True(timeline.IsInside(31_000, BardTimelineFlags.ActionLocked));
+        Assert.True(timeline.IsInside(15_000, TimelineWindowFlags.Untargetable));
+        Assert.True(timeline.IsInside(31_000, TimelineWindowFlags.Invulnerable));
+        Assert.True(timeline.IsInside(31_000, TimelineWindowFlags.ActionLocked));
         // 玩家死亡对"能不能出手"等价于锁行动。
-        Assert.True(timeline.IsInside(41_000, BardTimelineFlags.ActionLocked));
+        Assert.True(timeline.IsInside(41_000, TimelineWindowFlags.ActionLocked));
 
         Assert.Same(BardTimeline.Empty, BardTimelineAdapter.From(null));
     }
@@ -158,7 +158,7 @@ public sealed class BardTimelineWiringTests
         var policy = Assert.IsType<BardPolicy>(createPolicy.Invoke(entry, [new BardControl(), host]));
 
         Assert.Equal(120_000, policy.Timeline.FightEndMs);
-        Assert.True(policy.Timeline.IsInside(15_000, BardTimelineFlags.Untargetable));
+        Assert.True(policy.Timeline.IsInside(15_000, TimelineWindowFlags.Untargetable));
         Assert.Contains(host.Log.Messages, message => message.Contains("timeline active", StringComparison.Ordinal));
 
         var noTimeline = new FakeHost(null);

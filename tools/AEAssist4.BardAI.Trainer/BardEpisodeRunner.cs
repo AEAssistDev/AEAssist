@@ -1,10 +1,11 @@
-﻿using AEAssist.ACR.BardAI;
+using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Timeline;
 using AEAssist4.Simulation;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using AEAssist.ACR.BardAI.Bard;
@@ -378,11 +379,11 @@ public sealed class BardEpisodeRunner
     {
         if (schedule.Segments.Count == 0 && schedule.LengthMs <= 0)
             return BardTimeline.Empty;
-        var windows = new BardTimelineWindow[schedule.Segments.Count];
+        var windows = new TimelineSegment[schedule.Segments.Count];
         for (var index = 0; index < windows.Length; index++)
         {
             var segment = schedule.Segments[index];
-            windows[index] = new BardTimelineWindow(segment.StartMs, segment.EndMs, ToFlags(segment.Window));
+            windows[index] = new TimelineSegment(segment.StartMs, segment.EndMs, ToFlags(segment.Window));
         }
 
         long? fightEnd = schedule.LengthMs > 0
@@ -396,18 +397,18 @@ public sealed class BardEpisodeRunner
         return new BardTimeline(windows, fightEnd, schedule.Timeline.Targets, blacklist, schedule.Timeline.BurstWindows);
     }
 
-    private static BardTimelineFlags ToFlags(FightWindow window)
+    private static TimelineWindowFlags ToFlags(FightWindow window)
     {
-        var flags = BardTimelineFlags.None;
+        var flags = TimelineWindowFlags.None;
         if ((window & FightWindow.Untargetable) != 0)
-            flags |= BardTimelineFlags.Untargetable;
+            flags |= TimelineWindowFlags.Untargetable;
         if ((window & FightWindow.Invulnerable) != 0)
-            flags |= BardTimelineFlags.Invulnerable;
+            flags |= TimelineWindowFlags.Invulnerable;
         if ((window & FightWindow.ActionLocked) != 0)
-            flags |= BardTimelineFlags.ActionLocked;
+            flags |= TimelineWindowFlags.ActionLocked;
         // 死亡对策略的含义就是"这段时间按不出东西"：手被按住了，不是"可以打但要少打"。
         if ((window & FightWindow.PlayerDead) != 0)
-            flags |= BardTimelineFlags.ActionLocked;
+            flags |= TimelineWindowFlags.ActionLocked;
         return flags;
     }
 

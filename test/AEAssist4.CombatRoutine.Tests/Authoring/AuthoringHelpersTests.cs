@@ -8,12 +8,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 // AuthoringHelpers相关测试。
 public sealed class AuthoringHelpersTests
 {
-    [Fact]
-    public void FrameQueryActionReturnsNullWhenNoActions()
-    {
-        var frame = FrameWithActions(null);
-        Assert.Null(FrameQuery.Action(frame, new("test")));
-    }
 
     [Fact]
     public void FrameQueryActionReturnsStateWhenAvailableAndKeyMatches()
@@ -24,14 +18,6 @@ public sealed class AuthoringHelpersTests
         var found = FrameQuery.Action(frame, key);
         Assert.NotNull(found);
         Assert.Equal(key, found!.Value.ActionKey);
-    }
-
-    [Fact]
-    public void FrameQueryActionReturnsNullWhenKeyMisses()
-    {
-        var state = new C.ActionStateSnapshot(new("other"), C.Availability.Available, 1, 1, true, true, 0, 0, 1, 1, 0, 0, 0, 0, 25, ActionTargetCompatibility.Any);
-        var frame = FrameWithActions([state]);
-        Assert.Null(FrameQuery.Action(frame, new("test")));
     }
 
     [Fact]

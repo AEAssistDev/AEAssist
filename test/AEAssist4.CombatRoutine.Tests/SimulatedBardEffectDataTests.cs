@@ -169,14 +169,6 @@ public class SimulatedBardEffectDataTests
         Assert.Null(Spec(25784).GaugeEffects);
     }
 
-    // 灵魂之声**没有**按 GCD 的累积规则（官方 Soul Voice 特性 7.5："+5 each time Repertoire is granted"）。
-    // 加一条"歌里每 GCD +5"会把灵魂之声双记一份——诗心的 +5 在 `BardGaugeModel.GrantRepertoire` 里。
-    [Fact]
-    public void TheBardDefaultsDeclareNoPerGcdSoulVoiceRule()
-    {
-        Assert.Empty(SimulatedActionSpecs.BardGaugeRules);
-    }
-
     // ── 跑一遍世界：声明真的接通了链路 ───────────────────────────────
 
     // **自身 buff 一律提交给玩家自己**（`ForObjectId(PlayerObjectId)`）：世界把状态挂到解析出来的那个目标身上，

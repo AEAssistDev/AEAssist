@@ -13,6 +13,7 @@
 | `src/AEAssist4.BardAI.Codegen` | 构建期生成（B0.5 桩）：`--verify` 空输入门；只认 JSON，不引用业务程序集。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果；不引用 Core。没有 ABI 版本号与校验，兼容性由共享源码、编译期与 `ContractsSurface.txt` 保证。 |
 | `src/AEAssist4.CombatRoutine.Ai` | 公共 AI 工程：通用规划内核 `Planning/` + 职业事实 `BardJobFacts` / `Generated/Facts.g.cs`。Core 引用并随插件发布，包 ALC 共享；ACR 包仍是单 DLL。`BardJobFacts` 是职业事实的唯一源。 |
+| `src/AEAssist4.CombatRoutine.Timeline` | 公共时间轴工程：`TimelineScheduleReader`（schema 2 解析与校验）+ `CombatTimeline` 通用查询基类。Core 发布并由包 ALC 共享；职业时间轴继承它，只加职业扩展。 |
 | `src/AEAssist.ACR.BardAI` | 默认诗人包：L1 精确收益贪心 + L2 二值位指挥；可训参数是 10 维 `BardTuning`；职业共用源码在 `Bard/`。手动控制层走标准控件与 mutation。 |
 | `test/AEAssist4.Simulation` | 模拟战斗世界：唯一持有可变战斗状态；时间由虚拟时钟推进，帧按 `ICombatFrameSnapshotSource` 回填，动作机制按 `IMemApiAction` 回答。 |
 | `test/AEAssist4.Simulator` | Mock 全部 Dalamud 服务与撞墙的 MemApi 适配器，直接引用 Core；`SimulatorEnvironment.Apply` 按三张表替换帧来源、`IClock` 与 `IMemApiAction`。 |
@@ -21,6 +22,7 @@
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 发布门禁的每帧分配基准。 |
 | `tools/AEAssist4.BardAI.Trainer` | 离线训练与评估，复用 `CombatScheduler` + `CombatFramePublisher` + `SimulatedCombatWorld`；不引用 Simulator。 |
 | `tools/AEAssist4.BardAI.Data` | 数据管道：`axes`（C1/C2 逐秒共识轴 + 1 秒边界比对）、`buffs`（C3 队友 buff 起始分布）、`facts`（Dot 全局时钟复核）、`ingest`（v2 缓存 → 参考序列）、`reference`（序列 → 参考集清单）已实装。只 BCL，不引用世界。 |
+| `tools/AEAssist4.Timeline.Validator` | 时间轴离线校验 CLI：`--file` / `--dir` 校验 schema 2 与触发器树，退出码 0/1/2；复用 `TimelineScheduleReader`，供外部生成工具在落盘前自查。 |
 | `test/AEAssist4.BardAI.Fidelity` | 事件级保真度（B6）与数据管道门禁：`fidelity` 报告契约、`data axes` / `data buffs` 的合成夹具与逐字节确定性、Data 引用边界 + Codegen 空输入 smoke。 |
 
 ## 构建
@@ -75,4 +77,9 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头�
 2. `Contracts` 的命名空间字面上嵌在 Core 模块命名空间下，但它是独立 ABI 程序集，不引用 Core。
 3. `ActionKind` 有两份：`Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.ActionKind`（Action/Item/Potion）；同时引用要加别名。
 4. `Framework/MemApiInterface/` 与 `Framework/MemApi/` 共用命名空间 `AEAssist4.Framework.MemApi`；“只依赖接口层”只能看类型名，不能看 `using`。
+
+## Agent 改文件的姿势
+
+- 改文件用 `edit` / `write`，不要用 `pwsh` 拼长单行做文本替换。整段 PowerShell 混着反引号、`|`、`$`、引号和中文时，它既是工具调用参数 JSON 里最容易被截断的形状，也还要再过一遍 PowerShell 自己的引号解析——两头都可能坏，而坏掉时命令根本没执行、文件也没动。
+- `pwsh` 只跑短命令（构建、查询、一次性脚本）；步骤多就先 `write` 一个脚本文件，再用一行 `pwsh` 调用它。
 

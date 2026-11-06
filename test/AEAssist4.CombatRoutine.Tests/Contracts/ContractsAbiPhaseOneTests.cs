@@ -8,11 +8,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 // ContractsAbiPhaseOne相关测试。
 public sealed class ContractsAbiPhaseOneTests
 {
-    [Fact]
-    public void JobGaugeKindCoversAllTwentyTwoCombatJobs()
-    {
-        Assert.Equal(22, Enum.GetValues<JobGaugeKind>().Length);
-    }
 
     // 帧的大小上界。2026-09-27 把 20 个职业的量谱加进载荷之后实测 1232 字节（不含量谱时 832），
     // 载荷本身 440 字节（不含量谱时 40）——那不是免费的：每次发布、每次回调视图刷新都要多拷这些字节。

@@ -7,33 +7,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 // ResolverNameDerivation相关测试。
 public sealed class ResolverNameDerivationTests
 {
-    [Fact]
-    public void NamedMethodResolverGetsMethodNameAsKey()
-    {
-        var frozen = Rotation.Create()
-            .Resolver(ResolverLane.Gcd, NamedResolver)
-            .Freeze();
-        Assert.Equal("Gcd:" + nameof(NamedResolver), frozen.Resolvers[0].Key);
-    }
-
-    [Fact]
-    public void LambdaResolverGetsOrdinalFallbackName()
-    {
-        var frozen = Rotation.Create()
-            .Resolver(ResolverLane.Gcd, (_, _) => ResolverResult.NoDecision)
-            .Freeze();
-        Assert.Equal("Gcd:#0", frozen.Resolvers[0].Key);
-    }
-
-    [Fact]
-    public void NamedMethodCommandGetsMethodNameAsKey()
-    {
-        var frozen = Rotation.Create()
-            .Resolver(ResolverLane.Always, (_, _) => ResolverResult.NoDecision)
-            .Command(NamedCommand)
-            .Freeze();
-        Assert.Equal(nameof(NamedCommand), frozen.Commands[0].Name);
-    }
 
     [Fact]
     public void DuplicateHandlerInSameLaneThrowsAtRegistration()

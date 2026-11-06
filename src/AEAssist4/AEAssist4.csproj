@@ -17,6 +17,7 @@
     <ProjectReference Include="..\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <!-- AI 公共 dll 随 Core 发布，并由 PackageAssemblyLoadContext 共享给 ACR 包。 -->
     <ProjectReference Include="..\AEAssist4.CombatRoutine.Ai\AEAssist4.CombatRoutine.Ai.csproj" />
+    <ProjectReference Include="..\AEAssist4.CombatRoutine.Timeline\AEAssist4.CombatRoutine.Timeline.csproj" />
     <ProjectReference Include="..\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
     <ProjectReference Include="..\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj"
                        OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

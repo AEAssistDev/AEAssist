@@ -11,6 +11,7 @@
     <ProjectReference Include="..\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
     <!-- AI 公共 dll 由宿主提供，不进包目录：包仍然只有一个 DLL。 -->
     <ProjectReference Include="..\AEAssist4.CombatRoutine.Ai\AEAssist4.CombatRoutine.Ai.csproj" Private="false" />
+    <ProjectReference Include="..\AEAssist4.CombatRoutine.Timeline\AEAssist4.CombatRoutine.Timeline.csproj" Private="false" />
   </ItemGroup>
 
   <!-- AEAS 门禁：文案、ImGui 直调、契约面纪律都在编译期挡。 -->

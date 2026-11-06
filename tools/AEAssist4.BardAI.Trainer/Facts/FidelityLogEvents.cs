@@ -19,7 +19,7 @@ namespace AEAssist4.BardAI.Trainer;
 public static class FidelityLogEvents
 {
     /// <summary>FFLogs v2 的状态 id 口径：`ability.guid` = 1_000_000 + 状态 id。</summary>
-    public const uint StatusGuidOffset = 1_000_000;
+    public const uint StatusGuidOffset = FidelityReplayFacts.StatusGuidOffset;
 
     /// <summary>读一条 parse 的日志事实；缺缓存/坏行/actor 不符都不抛，返回 `EventsAvailable=false`。</summary>
     public static FidelityLogData Load(string repositoryRoot, FflogsReferenceSequence parse)

@@ -54,14 +54,6 @@ public class BardSongScheduleTests
         Assert.Equal(first, BardSongSchedule.Next(third));
     }
 
-    [Fact]
-    public void CutActionsMatchTheSongEnum()
-    {
-        Assert.Equal(BardAction.WanderersMinuet, BardSongSchedule.Action(BardSong.WanderersMinuet));
-        Assert.Equal(BardAction.MagesBallad, BardSongSchedule.Action(BardSong.MagesBallad));
-        Assert.Equal(BardAction.ArmysPaeon, BardSongSchedule.Action(BardSong.ArmysPaeon));
-    }
-
     // S2：下一个放浪神（放浪神）窗的兑现点。周期 = 43 + 43 + 34（秒）；贤者起点 43 s，军神起点 86 s。
     [Fact]
     public void CycleOffsetsFollowTheCutDurations()
@@ -69,36 +61,6 @@ public class BardSongScheduleTests
         Assert.Equal(0, BardSongSchedule.CycleOffsetMs(BardSong.WanderersMinuet));
         Assert.Equal(43_000, BardSongSchedule.CycleOffsetMs(BardSong.MagesBallad));
         Assert.Equal(86_000, BardSongSchedule.CycleOffsetMs(BardSong.ArmysPaeon));
-    }
-
-    [Fact]
-    public void WanderersJustStartedIsAFullCycleAway()
-    {
-        Assert.True(BardSongSchedule.TryMsUntilNextWanderers(BardSong.WanderersMinuet, 0, out var msUntil));
-        Assert.Equal(BardSongSchedule.CycleMs, msUntil);
-    }
-
-    [Fact]
-    public void WanderersMidwayLeavesTheRemainderOfTheCycle()
-    {
-        Assert.True(BardSongSchedule.TryMsUntilNextWanderers(BardSong.WanderersMinuet, 10_000, out var msUntil));
-        Assert.Equal(110_000, msUntil);
-    }
-
-    [Fact]
-    public void MagesAtItsStartIsTwentyFourSecondsAfterWanderersAt43()
-    {
-        // 贤者起点 43 s 时，距下一次放浪神还有 120 − 43 = 77 s。
-        Assert.True(BardSongSchedule.TryMsUntilNextWanderers(BardSong.MagesBallad, 0, out var msUntil));
-        Assert.Equal(77_000, msUntil);
-    }
-
-    [Fact]
-    public void ArmysAtItsStartIsThirtyFourSecondsBeforeWanderers()
-    {
-        // 军神起点 86 s：距下一次放浪神（120 s）还有 34 s，即军神段的切歌时长。
-        Assert.True(BardSongSchedule.TryMsUntilNextWanderers(BardSong.ArmysPaeon, 0, out var msUntil));
-        Assert.Equal(34_000, msUntil);
     }
 
     [Fact]

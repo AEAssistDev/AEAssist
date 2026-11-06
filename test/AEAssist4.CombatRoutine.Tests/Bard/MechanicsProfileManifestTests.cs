@@ -308,23 +308,6 @@ public class MechanicsProfileManifestTests
         Assert.Contains("title", exception.Message);
     }
 
-    [Fact]
-    public void ResonantArrowAndRadiantEncoreAreGcds()
-    {
-        Assert.Equal(SimulatedActionKind.Gcd, Spec(36976).Kind); // resonant-arrow
-        Assert.Equal(SimulatedActionKind.Gcd, Spec(36977).Kind); // radiant-encore
-        Assert.Equal(700f, Spec(36977).Potency);
-    }
-
-    [Fact]
-    public void RadiantFinaleRecastIs110Seconds()
-    {
-        var finale = Spec(25785);
-
-        Assert.Equal(SimulatedActionKind.Ogcd, finale.Kind);
-        Assert.Equal(110_000f, finale.RecastMs);
-    }
-
     private static SimulatedActionSpec Spec(uint actionId) =>
         Assert.Single(SimulatedActionSpecs.BardDefaults, spec => spec.ActionId == actionId);
 

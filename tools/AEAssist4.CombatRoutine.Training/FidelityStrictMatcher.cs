@@ -1,4 +1,4 @@
-namespace AEAssist4.BardAI.Trainer;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// R1.4 的**严格**外部认证匹配器：与 <see cref="FidelityMeasurement"/> 的回归棘轮分开，因为两者的分母

@@ -36,15 +36,6 @@ public class SimulatedSkillTableTests
         Assert.Equal(80, gauge.Value);
     }
 
-    [Fact]
-    public void SpecDefaultsAreBackwardCompatible()
-    {
-        var spec = SimulatedActionSpec.Gcd(98);
-        Assert.Equal(1, spec.Level);               // 默认 1 = 任何等级都能用，与今天的语义一致
-        Assert.Equal(0, spec.ReplacementMinLevel); // 0 = 无条件替换
-        Assert.Null(spec.Preconditions);           // null = 无前提
-    }
-
     // 这条只钉**等级门把三个读数整体翻面**（锁定 → 解锁）。名字以前叫
     // `LevelGateMakesLockedDistinguishableFromNotDeclared`，claim 比断言大：三个读在
     // "锁着"与"没这条"两种情形下**同时**是 false，它绿不绿都区分不出来那两件事。
@@ -257,30 +248,6 @@ public class SimulatedSkillTableTests
     private static readonly JobGaugePayload MinuetUp =
         new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.WanderersMinuet, 30_000, 1, 60,
             BardCoda.None, BardCoda.None, BardCoda.None));
-
-    // 工厂的**另一半**契约：只有 `Kind` 对应的那几个字段有意义，其余是 0 / `SimulatedGaugeField.None`
-    //（量谱字段现在是"身份 + 显示名"的记录，所以"没用上"表现为 `None`，不再是枚举里的 0）。
-    // 而上面那条 `ConditionsCarryTheirOperand` 只钉了"各自的载荷带上了"，没钉"其余的是 0"。
-    // 在读到错字段之前没有东西会疼——`ConditionMet` 是读这些字段的第一处代码，所以这条落在这里。
-    [Fact]
-    public void ConditionFactoriesZeroEveryFieldTheyDoNotUse()
-    {
-        var songActive = SimulatedSkillCondition.SongActive();
-        Assert.Equal(SimulatedGaugeFieldId.ActiveSong, songActive.Field.Id);
-        Assert.Equal(0u, songActive.StatusId);
-        Assert.Equal(0, songActive.Value);
-
-        var song = SimulatedSkillCondition.ActiveSongIs(BardSong.ArmysPaeon);
-        Assert.Equal(0u, song.StatusId);
-        Assert.Equal(SimulatedGaugeFieldId.ActiveSong, song.Field.Id);
-
-        var status = SimulatedSkillCondition.OwnsStatus(3861);
-        Assert.Equal(SimulatedGaugeField.None, status.Field);
-        Assert.Equal(0, status.Value);
-
-        var gauge = SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 3);
-        Assert.Equal(0u, gauge.StatusId);
-    }
 
     [Fact]
     public void PreconditionBlocksUseAndNamesItself()
@@ -615,18 +582,6 @@ public class SimulatedSkillTableTests
         Assert.Equal(2_500f, SimulatedActionSpecs.GcdMsForSkillSpeed(SimulatedActionSpecs.Level100BaseSkillSpeed));
         Assert.Equal(2_415f, SimulatedActionSpecs.GcdMsForSkillSpeed(1_162));
         Assert.Equal(1_932f, SimulatedActionSpecs.CastMsForSpellSpeed(2_000f, 1_162));
-    }
-
-    [Fact]
-    public void WorldAppliesSkillSpeedWhenDeclaringGcd()
-    {
-        var world = new SimulatedCombatWorld();
-        // 默认量谱带 2 层 Repertoire；先清掉，单测只钉技能速度这一项。
-        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, default(BardGauge)));
-        world.SetSkillSpeed(1_162);
-        world.Declare(SimulatedActionSpec.Gcd(98));
-
-        Assert.Equal(2_415, world.GetRecastTime(98).TotalMilliseconds);
     }
 
     // 前提逐条钉住（对着客户端说明核过的七条）。

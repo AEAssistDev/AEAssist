@@ -55,23 +55,23 @@ HP 外推式：`current × 观测窗口 / (earlier − current)`，中间量用 
 
 # DoT 黑名单
 
-- 时间轴声明「不可施加 DoT」的 `dataId`（`BardTimeline.DotBlacklist`、`BardTimeline.IsDotBlacklisted`，`BardTimeline.cs:69-82`）。
-- 适配器只搬 `DotBlacklist[i].DataId`（`BardTimelineAdapter.cs:35-37`）。
+- 时间轴声明「不可施加 DoT」的 `dataId`（`CombatTimeline.DotBlacklist`、`CombatTimeline.IsDotBlacklisted`）。
+- 构造时只搬 `DotBlacklist[i].DataId`。
 - 硬约束：三条 DoT 动作不进候选——`kernel.IsLegal` 拒（`BardPlanningKernel` 的目标侧判据）+ `GreedyCandidates.Collect` 的位过滤；世界侧也拒绝。
 - 测试：`DotBlacklistRemovesAllThreeDotActionsFromThePolicyCandidates`（`BardTargetModelTests`）。
 
 # 时间轴消费
 
-`BardTimeline` 是外部输入：若干限制窗口 + 可选 `FightEndMs` + 目标表 + DoT 黑名单（`BardTimeline.cs:27-61`）。
+`BardTimeline : CombatTimeline` 是外部输入：限制窗口 + 可选 `FightEndMs` + 目标表 + DoT 黑名单 + 爆发时段。通用查询全部在 `src/AEAssist4.CombatRoutine.Timeline/CombatTimeline.cs`，诗人子类只增加按 `BardState` 取当前时刻的 `NowMs`。
 
-| 输入 | 是否进入 `BardTimeline` | 出处 |
+| 输入 | 是否进入 `BardTimeline` | 说明 |
 |---|---|---|
-| 不可选中 / 锁行动 / 免疫窗口 | 是；`PlayerDead` 映射成 `ActionLocked` | `BardTimelineAdapter.cs:19-33`、`:28-29` |
-| 战斗总长 `LengthMs` | 是，转成 `FightEndMs`；≤ 0 时为 null | `BardTimelineAdapter.cs:39-43` |
-| 目标表 | 是，原样带上，绑定 live actor 由观测层做 | `BardTimelineAdapter.cs:39-43` |
-| DoT 黑名单 | 是 | `BardTimelineAdapter.cs:35-37` |
-| `TimelineSchedule.BurstWindows`（爆发开 / 关时段） | **否**；适配器不读、`BardTimeline` 也没有这个字段 | `BardTimelineAdapter.cs:14-44` |
+| 不可选中 / 锁行动 / 免疫窗口 | 是；`PlayerDead` 折算成 `ActionLocked` | 基类构造时归一化 |
+| 战斗总长 `LengthMs` | 是，转成 `FightEndMs`；≤ 0 时为 null | 估计值 |
+| 目标表 | 是，原样带上 | 绑定 live actor 由观测层做 |
+| DoT 黑名单 | 是 | `DotBlacklist[i].DataId` |
+| `TimelineSchedule.BurstWindows` | 是 | 由 `BurstAllowanceAt` 查询 |
 
-时基：窗口的 t=0 是战斗开始；查询一律走 `BardTimeline.NowMs`，优先 `BardState.TimelineElapsedMs`，没有这条事实才退回 `ElapsedMs`（`BardTimeline.cs:177-179`、`BardState.cs:61-66`）。没有时间轴时是 `BardTimeline.Empty`（`BardTimeline.cs:24-25`），开窗只看固定队友相位。
+时基：窗口的 t=0 是战斗开始；查询一律走 `BardTimeline.NowMs`，优先 `BardState.TimelineElapsedMs`，没有这条事实才退回 `ElapsedMs`。没有时间轴时是 `BardTimeline.Empty`，开窗只看固定队友相位。
 
 生产接线：`BardAiRotationEntry` 从宿主 `ICombatTimeline` 取当前快照，缺省 `Empty` 并打一条可见日志，两条 lane 每帧检查换轴（`BardAiRotationEntry.RefreshTimeline`）。测试：`AdapterMapsWindowsAndSupportsTheCombinedTimelineClock`、`AdapterMapsTargetsAndDotBlacklistWithoutInventingBinding`、`TimelineClockPrefersCombatElapsedButFallsBackToElapsedWithoutATimeline`、`RotationEntryProjectsTheHostTimelineIntoThePolicy`（`BardTimelineWiringTests`）。

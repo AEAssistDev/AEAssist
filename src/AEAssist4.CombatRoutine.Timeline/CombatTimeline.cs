@@ -1,0 +1,150 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.CombatRoutine.Timeline;
+
+/// <summary>
+/// 通用战斗时间轴：限制窗口、目标表、DoT 黑名单、爆发时段与战斗总长。
+/// 只做纯数据查询，不含职业语义；职业包按需在子类上增加自己的查询。
+/// </summary>
+public class CombatTimeline
+{
+    private readonly TimelineSegment[] _windows;
+    private readonly TimelineTarget[] _targets;
+    private readonly uint[] _dotBlacklist;
+    private readonly TimelineBurstWindow[] _burstWindows;
+
+    /// <summary>空时间轴：没有任何窗口、目标或黑名单，所有查询都返回“不知道”。</summary>
+    public static CombatTimeline Empty { get; } = new([], null);
+
+    /// <summary>从各表构造；列表会被复制。</summary>
+    protected CombatTimeline(
+        IReadOnlyList<TimelineSegment> windows,
+        long? fightEndMs = null,
+        IReadOnlyList<TimelineTarget>? targets = null,
+        IReadOnlyList<uint>? dotBlacklist = null,
+        IReadOnlyList<TimelineBurstWindow>? burstWindows = null)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        _windows = windows.ToArray();
+        _targets = targets is null ? [] : targets.ToArray();
+        _dotBlacklist = dotBlacklist is null ? [] : dotBlacklist.ToArray();
+        _burstWindows = burstWindows is null ? [] : burstWindows.ToArray();
+        FightEndMs = fightEndMs;
+    }
+
+    /// <summary>
+    /// 从宿主发布的时间轴快照构造。
+    /// <see cref="TimelineWindowFlags.PlayerDead"/> 对“能不能出手”等价于锁行动，
+    /// 这里统一折算成 <see cref="TimelineWindowFlags.ActionLocked"/>；死亡清 buff 的语义不在此层。
+    /// </summary>
+    protected CombatTimeline(TimelineSchedule schedule)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+
+        _windows = new TimelineSegment[schedule.Segments.Count];
+        for (var index = 0; index < _windows.Length; index++)
+        {
+            var segment = schedule.Segments[index];
+            var flags = segment.Window;
+            if ((flags & TimelineWindowFlags.PlayerDead) != 0)
+                flags = (flags & ~TimelineWindowFlags.PlayerDead) | TimelineWindowFlags.ActionLocked;
+            _windows[index] = new TimelineSegment(segment.StartMs, segment.EndMs, flags);
+        }
+
+        _targets = schedule.Targets.ToArray();
+        _dotBlacklist = new uint[schedule.DotBlacklist.Count];
+        for (var index = 0; index < _dotBlacklist.Length; index++)
+            _dotBlacklist[index] = schedule.DotBlacklist[index].DataId;
+        _burstWindows = schedule.BurstWindows.ToArray();
+
+        FightEndMs = schedule.LengthMs > 0 ? schedule.LengthMs : null;
+    }
+
+    /// <summary>从快照构造；null 返回 <see cref="Empty"/>。</summary>
+    public static CombatTimeline FromSchedule(TimelineSchedule? schedule)
+        => schedule is null ? Empty : new CombatTimeline(schedule);
+
+    /// <summary>限制窗口，按构造顺序；查询不要求有序。</summary>
+    public IReadOnlyList<TimelineSegment> Windows => _windows;
+
+    /// <summary>目标表；空表示没有声明目标。</summary>
+    public IReadOnlyList<TimelineTarget> Targets => _targets;
+
+    /// <summary>无法被施加 DoT 的 data id。</summary>
+    public IReadOnlyList<uint> DotBlacklist => _dotBlacklist;
+
+    /// <summary>时间轴声明的爆发允许/禁止时段；空表示没有声明。</summary>
+    public IReadOnlyList<TimelineBurstWindow> BurstWindows => _burstWindows;
+
+    /// <summary>整场时长（毫秒）；null 表示不知道。它是估计值，不是真值。</summary>
+    public long? FightEndMs { get; }
+
+    /// <summary>没有任何窗口；仍可能提供总长、目标表或黑名单。</summary>
+    public bool IsEmpty => _windows.Length == 0;
+
+    /// <summary>有没有任何可用事实（窗口、总长、目标表、黑名单或爆发时段）。</summary>
+    public bool HasFacts => _windows.Length > 0
+                            || FightEndMs is not null
+                            || _targets.Length > 0
+                            || _dotBlacklist.Length > 0
+                            || _burstWindows.Length > 0;
+
+    /// <summary>这个 data id 是否在 DoT 黑名单上；只认声明。</summary>
+    public bool IsDotBlacklisted(uint dataId)
+    {
+        for (var index = 0; index < _dotBlacklist.Length; index++)
+        {
+            if (_dotBlacklist[index] == dataId)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 这一时刻是否落在任一带指定标志的窗口里（半开区间 [start, end)）。
+    /// </summary>
+    public bool IsInside(long nowMs, TimelineWindowFlags mask)
+    {
+        for (var index = 0; index < _windows.Length; index++)
+        {
+            ref readonly var window = ref _windows[index];
+            if ((window.Window & mask) == 0)
+                continue;
+            if (nowMs >= window.StartMs && nowMs < window.EndMs)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 这一时刻时间轴有没有要求开/关爆发：true = 要求开，false = 要求关，null = 没说话。
+    /// 未声明任何爆发时段返回 null；Forbidden 压过 Allowed；声明了 Allowed 但未命中则窗外禁开；
+    /// 只声明 Forbidden 但未命中则退回 null。
+    /// </summary>
+    public bool? BurstAllowanceAt(long nowMs)
+    {
+        if (_burstWindows.Length == 0)
+            return null;
+
+        var allowed = false;
+        var hasAllowed = false;
+        for (var index = 0; index < _burstWindows.Length; index++)
+        {
+            ref readonly var window = ref _burstWindows[index];
+            if (window.Mode == TimelineBurstMode.Allowed)
+                hasAllowed = true;
+            if (nowMs < window.StartMs || nowMs >= window.EndMs)
+                continue;
+            if (window.Mode == TimelineBurstMode.Forbidden)
+                return false;
+            allowed = true;
+        }
+
+        if (allowed)
+            return true;
+
+        return hasAllowed ? false : null;
+    }
+}

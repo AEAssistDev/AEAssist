@@ -1,4 +1,6 @@
+using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.Simulation;
+using System.Runtime.CompilerServices;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -155,15 +157,6 @@ public sealed record FidelityLogData(
 }
 
 /// <summary>
-/// 日志里一次 DoT 施加/刷新打开的区间：`[StartMs, EndMs)`（同一状态、同一目标的下一次事件或战斗结束）。
-/// `TargetId` 是 FFLogs 的 actor id（不是世界 object id）。
-/// </summary>
-public readonly record struct FidelityDotWindow(uint StatusId, long TargetId, long StartMs, long EndMs);
-
-/// <summary>日志里的一跳 DoT 伤害（已按 时刻/状态/目标 去重）。</summary>
-public readonly record struct FidelityLogTick(uint StatusId, long TargetId, long AtMs);
-
-/// <summary>
 /// 一条原始 `cast` 事件的身份。`Line` 是 `events.jsonl` 里的 1 基行号（分页重复行会各占一行），
 /// 它是"这条证据在原始文件里的位置"，比对账表里的任何计数都更能定位问题。
 /// </summary>
@@ -185,40 +178,8 @@ public readonly record struct FidelityTargetabilityUpdate(
     long AtMs,
     bool Targetable);
 
-/// <summary>
-/// 日志里诗人自身 buff 的一段 on 区间：`applybuff`/首个 `refreshbuff` 打开、`removebuff` 或战斗结束关闭。
-///
-/// `StartObserved=false` 表示这段是**一条 refreshbuff 开的**（真正的 applybuff 在观测窗之外或没被记录），
-/// 起点只是下界，不能拿它去和世界的起点比 ±300 ms——这类区间单独报 `unanchored`。
-/// `AnchoredStartMs` 是**施加动作的 `cast` 事件时刻**（在同一动作 id、1000 ms 内向前找最近的一发）：
-/// 日志的 `applybuff` 比 `cast` 晚约一个动画锁（实测 141 的 p50 = −624 ms），拿 `applybuff` 当起点
-/// 会把整类自身 buff 判成"世界早 600 ms"。门用动作锚点比，`applybuff` 的偏差只作诊断。
-/// </summary>
-public readonly record struct FidelityBuffInterval(
-    uint StatusId,
-    long StartMs,
-    long EndMs,
-    bool StartObserved = true,
-    long? AnchoredStartMs = null);
-
 /// <summary>日志里出现、但 B6 buff 门不建模的自身 buff（只计数，不进分母）。</summary>
 public readonly record struct FidelityUnmodelledBuff(uint StatusId, int Applied, int Refreshed);
-
-/// <summary>
-/// 日志里的一条直伤：动作 id（= 日志的 `ability.guid`，**不是**状态 id）与相对时刻。
-///
-/// 不带目标：`critical-mapping` 问的是"这一发直伤世界有没有打出来"，不是"打在谁身上"——
-/// 后者已经是 cast 那本账的事（`StrictMatcher` 里按目标一对一）。
-///
-/// **带包号**（`PacketId`，`0` = 日志没给）：FFLogs 对 AoE 能力**按目标各记一条** `damage`
-/// （同 `packetID`、不同 `targetID`、时间戳相差 132–268 ms），而世界一次 `TryUseAction` 只结算一条。
-/// 包号是唯一能把"一次发动"从"多次命中"还原回来的证据；不带它，两边的"一发"定义就不同
-/// （见 `docs/ai-acr/negative-results.md` 第 57 节）。
-/// </summary>
-public readonly record struct FidelityLogDamage(uint ActionId, long AtMs, long PacketId = 0);
-
-/// <summary>日志里的死亡事件（actor id + 相对时刻）：DoT 多余跳的"目标已死"归因用。</summary>
-public readonly record struct FidelityLogDeath(long TargetId, long AtMs);
 
 /// <summary>
 /// 一次 proc 发放的**因果证据强度**。等级只由证据本身决定，不由"离哪一发最近"决定。
@@ -279,4 +240,19 @@ public readonly record struct FidelityProcGrantDiagnostics(
     public string Describe() => string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
         $"grants=exact {PacketExact} single {SingleEvidence} ambiguous {Ambiguous} unmatched {Unmatched} share={UnattributedShare:0.0000}");
+}
+
+/// <summary>
+/// 把诗人事实装进通用测量层。模块加载时执行一次；换职业时改这里，而不是改 `FidelityMeasurement`。
+/// </summary>
+internal static class FidelityProfileBootstrap
+{
+    /// <summary>设置测量层使用的职业 profile。</summary>
+    [ModuleInitializer]
+    internal static void Initialize() =>
+        FidelityMeasurement.Profile = new FidelityProfile(
+            FidelityLogData.DotStatuses,
+            [FidelityLogData.AutoAttackActionId],
+            FidelityLogData.CertifiedBuffStatuses,
+            BardActions.DeliberatelyExcludedActionIds);
 }

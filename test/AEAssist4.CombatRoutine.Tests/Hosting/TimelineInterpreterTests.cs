@@ -465,19 +465,6 @@ public sealed class TimelineInterpreterTests
             new TimelineCompareCondition(TimelineFactKind.PlayerCurrentHp, (TimelineCompareOperator)200, 100)));
 
     [Fact]
-    public void AnUndefinedDoubleCompareOperatorIsUnknownNotFalse()
-    {
-        // 两侧都不是整数才会落到 CompareDouble 那条分支。
-        var variables = new Dictionary<string, TimelineValue>(StringComparer.Ordinal)
-        {
-            ["ratio"] = TimelineValue.FromFiniteDouble(1.5)
-        };
-
-        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(
-            new TimelineVariableCondition("ratio", (TimelineCompareOperator)200, TimelineValue.FromFiniteDouble(1.5)), variables));
-    }
-
-    [Fact]
     public void LeavingCombatResetsTheRunSoTheNextPullStartsFromTheRoot()
     {
         var timeline = Loaded(

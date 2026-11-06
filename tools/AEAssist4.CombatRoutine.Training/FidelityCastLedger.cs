@@ -1,6 +1,6 @@
 using AEAssist4.Simulation;
 
-namespace AEAssist4.BardAI.Trainer;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// 一条原始 cast 事件的证据：日志里的目标 actor、包号、源行号。
@@ -329,7 +329,7 @@ public static class FidelityCastLedger
                 && attempt.IsGcd == entry.IsGcd
                 && string.Equals(attempt.Reason, "skipped", StringComparison.Ordinal))
             {
-                return DirectWorldReplay.IsDeliberatelyExcluded(entry.ActionId)
+                return FidelityMeasurement.Profile.IsDeliberatelyExcluded(entry.ActionId)
                     ? $"the replay skipped action {entry.ActionId} at {entry.AtMs} ms on purpose: "
                       + "the package deliberately keeps it out of the decision space (see BardActions.DeliberatelyExcludedActionIds), "
                       + "so the cast stays in the denominator and counts against recall"
@@ -348,7 +348,7 @@ public static class FidelityCastLedger
             if (attempt.Accepted
                 || attempt.ActionId != entry.ActionId
                 || attempt.IsGcd != entry.IsGcd
-                || !string.Equals(attempt.Reason, DirectWorldReplay.StrandedQueueReason, StringComparison.Ordinal))
+                || !string.Equals(attempt.Reason, FidelityReplayFacts.StrandedQueueReason, StringComparison.Ordinal))
             {
                 continue;
             }

@@ -17,14 +17,14 @@ namespace AEAssist4.BardAI.Fidelity;
 /// </summary>
 public sealed class FidelityGateTests
 {
-    private const uint BattleVoice = 141;
+    private static readonly uint BattleVoice = JobIds.Current.Statuses.BattleVoice;
     /// <summary>鹰眼：由武器技能给的自身 proc，认证侧必须能读到它的 apply/remove 区间。</summary>
-    private const uint HawksEye = 3_861;
+    private static readonly uint HawksEye = JobIds.Current.Statuses.HawksEye;
     /// <summary>纷乱箭：与鹰眼互斥来源的另一条 proc，10 s。</summary>
-    private const uint StraightShotReady = 128;
-    private const uint CausticBite = 1_200;
-    private const uint Stormbite = 1_201;
-    private const long BossActor = 46;
+    private static readonly uint StraightShotReady = JobIds.Current.Statuses.StraightShotReady;
+    private static readonly uint CausticBite = JobIds.Current.Statuses.CausticBite;
+    private static readonly uint Stormbite = JobIds.Current.Statuses.Stormbite;
+    private static readonly long BossActor = JobIds.Current.Actor("fidelityGate", "boss");
 
     static FidelityGateTests() => TrainingWorld.Configure(allowResearch: true);
 

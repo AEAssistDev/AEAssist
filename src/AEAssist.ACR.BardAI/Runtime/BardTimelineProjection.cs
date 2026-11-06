@@ -106,10 +106,10 @@ public static class BardTimelineProjection
     /// 把时间轴窗口表转成事件。
     ///
     /// <para>
-    /// 三档标志对应两种事件：<see cref="BardTimelineFlags.Untargetable"/> 写成
+    /// 三档标志对应两种事件：<see cref="TimelineWindowFlags.Untargetable"/> 写成
     /// <see cref="PlanTimelineEventKind.UntargetableWindow"/>，
-    /// <see cref="BardTimelineFlags.ActionLocked"/> 写成 <see cref="PlanTimelineEventKind.ActionLockWindow"/>。
-    /// <see cref="BardTimelineFlags.Invulnerable"/> **暂不投影**：它影响的是"这一发有没有伤害"，
+    /// <see cref="TimelineWindowFlags.ActionLocked"/> 写成 <see cref="PlanTimelineEventKind.ActionLockWindow"/>。
+    /// <see cref="TimelineWindowFlags.Invulnerable"/> **暂不投影**：它影响的是"这一发有没有伤害"，
     /// 而收益模型里没有无敌这个量；写成不可选中会把"能打但打不出伤害"错判成"打不到"，
     /// 那会让搜索在免疫窗口里连 DoT 都不肯续，方向是错的。这是本投影的已知缺口。
     /// </para>
@@ -150,7 +150,7 @@ public static class BardTimelineProjection
                 continue;
 
             var subject = PlanTargetId.None;
-            if ((window.Flags & BardTimelineFlags.Untargetable) != 0)
+            if ((window.Window & TimelineWindowFlags.Untargetable) != 0)
             {
                 Offer(ref state, PlanTimelineEventKind.UntargetableWindow, start, end, subject,
                     PlanFactStamp.Observed, ref written, ref dropped);
@@ -158,7 +158,7 @@ public static class BardTimelineProjection
                 NoteMilestone(end, ref nextMilestoneMs);
             }
 
-            if ((window.Flags & BardTimelineFlags.ActionLocked) != 0)
+            if ((window.Window & TimelineWindowFlags.ActionLocked) != 0)
             {
                 Offer(ref state, PlanTimelineEventKind.ActionLockWindow, start, end, subject,
                     PlanFactStamp.Observed, ref written, ref dropped);

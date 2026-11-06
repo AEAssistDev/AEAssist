@@ -35,8 +35,13 @@
 - `test/AEAssist4.Simulation`：重放的对象。
 - `tools/AEAssist4.BardAI.Data`：被边界测试断言的那个程序集。
 - `src/AEAssist4.BardAI.Codegen`：只为在进程内调 `Program.Main(["--verify", ...])`；不是数据边界的一部分。
-- `tools/AEAssist4.BardAI.Trainer`：保真度测量/对齐/报告实现；测试直接调它的纯函数与 `BuildReport`（`InternalsVisibleTo`）。
+- `tools/AEAssist4.CombatRoutine.Training`：通用保真测量/对齐/认证实现；本工程只放诗人场景与断言。
+- `tools/AEAssist4.BardAI.Trainer`：诗人侧日志读取、重放与报告入口。
 - `src/AEAssist.ACR.BardAI`：诗人包的动作目录与调优先验；职业事实在 `AEAssist4.CombatRoutine.Ai`，世界与包共享同一份类型。
+
+## 职业 id
+
+`Scenarios/brd-ids.json` 是测试用的职业 id 表，由 `JobIds.cs` 从输出目录加载；测试只引用语义名。换职业时换 JSON 与场景类，不改测量实现。
 
 ## 本地约定
 

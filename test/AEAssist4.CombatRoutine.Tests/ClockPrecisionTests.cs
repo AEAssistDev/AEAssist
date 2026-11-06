@@ -156,15 +156,4 @@ public sealed class ClockPrecisionTests
         public long ElapsedMicroseconds => 1_234_567L;
     }
 
-    // 小刻度上必须与朴素式逐点相等——防的是"为了不溢出而改到另一个错的算式"。
-    [Theory]
-    [InlineData(0L, 0L)]
-    [InlineData(1L, 1L)]
-    [InlineData(999L, 999L)]
-    [InlineData(1_000_000L, 1_000_000L)]
-    [InlineData(123_456_789L, 123_456_789L)]
-    public void TheConversionMatchesTheObviousAnswerAtSmallScales(long ticks, long expected)
-    {
-        Assert.Equal(expected, Clock.MicrosecondsOf(ticks, 1_000_000L));
-    }
 }

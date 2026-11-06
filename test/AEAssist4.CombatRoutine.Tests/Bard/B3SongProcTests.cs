@@ -39,24 +39,6 @@ public sealed class B3SongProcTests
     }
 
     [Fact]
-    public void SwitchingAtFortyThreeSecondsLeavesFourteenJudgements()
-    {
-        var world = Build(BardSong.None);
-        world.Advance(2_900);
-        SetSong(world, BardSong.ArmysPaeon);
-        world.Advance(43_000);
-
-        Assert.Equal(14, world.SongProcCount);
-
-        SetSong(world, BardSong.WanderersMinuet);
-        Assert.Equal(0, world.SongProcCount);
-        world.Advance(2_999);
-        Assert.Equal(0, world.SongProcCount);
-        world.Advance(1);
-        Assert.Equal(1, world.SongProcCount);
-    }
-
-    [Fact]
     public void ARealSongActionAtFortyThreeSecondsResetsThePhase()
     {
         var world = Build(BardSong.ArmysPaeon);

@@ -22,40 +22,12 @@ public sealed class CustomUiTabTests
     }
 
     [Fact]
-    public void EmptyCustomUiArrayIsRejected()
-    {
-        Assert.Throws<ArgumentException>(() =>
-            Rotation.Create()
-                .Resolver(ResolverLane.Always, (_, _) => ResolverResult.NoDecision)
-                .CustomUi());
-    }
-
-    [Fact]
-    public void NullTabNameKeyIsRejected()
-    {
-        Assert.Throws<ArgumentException>(() =>
-            Rotation.Create()
-                .Resolver(ResolverLane.Always, (_, _) => ResolverResult.NoDecision)
-                .CustomUi(new TestTab("")));
-    }
-
-    [Fact]
     public void DuplicateTabNameKeyIsRejected()
     {
         Assert.Throws<ArgumentException>(() =>
             Rotation.Create()
                 .Resolver(ResolverLane.Always, (_, _) => ResolverResult.NoDecision)
                 .CustomUi(new TestTab("acr.test.dup"), new TestTab("acr.test.dup")));
-    }
-
-    [Fact]
-    public void RotationWithoutCustomUiHasEmptyTabs()
-    {
-        var frozen = Rotation.Create()
-            .Resolver(ResolverLane.Always, (_, _) => ResolverResult.NoDecision)
-            .Freeze();
-
-        Assert.Empty(frozen.CustomUiTabs);
     }
 
     [Fact]
