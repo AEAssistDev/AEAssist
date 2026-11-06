@@ -54,6 +54,28 @@ public static class GreedyCandidates
             if (verdict is BardDirectiveVerdict.Skip)
                 continue;
             var isFire = verdict is BardDirectiveVerdict.Fire;
+
+            // **外部时间轴的窗禁**（协议硬掩码，不是决策）：轴里声明了爆发时段、而此刻不在允许段内时，
+            // 四个开关一律不进候选域。
+            //
+            // 旧链把这一条放在内核的候选域里（`BardPlanningKernel` 的窗外门），L1 不复用那个域，
+            // 所以必须在这里再判一次——否则"轴里禁止爆发"会被 L2 的位直接压过去，写轴的人以为
+            // 自己关掉了爆发、实际一发不落。判据只读 `PlannerState` 的两个字段，与内核同源：
+            // `BurstWindowKnown == false`（没报）时不参与，与那一道门逐位一致。
+            if (state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(spec))
+                continue;
+
+            // **换歌门的结构部分**（同样不是决策）：歌还在唱时，"还没到该切的时刻"或"切的不是周期里的
+            // 下一首"这两种换歌不进候选域。
+            //
+            // 这一条必须保留，理由是算术上的：歌 45 秒、复唱 120 秒，提前切掉等于把剩下那 20 多秒
+            // 白烧——三首歌在 35 秒内被烧完后会有 40 秒完全无歌（实测：L2 的 Song 位一亮，L1 就抓
+            // 当前唯一合法的那个歌名按下去，21.3 秒切一次）。L1 估不出这个代价（歌是零威力动作，
+            // 收益在后续覆盖上），所以只能由门挡，与旧链同一份判据、同一个类。
+            //
+            // "要不要在到点之后唱"仍归 L2 的 Song 位：门只回答"还没到点"。
+            if (!BardSongCutGate.ShouldOffer(in state, spec))
+                continue;
             var isAoe = (definition.Tags & BardActionTag.Aoe) != 0;
 
             if (BardActionTable.RequiresHostileTarget(spec))

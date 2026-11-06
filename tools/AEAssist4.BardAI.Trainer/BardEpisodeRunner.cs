@@ -42,41 +42,21 @@ public readonly record struct EpisodeOptions(
     // E1：观察窗（窗内期望伤害读数的差分区间）。null/空 = 不拍快照、读数逐位不变；
     // 窗与窗可以不相邻。**只读**——加不加它都不改决策。
     IReadOnlyList<(long StartMs, long EndMs)>? WatchWindows = null,
-    // P4b：束搜索的深度 / 束宽（--beam-depth= / --beam-width=）。默认值就是包内的默认（8 / 8），
-    // 只用来扫"视界够不够长"；不给这两个开关时读数与 P3b 逐位相同。
-    int BeamDepth = BardSequenceSearch.DefaultDepth,
-    int BeamWidth = BardSequenceSearch.DefaultBeamWidth,
-    // P2b：开窗时机（--window-plan=off|auto）。Auto（默认）= 由 BardWindowPlanner 算窗口起点；
-    // Off = P3b（到期就交）。只在 --lookahead=beam 下有效。
-    BardWindowPlan WindowPlan = BardPolicy.DefaultWindowPlan,
-    // B：歌轴（--song-plan=off|auto）。Off（默认）= 只在没歌在唱时唱歌，三首各跑满 45 秒，
-    // 与改造前逐位相同；Auto = 放浪神复唱就绪且规划窗落在覆盖范围内时重唱放浪神（可顶掉当前歌）。
-    // 只在 --lookahead=beam 且 --window-plan=auto 下有效。
-    BardSongPlan SongPlan = BardPolicy.DefaultSongPlan,
-    // 诊断（P2b-fix3）：把某一轮爆发窗钉死在指定绝对时刻（毫秒，0 = 关）。
-    // 训练器 --force-window-ms=（要 --allow-research），只给 free 第二窗的强制对照实验用。
-    long ForceWindowMs = 0,
+    // B：歌轴（--song-plan=off|auto）。只影响**复活后要不要主动续歌**：正常循环换哪首歌由 L2 的
+    // Song 位决定，不读这里。Off = 复活后不主动续，等下一次决策自然唱。
+    BardSongPlan SongPlan = BardSongPlan.Auto,
     // A2：KPI 采样（`--kpi`，默认 false）。**关掉时行为与读数逐位不变**；打开只是多记一份只读采样环，
     // 不参与决策、不进目标。手写/重放臂没有策略观测面，开了也采不到（`EpisodeResult.KpiSamples` 为 null）。
     bool CollectKpi = false,
     // C5：训练期扰动种子（`train --perturb=<seed>`）。null = 关，**评估路径恒为 null**。
     // 非 null 时 `Run` 用 `TrainingPerturbation.For(seed, 场景)` 落地偏移；eval/run/trace 的 CLI 直接拒绝它。
     int? PerturbSeed = null,
-    // D6：束搜索的两个结构整数（--ogcd-per-slot= / --gcd-branches=）。默认值就是包内常量
-    // （2 / 6），不给这两个开关时读数逐位不变。它们只改搜索的展开面，不改任何世界/阈值。
-    int OgcdPerSlot = BardSequenceSearch.OgcdPerSlot,
-    int GcdBranches = BardSequenceSearch.GcdBranches,
     // 倒计时：非 null 时世界以"还有这么多毫秒开怪"起步（`InCombat = false` + 倒计时读数）。
     // null（默认）= 直接以开打态起步，读数与引入前逐位相同。
     //
     // 存在的理由：倒计时期间的出手现在全由规划器算（`PlannerState.InCountdown` +
     // `BardPlanningKernel` 的预拉门），而那条路径只有在世界真的报倒计时时才被走到。
-    long? CountdownMs = null,
-    // 候选级线性先验（--candidate-prior=<json>）。
-    // null（默认）= 不装，桥的行为与引入前逐位相同；非 null 时桥在搜索之后用它给候选域打分，
-    // 首选领先超过余量就替换方案首步（见 `BardPlannerBridge.ApplyCandidatePrior`）。
-    // 它不进估值、不进 `IsLegal`、不进搜索预算——只做首步的最后一道选择。
-    BardCandidatePrior? CandidatePrior = null)
+    long? CountdownMs = null)
 {
 }
 

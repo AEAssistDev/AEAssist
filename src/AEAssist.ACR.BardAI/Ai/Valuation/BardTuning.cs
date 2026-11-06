@@ -9,7 +9,7 @@ namespace AEAssist.ACR.BardAI.Ai;
 /// **9 维有决策侧的消费者**（2026-10-25 接线，见各字段注释）：θ → `BardDamageModel.ObjectiveDamage`
 /// 与 `BardWindowPlanner.WindowScore`；倍率比 → `IronJawsDue`；
 /// 压窗 → `ApexArrowDue`；余量 → `PitchPerfectDue`；提前量 → 开窗门；死区 → `ChooseWindowStart`；
-/// 两个溢出价 → `BardRollout` 的量谱结算；分支上限 → `CollectOgcdOptions`。
+/// 两个溢出价 → 旧链 `BardRollout` 的量谱结算；分支上限 → `CollectOgcdOptions`（都已在 T4 删除）。
 /// `DotRefreshWindowMs` 在决策侧无消费者（X4，见 `docs/ai-acr/open-gaps.md` 第 8 条，保留只为 10 维基因组兼容）。
 /// **单位是"实际值"，不是权重数组里的原始系数**：换算只发生在消费点（例如
 /// <see cref="BardValuation.FromTuning"/> 对 DoT 刷新窗夹取一次），训练器搜的就是它真正想要的数。
@@ -55,7 +55,7 @@ public readonly record struct BardTuning
     public float RepertoireOverflowPrice { get; init; } = 140f;
 
     /// <summary>
-    /// oGCD 集合枚举的上限（1..<see cref="BardSequenceSearch.MaxOgcdOptions"/>，现值 4）：搜索每槽把纯伤害
+    /// oGCD 集合枚举的上限（1..4，现值 4）：旧链搜索每槽把纯伤害
     /// oGCD 枚举成几个变体（算力/质量权衡）。生成之后按它截断，排序与筛选准则不变。
     /// </summary>
     public int OgcdSetBranches { get; init; } = 4;

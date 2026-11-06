@@ -10,13 +10,13 @@ dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --out
 
 结果写到 `artifacts/CombatRoutineBenchmarks/benchmark-results.json` 和 `benchmark-results.md`。报告必须同时保存 runtime、x64、TieredPGO、Server GC、预热与测量帧数。
 
-除全体帧的分布外，报告另有一张 **Heavy frames and liveness** 表：声明了「这一帧是高压帧」的档（当前只有 `replan high-pressure frames`）在这里单列高压帧数、占比、**高压帧 p99 与 max**、无方案率与该档的判据读数。这样分表的理由是审查 §6.5 的两条硬要求——不能用大量 idle 帧压低 p99，且「无方案率」不是耗时、混进纳秒列会让那一格失去单位。
+除全体帧的分布外，报告另有一张 **Heavy frames and liveness** 表：声明了「这一帧是高压帧」的档（当前只有 `two-layer decisions`）在这里单列高压帧数、占比、**高压帧 p99 与 max**、无方案率与该档的判据读数。这样分表的理由是审查 §6.5 的两条硬要求——不能用大量 idle 帧压低 p99，且「无方案率」不是耗时、混进纳秒列会让那一格失去单位。
 
 机器不同不能只按绝对纳秒比较：先比较同机前后结果和分配，再解释延迟变化。分配是回归信号，延迟不是——同机重跑的 mean 能在 30% 幅度上摆动（`action lookup` 实测在 2701.05 与 2140.87 之间），拿它当阈值就是噪声门禁。
 
 这条命令同时是门禁：它拿 `test/AEAssist4.CombatRoutine.Benchmarks/Assets/benchmark-baseline.json` 里的 `B/frame` 逐档比对，超"相对 +20% 或绝对 +0.05 B/frame"（两条同时满足才算超）即 exit 1，基线文件缺失同样 exit 1。只比分配，不比耗时。判定语义见 [发布与客户端基线](combat-routine-release-baseline.md)；发布集共 14 档（清单见下表）。
 
-**`replan high-pressure frames` 不在分配门禁里**（`Program.cs` 的 `SpeedBoundProfile`）。它的每次搜索跑多少节点由**计算时钟**决定——本机 800µs 预算换约 330 个节点，机器越快展开越多、分配越多。拿它做 `B/frame` 阈值等于用一台机器的速度当门禁，正好违反上面"分配是回归信号、延迟不是"那条。它仍然被测量、仍然出现在报告里，价值在高压帧的耗时尾部。
+**14 档全部在分配门禁里**（`Program.cs`）。T4 之后没有"按计算时钟展开节点"的档了：两层的每步都是确定量（一次投影 + 一次位判定 + 遍历 28 条候选），分配合法地构成回归信号，所以原来的豁免分支（`SpeedBoundProfile`）连同它服务的 `replan high-pressure frames` 档一起删除。如果将来再引入预算型搜索，豁免的口径要重新论证，不能直接照抄。
 
 ## 判读规则
 
@@ -45,25 +45,24 @@ dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --out
 | action lookup | 0.00 | 2393.76 | 8300 | 9700 | 304500 |
 | status lookup | 0.00 | 4605.60 | 13200 | 13500 | 244900 |
 | timeline tree advance | 0.00 | 318.22 | 400 | 400 | 210000 |
-| replan high-pressure frames | （不设门禁） | 54426.01 | 804300 | 809200 | 1092200 |
+| two-layer decisions | 4333.00 | 12192.58 | 24000 | 53200 | 6406000 |
 
 分配这一列是结论，延迟列不构成回归信号（同机重跑的 mean 能在 30% 幅度上摆动）。
 
 整体帧的 `max` 一列普遍在十几万到四十万纳秒（0.15–0.4 ms），那是系统的抢占与 JIT 抖动，不是这条路径的固有成本——它恰恰说明**为什么 max 必须与 p99 分开报**：p99 在有界样本上永远看不见尾部，而"偶发一帧慢 0.3 ms"与"每帧慢 0.3 ms"是两件完全不同的事。
 
-### 高压重规划帧（R3.2）
+### 两层决策帧（T4）
 
 | Heavy frames | 占比 | 高压帧 p99 | 高压帧 max | 无方案率 | 判据读数 |
 |---:|---:|---:|---:|---:|---|
-| 6,250 | 6.25% | 0.88–0.89 ms | 1.07–2.29 ms | 0.03–0.04% | `deadlineStops=6875`，每帧展开约 320–350 节点，`lastStop=Deadline` |
+| 641 | 0.64% | 0.34 ms | 0.58 ms | 0.00% | `calls=111412`、`handedOut=2117`、`weaveRejects=108588`、`bits=626`、`constraints=0` |
 
-表里给的是**四次运行的区间**而不是单次读数：p99 稳定（0.88–0.89 ms），max 在 1.07–2.29 ms 之间大幅摆动。单次读数会让人以为尾部要么达标要么不达标，实际上它由 GC 与系统抢占决定——这正是审查 §6.5 要求"报告最大观测值"的原因。
+这一档用真的 `BardTwoLayerResolver` + `BardObservation` + `BardStateProjector` 驱动（不是替身），帧时基 60 fps（一个 GCD 156 帧），`ExecutionWindow` 按 2 500 ms 周期推。
 
-这一档用真的 `BardPlannerBridge` + `BardObservation` 驱动（不是替身），帧时基 60 fps，时钟是与生产 `CombatRoutineClockProvider` 同源的**计算时钟**（`Stopwatch`）——不是模拟器的量化 `IClock`。用错时钟会让预算在一次搜索内部恒定、`Deadline` 不可达，这一档就会退化成"测非预算搜索"。
-
-- **p99 = 0.88–0.89 ms 在审查 §6.5 的 1 ms 线内**：预算（800µs）确实在绑住搜索，到点后收尾不拖长。这条稳定，说明预算的**执行**是可靠的。
-- **max 在四次运行里 1.07 / 2.07 / 2.20 / 2.29 ms —— 有三次超过 2 ms 验收线**。如实记录：尾部由"到点后的收尾开销 + 该帧的分配"构成（每帧约 175 KB，几乎全在搜索里），不是预算本身失控。要关掉这一项，需要把收尾路径（前沿堆扩容与每节点复制 `PlanStep[]`）预分配化——那是 P5 的量，不在 R3.2。**不能因为 p99 达标就写成"已达标"**：审查给的是 p99 与 max 两条线。
-- **无方案率 0.03–0.04%**：100 000 帧里 2~4 次搜索在预算内交不出完整轨迹。这些帧不伪造方案，下一帧（过了最小重规划间隔）再试。
+- **分配 4333 B/frame 进门禁**：两层每帧做的是「一次投影 + 一次位判定 + 遍历 28 条候选」，没有按计算时钟展开的搜索，所以分配是确定量、可以当回归信号。这 4.3 KB 里主要是 `BardStateProjector.Project` 的 `PlannerState` 拷贝与 `GreedyCandidates` 的候选数组。
+- **高压帧只占 0.64%**：判据是"GCD 真的转好了"（`GcdRemainingMs == 0`），一个 156 帧的周期里只有 1 帧。按全体帧算无方案率会恒为 98%（oGCD 车道在没东西可打时本来就不交），所以这一档只统计高压帧。
+- **`weaveRejects=108588`**：绝大多数帧 `RemainingWeaveCapacity = 0`（宿主只在 GCD 后的织入窗里给容量），这是正确行为，不是拒绝错误。
+- **无方案率 0.00%**：641 个高压帧里每一次都交出了 GCD。`none=109295` 全是 oGCD 车道的"最优 ≤ 0 就不发"。
 
 `tracing enabled` 与 `diagnostics-disabled` 是同一负载（64 条全 `NoDecision` 的 resolver）在插桩开关两端的对照：**0.26 B/frame**（同机重跑在 0.24~0.26 之间摆动），约等于 `no-decision` 那行日志每 3 秒一条的成本（33 条 / 10 万帧），换算到 60 fps 约 55 KB/小时。稳态下一条日志都不发，所以量到的就是门控与差分计数。这一档是下界：benchmark 里 `CoreLogger` 没初始化，消息拼出来后被空 sink 吞掉；真实环境还要多付一次 async 入队与后台落盘。
 

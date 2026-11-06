@@ -125,13 +125,12 @@ internal static class Program
             return 2;
         }
 
-        // D1 的两个开关只属于 `eval decisions`：静默忽略会让"两跑校验 / 后悔评估"看起来做了。
-        var isDecisionsCommand = mode == "eval" && args.Length > 1
-            && args[1].Equals("decisions", StringComparison.OrdinalIgnoreCase);
-        if (!isDecisionsCommand && (options.VerifyDecisions || options.RegretLimit > 0))
+        // D1（决策点数据集）随 T4 下线：它的接缝是束搜索的候选面，两层没有候选打分可抓。
+        // 参数还在 `CliOptions` 里（其它子命令共用解析器），但给了就是错，不能静默忽略。
+        if (options.VerifyDecisions || options.RegretLimit > 0)
         {
             Console.Error.WriteLine(
-                $"--verify and --regret are only supported by 'eval decisions' (got '{mode}').");
+                $"--verify and --regret belonged to 'eval decisions', which was removed in T4 (got '{mode}').");
             return 2;
         }
 
@@ -222,19 +221,15 @@ internal static class Program
                 return LearnedCeilingCommand.Run(options);
             }
 
-            // `eval ceiling` 是 eval 域下的独立命令（D0 一步改进下界）：它自己建基线/候选续跑，
-            // 不跑 EvalCommand 的分数路径。与 `eval kpi` 同一种"第二个参数就是子命令"的分发。
+            // `eval ceiling` / `eval structure` / `eval decisions` / `eval e2e` / `ogcd-loss` /
+            // `plan-model-reading` 都在 T4 随旧链一起下线：它们量的都是束搜索的形状（候选面、
+            // 结构整数、决策点一致性、ogcd 提交损失、价值分层计数器）。两层没有这些量。
+            // 名字保留在这里，让老命令行拿到一句明确的墓碑而不是"未知命令"。
             if (mode == "eval" && args.Length > 1
-                && args[1].Equals("ceiling", StringComparison.OrdinalIgnoreCase))
+                && (args[1].Equals("ceiling", StringComparison.OrdinalIgnoreCase)
+                    || args[1].Equals("structure", StringComparison.OrdinalIgnoreCase)))
             {
-                return CeilingCommand.Run(options);
-            }
-
-            // `eval structure`（D6）：四个结构整数的坐标搜索；写 brd-structure-v1 报告。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("structure", StringComparison.OrdinalIgnoreCase))
-            {
-                return StructureCommand.Run(options);
+                return RemovedInT4(args[1]);
             }
 
             // `eval reconcile`（P1.4）：在固定局面上把标签值 / 特征行 / 线上估值 / 最终分数
@@ -242,7 +237,7 @@ internal static class Program
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("reconcile", StringComparison.OrdinalIgnoreCase))
             {
-                return ReconcileCommand.Run(options);
+                return RemovedInT4("reconcile");
             }
 
             // `eval siblings`（P2.1/P2.2）：从同一个父状态出发，把每一个合法候选各续跑一遍，
@@ -250,15 +245,15 @@ internal static class Program
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("siblings", StringComparison.OrdinalIgnoreCase))
             {
-                return SiblingsCommand.Run(options);
+                return RemovedInT4("siblings");
             }
 
-            // `eval stability`（P2.3）：同一批同父候选，按不同的教师段长与预算各排一次序，
-            // 报"谁排第一"稳不稳。稳定率低不是错误，是"这个局面不该被用来评级"这个结论。
+            // `eval stability`（P2.3）随旧搜索链一起下线：它量的"同父候选谁排第一"来自 oracle
+            // 续跑值，两层没有候选面也没有 oracle。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("stability", StringComparison.OrdinalIgnoreCase))
             {
-                return StabilityCommand.Run(options);
+                return RemovedInT4("eval stability");
             }
 
             // `eval ratio`（训练方案 P0.4）：AI 在每份 parse 自己的时长/时间轴上的 R 与单侧 95% 下界。
@@ -268,25 +263,25 @@ internal static class Program
                 return RatioCommand.Run(options);
             }
 
-            // `eval e2e`（训练方案 P0.2）：候选臂 vs 闭式基线的端到端配对读数，唯一的采纳尺子。
+            // `eval e2e` 与 `eval decisions` 同批下线（见上）。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("e2e", StringComparison.OrdinalIgnoreCase))
             {
-                return E2eCommand.Run(options);
+                return RemovedInT4("e2e");
             }
 
             // `eval deviants`（训练方案 P1）：反事实偏离，找"闭式估值挑错了"的局面与差额。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("deviants", StringComparison.OrdinalIgnoreCase))
             {
-                return DeviantsCommand.Run(options);
+                return RemovedInT4("deviants");
             }
 
             // `eval fit-candidates`：把 `--pairs` 的同父候选标签拟合成候选级线性打分器（产物可被生产装载）。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("fit-candidates", StringComparison.OrdinalIgnoreCase))
             {
-                return FitCandidatesCommand.Run(options);
+                return RemovedInT4("eval fit-candidates");
             }
 
             // `eval leaf-log`（训练方案 P3）：把叶子状态、闭式估值与实测回报写进 JSONL，
@@ -294,7 +289,7 @@ internal static class Program
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("leaf-log", StringComparison.OrdinalIgnoreCase))
             {
-                return LeafLogCommand.Run(options);
+                return RemovedInT4("eval leaf-log");
             }
 
             // `eval leaf-train`（训练方案 P3）：把叶子日志训成残差价值模型，
@@ -302,12 +297,15 @@ internal static class Program
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("leaf-train", StringComparison.OrdinalIgnoreCase))
             {
-                return LeafTrainCommand.Run(options);
+                return RemovedInT4("eval leaf-train");
             }
 
-            // `eval decisions`（D1）：重放参考集、导出决策点数据集 + 一致率/后悔分桶。
-            if (isDecisionsCommand)
-                return DecisionsCommand.Run(options);
+            // `eval decisions`（D1）随 T4 下线，理由同上。
+            if (mode == "eval" && args.Length > 1
+                && args[1].Equals("decisions", StringComparison.OrdinalIgnoreCase))
+            {
+                return RemovedInT4("decisions");
+            }
 
             // `eval kpi` 是 eval 域下的独立命令：它需要强制 CollectKpi 并改走 KPI 计算器，
             // 不跑 EvalCommand 的分数路径。`kpi` 只认第二个参数，避免把权重文件叫 kpi 时误分发；
@@ -337,8 +335,8 @@ internal static class Program
                 "bundle" => EpisodeCommands.ExportBundle(options),
                 "trace" => EpisodeCommands.Trace(options),
                 "death-recovery" => DeathRecoveryMatrix.Run(options),
-                "ogcd-loss" => OgcdLossRunner.Run(options),
-                "plan-model-reading" => PlanModelReadingCommand.Run(options),
+                "ogcd-loss" => RemovedInT4("ogcd-loss"),
+                "plan-model-reading" => RemovedInT4("plan-model-reading"),
                 _ => UnknownCommand(mode),
             };
 
@@ -370,6 +368,17 @@ internal static class Program
         return 2;
     }
 
+    // T4 下线的一批子命令：它们量的都是束搜索的形状（候选面、结构整数、决策点一致性、
+    // oGCD 提交损失、价值分层计数器），两层没有这些量。给一句明确的墓碑 + 退出 2，
+    // 而不是让老脚本拿到"未知命令"去猜是不是拼错。
+    private static int RemovedInT4(string command)
+    {
+        Console.Error.WriteLine(
+            $"'{command}' was removed in T4 together with the beam-search chain; "
+            + "the two-layer chain has no candidates to score. Use 'eval' / 'eval kpi' / 'eval two-layer'.");
+        return 2;
+    }
+
     private static int Help()
     {
         Console.WriteLine("""
@@ -382,8 +391,6 @@ internal static class Program
                        [--episode-ms=150000] [--threads=N] [--seed=N] [--perturb=<seed>] [--weights=path]
                        [--free-only] [--opener=none|3g100|…] [--schedule=free|demo|immune]
                        [--death-family] [--ruler=off|from:to] [--sigma-scale=off|auto|path]
-                       [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
-                       [--ogcd-per-slot=N] [--gcd-branches=N]
                        [--out=artifacts/bard-ai/genome.json] [--export=path]
                        --perturb=<seed> (C5): training-only world perturbation with a fixed seed. Each
                        (seed, scene) derives four applied offsets from a SplitMix64 stream (no System.Random,
@@ -413,8 +420,6 @@ internal static class Program
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
                        [--suite=train|heldout|selection|reference|death] [--against=path]
                        [--threads=N] [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
-                       [--lookahead=beam]
-                       [--beam-depth=N] [--beam-width=N] [--ogcd-per-slot=N] [--gcd-branches=N]
                         --threads=N (eval --suite)：场景级并行的度数，默认核数（上限核数）；--threads=1 逐场串行。
                         每个场景一份 policy，读数与串行逐位相同（只有墙钟变化）。
                         --fail-below=<score>：可选门（opt-in），报完分数之后再判（eval 判 average objective，
@@ -466,72 +471,11 @@ internal static class Program
                        two-sample mean-difference CI; a v1 summary or an old thresholds JSON gives
                        point differences labelled no-samples. Exit: 0 ok / 2 bad arguments or input
                        (summary version != 2, formulaHash mismatch, values disagree with mean).
-              eval ceiling --generated-on=YYYY-MM-DD [--fights=free,lindwurm] [--decisions=N]
-                       [--subsample=0.25] [--workers=N] [--out=artifacts/reports/ceiling]
-                       [--weights=path]
-                       D0 one-step improvement (brd-ceiling-v1). The real D0 is a sequential greedy
-                       policy: at each decision frame of the CURRENT trajectory, evaluate every
-                       candidate by continuing with the production policy to fight end (Q(s,a) =
-                       final ExpectedDamage + PartyBuffDamage), apply the argmax GCD, advance, and
-                       re-evaluate at the next frame. D0 gain = the whole greedy episode vs the
-                       baseline episode. D0b = the same arm, but every stride-th decision frame
-                       (--subsample=0.25 => every 4th) uses a 16-wide beam continuation for that
-                       evaluation; D0b - D0 compares the two whole episodes. The report also keeps
-                       D0SumOfAdvantages = sum_s(max_a Q(s,a) - baseline) against the same baseline;
-                       those per-frame differences are NOT additive, so that arm is labelled an upper
-                       bound and is not the gate.
-                       Candidates are the policy's own ready GCD surface at s (GcdCandidateSnapshot,
-                       capped at 20, deterministic order); oGCDs stay with the production policy in
-                       the continuation (the package exposes no per-frame oGCD option list and is not
-                       modified). Combined = sum(w*v*(120000/duration))/sum(w) with Selection's weights
-                       (free 2.0, lindwurm 1.5) - the EpisodeSuite.Aggregate formula.
-                       Gate (reported, not an exit code): sequential combined D0 >= +0.3% AND the
-                       sequential episode's dotUptime >= 95% AND ControlViolations = 0. --generated-on
-                       is required and never read from the clock; --out is a directory (writes
-                       ceiling.json + ceiling.md). Exit: 0 measured / 2 bad arguments or files.
-              eval structure --generated-on=YYYY-MM-DD [--seeds=0:1] [--workers=N]
-                       [--out=artifacts/reports/structure] [--weights=path]
-                       [--beam-depth=N] [--beam-width=N] [--ogcd-per-slot=N] [--gcd-branches=N]
-                       D6 structure-parameter search (brd-structure-v1): the four integers of the beam
-                       search (depth, beam width, oGCD budget per slot, GCD branches) are searched by
-                       coordinate descent, two rounds, one coordinate at a time. Each candidate is
-                       evaluated on the Training family (11 scenes x --seeds paired generation seeds;
-                       default 0:1 = one generation, the largest sample that still fits the 20s/config
-                       wall-clock budget on a 20-core box; --seeds=0:3 triples it and the heavy configs
-                       then fail the wall-clock gate)
-                       against the incumbent and gets a paired 95% bootstrap lower bound; the winner of
-                       a coordinate is promoted only when the training relative gain exceeds the 0.3%
-                       noise line, the paired lower bound is > 0, the per-config wall clock is <= 20s and
-                       neither Selection nor HeldOut (mix5..8) degrades by more than 0.5%. Starting values
-                       are the current --beam-depth/--beam-width/--ogcd-per-slot/--gcd-branches (default
-                       8/8/2/6), so a run with no new flags searches around today's values. When two
-                       rounds all land inside the noise line the report freezes the current values and
-                       writes "不再搜". Writes structure.json + structure.md under --out; gates are
-                       reported, not an exit code. --generated-on is required and never read from the
-                       clock; wallClockMs is the only field that is not byte-reproducible.
-              eval decisions --sets=reference,reference-101,reference-102 --generated-on=YYYY-MM-DD
-                       [--in=artifacts/fflogs] [--out=artifacts/reports/decisions] [--limit=N]
-                       [--step-ms=100] [--workers=N] [--weights=path] [--verify] [--regret=N]
-                       D1 decision-point dataset (brd-decisions-v1). Each reference set maps to one
-                       fight (reference=lindwurm, reference-101=m1s, reference-102=m2s, the same map
-                       eval kpi-thresholds uses). Every parse is replayed through the forced-timing
-                       B6 replay host (FidelityRotationHost + the production scheduler) and, at every
-                       decidable GCD decision frame (GCD ready AND the log's GCD cast accepted by the
-                       world), it records t / logT, the state the policy sees, the policy's own ready
-                       GCD surface (the same surface eval ceiling uses), the action it would submit and
-                       the human's action. Non-decidable GCD cycles are listed per class: the four plan
-                       classes (no-target / untargetable / dead / stop) plus gcd-not-ready / unmapped /
-                       unsubmitted / rejected, reported separately and never folded into the four.
-                       Writes <out>/<fight>.jsonl + <out>/summary.json with a fixed key order; no
-                       wall clock is written, so two runs of the same inputs are byte-identical.
-                       --verify replays every parse a second time and compares the whole JSONL plus 10
-                       sampled decision frames. Gate: decisions == decidable GCD cycles (partition) ==
-                       world-accepted GCD submissions; any mismatch exits 1. Read-only: the policy, the
-                       world, the threshold files and the evaluation path are not modified.
+              (eval ceiling / structure / decisions / e2e / ogcd-loss / plan-model-reading were removed in T4
+              together with the beam-search chain; they now print a tombstone and exit 2.)
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                        [--trace-jsonl=path] [--bootstrap] [--against=path] [--episode-ms=...]
                        [--opener=...] [--runway=...] [--weights=path]
-                       [--lookahead=beam] [--beam-depth=N] [--beam-width=N]
                        逐 seed 跑确定性场景（seed 是场景变体 id，不是随机数）；sealed/stress 只读。
               fflogs-benchmark --in=artifacts/fflogs/reference [--axis=lindwurm]
                        [--out=artifacts/fflogs/benchmark/lindwurm.json] [--weights=path]
@@ -570,32 +514,27 @@ internal static class Program
                         skipped. Writes
                         report.md and report.json under --out; exits 1 on any failed cell. Read-only:
                         no policy, mask or weight change.
-               ogcd-loss --weights=path --allow-research [--out=artifacts/reports/ogcd-loss]
-                        [--bosses=lindwurm,m1s,m2s] [--targets=1|2]
-                        P4 measurement: one default-arm episode per boss (Model + Beam 8/8 +
-                        WindowPlan.Auto + SongPlan.Auto + opener 3g100, same assembly as
-                        `eval --schedule=<boss>`), counting the `SecondOgcd` planned by
-                        `BardSequenceSearch`: planned (GCD cycles whose decision carried a second
-                        oGCD), recovered (that action was submitted in the cycle), replaced (another
-                        oGCD was submitted first), lost (neither happened). Per-boss rates and
-                        per-action buckets (heartbreak-shot / rain-of-death / sidewinder /
-                        refulgent-arrow / other). Writes report.md and report.json. Read-only: the
-                        diagnostic never feeds back into the decision, score or search buffers.
-
-               plan-model-reading --model=artifacts/planner/dev/plan-model.bundle.json
-                        [--weights=path] [--seeds=10000:10005] [--episode-ms=150000] [--schedule=free]
-                        [--out=artifacts/planner/dev/plan-model.reading.json]
-                        End-to-end potency reading for a candidate value model: the same seeds and the same
-                        world run twice, once with the model wired into BardPolicyOptions.ValueModel and once
-                        on the closed-form fallback, so the delta is the model's contribution and nothing else.
-                        Writes a PlanProductionReading (instrument=trainer:bard-episode-runner) that
-                        `certify-model --reading=` consumes. Loads the bundle through PlanModelIdentity +
-                        PlanModelBundleLoader first: a bundle production would refuse is never measured.
-                        Seeds outside train/validation are rejected — a certification reading is an
-                        iteration step and may not burn the sealed set. Exit: 0 measured and the candidate is
-                        at least as good as the baseline / 1 the candidate scored below it (that is exactly
-                        the certificate gate's WorseThanBaseline verdict) / 2 bad arguments or files.
-
+               eval two-layer --allow-research [--sets=reference-102,...] [--copies=N]
+                        [--directive=g0|g1|g2|model] [--segments=N] [--passes=N] [--model=path]
+                        Two-layer reading: the production L1 greedy executor driven by an L2 directive
+                        policy, replayed over reference parses. R = policy potency / reference replay
+                        potency, reported per set as median with bootstrap bounds. --directive picks the
+                        commander: g0 (release everything), g1 (derive the bits from the reference
+                        actions), g2 (coordinate search over segments), model (the embedded
+                        directive-policy.txt, i.e. production). Writes
+                        artifacts/reports/two-layer/two-layer-report.json.
+               two-layer-train [--teacher=g1|cf] [--sets=...] [--copies=N] [--probes=N] [--hold=N]
+                        [--rounds=N] [--epochs=N] [--lr=R] [--min-delta=R] [--model=path] [--dataset=path]
+                        Fits the 10-head linear directive policy. --teacher=g1 distils the reference
+                        derivation (the arm that currently ships); --teacher=cf runs counterfactual
+                        DAgger, flipping one bit per probe for --hold decisions and labelling by the
+                        measured delta (a known negative result: keep-best guards the output).
+                        Writes the model and a JSONL dataset next to artifacts/two-layer/.
+               eval two-layer-shadow [--model=embedded|path]
+                        Shadow comparison: the old policy and the two-layer resolver run the same
+                        episode scenarios through one runner and one control layer, then report GCD
+                        count, DoT potency and objective deltas. Writes
+                        artifacts/reports/two-layer/switch-shadow.json.
             场景：不给限制参数时 baseline/eval 跑全部四个场景（正常/关爆发/关 DoT/禁用）；
             trace 只跑正常场景。给了任一限制参数就只跑那一个组合。
             时间轴：free = 木桩全程可打（默认，150 秒）；demo = 十分钟、六段"上天/锁行动"（策略看得见）；
@@ -628,20 +567,6 @@ internal static class Program
             progress every 50 dims), whiten to a mean-1 scale and cache it to
             artifacts/bard-ai/sigma-scale.json (atomic: .tmp then move). A path loads that cache
             instead of measuring. Tell() still accumulates in the unscaled parameter space.
-            --lookahead=beam（P3，S3 已删除 greedy）：唯一的通道是短视界束搜索
-            （`BardSequenceSearch`：8 个 GCD 槽 / 束宽 8，槽内两发 oGCD，节点分 = 累计伤害 + 终止存量）。
-            beam 仍接受（大小写不敏感），只为旧脚本不炸；greedy 与其它值一律抛 NotSupportedException
-            （单格 ObjectiveDamage 的对照臂已随 S3 删除，读数见 docs/ai-acr/negative-results.md）。
-            --beam-depth / --beam-width（P4b）：束搜索的深度（GCD 槽数）与束宽，只在 beam 臂下有效。
-            默认 8 / 8（= 包内默认）。它们只服务"视界够不够长"的扫描：实测 8→20 槽 aggregate 不动
-            （27 577 → 27 565），所以默认保持 8 / 8。
-            --window-plan=off|auto（P2b）：开窗时机。auto（默认）= 由 BardWindowPlanner 计算窗口起点；
-            off = 不主动规划窗口。
-            --song-plan=off|auto（B）：模型臂的歌轴。auto（默认）= 放浪神复唱就绪（120 秒）且规划窗
-            t_w 落在 [now − 1 000, now + 45 000 − 2 500] 时重唱放浪神（可以顶掉当前歌），周期回到约 120 秒；
-            off = 只在"没有歌在唱"时唱歌，三首依次跑满 45 秒（周期约 136 秒），与改造前逐位相同。
-            只在 --lookahead=beam --window-plan=auto 下生效（没有 t_w 时这一档不开）。
-            已删除的历史开关（--plans / --gcd-arbitration / --dot-pricing / --policy / --ogcd-hold /
             --ogcd-commit / --terminal-value 等）：代码中传入会抛 NotSupportedException，详见 docs/ai-acr/negative-results.md。
             --proc-script：把鹰眼/诗心从"世界自己掷"变成显式输入（只 eval 与 fflogs-benchmark 收）：
             fflogs-benchmark 上 derived（默认）= 逐 parse 从记录推导、off = 世界内置节拍、<path> = 显式文件；

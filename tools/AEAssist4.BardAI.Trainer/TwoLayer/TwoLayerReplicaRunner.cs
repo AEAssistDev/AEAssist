@@ -23,7 +23,7 @@ public static class TwoLayerReplicaRunner
         var reference = ReferenceReading(parse);
         try
         {
-            var gcd = DecisionDatasetRunner.MedianGcd(parse.Actions);
+            var gcd = ReferenceCadence.MedianGcd(parse.Actions);
             var duration = parse.DurationMs;
             var world = TrainingWorld.Create(pullReady: true, gcdDurationMs: gcd);
             world.SetSchedule(FightSchedule.Free);
@@ -71,7 +71,7 @@ public static class TwoLayerReplicaRunner
         var result = DirectWorldReplay.Run(
             parse,
             FightSchedule.Free,
-            gcdDurationMs: DecisionDatasetRunner.MedianGcd(parse.Actions),
+            gcdDurationMs: ReferenceCadence.MedianGcd(parse.Actions),
             dotPhaseMs: 0,
             stepMs: Pi0Constants.StepMs,
             procScript: ProcScriptDeriver.Derive(parse.Actions),

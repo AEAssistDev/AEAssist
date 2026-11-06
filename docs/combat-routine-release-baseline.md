@@ -51,7 +51,7 @@ dotnet build AEAssist4.sln -c Experimental
 
 第 4 条**是门禁而不是报告**：拿 `test/AEAssist4.CombatRoutine.Benchmarks/Assets/benchmark-baseline.json` 里的 `B/frame` 逐档比对，任一档超过"相对 +20% 或绝对 +0.05 B/frame"（两条同时满足才算超）即 exit 1；基线文件缺失同样 exit 1。**只比分配、不比耗时**——同机重跑的 mean 能在 30% 幅度上摆动。有意的分配变化用 `--update-baseline` 显式重写基线并一起提交。
 
-`replan high-pressure frames` 这一档**不参与该门禁**（`Program.cs` 的 `SpeedBoundProfile`）：它每次搜索跑多少节点由计算时钟决定，机器越快分配越多，拿它当阈值等于用机器速度当门禁。它仍被测量并单独报告高压帧 p99/max 与无方案率。
+`two-layer decisions` 这一档参与该门禁：两层决策的每一步都是确定量（不按计算时钟展开节点，机器快慢不改变每帧做了多少事），分配与耗时都可以当阈值。它同时单独报告高压帧 p99/max 与无方案率（高压帧 = GCD 真的转好、真的要做决定的那 0.64% 帧）。
 
 `--combat-run` 是三条模拟器命令里唯一跑**连续模拟时间**的那条。计数类断言钉的是**下界**（手写包删除后跑道换成 AI 包；它的决策面在并行调整，精确阈值归 `--ai-run` 与 `AiBardCombatRunTests`）：GCD ≥48 发 / oGCD ≥24 发 / 动作种 ≥15 / 两条 lane 各 ≥6 / ≥8 种 / 合计 ≥70 发（**只在跑道铺的 100 级成立**）。精确观测值逐字进账单。逐发类断言逐对比相邻两发 GCD 的间隔，判据是没有一格 GCD 白白过去，产物是 `Output/<Config>/Simulator/combat-run-trace.csv`。这组数是**推演形状**的函数，形状只由 `CombatRunCheck.EvaluationsPerStep`（`CombatRunCheck.cs:72`，= 一步里生产管线被推几次，目前 2）定义；窗口路径与无头测试都只经 `CombatRunCheck.ObserveAndAdvance`（`CombatRunCheck.cs:242`）推演，所以读数与窗口循环的 update:render 比值无关。改动世界行为时重跑一遍并把观测值抄回 `CombatRunCheck.Verify`。
 
@@ -103,14 +103,12 @@ dotnet build AEAssist4.sln -c Experimental
 | A7 KPI 只读（`eval kpi --suite=reference --thresholds=config/thresholds-7.5.json`） | `KPI read-only` |
 | 第 2 条 测试（含 `-p:Platform=x64`，排除两条既有红） | `Test` |
 | B0.5 Fidelity 边界与 Codegen smoke | `Fidelity` |
-| 规划器内核跨层门禁（契约/三态/约束/标签/oracle gap/执行反馈） | `Planner` |
-| 规划器执行回路的退出码门禁（`replan --frames 200 --require-coverage`） | `Planner execution loop` |
 | ACR 端到端验收（`--ai-run`：倒计时预拉 + 六阶段行为） | `AI run` |
 | 第 4 条 benchmark 阈值 | `Benchmark gate` |
 | 第 6 条 分析器测试 | `Analyzer tests` |
 | 第 7 条 实验配置构建 | `Build experimental configuration` |
 
-各步骤之间 fail-fast：前一条红了后面不跑。**实验配置构建必须排最后**：ACR 落点与 `-c` 无关，先跑 Experimental 会把 Release 包覆盖成实验版。**KPI 只读必须排在 Test 之前**：Test 里有两条既有红，fail-fast 之后 KPI 步骤就不可达了；它只依赖 `Build` 的产物。**Facts export 与 Codegen verify 紧跟 Build**（两者都只依赖构建产物；Codegen verify 读 Facts export 写出的 `facts.json`，所以顺序不能反）；**Fidelity 与 Planner 紧跟 Test**（都是独立测试工程，与 `CombatRoutine.Tests` 无引用关系）；**Planner execution loop 紧跟 Planner**（它跑的 CLI 产物由 `Build` 产出——`Planner` 只跑 `dotnet test`，不构建 CLI；排在这里只是因为两者同属规划器门禁、且它同样只读、不写 `artifacts/`）。
+各步骤之间 fail-fast：前一条红了后面不跑。**实验配置构建必须排最后**：ACR 落点与 `-c` 无关，先跑 Experimental 会把 Release 包覆盖成实验版。**KPI 只读必须排在 Test 之前**：Test 里有两条既有红，fail-fast 之后 KPI 步骤就不可达了；它只依赖 `Build` 的产物。**Facts export 与 Codegen verify 紧跟 Build**（两者都只依赖构建产物；Codegen verify 读 Facts export 写出的 `facts.json`，所以顺序不能反）；**Fidelity 紧跟 Test**（独立测试工程，与 `CombatRoutine.Tests` 无引用关系）。原先把规划器内核与执行回路排在这里的两步（`Planner` / `Planner execution loop`），随诗人两层架构的 T4 切换连同 `test/AEAssist4.Planner.Tests`、`tools/AEAssist4.Planner.Cli` 一起下线——它们钉的内核语义测试已搬进 `test/AEAssist4.CombatRoutine.Tests/Planning/`，跟其余测试同一条命令跑。
 
 **B0.5 的两个脚手架步骤**：`Codegen verify` 跑 `dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist.ACR.Shared/Generated/Facts.g.cs`（OutputPath 与 `-c` 无关，直接用 `Build` 的产物），校验提交的 `Facts.g.cs` 逐字节等于从 `facts.json` 重新生成的结果。**不带 `--in` / `--out` 的写法不等于 CI 这一步**：它的默认值（`FactsCodegen.cs` 的 `DefaultInput` / `DefaultOutput`）恰好等于上面那组 flag，所以行为一样，但"命令逐字照抄"这条要求写实际命令。空输入门是**脚手架阶段**的产物（B5 之前没有真实输入，`--verify` 只打印 `nothing to verify` 并退出 0），B5 之后不会走到。`Fidelity` 跑 `dotnet test test/AEAssist4.BardAI.Fidelity -c Release -p:Platform=x64`，断言 `AEAssist4.BardAI.Data` 的程序集引用 ⊆ BCL 白名单、csproj 无 ProjectReference / 无外部 `Compile Include`，并跑 Codegen 的空输入 smoke。
 
@@ -131,9 +129,9 @@ dotnet build AEAssist4.sln -c Experimental
 
 `TermGlossaryTests` 本来就是硬的；`DocReferenceTests` 的软项（标识符落在标称行 ±15 行内）因 Test 步骤带 `DOC_REFERENCE_SOFT: "1"` 也按硬项判。它红了只有一种解释——**代码改了、文档没改**。
 
-十二个 `run` 步骤（runner 前置检查 / 构建 / Facts export / Codegen verify / KPI 只读 / 测试 / Fidelity / Planner / Planner execution loop / benchmark / 分析器测试 / 实验配置构建）都显式写 `shell: powershell`（Windows PowerShell 5.1，不是 `pwsh`）：Actions 在 Windows 上的默认 shell 是 PowerShell 7，自建 Windows 机器上不保证装了它。
+十个 `run` 步骤（runner 前置检查 / 构建 / Facts export / Codegen verify / KPI 只读 / 测试 / Fidelity / benchmark / 分析器测试 / 实验配置构建）都显式写 `shell: powershell`（Windows PowerShell 5.1，不是 `pwsh`）：Actions 在 Windows 上的默认 shell 是 PowerShell 7，自建 Windows 机器上不保证装了它。
 
-**规划器门禁的门槛口径在文档里，不在测试里**：`Planner` 步骤跑 `dotnet test test/AEAssist4.Planner.Tests -c Release -p:Platform=x64`；`Planner execution loop` 步骤另跑 `dotnet Output/Tools/Planner.Cli/AEAssist4.Planner.Cli.dll replan --frames 200 --require-coverage`——它判的是**退出码契约**，不是任何数值门槛：单元测试证明不了"非零退出码"，而 `--require-coverage` 是让这次运行**必须**同时执行过暂定方案与证完方案，否则退出 1（否则 `--frames 5` 那种短程运行照样 0，覆盖声明就没有对象）。该命令只读：`replan` 里没有任何落盘调用，`sealed-run.json` 只由 `sealed` 写。数值门槛（单决策预算、gap 上限、教师差距、风险包络）冻结在 [contracts/planner-acceptance-v1.md](contracts/planner-acceptance-v1.md) §3，未冻结的一律写 `未冻结` 并在测试里显式 `Skip`——**不得**用退出码 0 冒充通过，也**不得**用测量结果倒填门槛。
+**规划器内核的门槛口径仍在文档里，只是入口换了**：内核语义（约束冲突政策、三态结果、标签算术、Dot 快照相位）的测试现由 `Test` 步骤覆盖——文件在 `test/AEAssist4.CombatRoutine.Tests/Planning/`，不再有独立的 `Planner` 步骤与 `replan` CLI 退出码门禁。数值门槛（单决策预算、gap 上限、教师差距、风险包络）原本冻结在 [contracts/planner-acceptance-v1.md](contracts/planner-acceptance-v1.md) §3；两层架构不再做搜索，这些门槛随搜索链一起作废，文档保留为历史。
 
 **没有进 CI 的是第 3 条与第 5 条**：
 
@@ -151,20 +149,20 @@ dotnet build AEAssist4.sln -c Experimental
 1. **`dotnet test` 在这台机器上起不来 testhost。** 五个测试工程（`net10.0-windows`、`Microsoft.NET.Test.Sdk` 18.0.1 + `xunit.v3` 3.2.2 + `xunit.runner.visualstudio` 3.1.5）全都在 testhost 启动时崩 `System.ComponentModel.Win32Exception (5): 拒绝访问。`，栈是 `ProcessManager.OpenProcess` → `Process.EnsureWatchingForExit` → `PlatformAbstractions.ProcessHelper.SetExitCallback`——VSTest 要 `OpenProcess` 监视被拉起的进程，本机安全策略拒了这一步。**绕法是绕过 testhost，不是改代码**：直接跑 xunit v3 的 in-process runner，`test/<工程>/bin/x64/Release/<工程>.exe -automated -noColor`，同一批用例跑得完、exit code 语义相同。`--filter` 的"排除两条既有红"在那边用 `-method- '<全限定名>'` 表达（**注意**：这两个方法所在的类是 `AEAssist4.CombatRoutine.Tests.PriorityRequestTests` / `...DetachedSettlementClockTests`，命名空间里**没有** `.Scheduling` 段——目录不参与命名空间）。
 2. **`%TEMP%`（`C:\Users\<user>\AppData\Local\Temp`）对测试进程不可写。** 症状是 `Directory.CreateDirectory` 抛 `UnauthorizedAccessException: Access to the path '...\AEAssist4.Tests\<guid>' is denied.`，一次红 146 条，而同一身份下 PowerShell 手工建同一路径却成功。跑测试前把 `$env:TEMP` / `$env:TMP` 指到仓内目录（如 `.tmp\ae4test`）即可，146 条全绿。
 
-带这两处绕法的本地串跑脚本是 `artifacts/gate-run.ps1`；**它不替代 CI**，只是让本机能复现同一组判定。它的步骤集合与上表**逐项相同**（十一项：Build / Facts+Codegen / KPI read-only / Test / Fidelity / Planner / Planner execution loop / AI run / Benchmark gate / Analyzer tests），差别只在**怎么排**：
+带这两处绕法的本地串跑脚本是 `artifacts/gate-run.ps1`；**它不替代 CI**，只是让本机能复现同一组判定。它的步骤集合与上表**逐项相同**（九项：Build / Facts+Codegen / KPI read-only / Test / Fidelity / AI run / Benchmark gate / Analyzer tests），差别只在**怎么排**：
 
-**串行是 253 秒，而其中只有 Benchmark 那一步在判数值基线**（135 秒，占一半以上），其余十项都是"改了 A 会不会碰坏 B"的免疫检查。把它们排成一列，等于让最慢的一步决定每次改动的反馈周期。脚本因此按依赖关系并行，并分三档：
+**串行是 118 秒，而其中只有 Benchmark 那一步在判数值基线**（135 秒，占一半以上），其余八项都是"改了 A 会不会碰坏 B"的免疫检查。把它们排成一列，等于让最慢的一步决定每次改动的反馈周期。脚本因此按依赖关系并行，并分三档：
 
 | 档 | 跑什么 | 实测 | 什么时候用 |
 |---|---|---|---|
-| `-Tier quick` | Build + 六个并行项 | **70 秒** | 改一处逻辑 |
-| `-Tier std` | quick 的全部 + `Planner execution loop` + `AI run`，**跳过 Benchmark** | **72 秒** | 日常提交（默认） |
-| `-Tier full` | 十一项全跑 | 约 150 秒 | 发布前，或碰了下面四个文件时 |
+| `-Tier quick` | Build + 五个并行项 | **70 秒** | 改一处逻辑 |
+| `-Tier std` | quick 的全部 + `AI run`，**跳过 Benchmark** | **72 秒** | 日常提交（默认） |
+| `-Tier full` | 九项全跑 | 约 150 秒 | 发布前，或碰了下面三个文件时 |
 
-第一组并行的六项是 `Facts+Codegen`（合成一个进程顺序跑，因为后者读前者写出的 `facts.json`）、`KPI read-only`、`Test`、`Fidelity`、`Planner`、`Analyzer tests`。它们互不依赖，各自是独立进程、只读 `Build` 的产物、写各自的输出路径。第二组两项 `Planner execution loop` 与 `AI run` 同理。
+第一组并行的五项是 `Facts+Codegen`（合成一个进程顺序跑，因为后者读前者写出的 `facts.json`）、`KPI read-only`、`Test`、`Fidelity`、`Analyzer tests`。它们互不依赖，各自是独立进程、只读 `Build` 的产物、写各自的输出路径。第二组的 `AI run` 同理。
 
-**跳过 Benchmark 是有条件安全的，不是降低验收强度**：那条基线的量（每帧分配 `B/frame` 与高压帧 p99）只有在碰了 `PlanDeadlineSearch` / `PlannerState` / `BardPlannerBridge` / `PlanFeatures` 时才可能变，而那三处的**行为**判据在 `Planner` 套件与 `Planner execution loop` 里另有覆盖（逐位读数、`lastExpanded`、`stopReason`）。门槛值一个字没动，只是不在这条路径上每次都重测一遍。改了这四个文件就必须 `-Tier full`。
+**跳过 Benchmark 是有条件安全的，不是降低验收强度**：那条基线的量（每帧分配 `B/frame` 与高压帧 p99）只有在碰了 `BardTwoLayerResolver` / `GreedyCandidates` / `PlannerState` / `BardStateProjector` 时才可能变，而那三处的**行为**判据在 `Test` 套件里另有覆盖（`--ai-run` 六阶段、影子对照、两层单测）。门槛值一个字没动，只是不在这条路径上每次都重测一遍。改了这几个文件就必须 `-Tier full`。
 
-并行实现有一个坑值得记下来：第一版用 `Start-Job` + `Receive-Job`，每个 job 的日志都是**零字节**——`Receive-Job` 接的是 job 自己 PowerShell 会话的流，而会话里起的 `dotnet` 是外部进程，输出没被接住。第二版改用 `System.Diagnostics.Process` 直连，又发现**无参 `WaitForExit()` 会等到重定向流关闭**，而流句柄是整个进程组共享的，于是先退出的子进程一直等到最后一个退出，秒列全是同一个数（Fidelity / Planner / Analyzers 都记 63 秒，实际分别是 1 / 44 / 3 秒）。现在用 `.ExitTime - .StartTime` 记时长。
+并行实现有一个坑值得记下来：第一版用 `Start-Job` + `Receive-Job`，每个 job 的日志都是**零字节**——`Receive-Job` 接的是 job 自己 PowerShell 会话的流，而会话里起的 `dotnet` 是外部进程，输出没被接住。第二版改用 `System.Diagnostics.Process` 直连，又发现**无参 `WaitForExit()` 会等到重定向流关闭**，而流句柄是整个进程组共享的，于是先退出的子进程一直等到最后一个退出，秒列全是同一个数（Fidelity / Analyzers 都记 63 秒，实际分别是 1 / 3 秒）。现在用 `.ExitTime - .StartTime` 记时长。
 
 **这份 CI 尚未在真实 runner 上验证**：第 1、2、4、6、7 条只在本地实测过 exit 0。不要在任何地方把"runner 上能过"写成已验证。

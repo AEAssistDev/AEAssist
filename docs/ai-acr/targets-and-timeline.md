@@ -1,8 +1,8 @@
 > 回答什么问题 / 读者 / 不回答什么：回答策略眼里的目标有哪些字段、寿命怎么估、DoT 黑名单怎么生效、时间轴提供与不提供什么；读者是改目标模型或接时间轴的人；不回答估值公式（见 [valuation.md](valuation.md)）与恢复状态机（见 [recovery.md](recovery.md)）。
 
-> 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+> 代码行号锚定 2026-11-06 的 T4 切换（两层架构上线）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 目标态：双焦点仲裁从 `BardPolicy` 抽成 `BardTargetArbiter`，恢复期补 DoT 归 `BardRecoveryController`；目标事实与时间轴类型本身保留。本文只写目标模型与时间轴消费，不写 388 维布局。
+> 目标事实与时间轴类型自 T4 起没有变化；变的是**谁消费它们**：双焦点仲裁的旧类型 `BardTargetArbiter` 已删，改成 L1 给每个已用敌人各生成一条候选、按 `PlanEnemySlot.AoeCoverage` 放大群体技能；恢复期补 DoT 仍归 `BardRecoveryController`。
 
 # 目标模型
 
@@ -27,12 +27,12 @@
 
 # 两个焦点与目标上限
 
-- 上限是 2：两个焦点对称，都只是给另一方续 DoT，不建主 / 副切换规则；切走不会让旧目标身上的 DoT 停跳，所以没有切换代价（`BardTargetArbiter` 的目标；HEAD 在 `BardPolicy.EnsureSequenceDecision` 的双焦点段）。
-- 超过两个可攻击目标时，多出来的只做 AoE 命中，不单独上 DoT（`BardDamageModel.cs:171` 的命中数只放大 AoE 伤害）。
-- 双焦点各以自己为根跑一次短视界；另一个焦点只采纳 **DoT 首格**，且要求它高于当前目标首格（`BardTargetArbiter`）。
-- 当前目标缺任一条 DoT 或 8 秒内到期时，本帧优先当前目标；HEAD 的门槛是字面量 8 000 ms，A4 收进 `BardTargetArbiter` / `BardTuning`。
-- 另一个焦点缺哪条 DoT 先补哪条；目标写进 `BardSequenceDecision.Target`，执行时用显式 ObjectId（`BardSequenceSearch.BardSequenceDecision.Target`）。
-- 测试：`ObservationBindsTwoFocusTargetsAndKeepsTheirDotsIndependent`、`PolicyMaintainsTheOtherFocusDotWithAnExplicitTarget`、`MissingDotOnTheCurrentTargetIsHandledBeforeTheOtherFocus`、`StructuralDotDoesNotStealAHighValueCurrentTargetGcd`（`BardTargetModelTests`）。
+- 上限是 2：两个焦点对称，都只是给另一方续 DoT，不建主 / 副切换规则；切走不会让旧目标身上的 DoT 停跳，所以没有切换代价（T4 前是 `BardTargetArbiter` 的职责，现在由 `GreedyCandidates.Collect` 对每个已用敌人各生成一条候选、L1 按 Gain 选）。
+- 超过两个可攻击目标时，多出来的只做 AoE 命中，不单独上 DoT（`PlanEnemySlot.AoeCoverage` 只放大群体技能的 Gain，`GreedyCandidates.Collect` 的 `coverage` 乘子）。
+- 双焦点各自的 DoT 候选都在候选域里，由 L1 的 Gain 比较决定这一发续谁的；没有"先跑一次短视界"的仲裁步骤——那是旧搜索的做法。
+- 当前目标缺任一条 DoT 或快到期时，它的 DoT 候选 Gain 更高（`BardExpectedGain.DotDelta` 里"新增有效跳数"更多），自然胜出；没有单独的 8 000 ms 门槛。
+- 目标写进 `PlanAction.Target`（`PlanTarget.EnemyOf`），提交时再反解成宿主 `ActionTarget`（`BardTwoLayerResolver.HostileTarget`）。
+- 测试：`ADeadPlayerNeverActs`、`ClusteredTargetsMakeTheAreaActionWinTheGcd`、`TheCoverageMultipliesTheGainOfAnAreaAction`（`TwoLayerResolverTests` / `TwoLayerAoeTests`）。
 
 # 目标寿命估计
 
@@ -50,14 +50,14 @@ HP 外推式：`current × 观测窗口 / (earlier − current)`，中间量用 
 
 消费侧：
 
-- DoT 定价与束搜索的终止存量按 `min(15, floor(预计剩余寿命 / 3 000))` 剪跳数；没有证据时按 15（`BardSequenceSearch.TerminalStock`、`BardDotValuation.TicksLeft`）。
-- 快死目标不铺 / 不刷 DoT。测试：`ShortLivedTargetIsNotGivenADot`、`CausticBitePricingUsesTheTargetsRemainingTicks`、`StormbitePricingUsesTheTargetsRemainingTicks`（`BardTargetModelTests`）、`DespawnIsAnUpperBoundWhenThereIsNoHealthEvidence`、`HealthRateWinsWhenItSaysTheTargetDiesBeforeDespawn`（`TargetLifeEstimatorTests`）。
+- DoT 定价按 `min(15, floor(预计剩余寿命 / 3 000))` 剪跳数；没有证据时按 15（`BardExpectedGain.SlotValue` 用 `PlanEnemySlot.EstimatedRemainingLifeMs` 截断终点）。
+- 快死目标不铺 / 不刷 DoT：剩余跳数少 ⇒ 新增有效跳数少 ⇒ Gain 本身就低，不需要额外规则。测试：`DespawnIsAnUpperBoundWhenThereIsNoHealthEvidence`、`HealthRateWinsWhenItSaysTheTargetDiesBeforeDespawn`（`TargetLifeEstimatorTests`）。
 
 # DoT 黑名单
 
 - 时间轴声明「不可施加 DoT」的 `dataId`（`BardTimeline.DotBlacklist`、`BardTimeline.IsDotBlacklisted`，`BardTimeline.cs:69-82`）。
 - 适配器只搬 `DotBlacklist[i].DataId`（`BardTimelineAdapter.cs:35-37`）。
-- 硬约束：三条 DoT 动作不进候选（`BardSequenceSearch.cs:384-385`）；世界侧也拒绝。
+- 硬约束：三条 DoT 动作不进候选——`kernel.IsLegal` 拒（`BardPlanningKernel` 的目标侧判据）+ `GreedyCandidates.Collect` 的位过滤；世界侧也拒绝。
 - 测试：`DotBlacklistRemovesAllThreeDotActionsFromThePolicyCandidates`（`BardTargetModelTests`）。
 
 # 时间轴消费

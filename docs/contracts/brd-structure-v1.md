@@ -2,7 +2,9 @@
 
 # D6 结构参数（`brd-structure-v1`）
 
-> 状态：**已实装**（2026-10-26）。`eval structure` 只读、不改策略与世界；报告在 `artifacts/reports/structure/`（gitignored）。
+> 状态：**已随 T4 下线**（2026-11-06）。`eval structure` 命令与 `Structure/` 整目录在 T4 的 W6 删除——两层没有束深 / 束宽 / 分支数这三个概念，也就没有可坐标搜索的四个整数。本契约保留为**历史记录**：它记的是当时那个报告长什么样、门怎么算，供回溯旧读数用；现在跑 `eval structure` 会打印墓碑并以退出码 2 结束。
+
+> 历史状态（T4 之前）：已实装（2026-10-26）。`eval structure` 只读、不改策略与世界；报告在 `artifacts/reports/structure/`（gitignored）。
 
 ## 命令
 
@@ -21,14 +23,14 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval structure `
 
 | 报告字段 | 命令行 | 出厂默认 | 含义 |
 |---|---|---:|---|
-| `depth` | `--beam-depth` | 8 | 束深（GCD 槽数，`BardSequenceSearch.DefaultDepth`）。 |
-| `beamWidth` | `--beam-width` | 8 | 束宽（`DefaultBeamWidth`）。 |
-| `ogcdPerSlot` | `--ogcd-per-slot` | 2 | 每槽 oGCD 预算（`OgcdPerSlot`）。执行层与 `OgcdOption` 只有两个位置，所以 3 在读数上等价于 2。 |
-| `gcdBranches` | `--gcd-branches` | 6 | GCD 分支上限（`GcdBranches`）；三个结构动作（伶牙俐齿 / 烈毒咬箭 / 狂风蚀箭）不占这个额度。 |
+| `depth` | `--beam-depth` | 8 | 束深（GCD 槽数）。 |
+| `beamWidth` | `--beam-width` | 8 | 束宽。 |
+| `ogcdPerSlot` | `--ogcd-per-slot` | 2 | 每槽 oGCD 预算。执行层与 `OgcdOption` 只有两个位置，所以 3 在读数上等价于 2。T4 之后由 `BardTwoLayerResolver.MaxWeavesPerCycle` 承担同一个结构上限，仍不进训练空间。 |
+| `gcdBranches` | `--gcd-branches` | 6 | GCD 分支上限；三个结构动作（伶牙俐齿 / 烈毒咬箭 / 狂风蚀箭）不占这个额度。 |
 
-四个值经 `EpisodeOptions` → `BardPolicyOptions` → `BardDecisionConfig` → `BardSearchSettings` 进入
-`BardSequenceSearch.Decide`（诊断面：`LastOgcdPerSlot` / `LastGcdBranches`）。**不给这四个开关时读数逐位不变**
-（`eval --suite=selection` 的回归读数 29 092.31）。
+四个值当时经 `EpisodeOptions` → `BardPolicyOptions` → `BardDecisionConfig` 一路传进搜索的
+`Decide`（诊断面：`LastOgcdPerSlot` / `LastGcdBranches`）。这条链路在 T4 的 W7 整段删除，
+`--beam-depth` 等七个开关现在传入即抛 `NotSupportedException`。
 
 ## 搜索
 

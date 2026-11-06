@@ -3,14 +3,20 @@
 > 性质：只读调研汇总，供后续架构决策使用。没有运行 `--ai-run` 或 Simulator，运行时行为未经验证。
 > 标注"未核实"的内容没有读到证据。行号为调研时的快照，改动后就对不上了。
 > 仓库：G:\Work\AEAssist4。
+>
+> **T4 已落地（2026-11-06）**：生产不再是束搜索。现在的形状是 **L1 精确即时收益贪心 + L2 十位二值指挥**，
+> 文中描述的 `BardResolver` / `BardPlannerBridge` / `BardDecisionLoop` / `BardSequenceSearch` / `BardTargetArbiter` /
+> `BardValueEstimator` 等类型已整链删除。本文件保留为**调研快照与负结果证据**：判断与读数仍然成立，
+> 但"现状"一词指 2026-11-06 之前。现行形状见 [`README.md`](README.md) 与
+> [`decision-path.md`](decision-path.md)，切换做法见 [`plans/2026-11-06-bard-t4-switch.md`](../plans/2026-11-06-bard-t4-switch.md)。
 
 ## 0. 结论先行
 
 1. 生产决策并不由 `BardTuning` 10 维驱动。生产每帧走规划器路径：`BardResolver` → `BardPlannerBridge`（`RunPlannerLoop` / `PlanDeadlineSearch`）→ 方案首步 → lane 执行，中间经过手写的合法性门。
-2. 手写束搜索 `BardSequenceSearch.Decide` 生产不可达：`BardDecisionLoop.EnsureSequenceDecision`（`BardDecisionLoop.cs:277`）没有生产调用者。下游的 `IsDue`、`DamageOgcdDue`、`BardWindowPlanner`、`BardTargetArbiter`、`BardSafetyPolicy.MustRefresh` 都是死路径。
+2. 手写束搜索 `BardSequenceSearch.Decide` 生产不可达：`BardDecisionLoop.EnsureSequenceDecision`（`BardDecisionLoop`）没有生产调用者。下游的 `IsDue`、`DamageOgcdDue`、`BardWindowPlanner`、`BardTargetArbiter`、`BardSafetyPolicy.MustRefresh` 都是死路径。
 3. `BardTuning` 10 维对生产决策效果为 0。生产固定使用 `BardTuning.Prior`（`BardAiRotationEntry.cs:118`）。`DotRefreshWindowMs` 没有任何读者（X4）。
 4. 真正改变生产决策的学习产物只有 `candidate-prior.json`，它只覆盖 oGCD 首步，且需要领先 `PriorOverrideMargin=0.6` 才覆盖（`BardPlannerBridge.cs:216,937-992`）。
-5. `plan-model.bundle.json` 被装载后置 null，不参与估值。原因是 `certification=0`（Development），而 `BardModelBundleResource.cs:65-69` 的 `IsUsableForProduction` 只接受 Certified。因此值模型的"模型档"在生产中恒不命中。
+5. `plan-model.bundle.json` 被装载后置 null，不参与估值。原因是 `certification=0`（Development），而 `BardModelBundleResource` 的 `IsUsableForProduction` 只接受 Certified。因此值模型的"模型档"在生产中恒不命中。
 6. 候选资格的生产判据是 Shared 层的七道手写门（`BardPlanningKernel.cs:833-900`）。这些门里的常量是手写的，正是第 3 点要替换的对象。
 7. 爆发窗口有两个来源，合并是隐式 OR：时间轴声明（`BardStateProjector.cs:166-172`，`declaredBurst ?? BardBurstWindow.IsOpen`）与手动控制（`BardControl.IsBlocked`）。两者之间没有显式优先级。
 8. 训练历史：唯一的训练入口是 `train`（10 维 OpenAI-ES）。已否决的路线很多（388 维 ES、D3 价格拟合、D4 续期价值、W10 坐标搜索、逐帧优势相加、LCS 门）。根因基本都是"收益落在 0.3% 噪声线内"或"特征与水平项共线被吸收"。
@@ -75,7 +81,7 @@ oGCD：
 灵魂之声（SV）：
 - 范围 0–100，不随 GCD 累积，只靠诗心，每层 +5（`BardGaugeFacts.cs:76`；`SimulatedActionSpec.cs:501-508`）。
 - 满 100 后仍给 SV，但 clamp 丢弃，即溢出。
-- 溢出价（手写）：SV=35（`BardRollout.cs:51-65`）；诗心层溢出价 140（`BardTuning.cs:54`）。
+- 溢出价（手写）：SV=35（`BardRollout`）；诗心层溢出价 140（`BardTuning.cs:54`）。
 
 军神加速与 Muse/Ethos：
 - 军神唱中每层诗心给速度 −4%（下限 0.84，`BardGaugeModel.cs:441-451`）。估值中未建模。
@@ -125,21 +131,33 @@ PP 威力：0 层不可用，1 层 100，2 层 220，≥3 层 360（`BardDamageM
 
 ## 2. 当前 ACR 决策管线（生产路径）
 
-### 2.1 装配与每帧调用图
-- 装配：`BardAiPackageEntry.cs:61` 构造 `BardPlanningKernel`；`:62` 装载 `BardModelBundleResource`；`:63` `RequireConsistentTopology`；`:66` 无条件装载 `BardCandidatePriorResource`；`:70` 仅 `IsUsableForProduction` 时传模型，否则 null。随后 `BardAiRotationEntry.cs:111-150` 的 `CreatePolicy` 构造 `BardPolicy.Create`。
-- 每帧：`BardAiRotationEntry.cs:92-101` 注册 Resolver → `BardPolicy.cs:628/633` → `BardResolver.cs:441` `ResolveGcd` / `:558` `ResolveOgcd`。
-- `BardResolver.cs:674` 的 Refresh：`SyncControl:680`、`TryBeginRefresh:688`、`_observation.Refresh:693`、`ContributeMerged:747`、`UpdateDeathState:765`、`TrackBurstWindow:792`、`_planning.AdvanceThroughOneEvent:809`、`SignFirstIntent:812/836`。
-- 规划：`BardPlannerBridge.cs:739` `AdvanceThroughOneEvent` → `Project:746`（`BardStateProjector.cs:133`）→ `RunPlannerLoop:755/813` → `PlanReplanTrigger.Evaluate:874`（只回答原因，无节流）→ `PlanDeadlineSearch.Run:893-894`（`_valueOf`、`PlanMaxDepth`、`nodeBudget`）→ `ApplyCandidatePrior:911`。
-- 估值：`BardValueEstimator.cs:69` `EstimateReturnToGo` 三档：内核终止值（战斗中央为 NaN）→ `TryModelledValue`（生产恒不命中）→ `ClosedFormValue:87`（HorizonScore + BuffCarryValue）。
-- 首步：`BardFirstIntentPort.cs:109` `ReadFirstIntent` → `BardResolver.cs:894` `TryResolveFirstIntent`（五道拒绝）→ `ResolveGcd:469-471` `MustYield`，`:507-528` `IntentBuild`；`ResolveOgcd:587-604`；回执 `ReconcilePendingSubmission:1028` → `ConsumeFirstIntent:1042`。
+### 2.1 装配与每帧调用图（T4 之后的形状）
+
+> 本节原记束搜索链的装配与每帧调用图，那套代码已在 T4 整链删除。下面是现行两层的同一张图；
+> 想回看旧链的形状，读 [`plans/2026-11-06-bard-t4-switch.md`](../plans/2026-11-06-bard-t4-switch.md) 的 §1 对照表。
+
+- 装配：`BardAiPackageEntry.CreateRotation` 只做一件事——`DirectivePolicyResource.Load()` 读出嵌入的位策略，
+  再交给 `BardAiRotationEntry.Create(control, host)`；后者组装 catalog、两条 lane 的 resolver 委托、命令与 UI。
+  旧链那套 `BardPlanningKernel` + 模型 bundle + candidate prior 的装载顺序随 W5 一起删了。
+- 每帧：`BardAiRotationEntry` 的两条 `Resolver(...)` 委托 → `BardPolicy.ResolveGcd` / `ResolveOgcd`
+  → `BardTwoLayerResolver` 同名方法。
+- `BardTwoLayerResolver.Refresh` 的顺序（一次刷新，两条 lane 共用）：`BardControl.Advance` → 设置同步
+  （`BurstEnabled`/`DotEnabled`/`BannedActions`/`IronJawsSafety`）→ 帧门 → `BardObservation.Refresh`
+  → `BardStateProjector.Project` → `BardConstraintSource.ContributeMerged` → `UpdateDeathState`
+  → `ReconcilePendingSubmission` → `TrackBurstWindow` → `RecordLiveState`。
+- 决策：L2 出十位（`DirectiveFeatures` + `DirectiveNet`）→ L1 的 `GreedyCandidates.Collect`
+  → `ApplySafetyLayer`（恢复期剔爆发开关）→ `ForcedIronJaws`（安全层改判）→ `GreedyExecutor.Select`
+  → `IntentBuild.Gcd` / `IntentBuild.Ogcd`（预拉窗口内带 `prePull: true`）。
+- 估值：只有一条路——`BardExpectedGain.Of` 的即时收益（直伤 + DoT 差值 + 灵魂之声存量）。
+  没有束搜索、没有 `V(h)`、没有 `BardValueEstimator` 的三档回退。
 
 ### 2.2 生产判据清单（规则 · 位置 · 能否由数据替代）
-1. 让路门：`BardResolver.cs:469-471`，`PlanFirstIntentGate.MustYield`。时序规则，不宜替代。
-2. 首步合法性五道：`BardResolver.cs:908` unknown-action、`:917` wrong-lane-kind、`:923` burst-switch-held、`:939/946` target-gone、`:955/957` dot-guard。协议或安全规则，不宜替代。
+1. 让路门：`BardResolver`，`PlanFirstIntentGate.MustYield`。时序规则，不宜替代。
+2. 首步合法性五道：`BardResolver` unknown-action、`:917` wrong-lane-kind、`:923` burst-switch-held、`:939/946` target-gone、`:955/957` dot-guard。协议或安全规则，不宜替代。
 3. IsDead 与 HasAttackableTarget：`BardResolver.cs:479,484`。不宜替代。
-4. 安全冗余裁剪 0–5s：`BardResolver.cs:1065-1071` `ClampSafetyMs`，输出只进死路径。可删。
-5. 先验覆盖：`BardPlannerBridge.cs:216` margin 0.6；`:227` OgcdOnly；`:937-992` 触发条件。可由学习阈值替代。
-6. 叶值闭式下界：`BardValueEstimator.cs:47-68`；`BuffCarryFillerFallbackPotency=220`（`:388`）。可由训练替代，但需先有认证模型。
+4. 安全冗余裁剪 0–5s：`BardResolver` `ClampSafetyMs`，输出只进死路径。可删。
+5. 先验覆盖：`BardPlannerBridge` margin 0.6；`:227` OgcdOnly；`:937-992` 触发条件。可由学习阈值替代。
+6. 叶值闭式下界：`BardValueEstimator`；`BuffCarryFillerFallbackPotency=220`（`:388`）。可由训练替代，但需先有认证模型。
 7. 内核常量：`BardPlanningKernel.cs:37` MinimumDotTicks=4；`:46` PrePullLandingGuardMs=300；`:64` PrePullLandingDelayMs=1200。部分可由数据替代。
 8. 候选门七道（`BardPlanningKernel.cs:833-900`）：`BurstSwitches`、`BurstAnchor`、`BardApexGate`、`BardSongCutGate`（`:865`）、`BardPitchPerfectGate`、`BardHeartbreakGate`（HoldHorizonMs=37500 `:41`，HoldSinceMs=20000 `:44`）、`BardDotRefreshGate`（RefreshDeadlineMs=3000、SnapshotRefreshWindowMs=8000、RefreshRatioThreshold=1.216，`BardDotRefreshGate.cs:49,66,79`）。这是候选资格，最适合由训练替代。
 9. 歌周期：`BardSongCycle.cs:50-56`。游戏机制，不宜替代。
@@ -147,11 +165,11 @@ PP 威力：0 层不可用，1 层 100，2 层 220，≥3 层 360（`BardDamageM
 11. 爆发开关价：`BardObservation.cs:765-771`（窗内 120/80/100，窗外 750/400/250/560）。可由数据替代；`BardValuation.BurstSwitchScale` 未接线。
 12. 换歌估值：`BardObservation.cs:801-809`（SameSongReprice 60、SongOpportunityDivisor 45000）。可由数据替代。
 13. 恢复期：`BardRecoveryController.cs:262-266` 补歌；`:435-439` BurstSoonMs。协议规则。
-14. 首步 token 与 PendingSubmission 回执：`BardResolver.cs:1028-1042`。协议规则。
-15. 模型装载门：`BardAiPackageEntry.cs:70` 与 `BardModelBundleResource.cs:65-69`。与数据替代直接相关。
+14. 首步 token 与 PendingSubmission 回执：`BardResolver`。协议规则。
+15. 模型装载门：`BardAiPackageEntry.cs:53`（两层架构下只剩 L2 的 `directive-policy.txt`）与 `BardModelBundleResource`（旧链的值模型装载门，随搜索链下线）。与数据替代直接相关。
 
 ### 2.3 死路径（生产不可达，只被测试或工具引用）
-- 整条手写束搜索：`BardSequenceSearch`（Decide / Expand / CollectGcdCandidates；`DefaultIronJawsSafetyMs` 与 `IronJawsDue` 因常量与测试仍被引用）、`BardOgcdOptions`（`Collect` `:97/:209`）、`BardSequenceValuation`（`IsDue :16` 调用方 1 处 `BardOgcdOptions.cs:156`；`DamageOgcdDue :28` 调用方 1 处 `:237`）、`BardWindowPlanner`（`ChooseWindowStart :121`，`WindowGateLeadMs` `:157`，`WindowDeadZone` `:140`）、`BardWindowSchedule`、`BardTargetArbiter`（`FillSlotBitmap :26`，`ChooseSecondary :77`）、`BardSafetyPolicy.MustRefresh :33`（`ClampSafetyMs` 仍活，输出只进死路径）、`BardDamageModel.ObjectiveDamage`（生产引用 0，测试 4，工具 2）、`BardSearchRequest`、`BardSequenceDecision`、`BardCandidateScore`、`BardRolloutRules`、`BardSongSchedule`。
+- 整条手写束搜索：`BardSequenceSearch`（Decide / Expand / CollectGcdCandidates；`DefaultIronJawsSafetyMs` 与 `IronJawsDue` 因常量与测试仍被引用）、`BardOgcdOptions`（`Collect` `:97/:209`）、`BardSequenceValuation`（`IsDue :16` 调用方 1 处 `BardOgcdOptions`；`DamageOgcdDue :28` 调用方 1 处 `:237`）、`BardWindowPlanner`（`ChooseWindowStart :121`，`WindowGateLeadMs` `:157`，`WindowDeadZone` `:140`）、`BardWindowSchedule`、`BardTargetArbiter`（`FillSlotBitmap :26`，`ChooseSecondary :77`）、`BardSafetyPolicy.MustRefresh :33`（`ClampSafetyMs` 仍活，输出只进死路径）、`BardDamageModel.ObjectiveDamage`（生产引用 0，测试 4，工具 2）、`BardSearchRequest`、`BardSequenceDecision`、`BardCandidateScore`、`BardRolloutRules`、`BardSongSchedule`。
 - `BardDecisionLoop` 类本身仍活（`TryBeginRefresh`、`EndRefresh`、`DropCrossFrameStateBefore`、`ClearOnRecoveryEdge`、`SongPlan`、`IronJawsSafetyMs`），但 `EnsureSequenceDecision`、`EnsureWindowStart`、`CopyCandidates`、`ModelScore`、`BuildSearchSettings`、`FillSlotBitmap` 是死的。
 - 仅测试或工具引用：`BardPolicy.CopyCandidates / CopyGcdCandidates / CurrentRoot / EstimateReturnToGoOf`；`IBardOgcdCommitObserver`（训练器接缝）。
 - 未核实：`ActionTables`、`BardSongCoverage`、`BardRollout`、`BardStatusIds` 的生产可达性，只按引用计数判断。
@@ -170,7 +188,7 @@ PP 威力：0 层不可用，1 层 100，2 层 220，≥3 层 360（`BardDamageM
 | 8 | RepertoireOverflowPrice | BardSequenceSearch.cs:197 | 0 |
 | 9 | OgcdSetBranches | BardOgcdOptions.cs:91 | 0 |
 
-训练参数只经 `BardPolicy.Create(float[])`（`BardAiRotationEntry.cs:29`，仅工具调用）。用户设置同理：`WindowPlan` 仅死路径读（`BardDecisionLoop.cs:364/391`）；`IronJawsSafety` 仅死路径读（`BardDecisionLoop.cs:341-344`，默认 2s，`BardAiSettings.cs:164`）。`SongPlan` 只影响恢复补歌（`BardResolver.cs:769` → `BardRecoveryController.cs:262-266`）。
+训练参数只经 `BardPolicy.Create(float[])`（`BardAiRotationEntry.cs:29`，仅工具调用）。用户设置同理：`WindowPlan` 仅死路径读（`BardDecisionLoop.cs:364/391`）；`IronJawsSafety` 仅死路径读（`BardDecisionLoop`，默认 2s，`BardAiSettings.cs:164`）。`SongPlan` 只影响恢复补歌（`BardResolver` → `BardRecoveryController.cs:262-266`）。
 
 ---
 
@@ -196,33 +214,33 @@ PP 威力：0 层不可用，1 层 100，2 层 220，≥3 层 360（`BardDamageM
 - 开关层：`BardStateProjector.cs:171-173` `declaredBurst = BurstAllowanceAt(facts.TimelineElapsedMs ?? state.NowMs)`；为 null 时退回 `BardBurstWindow.IsOpen`。`BardTimeline.BurstAllowanceAt :149-173`（Forbidden 压 Allowed `:163-164`；仅 Allowed 声明时窗外为 false `:172`）。
 - 规划器合法性：`InBurstWindow` 被 `BardPlanningKernel.cs:833`、`BardApexGate.cs:98`、`BardHeartbreakGate.cs:67` 读取（具体影响未核实）。
 - 候选门：`BardPlanningKernel.cs:833`（窗口已知且不在窗内则不交 `BardBurstSwitches.IsSwitch` 动作）、`:845` `BardBurstAnchor.MayOffer`。
-- DoT：`BardObservation.cs:481` 按 DataId 判黑名单 → `BardCandidateGate.cs:62,100`、`BardTargetArbiter.cs:39,57`、`BardRecoveryController.cs:367`、`BardSequenceSearch.cs:430`。
-- 目标选择：`BardTargetArbiter.cs:98`（EstimatedDotTicks ≥ RequiredDotTicks）。
+- DoT：`BardObservation.cs:481` 按 DataId 判黑名单 → `BardCandidateGate.cs:62,100`、`BardTargetArbiter.cs:39,57`、`BardRecoveryController.cs:367`、`BardSequenceSearch`。
+- 目标选择：`BardTargetArbiter`（EstimatedDotTicks ≥ RequiredDotTicks）。
 - 寿命：`BardObservation.cs:562` → `TargetLifeEstimator.Estimate`（`TargetLifeEstimator.cs:41-126`，despawn 与 HP 外推取 min `:88`）→ `BardRollout.cs:308,317,477`。
-- oGCD 窗：`BardOgcdOptions.cs:129` `!control.BurstBlocked`。歌切换：`BardDecisionLoop.cs:356` songOnBurst 只看 BurstBlocked，不读时间轴；`BardPolicyMode.cs:23-24`。
+- oGCD 窗：`BardOgcdOptions` `!control.BurstBlocked`。歌切换：`BardDecisionLoop` songOnBurst 只看 BurstBlocked，不读时间轴；`BardPolicyMode`。
 - 投影：`BardTimelineProjection.cs:62-99`；`Invulnerable` 不投影（`:108-110`）。
-- 窗口评分：`BardWindowPlanner.cs:85-104`（Untargetable 格记 0 `:98`；FightEnd 截断 `:89`）。死路径。
+- 窗口评分：`BardWindowPlanner`（Untargetable 格记 0 `:98`；FightEnd 截断 `:89`）。死路径。
 
 ### 3.4 手动控制
 - `BardControl`（`src/AEAssist.ACR.BardAI/Ai/Runtime/BardControl.cs`）：`_burstDisabled` / `_dotDisabled`（`:17-18`，ApplySettings 写入）；`_banned` ulong 位图（`:21`，位 = BardAction 枚举值）；`_burstSuppressUntilMs` / `_dotSuppressUntilMs` 为绝对解禁时刻，默认 long.MinValue（`:29-30`）；`_lastAdvanceMs`（`:37`）。
 - 属性：`BurstBlocked :40 = disabled || IsSuppressed`；`DotBlocked :43`；`BannedActions :66`；`Constraints :156`。
-- 方法：`ApplySettings :72-77`（唯一调用 `BardResolver.cs:1058`，训练器 `BardEpisodeRunner.cs:281`）；`Advance :91-101`；`SuppressBurst :107` / `SuppressDot :111`；`Suppress :115-127`（已有更晚 until 则保留）；`IsBlocked :162-185`（约束 IsProhibited，时基未知则保守 true `:179-180`）；`IsBlockedBy :195-202`（BurstShot 对名单豁免 `:195`；爆发类标签 `:199-200`；DoT 类标签 `:201-202`）；`ParseBannedActions :207-220`。
+- 方法：`ApplySettings :72-77`（唯一调用 `BardResolver`，训练器 `BardEpisodeRunner.cs:281`）；`Advance :91-101`；`SuppressBurst :107` / `SuppressDot :111`；`Suppress :115-127`（已有更晚 until 则保留）；`IsBlocked :162-185`（约束 IsProhibited，时基未知则保守 true `:179-180`）；`IsBlockedBy :195-202`（BurstShot 对名单豁免 `:195`；爆发类标签 `:199-200`；DoT 类标签 `:201-202`）；`ParseBannedActions :207-220`。
 - 对外命令 `BardAiCommands.cs:24-53`：SuppressBurst / SuppressDot，时长 = LockSeconds 四舍五入到秒，时基 `frame.Header.SampledAtMs`（`:43`），输出 Chat.Print（`:50`）。
 - 设置 `BardAiSettings.cs`：`burst`（Toggle 默认 true，`:107-110`，说明"关掉后猛者/战斗之声/光明神/纷乱箭一律不出手"）；`dot`（默认 true，`:116-119`）；`ban`（OrderedUniqueList，Capacity 8，`:124-134`，爆发射击禁不掉）；`lock_seconds`（Slider 默认 60，15–180 step 5，`:149-159`）；`iron_jaws_safety`（0–5 秒，默认 2.0，`:160-170`）；`opener`（Select 默认 "3g100"，`:94-104`）。mutation `:209-216`（burst.on/off、dots.on/off、ban.clear）；Preset restore `:219-222`；按钮 restore `:135-143`；热键 `:174-206`（Ctrl+B / Ctrl+Shift+B / Ctrl+G / Ctrl+Shift+G 为 mutation；Ctrl+Alt+B / G 为 SuppressBurst / SuppressDot 命令）；Panes `:225-237`。
 - 持久化：设置键经宿主设置系统，具体存储路径未核实。定时抑制是运行期内存态，不持久化。`ResetForNewRotation` 是否清空它未核实。
 
 ### 3.5 两条路径的合并（核心问题）
-- 两套时间戳：手动用 `SampledAtMs`（`BardResolver.cs:677` Advance；`BardAiCommands.cs:43`）；时间轴用 `TimelineElapsedMs`（`BardObservation.cs:296` 写入；`:251-255`：真机取 `Encounter.CombatElapsedMs`，否则进战斗边沿重锚；`BardState.cs:66`）。`BardAiCommands.cs:35-42` 记录过一次时基错配缺陷（B2）。
+- 两套时间戳：手动用 `SampledAtMs`（`BardResolver` Advance；`BardAiCommands.cs:43`）；时间轴用 `TimelineElapsedMs`（`BardObservation.cs:296` 写入；`:251-255`：真机取 `Encounter.CombatElapsedMs`，否则进战斗边沿重锚；`BardState.cs:66`）。`BardAiCommands.cs:35-42` 记录过一次时基错配缺陷（B2）。
 - 没有显式优先级，二者在不同层做 OR：
-  - 爆发：时间轴只写 `state.InBurstWindow`（`BardStateProjector.cs:171-172`），不改 BardControl。手动硬禁走 `BardControl.IsBlocked`（`BardCandidateGate.cs:58`、`BardTargetArbiter.cs:42`、`BardOgcdOptions.cs:122,235`、`BardSequenceSearch.cs:440`、`BardRecoveryController.cs:301,376`、`BardAiPlans.cs:82,103`），以及约束 `BardConstraintSource.Contribute`（`:216` 定时或开关 open-ended；`:221-230` 名单 ActionBan）。时间轴 Allowed 不解除手动禁用（代码路径推断，未见读取时间轴的分支）。
+  - 爆发：时间轴只写 `state.InBurstWindow`（`BardStateProjector.cs:171-172`），不改 BardControl。手动硬禁走 `BardControl.IsBlocked`（`BardCandidateGate.cs:58`、`BardRecoveryController.cs:301,376`），以及约束 `BardConstraintSource.Contribute`（定时窗口或开关 open-ended；名单逐条 ActionBan；这个文件的 `Contribute` 入口现在在 `:216` 附近，名单那段在 `:221-230`）。时间轴 Allowed 不解除手动禁用（代码路径推断，未见读取时间轴的分支）。T4 之后这条判据没有变，只是消费点从束搜索的候选域换成 `GreedyCandidates.Collect` 的位过滤 + `kernel.IsLegal`。
   - DoT：时间轴黑名单（DataId）与手动 DotBlocked 在候选层同为"禁止"，互不覆盖。
-  - 歌轴只看手动 BurstBlocked（`BardDecisionLoop.cs:356`），不看时间轴 Forbidden。
+  - 歌轴只看手动 BurstBlocked（`BardDecisionLoop`），不看时间轴 Forbidden。
   - 时间轴 Forbidden 压 Allowed 只在 `BardTimeline` 内部（`:163-164`）。
 - 约束生产者 Owns（`BardConstraintSource.cs:83-88`）只含 5 个手动或复活守卫来源，不含时间轴。时间轴经 `PlanTimelineEvent` 投影（`BardTimelineProjection.cs`）。
 - 结论：爆发允许 = 时间轴（声明）∧ ¬手动禁，是隐式的，且两者时基不同。这是第 2 点要解决的问题。
 
 ### 3.6 安全相关
-- `IronJawsSafetyMs`：注入路径 `BardResolver.cs:1066-1071` `SyncIronJawsSafety` 直接写 `_decision`，不经 BardControl（注释 `:1063-1064` 说明数值旋钮走公开属性注入）。使用点 `BardDecisionLoop.cs:341-347`（伶牙俐齿冗余改判，`IronJawsSafetyMs>0 && MustRefresh`），属死路径。
+- `IronJawsSafetyMs`：注入路径 `BardResolver` `SyncIronJawsSafety` 直接写 `_decision`，不经 BardControl（注释 `:1063-1064` 说明数值旋钮走公开属性注入）。使用点 `BardDecisionLoop`（伶牙俐齿冗余改判，`IronJawsSafetyMs>0 && MustRefresh`），属死路径。
 - 训练器 `EpisodeScenario`（`BurstBlocked` / `DotBlocked` / `BannedActions`，`EpisodeScenario.cs:22-26`）注入手动控制作为夹具，不是可训参数。`lock_seconds` 是否参与训练：未核实。
 
 ---
@@ -234,9 +252,9 @@ PP 威力：0 层不可用，1 层 100，2 层 220，≥3 层 360（`BardDamageM
 - `train`（唯一的 ES 训练入口）：`tools/AEAssist4.BardAI.Trainer/EvolutionStrategy.cs`，镜像采样 + 秩塑形（`:4-8,77-99` Ask，`:102-132` Tell，秩 `:111`，Sigma 衰减 0.995、下限 0.002 `:131`）。`EvolutionStrategy.cs:8` 注释写"≈280 维、种群 24"，已过时。目标 = `EpisodeEvaluation.EvaluateAll` 的 ObjectiveValue = ExpectedDamage + PartyBuffDamage，无塑形（`TrainCommand.cs:182`，`EpisodeResult.cs:179`）。产物 `artifacts/bard-ai/genome.json`（`TrainCommand.cs:281-282`），日志 `artifacts/bard-ai/train-log.csv`（`:160-165`）。`CompareOnRuler`（`:26`）需 95% 下界 > 0。运行时是否读取 genome.json：未核实（默认用 Prior）。
 - S7 十维坐标搜索是人工扫描，不是 ES（`readings.md:156-170`）：训练族 +0.22%，尺子 −0.1%，留出 mix7 −0.9%，未采纳。
 
-- `plan-model.bundle.json`：由 `tools/AEAssist4.Planner.Cli/Program.cs` 的 `train-model`（`RunTrainModel:649`）生成。标签 = 滚动教师搜索（PlanTeacher），默认 budget 500000（`:662`），fightLength 60s（`:663`）。模型臂 `PlanMlpTrainer.Train`（`src/AEAssist.ACR.Shared/Planning/PlanMlpTrainer.cs:1176`），线性臂 `PlanLinearValue.Fit`（`:1249`，3 维特征），盲零基线。导出前 `PlanModelBundleLoader.Inspect`（`:1298`），失败 FailGate（`:1301-1302`）。仓内产物标记 `source=dev-uncertified`、`certification=none`。运行时当前不用（见 2.2 第 5、15 条）。Trainer 的 `plan-model-reading`（`PlanModelReadingCommand.cs`）读它，写 `artifacts/planner/dev/plan-model.reading.json`，是"凭据门"的唯一证据。
+- `plan-model.bundle.json`（**已随 T4 删除**）：由 `tools/AEAssist4.Planner.Cli` 的 `train-model` 生成，那个工程已下线。标签 = 滚动教师搜索（PlanTeacher），默认 budget 500000，fightLength 60s。模型臂走训练器里的 MLP 拟合（`PlanMlpTrainer` 与 `PlanLinearValue` 都已在 T4 删除），盲零基线作对照。导出前 `PlanModelBundleLoader.Inspect` 校验（这个类型仍在），失败 FailGate。仓内产物标记 `source=dev-uncertified`、`certification=none`。运行时当前不用（见 2.2 第 5、15 条）。Trainer 的 `plan-model-reading` 子命令读它并写 `artifacts/planner/dev/plan-model.reading.json`，是"凭据门"的唯一证据——该子命令同样在 T4 删除。
 
-- `candidate-prior.json`：由 `eval fit-candidates`（`FitCandidatesCommand.cs`）生成。输入是 `eval deviants --pairs --json` 的同父候选标签（首步强制 + 生产续跑实测回报）。模型 `score(a,s) = bias[a] + Σ w[a][i]·z(f_i)`（`:15`），165 维（`:34`），240 epochs（`:37`），lr 0.08 衰减 0.02（`:40,43`），L2 lambda 300（`:57`），split seed 10016（`:56`，train = Seed<split，`:67-68`）。运行时链路：`BardCandidatePriorResource.cs:26` → `BardAiPackageEntry.cs:66` → `BardCandidatePrior.cs TryScore :73`。采纳数字（32 seed +0.95%，留出 64 seed +0.69%，CI 下界均 >0）只来自注释，未核实。设计教训（`FitCandidatesCommand.cs:19-24`）：闭式 top-1 0.397 → 静态动作表 0.679；165 维岭回归 regret 96.5 → 65.1 但 top-1 不涨。缺的是动作级先验，不是更深的网络。
+- `candidate-prior.json`：由 `eval fit-candidates`（`FitCandidatesCommand.cs`）生成。输入是 `eval deviants --pairs --json` 的同父候选标签（首步强制 + 生产续跑实测回报）。模型 `score(a,s) = bias[a] + Σ w[a][i]·z(f_i)`（`:15`），165 维（`:34`），240 epochs（`:37`），lr 0.08 衰减 0.02（`:40,43`），L2 lambda 300（`:57`），split seed 10016（`:56`，train = Seed<split，`:67-68`）。运行时链路：`BardCandidatePriorResource` → `BardAiPackageEntry.cs:53`（T4 起这条链路已删除，两层只装载 `directive-policy.txt`）→ `BardCandidatePrior.cs TryScore :73`。采纳数字（32 seed +0.95%，留出 64 seed +0.69%，CI 下界均 >0）只来自注释，未核实。设计教训（`FitCandidatesCommand`）：闭式 top-1 0.397 → 静态动作表 0.679；165 维岭回归 regret 96.5 → 65.1 但 top-1 不涨。缺的是动作级先验，不是更深的网络。
 
 - leaf 残差链（dev）：`eval leaf-log`（`LeafLogCommand.cs:34,96`）→ `artifacts/planner/leaf-log.jsonl`；`eval leaf-train`（`LeafTrainCommand.cs:26-38,99`）→ `artifacts/planner/residual.model.json`（三臂：残差 MLP、线性残差、盲零）。运行时无引用。`LeafTrainCommand.cs` 是工作区唯一未提交改动，不要删。
 
@@ -282,7 +300,7 @@ PP 威力：0 层不可用，1 层 100，2 层 220，≥3 层 360（`BardDamageM
 eval 子命令白名单（`Program.cs:25-28`）：kpi、decisions、ceiling、structure、kpi-reference、kpi-thresholds、reconcile、siblings、stability、e2e、ratio、deviants、fit-candidates、leaf-log、leaf-train。不在表中的 utility、prices 在 `:83` 报 UnknownCommand。
 
 - A 生产或验收主路径：train（`TrainCommand.cs`）；eval 默认（selection / baseline，`EvalCommand.cs`）；eval kpi（gate 用）；eval kpi-reference、kpi-thresholds（`ThresholdsCommand.cs` 525 行）；facts-export（gate 用）；fidelity（`FidelityCommand.cs` 1338 行，B6 棘轮）；fit-candidates + deviants（candidate-prior 生产链）；plan-model-reading（凭据门）；bundle（交付文件，调用方未核实）。e2e（`:208`）注释自称"唯一采纳尺子"，但仓内 0 处脚本引用，存疑。
-- B 只读诊断：ceiling（D0 离线测量）、decisions（D1）、death-recovery、ogcd-loss、ratio（仅 `ReferenceSuiteTests.cs:95`）、fflogs-benchmark（`FflogsReplayTests.cs:153`）、run、structure（D6 已冻结）、reconcile（`PlanGreedyRolloutTests.cs:132`）。
+- B 只读诊断：ceiling（D0 离线测量）、decisions（D1）、death-recovery、ogcd-loss、ratio（仅 `ReferenceSuiteTests.cs:95`）、fflogs-benchmark（`FflogsReplayTests.cs:153`）、run、structure（D6 已冻结）、reconcile。除 `ratio`、`fflogs-benchmark`、`death-recovery` 外，其余子命令与它们读的报告在 T4 的 W6 一并删除（`Program.RemovedInT4` 留了墓碑），这里的清单是历史。
 - C 已否决或墓碑：fit、fit-terminal-value（`version-drill.ps1:752` 仍引用）、dot-timing（X2 已删）、window-order、intent-match（X2 已删）。utility / prices 已删（R4.3，D4 / D3）。`--party-buffs`（§18）、`--prices`、`--utility` 已删。
 - D 无人引用或失效：siblings、stability、trace（0 处）；leaf-log / leaf-train（残差无人读）。
 - 失效脚本：`tools/version-drill.ps1` 的 `:491, 503, 541, 543, 752` 仍引用已删的 `eval prices`、`eval utility`、`fit-terminal-value`。
@@ -355,12 +373,12 @@ B 档，需先迁移依赖或核对：
 - `docs/ai-acr/readings.md`（67 KB）：被 24 个文件引用（高风险）。
 - `docs/archive/`（0.87 MB）：被引用（高风险）。`DocReferenceTests` 把它列入排除，但 `docs/README.md` 与 `documentation.md` 仍引用。
 - `openspec/changes/archive/`（1.36 MB）：中风险，收益低。
-- Trainer 中 D4 残留：`Trainer/Interventions/GcdCandidateSnapshot.cs:25-38`、`PolicyRotationHost.cs:227`（中风险）。
+- Trainer 中 D4 残留：已在 T4 的 W6 整批删除（`Trainer/Interventions/`、`Ceiling/`、`Structure/`、`Decisions/`、`OgcdLoss/` 五个目录与五个 eval 子命令）。
 - Trainer 大量 eval 子命令：只有 `eval kpi` 与 `facts-export` 在 CI 中使用，其余需逐个核对。
 
 C 档，应保留：
 - `src/AEAssist4`、`AEAssist4.Loader`、`AEAssist4.ImGuiEx`、`AEAssist4.CombatRoutine.Contracts`、`AEAssist4.Analyzers`、`AEAssist.ACR.BardAI`、`AEAssist.ACR.Shared`（含 Planning）、`AEAssist4.BardAI.Codegen`。
-- `test/AEAssist4.Simulation`（`SimulatedActionSpec.cs` 被 85 个文件引用，ACR 的 `BardRollout.cs:405`、`BardDamageModel.cs:179` 注释中以行号引用它，删除会让文档网失败）。
+- `test/AEAssist4.Simulation`（`SimulatedActionSpec.cs` 被 85 个文件引用；ACR 侧曾在注释里按行号引用它，那些注释已在 T4 连同旧链删除）。
 - `test/AEAssist4.Simulator`、`CombatRoutine.Tests`、`Planner.Tests`、`BardAI.Fidelity`、`CombatRoutine.Benchmarks`、`Analyzers.Tests`、`tools/AEAssist4.BardAI.Trainer`（facts-export、eval kpi）、`tools/AEAssist4.BardAI.Data`（Fidelity 门禁）、`tools/AEAssist4.Planner.Cli`（replan）。
 - `docs/ai-acr/negative-results.md`（428 KB，被 62 个文件引用）：应拆分归档，不删。
 - `config/`、`.claude/`、`.dsh/`（codemap-mcp 源码）、`Output/Experimental` 对应配置（`gate.yml` 的 `-c Experimental` 依赖它）。
@@ -370,15 +388,15 @@ C 档，应保留：
 从非 Planning 的 src（含 BardAI）出发做名字正则与传递闭包，可达 156，不可达 18：
 `PlanCounterExample`、`PlanGreedyReferenceSolver`、`PlanGreedyRollout`、`PlanLatencySampler`、`PlanLeafQueryLog`、`PlanMlpTrainer`、`PlanModelCertificate`、`PlanModelCertificateGate`、`PlanModelCertificateSerializer`、`PlanModelEvidence`、`PlanModelInfluenceGate`、`PlanRankingMetric`、`PlanStateExplorer`、`PlanTrainingLoss`、`PlanTrajectoryImprover`、`PlanWaitCandidates`、`PlanWaitGenerator`、`PlanWaitInstant`。
 
-注意：这 18 个全部只被 test/tools 或彼此引用，删除前必须同步处理 `Planner.Tests`、`Planner.Cli` 与训练器。`Jobs/Bard/` 下 21 个文件全部生产可达。`BardPlannerBridge.cs:15` 注释称 `BardPlanningKernel` 在 src 中零构造点，已过时（实际在 `BardAiPackageEntry.cs:61` 与 `BardPlannerBridge.cs:266` 构造）。
+注意：这 18 个全部只被 test/tools 或彼此引用，删除前必须同步处理 `Planner.Tests`、`Planner.Cli` 与训练器。`Jobs/Bard/` 下 21 个文件全部生产可达。`BardPlannerBridge` 注释称 `BardPlanningKernel` 在 src 中零构造点，已过时（实际在 `BardAiPackageEntry.cs:61` 与 `BardPlannerBridge` 构造）。
 
 ### 5.6 文档与注释的过时点（需要一并修）
 - `docs/ai-acr/targets-and-timeline.md:73-75` 称 BurstWindows "适配器不读、BardTimeline 也没有这个字段"，与 `BardTimelineAdapter.cs:44` 和 `BardTimeline.cs:38` 矛盾。
 - `BardTimeline.cs:8-9`、`:120-123` 称"策略侧一个字都没读 burstWindows"，实际 `BardStateProjector.cs:171` 已读。
-- `DecisionStrata.cs:23` 称"轴没声明爆发时段"，三份 JSON 均声明。`ReferenceSuiteTests.cs:56` 同类过时。
+- `DecisionStrata` 这个文件（第 23 行）称"轴没声明爆发时段"，三份 JSON 均声明（该文件已在 T4 的 W6 删除）。`ReferenceSuiteTests.cs:56` 同类过时。
 - `BardControl.cs:138-139` 两个 `<summary>` 连续重复。
 - `EvolutionStrategy.cs:8` 写"≈280 维、种群 24"，已过时。
-- `Program.cs:263/266` 写 D4 已整条删除，但 `GcdCandidateSnapshot.cs:25-38` 与 `PolicyRotationHost.cs:227` 仍有残留（读取者未核实）。
+- `Program.cs:263/266` 写 D4 已整条删除，但 Trainer 的 `Interventions/` 与 `PolicyRotationHost` 里仍有残留（读取者未核实）；这批残留已在 T4 的 W6 删除。
 - `docs/ai-acr/negative-results.md` 与 `docs/ai-acr/open-gaps.md`：open-gaps 的阻断 1 为"版更流水线不可重放（gate 汇总器未实现）"；重要 2 为"事实层手写 SimulatedActionSpecs.BardDefaults 经 facts-export 生成，非推导"。
 
 ---
@@ -400,8 +418,8 @@ C 档，应保留：
 
 目标形态（建议方向，具体模型结构留给后续讨论）：
 - 决策来源 = 学习得到的策略，输入是职业事实 + 观测状态 + 时间轴派生特征，输出是动作或持有。
-- 保留的手写层仅限于"协议与安全"硬规则：让路门（`BardResolver.cs:469-471`）、首步合法性五道（`BardResolver.cs:908-957`）、IsDead / HasAttackableTarget、DoT 守卫、时间轴的硬掩码（Forbidden 窗、Untargetable、ActionLocked）、用户手动硬禁、游戏事实（只来自 BardJobFacts）。
-- 需替换的手写判据：七道候选门（`BardPlanningKernel.cs:833-900`）、`BardDotRefreshGate` 的 3000/8000/1.216、`BardSongCutGate` 的 LeadMs 2000 / MinArmysMs 20000、窗口价表（`BardObservation.cs:765-771`）、换歌估值（`:801-809`）、先验覆盖 margin 0.6（`BardPlannerBridge.cs:216`）、内核常量（`BardPlanningKernel.cs:37,41,44,46,64`）。
+- 保留的手写层仅限于"协议与安全"硬规则：让路门（`BardResolver`）、首步合法性五道（`BardResolver`）、IsDead / HasAttackableTarget、DoT 守卫、时间轴的硬掩码（Forbidden 窗、Untargetable、ActionLocked）、用户手动硬禁、游戏事实（只来自 BardJobFacts）。
+- 需替换的手写判据：七道候选门（`BardPlanningKernel.cs:833-900`）、`BardDotRefreshGate` 的 3000/8000/1.216、`BardSongCutGate` 的 LeadMs 2000 / MinArmysMs 20000、窗口价表（`BardObservation.cs:765-771`）、换歌估值（`:801-809`）、先验覆盖 margin 0.6（`BardPlannerBridge`）、内核常量（`BardPlanningKernel.cs:37,41,44,46,64`）。
 - 训练目标：沿用 ExpectedDamage + PartyBuffDamage，不加塑形（§4.6，§11 失败）。KPI 五原则只作守门（否决），不进目标（`evaluation.md:162`）。
 
 关键约束（来自负结果，设计时必须回应）：
@@ -497,7 +515,7 @@ C 档，应保留：
 ### 决策 1：学习策略直接出动作
 - 采用 6.2 的方案 B 方向：学习策略直接输出动作（或持有），不再保留七道候选门、手写 DoT 刷新阈值、歌切判据、窗口价表、先验覆盖 margin 等判据类手写规则。
 - 规划器（`PlanDeadlineSearch` 与 `BardPlannerBridge`）删除：它不是生产骨架，也不是教师、安全网或初始策略来源。训练期的反事实评估走世界 rollout（见现行计划），初始策略来自 FFLogs 参考序列，不来自对规划器的蒸馏。
-- 保留的手写层只限于协议与安全硬规则：让路/时序协议（`BardResolver.cs:469-471`）、首步合法性（`:908-957`）、IsDead 与 HasAttackableTarget、时间轴硬掩码（Untargetable、ActionLocked、Forbidden 窗）、用户手动硬禁、职业事实（只来自 `BardJobFacts`）。
+- 保留的手写层只限于协议与安全硬规则：让路/时序协议（`BardResolver`）、首步合法性（`:908-957`）、IsDead 与 HasAttackableTarget、时间轴硬掩码（Untargetable、ActionLocked、Forbidden 窗）、用户手动硬禁、职业事实（只来自 `BardJobFacts`）。
 - 训练目标不变（ExpectedDamage + PartyBuffDamage，不加塑形），KPI 五原则作为否决门。
 - 细化（2026-11-06）：学习层的动作输出收窄为约 10 个二值 Directive，组内动作排序由 L1 精确威力期望完成；"学习直接出动作"仍成立，但不包含"逐帧比较所有动作收益"这件事。见 [两层架构计划](<../plans/2026-11-06-bard-two-layer-plan.md>)。
 
@@ -510,7 +528,7 @@ C 档，应保留：
 ### 决策 3：plan-model 的认证门是什么
 - 位置：`src/AEAssist.ACR.Shared/Planning/PlanModelCertification.cs:25-31`，枚举 `PlanModelCertification { Development = 0, Certified = 1 }`。
 - 含义：值模型产物自身声明"允许用在哪里"。`Development` 产物可装载、可做对照与测试，**不可作为生产估值来源**；`Certified` 产物是环境冻结后重采重训的产物，才可进生产估值。
-- 生效点：`BardModelBundleResource.cs:65-69` 的 `IsUsableForProduction` 要求 Certified；`BardAiPackageEntry.cs:70` 不满足时传 null。因此 `plan-model.bundle.json`（`certification=0`）在生产中不生效。
+- 生效点：`BardModelBundleResource` 的 `IsUsableForProduction` 要求 Certified；旧链在 `BardAiPackageEntry.CreateRotation` 里不满足时传 null。这条链路已在 T4 删除，两层只装载 `directive-policy.txt`。因此 `plan-model.bundle.json`（`certification=0`）在生产中不生效。
 - 设计动机（文件注释记载）：曾把 dev 产物接入生产估值，1200 帧读数从 GCD 48 / DoT 1780 / 威力 19415 掉到 GCD 31 / DoT 0 / 威力 12840；该模型只见过 86 个样本，验证集 24 行。即"同一份产物在不同构建里行为不同"的风险被落成了字段。
 - 对本次改造的含义（已定，m00102）：plan-model 完全删除，认证门随之删除，不保留 Development/Certified 二态，也不另设 provenance 门。leaf 残差链一并删除。§5.5 中大部分 Planning 文件属于这两条链，随之删除。
 - 若新学习产物落盘，只需记录训练数据哈希与评估读数，供复现使用，不设生产准入门。
@@ -524,7 +542,7 @@ C 档，应保留：
 | leaf 残差链（`eval leaf-log`、`leaf-train`、`residual.model.json`） | **删除** | 运行时无引用，本身即否决方向。注意 `LeafTrainCommand.cs` 有未提交改动，删前需确认。 |
 | `WindowPlan`（用户设置） | **删除** | 窗口由固定 120s 轮（无轴时）或时间轴（有轴时）决定，不再需要 Auto 或手动开窗模式。 |
 | `SongPlan`（用户设置） | **删除** | 生产只影响恢复补歌（§2.4）；歌切换由学习策略决定，补歌作为协议规则保留在恢复控制器内即可。 |
-| `IronJawsSafetyMs`（用户设置，0–5s） | **保留为硬约束**（已定，m00126） | 当前只在死路径生效（`BardDecisionLoop.cs:341-347`）。改为硬性约束（伶牙俐齿冗余安全窗口）以硬掩码形式进入决策层，不参与训练，与 AGENTS"安全层不参与训练"一致。 |
+| `IronJawsSafetyMs`（用户设置，0–5s） | **保留为硬约束**（已定，m00126） | 当前只在死路径生效（`BardDecisionLoop`）。改为硬性约束（伶牙俐齿冗余安全窗口）以硬掩码形式进入决策层，不参与训练，与 AGENTS"安全层不参与训练"一致。 |
 | `burst` 开关（用户设置） | **保留** | 手动控制主要入口（用户目标 2）。 |
 | `dot` 开关（用户设置） | **保留** | 手动控制入口。 |
 | `ban` 名单（用户设置，8 项上限） | **保留** | 手动硬禁，符合目标 2。 |

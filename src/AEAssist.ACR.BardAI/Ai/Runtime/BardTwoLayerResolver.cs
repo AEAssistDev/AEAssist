@@ -5,7 +5,7 @@ using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 namespace AEAssist.ACR.BardAI.Ai;
 
 /// <summary>
-/// **两层执行面的配置快照**：与 <see cref="BardResolverConfig"/> 同一种用法（每帧读一次当时的纯值，
+/// **两层执行面的配置快照**：与旧链的 <c>BardResolverConfig</c> 同一种用法（每帧读一次当时的纯值，
 /// resolver 不回读策略对象），但字段少得多——位策略不需要可训参数集。
 /// </summary>
 public readonly record struct BardTwoLayerConfig
@@ -44,8 +44,16 @@ public delegate BardDirective BardDirectiveSource(in PlannerState state, PlanAct
 /// </summary>
 public sealed class BardTwoLayerResolver
 {
-    // 与 `BardSequenceSearch.OgcdPerSlot` 的默认值同一条线：一个 GCD 格里至多两发。
+    // 与旧链 `BardSequenceSearch.OgcdPerSlot` 的默认值同一条线：一个 GCD 格里至多两发。
     private const int MaxWeavesPerCycle = 2;
+
+    // 零威力爆发开关（猛者/战斗之声/光明神/纷乱箭）被 L2 按住的上限：一个爆发窗的长度。
+    //
+    // 这几件动作功率为零（`BardExpectedGain` 只给直伤定价），L1 说不出"现在开值多少"，于是"开不开"
+    // 全归 L2。L2 是学出来的，可能学出一个"只在团辅窗里开"的策略——生产上队伍窗一错位，整场就不放爆发。
+    // 这条与伶牙俐齿安全冗余同类：**不是决策，是"别把循环停摆"的硬掩码**（计划 §1 允许手写的第二类）。
+    // 取 20 000 ms 而不是整数倍复唱：攒到下一个队伍窗最多值得等一个窗，再等就是白扔伤害。
+    private const long BurstHoldWatchdogMs = 20_000;
 
     // 与 `BardPolicy.NeverMs` 同一个哨兵：`long.MinValue` = "从未发生"。
     private const long NeverMs = long.MinValue;
@@ -99,8 +107,17 @@ public sealed class BardTwoLayerResolver
     private PlannerState _state;
     private long _projectedAtMs = NeverMs;
 
+    // 本帧宿主是否处在预拉窗（倒计时在跑且还没进战斗），见 `BeforePull`。
+    private bool _prePullWindow;
+
+    // 本帧倒计时还剩多少毫秒（不在倒计时里时是 `long.MinValue`）。
+    private long _countdownRemainingMs = long.MinValue;
+
     // 上一拍用过的位图，用来数变化次数（诊断）。
     private BardDirective _lastDirective = BardDirective.ReleaseEverything;
+
+    // 四个 Fire 组各自的"最后一次点亮时刻"（下标 = 组序号 - 1），给 `ApplyFireWatchdog` 用。
+    private readonly long[] _fireHoldSinceMs = [NeverMs, NeverMs, NeverMs, NeverMs];
 
     // **交出意图 ≠ 提交成功**：与旧链同一种两段式——lane 只登记"这一发交出去了"，
     // 划掉留到下一帧在 `ExecutionHistory` 里真的看见 `Submitted`。
@@ -190,8 +207,21 @@ public sealed class BardTwoLayerResolver
     /// <summary>最近一次因伶牙俐齿安全冗余而改判的次数（诊断：安全层真的生效过几次）。</summary>
     public int IronJawsOverrides { get; private set; }
 
+    /// <summary>最近一次因爆发保持看门狗而强制点亮 Fire 位的次数（诊断：L2 按住过久才会涨）。</summary>
+    public int FireWatchdogOverrides { get; private set; }
+
     /// <summary>当前生效的伶牙俐齿安全冗余（毫秒）；0 = 关掉这条强制。</summary>
     public long IronJawsSafetyMs => _ironJawsSafetyMs < 0 ? 0 : _ironJawsSafetyMs;
+
+    /// <summary>
+    /// 让下一帧重新刷新（锚点换了但跨帧记录要留着时用，语义同旧链的 `BardDecisionLoop.InvalidateFrame`）。
+    /// 与 <see cref="Reset"/> 的区别：这里不清会话记忆、不丢位图与待对账的提交。
+    /// </summary>
+    public void InvalidateFrame()
+    {
+        _refreshedAtMs = NeverMs;
+        _projectedAtMs = NeverMs;
+    }
 
     /// <summary>清空跨帧状态（换场/重开）。</summary>
     public void Reset()
@@ -204,6 +234,7 @@ public sealed class BardTwoLayerResolver
         _ironJawsSafetyMs = -1;
         _weaveCycle = NeverMs;
         _weaveSubmittedInCycle = 0;
+        Array.Fill(_fireHoldSinceMs, NeverMs);
         _projector.Reset();
         HasGcd = false;
         HasOgcd = false;
@@ -289,8 +320,16 @@ public sealed class BardTwoLayerResolver
             return ResolverResult.NoDecision;
         }
 
-        NoteWeaveSubmitted(frame);
         var definition = BardActions.Of(choice.Catalog);
+
+        // 倒计时里只放"会命中目标"的 oGCD（威力 > 0）。零威力的歌与爆发开关在开怪前交出去等于白开：
+        // 它们只在自己落地之后才计价，而那时战斗还没开始。旧链靠"倒计时只跑起手 plan"天然避开这一格，
+        // 两层没有起手 plan，所以这条边界必须写在这里。判据放在记账之前：被这条挡下的一发不占织入预算。
+        if (BeforePullInstant && definition.BasePotency <= 0f)
+            return ResolverResult.NoDecision;
+
+        NoteWeaveSubmitted(frame);
+
         HasOgcd = true;
         LastOgcd = choice.Catalog;
         var target = choice.Action.Target;
@@ -382,6 +421,8 @@ public sealed class BardTwoLayerResolver
     {
         var now = frame.Header.SampledAtMs;
         _control.Advance(now);
+        _prePullWindow = frame.ExecutionWindow.PrePullOpenMs is not null;
+        _countdownRemainingMs = frame.Encounter.CountdownRemainingMs ?? long.MinValue;
         if (context is not null)
             SyncControl(context);
 
@@ -471,10 +512,52 @@ public sealed class BardTwoLayerResolver
             directive = _net.Decide(_features);
         }
 
+        directive = ApplyFireWatchdog(directive, lane);
+
         if (directive.Bits != _lastDirective.Bits)
         {
             DirectiveChanges++;
             _lastDirective = directive;
+        }
+
+        return directive;
+    }
+
+    // 爆发保持看门狗：Fire 组连着 `BurstHoldWatchdogMs` 没点亮就强制点亮一拍。
+    //
+    // 为什么必须有：四个 Fire 组的动作功率都是零（`BardExpectedGain` 只给直伤定价），"开不开"只由 L2 说。
+    // L2 是从参考序列里蒸馏出来的，可能学成"只在团辅窗内开"——队伍窗一错位，整场就一次爆发都没有。
+    // 这条与伶牙俐齿安全冗余同类：**不是决策，是"别把循环停摆"的硬掩码**，所以写在执行面而不是模型里。
+    // 只拦"按住过久"这一种病，按不按、按哪一位仍由 L2 决定；每次强制点亮记一次
+    // <see cref="FireWatchdogOverrides"/>，影子对照能看出这条兜底被触发过多少次。
+    // 按值传：这是个 2 字节的位图，`in` 只会让函数体没法返回改过的副本。
+    private BardDirective ApplyFireWatchdog(BardDirective directive, PlanActionKind lane)
+    {
+        // 倒计时里不做兜底：开怪前唯一该交的是预铺 DoT（由 L1 的 Gain 自然选中），
+        // 强制点亮爆发开关会变成"提前开怪"。
+        if (BeforePull)
+            return directive;
+
+        // 每条车道各问一拍，但通行看门狗只该按"时间"计一次：同一时刻的第二条车道直接看结果。
+        var now = _state.NowMs;
+        for (var group = BardDirectiveGroup.Party; group <= BardDirectiveGroup.BarragePotion; group++)
+        {
+            var index = (int)group - 1;
+            if (directive.Has(group))
+            {
+                _fireHoldSinceMs[index] = NeverMs;
+                continue;
+            }
+
+            if (_fireHoldSinceMs[index] == NeverMs)
+                _fireHoldSinceMs[index] = now;
+            if (now - _fireHoldSinceMs[index] < BurstHoldWatchdogMs)
+                continue;
+
+            directive = directive.With(group, true);
+            _fireHoldSinceMs[index] = now;
+            if (lane is PlanActionKind.Ogcd)
+                FireWatchdogOverrides++;
         }
 
         return directive;
@@ -490,6 +573,16 @@ public sealed class BardTwoLayerResolver
     // 是否"太早"由内核 `IsLegal` 判（它按 `PullAtMs - PrePullLandingGuardMs` 卡落点）。
     private static bool IsPrePullWindow(in ICombatFrame frame) =>
         frame.ExecutionWindow.PrePullOpenMs is not null;
+
+    // 开怪之前的整段（倒计时还在走，含归零那一格）：用**帧**判而不是用投影出来的 `InCountdown`。
+    //
+    // 两者的差别就在归零那一格：`InCountdown` 要求 `CountdownRemainingMs >= 0`，归零当帧它已经是 false，
+    // 而宿主这一格仍然是"没进战斗"——用投影判会让归零当帧放出零威力的歌/爆发开关（白开）。
+    // `PrePullOpenMs` 正好把整段盖住（它只在"没进战斗且倒计时在跑"时非空）。
+    private bool BeforePull => _prePullWindow;
+
+    // "还早"：倒计时严格大于 0。归零那一格已经算开怪，歌与爆发开关这时可以交。
+    private bool BeforePullInstant => _prePullWindow && _countdownRemainingMs > 0;
 
     private void SyncControl(ICallbackContext context) =>
         _control.ApplySettings(

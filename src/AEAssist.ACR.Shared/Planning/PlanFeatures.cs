@@ -174,14 +174,14 @@ public static class PlanFeatures
     /// <para>
     /// <b>实测的后果。</b>2026-11-02：训练侧写 `<c>NowMs + step.HorizonMs</c>`，
     /// 这一维在全部 265 个样本里只有六个取值；生产侧传 `<c>NowMs + 37 500</c>`
-    /// （`BardPlannerBridge.EventHorizonMs`），**完全落在训练分布外**。模型因此在这一维上
+    /// （旧链的 `BardPlannerBridge.EventHorizonMs`，该类型已在 T4 删除），**完全落在训练分布外**。模型因此在这一维上
     /// 拟合出虚假的负相关（剩余 4 000 → 估值 117 490，剩余 37 500 → 117 392），
     /// 而 <c>PlanDeadlineSearch.RankOf</c> 用 <c>V(next) − V(start)</c> 做最大化排序，
     /// 于是"让时间前进"被读成"价值更高" ⇒ 方案首步全是 `Wait` ⇒ 两条 lane 都不出手。
     /// 读数：装模型的臂五个种子全部 `gcd=0`；把模型换成常数 0 的对照臂 `gcd=53/56`。
     /// </para>
     /// <para>
-    /// 两侧现在用同一个常量（`BardPlannerBridge.EventHorizonMs` 也改成引用它），
+    /// 两侧现在用同一个常量（旧链的 `BardPlannerBridge.EventHorizonMs` 当年也改成引用它），
     /// 于是"从此刻起往后看多久"这件事逐位相同。改这个值等于改特征语义，
     /// 会让已有产物全部对不上，所以它是常量而不是参数。
     /// </para>
@@ -664,7 +664,7 @@ public static class PlanFeatures
     /// <para>
     /// **归属不在这里判**，因为这一层看不到"我是谁"：`PlannerState` 里没有自身 ObjectId
     /// （身份属于观测，不属于推演）。过滤发生在投影层
-    /// （`BardPlannerBridge.ProjectEnemyStatuses` 只收 `SourceObjectId == playerId` 的那几条），
+    /// （T4 之前由 `BardPlannerBridge.ProjectEnemyStatuses` 收 `SourceObjectId == playerId` 的那几条，现由 `BardStateProjector` 做同一件事），
     /// 所以进到状态表里的每一条**都已经是我施加的**。这个分工是有意的：
     /// 推演层回答"有没有"，观测层回答"是不是我的"——把归属塞进推演会让每个内核测试
     /// 都要多填一个自身 id，而它与"这一帧该怎么打"无关。

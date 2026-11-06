@@ -89,7 +89,7 @@ public struct PlannerState
     /// **开关层**（用户 2026-11-03 的第 ① 条）：这一帧算不算在爆发窗里。
     ///
     /// <para>
-    /// 它由观测投影填（<c>BardPlannerBridge.ProjectDurations</c> 按
+    /// 它由观测投影填（<c>BardStateProjector.ProjectDurations</c> 按
     /// <see cref="BardBurstWindow.IsOpenAt"/> 算），不是由搜索推出来的——"现在几点、队伍窗在不在"
     /// 是外部事实，不是决策。搜索只**消费**它：窗外不带目标伤害的能力技里，
     /// <see cref="BardBurstSwitches.IsSwitch"/> 为真的那些一律不进候选域。

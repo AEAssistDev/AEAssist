@@ -141,7 +141,7 @@ public sealed class BardControl
     ///
     /// <para>
     /// 为什么约束要挂在这里、而不是让六个候选收集点各加一道检查：真实候选收集有 6 处
-    /// （`BardSequenceSearch.CollectGcdCandidates` / `BardOgcdOptions.Collect` / 两处
+    /// （当年的 `BardSequenceSearch.CollectGcdCandidates` / `BardOgcdOptions.Collect` / 两处
     /// `BardRecoveryController` / `BardTargetArbiter` / `BardAiPlans`），它们**已经**全部只问
     /// `control.IsBlocked`。往上加一个并行检查意味着 6 处都要记得加一次，而漏掉一处的症状是
     /// "某个路径绕过了约束"——那正是计划 §9.3 要消除的形状。把约束并进这个既有判据，

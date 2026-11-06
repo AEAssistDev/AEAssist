@@ -32,19 +32,10 @@
     <!-- 宿主按 `<程序集>.loc.<lang>.json` 找外部翻译源；两份表都要覆盖 LabelKey 全集。 -->
     <EmbeddedResource Include="loc\zh-CN.json" />
     <EmbeddedResource Include="loc\en.json" />
-    <!-- **值模型产物，编进单个 DLL**：W6 要求"打包单 DLL"，而 W4 的退出判据要求
-         "生产路径必须有实际 loader 和消费者，bundle 文件存在不算部署"。
-         所以它必须是嵌入资源而不是旁边的一个 JSON 文件——宿主那里只有一个 DLL。
-         逻辑名固定为 `AEAssist.ACR.BardAI.plan-model.bundle.json`，由
-         `BardModelBundleResource.ResourceName` 引用；两边改名会在启动时立刻抛。 -->
-    <EmbeddedResource Include="Resources\plan-model.bundle.json"
-                      LogicalName="AEAssist.ACR.BardAI.plan-model.bundle.json" />
-    <!-- **候选级线性先验**（`eval fit-candidates` 的产物）：同样必须是嵌入资源，
-         宿主那里只有一个 DLL。逻辑名与 `BardCandidatePriorResource.ResourceName` 一致。 -->
-    <EmbeddedResource Include="Resources\candidate-prior.json"
-                      LogicalName="AEAssist.ACR.BardAI.candidate-prior.json" />
     <!-- **L2 位策略**（`two-layer-train` 的产物）：指挥层唯一的模型参数。同样是嵌入资源，
-         逻辑名与 `DirectivePolicyResource.ResourceName` 一致；产物是纯文本、逐字节可复现。 -->
+         逻辑名与 `DirectivePolicyResource.ResourceName` 一致；产物是纯文本、逐字节可复现。
+         T4 起这里是**唯一**的模型资源：旧的 `plan-model.bundle.json` 与 `candidate-prior.json`
+         随搜索链在 W7 删除。 -->
     <EmbeddedResource Include="Resources\directive-policy.txt"
                       LogicalName="AEAssist.ACR.BardAI.directive-policy.txt" />
   </ItemGroup>

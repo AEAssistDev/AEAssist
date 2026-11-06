@@ -20,7 +20,7 @@ public static class Pi0ClosedLoop
         var result = DirectWorldReplay.Run(
             parse,
             FightSchedule.Free,
-            gcdDurationMs: DecisionDatasetRunner.MedianGcd(parse.Actions),
+            gcdDurationMs: ReferenceCadence.MedianGcd(parse.Actions),
             dotPhaseMs: 0,
             stepMs: Pi0Constants.StepMs,
             procScript: ProcScriptDeriver.Derive(parse.Actions),
@@ -35,7 +35,7 @@ public static class Pi0ClosedLoop
         var result = DirectWorldReplay.Run(
             parse,
             FightSchedule.Free,
-            gcdDurationMs: DecisionDatasetRunner.MedianGcd(parse.Actions),
+            gcdDurationMs: ReferenceCadence.MedianGcd(parse.Actions),
             dotPhaseMs: 0,
             stepMs: Pi0Constants.StepMs,
             procScript: ProcScriptDeriver.Derive(parse.Actions),
@@ -64,7 +64,7 @@ public static class Pi0ClosedLoop
         var reference = ReferencePotency(parse);
         try
         {
-            var gcd = DecisionDatasetRunner.MedianGcd(parse.Actions);
+            var gcd = ReferenceCadence.MedianGcd(parse.Actions);
             var world = TrainingWorld.Create(pullReady: true, gcdDurationMs: gcd);
             world.SetSchedule(FightSchedule.Free);
             world.SetDotTickPhase(0);

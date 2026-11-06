@@ -1,8 +1,8 @@
 > 回答什么问题 / 读者 / 不回答什么：回答死亡 / 复活的状态机、恢复期先做什么、恢复门怎么判、现在读数是多少；读者是改恢复逻辑或验收恢复的人；不回答一般估值（见 [valuation.md](valuation.md)）与目标模型（见 [targets-and-timeline.md](targets-and-timeline.md)）。
 
-> 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+> 代码行号锚定 2026-11-06 的 T4 切换（两层架构上线）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 现状：死亡 / 复活与补歌 / 补 DoT 已从 `BardPolicy` 抽成 `BardRecoveryController`（A1-2，行为逐位不变）；`BardBurstPhase` / `BardDeathSnapshot` 两个纯值类型保留。本文按状态机写，实现位置以 `BardRecoveryController` 为准。
+> 现状：死亡 / 复活与补歌 / 补 DoT 归 `BardRecoveryController`（自 A1-2 起未变）；`BardBurstPhase` / `BardDeathSnapshot` 两个纯值类型保留。T4 起它的两个调用点从 `BardResolver.Refresh` 换成 `BardTwoLayerResolver.Refresh`，另外**恢复期的爆发开关改成从候选域里剔除**（`HeldBurstSwitch`，旧链是事后拒绝）。
 
 # 状态机
 
@@ -16,10 +16,11 @@
    → 正常循环
 ```
 
-- 边沿识别与实现：`BardRecoveryController.UpdateDeathState`（A1-2 起；`BardResolver.Refresh` 每帧调用）。
-- 死前快照类型 `BardDeathSnapshot`（`BardDeathSnapshot.cs:5-23`），记录死亡时刻、相位、窗起点、歌、两条 DoT、资源、三件爆发 buff 剩余。
+- 边沿识别与实现：`BardRecoveryController.UpdateDeathState`（A1-2 起；`BardTwoLayerResolver.Refresh` 每帧调用）。
+- 死前快照类型 `BardDeathSnapshot`，记录死亡时刻、相位、窗起点、歌、两条 DoT、资源、三件爆发 buff 剩余。
 - 死亡帧的 buff / 量谱已被世界清空，相位分类必须读**上一帧还活着**的状态；没有上一帧（一进场就死）时按「爆发未交」处理（`BardRecoveryController.EnterDeath` 的注释）。
-- 死亡期不出手：在 `BardResolver.ResolveGcd` / `ResolveOgcd` 的最前面直接返回 `NoDecision`；测试 `NoActionIsSubmittedWhileDead`（`DeathRecoveryPolicyTests`）。
+- 死亡期不出手：`BardTwoLayerResolver.ResolveGcd` / `ResolveOgcd` 在刷新后先判 `state.IsDead` 直接返回 `NoDecision`；测试 `ADeadPlayerNeverActs`（`TwoLayerResolverTests`）与 `NoActionIsSubmittedWhileDead`（`DeathRecoveryPolicyTests`）。
+- 恢复期保持爆发开关：`BurstSwitchesHeld` 为真时，`ApplySafetyLayer` 把三件爆发开关从候选域里删掉并计 `RecoveryVetoes`——两层只有一个决策者，没有"拒了再换一发"的机会，所以必须是域过滤而不是事后拒绝。
 
 # 死前爆发相位
 

@@ -8,7 +8,7 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 
 - `Assets/` — 夹具 JSON：`broken.loc.zh-cn.json`、`benchmark-profile.json`
 - `Authoring/` — 设置读取、帧查询、意图、resolver 命名、AOE 几何、本地化覆盖、热键输入
-- `Bard/` — 诗人核心规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective 与特征、FFLogs 重放、boss 轴契约、观测 → `PlannerState` 的投影（`BardProjectionTests`）；首动作 token 的路由、落地与**消费**在 `PlanFirstIntentTests`（`AConsumedStepIsNotSignedAgainOnTheNextFrame` 必须用长视界 + 跨过一整格 GCD，否则会被"越过视界"/"GCD 未就绪"两条无关判据盖成假绿）；**方案覆盖率**的永久读数在 `PlannerCoverageTests`（`PlanAttempts == PlansAdopted + EmptyPlanAttempts` 是主判据，`PlanAttempts <= frames` 只是补充——后者在"每条 lane 各记一次"的变异下照样通过，实测 416 < 600）
+- `Bard/` — 诗人核心规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective 与特征、FFLogs 重放、boss 轴契约、观测 → `PlannerState` 的投影（`BardProjectionTests`）；两层执行面（`TwoLayerGreedyTests` 的 DoT 差值与灵魂之声定价、`TwoLayerSafetyTests` 的织入预算/禁用名单/伶牙俐齿改判/死亡保持、`TwoLayerAoeTests` 的覆盖数放大与预拉标志、`TwoLayerResolverTests` 的位策略资源往返与提交回执）、L2 的参考位推导与线性位策略
 - `Contracts/` — 契约反射快照、ABI 边界、发布器故障、21 职业量谱映射
 - `Dataset/` — 训练器 `Dataset/` 与 `Fflogs/` 的跨层门禁
 - `DocsNets/` — 五条文档/规格网
@@ -17,14 +17,15 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 - `Harness/` — 无头夹具与替身（`HeadlessCombatHarness` 一族）
 - `Hosting/` — 线程、每帧管线、宿主服务面、时间轴解释器
 - `Lifecycle/` — 包会话、ALC 回收、生产验收
+- `Planning/` — 内核语义门禁：`PlannerState`、DoT 快照、约束集、Bard 内核与奖励（T4 从 `Planner.Tests` 搬来，剥掉的是"引擎怎么搜"，留下的是"内核怎么算"）
 - `Scheduling/` — 决策管线、窗口、时间来源、暂停线性化、优先请求
 - `Ui/` — `RotationUi*` / `Hotkey*` / `Overlay*` / `CustomUiTab*` / `ImGuiEx*`
 
-## 直属类型（44 个测试类）
+## 直属类型（42 个测试类）
 
 - 世界与模拟器：`SimulatedCombatWorldTests`、`SimulatedCombatWorldTimelineTests`、`SimulatedActionKeyTableTests`、`SimulatedActionLedgerTests`、`SimulatedBardEffectDataTests`、`SimulatedCountdownTests`、`SimulatedGaugeEffectTests`、`SimulatedGaugeRuleTests`、`SimulatedPartyModelTests`、`SimulatedSkillTableTests`、`BardSmokeCheckTests`、`SimulatorArgumentTests`、`SimulatorLevelArgumentTests`
 - Debug RPC：`DebugRpcAuthTests`、`DebugRpcCombatSectionsTests`、`DebugRpcEndToEndTests`、`DebugRpcHttpTests`、`DebugRpcProjectionTests`、`DebugRpcRuntimeSectionTests`、`DebugRpcSchedulerSurfaceTests`、`DebugRpcSettingsTests`、`DebugRpcStatsSectionTests`、`DebugRpcThreadAffinityTests`、`DebugVerdictRegisterTests`
-- 时钟、约束与反例：`ClockPrecisionTests`、`ComputeClockTests`、`BardConstraintWiringTests`、`PlanConstraintSourceTests`、`EventLedgerCounterexampleTests`、`TargetLifecycleCounterexampleTests`
+- 时钟、约束与反例：`ClockPrecisionTests`、`PlanConstraintSourceTests`、`EventLedgerCounterexampleTests`、`TargetLifecycleCounterexampleTests`
 - 设置与界面：`OrderedListEditTests`、`OverlayGridTests`、`OverlayLayoutEditTests`、`OverlayLayoutReconcileTests`、`OverlayLayoutSessionTests`、`SettingPresetTests`、`DefaultsResetTests`、`UiSectionsTests`、`StepFormattingTests`、`SchedulingPolicyHintTests`、`PlanProgressSequenceTests`、`LogKeyPeriodicGateTests`、`HostAbilitiesClockTests`、`RecycledTargetIdentityTests`
 
 ## 横向不变量
@@ -90,4 +91,4 @@ dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --out
 
 只比每帧分配 `B/frame`，不比耗时：`overshoot > --min-absolute`(0.05) 且 `actual > 基线 × (1 + --max-regression/100)`(20) 才算回归；基线 `Assets/benchmark-baseline.json`（14 档，从仓库源路径读），profile 增删后跑 `--update-baseline`，集合对不上就红。退出码 0 达标 / 1 超阈值或基线缺失 / 2 用法或格式错误。
 
-`replan high-pressure frames` 这一档量的是**规划器在线重规划**的帧耗时（`BardPlannerBridge` + `BardObservation` + 真计算时钟，60 fps），报告里单列高压帧 p99/max 与无方案率（`IScenarioReport` / `IScenarioFrameClass`）。它的 `B/frame` 与环境速度强相关（每次搜索跑多少节点由时钟决定），**已在 `SpeedBoundProfile` 里排除出分配门禁**——拿它当阈值等于用机器速度当门禁。其余 13 档的分配门禁语义不变。
+`two-layer decisions` 这一档量的是**两层执行面在自己的决策点上**的每帧成本（`BardTwoLayerResolver` + `BardObservation` + `BardStateProjector`，60 fps 的 GCD 相位）。它的分配是确定量（不随时钟展开节点），**已进分配门禁**；报告里另单列高压帧 p99/max 与无方案率（`IScenarioReport` / `IScenarioFrameClass`），那一列只看不设门。T4 之前这里量的是 `replan high-pressure frames`（规划器在线重规划），随旧链一起换掉了。

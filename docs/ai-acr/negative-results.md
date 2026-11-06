@@ -2,6 +2,8 @@
 
 > 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
+> **T4（2026-11-06）之后**：文中大量负结果测的是**已删除**的束搜索链与规划器桥（`BardSequenceSearch`、`BardPlannerBridge`、`BardDecisionLoop`、`BardResolver`、`PlanDeadlineSearch`、`PlanExecutionLoop` 等），指向这些文件的 `file:line` 锚点已按"该实现随 T4 下线"改写。**被否定的假设仍然被否定**——换掉实现不改变"这条路当年走不通"的读数，只是新的两层不再需要它们。
+
 > 历史负结果只否定被测实现与前提，不是机制禁令。2026-10-30 复核已推翻 §19–23 的若干归因：回看会多给 proc，投影不与 MPC 冲突，cast 与目标应用不能折成一个时刻。更正见[解阻证据与任务卡](<../archive/plans/2026-10-30-bard-top20-unblock.md>)；禁止仅凭旧 recall 下降阻止正确机制修复。
 
 # 使用方式
@@ -351,7 +353,7 @@ cast 只多 2 / 11 / 16 发（噪声量级），3861 在 m1s/m2s **反而低于�
 ```
 
 - 方案**是可用**的（`usable=True`），游标处那一步是"推进到 5900"，而 `now=5650` —— 合法；
-- 但 `PlanExecutionLoop.StepAdvance`（`src/AEAssist.ACR.Shared/Planning/PlanExecutionLoop.cs:338-341`）拿内核在**当前**状态重新导出下一个事件，实测 `kernelNext=7650`（恰好是视界本身，因为这一帧没有别的到期事件），与 5900 不等 ⇒ 判 `LateArrival` + `StalePlan`，游标原地不动；
+- 但旧链的 `PlanExecutionLoop.StepAdvance`（该类型已在 T4 的 W7 随搜索链删除）拿内核在**当前**状态重新导出下一个事件，实测 `kernelNext=7650`（恰好是视界本身，因为这一帧没有别的到期事件），与 5900 不等 ⇒ 判 `LateArrival` + `StalePlan`，游标原地不动；
 - 每帧如此，于是每帧"方案可用 → 执行时判晚到 → 重算并接受新方案"，`PlansAdopted` 每帧 +1 而 `StepsExecuted` 恒 0。**读数上看不出异常**，这正是它危险的地方。
 
 **根因是前提互斥，不是接线位置。** 每帧第一步是 `_state = Project(...)`，把 `NowMs` 钉在**本帧**时刻；而缓存里的方案建在**上一帧**的锚点上，它的推进步是**绝对时刻**。这两个假设单独都成立，合在一起必然让方案的推进步落在"当前时刻与下一事件之间"甚至是过去。把 `EventHorizonMs` 调大只会让方案活得更久、每帧仍重建，不解决"方案的绝对时刻与每帧重投影的时刻不在同一条时间轴上"。
@@ -1787,7 +1789,7 @@ perSeed=10000  feasible=4/4 mean=2281.2 var=1010.0 scores=[2294.0,2294.0,2234.0,
 | 50 000 | 1.77 s | 443 ms | 是 |
 | 500 000 | 17.9 s | 4.5 s | 是 |
 
-生产侧的对照：`PlanDeadlineSearch.Run` 在 4 000 节点上耗时 **140.7 ms** ⇒ 约 **35 µs/节点**。生产的预算是 `ReplanBudgetMicros = 800`（`src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs:75`），即约 **23 个节点**。
+生产侧的对照：`PlanDeadlineSearch.Run` 在 4 000 节点上耗时 **140.7 ms** ⇒ 约 **35 µs/节点**。生产的预算是 `ReplanBudgetMicros = 800`（`BardPlannerBridge`），即约 **23 个节点**。
 
 ⇒ **最省的可行配置（500 节点/世界线）已经是整帧预算的 12 倍；4 条世界线是 48 倍。**
 
@@ -1799,7 +1801,7 @@ perSeed=10000  feasible=4/4 mean=2281.2 var=1010.0 scores=[2294.0,2294.0,2234.0,
 
 ### 四、还有一条独立的不兼容：两条路的估值函数不同
 
-`PlanDeadlineSearch.Run` 收的是 `Func<PlannerState, long, float> valueOf`，生产传 `_valueOf`（`BardPlannerBridge.cs:186` → `EstimateReturnToGo` → `BardRewardModel.HorizonScore`，`NaN` 语义严格）。`PlanOracle.Solve` 走自己的 `PlanOracleLimits` + `RankedScore`。同一个起点、同一视界：
+`PlanDeadlineSearch.Run` 收的是 `Func<PlannerState, long, float> valueOf`，生产传 `_valueOf`（`BardPlannerBridge` → `EstimateReturnToGo` → `BardRewardModel.HorizonScore`，`NaN` 语义严格）。`PlanOracle.Solve` 走自己的 `PlanOracleLimits` + `RankedScore`。同一个起点、同一视界：
 
 ```
 PlanDeadlineSearch 4 000 节点 → hasPlan=True steps=66 score=6655.0
@@ -1873,8 +1875,8 @@ budget=2000000  expanded=2000009  maxDepth=16 cap=16 actionCap=20086472 waitCap=
 ## 42. oGCD 覆盖率停在 24/41：一个"只许抬高"的守卫让半个内核看不见 oGCD 冷却（2026-11-01）
 
 计划 §8 第 5 条（"生产不再调用旧择优入口"）的 oGCD 半边一直挂着 24/41 这个读数
-（`test/AEAssist4.CombatRoutine.Tests/Bard/PlannerCoverageTests.cs:214`
-`TheOgcdLaneTakesSomeButNotYetAllOfItsOpportunities`）。本轮先把它归因到"规划器里没有插槽概念"，
+（`test/AEAssist4.CombatRoutine.Tests/Bard/PlannerCoverageTests.cs` 这个文件第 214 行
+`TheOgcdLaneTakesSomeButNotYetAllOfItsOpportunities`）。该文件与它钉的旧搜索链在 T4 切换的 W6 一起下线（见 [T4 切换方案](../plans/2026-11-06-bard-t4-switch.md)），读数作为历史保留。本轮先把它归因到"规划器里没有插槽概念"，
 **那个结论一半对、一半是我读错了自己的数据**——真正的机制是一个更小、也更硬的缺陷：
 `ProjectRecastGroups` 的守卫只允许**抬高**层数，于是所有"正在冷却"的 oGCD 一次都写不进状态。
 
@@ -2282,7 +2284,7 @@ rich budget=200000  steps=54 score=6220.9 songs=[]  dots=2 apex=1
 token 由 `BardPlannerBridge.TryReadFirstIntent` 签发，而它**在签之前**已经：
 
 1. 问过 `_kernel.IsLegal(ProjectedState, action, out _)` —— 包不认识的 id、lane 种类与目标形状不符、
-   目标不在敌人表里，**在这一层就已经被拒**（`BardPlannerBridge.cs:687`）；
+   目标不在敌人表里，**在这一层就已经被拒**（`BardPlannerBridge`）；
 2. 由 `PlanFirstIntentGate.Route` 按 `token.Lane` 决定"这条路归谁"——lane 种类不可能对不上；
 3. 目标身份来自**同一帧的同一份投影**，签出去到落地之间没有第二个时间点可以"目标没了"。
 

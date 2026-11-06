@@ -12,7 +12,7 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// <para>
 /// 计划 §5.1 的原话是"不得从 `CreateStart()` 带出满 CD、满资源、预设歌或完整状态时长"。
 /// 这一组钉的就是那句话的每一半：起点必须是 <c>EmptyUnknown</c>、读不到的量不许被归一成
-/// "0 秒已就绪"、帧里没有的量不许被编出来，而**没读到的东西必须在 <see cref="BardPlannerBridge.ProjectionGaps"/>
+/// "0 秒已就绪"、帧里没有的量不许被编出来，而**没读到的东西必须在 <see cref="BardStateProjector.ProjectionGaps"/>
 /// 里点名**。
 /// </para>
 /// <para>
@@ -37,16 +37,16 @@ public sealed class BardProjectionTests
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
-
-        var state = bridge.ProjectedState;
 
         // 战斗终点未知：视界不是终点（§6.2 ①）。
         Assert.Equal(PlannerClock.UnknownMs, state.CombatEndMs);
@@ -81,22 +81,24 @@ public sealed class BardProjectionTests
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         // 夹具帧的 `ExecutionWindow` 是 `default`，两个剩余量都是 null = 读不到。
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
 
-        Assert.True(bridge.ProjectedState.GcdRemainingUnknown);
-        Assert.False(bridge.ProjectedState.IsGcdReady);
-        Assert.Equal(PlannerClock.UnknownMs, bridge.ProjectedState.GcdRemainingMs);
-        Assert.Equal(PlannerClock.UnknownMs, bridge.ProjectedState.NextGcdAtMs);
+        Assert.True(state.GcdRemainingUnknown);
+        Assert.False(state.IsGcdReady);
+        Assert.Equal(PlannerClock.UnknownMs, state.GcdRemainingMs);
+        Assert.Equal(PlannerClock.UnknownMs, state.NextGcdAtMs);
 
-        Assert.True(bridge.ProjectedState.AnimationLockUnknown);
+        Assert.True(state.AnimationLockUnknown);
     }
 
     /// <summary>
@@ -113,8 +115,10 @@ public sealed class BardProjectionTests
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
@@ -143,17 +147,17 @@ public sealed class BardProjectionTests
             };
 
             observation.Refresh(withWindow);
-            bridge.AdvanceThroughOneEvent(observation, withWindow);
+            state = projector.Project(kernel, observation, withWindow);
         }));
 
-        Assert.False(bridge.ProjectedState.GcdRemainingUnknown);
-        Assert.True(bridge.ProjectedState.IsGcdReady);
-        Assert.False(bridge.ProjectedState.AnimationLockUnknown);
-        Assert.Equal(0L, bridge.ProjectedState.AnimationLockRemainingMs);
+        Assert.False(state.GcdRemainingUnknown);
+        Assert.True(state.IsGcdReady);
+        Assert.False(state.AnimationLockUnknown);
+        Assert.Equal(0L, state.AnimationLockRemainingMs);
 
         // 窗口读到了，那么这两项就不该再进缺口清单。
-        Assert.DoesNotContain(BardProjectionMatrix.GcdRemainingMs, bridge.ProjectionGaps);
-        Assert.DoesNotContain(BardProjectionMatrix.AnimationLockRemainingMs, bridge.ProjectionGaps);
+        Assert.DoesNotContain(BardProjectionMatrix.GcdRemainingMs, projector.ProjectionGaps);
+        Assert.DoesNotContain(BardProjectionMatrix.AnimationLockRemainingMs, projector.ProjectionGaps);
     }
 
     /// <summary>
@@ -170,8 +174,10 @@ public sealed class BardProjectionTests
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
@@ -186,13 +192,13 @@ public sealed class BardProjectionTests
             };
 
             observation.Refresh(withWindow);
-            bridge.AdvanceThroughOneEvent(observation, withWindow);
+            state = projector.Project(kernel, observation, withWindow);
         }));
 
-        Assert.False(bridge.ProjectedState.GcdRemainingUnknown);
-        Assert.False(bridge.ProjectedState.IsGcdReady);
-        Assert.Equal(1_200L, bridge.ProjectedState.GcdRemainingMs);
-        Assert.Equal(3_000L + 1_200L, bridge.ProjectedState.NextGcdAtMs);
+        Assert.False(state.GcdRemainingUnknown);
+        Assert.False(state.IsGcdReady);
+        Assert.Equal(1_200L, state.GcdRemainingMs);
+        Assert.Equal(3_000L + 1_200L, state.NextGcdAtMs);
     }
 
     /// <summary>
@@ -210,20 +216,22 @@ public sealed class BardProjectionTests
         harness.NowMs = 3_000;
         harness.Gauge = null;
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
 
-        Assert.False(bridge.ProjectedState.TryGetGauge(PlanGaugeField.ActiveSong, out _));
-        Assert.False(bridge.ProjectedState.TryGetGauge(PlanGaugeField.SoulVoice, out _));
+        Assert.False(state.TryGetGauge(PlanGaugeField.ActiveSong, out _));
+        Assert.False(state.TryGetGauge(PlanGaugeField.SoulVoice, out _));
 
         // 读不到量谱必须被点名，否则"没读到"与"是 0"在下游无法区分。
-        Assert.Contains(BardProjectionMatrix.ActiveSong, bridge.ProjectionGaps);
+        Assert.Contains(BardProjectionMatrix.ActiveSong, projector.ProjectionGaps);
     }
 
     /// <summary>
@@ -254,25 +262,27 @@ public sealed class BardProjectionTests
                 BardCoda.Mage,
                 BardCoda.Wanderer));
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
 
-        Assert.True(bridge.ProjectedState.TryGetGauge(PlanGaugeField.CodaMage, out var mage));
+        Assert.True(state.TryGetGauge(PlanGaugeField.CodaMage, out var mage));
         Assert.Equal(1, mage);
-        Assert.True(bridge.ProjectedState.TryGetGauge(PlanGaugeField.CodaArmy, out var army));
+        Assert.True(state.TryGetGauge(PlanGaugeField.CodaArmy, out var army));
         Assert.Equal(0, army);
-        Assert.True(bridge.ProjectedState.TryGetGauge(PlanGaugeField.CodaWanderer, out var wanderer));
+        Assert.True(state.TryGetGauge(PlanGaugeField.CodaWanderer, out var wanderer));
         Assert.Equal(1, wanderer);
 
-        Assert.True(bridge.ProjectedState.TryGetGauge(PlanGaugeField.SoulVoice, out var soulVoice));
+        Assert.True(state.TryGetGauge(PlanGaugeField.SoulVoice, out var soulVoice));
         Assert.Equal(55, soulVoice);
-        Assert.True(bridge.ProjectedState.TryGetGauge(PlanGaugeField.Repertoire, out var repertoire));
+        Assert.True(state.TryGetGauge(PlanGaugeField.Repertoire, out var repertoire));
         Assert.Equal(2, repertoire);
     }
 
@@ -294,18 +304,18 @@ public sealed class BardProjectionTests
         harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.Barrage, 1, null, 0));
         harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.CausticBite, 1, 15_000, 0));
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
-
-        var state = bridge.ProjectedState;
         Assert.Equal(2, state.SelfStatusCount);
-        Assert.Equal(0L, bridge.DroppedSelfStatuses);
+        Assert.Equal(0L, projector.DroppedSelfStatuses);
 
         var hawksEye = FindStatus(state, BardStatusIds.HawksEye);
         // 绝对到期时刻 = 观测时刻 + 剩余；不是剩余量本身。
@@ -339,8 +349,10 @@ public sealed class BardProjectionTests
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
@@ -353,10 +365,10 @@ public sealed class BardProjectionTests
             };
 
             observation.Refresh(withActions);
-            bridge.AdvanceThroughOneEvent(observation, withActions);
+            state = projector.Project(kernel, observation, withActions);
         }));
 
-        var group = FindGroup(bridge.ProjectedState, BardActionTable.BloodletterRecastGroup);
+        var group = FindGroup(state, BardActionTable.BloodletterRecastGroup);
 
         // 夹具恰好报 2 层（真实是 3 层上限）；读的是帧，不是事实表。
         Assert.Equal(2, group.Charges);
@@ -365,7 +377,7 @@ public sealed class BardProjectionTests
         Assert.Equal(3_000L + 8_000L, group.NextChargeAtMs);
 
         // GCD 组没被这条动作带偏：它仍然是 0 层 + 未知。
-        var gcdGroup = FindGroup(bridge.ProjectedState, BardActionTable.GcdRecastGroup);
+        var gcdGroup = FindGroup(state, BardActionTable.GcdRecastGroup);
         Assert.Equal(0, gcdGroup.Charges);
         Assert.False(gcdGroup.Stamp.IsKnown);
     }
@@ -389,8 +401,10 @@ public sealed class BardProjectionTests
         var settledAttempt = new AttemptId(1, 1);
         var openAttempt = new AttemptId(1, 2);
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
@@ -405,13 +419,13 @@ public sealed class BardProjectionTests
             };
 
             observation.Refresh(withHistory);
-            bridge.AdvanceThroughOneEvent(observation, withHistory);
+            state = projector.Project(kernel, observation, withHistory);
         }));
 
-        Assert.Equal(1, bridge.ProjectedState.InFlightCount);
-        Assert.Equal(openAttempt.Sequence, bridge.ProjectedState.InFlight[0].AttemptId);
-        Assert.Equal(PlanInFlightState.Submitted, bridge.ProjectedState.InFlight[0].State);
-        Assert.Equal(0L, bridge.DroppedInFlight);
+        Assert.Equal(1, state.InFlightCount);
+        Assert.Equal(openAttempt.Sequence, state.InFlight[0].AttemptId);
+        Assert.Equal(PlanInFlightState.Submitted, state.InFlight[0].State);
+        Assert.Equal(0L, projector.DroppedInFlight);
     }
 
     /// <summary>
@@ -428,8 +442,10 @@ public sealed class BardProjectionTests
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
@@ -439,10 +455,10 @@ public sealed class BardProjectionTests
             };
 
             observation.Refresh(truncated);
-            bridge.AdvanceThroughOneEvent(observation, truncated);
+            state = projector.Project(kernel, observation, truncated);
         }));
 
-        Assert.Contains(BardProjectionMatrix.HistoryCutoffMs, bridge.ProjectionGaps);
+        Assert.Contains(BardProjectionMatrix.HistoryCutoffMs, projector.ProjectionGaps);
     }
 
     /// <summary>
@@ -460,17 +476,19 @@ public sealed class BardProjectionTests
         harness.NowMs = 3_000;
         harness.EventLoss = new EventLoss(EventLossKind.Partial, "SequenceGap");
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
 
-        Assert.Contains(BardProjectionMatrix.HistoryCutoffMs + ":event-loss", bridge.ProjectionGaps);
-        Assert.DoesNotContain(BardProjectionMatrix.HistoryCutoffMs, bridge.ProjectionGaps);
+        Assert.Contains(BardProjectionMatrix.HistoryCutoffMs + ":event-loss", projector.ProjectionGaps);
+        Assert.DoesNotContain(BardProjectionMatrix.HistoryCutoffMs, projector.ProjectionGaps);
     }
 
     /// <summary>
@@ -488,16 +506,18 @@ public sealed class BardProjectionTests
         harness.NowMs = 3_000;
         harness.RuntimeSessionId = 0;
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
 
-        Assert.Contains(BardProjectionMatrix.SessionEpoch, bridge.ProjectionGaps);
+        Assert.Contains(BardProjectionMatrix.SessionEpoch, projector.ProjectionGaps);
     }
 
     /// <summary>
@@ -514,8 +534,10 @@ public sealed class BardProjectionTests
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
@@ -531,10 +553,10 @@ public sealed class BardProjectionTests
             };
 
             observation.Refresh(complete);
-            bridge.AdvanceThroughOneEvent(observation, complete);
+            state = projector.Project(kernel, observation, complete);
         }));
 
-        Assert.Empty(bridge.ProjectionGaps);
+        Assert.Empty(projector.ProjectionGaps);
     }
 
     /// <summary>
@@ -552,24 +574,26 @@ public sealed class BardProjectionTests
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 3_000;
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
 
-        var absent = bridge.ProjectionAbsentFields;
+        var absent = BardProjectionMatrix.AbsentFields();
         Assert.Contains(BardProjectionMatrix.MuseEthos, absent);
         Assert.Contains(BardProjectionMatrix.GlobalProcTicks, absent);
         Assert.Contains(BardProjectionMatrix.EnemyHitbox, absent);
         Assert.DoesNotContain(BardProjectionMatrix.GcdRemainingMs, absent);
 
         // 本帧的缺口确实含那两项：这一帧的窗口是 `default`，两个剩余量都读不到。
-        Assert.Contains(BardProjectionMatrix.GcdRemainingMs, bridge.ProjectionGaps);
-        Assert.Contains(BardProjectionMatrix.AnimationLockRemainingMs, bridge.ProjectionGaps);
+        Assert.Contains(BardProjectionMatrix.GcdRemainingMs, projector.ProjectionGaps);
+        Assert.Contains(BardProjectionMatrix.AnimationLockRemainingMs, projector.ProjectionGaps);
     }
 
     /// <summary>
@@ -592,18 +616,18 @@ public sealed class BardProjectionTests
         harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.CausticBite, 1, 15_000, 0));
         harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.Stormbite, 1, 9_000, 0));
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
-
-        var state = bridge.ProjectedState;
         Assert.Equal(1, state.EnemyCount);
-        Assert.Equal(0L, bridge.DroppedEnemyStatuses);
+        Assert.Equal(0L, projector.DroppedEnemyStatuses);
 
         var caustic = FindEnemyStatus(state, BardStatusIds.CausticBite);
         Assert.Equal(3_000L + 15_000L, caustic.ExpiresAtMs);
@@ -631,8 +655,8 @@ public sealed class BardProjectionTests
     /// </para>
     /// <para>
     /// 所以契约改成正向判据：只有 `SourceObjectId == 玩家` 才进表，两种非自己的来路
-    /// 都落进 <see cref="BardPlannerBridge.ForeignEnemyStatuses"/> 这个归属读数
-    /// （与 <see cref="BardPlannerBridge.DroppedEnemyStatuses"/> 那个容量读数分开）。
+    /// 都落进 <see cref="BardStateProjector.ForeignEnemyStatuses"/> 这个归属读数
+    /// （与 <see cref="BardStateProjector.DroppedEnemyStatuses"/> 那个容量读数分开）。
     /// 代价是"观测读不到来源"时会把一条真是自己的 DoT 当不存在——那是退化成"看不见"，
     /// 有 `BardProjectionMatrix.EnemyDots` 可以报缺口；算错了没有任何地方能发现。
     /// </para>
@@ -649,16 +673,16 @@ public sealed class BardProjectionTests
         // 玩家自己挂的那条必须收下——否则这条用例会退化成"什么都收不到"也能过。
         harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.Stormbite, 1, 12_000, 0));
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
-
-        var state = bridge.ProjectedState;
         Assert.Equal(0u, FindEnemyStatusOrZero(state, BardStatusIds.CausticBite));
 
         // 自己那条在，且到期时刻按**自己那条**的剩余算（12 000 而不是别人的 15 000）。
@@ -668,8 +692,8 @@ public sealed class BardProjectionTests
         Assert.Equal(3_000L + 12_000L, slot.ExpiresAtMs);
 
         // 归属读数：两条非自己的（42 的烈毒咬箭、来源未知的狂风蚀箭）都被记下来。
-        Assert.Equal(2L, bridge.ForeignEnemyStatuses);
-        Assert.Equal(0L, bridge.DroppedEnemyStatuses);
+        Assert.Equal(2L, projector.ForeignEnemyStatuses);
+        Assert.Equal(0L, projector.DroppedEnemyStatuses);
     }
 
     /// <summary>
@@ -687,16 +711,18 @@ public sealed class BardProjectionTests
         harness.NowMs = 3_000;
         harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.CausticBite, 1, null, 0));
 
-        var bridge = new BardPlannerBridge();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
         var observation = new BardObservation();
+        PlannerState state = default;
 
         Assert.True(harness.Publish(frame =>
         {
             observation.Refresh(frame);
-            bridge.AdvanceThroughOneEvent(observation, frame);
+            state = projector.Project(kernel, observation, frame);
         }));
 
-        Assert.Equal(0u, FindEnemyStatusOrZero(bridge.ProjectedState, BardStatusIds.CausticBite));
+        Assert.Equal(0u, FindEnemyStatusOrZero(state, BardStatusIds.CausticBite));
     }
 
     private static PlanStatusSlot FindStatus(in PlannerState state, uint statusId)

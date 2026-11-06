@@ -44,7 +44,9 @@
 - 跑之前确认刚 build 的是 Release（同一条命令在 Debug 下只是"慢"，读数不变，所以很容易跑一整夜才发现）；
 - `--threads=1` 是给对照用的，不是提速。
 
-## 分配：rollout 的三张逐动作表
+## 分配：向内核状态表的三张逐动作表（历史）
+
+> T4 起 `BardRollout` 已随旧搜索链删除，这一节记录的是当时那三张表的做法与读数，结论（用 `[InlineArray]` 而不是堆数组）仍然适用于 `PlannerState` 的同类表。
 
 `BardRollout` 的 `RecastRemainingMs` / `Charges` / `EveryThirdCounter` 原本是三个堆数组，**每次搜索展开都 `Clone()` 一次**（一次 `eval --suite=selection` 约 120 万次）。2026-10-26 改成 `[InlineArray]`（`ActionFloatTable` / `ActionByteTable`，容量 = `BardActions.SlotCapacity = 28`，静态构造器校验枚举成员数），`Clone()` 变成纯值拷贝：
 

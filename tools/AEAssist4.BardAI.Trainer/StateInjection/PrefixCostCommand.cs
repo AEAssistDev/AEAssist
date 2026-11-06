@@ -120,7 +120,7 @@ internal static class PrefixCostCommand
     // 一份 parse：整条重放 + 每个切点的前缀重放、两次同前缀比对、前缀对整条的历史比对。
     private static PrefixCostParse MeasureParse(FflogsReferenceSequence parse)
     {
-        var gcd = DecisionDatasetRunner.MedianGcd(parse.Actions);
+        var gcd = ReferenceCadence.MedianGcd(parse.Actions);
         var fullClock = Stopwatch.StartNew();
         var full = PrefixReplayRun.Execute(parse, gcd);
         fullClock.Stop();

@@ -161,7 +161,7 @@ public static class BardAiSettings
             IronJawsSafety,
             "ai.bard.iron_jaws_safety", // 伶牙俐齿安全冗余（秒）
             UiControlKind.Slider,
-            SettingValue.FromFiniteDouble(BardSequenceSearch.DefaultIronJawsSafetyMs / 1000d),
+            SettingValue.FromFiniteDouble(BardSafetyPolicy.DefaultIronJawsSafetyMs / 1000d),
             Minimum: 0,
             Maximum: 5,
             Step: 0.5)

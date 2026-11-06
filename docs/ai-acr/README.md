@@ -1,8 +1,9 @@
 > 回答什么问题 / 读者 / 不回答什么：本目录回答 AI 诗人包的现行形态与目标架构；读者是维护 `src/AEAssist.ACR.BardAI/**` 与 `tools/AEAssist4.BardAI.Trainer/**` 的人；不回答行为契约（本包的能力名是 `combat-routine-ai-bard`，契约见 `openspec/specs/combat-routine-ai-bard/spec.md`；其余能力见 `openspec/specs/`）、目录导航（`src/AEAssist.ACR.BardAI/AGENTS.md`）与发布门禁（`docs/combat-routine-release-baseline.md`）。
 
-> 代码行号锚定 2026-10-25 的 A8/B 收口（本轮重钉）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+> 代码行号锚定 2026-11-06 的 T4 切换（两层架构上线、旧束搜索链整链删除）。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 目标态：Learned 已删除（A8b-4）；本目录按「Model + Beam 单通道 + `BardTuning`」的目标架构写，现状与目标的差异在每份文档里用「现状」标注。
+> 现行形态：L1 精确收益贪心 + L2 十位二值指挥（T4 起）。本目录里凡是描述束搜索、规划器桥、窗口规划、oGCD 档位的段落，都是 **T4 之前的形状**，作为历史与负结果的证据保留，不描述当下代码。当下形状的入口是 [decision-path.md](decision-path.md) 与 [T4 切换方案](../plans/2026-11-06-bard-t4-switch.md)。
+
 
 # AI 诗人 ACR 文档索引
 
@@ -74,8 +75,8 @@
 
 本目录只接受三种事实，其余一律删掉或改写成这三种之一：
 
-1. **代码事实**：`BardSequenceSearch.GcdBranches = 6`（`BardSequenceSearch.cs:62`）。
-2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；现值见 [readings.md](readings.md)。
-3. **测试断言**：`BardSafetyPolicy.MustRefresh` 在军神 + 双 DoT 只剩安全冗余时为真（`IronJawsMustRefreshOnlyAtWindowEndOrDuringThePaeon`，测试仍走 `BardSequenceSearch.IronJawsMustRefresh` 的一行转发）。
+1. **代码事实**：`BardDirective.BitCount = 10`（`Directive/BardDirective.cs`）；L1 的递进上限 `MaxWeavesPerCycle = 2`（`BardTwoLayerResolver`）。
+2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；现值见 [readings.md](readings.md)。两层的读数是 `eval two-layer --allow-research` 的 `R` 中位。
+3. **测试断言**：`BardSafetyPolicy.MustRefresh` 在军神 + 双 DoT 只剩安全冗余时为真（`IronJawsOverrides` 计数在 `TwoLayerSafetyTests`），命中即改判成交出伶牙俐齿。
 
 会随 A8/B 改动的代码只写符号名，不写行号；行号的有效期与重钉清单见各文档顶部的锚定横幅。不写无出处的判断、不写演化史（演化史在 `docs/archive/plans/`）、不把同一读数抄两处。

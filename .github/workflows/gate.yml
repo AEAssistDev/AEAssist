@@ -144,28 +144,6 @@ jobs:
         shell: powershell
         run: dotnet test test/AEAssist4.BardAI.Fidelity -c Release -p:Platform=x64
 
-      # 规划器内核的跨层门禁：契约语义、三态结果、约束冲突政策、标签算术、小问题 oracle 的 gap、
-      # 执行反馈五条边。内核是共享源码（`src/AEAssist.ACR.Shared/Planning/`），也被 ACR 包链接，
-      # 所以这一步还间接证明"包内那份内核"与"测试跑的那份"是同一份编译单元。
-      # 数值门槛是**冻结在文档里**的（docs/contracts/planner-acceptance-v1.md §3），
-      # 未冻结的门槛在测试里必须显式 SKIP，不得用退出码 0 冒充通过。
-      - name: Planner
-        shell: powershell
-        run: dotnet test test/AEAssist4.Planner.Tests -c Release -p:Platform=x64
-
-      # 规划器执行回路的**退出码**契约。单元测试证明不了它：这一层是 CLI 的门，
-      # 只有真的跑一遍才有退出码。评审指出这条命令此前从未进过 CI，
-      # 于是"报告位与累计数"那两条守恒门只在手工运行时存在。
-      #
-      # `--require-coverage` 是必需的：不加它，`--frames 5` 那种
-      # `executedProvisional=0` 的短程运行照样 exit 0，门就退化成说明文字。
-      # 200 帧是默认值，实测 `executedConclusive=138 executedProvisional=6`。
-      #
-      # 这一步只读：`replan` 不落盘（唯一的写入器 `WriteSealedRecord` 只服务 `sealed`）。
-      - name: Planner execution loop
-        shell: powershell
-        run: dotnet Output/Tools/Planner.Cli/AEAssist4.Planner.Cli.dll replan --frames 200 --require-coverage
-
       # ACR 唯一的端到端验收：倒计时预拉 + 六阶段行为（自由 / 关爆发 / 关 DoT / 禁用能力技 /
       # 定时爆发 / 倒计时开怪）。它长期不在门禁里，于是带病跑了很久：2026-11-03 查出倒计时
       # 还剩 14.9 秒就把 25 秒爆发开掉，整段加成窗落在开怪之前——动作合法、也确实放出去了，

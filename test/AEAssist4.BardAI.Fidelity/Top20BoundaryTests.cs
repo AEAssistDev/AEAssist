@@ -43,7 +43,7 @@ public sealed class Top20BoundaryTests
     {
         var root = RepositoryRoot();
         var rows = Table(root, "## 源码 owner 矩阵");
-        Assert.Equal(5, rows.Count);
+        Assert.Equal(3, rows.Count);
 
         var declared = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var row in rows)

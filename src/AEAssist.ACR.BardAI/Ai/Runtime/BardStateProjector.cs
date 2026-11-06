@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.Shared;
+using AEAssist.ACR.Shared;
 using AEAssist.ACR.Shared.Planning;
 using AEAssist.ACR.Shared.Planning.Jobs.Bard;
 using AEAssist4.CombatRoutine.Contracts;
@@ -6,7 +6,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist.ACR.BardAI.Ai;
 
 /// <summary>
-/// **把当帧观测投影成规划起点状态**——BardPlannerBridge 里"读世界"的那一半。
+/// **把当帧观测投影成规划起点状态**——T4 之前这件事由 `BardPlannerBridge` 的"读世界"那一半承担。
 ///
 /// <para>
 /// 它从桥里搬出来是为了让两件事各有各的文件：投影只回答"这一帧世界长什么样"，
@@ -86,7 +86,7 @@ public sealed class BardStateProjector
 
     /// <summary>
     /// 最近一帧投影**这一帧没读到**的字段名（不是"结构上没有"，见
-    /// <see cref="BardPlannerBridge.ProjectionAbsentFields"/>）。
+    /// <c>BardProjectionMatrix.AbsentFields()</c>）。
     ///
     /// <para>
     /// 这份清单是 §5.1"缺口必须可见"的落点。它与"结构上量不到"分开是因为两者的处置完全不同：

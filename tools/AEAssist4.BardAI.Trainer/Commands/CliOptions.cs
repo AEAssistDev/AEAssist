@@ -105,22 +105,10 @@ internal sealed class CliOptions
     /// <summary>命令行回显（`death-recovery` / `ogcd-loss` 的报告用；原文，含子命令）。</summary>
     public string CommandLine { get; private set; } = string.Empty;
 
-    /// <summary>`eval ceiling --fights=free,lindwurm`：要测的 Selection 场景（默认计划写死的两场）。</summary>
-    public IReadOnlyList<string> CeilingFights { get; private set; } = CeilingCommand.DefaultFights;
-
-    /// <summary>`eval ceiling --decisions=N`：每场最多取前 N 个决策点（null = 全部）。</summary>
-    public int? DecisionLimit { get; private set; }
-
-    /// <summary>`eval ceiling --subsample=0.25`：D0b 的决策点子样比例（默认 25 %）。</summary>
-    public double CeilingSubsample { get; private set; } = 0.25d;
-
-    /// <summary>`eval ceiling --workers=N`：并行跑候选续跑的 worker 数（默认 min(8, 逻辑核数)）。</summary>
-    public int CeilingWorkers { get; private set; } = Math.Min(8, Environment.ProcessorCount);
-
-    /// <summary>`--workers` 是否被显式给过：`eval structure` 没给时按满核跑（配对样本之间互相独立）。</summary>
-    public bool WorkersSpecified { get; private set; }
-
-    /// <summary>`eval decisions --verify`：同一条 parse 重放两次，比对 JSONL 全文与 10 帧抽样（D1 的门）。</summary>
+    /// <summary>
+    /// `eval decisions --verify` / `--regret=N` 的残留开关：D1 随 T4 下线，两个开关现在只用来
+    /// 让老命令行拿到一句"这个子命令没了"（`Program` 里统一报错），不再参与任何评测。
+    /// </summary>
     public bool VerifyDecisions { get; private set; }
 
     /// <summary>
@@ -410,15 +398,8 @@ internal sealed class CliOptions
                 case "fail-on-regression": options.FailOnRegression = true; break;
                 case "in": options.InputPath = CliOptionParsing.Require(key, value); break;
                 case "axis": options.AxisName = CliOptionParsing.Require(key, value); break;
-                // eval ceiling：D0 的 fight 列表 / 决策点上 cap / 子样比例 / worker 数。
-                case "fights": options.CeilingFights = ParseFightList(key, value); break;
-                case "decisions": options.DecisionLimit = CliOptionParsing.ParseInt(key, value); break;
-                case "subsample": options.CeilingSubsample = CliOptionParsing.ParseDouble(key, value); break;
-                case "workers":
-                    options.CeilingWorkers = CliOptionParsing.ParseInt(key, value);
-                    options.WorkersSpecified = true;
-                    break;
-                // eval decisions：两跑逐字节校验 + D2 的后悔评估上限。
+                // eval decisions 的两个开关：子命令随 T4 下线了，但参数仍要能解析出来，
+                // 好让 `Program` 回一句"这个子命令没了"而不是"未知选项 --verify"。
                 case "verify": options.VerifyDecisions = true; break;
                 case "regret": options.RegretLimit = CliOptionParsing.ParseInt(key, value); break;
                 // eval siblings：视界与 oracle 预算。两个都要能从命令行改，
@@ -504,41 +485,21 @@ internal sealed class CliOptions
                     break;
                 }
                 case "beam-depth":
-                    // P4b：束搜索的深度（GCD 槽数）。只在 --lookahead=beam 下有效。
-                    options.Episode = options.Episode with { BeamDepth = CliOptionParsing.ParseInt(key, value) };
-                    break;
+                case "beam-width":
                 case "ogcd-per-slot":
-                    // D6：每槽 oGCD 预算（出厂 2）。只改搜索展开面，不给时逐位不变。
-                    options.Episode = options.Episode with { OgcdPerSlot = CliOptionParsing.ParseInt(key, value) };
-                    break;
                 case "gcd-branches":
-                    // D6：GCD 分支上限（出厂 6）。结构动作永远并进候选，不占这个额度。
-                    options.Episode = options.Episode with { GcdBranches = CliOptionParsing.ParseInt(key, value) };
-                    break;
                 case "candidate-prior":
-                    // 候选级线性先验（`eval fit-candidates` 的产物）。装上之后桥会在每帧
-                    // 用先验给候选域打分、领先超余量就替换方案首步；不装时行为逐位不变。
-                    options.Episode = options.Episode with
-                    {
-                        CandidatePrior = LoadCandidatePrior(value)
-                            ?? throw new ArgumentException($"--candidate-prior={value} is not a candidate prior fit."),
-                    };
-                    break;
                 case "force-window-ms":
-                    // 诊断（P2b-fix3）：把某一轮爆发窗钉死在指定绝对时刻。要 --allow-research。
-                    if (!options.AllowResearch)
-                        throw new ArgumentException("--force-window-ms needs --allow-research.");
-                    options.Episode = options.Episode with { ForceWindowMs = CliOptionParsing.ParseInt(key, value) };
-                    break;
                 case "window-plan":
-                    // P2b：开窗时机。auto（默认）= 由 BardWindowPlanner 算窗口起点；
-                    // off = P3b（到期的爆发开关就交）。只在 --lookahead=beam 下有效。
-                    options.Episode = options.Episode with { WindowPlan = CliOptionParsing.ResolveWindowPlan(CliOptionParsing.Require(key, value)) };
-                    break;
+                    // 束搜索的六个展开面参数 + 开窗时机 + 候选先验：全部随旧搜索链在 T4 的 W7 下线。
+                    // 两层没有束、没有候选先验，换歌与开窗由 L2 的十位 Directive 决定。
+                    throw new NotSupportedException(
+                        $"已删除 T4：--{key}={value} 属于束搜索链，它在 T4 的 W7 随搜索一起下线；"
+                        + " 换歌与开窗现在由 L2 的十位 Directive 决定，没有搜索宽度可调。"
+                        + " The beam-search knobs were removed in T4.");
                 case "song-plan":
-                    // B：歌轴。off（默认）= 只在没歌在唱时唱歌（与改造前逐位相同）；
-                    // auto = 放浪神复唱就绪且规划窗落在覆盖范围内时重唱放浪神（可顶掉当前歌）。
-                    // 只在 --lookahead=beam --window-plan=auto 下有效。
+                    // 歌轴开关只剩一个含义：复活后要不要主动续歌（`BardSongPlan`）。
+                    // 正常换歌归 L2 的 Song 位，这里读不到。
                     options.Episode = options.Episode with { SongPlan = CliOptionParsing.ResolveSongPlan(CliOptionParsing.Require(key, value)) };
                     break;
                 case "ogcd-hold":
@@ -561,10 +522,6 @@ internal sealed class CliOptions
                     // `fit-terminal-value --lambda=` 随 S3b 一起删除（V 已不存在，没有拟合）。
                     throw new NotSupportedException(
                         $"已删除 S3b：V 实测 −3.01 %；--lambda={value} 只服务已删除的 fit-terminal-value。");
-                case "beam-width":
-                    // P4b：束搜索的束宽。只在 --lookahead=beam 下有效。
-                    options.Episode = options.Episode with { BeamWidth = CliOptionParsing.ParseInt(key, value) };
-                    break;
                 case "policy":
                     // P2 的决策通道已删除（A8b-4）：只剩模型评分器一条通道。
                     throw new NotSupportedException(
@@ -606,12 +563,6 @@ internal sealed class CliOptions
             throw new ArgumentException("--targets must be 1 or 2.");
         if (options.Limit < 0)
             throw new ArgumentException("--limit must not be negative (0 = all).");
-        if (options.DecisionLimit is <= 0)
-            throw new ArgumentException("--decisions must be at least 1.");
-        if (!(options.CeilingSubsample > 0d) || options.CeilingSubsample > 1d)
-            throw new ArgumentException("--subsample must be in (0, 1].");
-        if (options.CeilingWorkers < 1)
-            throw new ArgumentException("--workers must be at least 1.");
         if (options.RegretLimit < 0)
             throw new ArgumentException("--regret must not be negative (0 = off).");
         if (options.SiblingHorizonMs < 0)
@@ -624,12 +575,6 @@ internal sealed class CliOptions
             throw new ArgumentException("--oracle-waits must not be negative (0 = default).");
         if (options.DeviantPoints < 0)
             throw new ArgumentException("--points must not be negative (0 = default).");
-        // D6 的两个结构整数：oGCD 预算超过一个集合的缓冲容量只是越界，GCD 分支超过动作总数只是空转。
-        if (options.Episode.OgcdPerSlot is < 1 or > BardSequenceSearch.MaxOgcdOptions)
-            throw new ArgumentException(
-                $"--ogcd-per-slot must be in [1, {BardSequenceSearch.MaxOgcdOptions}].");
-        if (options.Episode.GcdBranches is < 1 || options.Episode.GcdBranches > BardActions.Count)
-            throw new ArgumentException($"--gcd-branches must be in [1, {BardActions.Count}].");
 
         // 时间轴在最后统一解析：`--episode-ms` 没给时按它推一个够用的长度（否则十分钟的战斗
         // 只跑前 120 秒，"窗口一个都没走到"而读数看着正常）。boss 轴是 `Schedules/*.json`
@@ -663,16 +608,5 @@ internal sealed class CliOptions
         if (fights.Count == 0)
             throw new ArgumentException("--fights needs at least one Selection fight name.");
         return fights;
-    }
-
-    // `--candidate-prior=<json>`：读一份 `eval fit-candidates` 的产物。
-    // 读不出（文件不存在 / 形状不对）时返回 null，由调用点抛——**绝不静默当成"没有先验"**，
-    // 那会让一次"装了但没生效"的对照实验看起来像"装了但没差别"。
-    private static BardCandidatePrior? LoadCandidatePrior(string? value)
-    {
-        var path = CliOptionParsing.Require("candidate-prior", value);
-        if (!File.Exists(path))
-            throw new FileNotFoundException($"--candidate-prior={path} does not exist.", path);
-        return BardCandidatePrior.TryParse(File.ReadAllText(path));
     }
 }

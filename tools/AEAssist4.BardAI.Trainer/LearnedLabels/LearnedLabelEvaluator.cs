@@ -55,7 +55,7 @@ public static class LearnedLabelEvaluator
         ArgumentNullException.ThrowIfNull(cuts);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(seeds);
 
-        var gcd = DecisionDatasetRunner.MedianGcd(parse.Actions);
+        var gcd = ReferenceCadence.MedianGcd(parse.Actions);
         var gcdMs = gcd ?? 2_500L;
         var secondTarget = DirectWorldReplay.NeedsSecondTarget(parse);
         var rows = PrefixReplay.SortedRows(parse);

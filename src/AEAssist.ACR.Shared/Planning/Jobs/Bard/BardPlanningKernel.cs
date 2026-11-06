@@ -142,7 +142,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// 都不是"环境"：
     /// </para>
     /// <list type="bullet">
-    /// <item><description>生产投影（`BardPlannerBridge` 走 `EmptyUnknown`）把它留成
+    /// <item><description>生产投影（`BardStateProjector` 走 `EmptyUnknown`）把它留成
     /// `UnknownMs`——那是一个常量，折进去等于折 0，不携带任何信息。</description></item>
     /// <item><description>夹具与求解器路径把它收成 `min(CombatEndMs, horizonMs)`
     /// （`PlannerState.HorizonOf`），于是它退化成**视界**，而视界那一半已经由无状态那份
@@ -398,7 +398,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <para>
     /// **它不保证产出可用的状态。** 一个什么都没填的 `EmptyUnknown` 状态里没有任何合法动作
     /// ——这是设计意图，不是遗漏。投影的职责是把它能读到的字段填进去，读不到的留在这里，
-    /// 并**记下缺口**（见 `BardPlannerBridge.ProjectionGaps`）。
+    /// 并**记下缺口**（见 `BardStateProjector.ProjectionGaps`）。
     /// </para>
     /// </summary>
     public PlannerState EmptyUnknown()

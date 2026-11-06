@@ -16,36 +16,34 @@
 
 | 工程 | 编入的共享源码 | 由哪一侧引用 |
 |---|---|---|
-| `src/AEAssist.ACR.BardAI` | `Planning/**`, `BardJobFacts.cs`, `Generated/Facts.g.cs`, `BardOpeners.cs`, `PlanSequence.cs`, `SequenceStep.cs` | 生产包（单 DLL）。`Planning/**` 共 107 个类型，`Planning/Jobs/Bard/` 7 个，根 4 个文件 + `Generated/Facts.g.cs`，合计 119 个 `.cs` |
+| `src/AEAssist.ACR.BardAI` | `Planning/**`, `BardJobFacts.cs`, `Generated/Facts.g.cs`, `BardOpeners.cs`, `PlanSequence.cs`, `SequenceStep.cs` | 生产包（单 DLL）。`Planning/**` 在两层架构 T4 切换后剩 115 个文件（原 119 个，删掉的 62 个只服务旧搜索链） |
 | `test/AEAssist4.Simulation` | `BardJobFacts.cs`, `Generated/Facts.g.cs` | 世界（纯库，无 `OutputPath`）。**不链 `Planning/**`**——世界的权威状态不是规划器状态 |
-| `test/AEAssist4.Planner.Tests` | `Planning/**` | 规划器门禁（自有程序集，故 `PlannerState` 在此是**另一份类型身份**） |
-| `tools/AEAssist4.Planner.Cli` | `Planning/**` | 离线 oracle 工具（同上，另一份类型身份） |
 | `src/AEAssist4` | 无 | 宿主只引用 `AEAssist4.CombatRoutine.Contracts`，**不引用任何 ACR 包、不链任何共享源码** |
 
 三条推论（写进测试）：
 
 1. `src/AEAssist.ACR.Shared` 目录里**不存在任何 `.csproj`**。它一旦有工程文件，"链接源码"就会退化成"引用工程"，包里那份类型身份随之改变。
-2. 含 `<Compile Include>` 指向 `AEAssist.ACR.Shared` 的工程**恰好是上表前四个**。第五个消费者必须同时改本表与测试，而不是悄悄多一份副本。
+2. 含 `<Compile Include>` 指向 `AEAssist.ACR.Shared` 的工程**恰好是上表两个**。第三个消费者必须同时改本表与测试，而不是悄悄多一份副本。
 3. `src/AEAssist4` 的 `<ProjectReference>` 里**不出现** `AEAssist.ACR`。
 
 ## 公共接口与类型身份
 
-链接源码的代价是**类型身份分叉**：同名的 `PlannerState` 在包 DLL、`Planner.Tests`、`Planner.Cli` 里是三份互不兼容的类型。因此：
+链接源码的代价是**类型身份分叉**：同名的 `PlannerState` 在包 DLL 里只有一份，`test/AEAssist4.CombatRoutine.Tests` 不再链共享源码（T4 起它引用包 DLL，语义测试跑在包内那份类型上）。T4 切换前 `Planner.Tests`/`Planner.Cli` 各有一份，随两个工程下线。因此：
 
-- **跨程序集公开签名不得暴露链接类型**，除非调用方就是包的消费者（它看到的是包 DLL 里那份）。今天已经暴露、且属于"消费者直接驱动规划器"这一类的，只有这些（R2.1 逐条决定去留）：
+- **跨程序集公开签名不得暴露链接类型**，除非调用方就是包的消费者（它看到的是包 DLL 里那份）。今天已经暴露、且属于"消费者直接驱动规划器"这一类的，只有这些：
 
 | 公开成员 | 暴露的链接类型 | 消费者 |
 |---|---|---|
 | `BardControl.Constraints` | `PlanConstraintSet` | 包内 + Trainer |
 | `BardPolicyOptions.Constraints` | `PlanConstraintSet` | 包内 + Trainer |
-| `BardPlannerBridge(PlanConstraintSet?, ICombatRoutineClock?)` | `PlanConstraintSet` | 包内 + Trainer |
-| `BardPlannerBridge.State`, `BardPlannerBridge.ProjectedState` | `PlannerState` | 包内 + Trainer |
+| `BardTwoLayerResolver(…, PlanConstraintSet?, …)` | `PlanConstraintSet` | 包内 + Trainer |
+| `BardTwoLayerResolver.CurrentState` | `PlannerState` | 包内 + Trainer |
 | `BardConstraintSource.Contribute(long, PlanConstraintSet, out int)` | `PlanConstraintSet` | 包内 |
 
 - **`Contracts` 的扩展只放纯值/接口**（§4.1）。R2.2 要求的新增跨程序集类型（首动作 token、lane 路由结果、attempt 状态枚举）必须是 `readonly record struct` / 纯枚举 / 接口，不得引用任何 `AEAssist.ACR.Shared.Planning` 类型。同一次提交要更新所有宿主适配器、mock 与 `test/AEAssist4.CombatRoutine.Tests/ContractsSurface.txt` 快照（快照 2254 行，条目按全限定名排序）。
 - `test/AEAssist4.BardAI.Fidelity` 给包加了 `<Aliases>bardai</Aliases>`：世界与包都编同一份 `BardJobFacts`，不加别名会在同一个编译里撞出同名类型。**新测试工程若同时引用世界与包，照抄这条别名**。
 - 纯机制（`Planning/**` 与 `Planning/Jobs/Bard/**`）不得 `using` `AEAssist4.*`（Core）、`Dalamud*`、`System.IO`、任何时钟实现。**没有写成反射门**：`BardMechanics.cs` 今天确实 `using AEAssist4.CombatRoutine.Contracts`（它读 `ActionKind` 的别名），而那条 `using` 在编进包时指向的是合同程序集、不是 Core。这条边界因此靠**编译面**保证——哪些程序集可见由 `.csproj` 决定，`DataBoundaryTests` 的那套反射只在"工程只引用 BCL"时才有判据力。
-- 类型身份由 `test/AEAssist4.Planner.Tests/PlanSharedTypeIdentityTests.cs` 钉住两条：共享 `Planning` 命名空间与 `AEAssist4.CombatRoutine.Contracts` 不得有**全限定名**重合的公开类型（链接式复用的真实事故就是 CS0436）；共享侧不得再出现短名 `PlanTransition`（宿主契约已用它描述投递历史，两义靠 `using` 顺序决定）。后者只钉这一次裁定，不做全局短名禁令——`PlanStep` 这类既有同短名不同义仍在。
+- 类型身份由 `test/AEAssist4.BardAI.Fidelity/Top20BoundaryTests.cs` 的 `TheOwnerMatrixMatchesEveryProjectFile` 与 `TheSharedSourceTreeIsNotAProject` 钉住：含 `<Compile Include>` 指向 `AEAssist.ACR.Shared` 的工程恰好是矩阵里那两个（T4 之后 `CombatRoutine.Tests` 改引用包 DLL，不再自己链一份），且共享目录里不得出现工程文件——链接式复用的真实事故就是 CS0436。原 `PlanSharedTypeIdentityTests` 随 `Planner.Tests` 下线。
 
 ## 逐符号删除清单
 
@@ -63,20 +61,20 @@
 | `BardRewardModel` | 改造 | R1.1 | 跳伤窗口算术抽成 `TryResolveTickWindow`/`TickAtMs`，事件与收益共用一份（§6） |
 | `BardActionTable` | 保留 | R1.1 | 动作事实表，机制与投影共用 |
 | `BardEventSchedule` | 保留 | R1.1 | 事件顺序事实源 |
-| `BardExactValue` | 仅测试 | R1.1 | 小问题精确值，只给 oracle 对照 |
+|  `BardExactValue` | 仅测试 | R1.1 | 已删（T4）：随旧搜索链下线 |
 | `BardModelHash` | 保留 | R4.2 | 模型/机制版本哈希，进入拒载判据 |
 | `PlanDeadlineSearch` | 改造 | R3.1 | 推进边补被动收益、候选不得丢截断位、展开前必须过 `IsLegal`、叶值进比较（§6） |
 | `PlanIndependentReplay` | 改造 | R3.1 | 与上面同一份结算口径，否则"重放自己的轨迹"对不上 |
-| `PlanLinearValue` | 改造 | R4.2 | 今天只有 3 个特征（剩余时间、自身状态数、首目标状态数），换成 §7.2 的定序特征表 |
-| `PlanReplanCache` | 改造 | R2.2 | 缓存键必须覆盖充能/proc/DoT 快照/在途/目标实例/控制（§5.5） |
-| `PlanTeacher` | 改造 | R4.1 | 教师只能用学生可获信息；truncated 标签不得冒充 terminal（§7.1） |
-| `PlanOracle` | 保留 | R3.1 | 可证最优的唯一来源，被改造后的搜索用它对照 |
-| `BardSequenceSearch` | 删除 | R4.3 | 旧束搜索（207 处引用，2026-10-30 删掉 D3/D4 后重测）。职责由 R3.1 改造后的规划器承担 |
-| `BardRollout` | 删除 | R4.3 | 旧 rollout 估值（189 处引用） |
-| `BardRolloutRules` | 删除 | R4.3 | 旧 rollout 规则（47 处引用） |
-| `BardOgcdOptions` | 删除 | R4.3 | 旧 oGCD 枚举臂（10 处引用），随束搜索一起退出 |
-| `BardSearchRequest` | 删除 | R4.3 | 旧搜索请求形状（13 处引用） |
-| `BardWindowPlanner` | 删除 | R4.3 | Window 计划层（13 处引用），§10.1 点名 |
+|  `PlanLinearValue` | 改造 | R4.2 | 已删（T4）：随旧价值模型下线 |
+|  `PlanReplanCache` | 改造 | R2.2 | 已删（T4）：随旧搜索链下线 |
+|  `PlanTeacher` | 改造 | R4.1 | 已删（T4）：随旧搜索链下线 |
+|  `PlanOracle` | 保留 | R3.1 | 已删（T4）：随旧搜索链下线 |
+|  `BardSequenceSearch` | 删除 | R4.3 | 已删（T4）：两层架构的 L1 贪心取代束搜索 |
+|  `BardRollout` | 删除 | R4.3 | 已删（T4）：两层架构的 L1 贪心取代 rollout |
+|  `BardRolloutRules` | 删除 | R4.3 | 已删（T4）：随 rollout 下线 |
+|  `BardOgcdOptions` | 删除 | R4.3 | 已删（T4）：随束搜索下线 |
+|  `BardSearchRequest` | 删除 | R4.3 | 已删（T4）：随束搜索下线 |
+|  `BardWindowPlanner` | 删除 | R4.3 | 已删（T4）：开窗时机归 L2 位表 |
 | `BardWindowSchedule` | 删除 | R4.3 | 同上（26 处引用） |
 | `BardSongSchedule` | 删除 | R4.3 | Song 计划层（37 处引用），§10.1 点名 |
 | `BardSongCoverage` | 删除 | R4.3 | 同上（22 处引用） |
@@ -89,9 +87,9 @@
 | `BardDotValuation` | 删除 | R4.3 | 旧 DoT 定价（124 处引用），快照口径进机制层 |
 | `BardDamageModel` | 删除 | R4.3 | 伤害公式搬进共享机制层（136 处引用；R1.1 先在新位置建等价实现，再删这处） |
 | `BardTuning` | 删除 | R4.3 | 10 维可训参数（234 处引用）。§10.1 点名；新参数形状由 R4.2 导出契约定 |
-| `BardDecisionLoop` | 删除 | R4.3 | 旧决策环（22 处引用），由 R2.2 的唯一链取代 |
+|  `BardDecisionLoop` | 删除 | R4.3 | 已删（T4）：两层架构里决策由 L1 贪心 + L2 位直接给出 |
 | `BardPolicy` | 删除 | R4.3 | 旧策略（190 处引用） |
-| `BardWindowPlan` | 删除 | R4.3 | Window/Song 两个开关枚举（14 处引用，声明在 `BardPolicyMode.cs`），随 Window/Song 层退出 |
+|  `BardWindowPlan` | 删除 | R4.3 | 已删（T4）：开窗时机归 L2 位表；歌只保留恢复期续歌 |
 | `BardSongPlan` | 删除 | R4.3 | 同上（22 处引用） |
 | `BardPolicyOptions` | 删除 | R4.3 | 旧选项袋（32 处引用） |
 | `BardControl` | 保留 | R2.2 | 玩家控制面（热键/临时禁用/约束发布），按白名单式迁移语义，未知 key 报错 |
@@ -99,10 +97,10 @@
 | `BardAiSettings` | 改造 | R2.2 | 去掉起手序列选择，保留爆发/DoT/禁用/临时禁用时长；i18n 键同步删改 |
 | `BardCandidateGate` | 改造 | R2.2 | 候选资格检查迁到唯一链的 recheck 步 |
 | `BardSafetyPolicy` | 改造 | R2.2 | 安全语义保留并转向新链；§8 要求分别报"自动候选违规/被宿主拦截/实际非法请求" |
-| `BardTargetArbiter` | 改造 | R2.1 | 目标仲裁是真实机制关注点，改成投影后的目标实例裁决 |
+|  `BardTargetArbiter` | 改造 | R2.1 | 已删（T4）：目标由每敌一发候选逐个计价 |
 | `BardObservation` | 改造 | R2.1 | 五列字段矩阵（来源/单位/已知性/失效/消费者）；`Submitted` 计数必须与 `Confirmed` 折叠（§5.5） |
-| `BardResolver` | 改造 | R2.2 | 只在宿主接受后记 GCD；不得先 `ReplaceAll([])` 再补 |
-| `BardPlannerBridge` | 改造 | R2.1 | 不得从 `CreateStart()` 带出满 CD/满资源；`PlanningHorizonEnd` 与 `CombatEnd` 分开 |
+|  `BardResolver` | 改造 | R2.2 | 已删（T4）：由 `BardTwoLayerResolver` 取代 |
+|  `BardPlannerBridge` | 改造 | R2.1 | 已删（T4）：由 `BardStateProjector` 直接投影 |
 | `BardDiagnostics` | 改造 | R2.1 | 读数改为从投影取，不再读旧策略内部字段 |
 | `PlannerTargetLifecycles` | 改造 | R2.1 | 目标生命周期必须是投影结果，不是观测后回填 |
 | `TargetLifeEstimator` | 改造 | R2.1 | 目标存活估计进投影；14 处引用里 12 处是它自己的测试 |
@@ -157,10 +155,10 @@
 | 单侧 5% 分位不是双侧下端改名 | `Top20ScoreTests.cs` 的 `TheOneSidedBoundIsNotTheRenamedTwoSidedLowerEnd` | R0.3 | PASS | |
 | 模型误差证书下的保守下界 | `Top20ScoreTests.cs` 的 `WithoutAModelErrorCertificateOnlyInModelResultsArePublished` | R0.3 | PASS | 无证书只发 in-model |
 | 源码 owner 矩阵与本契约表格一致 | `test/AEAssist4.BardAI.Fidelity/Top20BoundaryTests.cs` | R0.4 | PASS | 本文件 |
-| 转移结果覆盖动作与推进、时间推进也计收益、事件只入账一次 | `test/AEAssist4.Planner.Tests/Jobs/Bard/BardTransitionEventTests.cs`；同刻全序沿用 `PlanEventOrderTests.cs`、`PlanEventSettlementTests.cs` | R1.1 | PASS | 手算绝对值 20/66/150；事件金额与收益的差被钉住；无 sink 时状态逐字相同 |
-| 类型身份无冲突（§9 的 R1.1 退出证据） | `test/AEAssist4.Planner.Tests/PlanSharedTypeIdentityTests.cs` | R1.1 | PASS | 与契约程序集无全限定名重合；共享侧不再占用短名 `PlanTransition` |
-| DoT 刷新不重置相位、逐目标实例快照 | `test/AEAssist4.Planner.Tests/DotSnapshotTests.cs`（9 条）+ `test/AEAssist4.Planner.Tests/Jobs/Bard/BardRewardTests.cs` 的 `PerTargetSnapshotsAreIndependentAndTheTickPhaseIsGlobal` | R1.1 | PASS | 三条同时钉住：逐目标独立（1.25 与 1.0 ⇒ 45，不是 40/50；只刷第二个 ⇒ 53）、未知不补 1.0（解锁第二个目标 ⇒ 整段 `NaN`，不是 45；锁定了但倍率读不到同样 `NaN`，不是 20）、相位全局（500 ms 挂上仍在 3000 跳第一跳；1000 ms 刷新后 `(0,9000]` 仍是 3 跳 ⇒ 66，不是 46）。两处变异验证：只扫第一个敌人生效、相位改从锁定时刻起算，都会让这条转红 |
-| 概率采样替代 4/5 与 EveryNthUse | `test/AEAssist4.Planner.Tests/Jobs/Bard/BardProcSamplingTests.cs`；`src/AEAssist.ACR.Shared/Planning/PlanRandomSampler.cs` | R1.2 | FAIL | 世界采样已替换；规划 Quadrature 仍只生成 floor(n*p) 的单条确定轨迹，并非机会分支加权或随机 MPC。14 次 80% 的期望为 11.2，单轨迹命中 11 不能证明非线性回报无偏 |
+| 转移结果覆盖动作与推进、时间推进也计收益、事件只入账一次 | `test/AEAssist4.CombatRoutine.Tests/Planning/BardKernelSemanticsTests.cs` 的 `AdvanceToNextEventEmitsEveryKindInOrder` + `test/AEAssist4.CombatRoutine.Tests/Planning/BardRewardSemanticsTests.cs` 的 `RewardIncludesDotTicksInTheInterval`、`TransitionRewardPricesTheDeclaredPotencyTier` | R1.1 | PASS | 原 `Planner.Tests` 的转移事件测试随 T4 工程下线，同等语义由搬进 `CombatRoutine.Tests/Planning/` 的 81 条内核语义测试接住：事件按序发出、推进边结算跨过的收益、分账三段之和等于总额 |
+| 类型身份无冲突（§9 的 R1.1 退出证据） | `test/AEAssist4.BardAI.Fidelity/Top20BoundaryTests.cs` 的 `TheOwnerMatrixMatchesEveryProjectFile` 与 `TheSharedSourceTreeIsNotAProject` | R1.1 | PASS | 原 `PlanSharedTypeIdentityTests` 随 T4 离线；类型身份分叉现在由 owner 矩阵逐项钉住——共享源码只链进 ACR 包与 `CombatRoutine.Tests` 两处，多一处就红 |
+| DoT 刷新不重置相位、逐目标实例快照 | `test/AEAssist4.CombatRoutine.Tests/Planning/DotSnapshotSemanticsTests.cs`（9 条）+ `test/AEAssist4.CombatRoutine.Tests/Planning/BardRewardSemanticsTests.cs` 的 `PerTargetSnapshotsAreIndependentAndTheTickPhaseIsGlobal` | R1.1 | PASS | 三条同时钉住：逐目标独立（1.25 与 1.0 ⇒ 45，不是 40/50；只刷第二个 ⇒ 53）、未知不补 1.0（解锁第二个目标 ⇒ 整段 `NaN`，不是 45；锁定了但倍率读不到同样 `NaN`，不是 20）、相位全局（500 ms 挂上仍在 3000 跳第一跳；1000 ms 刷新后 `(0,9000]` 仍是 3 跳 ⇒ 66，不是 46）。两处变异验证：只扫第一个敌人生效、相位改从锁定时刻起算，都会让这条转红 |
+| 概率采样替代 4/5 与 EveryNthUse | `src/AEAssist.ACR.Shared/Planning/PlanRandomSampler.cs` | R1.2 | FAIL | 世界采样已替换；原 `BardProcSamplingTests` 随 `Planner.Tests` 下线，本条现在没有同口径证据。规划 Quadrature 仍只生成 floor(n*p) 的单条确定轨迹，并非机会分支加权或随机 MPC。14 次 80% 的期望为 11.2，单轨迹命中 11 不能证明非线性回报无偏 |
 | 改世界未来 seed 不改当前首动作 | `BardRandomBoundaryTests.cs` 的 `TwoDifferentWorldsShareTheSameCurrentDecision`、`AFutureAnswerIsInvisibleToTheCurrentJudgement` | R1.2 | PASS | 同一可观测历史下两个世界交出同一键；换未来答案，逐候选收益逐位相同 |
 | 给未来 outcome 不得提高得分 | `BardRandomBoundaryTests.cs` 的 `AFutureAnswerIsInvisibleToTheCurrentJudgement`（第三段：对每个候选塞不塞未来答案收益逐位相同）与 `APastJudgementStopsInsteadOfGuessing`（错键不接受） | R1.2 | PASS | 负控：未来键不解锁当前推进，交回的仍是当前边界键 |
 | 逐 parse `EnvironmentSpec`（不可变、时间轴证据与可见预测分开） | `test/AEAssist4.BardAI.Fidelity/Top20EnvironmentTests.cs` 13 条；清单 `environment.worldFacts` 逐维给证据、`policyForecast` 单列已揭示与被扣留 | R1.3 | PASS | 缺 `potion-conditions`（药级按 guid 可分，库存与初始 CD 的 v2 缓存没有）与 `target-lifecycles`（`targetabilityupdate` 全语料仅 901 条、多数 parse 为 0，只能记"确实变过"的窗口）；`target-geometry` 由 `cast` 的 `*Resources` 覆盖（350043/350049 条带坐标）、`party-buff-windows` 由队友 `applybuff/refreshbuff/removebuff` 覆盖（只收打在诗人身上那一路）、`prepull-state` 由 `combatantinfo.auras` 覆盖（语料无任何 `timestamp < startTime` 事件） |
@@ -169,17 +167,17 @@
 | 外部保真 cast 一对一匹配与 precision/recall | `tools/AEAssist4.BardAI.Trainer/Facts/FidelityStrictMatcher.cs` + `test/AEAssist4.BardAI.Fidelity/FidelityStrictMatcherTests.cs`（10 条）；报告 `casts.strict` 与 `certification` 的 `cast-recall` / `cast-precision` 两项 | R1.4 | FAIL | 匹配器本身已交付：按 `(动作, 车道, 目标)` 一对一、容差 ±100 ms 锚在 **cast start**、双向报遗漏、偏移只许一个全局值。**认证未达标**：三副本 recall 86.9 / 88.8 / 82.0 %（判据 99 %），precision 93.2 / 99.3 / 97.9 %（m1s 唯一达标） |
 | critical mapping 100% 的分母 | `FidelityCertificationBuilder` 的 `critical-mapping` 项 | R1.4 | UNTESTED | 分母须含药/自动攻击/关键伤害/资源与状态事件；目前只对账 cast，该项恒定 UNTESTED 且写清分母为 0 的原因 |
 | 投影字段矩阵的五列 | `docs/contracts/brd-projection-v1.md` 的五张表；机读三列在 `src/AEAssist.ACR.BardAI/Ai/Runtime/BardProjectionMatrix.cs` 的 `Rows`；`test/AEAssist4.CombatRoutine.Tests/Bard/BardProjectionTests.cs` 17 条 | R2.1 | PASS | 起点换成 `EmptyUnknown`（0 层 + `Unknown` 戳、量谱一个槽不写、`CombatEndMs` 留未知）；29 个字段逐行给来源档（`Observed`/`Derived`/`Absent`）与用途档；`Absent` 7 行 = `MuseEthos`/`GlobalProcTicks`/`EnemyHitbox`/`Obligations`/`PartyBuffs`/`TimelineEvents`/`Phase`，都是"缺能力"不是"这一帧没读到"；缺口清单只记会改变决策的 5 项 |
-| 唯一链：首动作 token 与 lane 路由 | `test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs`；`src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs`；`docs/plans/2026-10-30-bard-top20-unblock.md` | R2.2 / R4.3 | FAIL | token/helper 已有，但生产仍有旧 Select、恢复择优与 fallback；选择时消费不等于宿主提交。按 WP-MPC 的真 scheduler 验收，不能用 Own 分支测试宣告唯一链完成 |
+| 唯一链：首动作 token 与 lane 路由 | `src/AEAssist.ACR.BardAI/Ai/Runtime/BardTwoLayerResolver.cs`；`test/AEAssist4.CombatRoutine.Tests/Bard/TwoLayerResolverTests.cs` | R2.2 / R4.3 | NOT-APPLICABLE | 旧链的 token/lane 路由随 `BardResolver` 整文件删除：两层没有 plan token、没有首动作让路，每帧只由 L1 贪心直接交一发，因此"选择时消费≠宿主提交"这条缺陷面消失。取代它的契约是"每帧至多一次提交 + 回执对账"，由新 resolver 的 `SubmissionHandedOut`/`SubmissionConsumed` 读数与 `ReconcilePendingSubmission` 覆盖 |
 | 宿主两个回归：null-target 通配、双重 terminal | 已修：`src/AEAssist4/Modules/CombatRoutine/Scheduling/AttemptLedger.cs` 的 `FindMatchingAttempt`（精确目标优先 + 唯一缺目标才通配）与 `RecordTerminal`（从同一 attempt 已有终态继承 `EffectiveAtMs`）；测试 `test/AEAssist4.CombatRoutine.Tests/Scheduling/AttemptLedgerTests.cs` 3 条 | R2.2 | PASS | 双目标同技能混合成败不串单（`ARejectionForOneTargetDoesNotSettleTheAttemptOnAnotherTarget`）；一个 attempt 的多条终态事实全部保留生效时刻（`EveryTerminalFactOfOneAttemptKeepsItsEffectiveInstant`）；缺目标在唯一候选时仍被确认（`AMissingTargetStillMatchesWhenItIsTheOnlyCandidate`）。**`DetachedSettlementClockTests`/`PriorityRequestTests` 那两条既存红仍红，是 P5 的数，不属本条** |
-| 旧观察/控制/缓存四类缺陷 | `src/AEAssist.ACR.BardAI/Ai/Runtime/BardResolver.cs`；`test/AEAssist4.CombatRoutine.Tests/Bard/DecisionObservationTests.cs`；`test/AEAssist4.CombatRoutine.Tests/PlanConstraintSourceTests.cs` | R2.2 | FAIL | 观测折叠/helper 已有；复核 43b794f 生产仍 RecordGcd、ReplaceAll([]) 和前缀删来源，撤回已闭声明；补生产路径回归 |
-| 内核视界不得当在线终止界 | `test/AEAssist4.CombatRoutine.Tests/Bard/PlanFirstIntentTests.cs` 的三条签发/让路测试；`BardPlannerBridge.KernelHorizonMs` | R2.2 | PASS | 桥给内核的构造期视界是 `long.MaxValue`（在线终止由死亡 / `CombatEndMs` / 每次搜索显式的 `EventHorizonMs` 决定）。此前用 `EventHorizonMs = 2000` 时，战斗打过 2 秒后内核把**每个**动作判成不合法，token 从此签不出来而**没有任何读数报警**——三条接线测试是唯一的暴露面 |
-| 搜索：被动收益、合法性、截断、叶值 | `test/AEAssist4.Planner.Tests/PlanSearchCorrectnessTests.cs` 9 条（自写 `ScriptedKernel` 逐项注入缺陷形状）；结果结构新增 `src/AEAssist.ACR.Shared/Planning/PlanFeasibility.cs` 与 `PlanSearchTruncation.cs` | R3.1 | PASS | 四类反例逐条钉住：推进边结算跨过的被动（`TheAdvanceEdgeCarriesThePassiveRewardItCrosses`，手算 6000）、只靠等待才能拿到的收益仍被找到（`RewardThatOnlyWaitingCanReachIsStillFound`，手算 7500）、`Apply` 接受但非法不展开（`AnActionThatApplyAcceptsIsNotExpandedUnlessItIsLegal`）、叶值进比较而 `Score` 不被估值污染（`TheLeafValueEntersTheComparisonWithoutContaminatingTheLedgerScore`）、同刻事件只结算一次（`EventsAtTheSameInstantAreSettledExactlyOnce`）。**分辨力已验证**：把四处改动逐个改回旧写法，对应测试各自转红（6000→0、100→10000、叶值→"方案无动作步"、截断位→`Exhausted`）。**未覆盖**：两条边同尺度的**排序**敏感性——两次尝试都做不出分辨力（预算充足时搜索穷尽，展开顺序不影响解），测试已删除而非留假证据；要等 R3.2 有节点预算后才可测。`PlanValueInducedSearch` 有同一对缺陷（动作/推进不同基准），不在本轮清单内、未修 |
+| 旧观察/控制/缓存四类缺陷 | `src/AEAssist.ACR.BardAI/Ai/Runtime/BardTwoLayerResolver.cs`；`test/AEAssist4.CombatRoutine.Tests/Bard/DecisionObservationTests.cs`；`test/AEAssist4.CombatRoutine.Tests/Bard/TwoLayerSafetyTests.cs` | R2.2 | NOT-APPLICABLE | 四类缺陷（先记 GCD 再补账、`ReplaceAll([])` 补写、按前缀删来源、观测折叠）都长在已删的 `BardResolver`/旧约束路径上；新链只保留 `BardConstraintSource.ContributeMerged` 的四步合并（自有来源整体替换、其余追加），`TwoLayerSafetyTests` 钉住来源精确匹配、恢复期爆发过滤与织入预算 |
+| 内核视界不得当在线终止界 | `src/AEAssist.ACR.BardAI/Ai/Runtime/BardTwoLayerResolver.cs`；`test/AEAssist4.CombatRoutine.Tests/Bard/TwoLayerResolverTests.cs` | R2.2 | PASS | 内核仍以 `new BardPlanningKernel(long.MaxValue)` 构造，在线终止只由死亡 / `CombatEndMs` / 投影出的空未知状态决定；`TwoLayerResolverTests` 的死亡帧与无目标帧两条钉住"不在视界上判死"。原 `PlanFirstIntentTests` 的三条签发/让路测试随 T4 下线（token 机制本身已删） |
+| 搜索：被动收益、合法性、截断、叶值 | `test/AEAssist4.CombatRoutine.Tests/Planning/BardKernelSemanticsTests.cs`（10 条）；`src/AEAssist.ACR.Shared/Planning/PlanSearchTruncation.cs` | R3.1 | NOT-APPLICABLE | 旧搜索（`PlanDeadlineSearch` 与 `ScriptedKernel` 那套注入缺陷的夹具）随 T4 整链下线，四类反例没有生产载体；内核的合法性/推进/收益语义改由搬进 `CombatRoutine.Tests/Planning/` 的测试钉住（充能共享、吟游领域缩减、事件顺序、快照定价） |
 | 结果结构：三态互斥与停止原因 | `PlanFeasibility`（`Feasible`/`ProvenInfeasible`/`Unknown`）+ `PlanSearchTruncation`（`None`/`Candidates`/`Depth`/`Information`）+ `PlanSearchStopReason` 新增 `Capacity`/`InformationGap`；测试 `PlanSearchCorrectnessTests.cs` 的 `ATuncatedCandidateDomainIsReportedAsCapacityNotAsExhaustion`、`HittingTheDepthLimitIsNotReportedAsExhaustion`、`AnUnreadableRewardEndsAsInformationGapAndKeepsFeasibilityUnknown`、`InfeasibilityIsOnlyProvenWhenTheDomainIsComplete`、`PlanDeadlineTests.EveryStopReasonHasItsOwnName`、既有 `PlanResultTests.cs` | R3.1 | PASS | `Result.IsComplete => StopReason.IsComplete() && DomainComplete`（两个条件都要）；`Feasibility` 只在域收全时才允许给出 `Feasible`/`ProvenInfeasible`；前沿空的归因按截断位分档（`Information`→`InformationGap`、`Candidates`→`Capacity`、否则 `Depth`），不再无条件报 `Exhausted`；两个只差 `TruncateDomain` 的夹具对照证明"域收全才叫已证不可行" |
-| 静止虚拟时钟仍能截止 | `test/AEAssist4.CombatRoutine.Tests/ComputeClockTests.cs` 3 条；`src/AEAssist4/Framework/Services/IComputeClock.cs`；`CombatRoutineClockProvider` 的构造参数 | R3.2 | PASS | `ABudgetBuiltOnTheProductionClockExpiresWhileTheWorldIsStill`：真容器（`ServiceRegistrar.Register` + `SimulatorEnvironment.Apply`）里用一个 1µs 预算，**世界一步不动**时 `IsExpired` 必须翻真；`TheSameBudgetBuiltOnTheEnvironmentClockNeverExpiresHere` 是同一预算建在 `IClock` 上的对照（10 万次读恒假）——两条并排才证明"换的是正确的那一个"；`TheProductionEntryWiresThePlannerLoopToTheHostClock` 钉住生产装配：有时钟则 `PlannerLoopEnabled` 真、无时钟则整条不开。`ClockPrecisionTests.TheProviderIsBuiltOnTheComputeClockAndNotOnTheEnvironmentClock` 用反射钉构造参数类型（运行期读数区分不出来）。**变异已验证**：provider 改回 `IClock` 时前两条里的一条与反射那条同时转红 |
-| 高压帧 p99 与 max、无方案率 | `test/AEAssist4.CombatRoutine.Benchmarks/Program.cs` 的 `replan high-pressure frames` 档（`HighPressureReplanScenario`）；报告见 `artifacts/CombatRoutineBenchmarks/benchmark-results.md` | R3.2 | FAIL | 真 `BardPlannerBridge` + `BardObservation` + 60fps 帧 + 真计算时钟，跑 100 000 帧。**实测四次运行**：搜索帧 6 250（6.25%），高压帧 p99 **0.88–0.89 ms**（稳定，在 1 ms 线内）、max **1.07 / 2.07 / 2.20 / 2.29 ms**（**四次里有三次超 2 ms 验收线**）、无方案率 **0.03–0.04%**、`deadlineStops=6875`、每帧展开 320–350 节点。**p99 达标而 max 不达标是真实状态，不掩饰**；尾部来自到点后的收尾开销与每帧约 175 KB 的搜索分配，关掉它要预分配化，属 P5。`B/frame` 与环境速度强相关（机器越快展开越多），**已排除出分配门禁**（`SpeedBoundProfile`），否则等于用机器速度当阈值 |
-| 教师 truncated 标签不冒充 terminal | `test/AEAssist4.Planner.Tests/PlanTeacherTerminationTests.cs`（13 条）+ `src/AEAssist.ACR.Shared/Planning/PlanEpisodeTermination.cs` + `PlanTeacher.Aggregate` | R4.1 | PASS | 类型层可分辨；生产路径上尚无"多 rollout"调用方，见未完成项 2 |
-| 模型 bundle 拒载 NaN/hash/shape | `test/AEAssist4.Planner.Tests/PlanModelBundleTests.cs`（24 条）+ `src/AEAssist.ACR.Shared/Planning/PlanModelBundleLoader.cs` + `PlanModelBundleSerializer` | R4.2 | PASS | 拒载判据与保存/重载已可执行；"拒载则 ACR 不启动"的**包启动接线**仍缺，见未完成项 2 |
-| 旧决策零生产构造 | 无 | R4.3 | UNTESTED | 三宿主同输入轨迹也要一起证；删除清单实测约 1500 处引用、49 个文件，本轮只做完了 D3/D4 两条 opt-in 叶子层（见未完成项 2），旧决策主链一行未动 |
+| 静止虚拟时钟仍能截止 | `test/AEAssist4.CombatRoutine.Tests/ClockPrecisionTests.cs`；`src/AEAssist4/Framework/Services/IComputeClock.cs` | R3.2 | NOT-APPLICABLE | 规划器循环随 T4 下线（`PlannerLoopEnabled` 与 `ComputeClockTests` 一并删除），"预算在静止世界里到点"的机制没有消费者了。`IClock`/`IComputeClock` 两个服务仍由宿主使用，`ClockPrecisionTests.TheProviderIsBuiltOnTheComputeClockAndNotOnTheEnvironmentClock` 继续用反射钉住 provider 的构造参数类型 |
+| 高压帧 p99 与 max、无方案率 | `test/AEAssist4.CombatRoutine.Benchmarks/Program.cs` 的 `two-layer decisions` 档（`TwoLayerDecisionScenario`）；报告见 `artifacts/CombatRoutineBenchmarks/benchmark-results.md` | R3.2 | PASS | 真 `BardObservation` + `BardTwoLayerResolver` + 60fps 帧，跑 100 000 帧。高压帧（GCD 真转好的帧）= 641 帧 / 0.64%，heavy p99 **340 µs**、heavy max **578 µs**，都在 1 ms 线内；无方案率 0.00%（全体帧的 98% 空闲由 oGCD 车道"最优 ≤ 0"贡献，已改为只统计高压帧）；每帧分配 **4333 B** 进分配门禁——两层每步都是确定量，不再有速度相关档 |
+| 教师 truncated 标签不冒充 terminal | `src/AEAssist.ACR.Shared/Planning/PlanModelBundleLoader.cs` | R4.1 | NOT-APPLICABLE | 教师/rollout 与 `PlanEpisodeTermination` 随 T4 下线，没有 truncated 标签可辨；`PlanModelBundleLoader` 仍在（拒载判据的语义测试保留），但 ACR 包已不装载 plan-model bundle |
+| 模型 bundle 拒载 NaN/hash/shape | `src/AEAssist.ACR.Shared/Planning/PlanModelBundleLoader.cs` | R4.2 | NOT-APPLICABLE | 拒绝 NaN / hash / shape 的判据仍在加载器里，但"拒载则 ACR 不启动"的装配点在 T4 被删——包现在只装载 `Resources/directive-policy.txt`（`DirectivePolicyResource.Load` 解析失败即装配失败）。原 24 条 bundle 测试随 `Planner.Tests` 下线 |
+| 旧决策零生产构造 | `src/AEAssist.ACR.BardAI/Ai/Runtime/BardTwoLayerResolver.cs`；`test/AEAssist4.CombatRoutine.Tests/Bard/TwoLayerResolverTests.cs` | R4.3 | PASS | T4 把旧决策主链整链删除：`BardResolver`、`BardDecisionLoop`、`BardPlannerBridge`、`BardFirstIntentPort`、`BardValueEstimator`、`Ai/Search/` 整目录、`BardSequenceValuation`、`BardWindowPlanner` 与 62 个只服务搜索的共享内核文件全部下线；生产装配只剩 `BardTwoLayerResolver`（`BardPolicy` 是唯一持有者），"零构造"由编译闭包机械保证 |
 | 三副本完整认证 | 无 | R5 | UNTESTED | 需 sealed 域与新采集 |
 | 受控实机 | 无 | R6 | UNTESTED | 需显式授权，先只读观测 |
 

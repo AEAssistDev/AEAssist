@@ -21,7 +21,7 @@ namespace AEAssist.ACR.Shared.Planning.Jobs.Bard;
 /// <see cref="BardDamageModifiers"/> 的增伤表里（它改的是**判定概率**不是伤害倍率），
 /// 于是 <see cref="BardRewardModel.TransitionReward"/> 给这一发本身算出 0 分，
 /// 而 <b>它开出来的 5% 也从未计入后续任何一发</b>——两头都没有，搜索便没有任何理由唱它，
-/// 只能靠 <c>BardResolver</c> 的 <c>structuralSongPlan</c> 豁免兜底。
+/// 当年只能靠 <c>BardResolver</c> 的 <c>structuralSongPlan</c> 豁免兜底（两条都已在 T4 删除）。
 /// 旧链 <c>BardDamageModel</c> 明确算过这一项（<c>0.20 × (1.25 − 1) = 5%</c> 的窗口增量），
 /// 新奖励模型在改写时把它丢了。
 /// </para>
@@ -41,7 +41,7 @@ namespace AEAssist.ACR.Shared.Planning.Jobs.Bard;
 /// 这 1.02（裸装 5% 暴击），把基准约掉等于让规划器的伤害尺度与世界差 2%。
 /// 用户原话：「技能威力应该按照实际生效价值 × 当前获得的所有 buff 的总增益来计算」。</description></item>
 /// <item><description><see cref="MultiplierAt"/> = <b>相对</b>倍数（无增益时恒 1）。
-/// 只有 <c>BardValueEstimator.BuffCarryValue</c> 用它——那算的是"已挂增益还能多打多少"，
+/// 只有旧链的 <c>BardValueEstimator.BuffCarryValue</c> 用过它（已在 T4 删除）——那算的是"已挂增益还能多打多少"，
 /// 是增量，基准必须约掉。</description></item>
 /// </list>
 /// <para>
@@ -166,7 +166,7 @@ public static class BardRateModifiers
     /// 这一刻 <paramref name="state"/> 身上所有发动率增益折算出的**相对**倍数（无增益时恒为 1）。
     ///
     /// <para>
-    /// 唯一消费者是 <c>BardValueEstimator.BuffCarryValue</c>：它算的是"已挂增益还能多打多少"，
+    /// 当年唯一的消费者是 <c>BardValueEstimator.BuffCarryValue</c>（已在 T4 删除）：它算的是"已挂增益还能多打多少"，
     /// 那是**增量**，基准必须约掉。直伤定价走 <see cref="ExpectedFactorAt"/>（绝对值），不读这里。
     /// </para>
     /// <para>

@@ -32,7 +32,7 @@ public static class Pi0Dataset
         DirectWorldReplay.Run(
             parse,
             FightSchedule.Free,
-            gcdDurationMs: DecisionDatasetRunner.MedianGcd(parse.Actions),
+            gcdDurationMs: ReferenceCadence.MedianGcd(parse.Actions),
             dotPhaseMs: 0,
             stepMs: Pi0Constants.StepMs,
             procScript: ProcScriptDeriver.Derive(parse.Actions),

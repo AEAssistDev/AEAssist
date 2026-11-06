@@ -42,7 +42,7 @@ public enum PlanTimelineEventKind : byte
     /// <b>为什么不复用 <see cref="TargetableWindow"/> 的反面。</b> 用肯定式的补集表达否定，
     /// 需要先知道战斗何时结束：没有终点时补集是 <c>[now, ∞)</c>，一条"20 秒后升空 8 秒"的声明
     /// 会被读成"从 20 秒起永远打不到"。而战斗终点在这套状态里恰恰是**未知**的常态
-    /// （`CombatEndMs` 保持 `UnknownMs`，见 `BardPlannerBridge.Project`），所以否定必须能独立表达。
+    /// （`CombatEndMs` 保持 `UnknownMs`，见 `BardStateProjector.Project`），所以否定必须能独立表达。
     /// </para>
     /// <para>
     /// 消费点有两个：推进路径（`BardEventSchedule` 两端都报，于是搜索会停在升降空的时刻上）

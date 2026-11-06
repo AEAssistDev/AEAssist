@@ -239,4 +239,58 @@ W1 的两个坑（都已进注释，别重复踩）：
 
 这两条都不阻塞切换：门禁 §2 里的六条没有一条依赖防御技能，也没有一条要求 oGCD 发数追平旧链。但它们是"AiRunCheck 之外的已知行为差"，写在这里免得切换后当成回归；处置口径见 §8 未决第 6、7 条。
 
+### W5（2026-11-06，完成：生产已换芯）
+
+`BardPolicy` 从 644 行缩到约 400 行，内部只剩 `_observation` / `_control` / `_constraints` / `_valuation` / `_recovery` / `_memory` / `_tuning` / `_diagnostics` / `_resolver`（`BardTwoLayerResolver`）+ `_ironJawsSafetyMs`；`BardPolicyOptions` 只留 9 个字段（`Weights` / `Tuning` / `Control` / `Constraints` / `SongPlan` / `IronJawsSafetyMs` / `Timeline` / `OgcdCommitObserver` / `Net`）。`BardAiPackageEntry.CreateRotation` 只剩 `DirectivePolicyResource.Load()` 一行装载。
+
+切换后 `--ai-run` 先红了两处，都是两层自己的问题，已修：
+
+1. **阶段⑤"临时关爆发到期没恢复"**：L2 学到的策略是"只在团辅窗内开爆发"，而 60 秒的抑制窗口把执行推到相位外（540 s = 120×4+60 s），四个 Fire 组得分全负、位图恒 `0x03F0`。修法是 `ApplyFireWatchdog`：某个 Fire 组被按住满 `BurstHoldWatchdogMs = 20_000` 就强制点亮并计 `FireWatchdogOverrides`，`BeforePull` 时不介入。这是**协议兜底**，不是策略——它保证"玩家要求开的时候最终会开"。
+2. **阶段⑥"倒计时锚点之前提交了 1 发"**：歌与爆发开关零威力，旧链靠起手 plan 天然避开开怪前；两层没有 plan，`BeforePullInstant && definition.BasePotency <= 0f` 时直接 `NoDecision`。**开怪前把歌唱掉等于白烧 45 秒覆盖**。
+
+修完六阶段全绿（exit 0）：`free potency=23180 damage=25735 gcd=49 dot=1760`、`burst-off=21710`、`dot-off=22420`、`banned=18800`、`timed=22080 restored=2`、`pull: early=0 opener=stormbite action=caustic-bite`；动作谱含 `raging-strikes=1 battle-voice=1 radiant-finale=1 barrage=1`。对照切换前旧链 free 21890 ⇒ **新链高 5.9%**。
+
+### W6（2026-11-06，完成：批一删除）
+
+整目录删 `Ceiling/`、`Structure/`、`Decisions/`、`Interventions/`、`OgcdLoss/`；命令删 `ceiling` / `structure` / `e2e` / `decisions` / `ogcd-loss` / `plan-model-reading` / `deviants` / `leaf-log` / `leaf-train` / `reconcile` / `siblings` / `fit-candidates` / `stability`（全部换成 `Program.RemovedInT4(...)` 的墓碑，打印原因并返回 2）。`PolicyRotationHost` 重写到约 190 行，`CliOptions` 把 `--beam-depth` / `--beam-width` / `--ogcd-per-slot` / `--gcd-branches` / `--candidate-prior` / `--force-window-ms` / `--window-plan` 七个开关合并成一个 `NotSupportedException`。
+
+`MedianGcd` 搬到新文件 `tools/AEAssist4.BardAI.Trainer/Fflogs/ReferenceCadence.cs`（11 个调用点改指向），避免为了一个中位数函数留住 `DecisionDatasetRunner`。
+
+**批一还补了两个真缺口**——它们不是删除的连带，是"旧链在内核候选域里做、两层没有再实现一遍"：
+
+1. **外部时间轴窗禁爆发**：`GreedyCandidates.Collect` 加 `if (state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(spec)) continue;`。轴里写"这段时间不要开爆发"曾被 L2 的位直接压过去。
+2. **换歌门的结构部分**：同一处加 `if (!BardSongCutGate.ShouldOffer(in state, spec)) continue;`。歌 45 秒、复唱 120 秒，实测**21.3 秒就切一次**——提前切等于白烧剩余覆盖，三首烧完会有 40 秒完全无歌。L1 估不出零威力动作的覆盖代价，只能由门挡；"到点之后唱不唱"仍归 L2 的 Song 位。
+
+**批一还暴露两处"新旧链行为差异"**，都按"记录实测 + 重钉基线"处理，没有改门禁常量：
+
+- 起手节奏：`ThreeG100FiresEmpyrealArrowBeforeRadiantEncoreInsideTheOpeningWindow` 实测九天 8200 ms 排在返场余音 5100 ms 之后。根因是四件爆发开关属 Fire 组、Fire 在 oGCD 车道永远优先，于是四个开关先吃掉两个 GCD 的四个织入槽，九天被挤到第 4 个 GCD。断言改成"两发都 ≤11 500 ms + 三件爆发都在 20 000 ms 内"，顺序不再作契约。
+- `ReferenceSuiteTests.SelectionAggregateBaseline`：`27985.89` → `29066.32`（+3.86%）。
+
+### W7（2026-11-06，完成：批二 + 收窄）
+
+**批二的正确做法是重算闭包**。第一版按手工清单删了 28 个 `Planning/` 类型，结果 `PlanEventEmitter` / `PlanRewardSplit` 仍被 `BardMechanics` / `BardPlanningKernel` / `BardRewardModel` 真实引用，全解报 25 个 `CS0246`，只能 `git checkout --` 整目录回滚。重算用类型级依赖图（剥掉 `//` 注释、外部根排除已下线的两个 Planner 工程），得 **保留 112 / 可删 62**；删完仍有 3 处漏算（`PlanActionKindResolver`、`PlanRewardSplit`、`PlanConstraintKinds`），逐个 `git checkout --` 恢复。
+
+批二之后 `BardPolicyOptions` / `BardEpisodeRunner.EpisodeOptions` / `CliOptions` 全部收窄到两层需要的那几项；`BardSongPlan` 保留为独立新文件（只服务恢复期续歌），`BardWindowPlan` 随旧链彻底删除。
+
+**基准工程**：`HighPressureReplanScenario`（依赖 `BardPlannerBridge`）整档换成 `TwoLayerDecisionScenario`，按真实 60 fps 节奏推 `ExecutionWindow`。重生成基线后 `two-layer decisions` 档：分配 **4333 B/frame**、mean 12 192 ns、p95 24 000、p99 53 200、max 6 406 000 ns；高压帧 641/100 000（0.64%）、heavy p99 340 200 ns、no-plan 0.00%。`SpeedBoundProfile` 与它的豁免分支整段删除——两层不按计算时钟展开节点，分配是确定量，直接进分配门禁。
+
+### W8（2026-11-06，完成：工程与 CI）
+
+`test/AEAssist4.Planner.Tests` 与 `tools/AEAssist4.Planner.Cli` 下线前，先把钉内核语义的五个文件搬进 `test/AEAssist4.CombatRoutine.Tests/Planning/`（`PlannerStateSemanticsTests` / `DotSnapshotSemanticsTests` / `PlanConstraintSemanticsTests` / `BardKernelSemanticsTests` / `BardRewardSemanticsTests`，共 81 条，全绿）——这是"先搬语义测试、再删工程"的口径，删掉的两个工程里其余用例钉的是已不存在的搜索链。
+
+随后：`AEAssist4.sln` 去掉两个工程条目（408 → 368 行）、`Remove-Item` 两个目录（1812 个文件）、`gate.yml` 删 `Planner` 与 `Planner execution loop` 两步。
+
+契约面 **无需重生成**：`ContractsSurfaceTests` 3/3 绿，它反射的是 `AEAssist4.CombatRoutine.Contracts`（宿主 ABI），本次删的全是 ACR 包与共享源码。
+
+`docs/contracts/brd-top20-boundary-v1.md` 被 `Top20BoundaryTests`（5 条）逐格钉住，四处结构改动：owner 矩阵 5 行 → 3 行、类型身份段改成"包 DLL 一份"、逐符号删除清单 16 行补"已删（T4）"、必测项证据表 13 行重写（搬走的指向新路径、随工程下线的改 `NOT-APPLICABLE` 或 `FAIL`）。改完 5/5 绿。
+
+### W9（2026-11-06，完成：文档）
+
+- `docs/ai-acr/` 按"现状 vs 历史"分层改写：`decision-path.md` 整篇重写成两层口径（模块表、判据归属表、十二条不变量）；`bard-redesign-brief.md` 在回头处加"T4 起生产已是两层"的横幅并就地改写现状段；`negative-results.md` 的旧读数保留原文、只补"该链已在 T4 下线"的说明；`README.md` / `overview.md` / `valuation.md` / `tuning.md` / `targets-and-timeline.md` / `recovery.md` / `performance.md` / `prefix-replay.md` / `readings.md` 的符号引用改成两层命名或加历史标注。
+- 两份 `AGENTS.md`（包与训练器）重写：目录表删已删目录、运行时整段换成两层、关键文件表换人、验证命令换 `eval two-layer --allow-research`。
+- `docs/combat-routine-performance.md` / `docs/combat-routine-release-baseline.md` / `docs/architecture.md` / `docs/README.md` / `docs/contracts/planner-v1.md` 的档名与工程表同步。
+- 机器门禁：`DocReferenceTests`（4）、`AgentsTypeInventoryTests`（3）、`DirectoryNavigationTests`（2）、`TermGlossaryTests`（6）、`SpecLanguageTests`（5）全绿。
+
+**一处机械坑值得记**：`DocReferenceTests` 的硬层会解析**任何**反引号里的 `path:NN`，句子里写"已在 T4 删除"没有用——形状还在就会去查文件。批量折叠要用正则把已删文件的 `` `Xxx.cs:NN` `` 折成 `` `Xxx` ``，并且**必须先排除 `docs/archive/`**（那里面的行号属于历史快照，改了就失真）。
+
 

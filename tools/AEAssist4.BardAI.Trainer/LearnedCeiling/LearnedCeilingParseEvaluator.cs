@@ -32,7 +32,7 @@ public static class LearnedCeilingParseEvaluator
         ArgumentNullException.ThrowIfNull(parse);
         ArgumentException.ThrowIfNullOrEmpty(setName);
 
-        var gcd = DecisionDatasetRunner.MedianGcd(parse.Actions);
+        var gcd = ReferenceCadence.MedianGcd(parse.Actions);
         var secondTarget = DirectWorldReplay.NeedsSecondTarget(parse);
         var rows = PrefixReplay.SortedRows(parse);
 

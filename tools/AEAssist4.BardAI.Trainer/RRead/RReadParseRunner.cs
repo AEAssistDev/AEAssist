@@ -30,7 +30,7 @@ internal static class RReadParseRunner
     public static RReadParseLine Run(FflogsReferenceSequence parse)
     {
         ArgumentNullException.ThrowIfNull(parse);
-        var gcd = DecisionDatasetRunner.MedianGcd(parse.Actions);
+        var gcd = ReferenceCadence.MedianGcd(parse.Actions);
         var recorder = new RReadRowRecorder();
         var result = DirectWorldReplay.Run(
             parse,

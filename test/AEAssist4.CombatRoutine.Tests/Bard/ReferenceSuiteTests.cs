@@ -115,7 +115,16 @@ public class ReferenceSuiteTests
     // KPI 那边 `resource-waste` 仍为 0、`refulgent-proc-waste` 维持 4；
     // `burst-window-actions` 9 → 8、`pitchPerfectLowRepertoire` 分桶 0/0/0/5 → 0/0/1/4
     // 都在同一档噪声内——记在这里，不假装没有。
-    private const double SelectionAggregateBaseline = 27985.89;
+    // 2026-11-06（T4 一次切换：两层架构接管生产决策）：27 985.89 → **29 066.32**（+1 080.43，+3.86 %）。
+    //
+    // 下游改动是整条决策链换掉，不是门松了：候选域从内核七道门换成 `GreedyCandidates.Collect`
+    // （同样的 `IsLegal` + 时间轴窗禁 + `BardSongCutGate`），选招从束搜索换成精确即时收益贪心，
+    // 开窗/歌轴/爆发从 `WindowPlan`/`SongPlan` 换成十位 Directive（L2 为 G1 蒸馏的线性位策略），
+    // 提交从首步 token 换成 `BardTwoLayerResolver` 直接交。
+    // 同一次切换的其它读数：`--ai-run` 六阶段全绿、free 场威力 21 890 → **23 180**；
+    // 影子对照（`eval two-layer-shadow`，四场景同 seed）GCD 数逐个场景完全一致、DoT 威力差 ≤2.9 %。
+    // **不是尺子松了**：门禁常量没动，`gate-regression` 也没减。
+    private const double SelectionAggregateBaseline = 29066.32;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

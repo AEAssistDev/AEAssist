@@ -177,9 +177,7 @@ internal static class BenchmarkCommand
             : BardTuning.Prior.ToWeights();
         var policyDurationMs = checked((int)Math.Min(int.MaxValue, FflogsReplay.MedianDurationMs(parses)));
         var policy = RunBenchmarkPolicy(
-            policyWeights, schedule, policyDurationMs,
-            options.Episode.BeamDepth, options.Episode.BeamWidth, options.Episode.WindowPlan,
-            options.Episode.SongPlan, options.Episode.ForceWindowMs);
+            policyWeights, schedule, policyDurationMs, options.Episode.SongPlan);
         // 两个比值分开算、分开打：基差比（两把尺子）与 `aiRatio`（同一把尺子上的策略读数）。
         // 装配只在 `PricingReadout.Assemble` 一处：`aiRatio` 的分子/分母就是 policy / sim-priced。
         var pricing = PricingReadout.Assemble(meanPotency, meanRecordedBase, policy.TotalPotency);
@@ -314,20 +312,15 @@ internal static class BenchmarkCommand
     }
 
     // AI 臂：与训练/评测同一条跑道（pull-ready、生产 3G100 起手），只换时长与时间轴。
-    // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除，这里不再传。
+    // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除；束搜索参数随 T4 的 W7 删除。
     private static EpisodeResult RunBenchmarkPolicy(
-        float[] weights, FightSchedule schedule, int durationMs,
-        int beamDepth, int beamWidth, BardWindowPlan windowPlan,
-        BardSongPlan songPlan, long forceWindowMs)
+        float[] weights, FightSchedule schedule, int durationMs, BardSongPlan songPlan)
     {
         var opener = BardAiRotationEntry.OpenerPlanKey("3g100");
         var scenario = EpisodeScenario.Free with { DurationMs = durationMs };
         var episode = new EpisodeOptions(
             DurationMs: durationMs, Schedule: schedule, OpenerPlanKey: opener,
-            BeamDepth: beamDepth, BeamWidth: beamWidth,
-            WindowPlan: windowPlan,
-            SongPlan: songPlan,
-            ForceWindowMs: forceWindowMs);
+            SongPlan: songPlan);
         return new BardEpisodeRunner(
                 BardPolicy.Create(episode.ToPolicyOptions(weights)), opener, pullReady: true)
             .Run(episode, scenario);

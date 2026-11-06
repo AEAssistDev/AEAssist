@@ -23,7 +23,7 @@
     },
     {
       "name": "priority replacement",
-      "bytesPerFrame": 1122.52032
+      "bytesPerFrame": 1128.24832
     },
     {
       "name": "event correlation",
@@ -54,8 +54,8 @@
       "bytesPerFrame": 0
     },
     {
-      "name": "replan high-pressure frames",
-      "bytesPerFrame": 179610.40376
+      "name": "two-layer decisions",
+      "bytesPerFrame": 4332.9968
     }
   ]
 }

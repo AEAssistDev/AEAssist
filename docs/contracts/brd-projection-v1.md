@@ -1,7 +1,7 @@
 # 投影契约（brd-projection v1）
 
-规划器吃的是 `PlannerState`，世界给的是 `ICombatFrame`。两者之间那一步叫**投影**，实现在
-`src/AEAssist.ACR.BardAI/Ai/Runtime/BardPlannerBridge.cs:784` 的 `Project`。
+执行面吃的是 `PlannerState`，世界给的是 `ICombatFrame`。两者之间那一步叫**投影**，实现在
+`BardStateProjector` 的 `Project`（T4 起唯一的投影入口；此前的 `BardPlannerBridge.Project` 已随旧链删除）。
 本契约规定：**哪些字段被投影、凭什么、读不到时是什么、谁在消费它。**
 
 契约的动机是一句话：**投影不许编造。** 冷启动（第一帧）与中途接管（换场、读条中、
@@ -154,20 +154,21 @@
 ## `PlanningHorizonEnd` 与 `CombatEnd` 分离
 
 计划 §6.2 ①：`h` 不是 `CombatEnd`。投影里 `state.CombatEndMs` **保持 `UnknownMs`**，
-不再写 `horizonMs`（旧写法在 `BardPlannerBridge.Project` 里，已删）。
+不再写 `horizonMs`（旧写法在已删的 `BardPlannerBridge.Project` 里）。
 
 终点未知时唯一合法的编码就是"未知"。把 `h` 写进去会让 `TerminalValue` 在视界处返回 0，
 于是"叶子价值没估"从读数上整个消失——那不是一个估计被设得太乐观，而是**缺陷变得不可见**。
 
-真正需要"在 `h` 处收住"的地方由 `PlanScoringWindow.Prepare`
-（`src/AEAssist.ACR.Shared/Planning/PlanScoringWindow.cs:52`）显式裁剪，并把结果标成
-`IsTruncated`（`PlanIndependentReplayResult.IsTruncated`）。判据用 `<=` 而不是 `==`：
-`PlanOracle.Solve` 会把 `CombatEndMs` 收成 `min(CombatEndMs, h)`，只认相等会把真实终局
-误报成截断。
+T4 之后两层不设视界（`new BardPlanningKernel(long.MaxValue)`），所以这条从"防止把 `h` 写进
+`CombatEndMs`"退化成"**只有真终局才写 `CombatEndMs`**"：`BardStateProjector` 只在时间轴给了
+`FightEndMs`（或战斗真的结束时）才填它，其余一律 `UnknownMs`。`PlanScoringWindow.Prepare`
+（`src/AEAssist.ACR.Shared/Planning/PlanScoringWindow.cs:52`）与它的 `IsTruncated` 标注仍在内核里，
+只是线上路径不再用它裁剪。
 
-**代价要写下来**：这个内核今天**没有 `V(h)` 的估计**（那是 R3.1 的"统一 G+V"与"叶子 V 进比较"），
-所以走出视界的轨迹分数是**下界**。这不是把问题藏起来——`IsTruncated` 与
-`BardPlannerBridge.EstimateReturnToGo` 上方的注释都写明"这个分数没算末端价值"。
+**代价要写下来**：执行面今天**没有 `V(h)` 的估计**（那是 R3.1 的"统一 G+V"），
+所以任何走出视界的轨迹分数都是**下界**。两层对此的处理不是补一个估计，而是压根不做跨视界的
+比较——L1 只比当前这一发的即时收益，L2 只知道 34 维标量。**"没有末端价值"这件事仍然是缺口**，
+只是它不再伪装成一个被设得乐观的参数。
 
 ## 未测与不建议依赖的
 

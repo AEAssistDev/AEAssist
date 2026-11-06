@@ -48,17 +48,9 @@ internal static class CliOptionParsing
 
     // `--lookahead=greedy` 已删除（S3）：只剩 Model + Beam 一条通道，解析分支只留墓碑
     // （`beam` 仍在解析分支里接受，见上）。
-    // --window-plan=off|auto（P2b）：模型臂的开窗时机。uto（默认）= BardWindowPlanner 算窗口起点；
-    // off = P3b（到期的爆发开关就交）。
-    internal static BardWindowPlan ResolveWindowPlan(string name) => name.Trim().ToLowerInvariant() switch
-    {
-        "auto" => BardWindowPlan.Auto,
-        "off" => BardWindowPlan.Off,
-        _ => throw new ArgumentException($"Unknown --window-plan '{name}' (expected off|auto)."),
-    };
+    // `--window-plan=off|auto` 随开窗时机一起在 T4 的 W7 删除：开窗已归 L2 的十位 Directive。
 
-    // --song-plan=off|auto（B）：模型臂的歌轴。off（默认）= 只在没歌在唱时唱歌，与改造前逐位相同；
-    // auto = 放浪神复唱就绪且规划窗落在覆盖范围内时重唱放浪神（可顶掉当前歌）。
+    // `--song-plan=off|auto` 只影响复活后要不要主动续歌（`BardSongPlan`）；正常换歌归 L2 的 Song 位。
     internal static BardSongPlan ResolveSongPlan(string name) => name.Trim().ToLowerInvariant() switch
     {
         "auto" => BardSongPlan.Auto,

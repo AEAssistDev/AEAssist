@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Runtime;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Ai;
+using AEAssist.ACR.Shared.Planning;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Tests;
@@ -35,9 +37,6 @@ static int MeasurementFrames() => BenchFrames("AE4_BENCH_FRAMES", 100_000);
 // 绝对地板：低于它的差异一律不算回归。它是实测校准出来的，依据与算术见 AGENTS.md 的"回归判定"一节。
 // 必须放在顶层语句最前面——顶层语句里的局部函数看不见它后面声明的局部常量。
 const double DefaultMinAbsoluteBytes = 0.05;
-// 这些档的 B/frame 与环境速度强相关，不做分配门禁（理由写在 `Compare` 里）。
-// 它们仍然被测量、仍然出现在报告里——只是那一列不当阈值。
-const string SpeedBoundProfile = "replan high-pressure frames";
 const string UsageText = "Usage: AEAssist4.CombatRoutine.Benchmarks [--output <directory>] [--baseline <file>] [--max-regression <percent>] [--min-absolute <bytes>] [--update-baseline]";
 
 if (GCSettings.IsServerGC)
@@ -85,10 +84,10 @@ var profiles = new[]
     Profile("status lookup", static () => new StatusLookupScenario()),
     // 时间轴解释器：一档真实形状的树（并行两轴 + 无限循环 + 条件等待），验证稳态推进零分配。
     Profile("timeline tree advance", static () => new TimelineScenario()),
-    // 重规划高压帧：规划器**真的在跑搜索**的那些帧的耗时尾部（审查 §6.5 单列的一项）。
+    // 决策高压帧：两层执行面**真的做了一次决策**的那些帧的耗时尾部（审查 §6.5 单列的一项）。
     // 放在最后是因为它建立得最慢（每帧要跨一次 `BardObservation.Refresh` 与桥推进），
     // 而前面的档必须在同一进程里先量完才能保持基线可比。
-    Profile("replan high-pressure frames", static () => new HighPressureReplanScenario())
+    Profile("two-layer decisions", static () => new TwoLayerDecisionScenario())
 };
 
 // 实例缓存起来复用：每次 new 出来的 JsonSerializerOptions 自带一份元数据缓存，逐文件各 new 一个是明确的坑。
@@ -343,13 +342,8 @@ static List<string> Compare(
     var failures = new List<string>();
     foreach (var profile in actualProfiles)
     {
-        // **不设分配门禁的档**：分配量与环境速度挂钩的档不能当门禁。
-        // `replan high-pressure frames` 的每次搜索跑多少节点由**计算时钟**决定（实测本机 800µs 预算
-        // 换 326 个节点），机器越快展开越多、分配越多。拿它做 B/frame 门禁等于用一台机器的速度
-        // 当阈值——正是本文档"分配是回归信号、延迟不是"这条规则要避免的事。
-        // 它的价值在**耗时分布**（高压帧 p99/max），那一列不进门禁（见 `Compare` 的注释）。
-        if (string.Equals(profile.Name, SpeedBoundProfile, StringComparison.Ordinal))
-            continue;
+        // T4 之后所有档都进分配门禁：`two-layer decisions` 不再按计算时钟展开节点，
+        // 每帧的分配量是确定值（候选缓冲与特征缓冲都在构造时预分配）。
         var value = baseline[profile.Name];
         var overshoot = profile.BytesPerFrame - value;
         if (overshoot > minAbsoluteBytes && profile.BytesPerFrame > value * (1 + maxRegressionPercent / 100))
@@ -697,110 +691,167 @@ sealed class LookupSource(int statusCount) : ICombatFrameSnapshotSource
     }
 }
 
-// **重规划高压帧**：审查 §6.5 的"重规划高压帧"那一项。
+// **决策高压帧**：审查 §6.5 的"决策那一帧有多长"那一项，T4 切换后量的是两层执行面。
 //
-// 这一档量的是规划器**在线跑搜索的那一帧**有多长，而不是所有帧的平均——后者会被
+// 这一档量的是**每帧真的做了一次决策**的那些帧有多长，而不是所有帧的平均——后者会被
 // 大量 idle 帧摊平，正是审查明令禁止的报法。所以场景声明 `IsHeavyFrame`，
 // `Profile(...)` 把两套分布分开统计。
 //
-// **时钟必须是真计算时钟**（`IComputeClock`，与生产 `CombatRoutineClockProvider` 同源）：
-// 第 84 轮把生产入口接到量化时钟上时，预算在**一次搜索内部**恒定 ⇒ `PlanDeadline` 永不到期
-// ⇒ 每一帧都跑到穷尽，于是这一档会变成"测非预算搜索"，与它要证明的东西无关。
-// 用 `IComputeClock` 而不是手搓 `Stopwatch` 包装，是为了让"这一档的时钟与生产同源"这件事
-// 在类型上就成立。
-sealed class HighPressureReplanScenario : IFrameScenario, IScenarioReport, IScenarioFrameClass
+// 夹具就是生产那条链：`HeadlessCombatHarness` 出帧 → `BardTwoLayerResolver` 把帧投影成
+// `PlannerState` → L2 位策略（包里嵌入的那份 `directive-policy.txt`）→ L1 为目录里每个合法候选
+// 精确算一次 Gain（直伤 × 四张事实表 + DoT 差分 + 灵魂之声机会成本）→ 取最大。**没有搜索**，
+// 所以这一档不再有"跑多少节点由计算时钟决定"那种与环境速度强相关的分配，`B/frame` 是确定量，
+// 已经进了分配门禁（`SpeedBoundProfile` 的豁免随之取消）。
+//
+// 每帧的帧形状是"GCD 刚好转好"：`GcdRemainingMs = 0`。留成"未知"的话 `IsLegal` 会拒掉一切
+// 需要 GCD 的动作（"不知道能不能按就先不按"），候选域只剩等待，这一档就退化成量一段空跑。
+// `GcdCycle` 按 156 帧一个周期推进（2 500 ms / 16 ms），好让每格的两次织入预算真的会被用到。
+sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenarioFrameClass
 {
     private readonly HeadlessCombatHarness _harness = new();
-    private readonly BardPlannerBridge _bridge;
+    private readonly PlanConstraintSet _constraints = new();
+    private readonly BardControl _control = new();
     private readonly BardObservation _observation = new();
-    private int _attemptsAtFrameStart;
-    private bool _heavy;
-    private long _frames;
+    private readonly BardSessionMemory _memory = new();
+    private readonly BardRecoveryController _recovery = new();
+    private readonly BardDiagnostics _diagnostics = new();
+    private readonly BardTwoLayerResolver _resolver;
+    private readonly BardTwoLayerConfig _config = new()
+    {
+        Timeline = BardTimeline.Empty,
+        IronJawsSafetyMs = BardSafetyPolicy.DefaultIronJawsSafetyMs,
+    };
 
-    public HighPressureReplanScenario()
+    // 一个 GCD 周期多少帧：2 500 ms 的 GCD 除以 16 ms 的帧间隔，取整。
+    private const int GcdFramesPerCycle = 156;
+
+    private long _frames;
+    private long _readyCalls;
+    private long _heavyCalls;
+    private long _heavyNone;
+    private int _callsBefore;
+    private int _noneBefore;
+    private bool _heavy;
+
+    public TwoLayerDecisionScenario()
     {
         _harness.NowMs = 3_000;
-        // **必须配动作表**：不配的话投影出来的 `GcdRemainingMs` 是"未知"，而未知一律判不合法，
-        // 于是候选域只剩等待、搜索一步就穷尽（实测 `lastExpanded=3`）——这一档会变成"量一段空搜索"，
-        // 读数看着很漂亮但与要证明的东西无关。这一行是让"高压"名副其实的前提。
-        _harness.ConfigureActions(ReplanActions);
-        // 真计算时钟：`Stopwatch` 的 ticks 折算成微秒，与 `AEAssist4.Framework.Services.Clock` 同一口径。
-        _bridge = new BardPlannerBridge(clock: new ComputeClock());
-        _frames = 0;
+        // **必须配动作表**：复唱组充能从这张表读，表空时每组都是"未知 + 零充能"，
+        // `IsLegal` 以 "no charge left in the recast group" 拒掉一切，候选域为空。
+        _harness.ConfigureActions([.. BardActions.Catalog.Entries.Select(entry => new ActionSamplerEntry(
+            entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution))]);
+        // 敌人必须显式给 `IsHostile = true`：脚手架的默认条目在这一格留的是"未知"，
+        // 而 `FrameQuery.HasAttackableTarget` 要求它恰好为真，否则整场都判"没有可打目标"。
+        _harness.Entities.Clear();
+        _harness.Entities.Add(new(
+            ObjectId: 7,
+            DataId: 1,
+            Category: CombatEntityCategory.Hostile,
+            PositionYalms: default,
+            HitboxRadiusYalms: 0.5f,
+            FacingRadians: null,
+            IsMoving: null,
+            IsCasting: null,
+            CastActionId: null,
+            CastRemainingMs: null,
+            IsTargetable: true,
+            IsHostile: true,
+            IsDead: false,
+            InCombat: true,
+            CurrentHp: 1_000_000,
+            MaxHp: 1_000_000,
+            CurrentMp: 0,
+            MaxMp: 0,
+            CurrentTargetObjectId: null));
+        _harness.CurrentTarget = new CurrentTargetSnapshot(7);
+        // 生产那份约束集必须交给内核：玩家手动关闭与复活 DoT 门都灌进这里，不交的话
+        // 这一档量到的是"没有任何约束"的决策成本，与线上不是同一条链。
+        _control.Constraints = _constraints;
+        _resolver = new BardTwoLayerResolver(
+            _observation, _control, _memory, _recovery, _diagnostics, _constraints, DirectivePolicyResource.Load());
     }
 
-    // 一份够用的诗人动作表：GCD（重射 + DoT）×2、对齐增益、失血箭族、战歌。id 取自
-    // `src/AEAssist.ACR.Shared/Generated/Facts.g.cs`，不另造数——内核按 id 查表，
-    // 表里没有的 id 在候选域里根本不会出现。
-    private static readonly ActionSamplerEntry[] ReplanActions =
-    [
-        new(new("heavy-shot"), 97, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false),
-        new(new("straight-shot"), 98, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false),
-        new(new("venomous-bite"), 100, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false),
-        new(new("windbite"), 113, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false),
-        new(new("raging-strikes"), 101, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Ogcd, (byte)ActionTargetCompatibility.Self, false),
-        new(new("bloodletter"), 110, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Ogcd, (byte)ActionTargetCompatibility.Hostile, false),
-        new(new("mages-ballad"), 114, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Ogcd, (byte)ActionTargetCompatibility.Self, false),
-    ];
-
-    // 这一帧跑了搜索（`PlanAttempts` 涨了）就是高压帧。用"尝试"而不是"到点"来判，
-    // 是因为预算被用完与搜索穷尽都算高压：两者都是真跑了求解工作。
+    // 这一帧真的问过位图（`DirectiveCalls` 涨了）就是高压帧。用"问过"而不是"耗时"来判，
+    // 是因为耗时用来自证自己，而决策点数是这次调用真的做了工作的证据。
     public bool IsHeavyFrame => _heavy;
 
-    public double? NoPlanRate => _bridge.PlanAttempts == 0 ? null : _bridge.EmptyPlanAttempts / (double)_bridge.PlanAttempts;
+    // 无方案率：**只统计高压帧**（GCD 真的转好的那些帧）里 L1 一个候选都挑不出来的比例。
+    // 拿全体帧当分母会把"GCD 还在转、本来就不能出手"的一百多个快帧也算成失败，
+    // 读数会恒定在 98%，看不出真正的缺口。
+    public double? NoPlanRate => _heavyCalls == 0
+        ? null
+        : _heavyNone / (double)_heavyCalls;
 
     public string? Note =>
-        $"attempts={_bridge.PlanAttempts}, empty={_bridge.EmptyPlanAttempts}, deadlineStops={_bridge.DeadlineStops}, "
-        + $"lastExpanded={_bridge.LastPlanExpandedNodes}, lastElapsedUs={_bridge.LastPlanElapsedMicroseconds}, "
-        + $"lastComplete={_bridge.LastPlanIsComplete}, lastStop={_bridge.LastPlanStopReason}";
+        $"calls={_resolver.DirectiveCalls}, none={_resolver.NoneChoices}, candidates={_resolver.LastCandidateCount}, "
+        + $"bits={_resolver.DirectiveChanges}, handedOut={_resolver.SubmissionHandedOut}, weaveRejects={_resolver.WeaveBudgetRejections}, "
+        + $"ironJawsOverrides={_resolver.IronJawsOverrides}, watchdog={_resolver.FireWatchdogOverrides}, "
+        + $"projectionGaps={_resolver.ProjectionGaps}, constraints={_constraints.Count}";
 
     public void Frame()
     {
         _frames++;
-        _attemptsAtFrameStart = _bridge.PlanAttempts;
+        _callsBefore = _resolver.DirectiveCalls;
+        _noneBefore = _resolver.NoneChoices;
         // 60 fps。屏幕刷新率的细微差异不影响判据——判据是"高压帧占总帧的比例"与"高压帧的尾部耗时"。
         _harness.NowMs += 16;
-        AssertPublished();
-        _heavy = _bridge.PlanAttempts > _attemptsAtFrameStart;
-    }
-
-    private void AssertPublished()
-    {
-        // `Publish` 返回 false 只会在采样不连贯时出现；这一档的时基是单调递增的，所以它必须为真。
-        // 静默忽略会让"一帧都没跑"看起来像"很快"。
         if (_harness.Publish(Publish) is false)
+        {
+            // `Publish` 返回 false 只会在采样不连贯时出现；这一档的时基是单调递增的，所以它必须为真。
+            // 静默忽略会让"一帧都没跑"看起来像"很快"。
             throw new InvalidOperationException($"the benchmark harness refused to publish frame {_frames}.");
+        }
+
+        // 高压帧 = GCD 真的转好、这一拍要真的挑一发 GCD 的那些帧。其余 155 帧两条车道照样被调，
+        // 但 `IsLegal` 会把需要 GCD 的候选全部拒掉，量到的是"没事可做"的快路径。
+        _heavy = _readyCalls > 0;
+        if (_heavy)
+        {
+            _heavyCalls += _resolver.DirectiveCalls - _callsBefore;
+            _heavyNone += _resolver.NoneChoices - _noneBefore;
+        }
     }
 
     private void Publish(CombatFrame frame)
     {
         // **把执行窗口填实**：裸帧的 `GcdRemainingMs` / `AnimationLockRemainingMs` 是"读不到"，
-        // 而投影把读不到一律写成未知，`IsLegal` 于是拒绝一切需要 GCD 的动作（"不知道能不能按就先不按"）。
-        // 结果就是搜索域只剩等待、一步穷尽——那样这一档测的是空搜索。填 0 表示"现在就能按"，
-        // 这是高压重规划帧的真实形状（一帧一次决策，GCD 通常正要转好）。
-        // `GcdDurationMs = 2_500` 是诗人的 GCD 时长，见 `BardJobFacts`。
+        // 投影把读不到一律写成未知，`IsLegal` 于是拒绝一切需要 GCD 的动作。这里按真实的 60 fps
+        // 节奏推进：每 156 帧（2 500 ms）GCD 转好一次，其余帧如实地报"还在转"。
+        // 如果每帧都填 0，每一帧都会交出 GCD——那不是线上形状，量出来的是"每 16 ms 打一发"。
+        // `GcdQueueOpenMs` 必须非 null：留空会让投影判"织入容量未知"，oGCD 车道整场不决策。
+        var phase = _frames % GcdFramesPerCycle;
+        _readyCalls = phase == 0 ? 1 : 0;
         var ready = frame with
         {
             ExecutionWindow = frame.ExecutionWindow with
             {
+                GcdCycle = _frames / GcdFramesPerCycle,
                 GcdDurationMs = 2_500,
-                GcdRemainingMs = 0,
+                GcdRemainingMs = phase == 0 ? 0 : 2_500 - (phase * 16),
+                GcdQueueOpenMs = 0,
                 AnimationLockRemainingMs = 0,
+                EstimatedLatencyMs = 0,
+                SafetyMarginMs = 0,
+                WeaveLockBudgetMs = 600,
+                WeavesThatFit = 2,
+                AllowedWeaves = 2,
+                ConfirmedWeaveCount = 0,
+                SubmittedWeaveReservations = 0,
+                SubmittedReservations = 0,
+                RemainingWeaveCapacity = 2,
+                CanSubmitGcd = true,
+                OgcdQueueOpen = true,
+                CanSubmitOgcd = true,
+                SecondHalfOpen = false,
+                ClosedForCycle = false,
             },
         };
-        _observation.Refresh(ready);
-        _bridge.AdvanceThroughOneEvent(_observation, ready);
+        // 决策本身就在测量区间里：两条车道各问一次位图、各算一遍候选收益。
+        _resolver.ResolveGcd(ready, null, in _config);
+        _resolver.ResolveOgcd(ready, null, in _config);
     }
 
-    public void Dispose() => _bridge.Reset();
-
-    // 与 `AEAssist4.Framework.Services.Clock` 同口径的计算时钟（该类型是 internal，这里只能自己实现一份）。
-    private sealed class ComputeClock : ICombatRoutineClock
-    {
-        private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
-
-        public long ElapsedMicroseconds => _stopwatch.ElapsedTicks * 1_000_000L / Stopwatch.Frequency;
-    }
+    public void Dispose() => _resolver.Reset();
 }
 
 sealed class ReplacementScenario : IFrameScenario

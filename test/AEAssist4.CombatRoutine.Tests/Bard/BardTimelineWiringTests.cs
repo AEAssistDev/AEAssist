@@ -150,17 +150,16 @@ public sealed class BardTimelineWiringTests
         var createPolicy = typeof(BardAiRotationEntry).GetMethod(
             "CreatePolicy", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(createPolicy);
-        // 第三个实参是值模型、第四个是候选级先验：本用例只问"时间轴有没有被投影进策略"，
-        // 两者都显式传 null 就是"不装模型 / 不装先验、走闭式估值"这条正常配置。
-        // 反射 `Invoke` 必须给满实参个数。
-        var policy = Assert.IsType<BardPolicy>(createPolicy.Invoke(entry, [new BardControl(), host, null, null]));
+        // 两层的 `CreatePolicy` 只剩两个参数（控制层与宿主）：值模型与候选级先验随旧搜索链在 T4
+        // 一起下线，L2 的模型走包里嵌入的 `directive-policy.txt`。反射 `Invoke` 必须给满实参个数。
+        var policy = Assert.IsType<BardPolicy>(createPolicy.Invoke(entry, [new BardControl(), host]));
 
         Assert.Equal(120_000, policy.Timeline.FightEndMs);
         Assert.True(policy.Timeline.IsInside(15_000, BardTimelineFlags.Untargetable));
         Assert.Contains(host.Log.Messages, message => message.Contains("timeline active", StringComparison.Ordinal));
 
         var noTimeline = new FakeHost(null);
-        var emptyPolicy = Assert.IsType<BardPolicy>(createPolicy.Invoke(entry, [new BardControl(), noTimeline, null, null]));
+        var emptyPolicy = Assert.IsType<BardPolicy>(createPolicy.Invoke(entry, [new BardControl(), noTimeline]));
         Assert.True(emptyPolicy.Timeline.IsEmpty);
         Assert.Null(emptyPolicy.Timeline.FightEndMs);
     }

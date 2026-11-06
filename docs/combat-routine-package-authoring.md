@@ -121,7 +121,7 @@ Rotation 先声明全部可执行动作的 `ActionCatalog`（每个动作以 `st
 
 ```csharp
 var rotation = Rotation.Create();
-BardResolverSetup.Register(rotation);                   // Always 守卫 + 逐 .Resolver(lane, 规则名, handler) 注册优先级规则表，声明序即优先级
+ResolverSetup.Register(rotation);                       // Always 守卫 + 逐 .Resolver(lane, 规则名, handler) 注册优先级规则表，声明序即优先级
 return rotation
     .ActionCatalog(catalog)
     .Ui(ui)

@@ -6,18 +6,19 @@
 
 - `Commands/` — CLI 子命令实现类与 `CliOptions`。
 - `Benchmark/` — FFLogs 重放、`ProcScript*` 与 `SequenceRotationHost`，只做重放不进 fitness。
-- `Ceiling/` — D0 一步改进（`brd-ceiling-v1`），只读评估，不改策略与世界。
-- `Interventions/` — 候选观测面快照（`GcdCandidateSnapshot`）与强制决策接缝。
 - `Dataset/` — 参考循环行形状与死亡/停手类型。
 - `DeathRecovery/` — P2.5 死亡恢复矩阵：boss × 死亡时点 × 目标数，评估恢复门禁与报告。
+- `Diagnostics/` — `p2-diag` 闭环复现与报告（读 labels + 既有模型，不训练）。
 - `Episode/` — episode 分区、套件、轨迹、配对统计；`TrainingPerturbation`（C5 训练世界扰动，评估路径永不构造）。
 - `Export/` — `PolicyBundle`、`CsvTable` 与 schema 哈希。
-- `Fflogs/` — FFLogs v2 网络通道与草稿。
-- `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
-- `OgcdLoss/` — P4 `ogcd-loss` 统计与分桶报告。
 - `Facts/` — B6 事件级保真度（`fidelity` 子命令与 runner）。
-- `Decisions/` — D1 决策点数据集与 D2 分层一致率。
-- `Structure/` — D6 束搜索结构参数搜索。
+- `Fflogs/` — FFLogs v2 网络通道与草稿；`ReferenceCadence` 是参考 GCD 中位数的唯一来源。
+- `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
+- `Learned/`、`LearnedCeiling/`、`LearnedLabels/` — 学习策略线的特征、标签括号判定与上限聚合（P2/P3 阶段产物，只读评估）。
+- `Pi0/` — π₀ 闭环：候选词表、违规监视、bootstrap 汇总与 `p2-diag` 用的单副本重放。
+- `Policy/` — 策略宿主谱系：旧的即时威力贪心复现（`GreedyReplicaRunner`，`eval greedy` 的基线），现在只作对照读数。
+- `RRead/` — `rread` 读数命令与比值统计。
+- `StateInjection/` — 前缀代价实验（`PrefixCostCommand`）：注入状态后重放，量同一决策的代价。
 - `TwoLayer/` — 两层架构闭环：L1 贪心执行层宿主（world → `BardStateProjector` → 精确即时收益）、单副本重放、`eval two-layer` 报告（schema `two-layer-v1`）、反事实 DAgger 训练（`two-layer-train`）与模型位策略评估（`--directive=model`）；`BardTwoLayerRotationHost` 是**生产形状**的两层宿主（包 `BardTwoLayerResolver`，控制层与约束集由调用方共享），`eval two-layer-shadow`（schema `two-layer-shadow-v1`）用它跟旧链做影子对照。
 
 ## 核心规则与不变量
@@ -45,13 +46,15 @@ dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- eval --weights
 dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- eval kpi --allow-research --tag=a1 --json=artifacts/reports/kpi/a1.json
 dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- death-recovery --allow-research --out=artifacts/reports/death-recovery
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight=lindwurm
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer --allow-research
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll two-layer-train --teacher=g1 --sets=reference,reference-101 --copies=5
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-shadow --allow-research
 ```
 
 - `death-recovery`：3 boss × 8 死亡时点 × 1/2 目标。五档真实门禁：① `death-edge`（死亡/复活各 1 次）；② `recovery-incomplete`；③ `recovery-over-budget`（120s 预算内完成）；④ `burst-held`（爆发锁释放）；⑤ `reopened-burst`（`BurstJustOpened` 时 `reopenedBurst == 0`）。30s post/baseline 比值与 `recoveryGcds` 仅为诊断信息，不构成门禁。
 - `--suite=train|heldout|selection|reference|death`：`eval --suite` 按场景并行（`--threads`）。
-- `--weights=path`：必须为 10 维 `BardTuning` 基因组。
-- `--window-plan=off|auto`：开窗时机规划，默认 `auto`。
-- `--song-plan=off|auto`：歌轴规划，默认 `auto`（在 `--lookahead=beam --window-plan=auto` 下生效；120s 且窗口在范围内时重唱放浪神）。
+- `--weights=path`：必须为 10 维 `BardTuning` 基因组。两层不再消费其中的搜索项，这个开关如今只影响 `BardDamageModel` 的读数权重。
+- `--song-plan=off|auto`：只剩恢复期续歌的含义（`auto` = 复活后按歌循环的下一首续）。开窗时机已由 L2 的十位决定，T4 起没有 `--window-plan`，`--beam-depth`/`--beam-width`/`--ogcd-per-slot`/`--gcd-branches`/`--candidate-prior`/`--force-window-ms` 传入即抛 `NotSupportedException`。
 - `--fail-below=<score>`：`eval` 门禁，低于阈值返回退出码 1。
 - `--lead-time`：打印 B4 决策提前量分析并输出报告。
 

@@ -4,7 +4,7 @@ namespace AEAssist.ACR.Shared.Planning;
 /// **生产策略的一步近似**：每一步在候选面上取"首步收益 + 后继估值"最大的那一发，然后走过去。
 ///
 /// <para>
-/// 这不是又一套口径，而是把生产循环那一帧真正做的事抽出来复用：`BardPlannerBridge` 每帧
+/// 这不是又一套口径，而是把当年生产循环那一帧真正做的事抽出来复用（`BardPlannerBridge` 每帧；两处都已在 T4 删除）
 /// 让每个候选各走一步、加上后继的 <c>V</c>，取最大。深度 1 的搜索与它是同一件事，只是
 /// 这里的后继估值由调用方给（生产给 <c>BardValueEstimator.EstimateReturnToGo</c>，
 /// 离线是同一个函数）。

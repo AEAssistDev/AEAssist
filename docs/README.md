@@ -34,10 +34,8 @@
 | `test/AEAssist4.Simulator/` | [AGENTS.md](../test/AEAssist4.Simulator/AGENTS.md) |
 | `test/AEAssist4.CombatRoutine.Tests/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Tests/AGENTS.md) |
 | `test/AEAssist4.BardAI.Fidelity/` | [AGENTS.md](../test/AEAssist4.BardAI.Fidelity/AGENTS.md) |
-| `test/AEAssist4.Planner.Tests/` | [AGENTS.md](../test/AEAssist4.Planner.Tests/AGENTS.md) |
 | `tools/AEAssist4.BardAI.Data/` | [AGENTS.md](../tools/AEAssist4.BardAI.Data/AGENTS.md) |
 | `tools/AEAssist4.BardAI.Trainer/` | [AGENTS.md](../tools/AEAssist4.BardAI.Trainer/AGENTS.md) |
-| `tools/AEAssist4.Planner.Cli/` | [AGENTS.md](../tools/AEAssist4.Planner.Cli/AGENTS.md) |
 
 ## 现行参考
 
@@ -87,7 +85,7 @@
 
 - [contracts/](contracts/) — 跨层机读契约：
   - [planner-v1.md](contracts/planner-v1.md) — 模型驱动规划器：时间与时钟、状态与置信度、动作与等待、转移与事件、约束与义务、三态结果、收益与标签、样本与产物、随机信息边界、固定团队模板。
-  - [planner-acceptance-v1.md](contracts/planner-acceptance-v1.md) — 规划器验收：必过门、数据拆分、门槛冻结流程（数值全部 `未冻结`）、案例集与未测项。
+  - [planner-acceptance-v1.md](contracts/planner-acceptance-v1.md) — （历史）规划器验收门槛：必过门、数据拆分、门槛冻结流程。诗人两层架构的 T4 切换删掉了搜索链，这些门槛随之作废，文件只为回溯旧读数保留。
   - [objective-v2.md](contracts/objective-v2.md) — 训练目标函数与计分口径。
   - [mechanics.md](contracts/mechanics.md) — 机制 profile 的 JSON schema、`tableHash` 算法、部署门。
   - [trajectory-v1.md](contracts/trajectory-v1.md) — episode JSONL 字段、seed/split 分区、配对 bootstrap。

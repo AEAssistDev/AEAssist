@@ -26,7 +26,7 @@ public static class P2DiagReplicaRunner
         const string set = "reference-102";
         try
         {
-            var gcd = DecisionDatasetRunner.MedianGcd(parse.Actions);
+            var gcd = ReferenceCadence.MedianGcd(parse.Actions);
             var rows = PrefixReplay.SortedRows(parse);
             var duration = parse.DurationMs;
             var world = TrainingWorld.Create(pullReady: true, gcdDurationMs: gcd);

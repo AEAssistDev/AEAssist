@@ -18,6 +18,9 @@ namespace AEAssist4.BardAI.Trainer;
 /// 训练跑道没有倒计时（世界从 0 开始、GCD 铺成刚打出去），所以"倒计时里请求"退化成
 /// "第一帧请求"；起手第一步自己的 `countdown: 1_500` 在 `PlanStateMachine` 里仍然要等到
 /// 锚点（没有倒计时时它按开打时刻算，见 `BardOpeners` 的预铺 DoT 步骤）。
+///
+/// 旧的候选观测面（`GcdCandidateSnapshot`）与强制决策接缝（`ForcedDecisionPlan`）随 D0/D1
+/// 两个子系统一起在 T4 下线：它们服务的是束搜索的候选打分，两层没有候选打分可抓。
 /// </summary>
 public sealed class PolicyRotationHost : IRotationCallbackHost
 {
@@ -50,39 +53,20 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
     private readonly BardPolicy _policy;
     private readonly IReadOnlyList<PlanDefinition> _plans;
     private readonly string? _openerPlanKey;
-    private readonly Action<GcdCandidateSnapshot>? _onGcdCandidates;
-    private readonly ForcedDecisionPlan? _forcedDecisions;
     private bool _openerRequested;
-
-    // D0 的续跑换束宽只做一次（最后一个强制帧之后）。null / 已经换过 = 不再写。
-    private bool _continuationBeamApplied;
 
     /// <summary>构造。给了 <paramref name="openerPlanKey"/> 就必须在 <paramref name="plans"/> 里能找到它。</summary>
     /// <param name="policy">这一场的策略。</param>
     /// <param name="plans">要声明的 plan（起手用）；null = 不声明。</param>
     /// <param name="openerPlanKey">要在第一帧请求的起手 plan key；null = 起手也交给策略。</param>
-    /// <param name="onGcdCandidates">
-    /// E2 的 top-C 观测面：策略本来就要交一发 GCD（`HasGcd`）时回调当时**全部**候选与分数
-    /// （已按分数降序 / 动作序号升序排好，含 chosen）。null = 不采集，逐位不变。
-    /// 同一帧求值两次会回调两次（`AtMs` 相同），消费方按 `AtMs` 去重。
-    /// </param>
-    /// <param name="forcedDecisions">
-    /// D0 的强制决策接缝（见 <see cref="ForcedDecisionPlan"/>）：在记录的帧上把 GCD lane 换成指定动作，
-    /// 并在最后一个强制帧之后按需换续跑束宽。**null = 没有接缝，与这个参数不存在时逐位相同**；
-    /// 空列表也必须由调用方传 null（这里不做"空列表等于 null"的推断，保持路径唯一）。
-    /// </param>
     public PolicyRotationHost(
         BardPolicy policy,
         IReadOnlyList<PlanDefinition>? plans = null,
-        string? openerPlanKey = null,
-        Action<GcdCandidateSnapshot>? onGcdCandidates = null,
-        ForcedDecisionPlan? forcedDecisions = null)
+        string? openerPlanKey = null)
     {
         _policy = policy;
         _plans = plans ?? [];
         _openerPlanKey = openerPlanKey;
-        _onGcdCandidates = onGcdCandidates;
-        _forcedDecisions = forcedDecisions;
         if (openerPlanKey is null)
             return;
         foreach (var plan in _plans)
@@ -114,123 +98,9 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
     public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => resolverKey switch
     {
         OpenerKey => RequestOpener(),
-        GcdKey => ResolveGcd(frame),
-        _ => ResolveOgcd(frame),
+        GcdKey => _policy.ResolveGcd(frame),
+        _ => _policy.ResolveOgcd(frame),
     };
-
-    // GCD lane 按固定顺序：让策略自己决策（候选集由此就绪），再看 D0 的强制决策接缝，
-    // 最后给 observer 抓候选快照。**没有接缝/observer 时与原来逐位相同**。
-    private ResolverResult ResolveGcd(ICombatFrame frame)
-    {
-        var result = _policy.ResolveGcd(frame);
-        var atMs = frame.Header.SampledAtMs;
-
-        // D0 的强制决策接缝（`ForcedDecisionPlan`）：在记录下来的决策帧上把 GCD lane 换成指定动作。
-        // 只有策略这一帧本来就要交 GCD（`HasGcd`）时才替换——基线前缀里这些帧都是决策点；否则
-        // 强行插一发会把"策略本来不出手"的帧改写成一次提交，读数就不属于同一个决策点了。
-        // null（默认）时这一整段不成立，路径与没有接缝时逐位相同。
-        if (_forcedDecisions is { } forced && _policy.HasGcd && forced.TryGetAction(atMs, out var plannedGcd))
-        {
-            if (TryForceGcd(plannedGcd, out var plannedResult))
-            {
-                forced.NoteApplied();
-                ApplyContinuationBeam(forced, atMs);
-                return plannedResult;
-            }
-
-            // 候选集里没有它：记一次 miss、退回策略原决策（不伪造候选）。
-            forced.NoteMiss();
-        }
-
-        ApplyContinuationBeam(_forcedDecisions, atMs);
-
-        // E2 的 top-C 观测面（§6.1）：**只读**——不重算 mask、不改决策，`_onGcdCandidates` 为 null 时
-        // 一行都不执行（逐位不变）。
-        //
-        // 只在这一帧策略本来就要交一发 GCD 时回调（`HasGcd`）：hold / 复唱里的帧没有"第 k+1 个提交"
-        // 可言，采集它们只会让驱动按 `AtMs` 去重时拿到一条不存在的决策点。
-        if (_onGcdCandidates is not null && _policy.HasGcd)
-            CaptureCandidates(atMs);
-
-        return result;
-    }
-
-    // D0b 的续跑换束宽：顺序贪心臂在**每个强制帧**上带一段宽度（`ForcedDecision.BeamWidthAfter`），
-    // 逐段复现轨迹；标准/上界臂只在最后一个强制帧之后用 plan 级的 `ContinuationBeamWidth`。
-    // 位置在策略决策之后：决策点那一帧的搜索仍按上一段的束宽跑，换的只是从下一帧起的续跑。
-    private void ApplyContinuationBeam(ForcedDecisionPlan? forced, long atMs)
-    {
-        if (forced is null || forced.Decisions.Count == 0)
-            return;
-
-        if (forced.HasPerFrameBeamSchedule)
-        {
-            // 顺序贪心臂：每个强制帧带一段宽度；null = 这一段保持上一档。
-            if (!forced.TryGetBeamWidthAfter(atMs, out var perFrame))
-                return;
-            if (perFrame is { } width)
-                _policy.BeamWidth = width;
-            return;
-        }
-
-        if (_continuationBeamApplied || atMs < forced.LastFrameIndex
-            || forced.ContinuationBeamWidth is not { } planWidth)
-            return;
-        _policy.BeamWidth = planWidth;
-        _continuationBeamApplied = true;
-    }
-
-    private ResolverResult ResolveOgcd(ICombatFrame frame) => _policy.ResolveOgcd(frame);
-
-    // 强制动作必须仍在**策略自己的候选集**里（`CopyGcdCandidates` 与 `ResolveGcd` 同一套 mask 与打分）。
-    // 这里不重算 mask、不读世界：`view.Ready` / 手动控制的判据全在策略那一条链上。
-    private bool TryForceGcd(BardAction action, out ResolverResult result)
-    {
-        Span<BardCandidateScore> candidates = stackalloc BardCandidateScore[BardActions.Count];
-        var count = _policy.CopyGcdCandidates(candidates);
-        for (var index = 0; index < count; index++)
-        {
-            if (candidates[index].Action != action)
-                continue;
-            ref readonly var def = ref BardActions.Of(action);
-            result = IntentBuild.Gcd(def.Key);
-            return true;
-        }
-
-        result = ResolverResult.NoDecision;
-        return false;
-    }
-
-    // E2 的候选面：`CopyGcdCandidates` 与 `ResolveGcd` 是同一套 mask 与打分（策略自己的**全部**
-    // 此刻可选的 GCD），这里只做两件事：按 `BardPolicy.Select` 的 tie 语义排序、连同 chosen 一起回调。
-    // 排序规则：分数降序，平手按动作枚举序号升序——`Select` 是"严格大于才替换"的升序扫描，
-    // 所以这个顺序的第一名就是它真正选中的那一发，平手的次序也与它逐位一致。**只读**，不改决策。
-    private void CaptureCandidates(long atMs)
-    {
-        if (_policy.LastGcdCandidate is not { } chosen)
-            return;
-
-        Span<BardCandidateScore> buffer = stackalloc BardCandidateScore[BardActions.Count];
-        var count = _policy.CopyGcdCandidates(buffer);
-        if (count == 0)
-            return;
-        var candidates = new BardCandidateScore[count];
-        buffer[..count].CopyTo(candidates);
-        Array.Sort(candidates, static (left, right) =>
-        {
-            var byScore = right.Score.CompareTo(left.Score);
-            return byScore != 0 ? byScore : ((int)left.Action).CompareTo((int)right.Action);
-        });
-
-        _onGcdCandidates!(new GcdCandidateSnapshot(atMs, chosen, candidates)
-        {
-            // D4：只拷纯值（帧在回调返回后即失效）。`CurrentRoot` 是同一帧的根 rollout 的另一份构造，
-            // 数组不会被搜索改（搜索推进前 `Clone`），采样器只读。
-            State = _policy.CurrentState,
-            Root = _policy.CurrentRoot,
-            SearchScore = _policy.SequenceDecision.Score,
-        });
-    }
 
     /// <inheritdoc />
     public PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation)

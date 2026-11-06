@@ -61,7 +61,7 @@ public sealed class LearnedStateInjectionTests
     /// <summary>对同一份 parse，在若干切点上比较前缀与整条的历史，以及同前缀两次运行。</summary>
     private static void AssertPrefixIdentityAtCuts(FflogsReferenceSequence parse)
     {
-        var gcd = DecisionDatasetRunner.MedianGcd(parse.Actions);
+        var gcd = ReferenceCadence.MedianGcd(parse.Actions);
         var full = PrefixReplayRun.Execute(parse, gcd);
         var sorted = PrefixReplay.SortedRows(parse);
 

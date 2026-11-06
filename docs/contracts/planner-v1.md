@@ -7,10 +7,9 @@
 规划器内核是**共享源码**，不是独立程序集：
 
 ```text
-src/AEAssist.ACR.Shared/Planner/          规划器共享源码（无 csproj）
+src/AEAssist.ACR.Shared/Planning/        规划器共享源码（无 csproj，两层架构下只剩包与 CombatRoutine.Tests 两处链接面）
     ├─ 以 <Compile Include> 链接进 ACR 包（AEAssist.ACR.BardAI，单 DLL）
-    ├─ 以 <Compile Include> 链接进 test/AEAssist4.Planner.Tests
-    └─ 以 <Compile Include> 链接进 tools/AEAssist4.Planner.Cli
+    └─ 以 <Compile Include> 链接进 test/AEAssist4.CombatRoutine.Tests
 ```
 
 理由是有先例的硬约束，不是风格偏好：ACR 包必须单 DLL，跨包引用会让可回收 `AssemblyLoadContext` 里的类型身份分叉

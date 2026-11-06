@@ -57,21 +57,20 @@ public sealed class BardAiRotationEntry
         BardAiPlans.AllowedBy(openerPlanKey, control);
 
     /// <summary>不带宿主能力的构造：测试与工具用，控制面仍可用（只是没有聊天反馈）。</summary>
-    public Rotation Create() => Create(new BardControl(), null, null);
+    public Rotation Create() => Create(new BardControl(), null);
 
     /// <summary>
     /// 生产装配。<paramref name="control"/> 由包入口持有并跨 rotation 重建复用：
     /// 玩家按下的"临时关爆发"不该因为一次热重载就被悄悄清掉。
     ///
     /// <para>
-    /// <paramref name="valueModel"/> 是包入口装载好的离线价值模型，一路传到
-    /// <c>BardPlannerBridge</c>。<b>可以为 null</b>：测试、工具、benchmark 都不该被一份
-    /// 159 KB 的产物拴住，它们用闭式兜底（模型没接之前的行为）。
+    /// 两层架构下这里**不再有待装配的模型产物**：L2 的位策略由 <see cref="BardPolicy"/> 自己从
+    /// 嵌入资源装载（<see cref="DirectivePolicyResource"/>），价值模型与候选先验已随旧搜索链一起删除。
     /// </para>
     /// </summary>
-    public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host, LoadedPlanModel? valueModel = null, BardCandidatePrior? candidatePrior = null)
+    public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host)
     {
-        var policy = CreatePolicy(control, host, valueModel, candidatePrior);
+        var policy = CreatePolicy(control, host);
         var commands = new BardAiCommands(control, host);
         return Rotation.Create()
             .ActionCatalog(BardActions.Catalog)
@@ -108,7 +107,7 @@ public sealed class BardAiRotationEntry
     }
 
     // 独立成方法给测试/工具注入假宿主用：装配结果（时间轴）与 `Create` 是同一份。
-    internal BardPolicy CreatePolicy(BardControl control, ICombatRoutineHostAbilities? host, LoadedPlanModel? valueModel = null, BardCandidatePrior? candidatePrior = null)
+    internal BardPolicy CreatePolicy(BardControl control, ICombatRoutineHostAbilities? host)
     {
         _timelineSource = host?.Services.Get<ICombatTimeline>();
         _timelineLog = host?.Log;
@@ -118,34 +117,10 @@ public sealed class BardAiRotationEntry
             Tuning = BardTuning.Prior,
             Control = control,
             Timeline = BardTimelineAdapter.From(_timelineSchedule),
-            // **约束链的生产端**：包第一次在运行期持有并发一份规划器约束集。
-            // 集合由 `BardResolver.Refresh` 每帧从 `control` 重写（先清过期、再重新贡献），
-            // 于是"热键按下 → 下一帧候选门就看得见"是一条真链，而不是一份只有测试在用的类型。
+            // **约束链的生产端**：包在运行期持有并发一份规划器约束集。
+            // 集合由 `BardTwoLayerResolver.Refresh` 每帧从 `control` 重写（先清过期、再重新贡献），
+            // 于是"热键按下 → 下一帧 `IsLegal` 就看得见"是一条真链，而不是一份只有测试在用的类型。
             Constraints = _constraints,
-            // **规划器执行回路的预算时钟**（R3.2）。
-            //
-            // 第 84 轮把这个位置接到 `ICombatRoutineClock` 上，实测 `--ai-run` 墙钟
-            // **13.3s → 20.4s** 而决策读数逐位不变，于是被回退并写下"两个前置"。
-            // 两个前置现在都补上了：
-            //   ① **一个能让预算真的到期的时钟来源**：`CombatRoutineClockProvider` 以前转发的是
-            //      `IClock`，而模拟环境把 `IClock` 换成只随 `world.Advance()` 前进的虚拟时钟
-            //      ⇒ 一次 `Run` 内部读数恒定 ⇒ `PlanDeadline.IsExpired` 恒假 ⇒ `Deadline`
-            //      结构上不可达。现在它转发 `IComputeClock`（任何环境都不替换）。
-            //   ② **一个读数消费者**：`DeadlineStops` / `LastPlanBudgetExercised` /
-            //      `LastPlanElapsedMicroseconds` + `BardPlannerBridgeTests` 的两条对照
-            //      （会动 vs 只在帧间动的时钟），"预算有没有绑住搜索"从此有证据可挂。
-            //
-            // 但仍然**只接预算，不接决策权**：`Step` 交出的下一状态被丢弃，选招仍是束搜索。
-            // 那一层要按"决策权变更"单独一轮做（计划 §12 的 R4.3）。
-            Clock = host?.Services.Get<ICombatRoutineClock>(),
-            // 离线价值模型（W4）。**只有生产入口给得出它**——包入口在 `CreateRotation` 里
-            // 从嵌入资源装载、校验拓扑，再传到这里。其余构造路径（测试、工具、
-            // trainer、benchmark）传 null，走闭式兜底。
-            ValueModel = valueModel,
-            // 候选级先验（`BardCandidatePriorResource`）：**只给生产入口**。
-            // 它不参与估值、不参与 `IsLegal`、不参与搜索预算，只在桥给出方案之后
-            // 用先验给候选域打分、领先超过余量就替换首步——而且只替换 oGCD。
-            CandidatePrior = candidatePrior,
         };
         var policy = BardPolicy.Create(options);
         LogTimelineState(_timelineSchedule, initial: true);
