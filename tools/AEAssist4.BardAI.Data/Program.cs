@@ -139,7 +139,7 @@ public static class Program
 
             Boundary: this assembly references the BCL only. It must not reference
             AEAssist4 / AEAssist4.Simulation / AEAssist.ACR.BardAI (cycle argument), enforced by
-            test/AEAssist4.BardAI.Fidelity.
+            test/AEAssist4.CombatRoutine.Fidelity.
             """);
     }
 }

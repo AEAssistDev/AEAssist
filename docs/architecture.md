@@ -32,7 +32,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 | `test/AEAssist4.CombatRoutine.Tests` | 测试 | 契约、调度、生命周期、Bard 场景与文档网 |
 | `test/AEAssist4.Analyzers.Tests` | 测试 | 分析器与源生成器的 behavioral 测试 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | Exe | 性能 profile |
-| `test/AEAssist4.BardAI.Fidelity` | 测试 | 事件级保真度（B6）与数据管道门禁 |
+| `test/AEAssist4.CombatRoutine.Fidelity` | 测试 | 事件级保真度（B6）与数据管道门禁 |
 | `tools/AEAssist4.BardAI.Trainer` | Exe | 诗人离线训练与评估 |
 | `tools/AEAssist4.BardAI.Data` | Exe | 数据管道：逐秒共识轴、队友 buff 分布、Dot 全局时钟复核 |
 | `tools/AEAssist4.CombatRoutine.Training` | 类库 | 通用保真测量 / 对齐 / 认证与职业 profile，供 Trainer 与 Fidelity 复用 |

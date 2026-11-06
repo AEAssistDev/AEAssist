@@ -1,6 +1,6 @@
 # CombatRoutine Training
 
-离线训练与保真测量的公共库：只放与职业无关的口径与算法，职业 id 由 `FidelityProfile` 注入。被 `AEAssist4.BardAI.Trainer` 与 `AEAssist4.BardAI.Fidelity` 引用。
+离线训练与保真测量的公共库：只放与职业无关的口径与算法，职业 id 由 `FidelityProfile` 注入。被 `AEAssist4.BardAI.Trainer` 与 `AEAssist4.CombatRoutine.Fidelity` 引用。
 
 ## 目录
 

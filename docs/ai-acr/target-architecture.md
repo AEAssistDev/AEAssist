@@ -30,7 +30,7 @@
 | `src/AEAssist4.BardAI.Codegen`（新） | 构建期：把 `facts` / `thresholds` / `prices` 的 JSON 生成 `.g.cs`，并输出 `tableHash` | 无 | 生成源码 + 哈希 |
 | `tools/AEAssist4.BardAI.Data`（新） | 数据管道：拉取、归一、推导 facts 草案、共识轴、门槛校准；**不引用世界** | 无（仅 BCL + JSON） | `artifacts/**` 的 JSON |
 | `tools/AEAssist4.BardAI.Trainer` | 评估与训练：世界重放、rollout、价格拟合、KPI、一致率、门 | Core、Simulation、BardAI、Data | 报告 + 权重 + 门槛 |
-| `test/AEAssist4.BardAI.Fidelity` | 事件级保真度：日志动作重放进世界，逐事件对账 | Simulation、Data | 测试与报告 |
+| `test/AEAssist4.CombatRoutine.Fidelity` | 事件级保真度：日志动作重放进世界，逐事件对账 | Simulation、Data | 测试与报告 |
 | `test/AEAssist4.CombatRoutine.Tests` | 跨层门禁与既有场景 | 全部 | 测试 |
 
 **两条边界**：

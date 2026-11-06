@@ -49,7 +49,7 @@
 - 实现采用前缀重放，不做世界快照：`SimulatedCombatWorld` 没有 Clone/Snapshot/Restore，可变字段约 84 个（含 JobGaugeModel、StatusRuntime），加快照必须改 Simulation；前缀重放不动 Simulation，且直接检验"同种子同前缀逐位一致"，这是快照续跑成立的前提。
 - 实现（tools/AEAssist4.BardAI.Trainer/StateInjection/）：PrefixReplay（截断与切点）、PrefixReplayRun（从零重放 + 逐行探针）、ReplayStateProbe（只读逐行读数：ActiveSong、Repertoire、SoulVoice、TotalDamageDealt、StatusTimeline 条数等）、PrefixReplayIdentity（逐位比较）、PrefixCostCommand（`eval prefix-cost`）。
 - 逐位一致性：
-  - 测试 test/AEAssist4.BardAI.Fidelity/LearnedStateInjectionTests.cs（3 条）：合成 parse 与真实 reference 首条，每份 6 个切点；同前缀两次，全部读数与结果字段相等；丢弃中断运行后整条重放与基线相等。
+  - 测试 test/AEAssist4.CombatRoutine.Fidelity/LearnedStateInjectionTests.cs（3 条）：合成 parse 与真实 reference 首条，每份 6 个切点；同前缀两次，全部读数与结果字段相等；丢弃中断运行后整条重放与基线相等。
   - 真实数据：60 份 parse、600 个切点，同前缀两次不一致 0，前缀对整条历史不一致 0。
 - 成本（artifacts/reports/state-injection/prefix-replay-cost.json，已 gitignore）：
   - 每切点前缀：中位 0.98 ms，均值 1.03 ms。

@@ -36,7 +36,7 @@ CI 里 `Codegen verify` 的位置与命令只以 `docs/combat-routine-release-ba
 ```powershell
 dotnet build src/AEAssist4.BardAI.Codegen
 dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs
-dotnet test test/AEAssist4.BardAI.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~CodegenVerifyTests"
+dotnet test test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~CodegenVerifyTests"
 ```
 
 ## 不做什么

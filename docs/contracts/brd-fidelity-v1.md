@@ -394,7 +394,7 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
 
 三副本的 recall 因此从 86.9 / 88.8 / 82.0 % 涨到 **94.7 / 94.0 / 91.1 %**，`buff-battle-voice`
 在 lindwurm 与 m1s 转 PASS。**这不是"调宽容差把分凑上来"**：等待量仍然受 500 ms 上限约束，改的只是
-"等谁"，而 oGCD 天生不受 GCD 全锁。三条测试在 `test/AEAssist4.BardAI.Fidelity/DirectWorldReplayTests.cs`，
+"等谁"，而 oGCD 天生不受 GCD 全锁。三条测试在 `test/AEAssist4.CombatRoutine.Fidelity/DirectWorldReplayTests.cs`，
 把这条规则、它的反面（GCD 仍要等）和动画锁的边界各钉一条；把等待量改回共用 GCD 剩余，前两条同时红。
 
 ### 2026-10-30：`critical-mapping` 从 `UNTESTED` 转为实测
@@ -558,7 +558,7 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
   92.9 / 80.75 / 67.32 %（§60 之后）→ **100.0 / 82.38 / 73.19 %**（§64 之后），lindwurm 因此由 FAIL 转 **PASS**，另两个副本仍 **FAIL**——
   比 `UNTESTED` 难看，但那才是真实位置：`UNTESTED` 读起来像"没测"，而实际是"测了，差距 4–22 个点"。
   `FidelityCertificationBuilder.DotAllTargets` 读 `measurement.DotAll` 的分子分母（**不借门那一份**），只在分母为 0 时才退回 `UNTESTED` / `NOT-APPLICABLE`。
-  回归 `test/AEAssist4.BardAI.Fidelity/FidelityCertificationBuilderTests.cs` 三条：原有一条改写（分母为 0 时的
+  回归 `test/AEAssist4.CombatRoutine.Fidelity/FidelityCertificationBuilderTests.cs` 三条：原有一条改写（分母为 0 时的
   理由）+ `DotAllTargetsReadsTheAllTargetNumbersNotTheGatesOwn`（两个口径刻意不同，判用的是哪一份）+
   `TheAllTargetDenominatorNeverShrinksBelowTheMainTargetOne`（结构不变量）。变异（改读门的分母）⇒ 单条红。
   见 [negative-results.md](../ai-acr/negative-results.md) §39 / §48 / §49 / §52 / §54 / §55。

@@ -504,7 +504,7 @@ reOn:     n=27 min=68303 p50=68723 max=69074
 
 `3861` 是 442/667 = 66.3 %、539/946 = 57.0 %、508/932 = 54.5 %，离 95 % 还很远。剩下的是**配对**而不是数量：m1s 侧 `log n=946 / world n=972`（数量几乎相等）、`missing=393 / extra=436`、`logDurationP50=2494` vs `worldDurationP50=2623`。容量不是瓶颈——20 份 parse 里"记录下来的 proc 源 GCD"共 **2 760** 发，而日志新开区间只有 **946** 段。
 
-- **出处**：2026-10-30 本机。回归测试 `test/AEAssist4.BardAI.Fidelity/FidelityGateTests.cs` 的 `TheHawksEyeSeamCountsEachActionOnItsOwnAndHonoursTheAcceptedSubset`（变异成 `var ordinal = nextGcd;` 报 `Expected: [1, 2, 3] / Actual: [1, 3, 5]`）与 `TheProcScriptPrefersThePerActionSeamAndFallsBackToTheOrdinalSeam`。`AEAssist4.BardAI.Fidelity` 153 / Failed 0。
+- **出处**：2026-10-30 本机。回归测试 `test/AEAssist4.CombatRoutine.Fidelity/FidelityGateTests.cs` 的 `TheHawksEyeSeamCountsEachActionOnItsOwnAndHonoursTheAcceptedSubset`（变异成 `var ordinal = nextGcd;` 报 `Expected: [1, 2, 3] / Actual: [1, 3, 5]`）与 `TheProcScriptPrefersThePerActionSeamAndFallsBackToTheOrdinalSeam`。`AEAssist4.CombatRoutine.Fidelity` 153 / Failed 0。
 
 ## 24. 「摘掉旧 `Select`」之前必须先修三个静默缺陷（**三个都成立**，2026-10-30）
 
@@ -1466,7 +1466,7 @@ https://www.fflogs.com/profile, ...
 "缓存命中就**一个请求都不发**"。
 
 修法：先 `cache.Read`，命中就用，未命中才 `FflogsCredentials.Load` + 下载。
-回归 `test/AEAssist4.BardAI.Fidelity/FflogsOfflineReadTests.cs`（3 条）：
+回归 `test/AEAssist4.CombatRoutine.Fidelity/FflogsOfflineReadTests.cs`（3 条）：
 
 - `ACachedDatasetIsReadableWithoutCredentials` —— 铺一份最小缓存、**清空两个环境变量**、走公开入口 `FflogsV2Command.Run`，判 `exit == 0` 且输出含 `cached=yes`；
 - `AMissingCacheStillDemandsCredentials` —— 没有缓存又没有凭据 ⇒ `exit == 2` 且报文含 `credentials are missing`（挡住"把检查整个删掉"这种修法）；
@@ -1754,7 +1754,7 @@ Output**，那才是能对照的基线。
 > 用反了：我说"主目标掉了，所以是真的"；正确读法是"**日志侧一字没动而世界侧少了一截**，
 > 所以问题在世界侧的表达，不在行为"。至于世界侧为什么少，是另一个必须单独量的问题。
 
-**处置**：机制留着、**默认关**（`SECOND_TARGET=1` 才开），三场读数逐位回到改动前（lindwurm 95.8/84.4、m1s 97.0/91.3、m2s 93.8/74.2，exit 0）。`dot.offTarget.reason` 与 `dotOffTarget` 口径说明按实测数字重写，认证构建器里那句"重放永远只打主目标"也改掉了——不留撒谎的文案。新增回归 `test/AEAssist4.BardAI.Fidelity/SecondTargetTests.cs`（3 条）：路由只认 `boss2`、关掉时一格不挪、只有 `boss2` 才要第二落点。变异（把路由改成"任何非空 target 都去第二落点"）⇒ 单条红。
+**处置**：机制留着、**默认关**（`SECOND_TARGET=1` 才开），三场读数逐位回到改动前（lindwurm 95.8/84.4、m1s 97.0/91.3、m2s 93.8/74.2，exit 0）。`dot.offTarget.reason` 与 `dotOffTarget` 口径说明按实测数字重写，认证构建器里那句"重放永远只打主目标"也改掉了——不留撒谎的文案。新增回归 `test/AEAssist4.CombatRoutine.Fidelity/SecondTargetTests.cs`（3 条）：路由只认 `boss2`、关掉时一格不挪、只有 `boss2` 才要第二落点。变异（把路由改成"任何非空 target 都去第二落点"）⇒ 单条红。
 
 **三条教训**：
 
@@ -2472,7 +2472,7 @@ m1s 的 `party` 桶里 79 条 DoT 施加指向 **Coffinmaker**（`subType=NPC`�
 （84.4 / 91.3 / 74.2 → **84.4 / 90.2 / 74.6**）与 `:308` 那段"已修两半"（→ **已修三半**，
 并写明第三次为什么不是涨点数）。
 
-### 永久回归（`test/AEAssist4.BardAI.Fidelity/AddTargetTests.cs`，5 条）
+### 永久回归（`test/AEAssist4.CombatRoutine.Fidelity/AddTargetTests.cs`，5 条）
 
 `OnlyAddTargetDotCastsMoveToTheAddSlot`（三条 DoT 进 add 格，`7409`/`16495`/`3558`/`7404` 仍留主目标）、
 `ADotCastOnANonAddBucketStaysWhereItWas`、`WithoutTheAddSlotEveryHostileRowStaysOnTheMainTarget`、
@@ -2525,7 +2525,7 @@ reading worse (see docs/ai-acr/negative-results.md section 39)
 - `UNTESTED` 分支改成明确写出"**不是**因为重放表达不了"（小怪格默认开、第二 boss 格精确路由），
   并指出真正拦住认证的是**门只数主目标**；引用 §39 / §48 / §49。
 
-`test/AEAssist4.BardAI.Fidelity/FidelityCertificationBuilderTests.cs` 的
+`test/AEAssist4.CombatRoutine.Fidelity/FidelityCertificationBuilderTests.cs` 的
 `DotAllTargetsIsNotApplicableOnlyWhenTheLogReallyHasNoOffTargetWindow` 加三条断言：
 `Assert.Contains("not** because the replay", ...)`、`Assert.Contains("counts the main target only", ...)`、
 **`Assert.DoesNotContain("made the reading worse", ...)`**。
@@ -2686,7 +2686,7 @@ distinct=3 :  3 parses
 
 ### 回归与变异
 
-`test/AEAssist4.BardAI.Fidelity/FidelityGateTests.cs`：
+`test/AEAssist4.CombatRoutine.Fidelity/FidelityGateTests.cs`：
 - `DotWindowsOnAddsAreReportedSeparatelyAndExcludedFromTheGate` 追加两条断言：同一批窗口在
   给了 `addTargetId: 99` 之后 `Windows` 2 / `OffTargetWindows` 0，但 `Passed` 仍是 1、
   `CoverageDeficit` 是 1 —— **把小怪计进分母 ≠ 小怪复现了**，两句必须并排读。
@@ -2852,7 +2852,7 @@ targetId = AddSlotActorOf(entry.TargetObjectId, addActors) is { } slotActor
 
 ### 六、回归与变异
 
-`test/AEAssist4.BardAI.Fidelity/AddTargetTests.cs`（5 → 7 条）：
+`test/AEAssist4.CombatRoutine.Fidelity/AddTargetTests.cs`（5 → 7 条）：
 
 - `ThreeAddActorsLandInThreeDistinctSlots`：三个 actor 落三格。
 - `AnActorOutsideTheTableFallsBackToTheFirstSlotAndBossCastsStayOnTheBoss`：表外 actor 落第 0 格，但**主目标的施法绝不能被 actor 表吸走**（这条正面钉住上面那个真缺陷）。
@@ -3224,7 +3224,7 @@ m2s 的 `dot` 棘轮按契约 `brd-fidelity-v1.md:87` 那条机械规则重定�
 2. `config/fidelity-thresholds.json`：m2s `dot` **0.726 → 0.684**。
 3. `tools/AEAssist4.BardAI.Trainer/Facts/FidelityCommand.cs` 三处面向用户的文案（`dotOffTarget`、
    `dot.offTarget.reason`、`dot.allTargets.note`）跟着改成新默认值，否则报告会自称"默认关"。
-4. 回归 `test/AEAssist4.BardAI.Fidelity/SecondTargetTests.cs` 的 `TheSecondSlotIsOnUnlessTheSwitchSaysZero`
+4. 回归 `test/AEAssist4.CombatRoutine.Fidelity/SecondTargetTests.cs` 的 `TheSecondSlotIsOnUnlessTheSwitchSaysZero`
    （`null` / `""` / `"1"` → 开，`"0"` → 关）。变异（改成 `== "1"` 才算开）⇒ 单条红 `Expected: True / Actual: False`。
    原来那条 `WithoutTheSecondSlotEveryHostileRowStaysOnTheMainTarget` 的 doc 从"默认关的判据"改成
    "开关语义的判据"——**它证的从来是开关能关，不是默认值**，默认值现在另有测试钉。
@@ -3449,7 +3449,7 @@ log.Add(new FidelityStrictMatcher.StrictLogEvent(
 风险方向是保守的：如果某发敌对动作的 `target: none` 其实打在 boss2 / add 上，它会落主目标、配不上、
 留在残差里——**不会白涨分**。
 
-回归 `ACastWithNoLoggedTargetStaysInBothDenominators`（`test/AEAssist4.BardAI.Fidelity/FidelityGateTests.cs`）：
+回归 `ACastWithNoLoggedTargetStaysInBothDenominators`（`test/AEAssist4.CombatRoutine.Fidelity/FidelityGateTests.cs`）：
 三发里一发 `target: none` ⇒ `LogTotal == 3`、排除表里没有它、两侧加法恒等式都成立。
 变异（把 `none` 重新 `continue` 掉）⇒ `Expected: 3 / Actual: 2` 单条红，恢复后 188/0 全绿。
 
@@ -3732,7 +3732,7 @@ DoT 状态"——与 `FidelityFightRunner.DotCastActionIds` 同一条判据，�
 
 ### 六、回归与变异
 
-`test/AEAssist4.BardAI.Fidelity/DirectWorldReplayTests.cs` 新增
+`test/AEAssist4.CombatRoutine.Fidelity/DirectWorldReplayTests.cs` 新增
 `ADotCastBlockedOnlyByTheAnimationLockIsRetriedAndAPlainGcdIsNot`：`gcdDurationMs = 400`、动画锁
 600 ms，两发都记在 1 500 ms（GCD 已转好、只有锁挡着）。DoT 那一发断言 `Accepted`、`QueuedMs > 0`、
 `SubmittedAtMs >= 1_600`；同一形状的普通 GCD（`100`）断言 `QueuedMs == 0` 且不被接受。
@@ -3745,12 +3745,12 @@ DoT 状态"——与 `FidelityFightRunner.DotCastActionIds` 同一条判据，�
 （`DirectWorldReplayTests.cs(142,0)`）单条红，恢复后 **189 / Failed 0**。
 
 **变异第一次没红**：只重建了 trainer 的 Release，而测试跑的是
-`test\AEAssist4.BardAI.Fidelity\bin\x64\Debug` 下的旧副本。重建测试工程才红——
+`test\AEAssist4.CombatRoutine.Fidelity\bin\x64\Debug` 下的旧副本。重建测试工程才红——
 这是本轮第 6 次踩"陈旧二进制"。
 
 ### 七、门禁（全绿）
 
-`dotnet build AEAssist4.sln -p:Platform=x64` **0 警告 0 错误**；`AEAssist4.BardAI.Fidelity`
+`dotnet build AEAssist4.sln -p:Platform=x64` **0 警告 0 错误**；`AEAssist4.CombatRoutine.Fidelity`
 **189 / 0**；`AEAssist4.Planner.Tests` **797 / 0**（233.2 s）；`AEAssist4.CombatRoutine.Tests`
 **1576 / Failed 2 / Not Run 1**（只剩既存 P5 两条）；五条 DocsNets 4 / 3 / 5 / 3 / 2；
 基准 `all 14 profiles within the gate`；`--ai-run` exit 0（`potency=23225 damage=26371 gcd=49
@@ -3944,7 +3944,7 @@ if (startDelta > BuffWindowMs || endDelta > BuffWindowMs)
 
 ### 五、回归与变异
 
-`test/AEAssist4.BardAI.Fidelity/FidelityGateTests.cs` 新增
+`test/AEAssist4.CombatRoutine.Fidelity/FidelityGateTests.cs` 新增
 `AWorldIntervalThatEndsWhenTheLogRemovesTheBuffAlsoMatches`：日志 `applybuff` 记在
 1 000、`removebuff` 记在 19 000、施加 cast 记在 400（同包号），世界区间 `[400, 19 000)`——
 时长多 600 ms、绝对止边相同 ⇒ `Anchored == 1`、`Matched == 1`、

@@ -55,5 +55,5 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data reference --corpu
 
 ```powershell
 dotnet build tools/AEAssist4.BardAI.Data
-dotnet test test/AEAssist4.BardAI.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~FactsDotClockTests|FullyQualifiedName~AxesConsensusTests|FullyQualifiedName~PartyBuffsTests|FullyQualifiedName~Top20AuditTests|FullyQualifiedName~Top20ScoreTests"
+dotnet test test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~FactsDotClockTests|FullyQualifiedName~AxesConsensusTests|FullyQualifiedName~PartyBuffsTests|FullyQualifiedName~Top20AuditTests|FullyQualifiedName~Top20ScoreTests"
 ```

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "job": "brd",
+  "jobId": 23,
+  "statuses": {
+    "causticBite": 1200,
+    "stormbite": 1201,
+    "ragingStrikes": 125,
+    "battleVoice": 141,
+    "hawksEye": 3861,
+    "barrage": 128,
+    "straightShotReady": 128,
+    "blastArrowReady": 2692,
+    "resonantArrowReady": 3862,
+    "radiantEncoreReady": 3863,
+    "radiantFinale": 2964,
+    "damageBuff": 2692,
+    "potion": 49
+  },
+  "actions": {
+    "burstShot": 16495,
+    "burst": 16495,
+    "boulder": 7409,
+    "causticBite": 7406,
+    "stormbite": 7407,
+    "ironJaws": 3560,
+    "refulgentArrow": 7409,
+    "ladonsbite": 25783,
+    "bloodletter": 110,
+    "foeRequiem": 3558,
+    "ragingStrikes": 101,
+    "autoAttack": 8
+  },
+  "actors": {
+    "axesAndBuffs": { "bard": 7, "boss": 10 },
+    "dotClock": { "bard": 1, "target": 24 },
+    "factAlignment": { "bard": 1, "targetA": 24, "targetB": 25 },
+    "castLedger": { "boss": 20, "self": 9, "add": 31 },
+    "strictMatcher": { "boss": 20, "self": 9, "add": 31 },
+    "fidelityGate": { "boss": 46, "secondBoss": 99 },
+    "targetClassification": { "bard": 7, "modeBoss": 12, "secondBoss": 18, "add": 39 },
+    "referenceSequence": { "fight": 3, "bard": 21, "otherBard": 22, "boss": 24, "secondBoss": 25 },
+    "offlineCache": { "bard": 7, "boss": 12 },
+    "fflogsOffline": { "fight": 1, "bard": 7 },
+    "top20": { "bard": 9, "boss": 20, "teammate": 3 }
+  },
+  "objects": {
+    "player": 1,
+    "target": 7
+  },
+  "fixtureStatuses": {
+    "learnerDamageBuff": 2692
+  },
+  "items": {
+    "potion": 34603667
+  }
+}

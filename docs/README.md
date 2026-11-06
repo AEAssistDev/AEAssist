@@ -34,7 +34,7 @@
 | `test/AEAssist4.Simulation/` | [AGENTS.md](../test/AEAssist4.Simulation/AGENTS.md) |
 | `test/AEAssist4.Simulator/` | [AGENTS.md](../test/AEAssist4.Simulator/AGENTS.md) |
 | `test/AEAssist4.CombatRoutine.Tests/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Tests/AGENTS.md) |
-| `test/AEAssist4.BardAI.Fidelity/` | [AGENTS.md](../test/AEAssist4.BardAI.Fidelity/AGENTS.md) |
+| `test/AEAssist4.CombatRoutine.Fidelity/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Fidelity/AGENTS.md) |
 | `tools/AEAssist4.BardAI.Data/` | [AGENTS.md](../tools/AEAssist4.BardAI.Data/AGENTS.md) |
 | `tools/AEAssist4.BardAI.Trainer/` | [AGENTS.md](../tools/AEAssist4.BardAI.Trainer/AGENTS.md) |
 | `tools/AEAssist4.Timeline.Validator/` | [AGENTS.md](../tools/AEAssist4.Timeline.Validator/AGENTS.md) |
