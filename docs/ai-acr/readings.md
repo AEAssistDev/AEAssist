@@ -964,3 +964,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - m2s 重基线（reference-102，20 parses）：ai ratio 1.058，sim-priced 80674，submission 86.6%（dropped 911，delayed 3186）。与范围修正后的 1.058 一致；早先的 0.978 来自方案 2 之前的单目标覆盖估值，已不适用。
 - 猛者强击窗口交叉核对：其它 raid-buff 施放（战斗之声 118、最终乐章 25785）落在窗口内的比例，m3s 62%（126/203），m4s1 56%（45/80）；其余多在窗口前后 1–2 秒。窗口是近似而非精确，记为口径限制，不据此调参。
 
+
+# m2s 提交率拆解（2026-11-07 本机，重基线 trace）
+
+- 总丢弃 910 条 trace 行（BARD_TRAINER_TRACE_REPLAY=1）。按车道与 readyNow：Gcd|False 397、Ogcd|False 171、Ogcd|True 342。
+- Ogcd|True（就绪后被队头挡住过期丢弃，真正的队列成本）：EmpyrealArrow 102、HeartbreakShot 63、RainOfDeath 44、Sidewinder 23、MagesBallad 21、Barrage 17、NaturesMinne 14 等；EmpyrealArrow 的 late 多在 8 s 左右（超过 6 s 丢弃阈值）。
+- 前提/就绪未满足（Gcd|False、Ogcd|False）：RefulgentArrow 272 条为主，属于鹰眼 proc 链的已知问题（negative-results §19 与 ProcScriptDeriver 序号推算），不是队列。
+- 结论：m2s 86.6% 提交率 ≈ 鹰眼 proc 前提丢失 + oGCD 队头阻塞，不是策略选择错误。通过线的提交率项对 m2s 需单独口径说明，不据此否决 ai ratio。
+
