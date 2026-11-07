@@ -24,10 +24,14 @@ internal static class EpisodePolicyOptions
     /// </summary>
     /// <param name="episode">推演参数。</param>
     /// <param name="weights">10 维基因组；null = 先验。</param>
-    public static BardPolicyOptions ToPolicyOptions(this EpisodeOptions episode, float[]? weights = null) => new()
+    public static BardPolicyOptions ToPolicyOptions(
+        this EpisodeOptions episode,
+        float[]? weights = null,
+        DirectiveNet? net = null) => new()
     {
         Weights = weights,
         SongPlan = episode.SongPlan,
+        Net = net,
     };
 }
 

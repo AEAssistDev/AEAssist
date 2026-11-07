@@ -81,6 +81,16 @@ public static class GreedyCandidates
             // "要不要在到点之后唱"仍归 L2 的 Song 位：门只回答"还没到点"。
             if (!BardSongCutGate.ShouldOffer(in state, spec))
                 continue;
+
+            // 资源门只挡"现在交出去会浪费存量"的三类：诗心（九天连箭）、碎心箭充能、爆发开关的锚。
+            // P0-1 的 Apex/DoT 两道门实测净负（见 negative-results §94），这里不再接入。
+            if (!BardBurstAnchor.MayOffer(in state, spec))
+                continue;
+            if (!BardPitchPerfectGate.ShouldOffer(in state, spec))
+                continue;
+            if (!BardHeartbreakGate.ShouldOffer(in state, spec))
+                continue;
+
             var isAoe = (definition.Tags & BardActionTag.Aoe) != 0;
 
             if (BardActionTable.RequiresHostileTarget(spec))

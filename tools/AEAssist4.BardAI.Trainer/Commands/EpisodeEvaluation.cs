@@ -38,10 +38,10 @@ internal static class EpisodeEvaluation
     }
 
     internal static EpisodeResult Evaluate(float[] weights, EpisodeOptions episode, EpisodeScenario scenario,
-        Action<BardPolicy>? configure = null)
+        Action<BardPolicy>? configure = null, DirectiveNet? net = null)
     {
         // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除；这里的装配只剩单通道。
-        var policy = BardPolicy.Create(episode.ToPolicyOptions(weights));
+        var policy = BardPolicy.Create(episode.ToPolicyOptions(weights, net));
         configure?.Invoke(policy);
         return RunOnce(policy, episode, scenario);
     }

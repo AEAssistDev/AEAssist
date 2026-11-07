@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -70,8 +70,11 @@ public sealed class DirectiveNetTests
         var text = DirectiveNet.Zero.Serialize();
 
         Assert.False(DirectiveNet.TryParse(string.Empty, out _));
-        Assert.False(DirectiveNet.TryParse("other-net-v1\n34 10\n", out _));
-        Assert.False(DirectiveNet.TryParse(text.Replace("34 10", "34 9", StringComparison.Ordinal), out _));
+        Assert.False(DirectiveNet.TryParse(
+            $"other-net-v1\n{DirectiveNet.InputCount} {DirectiveNet.OutputCount}\n", out _));
+        var header = $"{DirectiveNet.InputCount} {DirectiveNet.OutputCount}";
+        Assert.False(DirectiveNet.TryParse(
+            text.Replace(header, $"{DirectiveNet.InputCount} {DirectiveNet.OutputCount - 1}", StringComparison.Ordinal), out _));
         // 截掉最后一行：维度行还在，权重行不够。
         var lines = text.Split('\n');
         var truncated = string.Join('\n', lines.Take(lines.Length - 2));

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI;
+using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -25,7 +25,7 @@ public sealed class TwoLayerResolverTests
     // ── 资源往返 ────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 嵌入资源解析出来的是 10 头 × 34 维的模型，而且序列化回去逐字节相同。
+    /// 嵌入资源解析出来的是 10 头 × `DirectiveFeatures.Length` 维的模型，而且序列化回去逐字节相同。
     ///
     /// <para>
     /// 往返而不是"能解析"：产物是训练器落盘的纯文本，任何一位权重被读错都意味着线上跑的是

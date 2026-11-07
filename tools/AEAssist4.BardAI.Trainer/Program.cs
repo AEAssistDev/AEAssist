@@ -428,10 +428,11 @@ internal static class Program
                         --lead-time：打印 B4 提交提前量表（gcdReady − decisionReady / finalDecision），
                         并落 artifacts/reports/lead-time/<scope>.json；不给时输出逐字节不变。
                         --lead-time-json=<path>：改报告落点。
-              eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression]
+              eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression] [--model=<path>]
                        Five-principles KPI table for the AI policy (forces CollectKpi): per-episode
                        metrics, per-action idle rows, burst windows, and explicit untested items
                        (muse-gcds / control-blocked-gcds / threshold fallbacks are never written as 0).
+                       --model swaps the L2 bit policy for a candidate file (default = embedded resource).
                        --json writes the deterministic brd-kpi-v1 contract JSON; --tag labels a
                        baseline round. Rejects --rotation=handwritten (no KPI observation) and
                        --fail-below.

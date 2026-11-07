@@ -19,9 +19,11 @@ public class ReferenceSuiteTests
     // 跨代尺子读数（`eval --suite=selection --allow-research` 的 `aggregate objective=`，120 秒折算）。
     // 它不是"越高越好"的目标，是不许动的基线：动了说明尺子换了，所有跨代比较都作废。
     //
-    // 当前基线 29 066.32，量的是两层架构接管生产决策后的口径：候选域 `GreedyCandidates.Collect`、
-    // 精确即时收益贪心、十位 Directive（L2 线性位策略）、`BardTwoLayerResolver` 直接提交。
-    // 此前不同估值口径的读数不能与它并排比较。
+    // 当前基线 29 173.39，量的是两层架构接管生产决策后的口径：候选域 `GreedyCandidates.Collect`
+    // （含诗心 / 碎心箭 / 爆发锚三道资源门）、精确即时收益贪心、十位 Directive（L2 线性位策略）、
+    // `BardTwoLayerResolver` 直接提交。此前不同估值口径的读数不能与它并排比较。
+    // 2026-11-07 接入三道资源门：29 066.32 → 29 173.39（+0.37 %），同日 HEAD 上复测前值无误，
+    // 增量只来自候选域改动（见 docs/ai-acr/negative-results.md §95）。
     //
     // 同一轮切换的旁证：`--ai-run` 六阶段全绿、free 场威力 21 890 → 23 180；影子对照
     // （`eval two-layer-shadow`，四场景同 seed）GCD 数逐个场景一致、DoT 威力差 ≤2.9 %。
@@ -29,7 +31,7 @@ public class ReferenceSuiteTests
     //
     // 基线只覆盖 `--suite=selection` 的五场，不与 KPI 门槛共用判据：KPI 的 `dot-snapshot-net`
     // 按快照增益算续期质量，这里按 `objective` 算总期望伤害，方向本来就不同。
-    private const double SelectionAggregateBaseline = 29066.32;
+    private const double SelectionAggregateBaseline = 29173.39;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

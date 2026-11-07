@@ -1,4 +1,5 @@
 using System.Globalization;
+using AEAssist.ACR.BardAI.Decision;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -37,6 +38,18 @@ internal static class KpiCommand
         var procScript = GenomeLoader.LoadProcScript(options);
         GenomeLoader.ReportProcScript(options, procScript);
         var weights = GenomeLoader.LoadWeightsOrPrior(options);
+
+        // 允许 KPI 直接量一份候选 L2 模型：不用先替换嵌入资源再重编译。
+        // 不给 --model 时 Net = null，仍用包里嵌入的那份（与生产一致）。
+        DirectiveNet? net = null;
+        if (options.ModelPath is { } modelPath)
+        {
+            var resolved = RepositoryPath.Resolve(modelPath);
+            if (!DirectiveNet.TryParse(File.ReadAllText(resolved), out net) || net is null)
+                throw new ArgumentException($"'{resolved}' is not a valid {DirectiveNet.FormatTag} document.");
+            Console.WriteLine($"model={RepositoryPath.Display(resolved)}");
+        }
+
         var episode = GenomeLoader.WithProcScript(options.Episode, procScript) with { CollectKpi = true };
         // `--suite` 与 `eval` 共用同一份场次映射；不给时按场景/限制参数走 `ResolveScenarios`。
         var scenarios = options.SuiteName is { } suiteName
@@ -46,7 +59,7 @@ internal static class KpiCommand
         var reports = new List<BardKpiReport>(scenarios.Length);
         foreach (var scenario in scenarios)
         {
-            var result = EpisodeEvaluation.Evaluate(weights, episode, scenario);
+            var result = EpisodeEvaluation.Evaluate(weights, episode, scenario, net: net);
             var report = BardKpiCalculator.Calculate(BardKpiInput.From(scenario, result));
             reports.Add(report);
             BardKpiTable.Print(report);
