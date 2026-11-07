@@ -626,3 +626,5 @@
 **m2s 归因（同一构建，reference-102）**：基线 policy 85355、ratio 1.066、DoT 100%；`--single-target` 84645、ratio 1.058、DoT 100%。覆盖放大只占 AI 原始吞吐约 0.8%，m2s 补偿后 0.978 的缺口**不主要**来自覆盖估值；剩余约 5.8%（相对 sim-priced 80036）不是覆盖，需另查。
 **方法教训（已排除的错误路径）**：曾把非当前敌对置 `IsTargetable=false` 或挪到远处，两者都改变了目标选择或规划器的射程判据（`BardPlanningKernel.cs:699` 读 `DistanceMilliYalms`），DoT uptime 掉到 72%，结论作废；覆盖计数只能从半径入手。
 **状态**：站位表保留与否、射程修正、基线重标定均待决定；剩余 5.8% 归因未做。
+
+**射程修正与 profile 重签（2026-11-07，已完成）**：去掉 Quick Nock(106) 与 Ladonsbite(25783) 的手写射程 12，两者改用表默认 25 yalm（Wide Volley 36974 的游戏内射程 25 m，[Game8](https://game8.jp/ff14/621627)；Quick Nock PvE 射程未验证，按默认值）。rd-research-7x-l100.json 的 	ableHash 由 f0e…8fb 重签为 967a026f…5722，并补一条 external 证据（外部资料只作假设，不抬高部署门）。m2s 重放 sim-priced 80036→80674（丢弃 943→911），AI 比值 1.066→1.058。全量测试 1435/1435。

@@ -2,7 +2,7 @@
   "id": "brd-research-7x-l100",
   "title": "Bard 7.x level-100 mechanics profile (deployable; B6 ratchet)",
   "schemaVersion": 3,
-  "tableHash": "bf0e39fba5be4fe336719a21b66ee5a4d81cfc07f0bc193779d65147bd24a8fb",
+  "tableHash": "967a026f210b050d7f8f23c5ec0e03a07d81ec7cc31f6428d4d2209b29f55722",
   "facts": {
     "factsHash": "a1fba106c1c4948831179d6727c5ca4fce585d9ad6d59ab0fc4fb7fc176b23dd",
     "actions": 40,
@@ -69,6 +69,11 @@
       "kind": "owner",
       "reference": "docs/contracts/mechanics.md (owner 裁决), src/AEAssist4/Modules/CombatRoutine/CombatScheduler.cs:17",
       "claim": "owner: the client input queue is not simulated; the host queue window is 500 ms (CombatScheduler.ActionQueueWindowMs) and a decision must be ready at least 200 ms before the GCD is ready, with 300 ms as the target (resolves input-queue-depth)."
+    },
+    {
+      "kind": "external",
+      "reference": "https://game8.jp/ff14/621627",
+      "claim": "Wide Volley (36974, Ladonsbite upgrade) range 25 m, radius 5 m (Game8 ワイドボレー, 2024-06-27). Quick Nock (106) and Ladonsbite (25783) no longer override the table default 25 yalms (tableHash re-signed 2026-11-07 for this change; Quick Nock PvE range itself is unverified and inherits the default). Hypothesis only, not probe-grade."
     },
     {
       "kind": "log",

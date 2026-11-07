@@ -249,7 +249,7 @@ public static class SimulatedActionSpecs
         // 毒系 DoT 在等级替换的两侧各有自己的状态 id（真机：Venomous Bite 给 124、Caustic Bite 给 1200），
         // 所以下面 100→124 与 7406→1200 是两条不同的事实，不是重复声明——读取方按同族把这两对归并。
         SimulatedActionSpec.Gcd(100) with { Level = 6, Potency = 100, AppliedStatuses = [new SimulatedAppliedStatus(124, BardJobFacts.DotDurationMs, Potency: 15f)] },   // venomous-bite（低级形态：不带边）
-        SimulatedActionSpec.Gcd(106, rangeYalms: 12f) with
+        SimulatedActionSpec.Gcd(106) with
         {
             AoeRadiusYalms = BardAoeRadiusYalms,
             Level = 18,
@@ -347,7 +347,7 @@ public static class SimulatedActionSpecs
                 new SimulatedAppliedStatus(2692, 10_000, Condition: SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80), Side: SimulatedStatusSide.Self)
             ]
         },  // apex-arrow
-        SimulatedActionSpec.Gcd(25783, canonicalId: 106, rangeYalms: 12f) with
+        SimulatedActionSpec.Gcd(25783, canonicalId: 106) with
         {
             AoeRadiusYalms = BardAoeRadiusYalms,
             Level = 82,
