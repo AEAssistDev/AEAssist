@@ -14,6 +14,7 @@
 | 你要做的事 | 先读 |
 |---|---|
 | 判断这一版打得好不好、缺口在哪 | [evaluation.md](evaluation.md) |
+| 看 2026-11-07 对比之后先修什么、怎么验收 | [window-hold-plan.md](window-hold-plan.md) |
 | 看彻底改造之后的形状（含训练器工程） | [target-architecture.md](target-architecture.md) |
 | 决定「这条规则要不要改成效用值、能不能学」 | [utility-model.md](utility-model.md) |
 | 跑长任务、想让它更快 | [performance.md](performance.md) |
@@ -34,6 +35,7 @@
 | 文档 | 一句话职责 | 回答的问题 |
 |---|---|---|
 | [evaluation.md](evaluation.md) | 五条原则、逐项指标与门槛、可测性缺口 | 这版打得好不好、哪一项还没测 |
+| [window-hold-plan.md](window-hold-plan.md) | 2026-11-07 对比的根因、P0–P2 开发顺序、验收与状态 | 先修什么、怎么算修好 |
 | [target-architecture.md](target-architecture.md) | 目标态分层、工程拆分、构建期生成、训练器模块与命令 | 改造之后长什么样、数据怎么流 |
 | [utility-model.md](utility-model.md) | 规则的五类分诊、效用函数 `U = Exact + Π + V − Mask`、option 尺度、负结果的读法、不退化四道锁 | 哪条规则能改成效用值、哪一项能学、学坏了怎么退 |
 | [overview.md](overview.md) | 范围、非目标、一帧流程图、名词表 | 这个包做什么、不做啥、一帧里谁先谁后 |

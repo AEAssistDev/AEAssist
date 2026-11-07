@@ -564,3 +564,47 @@
 **方法**：`eval deviants --pairs` 采同父 165 维特征与每候选实测回报（强制这一发、生产搜索续跑到底），`eval fit-candidates` 拟合线性“动作 × 状态特征”打分器；搜索给出方案后，若先验首选领先首步超过余量就替换第一步；32 seed 配对扫 0.15–2.5。
 **结果**：余量 0.15/0.3/0.6/1.2/2.5 的 mean 为 −16.76%/−12.34%/−0.73%/−0.37%/−0.25%，改善 0/32、0/32、13/32、15/32、1/32——单调趋零、从不为正。改成只覆盖 oGCD 后同一扫描 0.3→+0.80%、0.6→+0.95%（CI [+0.35%, +1.60%]）、1.2→−0.13%，留出 64 seed +0.69%（CI [+0.20%, +1.18%]，46/64）。
 **结论**：单步标签与轨迹目标不同构，用局部最优替换首步会让方案其余步骤仍按旧首步算、下一帧相位已经错开，误差沿轨迹复利；搜索擅长 GCD 序列、单步打分擅长离散 oGCD 的先后，只保留 oGCD 那一半。另：把“先验没意见”读成“反对”会让读数随余量单调回升，那是接线缺陷的指纹。
+
+## 94. 把内核资源门接进生产 L1：KPI 对齐改善、吞吐净负（否决）
+**问题**：生产 L1（`GreedyCandidates.Collect`）只调 `BardSongCutGate` 与窗外开关门，内核已有的 Apex / 九天连箭 / 碎心箭 / DoT 续期门从未进入生产候选域；把它们接进去，能否在“原始吞吐跌 ≤2%”的前提下改善 PP 低层浪费、DoT clip 与窗口动作。
+**方法**：接入 `BardBurstAnchor`、`BardApexGate`、`BardPitchPerfectGate`、`BardHeartbreakGate`、`BardDotRefreshGate`；再做四种隔离——只改估值（Apex bank、DoT 窗内 20 秒快照例外）、三增伤全挂才挡、只留 Apex+DoT 两门、全部门撤掉；20 拷贝 KPI 全表 + 三轴 `fflogs-benchmark`。
+**结果**：全门 KPI 22/6/23 → 27/3/21，PP 浪费 26/50/51 → 1/2/2、clip 26.99/23.17/14.82 → 3.09/3.12/7.83、own-buff 0.659/0.417/0.434 → 0.718/1.0/0.812；但 benchmark 76 125/100 115/88 205（compensated 0.972/0.972/0.932），低于基线 77 580/103 695/91 915（0.990/1.007/0.971），Apex 全窗 0 发，snapshot-net 184/378 vs 基线 654/611。只留 Apex+DoT 为 75 650/98 960，撤掉窗门为 76 110/100 160/87 755；**全部门撤掉后逐位回到 77 580/103 695/91 915**，证明损失来自候选域删动作，不是 Apex 计价或 DoT 例外。
+**结论**：门把“KPI 对齐”换成了“少打”，而 L1 目标是吞吐，删除的施法价值高于对齐收益；与 §92 同形，候选域硬等待门在自由轴间距上净负。四文件全量回退，不再加硬门；要让“等”有正收益，只能把 `WindowOptionValue` 放进 L1 叶节点（P2），而不是继续删候选。
+
+## 95. 只保留三类“存量会白交”的资源门：真实轴与入包 R 双正，PP 浪费近零（成立，保留子集）
+**问题**：§94 证明全门净负，但损失是否来自 Apex/DoT 这两类高价值窗口动作，而非资源门本身；能否只挡“现在交出去会把存量作废”的三类，保留吞吐。
+**方法**：生产 `GreedyCandidates.Collect` 只接 `BardBurstAnchor.MayOffer`、`BardPitchPerfectGate.ShouldOffer`、`BardHeartbreakGate.ShouldOffer`，不接 `BardApexGate` / `BardDotRefreshGate`；同构建跑三轴 `fflogs-benchmark`、`eval kpi` 全表、入包模型 5 拷贝 `eval two-layer`。R 必须显式 `--model=src/AEAssist.ACR.BardAI/Resources/directive-policy.txt`；默认 artifact 模型是 cf 产物，接门后会假跌到 0.87。
+**结果**：`fflogs-benchmark` 78 000/105 000/92 565，基线 77 580/103 695/91 915；compensated 0.996/1.020/0.978，基线 0.990/1.007/0.971。KPI 总数仍 22/6/23/75，但 PP 浪费 26/50/51 → 2/4/0，m1s `burst-window-actions` 21→18、own-buff 0.417→0.5625；lindwurm/m2s 的窗口与 own-buff 未改善，m2s `dot-snapshot-net` 仍 185.5。入包模型 R 1.1251/1.0160/1.0334，基线 1.1053/1.0062/1.0117。
+**结论**：资源门不是全负——“诗心/碎心/锚”三类只挡会白交的存量，放行 Apex/Blast/DoT 后，真实轴三场吞吐、补偿比、入包 R 全部高于基线，PP 低层浪费接近归零。保留该子集；窗口对齐与 own-buff 仍缺，交给 P1 教师排程标签与 P2 `WindowOptionValue`，不再扩门。
+
+## 96. 教师 fallback 改成“下一发在前方 3/8 秒就保留”：R 不升反降（否决）
+**问题**：教师无参考动作时一律 `ReleaseEverything`，只在动作前 0.8/1.4 秒才挡，蒸馏模型因此学不到提前攒资源；若按“未来 8 秒内要用的 Release 组先 hold”改标签，能否让 34 维 G1 学生超过入包模型。
+**方法**：`ReferenceDirectiveProvider` 预扫 `_cursor` 之后 `PoolHorizonMs` 内的参考动作，按组清位；两档 8 秒 / 3 秒分别重训 34 维 G1（20 拷贝 × 2 训练集，120 epochs），5 拷贝 `eval two-layer --model=<新模型>`；8 秒档另嵌包跑 KPI 全表。教师代码随后回退。
+**结果**：8 秒 R 1.0950/0.9965/1.0033，入包（同一三子集门）1.1251/1.0160/1.0334；KPI 24/3/24（基线 22/6/23），burst 17/19/13（基线 11/18/13），own-buff 0.591/0.540/0.434。3 秒 R 1.1249/1.0144/1.0272，与入包持平/略低，未做 KPI。
+**结论**：只改 fallback 排程不成立。8 秒档把“提前攒”教得过头，真实轴吞吐与对齐同时下降；3 秒档退化成近似入包。瓶颈不在“教师不懂排程”，而在“特征永远按全开构建 + 线性头 + free 轴选模型”；要修应先让训练/推理特征同源，并改用 KPI 复合分选模型，fallback-only 不再重试。
+
+## 97. 训练/推理特征同源：G1 学生仍低于入包模型（否决）
+**问题**：`TeacherDirectiveProvider` 与 `ModelDirectiveProvider` 都按 `ReleaseEverything` 构建 gain 特征，学生看不到“自己当前位图下”的候选收益；若训练时用教师位图、推理时用上一帧位图构建特征，能否补上 pooling 标签。
+**方法**：两处改为传入当前/上一帧 `BardDirective`；用同一条 G1 参考推导标签重训 34 维学生（20 拷贝 × 2 训练集，120 epochs），5 拷贝 `eval two-layer --model=新模型`。样本数从约 7 100/副本降到约 4 400/副本。
+**结果**：R 1.1147/1.0049/1.0204；入包（同一三子集门）1.1251/1.0160/1.0334。三场都略低，没有 KPI 提升迹象；未嵌包跑 KPI。
+**结论**：特征同源不是瓶颈；剩下的差异更可能来自 10 个线性头的容量、`ReleaseEverything` 隐含的“选模型只看 free 轴 R”准则，或训练集只有两个参考套件。两处代码已回退，不再重试单点特征开关。
+
+## 98. Apex 满层计价 / 窗口成形窄门：吞吐微涨、快照变差（否决）
+**问题**：Apex 在灵魂之声 80 层就被 L1 交掉（Blast 解锁收益 700），从不进爆发窗；若在满层 100 时不再扣存量机会成本，或在“三个伤害开关已转好/正在成形”时压一两秒，能否把 Apex 推进窗内而不长期囤积。
+**方法**：
+- A. 满层计价：`ResourceDelta` 在 `soulVoice >= 100` 时把 bank 置 0，其余仍按 7/点；不接 Apex 门。先误写成 `direct - bank` 导致 direct 双计，实测 72 850/96 775/86 600；修正为 `blast - bank` 后与三子集完全一致。
+- B. 窗口成形窄门：`BardBurstWindow.IsTripleBuffReady`（三开关全就绪）或 `IsTripleBuffForming`（已挂 1–2 个）时跳过 Apex；trace 显示 366.3 s 的 Apex 从 367.2 推到 373.5、Blast 375.6，确实进入 w4 窗。
+**结果**：B 的 `fflogs-benchmark` 78 155/105 070/92 705（三子集 78 000/105 000/92 565），comp 0.998/1.021/0.979；但 KPI lindwurm `dot-snapshot-net` 641.7（BELOW-MEAN，三子集约 670.6）、`dot-clip` 30.3 s/min，m2s own-buff 0.343（三子集 0.403），burst 仍 11/18/13。A 与三子集逐字节相同，说明 Apex 实际在 80 层就被交掉，满层分支根本没有机会触发。
+**结论**：Apex 的问题不是“满层计价”，而是“80 层即时换 Blast”本身；窄门只挪动了个别 Apex，代价是 DoT 快照/剪裁变差，吞吐增益在噪声内。两条都已回退。要真正让 Apex/Blast 进窗，必须把“等待窗口”的期望收益放进叶节点（P2 `WindowOptionValue`），或改 L2 的 Fire/Release 时序，而不是继续在候选域加门。
+
+## 99. KPI 直接选 L2 模型：现有候选没有优于入包（否决）
+**问题**：`eval two-layer` 只用 free 轴 R 选模型，会奖励吞吐；能否直接用五原则 KPI 比较候选模型，选一个窗口/浪费更少的位策略。
+**方法**：给 `eval kpi` 加 `--model=<path>`（经 `EpisodeEvaluation.Evaluate` 的 `net` 参数注入 `BardPolicyOptions.Net`，不改嵌入资源、不重编译）；对 `artifacts/two-layer/` 下 6 个候选跑同一组 `--suite=reference --thresholds=config/thresholds-7.5.json`。
+**结果**：入包（imitation2）仍是最好的一组：lindwurm burst 11、own-buff 65.9%、dot-uptime 95.1%、snapshot 670.6 PASS、PP 浪费 2；m1s burst 18、own-buff 56.2%、snapshot 900.4 PASS；m2s burst 13、own-buff 40.3%、snapshot 267.8 PASS、PP 浪费 0。`cf6` 的 KPI 与入包逐项相同（尽管 free 轴 R 只有 0.876）；`sched`/`sched3` 的 burst 17/19/13 与 12/19/10、own-buff 59.1/54.0/43.4 与 59.1/59.1/38.0，均没有整体更好；`featfix` 的 KPI 更差（burst 16/18/13，m2s snapshot 95.8）。
+**结论**：KPI 选模型工具可用，但现有候选没有能同时改善 burst/own-buff/浪费的；free 轴 R 与 KPI 不是同一条尺子（cf6 即反例）。下一步需要**训练目标直接带 KPI 项**或 P2 的叶节点价值，而不是在已有模型里挑。
+
+## 100. 碎心箭攒窗期 20s → 30s：窗内动作变多，但总量与门槛更差（否决）
+**问题**：入包的三门里碎心箭门只在军神期窗口前 20s 内攒层；提前到 30s 是否能把更多充能留进窗口，改善 `burst-window-actions`。
+**方法**：只改 `src/AEAssist.ACR.BardAI/Bard/BardHeartbreakGate.cs` 的 `HoldSinceMs` 20 000→30 000，其余不动；跑同一组 `fflogs-benchmark` 与 `eval kpi --suite=reference --thresholds=config/thresholds-7.5.json`。
+**结果**：`burst-window-actions` 短口从 11/18/13 变为 **10/18/11**（lindwurm 与 m2s 各少 1），多个窗口的 `heartbreak-shot+rain-of-death` 到 3/3；但 `fflogs-benchmark` lindwurm 78 000、m1s **104 720**（20s 基线 105 000）、m2s 92 565；KPI 总计 **22/4/25**（20s 基线 22/6/23），回归反而多 2 条。
+**结论**：攒得更早换来的窗内次数不足以补偿少打的充能与 KPI 回归；门的常数不是可调空间。已回退到 20_000。

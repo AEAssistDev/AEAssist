@@ -920,6 +920,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 `factsHash` 只覆盖 statuses、看不见真正改世界的字段，只改 gauge 会让 `FactsReconciliationTests` 红；
 ③ `data facts`（事实推导）仍是桩，`data ingest` / `data reference` 已于 2026-11-04 实装（归一 v2 缓存 → 参考序列、序列 → `manifest.json`，实测 20 份重归一与旧文件逐份一致）：7.6 的参考侧仍只能换版本号，因为缺 7.6 的日志本身，不是缺命令。
 
+# 当前接受状态（2026-11-07）
+
+三子集资源门（`BardBurstAnchor.MayOffer` + `BardPitchPerfectGate.ShouldOffer` + `BardHeartbreakGate.ShouldOffer`）接进 L1 候选域后，入包状态为：
+
+| 读数 | 值 | 对照 |
+|---|---|---|
+| `fflogs-benchmark` | 78 000 / 105 000 / 92 565 | 77 580 / 103 695 / 91 915 |
+| drop-compensated | 0.996 / 1.020 / 0.978 | 0.990 / 1.007 / 0.971 |
+| 入包模型 5-copy R | 1.1251 / 1.0160 / 1.0334 | 全门 1.0896 / 0.9856 / 0.9961 |
+| KPI gate | 22 pass / 6 below / 23 regression / 75 skip | 同左，PP 浪费 2 / 4 / 0 |
+| Bard 测试 | 397/397 | — |
+
+全门、Apex 窄门、41 维 L2、教师排程、教师/模型特征同源、碎心箭 30 s 均为负结果并已回退，见 [window-hold-plan.md](window-hold-plan.md) 与 [negative-results.md](negative-results.md) §94–§100。`eval kpi --model=<path>` 可直接用 KPI 比较 L2 候选；现有 6 个候选都不优于入包。
+
 # 重放说明
 
 - 读数不存仓库产物：`artifacts/` 是 gitignored 的本地证据；复现以上表为准，重跑命令即得。
