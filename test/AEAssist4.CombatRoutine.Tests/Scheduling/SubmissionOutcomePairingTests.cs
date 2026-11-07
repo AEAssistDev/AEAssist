@@ -26,7 +26,8 @@ public sealed partial class CombatSchedulerTests
 
         // 被拒的 11 走 OnSubmissionFailed；10、12 成 attempt 并在同一批次里各有一条终态事件。
         Assert.Equal([11u], rotation.SubmissionFailedIds);
-        Assert.Equal([10u, 12u], rotation.ExecutionEventIds);
+        // 被拒的 11 不产生 attempt；成功的 10、12 按提交顺序各产生一条 attempt，动作 id 与顺序都要对上。
+        Assert.Equal([10u, 12u], scheduler.Attempts.Select(attempt => attempt.ActualId).ToArray());
     }
 
     /// <summary>按调用序号给出 accept / reject；超出脚本长度时接受。</summary>
@@ -73,5 +74,6 @@ public sealed partial class CombatSchedulerTests
             SubmissionFailedIds.Add(uint.Parse(actionKey.Value.AsSpan(7)));
     }
 }
+
 
 

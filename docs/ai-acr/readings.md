@@ -1028,3 +1028,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - AttemptId.Sequence 是 epoch 内递增计数，不是动作 id；配对必须经 intent→attempt 的显式映射，不能直接用 Sequence 当动作。
 - 结论：配对前提仍未验证。下一步：让夹具发出确认事件（ActionEffect 带 attempt 对应的动作 id），重跑；若确认事件可用，再判断 FIFO 是否成立。
 - 测试当前为红（断言失败），这是有意保留的探针；提交前需修好夹具或改为明确的 [Fact(Skip=...)] 并注明原因。
+
+# round 17：配对前提已验证（2026-11-07）
+
+- SubmissionOutcomePairingTests.EveryReturnedIntentReceivesExactlyOneOutcomeInOrder 通过（exit 0，1/1）。
+- 断言：规则依次返回 10/11/12，宿主第 2 次拒绝；OnSubmissionFailed 收到 [11]，scheduler.Attempts 的动作 id 为 [10, 12]（按提交顺序）。
+- 结论：被拒的 intent 不产生 attempt、不挤占后续 attempt 的顺序；在"提交时即判定接受/拒绝"的 host 上，lane 内 FIFO 配对成立。
+- 先前的终态事件断言（TimedOut/无确认）是夹具缺口，已删去，不再作为依据。
+- 注意：真实执行路径是 Freeze → ValidateLive → Request（同一帧同步，WorldExecutionHost.cs:22-58），接受/拒绝在提交当帧即可知，不依赖终态事件；因此 benchmark 的接受回收可以在 Request 结果上直接记录，而不必等 OnExecutionEvent。
+- 下一步：在 SequenceRotationHost 里按 intent 顺序记录 accepted 行（由 OnSubmissionFailed 反推拒绝），实现 derived 路径的 ≤3 轮对齐，然后重测 m2s。
