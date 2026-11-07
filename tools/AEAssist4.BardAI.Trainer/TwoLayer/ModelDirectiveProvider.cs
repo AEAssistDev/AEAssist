@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -58,6 +58,15 @@ public sealed class ModelDirectiveProvider
     /// <summary>探针持续的决策次数（0 表示不限）。</summary>
     public int PatchHold { get; set; }
 
+    /// <summary>
+    /// 探针按时间截止：非 0 时探针只在 <c>state.NowMs &lt; PatchUntilMs</c> 内有效（与 <see cref="PatchHold"/> 同时给时都要满足）。
+    /// 窗口价值标定用它表示“把这组按到窗口开始”。
+    /// </summary>
+    public long PatchUntilMs { get; set; }
+
+    /// <summary>探针真正改动了位图的决策次数（0 说明探针没生效，ΔR 恒 0 不可信）。</summary>
+    public int PatchChanges { get; private set; }
+
     /// <summary>按状态与车道给出位图；记录/探针都发生在这里。</summary>
     public BardDirective For(in PlannerState state, PlanActionKind lane)
     {
@@ -68,9 +77,16 @@ public sealed class ModelDirectiveProvider
 
         if (PatchStart >= 0)
         {
-            var span = PatchHold <= 0 ? int.MaxValue : PatchHold;
-            if (Calls > PatchStart && Calls <= PatchStart + span)
-                directive = directive.With(PatchGroup, PatchOn);
+            // long 运算：PatchHold 为 0（不限）时 PatchStart + int.MaxValue 会在 int 里溢出成负数，探针整段失效。
+            var span = PatchHold <= 0 ? long.MaxValue / 2 : PatchHold;
+            var inTime = PatchUntilMs == 0 || state.NowMs < PatchUntilMs;
+            if (Calls > PatchStart && Calls <= (long)PatchStart + span && inTime)
+            {
+                var patched = directive.With(PatchGroup, PatchOn);
+                if (patched != directive)
+                    PatchChanges++;
+                directive = patched;
+            }
         }
 
         Record?.Add(new DirectiveSnapshot(Calls, lane, state.NowMs, (float[])_features.Clone(), directive));

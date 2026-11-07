@@ -601,10 +601,17 @@
 **问题**：`eval two-layer` 只用 free 轴 R 选模型，会奖励吞吐；能否直接用五原则 KPI 比较候选模型，选一个窗口/浪费更少的位策略。
 **方法**：给 `eval kpi` 加 `--model=<path>`（经 `EpisodeEvaluation.Evaluate` 的 `net` 参数注入 `BardPolicyOptions.Net`，不改嵌入资源、不重编译）；对 `artifacts/two-layer/` 下 6 个候选跑同一组 `--suite=reference --thresholds=config/thresholds-7.5.json`。
 **结果**：入包（imitation2）仍是最好的一组：lindwurm burst 11、own-buff 65.9%、dot-uptime 95.1%、snapshot 670.6 PASS、PP 浪费 2；m1s burst 18、own-buff 56.2%、snapshot 900.4 PASS；m2s burst 13、own-buff 40.3%、snapshot 267.8 PASS、PP 浪费 0。`cf6` 的 KPI 与入包逐项相同（尽管 free 轴 R 只有 0.876）；`sched`/`sched3` 的 burst 17/19/13 与 12/19/10、own-buff 59.1/54.0/43.4 与 59.1/59.1/38.0，均没有整体更好；`featfix` 的 KPI 更差（burst 16/18/13，m2s snapshot 95.8）。
-**结论**：KPI 选模型工具可用，但现有候选没有能同时改善 burst/own-buff/浪费的；free 轴 R 与 KPI 不是同一条尺子（cf6 即反例）。下一步需要**训练目标直接带 KPI 项**或 P2 的叶节点价值，而不是在已有模型里挑。
+**结论**：KPI 选模型工具可用，但现有候选没有能同时改善 burst/own-buff/浪费的；free 轴 R 与 KPI 不是同一条尺子（cf6 即反例）。KPI 只能当选模型的**门**，不能进训练目标（[evaluation.md](evaluation.md) 的“门自证循环”）；下一步只剩 P2 的叶节点价值，而不是在已有模型里挑。（2026-11-07 修正：此前写的“训练目标直接带 KPI 项”与 evaluation.md 冲突，已撤。）
 
 ## 100. 碎心箭攒窗期 20s → 30s：窗内动作变多，但总量与门槛更差（否决）
 **问题**：入包的三门里碎心箭门只在军神期窗口前 20s 内攒层；提前到 30s 是否能把更多充能留进窗口，改善 `burst-window-actions`。
 **方法**：只改 `src/AEAssist.ACR.BardAI/Bard/BardHeartbreakGate.cs` 的 `HoldSinceMs` 20 000→30 000，其余不动；跑同一组 `fflogs-benchmark` 与 `eval kpi --suite=reference --thresholds=config/thresholds-7.5.json`。
 **结果**：`burst-window-actions` 短口从 11/18/13 变为 **10/18/11**（lindwurm 与 m2s 各少 1），多个窗口的 `heartbreak-shot+rain-of-death` 到 3/3；但 `fflogs-benchmark` lindwurm 78 000、m1s **104 720**（20s 基线 105 000）、m2s 92 565；KPI 总计 **22/4/25**（20s 基线 22/6/23），回归反而多 2 条。
 **结论**：攒得更早换来的窗内次数不足以补偿少打的充能与 KPI 回归；门的常数不是可调空间。已回退到 20_000。
+
+## 101. P2a 窗口蓄力离线标定：按到队伍窗口再放行，配对 ΔR 全部落在噪声里（否决，P2 关闭）
+**问题**：把某个 Release 组（Apex / 完美音调 / 死亡箭雨/碎心箭 / 共鸣箭 / 九天连箭）在窗口前 6/8/10 秒起按住、到下一次队伍窗口开始再放行，整场 R 会变多少？这是 P2 `WindowOptionValue` 能拿到的收益上界；与 §91 的区别是不改候选域、不并存量，只量“等”的价值。
+**方法**：新增只读命令 `eval window-option`（`tools/AEAssist4.BardAI.Trainer/TwoLayer/WindowOptionCommand.cs`）。入包模型先跑基线并记快照；对每个队伍窗口（5 s + 120 s 周期）、每个蓄力时长、每组，在窗口前第一个决策点把该组的位强制为 Hold 直到窗口开始，同种子 CRN 复跑，ΔR = R(hold) − R(base)。三个集合各取 rank 1–2（`reference-102` 为留出集），共 315 个配对；另算“逐点取各组最优且 ≥ 0”的 oracle 上界。
+**自检（两次踩坑，不改结论）**：(1) `--sanity` 整场按住某组时 ΔR 为 −2.7%…−11.8%，证明探针链路能改变行为；(2) 第一版 `PatchHold=0` 时 `PatchStart + int.MaxValue` 在 int 里溢出，探针整段失效、ΔR 恒 0，已改成 long 并加 `PatchChanges` 计数（每次探针都打印改动次数）；(3) `window − horizon < 0` 的开场窗口不测。
+**结果**：每组 63 个配对。Apex 中位 0、均值 +0.008%、正向占 10%；完美音调、死亡箭雨、共鸣箭 均为 0（0 个正向）；九天连箭均值 −0.145%、正向 3%。单点最大正值 +0.34%（reference rank1/2 第 365 s 窗的 Apex，且同一模式在 reference-101 反号 −0.02%）；oracle 均值 +0.027%。留出集 `reference-102` 无任何正向且显著的格子。
+**结论**：中位数与 oracle 上界都远低于 0.3% 噪声线 → 按 [window-hold-plan.md](window-hold-plan.md) §3 P2a 的停止阈值 1，**P2 `WindowOptionValue` 关闭，不进 P2b**。读法的限制：队伍窗口用的是 `DirectiveFeatures` 的固定 5 s + 120 s 相位，不是各场真实增伤；只量了“把单一组按到窗口”的一次性蓄力，没有量多组联合或连续蓄力。这些限制不改变判断，因为 oracle 上界也只有 0.027%，比世界保真误差小一个量级。

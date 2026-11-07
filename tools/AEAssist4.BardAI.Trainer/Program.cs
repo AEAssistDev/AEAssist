@@ -65,6 +65,10 @@ internal static class Program
         if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer-shadow", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerShadowCommand.Run(args);
 
+        // `eval window-option`（P2a 离线标定）：量"按到队伍窗口再放行"的配对 ΔR，只读，不写模型。
+        if (mode == "eval" && args.Length > 1 && args[1].Equals("window-option", StringComparison.OrdinalIgnoreCase))
+            return AEAssist4.BardAI.Trainer.TwoLayer.WindowOptionCommand.Run(args);
+
         // `two-layer-train`（反事实 DAgger 训练 L2 位策略）：不挂在 eval 下，因为它写模型文件。
         if (mode.Equals("two-layer-train", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerTrainCommand.Run(args);
@@ -524,6 +528,11 @@ internal static class Program
                         actions), g2 (coordinate search over segments), model (the embedded
                         directive-policy.txt, i.e. production). Writes
                         artifacts/reports/two-layer/two-layer-report.json.
+               eval window-option --allow-research [--sets=...] [--copies=N] [--horizons=6,8,10] [--model=path]
+                         P2a calibration (read-only): holds one Release group from a decision point
+                         up to the next party-buff window, replays with CRN, and reports the paired
+                         delta of R per set/group/horizon plus a per-point oracle bound.
+                         Writes artifacts/reports/two-layer/window-option-report.json.
                two-layer-train [--teacher=g1|cf] [--sets=...] [--copies=N] [--probes=N] [--hold=N]
                         [--rounds=N] [--epochs=N] [--lr=R] [--min-delta=R] [--model=path] [--dataset=path]
                         Fits the 10-head linear directive policy. --teacher=g1 distils the reference
