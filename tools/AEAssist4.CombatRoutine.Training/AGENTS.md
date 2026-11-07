@@ -5,10 +5,14 @@
 ## 目录
 
 - `FidelityProfile.cs` — 职业事实：DoT 状态、自动攻击 id、认证 buff 集合。
+- `FidelityEvents.cs` — 日志事件与窗口记录（cast / DoT 窗口 / 跳 / 伤害 / 死亡 / buff 区间 / proc 归因）。
+- `FidelityReplayFacts.cs` — 重放共用口径：状态 guid 偏移、滞留队列原因。
 - `FidelityMeasurement.cs` — 日志与世界的事件级对齐（cast / DoT 窗口 / 全局跳 / buff 区间）。
 - `FidelityStrictMatcher.cs` — 严格一对一认证匹配器（precision / recall 分开）。
 - `FidelityCastLedger.cs` — 原始 cast 证据（目标 actor、包号、源行号）。
 - `FidelityCertification.cs` — 认证门判据与四态结果。
+- `CsvTable.cs` — 训练日志的 CSV 表读写。
+- `WeightsJson.cs` — 策略权重与元数据的 JSON 读写。
 
 ## 约定
 

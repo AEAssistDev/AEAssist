@@ -280,7 +280,7 @@ internal static class TrainCommand
         var freeResult = standard[0];
         var metadata = $"trained {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z | selection={bestSelection:0} | {freeResult.Summary()} "
                        + $"| burst={standard[1].TotalPotency:0} nodot={standard[2].TotalPotency:0} ban={standard[3].TotalPotency:0}";
-        var json = PolicyWeightsJson.ToJson(bestWeights, metadata);
+        var json = WeightsJson.ToJson(bestWeights, metadata);
         var output = options.OutputPath ?? Path.Combine("artifacts", "bard-ai", "genome.json");
         File.WriteAllText(output, json);
         Console.WriteLine($"wrote {output}");

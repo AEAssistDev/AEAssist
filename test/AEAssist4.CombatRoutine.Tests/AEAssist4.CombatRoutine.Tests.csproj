@@ -18,10 +18,12 @@
     <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
     <ProjectReference Include="..\AEAssist4.Simulator\AEAssist4.Simulator.csproj" />
     <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
-    <!-- M1：通用 episode runner 的行为网（seed 可复现、split 隔离、JSONL 字段）。
+    <!-- 通用 episode runner 的行为网（seed 可复现、split 隔离、JSONL 字段）。
          trainer 是 Exe，但被库工程引用时只取其程序集，不会把入口点带进来。 -->
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />
+    <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
     <Using Include="AEAssist4.CombatRoutine.TrainingHost" />
+    <Using Include="AEAssist4.CombatRoutine.Training" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Dalamud">

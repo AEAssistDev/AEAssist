@@ -11,7 +11,7 @@
 - `DeathRecovery/` — 死亡恢复矩阵：boss × 死亡时点 × 目标数，评估恢复门禁与报告。
 - `Diagnostics/` — `p2-diag` 闭环复现与报告（读 labels + 既有模型，不训练）。
 - `Episode/` — episode 分区、套件、轨迹、配对统计；`TrainingPerturbation`（训练世界扰动，评估路径永不构造）。
-- `Export/` — `PolicyBundle`、`CsvTable` 与 schema 哈希。
+- `Export/` — `PolicyBundle` 与 schema 哈希。
 - `Facts/` — 事件级保真度（`fidelity` 子命令与 runner）。
 - `Fflogs/` — FFLogs v2 网络通道与草稿；`ReferenceCadence` 是参考 GCD 中位数的唯一来源。
 - `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
@@ -21,6 +21,26 @@
 - `RRead/` — `rread` 读数命令与比值统计。
 - `StateInjection/` — 前缀代价实验（`PrefixCostCommand`）：注入状态后重放，量同一决策的代价。
 - `TwoLayer/` — 两层架构闭环：L1 贪心执行层宿主（world → `BardStateProjector` → 精确即时收益）、单副本重放、`eval two-layer` 报告（schema `two-layer-v1`）、反事实 DAgger 训练（`two-layer-train`）与模型位策略评估（`--directive=model`）；`BardTwoLayerRotationHost` 是**生产形状**的两层宿主（包 `BardTwoLayerResolver`，控制层与约束集由调用方共享），`eval two-layer-shadow`（schema `two-layer-shadow-v1`）用它跟旧链做影子对照。
+
+## 新职业复用边界
+
+已抽到公共工程、写新职业训练器时直接引用：
+
+- `CombatRoutine.TrainingHost` — `WorldExecutionHost`、`WorldFramePump`（100ms 步进、同帧多次求值）、`RepositoryRoot`、`EpisodeSplit`/`EpisodeTraceWriter`/`PairedStats`。
+- `CombatRoutine.Training` — `FidelityProfile`（DoT/自动攻击/认证 buff 的可注入事实）、事件记录、保真测量/严格匹配/施法账本/认证、`CsvTable`、`WeightsJson`。
+- `CombatRoutine.Timeline` — 时间轴解析与通用查询。
+
+仍留在本工程、新职业需要自备或另抽的部分：
+
+| 层 | 内容 | 新职业处理 |
+|---|---|---|
+| 包适配 | `BardEpisodeRunner`、`PolicyRotationHost`、`HandwrittenBardRotation`、`TwoLayer/BardTwoLayerRotationHost` | 换成该职业的 rotation host 与状态投影 |
+| 场景 | `EpisodeScenario(s)`、`TrainingWorld`、`Learned*ScenarioGenerator`、`DeathScheduleFactory` | 按职业重写场景与分区 |
+| 指标 | `Kpi/**`、`Facts/FidelityThresholds`、`Kpi/Gate` | 复用采样/报告骨架，替换动作与状态口径 |
+| 数据 | `Fflogs/**`、`Dataset/**`、`Commands/ReferenceKpiCommand` | FFLogs 通道可复用，事件到职业语义的映射要重写 |
+| 命令 | `Commands/**`、`Diagnostics/**`、`Pi0/**`、`Policy/**` | CLI 骨架可抄，实验命令按职业删减 |
+
+再往下拆的收益已经很低：`EpisodeSuite`/`LeadTimeAnalyzer`/`TrainingPerturbation` 都直接依赖 `BardState`/`BardActions`，抽成接口只会把职业类型塞进公共层。新职业训练器应以本工程为模板复制命令与场景，而不是追求一个能配置出任意职业的通用训练器。
 
 ## 核心规则与不变量
 

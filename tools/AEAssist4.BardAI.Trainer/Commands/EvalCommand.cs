@@ -26,7 +26,7 @@ internal static class EvalCommand
         }
 
         if (options.OutputPath is { } output)
-            File.WriteAllText(output, PolicyWeightsJson.ToJson(weights, "prior"));
+            File.WriteAllText(output, WeightsJson.ToJson(weights, "prior"));
         return 0;
     }
 

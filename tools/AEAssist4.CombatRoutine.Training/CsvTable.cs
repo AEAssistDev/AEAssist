@@ -1,17 +1,12 @@
 using System.Text;
 
-namespace AEAssist4.BardAI.Trainer;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// 训练日志的 CSV 序列化：一份列名 + 若干行，写出去时按 RFC 4180 转义。
-/// <para>
-/// 存在的理由是"手写对齐出过错"：旧的行是 22 个 `string.Format` 字段拼上 5 个手工带前导逗号的
-/// ruler 列，表头 27 列与行 22+5 列两处独立维护；少一个逗号就把 `raw_potency` 与 `ruler_mean`
-/// 粘成 `28410287.8`，行少一列而表头仍是 27 列，读数却"看着正常"。这里列数由 <see cref="AddRow"/>
-/// 当场校验，那类 bug 变成构造期的异常，不再是日志里一个粘住的字段。
-/// </para>
+/// 列数由构造函数与 <see cref="AddRow"/> 当场校验，表头与行走同一条转义路径。
 /// </summary>
-internal sealed class CsvTable
+public sealed class CsvTable
 {
     private static readonly char[] QuoteTriggers = [',', '"', '\r', '\n'];
 
