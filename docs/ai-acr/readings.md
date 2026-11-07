@@ -1087,3 +1087,11 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 - 延迟分布：中位 6.1s（刚过阈值），p90 24s，最大 65.7s。
 - 结论：对齐之后 GCD 侧剩余损耗的最大头仍是鹰眼 proc 门（Refulgent），其次是 oGCD 队头阻塞；下一步的推荐路径是先处理 proc 门。
 - 待办：trace 需要带 run 边界标记，才能把占比换算成对齐后 763 的精确归因。
+
+# round 25：运行边界对账（2026-11-07 23:00）
+
+- 诊断标记：FflogsReplay.Run 在 BARD_TRAINER_TRACE_REPLAY 打开时，于每次 Run 结束写一行 [run] rank=… submitted=… dropped=… delayed=…（stderr）。
+- 对账：m2s 共 64 次 Run（20 parse × 最多 3 轮对齐），63 次 drop 行数与该次 dropped 完全一致；1 次（rank 1 首轮）相差 1（60 vs 59），原因未查明，已如实记录。
+- 因此 trace 的逐 run 归因在 63/64 上精确；占比（round 24 的 40/38/22）用的是全部行，对这一条差异不敏感。
+- 注意：终态 763 是每 parse 选中那一轮的丢弃数，不是 64 次 Run 的合计；trace 的 2728 是全部 Run 的合计，两者不可直接比。
+- 教训：pwsh 的 -SimpleMatch 对含方括号的模式会误报 0，应改用 .Contains(...)；stderr 经 PowerShell 捕获时首行会被包成 dotnet : 错误记录。

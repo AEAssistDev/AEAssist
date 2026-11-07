@@ -158,6 +158,11 @@ public static class FflogsReplay
         for (var index = 0; index < submittedIds.Length; index++)
             submittedIds[index] = episode.Trace[index].ActionId;
 
+        // 诊断用的运行边界：trace 的 `[drop]` 行在本次 Run 内先输出，这一行紧随其后收口，
+        // 之间的 drop 行数应等于 dropped，才能把占比换算成逐 run 的精确归因。
+        if (Environment.GetEnvironmentVariable("BARD_TRAINER_TRACE_REPLAY") is not null)
+            Console.Error.WriteLine($"[run] rank={parse.Rank} submitted={sequence.Submitted} dropped={sequence.Dropped} delayed={sequence.Delayed}");
+
         return new Result(
             Rank: parse.Rank,
             Player: parse.Player,
