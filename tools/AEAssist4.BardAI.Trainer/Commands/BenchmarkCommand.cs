@@ -16,6 +16,24 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 internal static class BenchmarkCommand
 {
+    /// <summary>
+    /// 与 <see cref="FflogsReplay.RunAligned"/> 选中的那一次运行对应的接受前缀（用于报告里那份派生脚本的说明）。
+    /// 对位失败时返回 null（退回未对齐口径，与 RunAligned 的回退一致）。
+    /// </summary>
+    private static int[]? AcceptedPrefixOf(FflogsReplay.Result row, FflogsReferenceSequence parse)
+    {
+        var recordedGcdIds = parse.Actions.Where(static action => action.Kind == "gcd").Select(static action => action.Id).ToArray();
+        var accepted = row.Trace.Where(static entry => entry.IsGcd).Select(static entry => entry.ActionId).ToArray();
+        try
+        {
+            return AcceptedGcdPrefix.Build(recordedGcdIds, accepted).Prefix;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     // objective v2 §6 的北极星读数：把 top-20 参考序列放进同一个模拟世界重放，报原始
     // `TotalPotency`（国服 FFLogs v1 没有 damage 事件，伤害读不出来）。同一份轴、同一套管线，
     // 只有"谁做决策"换成了记录序列；再在中位时长上跑一次当前策略，给 AI 的绝对值与比值。
@@ -80,15 +98,20 @@ internal static class BenchmarkCommand
             // derived 是逐 parse 的：每一条记录有自己的 proc 相位，共用一份脚本等于换了一套运气。
             ProcScriptDeriver.Derivation? derivation = null;
             var script = explicitScript;
+            FflogsReplay.Result row;
             if (procScriptMode == BenchmarkProcScriptMode.Derived)
             {
-                derivation = ProcScriptDeriver.DeriveWithDiagnostics(parse.Actions);
+                // 同口径对齐：接受前缀来自世界实际接受的 GCD（最多 3 轮，不降才采用）。
+                row = FflogsReplay.RunAligned(parse, schedule, prefix => ProcScriptDeriver.DeriveWithDiagnostics(parse.Actions, prefix));
+                derivation = ProcScriptDeriver.DeriveWithDiagnostics(parse.Actions, AcceptedPrefixOf(row, parse));
                 script = derivation.Script;
                 derivedGrants += derivation.Script.ScriptedGrantCount;
                 derivedSongs += derivation.Songs;
             }
-
-            var row = FflogsReplay.Run(parse, schedule, script);
+            else
+            {
+                row = FflogsReplay.Run(parse, schedule, script);
+            }
             // 记录口径与重放无关：它数的是"记录里打了什么 × 基础表值"，只用来和 simPriced 并排看差在哪。
             var recordedBase = RecordedCastsBasePotency.Total(parse);
             rows.Add(row);

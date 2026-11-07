@@ -1062,3 +1062,19 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 - 该算法依赖 DirectWorldReplay.Attempts[index].Accepted，而 benchmark 的 FflogsReplay.Run 不产出 Attempts。
 - 可行替代：用 Result.Trace（EpisodeTrace，仅世界接受的提交，按序）推出接受 GCD 序列，再按记录 GCD 顺序对位。对位要求"接受的第 k 个 GCD 对应记录里第 k 个 GCD 行"，此假设在"重放只丢不换序"时成立（host 按记录顺序提交），需要用一条测试钉住。
 - 未完成：实现与测试、接线 BenchmarkCommand 的 derived 路径、m2s 重测。
+
+# round 23：接受对齐后的四场读数（derived 路径，2026-11-07 22:57）
+
+实现：FflogsReplay.RunAligned（≤3 轮，接受数不降才采用，同 AlignProcScript 口径）+ AcceptedGcdPrefix.Build（由 episode trace 的接受 GCD 推前缀）；BenchmarkCommand derived 路径接入。
+
+| 场 | parses | submission | GCD sub | ogcd sub | ai ratio |
+|---|---|---|---|---|---|
+| m3s 霸王 | 1 | 99.4% | 100.0% | 100.0% | 1.013 |
+| m4s1 Lindwurm 104 | 10 | 97.8% (2923/2989) | 98.8% | 98.9% | 1.053 |
+| m4s2 Lindwurm II 105 | 12 | 96.7% (4457/4611) | 97.6% | 96.9% | 1.048 |
+| m2s | 20 | 88.6% (6774/7644) | 92.8% | 85.1% | 1.033 |
+
+对照（未对齐，round 19 之前）：m2s submission 86.6% / ai ratio 1.058；对齐后 m2s submission 88.6%（dropped 911→763）、ai ratio 1.033（分母上升快于策略项）。
+
+注意：m3s 仅 1 parse，不具统计意义。m2s 是双 boss 场景，剩余损耗主要是 boss 间距与队头阻塞，不是对齐问题。
+通过线（提议 ai ≥1.00 且 submission ≥95%）：m4s1/m4s2 通过；m3s 单 parse 待多 parse 复核；m2s submission 88.6% 未达。

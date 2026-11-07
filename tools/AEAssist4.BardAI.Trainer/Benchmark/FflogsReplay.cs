@@ -57,6 +57,60 @@ public static class FflogsReplay
         IReadOnlyList<DiagnosticDamageEvent> DamageLog,
         float GcdDurationMs);
 
+    /// <summary>
+    /// 派生脚本的同口径对齐（benchmark 的 derived 路径）：先用未对齐脚本跑一次，取世界接受的 GCD 序列，
+    /// 据此推出接受前缀再派生脚本，最多 3 轮；接受数不升就保留上一轮的脚本（与 <c>AlignProcScript</c> 同口径）。
+    /// </summary>
+    public static Result RunAligned(
+        FflogsReferenceSequence parse,
+        FightSchedule schedule,
+        Func<IReadOnlyList<int>?, ProcScriptDeriver.Derivation> derive,
+        long dotPhaseMs = 0)
+    {
+        ArgumentNullException.ThrowIfNull(parse);
+        ArgumentNullException.ThrowIfNull(derive);
+
+        var recordedGcdIds = parse.Actions.Where(static row => row.Kind == "gcd").Select(static row => row.Id).ToArray();
+        var derivation = derive(null);
+        var best = Run(parse, schedule, derivation.Script, dotPhaseMs);
+        var bestDerivation = derivation;
+        var bestAccepted = AcceptedGcdCount(best);
+
+        for (var round = 0; round < 3; round++)
+        {
+            var accepted = AcceptedGcdIds(best);
+            AcceptedGcdPrefix.Result aligned;
+            try
+            {
+                aligned = AcceptedGcdPrefix.Build(recordedGcdIds, accepted);
+            }
+            catch (InvalidOperationException)
+            {
+                // 对位失败（重放没有按记录顺序提交）：这条 parse 保留未对齐结果，不硬凑。
+                break;
+            }
+
+            var next = derive(aligned.Prefix);
+            if (FidelityFightRunner.IsSameProcScript(next.Script, bestDerivation.Script))
+                break;
+
+            var rerun = Run(parse, schedule, next.Script, dotPhaseMs);
+            if (AcceptedGcdCount(rerun) <= bestAccepted)
+                break;
+
+            best = rerun;
+            bestDerivation = next;
+            bestAccepted = AcceptedGcdCount(rerun);
+        }
+
+        return best;
+    }
+
+    private static int AcceptedGcdCount(Result result) => result.Trace.Count(static entry => entry.IsGcd);
+
+    private static IReadOnlyList<uint> AcceptedGcdIds(Result result) =>
+        result.Trace.Where(static entry => entry.IsGcd).Select(static entry => entry.ActionId).ToArray();
+
     /// <summary>跑一条 parse 并返回读数。<paramref name="procScript"/> 为 null = 用世界的内置 proc 节拍。</summary>
     public static Result Run(
         FflogsReferenceSequence parse,
