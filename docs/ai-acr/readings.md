@@ -1037,3 +1037,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - 先前的终态事件断言（TimedOut/无确认）是夹具缺口，已删去，不再作为依据。
 - 注意：真实执行路径是 Freeze → ValidateLive → Request（同一帧同步，WorldExecutionHost.cs:22-58），接受/拒绝在提交当帧即可知，不依赖终态事件；因此 benchmark 的接受回收可以在 Request 结果上直接记录，而不必等 OnExecutionEvent。
 - 下一步：在 SequenceRotationHost 里按 intent 顺序记录 accepted 行（由 OnSubmissionFailed 反推拒绝），实现 derived 路径的 ≤3 轮对齐，然后重测 m2s。
+
+# round 18：benchmark 的意图是否都会到达 Submit（2026-11-07）
+
+- CombatScheduler.SelectIntent 在 !playable && !IsPrePullAllowed 时丢弃 resolver 意图（CombatScheduler.cs:553-554）。
+- playable = frame.Encounter.InCombat != false || pullWindowOpen（CombatScheduler.cs:537）。
+- 基准不走倒计时：BardEpisodeRunner 的 CountdownMs 为 null，PullWhenTheCountdownReachesZero 直接返回（BardEpisodeRunner.cs:352-355）。
+- 模拟世界默认 InCombat: null（SimulatedCombatWorld.cs:260），
+ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃不会发生。
+- 另一条丢弃路径：ShouldLetGcdGoFirst 把 oGCD 让位给 GCD（CombatScheduler.cs:563-566），仅作用于 plan 意图（deferredPlanIntent），host 的 resolver 意图不走这条。
+- 结论：对 benchmark 的 SequenceRotationHost，每个 resolver 返回的 intent 都会进入 Submit，并由 Request 判定接受或拒绝（配对测试已验证）。游标推进与提交一一对应，可以在 Resolve 里为每个 intent 记一个待定槽，并在 OnSubmissionFailed / OnExecutionEvent 或 Request 结果到达时定性。
