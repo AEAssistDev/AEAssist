@@ -83,5 +83,11 @@ public sealed record BardPolicyOptions
     /// </para>
     /// </summary>
     public DirectiveNet? Net { get; init; }
+
+    /// <summary>
+    /// 群体覆盖计数的圆半径（雅尔姆）。默认 5 = 游戏口径（见 <c>BardStateProjector.GreedyCoverage</c>）。
+    /// 只给评测用：设为 0 时覆盖数恒为 1，即"单目标视图"，只改覆盖放大，不改距离、可选中性与射程判据。
+    /// </summary>
+    public float AoeCoverageRadiusYalms { get; init; } = BardStateProjector.DefaultAoeCoverageRadiusYalms;
 }
 

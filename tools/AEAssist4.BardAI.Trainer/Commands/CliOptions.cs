@@ -204,6 +204,9 @@ internal sealed class CliOptions
     /// <summary>`--no-timeline`：把时间轴从策略的输入里拿掉（世界仍然按它拦动作）。</summary>
     public bool NoTimeline { get; private set; }
 
+    /// <summary>`--single-target`：评测用单目标视图，AI 帧里只保留当前目标为可选中敌对（覆盖/敌对计数恒 1）；世界结算不变，生产代码不动。</summary>
+    public bool SingleTarget { get; private set; }
+
     /// <summary>`--suite=train|heldout|selection|reference|death`：跑整个场次族，报均值与跨度（不跑单个 `--schedule`）。</summary>
     public string? SuiteName { get; private set; }
 
@@ -431,6 +434,7 @@ internal sealed class CliOptions
                     options.Episode = options.Episode with { CollectKpi = true };
                     break;
                 case "no-timeline": options.NoTimeline = true; break;
+                case "single-target": options.SingleTarget = true; SingleTargetScope.Set(true); break;
                 case "suite": options.SuiteName = CliOptionParsing.Require(key, value); break;
                 case "against": options.AgainstPath = CliOptionParsing.Require(key, value); break;
                 case "split": options.SplitName = CliOptionParsing.Require(key, value); break;

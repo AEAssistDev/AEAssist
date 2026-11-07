@@ -128,7 +128,8 @@ public sealed class BardPolicy
             _recovery,
             _diagnostics,
             _constraints,
-            net);
+            net,
+            aoeCoverageRadiusYalms: options.AoeCoverageRadiusYalms);
         // 时间轴与诊断接缝。
         Timeline = options.Timeline ?? BardTimeline.Empty;
         _observation.Timeline = Timeline;

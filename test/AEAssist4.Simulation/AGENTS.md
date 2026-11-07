@@ -48,6 +48,8 @@
 - `FightSchedule` 四个标志正交：`Untargetable`（提交报目标不可用）、`Invulnerable`（无伤害事件）、`ActionLocked`、`PlayerDead`（清自身状态与量谱，不动复唱；复活只翻回 `IsDead`）。累计 `ForcedIdleMs`（不可选中 + 锁行动 + 死亡）与 `InvulnerableMs`；复活边起 30 秒记 `PostResurrectionPotency`/`PostResurrectionGcds`。
 - `Timeline.Targets` 由世界在 `Advance` 里落地：`spawnMs` 出现、`despawnMs` 消失，`targetable` 空 = 整个存活期可选中、否则只在该区间内，全局 `Untargetable` 压在所有目标之上。目标消失移除其全部状态并清掉当前目标，DoT 在消失点之前跳仍结算、之后不结算。优先按 `dataId` 绑场景已铺实体，找不到才新建（object id 从 `0x40000000` 起）；`WorldTimelineTarget` 是只读投影，不是第二份状态。
 - `Timeline.DotBlacklist` 按 `dataId` 在提交路径拒绝挂 DoT（`TargetResolutionFailed`），不是"靠估值压低"；自身 buff 与纯 debuff 不受影响。同一时刻最多 2 个可选中 `focus`，`SetSchedule` 再校验一次（`TimelineSchedule` 也可由代码直接构造）；两个 focus 对称，不做主/副切换。
+- 站位表 `FightScheduleLayout`（`FightSchedule.Layout`，JSON 字段 `layout`）：给时间轴目标按关键帧落位（阶梯保持），让 AoE 有"圈住几个"的问题；`dummyHost` 指定的目标认领训练木桩（dataId 1）而不另建实体。站位表只在 Simulation 侧，不进 Contracts（`TimelineTarget` 没有坐标）。
+- AoE 溅射：`SimulatedActionSpec.AoeRadiusYalms > 0` 时，主目标之外圆内（圆心 = 主目标位置）可选中、敌对、存活的实体各按同一威力逐段结算（`DealAoeSplash`）；圆形与 AI 估值覆盖数（半径 5）一致。单体动作保持 0。
 
 ## 明确不模拟
 

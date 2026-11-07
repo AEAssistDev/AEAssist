@@ -622,4 +622,7 @@
 **结果（HEAD 对照，同一 reference-102，`fflogs-benchmark`）**：m1s 与 lindwurm 与 HEAD 逐数一致（溅射只影响多目标场景）；m2s 重放 mean 88084→80036、丢弃 490→943，AI 原始 92565→85355，比值 1.051→1.066。关闭站位表（去掉 layout）后重放 mean 102095、丢弃 490，AI ratio 1.327；站位开启时丢发回升，主要是 `RefulgentArrow(7409)` 的 `OwnsStatus(128)` 前提（鹰眼缺失时 readyNow=False）与 oGCD 队头阻塞。
 **未决（阻塞项）**：`Quick Nock(106)` 与 `Ladonsbite(25783)` 手写射程 12（`SimulatedActionSpec.cs:252,350`），而 Wide Volley（36974）游戏内射程 25m（[Game8 ワイドボレー](https://game8.jp/ff14/621627)）；两 boss 间距中位约 10、峰值 36.8 yalm，射程 12 会让远距 boss2 的 AoE 被提交门拒绝。把射程改 25 会改变 `MechanicsProfileHash`，`brd-research-7x-l100` 的 `tableHash` 不再匹配，`RequireDeployable` 直接拒绝运行（`MechanicsProfileManifest.cs:199-202`）；这属于 ground truth 变更，需先决定是否重签 profile。
 **测试**：新增 `test/AEAssist4.CombatRoutine.Tests/SimulatedAoeSplashAndLayoutTests.cs`（7 条：溅射命中圈内一次、圈外不中、无半径保持单体、站位阶梯保持、非法轨迹拒绝、站位落到实体、木桩认领、WithTimeline/WithLayout 保留）；全量 `dotnet test test/AEAssist4.CombatRoutine.Tests` 1435/1435 通过。
-**状态**：站位表保留与否、射程修正、基线重标定均待决定；方案1（评测单目标开关）未做。
+**方案1 评测开关（`--single-target`，已实现）**：覆盖圆半径归零（`BardPolicyOptions.AoeCoverageRadiusYalms = 0`，经 `BardStateProjector` 构造参数落地），覆盖数恒为 1；距离、可选中性、射程判据不动，生产默认仍为 5。只作用于 AI 臂（策略经 `ToPolicyOptions` 读取），重放臂不变。
+**m2s 归因（同一构建，reference-102）**：基线 policy 85355、ratio 1.066、DoT 100%；`--single-target` 84645、ratio 1.058、DoT 100%。覆盖放大只占 AI 原始吞吐约 0.8%，m2s 补偿后 0.978 的缺口**不主要**来自覆盖估值；剩余约 5.8%（相对 sim-priced 80036）不是覆盖，需另查。
+**方法教训（已排除的错误路径）**：曾把非当前敌对置 `IsTargetable=false` 或挪到远处，两者都改变了目标选择或规划器的射程判据（`BardPlanningKernel.cs:699` 读 `DistanceMilliYalms`），DoT uptime 掉到 72%，结论作废；覆盖计数只能从半径入手。
+**状态**：站位表保留与否、射程修正、基线重标定均待决定；剩余 5.8% 归因未做。

@@ -759,7 +759,7 @@ public sealed class BardStateProjector
     }
 
     /// <summary>按 ObjectId 从实体表取坐标再算覆盖数；取不到返回 0（= 没算过）。</summary>
-    private static byte TryCoverageAt(ICombatFrame frame, ulong objectId)
+    private byte TryCoverageAt(ICombatFrame frame, ulong objectId)
     {
         foreach (var entity in frame.Entities.Span)
         {
@@ -797,18 +797,27 @@ public sealed class BardStateProjector
     /// 不参与合法性判定——它不该让单体循环因为"覆盖数不够"而拒掉某个 GCD。
     /// </para>
     /// </summary>
-    private static int GreedyCoverage(ICombatFrame frame, in EntitySnapshot center)
+    private int GreedyCoverage(ICombatFrame frame, in EntitySnapshot center)
     {
         if (center.PositionYalms is not { } origin)
             return 0;
 
-        return FrameQuery.CountHostileHits(frame, new AoeCircle(origin, AoeCoverageRadiusYalms));
+        return FrameQuery.CountHostileHits(frame, new AoeCircle(origin, _aoeCoverageRadiusYalms));
+    }
+
+    // 覆盖圆半径：生产恒为默认值 5；评测的单目标视图把它设为 0（见 BardPolicyOptions.AoeCoverageRadiusYalms）。
+    private readonly float _aoeCoverageRadiusYalms = DefaultAoeCoverageRadiusYalms;
+
+    /// <summary>构造投影器；半径省略 = 生产口径（<see cref="DefaultAoeCoverageRadiusYalms"/>）。</summary>
+    public BardStateProjector(float aoeCoverageRadiusYalms = DefaultAoeCoverageRadiusYalms)
+    {
+        _aoeCoverageRadiusYalms = aoeCoverageRadiusYalms;
     }
 
     /// <summary>
     /// 群体技能的覆盖半径（雅尔姆）。诗人 AoE 的公共口径，见 <see cref="GreedyCoverage"/>。
     /// </summary>
-    private const float AoeCoverageRadiusYalms = 5f;
+    public const float DefaultAoeCoverageRadiusYalms = 5f;
 
     /// <summary>血量大的排前面；同血量按 ObjectId 升序（见 <see cref="AddRemainingTargets"/> 的注释）。</summary>
     private static bool RanksBefore(in EntitySnapshot first, in EntitySnapshot second)

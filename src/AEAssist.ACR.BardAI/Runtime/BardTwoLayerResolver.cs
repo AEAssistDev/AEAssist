@@ -89,7 +89,7 @@ public sealed class BardTwoLayerResolver
     private readonly BardPlanningKernel _kernel;
 
     // 状态投影（world → PlannerState）是现成的公开入口，两条车道每帧共用一次。
-    private readonly BardStateProjector _projector = new();
+    private readonly BardStateProjector _projector;
 
     // 候选与特征缓冲：容量固定，每帧复用，不分配。
     private readonly GreedyCandidate[] _candidates = new GreedyCandidate[GreedyCandidates.Capacity];
@@ -150,8 +150,10 @@ public sealed class BardTwoLayerResolver
         BardDiagnostics diagnostics,
         PlanConstraintSet? constraints,
         DirectiveNet? net = null,
-        BardDirectiveSource? directiveSource = null)
+        BardDirectiveSource? directiveSource = null,
+        float aoeCoverageRadiusYalms = BardStateProjector.DefaultAoeCoverageRadiusYalms)
     {
+        _projector = new BardStateProjector(aoeCoverageRadiusYalms);
         _observation = observation;
         _control = control;
         _memory = memory;

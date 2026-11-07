@@ -1,4 +1,5 @@
 using AEAssist.ACR.BardAI.Runtime;
+using AEAssist4.BardAI.Trainer;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -32,6 +33,8 @@ internal static class EpisodePolicyOptions
         Weights = weights,
         SongPlan = episode.SongPlan,
         Net = net,
+        // `--single-target` 评测：覆盖圆半径归零，覆盖数恒为 1；距离/可选中性/射程不动。
+        AoeCoverageRadiusYalms = SingleTargetScope.Enabled ? 0f : BardStateProjector.DefaultAoeCoverageRadiusYalms,
     };
 }
 
