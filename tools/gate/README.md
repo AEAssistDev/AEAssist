@@ -18,3 +18,10 @@
     ```
 
 已验证：正常输入退出 0；ledgerClosed=false 与 dot-uptime<0.95 的 fixture 各退出 1 且写出对应硬项文本；control-violations>0 的 fixture 退出 1。
+
+## CI 路径核对（round 35）
+
+- 用 CI 的 KPI 命令本地产出 `artifacts/reports/kpi/ci.json`（exit 0，`gate rows=126 pass=22 below-mean=5 regression=24 skip=75 no-reference=0 missing=0 mode=read-only`）。
+- 汇总器以 `GATE_NO_FAIL=1` 读该文件：`gate exit=0 hardFailures=0`，报告写入 `artifacts/reports/gate/gate-summary.json`，`kpi.formulaVersion=brd-kpi-v1`。
+- 硬项核对：lindwurm dot-uptime 0.9513（硬线 0.95，贴线）、m1s 0.9846、m2s 1.0；control-violations 三场均为 0。
+- 24 条 `regression` 不进退出码（与 CI 文档一致：判红推迟到 D8 清零）。
