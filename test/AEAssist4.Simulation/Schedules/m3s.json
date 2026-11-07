@@ -1,0 +1,57 @@
+﻿{
+    "id":  "m3s",
+    "schemaVersion":  2,
+    "title":  "CN FFLogs fight 8 (霸王, kill, single bard parse) draft",
+    "encounter":  103,
+    "zone":  73,
+    "schedule":  {
+                     "lengthMs":  642200,
+                     "burstWindows":  [
+                                          {
+                                              "startMs":  6900,
+                                              "endMs":  27100,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  127800,
+                                              "endMs":  148000,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  247800,
+                                              "endMs":  268000,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  370700,
+                                              "endMs":  390900,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  491200,
+                                              "endMs":  511400,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  612800,
+                                              "endMs":  633000,
+                                              "mode":  "allowed"
+                                          }
+                                      ]
+                 },
+    "evidence":  [
+                     {
+                         "kind":  "fflogs",
+                         "reference":  "artifacts/fflogs/v2/FhHmdRazk7gvPf1b/f8/events.jsonl",
+                         "claim":  "Single bard parse (actor 8, 颜童丶). Burst windows: start = floor100(猛者强击 cast - 200), end = floor100(cast + 20000) per the m1s rule; one parse only, so no cross-parse cluster check. No targets, no dotBlacklist, no untargetable segments claimed."
+                     }
+                 ],
+    "unresolved":  [
+                       {
+                           "id":  "single-parse-windows",
+                           "question":  "Windows come from one parse; they need a multi-parse cluster check (like m1s) before they are trusted.",
+                           "currentDefault":  "Five-to-six raging-strikes windows from this parse only.",
+                           "probe":  "Pull the top-20 parses for this boss and run the cluster rule."
+                       }
+                   ]
+}

@@ -1,0 +1,47 @@
+﻿{
+    "id":  "m4s1",
+    "schemaVersion":  2,
+    "title":  "CN FFLogs zone 73 Lindwurm (104) bard top-10 reference; burst windows = 猛者强击 waves",
+    "encounter":  104,
+    "zone":  73,
+    "schedule":  {
+                     "lengthMs":  399900,
+                     "burstWindows":  [
+                                          {
+                                              "startMs":  3100,
+                                              "endMs":  27600,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  123500,
+                                              "endMs":  148900,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  243600,
+                                              "endMs":  269100,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  364100,
+                                              "endMs":  390600,
+                                              "mode":  "allowed"
+                                          }
+                                      ]
+                 },
+    "evidence":  [
+                     {
+                         "kind":  "fflogs",
+                         "reference":  "artifacts/fflogs/reference-lindwurm-104/reference-sequences.jsonl",
+                         "claim":  "10 top-ranked zone-73 Bard parses (ranks 1,2,4,5,6,8,9,12,18,19). 猛者强击 casts cluster into 4 waves of 10/10 parses each (gap \u003e20s starts a new wave): mins 3342/123756/243847/364310, maxes 7668/128929/249157/370653 ms. Windows = floor100(min-200) .. floor100(max+20000) per the m1s rule. lengthMs 401307 = median-ish kill duration of the sample, rounded to the reference fight."
+                     }
+                 ],
+    "unresolved":  [
+                       {
+                           "id":  "downtime-and-invuln",
+                           "question":  "Whether Lindwurm has untargetable or invulnerable phases in zone 73 is not established; no segments are claimed.",
+                           "currentDefault":  "No segments; targetable throughout.",
+                           "probe":  "Compare enemy timelines across the 10 parses."
+                       }
+                   ]
+}

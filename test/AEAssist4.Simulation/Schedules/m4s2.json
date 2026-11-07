@@ -1,0 +1,52 @@
+﻿{
+    "id":  "m4s2",
+    "schemaVersion":  2,
+    "title":  "CN FFLogs zone 73 Lindwurm II (105) bard top-12 reference; burst windows = 猛者强击 waves",
+    "encounter":  105,
+    "zone":  73,
+    "schedule":  {
+                     "lengthMs":  510800,
+                     "burstWindows":  [
+                                          {
+                                              "startMs":  2400,
+                                              "endMs":  28100,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  123500,
+                                              "endMs":  148800,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  243900,
+                                              "endMs":  270400,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  365100,
+                                              "endMs":  391300,
+                                              "mode":  "allowed"
+                                          },
+                                          {
+                                              "startMs":  486500,
+                                              "endMs":  510800,
+                                              "mode":  "allowed"
+                                          }
+                                      ]
+                 },
+    "evidence":  [
+                     {
+                         "kind":  "fflogs",
+                         "reference":  "artifacts/fflogs/reference-lindwurm-105/reference-sequences.jsonl",
+                         "claim":  "12 top-ranked zone-73 Bard parses (ranks 1,2,3,5,6,12,13,14,15,16,17,20; rank 8 skipped: anonymous report code a:P94BLJf1kp7ZN3jY not queryable). Burst windows from 猛者强击 casts clustered by gap \u003e20s; windows = floor100(min-200)..floor100(max+20000) per the m1s rule; lengthMs = median parse duration floored to 100 ms."
+                     }
+                 ],
+    "unresolved":  [
+                       {
+                           "id":  "downtime-and-invuln",
+                           "question":  "Untargetable or invulnerable phases are not established for Lindwurm II; no segments are claimed.",
+                           "currentDefault":  "No segments; targetable throughout.",
+                           "probe":  "Compare enemy timelines across the 12 parses."
+                       }
+                   ]
+}

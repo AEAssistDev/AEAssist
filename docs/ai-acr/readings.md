@@ -940,3 +940,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - `eval` 默认只打印、不设门（不给 `--fail-below=<score>` 时进程恒返回 0）；这里的数字是回归尺，不是放行条件（[verification.md](verification.md)）。
 - `--ai-run` 的读数与训练器不逐位相同（训练器铺「开打那一刻」，`--ai-run` 铺「战斗中途」）；两者各自对照自己的基线，不互比。
 
+
+# 零售 AoE 结算后的三场读数（2026-11-07 本机，方案2 完成后）
+
+- 数据：m3s = 霸王 fight 8（encounter 103，kill，单 parse，bard actor 8）；m4s1 = Lindwurm 104（zone 73，top ranks 1,2,4,5,6,8,9,12,18,19，共 10 份）；m4s2 = Lindwurm II 105（zone 73，top ranks 1,2,3,5,6,12,13,14,15,16,17,20，共 12 份；rank 8 的报告码 :P94BLJf1kp7ZN3jY 为匿名报告，不可查询，已跳过）。
+- 排程：	est/AEAssist4.Simulation/Schedules/m3s.json、m4s1.json、m4s2.json（未提交）。窗口 = 猛者强击（id 101）按 gap>20 s 聚成波，窗口规则 floor100(min-200)..floor100(max+20000)，与 m1s 同；lengthMs 取各场 parse 中位时长。
+- 结果（flogs-benchmark --allow-research，ai ratio = policy / sim-priced）：
+
+| 场 | parses | ai ratio | submission | dot | 窗口 |
+|---|---|---|---|---|---|
+| m3s 霸王 | 1 | 1.003 | 99.4% | 97.7% | 6（单 parse） |
+| m4s1 Lindwurm 104 | 10 | 1.055 | 97.6% | 99.0% | 4（簇） |
+| m4s2 Lindwurm II 105 | 12 | 1.060 | 95.7% | 98.3% | 5（簇） |
+
+- 窗口影响（m4s1 去掉窗口）：ai ratio 1.055 → 1.034。
+- 口径限制：m3s 只有单 parse，1.003 不可与 10–12 份 parse 的比值直接对比；m4s 窗口来自 猛者强击 簇，未与独立来源核对；proc 脚本为 derived（repertoire:full，最大假设）；fidelity 未标定（无 auto-attack）。
+
