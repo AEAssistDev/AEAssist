@@ -1,4 +1,4 @@
-# CombatRoutine 发布与客户端基线
+﻿# CombatRoutine 发布与客户端基线
 
 ## 支持范围
 
@@ -101,6 +101,7 @@ dotnet build AEAssist4.sln -c Experimental
 | B5 facts 导出（`facts-export --out=artifacts/codegen/facts.json`） | `Facts export` |
 | Codegen verify（带 `--in` / `--out`，校验提交的 `Facts.g.cs`） | `Codegen verify` |
 | A7 KPI 只读（`eval kpi --suite=reference --thresholds=config/thresholds-7.5.json`） | `KPI read-only` |
+| gate 汇总器（只读，GATE_NO_FAIL=1，读 KPI JSON，硬项写进报告、退出码恒 0） | `Gate summary (read-only)` |
 | 第 2 条 测试（含 `-p:Platform=x64`，全量） | `Test` |
 | Fidelity 边界与 Codegen smoke | `Fidelity` |
 | ACR 端到端验收（`--ai-run`：倒计时预拉 + 六阶段行为） | `AI run` |

@@ -56,6 +56,9 @@ if ($Kpi) {
 }
 
 $exit = if ($hardFailures.Count -gt 0) { 1 } else { 0 }
+# GATE_NO_FAIL=1：只读接入（CI KPI 只读阶段）。硬项仍写进报告（exitCode 字段仍为 1），
+# 但进程退出 0，job 不判红。
+$reportOnly = ($env:GATE_NO_FAIL -eq '1')
 $failArray = [string[]]$hardFailures.ToArray()
 $benchArray = [object[]]$benchSummaries.ToArray()
 $report = [ordered]@{
@@ -69,5 +72,7 @@ $report = [ordered]@{
 $dir = Split-Path -Parent $Out
 if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
 $report | ConvertTo-Json -Depth 6 | Set-Content -Path $Out -Encoding UTF8
-Write-Output "gate exit=$exit hardFailures=$($hardFailures.Count) -> $Out"
-exit $exit
+Write-Output "gate exit=$exit hardFailures=$($hardFailures.Count) reportOnly=$reportOnly -> $Out"
+# 不用 exit：在 scriptblock 里调用时裸 exit 会结束整个 shell。改为把码写进 $global:GateExitCode，
+# CI 步骤里 reportOnly 时强制 0。
+$global:GateExitCode = if ($reportOnly) { 0 } else { $exit }

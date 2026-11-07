@@ -118,6 +118,19 @@ jobs:
         shell: powershell
         run: dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research --suite=reference --thresholds=config/thresholds-7.5.json --json=artifacts/reports/kpi/ci.json
 
+      # gate 汇总器（只读）：合并 KPI JSON 并输出一份机读报告。硬项（ledgerClosed、
+      # control-violations、dot-uptime）命中时退出 1；ai ratio 与 submission 提议线只报告、不判红。
+      # 本步骤不依赖 benchmark 输入（artifacts/fflogs 是本地数据，CI 上没有），所以只喂 KPI JSON。
+      - name: Gate summary (read-only)
+        shell: powershell
+        env:
+          GATE_KPI: artifacts/reports/kpi/ci.json
+          GATE_OUT: artifacts/reports/gate/gate-summary.json
+          GATE_NO_FAIL: "1"
+        run: |
+          $sb = [scriptblock]::Create((Get-Content tools/gate/Summarize-Gate.ps1 -Raw -Encoding UTF8))
+          & $sb
+
       # 第 2 条：测试。**-p:Platform=x64 不能省**：bin/ 下同时有 bin/Release 与
       # bin/x64/Release 两份产物，不加这个参数（尤其配 --no-build 时）会静默读到旧 DLL。
       # 五张文档/规格网跟着一起跑（没有排除）；DOC_REFERENCE_SOFT=1 把行号软项转硬。
