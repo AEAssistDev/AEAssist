@@ -1009,3 +1009,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 5. 预期：m2s/m3s/m4s 读数会变，需重记 readings；对齐前读数已标"未对齐口径"。
 
 决策（按推荐）：采用路线 (b)。不改 FflogsReplay 为 DirectWorldReplay 循环（那会换测量口径）。
+
+# round 15 读码：接受回收的配对缺陷（2026-11-07）
+
+- SequenceRotationHost.ResolveLane（	ools/AEAssist4.BardAI.Trainer/Benchmark/SequenceRotationHost.cs:195-256）在返回 intent 时就 index++、Submitted++；之后调度器可能因 ValidateLive / 请求门拒绝（CombatScheduler.cs:625-630），这发根本没有 attempt，也不会有 AttemptTransition。
+- 拒绝回调 OnSubmissionFailed(actionKey, errorCode, frame)（CombatScheduler.cs:599-600，IRotationCallbackHost.cs:100）只带动作键，不带 attempt id，也不带记录行。
+- 接受回调 OnExecutionEvent(ExecutionEvent{Kind=AttemptTransition, AttemptId, AttemptState})（CombatScheduler.cs:854-865）带 AttemptId(Epoch, Sequence)，但 host 的 ResolverResult 不携带 attempt id，无法把 AttemptId 映射回记录行。
+- 因此"按提交顺序 FIFO 配对"未被证实：一旦某发被调度器拒绝而 host 已推进游标，后续配对会整体错位，这比现状更糟。
+- 必须先验证（实现前）：用一个会被拒绝的样例，确认 (a) 每个返回的 intent 恰有一次 OnSubmissionFailed 或 OnExecutionEvent；(b) 同一 lane 内 attempt 顺序与 intent 顺序一致。
+- 若 (b) 不成立，改用"在 Resolve 里记下 intent 与 row 的一对一键（动作键 + 记录序号），由 OnExecutionEvent 的 attempt 所属 intent 反查"，或直接在 Submit 路径上加 attempt-to-intent 映射。
+- 本轮未改代码（实现会改变 benchmark 读数，需先验证配对正确性）。
