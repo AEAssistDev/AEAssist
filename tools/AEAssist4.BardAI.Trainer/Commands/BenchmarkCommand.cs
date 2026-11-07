@@ -137,6 +137,12 @@ internal static class BenchmarkCommand
             Console.WriteLine(
                 $"summary: script=derived grants={derivedGrants} songs={derivedSongs} "
                 + $"assumption={ProcScriptDeriver.RepertoireAssumption}");
+        // 读数口径：derived 的鹰眼证据只能来自施法推断（CN v1 无 applybuff），推断误差不可由对齐修正，
+        // 所以 derived 读数是下界式的估计，不是保真读数。把这句写进报告，不让读者把它当成全保真。
+        if (procScriptMode == BenchmarkProcScriptMode.Derived)
+            Console.WriteLine(
+                "reading: hawk's-eye evidence is cast-only inference (CN v1 has no applybuff); "
+                + "the replay's proc gate carries an unquantified error band, so read ai ratio as an estimate, not a fidelity reading.");
 
         var potencies = new List<double>(rows.Count);
         foreach (var row in rows)
