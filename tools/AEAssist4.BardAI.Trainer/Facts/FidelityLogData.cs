@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一条 parse 的日志侧事实（B6 事件级对账的输入）。全部由 <see cref="FidelityLogEvents"/> 从
+/// 一条 parse 的日志侧事实（事件级对账的输入）。全部由 <see cref="FidelityLogEvents"/> 从
 /// v2 事件缓存里读出来：DoT 施加区间、DoT 跳、诗人自身 buff 区间、世界未建模的自施 buff 计数。
 ///
 /// 缺数据不补 0：`EventsAvailable=false` 时这条 parse 只有 cast 可测，DoT/buff 的分母把它排除，
@@ -71,7 +71,7 @@ public sealed record FidelityLogData(
     public IReadOnlyDictionary<long, uint> ActorGameIds { get; init; } = new Dictionary<long, uint>();
 
     /// <summary>
-    /// B6 回归棘轮（报告里 `gate` 那一列）覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218。
+    /// 回归棘轮（报告里 `gate` 那一列）覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218。
     ///
     /// 这份清单是冻结的：棘轮问的是"这一版比上一版退步了吗"，它的分母一旦变动，
     /// 历史阈值（`config/fidelity-thresholds.json`）就与本列读数不再可比——扩一次清单会让
@@ -178,7 +178,7 @@ public readonly record struct FidelityTargetabilityUpdate(
     long AtMs,
     bool Targetable);
 
-/// <summary>日志里出现、但 B6 buff 门不建模的自身 buff（只计数，不进分母）。</summary>
+/// <summary>日志里出现、但 buff 门不建模的自身 buff（只计数，不进分母）。</summary>
 public readonly record struct FidelityUnmodelledBuff(uint StatusId, int Applied, int Refreshed);
 
 /// <summary>

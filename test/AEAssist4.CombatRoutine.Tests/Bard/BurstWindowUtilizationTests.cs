@@ -7,7 +7,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 战斗之声窗口的密度（D3）：不定"总威力"，只看每个 BV 窗口里真正落地了什么。
+// 战斗之声窗口的密度：不定"总威力"，只看每个 BV 窗口里真正落地了什么。
 //
 // `EpisodeResult` 只有全场口径的 `GcdGaps`/`Min-MaxGcdIntervalMs`，没有分窗口字段；
 // 所以窗口内读数全部从 `Trace`（`AtMs` + `ActionId` + `IsGcd`）直接推——这是现有字段能观测到的事实，

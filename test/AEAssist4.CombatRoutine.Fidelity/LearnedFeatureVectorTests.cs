@@ -4,7 +4,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 学习策略 P0 ③：决策点特征向量（计划 §2、§4 D1–D3）的逐维手算、确定性、维数、字段清单与边界。
+/// 学习策略 P0 ③：决策点特征向量（特征定义）的逐维手算、确定性、维数、字段清单与边界。
 /// 手算例见 <see cref="HandSnapshot"/> 的注释；期望表按 <see cref="LearnedFeatureVector"/> 类注释的维度布局书写。
 /// </summary>
 public sealed class LearnedFeatureVectorTests

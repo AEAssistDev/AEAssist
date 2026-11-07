@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -14,11 +14,9 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 internal static class GenomeLoader
 {
-    // 基因组加载：只认当前 10 维基因组。旧 388 维布局的解码已随 X1 删除，388 与其它长度没有区别，
-    // 一律抛——静默落先验会掩盖"发的是别的基因组"。
-    // 坏输入全部走 `InvalidDataException`（`Program.Main` 的统一出口 → 退出码 2 + 一行原因）：
-    // 文件不存在 / 不是 JSON / 没有 `w` 以前分别是 `FileNotFound` / `JsonException` / `InvalidOperation`，
-    // 都会以未处理异常结束，脚本只能看到 `-1`。
+    // 只接受 10 维基因组；其它长度一律抛，避免把别的基因组静默当成先验。
+    // 坏输入统一抛 `InvalidDataException`，由 `Program.Main` 转成退出码 2 与一行原因；
+    // 文件不存在、非 JSON、缺 `w` 都不能以未处理异常结束。
     internal static float[] LoadWeights(string path)
     {
         if (!File.Exists(path))

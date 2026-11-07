@@ -153,7 +153,7 @@ public static class TrainingWorld
         world.Reset();
         world.SetPlayerLevel(Level);
         world.SetCombatStats(SimulatedCombatStats.Level100Base);
-        // B6 fidelity：把日志那场的 GCD 喂进世界；默认 null 保持 2500ms。
+        // 保真度：把日志那场的 GCD 喂进世界；默认 null 保持 2500ms。
         if (gcdDurationMs is { } gcd)
             world.SetGcdDurationMs(gcd);
         // 药水：`SimulatedActionSpecs.BardPotion` 那唯一一份共享 spec（1500ms 动画锁 + 状态 49 的

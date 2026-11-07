@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// B6 保真度阈值文件（`brd-fidelity-thresholds-v1`，默认 `config/fidelity-thresholds.json`）。
+/// 保真度阈值文件（`brd-fidelity-thresholds-v1`，默认 `config/fidelity-thresholds.json`）。
 ///
 /// 这份文件是裁定读数，不是配置旋钮：值由「实测 − 2.0 个百分点、向下取到 0.1 %、夹在
 /// [0.60, 0.99]」定出来（规则见 `docs/contracts/brd-fidelity-v1.md`），`fidelity` 只读它、不改它。

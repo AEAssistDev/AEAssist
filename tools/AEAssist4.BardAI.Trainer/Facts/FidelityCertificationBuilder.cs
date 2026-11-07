@@ -4,7 +4,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 把一次 <see cref="FidelityFightMeasurement"/> 翻成 R1.4 的认证项清单。
+/// 把一次 <see cref="FidelityFightMeasurement"/> 翻成 认证项清单。
 ///
 /// 这里只做换算，不含判据：判据在 <see cref="FidelityCertification"/> 的 `Target` 常量上，
 /// 四态由 `Judge` / `NotApplicable` 推。分开的理由是同一个换算要服务单条 parse、整场与汇总三处，
@@ -127,7 +127,7 @@ public static class FidelityCertificationBuilder
     // §4.4 ④：buff 不能只测 141。141 归上一项，这里量其余全部"世界建模为自身施加"的状态，
     // 范围由 `FidelityLogData.CertifiedBuffStatuses` 从技能表推出（不在这里抄 id）。
     //
-    // 这一项从 `UNTESTED` 变成实测（R1.4）：日志侧的区间读取器原先只认 4 个状态，其余
+    // 这一项从 `UNTESTED` 变成实测（认证）：日志侧的区间读取器原先只认 4 个状态，其余
     // 全被记成 `unmodelled` 只计数不进区间；读取器放开之后这些状态真的有区间可比了。
     // 于是它现在是四条判据里最容易 FAIL 的一条——那是真读数，不是口径错。
     //
@@ -184,7 +184,7 @@ public static class FidelityCertificationBuilder
 
     // §4.4 ⑤：100 % 的分母要含药、自动攻击、关键伤害、资源与状态事件。
     //
-    // 这一项从 `UNTESTED` 变成实测（R1.4）：世界侧原先根本不记直伤（`_damageLog` 只在 `isDot`
+    // 这一项从 `UNTESTED` 变成实测（认证）：世界侧原先根本不记直伤（`_damageLog` 只在 `isDot`
     // 分支里写），日志侧 `damage` 事件也只在是 DoT 时才收。两头都补上之后，这一项才有分母。
     //
     // 口径（三条，各自都能让读数看起来更好，所以写死）：

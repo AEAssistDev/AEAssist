@@ -9,7 +9,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// P2.5 的离线诊断矩阵（`death-recovery` 子命令）：3 个 boss × 8 个死亡时刻 × 1/2 目标。
+/// 死亡恢复的离线诊断矩阵（`death-recovery` 子命令）：3 个 boss × 8 个死亡时刻 × 1/2 目标。
 ///
 /// 每一格跑两次 episode，共用同一个 30 秒观察窗（复活边起算）：
 /// 1. 死亡场：把 `[t, t+deathMs)` 钉成 <see cref="FightWindow.PlayerDead"/>（死亡优先、裁掉重叠段）；

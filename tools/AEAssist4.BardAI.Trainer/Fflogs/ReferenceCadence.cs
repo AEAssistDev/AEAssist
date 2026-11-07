@@ -9,7 +9,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 internal static class ReferenceCadence
 {
-    /// <summary>GCD 复唱中位数的接受区间（与 B6 的 `MedianGcd` 同一口径）。</summary>
+    /// <summary>GCD 复唱中位数的接受区间（与 `FidelityFightRunner.MedianGcd` 同一口径）。</summary>
     private const long MinGcdIntervalMs = 1_500;
 
     /// <summary>同上，上限：超过这个间隔的是停顿，不是复唱。</summary>
@@ -20,7 +20,7 @@ internal static class ReferenceCadence
 
     /// <summary>
     /// 日志 GCD 间隔的中位数（毫秒），只在 [1 500, 3 500] 里取样、少于 10 个样本返回 null。
-    /// 与 B6 的 `FidelityFightRunner.MedianGcd` 同一口径：世界只有一份固定复唱，中位数是最不坏的近似。
+    /// 与 `FidelityFightRunner.MedianGcd` 同一口径：世界只有一份固定复唱，中位数是最不坏的近似。
     /// </summary>
     internal static long? MedianGcd(IReadOnlyList<FflogsReferenceSequence.ActionRow> actions)
     {

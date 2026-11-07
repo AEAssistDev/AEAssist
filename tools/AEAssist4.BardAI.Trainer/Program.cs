@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer;
 ///  bundle  — 把权重与候选空间哈希打成可拒绝的交付文件；
 ///  fflogs-* — 国服 FFLogs 参考循环 / boss 轴的导入；
 ///  fflogs-v2-* — FFLogs v2（OAuth + GraphQL）下载完整事件流并跑探针（不建世界、不认 `CliOptions`）；
-///  death-recovery — P2.5 死亡/复活恢复矩阵：boss × 死亡时刻 × 目标数，逐格对同窗无死亡基线；
+///  death-recovery — 死亡恢复/复活恢复矩阵：boss × 死亡时刻 × 目标数，逐格对同窗无死亡基线；
 ///  ogcd-loss — P4 测量：每 boss 一场默认臂，统计 SecondOgcd 的 planned/recovered/replaced/lost；
 ///  plan-model-reading — 端到端对照：同一批 seed 各跑一次"装模型 / 闭式兜底"，产出 W4-cert 要的读数。
 ///

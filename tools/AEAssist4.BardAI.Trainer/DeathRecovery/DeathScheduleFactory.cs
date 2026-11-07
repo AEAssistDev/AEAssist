@@ -4,7 +4,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// P2.5 死亡矩阵的时间轴构造：在一条 boss 轴上钉一段 <see cref="FightWindow.PlayerDead"/>，
+/// 死亡恢复矩阵的时间轴构造：在一条 boss 轴上钉一段 <see cref="FightWindow.PlayerDead"/>，
 /// 并给出同 boss / 同目标数 / 同时长的无死亡基线。
 ///
 /// 规则（与 `FightSchedules.Normalize` 同一套口径）：
@@ -21,7 +21,7 @@ internal static class DeathScheduleFactory
     /// <summary>复活后的威力观察窗长度（与 `SimulatedCombatWorld.RecoveryWindowMs` 同口径）。</summary>
     internal const int RecoveryWindowMs = 30_000;
 
-    /// <summary>P2.5 的恢复预算：复活后 120 秒内回到正常循环（用户 2026-10-24 口径）。</summary>
+    /// <summary>恢复预算：复活后 120 秒内回到正常循环。</summary>
     internal const int RecoveryBudgetMs = 120_000;
 
     /// <summary>死亡窗结束之后的观测尾巴：120 秒恢复预算 + 5 秒余量。</summary>

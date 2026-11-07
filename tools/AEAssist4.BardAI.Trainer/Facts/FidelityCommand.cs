@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// B6 事件级保真度（schema `brd-fidelity-v2`）：把参考集里的日志施法/状态事件重放进模拟世界，
+/// 事件级保真度（schema `brd-fidelity-v2`）：把参考集里的日志施法/状态事件重放进模拟世界，
 /// 逐事件对账 cast、DoT 窗口与 buff 区间，读 `config/fidelity-thresholds.json` 判门。
 ///
 /// 三条输入纪律：
@@ -58,7 +58,7 @@ public static class FidelityCommand
 
     private const string Mode = "forced-timed replay (no readiness wait, 500 ms queue acceptance, 20 ms step)";
 
-    // 报告对 DoT 覆盖面的固定说明：单目标重放测不到副目标 DoT，m2s 的率不能拿去和 §B6 的单目标横杆比。
+    // 报告对 DoT 覆盖面的固定说明：单目标重放测不到副目标 DoT，m2s 的率不能拿去和事件级保真的单目标横杆比。
     private const string DotScope =
         "rate = passed on-target windows / on-target windows with at least one log tick; windows on a second boss actor "
         + "or on adds are excluded from the gate and reported under dot.coverage (excludedShare is the excluded window "
@@ -338,7 +338,7 @@ public static class FidelityCommand
                 note = "skipped counts mapped GCD+oGCD log casts whose action the world table cannot execute; they stay in n (the denominator is unchanged this round). Items/unmapped rows are outside n and are only listed under reasons",
                 canonical = CastBlock(measurement.Cast),
                 direct = CastBlock(measurement.Direct),
-                // R1.4 严格口径也是 cast 的一个视角：与 canonical / direct 并列放在 casts 下，
+                // 严格认证口径也是 cast 的一个视角：与 canonical / direct 并列放在 casts 下，
                 // 因为它的分母就是 cast 行，不是另一件事。
                 strict = new
                 {
@@ -614,7 +614,7 @@ public static class FidelityCommand
                     matched = parse.Direct.Matched,
                     rate = parse.Direct.Rate,
                 },
-                // R1.4 严格口径：与上面的棘轮并列输出。分母含日志里所有 mapped 的 gcd/ogcd，
+                // 严格认证口径：与上面的棘轮并列输出。分母含日志里所有 mapped 的 gcd/ogcd，
                 // 双向遗漏都写出来，排除项单独列（不静默从分母消失）。
                 strict = new
                 {
@@ -666,7 +666,7 @@ public static class FidelityCommand
                 count = reason.Count,
             }).ToArray(),
             blockedByHarness = HarnessLimits,
-            // R1.4 认证门：与上面的棘轮并列，但不并进 gate。它回答"世界复现了日志没有"，
+            // 认证门：与上面的棘轮并列，但不并进 gate。它回答"世界复现了日志没有"，
             // 四态里 UNTESTED 与 FAIL 都让 certification.verdict 不是 pass。
             certification = CertificationBlock(FidelityCertificationBuilder.Build(measurement)),
             untested = Untested(measurement),
@@ -833,7 +833,7 @@ public static class FidelityCommand
             items.Add($"no log events for {parse.Report}:f{parse.FightId} ({parse.EventsReason}) - cast still measured, DoT/buff excluded");
         }
 
-        // R1.4 的认证缺口从 certification 块派生，不在这里再手写一遍：两处各写一份迟早会
+        // 认证缺口从 certification 块派生，不在这里再手写一遍：两处各写一份迟早会
         // 对不上，而这份清单的作用正是"别把 gate=pass 读成世界复现了日志"。
         // 只报 UNTESTED（真正没量出来的），NOT-APPLICABLE 有结构理由，不算缺口。
         var certification = FidelityCertificationBuilder.Build(measurement);
@@ -892,7 +892,7 @@ public static class FidelityCommand
                         ? (bool?)null
                         : Passes(row.Measurement.Cast.Matched, row.Measurement.Cast.Total, row.Thresholds.Cast),
                 },
-                // R1.4 严格口径：认证看这一个，棘轮看上面那一个。两者分母不同，不许互相替代。
+                // 严格认证口径：认证看这一个，棘轮看上面那一个。两者分母不同，不许互相替代。
                 strict = new
                 {
                     matched = row.Measurement.Strict.Matched,
@@ -967,7 +967,7 @@ public static class FidelityCommand
                 },
                 passed = reportOnly ? (bool?)null : row.Gate == "pass",
                 gate = row.Gate,
-                // R1.4 认证门：逐副本四态。它不改上面的 gate，也不被 gate 影响。
+                // 认证门：逐副本四态。它不改上面的 gate，也不被 gate 影响。
                 certification = CertificationBlock(FidelityCertificationBuilder.Build(row.Measurement)),
                 report = row.Report,
             }).ToArray(),

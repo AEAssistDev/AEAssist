@@ -8,7 +8,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一个副本的一次 B6 测量：读参考集 → 逐 parse 重放（canonical / direct / identity / shift300）→
+/// 一个副本的一次 测量：读参考集 → 逐 parse 重放（canonical / direct / identity / shift300）→
 /// 汇总 cast、DoT、buff、damage 与失配原因。只读；不改世界、不改包。
 ///
 /// canonical 臂 = `ProcScriptDeriver` 的运气脚本 + `DirectWorldReplay` 的 500 ms 队列接受，
@@ -20,7 +20,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 public static class FidelityFightRunner
 {
-    /// <summary>B6 重放步长（与既有 500 ms 队列接受同一条口径）。</summary>
+    /// <summary>重放步长（与既有 500 ms 队列接受同一条口径）。</summary>
     public const int StepMs = 20;
 
     /// <summary>identity 控制的通过线。</summary>
@@ -648,7 +648,7 @@ public static class FidelityFightRunner
         var cast = FidelityMeasurement.MatchCasts(logCasts, canonicalExecuted);
         var directCast = FidelityMeasurement.MatchCasts(logCasts, Executed(direct));
 
-        // R1.4 严格口径：按 (动作, 目标) 一对一、双向报遗漏。与上面的棘轮并行存在——
+        // 严格认证口径：按 (动作, 目标) 一对一、双向报遗漏。与上面的棘轮并行存在——
         // 棘轮管"有没有退步"，严格口径管"世界到底复现了日志没有"，两者分母不同，谁也不能替代谁。
         var strictLog = new List<FidelityStrictMatcher.StrictLogEvent>(parse.Actions.Count);
         var strictLogEvidence = new List<FidelityCastEvidence?>(parse.Actions.Count);
@@ -859,7 +859,7 @@ public static class FidelityFightRunner
     }
 
     /// <summary>
-    /// R1.4 严格 cast 对账：日志侧与 canonical 臂各取一份带目标的事件表，按 (动作, 车道, 目标) 一对一配对。
+    /// 严格 cast 对账：日志侧与 canonical 臂各取一份带目标的事件表，按 (动作, 车道, 目标) 一对一配对。
     /// 只收 `mapped` 的 gcd/ogcd——`item` / `unknown` 不是世界能执行的东西，进分母等于用不可比的动作扣分；
     /// 它们显式记进 `excluded` 并写明原因，而不是从视野里消失。
     /// </summary>
@@ -1445,7 +1445,7 @@ public static class FidelityFightRunner
         return null;
     }
 
-    // 世界这一侧的 buff on/off 区间：只取诗人自己身上、B6 建模的那四个状态。
+    // 世界这一侧的 buff on/off 区间：只取诗人自己身上、建模的那四个状态。
     // applied / refreshed 都是"打开或延长"（刷新不切段），removed 关段。
     private static List<FidelityBuffInterval> WorldBuffIntervals(DirectWorldReplay.Result run, long fightEndMs)
     {
@@ -1780,7 +1780,7 @@ public sealed record FidelityFightRequest(
     string Fight,
     FidelityFightThresholds Thresholds);
 
-/// <summary>一次 B6 测量的全部读数（报告层把它们摊平成 JSON）。</summary>
+/// <summary>一次 测量的全部读数（报告层把它们摊平成 JSON）。</summary>
 public sealed record FidelityFightMeasurement(
     string Set,
     string Fight,
@@ -1809,7 +1809,7 @@ public sealed record FidelityFightMeasurement(
     public FidelityMeasurement.DamageMatch Damage { get; init; }
 
     /// <summary>
-    /// R1.4 严格口径的 cast 对账：按 (动作, 目标) 一对一，双向报遗漏。
+    /// 严格认证口径的 cast 对账：按 (动作, 目标) 一对一，双向报遗漏。
     /// 与 <see cref="Cast"/> 并存是刻意的——棘轮管"有没有退步"，严格口径管"世界到底复现了日志没有"。
     /// </summary>
     public FidelityStrictMatcher.StrictMatch Strict { get; init; }
@@ -1908,7 +1908,7 @@ public sealed record FidelityDamageArm(
 public sealed record FidelityControlResult(int Matched, int Total, double Rate, bool Passed);
 
 /// <summary>
-/// B6 的控制组：identity（cast/DoT 都必须过）与 shift300（cast 必须掉到阈值以下）；
+/// 保真度的控制组：identity（cast/DoT 都必须过）与 shift300（cast 必须掉到阈值以下）；
 /// DoT 侧另有 +400 ms（必须掉到阈值以下）与 +50 ms（必须保持通过）两条。
 /// </summary>
 public sealed record FidelityControls(

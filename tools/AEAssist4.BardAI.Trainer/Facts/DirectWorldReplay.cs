@@ -10,7 +10,7 @@ using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// B6 直接世界重放：不建调度器、不走 resolver，按记录时刻推进 world 后直接 `TryUseAction`。
+/// 直接世界重放：不建调度器、不走 resolver，按记录时刻推进 world 后直接 `TryUseAction`。
 /// 被拒就记原因，下一条仍按自己的记录时刻推进，不排队/不重试。
 /// </summary>
 public static class DirectWorldReplay
@@ -45,7 +45,7 @@ public static class DirectWorldReplay
             secondTarget,
             addTarget,
             addActors?.Count ?? 0);
-        // B6 诊断：只在报告要读 buff 区间时打开；关着时世界不分配任何东西（默认关）。
+        // 诊断：只在报告要读 buff 区间时打开；关着时世界不分配任何东西（默认关）。
         if (statusTimeline)
             world.EnableStatusTimeline();
         world.SetSchedule(BindTimelineTargets(schedule, secondTarget, parse.BossActorId, secondBossActorId, actorGameIds));

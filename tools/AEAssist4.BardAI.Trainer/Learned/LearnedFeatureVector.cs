@@ -6,7 +6,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer.Learned;
 
 /// <summary>
-/// 学习策略决策点特征向量（计划 §2 特征、§4 D1–D3）：纯函数，输入只读的 <see cref="LearnedDecisionSnapshot"/>，
+/// 学习策略决策点特征向量（特征定义）：纯函数，输入只读的 <see cref="LearnedDecisionSnapshot"/>，
 /// 输出 <see cref="FeatureCount"/>（55）维 float。不读世界、不引用 Simulator，不含 boss 身份 / dataId / rank / player。
 /// 每维的名称（与索引一一对应）见 <see cref="FeatureNames"/>；归一化口径写在下表。
 /// 记号：clamp01 = 截断到 [0,1]；signed = 截断到 [-1,1]；U(v,c) = clamp01(v/c)，NaN 视作 0，±∞ 饱和；
@@ -36,12 +36,12 @@ namespace AEAssist4.BardAI.Trainer.Learned;
 ///   +5 mOld = R(M_old, 4)/4（M_old 为有限值且 ≤0 按 1；非有限时写 0，见 53 / 54）；
 ///   +6 expiryMinusWindowStart = signed((剩余 − 距窗起ms) / 45000)（D2：到期时刻 − 窗口起点）；
 ///   +7 expiresBeforeGcd = 1 当且仅当在场且 剩余 &lt; 距下一GCD ms（D1：到下一个 GCD 前过期）；
-///   +8 present = 1 当且仅当剩余 &gt; 0（D4：缺失即 0，续期账上它的 remaining 为 0 时 tickGain 饱和为 1）。
+///   +8 present = 1 当且仅当剩余 &gt; 0（缺失即 0，续期账上它的 remaining 为 0 时 tickGain 饱和为 1）。
 ///  时间轴 / 目标 / 队友（40–47）
 ///   40 permitHorizon = U(permitUntil − now, 120000)（截断到 [0,cap]）；
 ///   41 forbiddenDistance = U(下一个 Forbidden 起点 − now, 120000)（之后无 Forbidden 时饱和为 1）；
-///   42 msToFightEnd = U(距战斗结束ms, 600000)；43 fightEndKnown = 0/1（"已知"标志，D3 加噪口径）；
-///   44 targetSelectable = 0/1；45 targetAlive = U(存活ms, 60000)（D3，仅可选中时有意义）；
+///   42 msToFightEnd = U(距战斗结束ms, 600000)；43 fightEndKnown = 0/1（"已知"标志，加噪口径）；
+///   44 targetSelectable = 0/1；45 targetAlive = U(存活ms, 60000)（仅可选中时有意义）；
 ///   46 partyBuffActive = 0/1；47 partyPhase = U(队友窗相位ms, 120000)。
 ///  未读指示（48–54；0/1）：1 = 该输入组读不出，对应数值维已写 0；0 = 已读（含真实 0）。
 ///   48 unreadBloodletterCharge = 1 当且仅当放血 MaxCharges ≤ 0 或 FullInMs 为 NaN（8、9 置 0）；

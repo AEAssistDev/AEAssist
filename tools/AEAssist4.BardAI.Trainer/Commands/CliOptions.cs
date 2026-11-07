@@ -540,10 +540,10 @@ internal sealed class CliOptions
                 }
                 case "free-only": options.FreeOnly = true; break;
                 case "death-family": options.DeathFamily = true; break;
-                // P2.5 死亡矩阵 / P4 ogcd-loss 的 boss 列表；不给时各命令用自己的默认表。
+                // 死亡恢复矩阵 / oGCD 损失 的 boss 列表；不给时各命令用自己的默认表。
                 case "bosses": options.BossList = CliOptionParsing.ParseBossList(CliOptionParsing.Require(key, value)); break;
                 case "death-ms": options.DeathWindowMs = CliOptionParsing.ParseInt(key, value); break;
-                // P4 ogcd-loss：这一场用几个目标（1 默认；2 = 两个对称 focus）。
+                // oGCD 损失：这一场用几个目标（1 默认；2 = 两个对称 focus）。
                 case "targets": options.OgcdLossTargets = CliOptionParsing.ParseInt(key, value); break;
                 // AoE 口径：single（默认，按单体结算并进候选）/ excluded（旧 π₀ 排除）。进程级静态值同步写入。
                 // P2 标签目录：p2-train 从这里读 reference / reference-101 / reference-102 的 JSONL（不给时读原产物目录）。

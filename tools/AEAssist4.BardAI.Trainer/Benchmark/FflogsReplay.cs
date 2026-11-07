@@ -20,7 +20,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 public static class FflogsReplay
 {
-    /// <summary>B6 强制时刻重放：到点就交、不等待；返回每次尝试与世界的 DoT 日志。</summary>
+    /// <summary>强制时刻重放：到点就交、不等待；返回每次尝试与世界的 DoT 日志。</summary>
     public static ForceResult RunForce(
         FflogsReferenceSequence parse,
         FightSchedule schedule,

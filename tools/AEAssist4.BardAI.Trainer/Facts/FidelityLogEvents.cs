@@ -5,7 +5,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 读一条 parse 的 v2 事件缓存，抽出 B6 要用的四组日志事实：DoT 施加区间、DoT 跳、诗人自身 buff
+/// 读一条 parse 的 v2 事件缓存，抽出 要用的四组日志事实：DoT 施加区间、DoT 跳、诗人自身 buff
 /// 区间、世界未建模的自施 buff。
 ///
 /// 缓存目录按诗人 actor 命中：`artifacts/fflogs/*` 下同名报告可能有几份缓存（不同诗人 actor 各抓过一份），
@@ -14,7 +14,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 由报告把这条 parse 从 DoT/buff 分母里排除（不补 0）。
 ///
 /// 逐行 `JsonDocument` 读，不反序列化整条事件：`events.jsonl` 一份近 10 MB，其中 `auras` /
-/// `resources` 这些字段 B6 一个都不用。
+/// `resources` 这些字段 一个都不用。
 /// </summary>
 public static class FidelityLogEvents
 {

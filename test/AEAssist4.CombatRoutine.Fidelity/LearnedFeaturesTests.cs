@@ -5,13 +5,13 @@ using BardDotValuation = AEAssist.ACR.BardAI.Valuation.BardDotValuation;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 学习策略 P0 ②：特征与掩码纯函数的闭式对账（计划 §2、§4 D1–D3）。
+/// 学习策略 P0 ②：特征与掩码纯函数的闭式对账（特征定义）。
 /// 钉三件事：有效跳数的 floor 与存活截断；M* 阈值与生产 <see cref="BardDotValuation"/> 的 1.216 同源；
 /// 时间轴掩码的半开区间语义。
 /// </summary>
 public sealed class LearnedFeaturesTests
 {
-    // ── D3 有效跳数 ─────────────────────────────────────────────────────────
+    // ── 有效跳数 ─────────────────────────────────────────────────────────
 
     [Theory]
     [InlineData(45_000, long.MaxValue, 15)]

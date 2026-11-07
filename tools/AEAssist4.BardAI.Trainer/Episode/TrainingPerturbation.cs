@@ -19,7 +19,7 @@ namespace AEAssist4.BardAI.Trainer;
 ///
 /// 不应用的一项：<see cref="SubmissionDelayMs"/> 照常生成，但不进推演——
 /// `BardPolicyOptions` 没有提交延迟 / decision lead 开关，调度器在 `WorldFramePump` 里按固定 100ms
-/// 步长提交；要应用它只能改生产时序或改包，超出 C5 的边界。报告与日志把它标成 `not-applied`。
+/// 步长提交；要应用它只能改生产时序或改包，超出 训练扰动的边界。报告与日志把它标成 `not-applied`。
 /// </summary>
 /// <param name="Seed">`--perturb` 给的训练种子。</param>
 /// <param name="Scenario">场景短名（种子派生的一部分，报告用）。</param>

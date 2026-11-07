@@ -6,7 +6,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer.Learned;
 
 /// <summary>
-/// 学习策略（计划 §2、§4 D1–D3）的 DoT 账本特征：纯函数，不读世界、不进生产路径。
+/// 学习策略（特征定义）的 DoT 账本特征：纯函数，不读世界、不进生产路径。
 /// 伤害口径直接复用 <see cref="BardDotValuation"/>（已被单测钉住），这里只补"有效跳数"与闭式阈值。
 /// </summary>
 public static class LearnedDotFeatures

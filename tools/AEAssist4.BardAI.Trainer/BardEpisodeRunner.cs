@@ -146,7 +146,7 @@ public sealed class BardEpisodeRunner
     /// <param name="openerPlanKey">起手 plan key；null = 起手也交给策略。</param>
     /// <param name="pullReady">跑道：true = GCD 就绪（开打那一刻）。</param>
     /// <param name="gcdDurationMs">
-    /// GCD 有效复唱覆盖；null = 世界默认。C5 的训练扰动在这里落 GCD 余量（`Train` 的入口会传），
+    /// GCD 有效复唱覆盖；null = 世界默认。训练扰动在这里落 GCD 余量（`Train` 的入口会传），
     /// 直接构造 runner 时 `Run` 也会补一次同样的值——两条路给的是同一个绝对值。
     /// </param>
     public BardEpisodeRunner(
@@ -294,7 +294,7 @@ public sealed class BardEpisodeRunner
         // 100ms 步长是生产时序的一部分——`TrainingPerturbation` 照算它，但这里不应用，也不假装应用。
         if (perturbation is { } applied)
         {
-            // DoT 相位：世界唯一的全局 3 秒节拍（B6 的同一处接缝，名字已中性化为 `SetDotTickPhase`）。
+            // DoT 相位：世界唯一的全局 3 秒节拍（与保真度共用同一处接缝，名字已中性化为 `SetDotTickPhase`）。
             _world.SetDotTickPhase(applied.DotTickPhaseMs);
             // GCD 余量：同一条 `SetGcdDurationMs` 接缝；不扰动时世界仍是 2500ms 基准。
             _world.SetGcdDurationMs(applied.GcdDurationMs);
