@@ -1101,3 +1101,12 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 - 排除：一次 Run 只建一个 rotation（BardEpisodeRunner.cs:220 ResolveRotation 一次）；drop 行与 Dropped 在 SequenceRotationHost.ResolveLane（:211-218）同一分支产生，不存在"写了 trace 但没计数"的路径；差的那一行不在 run 的结尾（首尾 drop 时刻分别为 68621 与 457529 ms，分布于整段）。
 - 未解：run #1 drop 行 60 vs 标记 59，原因未定位。已与其余 63 次 Run 逐一核对一致。
 - 决定：不再追这一行。逐 run 的车道/就绪占比已由 63/64 次支撑，转入鹰眼 proc 门的改动。
+
+# round 27：鹰眼门的数据上限（2026-11-07 23:02）
+
+- benchmark 的 derived 路径只用序号通道（ProcScriptDeriver.Derive，cast-only 推断），未传 hawksEyePerAction（BenchmarkCommand 只调 DeriveWithDiagnostics(actions, prefix)）。
+- 逐发通道（DeriveHawksEyePerAction，ProcScriptDeriver.cs:187）按 (动作, 自己的第几次提交) 键控，设计上不受重放漏发影响；但它的输入是 FidelityProcGrant（日志里的 packet/extraAbility 双路 join 观测，ProcScriptDeriver.cs:271-278），只在保真路径（FidelityFightRunner.cs:594、:1115）可用。
+- CN FFLogs v1 的 parse 只有 casts（无 applybuff/damage），所以 benchmark 没有 grant 流，逐发通道无法接入 benchmark。
+- 结论：benchmark 的鹰眼门只能靠 cast-only 推断，其已知误差是"约 650 次假 grant、漏 50 次真的"（ProcScriptDeriver.cs:275-276 注释），这是数据上限而非实现缺陷。
+- 含义：Refulgent 丢弃（benchmark 中占 GCD 门的 ~67%）的一大部分可能不可由 cast-only 数据修复；对齐（接受前缀）能修序号漂移，修不了推断本身的误差。
+- 待决策：是否接受 benchmark 为"cast-only 下界"并在报告中注明 proc 门的误差界，或引入 fidelity 的 grant 数据作为 m2s 的增强（需要 applybuff 日志，CN v1 不提供）。
