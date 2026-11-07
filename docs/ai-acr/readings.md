@@ -982,3 +982,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - 计划（未做）：让 benchmark 的重放返回逐发 accepted 索引，对每个 parse 做与 AlignProcScript 同口径的对齐迭代（上限 3 轮、接受数不降才采用）。预期影响：m2s/m3s/m4s 的 ai ratio 与提交率都会变化，需要重新记读数并重定通过线。
 - 决策（按推荐）：先做这项对齐，再谈通过线；在对齐前的读数标注为"未对齐口径"。
 
+
+# 对齐实现前的读码结论（round 13，2026-11-07）
+
+- SequenceRotationHost（benchmark 用）的 Submitted 只表示"交给了宿主"，不知道世界是否接受：ResolveLane 在 _isReady 为真时就算提交（SequenceRotationHost.cs:223-251），拒绝不回传。因此它拿不到 AlignProcScript 所需的逐发 accepted 列表。
+- 保真路径的接受信号来自 DirectWorldReplay.Run 里的 world.TryUseAction(...) 返回值 esult.Succeeded（DirectWorldReplay.cs:83-109），并把 Attempt.Accepted 记下来。这是另一套循环，不是 host 回调。
+- FidelityRotationHost 的 Accepted 也不是世界回传，而是 _isReady(entry.ActionId) 在交出时的快照（FidelityRotationHost.cs:89）。所以它与 benchmark 的 host 一样拿不到真实接受结果。
+- 合约层有 ExecutionHistoryState.Rejected / Confirmed 与 ActionRejected 事件（src/AEAssist4.CombatRoutine.Contracts/CombatFrame/ExecutionHistory.cs），理论上可从帧里读到逐发结果，但 SequenceRotationHost 与 FidelityRotationHost 目前都没读它。
+- 结论：要让 benchmark 做对齐，有两条路：(a) 让 FflogsReplay.Run 改用 DirectWorldReplay 的逐发循环（改动较大，等于换测量口径）；(b) 让 SequenceRotationHost 从帧的执行历史读 accepted（需确认历史在 resolve 时对本发可见，改动较小）。两条都会改变 m2s/m3s/m4s 读数，需重记。
+- 本轮暂不改代码，先选路线（推荐 b，先验证执行历史在 resolve 时是否可见），再实现。
