@@ -991,3 +991,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - 合约层有 ExecutionHistoryState.Rejected / Confirmed 与 ActionRejected 事件（src/AEAssist4.CombatRoutine.Contracts/CombatFrame/ExecutionHistory.cs），理论上可从帧里读到逐发结果，但 SequenceRotationHost 与 FidelityRotationHost 目前都没读它。
 - 结论：要让 benchmark 做对齐，有两条路：(a) 让 FflogsReplay.Run 改用 DirectWorldReplay 的逐发循环（改动较大，等于换测量口径）；(b) 让 SequenceRotationHost 从帧的执行历史读 accepted（需确认历史在 resolve 时对本发可见，改动较小）。两条都会改变 m2s/m3s/m4s 读数，需重记。
 - 本轮暂不改代码，先选路线（推荐 b，先验证执行历史在 resolve 时是否可见），再实现。
+
+# 路线决定：(b) 经 OnExecutionEvent 回收逐发接受结果（round 14，2026-11-07）
+
+读码结论（验证过的链路）：
+- 世界是否接受：CombatScheduler.Submit 调 host.Request 决定 RequestNotAccepted（CombatScheduler.cs:629-630）；接受后建 ActionAttempt 并 Deliver(rotation, frame, attempt, true)（:655）。
+- 终态回传：Settle → Correlate/Expire → OnAttemptTransition（:709-722）→ Deliver（:854-865）→ otation.OnExecutionEvent(new(ExecutionEventKind.AttemptTransition, attempt.Id, attempt.State, ...), _callbackFrame)。终态为 Confirmed（世界确认）/Rejected/TimedOut。
+- SequenceRotationHost 目前未实现 OnExecutionEvent（取默认空实现，IRotationCallbackHost.cs:100）。
+- benchmark 确实跑生产调度器：WorldFramePump 构造 CombatScheduler 并以 rotation 为回调宿主（	ools/AEAssist4.CombatRoutine.TrainingHost/WorldFramePump.cs:47,111）。
+- 执行历史 ExecutionHistory（Contracts/CombatFrame/ExecutionHistory.cs）由 AttemptLedger 记录（AttemptLedger.cs:200-268）；模拟世界不直接填它，走的是调度器路径。
+
+设计（待实现）：
+1. SequenceRotationHost 实现 OnExecutionEvent：AttemptTransition 且终态 Confirmed 时，把该 attempt 的 ActionId 与提交时的记录序号对应起来，记为接受；Rejected/TimedOut 记为未接受。
+2. attempt → 记录序号的对应：host 在 Submit 时（Resolve 返回 intent 那一刻）记录 (lane, 记录下标)；AttemptId 在 OnExecutionEvent 里给出，按 AttemptId 对回去。需确认 ResolverResult 能携带 attempt 与 intent 的对应，否则退而用"按提交顺序配对"（同一 lane 内 FIFO，因为 attempt 只从 Submitted 转移一次）。
+3. 输出 AcceptedGcdIndices（1-based，与 AlignProcScript 同口径）与 AcceptedPrefix，供 BenchmarkCommand 的 derived 路径做 ≤3 轮对齐（接受数不降才采用）。
+4. 风险：attempt 对应关系若依赖 FIFO，需验证 Correlate 在被拒时不乱序。验证方法：单测（一发被拒后序号对齐）+ 与 DirectWorldReplay 的 Accepted 逐发比对（同一 parse，两者 accepted 集合应基本一致）。
+5. 预期：m2s/m3s/m4s 读数会变，需重记 readings；对齐前读数已标"未对齐口径"。
+
+决策（按推荐）：采用路线 (b)。不改 FflogsReplay 为 DirectWorldReplay 循环（那会换测量口径）。
