@@ -972,3 +972,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - 前提/就绪未满足（Gcd|False、Ogcd|False）：RefulgentArrow 272 条为主，属于鹰眼 proc 链的已知问题（negative-results §19 与 ProcScriptDeriver 序号推算），不是队列。
 - 结论：m2s 86.6% 提交率 ≈ 鹰眼 proc 前提丢失 + oGCD 队头阻塞，不是策略选择错误。通过线的提交率项对 m2s 需单独口径说明，不据此否决 ai ratio。
 
+
+# 鹰眼序号对齐缺口（2026-11-07 本机，代码读码）
+
+- 现象：m2s 丢弃中 RefulgentArrow 272 条（前提 OwnsStatus 128 鹰眼未满足）。
+- 根因（读码确认）：	ools/AEAssist4.BardAI.Trainer/Commands/BenchmarkCommand.cs:85 对每个 parse 调用 ProcScriptDeriver.DeriveWithDiagnostics(parse.Actions)，**不带 acceptedPrefix**，序号按记录里的 GCD 位置推算；上游一次被拒的 GCD 会让后续序号整体前移，proc 挂不上。
+- 对照：	ools/AEAssist4.BardAI.Trainer/Facts/FidelityFightRunner.cs:1058-1127 AlignProcScript 用 cceptedPrefix 与 cceptedGcdIndices（取自 DirectWorldReplay 的逐发 Attempts）迭代至多 3 轮，仅在接受数不降时采用。保真路径有对齐，benchmark 路径没有。
+- 阻塞：	ools/AEAssist4.BardAI.Trainer/Benchmark/FflogsReplay.cs:61 Run 只返回汇总 Result，没有逐发 Attempts；RunForce（:24）已返回 ForceResult.Attempts。
+- 计划（未做）：让 benchmark 的重放返回逐发 accepted 索引，对每个 parse 做与 AlignProcScript 同口径的对齐迭代（上限 3 轮、接受数不降才采用）。预期影响：m2s/m3s/m4s 的 ai ratio 与提交率都会变化，需要重新记读数并重定通过线。
+- 决策（按推荐）：先做这项对齐，再谈通过线；在对齐前的读数标注为"未对齐口径"。
+
