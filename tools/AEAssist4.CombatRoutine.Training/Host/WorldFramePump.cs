@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 
-namespace AEAssist4.CombatRoutine.TrainingHost;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// 世界 + 生产调度器 + 帧发布器，绑成一台可以分段推进的机器：每段推进 100ms，

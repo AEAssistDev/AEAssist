@@ -14,7 +14,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 
 ## 工程组成
 
-解决方案含 20 个工程：`src/` 9 个、`test/` 6 个、`tools/` 5 个；`acr` 解决方案目录另聚合诗人包、Codegen 与 Trainer。
+解决方案含 19 个工程：`src/` 9 个、`test/` 6 个、`tools/` 4 个；`acr` 解决方案目录另聚合诗人包、Codegen 与 Trainer。
 
 | 工程 | 产物 | 职责 |
 |---|---|---|
@@ -35,8 +35,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 | `test/AEAssist4.CombatRoutine.Fidelity` | 测试 | 事件级保真度与数据管道门禁 |
 | `tools/AEAssist4.BardAI.Trainer` | Exe | 诗人离线训练与评估 |
 | `tools/AEAssist4.CombatRoutine.DataPipeline` | Exe | 数据管道：逐秒共识轴、队友 buff 分布、Dot 全局时钟复核 |
-| `tools/AEAssist4.CombatRoutine.Training` | 类库 | 通用保真测量 / 对齐 / 认证与职业 profile，供 Trainer 与 Fidelity 复用 |
-| `tools/AEAssist4.CombatRoutine.TrainingHost` | 类库 | 职业无关训练宿主：世界帧推进、执行宿主、episode 分区/轨迹/配对统计 |
+| `tools/AEAssist4.CombatRoutine.Training` | 类库 | 通用训练库：保真测量 / 对齐 / 认证与职业 profile（`FidelityProfile` 注入职业 id），以及 `Host/` 下的职业无关训练宿主（世界帧推进、执行宿主、episode 分区/轨迹/配对统计） |
 | `tools/AEAssist4.Timeline.Validator` | Exe | 时间轴与 fight schedule 的离线合法性校验 |
 
 `src/AEAssist4.CombatRoutine.Ai/` 是独立工程：通用 `Planning/` 内核与 `BardJobFacts` / `Facts.g.cs`。它不引用 Contracts 或 Core，由 Core 引用并随插件发布到 `AEAssist4/`；`PackageAssemblyLoadContext` 把 `typeof(PlannerState).Assembly` 登记为宿主共享程序集，BardAI 以 `ProjectReference Private="false"` 使用它。包目录因而仍只有单个 `BardAI.dll`，规划器类型在宿主与包内是同一份。模拟世界与测试同样引用该工程。语义见 [contracts/planner-v1.md](contracts/planner-v1.md)。

@@ -1,10 +1,10 @@
 # AEAssist4.BardAI.Trainer — 离线训练与评估
 
-离线无头训练与评估：将 `SimulatedCombatWorld` 与 Core 生产调度器（`CombatScheduler` + `CombatFramePublisher`）对接。世界推进与执行宿主来自 `tools/AEAssist4.CombatRoutine.TrainingHost`，通用保真测量来自 `tools/AEAssist4.CombatRoutine.Training`；本工程只保留诗人包适配、场景、KPI 与 CLI。输出目录 `Output/Tools/BardAI.Trainer/`，引用 Core + Simulation + BardAI，禁止引用 Simulator。
+离线无头训练与评估：将 `SimulatedCombatWorld` 与 Core 生产调度器（`CombatScheduler` + `CombatFramePublisher`）对接。世界推进与执行宿主来自 `tools/AEAssist4.CombatRoutine.Training` 的 `Host/`（同一工程还给通用保真测量）；本工程只保留诗人包适配、场景、KPI 与 CLI。输出目录 `Output/Tools/BardAI.Trainer/`，引用 Core + Simulation + BardAI，禁止引用 Simulator。
 
 ## 目录结构
 
-- 世界推进、执行宿主与仓库根由 `AEAssist4.CombatRoutine.TrainingHost` 提供；本工程通过全局 using 使用。
+- 世界推进、执行宿主与仓库根由 `AEAssist4.CombatRoutine.Training` 的 `Host/` 提供；本工程通过全局 using 使用。
 - `Commands/` — CLI 子命令实现类与 `CliOptions`。
 - `Benchmark/` — FFLogs 重放、`ProcScript*` 与 `SequenceRotationHost`，只做重放不进 fitness。
 - `Dataset/` — 参考循环行形状与死亡/停手类型。
@@ -26,7 +26,7 @@
 
 已抽到公共工程、写新职业训练器时直接引用：
 
-- `CombatRoutine.TrainingHost` — `WorldExecutionHost`、`WorldFramePump`（100ms 步进、同帧多次求值）、`RepositoryRoot`、`EpisodeSplit`/`EpisodeTraceWriter`/`PairedStats`。
+- `CombatRoutine.Training` 的 `Host/` — `WorldExecutionHost`、`WorldFramePump`（100ms 步进、同帧多次求值）、`RepositoryRoot`、`EpisodeSplit`/`EpisodeTraceWriter`/`PairedStats`。
 - `CombatRoutine.Training` — `FidelityProfile`（DoT/自动攻击/认证 buff 的可注入事实）、事件记录、保真测量/严格匹配/施法账本/认证、`CsvTable`、`WeightsJson`。
 - `CombatRoutine.Timeline` — 时间轴解析与通用查询。
 

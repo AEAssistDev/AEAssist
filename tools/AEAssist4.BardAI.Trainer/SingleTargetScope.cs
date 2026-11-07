@@ -1,4 +1,4 @@
-using AEAssist4.CombatRoutine.TrainingHost;
+using AEAssist4.CombatRoutine.Training;
 
 namespace AEAssist4.BardAI.Trainer;
 

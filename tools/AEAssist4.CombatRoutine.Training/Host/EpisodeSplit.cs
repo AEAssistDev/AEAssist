@@ -1,4 +1,4 @@
-namespace AEAssist4.CombatRoutine.TrainingHost;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// episode 的种子分区。sealed / stress 只用于评测：它们不参与训练、不参与调参，

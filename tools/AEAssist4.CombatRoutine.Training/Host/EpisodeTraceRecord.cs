@@ -1,4 +1,4 @@
-namespace AEAssist4.CombatRoutine.TrainingHost;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// 一行 JSONL 轨迹。字段与 `docs/contracts/trajectory-v1.md` 一一对应；读不到的事实写 `null`，

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace AEAssist4.CombatRoutine.TrainingHost;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// JSONL 轨迹写入器：一行一条记录、覆盖写——一个文件恰好一场 episode，`start` 永远是第一行、

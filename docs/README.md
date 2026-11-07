@@ -37,7 +37,6 @@
 | `test/AEAssist4.CombatRoutine.Fidelity/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Fidelity/AGENTS.md) |
 | `tools/AEAssist4.CombatRoutine.DataPipeline/` | [AGENTS.md](../tools/AEAssist4.CombatRoutine.DataPipeline/AGENTS.md) |
 | `tools/AEAssist4.CombatRoutine.Training/` | [AGENTS.md](../tools/AEAssist4.CombatRoutine.Training/AGENTS.md) |
-| `tools/AEAssist4.CombatRoutine.TrainingHost/` | [AGENTS.md](../tools/AEAssist4.CombatRoutine.TrainingHost/AGENTS.md) |
 | `tools/AEAssist4.BardAI.Trainer/` | [AGENTS.md](../tools/AEAssist4.BardAI.Trainer/AGENTS.md) |
 | `tools/AEAssist4.Timeline.Validator/` | [AGENTS.md](../tools/AEAssist4.Timeline.Validator/AGENTS.md) |
 
@@ -53,6 +52,7 @@
 - [combat-routine-simulator-fixtures.md](combat-routine-simulator-fixtures.md) — 模拟器的 Bard 场景与替身降级形态。
 - [simulation-add-a-job.md](simulation-add-a-job.md) — 在模拟世界里新增职业的步骤。
 - [world-probe.md](world-probe.md) — 真机世界探针：`WORLD` 日志字段、采集流程与逐字段对照。
+- [field-testing.md](field-testing.md) — 真机木桩测试：装前检查、调试接口自检脚本、开测前清单与测后读数顺序。
 
 ## 契约
 

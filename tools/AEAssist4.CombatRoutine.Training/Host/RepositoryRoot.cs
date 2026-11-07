@@ -1,4 +1,4 @@
-namespace AEAssist4.CombatRoutine.TrainingHost;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// 仓库根目录的发现。机制 profile 这类"随源码走、不随构建走"的文件从仓库源路径读

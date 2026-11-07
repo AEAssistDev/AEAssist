@@ -998,7 +998,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - 世界是否接受：CombatScheduler.Submit 调 host.Request 决定 RequestNotAccepted（CombatScheduler.cs:629-630）；接受后建 ActionAttempt 并 Deliver(rotation, frame, attempt, true)（:655）。
 - 终态回传：Settle → Correlate/Expire → OnAttemptTransition（:709-722）→ Deliver（:854-865）→ otation.OnExecutionEvent(new(ExecutionEventKind.AttemptTransition, attempt.Id, attempt.State, ...), _callbackFrame)。终态为 Confirmed（世界确认）/Rejected/TimedOut。
 - SequenceRotationHost 目前未实现 OnExecutionEvent（取默认空实现，IRotationCallbackHost.cs:100）。
-- benchmark 确实跑生产调度器：WorldFramePump 构造 CombatScheduler 并以 rotation 为回调宿主（	ools/AEAssist4.CombatRoutine.TrainingHost/WorldFramePump.cs:47,111）。
+- benchmark 确实跑生产调度器：WorldFramePump 构造 CombatScheduler 并以 rotation 为回调宿主（`tools/AEAssist4.CombatRoutine.Training/Host/WorldFramePump.cs:47`、`:111`）。
 - 执行历史 ExecutionHistory（Contracts/CombatFrame/ExecutionHistory.cs）由 AttemptLedger 记录（AttemptLedger.cs:200-268）；模拟世界不直接填它，走的是调度器路径。
 
 设计（待实现）：

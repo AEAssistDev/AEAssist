@@ -1,4 +1,4 @@
-namespace AEAssist4.CombatRoutine.TrainingHost;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// 配对差值的 bootstrap 结果：均值 + 置信区间（区间跨 0 = "这点差异还分不出来"）。

@@ -7,7 +7,14 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- 通用训练库：保真测量 / 对齐 / 认证（Fidelity*.cs、CsvTable、WeightsJson）与
+       职业无关训练宿主（Host/：世界帧推进、执行宿主、episode 分区与轨迹、配对统计、仓库根）。
+       两半都不认职业 id，职业侧只提供 profile、场景、KPI 与 CLI。
+       原先 Host/ 是独立工程 AEAssist4.CombatRoutine.TrainingHost；它只有 7 个文件、
+       唯一消费方是 Trainer 与 CombatRoutine.Tests，工程边界换来的是多一份 csproj 与
+       一次全仓引用改名的成本，所以并回这里，保留命名空间 AEAssist4.CombatRoutine.Training。 -->
   <ItemGroup>
+    <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\..\test\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
   </ItemGroup>

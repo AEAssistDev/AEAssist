@@ -7,7 +7,7 @@ using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 using MemActionKind = AEAssist4.Framework.MemApi.ActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
-namespace AEAssist4.CombatRoutine.TrainingHost;
+namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
 /// 训练器侧的执行宿主：把调度器的 <c>Freeze / ValidateLive / Request</c> 直接接到战斗世界上。
