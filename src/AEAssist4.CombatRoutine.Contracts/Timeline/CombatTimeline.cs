@@ -1,6 +1,4 @@
-using AEAssist4.CombatRoutine.Contracts;
-
-namespace AEAssist4.CombatRoutine.Timeline;
+namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
 /// 通用战斗时间轴：限制窗口、目标表、DoT 黑名单、爆发时段与战斗总长。

@@ -505,6 +505,19 @@ struct AEAssist4.CombatRoutine.Contracts.CombatFrameHeader
 class AEAssist4.CombatRoutine.Contracts.CombatRoutinePackageAttribute
   ctor(System.String packageId)
   property System.String PackageId { get; }
+class AEAssist4.CombatRoutine.Contracts.CombatTimeline
+  method AEAssist4.CombatRoutine.Contracts.CombatTimeline FromSchedule(AEAssist4.CombatRoutine.Contracts.TimelineSchedule schedule)
+  method System.Boolean IsDotBlacklisted(System.UInt32 dataId)
+  method System.Boolean IsInside(System.Int64 nowMs, AEAssist4.CombatRoutine.Contracts.TimelineWindowFlags mask)
+  method System.Boolean? BurstAllowanceAt(System.Int64 nowMs)
+  property AEAssist4.CombatRoutine.Contracts.CombatTimeline Empty { get; }
+  property System.Boolean HasFacts { get; }
+  property System.Boolean IsEmpty { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow> BurstWindows { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineSegment> Windows { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineTarget> Targets { get; }
+  property System.Collections.Generic.IReadOnlyList<System.UInt32> DotBlacklist { get; }
+  property System.Int64? FightEndMs { get; }
 struct AEAssist4.CombatRoutine.Contracts.Command
   ctor(System.String Name)
   method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.Command other)
@@ -2056,6 +2069,8 @@ class AEAssist4.CombatRoutine.Contracts.TimelineSchedule
   property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineSegment> Segments { get; }
   property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineTarget> Targets { get; }
   property System.Int64 LengthMs { get; }
+class AEAssist4.CombatRoutine.Contracts.TimelineScheduleReader
+  method AEAssist4.CombatRoutine.Contracts.TimelineSchedule Read(System.Text.Json.JsonElement schedule, System.String origin)
 struct AEAssist4.CombatRoutine.Contracts.TimelineSegment
   ctor(System.Int64 StartMs, System.Int64 EndMs, AEAssist4.CombatRoutine.Contracts.TimelineWindowFlags Window)
   method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.TimelineSegment other)

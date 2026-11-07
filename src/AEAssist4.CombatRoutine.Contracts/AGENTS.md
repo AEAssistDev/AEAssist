@@ -1,6 +1,6 @@
 # CombatRoutine Contracts — ACR 与宿主的 ABI
 
-独立 ABI 程序集（`net10.0`）：只放纯值/接口/枚举，不引用 Core、Dalamud、ImGui；csproj 的 ProjectReference 只有 AEAS 分析器。契约里**没有 ABI 版本号**，宿主不做版本校验：兼容性由共享源码、编译期与契约面基线 `ContractsSurface.txt` 保证。
+独立 ABI 程序集（`net10.0`）：放纯值、接口与枚举，加上**只依赖纯值的解析与查询**（`Timeline/TimelineScheduleReader`、`Timeline/CombatTimeline`）；不引用 Core、Dalamud、ImGui，也不读文件、不读帧。csproj 的 ProjectReference 只有 AEAS 分析器。契约里**没有 ABI 版本号**，宿主不做版本校验：兼容性由共享源码、编译期与契约面基线 `ContractsSurface.txt` 保证。
 
 ## 直属子目录
 
@@ -12,7 +12,7 @@
 - `Plan/` — `Plans.cs`：`PlanDefinition` 与步骤/激活策略纯值。
 - `Geometry/` — `Geometry`、`AoeShapes`（`AoeCircle`/`AoeCone`/`AoeRect`）、`AoeShapeExtensions`。角度一律用游戏约定：朝向 `f` 对应 `(sin f, 0, cos f)`，即 `Atan2(d.X, d.Z)`。
 - `Hosting/` — `ICombatRoutineHostAbilities` 能力门面：`Services`（`ICombatRoutineHostServices.Get<T>()`，未注册或类型身份不一致返回 null）、`Commands`、`Ipc`、`Chat`、`Log`；委托 `ChatCommandHandler`、`IpcMessageHandler`。
-- `Timeline/` — 时间轴纯值与宿主只读门面：`TimelineSchedule`、`TimelineSegment`、`TimelineTarget`、`TimelineBurstWindow`、`TimelineDotBlacklistEntry`、`ICombatTimeline`、窗口/角色/模式枚举。不解析 JSON、不引用 Core。
+- `Timeline/` — 时间轴的数据面与查询面：纯值 `TimelineSchedule`、`TimelineSegment`、`TimelineTarget`、`TimelineBurstWindow`、`TimelineDotBlacklistEntry`、窗口/角色/模式枚举，只读门面 `ICombatTimeline`，解析器 `TimelineScheduleReader`（`schedule` 段 → `TimelineSchedule`，格式错误一律 `FormatException`），以及通用查询基类 `CombatTimeline`（窗口 / 目标表 / DoT 黑名单 / 爆发窗 / 战斗总长；`PlayerDead` 在构造时折算成 `ActionLocked`）。职业包以 `BardTimeline : CombatTimeline` 加自己的查询。**这里不读文件、不读帧、不绑定 live actor**，也不认识 Core 的触发器树。
 - `Timing/` — `ICombatRoutineClock`：宿主提供的亚帧单调时钟（微秒）。只服务"这次搜索还能花多久"这类**帧内预算**，不替代 `Header.SampledAtMs` 当"现在是什么时候"。
 
 本目录直属 `.cs`：

@@ -62,7 +62,7 @@ HP 外推式：`current × 观测窗口 / (earlier − current)`，中间量用 
 
 # 时间轴消费
 
-`BardTimeline : CombatTimeline` 是外部输入：限制窗口 + 可选 `FightEndMs` + 目标表 + DoT 黑名单 + 爆发时段。通用查询全部在 `src/AEAssist4.CombatRoutine.Timeline/CombatTimeline.cs`，诗人子类只增加按 `BardState` 取当前时刻的 `NowMs`。
+`BardTimeline : CombatTimeline` 是外部输入：限制窗口 + 可选 `FightEndMs` + 目标表 + DoT 黑名单 + 爆发时段。通用查询全部在 `src/AEAssist4.CombatRoutine.Contracts/Timeline/CombatTimeline.cs`，诗人子类只增加按 `BardState` 取当前时刻的 `NowMs`。
 
 | 输入 | 是否进入 `BardTimeline` | 说明 |
 |---|---|---|

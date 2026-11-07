@@ -25,7 +25,6 @@
 | ↳↳ `Scheduling/` | [AGENTS.md](../src/AEAssist4/Modules/CombatRoutine/Scheduling/AGENTS.md) |
 | `src/AEAssist4.CombatRoutine.Contracts/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.Contracts/AGENTS.md) |
 | `src/AEAssist4.CombatRoutine.Ai/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.Ai/AGENTS.md) |
-| `src/AEAssist4.CombatRoutine.Timeline/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.Timeline/AGENTS.md) |
 | `src/AEAssist4.ImGuiEx/` | [AGENTS.md](../src/AEAssist4.ImGuiEx/AGENTS.md) |
 | `src/AEAssist4.Analyzers/` | [AGENTS.md](../src/AEAssist4.Analyzers/AGENTS.md) |
 | `src/AEAssist4.BardAI.Codegen/` | [AGENTS.md](../src/AEAssist4.BardAI.Codegen/AGENTS.md) |

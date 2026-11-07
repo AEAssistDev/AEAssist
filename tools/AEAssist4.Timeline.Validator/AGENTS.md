@@ -7,4 +7,4 @@ dotnet run --project tools/AEAssist4.Timeline.Validator -c Debug -p:Platform=x64
 dotnet run --project tools/AEAssist4.Timeline.Validator -c Debug -p:Platform=x64 -- --dir <folder>
 ```
 
-退出码 0 全通过、1 有失败、2 参数错误。`schedule` 复用 `AEAssist4.CombatRoutine.Timeline` 的 `TimelineScheduleReader`；触发器树只做结构与取值校验。带 `root` 的触发器文档要求 `acrId`；纯 `schedule` 文档（模拟器的 fight schedule）不要求。
+退出码 0 全通过、1 有失败、2 参数错误。`schedule` 复用 `AEAssist4.CombatRoutine.Contracts` 里的 `TimelineScheduleReader`；触发器树只做结构与取值校验。带 `root` 的触发器文档要求 `acrId`；纯 `schedule` 文档（模拟器的 fight schedule）不要求。

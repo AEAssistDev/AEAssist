@@ -1,6 +1,5 @@
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.CombatRoutine.Timeline;
 
 namespace AEAssist4.CombatRoutine;
 

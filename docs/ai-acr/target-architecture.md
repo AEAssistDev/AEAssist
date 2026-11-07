@@ -26,7 +26,7 @@
 | 工程 | 职责 | 引用 | 产物 |
 |---|---|---|---|
 | `src/AEAssist4.CombatRoutine.Ai` | 通用规划内核 + 职业事实的**纯值类型** + 生成的常量表；宿主、包与世界共用同一份 | 无（仅 BCL） | 宿主共享 DLL |
-| `src/AEAssist.ACR.BardAI` | 运行时：L1 即时收益贪心 + L2 十位指令；含 UI 与设置 | Contracts、CombatRoutine.Ai、CombatRoutine.Timeline | 单 DLL |
+| `src/AEAssist.ACR.BardAI` | 运行时：L1 即时收益贪心 + L2 十位指令；含 UI 与设置 | Contracts（含时间轴）、CombatRoutine.Ai | 单 DLL |
 | `src/AEAssist4.BardAI.Codegen` | 构建期：把 `facts` JSON 生成 `Facts.g.cs`，并校验哈希 | 无 | 生成源码 + 哈希 |
 | `tools/AEAssist4.CombatRoutine.DataPipeline` | 数据管道：读取已缓存的 v2 事件、归一、推导 facts 草案、共识轴、参考集与评分；**不引用世界**，职业 id 走 `profiles/{id}.json` | 无（仅 BCL + JSON） | `artifacts/**` 的 JSON |
 | `tools/AEAssist4.CombatRoutine.Training` | 通用训练库：保真测量 / 事件对齐 / 认证与职业 id 配置，加 `Host/` 下的训练宿主（世界帧推进、执行宿主、episode 分区/轨迹/配对统计） | Contracts、Simulation、Core | 库 |

@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Ai.Planning;
-using AEAssist4.CombatRoutine.Timeline;
 using AEAssist4.CombatRoutine.Contracts;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -36,9 +35,10 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
         TryAddHostAssembly(() => typeof(Dalamud.Bindings.ImGui.ImGui).Assembly);
         TryAddHostAssembly(() => typeof(Lumina.Excel.Sheets.Action).Assembly);
         TryAddHostAssembly(() => typeof(FFXIVClientStructs.FFXIV.Client.Game.GameMain).Assembly);
-        // AI 与通用时间轴 dll 随 Core 发布，包与宿主必须共用同一份类型。
+        // AI dll 随 Core 发布，包与宿主必须共用同一份类型。
+        // 通用时间轴（`CombatTimeline` / `TimelineScheduleReader`）住在 Contracts 里，
+        // 已经由上面的 `ContractName` 分支按 simple name 共享，这里不再单独登记。
         TryAddHostAssembly(() => typeof(PlannerState).Assembly);
-        TryAddHostAssembly(() => typeof(CombatTimeline).Assembly);
     }
 
     public PackageAssemblyLoadContext(string entryAssemblyPath, PackageSessionKey sessionKey)

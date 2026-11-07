@@ -11,9 +11,8 @@
 | `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` 配对的裸调用替换）、`Layout/`、`Controls/`、`Safety/`。不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 9 条诊断（`AEAS0001`–`AEAS0009`）+ 3 个 `IIncrementalGenerator`，产出 DI 注册与每帧注册。 |
 | `src/AEAssist4.BardAI.Codegen` | 构建期生成：`--verify` 空输入门；只认 JSON，不引用业务程序集。 |
-| `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果；不引用 Core。没有 ABI 版本号与校验，兼容性由共享源码、编译期与 `ContractsSurface.txt` 保证。 |
+| `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果；不引用 Core。**时间轴的数据面与查询面也在这里**（`Timeline/` 下的 `TimelineSchedule`、`TimelineScheduleReader`、`CombatTimeline`）：宿主与 ACR 包都要用同一份类型身份，而包看不到 Core。没有 ABI 版本号与校验，兼容性由共享源码、编译期与 `ContractsSurface.txt` 保证。 |
 | `src/AEAssist4.CombatRoutine.Ai` | 公共 AI 工程：通用规划内核 `Planning/` + 职业事实 `BardJobFacts` / `Generated/Facts.g.cs`。Core 引用并随插件发布，包 ALC 共享；ACR 包仍是单 DLL。`BardJobFacts` 是职业事实的唯一源。 |
-| `src/AEAssist4.CombatRoutine.Timeline` | 公共时间轴工程：`TimelineScheduleReader`（schema 2 解析与校验）+ `CombatTimeline` 通用查询基类。Core 发布并由包 ALC 共享；职业时间轴继承它，只加职业扩展。 |
 | `src/AEAssist.ACR.BardAI` | 默认诗人包：L1 精确收益贪心 + L2 二值位指挥；可训参数是 10 维 `BardTuning`；职业共用源码在 `Bard/`。手动控制层走标准控件与 mutation。 |
 | `test/AEAssist4.Simulation` | 模拟战斗世界：唯一持有可变战斗状态；时间由虚拟时钟推进，帧按 `ICombatFrameSnapshotSource` 回填，动作机制按 `IMemApiAction` 回答。 |
 | `test/AEAssist4.Simulator` | Mock 全部 Dalamud 服务与撞墙的 MemApi 适配器，直接引用 Core；`SimulatorEnvironment.Apply` 按三张表替换帧来源、`IClock` 与 `IMemApiAction`。 |

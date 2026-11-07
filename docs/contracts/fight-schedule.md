@@ -11,8 +11,8 @@
 | 路径 | 类型 | 作用 |
 |---|---|---|
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineSchedule.cs` | `TimelineSchedule` | 纯值时间轴：长度、全局窗口、DoT 黑名单、目标表、爆发时段 |
-| `src/AEAssist4.CombatRoutine.Timeline/TimelineScheduleReader.cs` | `TimelineScheduleReader` | 解析 `schedule` 段（Core、Simulation 与离线校验器共用） |
-| `src/AEAssist4.CombatRoutine.Timeline/CombatTimeline.cs` | `CombatTimeline` | 通用时间轴查询：窗口、目标表、DoT 黑名单、爆发时段；职业包以 `BardTimeline : CombatTimeline` 扩展 |
+| `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineScheduleReader.cs` | `TimelineScheduleReader` | 解析 `schedule` 段（Core、Simulation 与离线校验器共用） |
+| `src/AEAssist4.CombatRoutine.Contracts/Timeline/CombatTimeline.cs` | `CombatTimeline` | 通用时间轴查询：窗口、目标表、DoT 黑名单、爆发时段；职业包以 `BardTimeline : CombatTimeline` 扩展 |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/ICombatTimeline.cs` | `ICombatTimeline` | ACR 只读门面：`TimelineSchedule? Current` |
 | `tools/AEAssist4.Timeline.Validator/Program.cs` | `Program` | 离线校验 `--file` / `--dir`；`schedule` 复用同一 `TimelineScheduleReader`，退出码 0/1/2 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineService.cs` | `CombatTimelineService` | Core 内当前快照的唯一写入面 |

@@ -1,7 +1,6 @@
 using System.Text.Json;
-using AEAssist4.CombatRoutine.Contracts;
 
-namespace AEAssist4.CombatRoutine.Timeline;
+namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
 /// 把统一文档里的 `schedule` 段解析成 <see cref="TimelineSchedule"/> 纯值。

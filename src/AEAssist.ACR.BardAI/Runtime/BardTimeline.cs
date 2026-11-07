@@ -1,5 +1,4 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.CombatRoutine.Timeline;
 
 namespace AEAssist.ACR.BardAI.Runtime;
 

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using AEAssist4.CombatRoutine.Timeline;
+using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Timeline.Validator;
 
