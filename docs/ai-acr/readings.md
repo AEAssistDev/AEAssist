@@ -957,3 +957,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - 口径限制：早先的 m3s 单 parse 读数 1.003 已被 17 份 parse 的 1.057 取代；m4s 窗口来自 猛者强击 簇，未与独立来源核对；proc 脚本为 derived（repertoire:full，最大假设）；fidelity 未标定（无 auto-attack）。
 
 
+
+# 通过线与 m2s 重基线（2026-11-07 本机，方案2 之后）
+
+- 通过线（推荐，待用户确认后写入目标）：zone-73 三场（m3s/m4s1/m4s2）与 m2s 的 ai ratio 均 ≥ 1.00，且 submission ≥ 95%（m2s 为 86.6%，需单独说明：其丢发主要是 AoE 双 boss 站位引起的队头阻塞，不是策略错误）。
+- m2s 重基线（reference-102，20 parses）：ai ratio 1.058，sim-priced 80674，submission 86.6%（dropped 911，delayed 3186）。与范围修正后的 1.058 一致；早先的 0.978 来自方案 2 之前的单目标覆盖估值，已不适用。
+- 猛者强击窗口交叉核对：其它 raid-buff 施放（战斗之声 118、最终乐章 25785）落在窗口内的比例，m3s 62%（126/203），m4s1 56%（45/80）；其余多在窗口前后 1–2 秒。窗口是近似而非精确，记为口径限制，不据此调参。
+
