@@ -1047,3 +1047,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃不会发生。
 - 另一条丢弃路径：ShouldLetGcdGoFirst 把 oGCD 让位给 GCD（CombatScheduler.cs:563-566），仅作用于 plan 意图（deferredPlanIntent），host 的 resolver 意图不走这条。
 - 结论：对 benchmark 的 SequenceRotationHost，每个 resolver 返回的 intent 都会进入 Submit，并由 Request 判定接受或拒绝（配对测试已验证）。游标推进与提交一一对应，可以在 Resolve 里为每个 intent 记一个待定槽，并在 OnSubmissionFailed / OnExecutionEvent 或 Request 结果到达时定性。
+
+# round 20：接受信号的来源确认（2026-11-07 22:51）
+
+- 接受信号已有现成通道：BardEpisodeRunner.ObserveSubmissions（BardEpisodeRunner.cs:442-458）只在世界 ActionRequests 变化时（即一次被接受的提交）记 EpisodeTrace(AtMs, ActionId, IsGcd)，按提交顺序。
+- 因此不必在 SequenceRotationHost 里另建待定槽：接受 GCD 序列 = episode.Trace 中 IsGcd 的条目（已按时间升序）。
+- OnSubmissionFailed 的真实签名在 src/AEAssist4/Modules/CombatRoutine/Rotation/IRotationCallbackHost.cs:100（OnSubmissionFailed(ActionCatalogKey, ErrorCode, ICombatFrame)），由 CombatScheduler.cs:600 在 Request 失败时调用。
+- 待核对：接受的 GCD 与记录 GCD 的一一映射（同一 ActionId 的顺序），以及 ProcScriptDeriver.DeriveWithDiagnostics(actions, acceptedPrefix) 要求的前缀长度 = 记录 GCD 数 + 1（ProcScriptDeriver.cs:111）。
+- 下一步：在 FflogsReplay.Run 的 Result 里暴露 AcceptedGcdPrefix（由 episode.Trace 的 IsGcd 条目按记录 GCD 顺序推出），在 BenchmarkCommand derived 路径用它做 ≤3 轮对齐。
