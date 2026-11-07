@@ -34,12 +34,20 @@
 |---|---|---|
 | drop-compensated `aiRatio` | 三场 ≥ 1.00 | `fflogs-benchmark` 三轴 |
 | 原始吞吐 | 跌不超过 2% | 同构建、同 20 拷贝 |
-| KPI regression 数 | 23 → ≤ 10（P0-1 未达成，改由 P2 承担）→ ≤ 5（P1）→ 0（P2） | `eval kpi --fail-on-regression` |
-| PP 低层浪费 | ≤ 5 发/场 | `resource-waste` |
+| KPI regression 数 | 只作观察，不设阶段目标；P2 通过后才定数值门 | `eval kpi --fail-on-regression` |
+| PP 低层浪费 | ≤ 5 发/场（**三子集已达成**：2/4/0） | `resource-waste` |
 | `burst-window-actions` | 至少减半 | 逐窗明细 |
 | 控制违规 | 0 | `control-violations` |
+| **守护项** lindwurm `dot-uptime` | ≥ 0.95（现 0.951，擦线）；任何改动不得跌破 | `eval kpi` 的 `dot-uptime` |
+| **守护项** 三场原始吞吐 | 不低于三子集读数 78 000 / 105 000 / 92 565 的 −0.3% | `fflogs-benchmark` |
+
+补偿后 `aiRatio` ≥ 1.00 现在只有 m1s 达成（三子集后 0.996 / 1.020 / 0.978）；lindwurm 与 m2s 还差 0.4% 与 2.2%。
+
+**KPI 只作门与选模型准则，不进训练目标**（[evaluation.md](evaluation.md)：指标做门不进目标，否则门自证）。KPI regression 数此前写的 23→≤10→≤5→0 没有负责的阶段，已删。
 
 任何 < 0.3% 的 R 变化视为噪声，不据此选模型；每次只改一层，用 `--against` 做配对。
+
+> 量级提醒：P0-1 三子集合计只带来约 0.5%–1.2%。这与世界保真误差（见 [open-gaps.md](open-gaps.md)）同量级，所以任何宣称 < 0.3% 的收益都不立项。
 
 ## 1. 根因链（按可修性排序）
 
@@ -48,7 +56,7 @@
 3. **L2 看不见窗口，也看不见自己 hold 的后果。** `DirectiveFeatures` 只有队伍窗口（120 秒固定相位），没有 Raging/Battle Voice/Radiant Finale 剩余、距下次 Raging、充能、HawksEye 剩余、Encore ready；`DirectiveFeatures.Build` 又永远按 `ReleaseEverything` 构建，模型看不到“按住之后 L1 会选什么”。
 4. **教师只在参考动作前 1.4 秒内 hold。** `ReferenceDirectiveProvider` 的 lookahead 是 GCD 1400 ms / oGCD 800 ms，找不到就 `ReleaseEverything`；它从不为了 10 秒后的窗口提前蓄。学生自然学到“默认放行”。
 5. **选择模型用的是 free-dummy 吞吐 R。** 它奖励多打，不奖励打对窗口；于是模型分数可以高于 G1 上界（1.1053 vs 1.0347）而 KPI 更差。
-6. **训练默认值可能泄漏。** `TwoLayerTrainCommand` 默认 `sets = [HeldOutSet]`；报告不写 `sets`，imitation2 的训练集无法从报告复核。
+6. **训练默认值可能泄漏（已核查并修掉）。** `TwoLayerTrainCommand` 原默认 `sets = [HeldOutSet]`、报告不写 `sets`。2026-11-07 核查：入包模型与 `artifacts/two-layer/directive-policy-imitation2.txt` 逐字节相同（SHA256 `856D4BFF…`）；`directive-dataset-imitation2.jsonl` 10 段的末时刻 384/385/401/414/402 s 与 517/510/506/519/506 s，对得上 `reference` rank1–5（384–414 s）与 `reference-101` rank1–5（506–520 s），**对不上** `reference-102`（467–546 s）。用 `--sets=reference,reference-101 --copies=5 --teacher=g1 --epochs=120` 重训：每段行数与末时刻几乎一致（±1 s、±数十行），但模型与数据集哈希**不**逐字节相同（`1A60E06E…` ≠ `856D4BFF…`），说明 imitation2 之后教师/门/L1 已经变过（P0-1 三子集门就是其一）。结论：留出集未泄漏（按段时长对得上），但 imitation2 不能按当前代码逐字节复现。代码已改：默认 sets=`TrainSets`；报告新增 `Sets`（集合+排名）、`HeldOutInTraining`、`FeatureLength`、`FeatureHash`、`ModelHash`、`DatasetHash`；训练里含留出集时在 stderr 告警。
 7. **文档读数与包内模型对不上。** 同权重今天 1.1053/1.0062/1.0117，docs 表 1.0411/0.9463/0.9517；包内模型在 docs commit 之后变过。先以“同构建 fresh 读数”为准。
 
 ## 2. 三层设计（与用户 2026-11-07 讨论一致）
@@ -96,7 +104,7 @@
 - 加 7 维：Raging 剩余、Battle Voice 剩余、Radiant Finale 剩余、距下次 Raging、Bloodletter/Heartbreak 充能、HawksEye 剩余、Encore ready。
 - `DirectiveFeatures.Length` 34 → 41；`DirectiveNet.InputCount` 与模型文本头同步；旧模型拒绝加载并给出明确错误。
 - 训练时特征按“教师当前位图”构建，不再永远 `ReleaseEverything`；保留一维“全开 vs 当前”的 gain 差。
-- 重训 G1 教师；用 KPI 复合分选模型（`burst-window-actions` + `own-buff-align-share` + PP waste），R 只做门槛。
+- 重训 G1 教师；KPI（`burst-window-actions` + `own-buff-align-share` + PP waste）只作**选模型的门**（候选必须不劣于入包才有资格比 R），不进训练损失。
 - 验收：`own-buff-align-share` 三场 ≥ 0.75；`burst-window-actions` 再减半。
 
 ### P1 教师与训练
@@ -104,18 +112,41 @@
 - `ReferenceDirectiveProvider` 的 fallback 改为“按下一使用时间排程”：对每个 Release 组算下次该用时间，窗口前 `PoolHorizonMs` 内标 hold，否则 release。
 - 采样每次决策都采，权重按“距窗口远近”；不再 1 秒一次、权重全 1。
 - cf 改多 bit/组级探针 + 真实 `FightSchedule`；`minDelta` 按 KPI 灵敏度标定；成本上限先算清。
-- `TwoLayerTrainCommand` 默认训练集改 `TrainSets`，报告写 `sets`、`featureHash`、`modelHash`。
+- `TwoLayerTrainCommand` 默认训练集改 `TrainSets`，报告写 `sets`、`featureHash`、`modelHash`（**已完成**，见 §1 第 6 条）。
 - 文档读数只抄 fresh 同构建读数；包内模型变更必须进 `readings.md` 的日期表。
 
 - **已试（2026-11-07，负结果）**：把无参考动作时的 fallback 从 `ReleaseEverything` 改成“未来 `PoolHorizonMs` 内要用的 Release 组先 hold”，34 维重训。8 秒：R 1.0950/0.9965/1.0033，KPI 24/3/24，burst 17/19/13；3 秒：R 1.1249/1.0144/1.0272，与入包 1.1251/1.0160/1.0334 持平/略低。两者都没有超过入包模型，8 秒还更差；排程窗口本身不是蒸馏瓶颈，问题在“特征按全开构建 + 线性头 + free 轴选模型”。教师代码已回退，保留模型文件作记录。
 - **特征同源复测（2026-11-07 16:20，负结果）**：教师采样用教师位图构建特征，模型推理用上一帧位图；重训 34 维 G1，R 1.1147/1.0049/1.0204，仍低于入包 1.1251/1.0160/1.0334，已回退。
-- 下一步：只改 fallback 或只改特征构建都不成立；剩余变量是线性 10 头容量、free 轴选模型、以及训练集只用 2 个参考套件。P2 `WindowOptionValue` 或换模型选择准则（KPI 复合分）二选一，先做离线标定。
+- 下一步：只改 fallback 或只改特征构建都不成立；剩余变量是线性 10 头容量、free 轴选模型、以及训练集只用 2 个参考套件。“换选模型准则”已在 §99 试过（6 个候选无一优于入包），不再作为备选；剩下的路只有 P2 离线标定（见下）。
 
 ### P2 价值与退役
 
-- L1 叶节点 `Exact + Π + V`；`WindowOptionValue` 先离线拟合，再上线。
-- 教师只保留“生成训练数据”角色；规则门逐条 sunset（先关 teacher-only，再关线上）。
-- 验收：compensated 三场 ≥ 1.00，KPI regression 0，控制违规 0。
+**P2a 离线标定（唯一在做的下一步，不写线上代码）。**
+
+- 要回答的一个问题：把一发窗口内动作（Apex / Blast / Resonant / Heartbreak）“现在交”换成“留到下一次窗口交”，整场吞吐变化的**配对分布**是多少？
+- 与 negative-results §91（存量尾项并终端 = 少打）的区别：§91 是在终端并掉存量；这里是**成对 rollout 量出“等”的价值**，不改候选域、不删动作；线上也只作为 L1 叶节点的加项，不是门。
+- 样本设计：对每个训练副本（`TrainSets` 各 5 拷贝）取每个窗口前 `ReserveHorizonMs`（6/8/10 s 三档）内的决策点；对每个决策点做 CRN 配对 rollout，A = 现在交，B = 强制该动作留到下一窗口（只在这个点翻一次，之后沿用基线）；记录 ΔR 及其相对 `overflowCost = wastedSV × 7` 的差。
+- 评估用留出集 `reference-102`；训练点只来自 `TrainSets`。
+- **停止阈值**：
+  1. 配对 ΔR 的中位数（三场合并）< 0.3%（噪声线）→ 关闭 P2，记 negative-results，计划整体收口；
+  2. 只在 `TrainSets` 为正、留出集不为正 → 关闭；
+  3. 正值但低于世界保真误差量级（见 open-gaps）→ 不上线，只记为“已量化上界”。
+- **KPI 只作门**：P2a 的损失不含 KPI；P2b 上线前 KPI 总数只要求不比 22/6/23/75 更差，且 lindwurm `dot-uptime` ≥ 0.95。
+
+**P2b 上线（P2a 通过后才排期）。**
+
+- L1 叶节点 `Exact + WindowOptionValue`；教师只保留“生成训练数据”角色；规则门逐条 sunset（先关 teacher-only，再关线上）。
+- 验收：三场 compensated 不低于 P0-1 三子集读数，lindwurm `dot-uptime` ≥ 0.95，控制违规 0；KPI regression 数的目标值在 P2a 结束后据实测写入 §0.2。
+
+### Gate 与 CI 缺口（与 P2 并行，不依赖 P2）
+
+[open-gaps.md](open-gaps.md) 的阻断项原先没有负责阶段，在此排位：
+
+1. **gate 汇总器**：把 `fflogs-benchmark` 三轴、`eval kpi`、`eval two-layer --directive=model`、控制违规合并成一份机读报告并给出一个退出码；目前每次要手工抄四份读数。
+2. **CI 在真实 runner 首次实跑** `.github/workflows/gate.yml`：步骤清单以 `docs/combat-routine-release-baseline.md` 的「CI」一节为准；首次实跑的失败按缺口记录。
+3. 版更流水线可重放：本次核查已证实 imitation2 无法按当前代码逐字节复现，这是同一缺口的一个实例；训练报告现在带 `Sets`/哈希，是可重放的第一块。
+
+排位：这三条先于 P2b、不晚于 P2a 结束；它们不改变 AI 行为。
 
 ## 4. 每次改动的固定流程
 
@@ -138,9 +169,12 @@
 | P2 前置（Apex 满层/成形窄门） | **负结果，已回退** | 满层计价与三子集逐字节相同（Apex 在 80 层就交掉）；成形窄门 78 155/105 070/92 705，但 snapshot 641.7 BELOW、clip 30.3，m2s own-buff 0.343；见 negative-results §98 |
 | P2 前置（KPI 选模型） | **工具已加；无更优候选** | `eval kpi --model=<path>` 已可用；6 个候选都不优于入包，cf6 的 KPI 与入包相同，sched/featfix 更差 |
 | P0-1 后调参（碎心箭攒窗 20→30s） | **负结果，已回退** | burst 短口 11/18/13→10/18/11，但 m1s 105 000→104 720、KPI 22/6/23→22/4/25；见 negative-results §100 |
-| P2 价值/退役 | 未开始 | 最终解；先做 `WindowOptionValue` 的离线标定，不再用候选门形态 |
+| 训练集核查（2026-11-07） | **完成** | imitation2 训练集 = reference + reference-101 各 5 拷贝，留出集未泄漏；默认 sets 改 `TrainSets`；报告补 `Sets`/哈希；按当前代码重训哈希不同，不可逐字节复现 |
+| P2a 离线标定 | 未开始（设计见 §3 P2） | 先于任何线上改动；中位 ΔR < 0.3% 即关闭 |
+| P2b 价值上线 | 未排期 | P2a 通过才开始 |
+| Gate 汇总器 / CI 首次实跑 | 未开始（§3 末节） | 不改变 AI 行为，先于 P2b |
 
-结论：全门（Apex/DoT/窗口类）是“候选域删动作”形态的净负；三子集（诗心/碎心/锚）在真实轴与入包 R 上都正。保留三子集，不再加全门；P1 的三条路线（排程 fallback、特征同源、41 维）都已负结果，不再重试。下一步直接做 P2：先把 `WindowOptionValue` 用离线配对 rollout 标定出来，再决定是否进叶节点。
+结论：全门（Apex/DoT/窗口类）是“候选域删动作”形态的净负；三子集（诗心/碎心/锚）在真实轴与入包 R 上都正。保留三子集，不再加全门；P1 的三条路线（排程 fallback、特征同源、41 维）与“KPI 选模型”都已负结果，不再重试。下一步只有 P2a 离线标定（不写线上代码），并行补 gate 汇总器与 CI 实跑；P2a 中位 ΔR < 0.3% 时整个 AI 训练线收口。
 
 ## 6. 不做的事
 

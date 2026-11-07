@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AEAssist.ACR.BardAI.Runtime;
@@ -36,7 +36,16 @@ public sealed record DirectiveTrainReport(
     IReadOnlyList<DirectiveTrainRound> Rounds_,
     string ModelPath,
     string DatasetPath,
-    IReadOnlyList<string> Deviations);
+    IReadOnlyList<string> Deviations,
+    IReadOnlyList<DirectiveTrainSet> Sets,
+    bool HeldOutInTraining,
+    int FeatureLength,
+    string FeatureHash,
+    string ModelHash,
+    string DatasetHash);
+
+/// <summary>训练实际用到的一个集合：集合名与取到的 parse 排名（复核训练集有没有混入留出集）。</summary>
+public sealed record DirectiveTrainSet(string Set, IReadOnlyList<int> Ranks);
 
 /// <summary>
 /// `two-layer-train`：反事实 DAgger 训练 L2 位策略（计划 §4.2 的 T3 主回路）。
@@ -67,7 +76,8 @@ internal static class TwoLayerTrainCommand
     public static int Run(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        var sets = new[] { LearnedPolicyConstants.HeldOutSet };
+        // 默认只用训练集；留出集必须显式 --sets 传入，且会在报告里标 HeldOutInTraining。
+        var sets = LearnedPolicyConstants.TrainSets.ToArray();
         int copies = 1;
         int probes = 2;
         int hold = 4;
@@ -156,8 +166,16 @@ internal static class TwoLayerTrainCommand
                 parses.Add((set, parse));
         }
 
+        var heldOutInTraining = sets.Contains(LearnedPolicyConstants.HeldOutSet, StringComparer.Ordinal);
+        if (heldOutInTraining)
+            Console.Error.WriteLine($"warning: held-out set '{LearnedPolicyConstants.HeldOutSet}' is in the training sets; eval on it is no longer held out.");
+        var usedSets = parses
+            .GroupBy(entry => entry.Set, StringComparer.Ordinal)
+            .Select(group => new DirectiveTrainSet(group.Key, group.Select(entry => entry.Parse.Rank).ToArray()))
+            .ToArray();
+
         if (teacher is "g1")
-            return RunImitation(parses, epochs, modelPath, datasetPath, reportPath, probes, hold, minDelta);
+            return RunImitation(parses, epochs, modelPath, datasetPath, reportPath, probes, hold, minDelta, usedSets, heldOutInTraining);
 
         var samples = new List<DirectiveSample>();
         var net = File.Exists(modelPath) && DirectiveNet.TryParse(File.ReadAllText(modelPath), out var loaded) && loaded is not null
@@ -218,13 +236,29 @@ internal static class TwoLayerTrainCommand
             Rounds_: readings,
             ModelPath: RepositoryPath.Display(modelPath),
             DatasetPath: RepositoryPath.Display(datasetPath),
-            Deviations: Deviations());
+            Deviations: Deviations(),
+            Sets: usedSets,
+            HeldOutInTraining: heldOutInTraining,
+            FeatureLength: DirectiveFeatures.Length,
+            FeatureHash: FeatureLayoutHash(),
+            ModelHash: FileSha256(modelPath),
+            DatasetHash: FileSha256(datasetPath));
 
         File.WriteAllText(reportPath, JsonSerializer.Serialize(report, JsonOptions));
         Console.WriteLine($"model={RepositoryPath.Display(modelPath)} dataset={RepositoryPath.Display(datasetPath)}");
         Console.WriteLine($"out={RepositoryPath.Display(reportPath)}");
         return samples.Count == 0 ? 1 : 0;
     }
+
+    // 特征布局指纹：状态量 + Gain 槽个数；特征增减维时它变，旧模型/旧数据集一眼对不上。
+    private static string FeatureLayoutHash() =>
+        FitHash(string.Create(
+            CultureInfo.InvariantCulture,
+            $"directive-features;state={DirectiveFeatures.StateCount};gain={DirectiveFeatures.GainCount}"));
+
+    // 产物文件的 SHA256（大写十六进制），与 Get-FileHash 的读数直接可比。
+    private static string FileSha256(string path) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
 
     private static DirectiveNet DirectivesFit(
         List<DirectiveSample> samples,
@@ -279,7 +313,9 @@ internal static class TwoLayerTrainCommand
         string reportPath,
         int probes,
         int hold,
-        double minDelta)
+        double minDelta,
+        IReadOnlyList<DirectiveTrainSet> usedSets,
+        bool heldOutInTraining)
     {
         var samples = new List<DirectiveSample>();
         var ratios = new List<double>();
@@ -314,7 +350,13 @@ internal static class TwoLayerTrainCommand
             Rounds_: [round],
             ModelPath: RepositoryPath.Display(modelPath),
             DatasetPath: RepositoryPath.Display(datasetPath),
-            Deviations: Deviations());
+            Deviations: Deviations(),
+            Sets: usedSets,
+            HeldOutInTraining: heldOutInTraining,
+            FeatureLength: DirectiveFeatures.Length,
+            FeatureHash: FeatureLayoutHash(),
+            ModelHash: FileSha256(modelPath),
+            DatasetHash: FileSha256(datasetPath));
         File.WriteAllText(reportPath, JsonSerializer.Serialize(report, JsonOptions));
         Console.WriteLine($"model={RepositoryPath.Display(modelPath)} dataset={RepositoryPath.Display(datasetPath)}");
         Console.WriteLine($"out={RepositoryPath.Display(reportPath)}");

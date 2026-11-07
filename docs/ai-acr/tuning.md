@@ -14,6 +14,8 @@
 | 产物 | `src/AEAssist.ACR.BardAI/Resources/directive-policy.txt`（嵌入包，SHA256 `856D4BFF…`，与 `artifacts/two-layer/directive-policy-imitation2.txt` 逐字节相同） |
 | 格式 | 纯文本：`directive-net-v1` / `34 10` / 每行 `bias w0..w33`；`DirectiveNet.Serialize` 与 `TryParse` 逐位往返 |
 
+`two-layer-train` 默认训练集是 `LearnedPolicyConstants.TrainSets`（reference、reference-101），留出集 reference-102 必须显式传入，传入时报告 `HeldOutInTraining=true` 并在 stderr 告警。报告写 `Sets`（集合与 parse 排名）、`FeatureLength`/`FeatureHash`、`ModelHash`/`DatasetHash`（SHA256，与 `Get-FileHash` 同口径）。入包模型是 imitation2 产物，其训练集由数据集分段时长核对为 reference + reference-101 各 5 拷贝；按当前代码重训哈希已不同（见 [window-hold-plan.md](window-hold-plan.md) §1 第 6 条）。
+
 训练命令（两种教师）：
 
 ```powershell
