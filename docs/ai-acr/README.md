@@ -61,7 +61,7 @@
 | 续期价值 JSON（44 个特征、拟合值迭代、`utilityHash`） | 无（D4 已中止、代码已删） | [target-architecture.md](target-architecture.md) 只写分层 |
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
 | 效用函数的形式与五项组成 | [utility-model.md](utility-model.md)「效用函数的形式」 | 计划与目标架构只给链接 |
-| 负结果的「否定 / 未否定」对照 | [utility-model.md](utility-model.md)「负结果的正确读法」 | [negative-results.md](negative-results.md) 只留假设 / 读数 / 结论 |
+| 负结果的「否定 / 未否定」对照 | [utility-model.md](utility-model.md)「负结果的正确读法」 | [negative-results.md](negative-results.md) 只留问题 / 方法 / 结果 / 结论 |
 | 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md`、计划文档只给链接 |
 | 团辅权重 θ | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 θ |
 | DoT 倍率比阈值 R | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 R |
