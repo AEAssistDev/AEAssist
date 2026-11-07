@@ -1108,7 +1108,7 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 - 逐发通道（DeriveHawksEyePerAction，ProcScriptDeriver.cs:187）按 (动作, 自己的第几次提交) 键控，设计上不受重放漏发影响；但它的输入是 FidelityProcGrant（日志里的 packet/extraAbility 双路 join 观测，ProcScriptDeriver.cs:271-278），只在保真路径（FidelityFightRunner.cs:594、:1115）可用。
 - CN FFLogs v1 的 parse 只有 casts（无 applybuff/damage），所以 benchmark 没有 grant 流，逐发通道无法接入 benchmark。
 - 结论：benchmark 的鹰眼门只能靠 cast-only 推断，其已知误差是"约 650 次假 grant、漏 50 次真的"（ProcScriptDeriver.cs:275-276 注释），这是数据上限而非实现缺陷。
-- 含义：Refulgent 丢弃（benchmark 中占 GCD 门的 ~67%）的一大部分可能不可由 cast-only 数据修复；对齐（接受前缀）能修序号漂移，修不了推断本身的误差。
+- 含义：Refulgent 丢弃（benchmark 中占 GCD 门的 ~67%）的一大部分可能不可由 cast-only 数据修复；对齐（接受前缀）能修序号对不上，修不了推断本身的误差。
 - 待决策：是否接受 benchmark 为"cast-only 下界"并在报告中注明 proc 门的误差界，或引入 fidelity 的 grant 数据作为 m2s 的增强（需要 applybuff 日志，CN v1 不提供）。
 
 ## 对齐口径下的 m1s / lindwurm 读数（round 29，derived + 接受对齐）
