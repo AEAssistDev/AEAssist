@@ -1110,3 +1110,16 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 - 结论：benchmark 的鹰眼门只能靠 cast-only 推断，其已知误差是"约 650 次假 grant、漏 50 次真的"（ProcScriptDeriver.cs:275-276 注释），这是数据上限而非实现缺陷。
 - 含义：Refulgent 丢弃（benchmark 中占 GCD 门的 ~67%）的一大部分可能不可由 cast-only 数据修复；对齐（接受前缀）能修序号漂移，修不了推断本身的误差。
 - 待决策：是否接受 benchmark 为"cast-only 下界"并在报告中注明 proc 门的误差界，或引入 fidelity 的 grant 数据作为 m2s 的增强（需要 applybuff 日志，CN v1 不提供）。
+
+## 对齐口径下的 m1s / lindwurm 读数（round 29，derived + 接受对齐）
+
+输入集按 brd-fidelity-v1 映射：m1s = rtifacts/fflogs/reference-101（20 份中的 parse 集），lindwurm = rtifacts/fflogs/reference。两场都用 flogs-benchmark --axis=<id> --in=<dir> --allow-research（derived 路径，与 m2s/m3s/m4s 同口径）。
+
+| 场 | 输入集 | submission | dropped | delayed | sim-priced | policy | ai ratio |
+|---|---|---|---|---|---|---|---|
+| m1s | reference-101 | 96.8%（7604/7855） | 158 | 2664 | 100551 | 105000 | 1.044 |
+| lindwurm | reference | 95.9%（5762/6006） | 133 | 2163 | 75948 | 78000 | 1.027 |
+
+- 同批：两场都带 script=derived ... assumption=repertoire:full 与 cast-only hawk's-eye 读数提示。
+- 注意：此前"m1s/lindwurm 与 HEAD 逐数一致"的对照是 schedule 轴选择，输入却是 reference-102（m2s 的 parse 集）；本行才是各自输入集上的读数。
+- 读数对比：lindwurm 与 m1s 的 submission（95.9% / 96.8%）都过 95% 的提议线；m2s 88.6% 未过。
