@@ -1078,3 +1078,12 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 
 注意：m3s 仅 1 parse，不具统计意义。m2s 是双 boss 场景，剩余损耗主要是 boss 间距与队头阻塞，不是对齐问题。
 通过线（提议 ai ≥1.00 且 submission ≥95%）：m4s1/m4s2 通过；m3s 单 parse 待多 parse 复核；m2s submission 88.6% 未达。
+
+# round 24：m2s 丢弃原因拆分（对齐后，2026-11-07 22:58）
+
+- 来源：BARD_TRAINER_TRACE_REPLAY=1 的 [drop] 行（SequenceRotationHost.cs:215-216），20 条 parse 合计 2728 行。
+- 注意：trace 行数与终态 dropped=763 不对齐（约 3.58 倍，未能按 run 边界拆分），因此只用它的**占比**，不用它的绝对数。
+- 占比：oGCD 队头阻塞（就绪但超 6s 丢）39.9%；GCD 前提未满足（readyNow=False）38.5%，其中 RefulgentArrow 698/1049（鹰眼前提 OwnsStatus(128)）；oGCD 未就绪 21.6%。
+- 延迟分布：中位 6.1s（刚过阈值），p90 24s，最大 65.7s。
+- 结论：对齐之后 GCD 侧剩余损耗的最大头仍是鹰眼 proc 门（Refulgent），其次是 oGCD 队头阻塞；下一步的推荐路径是先处理 proc 门。
+- 待办：trace 需要带 run 边界标记，才能把占比换算成对齐后 763 的精确归因。
