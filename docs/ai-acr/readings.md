@@ -1095,3 +1095,9 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 - 因此 trace 的逐 run 归因在 63/64 上精确；占比（round 24 的 40/38/22）用的是全部行，对这一条差异不敏感。
 - 注意：终态 763 是每 parse 选中那一轮的丢弃数，不是 64 次 Run 的合计；trace 的 2728 是全部 Run 的合计，两者不可直接比。
 - 教训：pwsh 的 -SimpleMatch 对含方括号的模式会误报 0，应改用 .Contains(...)；stderr 经 PowerShell 捕获时首行会被包成 dotnet : 错误记录。
+
+# round 26：run #1 差 1 行的排查（2026-11-07 23:01）
+
+- 排除：一次 Run 只建一个 rotation（BardEpisodeRunner.cs:220 ResolveRotation 一次）；drop 行与 Dropped 在 SequenceRotationHost.ResolveLane（:211-218）同一分支产生，不存在"写了 trace 但没计数"的路径；差的那一行不在 run 的结尾（首尾 drop 时刻分别为 68621 与 457529 ms，分布于整段）。
+- 未解：run #1 drop 行 60 vs 标记 59，原因未定位。已与其余 63 次 Run 逐一核对一致。
+- 决定：不再追这一行。逐 run 的车道/就绪占比已由 63/64 次支撑，转入鹰眼 proc 门的改动。
