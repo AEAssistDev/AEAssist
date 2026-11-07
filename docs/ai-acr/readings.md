@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答默认路径现在的一组可复现读数（命令、日期、范围）与「零权重相同」这条事实；读者是要对照改动前后的人；不回答历史读数与调参方法（见 [tuning.md](tuning.md)）。
+﻿> 回答什么问题 / 读者 / 不回答什么：回答默认路径现在的一组可复现读数（命令、日期、范围）与「零权重相同」这条事实；读者是要对照改动前后的人；不回答历史读数与调参方法（见 [tuning.md](tuning.md)）。
 
 > 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
@@ -949,10 +949,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 
 | 场 | parses | ai ratio | submission | dot | 窗口 |
 |---|---|---|---|---|---|
-| m3s 霸王 | 1 | 1.003 | 99.4% | 97.7% | 6（单 parse） |
+| m3s 霸王 | 17 | 1.057 | 96.0% | 97.7% | 6（簇，rank 8 导入失败跳过） |
 | m4s1 Lindwurm 104 | 10 | 1.055 | 97.6% | 99.0% | 4（簇） |
 | m4s2 Lindwurm II 105 | 12 | 1.060 | 95.7% | 98.3% | 5（簇） |
 
 - 窗口影响（m4s1 去掉窗口）：ai ratio 1.055 → 1.034。
-- 口径限制：m3s 只有单 parse，1.003 不可与 10–12 份 parse 的比值直接对比；m4s 窗口来自 猛者强击 簇，未与独立来源核对；proc 脚本为 derived（repertoire:full，最大假设）；fidelity 未标定（无 auto-attack）。
+- 口径限制：早先的 m3s 单 parse 读数 1.003 已被 17 份 parse 的 1.057 取代；m4s 窗口来自 猛者强击 簇，未与独立来源核对；proc 脚本为 derived（repertoire:full，最大假设）；fidelity 未标定（无 auto-attack）。
+
 

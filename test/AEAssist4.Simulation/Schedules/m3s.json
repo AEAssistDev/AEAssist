@@ -1,40 +1,40 @@
 ﻿{
     "id":  "m3s",
     "schemaVersion":  2,
-    "title":  "CN FFLogs fight 8 (霸王, kill, single bard parse) draft",
+    "title":  "CN FFLogs zone 73 霸王 (103) bard top-17 reference; burst windows = 猛者强击 waves",
     "encounter":  103,
     "zone":  73,
     "schedule":  {
-                     "lengthMs":  642200,
+                     "lengthMs":  628300,
                      "burstWindows":  [
                                           {
-                                              "startMs":  6900,
-                                              "endMs":  27100,
+                                              "startMs":  4200,
+                                              "endMs":  29900,
                                               "mode":  "allowed"
                                           },
                                           {
-                                              "startMs":  127800,
-                                              "endMs":  148000,
+                                              "startMs":  124600,
+                                              "endMs":  154900,
                                               "mode":  "allowed"
                                           },
                                           {
-                                              "startMs":  247800,
-                                              "endMs":  268000,
+                                              "startMs":  245400,
+                                              "endMs":  275300,
                                               "mode":  "allowed"
                                           },
                                           {
-                                              "startMs":  370700,
-                                              "endMs":  390900,
+                                              "startMs":  367200,
+                                              "endMs":  395900,
                                               "mode":  "allowed"
                                           },
                                           {
-                                              "startMs":  491200,
-                                              "endMs":  511400,
+                                              "startMs":  488400,
+                                              "endMs":  516800,
                                               "mode":  "allowed"
                                           },
                                           {
-                                              "startMs":  612800,
-                                              "endMs":  633000,
+                                              "startMs":  608800,
+                                              "endMs":  628300,
                                               "mode":  "allowed"
                                           }
                                       ]
@@ -42,16 +42,16 @@
     "evidence":  [
                      {
                          "kind":  "fflogs",
-                         "reference":  "artifacts/fflogs/v2/FhHmdRazk7gvPf1b/f8/events.jsonl",
-                         "claim":  "Single bard parse (actor 8, 颜童丶). Burst windows: start = floor100(猛者强击 cast - 200), end = floor100(cast + 20000) per the m1s rule; one parse only, so no cross-parse cluster check. No targets, no dotBlacklist, no untargetable segments claimed."
+                         "reference":  "artifacts/fflogs/reference-m3s-set/reference-sequences.jsonl",
+                         "claim":  "17 top-ranked zone-73 Bard parses (rank 8 skipped: import failed). 猛者强击 casts clustered by gap \u003e20s; windows = floor100(min-200)..floor100(max+20000) per the m1s rule; lengthMs = median parse duration floored to 100 ms."
                      }
                  ],
     "unresolved":  [
                        {
-                           "id":  "single-parse-windows",
-                           "question":  "Windows come from one parse; they need a multi-parse cluster check (like m1s) before they are trusted.",
-                           "currentDefault":  "Five-to-six raging-strikes windows from this parse only.",
-                           "probe":  "Pull the top-20 parses for this boss and run the cluster rule."
+                           "id":  "downtime-and-invuln",
+                           "question":  "Untargetable or invulnerable phases are not established for 霸王; no segments claimed.",
+                           "currentDefault":  "No segments; targetable throughout.",
+                           "probe":  "Compare enemy timelines across the 17 parses."
                        }
                    ]
 }
