@@ -1019,3 +1019,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 - 必须先验证（实现前）：用一个会被拒绝的样例，确认 (a) 每个返回的 intent 恰有一次 OnSubmissionFailed 或 OnExecutionEvent；(b) 同一 lane 内 attempt 顺序与 intent 顺序一致。
 - 若 (b) 不成立，改用"在 Resolve 里记下 intent 与 row 的一对一键（动作键 + 记录序号），由 OnExecutionEvent 的 attempt 所属 intent 反查"，或直接在 Submit 路径上加 attempt-to-intent 映射。
 - 本轮未改代码（实现会改变 benchmark 读数，需先验证配对正确性）。
+
+# round 16：配对前提的探针测试（2026-11-07，未通过）
+
+- 新增 	est/AEAssist4.CombatRoutine.Tests/Scheduling/SubmissionOutcomePairingTests.cs：规则依次返回 intent 10/11/12，宿主第 2 次拒绝。
+- 已证实：被拒的 11 确实收到 OnSubmissionFailed（需在录制类上显式实现 IRotationCallbackHost.OnSubmissionFailed，普通 override 不会被调用）。
+- 未证实：终态事件只捕获到 TimedOut(seq=1)；seq=1 之后无确认事件，seq=2 无终态。原因推断为测试夹具没有产生确认动作的事件流（Source 不发 ActionEffect），attempt 超时而非确认，属夹具缺口，不是配对已被证伪。
+- AttemptId.Sequence 是 epoch 内递增计数，不是动作 id；配对必须经 intent→attempt 的显式映射，不能直接用 Sequence 当动作。
+- 结论：配对前提仍未验证。下一步：让夹具发出确认事件（ActionEffect 带 attempt 对应的动作 id），重跑；若确认事件可用，再判断 FIFO 是否成立。
+- 测试当前为红（断言失败），这是有意保留的探针；提交前需修好夹具或改为明确的 [Fact(Skip=...)] 并注明原因。
