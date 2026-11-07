@@ -14,7 +14,7 @@
 - `Scheduling/` — 调度、plan、lane、提交门与 attempt ledger，见 `Scheduling/AGENTS.md`。
 - `Rotation/` — ACR 包的发现、加载、回调门控与重载。
 - `Timeline/` — 外部 JSON 时间轴的加载、校验与解释；`CombatTimelineService`（当前 `TimelineSchedule` 快照）与 `CombatTimelineProvider`（ACR 的 `ICombatTimeline` 只读面）。
-- `Targeting/` — 帧采样发布与目标锁定。
+- `Targeting/` — 帧采样发布、目标锁定与 `Selection/` 的目标准入法则（敌对列表、视线记忆）。
 - `Ui/` — 作者 UI 声明的宿主实现。
 - `Diagnostics/` — `CombatRoutineDebugStateProvider` / `PlayerStatsDebugStateProvider` / `ActionPotencyDebugStateProvider`（`verdicts` / `stats` / `actions`；`verdicts` 门控关着时返回 `false`）、`IWorldProbe` / `WorldProbe` / `WorldProbeLines`（`WORLD` 行）。
 - `Hosting/` — `CombatRoutineHostAbilitiesFacade`：五个纯值门面，`IClock` 必填，`Log` 按包限流 20 条/秒，Dispose 后抛 `ObjectDisposedException`。
@@ -54,6 +54,8 @@
 - 跳帧是整帧的事、回调不执行（玩家非法、拷贝失败、溢出、动作采样失败、generation 变）；事件窗口无条件推进；量谱结构非法只丢分区。事件批永不导致跳帧（翻成 `CombatEventBatch.Loss`）。`OnPublished` 在 callback 之后，callback 抛异常则下帧重发。
 - 切片只在当前 callback 内有效（两台缓冲隔一帧复用）；`ConfigureActions` 按 key 稳定排序，排序即槽位顺序，超容量直接抛。
 - 目标记忆只认用户观测（`Origin == User`、ObjectId 非零、类别可识别）；territory/session 变则三槽全清。`Resolve` 只查当前帧、不改记忆，错误码只用 `TargetMissing` / `TargetUnavailable` / `InvalidTarget`。
+- `Targeting/Selection/` 是"这个目标能不能打"的默认法则：`TargetSelection`（法则本体在 Contracts，包与宿主共用同一份）、`HostileTargetAdmission`（把一次意图折成待检 ObjectId，非敌对意图直接放行）、`TargetRejectionMemory`（视线 562 的短窗口记忆，只记 562 不记 566）。
+- 强制点在 `IActionExecutionHost.Freeze`：倒计时只许当前选中目标（不要求敌对分类，队友除外），其余时间只许敌对列表成员或当前目标；只否同一个 ObjectId，绝不重选替代。
 - 不直接调 Dalamud / FFXIVClientStructs。`default(ResolvedActionTarget)` 的 `Kind` 与 `ObjectId` 都是 0；`default(TargetResolution)` 是"失败但 ErrorCode 为 None"，判成败用 `Succeeded`；`TryReadLiveEntity` 默认只扫 256 个实体。
 
 ## Ui：作者声明的宿主实现

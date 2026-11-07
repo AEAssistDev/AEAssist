@@ -52,4 +52,6 @@ public readonly record struct FramePublishDiagnostics(
     // 最近一次离谱读数的字段身份（同一帧里多个字段离谱时是最后查到的那个）。
     GaugeAnomalyField GaugeAnomaly,
     // 最近一次离谱读数的取值。
-    int GaugeAnomalyValue);
+    int GaugeAnomalyValue,
+    // 因敌对列表分区拷贝失败而跳过的帧数（来源声明支持这张表，但这一帧读不出来）。
+    long SkippedEnemyListFault = 0);

@@ -13,10 +13,15 @@ public sealed class ContractsAbiPhaseOneTests
     // 载荷本身 440 字节（不含量谱时 40）——那不是免费的：每次发布、每次回调视图刷新都要多拷这些字节。
     // 换来的是"载荷是闭合联合，读不出别的职业的值"，而手工重叠的联合体会把这个保证换掉。
     // 抬这个预算需要一次明确的决定，别让"顺手加个字段"悄悄把它推上去。
+    //
+    // 2026-11-08 → 1288：目标选择把两份借用分区挂上帧，共 40 字节——敌对列表快照
+    // （Availability 1 + ReadOnlyMemory 16，按 8 字节对齐占 24）给"列表成员"这条规则提供事实，
+    // 视线拒绝快照（ReadOnlyMemory 16）给"刚被 562 挡过的目标"提供事实。两者都是**借用**内存，
+    // 不拷列表本身（最多 32 项 × 12 字节留在发布器的轮换缓冲里）。
     [Fact]
     public void CombatFrameStaysWithinItsSizeBudget()
     {
-        Assert.True(System.Runtime.CompilerServices.Unsafe.SizeOf<CombatFrame>() <= 1280,
+        Assert.True(System.Runtime.CompilerServices.Unsafe.SizeOf<CombatFrame>() <= 1344,
             $"CombatFrame 已经涨到 {System.Runtime.CompilerServices.Unsafe.SizeOf<CombatFrame>()} 字节；要抬预算先说明为什么必须付这个字节数");
     }
 

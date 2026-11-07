@@ -12,7 +12,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 与"这个 section 现在没内容"必须分得开——前者让人去读源码，后者让人去读状态。
 public sealed class DebugRpcCombatSectionsTests
 {
-    private static readonly string[] Expected = ["config", "frame", "identity", "scheduler", "state", "verdicts", "window"];
+    private static readonly string[] Expected = ["config", "frame", "identity", "scheduler", "state", "targetSelection", "verdicts", "window"];
 
     [Fact]
     public void EverySectionIsEmittedWithClassifiedKeys()

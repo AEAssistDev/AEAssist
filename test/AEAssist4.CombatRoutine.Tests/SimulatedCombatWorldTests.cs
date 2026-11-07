@@ -1810,6 +1810,57 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(390_000, FightSchedules.DurationFor(schedule));
     }
 
+    // 敌对列表默认由"在场、敌对、未死"的实体推出：时间轴目标因此自动入列，
+    // 模拟器/FFLogs 重放/机制轴不用各写一份"谁算敌人"。
+    [Fact]
+    public void EnemyListDefaultsToHostileLivingEntitiesAndCanBeOverridden()
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetEntities([Dummy(TargetObjectId), Dummy(8)]);
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            Assert.True(frame.EnemyList.IsAvailable);
+            Assert.Equal(2, frame.EnemyList.Entries.Length);
+            Assert.True(frame.EnemyList.Contains(TargetObjectId));
+            Assert.True(frame.EnemyList.Contains(8));
+        }));
+
+        world.SetEnemyList([TargetObjectId]);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            Assert.True(frame.EnemyList.IsAvailable);
+            Assert.Equal(1, frame.EnemyList.Entries.Length);
+            Assert.True(frame.EnemyList.Contains(TargetObjectId));
+            Assert.False(frame.EnemyList.Contains(8));
+        }));
+
+        // 显式空列表 = 真的没有敌人（与"来源不支持"是两件事）。
+        world.SetEnemyList([]);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            Assert.True(frame.EnemyList.IsAvailable);
+            Assert.Equal(0, frame.EnemyList.Entries.Length);
+        }));
+    }
+
+    // 真机由 562 回答视线；世界侧用声明模拟同一件事，`CheckActionRange` 报同码。
+    [Fact]
+    public void DeclaredLineOfSightBlockedTurnsTheRangeCheckIntoTheSameCode()
+    {
+        var world = new SimulatedCombatWorld();
+        world.Declare(SimulatedActionSpec.Gcd(BurstShotId));
+        world.SetEntities([Dummy(TargetObjectId)]);
+        var target = ResolvedActionTarget.ForObjectId(TargetObjectId);
+
+        Assert.Equal(ActionRangeCheck.Ok, world.CheckActionRange(BurstShotId, target));
+        world.DeclareLineOfSightBlocked(TargetObjectId, true);
+        Assert.Equal(ActionRangeCheck.LineOfSightBlocked, world.CheckActionRange(BurstShotId, target));
+        world.DeclareLineOfSightBlocked(TargetObjectId, false);
+        Assert.Equal(ActionRangeCheck.Ok, world.CheckActionRange(BurstShotId, target));
+    }
+
     // boss 轴目录的源路径（与机制 profile 同法：从仓库源码树读，不依赖输出目录）。
     internal static string SchedulesSourceDirectory
     {

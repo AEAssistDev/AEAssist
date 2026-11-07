@@ -13,6 +13,17 @@
 - **WHEN** 宿主调用任一接收 `CombatFrame` 的 package callback
 - **THEN** callback 在返回前可读取完整一致的当前帧数据，返回后不得保留 frame 或集合引用
 
+### Requirement: 分区不可用不等于空集合
+frame 的每个分区 SHALL 能区分"本次为空"与"来源不支持/读不到"。实体、小队、状态等必需分区读不到时宿主 SHALL 不发布该帧；可选分区（敌对列表、视线拒绝记忆）SHALL 用显式可用性标记，未标记为可用时使用方 SHALL NOT 把空内容当作"确实没有"。
+
+#### Scenario: 来源不支持敌对列表
+- **WHEN** 帧来源不实现敌对列表读取
+- **THEN** 帧里该分区标记为不可用，使用方据此退化为不依赖列表的规则，而不是认为"没有敌人"
+
+#### Scenario: 支持但读取失败
+- **WHEN** 帧来源声明支持敌对列表而本帧读取失败
+- **THEN** 宿主跳过本帧，不发布一份列表为空却标记为可用的帧
+
 ### Requirement: 稳定容量后的正常 Update 为零托管分配
 预热和容量稳定后，正常 Update 的 frame 发布与读取 SHALL 产生 `0 B/update` 托管 GC allocation。严格只读语义 SHALL 通过 callback 生命周期及宿主固定容量存储保证，不得为此引入公共关联标识、lease、version 或运行时过期检查。
 

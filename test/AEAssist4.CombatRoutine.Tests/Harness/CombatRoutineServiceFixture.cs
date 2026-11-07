@@ -37,6 +37,8 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
     public const uint DataIdOfB = 200;
     // catalog 里那条动作的实际 id。
     public const uint ActualActionId = 1;
+    // 第二条动作：目录声明 Friendly，用来证明"非敌对意图不过目标准入闸门"。
+    public const uint FriendlyActionId = 2;
 
     private readonly CombatFramePublisher _publisher;
     private readonly PackageRotationProxy _rotation;
@@ -50,7 +52,7 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
             Probe = new ProbeSettings { Enabled = false }
         };
         Service = new CombatRoutineService(
-            CombatRoutineServiceStubs.Action(),
+            CombatRoutineServiceStubs.Action(() => RangeCheck),
             CombatRoutineServiceStubs.Aura(),
             CombatRoutineServiceStubs.Client(),
             this,
@@ -79,6 +81,9 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
     // 采样那一刻的钩子：实体分区刚拷进缓冲时调用。回收落在这个点上，快照里就还是旧的那个单位。
     public Action? AfterSampled { get; set; }
 
+    // `CheckActionRange` 的回答。默认 Ok；测试视线阻挡时切成 LineOfSightBlocked。
+    public ActionRangeCheck RangeCheck = ActionRangeCheck.Ok;
+
     // 把槽位换成另一个实体（模拟 actor 槽位回收）。
     public void Recycle(uint dataId)
     {
@@ -99,7 +104,15 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
 
     public static EntitySnapshot Enemy(ulong objectId, uint dataId) => new(objectId, dataId, CombatEntityCategory.Hostile, default, 1, 0, null, null, null, null, true, true, false, null, null, null, null, null, null);
 
+    // 非敌对但可选中的单位：训练假人 / 友好 NPC 的形状。
+    public static EntitySnapshot Friendly(ulong objectId, uint dataId) => new(objectId, dataId, CombatEntityCategory.Friendly, default, 1, 0, null, null, null, null, true, false, false, null, null, null, null, null, null);
+
+    // 队友：分类与敌对事实都不是敌对，但玩家可以指着他。
+    public static EntitySnapshot Member(ulong objectId, uint dataId) => new(objectId, dataId, CombatEntityCategory.PartyMember, default, 1, 0, null, null, null, null, true, false, false, null, null, null, null, null, null);
+
     public static ActionIntent OgcdAt(ulong objectId) => new(new("recycled"), ContractActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.ForObjectId(objectId), Source: "test");
+
+    public static ActionIntent FriendlyOgcdAt(ulong objectId) => new(new("friendly"), ContractActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.ForObjectId(objectId), Source: "test");
 
 
     private PackageRotationProxy InstallRotation()
@@ -107,7 +120,10 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
         var sessionKey = PackageSessionKey.Create("recycled");
         var registry = new PackageInvocationRegistry();
         registry.RegisterSession(sessionKey, () => { });
-        var catalog = new ActionCatalog([new(new("recycled"), ContractActionKind.Ogcd, ActualActionId, ActionTargetCompatibility.Hostile, false)]);
+        var catalog = new ActionCatalog([
+            new(new("recycled"), ContractActionKind.Ogcd, ActualActionId, ActionTargetCompatibility.Hostile, false),
+            new(new("friendly"), ContractActionKind.Ogcd, FriendlyActionId, ActionTargetCompatibility.Friendly, false)
+        ]);
         ResolverCallback resolve = (_, _) => ResolverResult.Execute(OgcdAt(Slot));
         // 全限定：`AEAssist4.CombatRoutine` 命名空间（Core）里也有个 `Rotation` 类型，
         // 简名会被解析到它身上（`Create` 的签名不同，报的是 CS1501）。
@@ -143,7 +159,33 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
     }
 
     public CombatFrameHeader ReadHeader(long sampledAtMs) => new(sampledAtMs, 1, 1);
-    public long MonotonicTimeMs => 1_000;
+    // 帧时钟。默认 1000；测 TTL 的用例把它拨到过期前后。
+    public long NowMs = 1_000;
+    public long MonotonicTimeMs => NowMs;
+    // 帧上的当前目标。默认就是夹具那个敌人，与 `ReadPlayer` 的 `CurrentTargetObjectId` 同一口径。
+    public ulong? CurrentTargetObjectId = Slot;
+    // 倒计时剩余毫秒；null = 不在倒计时。
+    public long? CountdownMs;
+    // 敌对列表是否报"支持"。false 时帧上是 Unavailable（列表规则不生效）。
+    public bool EnemyListSupported;
+    public List<EnemyListEntry> EnemyList { get; } = [];
+    public bool TryReadCurrentTarget(out CurrentTargetSnapshot target) { target = new(CurrentTargetObjectId); return true; }
+    public bool TryReadEncounter(out EncounterSnapshot encounter)
+    {
+        // 在战斗中、没有战斗时长/副本信息：这一层只关心倒计时与 InCombat，其余事实给默认值。
+        encounter = new EncounterSnapshot(true, 0, CountdownMs, 1, null, DutyState.InProgress, 0, false, false, false, null);
+        return true;
+    }
+    public bool SupportsEnemyList => EnemyListSupported;
+    public bool TryCopyEnemyList(Span<EnemyListEntry> destination, out int count)
+    {
+        count = EnemyList.Count;
+        for (var index = 0; index < Math.Min(count, destination.Length); index++)
+            destination[index] = EnemyList[index];
+        return true;
+    }
+    // 把实体表换成给定内容（测试非敌对当前目标、队友等形状）。
+    public void SetEntities(params EntitySnapshot[] entities) { ObjectTable.Clear(); ObjectTable.AddRange(entities); }
     public PlayerSnapshot? ReadPlayer() => new(ActorId, JobId.Bard, 100, default, 0, 100, 100, 10_000, 10_000, IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null, IsDead: false, InCombat: true, CurrentTargetObjectId: Slot);
     public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count)
     {
@@ -174,10 +216,10 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
 // 不列出就是"这条用例不需要它"，不是"它等于默认值"。
 internal static class CombatRoutineServiceStubs
 {
-    public static IMemApiAction Action() => Proxy<IMemApiAction>((method, _) => method.Name switch
+    public static IMemApiAction Action(Func<ActionRangeCheck>? rangeCheck = null) => Proxy<IMemApiAction>((method, _) => method.Name switch
     {
         "IsUnlocked" or "IsLevelEnough" or "IsReady" => true,
-        "CheckActionRange" => ActionRangeCheck.Ok,
+        "CheckActionRange" => rangeCheck?.Invoke() ?? ActionRangeCheck.Ok,
         _ => DispatchProxyStub.Default(method.ReturnType)
     });
 

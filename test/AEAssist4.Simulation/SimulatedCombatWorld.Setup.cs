@@ -116,6 +116,8 @@ public sealed partial class SimulatedCombatWorld
         // 窄口子的两组原始事实确实是场景自己声明的（`DeclareOmnidirectional`/`DeclareActionUsable`），跟着一起清。
         _omnidirectionalCount = 0;
         _actionUsableCount = 0;
+        // 敌对列表与视线阻挡同样是场景声明：上一场挡住的目标不该跟着进这一场。
+        ResetEnemyList();
         // 累积规则也是声明，与技能表同一待遇：不清的话"同一 setup → 同一起点"在规则这一层不成立。
         _gaugeRuleCount = 0;
         // 伤害修正与伤害账也归零：上一场的增伤/累计伤害不该算进这一场。

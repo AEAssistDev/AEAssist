@@ -46,6 +46,17 @@
 - **WHEN** frame 中目标有效但提交前 live 对象表已不存在该 `ObjectId`
 - **THEN** 最终验证失败且本次提交不调用游戏动作 API
 
+### Requirement: 提交前准入只否决、不重选
+宿主 SHALL 在锁定目标之后、提交之前按目标选择法则否决敌对意图：被否决时 SHALL 返回 `TargetUnavailable`，且 SHALL NOT 重新解析、替换实体或改成"退而求其次打另一个"。准入 SHALL 只作用于敌对意图；目录声明为非敌对的动作 SHALL NOT 被该规则拦截。
+
+#### Scenario: 目标不在敌对列表
+- **WHEN** 一个敌对意图锁定了一个不在本帧敌对列表、也不是当前选中目标的 `ObjectId`
+- **THEN** 冻结失败并返回 `TargetUnavailable`，调度器不会尝试其他目标
+
+#### Scenario: 治疗动作
+- **WHEN** 一个目录声明为友方的动作指向队友
+- **THEN** 准入规则不介入，动作照常进入射程与视线校验
+
 ### Requirement: 目标解析使用统一动作错误码
 目标解析 SHALL 是动作执行流程的一步。失败 SHALL 返回 `ActionExecutionResult.Error(ErrorCode)`；`ErrorCode` SHALL 是封闭、稳定、与显示文本解耦的错误码枚举，至少覆盖 `TargetMissing`、`TargetUnavailable`、`SourceUnavailable` 和 `InvalidTarget`。公共结果 SHALL 只携带成功标志、该枚举值与尝试 id，SHALL NOT 包含任意动态错误字符串；宿主 MAY 根据 code 本地化显示文本。系统 SHALL NOT 定义独立的目标失败模型。
 

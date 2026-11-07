@@ -22,6 +22,11 @@ public interface ICombatFrameSnapshotSource
     bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries, Span<ActionStateSnapshot> destination, out int count) { count = 0; return false; }
     bool TryReadUserTargetObservation(out UserTargetObservation observation) { observation = default; return false; }
 
+    // 敌对列表分区（游戏"敌人列表"）。默认**不支持**：帧上会报 Unavailable，列表相关的规则不生效——
+    // 读不到整张表与"表里没有敌人"是两件事，前者不许伪装成后者。
+    bool SupportsEnemyList => false;
+    bool TryCopyEnemyList(Span<EnemyListEntry> destination, out int count) { count = 0; return false; }
+
     // 该帧确实发布出去后的回调（跳帧不调用）。
     // 来源可以据此清理"只在被投递后才算送达"的状态：CopyEvents 在决定跳帧之前就会被调用，
     // 如果来源在那时就消费掉事件，一次跳帧就永久丢掉一次确认。
@@ -46,6 +51,8 @@ public sealed class CombatFramePublisher
 {
     private readonly ICombatFrameSnapshotSource _source;
     private readonly TargetMemory _memory;
+    // 视线拒绝记忆：宿主在提交失败时写，每帧随帧发布；null 表示宿主没有这一路（帧上 BlockedTargets 恒空）。
+    private readonly TargetRejectionMemory? _rejections;
     private readonly Buffer[] _buffers;
     private int _next;
     private long _windowEndMs;
@@ -56,14 +63,15 @@ public sealed class CombatFramePublisher
     private long _verifiedGeneration;
     private FramePublishDiagnostics _diagnostics;
 
-    public CombatFramePublisher(ICombatFrameSnapshotSource source, TargetMemory memory, int entityCapacity = 256, int partyCapacity = 8, int statusCapacity = 512, int eventCapacity = 256, IReadOnlyList<ActionSamplerEntry>? declaredActions = null, int actionStateCapacity = 256)
+    public CombatFramePublisher(ICombatFrameSnapshotSource source, TargetMemory memory, int entityCapacity = 256, int partyCapacity = 8, int statusCapacity = 512, int eventCapacity = 256, IReadOnlyList<ActionSamplerEntry>? declaredActions = null, int actionStateCapacity = 256, int enemyListCapacity = 64, int blockedTargetCapacity = 16, TargetRejectionMemory? rejections = null)
     {
         _source = source;
         _memory = memory;
+        _rejections = rejections;
         _buffers =
         [
-            new Buffer(entityCapacity, partyCapacity, statusCapacity, eventCapacity, actionStateCapacity),
-            new Buffer(entityCapacity, partyCapacity, statusCapacity, eventCapacity, actionStateCapacity)
+            new Buffer(entityCapacity, partyCapacity, statusCapacity, eventCapacity, actionStateCapacity, enemyListCapacity, blockedTargetCapacity),
+            new Buffer(entityCapacity, partyCapacity, statusCapacity, eventCapacity, actionStateCapacity, enemyListCapacity, blockedTargetCapacity)
         ];
         if (declaredActions is { } actions)
             ConfigureActions(actions);
@@ -124,6 +132,18 @@ public sealed class CombatFramePublisher
         if (statusCount > buffer.Statuses.Length)
             return Skip(counters => counters with { SkippedCapacityOverflow = counters.SkippedCapacityOverflow + 1 });
 
+        // 敌对列表分区：来源声明不支持时报 Unavailable（读不到 ≠ 空），此时列表相关的规则不生效；
+        // 声明支持但这一帧读不出来，按既有口径——整帧跳过，绝不发布"0 个敌人"的假帧。
+        var enemyList = new EnemyListSnapshot(Availability.Unavailable, default);
+        if (_source.SupportsEnemyList)
+        {
+            if (!_source.TryCopyEnemyList(buffer.EnemyList, out var enemyCount) || enemyCount < 0)
+                return Skip(counters => counters with { SkippedEnemyListFault = counters.SkippedEnemyListFault + 1 });
+            if (enemyCount > buffer.EnemyList.Length)
+                return Skip(counters => counters with { SkippedCapacityOverflow = counters.SkippedCapacityOverflow + 1 });
+            enemyList = new EnemyListSnapshot(Availability.Available, buffer.EnemyList.AsMemory(0, enemyCount));
+        }
+
         var plan = Volatile.Read(ref _plan);
         ReadOnlyMemory<ActionStateSnapshot> actionStates;
         if (plan.Entries.Length == 0)
@@ -177,6 +197,8 @@ public sealed class CombatFramePublisher
         var statusIndex = StatusIndex.Build(buffer.StatusIndexBuckets, buffer.StatusIndexNext, buffer.Statuses.AsSpan(0, statusCount));
 
         // ExecutionWindow/两份历史由 scheduler 在包侧回调前补齐；发布帧只承载采样面。
+        // 视线拒绝记忆没有"可用性"这一档：宿主没喂过它就是空的，空就是真的没有。
+        var blockedCount = _rejections?.Snapshot(buffer.BlockedTargets, header.SampledAtMs) ?? 0;
         var frame = new CombatFrame(
             header,
             playerValue,
@@ -193,7 +215,11 @@ public sealed class CombatFramePublisher
             default,
             _memory.Snapshot,
             plan.Index,
-            statusIndex);
+            statusIndex)
+        {
+            EnemyList = enemyList,
+            BlockedTargets = buffer.BlockedTargets.AsMemory(0, blockedCount)
+        };
         callback(frame);
         Published();
         // 只在真正投递之后才让来源清掉待投递事件；callback 抛异常时不会走到这里，事件下帧重发。
@@ -430,13 +456,15 @@ public sealed class CombatFramePublisher
     // 内部结构：轮换缓冲（各分区快照数组）。
     private sealed class Buffer
     {
-        public Buffer(int entityCapacity, int partyCapacity, int statusCapacity, int eventCapacity, int actionStateCapacity)
+        public Buffer(int entityCapacity, int partyCapacity, int statusCapacity, int eventCapacity, int actionStateCapacity, int enemyListCapacity, int blockedTargetCapacity)
         {
             Entities = new EntitySnapshot[entityCapacity];
             Party = new PartyMemberSnapshot[partyCapacity];
             Statuses = new StatusSnapshot[statusCapacity];
             Events = new CombatEvent[eventCapacity];
             ActionStates = new ActionStateSnapshot[actionStateCapacity];
+            EnemyList = new EnemyListEntry[enemyListCapacity];
+            BlockedTargets = new BlockedTarget[blockedTargetCapacity];
             // 状态索引跟着缓冲走：两块的索引互不干扰，每帧原地重建自己那一份。
             StatusIndexBuckets = new int[StatusIndex.TableSize(statusCapacity)];
             StatusIndexNext = new int[statusCapacity];
@@ -447,6 +475,8 @@ public sealed class CombatFramePublisher
         public StatusSnapshot[] Statuses { get; }
         public CombatEvent[] Events { get; }
         public ActionStateSnapshot[] ActionStates { get; }
+        public EnemyListEntry[] EnemyList { get; }
+        public BlockedTarget[] BlockedTargets { get; }
         public int[] StatusIndexBuckets { get; }
         public int[] StatusIndexNext { get; }
     }

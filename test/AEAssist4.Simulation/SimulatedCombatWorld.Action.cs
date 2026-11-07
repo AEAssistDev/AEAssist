@@ -87,11 +87,13 @@ public sealed partial class SimulatedCombatWorld
         if (!TryReadLiveEntity(frozenTarget.ObjectId, out var entity) || entity.PositionYalms is not { } position)
             return ActionRangeCheck.TargetUnresolved;
 
-        // 永远不报 LineOfSightBlocked：模拟环境里没有视线这个概念，凭空造一个只会让 ACR 走一条
-        // 真机上不成立的分支。几何也只算到"够不够远"这一档，不扣碰撞箱半径。
-        return Vector3.Distance(_player.PositionYalms, position) <= spec.RangeYalms
-            ? ActionRangeCheck.Ok
-            : ActionRangeCheck.OutOfRange;
+        // 几何只算到"够不够远"这一档，不扣碰撞箱半径：先判超距，再判声明过的视线阻挡
+        // （真机上这两件事由 `GetActionInRangeOrLoS` 分别报 566 / 562）。
+        if (Vector3.Distance(_player.PositionYalms, position) > spec.RangeYalms)
+            return ActionRangeCheck.OutOfRange;
+        return IsLineOfSightBlocked(frozenTarget.ObjectId)
+            ? ActionRangeCheck.LineOfSightBlocked
+            : ActionRangeCheck.Ok;
     }
 
     public float GetActionRange(uint spellId) => TryFindSpec(spellId, out var spec) ? spec.RangeYalms : 0f;

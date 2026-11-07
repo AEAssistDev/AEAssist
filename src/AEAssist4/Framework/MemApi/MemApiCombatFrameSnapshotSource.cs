@@ -8,6 +8,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -390,6 +391,38 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             objectId,
             GetCategory(target),
             MonotonicTimeMs);
+        return true;
+    }
+
+    // 敌对列表这张表只有 `UIState.Hater` 能回答（Dalamud 侧没有等价 API）。它固定 32 槽、每项只有
+    // EntityId 与仇恨值：可选中/距离/血量在实体表里，视线只能由提交时的 `CheckActionRange` 回答，
+    // 所以这里只搬原始事实，不在这里下任何"能不能打"的结论（见 `MemApi/AGENTS.md` 的窄口子先例）。
+    public bool SupportsEnemyList => true;
+
+    public unsafe bool TryCopyEnemyList(Span<EnemyListEntry> destination, out int count)
+    {
+        count = 0;
+        // 未登录时列表必然为空：这是真实答案，不是读失败。
+        if (!clientState.IsLoggedIn)
+            return true;
+
+        var ui = UIState.Instance();
+        if (ui == null)
+            return false;
+
+        var haters = ui->Hater.Haters;
+        var total = Math.Min(haters.Length, Math.Max(0, ui->Hater.HaterCount));
+        for (var index = 0; index < total; index++)
+        {
+            var entityId = haters[index].EntityId;
+            if (entityId == 0)
+                continue;
+            // 容量不够按来源故障处理：发布侧会整帧跳过，绝不发半张表（"集合为空即确实为空"的反面）。
+            if (count >= destination.Length)
+                return false;
+            destination[count++] = new EnemyListEntry(entityId, haters[index].Enmity);
+        }
+
         return true;
     }
 

@@ -276,9 +276,11 @@ public sealed class BardTwoLayerResolver
         if (_observation.State.IsDead)
             return ResolverResult.NoDecision;
 
-        // GCD lane 的每一条都对敌：没有可攻击目标就一律不出手（倒计时归零后的开怪窗口会让 resolver
-        // 在战斗外跑起来，那时没选中目标就只剩一串拒绝）。
-        if (!FrameQuery.HasAttackableTarget(frame))
+        // GCD lane 的每一条都对敌：没有任何**被准入**的目标就一律不出手（倒计时只允许当前选中目标；
+        // 其余时间只允许敌对列表成员或当前目标）。判据与宿主共用 `TargetSelection`，不另写一份——
+        // 各写一份就会出现"包想打、宿主每帧拒"的静默空转（倒计时归零后的开怪窗口尤其明显）。
+        Span<ulong> admitted = stackalloc ulong[1];
+        if (TargetSelection.Collect(frame, admitted) == 0)
             return ResolverResult.NoDecision;
 
         var directive = Direct(in config, PlanActionKind.Gcd);

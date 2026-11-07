@@ -630,7 +630,7 @@ public sealed class BardStateProjector
     }
 
     /// <summary>
-    /// 把帧上其余**敌对、可选中、未死**的实体按最大血量降序补进空闲槽位。
+    /// 把帧上其余**被目标准入放行**的敌对实体按最大血量降序补进空闲槽位。
     ///
     /// <para>
     /// 用户提出实际战斗可能有多个目标、但通常第 3 个起是临时小怪，且要求
@@ -644,9 +644,9 @@ public sealed class BardStateProjector
     /// 用 `ObjectId` 当决胜键是确定的，且同一场战斗里它不变。
     /// </para>
     /// <para>
-    /// 判据是"敌对 + 可选中 + 未死"，与 <c>FrameQuery.CountHostileHits</c> 同口径。
-    /// **不等同于 `IsAttackable`**：后者还要求这个槽位是当前目标或焦点
-    /// （见 <c>BardTarget.IsAttackable</c>），而这里要的正是"其余那些"。
+    /// 判据是宿主的目标选择法则（<c>TargetSelection.Admit</c>）：敌对、可选中、未死，且倒计时只认当前选中目标、
+    /// 其余时间只认敌对列表成员或当前目标。**过滤走宿主法则、排序是职业策略**——两边各写一份判据就会出现
+    /// "包想打、宿主每帧拒"的静默空转。
     /// </para>
     /// </summary>
     private void AddRemainingTargets(ICombatFrame frame, ref PlannerState state, long nowMs)
@@ -665,7 +665,7 @@ public sealed class BardStateProjector
         for (var index = 0; index < entities.Length && count < capacity; index++)
         {
             var entity = entities[index];
-            if (entity.IsHostile != true || entity.IsTargetable != true || entity.IsDead == true)
+            if (TargetSelection.Admit(frame, entity.ObjectId) != TargetAdmission.Admitted)
                 continue;
             if (AlreadyProjected(ref state, entity.ObjectId))
                 continue;

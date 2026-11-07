@@ -56,6 +56,8 @@
 - 不做伤害公式、不把 ledger 伤害扣进 HP：血量只按场景声明的量增减，未声明血量的实体不吃伤害。静态数据不进世界，世界不出现具体职业的数值上界。
 - 不模拟队友的真实技能与目标选择，队友只有一条 DPS 曲线。
 - 不读 Dalamud 实现与游戏内存；射程按 `distance <= RangeYalms` 直比（射程 0 的自施技对敌人不判红，`TargetCompatibility` 必须照真机语义声明）。
+- 敌对列表（`SimulatedCombatWorld.EnemyList.cs`）默认由"在场 + `IsHostile` + 未死"的实体推出，时间轴目标因此自动入列；`SetEnemyList` 是显式覆盖（空数组 = 真的没有敌人，与"来源不支持"是两件事），`Reset` 清回默认。
+- `DeclareLineOfSightBlocked` 让 `CheckActionRange` 报与真机相同的 `LineOfSightBlocked`；不声明时世界照旧不造视线概念。
 
 ## 验证
 

@@ -25,6 +25,7 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
     private const string WindowSection = "window";
     private const string SchedulerSection = "scheduler";
     private const string VerdictsSection = "verdicts";
+    private const string TargetSelectionSection = "targetSelection";
     private const string ConfigSection = "config";
 
     public IReadOnlyList<DebugSectionInfo> Sections { get; } =
@@ -35,6 +36,7 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         new(WindowSection, "The execution window the scheduler last computed: what could be submitted right now."),
         new(SchedulerSection, "Plan state, last result, attempt count and the diagnostic ring buffer."),
         new(VerdictsSection, "The last verdict of each kind. Not published when diagnostics are off."),
+        new(TargetSelectionSection, "Target admission counters and whether the current frame carried a usable enemy list."),
         new(ConfigSection, "Combat routine settings that change decisions (triple weave, verbose log, selection).")
     ];
 
@@ -60,6 +62,9 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
                 return true;
             case VerdictsSection:
                 return ProjectVerdicts(snapshot, target);
+            case TargetSelectionSection:
+                ProjectTargetSelection(snapshot, target);
+                return true;
             case ConfigSection:
                 ProjectConfig(target);
                 return true;
@@ -195,6 +200,28 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         target["diagnostics"] = recent;
         if (take < snapshot.Diagnostics.Count)
             target["diagnosticsTruncated"] = true;
+    }
+
+    // 目标准入：计数是历史，当前这一帧的列表状态单独回答，否则读的人分不清"现在有没有列表"。
+    private static void ProjectTargetSelection(CombatRoutineSnapshot snapshot, JsonObject target)
+    {
+        var admission = snapshot.TargetSelection;
+        target["rejected"] = admission.Rejected;
+        target["byCode"] = new JsonObject
+        {
+            ["missing"] = admission.RejectedMissing,
+            ["dead"] = admission.RejectedDead,
+            ["notTargetable"] = admission.RejectedNotTargetable,
+            ["blocked"] = admission.RejectedBlocked,
+            ["notCurrentTarget"] = admission.RejectedNotCurrentTarget,
+            ["notHostile"] = admission.RejectedNotHostile,
+            ["notListed"] = admission.RejectedNotListed
+        };
+        target["enemyListUnavailableFrames"] = admission.EnemyListUnavailableFrames;
+        var frame = snapshot.LastFrame;
+        target["enemyListAvailable"] = frame.EnemyList.IsAvailable;
+        target["enemyListCount"] = frame.EnemyList.IsAvailable ? frame.EnemyList.Entries.Length : 0;
+        target["blockedTargets"] = frame.BlockedTargets.Length;
     }
 
     private bool ProjectVerdicts(CombatRoutineSnapshot snapshot, JsonObject target)

@@ -41,6 +41,12 @@
 - 甲族（`Instance()` 取不到就抛）：紧跟的 `if (x == null)` 永不成立，是有意保留的死分支——去掉等于把真机的"取不到"变成解引用。
 - 乙族（`Address == 0`）：世界实体恒如此，判空是活的，挡住的是可捕获的 NRE。活分支：`MemApiCombat.IsTargetable` / `SetRotation` / `FaceTarget` / `FaceAwayFromTarget`。
 
+## 敌对列表
+
+- 帧上的敌对列表只从 `UIState.Instance()->Hater` 读（32 槽，每槽只有 `EntityId` 与 `Enmity`）：**没有** `IsTargetable`/距离/血量，所以"这个目标现在能不能打"要回到帧实体分区与 `CheckActionRange` 判。不要用 `AgentHUD` 的 `CurrentTargetId`/`HudPartyMemberEnmity`——那是队友仇恨条 HUD，不是敌方列表。
+- 它是 `ICombatFrameSnapshotSource` 的成员（`SupportsEnemyList` + `TryCopyEnemyList`），不是新开接口：替身要能转发，放新接口就会绕开 `SimulatorEnvironment` 的三张表。
+- 地址读不到/未登录的语义与其它分区一致：不支持报 `Unavailable`，支持但这一帧失败返回 false → 发布器整帧跳过，绝不发一份"敌人数量为零"的可信帧。
+
 ## 射程、充能、读条
 
 - `CheckActionRange` 只用 `ActionManager.GetActionInRangeOrLoS` 按返回码分流：566 超距、562 视线被挡，对的是锁定后的提交目标。别自己打 `BGCollisionModule` 射线：那是第二套判定，且 `ErrorCode` 必须把 `OutOfRange` 与 `LineOfSightBlocked` 分开。

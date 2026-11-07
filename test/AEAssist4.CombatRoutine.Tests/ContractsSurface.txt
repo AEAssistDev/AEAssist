@@ -400,6 +400,17 @@ struct AEAssist4.CombatRoutine.Contracts.BlackMageGauge
   property System.Byte UmbralIceStacks { get; set; }
   property System.Int32 AstralSoulStacks { get; set; }
   property System.Int64 EnochianRemainingMs { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.BlockedTarget
+  ctor(System.UInt64 ObjectId, System.Int64 ExpiresAtMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BlockedTarget other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.BlockedTarget left, AEAssist4.CombatRoutine.Contracts.BlockedTarget right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.BlockedTarget left, AEAssist4.CombatRoutine.Contracts.BlockedTarget right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.UInt64 ObjectId, out System.Int64 ExpiresAtMs)
+  property System.Int64 ExpiresAtMs { get; set; }
+  property System.UInt64 ObjectId { get; set; }
 class AEAssist4.CombatRoutine.Contracts.CallbackContext
   method System.Boolean TryGetSetting(System.String key, out AEAssist4.CombatRoutine.Contracts.SettingValue value)
   method System.Boolean TryGetValue(System.String name, out AEAssist4.CombatRoutine.Contracts.SettingValue value)
@@ -478,6 +489,7 @@ struct AEAssist4.CombatRoutine.Contracts.CombatFrame
   property AEAssist4.CombatRoutine.Contracts.CombatFrameHeader Header { get; set; }
   property AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot CurrentTarget { get; set; }
   property AEAssist4.CombatRoutine.Contracts.EncounterSnapshot Encounter { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.EnemyListSnapshot EnemyList { get; set; }
   property AEAssist4.CombatRoutine.Contracts.ExecutionHistory ExecutionHistory { get; set; }
   property AEAssist4.CombatRoutine.Contracts.ExecutionWindow ExecutionWindow { get; set; }
   property AEAssist4.CombatRoutine.Contracts.JobGaugePayload? JobGauge { get; set; }
@@ -486,6 +498,7 @@ struct AEAssist4.CombatRoutine.Contracts.CombatFrame
   property AEAssist4.CombatRoutine.Contracts.StatusIndex StatusIndex { get; set; }
   property AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot TargetMemory { get; set; }
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot> ActionStates { get; set; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.BlockedTarget> BlockedTargets { get; set; }
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Entities { get; set; }
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot> Party { get; set; }
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.StatusSnapshot> Statuses { get; set; }
@@ -627,6 +640,30 @@ struct AEAssist4.CombatRoutine.Contracts.EncounterSnapshot
   property System.Int64? CountdownRemainingMs { get; set; }
   property System.UInt32? ContentId { get; set; }
   property System.UInt32? TerritoryId { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.EnemyListEntry
+  ctor(System.UInt64 ObjectId, System.Int32 Enmity)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.EnemyListEntry other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.EnemyListEntry left, AEAssist4.CombatRoutine.Contracts.EnemyListEntry right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.EnemyListEntry left, AEAssist4.CombatRoutine.Contracts.EnemyListEntry right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.UInt64 ObjectId, out System.Int32 Enmity)
+  property System.Int32 Enmity { get; set; }
+  property System.UInt64 ObjectId { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.EnemyListSnapshot
+  ctor(AEAssist4.CombatRoutine.Contracts.Availability Availability, System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EnemyListEntry> Entries)
+  method System.Boolean Contains(System.UInt64 objectId)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.EnemyListSnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.EnemyListSnapshot left, AEAssist4.CombatRoutine.Contracts.EnemyListSnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.EnemyListSnapshot left, AEAssist4.CombatRoutine.Contracts.EnemyListSnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.Availability Availability, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EnemyListEntry> Entries)
+  property AEAssist4.CombatRoutine.Contracts.Availability Availability { get; set; }
+  property System.Boolean IsAvailable { get; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EnemyListEntry> Entries { get; set; }
 struct AEAssist4.CombatRoutine.Contracts.EntitySnapshot
   ctor(System.UInt64 ObjectId, System.UInt32 DataId, AEAssist4.CombatRoutine.Contracts.CombatEntityCategory Category, System.Numerics.Vector3? PositionYalms, System.Single? HitboxRadiusYalms, System.Single? FacingRadians, System.Boolean? IsMoving, System.Boolean? IsCasting, System.UInt32? CastActionId, System.Int64? CastRemainingMs, System.Boolean? IsTargetable, System.Boolean? IsHostile, System.Boolean? IsDead, System.Boolean? InCombat, System.UInt32? CurrentHp, System.UInt32? MaxHp, System.UInt32? CurrentMp, System.UInt32? MaxMp, System.UInt64? CurrentTargetObjectId, System.Boolean? IsDummy)
   method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.EntitySnapshot other)
@@ -897,6 +934,7 @@ interface AEAssist4.CombatRoutine.Contracts.ICombatFrame
   property AEAssist4.CombatRoutine.Contracts.CombatFrameHeader Header { get; }
   property AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot CurrentTarget { get; }
   property AEAssist4.CombatRoutine.Contracts.EncounterSnapshot Encounter { get; }
+  property AEAssist4.CombatRoutine.Contracts.EnemyListSnapshot EnemyList { get; }
   property AEAssist4.CombatRoutine.Contracts.ExecutionHistory ExecutionHistory { get; }
   property AEAssist4.CombatRoutine.Contracts.ExecutionWindow ExecutionWindow { get; }
   property AEAssist4.CombatRoutine.Contracts.JobGaugePayload? JobGauge { get; }
@@ -905,6 +943,7 @@ interface AEAssist4.CombatRoutine.Contracts.ICombatFrame
   property AEAssist4.CombatRoutine.Contracts.StatusIndex StatusIndex { get; }
   property AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot TargetMemory { get; }
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot> ActionStates { get; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.BlockedTarget> BlockedTargets { get; }
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Entities { get; }
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot> Party { get; }
   property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.StatusSnapshot> Statuses { get; }
@@ -2004,6 +2043,15 @@ enum AEAssist4.CombatRoutine.Contracts.SummonerPetGlam
   enum Ifrit = 5
   enum Titan = 6
   enum Garuda = 7
+enum AEAssist4.CombatRoutine.Contracts.TargetAdmission
+  enum Missing = 0
+  enum Dead = 1
+  enum NotTargetable = 2
+  enum Blocked = 3
+  enum NotCurrentTarget = 4
+  enum NotHostile = 5
+  enum NotListed = 6
+  enum Admitted = 7
 struct AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry
   ctor(System.UInt64 ObjectId, AEAssist4.CombatRoutine.Contracts.CombatEntityCategory Category, System.Int64 ObservedAtMs, System.UInt32 TerritoryId, System.UInt64 RuntimeSessionId)
   method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry other)
@@ -2030,6 +2078,14 @@ struct AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot
   property AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? Friendly { get; set; }
   property AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? Hostile { get; set; }
   property AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry? PartyMember { get; set; }
+class AEAssist4.CombatRoutine.Contracts.TargetSelection
+  method AEAssist4.CombatRoutine.Contracts.TargetAdmission Admit<TFrame>(in TFrame frame, System.UInt64 objectId)
+  method AEAssist4.CombatRoutine.Contracts.TargetSelectionPhase PhaseOf<TFrame>(in TFrame frame)
+  method System.Boolean TryFindEntity<TFrame>(in TFrame frame, System.UInt64 objectId, out AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)
+  method System.Int32 Collect<TFrame>(in TFrame frame, System.Span<System.UInt64> destination)
+enum AEAssist4.CombatRoutine.Contracts.TargetSelectionPhase
+  enum Countdown = 0
+  enum Default = 1
 enum AEAssist4.CombatRoutine.Contracts.TimelineBurstMode
   enum Allowed = 0
   enum Forbidden = 1

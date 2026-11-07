@@ -19,6 +19,8 @@ public sealed class WorldFramePump
     private readonly GcdCycleTracker _cycles = new();
     private readonly Action<CombatFrame> _pump;
     private Action<CombatFrame>? _onFrame;
+    // 视线拒绝记忆：发布器与默认执行宿主共用同一份，否则训练器"被挡一次就不再选它"与生产不同口径。
+    private readonly TargetRejectionMemory _rejections = new();
 
     /// <summary>在一个世界上装好调度器/发布器。世界可以是一个 `Fork()` 出来的分支。</summary>
     /// <param name="world">要推演的世界。</param>
@@ -43,10 +45,10 @@ public sealed class WorldFramePump
         ArgumentNullException.ThrowIfNull(rotation);
         World = world;
         Publisher = new CombatFramePublisher(
-            world, new TargetMemory(), eventCapacity: eventCapacity, declaredActions: CreateEntries(rotation.ActionCatalog));
+            world, new TargetMemory(), eventCapacity: eventCapacity, declaredActions: CreateEntries(rotation.ActionCatalog), rejections: _rejections);
         Scheduler = new CombatScheduler(diagnosticsEnabled: false);
         Scheduler.InstallPublication(rotation);
-        ExecutionHost = executionHost ?? new WorldExecutionHost(world);
+        ExecutionHost = executionHost ?? new WorldExecutionHost(world, _rejections);
         _rotation = rotation;
         _pump = Pump;
     }
@@ -56,6 +58,9 @@ public sealed class WorldFramePump
 
     /// <summary>这一段的帧发布器（与生产/模拟器同一份实现）。</summary>
     public CombatFramePublisher Publisher { get; }
+
+    /// <summary>视线拒绝记忆（发布器与默认执行宿主共用同一份；换自定义执行宿主时不参与）。</summary>
+    public TargetRejectionMemory Rejections => _rejections;
 
     /// <summary>这一段的生产调度器——唯一提交路径。</summary>
     public CombatScheduler Scheduler { get; }

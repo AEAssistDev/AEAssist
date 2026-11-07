@@ -519,6 +519,46 @@ public sealed class CombatContractsTests
         Assert.Equal(3ul, borrowed.Span[0].ObjectId);
     }
 
+    // 敌对列表分区：来源不支持时报 Unavailable（读不到 ≠ 空），来源故障时整帧跳过，绝不发"0 个敌人"。
+    [Fact]
+    public void EnemyListPartitionReportsAvailabilityAndSkipsTheFrameWhenItFaults()
+    {
+        var source = new Source();
+        var publisher = new CombatFramePublisher(source, new TargetMemory());
+        Assert.True(publisher.TryPublish(frame => Assert.False(frame.EnemyList.IsAvailable)));
+
+        source.EnemyListReported = true;
+        source.EnemyList.Add(new(9, 10));
+        source.EnemyList.Add(new(7, 20));
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            Assert.True(frame.EnemyList.IsAvailable);
+            Assert.Equal(2, frame.EnemyList.Entries.Length);
+            Assert.True(frame.EnemyList.Contains(9));
+            Assert.False(frame.EnemyList.Contains(8));
+        }));
+
+        source.FailEnemyList = true;
+        var invoked = false;
+        Assert.False(publisher.TryPublish(_ => invoked = true));
+        Assert.False(invoked);
+        Assert.Equal(1, publisher.Diagnostics.SkippedEnemyListFault);
+    }
+
+    // 视线拒绝记忆随帧发布，并在 TTL 到期后自然消失。
+    [Fact]
+    public void BlockedTargetsArePublishedUntilTheyExpire()
+    {
+        var source = new Source();
+        var rejections = new TargetRejectionMemory();
+        var publisher = new CombatFramePublisher(source, new TargetMemory(), rejections: rejections);
+        rejections.Observe(9, source.NowMs);
+        Assert.True(publisher.TryPublish(frame => Assert.Equal(9ul, Assert.Single(frame.BlockedTargets.ToArray()).ObjectId)));
+
+        source.NowMs += TargetRejectionMemory.TtlMs + 1;
+        Assert.True(publisher.TryPublish(frame => Assert.Empty(frame.BlockedTargets.ToArray())));
+    }
+
     private static ContractEntity Entity(ulong id,uint dataId,Contracts.CombatEntityCategory category,float x=0)=>new(id,dataId,category,new(x,0,0),0,0,null,null,null,null,true,null,false,null,null,null,null,null,null);
     private static void Publish(Source source,TargetMemory memory,Action<CombatFrame> callback)=>Assert.True(new CombatFramePublisher(source,memory,8,8,8,8).TryPublish(callback));
 
@@ -538,5 +578,8 @@ public sealed class CombatContractsTests
         public bool TryReadGauge(out JobGaugePayload gauge){if(!GaugeReadable||Gauge is not { } value){gauge=default;return false;}gauge=value;return true;}
         public bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries,Span<ActionStateSnapshot>d,out int count){if(TearDuringActions)Generation++;if(FailActions){count=0;return false;}LastDeclaredActionIds=entries.ToArray().Select(x=>x.CanonicalId).ToArray();count=entries.Length;for(var i=0;i<count;i++)d[i]=new(entries[i].Key,Availability.Available,entries[i].CanonicalId,entries[i].RequiresReplacementResolution?entries[i].CanonicalId+100:entries[i].CanonicalId,true,true,1000,0,1,1,0,0,0,0,25,(Contracts.ActionTargetCompatibility)entries[i].TargetCompatibility);return true;}
         public bool TryReadUserTargetObservation(out UserTargetObservation observation){if(Observation is not { } value){observation=default;return false;}observation=value;Observation=null;return true;}
+        public bool EnemyListReported; public bool FailEnemyList; public readonly List<EnemyListEntry> EnemyList=[];
+        public bool SupportsEnemyList=>EnemyListReported;
+        public bool TryCopyEnemyList(Span<EnemyListEntry> d,out int count){count=EnemyList.Count;if(FailEnemyList)return false;for(var i=0;i<Math.Min(count,d.Length);i++)d[i]=EnemyList[i];return true;}
     }
 }

@@ -48,7 +48,7 @@ public sealed class ProductionAcceptanceTests
         fixture.InstallPackage();
         fixture.Manager.ReloadAll();
 
-        Assert.Equal(5, fixture.Service.Snapshot.Version);
+        Assert.Equal(6, fixture.Service.Snapshot.Version);
     }
 
     [Fact]
@@ -1237,6 +1237,12 @@ public sealed class ProductionAcceptanceTests
             // 所以夹具"补一个真发布者"就是在补齐构造，而不是在迁就一条实现细节。
             typeof(CombatRoutineService).GetField("_frames", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(service, new CombatFramePublisher(new SilentSnapshotSource(), new TargetMemory()));
+            // 同一类缺口：`ResetGates` 在换 rotation / 卸载时会读这两份会话状态，
+            // 而 `GetUninitializedObject` 不会跑它们的字段初始化器——不补就是 `Dispose` 上的 NRE。
+            typeof(CombatRoutineService).GetField("_rejections", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(service, new TargetRejectionMemory());
+            typeof(CombatRoutineService).GetField("_targetAdmissionLog", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(service, new TargetSelectionLog());
             return service;
         }
 

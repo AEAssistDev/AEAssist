@@ -18,7 +18,7 @@ namespace AEAssist4.CombatRoutine;
 [Service]
 public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost
 {
-    private const int SnapshotSchemaVersion = 5;
+    private const int SnapshotSchemaVersion = 6;
     private const uint SprintId = 3;
     // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖。
     private const long CodePathRequestTtlMs = 3_000;
@@ -37,6 +37,12 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private readonly CombatTimelineService? _timelineSnapshot;
     // 真机世界探针：只读旁路，所有入口自带异常隔离；关掉时每帧只剩一次布尔判断。
     private readonly IWorldProbe _probe;
+    // 视线拒绝记忆：ValidateLive 拿到游戏的 562 就记一笔，发布器把未过期的项上帧，选择时跳过它们。
+    private readonly TargetRejectionMemory _rejections = new();
+    // 目标准入的限流日志与"来源不支持敌对列表"的一次性告警。
+    private readonly TargetSelectionLog _targetAdmissionLog = new();
+    // 目标准入的只读计数（按结论分桶 + 列表不可用帧数）。
+    private TargetSelectionDiagnostics _targetSelectionDiagnostics;
     private LoadedRotation? _rotation;
     private bool _updating;
     private bool _enabled;
@@ -113,7 +119,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _timelineSnapshot = timelineSnapshot;
         _probe = probe;
         _pluginConfigDirectory = pluginInterface.GetPluginConfigDirectory();
-        _frames = new CombatFramePublisher(source, new TargetMemory());
+        _frames = new CombatFramePublisher(source, new TargetMemory(), rejections: _rejections);
         _enabled = configuration.CombatRoutine.IsEnabled;
     }
 
@@ -171,7 +177,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             CoreLogger.Info($"ACR state: stopped={value}");
         }
     }
-    public CombatRoutineSnapshot Snapshot => new(SnapshotSchemaVersion, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts);
+    public CombatRoutineSnapshot Snapshot => new(SnapshotSchemaVersion, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts, _targetSelectionDiagnostics);
     internal void ProcessFrame(CombatRoutineHotkeys hotkeys, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
         if (_updating)
@@ -319,6 +325,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         if (samplerFault > best) { best = samplerFault; ordinal = 4; name = "ActionSamplerFault"; }
         var skew = after.SkippedGenerationSkew - before.SkippedGenerationSkew;
         if (skew > best) { best = skew; ordinal = 5; name = "GenerationSkew"; }
+        var enemyList = after.SkippedEnemyListFault - before.SkippedEnemyListFault;
+        if (enemyList > best) { best = enemyList; ordinal = 6; name = "EnemyListFault"; }
         return (ordinal, name);
     }
 
@@ -367,12 +375,20 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _declaredTargetGate.Reset();
         _timelineHotkeyMissGate.Reset();
         _timelineRequestMissGate.Reset();
+        // 目标准入的两份会话状态：日志门控 + 视线拒绝记忆。不一起清的话，上一个 ACR 挡过的目标
+        // 会在新 ACR 的前 400ms 里继续被跳过，而日志里看不出这是跨会话的残留。
+        _targetAdmissionLog.Reset();
+        _rejections.Reset();
         // 连续跳帧计数是状态而不是门控，但同样不能跨会话留着。
         _consecutiveSkips = 0;
     }
 
     private void RunFrame(CombatFrame frame, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
+        // 来源不支持敌对列表时只报一次：列表规则会退化成既有行为，这件事必须看得见。
+        _targetAdmissionLog.ObserveEnemyList(frame.EnemyList);
+        if (!frame.EnemyList.IsAvailable)
+            _targetSelectionDiagnostics = _targetSelectionDiagnostics.WithEnemyListUnavailableFrame();
         if (_rotation is { } rotation)
         {
             rotation.Ui.PublishFrame();
@@ -645,8 +661,24 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 CoreLogger.Warning($"ACR target resolve failed: code={target.ErrorCode} spec={intent.Target.Kind} action={intent.ActionKey.Value} source={intent.Source} suppressed={targetSuppressed}");
             return new(target.ErrorCode, actual, null);
         }
+
+        // 目标准入：倒计时只许玩家当前选中的目标，其余时间只许敌对列表成员或当前目标。
+        // 这是**否决**——拒绝同一个 ObjectId，绝不重解析成另一个目标（见 combat-routine-targeting spec）；
+        // 只对敌对意图生效，治伤/上盾/地面 AoE 不归这里管。判定与训练器共用 HostileTargetAdmission。
+        if (HostileTargetAdmission.ObjectIdOf(query, frame, target.Target) is { } hostileObjectId)
+        {
+            var admission = TargetSelection.Admit(frame, hostileObjectId);
+            if (admission != TargetAdmission.Admitted)
+            {
+                _targetAdmissionLog.Reject(frame.Header.SampledAtMs, intent, hostileObjectId, admission, TargetSelection.PhaseOf(frame));
+                _targetSelectionDiagnostics = _targetSelectionDiagnostics.RejectedAs(admission);
+                return new(ContractErrorCode.TargetUnavailable, actual, null);
+            }
+        }
+
         return new(ContractErrorCode.None, actual, target.Target);
     }
+
 
     // 动作此刻能不能用。短路顺序与原实现逐字一致（未解锁时不再查 Excel 表或问游戏），
     // 日志那份完整三元组在真要打日志时才单独算。
@@ -720,6 +752,10 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 var blockedCode = rangeCheck == Framework.MemApi.ActionRangeCheck.LineOfSightBlocked
                     ? ContractErrorCode.LineOfSightBlocked
                     : ContractErrorCode.OutOfRange;
+                // 视线被挡是游戏给的权威答案，记一小段：下一帧的选择不再挑它。
+                // 超距不记——那是"正在靠近"的正常状态，记了会形成"靠近→被排除→没有目标→不动"的自锁。
+                if (blockedCode == ContractErrorCode.LineOfSightBlocked)
+                    _rejections.Observe(target.ObjectId, _execution.LastFrame.Header.SampledAtMs);
                 _probe.ObserveBlocked(blockedCode.ToString(), intent, actual, target, _execution.LastFrame, rangeCheck);
             }
             return rangeCheck switch
