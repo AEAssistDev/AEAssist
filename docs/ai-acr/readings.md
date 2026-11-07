@@ -1123,3 +1123,14 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 - 同批：两场都带 script=derived ... assumption=repertoire:full 与 cast-only hawk's-eye 读数提示。
 - 注意：此前"m1s/lindwurm 与 HEAD 逐数一致"的对照是 schedule 轴选择，输入却是 reference-102（m2s 的 parse 集）；本行才是各自输入集上的读数。
 - 读数对比：lindwurm 与 m1s 的 submission（95.9% / 96.8%）都过 95% 的提议线；m2s 88.6% 未过。
+
+## m2s 单目标归因（round 31，aligned derived，reference-102）
+
+| 口径 | policy | sim-priced | ai ratio | submission |
+|---|---|---|---|---|
+| 基线（覆盖半径 5） | 85355 | 82615 | 1.033 | 88.6% |
+| --single-target（覆盖半径 0） | 84645 | 82615 | 1.025 | 88.6% |
+
+- 单目标只改 AI 的 policy 潜能（−0.8%），重放 sim-priced 不变（提交率不变）。
+- 结论：AoE 覆盖估值只解释 ai ratio 的约 0.8 个百分点；m2s 的 ai ratio 1.025–1.033 都 ≥ 1.00，与覆盖无关。m2s 的 submission 缺口（88.6%）是重放侧的丢发（鹰眼 proc 与 oGCD 队头阻塞，见 round 27 读数），不在覆盖估值里。
+- 对"m2s 是覆盖还是 proc"的回答：覆盖只占一小部分；余下的提交率缺口属于 proc 门的 cast-only 误差界，不归因于策略。
