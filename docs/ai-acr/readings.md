@@ -1055,3 +1055,10 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 - OnSubmissionFailed 的真实签名在 src/AEAssist4/Modules/CombatRoutine/Rotation/IRotationCallbackHost.cs:100（OnSubmissionFailed(ActionCatalogKey, ErrorCode, ICombatFrame)），由 CombatScheduler.cs:600 在 Request 失败时调用。
 - 待核对：接受的 GCD 与记录 GCD 的一一映射（同一 ActionId 的顺序），以及 ProcScriptDeriver.DeriveWithDiagnostics(actions, acceptedPrefix) 要求的前缀长度 = 记录 GCD 数 + 1（ProcScriptDeriver.cs:111）。
 - 下一步：在 FflogsReplay.Run 的 Result 里暴露 AcceptedGcdPrefix（由 episode.Trace 的 IsGcd 条目按记录 GCD 顺序推出），在 BenchmarkCommand derived 路径用它做 ≤3 轮对齐。
+
+# round 21：接受前缀构造（2026-11-07 22:52）
+
+- FidelityFightRunner.AlignProcScript（:1058-1127）的算法：acceptedPrefix[gcdSeen] = 该 GCD 之前世界接受的 GCD 数；acceptedGcdIndices = 被接受的记录 GCD 的 1-based 序号；≤3 轮，AcceptedCount(rerun) <= AcceptedCount(canonical) 时保留旧脚本。
+- 该算法依赖 DirectWorldReplay.Attempts[index].Accepted，而 benchmark 的 FflogsReplay.Run 不产出 Attempts。
+- 可行替代：用 Result.Trace（EpisodeTrace，仅世界接受的提交，按序）推出接受 GCD 序列，再按记录 GCD 顺序对位。对位要求"接受的第 k 个 GCD 对应记录里第 k 个 GCD 行"，此假设在"重放只丢不换序"时成立（host 按记录顺序提交），需要用一条测试钉住。
+- 未完成：实现与测试、接线 BenchmarkCommand 的 derived 路径、m2s 重测。
