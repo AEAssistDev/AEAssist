@@ -51,17 +51,26 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     private readonly List<QueuedAction> _gcdQueue = [];
     private readonly List<QueuedAction> _ogcdQueue = [];
     private readonly Func<uint, bool> _isReady;
+    private readonly Func<string, ulong?>? _resolveTarget;
     private int _gcdIndex;
     private int _ogcdIndex;
     private bool _gcdDelayedCounted;
     private bool _ogcdDelayedCounted;
 
-    /// <summary>构造。序列按记录顺序（`t` 升序）使用；不可重放的条目在这里一次数清。</summary>
-    public SequenceRotationHost(IReadOnlyList<FflogsReferenceSequence.ActionRow> actions, Func<uint, bool> isReady)
+    /// <summary>
+    /// 构造。序列按记录顺序（`t` 升序）使用；不可重放的条目在这里一次数清。
+    /// <paramref name="resolveTarget"/>：把记录里的 `boss` / `boss2` 解析成世界里的 object id（此刻不在场或不可选中返回 null）；
+    /// 不给 = 全部打当前目标（单目标场景，行为与引入这个参数之前逐位相同）。
+    /// </summary>
+    public SequenceRotationHost(
+        IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
+        Func<uint, bool> isReady,
+        Func<string, ulong?>? resolveTarget = null)
     {
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(isReady);
         _isReady = isReady;
+        _resolveTarget = resolveTarget;
         TotalActions = actions.Count;
         foreach (var row in actions)
         {
@@ -71,7 +80,7 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
                 continue;
             }
 
-            var queued = new QueuedAction(row.T, action, (uint)row.Id);
+            var queued = new QueuedAction(row.T, action, (uint)row.Id, row.Target);
             if (lane == ResolverLane.Gcd)
             {
                 _gcdQueue.Add(queued);
@@ -230,8 +239,10 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
             ref readonly var definition = ref BardActions.Of(entry.Action);
             // 目标口径与 `BardPolicy` 完全相同：只有 Hostile 指向当前目标，其余（自身 buff/歌/防御）
             // 指向自己。记录里的 target 分类只描述原 parse，不改变这个包的 catalog 声明。
+            // 双目标场景：日志里 `boss` / `boss2` 的单体动作落回对应的那个 boss（重放不能把第二个 boss 的伤害全打在
+            // 当前目标上，否则两个 boss 的上限窗口与 AoE 覆盖都和原 parse 对不上）；`party` 与 AoE 哨兵沿用当前目标。
             var target = definition.Target == ActionTargetCompatibility.Hostile
-                ? ActionTarget.CurrentTarget
+                ? HostileTarget(entry.TargetLabel)
                 : ActionTarget.Self;
             var result = lane == ResolverLane.Gcd
                 ? IntentBuild.Gcd(definition.Key, target)
@@ -242,6 +253,14 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
         }
 
         return ResolverResult.NoDecision;
+    }
+
+    private ActionTarget HostileTarget(string label)
+    {
+        if (_resolveTarget is not null && (label == "boss" || label == "boss2")
+            && _resolveTarget(label) is { } objectId and not 0)
+            return ActionTarget.ForObjectId(objectId);
+        return ActionTarget.CurrentTarget;
     }
 
     /// <summary>这一发能不能重放（表内 gcd/ogcd）。不能的计入 <see cref="Skipped"/>，绝不悄悄丢掉。</summary>
@@ -276,6 +295,6 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     }
 
     // 一条 lane 上的一发：记录时刻与表内动作。`ActionId` 保留原 id 给就绪查询（世界只认 id）。
-    private readonly record struct QueuedAction(long T, BardAction Action, uint ActionId);
+    private readonly record struct QueuedAction(long T, BardAction Action, uint ActionId, string TargetLabel);
 }
 

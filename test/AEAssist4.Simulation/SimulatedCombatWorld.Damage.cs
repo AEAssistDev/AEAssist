@@ -361,6 +361,33 @@ public sealed partial class SimulatedCombatWorld
             _damageLog.RemoveAt(0);
     }
 
+    // AoE 的溅射段：圆心 = 主目标位置，半径 = 动作声明；圈内（含被判定方 hitbox）可选中、敌对、活着的
+    // 其余实体各按同一份威力与段数结算一次。主目标那一份已经在调用方结算过，这里跳过它。
+    // 每个溅射目标走完整的 `DealDamage`（含暴击/直击节拍与 ledger），所以多目标时序列会比单体更长——
+    // 这是真机行为（每个命中目标各自判定），不是实现细节。
+    private void DealAoeSplash(uint actionId, float potency, int hits, ulong mainTargetObjectId, float radiusYalms)
+    {
+        if (!TryGetEntity(mainTargetObjectId, out var main) || main.Snapshot.PositionYalms is not { } origin)
+            return;
+
+        var circle = new AoeCircle(origin, radiusYalms);
+        for (var index = 0; index < _entityCount; index++)
+        {
+            var entity = _entities[index].Snapshot;
+            if (entity.ObjectId == mainTargetObjectId
+                || entity.Category != CombatEntityCategory.Hostile
+                || entity.IsHostile != true
+                || entity.IsTargetable != true
+                || entity.IsDead == true
+                || !circle.Contains(entity))
+                continue;
+
+            var multiplier = DamageMultiplierFor(entity.ObjectId);
+            for (var hit = 0; hit < hits; hit++)
+                DealDamage(actionId, potency, multiplier, isDot: false, targetObjectId: entity.ObjectId);
+        }
+    }
+
     // 累加器节拍：加一份发动率，满 1 触发并减 1。rate=0/1 两端单独处理，避免累加器留下残值。
     private static bool NextOutcome(ref double accumulator, double rate)
     {

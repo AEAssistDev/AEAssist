@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -283,7 +283,7 @@ public static class DirectWorldReplay
             return schedule;
 
         var timeline = schedule.Timeline;
-        return new FightSchedule(new TimelineSchedule(
+        return schedule.WithTimeline(new TimelineSchedule(
             timeline.LengthMs,
             timeline.Segments,
             timeline.DotBlacklist,

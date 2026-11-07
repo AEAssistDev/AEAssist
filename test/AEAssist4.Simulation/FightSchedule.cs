@@ -112,6 +112,21 @@ public sealed class FightSchedule
         Timeline = timeline ?? new TimelineSchedule(lengthMs, ToTimelineSegments(_segments), [], [], []);
     }
 
+    /// <summary>
+    /// 目标站位表（可选）。null = 没有声明站位：时间轴目标都落在原点，与引入站位表之前的世界逐位相同。
+    /// 它不是 `Timeline` 的一部分（Contracts 不认识坐标）；换轴/改写目标表的调用点用
+    /// <see cref="WithTimeline"/> 重建，站位才会跟着走。
+    /// </summary>
+    public FightScheduleLayout? Layout { get; private init; }
+
+    /// <summary>带上站位表的副本（窗口与时间轴本体不变）。</summary>
+    public FightSchedule WithLayout(FightScheduleLayout? layout) =>
+        new(Timeline) { Layout = layout };
+
+    /// <summary>换一份时间轴本体（例如改写目标表），站位表原样带过去。</summary>
+    public FightSchedule WithTimeline(TimelineSchedule timeline) =>
+        new(timeline) { Layout = Layout };
+
     /// <summary>窗口表（升序、不重叠）。</summary>
     public IReadOnlyList<FightSegment> Segments => _segments;
 

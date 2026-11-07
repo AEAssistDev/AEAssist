@@ -172,7 +172,7 @@ public readonly record struct TrainingPerturbation(
         if (!changed)
             return schedule;
 
-        return new FightSchedule(new TimelineSchedule(
+        return schedule.WithTimeline(new TimelineSchedule(
             timeline.LengthMs, timeline.Segments, timeline.DotBlacklist, targets, timeline.BurstWindows));
     }
 

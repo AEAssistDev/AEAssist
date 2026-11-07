@@ -1,4 +1,4 @@
-using AEAssist4.CombatRoutine.Contracts;
+﻿using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
@@ -80,7 +80,7 @@ internal static class DeathScheduleFactory
         segments.Add(new FightSegment(deathAtMs, deathEndMs, FightWindow.PlayerDead));
         // 原轴升序且死亡段与其余段不相交，按起点排序即可得到构造器要求的严格升序表。
         segments.Sort(static (left, right) => left.StartMs.CompareTo(right.StartMs));
-        return new FightSchedule(BuildTimeline(source, segments, targetCount));
+        return new FightSchedule(BuildTimeline(source, segments, targetCount)).WithLayout(targetCount == 1 ? source.Layout : null);
     }
 
     /// <summary>无死亡基线：原有的窗口段与目标数之外，什么都不加、什么都不裁。</summary>
@@ -88,7 +88,7 @@ internal static class DeathScheduleFactory
     {
         ArgumentNullException.ThrowIfNull(source);
         var segments = new List<FightSegment>(source.Segments);
-        return new FightSchedule(BuildTimeline(source, segments, targetCount));
+        return new FightSchedule(BuildTimeline(source, segments, targetCount)).WithLayout(targetCount == 1 ? source.Layout : null);
     }
 
     // 裁出来的残段：短于 1.5 秒直接丢（与生成器 `Normalize` 同一条规则）。

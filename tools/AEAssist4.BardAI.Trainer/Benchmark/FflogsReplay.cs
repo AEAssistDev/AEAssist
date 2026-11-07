@@ -81,7 +81,19 @@ public static class FflogsReplay
             capturedWorld = world;
             world.SetDotTickPhase(dotPhaseMs);
             world.DeclareProcScript(procScript);
-            sequence = new SequenceRotationHost(parse.Actions, world.IsReady);
+            // 两个以上时间轴目标（m2s）：日志里的 boss / boss2 按声明顺序落回第一/第二个目标；
+            // 单目标轴不传解析器，行为不变。解析在提交时才读世界（工厂此刻还没装时间轴）。
+            Func<string, ulong?>? resolveTarget = schedule.Timeline.Targets.Count >= 2
+                ? label =>
+                {
+                    var targets = world.TimelineTargets;
+                    var slot = label == "boss" ? 0 : 1;
+                    return slot < targets.Length && targets[slot].IsPresent && targets[slot].IsTargetable
+                        ? targets[slot].ObjectId
+                        : null;
+                }
+                : null;
+            sequence = new SequenceRotationHost(parse.Actions, world.IsReady, resolveTarget);
             return sequence;
         });
         var episode = runner.Run(options, scenario);

@@ -120,7 +120,7 @@ public sealed class FightScheduleFile
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException($"Fight schedule {origin} must be a JSON object.");
-            EnsureOnlyProperties(root, origin, "id", "schemaVersion", "title", "encounter", "zone", "patch", "schedule", "evidence", "unresolved");
+            EnsureOnlyProperties(root, origin, "id", "schemaVersion", "title", "encounter", "zone", "patch", "schedule", "layout", "evidence", "unresolved");
 
             var id = RequiredString(root, "id", origin);
             ValidateId(id, origin);
@@ -150,7 +150,7 @@ public sealed class FightScheduleFile
             try
             {
                 // 升序、不重叠、lengthMs ≥ 最后一段：复用战斗数据自己的不变量，不另写一份。
-                schedule = new FightSchedule(timeline);
+                schedule = new FightSchedule(timeline).WithLayout(ParseLayout(root, origin, timeline));
             }
             catch (ArgumentException exception)
             {
@@ -304,6 +304,76 @@ public sealed class FightScheduleFile
         }
     }
 
+    /// <summary>
+    /// 解析可选的根级 `layout`（站位表，Simulation 侧数据，不进 Contracts）。
+    ///
+    /// <para>形状：</para>
+    /// <code>
+    /// "layout": {
+    ///   "dummyHost": "red-hot",
+    ///   "tracks": [ { "targetId": "deep-blue", "keyframes": [[90000, 0, 0], [100000, 6.8, 0]] } ]
+    /// }
+    /// </code>
+    /// <para>
+    /// `keyframes` 每项 `[atMs, x, z]`，时刻严格升序；`targetId` 与 `dummyHost` 必须是 `schedule.targets` 里声明过的 id
+    /// （站位表指向一个不存在的目标，等于以为摆了位置其实没人读）。
+    /// </para>
+    /// </summary>
+    private static FightScheduleLayout? ParseLayout(JsonElement root, string origin, TimelineSchedule timeline)
+    {
+        if (!root.TryGetProperty("layout", out var layout))
+            return null;
+        if (layout.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException($"Fight schedule {origin} has a non-object layout.");
+        EnsureOnlyProperties(layout, origin, "dummyHost", "tracks");
+
+        var knownIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var target in timeline.Targets)
+            knownIds.Add(target.Id);
+
+        var dummyHost = OptionalString(layout, "dummyHost", origin);
+        if (dummyHost is not null && !knownIds.Contains(dummyHost))
+            throw new InvalidDataException($"Fight schedule {origin} layout.dummyHost '{dummyHost}' is not a declared target id.");
+
+        var tracks = new Dictionary<string, IReadOnlyList<TargetKeyframe>>(StringComparer.Ordinal);
+        foreach (var entry in RequiredArray(layout, "tracks", origin).EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException($"Fight schedule {origin} has a non-object layout track.");
+            EnsureOnlyProperties(entry, origin, "targetId", "keyframes");
+
+            var targetId = RequiredString(entry, "targetId", origin);
+            if (!knownIds.Contains(targetId))
+                throw new InvalidDataException($"Fight schedule {origin} layout track '{targetId}' is not a declared target id.");
+            if (tracks.ContainsKey(targetId))
+                throw new InvalidDataException($"Fight schedule {origin} layout lists a track for '{targetId}' twice.");
+
+            var frames = new List<TargetKeyframe>();
+            foreach (var frame in RequiredArray(entry, "keyframes", origin).EnumerateArray())
+            {
+                if (frame.ValueKind != JsonValueKind.Array || frame.GetArrayLength() != 3
+                    || frame.EnumerateArray().Any(static item => item.ValueKind != JsonValueKind.Number)
+                    || !frame[0].TryGetInt64(out var atMs))
+                {
+                    throw new InvalidDataException(
+                        $"Fight schedule {origin} layout track '{targetId}' has a keyframe that is not [atMs, x, z] numbers.");
+                }
+
+                frames.Add(new TargetKeyframe(atMs, (float)frame[1].GetDouble(), (float)frame[2].GetDouble()));
+            }
+
+            tracks[targetId] = frames;
+        }
+
+        try
+        {
+            return new FightScheduleLayout(tracks, dummyHost);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidDataException($"Fight schedule {origin} has an invalid layout: {exception.Message}", exception);
+        }
+    }
     private static IReadOnlyList<MechanicsUnresolved> ParseUnresolved(JsonElement root, string origin)
     {
         var entries = RequiredArray(root, "unresolved", origin);

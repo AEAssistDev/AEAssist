@@ -79,6 +79,12 @@ public readonly record struct SimulatedActionSpec(
     /// <summary>这个动作的威力（100 级口径）；0 = 不造成伤害（buff/歌/道具）。只用于世界记账与 DoT 快照测试，
     /// 不是 ACR 能读到的事实——ACR 读的是 `ActionStateSnapshot`，那里没有威力。</summary>
     public float Potency { get; init; }
+    /// <summary>
+    /// AoE 半径（雅尔姆）；0 = 单体。非 0 时直伤在主目标之外，对圆心（主目标位置）半径内、可选中的其余敌对实体
+    /// 各结算一份同样的威力（见 `DealAoeSplash`）。圆形是对扇形/地面圈的统一近似，口径与 AI 估值的
+    /// 覆盖数（`BardStateProjector.GreedyCoverage`，半径 5）同一个，两边对"打到几个"才是同一个答案。
+    /// </summary>
+    public float AoeRadiusYalms { get; init; }
     /// <summary>GCD：默认 2.5 秒、共享 GCD 复唱组。catalog 里绝大多数 GCD 都是这个形状。</summary>
     public static SimulatedActionSpec Gcd(
         uint actionId,
@@ -129,6 +135,10 @@ public static class SimulatedActionSpecs
     // （`Framework/MemApi/MemApiAction.cs:18`、`:86`）。同组的动作共用复唱计时——这是"打完一个 GCD
     // 别的 GCD 也进 CD"这条规则在模拟环境里的唯一落点，别给每个 GCD 各发一个组。
     public const ushort GcdRecastGroup = 57;
+
+    // 诗人 AoE（箭雨/辉煌三连类 GCD 与死亡箭雨）统一按半径 5 的圆结算。真机里有扇形与地面圈之分，这里取与 AI 估值覆盖数
+    // （BardStateProjector.AoeCoverageRadiusYalms）同一个数：估值算几个、世界付几个，才是同一个答案。
+    public const float BardAoeRadiusYalms = 5f;
 
     // GCD 单次复唱时长。真机上它由技能速度与动作本身共同决定，模拟环境里没有那份数据，
     // 所以按 2.5 秒这个通用值声明；要验"急速下 GCD 变短"的场景在这里覆盖。
@@ -241,6 +251,7 @@ public static class SimulatedActionSpecs
         SimulatedActionSpec.Gcd(100) with { Level = 6, Potency = 100, AppliedStatuses = [new SimulatedAppliedStatus(124, BardJobFacts.DotDurationMs, Potency: 15f)] },   // venomous-bite（低级形态：不带边）
         SimulatedActionSpec.Gcd(106, rangeYalms: 12f) with
         {
+            AoeRadiusYalms = BardAoeRadiusYalms,
             Level = 18,
             Potency = 110,
             AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 200, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
@@ -302,6 +313,7 @@ public static class SimulatedActionSpecs
         // 威力：平时 200；纷乱箭状态中 300（`BardPotencyScalings` 里那一档，客户端说明原文）。
         SimulatedActionSpec.Gcd(16494, canonicalId: 36974) with
         {
+            AoeRadiusYalms = BardAoeRadiusYalms,
             Level = 72,
             ReplacementMinLevel = 72,
             Potency = 200,
@@ -337,6 +349,7 @@ public static class SimulatedActionSpecs
         },  // apex-arrow
         SimulatedActionSpec.Gcd(25783, canonicalId: 106, rangeYalms: 12f) with
         {
+            AoeRadiusYalms = BardAoeRadiusYalms,
             Level = 82,
             ReplacementMinLevel = 82,
             Potency = 140,
@@ -352,7 +365,7 @@ public static class SimulatedActionSpecs
             Preconditions = [SimulatedSkillCondition.OwnsStatus(2692)],
             ConsumedStatuses = [2692]
         },  // blast-arrow
-        SimulatedActionSpec.Gcd(36974) with { Level = 25, Potency = 140 },                   // wide-volley（低级形态：不带边）
+        SimulatedActionSpec.Gcd(36974) with { Level = 25, Potency = 140, AoeRadiusYalms = BardAoeRadiusYalms },                   // wide-volley（低级形态：不带边）
         // 前提：Resonant Arrow Ready 3862（`GcdBurstRules` 判 proc）。打出去就吃掉 3862：
         // 它是 weaponskill，复唱只有 GCD 那一格；不消耗的话 ACR 会一整个 GCD 接一个地打 640 的共鸣箭。
         SimulatedActionSpec.Gcd(36976) with
@@ -436,7 +449,7 @@ public static class SimulatedActionSpecs
         // 不在替换链上：92 级只升级 bloodletter（Enhanced Bloodletter 只加充能层数），rain-of-death
         // 一直是它自己。`BardActions.cs` 给它标 `RequiresReplacementResolution` 只是"宿主侧要走
         // `GetAdjustedActionId`"的提示，不等于它有等级升级边。
-        SimulatedActionSpec.Ogcd(117, recastMs: 15_000) with { Level = 45, Charges = 3, RecastGroup = 9, Potency = 100 },   // rain-of-death（与失血箭/碎心箭共用 grp=9）
+        SimulatedActionSpec.Ogcd(117, recastMs: 15_000) with { Level = 45, Charges = 3, RecastGroup = 9, Potency = 100, AoeRadiusYalms = BardAoeRadiusYalms },   // rain-of-death（与失血箭/碎心箭共用 grp=9）
         // 自身 buff：141 Battle Voice——Radiant Finale 的顺序判断读它。
         SimulatedActionSpec.Ogcd(118, recastMs: 120_000) with { Level = 50, AppliedStatuses = [new SimulatedAppliedStatus(141, 20_000, Side: SimulatedStatusSide.Self)] }, // battle-voice
         // 九天连箭：等级 ≥68 时，若自身有歌，额外给 1 层诗心（客户端说明原文）。条件化效果，

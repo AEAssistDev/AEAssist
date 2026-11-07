@@ -301,9 +301,28 @@ public sealed partial class SimulatedCombatWorld
             return;
         }
 
+        ApplyLayoutPosition(runtime.ObjectId, target.Id, nowMs);
         runtime.Targetable = (_window & FightWindow.Untargetable) == 0
                               && TimelineAllowsTargetable(target, nowMs);
         SetEntityTargetable(runtime.ObjectId, runtime.Targetable);
+    }
+
+    // 站位表落位：有轨迹的目标每次推进都按此刻的关键帧摆放（阶梯保持），没有轨迹的目标不动。
+    // 位置没变就不写，避免每帧复制一次实体。
+    private void ApplyLayoutPosition(ulong objectId, string targetId, long nowMs)
+    {
+        if (_schedule.Layout is not { } layout || !layout.TryPositionAt(targetId, nowMs, out var position))
+            return;
+        for (var index = 0; index < _entityCount; index++)
+        {
+            if (_entities[index].Snapshot.ObjectId != objectId)
+                continue;
+            var snapshot = _entities[index].Snapshot;
+            if (snapshot.PositionYalms == position)
+                return;
+            _entities[index] = _entities[index] with { Snapshot = snapshot with { PositionYalms = position } };
+            return;
+        }
     }
 
     // 绑定优先按 DataId 找场景已经铺进来的实体（位置/名字/血量都沿用）；找不到才新建一个。
@@ -318,6 +337,17 @@ public sealed partial class SimulatedCombatWorld
         {
             runtime.ObjectId = bound.Snapshot.ObjectId;
             runtime.Name = bound.Name;
+            runtime.Created = false;
+            return;
+        }
+
+        // 木桩认领：站位表声明了"这个目标就是训练木桩"，就绑 DataId 为 `DummyDataId` 的那颗，
+        // 不再另建实体（否则原点上多一个永远可选中的敌对，AoE 会把它数成多一个目标）。
+        if (_schedule.Layout?.DummyHost == runtime.Target.Id
+            && TryFindBindableEntity(FightScheduleLayout.DummyDataId, out var dummy))
+        {
+            runtime.ObjectId = dummy.Snapshot.ObjectId;
+            runtime.Name = dummy.Name;
             runtime.Created = false;
             return;
         }
