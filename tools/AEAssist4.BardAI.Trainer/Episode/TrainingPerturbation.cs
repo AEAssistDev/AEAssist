@@ -5,19 +5,19 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// **训练侧**的世界扰动（C5）：一个种子 + 一个场景 → 一组**纯值偏移**，不改世界默认、不改包。
+/// 训练侧的世界扰动：一个种子 + 一个场景 → 一组纯值偏移，不改世界默认、不改包。
 ///
 /// 边界（`docs/contracts/trajectory-v1.md` 的「确定性边界」）：
 /// * 只有 `train --perturb=&lt;seed&gt;` 会构造它；
 /// * `eval` / `eval kpi` / `run` / `trace` / `baseline` 一律拒绝这个开关（`Program.Main` 守卫，退出码 2）；
 /// * 默认（<c>null</c>）时 <see cref="BardEpisodeRunner.Run"/> 一行扰动代码都不走，评估读数逐位不变。
 ///
-/// 五项偏移按**固定顺序**从一个 PRNG 流里取出（复用 `BardDeterministicRandom` 的 SplitMix64，
+/// 五项偏移按固定顺序从一个 PRNG 流里取出（复用 `BardDeterministicRandom` 的 SplitMix64，
 /// 不用 `System.Random`）：DoT 跳相位 → GCD 余量 → 提交延迟 → 队友支援窗起点 → 目标寿命。
 /// 种子由 `--perturb` 与场景名（ordinal FNV-1a）共同派生，所以同一场在不同 seed 下是不同偏移，
 /// 同一 (seed, 场景) 在任何机器、任何运行上逐位相同。
 ///
-/// **不应用的一项**：<see cref="SubmissionDelayMs"/> 照常生成，但**不进推演**——
+/// 不应用的一项：<see cref="SubmissionDelayMs"/> 照常生成，但不进推演——
 /// `BardPolicyOptions` 没有提交延迟 / decision lead 开关，调度器在 `WorldFramePump` 里按固定 100ms
 /// 步长提交；要应用它只能改生产时序或改包，超出 C5 的边界。报告与日志把它标成 `not-applied`。
 /// </summary>
@@ -25,7 +25,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <param name="Scenario">场景短名（种子派生的一部分，报告用）。</param>
 /// <param name="DotTickPhaseMs">DoT 全局节拍相位偏移，`[-1500, +1500]` 毫秒（世界按 3 秒归一化）。</param>
 /// <param name="GcdSlackMs">GCD 复唱余量，`[-100, +100]` 毫秒；应用成 `GcdRecastMs + slack`。</param>
-/// <param name="SubmissionDelayMs">提交延迟偏移，`[-100, +100]` 毫秒；**只生成、不应用**（没有接缝）。</param>
+/// <param name="SubmissionDelayMs">提交延迟偏移，`[-100, +100]` 毫秒；只生成、不应用（没有接缝）。</param>
 /// <param name="PartySupportStartMs">队友支援窗起点偏移，`[-2000, +2000]` 毫秒（钳在周期内）。</param>
 /// <param name="TargetLifetimeMs">目标寿命偏移，`±min(2000, 5% × 存活窗口)` 毫秒；场景没有 `despawnMs` 时为 0。</param>
 public readonly record struct TrainingPerturbation(
@@ -62,7 +62,7 @@ public readonly record struct TrainingPerturbation(
     public long GcdDurationMs => (long)SimulatedActionSpecs.GcdRecastMs + GcdSlackMs;
 
     /// <summary>
-    /// 由 `(seed, 场景)` 派生五项偏移。`effectiveSchedule` 是**这一场真正会装进世界的**时间轴
+    /// 由 `(seed, 场景)` 派生五项偏移。`effectiveSchedule` 是这一场真正会装进世界的时间轴
     /// （场景自带优先；为 null 时退回场景自带的），只有目标寿命的幅度依赖它：场景没有声明
     /// `despawnMs` 时那一项恒 0。前四项与时间轴无关，所以同一 seed 下它们只由场景名决定。
     /// </summary>
@@ -135,7 +135,7 @@ public readonly record struct TrainingPerturbation(
 
     /// <summary>
     /// 把目标寿命偏移落到时间轴上：只改带 `despawnMs` 的目标的消失时刻，`SpawnMs`、可选中区间、
-    /// 全局窗口与总长一律不动。没有可改的目标时返回**同一个实例**（调用方据此保持默认路径逐位不变）。
+    /// 全局窗口与总长一律不动。没有可改的目标时返回同一个实例（调用方据此保持默认路径逐位不变）。
     /// </summary>
     public FightSchedule ApplyTargetLifetime(FightSchedule schedule)
     {
@@ -179,7 +179,7 @@ public readonly record struct TrainingPerturbation(
     /// <summary>
     /// 把队友支援窗起点偏移落到队伍抽象上：只改 `SupportStartMs`（队友给玩家的 +15 % 窗口），
     /// 队友自己的爆发窗 `BurstStartMs` 与其余字段不动。起点钳在 `[0, CycleMs - SupportDurationMs]`。
-    /// 无偏移时返回**同一个值**。
+    /// 无偏移时返回同一个值。
     /// </summary>
     public SimulatedPartySpec ApplyPartyWindow(SimulatedPartySpec spec)
     {

@@ -18,7 +18,7 @@ public static class LearnedDotFeatures
     public const int FullTicks = BardDotValuation.DotFullTicks;
 
     /// <summary>
-    /// 有效跳数（D3）：目标可选中且存活期间内、按世界相位 0 会结算的跳数。
+    /// 有效跳数：目标可选中且存活期间内、按世界相位 0 会结算的跳数。
     /// 取 <c>floor(min(剩余, 存活) / 3000)</c>，夹到 0..15。存活为 0 或以下即 0 跳。
     /// </summary>
     /// <param name="remainingMs">DoT 剩余毫秒。</param>
@@ -33,7 +33,7 @@ public static class LearnedDotFeatures
 
     /// <summary>
     /// 等价威力阈值 M*：两条 DoT（单跳威力合计 45）同跳数 <paramref name="ticks"/>、同快照倍率
-    /// <paramref name="mOld"/> 时，刷新使伶牙俐齿等价威力**超过** 220（爆发射击）的最小当前倍率。
+    /// <paramref name="mOld"/> 时，刷新使伶牙俐齿等价威力超过 220（爆发射击）的最小当前倍率。
     /// 推导：100 + 45 × (15M − n·M_old − (15 − n)) / M &gt; 220 ⇔ M &gt; 3 × (15 + n·(M_old − 1)) / 37。
     /// M_old = 1 时 n 约掉，即 <see cref="BardDotValuation.RefreshRatioThreshold"/> = 45/37 ≈ 1.2162。
     /// 仅在两条 DoT 都在、且跳数与快照倍率相同时成立（与 <see cref="BardDotValuation.RefreshGainPotency"/> 同口径）。

@@ -7,9 +7,8 @@ namespace AEAssist4.ImGuiEx.Primitives;
 /// 一对一替换 <c>ImGui.Selectable</c>。
 /// </summary>
 /// <remarks>
-/// 收成一处不是为了少写几个字符，是为了让"这一行是不是当前项"只有一种写法：
-/// 裸 `<c>Selectable</c>` 的第二个参数是可选的，漏传就等于永远不高亮，而那种漏法在界面上
-/// 只表现为"点了之后看不出选中了哪个"，不会有任何报错。
+/// selected 是必填参数：裸 <c>Selectable</c> 的第二个参数可选，漏传就永远不高亮，
+/// 界面上只表现为"点了看不出选中了哪个"，不会报错。
 /// </remarks>
 public static class UiSelect
 {

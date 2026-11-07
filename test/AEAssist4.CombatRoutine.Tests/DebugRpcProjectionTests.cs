@@ -6,7 +6,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 投影框架相关测试。
 //
-// 这一层唯一存在的理由是：取值发生在**框架线程**上、而查我的人在线程池上，
+// 这一层唯一存在的理由是：取值发生在框架线程上、而查我的人在线程池上，
 // 所以它必须便宜、必须有界、且任何一个 provider 出事都不许把整份投影带走。
 // 三条断言对应这三件事：逐 section 隔离、三重封顶、路径导航能自报可用的键。
 public sealed class DebugRpcProjectionTests

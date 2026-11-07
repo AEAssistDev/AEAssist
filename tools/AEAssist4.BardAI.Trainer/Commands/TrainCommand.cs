@@ -20,7 +20,7 @@ internal static class TrainCommand
         public static RulerReading None => new(0, 0, 0, 0, 0);
     }
 
-    // P0.2 的尺子：在**同一批 seed** 上把"候选"与"现任"各跑一遍，配对差值给 95% 区间。
+    // P0.2 的尺子：在同一批 seed 上把"候选"与"现任"各跑一遍，配对差值给 95% 区间。
     // 换不换现任只看 `Lower > 0`：选择集分数是单样本，它在最后 40 代自己的跨度就有 0.14 %，
     // 拿它当门等于把噪声当进步（`tools/AEAssist4.BardAI.Trainer/AGENTS.md` 的 P0.2）。
     // 种子局面由 `EpisodeScenarios.ForSeed` 决定：P0.1 去别名之后 40 个 seed 给出 40 个不同签名
@@ -71,10 +71,10 @@ internal static class TrainCommand
         return (from, to);
     }
 
-    // `--sigma-scale=off|auto|<path>`（P2）：
-    //   off  = 各向同性（默认），与 P2 之前逐位相同；
-    //   auto = 现量 10 维基因组的敏感度（3 场固定子集、±σ，60 场 episode）并缓存，均值 ≤ 1；
-    //   path = 读缓存，不测量（换权重时 `SigmaScale.Load` 会在 stderr 提示指纹不符）。
+    // `--sigma-scale=off|auto|<path>`：
+    //  off = 各向同性（默认），与 P2 之前逐位相同；
+    //  auto = 现量 10 维基因组的敏感度（3 场固定子集、±σ，60 场 episode）并缓存，均值 ≤ 1；
+    //  path = 读缓存，不测量（换权重时 `SigmaScale.Load` 会在 stderr 提示指纹不符）。
     // 返回 null 表示"不缩放"：`EvolutionStrategy` 把 null 当作全 1。
     private static float[]? ResolveSigmaScale(CliOptions options, float[] weights)
     {
@@ -100,7 +100,7 @@ internal static class TrainCommand
 
     // ---- 训练日志 CSV（S6b）----
 
-    // 训练日志的 25 个列名：**顺序与拼写是对外契约**（旧日志要能逐列对比），所以只在这里写一次，
+    // 训练日志的 25 个列名：顺序与拼写是对外契约（旧日志要能逐列对比），所以只在这里写一次，
     // 表头与每行的列数由同一个 `CsvTable` 维护。改列 = 改这里 + `Train` 里那一次 `AddRow`。
     // X2 删掉了意图派生的 `switches` / `phase_ms` 两列（训练器的意图计数已不存在）。
     internal static readonly string[] TrainLogColumns =
@@ -123,17 +123,17 @@ internal static class TrainCommand
 
         Directory.CreateDirectory("artifacts/bard-ai");
         var prior = GenomeLoader.LoadWeightsOrPrior(options);
-        // P2：每维步长（白化）。`off` 返回 null = 各向同性，与 P2 之前逐位相同。
+        // 每维步长（白化）。`off` 返回 null = 各向同性，与 P2 之前逐位相同。
         var dimensionScale = ResolveSigmaScale(options, prior);
         var es = new EvolutionStrategy(prior, options.Sigma, options.Lr, options.Population, options.Seed,
             dimensionScale);
-        // 先验也在**同一组场景**上评分：训练从第 0 代的场景集合出发，起跑分才有可比性。
+        // 先验也在同一组场景上评分：训练从第 0 代的场景集合出发，起跑分才有可比性。
         var (priorFitness, priorResults) = EpisodeEvaluation.EvaluateAll(prior, options.Episode, ScenariosFor(options, 0));
         var priorFree = priorResults[0];
         Console.WriteLine($"prior: {priorFree.Summary()}");
         Console.WriteLine($"prior fitness={priorFitness:0} (weighted across {priorResults.Length} scenarios)");
 
-        // 全局 best **只在固定选择集上评**（`EpisodeScenarios.Selection`）：轮换禁用名单只服务这一代的
+        // 全局 best 只在固定选择集上评（`EpisodeScenarios.Selection`）：轮换禁用名单只服务这一代的
         // 梯度，拿它跨代比大小等于每代换一把尺（`docs/contracts/objective-v2.md` §3）。
         var selectionScenarios = EpisodeScenarios.Selection();
         var (priorSelection, _) = EpisodeEvaluation.EvaluateAll(prior, options.Episode, selectionScenarios);
@@ -141,16 +141,16 @@ internal static class TrainCommand
 
         var bestWeights = (float[])prior.Clone();
         var bestSelection = priorSelection;
-        // P0.2 的尺子：给了区间就**每代在那一批 seed 上配对比较**，只有 95% 下界 > 0 才换现任。
+        // P0.2 的尺子：给了区间就每代在那一批 seed 上配对比较，只有 95% 下界 > 0 才换现任。
         // 关掉它（`--ruler=off`）就退回"选择集分数严格变大就换"——那道门只有 1 个样本。
         var rulerRange = ResolveRuler(options.Ruler);
         Console.WriteLine(rulerRange is { } r
             ? $"ruler: {r.To - r.From} seeds [{r.From}..{r.To}) paired against the incumbent each generation"
             : "ruler: off (selection score only -- 1 sample, do not trust deltas below 0.3%)");
-        // P0.3：训练族的每一场都钉一份固定运气，同一代里所有候选共享同一批脚本（去噪声），逐代轮换剖面。
+        // 训练族的每一场都钉一份固定运气，同一代里所有候选共享同一批脚本（去噪声），逐代轮换剖面。
         Console.WriteLine($"proc: {EpisodeScenarios.LuckProfileCount} fixed luck profiles, one pinned per scene, "
                           + $"rotated per generation (variant = (scene + generation) % {EpisodeScenarios.LuckProfileCount})");
-        // C5：训练期扰动。先把 (seed, 场景) 的偏移逐场打出来——同一代里所有候选共享同一组偏移，
+        // 训练期扰动。先把 (seed, 场景) 的偏移逐场打出来——同一代里所有候选共享同一组偏移，
         // 候选之间的差异只剩权重；评估命令看不到这些行（它们根本不接受 --perturb）。
         if (options.Episode.PerturbSeed is { } perturbSeed)
         {
@@ -180,7 +180,7 @@ internal static class TrainCommand
                 new ParallelOptions { MaxDegreeOfParallelism = options.Threads },
                 index =>
                 {
-                    // 每个候选自己的 policy/世界/调度器，**四个场景共用同一个 policy**：
+                    // 每个候选自己的 policy/世界/调度器，四个场景共用同一个 policy：
                     // 场景只改控制状态，策略权重与观测口径完全相同。
                     var (objective, perScenario) = EpisodeEvaluation.EvaluateAll(candidates[index], options.Episode, scenarios);
                     fitness[index] = objective;
@@ -190,11 +190,11 @@ internal static class TrainCommand
             var generationBest = es.Tell(candidates, fitness);
             var bestIndex = Array.IndexOf(fitness, generationBest);
             var bestRun = results[bestIndex];
-            // 每代只把**这一代最好的那个候选**放到选择集上评一次（5 场，不是 5×种群）。
-            // 这一段在候选并行区**之外**，所以场景可以并行（每场一份 policy，读数与串行逐位相同）。
+            // 每代只把这一代最好的那个候选放到选择集上评一次（5 场，不是 5×种群）。
+            // 这一段在候选并行区之外，所以场景可以并行（每场一份 policy，读数与串行逐位相同）。
             var (selection, _) = EpisodeEvaluation.EvaluateAllIndependent(
                 candidates[bestIndex], options.Episode, selectionScenarios, options.Threads);
-            // 换不换现任**不由选择集分数决定**：那道门是一把单样本尺，最后 40 代它自己的跨度就有 0.14 %。
+            // 换不换现任不由选择集分数决定：那道门是一把单样本尺，最后 40 代它自己的跨度就有 0.14 %。
             // 给了 ruler 就只看配对差值的 95% 下界；唯一下界 > 0 才换，换的时候把选择集分数记成新基准。
             var ruler = rulerRange is { } range
                 ? CompareOnRuler(candidates[bestIndex], bestWeights, options, range)
@@ -254,7 +254,7 @@ internal static class TrainCommand
             }
         }
 
-        // 均值 θ 通常比任何一个采样点都稳：在**同一个选择集**上单独评一次，再由 ruler 判它是否能取代现任。
+        // 均值 θ 通常比任何一个采样点都稳：在同一个选择集上单独评一次，再由 ruler 判它是否能取代现任。
         var (thetaSelection, thetaResults) = EpisodeEvaluation.EvaluateAllIndependent(
             es.Theta, options.Episode, selectionScenarios, options.Threads);
         Console.WriteLine($"mean theta: {thetaResults[0].Summary()}");
@@ -274,7 +274,7 @@ internal static class TrainCommand
                   + $"n_eff={thetaRuler.Effective}/{thetaRuler.Samples}");
         }
 
-        // 报告与元数据用**固定的四个标准场景**：训练末代的禁用名单是轮换出来的，写进产物不可复现。
+        // 报告与元数据用固定的四个标准场景：训练末代的禁用名单是轮换出来的，写进产物不可复现。
         var (_, standard) = EpisodeEvaluation.EvaluateAllIndependent(
             bestWeights, options.Episode, EpisodeScenarios.Standard, options.Threads);
         var freeResult = standard[0];
@@ -298,7 +298,7 @@ internal static class TrainCommand
                               + $"gcd={result.GcdSubmissions} dot={result.DotUptime:P0} violations={result.ControlViolations}");
         }
 
-        // 留出场次（`mix3`/`mix4`）：训练里从没出现过的时间轴。**这两个数才是"泛化"的读数**，
+        // 留出场次（`mix3`/`mix4`）：训练里从没出现过的时间轴。这两个数才是"泛化"的读数，
         // 训练集上的分数只说明拟合得好不好。判据看威力（伤害里的暴击/直击是确定性节拍）。
         var (_, heldOut) = EpisodeEvaluation.EvaluateAllIndependent(
             bestWeights, options.Episode, EpisodeScenarios.HeldOut, options.Threads);
@@ -312,7 +312,7 @@ internal static class TrainCommand
                               + $"no-timeline={blind.TotalPotency:0} (timeline {gain:+0.0%;-0.0%;0.0%})");
         }
 
-        // P0.3：同一份权重在**固定选择集**上分别钉死三档运气，极差就是"这份权重有多依赖运气"。
+        // 同一份权重在固定选择集上分别钉死三档运气，极差就是"这份权重有多依赖运气"。
         // 场景内容一个字不动，只克隆出带脚本的副本；评分仍走 `EvaluateAll` → `EpisodeSuite.Aggregate`，
         // 不新增评测路径（选择集的场景集合、权重与聚合方式都和上面那几次完全相同）。
         var profileScores = new double[EpisodeScenarios.LuckProfileCount];
@@ -335,7 +335,7 @@ internal static class TrainCommand
 
     // 训练一代用哪些场景。`--free-only` 是给"第二阶段微调"用的：已经从混合场景训过一版，
     // 再单独把正常循环往上推一点，然后自己核对受限场景退了多少。
-    // `--death-family`（S7）把候选 fitness 换成 `TrainingWithDeaths()`：shipped 的 `Training(0, 0)`
+    // `--death-family`把候选 fitness 换成 `TrainingWithDeaths()`：shipped 的 `Training(0, 0)`
     // 一动不动，只加三条显式死亡轴（14 场）；选优仍然是 `Selection()`，与 shipped 训练共用同一把尺。
     private static EpisodeScenario[] ScenariosFor(CliOptions options, int generation) =>
         options.FreeOnly

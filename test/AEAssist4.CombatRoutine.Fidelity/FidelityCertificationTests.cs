@@ -4,8 +4,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// R1.4 认证门自身的判据：四态怎么推、UNTESTED 为什么不是通过、分母为 0 为什么不许补 0。
-/// 这一组**不碰世界**，只钉规则——规则错了，后面所有真读数都会错得看不出来。
+/// 认证门自身的判据：四态怎么推、UNTESTED 为什么不是通过、分母为 0 为什么不许补 0。
+/// 这一组不碰世界，只钉规则——规则错了，后面所有真读数都会错得看不出来。
 /// </summary>
 public sealed class FidelityCertificationTests
 {
@@ -114,7 +114,7 @@ public sealed class FidelityCertificationTests
     [Fact]
     public void TheFourTargetsAreTheOnesThePlanNames()
     {
-        // 计划 §9 的 R1.4 行写的是"三副本 99/95/95/100"。这四个数改不得：
+        // 三副本认证阈值是 99/95/95/100。这四个数改不得：
         // 调低它们等于把认证换成棘轮。
         Assert.Equal(0.99d, FidelityCertification.CastTarget);
         Assert.Equal(0.95d, FidelityCertification.DotTarget);

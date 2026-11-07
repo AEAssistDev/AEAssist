@@ -44,7 +44,7 @@ internal sealed class CsvTable
     }
 
     /// <summary>
-    /// 加一行。字段数与列数不等当场抛（消息里带期望/实际列数）：少一个逗号**不会**再
+    /// 加一行。字段数与列数不等当场抛（消息里带期望/实际列数）：少一个逗号不会再
     /// 悄悄写成一行 26 个字段。
     /// </summary>
     public void AddRow(params string[] values)

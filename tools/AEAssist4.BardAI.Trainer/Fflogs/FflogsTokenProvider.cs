@@ -5,13 +5,13 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 取票 + 缓存。`client_credentials` 的票有效期 1 小时，抓一次 top-20 要几十个请求、分好几分钟，
-/// **每次都取票会让配额翻倍**，所以票落在一个 json 文件里，提前 60 秒过期。
+/// 每次都取票会让配额翻倍，所以票落在一个 json 文件里，提前 60 秒过期。
 ///
 /// 三处不是随手写的：
-///   * 过期时间用 `expires_in` 的**秒**（ffreplay 那边当毫秒除了 1000，票只有 3 秒有效期；
-///     能跑通是因为它一次进程只取一次票）;
-///   * 缓存文件坏了就当没有（重新取票），不让一个坏文件把整条通道堵死;
-///   * `Invalidate` 是给 401 用的：票被服务端提前作废时，第二次取票必须真的发出去。
+///  * 过期时间用 `expires_in` 的秒（ffreplay 那边当毫秒除了 1000，票只有 3 秒有效期；
+///   能跑通是因为它一次进程只取一次票）;
+///  * 缓存文件坏了就当没有（重新取票），不让一个坏文件把整条通道堵死;
+///  * `Invalidate` 是给 401 用的：票被服务端提前作废时，第二次取票必须真的发出去。
 /// </summary>
 public sealed class FflogsTokenProvider
 {
@@ -55,7 +55,7 @@ public sealed class FflogsTokenProvider
     /// <summary>票据有效期终点（诊断用，不含票面）。</summary>
     public DateTimeOffset CachedExpiresAt => _cachedExpiresAt;
 
-    /// <summary>丢掉缓存（401 之后调）。**不删文件**：下一次 `GetAccessTokenAsync` 会覆盖它。</summary>
+    /// <summary>丢掉缓存（401 之后调）。不删文件：下一次 `GetAccessTokenAsync` 会覆盖它。</summary>
     public void Invalidate()
     {
         _cachedToken = null;
@@ -63,7 +63,7 @@ public sealed class FflogsTokenProvider
     }
 
     /// <summary>
-    /// 拿票。命中未过期的缓存就**一个请求都不发**；否则向取票口发一次并要求 `forceRefresh` 之外都走缓存。
+    /// 拿票。命中未过期的缓存就一个请求都不发；否则向取票口发一次并要求 `forceRefresh` 之外都走缓存。
     /// </summary>
     public async Task<string> GetAccessTokenAsync(bool forceRefresh, CancellationToken cancellationToken)
     {
@@ -100,7 +100,7 @@ public sealed class FflogsTokenProvider
         var response = await _transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccess)
         {
-            // 503 是**服务维护**，不是"你的密钥不对"：两者必须分开报，否则维护期间会让人以为
+            // 503 是服务维护，不是"你的密钥不对"：两者必须分开报，否则维护期间会让人以为
             // 自己的凭据过期了，去 FFLogs 上重新生成一个（2026-10-24 实测就是整站 503）。
             if (response.StatusCode == 503)
             {
@@ -109,7 +109,7 @@ public sealed class FflogsTokenProvider
                     "Do not retry now and do not rotate the credentials. " + response.Describe());
             }
 
-            // 应答体可能含诊断信息，但**绝不含我们自己发出去的密钥**；仍然过一遍打码，防服务端回显。
+            // 应答体可能含诊断信息，但绝不含我们自己发出去的密钥；仍然过一遍打码，防服务端回显。
             throw new FflogsCredentialsException(
                 $"FFLogs token request failed: {Redact(response.Describe())}");
         }

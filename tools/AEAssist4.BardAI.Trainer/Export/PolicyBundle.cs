@@ -11,7 +11,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 交付单元：**一次导出把"权重 + 它属于哪个候选空间 + 出处"绑在一起**。
+/// 交付单元：一次导出把"权重 + 它属于哪个候选空间 + 出处"绑在一起。
 ///
 /// <para>
 /// 为什么需要它：裸数组进包的失败模式是静默的：长度不符时回退先验，
@@ -20,7 +20,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// </para>
 ///
 /// <para>
-/// 两条拒绝规则：**候选空间哈希不符**（`RequireCompatible`）、**权重长度不符**（构造时）。
+/// 两条拒绝规则：候选空间哈希不符（`RequireCompatible`）、权重长度不符（构造时）。
 /// 哈希可以被外部钉住（`RequireHash`），所以"发布的是不是我以为的那一份"不需要靠文件名。
 /// </para>
 ///

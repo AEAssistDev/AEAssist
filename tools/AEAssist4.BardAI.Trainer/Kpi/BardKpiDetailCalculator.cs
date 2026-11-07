@@ -73,7 +73,7 @@ internal static class BardKpiDetailCalculator
             string.Create(CultureInfo.InvariantCulture, $"overwrote={overwrote} dropped={dropped}")));
     }
 
-    // 区间 [fromMs, toMs] 里有没有辉煌箭提交。**必须含 fromMs**：消耗 proc 的那一发与
+    // 区间 [fromMs, toMs] 里有没有辉煌箭提交。必须含 fromMs：消耗 proc 的那一发与
     // "鹰眼仍为真"的最后一帧同一时刻（trace 在帧采好之前落账），状态要到下一帧才翻假。
     private static bool ContainsRefulgent(IReadOnlyList<EpisodeTrace> trace, long fromMs, long toMs)
     {

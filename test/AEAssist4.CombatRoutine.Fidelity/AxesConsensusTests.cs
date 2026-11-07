@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using AEAssist4.BardAI.Data.Axes;
+using AEAssist4.CombatRoutine.DataPipeline.Axes;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;

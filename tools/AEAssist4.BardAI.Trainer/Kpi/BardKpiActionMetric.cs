@@ -1,7 +1,7 @@
 ﻿namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一条**逐动作**的 KPI 读数：父指标 id + 动作键（<see cref="BardActions.Of"/> 的 catalog key，
+/// 一条逐动作的 KPI 读数：父指标 id + 动作键（<see cref="BardActions.Of"/> 的 catalog key，
 /// 例如 <c>empyreal-arrow</c>）+ 数值 + 单位。契约的 <c>perAction[]</c> 就是它的序列，
 /// 让"合计是多少"永远能拆回"哪个技能贡献了多少"。
 /// </summary>

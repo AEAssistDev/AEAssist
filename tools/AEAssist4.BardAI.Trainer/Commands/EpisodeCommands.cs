@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 internal static class EpisodeCommands
 {
-    // P6 / M4：把"这一份权重"和它属于哪个候选空间打成一个**可拒绝**的交付文件。
+    // P6 / M4：把"这一份权重"和它属于哪个候选空间打成一个可拒绝的交付文件。
     // 不给 `--weights` 时导出的是包内先验（10 维 `BardTuning` 基因组），也就是"现在真的会跑的东西"。
     internal static int ExportBundle(CliOptions options)
     {
@@ -53,7 +53,7 @@ internal static class EpisodeCommands
         return 0;
     }
 
-    // 通用 episode runner（M1）：seed = 确定性场景变体 id，不是随机数。`--seeds=from:to` 逐 seed 跑，
+    // 通用 episode runner：seed = 确定性场景变体 id，不是随机数。`--seeds=from:to` 逐 seed 跑，
     // 每个 seed 自带不重叠的轨迹文件；`--against` 给出同一批 seed 的配对差值，`--bootstrap` 给 95% 区间。
     internal static int RunEpisode(CliOptions options)
     {
@@ -81,7 +81,7 @@ internal static class EpisodeCommands
 
         var baseline = options.AgainstPath is { } againstPath ? GenomeLoader.LoadWeights(againstPath) : null;
         var deltas = new List<double>(to - from);
-        // `n_eff` = 这批 seed 里**不同的局面**有几个：同签名的两场是同一道题，配对区间不能当两个样本。
+        // `n_eff` = 这批 seed 里不同的局面有几个：同签名的两场是同一道题，配对区间不能当两个样本。
         var signatures = new HashSet<string>(StringComparer.Ordinal);
         for (var seed = from; seed < to; seed++)
         {

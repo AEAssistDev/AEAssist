@@ -3,8 +3,8 @@ namespace AEAssist4.Simulation;
 // 队伍抽象：队友伤害的累计账（`SimulatedPartySpec` 说明了为什么需要这一层）。
 //
 // 与"伤害账"（`SimulatedCombatWorld.Damage.cs`）分开记：
-//   * 伤害账是**玩家自己打出来的**，逐段/逐跳，带暴击直击判定；
-//   * 这里是**队友的曲线**，没有判定、没有分表——它只有两个输入：玩家身上的团辅（`PartyWide` 那几条）
+//   * 伤害账是玩家自己打出来的，逐段/逐跳，带暴击直击判定；
+//   * 这里是队友的曲线，没有判定、没有分表——它只有两个输入：玩家身上的团辅（`PartyWide` 那几条）
 //     与当前的爆发窗口。两边混进一本账里，"这段推演打了多少"就再也拆不开了。
 public sealed partial class SimulatedCombatWorld
 {
@@ -13,20 +13,20 @@ public sealed partial class SimulatedCombatWorld
     private SimulatedPartySpec _partySpec;
     private bool _partyDeclared;
     private double _partyDamage;
-    // 同一段时间里、**不乘玩家团辅**的队友伤害。两者相减才是"这个诗人给队伍多打出来的部分"。
+    // 同一段时间里、不乘玩家团辅的队友伤害。两者相减才是"这个诗人给队伍多打出来的部分"。
     private double _partyBaseDamage;
 
     /// <summary>声明这一场的队伍抽象。只在 setup 阶段声明；容量没有上限（它是一条值，不是表）。</summary>
     public void DeclareParty(SimulatedPartySpec spec) => SetPartySpec(spec);
 
-    /// <summary>累计**队友伤害**（含团辅与爆发窗口，不含暴击直击——它是期望口径）。换场景时归零。</summary>
+    /// <summary>累计队友伤害（含团辅与爆发窗口，不含暴击直击——它是期望口径）。换场景时归零。</summary>
     public double PartyDamage => _partyDamage;
 
-    /// <summary>同一段推演里，队友在**没有玩家团辅**时的伤害。只是对照项，不参与输出。</summary>
+    /// <summary>同一段推演里，队友在没有玩家团辅时的伤害。只是对照项，不参与输出。</summary>
     public double PartyBaseDamage => _partyBaseDamage;
 
     /// <summary>
-    /// 玩家团辅给队友**带来的增量伤害**：`PartyDamage - PartyBaseDamage`。
+    /// 玩家团辅给队友带来的增量伤害：`PartyDamage - PartyBaseDamage`。
     /// 评估"诗人总贡献"时要加的是这一份，而不是把队友的基础 DPS 也算成诗人的输出。
     /// </summary>
     public double PartyBuffDamage => Math.Max(0d, _partyDamage - _partyBaseDamage);
@@ -57,12 +57,12 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>
-    /// 当前这一刻是不是**队友给玩家的支援窗口**：`SimulatedPartySpec.SupportStartMs` 起、
+    /// 当前这一刻是不是队友给玩家的支援窗口：`SimulatedPartySpec.SupportStartMs` 起、
     /// `SupportDurationMs` 长，周期与队友的爆发窗口共用 `CycleMs`。
     ///
-    /// 锚点是**战斗开始**（`CombatElapsedMs`），不是世界时间：倒计时那段 `InCombat` 为 false，
-    /// 锚 `_clock.ElapsedMs` 会让第一个窗口在开打之前就被吃掉。它描述的是**队友给玩家什么**，
-    /// 与 `PartyBurstActive`（**队友自己打多少**）是两条独立的周期内窗口。
+    /// 锚点是战斗开始（`CombatElapsedMs`），不是世界时间：倒计时那段 `InCombat` 为 false，
+    /// 锚 `_clock.ElapsedMs` 会让第一个窗口在开打之前就被吃掉。它描述的是队友给玩家什么，
+    /// 与 `PartyBurstActive`（队友自己打多少）是两条独立的周期内窗口。
     /// </summary>
     public bool PartySupportActive
     {
@@ -77,7 +77,7 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>
-    /// 支援窗口内**玩家自己**的伤害倍率（`SupportFactor`，1.15），窗口外恒 1；没声明队伍时也恒 1
+    /// 支援窗口内玩家自己的伤害倍率（`SupportFactor`，1.15），窗口外恒 1；没声明队伍时也恒 1
     /// ——"没有队友"不该变成"玩家被削弱"，也不该凭空多出一个 15%。
     /// 它只经 `DamageMultiplierFor` 乘进玩家伤害（直伤 + DoT 快照），见那里的注释。
     /// </summary>
@@ -92,11 +92,11 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>
-    /// 玩家身上的**团辅**给队友的伤害倍率：只乘 `PartyWide` 那几条声明。
+    /// 玩家身上的团辅给队友的伤害倍率：只乘 `PartyWide` 那几条声明。
     ///
     /// 发动率类团辅（战斗之声的 +20% 直击、战歌的 +2% 暴击 / +3% 直击）在这里折算成伤害倍率：
     /// `1 + Σ 暴击率增量 × (暴击倍率 − 1) + Σ 直击率增量 × (直击倍率 − 1)`。
-    /// 折的是**相对增量**，所以用玩家自己的暴击/直击倍率（队友面板没有声明，按同一套基准算）。
+    /// 折的是相对增量，所以用玩家自己的暴击/直击倍率（队友面板没有声明，按同一套基准算）。
     /// </summary>
     public double PartyDamageMultiplier
     {
@@ -156,7 +156,7 @@ public sealed partial class SimulatedCombatWorld
         _partyBaseDamage = 0;
     }
 
-    // 队友伤害按**这一段开始那一刻**的团辅倍率累计（左侧取值）：提交发生在 `Advance` 之前，
+    // 队友伤害按这一段开始那一刻的团辅倍率累计（左侧取值）：提交发生在 `Advance` 之前，
     // 所以"这一发挂上的团辅"从下一次推进开始计时，不会与同一段里玩家自己的伤害对不上。
     private void AdvanceParty(long from, long to)
     {
@@ -170,7 +170,7 @@ public sealed partial class SimulatedCombatWorld
         _partyDamage += baseAmount * PartyDamageMultiplier;
     }
 
-    // 区间 [from, to) 与所有爆发窗口的重叠毫秒数。周期边界对齐 0（战斗开始），所以它是**绝对时间**的函数，
+    // 区间 [from, to) 与所有爆发窗口的重叠毫秒数。周期边界对齐 0（战斗开始），所以它是绝对时间的函数，
     // 与"调用方一次推多少毫秒"无关——分十次 100ms 推和一次推 1 秒，结果逐位相同。
     private long BurstMsBetween(long from, long to)
     {

@@ -7,7 +7,7 @@
 ## 命令
 
 ```powershell
-dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data score `
+dotnet Output/Tools/DataPipeline/AEAssist4.CombatRoutine.DataPipeline.dll data score `
   --manifest=artifacts/reports/data/top20-audit.json `
   --results=artifacts/reports/data/top20-results.jsonl `
   --out=artifacts/reports/data/top20-score.json `

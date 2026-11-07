@@ -3,21 +3,21 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一份数据集里的 `gaugeupdate` 流，**已经解码成可读字段**（2026-10-22 实测，见
+/// 一份数据集里的 `gaugeupdate` 流，已经解码成可读字段（2026-10-22 实测，见
 /// `artifacts/reports/fflogs-v2/a5-findings.md`）。
 ///
 /// 三条硬事实决定这个类型长什么样：
-///   1. **一个报告只有一份量谱，而且它属于"上传者"，不一定属于诗人**。6 份实测里 4 份的上传者是
-///      枪刃/武僧/黑骑/学者。所以 `data1` 最低字节先读出**职业 id**（37 = 枪刃、20 = 武僧、23 = 诗人），
-///      它就是"这份量谱是谁的"的判据 —— 比"事件密度像不像诗人"可靠得多。
-///   2. `gaugeID` 是**按报告分配的**不透明串（同一报告 CN/www 一致，不同报告不同），不能写死。
-///      一份报告里还**可能有多个** `gaugeID`（上传者与队友各一份），只能取"出现次数最多的那个"，
-///      并且**只保留这个 id 的样本**：先定 id 再解码，否则别的量谱会混进 `OwnerJobId` 与发放锚点。
-///   3. 诗人量谱的四个 data 字段是**按位打包**的，逐字段语义只在诗人自己上传时才有意义：
-///      `data1 = (歌剩余毫秒 &lt;&lt; 16) | 职业 id`、`data2 = (灵魂之声 &lt;&lt; 24) | (诗心 &lt;&lt; 16) | 3 秒节拍剩余`、
-///      `data3 = (歌掩码 &lt;&lt; 8) | 未解字段`、`data4 = 0`。
-///      **歌掩码低半字节**就是 xivanalysis 那套 `0x5 贤者 / 0xA 军神 / 0xF 放浪神 / 0xC 不在唱`；
-///      高位的 0x10/0x20/0x40 只在换歌那一两秒内出现，语义未定。
+///  1. 一个报告只有一份量谱，而且它属于"上传者"，不一定属于诗人。6 份实测里 4 份的上传者是
+///   枪刃/武僧/黑骑/学者。所以 `data1` 最低字节先读出职业 id（37 = 枪刃、20 = 武僧、23 = 诗人），
+///   它就是"这份量谱是谁的"的判据 —— 比"事件密度像不像诗人"可靠得多。
+///  2. `gaugeID` 是按报告分配的不透明串（同一报告 CN/www 一致，不同报告不同），不能写死。
+///   一份报告里还可能有多个 `gaugeID`（上传者与队友各一份），只能取"出现次数最多的那个"，
+///   并且只保留这个 id 的样本：先定 id 再解码，否则别的量谱会混进 `OwnerJobId` 与发放锚点。
+///  3. 诗人量谱的四个 data 字段是按位打包的，逐字段语义只在诗人自己上传时才有意义：
+///   `data1 = (歌剩余毫秒 &lt;&lt; 16) | 职业 id`、`data2 = (灵魂之声 &lt;&lt; 24) | (诗心 &lt;&lt; 16) | 3 秒节拍剩余`、
+///   `data3 = (歌掩码 &lt;&lt; 8) | 未解字段`、`data4 = 0`。
+///   歌掩码低半字节就是 xivanalysis 那套 `0x5 贤者 / 0xA 军神 / 0xF 放浪神 / 0xC 不在唱`；
+///   高位的 0x10/0x20/0x40 只在换歌那一两秒内出现，语义未定。
 /// </summary>
 public sealed class FflogsV2Gauge
 {
@@ -25,7 +25,7 @@ public sealed class FflogsV2Gauge
     public const int BardJobId = 23;
 
     /// <summary>
-    /// 状态 id 在 FFLogs 事件里的偏移：`applybuff` 的 `ability.guid` 是**状态 id + 1000000**
+    /// 状态 id 在 FFLogs 事件里的偏移：`applybuff` 的 `ability.guid` 是状态 id + 1000000
     /// （鹰眼 3861 → 1003861，战斗之声 141 → 1000141，DoT 状态 1200/1201 → 1001200/1001201）。
     /// </summary>
     public const int StatusIdOffset = 1_000_000;
@@ -50,7 +50,7 @@ public sealed class FflogsV2Gauge
     /// <summary>这份数据里的 `gaugeID` 原文（按报告变，不能跨报告硬编码）。</summary>
     public string GaugeId { get; }
 
-    /// <summary>按时间升序的样本，**只含被选中的 <see cref="GaugeId"/>**（同一时刻多条时保持原始顺序）。</summary>
+    /// <summary>按时间升序的样本，只含被选中的 <see cref="GaugeId"/>（同一时刻多条时保持原始顺序）。</summary>
     public IReadOnlyList<Sample> Samples { get; }
 
     /// <summary>这份数据里 `gaugeupdate` 事件的总条数（含其他 `gaugeID` 与解不出的样本）。</summary>
@@ -60,18 +60,18 @@ public sealed class FflogsV2Gauge
     public int OwnerJobId => Mode(Samples, static sample => sample.JobId);
 
     /// <summary>
-    /// 量谱主人的职业是不是诗人（`data1` 最低字节 = 23）。这**不等于**"它是这份 parse 的诗人"：
+    /// 量谱主人的职业是不是诗人（`data1` 最低字节 = 23）。这不等于"它是这份 parse 的诗人"：
     /// 同一份报告里可能有两个诗人，还得对 actor 表（见 `FflogsV2Importer`）。不是诗人时，
     /// `Repertoire`/`SoulVoice` 一个字都不能读。
     /// </summary>
     public bool OwnerIsBard => OwnerJobId == BardJobId;
 
     /// <summary>
-    /// 诗心**发放时刻**在 3 秒节拍上的相位（0 ~ 2999 毫秒）。只有 <see cref="OwnerIsBard"/> 为真时才有意义；
-    /// 取不到返回 -1。**只做诊断**：样本时刻带客户端日志抖动（相邻发放间隔稳定 ~2990ms，但整体相位不可靠），
+    /// 诗心发放时刻在 3 秒节拍上的相位（0 ~ 2999 毫秒）。只有 <see cref="OwnerIsBard"/> 为真时才有意义；
+    /// 取不到返回 -1。只做诊断：样本时刻带客户端日志抖动（相邻发放间隔稳定 ~2990ms，但整体相位不可靠），
     /// 逐跳落点因此不靠这条相位，见 `FflogsV2ProcScript`。
     ///
-    /// 估计方法：**发放时刻**（诗心层数或灵魂之声比上一条样本大）才是真正的节拍时刻，先取它们的相位众数；
+    /// 估计方法：发放时刻（诗心层数或灵魂之声比上一条样本大）才是真正的节拍时刻，先取它们的相位众数；
     /// 样本不足时才退回量谱里那条 3 秒倒计时。倒计时单用不可靠：同一份数据里它会给出第二个
     /// 更"高频"的相位（实测 1860ms 比真相位 1300ms 还多）。
     /// </summary>
@@ -139,7 +139,7 @@ public sealed class FflogsV2Gauge
     }
 
     /// <summary>
-    /// 读一份数据集的量谱流；**一条 `gaugeupdate` 都没有时返回 null**（"没有"和"有但不认识"必须分得开）。
+    /// 读一份数据集的量谱流；一条 `gaugeupdate` 都没有时返回 null（"没有"和"有但不认识"必须分得开）。
     /// </summary>
     public static FflogsV2Gauge? TryRead(FflogsCachedDataset dataset)
     {
@@ -275,7 +275,7 @@ public sealed class FflogsV2Gauge
     }
 
     /// <summary>
-    /// 一条解码后的量谱样本。**只在诗人自己上传时**后四个字段可信；其余职业只有
+    /// 一条解码后的量谱样本。只在诗人自己上传时后四个字段可信；其余职业只有
     /// <see cref="JobId"/> 有实证。
     /// </summary>
     /// <param name="RelativeMs">相对战斗起点的毫秒。</param>

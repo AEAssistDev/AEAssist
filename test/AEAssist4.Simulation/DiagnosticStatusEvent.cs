@@ -1,7 +1,7 @@
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// B6 只读诊断：状态时间轴里的那一次变化。不是战斗状态，不参与任何判定。
+/// 只读诊断：状态时间轴里的那一次变化。不是战斗状态，不参与任何判定。
 /// </summary>
 public enum DiagnosticStatusChange : byte
 {
@@ -16,11 +16,11 @@ public enum DiagnosticStatusChange : byte
 }
 
 /// <summary>
-/// B6 只读诊断：一次状态施加/刷新/移除的**绝对时刻**、状态 id、宿主与剩余时长。
+/// 只读诊断：一次状态施加/刷新/移除的绝对时刻、状态 id、宿主与剩余时长。
 ///
 /// 它只在 <see cref="SimulatedCombatWorld.EnableStatusTimeline"/> 之后才被记录（默认关），
 /// 记录本身不改世界的任何表；报告用它把"世界的 buff on/off 区间"与日志的
-/// `applybuff`/`removebuff` 对齐。到期移除的时刻**精确到边界**（推进段的起点 + 剩余时长），
+/// `applybuff`/`removebuff` 对齐。到期移除的时刻精确到边界（推进段的起点 + 剩余时长），
 /// 不是"发现到期的那一步末尾"——否则 ±300 ms 的容差会在粗步长下被步长本身吃掉。
 /// </summary>
 public readonly record struct DiagnosticStatusEvent(

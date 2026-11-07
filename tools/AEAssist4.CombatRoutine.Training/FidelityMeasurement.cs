@@ -3,18 +3,18 @@ using AEAssist4.Simulation;
 namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
-/// B6 的四条对齐口径（纯函数，不读世界、不读文件）。报告里的每个比率都必须能由这几个函数算出来，
+/// 四条对齐口径（纯函数，不读世界、不读文件）。报告里的每个比率都必须能由这几个函数算出来，
 /// 这样"阈值改动"与"对齐器改动"是两件可以分开验证的事：
 ///
-///   * **cast**：一对一贪心，键是 (actionId, lane)，容差 |executedAtMs − logT| ≤ 100 ms；
-///     分母是日志里全部 mapped 的 GCD + oGCD 条目（含世界重放时跳过的那些）。
-///   * **dot window**：每次施加/刷新开一个窗口（按 **状态 + 目标**），窗口内比较跳数（±1）与每跳时刻
-///     （±100 ms，一对一）；只把**主目标**（该 parse 的 `bossActorId`）上的窗口计入门，挂在 add 上的
-///     窗口单独计数——重放只会打一个目标，把 add 的跳算成世界的漏跳会冤枉世界。
-///     失败窗口按 coverage-shortfall / coverage-excess / timing 归因。
-///   * **dot global recall**：不分窗口，全部日志跳与世界跳按 (status, ±100 ms) 一对一配对（二级诊断）。
-///   * **buff**：日志 on/off 区间与世界 on/off 区间一对一贪心，起止各 ±300 ms；刷新**不切段**
-///     （applybuff / refreshbuff 都只是"打开或延长"，removebuff 才关段）。
+///  * cast：一对一贪心，键是 (actionId, lane)，容差 |executedAtMs − logT| ≤ 100 ms；
+///   分母是日志里全部 mapped 的 GCD + oGCD 条目（含世界重放时跳过的那些）。
+///  * dot window：每次施加/刷新开一个窗口（按 状态 + 目标），窗口内比较跳数（±1）与每跳时刻
+///   （±100 ms，一对一）；只把主目标（该 parse 的 `bossActorId`）上的窗口计入门，挂在 add 上的
+///   窗口单独计数——重放只会打一个目标，把 add 的跳算成世界的漏跳会冤枉世界。
+///   失败窗口按 coverage-shortfall / coverage-excess / timing 归因。
+///  * dot global recall：不分窗口，全部日志跳与世界跳按 (status, ±100 ms) 一对一配对（二级诊断）。
+///  * buff：日志 on/off 区间与世界 on/off 区间一对一贪心，起止各 ±300 ms；刷新不切段
+///   （applybuff / refreshbuff 都只是"打开或延长"，removebuff 才关段）。
 /// </summary>
 public static class FidelityMeasurement
 {
@@ -34,7 +34,7 @@ public static class FidelityMeasurement
 
 
     /// <summary>
-    /// 直伤配对容差。与 cast 的 <see cref="CastWindowMs"/> 取同一个数、但是**独立常量**：
+    /// 直伤配对容差。与 cast 的 <see cref="CastWindowMs"/> 取同一个数、但是独立常量：
     /// 两件事的容差可以分别变，共用一个会让"改 cast 容差"偷偷改掉直伤读数。
     /// </summary>
     public const long DamageWindowMs = 100;
@@ -88,7 +88,7 @@ public static class FidelityMeasurement
         /// <summary>落在时间轴"不可选中"窗口里的世界跳数（归因：目标不在场时世界仍在跳伤害）。</summary>
         public int ExcessTicksInUntargetable { get; init; }
 
-        /// <summary>挂在**另一个 Boss actor**（阶段切换）上的窗口 / 日志跳（重放只打一个目标，测不了）。</summary>
+        /// <summary>挂在另一个 Boss actor（阶段切换）上的窗口 / 日志跳（重放只打一个目标，测不了）。</summary>
         public int OffTargetBossWindows { get; init; }
 
         /// <summary>挂在另一个 Boss actor 上的日志跳。</summary>
@@ -100,7 +100,7 @@ public static class FidelityMeasurement
         /// <summary>挂在 add / pet 上的日志跳。</summary>
         public int OffTargetOtherLogTicks { get; init; }
 
-        /// <summary>主目标上**零日志跳**的窗口数：不进命中率分母，单独报 `dot.emptyWindows`。</summary>
+        /// <summary>主目标上零日志跳的窗口数：不进命中率分母，单独报 `dot.emptyWindows`。</summary>
         public int EmptyWindows { get; init; }
     }
 
@@ -126,23 +126,23 @@ public static class FidelityMeasurement
     public readonly record struct DeltaBucket(int Delta, int Count);
 
     /// <summary>
-    /// §4.4 ⑤ 的直伤对账：日志打过的每一次直伤**发动**，世界有没有在 `DamageWindowMs` 里打出同一动作。
+    /// 直伤对账：日志打过的每一次直伤发动，世界有没有在 `DamageWindowMs` 里打出同一动作。
     ///
     /// 五条口径写死在这里，因为它们各自都能让读数看起来更好：
-    ///   * **逐条配对、一条世界事件只能用一次**（与 `MatchCasts` 同一个做法）。否则世界打 1 发可以
-    ///     "配"上日志的 5 发，映射率凭空 100 %。
-    ///   * **日志侧按"一次发动"计数，不按"命中一个目标"计数**。FFLogs 对 AoE 按目标各记一条
-    ///     `damage`（同 `packetID`、时间戳差 130–270 ms），世界一次 `TryUseAction` 只结算一条。
-    ///     不折叠的话分母按命中数、分子按发动数，这一项必然偏低，偏低多少完全由 AoE 密度决定
-    ///     （实测 lindwurm 2.9 % / m1s 7.7 % / m2s 17.6 %）。折叠键是 `packetID`，缺包号的行不合并。
-    ///   * **DoT 与直伤分开报**。日志的 DoT 伤害 `guid` 是 `1_000_000 + statusId`，世界的 DoT 跳也用
-    ///     同一个空间；它们由 DoT 覆盖率那一项负责，混进这里会让"映射"变成重复计算。
-    ///   * **只拿动作表里有的动作当分母**。药、自动攻击、其它职业的 id 世界根本没有，计进分母等于
-    ///     用世界不具备的能力扣分——但它们必须逐条列进 `Unmapped`，不能静默消失。
-    ///   * **日志侧比的是"动作锚点"，不是 `damage` 事件的时刻**。实测同一条 `cast -> damage` 延迟中位
-    ///     约 1000 ms、范围 533–1955 ms（与 `applybuff` 的 −624 ms 是同一类"服务器按节拍回填"的延迟）。
-    ///     世界在提交那一刻结算伤害，拿 `damage` 的 `timestamp` 直接比会把**每一发**判成没对上。
-    ///     这与 buff 区间那道"用动作锚点比而不是 applybuff 时刻"是同一个决定，理由也一样。
+    ///  * 逐条配对、一条世界事件只能用一次（与 `MatchCasts` 同一个做法）。否则世界打 1 发可以
+    ///   "配"上日志的 5 发，映射率凭空 100 %。
+    ///  * 日志侧按"一次发动"计数，不按"命中一个目标"计数。FFLogs 对 AoE 按目标各记一条
+    ///   `damage`（同 `packetID`、时间戳差 130–270 ms），世界一次 `TryUseAction` 只结算一条。
+    ///   不折叠的话分母按命中数、分子按发动数，这一项必然偏低，偏低多少完全由 AoE 密度决定
+    ///   （实测 lindwurm 2.9 % / m1s 7.7 % / m2s 17.6 %）。折叠键是 `packetID`，缺包号的行不合并。
+    ///  * DoT 与直伤分开报。日志的 DoT 伤害 `guid` 是 `1_000_000 + statusId`，世界的 DoT 跳也用
+    ///   同一个空间；它们由 DoT 覆盖率那一项负责，混进这里会让"映射"变成重复计算。
+    ///  * 只拿动作表里有的动作当分母。药、自动攻击、其它职业的 id 世界根本没有，计进分母等于
+    ///   用世界不具备的能力扣分——但它们必须逐条列进 `Unmapped`，不能静默消失。
+    ///  * 日志侧比的是"动作锚点"，不是 `damage` 事件的时刻。实测同一条 `cast -> damage` 延迟中位
+    ///   约 1000 ms、范围 533–1955 ms（与 `applybuff` 的 −624 ms 是同一类"服务器按节拍回填"的延迟）。
+    ///   世界在提交那一刻结算伤害，拿 `damage` 的 `timestamp` 直接比会把每一发判成没对上。
+    ///   这与 buff 区间那道"用动作锚点比而不是 applybuff 时刻"是同一个决定，理由也一样。
     /// </summary>
     public static DamageMatch MatchDamage(
         IReadOnlyList<FidelityLogDamage> log,
@@ -178,7 +178,7 @@ public static class FidelityMeasurement
         // 先按「一次发动」折叠：同 `packetID` 的几条 `damage` 是 AoE 打在多个目标上，世界只结算一次。
         // 不折叠的话分母按目标命中数算，而分子按发动数算——两边的"一发"定义不同，这一项必然偏低，
         // 偏低多少由 AoE 密度决定（实测 m2s 17.6 %，见 `docs/ai-acr/negative-results.md` 第 57 节）。
-        // 包号缺失（`0`）的行各算一次发动：**没有证据就不合并**，否则又会把"打了三发"读成"一发命中三次"。
+        // 包号缺失（`0`）的行各算一次发动：没有证据就不合并，否则又会把"打了三发"读成"一发命中三次"。
         var executions = new List<FidelityLogDamage>();
         var executionOfPacket = new Dictionary<long, int>();
 
@@ -186,14 +186,14 @@ public static class FidelityMeasurement
         {
             var entry = log[index];
             // 日志侧的 DoT 伤害也走 `damage` 类型，`guid` 是 `1_000_000 + statusId`，单独计数，
-            // 不进直伤分母。**两种写法都要认**：读取器交出来的是原始 `guid`（`1_001_200`），
+            // 不进直伤分母。两种写法都要认：读取器交出来的是原始 `guid`（`1_001_200`），
             // 而 `IsDot` 认的是状态 id（`1_200`）——只认后者会让 DoT 伤害被当成"表外动作"，
             // 静默滑进 `Unmapped`，于是这一项的分母少了一大块而没人发现。
             if (Profile.IsDot(entry.ActionId) || Profile.IsDot(DotStatusOf(entry.ActionId)))
             {
                 dotLog++;
                 var dotHit = false;
-                // 世界侧记的是**状态 id 本身**（`1_200`），日志侧记的是 `ability.guid`（`1_001_200`）；
+                // 世界侧记的是状态 id 本身（`1_200`），日志侧记的是 `ability.guid`（`1_001_200`）；
                 // 两边都先归一到状态 id 再比，否则每一跳都会被判成没对上，而这件事不会抛。
                 for (var candidate = 0; candidate < world.Count && !dotHit; candidate++)
                     dotHit = world[candidate].IsDot
@@ -218,8 +218,8 @@ public static class FidelityMeasurement
             }
 
             // 同包号的多条先并成一次发动；包号为 0（日志没给）时每条各自算一次。
-            // 合并后的时刻取**最早**那条：世界在提交那一刻结算，而多目标命中里第一条最接近它。
-            // `inScope` 只收**发动**（一次一条），它就是这个方法的分母；`targetHits` 数的是**每一条**
+            // 合并后的时刻取最早那条：世界在提交那一刻结算，而多目标命中里第一条最接近它。
+            // `inScope` 只收发动（一次一条），它就是这个方法的分母；`targetHits` 数的是每一条
             // 进圈的日志行（同包的多目标各算一条），两者的差才是 AoE 多出来的那几条。
             targetHits++;
             var packet = entry.PacketId;
@@ -240,7 +240,7 @@ public static class FidelityMeasurement
         for (var index = 0; index < executions.Count; index++)
         {
             var entry = executions[index];
-            // 拿**动作锚点**的时刻去比，不拿 `damage` 事件的时刻（见方法注释第四条）。
+            // 拿动作锚点的时刻去比，不拿 `damage` 事件的时刻（见方法注释第四条）。
             // 找不到锚点时退回事件时刻：那样这一发多半会判成没对上，而"判没对上"是安全方向——
             // 静默放过才是把缺口藏起来。
             var anchorMs = AnchorOf(anchors, entry.ActionId, entry.AtMs) ?? entry.AtMs;
@@ -305,11 +305,11 @@ public static class FidelityMeasurement
         actionId >= FidelityReplayFacts.StatusGuidOffset ? actionId - FidelityReplayFacts.StatusGuidOffset : actionId;
 
     /// <summary>
-    /// 一条 `damage` 事件对应的**施加动作时刻**：在同一动作 id 之前 <see cref="DamageAnchorMs"/> 内
+    /// 一条 `damage` 事件对应的施加动作时刻：在同一动作 id 之前 <see cref="DamageAnchorMs"/> 内
     /// 找最近的一发 `cast`。
     ///
     /// 为什么要锚：日志里 `cast` 与它产生的 `damage` 之间隔着服务器的结算节拍（实测中位约 1000 ms、
-    /// 范围 533–1955 ms），而世界在**提交那一刻**结算。直接比 `damage.timestamp` 会把每一发都判成
+    /// 范围 533–1955 ms），而世界在提交那一刻结算。直接比 `damage.timestamp` 会把每一发都判成
     /// 没对上，读数看起来像"世界完全没打伤害"，其实是两套时钟量的不是同一件事。
     ///
     /// 窗口取 2000 ms：实测最大 1955 ms，再紧一点就会漏掉最慢的那些。向前找而不是双向找——
@@ -335,13 +335,13 @@ public static class FidelityMeasurement
     }
 
     /// <summary>
-    /// 一条直伤的对账读数（§4.4 ⑤）：日志打了多少、世界打出了多少、逐动作的差异。
+    /// 一条直伤的对账读数：日志打了多少、世界打出了多少、逐动作的差异。
     ///
-    /// **判据在这里不是"率"，而是"世界有没有打出日志打出的每一发"**：`critical-mapping` 要的是
+    /// 判据在这里不是"率"，而是"世界有没有打出日志打出的每一发"：`critical-mapping` 要的是
     /// 100 % 映射，所以 `Missing` 必须为 0 才算过；`Extra` 单独报——世界多打一发同样是"没对上"，
     /// 但它与世界多算的机制是两回事，混成一个率会看不出是哪边错。
     ///
-    /// 分母 `LogTotal` **只含动作表里有的动作**（`MappedActionIds`）：日志里那些世界根本没有的动作
+    /// 分母 `LogTotal` 只含动作表里有的动作（`MappedActionIds`）：日志里那些世界根本没有的动作
     /// （药、自动攻击、其它职业的 id）不是"世界漏打"，它们被 `Unmapped` 逐条列出来。
     /// </summary>
     public readonly record struct DamageMatch(
@@ -361,7 +361,7 @@ public static class FidelityMeasurement
         public double Rate => FidelityMeasurement.Rate(Matched, LogTotal);
 
         /// <summary>
-        /// 日志侧的**目标命中数**（折叠前的行数）。`LogTotal` 是**发动数**，两者只在有 AoE 时不同；
+        /// 日志侧的目标命中数（折叠前的行数）。`LogTotal` 是发动数，两者只在有 AoE 时不同；
         /// 差额就是"一发打中多个目标"多出来的那几条，单独报出来是为了让"分母为什么变了"可查。
         /// </summary>
         public int TargetHits { get; init; }
@@ -374,9 +374,9 @@ public static class FidelityMeasurement
     public readonly record struct DamageActionMatch(uint ActionId, int Log, int World, int Matched);
 
     /// <summary>
-    /// 日志里有、世界动作表里**没有**的伤害动作，按动作汇总条数。
+    /// 日志里有、世界动作表里没有的伤害动作，按动作汇总条数。
     ///
-    /// 这一份是 §4.4 ⑤ "非关键未知必须列明确排除名单，不能未知即排除"的落点：
+    /// 这一份落实"非关键未知必须列明确排除名单，不能未知即排除"：
     /// 药、自动攻击、别的职业 id 都在这儿点名，而不是从分母里静默消失。
     /// </summary>
     public readonly record struct DamageUnmappedAction(uint ActionId, int Count);
@@ -437,8 +437,8 @@ public static class FidelityMeasurement
         string Cause);
 
     /// <summary>
-    /// 门用的 buff 对齐：日志区间起点用**施加动作的 cast 时刻**（`AnchoredStartMs`），世界区间用状态时间线。
-    /// 起边 ±300 ms；止边比**时长**（世界 on 时长 vs 日志 applybuff→removebuff 时长）±300 ms——
+    /// 门用的 buff 对齐：日志区间起点用施加动作的 cast 时刻（`AnchoredStartMs`），世界区间用状态时间线。
+    /// 起边 ±300 ms；止边比时长（世界 on 时长 vs 日志 applybuff→removebuff 时长）±300 ms——
     /// 日志的 applybuff 与 removebuff 被同一个施加延迟整体后移，比绝对止边会把它当成时长错误。
     /// 剩下的按 missing / durationMismatch / extra / semantic 分类。
     /// </summary>
@@ -506,7 +506,7 @@ public static class FidelityMeasurement
     /// <summary>
     /// DoT 多余跳：世界侧配不上任何日志跳、且不落在任何日志窗口里的跳。
     /// `InsideWindow` 是"落在窗口里但时刻对不上"的另一类（不算多余跳，单独报）。
-    /// 桶是**优先级互斥**的：dead &gt; idle &gt; afterRemoval，剩下的落 `Unclassified`，
+    /// 桶是优先级互斥的：dead &gt; idle &gt; afterRemoval，剩下的落 `Unclassified`，
     /// 因此 `TargetDead + InUntargetable + AfterLogRemoval + Unclassified == Total`（可加）。
     /// </summary>
     public readonly record struct ExtraTicks(
@@ -527,7 +527,7 @@ public static class FidelityMeasurement
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(world);
 
-        // 铺行的范围 = 认证范围（全部建模的自身 buff）。**这不改动棘轮读数**：棘轮只读
+        // 铺行的范围 = 认证范围（全部建模的自身 buff）。这不改动棘轮读数：棘轮只读
         // status 141 那一行，而扩范围不会改变任何单个状态的配对（141 实测 89/100 不变）。
         var statusIds = new SortedSet<uint>();
         for (var index = 0; index < Profile.CertifiedBuffStatuses.Count; index++)
@@ -598,22 +598,22 @@ public static class FidelityMeasurement
                     if (used[candidate] || orderedWorld[candidate].StatusId != statusId)
                         continue;
                     var startDelta = Math.Abs(orderedWorld[candidate].StartMs - anchor);
-                    // 止边比的是**时长**：日志的 applybuff 与 removebuff 被同一个施加延迟整体后移
+                    // 止边比的是时长：日志的 applybuff 与 removebuff 被同一个施加延迟整体后移
                     // （141 实测 applybuff +624 ms、removebuff 也 +592 ms），比绝对止边会把这一个常量
                     // 当成世界时长错误。时长是这个世界真正拥有的量。
                     var worldDuration = orderedWorld[candidate].EndMs - orderedWorld[candidate].StartMs;
                     var endDelta = Math.Abs(worldDuration - logDuration);
-                    // **止边有两条同样合法的证据，取更贴近的那条。**
+                    // 止边有两条同样合法的证据，取更贴近的那条。
                     //
-                    // 这条口径的来历：世界的区间从**施加动作的 cast** 起算，而日志的 `removebuff`
+                    // 这条口径的来历：世界的区间从施加动作的 cast 起算，而日志的 `removebuff`
                     // 在多数副本里是 `applybuff + 20 s`（实测 lindwurm `we - remove = −642 ms`，
                     // 因为 `applybuff` 本身就比 `cast` 晚一个动画锁）。拿绝对止边去比会把这个常量
-                    // 记成"时长不符"，所以一直用**时长**比——那正好抵掉这个常量。
+                    // 记成"时长不符"，所以一直用时长比——那正好抵掉这个常量。
                     //
                     // 但另有一类：`removebuff` 落在 `cast + 时长` 上（实测 m2s 有 10/98 段，
-                    // 世界末端与日志 `removebuff` **逐毫秒相同**、`we - remove = 0`）。这类用时长比
+                    // 世界末端与日志 `removebuff` 逐毫秒相同、`we - remove = 0`）。这类用时长比
                     // 会差出一个动画锁（约 620 ms > 300 ms 窗）而被判失败，可两侧其实说的是同一个
-                    // 物理时刻。所以止边认两条证据里的任一条：**时长相等**或**绝对止边相等**。
+                    // 物理时刻。所以止边认两条证据里的任一条：时长相等或绝对止边相等。
                     // 起边仍然只认 `cast` 锚点 ±300 ms，没有放宽。
                     var endAbsolute = Math.Abs(orderedWorld[candidate].EndMs - interval.EndMs);
                     if (endAbsolute < endDelta)
@@ -907,14 +907,14 @@ public static class FidelityMeasurement
     /// DoT 窗口判定。`bossTargetId` 是这条 parse 的主目标 actor id；只有挂在该目标上的窗口计入门。
     ///
     /// <para>
-    /// 重放侧现在带两个敌对落点（主目标与第二个 boss），并且**每个窗口都按目标身份与跳比对**
+    /// 重放侧现在带两个敌对落点（主目标与第二个 boss），并且每个窗口都按目标身份与跳比对
     /// （<see cref="CollectWorldTicks"/> 比 `TargetId`）。<paramref name="secondBossTargetId"/>
-    /// 非 0 时，第二个 boss 上的窗口**也计入门**——这正是计划 §5.2 第 6 条要的"同一 cast 对两目标的
+    /// 非 0 时，第二个 boss 上的窗口也计入门——这正是"同一 cast 对两目标的
     /// 合法效果各自计入"：日志里那是另一条独立生命周期，世界侧也有独立落点与独立的 DoT 槽，
     /// 两边按同一个目标身份比，没有任何串目标的余地。
     /// </para>
     /// <para>
-    /// **小怪仍然计不进门**：世界只有两个敌对落点，没有小怪槽，硬算就是拿世界表达不了的事去判它。
+    /// 小怪仍然计不进门：世界只有两个敌对落点，没有小怪槽，硬算就是拿世界表达不了的事去判它。
     /// 那些窗口继续如实记进 `OffTargetOther*`，`dot.offTarget.measured` 说明哪一半进得了门。
     /// </para>
     /// <para>
@@ -1007,7 +1007,7 @@ public static class FidelityMeasurement
             var matched = MatchTimes(log, world, DotTickWindowMs);
             var delta = world.Count - log.Count;
 
-            // 每个窗口只记一次。这行以前被写了两次，于是 `tickCountDelta` 的每一档计数都是真实窗口数
+            // 每个窗口只记一次：重复记录会让 `tickCountDelta` 每一档计数
             // 的两倍（m2s 实测 852 对 426 个窗口）——把"分布"和"窗口数"并排放时两边对不上，
             // 而两边各自看起来都很正常。修正后分布之和必须等于 `n`。
             deltaCounts[delta] = deltaCounts.GetValueOrDefault(delta) + 1;
@@ -1095,8 +1095,8 @@ public static class FidelityMeasurement
     /// <summary>
     /// 不分窗口的全局 DoT 跳召回：按 (状态, ±100 ms) 一对一贪心。
     ///
-    /// 传进来的两侧必须**同口径**：分母是 `dot.logTicks`（只数主目标上的日志跳），所以世界侧也必须
-    /// 只给主目标。以前这里把 `canonical` 的全部世界跳（含挂在已被排除的 add / 另一个 boss 上的）
+    /// 传进来的两侧必须同口径：分母是 `dot.logTicks`（只数主目标上的日志跳），所以世界侧也必须
+    /// 只给主目标。传 `canonical` 的全部世界跳（含挂在已被排除的 add / 另一个 boss 上的）
     /// 都递进来，于是 m2s 报出 `5522/4720 = 117 %` —— 一个召回率不可能超过 100 % 的读数，
     /// 而它看起来只是"世界跳得更多"。分母是"主目标日志跳"，分子就必须是"主目标世界跳"。
     /// </summary>
@@ -1146,7 +1146,7 @@ public static class FidelityMeasurement
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(world);
 
-        // 铺行的范围 = 认证范围（全部建模的自身 buff）。**这不改动棘轮读数**：棘轮只读
+        // 铺行的范围 = 认证范围（全部建模的自身 buff）。这不改动棘轮读数：棘轮只读
         // status 141 那一行，而扩范围不会改变任何单个状态的配对（141 实测 89/100 不变）。
         var statusIds = new SortedSet<uint>();
         for (var index = 0; index < Profile.CertifiedBuffStatuses.Count; index++)
@@ -1335,8 +1335,8 @@ public static class FidelityMeasurement
         return result;
     }
 
-    // 世界这一侧按**状态 + 目标**取跳。以前只按状态、注释还写着"世界只有一个目标"——
-    // 那是单目标重放的旧前提。双目标重放里两个 boss 各挂一套 DoT，只按状态取跳会把
+    // 世界这一侧按状态 + 目标取跳。只按状态只对单目标重放成立——
+    // 双目标重放里两个 boss 各挂一套 DoT，只按状态取跳会把
     // 另一边的跳算进这个窗口（时间上重叠时），于是"世界跳多了"其实是对面那个目标的。
     private static List<long> CollectWorldTicks(IReadOnlyList<FidelityLogTick> ticks, in FidelityDotWindow window)
     {

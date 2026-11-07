@@ -8,23 +8,23 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 把一条 FFLogs 参考序列当成 rotation 回调面：**按记录时刻重放**，而不是让策略决策。
+/// 把一条 FFLogs 参考序列当成 rotation 回调面：按记录时刻重放，而不是让策略决策。
 ///
 /// 这是 objective v2 §6 的"北极星"读数的执行端：国服 FFLogs v1 没有 `damage` 事件，top-20 的
-/// 总威力只能靠把他们的施法序列放进**同一个模拟世界**里重放得到。重放不追求逐发对齐：
-/// 世界自己的复唱、动画锁、proc 前提与真实战斗有差，所以每个动作有三种命运，全部**显式计数**——
-///   * <c>submitted</c>：到点时世界说就绪，提交出去；
-///   * <c>delayed</c>：队头到点了但世界说没就绪，等（同一发只记一次，不刷屏）；
-///   * <c>dropped</c>：队头落后记录时刻超过 <see cref="DropThresholdMs"/> 还没打出去，丢掉；
-///   * <c>skipped</c>：`item` / `unknown` / `mapped=false`——这类动作没有可重放的语义，**永远不静默丢**，
-///     报告必须能说清"这条 parse 为什么少了几发"。
+/// 总威力只能靠把他们的施法序列放进同一个模拟世界里重放得到。重放不追求逐发对齐：
+/// 世界自己的复唱、动画锁、proc 前提与真实战斗有差，所以每个动作有三种命运，全部显式计数——
+///  * <c>submitted</c>：到点时世界说就绪，提交出去；
+///  * <c>delayed</c>：队头到点了但世界说没就绪，等（同一发只记一次，不刷屏）；
+///  * <c>dropped</c>：队头落后记录时刻超过 <see cref="DropThresholdMs"/> 还没打出去，丢掉；
+///  * <c>skipped</c>：`item` / `unknown` / `mapped=false`——这类动作没有可重放的语义，永远不静默丢，
+///   报告必须能说清"这条 parse 为什么少了几发"。
 ///
-/// **两条 lane 各有一个只读光标**，而不是整条序列一个光标。理由是实现时实测到的死锁：调度器只在
+/// 两条 lane 各有一个只读光标，而不是整条序列一个光标。理由是实现时实测到的死锁：调度器只在
 /// 窗口开放时调用对应 lane（GCD 只在能交 GCD 时、oGCD 只在还有插槽时）。一个 oGCD 队头挡在
-/// GCD lane 前面时，GCD 出不去；而 oGCD 的 lane 又要等 GCD 复唱起来才开放——两边**永久互相等待**。
+/// GCD lane 前面时，GCD 出不去；而 oGCD 的 lane 又要等 GCD 复唱起来才开放——两边永久互相等待。
 /// 真实记录本来就是两条流（武器技能流 / 能力技流），各自按记录时刻重放；跨 lane 的先后由记录时刻约束。
 ///
-/// **确定性**：没有时钟、没有随机数；行为是 `(sequence, now)` 的纯函数。就绪与否由调用方给的
+/// 确定性：没有时钟、没有随机数；行为是 `(sequence, now)` 的纯函数。就绪与否由调用方给的
 /// <c>isReady</c> 回答（世界才知道），host 自己不猜。
 /// </summary>
 public sealed class SequenceRotationHost : IRotationCallbackHost
@@ -116,12 +116,12 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     public double SubmissionRate => TotalActions == 0 ? 0d : (double)Submitted / TotalActions;
 
     /// <summary>
-    /// **战斗结束时还排在队里、一次都没轮到的动作数**（两条 lane 各自光标之后的部分）。
+    /// 战斗结束时还排在队里、一次都没轮到的动作数（两条 lane 各自光标之后的部分）。
     ///
     /// <para>
     /// 没有这一档时账目是漏的：<c>total − submitted − dropped − skipped</c>
     /// 在实测里每场都剩 38–46 发无处可去（lindwurm 46 / m1s 43 / m2s 38）。剩下的那些不是"丢了"，
-    /// 是**来不及**——它们的记录时刻落在战斗结束之后，或者一直被更早的队头挡着。
+    /// 是来不及——它们的记录时刻落在战斗结束之后，或者一直被更早的队头挡着。
     /// 把它单列出来，账才闭得上：<c>total = submitted + dropped + skipped + pending</c>。
     /// </para>
     /// <para>
@@ -159,7 +159,7 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
     {
         var now = frame.Header.SampledAtMs;
-        // **没有插槽就不交**：这一帧交上去只会被宿主拒掉，而 host 看不到拒绝，于是游标照样前移
+        // 没有插槽就不交：这一帧交上去只会被宿主拒掉，而 host 看不到拒绝，于是游标照样前移
         // → 那一发就永久丢了（S5 那 839 次 `readyNow=true` 的丢弃就是这么来的）。
         // 先问执行窗口有没有位置；没位置这一帧就不出手，让队头等到下一个能插的帧。
         var window = frame.ExecutionWindow;
@@ -182,7 +182,7 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     /// <inheritdoc />
     public void Dispose() { }
 
-    // 一条 lane 的队头重放：光标只在本 lane 内前移；丢弃 stale 之后可以**同一帧**继续看下一发。
+    // 一条 lane 的队头重放：光标只在本 lane 内前移；丢弃 stale 之后可以同一帧继续看下一发。
     private ResolverResult ResolveLane(
         List<QueuedAction> queue,
         ref int index,
@@ -197,7 +197,7 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
             if (entry.T > now)
                 return ResolverResult.NoDecision;
 
-            // **丢弃先于就绪**：落后超过阈值的一发即使此刻"就绪"也不再补打——补打会把整条序列
+            // 丢弃先于就绪：落后超过阈值的一发即使此刻"就绪"也不再补打——补打会把整条序列
             // 越拖越远，读数变成"追帧能力"而不是"这条记录能不能在这个世界里重放"。
             if (now - entry.T > DropThresholdMs)
             {

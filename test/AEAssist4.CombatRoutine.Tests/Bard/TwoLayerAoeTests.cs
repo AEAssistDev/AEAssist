@@ -11,7 +11,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 两层执行面的**群体口径**：覆盖数什么时候进收益、预拉标志什么时候置上。
+/// 两层执行面的群体口径：覆盖数什么时候进收益、预拉标志什么时候置上。
 ///
 /// <para>
 /// 用户裁定（2026-11-03）：AoE 按"以某个敌人为圆心能打到几个"的贪心覆盖数定价，不建模衰减、
@@ -22,7 +22,7 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 public sealed class TwoLayerAoeTests
 {
     /// <summary>
-    /// **同一个动作，覆盖 3 个敌人时收益是覆盖 1 个时的 3 倍**，于是它压得过 220 的填充 GCD。
+    /// 同一个动作，覆盖 3 个敌人时收益是覆盖 1 个时的 3 倍，于是它压得过 220 的填充 GCD。
     ///
     /// <para>
     /// 这条是"覆盖数进收益"的唯一断言：只断言比值与胜负，不钉具体威力——威力档位属于事实表，
@@ -40,7 +40,7 @@ public sealed class TwoLayerAoeTests
     }
 
     /// <summary>
-    /// **敌人挤在一起时，群体技能才进得了 GCD 车道；只有一个人时它进不了**——
+    /// 敌人挤在一起时，群体技能才进得了 GCD 车道；只有一个人时它进不了——
     /// 也就是覆盖数不只进"读数"，它真的改变了选择。
     ///
     /// <para>
@@ -56,7 +56,7 @@ public sealed class TwoLayerAoeTests
     }
 
     /// <summary>
-    /// **预拉窗里的首发带 `PrePull`**：倒计时归零前，宿主只接受显式标了预拉的意图
+    /// 预拉窗里的首发带 `PrePull`：倒计时归零前，宿主只接受显式标了预拉的意图
     /// （`CombatScheduler.IsPrePullAllowed`），漏掉这个标志就会让整段预铺无效。
     /// </summary>
     [Fact]

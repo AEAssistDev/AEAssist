@@ -4,19 +4,19 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 训练器入口。子命令：
-///   baseline — 手写先验跑一场，确认跑道/调度/记账都通；
-///   train    — ES 搜索，产出权重文件；
-///   eval     — 载入权重跑若干场，给报告与模拟器对照；
-///   run      — 按 seed 跑通用 episode；
-///   trace    — 打一版权重的逐发时间线（人工核对循环长什么样）；
-///   bundle   — 把权重与候选空间哈希打成可拒绝的交付文件；
-///   fflogs-* — 国服 FFLogs 参考循环 / boss 轴的导入；
-///   fflogs-v2-* — FFLogs v2（OAuth + GraphQL）下载完整事件流并跑探针（不建世界、不认 `CliOptions`）；
-///   death-recovery — P2.5 死亡/复活恢复矩阵：boss × 死亡时刻 × 目标数，逐格对同窗无死亡基线；
-///   ogcd-loss — P4 测量：每 boss 一场默认臂，统计 SecondOgcd 的 planned/recovered/replaced/lost；
-///   plan-model-reading — 端到端对照：同一批 seed 各跑一次"装模型 / 闭式兜底"，产出 W4-cert 要的读数。
+///  baseline — 手写先验跑一场，确认跑道/调度/记账都通；
+///  train  — ES 搜索，产出权重文件；
+///  eval   — 载入权重跑若干场，给报告与模拟器对照；
+///  run   — 按 seed 跑通用 episode；
+///  trace  — 打一版权重的逐发时间线（人工核对循环长什么样）；
+///  bundle  — 把权重与候选空间哈希打成可拒绝的交付文件；
+///  fflogs-* — 国服 FFLogs 参考循环 / boss 轴的导入；
+///  fflogs-v2-* — FFLogs v2（OAuth + GraphQL）下载完整事件流并跑探针（不建世界、不认 `CliOptions`）；
+///  death-recovery — P2.5 死亡/复活恢复矩阵：boss × 死亡时刻 × 目标数，逐格对同窗无死亡基线；
+///  ogcd-loss — P4 测量：每 boss 一场默认臂，统计 SecondOgcd 的 planned/recovered/replaced/lost；
+///  plan-model-reading — 端到端对照：同一批 seed 各跑一次"装模型 / 闭式兜底"，产出 W4-cert 要的读数。
 ///
-/// 除 `trace` 外默认都跑**四个场景**（正常 / 关爆发 / 关 DoT / 禁用技能）：
+/// 除 `trace` 外默认都跑四个场景（正常 / 关爆发 / 关 DoT / 禁用技能）：
 /// 训练与评测必须看同一组局面，否则"受限时还能不能打"没有任何读数。
 /// </summary>
 internal static class Program
@@ -34,7 +34,7 @@ internal static class Program
     internal static int Main(string[] args)
     {
         var mode = args.Length > 0 ? args[0] : "help";
-        // B5：构建期导出只读动作表，不建世界、不读 profile，先于 CLI/训练器初始化接走。
+        // 构建期导出只读动作表，不建世界、不读 profile，先于 CLI/训练器初始化接走。
         if (string.Equals(mode, "facts-export", StringComparison.Ordinal))
             return FactsExportCommand.Run(args[1..]);
         if (string.Equals(mode, "fidelity", StringComparison.Ordinal))
@@ -77,7 +77,7 @@ internal static class Program
         if (mode == "eval" && args.Length > 1 && args[1].Equals("p2-diag", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.Diagnostics.P2DiagCommand.Run(args);
 
-        // FFLogs v2 的两条命令**不建世界**，参数面与 `CliOptions` 完全不同；放进那套解析会让每个
+        // FFLogs v2 的两条命令不建世界，参数面与 `CliOptions` 完全不同；放进那套解析会让每个
         // 既有子命令都多背几个开关，所以在它之前分发。
         if (FflogsV2Command.Handles(mode))
             return FflogsV2Command.Run(mode, args);
@@ -89,13 +89,13 @@ internal static class Program
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or NotSupportedException)
         {
-            // 墓碑开关（`--ogcd-hold` / `--policy` / `--terminal-value` …）也走这个出口：它们**故意**
+            // 墓碑开关（`--ogcd-hold` / `--policy` / `--terminal-value` …）也走这个出口：它们故意
             // 不静默忽略，但也不该让进程以未处理异常结束（那会给出退出码 -1，脚本分不清"没跑"与"跑挂了"）。
             Console.Error.WriteLine(exception.Message);
             return 2;
         }
 
-        // C5：扰动的唯一入口是训练。守卫放在**所有早分发之前**（kpi-reference / kpi-thresholds /
+        // 扰动的唯一入口是训练。守卫放在所有早分发之前（kpi-reference / kpi-thresholds /
         // `eval kpi` / `eval ceiling`），否则那些命令会静默忽略它并退出 0——"有没有扰动"必须能从
         // 命令行读出来，评估路径也必须是未扰动的那一条（`docs/contracts/trajectory-v1.md`）。
         if (options.PerturbSeed is not null && !string.Equals(mode, "train", StringComparison.Ordinal))
@@ -105,11 +105,11 @@ internal static class Program
             return 2;
         }
 
-        // A7 的两个开关只属于 `eval kpi`：守卫必须在**所有早分发之前**，否则 `kpi-reference` /
+        // A7 的两个开关只属于 `eval kpi`：守卫必须在所有早分发之前，否则 `kpi-reference` /
         // `kpi-thresholds` 会静默忽略它们并退出 0（`kpi-thresholds` 还可能顺手写 tracked 的 config/）。
         // `eval <subcommand>` 里只有不带 subcommand 的 plain `eval` 才是"跑 episode"。其余子命令
         // （kpi / decisions / ceiling / kpi-reference / kpi-thresholds）共享
-        // `options.Episode`，未知子命令则必须退出 2，而不是被当成 plain eval 跑掉（M2）。
+        // `options.Episode`，未知子命令则必须退出 2，而不是被当成 plain eval 跑掉。
         var evalSub = mode == "eval" && args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal)
             ? args[1]
             : null;
@@ -149,7 +149,7 @@ internal static class Program
             }
         }
 
-        // 相对门槛（A6）同样只读汇总 JSON / 不建世界：与 `eval kpi-reference` 同一条分发点。
+        // 相对门槛同样只读汇总 JSON / 不建世界：与 `eval kpi-reference` 同一条分发点。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("kpi-thresholds", StringComparison.OrdinalIgnoreCase))
         {
             try
@@ -163,7 +163,7 @@ internal static class Program
             }
         }
 
-        // 机制 profile 是**训练口径的一部分**：研究 profile 只有显式 --allow-research 才放行，
+        // 机制 profile 是训练口径的一部分：研究 profile 只有显式 --allow-research 才放行，
         // 哈希与技能表对不上时连研究模式也不放行（见 `docs/contracts/mechanics.md`）。
         // 读不到 profile（源码树不在）也走同一个出口，不把栈打给用户。
         try
@@ -178,7 +178,7 @@ internal static class Program
 
         try
         {
-            // 脚本化运气是**重放/评测专用的输入**：training 的运气组（P3）还没有接，静默忽略这个开关
+            // 脚本化运气是重放/评测专用的输入：training 的运气组还没有接，静默忽略这个开关
             // 会让人以为"训练时用了同一份运气"——所以除这两条命令之外当场拒绝。
             if (options.ProcScriptPath is not null && mode is not ("eval" or "fflogs-benchmark"))
                 throw new ArgumentException("--proc-script is only supported by eval and fflogs-benchmark.");
@@ -213,7 +213,7 @@ internal static class Program
                 return PrefixCostCommand.Run(options);
             }
 
-            // `eval learned-ceiling`（P0.5）：结构性状态上的 CRN 续跑 regret 天花板；写 artifacts/reports/learned-ceiling/ceiling.json。
+            // `eval learned-ceiling`：结构性状态上的 CRN 续跑 regret 天花板；写 artifacts/reports/learned-ceiling/ceiling.json。
             // 需要世界（同 prefix-cost，放在 `TrainingWorld.Configure` 之后）。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("learned-ceiling", StringComparison.OrdinalIgnoreCase))
@@ -232,7 +232,7 @@ internal static class Program
                 return UnsupportedCommand(args[1]);
             }
 
-            // `eval reconcile`（P1.4）：在固定局面上把标签值 / 特征行 / 线上估值 / 最终分数
+            // `eval reconcile`：在固定局面上把标签值 / 特征行 / 线上估值 / 最终分数
             // 并排打出来，并让三段拆账与总收益对账。只读、不建世界、不写任何产物。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("reconcile", StringComparison.OrdinalIgnoreCase))
@@ -300,7 +300,7 @@ internal static class Program
                 return UnsupportedCommand("eval leaf-train");
             }
 
-            // `eval decisions`（D1）已下线，理由同上。
+            // `eval decisions`已下线，理由同上。
             if (mode == "eval" && args.Length > 1
                 && args[1].Equals("decisions", StringComparison.OrdinalIgnoreCase))
             {
@@ -360,7 +360,7 @@ internal static class Program
         return 2;
     }
 
-    // 未知子命令必须**非零退出**：`fit value` 这种拼错/未实现的命令如果只是打 help 再返回 0，
+    // 未知子命令必须非零退出：`fit value` 这种拼错/未实现的命令如果只是打 help 再返回 0，
     // 脚本会把「什么都没跑」当成成功（E1 演练在 steps 9/10 上就是这么被它骗过一次）。
     private static int UnknownCommand(string mode)
     {

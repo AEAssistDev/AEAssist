@@ -8,24 +8,24 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// **手写诗人 ACR（对照组）**：3G 起手 + 一张固定优先级表。存在的唯一目的是给训练出来的策略一个
+/// 手写诗人 ACR（对照组）：3G 起手 + 一张固定优先级表。存在的唯一目的是给训练出来的策略一个
 /// 同一跑道、同一调度器、同一动作目录下的手写基准——"AI 到底比人写的规则表强还是弱"必须有读数，
 /// 不能只跟自己比。
 ///
 /// 规则口径（7.0 诗人通用循环，来源是 NGA `tid=41932841` 与 Wotou 的 3G/5G 谱系）：
-///   * **起手**：`3g100` —— 倒计时 1.5 秒预铺狂风蚀箭 → 放浪神歌 → 碎心箭 → 烈毒咬箭 → 药 →
-///     猛者（后半）→ 爆发射击 → 战斗之声（前半）+ 光明神（后半）→ 填充一击拿九天的插槽 → 返场余音。
-    ///     与 `src/AEAssist.ACR.BardAI/Bard/BardOpeners.cs` 的同一份序列逐条一致（这里是手写 ACR 自己的副本，
-    ///     因为训练器不引用 ACR 包，也不能引用 `AEAssist.ACR.BardAI` 的 internal 数据）；**改那一边要同步改这里**，
-///     否则"AI vs 手写"的对照会同时量到起手差异。
-///   * **歌轴**：放浪神 → 贤者 → 军神，按"当前歌剩 2 / 5 / 8 秒"切（45 秒歌 × 3 首必须压进 120 秒复唱周期，
-///     所以总得提前 15 秒切；把提前量全给军神 = 让 120 秒爆发落在军神收尾的 10 秒「军神的加护」上）。
-///   * **GCD**：双 DoT（缺就补，任一剩 ≤ 3 秒用伶牙俐齿续）→ 爆破箭 / 共鸣箭 / 返场余音（proc）→
-///     绝峰箭（灵魂之声 ≥ 80）→ 辉煌箭（鹰眼/纷乱箭）→ 爆发射击。
-///   * **oGCD**：猛者 → 战斗之声 → 光明神（≥ 1 种尾声）→ 纷乱箭 → 九天连箭 → 侧风诱导箭 →
-///     碎心箭 → 完美音调（诗心 3 层）。
+///  * 起手：`3g100` —— 倒计时 1.5 秒预铺狂风蚀箭 → 放浪神歌 → 碎心箭 → 烈毒咬箭 → 药 →
+///   猛者（后半）→ 爆发射击 → 战斗之声（前半）+ 光明神（后半）→ 填充一击拿九天的插槽 → 返场余音。
+    ///   与 `src/AEAssist.ACR.BardAI/Bard/BardOpeners.cs` 的同一份序列逐条一致（这里是手写 ACR 自己的副本，
+    ///   因为训练器不引用 ACR 包，也不能引用 `AEAssist.ACR.BardAI` 的 internal 数据）；改那一边要同步改这里，
+///   否则"AI vs 手写"的对照会同时量到起手差异。
+///  * 歌轴：放浪神 → 贤者 → 军神，按"当前歌剩 2 / 5 / 8 秒"切（45 秒歌 × 3 首必须压进 120 秒复唱周期，
+///   所以总得提前 15 秒切；把提前量全给军神 = 让 120 秒爆发落在军神收尾的 10 秒「军神的加护」上）。
+///  * GCD：双 DoT（缺就补，任一剩 ≤ 3 秒用伶牙俐齿续）→ 爆破箭 / 共鸣箭 / 返场余音（proc）→
+///   绝峰箭（灵魂之声 ≥ 80）→ 辉煌箭（鹰眼/纷乱箭）→ 爆发射击。
+///  * oGCD：猛者 → 战斗之声 → 光明神（≥ 1 种尾声）→ 纷乱箭 → 九天连箭 → 侧风诱导箭 →
+///   碎心箭 → 完美音调（诗心 3 层）。
 ///
-/// 它**不是**生产代码：没有设置面板、没有热键、没有手动控制 UI；场景限制（关爆发/关 DoT/禁用）
+/// 它不是生产代码：没有设置面板、没有热键、没有手动控制 UI；场景限制（关爆发/关 DoT/禁用）
 /// 走包内同一份 <see cref="BardControl.IsBlockedBy"/>，所以"受限局面下这条规则表崩不崩"也是一条真读数。
 /// </summary>
 public sealed class HandwrittenBardRotation : IRotationCallbackHost
@@ -207,7 +207,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
 
     // 步骤声明：StepKey 是 plan 内的键，Key 是 catalog 键（两者在 3G 里同名前缀）。
     // 100 级形状与 `BardOpeners.ThreeG100` 对齐：同一 GCD 的两发 oGCD 第一发 Asap、第二发 SecondHalf；
-    // 填充一拍把九天放在返场余音**之前**（九天不依赖光明神 3863）。
+    // 填充一拍把九天放在返场余音之前（九天不依赖光明神 3863）。
     private static OpenerStep[] OpenerSteps() =>
     [
         new("01.stormbite", "stormbite", ActionKind.Gcd, WeaveTiming.Asap, HoldGcdCycle: true, PlanFailurePolicy.Skip, CountdownMs: 1_500),
@@ -330,7 +330,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
         _ => PaeonCutMs
     };
 
-    // 可用 = 帧里说就绪 + 没有被场景/玩家关掉。**两个判据分别来自帧与包内 mask**，
+    // 可用 = 帧里说就绪 + 没有被场景/玩家关掉。两个判据分别来自帧与包内 mask，
     // 与 AI 包的顺序一致（先问玩家禁用，再问就绪不需要——这里只做合取）。
     private bool Usable(BardAction action, ICombatFrame frame) =>
         !_control.IsBlocked(action) && FrameQuery.ActionReady(frame, BardActions.Of(action).Key);

@@ -11,7 +11,7 @@ namespace AEAssist4.Simulator;
 // 它不碰 ImGui：断言全在 ModuleManager / RotationManager 的读数上，"画得出来"那一半由
 // SimulatorWindow 的渲染循环负责（面板抛异常时右栏的 catch 会重抛，见 SimulatorWindow）。
 //
-// 它**不模拟鼠标事件**：没有人点的时候 ImGui 的 Selectable 恒返回 false，"真的点一下"不在
+// 它不模拟鼠标事件：没有人点的时候 ImGui 的 Selectable 恒返回 false，"真的点一下"不在
 // 这个 smoke 的能力范围内。换 rotation 调的是下拉框点击时调的同一个方法，不是另开一条旁路。
 internal sealed class CombatSmokeCheck
 {

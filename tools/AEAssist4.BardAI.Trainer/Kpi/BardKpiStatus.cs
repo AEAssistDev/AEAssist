@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一条 KPI 指标的测量状态。报告里**未测不补零**：没有输入就写 <see cref="Untested"/>，
+/// 一条 KPI 指标的测量状态。报告里未测不补零：没有输入就写 <see cref="Untested"/>，
 /// 这一场没有该指标的实例（例如一个爆发窗都没开）就写 <see cref="NotApplicable"/>；
 /// 只有真的算出数才写 <see cref="Measured"/>，此时 <see cref="BardKpiMetric.Value"/> 必须非 null。
 /// </summary>

@@ -10,7 +10,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 预设：一次派发写多个设置。
 //
-// 判据落在**会话**上而不是声明上：声明通过校验不代表派发路径接上了——
+// 判据落在会话上而不是声明上：声明通过校验不代表派发路径接上了——
 // `Resolve` 那条三元链漏了新枚举值会让 CreateSession 直接抛，`BindingDispatcher`
 // 的 `_ => false` 漏了会让按钮点了只显示"请求被拒绝"（两个都是静默的）。
 public sealed class SettingPresetTests
@@ -66,7 +66,7 @@ public sealed class SettingPresetTests
             PackageSessionKey.Create("rotation"), directory.Path, definition, new HashSet<string>()));
     }
 
-    // 热键也是预设的把手（"按钮/热键一键应用"）。这条单独钉派发**类别**：
+    // 热键也是预设的把手（"按钮/热键一键应用"）。这条单独钉派发类别：
     // `EvaluateHotkeys` 里那条 `_ => PriorityRequest` 会把预设键当成请求模板去查，
     // 查不到就直接抛 `InvalidOperationException`——按下去不是"没反应"，是把当帧打断。
     [Fact]
@@ -105,7 +105,7 @@ public sealed class SettingPresetTests
     }
 
     // 第二条兜底分支的正面钉子。`BindingDispatcher.Dispatch` 的 `_ => false` 漏了 Preset 时，
-    // 按钮/热键只会显示"请求被拒绝"（界面上的一行字），不抛、不报错——所以判据必须**走 dispatcher**，
+    // 按钮/热键只会显示"请求被拒绝"（界面上的一行字），不抛、不报错——所以判据必须走 dispatcher，
     // 只调 `session.ApplyPreset` 是看不出来的。
     [Fact]
     public async Task DispatchingAPresetThroughTheDispatcherWritesEverySettingItNames()

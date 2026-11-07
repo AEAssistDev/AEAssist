@@ -131,7 +131,7 @@ public static class FactsExportCommand
             BalladRecastGroup = BardGaugeFacts.HeartbreakRecastGroup,
             BalladRecastReductionMs = BardGaugeFacts.BalladRecastReductionMs,
         };
-        // gauge **进哈希**：这几个数直接决定世界的量谱演化，哈希里看不见它们时，
+        // gauge 进哈希：这几个数直接决定世界的量谱演化，哈希里看不见它们时，
         // 一份"gauge 改了但 actions/statuses 没改"的 facts 会带着旧哈希发布出去，
         // 装载方据此认为产物没变。
         var payload = new FactsPayload(actions, statuses, gauge);
@@ -367,7 +367,7 @@ public sealed record FactsGauge(
     public int MuseMaxStacks { get; init; } = -1;
 
     /// <summary>
-    /// 军神的加护速度曲线：层数 → 加速**百分数**（1/2/4/12），下标 0 = 1 层。
+    /// 军神的加护速度曲线：层数 → 加速百分数（1/2/4/12），下标 0 = 1 层。
     /// 空 = 没写。出处是官方 Job Guide 7.5。
     ///
     /// <para>

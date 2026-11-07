@@ -5,15 +5,15 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// P2.5 死亡矩阵的时间轴构造：在一条 boss 轴上钉一段 <see cref="FightWindow.PlayerDead"/>，
-/// 并给出同 boss / 同目标数 / 同时长的**无死亡基线**。
+/// 并给出同 boss / 同目标数 / 同时长的无死亡基线。
 ///
 /// 规则（与 `FightSchedules.Normalize` 同一套口径）：
-/// * 死亡窗 `[t, t + deathMs)` **优先**：与已有窗口重叠时，把已有窗口裁成左右两段；
+/// * 死亡窗 `[t, t + deathMs)` 优先：与已有窗口重叠时，把已有窗口裁成左右两段；
 /// * 裁出来的残段短于 <see cref="MinimumSegmentMs"/> 就丢掉（构造器不允许重叠，残段也没有观测价值）；
 /// * 未被死亡覆盖的段原样保留（包括一开头就短于 1.5 秒的声明段）；
 /// * `TimelineSchedule` 的 `dotBlacklist` / `burstWindows` 原样带过去；目标数按矩阵切换。
 ///
-/// 基线 = **只去掉死亡段**（不裁任何原有窗口）。这不是"重跑一份干净轴"，而是"同一条轴、
+/// 基线 = 只去掉死亡段（不裁任何原有窗口）。这不是"重跑一份干净轴"，而是"同一条轴、
 /// 同一条推演时长、同一个观察窗，只少了死亡那几秒"——两场的 30 秒窗差分才是同口径。
 /// </summary>
 internal static class DeathScheduleFactory
@@ -83,7 +83,7 @@ internal static class DeathScheduleFactory
         return new FightSchedule(BuildTimeline(source, segments, targetCount));
     }
 
-    /// <summary>无死亡基线：原有的窗口段与目标数之外，**什么都不加、什么都不裁**。</summary>
+    /// <summary>无死亡基线：原有的窗口段与目标数之外，什么都不加、什么都不裁。</summary>
     internal static FightSchedule BuildBaseline(FightSchedule source, int targetCount)
     {
         ArgumentNullException.ThrowIfNull(source);

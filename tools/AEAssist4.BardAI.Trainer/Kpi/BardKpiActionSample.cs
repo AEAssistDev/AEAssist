@@ -5,7 +5,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <param name="CooldownRemainingMs">决策期还剩多久能按（毫秒；多充能技能报的是单层剩余）。</param>
 /// <param name="Charges">这一帧世界的充能层数（调度器执行之后现读）。</param>
 /// <param name="MaxCharges">世界的最大充能层数（技能表声明值）。</param>
-/// <param name="RecastMs">世界的**有效单层复唱**（毫秒，含动作速度/诗心加速；不从静态表反算）。</param>
+/// <param name="RecastMs">世界的有效单层复唱（毫秒，含动作速度/诗心加速；不从静态表反算）。</param>
 public readonly record struct BardKpiActionSample(
     bool Ready,
     float CooldownRemainingMs,

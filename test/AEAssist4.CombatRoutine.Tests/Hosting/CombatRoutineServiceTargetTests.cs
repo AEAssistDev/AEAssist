@@ -13,7 +13,7 @@ public sealed class CombatRoutineServiceTargetTests
     //
     // 钉的是一次真机故障（2026-10-17）：诗人切歌的意图默认对"当前目标"，而三首歌都是射程 0 的自身技，
     // 宿主据此拿敌人做射程判定 → 566 超距 → 那首歌永远切不动（106 帧连续 OutOfRange）。
-    // 声明在 catalog 里的 `TargetCompatibility` 必须是**唯一真相**：作者漏写一次不该等于静默失效。
+    // 声明在 catalog 里的 `TargetCompatibility` 必须是唯一真相：作者漏写一次不该等于静默失效。
     [Fact]
     public void ACatalogSelfDeclarationOverridesTheAuthorIntentTarget()
     {

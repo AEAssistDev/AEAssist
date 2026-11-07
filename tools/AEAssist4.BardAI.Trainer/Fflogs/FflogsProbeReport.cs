@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 探针报告的纯值形状（落 `probe.json` 并打印）。**它就是"待实测清单"的答案纸**：
+/// 探针报告的纯值形状（落 `probe.json` 并打印）。它就是"待实测清单"的答案纸：
 /// 没有凭据的时候写不出这份报告，有凭据时一条命令把它填满，之后所有"形状未知"都不再是未知。
 /// </summary>
 public sealed record FflogsProbeReport

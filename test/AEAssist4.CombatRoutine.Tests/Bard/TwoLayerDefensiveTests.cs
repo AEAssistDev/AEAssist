@@ -11,11 +11,11 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// **防御类零威力 oGCD 的硬性规则**：不训练，两条来源各钉一遍（血量阈值 / 时间轴命令）。
+/// 防御类零威力 oGCD 的硬性规则：不训练，两条来源各钉一遍（血量阈值 / 时间轴命令）。
 ///
 /// <para>
 /// 为什么必须有这组测试：这五件动作威力为 0，<see cref="BardExpectedGain"/> 给不出正数，
-/// <see cref="GreedyExecutor"/> 在 oGCD 车道上又要求收益大于 0——没有硬性规则时它们**永远**不出手
+/// <see cref="GreedyExecutor"/> 在 oGCD 车道上又要求收益大于 0——没有硬性规则时它们永远不出手
 /// （影子对照里"五件防御动作全灭"就是这条）。于是"规则真的生效"与"规则不许硬来"都必须钉住。
 /// </para>
 /// <para>

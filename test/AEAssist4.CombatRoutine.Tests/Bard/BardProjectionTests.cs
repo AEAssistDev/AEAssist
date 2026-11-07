@@ -10,28 +10,27 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// **投影不是"从满状态起手"**（R2.1 的验收网，计划 §5.1）。
+/// 投影不从满状态起手。
 ///
 /// <para>
-/// 计划 §5.1 的原话是"不得从 `CreateStart()` 带出满 CD、满资源、预设歌或完整状态时长"。
+/// 判据是"不得从 `CreateStart` 带出满 CD、满资源、预设歌或完整状态时长"。
 /// 这一组钉的就是那句话的每一半：起点必须是 <c>EmptyUnknown</c>、读不到的量不许被归一成
-/// "0 秒已就绪"、帧里没有的量不许被编出来，而**没读到的东西必须在 <see cref="BardStateProjector.ProjectionGaps"/>
-/// 里点名**。
+/// "0 秒已就绪"、帧里没有的量不许被编出来，而没读到的东西必须在 <see cref="BardStateProjector.ProjectionGaps"/>
+/// 里点名。
 /// </para>
 /// <para>
-/// 判据一律是**否定式**的：把投影写回 `CreateStart`、把 `?? 0` 放回剩余量、把未知当 0 层，
-/// 都会让这里某一条红。它们不验"投影算得对不对"（那属于 P3 的估值），只验"它有没有编造"。
+/// 判据一律是否定式的：把投影写回 `CreateStart`、把 `?? 0` 放回剩余量、把未知当 0 层，
+/// 都会让这里某一条红。它们不验"投影算得对不对"（那属于估值），只验"它有没有编造"。
 /// </para>
 /// </summary>
 public sealed class BardProjectionTests
 {
     /// <summary>
-    /// **起点是 `EmptyUnknown`：复唱组 0 层、量谱没有槽、战斗终点未知。**
+    /// 起点是 `EmptyUnknown`：复唱组 0 层、量谱没有槽、战斗终点未知。
     ///
     /// <para>
     /// 夹具的帧不带动作状态表（没调 `ConfigureActions`），所以每一组的充能都是读不到的。
-    /// 旧投影从 `CreateStart` 起手，那些组会是**满层**——症状是"看起来随时能打"，
-    /// 而这正是计划点名要拆掉的那条编造。
+    /// 若从 `CreateStart` 起手，这些组会是满层——症状是"看起来随时能打"。
     /// </para>
     /// </summary>
     [Fact]
@@ -51,7 +50,7 @@ public sealed class BardProjectionTests
             state = projector.Project(kernel, observation, frame);
         }));
 
-        // 战斗终点未知：视界不是终点（§6.2 ①）。
+        // 战斗终点未知：视界不是终点。
         Assert.Equal(PlannerClock.UnknownMs, state.CombatEndMs);
 
         // 复唱组：一个层都不许有，而且每一组都要标成未知来源。
@@ -70,7 +69,7 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **GCD 剩余未知 ≠ GCD 已就绪。**
+    /// GCD 剩余未知 ≠ GCD 已就绪。
     ///
     /// <para>
     /// 这条守着 <see cref="PlannerState.IsGcdReady"/> 的哨兵陷阱：`UnknownMs` 是
@@ -105,7 +104,7 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **读到 0 才是真的"已就绪"。**
+    /// 读到 0 才是真的"已就绪"。
     ///
     /// <para>
     /// 上一条证明未知不就绪，这一条证明已知的 0 仍然就绪——否则"未知"会被实现成
@@ -164,7 +163,7 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **一个在转的 GCD 不是"已就绪"。**
+    /// 一个在转的 GCD 不是"已就绪"。
     ///
     /// <para>
     /// 这条挡的是反方向的偷懒：把 `IsGcdReady` 直接写成常量 true（"反正未知也放行"）。
@@ -205,7 +204,7 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **量谱读不到时一个槽都不进表**，而不是写一排"已知的 0"。
+    /// 量谱读不到时一个槽都不进表，而不是写一排"已知的 0"。
     ///
     /// <para>
     /// `TryGetGauge` 返回 false = "这个状态里没有这个字段"。填 0 会让"没在唱歌"
@@ -238,7 +237,7 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **尾声按种类聚合，不按槽位顺序读。**
+    /// 尾声按种类聚合，不按槽位顺序读。
     ///
     /// <para>
     /// 两侧分组维度不同：内核 `CodaMage/CodaArmy/CodaWanderer` 是三种尾声各一位，
@@ -290,11 +289,11 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **自身状态表只收挂在玩家身上的那些。**
+    /// 自身状态表只收挂在玩家身上的那些。
     ///
     /// <para>
     /// 旧投影一条都不填，于是 `BardMechanics` 的所有 proc 前提在推演里恒为"没有"，
-    /// 那些动作在搜索域里**结构上不可达**。反方向的错是把敌人身上的 DoT 也收进自身表。
+    /// 那些动作在搜索域里结构上不可达。反方向的错是把敌人身上的 DoT 也收进自身表。
     /// 判据：玩家身上的两条进表、敌人身上的那条不进。
     /// </para>
     /// </summary>
@@ -326,7 +325,7 @@ public sealed class BardProjectionTests
         Assert.True(hawksEye.Stamp.IsKnown);
         Assert.Equal(PlanFactStamp.Observed, hawksEye.Stamp);
 
-        // 到期读不到的那条**保留在表里但到期未知**：`IsActiveAt` 对未知到期返回 false，
+        // 到期读不到的那条保留在表里但到期未知：`IsActiveAt` 对未知到期返回 false，
         // 所以它不会让任何 proc 前提凭空成立。丢掉它会让"这个 buff 在不在"整个消失。
         var barrage = FindStatus(state, BardStatusIds.Barrage);
         Assert.False(barrage.HasKnownExpiry);
@@ -337,12 +336,12 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **复唱层数按内核的组键填，不按帧里的冷却组下标。**
+    /// 复唱层数按内核的组键填，不按帧里的冷却组下标。
     ///
     /// <para>
     /// 帧的 `ActionStateSnapshot.RecastGroup` 是游戏自己的组下标，内核的组键由
     /// `BardActionTable.GroupKeyOf` 派生（GCD=57、失血箭族=9、独占=100+动作 id）。
-    /// 直接比会让**所有独占组永远填不上充能**，症状只是"那些 oGCD 从来不合法"。
+    /// 直接比会让所有独占组永远填不上充能，症状只是"那些 oGCD 从来不合法"。
     /// 这里给失血箭（组 9）报 2 层，断言内核那一组的层数真的是 2。
     /// </para>
     /// </summary>
@@ -386,13 +385,13 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **在途动作按 `AttemptId` 折叠：已定论的不算在途。**
+    /// 在途动作按 `AttemptId` 折叠：已定论的不算在途。
     ///
     /// <para>
-    /// 计划 §5.5 第一条：`BardObservation` 直接数 `Submitted` 是追加式历史的误读——
+    /// `BardObservation` 直接数 `Submitted` 是追加式历史的误读——
     /// 同一个 attempt 后面还会追加 `Confirmed`，旧的那条 `Submitted` 并不会消失。
     /// 夹具里一个 attempt 有 Submit + Confirm 两条、另一个只有 Submit，
-    /// 所以正确的在途数是 **1**，直接数 `Submitted` 会得到 2。
+    /// 所以正确的在途数是 1，直接数 `Submitted` 会得到 2。
     /// </para>
     /// </summary>
     [Fact]
@@ -432,11 +431,11 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **截断过的历史被点名，而不是被当成"真的没有在途"。**
+    /// 截断过的历史被点名，而不是被当成"真的没有在途"。
     ///
     /// <para>
-    /// `CutoffMs &gt; 0` 表示历史被裁剪过：表里没有在途**不足以**说没有在途。
-    /// 这正是 §5.1 最后一句"history gap 可见"的落点。
+    /// `CutoffMs &gt; 0` 表示历史被裁剪过：表里没有在途不足以说没有在途。
+    /// 所以历史缺口必须显式可见。
     /// </para>
     /// </summary>
     [Fact]
@@ -465,7 +464,7 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **丢过事件也单独点名。**
+    /// 丢过事件也单独点名。
     ///
     /// <para>
     /// 与上一条成因不同（宿主丢批 vs 本地剪枝），所以不许合并成同一个键——
@@ -495,7 +494,7 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **没有会话号时不能在投影里假装"同一个 ObjectId 就是同一场里的那个"。**
+    /// 没有会话号时不能在投影里假装"同一个 ObjectId 就是同一场里的那个"。
     ///
     /// <para>
     /// 会话号是"跨场作废"的唯一依据。读不到它必须进缺口清单，而不是按 0 处理——
@@ -524,7 +523,7 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **缺口清单不是"永远非空"的噪音。**
+    /// 缺口清单不是"永远非空"的噪音。
     ///
     /// <para>
     /// 这一条与上面几条合起来才成立：一帧把该给的都给了，清单就必须是空的。
@@ -563,7 +562,7 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **矩阵里 `Absent` 的那几项是"缺能力"，不是"这一帧没读到"。**
+    /// 矩阵里 `Absent` 的那几项是"缺能力"，不是"这一帧没读到"。
     ///
     /// <para>
     /// 两者混在一张表里会让"帧契约缺字段"看起来像"某个采样器偶尔失败"，
@@ -600,15 +599,15 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **敌人身上的 DoT 进的是敌人槽位，不是自身表。**
+    /// 敌人身上的 DoT 进的是敌人槽位，不是自身表。
     ///
     /// <para>
     /// 这是 `EnemyDots` 那一行的落点。旧投影一张敌人状态表都不填，于是 `BardMechanics` 的
     /// `RefreshOnly` 前提（"目标身上已经有这条状态才刷新"）在推演里恒为假——
-    /// "刷 DoT"那条路径**结构上不在搜索域里**，而搜索照样能交出一份看起来完整的方案。
+    /// "刷 DoT"那条路径结构上不在搜索域里，而搜索照样能交出一份看起来完整的方案。
     /// </para>
     /// <para>
-    /// 到期时刻同样是**绝对的**（`NowMs + 剩余`），因为状态要能被纯值复制并随意推进时钟。
+    /// 到期时刻同样是绝对的（`NowMs + 剩余`），因为状态要能被纯值复制并随意推进时钟。
     /// </para>
     /// </summary>
     [Fact]
@@ -645,19 +644,17 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **两条来路都不是玩家自己打的 DoT 都不算诗人的。**
+    /// 两条来路都不是玩家自己打的 DoT 都不算诗人的。
     ///
     /// <para>
-    /// 一条来源是 42（另一个诗人），一条来源读不到（`null`）。旧契约对这两条分开处理：
-    /// 别人的跳过、来源未知的**收下**（理由是"可能是自己挂的，收下比判成不存在更保守"）。
-    /// 2026-11-03 用户指出实际战斗可能有两个诗人同队，那条理由在那一刻失效：
-    /// 另一个诗人的 DoT 与我的**状态 id 完全相同**（1200/1201），只有 `SourceObjectId` 不同，
-    /// 而"来源读不到"在双诗人队里最常见的成因恰恰就是"这是另一个诗人挂的、观测没给来源"。
-    /// 收下它的后果不是"重复施加"（那是旧注释担心的），而是更糟的一种：
-    /// **以为自己的 DoT 还在，于是不刷新**——快照倍率与跳伤都不是我的，却按我的收益在算。
+    /// 一条来源是 42（另一个诗人），一条来源读不到（`null`）。双诗人同队时，
+    /// 另一个诗人的 DoT 与我的状态 id 完全相同（1200/1201），只有 `SourceObjectId` 不同，
+    /// 而"来源读不到"最常见的成因就是"这是另一个诗人挂的、观测没给来源"。
+    /// 收下它的后果不是"重复施加"，而是以为自己的 DoT 还在、于是不刷新——
+    /// 快照倍率与跳伤都不是我的，却按我的收益在算。
     /// </para>
     /// <para>
-    /// 所以契约改成正向判据：只有 `SourceObjectId == 玩家` 才进表，两种非自己的来路
+    /// 所以契约是正向判据：只有 `SourceObjectId == 玩家` 才进表，两种非自己的来路
     /// 都落进 <see cref="BardStateProjector.ForeignEnemyStatuses"/> 这个归属读数
     /// （与 <see cref="BardStateProjector.DroppedEnemyStatuses"/> 那个容量读数分开）。
     /// 代价是"观测读不到来源"时会把一条真是自己的 DoT 当不存在——那是退化成"看不见"，
@@ -688,7 +685,7 @@ public sealed class BardProjectionTests
         }));
         Assert.Equal(0u, FindEnemyStatusOrZero(state, BardStatusIds.CausticBite));
 
-        // 自己那条在，且到期时刻按**自己那条**的剩余算（12 000 而不是别人的 15 000）。
+        // 自己那条在，且到期时刻按自己那条的剩余算（12 000 而不是别人的 15 000）。
         var storm = FindEnemyStatusOrZero(state, BardStatusIds.Stormbite);
         Assert.NotEqual(0u, storm);
         var slot = FindEnemyStatus(state, BardStatusIds.Stormbite);
@@ -700,7 +697,7 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// **到期读不到的 DoT 不占槽位。**
+    /// 到期读不到的 DoT 不占槽位。
     ///
     /// <para>
     /// `PlanStatusSlot.IsActiveAt` 对未知到期返回 false，所以填一条进去不会让任何前提凭空成立，

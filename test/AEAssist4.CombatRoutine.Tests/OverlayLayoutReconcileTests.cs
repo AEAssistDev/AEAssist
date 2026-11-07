@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 布局存档的 reconcile：把"磁盘上那一份"与"作者今天声明的窗格"对起来。
 //
-// 这组是本次最重要的网，因为它管的是**两件互相拉扯的事**：
+// 这组是本次最重要的网，因为它管的是两件互相拉扯的事：
 // ①用户的改动必须原样保留（顺序、显隐、位置、锁定、透明度、每行个数）；
 // ②声明变了的那些键必须静默地进出（新键追加到末尾、删掉的键消失）。
 // 两边任何一头越界都没有第二道网：写错的形态不是崩溃，是"用户某天发现自己的浮层顺序乱了"
@@ -47,7 +47,7 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Empty(pane.Hidden);
     }
 
-    // 用户的顺序与 hidden 列表是**用户改过的东西**，一律不动。
+    // 用户的顺序与 hidden 列表是用户改过的东西，一律不动。
     [Fact]
     public void TheUsersOrderAndHiddenListSurvive()
     {
@@ -60,7 +60,7 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(["b"], pane.Hidden);
     }
 
-    // 新窗格拿声明里的默认值，并且**位置不能与已有的重叠**——全部落在原点的话，
+    // 新窗格拿声明里的默认值，并且位置不能与已有的重叠——全部落在原点的话，
     // 用户看到的是"只有一个窗格"（另一个被盖住了），而没有任何东西提示这件事。
     // 尺寸自适应之后"不重叠"的判据只能是"排到上一个下方 + 同一列"。
     [Fact]
@@ -82,7 +82,7 @@ public sealed class OverlayLayoutReconcileTests
         // 用户对 p1 做过的改动一个都没被抹掉。
         Assert.Equal(300f, first.X);
         Assert.Equal(120f, first.Y);
-        // 新窗格的每行个数来自**它自己的**声明，不是第一个窗格的。
+        // 新窗格的每行个数来自它自己的声明，不是第一个窗格的。
         Assert.Equal(2, second.PerRow);
         // 首次出现全可见、不锁、不透明（spec §6.8②：上一轮的头号故障就是没人能看见它）。
         Assert.True(second.Visible);
@@ -104,7 +104,7 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(["p1"], OverlayLayoutReconcile.Apply(stored, declared, Owner).Panes.Select(pane => pane.PaneKey));
     }
 
-    // 越界数值在**读取**时 clamp，不抛、也不退回默认：一个被手改坏的文件不该让你丢掉整份布局，
+    // 越界数值在读取时 clamp，不抛、也不退回默认：一个被手改坏的文件不该让你丢掉整份布局，
     // 而"退回默认"会把用户调好的其它字段一起抹掉。区间来自 spec §6.4。
     [Fact]
     public void OutOfRangeNumbersAreClampedNotRejected()
@@ -149,7 +149,7 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(OverlayLayoutLimits.DefaultOriginY, pane.Y);
     }
 
-    // 空窗格**不能消失**：用户把每一项都藏起来是他自己的选择，而窗格一旦消失他就再也找不到
+    // 空窗格不能消失：用户把每一项都藏起来是他自己的选择，而窗格一旦消失他就再也找不到
     // 把它打开的那个开关（浮层页按窗格一节一节画，没有窗格就没有那一节）。
     [Fact]
     public void APaneWithNoVisibleItemsIsStillKept()

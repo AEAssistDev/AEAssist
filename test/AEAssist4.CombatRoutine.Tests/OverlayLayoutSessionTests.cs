@@ -11,7 +11,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // 这几条不是"再测一遍 reconcile"——它们盯的是 `IReadOnlyList<string>` 这类集合经过
 // `System.Text.Json` 往返之后还是不是同一个东西。读不回来的失败形态特别隐蔽：加载走"文件坏了"
-// 那条路退到默认值，用户看到的是**布局被重置**，没有任何异常、日志或测试会红。
+// 那条路退到默认值，用户看到的是布局被重置，没有任何异常、日志或测试会红。
 public sealed class OverlayLayoutSessionTests
 {
     // 用户在设置页改过的东西（位置、每行个数、藏起来的项、主色、穿透、透明度）必须跨一次重载还在。
@@ -76,7 +76,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.NotEqual(layout.Panes[0].Y, layout.Panes[1].Y);
     }
 
-    // 会话**真的**走了合成，而不是"`SynthesizePanes` 自己有一条单测，所以它一定被调用"。
+    // 会话真的走了合成，而不是"`SynthesizePanes` 自己有一条单测，所以它一定被调用"。
     //
     // 这一条只能钉在会话层：函数层的网（`OverlayPaneContractTests.EmptyPanesSynthesizeTwoPanes`）直接调
     // `SynthesizePanes`，所以它对"构造函数里那一行有没有接线"完全瞎——把 `Panes = SynthesizePanes(Definition)`
@@ -102,7 +102,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(RotationUiService.SynthesizedHotkeysPaneKey, hotkeys.Key);
         Assert.Equal(OverlayPaneKind.Controls, controls.Kind);
         Assert.Equal(OverlayPaneKind.Hotkeys, hotkeys.Kind);
-        // Controls 窗**只**收 Toggle：同一声明里的 Slider 与 Button 一个都不许出现。
+        // Controls 窗只收 Toggle：同一声明里的 Slider 与 Button 一个都不许出现。
         Assert.Equal(["a", "b"], controls.ItemKeys);
         // Hotkeys 窗收全部热键，顺序即声明序。
         Assert.Equal(["fire", "burst"], hotkeys.ItemKeys);
@@ -112,7 +112,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(hotkeys.Key, session.OverlayLayout.Panes[1].PaneKey);
     }
 
-    // 反向那一条：声明了窗格的会话**原样**用作者那两份——不合成、也不追加。
+    // 反向那一条：声明了窗格的会话原样用作者那两份——不合成、也不追加。
     // 两条一起才钉住"合成只在空的时候发生"；单有上面那条的话，一个"永远合成并接在作者窗格后面"的
     // 实现也能让它全绿，而那种实现会让作者声明的窗格在浮层上出现两遍。
     [Fact]
@@ -160,7 +160,7 @@ public sealed class OverlayLayoutSessionTests
             ],
         };
 
-    // 一份**不声明**窗格的 `RotationUi`：两个 Toggle、一个 Slider、一个 Button、两个热键。
+    // 一份不声明窗格的 `RotationUi`：两个 Toggle、一个 Slider、一个 Button、两个热键。
     // Slider 与 Button 是故意放的——合成窗只收 `Toggle`，它们出现在 `ItemKeys` 里就说明判据松了。
     // 位置参数顺序是 (Controls, Settings, Hotkeys)，别按"控件/热键"的直觉写。
     private static RotationUi DefinitionWithoutPanes()

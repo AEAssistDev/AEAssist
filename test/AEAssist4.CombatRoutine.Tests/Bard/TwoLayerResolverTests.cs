@@ -11,7 +11,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// **W1 的验收网**：位策略资源真的在包里、真的能往返，以及 <see cref="BardTwoLayerResolver"/>
+/// W1 的验收网：位策略资源真的在包里、真的能往返，以及 <see cref="BardTwoLayerResolver"/>
 /// 在真实帧上能给出答复（这一层还是影子，生产装配没接线）。
 ///
 /// <para>
@@ -25,7 +25,7 @@ public sealed class TwoLayerResolverTests
     // ── 资源往返 ────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// **嵌入资源解析出来的是 10 头 × 34 维的模型，而且序列化回去逐字节相同。**
+    /// 嵌入资源解析出来的是 10 头 × 34 维的模型，而且序列化回去逐字节相同。
     ///
     /// <para>
     /// 往返而不是"能解析"：产物是训练器落盘的纯文本，任何一位权重被读错都意味着线上跑的是
@@ -70,7 +70,7 @@ public sealed class TwoLayerResolverTests
     // ── resolver 在真实帧上的答复 ────────────────────────────────────────────
 
     /// <summary>
-    /// **GCD 转好、目标可打时，新 resolver 会交出一发 GCD，并且它是目录里的合法动作。**
+    /// GCD 转好、目标可打时，新 resolver 会交出一发 GCD，并且它是目录里的合法动作。
     ///
     /// <para>
     /// 只断言"Execute"太弱：一个永远返回第一发填充 GCD 的实现也能过。这里同时钉住
@@ -94,7 +94,7 @@ public sealed class TwoLayerResolverTests
         Assert.Equal(0, resolver.SubmissionConsumed);
     }
 
-    /// <summary>**没有可攻击目标时两条车道都不出手**：GCD lane 的每一发都对敌，硬选一发只会被宿主拒。</summary>
+    /// <summary>没有可攻击目标时两条车道都不出手：GCD lane 的每一发都对敌，硬选一发只会被宿主拒。</summary>
     [Fact]
     public void NoAttackableTargetMeansNoDecision()
     {
@@ -112,7 +112,7 @@ public sealed class TwoLayerResolverTests
     }
 
     /// <summary>
-    /// **死亡帧一律不出手**，而且不许把上一帧的选择当成这一帧的（`HasGcd` 必须清掉）。
+    /// 死亡帧一律不出手，而且不许把上一帧的选择当成这一帧的（`HasGcd` 必须清掉）。
     ///
     /// <para>
     /// 死亡时 GCD 复唱照常走，玩家却按不了键；调用方读 <see cref="BardTwoLayerResolver.HasGcd"/>
@@ -159,7 +159,7 @@ public sealed class TwoLayerResolverTests
     }
 
     /// <summary>
-    /// **一格 GCD 刚好转好的帧**：GCD 剩余 0、动画锁 0、两个织入槽都在。
+    /// 一格 GCD 刚好转好的帧：GCD 剩余 0、动画锁 0、两个织入槽都在。
     ///
     /// <para>
     /// `GcdQueueOpenMs` 必须非 null：投影层用它判断"织入容量到底报没报"，留 null 会让
@@ -172,13 +172,13 @@ public sealed class TwoLayerResolverTests
         harness.NowMs = nowMs;
         harness.Player = harness.Player!.Value with { IsDead = dead };
 
-        // **动作状态表必须喂进去**：投影层只从 `frame.ActionStates` 才知道复唱组有几层充能，
+        // 动作状态表必须喂进去：投影层只从 `frame.ActionStates` 才知道复唱组有几层充能，
         // 空表会让每一组的充能都读不到，`IsLegal` 于是以"no charge left"拒掉全部动作
         // ——那样测到的是缺值语义，不是决策。这里把包自己的目录原样冻进采样计划。
         harness.ConfigureActions([.. BardActions.Catalog.Entries.Select(entry => new ActionSamplerEntry(
             entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution))]);
 
-        // **目标实体要显式声明敌对且存活**：脚手架默认那一条的 `IsHostile` 是 null（"读不到"），
+        // 目标实体要显式声明敌对且存活：脚手架默认那一条的 `IsHostile` 是 null（"读不到"），
         // 而 `FrameQuery.HasAttackableTarget` 要求 `IsHostile == true`，于是默认夹具下
         // GCD 车道一定不出手——测到的是缺值语义，不是决策。
         harness.Entities.Clear();

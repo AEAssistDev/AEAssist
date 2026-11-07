@@ -3,7 +3,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P2 的归一化与缓存。这里的每一条都钉**纯函数**：幅值怎么变成步长、均值到底等不等于 1、
+// P2 的归一化与缓存。这里的每一条都钉纯函数：幅值怎么变成步长、均值到底等不等于 1、
 // 缓存写出去再读回来是否逐位相同、坏了是不是当场拒绝。
 public class SigmaScaleTests
 {
@@ -43,7 +43,7 @@ public class SigmaScaleTests
     public void WhitenCapsTheRangeAndThenTheMeanIsAtMostOne()
     {
         // 极端幅值：弱的那些维本来要拿到天文数字的步长，必须被 8 夹住；夹掉的部分不补回来，
-        // 所以均值**小于等于** 1（`Reading.Scale` 的注释与报告行都按这个口径写）。
+        // 所以均值小于等于 1（`Reading.Scale` 的注释与报告行都按这个口径写）。
         double[] amplitudes = [1e-9, 1e-8, 1, 1, 1e6];
         var scale = SigmaScale.Whiten(amplitudes);
 

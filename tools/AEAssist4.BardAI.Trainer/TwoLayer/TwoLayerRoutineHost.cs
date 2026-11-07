@@ -20,7 +20,7 @@ namespace AEAssist4.BardAI.Trainer.TwoLayer;
 /// 宿主不记任何决策历史——L1 是无状态纯函数，这里也不许替它记住上一帧。
 /// </para>
 /// <para>
-/// **G0 = 放行全开**：<see cref="DirectiveProvider"/> 默认返回 <see cref="BardDirective.ReleaseEverything"/>，
+/// G0 = 放行全开：<see cref="DirectiveProvider"/> 默认返回 <see cref="BardDirective.ReleaseEverything"/>，
 /// 也就是"L2 不存在"的读数。G1/G2 换掉这个委托即可，宿主与 L1 一行不改。
 /// </para>
 /// </summary>
@@ -59,7 +59,7 @@ public sealed class TwoLayerRoutineHost : IRotationCallbackHost
         _lastDirective = BardDirective.ReleaseEverything;
     }
 
-    /// <summary>L2 的指挥来源。默认放行全开（G0）；G1/G2 换掉它，宿主其余部分不动。</summary>
+    /// <summary>L2 的指挥来源。默认放行全开；G1/G2 换掉它，宿主其余部分不动。</summary>
     public DirectiveSource DirectiveProvider { get; set; } = static (in PlannerState _, PlanActionKind _) => BardDirective.ReleaseEverything;
 
     /// <summary>宿主使用的规划内核（模型侧构特征时要靠它枚举候选）。</summary>

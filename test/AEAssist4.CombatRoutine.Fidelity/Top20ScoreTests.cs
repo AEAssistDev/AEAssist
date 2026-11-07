@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
-using AEAssist4.BardAI.Data.Scoring;
-using AEAssist4.BardAI.Data.Top20;
+using AEAssist4.CombatRoutine.DataPipeline.Scoring;
+using AEAssist4.CombatRoutine.DataPipeline.Top20;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
@@ -371,7 +371,7 @@ public sealed class Top20ScoreTests
         Assert.Equal(2, unweighted.Damage.Parses);
         Assert.DoesNotContain(unweighted.Exclusions, row => string.Equals(row.Reason, "party-term-missing", StringComparison.Ordinal));
 
-        // 权重非 0 时：合法 0 的那条**留下**（团辅贡献真是 0），没写字段的那条**排除**。
+        // 权重非 0 时：合法 0 的那条留下（团辅贡献真是 0），没写字段的那条排除。
         var weighted = fixture.Run(partyWeight: 1d);
         Assert.Equal(1, weighted.Damage.Parses);
         var exclusion = Assert.Single(

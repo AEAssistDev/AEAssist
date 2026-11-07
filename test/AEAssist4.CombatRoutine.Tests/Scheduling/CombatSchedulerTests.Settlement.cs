@@ -8,10 +8,10 @@ using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTarget
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// CombatSchedulerTests 的后半（S16 拆的，**纯移动**）：结算与终态、计划中断、Update 诊断、
-// 步骤重试与预算、同帧再决策。拆的是**文件**不是类型——本文件与 CombatSchedulerTests.cs
+// CombatSchedulerTests 的后半（纯文件拆分）：结算与终态、计划中断、Update 诊断、
+// 步骤重试与预算、同帧再决策。拆的是文件不是类型——本文件与 CombatSchedulerTests.cs
 // 合起来仍是一个 partial 类型，所以私有辅助（ConfirmTwoWeaves 等）跨文件照旧互见，
-// **不要**为了编过把成员改成 internal。
+// 不要为了编过把成员改成 internal。
 public sealed partial class CombatSchedulerTests
 {
     [Fact]
@@ -79,7 +79,7 @@ public sealed partial class CombatSchedulerTests
     }
 
     // 打断必须真的把当前步放回可求值状态（spec 的 plans:44："preemption SHALL re-evaluate the current step
-    // against a fresh frame before further submission"）。这里刻意用**已绑定 attempt** 的步骤做载体：
+    // against a fresh frame before further submission"）。这里刻意用已绑定 attempt 的步骤做载体：
     // 只有 `_bound` 被清掉，这一步下一帧才会重新 eligible。断言落在"下一帧回调真的又被调了一次"，
     // 而不是"等到某个超时之后字段变了"——等超时的话，坏代码也照样绿。
     [Fact]
@@ -108,9 +108,9 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(PlanState.Active, scheduler.PlanState);
     }
 
-    // 打断必须在诊断里看得见。以前探测器的比较集只有 State/AbortReason/CancellationReason/ActivationId，
+    // 打断必须在诊断里看得见。探测器的比较集若只有 State/AbortReason/CancellationReason/ActivationId，
     // 而 Interrupt 一个都不改——于是"按了应急热键、起手就不动了"这件事在面板与日志里都不存在。
-    // 判据分两层：ActivePlan 的**进展**序号确实变了（探测器唯一读得起的形状），
+    // 判据分两层：ActivePlan 的进展序号确实变了（探测器唯一读得起的形状），
     // 以及探测器真的把这次迁移写进了诊断环形缓冲（面板与日志共用同一个判据）。
     [Fact]
     public void InterruptIsVisibleInThePlanTransitionLog()
@@ -138,7 +138,7 @@ public sealed partial class CombatSchedulerTests
 
     // 报出频率的网：连续 N 个 Wait 帧只许发一行。
     //
-    // 等待型步骤**每帧**都会产生一条 `Waited` 迁移（参考 ACR 在动作不可用时就是每帧返回 Wait），
+    // 等待型步骤每帧都会产生一条 `Waited` 迁移（参考 ACR 在动作不可用时就是每帧返回 Wait），
     // 所以探测器比的那个标量不能把 `Waited` 算进去——否则 `ACR plan:` 的频率就等于帧率：
     // 一条 Info 加一条诊断环形缓冲，128 条的缓冲几秒内被冲干净，面板上别的行全被挤掉。
     // 比 `ProgressSequence`（非 `Waited` 才 +1）则只在真有进展时报。
@@ -166,7 +166,7 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(1, scheduler.Diagnostics.Count(x => x.StartsWith("ACR plan:", StringComparison.Ordinal)));
         // 行里点名"是哪一次迁移让 progress 走到这里的"：30 个 Wait 帧一次都不许改这个值。
         // 没有它，`progress=27` 只能说明"发生过 27 次进展"，答不出是重试、跳过还是被 forced 请求反复打断——
-        // 2026-10-17 真机上起手卡在某一步时，日志里就是这样一个无法归因的数字。
+        // 真机上起手卡在某一步时，日志里就是这样一个无法归因的数字。
         Assert.Contains("last=Activated", scheduler.Diagnostics[0], StringComparison.Ordinal);
     }
 
@@ -189,7 +189,7 @@ public sealed partial class CombatSchedulerTests
     }
 
     // 打断一个"已经关掉本 GCD 周期"的步骤：关闸必须活到它自己的释放条件（周期翻页），
-    // 而被打断的那一步在关闸期间**不得**再提交任何东西。
+    // 而被打断的那一步在关闸期间不得再提交任何东西。
     //
     // 这条钉的是 `PlanCoordinator.IsCycleClosed` 的 `_activePlan is { State: PlanState.Active }` 那个模式：
     // 打断把步骤放回可求值状态（Task 1.6）之后，plan 仍然活着、仍然持有同一次激活，所以关闸照旧生效。
@@ -227,7 +227,7 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(11u, attempt.ActualId);
     }
 
-    // 打断一个 **GCD 步骤**：它被重新求值之后仍然要按"等 GCD 进排队窗口"计费，不能在等窗口时烧光步骤预算。
+    // 打断一个 GCD 步骤：它被重新求值之后仍然要按"等 GCD 进排队窗口"计费，不能在等窗口时烧光步骤预算。
     //
     // 钉的是 `Interrupt` 必须把 `_lastIntentKind` / `_lastIntentLane` 按重置前的值装回去
     // （`ResetStepBudget` 会把它们清成 null）。清空了 `StepLane` 就是 null，`PlanCoordinator.CanStepAct` 的
@@ -257,11 +257,11 @@ public sealed partial class CombatSchedulerTests
 
     // 声明了倒计时偏移的步骤必须在倒计时到点之前「只等待、不烧步骤预算」。
     //
-    // 这是参考诗人 opener 的真实形状：opener 由倒计时自动激活（**倒计时一开始就激活**，不是最后一刻），
+    // 这是参考诗人 opener 的真实形状：opener 由倒计时自动激活（倒计时一开始就激活，不是最后一刻），
     // 而第一步 `01.windbite` 声明 `CountdownOffsetMs: 1_500`，意思是"还剩 1.5 秒时才打"。
     // 中间那十几秒既不是"等不到机会"，也不是"动作不可用"——它就是时机没到。
     //
-    // 以前 `CheckBoundaries` 只看物理条件（`CanStepAct`），于是这十几秒照常烧那 1 秒的步骤预算，
+    // `CheckBoundaries` 只看物理条件（`CanStepAct`）时，这十几秒照常烧那 1 秒的步骤预算，
     // 到点时 plan 早就 `StepTimedOut` 中止了，真机上表现为"倒计时结束了，一个技能都没放出去"。
     // 修法是把状态机自己的"轮到我了吗"（`IsEligible`）叠加进 `canAct`。
     [Fact]
@@ -295,11 +295,11 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(PlanState.Active, scheduler.PlanState);
     }
 
-    // 取消倒计时**不许**让 opener 开打。
+    // 取消倒计时不许让 opener 开打。
     //
-    // 2026-10-18 真机：玩家在 6.6 秒取消 `/countdown`，Demo 的 `01.windbite` 立刻提交
+    // 真机：玩家在 6.6 秒取消 `/countdown`，Demo 的 `01.windbite` 立刻提交
     // （`ACR submit ok: action=windbite source=plan.01.windbite`，此时 `countdown=` 已经变成 `-`）。
-    // 根因是 `IsEligible` 把"倒计时事实消失"一律当成归零，而取消与归零只能靠**消失前最后读到的值**
+    // 根因是 `IsEligible` 把"倒计时事实消失"一律当成归零，而取消与归零只能靠消失前最后读到的值
     // 区分。顺带钉住第二件事：取消之后重新 `/countdown`，这个 opener 必须还能再激活
     // （去重记录是按 scope 记的，不撤就永远失效）。
     [Fact]
@@ -427,9 +427,9 @@ public sealed partial class CombatSchedulerTests
 
     // 刚中止的同一个 plan 不许立刻原样重来。
     //
-    // 钉的是一次真机故障（2026-10-17）：某 ACR 的恢复序列首步必然被拒（射程），于是
+    // 钉的失败模式：某 ACR 的恢复序列首步必然被拒（射程），于是
     // "触发条件成立 → plan 激活 → 重试 3 帧 → 中止 → 条件仍然成立 → 立刻再激活"以约 26 次/秒
-    // 空转，每秒往共享日志灌约 200 行，把 10MB 上限的滚动日志冲掉。而**作者拿不到任何回调**
+    // 空转，每秒往共享日志灌约 200 行，把 10MB 上限的滚动日志冲掉。而作者拿不到任何回调
     // 去实现退避——`ValidateLive` 失败时不创建 attempt，也就没有执行事件——所以这道闸只能在宿主侧。
     //
     // 窗口内返回 `Busy`，`ResolverLaneRunner` 按既有约定继续往下扫，低优先规则照常兜底：
@@ -475,7 +475,7 @@ public sealed partial class CombatSchedulerTests
         WithFrame(frame => scheduler.ExecuteFrame(frame, State(110), host, new PlanRotation([PlanStepResult.Execute(Intent(10))]), true, false), [new(CombatEventKind.ActionEffect, 7, 10, 110, 1, 1, ErrorCode: ContractErrorCode.ActionUnavailable)], 110);
         Assert.Equal(PlanState.Active, scheduler.PlanState);
         Assert.Equal(1, scheduler.ActivePlanSnapshot!.Value.RetryCount);
-        // 那一次进展是一次**重试**，日志必须这么说——`progress` 涨了却不说是什么，等于没写。
+        // 那一次进展是一次重试，日志必须这么说——`progress` 涨了却不说是什么，等于没写。
         Assert.Contains(scheduler.Diagnostics, x => x.Contains("last=Retry", StringComparison.Ordinal));
         // 重试 1：再次 Submit → Rejected → Retry(2)。
         WithFrame(frame => scheduler.ExecuteFrame(frame, State(120), host, new PlanRotation([PlanStepResult.Execute(Intent(10))]), true, false), [new(CombatEventKind.ActionEffect, 7, 10, 120, 1, 2, ErrorCode: ContractErrorCode.ActionUnavailable)], 120);

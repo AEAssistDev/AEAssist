@@ -10,12 +10,12 @@ namespace AEAssist4.Simulation;
 
 // 动作队列：`SimulatedCombatWorld` 的这一部分。
 //
-// **真机有队列，世界原先没有。** 游戏的 `ActionManager.UseAction` 在冷却还差一点（≤ 500 ms）时会接受
+// 真机有队列：游戏的 `ActionManager.UseAction` 在冷却还差一点（≤ 500 ms）时会接受
 // 并按下去，等冷却归零那一刻真正放出来；`CombatScheduler.ActionQueueWindowMs` 就是宿主据此刻画的
 // 那个窗口，真实的 `CanSubmitGcd` 因此允许"提前 500 ms 提交"。
 //
-// 世界原先的口径是"冷却没好就硬拒"（`IsReady` 要求 `ReadyInMs <= 0`）。两者不是同一个问题两个答案，
-// 而是世界少了一个子系统：于是离线重放只能靠"把世界时钟往前推、再投一次"来模仿队列
+// 没有队列时，世界的口径是"冷却没好就硬拒"（`IsReady` 要求 `ReadyInMs <= 0`）；
+// 离线重放只能靠"把世界时钟往前推、再投一次"来模仿队列
 // （`DirectWorldReplay` 的 500 ms 重投），而那种模仿有确定的副作用——重投成功的那一发必然落在
 // 保真度对账 100 ms 配对窗之外，同时贡献一条 `unmatchedLog` 与一条 `unmatchedWorld`。
 //
@@ -33,7 +33,7 @@ public sealed partial class SimulatedCombatWorld
         long RequestedAtMs,
         QueueBlocker Blocker);
 
-    // **两条车道各一格，不是一个队列一格。** 真机上这两个是彼此独立的门：GCD 可以提前排队，
+    // 两条车道各一格，不是一个队列一格。 真机上这两个是彼此独立的门：GCD 可以提前排队，
     // 而 oGCD 照样能在 GCD 转好的过程中穿进去打——这正是"编织"这件事本身。
     // 早先把它做成一个队列时，一发排着的 GCD 会把随后记录的每一个 oGCD 都拒掉
     // （实测 m2s 的未匹配从 530 涨到 803、cast 召回从 93.02 % 掉到 89.42 %），
@@ -45,7 +45,7 @@ public sealed partial class SimulatedCombatWorld
 
     /// <summary>
     /// 排队窗口：与宿主同一个常量（<see cref="CombatScheduler.ActionQueueWindowMs"/>）。
-    /// **不许在这里写 500** —— 两处各写一遍就是"同一个窗口两个答案"，窗口一改世界不会跟着改。
+    /// 不许在这里写 500 —— 两处各写一遍就是"同一个窗口两个答案"，窗口一改世界不会跟着改。
     /// </summary>
     /// <summary>
     /// 排队窗口：与宿主同一个常量（<see cref="CombatScheduler.ActionQueueWindowMs"/>）。
@@ -109,7 +109,7 @@ public sealed partial class SimulatedCombatWorld
     public int QueuedActionsFired => _queuedFires.Count;
 
     /// <summary>
-    /// 每一次真正放出来的记录，按放出顺序。**重放靠它把"世界在哪一刻执行了这一发"写进对账表**：
+    /// 每一次真正放出来的记录，按放出顺序。重放靠它把"世界在哪一刻执行了这一发"写进对账表：
     /// 排进队列的那一发，提交时刻是「请求时刻」，而日志侧要的是「执行时刻」，两者最多差一个窗口。
     /// </summary>
     public IReadOnlyList<QueuedFire> QueuedFires => _queuedFires;
@@ -161,7 +161,7 @@ public sealed partial class SimulatedCombatWorld
         return wait;
     }
 
-    // 排队时是哪一项在挡。取与 `UsableInMs` **完全相同**的口径（复唱、动画锁、读条三者最大），
+    // 排队时是哪一项在挡。取与 `UsableInMs` 完全相同的口径（复唱、动画锁、读条三者最大），
     // 否则读数与判定会各说一套：判定按 A 排队、读数说 B 挡着。
     private QueueBlocker BlockerOf(in SimulatedActionSpec spec)
     {
@@ -228,7 +228,7 @@ public sealed partial class SimulatedCombatWorld
         return _hasQueuedOgcd ? _queuedOgcd.FireAtMs : -1L;
     }
 
-    // 放出来。**先清车道再跑**——`TryUseActionCore` 内部若因为别的原因仍不就绪
+    // 放出来。先清车道再跑——`TryUseActionCore` 内部若因为别的原因仍不就绪
     // （例如排队期间目标死了被另一条路径挡住），那一发就此作废，不许留在队列里等下一次推进反复重试。
     private void FireQueued(SimulatedActionKind kind)
     {

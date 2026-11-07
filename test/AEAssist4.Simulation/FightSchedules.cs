@@ -3,23 +3,23 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 训练器与模拟器共用的时间轴预设。**时间轴是战斗数据，不是权重**：换一场战斗只换这一份，
+/// 训练器与模拟器共用的时间轴预设。时间轴是战斗数据，不是权重：换一场战斗只换这一份，
 /// 策略/ACR 看到的永远只是帧里的事实（目标还能不能选中、这个动作放不放得出去）。
 ///
 /// 预设回答不同的问题：
 /// * <see cref="Free"/> —— 木桩：动作层有没有余量（P0 已经回答：没有）。
-/// * <see cref="Demo"/> —— 十分钟、六段上天与锁行动：**能被感知**的"打不了"窗口。
+/// * <see cref="Demo"/> —— 十分钟、六段上天与锁行动：能被感知的"打不了"窗口。
 ///   循环看得见（目标不可选中 / 动作不就绪），所以这一份测的是"反应得对不对、恢复得快不快"。
-/// * <see cref="Immune"/> —— 在 Demo 之上再插两段免疫：**不能被感知**的窗口。帧里一切正常、
+/// * <see cref="Immune"/> —— 在 Demo 之上再插两段免疫：不能被感知的窗口。帧里一切正常、
 ///   提交也成功，只是伤害不结算。反应式策略没有能力避开它，所以这一份测的是"知道未来值多少"
 ///   ——它正是规划器（P3）与时间轴输入（P7）的收益来源。
 /// * <see cref="Mix"/>（`mix1..mix8`）—— 确定性生成的场次族：总长 8~12.5 分钟，
-///   在爆发周期边界附近按概率插免疫。**训练 mix1..4 / 留出 mix5..8**
+///   在爆发周期边界附近按概率插免疫。训练 mix1..4 / 留出 mix5..8
 ///   （"泛化"只有几份样本时，任何一个改进都可能是对这些剧本的拟合）。
-/// * **死亡轴**（`death-burst` / `death-song` / `death-empty`）—— 三种**显式死亡时点**：
+/// * 死亡轴（`death-burst` / `death-song` / `death-empty`）—— 三种显式死亡时点：
 ///   第一套爆发刚开完、第一次换歌前后、第二个 120 秒爆发窗口之前。`mix*` 里的死亡位置是生成器
 ///   摇出来的，这一族把它钉死，好让"复活后多快回到正轨"在同一批尺上比较。
-/// * **boss 轴**（`Schedules/*.json`）—— **实战标定**的时间轴是数据文件，不是代码：一个 boss
+/// * boss 轴（`Schedules/*.json`）—— 实战标定的时间轴是数据文件，不是代码：一个 boss
 ///   一份 JSON（格式与校验在 `Schedules/FightScheduleFile.cs`，契约见 `docs/contracts/fight-schedule.md`），
 ///   宿主启动时 <see cref="LoadDirectory"/> 注册进 <see cref="Resolve"/>（训练器在 `CliOptions.Parse`、
 ///   模拟器在 `ParseSchedule`）。第一份是 `lindwurm`：国服 FFLogs encounter 104，前 20 诗人
@@ -34,7 +34,7 @@ public static class FightSchedules
     /// <summary>全程可打（木桩）。</summary>
     public static FightSchedule Free => FightSchedule.Free;
 
-    /// <summary>十分钟、六段窗口，全部是循环**能感知**的两种（不可选中 / 锁行动）。</summary>
+    /// <summary>十分钟、六段窗口，全部是循环能感知的两种（不可选中 / 锁行动）。</summary>
     public static FightSchedule Demo { get; } = new([
         Opening,
         OpeningLock,
@@ -167,7 +167,7 @@ public static class FightSchedules
     }
 
     /// <summary>
-    /// 场次族的编号：`mix1..mix8`。**训练 1..4、留出 5..8**（`FightSuite` 里那条边界只有一处定义）。
+    /// 场次族的编号：`mix1..mix8`。训练 1..4、留出 5..8（`FightSuite` 里那条边界只有一处定义）。
     /// 生成器是确定性的（显式 xorshift，不用 `Random`），同一个编号永远同一条时间轴。
     ///
     /// 生成规则刻意压住"知道未来才值钱"的那一类局面：每个爆发周期边界（120/240/360…秒）附近
@@ -211,7 +211,7 @@ public static class FightSchedules
     public static FightSchedule Mix8 { get; } = Generated(0x4D2F_E691);
 
     // 三条死亡轴共用 150 秒：跨两个 120 秒爆发周期，与 `EpisodeScenario.Free` 同量级。
-    // 总长**显式声明**，所以 `DurationFor` 不需要为这一族特判（与 `mix*` 同一条路）。
+    // 总长显式声明，所以 `DurationFor` 不需要为这一族特判（与 `mix*` 同一条路）。
     private const long DeathAxisLengthMs = 150_000;
 
     // 三条死亡轴共用的构造器：一段 `PlayerDead` + 若干"不平凡"的填充窗，走与 `mix*` 相同的
@@ -224,7 +224,7 @@ public static class FightSchedules
     }
 
     /// <summary>
-    /// `death-burst`：死在**第一套爆发刚开完**（`[30s, 38s)`）——buff 全丢、复唱不动，
+    /// `death-burst`：死在第一套爆发刚开完（`[30s, 38s)`）——buff 全丢、复唱不动，
     /// 复活后要重新起手。填充窗：`[12s, 18s)` 免疫（爆发前白打一段）、`[70s, 76s)` 上天。
     /// </summary>
     public static FightSchedule DeathBurst { get; } = DeathAxis(
@@ -233,7 +233,7 @@ public static class FightSchedules
         new FightSegment(70_000, 76_000, FightWindow.Untargetable));
 
     /// <summary>
-    /// `death-song`：死在**第一次换歌前后**（`[47s, 55s)`）——歌与尾声清零，复活后要重新唱。
+    /// `death-song`：死在第一次换歌前后（`[47s, 55s)`）——歌与尾声清零，复活后要重新唱。
     /// 填充窗：`[100s, 106s)` 上天、`[130s, 137s)` 免疫。
     /// </summary>
     public static FightSchedule DeathSong { get; } = DeathAxis(
@@ -242,7 +242,7 @@ public static class FightSchedules
         new FightSegment(130_000, 137_000, FightWindow.Invulnerable));
 
     /// <summary>
-    /// `death-empty`：死在**第二个 120 秒爆发窗口之前**（`[115s, 123s)`）——复活时资源全空，
+    /// `death-empty`：死在第二个 120 秒爆发窗口之前（`[115s, 123s)`）——复活时资源全空，
     /// 正好赶在 `[125s, 145s)` 的支援/爆发窗口门口重新起手。
     /// 填充窗：`[55s, 62s)` 免疫、`[95s, 100s)` 上天。
     /// </summary>
@@ -284,7 +284,7 @@ public static class FightSchedules
 
         // 一半的场次死一次：6~10 秒躺地（清 buff 与量谱、不清 CD）。它不是"机制"，
         // 而是最容易被忽略的那一类状态断裂——复活之后歌、DoT、爆发全都要重新起手。
-        // **由调用方决定**（`death`），不摇号：族里"哪几场会死"必须是可复现的固定属性，
+        // 由调用方决定（`death`），不摇号：族里"哪几场会死"必须是可复现的固定属性，
         // 否则两次训练的分布不一样，读数没得比。
         if (death)
         {
@@ -296,7 +296,7 @@ public static class FightSchedules
         return new FightSchedule(Normalize(segments, totalMs), totalMs);
     }
 
-    // 排序 → 去重叠 → 丢掉太短的残段。**生成器不改世界规则**：重叠窗口在 `FightSchedule` 里
+    // 排序 → 去重叠 → 丢掉太短的残段。生成器不改世界规则：重叠窗口在 `FightSchedule` 里
     // 是非法输入，所以这里必须裁干净，而不是指望构造器宽容。
     private static List<FightSegment> Normalize(List<FightSegment> segments, long totalMs)
     {

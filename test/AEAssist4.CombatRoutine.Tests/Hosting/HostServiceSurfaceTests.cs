@@ -10,7 +10,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 宿主服务面：`IDalamudHost` 的每个属性都必须真的在容器里，而且 Loader 那条反射入口的参数要跟它对齐。
 //
-// 这两条钉的是同一个事实的两个方向。`IDalamudHost` 是宿主与 Core 之间**唯一**的契约面：
+// 这两条钉的是同一个事实的两个方向。`IDalamudHost` 是宿主与 Core 之间唯一的契约面：
 //   - 少一条 DI 注册 → 业务代码构造注入某个 Dalamud 服务时在运行期解析失败，而启动路径上没有任何编译期信号；
 //   - Loader 入口签名少一项 → 不是编译错误，是 `CoreBridge.Load` 里那句 `Initialize ... not found`
 //     之后直接 return（插件"加载成功"但什么都没发生）。
@@ -21,7 +21,7 @@ public sealed class HostServiceSurfaceTests
     // 所以这条断言的真正含义是"生成器的覆盖是完整的"：往宿主袋里加一个属性，就必须同时有它的注册。
     // 用 `GetService` 而不是 `GetRequiredService`：缺的那几项要一次全报出来，而不是撞第一个就停。
     //
-    // 断言分两档，缺一档就是**假绿**：①能解析；②解析到的**就是**宿主袋里的那一个实例。
+    // 断言分两档，缺一档就是假绿：①能解析；②解析到的就是宿主袋里的那一个实例。
     // 只断言①时，"容器另造一个同类型的对象"这种缺陷全绿——两边类型都对、都能解析，而宿主与业务代码
     // 各读一个对象，谁都不报错（`IKeyState` 那次就是这么漏掉的：`KeyState = new MockKeyState()`
     // 让模拟器按的键永远传不到派发路径）。所以两个列表都要空。
@@ -78,12 +78,12 @@ public sealed class HostServiceSurfaceTests
         }
     }
 
-    // `IKeyState` 代表输入设备，进容器的那个必须**就是**模拟器能驱动的那一个：
+    // `IKeyState` 代表输入设备，进容器的那个必须就是模拟器能驱动的那一个：
     // 两份键盘 = 按了键没人看见——`MockDalamudHost.MockKeyState` 上按下的键，派发路径永远读不到。
-    // 所以这里的判据是**实例同一性**，不是"解析到的东西类型是 `MockKeyState`"：
+    // 所以这里的判据是实例同一性，不是"解析到的东西类型是 `MockKeyState`"：
     // 把 `MockDalamudHost` 里的 `KeyState = MockKeyState;` 改成 `KeyState = new MockKeyState();`
     // 之后，类型断言依然全绿，而缺陷已经成立——那正是这条测试要挡的那一种。
-    // 取值路径刻意**经过容器**（业务代码拿到的就是容器那一个）：直接读宿主属性等于把被测对象换成答案。
+    // 取值路径刻意经过容器（业务代码拿到的就是容器那一个）：直接读宿主属性等于把被测对象换成答案。
     // 它不在 `SimulatorEnvironment` 的归属表里，理由见 `DalamudMock/AGENTS.md`：那张表是 MemApi
     // 适配器的账目（`EveryMemApiAdapterHasALedgerEntry` 把它钉成恰好 14 行），而键盘是 Dalamud 服务，
     // 走宿主袋，与 `MockFramework`/`MockUiBuilder` 同一个形状。

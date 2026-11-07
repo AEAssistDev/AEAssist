@@ -13,8 +13,8 @@ public class MockClientState(SimulatedCombatWorld world) : IClientState
 {
     public bool IsLoggedIn => world.IsLoggedIn;
     public uint TerritoryType => world.TerritoryId;
-    // `MapId` 与区域 id 是**两个不同的 id**（一个区域里有若干张地图）。世界只有区域，没有地图，
-    // 所以如实报 0（"没有这条事实"），**不拿区域 id 顶替**——那是编一个看起来对的值。
+    // `MapId` 与区域 id 是两个不同的 id（一个区域里有若干张地图）。世界只有区域，没有地图，
+    // 所以如实报 0（"没有这条事实"），不拿区域 id 顶替——那是编一个看起来对的值。
     // 今天没有消费者；谁要用地就得先给世界加一个地图字段。
     public uint MapId => 0;
     public uint Instance => 0;

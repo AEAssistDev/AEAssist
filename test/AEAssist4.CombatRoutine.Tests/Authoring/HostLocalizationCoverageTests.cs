@@ -5,28 +5,28 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 宿主文案的机械网：loc 表里每一句文案都必须真的被渲染。
 //
-// 判据是反的：**没被引用的键就是缺陷**，不是"留着以后用"。理由是一次实测——
+// 判据是反的：没被引用的键就是缺陷，不是"留着以后用"。理由是一次实测——
 // 有一大批 `combat.*` 键在生产代码里没有任何调用点（`combat.qt_toggles`、整个热键簇…），
 // 它们照旧框架的界面文案搬过来、界面没建。留着的代价不是几行 JSON，而是下一个人会把
 // `combat.qt_toggles` 当成"这里已经有 QT 面板"。同一张网还钉住反方向（见第三条），
 // 那一侧是另一个真空：`App.Loc` 查不到时原样返回 key，界面上就是把 `combat.foo_bar` 画给用户，
 // 既不抛异常也不打日志，没有任何断言会红。
 //
-// **S21 把第一条与第二条从 `combat.*` 扩到了全部前缀**（`home.*` / `config.*` / `module.*` /
+// S21 把第一条与第二条从 `combat.*` 扩到了全部前缀（`home.*` / `config.*` / `module.*` /
 // `bw.*` …）。理由很直接：真空不认前缀。一条 `home.verify` 死掉，症状与 `combat.qt_toggles` 一模一样
-// ——表里有、界面上没有、没有任何东西会红。扩之前实测过当前面：**100 个键、0 个死键**，
+// ——表里有、界面上没有、没有任何东西会红。扩之前实测过当前面：100 个键、0 个死键，
 // 所以这不是"先放宽再补"，是把判据对齐到它本来该有的宽度。
 public sealed class HostLocalizationCoverageTests
 {
-    // 运行期拼出来的键：源码里**搜不到字面量**，但它们不是死键，所以不进"没被引用"清单。
+    // 运行期拼出来的键：源码里搜不到字面量，但它们不是死键，所以不进"没被引用"清单。
     //
-    // 每一条必须写清"谁拼的"（`文件:行号` 与拼法），并在这里逐键列出。**不许写成前缀通配**
+    // 每一条必须写清"谁拼的"（`文件:行号` 与拼法），并在这里逐键列出。不许写成前缀通配
     // （例如"`combat.timeline_*` 全部豁免"）——那样这张网当场等于没有：真正死掉的键会被前缀一起放过。
-    // 当前为空是真的为空：宿主侧每一个 `combat.*` 键都是字面量。**但这不是"全仓没有拼接键"**
+    // 当前为空是真的为空：宿主侧每一个 `combat.*` 键都是字面量。但这不是"全仓没有拼接键"
     // ——宿主侧确实有查表拼装的形态（`RotationPanel.cs:87` 的 `App.Loc(pageKeys[i])`、
     // `ConfigWindow.cs` 与 `MainWindow` 里走 `LocKey` 的那些），它们拼不出新键、只能从已声明的键里挑，
-    // 所以不需要豁免；而**第一个 Fact 只看 `combat.*` 里有没有字面量，`AllKeys` 之后覆盖全部前缀，
-    // 两边都只认字面量**——查表拼装那一侧（键改名/写错）没有网盯着，这是已知缺口，不是这条网的本意。
+    // 所以不需要豁免；而第一个 Fact 只看 `combat.*` 里有没有字面量，`AllKeys` 之后覆盖全部前缀，
+    // 两边都只认字面量——查表拼装那一侧（键改名/写错）没有网盯着，这是已知缺口，不是这条网的本意。
     private static readonly Dictionary<string, string> ConcatenatedKeys = new(StringComparer.Ordinal)
     {
         // ["combat.xxx_hint"] = "由 `RotationPanel.cs:123` 的 `\"combat.\" + suffix + \"_hint\"` 拼出",
@@ -87,7 +87,7 @@ public sealed class HostLocalizationCoverageTests
     // 这条补的是第二个真空，与第一条同一类：查不到键时 `App.Loc` 原样返回 key，界面上直接把
     // `combat.foo_bar` 画给用户，不抛异常也不打日志，任何测试都不会红。第一条管"表里的键有没有人用"，
     // 这条管"用的键在不在表里"，两边都空着才叫一致。
-    // 覆盖**全部**前缀而不只是 `combat.`：真空不认前缀，`home.*` / `config.*` / `module.*` 漏一条
+    // 覆盖全部前缀而不只是 `combat.`：真空不认前缀，`home.*` / `config.*` / `module.*` 漏一条
     // 在界面上是同一种症状。拼出来的键（`App.Loc(variable)`）不在本条的断言面里，那是第一条豁免表的事。
     [Fact]
     public void EveryAppLocLiteralKeyExistsInBothTables()

@@ -3,14 +3,14 @@ using Dalamud.Plugin.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// `IPluginLog` 的录制器（S16）：把每个级别方法收到的消息收进队列，供断言日志原文。
+// `IPluginLog` 的录制器：把每个级别方法收到的消息收进队列，供断言日志原文。
 //
-// 两处调用点各自持有一份副本（`ProductionAcceptanceTests` 与 `RotationUiTests`），差别只有
-// "记不记级别"与"级别名单里有没有 `Information`"。合并之后**级别名单取并集**——`CoreLogger.Info`
+// 两处调用点共用（`ProductionAcceptanceTests` 与 `RotationUiTests`），差别只有
+// "记不记级别"与"级别名单里有没有 `Information`"。合并之后级别名单取并集——`CoreLogger.Info`
 // 走的是 `IPluginLog.Information`（`CoreLogger.cs:124`），名单里漏掉一个级别，那条日志就会静默不进录制器，
-// 而断言落空看起来像"功能没打日志"。**新增级别时记得同步这里。**
+// 而断言落空看起来像"功能没打日志"。新增级别时记得同步这里。
 //
-// `CoreLogger` 的 Dalamud 双写目标是**进程级静态字段**，装上之后别的测试类打进来的行也会落在这里，
+// `CoreLogger` 的 Dalamud 双写目标是进程级静态字段，装上之后别的测试类打进来的行也会落在这里，
 // 所以断言只认本条消息独有的字面量。
 internal sealed class RecordingPluginLog
 {

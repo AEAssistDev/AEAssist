@@ -10,15 +10,15 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <summary>
 /// 术语黑名单的常驻网：活树里的文档与代码注释不许再出现这些词。
 ///
-/// **它管的是"已经裁决过的"那几个词**，不是全部术语——判据在
+/// 它管的是"已经裁决过的"那几个词，不是全部术语——判据在
 /// `docs/conventions/comments-and-i18n.md` 的「裁决表」里。
 /// 表里判成"两义必须拆开"的那些组（收口/归一/摊平、替身/桩/夹具/Mock、门控/闸门/关闸…）
-/// 一个词都不在这里：它们**各自都是对的**，机械扫描分不出用途，收进来只会逼人写错。
+/// 一个词都不在这里：它们各自都是对的，机械扫描分不出用途，收进来只会逼人写错。
 ///
 /// 三条设计约束，改动前先读：
-/// 1. **规则定义文件必须留着自己被禁的词**（`docs/conventions/comments-and-i18n.md`、根 `AGENTS.md`），
+/// 1. 规则定义文件必须留着自己被禁的词（`docs/conventions/comments-and-i18n.md`、根 `AGENTS.md`），
 ///    否则"别用哪个词"这句话说不清；所以它们整份排除。
-/// 2. **本文件自己排除自己**：黑名单表里就写着那些词。
+/// 2. 本文件自己排除自己：黑名单表里就写着那些词。
 /// </summary>
 public sealed class TermGlossaryTests
 {
@@ -58,7 +58,7 @@ public sealed class TermGlossaryTests
     ];
 
     /// <summary>
-    /// 整份排除的路径（相对仓库根，`/` 分隔）。**逐条写理由**，不许改成一个通配前缀——
+    /// 整份排除的路径（相对仓库根，`/` 分隔）。逐条写理由，不许改成一个通配前缀——
     /// 通配会让下一个人把整片目录顺手豁免掉，而这里每一片都有具体原因。
     /// </summary>
     private static readonly (string Path, string Why)[] ExcludedPaths =
@@ -70,17 +70,17 @@ public sealed class TermGlossaryTests
     ];
 
     /// <summary>
-    /// 任何深度都要跳过的目录段（构建中间目录是**每个工程各一份**，不在仓库根，所以不参与上面那条"必须存在"的断言）。
+    /// 任何深度都要跳过的目录段（构建中间目录是每个工程各一份，不在仓库根，所以不参与上面那条"必须存在"的断言）。
     /// </summary>
     private static readonly string[] ExcludedSegments = ["/obj/", "/bin/", "/.superpowers/", "/artifacts/", "/Output/"];
 
-    // 上面三条**不能**放进 `ExcludedPaths`：它们是仓库根目录，而扫描面只有 `docs`/`src`/`test`/`openspec` + 根 `AGENTS.md`，
+    // 上面三条不能放进 `ExcludedPaths`：它们是仓库根目录，而扫描面只有 `docs`/`src`/`test`/`openspec` + 根 `AGENTS.md`，
     // 所以它们永远不是候选文件；写进"必须存在"那份清单只会在干净检出上必红（它们都被 `.gitignore` 忽略，
     // `artifacts/` 更是只在 CI 的 benchmark 步才被创建）。放这里是"万一哪天扫描面扩到仓库根"的护栏。
 
-    // **扫描面：`.github/` 与根目录那些不入 `docs|src|test|openspec` 的文件也在里面。**
-    // S21 之前只扫那四棵树 + 根 `AGENTS.md`，于是 `gate.yml` 里写着禁用词也没人红（实测：本文件的注释里
-    // 用「漂移」描述"文档与 CI 对不上"，扫描面看不见它）。**真空不认目录**——这条网要挡的是用词，
+    // 扫描面：`.github/` 与根目录那些不入 `docs|src|test|openspec` 的文件也在里面。
+    // 只扫那四棵树 + 根 `AGENTS.md` 时，`gate.yml` 里写着禁用词也没人红（实测：本文件的注释里
+    // 用「漂移」描述"文档与 CI 对不上"，扫描面看不见它）。真空不认目录——这条网要挡的是用词，
     // 不是某个目录里的用词。
     private static readonly string[] ScannedExtensions = [".md", ".cs", ".yml", ".yaml", ".props", ".editorconfig"];
 
@@ -106,7 +106,7 @@ public sealed class TermGlossaryTests
     }
 
     /// <summary>
-    /// 网自己会不会红。**这条不是形式主义**：一条"永远不命中"的扫描和一个全对的仓库长得一模一样，
+    /// 网自己会不会红。这条不是形式主义：一条"永远不命中"的扫描和一个全对的仓库长得一模一样，
     /// 而本仓的历史上出现过"软项永远绿"（`Contains` 大小写敏感 + 字段名当方法名）。
     /// </summary>
     [Fact]

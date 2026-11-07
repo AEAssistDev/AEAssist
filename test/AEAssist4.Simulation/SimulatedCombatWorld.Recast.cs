@@ -17,7 +17,7 @@ public sealed partial class SimulatedCombatWorld
     /// 一个复唱组的"资源条"。语义与 `Framework/MemApi/AGENTS.md` 的"充能与复唱组"一节逐条一致：
     /// <list type="bullet">
     ///   <item>`TotalMs` = 把整条资源条从空攒满要多久（单次复唱 × 满充能层数）；</item>
-    ///   <item>`ElapsedMs` = 当前攒了多少。**用掉一层是扣掉单次复唱，不是清零**；</item>
+    ///   <item>`ElapsedMs` = 当前攒了多少。用掉一层是扣掉单次复唱，不是清零；</item>
     ///   <item>"还要多久能用" = `max(0, PerChargeMs − ElapsedMs)`——Elapsed 一旦超过单次复唱，
     ///         说明手里至少还握着一层，这时动作本来就能按（拿 `Total − Elapsed` 当剩余是错的）；</item>
     ///   <item>"再攒一层" = 满层时 0，否则 `PerChargeMs − (ElapsedMs % PerChargeMs)`，刚用掉那一下要等满一整轮。</item>
@@ -80,7 +80,7 @@ public sealed partial class SimulatedCombatWorld
         TryGetByKey(_recasts, _recastCount, group, RecastGroupOfState, out var state) ? state : null;
 
     // 找复唱组的条目，没有就按"满条"补一条——从没被碰过的资源条本来就是满的。
-    // 这是**唯一**一处往 `_recasts` 里新增条目的地方：用掉一层与铺中间态都走它，
+    // 这是唯一一处往 `_recasts` 里新增条目的地方：用掉一层与铺中间态都走它，
     // 免得"条目是从哪儿来的"出现第二份实现（两处各写一遍就是两个可能不同的答案）。
     private int EnsureRecastSlot(ushort group, long perChargeMs, byte charges) =>
         IndexOfKeyOrAppend(_recasts, ref _recastCount, group, RecastGroupOfState,
@@ -89,17 +89,17 @@ public sealed partial class SimulatedCombatWorld
     // 键投影：静态 lambda，JIT 内联，不分配委托也不捕获。
     private static readonly Func<RecastState, ushort> RecastGroupOfState = static state => state.Group;
 
-    // 用掉一层：把已过去量**扣掉单次复唱**，不是清零。
+    // 用掉一层：把已过去量扣掉单次复唱，不是清零。
     private void UseRecastCharge(in SimulatedActionSpec spec)
     {
         var perCharge = PerChargeOf(spec);
         var index = EnsureRecastSlot(RecastGroupOf(spec), perCharge, spec.Charges);
-        // 动作速度是会变的（军神的诗心 4%/层、78 级「军神的加护」3%/层）：这一发的复唱按**此刻**的速度算。
+        // 动作速度是会变的（军神的诗心 4%/层、78 级「军神的加护」3%/层）：这一发的复唱按此刻的速度算。
         // 旧实现只在建组时写一次 `PerChargeMs`，于是组一旦在加速里建出来就永远回不去——加护 10 秒到期之后
         // GCD 仍然是 2200，而且 `GetGCDDurationMs()` 也一直报旧值。诗人是第一个会改速度的职业，
         // 这条在加入「军神的加护」之前不会露出来。
         var state = _recasts[index];
-        // **先把已过去量按新的总时长夹住**，再扣这一发：条已经攒满时 `ElapsedMs` 停在旧 `TotalMs` 上，
+        // 先把已过去量按新的总时长夹住，再扣这一发：条已经攒满时 `ElapsedMs` 停在旧 `TotalMs` 上，
         // 直接减新的 `perCharge` 会留下 `旧Total − 新perCharge` 的"已过去"，下一发 GCD 因此提前
         // （实测 2500 → 2100 的加速切换处出现过 1900ms 的间隔）。夹过之后，单充能 GCD 打完就是满复唱。
         var elapsed = Math.Min(state.ElapsedMs, perCharge * state.MaxCharges);

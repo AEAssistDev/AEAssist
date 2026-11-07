@@ -17,17 +17,17 @@ namespace AEAssist4.Simulation;
 
 // 世界实体在 Dalamud 对象形状下的门面（`IGameObject` → `ICharacter` → `IBattleChara` → `IPlayerCharacter`）。
 //
-// **它们不是"读的世界快照"，而是"世界的视图"**：每个对象只持有 `(世界, objectId)` 一对，成员被读到时才去
-// 世界里现查那一条记录——**不缓存任何字段副本**。缓存会立刻造出第二个状态源，而"同一批事实只有一个出处"
+// 它们不是"读的世界快照"，而是"世界的视图"：每个对象只持有 `(世界, objectId)` 一对，成员被读到时才去
+// 世界里现查那一条记录——不缓存任何字段副本。缓存会立刻造出第二个状态源，而"同一批事实只有一个出处"
 // 正是这套模拟的立身之本。代价是每个成员多一次线性查找（实体表、队伍表都是定长小表），换来的是
 // "世界推进之后同一个 objectId 的读数跟着变，不需要任何同步步骤"。
 //
-// **世界没有的事实报默认值，不编一个**（判据同 `MemApiInterface/AGENTS.md` 约定 7）：位置读不到报
+// 世界没有的事实报默认值，不编一个（判据同 `MemApiInterface/AGENTS.md` 约定 7）：位置读不到报
 // `Vector3.Zero`、`StatusFlags` 报 `None`、装饰数据报全零、`Address` 报 0——最后这个尤其要紧：
-// **0 不是可用的地址**，谁拿它去解引用谁就错，撞内存的成员一律走窄口子或被整体替换（见归属表）。
+// 0 不是可用的地址，谁拿它去解引用谁就错，撞内存的成员一律走窄口子或被整体替换（见归属表）。
 //
 // 唯一的例外是 `StatusList`：Dalamud 的 `StatusList` 没有公开构造函数（只有 `(nint)` 与 `(void*)` 两个
-// 非公开的），构造不出来，所以它**明确抛**而不是返回 null——状态都在帧的 `StatusSnapshot` 里，模拟环境下
+// 非公开的），构造不出来，所以它明确抛而不是返回 null——状态都在帧的 `StatusSnapshot` 里，模拟环境下
 // 读它是走错了路，早炸比晚炸好。
 public class WorldGameObject(SimulatedCombatWorld world, ulong objectId) : IGameObject
 {
@@ -112,7 +112,7 @@ public class WorldCharacter(SimulatedCombatWorld world, ulong objectId)
         new(null!, rowId, null);
 }
 
-// 战斗单位层：读条。世界的读条状态是**玩家级的**（`AdvanceCast` 只推进玩家自己的那一份），
+// 战斗单位层：读条。世界的读条状态是玩家级的（`AdvanceCast` 只推进玩家自己的那一份），
 // 所以这里报世界那份；别的实体自己的读条在 `EntitySnapshot.CastActionId` 里，由帧给。
 public class WorldBattleChara(SimulatedCombatWorld world, ulong objectId)
     : WorldCharacter(world, objectId), IBattleChara
@@ -141,7 +141,7 @@ public sealed class WorldPlayerCharacter(SimulatedCombatWorld world, ulong objec
     public RowRef<WorldRow> HomeWorld => new(null!, 0u, null);
 }
 
-// 队伍成员在 Dalamud 形状下的门面。它读的是世界的**队伍表**（不是实体表）：队伍分区与对象表分区
+// 队伍成员在 Dalamud 形状下的门面。它读的是世界的队伍表（不是实体表）：队伍分区与对象表分区
 // 在真实环境里也是两张表，同一个 id 在两边都出现是常态。
 public sealed class WorldPartyMember(SimulatedCombatWorld world, ulong objectId) : IPartyMember
 {
@@ -215,7 +215,7 @@ public static class WorldObjects
 
 // 世界实体在 Dalamud 形状下的一次读取结果。
 //
-// 它是**一次读的临时结果**，不是缓存的载体：对象层的每个成员都现读一次，读完就丢。存在的理由是
+// 它是一次读的临时结果，不是缓存的载体：对象层的每个成员都现读一次，读完就丢。存在的理由是
 // "怎么把世界的一条记录翻译成这些字段"只有一处，而不是为了让谁把它存下来。
 public readonly record struct WorldObjectFacts(
     uint DataId,
@@ -244,15 +244,15 @@ public readonly record struct WorldObjectFacts(
 
 // 世界 → 对象层字段的唯一一处翻译。
 //
-// **身份（ObjectId / EntityId）**：这个仓里两者是同一个游戏实体 id（`EntitySnapshot.ObjectId` 在真机上
+// 身份（ObjectId / EntityId）：这个仓里两者是同一个游戏实体 id（`EntitySnapshot.ObjectId` 在真机上
 // 填的就是 `gameObject.EntityId`，见 `MemApiCombatFrameSnapshotSource.cs:370`），所以这里报的是同一个值。
 //
-// **分类 → `ObjectKind`**：真实采样器的方向是"`ObjectKind == BattleNpc` → 敌对"，其余（且在队伍里）→ 队友、
+// 分类 → `ObjectKind`：真实采样器的方向是"`ObjectKind == BattleNpc` → 敌对"，其余（且在队伍里）→ 队友、
 // 否则友好（`MemApiCombatFrameSnapshotSource.cs:418-425`）。逆映射只能把"非敌对"归到 Pc——模拟环境里的
 // 友好实体就是本地玩家/队友这一类。要区分"友好的非玩家单位"得给 `SimEntity` 加一个显式的 `ObjectKind`，
 // 今天没有这个需求。
 //
-// **读取来源的优先级**：本地玩家读**玩家记录**（不是实体记录）——帧的玩家分区与 `IMemApiClient` 读的都是
+// 读取来源的优先级：本地玩家读玩家记录（不是实体记录）——帧的玩家分区与 `IMemApiClient` 读的都是
 // 那一份，对象层必须同源，否则同一批事实又要有两个答案。其余 id 先查实体表，再查队伍表。
 public static class WorldObjectReader
 {
@@ -278,7 +278,7 @@ public static class WorldObjectReader
                 HitboxRadiusYalms: 0.5f,
                 FacingRadians: player.FacingRadians,
                 IsDead: player.IsDead,
-                // 活着才能被选中。以前这里恒报 true——血量归零的玩家经对象表读还是"可选中"，
+                // 活着才能被选中。恒报 true 时，血量归零的玩家经对象表读还是"可选中"，
                 // 与帧里的玩家分区（那里 IsDead 会跟着变）是同一批事实的两个答案。
                 IsTargetable: !player.IsDead,
                 // 读条从世界的咏唱状态来：帧里的玩家分区读的是同一处（`ReadPlayer`）。

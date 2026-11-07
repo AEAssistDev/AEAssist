@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 动作使用账相关测试（量谱与 120 秒推演变更 Task 6）。
 //
-// 这份账在世界侧的理由是**它随战斗变化**：`--combat-run` 要读"本场推演里哪些动作被成功提交过"，
+// 这份账在世界侧的理由是它随战斗变化：`--combat-run` 要读"本场推演里哪些动作被成功提交过"，
 // 而模拟器不得持有会随战斗变化的状态（`test/AEAssist4.Simulator/AGENTS.md` 的约定 6）。
 public class SimulatedActionLedgerTests
 {
@@ -29,7 +29,7 @@ public class SimulatedActionLedgerTests
         Assert.Equal(3, world.UsedActionCount(98));
     }
 
-    // 失败的提交不记账：**未声明的**动作是最省事的一次失败（"表里没有"这条路径连状态都不碰）。
+    // 失败的提交不记账：未声明的动作是最省事的一次失败（"表里没有"这条路径连状态都不碰）。
     [Fact]
     public void AFailedSubmissionDoesNotTouchTheLedger()
     {
@@ -57,7 +57,7 @@ public class SimulatedActionLedgerTests
     }
 
     // "本场推演里被用过（次数 > 0）的动作 id 有哪些"——`--combat-run` 的"两条 lane 都出过手"要读它。
-    // 只列**用过的**，不是把整张技能表列出来。
+    // 只列用过的，不是把整张技能表列出来。
     [Fact]
     public void CopyUsedActionsListsOnlyTheActionsThatWereUsed()
     {

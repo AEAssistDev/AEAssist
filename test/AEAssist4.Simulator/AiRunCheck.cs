@@ -9,18 +9,18 @@ using HostBinding = AEAssist4.CombatRoutine.Contracts.Binding;
 namespace AEAssist4.Simulator;
 
 /// <summary>
-/// `--ai-run`：把 **AI 诗人包**装进生产装配跑满 120 秒，分六个阶段验收：
+/// `--ai-run`：把 AI 诗人包装进生产装配跑满 120 秒，分六个阶段验收：
 /// 正常循环、控制面板关爆发、控制面板关 DoT、禁用技能清单、热键"临时关爆发"到期自动恢复、
-/// **倒计时归零开怪**。
+/// 倒计时归零开怪。
 ///
 /// 与 `--combat-run` 的关系：同一条跑道、同一套 `CoreEntry.Initialize` + `SimulatorEnvironment.Apply` +
 /// `MockFramework` 驱动，只有两处不同——选中的 rotation 是 `AEAssist.ACR.BardAI::ai.bard`，
 /// 断言换成了"训练出来的循环 + 手动控制"该满足的不变量。
 ///
-/// **控制走的是玩家真正会用的那几条路**：mutation 派发（面板/热键开关）、`SetControl`（禁用清单）、
+/// 控制走的是玩家真正会用的那几条路：mutation 派发（面板/热键开关）、`SetControl`（禁用清单）、
 /// 命名命令（临时关爆发）。不直接改包内状态——那样测不到设置键、绑定名与命令名有没有接对。
 ///
-/// **不开窗口、不碰 OpenGL**：`Program.Main` 在构造 `SimulatorWindow` 之前就把它接走。
+/// 不开窗口、不碰 OpenGL：`Program.Main` 在构造 `SimulatorWindow` 之前就把它接走。
 /// </summary>
 internal static class AiRunCheck
 {
@@ -40,17 +40,17 @@ internal static class AiRunCheck
 
     private const int PhaseSteps = 1_200;
 
-    // 倒计时阶段：**15 秒**，与真机的开怪倒计时同一个量级。起手的倒计时锚点（预铺 DoT 在开怪前 1.5 秒、
+    // 倒计时阶段：15 秒，与真机的开怪倒计时同一个量级。起手的倒计时锚点（预铺 DoT 在开怪前 1.5 秒、
     // FR 起手的药在 1 秒）只有这么长的倒计时才看得见——5 秒时锚点附近只剩几帧，看不出"倒计时里已经在打"。
     // 世界的 `Advance` 会推倒计时（`AdvanceCountdown`），所以"归零"是它自己走到的，不是这里赋值出来的。
     private const long CountdownMs = 15_000;
     private const int CountdownSteps = 150;
-    // 起手现在真的会在倒计时里接管（`opener=stormbite`），归零后的第一发可能是**下一个 GCD**
+    // 起手现在真的会在倒计时里接管（`opener=stormbite`），归零后的第一发可能是下一个 GCD
     // （预铺 DoT 已经在倒计时里交掉了）；20 步（2 秒）不够等一个 GCD 周期，60 步（6 秒）才覆盖得到。
     private const int PullSteps = 60;
 
     // 归零之后再跑满 120 秒：`PullSteps` 只够断「归零后有一发」，证明不了起手交回策略之后
-    // 循环还能自己走下去。这一段才是「这一版权重在**有起手**的跑道上值多少」。
+    // 循环还能自己走下去。这一段才是「这一版权重在有起手的跑道上值多少」。
     private const int PostPullSteps = 1_200;
 
     // 起手 + 3G100 跑道的总威力下限。
@@ -59,26 +59,22 @@ internal static class AiRunCheck
     // "锚点之后"的分界：起手的第一步锚在 1.5 秒，取证 3 秒以内容下 100ms 步长与两次求值。
     private const long OpenerAnchorMs = 3_000;
 
-    // 这一版训练权重的验收下限。**比训练器的读数留了余量**：这里多了服务层的
+    // 这一版训练权重的验收下限。比训练器的读数留了余量：这里多了服务层的
     // 死亡/过场/占用门、时间轴与发布器，不该指望逐位相同。
-    // 2026-10-22（objective v2 重训）按新基线 95% 重钉：本阶段铺的是**战斗中途**（`SetupCombatRun`，
-    // 历史非空 → 起手不触发），新基线 21 665/24 128。v1 的 23 000/25 000 是「带起手」的读数。
+    // 2026-10-22 按 objective v2 重训的中途读数 21 665/24 128 重钉；v1 的 23 000/25 000 是带起手的读数。
     //
-    // 2026-11-03（W2 之后的新 owner）重钉。旧值 20 600/22 950 是**被删掉的那套束搜索**跑出来的
-    // 基线，而现在的决策全由规划器出（`docs/ai-acr/negative-results.md` 第 68 条记的正是
-    // "删掉旧打分器时，所有以它跑出的数为分母的阈值同时失效"）。实测：20 620/23 030/GCD 48。
-    // 阈值留 3 % 余量而不是贴着读数写：贴着写的话，任何一次无害的重排都会把它顶红，
+    // 当前 owner 实测 20 620/23 030/GCD 48。阈值留 3 % 余量而不是贴着读数写：贴着写的话，任何一次无害的重排都会把它顶红，
     // 而这条断言要拦的是"整类动作不出手"这种退化，不是个位数波动。
     private const double MinPotency = 20_000;
     private const long MinDamage = 22_300;
     private const int MinGcdCount = 46;
     private const double MinDotPotency = 1_500;
 
-    // **受限场景的下限：一个场景一格，不是三处共用一个数。**
+    // 受限场景的下限：一个场景一格，不是三处共用一个数。
     //
-    // 2026-11-03 之前这里是单个 `MinLockedPotency = 17_700`，同时管"关爆发""关 DoT""禁用两个
-    // 能力技"三件完全不同的事。实测三档分别是 18 065 / 19 120 / 16 745，于是那个数**只对中间
-    // 那一档合适**：禁用 `3558`（九天连箭）与 `3562`（侧风诱导箭）本来就该比"关掉爆发窗口"掉得更多，
+    // 单个 `MinLockedPotency = 17_700` 会同时管"关爆发""关 DoT""禁用两个
+    // 能力技"三件完全不同的事。实测三档分别是 18 065 / 19 120 / 16 745，那个数只对中间
+    // 那一档合适：禁用 `3558`（九天连箭）与 `3562`（侧风诱导箭）本来就该比"关掉爆发窗口"掉得更多，
     // 而旧阈值把"掉得合理"判成了失败。这是阈值设计错误，不是策略退化——同一份读数在
     // `AiBardRunsTheProductionPipelineAndHoldsItsRotationInvariants` 里 GCD 48、DoT 1 780 全部正常。
     //
@@ -123,7 +119,7 @@ internal static class AiRunCheck
         // 面板是持久化的；`--bard-smoke` 的 SettingsHotkeyTimeline 会把 `dots.off` 落盘。
         // 无头验收从"爆发 + DoT 都开"起步，否则整场 DoT 威力 0 看起来像策略退化。
         controller.PinHeadlessToggles();
-        // 会话可能在首帧被宿主重建（自动加载/恢复选择），所以**每次写入都取当前会话**，
+        // 会话可能在首帧被宿主重建（自动加载/恢复选择），所以每次写入都取当前会话，
         // 不在开头缓存一个引用：缓存到的是上一次的 Session，它已经 `_closed`，写入会静默返回 false。
         IRotationUiSession Session() => uiService.Current
                                         ?? throw new InvalidOperationException("--ai-run: 没有 UI 会话，设置改不了。");
@@ -178,21 +174,21 @@ internal static class AiRunCheck
         Require(lateBurst > 0, "临时关爆发到点之后没有恢复（没有出现任何爆发开关）。");
         Require(timed.GcdCount >= MinGcdCount, $"临时关爆发期间 GCD 发数 {timed.GcdCount} < {MinGcdCount}。{timed.Summary()}");
 
-        // ⑥ 倒计时开怪：**真机上唯一能自己开打的那条路**。倒计时里宿主的 resolver 链只跑 Always 守卫/触发
-        // 且只接受"请求 plan"（`planRequestsOnly`），所以倒计时里的动作只能来自**起手 plan**——这正是
+        // ⑥ 倒计时开怪：真机上唯一能自己开打的那条路。倒计时里宿主的 resolver 链只跑 Always 守卫/触发
+        // 且只接受"请求 plan"（`planRequestsOnly`），所以倒计时里的动作只能来自起手 plan——这正是
         // "15 秒倒计时就把起手开出去"要验的东西。2026-10-18 真机故障死在这里：归零后 `attempts=+0`、一发都没有。
         var pull = RunCountdownPhase(controller, host);
         // 锚点之前（倒计时还剩 >3 秒）一发都不许出：那是"提前把 Boss 拉起来"，不是起手。
         Require(pull.EarlyCountdown == 0, $"倒计时锚点之前提交了 {pull.EarlyCountdown} 发（开怪前不该出手）。");
-        // 15 秒倒计时的**效果**：起手必须在倒计时里就已经动起来（预铺 DoT 落在开怪前 1.5 秒）。
+        // 15 秒倒计时的效果：起手必须在倒计时里就已经动起来（预铺 DoT 落在开怪前 1.5 秒）。
         Require(pull.OpenerActionId != 0,
             $"{CountdownMs}ms 倒计时里起手没有开始（包内触发规则没能在这段倒计时里请求到 plan）。");
         // 起手在倒计时里交的第一发应该是预铺的 DoT（狂风蚀箭）：它是"倒计时开"最直接的可观证据。
         Require(pull.OpenerIsGcd, $"倒计时里起手的第一发不是 GCD：action={pull.OpenerActionId}。");
-        // 归零之后必须还有提交（起手继续往下走）。**不再要求那一发是 GCD**：预铺 DoT 已经在倒计时里交掉了，
+        // 归零之后必须还有提交（起手继续往下走）。不再要求那一发是 GCD：预铺 DoT 已经在倒计时里交掉了，
         // 归零时轮到的是歌/爆发开关这些 oGCD。
         Require(pull.PullActionId != 0, "倒计时归零之后没有交出任何动作（倒计时结束不工作）。");
-        // 2026-10-22（objective v2）起这一段**跑满 120 秒**：只断"归零后有一发"证明不了起手交回策略
+        // 2026-10-22（objective v2）起这一段跑满 120 秒：只断"归零后有一发"证明不了起手交回策略
         // 之后循环还能自己走下去，也量不出这一版权重在实战跑道上值多少。
         Require(pull.PostPullGcd >= MinGcdCount, $"起手之后的 GCD 发数 {pull.PostPullGcd} < {MinGcdCount}（{pull.Summary()}）。");
         Require(pull.Potency >= MinPullPotency, $"起手 + 3G100 的总威力 {pull.Potency:0} < {MinPullPotency}（{pull.Summary()}）。");
@@ -209,14 +205,14 @@ internal static class AiRunCheck
                           + $"first={free.FirstGcdMs} dot={free.DotPotency:0} party={free.PartyDamage:0} | burst-off={burstOff.Potency:0} "
                           + $"dot-off={dotOff.Potency:0} banned={banned.Potency:0} timed={timed.Potency:0}");
         Console.WriteLine("ai-run lead-time: not connected (no per-frame GCD candidate trace in the production "
-                          + "pipeline without a Contracts/SchedulerDiagnostics change; B4 measures via eval only).");
+                          + "pipeline without a Contracts/SchedulerDiagnostics change; measured via eval only).");
         Console.WriteLine("actions: " + string.Join(" ",
             free.UsedActions.OrderByDescending(pair => pair.Value)
                 .Select(pair => $"{ActionNames.Of(pair.Key)}={pair.Value}")));
     }
 
     // 一个阶段：铺一条从零开始的跑道 → 推 120 秒 → 收账。
-    // 世界时钟**不随 `Reset` 归零**（它只保留动作序号），所以阶段之间的时间连续，
+    // 世界时钟不随 `Reset` 归零（它只保留动作序号），所以阶段之间的时间连续，
     // 定时抑制的"到点恢复"可以直接用相对时刻断言。
     private static PhaseResult RunPhase(DalamudMock.BardScenarioController controller, DalamudMock.MockDalamudHost host, string name)
     {
@@ -403,7 +399,7 @@ internal static class AiRunCheck
 
     /// <summary>倒计时阶段的读数。</summary>
     private readonly record struct CountdownResult(
-        // 倒计时**锚点之前**（还剩 >3 秒）成功提交的次数（应当为 0）。
+        // 倒计时锚点之前（还剩 >3 秒）成功提交的次数（应当为 0）。
         int EarlyCountdown,
         // 倒计时里交出的第一发（= 起手的第一发；0 = 倒计时里一发都没有）。
         uint OpenerActionId,

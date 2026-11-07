@@ -10,11 +10,11 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// **防御类动作的两条入口**：时间轴命令写请求、控制层维护请求窗口。
+/// 防御类动作的两条入口：时间轴命令写请求、控制层维护请求窗口。
 ///
 /// <para>
 /// 为什么不直接测 resolver：resolver 那一侧已经由 <see cref="TwoLayerDefensiveTests"/> 钉住。
-/// 这一组钉的是**命令到控制层那一段**——它是副本轴唯一的拉动方式，写坏了症状是"轴里配了行吟但从来不交"，
+/// 这一组钉的是命令到控制层那一段——它是副本轴唯一的拉动方式，写坏了症状是"轴里配了行吟但从来不交"，
 /// 而这种缺口在读数上只表现为"防御类零发"，看不出是谁的锅。
 /// </para>
 /// </summary>
@@ -69,7 +69,7 @@ public sealed class TwoLayerDefensiveCommandTests
     [Fact]
     public void TheRotationRegistersAllFourDefensiveCommands()
     {
-        // 副本轴里的 command 节点按**名字**派发，名字来自 rotation 声明的集合
+        // 副本轴里的 command 节点按名字派发，名字来自 rotation 声明的集合
         // （`CombatRoutineService` 用它做白名单，`EncounterTimelineLoader` 用它校验轴文件）。
         // 少注册一个的症状是"轴加载时被拒"或"派发到不存在的命令"，两者都只在真机上看得见。
         var rotation = new BardAiRotationEntry().Create(new BardControl(), null);

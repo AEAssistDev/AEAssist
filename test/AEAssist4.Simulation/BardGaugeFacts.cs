@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 诗人量谱的**数值事实**：唯一的声明处。量谱模型与事实导出器都读这一份，
+/// 诗人量谱的数值事实：唯一的声明处。量谱模型与事实导出器都读这一份，
 /// 于是"模型里的数"与"发布出去的数"不可能各写一次而互相跑开。
 ///
 /// <para>
@@ -16,8 +16,8 @@ namespace AEAssist4.Simulation;
 /// 那是世界的机制，属于 <see cref="BardGaugeModel"/>；这里只回答"上限是多少、持续多久、几拍给一次"。
 /// </para>
 /// <para>
-/// 出处见各成员的注释：官方 Job Guide 7.5、xivanalysis 状态表、2026-10-18 真机日志，
-/// 以及本仓的知识文档。**改任何一个数都必须同时改出处**，否则下一次审计无从判断谁对。
+/// 出处见各成员的注释：官方 Job Guide 7.5、xivanalysis 状态表与真机日志，
+/// 以及本仓的知识文档。改任何一个数都必须同时改出处，否则下一次审计无从判断谁对。
 /// </para>
 /// </summary>
 public static class BardGaugeFacts
@@ -26,8 +26,8 @@ public static class BardGaugeFacts
     public const int MaxSoulVoice = 100;
 
     /// <summary>
-    /// 诗心上限按**当前战歌**分：放浪神 3、军神 4、贤者 0（不显示层数）。
-    /// 出处：真机 2026-10-18 日志与客户端说明（放浪神"最大档数：3档"、军神"最大档数：4档"）。
+    /// 诗心上限按当前战歌分：放浪神 3、军神 4、贤者 0（不显示层数）。
+    /// 出处：真机日志与客户端说明（放浪神"最大档数：3档"、军神"最大档数：4档"）。
     /// </summary>
     public static int MaxRepertoireFor(BardSong song) => song switch
     {
@@ -38,12 +38,12 @@ public static class BardGaugeFacts
 
     /// <summary>
     /// Army's Muse 的速度曲线：1/2/3/4 层分别加速 1% / 2% / 4% / 12%。
-    /// 出处：官方 Job Guide 7.5（**不是**每层 3%）。返回 0 表示没有加速。
+    /// 出处：官方 Job Guide 7.5（不是每层 3%）。返回 0 表示没有加速。
     /// </summary>
     public static float MuseSpeedFor(int stacks) => MuseSpeedPercentFor(stacks) / 100f;
 
     /// <summary>
-    /// 同一条曲线的**百分数**形态：{1, 2, 4, 12}，下标 0 = 1 层。
+    /// 同一条曲线的百分数形态：{1, 2, 4, 12}，下标 0 = 1 层。
     ///
     /// <para>
     /// 为什么事实发布的是这个整数形态而不是浮点比例：<c>0.01f</c> 这样的值写成 JSON 会变成
@@ -75,18 +75,16 @@ public static class BardGaugeFacts
     /// </summary>
     public const int SoulVoicePerRepertoire = 5;
 
-    /// <summary>战歌自身的判定节拍：3 秒一次。出处：真机 2026-10-18（起唱/换歌时相位归零）。</summary>
+    /// <summary>战歌自身的判定节拍：3 秒一次。出处：真机实测（起唱/换歌时相位归零）。</summary>
     public const long SongProcIntervalMs = 3_000;
 
     /// <summary>
-    /// 诗心判定的**成功率千分比**（800 = 80 %）。真机 2026-10-18 的读数。
+    /// 诗心判定的成功率千分比（800 = 80 %）。取真机实测值。
     ///
     /// <para>
-    /// <b>这是概率，是唯一真相。</b>R1.2 之前世界用 <see cref="ProcCycleLength"/> /
-    /// <see cref="ProcSuccessesPerCycle"/> 那条"每 5 次给前 4 次"的固定网格近似它：
-    /// 均值对，但方差、连击长度、以及"这一首歌到底给了几层"的分布全错——而策略要应对的
-    /// 恰恰是分布。现在裁决走 <see cref="SimulatedProcSampler"/>（按语义键的独立伯努利），
-    /// 网格只作为历史口径留在下面两个常量里。
+    /// <b>这是概率，是唯一真相。</b>裁决走 <see cref="SimulatedProcSampler"/>（按语义键的独立伯努利）：
+    /// 均值、方差、连击长度与"这一首歌到底给了几层"的分布都由它决定。固定网格近似不了分布。
+    /// <see cref="ProcCycleLength"/> / <see cref="ProcSuccessesPerCycle"/> 只为导出保留，不参与裁决。
     /// </para>
     /// </summary>
     public const int ProcPermille = 800;
@@ -95,14 +93,11 @@ public static class BardGaugeFacts
     /// 诗心判定的确定性节拍：每 5 次判定中前 4 次给诗心。
     ///
     /// <para>
-    /// <b>这一档已被 R1.2 取代，不再参与裁决。</b>它留在事实表里只有一个理由：
-    /// <c>facts.json</c> 的 <c>procCycleLength</c> / <c>procSuccessesPerCycle</c> 两个字段
-    /// 仍在发布，删掉常量会让导出链断掉。裁决读 <see cref="ProcPermille"/>。
+    /// 仅供 <c>facts.json</c> 的 <c>procCycleLength</c> / <c>procSuccessesPerCycle</c> 字段导出；
+    /// 裁决读 <see cref="ProcPermille"/>。删掉常量会让导出链断掉。
     /// </para>
     /// <para>
-    /// 原注释（保留以记住为什么当初这么写）："真机是 80% 概率，但本项目禁止随机数，
-    /// 于是用『每 5 次给 4 次』的确定性网格近似——长期频率一致。**这不是概率**：
-    /// 消费方不许把它当 0.8 去乘"。
+    /// 这是"长期频率等于 80 %"的确定性近似，不是概率，消费方不许把它当 0.8 去乘。
     /// </para>
     /// </summary>
     public const int ProcCycleLength = 5;
@@ -120,10 +115,10 @@ public static class BardGaugeFacts
 
     // ── 时间口径 ───────────────────────────────────────────────────────────────
     //
-    // 这四个是职业时间事实，**手写源就在这里**（与 `SimulatedActionSpecs.BardDefaults` 同一个角色：
+    // 这四个是职业时间事实，手写源就在这里（与 `SimulatedActionSpecs.BardDefaults` 同一个角色：
     // 世界的声明是上游，`facts.json` 与 `Facts.g.cs` 都是它的下游产物）。
     //
-    // 为什么不能反过来读 `BardJobFacts` / `GeneratedFacts`：那两个是**生成物**，
+    // 为什么不能反过来读 `BardJobFacts` / `GeneratedFacts`：那两个是生成物，
     // 而生成物的输入正是这里导出的 `facts.json`。一旦从下游取值，导出器就会拿上一次的产物
     // 生成这一次的产物——一个没有外部锚点的闭环，改了数也看不出来是"源头变了"还是"产物旧了"。
     // 我在这一轮真的踩过：把 `Build()` 改成读 `BardJobFacts` 之后，四个数照样对，

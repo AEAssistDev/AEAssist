@@ -8,14 +8,14 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P1：把运气（鹰眼 / 诗心）变成**显式脚本输入**之后的两条收口。
+// P1：把运气（鹰眼 / 诗心）变成显式脚本输入之后的两条收口。
 //
 // 三条不变式，任何一条破了都算 P1 失败：
-//   1. **没有脚本 = 与引入脚本之前逐位相同**（下面钉的是 P1 之前实测出来的那组数）；
-//   2. 脚本存在时，两个接缝各自**只**按脚本判（脚本是唯一来源，不会与 `ProcPermille` 采样双触发）；
+//   1. 没有脚本 = 与引入脚本之前逐位相同（下面钉的是 P1 之前实测出来的那组数）；
+//   2. 脚本存在时，两个接缝各自只按脚本判（脚本是唯一来源，不会与 `ProcPermille` 采样双触发）；
 //   3. 越界（脚本比实际跳数/歌数短）按"不给"处理，不抛、不偷偷退回概率采样。
 //
-// 断言全部走**可观测读数**（威力账、灵魂之声、动作能不能提交），不反射世界的私有状态。
+// 断言全部走可观测读数（威力账、灵魂之声、动作能不能提交），不反射世界的私有状态。
 public class ProcScriptTests
 {
     private const uint BurstShot = 16495;
@@ -29,7 +29,7 @@ public class ProcScriptTests
     public void AbsentScriptKeepsThePreScriptBaseline()
     {
         // 30 秒、放浪神歌、诗心满 3 层就交 Pitch Perfect、九天连箭按复唱交、其余 Burst Shot。
-        // 下面这些数是**引入 `SimulatedProcScript` 之前**用这段代码跑出来的（P1 的 pre-script baseline）：
+        // 下面这些数是引入 `SimulatedProcScript` 之前用这段代码跑出来的（P1 的 pre-script baseline）：
         // 缺省脚本时它们必须逐位不变——这是"既有 1 160 条测试与历史读数不失效"的硬保证。
         var absent = RunThirtySecondEpisode();
         Assert.Equal(4240d, absent.TotalPotency);
@@ -65,7 +65,7 @@ public class ProcScriptTests
         gate.Advance(2_600);
         Assert.True(Use(gate, RefulgentArrow));      // #4 消耗它
 
-        // 30 秒里这条节拍只支撑**一发**辉煌箭：之后继续打 Burst Shot 也不会再出鹰眼
+        // 30 秒里这条节拍只支撑一发辉煌箭：之后继续打 Burst Shot 也不会再出鹰眼
         // （如果退化成"每第 3 次 Burst Shot"，30 秒能打出好几发，这条断言就会红）。
         var episode = Build(new SimulatedProcScript(hawksEyeAfterWeaponUse: [3]));
         for (var elapsed = 0; elapsed < 30_000; elapsed += 100)
@@ -85,7 +85,7 @@ public class ProcScriptTests
     public void RepertoireFollowsTheSongScript()
     {
         // 第 1 首（军神，上限 4 层）：30 秒 = 10 跳，脚本只声明前 4 跳，命中第 1/2/4 跳 → 3 层。
-        // 第 2 首（贤者）：前两跳不给、第三跳给。歌序号按**唱**歌计，逐跳下标随换歌归零。
+        // 第 2 首（贤者）：前两跳不给、第三跳给。歌序号按唱歌计，逐跳下标随换歌归零。
         var script = new SimulatedProcScript(repertoirePerSong:
         [
             new[] { true, true, false, true },
@@ -147,7 +147,7 @@ public class ProcScriptTests
             Assert.Single(script.RepertoirePerSong[1]);
             Assert.Equal(5, script.ScriptedGrantCount);   // 2 个鹰眼序号 + 3 个 true
 
-            // 读盘得到的那份脚本与手写构造的同一份**驱动同一个判决**：同一场 30 秒，诗心与灵魂之声逐位相同。
+            // 读盘得到的那份脚本与手写构造的同一份驱动同一个判决：同一场 30 秒，诗心与灵魂之声逐位相同。
             // （第 1 首 3 跳里 2 个 true → 2 层 / 10 点灵魂之声；鹰眼序号这 30 秒里没有武器技能，不参与。）
             var loaded = Build(script, BardSong.ArmysPaeon);
             var built = Build(
@@ -185,7 +185,7 @@ public class ProcScriptTests
     // ── 脚手架 ──────────────────────────────────────────────────────
 
     // 与 `TrainingWorld.Create` 同一条跑道（满级、裸装面板、诗人全套声明），但可选装一首歌、
-    // 可选声明运气脚本。脚本为 null 时**不调用** `DeclareProcScript`——"缺省"要真的是缺省。
+    // 可选声明运气脚本。脚本为 null 时不调用 `DeclareProcScript`——"缺省"要真的是缺省。
     private static SimulatedCombatWorld Build(SimulatedProcScript? script = null, BardSong? song = null)
     {
         var world = new SimulatedCombatWorld();

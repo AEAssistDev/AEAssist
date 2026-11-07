@@ -6,7 +6,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // stats section：真机上"2500ms 基准 → 技能速度 → 实际 GCD"这条链的唯一取数口。
-// 断言的是**字段与单位**，不是公式——公式的权威值来自游戏复唱组，不在这个 provider 里重算。
+// 断言的是字段与单位，不是公式——公式的权威值来自游戏复唱组，不在这个 provider 里重算。
 public sealed class DebugRpcStatsSectionTests
 {
     [Fact]

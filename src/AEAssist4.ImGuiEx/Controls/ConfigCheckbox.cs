@@ -3,8 +3,7 @@ using Dalamud.Bindings.ImGui;
 namespace AEAssist4.ImGuiEx.Controls;
 
 /// <summary>
-/// Checkbox + 即时回调。不持有配置引用，通过 onSave 回调通知调用方持久化。
-/// 消除重复的 "读值 - Checkbox - 写回 - Save" 模式。
+/// Checkbox + 即时回调：值变更时通过 onSave 通知调用方持久化，自身不持有配置引用。
 /// </summary>
 public static class ConfigCheckbox
 {

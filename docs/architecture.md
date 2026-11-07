@@ -14,7 +14,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 
 ## 工程组成
 
-解决方案含 18 个工程：`src/` 9 个、`test/` 6 个、`tools/` 3 个。
+解决方案含 20 个工程：`src/` 9 个、`test/` 6 个、`tools/` 5 个；`acr` 解决方案目录另聚合诗人包、Codegen 与 Trainer。
 
 | 工程 | 产物 | 职责 |
 |---|---|---|
@@ -25,17 +25,18 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 | `src/AEAssist4.ImGuiEx` | 类库 | ImGui 安全封装：`Primitives/` 一对一替换裸调用并做 DPI 换算，另有布局、控件与集中颜色；不引用 Core |
 | `src/AEAssist4.CombatRoutine.Ai` | 共享 AI DLL | 通用规划内核（`Planning/`）+ 职业事实（`BardJobFacts` / `Generated/Facts.g.cs`）；随 Core 发布，由包 ALC 共享 |
 | `src/AEAssist4.CombatRoutine.Timeline` | 共享时间轴 DLL | `TimelineSchedule` 解析与 `CombatTimeline` 通用查询基类；随 Core 发布，由包 ALC 共享，职业时间轴继承它 |
-| `src/AEAssist.ACR.BardAI` | ACR 包 DLL | 两层架构的诗人包：L1 精确收益贪心 + L2 二值位指挥，引用 Contracts 与 `AEAssist4.CombatRoutine.Ai`（分析器仅编译期） |
+| `src/AEAssist.ACR.BardAI` | ACR 包 DLL | 两层架构的诗人包：L1 精确收益贪心 + L2 二值位指挥，引用 Contracts、`AEAssist4.CombatRoutine.Ai` 与 `AEAssist4.CombatRoutine.Timeline`（分析器仅编译期） |
 | `src/AEAssist4.BardAI.Codegen` | 构建期生成 CLI | 把 `facts.json` 生成为 `Facts.g.cs`；`--verify` 做逐字节校验；只认 JSON，不引用业务程序集 |
 | `test/AEAssist4.Simulation` | 类库 | 模拟战斗世界：模拟环境下唯一持有可变战斗状态的地方 |
 | `test/AEAssist4.Simulator` | WinExe | 离线模拟器：假 Dalamud 服务 + 假游戏数据，读 Simulation 的世界 |
 | `test/AEAssist4.CombatRoutine.Tests` | 测试 | 契约、调度、生命周期、Bard 场景与文档网 |
 | `test/AEAssist4.Analyzers.Tests` | 测试 | 分析器与源生成器的 behavioral 测试 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | Exe | 性能 profile |
-| `test/AEAssist4.CombatRoutine.Fidelity` | 测试 | 事件级保真度（B6）与数据管道门禁 |
+| `test/AEAssist4.CombatRoutine.Fidelity` | 测试 | 事件级保真度与数据管道门禁 |
 | `tools/AEAssist4.BardAI.Trainer` | Exe | 诗人离线训练与评估 |
-| `tools/AEAssist4.BardAI.Data` | Exe | 数据管道：逐秒共识轴、队友 buff 分布、Dot 全局时钟复核 |
+| `tools/AEAssist4.CombatRoutine.DataPipeline` | Exe | 数据管道：逐秒共识轴、队友 buff 分布、Dot 全局时钟复核 |
 | `tools/AEAssist4.CombatRoutine.Training` | 类库 | 通用保真测量 / 对齐 / 认证与职业 profile，供 Trainer 与 Fidelity 复用 |
+| `tools/AEAssist4.CombatRoutine.TrainingHost` | 类库 | 职业无关训练宿主：世界帧推进、执行宿主、episode 分区/轨迹/配对统计 |
 | `tools/AEAssist4.Timeline.Validator` | Exe | 时间轴与 fight schedule 的离线合法性校验 |
 
 `src/AEAssist4.CombatRoutine.Ai/` 是独立工程：通用 `Planning/` 内核与 `BardJobFacts` / `Facts.g.cs`。它不引用 Contracts 或 Core，由 Core 引用并随插件发布到 `AEAssist4/`；`PackageAssemblyLoadContext` 把 `typeof(PlannerState).Assembly` 登记为宿主共享程序集，BardAI 以 `ProjectReference Private="false"` 使用它。包目录因而仍只有单个 `BardAI.dll`，规划器类型在宿主与包内是同一份。模拟世界与测试同样引用该工程。语义见 [contracts/planner-v1.md](contracts/planner-v1.md)。

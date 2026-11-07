@@ -4,9 +4,9 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一个事件。**除了 `timestamp` 与 `type`，全部可空**：FFLogs 同一个 `type` 在不同场景下会省字段
+/// 一个事件。除了 `timestamp` 与 `type`，全部可空：FFLogs 同一个 `type` 在不同场景下会省字段
 /// （自施 buff 没有 `targetID`，`applybuff` 不带 `stack`，`damage` 的 `amount` 可能缺），
-/// 缺字段不是坏数据。反过来，缺 `timestamp`/`type` 的事件**一定**是坏的（拼错页、串了流），
+/// 缺字段不是坏数据。反过来，缺 `timestamp`/`type` 的事件一定是坏的（拼错页、串了流），
 /// 用 <see cref="Validate"/> 当场点名。
 ///
 /// 未知字段收进 <see cref="Extra"/>：v2 会加字段，我们不想为了"多了一个键"就改一遍解码。
@@ -69,7 +69,7 @@ public sealed record FflogsEvent
     [JsonPropertyName("multiplier")]
     public double? Multiplier { get; init; }
 
-    /// <summary>量谱 id（`gaugeupdate`）。**字符串**：FFLogs 原样给的是名字不是数字。</summary>
+    /// <summary>量谱 id（`gaugeupdate`）。字符串：FFLogs 原样给的是名字不是数字。</summary>
     [JsonPropertyName("gaugeID")]
     public string? GaugeId { get; init; }
 

@@ -8,7 +8,7 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 /// <see cref="DirectWorldReplay"/> 的排队重试语义。
 ///
 /// <para>
-/// 这些断言钉的是一条**能吃掉 8 个百分点召回**的规则：oGCD 打不出去时该等什么。
+/// 这些断言钉的是一条能吃掉 8 个百分点召回的规则：oGCD 打不出去时该等什么。
 /// 重放器原来对两条 lane 用同一个等待量 <c>max(剩余 GCD, 自己的复唱)</c>，于是每一个
 /// 编织动作都在等 GCD 归零——可它本来就是插在 GCD 中间打的。症状不是"打不出去"，
 /// 而是"打出去了但晚了半秒"，所以日志侧看起来只是"没在 100 ms 内对上"。
@@ -17,7 +17,7 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 public sealed class DirectWorldReplayTests
 {
     /// <summary>
-    /// **oGCD 的排队等待不看 GCD 剩余。** 踩在 GCD 中间记录的一发 oGCD 必须当场打出去；
+    /// oGCD 的排队等待不看 GCD 剩余。 踩在 GCD 中间记录的一发 oGCD 必须当场打出去；
     /// 若把它按 GCD 剩余去等，那一步会越过 500 ms 的等待上限，于是整发被放弃。
     /// </summary>
     [Fact]
@@ -33,12 +33,12 @@ public sealed class DirectWorldReplayTests
         Assert.True(
             ogcd.Accepted,
             $"an oGCD recorded mid-GCD must wait out the animation lock, not the GCD: {ogcd.Reason}");
-        // 它是在**动画锁结束**时打出去的（约 1 600），不是被推到下一个 GCD 起点（3 500）。
+        // 它是在动画锁结束时打出去的（约 1 600），不是被推到下一个 GCD 起点（3 500）。
         Assert.InRange(ogcd.SubmittedAtMs, 1_600, 2_000);
     }
 
     /// <summary>
-    /// **GCD 仍然要等 GCD 转好。** 这是上一条的反面：放宽 oGCD 之后不能把 GCD 也一起放宽，
+    /// GCD 仍然要等 GCD 转好。 这是上一条的反面：放宽 oGCD 之后不能把 GCD 也一起放宽，
     /// 否则"提前报出来的 GCD"会被当作合法，召回涨在错误的来源上。
     /// </summary>
     [Fact]
@@ -59,7 +59,7 @@ public sealed class DirectWorldReplayTests
     }
 
     /// <summary>
-    /// **动画锁仍然挡住 oGCD。** 放宽的是"等 GCD"，不是"无视动画锁"——
+    /// 动画锁仍然挡住 oGCD。 放宽的是"等 GCD"，不是"无视动画锁"——
     /// 把两者混为一谈会让重放允许真机做不到的连打。
     /// </summary>
     [Fact]
@@ -80,9 +80,9 @@ public sealed class DirectWorldReplayTests
     }
 
     /// <summary>
-    /// **对齐的收敛判据比序号集合，不比数量。** `AlignProcScript` 改的是鹰眼序号（位置），
+    /// 对齐的收敛判据比序号集合，不比数量。 `AlignProcScript` 改的是鹰眼序号（位置），
     /// 而集合大小常常不变——`HawksEyeLookbackGcds = 12` 的回看窗口会把计数补回同一个数。
-    /// 比数量时函数在**最常见的情况下**直接返回对齐前那份脚本，于是对齐静默不生效：
+    /// 比数量时函数在最常见的情况下直接返回对齐前那份脚本，于是对齐静默不生效：
     /// 实测 m1s 只差 1 发 `cast`（7 348 → 7 349）与 1 条 `3861` 区间（307 → 308），
     /// 没有任何东西会红。这条钉的正是那个"数量相同但序号不同"的形状。
     /// </summary>
@@ -112,9 +112,9 @@ public sealed class DirectWorldReplayTests
     }
 
     /// <summary>
-    /// **只被动画锁挡住的 DoT 施法会被重试，别的动作不会。** `wait` 的两个加数（剩余 GCD、自己的复唱）
+    /// 只被动画锁挡住的 DoT 施法会被重试，别的动作不会。 `wait` 的两个加数（剩余 GCD、自己的复唱）
     /// 都不含动画锁：当前一条动作的锁还没还完、而 GCD 与复唱都读 0 时，`wait` 算出来是 0，于是
-    /// `wait is > 0 and <= 500` 不成立——这一发**一次重试都没有**就被记成"当前不就绪"。
+    /// `wait is > 0 and <= 500` 不成立——这一发一次重试都没有就被记成"当前不就绪"。
     ///
     /// <para>
     /// 对 DoT 施法这一条代价特别大：`3560`（Iron Jaws）的两条 DoT 是 `RefreshOnly`，丢一发就等于
@@ -124,7 +124,7 @@ public sealed class DirectWorldReplayTests
     /// </para>
     ///
     /// <para>
-    /// 反面同时钉住：非 DoT 的 GCD 在这种形状下**仍然不重试**。把 GCD 一律纳入动画锁会让三场 cast
+    /// 反面同时钉住：非 DoT 的 GCD 在这种形状下仍然不重试。把 GCD 一律纳入动画锁会让三场 cast
     /// 掉到 93.8 / 95.1 / 89.4 %（重排队推着世界时钟走，后面每一条都跟着晚）。
     /// </para>
     /// </summary>

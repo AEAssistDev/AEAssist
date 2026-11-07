@@ -10,7 +10,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 浮层窗格契约：让 ACR 声明"浮层上有哪几个窗格、每格装什么"。
 //
 // 这组测试守两件在别处看不见的事：
-// ①`RotationUi.Panes` 经 `RotationUiService.Freeze` 之后仍要**逐字段还在**。面板与将来的浮层画的是
+// ①`RotationUi.Panes` 经 `RotationUiService.Freeze` 之后仍要逐字段还在。面板与将来的浮层画的是
 //   `Freeze` 出来的那份副本（`session.Definition`），声明面自己永远是对的——`DescriptionKey` /
 //   `SectionKey` / `Presets` 已经这样丢过三次，而每一次查声明面的测试都是全绿的（第四例就是这里）。
 // ②"没声明窗格的 ACR 也立刻有浮层可用"是宿主侧的合成策略（不是契约里的默认值）：Controls 窗只收
@@ -90,7 +90,7 @@ public sealed class OverlayPaneContractTests
         }
     }
 
-    // 空串 TitleKey 的语义是"这一格不显示标题文字"，宿主**不做**替换——
+    // 空串 TitleKey 的语义是"这一格不显示标题文字"，宿主不做替换——
     // 用 paneKey 当拖动把手是渲染决策（Task 10），不是数据规范化；在这里替换掉就再也分不出
     // "作者写了空串"与"作者写了 paneKey"。
     [Fact]

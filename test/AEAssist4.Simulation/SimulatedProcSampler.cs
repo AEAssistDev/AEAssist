@@ -1,7 +1,7 @@
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 世界侧**唯一**的随机裁决器：把 <c>(seed, 接缝, 绝对时刻, 同刻序号)</c> 变成一个固定的布尔结果。
+/// 世界侧唯一的随机裁决器：把 <c>(seed, 接缝, 绝对时刻, 同刻序号)</c> 变成一个固定的布尔结果。
 ///
 /// <para>
 /// 它替换的是"每 5 次给 4 次"的固定节拍（`BardGaugeFacts.ProcCycleLength` /
@@ -29,7 +29,7 @@ namespace AEAssist4.Simulation;
 internal static class SimulatedProcSampler
 {
     /// <summary>
-    /// 没有显式声明 seed 时的世界线。**不是"没有随机"**：同一个 seed 永远给同一条运气，
+    /// 没有显式声明 seed 时的世界线。不是"没有随机"：同一个 seed 永远给同一条运气，
     /// 换 seed 就是另一条。默认值固定，于是"不声明也能复现"成立。
     /// </summary>
     public const ulong DefaultSeed = 1UL;

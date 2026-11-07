@@ -10,7 +10,7 @@ internal sealed class BardReferenceKpiSetSummary
     /// <summary>集名（`reference` / `reference-101` / `reference-102`）。</summary>
     public required string Name { get; init; }
 
-    /// <summary>这一集的参考序列条数（**总数**，不受 `--limit` 影响）。</summary>
+    /// <summary>这一集的参考序列条数（总数，不受 `--limit` 影响）。</summary>
     public required int Parses { get; init; }
 
     /// <summary>实际跑过的条数（`--limit` 之后；不给 `--limit` 时等于 <see cref="Parses"/>）。</summary>
@@ -20,7 +20,7 @@ internal sealed class BardReferenceKpiSetSummary
     public required int Measured { get; init; }
 
     /// <summary>
-    /// 没出报告的条数 = <see cref="Parses"/> − <see cref="Measured"/>：**含 `--limit` 没跑的**，
+    /// 没出报告的条数 = <see cref="Parses"/> − <see cref="Measured"/>：含 `--limit` 没跑的，
     /// 这样 `--require-full --limit=1` 不会假绿（`<see cref="Skipped"/>` 只列跑过且跳过的）。
     /// </summary>
     public required int Missing { get; init; }

@@ -6,7 +6,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
 /// `--schedule=` 的 CLI 解析链：boss 轴从 `Schedules/*.json` 注册进 `Resolve`、episode 时长跟着轴走，
-/// 以及 Free-150 陷阱的修复——**显式给了非 free 的时间轴时，控制场景不再钉死 150 秒**。
+/// 以及 Free-150 陷阱的修复——显式给了非 free 的时间轴时，控制场景不再钉死 150 秒。
 /// 钉的缺陷：`BardEpisodeRunner.Run` 是 `scenario.DurationMs ?? options.DurationMs`，而
 /// `EpisodeScenario.Free` 钉 150_000，于是 `trace --schedule=lindwurm` 只跑前 150 秒、
 /// 209.9 秒起的窗口一个都没走到，读数却"看着正常"。

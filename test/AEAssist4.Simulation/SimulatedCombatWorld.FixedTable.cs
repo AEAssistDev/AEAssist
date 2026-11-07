@@ -11,15 +11,15 @@ namespace AEAssist4.Simulation;
 // 定长表的骨架：`SimulatedCombatWorld` 的这一部分。
 //
 // 世界里的每张表都是"预分配定长数组 + 一个计数"，容量满了当场抛（不新建会溢出的集合，也不静默丢）。
-// 查找 / 插入位 / 删除压缩这三件事在十张表上一共出现过二十多次、写法逐字雷同；这里各留**一份**实现，
+// 查找 / 插入位 / 删除压缩这三件事在十张表上一共出现过二十多次、写法逐字雷同；这里各留一份实现，
 // 免得"同一条规则有二十个可能各自变得不一致的版本"。
 //
 // 三条约束决定了这里的形状，改之前先读：
-//   1. **零分配**：辅助方法只收 `ReadOnlySpan<T>`，键投影收**静态 lambda**——JIT 对每个 `T`/闭包类型
+//   1. 零分配：辅助方法只收 `ReadOnlySpan<T>`，键投影收静态 lambda——JIT 对每个 `T`/闭包类型
 //      特化并把它们内联掉，所以既不分配委托也不装箱。别改成收 `Func<T, bool>` 之外的东西，也别在
 //      调用点写捕获局部变量的 lambda：那会每次分配一个闭包，而 `IsReady` 在读帧路径上。
-//   2. **按下标走**：表元素是值类型，经接口枚举（`foreach` over `IReadOnlyList<T>`）会装箱。
-//   3. **语义留在调用点**：这里只回答"是第几个 / 该插在哪 / 删完剩几条"，"找到之后怎么办"仍写在
+//   2. 按下标走：表元素是值类型，经接口枚举（`foreach` over `IReadOnlyList<T>`）会装箱。
+//   3. 语义留在调用点：这里只回答"是第几个 / 该插在哪 / 删完剩几条"，"找到之后怎么办"仍写在
 //      读得见业务的地方，不藏进泛型里。
 public sealed partial class SimulatedCombatWorld
 {
@@ -45,8 +45,8 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>
-    /// 按单键查找，找到就返回它的下标；没有就**追加**一条并返回新下标。
-    /// 容量的判定只在"要追加"这一支上——**命中的调用不判容量**（这是既有语义：已经装了 64 个复唱组时，
+    /// 按单键查找，找到就返回它的下标；没有就追加一条并返回新下标。
+    /// 容量的判定只在"要追加"这一支上——命中的调用不判容量（这是既有语义：已经装了 64 个复唱组时，
     /// 更新其中一条不该因为"表满"而失败）。两条路都有人走，所以顺序不能调。
     /// </summary>
     private static int IndexOfKeyOrAppend<T, TKey>(
@@ -70,7 +70,7 @@ public sealed partial class SimulatedCombatWorld
 
     /// <summary>
     /// 批量覆盖：越界当场抛（不做运行期截断），否则整片拷进去并返回新的计数。
-    /// `argumentName` 是给 `ArgumentOutOfRangeException.ParamName` 用的**调用方形参名**
+    /// `argumentName` 是给 `ArgumentOutOfRangeException.ParamName` 用的调用方形参名
     ///（`nameof(entities)` 那样）——泛型方法里写不出实参名，缺了它调用方读 `.ParamName` 就只拿到表名。
     /// </summary>
     private static int CopyInto<T>(ReadOnlySpan<T> source, Span<T> destination, string argumentName, string tableName)

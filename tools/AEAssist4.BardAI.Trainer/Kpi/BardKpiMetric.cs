@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一条五原则 KPI 读数。**不变式**：<see cref="Value"/> 非 null **当且仅当**
+/// 一条五原则 KPI 读数。不变式：<see cref="Value"/> 非 null 当且仅当
 /// <see cref="Status"/> 是 <see cref="BardKpiStatus.Measured"/>；未测与不适用都写 null，
 /// 原因放在 <see cref="Detail"/> 里（未测原因同时进报告的未测清单）。
 /// 构造走 <see cref="Measured"/> / <see cref="Untested"/> / <see cref="NotApplicable"/> 三个工厂，

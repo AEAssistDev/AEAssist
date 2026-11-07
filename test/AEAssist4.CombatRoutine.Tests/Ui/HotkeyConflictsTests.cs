@@ -4,7 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 热键冲突提示的判据：**同一个 chord 的两条都要标出来**，而且是"提示"不是"拦截"。
+// 热键冲突提示的判据：同一个 chord 的两条都要标出来，而且是"提示"不是"拦截"。
 //
 // 为什么只提示：硬拒绝会让"先把 A 改成 B、再把 B 改成 C"这种换键顺序变得不可能——中间那一步永远撞车。
 // 为什么禁用的也要算：按启用与否过滤会把冲突藏起来，用户看到的是"某天某个热键突然没反应"
@@ -46,7 +46,7 @@ public sealed class HotkeyConflictsTests
     [Fact]
     public async Task DisabledHotkeysStillConflict()
     {
-        // 走真会话：判据必须是"当前生效的键位"，而且**不读启用状态**。
+        // 走真会话：判据必须是"当前生效的键位"，而且不读启用状态。
         using var directory = new TemporaryDirectory();
         var ui = new RotationUiService();
         await using var session = ui.CreateSession(new(new("package"), new("rotation")),

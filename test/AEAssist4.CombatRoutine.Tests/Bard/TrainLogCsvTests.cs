@@ -18,7 +18,7 @@ public class TrainLogCsvTests
     {
         var table = new CsvTable("generation", "best", "mean");
 
-        // 少一列（旧 bug 的形状：某处少了一个逗号）与多一列都在 **AddRow** 当场抛，消息里带期望列数。
+        // 少一列（旧 bug 的形状：某处少了一个逗号）与多一列都在 AddRow 当场抛，消息里带期望列数。
         var missing = Assert.Throws<InvalidOperationException>(() => table.AddRow("0", "1"));
         Assert.Contains("expected 3", missing.Message, StringComparison.Ordinal);
 
@@ -60,7 +60,7 @@ public class TrainLogCsvTests
         // 命令行给的门限原样解析出来（CultureInfo.InvariantCulture）。
         Assert.Equal(29_614d, options.FailBelow.GetValueOrDefault(-1));
 
-        // 判门是**严格小于**：29 613.99 判不合格，29 614 / 29 614.02 通过。
+        // 判门是严格小于：29 613.99 判不合格，29 614 / 29 614.02 通过。
         Assert.Equal(1, EvalCommand.FailBelowExitCode(options.FailBelow, 29_613.99));
         Assert.Equal(0, EvalCommand.FailBelowExitCode(options.FailBelow, 29_614));
         Assert.Equal(0, EvalCommand.FailBelowExitCode(options.FailBelow, 29_614.02));

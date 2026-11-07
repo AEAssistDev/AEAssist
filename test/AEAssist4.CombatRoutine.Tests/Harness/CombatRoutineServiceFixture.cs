@@ -14,13 +14,13 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 真 `CombatRoutineService` 的无头夹具：一个来源同时扮演"帧发布器的来源"与"实时读取的来源"，
 // 正是生产里的形状（`CombatFramePublisher` 与 `CombatRoutineService` 拿的是同一个 `ICombatFrameSnapshotSource`）。
 //
-// 用它的两族测试都在钉同一个缝合面——**服务自己那三个 `IActionExecutionHost` 成员**：
+// 用它的两族测试都在钉同一个缝合面——服务自己那三个 `IActionExecutionHost` 成员：
 //   `Freeze`（锁定目标）/ `ValidateLive`（提交前复核）/ `Request`（真正下发）。
 // 它们跑的是真实现，只有 `IMemApiAction` 等外部适配器换成可编程替身，因为
 // `ActionManager.Instance()` 在无头进程里直接抛（见 `Framework/MemApi/AGENTS.md` 的甲族说明）。
 //
 // 两条装配约束不是啰嗦，都有实测代价：
-//   1. 发帧必须走**服务自己那台发布器**（构造函数里反射取 `_frames`）。另建一台的话，
+//   1. 发帧必须走服务自己那台发布器（构造函数里反射取 `_frames`）。另建一台的话，
 //      `SetCurrentRotation` → `ConfigureActions` 落在另一边，测试发出的帧里动作表是空的，
 //      `Freeze` 会先报 `ActionUnavailable`，目标那一段根本走不到。
 //   2. rotation 必须是真 `PackageRotationProxy`：它只从 `Metadata` 里取动作 catalog 去
@@ -88,7 +88,7 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
 
     public ExecutionHostState OpenState() => new(1_000, ActorId, 1_000, 2_500, 0, false);
 
-    // 发一帧并交给调度器。读数取自**回调返回之后**：`CombatScheduler.ExecuteFrame` 的返回值在
+    // 发一帧并交给调度器。读数取自回调返回之后：`CombatScheduler.ExecuteFrame` 的返回值在
     // 提交路径上会被 attempt 的终态覆写（FireAndForget 当帧就确认），帧内读到的 `LastResult`
     // 不一定是"这一帧最后的结果"。
     public (bool Published, ContractErrorCode ErrorCode, AttemptId? AttemptId) Execute(Action<CombatFrame> body)
@@ -154,7 +154,7 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
     }
     public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count) { count = 0; return true; }
     public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count) { count = 0; return true; }
-    // 声明的动作必须**一条不多一条不少**地回填（数量对不上发布器就整帧跳过），
+    // 声明的动作必须一条不多一条不少地回填（数量对不上发布器就整帧跳过），
     // 所以这里照声明逐条填，并把 `ResolvedId` 给成 `CanonicalId`——与
     // `MemApiCombatFrameSnapshotSource` 对"不求动作变形"的条目的做法一致。
     public bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries, Span<ActionStateSnapshot> destination, out int count)

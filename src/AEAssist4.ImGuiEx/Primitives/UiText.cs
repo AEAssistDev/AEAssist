@@ -4,19 +4,11 @@ using Dalamud.Interface.Utility.Raii;
 namespace AEAssist4.ImGuiEx.Primitives;
 
 /// <summary>
-/// 静态文本。一对一替换 <c>ImGui.Text*</c> 那一族。
+/// 静态文本，一对一替换 <c>ImGui.Text*</c> 那一族。
 /// </summary>
 /// <remarks>
-/// <para>
-/// **参数一律是显示文本，不是 i18n key**：本库不引用 Core，也不该知道 i18n 的存在——调用点自己
-/// <c>App.Loc("...")</c> 之后把结果传进来（并在那行调用后面写出它显示什么，那是项目级约定）。
-/// 本库所有带 `label` 的参数都是这个口径。
-/// </para>
-/// <para>
-/// **本类的实现用 `TextUnformatted` 而不是 `Text`**：`ImGui.Text` 走的是 printf 那一套，文案里出现
-/// 一个 `%` 就会被当成格式符吃掉（`% 完成` 会画成乱码，严重时直接崩）。文本 id 化的文案里 `%` 并不罕见，
-/// 而这个替换是静默的，所以在这里一次性挡掉。换行/缩进/自动换行都照旧。
-/// </para>
+/// 参数一律是显示文本，不是 i18n key：本库不引用 Core，调用点先 <c>App.Loc(...)</c> 再传入。
+/// 实现用 <c>TextUnformatted</c> 而非 <c>Text</c>：后者按 printf 解析，文案里的 <c>%</c> 会被当成格式符吃掉。
 /// </remarks>
 public static class UiText
 {

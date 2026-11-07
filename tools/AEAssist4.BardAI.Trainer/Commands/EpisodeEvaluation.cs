@@ -6,14 +6,14 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// episode 评估的**唯一**装配点：一份权重 × 一组场景 → 聚合目标与逐场结果。`baseline` / `eval` /
+/// episode 评估的唯一装配点：一份权重 × 一组场景 → 聚合目标与逐场结果。`baseline` / `eval` /
 /// `trace` / `train` 都从这里进，所以「同一个跑批里在 AI 与手写规则表之间切」只有一份实现。
 /// 入口是 `EvaluateAll`（整族）与 `Evaluate`（单场）；`RunOnce` 才是真正建 runner 的那一步。
 /// </summary>
 internal static class EpisodeEvaluation
 {
     // 同一份权重跑一组场景，返回聚合目标与每场结果。
-    // 权重只影响**选择**，不影响任何单场读数；报告里的数字永远是未加权的原始值。
+    // 权重只影响选择，不影响任何单场读数；报告里的数字永远是未加权的原始值。
     // 聚合（120 秒折算 + 加权平均）只有一份实现：`EpisodeSuite.Aggregate`，训练族与选择集共用。
     internal static (double Objective, EpisodeResult[] Results) EvaluateAll(
         float[] weights, EpisodeOptions episode, IReadOnlyList<EpisodeScenario> scenarios)
@@ -27,7 +27,7 @@ internal static class EpisodeEvaluation
         return (EpisodeSuite.Aggregate(scenarios, results), results);
     }
 
-    // 与 `EvaluateAll` 同义，但**场景之间并行**：给 `train` 里那些已经不在候选并行区里的评估用
+    // 与 `EvaluateAll` 同义，但场景之间并行：给 `train` 里那些已经不在候选并行区里的评估用
     //（每代选优、末代的标准/留出场次）。候选并行区内部仍必须用 `EvaluateAll`——嵌一层 `Parallel.For`
     // 只会把线程池撑爆，见 `EvaluateIndependent`。
     internal static (double Objective, EpisodeResult[] Results) EvaluateAllIndependent(
@@ -47,11 +47,11 @@ internal static class EpisodeEvaluation
     }
 
     /// <summary>
-    /// 一组**互相独立**的场景并行跑。每场一份新 `BardPolicy`：策略跨场没有需要保留的状态（同一份权重、
+    /// 一组互相独立的场景并行跑。每场一份新 `BardPolicy`：策略跨场没有需要保留的状态（同一份权重、
     /// 同一份观测口径），2026-10-26 已按「每场新 policy」与「整族共用一个 policy」逐场对数，读数逐位相同
     /// （selection 5 场全部相同，aggregate 29 058.59；换成当前世界采样后是 29 092.31，这条结论不变）。
-    /// **候选并行区之外**才用它：`train` 的每代选优 / 末代报告（那些调用在 `Parallel.For` 之后或之前），
-    /// 以及 `eval --suite`。候选并行区**内部**不要用——再嵌一层只会把线程池撑爆。
+    /// 候选并行区之外才用它：`train` 的每代选优 / 末代报告（那些调用在 `Parallel.For` 之后或之前），
+    /// 以及 `eval --suite`。候选并行区内部不要用——再嵌一层只会把线程池撑爆。
     /// </summary>
     internal static EpisodeResult[] EvaluateIndependent(
         float[] weights, EpisodeOptions episode, IReadOnlyList<EpisodeScenario> scenarios, int workers)
@@ -73,9 +73,9 @@ internal static class EpisodeEvaluation
         return results;
     }
 
-    // 一篇 episode 的执行入口：**同一个跑批里可以在 AI 与手写规则表之间切**。
+    // 一篇 episode 的执行入口：同一个跑批里可以在 AI 与手写规则表之间切。
     // 两条路径共用 `BardEpisodeRunner` 的调度/世界/记账，只有 rotation 不同——这是"AI vs 手写"可比的前提。
-    // C5：扰动的 GCD 余量在这里（建世界之前）落地；DoT 相位 / 队友窗 / 目标寿命由 `Run` 按同一个纯函数补齐。
+    // 扰动的 GCD 余量在这里（建世界之前）落地；DoT 相位 / 队友窗 / 目标寿命由 `Run` 按同一个纯函数补齐。
     // 不开扰动时 `perturbation` 是 null，构造函数收到的 null 与没有这个参数逐位相同。
     private static EpisodeResult RunOnce(BardPolicy? policy, EpisodeOptions episode, EpisodeScenario scenario)
     {

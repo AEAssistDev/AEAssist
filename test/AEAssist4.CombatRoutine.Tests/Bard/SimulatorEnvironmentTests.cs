@@ -13,8 +13,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 环境面清单、逐适配器归属表与窄口子绑定表的机械核对。
 //
-// 这套核对要挡的是同一个毛病：**"模拟器里跑的是生产代码"这句话对不同的适配器成立程度不同，
-// 而这件事只存在于口口相传里**。以前那张替换清单是个内联的调用列表——加一项或不去加都没有判据。
+// 这套核对要挡的是同一个毛病："模拟器里跑的是生产代码"这句话对不同的适配器成立程度不同，
+// 而这件事只存在于口口相传里。替换清单若是内联调用列表，加一项或不去加都没有判据。
 // 现在清单与账目都是一份可读的表（`SimulatorEnvironment`），这一组用例把它钉住：
 //   1. 环境面就是那五项（多一项少一项都红）；
 //   2. 实际注册进容器的项与三张表声明的项一一对应（绕过表手工注册也红）；
@@ -25,7 +25,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 手工验过"多注册一项会红"：在 `SimulatorEnvironment.Apply` 里临时加一条
 // `Register(services, typeof(IMemApiCountdown), new object())`，第 2 条随即失败。
 //
-// 第 2 条的过滤条件**不要**改回按 `IMemApi` 前缀筛：那一版把 `ITargetFacts`——某一轮唯一新加的
+// 第 2 条的过滤条件不要改回按 `IMemApi` 前缀筛：那一版把 `ITargetFacts`——某一轮唯一新加的
 // 接口——挡在视野外整整一轮，"表里有、注册项里没有"这件事没人发现。清单比对就该是全量的。
 public sealed class SimulatorEnvironmentTests
 {
@@ -142,20 +142,20 @@ public sealed class SimulatorEnvironmentTests
         Assert.IsType<CombatTimelineProvider>(timeline);
         Assert.Null(timeline.Current);
 
-        // 亚帧时钟：它必须是那个把**计算时钟**转一道手的生产 provider——这一条钉的是
+        // 亚帧时钟：它必须是那个把计算时钟转一道手的生产 provider——这一条钉的是
         // "契约接口 → Core 适配器"的映射，只有走过 `ServiceRegistrar.Register` + `SimulatorEnvironment.Apply`
         // 的容器才看得见它。
         //
-        // **断言它等于 `IClock.ElapsedMicroseconds` 正是缺陷本身。**
+        // 断言它等于 `IClock.ElapsedMicroseconds` 正是缺陷本身。
         // 环境表把 `IClock` 换成模拟世界的虚拟时钟（只在 `world.Advance()` 时前进），
         // 于是"搜索还能花多久"这个问题永远得到同一个答案 ⇒ `PlanDeadline.IsExpired` 恒假 ⇒
         // `Deadline` 这一档结构上不可达，搜索把前沿吃穿才回来，读数却与"问题很小"同形。
-        // 现在两者是**两个不同的服务**：环境时基可换，计算预算不换。
+        // 现在两者是两个不同的服务：环境时基可换，计算预算不换。
         var routineClock = provider.GetRequiredService<ICombatRoutineClock>();
         Assert.IsType<CombatRoutineClockProvider>(routineClock);
         var computeClock = provider.GetRequiredService<IComputeClock>();
 
-        // **要钉的性质是"世界不推进时它仍然会走"，不是"两个读数现在相等"。**
+        // 要钉的性质是"世界不推进时它仍然会走"，不是"两个读数现在相等"。
         // 两次微秒读数之间必然隔着一点时间，断言相等会变成一条随机器快慢偶发红的测试；
         // 而"包能用的那个时钟会不会动"才是预算能不能生效的判据。
         // 虚拟时钟（`IClock`）在世界停住时读数恒定——那是它的本意，也正是缺陷的来源。
@@ -181,7 +181,7 @@ public sealed class SimulatorEnvironmentTests
         Assert.Equal("MemApiTarget", provider.GetRequiredService<IMemApiTarget>().GetType().Name);
         Assert.Equal("MemApiTextures", provider.GetRequiredService<IMemApiTextures>().GetType().Name);
 
-        // 窄口子的模拟侧必须是**模拟**实现：`MemApiTarget` 跑真代码之后，那三处读取由它回答。
+        // 窄口子的模拟侧必须是模拟实现：`MemApiTarget` 跑真代码之后，那三处读取由它回答。
         // 漏掉这条时解析到的是生产实现 `MemApiTargetFacts`——真代码配假数据源，
         // 报出来的是 `MockDataManager` 的 NotImplementedException 而不是"场景没声明"。
         Assert.Equal("MockTargetFacts", provider.GetRequiredService<ITargetFacts>().GetType().Name);
@@ -229,7 +229,7 @@ public sealed class SimulatorEnvironmentTests
         }
     }
 
-    // 反向钉住"这条排除为什么存在"：那个每帧槽在本环境里**确实会抛**。
+    // 反向钉住"这条排除为什么存在"：那个每帧槽在本环境里确实会抛。
     // 没有它的话，"排除是对的"只是文档里的一句话；有了它，谁要是真把该槽做成不抛的
     // （比如让它的 OnFrameworkUpdate 自己兜住异常），这条会当场红——那时该回头看排除还要不要留。
     // 仓库里已有这类反向钉子（`UpdatePipelineTests` 钉着"生成器确实把它注册成了 IFrameworkUpdate"）。
@@ -243,10 +243,10 @@ public sealed class SimulatorEnvironmentTests
         Assert.ThrowsAny<Exception>(() => update.OnFrameworkUpdate());
     }
 
-    // 本次改动的主要验收：模拟器里每帧链**含**驱动 ACR 帧协调、模块与框架服务的那些服务，
+    // 本次改动的主要验收：模拟器里每帧链含驱动 ACR 帧协调、模块与框架服务的那些服务，
     // 且撞内存的适配器每帧槽被挡在链外。没有这条，"链在优先级 3 被掐断"只体现在日志里。
     //
-    // 断言的是**今天真实存在**的生产每帧服务（那条 web 覆盖层链的每帧服务已经不存在了——覆盖层随
+    // 断言的是今天真实存在的生产每帧服务（那条 web 覆盖层链的每帧服务已经不存在了——覆盖层随
     // WebView2/CefSharp 那条链一起拆掉，留着它只会让这条网对"框架服务整体消失"这种真回归失明；
     // 浮层的 `RotationOverlayRenderer` 是另一件事，它活着、优先级 7，这里不钉它是因为本环境里它被排除）。
     // `FrameworkDispatcher` 与 `TimerManager` 特意在列：它们各自有过"注册漏了、于是投递队列永不排空 /
@@ -276,7 +276,7 @@ public sealed class SimulatorEnvironmentTests
         var services = new ServiceCollection();
         SimulatorEnvironment.Apply(services, new SimulatedCombatWorld());
 
-        // **全部**描述符，不做前缀过滤：这个集合是空的 + 一次 Apply，所以里面每一条都出自三张表，
+        // 全部描述符，不做前缀过滤：这个集合是空的 + 一次 Apply，所以里面每一条都出自三张表，
         // 过滤本来就是多余的。按 `IMemApi` 前缀筛时，`ITargetFacts`——那一轮唯一新加的接口——
         // 掉在视野外，它没被注册都没人发现。
         return services.Select(descriptor => descriptor.ServiceType).ToHashSet();

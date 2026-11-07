@@ -5,7 +5,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // EncounterTimelineLoader相关测试。
 //
-// 时间轴数据归主工程（插件配置目录下的 Timelines/），**不再放在 ACR 包里**。挑选顺序是
+// 时间轴数据归主工程（插件配置目录下的 Timelines/），不再放在 ACR 包里。挑选顺序是
 // 场景 → 按顶层 acrId 过滤 → 仍有多份时由用户临时选。这几条测试盯的就是"按场景与 acrId 找到候选"。
 public sealed class EncounterTimelineLoaderTests
 {

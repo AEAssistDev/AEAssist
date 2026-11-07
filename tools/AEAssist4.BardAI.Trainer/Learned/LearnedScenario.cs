@@ -9,7 +9,7 @@ namespace AEAssist4.BardAI.Trainer.Learned;
 /// 一场学习训练场景（纯值）：世界真相（目标、黑名单、Forbidden 段、战斗长度）与策略可见的截断视图分开给出。
 /// <see cref="ToTimelineSchedule"/> 是世界用的完整真相；<see cref="VisibleForbiddenSegments"/> 只给策略看到
 /// `KnownHorizonMs` 之前开始的段（H4 的 permitUntil 随机截断）。<see cref="WindowStartOffsetMs"/> 只作用于
-/// 非 fallback 的窗口起点（H4）；<see cref="FallbackBurstStartsMs"/> 固定为 k·120 s（H5），两者都由消费方（训练器）放置，生成器不改时间轴本身。
+/// 非 fallback 的窗口起点；<see cref="FallbackBurstStartsMs"/> 固定为 k·120 s，两者都由消费方（训练器）放置，生成器不改时间轴本身。
 /// </summary>
 /// <param name="Seed">生成它的种子。</param>
 /// <param name="LengthMs">战斗总长（毫秒）。</param>

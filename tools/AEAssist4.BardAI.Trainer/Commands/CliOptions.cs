@@ -9,7 +9,7 @@ using AEAssist.ACR.BardAI.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
 
-// 命令面：`Program.Main` 在分发任何子命令之前先调 `CliOptions.Parse`，所以这一份是**所有**子命令
+// 命令面：`Program.Main` 在分发任何子命令之前先调 `CliOptions.Parse`，所以这一份是所有子命令
 // 共用的参数面；单命令私有的开关形状（`--bosses` / `--seeds`）也在这里解析，
 // 它们只被 `Parse` 调用，散进各命令只会把同一张 switch 拆成几份。
 
@@ -25,7 +25,7 @@ internal sealed class CliOptions
     public int Threads { get; private set; } = Environment.ProcessorCount;
     public int LogEvery { get; private set; } = 1;
     public int Repeats { get; private set; } = 1;
-    // **默认不请求起手 plan**（P2.1，2026-11-05）：生产包 `BardAiRotationEntry` 已经没有
+    // 默认不请求起手 plan（P2.1，2026-11-05）：生产包 `BardAiRotationEntry` 已经没有
     // `.Plans(...)`，起手与预拉都由规划器自己签（`PlanFirstIntentToken.IsPrePull`）。
     // 训练器里再钉一份 45 秒写死序列，量的就不是出厂策略：实测 lindwurm 上它把
     // `dot-clip-per-min` 从 10.7 秒/分顶到 16.95（单条 `caustic-bite` 12.64 vs 参考 10.67），
@@ -39,7 +39,7 @@ internal sealed class CliOptions
     /// `plan-model-reading --model=path`：要量的候选价值模型产物。
     ///
     /// <para>
-    /// 只有那条命令读它：**其它命令都不装模型**。理由不是省事——训练/评估/基准的读数要与历史
+    /// 只有那条命令读它：其它命令都不装模型。理由不是省事——训练/评估/基准的读数要与历史
     /// 逐位可比，而 `ValueModel` 一旦非 null 就换掉了 <c>EstimateReturnToGo</c> 那一支，
     /// 读数会整体平移。要测装了模型之后打多少，就显式跑那条命令。
     /// </para>
@@ -94,7 +94,7 @@ internal sealed class CliOptions
     public string? ProcScriptPath { get; private set; }
 
     /// <summary>
-    /// `--fail-below=<score>`：`eval` 的**可选门**。报完分数之后判，分数严格小于它 → 退出码 1
+    /// `--fail-below=<score>`：`eval` 的可选门。报完分数之后判，分数严格小于它 → 退出码 1
     /// （相等通过）；null = 没给，`eval` 仍恒返回 0。其它子命令不收它（`Main` 里当场抛）。
     /// </summary>
     public double? FailBelow { get; private set; }
@@ -125,9 +125,9 @@ internal sealed class CliOptions
     ///
     /// <para>
     /// 它存在的理由是一条实测：60 秒视界 + 8 个动作的 oracle 在交战夹具上
-    /// **每一条候选都撞满节点预算**（expanded=150 009、BudgetReached=true、OptimalityProven=false）。
+    /// 每一条候选都撞满节点预算（expanded=150 009、BudgetReached=true、OptimalityProven=false）。
     /// 于是"教师值"根本不是最优值，只是一个被剪断的最优候选，贪心续跑超过它成了常态。
-    /// 要让读数有意义，必须能把视界缩到 oracle 真能证明最优的那一档，并且**把证明状态印出来**。
+    /// 要让读数有意义，必须能把视界缩到 oracle 真能证明最优的那一档，并且把证明状态印出来。
     /// </para>
     /// </summary>
     public int SiblingHorizonMs { get; private set; }
@@ -152,10 +152,10 @@ internal sealed class CliOptions
     public int DeviantPoints { get; private set; }
 
     /// <summary>
-    /// `eval deviants --pairs`：除了错误清单，还把每个决策点的**全部候选读数**落进 `--json`。
+    /// `eval deviants --pairs`：除了错误清单，还把每个决策点的全部候选读数落进 `--json`。
     ///
     /// <para>
-    /// 错误清单只留"闭式挑错的那一行"，对训练没有用——训练要的是同一父状态下**所有**候选的
+    /// 错误清单只留"闭式挑错的那一行"，对训练没有用——训练要的是同一父状态下所有候选的
     /// 实测回报，这样才有组内可比性（同父成对）。不开这个开关就维持旧输出与旧文件大小。
     /// </para>
     /// </summary>
@@ -166,7 +166,7 @@ internal sealed class CliOptions
     ///
     /// <para>
     /// 成对标签的全部意义是"如果我这一发这么打，后面按生产策略走能得多少"。单步贪心
-    /// （<c>PlanGreedyRollout.TryChoose</c>）与生产（<c>PlanDeadlineSearch.Run</c>）**不是同一个策略**：
+    /// （<c>PlanGreedyRollout.TryChoose</c>）与生产（<c>PlanDeadlineSearch.Run</c>）不是同一个策略：
     /// 贪心只看一步加尾项估值，实测它从不唱歌、从不用 barrage/碎心箭，于是"强制这一发"
     /// 会把这些动作的全部未来价值都记成收益——标签因此偏向策略本来就不用的动作。
     /// 这个开关把续跑换成与 <c>BardPlannerBridge</c> 同一条装配（同一视界、同一节点预算），
@@ -226,14 +226,14 @@ internal sealed class CliOptions
     public bool Bootstrap { get; private set; }
 
     /// <summary>
-    /// `train --perturb=<seed>`（C5）：训练侧世界扰动的固定种子；null = 关（默认）。
+    /// `train --perturb=<seed>`：训练侧世界扰动的固定种子；null = 关（默认）。
     /// 只由 `train` 消费；`Program.Main` 对其它子命令直接退出码 2（评估路径永不扰动）。
     /// </summary>
     public int? PerturbSeed { get; private set; }
 
     /// <summary>
-    /// `--ruler=off|<from>:<to>`：**每代选优的配对尺子**（默认 `0:40` = 40 个 training seed）。
-    /// 每代在**同一批 seed** 上把"这一代最好的候选"与"现任"各跑一遍，只有差值的 95% 下界 > 0
+    /// `--ruler=off|<from>:<to>`：每代选优的配对尺子（默认 `0:40` = 40 个 training seed）。
+    /// 每代在同一批 seed 上把"这一代最好的候选"与"现任"各跑一遍，只有差值的 95% 下界 > 0
     /// 才换现任（`tools/AEAssist4.BardAI.Trainer/AGENTS.md` 的 P0.2）。
     /// </summary>
     public string Ruler { get; private set; } = "0:40";
@@ -289,7 +289,7 @@ internal sealed class CliOptions
     /// <summary>按命令行给的限制参数决定跑哪几个场景；没给限制时按调用方的默认。</summary>
     public IReadOnlyList<EpisodeScenario> ResolveScenarios(bool allWhenUnspecified)
     {
-        // 显式 --schedule（非 free）时，**没自带时间轴**的控制场景不再钉自己的时长——
+        // 显式 --schedule（非 free）时，没自带时间轴的控制场景不再钉自己的时长——
         // 时长交给时间轴（`DurationFor`）。带窗口的轴否则永远被 Free 场景截在前 150 秒，
         // "我明明给了十分钟的轴"却一个窗口都没走到。训练路径不走这里（`EpisodeScenarios.Training`
         // 自带 Schedule+DurationMs），所以默认训练口径一个字不变。
@@ -333,7 +333,7 @@ internal sealed class CliOptions
                 case "lr": options.Lr = CliOptionParsing.ParseFloat(key, value); break;
                 case "seed": options.Seed = CliOptionParsing.ParseInt(key, value); break;
                 case "perturb":
-                    // C5：训练期扰动的固定种子（不是 ES 的 --seed）。合法性由 `Program.Main` 按命令判。
+                    // 训练期扰动的固定种子（不是 ES 的 --seed）。合法性由 `Program.Main` 按命令判。
                     options.PerturbSeed = CliOptionParsing.ParseInt(key, value);
                     options.Episode = options.Episode with { PerturbSeed = options.PerturbSeed };
                     break;
@@ -368,7 +368,7 @@ internal sealed class CliOptions
                     break;
                 case "schedule":
                     options.ScheduleName = CliOptionParsing.Require(key, value);
-                    // 显式给了**非 free** 的时间轴：控制场景不再钉 150 秒木桩时长，
+                    // 显式给了非 free 的时间轴：控制场景不再钉 150 秒木桩时长，
                     // 时长由时间轴定（否则带窗口的轴永远被 `EpisodeScenario.Free` 截在前 150 秒）。
                     options._scheduleExplicit = options.ScheduleName.Trim().ToLowerInvariant()
                         is not ("" or "free" or "none");
@@ -417,7 +417,7 @@ internal sealed class CliOptions
                 case "pairs": options.DeviantPairs = true; break;
                 case "search-continuation": options.DeviantSearchContinuation = true; break;
                 // eval fit-candidates：L2 强度与训练/留出分段。
-                // 名字**不能**叫 `--lambda`：那个键是 S3b 的墓碑（下面会抛 NotSupportedException），
+                // 名字不能叫 `--lambda`：那个键是 S3b 的墓碑（下面会抛 NotSupportedException），
                 // 复活它会悄悄改变"这个开关被删除过"的语义。
                 case "l2": options.CandidateFitLambda = (float)CliOptionParsing.ParseDouble(key, value); break;
                 case "split-seed": options.CandidateFitSplitSeed = CliOptionParsing.ParseInt(key, value); break;
@@ -427,7 +427,7 @@ internal sealed class CliOptions
                 case "ban": options.BanKeys = CliOptionParsing.Require(key, value); break;
                 case "allow-research": options.AllowResearch = true; break;
                 case "kpi":
-                    // A2：打开只读 KPI 采样（`EpisodeOptions.CollectKpi`）。默认关，关掉时读数逐位不变。
+                    // 打开只读 KPI 采样（`EpisodeOptions.CollectKpi`）。默认关，关掉时读数逐位不变。
                     options.Episode = options.Episode with { CollectKpi = true };
                     break;
                 case "no-timeline": options.NoTimeline = true; break;

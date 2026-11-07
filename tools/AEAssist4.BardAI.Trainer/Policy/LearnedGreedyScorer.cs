@@ -7,7 +7,7 @@ using AEAssist4.BardAI.Trainer.Pi0;
 namespace AEAssist4.BardAI.Trainer.Policy;
 
 /// <summary>
-/// 贪心打分器（不训练）：收益 = 动作的**即时直接威力**，不做积攒、溢出预测或爆发规划。
+/// 贪心打分器（不训练）：收益 = 动作的即时直接威力，不做积攒、溢出预测或爆发规划。
 /// DoT 按 P0 等价口径：施加 = 本体 + 满跳 × 单跳；刷新 = 本体 + <see cref="BardDotValuation.RefreshGainPotency"/>
 /// （新 15 跳 − 被顶替的剩余等价威力，已扣掉反事实基线）。伶牙俐齿用 <see cref="BardDotValuation.RefreshEquivalentPotency"/>。
 /// 威力映射按游戏动作 id 复刻 `SimulatedActionSpec` 的威力表（PitchPerfect 按诗心、绝峰箭按灵魂之声、纷乱箭 16494/36974/98/7409）。

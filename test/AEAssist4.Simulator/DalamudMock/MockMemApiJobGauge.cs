@@ -6,13 +6,13 @@ namespace AEAssist4.Simulator.DalamudMock;
 
 // IMemApiJobGauge 的模拟实现：只报世界当前那一份量谱，其余职业报形状正确的空值（`default`）。
 //
-// **为什么必须有这一份。** 真实的 `MemApiJobGauge` 读 `IJobGauges.Get<T>()`（`MemApiJobGauge.cs:28` 起），
+// 为什么必须有这一份。 真实的 `MemApiJobGauge` 读 `IJobGauges.Get<T>()`（`MemApiJobGauge.cs:28` 起），
 // 而量谱类型（`BRDGauge` 之类）是 Dalamud 那侧不可构造的 sealed 类型，`MockJobGauges` 一被读就抛
-// （`MockJobGauges.cs:11`）。今天没炸只因为帧侧的量谱来源早就整体换成了世界——**"今天没炸"不是"安全"**，
+// （`MockJobGauges.cs:11`）。今天没炸只因为帧侧的量谱来源早就整体换成了世界——"今天没炸"不是"安全"，
 // 谁改一下采样路径就会撞上。
 //
 // 世界一帧至多只有一份量谱（`JobGaugePayload` 的说明），所以这里的每个属性都是同一个读法：
-// 世界的量谱是哪个 `Kind` 就答哪一个，别的答 `default`。`default` 是这类**非空结构体**唯一
+// 世界的量谱是哪个 `Kind` 就答哪一个，别的答 `default`。`default` 是这类非空结构体唯一
 // 形状正确的"读不到"——契约量谱类型的 `None`/0 成员就是它的"没有"。
 public sealed class MockMemApiJobGauge(SimulatedCombatWorld world) : IMemApiJobGauge
 {

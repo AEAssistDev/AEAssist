@@ -3,8 +3,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P2：每维步长（白化）。全 1 必须与 P2 之前的各向同性采样**逐位相同**；给了 scale 就按维放大/缩小；
-// `Tell` 仍然在**未缩放**的参数空间里累加（`candidate - Theta` 本来就不含 scale）；坏 scale 当场抛。
+// P2：每维步长（白化）。全 1 必须与 P2 之前的各向同性采样逐位相同；给了 scale 就按维放大/缩小；
+// `Tell` 仍然在未缩放的参数空间里累加（`candidate - Theta` 本来就不含 scale）；坏 scale 当场抛。
 public class EvolutionStrategyTests
 {
     private const int Dimensions = 8;
@@ -45,7 +45,7 @@ public class EvolutionStrategyTests
         for (var dimension = 0; dimension < Dimensions; dimension++)
             Assert.Equal(1f, unscaled.DimensionScale[dimension]);
 
-        // 多代：Tell 会把 θ 与 σ 一起推进，所以采样相同必须在**同一条轨迹**上也相同。
+        // 多代：Tell 会把 θ 与 σ 一起推进，所以采样相同必须在同一条轨迹上也相同。
         for (var generation = 0; generation < 6; generation++)
         {
             var expected = unscaled.Ask();
@@ -157,7 +157,7 @@ public class EvolutionStrategyTests
     [Fact]
     public void TellStillMovesThetaTowardTheBetterHalfWithScale()
     {
-        // 适应度只看**被缩放的第 7 维**（scale 4），所以 Tell 的步长也落在这一维上：
+        // 适应度只看被缩放的第 7 维（scale 4），所以 Tell 的步长也落在这一维上：
         // 若 Tell 里错误地又乘了一次 DimensionScale，位移会是期望值的 4 倍。这里逐位对照公式。
         var scale = Ones();
         scale[7] = 4f;
@@ -199,7 +199,7 @@ public class EvolutionStrategyTests
     [InlineData("infinity")]
     public void InvalidScalesThrow(string kind)
     {
-        // 长度那两档必须由**全 1** 组成：填 0 的话"少一个元素"会先撞上 0 的检查，
+        // 长度那两档必须由全 1 组成：填 0 的话"少一个元素"会先撞上 0 的检查，
         // 长度这条就永远没人验。
         float[] scale = kind switch
         {

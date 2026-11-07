@@ -39,11 +39,11 @@ public sealed partial class CombatSchedulerTests
     }
 
     /// <summary>
-    /// **一次成功提交只关联一个 <see cref="AttemptId"/>，重复终态不再签发新 attempt**（计划 §6 验收 1 的第五句在宿主侧的落点）。
+    /// 一次成功提交只关联一个 <see cref="AttemptId"/>，重复终态不再签发新 attempt。
     ///
     /// <para>
     /// `AttemptLedgerTests.ASuccessfulSubmissionIsLinkedToOneAttemptExactlyOnce` 钉的是历史条数；
-    /// 这一条钉的是**签发处**：`LastResult.AttemptId` 必须就是那条 attempt 自己的 id，
+    /// 这一条钉的是签发处：`LastResult.AttemptId` 必须就是那条 attempt 自己的 id，
     /// 且重复确认不会让 `SubmittedCount` 涨、不会多出第二条 attempt——一个"每次结算都新建一条"的实现
     /// 在 ledger 上是干净的（历史里每条都对应一条 attempt），只有从这个入口看才露馅。
     /// </para>
@@ -120,7 +120,7 @@ public sealed partial class CombatSchedulerTests
 
     // 未结算的 GCD 预留只关它自己那一圈：周期翻页后 GCD lane 必须重新打开。
     //
-    // 钉的是一次真机故障（2026-10-17）：`Summarize` 的 Submitted 那一半不按 GCD 周期过滤，
+    // 钉的失败模式：`Summarize` 的 Submitted 那一半不按 GCD 周期过滤，
     // 于是"游戏那边认不出这一发、attempt 挂到 3000ms 超时"的期间 GCD lane 一直关着，
     // 日志里表现为 GCD 间隔 3.00s / 3.68s。周期翻页本身就是"上一发确实打出去了"的证据
     // （复唱真的重新起转才会翻页），所以那一圈的预留对新一圈不该有约束力。
@@ -248,7 +248,7 @@ public sealed partial class CombatSchedulerTests
     }
 
     // 提交门把 plan 的 oGCD 挡回来时，本帧不许连 GCD lane 一起停：GCD 已经能交出去就交给 resolver。
-    // 钉的缺陷（D1，2026-10-21）：3G100 的 09.radiant-finale 在插槽为 0 时被挡，原先这里直接返回，
+    // 钉的缺陷：3G100 的 09.radiant-finale 在插槽为 0 时被挡，这里直接返回时
     // GCD 从 7.7s 空到 8.2s（步骤预算耗尽、StepTimedOut → Skip 后才补），30 秒里两拍 3000ms。
     // 本周期物理插槽为 0 时 resolver 只会跑 Always + Gcd（`ResolverLaneRunner` 按 `CanSubmitOgcd` 决定），
     // 所以放行它不会挤掉 plan 想要的插槽。
@@ -291,8 +291,8 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(0, scheduler.CalculateWindow(State(100, gcd: 3_000, animationLock: 0, duration: 3_000, budget: 0)).WeavesThatFit);
     }
 
-    // weave 容量算式（`CombatScheduler.cs:320-322`）在**药水的 1500ms 动画锁**下依然成立
-    //（2026-10-21 药水建模批次：共享药 spec 的锁是普通 oGCD 的 2.5 倍，算式不需要为它开第二套）：
+    // weave 容量算式（`CombatScheduler.cs:320-322`）在药水的 1500ms 动画锁下依然成立
+    //（共享药 spec 的锁是普通 oGCD 的 2.5 倍，算式不需要为它开第二套）：
     // 锁在手时 oGCD lane 整条关（`ogcdQueueOpen` 要求 `AnimationLockMs <= 0`），容量按算式归零；
     // 锁走满那一拍起，容量按"GCD 剩余 − 延迟 − 余量"恢复。
     [Fact]
@@ -334,7 +334,7 @@ public sealed partial class CombatSchedulerTests
         Assert.True(weave.CanSubmitOgcd);
     }
 
-    // "GCD 复唱组从未起转过"与"GCD 读不到"是两个不同的状态，**两个都会让 `GcdDurationMs` 报 0**，
+    // "GCD 复唱组从未起转过"与"GCD 读不到"是两个不同的状态，两个都会让 `GcdDurationMs` 报 0，
     // 所以只判总时长一个 0 会把它们混为一谈。区分点是剩余：从未起转时剩余也是 0，
     // 读不到时剩余是 600 哨兵（`MemApiAction.GcdUnreadableRemainingMs`）。
     //
@@ -544,14 +544,14 @@ public sealed partial class CombatSchedulerTests
         // 倒计时窗口视为战斗相关：Plan（opener）照常推进并提交。
         Assert.Single(scheduler.Attempts);
 
-        // 同窗口内 Resolver **照常被调用**，但它交出的意图只有显式声明 `PrePull` 的才落地。
+        // 同窗口内 Resolver 照常被调用，但它交出的意图只有显式声明 `PrePull` 的才落地。
         //
         // 旧语义是"倒计时里 resolver 完全不开放"（`planRequestsOnly`），那等于把倒计时的
         // 选招权交给一份写死的序列：能预铺 DoT，是因为有人在 `BardOpeners` 里抄了一条
-        // `countdown: 1_500` 的步骤。W2 把这件事翻过来——谁该预拉、预拉哪一发，由 owner
+        // `countdown: 1_500` 的步骤。现在相反——谁该预拉、预拉哪一发，由 owner
         // 从当帧事实决定。
         //
-        // **"提前多久"也已不归宿主管**：`PrePullOpenMs` 现在覆盖整个倒计时，
+        // "提前多久"也已不归宿主管：`PrePullOpenMs` 现在覆盖整个倒计时，
         // 判据在包侧的规划内核（按动作的落地延迟算，见 `BardPlanningKernel` 的预拉门）。
         // 宿主只回答两件事：还在倒计时吗（`PrePullOpenMs` 非 null）、这一发声明了预拉吗。
         //
@@ -566,10 +566,10 @@ public sealed partial class CombatSchedulerTests
     [Fact]
     public void CountdownWindowAcceptsPrePullIntentButNotAPlainOne()
     {
-        // 两个窗口一起钉，因为**宿主对两者的待遇现在相同**——这正是这条用例要守的语义。
+        // 两个窗口一起钉，因为宿主对两者的待遇现在相同——这正是这条用例要守的语义。
         //
-        // 以前 `PrePullOpenMs` 封顶在 `PrePullLeadMs`（1 500 ms）：倒计时还剩 15 秒时它是 null，
-        // 连显式声明预拉的意图也不许落地。那个封顶把"提前多久"这件**需要按动作落地延迟算**
+        // `PrePullOpenMs` 若封顶在 `PrePullLeadMs`（1 500 ms），倒计时还剩 15 秒时它是 null，
+        // 连显式声明预拉的意图也不许落地。封顶把"提前多久"这件需要按动作落地延迟算
         // 的事写成了宿主常量，而爆发药能提前几秒喝、武器技能只能压到最后一刻——
         // 两者的差别宿主看不见。现在窗口是整个倒计时，判据在包的规划内核里，
         // 宿主只区分"声明了预拉"与"没声明"。

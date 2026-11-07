@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using AEAssist4.BardAI.Data;
+using AEAssist4.CombatRoutine.DataPipeline;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
@@ -28,7 +28,7 @@ public sealed class DataBoundaryTests
         for (var index = 0; index < references.Length; index++)
         {
             var name = references[index].Name ?? string.Empty;
-            Assert.True(IsBcl(name), $"AEAssist4.BardAI.Data references non-BCL assembly '{name}'.");
+            Assert.True(IsBcl(name), $"AEAssist4.CombatRoutine.DataPipeline references non-BCL assembly '{name}'.");
         }
     }
 
@@ -37,15 +37,15 @@ public sealed class DataBoundaryTests
     public void TheDataEntryPointIsPublic()
     {
         Assert.True(typeof(Program).IsPublic);
-        Assert.Equal("AEAssist4.BardAI.Data", typeof(Program).Assembly.GetName().Name);
+        Assert.Equal("AEAssist4.CombatRoutine.DataPipeline", typeof(Program).Assembly.GetName().Name);
     }
 
     /// <summary>csproj 源码层：没有 ProjectReference；`Compile Include` 只能指向自己目录内。</summary>
     [Fact]
     public void TheDataProjectHasNoProjectReferencesOrExternalCompileIncludes()
     {
-        var projectDirectory = Path.Combine(RepositoryRoot(), "tools", "AEAssist4.BardAI.Data");
-        var projectPath = Path.Combine(projectDirectory, "AEAssist4.BardAI.Data.csproj");
+        var projectDirectory = Path.Combine(RepositoryRoot(), "tools", "AEAssist4.CombatRoutine.DataPipeline");
+        var projectPath = Path.Combine(projectDirectory, "AEAssist4.CombatRoutine.DataPipeline.csproj");
         Assert.True(File.Exists(projectPath), $"project file not found: {projectPath}");
 
         var text = File.ReadAllText(projectPath);

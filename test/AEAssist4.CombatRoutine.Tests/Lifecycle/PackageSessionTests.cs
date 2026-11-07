@@ -303,11 +303,11 @@ public sealed class PackageSessionTests
             return new TestPackage(Path.GetDirectoryName(path)!, Path.GetFileName(path));
         }
 
-        // 把这份包铺进某个 ACR 根目录下的 `<folder>` 子目录——**全仓唯一**的建包夹具，
+        // 把这份包铺进某个 ACR 根目录下的 `<folder>` 子目录——全仓唯一的建包夹具，
         // 需要真包的测试都从这里走（`ProductionAcceptanceTests` 与 `SimulatorBardScenarioTests`）。
         //
         // 两条规则都是宿主加载约定的一部分：入口程序集连同它的 pdb 按 `<目录名>.dll` / `<目录名>.pdb`
-        // 改名（宿主就是按 `<目录名>.dll` 找入口、按同目录同名 .pdb 找符号的），其余文件**连子目录**
+        // 改名（宿主就是按 `<目录名>.dll` 找入口、按同目录同名 .pdb 找符号的），其余文件连子目录
         // 一起按相对路径原样复制。子目录那条不是可选项：只铺顶层文件的那份旧夹具会把包的其余内容
         // 悄悄留在原地，缺了它加载"成功"但包是残的。
         public void InstallInto(string acrRootDirectory, string folder)
@@ -331,12 +331,12 @@ public sealed class PackageSessionTests
         }
 
         // 只铺入口程序集一个文件的那份铺法，给"包目录本身就是测试输出目录"的包用
-        // （`FromThisTestAssembly`）——它不是 `InstallInto` 的简化，而是**必须**不同：
+        // （`FromThisTestAssembly`）——它不是 `InstallInto` 的简化，而是必须不同：
         // 整目录复制会把 Core 自己（还有 xunit、Dalamud 一大堆）铺进包目录，而
         // `PackageAssemblyLoadContext.Load` 对没命中共享名单的名字会回落到包目录里的同名 dll，
-        // 于是包 ALC 里出现**第二份 Core**。那是一个与生产完全不同的形状（真包的输出目录里
+        // 于是包 ALC 里出现第二份 Core。那是一个与生产完全不同的形状（真包的输出目录里
         // 只有入口程序集、pdb 与 deps.json），测出来的东西也就不作数了。
-        // 不带 pdb：这条链要看的失败都在宿主侧，包里抛异常的**行号**由
+        // 不带 pdb：这条链要看的失败都在宿主侧，包里抛异常的行号由
         // `PackageSymbolsLetPackageStackFramesReportLineNumbers` 用真诗人包单独钉。
         public void InstallEntryAssemblyOnlyInto(string acrRootDirectory, string folder)
         {

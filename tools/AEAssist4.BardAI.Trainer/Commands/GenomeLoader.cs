@@ -111,7 +111,7 @@ internal static class GenomeLoader
 }
 
 // `fflogs-benchmark` 的三种取值：derived（默认，逐 parse 从记录推）/ off（世界内置节拍，P1 之前的行为）/
-// 显式 JSON 路径。**默认是 derived**——这条命令的读数就是"记录能不能在这个世界里复现"，
+// 显式 JSON 路径。默认是 derived——这条命令的读数就是"记录能不能在这个世界里复现"，
 // 内置 proc 相位不是记录的一部分，不推就等于让世界替记录掷运气。
 internal enum BenchmarkProcScriptMode
 {

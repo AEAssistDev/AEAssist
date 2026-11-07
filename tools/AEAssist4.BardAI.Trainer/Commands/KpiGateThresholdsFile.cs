@@ -7,7 +7,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <see cref="BardKpiGate"/> 保持纯函数）。
 ///
 /// 给了 `--thresholds=<path>` 就读那一份；没给就发现仓库 `config/thresholds-*.json`——
-/// **恰好一份才用**，零份或多份当场抛（CI 只读 config，不猜）。坏 JSON / 坏 schema / 公式面
+/// 恰好一份才用，零份或多份当场抛（CI 只读 config，不猜）。坏 JSON / 坏 schema / 公式面
 /// 与当前计算器不符都抛 <see cref="InvalidDataException"/>（Program 映射为退出码 2）。
 /// </summary>
 internal static class KpiGateThresholdsFile
@@ -26,7 +26,7 @@ internal static class KpiGateThresholdsFile
         return LoadFromDirectory(RepositoryPath.Resolve(DefaultDirectory));
     }
 
-    /// <summary>在给定目录里发现并加载**唯一**一份门槛；0 份 / 多份抛。</summary>
+    /// <summary>在给定目录里发现并加载唯一一份门槛；0 份 / 多份抛。</summary>
     public static BardThresholds LoadFromDirectory(string directory)
     {
         var candidates = Discover(directory);

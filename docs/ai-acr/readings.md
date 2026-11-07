@@ -381,7 +381,7 @@ B3 前的 7 条回归 + 2 条 `BELOW-MEAN`（含 `dot-uptime` / `raging-strikes`
 # B2 DoT 全局时钟复核（2026-10-26 本机）
 
 ```powershell
-dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data facts `
+dotnet Output/Tools/DataPipeline/AEAssist4.CombatRoutine.DataPipeline.dll data facts `
   --corpus=artifacts/fflogs --report=artifacts/reports/data/facts-dot-clock.json
 ```
 
@@ -639,7 +639,7 @@ damage 门槛；队友 buff 相位（C3）。`deployable=true` 按 B7 的含义�
 命令：
 
 ```powershell
-dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data axes --generated-on=2026-10-26
+dotnet Output/Tools/DataPipeline/AEAssist4.CombatRoutine.DataPipeline.dll data axes --generated-on=2026-10-26
 ```
 
 三个参考集各 20 份 parse（`targetabilityupdate` 全部命中），逐秒投票（置信度 0.8）后与人工轴
@@ -669,7 +669,7 @@ dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data axes --generated-
 命令：
 
 ```powershell
-dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data buffs --generated-on=2026-10-26
+dotnet Output/Tools/DataPipeline/AEAssist4.CombatRoutine.DataPipeline.dll data buffs --generated-on=2026-10-26
 ```
 
 三个参考集各 20 份 parse；只读 `applybuff`/`refreshbuff`（`targetID` = 诗人、`sourceID` = 队友），

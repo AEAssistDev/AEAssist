@@ -9,15 +9,9 @@ namespace AEAssist4.ImGuiEx.Primitives;
 /// <c>InputText</c> / <c>ColorEdit3</c>，<b>返回值都是"用户改变了值"</b>。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <paramref name="label"/> 是显示文本（不是 i18n key），并且**同时是这个控件的 ImGui ID**：
-/// 同一个窗口里两个同名控件会撞 ID，让它们互相串值。要么给不同的标签，要么用 ImGui 的
-/// <c>"显示文本##固定id"</c> 写法（`##` 之后那段只算 ID、不显示）——本类的调用点遵循同一个约定。
-/// </para>
-/// <para>
-/// **参数顺序照 ImGui 原样**（label → ref 值 → 速度/范围 → 格式串），这样"从裸调用换过来"是纯机械的，
-/// 不需要重新想每个数是什么。范围/格式串都有默认值，与 ImGui 自己的默认值相同（`0,0` 表示不夹逼）。
-/// </para>
+/// label 既是显示文本（不是 i18n key），也是这个控件的 ImGui ID：同一个窗口里两个同名控件会撞 ID
+/// 并互相串值。要么给不同标签，要么用 `"显示文本##固定id"`（`##` 之后只算 ID、不显示）。
+/// 参数顺序与 ImGui 原样一致（label → ref 值 → 速度/范围 → 格式串），范围与格式串默认值同 ImGui。
 /// </remarks>
 public static class UiInput
 {

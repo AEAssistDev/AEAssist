@@ -9,7 +9,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// B6 专用的**强制时刻**重放：到记录时刻就交，不等就绪、不排队、不重试；每次尝试都留
+/// B6 专用的强制时刻重放：到记录时刻就交，不等就绪、不排队、不重试；每次尝试都留
 /// (recordedAtMs, submittedAtMs, id, lane)。被宿主拒绝由事后 `EpisodeTrace` 对账，host 不猜。
 /// 与 `SequenceRotationHost` 的“威力重放”语义完全分开；后者不改。
 /// </summary>

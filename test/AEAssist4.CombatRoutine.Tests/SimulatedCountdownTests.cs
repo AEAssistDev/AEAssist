@@ -3,7 +3,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 世界里的倒计时是**时间**，不是场景常量。
+// 世界里的倒计时是时间，不是场景常量。
 //
 // 这条是"模拟器里也能看倒计时 15 秒开"的地基：场景只铺一个初值，之后 `Advance` 推它。
 // 之前世界不动 `CountdownRemainingMs`，于是模拟器里的倒计时永远停在铺进去的那个数——

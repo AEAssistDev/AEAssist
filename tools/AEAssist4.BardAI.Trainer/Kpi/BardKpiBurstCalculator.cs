@@ -210,7 +210,7 @@ internal static class BardKpiBurstCalculator
                 $"windows={windows.Count} shortfallActions={actionShortfall}")));
     }
 
-    // party-align-share / own-buff-align-share：只数基础威力 ≥ 600 的 GCD，按**威力**加权。
+    // party-align-share / own-buff-align-share：只数基础威力 ≥ 600 的 GCD，按威力加权。
     private static void ReportAlignment(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var frames = input.Samples.Frames;

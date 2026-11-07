@@ -14,7 +14,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 调试服务器的线程封送、超时、并发与生命周期相关测试。
 //
-// 这里全部用**同步**测试方法，理由不是风格：`MarkFrameworkThread()` 记的是**当前托管线程的 id**，
+// 这里全部用同步测试方法，理由不是风格：`MarkFrameworkThread()` 记的是当前托管线程的 id，
 // 而 `async` 测试方法的续体可能被丢回池里——那样"测试线程就是框架线程"这条前提会在某个 await
 // 之后静默失效，排空就排不到被标记的线程上。同步方法把这个前提钉死。
 public sealed class DebugRpcThreadAffinityTests
@@ -30,7 +30,7 @@ public sealed class DebugRpcThreadAffinityTests
         var (status, _) = fixture.Get("/snapshot");
 
         Assert.Equal(HttpStatusCode.OK, status);
-        // 取值发生在框架线程上这条由**机制**保证：请求来自连接处理线程，闭包由排空线程执行。
+        // 取值发生在框架线程上这条由机制保证：请求来自连接处理线程，闭包由排空线程执行。
         // 注意必须打 `/snapshot` 而不是 `/where`——后者只列 section 名单，根本不调 `Project`。
         Assert.True(probe.SawFrameworkThread);
     }
@@ -42,7 +42,7 @@ public sealed class DebugRpcThreadAffinityTests
         fixture.MarkFrameworkThread();
         fixture.Start();
 
-        // **故意不排空**：帧循环卡住就是这副样子。调用方必须在超时期限附近拿到明确答复。
+        // 故意不排空：帧循环卡住就是这副样子。调用方必须在超时期限附近拿到明确答复。
         var stopwatch = Stopwatch.StartNew();
         var (status, body) = fixture.Get("/where", drain: false);
         stopwatch.Stop();
@@ -77,7 +77,7 @@ public sealed class DebugRpcThreadAffinityTests
 
         var clients = new List<HttpClient>();
         var pending = new List<Task<HttpResponseMessage>>();
-        // 四发各用**自己的 client**：服务端每个响应之后都关连接（`Connection: close`），
+        // 四发各用自己的 client：服务端每个响应之后都关连接（`Connection: close`），
         // 而共享一个 client 会让池把一条正在关闭的连接交给下一个请求，偶尔拿到
         // "software aborted an established connection"。这条在单独跑时不出现、全量并行时才冒。
         for (var index = 0; index < 4; index++)
@@ -143,7 +143,7 @@ public sealed class DebugRpcThreadAffinityTests
         var port = ((IPEndPoint)blocker.LocalEndpoint).Port;
 
         using var fixture = new ServerFixture([new ProbeProvider("probe")], port: port);
-        // **不抛**是这条的全部要点：`Start()` 会被 `CoreEntry.Initialize` 调到，
+        // 不抛是这条的全部要点：`Start()` 会被 `CoreEntry.Initialize` 调到，
         // 异常穿出去在 Loader 路径上就是插件加载失败。
         fixture.Start();
 
@@ -154,7 +154,7 @@ public sealed class DebugRpcThreadAffinityTests
     [Fact]
     public void AnUnwritableDiscoveryDirectoryStillServesRequests()
     {
-        // 在一个**文件**的路径上当目录用：`Directory.CreateDirectory` 必抛，且不依赖文件系统权限。
+        // 在一个文件的路径上当目录用：`Directory.CreateDirectory` 必抛，且不依赖文件系统权限。
         var blocker = Path.Combine(Path.GetTempPath(), $"aeassist4-debug-rpc-blocker-{Guid.NewGuid():N}");
         File.WriteAllText(blocker, "x");
         try
@@ -166,7 +166,7 @@ public sealed class DebugRpcThreadAffinityTests
             Assert.True(fixture.Status.Bound);
             Assert.False(File.Exists(fixture.DiscoveryFilePath));
 
-            // 发现文件写不进去**只**意味着它不存在，端点照常回答。
+            // 发现文件写不进去只意味着它不存在，端点照常回答。
             Assert.Equal(HttpStatusCode.OK, fixture.Get("/where").Status);
         }
         finally
@@ -301,13 +301,13 @@ public sealed class DebugRpcThreadAffinityTests
             return response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
         }
 
-        // 在**调用线程**上驱动排空：只有它被 `MarkFrameworkThread` 标记过。
+        // 在调用线程上驱动排空：只有它被 `MarkFrameworkThread` 标记过。
         //
-        // **预算 20 秒，不是 5 秒。** 这个循环问的是"请求会不会完成"，不是"多快完成"——
+        // 预算 20 秒，不是 5 秒。 这个循环问的是"请求会不会完成"，不是"多快完成"——
         // 真正的挂死在这里永远完成不了，20 秒照样红。而 5 秒会在门禁并行时误伤：
         // `artifacts/gate-run.ps1` 同时跑六个测试进程，本进程的 RPC 线程被抢占，
         // 实测在这一条上量到 5.019 秒的假红（单独跑 8/8 通过）。
-        // 抬高的是**耐心**，不是判据。
+        // 抬高的是耐心，不是判据。
         public void DrainUntil(Func<bool> done)
         {
             var stopwatch = Stopwatch.StartNew();

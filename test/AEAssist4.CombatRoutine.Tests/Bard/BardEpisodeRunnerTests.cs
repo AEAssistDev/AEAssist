@@ -8,7 +8,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// **训练器的 `ControlViolations` 认规划约束，不只认场景禁用表**（P2-WP6）。
+/// 训练器的 `ControlViolations` 认规划约束，不只认场景禁用表（P2-WP6）。
 ///
 /// <para>
 /// 训练器里有两张"不许打"的表，抓的是不同的东西：
@@ -21,31 +21,31 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// </list>
 /// <para>
 /// 实现前 <c>ControlViolations</c> 只认前者（`_scenario.IsBlocked`）。后果是
-/// **"规划约束被违反"在读数上完全消失**——训练器可以报 `violations=0`，
+/// "规划约束被违反"在读数上完全消失——训练器可以报 `violations=0`，
 /// 而策略刚刚打了一发玩家明令禁掉的技能。
 /// </para>
 /// </summary>
 public sealed class BardEpisodeRunnerTests
 {
     /// <summary>
-    /// **规划约束这一路真的被接进 `ControlViolations` 了**——但它今天的观测量是 0，
-    /// 而那**恰好是正确的结果**。
+    /// 规划约束这一路真的被接进 `ControlViolations` 了——但它今天的观测量是 0，
+    /// 而那恰好是正确的结果。
     ///
     /// <para>
     /// 事实链（我逐段验过，写在这里免得下一个人重走）：
     /// </para>
     /// <list type="number">
-    /// <item><description>`Run` 每场都用**场景参数**重置 `_control`
+    /// <item><description>`Run` 每场都用场景参数重置 `_control`
     /// （`ApplySettings(scenario.BurstBlocked, scenario.DotBlocked, scenario.BannedActions)`），
     /// 所以"预先往 control 里塞禁用"不通——它会被场景覆盖。约束的唯一入口是场景。</description></item>
-    /// <item><description>策略**遵守**这些约束：禁掉一类之后它就不打那一类，
+    /// <item><description>策略遵守这些约束：禁掉一类之后它就不打那一类，
     /// 于是"被禁却仍然打出去"这件事根本不发生 ⇒ `ControlViolations == 0`。</description></item>
-    /// <item><description>所以这条读数是一个**反向指标**：非 0 才说明有旁路。</description></item>
+    /// <item><description>所以这条读数是一个反向指标：非 0 才说明有旁路。</description></item>
     /// </list>
     /// <para>
     /// <b>这条测试因此只能钉"0 是预期的"，钉不住"两路判据的差别"。</b>
     /// 我尝试过构造"场景说不禁、规划约束说不许"来区分两路，但两者读的是同一份位图，
-    /// 在当前接口下构造不出来。**如实登记为覆盖边界，不假装已覆盖。**
+    /// 在当前接口下构造不出来。如实登记为覆盖边界，不假装已覆盖。
     /// </para>
     /// <para>
     /// 真正能钉住"两路都接上了"的是代码结构（`_scenario.IsBlocked(used) || _control.IsBlocked(used)`）
@@ -75,7 +75,7 @@ public sealed class BardEpisodeRunnerTests
         Assert.NotEqual(0UL, banned);
 
         // ③ 禁掉之后仍然零违规——因为策略遵守约束。
-        //    这不是"没验"，而是**验的是"旁路不存在"**：真出现非 0 才说明有一条路绕过了控制。
+        //    这不是"没验"，而是验的是"旁路不存在"：真出现非 0 才说明有一条路绕过了控制。
         var constrained = new BardEpisodeRunner(BardPolicy.Create())
             .Run(options, new EpisodeScenario("violation-banned", BannedActions: banned));
         Assert.Equal(0, constrained.ControlViolations);

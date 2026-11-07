@@ -1,0 +1,218 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using AEAssist4.CombatRoutine.DataPipeline.Facts;
+
+namespace AEAssist4.CombatRoutine.DataPipeline.Alignment;
+
+/// <summary>
+/// `data align`：对参考集的 parse 读数 GCD 间隔、倍率、DoT 宽限与 3 s 全局相位，写 `facts-readings.json`。
+/// 只读 v2 缓存与参考序列；零网络、零凭据；`--generated-on` 必填（不读墙钟）。
+/// </summary>
+public static class FactAlignmentCommand
+{
+    private const string SchemaName = "brd-facts-alignment-v1";
+    private const string DefaultCorpus = "artifacts/fflogs";
+    private const string DefaultReport = "artifacts/reports/facts-alignment/facts-readings.json";
+    private const string DefaultSets = "reference,reference-101,reference-102";
+    private const long DefaultGraceMs = 1_900;
+
+    /// <summary>参数在 `align` 之后。返回 0 写出报告；1 无可读 parse；2 参数或输入错误。</summary>
+    public static int Run(string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        var corpus = DefaultCorpus;
+        var reportPath = DefaultReport;
+        var setsText = DefaultSets;
+        var grace = DefaultGraceMs;
+        string? generatedOn = null;
+
+        for (var index = 0; index < args.Length; index++)
+        {
+            var argument = args[index];
+            if (DataCli.TryValue(argument, "--corpus", args, ref index, out var value))
+            {
+                corpus = value;
+            }
+            else if (DataCli.TryValue(argument, "--report", args, ref index, out value))
+            {
+                reportPath = value;
+            }
+            else if (DataCli.TryValue(argument, "--sets", args, ref index, out value))
+            {
+                setsText = value;
+            }
+            else if (DataCli.TryValue(argument, "--generated-on", args, ref index, out value))
+            {
+                generatedOn = value;
+            }
+            else if (DataCli.TryValue(argument, "--grace-ms", args, ref index, out value))
+            {
+                if (!long.TryParse(value, out grace) || grace <= 0)
+                    return DataCli.Fail("--grace-ms needs a positive integer (ms).");
+            }
+            else
+            {
+                return DataCli.Fail($"unknown 'data align' option '{argument}'.");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(generatedOn))
+            return DataCli.Fail("data align needs --generated-on=YYYY-MM-DD (the wall clock is never read).");
+        if (!Directory.Exists(corpus))
+            return DataCli.Fail($"corpus directory not found: {corpus}");
+
+        var sets = setsText.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (sets.Length == 0)
+            return DataCli.Fail("--sets needs at least one reference set name.");
+
+        Dictionary<string, string> metaByKey;
+        try
+        {
+            metaByKey = IndexMeta(corpus);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or JsonException or IOException)
+        {
+            return DataCli.Fail(exception.Message);
+        }
+
+        var parses = new List<AlignmentParse>();
+        var missing = new List<MissingParse>();
+        var gcdIds = new HashSet<uint>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var duplicates = 0;
+        foreach (var set in sets)
+        {
+            var sequencePath = Path.Combine(corpus, set, "reference-sequences.jsonl");
+            if (!File.Exists(sequencePath))
+                return DataCli.Fail($"reference sequence file not found: {sequencePath}");
+
+            foreach (var line in File.ReadLines(sequencePath))
+            {
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+                try
+                {
+                    using var document = JsonDocument.Parse(line);
+                    var root = document.RootElement;
+                    var reportCode = root.GetProperty("reportId").GetString() ?? string.Empty;
+                    var fight = root.GetProperty("fightId").GetInt32();
+                    var actor = root.GetProperty("bardActorId").GetInt32();
+                    CollectGcdIds(root, gcdIds);
+
+                    if (!seen.Add($"{reportCode}/{fight}/{actor}"))
+                    {
+                        duplicates++;
+                        continue;
+                    }
+
+                    var key = $"{reportCode}/{fight}";
+                    if (!metaByKey.TryGetValue(key, out var metaPath))
+                    {
+                        missing.Add(new MissingParse(set, reportCode, fight, "no v2 cache with meta.json + events.jsonl + actors.json"));
+                        continue;
+                    }
+
+                    var (start, end) = ReadWindow(metaPath);
+                    var lines = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(metaPath)!, "events.jsonl"));
+                    parses.Add(new AlignmentParse(reportCode, fight, start, end, actor, AlignmentEventReader.Read(lines)));
+                }
+                catch (Exception exception) when (exception is JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or IOException)
+                {
+                    return DataCli.Fail($"could not read {sequencePath}: {exception.Message}");
+                }
+            }
+        }
+
+        if (parses.Count == 0)
+        {
+            Console.Error.WriteLine("data align: no readable parse in the reference sets.");
+            return 1;
+        }
+
+        var readings = new List<FactReading>
+        {
+            GcdIntervalReading.Read(parses, gcdIds),
+        };
+        readings.AddRange(MultiplierReading.ToReadings(MultiplierReading.Probe(parses)));
+        readings.Add(DotGraceReading.ToReading(DotGraceReading.Probe(parses), grace));
+        readings.AddRange(TickPhaseReading.ToReadings(TickPhaseReading.Probe(parses)));
+
+        var report = new FactAlignmentReport(
+            SchemaName,
+            generatedOn,
+            corpus,
+            sets,
+            parses.Count,
+            duplicates,
+            missing,
+            grace,
+            readings,
+            $"参考集 {string.Join('|', sets)}；去重后 parse {parses.Count}（重复行 {duplicates}，缺缓存 {missing.Count}）；" +
+            $"GCD 集 = 参考序列 kind=gcd 的动作 id 并集（{gcdIds.Count} 个）；DoT 宽限设定 {grace} ms（由调用方传入，" +
+            "与 test/AEAssist4.Simulation 的 RefreshOnlyGraceMs 的一致性由 LearnedFactAlignmentTests 反射校对）。");
+
+        var options = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+        var fullPath = Path.GetFullPath(reportPath);
+        var directory = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        File.WriteAllText(fullPath, JsonSerializer.Serialize(report, options), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+        foreach (var reading in readings)
+        {
+            Console.WriteLine(
+                $"{reading.Id} verdict={reading.Verdict} samples={reading.Samples} "
+                + $"set={AlignmentStats.Format(reading.SetValue)} deviation={AlignmentStats.Format(reading.Deviation)}");
+        }
+
+        Console.WriteLine($"report: {fullPath}");
+        return 0;
+    }
+
+    private static void CollectGcdIds(JsonElement root, HashSet<uint> gcdIds)
+    {
+        if (!root.TryGetProperty("actions", out var actions) || actions.ValueKind != JsonValueKind.Array)
+            return;
+        foreach (var action in actions.EnumerateArray())
+        {
+            if (action.TryGetProperty("kind", out var kind)
+                && kind.ValueKind == JsonValueKind.String
+                && kind.GetString() == "gcd"
+                && action.TryGetProperty("id", out var id)
+                && id.TryGetUInt32(out var actionId))
+            {
+                gcdIds.Add(actionId);
+            }
+        }
+    }
+
+    private static Dictionary<string, string> IndexMeta(string corpus)
+    {
+        var index = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var metaPath in FactsDotClockCommand.DiscoverMetaFiles(corpus, null))
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(metaPath));
+            var root = document.RootElement;
+            var report = root.GetProperty("reportCode").GetString() ?? string.Empty;
+            var fight = root.GetProperty("fightId").GetInt32();
+            index[$"{report}/{fight}"] = metaPath;
+        }
+
+        return index;
+    }
+
+    private static (long Start, long End) ReadWindow(string metaPath)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(metaPath));
+        var root = document.RootElement;
+        var start = root.TryGetProperty("startTime", out var startElement) && startElement.TryGetInt64(out var parsedStart) ? parsedStart : 0L;
+        var end = root.TryGetProperty("endTime", out var endElement) && endElement.TryGetInt64(out var parsedEnd) ? parsedEnd : 0L;
+        return (start, end);
+    }
+}

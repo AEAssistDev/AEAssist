@@ -16,9 +16,9 @@ namespace AEAssist4.CombatRoutine.Tests;
 // RotationUi相关测试。
 //
 // 与 `ProductionAcceptanceTests` / `SimulatorBardScenarioTests` 同一个 collection：本类有几条测试
-// 把**进程级**的 `CoreLogger` Dalamud 双写目标（`SetDalamudLog`，静态字段）换成录制替身来断言写入
+// 把进程级的 `CoreLogger` Dalamud 双写目标（`SetDalamudLog`，静态字段）换成录制替身来断言写入
 // 失败的日志原文，而那两个类也碰同一个字段（一个装自己的录制替身，一个经 `CoreEntry.Initialize`
-// 换掉它）。不同 collection 的测试类默认并行（本工程没有 `xunit.runner.json`），撞上就是**假红**
+// 换掉它）。不同 collection 的测试类默认并行（本工程没有 `xunit.runner.json`），撞上就是假红
 // ——录制器被换掉、Error 断言落空。同一个 collection 保证三者不并行。
 [Collection("CoreLogger Dalamud sink")]
 public sealed class RotationUiTests
@@ -182,7 +182,7 @@ public sealed class RotationUiTests
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "rotation-control-panel.json");
-        // 让目标路径写不进去：建一个同名**目录**占住它。临时文件照写，最后的 File.Move 必失败
+        // 让目标路径写不进去：建一个同名目录占住它。临时文件照写，最后的 File.Move 必失败
         // （实测 IOException；异常类型不是猜的，见下面断言）。
         Directory.CreateDirectory(path);
 
@@ -213,7 +213,7 @@ public sealed class RotationUiTests
         Assert.Contains(nameof(IOException), line, StringComparison.Ordinal);
     }
 
-    // 失败只报一次：同一种失败反复重试不刷屏；但**换了一种**失败必须再报——用"已经失败过"的
+    // 失败只报一次：同一种失败反复重试不刷屏；但换了一种失败必须再报——用"已经失败过"的
     // 布尔位挡日志，会把第二次不同的失败一起吞掉。
     [Fact]
     public async Task RepeatedFailuresDoNotFloodTheLogButADifferentFailureIsReported()
@@ -234,7 +234,7 @@ public sealed class RotationUiTests
         var first = Assert.Single(log.ErrorsMatching(path));
         Assert.Contains(nameof(IOException), first, StringComparison.Ordinal);
 
-        // payload 自引用 → 序列化当场抛 JsonException（实测），它是**另一种**失败，必须再报一条。
+        // payload 自引用 → 序列化当场抛 JsonException（实测），它是另一种失败，必须再报一条。
         var cyclic = new FlakyPayload("three");
         cyclic.Self = cyclic;
         store.QueueSave(cyclic, 3, TestContext.Current.CancellationToken);
@@ -246,7 +246,7 @@ public sealed class RotationUiTests
         Assert.Equal(nameof(JsonException), store.State.LastFailure);
     }
 
-    // 两个文件各自第一次失败：迁移不是"这个进程报过 IOException 了"，而是**每个 store 一份状态**，
+    // 两个文件各自第一次失败：迁移不是"这个进程报过 IOException 了"，而是每个 store 一份状态，
     // 所以两条 Error、一条一个路径。这条钉的是"换了一个文件"也算一次迁移——把门控做成进程级的
     // 一次性集合（或者哪天把 `_state` 变成共享的）会当场变红。
     [Fact]
@@ -311,7 +311,7 @@ public sealed class RotationUiTests
         Assert.Equal(2, log.ErrorsMatching(path).Length);
     }
 
-    // 面板那一行的判据。ImGui 在无头测试进程里没有 context（调它是**进程级访问违例**，连 catch
+    // 面板那一行的判据。ImGui 在无头测试进程里没有 context（调它是进程级访问违例，连 catch
     // 都走不到），所以断言落在"面板画什么"上：同一个纯函数，正常时返回 null（不画），
     // 失败时带上文件名与异常类型。
     [Fact]
@@ -364,11 +364,11 @@ public sealed class RotationUiTests
     }
 
     // 面板那一行真的出自生产代码吗。`ImGui` 调用本身在无头进程里断言不了（没有 context 时那次调用
-    // 是**进程级访问违例**，连 catch 都走不到），所以退一步钉住**接线**：画用户面的那个方法的
+    // 是进程级访问违例，连 catch 都走不到），所以退一步钉住接线：画用户面的那个方法的
     // IL 里必须出现对上面那个判据函数和这条文案 key 的引用。删掉面板那一行、或者换个 key，这条会红。
     // 说清楚它证明什么：面板会调这个判据、文案 key 就是它；"真的画出了像素"本仓没有任何测试能证明。
     //
-    // **目标方法要跟着 UI 分层走**：宿主面板从"一个 `DrawAuthoringSurface` 画全部"改成了
+    // 目标方法要跟着 UI 分层走：宿主面板从"一个 `DrawAuthoringSurface` 画全部"改成了
     // `RotationPanel` 的 `DrawUser`（用户面：选择器 + 设置 + 策略）与 `DrawDeveloper`（开发者面：诊断）。
     // "设置未能保存"警告属于用户面，所以钉 `DrawUser`。方法改名/搬家时两处一起改。
     [Fact]
@@ -397,7 +397,7 @@ public sealed class RotationUiTests
         Assert.Contains("combat.settings_unsaved", literals);
     }
 
-    // 热键被门挡下时必须留一条能回答"为什么"的日志（`hotkey gate:` 那行），而且报的是**当前生效**
+    // 热键被门挡下时必须留一条能回答"为什么"的日志（`hotkey gate:` 那行），而且报的是当前生效
     // 的键位：用户把声明里的 Ctrl+A 改成 Shift+K 之后，日志里出现 Ctrl+A 就等于什么都没回答。
     // 这条钉的是接线（判据函数本身是纯的，由 `HotkeyGateDiagnosisTests` 管）：会调用它的只有
     // `EvaluateHotkeys`，两处门各一次——这里是第一道（停手）。
@@ -422,7 +422,7 @@ public sealed class RotationUiTests
     [Fact]
     public void AuthoringAbiIsClosedAndDelegateFree()
     {
-        // 作者声明面上**一个委托属性都没有**：能进 ABI 的只有纯值与枚举。新增第一处委托声明时这里会红
+        // 作者声明面上一个委托属性都没有：能进 ABI 的只有纯值与枚举。新增第一处委托声明时这里会红
         // （那时要重新想清楚它该不该进 ABI）——把 `RotationHotkey` 一起收进这份名单之后，
         // 它没有"例外的那一格"可用了。
         var delegateFree = new[] { typeof(UiControl), typeof(RotationUi), typeof(RotationHotkey), typeof(HostPreferenceRead) };
@@ -443,7 +443,7 @@ public sealed class RotationUiTests
 
     // 日志观测点：`CoreLogger` 的 Dalamud 双写目标是唯一能在进程内看到日志原文的缝。
     //
-    // 它是**静态**字段（全进程一份），装上之后别的测试类打进来的行也会落在这里，所以断言只认
+    // 它是静态字段（全进程一份），装上之后别的测试类打进来的行也会落在这里，所以断言只认
     // 本条消息独有的字面量——这里用临时目录的 GUID 路径。装上不还原（`SetDalamudLog` 的形参
     // 不可空，下一个装上它的人会替换掉它），也别指望它带来的那点内存会被回收。
     // `IPluginLog` 成员太多，用 DispatchProxy 只接住几个级别方法（见 `Fixtures/RecordingPluginLog.cs`）。

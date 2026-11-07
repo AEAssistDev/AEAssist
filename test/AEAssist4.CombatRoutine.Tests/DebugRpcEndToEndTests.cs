@@ -15,7 +15,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 端到端验收：**真容器 + 真 section + 真 socket**。
+// 端到端验收：真容器 + 真 section + 真 socket。
 //
 // 这条是本功能唯一一处把四段接起来的地方。前面的测试各自覆盖一段——真 provider 的八个 section、
 // 服务器与线程封送、路由与鉴权、协议层、真容器的每帧装配——但"DI 解析出来的那个服务器，用 DI
@@ -42,7 +42,7 @@ public sealed class DebugRpcEndToEndTests
         configuration.DebugRpc.Port = 0;
 
         // 取值必须发生在被标记的那条线程上，而排空由测试驱动——所以本测试是同步方法，
-        // 且 `Fetch` 在**调用线程**上排空（`async` 测试的续体可能被丢回池里，标记会静默失效）。
+        // 且 `Fetch` 在调用线程上排空（`async` 测试的续体可能被丢回池里，标记会静默失效）。
         var dispatcher = provider.GetRequiredService<FrameworkDispatcher>();
         dispatcher.MarkFrameworkThread();
 
@@ -72,7 +72,7 @@ public sealed class DebugRpcEndToEndTests
             var identityValue = Json(identity.Body)["value"]!.AsObject();
             Assert.True(identityValue.ContainsKey("diagnosticsEnabled"));
 
-            // 3. 路径写错时，响应里带着**最后成功那一层**的键——排障的人靠它继续往下问，
+            // 3. 路径写错时，响应里带着最后成功那一层的键——排障的人靠它继续往下问，
             //    不必先知道 schema。这条是"无人值守"的关键，所以它在验收里。
             var miss = Fetch(client, url + "/query?path=identity.nope", dispatcher, null, null);
             Assert.Equal(HttpStatusCode.NotFound, miss.Status);
@@ -90,7 +90,7 @@ public sealed class DebugRpcEndToEndTests
         }
     }
 
-    // 发一个请求，并在**调用线程**上驱动排空直到它完成——只有调用线程被标记成框架线程。
+    // 发一个请求，并在调用线程上驱动排空直到它完成——只有调用线程被标记成框架线程。
     private static (HttpStatusCode Status, string Body) Fetch(
         HttpClient client,
         string url,

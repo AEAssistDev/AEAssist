@@ -9,7 +9,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 倒计时期间的出手：**判据归规划器，不归宿主**。
+/// 倒计时期间的出手：判据归规划器，不归宿主。
 ///
 /// <para>
 /// 这些用例钉的是四条：
@@ -41,7 +41,7 @@ public sealed class BardPrePullTests
         Assert.True(state.InCountdown);
         Assert.Equal(15_000, state.PullAtMs);
 
-        // 推进之后读数跟着走、而**开怪时刻不动**：那是同一个绝对时刻，只是离它更近了。
+        // 推进之后读数跟着走、而开怪时刻不动：那是同一个绝对时刻，只是离它更近了。
         // （这里钉的是"倒计时是会走的事实，不是一次性快照"；读数写成绝对值会让
         //  每推进一次就把开怪时刻往后推一次，预拉门于是永远算不出正确的落地余量。）
         state.AdvanceTo(4_000);
@@ -101,7 +101,7 @@ public sealed class BardPrePullTests
 
         // 自身 buff：提前挂上没有副作用，可以照常出手。
         //
-        // 这条是"判据按**时刻与目标**，不按动作 id"的直接证据：同一个倒计时里，
+        // 这条是"判据按时刻与目标，不按动作 id"的直接证据：同一个倒计时里，
         // 会命中目标的动作被拒，不会命中目标的动作放行。
         Assert.True(Legal(kernel, state, PlanAction.Of(RagingStrikes, PlanActionKind.Ogcd, PlanTarget.Self), out _));
     }
@@ -151,7 +151,7 @@ public sealed class BardPrePullTests
         right.CountdownRemainingMs = 1_500;
         Assert.True(left.ValueEquals(in right));
 
-        // 剩 1 500 与剩 1 400 是**不同的状态**：合法动作集不同。
+        // 剩 1 500 与剩 1 400 是不同的状态：合法动作集不同。
         right.CountdownRemainingMs = 1_400;
         Assert.False(left.ValueEquals(in right));
         Assert.NotEqual(left.ComputeCheapKey(), right.ComputeCheapKey());

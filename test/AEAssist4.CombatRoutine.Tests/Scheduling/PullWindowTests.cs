@@ -8,7 +8,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // resolver 在 `InCombat == false` 时被宿主的战斗相关性 gate 关着，而倒计时归零到第一发动作落地
 // 之间游戏仍然报"不在战斗"（2026-10-18 真机日志：`countdown=-`、`inCombat=0`、`attempts=+0`）。
-// 于是任何**没有脚本化 opener** 的 ACR（如 AI 诗人包）在倒计时结束后一发都不出手——
+// 于是任何没有脚本化 opener 的 ACR（如 AI 诗人包）在倒计时结束后一发都不出手——
 // "倒计时结束时也不工作"。
 //
 // 这组用例钉的是"倒计时自己就是开怪信号"：不需要任何 plan，归零后 resolver 必须出得了手；
@@ -27,7 +27,7 @@ public sealed class PullWindowTests
         WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false), countdownMs: 13_000, nowMs: 100);
         Assert.Empty(scheduler.Attempts);
 
-        // 归零那一帧：**没有任何 plan**，resolver 必须出得了手——那就是开怪的那一发。
+        // 归零那一帧：没有任何 plan，resolver 必须出得了手——那就是开怪的那一发。
         WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(1_000), host, rotation, true, false), countdownMs: 0, nowMs: 1_000);
         Assert.Single(scheduler.Attempts);
     }

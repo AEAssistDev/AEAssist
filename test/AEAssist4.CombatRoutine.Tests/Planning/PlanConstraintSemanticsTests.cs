@@ -5,11 +5,11 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
 /// 约束/许可/义务（<c>docs/contracts/planner-v1.md</c> "约束/许可/义务"）：
-/// 冲突必须被**摆出来**而不是被裁掉，硬软不得互相冒充，归属决定谁能覆盖谁。
+/// 冲突必须被摆出来而不是被裁掉，硬软不得互相冒充，归属决定谁能覆盖谁。
 ///
 /// <para>
 /// 这一族用例的全部价值在于对抗一种很自然的实现冲动：遇到矛盾就"挑一个、丢一个"。
-/// 那样确实能得到可行解，但它是一个**被放宽过**的解，而调用方看不出来。
+/// 那样确实能得到可行解，但它是一个被放宽过的解，而调用方看不出来。
 /// </para>
 /// </summary>
 public sealed class PlanConstraintTests
@@ -73,7 +73,7 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// 窗口禁令：这个窗口里不许发起**任何动作**，但**等待仍然合法**。
+    /// 窗口禁令：这个窗口里不许发起任何动作，但等待仍然合法。
     ///
     /// <para>
     /// 这条是契约专门点名的一格：等待不是"动作选择"，禁掉它会让窗口内变成零合法动作，
@@ -95,7 +95,7 @@ public sealed class PlanConstraintTests
         Assert.True(set.IsProhibited(5_500, 3, PlanActionKind.Item, PlanTargetId.None));
         Assert.True(set.IsProhibited(5_500, 4, PlanActionKind.Potion, PlanTargetId.None));
 
-        // **等待不被禁**：这是"只能不打"与"不可行"的分界线。
+        // 等待不被禁：这是"只能不打"与"不可行"的分界线。
         Assert.False(set.IsProhibited(5_500, 0, PlanActionKind.Wait, PlanTargetId.None));
 
         // 窗口外一切照旧。
@@ -104,7 +104,7 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// <see cref="PlanConstraintKind.ActionLock"/> 是独立的一格：窗口内**连等待都不许**。
+    /// <see cref="PlanConstraintKind.ActionLock"/> 是独立的一格：窗口内连等待都不许。
     ///
     /// <para>
     /// 它仍然必须保证存在推进时间的路径——行动锁窗口是有界且已知的，窗口结束本身就是路径。
@@ -141,7 +141,7 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// **等待的合法性按整段区间判定，"没锁"与"整段无锁"是两件事。**
+    /// 等待的合法性按整段区间判定，"没锁"与"整段无锁"是两件事。
     ///
     /// <para>
     /// 有界硬 <see cref="PlanConstraintKind.ActionLock"/> 覆盖 <c>[2500, 3000)</c>。
@@ -152,11 +152,11 @@ public sealed class PlanConstraintTests
     /// 而这次等待占的是整段 <c>(0, WaitUntilMs]</c>。于是三类落点必须区分开：
     /// </para>
     /// <list type="bullet">
-    /// <item><description>等到锁开始那一刻（<c>2500</c>）：**合法**——半开区间恰好相接不相交，
+    /// <item><description>等到锁开始那一刻（<c>2500</c>）：合法——半开区间恰好相接不相交，
     /// 到那一刻为止什么都没做，锁还没被碰。</description></item>
-    /// <item><description>等到锁中间（<c>2600</c>）或跨过锁末尾（<c>4000</c>）：**不合法**——
+    /// <item><description>等到锁中间（<c>2600</c>）或跨过锁末尾（<c>4000</c>）：不合法——
     /// 那正是"连等待都不许"被绕开的样子。</description></item>
-    /// <item><description>从锁结束那一刻（<c>3000</c>）出发：**合法**，与锁的右开端点一致。</description></item>
+    /// <item><description>从锁结束那一刻（<c>3000</c>）出发：合法，与锁的右开端点一致。</description></item>
     /// </list>
     /// </summary>
     [Fact]
@@ -201,7 +201,7 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// **窗口禁令不参与区间判定**：它是"不许在窗口内**发起**动作"，而等待本来就不受它约束。
+    /// 窗口禁令不参与区间判定：它是"不许在窗口内发起动作"，而等待本来就不受它约束。
     /// 把 <see cref="PlanConstraintKind.WindowBan"/> 也拉进区间判定，会让"这段时间只能不打"变成
     /// 零合法动作，进而把可行局面误判成不可行——契约对此有专门一条。
     /// </summary>
@@ -219,10 +219,10 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// **"知道禁令、不知道何时解禁"必须可表达**（契约要求 <c>EndMs</c> 允许未知 + 显式标志）。
+    /// "知道禁令、不知道何时解禁"必须可表达（契约要求 <c>EndMs</c> 允许未知 + 显式标志）。
     ///
     /// <para>
-    /// 未知结束时它从 <see cref="PlanConstraint.StartMs"/> 起**一直生效**——
+    /// 未知结束时它从 <see cref="PlanConstraint.StartMs"/> 起一直生效——
     /// 不会被悄悄当成"已经结束"，也不会被当成"到某个默认视界为止"。
     /// <see cref="PlanConstraint.Covers"/> 在未知窗口上只对未知区间成立（否则无从判断）。
     /// </para>
@@ -270,7 +270,7 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// **冲突绝不静默放宽**：同一主体的硬禁令与硬义务窗口相交 → 必须被检测出来，
+    /// 冲突绝不静默放宽：同一主体的硬禁令与硬义务窗口相交 → 必须被检测出来，
     /// 且两边都在结果里（能追到是谁提的）。
     /// </summary>
     [Fact]
@@ -300,7 +300,7 @@ public sealed class PlanConstraintTests
         Assert.Equal(PlanConstraintOwnership.PlayerHeld, evidence.Party2.Ownership);
     }
 
-    /// <summary>窗口不相交的同主体禁令与义务**不是**冲突：它们可以是先后两件事。</summary>
+    /// <summary>窗口不相交的同主体禁令与义务不是冲突：它们可以是先后两件事。</summary>
     [Fact]
     public void DisjointBanAndObligationAreNotAConflict()
     {
@@ -333,7 +333,7 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// 紧急策略是**唯一**的覆盖入口，且它必须留下痕迹：置位 <c>EmergencyPolicyApplied</c> 并递增版本。
+    /// 紧急策略是唯一的覆盖入口，且它必须留下痕迹：置位 <c>EmergencyPolicyApplied</c> 并递增版本。
     /// "放宽了"永远是一个可观测的事实。
     /// </summary>
     [Fact]
@@ -353,15 +353,15 @@ public sealed class PlanConstraintTests
 
         Assert.True(set.EmergencyPolicyApplied);
         Assert.Equal(versionBefore + 1, set.Version);
-        // **真的放宽了**：约束不再禁止那个动作（只置一个布尔而不动约束等于空操作）。
+        // 真的放宽了：约束不再禁止那个动作（只置一个布尔而不动约束等于空操作）。
         Assert.False(set.IsProhibited(1_000, 42, PlanActionKind.Gcd, PlanTargetId.None));
         Assert.True(set.IsOverriddenByEmergencyPolicy(0));
-        // **来源被记住**：只留一个 bool 的话，"放宽了"在结果里再也追不到出处。
+        // 来源被记住：只留一个 bool 的话，"放宽了"在结果里再也追不到出处。
         Assert.Equal("boss-dying-burst", set.EmergencyPolicySource);
     }
 
     /// <summary>
-    /// 被紧急策略覆盖的那条约束**不再参与冲突检测**：它已经不算硬禁令了，
+    /// 被紧急策略覆盖的那条约束不再参与冲突检测：它已经不算硬禁令了，
     /// 再拿它和别条算冲突会造出一个"因为放宽而产生的冲突"，那是自相矛盾的。
     /// </summary>
     [Fact]
@@ -382,7 +382,7 @@ public sealed class PlanConstraintTests
         Assert.Equal(0, set.DetectConflicts(conflicts, out _));
     }
 
-    /// <summary>外部持有的约束**不许**被覆盖：那是别人给的限制，规划器无权单方面取消。</summary>
+    /// <summary>外部持有的约束不许被覆盖：那是别人给的限制，规划器无权单方面取消。</summary>
     [Fact]
     public void ExternallyHeldConstraintCannotBeOverridden()
     {
@@ -416,13 +416,13 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// <see cref="PlanConstraintSet.Supersede"/> 的语义：**只有严格更大的版本**才替换，
+    /// <see cref="PlanConstraintSet.Supersede"/> 的语义：只有严格更大的版本才替换，
     /// 否则返回 <c>false</c> 且集合一字不动；替换是"换掉那一条"，不是"再加一条"。
     ///
     /// <para>
     /// 等价版本这一档是重点：把"严格大于"松成"大于等于"，同版本会被接受，
     /// 于是"把过期的约束写回去"这条路径重新打开，而返回值仍然是 <c>true</c>——
-    /// 两者在读数上完全同形。所以这里必须同时钉住返回值、条数、以及**集合里的内容没变**。
+    /// 两者在读数上完全同形。所以这里必须同时钉住返回值、条数、以及集合里的内容没变。
     /// </para>
     /// </summary>
     [Fact]
@@ -475,7 +475,7 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// 被紧急策略覆盖过的那条约束，在**换成新版本**后重新生效：
+    /// 被紧急策略覆盖过的那条约束，在换成新版本后重新生效：
     /// "放宽"属于旧版本那一件事，不许顺着版本号漂到新版本上。
     /// </summary>
     [Fact]
@@ -491,7 +491,7 @@ public sealed class PlanConstraintTests
         var versionAfterOverride = set.Version;
         var epochAfterOverride = set.Epoch;
 
-        // 同版本的重写**不许**重新武装：否则"把刚放宽的那条再写一遍"就能把覆盖洗掉，
+        // 同版本的重写不许重新武装：否则"把刚放宽的那条再写一遍"就能把覆盖洗掉，
         // 而"其实是同一条"这件事在读数上完全看不出来。严格大于在这里不是细节，是唯一防线。
         Assert.False(set.Supersede(PlanConstraint.Create(
             PlanConstraintKind.ActionBan, PlanHardness.Hard, PlanConstraintOwnership.PlayerHeld,
@@ -560,7 +560,7 @@ public sealed class PlanConstraintTests
             PlanConstraintKind.CategoryBan,
             PlanConstraintKind.WindowBan,
             PlanConstraintKind.TargetBan,
-            // 行动锁是"不许做"的一族，但它禁的是**连等待**，与 WindowBan 不是同一格。
+            // 行动锁是"不许做"的一族，但它禁的是连等待，与 WindowBan 不是同一格。
             PlanConstraintKind.ActionLock
         };
 
@@ -583,7 +583,7 @@ public sealed class PlanConstraintTests
         Assert.False(risk.IsObligation);
         Assert.False(risk.IsProhibition);
 
-        // **十种，且每一种都被三个判定中的恰好一个认领。** 硬编码数字是为了让"新加了一格
+        // 十种，且每一种都被三个判定中的恰好一个认领。 硬编码数字是为了让"新加了一格
         // 但没归类"这件事在编译期之后立刻变红——`PlanConstraintKinds` 的三分类必须完整。
         Assert.Equal(10, Enum.GetValues<PlanConstraintKind>().Length);
         foreach (var kind in Enum.GetValues<PlanConstraintKind>())
@@ -599,7 +599,7 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// **冲突检测不能静默截断**（契约明令：检测结果超过输出容量时必须能看出来被截断）。
+    /// 冲突检测不能静默截断（契约明令：检测结果超过输出容量时必须能看出来被截断）。
     ///
     /// <para>
     /// 造 5 对冲突（同一主体、硬禁令 vs 硬义务、窗口相交），只给 2 格缓冲：
@@ -633,7 +633,7 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// **类别禁令对动作义务的重叠也要报出来**：两者 <c>Subject</c> 数值不相等
+    /// 类别禁令对动作义务的重叠也要报出来：两者 <c>Subject</c> 数值不相等
     /// （前者是 <see cref="PlanActionKind"/>，后者是动作 id），只比 <c>Subject</c> 会漏掉这类矛盾。
     ///
     /// <para>
@@ -662,7 +662,7 @@ public sealed class PlanConstraintTests
     }
 
     /// <summary>
-    /// **能力边界要精确**：不提供动作种类查表器时，类别对动作的重叠**不被检测**。
+    /// 能力边界要精确：不提供动作种类查表器时，类别对动作的重叠不被检测。
     /// 这条断言把"欠检"从可能的 bug 变成写明的行为——契约允许欠检，只要求说清楚。
     /// </summary>
     [Fact]
@@ -696,21 +696,21 @@ public sealed class PlanConstraintTests
         Assert.Equal(0, set.DetectConflicts(conflicts, out _, _ => null));
     }
     /// <summary>
-    /// **内容没变的 `ReplaceAll` 不得推进版本**（P2 阶段评审 N3 的回归网）。
+    /// 内容没变的 `ReplaceAll` 不得推进版本（P2 阶段评审 N3 的回归网）。
     ///
     /// <para>
-    /// `BardResolver.Refresh` **每帧**都调 `ReplaceAll([])` 重新贡献约束。
+    /// `BardResolver.Refresh` 每帧都调 `ReplaceAll([])` 重新贡献约束。
     /// 无条件 `Epoch++` 让 `ConstraintVersion = Epoch * 1e6 + Version` 每帧跳 1 000 000，
     /// 实测逐帧读数 `v1=1000002 v2=2000003 v3=3000003`——内容完全不变。
     /// </para>
     /// <para>
-    /// 后果：`CanReusePlanWith` 的跨帧比较**永远为假**，"复用上一次的方案"在接上生产之后
+    /// 后果：`CanReusePlanWith` 的跨帧比较永远为假，"复用上一次的方案"在接上生产之后
     /// 退化成"每帧重规划"。今天 `PlanRecheck` 零调用点所以无行为后果，
     /// 但它是"接上的第一天就会炸"的那类陷阱。
     /// </para>
     /// <para>
-    /// 判据两侧都要：**同一批约束重复喂** ⇒ 版本不动、`CanReusePlanWith` 为真；
-    /// **换一条约束** ⇒ 版本必须动、`CanReusePlanWith` 为假。只测一侧的实现可以永远返回常量。
+    /// 判据两侧都要：同一批约束重复喂 ⇒ 版本不动、`CanReusePlanWith` 为真；
+    /// 换一条约束 ⇒ 版本必须动、`CanReusePlanWith` 为假。只测一侧的实现可以永远返回常量。
     /// </para>
     /// </summary>
     [Fact]
@@ -730,7 +730,7 @@ public sealed class PlanConstraintTests
         set.ReplaceAll(batch);
         Assert.Equal(afterFirst, set.ConstraintVersion);
 
-        // 而 `CanReusePlanWith` 必须因此为**真**（同一份约束 ⇒ 方案可复用）。
+        // 而 `CanReusePlanWith` 必须因此为真（同一份约束 ⇒ 方案可复用）。
         var versions = PlanStateVersions.Initial.WithConstraints(set);
         Assert.True(versions.CanReusePlanWith(PlanStateVersions.Initial.WithConstraints(set)));
 

@@ -107,7 +107,7 @@ public class BardKpiSamplerTests
                 "the interval before the first GCD has no ready GCD sample");
         }
 
-        // 每一发 GCD 打开的那一格（这一发到下一发）必须至少有一条 Ready 采样。动作面看的是**发布帧**
+        // 每一发 GCD 打开的那一格（这一发到下一发）必须至少有一条 Ready 采样。动作面看的是发布帧
         //（提交之前采好），所以"这一发被提交的那一帧"本身就是 Ready 的证据——空转类指标靠它才有分母。
         for (var cycle = 0; cycle < gcdTimes.Count; cycle++)
         {

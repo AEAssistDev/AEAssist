@@ -20,7 +20,7 @@ public readonly record struct EpisodeSuiteResult(
 }
 
 /// <summary>
-/// 通用 episode runner（M1）：**seed 是确定性场景变体 id，不是随机数**。世界没有随机源，
+/// 通用 episode runner：seed 是确定性场景变体 id，不是随机数。世界没有随机源，
 /// 同一个 `(seed, weights, EpisodeOptions)` 两次跑出来必须逐位相同。
 /// <para>
 /// 分区只决定"这个 seed 属于哪一组"，不改变世界；`sealed` / `stress` 在 `tuning: true`
@@ -43,10 +43,8 @@ public static class EpisodeSuite
         }
 
         var scenario = EpisodeScenarios.ForSeed(options.Seed, options.Episode.DurationMs);
-        // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除，这里不再传；
-        // 外部传进来的 policy 用自己的配置。
         var chosen = policy ?? BardPolicy.Create(options.Episode.ToPolicyOptions(weights));
-        // C5：扰动的 GCD 余量在**建世界之前**就要落地（rolling 跑道会按这个值铺第一发 GCD 的复唱）；
+        // 扰动的 GCD 余量在建世界之前就要落地（rolling 跑道会按这个值铺第一发 GCD 的复唱）；
         // `BardEpisodeRunner.Run` 再用同一个纯函数补齐 DoT 相位 / 队友窗 / 目标寿命。
         // 不开扰动时这里是 null，一行都不走。
         var perturbation = options.Episode.PerturbSeed is { } perturbSeed
@@ -102,7 +100,7 @@ public static class EpisodeSuite
     /// <summary>
     /// 场次族的聚合分：`Σ weight_i × objective_i × (120000 / duration_i) / Σ weight_i`。
     ///
-    /// **这是唯一实现**（每代 fitness 与固定选择集共用同一个函数）：场景时长差别很大（木桩 150 秒、
+    /// 这是唯一实现（每代 fitness 与固定选择集共用同一个函数）：场景时长差别很大（木桩 150 秒、
     /// 带时间轴的场次 8~12 分钟），而目标是"这一场的总量"，直接按总量加权平均会让十分钟的场次
     /// 独占适应度。先折算到同一视界，比的是"策略在单位时间里的质量"，不是"哪场打得久"。
     /// </summary>

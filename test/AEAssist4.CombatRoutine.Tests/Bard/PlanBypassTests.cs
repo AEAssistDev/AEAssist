@@ -10,33 +10,33 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// **没有任何一条自动提交路径能绕过复检**（P2-WP6）。
+/// 没有任何一条自动提交路径能绕过复检（P2-WP6）。
 ///
 /// <para>
-/// 这一组钉的是"旁路关闭"。P2 之前，玩家手动控制只在**请求 plan 之前**被问一遍
+/// 这一组钉的是"旁路关闭"。P2 之前，玩家手动控制只在请求 plan 之前被问一遍
 /// （<see cref="BardAiRotationEntry.OpenerAllowedBy"/>），于是起手跑到第 3 步时关掉爆发，
 /// 第 4 步照样按出去——一次请求通过之后，整段序列的每一步都不再问任何问题。
 /// 而药水步骤更彻底：它在 `BardAction` 决策空间之外（`CanonicalId = 0`，由宿主解析），
-/// 历史上是唯一一条**完全不复检**的步骤。
+/// 历史上是唯一一条完全不复检的步骤。
 /// </para>
 /// <para>
 /// <b>判据一律走公开面</b>：`PlanSequence` / `SequenceStep` 是 `internal`
 /// （BardAI 没有对本工程开放内部访问），所以这里从
-/// <see cref="PlanDefinition.Callback"/> 这个**真实执行入口**验，
+/// <see cref="PlanDefinition.Callback"/> 这个真实执行入口验，
 /// 而不是直接调那个 internal 方法。这样测的正好是生产会走的那条路。
 /// </para>
 /// </summary>
 public sealed class PlanBypassTests
 {
     /// <summary>
-    /// **起手每一步都被复检：中途禁用之后，后续步骤必须被挡。**
+    /// 起手每一步都被复检：中途禁用之后，后续步骤必须被挡。
     ///
     /// <para>
     /// 判据：同一个控制对象、同一个 plan。先在"没禁用"时推进第 1 步（必须给出意图），
     /// 再禁用第 2 步那个动作，然后推进第 2 步——它必须被挡。
     /// </para>
     /// <para>
-    /// 这条与"请求前问一遍"的区别正是可观测点：请求前的判据只回答一次、问的是**整段序列**；
+    /// 这条与"请求前问一遍"的区别正是可观测点：请求前的判据只回答一次、问的是整段序列；
     /// 若实现只在请求时问，第 2 步仍会返回 `Execute`。
     /// </para>
     /// </summary>
@@ -53,7 +53,7 @@ public sealed class PlanBypassTests
         Assert.True(harness.Publish(frame => first = callback(frame, Context(plan.Steps[0].Key))));
         Assert.NotEqual(PlanStepOutcome.Abort, first.Outcome);
 
-        // **中途禁用第 2 步那个动作。**
+        // 中途禁用第 2 步那个动作。
         var secondKey = plan.Steps[1].Key;
         var actionName = secondKey[(secondKey.IndexOf('.') + 1)..];
         Assert.NotEqual("potion", actionName);
@@ -68,14 +68,14 @@ public sealed class PlanBypassTests
     }
 
     /// <summary>
-    /// **没有禁用时守卫一律放行**——反例护栏。
+    /// 没有禁用时守卫一律放行——反例护栏。
     ///
     /// <para>
     /// 加复检这件事如果顺手改变了"什么都没禁"的语义，整段起手会被挡在第一步，
     /// 而那在读数上表现为"起手不打了"，很难归因到复检上。
     /// </para>
     /// <para>
-    /// 判据直接落在**守卫**上而不是完整执行：起手步骤能不能真的打出去还取决于
+    /// 判据直接落在守卫上而不是完整执行：起手步骤能不能真的打出去还取决于
     /// 目标、射程、可用性等一堆 frame 事实，而那些与"复检"无关。
     /// 这里只问"这一格此刻被允许吗"，问得到的答案必须是"允许"。
     /// 而"允许"这件事必须有反面配对——同一条测试里禁掉一个动作之后答案必须变"不许"。
@@ -130,11 +130,11 @@ public sealed class PlanBypassTests
         return false;
     }
     /// <summary>
-    /// **药水步骤走的是守卫，不是绕过它**——而这一格今天**无法从行为上区分**。
+    /// 药水步骤走的是守卫，不是绕过它——而这一格今天无法从行为上区分。
     ///
     /// <para>
     /// 药水在 `BardAction` 决策空间之外，本层没有关于它的判据，所以生产守卫对药水返回 `true`。
-    /// 于是"守卫排在药水短路之前"与"排在之后"**行为完全相同**——
+    /// 于是"守卫排在药水短路之前"与"排在之后"行为完全相同——
     /// 我把这个变异做了一遍，5 条测试全绿。
     /// </para>
     /// <para>
@@ -164,21 +164,21 @@ public sealed class PlanBypassTests
         Assert.True(harness.Publish(frame => allowed = potionCallback(frame, Context(potionKey))));
         Assert.Equal(PlanStepOutcome.Execute, allowed.Outcome);
 
-        // ② 禁用一个**别的**动作 ⇒ 药水仍照常（它的判据与本包的动作表无关）。
+        // ② 禁用一个别的动作 ⇒ 药水仍照常（它的判据与本包的动作表无关）。
         control.ApplySettings(burstDisabled: false, dotDisabled: false, BardControl.ParseBannedActions(["stormbite"]));
         PlanStepResult stillAllowed = default;
         Assert.True(harness.Publish(frame => stillAllowed = potionCallback(frame, Context(potionKey))));
         Assert.Equal(PlanStepOutcome.Execute, stillAllowed.Outcome);
     }
     /// <summary>
-    /// **没有"自动激活"的起手**：`Countdown` / `CombatStart` 那一类不能存在。
+    /// 没有"自动激活"的起手：`Countdown` / `CombatStart` 那一类不能存在。
     ///
     /// <para>
     /// 自动激活是"玩家没按任何键就自己开始跑"的路径。若它存在且不带守卫，
     /// "玩家关掉爆发"在倒计时窗口里完全无效。
     /// </para>
     /// <para>
-    /// 这条是**否定式判据**：内置起手全部必须是 `Explicit`。将来若有人声明了自动激活的起手，
+    /// 这条是否定式判据：内置起手全部必须是 `Explicit`。将来若有人声明了自动激活的起手，
     /// 这里会红，逼他同时回答"它的每一步复检靠什么"。
     /// </para>
     /// </summary>
@@ -197,7 +197,7 @@ public sealed class PlanBypassTests
     }
 
     /// <summary>
-    /// **无参重载不改变任何东西**：它仍然能构建出全部起手。
+    /// 无参重载不改变任何东西：它仍然能构建出全部起手。
     ///
     /// <para>
     /// 反例护栏：加 `control` 重载时如果顺手改了无参版本的语义，

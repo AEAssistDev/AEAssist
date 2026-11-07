@@ -3,10 +3,10 @@ using System.Text;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 单样本 / 两样本 bootstrap（A6）：只对**逐份 measured 值**有放回重采样，不从均值或分位数造样本。
+/// 单样本 / 两样本 bootstrap：只对逐份 measured 值有放回重采样，不从均值或分位数造样本。
 /// 10 000 次重采样、95 % 区间、nearest-rank 取 2.5 % / 97.5 %。
 ///
-/// 种子由**行键**派生（`fight|metric` 或 `fight|metric|action` 的 FNV-1a 64），不是顺序相关的全局随机流，
+/// 种子由行键派生（`fight|metric` 或 `fight|metric|action` 的 FNV-1a 64），不是顺序相关的全局随机流，
 /// 所以指标行顺序变了、只跑一部分集，同一行的 CI 仍逐位相同。
 /// </summary>
 internal static class BardBootstrap

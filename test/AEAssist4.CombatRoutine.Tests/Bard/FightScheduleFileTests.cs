@@ -7,7 +7,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
 /// boss 轴文件（`test/AEAssist4.Simulation/Schedules/*.json`）的契约测试：解析矩阵、注册表语义、
-/// shipped 目录一致性。与机制 profile 同一套立场——**坏文件当场抛，不返回半份**；
+/// shipped 目录一致性。与机制 profile 同一套立场——坏文件当场抛，不返回半份；
 /// 格式契约见 `docs/contracts/fight-schedule.md`。
 /// </summary>
 public class FightScheduleFileTests

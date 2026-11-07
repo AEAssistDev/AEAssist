@@ -5,13 +5,13 @@ using System.Runtime.CompilerServices;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一条 parse 的**日志侧**事实（B6 事件级对账的输入）。全部由 <see cref="FidelityLogEvents"/> 从
+/// 一条 parse 的日志侧事实（B6 事件级对账的输入）。全部由 <see cref="FidelityLogEvents"/> 从
 /// v2 事件缓存里读出来：DoT 施加区间、DoT 跳、诗人自身 buff 区间、世界未建模的自施 buff 计数。
 ///
-/// **缺数据不补 0**：`EventsAvailable=false` 时这条 parse 只有 cast 可测，DoT/buff 的分母把它排除，
+/// 缺数据不补 0：`EventsAvailable=false` 时这条 parse 只有 cast 可测，DoT/buff 的分母把它排除，
 /// 报告逐条写明原因（参考集里就有一份：`7wbB8qYNGMHTkWjx/f30` 的缓存属于别的诗人 actor）。
 ///
-/// DoT 区间与跳都带**目标**：m1s/m2s 会把 DoT 挂在 add 上，而重放只会打主目标，二者必须分开报，
+/// DoT 区间与跳都带目标：m1s/m2s 会把 DoT 挂在 add 上，而重放只会打主目标，二者必须分开报，
 /// 否则 add 上的跳会被当成世界的漏跳（见 `FidelityMeasurement` 的 on-boss / off-target 拆分）。
 /// </summary>
 public sealed record FidelityLogData(
@@ -29,12 +29,12 @@ public sealed record FidelityLogData(
     FidelityProcGrantDiagnostics ProcGrantDiagnostics)
 {
     /// <summary>
-    /// 事件缓存里**诗人自己投出的** `cast` 事件，逐条带原始身份（包号 / 源行号 / 目标 actor）。
+    /// 事件缓存里诗人自己投出的 `cast` 事件，逐条带原始身份（包号 / 源行号 / 目标 actor）。
     ///
     /// <para>
     /// 参考序列（`reference-sequences.jsonl`）只留了归一化后的 `(t, id, target 桶)`，把"这条施法在原始
     /// 事件流里是哪一行、包号是多少"丢掉了。计划 §4.1 的行级对账表要求逐条记「原始 log event ID、
-    /// packet、source/target actor」，所以这一层必须从缓存里再读一遍——它是**证据**，
+    /// packet、source/target actor」，所以这一层必须从缓存里再读一遍——它是证据，
     /// 不是参考序列能推出来的东西。
     /// </para>
     /// <para>
@@ -48,13 +48,13 @@ public sealed record FidelityLogData(
     /// 原始的 `targetabilityupdate` 事件：`(actor, atMs, targetable)`。
     ///
     /// <para>
-    /// 这条事件是"某个 actor 自己能不能被选为目标"的**唯一日志证据**。它和全局不可选中段是两件事：
+    /// 这条事件是"某个 actor 自己能不能被选为目标"的唯一日志证据。它和全局不可选中段是两件事：
     /// m2s 里两个 boss 各自升降、区间错开，诗人对升空的那个 0 次命中、对另一个 81 次命中——
     /// 一份全局窗只能把两个一起关掉。时间轴契约里 `TimelineTarget.Targetable` 本来就是按目标准备的，
     /// 这个列表就是填它的数据来源。
     /// </para>
     /// <para>
-    /// 停在文件末尾仍不可选中的 actor **没有闭合事件**，这里如实留成开区间（`ToMs` 为空），
+    /// 停在文件末尾仍不可选中的 actor 没有闭合事件，这里如实留成开区间（`ToMs` 为空），
     /// 由消费方按战斗长度收口——补一个假的闭合时刻会让"它到底什么时候回来"变成猜测。
     /// </para>
     /// </summary>
@@ -71,9 +71,9 @@ public sealed record FidelityLogData(
     public IReadOnlyDictionary<long, uint> ActorGameIds { get; init; } = new Dictionary<long, uint>();
 
     /// <summary>
-    /// **B6 回归棘轮**（报告里 `gate` 那一列）覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218。
+    /// B6 回归棘轮（报告里 `gate` 那一列）覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218。
     ///
-    /// 这份清单是**冻结的**：棘轮问的是"这一版比上一版退步了吗"，它的分母一旦变动，
+    /// 这份清单是冻结的：棘轮问的是"这一版比上一版退步了吗"，它的分母一旦变动，
     /// 历史阈值（`config/fidelity-thresholds.json`）就与本列读数不再可比——扩一次清单会让
     /// 整列读数暴跌，而它看起来和"退步"一模一样。所以它只跟着"故意重新定阈值"一起改。
     ///
@@ -83,7 +83,7 @@ public sealed record FidelityLogData(
     public static readonly IReadOnlyList<uint> GateBuffStatuses = [141u, 2_216u, 2_217u, 2_218u];
 
     /// <summary>
-    /// **认证**覆盖的自身 buff：世界建模为"施加在自己身上"的**全部**状态，逐条从技能表推出来
+    /// 认证覆盖的自身 buff：世界建模为"施加在自己身上"的全部状态，逐条从技能表推出来
     /// （`SimulatedActionSpecs.BardDefaults` 的 `AppliedStatuses` 且 `Side == Self`），不在这里抄 id 表。
     ///
     /// 与 <see cref="GateBuffStatuses"/> 的差正是 §4.4 ④ 要求检查、而棘轮从来没量过的那几个：
@@ -93,11 +93,11 @@ public sealed record FidelityLogData(
     public static readonly IReadOnlyList<uint> CertifiedBuffStatuses = BuildCertifiedBuffStatuses();
 
     /// <summary>
-    /// 世界建模了自身 buff、但当前重放路径**结构上产不出来**的状态：只有强化药 49。
+    /// 世界建模了自身 buff、但当前重放路径结构上产不出来的状态：只有强化药 49。
     ///
     /// 理由：药是道具，`SimulatedActionSpec.BardPotion` 刻意不在 `BardDefaults` 里（走 `SetPotionItemId`），
     /// 而重放（`DirectWorldReplay`）只投递 `kind == gcd/ogcd` 的记录行，日志里 35 段锚定的药区间
-    /// 在世界侧永远是 0 段。这不是"世界算错了"，是"这条路测不到"，所以它必须被**显式列出**
+    /// 在世界侧永远是 0 段。这不是"世界算错了"，是"这条路测不到"，所以它必须被显式列出
     /// 并写进认证项的 detail，而不是从分母里静默消失。
     /// </summary>
     public static readonly IReadOnlyList<uint> ExcludedBuffStatuses = [SimulatedActionSpecs.BardPotionStatusId];
@@ -116,8 +116,8 @@ public sealed record FidelityLogData(
     /// <summary>
     /// 自动攻击的动作 id（日志里叫"射击"）。
     ///
-    /// 世界**不建模自动攻击**——`SimulatedActionSpecs.BardDefaults` 里没有这个动作，它由游戏的
-    /// 平A节拍产生，不是 ACR 提交的。所以它是 §4.4 ⑤ 里一条**必须显式排除**的维度：
+    /// 世界不建模自动攻击——`SimulatedActionSpecs.BardDefaults` 里没有这个动作，它由游戏的
+    /// 平A节拍产生，不是 ACR 提交的。所以它是 §4.4 ⑤ 里一条必须显式排除的维度：
     /// 日志侧有 4 367 条、世界侧结构性 0 条。列出来，而不是让它从分母里静默消失。
     /// </summary>
     public const uint AutoAttackActionId = 8;
@@ -170,7 +170,7 @@ public readonly record struct FidelityLogCast(
 /// <summary>
 /// 一条 `targetabilityupdate` 事件：`ActorId` 这个 actor 从 `AtMs` 起能不能被选中。
 ///
-/// 这是**按 actor** 的事实，不是全场的。`Targetable=false` 期间这个 actor 接不到新 DoT、
+/// 这是按 actor 的事实，不是全场的。`Targetable=false` 期间这个 actor 接不到新 DoT、
 /// 身上的 DoT 也不跳（日志实测：m2s 里升空 boss 在整个区间内 0 次命中，另一个 boss 同期 81 次）。
 /// </summary>
 public readonly record struct FidelityTargetabilityUpdate(
@@ -182,12 +182,12 @@ public readonly record struct FidelityTargetabilityUpdate(
 public readonly record struct FidelityUnmodelledBuff(uint StatusId, int Applied, int Refreshed);
 
 /// <summary>
-/// 一次 proc 发放的**因果证据强度**。等级只由证据本身决定，不由"离哪一发最近"决定。
+/// 一次 proc 发放的因果证据强度。等级只由证据本身决定，不由"离哪一发最近"决定。
 /// </summary>
 public enum FidelityProcAttribution : byte
 {
     /// <summary>
-    /// 包级因果：`packetID` join 到的 `cast` 与 `extraAbility.guid` **两路独立证据一致**，
+    /// 包级因果：`packetID` join 到的 `cast` 与 `extraAbility.guid` 两路独立证据一致，
     /// 且那个动作确实声明了这个状态。这是唯一可以标"观测到了"的等级。
     /// </summary>
     PacketExact = 0,
@@ -198,10 +198,10 @@ public enum FidelityProcAttribution : byte
     /// </summary>
     SingleEvidence = 1,
 
-    /// <summary>两路证据指向**不同的**动作：原因歧义，不得当成精确归因。</summary>
+    /// <summary>两路证据指向不同的动作：原因歧义，不得当成精确归因。</summary>
     Ambiguous = 2,
 
-    /// <summary>两路都没有：无法归因。这一条**不产生 grant**，只在诊断里计数。</summary>
+    /// <summary>两路都没有：无法归因。这一条不产生 grant，只在诊断里计数。</summary>
     Unmatched = 3,
 }
 
@@ -218,7 +218,7 @@ public readonly record struct FidelityProcGrant(
 }
 
 /// <summary>
-/// 一份 parse 的 grant 流归因诊断。**分母必须留在这里**：多少条真的归因上了、多少条歧义、
+/// 一份 parse 的 grant 流归因诊断。分母必须留在这里：多少条真的归因上了、多少条歧义、
 /// 多少条没法归因——只报"归因成功"的那部分会让覆盖率看起来比实际高。
 /// </summary>
 public readonly record struct FidelityProcGrantDiagnostics(

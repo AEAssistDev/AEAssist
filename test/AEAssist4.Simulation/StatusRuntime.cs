@@ -1,14 +1,14 @@
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 一条状态的**运行时**附加信息（不放进 `StatusSnapshot`：那是 ACR 契约面，ABI 里没有伤害）。
+/// 一条状态的运行时附加信息（不放进 `StatusSnapshot`：那是 ACR 契约面，ABI 里没有伤害）。
 /// 与 `_statuses` 同下标、同生命周期；刷新状态时整条替换。
 /// </summary>
 /// <remarks>
-/// **DoT 的快照是两份，不是一份**：增伤倍率（`SnapshotMultiplier`）与**暴击/直击的发动率与倍率**
+/// DoT 的快照是两份，不是一份：增伤倍率（`SnapshotMultiplier`）与暴击/直击的发动率与倍率
 /// （后四个字段）都在施加那一刻拍下来。真机上战斗之声的 +20% 直击、战歌的率增益同样被锁住——
-/// buff 掉了，已经挂着的 DoT 每跳照样按挂上去时那套率结算。以前只快照倍率、每跳按当下的率重判，
-/// 于是"在战斗之声里挂 DoT"这件事在模拟器里几乎没有收益（真实业务上它是 BRD 的基本功）。
+/// buff 掉了，已经挂着的 DoT 每跳照样按挂上去时那套率结算。只快照倍率、每跳按当下的率重判时，
+/// "在战斗之声里挂 DoT"在模拟器里几乎没有收益。
 /// </remarks>
 internal readonly record struct StatusRuntime(
     // 施加那一刻的增伤/易伤倍率（锁面板）。

@@ -19,10 +19,8 @@ internal sealed class AttemptLedger
     private long _attemptSequence;
     private long _submitted;
     private long _historySequence;
-    // 截断窗口（ExecutionHistory.CutoffMs）：被挤出容量那条最旧记录的时刻；0 表示还没有裁剪过。
-    // 只在 `Record` 里、且只在容量已满时推进。**实际上**它停在 0 只会因为"条目还没满过"；
-    // 构造上还有第二种可能——被挤掉的每一条时刻都恰好是 0——但那条路径要靠"为真实结算写下 0 时刻"
-    // 才成立，而那个成因已经不存在了（见 `Record` 的注释）。
+    // 截断窗口（ExecutionHistory.CutoffMs）：被挤出容量的最旧记录时刻；0 表示还没有裁剪过。
+    // 只在 `Record` 且容量已满时推进。
     private long _historyCutoffMs;
 
     public AttemptLedger(int attemptCapacity, int historyCapacity, Action<string> log)
@@ -36,11 +34,8 @@ internal sealed class AttemptLedger
     public int Capacity { get; }
     public IReadOnlyList<ActionAttempt> Attempts => _attempts;
 
-    // 累计提交过的 attempt 数（单调递增，**不随容量淘汰回退**）。
-    //
-    // 为什么不能拿 `Attempts.Count` 当这个数：那是个容量 64 的滚动列表，满了就 `RemoveAt(0)`，
-    // 于是它只会涨到 64 然后永远停在那里——一场打够 64 个动作的仗之后，任何"这一区间提交了几发"
-    // 的读数都会恒为 0，而那正是最需要它有效的时候。
+    // 累计提交数（单调递增，不随容量淘汰回退）。`Attempts` 是容量 64 的滚动列表，满了就丢最旧，
+    // 不能拿它当累计数：一场打够 64 个动作的仗之后它恒为 64。
     public long SubmittedCount => _submitted;
 
     // 尝试序号（epoch 内单调递增，与 AttemptId.Sequence 配套）。
@@ -73,13 +68,8 @@ internal sealed class AttemptLedger
                 continue;
             }
 
-            // 事件带错误码（ErrorCode != None）视为拒绝证据，否则视为战果确认。
-            //
-            // **这里就是"生效"与"确认"的分界点**（P2-WP5 的
-            // `ActionEffectAndCastStartedAreDifferentEdges`）。动作事件到达意味着
-            // **效果已经发生**——那是三时刻里的第二段（生效），而"本地观测到确认"是第三段。
-            // 以前两者折成一档，于是 `ExecutionHistoryEntry` 的生效时刻永远缺值，
-            // 规划侧只能猜。
+            // 带错误码的事件是拒绝证据，否则是战果确认。动作事件到达即效果已发生（三时刻的第二段），
+            // 与本地确认（第三段）分开记录。
             var rejected = item.ErrorCode != ContractErrorCode.None;
             var effectiveAtMs = rejected
                 ? ExecutionHistoryEntry.UnknownEffectiveAtMs
@@ -134,22 +124,16 @@ internal sealed class AttemptLedger
             }
     }
 
-    // 窗口输入统计：确认的 weave 按 epoch + GCD 周期过滤（Confirmed 已结束、列表只按容量淘汰，不按周期过滤会跨周期累积）；
-    // Submitted 预留同样按 GCD 周期过滤。
+    // 窗口输入统计：确认的 weave 与 Submitted 预留都按 epoch + GCD 周期过滤
+    // （Confirmed 的列表只按容量淘汰，不按周期过滤会跨周期累积）。
     //
-    // **为什么预留也要按周期过滤**（2026-10-17 真机故障）：不按周期过滤时，一发"游戏那边认不出、
-    // 于是永远等不到事件"的 attempt 会把 GCD lane / oGCD lane 一直关到 3000ms 超时（`ActionAttemptWindowMs`），
-    // 真机日志里就是 GCD 间隔 3.00s / 3.68s、以及充能满了的 oGCD 出不去。
-    // **周期翻页本身就是"上一发确实打出去了"的证据**：`GcdCycle` 由 GCD 复唱重新起转推出来，
-    // 上一发没执行就不会翻页。所以它对同一圈仍然有约束力（同一个 GCD 周期不许发第二个 GCD），
-    // 对新一圈则不该再有——契约里这两个字段的名字本来就写着"本 GCD 周期"（`ExecutionWindow`）。
+    // 预留必须按周期过滤：否则一发"游戏认不出、永远等不到事件"的 attempt 会把两条 lane
+    // 一直关到 3000ms 超时（`ActionAttemptWindowMs`），表现为 GCD 间隔 3.00s / 3.68s、
+    // 充能满的 oGCD 出不去。周期翻页本身是"上一发确实打出去了"的证据：上一发没执行就不会翻页。
     //
-    // **GCD 预留还有第二个释放判据**（2026-10-18 修）：上面那条"周期翻页"要求复唱真的重新起转，
-    // 也就是要求这一发真的执行了——于是"游戏接单但没执行"那一格**释放条件绕回了失败本身**，
-    // 唯一出口是 3000ms 超时，而 GCD 复唱不重启，周期也永远不会翻页。真机形态就是 3.00s / 3.68s 的 GCD 间隔。
-    // 所以另外认一条证据：复唱已经转好（剩余归零）并停住超过 `GcdQueueMissGraceMs`。
+    // GCD 预留还有第二个释放判据：复唱转好（剩余归零）并停住超过 `GcdQueueMissGraceMs`。
+    // 上面的周期翻页要求复唱重新起转，对"游戏接单但没执行"不成立，唯一出口就只剩 3000ms 超时。
     // 排队中的 GCD 在复唱归零那一刻执行，一帧就能看到复唱重新起转，停住 200ms 就说明这一发不会再来。
-    // 旧框架（AEAssist）在同一格里的节奏是 100ms × 600ms：被驳回立刻返回，让上层下一拍重来。
     public (int ConfirmedWeaves, bool GcdReserved, int OgcdReserved) Summarize(long epoch, long gcdCycle, long nowMs, bool gcdReady)
     {
         ObserveGcdReady(nowMs, gcdReady);
@@ -218,19 +202,9 @@ internal sealed class AttemptLedger
 
     // 结束状态入执行历史；requestId 是该 attempt 绑定的优先级请求（没绑定为 null）。
     //
-    // **终态事实唯一或不丢信息**（计划 §5.4 的第二个宿主回归）。
-    //
-    // 缺陷形态：`Transition` 在改状态那一刻已经写下一条带 `EffectiveAtMs` 的终态记录
-    // （`RecordTransition`，它给得出"效果何时发生"），而编排层随后在这里补写第二条终态记录
-    // （它给得出请求绑定，但**不带生效时刻**）。两条同 attempt、同终态、`Sequence` 不同，
-    // 而 `RecentActionUse.Find` 只取 `Sequence` 更大的那条 ⇒ 它恰好选中丢掉了 `EffectiveAtMs` 的那一条，
-    // "效果何时发生"在最需要它的地方消失。
-    //
-    // 为什么**不**把两条并成一条：`RecordTransition` 与这里各自携带的事实并不同源——
-    // 前者带生效时刻、`OccurredAtMs` 取自 attempt 的提交时刻；后者带请求绑定、`OccurredAtMs`
-    // 是结算时刻（分离结算那条路径上正是 `_settleAtMs`，`DetachedSettlementClockTests` 就钉着它）。
-    // 硬并会把其中一栏改成猜的。这里改为**把生效时刻传播过来**：补写的这一条先从同一 attempt
-    // 的既有终态记录里继承 `EffectiveAtMs`，于是无论 `Find` 选中哪一条，生效时刻都在。
+    // `Transition` 已写下一条带 `EffectiveAtMs` 的终态记录，这里补写的第二条只多出请求绑定、
+    // 本身不带生效时刻。`RecentActionUse.Find` 取 `Sequence` 更大的一条，会选中这条，
+    // 因此生效时刻要从同一 attempt 的既有终态记录继承。
     public void RecordTerminal(ActionAttempt attempt, RequestId? requestId, long occurredAtMs, ActionAttemptState state)
     {
         var effectiveAtMs = EffectiveAtMsOf(attempt.Id, HistoryStateOf(state));
@@ -266,14 +240,11 @@ internal sealed class AttemptLedger
     }
 
     /// <summary>
-    /// 状态转移也记一条历史，**并把生效时刻带上**。
-    ///
-    /// <para>
-    /// 这是三时刻链的中段在宿主侧的落点。以前 `Transition` 只改 attempt 状态，
-    /// 不写历史 ⇒ `ExecutionHistoryEntry` 里没有"效果何时发生"这个事实，
-    /// 于是规划侧只能把它猜成提交时刻或者留未知——而两者都不是事实。
-    /// </para>
+    /// 状态转移记一条历史，并带上生效时刻。
     /// </summary>
+    /// <remarks>
+    /// 生效时刻是执行历史三时刻的中段。只由这里写历史，规划侧才能拿到"效果何时发生"。
+    /// </remarks>
     private void RecordTransition(in ActionAttempt attempt, ActionAttemptState state, ContractErrorCode evidence, long effectiveAtMs)
     {
         Record(new(
@@ -297,20 +268,8 @@ internal sealed class AttemptLedger
     private void Record(ExecutionHistoryEntry entry)
     {
         // 容量满丢最旧并推进截断窗口（供作者判断"查不到 ≠ 没发生"）。
-        //
-        // 这里只做"取更大值"这一件事，不再加"时间戳为 0 / 为负就跳过"的守卫。两个理由：
-        // 一，那个守卫修不了这个字段真正会坏的方式——截断窗口停滞的成因是**写进来的时刻本身是 0**
-        // （分离结算曾经把 `default(CombatFrame)` 的 0 当成结算时刻），守卫只会把它掩盖成"还没截断过"，
-        // 正是它该报警的时候；成因已经在 CombatScheduler.BeginDetachedSettlement 那里修掉了。
-        // 二，时间戳的合法域里没有"缺失"这个取值：整条调度链的时刻来自 `frame.Header.SampledAtMs`
-        // （插件启动以来的单调毫秒，非负），attempt 必须先有一帧才可能存在。所以这里既不需要负数钳制，
-        // 也不需要"0 表示没有"这种约定——`CutoffMs` 的 0 只说明"还没裁剪过"，它从不参与数值比较。
-        //
-        // 为什么写成 `Math.Max` 而不是直接赋值：**这是一个水位，不是当前队头**。今天窗口里的时刻恰好
-        // 也是按插入序递增的（`Expire`/`CancelSubmitted`/`Correlate` 传进来的都是当帧或更晚的时刻），
-        // 所以两种写法结果一样、`Max` 一次也不生效；它只在"有调用方把更旧的帧交进结算"时才开始起作用
-        // ——今天没有这样的调用方（`Stop(rotation, frame)` 的唯一生产调用者传的是 `LastFrame`）。
-        // 也就是说它是**为将来那个调用方留的水位**，不是当下在防某个活着的失败模式。
+        // `CutoffMs` 取 Math.Max：它是水位，不是当前队头；0 只表示还没裁剪过。
+        // 时间戳合法域内没有"缺失"：整条链的时刻来自单调非负的 `frame.Header.SampledAtMs`。
         if (_history.Count == _historyCapacity)
             _historyCutoffMs = Math.Max(_historyCutoffMs, _history.Oldest.OccurredAtMs);
         _history.Add(entry);
@@ -323,22 +282,18 @@ internal sealed class AttemptLedger
         if (attempt.State != ActionAttemptState.Submitted)
             return;
         _attempts[index] = attempt with { State = state };
-        // 三时刻的中段在这里落地：生效时刻随这条状态转移记录一起进历史，
-        // 否则规划侧只能猜（P2-WP5 的宿主侧缺口）。
+        // 生效时刻随这条状态转移记录一起进历史，否则规划侧只能猜。
         RecordTransition(attempt, state, evidence, effectiveAtMs);
         onTransitioned(index, state, evidence);
     }
 
-    // 事件 → attempt 的关联（计划 §5.4 的第一个宿主回归）。
+    // 事件 → attempt 的关联。
     //
-    // **旧实现按 `attempt.TargetObjectId is null || item.TargetObjectId is null || 相等` 通配**：
-    // 只要有一侧没写目标就当成"可能匹配"，于是一个同 batch 里针对 A 目标的失败事件，
-    // 可以去结算那条其实是打给 B 目标、只是 target 恰好缺失的 attempt——两发不同的动作互相串单。
-    // null 有时是**合法缺信息**（地面目标、宿主解析不出 ObjectId），所以不能一律拒绝；
-    // 这里的策略是**先精确、后退一步且必须唯一**：
-    //   ① 先找目标完全相等（两侧都非 null 且相等）的候选——有就直接用，歧义为零；
-    //   ② 没有精确候选时，才允许"至少一侧缺目标"的候选，且**必须恰好一个**，
-    //      两个以上就返回 -1 不猜（`Correlate` 会把它记成 `External`，那正是"我没法归因"该有的样子）。
+    // 目标缺失可能是合法缺信息（地面目标、宿主解析不出 ObjectId），不能一律拒绝。
+    // 策略是先精确、后退一步且必须唯一：
+    //   ① 目标完全相等（两侧都非 null 且相等）的候选有就直接用；
+    //   ② 没有精确候选时，才接受"至少一侧缺目标"的候选，且必须恰好一个；
+    //      两个以上返回 -1 不猜（`Correlate` 记为 `External`）。
     private int FindMatchingAttempt(CombatEvent item, ReadOnlySpan<CombatEvent> batch, long epoch)
     {
         var exact = -1;

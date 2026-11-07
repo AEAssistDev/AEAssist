@@ -3,15 +3,15 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 时间轴上一个窗口里"打不了"的种类。三个标志**正交**，可以同时成立：
+/// 时间轴上一个窗口里"打不了"的种类。三个标志正交，可以同时成立：
 ///
 /// * <see cref="Untargetable"/>：目标不可选中（Boss 上天/离场）。帧里该实体的 `IsTargetable` 变 false，
 ///   提交一律 `TargetResolutionFailed`——这是"看不见"。
-/// * <see cref="Invulnerable"/>：能选中、能提交，但**伤害事件不成立**（伤害账、威力账都不动）。
+/// * <see cref="Invulnerable"/>：能选中、能提交，但伤害事件不成立（伤害账、威力账都不动）。
 ///   这是"打了没用"，与"看不见"是两件事：前者是选择的错，后者不是。
 /// * <see cref="ActionLocked"/>：玩家自己动不了（被锁/演出）。所有动作报不就绪，提交失败。
 ///
-/// 为什么分成三个而不是一个"Boss 不可打"：它们对策略的**含义**不同——上天时按 GCD 停手是零损失，
+/// 为什么分成三个而不是一个"Boss 不可打"：它们对策略的含义不同——上天时按 GCD 停手是零损失，
 /// 免疫时停手才有价值（打出去的动作会被吞掉），锁行动时根本轮不到选择。训练信号要能分开这三件事，
 /// 否则"在免疫里打了一发"和"在天上按了一发"会被记成同一种丢分。
 /// </summary>
@@ -32,13 +32,13 @@ public enum FightWindow : byte
 
     /// <summary>
     /// 玩家死亡 / 等待复活。对"能不能打"的含义与 <see cref="ActionLocked"/> 相同，
-    /// **额外的语义只在进入窗口的那一刻发生一次**：清掉玩家身上的状态（buff / 歌 / proc）并把量谱
-    /// 打回初值，**复唱表不动**。需求里那句"死亡清 buff 不清 CD"就是这个标志。
+    /// 额外的语义只在进入窗口的那一刻发生一次：清掉玩家身上的状态（buff / 歌 / proc）并把量谱
+    /// 打回初值，复唱表不动。需求里那句"死亡清 buff 不清 CD"就是这个标志。
     /// </summary>
     PlayerDead = 8,
 }
 
-/// <summary>时间轴上一段窗口。<see cref="EndMs"/> 是**开区间**：`[StartMs, EndMs)`。</summary>
+/// <summary>时间轴上一段窗口。<see cref="EndMs"/> 是开区间：`[StartMs, EndMs)`。</summary>
 /// <param name="StartMs">窗口开始（模拟毫秒，含）。</param>
 /// <param name="EndMs">窗口结束（模拟毫秒，不含）。</param>
 /// <param name="Window">这段窗口里"打不了"的种类。</param>
@@ -49,17 +49,17 @@ public readonly record struct FightSegment(long StartMs, long EndMs, FightWindow
 }
 
 /// <summary>
-/// 一场战斗的外部时间轴：**什么时候不能打**写成数据，与权重、与职业都无关。
+/// 一场战斗的外部时间轴：什么时候不能打写成数据，与权重、与职业都无关。
 ///
 /// 它取代的是"把机制写成代码"的路子——那样每换一场战斗就要改一次推演。这里是纯数据：
 /// 世界在 `Advance` 时按它翻转目标的可选中位、免疫与锁行动，并顺手记下"被迫空转"与
 /// "免疫"的累计时长（`SimulatedCombatWorld.ForcedIdleMs` / `InvulnerableMs`）。
 ///
-/// **它首先是环境的机制**：世界按它翻转目标的可选中位、免疫与锁行动，并记下"被迫空转"与
-/// "免疫"的累计时长。策略**不会自己读到这张表**——它能拿到的只有帧里的事实（目标还能不能选中、
-/// 这个动作放不放得出去），以及玩家/插件**额外喂给它的**一份等价时间轴
-/// （`AEAssist.ACR.BardAI` 的 `BardTimeline`，P7）。两者的区别是本质的：前者是"看得见"，
-/// 后者是"知道未来"，而"知道未来值多少"正是免疫窗口要量的事（§24）。
+/// 它首先是环境的机制：世界按它翻转目标的可选中位、免疫与锁行动，并记下"被迫空转"与
+/// "免疫"的累计时长。策略不会自己读到这张表——它能拿到的只有帧里的事实（目标还能不能选中、
+/// 这个动作放不放得出去），以及玩家/插件额外喂给它的一份等价时间轴
+/// （`AEAssist.ACR.BardAI` 的 `BardTimeline`）。两者的区别是本质的：前者是"看得见"，
+/// 后者是"知道未来"，而"知道未来值多少"正是免疫窗口要量的事。
 /// </summary>
 public sealed class FightSchedule
 {
@@ -71,7 +71,7 @@ public sealed class FightSchedule
     /// <summary>按开始时间升序、互不重叠地声明若干窗口。</summary>
     /// <param name="segments">窗口列表（会复制一份，调用方之后改自己的列表不影响这里）。</param>
     /// <param name="lengthMs">
-    /// 这场战斗的**总时长**（0 = 未声明，由调用方按最后一个窗口推）。它是战斗数据的一部分：
+    /// 这场战斗的总时长（0 = 未声明，由调用方按最后一个窗口推）。它是战斗数据的一部分：
     /// "打到什么时候"与"什么时候打不了"是两条独立的事实，混成一个会让"最后一段窗口之后还有
     /// 三分钟"的场次被截断（生成的场次就踩过这个坑，见 `FightSchedules.Generated`）。
     /// </param>
@@ -162,20 +162,20 @@ public sealed class FightSchedule
     }
 
     /// <summary>
-    /// `[fromMs, toMs)` 里**被迫空转**的时长：不可选中、被锁行动、或死亡。
+    /// `[fromMs, toMs)` 里被迫空转的时长：不可选中、被锁行动、或死亡。
     ///
     /// 免疫不算：那段时间手是自由的、GCD 也在转，选择本身仍然存在——它只是白费。
     /// 把免疫算进空转会让"在免疫里打了一发"看起来像"被系统按住"，罚错方向。
-    /// 死亡**算**：躺着的那几秒不是策略的选择（复活后重新起手才是）。
+    /// 死亡算：躺着的那几秒不是策略的选择（复活后重新起手才是）。
     /// </summary>
     public long ForcedIdleMs(long fromMs, long toMs) =>
         CoveredMs(FightWindow.Untargetable | FightWindow.ActionLocked | FightWindow.PlayerDead, fromMs, toMs);
 
-    /// <summary>`[fromMs, toMs)` 里**伤害作废**的时长（免疫窗口）。</summary>
+    /// <summary>`[fromMs, toMs)` 里伤害作废的时长（免疫窗口）。</summary>
     public long InvulnerableMs(long fromMs, long toMs) =>
         CoveredMs(FightWindow.Invulnerable, fromMs, toMs);
 
-    /// <summary>`[fromMs, toMs)` 里**能正常输出**的时长。</summary>
+    /// <summary>`[fromMs, toMs)` 里能正常输出的时长。</summary>
     public long ActiveMs(long fromMs, long toMs) => toMs - fromMs - ForcedIdleMs(fromMs, toMs);
 
     /// <summary>一行摘要（日志与报告共用）。</summary>

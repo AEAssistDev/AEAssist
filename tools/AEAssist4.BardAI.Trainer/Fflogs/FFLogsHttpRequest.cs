@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一次 HTTP 请求的纯值形状。**body 是字符串而不是流**：GraphQL 与 OAuth 的请求体都很小，
+/// 一次 HTTP 请求的纯值形状。body 是字符串而不是流：GraphQL 与 OAuth 的请求体都很小，
 /// 用流只会让替身难写；真机上 `HttpClientTransport` 负责把它编码成 UTF-8。
 /// </summary>
 /// <param name="Uri">目标地址。</param>

@@ -6,7 +6,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `fflogs-v2-schedule`：从**一份 v2 缓存数据集**生成 boss 轴草稿（schema 2）。
+/// `fflogs-v2-schedule`：从一份 v2 缓存数据集生成 boss 轴草稿（schema 2）。
 /// 它只做单份 parse 的保守草稿：cast gap 找停手、damage 事件剔除“其实还在打”的 gap，
 /// 目标表留空并在 `unresolved` 里写明 v2 actor 表没有 DataId。top-20 共识由调用方交叉多份草稿。
 /// </summary>

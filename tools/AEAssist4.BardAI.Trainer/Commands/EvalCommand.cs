@@ -32,12 +32,12 @@ internal static class EvalCommand
 
     // ---- eval 的可选门（S6b）----
 
-    // 判门的**纯函数**：给了 `--fail-below` 且分数严格小于门限 → 1（相等通过），否则 0。
+    // 判门的纯函数：给了 `--fail-below` 且分数严格小于门限 → 1（相等通过），否则 0。
     // 只回答"过不过"，不打印；打印在 `ReportFailBelow` 里，单测直接调这一条。
     internal static int FailBelowExitCode(double? failBelow, double score) =>
         failBelow is { } floor && score < floor ? 1 : 0;
 
-    // 报完分数**之后**才判门：不过就打一行人话（分数、门限、判定来源），然后返回 1。
+    // 报完分数之后才判门：不过就打一行人话（分数、门限、判定来源），然后返回 1。
     // 这里只写一行，不抛异常——脚本要的是退出码，不是栈。
     private static int ReportFailBelow(CliOptions options, string scoreName, double score)
     {
@@ -97,7 +97,7 @@ internal static class EvalCommand
             PrintLeadTime(merged);
             WriteLeadTimeJson(options, merged);
         }
-        // 门在**报完分数之后**判：先让人看见数，再看退出码。
+        // 门在报完分数之后判：先让人看见数，再看退出码。
         return ReportFailBelow(options, "average objective", average);
     }
 
@@ -106,7 +106,7 @@ internal static class EvalCommand
     private static int EpisodeScenarioWorkers(CliOptions options) =>
         Math.Clamp(options.Threads, 1, Environment.ProcessorCount);
 
-    // `--suite` 的场次解析是 `eval` 与 `eval kpi` 的**同一份**映射：两边各写一份会让同名的
+    // `--suite` 的场次解析是 `eval` 与 `eval kpi` 的同一份映射：两边各写一份会让同名的
     // "selection" 跑出不同的场次。未知名字当场抛，不静默退回默认集。
     // `reference` 是 C4 的三副本参考集（只服务 A7 的 KPI 只读门，不是选优尺子）。
     internal static EpisodeScenario[] ResolveSuite(CliOptions options, string suiteName) =>
@@ -121,9 +121,9 @@ internal static class EvalCommand
                 $"Unknown --suite '{suiteName}' (expected train|heldout|selection|reference|death)."),
         };
 
-    // 场次族评测：**报均值与跨度，不报单点**。一个改进如果在某一场上赚 2%、另一场上亏 1.9%，
+    // 场次族评测：报均值与跨度，不报单点。一个改进如果在某一场上赚 2%、另一场上亏 1.9%，
     // 单点报告会把它写成"赚 2%"；这里给的是"平均 + 最差"，那才是一个策略的属性。
-    // `--against=path` 做**配对**比较（同一批场次、同一顺序），差值比绝对值更能说明问题。
+    // `--against=path` 做配对比较（同一批场次、同一顺序），差值比绝对值更能说明问题。
     private static int Suite(CliOptions options, string suiteName, SimulatedProcScript? procScript)
     {
         var scenarios = ResolveSuite(options, suiteName);
@@ -196,7 +196,7 @@ internal static class EvalCommand
             WriteLeadTimeJson(options, merged);
         }
 
-        // `eval --suite=...` 的门判的是**聚合分**（`--fail-below` 与单个场景的 average 无关）。
+        // `eval --suite=...` 的门判的是聚合分（`--fail-below` 与单个场景的 average 无关）。
         return ReportFailBelow(options, "aggregate objective", aggregate);
     }
 

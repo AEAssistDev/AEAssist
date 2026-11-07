@@ -5,37 +5,37 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// **文档里的 `file:line` 引用能不能被机器核对。**
+// 文档里的 `file:line` 引用能不能被机器核对。
 //
 // 这条网兑现的是 `docs/conventions/documentation.md` 那句"脱节可以被机器核对"：仓库里每一处
 // `` `路径.ext:行号` `` 引用的文件都必须存在、行号都必须落在该文件范围内。行号会随代码失效，
 // 而失效的行号指向已改动的代码——那正是"此处需重新核对"的信号，所以它是断言，不是提示。
 //
-// **S04 建成时它是红的**（首跑 7 处：`Scheduling/AGENTS.md` 对 `CombatScheduler.cs` 整表偏移、
-// `Authoring/AGENTS.md` 对 `RotationUiService.cs` 单调偏移、已删子系统残留…）。S05 用那份清单把文档
-// 修到了全绿——**现在这条网是绿的，任何一处新的对不上都会让它红**。
+// 首跑时它是红的（7 处：`Scheduling/AGENTS.md` 对 `CombatScheduler.cs` 整表偏移、
+// `Authoring/AGENTS.md` 对 `RotationUiService.cs` 单调偏移、已删子系统残留…）。那份清单被用来把文档
+// 修到了全绿——现在这条网是绿的，任何一处新的对不上都会让它红。
 //
-// **三层**（S22 补齐后）：
+// 三层：
 //   ① 硬：`` `path:NN` `` 的文件存在、行号不越界（`EveryMarkdownFileAndLineReferenceResolves`）。
 //   ② 软：标识符要落在它被引用的那一行 ±15 行内（`NamedTypeAppearsNearTheCitedLine`）。默认只出报告，
 //      `$env:DOC_REFERENCE_SOFT=1` 时判红（CI 里开着）。
 //   ③ 硬：裸 `` `:NN` ``——同一行里点名了唯一一个文件时，行号不得越过该文件末尾
 //      （`AnchoredBareLineReferencesStayWithinTheirFile`）。
 //
-// **第二层为什么要有三种形状**：它以前只认「`` `Ident` `` 紧跟（`` `path:NN` ``）」一种。S07/S08 的复核
+// 第二层为什么要有三种形状：它早先只认「`` `Ident` `` 紧跟（`` `path:NN` ``）」一种。复核
 // 做过一次对抗性验证：把 `Submit` 的 `:551` 改成 `:620`、`MatchesHeld` 的 `:642` 改成 `:400`，
-// **三条网全绿**——因为那两处的写法是"标识符与引用之间夹一个字"和"引用在标识符前面"，根本不在覆盖面内。
+// 三条网全绿——因为那两处的写法是"标识符与引用之间夹一个字"和"引用在标识符前面"，根本不在覆盖面内。
 // 现在同一行内、两者之间不夹第三个反引号片段、间隔 ≤6 个字符就算一对，两个方向都认。
 //
-// **第三层为什么是硬项**：AGENTS.md 里绝大多数引用是"本行开头点名文件、后面一串 `:NN`"，
-// 而第①层只认"文件名和行号写在一起"的写法。S04 抓到的
+// 第三层为什么是硬项：AGENTS.md 里绝大多数引用是"本行开头点名文件、后面一串 `:NN`"，
+// 而第①层只认"文件名和行号写在一起"的写法。首跑抓到的
 // `CombatRoutineModule.cs:97-117`（该文件当时只有 76 行）正是前两层一处都抓不到的那一类：
-// 文件在、行号格式对、但那个文件根本没那么长。锚定规则**不猜**：一行里出现两个及以上文件就整行跳过。
+// 文件在、行号格式对、但那个文件根本没那么长。锚定规则不猜：一行里出现两个及以上文件就整行跳过。
 //
-// **不进 CI 的说法已过期**：`gate.yml` 的 Test 步骤带 `DOC_REFERENCE_SOFT: "1"`，三层都在跑。
+// 不进 CI 的说法已过期：`gate.yml` 的 Test 步骤带 `DOC_REFERENCE_SOFT: "1"`，三层都在跑。
 public sealed class DocReferenceTests
 {
-    // 排除清单。**每条都要有理由**，且**目录与文件分开写**：
+    // 排除清单。每条都要有理由，且目录与文件分开写：
     // 带尾斜杠的是整目录，不带的是点名文件。
     private static readonly string[] ExcludedPaths =
     [
@@ -50,8 +50,8 @@ public sealed class DocReferenceTests
         ".tmp/",
     ];
 
-    // 构建产物在**任何深度**都要跳过：`src/AEAssist4/obj/Release/generated/…` 里的生成文件不是源码，
-    // 却会被文档点名——按"整仓唯一后缀"匹配时它会冒充真身（S22 首跑有 3 处行号就是这么对到生成物上的）。
+    // 构建产物在任何深度都要跳过：`src/AEAssist4/obj/Release/generated/…` 里的生成文件不是源码，
+    // 却会被文档点名——按"整仓唯一后缀"匹配时它会冒充真身（首跑有 3 处行号就是这么对到生成物上的）。
     private static readonly string[] ExcludedSegments = ["bin", "obj", ".git"];
 
     // `` `App.cs:51-53` `` / `` `CombatScheduler.cs:457` `` 这一族。区间取末端（最松的那个）。
@@ -65,7 +65,7 @@ public sealed class DocReferenceTests
         "`(?<body>[^`\r\n]+)`",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    // 带行号的文件引用（code span 的**整体**内容）：`RotationManager.cs:16`、`:16` 不在这一族里。
+    // 带行号的文件引用（code span 的整体内容）：`RotationManager.cs:16`、`:16` 不在这一族里。
     private static readonly Regex ReferenceBodyPattern = new(
         "^(?<path>[A-Za-z0-9_][A-Za-z0-9_./\\\\-]*\\.(?:cs|csproj|md|json|sln|yml|yaml|mmd|svg|html|ps1|txt|xml|props|targets|editorconfig))"
         + ":(?<line>[0-9]+(?:-[0-9]+)?)$",
@@ -81,13 +81,13 @@ public sealed class DocReferenceTests
         "^:(?<line>[0-9]+(?:-[0-9]+)?)$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    // 标识符：`Freeze`、`App.Resolve<T>`、`ICombatFrameSnapshotSource`。**不含空格与斜杠**。
+    // 标识符：`Freeze`、`App.Resolve<T>`、`ICombatFrameSnapshotSource`。不含空格与斜杠。
     private static readonly Regex IdentifierBodyPattern = new(
         "^[A-Za-z_][A-Za-z0-9_.<>,?\\[\\]]*$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    // 文本 id（`bard.use_burst`、`combat.enabled`）长得像标识符，但它是**拼出来的值**，不是代码里的名字：
-    // 全仓没有任何一处字面量，拿它去比"标称行附近有没有它"只会把行号判错（S22 首跑实测 1 处）。
+    // 文本 id（`bard.use_burst`、`combat.enabled`）长得像标识符，但它是拼出来的值，不是代码里的名字：
+    // 全仓没有任何一处字面量，拿它去比"标称行附近有没有它"只会把行号判错（首跑实测 1 处）。
     private static readonly Regex LocKeyPattern = new(
         "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -96,16 +96,16 @@ public sealed class DocReferenceTests
     // 再长就说不清它在修饰谁了。
     private const int MaxProseGap = 6;
 
-    // "标识符在前、引用在后"：紧挨着（`（` 这类一个字符）之外，只认**定位类连接词**——
+    // "标识符在前、引用在后"：紧挨着（`（` 这类一个字符）之外，只认定位类连接词——
     // 「`MatchesHeld` 判 `…:93`」。不认「`X` 读它（`X.cs:64`）」「`X` 靠的是（`….csproj:42`）」：
-    // 那里的引用说的是"X 在那一行做了某事"，而不是"X 就在那一行"，按 ±15 判只会造出假阳性（S22 首跑实测）。
+    // 那里的引用说的是"X 在那一行做了某事"，而不是"X 就在那一行"，按 ±15 判只会造出假阳性（首跑实测）。
     private static readonly Regex LeadingConnectorPattern = new(
         "^\\s*(?:判|在|位于|见|即|是)\\s*$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     // "引用在前、标识符在后"只认领属连接词：`` `CombatScheduler.cs:551` 的 `Submit` ``。
-    // **必须收窄**：文献里"（`Foo.cs:114-120`）；`GL.Viewport` 一律…"这种写法会把下一句的主语
-    // 误配成上一句的引用（S22 首跑 44 处对不上的行号里，这一族占了近一半）。
+    // 必须收窄：文献里"（`Foo.cs:114-120`）；`GL.Viewport` 一律…"这种写法会把下一句的主语
+    // 误配成上一句的引用（首跑 44 处对不上的行号里，这一族占了近一半）。
     private static readonly Regex TrailingConnectorPattern = new(
         "^\\s*的\\s*$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -136,7 +136,7 @@ public sealed class DocReferenceTests
                 if (target is null && ambiguousMatch)
                 {
                     // 路径后缀在仓库里不唯一：读者靠上下文认，机器不去猜。
-                    // **不计入失败**，但计数要报出来——这个数突然涨说明有人在写靠猜的引用。
+                    // 不计入失败，但计数要报出来——这个数突然涨说明有人在写靠猜的引用。
                     ambiguous++;
                     continue;
                 }
@@ -167,7 +167,7 @@ public sealed class DocReferenceTests
         report.AppendLine(
             $"扫了 {scannedFiles} 份 .md、{scannedReferences} 处 file:line，其中 {problems.Count} 处对不上"
             + $"（另有 {ambiguous} 处裸文件名在仓库里不唯一，未计入）。");
-        // 失败清单要能整份导出（S05 就是照着它修）：`$env:DOC_REFERENCE_REPORT_LIMIT = 500` 即可放宽。
+        // 失败清单要能整份导出：`$env:DOC_REFERENCE_REPORT_LIMIT = 500` 即可放宽。
         var limit = ReportLimit();
         foreach (var problem in problems.Take(limit))
             report.AppendLine("  " + problem);
@@ -179,11 +179,11 @@ public sealed class DocReferenceTests
 
     // 第二层（软）：`Ident`（`Path.cs:NN`）里的标识符要落在标称行 ±15 行内。
     //
-    // 硬项答"引用的文件还在不在、行号有没有越界"，这一条答"指向的那一行**还是不是它**"——后者才是
-    // "改代码把文档行号推偏"的唯一机械抓手：S02 复核抓出的那 7 处全是这一类（文件在、行号不越界，
+    // 硬项答"引用的文件还在不在、行号有没有越界"，这一条答"指向的那一行还是不是它"——后者才是
+    // "改代码把文档行号推偏"的唯一机械抓手：复核抓出的那 7 处全是这一类（文件在、行号不越界，
     // 只是指向了别的东西），硬项一处都抓不到。
     //
-    // **默认只产出报告、不判红**：同一段代码里搬几行就会破，直接判红会让每次重构都陪一大片文档改动。
+    // 默认只产出报告、不判红：同一段代码里搬几行就会破，直接判红会让每次重构都陪一大片文档改动。
     // 要看全量清单就 `$env:DOC_REFERENCE_SOFT = 1` 跑一次——它会把每一处对不上连"该出现的标识符"一起列出来。
     [Fact]
     public void NamedTypeAppearsNearTheCitedLine()
@@ -218,8 +218,8 @@ public sealed class DocReferenceTests
                     // 文件不存在 / 裸文件名不唯一：硬项已经报过，这一层不重复。
                     if (target is null) continue;
 
-                    // 区间引用（`…cs:132-158`）按**整段**判：标识符落在区间里任何一处都算对。
-                    // 只按首端 ±15 判会把"区间里靠后的那一行"判成对不上（S22 首跑实测 3 例）。
+                    // 区间引用（`…cs:132-158`）按整段判：标识符落在区间里任何一处都算对。
+                    // 只按首端 ±15 判会把"区间里靠后的那一行"判成对不上（首跑实测 3 例）。
                     var lines = File.ReadAllLines(target);
                     var firstCitedLine = FirstLineOf(lineRange);
                     // 越界同样归硬项。
@@ -280,9 +280,9 @@ public sealed class DocReferenceTests
             Assert.True(drifted.Count == 0, report.ToString());
     }
 
-    // 配对逻辑自己的网：三种形状**真的**被认出来、三种不该配的**真的**没配上。
+    // 配对逻辑自己的网：三种形状真的被认出来、三种不该配的真的没配上。
     //
-    // 判据用合成文本而不是活树——活树里「夹散文」这种形状当前一处都没有（S22 实测），
+    // 判据用合成文本而不是活树——活树里「夹散文」这种形状当前一处都没有（实测），
     // 若拿活树当自检，"这种形状已经悄悄失效"永远看不出来。
     [Fact]
     public void ThePairingRecognizesEveryShapeAndRejectsTheWeakOnes()
@@ -293,12 +293,12 @@ public sealed class DocReferenceTests
         Assert.Equal(1, tight[0].Kind);
         Assert.Equal("RotationManager.cs", tight[0].Path);
 
-        // ② 夹定位连接词：「`MatchesHeld` 判 `…:642`」——S07 复核指出了这种写法以前不在覆盖面内。
+        // ② 夹定位连接词：「`MatchesHeld` 判 `…:642`」——复核指出了这种写法不在覆盖面内。
         var prose = PairLine("`MatchesHeld` 判 `Modules/CombatRoutine/AGENTS.md:642` 那句话");
         Assert.Single(prose);
         Assert.Equal(2, prose[0].Kind);
 
-        // ③ 引用在前：S07 复核的第二个反例。
+        // ③ 引用在前：复核的第二个反例。
         var trailing = PairLine("`CombatScheduler.cs:551` 的 `Submit` 是唯一入口");
         Assert.Single(trailing);
         Assert.Equal(3, trailing[0].Kind);
@@ -313,16 +313,16 @@ public sealed class DocReferenceTests
         Assert.Empty(PairLine("前缀 `bard` + 键 `use_burst` → 标签键 `bard.use_burst`（`UiControls.cs:26`）"));
     }
 
-    // 第三层（硬）：裸 `` `:NN` `` 绑到"**同一句**里点名的那唯一一个文件"，断言行号不越过文件末尾。
+    // 第三层（硬）：裸 `` `:NN` `` 绑到"同一句里点名的那唯一一个文件"，断言行号不越过文件末尾。
     //
-    // 锚定规则**只认一种解释**：在同一句话里（`。；！？` 之间），这一处 `:NN` **前面**出现过的
+    // 锚定规则只认一种解释：在同一句话里（`。；！？` 之间），这一处 `:NN` 前面出现过的
     // 文件名（反引号里、带扩展名）去重后恰好一个，那个行号就属于它。两个及以上、或者一个都没有，
     // 整句跳过并计数——跳过数远比命中数高说明这份文档的写法变了，而不说明"没有对不上"。
     //
-    // **为什么按句而不是按行**：AGENTS.md 的条目是一条长行、里面有好几个句子，句与句之间的主语会换。
+    // 为什么按句而不是按行：AGENTS.md 的条目是一条长行、里面有好几个句子，句与句之间的主语会换。
     // 首版按整行取"唯一那个文件"，于是「…只有真 `RotationManager` + 真 ALC 才给得出。
     // Task 1.4 的三条（`AThrowingOnEnterFailsSelectionAndAttemptsOneExit` `:213`…）」把后面那句的行号
-    // 全锚到了行首那个短文件上——20 处越界里 12 处是这一种（S22 实测）。
+    // 全锚到了行首那个短文件上——20 处越界里 12 处是这一种（实测）。
     [Fact]
     public void AnchoredBareLineReferencesStayWithinTheirFile()
     {
@@ -352,7 +352,7 @@ public sealed class DocReferenceTests
                 {
                     if (!BareLineBodyPattern.IsMatch(span.Body)) continue;
 
-                    // 同一句里、这一处 `:NN` **前面**的文件名。句子边界只看句末标点：
+                    // 同一句里、这一处 `:NN` 前面的文件名。句子边界只看句末标点：
                     // 这一段是给"文件在前、行号在后"的写法用的，允许在反引号外面夹散文。
                     var sentenceStart = SentenceStart(line, span.Start);
                     var files = new List<string>();
@@ -431,7 +431,7 @@ public sealed class DocReferenceTests
 
     // ── 行内片段 ────────────────────────────────────────────────────
 
-    // 一个行内 code span 在**这一行**里的位置与内容。位置用来量"标识符与引用隔了几个字"。
+    // 一个行内 code span 在这一行里的位置与内容。位置用来量"标识符与引用隔了几个字"。
     private readonly record struct CodeSpan(string Body, int Start, int End);
 
     private static List<CodeSpan> CodeSpans(string line)
@@ -467,8 +467,8 @@ public sealed class DocReferenceTests
 
     // 一行里能配出来的（标识符, 引用）对，`Kind` 1 = 紧跟 / 2 = 夹定位连接词 / 3 = 引用在前。
     //
-    // **抽成纯函数是为了让配对逻辑本身能被测**：三种形状在活树里的分布会变，拿"活树里恰好有几处"
-    // 当自检是脆的——S22 首轮实测「夹散文」在活树上已经 0 处，光靠活树永远发现不了它已经坏了。
+    // 抽成纯函数是为了让配对逻辑本身能被测：三种形状在活树里的分布会变，拿"活树里恰好有几处"
+    // 当自检是脆的——活树里「夹散文」实测已经 0 处，光靠活树永远发现不了它已经坏了。
     private static List<(string Identifier, string Path, string LineRange, int Kind)> PairLine(string line)
     {
         var pairs = new List<(string, string, string, int)>();
@@ -523,7 +523,7 @@ public sealed class DocReferenceTests
     // 在标称行附近找这个标识符时要试的几种写法。
     //
     // 泛型那一族（`` `IEnumerable<IFrameworkUpdate>` ``）在代码里几乎不会连着写全：往往只出现
-    // `IFrameworkUpdate`。整串 `Contains` 会假红，而**只**拿内部片段去比又会宽得没边（`IEnumerable`
+    // `IFrameworkUpdate`。整串 `Contains` 会假红，而只拿内部片段去比又会宽得没边（`IEnumerable`
     // 在哪个用到集合的文件里都出现），所以只有整串带 `<` 时才补内部片段，且片段至少 8 个字符
     // （`int` 这种泛型实参不许当判据）。
     private static List<string> IdentifierCandidates(string identifier)
@@ -609,7 +609,7 @@ public sealed class DocReferenceTests
     }
 
     // 引用的路径可能相对文档所在目录（AGENTS.md 里常见），也可能相对仓库根（docs/ 与 plans 里常见）。
-    // 两种都试，命中哪个算哪个——**不做启发式猜测**，只认"这个文件真的存在"。
+    // 两种都试，命中哪个算哪个——不做启发式猜测，只认"这个文件真的存在"。
     private static string? Resolve(string root, string document, string cited)
     {
         var normalized = cited
@@ -626,7 +626,7 @@ public sealed class DocReferenceTests
     }
 
     // 目录文档里的写法是"相对被描述的那个目录"：`MemApiAction.cs:99`、`Hotkeys/Captured.cs:12`、
-    // `Modules/CombatRoutine/RotationPanel.cs:134`。机器没有那个上下文，于是按**路径后缀**认：
+    // `Modules/CombatRoutine/RotationPanel.cs:134`。机器没有那个上下文，于是按路径后缀认：
     // 全仓里以这一段结尾的文件恰好一个时算命中。不唯一就不猜（`ambiguous` 计数报出来）。
     private static string? ResolveBySuffix(Dictionary<string, List<(string Relative, string Full)>> byName, string cited, out bool ambiguous)
     {
@@ -667,14 +667,14 @@ public sealed class DocReferenceTests
         return index;
     }
 
-    // 区间取**末端**：`317-341` 引的是"到 341 为止"，检越界要按松的那个算。
+    // 区间取末端：`317-341` 引的是"到 341 为止"，检越界要按松的那个算。
     private static int LastLineOf(string range)
     {
         var dash = range.LastIndexOf('-');
         return int.Parse(dash >= 0 ? range[(dash + 1)..] : range, CultureInfo.InvariantCulture);
     }
 
-    // 区间取**首端**：软项问的是"标识符该在哪"，文档写区间时指的是"从这一行开始那一族"。
+    // 区间取首端：软项问的是"标识符该在哪"，文档写区间时指的是"从这一行开始那一族"。
     private static int FirstLineOf(string range)
     {
         var dash = range.IndexOf('-', StringComparison.Ordinal);

@@ -4,9 +4,9 @@ using AEAssist4.CombatRoutine.Ui;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 绑定派发的录制替身（S16）：记次数，也记每一发的 (名字, invokerKey)。
+// 绑定派发的录制替身：记次数，也记每一发的 (名字, invokerKey)。
 //
-// 三处调用点原先各持一份：两处只要计数（"这次没派发"用 0 断言），一处要比对派发序列。
+// 三处调用点共用：两处只要计数（"这次没派发"用 0 断言），一处要比对派发序列。
 // 合并取并集——只数次数的那边不看列表，行为不变；而"断言同一份 dispatch 序列"那条用例要的正是列表。
 internal sealed class RecordingDispatcher : IBindingDispatcher
 {

@@ -11,7 +11,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// AI 诗人包在**生产装配**下的验收：`CoreEntry.Initialize` + 真 `RotationManager` + 真
+// AI 诗人包在生产装配下的验收：`CoreEntry.Initialize` + 真 `RotationManager` + 真
 // `CombatRoutineService` + 真 ALC，只把帧来源/动作/时钟换成模拟世界。与 `SimulatorBardScenarioTests`
 // 的 `--combat-run` 是同一套装配，差别只有"选的 rotation"与"断言是这一版 AI 的基线"。
 //
@@ -22,16 +22,16 @@ public sealed class AiBardCombatRunTests
 {
     private const string AiRotationKey = "AEAssist.ACR.BardAI::ai.bard";
 
-    // 120 秒单目标跑道的验收阈值。**留了余量**：这里的装配多了一层服务
+    // 120 秒单目标跑道的验收阈值。留了余量：这里的装配多了一层服务
     //（死亡/过场/占用门、时间轴、发布器），不该指望逐位相同。
     //
-    // **理由必须留档，不许下次悄悄改回来。**
+    // 理由必须留档，不许下次悄悄改回来。
     //
     // 选招只有一个 owner：`BardPlanningKernel` + `PlanDeadlineSearch`，估值是 `BardRewardModel` 的
-    // **手写闭式**（`grep BardTuning|Weights src/AEAssist4.CombatRoutine.Ai/Planning src/AEAssist.ACR.BardAI/Bard` = 0 命中）。
+    // 手写闭式（`grep BardTuning|Weights src/AEAssist4.CombatRoutine.Ai/Planning src/AEAssist.ACR.BardAI/Bard` = 0 命中）。
     // 奖励模型里根本不存在训练权重，它不是"同一套打分换了个执行器"。
     //
-    // 读数 19 415 potency / 21 782 damage；差额来自两处**已知且已定位**的质量缺口，不是搜索没跑起来：
+    // 读数 19 415 potency / 21 782 damage；差额来自两处已知且已定位的质量缺口，不是搜索没跑起来：
     //   ① Iron Jaws 用了 11 次，而 45 秒 DoT / 120 秒战斗只需约 3 次 —— 每多发一次就是
     //      100 威力顶替 220 威力，约 -960。规划视界 `EventHorizonMs` 恰好 45 秒 = 一条 DoT，
     //      "提前刷新"的代价（丢掉剩余跳伤）落在视界之外，于是视界内的帐上它是接近免费的。

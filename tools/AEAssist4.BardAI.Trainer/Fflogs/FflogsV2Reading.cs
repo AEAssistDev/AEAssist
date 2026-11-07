@@ -3,7 +3,7 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一条**带证据等级**的读数：导入器把"这份 v2 数据到底读出了什么"逐条摊开给报告看，
+/// 一条带证据等级的读数：导入器把"这份 v2 数据到底读出了什么"逐条摊开给报告看，
 /// 而不是只产出一份安静的 JSONL。`Kind` 是机器可读的短标签（`repertoire` / `hawks-eye` / ...），
 /// `Detail` 是给人看的一句话（ASCII，控制台直接打）。
 /// </summary>

@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace AEAssist4.BardAI.Codegen;
 
-/// <summary>把 `facts.json` 生成 `Facts.g.cs`；只认 JSON，不引用医学/世界程序集。</summary>
+/// <summary>把 `facts.json` 生成 `Facts.g.cs`；只认 JSON，不引用业务/世界程序集。</summary>
 public static class FactsCodegen
 {
     public const string DefaultInput = "artifacts/codegen/facts.json";
@@ -251,9 +251,8 @@ public sealed record FactsGauge(
     FactsRepertoireMax RepertoireMax,
     double SongProcPerTick)
 {
-    // 以下都是**具名 init、默认"没写"**：facts.json 里缺一块时生成的表必须能表达"缺"，
-    // 不能静默落成 0（0 在量谱里都是合法值：0 ms 持续时间、0 层上限）。
-    // 负值在物理上不可能，所以用它当哨兵。
+    // 以下字段都是可选的具名 init：facts.json 缺一块时生成表必须能表达"缺"，
+    // 不能落成 0（0 在量谱里是合法值）。负值物理上不可能，用它当哨兵。
 
     /// <summary>战歌自身的判定节拍（毫秒）。-1 = 没写。</summary>
     public long SongProcIntervalMs { get; init; } = -1;

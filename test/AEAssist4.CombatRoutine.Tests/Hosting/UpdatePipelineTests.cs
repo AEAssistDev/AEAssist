@@ -97,7 +97,7 @@ public sealed class UpdatePipelineTests
         }
     }
 
-    // 排除按**类型**匹配，所以这三个必须各自是不同的类型——共用一个类会把三个一起排除掉。
+    // 排除按类型匹配，所以这三个必须各自是不同的类型——共用一个类会把三个一起排除掉。
     private sealed class KeptUpdate(List<string> calls) : RecordingUpdate("kept", 5, calls);
     private sealed class DroppedUpdate(List<string> calls) : RecordingUpdate("dropped", 3, calls);
     private sealed class LaterUpdate(List<string> calls) : RecordingUpdate("later", 7, calls);

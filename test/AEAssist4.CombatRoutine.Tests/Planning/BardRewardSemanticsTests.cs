@@ -8,7 +8,7 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 /// 收益模型的门（<c>docs/contracts/planner-v1.md</c> "收益与标签"）。
 ///
 /// <para>
-/// 这一组守的是两个**读数看起来完全正常**的违规：
+/// 这一组守的是两个读数看起来完全正常的违规：
 /// </para>
 /// <list type="bullet">
 /// <item><description><c>RewardOfTransition</c> 只算动作自身威力，漏掉被动累积（DoT 跳伤）。
@@ -18,7 +18,7 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 /// 只是策略会被安静地训练到低估爆发窗的方向。</description></item>
 /// </list>
 /// <para>
-/// 所以这里的判据都是**手算的绝对值**，不是"两次调用相等"：相等只能证明实现自洽，
+/// 所以这里的判据都是手算的绝对值，不是"两次调用相等"：相等只能证明实现自洽，
 /// 证明不了它算的是对的那个数。
 /// </para>
 /// </summary>
@@ -32,10 +32,10 @@ public sealed class BardRewardTests
     private const float BaseExpected = 1.02f;
 
     /// <summary>
-    /// **区间内的 DoT 跳数是按全局 3 秒相位数出来的，不是"一跳"。**
+    /// 区间内的 DoT 跳数是按全局 3 秒相位数出来的，不是"一跳"。
     ///
     /// <para>
-    /// 手算（<c>DotTickMs = 3000</c>，相位 0 ⇒ 跳伤落在 3000/6000/9000… 这些**绝对**时刻上；
+    /// 手算（<c>DotTickMs = 3000</c>，相位 0 ⇒ 跳伤落在 3000/6000/9000… 这些绝对时刻上；
     /// 快照在 0 毫秒锁定到增伤 ×1.0、期望发动率 ×1.0 ⇒ 每跳 20）：
     /// </para>
     /// <list type="bullet">
@@ -48,7 +48,7 @@ public sealed class BardRewardTests
     /// <para>
     /// <b>2026-11-04 起每跳不再乘团队支援窗系数</b>：窗口与世界侧 <c>DamageMultiplierFor</c> 同口径，
     /// 只在施加那一刻进快照（见 <see cref="PartySupportIsLockedIntoTheSnapshot"/>）。所以这里三个落点
-    /// （3000 在窗外、6000 与 9000 在 <c>[5 s, 25 s)</c> 内）**同价**，合计 60 而不是旧实现的 66——
+    /// （3000 在窗外、6000 与 9000 在 <c>[5 s, 25 s)</c> 内）同价，合计 60 而不是旧实现的 66——
     /// 那 6 点差额来自"每跳再乘一遍窗相位"，与"爆发窗里挂的 DoT 被算成 1.15×1.15"是同一个错。
     /// </para>
     /// </summary>
@@ -78,11 +78,11 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// **DoT 收益读的是施加那一刻锁定的快照，不是"当下的面板"。**
+    /// DoT 收益读的是施加那一刻锁定的快照，不是"当下的面板"。
     ///
     /// <para>
     /// 手算：锁定倍率 1.25、<c>(0, 3000]</c> 一跳、支援窗外 ⇒ <c>20 × 1.25 = 25</c>。
-    /// 然后把提供这份倍率的那个自身 buff 到期清掉，**同一区间**的读数必须**一字不变**——
+    /// 然后把提供这份倍率的那个自身 buff 到期清掉，同一区间的读数必须一字不变——
     /// 已挂上的 DoT 不会因为之后面板变了而改变每跳伤害。
     /// </para>
     /// <para>
@@ -110,13 +110,13 @@ public sealed class BardRewardTests
         Assert.Equal(1_250, expired.Enemies[0].Statuses[0].DotSnapshot.DamageMultiplierMilli);
         Assert.Equal(0, expired.Enemies[0].Statuses[0].DotSnapshot.LockedAtMs);
 
-        // 反向确认：改的是**快照**时才该变（1.0 ⇒ 20）。否则上一条"不变"可能只是"什么都没读"。
+        // 反向确认：改的是快照时才该变（1.0 ⇒ 20）。否则上一条"不变"可能只是"什么都没读"。
         var relockedToZero = StateWithCausticBite(multiplierMilli: 1_000, expiresAtMs: 45_000);
         Assert.Equal(20f, BardRewardModel.PassiveValueOver(relockedToZero, 0, 3_000), 3);
     }
 
     /// <summary>
-    /// **快照未锁定时收益是 <see cref="float.NaN"/>，不是按 1.0 算出来的数。**
+    /// 快照未锁定时收益是 <see cref="float.NaN"/>，不是按 1.0 算出来的数。
     ///
     /// <para>
     /// "没锁"与"锁到 1.0"必须是两个不同的状态：前者是"我不知道它按多少结算"，
@@ -124,7 +124,7 @@ public sealed class BardRewardTests
     /// 而状态、方案、读数全都看起来正常。
     /// </para>
     /// <para>
-    /// 判据取两条：确实是 NaN，**且**不等于"按 1.0 算出来的那个数"（20）——
+    /// 判据取两条：确实是 NaN，且不等于"按 1.0 算出来的那个数"（20）——
     /// 只断言 NaN 的话，一个在 NaN 与 20 之间摇摆的实现仍可能偶然通过。
     /// </para>
     /// </summary>
@@ -156,7 +156,7 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// **团队支援窗只进快照，不在每跳上再乘一遍。**
+    /// 团队支援窗只进快照，不在每跳上再乘一遍。
     ///
     /// <para>
     /// 这是 2026-11-04 用户定下「按实际生效价值 × 当前获得的所有 buff 的总增益算」之后
@@ -171,7 +171,7 @@ public sealed class BardRewardTests
     /// <c>1.15 × 1.15 = 1.32</c>，而真值只有 1.15。
     /// </para>
     /// <para>
-    /// 手算（一跳 20、快照倍率锁在 1.0）：三个区间**同价**，都等于 <c>跳数 × 20</c>。
+    /// 手算（一跳 20、快照倍率锁在 1.0）：三个区间同价，都等于 <c>跳数 × 20</c>。
     /// 特别钉住 <c>(4000, 6000]</c>：它的落点在窗内，旧实现会得到 23。
     /// </para>
     /// </summary>
@@ -196,7 +196,7 @@ public sealed class BardRewardTests
         Assert.Equal(40f, BardRewardModel.PassiveValueOver(state, 2_000, 8_000), 3);
         Assert.NotEqual(43f, BardRewardModel.PassiveValueOver(state, 2_000, 8_000), 3);
 
-        // ④ 窗系数确实存在于**另一处**：施加时锁进快照的那一份。
+        // ④ 窗系数确实存在于另一处：施加时锁进快照的那一份。
         //    把它写进快照（1150 千分比）就得到 23/跳——证明这条测试不是"把窗系数删了"，
         //    而是"它只在快照里出现一次"。
         var lockedInsideWindow = StateWithCausticBite(multiplierMilli: 1_150, expiresAtMs: 45_000);
@@ -204,7 +204,7 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// **支援窗在施加那一刻进快照**：同一发 DoT，窗内挂与窗外挂，每跳差 15%。
+    /// 支援窗在施加那一刻进快照：同一发 DoT，窗内挂与窗外挂，每跳差 15%。
     ///
     /// <para>
     /// 判的是 <see cref="BardMechanics.PlanStatusBonus.At"/> 的绝对值——它是内核里唯一
@@ -239,7 +239,7 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// **每个目标各自一份快照，跳伤相位是全局的、刷新不重置。**
+    /// 每个目标各自一份快照，跳伤相位是全局的、刷新不重置。
     ///
     /// <para>
     /// 三件事必须同时成立，缺一件都会让读数看起来正常而错：
@@ -307,7 +307,7 @@ public sealed class BardRewardTests
         // 从刷新起算的相位 (4000, 7000] 只有 2 跳 ⇒ 40，不是 60。
         Assert.NotEqual(40f, BardRewardModel.PassiveValueOver(relocked, 0, 9_000), 3);
 
-        // ④ **锁定了但倍率读不到**是第三种状态，与"未锁定"不同、与"锁到 1.0"更不同。
+        // ④ 锁定了但倍率读不到是第三种状态，与"未锁定"不同、与"锁到 1.0"更不同。
         //
         // 这种状态在真机上很常见：施加看得到（所以快照锁定、锁定时刻是真的），
         // 而面板那一刻读不到（所以倍率是 Unknown）。它必须读成未知——
@@ -325,11 +325,11 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// **算不出视界分时是 <see cref="float.NaN"/>，不是 <c>0</c>；算得出时确实是 0。**
+    /// 算不出视界分时是 <see cref="float.NaN"/>，不是 <c>0</c>；算得出时确实是 0。
     ///
     /// <para>
     /// 这一条是整轮的核心。<c>0</c> 的意思是"确实没有未来了"：它只在区间已经走完时成立
-    /// （剩余区间是空的，收益恰好是 0）。其余情形下"剩余部分值多少"取决于**还没做的决策**，
+    /// （剩余区间是空的，收益恰好是 0）。其余情形下"剩余部分值多少"取决于还没做的决策，
     /// 而函数拿到的是一个状态、不是一棵搜索树。
     /// </para>
     /// <para>
@@ -344,17 +344,17 @@ public sealed class BardRewardTests
         var kernel = new BardPlanningKernel(30_000);
         var state = kernel.CreateStart();
 
-        // **区间没走完 ⇒ 读到的是"已经挂上的被动收益"，不是一个占位的常量。**
+        // 区间没走完 ⇒ 读到的是"已经挂上的被动收益"，不是一个占位的常量。
         //
         // 这条测试原来断言 `IsNaN`。P3 第六次评审指出那个立场与契约矛盾：
-        // 契约说 `HorizonScore` 是"搜索区间**剩余部分**的收益（区间没走完时非零）"。
-        // 而一律 `NaN` 的直接后果是 **战斗在视界之前结束时教师交不出任何方案**
+        // 契约说 `HorizonScore` 是"搜索区间剩余部分的收益（区间没走完时非零）"。
+        // 而一律 `NaN` 的直接后果是 战斗在视界之前结束时教师交不出任何方案
         // （实测 `combatEnd=5000, h=12000` → `BudgetExhausted`，`unscored=330485`）。
         //
-        // 现在的实现只补**被动那部分**：`PassiveValueOver`（已挂 DoT 在剩余区间跳多少），
+        // 现在的实现只补被动那部分：`PassiveValueOver`（已挂 DoT 在剩余区间跳多少），
         // 它不取决于还没做的决策。而"未来动作能赚多少"仍然不填——那个立场没变。
         //
-        // 所以判据从"必须是 NaN"改成"必须**等于被动收益**"：
+        // 所以判据从"必须是 NaN"改成"必须等于被动收益"：
         // 一个挂上 DoT 的状态在剩余区间里必须读出正值，而裸状态的剩余被动收益确实是 0。
         var bareScore = kernel.HorizonScore(state, 30_000);
         Assert.Equal(0f, bareScore, 3);
@@ -369,7 +369,7 @@ public sealed class BardRewardTests
         var dotApplied = false;
         for (var index = 0; index < count; index++)
         {
-            // **必须挑一个真的挂 DoT 的动作。** 上一版只要求"带敌对目标"，
+            // 必须挑一个真的挂 DoT 的动作。 上一版只要求"带敌对目标"，
             // 于是它可能挑到重斩这类只给资源、不留跳伤的动作，`HorizonScore` 读 0
             // 与"被动收益没实现"分不开。这里直接按 1201（Stormbite）过滤。
             if (buffer[index].ActionId != 7_407 || buffer[index].Target.Enemy.IsNone)
@@ -417,11 +417,11 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// **档位威力必须真的进到奖励里**，不是只在内核里有一张表。
+    /// 档位威力必须真的进到奖励里，不是只在内核里有一张表。
     ///
     /// <para>
     /// 这条测试存在的理由是一次失败的自证：`BardPotencyScalingParityTests` 只验
-    /// <see cref="BardPotencyScalings.PotencyOf"/> 与世界侧一致，**不经过奖励模型**。
+    /// <see cref="BardPotencyScalings.PotencyOf"/> 与世界侧一致，不经过奖励模型。
     /// 把 `DirectRewardOf` 里的 `PotencyOf` 换回裸 `spec.Potency`，那一组照样全绿——
     /// 表是对的、没人用它。这正是 §32 记的"绕过被测层去验证那一层"的老陷阱。
     /// </para>
@@ -431,7 +431,7 @@ public sealed class BardRewardTests
     /// <list type="bullet">
     /// <item><description>绝峰箭（16496，事实表基础档 140）在灵魂之声 100 时
     /// <c>140 + 7 × (100 − 20) = 700</c>；没有这个量谱字段时退回 140；
-    /// 灵魂之声为 0（低于基准 20）时也退回 140，**不是** <c>140 − 7 × 20 = 0</c>。</description></item>
+    /// 灵魂之声为 0（低于基准 20）时也退回 140，不是 <c>140 − 7 × 20 = 0</c>。</description></item>
     /// <item><description>完美音调（7404，基础档 220）在诗心 3 层时 360、1 层时 100。</description></item>
     /// </list>
     /// </summary>
@@ -462,7 +462,7 @@ public sealed class BardRewardTests
     /// </summary>
     /// <remarks>
     /// 这条与 `BardDamageModifierParityTests` 成对：那条只验表对不对，把 `ProductAt` 从
-    /// `DirectRewardOf` 里摘掉时它**照样全绿**——表是对的、没人用。§32 与 §33 里那个陷阱
+    /// `DirectRewardOf` 里摘掉时它照样全绿——表是对的、没人用。§32 与 §33 里那个陷阱
     /// 已经踩过两次，所以这里判的是 `TransitionReward` 上的绝对值。
     ///
     /// 取 3 000 毫秒：支援窗是 `[5 s, 25 s)`，窗外系数恒 1.0，手算的威力可以直接比。
@@ -491,7 +491,7 @@ public sealed class BardRewardTests
         var both = StateWithSelfStatus(raging, BardDamageModifiers.RadiantFinale, stacks: 3, expiresAtMs: 20_000);
         Assert.Equal(280f * BaseExpected * 1.15f * 1.06f, BardRewardModel.TransitionReward(both, refulgent, 0, 3_000), 3);
 
-        // 过期之后不再乘。判据要挑**两个口径都不重叠**的时刻：支援窗是 [5 s, 25 s)，
+        // 过期之后不再乘。判据要挑两个口径都不重叠的时刻：支援窗是 [5 s, 25 s)，
         // 所以 3 000（窗外、buff 在）与 26 000（窗外、buff 已到期）可以干净对比；
         // 19 999 落在窗内 ×1.15，拿它验"buff 过期"会混进第二项。
         Assert.Equal(280f * BaseExpected * 1.15f * 1.06f, BardRewardModel.TransitionReward(both, refulgent, 0, 3_000), 3);
@@ -505,7 +505,7 @@ public sealed class BardRewardTests
     /// </summary>
     /// <remarks>
     /// 这条与 `BardRateModifierParityTests` 成对：那条只验表对不对，把 `MultiplierAt` 从
-    /// `DirectRewardOf` 里摘掉时它**照样全绿**——表是对的、没人用。§32 / §33 / 第六段
+    /// `DirectRewardOf` 里摘掉时它照样全绿——表是对的、没人用。§32 / §33 / 第六段
     /// 已踩过三次同一个陷阱，所以这里判的是 `TransitionReward` 上的绝对值。
     ///
     /// 取 3 000 毫秒：支援窗是 `[5 s, 25 s)`，窗外系数恒 1.0，手算的威力可以直接比。
@@ -588,7 +588,7 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// `Party` 只在支援窗内非零，且它是从直伤里**剥出来**的，不是额外加的一份。
+    /// `Party` 只在支援窗内非零，且它是从直伤里剥出来的，不是额外加的一份。
     /// </summary>
     /// <remarks>
     /// 判据用绝对量：窗外 `Party == 0`；窗内 `Party == Direct_ref × (1.15 − 1) / 1.15`。
@@ -615,7 +615,7 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// 固定状态上的**逐项对账**（P1.4）：三段各自等于它的独立来源，不是一个总数被拆成三段。
+    /// 固定状态上的逐项对账（P1.4）：三段各自等于它的独立来源，不是一个总数被拆成三段。
     /// </summary>
     /// <remarks>
     /// 与 <see cref="TransitionRewardSplitAlwaysSumsToTheTotal"/> 的区别：那条只守"加起来对"，
@@ -625,7 +625,7 @@ public sealed class BardRewardTests
     /// <item><description><c>Direct</c> 必须等于"同一发动作在支援窗外的价格"，即队伍那一份被剥掉之后剩下的本体。</description></item>
     /// <item><description><c>Party</c> 必须等于两者的差，而不是一个独立的估算。</description></item>
     /// </list>
-    /// 这三条一起把"拆账"钉成**同账换形**，而不是**第二个算子**。
+    /// 这三条一起把"拆账"钉成同账换形，而不是第二个算子。
     /// </remarks>
     [Fact]
     public void TransitionRewardSplitReconcilesEachSegmentAgainstItsOwnSource()

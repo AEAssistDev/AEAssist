@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 报告里的一个 actor（`masterData.actors` 的投影）。**`gameId` 是游戏内的 id**（职业/怪物 id），
+/// 报告里的一个 actor（`masterData.actors` 的投影）。`gameId` 是游戏内的 id（职业/怪物 id），
 /// `id` 才是事件里 `sourceID`/`targetID` 用的那个——两个都要：一个用来认职业，一个用来对事件。
 /// </summary>
 public sealed record FflogsActor

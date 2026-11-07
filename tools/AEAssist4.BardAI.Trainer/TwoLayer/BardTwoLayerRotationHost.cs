@@ -10,7 +10,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.BardAI.Trainer.TwoLayer;
 
 /// <summary>
-/// **生产形状的两层宿主**：把 <see cref="BardTwoLayerResolver"/> 包成调度器认识的 rotation 回调面。
+/// 生产形状的两层宿主：把 <see cref="BardTwoLayerResolver"/> 包成调度器认识的 rotation 回调面。
 ///
 /// <para>
 /// 与 <see cref="TwoLayerRoutineHost"/> 的区别是"谁做决定"：那个宿主直接把
@@ -19,7 +19,7 @@ namespace AEAssist4.BardAI.Trainer.TwoLayer;
 /// 影子对照必须用它，否则对照的是"简化臂 vs 影子臂"，而不是"生产装配 vs 影子臂"。
 /// </para>
 /// <para>
-/// **控制层必须由调用方共享**：`BardEpisodeRunner` 在每场开跑前把场景（关爆发 / 关 DoT / 禁用名单）
+/// 控制层必须由调用方共享：`BardEpisodeRunner` 在每场开跑前把场景（关爆发 / 关 DoT / 禁用名单）
 /// 写进它持有一份 <see cref="BardControl"/>，而 resolver 的约束生产链读的是同一个对象。
 /// 两份控制层会让"关掉爆发"这个场景在新链上完全不生效，`ControlViolations` 立刻非零。
 /// </para>

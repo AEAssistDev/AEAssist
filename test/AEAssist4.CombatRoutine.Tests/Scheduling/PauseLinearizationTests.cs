@@ -4,7 +4,7 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// M1：暂停是**线性化**的——只关"这一帧的新提交"，不撤销已经在途/已确认的账。
+// M1：暂停是线性化的——只关"这一帧的新提交"，不撤销已经在途/已确认的账。
 // 世界的 application（伤害/状态/复唱）在 `TryUseAction` 那一刻就落地了，暂停不碰世界；
 // 这里钉调度器这一侧：暂停帧里 `host.Request` 一次都不许发生。
 public class PauseLinearizationTests

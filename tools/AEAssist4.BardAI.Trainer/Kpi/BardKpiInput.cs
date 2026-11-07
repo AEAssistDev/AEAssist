@@ -6,7 +6,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// KPI 计算器的**唯一输入**：一场 episode 的场景 / 时间轴 / 世界记账 / 逐发轨迹 / A2 采样集。
+/// KPI 计算器的唯一输入：一场 episode 的场景 / 时间轴 / 世界记账 / 逐发轨迹 / A2 采样集。
 /// 计算器不读世界、不读时钟、不读文件，所以同一份输入重复算出的报告逐位相同。
 /// 正常路径走 <see cref="From"/>；测试可以直接用对象初始化器铺合成输入（每个属性都是 required init）。
 /// </summary>
@@ -62,7 +62,7 @@ public sealed class BardKpiInput
 
     /// <summary>
     /// 本输入算不了的指标：id → 原因。参考侧用它声明"这类事实日志里没有"，
-    /// 计算器把该指标换成 <see cref="BardKpiStatus.Untested"/> 并丢掉它的逐动作行——**不补 0**。
+    /// 计算器把该指标换成 <see cref="BardKpiStatus.Untested"/> 并丢掉它的逐动作行——不补 0。
     /// 顺序无关（按 id 查表）；出现报告里没有的 id 时 <see cref="BardKpiCalculator"/> 当场抛。
     /// </summary>
     public IReadOnlyDictionary<string, string> Unmeasured { get; init; } =
@@ -72,7 +72,7 @@ public sealed class BardKpiInput
     public IReadOnlyList<string> ApproximateNotes { get; init; } = [];
 
     /// <summary>
-    /// 本输入自带的未测说明：**不进指标行**，只追加到报告的未测清单。
+    /// 本输入自带的未测说明：不进指标行，只追加到报告的未测清单。
     /// 用于"这一条本来两侧都未测，但参考侧还知道一个世界侧读不到的事"（例如 Army's Muse 在日志里存在）。
     /// </summary>
     public IReadOnlyList<string> UntestedNotes { get; init; } = [];

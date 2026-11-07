@@ -5,7 +5,7 @@ using AEAssist4.CombatRoutine.Ai;
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 机制 profile 的**机读摘要**：这份研究口径对应哪张技能表、依据是什么、还有哪些机制没确认。
+/// 机制 profile 的机读摘要：这份研究口径对应哪张技能表、依据是什么、还有哪些机制没确认。
 /// <para>
 /// 它不是运行时真相：技能表仍是 <see cref="SimulatedActionSpecs.BardDefaults"/>，profile 只引用它并记录
 /// 证据与未确认项。`deployable=false` 的 profile 不能用于生产/训练，除非调用方显式选择研究模式
@@ -13,7 +13,7 @@ namespace AEAssist4.Simulation;
 /// </para>
 /// <para>
 /// JSON 里的 `tableHash` 必须与 <see cref="MechanicsProfileHash.Compute"/> 对当前技能表算出的值一致，
-/// 否则 profile 描述的是**另一张表**——这种情况即使研究模式也不放行，因为未确认项已经对不上代码了。
+/// 否则 profile 描述的是另一张表——这种情况即使研究模式也不放行，因为未确认项已经对不上代码了。
 /// 格式见 `docs/contracts/mechanics.md`。
 /// </para>
 /// </summary>
@@ -34,7 +34,7 @@ public sealed class MechanicsProfileManifest
         "log",
     };
 
-    /// <summary>`log` 证据的样本数写法：`n=20`（与 A6 同口径，至少 10 条）。</summary>
+    /// <summary>`log` 证据的样本数写法：`n=20`（至少 10 条）。</summary>
     private static readonly Regex LogSampleCount = new(@"\bn=(\d+)\b", RegexOptions.CultureInvariant);
 
     private MechanicsProfileManifest(
@@ -68,7 +68,7 @@ public sealed class MechanicsProfileManifest
     /// <summary>技能表的规范哈希（小写十六进制）。</summary>
     public string TableHash { get; }
 
-    /// <summary>B5 facts 段引用的 `GeneratedFacts.FactsHash`。</summary>
+    /// <summary>facts 段引用的 `GeneratedFacts.FactsHash`。</summary>
     public string FactsHash { get; }
 
     /// <summary>facts 段声明的动作数（仅供报告/诊断）。</summary>
@@ -83,7 +83,7 @@ public sealed class MechanicsProfileManifest
     /// <summary>依据清单；至少一条，且每条都有类别。</summary>
     public IReadOnlyList<MechanicsEvidence> Evidence { get; }
 
-    /// <summary>未确认机制清单；**非空即不可部署**。</summary>
+    /// <summary>未确认机制清单；非空即不可部署。</summary>
     public IReadOnlyList<MechanicsUnresolved> Unresolved { get; }
 
     /// <summary>从磁盘读一份 profile。格式错误、缺证据、哈希格式不对都抛
@@ -188,7 +188,7 @@ public sealed class MechanicsProfileManifest
 
     /// <summary>
     /// 确认这份 profile 能用于当前技能表。`allowResearch=true` 只放行"未确认"这一条，
-    /// **不放行哈希不匹配**——哈希对不上说明连研究口径描述的都不是这张表了。
+    /// 不放行哈希不匹配——哈希对不上说明连研究口径描述的都不是这张表了。
     /// </summary>
     /// <param name="actualTableHash">对当前技能表算出的 <see cref="MechanicsProfileHash"/>。</param>
     /// <param name="allowResearch">显式选择研究模式（训练器的 `--allow-research`）。</param>

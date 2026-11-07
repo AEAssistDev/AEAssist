@@ -11,7 +11,7 @@
 # 命令
 
 ```powershell
-dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data buffs `
+dotnet Output/Tools/DataPipeline/AEAssist4.CombatRoutine.DataPipeline.dll data buffs `
   --generated-on=2026-10-26 `
   --out=artifacts/reports/party-buffs
 ```

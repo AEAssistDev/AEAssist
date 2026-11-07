@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一次可复现 episode 的**全部外部输入**：种子（= 场景变体 id，不是随机数）、分区、
+/// 一次可复现 episode 的全部外部输入：种子（= 场景变体 id，不是随机数）、分区、
 /// 推演参数、可选的 JSONL 轨迹路径。
 /// 世界仍然没有随机源——同 seed 两次必须逐位相同。
 /// </summary>

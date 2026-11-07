@@ -7,7 +7,7 @@ using AEAssist4.BardAI.Trainer.Policy;
 
 namespace AEAssist4.BardAI.Trainer.Diagnostics;
 
-/// <summary>对 ref-102 的 20 副本跑诊断闭环，汇总 R 分布（口径同 P2-c）与按动作的施放/威力合计（Q1）。</summary>
+/// <summary>对 ref-102 的 20 副本跑诊断闭环，汇总 R 分布（口径同 P2-c）与按动作的施放/威力合计。</summary>
 public static class P2DiagClosedLoopEvaluator
 {
     /// <summary>评估一个训练结果在 ref-102 上的闭环。<paramref name="parses"/> 与 <paramref name="references"/> 按下标一一对应。</summary>

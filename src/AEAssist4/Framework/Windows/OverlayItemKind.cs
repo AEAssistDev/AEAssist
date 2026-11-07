@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.Framework.Windows;
 
 // 浮层上的一个项被画成哪一类。三分而不是"能画/不能画"两分：开关要画两态、动作只派发一次、
-// 值类控件根本没有"按一下有确定后果"的语义（spec §6.8①：滑块要么只读像坏的、要么做成循环点像猜谜）。
+// 值类控件根本没有"按一下有确定后果"的语义（滑块要么只读像坏的、要么做成循环点像猜谜）。
 public enum OverlayItemRenderKind : byte
 {
     /// <summary>开关：画成两态按钮，点一下取反。</summary>

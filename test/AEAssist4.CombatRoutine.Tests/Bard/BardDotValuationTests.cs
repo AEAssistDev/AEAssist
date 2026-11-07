@@ -7,14 +7,14 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// W1：DoT 刷新的**纯函数**定价与玩家侧增伤倍率。
+/// DoT 刷新的纯函数定价与玩家侧增伤倍率。
 /// <para>
 /// 这一组钉的是三件最容易悄悄写错的事：
 /// </para>
 /// <list type="number">
-///   <item>倍率恒 1 时伶牙俐齿的等价威力必须还是 **100**（改造前"剩余 &gt; 8 秒只剩 100"的读数），
+///   <item>倍率恒 1 时伶牙俐齿的等价威力必须还是 100（剩余 &gt; 8 秒时伶牙俐齿 = 100），
 ///         否则整个 DoT 估值的尺度就变了；</item>
-///   <item>赚不赚只看**倍率比**：`M_old = 1` 时剩余跳数会被约掉，"更多跳数所以不能刷"这类说法不成立；</item>
+///   <item>赚不赚只看倍率比：`M_old = 1` 时剩余跳数会被约掉，"更多跳数所以不能刷"这类说法不成立；</item>
 ///   <item>倍率本身按世界的技能表乘（猛者 1.15 / 光明神 2%/层 / 支援窗口 1.15 / 药水 1.10），夹在 [1, 2]。</item>
 /// </list>
 /// </summary>
@@ -35,7 +35,7 @@ public class BardDotValuationTests
         Assert.True(BardDotValuation.ShouldRefresh(1.54f, 1f));
     }
 
-    // 倍率恒 1：两条 DoT 都在也一样是 100。与改造前"有 DoT 且剩余 > 8 s 时伶牙俐齿 = 100"逐位相同。
+    // 倍率恒 1：两条 DoT 都在也一样是 100；有 DoT 且剩余 > 8 s 时伶牙俐齿 = 100。
     [Fact]
     public void EquivalentPotencyIsOneHundredWhenMultipliersAreFlat()
     {
@@ -47,9 +47,9 @@ public class BardDotValuationTests
         Assert.Equal(0f, BardDotValuation.RefreshGainPotency(0, 0, 1.54f, 1f, 1f));
     }
 
-    // 计划 §1 的对照表（n = 11，两条 DoT 都在、快照倍率相同）。**判方向，不判小数**：
+    // 对照表（n = 11，两条 DoT 都在、快照倍率相同）。判方向，不判小数：
     // 这张表的用途是"刷 vs 220 的爆发射击"，四舍五入差几度不改变结论。
-    // 注：1.54/1.32 那一格计划表写 +6（226），按公式算实际是 +13.8（233.8）——表的算术有 ~8 的误差，
+    // 注：1.54/1.32 那一格按公式算是 +13.8（233.8）；手算表的 +6 有 ~8 的误差，
     // 公式（`RefreshGainPotency`）是唯一口径，所以这一行只钉方向。
     [Theory]
     [InlineData(1.00f, 1.00f, 220f, -1)] // 100：白刷
@@ -68,7 +68,7 @@ public class BardDotValuationTests
                 $"({mNow}, {mOld}) must lose to the {filler} filler, got {equivalent}");
     }
 
-    // 这张表里三个可以逐位复核的锚点（与计划 §1 的手算一致到 1 以内）。
+    // 这张表里三个可以逐位复核的锚点（与手算一致到 1 以内）。
     [Fact]
     public void EquivalentPotencyMatchesTheHandComputedAnchors()
     {
@@ -77,7 +77,7 @@ public class BardDotValuationTests
         Assert.Equal(337f, BardDotValuation.RefreshEquivalentPotency(11, 11, 1.54f, 1f, 1f), 0);
     }
 
-    // **本轮的核心性质**：`M_old = 1` 时结果与 n 无关。
+    // 本轮的核心性质：`M_old = 1` 时结果与 n 无关。
     // 为什么：增量 = Σ 单跳 × [15M − n·M_old − (15 − n)] / M，代入 M_old = 1 后括号变成
     // `15M − n − 15 + n = 15(M − 1)`——n 被约掉了。所以"还剩 12 跳所以不该刷""跳数越多越赚"
     // 两种说法都不成立：满覆盖率下刷新只改这 15 跳按哪份倍率结算，不增加总跳数。
@@ -92,7 +92,7 @@ public class BardDotValuationTests
         }
     }
 
-    // 逐条 DoT 用**各自**的单跳威力（烈毒咬箭 20 / 狂风蚀箭 25）：两条都在的增量 = 两条单独的增量之和，
+    // 逐条 DoT 用各自的单跳威力（烈毒咬箭 20 / 狂风蚀箭 25）：两条都在的增量 = 两条单独的增量之和，
     // 而只有烈毒咬箭在时只值它的 20/45。这是"某条 DoT 不在时按重新铺处理"的算术表达。
     [Fact]
     public void EachDotIsPricedWithItsOwnTickPotency()
@@ -114,7 +114,7 @@ public class BardDotValuationTests
         Assert.Equal(100f, BardDotValuation.RefreshEquivalentPotency(15, 15, 1f, 1.54f, 1.54f));
     }
 
-    // TicksLeft：满覆盖 45 000 ms / 15 跳，按 3 000 ms **向上取整**，夹到 0..15。
+    // TicksLeft：满覆盖 45 000 ms / 15 跳，按 3 000 ms 向上取整，夹到 0..15。
     [Theory]
     [InlineData(-1L, 0)]
     [InlineData(0L, 0)]

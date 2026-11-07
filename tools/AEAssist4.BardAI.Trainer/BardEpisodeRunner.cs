@@ -23,7 +23,7 @@ public enum TrainerRotation : byte
 
 /// <summary>一次推演的参数。</summary>
 public readonly record struct EpisodeOptions(
-    // 推演时长（模拟毫秒）。**默认 150 秒**：120 秒看不到 2 分钟爆发窗口的第二个完整循环，
+    // 推演时长（模拟毫秒）。默认 150 秒：120 秒看不到 2 分钟爆发窗口的第二个完整循环，
     // 而"军神收尾 → 换歌 10 秒加速 → 下一套爆发"这条正是第 2 个窗口里的收益（见设计文档 §32）。
     int DurationMs = 150_000,
     // 一步的世界演化时长。
@@ -32,7 +32,7 @@ public readonly record struct EpisodeOptions(
     int EvaluationsPerStep = 2,
     // 这一场的时间轴；null = 全程可打（木桩）。场景自带时间轴时以场景为准。
     FightSchedule? Schedule = null,
-    // 把时间轴喂给策略（P7）。false = 同一场里策略"看不见未来"，用来量时间轴输入值多少。
+    // 把时间轴喂给策略。false = 同一场里策略"看不见未来"，用来量时间轴输入值多少。
     bool FeedTimeline = true,
     // 这一场的 rotation：AI 策略 / 手写对照组。
     TrainerRotation Rotation = TrainerRotation.Ai,
@@ -43,16 +43,16 @@ public readonly record struct EpisodeOptions(
     // 这一场的运气脚本（鹰眼 / 诗心）。null = 不在这里声明——世界保持它被建好时的 proc 来源
     //（训练/评测默认是内置节拍；FFLogs 重放在自己的 rotation 工厂里声明）。非 null 时在推演开始前落地。
     SimulatedProcScript? ProcScript = null,
-    // E1：观察窗（窗内期望伤害读数的差分区间）。null/空 = 不拍快照、读数逐位不变；
-    // 窗与窗可以不相邻。**只读**——加不加它都不改决策。
+    // 观察窗（窗内期望伤害读数的差分区间）。null/空 = 不拍快照、读数逐位不变；
+    // 窗与窗可以不相邻。只读——加不加它都不改决策。
     IReadOnlyList<(long StartMs, long EndMs)>? WatchWindows = null,
-    // B：歌轴（--song-plan=off|auto）。只影响**复活后要不要主动续歌**：正常循环换哪首歌由 L2 的
+    // B：歌轴（--song-plan=off|auto）。只影响复活后要不要主动续歌：正常循环换哪首歌由 L2 的
     // Song 位决定，不读这里。Off = 复活后不主动续，等下一次决策自然唱。
     BardSongPlan SongPlan = BardSongPlan.Auto,
-    // A2：KPI 采样（`--kpi`，默认 false）。**关掉时行为与读数逐位不变**；打开只是多记一份只读采样环，
+    // KPI 采样（`--kpi`，默认 false）。关掉时行为与读数逐位不变；打开只是多记一份只读采样环，
     // 不参与决策、不进目标。手写/重放臂没有策略观测面，开了也采不到（`EpisodeResult.KpiSamples` 为 null）。
     bool CollectKpi = false,
-    // C5：训练期扰动种子（`train --perturb=<seed>`）。null = 关，**评估路径恒为 null**。
+    // 训练期扰动种子（`train --perturb=<seed>`）。null = 关，评估路径恒为 null。
     // 非 null 时 `Run` 用 `TrainingPerturbation.For(seed, 场景)` 落地偏移；eval/run/trace 的 CLI 直接拒绝它。
     int? PerturbSeed = null,
     // 倒计时：非 null 时世界以"还有这么多毫秒开怪"起步（`InCombat = false` + 倒计时读数）。
@@ -65,17 +65,17 @@ public readonly record struct EpisodeOptions(
 }
 
 /// <summary>
-/// 用**生产调度器**跑一场诗人战斗：`CombatFramePublisher` 发帧 → `CombatScheduler.ExecuteFrame` →
+/// 用生产调度器跑一场诗人战斗：`CombatFramePublisher` 发帧 → `CombatScheduler.ExecuteFrame` →
 /// `WorldExecutionHost` 把意图落到 `SimulatedCombatWorld`。训练器不初始化 Core/DI，
 /// 但调度、窗口、结算、attempt 确认全部是 Core 里那一份实现（不是训练器另写的近似）。
 ///
 /// 时间推进与 `--combat-run` 同形：每 100ms 推进世界一次，然后在同一份世界上连续求值两次，
 /// 两次之间世界不演化。
 ///
-/// **场景只改 `BardPolicy.Control`**：训练器不走设置（没有 context），所以在开跑前直接把
+/// 场景只改 `BardPolicy.Control`：训练器不走设置（没有 context），所以在开跑前直接把
 /// "爆发/DoT 关掉、这些技能禁用"写进控制状态；包内 mask 是同一份代码，两边不会各理解一套。
 ///
-/// **时间轴由世界自己落地**（`SetSchedule`）：本类只把 `options.Schedule` 交给世界，不参与
+/// 时间轴由世界自己落地（`SetSchedule`）：本类只把 `options.Schedule` 交给世界，不参与
 /// "这一秒能不能打"的判定。漏拍罚与 DoT 上界都从世界的累计读数推（`ForcedIdleMs`/`InvulnerableMs`），
 /// 所以换了时间轴不用改这里一行。
 /// </summary>
@@ -106,22 +106,22 @@ public sealed class BardEpisodeRunner
 
     // W1 的两个实验钩子（窗内序号强制 / 时段禁用）随 X2 删除；世界回执不再需要喂给任何计划。
 
-    // A2 的 KPI 采样器：由 `Run` 按这一场的开关落地（同一个 runner 会被连跑几场），关掉或没有策略
-    // 观测面时为 null。**不是 readonly**：`Run` 是它唯一的赋值点，C# 的 readonly 字段只能构造函数赋值。
+    // KPI 采样器：由 `Run` 按这一场的开关落地（同一个 runner 会被连跑几场），关掉或没有策略
+    // 观测面时为 null。不是 readonly：`Run` 是它唯一的赋值点，C# 的 readonly 字段只能构造函数赋值。
     private BardKpiSampler? _kpi;
 
-    // A2 的 KPI 专用观测层（另一份对象，只给采样读）：策略自己那份只在某条 lane 打开时才刷新
+    // KPI 专用观测层（另一份对象，只给采样读）：策略自己那份只在某条 lane 打开时才刷新
     //（动画锁里两条 lane 都关），拿它的 `State` 当逐帧事实会停在最多一两秒之前。这里每帧刷新，
     // 与 `_kpi` 同生同死；它只读帧、不碰策略，对决策与读数没有任何影响。
     private BardObservation? _kpiObservation;
 
-    // A2 的 DoT 快照追踪（采样器自己逐帧判施加/刷新帧；策略那份只在其 lane 刷新时才更新）。
+    // DoT 快照追踪（采样器自己逐帧判施加/刷新帧；策略那份只在其 lane 刷新时才更新）。
     private readonly BardKpiDotSnapshotTracker _kpiDotSnapshots = new();
 
     private readonly List<EpisodeTrace> _trace = new(256);
     private readonly List<long> _gcdTimes = new(128);
 
-    // E1 的观察窗（`EpisodeOptions.WatchWindows`）与它们在起点/终点**第一次被跨过时**的
+    // E1 的观察窗（`EpisodeOptions.WatchWindows`）与它们在起点/终点第一次被跨过时的
     // `TotalExpectedDamage` 快照。null = 那个边界还没走到。每次 `Run` 重新落地一遍
     //（窗内期望伤害是这一场的差分，不能跨 episode 复用）。
     private readonly List<(long StartMs, long EndMs)> _watchWindows = new();
@@ -166,7 +166,7 @@ public sealed class BardEpisodeRunner
     }
 
     /// <summary>
-    /// 用**已经装配好**的 <see cref="PolicyRotationHost"/> 跑一场（P5 标注/强制动作用）。
+    /// 用已经装配好的 <see cref="PolicyRotationHost"/> 跑一场（P5 标注/强制动作用）。
     /// host 必须包着同一个 <paramref name="policy"/>：策略的跨帧状态由它推进，这里只是不另建一层。
     /// </summary>
     /// <param name="policy">这一场的策略（与 host 里的是同一个）。</param>
@@ -181,12 +181,12 @@ public sealed class BardEpisodeRunner
     }
 
     /// <summary>
-    /// 任意 rotation 回调面一场（FFLogs 重放用它）。rotation 由**工厂**在**本场世界建好之后**构造：
+    /// 任意 rotation 回调面一场（FFLogs 重放用它）。rotation 由工厂在本场世界建好之后构造：
     /// 重放 host 的"这一发就绪了吗"必须读同一个世界的读数，先建 host 再建世界就做不到这一点。
     /// 场景控制是全新的一份（重放没有手动控制设定），诊断按"没有策略"处理。
     /// </summary>
     /// <param name="control">
-    /// 这一场的控制层。默认 null = 自建一份（所有既有调用点逐位不变）。**影子对照必须传**：
+    /// 这一场的控制层。默认 null = 自建一份（所有既有调用点逐位不变）。影子对照必须传：
     /// 场景开关（关爆发 / 关 DoT / 禁用名单）写在 <see cref="Run"/> 拿到的那份对象上，
     /// 而 rotation 若读另一份控制层，"关掉爆发"这场就完全不生效、对新链不公平。
     /// </param>
@@ -246,7 +246,7 @@ public sealed class BardEpisodeRunner
         if (options.DurationMs <= 0 || options.StepMs <= 0 || options.EvaluationsPerStep <= 0)
             throw new ArgumentOutOfRangeException(nameof(options));
 
-        // A2：采样器按这一场的开关在这里落地（不是构造函数：同一个 runner 会按不同 options 连跑几场）。
+        // 采样器按这一场的开关在这里落地（不是构造函数：同一个 runner 会按不同 options 连跑几场）。
         // 手写/重放臂没有策略观测面（`_policy is null`），开了也采不到，于是保持 null；
         // 关掉时它与没有这段代码逐位相同。
         _kpi = options.CollectKpi && _policy is not null ? new BardKpiSampler() : null;
@@ -256,12 +256,12 @@ public sealed class BardEpisodeRunner
         // 场景可以自带时间轴与时长：木桩（120 秒、无窗口）与十分钟的窗口场次必须能同代一起训。
         var schedule = scenario.Schedule ?? options.Schedule ?? FightSchedule.Free;
         var durationMs = scenario.DurationMs ?? options.DurationMs;
-        // C5：训练期扰动。`PerturbSeed` 为 null（评估路径与默认训练）时下面一段一行都不执行，
-        // 读数与没有这段代码逐位相同。偏移是**纯值**，由 (seed, 场景名) 派生，不是全局开关。
+        // 训练期扰动。`PerturbSeed` 为 null（评估路径与默认训练）时下面一段一行都不执行，
+        // 读数与没有这段代码逐位相同。偏移是纯值，由 (seed, 场景名) 派生，不是全局开关。
         var perturbation = options.PerturbSeed is { } perturbSeed
             ? TrainingPerturbation.For(perturbSeed, scenario, schedule)
             : (TrainingPerturbation?)null;
-        // B4：决策轨迹按本场规模分配，避免 378 s 的 lindwurm 在 ~205 s 处被 4096 条截断。
+        // 决策轨迹按本场规模分配，避免 378 s 的 lindwurm 在 ~205 s 处被 4096 条截断。
         var expectedDecisions = (long)Math.Ceiling((double)durationMs / options.StepMs) * options.EvaluationsPerStep;
         _decisionCapacity = (int)Math.Clamp(expectedDecisions + 256, MinDecisionCapacity, MaxDecisionCapacity);
         _decisions.Clear();
@@ -270,10 +270,10 @@ public sealed class BardEpisodeRunner
         _scenario = scenario;
         _control.ApplySettings(scenario.BurstBlocked, scenario.DotBlocked, scenario.BannedActions);
 
-        // **倒计时跑道**：`CountdownMs` 非 null 时把整场掀回"还没开怪"。
+        // 倒计时跑道：`CountdownMs` 非 null 时把整场掀回"还没开怪"。
         //
         // 放在这里（每场一次、世界时间还没动）而不是构造函数里：同一个 runner 会按不同
-        // options 连跑几场，倒计时是**这一场的跑道属性**。两件必须一起改：
+        // options 连跑几场，倒计时是这一场的跑道属性。两件必须一起改：
         // `InCombat = false` 与 `CountdownRemainingMs`。任缺一件，投影出来的状态都会退回
         // "已经在战斗"，预拉那条路径根本走不到。
         if (options.CountdownMs is { } countdown)
@@ -289,7 +289,7 @@ public sealed class BardEpisodeRunner
         // 逐 parse 分位在 2026-10-26 按「简单统一建模」的决定移除（见 negative-results §18）。
         var partySpec = SimulatedPartySpec.Default;
         var partyChanged = false;
-        // C5：四项可接线的扰动都在世界时间还没动时装上（与其它 setup 同一时机）。
+        // 四项可接线的扰动都在世界时间还没动时装上（与其它 setup 同一时机）。
         // 第三项（提交延迟）没有接缝：`BardPolicyOptions` 不提供 decision lead，`WorldFramePump` 的
         // 100ms 步长是生产时序的一部分——`TrainingPerturbation` 照算它，但这里不应用，也不假装应用。
         if (perturbation is { } applied)
@@ -311,9 +311,9 @@ public sealed class BardEpisodeRunner
         if (partyChanged)
             _world.DeclareParty(partySpec);
         // 运气脚本：在开跑之前、世界时间还没动的时候声明（脚本是声明，不是历史）。
-        // **场景优先**：训练场景可以给自己钉一份运气（同一代里每个候选共享同一份，P0.3）；
+        // 场景优先：训练场景可以给自己钉一份运气（同一代里每个候选共享同一份，P0.3）；
         // `--proc-script` 是全局覆盖，服务 `eval` / `fflogs-benchmark`（它们的场景不自带脚本）。
-        // 两者都没有时**什么都不做**，让世界保留建好时的来源（内置节拍）——这时读数逐位不变；
+        // 两者都没有时什么都不做，让世界保留建好时的来源（内置节拍）——这时读数逐位不变；
         // FFLogs 重放在它自己的 rotation 工厂里声明脚本，这里再声明一次 null 会把那份清掉。
         var scenarioScript = scenario.ProcScript ?? options.ProcScript;
         if (scenarioScript is not null)
@@ -321,13 +321,13 @@ public sealed class BardEpisodeRunner
         // 时间轴的装点：在开跑之前、世界时间还没动的时候。`SetSchedule` 会把累计账归零，
         // 于是 `ForcedIdleMs` 从"这一场的 0"起算。
         _world.SetSchedule(schedule);
-        // 同一份时间轴交给策略（P7）：世界按它拦动作，策略按它提前让路。`FeedTimeline = false`
+        // 同一份时间轴交给策略：世界按它拦动作，策略按它提前让路。`FeedTimeline = false`
         // 时策略拿到的是 Empty——同一场里"看不见未来"，这就是时间轴输入的消融。
         // 手写对照组没有时间轴输入（规则表只看帧），所以这里为空。
         if (_policy is not null)
             _policy.Timeline = options.FeedTimeline ? ToTimeline(schedule) : BardTimeline.Empty;
-        // A2：KPI 专用的第二份观测层（只在开采样且有策略时建）。估值与时间轴按这一场的策略配置投影，
-        // 采到的事实口径才与策略一致；它在 `SampleKpi` 里每帧刷新，**不与策略共享任何状态**。
+        // KPI 专用的第二份观测层（只在开采样且有策略时建）。估值与时间轴按这一场的策略配置投影，
+        // 采到的事实口径才与策略一致；它在 `SampleKpi` 里每帧刷新，不与策略共享任何状态。
         if (_kpi is not null && _policy is not null)
         {
             _kpiObservation = new BardObservation
@@ -337,14 +337,14 @@ public sealed class BardEpisodeRunner
             };
         }
 
-        // E1：观察窗在开跑前落地（起点 ≤ 0 的窗从"开打前"起算，第一帧的提交属于它）。
+        // 观察窗在开跑前落地（起点 ≤ 0 的窗从"开打前"起算，第一帧的提交属于它）。
         StartWatchWindows(options.WatchWindows);
 
-        // **开怪由驱动侧决定，不由世界替它决定**。
+        // 开怪由驱动侧决定，不由世界替它决定。
         //
         // 世界对倒计时的契约是"只把读数推到 0 就停"（`SimulatedCountdownTests` 与
         // `SimulatedPartyModelTests` 都钉着这一条：`InCombat` 的翻转是场景/宿主的事）。
-        // 真机上开怪是外部事件；一条"从倒计时起步"的跑道里，它等价于**倒计时走完**。
+        // 真机上开怪是外部事件；一条"从倒计时起步"的跑道里，它等价于倒计时走完。
         // 所以在这里补那一脚：读数到 0 且还没进战斗时把 `InCombat` 翻真。
         //
         // 不补这一脚的形状：整场都停在 `InCombat = false`，战斗相关性判据一直说"还没开打"，
@@ -412,7 +412,7 @@ public sealed class BardEpisodeRunner
         return flags;
     }
 
-    // 一帧的求值（在调度器执行**之后**被 `WorldFramePump` 调用）：先对提交账，再记诊断/蒸馏样本。
+    // 一帧的求值（在调度器执行之后被 `WorldFramePump` 调用）：先对提交账，再记诊断/蒸馏样本。
     private void Evaluate(CombatFrame frame)
     {
         ObserveSubmissions();
@@ -423,7 +423,7 @@ public sealed class BardEpisodeRunner
 
         if (_decisions.Count < _decisionCapacity)
         {
-            // B4：训练器的 `CombatFrame.ExecutionWindow` 在这条跑道上没有填 `GcdRemainingMs`；
+            // 训练器的 `CombatFrame.ExecutionWindow` 在这条跑道上没有填 `GcdRemainingMs`；
             // 就绪时刻用世界同一时刻的读数（`AtMs + GcdRemainingMs` 的定义不变）。
             var gcdRemaining = (long)_world.GetRemainingGCDMs();
             _decisions.Add(new DecisionTrace(
@@ -458,10 +458,10 @@ public sealed class BardEpisodeRunner
             _trace.Add(new EpisodeTrace(atMs, actionId, isGcd));
         // 场景对账：mask 漏一个动作、或哪条路径绕过了 policy，都会在这里露出来。
         //
-        // **`_control.IsBlocked` 这一路看起来该加，实际加不上**（我试过，回退了）：
+        // `_control.IsBlocked` 这一路看起来该加，实际加不上（我试过，回退了）：
         // `Run` 每场都用场景参数重置 `_control`
         // （`ApplySettings(scenario.BurstBlocked, scenario.DotBlocked, scenario.BannedActions)`），
-        // 而策略**遵守**这些约束——于是"被禁却仍打出去"不成立，两路判据读的又是同一份位图，
+        // 而策略遵守这些约束——于是"被禁却仍打出去"不成立，两路判据读的又是同一份位图，
         // 加进去既不改变任何读数、也无法被任何测试区分。
         //
         // 真要覆盖"规划约束被违反"，得先有一个不来自场景的约束源（P2 的 `PlanConstraintSet`
@@ -471,7 +471,7 @@ public sealed class BardEpisodeRunner
         if (!isGcd)
             return;
 
-        // 漏拍只算**自愿**的：这一格里被时间轴按住（上天/锁行动）的时长要先扣掉。不扣的话
+        // 漏拍只算自愿的：这一格里被时间轴按住（上天/锁行动）的时长要先扣掉。不扣的话
         // "Boss 上天 10 秒"会记成 4 次漏拍、罚在策略身上——而那不是它能选的。
         var forced = _world.ForcedIdleMs - _forcedIdleAtLastGcd;
         if (_gcdTimes.Count > 0)
@@ -510,7 +510,7 @@ public sealed class BardEpisodeRunner
         }
     }
 
-    // 每窗只在边界**第一次被跨过**时拍一次。求值发生在世界推进（与这一帧的提交）之后，所以拍到的值
+    // 每窗只在边界第一次被跨过时拍一次。求值发生在世界推进（与这一帧的提交）之后，所以拍到的值
     // 已经包含这一帧的伤害：相邻窗的 end 快照与下一窗的 start 快照是同一个值，正好接上、不重不漏。
     private void SampleWatchWindows()
     {
@@ -535,8 +535,8 @@ public sealed class BardEpisodeRunner
         }
     }
 
-    // A2：把这一帧的只读事实收进采样环（只有 `--kpi` 打开的场次才走这里）。
-    // 事实面来自**专用的第二份观测层**并逐帧刷新：策略自己那份只在 GCD/oGCD lane 打开时刷新
+    // 把这一帧的只读事实收进采样环（只有 `--kpi` 打开的场次才走这里）。
+    // 事实面来自专用的第二份观测层并逐帧刷新：策略自己那份只在 GCD/oGCD lane 打开时刷新
     //（动画锁里两条 lane 都关），拿它当逐帧事实的话，buff/DoT 剩余、队友窗相位与动作可用性会停在
     // 最多一两秒之前。这份观测层是另一个对象，只读帧、不碰策略，对决策与读数没有任何影响。
     // `HasGcd` / `HasOgcd` 等"上一次决策"字段仍取策略读数（它们本来就只有 lane 跑过才有值）。
@@ -550,7 +550,7 @@ public sealed class BardEpisodeRunner
         //（诊断路径；采样器内部仍然零分配）。
         _kpiObservation.Refresh(_pump.Scheduler.LastFrame);
         var state = _kpiObservation.State;
-        // DoT 快照按**帧**判：剩余升到满档那一帧就是施加/刷新，把当时的增伤倍率记成新快照。
+        // DoT 快照按帧判：剩余升到满档那一帧就是施加/刷新，把当时的增伤倍率记成新快照。
         // 策略自己那份只在 lane 刷新时才更新（最多晚一两秒），不能当采样口径。
         _kpiDotSnapshots.Observe(in state);
         _kpiObservation.SetDotSnapshotMultipliers(
@@ -638,12 +638,12 @@ public sealed class BardEpisodeRunner
         var forcedIdleMs = _world.ForcedIdleMs;
         var invulnerableMs = _world.InvulnerableMs;
         var activeMs = durationMs - forcedIdleMs;
-        // 两条 DoT 满跳的上界：45 威力 / 3 秒 = 15/秒。分母要扣掉**免疫**那一段——那段时间
+        // 两条 DoT 满跳的上界：45 威力 / 3 秒 = 15/秒。分母要扣掉免疫那一段——那段时间
         // DoT 照常挂、照常跳，但跳伤不结算，覆盖率的上界也跟着缩。锁行动不扣：DoT 照跳。
         var dotCapacityMs = Math.Max(0, durationMs - invulnerableMs);
         var maxDotPotency = 15d * (dotCapacityMs / 1_000d);
 
-        // E1：窗内期望伤害 = end 快照 − start 快照。end 没走到（窗越过收场）就用当前值；
+        // 窗内期望伤害 = end 快照 − start 快照。end 没走到（窗越过收场）就用当前值；
         // start 也没走到（整窗在 episode 之外）则 start = end，记 0（不是负值）。
         var windowExpectedDamage = new double[_watchWindows.Count];
         var windowPotency = new double[_watchWindows.Count];
@@ -721,7 +721,7 @@ public sealed class BardEpisodeRunner
             WindowPotency = windowPotency,
             WastedBurstMs = CountWastedBurst(),
             ControlViolations = _violations,
-            // S7：恢复读数从**世界的复活边**来（策略无状态，包里没有可信的"复活时刻"）。
+            // 恢复读数从世界的复活边来（策略无状态，包里没有可信的"复活时刻"）。
             ResurrectedAtMs = _world.LastResurrectionAtMs,
             PostResurrectionPotency = _world.PostResurrectionPotency,
             PostResurrectionGcds = _world.PostResurrectionGcds,
@@ -730,13 +730,13 @@ public sealed class BardEpisodeRunner
             Failures = _failures,
             Decisions = _decisions,
             DecisionsTruncated = _decisionsTruncated,
-            // A2：采样只在 `--kpi` 打开的场次存在；`Build` 拷出定长副本，之后与采样器解耦。
+            // 采样只在 `--kpi` 打开的场次存在；`Build` 拷出定长副本，之后与采样器解耦。
             KpiSamples = _kpi?.Build(),
         };
     }
 
-    // P6：直伤动作（GCD + 伤害 oGCD）。歌、爆发开关、防御/治疗不算，避免把 buff 本身算进分母。
-    // **按 catalog 反查**而不是手写 16 个 id：能反查到、有基础威力、且不带歌 / 爆发开关 / 防御标签的
+    // 直伤动作（GCD + 伤害 oGCD）。歌、爆发开关、防御/治疗不算，避免把 buff 本身算进分母。
+    // 按 catalog 反查而不是手写 16 个 id：能反查到、有基础威力、且不带歌 / 爆发开关 / 防御标签的
     // 就是直伤；catalog 一改，`BardDirectDamageCatalogTests` 立刻红，不会静默改口径。
     internal static bool IsDirectDamageId(uint id) =>
         BardActions.TryFindByCanonicalId(id, out var action) && IsDirectDamage(in BardActions.Of(action));

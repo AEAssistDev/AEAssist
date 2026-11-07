@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 训练器落盘基因组用的 JSON 写法（`version` / `metadata` / `w`）。只把输出改成**缩进两格**，
+/// 训练器落盘基因组用的 JSON 写法（`version` / `metadata` / `w`）。只把输出改成缩进两格，
 /// 让权重文件能直接 review/diff，而不是折成一行；`GenomeLoader.LoadWeights` 读回来仍是同一份基因组。
 /// <para>
 /// 形状沿用旧权重文件：`w` 现在是 10 维 `BardTuning.ToWeights()`；旧 388 维文件的解码已随 X1 删除。

@@ -3,6 +3,7 @@ using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.BardAI.Trainer;
+using AEAssist4.CombatRoutine.TrainingHost;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
@@ -13,21 +14,21 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// **模型-世界一致性网**：
+/// 模型-世界一致性网：
 /// <see cref="BardDamageModel.ExpectedDamage"/> 对世界伤害的预言逐动作钉住。
 ///
 /// <para>
 /// 两层：
 /// </para>
 /// <list type="number">
-/// <item>**纯函数层**：倍率叠乘与夹取、每条动作的定性（DoT 在窗内更贵、绝峰箭随灵魂之声单调、
+/// <item>纯函数层：倍率叠乘与夹取、每条动作的定性（DoT 在窗内更贵、绝峰箭随灵魂之声单调、
 /// 歌的机会成本随剩余时长上升、纷乱箭只在有纷争箭时 840）、以及两条 DoT 口径之间的恒等式。</item>
-/// <item>**世界一致性层**：用 `TrainingWorld` 的跑道铺三个代表性状态，对每条动作单独打一发，
-/// 读世界实际 `TotalExpectedDamage + RemainingDotExpectedDamage` 的增量，与模型预言的**比值**比。</item>
+/// <item>世界一致性层：用 `TrainingWorld` 的跑道铺三个代表性状态，对每条动作单独打一发，
+/// 读世界实际 `TotalExpectedDamage + RemainingDotExpectedDamage` 的增量，与模型预言的比值比。</item>
 /// </list>
 ///
 /// <para>
-/// 比较对象（**不含糊的定义**）：每个状态先用爆发射击标定一个公共因子
+/// 比较对象（不含糊的定义）：每个状态先用爆发射击标定一个公共因子
 /// <c>K = Δ(BurstShot) / D(BurstShot)</c>——它就是"信念 × E[暴击] × E[直击]"，与增伤倍率无关，
 /// 所以拿掉它之后剩下的全是模型误差：
 /// </para>
@@ -38,39 +39,39 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 两道硬门：
 /// </para>
 /// <list type="bullet">
-/// <item>**逐动作预言误差 ≤ 2.5 %**（对每个 `D(a) &gt; 0` 的动作）。取 2.5 % 而不是 5 %，是因为
+/// <item>逐动作预言误差 ≤ 2.5 %（对每个 `D(a) &gt; 0` 的动作）。取 2.5 % 而不是 5 %，是因为
 /// 任意两条动作的比值误差 ≤ `(1 + 2.5 %) / (1 − 2.5 %) − 1 ≈ 5.1 %`，即"逐动作 2.5 %"已经蕴含
 /// "两两比值 ≤ 5 %"。</item>
-/// <item>**排序一致 100 %**，但**定义域排除世界的平手**：只对 `Δ(a)/Δ(b) ≥ 1.10` 的配对要求
+/// <item>排序一致 100 %，但定义域排除世界的平手：只对 `Δ(a)/Δ(b) ≥ 1.10` 的配对要求
 /// `D(a) &gt; D(b)`。这不是放水：两条动作的世界值只差 1 % 时，"排序 100 %"与"比值 ≤ 5 %"
 /// 在算术上不可能同时成立（任意 5 % 容差都会在 1 % 的间隔上翻序）。</item>
 /// </list>
 ///
 /// <para>
-/// **变异对照（门真的会失败吗）**——2026-10-24 实测记录：把 `BattleVoice` 的 `0.20f` 临时改成 `0.10f`，
-/// `TheModelMatchesTheWorld` **当场红**：
+/// 变异对照（确认门会失败）：把 `BattleVoice` 的 `0.20f` 临时改成 `0.10f`，
+/// `TheModelMatchesTheWorld` 当场红：
 /// `S0 无 buff：battle-voice 的预言误差 100.000% 超过 ±2.5%（模型 44，世界 89.76，K 1.02）`；
 /// 改回 `0.20f` 后 14 条全绿。把 `RagingStrikes` 的 1.15 改成 1.05 同样会红（模型 88 / 世界 269.28）。
-/// **不要**在没有重跑这两条变异对照的情况下相信这组门——一组从不失败的断言等于没有断言。
+/// 不要在没有重跑这两条变异对照的情况下相信这组门——一组从不失败的断言等于没有断言。
 /// </para>
 ///
 /// <para>
 /// 探针的口径说明（为什么这些数是这么铺的）：
 /// </para>
 /// <list type="bullet">
-/// <item>**读取窗口的 M 必须恒定**：爆发开关与歌的价值是"窗内增量"，模型用 `M_now × 窗内 GCD 数`。
-/// 所以 S1/S2 的 20 秒臂**整个落在支援窗 `[5 000, 25 000)` 里**（从 5 700 / 6 300 起，8 发 GCD 最晚
+/// <item>读取窗口的 M 必须恒定：爆发开关与歌的价值是"窗内增量"，模型用 `M_now × 窗内 GCD 数`。
+/// 所以 S1/S2 的 20 秒臂整个落在支援窗 `[5 000, 25 000)` 里（从 5 700 / 6 300 起，8 发 GCD 最晚
 /// 23 200 / 23 800），S0 与歌臂则用"没有支援窗"的平手世界（`SimulatedPartySpec.CycleMs = 0`）
 /// ——45 秒的歌臂只能这样量。</item>
-/// <item>**DoT 相位钉在 0**：世界的跳数走目标身上一条全局 3 秒时钟，模型看不到相位；探针把所有推进
+/// <item>DoT 相位钉在 0：世界的跳数走目标身上一条全局 3 秒时钟，模型看不到相位；探针把所有推进
 /// 都凑成 3 000 的整数倍，于是世界跳数 = `floor(remaining/3000)` = 模型的
 /// <see cref="BardDotValuation.TicksLeftForDamage"/>，这一项逐位可对账。</item>
-/// <item>**状态用真实提交铺**（猛者/光明神/药水真的交一遍），只有 proc 与量谱直接铺
+/// <item>状态用真实提交铺（猛者/光明神/药水真的交一遍），只有 proc 与量谱直接铺
 /// （`SetStatuses` / `SetGauge`）：那两样是"手上有什么"的场面设定，不是伤害路径，
 /// 而且真的去凑（打三次武器技能等鹰眼）会把时钟推得离窗口太远。</item>
-/// <item>**军神不进世界门**（报告里打在 `excluded:` 行）：世界的歌会自己攒诗心
+/// <item>军神不进世界门（报告里打在 `excluded:` 行）：世界的歌会自己攒诗心
 /// （`BardGaugeModel.JudgeRepertoire`，歌自己的 3 秒计时器），军神的 4 %/层 GCD 加速于是真的把 45 秒里的 GCD 数
-/// 从 18 推到 21——那是 P2b 的2.5 秒网格该算的东西，P1 的 GCD 只有 2 500 ms 一档。
+/// 从 18 推到 21——那是 2.5 秒网格该算的东西，当前 GCD 只有 2 500 ms 一档。
 /// 它的 +0.75 % 直击率与换歌账仍在纯函数层钉着。</item>
 /// </list>
 /// </summary>
@@ -161,7 +162,7 @@ public class BardDamageModelTests
         Assert.Equal(1f, BardDamageModel.CurrentMultiplier(State(finaleMs: 15_000, finaleStacks: 0)), 4);
     }
 
-    // 28 条动作全部有值，且**两条通道不是同一个函数换了个名字**（至少 20 条不相等）。
+    // 28 条动作全部有值，且两条通道不是同一个函数换了个名字（至少 20 条不相等）。
     [Fact]
     public void EveryCatalogActionHasAValueAndTheChannelIsNew()
     {
@@ -183,7 +184,7 @@ public class BardDamageModelTests
         }
 
         // 与旧通道（`ExpectedPotency`，等价威力口径）比：两条通道必须真的不同。
-        // 拿**有倍率的状态**比（M = 1.3225）：无 buff 时两者的直伤项本来就相等（都是 220），
+        // 拿有倍率的状态比（M = 1.3225）：无 buff 时两者的直伤项本来就相等（都是 220），
         // 那样比不出"这是新的一条通道"。
         var observation = Observe(RagingWindowStage());
         foreach (var action in Enum.GetValues<BardAction>())
@@ -197,7 +198,7 @@ public class BardDamageModelTests
         Assert.True(differing >= 20, $"新通道与 ExpectedPotency 只差 {differing} 条动作，这不像是新的一条通道");
     }
 
-    // `ExpectedPotency` 的 28 个值**逐位不变**：P1 一个字都不该动线上口径。
+    // `ExpectedPotency` 的 28 个值逐位不变：P1 一个字都不该动线上口径。
     // 谁把新算式接进旧函数，这条立刻红。状态 = 无 buff / 无 DoT / 无歌 / 灵魂之声 0 / 诗心 0 / 无 proc。
     [Fact]
     public void TheLegacyExpectedPotencyTableIsUnchanged()
@@ -217,7 +218,7 @@ public class BardDamageModelTests
     }
 
     // DoT 在窗内更贵：M 越高这一发越贵；旧快照越好它越不值。
-    // **P2fix 起伤害通道与等价威力口径同源**（都含 `−(15 − n)` 那条重挂基线），所以窗外 M = M_old
+    // P2fix 起伤害通道与等价威力口径同源（都含 `−(15 − n)` 那条重挂基线），所以窗外 M = M_old
     // 时伶牙俐齿恰为 100·M，打不过 220 的填充——这正是 P1 留下的"伤害通道恒高于填充"缺口的收口。
     [Fact]
     public void DotRefreshIsWorthMoreInsideTheWindow()
@@ -250,7 +251,7 @@ public class BardDamageModelTests
             betterSnapshot = jaws;
         }
 
-        // **两条口径在这里合流**：窗外 M = M_old = 1、剩 4 跳时伤害通道也只给 100（打不过 220）。
+        // 两条口径在这里合流：窗外 M = M_old = 1、剩 4 跳时伤害通道也只给 100（打不过 220）。
         // P2fix 之前它给 595——因为"12 秒后到期还得重挂"这件事不在它里面，于是模型臂 `iron-jaws 9 → 36`。
         var flatState = State(causticMs: 12_000, stormMs: 12_000);
         var damage = BardDamageModel.ExpectedDamage(flatState, BardAction.IronJaws);
@@ -263,7 +264,7 @@ public class BardDamageModelTests
 
     // 两个性质自检：
     //   * `M = M_old = 1`（窗前/无 buff 的常态）时伶牙俐齿 = `100·M`——它不是一个"白赚"的 GCD；
-    //   * `M / M_old = 1.5`、`n = 11` 时 = **487.5**（对应等价威力 325，正好比 220 的填充高 105）。
+    //   * `M / M_old = 1.5`、`n = 11` 时 = 487.5（对应等价威力 325，正好比 220 的填充高 105）。
     [Fact]
     public void IronJawsPaysTheReapplyBaseline()
     {
@@ -274,7 +275,7 @@ public class BardDamageModelTests
         // 2) M = 1.5、M_old = 1、n = 11：100×1.5 + 45×[15×1.5 − 11 − 4] = 487.5。
         //    倍率用 `ExpectedDamageAtMultiplier` 直接代入——世界表里叠不出 1.5 这个倍率
         //    （1.15 / 1.06 / 1.15 / 1.10 的乘积是 1.15 / 1.265 / 1.3225 / 1.402 / 1.5427），
-        //    而这条性质要钉的是**公式**而不是某个可达状态。
+        //    而这条性质要钉的是公式而不是某个可达状态。
         var dotState = State(causticMs: 33_000, stormMs: 33_000, mCausticOld: 1f, mStormOld: 1f);
         Assert.Equal(11, BardDotValuation.TicksLeftForDamage(dotState.CausticRemainingMs));
         Assert.Equal(1f, BardDamageModel.CurrentMultiplier(in dotState), 4);
@@ -318,13 +319,13 @@ public class BardDamageModelTests
             + BardDamageModel.DotReapplyBaseline(in present, BardAction.CausticBite), 3);
     }
 
-    // P2fix 修正 2：团辅的**队伍增量**权重 θ 只乘给那五个 `PartyWide` 动作，且只乘在目标口径上。
+    // P2fix 修正 2：团辅的队伍增量权重 θ 只乘给那五个 `PartyWide` 动作，且只乘在目标口径上。
     // 名单来自技能表：战斗之声 141、光明神 2964、三首歌 2216/2217/2218；猛者 125 与药水 49 是自身。
     [Fact]
     public void PartyBuffActionsCarryTheObjectiveWeight()
     {
         // P3：θ 从 P2fix 的 0.35 改成 2.0（队伍 / 自身的量级下界，理由见 `BardTuning.PartyBuffWeight`）。
-        // 它是**收益参数的一维**（`BardTuning`），不是 `BardDamageModel` 里的常量。
+        // 它是收益参数的一维（`BardTuning`），不是 `BardDamageModel` 里的常量。
         Assert.Equal(2.0f, BardTuning.Prior.PartyBuffWeight, 4);
 
         var tuning = BardTuning.Prior;
@@ -342,7 +343,7 @@ public class BardDamageModelTests
                 BardDamageModel.ObjectiveDamage(in state, action, in tuning), 3);
         }
 
-        // 猛者 / 药水 / 其它动作**不许**乘：它们是自身倍率，队伍那 3 倍不在这里。
+        // 猛者 / 药水 / 其它动作不许乘：它们是自身倍率，队伍那 3 倍不在这里。
         foreach (var action in new[]
                  {
                      BardAction.RagingStrikes, BardAction.BurstShot, BardAction.Sidewinder,
@@ -356,7 +357,7 @@ public class BardDamageModelTests
                 BardDamageModel.ObjectiveDamage(in state, action, in tuning), 4);
         }
 
-        // θ 是**真的被读**的：把这一维拉开，团辅动作的目标口径分按 (1 + θ) 变，非团辅动作不动。
+        // θ 是真的被读的：把这一维拉开，团辅动作的目标口径分按 (1 + θ) 变，非团辅动作不动。
         var higher = tuning with { PartyBuffWeight = 3.5f };
         Assert.Equal(
             BardDamageModel.ExpectedDamage(in state, BardAction.BattleVoice) * 4.5f,
@@ -366,7 +367,7 @@ public class BardDamageModelTests
             BardDamageModel.ObjectiveDamage(in state, BardAction.BurstShot, in higher), 4);
     }
 
-    // 快照比现在更好、而且剩得还多时，刷新是**负收益**：模型不夹 0（世界同样会给负的存量差）。
+    // 快照比现在更好、而且剩得还多时，刷新是负收益：模型不夹 0（世界同样会给负的存量差）。
     [Fact]
     public void DotRefreshGoesNegativeWhenTheSnapshotIsBetter()
     {
@@ -412,7 +413,7 @@ public class BardDamageModelTests
         // 同歌重唱（还没到期）= 0：这是"不许来回切歌"的算术来源。
         Assert.Equal(0f, BardDamageModel.ExpectedDamage(
             State(song: BardSong.MagesBallad, songMs: 20_000), BardAction.MagesBallad), 4);
-        // 已经到期（剩余 0）时同歌**可以**再唱，而且值满额覆盖。
+        // 已经到期（剩余 0）时同歌可以再唱，而且值满额覆盖。
         var expired = BardDamageModel.ExpectedDamage(
             State(song: BardSong.MagesBallad, songMs: 0), BardAction.MagesBallad);
         Assert.True(expired > 30f, $"歌到期后再唱应该是满额覆盖价值：{expired}");
@@ -443,9 +444,9 @@ public class BardDamageModelTests
         Assert.Equal(0f, BardSongCoverage.RelativeGain(BardSong.None), 5);
     }
 
-    // 两条 DoT 口径的恒等式（符号是**加**）：
+    // 两条 DoT 口径的恒等式（符号是加）：
     //   边际伤害 = M × Δ等价威力 + (15 − n) × 单跳威力
-    // 因为等价口径把"到期后按基准倍率 1.0 重挂"那条反事实基线**扣掉**了，折回伤害时要加回来。
+    // 因为等价口径把"到期后按基准倍率 1.0 重挂"那条反事实基线扣掉了，折回伤害时要加回来。
     [Fact]
     public void TheDamageDeltaAndTheEquivalentPotencyAgree()
     {
@@ -565,7 +566,7 @@ public class BardDamageModelTests
 
     /// <summary>
     /// 三个状态 × 逐动作探针。报告会打印每个状态的标定因子 <c>K</c>、`max|error|`、参与排序断言的
-    /// 配对数量、误差最大的三个动作——看的是**余量有多宽**，不只是过没过。
+    /// 配对数量、误差最大的三个动作——看的是余量有多宽，不只是过没过。
     /// </summary>
     [Fact]
     public void TheModelMatchesTheWorld()
@@ -584,7 +585,7 @@ public class BardDamageModelTests
         Report(full);
     }
 
-    // S0：无 buff（M ≡ 1.0）。**整条跑道都不声明支援窗**（`SimulatedPartySpec.CycleMs = 0`）：
+    // S0：无 buff（M ≡ 1.0）。整条跑道都不声明支援窗（`SimulatedPartySpec.CycleMs = 0`）：
     // 20 秒的开关臂与 45 秒的歌臂都必须让 M 恒定，否则"窗内增量"就变成 M(t) 的积分，
     // 而那是 P2 的 M_next 才该做的事（P1 的 `M_now × GCD 数` 会系统偏小）。支援窗本身由 S1/S2 覆盖。
     private Readings ProbeNoBuffState()
@@ -639,10 +640,10 @@ public class BardDamageModelTests
         // 歌：45 秒覆盖臂。
         readings.AddSwitch(BardAction.WanderersMinuet, FlatNoBuffStage, WanderersMinuet, windowMs: 45_000);
         readings.AddSwitch(BardAction.MagesBallad, FlatNoBuffStage, MagesBallad, windowMs: 45_000);
-        // 军神**不进世界门**：世界在唱歌期间靠**歌自己**的诗心判定（`BardGaugeModel.JudgeRepertoire`，
+        // 军神不进世界门：世界在唱歌期间靠歌自己的诗心判定（`BardGaugeModel.JudgeRepertoire`，
         // 每 3 秒 4/5 概率）攒诗心，军神的 4 %/层 GCD 加速于是真的把 45 秒里的 GCD 数从 18 推到 21。
         // P1 的 GCD 只有 2 500 ms 一档（P2b 才按 2.5 秒网格算实际 GCD 数），所以它的世界读数
-        // 与模型（只算 +0.75 % 直击率）**不同量纲**。纯函数层仍然钉它的 +0.75 % 与换歌账。
+        // 与模型（只算 +0.75 % 直击率）不同量纲。纯函数层仍然钉它的 +0.75 % 与换歌账。
         readings.Exclude("armys-paeon（军神：世界的歌自带诗心→GCD 加速 18→21 发，P1 不建模，见注释）");
 
         readings.Calibrate();
@@ -705,7 +706,7 @@ public class BardDamageModelTests
     private static void AssertGates(Readings readings)
     {
         Assert.True(readings.K > 0, $"{readings.Name}：标定因子 K 没有被算出来");
-        // K 只由**面板属性**决定（信念 1.0 × (1 + 5 % 暴击 × 0.4) × (1 + 0 % 直击 × 0.25) = 1.02）。
+        // K 只由面板属性决定（信念 1.0 × (1 + 5 % 暴击 × 0.4) × (1 + 0 % 直击 × 0.25) = 1.02）。
         // 逐状态钉它：任何"倍率被算进 K"或"面板假设漂了"的错都会在这里先红，而不是让 28 条误差集体平移。
         Assert.Equal(1.02, readings.K, 3);
 
@@ -872,7 +873,7 @@ public class BardDamageModelTests
     // 一发直伤/DoT 的读数：`TotalExpectedDamage + RemainingDotExpectedDamage` 的差（世界自己就有这两项）。
     // 探针的读数一律走 `Readings.Add`，这里只留 `Book` 的定义在 `Stage` 上，不再有第二个入口。
 
-    // `D_next` 与 `D_now` 必须是**同一个 switch**：代入当前倍率时逐位相等，28 条动作全部成立。
+    // `D_next` 与 `D_now` 必须是同一个 switch：代入当前倍率时逐位相等，28 条动作全部成立。
     // 这条来自已删的 `BardLookaheadTests`；`BardLookahead` 删除后仍要守住 `ExpectedDamageAtMultiplier` 的恒等式。
     [Fact]
     public void DamageAtTheCurrentMultiplierIsExactlyTheCurrentDamage()
@@ -974,10 +975,10 @@ public class BardDamageModelTests
         public void Exclude(string note) => Exclusions.Add(note);
 
         // 读模型（同一个世界的同一帧）→ 打一发 → 读世界增量。
-        // `pre` 是"铺场面"（proc 状态 / 量谱），**必须在读模型之前**生效；铺完之后要再发布一帧，
+        // `pre` 是"铺场面"（proc 状态 / 量谱），必须在读模型之前生效；铺完之后要再发布一帧，
         // 否则观察层给的是铺之前那一帧的事实，而世界已经是新的了（这条差过一次，症状是模型少算一半）。
         //
-        // **P2fix 起模型预言要加回 `DotReapplyBaseline`**：决策口径扣掉了 `−(15 − n)`（"反正到期也要
+        // P2fix 起模型预言要加回 `DotReapplyBaseline`：决策口径扣掉了 `−(15 − n)`（"反正到期也要
         // 重挂"那一条），而世界的 45 秒读数里没有它（不续就是断档）。所以
         // `worldPrediction = ExpectedDamage + DotReapplyBaseline`；非 DoT 动作那一项恒 0，逐位不变。
         public void Add(BardAction action, Func<Stage> setup, uint actionId,
@@ -994,7 +995,7 @@ public class BardDamageModelTests
 
         // 爆发开关：世界增量 = "有这一发"臂 − "没有这一发"臂（两条臂同一个起点结构）。
         // `filler` 是臂内的填充动作：默认爆发射击（20 秒 8 发）；纷乱箭的臂用辉煌箭
-        // ——**世界表只在 98 / 7409 上声明了 128 的 3 段**，用爆发射击做臂量不到那 2 段额外。
+        // ——世界表只在 98 / 7409 上声明了 128 的 3 段，用爆发射击做臂量不到那 2 段额外。
         public void AddSwitch(BardAction action, Func<Stage> setup, uint actionId,
             long windowMs = 20_000, Func<Stage, Stage>? pre = null, string? note = null, uint filler = BurstShot)
         {

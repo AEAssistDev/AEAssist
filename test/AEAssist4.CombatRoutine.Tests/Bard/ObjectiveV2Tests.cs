@@ -12,8 +12,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
 /// objective v2（`docs/contracts/objective-v2.md` §1–§3）：训练目标只有
-/// **自己的期望伤害 + 团辅给队友的增量伤害**，v1 的四项塑形一项都不留；
-/// 聚合折算到 120 秒视界；跨代选优用**固定选择集**（轮换禁用与 `mix*` 只服务候选 fitness）。
+/// 自己的期望伤害 + 团辅给队友的增量伤害，v1 的四项塑形一项都不留；
+/// 聚合折算到 120 秒视界；跨代选优用固定选择集（轮换禁用与 `mix*` 只服务候选 fitness）。
 /// </summary>
 public class ObjectiveV2Tests
 {
@@ -93,7 +93,7 @@ public class ObjectiveV2Tests
             first.Select(scenario => scenario.Name));
         Assert.Equal(new[] { 2.0, 1.0, 1.0, 1.0, 1.5 }, first.Select(EpisodeScenarios.Weight));
 
-        // 禁用名单是**固定**的那两个技能，不是 `Training(generation)` 里按代轮换的那份。
+        // 禁用名单是固定的那两个技能，不是 `Training(generation)` 里按代轮换的那份。
         Assert.Equal(EpisodeScenarios.Mask("empyreal-arrow", "barrage"), first[3].BannedActions);
         Assert.Equal(first[3].BannedActions, EpisodeScenarios.Selection()[3].BannedActions);
 
@@ -104,7 +104,7 @@ public class ObjectiveV2Tests
             Assert.DoesNotContain(scenario.Name, names);
     }
 
-    // 训练器只认 10 维基因组；旧 388 维布局已随 X1 删除，388 与任何其它不支持长度走同一个错误，
+    // 训练器只认 10 维基因组；388 与任何其它不支持长度走同一个错误，
     // 不再有"只解码估值段"的分支。
     [Fact]
     public void LoadWeightsTakesTheTenValueGenomeAndRejectsEveryOtherLength()

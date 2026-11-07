@@ -12,9 +12,8 @@ namespace AEAssist4.ImGuiEx.Layout;
 /// </summary>
 /// <remarks>
 /// 内容区子窗口的 ImGui ID 由 <see cref="MakeId"/> 从 <see cref="Id"/>（缺省取 <see cref="Label"/>）派生，
-/// 而量到的高度按同一个 id 缓存在 <see cref="CardHeightCache"/>——**两者都不存在实例字段里**，
-/// 因为调用方可以每帧 `new Card`（它的全部状态都在参数与缓存里）。
-/// 实例字段的版本在"每帧新建"下表现为：ID 每帧都变（内容区滚动位置丢光）、高度恒为一行（内容被裁）。
+/// 高度按同一个 id 缓存在 <see cref="CardHeightCache"/>，两者都不是实例字段：
+/// 调用方可以每帧 `new Card`，状态全在参数与缓存里。
 /// </remarks>
 public class Card
 {
@@ -30,7 +29,7 @@ public class Card
     /// <summary>
     /// 卡片标识，决定内容区子窗口的 ImGui ID 与高度缓存的键。
     /// 空字符串时取 <see cref="Label"/>；两者都空时 <see cref="Draw"/> 会抛。
-    /// 同一个窗口里两张**标题相同**的卡片必须显式给不同的 Id，否则它们会共用一个子窗口 ID。
+    /// 同一个窗口里两张标题相同的卡片必须显式给不同的 Id，否则它们共用一个子窗口 ID。
     /// </summary>
     public string Id { get; set; } = "";
 
@@ -58,8 +57,7 @@ public class Card
 
     /// <summary>
     /// 由 id / label 派生内容区子窗口的 ImGui 标识。
-    /// **纯函数**：不读 ImGui 状态、不带静态计数器，同一个 (id, label) 永远给出同一个字符串，
-    /// 因而同一张卡片每帧拿到同一个 ImGui ID（ImGui 对同一个字符串算出同一个 64 位哈希）。
+    /// 纯函数：不读 ImGui 状态、不带静态计数器，同一个 (id, label) 恒定映射到同一个 ImGui ID。
     /// </summary>
     /// <param name="id">显式标识；非空时优先。</param>
     /// <param name="label">标题；id 为空时用它。</param>
@@ -68,9 +66,8 @@ public class Card
     {
         var key = !string.IsNullOrEmpty(id) ? id : label;
 
-        // 没有标识的两种故障都只在运行时看得见：ID 每帧变（滚动位置丢），或者与同窗口另一张无名卡片
-        // 撞 ID（ImGui 里出现两个同 ID 的子窗口）。所以在压任何栈之前就抛——此时抛出不会把 ImGui 栈
-        // 留在半空，代价只是这一帧没有卡片。
+        // 没有标识时 ID 每帧都变（滚动位置丢失），或与同窗口的另一张无名卡片撞 ID。
+        // 在任何压栈之前抛出，ImGui 栈不会被留在半空，代价只是这一帧没有卡片。
         if (string.IsNullOrEmpty(key))
             throw new InvalidOperationException("Card needs a stable id: set Card.Id (or Card.Label) to a non-empty value.");
 

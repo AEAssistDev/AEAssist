@@ -8,7 +8,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 读一条 parse 的 v2 事件缓存，抽出 B6 要用的四组日志事实：DoT 施加区间、DoT 跳、诗人自身 buff
 /// 区间、世界未建模的自施 buff。
 ///
-/// 缓存目录**按诗人 actor 命中**：`artifacts/fflogs/*` 下同名报告可能有几份缓存（不同诗人 actor 各抓过一份），
+/// 缓存目录按诗人 actor 命中：`artifacts/fflogs/*` 下同名报告可能有几份缓存（不同诗人 actor 各抓过一份），
 /// 只按报告 code 取第一份会把别人的事件当成这名诗人的。所以候选按目录名 ordinal 升序试，
 /// `meta.json` 的 `bardActorId` 与参考序列一致才用；都不一致就报"没有这份 actor 的缓存"，
 /// 由报告把这条 parse 从 DoT/buff 分母里排除（不补 0）。
@@ -40,13 +40,13 @@ public static class FidelityLogEvents
         var dotTicks = new List<FidelityLogTick>();
         var tickKeys = new HashSet<string>(StringComparer.Ordinal);
         var buffEvents = new List<(long AtMs, uint StatusId, string Type, long PacketId)>();
-        // 直伤：**不分「关键 / 非关键」**，世界打过的每一条都收进来，分类在报告层按动作表做。
+        // 直伤：不分「关键 / 非关键」，世界打过的每一条都收进来，分类在报告层按动作表做。
         // 与 DoT 分开两本账，是因为 DoT 那本要按 (状态, 目标) 开会话窗口，直伤不需要。
         var damageEvents = new List<FidelityLogDamage>();
         var autoAttacks = new List<long>();
         var unmodelled = new SortedDictionary<uint, (int Applied, int Refreshed)>();
         var deaths = new List<FidelityLogDeath>();
-        // grant 流的**原始观测**：只收"这个世界建模为脚本化 proc 的状态"的每次 apply/refresh。
+        // grant 流的原始观测：只收"这个世界建模为脚本化 proc 的状态"的每次 apply/refresh。
         // 先全部收下来，循环结束后再做 packet join——关联必须与事件到达顺序无关，边读边 join
         // 会让"原因 cast 出现在 apply 之后"（实测 379 条鹰眼、80 条 BlastReady 就是同毫秒先出现）
         // 永远 join 不上。
@@ -54,10 +54,10 @@ public static class FidelityLogEvents
         // 诗人自己的 cast 事件（逐条原始身份）：行级对账表用，见 `FidelityLogCast`。
         var casts = new List<FidelityLogCast>();
         var targetabilityUpdates = new List<FidelityTargetabilityUpdate>();
-        // grant 的**事件身份**去重。§5.2 ① 要求"稳定去重"：同一份 `events.jsonl` 被分页
+        // grant 的事件身份去重。§5.2 ① 要求"稳定去重"：同一份 `events.jsonl` 被分页
         // 抓取时，边界附近的事件可能整行重复出现两次。重复行不是"又发了一次 proc"——
         // 不去重会让 `matched` 凭空多出一条，而读数上看起来只是"覆盖率变高了"。
-        // 键取事件的完整身份（时刻 / 状态 / 类型 / 目标 / 包号 / 效果动作），**不能只取时刻+状态**：
+        // 键取事件的完整身份（时刻 / 状态 / 类型 / 目标 / 包号 / 效果动作），不能只取时刻+状态：
         // 同一毫秒内两条真正不同的 apply（不同包号）是合法事件，压掉就把真的吞了。
         var grantKeys = new HashSet<string>(StringComparer.Ordinal);
         // packet → (cast 时刻, 动作 id)。第二遍 join 的唯一索引，只收诗人自己投出的 cast。
@@ -110,7 +110,7 @@ public static class FidelityLogEvents
                 }
 
                 // `targetabilityupdate` 没有 ability 字段，而且 source == target（actor 自报的可选中变化），
-                // 所以必须在能力字段检查与诗人 source 过滤**之前**处理：按诗人过滤会把另一个 boss 的
+                // 所以必须在能力字段检查与诗人 source 过滤之前处理：按诗人过滤会把另一个 boss 的
                 // 升空事件整批丢掉，而"另一个 boss 此刻还能不能打"正是这条事件要回答的问题。
                 if (type == "targetabilityupdate")
                 {
@@ -131,7 +131,7 @@ public static class FidelityLogEvents
                     or "refreshbuff" or "removebuff" or "death"))
                     continue;
 
-                // death 记的是**目标**的死亡，不在诗人的 sourceID 上；把它一并按诗人过滤会让
+                // death 记的是目标的死亡，不在诗人的 sourceID 上；把它一并按诗人过滤会让
                 // `dotExtraTicks.targetDead` 结构性恒为 0。只对死亡事件豁免 source 过滤（日志侧诊断）。
                 if (type == "death")
                 {
@@ -179,7 +179,7 @@ public static class FidelityLogEvents
                             break;
                         }
 
-                        // 直伤：**不复用上面那条 `status`**（走了 `>= StatusGuidOffset` 的减法）。
+                        // 直伤：不复用上面那条 `status`（走了 `>= StatusGuidOffset` 的减法）。
                         // DoT 与直伤在日志里共用 `damage` 类型，靠 guid 是否 >= 1_000_000 分两类；
                         // 直伤的 guid 就是动作 id，原样留着才对得上世界的 `SourceId`。
                         if (FidelityLogData.IsAutoAttack(guid))
@@ -202,20 +202,20 @@ public static class FidelityLogEvents
                             break;
                         if (FidelityLogData.IsModelledBuff(status))
                         {
-                            // 区间的动作锚点：**只认包级证据**（`packetID` 直接指向产生这一发的
-                            // `cast` 事件）。包号在这里只**记下**，解析推迟到整个文件读完——
+                            // 区间的动作锚点：只认包级证据（`packetID` 直接指向产生这一发的
+                            // `cast` 事件）。包号在这里只记下，解析推迟到整个文件读完——
                             // 原因 `cast` 可能出现在 `applybuff` 之后（同毫秒排序先给 buff，
                             // 实测 379 条鹰眼、80 条 BlastReady 就是这样），边读边查会漏掉它们。
                             var packet = TryReadInt64(item, "packetID", out var anchorPacket) ? anchorPacket : 0L;
                             buffEvents.Add((atMs, status, type, packet));
 
-                            // grant 流：**每条 apply/refresh 各记一条**，不并进持续区间。
+                            // grant 流：每条 apply/refresh 各记一条，不并进持续区间。
                             // 合并后的 on 区间只能回答"这条 buff 什么时候挂着"，回答不了
                             // "发过几次"——三次发放合成一段区间就是三份证据，不是一份。
                             if (type is "applybuff" or "refreshbuff"
                                 && ProcScriptStatuses.Contains(status))
                             {
-                                // 事件身份去重，见 `grantKeys` 的注释。重复行必须**完全**一致才算重复：
+                                // 事件身份去重，见 `grantKeys` 的注释。重复行必须完全一致才算重复：
                                 // 同刻不同包号是两条真事件，不能压成一条。
                                 var identity = string.Create(
                                     CultureInfo.InvariantCulture,
@@ -312,9 +312,9 @@ public static class FidelityLogEvents
     }
 
     // 每个施加/刷新事件在 (状态, 目标) 上开一个窗口，窗口在下面三者里最早的那一刻关闭：
-    //   ① 同一状态、同一目标的下一次施加/刷新；② 同一状态、同一目标的 `removedebuff`
-    //   （目标死亡 / 消失 / 驱散——阶段切换时 Boss 会换一个 actor，旧 actor 的 DoT 到此为止）；
-    //   ③ 战斗结束。
+    //  ① 同一状态、同一目标的下一次施加/刷新；② 同一状态、同一目标的 `removedebuff`
+    //  （目标死亡 / 消失 / 驱散——阶段切换时 Boss 会换一个 actor，旧 actor 的 DoT 到此为止）；
+    //  ③ 战斗结束。
     // 只看 ①③ 会把"Boss 走了之后"的时间也算进窗口：世界那侧的 DoT 还在主目标上跳，
     // 于是凭空多出几十跳（m2s 的 coverage-excess 主要就是这条）。
     private static List<FidelityDotWindow> BuildDotWindows(
@@ -365,14 +365,14 @@ public static class FidelityLogEvents
     }
 
     // buff 区间：applybuff / refreshbuff 打开或延长，removebuff 或战斗结束关闭。
-    // **refresh 也算打开**：有些日志里诗人自己的歌 buff 只有 refreshbuff（首次 apply 在战斗开始前，
+    // refresh 也算打开：有些日志里诗人自己的歌 buff 只有 refreshbuff（首次 apply 在战斗开始前，
     // 或那次自施没被记录），只认 applybuff 会把整段 on 区间漏掉。
-    // 合并后每个状态在每个 on 段里只有**一条**区间——刷新不切段。
+    // 合并后每个状态在每个 on 段里只有一条区间——刷新不切段。
     //
-    // **区间的动作锚点只认包级证据**（旧版在这里算 `FindAnchor`，即"同一施加动作、1000 ms 内
+    // 区间的动作锚点只认包级证据（旧版在这里算 `FindAnchor`，即"同一施加动作、1000 ms 内
     // 向前找最近一发"）。那个锚点是时间无关的近似：它假设"apply 之后回看 1 秒内那一发就是原因"，
     // 会把找不到原因的事件也凑一个原因出来。现在锚点来自 `packetID` → 那条 `cast` 事件的时刻，
-    // 而解析必须**整个文件读完之后**做：原因 `cast` 晚于 `applybuff` 是常态（同毫秒排序先给 buff，
+    // 而解析必须整个文件读完之后做：原因 `cast` 晚于 `applybuff` 是常态（同毫秒排序先给 buff，
     // 实测 379 条鹰眼、80 条 BlastReady 就是这样），边读边查会把它们全判成"没有包级证据"。
     private static List<FidelityBuffInterval> BuildBuffIntervals(
         List<(long AtMs, uint StatusId, string Type, long AnchorMs)> events,
@@ -431,7 +431,7 @@ public static class FidelityLogEvents
         return intervals;
     }
 
-    // 这个世界建模为**脚本化 proc** 的状态（`Proc != None`），从技能表推，不抄 id 表。
+    // 这个世界建模为脚本化 proc 的状态（`Proc != None`），从技能表推，不抄 id 表。
     // grant 流只收这些：别的自身 buff（爆发药、歌）没有"这一次发没发"的概念，
     // 收进来只会让"发过几次"变成一个没有语义的数。
     private static readonly System.Collections.Frozen.FrozenSet<uint> ProcScriptStatuses =
@@ -454,7 +454,7 @@ public static class FidelityLogEvents
         return System.Collections.Frozen.FrozenSet.ToFrozenSet(ids);
     }
 
-    // 一条 apply/refresh 的 `extraAbility.guid`：**这一发是谁打出来的**，日志自己给的。没有则 0。
+    // 一条 apply/refresh 的 `extraAbility.guid`：这一发是谁打出来的，日志自己给的。没有则 0。
     private static uint ReadExtraAbilityGuid(JsonElement item)
     {
         if (!item.TryGetProperty("extraAbility", out var extra) || extra.ValueKind != JsonValueKind.Object)
@@ -464,12 +464,12 @@ public static class FidelityLogEvents
             : 0;
     }
 
-    // **双遍 packet join**：把每条 grant 观测关联到产生它的那个动作。
+    // 双遍 packet join：把每条 grant 观测关联到产生它的那个动作。
     //
-    // 两路**互相独立**的证据，必须都对上才算 `PacketExact`：
-    //   ① `extraAbility.guid` —— 日志在 apply/refresh 事件里直接写出"这是哪个动作的效果"；
-    //   ② `packetID` join 到的 `cast` —— 同一个包里的施法事件，给出时刻与动作 id。
-    // 实测 91 份缓存、3829 条 `1003861` grant：两路**全部存在**，且 1464 条能与 cast join 的有
+    // 两路互相独立的证据，必须都对上才算 `PacketExact`：
+    //  ① `extraAbility.guid` —— 日志在 apply/refresh 事件里直接写出"这是哪个动作的效果"；
+    //  ② `packetID` join 到的 `cast` —— 同一个包里的施法事件，给出时刻与动作 id。
+    // 实测 91 份缓存、3829 条 `1003861` grant：两路全部存在，且 1464 条能与 cast join 的有
     // 1464 条 `extraAbility.guid` 与 cast 完全一致（0 分歧）。所以两路同时可用时，一致是常态、
     // 不一致就是真歧义，必须报出来而不是挑一个。
     //
@@ -549,7 +549,7 @@ public static class FidelityLogEvents
                 continue;
             }
 
-            // 原因动作必须**真的声明了这个状态**：否则日志说"X 发的"，而世界不会在 X 上发，
+            // 原因动作必须真的声明了这个状态：否则日志说"X 发的"，而世界不会在 X 上发，
             // 这条 grant 挂不上。降成单路证据而不是静默计入发数——发数没变，但"这条归因可靠吗"
             // 的答案变了，报告必须看得见。
             if (!DeclaresStatus(cause, entry.StatusId))

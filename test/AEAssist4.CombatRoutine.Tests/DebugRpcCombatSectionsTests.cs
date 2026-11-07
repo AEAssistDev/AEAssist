@@ -8,7 +8,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 战斗循环的调试投影 section 相关测试。
 //
-// 这一层唯一要守住的是**不缺口**：查我的人是在查一个已经出问题的系统，"这个 section 不存在"
+// 这一层唯一要守住的是不缺口：查我的人是在查一个已经出问题的系统，"这个 section 不存在"
 // 与"这个 section 现在没内容"必须分得开——前者让人去读源码，后者让人去读状态。
 public sealed class DebugRpcCombatSectionsTests
 {

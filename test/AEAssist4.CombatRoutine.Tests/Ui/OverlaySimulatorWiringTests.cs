@@ -20,8 +20,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // 两件事都发生在 `SimulatorWindow` 里，而那个类的每一帧都要 ImGui context + OpenGL——无头进程里
 // 连 catch 都走不到的进程级访问违例。所以判据拆成两半：
-//   ① **订阅路径**：真容器 + 真 `CoreEntry`，钉住"一次 `NotifyDraw()` 会画到浮层渲染器"；
-//   ② **绘制接线**：`SimulatorWindow.OnRenderFrame` 的 IL，钉住"它只走 `NotifyDraw()` 这一条路，
+//   ① 订阅路径：真容器 + 真 `CoreEntry`，钉住"一次 `NotifyDraw()` 会画到浮层渲染器"；
+//   ② 绘制接线：`SimulatorWindow.OnRenderFrame` 的 IL，钉住"它只走 `NotifyDraw()` 这一条路，
 //      既不手画生产窗口、也不直接调渲染器"。两半合起来才是"模拟器每帧把浮层画出来"的完整链条。
 //
 // 键盘那一半完全不需要窗口：`MockKeyState` 就是模拟器驱动的那个替身，热键判定链也没有一处碰 ImGui。
@@ -33,9 +33,9 @@ namespace AEAssist4.CombatRoutine.Tests;
 [Collection("CoreLogger Dalamud sink")]
 public sealed class OverlaySimulatorWiringTests
 {
-    // 模拟器的一次 `NotifyDraw()` 必须把**生产窗口与浮层渲染器都**画一遍。
+    // 模拟器的一次 `NotifyDraw()` 必须把生产窗口与浮层渲染器都画一遍。
     //
-    // 判据落在**订阅表**上，而不是"真去 invoke 一次"：无头进程里没有 ImGui context，两个订阅者
+    // 判据落在订阅表上，而不是"真去 invoke 一次"：无头进程里没有 ImGui context，两个订阅者
     // 都要碰 ImGui（那是进程级访问违例——实测真 invoke 会让整个测试进程以 0xC0000005 崩掉，
     // xUnit 报 catastrophic）。所以这里钉三件事：
     //   ①生产窗口是从 `CoreEntry` 同一条路径注册进来的（主窗口 + 设置窗口，经 `IWindowHost`）；
@@ -43,7 +43,7 @@ public sealed class OverlaySimulatorWiringTests
     //   ③浮层渲染器也在表上。
     // "模拟器真的每帧喊了 `NotifyDraw`"由下一条 IL 断言负责，两半合起来才是完整链条。
     //
-    // 顺带钉住 `IWindowHost` 这个替换点是**真的可替换**：容器里解析到的必须是本测试塞进去的那一个，
+    // 顺带钉住 `IWindowHost` 这个替换点是真的可替换：容器里解析到的必须是本测试塞进去的那一个，
     // 而不是 `DalamudWindowHost`（它一画就永久阻塞，因为 `WindowSystem.Draw()` 在宿主进程外不返回）。
     [Fact]
     public void NotifyDrawReachesTheWindowsAndTheOverlayRenderer()
@@ -84,7 +84,7 @@ public sealed class OverlaySimulatorWiringTests
             + "窗口宿主与浮层渲染器都该挂在同一个事件上。");
     }
 
-    // 模拟器**只走一条订阅路径**：不手画生产窗口、也不直接调渲染器。
+    // 模拟器只走一条订阅路径：不手画生产窗口、也不直接调渲染器。
     //
     // 为什么这条必须存在：既手画 `MainWindow`/`ConfigWindow` 又调 `NotifyDraw()` 的时候，
     // 同一帧会把同一批窗口画两遍——ImGui 的 ID 撞在一起、位置被两份 `SetNextWindowPos` 轮流抢，
@@ -103,7 +103,7 @@ public sealed class OverlaySimulatorWiringTests
         Assert.DoesNotContain(calls, call => call.DeclaringType == typeof(RotationOverlayRenderer));
     }
 
-    // 模拟器那块"键盘"面板必须**覆盖 BardAI 声明的每一条热键**：每个主键、每个修饰键都在它的
+    // 模拟器那块"键盘"面板必须覆盖 BardAI 声明的每一条热键：每个主键、每个修饰键都在它的
     // toggle 列表里。
     //
     // 漏一个的症状是"某个热键在模拟器里按不出来"，而面板上看不出少了什么——那正好把模拟器

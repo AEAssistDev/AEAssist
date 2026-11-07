@@ -3,7 +3,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// ImGuiEx 里**不碰 ImGui 状态**的那一半：卡片标识、按 id 缓存的高度、页签选中索引的钳制。
+// ImGuiEx 里不碰 ImGui 状态的那一半：卡片标识、按 id 缓存的高度、页签选中索引的钳制。
 //
 // 为什么只测这一半：无头进程没有 ImGui context，任何一次 ImGui 调用都是进程级访问违例
 // （0xC0000005，连 catch 都走不到，2026-10-18 在 `RotationUiTests` 那条链上实测过），
@@ -45,7 +45,7 @@ public sealed class ImGuiExTests
         Assert.Contains("Card.Id", error.Message);
         Assert.Contains("Card.Label", error.Message);
     }
-    // 选中状态是字典里的一个**索引**，而索引必须钳进当前分段数——标签变少之后旧索引会指向一片空白。
+    // 选中状态是字典里的一个索引，而索引必须钳进当前分段数——标签变少之后旧索引会指向一片空白。
     // 这条只钉"读"的那一半：写的那一半（点一下换页）只能由 `Draw` 做，而 `Draw` 要 ImGui context。
     [Fact]
     public void TheSegmentedTabSelectionIsAnIndexClampedToTheAvailableSegments()

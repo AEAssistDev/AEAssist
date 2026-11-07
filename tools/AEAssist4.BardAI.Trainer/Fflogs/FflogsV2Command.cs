@@ -5,13 +5,13 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `fflogs-v2-*` 两条命令的参数面与打印。**不经过 `CliOptions`**：那套参数是"跑一场战斗"的，
+/// `fflogs-v2-*` 两条命令的参数面与打印。不经过 `CliOptions`：那套参数是"跑一场战斗"的，
 /// 而这里连世界都不建。放在 `CliOptions.Parse` 之前分发，既有子命令一个字节都不动。
 ///
 /// 三个约定：
-///   * 缓存命中就**一个请求都不发**（`--refresh` 才重下）——配额是点数制；
-///   * 缺凭据时打"从哪拿、设哪个环境变量、或用哪个文件"，退出码 2，不搬栈；
-///   * 服务 503 时退出码 1 并直说维护中（2026-10-24 实测整站 503，不是偶发）。
+///  * 缓存命中就一个请求都不发（`--refresh` 才重下）——配额是点数制；
+///  * 缺凭据时打"从哪拿、设哪个环境变量、或用哪个文件"，退出码 2，不搬栈；
+///  * 服务 503 时退出码 1 并直说维护中（2026-10-24 实测整站 503，不是偶发）。
 /// </summary>
 public static class FflogsV2Command
 {
@@ -99,7 +99,7 @@ public static class FflogsV2Command
         var outRoot = options.OutRoot ?? Path.Combine(RepositoryRoot.Find(), "artifacts", "fflogs", "v2");
         var cache = new FflogsRawCache(outRoot);
 
-        // **先读缓存，再问凭据。** 反过来会让"整份数据已在磁盘上"也必须先有一对可用的
+        // 先读缓存，再问凭据。 反过来会让"整份数据已在磁盘上"也必须先有一对可用的
         // client id/secret 才能读——离线复核（重新分类、重算脚本、校对读数）就全部做不了，
         // 而这正是这条通道最常见的用法。与本类头部第三条约定一致：缓存命中一个请求都不发。
         //

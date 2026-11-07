@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一个**三 buff 交叠窗**的 KPI 明细（契约的 <c>windows[]</c> 行）。窗口由「猛者、战斗之声、光明神
+/// 一个三 buff 交叠窗的 KPI 明细（契约的 <c>windows[]</c> 行）。窗口由「猛者、战斗之声、光明神
 /// 同时有剩余」的极大连续采样帧段定义：<see cref="StartMs"/> = 首帧时刻，
 /// <see cref="EndMs"/> = 末帧时刻 + 末帧的 <c>dt</c>（最后一帧的 dt = 0）。
 /// 动作计数不分 lane（oGCD 也数），GCD 计数只数 <c>IsGcd</c>。

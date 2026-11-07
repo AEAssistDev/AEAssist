@@ -1,6 +1,6 @@
 namespace AEAssist4.BardAI.Trainer.Diagnostics;
 
-/// <summary>某候选类别在最优标签中的计数与占比（Q2）。</summary>
+/// <summary>某候选类别在最优标签中的计数与占比。</summary>
 /// <param name="Kind">候选类别名（Reference / None / Delay / Target / Timing）。</param>
 /// <param name="Count">最优为该类别的状态数。</param>
 /// <param name="Share">占比（0..1）。</param>

@@ -2,14 +2,14 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Simulation;
 
-// 条件词汇：以**世界自身可判定的事实**表达的一条条件。
+// 条件词汇：以世界自身可判定的事实表达的一条条件。
 //
 // 它是一份独立、可复用的声明，不是内联在判定里的 if。今天有四个用处：技能表的可用性前提、状态施加的
 // 条件、量谱效果的条件、累积规则的条件——四处共用这一份声明与同一个判定（世界里的 `ConditionMet`）。
 //
-// **词汇是职业无关的**：量谱那两条按**字段**说（`GaugeAtLeast` / `GaugeEquals` / `GaugeNotEquals`），
+// 词汇是职业无关的：量谱那两条按字段说（`GaugeAtLeast` / `GaugeEquals` / `GaugeNotEquals`），
 // 字段的身份与显示名在 `SimulatedGaugeField` 里，字段怎么读在 `JobGaugeModel` 的实现里。
-// 所以"歌在唱"这类判断是**数据**（对活动歌字段判"不等于 0"），不是世界里的一段诗人专属代码。
+// 所以"歌在唱"这类判断是数据（对活动歌字段判"不等于 0"），不是世界里的一段诗人专属代码。
 public enum SimulatedConditionKind : byte
 {
     /// <summary>自己身上有某个状态（施加者是自己）。</summary>
@@ -20,7 +20,7 @@ public enum SimulatedConditionKind : byte
     GaugeEquals,
     /// <summary>某个量谱字段不等于某个值（例如"活动歌不是 0"＝有歌在唱）。</summary>
     GaugeNotEquals,
-    /// <summary>自己身上有两条状态中的**任意一条**。</summary>
+    /// <summary>自己身上有两条状态中的任意一条。</summary>
     OwnsAnyStatus,
     /// <summary>自己身上某条状态至少 N 层。</summary>
     OwnsStatusWithStacks,
@@ -58,15 +58,15 @@ public readonly record struct SimulatedSkillCondition(
 
     // ── 诗人那两条的具名入口 ────────────────────────────────────────
     //
-    // 它们就是上面那两条通用条件的**具名写法**，留着是因为技能表与测试读起来更直白
+    // 它们就是上面那两条通用条件的具名写法，留着是因为技能表与测试读起来更直白
     //（"有歌在唱"比"活动歌不等于 0"更像一句话）。加新职业时照这个形状给那个职业加具名工厂即可，
     // 世界那一侧不需要新词汇。
 
     /// <summary>
     /// 自己身上有这两条状态中的任意一条。
     ///
-    /// **只要两条**：真机上这种"二选一"的门今天只有一处（`refulgent-arrow` / `shadowbite` 的
-    /// "鹰眼**或**纷乱箭"），为它造一棵表达式树不划算。真要三条以上时再换形状——那时这条的判据
+    /// 只要两条：真机上这种"二选一"的门今天只有一处（`refulgent-arrow` / `shadowbite` 的
+    /// "鹰眼或纷乱箭"），为它造一棵表达式树不划算。真要三条以上时再换形状——那时这条的判据
     /// （两条状态 id）已经不够用了，改起来也不会比现在更晚。
     /// </summary>
     public static SimulatedSkillCondition OwnsAnyStatus(uint first, uint second) =>

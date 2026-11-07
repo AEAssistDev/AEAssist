@@ -9,11 +9,11 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// P2.5 的离线诊断矩阵（`death-recovery` 子命令）：**3 个 boss × 8 个死亡时刻 × 1/2 目标**。
+/// P2.5 的离线诊断矩阵（`death-recovery` 子命令）：3 个 boss × 8 个死亡时刻 × 1/2 目标。
 ///
 /// 每一格跑两次 episode，共用同一个 30 秒观察窗（复活边起算）：
 /// 1. 死亡场：把 `[t, t+deathMs)` 钉成 <see cref="FightWindow.PlayerDead"/>（死亡优先、裁掉重叠段）；
-/// 2. 无死亡基线：同 boss / 同目标数 / 同时长，**只去掉死亡段**。
+/// 2. 无死亡基线：同 boss / 同目标数 / 同时长，只去掉死亡段。
 ///
 /// 指标：`PostResurrectionPotency / baseline.WindowPotency[0]`（同口径的原始威力差分）、
 /// 策略侧恢复所需 GCD、复活后 10 秒内重开的爆发发数、死亡/复活边沿计数。
@@ -25,7 +25,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// * `burst-held`：推演结束时仍按着爆发门（`policy.BurstSwitchesHeld` 说明 120 秒内未回到正常循环）；
 /// * `reopened-burst`：`BurstJustOpened` 相位下在复活后 10 秒内重开爆发（`reopenedBurst != 0`）。
 /// 注：30s post/baseline ratio、recoveryGcds、songDeferred 仅作诊断信息（informational），不进门。
-/// 任一格失败退出码 1。**诊断不改策略**：失败就失败，不调门限、不改权重。
+/// 任一格失败退出码 1。诊断不改策略：失败就失败，不调门限、不改权重。
 /// </summary>
 internal static class DeathRecoveryMatrix
 {
@@ -128,7 +128,7 @@ internal static class DeathRecoveryMatrix
         var baselineSchedule = DeathScheduleFactory.BuildBaseline(schedule, targetCount);
         var durationMs = DeathScheduleFactory.EpisodeDurationMs(schedule, deathAtMs, deathWindowMs);
         var resurrectedAtMs = deathAtMs + deathWindowMs;
-        // 两场用**同一个**观察窗：同一段 30 秒的原始威力差分才是同口径。
+        // 两场用同一个观察窗：同一段 30 秒的原始威力差分才是同口径。
         IReadOnlyList<(long StartMs, long EndMs)> watchWindows =
             [(resurrectedAtMs, resurrectedAtMs + DeathScheduleFactory.RecoveryWindowMs)];
         var opener = BardAiRotationEntry.OpenerPlanKey(OpenerName);

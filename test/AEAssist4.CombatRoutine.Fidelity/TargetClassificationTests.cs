@@ -6,11 +6,11 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 // 参考序列的 target 分类（`FflogsSequenceImporter.ClassifyTarget`）。
 //
 // 存在的理由：计划 §5.6 把"日志的 `party` 分不出第二 boss 与小怪"记成双目标重放的前置问题。
-// 实测 m2s 21 份 parse 的 8303 次施法里，**另一个 boss 占 27.7 %**（众数 boss 43.3 %、
+// 实测 m2s 21 份 parse 的 8303 次施法里，另一个 boss 占 27.7 %（众数 boss 43.3 %、
 // 环境/NPC 23.9 %、自施 5.1 %），而 `actors.json` 里本来就带 `subType == "Boss"`。
 // 也就是说那个"前置问题"在数据层面根本不存在——缺的只是把这份清单接进分类器。
 //
-// 这一组测试钉的是**分类器本身**（含 null 回退），不是"下游有没有用它"；
+// 这一组测试钉的是分类器本身（含 null 回退），不是"下游有没有用它"；
 // 到重放侧真的按 boss2 选目标之前，它不改变任何已冻结的读数。
 public sealed class TargetClassificationTests
 {
@@ -53,7 +53,7 @@ public sealed class TargetClassificationTests
         Assert.Equal("party", FflogsSequenceImporter.ClassifyTarget(-42, Bard, ModeBoss, Bosses));
     }
 
-    // **没有 actor 表时必须退回旧的四档**，不能把"我没看到清单"当成"没有第二个 boss"。
+    // 没有 actor 表时必须退回旧的四档，不能把"我没看到清单"当成"没有第二个 boss"。
     // 这条是这次改动的安全性保证：草稿通道与旧调用方传 null，行为与改动前逐位相同。
     [Fact]
     public void WithoutAnActorTableTheOldFourBucketsSurvive()

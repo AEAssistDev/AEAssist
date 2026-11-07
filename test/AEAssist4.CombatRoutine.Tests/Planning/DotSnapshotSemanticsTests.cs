@@ -8,15 +8,15 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 /// 内容是"施加那一刻锁定的倍率与发动率"）。
 ///
 /// <para>
-/// 要钉住的事实只有一条：**快照在施加/刷新那一刻锁定，之后面板怎么变都不影响已经挂着的 DoT**。
+/// 要钉住的事实只有一条：快照在施加/刷新那一刻锁定，之后面板怎么变都不影响已经挂着的 DoT。
 /// 世界侧同一件事由 <c>test/AEAssist4.Simulation/SimulatedCombatWorld.Effects.cs</c> 的
 /// <c>ApplyStatus</c> 承担——刷新分支写的是 <c>_statusRuntimes[index] = RuntimeFor(status, targetObjectId)</c>
 /// （同处注释原文是"刷新 = 重拍快照（旧面板作废）"），而 <c>RuntimeFor</c> 取的是
 /// <c>DamageMultiplierFor(targetObjectId)</c> 与 <c>CurrentHitRates()</c>。
-/// 所以本文件的两条语义都照抄世界：施加锁一次、刷新**重锁**一次（不是"保留旧快照"）。
+/// 所以本文件的两条语义都照抄世界：施加锁一次、刷新重锁一次（不是"保留旧快照"）。
 /// </para>
 /// <para>
-/// 另一半对手是**乐观默认值**：把未知快照的倍率读成 1.0。那会让"不知道它按多少结算"与
+/// 另一半对手是乐观默认值：把未知快照的倍率读成 1.0。那会让"不知道它按多少结算"与
 /// "知道它按原样结算"同形，期望伤害凭空多算或少算，而状态看起来完全正常。
 /// </para>
 /// </summary>
@@ -65,13 +65,13 @@ public sealed class DotSnapshotTests
     }
 
     /// <summary>
-    /// 刷新**重拍**快照：新面板覆盖旧的那一份，锁定时刻跟着走。
+    /// 刷新重拍快照：新面板覆盖旧的那一份，锁定时刻跟着走。
     ///
     /// <para>
     /// 照抄世界的行为，不是我选的语义：`SimulatedCombatWorld.Effects.cs` 的 <c>ApplyStatus</c>
     /// 在"已经挂着"的分支里把 <c>_statusRuntimes[index]</c> 整条换成
     /// <c>RuntimeFor(status, targetObjectId)</c>，注释是"刷新 = 重拍快照（旧面板作废）"。
-    /// 同时刷新**不重置**跳伤相位——相位是目标身上的全局 3 秒节拍
+    /// 同时刷新不重置跳伤相位——相位是目标身上的全局 3 秒节拍
     /// （`SimulatedCombatWorld.Time.cs` 的 <c>_dotTickPhaseMs</c>），所以这里也不该有相位字段。
     /// </para>
     /// </summary>
@@ -113,7 +113,7 @@ public sealed class DotSnapshotTests
     }
 
     /// <summary>
-    /// **从未锁定的快照读出来是未知，不是 1.0。**
+    /// 从未锁定的快照读出来是未知，不是 1.0。
     ///
     /// <para>
     /// "没锁"与"锁到 1.0"必须是两个不同的状态：前者是"我不知道它按多少结算"（不能据此算期望伤害），
@@ -133,7 +133,7 @@ public sealed class DotSnapshotTests
         Assert.Equal(PlannerClock.UnknownMs, never.LockedAtMs);
         Assert.Equal(PlanFactStamp.Unknown, never.Stamp);
 
-        // 关键一条：未知**不是** 1.0，也不是 0。
+        // 关键一条：未知不是 1.0，也不是 0。
         Assert.NotEqual(PlanDotSnapshot.OneMilli, never.DamageMultiplierMilli);
         Assert.NotEqual(0, never.DamageMultiplierMilli);
 
@@ -182,7 +182,7 @@ public sealed class DotSnapshotTests
     }
 
     /// <summary>
-    /// **敌人的相等判定必须覆盖 DoT 快照。**
+    /// 敌人的相等判定必须覆盖 DoT 快照。
     ///
     /// <para>
     /// 同一个到期时刻、不同锁定倍率的两个状态：每跳伤害不同，于是"补一发"与"不补"的最优性可能就不同。
@@ -227,7 +227,7 @@ public sealed class DotSnapshotTests
     }
 
     /// <summary>
-    /// **缓存键必须覆盖 DoT 快照**，方向与 <see cref="PlannerState.ValueEquals"/> 一致：
+    /// 缓存键必须覆盖 DoT 快照，方向与 <see cref="PlannerState.ValueEquals"/> 一致：
     /// 相等 ⇒ 同键。这里直接构造"只差快照"的两个状态，要求它们的键不同——
     /// 否则两个不相等的状态挤进同一个桶，去重退化成每次都复检。
     /// </summary>

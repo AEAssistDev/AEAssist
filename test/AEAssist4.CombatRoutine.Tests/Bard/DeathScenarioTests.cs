@@ -8,11 +8,11 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// S7-b：死亡场景要有**自己的轴**。`mix*` 里死亡的位置由生成器摇出来（6~10 秒，位置不定），
+// S7-b：死亡场景要有自己的轴。`mix*` 里死亡的位置由生成器摇出来（6~10 秒，位置不定），
 // 这里把三个"死在哪一拍"钉成显式预设——第一套爆发刚开完、第一次换歌前后、第二个 120 秒爆发
 // 窗口之前——`eval --suite=death` 的读数才可能跨权重比较。三条都是 150 秒并各带一段免疫/上天。
 //
-// 这一族**不进** `Training` / `Selection` / `HeldOut`：它是独立评测面，不是训练集的替代；
+// 这一族不进 `Training` / `Selection` / `HeldOut`：它是独立评测面，不是训练集的替代；
 // `TrainingWithDeaths` 只服务 `train --death-family` 的候选 fitness，shipped 训练族一个字不改。
 public class DeathScenarioTests
 {

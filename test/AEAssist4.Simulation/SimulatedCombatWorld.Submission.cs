@@ -20,13 +20,13 @@ public sealed partial class SimulatedCombatWorld
     public uint LastActionId { get; private set; }
 
     /// <summary>
-    /// **最近一次成功提交**的动作 id；一次都没成功过（或刚被 <see cref="ClearSubmissionCounters"/>
+    /// 最近一次成功提交的动作 id；一次都没成功过（或刚被 <see cref="ClearSubmissionCounters"/>
     /// 归零）时报 0。
     ///
     /// 与 <see cref="LastActionId"/> 是两个不同的事实，别合并：那个是"给界面看的最近一次动作"，
-    /// 它不区分成功与失败；这一位只在**成功**路径上写，因为按它查技能表要得到"这一发到底发出去了"
+    /// 它不区分成功与失败；这一位只在成功路径上写，因为按它查技能表要得到"这一发到底发出去了"
     /// 这个结论（`CombatRunCheck` 的逐发轨迹就是这么把提交分类成 GCD / oGCD 的）。
-    /// **一次成功的提交必然把 `ActionRequests` +1**——两个读数一起看才分得出"这一发成功了吗"与
+    /// 一次成功的提交必然把 `ActionRequests` +1——两个读数一起看才分得出"这一发成功了吗"与
     /// "成功的是哪一发"，这也是"连续两次提交同一个动作"（GCD 填充技之间的换手）不会漏记的原因。
     /// </summary>
     public uint LastSuccessfulActionId { get; private set; }
@@ -40,7 +40,7 @@ public sealed partial class SimulatedCombatWorld
     public int DeclaredActionCount => _specCount;
 
     /// <summary>
-    /// 某个动作 id 在技能表里声明的类别（**按解析之后的形态查**，与提交走同一条替换链）。
+    /// 某个动作 id 在技能表里声明的类别（按解析之后的形态查，与提交走同一条替换链）。
     /// 表里没有时报 false。
     ///
     /// 读它的用处是"按类别给成功提交分类"：`--combat-run` 的"GCD lane 与 oGCD lane 都出过手"
@@ -58,7 +58,7 @@ public sealed partial class SimulatedCombatWorld
         return false;
     }
 
-    /// <summary>把给界面看的三个计数归零。**不碰**动作序号——那是帧侧事件来源，见 `Reset` 的注释。</summary>
+    /// <summary>把给界面看的三个计数归零。不碰动作序号——那是帧侧事件来源，见 `Reset` 的注释。</summary>
     public void ClearSubmissionCounters()
     {
         ActionRequests = 0;
@@ -88,7 +88,7 @@ public sealed partial class SimulatedCombatWorld
 
     /// <summary>道具自身状态：背包里一直有（模拟器不模拟背包），复唱由"有没有用掉"决定——
     /// 用下去就进复唱，这正是宿主确认通道要找的证据（提交后看到复唱起转 = 这一口喝成了）。
-    /// **未声明的道具与未声明的动作一个口径**：报"没有"（`Owned = false`），于是宿主的
+    /// 未声明的道具与未声明的动作一个口径：报"没有"（`Owned = false`），于是宿主的
     /// `ValidateLive` 会报 `ItemUnavailable`，技能表里少一条当场可见。</summary>
     public ItemStateRead ReadItemState(uint itemId)
     {
@@ -104,7 +104,7 @@ public sealed partial class SimulatedCombatWorld
 
     // ── IMemApiAction ───────────────────────────────────────────────
     //
-    // 它与帧里的动作状态分区是**同一个子系统**的两个视图：提交改的是这一份状态，帧读的也是这一份。
+    // 它与帧里的动作状态分区是同一个子系统的两个视图：提交改的是这一份状态，帧读的也是这一份。
     // 分成两个持有者就会出现"提交之后帧里看到什么"与"提交之后 IsReady 返回什么"各算各的——
     // 那正是这个变更要修的根源。
     //
@@ -122,7 +122,7 @@ public sealed partial class SimulatedCombatWorld
 
     public uint? SpellSpeed => null;
 
-    // 暴击/直击/信念是**世界建模的面板输入**（`SetCombatStats`，等价于真机的 PlayerState.Attributes），
+    // 暴击/直击/信念是世界建模的面板输入（`SetCombatStats`，等价于真机的 PlayerState.Attributes），
     // 所以报实际值：模拟器面板与 `stats` section 读到的就是这一场推演用的属性。
     public uint? CriticalHit => _combatStats.CriticalHit;
 
@@ -130,20 +130,20 @@ public sealed partial class SimulatedCombatWorld
 
     public uint? Determination => _combatStats.Determination;
 
-    // 等级谓词的**唯一出处**：`IsUnlocked`、`IsReady` 与帧里的 `IsUnlocked` 全走它。三处各写一遍
+    // 等级谓词的唯一出处：`IsUnlocked`、`IsReady` 与帧里的 `IsUnlocked` 全走它。三处各写一遍
     // `_player.Level >= spec.Level` 就是"同一个量三种算法"的起手式，只差一次改漏。
     //
-    // 收的是**已经找到的** spec 而不是 id：手上已经有 spec 时不该再解析一次 id（`IsUnlocked(id)`
+    // 收的是已经找到的 spec 而不是 id：手上已经有 spec 时不该再解析一次 id（`IsUnlocked(id)`
     // 内部要再走一遍替换解析与二分查找）。对已解析到头的 id 那是幂等的——没有出边就停——但环或超长链
     // 会被 `ReplacementChainLimit` 截断，那时从中段再解析一次可能落到另一个节点上，帧里的 `ResolvedId`
     // 与这一位就会各说各话。
     private bool IsLevelEnoughFor(in SimulatedActionSpec spec) => _player.Level >= spec.Level;
 
-    // 学会了没有 = 表里有这条规格（含替换解析）**且**玩家等级到了规格的门槛。真机上这一位是
+    // 学会了没有 = 表里有这条规格（含替换解析）且玩家等级到了规格的门槛。真机上这一位是
     // `GetActionStatus(...) != 559`（`MemApiAction.cs:46-49`）。
     public bool IsUnlocked(uint spellId) => TryFindSpec(spellId, out var spec) && IsLevelEnoughFor(spec);
 
-    // 等级是**世界本来就持有的字段**（`SimulatedPlayer.Level`，`--level=N` 与 `SetPlayerLevel` 都能改），
+    // 等级是世界本来就持有的字段（`SimulatedPlayer.Level`，`--level=N` 与 `SetPlayerLevel` 都能改），
     // 所以按它门控不是在编数据——"等级不够"这条分支用的是真输入，不是为凑一条 false 编出来的等级。
     //
     // 落差：真机上 `IsUnlocked` 与 `IsLevelEnough` 是两个彼此独立的读数，这里两者同源（都由

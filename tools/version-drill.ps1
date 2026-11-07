@@ -331,7 +331,7 @@ try {
 
     $patchWatch.Stop()
     Set-StepResult $patchStep "pass" $patchWatch.Elapsed.TotalSeconds @(
-        "真实输入：Codegen 读 artifacts/codegen/facts.json；它的生产者今天是 facts-export（读手写 SimulatedActionSpecs.BardDefaults）。tools/AEAssist4.BardAI.Data 的 facts 子命令只做 DoT 时钟复核，不是事实源。",
+        "真实输入：Codegen 读 artifacts/codegen/facts.json；它的生产者今天是 facts-export（读手写 SimulatedActionSpecs.BardDefaults）。tools/AEAssist4.CombatRoutine.DataPipeline 的 facts 子命令只做 DoT 时钟复核，不是事实源。",
         "heavy-shot potency 160 → 170（test/AEAssist4.Simulation/SimulatedActionSpec.cs:229）",
         "gauge.dotDurationMs 45000 → 42000（artifacts/codegen/facts.json:1426）",
         "factsHash $($hashBefore.Substring(0,12))… → $($hashAfter.Substring(0,12))…（只由 potency 驱动；gauge 不进哈希）",

@@ -10,7 +10,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 队友支援窗口的**跨层契约**：包看不到世界（`SimulatedPartySpec` 在训练/模拟工程里），
+/// 队友支援窗口的跨层契约：包看不到世界（`SimulatedPartySpec` 在训练/模拟工程里），
 /// 所以 `BardObservation` 有意重复了一份常量。两边不一致不会报错，只会让策略相位与世界的 +15% 错开；
 /// 这组测试就是那道闸，只钉非特征部分。
 /// </summary>
@@ -32,7 +32,7 @@ public class BardObservationContractTests
     }
 
     // 六个采样点覆盖三个区间：窗口前（0 / 4 900）、窗口内（5 000 / 24 900）、窗口后（25 000）、
-    // 第二个周期的同一相位（125 000）。`NextPartyBuffMs` 的语义是"还有多久**进**窗口"：窗口内是 0。
+    // 第二个周期的同一相位（125 000）。`NextPartyBuffMs` 的语义是"还有多久进窗口"：窗口内是 0。
     [Theory]
     [InlineData(0L, false, 5_000L)]
     [InlineData(4_900L, false, 100L)]

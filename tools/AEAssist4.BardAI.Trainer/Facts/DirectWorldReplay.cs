@@ -16,7 +16,7 @@ namespace AEAssist4.BardAI.Trainer;
 public static class DirectWorldReplay
 {
     /// <summary>
-    /// 被拒之后最多等多久再投一次。这个值**同时是"晚到的执行还算不算这一发"的上界**：
+    /// 被拒之后最多等多久再投一次。这个值同时是"晚到的执行还算不算这一发"的上界：
     /// 超过它的同动作投递是后来另起的一发，不是被推后的这一发。对账表按它给迟到定性，
     /// 所以两处必须同源——否则 89 秒后的一次同动作施法会被算成"这一发晚了 89 秒"。
     /// </summary>
@@ -81,11 +81,11 @@ public static class DirectWorldReplay
                 ? ResolvedActionTarget.ForObjectId(HostileTargetFor(row, secondTarget, addTarget, addActors))
                 : ResolvedActionTarget.ForObjectId(TrainingWorld.PartyMemberObjectId);
             var result = world.TryUseAction((uint)row.Id, ActionKind.Action, target);
-            // 冷却还差一点时**世界自己收下这一发**（500 ms 队列语义，见 `SimulatedCombatWorld.Queue.cs`），
-            // 到点再放出来。重放因此**不再推时钟重投**：那种近似会让同一发在账上出现两次
+            // 冷却还差一点时世界自己收下这一发（500 ms 队列语义，见 `SimulatedCombatWorld.Queue.cs`），
+            // 到点再放出来。重放因此不再推时钟重投：那种近似会让同一发在账上出现两次
             //（一次 `unmatchedLog`、一次 `unmatchedWorld`），而且推出多少取决于预算而不是日志。
             //
-            // 收下的那一发**此刻还没有执行**，所以它的 attempt 要等到真正放出来时才记：
+            // 收下的那一发此刻还没有执行，所以它的 attempt 要等到真正放出来时才记：
             // 记在请求时刻会让对账表读成"世界在这一刻打了"，而实际生效的时刻是放出那一刻。
             var queued = result.Succeeded
                          && world.HasQueuedOnLane(row.Kind == "gcd")
@@ -133,7 +133,7 @@ public static class DirectWorldReplay
     public const string StrandedQueueReason = "queued but never fired before the fight ended";
 
     /// <summary>
-    /// 把世界刚刚放出来的那些发转成 attempt。<see cref="Attempt.SubmittedAtMs"/> 取**真正生效的时刻**，
+    /// 把世界刚刚放出来的那些发转成 attempt。<see cref="Attempt.SubmittedAtMs"/> 取真正生效的时刻，
     /// <see cref="Attempt.QueuedMs"/> 取"请求到生效"的差——两者都是对账表要读的时刻，不能拿请求时刻顶替。
     /// </summary>
     private static void FlushQueuedFires(
@@ -168,12 +168,12 @@ public static class DirectWorldReplay
     public static bool IsExecutable(long actionId) => TryResolveAction(actionId, out _);
 
     /// <summary>
-    /// 这一发是不是**我们明知存在、但有意不打**的动作（见
+    /// 这一发是不是我们明知存在、但有意不打的动作（见
     /// <see cref="BardActions.DeliberatelyExcludedActionIds"/>）。
     ///
     /// <para>
     /// 与"世界动作表里根本没这个 id"分开：前者是我们做出的取舍，后者是表没对齐。两者都记
-    /// `skipped`、都留在 cast 分母里，但**报告里的原因串不同**——否则将来有人看到"跳过 6 发"
+    /// `skipped`、都留在 cast 分母里，但报告里的原因串不同——否则将来有人看到"跳过 6 发"
     /// 会以为缺口是漏配，然后花时间去加一个决定过不要的动作。
     /// </para>
     /// </summary>
@@ -186,7 +186,7 @@ public static class DirectWorldReplay
     ///
     /// <para>
     /// 它们丢一发的代价与别的动作不同：`3560`（Iron Jaws）的两条 DoT 是 `RefreshOnly`，目标身上没有
-    /// 时它**什么也不挂**；`7406`/`7407` 是第一次铺。任何一个被拒导致 DoT 断档之后，续的那一类
+    /// 时它什么也不挂；`7406`/`7407` 是第一次铺。任何一个被拒导致 DoT 断档之后，续的那一类
     /// 整场都在空转。`DirectWorldReplay` 的重排队因此对这类动作额外补上「只被动画锁挡住」的情形
     /// （见 `Run` 里的 `wait &lt;= 0` 分支）。
     /// </para>
@@ -221,7 +221,7 @@ public static class DirectWorldReplay
     /// 世界于是只按全局窗判，两个 boss 各自升降这件事直接丢掉。
     /// </para>
     /// <para>
-    /// 对位**按 actor 的实际角色**，不按声明顺序：`bossActorId` 这个 actor 的 gameID → 主目标格，
+    /// 对位按 actor 的实际角色，不按声明顺序：`bossActorId` 这个 actor 的 gameID → 主目标格，
     /// `secondBossActorId` 的 gameID → 第二 boss 格。理由是 `HostileTargetFor` 已经把
     /// `target = boss` 的行送到主目标格、`boss2` 的行送到第二格——声明若按相反顺序绑，
     /// 世界就会拿 Deep Blue 的可选中区间去裁决落在 Red Hot 上的施法，两边的账同时错。
@@ -295,10 +295,10 @@ public static class DirectWorldReplay
     /// 这一发敌对动作该落在哪个目标格。
     ///
     /// <para>
-    /// 三档：`boss2` → 第二 boss；`party` 上的**单目标 DoT** → 小怪格；其余 → 主目标。
+    /// 三档：`boss2` → 第二 boss；`party` 上的单目标 DoT → 小怪格；其余 → 主目标。
     /// </para>
     /// <para>
-    /// **小怪这一档只对 `7406`/`7407`/`3560` 开。** `party` 同时装着"小怪"与"环境落点"
+    /// 小怪这一档只对 `7406`/`7407`/`3560` 开。 `party` 同时装着"小怪"与"环境落点"
     /// （负 targetID 的 AoE 哨兵），2026-10-31 第一次尝试把 `party` 整体挪到第二落点，代价是
     /// 严格 cast 93.8 % → 76.6 %。但 AoE 打小怪本来就该由主目标代表，而**单目标 DoT 不可能
     /// 落在 AoE 哨兵上**——实测 20 份 m2s：`party` 上的 DoT 施法 309 条全正 id（`dotNeg=0`）。
@@ -317,10 +317,10 @@ public static class DirectWorldReplay
         if (secondTarget && string.Equals(row.Target, "boss2", StringComparison.Ordinal))
             return TrainingWorld.SecondaryTargetObjectId;
 
-        // **`party` 上的施法按日志里的真实 actor 找小怪格，不区分动作族。**
+        // `party` 上的施法按日志里的真实 actor 找小怪格，不区分动作族。
         //
         // 这一支限制在 DoT 族（`7406`/`7407`/`3560`）时，m2s 掉 7.2 个点：那份日志在
-        // `[339900,392900)`（两个 boss 同时不可选中）里有 **290 发 `16495` 的 `target=party`**，
+        // `[339900,392900)`（两个 boss 同时不可选中）里有 290 发 `16495` 的 `target=party`，
         // 全部被送回主目标 7，而 7 当时不可选中 ⇒ 世界如实拒收 ⇒ `casts.strict` 0.9938 → 0.9215，
         // 失败理由里「目标 7 已死亡或不可选中」290 条。日志证明诗人当时打的是小怪
         // （actor 24 Watery Grave），所以错的是路由，不是世界。
@@ -343,7 +343,7 @@ public static class DirectWorldReplay
             && string.Equals(row.Target, "party", StringComparison.Ordinal)
             && row.Id is 7_406 or 7_407 or 3_560)
         {
-            // DoT 族落在表外 actor 上时仍给第 0 格：这是**已知残差**，由 `dot.offTarget`
+            // DoT 族落在表外 actor 上时仍给第 0 格：这是已知残差，由 `dot.offTarget`
             // 如实报出来，而不是悄悄算作通过。非 DoT 动作落表外 actor 时不借这一格——
             // 那会把一发本该打在 boss 上的普通 GCD 记到一个假目标头上。
             return TrainingWorld.AddTargetObjectId;
@@ -353,7 +353,7 @@ public static class DirectWorldReplay
     }
 
     /// <summary>
-    /// 这份日志需不需要小怪落点：**当且仅当**有单目标 DoT 施法被归成 `party`。
+    /// 这份日志需不需要小怪落点：当且仅当有单目标 DoT 施法被归成 `party`。
     ///
     /// <para>
     /// 与 <see cref="NeedsSecondTarget"/> 同一条原则——由数据自己决定，不按副本名硬编码。没有 add 的
@@ -373,7 +373,7 @@ public static class DirectWorldReplay
     }
 
     /// <summary>
-    /// 这份日志需不需要第二个敌对落点：**当且仅当**有施法被归成 `boss2`。
+    /// 这份日志需不需要第二个敌对落点：当且仅当有施法被归成 `boss2`。
     ///
     /// <para>
     /// 由数据自己决定，而不是按副本名硬编码：`boss2` 是 `ClassifyTarget` 用 `actors.json` 的

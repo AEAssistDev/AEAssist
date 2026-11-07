@@ -19,12 +19,12 @@ public sealed partial class SimulatedCombatWorld
     public long MonotonicTimeMs => _clock.ElapsedMs;
 
     /// <summary>
-    /// **战斗开始至今**的毫秒数：只在 `IsInCombat` 时累加，`Reset` 归零。
+    /// 战斗开始至今的毫秒数：只在 `IsInCombat` 时累加，`Reset` 归零。
     ///
-    /// 为什么不直接用 `_clock.ElapsedMs`：它是敌人开始掉血之前的**倒计时**也在走的时间。真机的
+    /// 为什么不直接用 `_clock.ElapsedMs`：它是敌人开始掉血之前的倒计时也在走的时间。真机的
     /// 15 秒倒计时里 `InCombat` 为 false，锚世界时间会让第一个队友支援窗口
     /// （`SimulatedPartySpec.SupportStartMs`）在倒计时里被吃掉一截——"开场 5 秒后给 20 秒增伤"
-    /// 变成"开场 5 秒后只剩 10 秒"。所以窗口的相位锚在**开打那一刻**，与倒计时长短无关。
+    /// 变成"开场 5 秒后只剩 10 秒"。所以窗口的相位锚在开打那一刻，与倒计时长短无关。
     /// 它只由 `Advance` 推进（读时不补算），与 `Advance` 切多少刀无关。
     /// </summary>
     public long CombatElapsedMs { get; private set; }
@@ -36,15 +36,15 @@ public sealed partial class SimulatedCombatWorld
     ///
     /// 演化顺序（它决定同一次 Advance 里多个读数的一致性）：
     ///   虚拟时钟 → 时间轴窗口 → 复唱组 → 动画锁 → 咏唱 → 状态剩余 → 量谱 → 道具复唱。
-    /// 队友伤害按**这一段开始那一刻**的团辅倍率累计（`AdvanceParty` 在时钟推进之后、其余演化之前取值），
+    /// 队友伤害按这一段开始那一刻的团辅倍率累计（`AdvanceParty` 在时钟推进之后、其余演化之前取值），
     /// 所以"这一发挂上的团辅"从下一次推进开始计时。
-    /// GCD 剩余与充能层数都是复唱组的**派生量**（见 `RecastState`），所以不单列一步——那正是
-    /// "同一批事实两个答案"最容易被写出来的地方。血量**不在这里**变：它只按场景声明的伤害/治疗
+    /// GCD 剩余与充能层数都是复唱组的派生量（见 `RecastState`），所以不单列一步——那正是
+    /// "同一批事实两个答案"最容易被写出来的地方。血量不在这里变：它只按场景声明的伤害/治疗
     /// 增减（`ApplyDamage`/`ApplyHeal`），世界不做伤害公式（那需要属性/威力/暴击数据，出界了）。
     /// </summary>
     public long Advance(long deltaMs)
     {
-        // 队列里那一发的放出时刻必须**精确落在它自己的毫秒上**，不能等这一段推进走完再放。
+        // 队列里那一发的放出时刻必须精确落在它自己的毫秒上，不能等这一段推进走完再放。
         // 不切这一刀，放出时刻会晚到这段末尾：一次 200 ms 的推进能让冷却只剩 20 ms 的动作晚 180 ms 落地，
         // 而调用方按"推进一次 = 世界走一步"读结果时，看到的是一发凭空的迟到。
         //
@@ -87,18 +87,18 @@ public sealed partial class SimulatedCombatWorld
     {
         var from = _clock.ElapsedMs;
         var now = _clock.Advance(deltaMs);
-        // 战斗时间只在这段推进**处于战斗中**时走：倒计时那一段不算。它排在其它演化之前，
+        // 战斗时间只在这段推进处于战斗中时走：倒计时那一段不算。它排在其它演化之前，
         // 这样同一段里的支援窗口判定（`PartySupportActive`，读 `CombatElapsedMs`）看到的是推进之后的相位。
         if (IsInCombat)
             CombatElapsedMs += deltaMs;
-        // 倒计时是**时间**，不是场景常量：场景铺一个初值，之后由 `Advance` 推它。
+        // 倒计时是时间，不是场景常量：场景铺一个初值，之后由 `Advance` 推它。
         // 归零后停在 0（"变 null"是宿主/场景的事，世界不替它决定那一刻）。
         // 少了这一步，"15 秒倒计时"在模拟器里永远停在 15000，起手的倒计时锚点（`countdown: 1_500`）
         // 一次都到不了——`--ai-run` 的倒计时阶段就只看得到"归零那一帧"。
         AdvanceCountdown(deltaMs);
         // 队伍抽象排在最先：它读的是"这一段开始时"的团辅状态（提交发生在 Advance 之前）。
         AdvanceParty(from, now);
-        // 时间轴窗口排在其余演化**之前**：这一步里的 DoT 跳伤与复唱要看到同一份"能不能打"。
+        // 时间轴窗口排在其余演化之前：这一步里的 DoT 跳伤与复唱要看到同一份"能不能打"。
         AdvanceSchedule(from, now);
         AdvanceRecasts(deltaMs);
         _animationLockMs = MathF.Max(0f, _animationLockMs - deltaMs);
@@ -162,7 +162,7 @@ public sealed partial class SimulatedCombatWorld
 
     /// <summary>
     /// 把 DoT 全局相位设到指定毫秒；只允许在推演前调用，默认 0 不变（世界仍按 3 秒节拍归一化）。
-    /// 两个消费者：B6 保真度把相位对齐到日志首跳；C5 训练扰动在训练侧给固定种子偏移。
+    /// 两个消费者：保真度把相位对齐到日志首跳；训练扰动在训练侧给固定种子偏移。
     /// 评估路径不调用它（不传扰动时相位保持默认），所以两边的口径不混。
     /// </summary>
     public void SetDotTickPhase(long phaseMs)
@@ -184,7 +184,7 @@ public sealed partial class SimulatedCombatWorld
     // 真机永远不会出现的状态上做判断）。剩余读不到（null）表示"不知道什么时候到期"，不动它。
     private void AdvanceStatuses(long deltaMs)
     {
-        // DoT 是**目标身上的全局 3 秒节拍**，不是每条 DoT 各自从施加时刻起算。真机服务器每 3 秒
+        // DoT 是目标身上的全局 3 秒节拍，不是每条 DoT 各自从施加时刻起算。真机服务器每 3 秒
         // 统一结算一次目标身上的 DoT；所以 2.9 秒时补的 DoT 在 3.0 秒就会跳第一跳，而不是等到 3 秒后。
         // 倍率/发动率仍用施加那一刻的快照（锁面板），见 `StatusRuntime`。
         var phase = _dotTickPhaseMs;
@@ -193,7 +193,7 @@ public sealed partial class SimulatedCombatWorld
         for (var tick = 1; tick <= tickCount; tick++)
         {
             var offset = (tick * DotTickIntervalMs) - phase;
-            // 这一跳的**绝对时刻**：`_clock.ElapsedMs` 已经推进到这一段末尾，减回这一段起点再加偏移。
+            // 这一跳的绝对时刻：`_clock.ElapsedMs` 已经推进到这一段末尾，减回这一段起点再加偏移。
             // 目标消失/出现的时间轴边沿要按这个时刻判，不能按"这一段末尾"判。
             var tickAtMs = _clock.ElapsedMs - deltaMs + offset;
             // 这一跳只结算伤害：诗心判定挂在歌自己的 3 秒计时器上（`BardGaugeModel.AdvanceTime`），
@@ -213,7 +213,7 @@ public sealed partial class SimulatedCombatWorld
                 // 时间轴声明"目标不可选中"的那一跳不结算。与上一条守卫的分工：那个管"目标这一侧不存在"
                 // （死亡/未出现/已离场），这个管"目标在、但这一刻选不中"。
                 //
-                // 这里判**两个层次**：全局窗（整段战斗的敌人一律选不中）与目标自己的可选中区间。
+                // 这里判两个层次：全局窗（整段战斗的敌人一律选不中）与目标自己的可选中区间。
                 // 只看全局窗在 m2s 上是错的：两个 boss 各自升降、区间错开，诗人在 Red Hot 升空的
                 // [89570,152836) 里对它 0 次命中、同时对 Deep Blue 81 次命中。一份全局窗给不出这个答案，
                 // 只能把两个 boss 一起关掉——于是目标升高之后 DoT 还在跳，`coverageExcess` 全部来自这里。
@@ -221,7 +221,7 @@ public sealed partial class SimulatedCombatWorld
                     continue;
                 if (IsTimelineTargetUntargetableAt(_statuses[index].TargetObjectId, tickAtMs))
                     continue;
-                // 源头记的是**状态 id**：跳伤害的是这条 DoT，动作只管把它挂上去（刷新可能换动作）。
+                // 源头记的是状态 id：跳伤害的是这条 DoT，动作只管把它挂上去（刷新可能换动作）。
                 DealDamage(_statuses[index].StatusId, runtime.Potency, runtime.SnapshotMultiplier, isDot: true,
                     runtime.CriticalHitRate, runtime.CriticalHitMultiplier,
                     runtime.DirectHitRate, runtime.DirectHitMultiplier,
@@ -262,11 +262,11 @@ public sealed partial class SimulatedCombatWorld
         _statusCount = write;
     }
 
-    // 量谱演化：**只认时间，不认动作**。"歌生效时每 GCD 攒灵魂之声/诗心"是累积规则（`DeclareGaugeRules`），
-    // 触发源是**提交**，不是推进——两者分工不同，别把累积写进这里，否则同一个增量会有两个触发源。
+    // 量谱演化：只认时间，不认动作。"歌生效时每 GCD 攒灵魂之声/诗心"是累积规则（`DeclareGaugeRules`），
+    // 触发源是提交，不是推进——两者分工不同，别把累积写进这里，否则同一个增量会有两个触发源。
     //
     // 具体怎么推由那个职业的量谱模型说（`JobGaugeModel.AdvanceTime`）：诗人是"歌剩余递减、归零就结束歌"，
-    // 别的职业可能是"什么都不做"。世界这一层只负责在正确的**时机**叫它。
+    // 别的职业可能是"什么都不做"。世界这一层只负责在正确的时机叫它。
     //
     // 读时不补算：与其余演化步骤同一条口径——只有 `Advance` 会改量谱，未推进时它逐字段不变。
 }

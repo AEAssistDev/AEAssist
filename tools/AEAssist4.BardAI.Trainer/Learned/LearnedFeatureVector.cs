@@ -14,44 +14,44 @@ namespace AEAssist4.BardAI.Trainer.Learned;
 /// 未读量（快照 UnreadFields 登记的 NaN / MaxCharges ≤ 0）不经上述截断口径静默补值：其数值维写 0，并由 48–54 的未读指示维显式标出，
 /// 模型因此能区分"未读"与"真实 0"。
 /// 维度布局：
-///   资源（0–21）
-///     0 soulVoice = U(SV,100)；1 repertoire = U(Repertoire,5)；2 coda = U(CodaCount,3)；
-///     3–6 song one-hot（songEnum0..3，枚举 0=无 1 2 3 与 Pi0Features 同序）；
-///     7 songRemaining = U(歌剩余ms, 45000)；
-///     8/9 bloodletter：charges/max、满层倒计时 U(ms,60000)（读不出则两维为 0，见 48）；
-///     10/11 causticBite、12/13 mindWind：同上（读不出见 49、50）；
-///     14 windowStart = signed(距窗起ms / 20000)（窗已开始为负）；15 windowEnd = signed(距窗止ms / 20000)；
-///     16 gcdsInWindow = U(窗内剩余GCD数, 8)；17 msToNextGcd = U(ms, 2500)；
-///     18 svOverflowRatio = R(OverflowToWindowRatio(SV溢出ms, 距窗起ms), 10)/10（读不出则 0，见 51）；
-///     19 repOverflowRatio = 同理，用 Repertoire 溢出ms（读不出则 0，见 52）；
-///     20 repOverflowsBeforeWindow = 1 当且仅当 Repertoire 溢出ms &lt; 距窗起ms（窗前溢出的确定性代理；读不出则 0）；
-///     21 svOverflowsBeforeWindow = 同理，用 SV 溢出ms（读不出则 0）。
-///   DoT（每条 9 维；烈毒咬 22–30，狂风蚀箭 31–39；偏移 +0..+8 同序）
-///     +0 remaining = U(剩余ms, 45000)；
-///     +1 effectiveTicks / 15，其中有效跳数 = <see cref="LearnedDotFeatures.EffectiveTicks"/>(剩余, 存活)（D3）；
-///     +2 tickGain = clamp(45000 − max(剩余,0), 0, 45000) / 3000 / 15，即续满后的有效 tick 增量（D1 账本）；
-///     +3 mNowOverRefresh = R(M_now / <see cref="BardDotValuation.RefreshRatioThreshold"/>, 4)/4；
-///     +4 mNowOverThreshold = R(M_now / M*, 4)/4，M* = <see cref="LearnedDotFeatures.RefreshThresholdAgainstFiller"/>(有效跳数, M_old)（D1 闭式阈值）；
-///         快照倍率读不出（非有限）时写 0（见 53 / 54）；
-///     +5 mOld = R(M_old, 4)/4（M_old 为有限值且 ≤0 按 1；非有限时写 0，见 53 / 54）；
-///     +6 expiryMinusWindowStart = signed((剩余 − 距窗起ms) / 45000)（D2：到期时刻 − 窗口起点）；
-///     +7 expiresBeforeGcd = 1 当且仅当在场且 剩余 &lt; 距下一GCD ms（D1：到下一个 GCD 前过期）；
-///     +8 present = 1 当且仅当剩余 &gt; 0（D4：缺失即 0，续期账上它的 remaining 为 0 时 tickGain 饱和为 1）。
-///   时间轴 / 目标 / 队友（40–47）
-///     40 permitHorizon = U(permitUntil − now, 120000)（截断到 [0,cap]）；
-///     41 forbiddenDistance = U(下一个 Forbidden 起点 − now, 120000)（之后无 Forbidden 时饱和为 1）；
-///     42 msToFightEnd = U(距战斗结束ms, 600000)；43 fightEndKnown = 0/1（"已知"标志，D3 加噪口径）；
-///     44 targetSelectable = 0/1；45 targetAlive = U(存活ms, 60000)（D3，仅可选中时有意义）；
-///     46 partyBuffActive = 0/1；47 partyPhase = U(队友窗相位ms, 120000)。
-///   未读指示（48–54；0/1）：1 = 该输入组读不出，对应数值维已写 0；0 = 已读（含真实 0）。
-///     48 unreadBloodletterCharge = 1 当且仅当放血 MaxCharges ≤ 0 或 FullInMs 为 NaN（8、9 置 0）；
-///     49 unreadCausticBiteCharge = 同理（烈毒咬，10、11 置 0）；
-///     50 unreadMindWindCharge = 同理（心神风，12、13 置 0）；
-///     51 unreadOverflowSv = 1 当且仅当 SV 溢出ms 为 NaN（未满上限，溢出时刻未知；18、21 置 0）；
-///     52 unreadOverflowRep = 同理（Repertoire，19、20 置 0）；
-///     53 unreadCausticSnapshot = 1 当且仅当烈毒咬在场且快照倍率非有限（+4、+5 置 0）；
-///     54 unreadStormSnapshot = 同理（狂风蚀箭，31+4、31+5 置 0）。
-///     不在场且无快照（快照 NaN）的 DoT 不算未读：present 已表明不在场，+4、+5 写 0，指示为 0。
+///  资源（0–21）
+///   0 soulVoice = U(SV,100)；1 repertoire = U(Repertoire,5)；2 coda = U(CodaCount,3)；
+///   3–6 song one-hot（songEnum0..3，枚举 0=无 1 2 3 与 Pi0Features 同序）；
+///   7 songRemaining = U(歌剩余ms, 45000)；
+///   8/9 bloodletter：charges/max、满层倒计时 U(ms,60000)（读不出则两维为 0，见 48）；
+///   10/11 causticBite、12/13 mindWind：同上（读不出见 49、50）；
+///   14 windowStart = signed(距窗起ms / 20000)（窗已开始为负）；15 windowEnd = signed(距窗止ms / 20000)；
+///   16 gcdsInWindow = U(窗内剩余GCD数, 8)；17 msToNextGcd = U(ms, 2500)；
+///   18 svOverflowRatio = R(OverflowToWindowRatio(SV溢出ms, 距窗起ms), 10)/10（读不出则 0，见 51）；
+///   19 repOverflowRatio = 同理，用 Repertoire 溢出ms（读不出则 0，见 52）；
+///   20 repOverflowsBeforeWindow = 1 当且仅当 Repertoire 溢出ms &lt; 距窗起ms（窗前溢出的确定性代理；读不出则 0）；
+///   21 svOverflowsBeforeWindow = 同理，用 SV 溢出ms（读不出则 0）。
+///  DoT（每条 9 维；烈毒咬 22–30，狂风蚀箭 31–39；偏移 +0..+8 同序）
+///   +0 remaining = U(剩余ms, 45000)；
+///   +1 effectiveTicks / 15，其中有效跳数 = <see cref="LearnedDotFeatures.EffectiveTicks"/>(剩余, 存活)；
+///   +2 tickGain = clamp(45000 − max(剩余,0), 0, 45000) / 3000 / 15，即续满后的有效 tick 增量（D1 账本）；
+///   +3 mNowOverRefresh = R(M_now / <see cref="BardDotValuation.RefreshRatioThreshold"/>, 4)/4；
+///   +4 mNowOverThreshold = R(M_now / M*, 4)/4，M* = <see cref="LearnedDotFeatures.RefreshThresholdAgainstFiller"/>(有效跳数, M_old)（D1 闭式阈值）；
+///     快照倍率读不出（非有限）时写 0（见 53 / 54）；
+///   +5 mOld = R(M_old, 4)/4（M_old 为有限值且 ≤0 按 1；非有限时写 0，见 53 / 54）；
+///   +6 expiryMinusWindowStart = signed((剩余 − 距窗起ms) / 45000)（D2：到期时刻 − 窗口起点）；
+///   +7 expiresBeforeGcd = 1 当且仅当在场且 剩余 &lt; 距下一GCD ms（D1：到下一个 GCD 前过期）；
+///   +8 present = 1 当且仅当剩余 &gt; 0（D4：缺失即 0，续期账上它的 remaining 为 0 时 tickGain 饱和为 1）。
+///  时间轴 / 目标 / 队友（40–47）
+///   40 permitHorizon = U(permitUntil − now, 120000)（截断到 [0,cap]）；
+///   41 forbiddenDistance = U(下一个 Forbidden 起点 − now, 120000)（之后无 Forbidden 时饱和为 1）；
+///   42 msToFightEnd = U(距战斗结束ms, 600000)；43 fightEndKnown = 0/1（"已知"标志，D3 加噪口径）；
+///   44 targetSelectable = 0/1；45 targetAlive = U(存活ms, 60000)（D3，仅可选中时有意义）；
+///   46 partyBuffActive = 0/1；47 partyPhase = U(队友窗相位ms, 120000)。
+///  未读指示（48–54；0/1）：1 = 该输入组读不出，对应数值维已写 0；0 = 已读（含真实 0）。
+///   48 unreadBloodletterCharge = 1 当且仅当放血 MaxCharges ≤ 0 或 FullInMs 为 NaN（8、9 置 0）；
+///   49 unreadCausticBiteCharge = 同理（烈毒咬，10、11 置 0）；
+///   50 unreadMindWindCharge = 同理（心神风，12、13 置 0）；
+///   51 unreadOverflowSv = 1 当且仅当 SV 溢出ms 为 NaN（未满上限，溢出时刻未知；18、21 置 0）；
+///   52 unreadOverflowRep = 同理（Repertoire，19、20 置 0）；
+///   53 unreadCausticSnapshot = 1 当且仅当烈毒咬在场且快照倍率非有限（+4、+5 置 0）；
+///   54 unreadStormSnapshot = 同理（狂风蚀箭，31+4、31+5 置 0）。
+///   不在场且无快照（快照 NaN）的 DoT 不算未读：present 已表明不在场，+4、+5 写 0，指示为 0。
 /// 没有纳入的计划条目（需要新的世界读数或模型，本步不做）：PP 层数、宿命状态、窗口内期望倍率（D2 的"窗口起点后的期望倍率"）、
 /// Repertoire 溢出的二项概率（以确定性指示 20/21 代替）。
 /// </summary>
@@ -227,7 +227,7 @@ public static class LearnedFeatureVector
     {
         var remaining = Math.Clamp(double.IsNaN(dot.RemainingMs) ? 0d : dot.RemainingMs, 0d, double.MaxValue);
         var snapshotKnown = double.IsFinite(dot.SnapshotMultiplier);
-        // D3：目标不可选中时有效跳数为 0（存活口径按可选中计）。
+        // 目标不可选中时有效跳数为 0（存活口径按可选中计）。
         var alive = snapshot.TargetSelectable ? LearnedFeatureMath.ToLongMs(snapshot.TargetAliveMs) : 0L;
         var ticks = LearnedDotFeatures.EffectiveTicks(LearnedFeatureMath.ToLongMs(remaining), alive);
         var present = remaining > 0d;

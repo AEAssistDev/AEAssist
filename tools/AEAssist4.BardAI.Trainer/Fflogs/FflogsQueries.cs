@@ -5,10 +5,10 @@ namespace AEAssist4.BardAI.Trainer;
 /// <summary>
 /// 三条查询的唯一定义处。两处故意的选择：
 ///
-///   * **报告 code 走变量**（`$code: String!`）——它是唯一由用户输入的字符串，拼进查询串就是注入；
-///   * **数字直接写进查询串**（`%FIGHT%` 这类标记替换）——v2 的 `startTime`/`endTime` 在 schema 里是
-///     `Float`，`fightIDs` 是 `[Int]`，声明变量类型时要赌对，写死数字则完全绕开这个问题。
-///     数字是我们自己算出来的整数，没有注入面（ffreplay 对全部参数都用替换，这里只对数字用）。
+///  * 报告 code 走变量（`$code: String!`）——它是唯一由用户输入的字符串，拼进查询串就是注入；
+///  * 数字直接写进查询串（`%FIGHT%` 这类标记替换）——v2 的 `startTime`/`endTime` 在 schema 里是
+///   `Float`，`fightIDs` 是 `[Int]`，声明变量类型时要赌对，写死数字则完全绕开这个问题。
+///   数字是我们自己算出来的整数，没有注入面（ffreplay 对全部参数都用替换，这里只对数字用）。
 /// </summary>
 public static class FflogsQueries
 {

@@ -3,7 +3,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <summary>
 /// 一个最小但认真的 ES：镜像采样 + 秩塑形（OpenAI-ES 那一档），不引入 CMA-ES 的协方差矩阵。
 ///
-/// 为什么 ES 而不是梯度法：策略在"选哪个动作"上是不可导的 argmax，而模拟器是**确定性**的，
+/// 为什么 ES 而不是梯度法：策略在"选哪个动作"上是不可导的 argmax，而模拟器是确定性的，
 /// 有限差分梯度会被 argmax 的平台切成 0；ES 直接在参数空间采样、按 episode 结果排序，
 /// 不需要对环境求导。参数 ≈ 280 维，种群 24 在编码本上是够的。
 /// </summary>
@@ -111,7 +111,7 @@ public sealed class EvolutionStrategy
             rank[order[position]] = ((double)position / (Population - 1)) - 0.5;
 
         var scale = LearningRate / (Population * Sigma);
-        // `candidate - Theta` 已经是**未缩放**的参数差（Ask 把 scale 乘进了 ε），所以这里不乘
+        // `candidate - Theta` 已经是未缩放的参数差（Ask 把 scale 乘进了 ε），所以这里不乘
         // DimensionScale：白化只改"往哪一维多投采样"，不改更新公式在参数空间里的量纲。
         var delta = new float[Theta.Length];
         for (var individual = 0; individual < Population; individual++)

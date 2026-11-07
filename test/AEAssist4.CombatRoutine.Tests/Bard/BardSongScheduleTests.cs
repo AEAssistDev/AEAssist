@@ -7,7 +7,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P6 歌轴：43 / 43 / 34 现在是**算出来的**——两首团辅歌各让出 `LeadMs`，军神段吃周期剩余。
+// P6 歌轴：43 / 43 / 34 现在是算出来的——两首团辅歌各让出 `LeadMs`，军神段吃周期剩余。
 // 43/43/34 只作为周期常量配错时的保底。
 public class BardSongScheduleTests
 {

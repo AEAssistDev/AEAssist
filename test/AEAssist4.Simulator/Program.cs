@@ -32,13 +32,13 @@ static class Program
             throw new InvalidOperationException("Simulator smoke mode exited before rendering its first frame.");
     }
 
-    // 模式（`--bard-smoke` / `--combat-smoke` / `--combat-run` / `--ai-run`）**任意两个都不许并存**。
+    // 模式（`--bard-smoke` / `--combat-smoke` / `--combat-run` / `--ai-run`）任意两个都不许并存。
     //
     // 这里按"收集到了几个模式开关"判，而不是逐对写 `if`：三种模式是三个各自的每帧步骤，同时开着就会
     // 在同一帧里互相改 rotation 状态。逐对写法在加第四个模式时必然漏一对，而漏掉的那对不会报错，
     // 只会跑出一条看着像产品 bug 的红——所以判据写成"计数 > 1 就抛"。
     //
-    // 消息里点名**是哪两个开关**打架了：只说"模式冲突"，在 CI 的日志里等于要人再读一遍源码。
+    // 消息里点名是哪两个开关打架了：只说"模式冲突"，在 CI 的日志里等于要人再读一遍源码。
     internal static SimulatorMode ParseMode(string[] args)
     {
         var modes = new List<(SimulatorMode Mode, string Switch)>(4);
@@ -82,7 +82,7 @@ static class Program
         return FightSchedules.Resolve(raw[prefix.Length..]);
     }
 
-    /// <summary>boss 时间轴目录的**源路径**（与机制 profile 同法：从仓库源码树读，不依赖输出目录）。</summary>
+    /// <summary>boss 时间轴目录的源路径（与机制 profile 同法：从仓库源码树读，不依赖输出目录）。</summary>
     private static string SchedulesDirectory
     {
         get
@@ -96,7 +96,7 @@ static class Program
         }
     }
 
-    // `--level=N`：把玩家等级打进世界。等级是世界的**真实输入**——`IsUnlocked`/`IsLevelEnough`/`IsReady`
+    // `--level=N`：把玩家等级打进世界。等级是世界的真实输入——`IsUnlocked`/`IsLevelEnough`/`IsReady`
     // 都按它判"学会了没有"。缺省 null = 沿用世界默认的 90 级。
     //
     // 写坏的参数（`--level`、`--level=`、`--level=abc`）一律当场抛，不做静默忽略：静默回落到 90 级会让人

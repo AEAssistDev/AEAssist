@@ -26,7 +26,7 @@ public sealed class EpisodeResult
     /// <summary>能正常输出的累计时长（<see cref="DurationMs"/> 减 <see cref="ForcedIdleMs"/>）。</summary>
     public required long ActiveMs { get; init; }
 
-    /// <summary>按 2500ms 一格算，这段时间里**本该**打出的 GCD 发数（`GcdSubmissions` 的对照，诊断用）。</summary>
+    /// <summary>按 2500ms 一格算，这段时间里本该打出的 GCD 发数（`GcdSubmissions` 的对照，诊断用）。</summary>
     public required double ExpectedGcds { get; init; }
 
     /// <summary>总威力（直伤 + DoT，不含增伤/暴击，与 ACT 的 potency 同口径）。</summary>
@@ -45,7 +45,7 @@ public sealed class EpisodeResult
     public required float DamageDealt { get; init; }
 
     /// <summary>
-    /// 期望伤害：同一份威力，暴击/直击按**当时的发动率**取期望（不按判定结果）。
+    /// 期望伤害：同一份威力，暴击/直击按当时的发动率取期望（不按判定结果）。
     ///
     /// 这是评分口径，不是报告口径。实际伤害里的暴击/直击在本环境里是确定性累加器节拍，
     /// 计划换一个动作就能把整条相位重新对齐，实测刷出过 +6~8% 的假收益（设计文档 §17）；
@@ -54,7 +54,7 @@ public sealed class EpisodeResult
     public required double ExpectedDamage { get; init; }
 
     /// <summary>
-    /// 队友伤害（`SimulatedPartySpec`）：固定倍率于自己的基准 DPS，乘上**玩家的团辅**与团辅爆发窗口。
+    /// 队友伤害（`SimulatedPartySpec`）：固定倍率于自己的基准 DPS，乘上玩家的团辅与团辅爆发窗口。
     ///
     /// 为什么它进评分：只算自己时"把爆发叠在一起"只值 0.3%（猛者 +15% 与战斗之声 +5% 的窗口
     /// 本来就在同一段里互相覆盖），任何优化器都不会为它学一个连起来的开场。队友是 3 倍于自己的
@@ -64,7 +64,7 @@ public sealed class EpisodeResult
     public required double PartyDamage { get; init; }
 
     /// <summary>
-    /// 玩家团辅**给队友带来的增量伤害**（`PartyDamage - PartyBaseDamage`）。
+    /// 玩家团辅给队友带来的增量伤害（`PartyDamage - PartyBaseDamage`）。
     ///
     /// 评估"诗人总贡献"时加的是这一份：队友的基础 DPS 不是诗人打出来的，把 `PartyDamage`
     /// 整份加进来会把一个与策略无关的常数算成诗人数值。两套策略对比时它虽然会同时被加上，
@@ -100,9 +100,9 @@ public sealed class EpisodeResult
     public required float DotUptime { get; init; }
 
     /// <summary>
-    /// 每个**观察窗**的期望伤害（`EpisodeOptions.WatchWindows` 的顺序；空列表 = 没有观察窗）。
+    /// 每个观察窗的期望伤害（`EpisodeOptions.WatchWindows` 的顺序；空列表 = 没有观察窗）。
     ///
-    /// 读数口径是 `TotalExpectedDamage` 在窗起点与窗终点**第一次被跨过时**的差分——窗内真的结算了
+    /// 读数口径是 `TotalExpectedDamage` 在窗起点与窗终点第一次被跨过时的差分——窗内真的结算了
     /// 多少期望伤害，不是"这一窗的威力"。DoT 的期末存量（`RemainingDotExpectedDamage`）不在里面：
     /// 窗内新挂的 DoT 在窗后的跳要等它跳出来才进账（E1 的 Δ 与它同口径）。
     /// 窗可以不相邻；终点超出本场时用收场值，起点也没走到时记 0（不是负值）。
@@ -110,13 +110,13 @@ public sealed class EpisodeResult
     public IReadOnlyList<double> WindowExpectedDamage { get; init; } = [];
 
     /// <summary>
-    /// 每个**观察窗**的原始威力（`TotalPotency` 的差分，与 <see cref="PostResurrectionPotency"/> 同口径）。
+    /// 每个观察窗的原始威力（`TotalPotency` 的差分，与 <see cref="PostResurrectionPotency"/> 同口径）。
     /// 死亡恢复的基线要用它：同一段 30 秒窗，在没有死亡的场次里打了多少威力。
     /// </summary>
     public IReadOnlyList<double> WindowPotency { get; init; } = [];
 
     /// <summary>
-    /// 爆发开关（猛者/战斗之声/光明神/纷乱箭）按下去之后，**buff 时长里落在免疫窗口的毫秒数**。
+    /// 爆发开关（猛者/战斗之声/光明神/纷乱箭）按下去之后，buff 时长里落在免疫窗口的毫秒数。
     ///
     /// 这是"知道未来值多少"的直接读数：数发数会把"只损失 5 秒"和"整段白打"记成一样，
     /// 毫秒数才是真正的浪费量（§24 的验收标准之一）。
@@ -124,7 +124,7 @@ public sealed class EpisodeResult
     public required long WastedBurstMs { get; init; }
 
     /// <summary>
-    /// 违反本场景限制的提交次数。**必须为 0**：它只可能来自 mask 漏了某个动作，
+    /// 违反本场景限制的提交次数。必须为 0：它只可能来自 mask 漏了某个动作，
     /// 或策略走了别的提交路径。训练/评测都在这里对一次账。
     /// </summary>
     public required int ControlViolations { get; init; }
@@ -132,15 +132,15 @@ public sealed class EpisodeResult
     /// <summary>
     /// 复活时刻（世界毫秒，= `PlayerDead` 窗口结束那一刻）；0 = 这一场没死过。
     ///
-    /// 恢复口径从**世界的复活边**量起，不是从包里的某个状态：策略本身无状态，复活那一刻它和
+    /// 恢复口径从世界的复活边量起，不是从包里的某个状态：策略本身无状态，复活那一刻它和
     /// 刚进场时一样只有帧（S7 的验收读数）。
     /// </summary>
     public long ResurrectedAtMs { get; init; }
 
-    /// <summary>复活后 30 秒恢复窗里的**原始威力**（与 <see cref="TotalPotency"/> 同口径）。</summary>
+    /// <summary>复活后 30 秒恢复窗里的原始威力（与 <see cref="TotalPotency"/> 同口径）。</summary>
     public double PostResurrectionPotency { get; init; }
 
-    /// <summary>复活后 30 秒恢复窗里**成功提交**的 GCD 数。</summary>
+    /// <summary>复活后 30 秒恢复窗里成功提交的 GCD 数。</summary>
     public int PostResurrectionGcds { get; init; }
 
     /// <summary>逐发轨迹（时间/动作 id/是否 GCD）。</summary>
@@ -159,13 +159,13 @@ public sealed class EpisodeResult
     public bool DecisionsTruncated { get; init; }
 
     /// <summary>
-    /// A2 的 KPI 采样集（`--kpi` 打开时才有）：每帧一条 <see cref="BardKpiFrame"/> + 全部动作行。
-    /// null = 这一场没开采样（默认）。**采样只读**：开与不开的读数逐位相同，A3 才消费它算指标。
+    /// KPI 采样集（`--kpi` 打开时才有）：每帧一条 <see cref="BardKpiFrame"/> + 全部动作行。
+    /// null = 这一场没开采样（默认）。采样只读：开与不开的读数逐位相同，A3 才消费它算指标。
     /// </summary>
     public BardKpiSamples? KpiSamples { get; init; }
 
     /// <summary>
-    /// 唯一目标：**期望贡献 = 自己的期望伤害 + 团辅给队友的增量伤害**
+    /// 唯一目标：期望贡献 = 自己的期望伤害 + 团辅给队友的增量伤害
     /// （`docs/contracts/objective-v2.md` §1）。
     ///
     /// 主项用期望伤害（`ExpectedDamage`）而不是实际伤害：实际伤害里的暴击/直击是确定性节拍，
@@ -175,15 +175,15 @@ public sealed class EpisodeResult
     /// 团辅那份（`PartyBuffDamage`）只通过玩家的团辅变化，于是"团辅落在队友窗口里"直接变成
     /// 可比较的收益（见那个属性的注释）。
     ///
-    /// **没有塑形项**：DoT 覆盖率与 GCD 漏拍只作为诊断采集（`DotUptime` / `GcdGaps` /
-    /// `FirstGcdMs` / `ExpectedGcds` / `GcdSubmissions`），**不进目标**。DoT 的收益已经在
+    /// 没有塑形项：DoT 覆盖率与 GCD 漏拍只作为诊断采集（`DotUptime` / `GcdGaps` /
+    /// `FirstGcdMs` / `ExpectedGcds` / `GcdSubmissions`），不进目标。DoT 的收益已经在
     /// `ExpectedDamage` 里（再单列等于算两遍）；空转已经损失伤害（再罚只是在教"多打"，
     /// 不是在教"打得对"）。
     /// </summary>
     public double ObjectiveValue => ExpectedDamage + PartyBuffDamage;
 
     /// <summary>
-    /// 直伤 GCD/oGCD 落在 Raging / Battle Voice / Radiant Finale 窗口里的比例（P6）。
+    /// 直伤 GCD/oGCD 落在 Raging / Battle Voice / Radiant Finale 窗口里的比例。
     /// 只作诊断：它回答"爆发里有没有先上 buff 再打直伤"，不进目标。
     /// </summary>
     public double BuffCoveredDamageRatio { get; init; }

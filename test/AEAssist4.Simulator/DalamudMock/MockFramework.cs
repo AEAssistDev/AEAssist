@@ -13,7 +13,7 @@ namespace AEAssist4.Simulator.DalamudMock;
 // 现在按 Dalamud 的语义来：已在线程上则内联，否则排进队列、由下一帧的 TriggerFrame 在框架线程上执行。
 //
 // 时间读数（LastUpdate / UpdateDelta）由模拟战斗世界的虚拟时钟供给，不再读 `DateTime.Now`、
-// 也不再硬编码 16ms——模拟进程里因此只剩**一个**时基。`LastUpdate` 的起点取 Unix 纪元这个固定常量：
+// 也不再硬编码 16ms——模拟进程里因此只剩一个时基。`LastUpdate` 的起点取 Unix 纪元这个固定常量：
 // 它是虚拟时间，不是"现在几点"，任何地方都不该拿它去和墙钟比。
 public class MockFramework(IClock clock) : IFramework
 {
@@ -24,9 +24,9 @@ public class MockFramework(IClock clock) : IFramework
 
     public event IFramework.OnUpdateDelegate? Update;
 
-    // 这个实例一共被推了多少帧。**它存在的唯一理由是把"一步推几次"变成可断言的**：
+    // 这个实例一共被推了多少帧。它存在的唯一理由是把"一步推几次"变成可断言的：
     // `CombatRunCheck.EvaluationsPerStep` 是那条不变量的定义，这里是对它的计数。
-    // 少了这个计数，"有人在窗口的每帧钩子里又补推一次"就只能靠读代码发现——**计数类基线看不见它**：
+    // 少了这个计数，"有人在窗口的每帧钩子里又补推一次"就只能靠读代码发现——计数类基线看不见它：
     // 每步 3 次求值与 2 次读数逐字相同（饱和）。窗口与无头两条路径推的是同一个实例，
     // 所以它的增量就是推演实际求值的次数。
     public int FrameCount { get; private set; }
@@ -36,7 +36,7 @@ public class MockFramework(IClock clock) : IFramework
     public DateTime LastUpdate => DateTime.UnixEpoch.AddMilliseconds(clock.ElapsedMs);
     // 虚拟时钟没有时区概念，本地与 UTC 是同一个读数。
     public DateTime LastUpdateUTC => LastUpdate;
-    // 上一帧到这一帧之间**模拟时间**走了多少，不是墙钟走了多少。
+    // 上一帧到这一帧之间模拟时间走了多少，不是墙钟走了多少。
     public TimeSpan UpdateDelta => _updateDelta;
 
     public void TriggerFrame()

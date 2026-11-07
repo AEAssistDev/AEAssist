@@ -35,7 +35,9 @@
 | `test/AEAssist4.Simulator/` | [AGENTS.md](../test/AEAssist4.Simulator/AGENTS.md) |
 | `test/AEAssist4.CombatRoutine.Tests/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Tests/AGENTS.md) |
 | `test/AEAssist4.CombatRoutine.Fidelity/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Fidelity/AGENTS.md) |
-| `tools/AEAssist4.BardAI.Data/` | [AGENTS.md](../tools/AEAssist4.BardAI.Data/AGENTS.md) |
+| `tools/AEAssist4.CombatRoutine.DataPipeline/` | [AGENTS.md](../tools/AEAssist4.CombatRoutine.DataPipeline/AGENTS.md) |
+| `tools/AEAssist4.CombatRoutine.Training/` | [AGENTS.md](../tools/AEAssist4.CombatRoutine.Training/AGENTS.md) |
+| `tools/AEAssist4.CombatRoutine.TrainingHost/` | [AGENTS.md](../tools/AEAssist4.CombatRoutine.TrainingHost/AGENTS.md) |
 | `tools/AEAssist4.BardAI.Trainer/` | [AGENTS.md](../tools/AEAssist4.BardAI.Trainer/AGENTS.md) |
 | `tools/AEAssist4.Timeline.Validator/` | [AGENTS.md](../tools/AEAssist4.Timeline.Validator/AGENTS.md) |
 
@@ -64,12 +66,12 @@
   - [brd-kpi-v1.md](contracts/brd-kpi-v1.md) — 五原则 KPI 的机读契约：指标 id、公式、分母、采样时机与未测写法。
   - [brd-thresholds-v1.md](contracts/brd-thresholds-v1.md) — 相对门槛 JSON：`R`、样本下限、判定粒度、bootstrap 与刷新流程。
   - [brd-facts-v1.md](contracts/brd-facts-v1.md) — 职业事实 JSON：动作 / 状态 / 量谱字段、`factsHash` 与 `BardJobFacts` / `SimulatedActionSpec` 的对账。
-  - [brd-fidelity-v1.md](contracts/brd-fidelity-v1.md) — B6 事件级保真度：报告 schema、cast / DoT 窗口 / buff / damage 口径、阈值重定规则与首轮读数。
+  - [brd-fidelity-v1.md](contracts/brd-fidelity-v1.md) — 事件级保真度：报告 schema、cast / DoT 窗口 / buff / damage 口径、阈值重定规则与首轮读数。
   - [fight-schedule.md](contracts/fight-schedule.md) — boss 轴 JSON 格式与边界规则。
   - [brd-axes-v1.md](contracts/brd-axes-v1.md) — 机器共识轴：逐秒可选中/目标数/停手投票、窗口合并、与人工轴 ±1000 ms 对比门、单 parse 草稿差异分类。
   - [brd-party-buffs-v1.md](contracts/brd-party-buffs-v1.md) — 队友 buff 相位（只读证据）：`applybuff`/`refreshbuff`/`removebuff` 的 source 分类、首次挂载与时长分布、逐秒覆盖、`n >= 10`；训练侧统一使用固定窗（依据见负结果 §18）。
-  - [brd-top20-manifest-v1.md](contracts/brd-top20-manifest-v1.md) — R0 冻结清单：60 份 dev parse 的身份、逐份已知性（属性 / 装备 / 武器伤害 / 食物 / 队友 buff / 药水）、SHA256、报告级分组、按 report 的划分与 13 条门；`data audit` 的离线只读产物。
-  - [brd-top20-score-v1.md](contracts/brd-top20-score-v1.md) — R0 计分尺子：等权 ratio of means、按 report 聚类的配对 bootstrap、单侧 5 % 分位下界与两侧精度区间、未取整阈值比较、模型误差证书下的保守下界、Holm 多重校正、按方向的 KPI 界与四种主张等级；`data score` 的离线只读产物。
+  - [brd-top20-manifest-v1.md](contracts/brd-top20-manifest-v1.md) — 冻结清单：60 份 dev parse 的身份、逐份已知性（属性 / 装备 / 武器伤害 / 食物 / 队友 buff / 药水）、SHA256、报告级分组、按 report 的划分与 13 条门；`data audit` 的离线只读产物。
+  - [brd-top20-score-v1.md](contracts/brd-top20-score-v1.md) — 计分尺子：等权 ratio of means、按 report 聚类的配对 bootstrap、单侧 5 % 分位下界与两侧精度区间、未取整阈值比较、模型误差证书下的保守下界、Holm 多重校正、按方向的 KPI 界与四种主张等级；`data score` 的离线只读产物。
 
 ## 规范与图
 

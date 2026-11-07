@@ -5,7 +5,7 @@ namespace AEAssist4.Simulator.DalamudMock;
 
 // IMemApiIcon 的模拟实现：所有取图/取 id 的路径一律报"取不到"。
 //
-// **为什么这里不能给它编一个值。** 真实的 `MemApiIcon` 背后是 `IDataManager`（Lumina 的 Excel 表，
+// 为什么这里不能给它编一个值。 真实的 `MemApiIcon` 背后是 `IDataManager`（Lumina 的 Excel 表，
 // `MemApiIcon.cs:25`、`:65`），模拟环境下没有数据源，`MockDataManager` 一被读就抛（`MockDataManager.cs:13-23`）。
 // 编一个 id 出来比返回 0 更坏：调用方会拿着一个不存在的图标去查表，然后在更远的地方炸，
 // 而"取不到"是调用方本来就要处理的分支（与 `MockTextureProvider` 给 0×0 空白纹理同一套做法：

@@ -4,14 +4,14 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P2：**从记录里推出运气脚本**（`ProcScriptDeriver`），再把它当重放臂的输入。
+// P2：从记录里推出运气脚本（`ProcScriptDeriver`），再把它当重放臂的输入。
 //
 // 这里钉五件事：
 //   1. 鹰眼序号是"这一发之前的武器技能序号"（1-based、只数记录里的 GCD），退化记录（第一发就是
 //      辉煌箭）不抛；
-//   2. 诗心那一侧是**最大值假设**：每首歌的跨度 min(45s, 到下一首的间隔)，跳数 = 跨度/3000 + 1，
+//   2. 诗心那一侧是最大值假设：每首歌的跨度 min(45s, 到下一首的间隔)，跳数 = 跨度/3000 + 1，
 //      逐跳全给；报告必须逐字带 `assumption=repertoire:full`；
-//   3. 真实 top-20 的 **GCD 通道**提交率门是 99%（oGCD 的队头阻塞是另一个问题，门只管 GCD）；
+//   3. 真实 top-20 的 GCD 通道提交率门是 99%（oGCD 的队头阻塞是另一个问题，门只管 GCD）；
 //   4. 同一份记录 + 同一份推导脚本两次重放逐位相同（脚本里没有随机数、没有墙钟）；
 //   5. `--proc-script=off` 仍逐位等于 P2 之前的读数（P1/P0 的"缺失即不变"在命令面也成立）。
 public class ProcScriptDerivationTests
@@ -53,7 +53,7 @@ public class ProcScriptDerivationTests
     public void ARefulgentAsTheFirstActionIsDegenerateAndDoesNotThrow()
     {
         // 记录的第一发就是辉煌箭：前面没有武器技能可挂，退化到 1-based 契约的下限（序号 1）。
-        // 推导器**不判数据对错**，不抛；退化这件事只进诊断，由报告说明。
+        // 推导器不判数据对错，不抛；退化这件事只进诊断，由报告说明。
         var derivation = ProcScriptDeriver.DeriveWithDiagnostics(Parse(
             Row(500, RefulgentArrow),
             Row(3_000, BurstShot)).Actions);
@@ -66,7 +66,7 @@ public class ProcScriptDerivationTests
     [Fact]
     public void TheAcceptedPrefixShiftsTheOrdinalToWhatTheWorldActuallyTook()
     {
-        // 世界只给**成功提交**的 GCD 推进 `_weaponUseCount`。这条夹具模拟"前 3 发里世界只接受了 2 发"：
+        // 世界只给成功提交的 GCD 推进 `_weaponUseCount`。这条夹具模拟"前 3 发里世界只接受了 2 发"：
         // 记录里的第 4 发（辉煌箭，记录序号 #3）在世界眼里是第 #2 次武器技能之后。
         // 不做这层映射时脚本发的是 #3，落在一个被拒的动作上——世界不会发鹰眼，辉煌箭就被判"前提不满足"。
         var actions = Parse(
@@ -164,7 +164,7 @@ public class ProcScriptDerivationTests
                 + $"ogcd={row.OgcdSubmitted}/{row.OgcdTotal} potency={row.TotalPotency:0}");
         }
 
-        // **门槛分两层**：`GcdNorthStarGate`（99%，P2 的目标）不是本轮能达到的——达不到时**不许**把
+        // 门槛分两层：`GcdNorthStarGate`（99%，P2 的目标）不是本轮能达到的——达不到时不许把
         // 北极星门挪低，所以这里断言的是 `GcdRegressionFloor`（今天的实测 − 2 个点）：
         // 跌破它说明推导器或重放宿主坏了，而不是"还差 oGCD 通道那一步"。
         // 今天剩下的 GCD 丢弃分两类：
@@ -219,42 +219,11 @@ public class ProcScriptDerivationTests
             return;
         }
 
-        // 2026-10-25（C1 双插容量修复之后）重跑：提交 5 155/6 006、GCD 2 794/3 234、oGCD 2 361/2 705、
-        // mean potency 62 586。**总发数（6 006 / GCD 3 234 / oGCD 2 705）逐字不变**，变的是"以前被双插容量
-        // 误判掉的那部分提交"被收回来了（提交率 75.5 % → 85.8 %）。这不是策略改动，是调度器修复造成的基线变化。
-        // 2026-10-26 B3（诗心判定挂歌自己的 3 秒计时器）重钉：45 s 歌从 15 次判定降到 14 次，
-        // 总发数（6 006 / GCD 3 234 / oGCD 2 705）逐字不变，变的是少一次判定的相位对提交/延后/掉落的影响。
-        //
-        // 2026-10-30 R1.2（4/5 网格 → 独立伯努利采样）重钉：**总发数三格仍逐字不变**
-        // （6 006 / GCD 3 234 / oGCD 2 705），变的是"这条世界线给了多少次 proc"：
-        // 提交 5 152 → 5 208（+56）、延后 3 362 → 3 272（−90）、掉落 718 → 666（−52）、
-        // GCD 提交 2 791 → 2 790（−1）、oGCD 提交 2 361 → 2 418（+57）、
-        // mean potency 62 384 → 62 052（−332）。方向是自洽的：多给的诗心转化成了能打出去的 oGCD，
-        // 于是"掉落的"少一点、"延后的"也少一点；mean potency 略降是因为多出来的是低威力的 proc 技能。
-        // 这不是策略改动，是随机形状改对之后的基线变化。
-        //
-        // 2026-10-30 R1.4（`RefreshOnly` 的结算延迟宽限）重钉：**总发数与十个计数格全部逐字不变**
-        // （6 006 / GCD 3 234 / oGCD 2 705，提交 5 208 / 延后 3 272 / 掉落 666 / 跳过 67 /
-        // GCD 提交 2 790 / oGCD 提交 2 418），只有 mean potency 62 052 → 63 247（+1 195）。
-        // 这正是那条改动该有的形状：宽限只让"Iron Jaws 落在世界已到期、日志还挂着"的缝里时
-        // 续得上 DoT（日志里的 `applydebuff` 比 `cast` 晚 1 241–1 332 ms），于是每份 parse 多出
-        // 几十跳 DoT 伤害；而**它不改任何一个动作的合法性、复唱或 proc 判定**，所以调度那一列
-        // 一格都不该动。若这里哪天出现提交数变化，说明宽限漏进了别的判据。
-        //
-        // 2026-10-30 R1.4 续（宽限从**一格**改成按 (目标, 状态) 记多格）重钉：十个计数格再一次
-        // 逐字不变，只有 mean potency 63 247 → 64 741（+1 494）。同样是基线变化：1200 与 1201 由
-        // 同一个技能一起施加、同一刻到期，只留一格时后移除的那条覆盖先移除的那条，先移除的那条
-        // 永远拿不到宽限（实测 lindwurm 两条由同一技能施加的 DoT 各 205 窗，世界侧跳数却差 20 %：
-        // 1200 = 2384 / 1201 = 1955，`coverageShortfall` 9 vs 45）。多格之后两条都能续，多出来的
-        // 只有 DoT 跳伤害，调度侧仍一格不动。
-        // 2026-10-30 机制纠错（满层 SV、贤者歌 EA、Barrage 单状态消耗）后的固定 seed 快照。
-        // 输入发数不变；提交 5208→5339，GCD 2790→2866，oGCD 2418→2473。
-        // 这是未认证重放基线的变化，不是策略改进；宽限/推导的解释不构成机制证据。
-        // 2026-11-01（§61）再钉：十个计数格**仍然逐字不变**，只有 mean potency 68 346 → **68 192**
-        // （−154）。形状与上一条同源：世界补上"时间轴声明的不可选中那一段里 DoT 不跳"之后，
-        // lindwurm 的 `[209900,221500)` 少掉的是**日志里本来也没有的那些跳**（42 份 parse 实测
-        // 声明窗口内诗人 DoT 跳 0 / 8 661）。跳数变、调度不变，正是"只动了 DoT 结算"的证据；
-        // 若这一列哪天跟着变，说明那条守卫漏进了别处。
+        // 未认证重放基线（固定 seed 快照）。当前：总发数 6 006、GCD 3 234、oGCD 2 705；
+        // 提交 5 339、GCD 提交 2 866、oGCD 提交 2 473；mean potency 68 192。
+        // 调度侧的十个计数格与 DoT 结算解耦：宽限、时间轴声明的不可选中段、`RefreshOnly` 的
+        // 结算延迟只改 DoT 跳伤害与 mean potency，不改任何一个动作的合法性、复唱或 proc 判定。
+        // 若这里哪天出现提交数变化，说明那条守卫漏进了别的判据。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
         Assert.Equal(5_339, rows.Sum(static row => row.Submitted));

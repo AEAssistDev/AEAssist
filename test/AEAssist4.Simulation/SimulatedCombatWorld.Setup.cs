@@ -13,7 +13,7 @@ public sealed partial class SimulatedCombatWorld
 {
     // ── 帧外标量 ────────────────────────────────────────────────────
     //
-    // 这三个是执行门控读数（热键门控 / 执行门），帧外也要能判。它们与帧里的分区**同源**：
+    // 这三个是执行门控读数（热键门控 / 执行门），帧外也要能判。它们与帧里的分区同源：
     // "在战斗中"只有遭遇快照一个出处，"玩家死了"只有玩家记录一个出处——这样就不会出现
     // "帧里说在战斗中、帧外读数说不在"这种同一批事实两个答案的情形。
 
@@ -95,25 +95,25 @@ public sealed partial class SimulatedCombatWorld
         _statusCount = 0;
         _observation = default;
         _hasObservation = false;
-        // 动作规格与替换边**要清**：不清的话"同一 setup → 同一起点"在表这一层就不成立。清完不靠场景补，
-        // **环境在 `Select` → `ApplyScenarioToWorld` 里把同一份技能表重新铺进来**，跑哪个场景铺的都是它。
+        // 动作规格与替换边要清：不清的话"同一 setup → 同一起点"在表这一层就不成立。清完不靠场景补，
+        // 环境在 `Select` → `ApplyScenarioToWorld` 里把同一份技能表重新铺进来，跑哪个场景铺的都是它。
         _specCount = 0;
         _replacementCount = 0;
         // 使用账跟着技能表一起清（它按表的存储下标记账）：上一场的提交不该算进这一场的"用过哪些"。
         Array.Clear(_usedActionCounts);
         // 武器技能序号也是"这一场"的账：同一个 setup 必须从第 1 发起数。
         _weaponUseCount = 0;
-        // 运气脚本是**这一场**的声明：上一场的脚本不该跟着进这一场（缺失 = 内置采样）。
+        // 运气脚本是这一场的声明：上一场的脚本不该跟着进这一场（缺失 = 内置采样）。
         _procScript = null;
         // 世界线的 seed 也是"这一场"的身份：同一 setup 必须从同一条运气起跑。
         ProcSeed = SimulatedProcSampler.DefaultSeed;
-        // 复唱（动作与道具）、动画锁、咏唱也都清掉，于是**同一个 setup 一定给出同一个起点**，
+        // 复唱（动作与道具）、动画锁、咏唱也都清掉，于是同一个 setup 一定给出同一个起点，
         // 与"同一 setup + 同一推进序列 → 逐帧一致"这条要求对得上。动作复唱组若保留，
         // 就会变成"同一个 Select 两次跑出不同结果"；确定性的起点更重要。
         //
         _recastCount = 0;
         _itemRecastCount = 0;
-        // 窄口子的两组原始事实**确实是场景自己声明的**（`DeclareOmnidirectional`/`DeclareActionUsable`），跟着一起清。
+        // 窄口子的两组原始事实确实是场景自己声明的（`DeclareOmnidirectional`/`DeclareActionUsable`），跟着一起清。
         _omnidirectionalCount = 0;
         _actionUsableCount = 0;
         // 累积规则也是声明，与技能表同一待遇：不清的话"同一 setup → 同一起点"在规则这一层不成立。
@@ -125,7 +125,7 @@ public sealed partial class SimulatedCombatWorld
         _linearPotencyScalingCount = 0;
         _hitScalingCount = 0;
         ResetDamage();
-        // B6 状态时间轴是"这一场"的诊断账：清历史、保留开关（`EnableStatusTimeline` 是宿主声明）。
+        // 状态时间轴是"这一场"的诊断账：清历史、保留开关（`EnableStatusTimeline` 是宿主声明）。
         ClearStatusTimeline();
         // 战斗时钟与支援窗口的诊断账也归零：下一场要从"开打那一刻"重新数相位，
         // 否则同一份 setup 会因为上一场打了两分钟而从一个不同的窗口相位起跑（`Reset` = 同一起点）。
@@ -133,17 +133,17 @@ public sealed partial class SimulatedCombatWorld
         PotencyInSupportWindow = 0;
         // 目标 DoT 的全局 3 秒节拍也归零：同一 setup 的第一次跳必须落在同一时刻。
         _dotTickPhaseMs = 0;
-        // 队伍抽象也是**这一场**的声明：上一场的队友不该跟着进这一场。
+        // 队伍抽象也是这一场的声明：上一场的队友不该跟着进这一场。
         ResetParty();
-        // 时间轴是**这一场**的数据：换场景就回到"全程可打"，累计的被迫空转/免疫时长也跟着归零。
+        // 时间轴是这一场的数据：换场景就回到"全程可打"，累计的被迫空转/免疫时长也跟着归零。
         _schedule = FightSchedule.Free;
         _window = FightWindow.None;
         _forcedIdleMs = 0;
         _invulnerableMs = 0;
-        // 目标表与 DoT 黑名单也是**这一场**的声明：实体/状态表已经清空，这两张投影不能留着上一场的。
+        // 目标表与 DoT 黑名单也是这一场的声明：实体/状态表已经清空，这两张投影不能留着上一场的。
         _timelineTargetCount = 0;
         _dotBlacklistCount = 0;
-        // 复活边与恢复窗的两本账跟着时间轴一起清（S7）：上一场的复活不该算进这一场的恢复读数。
+        // 复活边与恢复窗的两本账跟着时间轴一起清：上一场的复活不该算进这一场的恢复读数。
         LastResurrectionAtMs = 0;
         ResurrectionCount = 0;
         PostResurrectionPotency = 0;
@@ -157,13 +157,13 @@ public sealed partial class SimulatedCombatWorld
         _animationLockMs = 0f;
         _castingActionId = 0;
         _castRemainingMs = 0;
-        // 待投递的动作事件也要清：它是**上一场**战斗留下的，不清的话下一场的第一帧会把它当成
+        // 待投递的动作事件也要清：它是上一场战斗留下的，不清的话下一场的第一帧会把它当成
         // 刚发生的动作报出去（`CopyEvents` 是唯一生产点、`OnPublished` 是唯一清除点，
         // 中间隔一次 `Reset` 时没人清）。这一条属于"同一个 setup 必须给出同一个起点"。
         _pendingAction = null;
         // 队列也是上一场留下的：不清的话下一场第一次推进就会把上一场排到一半的一发放出去。
         ClearQueue();
-        // 动作序号**故意不清**：它是个只增不减的计数器，唯一的用途是"相对上一次读取有没有推进"，
+        // 动作序号故意不清：它是个只增不减的计数器，唯一的用途是"相对上一次读取有没有推进"，
         // 保留它不影响任何判断（真实环境里换个场景也不会让游戏那个序号回到 0）。
         // 它也是帧侧事件分区的唯一来源，清掉会让下一次 `ReadActionSequence` 把一个历史动作
         // 报成"刚刚用掉了一个"。
@@ -197,9 +197,9 @@ public sealed partial class SimulatedCombatWorld
 
     // ── 目标侧的原始事实声明（窄口子的模拟侧）──────────────────────────
     //
-    // 这两组事等价于真机上的 BNpcBase 表列与 `ActionManager.CanUseActionOnTarget`——**只有环境知道**，
-    // 世界没有从别处推出来的办法。所以它们是**场景铺进来的输入**：铺了什么，口子就答什么；
-    // **没声明过就报"读不到"**（`TryRead*` 返回 false），由口子的模拟侧转成明确的失败，
+    // 这两组事等价于真机上的 BNpcBase 表列与 `ActionManager.CanUseActionOnTarget`——只有环境知道，
+    // 世界没有从别处推出来的办法。所以它们是场景铺进来的输入：铺了什么，口子就答什么；
+    // 没声明过就报"读不到"（`TryRead*` 返回 false），由口子的模拟侧转成明确的失败，
     // 而不是猜一个值——猜出来的 `true` 会让"这个技能打不到那个目标"的分支永远走不到。
 
     /// <summary>声明"这个 BaseId 是不是全方位"（真机上是 BNpcBase 表的 IsOmnidirectional 列）。</summary>
@@ -281,12 +281,12 @@ public sealed partial class SimulatedCombatWorld
 
     // ── 运气脚本（setup 阶段）────────────────────────────────────────
     //
-    // 鹰眼 / 诗心这类概率事件以前由世界自己"掷"（确定性节拍）。重放与训练需要把它们变成**显式输入**：
+    // 鹰眼 / 诗心这类概率事件改为显式输入：重放与训练需要
     // 同一份脚本 → 同一套运气，不同权重才在同一条起跑线上比。脚本是声明，不是历史——
     // 它不描述"已经发生了几次"，只描述"第几发/第几次判定该给"。
 
     /// <summary>
-    /// 这条世界线的随机 seed：所有**没被脚本接管**的随机判定都由它决定（今天只有鹰眼，
+    /// 这条世界线的随机 seed：所有没被脚本接管的随机判定都由它决定（今天只有鹰眼，
     /// 诗心的采样走量谱模型自己的键、同样读这个 seed）。
     ///
     /// <para>
@@ -310,9 +310,9 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>
     /// 声明这一场的运气脚本（鹰眼 / 诗心）。只在 setup 阶段声明；`null` = 不声明。
     ///
-    /// **兼容性保证**：没声明（或声明的脚本在某个接缝上是空的）时，那个接缝走内置的
-    /// **概率采样**（`SimulatedProcSampler`，seed 取自 <see cref="ProcSeed"/>），
-    /// 而不是 R1.2 之前那条 4/5 的确定性节拍——后者已被替换。
+    /// 兼容性保证：没声明（或声明的脚本在某个接缝上是空的）时，那个接缝走内置的
+    /// 概率采样（`SimulatedProcSampler`，seed 取自 <see cref="ProcSeed"/>），
+    /// 而不是 4/5 的确定性节拍。
     /// 两个接缝各自独立：只脚本化诗心不会关掉鹰眼的采样。
     /// 声明之后世界不再自己决定这些 proc——脚本是唯一来源，不会与概率采样双触发。
     /// </summary>
@@ -323,8 +323,8 @@ public sealed partial class SimulatedCombatWorld
 
     // ── 量谱累积规则声明（setup 阶段）──────────────────────────────────
     //
-    // "歌生效时每打一个武器技能攒灵魂之声/诗心"是**规则**不是技能属性，所以它在技能表之外单独声明。
-    // 与 `DeclareRange` 同一时机、同一条理由：**只在 setup 阶段声明**，运行中改声明是可复现性的敌人。
+    // "歌生效时每打一个武器技能攒灵魂之声/诗心"是规则不是技能属性，所以它在技能表之外单独声明。
+    // 与 `DeclareRange` 同一时机、同一条理由：只在 setup 阶段声明，运行中改声明是可复现性的敌人。
 
     /// <summary>声明一条量谱累积规则（条件 + 触发类别 + 效果）。逐条追加，容量满了当场抛。</summary>
     public void DeclareGaugeRules(params SimulatedGaugeRule[] rules)
@@ -357,7 +357,7 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>
-    /// 设置面板属性（暴击/直击/信念），并据此折算基准发动率与倍率。这是**主入口**；模拟器从命令行
+    /// 设置面板属性（暴击/直击/信念），并据此折算基准发动率与倍率。这是主入口；模拟器从命令行
     /// 收真机读数，测试也可以直接用它（例如暴击 3200 → 25% 发动率 / 1.6 倍率）。
     /// </summary>
     public void SetCombatStats(SimulatedCombatStats stats)
@@ -368,7 +368,7 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>
-    /// 直接指定基准发动率/倍率（**测试与特殊场景用**）。它绕过面板公式，用于"就要 50% 暴击"这类
+    /// 直接指定基准发动率/倍率（测试与特殊场景用）。它绕过面板公式，用于"就要 50% 暴击"这类
     /// 断言；生产路径（场景/命令行）走 <see cref="SetCombatStats"/>。信念倍率在这里固定为 1。
     /// </summary>
     public void SetHitRates(SimulatedHitRates rates)
@@ -419,8 +419,8 @@ public sealed partial class SimulatedCombatWorld
 
     /// <summary>
     /// 按满级技能速度改写 GCD 复唱的基准（见 `SimulatedActionSpecs.GcdMsForSkillSpeed`），
-    /// 同时改写 **DoT 的速度强度**（`SimulatedCombatStats.DotSpeedMultiplier`：1162 → 1.034）。
-    /// **必须在 `Declare` 之前调用**：已经进表的规格不会回头改；null = 恢复 2500ms 基准与 1.0 的 DoT 强度。
+    /// 同时改写 DoT 的速度强度（`SimulatedCombatStats.DotSpeedMultiplier`：1162 → 1.034）。
+    /// 必须在 `Declare` 之前调用：已经进表的规格不会回头改；null = 恢复 2500ms 基准与 1.0 的 DoT 强度。
     /// 只作用于仍使用 `GcdRecastMs` 的 GCD，显式声明了别的复唱值的动作保持原样。
     /// </summary>
     public void SetSkillSpeed(uint? skillSpeed)
@@ -431,7 +431,7 @@ public sealed partial class SimulatedCombatWorld
         _gcdDurationMs = skillSpeed is { } value
             ? (long)SimulatedActionSpecs.GcdMsForSkillSpeed(value)
             : DefaultGcdDurationMs;
-        // 速度对 **DoT** 的强度是另一条（镜像）公式：1162 → 1.034。直伤不吃它。
+        // 速度对 DoT 的强度是另一条（镜像）公式：1162 → 1.034。直伤不吃它。
         _dotSpeedMultiplier = skillSpeed is { } dotSpeed
             ? SimulatedCombatStats.DotSpeedMultiplier(dotSpeed)
             : 1.0;
@@ -447,20 +447,20 @@ public sealed partial class SimulatedCombatWorld
     // ── 铺中间态（setup 阶段）────────────────────────────────────────
     //
     // 没有这一面，场景只能从"开场那一秒"推演，于是所有以"爆发刚打完 / 打了一会儿之后"为前提的规则
-    // 在模拟环境里根本摆不出来。铺的是**既有的那份状态**（动作走复唱组那张表、道具走 `_itemRecasts`），
+    // 在模拟环境里根本摆不出来。铺的是既有的那份状态（动作走复唱组那张表、道具走 `_itemRecasts`），
     // 没有第二套"在冷却中"的表示——`Advance` 推的就是它，读就绪读的也是它。
 
     /// <summary>
-    /// setup：把一个**已声明**的动作铺成"复唱中，已过去 <paramref name="elapsedMs"/> 毫秒"。
+    /// setup：把一个已声明的动作铺成"复唱中，已过去 <paramref name="elapsedMs"/> 毫秒"。
     ///
     /// 已过去量必须能指定——"爆发刚打完"与"打完 20 秒之后"在"哪些技能就绪"上是相反的答案，
-    /// 区分它们全靠这个数。超出复唱总时长的量**钳到总时长**而不是抛：铺成"早就转好了"是场景一句
+    /// 区分它们全靠这个数。超出复唱总时长的量钳到总时长而不是抛：铺成"早就转好了"是场景一句
     /// 正当的话（`PutOnRecast(101, 999_999)` 就是"这条技能现在就绪"）；负数钳到 0 = 刚打出去。
     /// 多充能技能照旧充能那条语义（已过去量够扣几层就有几层），因为写的正是同一份 Elapsed。
     ///
-    /// **铺的是状态，不是历史**：世界不会因此声称这个动作被提交过——`ActionRequests`、动作序号、
+    /// 铺的是状态，不是历史：世界不会因此声称这个动作被提交过——`ActionRequests`、动作序号、
     /// `LastActionId` 与待投递的动作事件都不动。于是基于历史的读数（ACR 侧的
-    /// `FrameQuery.RecentlyUsedAction`）在铺出来的环境里读不到那一段，这是**可预期的差异**，
+    /// `FrameQuery.RecentlyUsedAction`）在铺出来的环境里读不到那一段，这是可预期的差异，
     /// 记在 `AGENTS.md` 里。
     ///
     /// 只在 setup 阶段用（与 `DeclareRange` 同一条理由：运行中改状态不是正规路径）。
@@ -472,7 +472,7 @@ public sealed partial class SimulatedCombatWorld
         if (!TryFindSpec(actionId, out var spec))
             throw new InvalidOperationException($"动作 {actionId} 不在技能表里，铺不了复唱");
         // 类别写反会把同一个问题拆成两个答案：动作的复唱读数（`IsReady`/`GetCooldownMs`/`CurrentCharges`）
-        // 与帧上的**动作**条目都走 `RecastOf → _recasts`，而道具的帧条目（`ReadItemEntry` → `ReadItemState`）
+        // 与帧上的动作条目都走 `RecastOf → _recasts`，而道具的帧条目（`ReadItemEntry` → `ReadItemState`）
         // 读的是 `_itemRecasts`。所以拿 `PutOnRecast` 铺一个道具，`IsReady(itemId)` 会说"在复唱"，
         // 帧上的道具条目会说"没在复唱"——两个答案。真要做的是 `PutItemOnRecast`。
         if (spec.Kind is SimulatedActionKind.Item or SimulatedActionKind.Potion)
@@ -484,12 +484,12 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>
-    /// setup：把一个**已声明**的道具铺成"复唱中，已过去 <paramref name="elapsedMs"/> 毫秒"。
+    /// setup：把一个已声明的道具铺成"复唱中，已过去 <paramref name="elapsedMs"/> 毫秒"。
     /// 语义与 <see cref="PutOnRecast"/> 逐条一样：已过去量可指定、钳位在两端、铺状态不铺历史、
     /// 只在 setup 阶段用、未声明的 id 当场抛。
     ///
-    /// 两处不同都出自**道具复唱本来的形状**：道具不是资源条而是一条从 0 涨到总时长的普通倒计时，
-    /// 它的"转好了"表现为**不留记录**（`AdvanceItemRecasts` 也是涨满就删）。所以钳到总时长
+    /// 两处不同都出自道具复唱本来的形状：道具不是资源条而是一条从 0 涨到总时长的普通倒计时，
+    /// 它的"转好了"表现为不留记录（`AdvanceItemRecasts` 也是涨满就删）。所以钳到总时长
     ///（含超长值）时报的是"没在复唱"，而不是留一条"剩余 0"的记录——留着的话 `RecastActive`
     /// 与"剩余 0"这两个读数会互相打架。
     /// </summary>
@@ -497,7 +497,7 @@ public sealed partial class SimulatedCombatWorld
     {
         if (!TryFindSpec(itemId, out var spec))
             throw new InvalidOperationException($"道具 {itemId} 不在技能表里，铺不了复唱");
-        // 反过来：动作的复唱读数全走 `RecastOf → _recasts`，而 `_itemRecasts` 只有**声明成道具**的 id
+        // 反过来：动作的复唱读数全走 `RecastOf → _recasts`，而 `_itemRecasts` 只有声明成道具的 id
         // 才有人读（`ReadItemState` 先筛类别，非道具直接报"没有"）。所以把一个动作铺进 `_itemRecasts`
         // 是没有任何读法会去读的静默错答案。
         if (spec.Kind is not (SimulatedActionKind.Item or SimulatedActionKind.Potion))
@@ -508,7 +508,7 @@ public sealed partial class SimulatedCombatWorld
         var index = FindItemRecast(itemId);
 
         // 铺成"早就转好了" = 不留记录，与 `AdvanceItemRecasts` 同一条不变式。
-        // 压缩走 `RemoveAtAndCompact` 那一份实现：以前这里手抄了一遍，两处迟早会不一样。
+        // 压缩走 `RemoveAtAndCompact` 那一份实现：手抄两份迟早会不一样。
         if (elapsed >= total)
         {
             if (index >= 0)
@@ -541,7 +541,7 @@ public sealed partial class SimulatedCombatWorld
         var applied = false;
 
         // 本地玩家、实体表、队伍表里都可能有这个 id（模拟器里玩家既是玩家记录、又是 0 号实体与 1 号队员），
-        // 所以**三处一起更新**——只更新一处就会立刻出现"玩家掉了血、队伍分区还是满的"这种同一件事两个答案。
+        // 所以三处一起更新——只更新一处就会立刻出现"玩家掉了血、队伍分区还是满的"这种同一件事两个答案。
         if (objectId == _player.ObjectId)
         {
             var hp = ClampHp(_player.CurrentHp + delta, _player.MaxHp);

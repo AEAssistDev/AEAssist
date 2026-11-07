@@ -5,7 +5,7 @@ using Dalamud.Interface.Utility.Raii;
 namespace AEAssist4.ImGuiEx.Safety;
 
 /// <summary>
-/// 集中定义的 UI 颜色常量。消除散落的 Vector4 硬编码。
+/// 集中定义的 UI 语义色常量，避免在调用点硬编码 Vector4。
 /// </summary>
 public static class UiColors
 {

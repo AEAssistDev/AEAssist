@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `eval kpi-thresholds`（A6）：把参考侧汇总（`brd-kpi-reference-summary` version 2）落成相对门槛
+/// `eval kpi-thresholds`：把参考侧汇总（`brd-kpi-reference-summary` version 2）落成相对门槛
 /// JSON（`brd-thresholds-v1`），并镜像一份进 git 的 `config/thresholds-&lt;version&gt;.json` 供 A7 的 CI 只读。
 ///
 /// 不建世界、不碰机制 profile（分发点在 `TrainingWorld.Configure` 之前，与 `eval kpi-reference` 同一条）。
@@ -167,7 +167,7 @@ internal static class ThresholdsCommand
     }
 
     /// <summary>
-    /// `--against` 的读入结果：解析与分支判定在落盘**之前**完成；坏文件抛
+    /// `--against` 的读入结果：解析与分支判定在落盘之前完成；坏文件抛
     /// <see cref="InvalidDataException"/>（Program 映射为退出码 2），不会先写出两份产物。
     /// </summary>
     internal sealed class AgainstInput

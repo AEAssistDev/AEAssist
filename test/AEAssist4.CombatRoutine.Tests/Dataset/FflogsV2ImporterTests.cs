@@ -4,7 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// FFLogs v2 的**读数**门禁：量谱载荷怎么解、哪一档证据能用在哪个字段、鹰眼怎么落到 GCD 序号、
+// FFLogs v2 的读数门禁：量谱载荷怎么解、哪一档证据能用在哪个字段、鹰眼怎么落到 GCD 序号、
 // 诗心从量谱出来时逐首脚本长什么样。合成的数据集覆盖每条判据；真实缓存（`artifacts/fflogs/v2`）
 // 只在文件存在时读，缺失就用 `Assert.Skip` 标成 skipped（`artifacts/` 不进 CI，也没有网络）。
 public class FflogsV2ImporterTests

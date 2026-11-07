@@ -11,7 +11,7 @@
 # 命令
 
 ```powershell
-dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data axes `
+dotnet Output/Tools/DataPipeline/AEAssist4.CombatRoutine.DataPipeline.dll data axes `
   --generated-on=2026-10-25 `
   --out=artifacts/reports/axes
 ```

@@ -9,11 +9,11 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.TwoLayer;
 
 /// <summary>
-/// G2：单副本上对「时间分段 × 每个位」做坐标式暴力搜索，读出这套执行器能到的上限。
+/// 单副本上对「时间分段 × 每个位」做坐标式暴力搜索，读出这套执行器能到的上限。
 ///
 /// <para>
 /// 位图按时间切成 <paramref name="segments"/> 段，每段一个 <see cref="BardDirective"/>；从放行全开起步，
-/// 逐段逐位翻转（on/off），每个候选都用**同一世界种子**重跑整条闭环（CRN），R 变好就接受，否则还原。
+/// 逐段逐位翻转（on/off），每个候选都用同一世界种子重跑整条闭环（CRN），R 变好就接受，否则还原。
 /// 它不读参考动作——参考只在评估端做分母，所以 G2 与 G1 的区别是「有没有偷看参考」。
 /// </para>
 /// <para>

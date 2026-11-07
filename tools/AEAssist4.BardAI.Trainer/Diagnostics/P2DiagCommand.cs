@@ -67,7 +67,7 @@ internal static class P2DiagCommand
             return 2;
         }
 
-        // Q2：各集标签质量。
+        // 各集标签质量。
         var labelSummaries = LearnedPolicyConstants.TrainSets
             .Append(LearnedPolicyConstants.HeldOutSet)
             .Select(set => P2DiagLabelStats.Summarize(set, allBySet[set], keptBySet[set]))
@@ -104,7 +104,7 @@ internal static class P2DiagCommand
             results.Add(P2DiagClosedLoopEvaluator.Evaluate(variant, training, vocabulary, parses, references));
         }
 
-        // Q4：P2-d 聚合（每集 base Kept ++ round1 Kept）→ 重建词表 → 丢弃分析。
+        // P2-d 聚合（每集 base Kept ++ round1 Kept）→ 重建词表 → 丢弃分析。
         var aggRows = new List<LearnedLabelRow>();
         foreach (var set in LearnedPolicyConstants.TrainSets)
         {

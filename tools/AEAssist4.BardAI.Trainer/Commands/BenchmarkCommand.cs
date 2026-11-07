@@ -16,7 +16,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 internal static class BenchmarkCommand
 {
-    // objective v2 §6 的**北极星读数**：把 top-20 参考序列放进同一个模拟世界重放，报原始
+    // objective v2 §6 的北极星读数：把 top-20 参考序列放进同一个模拟世界重放，报原始
     // `TotalPotency`（国服 FFLogs v1 没有 damage 事件，伤害读不出来）。同一份轴、同一套管线，
     // 只有"谁做决策"换成了记录序列；再在中位时长上跑一次当前策略，给 AI 的绝对值与比值。
     internal static int FflogsBenchmark(CliOptions options)
@@ -46,7 +46,7 @@ internal static class BenchmarkCommand
         switch (procScriptMode)
         {
             case BenchmarkProcScriptMode.Derived:
-                // **说大声**：诗心这一侧不是从数据读出来的，是按最大值假设的。国服 FFLogs v1 的 parse
+                // 说大声：诗心这一侧不是从数据读出来的，是按最大值假设的。国服 FFLogs v1 的 parse
                 // 只有 casts，没有 applybuff/damage 事件，所以"这一跳到底给没给诗心"不可知；重放因此
                 // 把 Pitch Perfect 按最高档计价。报告里这一行是逐字的（`assumption=repertoire:full`）。
                 Console.WriteLine(
@@ -66,7 +66,7 @@ internal static class BenchmarkCommand
         Console.WriteLine(
             "  rank  player                   durMs  gcd ogcd    gcdSub  ogcdSub   sub  del drop skip  simPriced  recordedBase   damage    adpsDmg  fidelity");
         // 两种定价口径并排打。simPriced 是重放世界结算出来的总威力（`aiRatio` 只读这一列）；
-        // recordedBase 是记录里的施法序列按技能表**基础**值逐发相加（参考列，不进任何门/比值）。
+        // recordedBase 是记录里的施法序列按技能表基础值逐发相加（参考列，不进任何门/比值）。
         Console.WriteLine(
             "  pricing: simPriced = replay world ledger (Pitch Perfect tiers included); recordedBase = "
             + RecordedCastsBasePotency.BasisDescription);
@@ -77,7 +77,7 @@ internal static class BenchmarkCommand
         var derivedSongs = 0;
         foreach (var parse in parses)
         {
-            // derived 是**逐 parse** 的：每一条记录有自己的 proc 相位，共用一份脚本等于换了一套运气。
+            // derived 是逐 parse 的：每一条记录有自己的 proc 相位，共用一份脚本等于换了一套运气。
             ProcScriptDeriver.Derivation? derivation = null;
             var script = explicitScript;
             if (procScriptMode == BenchmarkProcScriptMode.Derived)
@@ -124,13 +124,13 @@ internal static class BenchmarkCommand
         var delayed = rows.Sum(static row => row.Delayed);
         var dropped = rows.Sum(static row => row.Dropped);
         var skipped = rows.Sum(static row => row.Skipped);
-        // **未轮到的那一档必须进账**：没有它，`total − submitted − dropped − skipped` 在实测里
+        // 未轮到的那一档必须进账：没有它，`total − submitted − dropped − skipped` 在实测里
         // 每场剩 38–46 发无处可去，而提交率的分母就成了一个读不出来的数。
         var pending = rows.Sum(static row => row.Pending);
         var totalActions = rows.Sum(static row => row.TotalActions);
         var reconciled = submitted + dropped + skipped + pending == totalActions;
         var submissionRate = totalActions == 0 ? 0d : (double)submitted / totalActions;
-        // **两个通道分开报**：oGCD 有队头阻塞（记录常落在 GCD 后半段，调度器没给插槽），
+        // 两个通道分开报：oGCD 有队头阻塞（记录常落在 GCD 后半段，调度器没给插槽），
         // 与 GCD 通道的可重放性不是同一件事；门的口径只对 GCD。
         var gcdSubmitted = rows.Sum(static row => row.GcdSubmitted);
         var gcdTotal = rows.Sum(static row => row.GcdTotal);
@@ -152,7 +152,7 @@ internal static class BenchmarkCommand
         Console.WriteLine(
             $"mean sim-priced potency={meanPotency:0} median={medianPotency:0} submission={submissionRate:P1} "
             + $"({submitted}/{totalActions}; delayed={delayed} dropped={dropped} skipped={skipped} pending={pending})");
-        // **重放账必须闭合。** 不闭合时提交率是一个分母读不出来的数，任何基于它的比值都不该被引用。
+        // 重放账必须闭合。 不闭合时提交率是一个分母读不出来的数，任何基于它的比值都不该被引用。
         Console.WriteLine(
             reconciled
                 ? $"replay ledger: closed (submitted {submitted} + dropped {dropped} + skipped {skipped} + pending {pending} = {totalActions})"
@@ -161,7 +161,7 @@ internal static class BenchmarkCommand
         Console.WriteLine(
             $"drop-compensated potency: mean={meanCompensatedPotency:0} (+{meanCompensatedPotency - meanPotency:0} vs sim-priced;"
             + " dropped and pending refilled at the per-parse mean potency per submitted action)");
-        // **两种口径分开写**：`aiRatio` 只用 sim-priced。recordedBase 是参考列，任何门/比值都不许读它
+        // 两种口径分开写：`aiRatio` 只用 sim-priced。recordedBase 是参考列，任何门/比值都不许读它
         // （完美音调的档位在解析里不可辨，那一列对带档位/多段的动作只按基础值计——拿它做比值等于换了一把尺子）。
         Console.WriteLine(
             $"pricing: sim-priced mean={meanPotency:0} (aiRatio basis) | "
@@ -173,7 +173,7 @@ internal static class BenchmarkCommand
             $"fidelity: replayed damage={replayedDamage:0} vs aDPS*duration={adpsDamage:0} ratio={fidelityRatio:0.000} "
             + "(no auto-attack, no external party buffs; GCD base 2500ms vs the parses' ~2470ms)");
 
-        // AI 臂：**同一份轴、中位时长、生产起手**。权重显式给就用文件（10 维基因组），
+        // AI 臂：同一份轴、中位时长、生产起手。权重显式给就用文件（10 维基因组），
         // 否则用包内先验（`BardTuning.Prior`）。
         var policyWeights = options.WeightsPath is { } weightsPath
             ? GenomeLoader.LoadWeights(weightsPath)
@@ -339,7 +339,7 @@ internal static class BenchmarkCommand
         ["server"] = row.Server,
         ["durationMs"] = row.DurationMs,
         ["totalPotency"] = Stats.Round(row.TotalPotency, 2),
-        // 参考口径（记录里的施法 × **基础**技能表）；`aiRatio` 不读它，见 `pricing` 那一段。
+        // 参考口径（记录里的施法 × 基础技能表）；`aiRatio` 不读它，见 `pricing` 那一段。
         ["recordedCastsBasePotency"] = Stats.Round(recordedBasePotency, 2),
         ["totalDamageDealt"] = Stats.Round(row.TotalDamageDealt, 2),
         ["gcdCount"] = row.GcdCount,

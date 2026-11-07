@@ -13,14 +13,14 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// W4a：时间轴进内核（计划 §7a.2 ①②）。
 ///
 /// <para>
-/// 这一组钉的是**判据本身**，不是读数：一条"20 000 ms 后升空 8 000 ms"的声明，
+/// 这一组钉的是判据本身，不是读数：一条"20 000 ms 后升空 8 000 ms"的声明，
 /// 在投影之前对内核完全不存在——`IsLegal` 只看当前帧，于是"这一发会不会落在窗里"
 /// 这个问题问不出来。用例分别回答：
 /// </para>
 /// <list type="number">
 /// <item><description>投影把窗口写进了状态，且时刻经过时基换算（不是直接照搬帧时刻）；</description></item>
 /// <item><description>时间轴缺席、或没有时间轴时基时，一格都不写——这是"无轴路径逐位不变"的地基；</description></item>
-/// <item><description>`IsLegal` 按**生效时刻**拒绝落在窗里的动作；</description></item>
+/// <item><description>`IsLegal` 按生效时刻拒绝落在窗里的动作；</description></item>
 /// <item><description>等待跨越整个锁行动窗时被拒，而"等到它开"与"等到它关之后"两端都合法。</description></item>
 /// </list>
 /// </summary>
@@ -29,7 +29,7 @@ public sealed class BardTimelineKernelTests
     [Fact]
     public void TheProjectionWritesTheWindowAtTheTimelineClockNotTheFrameClock()
     {
-        // 时间轴的 t=0 是战斗开始；本帧在战斗开始后 5 000 ms，而**帧采样时刻**刻意取一个
+        // 时间轴的 t=0 是战斗开始；本帧在战斗开始后 5 000 ms，而帧采样时刻刻意取一个
         // 完全不同的数（123 456），这样"用了哪条时钟"在读数上就能分辨。
         var timeline = new BardTimeline(
             [new TimelineSegment(20_000, 28_000, TimelineWindowFlags.Untargetable)],
@@ -110,7 +110,7 @@ public sealed class BardTimelineKernelTests
         };
         state.TimelineEventCount = 1;
 
-        // 烈毒咬箭（7406）是**带目标 DoT 的 GCD**，`RequiresHostileTarget` 为真，
+        // 烈毒咬箭（7406）是带目标 DoT 的 GCD，`RequiresHostileTarget` 为真，
         // 才会走到那条按目标判的不可选中门。纯伤害的 BurstShot 不带 `side=target` 的状态，
         // 内核会先以"不接受敌对目标"拒掉，测不到这一层。
         const int CausticBite = 7406;
@@ -142,18 +142,18 @@ public sealed class BardTimelineKernelTests
         };
         state.TimelineEventCount = 1;
 
-        // 等到锁**开始**那一刻：合法（两段相接不相交）。
+        // 等到锁开始那一刻：合法（两段相接不相交）。
         Assert.True(kernel.IsLegal(state, PlanAction.Wait(12_000), out var edgeReason), edgeReason);
 
         // 等到锁中间：不合法。
         Assert.False(kernel.IsLegal(state, PlanAction.Wait(15_000), out var midReason));
         Assert.Contains("action-lock window", midReason, StringComparison.Ordinal);
 
-        // 等到锁**结束之后**：仍然跨过了整段锁，不合法。
+        // 等到锁结束之后：仍然跨过了整段锁，不合法。
         //
         // 这条容易写反——"等到它解了再打"听起来是在躲避锁，但代价是整段锁都要空等，
         // 而锁期间本来就不能出手，所以这段等待没有任何信息价值。真正的"不跨界"只有两种：
-        // 停在锁开始，或者**从锁之后**才开始等。
+        // 停在锁开始，或者从锁之后才开始等。
         Assert.False(kernel.IsLegal(state, PlanAction.Wait(20_500), out var acrossReason));
         Assert.Contains("action-lock window", acrossReason, StringComparison.Ordinal);
 

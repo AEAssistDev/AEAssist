@@ -4,9 +4,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// R1.4 认证项从测量记录怎么换算出来。
+/// 认证项从测量记录怎么换算出来。
 ///
-/// 这一组钉的是"分母该是谁"：认证失败最常见的伪装不是算错比例，而是**偷偷换分母**
+/// 这一组钉的是"分母该是谁"：认证失败最常见的伪装不是算错比例，而是偷偷换分母
 /// （只数已映射的、只数有日志侧读取器的、把没量的维度从清单里删掉）。
 /// </summary>
 public sealed class FidelityCertificationBuilderTests
@@ -83,8 +83,8 @@ public sealed class FidelityCertificationBuilderTests
         Assert.Contains("40 on a second boss actor", some[3].Detail, StringComparison.Ordinal);
         Assert.Contains("48 on adds", some[3].Detail, StringComparison.Ordinal);
 
-        // 小怪格与第二 boss 格现在**都默认开**（§48 / §49 / §59），"世界表达不了"这个理由不再成立，
-        // 所以 detail 必须写"两个落点都开着"，并且**不得**再声称落点因为"读数变差"被关掉。
+        // 小怪格与第二 boss 格现在都默认开（§48 / §49 / §59），"世界表达不了"这个理由不再成立，
+        // 所以 detail 必须写"两个落点都开着"，并且不得再声称落点因为"读数变差"被关掉。
         Assert.Contains("still outside the all-target denominator", some[3].Detail, StringComparison.Ordinal);
         Assert.Contains("are both on by default", some[3].Detail, StringComparison.Ordinal);
         Assert.DoesNotContain("SECOND_TARGET=1", some[3].Detail, StringComparison.Ordinal);
@@ -92,11 +92,11 @@ public sealed class FidelityCertificationBuilderTests
     }
 
     /// <summary>
-    /// 全目标口径一旦量得出来，`dot-all-targets` 就**必须**用它的分子分母，不能借门那一份。
+    /// 全目标口径一旦量得出来，`dot-all-targets` 就必须用它的分子分母，不能借门那一份。
     ///
     /// 这条是 §50 的直接延续：读数早就有了（`dot.allTargets` 自 §52 起写进报告），而认证项还在报
     /// `UNTESTED`——"测了但没人读"比"没测"更难发现，因为两者在报告里长得一模一样。
-    /// 夹具刻意让两个口径**不同**（门 8/10，全目标 12/20），从而分辨用的是哪一份。
+    /// 夹具刻意让两个口径不同（门 8/10，全目标 12/20），从而分辨用的是哪一份。
     /// </summary>
     [Fact]
     public void DotAllTargetsReadsTheAllTargetNumbersNotTheGatesOwn()
@@ -116,7 +116,7 @@ public sealed class FidelityCertificationBuilderTests
     }
 
     /// <summary>
-    /// 全目标口径里也含主目标，所以它的分母**永远不小于**门的那个分母。
+    /// 全目标口径里也含主目标，所以它的分母永远不小于门的那个分母。
     ///
     /// 这是最便宜的一条结构不变量：如果哪天有人把 `DotAll` 误接成"只数非主目标"，两个数的相对大小会立刻反过来，
     /// 而率本身可能仍然看起来合理。
@@ -156,7 +156,7 @@ public sealed class FidelityCertificationBuilderTests
     [Fact]
     public void KeyBuffsBeyondBattleVoiceIsMeasuredPerStatusInsteadOfFilledWithZero()
     {
-        // §4.4 ④：buff 不能只测 141。这一项现在对**其余每个建模状态**都报自己的命中数，
+        // §4.4 ④：buff 不能只测 141。这一项现在对其余每个建模状态都报自己的命中数，
         // detail 里逐条写 `id matched/anchored`——读的人要能立刻看出是哪一个拖累的。
         var items = FidelityCertificationBuilder.Build(
             Measurement(keyBuffs: [(125u, 90, 100), (3_861u, 30, 100)]));
@@ -175,7 +175,7 @@ public sealed class FidelityCertificationBuilderTests
     public void KeyBuffsBeyondBattleVoiceNamesTheExcludedPotionsInsteadOfDroppingThem()
     {
         // 排除项不能静默消失：药是道具，重放不投递道具施法，日志侧读取器也不收它。
-        // 于是这一行读到的计数必然是 0——**不许把"没读"印成"真机上没吃药"**，
+        // 于是这一行读到的计数必然是 0——不许把"没读"印成"真机上没吃药"，
         // 所以 detail 只该说"排除了谁、为什么测不到"。
         var items = FidelityCertificationBuilder.Build(
             Measurement(keyBuffs: [(125u, 100, 100)], excludedPotions: 35));
@@ -255,7 +255,7 @@ public sealed class FidelityCertificationBuilderTests
     public void AFullyMeasuredPassingFightStillCannotCertify()
     {
         // 这是这一组最重要的断言：即使 cast / dot / buff 全达标，只要 key-buffs / critical-mapping
-        // 还没接线，整场认证就不成立。R1.4 的"未测不得通过"就落在这里。
+        // 还没接线，整场认证就不成立。未测项不得通过。
         var items = FidelityCertificationBuilder.Build(
             Measurement(
                 strictMatched: 1000,
@@ -336,7 +336,7 @@ public sealed class FidelityCertificationBuilderTests
             OffTargetOtherWindows = offTargetOther,
         };
 
-        // 全目标口径（§4.4 ③）：与门那一份**分开**，由调用方给的分子分母决定。
+        // 全目标口径（§4.4 ③）：与门那一份分开，由调用方给的分子分母决定。
         var dotAll = new FidelityMeasurement.DotMatch(
             Windows: dotAllWindows,
             Passed: dotAllPassed,

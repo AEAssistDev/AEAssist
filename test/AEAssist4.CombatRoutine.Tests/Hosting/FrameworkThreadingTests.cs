@@ -15,7 +15,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 框架线程模型的门禁。
 //
 // 这些测试存在的理由：原来那套“靠 ambient SynchronizationContext 把续体带回框架线程”的写法，
-// 一旦链上有人漏写 ConfigureAwait(false) 就会死锁——而**普通单元测试永远测不出来**，因为测试
+// 一旦链上有人漏写 ConfigureAwait(false) 就会死锁——而普通单元测试永远测不出来，因为测试
 // 不装同步上下文，续体天然落在线程池。所以那个死锁能潜伏两个多月。这里补的就是那块空白：
 // 用记账上下文把“到底有没有捕获”变成可断言的事实。
 public sealed class FrameworkThreadingTests
@@ -28,7 +28,7 @@ public sealed class FrameworkThreadingTests
         SynchronizationContext.SetSynchronizationContext(ambient);
         try
         {
-            // 这条用例测的正是"续体落回哪个上下文"，所以它自己必须**在同一个上下文下**等完。
+            // 这条用例测的正是"续体落回哪个上下文"，所以它自己必须在同一个上下文下等完。
             await RunCaptureChecks(ambient);
         }
         finally
@@ -71,9 +71,9 @@ public sealed class FrameworkThreadingTests
         // 最需要它的场景下跑在调用线程上。
         Assert.Equal(0, ranOn);
 
-        // **"框架线程"必须在 `await` 之后重新指认，不能拿方法开头那个 id 当参照物。**
+        // "框架线程"必须在 `await` 之后重新指认，不能拿方法开头那个 id 当参照物。
         // 这条测试改成 `async` 之前是一句同步的 `Task.Wait`，那时"当前线程"从头到尾是同一条；
-        // 成了 async 之后，续体由 xUnit 的同步上下文排队再跑，**落在哪条线程上不由测试决定**
+        // 成了 async 之后，续体由 xUnit 的同步上下文排队再跑，落在哪条线程上不由测试决定
         // （实测落在过另一条池线程上，于是"投递真的跑在框架线程上"这条断言莫名其妙地红）。
         // 这也是一条值得记住的反面教材：async 方法里"当前线程"不是一个能跨 `await` 持有的值。
         var frameworkThread = Environment.CurrentManagedThreadId;
@@ -245,7 +245,7 @@ public sealed class FrameworkThreadingTests
     // 端到端那一条：ACR 重载会在框架线程上同步等待整条会话释放链
     // （RotationManager 的 GetAwaiter().GetResult()），而重载时"恰好有未落盘的设置写入"
     // 正是原死锁的触发条件。这里把那个场景原样搬进测试：一边制造在途写入，一边在一个
-    // **只入队、永不排空**的上下文上阻塞等待——旧写法会在这里永久卡死。
+    // 只入队、永不排空的上下文上阻塞等待——旧写法会在这里永久卡死。
     [Fact]
     public async Task SessionDisposeWithAnInFlightWriteCompletesUnderANeverDrainingContext()
     {
@@ -266,7 +266,7 @@ public sealed class FrameworkThreadingTests
         }, TestContext.Current.CancellationToken);
 
         // `WaitAsync` 超时会抛 `TimeoutException` 而不是返回 false，所以判据写成 catch——
-        // 语义与 `blocked.Wait(15s) == false` 一致：**卡住就是失败**。
+        // 语义与 `blocked.Wait(15s) == false` 一致：卡住就是失败。
         try
         {
             await blocked.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
@@ -305,7 +305,7 @@ public sealed class FrameworkThreadingTests
         return new TimerManager(clock ?? new FakeClock(), dispatcher);
     }
 
-    // 在一条**明确不是**框架线程的线程上跑一段代码，把可能抛出的异常带回来。
+    // 在一条明确不是框架线程的线程上跑一段代码，把可能抛出的异常带回来。
     //
     // 刻意不用 `Task.Run`：它的工作项由线程池调度，而线程池有权把工作项派回调用方所在的池
     // 线程（`Task.Run` 以 preferLocal 入队，xUnit 的测试线程本身就是池线程）。实测这么写过

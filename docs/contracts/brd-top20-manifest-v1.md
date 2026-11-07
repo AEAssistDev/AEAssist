@@ -8,7 +8,7 @@
 
 ```powershell
 $h = git rev-parse --short HEAD
-dotnet Output/Tools/BardAI.Data/AEAssist4.BardAI.Data.dll data audit `
+dotnet Output/Tools/DataPipeline/AEAssist4.CombatRoutine.DataPipeline.dll data audit `
   --corpus=artifacts/fflogs --out=artifacts/reports/data/top20-audit.json `
   --generated-on=2026-10-30 --source-commit=$h --source-worktree=dirty
 ```

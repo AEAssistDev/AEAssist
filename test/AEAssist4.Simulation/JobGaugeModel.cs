@@ -2,21 +2,21 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Simulation;
 
-// 一个职业的**全部量谱知识**：它的槽位怎么读写、它的效果怎么施加、它的计时怎么走、它的字段怎么读、
+// 一个职业的全部量谱知识：它的槽位怎么读写、它的效果怎么施加、它的计时怎么走、它的字段怎么读、
 // 它的初值是什么。
 //
 // 这是"加一个新职业"的唯一接缝。世界那一侧（判定、施加、演化）只认这个抽象：
 //   `Apply` / `AdvanceTime` / `ReadField` / `SetPayload` / `GetPayload`，
-// 于是世界里**不出现任何职业的枚举与数值上界**——诗人那 100／4 两个钳位、`BardSong` 的成员名、
+// 于是世界里不出现任何职业的枚举与数值上界——诗人那 100／4 两个钳位、`BardSong` 的成员名、
 // "歌到期就结束歌"这条规则，全部在 `BardGaugeModel` 里。
 //
 // 两条设计约束，改之前先读：
-//   1. **是类不是 struct**：`GetPayload()` 要按 `Kind` 把槽位包回一个 `JobGaugePayload`（440 字节的
+//   1. 是类不是 struct：`GetPayload()` 要按 `Kind` 把槽位包回一个 `JobGaugePayload`（440 字节的
 //      readonly record struct）。做成 struct 就必然经接口边界来回拷贝，还可能被装箱。类实例在注册表里
-//      长期存活，`Apply`/`AdvanceTime` 只在**提交与推进**路径被调（不在每帧回填路径上），所以不分配。
-//   2. **世界不认识职业**：这里不许出现"如果是诗人就……"之外的职业判断；反过来，世界也不许出现
+//      长期存活，`Apply`/`AdvanceTime` 只在提交与推进路径被调（不在每帧回填路径上），所以不分配。
+//   2. 世界不认识职业：这里不许出现"如果是诗人就……"之外的职业判断；反过来，世界也不许出现
 //      `JobGaugeKind.Bard`、`BardSong`、`SoulVoice` 这些词（`SimulatedCombatWorld.Gauge.cs` 里那三个
-//      标量读数是**转发**给模型的，不是自己读槽位）。
+//      标量读数是转发给模型的，不是自己读槽位）。
 internal abstract class JobGaugeModel
 {
     /// <summary>这个模型管哪个职业的量谱。</summary>
@@ -30,13 +30,13 @@ internal abstract class JobGaugeModel
     public virtual GaugeTimeScope TimeScope => GaugeTimeScope.None;
 
     /// <summary>
-    /// 这个职业当前的**动作速度倍率**（GCD 复唱与读条时间都乘它）；1 = 无修正。
+    /// 这个职业当前的动作速度倍率（GCD 复唱与读条时间都乘它）；1 = 无修正。
     /// 诗人 Repertoire 是它的第一个消费者：每层 4%，最多 4 层；世界不解释这条内容，只乘模型给出的数。
     /// </summary>
     public virtual float ActionSpeedMultiplier => 1f;
 
     /// <summary>
-    /// 死亡/复活把量谱打回**空**：歌、灵魂之声、诗心、尾声全部归零。默认无操作（没有初始资源的职业
+    /// 死亡/复活把量谱打回空：歌、灵魂之声、诗心、尾声全部归零。默认无操作（没有初始资源的职业
     /// 本来就没有可清的东西）；有初始资源或歌的职业在自己的模型里覆写。
     /// </summary>
     public virtual void ResetToEmpty()
@@ -49,12 +49,12 @@ internal abstract class JobGaugeModel
     /// <summary>把本职业的量谱包回一份"恰好一个槽位非空"的载荷（契约要求，发布器有断言）。</summary>
     public abstract JobGaugePayload GetPayload();
 
-    /// <summary>照着一条效果改量谱。无槽位时**静默跳过**——效果是内容，量谱结构不在就没有那一项可改。</summary>
+    /// <summary>照着一条效果改量谱。无槽位时静默跳过——效果是内容，量谱结构不在就没有那一项可改。</summary>
     public abstract void Apply(in SimulatedGaugeEffect effect);
 
     /// <summary>
     /// 这首歌生效以来判定了几次「每 3 秒一次」的资源机会。默认 0；诗人用它对应真机
-    /// `WORLD songProc.checkIndex`。**模拟侧探针量，不是宿主契约**，不进 `CombatFrame`。
+    /// `WORLD songProc.checkIndex`。模拟侧探针量，不是宿主契约，不进 `CombatFrame`。
     /// </summary>
     public virtual int SongProcCount => 0;
 
@@ -65,7 +65,7 @@ internal abstract class JobGaugeModel
     /// 随机判定的键必须落在绝对时刻上：歌内的第几次判定只在一首歌里唯一，两首歌会在同一序号上撞车。
     /// </param>
     /// <param name="procSeed">
-    /// 这条世界线的随机 seed。**由世界持有、由世界传进来**，量谱模型不许自己存一份：
+    /// 这条世界线的随机 seed。由世界持有、由世界传进来，量谱模型不许自己存一份：
     /// 模型会在 `Reset` / `SetGauge` / 死亡时被换掉，存一份就等于"换个模型换一条运气"。
     /// </param>
     /// <param name="procScript">这一场声明的运气脚本（null = 没声明，按内置采样）；默认实现忽略。</param>
@@ -87,7 +87,7 @@ internal abstract class JobGaugeModel
 
     /// <summary>
     /// 读一个字段的数值。读不到（字段不属于本职业、或量谱不在）返回 <paramref name="available"/> = false——
-    /// 条件判定据此判"不满足"，**不是**判"等于 0"。
+    /// 条件判定据此判"不满足"，不是判"等于 0"。
     /// </summary>
     public abstract bool TryReadField(SimulatedGaugeFieldId field, out int value);
 

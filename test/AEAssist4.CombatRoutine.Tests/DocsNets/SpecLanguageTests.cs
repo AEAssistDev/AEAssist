@@ -8,24 +8,24 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// **`openspec/specs/` 能不能被机器核对"是用中文写的、且只写行为"。**
+// `openspec/specs/` 能不能被机器核对"是用中文写的、且只写行为"。
 //
 // 这条网兑现 `openspec/config.yaml` 的两条规矩：仓库文档用中文写（`config.yaml` 的「语言与风格」
 // 一节），以及"结构性落位属于实现外貌，不要写进 specs"（同文件的 `rules.specs` 第二条）。
 // 这两条由本文件机械核对。
 //
 // 五件事，各一条 `[Fact]`：
-// 1. 每份 spec 的**散文**汉字占比 ≥ 0.6（量法见 `ChineseProseRatio` 的注释）；
-// 2. 每份 spec 的**形状**没被翻译打断（一级标题、Purpose/Requirements、每条 Requirement 都有 Scenario）；
+// 1. 每份 spec 的散文汉字占比 ≥ 0.6（量法见 `ChineseProseRatio` 的注释）；
+// 2. 每份 spec 的形状没被翻译打断（一级标题、Purpose/Requirements、每条 Requirement 都有 Scenario）；
 // 3. 没有 spec 描述实现外貌（`.csproj`、行数上限、`--include=*.cs` 这类命令）；
-// 4. 每份 spec 的 `## Purpose` 都**长到说清自己是干什么用的**（≥ 50 字符，与 `openspec validate --strict`
+// 4. 每份 spec 的 `## Purpose` 都长到说清自己是干什么用的（≥ 50 字符，与 `openspec validate --strict`
 //    的 `MIN_PURPOSE_LENGTH` 同一条规则）；
-// 5. **网自己会红**：拿一份纯英文样品喂给同一个量法，必须落在门槛以下。
+// 5. 网自己会红：拿一份纯英文样品喂给同一个量法，必须落在门槛以下。
 //
-// 第 5 条不是形式主义：这条网的核心是一个**阈值**——阈值写错（比如分母取错、或者把汉字数也计入分母两次）
+// 第 5 条不是形式主义：这条网的核心是一个阈值——阈值写错（比如分母取错、或者把汉字数也计入分母两次）
 // 会让它恒真，那种错误只有"喂一份必然不合格的样品"才照得出来。
 //
-// 第 4 条挡的是一个**只有外部校验器看得见**的回归：中文比英文短，Purpose 容易低于
+// 第 4 条挡的是一个只有外部校验器看得见的回归：中文比英文短，Purpose 容易低于
 // `openspec validate --all --strict` 的 `MIN_PURPOSE_LENGTH`，而前三条不会红。
 public sealed class SpecLanguageTests
 {
@@ -35,7 +35,7 @@ public sealed class SpecLanguageTests
     // 围栏代码块：里面的东西是示例，不是散文。
     private static readonly Regex FencedCodeBlock = new(@"(?ms)^```.*?^```", RegexOptions.Compiled);
 
-    // 行内代码：`` `CombatFrame` `` 这类**契约标识符一律保留英文原文**（`rules.specs` 第三条），
+    // 行内代码：`` `CombatFrame` `` 这类契约标识符一律保留英文原文（`rules.specs` 第三条），
     // 所以它们不该拉低占比——把它们从分母里摘出去，门槛才是"叙述句是中文"。
     private static readonly Regex InlineCode = new(@"`[^`]*`", RegexOptions.Compiled);
 
@@ -45,13 +45,13 @@ public sealed class SpecLanguageTests
         @"\b(?:SHALL\s+NOT|SHALL|WHEN|THEN|AND|MAY)\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    // **裁决表裁定"保留英文"的词，与游戏／行业缩写。它们在中文散文里出现是规定，不是"没翻译"。**
+    // 裁决表裁定"保留英文"的词，与游戏／行业缩写。它们在中文散文里出现是规定，不是"没翻译"。
     //
     // 不加这一段，量法会与仓库自己的术语裁决互相打架：`comments-and-i18n.md` 的裁决表要求
     // `lane` / `epoch` / `generation` / `attempt` / `ledger` / `plan` / `resolver` / `catalog` / `rotation`
     // 一律保留英文，而一份正常的中文 spec 里 `resolver` 可能正经出现二十几次——把它算进分母，
-    // 等于用"必须写英文"的东西去扣"是不是中文"的分。S20 建这条网时就撞到了这一格：
-    // `combat-routine-resolver-pipeline` 已经全篇中文，只因 `resolver` 出现 28 次而被判 0.577。
+    // 等于用"必须写英文"的东西去扣"是不是中文"的分。这一格必须排除：
+    // `combat-routine-resolver-pipeline` 全篇中文，只因 `resolver` 出现 28 次而被判 0.577。
     //
     // 逐项出处：前九个词来自裁决表（`docs/conventions/comments-and-i18n.md`）；`Always`/`Gcd`/`Ogcd`
     // 是 lane 的契约取值；`ACR`/`ABI`/`ALC`/`DLL`/`API`/`IPC`/`RPC`/`HTTP`/`JSON`/`UI`/`GCD`/`oGCD`/`FFXIV`
@@ -70,7 +70,7 @@ public sealed class SpecLanguageTests
         @"^##[ \t]*(?:Purpose|Requirements)[ \t]*$",
         RegexOptions.Compiled | RegexOptions.Multiline);
 
-    // `### Requirement:` / `#### Scenario:` 这两个**标签**，标签留着、后面的标题算散文。
+    // `### Requirement:` / `#### Scenario:` 这两个标签，标签留着、后面的标题算散文。
     private static readonly Regex HeadingLabel = new(
         @"^#{3,4}[ \t]*(?:Requirement|Scenario)[ \t]*:[ \t]*",
         RegexOptions.Compiled | RegexOptions.Multiline);
@@ -108,8 +108,8 @@ public sealed class SpecLanguageTests
 
     // ---- 题材越界（`config.yaml` 的 `rules.specs` 第二条）----
     //
-    // 判断口径：spec 只说"系统该怎样表现"，所以**点名构建文件、点名源码文件、给行数上限、
-    // 给可执行命令**这四类都是实现外貌。判据宁可窄一点、每条都写得出来由，不要写成
+    // 判断口径：spec 只说"系统该怎样表现"，所以点名构建文件、点名源码文件、给行数上限、
+    // 给可执行命令这四类都是实现外貌。判据宁可窄一点、每条都写得出来由，不要写成
     // "spec 里不许出现 `.cs`"——那会把 `IRoutinePackage` 这类契约名一起扫掉。
     private static readonly (Regex Pattern, string Why)[] OutOfScopePatterns =
     [
@@ -225,7 +225,7 @@ public sealed class SpecLanguageTests
         {
             var text = File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal);
             // 行内代码里的标识符不算"点名文件"：`` `AEAssist4.ACR.Demo.csproj` `` 与裸写一样是外貌，
-            // 所以**不**先摘掉反引号——这里要的正是"连反引号里点名构建文件也不行"。
+            // 所以不先摘掉反引号——这里要的正是"连反引号里点名构建文件也不行"。
             var lines = text.Split('\n');
             foreach (var (pattern, why) in OutOfScopePatterns)
             {
@@ -300,7 +300,7 @@ public sealed class SpecLanguageTests
     [Fact]
     public void TheRatioMeasureRejectsAPlainEnglishSpec()
     {
-        // 样品里**故意带上裁决表裁定保留英文的词**（resolver / lane / plan / catalog / rotation）：
+        // 样品里故意带上裁决表裁定保留英文的词（resolver / lane / plan / catalog / rotation）：
         // 这份量法把它们摘出分母，所以"带这些词也不能当挡箭牌"必须由这条断言证明，否则
         // 摘除清单就成了"只要每句塞几个 reserved 词就能混过去"的后门。
         var english = string.Join(
@@ -349,13 +349,13 @@ public sealed class SpecLanguageTests
     }
 
     /// <summary>
-    /// 散文里汉字占（汉字 + 拉丁字母）的比例。**"散文"= 摘掉下面六样之后的剩余文本**：
+    /// 散文里汉字占（汉字 + 拉丁字母）的比例。"散文"= 摘掉下面六样之后的剩余文本：
     /// 1. 围栏代码块（示例，不是叙述）；
     /// 2. 行内代码（契约标识符一律保留英文，`rules.specs` 第三条）；
     /// 3. 结构性英文关键字（`SHALL` / `SHALL NOT` / `WHEN` / `THEN` / `AND` / `MAY`）；
     /// 4. 一级标题整行（能力名 + `Specification` 是格式）；
     /// 5. `## Purpose` / `## Requirements` 两行与 `Requirement:` / `Scenario:` 两个标签（标题文字本身算散文）；
-    /// 6. **裁决表裁定保留英文的词与领域缩写**（见 <see cref="ReservedEnglish"/>——它们是"规定写英文"，
+    /// 6. 裁决表裁定保留英文的词与领域缩写（见 <see cref="ReservedEnglish"/>——它们是"规定写英文"，
     ///    拿它们去扣"是不是中文"的分，量法就与仓库自己的术语裁决打架了）。
     /// </summary>
     private static double ChineseProseRatio(string text)

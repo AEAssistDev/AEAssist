@@ -35,7 +35,7 @@ public class SimulatedGaugeEffectTests
         Assert.Equal(0, bard.Repertoire);      // 换歌把诗心归零（真机语义：换歌就是重新开始）
     }
 
-    // 失败路径一个字段都不改：**未声明的动作**是最省事的一次失败（连目标都不用铺）。
+    // 失败路径一个字段都不改：未声明的动作是最省事的一次失败（连目标都不用铺）。
     // 逐字段比 `record struct` 的相等——只比某一项的话，"失败时把别的项改了"会溜过去。
     [Fact]
     public void AFailedSubmissionLeavesTheGaugeUntouched()
@@ -117,7 +117,7 @@ public class SimulatedGaugeEffectTests
         Assert.Equal(20_000, bard.SongRemainingMs);
     }
 
-    // 到期必须**结束歌**，而不是把剩余钳到 0 却仍报那首歌——后者会让推演里这首歌永远在生效，
+    // 到期必须结束歌，而不是把剩余钳到 0 却仍报那首歌——后者会让推演里这首歌永远在生效，
     // 换歌的规则永远不触发，`--combat-run` 的"歌切换过"那条断言变成一条永远不成立的探针。
     [Fact]
     public void ExpiredSongEndsRatherThanLingeringAtZero()

@@ -17,7 +17,7 @@
     <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
-    <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Data\AEAssist4.BardAI.Data.csproj" />
+    <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.DataPipeline\AEAssist4.CombatRoutine.DataPipeline.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.BardAI.Codegen\AEAssist4.BardAI.Codegen.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
   </ItemGroup>

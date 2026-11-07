@@ -3,15 +3,15 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// `fflogs-v2-*` 的**离线读缓存**路径：整份数据集已经在磁盘上时，不该再要凭据。
+// `fflogs-v2-*` 的离线读缓存路径：整份数据集已经在磁盘上时，不该再要凭据。
 //
-// 存在的理由是一个真缺陷：凭据原来在 `cache.Read` **之前**加载（`FflogsV2Command` 第 99 行 vs
+// 存在的理由是一个真缺陷：凭据原来在 `cache.Read` 之前加载（`FflogsV2Command` 第 99 行 vs
 // 第 113 行），于是"重新分类、重算脚本、校对读数"这些最常见的用法——它们一个请求都不发——
 // 也必须先有一对可用的 client id/secret。而 `FflogsV2Command` 自己的头部第三条约定写的是
 // "缓存命中就一个请求都不发"，两者对不上。
 //
-// 这一组跑的是**真的缓存目录**：用 `FflogsRawCache.Write` 铺一份最小数据集，然后走
-// `FflogsV2Command.Run` 的公开入口，并**刻意清空 `FFLOGS_CLIENT_ID`/`FFLOGS_CLIENT_SECRET`**。
+// 这一组跑的是真的缓存目录：用 `FflogsRawCache.Write` 铺一份最小数据集，然后走
+// `FflogsV2Command.Run` 的公开入口，并刻意清空 `FFLOGS_CLIENT_ID`/`FFLOGS_CLIENT_SECRET`。
 // 有缓存就必须成功，没缓存就必须拿到退出码 2 且不搬栈。
 public sealed class FflogsOfflineReadTests
 {
@@ -102,7 +102,7 @@ public sealed class FflogsOfflineReadTests
         Assert.Contains("credentials are missing", error.ToString(), StringComparison.Ordinal);
     }
 
-    // 一份**只有部分文件**的目录必须被当成"没有缓存"（`FflogsRawCache` 的既有约定：
+    // 一份只有部分文件的目录必须被当成"没有缓存"（`FflogsRawCache` 的既有约定：
     // 半份数据比没有数据危险）。这里顺带钉住"缺文件不要凭据报错以外的东西"。
     [Fact]
     public void APartialCacheDirectoryCountsAsNoCache()

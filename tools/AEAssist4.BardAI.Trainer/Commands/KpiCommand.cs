@@ -29,7 +29,7 @@ internal static class KpiCommand
         if (options.FailBelow is not null)
             throw new ArgumentException("--fail-below is not supported by eval kpi (use --fail-on-regression).");
 
-        // A7：需要门时先把阈值读进来——坏文件在跑任何 episode 之前就以退出码 2 结束。
+        // 需要门时先把阈值读进来——坏文件在跑任何 episode 之前就以退出码 2 结束。
         var thresholds = options.ThresholdsPath is not null || options.FailOnRegression
             ? KpiGateThresholdsFile.Load(options.ThresholdsPath)
             : null;
@@ -72,7 +72,7 @@ internal static class KpiCommand
     }
 
     /// <summary>
-    /// 门本体（可单独测）：比较 → 打印 → 退出码。`failOnRegression` 为假时**只读**：
+    /// 门本体（可单独测）：比较 → 打印 → 退出码。`failOnRegression` 为假时只读：
     /// 有回归也返回 0（只报不判）。
     /// </summary>
     internal static int RunGate(

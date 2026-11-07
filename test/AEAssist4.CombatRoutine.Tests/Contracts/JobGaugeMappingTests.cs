@@ -40,7 +40,7 @@ public sealed class JobGaugeMappingTests
     }
 
     // 每个 JobGaugeKind 成员（青魔除外）都在 JobGaugePayload 上有同名槽位。
-    // 青魔没有槽位是**有意的**：游戏侧根本没有这个量谱分区，不要为了"凑齐 22"给它编一个。
+    // 青魔没有槽位是有意的：游戏侧根本没有这个量谱分区，不要为了"凑齐 22"给它编一个。
     [Fact]
     public void EveryGaugeKindHasAMatchingPayloadSlot()
     {

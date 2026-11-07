@@ -13,7 +13,7 @@
 
 ## 引用边界
 
-只 BCL（`System.Text.Json` 是运行时的一部分）。**不得**加 ProjectReference 到 `AEAssist4` / `AEAssist4.Simulation` / `AEAssist.ACR.BardAI` / `AEAssist4.BardAI.Data`；生成器读到的是 JSON，不是类型。
+只 BCL（`System.Text.Json` 是运行时的一部分）。**不得**加 ProjectReference 到 `AEAssist4` / `AEAssist4.Simulation` / `AEAssist.ACR.BardAI` / `AEAssist4.CombatRoutine.DataPipeline`；生成器读到的是 JSON，不是类型。
 
 ## 命令与退出码
 

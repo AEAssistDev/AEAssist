@@ -3,12 +3,12 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `eval kpi-reference`：**参考侧**（FFLogs top parse）的五原则 KPI。三条硬约束：
-///   1. 与 `eval kpi` 共用同一个 <see cref="BardKpiCalculator.Calculate"/> 与同一个
-///      <see cref="BardKpiInput"/> 形状——这里只负责把 v2 事件 + 重放铺成那个形状；
-///   2. 不建世界（没有 <see cref="TrainingWorld"/> / <see cref="BardEpisodeRunner"/> / KPI 采样器，
-///      也不读 `Output/`），事实只来自 `artifacts/fflogs/&lt;set&gt;/reference-sequences.jsonl` 与 v2 缓存；
-///   3. 拿不到输入就跳过并逐条报出原因（**不补 0**、不静默少算）：控制台上每份一行，汇总 JSON 里逐条列。
+/// `eval kpi-reference`：参考侧（FFLogs top parse）的五原则 KPI。三条硬约束：
+///  1. 与 `eval kpi` 共用同一个 <see cref="BardKpiCalculator.Calculate"/> 与同一个
+///   <see cref="BardKpiInput"/> 形状——这里只负责把 v2 事件 + 重放铺成那个形状；
+///  2. 不建世界（没有 <see cref="TrainingWorld"/> / <see cref="BardEpisodeRunner"/> / KPI 采样器，
+///   也不读 `Output/`），事实只来自 `artifacts/fflogs/&lt;set&gt;/reference-sequences.jsonl` 与 v2 缓存；
+///  3. 拿不到输入就跳过并逐条报出原因（不补 0、不静默少算）：控制台上每份一行，汇总 JSON 里逐条列。
 ///
 /// 输出：每份 parse 一份 <c>&lt;root&gt;/&lt;set&gt;/kpi-&lt;code&gt;-f&lt;fight&gt;.json</c>
 /// （<see cref="BardKpiJson"/>，tag = `a5-&lt;set&gt;`）+ 一份汇总（<see cref="BardReferenceKpiSummary"/>）。

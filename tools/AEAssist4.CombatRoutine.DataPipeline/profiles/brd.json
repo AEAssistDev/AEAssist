@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "brd",
+  "jobId": 23,
+  "statuses": {
+    "muse": 1001932,
+    "armysPaeon": 1002218,
+    "magesBallad": 1002217,
+    "ragingStrikes": 1000125,
+    "radiantFinale": 1002964,
+    "battleLitany": 1000786,
+    "brotherhood": 1001185,
+    "potion": 1000049,
+    "causticBiteDot": 1001200,
+    "stormbiteDot": 1001201
+  },
+  "actions": {
+    "causticBite": 7406,
+    "stormbite": 7407,
+    "ironJaws": 3560
+  },
+  "timing": {
+    "dotDurationMs": 45000,
+    "globalTickMs": 3000,
+    "gcdNominalMs": 2500
+  },
+  "thresholds": {
+    "tickToleranceMs": 50,
+    "minSamples": 30
+  }
+}

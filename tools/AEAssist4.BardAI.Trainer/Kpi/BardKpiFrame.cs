@@ -7,8 +7,8 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一个 KPI 采样帧：一次求值结束时那份只读事实的快照。采样时刻是**调度器执行之后**（这一帧的动作已经提交），
-/// 事实面来自采样器专用的观测层（**每帧刷新**，不是策略那份只在 lane 打开时才刷新的），世界的复唱/充能、
+/// 一个 KPI 采样帧：一次求值结束时那份只读事实的快照。采样时刻是调度器执行之后（这一帧的动作已经提交），
+/// 事实面来自采样器专用的观测层（每帧刷新，不是策略那份只在 lane 打开时才刷新的），世界的复唱/充能、
 /// 被迫空转账与 DoT 快照倍率按同一时刻现读。
 /// </summary>
 public readonly record struct BardKpiFrame(
@@ -83,7 +83,7 @@ public readonly record struct BardKpiFrame(
     // 世界记账的伤害作废累计（毫秒；免疫窗口）。
     long InvulnerableMs)
 {
-    /// <summary>从一帧的只读事实装配一行采样；<paramref name="atMs"/> 是**采样时刻**（发布帧的 `SampledAtMs`）。</summary>
+    /// <summary>从一帧的只读事实装配一行采样；<paramref name="atMs"/> 是采样时刻（发布帧的 `SampledAtMs`）。</summary>
     public static BardKpiFrame Create(
         long atMs,
         in BardState state,

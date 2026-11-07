@@ -11,7 +11,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// **两层协议的验收网**：把单层代劳的四件协议与安全职责（约束集、死亡恢复的爆发保持、织入预算、
+/// 两层协议的验收网：把单层代劳的四件协议与安全职责（约束集、死亡恢复的爆发保持、织入预算、
 /// 伶牙俐齿安全冗余）钉在 <see cref="BardTwoLayerResolver"/> 上。
 ///
 /// <para>
@@ -25,7 +25,7 @@ public sealed class TwoLayerSafetyTests
     // ── 织入预算 ────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// **一格 GCD 里宿主报剩余织入容量为 0 时，oGCD 车道不出手。**
+    /// 一格 GCD 里宿主报剩余织入容量为 0 时，oGCD 车道不出手。
     ///
     /// <para>
     /// 内核只判"这一帧还有没有槽"（`WeaveSlotsAvailable`），它不随本格已交出的发数递减，
@@ -52,7 +52,7 @@ public sealed class TwoLayerSafetyTests
     // ── 手动关闭（约束集） ──────────────────────────────────────────────────
 
     /// <summary>
-    /// **玩家手动关掉爆发时，三个爆发开关根本不进候选域**（不是"提出来再被拒"）。
+    /// 玩家手动关掉爆发时，三个爆发开关根本不进候选域（不是"提出来再被拒"）。
     ///
     /// <para>
     /// 单层决策在 `TryResolveFirstIntent` 里以 `burst-switch-held` 拒掉，读数上表现为"方案提了但没落地"。
@@ -81,7 +81,7 @@ public sealed class TwoLayerSafetyTests
     // ── 伶牙俐齿安全冗余 ────────────────────────────────────────────────────
 
     /// <summary>
-    /// **军神期间两条 DoT 快断时，安全层把这一格改判成伶牙俐齿**，并记一次改判。
+    /// 军神期间两条 DoT 快断时，安全层把这一格改判成伶牙俐齿，并记一次改判。
     ///
     /// <para>
     /// 判据在 `BardSafetyPolicy.MustRefresh(in BardState, safetyMs)`：不是"伶牙俐齿收益高"，
@@ -107,7 +107,7 @@ public sealed class TwoLayerSafetyTests
     // ── 死亡恢复的爆发保持 ──────────────────────────────────────────────────
 
     /// <summary>
-    /// **刚开完爆发就死、复活之后，三个爆发开关不许立刻补开**（等到下一个 120 秒周期）。
+    /// 刚开完爆发就死、复活之后，三个爆发开关不许立刻补开（等到下一个 120 秒周期）。
     ///
     /// <para>
     /// 这条判据在单层里是 `BardResolver.TryResolveFirstIntent` 的 `burst-switch-held` 拒绝；

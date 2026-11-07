@@ -14,12 +14,12 @@ namespace AEAssist4.BardAI.Trainer;
 /// `eval ratio`（训练方案 P0.4）：量交付门里的 <c>R = Σ_i mean_seed(P_AI,i) / Σ_i P_ref,i</c>。
 ///
 /// <para>
-/// 与 `fflogs-benchmark` 的区别：那条命令的 AI 臂只在**中位时长**上跑一次（读数 0.892 / 0.884 / 1.083，
-/// 没有区间）；这里 AI 在**每一份 parse 自己的时长与时间轴**上跑 S 个种子，两侧同一个世界、同一个定价
+/// 与 `fflogs-benchmark` 的区别：那条命令的 AI 臂只在中位时长上跑一次（读数 0.892 / 0.884 / 1.083，
+/// 没有区间）；这里 AI 在每一份 parse 自己的时长与时间轴上跑 S 个种子，两侧同一个世界、同一个定价
 /// （重放世界账本的 <c>TotalPotency</c>，国服 v1 没有 damage 事件），然后给出单侧 95% 下界。
 /// </para>
 /// <para>
-/// 区间：重采样单位是整份 parse（每份 parse 一个 report，天然聚类），**AI 的种子噪声在 parse 内嵌套重采样**
+/// 区间：重采样单位是整份 parse（每份 parse 一个 report，天然聚类），AI 的种子噪声在 parse 内嵌套重采样
 /// （先抽 parse，再在被抽中的 parse 内抽种子），避免把 AI 均值当成无误差的常数。下界取 5% 分位。
 /// 门 0.98（交付计划 §W5）：下界 ≥ 0.98 才算"模型内接近"；这里只报读数，不发主张。
 /// </para>
@@ -149,7 +149,7 @@ internal static class RatioCommand
         {
             var rows = group.ToArray();
             var (point, lower, upper) = Ratio(rows, "fight|" + group.Key);
-            // **补偿后的同一批 parse、同一套嵌套 bootstrap。** 补偿只换参考侧的分子，
+            // 补偿后的同一批 parse、同一套嵌套 bootstrap。 补偿只换参考侧的分子，
             // 重采样结构与原始 R 完全一致，所以两条读数是可比的；分别重算而不复用分位数，
             // 是因为补偿后的分母分布与原来不是同一条。
             var (compensatedPoint, compensatedLower, compensatedUpper) = RatioCompensated(rows, "fight|" + group.Key);
@@ -173,7 +173,7 @@ internal static class RatioCommand
                 $"{group.Key,-9} n={rows.Length} R={point.ToString("0.0000", inv)} lower95={lower.ToString("0.0000", inv)} "
                 + $"upper95={upper.ToString("0.0000", inv)} gate{(lower >= Gate ? ">=" : "<")}{Gate.ToString("0.00", inv)} "
                 + $"P_ai={rows.Average(r => r.AiMean):0} P_ref={rows.Average(r => r.Reference):0} gcd ai/ref={gcdAi:0.0}/{gcdRef:0.0}");
-            // **补偿后的 R 与原始 R 并排。** 参考重放丢了动作（6 秒丢弃阈值），而丢多丢少与
+            // 补偿后的 R 与原始 R 并排。 参考重放丢了动作（6 秒丢弃阈值），而丢多丢少与
             // "AI 赢多少"高度相关（实测 r = −0.97/−0.97/−0.82）；不并排，m2s 的 1.074
             // 会被读成"策略打赢了参考"，而它其实是"参考被重放损耗压低了"。
             Console.WriteLine(
@@ -361,13 +361,13 @@ internal static class RatioCommand
     }
 
     /// <summary>
-    /// 与 <see cref="Ratio"/> 同一条嵌套 bootstrap，只把参考侧换成**丢弃补偿**后的读数。
+    /// 与 <see cref="Ratio"/> 同一条嵌套 bootstrap，只把参考侧换成丢弃补偿后的读数。
     ///
     /// <para>
-    /// 补偿是**一阶中性化**：<c>dropped + pending</c> 按本份 parse 的"每发已提交平均威力"补回去
+    /// 补偿是一阶中性化：<c>dropped + pending</c> 按本份 parse 的"每发已提交平均威力"补回去
     /// （见 <see cref="FflogsReplay.Result.CompensatedPotency"/>）。它不是精确重定价——
     /// 被丢掉的那一发如果是爆发窗里的爆发药或高价值 GCD，补回来的数会偏低。
-    /// 但它是**可复算、方向明确**的一阶量，足以回答"m2s 的 1.074 是不是重放损耗造成的"。
+    /// 但它是可复算、方向明确的一阶量，足以回答"m2s 的 1.074 是不是重放损耗造成的"。
     /// </para>
     /// <para>
     /// 用与原始 R 不同的随机流（<c>stream + "|compensated"</c>）：两条读数的样本结构相同但取值不同，

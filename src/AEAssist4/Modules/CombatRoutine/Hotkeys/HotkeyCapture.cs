@@ -36,7 +36,7 @@ public sealed class HotkeyCapture
     //
     // 修饰键必须和主键一起在这一帧记下来，不能等到面板取值时再问一次键盘：绘制与采集不在同一帧的同一个函数里，
     // 而玩家松手是毫秒级的——取值那一刻 Ctrl 可能已经松开，录到的就是"J"而不是他按的"Ctrl+J"。这也正是
-    // spec §6.8④ 要的"同源"：主键与修饰键都来自同一份 `HostInputState.PressedKeys`。
+    // "同源"：主键与修饰键都来自同一份 `HostInputState.PressedKeys`。
     private HotkeyChord? _captured;
 
     /// <summary>正在录制的热键 key；没有在录制时为 null。</summary>

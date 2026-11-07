@@ -52,7 +52,7 @@ public sealed record ShadowReport(
     IReadOnlyList<string> Deviations);
 
 /// <summary>
-/// `eval two-layer-shadow`：**影子对照**——同一个场景分别跑影子装配（<see cref="BardPolicy"/>）、
+/// `eval two-layer-shadow`：影子对照——同一个场景分别跑影子装配（<see cref="BardPolicy"/>）、
 /// 生产装配（<see cref="BardTwoLayerRotationHost"/> + <see cref="BardTwoLayerResolver"/>），比动作谱与威力。
 ///
 /// <para>

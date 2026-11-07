@@ -9,13 +9,13 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 时间轴进内核（W4a 改动 1/2）在**真实帧**上的端到端证据。
+// 时间轴进内核（W4a 改动 1/2）在真实帧上的端到端证据。
 //
 // 为什么这里不拿 trace 的差异当判据：`BardEpisodeRunner` 会把同一份 `FightSchedule` 同时交给
-// 世界（`_world.SetSchedule`）与策略（`_policy.Timeline`）。世界**自己**就会拦住落在窗口里的动作，
+// 世界（`_world.SetSchedule`）与策略（`_policy.Timeline`）。世界自己就会拦住落在窗口里的动作，
 // 所以"策略知不知道"在成功提交的 trace 上几乎看不出来——两臂都只能等窗口过去。
 //
-// 能观察到的差异在**状态**这一侧：同一份 schedule、同一个世界，只有 `FeedTimeline` 不同，
+// 能观察到的差异在状态这一侧：同一份 schedule、同一个世界，只有 `FeedTimeline` 不同，
 // 规划起点里就多出（或少掉）那几条 `PlanTimelineEvent`。这就是"两侧差异只能来自时间轴"的可测形式。
 public sealed class BardTimelineFrameTests
 {
@@ -59,7 +59,7 @@ public sealed class BardTimelineFrameTests
         Assert.Equal(blind.Result.ForcedIdleMs, fed.Result.ForcedIdleMs);
         Assert.Equal(blind.Result.Trace.Count, fed.Result.Trace.Count);
 
-        // 喂了轴：窗口躺在状态里，时刻是**绝对帧时刻**，不是时间轴的战斗毫秒。
+        // 喂了轴：窗口躺在状态里，时刻是绝对帧时刻，不是时间轴的战斗毫秒。
         var window = Assert.Single(fed.View.Events, e => e.Kind == PlanTimelineEventKind.UntargetableWindow);
         Assert.Equal(20_000, window.AtMs);
         Assert.Equal(28_000, window.EndMs);

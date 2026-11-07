@@ -96,7 +96,7 @@ public sealed class FactsReconciliationTests
     }
 
     /// <summary>
-    /// **gauge 的每一个数都必须等于量谱模型用的那个数。**
+    /// gauge 的每一个数都必须等于量谱模型用的那个数。
     ///
     /// <para>
     /// 这条补的是本轮之前的真实缺口：`facts.json` 的 gauge 块是一串字面量写在导出器里的，
@@ -256,7 +256,7 @@ public sealed class FactsReconciliationTests
     // 见下面的测试），与 `Simulation` 的生成事实表逐字段对账。
 
     /// <summary>
-    /// **包的每个动作都必须与生成事实表逐字段一致。**
+    /// 包的每个动作都必须与生成事实表逐字段一致。
     ///
     /// <para>
     /// 这条补的是本轮之前真实存在的分叉：包内 `BardActions.Defs` 自己写了一份复唱，

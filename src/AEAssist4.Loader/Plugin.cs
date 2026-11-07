@@ -5,7 +5,7 @@ using Dalamud.Plugin.Services;
 namespace AEAssist4.Loader;
 
 // IDalamudPlugin 入口：构造注入 17 个 Dalamud 服务，转交 CoreBridge 完成纯反射加载。
-// 个数必须与 CoreBridge.EntrySignature 的长度一致（两处都数一遍再改）。
+// 个数与顺序必须与 CoreBridge.EntrySignature 一致。
 public sealed class Plugin : IDalamudPlugin
 {
     private readonly CoreBridge _coreBridge;

@@ -10,20 +10,20 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 倒计时跑道上的端到端行为：**决策由规划器算出来，不由写死的动作 id**。
+/// 倒计时跑道上的端到端行为：决策由规划器算出来，不由写死的动作 id。
 ///
 /// <para>
 /// 这些用例跑的是真实世界 + 真实调度器 + 真实策略，不是内核单点。判据是三条：
 /// </para>
 /// <list type="number">
-/// <item><description>倒计时里**会出手**（预拉确实发生了，否则这套判据只是"什么都不许做"）；</description></item>
-/// <item><description>会命中目标的动作，**落地时刻不早于开怪前 300 ms**；</description></item>
-/// <item><description>抢开之后（<c>InCombat</c> 翻真、倒计时读数可能残留）**照常出手**，不被预拉门卡住。</description></item>
+/// <item><description>倒计时里会出手（预拉确实发生了，否则这套判据只是"什么都不许做"）；</description></item>
+/// <item><description>会命中目标的动作，落地时刻不早于开怪前 300 ms；</description></item>
+/// <item><description>抢开之后（<c>InCombat</c> 翻真、倒计时读数可能残留）照常出手，不被预拉门卡住。</description></item>
 /// </list>
 /// </summary>
 public sealed class BardCountdownEpisodeTests
 {
-    // 判据常量必须与 `BardPlanningKernel` 的两个常量同步。它们是**故意的重复**：
+    // 判据常量必须与 `BardPlanningKernel` 的两个常量同步。它们是故意的重复：
     // 这里若直接读内核私有常量，就测不到"改了常量却没同步读数"。
     private const long LandingGuardMs = 300;
     private const long LandingDelayMs = 1_200;
@@ -42,7 +42,7 @@ public sealed class BardCountdownEpisodeTests
 
         // ② 会命中目标的动作，落地时刻不早于开怪前 300 ms。
         //
-        // 这里复算"落地 = 按下 + 1 200"：这条算式是内核判据的**同一份**，
+        // 这里复算"落地 = 按下 + 1 200"：这条算式是内核判据的同一份，
         // 复算一遍才能发现"判据放行了、实际提交却更早"这种两处口径分叉。
         var pullAtMs = countdownMs;
         var earliestAllowedMs = pullAtMs - LandingGuardMs;
@@ -73,7 +73,7 @@ public sealed class BardCountdownEpisodeTests
             firstHit.AtMs > 1_000,
             $"the first hostile action was pressed at {firstHit.AtMs} ms, which is the very start of the countdown");
 
-        // 而且它必须**接近**那条线：不是"干脆不出手"。
+        // 而且它必须接近那条线：不是"干脆不出手"。
         var earliestAllowedMs = countdownMs - LandingGuardMs - LandingDelayMs;
         Assert.True(
             firstHit.AtMs >= earliestAllowedMs,
@@ -107,7 +107,7 @@ public sealed class BardCountdownEpisodeTests
             $"the rotation submitted nothing for 6 s after an early pull; requests={world.ActionRequests}");
     }
 
-    // "会命中目标"的判据**不能**用 `BardActions.Of(action).Potency`——`BardActionDef` 是包的
+    // "会命中目标"的判据不能用 `BardActions.Of(action).Potency`——`BardActionDef` 是包的
     // 决策面条目，没有威力字段（威力在事实表与 `BardPotencyScalings` 里）。
     // 这里用事实表的"是否有目标侧施加状态"+"是否纯伤害"两条合一：
     // 诗人所有会伤害 Boss 的动作要么有威力，要么给目标挂 DoT。

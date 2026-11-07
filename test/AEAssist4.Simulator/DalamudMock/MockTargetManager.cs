@@ -8,7 +8,7 @@ namespace AEAssist4.Simulator.DalamudMock;
 //
 // 七个槽位里只有三个世界里真有这条事实（当前目标/焦点目标/鼠标指向），它们读写都落在世界上，
 // 于是界面上的目标切换在帧里也看得见。其余四个（上一个目标、软目标、GPose 目标、名牌鼠标指向）
-// 世界没有对应字段——**读报 null，写明确抛**：静默吞掉一次写会让调用方以为切换成功了，
+// 世界没有对应字段——读报 null，写明确抛：静默吞掉一次写会让调用方以为切换成功了，
 // 那比不支持更坏。要支持就先给世界加一个字段（那是加一条事实，不是加一个替身）。
 public class MockTargetManager(SimulatedCombatWorld world) : ITargetManager
 {

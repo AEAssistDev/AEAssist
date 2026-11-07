@@ -3,21 +3,21 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 把一份**已缓存的 v2 数据集**归一成训练器既有的参考循环形状（<see cref="FflogsReferenceSequence"/>，
-/// 与 `FflogsSequenceImporter` 的行**完全同形**，所以重放/评测/草稿一行都不用改），同时把每条读数
+/// 把一份已缓存的 v2 数据集归一成训练器既有的参考循环形状（<see cref="FflogsReferenceSequence"/>，
+/// 与 `FflogsSequenceImporter` 的行完全同形，所以重放/评测/草稿一行都不用改），同时把每条读数
 /// 的证据等级写成 <see cref="FflogsV2Reading"/>。
 ///
 /// 与 v1 导入的分工：v1 只吃 `casts`，v2 多出 `applybuff` / `damage` / `gaugeupdate`。
-/// 三者能钉住的东西不一样，所以这里**逐项标等级**而不是给整份数据一个总等级：
-///   * 动作序列 = `exact(cast)`；
-///   * 鹰眼 = `exact(buff)`（状态 id 要加 1000000，见 <see cref="FflogsV2Gauge.StatusIdOffset"/>）；
-///   * 诗心/歌掩码 = `exact(gauge)`，**但只有量谱属于诗人自己时**：`data1` 低字节 = 23 只证明
-///     "某个 23 号职业的角色拥有它"，还必须**这个角色就是 `meta.BardActorId`**（报告里唯一的 23 号
-///     职业 actor 且 id 对得上）；
-///   * 量谱属于别人（或 actor 表对不上）时诗心退回 `derived`（`repertoire:full`，与 v1 同一条假设），
-///     歌改从 `cast` 读。
+/// 三者能钉住的东西不一样，所以这里逐项标等级而不是给整份数据一个总等级：
+///  * 动作序列 = `exact(cast)`；
+///  * 鹰眼 = `exact(buff)`（状态 id 要加 1000000，见 <see cref="FflogsV2Gauge.StatusIdOffset"/>）；
+///  * 诗心/歌掩码 = `exact(gauge)`，但只有量谱属于诗人自己时：`data1` 低字节 = 23 只证明
+///   "某个 23 号职业的角色拥有它"，还必须这个角色就是 `meta.BardActorId`（报告里唯一的 23 号
+///   职业 actor 且 id 对得上）；
+///  * 量谱属于别人（或 actor 表对不上）时诗心退回 `derived`（`repertoire:full`，与 v1 同一条假设），
+///   歌改从 `cast` 读。
 ///
-/// **不猜**：这份数据没有 `gaugeupdate`、量谱主人不是诗人（`data1` 最低字节 ≠ 23）、量谱的主人对不上
+/// 不猜：这份数据没有 `gaugeupdate`、量谱主人不是诗人（`data1` 最低字节 ≠ 23）、量谱的主人对不上
 /// `meta.BardActorId`、或字段解不出来，都如实写进读数，而不是产出一份看起来正常的空脚本。
 /// </summary>
 public static class FflogsV2Importer
@@ -26,7 +26,7 @@ public static class FflogsV2Importer
     public const uint Barrage = 107;
 
     /// <summary>
-    /// 自动攻击（"Shot"）。**v2 的 `cast` 流里混着它，v1 的 `casts` 里没有**：
+    /// 自动攻击（"Shot"）。v2 的 `cast` 流里混着它，v1 的 `casts` 里没有：
     /// 同一条 parse（rank 1）v1 是 290 条，v2 原始 418 条，差 128 条正好是自动攻击。
     /// 不剔掉的话重放会把它记成 130 条不可重放动作，提交率的账直接失真。
     /// </summary>
@@ -130,7 +130,7 @@ public static class FflogsV2Importer
         };
 
         var gauge = FflogsV2Gauge.TryRead(dataset);
-        // 量谱归属要过两道：`data1` 低字节 = 23（量谱是诗人的），以及**这份量谱的主人就是这份 parse 的诗人**。
+        // 量谱归属要过两道：`data1` 低字节 = 23（量谱是诗人的），以及这份量谱的主人就是这份 parse 的诗人。
         // 第二道不能省：同一份报告里可能有两个 23 号职业，`OwnerIsBard` 只证明"某个诗人"拥有它。
         var ownedGauge = gauge is { OwnerIsBard: true } candidate && GaugeOwnerIsParsedBard(dataset, bard)
             ? candidate
@@ -237,13 +237,13 @@ public static class FflogsV2Importer
     ///
     /// <para>
     /// 存在的理由：计划 §5.6 把"日志的 `party` 分不出第二 boss 与小怪"记成双目标重放的前置问题，
-    /// 但**那份清单一直都在**（`FidelityLogEvents.ReadBossActors` 早就在读它）。这里把它接进
+    /// 但那份清单一直都在（`FidelityLogEvents.ReadBossActors` 早就在读它）。这里把它接进
     /// `ClassifyTarget`，让参考序列自己就能说出"这一发打在第二个 boss 上"。
     /// 实测 m2s 21 份 parse 的 8303 次施法里，另外那个 boss 占 27.7 %——不是噪声。
     /// </para>
     /// <para>
     /// 空集与 `null` 的区别：空集 = "看过了，没有 Boss"（此时 `ClassifyTarget` 会把所有非众数
-    /// 敌对目标归 `party`，这是对的）；`null` 只用于**没有 actor 表**的旧调用方。
+    /// 敌对目标归 `party`，这是对的）；`null` 只用于没有 actor 表的旧调用方。
     /// </para>
     /// </summary>
     private static IReadOnlySet<long>? BossActors(FflogsCachedDataset dataset)
@@ -261,7 +261,7 @@ public static class FflogsV2Importer
     }
 
     /// <summary>
-    /// 量谱的主人是不是**这份 parse 的诗人**。`data1` 低字节只说明"某个 23 号职业的角色拥有它"，
+    /// 量谱的主人是不是这份 parse 的诗人。`data1` 低字节只说明"某个 23 号职业的角色拥有它"，
     /// 所以还要求 actor 表里只有一个 23 号职业，且它的 id 就是 `meta.BardActorId`。
     ///
     /// 实测 v2 的玩家 `gameID` 是 1000000 + actor id、职业写在 `subType`（"Bard"）；而类型注释与合成
@@ -284,7 +284,7 @@ public static class FflogsV2Importer
     }
 
     /// <summary>
-    /// 诗心**发放时刻**（量谱里层数比上一条样本大的那一刻；PP 清零之后的回升也算一次）。
+    /// 诗心发放时刻（量谱里层数比上一条样本大的那一刻；PP 清零之后的回升也算一次）。
     /// 这是"发了几层"的读数；"落在第几跳"不是（见 `FflogsV2ProcScript` 的落点说明）。
     /// </summary>
     public static List<long> GrantAnchors(FflogsV2Gauge gauge)
@@ -301,7 +301,7 @@ public static class FflogsV2Importer
     }
 
     /// <summary>
-    /// 发放样本相对**前一条 DoT 跳伤害**的中位偏移（毫秒；没有足够样本时 -1）。
+    /// 发放样本相对前一条 DoT 跳伤害的中位偏移（毫秒；没有足够样本时 -1）。
     /// 实测中位约 1600ms 且 0~3000ms 都有——这就是"发数是读数、落点只能推"的直接原因：
     /// 量谱快照的时刻不在跳节拍上。
     /// </summary>
@@ -377,7 +377,7 @@ public static class FflogsV2Importer
     }
 
     // 两条 DoT 的跳伤害：状态 1200（烈毒咬箭）/ 1201（狂风蚀箭）的 +1000000 口径。
-    // 两条 DoT 在**同一拍**跳（实测同一跳的两条事件相差 0~100ms），所以相邻 1 秒内的合并成一拍；
+    // 两条 DoT 在同一拍跳（实测同一跳的两条事件相差 0~100ms），所以相邻 1 秒内的合并成一拍；
     // 不合并的话跳数会翻倍，逐首脚本的槽号也就跟着翻倍。
     private static List<long> ReadDotTicks(FflogsCachedDataset dataset, int bard)
     {

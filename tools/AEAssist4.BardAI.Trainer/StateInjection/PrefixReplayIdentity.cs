@@ -6,7 +6,7 @@ namespace AEAssist4.BardAI.Trainer;
 public static class PrefixReplayIdentity
 {
     /// <summary>
-    /// 两次**同输入**的整条或前缀重放的全部可比字段。返回第一处不等的字段名；全部相等返回 null。
+    /// 两次同输入的整条或前缀重放的全部可比字段。返回第一处不等的字段名；全部相等返回 null。
     /// </summary>
     public static string? FirstMismatch(PrefixReplayRun left, PrefixReplayRun right)
     {

@@ -5,23 +5,23 @@ namespace AEAssist4.Simulator;
 
 // `--bard-smoke` 的场景遍历，外加它的起手前置检查。
 //
-// 遍历本身以前写在 `SimulatorWindow.OnRenderFrame` 里；搬出来只为了一件事：**前置检查要能离开窗口被钉住**。
+// 遍历本身以前写在 `SimulatorWindow.OnRenderFrame` 里；搬出来只为了一件事：前置检查要能离开窗口被钉住。
 // 窗口那条路要 OpenGL context、要 ImGui，而"没有包时必须失败"这句话的核心（读加载状态、报什么消息）
 // 跟窗口没有任何关系——`--combat-run` 的断言就是这么拆的（`CombatRunCheck` 的 `Seed`/`Verify` 无头可跑）。
 //
-// **判据是加载状态，不是动作数**：这里读的是 `RotationManagerSnapshot.LoadedRotations`——与
+// 判据是加载状态，不是动作数：这里读的是 `RotationManagerSnapshot.LoadedRotations`——与
 // `CombatSmokeCheck.RequireRotation` 读的是同一份事实（那一条负责点名某个 folder，它现在先由本类负责
-// "一个包都没有"）。不能改成"提交了几个动作""日志里有没有那一行"：**包在、但某个场景本来就无事可做**
+// "一个包都没有"）。不能改成"提交了几个动作""日志里有没有那一行"：包在、但某个场景本来就无事可做
 // 是合法结果，正是这条命令要覆盖的形状，按动作数判会把它一起变成红的。
 internal sealed class BardSmokeCheck
 {
     private int _scenario;
 
     /// <summary>
-    /// 起手前置检查：**一个 ACR 包都没加载时当场抛**（退出码非零），点名缺什么、并给出下一步。
+    /// 起手前置检查：一个 ACR 包都没加载时当场抛（退出码非零），点名缺什么、并给出下一步。
     ///
     /// 为什么必须有：缺包时 `BardScenarioController.Attach` 只把 `LastOperation` 写成一句提示、不抛，
-    /// 于是十个场景会退回"当前选中的 rotation"（`<none>`）**全部安静跑完**——退出码 0、日志干净、
+    /// 于是十个场景会退回"当前选中的 rotation"（`<none>`）全部安静跑完——退出码 0、日志干净、
     /// stdout 与 stderr 都是空的。它就在发布门禁里，而那个绿灯不证明包在（Task 0.5 清空 `Output/ACR/`
     /// 逐条实测时发现的：另外两条模拟器命令都非零退出并点名缺哪个包，只有它照样 exit 0）。
     ///
@@ -30,7 +30,7 @@ internal sealed class BardSmokeCheck
     /// </summary>
     public static void RequireLoadedPackages(RotationManagerSnapshot? snapshot)
     {
-        // 判据只有这一条：`LoadedRotations` 为空 = 这一个包都没加载。**别在这里加动作数、日志行之类的判据**，
+        // 判据只有这一条：`LoadedRotations` 为空 = 这一个包都没加载。别在这里加动作数、日志行之类的判据，
         // 见类注释里那段理由。
         if (snapshot is not null && snapshot.LoadedRotations.Count > 0)
             return;

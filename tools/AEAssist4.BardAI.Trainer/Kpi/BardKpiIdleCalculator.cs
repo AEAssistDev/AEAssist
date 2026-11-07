@@ -57,7 +57,7 @@ internal static class BardKpiIdleCalculator
         ReportAbcUptime(input, draft);
         ReportIdle("idle-free", FreeActions, input, draft);
         ReportIdle("idle-aligned", AlignedActions, input, draft);
-        // 对齐类的**读数**是 measured；它的无参考兜底门槛（"≤ 到下一个爆发窗起点的等待"）v1 没实现。
+        // 对齐类的读数是 measured；它的无参考兜底门槛（"≤ 到下一个爆发窗起点的等待"）v1 没实现。
         draft.AddUntestedReason(BardKpiCalculator.IdleAlignedFallbackReason);
         ReportEmpyrealDrift(input, draft);
         ReportFirstUseOffset(input, draft);
@@ -65,7 +65,7 @@ internal static class BardKpiIdleCalculator
 
     // abc-uptime：gcdSubmissions / Σ(activeDt / 世界有效 GCD 复唱)。分母积分世界每一帧真正在用的
     // GCD 复唱（`BurstShot` 的动作行，含动作速度与军神加速），所以分子里的 GCD 与分母同一口径，
-    // 军神段不需要另扣。**不夹上界**：> 1 是"提交数超过这一场的复唱预算"的信号，夹掉就看不见了。
+    // 军神段不需要另扣。不夹上界：> 1 是"提交数超过这一场的复唱预算"的信号，夹掉就看不见了。
     private static void ReportAbcUptime(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var frames = input.Samples.Frames;
@@ -210,7 +210,7 @@ internal static class BardKpiIdleCalculator
     private static bool IsBlocked(BardKpiInput input, BardAction action) =>
         (input.BlockedActions & (1UL << (int)action)) != 0;
 
-    // 首发偏移：每个被跟踪技能的第一发时刻 vs 上限；没出手过的技能**不出逐动作行**、不算违规。
+    // 首发偏移：每个被跟踪技能的第一发时刻 vs 上限；没出手过的技能不出逐动作行、不算违规。
     private static void ReportFirstUseOffset(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var limits = FirstUseLimits;

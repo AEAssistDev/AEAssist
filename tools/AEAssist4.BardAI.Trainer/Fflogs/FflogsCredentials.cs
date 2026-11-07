@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// v2 的 OAuth 凭据（client id + client secret）。**不实现"猜站点"**：给什么用什么，
+/// v2 的 OAuth 凭据（client id + client secret）。不实现"猜站点"：给什么用什么，
 /// 因为用错站点的症状是"报告不存在"，不是认证失败，猜不出来。
 ///
 /// 来源只有两个，顺序固定（显式文件 → 环境变量）：环境变量是"这台机器的设置"，
@@ -28,7 +28,7 @@ public sealed class FflogsCredentials
     public string ClientSecret { get; }
 
     /// <summary>
-    /// 读凭据。`filePath` 非空时**只**读那个文件（缺文件当场抛，不静默回落到环境变量——
+    /// 读凭据。`filePath` 非空时只读那个文件（缺文件当场抛，不静默回落到环境变量——
     /// 否则"我明明给了文件"会被一个旧的环境变量悄悄盖掉）；为空时读两个环境变量。
     /// </summary>
     public static FflogsCredentials Load(string? filePath = null)
@@ -44,7 +44,7 @@ public sealed class FflogsCredentials
         return new FflogsCredentials(clientId.Trim(), clientSecret.Trim());
     }
 
-    /// <summary>报告/日志里能安全打印的一行。**长度也不打**：长度是字节数的信息。</summary>
+    /// <summary>报告/日志里能安全打印的一行。长度也不打：长度是字节数的信息。</summary>
     public override string ToString() => "FflogsCredentials(clientId=<redacted>, clientSecret=<redacted>)";
 
     /// <summary>

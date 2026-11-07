@@ -9,7 +9,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // M1：诗人校准要的三组 `WORLD` 行（`songProc` / `link` 的灵魂之声增量 / `muse`）。
-// 探针只写帧上已有的事实：`-` 是"读不到"，不是 0；`source` 是**自上帧以来**的相关性，不是因果。
+// 探针只写帧上已有的事实：`-` 是"读不到"，不是 0；`source` 是自上帧以来的相关性，不是因果。
 // 与 `SimulatorBardScenarioTests` 同一个 collection：都换进程级的 `CoreLogger` Dalamud 双写目标。
 [Collection("CoreLogger Dalamud sink")]
 public class WorldProbeBardLinesTests

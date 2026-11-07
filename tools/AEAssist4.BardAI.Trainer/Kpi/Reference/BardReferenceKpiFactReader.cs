@@ -7,21 +7,21 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一份 v2 数据集的**唯一事件流消费者**：把事件读成 <see cref="BardReferenceKpiFacts"/>。
+/// 一份 v2 数据集的唯一事件流消费者：把事件读成 <see cref="BardReferenceKpiFacts"/>。
 ///
-/// 口径（逐条与 <c>docs/contracts/brd-kpi-v1.md</c> 的「参考侧输入（A5）」一节对应）：
-///   * 动作：只认 `sourceID == meta.bardActorId` 的 `cast`，种类由
-///     <see cref="FflogsSequenceImporter.Classify"/> 判（gcd / ogcd / item / unknown）；
-///     item / unknown（含自动攻击 8、爆发药、冲刺之外的道具）**不进轨迹、不进 GCD 计数**；
-///     映射不到 <see cref="BardAction"/> 的 cast（例如诗人表外的 7557 速行）也不进。
-///   * buff：`targetID == 诗人` 的 applybuff / refreshbuff 开段、removebuff 收口；没有 removebuff 时用
-///     事件带的 `duration`（缺失才回落到常量，并记读数）。被新的 apply / refresh 覆盖时旧段在那一刻关闭。
-///   * DoT：`sourceID == 诗人` 的 applydebuff / refreshdebuff / removedebuff，对象必须是本场的 boss；
-///     施加用 `时刻 + duration`（缺失 45 000）；多个 boss 上的段合并成"任一 boss 身上有"。
-///   * 被迫空转：先按"没有任何 boss 可选中"取合并区间，再要求**这段时间诗人一个 GCD 都没打**——
-///     只满足前者的是"boss 撤退、adds 可打"，玩家照常输出，不算停手（契约文档里写明这一条）。
+/// 口径（逐条与 <c>docs/contracts/brd-kpi-v1.md</c> 的「参考侧输入」一节对应）：
+///  * 动作：只认 `sourceID == meta.bardActorId` 的 `cast`，种类由
+///   <see cref="FflogsSequenceImporter.Classify"/> 判（gcd / ogcd / item / unknown）；
+///   item / unknown（含自动攻击 8、爆发药、冲刺之外的道具）不进轨迹、不进 GCD 计数；
+///   映射不到 <see cref="BardAction"/> 的 cast（例如诗人表外的 7557 速行）也不进。
+///  * buff：`targetID == 诗人` 的 applybuff / refreshbuff 开段、removebuff 收口；没有 removebuff 时用
+///   事件带的 `duration`（缺失才回落到常量，并记读数）。被新的 apply / refresh 覆盖时旧段在那一刻关闭。
+///  * DoT：`sourceID == 诗人` 的 applydebuff / refreshdebuff / removedebuff，对象必须是本场的 boss；
+///   施加用 `时刻 + duration`（缺失 45 000）；多个 boss 上的段合并成"任一 boss 身上有"。
+///  * 被迫空转：先按"没有任何 boss 可选中"取合并区间，再要求这段时间诗人一个 GCD 都没打——
+///   只满足前者的是"boss 撤退、adds 可打"，玩家照常输出，不算停手（契约文档里写明这一条）。
 ///
-/// **不猜**：拿不到输入就写 <see cref="BardReferenceKpiFacts.SkippedReason"/>；读到的每个数都带一条
+/// 不猜：拿不到输入就写 <see cref="BardReferenceKpiFacts.SkippedReason"/>；读到的每个数都带一条
 /// <see cref="FflogsV2Reading"/>（含证据等级）。同一份数据集读两次逐字段相同。
 /// </summary>
 internal static class BardReferenceKpiFactReader
@@ -135,7 +135,7 @@ internal static class BardReferenceKpiFactReader
             dataset.Events, start, bard, BardReferenceKpiStatusIds.HawksEye,
             BardReferenceKpiStatusIds.HawksEyeDurationFallbackMs, duration, 0L, out var hawksEyeFallbacks);
 
-        // 两条 DoT 分开读。**帧上的剩余只跟"主目标"**（本场施加次数最多的那个 boss）：
+        // 两条 DoT 分开读。帧上的剩余只跟"主目标"（本场施加次数最多的那个 boss）：
         // 双目标场次里两个 boss 交替续 DoT，若把两边的施加都摊进帧，另一边的施加会被算成
         // "提前刷新"（`dot-clip-per-min` 在 m2s 上会虚高 4 倍）。覆盖率仍按"任一 boss 身上有"算（并集，不看诗人有没有 GCD）。
         var causticByActor = ReadDotSpansByActor(
@@ -145,7 +145,7 @@ internal static class BardReferenceKpiFactReader
         var caustic = PrimarySpans(causticByActor, out var causticBoss);
         var storm = PrimarySpans(stormByActor, out var stormBoss);
 
-        // DoT 挂不住的原因是"boss 不在了"，不是"诗人闲着"：覆盖率与分母都扣**不可选中**的并集。
+        // DoT 挂不住的原因是"boss 不在了"，不是"诗人闲着"：覆盖率与分母都扣不可选中的并集。
         // `forcedIdle`（不可选中 ∧ 诗人零 GCD）只服务 abc / idle 两条，别混用。
         var causticCoveredMs = CoveredMs(causticByActor, duration, untargetable);
         var stormCoveredMs = CoveredMs(stormByActor, duration, untargetable);
@@ -341,7 +341,7 @@ internal static class BardReferenceKpiFactReader
         return samples.Count;
     }
 
-    // 本场出现在事件里的 boss actor（按 id 升序）。**必须按"出现过"再筛一次**：`actors.json` 是整份报告的，
+    // 本场出现在事件里的 boss actor（按 id 升序）。必须按"出现过"再筛一次：`actors.json` 是整份报告的，
     // 一份报告里的其它 boss（别的 fight）从不出现，把它们算进来会让"全部可选中"永远成立、停手恒 0。
     private static List<long> BossActors(FflogsCachedDataset dataset)
     {
@@ -597,10 +597,10 @@ internal static class BardReferenceKpiFactReader
         return Merge(raw);
     }
 
-    // DoT 的覆盖段：对象必须是本场的 boss，按 actor 分开存。每次 apply / refresh 都是一段**新的**施加
+    // DoT 的覆盖段：对象必须是本场的 boss，按 actor 分开存。每次 apply / refresh 都是一段新的施加
     // （按自己的 duration 走到期，不被下一次刷新截断——截断会让"刷新前还剩多少"恒等于 100 ms，
-    // 裁剪变假 0；**也不夹到战斗结束**：最后 45 s 里的刷新要能被看见，覆盖率那边自己会夹）。
-    // `removedebuff` 只把**当前那一段**提前收口。每段附带自己的快照倍率（取自这段的跳伤 `multiplier`）。
+    // 裁剪变假 0；也不夹到战斗结束：最后 45 s 里的刷新要能被看见，覆盖率那边自己会夹）。
+    // `removedebuff` 只把当前那一段提前收口。每段附带自己的快照倍率（取自这段的跳伤 `multiplier`）。
     private static SortedDictionary<long, List<BardReferenceKpiDotSpan>> ReadDotSpansByActor(
         IReadOnlyList<FflogsEvent> events,
         long fightStart,
@@ -787,7 +787,7 @@ internal static class BardReferenceKpiFactReader
     }
 
     // DoT 覆盖率：Σ(覆盖跳数 × tick 威力) / Σ(理论满跳 × tick 威力)，跳数 = floor(毫秒 / 3 000)。
-    // 分子与分母都扣**不可选中**的并集（boss 不在时 DoT 也不可能跳）：只扣被迫空转会把
+    // 分子与分母都扣不可选中的并集（boss 不在时 DoT 也不可能跳）：只扣被迫空转会把
     // "boss 撤退、诗人在打 adds" 那段算成漏挂。可折算时长不足一跳时返回 0 并记读数。
     private static double DotUptime(
         long duration,
@@ -811,8 +811,8 @@ internal static class BardReferenceKpiFactReader
         return denominator <= 0d ? 0d : numerator / denominator;
     }
 
-    // 覆盖毫秒 = 所有 boss 上各段的**并集**长度（多目标时"任一 boss 身上有"只算一次），
-    // 再减去**不可选中**段（boss 不在时那段覆盖不算数）。两边的段都已按起点升序、互不重叠。
+    // 覆盖毫秒 = 所有 boss 上各段的并集长度（多目标时"任一 boss 身上有"只算一次），
+    // 再减去不可选中段（boss 不在时那段覆盖不算数）。两边的段都已按起点升序、互不重叠。
     private static long CoveredMs(
         SortedDictionary<long, List<BardReferenceKpiDotSpan>> byActor,
         long duration,

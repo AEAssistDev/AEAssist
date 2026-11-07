@@ -6,7 +6,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 汇总 JSON 里一个集 × 一个指标的读数：样本数 + 三个计数 + 六个统计量 + 逐份值。
 /// `n` 只数 measured 的行；untested / notApplicable 各有一个计数，读者能自己把 n 与 parses 对上。
 /// 浮点统一 <c>Math.Round(v, 6)</c>；`n = 0` 时六个统计量都是 null、<see cref="Values"/> 是空数组。
-/// **`values` 是 bootstrap 的唯一输入**：它是逐份 measured 值（升序），不是从统计量反推的假样本。
+/// `values` 是 bootstrap 的唯一输入：它是逐份 measured 值（升序），不是从统计量反推的假样本。
 /// </summary>
 internal sealed class BardReferenceKpiMetricSummary
 {

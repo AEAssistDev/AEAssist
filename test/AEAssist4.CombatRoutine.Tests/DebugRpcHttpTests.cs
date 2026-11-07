@@ -6,11 +6,11 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 最小 HTTP 协议层相关测试。
 //
-// **`Incomplete` 与 `Malformed` 必须分得开**：前者是"还没收完，接着等"，后者是"回 400"。
+// `Incomplete` 与 `Malformed` 必须分得开：前者是"还没收完，接着等"，后者是"回 400"。
 // 这个区分是接受循环能用同一个函数处理流式读取的前提——混在一起就只能靠猜，而猜错的方向
 // 恰好是"把一个还差几个字节的正常请求判死"。
 //
-// 另一半是"**绝不抛**"：接受循环只写一次 try/catch 就够，靠的就是这条契约。
+// 另一半是"绝不抛"：接受循环只写一次 try/catch 就够，靠的就是这条契约。
 public sealed class DebugRpcHttpTests
 {
     public static TheoryData<string, DebugHttpReadOutcome> ReadOutcomes => new()

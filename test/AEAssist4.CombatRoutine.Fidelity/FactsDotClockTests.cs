@@ -1,5 +1,5 @@
 using System.Text.Json;
-using AEAssist4.BardAI.Data.Facts;
+using AEAssist4.CombatRoutine.DataPipeline.Facts;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;

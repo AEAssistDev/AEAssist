@@ -14,7 +14,7 @@ public sealed partial class SimulatedCombatWorld
 
     // ── 技能表声明（setup 阶段）────────────────────────────────────────
     //
-    // 世界的动作机制只有一份输入：**环境持有的技能表**（`SimulatedActionSpecs`），由环境在场景 setup 时
+    // 世界的动作机制只有一份输入：环境持有的技能表（`SimulatedActionSpecs`），由环境在场景 setup 时
     // 一次性声明进来。表里没有的动作一律报不可用——"假定就绪"会让所有等待类规则在模拟环境里失去意义。
     // 声明只在 setup 阶段做（`Select` 里），运行中改声明是可复现性的敌人。
 
@@ -57,7 +57,7 @@ public sealed partial class SimulatedCombatWorld
 
         var declared = _specs[stored];
         // 规范 id 与动作 id 不同 = 一条"规范 id 解析成它"的边（真机上等级替换的模拟）。两条边共用同一个
-        // `ReplacementMinLevel`；**一条边只有一个源头**——两处都写当场抛，不让同一条边有两个源头。
+        // `ReplacementMinLevel`；一条边只有一个源头——两处都写当场抛，不让同一条边有两个源头。
         if (declared.CanonicalId != 0 && declared.ReplacementInto != 0)
             throw new ArgumentException($"动作 {declared.ActionId} 同时声明了 CanonicalId 与 ReplacementInto：一条边只有一个源头", nameof(spec));
         if (declared.CanonicalId != 0 && declared.CanonicalId != declared.ActionId)
@@ -81,7 +81,7 @@ public sealed partial class SimulatedCombatWorld
     // 记一次动作提交。游戏那边用掉一个动作就会推进序号，模拟器照做，
     // 这样离线的动作事件来源也是真的在走，而不是靠造一个事件把 attempt 蒙过去。
     //
-    // 顺带记进使用账（`_usedActionCounts`）。账与技能表**同容量、同下标**，下标是 `_specs` 的存储槽，
+    // 顺带记进使用账（`_usedActionCounts`）。账与技能表同容量、同下标，下标是 `_specs` 的存储槽，
     // 由提交时那次 `TryFindSpec` 得到的规格反查。
     private void RecordActionUsed(uint actionId, in SimulatedActionSpec spec)
     {
@@ -95,14 +95,14 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>
     /// 某个动作 id 本场推演里成功提交过几次。
     ///
-    /// **按解析之后的形态查**（与提交走同一条替换链）：90 级下提交 100 记的是 caustic-bite 7406 那一行，
+    /// 按解析之后的形态查（与提交走同一条替换链）：90 级下提交 100 记的是 caustic-bite 7406 那一行，
     /// 所以这里也要问 7406 才读得到。未声明或没提交过一律报 0。
     /// </summary>
     public int UsedActionCount(uint actionId)
         => TryFindSpec(actionId, out var spec) && StorageSlotOf(spec, out var stored) ? _usedActionCounts[stored] : 0;
 
     /// <summary>
-    /// 本场推演里**被成功提交过（次数 &gt; 0）**的动作 id，写进 <paramref name="destination"/>，
+    /// 本场推演里被成功提交过（次数 &gt; 0）的动作 id，写进 <paramref name="destination"/>，
     /// 返回写入的条数（不写超出容量的部分）。按表里的存储序输出，不是按 id 序——调用方要的是集合。
     ///
     /// 只列用过的，不是把整张技能表列出来：`--combat-run` 的"GCD lane 与 oGCD lane 都出过手"就是
@@ -179,8 +179,8 @@ public sealed partial class SimulatedCombatWorld
 
     // 沿替换链走到底。链长有上限：声明表是场景给的，声明成环不该把读帧路径挂死。
     //
-    // 等级门只决定"这条边走不走"，**不改变链的结构**——所以下面那份防环逻辑一个字不改：门要么让这条边
-    // 照走，要么让整条链在这里停下，它不会把链接成环、也不会拆掉已有的环。门以下停在**当前**形态
+    // 等级门只决定"这条边走不走"，不改变链的结构——所以下面那份防环逻辑一个字不改：门要么让这条边
+    // 照走，要么让整条链在这里停下，它不会把链接成环、也不会拆掉已有的环。门以下停在当前形态
     // （`break`），而不是跳过这一条继续往下走：继续走会让低等级解析穿过一个关着的门落到更高级的形态上，
     // 那正是这个变更要修的毛病。
     private uint ResolveActionId(uint actionId)

@@ -8,22 +8,22 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 为什么它住在测试程序集里：这一层要的断言（selection 失败、不持久化、日志里看得见）只有在真
 // `RotationManager` + 真 `PackageAssemblyLoadContext` 下才给得出，而全仓唯一的真包（`AEAssist.ACR.BardAI`）
 // 也不声明会抛的 `OnEnter`。宿主对入口程序集只有
-// 一个要求：一个 DLL 里**恰好**一个 `IRoutinePackage` 实现（`RotationManager.TryCreateCandidate`）。
-// 所以测试把**测试程序集自己**改名铺成 `<目录名>.dll`（`TestPackage.InstallEntryAssemblyOnlyInto`）。
+// 一个要求：一个 DLL 里恰好一个 `IRoutinePackage` 实现（`RotationManager.TryCreateCandidate`）。
+// 所以测试把测试程序集自己改名铺成 `<目录名>.dll`（`TestPackage.InstallEntryAssemblyOnlyInto`）。
 //
 // 两条约束因此必须守住：
-// 1) **本程序集里只能有这一个 `IRoutinePackage` 实现**——多一个就是 `entryTypes.Length != 1`，
+// 1) 本程序集里只能有这一个 `IRoutinePackage` 实现——多一个就是 `entryTypes.Length != 1`，
 //    整个目录这轮缺席（`RotationManager.cs:282-285` 的 `InvalidEntry` 分支），失败信息只说"入口不是恰好一个"，
-//    跟"谁多了一个假包"毫无关系。所以这条约束**有断言**，但不在这里：那条判据在碰任何包代码之前就抛，
+//    跟"谁多了一个假包"毫无关系。所以这条约束有断言，但不在这里：那条判据在碰任何包代码之前就抛，
 //    包内部再写也没机会执行。断言在 `LifecycleFaultPackageConstraint`，由
 //    `RotationManagerFixture.InstallLifecycleFaultPackage` 在铺包之前调一次，当场报出类型与个数。
-// 2) 这里跑的是**包 ALC 里的另一份程序集拷贝**，测试那一份的静态字段它看不见。所以模式经环境变量进、
+// 2) 这里跑的是包 ALC 里的另一份程序集拷贝，测试那一份的静态字段它看不见。所以模式经环境变量进、
 //    观测经文件出——两者都是进程级的，跨 ALC 有效。机制与实测原文见
 //    `ProductionAcceptanceTests.TheLifecycleFaultPackageRunsInACollectiblePackageAlcCopy`：入口程序集走
-//    `LoadFromStream`，而**流加载出来的程序集属于发起它的那个 ALC**，所以包 ALC 里的是新建的一份
+//    `LoadFromStream`，而流加载出来的程序集属于发起它的那个 ALC，所以包 ALC 里的是新建的一份
 //    （`sameAsTest=False`），不是 `PackageAssemblyLoadContext.Load` 解析进来的。
 //
-// 这个类**不是产品代码**，也不该被当成"最小 ACR 示例"。
+// 这个类不是产品代码，也不该被当成"最小 ACR 示例"。
 public sealed class LifecycleFaultPackage : IRoutinePackage
 {
     /// <summary>`OnEnter` 的模式：等于 <see cref="ThrowMode"/> 时抛异常，其余（含未设置）正常返回。</summary>
@@ -59,7 +59,7 @@ public sealed class LifecycleFaultPackage : IRoutinePackage
         LifecycleFaultPackageConstraint.EnsureSingleImplementation();
         return rotationId.Value switch
         {
-            // 返回的是**未冻结**的 builder：冻结是宿主的事（`RotationManager.TryCreateCandidate` 里
+            // 返回的是未冻结的 builder：冻结是宿主的事（`RotationManager.TryCreateCandidate` 里
             // 调 `rotation.Freeze()`），作者的 `CreateRotation` 只负责把链条接好。
             RotationIdValue => Rotation.Create()
                 // 宿主不要求 catalog 非空，但要求至少一条 resolver（`ValidateRegistrations`），

@@ -7,8 +7,8 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 队伍抽象（`SimulatedPartySpec`）的账：队友按曲线累计、玩家的**团辅**乘上去、玩家自己的增伤乘不上去。
-// 外加**队友给玩家的支援窗口**（每 120 秒的 5~25 秒 +15%）：锚战斗开始、只乘玩家自己的伤害
+// 队伍抽象（`SimulatedPartySpec`）的账：队友按曲线累计、玩家的团辅乘上去、玩家自己的增伤乘不上去。
+// 外加队友给玩家的支援窗口（每 120 秒的 5~25 秒 +15%）：锚战斗开始、只乘玩家自己的伤害
 // （直伤 + DoT 快照）、不进威力账、不碰队友账。
 //
 // 这一组钉的是口径而不是数字：曲线口径错（比如爆发窗口按"每 100ms 推一次"算）不会抛，只会让
@@ -68,7 +68,7 @@ public class SimulatedPartyModelTests
     }
 
     // 战斗之声（141，+20% 直击率）是团辅 → 队友 ×1.05（直击倍率 1.25）。
-    // 猛者强击（125，+15%）是自身技 → 队友**一点不涨**。这一条把两类修正分得开：
+    // 猛者强击（125，+15%）是自身技 → 队友一点不涨。这一条把两类修正分得开：
     // 只按"有没有声明过伤害修正"来算的话，两个世界会得到同一个数。
     [Fact]
     public void PartyWideBuffsMultiplyTheAlliesWhileSelfBuffsDoNot()
@@ -135,7 +135,7 @@ public class SimulatedPartyModelTests
         Assert.Equal(125_000L, world.CombatElapsedMs);
     }
 
-    // 直伤走 `DamageMultiplierFor`：窗口内 ×1.15，窗口外原样。**威力账两边逐位相同**——
+    // 直伤走 `DamageMultiplierFor`：窗口内 ×1.15，窗口外原样。威力账两边逐位相同——
     // `TotalPotency` 是原始威力口径（FFLogs 对照靠它），+15% 只许出现在伤害账里。
     [Fact]
     public void TheSupportWindowMultipliesDirectDamageButNotThePotencyLedger()
@@ -157,7 +157,7 @@ public class SimulatedPartyModelTests
         Assert.Equal(100d, inside.TotalPotency);
     }
 
-    // DoT 的倍率在**施加那一刻**锁进快照（`StatusRuntime.SnapshotMultiplier`），所以窗口里铺的
+    // DoT 的倍率在施加那一刻锁进快照（`StatusRuntime.SnapshotMultiplier`），所以窗口里铺的
     // DoT 每一跳都吃 1.15，窗口外铺的一跳都不吃。两边都跳 3 跳，威力账相同、伤害账差 1.15 倍。
     [Fact]
     public void TheSupportWindowIsLockedIntoTheDotSnapshot()
@@ -183,7 +183,7 @@ public class SimulatedPartyModelTests
         Assert.Equal(0d, outside.PotencyInSupportWindow);
     }
 
-    // 锚点是**战斗开始**，不是世界时间：15 秒倒计时里 `InCombat` 为 false，那段时间一点都不该算。
+    // 锚点是战斗开始，不是世界时间：15 秒倒计时里 `InCombat` 为 false，那段时间一点都不该算。
     // 锚错了的症状是"开场 5 秒后只剩 10 秒增伤"，而且不会有任何断言红——除非钉住这一条。
     [Fact]
     public void TheSupportWindowIsAnchoredToTheCombatStartNotToTheCountdown()
@@ -233,7 +233,7 @@ public class SimulatedPartyModelTests
         Assert.False(world.PartySupportActive);
     }
 
-    // 支援窗口是**给玩家的**：同一段推演里队友的三份账必须与 `SupportFactor = 1` 逐位相同。
+    // 支援窗口是给玩家的：同一段推演里队友的三份账必须与 `SupportFactor = 1` 逐位相同。
     // 两边都乘的话，同一份 15% 会被算两遍（玩家伤害一次、`PartyBuffDamage` 一次）。
     [Fact]
     public void TheSupportWindowDoesNotTouchThePartyLedger()

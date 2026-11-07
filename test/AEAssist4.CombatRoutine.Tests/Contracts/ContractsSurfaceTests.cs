@@ -12,13 +12,13 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 规则与两张清单见 src/AEAssist4.CombatRoutine.Contracts/AGENTS.md 第 15 条。
 //
 // 纯加法同样会让它失败：那是故意的——基线的 diff 就是"这次扩大了 ABI 面"的可见证据。
-// 门禁的两半在这里分家：`PublicSurfaceMatchesTheBaseline` 只读、**永不写文件、也不读任何环境变量**；
+// 门禁的两半在这里分家：`PublicSurfaceMatchesTheBaseline` 只读、永不写文件、也不读任何环境变量；
 // 会写文件的重生成是另一条 `Explicit = true` 的路径，常规 `dotnet test` 跑不到它（只列一行 Skipped、不计入总数）。
 // 这两半若是同一条：一个 `AEASSIST4_REGENERATE_CONTRACTS_SURFACE=1` 就能让它重写被跟踪的基线
 // 然后零断言返回——泄漏进 CI 的环境变量因此能让整条门禁空转。
 public sealed class ContractsSurfaceTests
 {
-    // 断言路径：**永不写文件**。基线不存在就是失败，不给"顺手生成一份"的余地。
+    // 断言路径：永不写文件。基线不存在就是失败，不给"顺手生成一份"的余地。
     [Fact]
     public void PublicSurfaceMatchesTheBaseline()
     {
@@ -30,7 +30,7 @@ public sealed class ContractsSurfaceTests
     }
 
     // 门禁的第一条性质是"常规 `dotnet test` 不可能改动被跟踪的文件"。这条测试把断言路径整段跑一遍，
-    // 再要求基线**一字未动**。mtime 那一半是承重的：`File.WriteAllText` 写回同样的内容时字节不变、
+    // 再要求基线一字未动。mtime 那一半是承重的：`File.WriteAllText` 写回同样的内容时字节不变、
     // hash 看不见这次写，只有最后写入时间会动——而"写了、但内容碰巧一样"正是那个环境变量让门禁
     // 空转的形态（把基线重写成与渲染结果一致的内容，所以 git 与 hash 都看不出发生过什么）。
     [Fact]
@@ -47,11 +47,11 @@ public sealed class ContractsSurfaceTests
         Assert.Equal(written, File.GetLastWriteTimeUtc(path));
     }
 
-    // 重生成路径：**只在显式点名时跑**。`Explicit = true` 之后常规 `dotnet test` 跑不到它——
+    // 重生成路径：只在显式点名时跑。`Explicit = true` 之后常规 `dotnet test` 跑不到它——
     // VSTest 那边 `--filter` 选也选不动（实测 `Total: 0`、Not Run），任何环境变量更与它无关；
     // 要跑必须经 xUnit 的 in-proc console runner 并显式带上 `-explicit only`，命令见
     // test/AEAssist4.CombatRoutine.Tests/AGENTS.md 的"重生成契约面基线"一节。
-    // 它写完立刻自证"落盘的就是刚渲染的那份"，并且**写出来的内容与已有基线一字不差时才算通过**：
+    // 它写完立刻自证"落盘的就是刚渲染的那份"，并且写出来的内容与已有基线一字不差时才算通过：
     // 基线真的变了时它照样把新基线写下来，但当场变红——写下去的那份只是证据，得人 review 之后
     // 连同测试改动一起提交。少了这条自检，一条能被误触的重生成路径就能把破坏性演化悄悄咽下去。
     [Fact(Explicit = true)]
@@ -78,7 +78,7 @@ public sealed class ContractsSurfaceTests
 }
 
 // 渲染规则：每个公开类型一行头 + 每个公开成员一行，全部按序数排序，保证同一份契约永远渲染成同一段文本。
-// 成员里**包含 record struct 生成的 `Deconstruct` / `Equals` / `op_Equality` 与构造函数**——它们正是旧 IL 会碰的部分。
+// 成员里包含 record struct 生成的 `Deconstruct` / `Equals` / `op_Equality` 与构造函数——它们正是旧 IL 会碰的部分。
 internal static class ContractSurface
 {
     private const string BaselineFileName = "ContractsSurface.txt";

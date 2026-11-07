@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// M1：通用 episode runner。seed 是**确定性场景变体 id**，不是随机数：同一 seed 两次必须逐位相同；
+// M1：通用 episode runner。seed 是确定性场景变体 id，不是随机数：同一 seed 两次必须逐位相同；
 // split 只决定归属，sealed/stress 在调参入口上直接拒绝；JSONL 的键集固定（读不到写 null）。
 public class EpisodeRunnerTests
 {
@@ -100,7 +100,7 @@ public class EpisodeRunnerTests
         // 2026-10-25 P0.1 去别名：旧映射用 `&4` 选轴、又用 `%4` 选控制局面，两者完全相关，
         // 于是 40 个 seed 只给出 13 个不同读数——配对 bootstrap 把重复场景当独立样本，
         // 把区间算窄约 1.75 倍。现在轴 5 档 × 控制 4 档 × 时长 201 档（±10 %），
-        // 这条钉的下限是：40 个 seed 至少 30 个不同签名。**别把时长抖动删掉**，那是去别名的最后一层。
+        // 这条钉的下限是：40 个 seed 至少 30 个不同签名。别把时长抖动删掉，那是去别名的最后一层。
         var signatures = new HashSet<string>(StringComparer.Ordinal);
         for (var seed = 0; seed < 40; seed++)
             signatures.Add(EpisodeScenarios.ForSeed(seed, 120_000).Signature());
@@ -216,7 +216,7 @@ public class EpisodeRunnerTests
     [Fact]
     public void TheBootstrapSaysHowManyDistinctScenariosItReallyHas()
     {
-        // 同一个局面跑 10 次 = 10 个样本、1 个局面。区间照样出得来，但**必须同时报 n_eff**：
+        // 同一个局面跑 10 次 = 10 个样本、1 个局面。区间照样出得来，但必须同时报 n_eff：
         // 2026-10-25 之前 `ForSeed` 只有 8 个格子，40 个 seed 只给 13 个不同读数，
         // 于是 bootstrap 把区间算窄约 1.75 倍，而报告里只写着 n=40。
         double[] deltas = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100];
@@ -266,7 +266,7 @@ public class EpisodeRunnerTests
     public void TrainingScenesPinLuckAndRotateIt()
     {
         // P0.3：训练族每一场都钉死一份运气脚本（同一代里所有候选共享同一份，运气不再是候选间的噪声）；
-        // 换代把剖面轮换一格，策略不能只对一种运气过拟合。评测/留出/seed 族**必须**保持不钉，
+        // 换代把剖面轮换一格，策略不能只对一种运气过拟合。评测/留出/seed 族必须保持不钉，
         // 否则既有读数（以及 ruler 的种子批次）就不再逐位可比。
         var generation = 0;
         var first = EpisodeScenarios.Training(generation, seed: 0);

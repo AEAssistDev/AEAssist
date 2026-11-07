@@ -10,20 +10,20 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// P2 的每维步长：**量出**每一维权重对 episode 目标的推动力，白化成均值为 1 的 scale。
+/// P2 的每维步长：量出每一维权重对 episode 目标的推动力，白化成均值为 1 的 scale。
 ///
 /// 为什么不猜：10 维基因组里大部分字段挪一点对结果毫无影响（argmax 的平台），把它们与"少数真正
 /// 决定动作选择"的维按同一个 σ 采样，等于把采样预算平摊给死维。测量口径是最小号有限差分：
 /// 对每一维把当前权重推 +δ / −δ 各跑一遍同一小组场景，取 `|Δobjective| / (2δ)` 当幅值。
-/// **δ 取 σ 本身，不取更小的值**：目标在动作上是阶跃的，实测 δ=0.25σ 时有 93 % 的维给出
+/// δ 取 σ 本身，不取更小的值：目标在动作上是阶跃的，实测 δ=0.25σ 时有 93 % 的维给出
 /// 精确的 0（连正负两侧都落在同一个 argmax 上），那样量出来的只是浮点噪声，不是推动力。
 ///
 /// 幅值 → 步长：`scale = √(amp 中位数 / amp)`，即"推动力越大的维步长越小、越没声的维步长越大"，
-/// 平方根把两三个数量级的差距压到可用的范围；amp 恰好为 0 的维**不给大**而是压到下限——
+/// 平方根把两三个数量级的差距压到可用的范围；amp 恰好为 0 的维不给大而是压到下限——
 /// 它在 σ 尺度上没有任何信号，大只会变成随机游走（图层 2 上一批 |w|&lt;0.05 的维就是这么漂的）。
-/// 归一化把**均值**拉回 1，于是一轮采样花在目标空间上的总预算不变，只是换了分配。
+/// 归一化把均值拉回 1，于是一轮采样花在目标空间上的总预算不变，只是换了分配。
 ///
-/// 三条硬纪律：测量路径里**没有 `Random`**（逐维嵌套循环，种子无从谈起）；读数全部
+/// 三条硬纪律：测量路径里没有 `Random`（逐维嵌套循环，种子无从谈起）；读数全部
 /// `CultureInfo.InvariantCulture`（JSON 与日志）；缓存写盘走 `.tmp` + `Move`，半份文件不会被读。
 /// </summary>
 public static class SigmaScale
@@ -100,10 +100,10 @@ public static class SigmaScale
     }
 
     /// <summary>
-    /// 幅值 → 每维步长（纯函数，测量与测试共用这一条）：`raw = √(m / amp)`（m = **正幅值**的中位数），
+    /// 幅值 → 每维步长（纯函数，测量与测试共用这一条）：`raw = √(m / amp)`（m = 正幅值的中位数），
     /// amp 为 0 的维压到下限 `1/8`，再除以 raw 的均值、夹进 `[1/8, 8]`。
     ///
-    /// **归一化之后的有效均值 ≤ 1**：上限真的顶住时（实测 20 维顶在 8）被夹掉的那部分不会补回来，
+    /// 归一化之后的有效均值 ≤ 1：上限真的顶住时（实测 20 维顶在 8）被夹掉的那部分不会补回来，
     /// 所以缓存里如实记 `scaleMean`（实测 0.877），不宣称"恰好 1"——那会让"总采样预算不变"变成假话。
     /// </summary>
     public static float[] Whiten(IReadOnlyList<double> amplitudes)
@@ -209,7 +209,7 @@ public static class SigmaScale
 
         var amps = ReadArray(root.GetProperty("amps"), path, "amps");
         var scale = ReadArray(root.GetProperty("scale"), path, "scale");
-        // `dimensions` 与数组长度是**两**件事：手改/截断的文件可以声明 10 却又 9 个值，
+        // `dimensions` 与数组长度是两件事：手改/截断的文件可以声明 10 却又 9 个值，
         // 那样 `EvolutionStrategy` 要到第一次采样才抛，离"这份文件坏了"很远。
         if (amps.Length != dimensions || scale.Length != dimensions)
         {
@@ -330,8 +330,8 @@ public static class SigmaScale
     }
 
     // 三场固定子集：覆盖"正常循环 / 关爆发 / 禁用技能"三种完全不同的梯度方向，
-    // 而不是三份同类木桩。`Selection()[3]` 显式取**固定禁 empyreal-arrow + barrage** 那一场
-    // （Selection 的第 4 项是 390 秒的 lindwurm 窗口场：它量的是时间轴相位（P3），且 660 场会被
+    // 而不是三份同类木桩。`Selection()[3]` 显式取固定禁 empyreal-arrow + barrage 那一场
+    // （Selection 的第 4 项是 390 秒的 lindwurm 窗口场：它量的是时间轴相位，且 660 场会被
     // 放大 2.6 倍；敏感度只要方向，不需要最长的那根轴）。
     private static EpisodeScenario[] MeasurementScenes() =>
     [

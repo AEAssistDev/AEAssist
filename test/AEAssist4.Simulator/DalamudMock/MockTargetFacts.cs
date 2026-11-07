@@ -6,11 +6,11 @@ namespace AEAssist4.Simulator.DalamudMock;
 
 // `ITargetFacts` 在模拟环境下的实现：三个事实里的一个从世界实体读，两个由场景声明。
 //
-// 它替掉的是 `MockMemApiTarget` 那份**平行实现**：以前整个 `IMemApiTarget` 都被换掉，身位几何返回常量，
+// 它替掉的是 `MockMemApiTarget` 那份平行实现：以前整个 `IMemApiTarget` 都被换掉，身位几何返回常量，
 // 把"没算"伪装成了一个值。现在只有这三处读取被环境接走，`MemApiTarget` 的其余 14 个成员——包括全部身位
 // 几何——跑的是真实代码。
 //
-// **没声明过的就报"读不到"，不猜一个值**：`CanUseActionOn` 与 `IsOmnidirectional` 在真机上读的是内存与
+// 没声明过的就报"读不到"，不猜一个值：`CanUseActionOn` 与 `IsOmnidirectional` 在真机上读的是内存与
 // 数据表，世界没有从别处推出来的办法（见 `SimulatedCombatWorld` 的那两组声明）。猜 `true` 会让
 // "这个技能打不到那个目标"的分支永远走不到；猜 `false` 会让能打的技能被打不出来。两种都比抛更坏——
 // 抛出来一眼就能看出"这个场景没声明"，而猜出来的值要人肉比对才发现。

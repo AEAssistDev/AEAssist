@@ -7,11 +7,11 @@ namespace AEAssist4.CombatRoutine.Training;
 ///
 /// <para>
 /// 参考序列（`reference-sequences.jsonl`）只留归一化后的 `(t, id, target 桶)`，把"这条施法在原始事件流里
-/// 是哪一行、包号是多少、打在哪个 actor 上"丢掉了。计划 §4.1 的行级对账表要求逐条记这些，所以它们必须
+/// 是哪一行、包号是多少、打在哪个 actor 上"丢掉了。行级对账表要求逐条记这些，所以它们必须
 /// 从 `events.jsonl` 单独读回来（见 <see cref="FidelityLogData.Casts"/>）。
 /// </para>
 /// <para>
-/// 对不上原始事件时整条证据缺席（`null`），**不是**填 0 冒充"包号是 0"：0 在 FFLogs 里是一个真实取值
+/// 对不上原始事件时整条证据缺席（`null`），不是填 0 冒充"包号是 0"：0 在 FFLogs 里是一个真实取值
 /// （没写包号），拿它表示"没有证据"会让两种完全不同的情况长得一样。
 /// </para>
 /// </summary>
@@ -21,7 +21,7 @@ public readonly record struct FidelityCastEvidence(long TargetActorId, long Pack
 public readonly record struct FidelityWorldEvidence(long RecordedAtMs, long QueuedMs);
 
 /// <summary>
-/// 世界侧一次**投递**（不分成败）。存在的理由是未匹配原因只有这一处能说清：
+/// 世界侧一次投递（不分成败）。存在的理由是未匹配原因只有这一处能说清：
 /// "世界压根没试过"与"世界试了但被拒"在 cast 计数上完全一样，修法却相反——
 /// 前者是重放没把它排进队列，后者是世界的合法性/资源/复判定拒绝。
 ///
@@ -42,15 +42,15 @@ public readonly record struct FidelityWorldAttempt(
 
 
 /// <summary>
-/// 对账表里一行。**一行只讲一件事**：一次成功的配对、一条没被复现的日志事件、一条世界多出来的执行，
+/// 对账表里一行。一行只讲一件事：一次成功的配对、一条没被复现的日志事件、一条世界多出来的执行，
 /// 或者一条不能进分母的日志事件。行的种类由 <see cref="Outcome"/> 决定，其余字段按种类留空。
 ///
 /// <para>
 /// 三个时刻是三个不同的问题，不能合并成一个数：
 /// <list type="bullet">
-/// <item><see cref="LogAtMs"/> —— 日志侧**记录**的施法时刻（参考序列的 `t`，与事件缓存的 `timestamp` 同口径）。</item>
-/// <item><see cref="WorldRequestedAtMs"/> —— 世界侧**请求**时刻，即重放按日志时刻推进世界的那一帧。</item>
-/// <item><see cref="WorldAcceptedAtMs"/> —— 世界侧**接受**时刻；它与请求时刻的差就是重排队等了多久
+/// <item><see cref="LogAtMs"/> —— 日志侧记录的施法时刻（参考序列的 `t`，与事件缓存的 `timestamp` 同口径）。</item>
+/// <item><see cref="WorldRequestedAtMs"/> —— 世界侧请求时刻，即重放按日志时刻推进世界的那一帧。</item>
+/// <item><see cref="WorldAcceptedAtMs"/> —— 世界侧接受时刻；它与请求时刻的差就是重排队等了多久
 /// （<see cref="WorldQueuedMs"/>）。世界在接受的那一刻就结算，所以接受时刻同时就是生效时刻。</item>
 /// </list>
 /// </para>
@@ -96,10 +96,10 @@ public enum FidelityCastLedgerOutcome : byte
 }
 
 /// <summary>
-/// 计划 §4.1 的行级 cast 对账表：把 <see cref="FidelityStrictMatcher.StrictMatch"/> 的计数摊成逐条事件。
+/// 行级 cast 对账表：把 <see cref="FidelityStrictMatcher.StrictMatch"/> 的计数摊成逐条事件。
 ///
 /// <para>
-/// **守恒是这张表的唯一用途**：`Matched + UnmatchedLog = LogTotal`、`Matched + UnmatchedWorld = WorldTotal`、
+/// 守恒是这张表的唯一用途：`Matched + UnmatchedLog = LogTotal`、`Matched + UnmatchedWorld = WorldTotal`、
 /// `Excluded` 单独一档。三个读数分头加总必须与同一份 <see cref="FidelityStrictMatcher.StrictMatch"/> 上的
 /// 计数逐位相等——不相等就说明这张表漏了行，而漏行在汇总数里完全看不出来。
 /// </para>
@@ -166,7 +166,7 @@ public static class FidelityCastLedger
                 entry.ActionId,
                 entry.AtMs,
                 pair.LogIndex,
-                // 配对落在 cast 边（请求时刻），所以世界事件的时刻**就是**请求时刻；
+                // 配对落在 cast 边（请求时刻），所以世界事件的时刻就是请求时刻；
                 // 生效时刻要另加排队等待，不能拿同一个数冒充两个。
                 counterpart.AtMs + queued,
                 pair.WorldIndex,
@@ -180,9 +180,9 @@ public static class FidelityCastLedger
                 null));
         }
 
-        // 未复现的日志事件：原因只在这里说清一次，且**必须区分"没试过"与"试了被拒"**——
+        // 未复现的日志事件：原因只在这里说清一次，且必须区分"没试过"与"试了被拒"——
         // 两者在 cast 计数上完全一样，修法却相反：前者是重放没排进队列，后者是世界的
-        // 合法性/资源/复判定拒绝。以前这行只写"100 ms 内没有世界执行"，两种都长这样。
+        // 合法性/资源/复判定拒绝。
         for (var logIndex = 0; logIndex < log.Count; logIndex++)
         {
             if (matchedLog[logIndex])
@@ -298,16 +298,16 @@ public static class FidelityCastLedger
     /// 一条没被复现的日志事件的原因。五档，互斥，从"最具体"到"最笼统"：
     ///
     /// <list type="number">
-    /// <item>重放**在到达世界之前就跳过了**这一发（`skipped`）→ 记"这张动作表里没有它"。</item>
+    /// <item>重放在到达世界之前就跳过了这一发（`skipped`）→ 记"这张动作表里没有它"。</item>
     /// <item>世界在同动作、同车道、同目标上有过被拒投递 → 记那次的拒绝理由（真因果）。</item>
     /// <item>世界接受过、且就在窗口内 → 那一发已经被另一条日志事件配掉（一对一匹配）。</item>
     /// <item>世界接受过、但在窗口外 → 记"打晚了/打早了"（重放节流，不是世界判据）。</item>
-    /// <item>世界投过这个动作、**但打在别的目标上** → 记那条投递的目标（路由问题，不是没投）。</item>
+    /// <item>世界投过这个动作、但打在别的目标上 → 记那条投递的目标（路由问题，不是没投）。</item>
     /// </list>
     ///
     /// 都落空才记"没排进队列"。前两档与第五档各自把一类"看起来一样"的缺口分开：
-    /// 第 1 档是**动作表缺口**（事实表里有、`BardActions` 目录里没有，重放连试都没试），
-    /// 第 5 档是**路由缺口**（投了、投到别的目标格），两者与"重放没排进队列"的修法完全不同。
+    /// 第 1 档是动作表缺口（事实表里有、`BardActions` 目录里没有，重放连试都没试），
+    /// 第 5 档是路由缺口（投了、投到别的目标格），两者与"重放没排进队列"的修法完全不同。
     /// </summary>
     private static string DescribeUnmatchedLog(
         FidelityStrictMatcher.StrictLogEvent entry,
@@ -320,7 +320,7 @@ public static class FidelityCastLedger
         }
 
         // 第 1 档：重放自己在 `!row.Mapped || lane 不符 || !TryResolveAction` 那一支就 `continue` 了，
-        // 世界一次都没被问过。`skipped` 的 attempt 目标恒为 0，所以必须在目标过滤**之前**判。
+        // 世界一次都没被问过。`skipped` 的 attempt 目标恒为 0，所以必须在目标过滤之前判。
         for (var index = 0; index < attempts.Count; index++)
         {
             var attempt = attempts[index];
@@ -338,7 +338,7 @@ public static class FidelityCastLedger
             }
         }
 
-        // 第 2 档：世界把它**收进了队列，但到战斗结束都没放出来**。这一档必须排在"被拒"之前——
+        // 第 2 档：世界把它收进了队列，但到战斗结束都没放出来。这一档必须排在"被拒"之前——
         // 它在 `Attempt` 上也是 `Accepted == false`（没打出去就是没打出去），但世界并没有拒绝它，
         // 是这一发还没轮到。两者的修法完全不同：前者要排程/加时长，后者要查合法性判据。
         // 判据用那条拒绝理由原文，不用 `Accepted`——两者在这一点上长一样。
@@ -426,7 +426,7 @@ public static class FidelityCastLedger
     }
 
     /// <summary>
-    /// 找那条能解释"这一发为什么没打出去"的**拒绝**。判据按请求起点比，不按投递时刻比。
+    /// 找那条能解释"这一发为什么没打出去"的拒绝。判据按请求起点比，不按投递时刻比。
     ///
     /// <para>
     /// 重排队的那一次拒绝是这条请求推着世界往前走才发生的：`SubmittedAtMs - QueuedMs` 才是它回答的
@@ -435,7 +435,7 @@ public static class FidelityCastLedger
     /// 而它其实是被世界拒了两次。实测来源：m2s `Y2HNPQgvhaxtfTjZ` 162 469 ms 的 7404。
     /// </para>
     /// <para>
-    /// 同一请求起点上的多次拒绝取**最后一次**：那才是世界在这一发上给出的最终答案，
+    /// 同一请求起点上的多次拒绝取最后一次：那才是世界在这一发上给出的最终答案，
     /// 前一次的"当前不就绪"通常已经被重排队消化掉了。
     /// </para>
     /// </summary>
@@ -510,7 +510,7 @@ public static class FidelityCastLedger
                 continue;
             }
 
-            // 与配对同口径：比的是 **cast 边**（请求时刻），不是生效时刻。排队等待是落地延迟，
+            // 与配对同口径：比的是 cast 边（请求时刻），不是生效时刻。排队等待是落地延迟，
             // 拿生效时刻比会把"排了 130 ms 队"读成"这一发晚了 130 ms"，两处口径分家就会来回打架。
             var delta = Math.Abs(RequestedAtMs(attempt) - entry.AtMs);
             if (delta <= FidelityStrictMatcher.CastWindowMs

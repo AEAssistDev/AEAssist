@@ -134,13 +134,12 @@ public class CoreBridge
     private Assembly? OnResolving(AssemblyLoadContext context, AssemblyName name)
     {
         // 只有宿主运行时自己的程序集才跨 ALC 复用（Dalamud/Lumina/ImGui/Serilog 等）；
-        // Core 自有依赖（Contracts / ImGuiEx / ME.DI）必须从本次 Core 所在目录重新读入。
-        // 否则热重载会命中上一代 Core ALC 里的旧 Contracts，新 ACR 按新契约编译后
-        // 在属性构造、类型加载等环节失败（RotationManager 只会记 PrepareFailed）。
+        // Core 自有依赖（Contracts / ImGuiEx / ME.DI）必须从 Core 所在目录重新读入，
+        // 否则会绑到旧 ALC 里的 Contracts，新 ACR 在类型加载时失败（只记 PrepareFailed）。
         if (IsSharedAssemblyName(name.Name))
         {
-            // 注意：不能用 AssemblyLoadContext.Default.Assemblies——Dalamud 插件宿主可能
-            // 将共享程序集加载在非 Default 的自定义 ALC 中，用 Default 会漏掉。
+            // 不能只扫 AssemblyLoadContext.Default.Assemblies：插件宿主可能把共享程序集
+            // 加载在别的自定义 ALC 中，只扫 Default 会漏掉。
             var shared = AppDomain.CurrentDomain.GetAssemblies()
                 .FirstOrDefault(a => !a.IsDynamic && a.GetName().Name == name.Name);
             return shared;

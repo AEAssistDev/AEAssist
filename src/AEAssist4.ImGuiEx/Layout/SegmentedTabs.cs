@@ -6,13 +6,12 @@ namespace AEAssist4.ImGuiEx.Layout;
 
 /// <summary>
 /// 分段 pill 控件，替代原生 ImGui TabBar 的外观。
-/// 选中状态按**索引**记在静态字典里（键是 bar id），跨帧保持，与原生 TabBar 一样。
+/// 选中状态按索引记在静态字典里（键是 bar id），跨帧保持，与原生 TabBar 一样。
 /// </summary>
 /// <remarks>
-/// 选中状态必须按索引记：按标签文字判选中时，同一排里两个同名标签会**同时**被判为选中，
-/// 于是两个页面各自被调一次 `OnSelected`、两份正文被画在同一个位置。
-/// 这个类型没有 Begin/End 形状——<see cref="Draw"/> 一次画完整条并返回选中项索引，
-/// 调用方拿到的是数字，不需要配对（也就不用假装自己是个 RAII 句柄）。
+/// 选中状态必须按索引记：按标签文字判选中时，同一排里两个同名标签会同时被判为选中，
+/// 两个页面各自被调一次 `OnSelected`，两份正文画在同一个位置。
+/// <see cref="Draw"/> 一次画完整条并返回选中项索引，调用方不需要配对。
 /// </remarks>
 public static class SegmentedTabs
 {

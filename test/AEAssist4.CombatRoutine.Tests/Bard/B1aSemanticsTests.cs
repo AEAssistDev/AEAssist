@@ -8,7 +8,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// B1a 的四条**世界行为**断言（不是 profile 文本断言）：全局 DoT 相位、提交时结算、
+/// 四条世界行为断言（不是 profile 文本断言）：全局 DoT 相位、提交时结算、
 /// 自身 buff 先于直伤、不做自动攻击。四条都靠世界可观察的读数（伤害账 / 量谱 / 威力分表），
 /// 不引入新的生产代码路径。
 /// </summary>
@@ -49,7 +49,7 @@ public sealed class B1aSemanticsTests
     }
 
     /// <summary>
-    /// 成功提交的直伤与量谱在**提交那一刻**就已落账；下一帧不会补结算。
+    /// 成功提交的直伤与量谱在提交那一刻就已落账；下一帧不会补结算。
     /// （世界的 `DamageEvents` / `TotalDamageDealt` / `TryReadGauge` 就是它的事件账；
     /// 没有逐伤害事件的 `AtMs` 流，所以断言"提交后立刻可见、Advance 不变"。）
     /// </summary>
@@ -115,9 +115,9 @@ public sealed class B1aSemanticsTests
     }
 
     /// <summary>
-    /// 诊断账里**直伤与 DoT 都记**，靠 `IsDot` 分开（§4.4 ⑤）。
+    /// 诊断账里直伤与 DoT 都记，靠 `IsDot` 分开。
     ///
-    /// 原先只记 DoT 跳，于是"世界打了这一发直伤吗"在报告里无从回答，`critical-mapping` 的分母恒为 0。
+    /// 只记 DoT 跳时，"世界打了这一发直伤吗"在报告里无从回答，`critical-mapping` 的分母恒为 0。
     /// 这条测试钉住补上的那一半：直伤进账、`IsDot` 是假、`SourceId` 是动作 id 原样（不是状态 id）。
     /// </summary>
     [Fact]
@@ -140,7 +140,7 @@ public sealed class B1aSemanticsTests
         // 直伤的 `SourceId` 与日志 `ability.guid` 同一个空间：就是动作 id 本身。
         Assert.Contains(direct, entry => entry.SourceId == BurstShot);
         Assert.All(direct, entry => Assert.Contains(entry.SourceId, new[] { BurstShot, CausticBite }));
-        // DoT 跳的 `SourceId` 是**状态 id 本身**（世界的状态机以它为键）；日志侧 `ability.guid`
+        // DoT 跳的 `SourceId` 是状态 id 本身（世界的状态机以它为键）；日志侧 `ability.guid`
         // 是 `1_000_000 + statusId`，那笔偏移在训练器的对账器里补，不在世界里伪造。
         Assert.All(dots, entry => Assert.Contains(entry.SourceId, new[] { 1_200u, 1_201u }));
         Assert.All(world.DamageLog, entry => Assert.True(entry.AtMs >= 0));
@@ -158,8 +158,7 @@ public sealed class B1aSemanticsTests
     /// ① 只认"此刻挂着" ⇒ 世界比日志早 1.2 s 到期（日志的 `applydebuff` 比 `cast` 晚
     /// 1 241–1 332 ms），那一发 Iron Jaws 落进缝里就既不铺也不续，此后整场再无 DoT
     /// —— 实测 `fQrtxmF2LpcKJYPj-f4` 因此丢掉 138 秒的 DoT。
-    /// ② 干脆不看 `RefreshOnly` ⇒ 重开 `docs/ai-acr/negative-results.md` §29.5 的
-    /// "没 DoT 时打 Iron Jaws 白送两条 45 秒 DoT"。
+    /// ② 不看 `RefreshOnly` ⇒ 允许"没 DoT 时打 Iron Jaws 白送两条 45 秒 DoT"。
     /// </para>
     /// </summary>
     [Fact]
@@ -187,9 +186,9 @@ public sealed class B1aSemanticsTests
     }
 
     /// <summary>
-    /// 两条 DoT 由**同一个技能**在同一刻施加（`CausticBite` 一次铺 1200，`StormBite` 一次铺 1201），
+    /// 两条 DoT 由同一个技能在同一刻施加（`CausticBite` 一次铺 1200，`StormBite` 一次铺 1201），
     /// 于是它们的 45 秒也在同一刻到点、在同一趟 `AdvanceStatuses` 里先后被移除。
-    /// 宽限必须**两条都认**，而不是只认最后移除的那一条。
+    /// 宽限必须两条都认，而不是只认最后移除的那一条。
     ///
     /// <para>
     /// 只留一格时的症状很偏：两条 DoT 的窗口数一模一样（实测 lindwurm 各 205），
@@ -249,9 +248,9 @@ public sealed class B1aSemanticsTests
         world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
         world.DeclareProcScript(withScriptedHawksEye
             ? new SimulatedProcScript(hawksEyeAfterWeaponUse: [1])
-            // 对照组**也必须声明脚本**：R1.2 之后"空脚本"不再等于"第一次不给"，
+            // 对照组也必须声明脚本："空脚本"不等于"第一次不给"，
             // 而是落到 35% 的概率采样上，第一发就有三成概率挂上鹰眼（那会把 2× 的比值搅掉）。
-            // 脚本只列第 2 次武器技能 ⇒ 第一发确定不挂。脚本声明的接缝**只**按脚本判，
+            // 脚本只列第 2 次武器技能 ⇒ 第一发确定不挂。脚本声明的接缝只按脚本判，
             // 概率采样那条路根本不进入，于是两组的第一发都是"没有鹰眼"。
             : new SimulatedProcScript(hawksEyeAfterWeaponUse: [2]));
         world.SetEntities([Dummy(7)]);

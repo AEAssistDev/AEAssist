@@ -14,7 +14,7 @@ namespace AEAssist4.BardAI.Trainer.Diagnostics;
 /// <summary>
 /// 诊断用策略宿主：决策规则与 <see cref="LearnedPolicyRotationHost"/> 逐条相同（合法集、argmax 并列取小下标、
 /// NONE 仅 oGCD 车道、目标与 WeaveTiming.Asap），额外提供（a）特征维置零（Q3 消融，训练与闭环同步置零）
-/// （b）按 <see cref="BardAction"/> 统计施放意图次数（Q1）。生产与 p2-train / p2-dagger 路径不引用本类。
+/// （b）按 <see cref="BardAction"/> 统计施放意图次数。生产与 p2-train / p2-dagger 路径不引用本类。
 /// </summary>
 public sealed class P2DiagPolicyHost : IRotationCallbackHost
 {

@@ -1,5 +1,5 @@
 using System.Reflection;
-using AEAssist4.BardAI.Data.Alignment;
+using AEAssist4.CombatRoutine.DataPipeline.Alignment;
 using AEAssist4.Simulation;
 using Xunit;
 

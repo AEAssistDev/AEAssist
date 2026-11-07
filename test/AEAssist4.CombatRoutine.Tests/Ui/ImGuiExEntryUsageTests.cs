@@ -3,14 +3,14 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// **每个 ImGuiEx primitives 入口都必须在 Core 里有真实调用点。**
+// 每个 ImGuiEx primitives 入口都必须在 Core 里有真实调用点。
 //
 // 这条网兑的是铺开计划 R2 那条硬规矩（"每个入口先有调用点再写"）：本库已经吃过一次
 // "写了没人用"的亏——`StackAudit` 的 8 个 `Push*/Pop*` 全仓零调用，于是"DEBUG 检测栈不平衡"
 // 这份能力恒真，S17 才把它整个删掉。S18 补原语时用同一条规矩筛掉了计划里的 4 个入口
 // （理由写在 `src/AEAssist4.ImGuiEx/AGENTS.md` 的「故意没写的入口」表里）。
 //
-// 判据是**反射 + 扫源码文本**：反射拿到 `Primitives` 命名空间下所有公开静态方法，
+// 判据是反射 + 扫源码文本：反射拿到 `Primitives` 命名空间下所有公开静态方法，
 // 再到 `src/AEAssist4` 里找 `TypeName.MethodName(`。不扫测试/模拟器——入口是给产品代码用的，
 // 只有测试调它等于没有调用点（那种情况应该连入口一起删）。
 //

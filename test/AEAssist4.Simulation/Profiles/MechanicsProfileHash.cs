@@ -6,15 +6,15 @@ namespace AEAssist4.Simulation;
 
 /// <summary>
 /// 技能表的规范哈希：把整张 <see cref="SimulatedActionSpec"/> 表（含前提、施加状态、量谱效果、消耗）
-/// 序列化成**固定文本**，再取 SHA-256。
+/// 序列化成固定文本，再取 SHA-256。
 /// <para>
 /// 它解决的是"机制 profile 描述的还是不是这张表"：研究资料里写的复唱/等级/威力如果和代码脱节，
-/// 哈希就先对不上，而不是等到训练读数异常才有人怀疑。**动作按 `ActionId` 排序**，同一张表换声明顺序
+/// 哈希就先对不上，而不是等到训练读数异常才有人怀疑。动作按 `ActionId` 排序，同一张表换声明顺序
 /// 不改变哈希；数字一律按 invariant 文化格式化、浮点写 IEEE 位模式——否则 `sv-SE` 的负号是 U+2212，
 /// 同一张表会算出两个哈希。
 /// </para>
 /// <para>
-/// **范围只有动作表**：`BardGaugeRules` / `BardDamageModifiers` / `BardRateModifiers` /
+/// 范围只有动作表：`BardGaugeRules` / `BardDamageModifiers` / `BardRateModifiers` /
 /// `BardPotencyScalings` / `BardLinearPotencyScalings` / `BardHitScalings` 与世界的实现
 /// （`Advance` 顺序、快照时机）不在哈希内，由测试与真机 probe 负责。profile 的
 /// `unresolved` 与 `docs/contracts/mechanics.md` 写明了这条边界。
@@ -125,12 +125,12 @@ public static class MechanicsProfileHash
 
     private static void AppendStatuses(StringBuilder builder, IReadOnlyList<SimulatedAppliedStatus>? statuses)
     {
-        // `SimulatedAppliedStatus.Proc`（脚本路由标签）**故意不进哈希**：它只在声明了 `SimulatedProcScript`
+        // `SimulatedAppliedStatus.Proc`（脚本路由标签）故意不进哈希：它只在声明了 `SimulatedProcScript`
         // 时改变路由，没有脚本时机制走 `ProcPermille` 的概率采样——profile 描述的是缺省口径。
         // 改缺省采样率照样会经 `ProcPermille` 进来。
-        // **R1.2 换了字段**：`EveryNthUse`（"每第 N 次"的确定性节拍）被 `ProcPermille`（真概率）取代，
-        // 于是 `tableHash` 跟着变一次——那是真实的机制变更，不是哈希实现对不上。旧的 research profile
-        // 会因此判"过期"，这是对的：它描述的世界已经不存在了。
+        // 字段从 `EveryNthUse`（"每第 N 次"的确定性节拍）换成 `ProcPermille`（真概率），
+        // `tableHash` 跟着变——这是真实的机制变更，不是哈希实现对不上。旧 profile
+        // 判"过期"是对的：它描述的世界已经不存在了。
         builder.Append('[');
         if (statuses is not null)
         {

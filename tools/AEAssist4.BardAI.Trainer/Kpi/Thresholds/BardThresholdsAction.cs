@@ -18,7 +18,7 @@ internal sealed class BardThresholdsAction
     public string Direction { get; init; } = string.Empty;
 
     /// <summary>
-    /// 单位取**该动作行自己的**单位，不一定等于父指标：`first-use-offset` 指标行是 `count`（违规次数），
+    /// 单位取该动作行自己的单位，不一定等于父指标：`first-use-offset` 指标行是 `count`（违规次数），
     /// 逐动作行是 `ms`（首发偏移毫秒）。其余指标两者一致。
     /// </summary>
     public string Unit { get; init; } = string.Empty;

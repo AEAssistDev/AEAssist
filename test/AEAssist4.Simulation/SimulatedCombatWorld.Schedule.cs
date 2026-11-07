@@ -5,12 +5,12 @@ namespace AEAssist4.Simulation;
 
 // 外部时间轴（`FightSchedule`）在世界里的落地：全局窗口、目标生命周期与 DoT 黑名单。
 //
-// 为什么放进世界而不是放在推演循环里：这些事实有**两条**消费路径——帧（策略看见的事实）与
+// 为什么放进世界而不是放在推演循环里：这些事实有两条消费路径——帧（策略看见的事实）与
 // 提交（`TryUseAction` 的判定）。如果推演循环自己在外面记"这一秒该不该打"，帧与提交就会各有一份
 // 判断，那正是"同一件事两个答案"。放在世界里，`Advance` 一次落地，两条路径读的是同一份。
 public sealed partial class SimulatedCombatWorld
 {
-    // 目标表与黑名单都是**这一场**的声明，规模很小；用定长数组而不是集合，与世界的其余存储同一条口径。
+    // 目标表与黑名单都是这一场的声明，规模很小；用定长数组而不是集合，与世界的其余存储同一条口径。
     private const int TimelineTargetCapacity = 16;
     private const int DotBlacklistCapacity = 32;
     // 时间轴目标没有声明血量时的兜底。它只影响 `ApplyDamage` 能不能把目标打死；
@@ -36,24 +36,24 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>当前时刻所处的窗口。</summary>
     public FightWindow CurrentWindow => _window;
 
-    /// <summary>从 <see cref="SetSchedule"/> 起累计的**被迫空转**时长（不可选中 + 锁行动 + 死亡）。</summary>
+    /// <summary>从 <see cref="SetSchedule"/> 起累计的被迫空转时长（不可选中 + 锁行动 + 死亡）。</summary>
     public long ForcedIdleMs => _forcedIdleMs;
 
-    /// <summary>从 <see cref="SetSchedule"/> 起累计的**伤害作废**时长（免疫窗口）。</summary>
+    /// <summary>从 <see cref="SetSchedule"/> 起累计的伤害作废时长（免疫窗口）。</summary>
     public long InvulnerableMs => _invulnerableMs;
 
-    /// <summary>时间轴目标表在**此刻**的投影（按声明顺序）。</summary>
+    /// <summary>时间轴目标表在此刻的投影（按声明顺序）。</summary>
     public ReadOnlySpan<WorldTimelineTarget> TimelineTargets =>
         _timelineTargetViews.AsSpan(0, _timelineTargetCount);
 
     /// <summary>无法施加 DoT 的 DataId 列表（声明顺序）。</summary>
     public ReadOnlySpan<uint> DotBlacklist => _dotBlacklist.AsSpan(0, _dotBlacklistCount);
 
-    // ── 复活边与恢复窗（S7 的验收口径）──────────────────────────────
+    // ── 复活边与恢复窗 ─────────────────────────────────────────────
     //
-    // 策略是**无状态**的，所以"复活后多快恢复"不能从包里的任何状态量起：复活那一刻它和刚进场
+    // 策略是无状态的，所以"复活后多快恢复"不能从包里的任何状态量起：复活那一刻它和刚进场
     // 时一样，手上只有帧。唯一知道死亡窗口什么时候结束的是世界，于是恢复的锚点只能是这里的
-    // **复活边**，不是任何 package state。
+    // 复活边，不是任何 package state。
     /// <summary>最近一次复活（`PlayerDead` 窗口结束）的世界时刻；0 = 这一场没死过（或还没复活）。</summary>
     public long LastResurrectionAtMs { get; private set; }
 
@@ -61,15 +61,15 @@ public sealed partial class SimulatedCombatWorld
     public int ResurrectionCount { get; private set; }
 
     /// <summary>
-    /// 复活后 <see cref="RecoveryWindowMs"/> 内落下的**原始威力**：与 `TotalPotency` 同口径
+    /// 复活后 <see cref="RecoveryWindowMs"/> 内落下的原始威力：与 `TotalPotency` 同口径
     /// （不含增伤/暴击，DoT 每跳也算），只统计复活边之后的那 30 秒。
     /// </summary>
     public double PostResurrectionPotency { get; private set; }
 
-    /// <summary>复活后 <see cref="RecoveryWindowMs"/> 内**成功提交**的 GCD 数（oGCD 与道具不算）。</summary>
+    /// <summary>复活后 <see cref="RecoveryWindowMs"/> 内成功提交的 GCD 数（oGCD 与道具不算）。</summary>
     public int PostResurrectionGcds { get; private set; }
 
-    /// <summary>复活后的恢复窗口长度：计划里 S7 的验收口径就是 30 秒。</summary>
+    /// <summary>复活后的恢复窗口长度：验收口径 30 秒。</summary>
     public const long RecoveryWindowMs = 30_000;
 
     /// <summary>玩家此刻是否被锁行动（含死亡窗口）。</summary>
@@ -79,7 +79,7 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>目标此刻是否免疫（能打，但伤害不成立）。</summary>
     public bool IsTargetInvulnerable => (_window & FightWindow.Invulnerable) != 0;
 
-    /// <summary>累计**能正常输出**的时长。</summary>
+    /// <summary>累计能正常输出的时长。</summary>
     public long ActiveMs => _clock.ElapsedMs - _forcedIdleMs;
 
     /// <summary>
@@ -153,8 +153,8 @@ public sealed partial class SimulatedCombatWorld
         return false;
     }
 
-    // 每次推进之后落一次窗口与目标生命周期。放在其余演化步骤**之前**：这一步里的 DoT 跳伤与复唱读到的是
-    // 同一个"这 100ms 能不能打、这个目标还在不在"。跨窗口边界的那一步按**推进后**的时刻取值（最多偏一步）。
+    // 每次推进之后落一次窗口与目标生命周期。放在其余演化步骤之前：这一步里的 DoT 跳伤与复唱读到的是
+    // 同一个"这 100ms 能不能打、这个目标还在不在"。跨窗口边界的那一步按推进后的时刻取值（最多偏一步）。
     private void AdvanceSchedule(long fromMs, long toMs)
     {
         if (_schedule.Segments.Count > 0)
@@ -170,7 +170,7 @@ public sealed partial class SimulatedCombatWorld
         AdvanceTimelineTargets(toMs);
     }
 
-    // 这个时刻是否落在**最近一次复活**之后的恢复窗里：半开区间
+    // 这个时刻是否落在最近一次复活之后的恢复窗里：半开区间
     // `[LastResurrectionAtMs, LastResurrectionAtMs + RecoveryWindowMs)`。两本恢复账共用这一个判据，
     // 否则"威力算进去了、GCD 没算"这种错只会让读数偏小，没有任何断言会红。
     private bool InRecoveryWindow(long atMs) =>
@@ -178,9 +178,9 @@ public sealed partial class SimulatedCombatWorld
         && atMs >= LastResurrectionAtMs
         && atMs - LastResurrectionAtMs < RecoveryWindowMs;
 
-    // 窗口落地的**唯一**一处：
-    //   * 死亡 → 锁行动之外，**进入窗口的那一刻**清掉玩家身上的状态、把量谱打回初值（复唱不动）；
-    //   * 不可选中 → 对**非时间轴**的敌对实体翻转可选中位（时间轴目标由目标自己的区间决定）；
+    // 窗口落地的唯一一处：
+    //   * 死亡 → 锁行动之外，进入窗口的那一刻清掉玩家身上的状态、把量谱打回初值（复唱不动）；
+    //   * 不可选中 → 对非时间轴的敌对实体翻转可选中位（时间轴目标由目标自己的区间决定）；
     //   * 免疫与锁行动 → 只翻世界自己的窗口位，由 `DealDamage` / `IsReady` / `TryUseAction` 读。
     //
     // 时间轴目标的可选中由 `AdvanceTimelineTargets` 每次推进重算：全局窗口只是它的一个输入，
@@ -193,14 +193,14 @@ public sealed partial class SimulatedCombatWorld
         if (isDead && !wasDead)
         {
             // "死亡清 buff、不清 CD"：玩家记录翻成死亡（帧与 `IsPlayerDead` 读的是同一条），
-            // 状态与量谱归零，**复唱表一个字不动**。
+            // 状态与量谱归零，复唱表一个字不动。
             _player = _player with { IsDead = true };
             ClearPlayerStatuses();
             ResetGaugeToStart();
         }
         else if (wasDead && !isDead)
         {
-            // 复活。buff 早已被清掉，**没有"复活送 buff"这回事**——重新起手是策略的活。
+            // 复活。buff 早已被清掉，没有"复活送 buff"这回事——重新起手是策略的活。
             _player = _player with { IsDead = false };
             // 复活边：恢复窗从这里开始量（策略无状态，只有世界知道这条边在哪）。
             LastResurrectionAtMs = _clock.ElapsedMs;
@@ -401,7 +401,7 @@ public sealed partial class SimulatedCombatWorld
     }
 
     // 消失/死亡都走这一条：目标身上的 DoT 立刻停下（下一跳之前状态已经不在表里），当前目标换到
-    // 下一个还能打的时间轴焦点；没有就清空。**玩家身上的状态不受影响**——死的是目标，不是玩家。
+    // 下一个还能打的时间轴焦点；没有就清空。玩家身上的状态不受影响——死的是目标，不是玩家。
     private void RemoveTimelineTargetEntity(ref TimelineTargetRuntime runtime, long? atMs = null)
     {
         if (runtime.ObjectId != 0)
@@ -485,11 +485,11 @@ public sealed partial class SimulatedCombatWorld
                || (target.DespawnMs is { } despawn && atMs >= despawn);
     }
 
-    // 某个时刻**这一个目标自己**是否打不到。与 `IsTimelineTargetGoneAt` 的分工：那个管"目标不在"
+    // 某个时刻这一个目标自己是否打不到。与 `IsTimelineTargetGoneAt` 的分工：那个管"目标不在"
     // （死亡/未出现/已离场），这个管"目标在、但这一刻选不中"。
     //
     // m2s 是这条判据的来由：两个 boss 各有独立的不可选中区间，互相错开。诗人在 Red Hot 升空的
-    // [89570,152836) 里对它 0 次命中、同时对 Deep Blue 81 次命中——一份**全局**窗口给不出这个答案，
+    // [89570,152836) 里对它 0 次命中、同时对 Deep Blue 81 次命中——一份全局窗口给不出这个答案，
     // 它只能把两个 boss 一起关掉。时间轴契约里 `TimelineTarget.Targetable` 本来就是为目标各自准备的；
     // 在那之前 DoT 跳伤只查全局窗，于是目标升高之后仍在跳。
     //

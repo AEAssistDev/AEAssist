@@ -1,4 +1,4 @@
-using AEAssist4.BardAI.Data.Top20;
+using AEAssist4.CombatRoutine.DataPipeline.Top20;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;

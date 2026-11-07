@@ -2,15 +2,15 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Simulation;
 
-// 一次量谱变更的**声明**。
+// 一次量谱变更的声明。
 //
-// 它是声明不是规则：世界照着改量谱，**不解释"为什么"**。世界这一侧的代码只认识"给某个字段设一个值"
+// 它是声明不是规则：世界照着改量谱，不解释"为什么"。世界这一侧的代码只认识"给某个字段设一个值"
 // "按增量改某个字段"这几种操作，不认识"诗人"——"哪个技能该改成什么"是内容，由技能表与累积规则表给出
 // （判据与 `AppliedStatuses` 完全一致：世界照着 id、时长、层数挂状态，它不知道那个状态叫什么）。
 //
-// **字段是数据不是形状**：`Field` 是 `SimulatedGaugeField`（世界只当它是身份与显示名），
+// 字段是数据不是形状：`Field` 是 `SimulatedGaugeField`（世界只当它是身份与显示名），
 // "这个字段落在载荷的哪个槽位、怎么读怎么写"是 `JobGaugeModel` 的实现里的事。所以加一个新职业
-// 要动的是那个实现与这份声明，**不是**世界里的判定代码。
+// 要动的是那个实现与这份声明，不是世界里的判定代码。
 public readonly record struct SimulatedGaugeEffect(
     // 这次效果做什么。
     SimulatedGaugeEffectKind Kind,

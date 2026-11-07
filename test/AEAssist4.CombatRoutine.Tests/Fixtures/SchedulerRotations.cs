@@ -6,10 +6,10 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 调度器测试的 rotation 替身（S16，13 个，从 `CombatSchedulerTests` 提出）。
+// 调度器测试的 rotation 替身（13 个，从 `CombatSchedulerTests` 提出）。
 //
 // 基类是 `Rotation`：默认"每帧给同一个意图 + plan 永远 Wait"，其余 12 个各改一处行为
-// （计数、按脚本吐 plan 步骤、抛异常、只 Wait、命名命令重复…）。**它们不是同一个替身的不同参数**——
+// （计数、按脚本吐 plan 步骤、抛异常、只 Wait、命名命令重复…）。它们不是同一个替身的不同参数——
 // 每一条用的是一个具体的行为差异，合并成"一个可配置的 Rotation"会让"这条用例到底在测哪个差异"消失。
 
 internal class TestRotation(ActionIntent intent) : IRotationCallbackHost
@@ -44,7 +44,7 @@ internal sealed class PlanRotation(IReadOnlyList<PlanStepResult> results, bool t
     }
 }
 
-// 提交排序测试用：plan 那一步与 resolver 链**同时**给得出意图，才测得了"谁先出"。
+// 提交排序测试用：plan 那一步与 resolver 链同时给得出意图，才测得了"谁先出"。
 // 副作用是两条脚本各自独立推进：plan 侧耗尽后一直等待，resolver 侧耗尽后不再决策。
 internal sealed class PlanAndResolverRotation(
     IReadOnlyList<PlanStepResult> planResults,

@@ -5,15 +5,15 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// `--bard-smoke` 的起手前置：**一个 ACR 包都没加载时必须非零退出**。
+// `--bard-smoke` 的起手前置：一个 ACR 包都没加载时必须非零退出。
 //
 // 这条命令以前在这里是无声的：缺包时 `BardScenarioController.Attach` 只写一句 `LastOperation`、不抛，
 // 十个场景于是退回"当前选中的 rotation"（`<none>`）全部安静跑完——退出码 0、stdout 与 stderr 都是空的。
 // 它就在发布门禁里（`docs/combat-routine-release-baseline.md` 第 3 步），而那个绿灯不证明包在：
 // 把 `Output/ACR/` 清空逐条实跑时，另外两条模拟器命令都非零退出并点名缺哪个包，只有它照样 exit 0。
 //
-// **判据是加载状态，不是动作数**。所以这里钉的是"`LoadedRotations` 为空 → 抛"以及它的反面
-// "有包在 → 不抛"：包在、某个场景本来就无事可做是**合法结果**，正是这条命令要覆盖的形状，
+// 判据是加载状态，不是动作数。所以这里钉的是"`LoadedRotations` 为空 → 抛"以及它的反面
+// "有包在 → 不抛"：包在、某个场景本来就无事可做是合法结果，正是这条命令要覆盖的形状，
 // 按"提交了几个动作"判会把它一起变成红的。判定逻辑在 `BardSmokeCheck.RequireLoadedPackages`，
 // 窗口那条路每帧调的就是它（`SimulatorWindow.OnRenderFrame` 的 `--bard-smoke` 分支）。
 public class BardSmokeCheckTests
@@ -55,7 +55,7 @@ public class BardSmokeCheckTests
         Assert.Contains("AEAssist.ACR.BardAI=Failed/entry assembly missing", error.Message, StringComparison.Ordinal);
     }
 
-    // 反面：**有包在就不许抛**。这一半不是陪衬——把前置写成"永远抛"能让上面两条全绿，而那样
+    // 反面：有包在就不许抛。这一半不是陪衬——把前置写成"永远抛"能让上面两条全绿，而那样
     // `--bard-smoke` 就再也跑不了了。合法的那种形状（包在、某个场景无事可做）也落在这一半里：
     // 判据只看加载状态，不看场景跑出什么。
     [Fact]

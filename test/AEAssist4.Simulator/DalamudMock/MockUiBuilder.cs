@@ -54,9 +54,9 @@ public class MockUiBuilder : IUiBuilder
     public void NotifyOpenMainUi() => OpenMainUi?.Invoke();
 
     // 当前挂在 `IUiBuilder.Draw` 上的订阅者数量，以及"某个具体的处理器在不在表上"。
-    // 它们是"一次 `NotifyDraw()` 会画到哪些东西"的**唯一可断言面**：无头进程里没有 ImGui context，
+    // 它们是"一次 `NotifyDraw()` 会画到哪些东西"的唯一可断言面：无头进程里没有 ImGui context，
     // 真去 invoke 一次就是进程级访问违例（`WindowSystem.Draw` 第一句就碰 ImGui），所以只能问订阅表本身。
-    // `GetInvocationList()` 每次调用都新分配一个数组，所以这两个成员**只给测试用**，不进每帧路径。
+    // `GetInvocationList()` 每次调用都新分配一个数组，所以这两个成员只给测试用，不进每帧路径。
     public int DrawSubscriberCount => Draw?.GetInvocationList().Length ?? 0;
 
     public bool HasDrawSubscriber(Delegate handler)

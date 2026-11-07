@@ -29,12 +29,12 @@ public enum BardSimulatorScenario : byte
 
 // Bard 场景控制器：选场景、给世界做一次 setup、注入一次交互。
 //
-// 它**不实现任何 MemApi 接口**。帧由 `SimulatedCombatWorld` 提供，动作机制也在那里——以前这里同时实现
+// 它不实现任何 MemApi 接口。帧由 `SimulatedCombatWorld` 提供，动作机制也在那里——以前这里同时实现
 // `ICombatFrameSnapshotSource` 与 `IMemApiAction`，帧与动作各算各的，"提交之后帧里看到什么"与
 // "提交之后 IsReady 返回什么"没有共同的真相来源，那正是动作后果进世界要修掉的东西。
 //
-// 场景在这里降级为 **setup**：它给世界铺初值（玩家/遭遇/实体/队伍/状态/量谱），并注入一次交互。
-// **技能表不归它**——那是环境持有的那一份（`SimulatedActionSpecs.BardDefaults`），场景能改的只有状态。
+// 场景在这里降级为 setup：它给世界铺初值（玩家/遭遇/实体/队伍/状态/量谱），并注入一次交互。
+// 技能表不归它——那是环境持有的那一份（`SimulatedActionSpecs.BardDefaults`），场景能改的只有状态。
 // 它不引入另一份常量表，也不再自己造帧数据或回答任何"能不能用"。时间同理——
 // 这里没有第二个 `_nowMs`，`Advance` 只是转发。
 public sealed class BardScenarioController
@@ -43,7 +43,7 @@ public sealed class BardScenarioController
     // 渲染帧数与模拟时间无关。
     public const long DefaultAdvanceMs = 100;
 
-    // `--combat-run` 跑道的**回归等级**。基线那组计数（GCD 48 / oGCD 28 / 动作 17 种 / 合计 76 发）
+    // `--combat-run` 跑道的回归等级。基线那组计数（GCD 48 / oGCD 28 / 动作 17 种 / 合计 76 发）
     // 是在这一级测出来的：世界默认的 90 级会锁住 92 级的 heartbreak-shot，于是 oGCD 少 10 发、
     // 用过的动作少 2 种——2026-10-18 复核这条红时实测（同一份代码在 90 级稳定读出 18/15/66）。
     // `--level=N` 仍然覆盖它：那是等级门的调试路径，数字会变，不是回归路径。
@@ -53,7 +53,7 @@ public sealed class BardScenarioController
     // 那唯一一份共享 spec（4级巧力之宝药 49235，与 `MockMemApiData.DexterityPotionItemId` 同一瓶；
     // 1500ms 动画锁 + 状态 49 的 ×1.10/30s 增伤 + 270 秒 HQ 复唱）。真机上这一步是宿主按玩家职业
     // 与用户设置解析，模拟环境里没有那份配置，于是由环境声明一次——这也让药水那条路径在模拟器里
-    // 是活的，而不是永远"解析不出"。**不许再自己拼一条**：训练器 `TrainingWorld.Create` 引用的是
+    // 是活的，而不是永远"解析不出"。不许再自己拼一条：训练器 `TrainingWorld.Create` 引用的是
     // 同一份，两条跑道漂了就是"训练/验证两个世界"。
     private static readonly SimulatedActionSpec PotionSpec = SimulatedActionSpecs.BardPotion;
 
@@ -92,7 +92,7 @@ public sealed class BardScenarioController
     public void SetLevelOverride(byte? level)
     {
         _levelOverride = level;
-        // 落值时就写一次世界，不等第一次 `Select`：起手（面板还没选场景）与**从不** `Select` 的路径
+        // 落值时就写一次世界，不等第一次 `Select`：起手（面板还没选场景）与从不 `Select` 的路径
         // （`--combat-smoke`）都靠这一下，否则 `--level=50` 起手显示的是 90 级。
         // `ApplyScenarioToWorld` 里 `Reset()` 之后那次才是权威路径（`Reset()` 会把玩家打回默认），
         // 这里只是把它提前一次。
@@ -149,7 +149,7 @@ public sealed class BardScenarioController
     /// "爆发开 + DoT 开"。
     ///
     /// <para>
-    /// 为什么需要它：面板是**持久化**的（`%TEMP%/AEAssist4Sim/.../rotation-control-panel.json`），
+    /// 为什么需要它：面板是持久化的（`%TEMP%/AEAssist4Sim/.../rotation-control-panel.json`），
     /// 而 `SettingsHotkeyTimeline` 场景会真的把 `dots.off` 落盘。跑过那条场景之后，之后每一场
     /// 无头推演都带着"DoT 关"开局，表现在读数上就是"整场 DoT 威力 0、伶牙俐齿一次不用"——
     /// 看起来像策略退化，其实是被上一场的持久化设置关掉了。这是原来 `mode.aoe` 那条坑的同款，
@@ -183,21 +183,21 @@ public sealed class BardScenarioController
     private void ApplyScenarioToWorld(BardSimulatorScenario scenario)
     {
         _world.Reset();
-        // 等级覆盖**每次**都要在 `Reset()` 之后重新施加：`Reset()` 会把玩家打回 `SimulatedPlayer.Default`
+        // 等级覆盖每次都要在 `Reset()` 之后重新施加：`Reset()` 会把玩家打回 `SimulatedPlayer.Default`
         // 的 90 级。漏这一行不会报错，只是切场景之后静默走另一条分支（`--level=50` 悄悄变回 90），
         // 所以 `LevelOverrideSurvivesScenarioSelection` 钉着这条。
         if (_levelOverride is { } level) _world.SetPlayerLevel(level);
         _world.SetSkillSpeed(_skillSpeedOverride);
         _world.SetSpellSpeed(_spellSpeedOverride);
         ApplyCombatStats();
-        // 技能表是**环境那一份**（`SimulatedActionSpecs.BardDefaults`），场景不各声明一份：它就是模拟环境
+        // 技能表是环境那一份（`SimulatedActionSpecs.BardDefaults`），场景不各声明一份：它就是模拟环境
         // 版的 Lumina `Action` 表，表里的行不随战斗变，环境按 id 查行——场景能改的始终只有状态。
         // 药水也在这一份里：模拟器替用户挑的那瓶（`PotionSpec`）同样属于环境，不属于某个场景。
-        // 语义没变：**不在表里的动作仍然打不出去**，漏了照样当场可见（面板会报出动作 id 与原因）。不过
+        // 语义没变：不在表里的动作仍然打不出去，漏了照样当场可见（面板会报出动作 id 与原因）。不过
         // 经场景 setup 已经产生不了"漏"了——每个场景按构造声明的是同一张表；这条路径今天只在 rotation
         // 提交了一个表外 id 时才走得到。
         _world.DeclareRange([.. SimulatedActionSpecs.BardDefaults, PotionSpec]);
-        // 量谱规则/增伤/分段威力/段数/暴击直击节拍：**每个场景都要铺**。以前只有 `--combat-run` 铺它们，
+        // 量谱规则/增伤/分段威力/段数/暴击直击节拍：每个场景都要铺。以前只有 `--combat-run` 铺它们，
         // 于是交互模式下（用户点开任意场景）灵魂之声永远攒不起来、Apex 永远按 140 打——循环在真机上成立、
         // 在模拟器里不成立，而这不会报错，只会让面板上的读数看起来"怪"。
         DeclareBardEnvironment();
@@ -248,16 +248,16 @@ public sealed class BardScenarioController
         // PostOpener 场景再往前铺一步：开场爆发刚打完 20 秒。上面公共那一份已经把单目标布局与目标身上
         // 那两条 DoT 铺好了（"打到一半"本来就有 DoT 在跳），这里只补这个时点特有的那几项。
         //
-        // 铺的是**起手那几发**——`src/AEAssist.ACR.BardAI/Runtime/BardAiPlans.cs` 的开场序列里一起交出去的
+        // 铺的是起手那几发——`src/AEAssist.ACR.BardAI/Runtime/BardAiPlans.cs` 的开场序列里一起交出去的
         // Battle Voice / Wanderer's Minuet / Radiant Finale / 药水 / Raging Strikes，加上爆发窗口里那一发
         // Barrage。差任何一个，这个场景就不诚实：拿它调循环会看到某个本该在复唱里的技能脱节地开出去。
         // Wanderer's Minuet 不铺复唱，而是铺成"正在唱"——它在那一刻交出去，此刻的后果就是歌在生效。
         //
-        // 铺的是**状态不是历史**：`ActionRequests`、动作序号与 `LastActionId` 都不动，所以 ACR 侧基于历史
+        // 铺的是状态不是历史：`ActionRequests`、动作序号与 `LastActionId` 都不动，所以 ACR 侧基于历史
         // 的读数（`RecentlyUsedAction`）在这个场景里读不到那段爆发——这是 `PutOnRecast` 注释里记下的
         // 那处可预期差异。
         //
-        // 只铺技能表里**真能出手**的那几个：refulgent-arrow / shadowbite / blast-arrow / resonant-arrow /
+        // 只铺技能表里真能出手的那几个：refulgent-arrow / shadowbite / blast-arrow / resonant-arrow /
         // radiant-encore 这五个的 proc 供给（HawksEye 3861 / Blast Arrow Ready 2692 / Resonant Arrow Ready 3862 /
         // Radiant Encore Ready 3863 / 纷乱箭 128）现在由 burst-shot、barrage、apex-arrow、radiant-finale 施加
         // （见 `BardDefaults`），但本场景没有提交过那几发——所以它们的门此刻仍是关的，围着它们写断言
@@ -272,7 +272,7 @@ public sealed class BardScenarioController
             // 药水的复唱走另一张表（道具的复唱是普通倒计时，不留充能记录），所以要单独铺。
             _world.PutItemOnRecast(MockMemApiData.DexterityPotionItemId, ParkedBurstElapsedMs);
             // 歌已经唱起来：Wanderer's Minuet 剩 20 秒、诗心 1 层、灵魂之声 60。
-            // 剩余时间**故意取一个与世界默认量谱不同的值**（默认是 30 秒、诗心 2、灵魂之声 80），测试才分得出
+            // 剩余时间故意取一个与世界默认量谱不同的值（默认是 30 秒、诗心 2、灵魂之声 80），测试才分得出
             // "这里铺过"与"这里没铺、读到的是默认那份"。
             _world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
                 new BardGauge(BardSong.WanderersMinuet, 20_000, 1, 60, BardCoda.None, BardCoda.None, BardCoda.None)));
@@ -290,7 +290,7 @@ public sealed class BardScenarioController
         _world.DeclarePotencyScalings([.. SimulatedActionSpecs.BardPotencyScalings]);
         _world.DeclareLinearPotencyScalings([.. SimulatedActionSpecs.BardLinearPotencyScalings]);
         _world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
-        // 队伍抽象与训练器**同一份**（`TrainingWorld.Create`）：模拟器/训练器是两条验证跑道，
+        // 队伍抽象与训练器同一份（`TrainingWorld.Create`）：模拟器/训练器是两条验证跑道，
         // 铺的值不一样就会变成"训练/验证两个世界"，而这种事不会抛异常，只会让读数对不上。
         _world.DeclareParty(SimulatedPartySpec.Default);
     }
@@ -346,7 +346,7 @@ public sealed class BardScenarioController
 
     // ── `--combat-run` 的跑道 ────────────────────────────────────────
     //
-    // 120 秒连续推演要的是一份**从零开始的**战斗：量谱无歌、没有动作在复唱、没有待投递的历史。
+    // 120 秒连续推演要的是一份从零开始的战斗：量谱无歌、没有动作在复唱、没有待投递的历史。
     // 因此它不能复用某个场景的 setup（那些铺的是"打到一半"），得自己铺一遍。
     // 铺的都是世界里既有的事实，没有新增口子。
 
@@ -354,7 +354,7 @@ public sealed class BardScenarioController
     /// 给 `--combat-run` 铺跑道：清空世界 → 铺单目标战斗的实体/队伍/遭遇 → 声明整张技能表
     /// （环境那一份 + 模拟器替用户挑的那瓶药）与两条量谱累积规则 → 量谱清零。
     ///
-    /// **量谱刻意取"无歌、灵魂之声 0、诗心 0"，不是世界的 `DefaultGauge`**（那一份是
+    /// 量谱刻意取"无歌、灵魂之声 0、诗心 0"，不是世界的 `DefaultGauge`（那一份是
     /// "Wanderer's Minuet 已生效、剩余 30 秒、诗心 2、灵魂之声 80"）：从有歌起手就跳过了
     /// "无歌恢复"这条规则（`BardTriggerTable` 判 `ActiveSong == BardSong.None` 的那个分支），
     /// 而那条分支正是本推演要覆盖的起手路径。
@@ -386,18 +386,18 @@ public sealed class BardScenarioController
         // 玩家目标锁定在主目标上：生产循环的 DoT / 打击规则都要读当前目标。
         _world.SetCurrentTarget(MainTargetObjectId);
         _world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, default(BardGauge)));
-        // **铺一个"GCD 刚打出去"的起点**：把 GCD 复唱组铺成已过去 0 毫秒（= 剩余满格的 2500ms）。
+        // 铺一个"GCD 刚打出去"的起点：把 GCD 复唱组铺成已过去 0 毫秒（= 剩余满格的 2500ms）。
         //
-        // 这一格不是装饰。生产循环的**插槽窗口**（`ExecutionWindow.WeavesThatFit`）算的是
-        // `(GCD剩余 − 动画锁 − 延迟 − 余量) / 每插预算` 的**整数截断**：GCD 2500ms、预算 600ms、
-        // 延迟 80 + 余量 100 之下，只有 **GCD 剩余 > 780ms** 时它才非零。而从"复唱组的空条目"起手时
+        // 这一格不是装饰。生产循环的插槽窗口（`ExecutionWindow.WeavesThatFit`）算的是
+        // `(GCD剩余 − 动画锁 − 延迟 − 余量) / 每插预算` 的整数截断：GCD 2500ms、预算 600ms、
+        // 延迟 80 + 余量 100 之下，只有 GCD 剩余 > 780ms 时它才非零。而从"复唱组的空条目"起手时
         // `GetRemainingGCDMs()` 报 0（`RecastState.Full` 的 Elapsed = Total），窗口恒为 0——
-        // 于是"无歌恢复"触发规则请求的 `recovery.burst` 序列（`BardPlans.cs:104` 起，**第一步就是 oGCD**
-        // Wanderers Minuet）永远插不进去、plan 卡在第一步、**一个 GCD 都不出手**，整场推演 0 提交。
+        // 于是"无歌恢复"触发规则请求的 `recovery.burst` 序列（`BardPlans.cs:104` 起，第一步就是 oGCD
+        // Wanderers Minuet）永远插不进去、plan 卡在第一步、一个 GCD 都不出手，整场推演 0 提交。
         // 实测过：把这几行删掉，`--combat-run` 停在"GCD lane 一次都没成功提交过动作"。
         //
         // 铺成"刚打出去"之后，第一帧的 GCD 剩余就是满格 2500ms → 窗口开 → plan 的第一步当帧就能插。
-        // 铺的是**状态不是历史**：`ActionRequests`、动作序号与 `RecentlyUsedAction` 都不动
+        // 铺的是状态不是历史：`ActionRequests`、动作序号与 `RecentlyUsedAction` 都不动
         //（`PutOnRecast` 的既定语义），所以循环看到的只是"这一发正在转"。
         _world.PutOnRecast(SimulatedActionSpecs.BardDefaults[0].ActionId, GcdSeedElapsedMs);
         _world.ClearSubmissionCounters();
@@ -408,7 +408,7 @@ public sealed class BardScenarioController
     /// 当前 rotation 的 catalog 里声明的动作 key（`CombatRoutineService` 据此配置采样面，
     /// `Scheduling/CombatRoutineService.cs:636`）。没有任何 rotation 时返回 null。
     ///
-    /// `--combat-run` 的"被拒的提交里没有『未声明』那一类"最后一道账要读它：世界按**技能表**判
+    /// `--combat-run` 的"被拒的提交里没有『未声明』那一类"最后一道账要读它：世界按技能表判
     /// "在不在表里"，而真实提交路径上还有一层"rotation 声明了这个动作"——两层都齐了，那一类失败才真的为零。
     /// </summary>
     public IReadOnlyList<string>? DeclaredActionKeys()

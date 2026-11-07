@@ -6,8 +6,8 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 只读 KPI 采样器（A2）：每个求值帧收一条帧行 + 全部动作行，同刻去重（先到先得），时间倒退当场抛。
-/// **两份定长数组在构造时一次开好，热路径零分配**；容量满了就停止记录并置 <see cref="Truncated"/>
+/// 只读 KPI 采样器：每个求值帧收一条帧行 + 全部动作行，同刻去重（先到先得），时间倒退当场抛。
+/// 两份定长数组在构造时一次开好，热路径零分配；容量满了就停止记录并置 <see cref="Truncated"/>
 /// （不回绕、不覆盖第 0 帧）。它只在 `EpisodeOptions.CollectKpi` 打开时被构造，且不参与任何决策。
 /// </summary>
 public sealed class BardKpiSampler

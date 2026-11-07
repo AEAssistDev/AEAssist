@@ -1,17 +1,17 @@
 using System.Text.Json;
-using AEAssist4.BardAI.Data.Facts;
-using AEAssist4.BardAI.Data.Reference;
+using AEAssist4.CombatRoutine.DataPipeline.Facts;
+using AEAssist4.CombatRoutine.DataPipeline.Reference;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// `data ingest` 与 `data reference` 这两条命令的正文：**归一**（v2 缓存 → 一行序列）与
-/// **冻结**（序列 → manifest）。
+/// `data ingest` 与 `data reference` 这两条命令的正文：归一（v2 缓存 → 一行序列）与
+/// 冻结（序列 → manifest）。
 ///
 /// <para>
 /// 这两个命令以前是桩（打印 "lands with B2/B5" 并退出 2），所以版更流水线第 1 步
-/// 一直"没有 ingest 正文"。这一组测试钉的是**可复算的那几件事**：
+/// 一直"没有 ingest 正文"。这一组测试钉的是可复算的那几件事：
 /// 分类只查表不猜、诗人身份按参考集走、行是单行且字段名与 Trainer 侧逐字一致、
 /// 清单的六项计数与逐 guid 直方图能从序列独立复算出来。
 /// </para>
@@ -34,7 +34,7 @@ public sealed class ReferencePipelineTests
     private static readonly uint Potion = JobIds.Current.Items.Potion;
 
     /// <summary>
-    /// 归一后的动作分类**只认动作表**：表内按 kind、表外按 `ItemGuidFloor` 分 `item`/`unknown`，
+    /// 归一后的动作分类只认动作表：表内按 kind、表外按 `ItemGuidFloor` 分 `item`/`unknown`，
     /// 自动攻击（guid 8）整条剔除。这三条合起来才是"这一行能被复算"的前提。
     /// </summary>
     [Fact]
@@ -123,7 +123,7 @@ public sealed class ReferencePipelineTests
 
     /// <summary>
     /// 缓存自己记的 `bardActorId` 会与参考集不一致（下载那次挑的人 ≠ 榜上那个人），
-    /// 所以 `actorOverride` 必须真的改判、并在没有 cast 时报出**这份缓存里有谁**。
+    /// 所以 `actorOverride` 必须真的改判、并在没有 cast 时报出这份缓存里有谁。
     /// </summary>
     [Fact]
     public void TheBardActorCanBeOverriddenAndTheErrorNamesTheCandidates()
@@ -157,7 +157,7 @@ public sealed class ReferencePipelineTests
     }
 
     /// <summary>
-    /// 序列文件是**逐行 JSON**：一行一份 parse、行尾 `\n`、无 BOM、字段名与 Trainer 侧
+    /// 序列文件是逐行 JSON：一行一份 parse、行尾 `\n`、无 BOM、字段名与 Trainer 侧
     /// `FflogsReferenceSequence` 逐字一致（`aDPS`/`rDPS` 是那两个怪名字）。
     /// 单行是硬要求——下游按行读，多打一次缩进就整份读不回来。
     /// </summary>
@@ -211,7 +211,7 @@ public sealed class ReferencePipelineTests
     }
 
     /// <summary>
-    /// 清单的每一栏都必须能从序列文件**独立复算**出来——否则它就又变成一份对不上的化石。
+    /// 清单的每一栏都必须能从序列文件独立复算出来——否则它就又变成一份对不上的化石。
     ///
     /// <para>
     /// 六项计数（actions / gcd / ogcd / item / unknown / mapped）、死亡数、
@@ -307,7 +307,7 @@ public sealed class ReferencePipelineTests
     }
 
     /// <summary>
-    /// `data ingest` 批量路径：身份从**序列文件**取（每份 parse 的诗人各不相同），
+    /// `data ingest` 批量路径：身份从序列文件取（每份 parse 的诗人各不相同），
     /// 因此缓存 meta 写错人也能归一对——这正是不该按"缓存自报"走的原因。
     /// </summary>
     [Fact]

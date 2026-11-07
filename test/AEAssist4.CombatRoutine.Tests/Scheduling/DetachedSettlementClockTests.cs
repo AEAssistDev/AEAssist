@@ -7,23 +7,23 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 分离结算（detach）的时间戳回归网。
 //
 // stop / reload / 换 scope 这三条路径在帧的边界上结算在途 attempt：那一刻没有"当前帧"，
-// 但它们仍然落在帧时间轴上，用的是**最后一次已知的帧时间**。以前这三条路径把结算上下文设成
+// 但它们仍然落在帧时间轴上，用的是最后一次已知的帧时间。以前这三条路径把结算上下文设成
 // `default(CombatFrame)`，于是 OccurredAtMs 写成 0——不是"没有时间"，而是"插件启动那一刻"。
 // 后果落在执行历史上：那些 0 时刻的条目会长期留在窗口里（每次被挤掉的都是常规提交），
 // 而 CutoffMs 是"已被挤掉的最旧时刻"，于是它被拖到真实时间之前。实测（见下面那条 cutoff 用例）
-// 缺陷版本是 117_000 / 队头 118_000 / 当帧 149_100——**不是**"永远停在 0"：
+// 缺陷版本是 117_000 / 队头 118_000 / 当帧 149_100——不是"永远停在 0"：
 // 那要求整段历史里一条带真实时刻的记录都没被挤掉。而 CutoffMs 正是作者用来区分
 // "这段时间查不到 ≠ 这段时间没发生"的那个值（见 ExecutionHistory.CutoffMs 的注释）。
 //
-// 观测点是 `scheduler.LastFrame`，不是帧回调收到的那一份：回调收到的是本帧**结算之前**的视图
+// 观测点是 `scheduler.LastFrame`，不是帧回调收到的那一份：回调收到的是本帧结算之前的视图
 // （`PackageView` 在 `ExecuteFrame` 的 `Settle` 之后才组装），所以那份历史里看不到本次结算。
-// 注意 `LastFrame` 里那份历史**会过期而不是被改写**，但"怎么过期"在 2026-10-30 变了，读它的人必须知道：
-// `BoundedHistory.Snapshot()` 过去在版本变化时**新分配一个数组**，旧帧那个 `ReadOnlyMemory` 从此冻结在
-// 旧内容上；现在它**原地覆写同一块预分配缓冲**（理由见 `BoundedHistory.Snapshot()` 的注释——按条目
+// 注意 `LastFrame` 里那份历史会过期而不是被改写，但"怎么过期"在 2026-10-30 变了，读它的人必须知道：
+// `BoundedHistory.Snapshot()` 过去在版本变化时新分配一个数组，旧帧那个 `ReadOnlyMemory` 从此冻结在
+// 旧内容上；现在它原地覆写同一块预分配缓冲（理由见 `BoundedHistory.Snapshot()` 的注释——按条目
 // 长度新分配把 `Submitted weave reservation` 一档抬到 9.31 B/frame，越基线 193.8%）。
-// 于是跨帧留着那个 `ReadOnlyMemory` 会读到**新内容**而不是旧内容。两种行为都不是可依赖的保证：
+// 于是跨帧留着那个 `ReadOnlyMemory` 会读到新内容而不是旧内容。两种行为都不是可依赖的保证：
 // 契约本来就要求作者只在当前回调内读帧（`FrameView` 的类注释）。本条纪律因此收得更紧，
-// 也正是下面 `HistoryReading` 的做法——**要留下的证据在帧内就取成标量**（它把时刻抄进 `Times`、
+// 也正是下面 `HistoryReading` 的做法——要留下的证据在帧内就取成标量（它把时刻抄进 `Times`、
 // 把结束态抄进 `_terminal`，一个切片都不留）。
 public sealed class DetachedSettlementClockTests
 {
@@ -43,12 +43,12 @@ public sealed class DetachedSettlementClockTests
         // 的时间记在别处又碰上"。
         harness.Run(scheduler, rotation, 12_500);
         scheduler.Stop();
-        // 这一帧的作用是**观测**：`Stop()` 在调用当时就把取消写进 ledger 了，但那份历史只有
+        // 这一帧的作用是观测：`Stop()` 在调用当时就把取消写进 ledger 了，但那份历史只有
         // `ExecuteFrame` 里重新组装 `LastFrame` 时才看得到，所以要再走一帧才读得出来。
         // （时间当然也往前走了，只是那与这条断言无关。）
         //
-        // 顺带把口径说清楚，免得留下一个错的印象：**停止之后 `_lastFrameMs` 照样跟着帧往前走**——
-        // 它赋值在 `CombatScheduler.cs:327`，在执行门（`:333`）**之前**，paused/stopped/disabled 都拦不住它。
+        // 顺带把口径说清楚，免得留下一个错的印象：停止之后 `_lastFrameMs` 照样跟着帧往前走——
+        // 它赋值在 `CombatScheduler.cs:327`，在执行门（`:333`）之前，paused/stopped/disabled 都拦不住它。
         // 所以这条断言钉的是"结算时刻来自写入的那一刻"，不是"停止后字段冻住了"：真正的保证在
         // `Stop()` 的写序上（先 `_settleAtMs = _lastFrameMs` 再 `CancelSubmitted`），与这一帧无关。
         harness.Run(scheduler, rotation, 20_000, active: false);
@@ -85,7 +85,7 @@ public sealed class DetachedSettlementClockTests
     [Fact]
     public void ScopeChangeSettlesInFlightAttemptAtTheLastKnownFrameTimestamp()
     {
-        // 换 scope 定义的是"**上一帧**最后一次已知的时间"，不是发现变更的那一帧：`ObserveScope` 是
+        // 换 scope 定义的是"上一帧最后一次已知的时间"，不是发现变更的那一帧：`ObserveScope` 是
         // `ExecuteFrame` 的第一步，而 `_lastFrameMs`（连同 `LastFrame`）在它之后才更新——这两行是
         // 同一个站点，故意如此。这条断言把那个口径钉住：谁把更新时间挪到 `ObserveScope` 之前，它就会红。
         // 口径本身也是对的：那一发的提交发生在旧 scope 的那一帧上，写新一帧的时间等于宣称它活到了新 scope。
@@ -112,7 +112,7 @@ public sealed class DetachedSettlementClockTests
     public void ExecutionHistoryCutoffFollowsTheFrameClockAcrossDetachedSettlements()
     {
         // CutoffMs 只在历史条目被挤出窗口时才推进，所以要跑过容量（64 条）才看得见。
-        // 这里的 rotation **每帧都提交一发**（每帧一条 Submitted），每轮另外产生一条分离结算的
+        // 这里的 rotation 每帧都提交一发（每帧一条 Submitted），每轮另外产生一条分离结算的
         // Cancelled；50 轮足够把窗口推过好几圈。缺陷形态是分离结算写 0：那些 0 时刻的条目会一直留在
         // 窗口里（每次被挤掉的都是常规提交），窗口里于是混着一片"插件启动那一刻"的记录，
         // cutoff 也被拖到真实时间之前——"查不到 ≠ 没发生"这句话就再也说不出来了。
@@ -126,7 +126,7 @@ public sealed class DetachedSettlementClockTests
             harness.Run(scheduler, rotation, cycleMs);
             harness.Run(scheduler, rotation, cycleMs + 100);
             scheduler.Stop();
-            // 同样是**观测**用的一帧：`Stop()` 已经把取消写在中间那一帧的时刻（+100）上了，
+            // 同样是观测用的一帧：`Stop()` 已经把取消写在中间那一帧的时刻（+100）上了，
             // 但 ledger 的历史要等这一帧的 `ExecuteFrame` 重新组装 `LastFrame` 才读得到。
             // 停止之后 `_lastFrameMs` 自己会跟着这一帧（+200）往前走——它赋值在执行门之前——
             // 所以这一帧不改变已写入的取消时刻，只是让我们能看到它。
@@ -136,19 +136,19 @@ public sealed class DetachedSettlementClockTests
         }
 
         var observation = harness.Observe(scheduler);
-        // 断言顺序是有意的：**"窗口里不许有 0 时刻的条目"放在最前**，因为它是这个缺陷的直接证据。
+        // 断言顺序是有意的："窗口里不许有 0 时刻的条目"放在最前，因为它是这个缺陷的直接证据。
         // 反过来的话（先断 `LastCancelledAtMs`）分离结算一写 0，前面那条就先抛，
         // `DoesNotContain` 根本不会被执行——失败信息会变成"某个时刻不对"，而不是"0 时刻的条目还在窗口里"，
         // 而且"这条用例真的覆盖了 0 时刻"这件事就没被验证过。
-        // 一、窗口里**任何**条目都不许是 0 时刻。分离结算写 0 的话，窗口里会积一片 0 时刻的条目；
+        // 一、窗口里任何条目都不许是 0 时刻。分离结算写 0 的话，窗口里会积一片 0 时刻的条目；
         //     本用例第一帧就已经是 100_000（帧时间戳是"插件启动以来"，不是 0 起点），所以这里出现 0
-        //     只可能是缺陷。**实测**（把源码改动 stash 掉重跑）：50 轮之后窗口里有 32 条 0 时刻的条目。
+        //     只可能是缺陷。实测（把源码改动 stash 掉重跑）：50 轮之后窗口里有 32 条 0 时刻的条目。
         Assert.DoesNotContain(0L, observation.Times);
         // 最后一轮是 `cycleMs = 149_000`（循环末尾才加 1_000），那次 Stop 的取消带着 149_100。
         Assert.Equal(149_100, observation.LastCancelledAtMs);
         // 历史已经真的被裁剪过（满容量），所以后面几条不是空转。
         Assert.Equal(64, observation.Count);
-        // 二、cutoff 本身也要跟着帧时间轴走。**它不等于队头**：窗口里的时刻不保证单调
+        // 二、cutoff 本身也要跟着帧时间轴走。它不等于队头：窗口里的时刻不保证单调
         //     （分离结算与常规提交交错写），所以 cutoff 可以落后于队头。这里只钉住"落在本轮时间轴内"，
         //     不钉具体值——具体值随容量与每帧条目数变化，写死它会让用例在无关改动后假红。
         Assert.InRange(observation.CutoffMs, 100_000, 149_100);

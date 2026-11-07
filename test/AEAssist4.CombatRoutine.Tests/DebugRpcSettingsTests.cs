@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 调试 RPC 的设置、文案与日志级别读写相关测试。
 //
-// 本类碰**进程级**的 `CoreLogger`（`Initialize` 会把静态 logger 换掉），所以与另外三个类同属
+// 本类碰进程级的 `CoreLogger`（`Initialize` 会把静态 logger 换掉），所以与另外三个类同属
 // `CoreLogger Dalamud sink` collection——本工程没有 `xunit.runner.json`，xunit 默认按类并行，
 // 撞上就是假红。
 [Collection("CoreLogger Dalamud sink")]
@@ -49,7 +49,7 @@ public sealed class DebugRpcSettingsTests
             var configuration = new Configuration();
             var controller = new DebugLogLevelController(configuration, new MockDalamudHost(new Simulation.SimulatedCombatWorld()).PluginInterface);
 
-            // 断言"返回的是**旧**级别"而不是硬编码的起点：起点取决于编译配置（Debug 包收 Debug、
+            // 断言"返回的是旧级别"而不是硬编码的起点：起点取决于编译配置（Debug 包收 Debug、
             // Release 包收 Information），把它写死会让这条测试只在一种构建下成立。
             var before = controller.Current;
             Assert.Equal(before, controller.Set("debug"));
@@ -83,7 +83,7 @@ public sealed class DebugRpcSettingsTests
         return json.Select(pair => pair.Key).ToArray();
     }
 
-    // 文案文件的**源路径**（与 ProductionAcceptanceTests 读 benchmark-profile.json 同一个做法）：
+    // 文案文件的源路径（与 ProductionAcceptanceTests 读 benchmark-profile.json 同一个做法）：
     // 嵌入资源的清单名受 satellite 规则影响，读源文件才是"这两份 json 里到底有什么"。
     private static string RepoRoot()
     {

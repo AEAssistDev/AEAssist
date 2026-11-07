@@ -3,18 +3,18 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一条 FFLogs parse 的**重放**：把归一化后的施法序列交给 <see cref="SequenceRotationHost"/>，
+/// 一条 FFLogs parse 的重放：把归一化后的施法序列交给 <see cref="SequenceRotationHost"/>，
 /// 用生产调度器 + 模拟世界跑满这条 parse 的时长，返回原始威力与提交账。
 ///
-/// 这是 objective v2 §6 的口径：指标是 **`TotalPotency`**（不含增伤/暴击/信念，与 ACT 的 potency
+/// 这是 objective v2 §6 的口径：指标是 `TotalPotency`（不含增伤/暴击/信念，与 ACT 的 potency
 /// 同口径），不是伤害——国服 FFLogs v1 没有 `damage` 事件，伤害读不出来；重放环境的
 /// `TotalDamageDealt` 只给保真度当旁证（`aDPS × 时长` 的对照），不进目标。
 ///
-/// **同一个世界**：每条 parse 都从 `TrainingWorld.Create(pullReady: true)` 的跑道开局、把同一条
+/// 同一个世界：每条 parse 都从 `TrainingWorld.Create(pullReady: true)` 的跑道开局、把同一条
 /// boss 轴装进世界、时长取 parse 自己的 `durationMs`；除了 "谁做决策" 换成序列重放，其余
 /// （帧发布、窗口、提交、结算）与训练/评测是同一条管线。
 ///
-/// 给了 <see cref="SimulatedProcScript"/> 时，脚本在**世界建好之后、推演开始之前**声明进去
+/// 给了 <see cref="SimulatedProcScript"/> 时，脚本在世界建好之后、推演开始之前声明进去
 /// （`DeclareProcScript`）：鹰眼/诗心从此是这份脚本，而不是世界的内置节拍——重放的两跑因此可以
 /// 在"同一套运气"下逐位比较。没给（null）= 保持既有行为。
 /// </summary>
@@ -72,7 +72,7 @@ public static class FflogsReplay
         var scenario = EpisodeScenario.Free with { DurationMs = durationMs };
         var options = new EpisodeOptions(DurationMs: durationMs, Schedule: schedule);
 
-        // host 的就绪读数必须来自**本场那个世界**，所以由跑步器把世界交给工厂再构造。
+        // host 的就绪读数必须来自本场那个世界，所以由跑步器把世界交给工厂再构造。
         // 脚本也在这里落地：工厂拿到的是本场的世界，此刻还没推进过时间（setup 阶段）。
         SequenceRotationHost? sequence = null;
         SimulatedCombatWorld? capturedWorld = null;
@@ -136,7 +136,7 @@ public static class FflogsReplay
     }
 
     /// <summary>
-    /// 一条 parse 的重放读数。**提交账与威力分开读**：`Submitted` 是 host 交出去的决策数，
+    /// 一条 parse 的重放读数。提交账与威力分开读：`Submitted` 是 host 交出去的决策数，
     /// `GcdCount`/`TotalPotency` 是世界里真的结算出来的量——两者对不上时能看出"交了但被宿主拒了"。
     /// </summary>
     /// <param name="Rank">榜名次。</param>
@@ -167,7 +167,7 @@ public static class FflogsReplay
     /// <param name="SubmittedActionIds">世界里实际结算的动作 id（按提交顺序）。</param>
     /// <param name="Trace">
     /// 世界里实际结算的逐发轨迹（时刻 / 动作 id / 是否 GCD），诊断用。
-    /// **不要拿它当解析侧的时刻**：它是提交成功的发、时刻是世界结算时刻；意图一致率的解析臂
+    /// 不要拿它当解析侧的时刻：它是提交成功的发、时刻是世界结算时刻；意图一致率的解析臂
     /// 已改为直接用记录（`IntentArm.FromRecordedCasts`）。
     /// </param>
     public sealed record Result(
@@ -199,7 +199,7 @@ public static class FflogsReplay
         /// <summary>提交率（分母含不可重放的 item/unknown）。</summary>
         public double SubmissionRate => TotalActions == 0 ? 0d : (double)Submitted / TotalActions;
 
-        /// <summary>GCD 通道提交率。**门只看这一条**：oGCD 的队头阻塞是另一个问题（见 §5）。</summary>
+        /// <summary>GCD 通道提交率。门只看这一条：oGCD 的队头阻塞是另一个问题（见 §5）。</summary>
         public double GcdSubmissionRate => GcdTotal == 0 ? 0d : (double)GcdSubmitted / GcdTotal;
 
         /// <summary>oGCD 通道提交率（诊断用；不设门）。</summary>
@@ -215,16 +215,16 @@ public static class FflogsReplay
         public bool Reconciles => Submitted + Dropped + Skipped + Pending == TotalActions;
 
         /// <summary>
-        /// **按丢弃补偿后的参考威力**：把被丢掉与被卡住的动作按"本场平均每发提交威力"补回去。
+        /// 按丢弃补偿后的参考威力：把被丢掉与被卡住的动作按"本场平均每发提交威力"补回去。
         ///
         /// <para>
-        /// 它不是精确重量（真按原时刻重打会改变窗口与 DoT 相位），而是**把读数从明显偏低拉回中性**的
+        /// 它不是精确重量（真按原时刻重打会改变窗口与 DoT 相位），而是把读数从明显偏低拉回中性的
         /// 一阶补偿。存在的理由是一个实测结论：m2s 的 <c>R = 1.074</c> 在补偿后落到 <c>1.0045</c>，
         /// 而它与提交率的相关性是 <c>r = −0.82</c>（lindwurm/m1s 是 −0.97）。
         /// 也就是说"AI 打赢了参考"这个读法来自重放掉动作，不来自策略。
         /// </para>
         /// <para>
-        /// 读法：<see cref="TotalPotency"/> 是**下界**（少打了就是少打了），本字段是"如果那些动作
+        /// 读法：<see cref="TotalPotency"/> 是下界（少打了就是少打了），本字段是"如果那些动作
         /// 也打出去了会是多少"的中性估计。两个数一起看，比值才不至于被重放损耗悄悄污染。
         /// </para>
         /// </summary>

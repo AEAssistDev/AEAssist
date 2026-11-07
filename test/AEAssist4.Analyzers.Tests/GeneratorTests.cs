@@ -4,7 +4,7 @@ using Xunit;
 namespace AEAssist4.Analyzers.Tests;
 
 /// <summary>
-/// 三个源生成器的行为网。每条都**直接断言那个构造**（不断言整份快照）——
+/// 三个源生成器的行为网。每条都直接断言那个构造（不断言整份快照）——
 /// 快照一旦被 bless 就永远绿，比不出"这个分支从来没执行过"，而缺陷 #1 正是这样活了很久。
 /// 每条测试的注释里写清"什么改动会让它变红"。
 /// </summary>
@@ -83,7 +83,7 @@ public sealed class GeneratorTests
     }
 
     /// <summary>
-    /// 两种模块同时存在时必须**各走各的分支**。这一条专抓"所有模块都走同一个分支"这类
+    /// 两种模块同时存在时必须各走各的分支。这一条专抓"所有模块都走同一个分支"这类
     /// 整体性误判——上一对用例各只有一个模块，看不出混淆。
     /// </summary>
     [Fact]
@@ -117,7 +117,7 @@ public sealed class GeneratorTests
 
     /// <summary>
     /// 嵌套的 <c>[Module]</c> 也必须生成能编译的名字。
-    /// <c>ModuleStartupGenerator</c> 有它**自己**的一份 <c>TypeName.From</c>（与
+    /// <c>ModuleStartupGenerator</c> 有它自己的一份 <c>TypeName.From</c>（与
     /// <c>ServiceRegistrationGenerator</c> 那份是两处独立实现），所以缺陷 #2 的形状在这里
     /// 也得单独钉一遍——只修一处的话，这个模块类型会生成 CS0246。
     /// </summary>
@@ -283,7 +283,7 @@ public sealed class GeneratorTests
     }
 
     /// <summary>
-    /// 实现了 <c>IFrameworkUpdate</c> 的 <c>[Service]</c> 类会被**额外**补一条
+    /// 实现了 <c>IFrameworkUpdate</c> 的 <c>[Service]</c> 类会被额外补一条
     /// <c>TryAddEnumerable</c>，且工厂解析的是已注册的那个单例（不是 <c>new</c>）。
     ///
     /// <para>这条钉的是本仓最容易静默失效的那一层：漏掉这条注册，服务照样能注入、能解析，
@@ -320,7 +320,7 @@ public sealed class GeneratorTests
     }
 
     /// <summary>
-    /// 产出必须对**源文件顺序**不敏感（按 FQN 排序）。
+    /// 产出必须对源文件顺序不敏感（按 FQN 排序）。
     ///
     /// <para><b>什么改动会让它红</b>：把 <c>ServiceRegistrationGenerator.cs</c> 里那句
     /// <c>OrderBy(x =&gt; x.Impl.Fqn, StringComparer.Ordinal)</c> 删掉。没有这条排序，
@@ -393,7 +393,7 @@ public sealed class GeneratorTests
     }
 
     /// <summary>
-    /// 没有 <c>IDalamudHost</c> 时**不产出任何文件**（而不是产出空壳方法）。
+    /// 没有 <c>IDalamudHost</c> 时不产出任何文件（而不是产出空壳方法）。
     /// 这条与三条生成器的"扫不到就不产出"是同一个约定，见
     /// <c>src/AEAssist4.Analyzers/AGENTS.md</c> 与 Di/AGENTS.md 的验证注记。
     /// </summary>

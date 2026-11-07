@@ -274,7 +274,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(2_500, world.GetRecastTime(BurstShotId).TotalMilliseconds);
     }
 
-    // 78 级特性「军神的赞美歌效果提高」（Action 200286）：**在军神歌里带着诗心换歌**时给「军神的加护」。
+    // 78 级特性「军神的赞美歌效果提高」（Action 200286）：在军神歌里带着诗心换歌时给「军神的加护」。
     // 曲线按官方 Job Guide 7.5：1/2/3/4 层 = 1%/2%/4%/12%（4 层：2500 → 2200）。
     // 这是 7.0 歌轴"旅→贤→军"把 120 秒爆发压在军神收尾上的那条机制：换歌那 10 秒正好是团辅窗口。
     [Fact]
@@ -298,7 +298,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(2_500f, world.GetGCDDurationMs());
     }
 
-    // 1 层诗心换歌 = 1%：2500 → 2475。加护的层数取**换歌那一刻**的诗心，不随后续判定变。
+    // 1 层诗心换歌 = 1%：2500 → 2475。加护的层数取换歌那一刻的诗心，不随后续判定变。
     [Fact]
     public void OneRepertoireStackGivesOnePercentMuse()
     {
@@ -341,7 +341,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(2_500f, sameSong.GetGCDDurationMs());
     }
 
-    // 军神歌**自然到期**（没换歌）本身不给加速，但会把当时的诗心存成 **Army's Ethos**（30 秒）：
+    // 军神歌自然到期（没换歌）本身不给加速，但会把当时的诗心存成 Army's Ethos（30 秒）：
     // 之后唱贤者歌照样拿到同层数的 Muse。官方 Job Guide 7.5「Enhanced Army's Paeon」原文：
     // "Allowing the effect of Army's Paeon and accumulated stacks of Repertoire to expire without singing
     //  Mage's Ballad or the Wanderer's Minuet will grant Army's Ethos. Duration: 30s"，接着
@@ -359,7 +359,7 @@ public sealed class SimulatedCombatWorldTests
         world.SetPlayerLevel(100);
         SetBardSong(world, BardSong.ArmysPaeon, repertoire: 4, remainingMs: 1_000);
 
-        // 到期这一刻：诗心归零、**不给**加速（Muse 只由"唱贤者歌/放浪神歌"这个动作给）。
+        // 到期这一刻：诗心归零、不给加速（Muse 只由"唱贤者歌/放浪神歌"这个动作给）。
         world.Advance(1_000);
         Assert.Equal(0, world.Repertoire);
         Assert.True(world.TryUseAction(BurstShotId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
@@ -385,7 +385,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(2_500f, world.GetGCDDurationMs());
     }
 
-    // Army's Ethos 只活 **30 秒**（官方词条）：超过这个窗口再切歌，Muse 就没有了。
+    // Army's Ethos 只活 30 秒（官方词条）：超过这个窗口再切歌，Muse 就没有了。
     [Fact]
     public void ArmysEthosExpiresAfterThirtySecondsWithoutASwitch()
     {
@@ -404,8 +404,8 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(2_500f, world.GetGCDDurationMs());
     }
 
-    // 复唱条攒满之后再打：下一发的间隔必须还是一整格。**旧实现在"条满 + 速度变了"时会留下
-    // `旧Total − 新perCharge` 的已过去量**，于是下一发提前——实测在军神加速 2 层→4 层处出现过 1900ms
+    // 复唱条攒满之后再打：下一发的间隔必须还是一整格。旧实现在"条满 + 速度变了"时会留下
+    // `旧Total − 新perCharge` 的已过去量，于是下一发提前——实测在军神加速 2 层→4 层处出现过 1900ms
     // （2100 − 200）的 GCD 间隔，`--ai-run` 的 2100..2700 断言会红。
     [Fact]
     public void GcdCastAfterAFullRecastStillTakesOneWholeGcd()
@@ -427,7 +427,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(2_100f, world.GetRemainingGCDMs());
     }
 
-    // 三首战歌都按**歌自己的** 3 秒计时器给诗心：80% 用"每 5 次成功 4 次"的确定性节拍近似。
+    // 三首战歌都按歌自己的 3 秒计时器给诗心：80% 用"每 5 次成功 4 次"的确定性节拍近似。
     [Fact]
     public void SongTickGrantsRepertoireEveryThreeSeconds()
     {
@@ -530,7 +530,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(6_899f, world.GetNextChargeMs(36975));
     }
 
-    // 直伤按**当前**增伤面板记账：Raging Strikes 在身时 220 × 1.15 = 253。
+    // 直伤按当前增伤面板记账：Raging Strikes 在身时 220 × 1.15 = 253。
     [Fact]
     public void DirectDamageUsesTheLiveBuffMultiplier()
     {
@@ -586,7 +586,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(20, world.LastDamageAmount);
     }
 
-    // DoT 是**目标身上的全局 3 秒节拍**，不是每条 DoT 从施加时刻起算：1 秒时补的 DoT 在 3 秒整
+    // DoT 是目标身上的全局 3 秒节拍，不是每条 DoT 从施加时刻起算：1 秒时补的 DoT 在 3 秒整
     // 就跳第一跳（真机服务器统一结算），4~5 秒之间没有第二跳，6 秒才跳第二跳。
     [Fact]
     public void DotTicksFollowTheGlobalThreeSecondClock()
@@ -612,7 +612,7 @@ public sealed class SimulatedCombatWorldTests
 
     // 时间轴声明"整段战斗的敌人一律选不中"的那一跳不结算。与"目标消失"是两个独立事实：
     // 目标还在（`IsPresent`）、DoT 也还挂着，只是这一跳不该发生。
-    // 判据 = 窗口内外的**跳数**：世界从 0 起按 3 秒节拍跳，500 ms 施加、推进到 13 500 ms，
+    // 判据 = 窗口内外的跳数：世界从 0 起按 3 秒节拍跳，500 ms 施加、推进到 13 500 ms，
     // 跳点落在 3 000 / 6 000 / 9 000 / 12 000 秒；声明 [4 000, 10 000) 不可选中之后只剩两头两跳。
     // 对照臂（不声明那段）必须四跳全落——否则"两跳"可能来自别的机制，测不出这条守卫。
     [Fact]
@@ -650,7 +650,7 @@ public sealed class SimulatedCombatWorldTests
     }
 
     // DoT 存量 = "还没跳的每一跳按快照折算成期望伤害"。45 秒 = 15 跳，跳掉一跳就少一跳。
-    // 它是 iron-jaws 那笔收益的唯一计价口径：刷新后按新快照重算**全部剩余跳数**，短视界里
+    // 它是 iron-jaws 那笔收益的唯一计价口径：刷新后按新快照重算全部剩余跳数，短视界里
     // 却几乎跳不出伤害（规划器的估值就靠这个存量把差价补回来，见 `Rollout.cs`）。
     [Fact]
     public void RemainingDotExpectedDamageCountsTheTicksStillToCome()
@@ -711,7 +711,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(15d * before / 2d, world.RemainingDotExpectedDamage, 6);
     }
 
-    // 暴击/直击按**发动率**逐发判定（累加器节拍：50% = 隔一发、1/3 = 每 3 发一次）。
+    // 暴击/直击按发动率逐发判定（累加器节拍：50% = 隔一发、1/3 = 每 3 发一次）。
     [Fact]
     public void CriticalAndDirectHitsFollowTheHitRates()
     {
@@ -764,7 +764,7 @@ public sealed class SimulatedCombatWorldTests
     }
 
     // 分段威力（线性）：绝峰箭按灵魂之声每一点 +7（20→140、25→175、40→280、100→700），
-    // 判定用**消耗之前**的量谱。
+    // 判定用消耗之前的量谱。
     [Fact]
     public void ApexArrowPotencyScalesWithSoulVoice()
     {
@@ -804,7 +804,7 @@ public sealed class SimulatedCombatWorldTests
     }
 
     // 纷乱箭：下一发单体武器技能打 3 段（客户端说明："发动时造成3次伤害"）。
-    // 段数是**这一发**的属性，每段各算一个伤害事件、各判一次暴击/直击；结算完成之后 128 才被消耗。
+    // 段数是这一发的属性，每段各算一个伤害事件、各判一次暴击/直击；结算完成之后 128 才被消耗。
     [Fact]
     public void BarrageMakesTheNextSingleTargetWeaponSkillHitThreeTimes()
     {
@@ -849,7 +849,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.False(world.TryUseAction(actionId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
     }
 
-    // 纷乱箭对 AoE 不是加段数，而是**换威力**：影噬箭 200 → 300（客户端说明原文）。
+    // 纷乱箭对 AoE 不是加段数，而是换威力：影噬箭 200 → 300（客户端说明原文）。
     // 把两条混成一条（也给影噬箭加 3 段）会让群怪循环凭空多出两倍段数，而伤害账面只会"更大"。
     [Fact]
     public void BarrageRaisesShadowbitePotencyInsteadOfAddingHits()
@@ -871,13 +871,13 @@ public sealed class SimulatedCombatWorldTests
         Assert.False(OwnsStatus(world, PlayerObjectId, 128));
     }
 
-    // 鹰眼按**真概率**采样（35%），不再走"每第 3 次"的确定性节拍：R1.2 把那条网格换成了
+    // 鹰眼按真概率采样（35%），不再走"每第 3 次"的确定性节拍：R1.2 把那条网格换成了
     // `SimulatedProcSampler` 的独立伯努利，键是 `(seed, HawksEye, 绝对时刻, 这个动作自己的第几次提交)`
-    // —— 计的是**这个动作自己的**提交次数，不是全局命中数（爆发里插进来的 oGCD 不该把它推迟）。
+    // —— 计的是这个动作自己的提交次数，不是全局命中数（爆发里插进来的 oGCD 不该把它推迟）。
     //
     // 三条断言各防一种退化：
     //   1. 40 次里命中数落在 35% 附近（防"永远不会给"与"每次都白送"）；
-    //   2. 命中图案**不是**每第 3 次（防节拍没被真的换掉，只是换了个实现）；
+    //   2. 命中图案不是每第 3 次（防节拍没被真的换掉，只是换了个实现）；
     //   3. 同 seed 逐次复现、换 seed 图案不同（防"seed 根本没参与"，那样这条测试在任何 seed 下都过）。
     [Fact]
     public void HawksEyeProcIsSampledNotScheduledOnEveryThirdUse()
@@ -963,7 +963,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(1.0, world.DamageCoefficient, 6);        // 每 1 点威力换回 1 点伤害
     }
 
-    // 速度对 DoT 的加成：满级 1162 技能速度 → DoT 强度 1.034；直伤**不吃**它——
+    // 速度对 DoT 的加成：满级 1162 技能速度 → DoT 强度 1.034；直伤不吃它——
     // 直伤的速度收益已经以"GCD 更短、打更多发"的形式存在，再乘一次就是重复计入。
     [Fact]
     public void SkillSpeedMultipliesDotTicksButNotDirectHits()
@@ -1010,7 +1010,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(1.0, baseStats.DeterminationMultiplier, 6);
     }
 
-    // 发动率增益：**直伤**在判定那一刻叠上去（活的那一套）；**DoT** 走施加那一刻的快照——
+    // 发动率增益：直伤在判定那一刻叠上去（活的那一套）；DoT 走施加那一刻的快照——
     // buff 中途来了不会改已经在跳的 DoT，只有刷新（重新施加）才换率。
     // 这条正是"爆发里挂 DoT"值钱的原因：真机上战斗之声的 +20% 直击被锁进 DoT，掉了也不还原。
     [Fact]
@@ -1037,7 +1037,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(20, world.LastDamageAmount);       // 快照：这一跳仍然不直击
         Assert.False(world.LastDamageWasDirectHit);
 
-        // 直伤吃的是**当时**的率：灵魂之声 50 时同一发直接按 100% 直击算。
+        // 直伤吃的是当时的率：灵魂之声 50 时同一发直接按 100% 直击算。
         world.Advance(60_000);                          // DoT 到期、复唱与动画锁都转好
         Assert.True(world.TryUseAction(7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
         Assert.True(world.LastDamageWasDirectHit);
@@ -1086,7 +1086,7 @@ public sealed class SimulatedCombatWorldTests
 
         world.Advance(600);
         Assert.True(world.TryUseAction(36977, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
-        // 威力按尾声种类数取档；伤害还要乘 2964 的 +6%，所以这里断**威力**而不是伤害。
+        // 威力按尾声种类数取档；伤害还要乘 2964 的 +6%，所以这里断威力而不是伤害。
         Assert.Equal(1_100d, world.PotencyByAction[36977]);
     }
 
@@ -1396,7 +1396,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(SimulatedActionSpecs.BardPotionAnimationLockMs, world.AnimationLock);
         Assert.False(world.IsReady(BurstShotId));
 
-        // ② 状态 49 挂在**自己身上**，不许挂到木桩身上（`Side: Self` 的声明就是这件事）。
+        // ② 状态 49 挂在自己身上，不许挂到木桩身上（`Side: Self` 的声明就是这件事）。
         Assert.True(OwnsStatus(world, PlayerObjectId, SimulatedActionSpecs.BardPotionStatusId));
         Assert.False(OwnsStatus(world, TargetObjectId, SimulatedActionSpecs.BardPotionStatusId));
 
@@ -1516,9 +1516,9 @@ public sealed class SimulatedCombatWorldTests
     // `--combat-run` 那条 120 秒推演的世界侧口径：同一份声明 + 同一个 1200 步脚本（每步 `Advance(100)`
     // 并穿插固定的提交序列）跑两遍，逐帧读数与动作结果全等。
     //
-    // 与上面那条的关系是**放大**不是替代：那条 40 步、400ms 一格，这条 1200 步、100ms 一格，步数与
+    // 与上面那条的关系是放大不是替代：那条 40 步、400ms 一格，这条 1200 步、100ms 一格，步数与
     // 量谱状态都多一个量级（歌会到期、累积会撞上限、状态会到期又重挂）。生产管线（调度器 / ACR 回调）
-    // **不进这条用例**——它只验世界的确定性；管线那一头由 `--combat-run` 的计数基线盯。
+    // 不进这条用例——它只验世界的确定性；管线那一头由 `--combat-run` 的计数基线盯。
     [Fact]
     public void TheSameLongScriptProducesTheSameFramesAndReadings()
     {
@@ -1555,7 +1555,7 @@ public sealed class SimulatedCombatWorldTests
                 world.Advance(100);
 
                 // 固定脚本：每 25 步（2.5 秒 = 一个 GCD 周期）交替提交一个 GCD 与一个 oGCD，中间几步唱一次歌。
-                // 序列本身不重要，重要的是它**固定**——同一份脚本两遍必须走出同一条路。
+                // 序列本身不重要，重要的是它固定——同一份脚本两遍必须走出同一条路。
                 var actionId = (uint)(step % 50) switch
                 {
                     0 => 97u,      // heavy-shot → burst-shot
@@ -1624,7 +1624,7 @@ public sealed class SimulatedCombatWorldTests
         return count;
     }
 
-    // 某个（目标, 状态）在不在。**不判施加者**：这里问的是"挂上/吃掉了没有"，
+    // 某个（目标, 状态）在不在。不判施加者：这里问的是"挂上/吃掉了没有"，
     // 而"算不算自己的 proc"（施加者必须是自己）是 `OwnsStatus` 那条判据的事，由世界自己负责。
     private static bool OwnsStatus(SimulatedCombatWorld world, ulong targetObjectId, uint statusId)
     {
@@ -1637,12 +1637,12 @@ public sealed class SimulatedCombatWorldTests
         return false;
     }
 
-    // 咏唱：提交一个带读条的动作之后，"正在读条"这件事在**三条路**上必须是同一个答案——
+    // 咏唱：提交一个带读条的动作之后，"正在读条"这件事在三条路上必须是同一个答案——
     // `IMemApiAction.CurrentCastingActionId`、帧里的玩家分区、对象层。对象层的玩家支把
     // IsCasting/CastActionId/CastRemainingMs 写死成 false/0/null 时，帧里说在咏唱、对象表说没在，
     // 而它的注释还写着"这里报世界那份"。这条钉住三处同源。
     //
-    // 顺带钉住读条期间的**就绪门**：真实适配器的 `IsReady` 是 `GetActionStatus(...) == 0` 这个
+    // 顺带钉住读条期间的就绪门：真实适配器的 `IsReady` 是 `GetActionStatus(...) == 0` 这个
     // catch-all，读条中它必然不是 0。世界少了这一档就会在"自己正在读条"时说"还能放"。
     [Fact]
     public void CastingAdvancesAndIsVisibleFromEveryReadout()
@@ -1756,9 +1756,9 @@ public sealed class SimulatedCombatWorldTests
             Assert.True(publisher.TryPublish(Noop));
         }
 
-        // 量若干轮取**最小值**：`GC.GetAllocatedBytesForCurrentThread()` 量的是这条线程的账，
+        // 量若干轮取最小值：`GC.GetAllocatedBytesForCurrentThread()` 量的是这条线程的账，
         // xUnit 并行跑别的测试、tiered JIT 编译别的方法都会在窗口里记上几百字节的外来账。
-        // 发布路径本身是 0，所以最小值才是这条断言要的答案；而真实的回归是**每帧**都分配，
+        // 发布路径本身是 0，所以最小值才是这条断言要的答案；而真实的回归是每帧都分配，
         // 每一轮都会被记上——最小值照样不是 0。这条仍然要求精确的 0。
         // 理由与 `CombatContractsTests.StablePublisherAndReaderAllocateZeroBytes` 那份完全相同。
         var minAllocated = long.MaxValue;
@@ -1810,7 +1810,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(390_000, FightSchedules.DurationFor(schedule));
     }
 
-    // boss 轴目录的**源路径**（与机制 profile 同法：从仓库源码树读，不依赖输出目录）。
+    // boss 轴目录的源路径（与机制 profile 同法：从仓库源码树读，不依赖输出目录）。
     internal static string SchedulesSourceDirectory
     {
         get

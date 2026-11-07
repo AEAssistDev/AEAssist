@@ -4,17 +4,17 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// **`Framework/` 对 `Modules/` 的依赖只允许出现在点名清单里。**
+// `Framework/` 对 `Modules/` 的依赖只允许出现在点名清单里。
 //
 // 这条网换掉的是 `2026-10-17-runbook.md` §5 里那句"`Framework/` 不依赖 `Modules/`（grep 0）"——
-// 那条判据**不可能红**：本仓约定"`Modules/` 段不进命名空间"，所以 `grep 'using AEAssist4.Modules'`
-// 全仓恒为 0。真实的依赖是**模块命名空间** `AEAssist4.CombatRoutine*`，它分两层：
-//   * `AEAssist4.CombatRoutine.Contracts…` —— **另一个程序集**（工程 `AEAssist4.CombatRoutine.Contracts`），
+// 那条判据不可能红：本仓约定"`Modules/` 段不进命名空间"，所以 `grep 'using AEAssist4.Modules'`
+// 全仓恒为 0。真实的依赖是模块命名空间 `AEAssist4.CombatRoutine*`，它分两层：
+//   * `AEAssist4.CombatRoutine.Contracts…` —— 另一个程序集（工程 `AEAssist4.CombatRoutine.Contracts`），
 //     框架依赖它是允许的方向（帧纯值、契约）。
-//   * `AEAssist4.CombatRoutine` / `AEAssist4.CombatRoutine.Ui` … —— Core 的**模块**命名空间，
+//   * `AEAssist4.CombatRoutine` / `AEAssist4.CombatRoutine.Ui` … —— Core 的模块命名空间，
 //     这才是"框架依赖业务"。点名清单里每一条都写清了理由；多一个就红。
 //
-// **为什么是文本扫描而不是编译期**：`Framework/` 与 `Modules/` 在**同一个程序集**里，CLR 层面没有
+// 为什么是文本扫描而不是编译期：`Framework/` 与 `Modules/` 在同一个程序集里，CLR 层面没有
 // "命名空间引用"这种东西可查；这条边界本来就是命名空间约定，能机械化的只有源码文本。
 // 扫描面同时认两种写法：`using ……;` 与内联限定名（`AEAssist4.CombatRoutine.X.Y`）。
 public sealed class FrameworkModuleBoundaryTests
@@ -25,7 +25,7 @@ public sealed class FrameworkModuleBoundaryTests
     private const int MinimumFrameworkFiles = 60;
 
     // 点名清单：只有这几个文件可以有"框架 → 模块"的依赖，每条写清为什么。
-    // **依赖没了要同时删这一行**（`EveryAllowlistEntryStillHasItsDependency` 盯着）；
+    // 依赖没了要同时删这一行（`EveryAllowlistEntryStillHasItsDependency` 盯着）；
     // 加一条等于改架构决定，写理由之前别加。
     private static readonly (string Path, string Reason)[] Allowlist =
     [
@@ -41,7 +41,7 @@ public sealed class FrameworkModuleBoundaryTests
             "浮层渲染器：会话身份 PackageSessionKey（AEAssist4.CombatRoutine）与作者面接口 IRotationUiService/IRotationUiSession（.Ui）都在模块侧"),
     ];
 
-    // `using AEAssist4.CombatRoutine…;`。**`.Contracts` 必须排除**（独立的契约程序集）。
+    // `using AEAssist4.CombatRoutine…;`。`.Contracts` 必须排除（独立的契约程序集）。
     private static readonly Regex ModuleUsingPattern = new(
         @"^\s*using\s+(?<target>AEAssist4\.CombatRoutine(?!\.Contracts)[A-Za-z0-9_.]*)\s*;",
         RegexOptions.Compiled | RegexOptions.Multiline);

@@ -13,7 +13,7 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// 位过滤与并列规则必须能被单独钉住。
 ///
 /// <para>
-/// **为什么这里手算闭式而不调用 L1 的第二条路径**：L1 的 DoT 差值走 <c>kernel.Apply</c> 的结算，
+/// 为什么这里手算闭式而不调用 L1 的第二条路径：L1 的 DoT 差值走 <c>kernel.Apply</c> 的结算，
 /// 如果测试也走同一个入口，两边一起错时不会有任何断言变红。闭式用的是
 /// <c>CountTicksOver</c> + 状态槽快照字段，与 <see cref="BardExpectedGain.DotDelta"/> 的
 /// "结算前后槽位求差"是两条独立路径。
@@ -64,7 +64,7 @@ public sealed class TwoLayerGreedyTests
     }
 
     /// <summary>
-    /// 刷新一条还在跑的 DoT：只赚到"新到期 − 旧到期"的额外跳数，并且被覆盖的剩余跳按**旧快照**结算。
+    /// 刷新一条还在跑的 DoT：只赚到"新到期 − 旧到期"的额外跳数，并且被覆盖的剩余跳按旧快照结算。
     /// 旧快照倍率更高时净收益为负——刷新不是白送的，这条断言钉住"覆盖有代价"。
     /// </summary>
     [Fact]

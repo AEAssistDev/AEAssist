@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 事件类型是**字符串常量，不是 enum**。FFLogs 会加新类型（`gaugeupdate` 就是后来加的），
+/// 事件类型是字符串常量，不是 enum。FFLogs 会加新类型（`gaugeupdate` 就是后来加的），
 /// 用 enum 会让一个没见过的事件在反序列化时炸掉整份数据——而"多了一类事件"从来不是错误。
 /// 这里只登记我们已经知道含义的那些，其余用 <see cref="FflogsEvent.Type"/> 的原文比较。
 /// </summary>

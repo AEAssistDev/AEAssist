@@ -5,22 +5,22 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 从一条**记录下来的施法序列**推导出那份运气脚本（<see cref="SimulatedProcScript"/>），让重放里的
+/// 从一条记录下来的施法序列推导出那份运气脚本（<see cref="SimulatedProcScript"/>），让重放里的
 /// proc 门按记录判，而不是按模拟世界的内置节拍判（内置节拍是"每第 3 次武器技能给鹰眼"、
 /// "每 5 跳给 4 跳诗心"，与真实记录的相位对不上——那正是重放丢掉 ~600 发 proc 类动作的原因）。
 ///
 /// 两处运气、两种证据强度：
-///   * **鹰眼——能推**：记录里打出了 <see cref="RefulgentArrow"/> / <see cref="Shadowbite"/>，就说明
-///     那一刻鹰眼（或纷乱箭）是有的。脚本记成"第 k 次**武器技能**提交之后给一次"，k 取**这一发之前**
-///     的武器技能序号；世界只在该序号对应的动作自己声明了 `Proc: HawksEye` 时才真的发放，所以当直接
-///     前驱不是 proc 源（绝峰箭/爆破箭/共鸣箭/返场余音）时，回看 30 秒内的 proc 源一起补上——
-///     鹰眼持续 30 秒，在窗口里更早的 proc 源上发是**同一条声明**，不是多给一次运气。
-///   * **诗心——只能声明上界**：国服 FFLogs v1 的 parse 只有 `casts`，没有 `applybuff` / `damage`
-///     事件，所以"某一跳 DoT 判定到底给没给诗心"**不可知**。推导器取**最大值** `repertoire:full`
-///     （每首歌里的每一跳都给 1 层），重放因此把 <see cref="PitchPerfect"/> 按最高档计价。
-///     这是一份**假设**而不是从数据读出的事实；报告必须逐字带上 `assumption=repertoire:full`。
+///  * 鹰眼——能推：记录里打出了 <see cref="RefulgentArrow"/> / <see cref="Shadowbite"/>，就说明
+///   那一刻鹰眼（或纷乱箭）是有的。脚本记成"第 k 次武器技能提交之后给一次"，k 取这一发之前
+///   的武器技能序号；世界只在该序号对应的动作自己声明了 `Proc: HawksEye` 时才真的发放，所以当直接
+///   前驱不是 proc 源（绝峰箭/爆破箭/共鸣箭/返场余音）时，回看 30 秒内的 proc 源一起补上——
+///   鹰眼持续 30 秒，在窗口里更早的 proc 源上发是同一条声明，不是多给一次运气。
+///  * 诗心——只能声明上界：国服 FFLogs v1 的 parse 只有 `casts`，没有 `applybuff` / `damage`
+///   事件，所以"某一跳 DoT 判定到底给没给诗心"不可知。推导器取最大值 `repertoire:full`
+///   （每首歌里的每一跳都给 1 层），重放因此把 <see cref="PitchPerfect"/> 按最高档计价。
+///   这是一份假设而不是从数据读出的事实；报告必须逐字带上 `assumption=repertoire:full`。
 ///
-/// **不抛**：数据退化（第一发就是辉煌箭、没有歌、时长读不出来）时给一份能跑的脚本并记进诊断，
+/// 不抛：数据退化（第一发就是辉煌箭、没有歌、时长读不出来）时给一份能跑的脚本并记进诊断，
 /// 由报告说明"这条 parse 的哪些假设是退化的"；推导器不是数据校验器。
 /// </summary>
 public static class ProcScriptDeriver
@@ -50,11 +50,11 @@ public static class ProcScriptDeriver
     private const int HawksEyeLookbackGcds = 12;
 
     /// <summary>
-    /// 诗心那一侧的口径，报告里**逐字**带这一行：不是"读出每跳结果"，而是"按最大值假设"。
+    /// 诗心那一侧的口径，报告里逐字带这一行：不是"读出每跳结果"，而是"按最大值假设"。
     /// </summary>
     public const string RepertoireAssumption = "repertoire:full";
 
-    // 哪些动作在世界里**可能**触发鹰眼：直接从技能表读 `Proc: HawksEye` 的声明，不在这里再抄一份 id 表。
+    // 哪些动作在世界里可能触发鹰眼：直接从技能表读 `Proc: HawksEye` 的声明，不在这里再抄一份 id 表。
     // 抄件的失效方式很隐蔽：技能表改了而抄件没改，症状是"推导器给了序号、世界却无处可挂"，
     // 重放仍然丢动作，而没有任何东西会红。`CanonicalId` 一并收：低等级形态在记录里可能是旧 id。
     private static readonly FrozenSet<long> HawksEyeProcActions = SimulatedActionSpecs.BardDefaults
@@ -73,13 +73,13 @@ public static class ProcScriptDeriver
         DeriveWithDiagnostics(actions).Script;
 
     /// <summary>
-    /// 与世界**实际接受**的武器技能序号对齐后的推导。
+    /// 与世界实际接受的武器技能序号对齐后的推导。
     ///
-    /// 为什么需要：脚本记的序号是"记录里第几次 GCD"，而世界只给**成功提交**的 GCD 推进
+    /// 为什么需要：脚本记的序号是"记录里第几次 GCD"，而世界只给成功提交的 GCD 推进
     /// `_weaponUseCount`。重放每漏一发 GCD（前提不满足、被动画锁挡掉、目标不可选中），此后每个
     /// 序号就整体前移一位，辉煌箭就再也对不上——实测 m1s 因此丢掉 276 发 `7409`。
     ///
-    /// <paramref name="acceptedPrefix"/> 的第 k 项 = 前 k 条**记录里**的 GCD 中有几发被世界接受，
+    /// <paramref name="acceptedPrefix"/> 的第 k 项 = 前 k 条记录里的 GCD 中有几发被世界接受，
     /// 长度是 `记录 GCD 数 + 1`。给 `null` 时等价于恒等映射（记录与世界的序号一致），
     /// 也就是不知道世界接受了什么时的旧行为。
     /// </summary>
@@ -111,7 +111,7 @@ public static class ProcScriptDeriver
         if (acceptedPrefix is not null && acceptedPrefix.Count != actions.Count(row => row.Kind == "gcd") + 1)
             throw new ArgumentException("the accepted prefix must have one entry per recorded GCD, plus one", nameof(acceptedPrefix));
 
-        // **武器技能序号的定义与世界一致**：只数记录里 `kind=gcd` 的条目，oGCD/道具/unknown 不推进。
+        // 武器技能序号的定义与世界一致：只数记录里 `kind=gcd` 的条目，oGCD/道具/unknown 不推进。
         // （世界那边是 `_weaponUseCount`，只在成功的 GCD 提交上 +1；记录侧没有"成功"这个概念，
         // 所以这里数的是记录下来的 GCD 条目。重放漏掉一发 GCD 会让后续序号整体前移一位——
         // 这是从记录推序号时唯一无法消除的偏差，回看窗口就是为它留的余量。）
@@ -148,7 +148,7 @@ public static class ProcScriptDeriver
             hawksEye.Add(ordinalBefore);
 
             // 直接前驱若不是 proc 源（绝峰箭/爆破箭/共鸣箭/返场余音/又一发辉煌箭），序号 ordinalBefore
-            // 落在一条**没有** `Proc: HawksEye` 声明的动作上，世界不会发。鹰眼持续 30 秒，所以在回看窗口里
+            // 落在一条没有 `Proc: HawksEye` 声明的动作上，世界不会发。鹰眼持续 30 秒，所以在回看窗口里
             // 任何一个 proc 源上发都等效：补上它们，别让这一发因为"前驱恰好是资源 GCD"而白白打不出去。
             // 窗口外的更早 proc 源不补：那时挂上的鹰眼已经过期，补了也不能让这一发合法。
             if (!HawksEyeProcActions.Contains(gcdIds[ordinalBefore - 1]))
@@ -170,18 +170,18 @@ public static class ProcScriptDeriver
     /// <summary>
     /// 推导"鹰眼逐发"通道：把日志里的每个发放锚点换成 `(动作 id, 这个动作自己的第几次提交)`。
     ///
-    /// **这是 §19 家族七次尝试之后换的那条路**。前七次都在调"全局武器技能序号怎么推"，而那个键
-    /// 天生会被重放漏发带偏（世界只给**成功提交**推进 `_weaponUseCount`）。逐发通道换成一个不受漏发
+    /// 这是 §19 家族七次尝试之后换的那条路。前七次都在调"全局武器技能序号怎么推"，而那个键
+    /// 天生会被重放漏发带偏（世界只给成功提交推进 `_weaponUseCount`）。逐发通道换成一个不受漏发
     /// 影响的键：`useOrdinal` 数的是"这个动作自己成功提交了几次"。
     ///
     /// 事实基础（实测 `reference-101` 的 20 份 parse、963 个 `1003861` 事件）：
-    ///   * 946 段新开区间**全部**归因到紧跟其前的那一发 GCD（gap p50 = 0 ms、p99 = 1 ms、max = 2 ms）；
-    ///   * 那句"日志时刻换算出的序号常落在没有 proc 声明的动作上"是**错的**——归因分布恰好
-    ///     `{16495×784, 3560×81, 7406×32, 25783×28, 7407×21}`，正是满级全部五个
-    ///     `Proc: HawksEye` 声明源，一个都不在外面；
-    ///   * 1041 发辉煌箭/影噬箭 **100 %** 落在日志里 3861 或 128 的激活区间内。
+    ///  * 946 段新开区间全部归因到紧跟其前的那一发 GCD（gap p50 = 0 ms、p99 = 1 ms、max = 2 ms）；
+    ///  * 那句"日志时刻换算出的序号常落在没有 proc 声明的动作上"是错的——归因分布恰好
+    ///   `{16495×784, 3560×81, 7406×32, 25783×28, 7407×21}`，正是满级全部五个
+    ///   `Proc: HawksEye` 声明源，一个都不在外面；
+    ///  * 1041 发辉煌箭/影噬箭 100 % 落在日志里 3861 或 128 的激活区间内。
     ///
-    /// 只收**声明了 `Proc: HawksEye` 的动作**：别的动作在世界里根本没有发放通道，收了也挂不上
+    /// 只收声明了 `Proc: HawksEye` 的动作：别的动作在世界里根本没有发放通道，收了也挂不上
     /// （与 `Derive` 的回看窗口同一条理由）。同一动作、同一序号的多次锚点去重——集合语义。
     /// </summary>
     public static IReadOnlyDictionary<uint, IReadOnlySet<int>> DeriveHawksEyePerAction(
@@ -193,7 +193,7 @@ public static class ProcScriptDeriver
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(grants);
 
-        // 每个 GCD 的 (时刻, 动作 id)，按时刻升序；`RecordedIndex` 是**时间序**里的 1-based 位置，
+        // 每个 GCD 的 (时刻, 动作 id)，按时刻升序；`RecordedIndex` 是时间序里的 1-based 位置，
         // 与 `AlignProcScript` 的 `gcdSeen` 同口径（那里的 `acceptedPrefix` 与 `acceptedGcdIndices`
         // 都在 `OrderBy(t)` 的序列上数）。
         var gcds = new List<(long AtMs, long Id, int RecordedIndex)>(actions.Count);
@@ -207,19 +207,19 @@ public static class ProcScriptDeriver
         for (var index = 0; index < gcds.Count; index++)
             gcds[index] = (gcds[index].AtMs, gcds[index].Id, index + 1);
 
-        // `CastAtMs` → 那一发的 GCD 下标。**包级归因给出的是"哪个动作、在哪个时刻"**，
+        // `CastAtMs` → 那一发的 GCD 下标。包级归因给出的是"哪个动作、在哪个时刻"，
         // 所以这里只需要把时刻对到记录里的那一行；不再"向前回看最近一发 cast"——
         // 那个近似会为找不到原因的事件也凑一个原因出来（`FidelityProcAnchor` 时代的做法）。
         var gcdIndexByTime = new Dictionary<long, int>(gcds.Count);
         for (var index = 0; index < gcds.Count; index++)
             gcdIndexByTime.TryAdd(gcds[index].AtMs, index);
 
-        // 逐动作计数（**必须按动作分开数**）：数全局第几发 GCD 会退回旧序号的老毛病——
-        // 重放漏掉一发**别的**动作，此后每个数都前移一位。世界的 `useOrdinal` 是
+        // 逐动作计数（必须按动作分开数）：数全局第几发 GCD 会退回旧序号的老毛病——
+        // 重放漏掉一发别的动作，此后每个数都前移一位。世界的 `useOrdinal` 是
         // `_usedActionCounts[slot] + 1`（这个动作自己的成功提交次数），键必须与它同源。
         //
         // 只数世界真的接受了的那些（给了 `acceptedGcdIndices` 时）：世界的 `useOrdinal` 只在
-        // **成功提交**上推进，按记录数会把被拒的那几发也算进去——症状正是"位置对得上的那些
+        // 成功提交上推进，按记录数会把被拒的那几发也算进去——症状正是"位置对得上的那些
         // delta 全是 0，其余整段错开"（实测 m1s 的 `3861` startDelta p50 = 0 而 p90 = 4 903 ms）。
         var ordinalByAction = new Dictionary<uint, int>();
         var ordinalOfGcd = new int[gcds.Count];
@@ -247,7 +247,7 @@ public static class ProcScriptDeriver
             if (!gcdIndexByTime.TryGetValue(grant.CastAtMs, out var gcdIndex))
                 continue;
 
-            // 序号必须是**这一发自己的**第几次提交；0 说明这一发之前同动作一发都没被接受，
+            // 序号必须是这一发自己的第几次提交；0 说明这一发之前同动作一发都没被接受，
             // 无法表达（世界的序号从 1 起）。
             var ordinal = ordinalOfGcd[gcdIndex];
             if (ordinal < 1)
@@ -269,13 +269,13 @@ public static class ProcScriptDeriver
     }
 
     /// <summary>
-    /// 从**观测到的 grant 流**推一份脚本，与 <see cref="Derive"/> 的 cast-only 推断**互斥**。
+    /// 从观测到的 grant 流推一份脚本，与 <see cref="Derive"/> 的 cast-only 推断互斥。
     ///
-    /// 两条路的区别不是精度高低，而是**证据等级**：
-    ///   * <see cref="Derive"/> 看到的是"打过辉煌箭"，于是假设"那么之前必有鹰眼"，再按回看窗口
-    ///     补齐所有可挂点——实测这样能白送 650 次假 grant，同时漏掉 50 次真的；
-    ///   * 本方法看到的是日志自己写下的"这一发产生了这次 grant"（packet 与 extraAbility 双路 join，
-    ///     `FidelityProcAttribution` 四档）。它因此**不需要**回看窗口，也**不允许**回落到概率采样。
+    /// 两条路的区别不是精度高低，而是证据等级：
+    ///  * <see cref="Derive"/> 看到的是"打过辉煌箭"，于是假设"那么之前必有鹰眼"，再按回看窗口
+    ///   补齐所有可挂点——实测这样能白送 650 次假 grant，同时漏掉 50 次真的；
+    ///  * 本方法看到的是日志自己写下的"这一发产生了这次 grant"（packet 与 extraAbility 双路 join，
+    ///   `FidelityProcAttribution` 四档）。它因此不需要回看窗口，也不允许回落到概率采样。
     ///
     /// 关键性质：即使一个 grant 都没有，返回的脚本也带 <see cref="SimulatedProcEvidence.GrantObserved"/>，
     /// 世界会把它读成"日志证明零次发放"而不是"没有脚本，请随机"。这正是 §5.2 第 3 条要求的语义：
@@ -291,7 +291,7 @@ public static class ProcScriptDeriver
 
         var perAction = DeriveHawksEyePerAction(actions, grants, acceptedGcdIndices);
         var repertoire = DeriveRepertoire(actions, out var repertoireGrants);
-        // 序号通道**留空**：这一档只发有因果证据的那几发，OR 上回看窗口就退化成推断。
+        // 序号通道留空：这一档只发有因果证据的那几发，OR 上回看窗口就退化成推断。
         var script = new SimulatedProcScript(
             hawksEyeAfterWeaponUse: null,
             repertoire,
@@ -304,7 +304,7 @@ public static class ProcScriptDeriver
     }
 
     /// <summary>
-    /// 诗心逐首脚本：**最大值假设**。每首歌唱出来的那一刻到下一首（或记录末尾）的跨度取
+    /// 诗心逐首脚本：最大值假设。每首歌唱出来的那一刻到下一首（或记录末尾）的跨度取
     /// `min(45s, 间隔)`，判定数 = `floor((跨度 − 1) / 3000)`（第 0 项 = 歌起唱后 3 s 那次判定；
     /// 45 s 14 次、43 s 14 次、34 s 11 次），每一项都给 true。
     /// 国服 FFLogs v1 没有 buff/damage 事件，逐次判定的真实结果读不出来——这份脚本说的是
@@ -365,7 +365,7 @@ public static class ProcScriptDeriver
         public string Assumption => RepertoireAssumption;
 
         /// <summary>
-        /// 鹰眼那一侧的**证据等级**，报告逐字带。`grant-observed` 表示脚本只发日志证明发放过的那几发；
+        /// 鹰眼那一侧的证据等级，报告逐字带。`grant-observed` 表示脚本只发日志证明发放过的那几发；
         /// `cast-inference` 表示按"打过辉煌箭 ⇒ 之前必有鹰眼"倒推的假设。两者不能互相冒充。
         /// </summary>
         public string HawksEyeEvidenceName => Script.HawksEyeEvidence switch

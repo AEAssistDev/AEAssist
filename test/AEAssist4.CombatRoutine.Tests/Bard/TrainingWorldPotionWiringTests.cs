@@ -10,7 +10,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <summary>
 /// 训练器跑道的药水接线（2026-10-21 item 机制批次）：`TrainingWorld.Create` 必须声明共享药 spec
 /// 并把"用户配了这瓶药"铺进去（`SetPotionItemId`），提交后三个建模值——1500ms 动画锁、自身状态 49、
-/// 270 秒 HQ 复唱——落在**训练器这条跑道**上。
+/// 270 秒 HQ 复唱——落在训练器这条跑道上。
 /// <para>
 /// 钉的是接线而不是 spec 本身：spec 的建模值另由
 /// `SimulatedCombatWorldTests.TheSharedPotionSpecLocksBuffsAndRecastsPerTheHqModel` 钉住。

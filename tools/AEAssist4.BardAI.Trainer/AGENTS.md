@@ -1,22 +1,23 @@
 # AEAssist4.BardAI.Trainer — 离线训练与评估
 
-离线无头训练与评估：将 `SimulatedCombatWorld` 与 Core 生产调度器（`CombatScheduler` + `CombatFramePublisher`）对接，提供 `IActionExecutionHost`。输出 JSON。起手序列由 `--opener=` 选（`none` 为交给策略）。输出目录 `Output/Tools/BardAI.Trainer/`，引用 Core + Simulation + BardAI，禁止引用 Simulator。
+离线无头训练与评估：将 `SimulatedCombatWorld` 与 Core 生产调度器（`CombatScheduler` + `CombatFramePublisher`）对接。世界推进与执行宿主来自 `tools/AEAssist4.CombatRoutine.TrainingHost`，通用保真测量来自 `tools/AEAssist4.CombatRoutine.Training`；本工程只保留诗人包适配、场景、KPI 与 CLI。输出目录 `Output/Tools/BardAI.Trainer/`，引用 Core + Simulation + BardAI，禁止引用 Simulator。
 
 ## 目录结构
 
+- 世界推进、执行宿主与仓库根由 `AEAssist4.CombatRoutine.TrainingHost` 提供；本工程通过全局 using 使用。
 - `Commands/` — CLI 子命令实现类与 `CliOptions`。
 - `Benchmark/` — FFLogs 重放、`ProcScript*` 与 `SequenceRotationHost`，只做重放不进 fitness。
 - `Dataset/` — 参考循环行形状与死亡/停手类型。
-- `DeathRecovery/` — P2.5 死亡恢复矩阵：boss × 死亡时点 × 目标数，评估恢复门禁与报告。
+- `DeathRecovery/` — 死亡恢复矩阵：boss × 死亡时点 × 目标数，评估恢复门禁与报告。
 - `Diagnostics/` — `p2-diag` 闭环复现与报告（读 labels + 既有模型，不训练）。
-- `Episode/` — episode 分区、套件、轨迹、配对统计；`TrainingPerturbation`（C5 训练世界扰动，评估路径永不构造）。
+- `Episode/` — episode 分区、套件、轨迹、配对统计；`TrainingPerturbation`（训练世界扰动，评估路径永不构造）。
 - `Export/` — `PolicyBundle`、`CsvTable` 与 schema 哈希。
-- `Facts/` — B6 事件级保真度（`fidelity` 子命令与 runner）。
+- `Facts/` — 事件级保真度（`fidelity` 子命令与 runner）。
 - `Fflogs/` — FFLogs v2 网络通道与草稿；`ReferenceCadence` 是参考 GCD 中位数的唯一来源。
 - `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
-- `Learned/`、`LearnedCeiling/`、`LearnedLabels/` — 学习策略线的特征、标签括号判定与上限聚合（P2/P3 阶段产物，只读评估）。
+- `Learned/`、`LearnedCeiling/`、`LearnedLabels/` — 学习策略线的特征、标签括号判定与上限聚合（只读评估）。
 - `Pi0/` — π₀ 闭环：候选词表、违规监视、bootstrap 汇总与 `p2-diag` 用的单副本重放。
-- `Policy/` — 策略宿主谱系：旧的即时威力贪心复现（`GreedyReplicaRunner`，`eval greedy` 的基线），现在只作对照读数。
+- `Policy/` — 策略宿主谱系：即时威力贪心的复现（`GreedyReplicaRunner`，`eval greedy` 的对照基线）。
 - `RRead/` — `rread` 读数命令与比值统计。
 - `StateInjection/` — 前缀代价实验（`PrefixCostCommand`）：注入状态后重放，量同一决策的代价。
 - `TwoLayer/` — 两层架构闭环：L1 贪心执行层宿主（world → `BardStateProjector` → 精确即时收益）、单副本重放、`eval two-layer` 报告（schema `two-layer-v1`）、反事实 DAgger 训练（`two-layer-train`）与模型位策略评估（`--directive=model`）；`BardTwoLayerRotationHost` 是**生产形状**的两层宿主（包 `BardTwoLayerResolver`，控制层与约束集由调用方共享），`eval two-layer-shadow`（schema `two-layer-shadow-v1`）用它跟旧链做影子对照。
@@ -32,11 +33,11 @@
 7. **隔离边界**：禁止在此引用 Simulator；训练器不修改包逻辑，仅调谐参数与生成产物。
 8. **评估永不扰动**：`--perturb` 仅 `train` 生效；任何评估命令传入均返回退出码 2。
 9. **队友 Buff**：全局统一为 `SimulatedPartySpec.Default`（每 120s 窗口 [5s, 25s) 增伤 ×1.15），无分副本改写。
-10. **B6 保真度规则**：
+10. **保真度规则**：
     - 直伤 `SourceId` 记录动作 ID；DoT 记录状态 ID（`1200`/`1201`）；汇总必须保留未配对列表。
     - 自比自控制臂传 `bossActorId: 0`；多目标按 actor 路由至主目标、`boss2` 与小怪槽（三格）。
     - 匹配锚定施法时刻（`DamageAnchorMs = 2000`）；buff 止边综合考量时长与绝对时刻。
-11. **已删除开关**：历史开关（`--plans`、`--dot-pricing`、`--policy` 等）传入即抛 `NotSupportedException`，负结果与读数详见 `docs/ai-acr/negative-results.md`。
+11. **不支持的开关**：`--plans`、`--dot-pricing`、`--policy` 等传入即抛 `NotSupportedException`，负结果与读数详见 `docs/ai-acr/negative-results.md`。
 
 ## 常用命令与关键参数
 
@@ -53,10 +54,10 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-s
 
 - `death-recovery`：3 boss × 8 死亡时点 × 1/2 目标。五档真实门禁：① `death-edge`（死亡/复活各 1 次）；② `recovery-incomplete`；③ `recovery-over-budget`（120s 预算内完成）；④ `burst-held`（爆发锁释放）；⑤ `reopened-burst`（`BurstJustOpened` 时 `reopenedBurst == 0`）。30s post/baseline 比值与 `recoveryGcds` 仅为诊断信息，不构成门禁。
 - `--suite=train|heldout|selection|reference|death`：`eval --suite` 按场景并行（`--threads`）。
-- `--weights=path`：必须为 10 维 `BardTuning` 基因组。两层不再消费其中的搜索项，这个开关如今只影响 `BardDamageModel` 的读数权重。
-- `--song-plan=off|auto`：只剩恢复期续歌的含义（`auto` = 复活后按歌循环的下一首续）。开窗时机已由 L2 的十位决定，T4 起没有 `--window-plan`，`--beam-depth`/`--beam-width`/`--ogcd-per-slot`/`--gcd-branches`/`--candidate-prior`/`--force-window-ms` 传入即抛 `NotSupportedException`。
+- `--weights=path`：必须为 10 维 `BardTuning` 基因组。两层不消费其中的搜索项，这个开关只影响 `BardDamageModel` 的读数权重。
+- `--song-plan=off|auto`：只剩恢复期续歌的含义（`auto` = 复活后按歌循环的下一首续）。开窗时机由 L2 的十位决定；没有 `--window-plan`，`--beam-depth`/`--beam-width`/`--ogcd-per-slot`/`--gcd-branches`/`--candidate-prior`/`--force-window-ms` 传入即抛 `NotSupportedException`。
 - `--fail-below=<score>`：`eval` 门禁，低于阈值返回退出码 1。
-- `--lead-time`：打印 B4 决策提前量分析并输出报告。
+- `--lead-time`：打印决策提前量分析并输出报告。
 
 ## 退出码
 

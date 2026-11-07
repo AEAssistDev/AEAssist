@@ -13,7 +13,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <see cref="BardPolicy"/>**，两份接线都只有一个 resolver per lane，所以训练与模拟器跑的是同一套决策。
 ///
 /// 起手 plan（P8 起）：生产装配里 `BardAiRotationEntry` 会声明 `BardAiPlans.Build()` 的整族 plan，
-/// 并由 Always lane 的 `opener` 规则在倒计时/开打 3 秒内请求。训练器以前**没有这一段**——
+/// 并由 Always lane 的 `opener` 规则在倒计时/开打 3 秒内请求。训练器以前没有这一段——
 /// 于是权重是在"第 1 个 GCD 就由策略全权排"的世界里学的，而线上前十几拍由固定序列接管：
 /// 训练与交付是两个局面。这个类现在把同一份 plan 声明出来（`Plans` + `AdvancePlan`），
 /// 由 `openerPlanKey` 决定这一场用哪一套（null = 不请求，起手也交给策略）。
@@ -143,8 +143,8 @@ public sealed class PolicyRotationHost : IRotationCallbackHost
     // 起手只请求一次（与生产 `BardAiRotationEntry.StartOpener` 同口径：请求出去就不再重试）。
     // 请求被宿主拒掉（Busy/UnknownPlan）属于装配错误，构造函数里已经把 UnknownPlan 挡掉了。
     //
-    // **手动控制比起手更硬**：序列里有被关掉的动作就整段不请求（训练场景的关爆发/关 DoT/禁用清单
-    // 与玩家设置走同一条判据）。请求不成立时**不置位** `_openerRequested`，所以场景一直是受限的
+    // 手动控制比起手更硬：序列里有被关掉的动作就整段不请求（训练场景的关爆发/关 DoT/禁用清单
+    // 与玩家设置走同一条判据）。请求不成立时不置位 `_openerRequested`，所以场景一直是受限的
     // 那一场里每帧都会再问一次 —— 这只花一次 `IsBlocked` 遍历，换来"这一场的读数里没有违规提交"。
     private ResolverResult RequestOpener()
     {

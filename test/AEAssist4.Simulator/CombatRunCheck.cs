@@ -7,25 +7,25 @@ using AEAssist4.Simulator.DalamudMock;
 
 namespace AEAssist4.Simulator;
 
-// `--combat-run`：跑满 120 秒**模拟时间**的生产诗人循环，然后断一组不变量。
+// `--combat-run`：跑满 120 秒模拟时间的生产诗人循环，然后断一组不变量。
 //
-// 与 `--bard-smoke` / `--combat-smoke` 的关系是**互补**，不是替代：那两条一条只验"十一个场景的 setup 不崩、
+// 与 `--bard-smoke` / `--combat-smoke` 的关系是互补，不是替代：那两条一条只验"十一个场景的 setup 不崩、
 // 每帧链是通的"，另一条验"ACR 面板画得出来"。它们都摸不到"时间真的走了 120 秒之后循环还对不对"——
 // 每场景只推一格（`Select` 里的 `Advance(DefaultAdvanceMs)`），跑不出几十个 GCD 周期的序列。
 //
-// 它**不碰 ImGui**：断言全在世界的读数上（提交账、量谱、失败原因），"画得出来"那一半归另两条。
+// 它不碰 ImGui：断言全在世界的读数上（提交账、量谱、失败原因），"画得出来"那一半归另两条。
 //
-// 它**不模拟鼠标**：没有人点的时候 ImGui 的 Selectable 恒返回 false，所以这条命令跑的是一个已经在跑的
+// 它不模拟鼠标：没有人点的时候 ImGui 的 Selectable 恒返回 false，所以这条命令跑的是一个已经在跑的
 // 循环（rotation 由 `BardScenarioController.Attach` 选中），不是"点开某个面板"。
 //
-// **断言与窗口解耦**：推演被拆成 `Seed()`（铺跑道）与 `ObserveAndAdvance()`（推一步并观察），
+// 断言与窗口解耦：推演被拆成 `Seed()`（铺跑道）与 `ObserveAndAdvance()`（推一步并观察），
 // `Verify()` 在跑满时由后者自动调用。窗口路径（`SimulatorWindow` 每帧调 `Advance`）只是它的一个调用方，
-// 无头调用方（xUnit 里的 `SimulatorBardScenarioTests`）是另一个——**两边共用同一个 `Verify`**，
+// 无头调用方（xUnit 里的 `SimulatorBardScenarioTests`）是另一个——两边共用同一个 `Verify`，
 // 所以无 GPU / 无显示的环境里这几条门禁照样成立，而"120 秒连续推演"也只有一个说法。
 //
-// **"一步"的定义也在这里**（`EvaluationsPerStep`）：一步 = 世界演化一次 + 生产管线在这同一份世界上被推
-// 几次，**只有 `ObserveAndAdvance` 说**。窗口在 `--combat-run` 模式下不再自己推（`SimulatorWindow.OnUpdateFrame`
-// 里那条是按模式收着的），无头调用方也不在自己那一圈里补一次——两边都只调它。计数基线是**这个形状的**函数：
+// "一步"的定义也在这里（`EvaluationsPerStep`）：一步 = 世界演化一次 + 生产管线在这同一份世界上被推
+// 几次，只有 `ObserveAndAdvance` 说。窗口在 `--combat-run` 模式下不再自己推（`SimulatorWindow.OnUpdateFrame`
+// 里那条是按模式收着的），无头调用方也不在自己那一圈里补一次——两边都只调它。计数基线是这个形状的函数：
 // 每步少推一次，同一段推演就少一发 GCD（47 / 75），也就是门禁会为一件与回归无关的事变红。
 //
 // 形状与 `CombatSmokeCheck` 一致：每帧被调一次，返回 true 表示收工。
@@ -35,78 +35,78 @@ internal sealed class CombatRunCheck
     // 而"字段初始化器先于构造体"的顺序会让"哪个构造在什么时候跑"变成一件要读语言规则才知道的事。
     private readonly SimulatedCombatWorld _world;
     private readonly BardScenarioController _scenarios;
-    // 推演长度：120 秒**模拟时间**。世界的虚拟钟与渲染帧数解耦，所以这里与"跑了多少帧"无关，
+    // 推演长度：120 秒模拟时间。世界的虚拟钟与渲染帧数解耦，所以这里与"跑了多少帧"无关，
     // 实机耗时以秒计（1200 步 × 每步一次世界演化）。
     public const long RunLengthMs = 120_000;
 
-    // 步长 100ms：GCD 是 2500ms、插槽窗口在亚秒级。**步长不取更大**——粗过插槽窗口的粒度会让
+    // 步长 100ms：GCD 是 2500ms、插槽窗口在亚秒级。步长不取更大——粗过插槽窗口的粒度会让
     // weaving 判定失真（循环看到的是"这一格 GCD 好了没"，格子太粗就分不出前半插与后半插）；
-    // **也不取更小**——那是在为一个不存在的精度付十倍的机时。与 `BardScenarioController.DefaultAdvanceMs`
+    // 也不取更小——那是在为一个不存在的精度付十倍的机时。与 `BardScenarioController.DefaultAdvanceMs`
     // 取同一个数，好让面板上的单步推进与这条长推演的格子对齐。
     //
-    // **公开**：无头调用方要与窗口路径踩同一个格子，步长就不该有第二份定义（测试里写死 100 的话，
+    // 公开：无头调用方要与窗口路径踩同一个格子，步长就不该有第二份定义（测试里写死 100 的话，
     // 改这里不会有人发现）。
     public const long StepMs = 100;
 
-    // 灵魂之声阈值：它证明"量谱真的被动作推起来了"，**不是**在评判 AI 该攒到多高。
+    // 灵魂之声阈值：它证明"量谱真的被动作推起来了"，不是在评判 AI 该攒到多高。
     //
     // 2026-10-31 修订：60 → 30（四栏见 `docs/combat-routine-simulator-fixtures.md`「阈值修订记录」）。
-    // 原值 60 是在**奖励模型不认识档位威力**的缺陷行为下标定的：那时绝峰箭按基础档 140 定价
+    // 原值 60 是在奖励模型不认识档位威力的缺陷行为下标定的：那时绝峰箭按基础档 140 定价
     // （满资源实际值 700，被低估 5 倍），于是"打绝峰箭"永远排在别的 GCD 之后，量谱一路攒到 75。
-    // 补上档位之后同一场跑道的峰值降到 40——不是量谱没被推起来，而是它被**及时花掉**了。
+    // 补上档位之后同一场跑道的峰值降到 40——不是量谱没被推起来，而是它被及时花掉了。
     // 抬着 60 会要求 AI 继续攒着不用，等于把缺陷锁进门槛。
     private const byte SoulVoiceThreshold = 30;
 
-    // 读"本场用过哪些动作"的缓冲。它只需装得下**技能表**的容量（世界那 128 条），不是实体表的容量。
+    // 读"本场用过哪些动作"的缓冲。它只需装得下技能表的容量（世界那 128 条），不是实体表的容量。
     private const int UsedActionCapacity = 128;
 
-    // 一步里生产管线求值几次。**这个数字只有这一处定义**：窗口路径（`SimulatorWindow.OnRenderFrame`
+    // 一步里生产管线求值几次。这个数字只有这一处定义：窗口路径（`SimulatorWindow.OnRenderFrame`
     // 每帧只调 `Advance`）与无头调用方都只走 `ObserveAndAdvance`，谁都不许在外面再推一次——
     // 外面多推一次，"一步"就又有了第二个定义，而那个定义由窗口循环的 update:render 比值决定，
     // 没有任何代码拥有它（这正是本类接管它的原因）。
     //
-    // 为什么是两次：计数基线依赖的性质是"**每个虚拟时刻两次求值、两次之间世界不演化**"。模拟器窗口
-    // 原来也是这个形状（`OnUpdateFrame` 在世界演化**之前**推一次、`OnRenderFrame` 在演化之后推一次，
+    // 为什么是两次：计数基线依赖的性质是"每个虚拟时刻两次求值、两次之间世界不演化"。模拟器窗口
+    // 原来也是这个形状（`OnUpdateFrame` 在世界演化之前推一次、`OnRenderFrame` 在演化之后推一次，
     // 于是每个虚拟时刻各推两次），搬进来之后两次都跟在演化之后连着推——读数逐字相同（2026-10-16 实测）。
     //
-    // 它与基线的关系是**单向**的：每步**少于**两次会改基线（一次时同一段推演读 GCD 47 发 / 合计 75 发），
-    // **两次及以上饱和**（三次的读数与两次逐字相同）——所以"步形状没被改"这件事计数基线证明不了，
+    // 它与基线的关系是单向的：每步少于两次会改基线（一次时同一段推演读 GCD 47 发 / 合计 75 发），
+    // 两次及以上饱和（三次的读数与两次逐字相同）——所以"步形状没被改"这件事计数基线证明不了，
     // 它由 `MockFramework.FrameCount` 上的一条等式断言盯着（无头调用方里 1200 步 × 本常量那条）。
     //
-    // **公开**：无头调用方要按它算"这么多步应该推多少次"（与 `StepMs` 同理，形状不该有第二份定义）。
+    // 公开：无头调用方要按它算"这么多步应该推多少次"（与 `StepMs` 同理，形状不该有第二份定义）。
     public const int EvaluationsPerStep = 2;
 
     // ── 无缝隙复核的容量与阈值 ─────────────────────────────────────────
     //
     // 逐发轨迹的容量。120 秒里一个 GCD 最多 48 发（2500ms 一格），oGCD 每次 GCD 周期至多两插，
-    // 所以一发不漏也就 150 发上下；给一倍余量。**不设"满了就丢新的"这种兜底**：丢了哪一发，
+    // 所以一发不漏也就 150 发上下；给一倍余量。不设"满了就丢新的"这种兜底：丢了哪一发，
     // 下面的"相邻两发 GCD 的间隔"就当场多出一条缝，而那条缝会被当成产品问题报出来——
     // 所以满了直接抛，让人来改容量，而不是让轨迹悄悄少一截。
     private const int TraceCapacity = 2048;
 
     // 相邻两发 GCD 的间隔上限：一格 GCD 时长 + 一步 + 100ms 余量。
     //
-    // 为什么上限是"GCD 时长 + 一步"而不是"GCD 时长"：这个环境的**采样粒度**就是一步 100ms，
+    // 为什么上限是"GCD 时长 + 一步"而不是"GCD 时长"：这个环境的采样粒度就是一步 100ms，
     // 而 GCD lane 的门是"剩余 ≤ `ActionQueueWindowMs`(500)"才开——两次求值落在同一个虚拟时刻，
-    // 所以提交时刻被量化到步边界上，间隔天然可以是 2500、2600 或 2700。**"有没有缝"判的不是这个
-    // 抖动**（它由步长决定，不是循环的成绩），而是"有没有整整一格 GCD 白白过去"——那一档在
+    // 所以提交时刻被量化到步边界上，间隔天然可以是 2500、2600 或 2700。"有没有缝"判的不是这个
+    // 抖动（它由步长决定，不是循环的成绩），而是"有没有整整一格 GCD 白白过去"——那一档在
     // 2700ms 这条线下当场露出来（它至少是 2900ms）。
     //
-    // 与上面基线的关系：**这条断言比计数基线强**。四个计数只回答"一共打了几发"，一发不发、
+    // 与上面基线的关系：这条断言比计数基线强。四个计数只回答"一共打了几发"，一发不发、
     // 隔一格发一发，只要总数凑得上它照样绿；而这条逐对回答"每一次都接上了没有"。
     private const long MaxGcdGapMs = (long)SimulatedActionSpecs.GcdRecastMs + StepMs + 100;
 
     // 有 Repertoire 加速时最短的 GCD：2500ms × (1 − 4×4%) = 2100ms。`--combat-run` 的跑道会唱歌，
-    // 诗心最多 4 层，所以间隔下界不能再钉 2500；**没有这一条时，合法的 2100ms 会被误判成"复唱没转好"**。
+    // 诗心最多 4 层，所以间隔下界不能再钉 2500；没有这一条时，合法的 2100ms 会被误判成"复唱没转好"。
     // 从基准推出来，不要写 2100：基准改了（`--skill-speed` 或换版本）而这里没跟着改，断言就会在
     // "明明合法"的间隔上红——那类红看起来像"循环坏了"。
     private const float MaxGaugeSpeedup = 0.84f;
     private const long MinGcdRecastMs = (long)(SimulatedActionSpecs.GcdRecastMs * MaxGaugeSpeedup);
 
     // 第一发 GCD 最晚可以什么时候来。跑道把 GCD 复唱组铺成"刚打出去"（剩余满格 2500ms），
-    // 而 GCD lane 的门是"剩余 ≤ `ActionQueueWindowMs`(500)"才开——所以**按构造**它最早就是
+    // 而 GCD lane 的门是"剩余 ≤ `ActionQueueWindowMs`(500)"才开——所以按构造它最早就是
     // 2500ms 那一格，实测也正是 2500（起手那一格不是空转：无歌恢复的 oGCD 在 100ms 就出手了）。
-    // 因此这一条钉的**不是"能不能更早"**（更早在构造上不可能），而是"没能更晚"：它一旦变大，
+    // 因此这一条钉的不是"能不能更早"（更早在构造上不可能），而是"没能更晚"：它一旦变大，
     // 就是起手多等了一拍——而那正好是下面那道间隔断言看不见的一种缝（它发生在第一格之前）。
     // 同样从基准推：这一格的时长就是 GCD 基准。
     private const long MaxFirstGcdMs = (long)SimulatedActionSpecs.GcdRecastMs;
@@ -115,13 +115,13 @@ internal sealed class CombatRunCheck
     private static readonly uint IronJawsActionId =
         SimulatedActionSpecs.TryGetBardActionId("iron-jaws", out var ironJawsId) ? ironJawsId : 0u;
 
-    // 辉煌箭的动作 id 与它的基础威力（100 级口径）。用来把"威力合计"折回**段数**：
+    // 辉煌箭的动作 id 与它的基础威力（100 级口径）。用来把"威力合计"折回段数：
     // 一发 280、被纷乱箭加成的一发是 3×280，所以 威力/280 减去发数就是"白赚的段数"。
     private static readonly uint RefulgentActionId =
         SimulatedActionSpecs.TryGetBardActionId("refulgent-arrow", out var refulgentId) ? refulgentId : 0u;
     private const float RefulgentPotency = 280f;
 
-    // 逐发轨迹：本场里每一次**成功提交**（按时间序）。存的是值类型，不装箱。
+    // 逐发轨迹：本场里每一次成功提交（按时间序）。存的是值类型，不装箱。
     private readonly List<TraceEntry> _trace = new(TraceCapacity);
     // 轨迹里 GCD 那一半的时间戳，用来算"相邻两发之间隔了多久"。oGCD 不进这里——插槽的节奏与
     // GCD 的节奏是两件事，混在一起算出来的间隔没有意义。
@@ -140,7 +140,7 @@ internal sealed class CombatRunCheck
     // （`Verify` 里那道等式）。它是"世界有没有在推演之外自己走时间"的判据。
     private long _clockOffsetMs;
     // 上一步收工时 `_framework.FrameCount` 是多少。`ObserveAndAdvance` 入口拿它比对，
-    // 于是"两步之间有没有人在外面又推了一帧"是**每条路径都过**的一道闸（见那里的注释）。
+    // 于是"两步之间有没有人在外面又推了一帧"是每条路径都过的一道闸（见那里的注释）。
     private int _framesAtPreviousStep;
     private byte _peakSoulVoice;
     private int _peakRepertoire;
@@ -158,7 +158,7 @@ internal sealed class CombatRunCheck
     private readonly FightSchedule _schedule;
     // 推演多长。默认仍是 120 秒的木桩基线；给了时间轴时由 `FightSchedules.DurationFor` 定。
     private readonly long _runLengthMs;
-    // 跑满之后要不要验那组 120 秒木桩的不变量。带时间轴的场次**不验**：那组断言（GCD 50 发、
+    // 跑满之后要不要验那组 120 秒木桩的不变量。带时间轴的场次不验：那组断言（GCD 50 发、
     // 相邻间隔 ≤2500ms、零漏拍）全是木桩口径，在"Boss 上天 10 秒"的场次上必然红，而红的原因是
     // 断言写错了对象，不是推演坏了。带时间轴的场次改用 `DescribeScheduleRun` 出账单。
     private readonly bool _verify;
@@ -197,7 +197,7 @@ internal sealed class CombatRunCheck
     }
 
     /// <summary>
-    /// 铺设：给世界铺跑道、打开循环、验前置。**只做一次**，重复调用是无副作用的 no-op。
+    /// 铺设：给世界铺跑道、打开循环、验前置。只做一次，重复调用是无副作用的 no-op。
     ///
     /// 单独暴露出来是为了让"不需要窗口"的调用方（xUnit）自己驱动推演：原来它藏在 `Advance` 的第一帧里，
     /// 于是断言的唯一入口必须经过一个 OpenGL 窗口。
@@ -216,17 +216,17 @@ internal sealed class CombatRunCheck
         // 时间轴必须铺在跑道之后、第一次推进之前：`SetupCombatRun` 会 `Reset()` 世界（时间轴跟着
         // 回到全程可打），所以顺序反过来等于没装。
         _world.SetSchedule(_schedule);
-        // 铺跑道会把世界的提交计数归零（`SetupCombatRun` 末尾那一下），这里把它记下来当**起跑线**：
+        // 铺跑道会把世界的提交计数归零（`SetupCombatRun` 末尾那一下），这里把它记下来当起跑线：
         // 每步的"这一步发了几发"是这个数与当步读数之差，所以基线必须是铺完跑道之后的那一份。
         _seenActionRequests = _world.ActionRequests;
-        // 世界时钟与本推演步累加的**起点差**。它不一定是 0——`SetupCombatRun` 铺跑道时推进过世界
+        // 世界时钟与本推演步累加的起点差。它不一定是 0——`SetupCombatRun` 铺跑道时推进过世界
         //（`_world.Advance`），而无头调用方在 `Attach` / `Select` 那条路上也推进过（实测 120100 对
-        // 120000，差的就是那一格）。所以要钉的是"这个差**从起跑到收工一个字都不变**"，而不是"它等于 0"
+        // 120000，差的就是那一格）。所以要钉的是"这个差从起跑到收工一个字都不变"，而不是"它等于 0"
         // ——世界自己走没走时间，只有差值不变才答得了。
         _clockOffsetMs = _world.MonotonicTimeMs - _elapsedMs;
-        // **必须把循环打开**：模拟器启动时 `IsEnabled` 默认 false（`ACR state: ... enabled=False`），
+        // 必须把循环打开：模拟器启动时 `IsEnabled` 默认 false（`ACR state: ... enabled=False`），
         // 那是交互模式的正确初值——用户没点"启用"之前循环不该自己出手。这条命令没有人点按钮，
-        // 所以由它自己打开；不打开的话推演会跑满 120 秒而**一个动作都不提交**，
+        // 所以由它自己打开；不打开的话推演会跑满 120 秒而一个动作都不提交，
         // 断言只报"GCD lane 一次都没成功提交过"，看不出真正的原因。
         App.Resolve<ICombatRoutineService>().IsEnabled = true;
         // 面板是持久化的（`SettingsHotkeyTimeline` 会落盘 `dots.off`）：无头推演从"爆发 + DoT 都开"起步。
@@ -240,7 +240,7 @@ internal sealed class CombatRunCheck
 
 
     /// <summary>
-    /// 推一步：世界演化 + **这一步的全部管线求值**（<see cref="EvaluationsPerStep"/> 次）+ 观察。
+    /// 推一步：世界演化 + 这一步的全部管线求值（<see cref="EvaluationsPerStep"/> 次）+ 观察。
     /// 返回 true 表示已跑满 <see cref="RunLengthMs"/>，并且这时 <see cref="Verify"/> 已经执行过
     /// （不变量不成立就从这里抛出，消息带实测值）。
     /// </summary>
@@ -248,8 +248,8 @@ internal sealed class CombatRunCheck
     {
         Seed();
 
-        // **一步的全部求值必须发生在这个方法里**，所以入口先对一次账：从上一步收工到现在，
-        // `FrameCount` 一次都不许动。**这条检查是给窗口路径用的**——无头调用方自己就是那个宿主，
+        // 一步的全部求值必须发生在这个方法里，所以入口先对一次账：从上一步收工到现在，
+        // `FrameCount` 一次都不许动。这条检查是给窗口路径用的——无头调用方自己就是那个宿主，
         // 多推一次它当场看得见；而窗口侧的每帧钩子（`OnUpdateFrame`）如果又推了一次，被推的是
         // 窗口进程里那个 `MockFramework`，xUnit 那边的等式断言（它读的是测试自己造的那个宿主）
         // 看不见，计数基线也看不见（多推的那次读数饱和）。放在这里，两条路径都必须过同一道闸。
@@ -261,20 +261,20 @@ internal sealed class CombatRunCheck
             + "不许推（那一步的求值归这里）。**这一步的求值次数就是那四个计数基线的定义**，改了它，"
             + "`Verify` 里的基线与文档里关于推演形状的说法必须一起改。");
 
-        // 一步 = 一帧：`_world.Advance` 让世界演化（复唱、状态、量谱、歌计时），然后生产管线**在这同一份
-        // 世界上**被推 <see cref="EvaluationsPerStep"/> 次，两次之间世界不再演化——基线依赖的就是
+        // 一步 = 一帧：`_world.Advance` 让世界演化（复唱、状态、量谱、歌计时），然后生产管线在这同一份
+        // 世界上被推 <see cref="EvaluationsPerStep"/> 次，两次之间世界不再演化——基线依赖的就是
         // "每个虚拟时刻两次求值"这个性质（为什么是两次、以及它与基线的关系见那个常量的注释）。
         // 形状收到这里之后，窗口与无头两条路径都不再自己决定"一步推几次"。
         //
-        // **时间先累加再推进**：`_elapsedMs` 的含义是"这一格落在推演的哪个时刻"，而 `ObserveSubmissions`
-        // 拿它当提交时刻。它与世界时钟**不一定相等**（起跑时世界可能已经被推进过一格，见 `_clockOffsetMs`），
-        // 钉住的是**两者的差从起跑到收工一个字都不变**——那才说明"世界没有在推演之外自己走过时间"。
+        // 时间先累加再推进：`_elapsedMs` 的含义是"这一格落在推演的哪个时刻"，而 `ObserveSubmissions`
+        // 拿它当提交时刻。它与世界时钟不一定相等（起跑时世界可能已经被推进过一格，见 `_clockOffsetMs`），
+        // 钉住的是两者的差从起跑到收工一个字都不变——那才说明"世界没有在推演之外自己走过时间"。
         _elapsedMs += stepMs;
         _world.Advance(stepMs);
         for (var evaluation = 0; evaluation < EvaluationsPerStep; evaluation++)
         {
             _framework.TriggerFrame();
-            // **每次求值之后各观察一次**，不是一步一次：一次求值里可以同时提交一个 GCD 和它的一插，
+            // 每次求值之后各观察一次，不是一步一次：一次求值里可以同时提交一个 GCD 和它的一插，
             // 而"发了几发"只能靠 `ActionRequests` 的差看出来——一步观察一次会把同一时刻的第二发
             // 并进第一发里，逐发轨迹就少一条（实测：一步一次时 48 发 GCD 只记下 42 条，而且丢掉的
             // 那几条恰好把相邻两条的间隔撑成 5000/12500ms，看起来像四个漏拍的缝）。
@@ -284,7 +284,7 @@ internal sealed class CombatRunCheck
         // 记下这一步收工时的账，供下一步入口比对（放在求值之后、观察之前：观察与 `Verify` 都不推管线）。
         _framesAtPreviousStep = _framework.FrameCount;
 
-        // 峰值与歌切换是**按步**观察的：它们是"推到这一步为止的极值"，不是"这一发造成的"，
+        // 峰值与歌切换是按步观察的：它们是"推到这一步为止的极值"，不是"这一发造成的"，
         // 与提交的逐发轨迹不是一回事。
         ObserveStep();
 
@@ -301,7 +301,7 @@ internal sealed class CombatRunCheck
     /// <summary>
     /// 窗口路径的入口（`SimulatorWindow` 每帧调一次）：等价于 `Seed()` + 一次 `ObserveAndAdvance(StepMs)`。
     ///
-    /// 形参保留是为了不动窗口侧的调用点；它**必须**就是构造时那一份，因为推的还是 `_framework`——
+    /// 形参保留是为了不动窗口侧的调用点；它必须就是构造时那一份，因为推的还是 `_framework`——
     /// 对不上就不是同一场推演，当场报出来，而不是安静地推错对象。
     /// </summary>
     public bool Advance(MockFramework framework)
@@ -337,7 +337,7 @@ internal sealed class CombatRunCheck
                 continue;
             }
 
-            // 0 = 这类动作**没有固定 id**（今天只有药水：它的 catalog 条目 `CanonicalId` 声明成 0，
+            // 0 = 这类动作没有固定 id（今天只有药水：它的 catalog 条目 `CanonicalId` 声明成 0，
             // 物品 id 由宿主按用户配置解析）。所以 id 那一步跳过，但它照样要出现在技能表里——
             // 那是环境替用户挑的那瓶（`BardScenarioController.PotionSpec`），声明在 `SetupCombatRun` 里。
             if (actionId == 0)
@@ -357,11 +357,11 @@ internal sealed class CombatRunCheck
         Require(ogcd > 0, $"rotation 声明的 {keys.Count} 条动作里一个 oGCD 都没有。");
     }
 
-    // 逐帧取峰值与"发生过什么"。**这里只观察，不改世界**——模拟器不得持有会随战斗变化的状态
-    //（`AGENTS.md` 的约定 6），所以任何需要记住的东西都写成本类的**观测**字段（峰值、计数），
+    // 逐帧取峰值与"发生过什么"。这里只观察，不改世界——模拟器不得持有会随战斗变化的状态
+    //（`AGENTS.md` 的约定 6），所以任何需要记住的东西都写成本类的观测字段（峰值、计数），
     // 而不是往世界里塞一个新的状态位。
     //
-    // **按步观察**：峰值与歌切换是"到这一步为止的极值/变迁"，而提交是**按次求值**观察的
+    // 按步观察：峰值与歌切换是"到这一步为止的极值/变迁"，而提交是按次求值观察的
     //（`ObserveSubmissions` 在求值循环里，见 `ObserveAndAdvance`）。两件事的粒度不同是有意的。
     private void ObserveStep()
     {
@@ -385,7 +385,7 @@ internal sealed class CombatRunCheck
             _lastSong = song;
         }
 
-        // 失败原因每次**新的一次失败**才记（`LastFailureActionId` 是那个"新的一次"的信号：
+        // 失败原因每次新的一次失败才记（`LastFailureActionId` 是那个"新的一次"的信号：
         // 成功一次会清掉它，所以同一发失败不会被重复计数）。
         if (_world.LastFailureActionId != 0 && _world.LastFailureReason is { } reason
             && _world.LastFailureActionId != _lastSeenFailureActionId)
@@ -398,22 +398,22 @@ internal sealed class CombatRunCheck
         }
     }
 
-    // 把**这一次求值**发生的成功提交逐发记进轨迹，并把 GCD 那一半的间隔算出来。调用点在
+    // 把这一次求值发生的成功提交逐发记进轨迹，并把 GCD 那一半的间隔算出来。调用点在
     // `ObserveAndAdvance` 的求值循环里（每次 `TriggerFrame` 之后一次），所以 `_elapsedMs` 就是
     // 这一次求值所在的那个虚拟时刻。
     //
-    // **为什么能靠"计数变了"判"发生了什么"**：世界在一次成功提交里同时推进 `ActionRequests` 与
+    // 为什么能靠"计数变了"判"发生了什么"：世界在一次成功提交里同时推进 `ActionRequests` 与
     // `LastSuccessfulActionId`（见世界的那个属性），所以"这一次求值发了几发"是两次读数之差，"发的是
     // 哪一发"是当前的 `LastSuccessfulActionId`。
     //
-    // **一次求值里发两发时只落一条，靠 `SameMoment` 记下是两发**：两次提交落在同一个瞬时，
+    // 一次求值里发两发时只落一条，靠 `SameMoment` 记下是两发：两次提交落在同一个瞬时，
     // 所以它们在轨迹里本来就无法区分先后——发的是哪一发只剩最后一个可读。这不是凑合：宿主
     // 每帧至多提交一次动作（`_submittedThisFrame`），两次提交只能是"两帧落在同一个虚拟时刻"，
     // 而那时的顺序对"有没有漏拍"这个问题没有意义（GCD 与它的一插本来就该挨着）。
     // 代价是这一格上如果发的是两个不同的动作，轨迹只留下后一个——`SameMoment` 那个计数就是
-    // 为了让这条偏差**可见**（GCD 那一半还另有一条"同一时刻不许有两发 GCD"的断言）。
+    // 为了让这条偏差可见（GCD 那一半还另有一条"同一时刻不许有两发 GCD"的断言）。
     //
-    // 时间取 `_elapsedMs`（本推演的步累加）而**不是**世界的时钟：判据是"循环有没有漏拍"，
+    // 时间取 `_elapsedMs`（本推演的步累加）而不是世界的时钟：判据是"循环有没有漏拍"，
     // 而"推演走了多少"与"世界走了多少"必须逐字相等才有意义。那件事由 `Verify` 里的等式钉着，
     // 所以这里用哪个都对得上，选前者是因为它是本类自己的账。
     private void ObserveSubmissions()
@@ -431,7 +431,7 @@ internal sealed class CombatRunCheck
 
         var actionId = _world.LastSuccessfulActionId;
         var kindKnown = _world.IsDeclared(actionId, out var kind);
-        // **GCD 那一格上不许有第二发**：一次成功的 GCD 提交会把 GCD 复唱组整条重置成满格
+        // GCD 那一格上不许有第二发：一次成功的 GCD 提交会把 GCD 复唱组整条重置成满格
         // （2500ms），所以同一个瞬时上不可能有两发 GCD 可交——真出现了，说明记录本身把两发并成了一条
         // （而间隔账会因此少数一格，把一条真缝看没）。当场抛，别让它安静地少记一条。
         if (kindKnown && kind == SimulatedActionKind.Gcd && submitted > 1)
@@ -454,16 +454,16 @@ internal sealed class CombatRunCheck
     }
 
     // 轨迹里的一条：这一次提交发生在哪个模拟时刻、发的是哪个动作、属于哪一类，以及
-    // **同一个瞬时一共发生了几发**（> 1 表示这一格上有过 GCD 或它的一插与另一发同时落下）。
+    // 同一个瞬时一共发生了几发（> 1 表示这一格上有过 GCD 或它的一插与另一发同时落下）。
     private readonly record struct TraceEntry(long AtMs, uint ActionId, SimulatedActionKind? Kind, int SameMoment);
 
     // ── 带时间轴那一场的账单（替代 `Verify`）─────────────────────────────
     //
-    // 为什么另起一条而不是给 `Verify` 加 if：那组断言是**120 秒木桩**的口径（GCD 50 发、
+    // 为什么另起一条而不是给 `Verify` 加 if：那组断言是120 秒木桩的口径（GCD 50 发、
     // 相邻间隔 ≤2500ms、零漏拍、总共 85 发）。在"Boss 上天 10 秒"的场次上它们必然红，而红的
     // 原因是断言写错了对象——不是推演坏了。所以带时间轴时只留两条与长度无关的不变量，其余出读数：
     //   1. 相邻两发 GCD 的间隔不短于最短复唱（否则复唱算术坏了，真机必被拒）；
-    //   2. **扣掉**时间轴按住的时长之后，没有整整一格被白白放过（漏拍只罚自愿的）。
+    //   2. 扣掉时间轴按住的时长之后，没有整整一格被白白放过（漏拍只罚自愿的）。
     private void DescribeScheduleRun()
     {
         var gcdCount = _gcdSubmissionsMs.Count;
@@ -502,7 +502,7 @@ internal sealed class CombatRunCheck
         Require(gcdCount > 1, $"整场没打出 GCD。{summary}");
         Require(minInterval == long.MaxValue || minInterval >= MinGcdRecastMs,
             $"相邻两发 GCD 的间隔短于最短复唱 {MinGcdRecastMs}ms——复唱没转好就打出去了。{summary}");
-        // 自愿漏拍**只报不断**：它是**这个循环**的属性（手写 ACR 在窗口结束后会慢一拍），不是世界的
+        // 自愿漏拍只报不断：它是这个循环的属性（手写 ACR 在窗口结束后会慢一拍），不是世界的
         // 不变量。AI 那边由训练器的 `GcdGaps` 断言（那里必须为 0），这里粗暴地抛只会让"量一下手写
         // ACR 在窗口里的表现"这条命令跑不完——而它正是这条命令存在的理由。
         if (voluntaryGaps > 0)
@@ -517,7 +517,7 @@ internal sealed class CombatRunCheck
 
     // ── 断言 ─────────────────────────────────────────────────────────
     //
-    // 分两类：**结构类**防"世界退化"（这条命令真正的探针），**计数类**是回归基线。
+    // 分两类：结构类防"世界退化"（这条命令真正的探针），计数类是回归基线。
     // 所有失败消息都带上观测到的实际值——跑完 120 秒才失败的情况下，"预期 X 实得 Y"
     // 等于要人再跑一遍才能开始查。
 
@@ -527,8 +527,8 @@ internal sealed class CombatRunCheck
         var usedCount = _world.CopyUsedActions(used);
 
         // 两种计法都留着，它们是不同的事实：
-        //   `...Kinds` = 这一类**有几个动作**被用过（覆盖面的探针）；
-        //   `...Submissions` = 这一类**一共提交了几发**（节奏的探针——一个动作打很多发也能让前者为 1）。
+        //   `...Kinds` = 这一类有几个动作被用过（覆盖面的探针）；
+        //   `...Submissions` = 这一类一共提交了几发（节奏的探针——一个动作打很多发也能让前者为 1）。
         var gcdSubmissions = 0;
         var ogcdSubmissions = 0;
         var gcdKinds = 0;
@@ -608,14 +608,14 @@ internal sealed class CombatRunCheck
 
         // ── 逐发复核：循环有没有漏拍 ──────────────────────────────────
         //
-        // 上面那些计数回答"一共打了几发"，这里回答"**每一次都接上了没有**"。两件事不一样：
+        // 上面那些计数回答"一共打了几发"，这里回答"每一次都接上了没有"。两件事不一样：
         // 一发不发、隔一格发一发，只要总数凑得上，计数类基线照样绿。
         //
         // 判据是相邻两发 GCD 的时间间隔（只有 GCD 进这个账，oGCD 的插槽节奏是另一件事）：
-        //   · 下界 = 一格 GCD 时长——复唱没转好就不可能提交，**短于它就说明世界的复唱算术坏了**
+        //   · 下界 = 一格 GCD 时长——复唱没转好就不可能提交，短于它就说明世界的复唱算术坏了
         //     （或者有人在绕过复唱记账），而不是"循环变快了"；
         //   · 上界 = 一格 + 一步 + 余量——见 `MaxGcdGapMs` 的长注释：采样粒度是 100ms，
-        //     所以正常的量化抖动可以有 100~200ms；**整整一格白白过去**（≥ 2900ms）才叫缝。
+        //     所以正常的量化抖动可以有 100~200ms；整整一格白白过去（≥ 2900ms）才叫缝。
         for (var index = 1; index < _gcdSubmissionsMs.Count; index++)
         {
             var interval = _gcdSubmissionsMs[index] - _gcdSubmissionsMs[index - 1];
@@ -654,7 +654,7 @@ internal sealed class CombatRunCheck
         // 轨迹的落盘放在自查之前：跑红的那一次恰恰是最需要现场的一次。
         WriteTrace();
 
-        // 一个瞬时两发 GCD 被并成一条这件事，在**记的时候**就抛了（见 `ObserveSubmissions`）：
+        // 一个瞬时两发 GCD 被并成一条这件事，在记的时候就抛了（见 `ObserveSubmissions`）：
         // 那会让间隔账少数一格，把一条真缝看没——所以它不能只进账单。这里只如实报出并过几条。
         Require(_world.MonotonicTimeMs - _elapsedMs == _clockOffsetMs,
             $"世界的模拟时钟（{_world.MonotonicTimeMs}ms）不再与本推演的步累加（{_elapsedMs}ms）保持起步时的差"
@@ -676,12 +676,12 @@ internal sealed class CombatRunCheck
             $"第一发 GCD 来得太晚（{(_gcdSubmissionsMs.Count > 0 ? _gcdSubmissionsMs[0] : -1)}ms > {MaxFirstGcdMs}ms）——"
             + $"起手空转了。{Summary}");
 
-        // 计数类：AI 包的决策面在并行调整，所以这里钉**下界**而不是精确值（精确阈值归 `--ai-run` 与
+        // 计数类：AI 包的决策面在并行调整，所以这里钉下界而不是精确值（精确阈值归 `--ai-run` 与
         // `AiBardCombatRunTests`）。下界的意思很窄：掉到线以下说明某条 lane 停了或整场退化，而不是"换了选择"。
-        // **只在满级 100 成立**：跑道由 `BardScenarioController.SetupCombatRun` 铺成 `CombatRunLevel = 100`。
+        // 只在满级 100 成立：跑道由 `BardScenarioController.SetupCombatRun` 铺成 `CombatRunLevel = 100`。
         // 2026-10-25（手写包删除后按 AI 包重钉）：这条跑道现在选中的是 `AEAssist.ACR.BardAI::ai.bard`，
-        // 而 AI 包的决策面（搜索/估值）正在被并行改动——**精确计数归它自己的 `AiBardCombatRunTests` 与
-        // `--ai-run` 阈值**（GCD/威力/伤害/DoT 覆盖）。这里只钉"这条跑道还在正常出手"的**下界**：
+        // 而 AI 包的决策面（搜索/估值）正在被并行改动——精确计数归它自己的 `AiBardCombatRunTests` 与
+        // `--ai-run` 阈值（GCD/威力/伤害/DoT 覆盖）。这里只钉"这条跑道还在正常出手"的下界：
         // 计数一旦掉到这些线以下，说明的不是"AI 换了选择"而是"某条 lane 停了 / 整场退化"。
         // 精确观测值仍然逐字进 `Summary`，读账单的人看得到变化。
         Require(gcdSubmissions >= 48, $"GCD lane 的成功提交数 {gcdSubmissions} 低于下界 48（120s / 2500ms 的最少格数）。{Summary}");
@@ -699,7 +699,7 @@ internal sealed class CombatRunCheck
             $"整场没有一发辉煌箭吃到纷乱箭的 3 段加成（{refulgentCasts} 发 / {refulgentHits} 段）。{Summary}");
 
         // 具体技能必须真的被用到。计数基线回答不了这件事：`gcdKinds == 6` 少了伶牙俐齿照样成立
-        // （别的 GCD 顶上就好），而伶牙俐齿**一次都没用**恰恰是真机上最刺眼的那条症状。
+        // （别的 GCD 顶上就好），而伶牙俐齿一次都没用恰恰是真机上最刺眼的那条症状。
         // 判据是"这次推演里这个动作被成功提交过"，也就是它必须出现在用过的动作表里。
         Require(IsUsed(used, usedCount, IronJawsActionId),
             $"整场没用过伶牙俐齿（action {IronJawsActionId}）——两枚 DoT 只能靠单补维持，"
@@ -715,7 +715,7 @@ internal sealed class CombatRunCheck
         return false;
     }
 
-    // 把逐发轨迹写下来（`--combat-run` 的产物之一）。**落盘失败不抛**：轨迹是给人查的诊断产物，
+    // 把逐发轨迹写下来（`--combat-run` 的产物之一）。落盘失败不抛：轨迹是给人查的诊断产物，
     // 它写不出来（目录只读、被占用）不该让一次跑满 120 秒的推演在最后一步变成红的——
     // 判据是上面那些不变量，它们在落盘之前就已经全部断过了。
     //
@@ -734,7 +734,7 @@ internal sealed class CombatRunCheck
 
             using var writer = new StreamWriter(path, append: false);
             writer.WriteLine($"# AEAssist4 --combat-run trace (generated by CombatRunCheck)");
-            // 跑长报**这一场**的长度（带时间轴时是 `_runLengthMs`，不是 120 秒的默认值）：
+            // 跑长报这一场的长度（带时间轴时是 `_runLengthMs`，不是 120 秒的默认值）：
             // 表头报错会让"6000 步的推演"看起来像"1200 步"。
             writer.WriteLine($"# runMs={_runLengthMs} stepMs={StepMs} evaluationsPerStep={EvaluationsPerStep} "
                 + $"gcdRecastMs={SimulatedActionSpecs.GcdRecastMs} maxGcdGapMs={MaxGcdGapMs}");

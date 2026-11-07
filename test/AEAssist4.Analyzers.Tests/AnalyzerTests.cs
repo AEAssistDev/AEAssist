@@ -7,7 +7,7 @@ namespace AEAssist4.Analyzers.Tests;
 /// 8 条 AEAS 诊断各一组"会报 + 不报"。每条用例的样本都对着那条分析器的实现写的
 /// ——分支条件、白名单、命名空间判据各来自源码本身，不是照规则名猜的。
 ///
-/// 每条测试里都写清了"什么改动会让它变红"，因为**一条不会失败的测试等于装饰**：
+/// 每条测试里都写清了"什么改动会让它变红"，因为一条不会失败的测试等于装饰：
 /// 本任务的缺陷 #1 正是靠"没有任何测试能观察它"活了很久。
 /// </summary>
 public sealed class AnalyzerTests
@@ -15,7 +15,7 @@ public sealed class AnalyzerTests
     // ================= AEAS0001 字符串字面量不得含中文 =================
 
     /// <summary>
-    /// AEAS0001 会报：普通字符串字面量，以及插值字符串的**每一个文本段**。
+    /// AEAS0001 会报：普通字符串字面量，以及插值字符串的每一个文本段。
     ///
     /// <para>样本只放中文、量出 2 条；另一条用例专门放多段插值。拆开是为了让每条断言
     /// 的期望值都能一眼验算——混在一起时"3 条"到底是几段、说不清。</para>
@@ -42,7 +42,7 @@ public sealed class AnalyzerTests
     }
 
     /// <summary>
-    /// AEAS0001 对插值字符串是**按文本段**报的：<c>$"共 {n} 条"</c> 的洞两侧各是一段，
+    /// AEAS0001 对插值字符串是按文本段报的：<c>$"共 {n} 条"</c> 的洞两侧各是一段，
     /// 两段都含中文 → 两条诊断（同一位置范围内会去重成一条的只有同一个 token）。
     ///
     /// <para><b>什么改动会让它红</b>：<c>AnalyzeInterpolatedString</c> 改成只查第一个
@@ -68,11 +68,11 @@ public sealed class AnalyzerTests
         Assert.All(diagnostics, d => Assert.Equal("AEAS0001", d.Id));
     }
 
-    /// <summary>AEAS0001 不报：纯 ASCII 字面量、以及中文只出现在**注释**里。</summary>
+    /// <summary>AEAS0001 不报：纯 ASCII 字面量、以及中文只出现在注释里。</summary>
     [Fact]
     public async Task AEAS0001_DoesNotReportAsciiOrComments()
     {
-        // 注释里的中文是**要求**（项目级约定），绝不能被这条规则报出来。
+        // 注释里的中文是要求（项目级约定），绝不能被这条规则报出来。
         const string Source = """
             namespace Sample
             {
@@ -90,11 +90,11 @@ public sealed class AnalyzerTests
     }
 
     /// <summary>
-    /// AEAS0001 不报：<c>U+FF00–FFEF</c> 区间里**不是中文**的那些字符。
+    /// AEAS0001 不报：<c>U+FF00–FFEF</c> 区间里不是中文的那些字符。
     ///
-    /// <para>review §3.4 记录的这个洞今天仍在（本任务没修它，见报告"未修的覆盖缺口"）：
+    /// <para>已知覆盖缺口（未修，见报告"未修的覆盖缺口"）：
     /// 全角 ASCII（<c>Ａ</c> U+FF21、<c>１</c> U+FF11）与半角片假名（<c>ｱ</c> U+FF71）都落在
-    /// 这条规则的"中文"区间里。这条测试**把现状钉住**，这样一旦有人收窄区间，它会提醒
+    /// 这条规则的"中文"区间里。这条测试把现状钉住，这样一旦有人收窄区间，它会提醒
     /// 回来更新这条测试与 AGENTS.md 的区间说明。</para>
     /// </summary>
     [Fact]
@@ -142,9 +142,9 @@ public sealed class AnalyzerTests
     }
 
     /// <summary>
-    /// AEAS0002 不报：**同名但不在 Dalamud 命名空间下**的属性。
+    /// AEAS0002 不报：同名但不在 Dalamud 命名空间下的属性。
     ///
-    /// <para>这条是真正的边界：分析器同时判"类型名 == PluginServiceAttribute"**和**
+    /// <para>这条是真正的边界：分析器同时判"类型名 == PluginServiceAttribute"和
     /// "命名空间以 Dalamud 开头"。只判名字的实现会把本仓自己的属性误杀。</para>
     /// </summary>
     [Fact]
@@ -203,7 +203,7 @@ public sealed class AnalyzerTests
     /// <summary>
     /// AEAS0003 不报：唯一白名单 <c>AEAssist4.App</c>。
     ///
-    /// <para>这条钉的是白名单**真的在生效**，而不只是"某处不报"。若把
+    /// <para>这条钉的是白名单真的在生效，而不只是"某处不报"。若把
     /// <c>IsAllowedFrameworkUpdateOwner</c> 删掉，上面一条仍绿、这一条会红。</para>
     /// </summary>
     [Fact]
@@ -250,7 +250,7 @@ public sealed class AnalyzerTests
     }
 
     /// <summary>
-    /// AEAS0004 不报：段以 <c>Dalamud</c> 开头但**不等于**它（<c>DalamudAdapters</c>），
+    /// AEAS0004 不报：段以 <c>Dalamud</c> 开头但不等于它（<c>DalamudAdapters</c>），
     /// 以及完全不属于 <c>AEAssist4.*</c> 的命名空间。
     /// </summary>
     [Fact]
@@ -457,7 +457,7 @@ public sealed class AnalyzerTests
 
     /// <summary>
     /// AEAS0008 不报：白名单 <c>AEAssist4.Framework.Services.Clock</c>，
-    /// 以及被禁类型上**没被禁**的成员（<c>DateTime.Parse</c> 这类）。
+    /// 以及被禁类型上没被禁的成员（<c>DateTime.Parse</c> 这类）。
     /// </summary>
     [Fact]
     public async Task AEAS0008_DoesNotReportClockWhitelistOrAllowedMembers()
@@ -527,7 +527,7 @@ public async Task AEAS0009_ReportsPairedCallsInCore(string method)
 }
 
 /// <summary>
-/// AEAS0009 不报：封装层自己就在 <c>AEAssist4.ImGuiEx.*</c> 里手写这些调用——那是**唯一**
+/// AEAS0009 不报：封装层自己就在 <c>AEAssist4.ImGuiEx.*</c> 里手写这些调用——那是唯一
 /// 允许手写的地方，也正是这条规则要求别人去用的那一层。
 /// </summary>
 [Fact]
@@ -556,7 +556,7 @@ public async Task AEAS0009_DoesNotReportInsideImGuiExNamespaces()
 }
 
 /// <summary>
-/// AEAS0009 不报：**不需要配对**的调用与 <c>ImRaii</c> 的封装。
+/// AEAS0009 不报：不需要配对的调用与 <c>ImRaii</c> 的封装。
 ///
 /// 名字表是这条规则最容易写歪的地方：写成"所有 ImGui API"就会把 `SameLine`/`Separator` 也禁掉，
 /// 而那两样本来就不成对——禁它们只会逼人为了过检查去包一层没有内容的东西。

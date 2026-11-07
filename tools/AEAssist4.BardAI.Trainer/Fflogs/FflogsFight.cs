@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 报告里的一场战斗（`fights` 查询的投影）。**只取重放用得到的三段时间**：
+/// 报告里的一场战斗（`fights` 查询的投影）。只取重放用得到的三段时间：
 /// `startTime`/`endTime` 是报告的绝对毫秒，减掉起点才是重放用的相对时刻。
 ///
 /// `startTime` 是 epoch 毫秒（1.7e12 量级），必须用 `long`——用 `int` 会在 1970 年附近绕回去，

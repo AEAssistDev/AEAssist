@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 仓库内路径的两件事：相对路径按**仓库根**解析、打印时只给仓库内相对路径
+/// 仓库内路径的两件事：相对路径按仓库根解析、打印时只给仓库内相对路径
 /// （不把绝对路径写进产物 / 日志）。命令层共用这一份，别再各写一份 `Resolve` / `Display`。
 /// </summary>
 internal static class RepositoryPath

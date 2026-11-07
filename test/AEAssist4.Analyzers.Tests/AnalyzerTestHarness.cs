@@ -7,20 +7,20 @@ using Microsoft.CodeAnalysis.Text;
 namespace AEAssist4.Analyzers.Tests;
 
 /// <summary>
-/// 分析器/生成器测试的公共夹具：在内存里搭一份编译，把**真实的**分析器与生成器实例装进去跑。
+/// 分析器/生成器测试的公共夹具：在内存里搭一份编译，把真实的分析器与生成器实例装进去跑。
 ///
 /// 三条设计决定，都是为了"测试真的会红"：
 ///
-/// 1. **不按程序集路径加载被测对象，直接 new 出真实类型。** 把
+/// 1. 不按程序集路径加载被测对象，直接 new 出真实类型。 把
 ///    <c>new ModuleStartupGenerator()</c> 这类实例交给 <c>GeneratorDriver</c> /
 ///    <c>CompilationWithAnalyzers</c>。这样"测的是不是刚改的那份代码"是构造上成立的，
 ///    不依赖 bin 目录里 DLL 的新旧（本仓踩过"读到上一份 DLL、红绿都不是当前代码"）。
 ///
-/// 2. **诊断一律走 xunit 自己的 <c>Assert</c>。** 不用 <c>AnalyzerTest&lt;TVerifier&gt;</c> 那套
+/// 2. 诊断一律走 xunit 自己的 <c>Assert</c>。 不用 <c>AnalyzerTest&lt;TVerifier&gt;</c> 那套
 ///    <c>VerifyDiagnosticResults</c>：框架的 verifier 只有在被正确接线时才断言，接线错了会
 ///    "看着在验证、其实什么都没验"。断言写在测试里，红就是红。
 ///
-/// 3. **被测源码用 stub 而不是真实的 Dalamud/Core DLL。** 分析器只认元数据名（字符串 FQN），
+/// 3. 被测源码用 stub 而不是真实的 Dalamud/Core DLL。 分析器只认元数据名（字符串 FQN），
 ///    所以 stub 只要有正确的全限定名就够；而真 DLL 会把测试绑到本机 Dalamud dev 目录，
 ///    让一个只做源码分析的工程平白多一个环境依赖。
 ///
@@ -39,7 +39,7 @@ internal static class AnalyzerTestHarness
 
     /// <summary>
     /// 内存编译要引的框架程序集。取运行时自己那份 TPA（Trusted Platform Assemblies）清单——
-    /// 它是宿主启动时就填好的、**本进程真正在跑**的那套框架程序集，不读磁盘上别处的副本，
+    /// 它是宿主启动时就填好的、本进程真正在跑的那套框架程序集，不读磁盘上别处的副本，
     /// 也不依赖任何测试包。
     /// </summary>
     private static readonly Lazy<ImmutableArray<MetadataReference>> References = new(() =>
@@ -58,7 +58,7 @@ internal static class AnalyzerTestHarness
         new CSharpParseOptions(LanguageVersion.CSharp12);
 
     /// <summary>
-    /// 被测框架面的 stub。**全限定名必须与生产代码里的元数据名逐字一致**，
+    /// 被测框架面的 stub。全限定名必须与生产代码里的元数据名逐字一致，
     /// 否则分析器/生成器根本认不出这些类型（它们不引用 Core，全靠名字匹配）：
     /// <list type="bullet">
     /// <item><c>AEAssist4.Framework.Di.ServiceAttribute</c>（ServiceRegistrationGenerator.cs:16、WindowClassConventionAnalyzer.cs:19）</item>
@@ -121,7 +121,7 @@ internal static class AnalyzerTestHarness
 
             internal static partial class ServiceRegistrar
             {
-                // 与生产逐字同形：Core 里这三条是**只声明不实现**的 partial 钩子
+                // 与生产逐字同形：Core 里这三条是只声明不实现的 partial 钩子
                 // （src/AEAssist4/Framework/Di/ServiceRegistrar.cs:59-63），实现由生成器补。
                 // 这里若写成带方法体的"定义声明"，生成器再补实现就成了 CS0757/CS0111
                 // ——那是 stub 的错，不是生成器的错。
@@ -231,7 +231,7 @@ internal static class AnalyzerTestHarness
 
     /// <summary>
     /// 只有 <c>DalamudHostServiceGenerator</c> 的用例用的宿主声明。
-    /// 它被要求"扫 <c>IDalamudHost</c> 的每个可读实例属性"，所以宿主必须由**用例**给出
+    /// 它被要求"扫 <c>IDalamudHost</c> 的每个可读实例属性"，所以宿主必须由用例给出
     /// （属性集合就是被测输入），不能放进 <see cref="FrameworkStubs"/> 否则两边重复声明。
     /// </summary>
     internal const string DalamudHostStub = """
@@ -265,8 +265,8 @@ internal static class AnalyzerTestHarness
     }
 
     /// <summary>
-    /// 跑分析器，返回**只有** <c>AEAS</c> 前缀的诊断。
-    /// 编译错误（CS****）由 <see cref="CompileErrors"/> 单独取——混在一起会让"规则没报"
+    /// 跑分析器，返回只有 <c>AEAS</c> 前缀的诊断。
+    /// 编译错误（CS）由 <see cref="CompileErrors"/> 单独取——混在一起会让"规则没报"
     /// 与"源码本身编不过"看起来一样。
     /// </summary>
     internal static Task<ImmutableArray<Diagnostic>> RunAnalyzersAsync(
@@ -304,13 +304,13 @@ internal static class AnalyzerTestHarness
     /// <summary>
     /// 建一份"生成器用"的编译：stub + 被测源码。
     /// 与 <see cref="CompileForGenerators(string, string)"/> 的区别只是源码段的个数——
-    /// 需要**控制源文件顺序**的用例（生成物的顺序无关性）走那个重载。
+    /// 需要控制源文件顺序的用例（生成物的顺序无关性）走那个重载。
     /// </summary>
     internal static CSharpCompilation CompileForGenerators(string testSource) =>
         Compile(new[] { FrameworkStubs, DalamudStubs, testSource });
 
     /// <summary>
-    /// 同上，但把被测源码拆成**多个独立的语法树**，顺序即传入顺序。
+    /// 同上，但把被测源码拆成多个独立的语法树，顺序即传入顺序。
     /// 每个树各带一份 stub 会重复定义，所以 stub 只加一次。
     /// </summary>
     internal static CSharpCompilation CompileForGenerators(params string[] testSources)
@@ -324,7 +324,7 @@ internal static class AnalyzerTestHarness
     internal static GeneratorRun RunGeneratorsOn(
         Compilation compilation, params IIncrementalGenerator[] generators)
     {
-        // IIncrementalGenerator **不**实现 ISourceGenerator（实测 `is ISourceGenerator` 为 false），
+        // IIncrementalGenerator 不实现 ISourceGenerator（实测 `is ISourceGenerator` 为 false），
         // 把实例直接喂给 Create 那条 ISourceGenerator 重载会 InvalidCastException。
         // 桥是 Roslyn 自己的 `AsSourceGenerator()` 扩展——它是 IIncrementalGenerator 唯一受支持的
         // 适配点，比 `Create(IIncrementalGenerator[])`（4.8.0 的 netstandard2.0 引用程序集里没有，

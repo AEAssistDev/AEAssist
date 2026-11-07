@@ -9,11 +9,11 @@ namespace AEAssist4.BardAI.Trainer;
 /// 死亡矩阵的一格：`(boss, 目标数, 死亡时刻)` 一次死亡场 + 一次同口径无死亡基线的读数。
 ///
 /// 一格里有两组数：
-/// * **世界侧**（`EpisodeResult`）：`ResurrectedAtMs` / `PostResurrectionPotency` / `WindowPotency[0]`
-///   ——复活边与恢复窗的账只有世界知道（策略无状态，复活那一刻它和刚进场一样只有帧）；
-/// * **策略侧**（`BardPolicy`）：死亡/复活边沿计数、死前爆发相位、恢复所需 GCD、死前快照。
+/// * 世界侧（`EpisodeResult`）：`ResurrectedAtMs` / `PostResurrectionPotency` / `WindowPotency[0]`
+///  ——复活边与恢复窗的账只有世界知道（策略无状态，复活那一刻它和刚进场一样只有帧）；
+/// * 策略侧（`BardPolicy`）：死亡/复活边沿计数、死前爆发相位、恢复所需 GCD、死前快照。
 ///
-/// 门在 <see cref="FailedGates"/> 里记**失败的判据名**（ASCII，报告与 JSON 共用）；空表 = 这一格过。
+/// 门在 <see cref="FailedGates"/> 里记失败的判据名（ASCII，报告与 JSON 共用）；空表 = 这一格过。
 /// `Skipped` 的格不算失败：boss 总长不够 `death + 30s` 时这一格没有可量的恢复窗。
 /// </summary>
 internal sealed class DeathRecoveryCell
@@ -51,23 +51,23 @@ internal sealed class DeathRecoveryCell
     /// <summary>恢复窗（复活后 30 秒）里的原始威力（世界账）。</summary>
     internal double PostPotency { get; init; }
 
-    /// <summary>无死亡基线在**同一个** 30 秒窗里的原始威力（`WindowPotency[0]`）。</summary>
+    /// <summary>无死亡基线在同一个 30 秒窗里的原始威力（`WindowPotency[0]`）。</summary>
     internal double BaselinePotency { get; init; }
 
     /// <summary>`PostPotency / BaselinePotency`；基线 ≤ 0 时是 null（报告里写 n/a，按失败算）。</summary>
     internal double? Ratio { get; init; }
 
     /// <summary>
-    /// 死亡场**自己**那个观察窗的原始威力（`EpisodeResult.WindowPotency[0]`）。
+    /// 死亡场自己那个观察窗的原始威力（`EpisodeResult.WindowPotency[0]`）。
     /// 它应当与 <see cref="PostPotency"/> 几乎相等（同一段 30 秒、同一条 `TotalPotency` 账）；
-    /// 两者分叉说明边界快照与世界恢复账的起算点没对齐——**只作诊断，不进任何门**。
+    /// 两者分叉说明边界快照与世界恢复账的起算点没对齐——只作诊断，不进任何门。
     /// </summary>
     internal double DeathWindowPotency { get; init; }
 
     /// <summary>
-    /// 世界侧在恢复窗里**真的成功提交**的 GCD 数（`EpisodeResult.PostResurrectionGcds`）。
+    /// 世界侧在恢复窗里真的成功提交的 GCD 数（`EpisodeResult.PostResurrectionGcds`）。
     /// 它是 <see cref="RecoveryGcds"/> 的上界：策略侧的"恢复所需 GCD"不可能比这更多。
-    /// **只作诊断，不进任何门**（门按任务口径用策略读数）。
+    /// 只作诊断，不进任何门（门按任务口径用策略读数）。
     /// </summary>
     internal int WorldRecoveryGcds { get; init; }
 

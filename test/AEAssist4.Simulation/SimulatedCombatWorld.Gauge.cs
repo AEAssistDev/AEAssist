@@ -8,24 +8,24 @@ using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.Simulation;
 
-// 量谱：`SimulatedCombatWorld` 的这一部分——**它自己不认任何职业**。
+// 量谱：`SimulatedCombatWorld` 的这一部分——它自己不认任何职业。
 //
 // 这里只做三件事：把载荷交给当前职业的模型、把效果/计时转给模型、把模型包好的载荷交出去。
 // "诗人"这个词在这份文件里一次都不出现：活动歌、灵魂之声、诗心、那两个钳位、歌到期就结束歌——
-// 全部在 `BardGaugeModel` 里。加一个新职业**不改这个文件**，只加一个模型 + 注册表一行。
+// 全部在 `BardGaugeModel` 里。加一个新职业不改这个文件，只加一个模型 + 注册表一行。
 //
 // 两个刻意的空档，都有既有理由：
-//   * **没有注册模型的职业 = 空量谱**。效果静默跳过、字段读不到、条件判不满足——与"量谱结构不在"
+//   * 没有注册模型的职业 = 空量谱。效果静默跳过、字段读不到、条件判不满足——与"量谱结构不在"
 //     同义，不是错误。
-//   * **非活跃职业的槽位一律清空**。`GetPayload` 交出去的是"恰好一个槽位非空"的载荷，这是契约的
-//     要求，发布器有断言（`CombatFramePublisher.SlotFilledForKind` / `SingleSlot`；不合法时**只丢量谱
-//     分区**、帧照发，但世界本来就不该产出会被自己丢掉的载荷）。
+//   * 非活跃职业的槽位一律清空。`GetPayload` 交出去的是"恰好一个槽位非空"的载荷，这是契约的
+//     要求，发布器有断言（`CombatFramePublisher.SlotFilledForKind` / `SingleSlot`；不合法时只丢量谱
+//     分区、帧照发，但世界本来就不该产出会被自己丢掉的载荷）。
 public sealed partial class SimulatedCombatWorld
 {
     // 当前职业的模型。它同时是"当前量谱是谁的"这个问题的答案——`null` 表示没有模型管得着这份载荷
     // （未注册的职业、或空量谱），这时世界只当中转站，原样存原样取。
     //
-    // **字段初始化器不能省**：`new SimulatedCombatWorld()` 之后就得有一份可用的量谱（`Reset` 之前
+    // 字段初始化器不能省：`new SimulatedCombatWorld()` 之后就得有一份可用的量谱（`Reset` 之前
     // 也有人发布帧），只在 `Reset` 里初始化会让构造出来的世界拿着"Kind = Bard 但槽位是 null"的载荷，
     // 而那份载荷会被发布器的槽位断言判为非法——整帧发不出去。
     private JobGaugeModel? _gaugeModel = SimulatedGaugeRegistry.CreateDefault();
@@ -60,7 +60,7 @@ public sealed partial class SimulatedCombatWorld
         _unmanagedGauge = default;
     }
 
-    // 死亡把量谱**打回空**：歌、灵魂之声、诗心、尾声全部归零。**不是**换成 `CreateDefault()`——
+    // 死亡把量谱打回空：歌、灵魂之声、诗心、尾声全部归零。不是换成 `CreateDefault()`——
     // 那是训练跑道的初始资源（诗人默认带放浪神/80 灵魂之声），不是死亡后的空量谱。
     private void ResetGaugeToStart()
     {
@@ -106,7 +106,7 @@ public sealed partial class SimulatedCombatWorld
 
     // ── 量谱的三个标量读数（驱动器与面板用）────────────────────────────
     //
-    // 它们是**模型的转发**，不是世界自己读槽位：世界不知道"活动歌"是哪个字段，也不该知道。
+    // 它们是模型的转发，不是世界自己读槽位：世界不知道"活动歌"是哪个字段，也不该知道。
     // 名字保留成诗人那三个、类型也不改，是因为驱动（`CombatRunCheck`）与测试用的是这三个词；
     // 换个职业跑时，驱动那一侧要跟着换读数，而世界这一侧只是把同一个问题的答案转出去。
 
@@ -123,19 +123,19 @@ public sealed partial class SimulatedCombatWorld
         TryReadGaugeField(SimulatedGaugeFieldId.Repertoire, out var value) ? (byte)Math.Clamp(value, 0, 255) : (byte)0;
 
     /// <summary>
-    /// 歌生效以来「每 3 秒一次」的资源判定了几次；换歌/死亡归零。**对应真机探针的 `WORLD songProc.checkIndex`，
-    /// B2b 未做，证据等级待探针**。
+    /// 歌生效以来「每 3 秒一次」的资源判定了几次；换歌/死亡归零。对应真机探针的 `WORLD songProc.checkIndex`，
+    /// 证据等级待探针。
     /// 这是模拟侧探针量，不是宿主契约；不进 `CombatFrame`。
     /// </summary>
     public int SongProcCount => _gaugeModel?.SongProcCount ?? 0;
 
     // ── Army's Muse / Army's Ethos 的四个只读读数 ─────────────────────────────
     //
-    // 形状与上面那四个**完全一样**：世界不认识"军神的加护"，只把同一个问题的答案从模型转出去。
+    // 形状与上面那四个完全一样：世界不认识"军神的加护"，只把同一个问题的答案从模型转出去。
     // 这四个量从前没有任何读取口，于是推演侧算出来的 Muse/Ethos 无法与世界对账，
     // 两边"看起来一致"只是因为没人比（`BardWorldParityTests` 的注释里就写着这句话）。
     //
-    // **只读**：没有对应的方法能改它们。改它们的唯一路径仍是 `Advance`/`Apply` → `BardGaugeModel`
+    // 只读：没有对应的方法能改它们。改它们的唯一路径仍是 `Advance`/`Apply` → `BardGaugeModel`
     // 的私有写入点（换歌那一刻、军神自然到期那一刻、计时递减），也就是说这四条路读不到也写不进。
 
     /// <summary>Army's Muse 的层数（0..4）；读不到时报 0。</summary>

@@ -1,11 +1,11 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一份参考 parse 的**事件侧事实**：从 FFLogs v2 事件流读出来、还没折成帧的一切。
+/// 一份参考 parse 的事件侧事实：从 FFLogs v2 事件流读出来、还没折成帧的一切。
 /// 这是参考侧与"世界侧"唯一不同的地方；再往下的 <see cref="BardReferenceKpiInputBuilder"/> 只做形状转换，
 /// <see cref="BardKpiCalculator"/> 完全不知道这份输入是重放来的。
 ///
-/// **不可变**：全部 init，列表由 <see cref="BardReferenceKpiFactReader"/> 建好之后只读；
+/// 不可变：全部 init，列表由 <see cref="BardReferenceKpiFactReader"/> 建好之后只读；
 /// 同一份数据集读两次逐字段相同（没有墙钟、没有字典遍历顺序依赖）。
 /// <see cref="SkippedReason"/> 非 null = 这份 parse 不出报告（原因逐条写清，不补 0）。
 /// </summary>
@@ -60,8 +60,8 @@ internal sealed class BardReferenceKpiFacts
     public required IReadOnlyList<BardReferenceKpiSpan> HawksEye { get; init; }
 
     /// <summary>
-    /// 烈毒咬箭的**逐次施加 / 刷新段**（同一 boss 上可重叠，不同 boss 之间也可能重叠），带各自的快照倍率。
-    /// 刻意**不合并**：计算器的"刷新"判据是帧上剩余**抬升**，合并会把刷新点抹平、把裁剪恒算成 0；
+    /// 烈毒咬箭的逐次施加 / 刷新段（同一 boss 上可重叠，不同 boss 之间也可能重叠），带各自的快照倍率。
+    /// 刻意不合并：计算器的"刷新"判据是帧上剩余抬升，合并会把刷新点抹平、把裁剪恒算成 0；
     /// 覆盖率另在读取时按并集算（多目标取"任一 boss 身上有"）。
     /// </summary>
     public required IReadOnlyList<BardReferenceKpiDotSpan> Caustic { get; init; }
@@ -70,13 +70,13 @@ internal sealed class BardReferenceKpiFacts
     public required IReadOnlyList<BardReferenceKpiDotSpan> Storm { get; init; }
 
     /// <summary>
-    /// 计入分母的被迫空转段：**没有任何 boss 可选中 ∧ 这段时间诗人一个 GCD 都没打**。
+    /// 计入分母的被迫空转段：没有任何 boss 可选中 ∧ 这段时间诗人一个 GCD 都没打。
     /// 只有前者时那是"boss 撤退、adds 可打"，玩家照常输出，不算停手（口径见契约文档）。
     /// </summary>
     public required IReadOnlyList<BardReferenceKpiSpan> ForcedIdle { get; init; }
 
     /// <summary>
-    /// 诊断用：**只**按"没有任何 boss 可选中"算出的合并区间（adds 不算 boss）。
+    /// 诊断用：只按"没有任何 boss 可选中"算出的合并区间（adds 不算 boss）。
     /// 它不进 <see cref="ForcedIdle"/>，只进读数：两段之差就是 <c>untargetable-with-casts</c>。
     /// </summary>
     public required IReadOnlyList<BardReferenceKpiSpan> Untargetable { get; init; }

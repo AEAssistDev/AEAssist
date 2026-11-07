@@ -7,7 +7,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 端点路由与鉴权相关测试。
 //
-// 路由器**不知道线程这回事**：封送在服务器里做，这一层只管语义。所以它可以在这里裸跑——
+// 路由器不知道线程这回事：封送在服务器里做，这一层只管语义。所以它可以在这里裸跑——
 // 而"两条并发请求不串味"这种事的根因恰好在这一层（路由器不能持有请求间共享的可变状态）。
 public sealed class DebugRpcAuthTests
 {
@@ -77,7 +77,7 @@ public sealed class DebugRpcAuthTests
 
         var miss = Router().Handle(Request("GET", "/query?path=alpha.nope"));
         Assert.Equal(404, miss.Status);
-        // 报的是**最后成功那一层**的键，不是空列表：调用方靠它继续往下问。
+        // 报的是最后成功那一层的键，不是空列表：调用方靠它继续往下问。
         Assert.Equal(["value"], Json(miss)["availableKeys"]!.AsArray().Select(item => item!.GetValue<string>()));
     }
 
@@ -154,7 +154,7 @@ public sealed class DebugRpcAuthTests
         public string Current { get; private set; } = "Information";
 
         // 只认这几个名字（大小写不敏感，与生产实现的 Serilog 级别解析一致）：认不出就返回 null
-        // 且**不改**，这条是契约里写明的。
+        // 且不改，这条是契约里写明的。
         public string? Set(string level)
         {
             var normalized = level.Trim().ToLowerInvariant() switch

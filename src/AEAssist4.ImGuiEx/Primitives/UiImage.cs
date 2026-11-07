@@ -8,9 +8,8 @@ namespace AEAssist4.ImGuiEx.Primitives;
 /// 图片。一对一替换 <c>ImGui.Image</c>，尺寸走逻辑像素（内部乘 <c>GlobalScale</c>）。
 /// </summary>
 /// <remarks>
-/// 只收"按尺寸画"这一种：调用点手里已经有纹理句柄（图标来自 <c>IMemApiTextures</c> 之类），
-/// 这里只管画与缩放。路径加载、缓存、失败兜底都不在本库——那会把 Dalamud 的纹理服务拖进一个
-/// 只说 ImGui 的库。
+/// 只负责按尺寸画与缩放：纹理句柄由调用点提供（图标来自 <c>IMemApiTextures</c> 之类）。
+/// 路径加载、缓存与失败兜底不在这层，否则会把 Dalamud 的纹理服务拖进这个库。
 /// </remarks>
 public static class UiImage
 {

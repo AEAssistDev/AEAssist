@@ -509,7 +509,7 @@ public class BardKpiCalculatorTests
     [Fact]
     public void AbcUptimeCanExceedOne()
     {
-        // 1 秒有效时长、世界 GCD 复唱 2 500ms → 预算 0.4；2 发 GCD → 5.0（**不夹到 1**）。
+        // 1 秒有效时长、世界 GCD 复唱 2 500ms → 预算 0.4；2 发 GCD → 5.0（不夹到 1）。
         var frames = FrameRun(11);
         var actions = EmptyActions(frames.Length);
         for (var index = 0; index < frames.Length; index++)

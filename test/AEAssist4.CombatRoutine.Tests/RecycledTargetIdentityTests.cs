@@ -12,7 +12,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // 出发点是 `ValidateLive` 拿同一个整数重扫对象表，建立的是"存在一个 id 相同且可选中、没死的对象"，
 // 从来不是"它就是当初那个对象"——actor 槽位回收就能让 GCD 落到另一个敌人身上。缝在同一帧里就存在：
-// `Freeze` 用的是**已经发布出去的那一帧快照**，而 `TryReadLiveEntity` 读的是**实时**对象表
+// `Freeze` 用的是已经发布出去的那一帧快照，而 `TryReadLiveEntity` 读的是实时对象表
 // （默认实现走 `TryCopyEntities`，`MemApiCombatFrameSnapshotSource` 没有覆盖它）——两者是两个时刻的观测。
 //
 // 夹具在 `CombatRoutineServiceFixture.cs`（真服务 + 可编程适配器替身），本文件只放断言。
@@ -20,7 +20,7 @@ public sealed class RecycledTargetIdentityTests
 {
     // 锁定目标只有 ObjectId 时，槽位回收到同一个 id 的另一个敌人就会让动作落到它身上。
     // 这条测试模拟回收：冻结时实体 A（DataId = 100），提交前该 ObjectId 变成实体 B（DataId = 200）。
-    // 正确行为是拒绝并报 TargetUnavailable——**绝不**重新解析、绝不落到 B。
+    // 正确行为是拒绝并报 TargetUnavailable——绝不重新解析、绝不落到 B。
     [Fact]
     public void ARecycledObjectIdIsRejectedInsteadOfExecutedAgainstANewEnemy()
     {
@@ -44,7 +44,7 @@ public sealed class RecycledTargetIdentityTests
     // 走一遍真实的 `CombatScheduler.Submit`（Freeze → ValidateLive → Request），断言 Request 一次都没发生。
     // 只断言 `ValidateLive` 的错误码会漏掉"调用方把错误码吃掉、照常提交"这条路。
     //
-    // 回收**必须发生在采样与提交之间**：这一帧的实体分区从对象表拷进缓冲的那一刻（`AfterSampled`），
+    // 回收必须发生在采样与提交之间：这一帧的实体分区从对象表拷进缓冲的那一刻（`AfterSampled`），
     // 槽位已经换成了 B，而这一帧交出去的那份快照里还是 A。这就是生产里的形状——
     // 帧采样与 `TryReadLiveEntity` 是两个时刻的观测，中间的窗口正是槽位回收的落点。
     [Fact]
@@ -60,7 +60,7 @@ public sealed class RecycledTargetIdentityTests
         Assert.Equal(ContractErrorCode.TargetUnavailable, errorCode);
     }
 
-    // 对照组，走**同一条** `Submit` 路径：对象表里那个单位没被换掉（ObjectId 与 DataId 都没变）时，
+    // 对照组，走同一条 `Submit` 路径：对象表里那个单位没被换掉（ObjectId 与 DataId 都没变）时，
     // 动作必须正常提交。没有这一条，"上面那条绿了"也可能只是因为整条链根本没走到 `Request`。
     [Fact]
     public void TheSameActorStillSubmitsThroughTheSamePath()

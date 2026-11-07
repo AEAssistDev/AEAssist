@@ -5,7 +5,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// **阶段图**（计划 S5）：让"血量轴"第一次可以被表达。
+/// 阶段图（计划 S5）：让"血量轴"第一次可以被表达。
 ///
 /// <para>
 /// 这一组钉四件事：① 相对偏移展开成绝对段是纯函数、逐段可对账；
@@ -17,7 +17,7 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 public sealed class FightPhaseTests
 {
     /// <summary>
-    /// **相对偏移展开成绝对段，逐段可对账。**
+    /// 相对偏移展开成绝对段，逐段可对账。
     ///
     /// <para>
     /// 同一个阶段图配两份不同的解析（打得快 / 打得慢），展开结果必须按各自的起点整体平移——
@@ -56,7 +56,7 @@ public sealed class FightPhaseTests
     }
 
     /// <summary>
-    /// **用 m2s 反向验证**：它是时间轴副本，把它的绝对段逐段写成阶段图、再展开，必须逐段相同。
+    /// 用 m2s 反向验证：它是时间轴副本，把它的绝对段逐段写成阶段图、再展开，必须逐段相同。
     ///
     /// <para>
     /// 这条用例是阶段图语言的验收方式。只比段数会漏掉整段偏移，所以
@@ -92,7 +92,7 @@ public sealed class FightPhaseTests
     }
 
     /// <summary>
-    /// **缺一个阶段的解析就拒绝求值。**
+    /// 缺一个阶段的解析就拒绝求值。
     ///
     /// <para>
     /// 这条是本类型最重要的一条：半张图展开出来的窗口比"完全没有轴"更危险——
@@ -120,7 +120,7 @@ public sealed class FightPhaseTests
     }
 
     /// <summary>
-    /// **血量轴夹具：阶段图在场与缺席给出不同的窗口**（因果可见）。
+    /// 血量轴夹具：阶段图在场与缺席给出不同的窗口（因果可见）。
     ///
     /// <para>
     /// 合成一场"阶段 1 打到 70 % 血进入阶段 2，阶段 2 的 8 000 ms 不可选中"。
@@ -151,7 +151,7 @@ public sealed class FightPhaseTests
 
         // 打得快：阶段 2 在 90 000 ms 开始 ⇒ 窗口是 [98 000, 103 000)。
         // 打得慢：阶段 2 在 160 000 ms 开始 ⇒ 窗口是 [168 000, 173 000)。
-        // **同一个偏移落在不同时刻**，这正是绝对段表达不了的那件事。
+        // 同一个偏移落在不同时刻，这正是绝对段表达不了的那件事。
         Assert.Equal(FightWindow.Untargetable, fast.WindowAt(99_000));
         Assert.Equal(FightWindow.None, slow.WindowAt(99_000));
 
@@ -166,7 +166,7 @@ public sealed class FightPhaseTests
     }
 
     /// <summary>
-    /// **重叠的展开结果当场抛**：阶段之间的偏移需要人工校正，展开不会替调用方合并。
+    /// 重叠的展开结果当场抛：阶段之间的偏移需要人工校正，展开不会替调用方合并。
     /// </summary>
     [Fact]
     public void OverlappingExpansionsAreRefusedInsteadOfMerged()
@@ -183,7 +183,7 @@ public sealed class FightPhaseTests
     }
 
     /// <summary>
-    /// **触发条件按类别校验**：血量百分比必须在 (0, 100]，台词不能为空白。
+    /// 触发条件按类别校验：血量百分比必须在 (0, 100]，台词不能为空白。
     /// </summary>
     [Fact]
     public void TriggersRejectNonsenseInsteadOfDefaulting()
@@ -202,7 +202,7 @@ public sealed class FightPhaseTests
     }
 
     /// <summary>
-    /// **轴文件里写一张血量轴阶段图，读出来再展开**。
+    /// 轴文件里写一张血量轴阶段图，读出来再展开。
     ///
     /// <para>
     /// 这条钉的是"写轴的人有语言可用"：`schedule.phases` 里的 `hp-below` 阶段 +

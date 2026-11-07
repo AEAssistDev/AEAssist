@@ -7,10 +7,10 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// `ActivePlan.ProgressSequence` 的语义是"**真有进展**"，不是"这一帧被处理过"。
+// `ActivePlan.ProgressSequence` 的语义是"真有进展"，不是"这一帧被处理过"。
 //
 // 判据（2026-10-18，`acr-combat-overlay` Task 4）：`ExecuteSelected` 是"这一帧选中了这一步"，
-// 它**不算**进展。真机日志 `Output/Release/AEAssist4/Log/Log-2026101715.log`（17 分钟、4632 行）
+// 它不算进展。真机日志 `Output/Release/AEAssist4/Log/Log-2026101715.log`（17 分钟、4632 行）
 // 里 `ACR plan:` 有 1009 行，其中同一个等待中的步骤 `08.raging-strikes#7 last=ExecuteSelected`
 // 就占 249 行 / 2.4 秒——每帧一条。成因不是"在哪里探测"，而是"什么算进展"：
 // 一个 GCD 步骤的意图在 GCD 没进排队窗口时会被提交门挡回来（`CombatScheduler.SelectIntent`
@@ -20,14 +20,14 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 代价不只是日志长：诊断环形缓冲只有 128 条，1.2 秒就被冲干净，出问题时打开面板
 // 看到的永远只有最近一秒。
 //
-// 三条网各钉一件事：①选中不算进展、但历史序号照旧 +1；②确认这种**真**迁移不许被一起吞掉；
+// 三条网各钉一件事：①选中不算进展、但历史序号照旧 +1；②确认这种真迁移不许被一起吞掉；
 // ③迁移探测器的报出频率跟着降到"一件事一行"。
 public sealed class PlanProgressSequenceTests
 {
     // ① 一个"每帧都被选中、但一帧都没推进"的步骤连跑 30 帧：
     //    `ProgressSequence` 一步都不许走，而 `TransitionSequence` 照旧 +30。
     //
-    //    两个序号是两件事：`TransitionSequence` 是**历史条目的序号**（连 `Waited` 也 +1，
+    //    两个序号是两件事：`TransitionSequence` 是历史条目的序号（连 `Waited` 也 +1，
     //    是"最近 64 条迁移"那份环形历史的编号），`ProgressSequence` 才是"有没有进展"。
     //    改之前这里 progress 也 +30（`ExecuteSelected` 被算成进展），所以两条断言都红。
     [Fact]
@@ -40,7 +40,7 @@ public sealed class PlanProgressSequenceTests
         var host = new Host();
         Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("plan", "test")));
 
-        // 第一帧把 plan 激活起来（`Activated` 是**真**进展，所以它是基线的一部分，不是被测对象）。
+        // 第一帧把 plan 激活起来（`Activated` 是真进展，所以它是基线的一部分，不是被测对象）。
         WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 2_000), host, rotation, true, false), nowMs: 100);
         var progressBefore = scheduler.ActivePlanProgressSequence;
         var transitionBefore = scheduler.ActivePlanTransitionSequence;
@@ -99,7 +99,7 @@ public sealed class PlanProgressSequenceTests
     // ③ 真机形状的报出频率：一个等待中的步骤连跑 30 帧，迁移探测最多产出 1 条 `ACR plan:`，
     //    且 `ProgressSequence` 未变。
     //
-    //    这一条钉的是**面板**（诊断环形缓冲读的就是这些记录）：128 条的缓冲一旦按帧率写入，
+    //    这一条钉的是面板（诊断环形缓冲读的就是这些记录）：128 条的缓冲一旦按帧率写入，
     //    任何一次"卡住不动"都会把出事前那几秒冲掉。改之前这里 31 条（激活 + 30 个选中帧），
     //    改之后只剩激活那一条。
     [Fact]

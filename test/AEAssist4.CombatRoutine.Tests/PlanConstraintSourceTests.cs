@@ -9,7 +9,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// **约束生产路径**：玩家控制 → 带绝对窗口的 <see cref="PlanConstraint"/>。
+/// 约束生产路径：玩家控制 → 带绝对窗口的 <see cref="PlanConstraint"/>。
 ///
 /// <para>
 /// P0/P1 冻结了约束的形状，但全仓 <c>new PlanConstraintSet()</c> 都在测试里，生产代码里
@@ -19,7 +19,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <item><description><c>Ownership</c> 三分没有读者，于是"玩家的意图能不能被让步"无从判定；</description></item>
 /// <item><description><c>ConstraintVersion</c> 永远不会因为玩家按热键而变化，
 /// 于是缓存不会失效、规划器会拿旧方案继续执行；</description></item>
-/// <item><description>"禁了爆发"这件事在规划器眼里**不存在**，只有包自己的候选门看得见——
+/// <item><description>"禁了爆发"这件事在规划器眼里不存在，只有包自己的候选门看得见——
 /// 那正是计划 §9.3「所有自动路径统一复检」要消除的形状。</description></item>
 /// </list>
 /// <para>
@@ -32,12 +32,12 @@ public sealed class PlanConstraintSourceTests
     private const long SuppressMs = 4_000;
 
     /// <summary>
-    /// 按一次"临时关爆发"4 秒 → 约束集里出现**带绝对窗口**的禁令，起点是按下那一刻。
+    /// 按一次"临时关爆发"4 秒 → 约束集里出现带绝对窗口的禁令，起点是按下那一刻。
     ///
     /// <para>
     /// 手算：在 t = 10 000 按 4 秒 ⇒ 窗口 <c>[10 000, 14 000)</c>，每条禁令的
     /// <c>StartMs</c>/<c>EndMs</c>/<c>Source</c> 都必须写实。旧实现只有"剩余 4 000 毫秒"这个数，
-    /// 起点信息根本不存在——所以"窗口起点"这一格在旧代码上**无法**通过。
+    /// 起点信息根本不存在——所以"窗口起点"这一格在旧代码上无法通过。
     /// </para>
     /// </summary>
     [Fact]
@@ -60,7 +60,7 @@ public sealed class PlanConstraintSourceTests
             Assert.Equal(PlanConstraintKind.ActionBan, constraint.Kind);
             Assert.Equal(PlanHardness.Hard, constraint.Hardness);
             Assert.Equal(PlanConstraintOwnership.PlayerHeld, constraint.Ownership);
-            // **绝对窗口**：按下那一刻起算，不是"从现在起还剩多久"。
+            // 绝对窗口：按下那一刻起算，不是"从现在起还剩多久"。
             Assert.Equal(10_000, constraint.StartMs);
             Assert.Equal(14_000, constraint.EndMs);
             Assert.True(constraint.HasKnownEnd);
@@ -75,7 +75,7 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **窗口起点是"按下那一刻"，不是"生成约束那一刻"。**
+    /// 窗口起点是"按下那一刻"，不是"生成约束那一刻"。
     ///
     /// <para>
     /// 这两者只在"按下之后隔了几帧才生成约束"时才分得开，而那正是生产里的常态：
@@ -113,7 +113,7 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **定时抑制到期后，约束版本必须前进**——否则缓存拿着旧键复用一个按旧约束算出来的方案。
+    /// 定时抑制到期后，约束版本必须前进——否则缓存拿着旧键复用一个按旧约束算出来的方案。
     ///
     /// <para>
     /// 手算：t = 0 按 4 秒 ⇒ 版本 V1；t = 4 000 到期，<see cref="PlanConstraintSet.RemoveExpired"/>
@@ -149,12 +149,12 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **时间倒退不得让已到期的抑制复活**。光把"剩余毫秒"换成"绝对时刻"**不够**。
+    /// 时间倒退不得让已到期的抑制复活。光把"剩余毫秒"换成"绝对时刻"不够。
     ///
     /// <para>
     /// 场景：t = 0 按 4 秒 → t = 5 000（已过期，不再生效）→ 时间倒退到 t = 1 000。
     /// 剩余量版本在倒退时"只重新锚定、不扣减"，抑制重新变成"还剩 4 000 毫秒"；
-    /// 而绝对时刻版本会让 <c>4 000 &gt; 1 000</c> 重新成立——**两版都会复活**。
+    /// 而绝对时刻版本会让 <c>4 000 &gt; 1 000</c> 重新成立——两版都会复活。
     /// 所以"倒退"这件事本身必须被识别成"换了一条时间轴"，并把全部绝对时刻作废。
     /// </para>
     /// <para>
@@ -184,7 +184,7 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **设置开关是"结束时刻未知"，不是"到视界为止"。** 两者在不可行证据里是不同的事实。
+    /// 设置开关是"结束时刻未知"，不是"到视界为止"。 两者在不可行证据里是不同的事实。
     ///
     /// <para>
     /// 手算：把设置里的"关爆发"打开、不按热键 ⇒ 约束的 <c>HasKnownEnd</c> 为假、
@@ -215,11 +215,11 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **约束的 Subject 是机制侧动作 id，不是包内的枚举序号。**
+    /// 约束的 Subject 是机制侧动作 id，不是包内的枚举序号。
     ///
     /// <para>
     /// 两者不是同一个数：<see cref="BardAction"/> 是数组下标，事实表里的是游戏动作 id。
-    /// 把序号当 id 写进约束，禁令会指向一个**不存在的动作**，于是"玩家禁了猛者"
+    /// 把序号当 id 写进约束，禁令会指向一个不存在的动作，于是"玩家禁了猛者"
     /// 在规划器里一条都不生效，而所有断言仍然是绿的。
     /// </para>
     /// <para>
@@ -254,7 +254,7 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **禁止名单里的单个动作也进约束，且保底填充不进。**
+    /// 禁止名单里的单个动作也进约束，且保底填充不进。
     ///
     /// <para>
     /// 保底填充（爆发射击）被排除的理由与 <see cref="BardControl.IsBlockedBy"/> 同一条：
@@ -285,12 +285,12 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **约束集满了不抛，且"没加进去"可观测。**
+    /// 约束集满了不抛，且"没加进去"可观测。
     ///
     /// <para>
     /// 容量是 <see cref="PlanCapacity.Constraints"/>。P2 起约束会在帧内被生产者填，
     /// 在帧内抛异常等于把战斗停下。判据：第 33 条
-    /// **要么**加进去（有已过期的可淘汰）、**要么**返回 <see cref="PlanConstraintAddResult.FullWithNoEvictable"/>，
+    /// 要么加进去（有已过期的可淘汰）、要么返回 <see cref="PlanConstraintAddResult.FullWithNoEvictable"/>，
     /// 但不许抛。
     /// </para>
     /// </summary>
@@ -315,7 +315,7 @@ public sealed class PlanConstraintSourceTests
 
         Assert.Equal(PlanCapacity.Constraints, set.Count);
 
-        // 第 N+1 条：**不抛**，报缺口。
+        // 第 N+1 条：不抛，报缺口。
         var overflow = PlanConstraint.CreateOpenEnded(
             PlanConstraintKind.ActionBan, PlanHardness.Hard, PlanConstraintOwnership.PlayerHeld,
             999, nowMs, "test overflow");
@@ -341,11 +341,11 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **已过期 ≠ 未到期：淘汰只许淘汰前者。**
+    /// 已过期 ≠ 未到期：淘汰只许淘汰前者。
     ///
     /// <para>
     /// 淘汰一条还没到期的硬约束等于悄悄放宽它——契约禁止静默放宽。
-    /// 判据：全部是未到期的约束时，第 N+1 条**必须**被拒（不是被挤掉某一条）。
+    /// 判据：全部是未到期的约束时，第 N+1 条必须被拒（不是被挤掉某一条）。
     /// </para>
     /// </summary>
     [Fact]
@@ -376,7 +376,7 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **玩家按住的意图：不被规划器自选，但冲突照样算证据。**
+    /// 玩家按住的意图：不被规划器自选，但冲突照样算证据。
     ///
     /// <para>
     /// 这两件事必须分开（见 <see cref="PlanOwnershipGate"/>）：把它压成一个
@@ -394,14 +394,14 @@ public sealed class PlanConstraintSourceTests
         Assert.True(PlanOwnershipGate.IsSelfSelectable(PlanConstraintOwnership.Automatic));
         Assert.True(PlanOwnershipGate.CountsAsInfeasibilityEvidence(PlanConstraintOwnership.Automatic));
 
-        // 外部给的：不自选、算证据、**不许**被紧急策略覆盖。
+        // 外部给的：不自选、算证据、不许被紧急策略覆盖。
         Assert.False(PlanOwnershipGate.IsSelfSelectable(PlanConstraintOwnership.ExternalHeld));
         Assert.True(PlanOwnershipGate.CountsAsInfeasibilityEvidence(PlanConstraintOwnership.ExternalHeld));
         Assert.False(PlanOwnershipGate.IsOverridableByEmergencyPolicy(PlanConstraintOwnership.ExternalHeld));
     }
 
     /// <summary>
-    /// **内容不变的每帧重建不得推进约束版本**。
+    /// 内容不变的每帧重建不得推进约束版本。
     ///
     /// <para>
     /// 写成「先 <c>ReplaceAll([])</c> 再加回来」时，集合在那一瞬间真的是空的，
@@ -409,7 +409,7 @@ public sealed class PlanConstraintSourceTests
     /// 任何按版本判"能不能复用上一份方案"的消费者都会退化成每帧重规划。
     /// </para>
     /// <para>
-    /// 判据是**跨 100 帧读数恒定**：不是"少跳几次"，是一个都不许跳。
+    /// 判据是跨 100 帧读数恒定：不是"少跳几次"，是一个都不许跳。
     /// </para>
     /// </summary>
     [Fact]
@@ -439,7 +439,7 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **别人的约束不许被当成自己的清掉**（§5.5 第四条的现实后果）。
+    /// 别人的约束不许被当成自己的清掉（§5.5 第四条的现实后果）。
     ///
     /// <para>
     /// 同一帧里有第二个生产者（时间轴窗口、义务）时，重建之后它的每条都必须还在原位。
@@ -481,11 +481,11 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// **归属判据按精确来源，不按 `ai.bard:` 前缀**（计划 §5.5 第四条）。
+    /// 归属判据按精确来源，不按 `ai.bard:` 前缀（计划 §5.5 第四条）。
     ///
     /// <para>
     /// 前缀属于整个包，不属于某一个生产者。原来按前缀清理，于是同一前缀下的
-    /// 时间轴窗口、义务这类**别的**生产者在下一帧就被当成"自己人"抹掉，
+    /// 时间轴窗口、义务这类别的生产者在下一帧就被当成"自己人"抹掉，
     /// 而"被抹掉"没有任何读数可见。
     /// </para>
     /// </summary>
@@ -502,7 +502,7 @@ public sealed class PlanConstraintSourceTests
         Assert.True(source.Owns("ai.bard: dot suppression (planner constraint)"));
         Assert.True(source.Owns("ai.bard: banned action (planner constraint)"));
 
-        // 同前缀但不同来源：**不是**自己的，不许被清理。
+        // 同前缀但不同来源：不是自己的，不许被清理。
         Assert.False(source.Owns("ai.bard: timeline window (planner constraint)"));
         Assert.False(source.Owns("ai.bard: obligation (planner constraint)"));
         Assert.False(source.Owns("ai.bard."));

@@ -7,39 +7,39 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// **每个目录的 `AGENTS.md` 有没有真的点名这个目录里的顶层类型。**
+// 每个目录的 `AGENTS.md` 有没有真的点名这个目录里的顶层类型。
 //
 // 文档规则（`docs/conventions/documentation.md`）要求重要目录的 `AGENTS.md` 点名本目录顶层类型；子目录由父级目录表覆盖
-// 里被描述到，且那要点名覆盖目录的顶层类型"。这件事从前只靠评审：**加一个文件、忘了写文档**
+// 里被描述到，且那要点名覆盖目录的顶层类型"。这件事从前只靠评审：加一个文件、忘了写文档
 // 既不报错、也没有任何东西会红，而那恰好是"下一个人读文档做决策"最依赖的东西。
 //
-// 判据很窄，窄到不会有第二种解释：**`src/` 下每个自带 `AGENTS.md` 的目录，它自己的 `.cs` 文件里
-// 声明的每个顶层类型名，都必须在那份文档的正文里出现过一次**。
+// 判据很窄，窄到不会有第二种解释：`src/` 下每个自带 `AGENTS.md` 的目录，它自己的 `.cs` 文件里
+// 声明的每个顶层类型名，都必须在那份文档的正文里出现过一次。
 //
 // ## 为什么这条判据能成立：命名空间风格
 //
-// `src/` 下 **296 个 `.cs` 文件全部用 file-scoped namespace**（`namespace X;`），没有一个用块式
-// `namespace X { }`。所以**顶层类型的声明一定从第 0 列开始**，而嵌套类型必然缩进——正则锚在
+// `src/` 下 296 个 `.cs` 文件全部用 file-scoped namespace（`namespace X;`），没有一个用块式
+// `namespace X { }`。所以顶层类型的声明一定从第 0 列开始，而嵌套类型必然缩进——正则锚在
 // `^` 上就自动把嵌套类型排除掉了，不需要解析语法树。这条前提有断言盯着
 // （`EverySourceFileUsesFileScopedNamespaces`）：哪天有人写回块式命名空间，这条网会先红并说明原因，
 // 而不是开始误报。
 //
-// ## 它**不**判什么
+// ## 它不判什么
 //
-// * **不判文档写得好不好**：只判名字出现过。一份把类型名塞进一行清单的文档和一份逐条讲清了
+// * 不判文档写得好不好：只判名字出现过。一份把类型名塞进一行清单的文档和一份逐条讲清了
 //   "它负责什么"的文档，在这条网眼里一样合格。前半句的活归评审。
-// * **不判未自带 AGENTS.md 的目录**：那些目录属于"非重要目录"（见 docs/conventions/documentation.md），
+// * 不判未自带 AGENTS.md 的目录：那些目录属于"非重要目录"（见 docs/conventions/documentation.md），
 //   由父级目录表覆盖，归属无法机械判定，所以不在本网的断言面里。
-//   覆盖面因此是"**自带 `AGENTS.md` 的那些目录**"。
-// * **不判 `test/`**：那棵树的文档正在分卷（S21 的 T5.6），类型也以测试类为主，名字与文件一一对应，
+//   覆盖面因此是"自带 `AGENTS.md` 的那些目录"。
+// * 不判 `test/`：那棵树的文档正在分卷，类型也以测试类为主，名字与文件一一对应，
 //   加进断言面只会得到一条没有信息量的清单。
 //
 // ## 它抓的是哪一类缺陷
 //
-// S21 建网时首跑红出 **8 个目录、61 个类型**没被点名，两种形态都有：
-//   * **新加的类型没补文档**（`Framework/Services/` 的 `AtomicJson*` 一族、`Framework/Windows/`
+// 首跑红出 8 个目录、61 个类型没被点名，两种形态都有：
+//   * 新加的类型没补文档（`Framework/Services/` 的 `AtomicJson*` 一族、`Framework/Windows/`
 //     的 `Overlay*` 一族、`Analyzers/` 的八个分析器类）；
-//   * **文档把一族兄弟类型写成了"等等"**（`Timeline/` 的 18 个条件/事实节点、`CombatRoutine/`
+//   * 文档把一族兄弟类型写成了"等等"（`Timeline/` 的 18 个条件/事实节点、`CombatRoutine/`
 //     `Scheduling/` 的七个 verdict 记录）——那正是"加第 19 个节点时不会有人想起来改文档"的形状。
 public sealed class AgentsTypeInventoryTests
 {
@@ -49,7 +49,7 @@ public sealed class AgentsTypeInventoryTests
     /// <summary>扫描面自检：自带文档的目录数低于这个数就是目录结构变了，不是"全都合格"。</summary>
     private const int MinimumDocumentedDirectories = 8;
 
-    // 顶层类型声明的头。**锚在 `^`（第 0 列）是这条判据的全部机关**：嵌套类型必然缩进。
+    // 顶层类型声明的头。锚在 `^`（第 0 列）是这条判据的全部机关：嵌套类型必然缩进。
     //
     // 两个分支要分开写：`record struct Foo` / `record class Foo` 里的 `struct`/`class` 是 `record` 的
     // 一部分而不是关键字本身，只写一个 `(?:class|record|struct|...)` 会让 `record struct Foo`
@@ -119,9 +119,9 @@ public sealed class AgentsTypeInventoryTests
     /// <summary>
     /// `src/` 下每个 `.cs` 都必须用 file-scoped namespace。
     ///
-    /// 这不是风格洁癖，而是上一条断言的**前提**：块式命名空间会把顶层类型推进一层缩进，
+    /// 这不是风格洁癖，而是上一条断言的前提：块式命名空间会把顶层类型推进一层缩进，
     /// 那时 `TopLevelType` 的正则会一条都匹配不到（或者只匹配到恰好没缩进的那些），
-    /// 于是这条网会**安静地变成"零个类型全部合格"**。宁可在这里红，也不要在那里绿。
+    /// 于是这条网会安静地变成"零个类型全部合格"。宁可在这里红，也不要在那里绿。
     /// </summary>
     [Fact]
     public void EverySourceFileUsesFileScopedNamespaces()
@@ -144,7 +144,7 @@ public sealed class AgentsTypeInventoryTests
     }
 
     /// <summary>
-    /// **网自己会不会红。** 拿一个肯定不在文档里的类型名喂给同一个判据，必须被判成缺。
+    /// 网自己会不会红。 拿一个肯定不在文档里的类型名喂给同一个判据，必须被判成缺。
     ///
     /// 没有这一条，"`missing` 恒为空"这种错误（比如正则写坏、或者把 `document` 与 `types` 传反）
     /// 照样全绿，而它一眼看不出来。
@@ -159,10 +159,10 @@ public sealed class AgentsTypeInventoryTests
 
         Assert.NotEmpty(types);
 
-        // **必须把探针真的喂进判据。** 上一版只断言 `document` 里没有这个字符串就收工了——
+        // 必须把探针真的喂进判据。 上一版只断言 `document` 里没有这个字符串就收工了——
         // 那和"判据能不能判出缺"没有关系：把生产里那个 `missing` 换成恒空列表，它照样绿。
         // （那条正是本文件类头点名的错误形状，而被点名的文件自己也犯了，值得记一笔。）
-        // 这里喂两个名字：一个必然缺的探针、一个**确实被文档写过的**真类型。
+        // 这里喂两个名字：一个必然缺的探针、一个确实被文档写过的真类型。
         const string Probe = "ZzProbeTypeThatIsDefinitelyNotDocumented";
         var documented = types.First(type => IsNamed(type, document));
         var missing = MissingFrom([Probe, documented], document);
@@ -171,9 +171,9 @@ public sealed class AgentsTypeInventoryTests
     }
 
     /// <summary>
-    /// **判据本体**：哪些名字没有出现在文档里。
+    /// 判据本体：哪些名字没有出现在文档里。
     ///
-    /// 单独抽出来是为了让它**能被直接喂输入**——上面那条自检要断的就是这个函数，而不是文档内容。
+    /// 单独抽出来是为了让它能被直接喂输入——上面那条自检要断的就是这个函数，而不是文档内容。
     /// </summary>
     private static List<string> MissingFrom(IEnumerable<string> names, string document)
         => names.Where(name => !IsNamed(name, document)).ToList();
@@ -181,7 +181,7 @@ public sealed class AgentsTypeInventoryTests
     /// <summary>
     /// 文档里有没有"以独立标识符的形式"出现这个名字。
     ///
-    /// **不能退化成 `document.Contains(name)`。** 子串匹配会把 `UiSection` 判成"已点名"——因为
+    /// 不能退化成 `document.Contains(name)`。 子串匹配会把 `UiSection` 判成"已点名"——因为
     /// `Ui/AGENTS.md` 里写着 `UiSections`（复数，另一个类型）。这条网首版就是这么放过它的：
     /// 一个从来没被单独提过的类型，因为名字是另一个名字的前缀而得分。判据要求前后不是标识符字符。
     /// 反引号、空格、`(`、`.`、句号都算边界，所以 `` `UiSection` `` 与 `UiSection.cs` 都合格。
@@ -213,7 +213,7 @@ public sealed class AgentsTypeInventoryTests
             .OrderBy(directory => directory, StringComparer.Ordinal);
     }
 
-    /// <summary>这个目录**自己的**（不递归）`.cs` 文件声明出的顶层类型名，去重后按序。</summary>
+    /// <summary>这个目录自己的（不递归）`.cs` 文件声明出的顶层类型名，去重后按序。</summary>
     private static IEnumerable<string> TopLevelTypesOf(string directory)
     {
         var names = new SortedSet<string>(StringComparer.Ordinal);

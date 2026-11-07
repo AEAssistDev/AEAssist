@@ -12,7 +12,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// **时间轴上的爆发时段真的决定了开关层**（用户 2026-11-03 第 ① 条的后半句：
+/// 时间轴上的爆发时段真的决定了开关层（用户 2026-11-03 第 ① 条的后半句：
 /// "这种策略还方便和时间轴/手动控制爆发来打配合"）。
 ///
 /// <para>
@@ -29,7 +29,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 用"只差这一份爆发时段"的两臂比较，把差异锁在这一次投影上。
 /// </description></item>
 /// <item><description>
-/// 端到端：整场里**禁止时段内一发开关都没有**、**允许时段内至少有一发**。
+/// 端到端：整场里禁止时段内一发开关都没有、允许时段内至少有一发。
 /// 前半条是判据，后半条是反向对照——只钉前半条的话，"策略从此不再开爆发"也能过。
 /// </description></item>
 /// </list>
@@ -55,7 +55,7 @@ public sealed class BardBurstWindowFromTimelineTests
     [Fact]
     public void AnAllowedListClosesEverythingOutsideIt()
     {
-        // 正列表（点名爆发时段）：窗外**不许**开，否则"30 秒退"这条执行不了。
+        // 正列表（点名爆发时段）：窗外不许开，否则"30 秒退"这条执行不了。
         var timeline = TimelineWith(new TimelineBurstWindow(0, 20_000, TimelineBurstMode.Allowed));
 
         Assert.True(timeline.BurstAllowanceAt(0));
@@ -69,7 +69,7 @@ public sealed class BardBurstWindowFromTimelineTests
     [Fact]
     public void AForbiddenListLeavesTheRestUnknownRatherThanClosed()
     {
-        // 负列表（只排除几段）：没写到的时段**不知道**，退回开关表自己的答案。
+        // 负列表（只排除几段）：没写到的时段不知道，退回开关表自己的答案。
         var timeline = TimelineWith(new TimelineBurstWindow(20_000, 24_000, TimelineBurstMode.Forbidden));
 
         Assert.False(timeline.BurstAllowanceAt(20_000));
@@ -80,7 +80,7 @@ public sealed class BardBurstWindowFromTimelineTests
     [Fact]
     public void AForbiddenWindowClosesEvenWhereAnAllowedOneOverlaps()
     {
-        // 两条重叠：0~30s 允许，20~40s 禁止。20~30s 这段**禁止压过允许**——
+        // 两条重叠：0~30s 允许，20~40s 禁止。20~30s 这段禁止压过允许——
         // 写轴的人用它表达"这里在演出/机制里，别把 20 秒窗押进去"。
         var timeline = TimelineWith(
             new TimelineBurstWindow(0, 30_000, TimelineBurstMode.Allowed),
@@ -95,7 +95,7 @@ public sealed class BardBurstWindowFromTimelineTests
     }
 
     /// <summary>
-    /// **桥把声明写进状态，而不是让状态自己猜。**
+    /// 桥把声明写进状态，而不是让状态自己猜。
     ///
     /// <para>
     /// 两臂只差一份爆发时段：声明"整场禁止"。若桥读了声明，规划起点里
@@ -118,7 +118,7 @@ public sealed class BardBurstWindowFromTimelineTests
     }
 
     /// <summary>
-    /// **端到端：禁止时段内一发开关都没有，允许时段内至少有一发。**
+    /// 端到端：禁止时段内一发开关都没有，允许时段内至少有一发。
     ///
     /// <para>
     /// 30 秒的战斗、前 12 秒禁止开爆发、12 秒之后允许。之后那一段必须真的打出开关——
@@ -161,7 +161,7 @@ public sealed class BardBurstWindowFromTimelineTests
     private readonly record struct PlannerView(bool BurstWindowKnown, bool InBurstWindow);
 
     /// <summary>
-    /// 跑一场：`BardTimeline` 走**生产同一条**适配器（`From`），不带时间轴窗口，
+    /// 跑一场：`BardTimeline` 走生产同一条适配器（`From`），不带时间轴窗口，
     /// 只带爆发时段——这样差异只可能来自爆发时段。
     /// </summary>
     private static ArmRun Run(int DurationMs, IReadOnlyList<TimelineBurstWindow> burstWindows)

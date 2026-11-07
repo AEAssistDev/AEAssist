@@ -6,17 +6,17 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// "点浮层上的那个按钮" = "按一下那个键"：点击路径与按键路径必须是**同一条判定链**。
+// "点浮层上的那个按钮" = "按一下那个键"：点击路径与按键路径必须是同一条判定链。
 //
 // 这一族钉的是 `IRotationUiSession.InvokeHotkey` 与 `EvaluateHotkeys` 的等价性。分开实现的代价是
 // 用户没法解释"为什么浮层上的按钮比键盘上的同一个键多响一次"——而那种不一致在界面上没有任何提示。
 //
-// 命名上退让一次：同目录已经有一个 `HotkeyInvocationTests`（时间轴触发的热键**绕过**热键自身的
+// 命名上退让一次：同目录已经有一个 `HotkeyInvocationTests`（时间轴触发的热键绕过热键自身的
 // 条件与启用状态，是另一件事）。两个同名类型在同一个命名空间里编不过，所以这一族叫
 // `OverlayHotkeyInvocationTests`——名字里带上"浮层"正好把两者的区别写在门上。
 //
-// 进 `[Collection("CoreLogger Dalamud sink")]`：这一族会**故意**走过"门在拦"的那些分支，
-// 于是每帧都会往 `CoreLogger` 写 `hotkey gate:` 行；而那个 Dalamud 双写目标是**进程级**静态字段，
+// 进 `[Collection("CoreLogger Dalamud sink")]`：这一族会故意走过"门在拦"的那些分支，
+// 于是每帧都会往 `CoreLogger` 写 `hotkey gate:` 行；而那个 Dalamud 双写目标是进程级静态字段，
 // `RotationUiTests` 用它 `Assert.Single` 地断言"恰好一条"。并行跑就是那种只会假红的串味。
 [Collection("CoreLogger Dalamud sink")]
 public sealed class OverlayHotkeyInvocationTests
@@ -72,7 +72,7 @@ public sealed class OverlayHotkeyInvocationTests
         Assert.Single(fired);
     }
 
-    // 宿主暂停时按不动 —— 这条门与按键路径**同一份状态**（不是点击专用的第三条规则）。
+    // 宿主暂停时按不动 —— 这条门与按键路径同一份状态（不是点击专用的第三条规则）。
     [Fact]
     public async Task InvokingWhilePausedDoesNothing()
     {
@@ -142,7 +142,7 @@ public sealed class OverlayHotkeyInvocationTests
         Assert.Equal(2, fired.Count);
     }
 
-    // **两个入口共用同一份保底状态**：先按一下（走 `EvaluateHotkeys`）再点一下，只算一次。
+    // 两个入口共用同一份保底状态：先按一下（走 `EvaluateHotkeys`）再点一下，只算一次。
     // 这条钉的是"共用状态"而不是"两边各有一个 1 秒计时器"——后者在用户眼里就是"浮层会比键盘多响一次"。
     [Fact]
     public async Task InvokingAndPressingTheSameHotkeyShareTheFloor()
@@ -164,7 +164,7 @@ public sealed class OverlayHotkeyInvocationTests
         Assert.Single(fired);
     }
 
-    // **点一次与按一次产生同一份 dispatch 序列**。
+    // 点一次与按一次产生同一份 dispatch 序列。
     //
     // 两个会话用同一份声明面（各自的临时目录，避免共享落盘文件），一个按、一个点，
     // 逐字段比较派发候选：类别 / 目标名 / 热键键 / 是否消费。这份序列不同就说明两条入口
@@ -240,7 +240,7 @@ public sealed class OverlayHotkeyInvocationTests
         new HashSet<string> { "fire" });
 
     // 喂一帧"什么都没按"的输入：只为了把 `_lastInputMs` / `_lastInCombat` / 三条宿主门交给会话。
-    // 点击路径刻意**没有自己的时钟与战斗态**（那会是第二个来源），它读的就是这里记下的最后一帧。
+    // 点击路径刻意没有自己的时钟与战斗态（那会是第二个来源），它读的就是这里记下的最后一帧。
     private static void Seed(IRotationUiSession session, long nowMs, bool inCombat,
         bool paused = false, bool stopped = false, bool hostEnabled = true) =>
         session.EvaluateHotkeys(

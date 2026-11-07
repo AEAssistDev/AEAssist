@@ -3,8 +3,8 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 探针：一份已经下载的数据集，回答计划 §6 的未知项。**它不推导脚本、不改数据**，只把
-/// "这份数据里到底有什么"摊开——因为现在唯一不可接受的做法是**猜**：猜 gauge 的 id、
+/// 探针：一份已经下载的数据集，回答计划 §6 的未知项。它不推导脚本、不改数据，只把
+/// "这份数据里到底有什么"摊开——因为现在唯一不可接受的做法是猜：猜 gauge 的 id、
 /// 猜诗心的节拍相位、猜鹰眼和辉煌箭对不对得上，三者错了都不会报错，只会产出一份看起来正常的
 /// 错误脚本。
 /// </summary>
@@ -15,7 +15,7 @@ public static class FflogsProbe
 
     private const long ArmysPaeonStatus = 2218;
 
-    /// <summary>鹰眼：**运气**，是脚本真正要装的那一条。</summary>
+    /// <summary>鹰眼：运气，是脚本真正要装的那一条。</summary>
     private const long HawksEyeStatus = 3861;
 
     /// <summary>共鸣箭可用：确定性的后果（前面打出了绝峰箭），只做断言。</summary>
@@ -99,7 +99,7 @@ public static class FflogsProbe
             var isRemove = string.Equals(type, FflogsEventType.RemoveBuff, StringComparison.Ordinal)
                 || string.Equals(type, FflogsEventType.RemoveBuffStack, StringComparison.Ordinal);
 
-            // **状态 id 在事件里带 +1000000 的偏移**（3861 → 1003861）。第一次实测时按裸 id 找，
+            // 状态 id 在事件里带 +1000000 的偏移（3861 → 1003861）。第一次实测时按裸 id 找，
             // 于是"鹰眼一次都没出现"——那不是数据没有，是查错了键。这里统一折回裸 id 再入账。
             var statusGuid = ability.Guid >= FflogsV2Gauge.StatusIdOffset
                 ? ability.Guid - FflogsV2Gauge.StatusIdOffset
@@ -139,7 +139,7 @@ public static class FflogsProbe
         foreach (var (statusId, name) in Watched)
             watch.Add(ToStatus(statusId, name, applies, removes, firstApply));
 
-        // 相位直方图只从**DoT 跳伤害**算：`gaugeupdate` 的时刻对 3000 取模量不到节拍相位
+        // 相位直方图只从DoT 跳伤害算：`gaugeupdate` 的时刻对 3000 取模量不到节拍相位
         // （实测 106 条均匀铺满 0~2999），会给出一个看起来有分布、其实没有意义的图。
         foreach (var tick in dotTicks)
         {
@@ -152,7 +152,7 @@ public static class FflogsProbe
             gauges.Add(new FflogsProbeGauge(gaugeId, count, gaugeSamples[gaugeId]));
         gauges.Sort(static (left, right) => right.Events.CompareTo(left.Events));
 
-        // 量谱归属：`data1` 最低字节是**量谱主人的职业 id**，这是"这份 gauge 是不是诗人的"唯一硬判据。
+        // 量谱归属：`data1` 最低字节是量谱主人的职业 id，这是"这份 gauge 是不是诗人的"唯一硬判据。
         var gauge = FflogsV2Gauge.TryRead(dataset);
         var dotTickPhase = ModePhase(dotTicks);
 

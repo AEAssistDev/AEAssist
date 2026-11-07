@@ -28,7 +28,7 @@ public class DecisionObservationTests
     }
 
     /// <summary>
-    /// **同一次尝试的终态折叠掉它自己的 `Submitted`**（计划 §5.5 的第一条）。
+    /// 同一次尝试的终态折叠掉它自己的 `Submitted`（计划 §5.5 的第一条）。
     ///
     /// <para>
     /// 历史是追加式的：`Submitted` 之后确认时再追加一条 `Confirmed`，旧的那条不删。

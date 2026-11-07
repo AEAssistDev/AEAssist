@@ -4,8 +4,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// R1.4 严格外部认证的匹配器：与 B6 的回归棘轮分开，因为它按 (动作, 目标, 类型) 一对一配对、
-/// 双向报遗漏，且不允许逐 parse 搜索最有利的时间偏移。
+/// 严格外部认证的匹配器：按 (动作, 目标, 类型) 一对一配对、双向报遗漏，且不允许逐 parse 搜索最有利的时间偏移。
 /// </summary>
 public sealed class FidelityStrictMatcherTests
 {
@@ -118,7 +117,7 @@ public sealed class FidelityStrictMatcherTests
     [Fact]
     public void AGlobalOffsetCanBeAppliedButItIsOneNumberForTheWholeSet()
     {
-        // 允许的平移是**全局一个数**：整批日志一起挪。这条钉住 MatchWithOffset 的语义，
+        // 允许的平移是全局一个数：整批日志一起挪。这条钉住 MatchWithOffset 的语义，
         // 也间接钉住"不能逐 parse 各挑一个最有利偏移"——API 里根本没有那个形状。
         var log = new[]
         {

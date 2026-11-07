@@ -85,7 +85,7 @@ public sealed partial class RotationUiService
     // 宿主的迁移策略，将来换策略（比如按 lane 拆窗）不该动 ABI。
     // Controls 窗只收 `Toggle`——浮层只渲染"按一下有确定后果"的项：`Button` 的 binding 也可能有用，
     // 但默认合成的窗是给"什么都没声明的 ACR"用的，收 `Button` 会把它面板上的预设按钮同时搬进浮层；
-    // 值类控件（Select/Slider/Text/Integer/列表）根本不进浮层（spec §6.8①：滑块要么只读像坏的、
+    // 值类控件（Select/Slider/Text/Integer/列表）根本不进浮层（滑块要么只读像坏的、
     // 要么做成循环点像猜谜）。Hotkeys 窗收全部——热键本来就是"按一下"。
     //
     // 合成窗格的 `TitleKey` 是空串：作者没声明窗格就没有作者的词条可查，而空串的语义正是

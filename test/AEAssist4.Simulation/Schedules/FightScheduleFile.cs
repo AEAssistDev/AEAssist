@@ -6,7 +6,7 @@ using AEAssist4.CombatRoutine.Timeline;
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 一份 **boss 时间轴文件**（`Schedules/*.json`）的契约类型：实战标定出来的轴是**数据**，不是代码——
+/// 一份 boss 时间轴文件（`Schedules/*.json`）的契约类型：实战标定出来的轴是数据，不是代码——
 /// 一个 boss 一份 JSON，随源码走（与 `Profiles/` 的机制 profile 同一套做法：严格解析、带证据、
 /// 测试钉住 shipped 文件）。格式契约见 `docs/contracts/fight-schedule.md`。
 ///
@@ -19,9 +19,9 @@ namespace AEAssist4.Simulation;
 ///   升序/不重叠/`lengthMs ≥` 最后一段由 `TimelineScheduleReader` 与 `FightSchedule` 复核；
 /// * `schedule.dotBlacklist` / `schedule.targets` / `schedule.burstWindows` 可选，校验规则见
 ///   `TimelineScheduleReader`；最多两个同时存活的 `focus` 目标；
-/// * `evidence` 必填且**至少一条**：没有标定证据的轴不配进这个目录（demo 场留在代码里）；
+/// * `evidence` 必填且至少一条：没有标定证据的轴不配进这个目录（demo 场留在代码里）；
 ///   `kind` ∈ <see cref="EvidenceKinds"/>（比 profile 多一个 `fflogs`：日志标定是本格式的主证据源）；
-/// * `unresolved` 必填（可以为空）：形状与语义同机制 profile 的未确认项——**不阻断使用**
+/// * `unresolved` 必填（可以为空）：形状与语义同机制 profile 的未确认项——不阻断使用
 ///   （研究口径的时间轴本来就是"当前最好的已知"），但必须写出来。
 /// </summary>
 public sealed class FightScheduleFile
@@ -79,12 +79,12 @@ public sealed class FightScheduleFile
     public IReadOnlyList<MechanicsUnresolved> Unresolved { get; }
 
     /// <summary>
-    /// **阶段图（S5）**：可选。它让"血量轴"第一次可以被表达——阶段起点是血量跌破 / 读条 /
-    /// 刷怪 / 台词，阶段内的窗口是**相对该阶段起点**的偏移。
+    /// 阶段图：可选。它让"血量轴"可以被表达——阶段起点是血量跌破 / 读条 /
+    /// 刷怪 / 台词，阶段内的窗口是相对该阶段起点的偏移。
     ///
     /// <para>
     /// 它与 <see cref="Schedule"/> 的关系：<see cref="Schedule"/> 是"这次标定（某个击杀速度）下
-    /// 展开好的绝对段"，世界与策略直接用那一份；阶段图是**写轴的人的输入**，
+    /// 展开好的绝对段"，世界与策略直接用那一份；阶段图是写轴的人的输入，
     /// 要换成另一个击杀速度时重新给一份 <see cref="FightPhaseResolution"/> 再展开，不必改文件。
     /// </para>
     /// <para>
@@ -162,7 +162,7 @@ public sealed class FightScheduleFile
                 throw new InvalidDataException($"Fight schedule {origin} lists no evidence; a boss timeline without calibration evidence belongs nowhere.");
             var unresolved = ParseUnresolved(root, origin);
 
-            // **阶段图（S5）**：可选。有它的时候 `schedule.segments` 是"这次标定的那一刻"，
+            // 阶段图：可选。有它的时候 `schedule.segments` 是"这次标定的那一刻"，
             // 消费方可以改用阶段图 + 一份解析展开——见 `FightScheduleFile.Phases`。
             var phases = ParsePhases(root, origin);
 
@@ -222,7 +222,7 @@ public sealed class FightScheduleFile
     /// <para>
     /// `trigger.kind` ∈ `time|hp-below|ability-cast|actor-spawn|voice-line`，
     /// 各自带 `atMs` / `hpPercent` / `actionId` / `nameId` / `text`。
-    /// **只收该类触发真正用到的那一个键**：多写一个键等于"以为填了另一类"，
+    /// 只收该类触发真正用到的那一个键：多写一个键等于"以为填了另一类"，
     /// 而展开时那一类不会被读到。
     /// </para>
     /// </summary>

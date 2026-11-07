@@ -2,10 +2,10 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Simulation;
 
-// 量谱字段的身份。条件是**对着字段**说的，不是对着"诗人"说的——这是"加职业不改世界"的那一半。
+// 量谱字段的身份。条件是对着字段说的，不是对着"诗人"说的——这是"加职业不改世界"的那一半。
 //
 // `Id` 是封闭枚举、`Name` 是失败原因里显示的词（例如"活动歌"）；`None` 表示"这条条件不引用量谱"。
-// 字段**怎么从载荷里读出来**不在这里，在 `JobGaugeModel.ReadField` —— 那一层才是各职业自己的事。
+// 字段怎么从载荷里读出来不在这里，在 `JobGaugeModel.ReadField` —— 那一层才是各职业自己的事。
 public readonly record struct SimulatedGaugeField(SimulatedGaugeFieldId Id, string Name)
 {
     /// <summary>不引用任何量谱字段（`OwnsStatus` 那类条件用）。默认值就是它。</summary>
@@ -23,10 +23,10 @@ public readonly record struct SimulatedGaugeField(SimulatedGaugeFieldId Id, stri
     /// <summary>诗人：当前歌的剩余毫秒。</summary>
     public static SimulatedGaugeField SongRemainingMs => new(SimulatedGaugeFieldId.SongRemainingMs, "歌剩余");
 
-    /// <summary>诗人：已持有的尾声种类数（0..3）。**派生字段**——从三个 Coda 槽位数出来，不是载荷里的独立字段。</summary>
+    /// <summary>诗人：已持有的尾声种类数（0..3）。派生字段——从三个 Coda 槽位数出来，不是载荷里的独立字段。</summary>
     public static SimulatedGaugeField CodaCount => new(SimulatedGaugeFieldId.CodaCount, "尾声种类数");
 
-    // 下面四个是 Army's Muse / Army's Ethos 的**剩余量**。它们是世界侧本来就有的状态
+    // 下面四个是 Army's Muse / Army's Ethos 的剩余量。它们是世界侧本来就有的状态
     //（`BardGaugeModel` 的四个私有字段），只是从前没有任何读取口——于是推演侧算出来的 Muse/Ethos
     // 无法与世界对账，两边"看起来一致"只是因为没人比。
     //
@@ -49,7 +49,7 @@ public readonly record struct SimulatedGaugeField(SimulatedGaugeFieldId Id, stri
 
 /// <summary>
 /// 量谱字段的封闭名单。加职业 = 在这里加字段 + 在 `JobGaugeModel` 的实现里加读取支，
-/// 世界那一侧的判定与描述**一个字都不改**。
+/// 世界那一侧的判定与描述一个字都不改。
 /// </summary>
 public enum SimulatedGaugeFieldId : byte
 {
@@ -65,7 +65,7 @@ public enum SimulatedGaugeFieldId : byte
     SongRemainingMs,
     /// <summary>尾声种类数（由三个 Coda 槽位派生）。</summary>
     CodaCount,
-    // 新字段一律**追加在末尾**：`Id` 的数值进了事实导出与保真比对（按名字发布，但调试日志里
+    // 新字段一律追加在末尾：`Id` 的数值进了事实导出与保真比对（按名字发布，但调试日志里
     // 出现的是数值），插在中间会让既有读数整体错位。
     /// <summary>Army's Muse 层数（世界侧私有状态，不在 `BardGauge` 载荷里）。</summary>
     MuseStacks,

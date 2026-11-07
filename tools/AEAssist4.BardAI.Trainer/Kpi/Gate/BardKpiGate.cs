@@ -1,18 +1,18 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// A7 的 KPI 门（只读判定）：把一组场景的 <see cref="BardKpiReport"/> 与门槛文件
+/// KPI 门（只读判定）：把一组场景的 <see cref="BardKpiReport"/> 与门槛文件
 /// （<see cref="BardThresholds"/>）逐行比较。纯函数——不读世界、不读文件、不打控制台。
 ///
 /// 规则唯一出处是 `docs/contracts/brd-thresholds-v1.md` 的「A7 怎么消费」：
-///   * scenario 名与 `fights[].fight` 同名才比；合成场景（free / burst-locked / dot-locked / banned）
-///     只打 `no-reference`，不判；
-///   * 阈值行 `judge = metric` 比指标行、`judge = per-action` 比逐动作行；`judge = none` 跳过；
-///   * 阈值行 `status ≠ measured`、报告行 `status ≠ measured` 跳过（掩码 / 样本不足 / 未测）；
-///   * 报告里没有那一行 → `missing`（不算回归，提示人工看）；
-///   * 单侧：`lower` 要 `ours ≤ R`，`higher` 要 `ours ≥ R`，相等通过；
-///   * 硬项与阈值无关、任何 scenario 都判：`control-violations > 0`、`dot-uptime < 0.95`
-///     （`DotBlocked` 的场次不判 DoT 断档）。
+///  * scenario 名与 `fights[].fight` 同名才比；合成场景（free / burst-locked / dot-locked / banned）
+///   只打 `no-reference`，不判；
+///  * 阈值行 `judge = metric` 比指标行、`judge = per-action` 比逐动作行；`judge = none` 跳过；
+///  * 阈值行 `status ≠ measured`、报告行 `status ≠ measured` 跳过（掩码 / 样本不足 / 未测）；
+///  * 报告里没有那一行 → `missing`（不算回归，提示人工看）；
+///  * 单侧：`lower` 要 `ours ≤ R`，`higher` 要 `ours ≥ R`，相等通过；
+///  * 硬项与阈值无关、任何 scenario 都判：`control-violations > 0`、`dot-uptime < 0.95`
+///   （`DotBlocked` 的场次不判 DoT 断档）。
 /// 场景内行序：阈值指标行 → 阈值逐动作行 → 硬项行。
 /// </summary>
 internal static class BardKpiGate
@@ -24,7 +24,7 @@ internal static class BardKpiGate
     public const string RegressionStatus = "regression";
 
     /// <summary>
-    /// 门状态：比 `R` 差、但仍在 `R` 的 95 % CI 内——**只报不判红**。
+    /// 门状态：比 `R` 差、但仍在 `R` 的 95 % CI 内——只报不判红。
     /// 连续两次全绿且无假红要求判定对抽样噪声不敏感，所以回归界取 CI 而不是点 `R`。
     /// </summary>
     public const string BelowMeanStatus = "below-mean";

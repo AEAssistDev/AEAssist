@@ -4,7 +4,7 @@ using System.Text;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 真机的 HTTP 出口。**只有一个 `HttpClient`**：FFLogs 的配额是点数制，连接池被打散之后
+/// 真机的 HTTP 出口。只有一个 `HttpClient`：FFLogs 的配额是点数制，连接池被打散之后
 /// TLS 握手的开销会盖过请求本身，而抓一份 6 分钟的战斗要几十个请求。
 ///
 /// 默认不覆盖代理设置（系统代理照常生效：这台机器的出网就是走系统代理验证过的），

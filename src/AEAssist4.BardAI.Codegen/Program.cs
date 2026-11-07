@@ -1,8 +1,8 @@
 namespace AEAssist4.BardAI.Codegen;
 
 /// <summary>
-/// `AEAssist4.BardAI.Codegen` 入口：从 `facts.json` 生成 `Facts.g.cs`，或逐字节校验已提交的生成物。
-/// 只认 JSON schema，不引用业务程序集；B5 只生成事实表，不换手写的 `BardDefaults`。
+/// 入口：从 `facts.json` 生成 `Facts.g.cs`，或逐字节校验已提交的生成物。
+/// 只认 JSON schema，不引用业务程序集；只生成事实表，不生成手写的 `BardDefaults`。
 /// </summary>
 public static class Program
 {

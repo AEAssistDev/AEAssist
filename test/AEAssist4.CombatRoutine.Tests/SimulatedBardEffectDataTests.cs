@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 诗人技能效果数据相关测试（量谱与 120 秒推演变更 Task 5）。
 //
-// 与上面两组的分工：那两组验**机制**（世界照着声明怎么改），这一组验**内容**（表里到底声明了什么）。
+// 与上面两组的分工：那两组验机制（世界照着声明怎么改），这一组验内容（表里到底声明了什么）。
 // 内容错了要在声明这一层红，而不是等推演出一个怪读数才红——所以半数组用表驱动断言直接查表，
 // 另半数跑一遍世界，钉"声明真的接通了施加链路"。
 public class SimulatedBardEffectDataTests
@@ -17,7 +17,7 @@ public class SimulatedBardEffectDataTests
     // ── 表驱动：声明本身 ─────────────────────────────────────────────
 
     // 每一行都对着客户端状态表核过（状态 id 在 `src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 的 `Defs` 里也有同值声明）。
-    // 只声明 **ACR 真的会读**的那些状态（`HasOwnedStatus` / `OwnedStatusRemaining`）——
+    // 只声明 ACR 真的会读的那些状态（`HasOwnedStatus` / `OwnedStatusRemaining`）——
     // 声明一个没人读的状态是给后人制造"这条为什么在这"的疑问。
     [Theory]
     // 自身 buff：爆发窗口那一组（窗口由 Raging Strikes 在身推出来，见 `BardBurst.Tier`）
@@ -48,7 +48,7 @@ public class SimulatedBardEffectDataTests
     public void BardDefaultsDeclareTheStatusesTheRulesRead(uint actionId, uint statusId)
         => Assert.Contains(Spec(actionId).AppliedStatuses ?? [], status => status.StatusId == statusId);
 
-    // 纷乱箭的状态本身：**10 秒**（客户端说明原文，不是统一口径那条 30 秒），挂在**自己**身上。
+    // 纷乱箭的状态本身：10 秒（客户端说明原文，不是统一口径那条 30 秒），挂在自己身上。
     // 时长写错会让整段爆发都挂着纷乱箭（每一次单体武器技能都 3 段）；挂载方写错会让 ACR 读不到它。
     [Fact]
     public void BarrageGrantsItsOwnStatusForTenSecondsOnSelf()
@@ -60,7 +60,7 @@ public class SimulatedBardEffectDataTests
 
     // 鹰眼 proc 在真机上是 35% 的概率，而且挂在自己身上——
     // 这两条任一写错都会让 proc 环静默失效（ACR 读不到，`--combat-run` 只是少一个动作种）。
-    // R1.2 起这里发的是**概率**（`ProcPermille`），不再是"每第 3 次"的确定性近似。
+    // R1.2 起这里发的是概率（`ProcPermille`），不再是"每第 3 次"的确定性近似。
     [Fact]
     public void BurstShotProcsHawksEyeOnAProbabilityShareOnSelf()
     {
@@ -83,7 +83,7 @@ public class SimulatedBardEffectDataTests
         Assert.Equal(consumed.Order().ToArray(), Spec(actionId).ConsumedStatuses!.Order().ToArray());
     }
 
-    // 光明神的最终乐章：按尾声种类数给 2964/3863 的**层数**、清空尾声，且至少要 1 种尾声才可发动。
+    // 光明神的最终乐章：按尾声种类数给 2964/3863 的层数、清空尾声，且至少要 1 种尾声才可发动。
     // 层数不写死 1 是关键：伤害 +2%/层、返场余音 700/800/1100 都从它来。
     [Fact]
     public void RadiantFinaleConsumesCodasAndStacksThemIntoItsStatuses()
@@ -118,7 +118,7 @@ public class SimulatedBardEffectDataTests
             && modifier.DirectHitRateBonus == 0.20);
     }
 
-    // Iron Jaws 一次声明两条，但两条都是 `RefreshOnly`：真机上它**只续已经存在的那条**，
+    // Iron Jaws 一次声明两条，但两条都是 `RefreshOnly`：真机上它只续已经存在的那条，
     // 没有的 DoT 不铺（`SimulatedAppliedStatus.RefreshOnly`、设计文档 §29.5）。
     // `GcdDotRules.IronJawsRefreshDue` 要求毒与风同时在身才选它，所以两条必须一起声明——
     // 只声明一条的话它会被选中却只刷一条，另一条照常留在窗口里，下一发还是 Iron Jaws。
@@ -136,7 +136,7 @@ public class SimulatedBardEffectDataTests
         Assert.Contains(statuses!, status => status.StatusId == 3861 && status.ProcPermille == 350);
     }
 
-    // Blast Arrow Ready 只在灵魂之声够高时才授予（真机口径）。这条是"效果可带条件"的**唯一**现有消费者，
+    // Blast Arrow Ready 只在灵魂之声够高时才授予（真机口径）。这条是"效果可带条件"的唯一现有消费者，
     // 条件被删掉的话它照样能挂上普通 buff，任何别的东西都不会红。
     [Fact]
     public void BlastArrowReadyIsConditionalOnSoulVoice()
@@ -159,7 +159,7 @@ public class SimulatedBardEffectDataTests
         Assert.Equal(45_000, effect.DurationMs);
     }
 
-    // Apex Arrow 消耗整条灵魂之声；Blast Arrow **不**消耗（真机上它不消耗灵魂之声）。
+    // Apex Arrow 消耗整条灵魂之声；Blast Arrow 不消耗（真机上它不消耗灵魂之声）。
     // 后面那条是本变更明确记为"不给它声明效果"的一处，写成断言免得下次有人顺手补上。
     [Fact]
     public void ApexArrowSpendsSoulVoiceAndBlastArrowDoesNot()
@@ -171,10 +171,10 @@ public class SimulatedBardEffectDataTests
 
     // ── 跑一遍世界：声明真的接通了链路 ───────────────────────────────
 
-    // **自身 buff 一律提交给玩家自己**（`ForObjectId(PlayerObjectId)`）：世界把状态挂到解析出来的那个目标身上，
+    // 自身 buff 一律提交给玩家自己（`ForObjectId(PlayerObjectId)`）：世界把状态挂到解析出来的那个目标身上，
     // 提交给 7 的话 HawksEye 会挂在训练假人上，而 ACR 的 `HasOwnedStatus` 读的是"挂在自己身上、施加者也是自己"
     // ——链路上没错，是这条测试得照真实意图提交。目标 DoT 那几条反之（见下一条用例）。
-    // 鹰眼的低等级来源是**重射**（官方词条：20% 概率），不是直线射击——直线射击只消费它。
+    // 鹰眼的低等级来源是重射（官方词条：20% 概率），不是直线射击——直线射击只消费它。
     // R1.2 起按真概率采样（`ProcPermille = 200`），不再走"每第 5 次"的确定性节拍：
     // 这条用例只钉住"20% 这个数是 200‰ 且真的参与采样"，命中图案的统计门在
     // `SimulatedCombatWorldTests.HawksEyeProcIsSampledNotScheduledOnEveryThirdUse` 里。
@@ -192,7 +192,7 @@ public class SimulatedBardEffectDataTests
 
         // 连打 20 发：20 × 0.2 = 4，±3 是 ±1.7σ。既防"永远不给"，也防"每次必给"。
         //
-        // **数的是"施加/刷新"事件而不是"当前挂着"**：鹰眼持续 30 秒，挂上之后后面每一发都在
+        // 数的是"施加/刷新"事件而不是"当前挂着"：鹰眼持续 30 秒，挂上之后后面每一发都在
         // 同一个窗口里，"当前挂着"会把一次命中数成十几次。
         world.EnableStatusTimeline();
         for (var use = 0; use < 20; use++)
@@ -225,8 +225,8 @@ public class SimulatedBardEffectDataTests
         Assert.Equal(98u, world.CheckActionChange(98));
     }
 
-    // 90 级下 100 解析成 caustic-bite（7406），所以声明落在升级形态上；这里断言的是**解析之后**的形态
-    // 真的把 DoT 挂到了**目标**身上（挂到自己身上的话 ACR 的 `OwnedStatusRemaining` 读不到，DoT 规则会反复重打）。
+    // 90 级下 100 解析成 caustic-bite（7406），所以声明落在升级形态上；这里断言的是解析之后的形态
+    // 真的把 DoT 挂到了目标身上（挂到自己身上的话 ACR 的 `OwnedStatusRemaining` 读不到，DoT 规则会反复重打）。
     [Fact]
     public void CausticBitePutsItsDotOnTheTarget()
     {
@@ -247,7 +247,7 @@ public class SimulatedBardEffectDataTests
     // 同一条动作、两种量谱：灵魂之声够就授予 Blast Arrow Ready，不够就不授予——而动作本身照打
     //（它自己的可用性前提是 ≥ 20，那是另一回事）。
     //
-    // 这条同时钉住**施加顺序**：Apex Arrow 自己会把灵魂之声打掉（`AddSoulVoice(-100)`），而那条状态的条件是
+    // 这条同时钉住施加顺序：Apex Arrow 自己会把灵魂之声打掉（`AddSoulVoice(-100)`），而那条状态的条件是
     // "灵魂之声 ≥ 80"。量谱效果必须先于状态施加，否则条件读到的永远是打完之后的 0，永远不成立。
     //
     // 提交给玩家自己（`PlayerObjectId`）：状态挂到解析出来的那个目标身上，而这是自身 buff。
@@ -266,7 +266,7 @@ public class SimulatedBardEffectDataTests
         Assert.True(OwnsStatus(high, PlayerObjectId, 2692));
     }
 
-    // 官方 Soul Voice 特性（7.5）：灵魂之声 +5 跟着**获得诗心**走，不跟着 GCD 走。
+    // 官方 Soul Voice 特性（7.5）：灵魂之声 +5 跟着获得诗心走，不跟着 GCD 走。
     // 这里是世界链路的那一半：全局 3 秒 DoT 判定给一层诗心时灵魂之声 +5；同一段里打的 GCD 不加。
     [Fact]
     public void ARepertoireProcAddsSoulVoiceAndAWeaponSkillDoesNot()

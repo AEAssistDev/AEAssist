@@ -11,9 +11,9 @@ namespace AEAssist4.BardAI.Trainer;
 /// 逐事件对账 cast、DoT 窗口与 buff 区间，读 `config/fidelity-thresholds.json` 判门。
 ///
 /// 三条输入纪律：
-///   * 不读墙钟：`--generated-on=YYYY-MM-DD` 必填，同输入两跑逐字节相同；
-///   * 不猜：阈值文件缺副本 / 有未知字段 / 值越界一律退出码 2，不退回默认值；
-///   * 缺日志事件的 parse 只从 DoT/buff 分母里排除并逐条写原因，不补 0（cast 仍可测）。
+///  * 不读墙钟：`--generated-on=YYYY-MM-DD` 必填，同输入两跑逐字节相同；
+///  * 不猜：阈值文件缺副本 / 有未知字段 / 值越界一律退出码 2，不退回默认值；
+///  * 缺日志事件的 parse 只从 DoT/buff 分母里排除并逐条写原因，不补 0（cast 仍可测）。
 ///
 /// 门：任一条实测率低于该副本阈值 → 退出码 1；`--report-only` 只测量不判红（报告里 `passed` 写 null、
 /// `gate` 写 `off`，绝不写 `true`）。参数 / 数据文件坏 → 退出码 2。
@@ -354,7 +354,7 @@ public static class FidelityCommand
                 },
                 // 逐发因果的证据质量：这把 cast / buff 读数的"世界为什么没发那一发"从猜测
                 // 变成可以逐档核对的东西。`ambiguous`/`unmatched` 非零说明日志本身说不出
-                // 那一发的原因动作，**不是**世界漏了——计划 §5.2 第 1 条要求这个区分显式可见。
+                // 那一发的原因动作，不是世界漏了——计划 §5.2 第 1 条要求这个区分显式可见。
                 procGrants = new
                 {
                     total = measurement.ProcGrants.Total,
@@ -666,7 +666,7 @@ public static class FidelityCommand
                 count = reason.Count,
             }).ToArray(),
             blockedByHarness = HarnessLimits,
-            // R1.4 认证门：与上面的棘轮并列，但**不并进 gate**。它回答"世界复现了日志没有"，
+            // R1.4 认证门：与上面的棘轮并列，但不并进 gate。它回答"世界复现了日志没有"，
             // 四态里 UNTESTED 与 FAIL 都让 certification.verdict 不是 pass。
             certification = CertificationBlock(FidelityCertificationBuilder.Build(measurement)),
             untested = Untested(measurement),
@@ -674,7 +674,7 @@ public static class FidelityCommand
     }
 
     // 单条阈值的块。重定按契约（`docs/contracts/brd-fidelity-v1.md`）：阈值 = 实测 − 2.0 个百分点、
-    // 向下取到 0.1 %、夹在 [0.60, 0.99]，且永远不高于实测。`margin` 是阈值与**本次实测**的差，
+    // 向下取到 0.1 %、夹在 [0.60, 0.99]，且永远不高于实测。`margin` 是阈值与本次实测的差，
     // 实测变好时它是负得更多，不会悄悄把阈值抬上去。`status` 由同一个判据推出来，不是常量。
     private static object MetricThreshold(
         string metric, int matched, int total, double value, double initial, bool reportOnly)
@@ -743,7 +743,7 @@ public static class FidelityCommand
         passed = reportOnly ? (bool?)null : result.Passed,
     };
 
-    // damage 这一轮**不判门**：计划里的 <50 % 离散度是在旧的 scheduler 臂上定义的，
+    // damage 这一轮不判门：计划里的 <50 % 离散度是在旧的 scheduler 臂上定义的，
     // 现在的 canonical / direct 臂换了口径，先只报读数，阈值问题留给 owner。
     private static object DamageBlock(FidelityDamageArm arm) => new
     {
@@ -833,7 +833,7 @@ public static class FidelityCommand
             items.Add($"no log events for {parse.Report}:f{parse.FightId} ({parse.EventsReason}) - cast still measured, DoT/buff excluded");
         }
 
-        // R1.4 的认证缺口从 certification 块**派生**，不在这里再手写一遍：两处各写一份迟早会
+        // R1.4 的认证缺口从 certification 块派生，不在这里再手写一遍：两处各写一份迟早会
         // 对不上，而这份清单的作用正是"别把 gate=pass 读成世界复现了日志"。
         // 只报 UNTESTED（真正没量出来的），NOT-APPLICABLE 有结构理由，不算缺口。
         var certification = FidelityCertificationBuilder.Build(measurement);
@@ -1232,9 +1232,9 @@ public static class FidelityCommand
     /// 写 §4.1 的 cast 行级对账表。
     ///
     /// <para>
-    /// 表头写的是**守恒自检**而不是再抄一遍报告里的率：`matched + unmatchedLog = logTotal`、
+    /// 表头写的是守恒自检而不是再抄一遍报告里的率：`matched + unmatchedLog = logTotal`、
     /// `matched + unmatchedWorld = worldTotal`，两条都由行数现算，并额外与
-    /// <see cref="FidelityStrictMatcher.StrictMatch"/> 上的同一组计数比对。两边不一致时**抛异常**——
+    /// <see cref="FidelityStrictMatcher.StrictMatch"/> 上的同一组计数比对。两边不一致时抛异常——
     /// 一张漏行的对账表比没有对账表更糟，因为它看起来像完整证据。
     /// </para>
     /// </summary>

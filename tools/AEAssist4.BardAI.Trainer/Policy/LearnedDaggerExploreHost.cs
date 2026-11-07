@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer.Policy;
 
 /// <summary>
 /// P2-d 一轮 DAgger 的探索宿主：与 <see cref="LearnedPolicyRotationHost"/> 同一套合法候选与执行方式，
-/// 但偏离采用 **ε-贪心（ε 以整百分比给出，固定种子）**：每次决策以 ε 概率在合法候选上均匀随机选择，否则 argmax。
+/// 但偏离采用 ε-贪心（ε 以整百分比给出，固定种子）：每次决策以 ε 概率在合法候选上均匀随机选择，否则 argmax。
 /// 偏离不经过任何手写门；NONE 也可被随机选中（NONE 只在 oGCD 车道合法）。
 /// 提交决策点（非 NONE）记录快照特征；NONE 决策点只计数（数量过大，不逐个存）。
 /// </summary>

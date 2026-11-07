@@ -12,9 +12,9 @@ namespace AEAssist4.Framework.Windows;
 // ③新项按**声明序追加到末尾**，新窗格用声明里的默认版式新建、位置排在已有窗格右侧（不重叠）。
 //
 // 为什么不复用 `RotationUiService.Reconcile`：那个管"值按 kind 校验并回退默认"，这个管
-// "键集合的增删"。两个不同的失效模式合成一个函数会让两边都变难改（spec §6.4 明写）。
+// "键集合的增删"。两个不同的失效模式合成一个函数会让两边都变难改。
 //
-// 唯一的副作用是越界数值 clamp 时打一条 Debug（spec §6.4 要求），且只在真被 clamp 时打：
+// 唯一的副作用是越界数值 clamp 时打一条 Debug，且只在真被 clamp 时打：
 // 返回值仍然是输入的确定函数。
 internal static class OverlayLayoutReconcile
 {

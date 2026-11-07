@@ -92,7 +92,7 @@ public class BardReferenceKpiInputBuilderTests
     [Fact]
     public void ChargesAreReplayedFromTheCastSequence()
     {
-        // 碎心箭 3 充能 / 15 秒：连打 3 发后 0 层，第 4 发在"0 层"到达——**仍然要消耗**
+        // 碎心箭 3 充能 / 15 秒：连打 3 发后 0 层，第 4 发在"0 层"到达——仍然要消耗
         // （按"这一发确实打了"处理：层数保持 0、复唱从这一发起算），并计数。
         var facts = Facts(
             durationMs: 46_000,
@@ -141,7 +141,7 @@ public class BardReferenceKpiInputBuilderTests
     [Fact]
     public void ASingleChargeActionConsumesTheSecondCastWhenItArrivesEarly()
     {
-        // 单充能动作在冷却中又来一发：**不许丢**（丢了会让这一段一直停在满层、凭空记出空转），
+        // 单充能动作在冷却中又来一发：不许丢（丢了会让这一段一直停在满层、凭空记出空转），
         // 按"确实打了"处理并把复唱从这一发起算。
         var facts = Facts(
             durationMs: 17_000,
@@ -243,7 +243,7 @@ public class BardReferenceKpiInputBuilderTests
     {
         var report = BardKpiCalculator.Calculate(BardReferenceKpiInputBuilder.Build(MeasurableFacts()));
 
-        // 原因**逐字**写在这里（不跟实现里的常量比——那是同义反复）。
+        // 原因逐字写在这里（不跟实现里的常量比——那是同义反复）。
         var masked = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["abc-uptime"] =
@@ -354,7 +354,7 @@ public class BardReferenceKpiInputBuilderTests
         var reference = BardKpiCalculator.Calculate(BardReferenceKpiInputBuilder.Build(MeasurableFacts()));
 
         // 掩码把 8 条指标变成 untested，但不改 id / direction / unit 三元组，所以哈希必须相等。
-        // **钉字面量**：两份报告都由同一段代码算出，"互比"证明不了任何事；字面量才是跨版本的真断言。
+        // 钉字面量：两份报告都由同一段代码算出，"互比"证明不了任何事；字面量才是跨版本的真断言。
         Assert.Equal(
             "f77bfe782670d859e4a4906837ab9c1a9f6a6ad03553c34e83aef921a53402fa",
             reference.FormulaHash);
@@ -382,7 +382,7 @@ public class BardReferenceKpiInputBuilderTests
     [Fact]
     public void TheDotRefreshInTheLastSecondsIsVisible()
     {
-        // 开场 10 s 施加、30 s 再刷新：旧段到 55 s，新段到 75 s（**超过战斗结束，不夹取**）。
+        // 开场 10 s 施加、30 s 再刷新：旧段到 55 s，新段到 75 s（超过战斗结束，不夹取）。
         // 30 s 那一帧的剩余是 45 000 ≥ 44 000，计算器才认得出这是一次刷新（裁剪 = 25 100 ms）。
         var facts = Facts(
             durationMs: 60_000,
@@ -412,7 +412,7 @@ public class BardReferenceKpiInputBuilderTests
     [Fact]
     public void RequireFullCountsTheParsesTheLimitDidNotRun()
     {
-        // 两条序列、`--limit=1`：parses=2、considered=1、measured=1、**missing=1**（没跑的那条也算缺），
+        // 两条序列、`--limit=1`：parses=2、considered=1、measured=1、missing=1（没跑的那条也算缺），
         // 所以 `--require-full` 必须判红（旧实现按 skipped.Count 算会假绿）。
         var root = Path.Combine(RepositoryRoot.Find(), "artifacts", "tmp", "kpi-reference-command-test");
         try

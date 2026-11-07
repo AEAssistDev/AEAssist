@@ -6,7 +6,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一场 episode 的 KPI 采样集：帧行 + 每个帧的全部动作行。**构建后不可变**——采样器在
+/// 一场 episode 的 KPI 采样集：帧行 + 每个帧的全部动作行。构建后不可变——采样器在
 /// <see cref="BardKpiSampler.Build"/> 里传入两份定长副本，之后只读；取行不分配、不走 LINQ。
 /// </summary>
 public sealed class BardKpiSamples

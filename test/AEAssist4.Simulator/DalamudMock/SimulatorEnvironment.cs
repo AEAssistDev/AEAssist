@@ -10,7 +10,7 @@ namespace AEAssist4.Simulator.DalamudMock;
 
 // 模拟环境往容器里注册什么，以及"每个适配器在这个环境下跑真代码还是被整体替换"的账目。
 //
-// **这张表是唯一出处**：`SimulatorWindow` 不再自己写 `ReplaceSingleton` 调用，它调 `Apply`。
+// 这张表是唯一出处：`SimulatorWindow` 不再自己写 `ReplaceSingleton` 调用，它调 `Apply`。
 // 加一项、删一项、或者绕过这张表手工注册一项，都会被 `SimulatorEnvironmentTests` 的机械核对抓到。
 //
 // 详述在 `src/AEAssist4/Framework/MemApi/AGENTS.md` 的"环境面"一节（清单本身）与
@@ -24,7 +24,7 @@ public static class SimulatorEnvironment
     // 量谱、队伍、副本、聊天），不随战斗变化，按各自的判据处理而不是当作环境的一部分。
 
     /// <summary>
-    /// 环境面每项在模拟器里由谁提供。<c>Provider</c> 为 null 表示**跑真实适配器**——
+    /// 环境面每项在模拟器里由谁提供。<c>Provider</c> 为 null 表示跑真实适配器——
     /// 模拟侧不替换它，只负责让它读的服务由世界供给。
     /// </summary>
     public static readonly EnvironmentMember[] Face =
@@ -53,11 +53,11 @@ public static class SimulatorEnvironment
 
     // ── 逐适配器归属 ──────────────────────────────────────────────
     //
-    // 判据一句话：**一个适配器能不能在模拟下跑真代码，取决于它的每一处读是不是都落在"服务接口 + 标量/纯值"上。**
+    // 判据一句话：一个适配器能不能在模拟下跑真代码，取决于它的每一处读是不是都落在"服务接口 + 标量/纯值"上。
     // 看它怎么读世界，不看签名里有没有游戏对象——`IMemApiTarget` 的签名全是 IBattleChara 却有一半只是几何，
     // `IMemApiClient` 的签名全是纯值却要读对象表，两者没有对应关系。
     //
-    // **为什么不考虑"假一份 FFXIVClientStructs 内存"**：给游戏结构体分配一份镜像让真实适配器照读，
+    // 为什么不考虑"假一份 FFXIVClientStructs 内存"：给游戏结构体分配一份镜像让真实适配器照读，
     // 等于自己重写一遍游戏，而且 struct 布局跟着客户端版本走——收益不如把同样的力气投进世界模型。
     // 三面墙（内存 / Lumina 表 / 不可构造的固有类型）本身翻不过去，这一点不变。
 
@@ -116,13 +116,13 @@ public static class SimulatorEnvironment
     // ── 窄口子的模拟侧绑定 ────────────────────────────────────────
     //
     // 与归属表的 `RunsRealAfterNarrowPort` 成对出现：那条说"这个适配器开了窄口子之后整体跑真代码"，
-    // 这张表说"口子由谁回答"。**少了这张表，适配器确实跑真代码，但口子读的是生产实现**——
+    // 这张表说"口子由谁回答"。少了这张表，适配器确实跑真代码，但口子读的是生产实现——
     // `ITargetFacts` 漏在这里时，`HasPositional` 撞的是 `MockDataManager` 的 `NotImplementedException`、
     // `CanUseActionOn` 拿 `Address == 0` 去调游戏内存，而不是 `MockTargetFacts` 那句能指点下一步的
     // `NotSupportedException`。归属表里"三处读取由 `ITargetFacts` 回答"这句话，落点就是这里。
     //
     // 这条最容易漏，机械核对也看不见它：核对按 `IMemApi` 前缀过滤，而 `ITargetFacts` 一条都不占。
-    // 现在核对比对**容器里的全部注册项**，"表里有、注册项里没有"与"注册项里有、表里没有"都会当场变红。
+    // 现在核对比对容器里的全部注册项，"表里有、注册项里没有"与"注册项里有、表里没有"都会当场变红。
 
     public static readonly NarrowPortBinding[] Ports =
     [
@@ -151,7 +151,7 @@ public static class SimulatorEnvironment
         ApplySuppressions(services);
     }
 
-    // 每帧服务的排除声明。它们是**多条**，而 `Register` 会先摘掉同 ServiceType 的全部描述符，
+    // 每帧服务的排除声明。它们是多条，而 `Register` 会先摘掉同 ServiceType 的全部描述符，
     // 所以不能逐条走 `Register`（后一条会把前一条摘掉）——先摘一次，再逐条加。
     private static void ApplySuppressions(IServiceCollection services)
     {
@@ -181,7 +181,7 @@ public static class SimulatorEnvironment
         Ledger.Where(entry => entry.Substitute is not null).Select(entry => entry.Service);
 
     /// <summary>
-    /// 三张表加起来一共会往容器里放哪些服务类型。机械核对拿它与容器里的**全部**注册项比对——
+    /// 三张表加起来一共会往容器里放哪些服务类型。机械核对拿它与容器里的全部注册项比对——
     /// 加表、加行、或者绕过表手工注册一项，都会当场变红。
     /// </summary>
     public static IEnumerable<Type> DeclaredServices =>
@@ -218,7 +218,7 @@ public enum AdapterVerdict : byte
     RunsRealAfterNarrowPort,
     /// <summary>撞墙：模拟环境用替身整体替换该接口。</summary>
     SubstitutedForSimulator,
-    /// <summary>撞墙，**且今天没有任何替身**——真实实现仍活在模拟进程里。本变更只把它记进表里，不修：
+    /// <summary>撞墙，且今天没有任何替身——真实实现仍活在模拟进程里。本变更只把它记进表里，不修：
     /// 它今天没炸只因为没人读它，而"没人读"不是"安全"。</summary>
     RealImplementationStillLive
 }

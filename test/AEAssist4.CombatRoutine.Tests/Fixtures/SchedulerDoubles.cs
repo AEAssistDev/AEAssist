@@ -6,7 +6,7 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 调度器测试的帧来源与执行宿主替身（S16，从 `CombatSchedulerTests` 提出）。
+// 调度器测试的帧来源与执行宿主替身（从 `CombatSchedulerTests` 提出）。
 //
 // 四个类型各管一件事：`Host` 是可编程的执行宿主（接受/拒绝、校验错误码、目标、请求计数）；
 // `Source` 是"空分区 + 一张诗人量谱"的默认帧来源；`ItemSource` 让每个采样条目都报

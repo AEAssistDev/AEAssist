@@ -13,10 +13,12 @@
     <ProjectReference Include="..\..\test\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
     <ProjectReference Include="..\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
+    <ProjectReference Include="..\AEAssist4.CombatRoutine.TrainingHost\AEAssist4.CombatRoutine.TrainingHost.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="AEAssist4.CombatRoutine.Training" />
+    <Using Include="AEAssist4.CombatRoutine.TrainingHost" />
   </ItemGroup>
 
   <!-- 训练器把战斗世界与生产调度器当普通库用，不初始化 Core/DI；但要用到 Core 里

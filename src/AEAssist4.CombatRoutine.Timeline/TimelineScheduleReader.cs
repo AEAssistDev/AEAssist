@@ -17,9 +17,8 @@ public static class TimelineScheduleReader
         if (schedule.ValueKind != JsonValueKind.Object)
             throw new FormatException($"Timeline schedule {origin} must be a JSON object.");
 
-        // `phases` 是**阶段图**的输入：阶段起点（时间 / 血量跌破 / 读条 / 刷怪 / 台词）
-        // 加阶段内相对偏移的脚本。它由数据层与模拟世界消费，展开成绝对段之后才变成
-        // `segments`；这里只容忍这个键，不把它当成拼错的字段拒掉。
+        // `phases` 是阶段图的输入（阶段起点 + 阶段内相对偏移），由数据层与模拟世界
+        // 展开成绝对 `segments`；这里只容忍这个键，不当作拼错的字段拒绝。
         EnsureOnlyProperties(schedule, origin,
             "lengthMs", "segments", "dotBlacklist", "targets", "burstWindows", "phases");
 

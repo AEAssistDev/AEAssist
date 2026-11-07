@@ -7,7 +7,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 训练用的战斗跑道。**与 `BardScenarioController.SetupCombatRun` 同一份铺法**（单目标、满级、无歌、
+/// 训练用的战斗跑道。与 `BardScenarioController.SetupCombatRun` 同一份铺法（单目标、满级、无歌、
 /// 量谱清零、GCD 铺成刚打出去）——差异只有"不经过 Simulator 项目"：训练器不需要窗口、MockDalamud、
 /// 也不需要 RotationManager，所以这里手写一遍 setup，而不是引用那个 WinExe 工程。
 ///
@@ -31,8 +31,8 @@ public static class TrainingWorld
     /// 于是"这个 DoT 挂在谁身上"根本表达不出来。
     /// </para>
     /// <para>
-    /// **只有确认打在第二个 boss 上的施法才落这里。** 2026-10-31 第一次尝试把日志归成 `party`
-    /// 的敌对动作**全部**丢到第二落点，代价是严格 cast 93.8 % → 76.6 %：`party` 那个分类里
+    /// 只有确认打在第二个 boss 上的施法才落这里。 2026-10-31 第一次尝试把日志归成 `party`
+    /// 的敌对动作全部丢到第二落点，代价是严格 cast 93.8 % → 76.6 %：`party` 那个分类里
     /// 混着"第二个 boss"与"小怪"，而小怪本该打主 boss。现在 `ClassifyTarget` 能分出 `boss2`，
     /// 所以只把 `boss2` 挪过来。
     /// </para>
@@ -43,32 +43,32 @@ public static class TrainingWorld
     /// 小怪的落点（有 add 的副本才铺）。与主目标、第二 boss 平级、独立的实体。
     ///
     /// <para>
-    /// 它存在的理由是不许「**为了匹配把 add 合并为 boss**」：m2s 里
+    /// 它存在的理由是不许「为了匹配把 add 合并为 boss」：m2s 里
     /// 三条 DoT 施法（`7406`/`7407`/`3560`）按桶是 `boss=276 / boss2=257 / party=52`，而 `party`
-    /// 那 52 发回原始 `events.jsonl` 按 `targetID` 符号重数后是 **309 条全正 id**（`dotNeg=0`）
+    /// 那 52 发回原始 `events.jsonl` 按 `targetID` 符号重数后是 309 条全正 id（`dotNeg=0`）
     /// ⇒ 全是真实小怪，一条环境哨兵都没有。若把它们合并进主 boss，
     /// 正是判据点名禁止的"合并"。
     /// </para>
     /// <para>
-    /// **只有单目标 DoT 施加（`7406`/`7407`/`3560`）在 `party` 桶里才落这里。** 其余 `party`
+    /// 只有单目标 DoT 施加（`7406`/`7407`/`3560`）在 `party` 桶里才落这里。 其余 `party`
     /// 敌对动作不挪：`party` 还混着环境落点（负 targetID 的 AoE 哨兵），而 AoE 动作打小怪本身
-    /// 就该由主目标代表——"不猜"这条经验仍然适用，这里只对**不可能有 AoE 落点**的
+    /// 就该由主目标代表——"不猜"这条经验仍然适用，这里只对不可能有 AoE 落点的
     /// 单目标 DoT 动作开这个口。
     /// </para>
     /// </summary>
     public const ulong AddTargetObjectId = 9;
 
     /// <summary>
-    /// 小怪落点的**全部格子**（3 个）。索引 0 就是 <see cref="AddTargetObjectId"/>。
+    /// 小怪落点的全部格子（3 个）。索引 0 就是 <see cref="AddTargetObjectId"/>。
     ///
     /// <para>
-    /// **为什么要三格而不是一格。** 60 份 parse 的小怪 DoT 窗口按 actor 集中度：最强的 1 个覆盖
-    /// **83.6 %**、前 2 个 **96.7 %**、前 3 个 **100 %**。只有一格时剩下 16.4 % 要么丢掉（判据欠账），
+    /// 为什么要三格而不是一格。 60 份 parse 的小怪 DoT 窗口按 actor 集中度：最强的 1 个覆盖
+    /// 83.6 %、前 2 个 96.7 %、前 3 个 100 %。只有一格时剩下 16.4 % 要么丢掉（判据欠账），
     /// 要么塞进同一格（add 之间互相合并，§5.2 第 6 条禁止）。三格把这件事做到结构与日志同形：
     /// 每份 parse 里窗口最多的前三个 actor 各占一格，剩下的才如实留在残差里。
     /// </para>
     /// <para>
-    /// 三格是**上界**而不是常数：`Create` 的 `addSlots` 决定实际铺几个，没有小怪的日志铺 0 个。
+    /// 三格是上界而不是常数：`Create` 的 `addSlots` 决定实际铺几个，没有小怪的日志铺 0 个。
     /// </para>
     /// </summary>
     public static readonly ulong[] AddTargetObjectIds = [9, 10, 11];
@@ -88,11 +88,11 @@ public static class TrainingWorld
 
     private static bool _allowResearch;
 
-    /// <summary>机制 profile 的**源路径**（与 `Assets/benchmark-profile.json` 同法：不依赖输出目录）。</summary>
+    /// <summary>机制 profile 的源路径（与 `Assets/benchmark-profile.json` 同法：不依赖输出目录）。</summary>
     public static string ProfilePath => Path.Combine(
         RepositoryRoot.Find(), "test", "AEAssist4.Simulation", "Profiles", "brd-research-7x-l100.json");
 
-    /// <summary>boss 时间轴目录的**源路径**（`Schedules/*.json`，一个 boss 一份；同 profile 的读法）。</summary>
+    /// <summary>boss 时间轴目录的源路径（`Schedules/*.json`，一个 boss 一份；同 profile 的读法）。</summary>
     public static string SchedulesDirectory => Path.Combine(
         RepositoryRoot.Find(), "test", "AEAssist4.Simulation", "Schedules");
 
@@ -101,7 +101,7 @@ public static class TrainingWorld
 
     /// <summary>
     /// 训练器启动时核一次机制 profile：打印"这份 profile 是什么"，再按 <paramref name="allowResearch"/>
-    /// 决定是否放行未确认机制。**哈希不匹配一律失败**，连研究模式也不放行——那时 profile 描述的
+    /// 决定是否放行未确认机制。哈希不匹配一律失败，连研究模式也不放行——那时 profile 描述的
     /// 已经不是代码里这张表，未确认项也失去了指向。
     /// </summary>
     public static void Configure(bool allowResearch)
@@ -116,22 +116,22 @@ public static class TrainingWorld
     /// <summary>
     /// 铺一条从零开始、单目标的跑道。
     /// <para>
-    /// `pullReady = true`（默认）：**GCD 就绪**，等价于"开打那一刻"——真机开怪时 GCD 是转好的，
+    /// `pullReady = true`（默认）：GCD 就绪，等价于"开打那一刻"——真机开怪时 GCD 是转好的，
     /// 起手第一步（预铺 DoT / 第一发填充）就该在这一拍打出去。
     /// </para>
     /// <para>
     /// `pullReady = false`：GCD 铺成"刚打出去"（旧跑道，与模拟器 `SetupCombatRun` 同形）。
-    /// 它让第一帧就有插槽窗口，但代价是**开打瞬间被凭空罚了 2.5 秒**：policy-only 的第一发 GCD
+    /// 它让第一帧就有插槽窗口，但代价是开打瞬间被凭空罚了 2.5 秒：policy-only 的第一发 GCD
     /// 永远落在 2500ms，而起手 plan 的第一步（GCD 步）会在这 2.5 秒里把步骤预算烧光、被 Skip 掉
     /// ——`--opener=3g100` 在旧跑道上会静默退化成"没有起手"。opener 对照必须用 pull 跑道。
     /// </para>
     /// </summary>
     /// <param name="secondTarget">
-    /// 是否多铺一个敌对落点（<see cref="SecondaryTargetObjectId"/>）。默认 **false**：绝大多数跑道是单目标，
+    /// 是否多铺一个敌对落点（<see cref="SecondaryTargetObjectId"/>）。默认 false：绝大多数跑道是单目标，
     /// 多一个敌对实体会改掉"敌人数量"这类事实，从而改掉所有读它的机制。只有双 boss 副本的重放传 true。
     /// </param>
     /// <param name="addTarget">
-    /// 是否多铺一个小怪落点（<see cref="AddTargetObjectId"/>）。默认 **false**，理由同上：多一个敌对实体
+    /// 是否多铺一个小怪落点（<see cref="AddTargetObjectId"/>）。默认 false，理由同上：多一个敌对实体
     /// 会改掉"敌人数量"这类事实。只有确实有 add 目标 DoT 施法的重放传 true。
     /// </param>
     /// <param name="addSlots">

@@ -4,7 +4,7 @@ using System.Text;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 五原则 KPI 计算器（A3）：把一场 episode 的 <see cref="BardKpiInput"/> 折成一份
+/// 五原则 KPI 计算器：把一场 episode 的 <see cref="BardKpiInput"/> 折成一份
 /// <see cref="BardKpiReport"/>。指标定义、分母与未测写法以
 /// <c>docs/contracts/brd-kpi-v1.md</c> 为准；这里只做算术，不读世界、不读时钟、不读文件。
 /// 帧下标 0..N-1，<c>dt(i) = frames[i+1].AtMs - frames[i].AtMs</c>（最后一帧 0），
@@ -37,7 +37,7 @@ public static class BardKpiCalculator
     internal const int ExpectedGcdsPerBurstWindow = 7;
 
     /// <summary>
-    /// 契约指标面：id / direction / unit 与**顺序**的唯一源。无采样路径按它写未测行，
+    /// 契约指标面：id / direction / unit 与顺序的唯一源。无采样路径按它写未测行，
     /// <see cref="FormulaSurfaceHash"/> 也按它算公式面哈希——两处读同一张表，指标集合不会各写一份。
     /// 改这里的顺序或三元组 = 改公式面（<c>formulaHash</c> 会变），契约 <c>brd-kpi-v1.md</c> 要同批改。
     /// </summary>
@@ -77,7 +77,7 @@ public static class BardKpiCalculator
         return ComputeFormulaHash(metrics);
     }
 
-    // 公式面哈希：用**报告自己的指标行**（不是常量表），所以掩码不会改变它，
+    // 公式面哈希：用报告自己的指标行（不是常量表），所以掩码不会改变它，
     // 而"两侧指标集合漂了"会立刻表现为两个不同的哈希。
     private static string ComputeFormulaHash(IReadOnlyList<BardKpiMetric> metrics)
     {
@@ -232,9 +232,9 @@ public static class BardKpiCalculator
 
         internal BardKpiReport Build()
         {
-            // 输入面自带的两条清单在这里合并（**只有这一处**，四个子计算器各写一份就必然漂）：
-            //   1. 掩码：把该指标原地换成 untested（direction / unit 不动）、丢掉它的逐动作行；
-            //   2. 近似：计算器自己的笔记在前，输入自带的追加在后（去重、保序）。
+            // 输入面自带的两条清单在这里合并（只有这一处，四个子计算器各写一份就必然漂）：
+            //  1. 掩码：把该指标原地换成 untested（direction / unit 不动）、丢掉它的逐动作行；
+            //  2. 近似：计算器自己的笔记在前，输入自带的追加在后（去重、保序）。
             ApplyUnmeasured();
             for (var index = 0; index < Input.ApproximateNotes.Count; index++)
                 AddApproximate(Input.ApproximateNotes[index]);

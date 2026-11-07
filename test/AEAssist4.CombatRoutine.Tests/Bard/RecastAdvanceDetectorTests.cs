@@ -5,7 +5,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // RecastAdvanceDetector：从复唱组读数快照的前后差异里判断"刚用的是哪个动作"。
 // 2026-10-17 真机故障的根因就在这条判据上：原实现只认 `RecastDetail.ActionId` 变了，
-// 于是**同一个动作连续两发**（ActionId 不变）永远认不出来 → 不产事件 → attempt 挂满 3000ms 超时。
+// 于是同一个动作连续两发（ActionId 不变）永远认不出来 → 不产事件 → attempt 挂满 3000ms 超时。
 public sealed class RecastAdvanceDetectorTests
 {
     // 一组常用组号：GCD 组与两个 oGCD 组。
@@ -50,7 +50,7 @@ public sealed class RecastAdvanceDetectorTests
     }
 
     // 同一个动作连续两发且发生在 oGCD 组上：认得出，且认到的是那个组。
-    // GCD 组这里在**正常推进**（Elapsed 从 0.4 长到 1.2），不许被当成回退。
+    // GCD 组这里在正常推进（Elapsed 从 0.4 长到 1.2），不许被当成回退。
     [Fact]
     public void TheSameOgcdUsedTwiceInARowIsDetected()
     {
@@ -98,7 +98,7 @@ public sealed class RecastAdvanceDetectorTests
         Assert.Equal(RecastAdvanceDetector.NotFound, RecastAdvanceDetector.Resolve(previous, current, GcdGroup));
     }
 
-    // 快照长度不齐（快照换 generation、组号越界）必须不抛，并且**不许报出一个越界的组**。
+    // 快照长度不齐（快照换 generation、组号越界）必须不抛，并且不许报出一个越界的组。
     // 两级证据都要求"两边都在范围内"，所以越界的组给不出证据。
     [Fact]
     public void MismatchedSnapshotLengthsDoNotThrow()
@@ -130,7 +130,7 @@ public sealed class RecastAdvanceDetectorTests
     //
     // 2026-10-17 真机上剩下的那一类超时（3 次 `burst-shot`）根因不在判据本身，而在"什么时候换基线"。
     // 真机证据：① 认得出的那些提交在 +10~15ms 就被确认，说明序号推进与复唱组变化落在同一帧；
-    // ② 那 3 次认不出也发生在自己提交之后 +10ms，且都是**同一动作连发、中间没有别的动作**；
+    // ② 那 3 次认不出也发生在自己提交之后 +10ms，且都是同一动作连发、中间没有别的动作；
     // ③ 中间夹了一发 oGCD 的同类配对全都认得出（夹在中间那发会把基线换到"这一圈已经攒了大半"那一侧）。
     // ① 排除了"序号推进时复唱组还没更新"（按那种解释认得出的那些不可能 +10ms 就被确认），
     // 于是只剩一个解释：基线停在上一发刚把资源条归零那一侧，两边的 Elapsed 都还在"刚归零"的毫秒级

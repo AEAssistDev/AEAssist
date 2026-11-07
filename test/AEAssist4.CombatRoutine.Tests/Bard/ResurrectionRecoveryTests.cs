@@ -8,12 +8,12 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// S7：**复活后的恢复**必须能测。`EpisodeResult` 原先只有整场口径，答不了"死一次之后多快回到正轨"；
+// S7：复活后的恢复必须能测。`EpisodeResult` 原先只有整场口径，答不了"死一次之后多快回到正轨"；
 // 死亡窗口本来就存在（`mix1/mix3` 训练、`mix5/mix7` 留出各一次 6~10 秒），所以这里用一条合成的
 // `[5s, 11s)` `PlayerDead` 窗口把复活边钉在 11_000ms，再核 30 秒恢复窗里的两本账。
 //
-// 关键语义：策略是**无状态**的，"恢复"只能从**世界的复活边**量起（`SimulatedCombatWorld.LastResurrectionAtMs`），
-// 不是从包里的任何状态。读数本身是诊断，**不进 `ObjectiveValue`**。
+// 关键语义：策略是无状态的，"恢复"只能从世界的复活边量起（`SimulatedCombatWorld.LastResurrectionAtMs`），
+// 不是从包里的任何状态。读数本身是诊断，不进 `ObjectiveValue`。
 public class ResurrectionRecoveryTests
 {
     // 起手 plan key 的字面量：手写包删掉之后不能再引用 `BardPlans.ThreeG100`（共享源码 `BardOpeners` 里那个常量就是它）。

@@ -52,7 +52,7 @@ public class SimulatorWindow : GameWindow
     private readonly uint? _criticalHitOverride;
     private readonly uint? _directHitOverride;
     // `--schedule=free|demo|immune`：给 `--combat-run` 那一场装一条时间轴（null = 木桩 120 秒）。
-    // 带时间轴时跑长由 `FightSchedules.DurationFor` 定，且**不验**那组 120 秒木桩断言。
+    // 带时间轴时跑长由 `FightSchedules.DurationFor` 定，且不验那组 120 秒木桩断言。
     private readonly FightSchedule? _schedule;
     private readonly uint? _determinationOverride;
     private CombatSmokeCheck? _combatSmoke;
@@ -137,12 +137,12 @@ public class SimulatorWindow : GameWindow
                 // 环境面与逐适配器归属只有一处出处（`SimulatorEnvironment`）：这里不写任何 ReplaceSingleton，
                 // 加一项/删一项都改那张表——机械核对测试盯着"表"与"实际注册项"是否一致。
                 SimulatorEnvironment.Apply(s, world);
-                // 窗口壳的宿主：Dalamud 的 `WindowSystem.Draw()` 在宿主进程之外**永久阻塞**
+                // 窗口壳的宿主：Dalamud 的 `WindowSystem.Draw()` 在宿主进程之外永久阻塞
                 // （它要问 Dalamud 自己的服务容器，见 `MockWindowHost` 的类头），所以这里换掉它。
-                // 换的只是"怎么画窗口"，**有哪些窗口**仍由 `CoreEntry` 一处注册（生产主窗口 + 设置窗口）。
+                // 换的只是"怎么画窗口"，有哪些窗口仍由 `CoreEntry` 一处注册（生产主窗口 + 设置窗口）。
                 // 它与 `_bardScenarios` 同属"宿主侧替身"，不进 `SimulatorEnvironment` 的三张表
                 // （那三张是 MemApi 适配器的账目；机械核对比对的是 `Apply` 的产出）。
-                // **类型实参必须写 `IWindowHost`**：`ReplaceSingleton<T>` 按 `T` 摘除旧描述符并按 `T` 注册新实例，
+                // 类型实参必须写 `IWindowHost`：`ReplaceSingleton<T>` 按 `T` 摘除旧描述符并按 `T` 注册新实例，
                 // 写成 `ReplaceSingleton(s, new MockWindowHost())` 会注册成具体类型，Core 那份 `IWindowHost`
                 // 还在容器里，于是解析出来仍是一画就阻塞的 `DalamudWindowHost`。
                 ReplaceSingleton<IWindowHost>(s, new MockWindowHost());
@@ -161,8 +161,8 @@ public class SimulatorWindow : GameWindow
             // 判定只读加载状态，跟窗口无关，所以那一半要能离开 OpenGL 被钉住。
             if (_bardSmokeMode)
             {
-                // **只在这里验一次，绝不放进每帧**：`Attach` 刚把包加载并选中，此时"一个包都没有"
-                // 就是真的缺包。而全量重载的快照语义是三种（完整旧 / **空** / 完整新，见
+                // 只在这里验一次，绝不放进每帧：`Attach` 刚把包加载并选中，此时"一个包都没有"
+                // 就是真的缺包。而全量重载的快照语义是三种（完整旧 / 空 / 完整新，见
                 // `src/AEAssist4/Modules/CombatRoutine/AGENTS.md`），中间的"空"是 break-before-make 的必然代价——
                 // 每帧判会撞上 `CombatReload` 场景自己触发的那次重载，把一个合法的中间态报成缺包。
                 BardSmokeCheck.RequireLoadedPackages(_rotationManager!.Snapshot);
@@ -174,7 +174,7 @@ public class SimulatorWindow : GameWindow
             // 之后每帧推进 100ms 模拟时间并触发一帧生产管线。帧来源构造时交进去（无窗口的调用方也走它）。
             //
             // 轨迹落点指到插件目录（`App.BaseDirectory` = `Output/<Config>/Simulator/`），与日志同一个根：
-            // "跑完之后循环长什么样"是可复盘的第一手材料，而它必须在**没有窗口**的调用方那边也不存在
+            // "跑完之后循环长什么样"是可复盘的第一手材料，而它必须在没有窗口的调用方那边也不存在
             // （xUnit 不落盘）——所以落点是构造参数而不是写死的路径。
             if (_combatRunMode)
                 _combatRun = new CombatRunCheck(_bardScenarios.World, _bardScenarios, _host.MockFramework,
@@ -202,7 +202,7 @@ public class SimulatorWindow : GameWindow
         base.OnUpdateFrame(args);
         try
         {
-            // `--combat-run` 模式下**这里不触发**：这一步的两次求值（`update` 相位与 `render` 相位）
+            // `--combat-run` 模式下这里不触发：这一步的两次求值（`update` 相位与 `render` 相位）
             // 归 `CombatRunCheck` 一处所有（见它的 `ObserveAndAdvance`）。窗口在这里再触发一次，
             // "一步求值几次"就又变成了窗口循环 update:render 比值的函数——那是本任务要收掉的东西。
             // 另两条 smoke 与交互模式照旧（它们的形状没变）。
@@ -290,11 +290,11 @@ public class SimulatorWindow : GameWindow
 
             ImGui.NewFrame();
 
-            // **单一订阅路径**：生产窗口（主窗口 + 设置窗口，由 `WindowSystem` 画）与浮层窗格
+            // 单一订阅路径：生产窗口（主窗口 + 设置窗口，由 `WindowSystem` 画）与浮层窗格
             // 都挂在 `IUiBuilder.Draw` 上（`CoreEntry` 构造里那两行 `+=`），所以这里只喊一声
             // `NotifyDraw()`，一次调用把这一帧该画的东西全部画完。
             //
-            // **不要再在模拟器里手画 `MainWindow` / `ConfigWindow`，也不要直接调渲染器**：
+            // 不要再在模拟器里手画 `MainWindow` / `ConfigWindow`，也不要直接调渲染器：
             // ①同一帧会把同一批窗口画两遍——ImGui 按标签文本做 ID，两份东西撞在一起，
             // 位置也会被两份 `SetNextWindowPos` 轮流抢，界面只是"有点抖"，没有异常也没有日志；
             // ②那样一来"模拟器里看到什么"就不再等于"真机上看到什么"，而模拟器存在的全部理由
@@ -302,7 +302,7 @@ public class SimulatorWindow : GameWindow
             // 的 IL 断言钉着（模拟器每帧要 ImGui context + OpenGL，无头测试碰不了这一段）。
             _host.MockUiBuilder.NotifyDraw();
 
-            // 模拟器自己的调试面板。它**不是**生产窗口（不在 `IUiBuilder.Draw` 上、
+            // 模拟器自己的调试面板。它不是生产窗口（不在 `IUiBuilder.Draw` 上、
             // `WindowSystem` 里也没有它），所以与上面那条订阅路径没有重叠。
             DrawSimulatorTools();
 
@@ -347,7 +347,7 @@ public class SimulatorWindow : GameWindow
 
     // 模拟器自己的调试面板：logo、宿主设置窗口的开关、键盘、Bard 场景、世界状态。
     //
-    // 它**不是**生产窗口：`WindowSystem` 里没有它、也不在 `IUiBuilder.Draw` 上。理由是这个面板
+    // 它不是生产窗口：`WindowSystem` 里没有它、也不在 `IUiBuilder.Draw` 上。理由是这个面板
     // 只服务于"在这台机器上把循环跑起来并看见它"，真机上没有对应物；把它塞进那条订阅路径
     // 等于往生产界面上加一个模拟器专有的窗口。
     private void DrawSimulatorTools()
@@ -420,7 +420,7 @@ public class SimulatorWindow : GameWindow
         ImGui.NewLine();
     }
 
-    // 世界的动作机制只读区。它的用处是**让技能表漏了哪一条当场可见**：表里有行的动作才打得出去，
+    // 世界的动作机制只读区。它的用处是让技能表漏了哪一条当场可见：表里有行的动作才打得出去，
     // 表里没有的会在下面那一行报出动作 id 与原因，而不是被一个假就绪骗过去。
     private void DrawWorldState()
     {

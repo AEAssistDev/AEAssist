@@ -10,24 +10,24 @@ using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.Simulation;
 
-// 模拟战斗世界：模拟环境下**唯一**持有可变状态的地方。
+// 模拟战斗世界：模拟环境下唯一持有可变状态的地方。
 //
 // 它同时是三件事：一个时基（时间只能靠 Advance 推进）、一个 `ICombatFrameSnapshotSource`（按帧回填纯值快照），
 // 以及动作机制的持有者（实现 `IMemApiAction`）。模拟器与测试提供的替身都从这里读同一个答案——"战斗现在是
 // 什么样"只有一个出处，替身只做翻译与驱动，不许在替身里硬编码任何会随战斗变化的值。
 //
 // 三条硬口径：
-//   1. **不读墙钟**：世界里没有任何取时间的 API，时间只从 `Advance` 进来；
-//   2. **不按帧推进**：`Advance` 是显式动作，与渲染了多少帧无关；
-//   3. **回填零分配**：各分区都是预分配定长数组，回填只用 `Span`，不新建集合、不装箱、不拼字符串。
+//   1. 不读墙钟：世界里没有任何取时间的 API，时间只从 `Advance` 进来；
+//   2. 不按帧推进：`Advance` 是显式动作，与渲染了多少帧无关；
+//   3. 回填零分配：各分区都是预分配定长数组，回填只用 `Span`，不新建集合、不装箱、不拼字符串。
 //
-// 还有一条不是"硬口径"但同样要紧：**复唱读数与真实适配器同口径**。`Framework/MemApi/AGENTS.md`
+// 还有一条不是"硬口径"但同样要紧：复唱读数与真实适配器同口径。`Framework/MemApi/AGENTS.md`
 // 的"充能与复唱组"一节用自然语言定义了那套"资源条"语义，这里逐条实现同一套算法——同一个 ACR 在两个
 // 环境下问"这个技能还要多久"，答案必须是同一个算法算出来的，否则模拟器的结论在真机上不成立，
 // 而这类偏差不会被任何测试自动抓到（所以配了一条对照测试，见 `SimulatedCombatWorldTests`）。
 //
 // 不随战斗变化的静态数据（技能/物品名字典、爆发药清单、图标）不进世界。
-// 动作规格（`SimulatedActionSpec`）是另一回事：它是一张**由环境持有的技能表**（等价于真机上的 Lumina
+// 动作规格（`SimulatedActionSpec`）是另一回事：它是一张由环境持有的技能表（等价于真机上的 Lumina
 // `Action` 表，`SimulatedActionSpecs`），进世界的是数据不是状态，判据见那个类型的注释。
 public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, IMemApiAction
 {
@@ -65,7 +65,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     /// 于是世界总比日志早这么长一段到期；宽限取到这个量级就能把"落进缝里"的假缺失消掉。
     /// </para>
     /// <para>
-    /// **不能再放大**：`RefreshOnly` 的语义是"只续已有的"，宽限越长，"刚打完一发 Iron Jaws、
+    /// 不能再放大：`RefreshOnly` 的语义是"只续已有的"，宽限越长，"刚打完一发 Iron Jaws、
     /// 过一会儿再打一发"就越容易被判成"还有"而白送一整条 DoT。1900 ms 小于一个 GCD 的 2.5 s，
     /// 所以同一发 GCD 的窗口里最多命中一次。
     /// </para>
@@ -88,7 +88,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private readonly SimulatedActionSpec[] _specs = new SimulatedActionSpec[SpecCapacity];
     private readonly uint[] _specIds = new uint[SpecCapacity];     // 与 _specSlots 同序，按 id 升序
     private readonly int[] _specSlots = new int[SpecCapacity];     // _specIds[i] 落在 _specs 的哪个下标
-    // 动作使用账：与技能表**同容量、同下标**（`_specs` 的存储下标，`Declare` 的覆盖路径不换存储槽，
+    // 动作使用账：与技能表同容量、同下标（`_specs` 的存储下标，`Declare` 的覆盖路径不换存储槽，
     // 所以下标是稳定的）。定长数组，不新增会溢出的集合。为什么它在世界而不在模拟器：这份账随战斗
     // 变化，而模拟器不得持有会随战斗变化的状态（`test/AEAssist4.Simulator/AGENTS.md` 的约定 6）。
     private readonly int[] _usedActionCounts = new int[SpecCapacity];
@@ -98,17 +98,17 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private readonly OmnidirectionalFact[] _omnidirectional = new OmnidirectionalFact[FactCapacity];
     private readonly ActionUsableFact[] _actionUsable = new ActionUsableFact[FactCapacity];
     private readonly SimulatedGaugeRule[] _gaugeRules = new SimulatedGaugeRule[GaugeRuleCapacity];
-    // 最近一次**到期移除**的状态 id 与时刻（每份战斗只留一条，够用且不分配）。
+    // 最近一次到期移除的状态 id 与时刻（每份战斗只留一条，够用且不分配）。
     // 为什么需要它：日志里的 DoT 起边比产生它的 cast 晚 1 241–1 332 ms（服务器结算），而世界的
-    // 45 秒从**施加那一刻**起算，于是世界总比日志早到期。`Iron Jaws` 的 `RefreshOnly` 只认"此刻挂着"，
+    // 45 秒从施加那一刻起算，于是世界总比日志早到期。`Iron Jaws` 的 `RefreshOnly` 只认"此刻挂着"，
     // 那一发只要落进"世界已到期、日志还没到期"的缝里就既不铺也不续 —— 此后整场再无 DoT。
     // 语料证据：31 份 parse 里 374 发 Iron Jaws 在 DoT 挂着时打（363 续 / 11 铺），真正缺失时只有
-    // 9 发。也就是说"落进缝里"是**结算延迟**造成的假缺失，不是真机语义。
+    // 9 发。也就是说"落进缝里"是结算延迟造成的假缺失，不是真机语义。
     // 这一格只放宽"刚刚到期"这一种情形，且严格限制在 `RefreshOnlyGraceMs` 内，所以
-    // `docs/ai-acr/negative-results.md` §29.5 说的"没 DoT 时打 Iron Jaws 白送两条 45 秒 DoT"不会回来
+    // `docs/ai-acr/negative-results.md` 说的"没 DoT 时打 Iron Jaws 白送两条 45 秒 DoT"不会回来
     // ——那种情形的 DoT 从来就没挂过，这一格根本不会等于它。
     //
-    // **必须按 (目标, 状态) 记多格，不能只留一条**：`4706/4707` 与 `Iron Jaws` 都在**同一发**
+    // 必须按 (目标, 状态) 记多格，不能只留一条：`4706/4707` 与 `Iron Jaws` 都在同一发
     // 里同时施加 1200 与 1201，两条 DoT 的 45 秒也就同时到点，`AdvanceStatuses` 同一趟里先后移除它们。
     // 只留一条时后移除的那条覆盖前一条，先前那条就永远拿不到宽限——症状是"两条由同一个技能一起施加、
     // 窗口数一模一样（各 205）的 DoT，世界侧跳数却差 20 %"（实测 lindwurm 1200 = 2384 / 1201 = 1955，
@@ -143,7 +143,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private double _criticalAccumulator;
     private double _directHitAccumulator;
     private int _damageHitIndex;
-    // 目标身上的 **DoT 全局节拍**：每 3 秒一次，从这一场开始算，不跟着每条 DoT 的施加时刻走。
+    // 目标身上的 DoT 全局节拍：每 3 秒一次，从这一场开始算，不跟着每条 DoT 的施加时刻走。
     // `_dotTickPhaseMs` 是距上一次全局跳的毫秒数；`Advance` 跨过边界时统一结算所有还在身上的 DoT。
     private long _dotTickPhaseMs;
     private const long DotTickIntervalMs = BardJobFacts.DotTickMs;
@@ -179,9 +179,9 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private ushort _observedSequence;
     private CombatEvent? _pendingAction;
     // 这一场的运气脚本（鹰眼 / 诗心）。null = 没声明 → 世界按内置确定性节拍跑，读数与引入脚本之前逐位相同。
-    // 它是**声明输入**，不属于量谱状态：`Setup.cs` 的 `DeclareProcScript` 是唯一写入口，`Reset` 清掉。
+    // 它是声明输入，不属于量谱状态：`Setup.cs` 的 `DeclareProcScript` 是唯一写入口，`Reset` 清掉。
     private SimulatedProcScript? _procScript;
-    // 成功提交的**武器技能**（GCD）数：脚本里"第 k 次武器技能之后"的序号来源。
+    // 成功提交的武器技能（GCD）数：脚本里"第 k 次武器技能之后"的序号来源。
     // 与 `_usedActionCounts`（每个动作各自的提交次数）是两条账，别合并。
     private int _weaponUseCount;
 

@@ -44,12 +44,12 @@ public sealed partial class SimulatedCombatWorld
         for (var index = 0; index < _entityCount; index++)
         {
             var snapshot = _entities[index].Snapshot;
-            // 本地玩家那条记录的权威来源是**玩家记录**，不是实体表：`WorldObjectReader.TryRead` 的玩家支
+            // 本地玩家那条记录的权威来源是玩家记录，不是实体表：`WorldObjectReader.TryRead` 的玩家支
             // 就是这么答的（`DataId = (uint)player.Job`、分类按在不在队伍里），对象层报的也是它。
             // 场景把玩家铺进实体表时（`BardScenarioController` 就是这么铺的），那条记录自带的 `DataId`
-            // 是场景随手写的值——不覆盖的话**同一时刻同一个玩家会有两个 `DataId`**：
+            // 是场景随手写的值——不覆盖的话同一时刻同一个玩家会有两个 `DataId`：
             // 帧的实体分区一个、提交前实时读取一个。弱判据（只比 ObjectId）看不见，而锁定了同一性佐证
-            // 之后它会把正常的给自己上 buff 判成 `TargetUnavailable`（2026-10-16 实测）。
+            // 之后它会把正常的给自己上 buff 判成 `TargetUnavailable`（实测）。
             destination[index] = snapshot.ObjectId == _player.ObjectId
                 ? snapshot with { DataId = (uint)_player.Job, Category = IsPartyMember(snapshot.ObjectId) ? CombatEntityCategory.PartyMember : CombatEntityCategory.Friendly }
                 : snapshot;
@@ -82,7 +82,7 @@ public sealed partial class SimulatedCombatWorld
         return true;
     }
 
-    /// <summary>B6 诊断：按目标 + 状态 id 读剩余毫秒；不改任何状态/顺序。</summary>
+    /// <summary>诊断：按目标 + 状态 id 读剩余毫秒；不改任何状态/顺序。</summary>
     public bool TryGetStatus(uint statusId, uint targetObjectId, out long remainingMs)
     {
         for (var index = 0; index < _statusCount; index++)
@@ -182,14 +182,14 @@ public sealed partial class SimulatedCombatWorld
             return UnavailableEntry(entry);
 
         var recast = RecastOf(spec);
-        // 表里有这条规格 → Availability.Available；**等级不够只让 `IsUnlocked` 落 false**，不改 Availability。
+        // 表里有这条规格 → Availability.Available；等级不够只让 `IsUnlocked` 落 false，不改 Availability。
         // 分辨"未声明"与"等级不够"正是靠 Availability 与这一位一起看（前者是 Unavailable、这一位为 null，
         // 后者是 Available + IsUnlocked false），`ActionBlockedBy` 据此分别报 NotDeclared 与 Locked。
         // 等级判定走 `IsLevelEnoughFor(spec)`：spec 就是上面按 `resolved` 查出来的那一条，不再解析一次 id。
         return new ActionStateSnapshot(entry.Key, Availability.Available, entry.CanonicalId, resolved,
             IsUnlocked: IsLevelEnoughFor(spec),
             IsUsable: IsReady(resolved),
-            // 总时长是**单次复唱**（多充能技能报的是单层时长），剩余是"还要多久才能按"，
+            // 总时长是单次复唱（多充能技能报的是单层时长），剩余是"还要多久才能按"，
             // 下一层是"再攒一层要多久"——三个事实各答各的，别互相顶替。
             CooldownDurationMs: recast.PerChargeMs,
             CooldownRemainingMs: recast.ReadyInMs,
@@ -226,8 +226,8 @@ public sealed partial class SimulatedCombatWorld
             MaximumCharges: null,
             NextChargeRemainingMs: null,
             CastTimeMs: null,
-            // 动画锁报**当前运行锁**（与上面动作条目同一来源 `_animationLockMs`）：药水的 1500ms 锁
-            // 是世界的可信事实，报 null 会把"喝药占手"从帧上抹掉。**与生产适配器有一处已知分歧**：
+            // 动画锁报当前运行锁（与上面动作条目同一来源 `_animationLockMs`）：药水的 1500ms 锁
+            // 是世界的可信事实，报 null 会把"喝药占手"从帧上抹掉。与生产适配器有一处已知分歧：
             // 真实来源的道具条目恒报 null（`MemApiCombatFrameSnapshotSource.cs:327`，真机的道具锁
             // 没有独立读数）；模拟世界知道自己锁了多少，就照实报。
             AnimationLockMs: (long)Math.Max(0f, _animationLockMs),

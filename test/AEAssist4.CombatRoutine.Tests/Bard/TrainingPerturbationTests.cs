@@ -11,7 +11,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// C5：**只在训练侧**生效的世界扰动。这里钉四件事：
+// C5：只在训练侧生效的世界扰动。这里钉四件事：
 //   1. (seed, 场景) → 五项偏移是纯函数、逐位可复现，且落在声明的幅度里；
 //   2. 同一 (seed, 场景) 的 episode 两次逐位相同；换 seed 至少有一项读数不同；
 //   3. 四个可接线的偏移各自落在正确的接缝上（GCD / DoT 相位 / 队友窗 / 目标寿命）；
@@ -162,7 +162,7 @@ public class TrainingPerturbationTests
         Assert.Equal(baseline.Result.Summary(), again.Result.Summary());
         Assert.Equal(baseline.Result.ObjectiveValue, again.Result.ObjectiveValue);
 
-        // 找一个**可应用偏移**确实不同的 seed（不能只靠 Seed 字段不同）。
+        // 找一个可应用偏移确实不同的 seed（不能只靠 Seed 字段不同）。
         var reference = TrainingPerturbation.For(1, ProbeScene);
         var otherSeed = -1;
         for (var seed = 2; seed < 64; seed++)

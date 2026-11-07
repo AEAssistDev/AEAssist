@@ -9,7 +9,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// B6 对齐器与门的单元测试：窗口 ±1 跳容差、buff 刷新不切段、identity / shift300 两条控制组、
+/// 事件级对齐器与门的单元测试：窗口 ±1 跳容差、buff 刷新不切段、identity / shift300 两条控制组、
 /// 阈值文件校验、以及两次测量产出的报告逐字节相同。
 ///
 /// 不读仓库里的真实缓存：合成数据集写在临时目录，日课（机制 profile / 时间轴）仍走仓库源码路径——
@@ -104,13 +104,13 @@ public sealed class FidelityGateTests
         Assert.Equal(2, match.OffTargetLogTicks);
 
         // 同一个 `addTargetId` 一到，同一个窗口就进分母了 —— 这正是全目标口径（§4.4 ③）要的东西。
-        // 它与上面那条**不是**互斥的两套实现：同一个测量函数，只是把"这个目标算不算"由调用方决定。
+        // 它与上面那条不是互斥的两套实现：同一个测量函数，只是把"这个目标算不算"由调用方决定。
         // 所以两条断言必须并排存在，否则"小怪被排除"和"小怪能进"会看起来像互相矛盾的说法。
         var withAdd = FidelityMeasurement.MeasureDotWindows(
             [bossWindow, addWindow], logTicks, worldTicks, BossActor, null, null, 0, addTargetId: 99);
         Assert.Equal(2, withAdd.Windows);
         Assert.Equal(0, withAdd.OffTargetWindows);
-        // 但世界侧那条小怪的跳一条都没有（`worldTicks` 只造了主目标的），所以它**不能**算通过：
+        // 但世界侧那条小怪的跳一条都没有（`worldTicks` 只造了主目标的），所以它不能算通过：
         // 把小怪计进分母跟"小怪复现了"是两件事，合起来读才对。
         Assert.Equal(1, withAdd.Passed);
         Assert.Equal(1, withAdd.CoverageDeficit);
@@ -169,7 +169,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void BuffStartIsAnchoredToTheApplyingCastAndEndComparesDurations()
     {
-        // 锚点**只认包级证据**：`packetID` 指向的那条 `cast` 事件就是"哪个动作、什么时候发的"。
+        // 锚点只认包级证据：`packetID` 指向的那条 `cast` 事件就是"哪个动作、什么时候发的"。
         // 没有包号时如实报 `unanchored`——不再按"向前 1000 ms 内最近一发同动作"猜一个出来，
         // 那个近似会把说不清原因的事件也凑出一个原因，`AnchoredStartMs` 就不再是观测值。
         var root = NewTempRepository();
@@ -210,7 +210,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void AWorldIntervalThatEndsWhenTheLogRemovesTheBuffAlsoMatches()
     {
-        // **止边有两类同样合法的证据**，这条钉住第二类。
+        // 止边有两类同样合法的证据，这条钉住第二类。
         //
         // 第一类（上一条测试）：世界的时长等于 `applybuff → removebuff` 的时长，差值把这个
         // "applybuff 比 cast 晚一个动画锁"的常量抵消掉。
@@ -230,7 +230,7 @@ public sealed class FidelityGateTests
             Assert.Equal(400L, interval.AnchoredStartMs);
 
             // 世界从 cast（400）起、到日志 removebuff（19 000）止：时长 18 600 比日志的 18 000
-            // 多出 600 ms（= 动画锁），但绝对止边**逐毫秒相同**。
+            // 多出 600 ms（= 动画锁），但绝对止边逐毫秒相同。
             var match = FidelityMeasurement.MatchAnchoredBuffIntervals(
                 log.BuffIntervals, [new FidelityBuffInterval(BattleVoice, 400, 19_000)]);
             Assert.Equal(1, match.Anchored);
@@ -311,11 +311,11 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheHawksEyeSeamCountsEachActionOnItsOwnAndHonoursTheAcceptedSubset()
     {
-        // §19 家族七次尝试都死在同一个键上：全局武器技能序号。世界只给**成功提交**推进它，
+        // §19 家族七次尝试都死在同一个键上：全局武器技能序号。世界只给成功提交推进它，
         // 记录侧只能数"记录下来的第几发"，漏掉一发之后每个序号整体前移一位。
         //
         // 这条钉的是换过之后那个键的三条性质，任意一条错了都会让 3861 掉十几个点：
-        //   ① 序号按**动作各自**数（不是全局第几发）；
+        //   ① 序号按动作各自数（不是全局第几发）；
         //   ② 锚点归因到"时刻 ≤ 锚点"的最近前一发；
         //   ③ 给了 `acceptedGcdIndices` 时只数被接受的那些（世界 `useOrdinal` 的口径）。
         var burstShot = 16_495u; // 声明 Proc: HawksEye 的主力源
@@ -348,14 +348,14 @@ public sealed class FidelityGateTests
         // 吃鹰眼的那一发不是 proc 源，收进来世界也挂不上。
         Assert.False(all.ContainsKey(refulgent));
 
-        // 拒绝一发**别的**动作（第 2 发是 refulgent，不是 proc 源）：逐动作计数不受影响，
+        // 拒绝一发别的动作（第 2 发是 refulgent，不是 proc 源）：逐动作计数不受影响，
         // 序号仍然是 {1,2,3}。这正是换键的理由——旧的全程序号在这里会整体前移。
         var rejectedOther = new HashSet<int> { 1, 3, 4, 5 };
         var unaffected = ProcScriptDeriver.DeriveHawksEyePerAction(rows, anchors, rejectedOther);
         Assert.Equal([1, 2, 3], unaffected[burstShot].Order().ToArray());
         Assert.Equal([1], unaffected[heavyShot].Order().ToArray());
 
-        // 拒绝的是**同一动作**的一发（第 1 发 burst-shot）：世界只给成功提交推进 `useOrdinal`，
+        // 拒绝的是同一动作的一发（第 1 发 burst-shot）：世界只给成功提交推进 `useOrdinal`，
         // 所以记录里的第 2/3 发在世界看来是第 1/2 次。锚点必须跟着重编号，否则整段错开。
         var rejectedSame = new HashSet<int> { 2, 3, 4, 5 };
         var renumbered = ProcScriptDeriver.DeriveHawksEyePerAction(rows, anchors, rejectedSame);
@@ -370,7 +370,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void OnlyCausalGrantsMayProduceAProcScriptEntry()
     {
-        // 计划 §5.2 第 1 条：packet 缺失或原因歧义必须**显式**记 unmatched/ambiguous，
+        // 计划 §5.2 第 1 条：packet 缺失或原因歧义必须显式记 unmatched/ambiguous，
         // 而不是"找最近一发 cast"把猜出来的原因包装成精确。这里钉的是那条边界——
         // 歧义与缺失一律不产生 grant，因为世界无法区分"日志没说"和"日志说不是"。
         var burstShot = 16_495u;
@@ -413,15 +413,15 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheLogReaderJoinsThePacketInASecondPass()
     {
-        // 计划 §5.2 第 1 条要求**两遍** join：先收事件、再解析。原因 `cast` 晚于 `applybuff`
+        // 计划 §5.2 第 1 条要求两遍 join：先收事件、再解析。原因 `cast` 晚于 `applybuff`
         // 到达是常态（同毫秒排序先给 buff，实测 379 条鹰眼、80 条 BlastReady 就是这样），
         // 边读边查会把它们全判成"没有包级证据"，`3861` 的 anchored 数就会从 946 掉到 543。
         //
-        // 这条钉的就是"第二遍"：`cast` 事件写在 `applybuff` **之后**，两路仍然必须 join 上。
+        // 这条钉的就是"第二遍"：`cast` 事件写在 `applybuff` 之后，两路仍然必须 join 上。
         var package = NewTempRepository();
         try
         {
-            // `cast` 事件写在 `applybuff` **之后**：第一遍 join 会漏掉，第二遍才能配上。
+            // `cast` 事件写在 `applybuff` 之后：第一遍 join 会漏掉，第二遍才能配上。
             // 诗人 actor 是 1（与 `SyntheticSequence().BardActorId` 一致，否则 `Locate` 会拒掉这份缓存）。
             WriteCache(package, "SYNTH-JOIN", 1, 1,
                 """{"timestamp":1000,"type":"applybuff","sourceID":1,"targetID":1,"ability":{"guid":1003861,"name":"Hawk's Eye"},"packetID":9001,"extraAbility":{"guid":16495,"name":"Burst Shot","type":128},"targetable":1}""",
@@ -446,7 +446,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheProcScriptPrefersThePerActionSeamAndFallsBackToTheOrdinalSeam()
     {
-        // 世界侧的分流：逐发通道命中就发；声明了任一通道之后**不再回落到概率采样**
+        // 世界侧的分流：逐发通道命中就发；声明了任一通道之后不再回落到概率采样
         // （否则那条随机源会在同一次提交里与脚本争谁说了算）。
         var perAction = new Dictionary<uint, IReadOnlySet<int>>
         {
@@ -522,12 +522,12 @@ public sealed class FidelityGateTests
     [Fact]
     public void ACastWithNoLoggedTargetStaysInBothDenominators()
     {
-        // `target: none` 不能进排除表。排除表只削减**日志侧**分母，而世界侧对同一发
+        // `target: none` 不能进排除表。排除表只削减日志侧分母，而世界侧对同一发
         // 照样提交、照样留在 `worldTotal` 里 —— 于是 precision 被"日志侧已经赦免过的那些事件"扣分。
         // 实测 lindwurm 20 份 parse 共 361 条 `target: none`，只砍日志分母这一件事就让
         // precision 从 96.52 % 掉到 90.65 %，而 recall 一分不涨。
         //
-        // 现在改成用**世界同一条规则**补目标（非敌对动作落队友、敌对动作落主目标），
+        // 现在改成用世界同一条规则补目标（非敌对动作落队友、敌对动作落主目标），
         // 两侧目标口径一致。这条测试钉的就是"它还在两边分母里"。
         var root = NewTempRepository();
         try
@@ -551,7 +551,7 @@ public sealed class FidelityGateTests
             Assert.Equal(3, strict.LogTotal);
             Assert.DoesNotContain(strict.Excluded, item => item.Event.ActionId == 118u);
             // 两条恒等式一起读才是"两侧同粒度"：世界侧交出去的每一发要么配上、要么留在残差里，
-            // 而它**没有**被排除表悄悄挪出分母。
+            // 而它没有被排除表悄悄挪出分母。
             Assert.Equal(strict.LogTotal, strict.Matched + strict.UnmatchedLog.Count);
             Assert.Equal(strict.WorldTotal, strict.Matched + strict.UnmatchedWorld.Count);
             Assert.True(
@@ -568,12 +568,12 @@ public sealed class FidelityGateTests
     public void TheFightSummaryKeepsTheUnmatchedEventsItCounts()
     {
         // 汇总层的 `matched` / `logTotal` / `worldTotal` 一直是真数，而 `unmatchedLog` /
-        // `unmatchedWorld` / `excluded` 若是**写死的 0**：它们按列表长度报数，但汇总
+        // `unmatchedWorld` / `excluded` 若是写死的 0：它们按列表长度报数，但汇总
         // 只把逐 parse 的 `.Count` 加进 `int`，构造 `StrictMatch` 时又把三个列表位置填成
         // 字面量 `[]`。于是"世界侧有几百发没配上"这件事在整场读数里看不见，precision 的
         // 分母也解释不了自己。
         //
-        // **夹具必须让世界真的产生一条配不上的事件**，否则两边完全复现、`unmatchedWorld`
+        // 夹具必须让世界真的产生一条配不上的事件，否则两边完全复现、`unmatchedWorld`
         // 天然为空，把列表换成 `[]` 也不会红——前两版都踩了这个坑（逐条命中 / 同刻 GCD+oGCD
         // 后者直接被拒，只留下 `unmatchedLog`）。这里用"oGCD 录在 GCD 中间、动画锁还剩
         // 400 ms"：重排队把它推到 1 600 ms 之后才提交，与日志的 1 200 ms 差 400 ms，
@@ -595,7 +595,7 @@ public sealed class FidelityGateTests
                 root, "synthetic", "lindwurm", new FidelityFightThresholds("lindwurm", 0.99, 0.95, 0.95));
             var strict = FidelityFightRunner.Measure(request).Strict;
 
-            // 只钉加法恒等式：`matched + 未配对` 必须回到各自的**总数**。变异（把
+            // 只钉加法恒等式：`matched + 未配对` 必须回到各自的总数。变异（把
             // `UnmatchedWorld` 换回字面量 `[]`）让右侧少一条 ⇒ 2 + 0 ≠ 3，直接红。
             // 不要另外先断言"未配对表非空"：那个断言问的也是汇总层的转发，与这条恒等式
             // 同源，失败时还会报成"夹具没造出未配对事件"——而夹具其实造出来了，是汇总丢了。
@@ -613,7 +613,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheDeltaHistogramCountsEveryWindowExactlyOnce()
     {
-        // `tickCountDelta` 是"每个窗口的世界跳数 − 日志跳数"的分布。它的每一档之和必须**等于窗口数**，
+        // `tickCountDelta` 是"每个窗口的世界跳数 − 日志跳数"的分布。它的每一档之和必须等于窗口数，
         // 否则把分布与 `n` 并排放时两边对不上，而两边各自看起来都很正常：每次循环加两次
         // （m2s 实测各档之和 852 对 426 个窗口），没有任何断言会红。
         var windows = new List<FidelityDotWindow>();
@@ -646,9 +646,9 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheGlobalTickRecallNeverExceedsProcessedLogTicks()
     {
-        // `dot.globalRecall` 的分母是**主目标上的**日志跳，分子就必须同口径。以前世界侧把挂在 add /
+        // `dot.globalRecall` 的分母是主目标上的日志跳，分子就必须同口径。以前世界侧把挂在 add /
         // 另一个 boss 上的跳也递进来，m2s 报出 5522/4720 = 117 % —— 一个召回率不可能超过 100 % 的读数。
-        // 这条钉的就是口径：配对函数本身只认同状态、±100 ms，但**不能**拿别人的跳去凑主目标的账。
+        // 这条钉的就是口径：配对函数本身只认同状态、±100 ms，但不能拿别人的跳去凑主目标的账。
         var logTicks = Ticks(CausticBite, BossActor, 3_000, 6_000, 9_000);
         var otherTargetTicks = Ticks(CausticBite, 99, 3_000, 6_000, 9_000, 12_000, 15_000);
         var matched = FidelityMeasurement.MatchDotTicksGlobal(logTicks, otherTargetTicks);
@@ -911,13 +911,13 @@ public sealed class FidelityGateTests
                 ["value", "measured", "n", "gated", "passed", "note"]);
             AssertKeys(rootElement.GetProperty("parses")[0],
                 ["report", "fight", "n", "cast", "direct", "strict", "dot", "buffAnchored", "buffRaw", "damage", "events"]);
-            // R1.4 认证门：与上面的 gate 并列，形状固定。items 的每一项也逐字段钉住——
+            // 认证门：与上面的 gate 并列，形状固定。items 的每一项也逐字段钉住——
             // 外部读者按 key 匹配，key 顺序与字段名都是契约。
             AssertKeys(rootElement.GetProperty("certification"),
                 ["verdict", "certifies", "note", "items"]);
             AssertKeys(rootElement.GetProperty("certification").GetProperty("items")[0],
                 ["key", "target", "measured", "numerator", "denominator", "status", "detail"]);
-            // R1.4 严格口径：分母双侧、遗漏双侧、排除单列。字段集合本身就是契约的一部分。
+            // 严格口径：分母双侧、遗漏双侧、排除单列。字段集合本身就是契约的一部分。
             AssertKeys(rootElement.GetProperty("parses")[0].GetProperty("strict"),
                 ["matched", "logTotal", "worldTotal", "recall", "precision", "missRate", "unmatchedLog", "unmatchedWorld", "excluded"]);
             AssertKeys(rootElement.GetProperty("casts").GetProperty("strict"),
@@ -946,7 +946,7 @@ public sealed class FidelityGateTests
         // §4.4 ⑤：直伤原先在读取器里被整段丢掉（`case "damage"` 只收 DoT）。丢掉之后
         // `critical-mapping` 的分母恒为 0，看起来像"没有可比数据"，其实是"没读"。
         //
-        // 这条测试同时钉住三件事：直伤留在原始 guid 空间（**不能**减掉 1_000_000 那套 DoT 偏移）、
+        // 这条测试同时钉住三件事：直伤留在原始 guid 空间（不能减掉 1_000_000 那套 DoT 偏移）、
         // DoT 伤害仍走 DoT 那一本账、自动攻击单独一条通道（世界不建模它，必须能点名排除）。
         var root = NewTempRepository();
         try
@@ -977,7 +977,7 @@ public sealed class FidelityGateTests
     public void ADirectHitIsMatchedOnItsCastAnchorNotOnTheDamageTimestamp()
     {
         // 日志的 `damage.timestamp` 比它那发 `cast` 晚一个服务器结算节拍（实测中位约 1000 ms、
-        // 最长 1955 ms），而世界在提交那一刻结算。直接拿 damage 时刻比会把**每一发**判成没对上，
+        // 最长 1955 ms），而世界在提交那一刻结算。直接拿 damage 时刻比会把每一发判成没对上，
         // 读数看起来像"世界完全没打伤害"。这条测试钉住"比的是锚点"。
         var anchors = new List<FidelityMeasurement.LogCast>
         {
@@ -1030,7 +1030,7 @@ public sealed class FidelityGateTests
         Assert.Equal(1, match.DotLog);
         Assert.Equal(1, match.DotMatched);
         Assert.Equal(1, match.AutoAttacks);
-        // `Unmapped` 是**逐事件**的（逐 parse 这一层要能点到具体哪一发），按动作汇总的那份
+        // `Unmapped` 是逐事件的（逐 parse 这一层要能点到具体哪一发），按动作汇总的那份
         // 是 `UnmappedByAction`，只在整场聚合时填。
         Assert.Equal([(8u, 1_000L), (999_001u, 2_000L)],
             match.Unmapped.Select(entry => (entry.ActionId, entry.AtMs)).ToArray());
@@ -1120,7 +1120,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void OneApplyAndTwoRefreshesStayThreeGrantsEvenWhenTheyMergeIntoOneInterval()
     {
-        // 计划 §5.3 第一条：一次 apply + 两次 refresh 合成一个持续区间之后，grant 仍然是**三条**。
+        // 计划 §5.3 第一条：一次 apply + 两次 refresh 合成一个持续区间之后，grant 仍然是三条。
         // 区间回答的是"这条 buff 什么时候挂着"，回答不了"发过几次"；从合并后的 on 区间反推
         // grant 数会永远得到 1，而 3861 这类高频 proc 的真实发数是认证的主分母。
         var root = NewTempRepository();
@@ -1161,7 +1161,7 @@ public sealed class FidelityGateTests
         // 计划 §5.2 ① 的"稳定去重"：同一份 events.jsonl 被分页取回时，边界附近的行会整行重复。
         // 重复行不是"又发了一次 proc"。这里钉两件事：
         //   ① 完全相同的重复行只算一条；
-        //   ② **同刻但不同包号**的两条是真事件，不能被压成一条——去重键必须带事件身份，
+        //   ② 同刻但不同包号的两条是真事件，不能被压成一条——去重键必须带事件身份，
         //      只按"时刻 + 状态"去重会把同一毫秒里的两次真实发放吞掉一条。
         var root = NewTempRepository();
         try
@@ -1184,7 +1184,7 @@ public sealed class FidelityGateTests
             var log = FidelityLogEvents.Load(root, SyntheticSequence("SYNTH-DUP"));
 
             // 两条 grant 的时刻与原因动作都相同，凭配对后的字段分不开——这正是去重键
-            // 必须带**事件身份**（含包号）而不是"时刻 + 状态"的原因。
+            // 必须带事件身份（含包号）而不是"时刻 + 状态"的原因。
             Assert.Equal(2, log.ProcGrants.Count);
             Assert.All(log.ProcGrants, grant => Assert.Equal(1_000L, grant.CastAtMs));
             Assert.Equal(2, log.ProcGrantDiagnostics.PacketExact);
@@ -1210,7 +1210,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void EveryCountStaysConservedWhenAnEventIsMissingOnOneSide()
     {
-        // 计划 §5.3 第五条：多段伤害、重复输入、缺一个 log/world 事件 ⇒ **计数守恒**、
+        // 计划 §5.3 第五条：多段伤害、重复输入、缺一个 log/world 事件 ⇒ 计数守恒、
         // recall/precision ≤ 1、unmatched 表非空时整场汇总不能把它丢掉。
         // 这三条是同一条不变式的三个面：分母不能靠"少算一点"变小。
         var anchors = new List<FidelityMeasurement.LogCast>
@@ -1244,7 +1244,7 @@ public sealed class FidelityGateTests
         // ② 率不可能超过 1（这道门以前出过 117 % 的读数，因为分子与分母用了不同口径）。
         Assert.InRange(match.Rate, 0d, 1d);
 
-        // ③ 缺掉的那一发**点名**留在 missing 里（记的是日志里的伤害时刻，不是锚点），
+        // ③ 缺掉的那一发点名留在 missing 里（记的是日志里的伤害时刻，不是锚点），
         // 重复的那一条进 extra——不静默丢、也不互相抵。
         Assert.Equal(2, match.Matched);
         Assert.Equal(1, match.Missing);
@@ -1257,7 +1257,7 @@ public sealed class FidelityGateTests
     public void AnEmptyGrantStreamStaysAnExplicitZeroInsteadOfBeingBackfilledFromCasts()
     {
         // 计划 §5.3 第二条：v2 明明没有 grant、后面却打了 proc 动作 ⇒ 如实暴露"复现不了"，
-        // **不许**从 cast-only 推断回补。这是一条关于"分母从哪里来"的边界：如果把"打过辉煌箭"
+        // 不许从 cast-only 推断回补。这是一条关于"分母从哪里来"的边界：如果把"打过辉煌箭"
         // 倒推成"那之前一定有鹰眼"，认证就会用推断的运气去对账观测的运气，缺的那一段永远看不见。
         var refulgent = 7_409u;
         var burstShot = 16_495u;
@@ -1278,7 +1278,7 @@ public sealed class FidelityGateTests
         Assert.Equal(0, observed.Script.ScriptedGrantCount);
         Assert.Equal("grant-observed", observed.HawksEyeEvidenceName);
 
-        // ② 同一份记录走 cast-only 推断会给出"发过"，证据等级也必须**另标一档**——
+        // ② 同一份记录走 cast-only 推断会给出"发过"，证据等级也必须另标一档——
         // 两条路不能互相冒充，否则"补上了"与"观测到了"在报告里长得一模一样。
         var inferred = ProcScriptDeriver.DeriveWithDiagnostics(rows);
         Assert.NotEmpty(inferred.Script.HawksEyeAfterWeaponUse);
@@ -1293,7 +1293,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void TwoTargetsAreNeverCrossedAndAMissingDotIsNotInventedByIronJaws()
     {
-        // 计划 §5.3 第四条：双目标、两条 DoT 同时到期与错开到期、目标提前消失都要**分别保留**，
+        // 计划 §5.3 第四条：双目标、两条 DoT 同时到期与错开到期、目标提前消失都要分别保留，
         // 绝不串目标；真正缺失的 DoT 不能被新造出来。这条钉的是日志侧窗口的构造，
         // 也就是"哪一条 DoT 在哪一个目标上从什么时候挂到什么时候"。
         var add = 99L;
@@ -1328,7 +1328,7 @@ public sealed class FidelityGateTests
             Assert.Equal(3, onBoss.Length);
             var addWindow = Assert.Single(onAdd);
 
-            // 小怪那条：起点 5000、终点是它自己的移除时刻（9000），**不是**主目标的 20000/30000。
+            // 小怪那条：起点 5000、终点是它自己的移除时刻（9000），不是主目标的 20000/30000。
             Assert.Equal((CausticBite, 5_000L, 9_000L), (addWindow.StatusId, addWindow.StartMs, addWindow.EndMs));
 
             // 主目标两条同时开、错开关：各自按自己的移除走，谁也不延长谁。

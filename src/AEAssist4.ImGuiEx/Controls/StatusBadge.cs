@@ -5,7 +5,7 @@ using AEAssist4.ImGuiEx.Safety;
 namespace AEAssist4.ImGuiEx.Controls;
 
 /// <summary>
-/// 带颜色的状态指示标签。统一散落的 TextColored 调用。
+/// 带颜色的状态标签，颜色取自 <see cref="UiColors"/> 的语义色。
 /// </summary>
 public static class StatusBadge
 {

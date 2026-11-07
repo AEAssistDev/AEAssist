@@ -3,14 +3,14 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 相对门槛计算器（A6）：参考侧汇总（`brd-kpi-reference-summary` version 2）→ 门槛文件
+/// 相对门槛计算器：参考侧汇总（`brd-kpi-reference-summary` version 2）→ 门槛文件
 /// （`brd-thresholds-v1`）。纯函数：不读文件、不读时钟、不建世界，输入只有汇总与几个命令行值。
 ///
 /// 三条硬约束：
-///   1. **bootstrap 只用逐份值**（`metrics[].values` / `perAction[].values`），不从均值或分位数造样本；
-///      每行先校验 `|mean(values) − summary.mean| ≤ 1e-5`，不同源就抛（不许静默拿两批数算 CI）。
-///   2. `n ≥ 10` 才出线（计划 A6 的 `explicit_rule`）；不足的写 `insufficient-samples` 且读数全 null。
-///   3. 判定粒度与不可比动作取自 <see cref="BardThresholdsJudge"/>，不从汇总推。
+///  1. bootstrap 只用逐份值（`metrics[].values` / `perAction[].values`），不从均值或分位数造样本；
+///   每行先校验 `|mean(values) − summary.mean| ≤ 1e-5`，不同源就抛（不许静默拿两批数算 CI）。
+///  2. `n ≥ 10` 才出线（计划 A6 的 `explicit_rule`）；不足的写 `insufficient-samples` 且读数全 null。
+///  3. 判定粒度与不可比动作取自 <see cref="BardThresholdsJudge"/>，不从汇总推。
 /// </summary>
 internal static class BardThresholdsCalculator
 {

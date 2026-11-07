@@ -1,10 +1,10 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 按 `(boss, 死前相位)` 汇总的一组格子的读数。P2.5 的门**按组**（逐 boss、逐相位）看，
+/// 按 `(boss, 死前相位)` 汇总的一组格子的读数。P2.5 的门按组（逐 boss、逐相位）看，
 /// 不只报均值：一组里有一格失败，这一组就是 `GatePassed = false`，并且失败坐标全部列出来。
 ///
-/// `Mean*` / `Worst*` 的分母只有**真的跑过**的格子（跳过的格没有恢复窗，不能当 0 混进均值）。
+/// `Mean*` / `Worst*` 的分母只有真的跑过的格子（跳过的格没有恢复窗，不能当 0 混进均值）。
 /// </summary>
 internal sealed class DeathRecoverySummary
 {

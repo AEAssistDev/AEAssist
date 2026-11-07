@@ -8,10 +8,10 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 按键边沿的唯一采集点：热键页录制时"用户刚按下的那个键"从哪来。
 //
-// 这里钉五件事：①边沿只在键**按下那一帧**出现一次（按住不放不是新边沿，否则录一次会连着改好几次）；
+// 这里钉五件事：①边沿只在键按下那一帧出现一次（按住不放不是新边沿，否则录一次会连着改好几次）；
 // ②修饰键不产出边沿（Shift/Ctrl/Alt 是键位的组成部分，不是主键；连左右分体的码一起排除，
 // 因为真机按下 Ctrl 时两个码通常同时置位，只排通用码的话录下来的是 `0xA2` 这种按不出来的键位），
-// 但**它们会随边沿一起被记下来**——`TakeCapturedChord` 交回的是"按下那一刻"的完整键位；
+// 但它们会随边沿一起被记下来——`TakeCapturedChord` 交回的是"按下那一刻"的完整键位；
 // ③`TakeCapturedChord` 取走并清空（不取走就会在下一帧重复写同一个键）；
 // ④录制期间 `CombatRoutineHotkeys.Process` 一次都不派发——改键时按下的那一下真的打出动作，
 // 在副本里是事故，不是不便；
@@ -72,7 +72,7 @@ public sealed class HotkeyCaptureTests
         capture.Begin("command");
 
         capture.Observe(Pressed(0x11, VirtualKeys.VK_J));
-        // 边沿之后 Ctrl 松开、J 还按着：不是新边沿，而且交回的仍是**边沿那一帧**的组合。
+        // 边沿之后 Ctrl 松开、J 还按着：不是新边沿，而且交回的仍是边沿那一帧的组合。
         // 这条同时钉住"记的是按下那一刻，不是取值那一刻"——取值的键盘状态已经变了。
         capture.Observe(Pressed(VirtualKeys.VK_J));
 

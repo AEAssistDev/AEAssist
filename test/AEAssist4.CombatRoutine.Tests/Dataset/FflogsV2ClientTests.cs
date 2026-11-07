@@ -5,7 +5,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// FFLogs v2 通道（`tools/.../Fflogs/`）的门禁：**不碰网络、不碰凭据、不碰维护中的服务**。
+/// FFLogs v2 通道（`tools/.../Fflogs/`）的门禁：不碰网络、不碰凭据、不碰维护中的服务。
 /// 所有断言都走 `IFFLogsTransport` 的脚本化替身，所以这套测试在 fflogs 整站 503 时（2026-10-24 实测）
 /// 照常全绿——这正是"先把环境准备好"的含义。
 ///

@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P2.5：死亡/复活恢复的**策略侧**门禁。世界侧的复活边与 30 秒恢复账已经由
+// 死亡/复活恢复的策略侧门禁。世界侧的复活边与 30 秒恢复账已经由
 // `ResurrectionRecoveryTests` 钉过；这里量的是策略有没有识别边沿、清掉死前计划、
 // 按死前相位恢复，而不是把恢复写成固定起手重放。
 public class DeathRecoveryPolicyTests
@@ -32,17 +32,17 @@ public class DeathRecoveryPolicyTests
     [Theory]
     [InlineData(10_000, 20_000, BardBurstPhase.BurstJustOpened)]
     [InlineData(60_000, 70_000, BardBurstPhase.BurstPassed)]
-    // **125 000 改成 118 000：新 owner 的爆发周期整体提前了约 2.5 秒。**
+    // 125 000 改成 118 000：owner 的爆发周期整体提前了约 2.5 秒。
     //
-    // 这三档钉的是"死前那一帧的相位判定"，它们用的死亡时刻是**旧起手序列的节奏**下挑的。
-    // W2 把固定起手摘掉、改由 owner 每帧自算之后，四件爆发开关的实际落点是
+    // 这三档钉的是"死前那一帧的相位判定"，死亡时刻按固定起手的节奏挑。
+    // 固定起手摘掉、改由 owner 每帧自算之后，四件爆发开关的实际落点是
     // 3 200 / 8 200 / 10 700 / 13 200 ms 往后每 120 秒一轮，于是 125 秒那一格
     // 从"下一轮爆发还没到"变成了"刚开完爆发"（121 300 的 25785 + 123 800 的 101）。
     // 实测（扫 100–145 与 220–240 秒、每 5 秒一档，带 8 秒死亡段）：`BurstNotYet` 只在
     // 120 000 那一格出现，125 000 起变 `BurstJustOpened`。取 120 000，两侧各 5 秒都不在窗口里，
     // 所以它钉的是"这个相位存在"，不是"这一毫秒碰巧还在里面"。
     //
-    // 这不是"把测试改绿"：改的是**夹具的时间点**，判据（死前帧判相位、快照取活着那一帧）
+    // 这不是"把测试改绿"：改的是夹具的时间点，判据（死前帧判相位、快照取活着那一帧）
     // 一个字没动。把它改成 `BurstJustOpened` 才是改判据。
     [InlineData(120_000, 130_000, BardBurstPhase.BurstNotYet)]
     public void DeathEdgeClassifiesTheBurstPhaseFromTheLastLiveFrame(
@@ -54,14 +54,14 @@ public class DeathRecoveryPolicyTests
         Assert.True(result.GcdSubmissions > 0, "这一场根本没在打，相位没有意义");
         Assert.Equal(1, policy.DeathCount);
         Assert.Equal(1, policy.ResurrectionCount);
-        // 死亡边沿按**帧**观测：世界 100ms 一步、发布器在玩家状态换代时还会跳帧，所以窗口起点之后的
+        // 死亡边沿按帧观测：世界 100ms 一步、发布器在玩家状态换代时还会跳帧，所以窗口起点之后的
         // 0~几帧都可能被记成边沿。这里钉的是"窗口一开就判死、复活也在窗口结尾附近"，不是逐毫秒相等
         // ——2026-10-25 的起手改动让 125 秒那一格从 125 000 变成 125 300（同样的死前相位、同样的复活时长）。
         Assert.InRange(policy.DeathAtMs, deathStartMs, deathStartMs + DeathEdgeToleranceMs);
         Assert.InRange(policy.ResurrectedAtMs,
             deathStartMs + DeathDurationMs, deathStartMs + DeathDurationMs + DeathEdgeToleranceMs);
         Assert.Equal(expected, policy.BurstPhaseAtDeath);
-        // 死前快照取的是**活着**的那一帧：JustOpened 必须看得到还在的爆发 buff/歌/资源。
+        // 死前快照取的是活着的那一帧：JustOpened 必须看得到还在的爆发 buff/歌/资源。
         Assert.Equal(policy.DeathAtMs, policy.LastDeath.DeathAtMs);
         Assert.Equal(expected, policy.LastDeath.Phase);
     }
@@ -69,7 +69,7 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void NoActionIsSubmittedWhileDead()
     {
-        // **20 000 改成 26 000：复活在 18 000，20 000 只剩 2 秒跑道。**
+        // 20 000 改成 26 000：复活在 18 000，20 000 只剩 2 秒跑道。
         //
         // 下面那条 `PostResurrectionGcds > 0` 要的是"复活之后马上回到循环"，那需要
         // 至少一格 GCD 的时间。旧夹具的 20 000 能过，是因为旧起手在复活瞬间就会把
@@ -94,11 +94,11 @@ public class DeathRecoveryPolicyTests
         // 30 秒死：起手铺的两条 DoT 都还在目标身上（DoT 不随玩家死亡消失）。
         var result = Run(policy, deathStartMs: 30_000, durationMs: 55_000);
 
-        // **窗口上界从 48 000 收到 45 000：45 秒之后续期是对的，不是"重铺"。**
+        // 窗口上界从 48 000 收到 45 000：45 秒之后续期是对的，不是"重铺"。
         //
         // 起手的两条 DoT 落在 100 / 2 600 ms，时长 45 秒 ⇒ 自然到期 45 100 / 47 600 ms。
         // 旧窗口右端 48 000 因此包含了"目标身上那条已经到期、必须补一发"的那一段；P2.1 把
-        // 「剩余 17–35 秒就提前续」的候选压掉之后，45 500 ms 的那发 stormbite 正是**到期后续**，
+        // 「剩余 17–35 秒就提前续」的候选压掉之后，45 500 ms 的那发 stormbite 正是到期后续，
         // 而旧行为是提前续过（剩余充足），所以窗口里恰好什么都看不到——测试靠缺陷才成立。
         // 45 000 之前两条 DoT 必然还在（最早到期 45 100），这一段才是"不该重铺"要钉的东西。
         var reapplied = result.Trace
@@ -205,7 +205,7 @@ public class DeathRecoveryPolicyTests
         // 死在军神：下一首是放浪神，不能拿贤者/军神占位；恢复按"DoT 补齐 + 歌推迟"算完成。
         Assert.Equal(BardSong.ArmysPaeon, policy.LastDeath.Song);
         Assert.True(policy.RecoverySongDeferred, "死在军神后应把放浪神推迟到爆发窗");
-        // **恢复完成的下界改成相对死亡时刻。** 原来写死 108 000，那是死亡时刻 100 000 的夹具
+        // 恢复完成的下界改成相对死亡时刻。 原来写死 108 000，那是死亡时刻 100 000 的夹具
 // 才成立的绝对值；死亡时刻挪走后它更早就恒假。要钉的是"恢复不是立刻算完成"，
 // 所以下界取 `死亡时刻 + DeathDurationMs`（复活那一刻）。
         Assert.True(

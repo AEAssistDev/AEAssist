@@ -1,17 +1,17 @@
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 一个阶段的**起点由什么触发**。
+/// 一个阶段的起点由什么触发。
 ///
 /// <para>
 /// 现有 <see cref="FightSegment"/> 只能表达"绝对第几毫秒打不了"。那对内测通过的回合制时间轴够用，
-/// 但对**阶段由血量推进**的副本根本不够：同一个"阶段 2 的 8 000 ms 不可选中"，在打得快的队伍里
+/// 但对阶段由血量推进的副本根本不够：同一个"阶段 2 的 8 000 ms 不可选中"，在打得快的队伍里
 /// 落在第 180 秒，在打得慢的队伍里落在第 260 秒。写死绝对时刻等于把一场战斗钉死在一个 DPS 上。
 /// </para>
 /// <para>
 /// 五种类别按"离证据多近"排：<see cref="Time"/> 最硬（日志里能直接读到），
 /// <see cref="HpBelow"/> 次之（需要血量曲线），后三种需要事件对齐（读条 / 刷怪 / 台词），
-/// **最容易被日志漏掉**——所以它们都必须能在解析时被显式标成"待人工校正"，
+/// 最容易被日志漏掉——所以它们都必须能在解析时被显式标成"待人工校正"，
 /// 而不是悄悄退化成 <see cref="Time"/>。
 /// </para>
 /// </summary>
@@ -34,7 +34,7 @@ public enum FightPhaseTriggerKind : byte
 }
 
 /// <summary>
-/// 阶段起点的一个触发条件。**只有一类字段对一种 <see cref="Kind"/> 有意义**，其余保持默认值；
+/// 阶段起点的一个触发条件。只有一类字段对一种 <see cref="Kind"/> 有意义，其余保持默认值；
 /// 用工厂方法构造可以避免"填错字段但看起来像填了"。
 /// </summary>
 public readonly record struct FightPhaseTrigger
@@ -89,12 +89,12 @@ public readonly record struct FightPhaseTrigger
     }
 
     /// <summary>
-    /// 这一类触发**能不能只靠剧本时间轴解析**。
+    /// 这一类触发能不能只靠剧本时间轴解析。
     ///
     /// <para>
     /// 只有 <see cref="FightPhaseTriggerKind.Time"/> 是"打了日志就能读出来"的。
     /// 其余四类必须带一份外部解析结果（血量曲线 / 事件对齐），
-    /// 否则 <see cref="FightPhaseExpansion"/> 会拒绝对这张图求值——**它不猜**。
+    /// 否则 <see cref="FightPhaseExpansion"/> 会拒绝对这张图求值——它不猜。
     /// </para>
     /// </summary>
     public bool IsSelfResolving => Kind == FightPhaseTriggerKind.Time;
@@ -112,7 +112,7 @@ public readonly record struct FightPhaseTrigger
 }
 
 /// <summary>
-/// 一个阶段里的一条脚本：**相对该阶段起点**的偏移与时长。
+/// 一个阶段里的一条脚本：相对该阶段起点的偏移与时长。
 ///
 /// <para>
 /// 用户原话："这种血量轴的不可选中/刷新小怪等的时间是一个相对某阶段开始的时间偏移"。
@@ -143,7 +143,7 @@ public readonly record struct FightPhaseScript(
 }
 
 /// <summary>
-/// 阶段图里的一个阶段：一个触发条件 + 若干条**相对**脚本。
+/// 阶段图里的一个阶段：一个触发条件 + 若干条相对脚本。
 /// </summary>
 /// <param name="Name">阶段名（阶段图内唯一；解析表按它给绝对起点）。</param>
 /// <param name="Trigger">起点触发条件。</param>
@@ -168,16 +168,16 @@ public sealed class FightPhase(string name, FightPhaseTrigger trigger, IReadOnly
 }
 
 /// <summary>
-/// **阶段图**：一串按起点排序的阶段，每个阶段带一组相对脚本。
+/// 阶段图：一串按起点排序的阶段，每个阶段带一组相对脚本。
 ///
 /// <para>
-/// 它存在的唯一理由是让"血量轴"这种形态**第一次可以被写下来**。在此之前，
+/// 它存在的唯一理由是让"血量轴"这种形态第一次可以被写下来。在此之前，
 /// <see cref="FightSchedule"/> 只有绝对 <c>StartMs/EndMs</c>，而用户指出的那种副本
-/// （阶段由血量推进、阶段内机制是相对偏移）在仓里**没有任何语言可以表达**——
+/// （阶段由血量推进、阶段内机制是相对偏移）在仓里没有任何语言可以表达——
 /// 这不是"判定它不是血量轴"，是"从没表达过"。
 /// </para>
 /// <para>
-/// 注意它与 <see cref="FightSchedule"/> 的分工：阶段图是**输入**，展开后的
+/// 注意它与 <see cref="FightSchedule"/> 的分工：阶段图是输入，展开后的
 /// <see cref="FightSegment"/> 才是世界与策略共用的那份时间轴。两者不合并——
 /// 世界只认绝对段，而阶段图只对"写轴的人"有意义。
 /// </para>
@@ -206,10 +206,10 @@ public sealed class FightPhaseGraph
     public IReadOnlyList<FightPhase> Phases => _phases;
 
     /// <summary>
-    /// 有没有**不能只靠剧本时间轴解析**的触发（血量 / 读条 / 刷怪 / 台词）。
+    /// 有没有不能只靠剧本时间轴解析的触发（血量 / 读条 / 刷怪 / 台词）。
     ///
     /// <para>
-    /// 它是"这份图必须配一份外部解析结果才能求值"的**可查询事实**，不是异常：
+    /// 它是"这份图必须配一份外部解析结果才能求值"的可查询事实，不是异常：
     /// 数据管道用它决定要不要输出"待人工校正"清单。
     /// </para>
     /// </summary>

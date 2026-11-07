@@ -8,7 +8,7 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 /// 复制必须互不影响、未知必须是一等值、版本四分量的缓存键语义。
 ///
 /// <para>
-/// 这些用例的对手不是别的代码，而是**乐观默认值**：给未知字段填 0、给未知时长填满时长、
+/// 这些用例的对手不是别的代码，而是乐观默认值：给未知字段填 0、给未知时长填满时长、
 /// 用一个版本号糊住四次变化。每一种都能让状态"看起来正常"而规划结果悄悄偏掉。
 /// </para>
 /// </summary>
@@ -65,7 +65,7 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// **零值即未知（fix 16）**：<c>default(PlanFactStamp)</c> 必须**就是**
+    /// 零值即未知（fix 16）：<c>default(PlanFactStamp)</c> 必须就是
     /// <see cref="PlanFactStamp.Unknown"/>，因为一个从没被写过的状态槽位天然是零值。
     ///
     /// <para>
@@ -126,7 +126,7 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// 四个版本分量必须**各自**推进：把四次变化折进一个数字，会让"约束变了但状态没变"
+    /// 四个版本分量必须各自推进：把四次变化折进一个数字，会让"约束变了但状态没变"
     /// 和"状态变了"看起来一样，缓存就会拿错键。
     /// </summary>
     [Fact]
@@ -177,7 +177,7 @@ public sealed class PlannerStateTests
     {
         var left = MakeState();
         var right = left;
-        // 义务进度是**表项的状态**（P2-WP2 起）：登记同一条义务、把它标满足，状态就必须不等。
+        // 义务进度是表项的状态（P2-WP2 起）：登记同一条义务、把它标满足，状态就必须不等。
         Assert.True(right.TryAddObligation(
             PlanConstraintKind.ActionObligation, 97, 0, 30_000, PlanFactStamp.Applied));
         var obligation = right.IndexOfObligation(PlanConstraintKind.ActionObligation, 97, 0, 30_000);
@@ -272,7 +272,7 @@ public sealed class PlannerStateTests
     // ── 量谱槽与等价判定的漏项（P1-WP2） ─────────────────────────────────────
 
     /// <summary>
-    /// **只改一个量谱字段，两个状态就必须不相等。**
+    /// 只改一个量谱字段，两个状态就必须不相等。
     ///
     /// <para>
     /// 量谱改变合法性（军神期间才有完美音调、灵魂之声够了才有光辉箭），所以量谱不同 = 状态不同。
@@ -312,7 +312,7 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// **复唱槽的 `PerChargeMs` 与 `MaxCharges` 必须参与比较。**
+    /// 复唱槽的 `PerChargeMs` 与 `MaxCharges` 必须参与比较。
     ///
     /// <para>
     /// 技能速度会按此刻的动作速度重写单次时长，而"还要多久"与"用掉一层之后怎么计"
@@ -339,7 +339,7 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// **敌人的血量与 DoT 快照必须参与比较。**
+    /// 敌人的血量与 DoT 快照必须参与比较。
     ///
     /// <para>
     /// DoT 还剩几跳决定要不要补、补哪一发；血量决定"这一个还值不值得打"。
@@ -376,7 +376,7 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// **环境一组必须参与比较。**
+    /// 环境一组必须参与比较。
     ///
     /// <para>
     /// 这一组若不参与比较，后果不是"少一次改变判定"，而是：已知的战斗终点不同的两个状态
@@ -414,12 +414,12 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// **条数相同、内容不同的两个状态不是同一个状态。**
+    /// 条数相同、内容不同的两个状态不是同一个状态。
     ///
     /// <para>
     /// 这条守的是一个"看起来正常"的缺口：环境比较最初只比 <see cref="PlannerState.TimelineEventCount"/>。
     /// 后果不能靠"少一次改变判定"来描述——两个条数相同、事件不同的状态被判成同一个节点，
-    /// 于是**把事件真正填进状态之后，搜索仍然看不见它们**。所有既有测试依然全绿，
+    /// 于是把事件真正填进状态之后，搜索仍然看不见它们。所有既有测试依然全绿，
     /// 因为它们测的只是"条数变了会被发现"。
     /// </para>
     /// <para>
@@ -473,7 +473,7 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// **`ComputeCheapKey` 与 `ValueEquals` 的方向必须一致**：相等 ⇒ 同键。
+    /// `ComputeCheapKey` 与 `ValueEquals` 的方向必须一致：相等 ⇒ 同键。
     ///
     /// <para>
     /// 反向不成立（键可以撞，撞了退化成一次 `ValueEquals` 复检），但正向必须成立——

@@ -10,18 +10,18 @@ namespace AEAssist4.BardAI.Trainer.Learned;
 /// 参数表（下列常量即唯一定义处；时间单位毫秒，`U{a..b}` 为步长 1 s 的均匀整数，除非另注）：
 /// | 项 | 取值 |
 /// |---|---|
-/// | 无轴 fallback（H5） | 25% 的场景 `UsesFallbackAxis = true` |
+/// | 无轴 fallback | 25% 的场景 `UsesFallbackAxis = true` |
 /// | 战斗长度 L | U{60..720} s（含短于两个 120 s 周期的场景） |
-/// | 窗口起点偏移（H4） | U{-10..+10} s，步长 0.1 s，所有场景都有 |
+/// | 窗口起点偏移 | U{-10..+10} s，步长 0.1 s，所有场景都有 |
 /// | 目标数 | 50% 为 2，否则为 1（D6：1–2 个） |
 /// | 主目标（DataId 1） | 75% 从 0 出现；否则出现 U{1..min(30, L-60)} s（上限保证存活 ≥60 s）；消失 = 战斗结束 |
 /// | 主目标可选中区段 | 50% 无区段（整个存活期可选中）；否则一段 D∈U{20..60} s，起点 = 出现 + U{0..life-D} |
 /// | 小怪（DataId 2，仅 2 目标） | 寿命 life∈U{10..200} s；有区段时 life=max(life,D)；life=min(life,L)；出现 U{0..L-life}；消失 = 出现 + life |
 /// | 小怪可选中区段 | 50% 有一段 D∈U{20..60} s，起点 = 出现 + U{0..life-D}；否则整个存活期可选中 |
-/// | DoT 黑名单（D6） | 2 目标时 50% 把小怪 DataId 2 列入黑名单；1 目标时为空 |
+/// | DoT 黑名单 | 2 目标时 50% 把小怪 DataId 2 列入黑名单；1 目标时为空 |
 /// | Forbidden 段（H4，爆发禁开） | 个数 U{0..3}；每段长 U{10..30} s，起点 U{0..L-len}；按起点排序，与前段重叠则丢弃 |
-/// | permitUntil 随机截断（H4） | 50% 完整已知（= L）；否则 KnownHorizon = U{60..L} s；策略只见起点 < KnownHorizon 的 Forbidden 段 |
-/// | fallback 爆发起点（H5） | 仅 fallback 场景：固定 k·120 s（k≥0，起点 < L，**不加窗口偏移**）；团辅 [+5 s, +25 s) 由消费方按常量 <see cref="FallbackSupportStartMs"/>/<see cref="FallbackSupportEndMs"/> 放置 |
+/// | permitUntil 随机截断 | 50% 完整已知（= L）；否则 KnownHorizon = U{60..L} s；策略只见起点 < KnownHorizon 的 Forbidden 段 |
+/// | fallback 爆发起点 | 仅 fallback 场景：固定 k·120 s（k≥0，起点 < L，不加窗口偏移）；团辅 [+5 s, +25 s) 由消费方按常量 <see cref="FallbackSupportStartMs"/>/<see cref="FallbackSupportEndMs"/> 放置 |
 ///
 /// 抽取顺序即形状的一部分：改顺序等于换一套分布，必须同时更新测试与摘要。
 /// </summary>
@@ -214,8 +214,8 @@ public static class LearnedScenarioGenerator
         return result;
     }
 
-    // fallback 爆发（H5）：固定 k·120 s，k 从 0 起，起点早于战斗结束。**不加窗口偏移**——
-    // H4 的 ±10 s 只作用于非 fallback 的窗口起点（主代理裁定），fallback 的周期是固定的。
+    // fallback 爆发：固定 k·120 s，k 从 0 起，起点早于战斗结束。不加窗口偏移——
+    // ±10 s 只作用于非 fallback 的窗口起点（主代理裁定），fallback 的周期是固定的。
     private static List<long> BuildFallbackBursts(long lengthMs)
     {
         var starts = new List<long>();

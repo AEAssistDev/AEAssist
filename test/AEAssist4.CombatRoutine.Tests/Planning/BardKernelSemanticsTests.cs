@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 /// 诗人机制核 v1 的行为门：合法域、生效时刻、复唱组、事件推进、以及两条 78 级特性出口。
 ///
 /// <para>
-/// 这些测试全部只用**事实表认得的动作**（`GeneratedFacts.Actions` 里的真实 id），
+/// 这些测试全部只用事实表认得的动作（`GeneratedFacts.Actions` 里的真实 id），
 /// 不造一份平行技能表——否则测的是测试自己的数据。
 /// </para>
 /// </summary>
@@ -27,7 +27,7 @@ public sealed class BardKernelTests
     private static BardPlanningKernel MakeKernel(long horizonMs = 120_000) => new(horizonMs);
 
     /// <summary>
-    /// 候选域必须覆盖 GCD / oGCD 两类，且 <c>truncated</c> 只在**真超容量**时置真。
+    /// 候选域必须覆盖 GCD / oGCD 两类，且 <c>truncated</c> 只在真超容量时置真。
     ///
     /// <para>
     /// "写满了"与"域正好这么大"在返回条数上不可区分，而 oracle 的"最优已证明"正依赖这个区别。
@@ -62,7 +62,7 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// **读条动作的生效时刻晚于提交时刻**，而且差的正好是读条时长。
+    /// 读条动作的生效时刻晚于提交时刻，而且差的正好是读条时长。
     ///
     /// <para>
     /// 诗人今天全是瞬发，所以这条测试把一条人造的 1 500 ms 读条 spec 塞进表里用——
@@ -73,7 +73,7 @@ public sealed class BardKernelTests
     [Fact]
     public void CastActionEffectiveInstantIsAfterNow()
     {
-        // 读条动作今天不在事实表里，所以这里用一个**人造 spec** 直接验内核的算式，
+        // 读条动作今天不在事实表里，所以这里用一个人造 spec 直接验内核的算式，
         // 而不是伪造一条事实（伪造事实会污染 factsHash 的来源）。
         var spec = new BardActionSpec
         {
@@ -88,12 +88,12 @@ public sealed class BardKernelTests
             Level = 1
         };
 
-        // 生效时刻 = NowMs + 读条时长，**不是** NowMs。
+        // 生效时刻 = NowMs + 读条时长，不是 NowMs。
         var effectiveAtMs = BardPlanningKernel.EffectiveInstantOf(0, spec);
         Assert.Equal(1_500, effectiveAtMs);
         Assert.NotEqual(0, effectiveAtMs);
 
-        // 瞬发动作的生效时刻**就是提交时刻**：动画锁挡的是"这一发之后还能不能马上再按"，
+        // 瞬发动作的生效时刻就是提交时刻：动画锁挡的是"这一发之后还能不能马上再按"，
         // 不是"这一发之前要等多久"。世界侧 `UseAction` 同一口径（效果落在提交那一毫秒，
         // 再抬高 `_animationLockMs` 去挡下一发）。
         var instant = new BardActionSpec
@@ -110,7 +110,7 @@ public sealed class BardKernelTests
         };
         Assert.Equal(0, BardPlanningKernel.EffectiveInstantOf(0, instant));
 
-        // 真实动作走同一条路径：瞬发动作的生效时刻等于提交时刻，**且动画锁被记上了**
+        // 真实动作走同一条路径：瞬发动作的生效时刻等于提交时刻，且动画锁被记上了
         // ——后者才是"下一发要等 600 ms"的来源。
         var kernel = MakeKernel();
         var state = kernel.CreateStart();
@@ -120,11 +120,11 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// 连投两发 oGCD：动画锁挡住第二发，第二发必须**等到锁结束**之后才合法。
+    /// 连投两发 oGCD：动画锁挡住第二发，第二发必须等到锁结束之后才合法。
     ///
     /// <para>
     /// 若两发都"立刻可用"，搜索会认为它们可以无限连投——而真实机制里动画锁把第二发推后。
-    /// 注意"两发生效时刻不同"这个旧断言表达的不是这件事：瞬发动作的生效时刻**就是**提交时刻，
+    /// 注意"两发生效时刻不同"这个旧断言表达的不是这件事：瞬发动作的生效时刻就是提交时刻，
     /// 拦住第二发的是 <see cref="PlannerState.AnimationLockRemainingMs"/>(见
     /// <see cref="BardPlanningKernel.IsLegal"/>)，不是生效时刻的差。
     /// </para>
@@ -141,7 +141,7 @@ public sealed class BardKernelTests
         Assert.Equal(state.NowMs, firstAt);
         Assert.True(afterFirst.AnimationLockRemainingMs > 0);
 
-        // 紧接着再投一发：**非法**，理由是动画锁。
+        // 紧接着再投一发：非法，理由是动画锁。
         var second = PlanAction.Of(RainOfDeath, PlanActionKind.Ogcd, PlanTarget.Self);
         Assert.False(kernel.IsLegal(afterFirst, second, out var blocked));
         Assert.Contains("animation lock", blocked, StringComparison.Ordinal);
@@ -157,14 +157,14 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// **GCD 从生效时刻起算，且时长跟着动作速度走**：速度变了，下一次 GCD 就绪时刻必须跟着变。
+    /// GCD 从生效时刻起算，且时长跟着动作速度走：速度变了，下一次 GCD 就绪时刻必须跟着变。
     ///
     /// <para>
     /// <b>`GcdDurationMs` 是派生读数，不能倒过来当输入。</b> 旧实现拿
-    /// <c>state.GcdDurationMs * speed</c> 算下一发，于是速度会被**每发乘一次**（二次缩放：
+    /// <c>state.GcdDurationMs * speed</c> 算下一发，于是速度会被每发乘一次（二次缩放：
     /// 0.84 用两发就变成 0.7056），而且它只在读数上生效、被复唱组门禁原样盖掉。
     /// 现在唯一的事实是复唱组 57 的 <c>PerChargeMs</c>，`GcdDurationMs` 从它派生。
-    /// 本测试因此通过**真正的速度来源**（军神的诗心层数）来改变速度，
+    /// 本测试因此通过真正的速度来源（军神的诗心层数）来改变速度，
     /// 而不是直接写 `GcdDurationMs`——后者已经不是输入了。
     /// </para>
     /// </summary>
@@ -199,7 +199,7 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// **失血箭 / 死亡箭雨 / 碎心箭共享复唱组 9**：用掉其中一个的一层，三个一起进 CD。
+    /// 失血箭 / 死亡箭雨 / 碎心箭共享复唱组 9：用掉其中一个的一层，三个一起进 CD。
     ///
     /// <para>
     /// 这与"每个动作独占一组"是可观测的差别：独占时用掉失血箭，死亡箭雨仍然满层可用。
@@ -230,13 +230,13 @@ public sealed class BardKernelTests
         Assert.Equal(after.RecastGroups[afterIndex].Charges, SharedChargesOf(after, RainOfDeath));
         Assert.Equal(after.RecastGroups[afterIndex].Charges, SharedChargesOf(after, HeartbreakShot));
 
-        // **真正的牙在这里**：把这一组的三层全部用光（换不同动作用，证明它们共用一个层数池），
-        // 然后三条动作**都必须不再合法**。若每个动作各自独占一组，用光失血箭的三层只让失血箭进 CD，
+        // 真正的牙在这里：把这一组的三层全部用光（换不同动作用，证明它们共用一个层数池），
+        // 然后三条动作都必须不再合法。若每个动作各自独占一组，用光失血箭的三层只让失血箭进 CD，
         // 死亡箭雨与碎心箭仍然会说自己有 3 层——而"层数相等"那条断言抓不到这点（各自都从 3 开始）。
         var drained = kernel.CreateStart();
         foreach (var actionId in new[] { Bloodletter, RainOfDeath, HeartbreakShot })
         {
-            // 每发之前清掉动画锁：这条测试要证明的是**层数池**共享，
+            // 每发之前清掉动画锁：这条测试要证明的是层数池共享，
             // 不是动画锁时序（后者由 AbilityLockPushesTheNextAbilityInstant 单独守）。
             drained.AnimationLockRemainingMs = 0;
             var action = PlanAction.Of(actionId, PlanActionKind.Ogcd, PlanTarget.Self);
@@ -264,7 +264,7 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// **贤者歌期间获得诗心 → 碎心箭那一族的复唱提前 7 500 ms。**
+    /// 贤者歌期间获得诗心 → 碎心箭那一族的复唱提前 7 500 ms。
     ///
     /// <para>
     /// 贤者歌不给你诗心层数，它的效果就是即时减复唱——所以"贤者歌的诗心"这条说法
@@ -282,7 +282,7 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// 事件推进：给出**严格晚于现在**的下一个事件，并且推进后的状态时间增加。
+    /// 事件推进：给出严格晚于现在的下一个事件，并且推进后的状态时间增加。
     /// </summary>
     [Fact]
     public void AdvanceToNextEventEmitsEveryKindInOrder()
@@ -303,9 +303,9 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// **两条 78 级特性出口必须分开**：
-    /// ① 军神期间有诗心时**切歌** → 发 Muse（10 秒）；
-    /// ② 军神**自然到期** → 只存 Ethos（30 秒），**不发 Muse**。
+    /// 两条 78 级特性出口必须分开：
+    /// ① 军神期间有诗心时切歌 → 发 Muse（10 秒）；
+    /// ② 军神自然到期 → 只存 Ethos（30 秒），不发 Muse。
     ///
     /// <para>
     /// 把两者当一条会写出"军神到期自动获得加速"这种真机上不存在的效果，
@@ -333,14 +333,14 @@ public sealed class BardKernelTests
         Assert.Equal(BardMechanics.EthosDurationMs, BardMechanics.GaugeOf(expiring, PlanGaugeField.EthosRemainingMs));
         Assert.Equal(2, BardMechanics.GaugeOf(expiring, PlanGaugeField.EthosStacks));
 
-        // 关键断言：自然到期**不**发 Muse。
+        // 关键断言：自然到期不发 Muse。
         Assert.Equal(0, BardMechanics.GaugeOf(expiring, PlanGaugeField.MuseRemainingMs));
         Assert.Equal(0, BardMechanics.GaugeOf(expiring, PlanGaugeField.MuseStacks));
         Assert.Equal(0, BardMechanics.SongOf(expiring));
     }
 
     /// <summary>
-    /// **完美音调只有放浪神才有**：军神 / 贤者期间不合法。
+    /// 完美音调只有放浪神才有：军神 / 贤者期间不合法。
     /// </summary>
     [Fact]
     public void PitchPerfectConsumesRepertoireOnMinuetOnly()
@@ -366,7 +366,7 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// **未知读数不得被乐观推演**：量谱字段标成未知时，依赖它的动作一律不合法。
+    /// 未知读数不得被乐观推演：量谱字段标成未知时，依赖它的动作一律不合法。
     ///
     /// <para>
     /// 乐观地把"不知道"当成"满足"，会让搜索规划出一条真机上打不出来的分支，

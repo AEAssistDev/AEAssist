@@ -4,17 +4,17 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 从一份 **v2** 数据集推出那份运气脚本（<see cref="SimulatedProcScript"/>）。与 v1 的
-/// `ProcScriptDeriver` 的分工：两条缝的证据来源不同，**逐缝标等级**。
+/// 从一份 v2 数据集推出那份运气脚本（<see cref="SimulatedProcScript"/>）。与 v1 的
+/// `ProcScriptDeriver` 的分工：两条缝的证据来源不同，逐缝标等级。
 ///
-///   * **鹰眼 —— `exact(buff)`**：`applybuff`/`refreshbuff` 1003861 的时刻就是"发这一发 GCD 的那一刻"
-///     （6 份实测里与诗人上一发 cast 的间隔是 0ms，最多 1ms）。脚本的坐标是"第几次武器技能提交之后"
-///     （1-based），所以序号 = 该时刻**紧邻之前**那次 GCD 在记录里的序号 —— 观测决定，不再靠回看窗口补。
-///   * **诗心 —— `exact(gauge)` 或 `derived`**：`gaugeupdate` 的 `data2` 高位字节是诗心层数，
-///     但**只有量谱属于诗人自己时**（`data1` 最低字节 = 23，且主人就是 `meta.BardActorId`）才是读数；
-///     否则退回 v1 的 `repertoire:full` 最大值假设（复用 `ProcScriptDeriver`，不另写一份）。
-///     量谱路径上若有发放锚点找不到空槽、或落在所有歌的跨度之外，发数就不完整：等级降回 `derived`
-///     并在报告里写 `repertoireDropped=N`，不把残缺的脚本标成 `exact(gauge)`。
+///  * 鹰眼 —— `exact(buff)`：`applybuff`/`refreshbuff` 1003861 的时刻就是"发这一发 GCD 的那一刻"
+///   （6 份实测里与诗人上一发 cast 的间隔是 0ms，最多 1ms）。脚本的坐标是"第几次武器技能提交之后"
+///   （1-based），所以序号 = 该时刻紧邻之前那次 GCD 在记录里的序号 —— 观测决定，不再靠回看窗口补。
+///  * 诗心 —— `exact(gauge)` 或 `derived`：`gaugeupdate` 的 `data2` 高位字节是诗心层数，
+///   但只有量谱属于诗人自己时（`data1` 最低字节 = 23，且主人就是 `meta.BardActorId`）才是读数；
+///   否则退回 v1 的 `repertoire:full` 最大值假设（复用 `ProcScriptDeriver`，不另写一份）。
+///   量谱路径上若有发放锚点找不到空槽、或落在所有歌的跨度之外，发数就不完整：等级降回 `derived`
+///   并在报告里写 `repertoireDropped=N`，不把残缺的脚本标成 `exact(gauge)`。
 ///
 /// 报告必须带 <see cref="Result.Describe"/> 那一行；它把两条缝等级、发数、歌数与假设逐项写出来。
 /// </summary>
@@ -99,9 +99,9 @@ public static class FflogsV2ProcScript
     }
 
     /// <summary>
-    /// 诗心逐首脚本：**发数从量谱读（exact(gauge)），落在第几跳是推的（derived）**。
+    /// 诗心逐首脚本：发数从量谱读（exact(gauge)），落在第几跳是推的（derived）。
     ///
-    /// 为什么落点只能推：`gaugeupdate` 的样本时刻**不在 DoT 跳节拍上**——实测发放样本相对前一跳
+    /// 为什么落点只能推：`gaugeupdate` 的样本时刻不在 DoT 跳节拍上——实测发放样本相对前一跳
     /// DoT 伤害的偏移在 0~3000ms 里散着（中位约 1.6 秒），而相邻两次发放的间隔又是稳定的 ~2990ms。
     /// 也就是"节拍保住了、相位没保住"（客户端把量谱快照攒着发）。所以只能按"本首歌的跨度 ÷ 本首歌的
     /// 跳数"把发放时刻折算成槽号；同一首歌内相对位置可信，整体可能整体错开一跳。
@@ -152,7 +152,7 @@ public static class FflogsV2ProcScript
                 if (anchor < start || anchor >= start + span)
                     continue;
 
-                // 就近找空槽：先往后找、再往前找。发数因此**一个不丢**（除了一首歌里发放比跳数还多的
+                // 就近找空槽：先往后找、再往前找。发数因此一个不丢（除了一首歌里发放比跳数还多的
                 // 退化情形），相对先后也保住了。
                 var desired = Math.Clamp((int)((anchor - start) / period), 0, ticks - 1);
                 var slot = -1;
@@ -217,7 +217,7 @@ public static class FflogsV2ProcScript
         public string HawksEyeEvidence => "exact(buff)";
 
         /// <summary>
-        /// 诗心那一缝的证据等级：发数是读数、落点是推的。**有锚点没落槽时降回 `derived`**：
+        /// 诗心那一缝的证据等级：发数是读数、落点是推的。有锚点没落槽时降回 `derived`：
         /// 发数已经不完整，不能再把整份脚本标成 `exact(gauge)`。
         /// </summary>
         public string RepertoireEvidence => RepertoireFromGauge && DroppedRepertoireAnchors == 0

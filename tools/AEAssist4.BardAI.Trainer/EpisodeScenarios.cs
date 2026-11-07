@@ -9,7 +9,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <summary>训练与评测用的固定场景集合，以及它们在适应度里的权重。</summary>
 public static class EpisodeScenarios
 {
-    // 训练里"禁用若干技能"场景的抽样池：只放**可用替代品存在**的技能。
+    // 训练里"禁用若干技能"场景的抽样池：只放可用替代品存在的技能。
     // 不放爆发射击（保底填充，禁掉会让 GCD lane 空掉）、不放歌（禁歌等于换一套循环，
     // 那是"关掉一个类别"的另一种形态，已经由 burst/dot 场景覆盖）。
     private static readonly string[] BanPool =
@@ -28,7 +28,7 @@ public static class EpisodeScenarios
     private const double HeldOutWeight = 1.0;
 
     // 参考集套件的权重：三场各一份。它只影响 `eval --suite=reference` 打印的那一个聚合分，
-    // 不进 fitness、不进跨代尺子；三场**等权**，不让 540 秒的 m1s/m2s 压过 390 秒的 lindwurm。
+    // 不进 fitness、不进跨代尺子；三场等权，不让 540 秒的 m1s/m2s 压过 390 秒的 lindwurm。
     private const double ReferenceWeight = 1.0;
 
     /// <summary>运气剖面的档数（pessimistic / typical / optimistic）：训练每代轮换，报告按这三档给极差。</summary>
@@ -44,14 +44,14 @@ public static class EpisodeScenarios
     ];
 
     /// <summary>
-    /// **固定选择集**：跨代比较"哪一代最好"只在它上面评（`docs/contracts/objective-v2.md` §3）。
+    /// 固定选择集：跨代比较"哪一代最好"只在它上面评（`docs/contracts/objective-v2.md` §3）。
     ///
-    /// 每一代都完全一样：`free` / `burst-locked` / `dot-locked` / `banned`（**固定**禁
+    /// 每一代都完全一样：`free` / `burst-locked` / `dot-locked` / `banned`（固定禁
     /// `empyreal-arrow` + `barrage`，不是 `Training` 里按代轮换的那份）/ `lindwurm`（killScale 1.00）。
-    /// 轮换禁用名单与 `mix1..mix4`、lindwurm 截短变体只服务**候选 fitness**（这一代的梯度）；
-    /// 拿它们跨代比大小等于每代换一把尺。`HeldOut`（`mix5..mix8`）**永不参与选优**。
+    /// 轮换禁用名单与 `mix1..mix4`、lindwurm 截短变体只服务候选 fitness（这一代的梯度）；
+    /// 拿它们跨代比大小等于每代换一把尺。`HeldOut`（`mix5..mix8`）永不参与选优。
     ///
-    /// **必须是方法，不能是静态字段**：`Windowed` 里的 `BossAxis` 要求宿主先
+    /// 必须是方法，不能是静态字段：`Windowed` 里的 `BossAxis` 要求宿主先
     /// `FightSchedules.LoadDirectory`；静态字段会在类初始化时（可能早于注册）当场抛。
     /// </summary>
     public static EpisodeScenario[] Selection() =>
@@ -64,13 +64,13 @@ public static class EpisodeScenarios
     ];
 
     /// <summary>
-    /// **C4 参考集套件**（`--suite=reference`）：三条**实战标定轴**各一场，场景名与
+    /// C4 参考集套件（`--suite=reference`）：三条实战标定轴各一场，场景名与
     /// `config/thresholds-*.json` 的 `fights[].fight` 逐字相同（`lindwurm` / `m1s` / `m2s`），
     /// 所以 `eval kpi --suite=reference --thresholds=…` 能逐副本判相对门槛，而不是只判 `lindwurm`。
     ///
     /// 形状与 `Selection()` 里的 `lindwurm` 完全一致：`killScale = 1.00` 跑完整条轴、无手动控制、
-    /// 无禁用、无固定运气脚本（世界按内置节拍），目标数沿用跑道的**单目标**，策略与起手沿用
-    /// `--suite` 的 `EpisodeOptions`（默认 3g100 生产起手）。**只服务 A7 的只读 KPI 门**：
+    /// 无禁用、无固定运气脚本（世界按内置节拍），目标数沿用跑道的单目标，策略与起手沿用
+    /// `--suite` 的 `EpisodeOptions`（默认 3g100 生产起手）。只服务 A7 的只读 KPI 门：
     /// 不进 `Selection()`（跨代尺子不能换）、不进 `Training` / `HeldOut` / `Death`，也不参与选优。
     ///
     /// 三份轴都来自 `Schedules/*.json`，宿主必须先 `FightSchedules.LoadDirectory`（`CliOptions.Parse`），
@@ -95,7 +95,7 @@ public static class EpisodeScenarios
     public static readonly IReadOnlyList<string> ReferenceFightNames = ["lindwurm", "m1s", "m2s"];
 
     /// <summary>
-    /// 显式 `--schedule`（非 free）时的场景改写：**没自带时间轴**的场景放开钉死的时长
+    /// 显式 `--schedule`（非 free）时的场景改写：没自带时间轴的场景放开钉死的时长
     /// （`DurationMs → null`，由 `BardEpisodeRunner.Run` 回落到 episode 的时长 = `DurationFor(schedule)`）。
     /// 自带时间轴的场景（`mix*` 这类 `Windowed`）一个字不动——它们的时长是场景数据的一部分。
     /// 修的是那个咬过人的坑：`EpisodeScenario.Free` 钉 150 秒，而 `Run` 是 `scenario.DurationMs ??
@@ -111,9 +111,9 @@ public static class EpisodeScenarios
     }
 
     /// <summary>
-    /// 留出场次（`mix5..mix8`）：**只用于评测，不参与训练**。
+    /// 留出场次（`mix5..mix8`）：只用于评测，不参与训练。
     /// 训练集里从没出现过的时间轴才是"泛化"的读数；训练集上的分数只说明拟合得好不好。
-    /// 2026-10-22（Phase 3）起唯一已复核的真实轴 `lindwurm` 进的是**训练族**——本族维持纯生成轴，
+    /// 2026-10-22（Phase 3）起唯一已复核的真实轴 `lindwurm` 进的是训练族——本族维持纯生成轴，
     /// "真实轴泛化"暂无留出读数；下一根复核轴优先进本族（owner 已采纳为默认路径）。
     /// </summary>
     public static readonly IReadOnlyList<EpisodeScenario> HeldOut =
@@ -128,17 +128,17 @@ public static class EpisodeScenarios
     /// 训练一代用的场景：木桩上的四个控制局面 + 四份带窗口的十分钟场次（`mix1..mix4`）
     /// + FFLogs 实战标定轴 `lindwurm` 的三个截短变体（2026-10-22 Phase 3 进族）。
     ///
-    /// mix 四份是 P7/P8 才进来的：时间轴特征只有在**有窗口**的场次里才有梯度；四份而不是两份，
+    /// mix 四份是 P7/P8 才进来的：时间轴特征只有在有窗口的场次里才有梯度；四份而不是两份，
     /// 是因为单份时间轴的相位太容易被"押中"（同一套权重在两份上过一个、在另一份上挂掉）。
-    /// **kill time 会被截短**（`killScale`）：时间轴说 10 分钟，Boss 也可能 8.5 分钟就倒，
+    /// kill time 会被截短（`killScale`）：时间轴说 10 分钟，Boss 也可能 8.5 分钟就倒，
     /// 策略拿到的"还能打多久"因此是错的——这正是实战里的常态，不是噪声。
     ///
     /// lindwurm 三变体（killScale 1.00/0.93/0.88 → 390.0/362.7/343.2 秒）把同一条真实轴按
     /// "kill time 未知"切成三种终局：1.00 完整盖住 360 秒的第二个 2 分钟爆发窗，0.93 在爆发窗
     /// 开出后 2.7 秒收场，0.88 在该窗之前收场；真实机制窗 [209.9s,221.5s) 三个变体都在视界内。
     /// 真实轴目前只有这一根已复核（`Schedules/lindwurm.json`，国服 FFLogs encounter 104 top-20
-    /// 标定），族内权重份额 4.5/15.5——**不硬凑"FFLogs 派生轴为主"**：单 boss 占大头是对一根轴
-    /// 过拟合，等多根轴复核后再提份额。**boss 轴 = 数据文件**：宿主必须先 `FightSchedules.LoadDirectory`
+    /// 标定），族内权重份额 4.5/15.5——不硬凑"FFLogs 派生轴为主"：单 boss 占大头是对一根轴
+    /// 过拟合，等多根轴复核后再提份额。boss 轴 = 数据文件：宿主必须先 `FightSchedules.LoadDirectory`
     /// （训练器在 `CliOptions.Parse`）再进这里，未注册当场抛。
     /// </summary>
     public static EpisodeScenario[] Training(int generation, int seed)
@@ -158,10 +158,10 @@ public static class EpisodeScenarios
             Windowed("lindwurm-93", lindwurm, 0.93, WindowedWeight),
             Windowed("lindwurm-88", lindwurm, 0.88, WindowedWeight),
         ];
-        // P0.3：每一场钉一份固定运气，按 `(场景序号 + 代) % 3` 轮换。
-        //   * **同一代里所有候选拿到的是同一批脚本**——候选之间的运气差异没有了，读数只反映策略；
-        //   * 换代换剖面（三档循环），策略不能只对一种运气过拟合；
-        //   * **不要把场景数乘 3**：三份脚本是同一批题的三种运气，不是三倍的题，每代成本不变。
+        // 每一场钉一份固定运气，按 `(场景序号 + 代) % 3` 轮换。
+        //  * 同一代里所有候选拿到的是同一批脚本——候选之间的运气差异没有了，读数只反映策略；
+        //  * 换代换剖面（三档循环），策略不能只对一种运气过拟合；
+        //  * 不要把场景数乘 3：三份脚本是同一批题的三种运气，不是三倍的题，每代成本不变。
         for (var index = 0; index < scenarios.Length; index++)
             scenarios[index] = scenarios[index] with { ProcScript = LuckProfiles[(index + generation) % LuckProfileCount] };
 
@@ -169,7 +169,7 @@ public static class EpisodeScenarios
     }
 
     /// <summary>
-    /// 死亡场景族（S7-b）：三条**显式死亡时点**的轴。它们**不进** `Training`、也不进选择集或留出集，
+    /// 死亡场景族：三条显式死亡时点的轴。它们不进 `Training`、也不进选择集或留出集，
     /// `eval --suite=death` 专门读"复活后 30 秒里恢复了几发 GCD、多少威力"。
     /// `killScale = 1.00`：死亡之后还要跑完 30 秒恢复窗，截短会把要量的那一段切掉。
     /// </summary>
@@ -181,13 +181,13 @@ public static class EpisodeScenarios
     ];
 
     /// <summary>
-    /// S7 微调族：**shipped 训练族** `Training(generation: 0, seed: 0)` 的 11 场 + 三条死亡轴（共 14 场）。
+    /// S7 微调族：shipped 训练族 `Training(generation: 0, seed: 0)` 的 11 场 + 三条死亡轴（共 14 场）。
     /// 只服务 `train --death-family` 的候选 fitness；选优仍然是 `Selection()`（同一个尺子）。
     ///
-    /// 固定用第 0 代的轮换禁用名单：微调要在**同一批题**上比每一代，不能让每代换一套题。
-    /// 也因此**继承第 0 代钉死的运气脚本**（P0.3：`Training` 每场钉一份、逐代轮换）：这一族是
+    /// 固定用第 0 代的轮换禁用名单：微调要在同一批题上比每一代，不能让每代换一套题。
+    /// 也因此继承第 0 代钉死的运气脚本（P0.3：`Training` 每场钉一份、逐代轮换）：这一族是
     /// `--death-family` 的梯度集而不是评测集，固定题目 + 固定运气才比得出权重本身的差别。
-    /// **`Training` 本身一个字不改**，所以 S6 的读数仍然可比——微调产物是否采用由父任务决定。
+    /// `Training` 本身一个字不改，所以 S6 的读数仍然可比——微调产物是否采用由父任务决定。
     /// </summary>
     public static EpisodeScenario[] TrainingWithDeaths() =>
     [
@@ -196,10 +196,10 @@ public static class EpisodeScenarios
     ];
 
     /// <summary>
-    /// 一个 seed 对应的场景变体：控制局面、时间轴、时长全由 seed 的算术决定（**不用随机数**）。
+    /// 一个 seed 对应的场景变体：控制局面、时间轴、时长全由 seed 的算术决定（不用随机数）。
     /// 同一 seed 在任何机器上都得到同一场；不同 split 的 seed 范围不同，场景也跟着不同。
     /// 时长由调用者给（测试用短场，正式跑用 `FightSchedules.DurationFor`）。
-    /// 场景空间**刻意不含 boss 轴**（Phase 3 起真实轴只进 `Training`）：sealed/stress 与数据集的
+    /// 场景空间刻意不含 boss 轴（Phase 3 起真实轴只进 `Training`）：sealed/stress 与数据集的
     /// 可复现性押在这份映射上，改它是单独的口径决策（要连 `docs/contracts/trajectory-v1.md` 一起动）。
     /// </summary>
     public static EpisodeScenario ForSeed(int seed, int durationMs)
@@ -207,7 +207,7 @@ public static class EpisodeScenarios
         if (durationMs <= 0)
             throw new ArgumentOutOfRangeException(nameof(durationMs), durationMs, "Episode duration must be positive.");
 
-        // **三个参数从同一个哈希的三段互不重叠的位取**（2026-10-25 P0.1）：旧映射用
+        // 三个参数从同一个哈希的三段互不重叠的位取（2026-10-25 P0.1）：旧映射用
         // `mixed & 4` 选轴、又用 `mixed % 4` 选控制局面，两者完全相关，于是 40 个 seed
         // 只落在 8 个格子里、给出 13 个不同读数——配对区间因此把重复场景当独立样本。
         // 现在轴 5 档 × 控制 4 档 × 时长 201 档（±10 %），40 个 seed 基本两两不同。
@@ -228,7 +228,7 @@ public static class EpisodeScenarios
         };
     }
 
-    // 时长抖动 ±10 %（`[900, 1100]` 千分比）：**这是把"同一格"的 seed 拆开的最便宜手段**，
+    // 时长抖动 ±10 %（`[900, 1100]` 千分比）：这是把"同一格"的 seed 拆开的最便宜手段，
     // 也让读数不再只落在 (时间轴, 控制) 那 20 个组合上。整数算术，任何机器上逐位相同。
     private static int JitteredDuration(int durationMs, uint hash)
     {
@@ -247,16 +247,16 @@ public static class EpisodeScenarios
         return value;
     }
 
-    // ── 运气剖面（P0.3）：三份**固定**脚本，训练族每代给每场钉一份 ────────────────────────────
+    // ── 运气剖面：三份固定脚本，训练族每代给每场钉一份 ────────────────────────────
     // 实测（默认 150 秒 free、shipped 权重、内置节拍）：47 个"有歌在唱"的 DoT 跳上诗心给了 38 次
     //（80.9 %；150 秒里唱了 4 段歌、最后一首被截断，合计 47 跳；一整首 45 秒歌约 15 跳）；63 发 GCD 里
     // 鹰眼 13 次（20.6 %；其中只有 41 发武器技能声明了鹰眼 proc，13/41 = 31.7 % ≈ 世界的"每第 3 发"）。
     //
     // 三档 = 观测值 ±1 个二项标准差：
-    //   * 诗心：15 跳/首 × 80 % = 12，σ = √(15×0.8×0.2) = 1.55 → 每 15 跳 10 / 12 / 14 次；
-    //   * 鹰眼：63 发里 13 次，σ = √(63×0.206×0.794) = 3.2 → 9.8 / 13 / 16.2 次。脚本按**全部**
-    //     武器技能序号摆位置，而世界只在该发动作声明了 proc 时才发，所以按实测占比 41/63 折算成
-    //     密度 0.239 / 0.317 / 0.395 → 每 64 个武器技能序号 15 / 20 / 25 次。
+    //  * 诗心：15 跳/首 × 80 % = 12，σ = √(15×0.8×0.2) = 1.55 → 每 15 跳 10 / 12 / 14 次；
+    //  * 鹰眼：63 发里 13 次，σ = √(63×0.206×0.794) = 3.2 → 9.8 / 13 / 16.2 次。脚本按全部
+    //   武器技能序号摆位置，而世界只在该发动作声明了 proc 时才发，所以按实测占比 41/63 折算成
+    //   密度 0.239 / 0.317 / 0.395 → 每 64 个武器技能序号 15 / 20 / 25 次。
     // 位置逐块用显式 xorshift 抽（每块数量是定值，位置按跨度均匀铺开、块内抖动并整体旋转）：
     // 任何前缀里的发放数都贴着目标密度，不会出现"某一场恰好特别欧"。
     private const uint LuckSeed = 0x00A5_5EED;
@@ -312,7 +312,7 @@ public static class EpisodeScenarios
         return profiles;
     }
 
-    // 从长度 `length` 的窗口里**恰好**抽 `grants` 个位置：位置按跨度均匀铺开，块内用 xorshift
+    // 从长度 `length` 的窗口里恰好抽 `grants` 个位置：位置按跨度均匀铺开，块内用 xorshift
     // 抖动并整体旋转。为什么不纯均匀抽：150 秒 ≈ 一个 64 发的块，纯抽样会成簇、块内前缀的运气
     // 偏得厉害；均匀铺开后"这一场大概有几次"才贴着标定密度。
     // 不分配额外集合、不用 `Random`；同样的状态一定给同样的位置。
@@ -337,7 +337,7 @@ public static class EpisodeScenarios
         scenario.FitnessWeight
         ?? (scenario.BurstBlocked || scenario.DotBlocked || scenario.BannedActions != 0 ? RestrictedWeight : FreeWeight);
 
-    // 带时间轴的场次：时长 = 时间轴声明的总长 × killScale（**Boss 可能提前倒**），
+    // 带时间轴的场次：时长 = 时间轴声明的总长 × killScale（Boss 可能提前倒），
     // 否则十分钟的场次会被 120 秒截断、或者永远跑完整份时间轴（后者反而不真实）。
     private static EpisodeScenario Windowed(string name, FightSchedule schedule, double killScale, double weight) =>
         new(name, Schedule: schedule,

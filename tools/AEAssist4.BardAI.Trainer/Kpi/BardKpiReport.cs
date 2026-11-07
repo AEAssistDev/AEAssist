@@ -42,7 +42,7 @@ public sealed class BardKpiReport
 
     /// <summary>
     /// 公式面哈希：<c>sha256(FormulaVersion + 每个指标的 "\n" + id + "|" + direction + "|" + unit)</c>（按报告顺序）的小写十六进制。
-    /// 参考侧把某条指标掩码成 untested 不会改变这三个字段，所以两侧哈希相等是一次**真实比对**：
+    /// 参考侧把某条指标掩码成 untested 不会改变这三个字段，所以两侧哈希相等是一次真实比对：
     /// 它证明两份报告用的是同一批指标、同一方向、同一单位。
     /// </summary>
     public string FormulaHash { get; init; } = string.Empty;
@@ -75,7 +75,7 @@ public sealed class BardKpiReport
     }
 
     /// <summary>
-    /// 校验每条指标的**值 / 状态不变式**：<c>Value</c> 非 null 当且仅当 <c>Status == measured</c>。
+    /// 校验每条指标的值 / 状态不变式：<c>Value</c> 非 null 当且仅当 <c>Status == measured</c>。
     /// 计算器在组装完报告后调用它，JSON 落盘前再调用一次——这样"未测却带着 0"或"measured 却是 null"
     /// 的组装 bug 不会静默出现在读数里。
     /// </summary>

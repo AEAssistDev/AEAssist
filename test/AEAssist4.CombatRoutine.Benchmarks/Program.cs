@@ -13,10 +13,10 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Tests;
 using Core = AEAssist4.CombatRoutine;
 
-// **帧数默认就是门禁用的那组，但可以由环境变量覆盖。**
+// 帧数默认就是门禁用的那组，但可以由环境变量覆盖。
 //
 // 一万预热 + 十万测量，整套本机约十五分钟。W3 要在算法层面反复问"这一版比上一版快多少"，
-// 每改一行等十五分钟、一天只做得了两三次实验。覆盖口子只给**探索**用：
+// 每改一行等十五分钟、一天只做得了两三次实验。覆盖口子只给探索用：
 // 报告里照原样写出实际用的帧数（`benchmark-results.md` 的 Warmup / Measurement 两行），
 // 所以一份用 2 000 帧量出来的报告不可能被误读成门禁读数；门禁脚本不设这两个变量，
 // 走的就是默认值。
@@ -33,7 +33,7 @@ static int BenchFrames(string name, int fallback)
     return frames;
 }
 
-// 这两个函数而不是常量：下面 `Profile` 与 `Run` 都是 **static 局部函数**，
+// 这两个函数而不是常量：下面 `Profile` 与 `Run` 都是 static 局部函数，
 // 静态局部函数不能捕获局部变量，只能再调一个静态局部函数。
 static int WarmupFrames() => BenchFrames("AE4_BENCH_WARMUP_FRAMES", 10_000);
 static int MeasurementFrames() => BenchFrames("AE4_BENCH_FRAMES", 100_000);
@@ -47,7 +47,7 @@ if (GCSettings.IsServerGC)
 if (Environment.Is64BitProcess is false)
     throw new InvalidOperationException("Benchmarks require an x64 process.");
 
-// 开关解析与仓库根定位必须在这里**同步**做完，也就是在下面那个 profiles 数组之前：
+// 开关解析与仓库根定位必须在这里同步做完，也就是在下面那个 profiles 数组之前：
 // 测量就是那个数组的初始化（每个 Profile(...) 自己跑预热 + 测量），一旦先跑它，`--max-regresion`
 // 这种拼写错误就要等一整轮跑完（本机实测约 3 秒）才报出来。
 // 赋值以 `options =` 形式写，声明在 try 之外——这样后面那个 Run 看得见它，而 try 里 return 2 的
@@ -87,7 +87,7 @@ var profiles = new[]
     Profile("status lookup", static () => new StatusLookupScenario()),
     // 时间轴解释器：一档真实形状的树（并行两轴 + 无限循环 + 条件等待），验证稳态推进零分配。
     Profile("timeline tree advance", static () => new TimelineScenario()),
-    // 决策高压帧：两层执行面**真的做了一次决策**的那些帧的耗时尾部（审查 §6.5 单列的一项）。
+    // 决策高压帧：两层执行面真的做了一次决策的那些帧的耗时尾部（审查 §6.5 单列的一项）。
     // 放在最后是因为它建立得最慢（每帧要跨一次 `BardObservation.Refresh` 与桥推进），
     // 而前面的档必须在同一进程里先量完才能保持基线可比。
     Profile("two-layer decisions", static () => new TwoLayerDecisionScenario())
@@ -150,7 +150,7 @@ static int Run(BenchmarkOptions options, IReadOnlyList<BenchmarkProfile> profile
         return 0;
     }
 
-    // 判定只在基线存在时进行。缺失是**失败**而不是静默通过：静默跳过正是这个门禁原本的毛病。
+    // 判定只在基线存在时进行。缺失是失败而不是静默通过：静默跳过正是这个门禁原本的毛病。
     // 但提示要给出下一步动作，否则新克隆第一次跑只会看到一个没有出路的错。
     if (File.Exists(options.BaselinePath) is false)
     {
@@ -201,7 +201,7 @@ static BenchmarkProfile Profile(string name, Func<IFrameScenario> create)
     Array.Sort(heavySamples);
     var tickNs = 1_000_000_000d / Stopwatch.Frequency;
     // 场景可以在测完之后补自己的判据读数（活动性指标），拿不到就留空。
-    // 这样"无方案率"这类**不是每帧耗时**的量不必挤进纳秒列，也不必为此另开一套测量循环。
+    // 这样"无方案率"这类不是每帧耗时的量不必挤进纳秒列，也不必为此另开一套测量循环。
     var report = scenario as IScenarioReport;
     return new(
         name,
@@ -209,7 +209,7 @@ static BenchmarkProfile Profile(string name, Func<IFrameScenario> create)
         samples.Average() * tickNs,
         Percentile(samples, .95) * tickNs,
         Percentile(samples, .99) * tickNs,
-        // **最大值单列**：审查 §6.5 要求报告"最大观测值"，而 p99 在有界样本上永远看不见尾部。
+        // 最大值单列：审查 §6.5 要求报告"最大观测值"，而 p99 在有界样本上永远看不见尾部。
         samples[^1] * tickNs,
         measurement,
         report?.NoPlanRate,
@@ -405,7 +405,7 @@ static string Markdown(BenchmarkArtifact artifact) => $"""
 {HeavySection(artifact.Profiles)}
 """;
 
-// **高压帧与判据读数单列一段**，理由是审查 §6.5 的两条硬要求：
+// 高压帧与判据读数单列一段，理由是审查 §6.5 的两条硬要求：
 // ① "不能用大量 idle 帧降 p99"——所以高压帧的 p99/max 必须与全体分开报，混进上表就看不见了；
 // ② "分别报……无方案率"——它不是耗时，塞进纳秒列会让那一格失去单位。
 // 只有真的报了读数的档才出现在这里；其余档留空而不是写 0，0 是一个会被误读的肯定断言。
@@ -694,15 +694,15 @@ sealed class LookupSource(int statusCount) : ICombatFrameSnapshotSource
     }
 }
 
-// **决策高压帧**：量"决策那一帧有多长"，即两层执行面的每帧成本。
+// 决策高压帧：量"决策那一帧有多长"，即两层执行面的每帧成本。
 //
-// 这一档量的是**每帧真的做了一次决策**的那些帧有多长，而不是所有帧的平均——后者会被
+// 这一档量的是每帧真的做了一次决策的那些帧有多长，而不是所有帧的平均——后者会被
 // 大量 idle 帧摊平，正是审查明令禁止的报法。所以场景声明 `IsHeavyFrame`，
 // `Profile(...)` 把两套分布分开统计。
 //
 // 夹具就是生产那条链：`HeadlessCombatHarness` 出帧 → `BardTwoLayerResolver` 把帧投影成
 // `PlannerState` → L2 位策略（包里嵌入的那份 `directive-policy.txt`）→ L1 为目录里每个合法候选
-// 精确算一次 Gain（直伤 × 四张事实表 + DoT 差分 + 灵魂之声机会成本）→ 取最大。**没有搜索**，
+// 精确算一次 Gain（直伤 × 四张事实表 + DoT 差分 + 灵魂之声机会成本）→ 取最大。没有搜索，
 // 所以这一档不再有"跑多少节点由计算时钟决定"那种与环境速度强相关的分配，`B/frame` 是确定量，
 // 已经进了分配门禁（`SpeedBoundProfile` 的豁免随之取消）。
 //
@@ -739,7 +739,7 @@ sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenar
     public TwoLayerDecisionScenario()
     {
         _harness.NowMs = 3_000;
-        // **必须配动作表**：复唱组充能从这张表读，表空时每组都是"未知 + 零充能"，
+        // 必须配动作表：复唱组充能从这张表读，表空时每组都是"未知 + 零充能"，
         // `IsLegal` 以 "no charge left in the recast group" 拒掉一切，候选域为空。
         _harness.ConfigureActions([.. BardActions.Catalog.Entries.Select(entry => new ActionSamplerEntry(
             entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution))]);
@@ -778,7 +778,7 @@ sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenar
     // 是因为耗时用来自证自己，而决策点数是这次调用真的做了工作的证据。
     public bool IsHeavyFrame => _heavy;
 
-    // 无方案率：**只统计高压帧**（GCD 真的转好的那些帧）里 L1 一个候选都挑不出来的比例。
+    // 无方案率：只统计高压帧（GCD 真的转好的那些帧）里 L1 一个候选都挑不出来的比例。
     // 拿全体帧当分母会把"GCD 还在转、本来就不能出手"的一百多个快帧也算成失败，
     // 读数会恒定在 98%，看不出真正的缺口。
     public double? NoPlanRate => _heavyCalls == 0
@@ -817,7 +817,7 @@ sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenar
 
     private void Publish(CombatFrame frame)
     {
-        // **把执行窗口填实**：裸帧的 `GcdRemainingMs` / `AnimationLockRemainingMs` 是"读不到"，
+        // 把执行窗口填实：裸帧的 `GcdRemainingMs` / `AnimationLockRemainingMs` 是"读不到"，
         // 投影把读不到一律写成未知，`IsLegal` 于是拒绝一切需要 GCD 的动作。这里按真实的 60 fps
         // 节奏推进：每 156 帧（2 500 ms）GCD 转好一次，其余帧如实地报"还在转"。
         // 如果每帧都填 0，每一帧都会交出 GCD——那不是线上形状，量出来的是"每 16 ms 打一发"。
@@ -900,7 +900,7 @@ sealed class ReplacementScenario : IFrameScenario
 }
 
 sealed record BenchmarkArtifact(DateTimeOffset Utc, int WarmupFrames, int MeasurementFrames, string Runtime, string? TieredPgo, bool ServerGc, IReadOnlyList<BenchmarkProfile> Profiles);
-// `MaxNanoseconds`、`Samples`、`NoPlanRate`、`Note` 是 R3.2 加的**报告**字段：
+// `MaxNanoseconds`、`Samples`、`NoPlanRate`、`Note` 是 R3.2 加的报告字段：
 // 审查 §6.5 要求"报告样本数、预热、GC、JIT、系统配置和最大观测值"，还要求单独报"无方案率"。
 // 它们都不参与 `Compare`（门禁只比 `BytesPerFrame`，耗时不可跨机器当阈值），
 // 所以给它们默认值、不写进基线文件——基线里多一列就多一处需要维护的伪阈值。
@@ -918,7 +918,7 @@ sealed record BenchmarkProfile(
     double HeavyP99Nanoseconds = 0,
     double HeavyMaxNanoseconds = 0);
 
-// 场景可以在 `Frame()` 之外额外报一两个**判据读数**（如"这一帧没有可用方案"）。
+// 场景可以在 `Frame()` 之外额外报一两个判据读数（如"这一帧没有可用方案"）。
 // 用可选接口而不是给 `IFrameScenario` 加成员：只读分配的那 13 档没有这些概念，
 // 强迫它们各写一个空实现只会让接口变成噪声。
 interface IScenarioReport
@@ -937,7 +937,7 @@ interface IScenarioFrameClass
     bool IsHeavyFrame { get; }
 }
 
-// 基线文件的形状：只有 `name` 与 `bytesPerFrame`，**不留耗时**——耗时不可跨机器或跨次直接当阈值。
+// 基线文件的形状：只有 `name` 与 `bytesPerFrame`，不留耗时——耗时不可跨机器或跨次直接当阈值。
 // `note` 是文件自带的人读说明：写回时原样保留（由调用方读出来传进来），不从代码里另造一份。
 sealed record BaselineFile(string? Note, IReadOnlyList<BaselineProfile> Profiles)
 {

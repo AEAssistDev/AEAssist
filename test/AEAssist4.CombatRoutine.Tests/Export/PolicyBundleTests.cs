@@ -8,7 +8,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 交付单元的门禁（P6）：bundle 必须**可拒绝**——候选空间变了、权重长度变了，
+/// 交付单元的门禁（P6）：bundle 必须可拒绝——候选空间变了、权重长度变了，
 /// 都要在"打得出一套看起来变笨的循环"之前炸掉。P2 那次换权重事故就没有这道闸。
 /// </summary>
 public class PolicyBundleTests

@@ -7,7 +7,7 @@ using AEAssist4.Simulator.DalamudMock;
 using Xunit;
 // 两个同名枚举的数值不一样，不能混：Contracts 那个是 catalog 声明（Gcd/Ogcd/Item/Potion/Virtual），
 // MemApi 那个是提交时告诉宿主的种类（Action/Item/Potion）。本文件里裸的 `ActionKind` 指的是 Contracts 那个，
-// 所以下面**只起别名**、不引 `using AEAssist4.Framework.MemApi;`——那个命名空间一进来，裸名就歧义了。
+// 所以下面只起别名、不引 `using AEAssist4.Framework.MemApi;`——那个命名空间一进来，裸名就歧义了。
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
@@ -18,7 +18,7 @@ public class SimulatedSkillTableTests
     [Fact]
     public void ConditionsCarryTheirOperand()
     {
-        // 量谱那两条现在是**字段化**的通用条件：`SongActive()` 就是"活动歌字段 ≠ 0"，
+        // 量谱那两条现在是字段化的通用条件：`SongActive()` 就是"活动歌字段 ≠ 0"，
         // `ActiveSongIs(x)` 就是"活动歌字段 = x"。职业枚举不再进词汇。
         var songActive = SimulatedSkillCondition.SongActive();
         Assert.Equal(SimulatedConditionKind.GaugeNotEquals, songActive.Kind);
@@ -36,9 +36,9 @@ public class SimulatedSkillTableTests
         Assert.Equal(80, gauge.Value);
     }
 
-    // 这条只钉**等级门把三个读数整体翻面**（锁定 → 解锁）。名字以前叫
+    // 这条只钉等级门把三个读数整体翻面（锁定 → 解锁）。名字以前叫
     // `LevelGateMakesLockedDistinguishableFromNotDeclared`，claim 比断言大：三个读在
-    // "锁着"与"没这条"两种情形下**同时**是 false，它绿不绿都区分不出来那两件事。
+    // "锁着"与"没这条"两种情形下同时是 false，它绿不绿都区分不出来那两件事。
     // "锁着 ≠ 没这条"由 `UndeclaredActionIsNotTheSameAnswerAsLocked`（帧上按 `Availability`
     // + `IsUnlocked` 的组合断言）与 `UpgradeFormIsLockedBelowItsOwnLevel` 负责，不在这里重复。
     [Fact]
@@ -75,11 +75,11 @@ public class SimulatedSkillTableTests
         Assert.Equal(16495u, world.CheckActionChange(97));   // 到门解析成升级形态
     }
 
-    // "表里有、但还没学会" 与 "不在表里" 必须分辨得开。光断言 `IsUnlocked` 为 false 两者**同时成立**，
-    // 把它们塌成一回事照样绿——所以这条也在**帧**上按 `Availability` + `IsUnlocked` 的组合断言，
+    // "表里有、但还没学会" 与 "不在表里" 必须分辨得开。光断言 `IsUnlocked` 为 false 两者同时成立，
+    // 把它们塌成一回事照样绿——所以这条也在帧上按 `Availability` + `IsUnlocked` 的组合断言，
     // 与 `UndeclaredActionIsNotTheSameAnswerAsLocked` 用的是同一对读数。
     //
-    // 比那条多一层：解析**已经**落到升级形态 16495 上了（替换门开着），但那一形态自己的等级门还关着。
+    // 比那条多一层：解析已经落到升级形态 16495 上了（替换门开着），但那一形态自己的等级门还关着。
     // 也就是"替换门"与"学会门"是两件事，前者开了不蕴含后者满足——低等级下最难看清的正是这一格。
     [Fact]
     public void UpgradeFormIsLockedBelowItsOwnLevel()
@@ -119,7 +119,7 @@ public class SimulatedSkillTableTests
 
     // 等级门只决定"这条边走不走"，不改变链的结构：一条互指的边在门以下不会死循环。
     //
-    // 环取**奇数**长度（97 → 98 → 99 → 97）：`ReplacementChainLimit` 是 4，与环长互质，于是"门开着"
+    // 环取奇数长度（97 → 98 → 99 → 97）：`ReplacementChainLimit` 是 4，与环长互质，于是"门开着"
     // 与"门被忽略"必然落在不同 id 上。偶数环（97 ↔ 98）做不到——4 步正好绕回起点，门开着与门没了
     // 返回同一个值，两条断言在改动前后都绿，等于什么都没钉。
     [Fact]
@@ -136,25 +136,25 @@ public class SimulatedSkillTableTests
         var below = world.CheckActionChange(97);
         Assert.Equal(97u, below);   // 门以下一步都不走
 
-        // 门以上会走，然后撞上既有防环逻辑停下。**重点是它终止**（不死循环，调用有返回就是证据）；
+        // 门以上会走，然后撞上既有防环逻辑停下。重点是它终止（不死循环，调用有返回就是证据）；
         // 最终落在链上哪个 id 由既有防环语义定，所以这里只断言它落在链上——不去钉死那个实现细节。
         world.SetPlayerLevel(90);
         var above = world.CheckActionChange(97);
         Assert.Contains(above, new[] { 97u, 98u, 99u });
 
-        // 但"门开着"与"门以下"必须**不同**：这一条才是钉住门的那一句。判定恒假（门被忽略）或恒真
+        // 但"门开着"与"门以下"必须不同：这一条才是钉住门的那一句。判定恒假（门被忽略）或恒真
         // （门恒关）时，上下两个答案都会撞成一个值，这条就红——两种改法都实测过。
         Assert.NotEqual(below, above);
     }
 
-    // 诗人链（`SimulatedActionSpecs.BardDefaults` 的 16495 那条）走的是 `Declare` 里的**规范边**
+    // 诗人链（`SimulatedActionSpecs.BardDefaults` 的 16495 那条）走的是 `Declare` 里的规范边
     // （`CanonicalId → ActionId`，`SimulatedCombatWorld.cs:414`），不是显式边那条分支。所以门必须也落在
-    // 规范边上：合成用例里的 `Gcd(97)` 不写门是**刻意**的（它只钉"规范边这条分支会不会走门"本身），
+    // 规范边上：合成用例里的 `Gcd(97)` 不写门是刻意的（它只钉"规范边这条分支会不会走门"本身），
     // 而真表里"每条边都自带门"由另一条不变式测试钉死——`BardDefaults` 的 16495 那条一旦把
     // `ReplacementMinLevel` 拿掉，`EveryBardEdgeCarriesItsOwnGate` 会当场红，诗人链退不回老毛病。
     //
-    // 这个合成用例**不需要** `Gcd(97)` 进表：门关着时解析停在 97，而它只看 `CheckActionChange` 的返回值，
-    // 不碰"查表查不到"那一步。**真表里低级形态必须进表**——门槛以下解析停在原形态，原形态不在表里的话
+    // 这个合成用例不需要 `Gcd(97)` 进表：门关着时解析停在 97，而它只看 `CheckActionChange` 的返回值，
+    // 不碰"查表查不到"那一步。真表里低级形态必须进表——门槛以下解析停在原形态，原形态不在表里的话
     // 帧会把"还没学会"答成 `NotDeclared`（"根本没这东西"），正是本文件不许塌的那一处
     // （`UndeclaredActionIsNotTheSameAnswerAsLocked`）。
     [Fact]
@@ -172,10 +172,10 @@ public class SimulatedSkillTableTests
         Assert.Equal(16495u, world.CheckActionChange(97));   // 到门走规范边解析成升级形态
     }
 
-    // design.md 那张三行表的可验收产物，逐行钉在**帧**上（`Availability` + `IsUnlocked` 的组合，
+    // design.md 那张三行表的可验收产物，逐行钉在帧上（`Availability` + `IsUnlocked` 的组合，
     // 以及作者的 `ActionBlockedBy` 报什么）。
     //
-    // 光断言 `world.IsUnlocked(...)` 是不够的：两个情形的**共同**答案就是 false，把"不在表里"与
+    // 光断言 `world.IsUnlocked(...)` 是不够的：两个情形的共同答案就是 false，把"不在表里"与
     // "在表里但等级不够"塌成一回事，那种断言照样绿。分辨它们靠的是帧上这两位的组合。
     [Fact]
     public void UndeclaredActionIsNotTheSameAnswerAsLocked()
@@ -193,7 +193,7 @@ public class SimulatedSkillTableTests
         };
         var states = new ActionStateSnapshot[entries.Length];
 
-        // 第一行：在表里、等级不够 → 条目**可用**（表里有）但没解锁，作者侧报 Locked。
+        // 第一行：在表里、等级不够 → 条目可用（表里有）但没解锁，作者侧报 Locked。
         // 帧是手工搭的：只填动作分区（就是上面 `TryCopyActionStates` 那一套），其余留默认——
         // `ActionBlockedBy` 只看动作条目，索引为空时它会回退线扫。
         world.SetPlayerLevel(50);
@@ -204,7 +204,7 @@ public class SimulatedSkillTableTests
         Assert.False(lockedFrame.ActionStates.Span[0].IsUnlocked);
         Assert.Equal(ActionBlockReason.Locked, FrameQuery.ActionBlockedBy(lockedFrame, entries[0].Key));
 
-        // 第二行：从未声明 → 整条报"读不到"，`IsUnlocked` 是"读不到"（null，**不是** false），作者侧报 NotDeclared。
+        // 第二行：从未声明 → 整条报"读不到"，`IsUnlocked` 是"读不到"（null，不是 false），作者侧报 NotDeclared。
         Assert.Equal(Availability.Unavailable, lockedFrame.ActionStates.Span[1].Availability);
         Assert.Null(lockedFrame.ActionStates.Span[1].IsUnlocked);
         Assert.Equal(ActionBlockReason.NotDeclared, FrameQuery.ActionBlockedBy(lockedFrame, entries[1].Key));
@@ -216,7 +216,7 @@ public class SimulatedSkillTableTests
         Assert.Equal(Availability.Available, unlockedFrame.ActionStates.Span[0].Availability);
         Assert.True(unlockedFrame.ActionStates.Span[0].IsUnlocked);
         Assert.Equal(ActionBlockReason.None, FrameQuery.ActionBlockedBy(unlockedFrame, entries[0].Key));
-        // 未声明那一档**不随等级变**：它压根不在表里，90 级也不在。
+        // 未声明那一档不随等级变：它压根不在表里，90 级也不在。
         Assert.Equal(ActionBlockReason.NotDeclared, FrameQuery.ActionBlockedBy(unlockedFrame, entries[1].Key));
     }
 
@@ -277,7 +277,7 @@ public class SimulatedSkillTableTests
         Assert.True(world.IsReady(7404));
     }
 
-    // 空量谱必须判成"不满足"，而且**不能抛**。判定读量谱一律走"先判非空"，因为 `Bard` 是 `BardGauge?`：
+    // 空量谱必须判成"不满足"，而且不能抛。判定读量谱一律走"先判非空"，因为 `Bard` 是 `BardGauge?`：
     // `_gauge.Bard.ActiveSong` 编译不过（`Nullable<T>` 不提升成员访问），而 `_gauge.Bard!.Value.ActiveSong`
     // 在槽位为空时抛 `InvalidOperationException`——两种都不是"不满足"这个答案。
     // 更要紧的是同口径：ACR 自己读量谱写的是 `frame.JobGauge?.Bard is { } gauge`，模拟器在不同的形状上
@@ -289,7 +289,7 @@ public class SimulatedSkillTableTests
         world.Declare(SimulatedActionSpec.Ogcd(7404) with { Preconditions = [SimulatedSkillCondition.SongActive()] });
         world.Declare(SimulatedActionSpec.Ogcd(7409) with { Preconditions = [SimulatedSkillCondition.ActiveSongIs(BardSong.WanderersMinuet)] });
         world.Declare(SimulatedActionSpec.Ogcd(16496) with { Preconditions = [SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 20)] });
-        // Kind 仍是 Bard，但**槽位是 null**（宿主拿不到这一份量谱时的形状）。
+        // Kind 仍是 Bard，但槽位是 null（宿主拿不到这一份量谱时的形状）。
         world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, null));
 
         Assert.False(world.IsReady(7404));
@@ -297,12 +297,12 @@ public class SimulatedSkillTableTests
         Assert.False(world.IsReady(16496));
     }
 
-    // `OwnsStatus` 的**源头那一半**：只有"玩家自己挂上去的"才算自己有。这一条不是锦上添花——
+    // `OwnsStatus` 的源头那一半：只有"玩家自己挂上去的"才算自己有。这一条不是锦上添花——
     // ACR 侧的对偶（`FrameQuery.cs:105` 的 `candidate.SourceObjectId == player`）是带源头检查的，
-    // 模拟器要是少判这一半就比 ACR **更宽松**：本来不该可用的技能会变成可用，而且没有任何东西会红。
+    // 模拟器要是少判这一半就比 ACR 更宽松：本来不该可用的技能会变成可用，而且没有任何东西会红。
     //
     // 三档都要走一遍。空状态表那两档（`PreconditionFailureNamesItsOperand` 与下面各条）行使到的只有
-    // `false`，光靠它们把这一半删掉也照样绿——所以这里必须**造出**"挂在玩家身上"这条状态。
+    // `false`，光靠它们把这一半删掉也照样绿——所以这里必须造出"挂在玩家身上"这条状态。
     // 中间与末尾两档还顺带钉住"读不到施加者"（null）不算"自己有"：不知道是谁挂的，就不能当作是自己的。
     [Fact]
     public void OwnsStatusRequiresThePlayerAsTheSource()
@@ -317,7 +317,7 @@ public class SimulatedSkillTableTests
         world.SetStatuses([new StatusSnapshot(playerObjectId, 3861, playerObjectId, 20_000, 1)]);
         Assert.True(world.IsReady(7409));
 
-        // 同一个状态 id、同样挂在玩家身上，但施加者是**别人** → 不满足。
+        // 同一个状态 id、同样挂在玩家身上，但施加者是别人 → 不满足。
         world.SetStatuses([new StatusSnapshot(playerObjectId, 3861, someoneElse, 20_000, 1)]);
         Assert.False(world.IsReady(7409));
 
@@ -326,7 +326,7 @@ public class SimulatedSkillTableTests
         Assert.False(world.IsReady(7409));
     }
 
-    // `SongRemainingMs` 是 long，阈值 `Value` 是 int：比的时候把阈值提升，**不许把读数窄化**。
+    // `SongRemainingMs` 是 long，阈值 `Value` 是 int：比的时候把阈值提升，不许把读数窄化。
     // 窄化会把超出 int 范围的读数读成负数，"歌还剩很久"这种声明就直接判反了。
     [Fact]
     public void PreconditionComparesSongRemainingInFullWidth()
@@ -341,7 +341,7 @@ public class SimulatedSkillTableTests
         Assert.True(world.IsReady(7404));
     }
 
-    // 失败原因要指名**是哪一条前提**（design.md 的可读性要求）：只报笼统的"不就绪"分不出
+    // 失败原因要指名是哪一条前提（design.md 的可读性要求）：只报笼统的"不就绪"分不出
     // "前提挡的"与"复唱没走完"，而这两件事的处置完全不同。渲染一律带载荷——歌名、状态 id、阈值都要在场，
     // 只打一个数字或者只打一个下标，看的人还得回去翻声明。
     [Fact]
@@ -371,7 +371,7 @@ public class SimulatedSkillTableTests
 
     // 验收口径：跑满级 ACR 是主用例，所以 100 级下整套 catalog 必须全部解锁。
     //
-    // 这条同时是**低级形态必须进表**的理由：`ResolveActionId` 在替换门以下会停在原形态，原形态不在
+    // 这条同时是低级形态必须进表的理由：`ResolveActionId` 在替换门以下会停在原形态，原形态不在
     // 表里，帧就会把"这个技能你现在有"答成 `NotDeclared`——那不是"还没学会"，是"根本没这东西"。
     [Fact]
     public void MaxLevelUnlocksEveryCatalogEntry()
@@ -387,16 +387,16 @@ public class SimulatedSkillTableTests
         }
     }
 
-    // 反向的那一半（表 ⊆ catalog）**随手写包一起删掉了**：那条断的是"技能表里每一行都有某个包的
+    // 反向的那一半（表 ⊆ catalog）随手写包一起删掉了：那条断的是"技能表里每一行都有某个包的
     // catalog 对应"，可旧手写包把 1-100 的全部替换源/工具动作都声明了一遍，AI 包只声明 100 级形态
     // （`heavy-shot` 这类替换源与 `head-graze` 这类它不用的工具动作都不在它的 catalog 里）。技能表是
-    // **环境**那一份、按 1-100 替换链声明，条目本来就比单个包的 catalog 多——所以"表 ⊆ catalog"
+    // 环境那一份、按 1-100 替换链声明，条目本来就比单个包的 catalog 多——所以"表 ⊆ catalog"
     // 不再是真命题。真正会漂的方向（catalog 里的 key/id 在表里找不到）由
     // `MaxLevelUnlocksEveryCatalogEntry` 与 `SimulatedActionKeyTableTests` 两处继续钉。
 
-    // 表形状的**可执行不变式**（Task 4 的裁决）。`ResolveActionId` 只按边上的 `ReplacementMinLevel`
-    // 判，**不看升级形态自己的 `Level`**；spec `:51` 要求"解析 SHALL NOT 落在当前等级还没学会的形态上"，
-    // 今天这条成立**只因为**表里每条链都恰好把两者设成同一个值。`ReplacementMinLevel` 默认 0（=无条件），
+    // 表形状的可执行不变式（Task 4 的裁决）。`ResolveActionId` 只按边上的 `ReplacementMinLevel`
+    // 判，不看升级形态自己的 `Level`；spec `:51` 要求"解析 SHALL NOT 落在当前等级还没学会的形态上"，
+    // 今天这条成立只因为表里每条链都恰好把两者设成同一个值。`ReplacementMinLevel` 默认 0（=无条件），
     // 于是将来有人只写 `canonicalId:` 不写门，spec 就被静默违反，而没有任何别的东西会红。
     //
     // 所以在这里把"边必须自带门、且门不低于该形态的学会等级"钉成数据断言——不去改 `ResolveActionId`
@@ -417,7 +417,7 @@ public class SimulatedSkillTableTests
         }
     }
 
-    // 一条边**只有一个源头**：`Declare` 按 `CanonicalId` 建规范边、按 `ReplacementInto` 建显式边，
+    // 一条边只有一个源头：`Declare` 按 `CanonicalId` 建规范边、按 `ReplacementInto` 建显式边，
     // 两边都写会让同一条边有两个可能各自变得不一致的源头。这条不变式只写在 `Declare` 的注释里
     // （"仓库里没有一条规格同时带……"），这里把它变成表上的断言，`Declare` 里另有一道当场抛的守卫。
     [Fact]
@@ -427,7 +427,7 @@ public class SimulatedSkillTableTests
             spec => spec.CanonicalId != 0 && spec.ReplacementInto != 0);
     }
 
-    // 上面那条断的是**表**；这条断的是 `Declare` 本身对**任何**输入都挡得住（表将来换了也一样）。
+    // 上面那条断的是表；这条断的是 `Declare` 本身对任何输入都挡得住（表将来换了也一样）。
     // 两条边共用同一个 `ReplacementMinLevel`，两处都写就是"同一条边两个源头"。
     [Fact]
     public void DeclareRejectsARowCarryingBothEdgeKinds()
@@ -437,15 +437,15 @@ public class SimulatedSkillTableTests
             world.Declare(SimulatedActionSpec.Gcd(97, canonicalId: 100, replacementInto: 98)));
     }
 
-    // 裁决 2 的**行为半边**：门以下，低级形态不仅要"行在表里"，而且要**真的查得到**。
+    // 裁决 2 的行为半边：门以下，低级形态不仅要"行在表里"，而且要真的查得到。
     //
-    // 行存在（表长断言）与 `Level`（等级表断言）各自都被别的测试钉着，但"这两者合起来在**真实表**上
+    // 行存在（表长断言）与 `Level`（等级表断言）各自都被别的测试钉着，但"这两者合起来在真实表上
     // 给出什么答案"没有任何测试直接盯着——而这正是 spec 禁止塌陷的那一处：75 级下 97 必须解析成
-    // 97 **且** 97 在表里，帧上答 `Available`、作者侧报 `None`（不是 `NotDeclared`，那是"根本没这东西"）。
-    // 少了 `Gcd(97)` 那一行，这两个答案里没有一个是对的，而**没有任何东西会红**。
+    // 97 且 97 在表里，帧上答 `Available`、作者侧报 `None`（不是 `NotDeclared`，那是"根本没这东西"）。
+    // 少了 `Gcd(97)` 那一行，这两个答案里没有一个是对的，而没有任何东西会红。
     //
     // `MaxLevelUnlocksEveryCatalogEntry` 盖不到这里：100 级下 97 解析成 16495（替换门开着），
-    // 于是 97 这个 id 永远不会被查到——它的 `Level` 缺席与否都答"已解锁"。所以这条必须**在门以下**跑。
+    // 于是 97 这个 id 永远不会被查到——它的 `Level` 缺席与否都答"已解锁"。所以这条必须在门以下跑。
     [Fact]
     public void BelowTheGateTheLowLevelFormIsStillDeclared()
     {
@@ -482,9 +482,9 @@ public class SimulatedSkillTableTests
         Assert.Equal(ActionBlockReason.None, FrameQuery.ActionBlockedBy(atGate, entries[0].Key));
     }
 
-    // 五条 trait 驱动的替换链，逐条在**门的两侧**断言一次（design 第八节验收口径第 2 条）。
+    // 五条 trait 驱动的替换链，逐条在门的两侧断言一次（design 第八节验收口径第 2 条）。
     //
-    // 表的形状（Task 4 的裁决）：一条边**只有一个源头**——升级形态用 `CanonicalId` 指回低级形态，
+    // 表的形状（Task 4 的裁决）：一条边只有一个源头——升级形态用 `CanonicalId` 指回低级形态，
     // 学会门与替换门都写在升级形态上；低级形态是一条不带边的普通条目。所以这里断言的是
     // "升级形态指回低级 id、它的 `Level` 与 `ReplacementMinLevel` 都等于门"，外加
     // "低级形态自己不带边"——两边都写会让同一条边有两个可能各自变得不一致的源头，那正是要防的。
@@ -499,14 +499,14 @@ public class SimulatedSkillTableTests
         AssertUpgrade(110, 36975, 92);   // Bloodletter Mastery
 
         // 92 级只升级 Bloodletter（Enhanced Bloodletter 只加充能层数），Rain of Death 一直是它自己。
-        // 这是**负向断言**——`BardActions.cs` 给它标 `RequiresReplacementResolution` 只是"宿主侧要走
+        // 这是负向断言——`BardActions.cs` 给它标 `RequiresReplacementResolution` 只是"宿主侧要走
         // `GetAdjustedActionId`"的提示，不等于它有等级升级边。本表的边只从升级形态的 `CanonicalId` 来，
         // 所以"顺手给 117 补一条链"会表现为某一条的 `CanonicalId == 117`，两处一起断言才钉得住。
         Assert.Equal(0u, Spec(117).ReplacementInto);
         Assert.DoesNotContain(SimulatedActionSpecs.BardDefaults, spec => spec.CanonicalId == 117);
     }
 
-    // 等级表逐条钉住（全部**多源一致**）：1 级 Heavy Shot 到 100 级 Radiant Encore。
+    // 等级表逐条钉住（全部多源一致）：1 级 Heavy Shot 到 100 级 Radiant Encore。
     // 表长也一并钉：等于这张表的行数，也就是"两个包的 catalog 里那 40 个动作一个不多一个不少"。
     [Fact]
     public void EveryEntryCarriesItsSourcedLevel()
@@ -529,11 +529,11 @@ public class SimulatedSkillTableTests
             Assert.Equal(level, Spec(id).Level);
     }
 
-    // 复唱与充能逐条钉住。这十一条是**真机值（多源一致）**。
+    // 复唱与充能逐条钉住。这十一条是真机值（多源一致）。
     //
-    // 其余 oGCD 与道具一律保持 `OgcdRecastMs` / `ItemRecastMs` 这两条**约定**值：仓库里没有数据源
+    // 其余 oGCD 与道具一律保持 `OgcdRecastMs` / `ItemRecastMs` 这两条约定值：仓库里没有数据源
     // （Action 表要经 `IDataManager`，模拟环境里是物理墙），给约定值比编一份"看起来像游戏数据"的假表要好。
-    // 复唱/充能：**官方 Job Guide 7.5**（2026-10-20 校对）把以前"没有数据源"的约定档逐条补上了——
+    // 复唱/充能：官方 Job Guide 7.5（2026-10-20 校对）把以前"没有数据源"的约定档逐条补上了——
 // Nature's Minne 120s、Repelling Shot 30s、六个职能技能（Second Wind / Arm's Length 120s，
 // Head / Foot / Leg Graze 30s，Peloton 5s）。歌的 120s 与 Pitch Perfect 的 1000ms 是真机实测。
     // GCD 的 2500ms 是 `SimulatedActionSpecs.GcdRecastMs` 的既有约定。
@@ -585,12 +585,12 @@ public class SimulatedSkillTableTests
     }
 
     // 前提逐条钉住（对着客户端说明核过的七条）。
-    // 取材规则：**只声明 ACR 自己也判的那些**——真机上没有"能不能放"的门的动作一律不加前提，加了就是无中生有。
+    // 取材规则：只声明 ACR 自己也判的那些——真机上没有"能不能放"的门的动作一律不加前提，加了就是无中生有。
     //
-    // 这里钉的是**声明本身**，不是判定结果：少挂一条这条动作就比 ACR 更宽松，而且没有任何别的东西会红。
-    // `refulgent-arrow` / `shadowbite` 那两条是"鹰眼**或**纷乱箭"——只判鹰眼会让"纷乱箭→辉煌箭"这条
+    // 这里钉的是声明本身，不是判定结果：少挂一条这条动作就比 ACR 更宽松，而且没有任何别的东西会红。
+    // `refulgent-arrow` / `shadowbite` 那两条是"鹰眼或纷乱箭"——只判鹰眼会让"纷乱箭→辉煌箭"这条
     // 真机联动在模拟器里永远走不到（客户端说明原文："发动条件：鹰眼或纷乱箭状态中"）。
-    // **不为了让它变绿而删前提，也不为了让它变真而编一个状态出来。**
+    // 不为了让它变绿而删前提，也不为了让它变真而编一个状态出来。
     [Fact]
     public void PreconditionsMatchTheSourcedTable()
     {
@@ -616,8 +616,8 @@ public class SimulatedSkillTableTests
     // ── 世界状态初始化面：把场景铺到战斗中途（Task 7）────────────────────
     //
     // 没有这一面，场景只能从"开场那一秒"推演，于是所有以"爆发刚打完 / 打了一会儿之后"为前提的
-    // 规则在模拟器里根本摆不出来。已过去量**必须能指定**：它是"爆发刚打完"与"打完 20 秒之后"
-    // 之间**唯一**的区别，而这两件事在"哪些技能就绪"上是相反的答案。
+    // 规则在模拟器里根本摆不出来。已过去量必须能指定：它是"爆发刚打完"与"打完 20 秒之后"
+    // 之间唯一的区别，而这两件事在"哪些技能就绪"上是相反的答案。
 
     [Fact]
     public void SetupCanParkAnActionMidRecast()
@@ -669,7 +669,7 @@ public class SimulatedSkillTableTests
         Assert.Equal(15_000f, world.GetCooldownMs(110));
     }
 
-    // 道具那侧的读数在 `_itemRecasts`（帧的药水条目也读它）。它的"转好了"是**不留记录**，
+    // 道具那侧的读数在 `_itemRecasts`（帧的药水条目也读它）。它的"转好了"是不留记录，
     // 不是留一条"剩余 0"的记录——留着的话 `RecastActive` 与"剩余 0"两个读数会互相打架。
     [Fact]
     public void SetupCanParkAnItemMidRecast()
@@ -696,7 +696,7 @@ public class SimulatedSkillTableTests
         Assert.Equal(0f, ready.RecastRemainingMs);
     }
 
-    // 铺的是**状态**，不是**历史**：世界不会因此声称这个动作被提交过。于是基于历史的读数
+    // 铺的是状态，不是历史：世界不会因此声称这个动作被提交过。于是基于历史的读数
     //（ACR 侧的 `FrameQuery.RecentlyUsedAction`）在铺出来的环境里读不到那一段——这是可预期的差异，
     // 记在 `AGENTS.md` 里。
     [Fact]
@@ -740,8 +740,8 @@ public class SimulatedSkillTableTests
     // ── 状态施加：带条件的列表（量谱与推演变更 Task 1）────────────────────
     //
     // 状态从"一个动作至多挂一条"升成"一份可带条件的列表"。两个已经查实的需要：
-    // Iron Jaws 要**同时刷新毒与风两条 DoT**（ACR 的 `GcdDotRules.IronJawsRefreshDue` 要求两条都在），
-    // Apex Arrow 的 Blast Arrow Ready **只在灵魂之声 ≥ 80 时授予**。条件判定复用世界既有的 `ConditionMet`
+    // Iron Jaws 要同时刷新毒与风两条 DoT（ACR 的 `GcdDotRules.IronJawsRefreshDue` 要求两条都在），
+    // Apex Arrow 的 Blast Arrow Ready 只在灵魂之声 ≥ 80 时授予。条件判定复用世界既有的 `ConditionMet`
     // ——与可用性前提是同一份，不另写一遍。
 
     // 三个量谱夹具，与既有的 `NoSong`（"可用性前提"一节）一起供本文件后续任务共用，定义一次。
@@ -771,7 +771,7 @@ public class SimulatedSkillTableTests
         Assert.True(OwnsStatus(world, 1, 3861));
     }
 
-    // Apex Arrow → Blast Arrow Ready 的形状：条件只管**这条状态挂不挂**，不管动作成不成功
+    // Apex Arrow → Blast Arrow Ready 的形状：条件只管这条状态挂不挂，不管动作成不成功
     // ——灵魂之声不够时动作照打（它自己的前提是 ≥ 20，那是另一回事），状态不挂。
     [Fact]
     public void ConditionedStatusIsGatedByItsOwnCondition()
@@ -807,7 +807,7 @@ public class SimulatedSkillTableTests
         Assert.True(OwnsStatus(world, 7, 1201));
     }
 
-    // `RefreshOnly`：目标身上**没有**这条状态时不施加，已经有才刷新。Iron Jaws 就是这一档
+    // `RefreshOnly`：目标身上没有这条状态时不施加，已经有才刷新。Iron Jaws 就是这一档
     // （真机只续已有的狂风蚀箭/烈毒咬箭，没有的那条不铺）。以前没有这一档，模拟器给"没 DoT 时打 Iron Jaws"
     // 白送两条 45 秒 DoT，训练出来的策略把它学成了起手，而真机上那一发只有 100 威力（设计文档 §29.5）。
     [Fact]
@@ -843,9 +843,9 @@ public class SimulatedSkillTableTests
         Assert.False(OwnsStatus(world, 7, 1201));
     }
 
-    // DoT 是**两份快照**：增伤倍率之外，暴击/直击的发动率也在施加那一刻锁住。
+    // DoT 是两份快照：增伤倍率之外，暴击/直击的发动率也在施加那一刻锁住。
     // 真机上战斗之声（141，+20% 直击）里挂上去的 DoT，buff 到期之后每跳仍然吃这 20%。
-    // 判据用两个世界的**比值**而不是绝对数：唯一差别是挂 DoT 时有没有战斗之声。
+    // 判据用两个世界的比值而不是绝对数：唯一差别是挂 DoT 时有没有战斗之声。
     // 7 跳全吃 = 1.05（新行为）；只有前 6 跳吃 = 1.0429（旧的"每跳按当下率重判"）。
     [Fact]
     public void DotTicksKeepTheHitRatesSnapshottedWhenTheDotWasApplied()
@@ -918,7 +918,7 @@ public class SimulatedSkillTableTests
             true, true, false, true, hp, hp, null, null, null), "Training Dummy");
 
     // 世界的 `OwnsStatus(uint)` 是私有的（条件判定内部用）。测试要问"某对象身上有某状态"就走公开的
-    // 状态表读数，**不新造读数**。判据：挂载目标是指定对象、状态 id 对上；不查施加者——本文件的用例里
+    // 状态表读数，不新造读数。判据：挂载目标是指定对象、状态 id 对上；不查施加者——本文件的用例里
     // 状态全部由玩家经 `TryUseAction` 施加，施加者恒为玩家（要分施加者的用例在
     // `OwnsStatusRequiresThePlayerAsTheSource`，那边直接铺 `SetStatuses`）。
     private static bool OwnsStatus(SimulatedCombatWorld world, ulong targetObjectId, uint statusId)

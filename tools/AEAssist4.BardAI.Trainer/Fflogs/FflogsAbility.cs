@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 事件里的 `ability`。**`guid` 是游戏内 id**（与 `SimulatedActionSpec.ActionId`／状态 id 同一套数），
+/// 事件里的 `ability`。`guid` 是游戏内 id（与 `SimulatedActionSpec.ActionId`／状态 id 同一套数），
 /// `name` 只是给人看的（随上传客户端的语言变），一切判定只认 `guid`。
 /// </summary>
 public sealed record FflogsAbility
