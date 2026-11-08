@@ -210,7 +210,7 @@ internal static class TwoLayerTrainCommand
             {
                 var (set, parse) = parses[index];
                 var local = new List<DirectiveSample>();
-                var reading = DirectiveDagger.RunRound(parse, set, net, local, probes, hold, holdMs, minDelta);
+                var reading = DirectiveDagger.RunRound(parse, set, net, local, probes, hold, holdMs, minDelta, round);
                 perParse[index] = (reading, local);
             });
 

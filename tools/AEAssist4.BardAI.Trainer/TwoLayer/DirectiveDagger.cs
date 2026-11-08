@@ -56,7 +56,8 @@ public static class DirectiveDagger
         int probes,
         int hold,
         int holdMs,
-        double minDelta)
+        double minDelta,
+        int round = 1)
     {
         var baseProvider = new ModelDirectiveProvider(new BardPlanningKernel(long.MaxValue), net)
         {
@@ -80,7 +81,7 @@ public static class DirectiveDagger
         var baseShortfall = baseReading.BurstWindowShortfall;
         var baseWindows = baseReading.BurstWindowCount;
         var snapshots = baseProvider.Record!;
-        var picked = PickSnapshots(snapshots, probes);
+        var picked = PickSnapshots(snapshots, probes, round);
         var groups = Enum.GetValues<BardDirectiveGroup>()
             .Where(group => group is not BardDirectiveGroup.None)
             .ToArray();
@@ -331,8 +332,17 @@ public static class DirectiveDagger
     /// 采样决策点：一半预算给爆发窗附近，一半仍走均匀 stride。
     /// 均匀抽样几乎落不到窗口前后，而"按住资源等窗"的收益只在窗前后十几秒内兑现，
     /// 于是窗口类决策（burst-window-actions / own-buff-align-share）拿不到标签。
+    ///
+    /// <para>
+    /// **窗口探针要轮转**：一场 150 秒的参考只有 3–4 个爆发窗，而"窗前后"的预算只有
+    /// `probes / 2`（默认 8 探针 = 4 发）。按窗口顺序从第一个开始取，4 发全部落在**第一个窗**的
+    /// 四个偏移上，第二、三、四个窗一个标签都没有——训练于是只学会"开场那次要攒资源"，
+    /// 而这正是 `burst-window-actions` 在 lindwurm 读到 7 的来源（4 个窗里 3 个没攒）。
+    /// 现在把（窗口 × 偏移）摊平，按轮次平移起点：第 r 轮从第 `(r−1) × 窗口预算` 个组合开始取，
+    /// 几轮下来每个窗、每个偏移都被采到，且同一轮的样本仍可逐位复现（无随机数）。
+    /// </para>
     /// </summary>
-    private static List<DirectiveSnapshot> PickSnapshots(List<DirectiveSnapshot> snapshots, int probes)
+    private static List<DirectiveSnapshot> PickSnapshots(List<DirectiveSnapshot> snapshots, int probes, int round)
     {
         if (probes >= snapshots.Count)
             return snapshots;
@@ -344,13 +354,20 @@ public static class DirectiveDagger
         if (windowPicks > 0)
         {
             var windowStarts = FindBurstWindowStarts(snapshots);
-            for (var index = 0; index < windowStarts.Count && picked.Count < windowPicks; index++)
+            var pairs = new List<(long StartMs, long Offset)>(windowStarts.Count * WindowProbeOffsets.Length);
+            for (var index = 0; index < windowStarts.Count; index++)
             {
-                var startMs = windowStarts[index];
-                for (var offset = 0; offset < WindowProbeOffsets.Length && picked.Count < windowPicks; offset++)
+                for (var offset = 0; offset < WindowProbeOffsets.Length; offset++)
+                    pairs.Add((windowStarts[index], WindowProbeOffsets[offset]));
+            }
+
+            if (pairs.Count > 0)
+            {
+                var start = (int)(((long)Math.Max(0, round - 1) * windowPicks) % pairs.Count);
+                for (var step = 0; step < pairs.Count && picked.Count < windowPicks; step++)
                 {
-                    var targetMs = startMs + WindowProbeOffsets[offset];
-                    var snapshot = NearestSnapshot(snapshots, targetMs);
+                    var (startMs, offsetMs) = pairs[(start + step) % pairs.Count];
+                    var snapshot = NearestSnapshot(snapshots, startMs + offsetMs);
                     if (snapshot is not null && !picked.Contains(snapshot))
                         picked.Add(snapshot);
                 }
