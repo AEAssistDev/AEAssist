@@ -25,7 +25,7 @@ namespace AEAssist.ACR.BardAI.Decision;
 public static class DirectiveFeatures
 {
     /// <summary>状态量个数（下标 0..22）。与入包 directive-policy.txt（34 维）保持一致；新增状态量前须同批替换模型。</summary>
-    public const int StateCount = 25;
+    public const int StateCount = 28;
 
     /// <summary>10 个指令组各一格，末尾一格给"填充 GCD"。</summary>
     public const int GainCount = 11;
@@ -91,6 +91,10 @@ public static class DirectiveFeatures
         destination[22] = HasSelf(in state, BardStatusIds.ResonantArrowReady) ? 1f : 0f;
         destination[23] = Fraction(ToNextBurstMs(in state), BurstCycleMs);
         destination[24] = Fraction(ToNextHeartbreakChargeMs(in state), HeartbreakRecastMs);
+        // 自身爆发 buff 的剩余时间（25 猛者、26 战斗之声、27 光明神）：L2 用它判断"现在放 Fire 是否落进窗口"。
+        destination[25] = Fraction(SelfRemainingMs(in state, BardStatusIds.RagingStrikes), BurstBuffDurationMs);
+        destination[26] = Fraction(SelfRemainingMs(in state, BardStatusIds.BattleVoice), BurstBuffDurationMs);
+        destination[27] = Fraction(SelfRemainingMs(in state, BardStatusIds.RadiantFinale), BurstBuffDurationMs);
     }
 
     // 距下一次自身爆发（猛者 101 / 战斗之声 118 / 光明神 25785 三组）的毫秒数；已就绪或未知时为 0。
@@ -213,8 +217,22 @@ public static class DirectiveFeatures
         return best;
     }
 
+    // 自身爆发 buff 的持续时长（猛者 / 战斗之声 20 s，光明神 20 s 同量级）：归一化尺度。
+    private const float BurstBuffDurationMs = 20_000f;
+
     private static bool HasSelf(in PlannerState state, uint statusId) =>
         BardMechanics.IndexOfSelfStatus(in state, statusId) >= 0;
+
+    // 自身状态的剩余毫秒（没挂或到期未知 = 0）：读同一个下标，与 HasSelf 的存在性判断同源。
+    private static long SelfRemainingMs(in PlannerState state, uint statusId)
+    {
+        var index = BardMechanics.IndexOfSelfStatus(in state, statusId);
+        if (index < 0)
+            return 0;
+
+        var slot = state.SelfStatuses[index];
+        return slot.HasKnownExpiry ? slot.RemainingAtMs(state.NowMs) : 0;
+    }
 
     private static long RemainingCombatMs(in PlannerState state) =>
         state.CombatEndMs > state.NowMs ? state.CombatEndMs - state.NowMs : 0;

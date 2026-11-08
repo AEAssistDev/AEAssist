@@ -30,13 +30,19 @@ public static class GreedyCandidates
     /// <summary>
     /// 收集当前帧某一车道的候选，返回写入条数；<paramref name="truncated"/> 表示域比缓冲区大。
     /// </summary>
+    /// <param name="forceIronJaws">
+    /// 安全层是否已经判定"这格必须补伶牙俐齿"（<see cref="BardSafetyPolicy.MustRefresh"/>）。为真时
+    /// 伶牙俐齿无视 L2 的 <see cref="BardDirectiveVerdict.Skip"/> 直接进候选域：位是学习出来的，
+    /// 学成常灭就等于把安全门饿死——用户 m00247 Q3=(a) 要求安全门优先于位。
+    /// </param>
     public static int Collect(
         BardPlanningKernel kernel,
         in PlannerState state,
         in BardDirective directive,
         PlanActionKind lane,
         Span<GreedyCandidate> destination,
-        out bool truncated)
+        out bool truncated,
+        bool forceIronJaws = false)
     {
         var written = 0;
         var total = 0;
@@ -57,11 +63,20 @@ public static class GreedyCandidates
 
             var verdict = DirectiveApplier.Judge(in directive, actionId);
 
-            // 切歌时机不再由手写的"到点即唱"决定（2026-11-08，用户 m01916）：歌的切换只看 L2 的 Song 位，
-            // 时机由训练从量谱（SongRemainingMs 特征）学出来。
-            if (verdict is BardDirectiveVerdict.Skip)
+            // **到点即唱**（保留，用户 2026-11-08 选定的硬门）：歌轴是固定周期（放浪神/贤者 43 秒、军神 34 秒），
+            // 没有状态相关性，交给近零边距的 Song 位会拖到 46 秒，周期整体后移。切歌门保证"必须切的是周期里的下一首
+            // 且已到点"，到点这一发升成 Fire。这是周期正确性的前提，不是可由 L2 学习的战术门。
+            var scheduledSong = BardSongCycle.TryTargetSong(in spec, out _)
+                && BardSongCutGate.ShouldOffer(in state, spec);
+
+            // **安全门优先于位**：`BardSafetyPolicy.MustRefresh` 为真时伶牙俐齿必须能进域，否则
+            // `BardTwoLayerResolver.ForcedIronJaws` 在候选里找不到它、只能退回收益选择，而位常灭时
+            // 它连候选都不是（实测量：入包模型 DotRefresh 头权重全负，整场 0 次伶牙俐齿）。
+            var safetyForced = forceIronJaws && catalog == BardAction.IronJaws;
+
+            if (verdict is BardDirectiveVerdict.Skip && !scheduledSong && !safetyForced)
                 continue;
-            var isFire = verdict is BardDirectiveVerdict.Fire;
+            var isFire = verdict is BardDirectiveVerdict.Fire || scheduledSong;
 
             // **外部时间轴的窗禁**（协议硬掩码，不是决策）：轴里声明了爆发时段、而此刻不在允许段内时，
             // 四个开关一律不进候选域。

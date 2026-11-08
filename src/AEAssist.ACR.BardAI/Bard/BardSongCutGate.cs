@@ -66,8 +66,11 @@ public static class BardSongCutGate
             if ((int)target != (int)BardSongCycle.Next((BardSong)current))
                 return false;
 
-            // ③ 时机不在这里判（2026-11-08，用户 m01916）：何时切歌由 L2 的 Song 位学习（输入含 SongRemainingMs）。
-            _ = remainingMs;
+            // ③ 还没到该切的时刻（余量按**这个副本的爆发周期**算：130 秒周期 ⇒ 军神 44 秒，见 `BardSongCycle.LayoutFor`）。
+            //    周期切点是固定时间轴，不是可学习的战术判断，所以保留（用户 2026-11-08 选定的硬门，见 BardSongScheduleTests）。
+            var cutLead = BardSongCycle.CutLeadMs((BardSong)current, state.BurstCycleMs);
+            if (remainingMs > cutLead)
+                return false;
         }
 
         return true;

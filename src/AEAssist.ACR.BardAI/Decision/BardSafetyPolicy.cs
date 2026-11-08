@@ -1,4 +1,4 @@
-﻿using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Contracts;
 
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Runtime;
@@ -26,16 +26,18 @@ public static class BardSafetyPolicy
     public const long DefaultIronJawsSafetyMs = 2_000;
 
     /// <summary>
-    /// **这一拍必须补 DoT**（不只是"可以补"）：两个场景各自是"再晚就补不到原来那份"。
-    /// <list type="number">
-    /// <item>**军神期间**：两条 DoT 里较短的那条只剩 ≤ <paramref name="safetyMs"/>。Army's Muse
-    /// 把 GCD 压短；模型里的"还剩 2 秒"在真机上会被机器 / 网络 / 断帧吃掉一截。</item>
-    /// <item>**爆发窗收尾**：三件增伤 buff 里**最后掉的那件**只剩 ≤ <paramref name="safetyMs"/>，而身上
-    /// 那份 DoT 快照还比此刻的倍率低——现在重拍，那 15 跳就都按窗里的倍率结算；等 buff 掉了再刷，
-    /// 拍进去的是更低的倍率，等于白花一个 GCD。快照已经不比此刻低时不补：同样是纯亏。</item>
-    /// </list>
+    /// **这一拍必须补 DoT**（不只是"可以补"）：判据是"再晚就补不到原来那份"——两条 DoT 里较短的那条
+    /// 只剩 ≤ 一个 GCD（军神段用用户设置的冗余，因为 Army's Muse 把 GCD 压短，机器 / 网络 / 断帧还会
+    /// 再吃一截）。
+    /// <para>
+    /// **这里不做快照刷新**（2026-11-09 改）：旧实现还有一条"爆发窗收尾时按剩余 buff 的倍率重拍"的
+    /// 强制，实测它在 Finale 只剩 0.9 秒、DoT 还剩 20 秒时就触发，等于**用 20 秒的 DoT 换一次倍率
+    /// 1.15→1.29 的提速**——按 L1 的即时收益算术这是纯亏（`dot-clip-per-min` 从参考 10.7 顶到 26.9，
+    /// 爆发窗内的 GCD 还被它挤掉）。快照刷新是**收益问题**，交给 `BardExpectedGain` 投票；安全层只
+    /// 回答"不掉 DoT"。
+    /// </para>
     /// </summary>
-    /// <param name="state">这一拍的状态（读剩余与快照倍率）。</param>
+    /// <param name="state">这一拍的状态（读 DoT 剩余与歌）。</param>
     /// <param name="safetyMs">安全冗余（毫秒）；≤ 0 表示关掉这条强制。</param>
     public static bool MustRefresh(in BardState state, long safetyMs)
     {
@@ -58,16 +60,7 @@ public static class BardSafetyPolicy
             return true;
 
         // ①b 军神期间：GCD 变短，机器/网络/断帧还会再吃一截，按用户设置的冗余（默认 2 秒）判。
-        if (state.Song == BardSong.ArmysPaeon && low <= safetyMs)
-            return true;
-
-        var lastBuff = Math.Max(
-            state.RagingRemainingMs,
-            Math.Max(state.BattleVoiceRemainingMs, state.RadiantFinaleRemainingMs));
-        if (lastBuff <= 0 || lastBuff > safetyMs)
-            return false;
-        return BardDamageModel.CurrentMultiplier(in state) > state.CausticSnapshotMultiplier
-            || BardDamageModel.CurrentMultiplier(in state) > state.StormSnapshotMultiplier;
+        return state.Song == BardSong.ArmysPaeon && low <= safetyMs;
     }
 
     /// <summary>

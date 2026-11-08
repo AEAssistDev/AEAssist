@@ -27,10 +27,22 @@ public sealed record TwoLayerReplicaReading(
     IReadOnlyList<GreedyActionTally> ReferenceActions,
     // 三件自身爆发（猛者/战斗之声/光明神）同时在身的窗内，基础威力 ≥ 600 的 GCD 伤害次数（窗口对齐标签的数据源）。
     int BurstWindowGcds = 0,
+    // 同一窗内、基础威力 ≥ 200 的 oGCD 伤害次数（KPI buff-covered-ogcds 的训练代理）。
+    int BurstWindowOgcds = 0,
     // 两条 DoT 的覆盖率（与 BardEpisodeRunner 的 dot-uptime 同口径：DoT 威力 / (15 × 可计时长)，上限 1）。
     double DotUptime = 0d,
     // 独立 CD 技能的空转次数（代理：整场能放次数 − 实际提交，>0 部分求和）；越小越好，是 idle-aligned 的训练代理。
-    double CdIdleCasts = 0d);
+    double CdIdleCasts = 0d,
+    // KPI 精确口径的 idle-free：自由组（九天/侧风/碎心/箭雨）按 dt÷世界复唱 积出的"丢掉几次施放"。
+    double FreeIdleCasts = 0d,
+    // KPI 精确口径的 idle-aligned：对齐组（猛者/战斗之声/光明神/纷乱/三首歌）的同一积分。
+    double AlignedIdleCasts = 0d,
+    // own-buff-align-share：基础威力 ≥ 600 的 GCD 伤害里，落在猛者窗内的威力占比（与 KPI 同口径）。
+    double OwnBuffAlignShare = 0d,
+    // 与 KPI burst-window-actions 同口径的窗内动作短缺总数（越接近 0 越好）。
+    int BurstWindowShortfall = 0,
+    // 整场爆发窗个数：窗越少期望动作也越少，这一项把「靠减少窗来降短缺」的捷径抵消掉。
+    int BurstWindowCount = 0);
 
 /// <summary>两层闭环单集汇总：R 的中位与 bootstrap 上下界、违规与完成数、Fire/回退计数。</summary>
 public sealed record TwoLayerSetSummary(

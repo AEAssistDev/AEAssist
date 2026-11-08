@@ -36,6 +36,18 @@ public sealed record DirectiveRoundReading(
 public static class DirectiveDagger
 {
     /// <summary>一次基线跑 + 一轮探针；返回新样本与读数。</summary>
+    /// <param name="hold">按**决策次数**持续（&lt;=0 表示不限）。与 <paramref name="holdMs"/> 互斥，后者优先。</param>
+    /// <param name="holdMs">
+    /// 按**时间**持续（毫秒；0 表示用 <paramref name="hold"/>）。
+    ///
+    /// <para>
+    /// **为什么需要它**：`hold=4` 是 4 次位图查询，而位图每帧每车道各查一次 —— 大约 200 毫秒，
+    /// 比一个 GCD 还短。这种窗口里翻转一位几乎改不了任何东西，标签只能学到"这一帧要不要立刻打"，
+    /// 学不到"按住等爆发窗"。窗口对齐、DoT 刷新时机、CD 技能的放置全部超出可测范围
+    /// （2026-11-08 的实测：Apex 组因此拿不到任何标签，只能单开一条 `ApexHoldMs` 时间探针）。
+    /// 时间探针把翻转持续到一个 GCD 以上，ΔR 与窗口项才看得见这些决策的后果。
+    /// </para>
+    /// </param>
     public static DirectiveRoundReading RunRound(
         FflogsReferenceSequence parse,
         string set,
@@ -43,6 +55,7 @@ public static class DirectiveDagger
         List<DirectiveSample> samples,
         int probes,
         int hold,
+        int holdMs,
         double minDelta)
     {
         var baseProvider = new ModelDirectiveProvider(new BardPlanningKernel(long.MaxValue), net)
@@ -55,8 +68,17 @@ public static class DirectiveDagger
             return new DirectiveRoundReading(double.NaN, 0, 0, 0, 0);
 
         var baseWindow = baseReading.BurstWindowGcds;
+        var baseWindowOgcd = baseReading.BurstWindowOgcds;
+        if (Environment.GetEnvironmentVariable("BARD_TRAINER_TRACE_COVERAGE") == "1")
+            Console.Error.WriteLine(
+                $"[coverage] set={set} rank={parse.Rank} windowGcds={baseReading.BurstWindowGcds} windowOgcds={baseReading.BurstWindowOgcds} shortfall={baseReading.BurstWindowShortfall} windows={baseReading.BurstWindowCount} dotUptime={baseReading.DotUptime:0.####} align={baseReading.OwnBuffAlignShare:0.####} freeIdle={baseReading.FreeIdleCasts:0.###} alignedIdle={baseReading.AlignedIdleCasts:0.###} idle={baseReading.CdIdleCasts:0.###} ratio={baseRatio:0.####}");
         var baseDot = baseReading.DotUptime;
         var baseIdle = baseReading.CdIdleCasts;
+        var baseAlign = baseReading.OwnBuffAlignShare;
+        var baseFreeIdle = baseReading.FreeIdleCasts;
+        var baseAlignedIdle = baseReading.AlignedIdleCasts;
+        var baseShortfall = baseReading.BurstWindowShortfall;
+        var baseWindows = baseReading.BurstWindowCount;
         var snapshots = baseProvider.Record!;
         var picked = PickSnapshots(snapshots, probes);
         var groups = Enum.GetValues<BardDirectiveGroup>()
@@ -80,7 +102,8 @@ public static class DirectiveDagger
                 PatchStart = snapshot.Index,
                 PatchGroup = group,
                 PatchOn = !current,
-                PatchHold = hold,
+                PatchHold = holdMs > 0 ? 0 : hold,
+                PatchUntilMs = holdMs > 0 ? snapshot.NowMs + holdMs : 0,
             };
             var reading = TwoLayerReplicaRunner.Run(parse, set, provider.For);
             if (double.IsNaN(reading.Ratio))
@@ -89,7 +112,7 @@ public static class DirectiveDagger
                 return;
             }
 
-            var delta = CompositeDelta(reading, baseRatio, baseWindow, baseDot, baseIdle);
+            var delta = CompositeDelta(reading, baseRatio, baseWindow, baseWindowOgcd, baseShortfall, baseWindows, baseDot, baseIdle, baseAlign, baseFreeIdle, baseAlignedIdle);
             if (Math.Abs(delta) <= minDelta)
             {
                 // 无增益的刷新：DoT 还很新（两条都在 FreshDotFraction 以上）时，开刷新位没有收益，
@@ -100,7 +123,13 @@ public static class DirectiveDagger
                 else if (group == BardDirectiveGroup.Song)
                     // 歌切换的 ΔR 几乎为零（收益在后续覆盖上），所以正常的 ΔR 标签永远产不出 Song 样本。
                     // 平手时用空转项的符号判：切歌让 CD 技能空转变少 ⇒ 开（正例），变多 ⇒ 关（负例）。
+                    // 注意 Song 也是 Fire 组，必须排在通用 Fire 负例分支之前，否则会被遮蔽。
                     results[index] = (true, SongTieSample(snapshot, group, current, reading, baseIdle));
+                else if (!current && BardDirectiveGroups.ModeOf(group) == BardDirectiveMode.Fire)
+                    // 其余 Fire 组（点亮即抢先打）：开了也没有 ΔR、窗口、DoT、空转的任何变化 ⇒ 不该开（负例）。
+                    // 与 DotRefresh 的平手负例同一条规则；这是这些组唯一的负样本来源，否则它们会全是正例。
+                    results[index] = (true, new DirectiveSample(
+                        snapshot.Lane, group, false, FreshTieWeight, snapshot.NowMs, snapshot.Features));
                 else
                     results[index] = (true, null);
                 return;
@@ -145,7 +174,7 @@ public static class DirectiveDagger
             if (double.IsNaN(reading.Ratio))
                 continue;
 
-            var delta = CompositeDelta(reading, baseRatio, baseWindow, baseDot, baseIdle);
+            var delta = CompositeDelta(reading, baseRatio, baseWindow, baseWindowOgcd, baseShortfall, baseWindows, baseDot, baseIdle, baseAlign, baseFreeIdle, baseAlignedIdle);
             if (Math.Abs(delta) <= minDelta)
                 continue;
 
@@ -164,8 +193,17 @@ public static class DirectiveDagger
     /// <summary>DoT 覆盖率项的权重：覆盖率每升 1 个百分点，等价于 R 上涨 0.01（DoT 是硬项，差异要有足够权重）。</summary>
     private const double DotWeight = 1.0;
 
-    /// <summary>空转项的权重：独立 CD 技能每多空转一次，等价于 R 下降 IdleWeight（空转是 idle-aligned 的失败模式，R 看不见它）。</summary>
-    private const double IdleWeight = 0.03;
+    /// <summary>粗空转项（秒 × 技能）的权重：只保留一点，精确口径已由下面两项接管。</summary>
+    private const double IdleWeight = 0.005;
+
+    /// <summary>
+    /// own-buff-align-share 项的权重：猛者窗内的高威力 GCD 威力占比每升 1 个百分点，等价于 R 上涨 0.0015。
+    /// 校准依据：参考 0.73–0.77，我们在 0.10–0.57 之间；把 0.5 的差距写成 0.075 个 R，才压得过"攒着不交"的即时收益。
+    /// </summary>
+    private const double AlignWeight = 0.15;
+
+    /// <summary>KPI 精确口径的空转项权重：对齐组每丢掉一次施放 = R 下降 0.02，自由组 = 0.02（门槛里两者同为 per-action 判红项）。</summary>
+    private const double LossIdleWeight = 0.02;
 
     /// <summary>DoT "足够新"的门槛（特征 8/9 是两条 DoT 剩余时长 / 45 s）：两条都 ≥ 0.8（36 s）时刷新没有收益。</summary>
     private const float FreshDotFraction = 0.8f;
@@ -198,12 +236,46 @@ public static class DirectiveDagger
     private static bool IsFreshDot(float[] features) =>
         Math.Min(features[CausticFeatureIndex], features[StormFeatureIndex]) >= FreshDotFraction;
 
-    /// <summary>训练标签的复合增益 = ΔR + WindowWeight × Δ窗口 + DotWeight × ΔDoT − IdleWeight × Δ空转。R 的口径不变，三项补 R 看不见的对齐、DoT 与空转代价。</summary>
-    private static double CompositeDelta(TwoLayerReplicaReading reading, double baseRatio, int baseWindow, double baseDot, double baseIdle) =>
+    /// <summary>窗内 oGCD 覆盖项的权重：每多一发覆盖，等价于 R 上涨 0.002（KPI 口径 buff-covered-ogcds 的训练代理）。</summary>
+    private const double OgcdCoverWeight = 0.002;
+
+    /// <summary>
+    /// 窗内动作短缺项的权重：每少打一件契约动作，等价于 R 下降 0.02。
+    /// 校准依据：参考侧短缺 1.6–5.05 件，我们在 13–20 件；这是当前最大的 KPI 缺口，
+    /// 0.002 的覆盖率权重压不住"把资源花在窗外"的即时收益，所以单列一项按件计。
+    /// </summary>
+    private const double ShortfallWeight = 0.02;
+
+    /// <summary>
+    /// 爆发窗个数的权重：每多开出一个三件齐开的窗，等价于 R 上涨 0.05。
+    /// 这一项专门抵消「少开窗 → 期望动作变少 → 短缺自然变小」的捷径：一窗按契约有 9 项期望，
+    /// 少开一窗等于把 9 项期望直接删掉，比按件扣分更便宜，所以必须同时给窗本身记功。
+    /// </summary>
+    private const double WindowCountWeight = 0.05;
+
+    /// <summary>训练标签的复合增益 = ΔR + 窗内覆盖项 + DoT 项 + own-buff-align-share 项 − 空转项。R 的口径不变，其余四项把 KPI 判红的东西直接写进标签。</summary>
+    private static double CompositeDelta(
+        TwoLayerReplicaReading reading,
+        double baseRatio,
+        int baseWindow,
+        int baseWindowOgcd,
+        int baseShortfall,
+        int baseWindows,
+        double baseDot,
+        double baseIdle,
+        double baseAlign,
+        double baseFreeIdle,
+        double baseAlignedIdle) =>
         (reading.Ratio - baseRatio)
         + WindowWeight * (reading.BurstWindowGcds - baseWindow)
+        + OgcdCoverWeight * (reading.BurstWindowOgcds - baseWindowOgcd)
+        - ShortfallWeight * (reading.BurstWindowShortfall - baseShortfall)
+        + WindowCountWeight * (reading.BurstWindowCount - baseWindows)
         + DotWeight * (reading.DotUptime - baseDot)
-        - IdleWeight * (reading.CdIdleCasts - baseIdle);
+        + AlignWeight * (reading.OwnBuffAlignShare - baseAlign)
+        - IdleWeight * (reading.CdIdleCasts - baseIdle)
+        - LossIdleWeight * (reading.FreeIdleCasts - baseFreeIdle)
+        - LossIdleWeight * (reading.AlignedIdleCasts - baseAlignedIdle);
 
     /// <summary>绝峰专项探针的每轮次数上限。</summary>
     private const int ApexProbeCount = 12;
@@ -249,6 +321,17 @@ public static class DirectiveDagger
         return new DirectiveRoundReading(reading.Ratio, teacher.Calls, 0, 0, samples.Count - before);
     }
 
+    /// <summary>猛者剩余时间的特征下标（尺度 20 秒），用来从快照流里认出爆发窗的起点。</summary>
+    private const int RagingRemainingIndex = 25;
+
+    /// <summary>窗口起点前后要采的偏移（毫秒）：窗口前 15 秒到窗口内 10 秒，是"按住资源"唯一能兑现的那段。</summary>
+    private static readonly long[] WindowProbeOffsets = [-15_000, -8_000, -2_000, 3_000, 10_000];
+
+    /// <summary>
+    /// 采样决策点：一半预算给爆发窗附近，一半仍走均匀 stride。
+    /// 均匀抽样几乎落不到窗口前后，而"按住资源等窗"的收益只在窗前后十几秒内兑现，
+    /// 于是窗口类决策（burst-window-actions / own-buff-align-share）拿不到标签。
+    /// </summary>
     private static List<DirectiveSnapshot> PickSnapshots(List<DirectiveSnapshot> snapshots, int probes)
     {
         if (probes >= snapshots.Count)
@@ -257,10 +340,85 @@ public static class DirectiveDagger
             return [];
 
         var picked = new List<DirectiveSnapshot>(probes);
-        var stride = (double)snapshots.Count / probes;
-        for (var index = 0; index < probes; index++)
-            picked.Add(snapshots[(int)(index * stride)]);
+        var windowPicks = probes / 2;
+        if (windowPicks > 0)
+        {
+            var windowStarts = FindBurstWindowStarts(snapshots);
+            for (var index = 0; index < windowStarts.Count && picked.Count < windowPicks; index++)
+            {
+                var startMs = windowStarts[index];
+                for (var offset = 0; offset < WindowProbeOffsets.Length && picked.Count < windowPicks; offset++)
+                {
+                    var targetMs = startMs + WindowProbeOffsets[offset];
+                    var snapshot = NearestSnapshot(snapshots, targetMs);
+                    if (snapshot is not null && !picked.Contains(snapshot))
+                        picked.Add(snapshot);
+                }
+            }
+        }
+
+        var remaining = probes - picked.Count;
+        if (remaining > 0)
+        {
+            var stride = (double)snapshots.Count / remaining;
+            for (var index = 0; index < remaining; index++)
+            {
+                var snapshot = snapshots[(int)(index * stride)];
+                if (!picked.Contains(snapshot))
+                    picked.Add(snapshot);
+            }
+        }
+
+        // 去重后可能不足预算（同一决策点被两条路径选中），用均匀 stride 补齐。
+        var fill = probes - picked.Count;
+        for (var index = 0; index < snapshots.Count && fill > 0; index++)
+        {
+            var snapshot = snapshots[(int)(index * (double)snapshots.Count / probes)];
+            if (picked.Contains(snapshot))
+                continue;
+            picked.Add(snapshot);
+            fill--;
+        }
+
         return picked;
+    }
+
+    /// <summary>从快照流里按猛者剩余时间 0 → 正 的跳变认出每次爆发窗的起点（毫秒）。</summary>
+    private static List<long> FindBurstWindowStarts(List<DirectiveSnapshot> snapshots)
+    {
+        var starts = new List<long>();
+        var wasActive = false;
+        foreach (var snapshot in snapshots)
+        {
+            var active = snapshot.Features[RagingRemainingIndex] > 0f;
+            if (active && !wasActive)
+                starts.Add(snapshot.NowMs);
+            wasActive = active;
+        }
+
+        return starts;
+    }
+
+    /// <summary>按时间就近取一个快照（快照流按 NowMs 单调）。</summary>
+    private static DirectiveSnapshot? NearestSnapshot(List<DirectiveSnapshot> snapshots, long targetMs)
+    {
+        var low = 0;
+        var high = snapshots.Count - 1;
+        if (high < 0)
+            return null;
+        while (low < high)
+        {
+            var mid = low + (high - low) / 2;
+            if (snapshots[mid].NowMs < targetMs)
+                low = mid + 1;
+            else
+                high = mid;
+        }
+
+        var candidate = snapshots[low];
+        if (low > 0 && Math.Abs(snapshots[low - 1].NowMs - targetMs) <= Math.Abs(candidate.NowMs - targetMs))
+            candidate = snapshots[low - 1];
+        return candidate;
     }
 }
 

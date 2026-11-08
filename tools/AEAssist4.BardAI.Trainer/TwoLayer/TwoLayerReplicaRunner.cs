@@ -52,8 +52,12 @@ public static class TwoLayerReplicaRunner
             var potency = SumPotency(world.DamageLog);
             var policyActions = Tally(world.DamageLog, host.CastsByGameId);
             var windowGcds = BurstWindowGcds(world.DamageLog, world.StatusTimeline);
+            var windowOgcds = BurstWindowOgcds(world.DamageLog, world.StatusTimeline);
             var dotUptime = DotUptime(world.DamageLog, duration, world.InvulnerableMs);
             var cdIdle = idle.TotalIdleMs / 1_000d;
+            var alignShare = OwnBuffAlignShare(world.DamageLog, world.StatusTimeline);
+            var windowShortfall = BurstWindowShortfall(world.DamageLog, world.StatusTimeline, duration);
+            var windowCount = BurstWindows(world.StatusTimeline).Count;
             return new TwoLayerReplicaReading(
                 set,
                 parse.Rank,
@@ -73,13 +77,19 @@ public static class TwoLayerReplicaRunner
                 policyActions,
                 reference.Actions,
                 windowGcds,
+                windowOgcds,
                 dotUptime,
-                cdIdle);
+                cdIdle,
+                idle.FreeIdleCasts,
+                idle.AlignedIdleCasts,
+                alignShare,
+                windowShortfall,
+                windowCount);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)
         {
             return new TwoLayerReplicaReading(set, parse.Rank, parse.DurationMs, reference.Potency, 0, double.NaN,
-                0, 0, 0, 0, 0, 0, 0, false, exception.Message, [], reference.Actions);
+                0, 0, 0, 0, 0, 0, 0, false, exception.Message, [], reference.Actions, 0, 0);
         }
     }
 
@@ -164,6 +174,38 @@ public static class TwoLayerReplicaRunner
     private const uint RadiantFinaleStatusId = 2964;
     private const float WindowHighPotency = 600f;
 
+    // 与 KPI 的 PowerfulPotencyThreshold 一致：低于 200 的 oGCD（如碎心 180、九天 130）不计入覆盖。
+    private const float WindowOgcdPotency = 200f;
+
+    // 与 KPI burst-window-actions 同口径：开场窗（起点 ≤ 60 秒）不下绝峰箭 / 爆破箭，收尾窗（距结束 ≤ 20 秒）不下这五件。
+    private const long WindowOpeningLimitMs = 60_000;
+    private const long WindowRushedTailMs = 20_000;
+
+    // 收尾窗里期望各减 1 的 oGCD，顺序与 BardKpiBurstCalculator.RushedReducedKeys 一致。
+    private static readonly string[] WindowRushedKeys =
+    [
+        "barrage",
+        "iron-jaws",
+        "empyreal-arrow",
+        "sidewinder",
+        "resonant-arrow",
+        "radiant-encore",
+    ];
+
+    // 窗内被跟踪的 9 项动作名，顺序固定，便于诊断输出逐位复现。
+    private static readonly string[] WindowTrackedKeys =
+    [
+        "blast-arrow",
+        "iron-jaws",
+        "apex-arrow",
+        "resonant-arrow",
+        "radiant-encore",
+        "empyreal-arrow",
+        "sidewinder",
+        "barrage",
+        "heartbreak-shot+rain-of-death",
+    ];
+
     private static int BurstWindowGcds(IReadOnlyList<DiagnosticDamageEvent> damage, IReadOnlyList<DiagnosticStatusEvent> timeline)
     {
         var windows = BurstWindows(timeline);
@@ -192,6 +234,128 @@ public static class TwoLayerReplicaRunner
         return count;
     }
 
+    // 同窗内基础威力 ≥ 200 的 oGCD 次数（与 KPI 的 buff-covered-ogcds 同阈值）。
+    private static int BurstWindowOgcds(IReadOnlyList<DiagnosticDamageEvent> damage, IReadOnlyList<DiagnosticStatusEvent> timeline)
+    {
+        var windows = BurstWindows(timeline);
+        if (windows.Count == 0)
+            return 0;
+
+        var count = 0;
+        foreach (var hit in damage)
+        {
+            if (hit.IsDot || hit.Potency < WindowOgcdPotency)
+                continue;
+            if (!BardActions.TryFindByCanonicalId(hit.SourceId, out var action)
+                || !BardActions.Of(action).Tags.HasFlag(BardActionTag.Ogcd)
+                || BardActions.Of(action).BasePotency < WindowOgcdPotency)
+                continue;
+            foreach (var (start, end) in windows)
+            {
+                if (hit.AtMs >= start && hit.AtMs < end)
+                {
+                    count++;
+                    break;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    // 与 KPI burst-window-actions 同口径的短缺总数：每个窗按时段给一份 9 项期望，动作没打够的部分累加；超出的不算。
+    private static int BurstWindowShortfall(
+        IReadOnlyList<DiagnosticDamageEvent> damage,
+        IReadOnlyList<DiagnosticStatusEvent> timeline,
+        long durationMs)
+    {
+        var windows = BurstWindows(timeline);
+        if (windows.Count == 0)
+            return 0;
+
+        var shortfall = 0;
+        foreach (var (start, end) in windows)
+        {
+            var counts = EmptyWindowCounts();
+            foreach (var hit in damage)
+            {
+                if (hit.IsDot || hit.AtMs < start || hit.AtMs >= end)
+                    continue;
+                if (!BardActions.TryFindByCanonicalId(hit.SourceId, out var action))
+                    continue;
+                if (TryWindowKey(action, out var key))
+                    counts[key]++;
+            }
+
+            var expected = ExpectedWindowActions(start <= WindowOpeningLimitMs, durationMs - start <= WindowRushedTailMs);
+            foreach (var pair in expected)
+                shortfall += Math.Max(0, pair.Value - counts[pair.Key]);
+        }
+
+        return shortfall;
+    }
+
+    // 9 项动作的窗内计数，先全部铺 0："没打"与"没有这一行"必须是两件事。
+    private static Dictionary<string, int> EmptyWindowCounts()
+    {
+        var counts = new Dictionary<string, int>(WindowTrackedKeys.Length, StringComparer.Ordinal);
+        for (var index = 0; index < WindowTrackedKeys.Length; index++)
+            counts[WindowTrackedKeys[index]] = 0;
+        return counts;
+    }
+
+    // 契约的窗内期望 + 两条豁免（开场 / 收尾），逐项下限 0。
+    private static Dictionary<string, int> ExpectedWindowActions(bool opening, bool rushed)
+    {
+        var expected = EmptyWindowCounts();
+        expected["blast-arrow"] = 1;
+        expected["iron-jaws"] = 1;
+        expected["apex-arrow"] = 1;
+        expected["resonant-arrow"] = 1;
+        expected["radiant-encore"] = 1;
+        expected["empyreal-arrow"] = 1;
+        expected["sidewinder"] = 1;
+        expected["barrage"] = 1;
+        expected["heartbreak-shot+rain-of-death"] = 3;
+
+        if (opening)
+        {
+            expected["apex-arrow"] = 0;
+            expected["blast-arrow"] = 0;
+        }
+
+        if (rushed)
+        {
+            for (var index = 0; index < WindowRushedKeys.Length; index++)
+                expected[WindowRushedKeys[index]] = Math.Max(0, expected[WindowRushedKeys[index]] - 1);
+        }
+
+        return expected;
+    }
+
+    // 动作 → 窗内跟踪名；不在表里的动作（歌 / DoT GCD / 填充）一律 false。
+    private static bool TryWindowKey(BardAction action, out string key)
+    {
+        switch (action)
+        {
+            case BardAction.BlastArrow: key = "blast-arrow"; return true;
+            case BardAction.IronJaws: key = "iron-jaws"; return true;
+            case BardAction.ApexArrow: key = "apex-arrow"; return true;
+            case BardAction.ResonantArrow: key = "resonant-arrow"; return true;
+            case BardAction.RadiantEncore: key = "radiant-encore"; return true;
+            case BardAction.EmpyrealArrow: key = "empyreal-arrow"; return true;
+            case BardAction.Sidewinder: key = "sidewinder"; return true;
+            case BardAction.Barrage: key = "barrage"; return true;
+            case BardAction.HeartbreakShot:
+            case BardAction.RainOfDeath:
+                key = "heartbreak-shot+rain-of-death";
+                return true;
+            default:
+                key = string.Empty;
+                return false;
+        }
+    }
+
     // 回放时间轴：三件都在身的时段 [起, 止)。任何一件移除即关窗，三件都挂上即开窗。
     private static List<(long Start, long End)> BurstWindows(IReadOnlyList<DiagnosticStatusEvent> timeline)
     {
@@ -215,6 +379,62 @@ public static class TwoLayerReplicaRunner
             {
                 windows.Add((start, change.AtMs));
                 openedAt = null;
+            }
+        }
+
+        return windows;
+    }
+
+    // own-buff-align-share：基础威力 ≥ 600 的 GCD 直伤里，落在猛者（125）窗内的威力占比（与 KPI 同口径，按伤害威力加权）。
+    private static double OwnBuffAlignShare(IReadOnlyList<DiagnosticDamageEvent> damage, IReadOnlyList<DiagnosticStatusEvent> timeline)
+    {
+        var windows = StatusWindows(timeline, RagingStatusId);
+        var total = 0d;
+        var covered = 0d;
+        foreach (var hit in damage)
+        {
+            if (hit.IsDot || hit.Potency < WindowHighPotency)
+                continue;
+            if (!BardActions.TryFindByCanonicalId(hit.SourceId, out var action)
+                || !BardActions.Of(action).Tags.HasFlag(BardActionTag.Gcd)
+                || BardActions.Of(action).BasePotency < WindowHighPotency)
+                continue;
+
+            total += hit.Potency;
+            foreach (var (start, end) in windows)
+            {
+                if (hit.AtMs >= start && hit.AtMs < end)
+                {
+                    covered += hit.Potency;
+                    break;
+                }
+            }
+        }
+
+        return total > 0d ? covered / total : 0d;
+    }
+
+    // 单个状态在身的时段 [起, 止)。
+    private static List<(long Start, long End)> StatusWindows(IReadOnlyList<DiagnosticStatusEvent> timeline, uint statusId)
+    {
+        var windows = new List<(long Start, long End)>();
+        long? openedAt = null;
+        foreach (var change in timeline)
+        {
+            if (change.StatusId != statusId)
+                continue;
+
+            if (change.Change == DiagnosticStatusChange.Removed)
+            {
+                if (openedAt is { } start)
+                {
+                    windows.Add((start, change.AtMs));
+                    openedAt = null;
+                }
+            }
+            else
+            {
+                openedAt ??= change.AtMs;
             }
         }
 

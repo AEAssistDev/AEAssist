@@ -283,13 +283,20 @@ public sealed class BardTwoLayerResolver
             return ResolverResult.NoDecision;
 
         var directive = Direct(in config, PlanActionKind.Gcd);
-        var count = GreedyCandidates.Collect(_kernel, in _state, in directive, PlanActionKind.Gcd, _candidates, out _);
+
+        // **安全门先判、再建候选域**（用户 m00247 Q3=(a)）：判据本身读世界的 DoT 剩余与 buff，
+        // 所以在这里落地成局部值；传递它比让候选域自己重算一遍更不容易分叉（CS8156：属性不能按 in 传）。
+        var safetyState = _observation.State;
+        var mustRefresh = _ironJawsSafetyMs > 0 && BardSafetyPolicy.MustRefresh(in safetyState, _ironJawsSafetyMs);
+
+        var count = GreedyCandidates.Collect(
+            _kernel, in _state, in directive, PlanActionKind.Gcd, _candidates, out _, mustRefresh);
         count = ApplySafetyLayer(count, PlanActionKind.Gcd);
         LastCandidateCount = count;
 
         // **伶牙俐齿安全层**：两条 DoT 快断、或爆发窗收尾且快照还比此刻低时，这一格改判伶牙俐齿，
         // 不让 L1 的即时收益投票。判据在 `BardSafetyPolicy.MustRefresh`（用户设置驱动、不训练）。
-        var forced = ForcedIronJaws(count);
+        var forced = ForcedIronJaws(count, mustRefresh);
         GreedyCandidate chosen;
         if (forced >= 0)
         {
@@ -425,17 +432,13 @@ public sealed class BardTwoLayerResolver
     }
 
     // 伶牙俐齿安全层命中时返回它在候选里的下标；不命中或这一格没有伶牙俐齿返回 -1。
-    private int ForcedIronJaws(int count)
+    //
+    // 判据由调用方在**建域之前**算好（`mustRefresh`）并同时交给 `GreedyCandidates.Collect`：
+    // 那一侧负责让伶牙俐齿无视 L2 的 Skip 进域，这一侧只负责在域里挑出它。两处用同一个布尔值，
+    // 所以不会出现"域里放行了、这里又判成不需要"的静默半套。
+    private int ForcedIronJaws(int count, bool mustRefresh)
     {
-        if (_ironJawsSafetyMs <= 0)
-            return -1;
-
-        // 属性不能按 `in` 传（CS8156）：先落地成局部变量再交给判据。
-        //
-        // 唯一来源：尾部保护（军神期 / 窗尾 2 秒，低于安全线）。窗头重拍不再是手写强制，
-        // 由 L2 / L1 的收益自己判（用户 2026-11-08 m00065：非安全门交给 AI 学）。
-        var state = _observation.State;
-        if (!BardSafetyPolicy.MustRefresh(in state, _ironJawsSafetyMs))
+        if (_ironJawsSafetyMs <= 0 || !mustRefresh)
             return -1;
 
         for (var index = 0; index < count; index++)

@@ -29,6 +29,7 @@ public sealed record DirectiveTrainReport(
     int Rounds,
     int Probes,
     int Hold,
+    int HoldMs,
     double MinDelta,
     int Epochs,
     float LearningRate,
@@ -62,6 +63,9 @@ public sealed record DirectiveTrainSet(string Set, IReadOnlyList<int> Ranks);
 /// </summary>
 internal static class TwoLayerTrainCommand
 {
+    /// <summary>parse 级并行度：每条 parse 的一轮是独立闭环（各占一核），取逻辑核数的 1/4，与探针并行相乘时不超过机器。</summary>
+    private static readonly int ParseParallelism = Math.Max(1, Environment.ProcessorCount / 4);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -81,6 +85,7 @@ internal static class TwoLayerTrainCommand
         int copies = 1;
         int probes = 2;
         int hold = 4;
+        int holdMs = 8_000;
         int rounds = 4;
         int epochs = 40;
         double minDelta = 1e-4;
@@ -101,6 +106,11 @@ internal static class TwoLayerTrainCommand
                     probes = ParsePositive(arg["--probes=".Length..], "--probes");
                 else if (arg.StartsWith("--hold=", StringComparison.Ordinal))
                     hold = ParsePositive(arg["--hold=".Length..], "--hold");
+                else if (arg.StartsWith("--hold-ms=", StringComparison.Ordinal))
+                {
+                    if (!int.TryParse(arg["--hold-ms=".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out holdMs) || holdMs < 0)
+                        throw new ArgumentException($"--hold-ms expects a non-negative integer, got '{arg}'.");
+                }
                 else if (arg.StartsWith("--rounds=", StringComparison.Ordinal))
                     rounds = ParsePositive(arg["--rounds=".Length..], "--rounds");
                 else if (arg.StartsWith("--epochs=", StringComparison.Ordinal))
@@ -193,15 +203,26 @@ internal static class TwoLayerTrainCommand
             var probesRun = 0;
             var useful = 0;
             var added = 0;
-            foreach (var (set, parse) in parses)
+            // 每条 parse 的一轮互不依赖（各自新建世界与内核，只读 net），所以 parse 之间并行；
+            // 每条写自己的样本列表，最后按 parse 原顺序合并，结果与串行逐位一致。
+            var perParse = new (DirectiveRoundReading Reading, List<DirectiveSample> Samples)[parses.Count];
+            Parallel.For(0, parses.Count, new ParallelOptions { MaxDegreeOfParallelism = ParseParallelism }, index =>
             {
-                var reading = DirectiveDagger.RunRound(parse, set, net, samples, probes, hold, minDelta);
+                var (set, parse) = parses[index];
+                var local = new List<DirectiveSample>();
+                var reading = DirectiveDagger.RunRound(parse, set, net, local, probes, hold, holdMs, minDelta);
+                perParse[index] = (reading, local);
+            });
+
+            foreach (var (reading, local) in perParse)
+            {
                 if (!double.IsNaN(reading.BaseRatio))
                     baseRatios.Add(reading.BaseRatio);
                 snapshots += reading.Snapshots;
                 probesRun += reading.Probes;
                 useful += reading.Useful;
                 added += reading.Samples;
+                samples.AddRange(local);
             }
 
             var median = Median(baseRatios);
@@ -229,6 +250,7 @@ internal static class TwoLayerTrainCommand
             Rounds: rounds,
             Probes: probes,
             Hold: hold,
+            HoldMs: holdMs,
             MinDelta: minDelta,
             Epochs: epochs,
             LearningRate: learningRate,
@@ -343,6 +365,7 @@ internal static class TwoLayerTrainCommand
             Rounds: 1,
             Probes: probes,
             Hold: hold,
+            HoldMs: 0,
             MinDelta: minDelta,
             Epochs: Math.Max(epochs, 120),
             LearningRate: DirectiveTrainer.DefaultLearningRate,
