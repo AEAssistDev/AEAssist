@@ -431,6 +431,70 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
+    /// 解析器交给调度器的那一发会进投影，且跨帧累加、`Reset()` 之后归零。
+    ///
+    /// <para>
+    /// 这份表是"这一场唱过几次"的唯一来源：`PlannerState.ActionUseCounts` 每帧从 `EmptyUnknown`
+    /// 重建，规划器自己的 `RecordActionUse` 也只在搜索路径里累加，投影回来永远是空的。
+    /// 训练器那条路不写执行 ledger，所以数历史也数不到——必须由解析器的交付点补上，
+    /// 否则需要历史的规则（三首歌轮转）在 KPI 里永远是惰性的。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void UsesComeFromTheResolverAndAccumulateAcrossFrames()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 3_000;
+
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
+        var observation = new BardObservation();
+        PlannerState state = default;
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            state = projector.Project(kernel, observation, frame);
+        }));
+
+        Assert.Equal(0, state.ActionUseCountOf(97));
+
+        projector.NoteActionUse(97);
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            state = projector.Project(kernel, observation, frame);
+        }));
+
+        Assert.Equal(1, state.ActionUseCountOf(97));
+        Assert.Equal(1, state.ActionUseCount);
+
+        harness.NowMs = 4_000;
+        projector.NoteActionUse(97);
+        projector.NoteActionUse(97);
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            state = projector.Project(kernel, observation, frame);
+        }));
+
+        Assert.Equal(3, state.ActionUseCountOf(97));
+
+        projector.Reset();
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            state = projector.Project(kernel, observation, frame);
+        }));
+
+        Assert.Equal(0, state.ActionUseCountOf(97));
+        Assert.Equal(0, state.ActionUseCount);
+    }
+
+    /// <summary>
     /// 截断过的历史被点名，而不是被当成"真的没有在途"。
     ///
     /// <para>

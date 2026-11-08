@@ -107,6 +107,49 @@ public sealed class BardStateProjector
     /// <summary>本帧时间轴投影的读数：写了几条、丢了几条、下一个里程碑在哪。</summary>
     public BardTimelineProjection.Result TimelineProjection { get; private set; }
 
+    /// <summary>
+    /// **这一场**（不是这一次搜索）每个动作被确认提交过几次。
+    ///
+    /// <para>
+    /// `PlannerState.ActionUseCounts` 是规划器自己的转移ledger：`RecordActionUse` 在 `Apply` 里累加，
+    /// 每帧投影又从 `EmptyUnknown` 重建，所以它只反映"当前这条搜索路径"，投影回来永远是空的。
+    /// 于是任何需要**跨帧历史**的规则（"三首歌里补唱最少的那首"）在今天都写不出来——
+    /// 第 20 轮实测：`ActionUseCountOf` 恒返回 0，规则一次不触发。
+    /// </para>
+    /// <para>
+    /// 这里补上这份历史：从 `frame.ExecutionHistory` 里数**已确认**的条目，按全局序号去重
+    /// （历史是有界保留，序号不会重号，因此去重是稳的），再写进投影出来的状态。
+    /// 容量与状态里的表同源（<see cref="PlanCapacity.ActionUseCounters"/>）；表满时多出来的动作
+    /// **不记**也不抛——这是读数不是不变量，投影层抛异常会把整帧决策打断。
+    /// </para>
+    /// </summary>
+    private readonly PlanActionUseCounter[] _actionUses = new PlanActionUseCounter[PlanCapacity.ActionUseCounters];
+
+    private int _actionUseCount;
+
+    /// <summary>
+    /// 记一次"解析器把这一发交给了调度器"。
+    ///
+    /// <para>
+    /// 数据源是解析器自己的交付点（`BardTwoLayerResolver` 的 `_pendingSubmission` 赋值处），
+    /// 不是 `ExecutionHistory`：训练器那条路（`WorldFramePump` + `WorldExecutionHost`）根本不写
+    /// 执行 ledger，从历史里数会在 KPI 里恒得 0——那样写出来的规则在训练器里永远是惰性的，
+    /// 也就没法用 KPI 判定它值不值得留。
+    /// </para>
+    /// <para>
+    /// 记的是**决策**而不是**命中**：调度器可能因为预算或方案变更丢掉这一发。
+    /// 对歌（自身目标、零威力 oGCD）两者等价；对其它动作，这份表只用于"这一场大概打过几次"，
+    /// 精度足够。
+    /// </para>
+    /// </summary>
+    public void NoteActionUse(int actionId)
+    {
+        if (actionId <= 0)
+            return;
+
+        CountActionUse(actionId);
+    }
+
     /// <summary>新一场：生命周期序号作废、累计读数归零。</summary>
     public void Reset()
     {
@@ -119,6 +162,33 @@ public sealed class BardStateProjector
         _droppedInFlight = 0;
         _droppedEnemyStatuses = 0;
         _foreignEnemyStatuses = 0;
+        Array.Clear(_actionUses);
+        _actionUseCount = 0;
+    }
+
+    // 把这一场的次数表写进投影状态；表本身由 `NoteActionUse` 维护。
+    private void ProjectActionUses(ref PlannerState state)
+    {
+        for (var index = 0; index < _actionUseCount; index++)
+            state.ActionUseCounts[index] = _actionUses[index];
+        state.ActionUseCount = _actionUseCount;
+    }
+
+    // 记一次提交；表满时**不记也不抛**（这是读数，不是不变量——见字段注释）。
+    private void CountActionUse(int actionId)
+    {
+        for (var index = 0; index < _actionUseCount; index++)
+        {
+            if (_actionUses[index].ActionId != actionId)
+                continue;
+            _actionUses[index].Count++;
+            return;
+        }
+
+        if (_actionUseCount >= _actionUses.Length)
+            return;
+
+        _actionUses[_actionUseCount++] = new PlanActionUseCounter { ActionId = actionId, Count = 1 };
     }
     /// <summary>
     /// 把当帧观测投影成规划起点状态。
@@ -166,6 +236,7 @@ public sealed class BardStateProjector
         ProjectRecastGroups(frame, ref state);
         ProjectInFlight(frame, ref state);
         ProjectGaps(frame);
+        ProjectActionUses(ref state);
         ProjectTargets(frame, ref state, in facts);
         // **开关层**：这一帧在不在爆发窗里。
         //

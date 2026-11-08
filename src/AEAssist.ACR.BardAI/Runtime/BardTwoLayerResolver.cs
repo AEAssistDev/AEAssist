@@ -320,6 +320,7 @@ public sealed class BardTwoLayerResolver
         var target = chosen.Action.Target;
         LastGcdTarget = target.IsEnemy ? target.Enemy : PlanTargetId.None;
         _pendingSubmission = new PendingSubmission(chosen.Catalog, definition.Key, frame.Header.SampledAtMs, IsGcd: true);
+        _projector.NoteActionUse((int)definition.CanonicalId);
         SubmissionHandedOut++;
 
         return IntentBuild.Gcd(
@@ -396,6 +397,7 @@ public sealed class BardTwoLayerResolver
         LastOgcd = choice.Catalog;
         var target = choice.Action.Target;
         _pendingSubmission = new PendingSubmission(choice.Catalog, definition.Key, frame.Header.SampledAtMs, IsGcd: false);
+        _projector.NoteActionUse((int)definition.CanonicalId);
         SubmissionHandedOut++;
 
         return IntentBuild.Ogcd(
