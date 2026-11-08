@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -17,6 +17,11 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// 爆发药不在表里：它不在包的动作目录中（<see cref="BardActions.PotionEntry"/> 只给方案解析），
 /// 闭环里没有提交路径。T1 的读数因此是"BarragePotion 组只含纷乱箭"，偏差写在报告里。
 /// </para>
+/// <para>
+/// **三首歌各自一位**（§7 Step 2）：原来合成一个 Song 位时，L2 回答的是"现在唱歌吗"，
+/// 而"唱哪首"由 `BardSongCutGate` 的周期顺序替它回答。拆开之后这个问题回到学习层，
+/// 代价是位宽从 10 变 12（见 <see cref="BardDirective.BitCount"/>）。
+/// </para>
 /// </summary>
 public static class BardDirectiveGroups
 {
@@ -27,8 +32,10 @@ public static class BardDirectiveGroups
         BardDirectiveGroup.Party => [101, 118],
         // 光明神的最终乐章：按尾声数取档。
         BardDirectiveGroup.Finale => [25785],
-        // 贤者的叙事谣 / 放浪神的小步舞曲 / 军神的赞美歌。
-        BardDirectiveGroup.Song => [114, 116, 3559],
+        // 贤者的叙事谣 / 军神的赞美歌 / 放浪神的小步舞曲：各占一位（§7 Step 2）。
+        BardDirectiveGroup.SongBallad => [114],
+        BardDirectiveGroup.SongArmy => [116],
+        BardDirectiveGroup.SongMinuet => [3559],
         // 纷乱箭：让下一发单体武器技能变多段。
         BardDirectiveGroup.BarragePotion => [107],
         // 绝峰箭 / 爆破箭。
@@ -48,7 +55,9 @@ public static class BardDirectiveGroups
     {
         BardDirectiveGroup.Party
             or BardDirectiveGroup.Finale
-            or BardDirectiveGroup.Song
+            or BardDirectiveGroup.SongBallad
+            or BardDirectiveGroup.SongArmy
+            or BardDirectiveGroup.SongMinuet
             or BardDirectiveGroup.BarragePotion => BardDirectiveMode.Fire,
         BardDirectiveGroup.Apex
             or BardDirectiveGroup.PitchPerfect
@@ -59,12 +68,20 @@ public static class BardDirectiveGroups
         _ => throw new ArgumentOutOfRangeException(nameof(group), group, "None carries no directive bit."),
     };
 
+    /// <summary>这一组是不是某一首歌（三个 Fire 位共享"到点即唱"与平手标签的语义）。</summary>
+    public static bool IsSong(BardDirectiveGroup group) => group
+        is BardDirectiveGroup.SongBallad
+        or BardDirectiveGroup.SongArmy
+        or BardDirectiveGroup.SongMinuet;
+
     /// <summary>动作属于哪一组；不在任何组里返回 <see cref="BardDirectiveGroup.None"/>。</summary>
     public static BardDirectiveGroup GroupOf(int actionId) => actionId switch
     {
         101 or 118 => BardDirectiveGroup.Party,
         25785 => BardDirectiveGroup.Finale,
-        114 or 116 or 3559 => BardDirectiveGroup.Song,
+        114 => BardDirectiveGroup.SongBallad,
+        116 => BardDirectiveGroup.SongArmy,
+        3559 => BardDirectiveGroup.SongMinuet,
         107 => BardDirectiveGroup.BarragePotion,
         16496 or 25784 => BardDirectiveGroup.Apex,
         7404 => BardDirectiveGroup.PitchPerfect,
@@ -75,4 +92,3 @@ public static class BardDirectiveGroups
         _ => BardDirectiveGroup.None,
     };
 }
-

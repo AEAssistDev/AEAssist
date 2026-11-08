@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -37,7 +37,7 @@ public sealed class ReferenceDirectiveProviderTests
 
         var directive = provider.For(State(0), PlanActionKind.Ogcd);
 
-        Assert.True(directive.Has(BardDirectiveGroup.Song));
+        Assert.True(directive.Has(BardDirectiveGroup.SongMinuet));
         Assert.Equal(1, provider.Derived);
         Assert.Equal(0, provider.Missed);
     }
@@ -48,7 +48,7 @@ public sealed class ReferenceDirectiveProviderTests
     {
         var provider = new ReferenceDirectiveProvider(Parse((1_000, BurstShot, "gcd"), (6_000, BurstShot, "gcd")));
 
-        Assert.True(provider.For(State(1_000), PlanActionKind.Gcd).Has(BardDirectiveGroup.Song) is false);
+        Assert.True(provider.For(State(1_000), PlanActionKind.Gcd).Has(BardDirectiveGroup.SongMinuet) is false);
         var second = provider.For(State(1_000), PlanActionKind.Gcd);
 
         Assert.Equal(BardDirective.ReleaseEverything, second);

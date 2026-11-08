@@ -45,7 +45,12 @@ public class ReferenceSuiteTests
     // 聚合 29 642.31 → 29 923.27（+281）；终局爆发 7 秒急救在这五场里不触发，读数不变。
     // 2026-11-08：删除候选域的资源门（爆发锚 / 诗心 / 碎心 / 绝峰 / DoT 续期）后，L1 选择套件聚合 -0.2%；
     // 两层读数（入包模型对照）持平，故接受新基线。旧值 29923.27。
-    private const double SelectionAggregateBaseline = 29864.98;
+    // 2026-11-09：**这一格在 5648da34 上已经对不上了**，不是本轮引入的。那一版把安全门改成强制伶牙俐齿
+    // （用户决策 Q3）、起手相位去重（Q4），同一棵树上同一份 39×10 模型读到 27 234.68。
+    // 本轮歌拆三位（55×12，`BardDirective.BitCount` 10 → 12）重训后的模型读到 29 090.84，
+    // 即"强制伶牙俐齿"的代价在换模型后收回 1 856（−6.4 % → −2.6 %），剩下的差额归安全门本身。
+    // 两个候选模型（`--hold-ms=15000` 与 `45000`）在这一格上逐位相同，所以这里钉的是"安全门之后的口径"。
+    private const double SelectionAggregateBaseline = 29090.84;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -15,7 +15,9 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// </para>
 /// <para>
 /// 顺序与位号绑定（<see cref="BardDirective"/> 按 <c>(int)group - 1</c> 取位），只能追加在末尾：
-/// 中间插一个组会把所有已保存的位向量整体错位。
+/// 中间插一个组会把所有已保存的位向量整体错位。唯一的例外是 §7 把"三首歌"从一组拆成三组：
+/// 原来那一格的位号留给贤者（<see cref="SongBallad"/>），另外两首追加在末尾——它们都是 Fire 组，
+/// 所以 <see cref="BardDirective.ReleaseMask"/> 必须按方向算，不能再假设"前四格是 Fire"。
 /// </para>
 /// </summary>
 public enum BardDirectiveGroup : byte
@@ -29,8 +31,8 @@ public enum BardDirectiveGroup : byte
     /// <summary>光明神的最终乐章（按尾声数取档，零直接威力）。</summary>
     Finale = 2,
 
-    /// <summary>三首歌（零直接威力，换来诗心/诗心上限）。</summary>
-    Song = 3,
+    /// <summary>贤者的叙事谣（零直接威力，诗心给碎心箭组减复唱）。</summary>
+    SongBallad = 3,
 
     /// <summary>纷乱箭与爆发药（零直接威力，只改下一发的段数）。</summary>
     BarragePotion = 4,
@@ -52,6 +54,12 @@ public enum BardDirectiveGroup : byte
 
     /// <summary>伶牙俐齿（一次续两条 DoT）。</summary>
     DotRefresh = 10,
+
+    /// <summary>军神的赞美歌（零直接威力，诗心给军神加速）。</summary>
+    SongArmy = 11,
+
+    /// <summary>放浪神的小步舞曲（零直接威力，诗心给完美音调层数）。</summary>
+    SongMinuet = 12,
 }
 
 /// <summary>

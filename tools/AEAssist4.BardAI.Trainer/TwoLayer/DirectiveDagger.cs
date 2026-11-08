@@ -120,7 +120,7 @@ public static class DirectiveDagger
                 if (group == BardDirectiveGroup.DotRefresh && !current && IsFreshDot(snapshot.Features))
                     results[index] = (true, new DirectiveSample(
                         snapshot.Lane, group, false, FreshTieWeight, snapshot.NowMs, snapshot.Features));
-                else if (group == BardDirectiveGroup.Song)
+                else if (BardDirectiveGroups.IsSong(group))
                     // 歌切换的 ΔR 几乎为零（收益在后续覆盖上），所以正常的 ΔR 标签永远产不出 Song 样本。
                     // 平手时用空转项的符号判：切歌让 CD 技能空转变少 ⇒ 开（正例），变多 ⇒ 关（负例）。
                     // 注意 Song 也是 Fire 组，必须排在通用 Fire 负例分支之前，否则会被遮蔽。

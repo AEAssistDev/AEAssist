@@ -24,11 +24,11 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// </summary>
 public static class DirectiveFeatures
 {
-    /// <summary>状态量个数（下标 0..22）。与入包 directive-policy.txt（34 维）保持一致；新增状态量前须同批替换模型。</summary>
-    public const int StateCount = 28;
+    /// <summary>状态量个数（下标 0..41）。与入包 directive-policy.txt 的特征行宽保持一致；新增状态量前须同批替换模型。</summary>
+    public const int StateCount = 42;
 
-    /// <summary>10 个指令组各一格，末尾一格给"填充 GCD"。</summary>
-    public const int GainCount = 11;
+    /// <summary>12 个指令组各一格，末尾一格给"填充 GCD"。</summary>
+    public const int GainCount = 13;
 
     /// <summary>特征总长度。</summary>
     public const int Length = StateCount + GainCount;
@@ -55,7 +55,7 @@ public static class DirectiveFeatures
         BuildGains(kernel, in state, lane, in directive, buffer, destination[StateCount..]);
     }
 
-    /// <summary>只填状态量（0..22），不跑候选枚举——用于训练数据里的"状态快照"。</summary>
+    /// <summary>只填状态量（0..41），不跑候选枚举——用于训练数据里的"状态快照"。</summary>
     public static void BuildState(in PlannerState state, Span<float> destination)
     {
         var song = BardMechanics.SongOf(state);
@@ -95,7 +95,67 @@ public static class DirectiveFeatures
         destination[25] = Fraction(SelfRemainingMs(in state, BardStatusIds.RagingStrikes), BurstBuffDurationMs);
         destination[26] = Fraction(SelfRemainingMs(in state, BardStatusIds.BattleVoice), BurstBuffDurationMs);
         destination[27] = Fraction(SelfRemainingMs(in state, BardStatusIds.RadiantFinale), BurstBuffDurationMs);
+
+        // ── §7.6：歌轴下放需要的 14 维（28..41） ────────────────────────────
+        // 没有这些维时 L2 看不到"歌还剩多久、下一拍什么时候、三首复唱转好没有"，
+        // 把切歌下放给它就只能靠时间相位的边角特征去猜。
+        var songRemaining = BardMechanics.GaugeOf(state, PlanGaugeField.SongRemainingMs);
+        destination[28] = song == BardMechanics.SongMagesBallad ? 1f : 0f;
+        destination[29] = song == BardMechanics.SongArmysPaeon ? 1f : 0f;
+        destination[30] = song == BardMechanics.SongWanderersMinuet ? 1f : 0f;
+        destination[31] = song == 0 ? 0f : Fraction(SongDurationMs - songRemaining, SongDurationMs);
+        destination[32] = song == 0 ? 1f : NextProcFraction(songRemaining);
+        destination[33] = Fraction(RecastRemainingMs(in state, BardBalladId), SongCycleMs);
+        destination[34] = Fraction(RecastRemainingMs(in state, BardArmyId), SongCycleMs);
+        destination[35] = Fraction(RecastRemainingMs(in state, BardMinuetId), SongCycleMs);
+        destination[36] = Fraction(BardMechanics.GaugeOf(state, PlanGaugeField.MuseStacks), BardMechanics.MuseMaxStacks);
+        destination[37] = Fraction(BardMechanics.GaugeOf(state, PlanGaugeField.MuseRemainingMs), MuseDurationMs);
+        destination[38] = Fraction(BardMechanics.GaugeOf(state, PlanGaugeField.EthosRemainingMs), EthosDurationMs);
+        destination[39] = Fraction(ToNextBurstMs(in state), BurstCycleMs);
+        destination[40] = Fraction(state.BurstCycleMs, TimelineCycleMs);
+        destination[41] = repertoireMax > 0
+            ? Math.Clamp((repertoireMax - BardMechanics.GaugeOf(state, PlanGaugeField.Repertoire)) / (float)repertoireMax, 0f, 1f)
+            : 0f;
     }
+
+    // 距下一拍诗心判定的比例（1 = 就在下一拍，0 = 刚判过）。没有下一拍（已过 42 秒）记 1：
+    // 那首歌的剩余拍数已经是 0，读"1"只是让"没有下一拍"与"下一拍马上到"在特征上同为高位。
+    private static float NextProcFraction(long songRemainingMs)
+    {
+        var elapsed = SongDurationMs - songRemainingMs;
+        var boundary = ((elapsed / BardMechanics.SongProcIntervalMs) + 1) * BardMechanics.SongProcIntervalMs;
+        if (boundary >= SongDurationMs)
+            return 1f;
+
+        return (boundary - elapsed) / (float)BardMechanics.SongProcIntervalMs;
+    }
+
+    // 一个动作所在复唱组的剩余毫秒；已经有一层充能或读数未知时为 0（与 ToNextHeartbreakChargeMs 同口径）。
+    private static long RecastRemainingMs(in PlannerState state, int actionId)
+    {
+        if (BardActionTable.Find(actionId) is not { } spec)
+            return 0;
+
+        var index = state.IndexOfRecastGroup(BardActionTable.GroupKeyOf(in spec));
+        if (index < 0)
+            return 0;
+
+        var slot = state.RecastGroups[index];
+        if (slot.NextChargeAtMs == PlannerClock.UnknownMs)
+            return 0;
+
+        var ahead = slot.NextChargeAtMs - state.NowMs;
+        return ahead > 0 ? ahead : 0;
+    }
+
+    private const long SongDurationMs = 45_000;
+    private const long SongCycleMs = 120_000;
+    private const long MuseDurationMs = 10_000;
+    private const long EthosDurationMs = 30_000;
+    private const long TimelineCycleMs = 200_000;
+    private const int BardBalladId = 114;
+    private const int BardArmyId = 116;
+    private const int BardMinuetId = 3559;
 
     // 距下一次自身爆发（猛者 101 / 战斗之声 118 / 光明神 25785 三组）的毫秒数；已就绪或未知时为 0。
     private static long ToNextBurstMs(in PlannerState state)
