@@ -56,8 +56,12 @@ public class DirectivePhaseClockTests
     ///
     /// <para>
     /// 上面两条只钉"特征怎么算"；这一条钉"算出来的特征送进真权重后，团辅位还够不够得着"。
-    /// `Party` 位偏置只有 −0.0721，正区间全靠队伍窗三格撑着——相位一错，特征 10..12 全灭，
-    /// 这一位就永远亮不起来。所以判据取两侧：战斗第 10 秒时位必须亮；退回帧时刻必须灭。
+    /// 判据取两侧：战斗第 10 秒时位必须亮；退回帧时刻时**开窗那一格必须灭**——那正是真机旧病的
+    /// 形状（窗判定跟着帧时钟漂），而"位本身还亮不亮"随每次重训的权重走，钉不住也不该钉。
+    /// </para>
+    /// <para>
+    /// 早期版本这里钉的是"退回帧时钟后位必须灭"。换了两次模型之后同一状态在别的格里已经够得着
+    /// 阈值，于是它变成了一条**模型指纹**测试：重训就得改，改了也说明不了什么。现在钉特征。
     /// </para>
     /// </summary>
     [Fact]
@@ -78,12 +82,11 @@ public class DirectivePhaseClockTests
             net.Decide(features).Has(BardDirectiveGroup.Party),
             "the party bit must stay reachable when the phase clock is the fight clock");
 
-        // 同状态退回帧时刻（相位修复之前的行为）：这一位必须灭。
+        // 同状态退回帧时刻（相位修复之前的行为）：队伍窗的"开窗"那一格必须灭。
+        // 11/12 两格是"距开窗/关窗多远"，窗外本来就有值，不能一起钉成 0。
         state.PhaseNowMs = 0;
         DirectiveFeatures.Build(kernel, in state, PlanActionKind.Gcd, BardDirective.ReleaseEverything, candidates, features);
-        Assert.False(
-            net.Decide(features).Has(BardDirectiveGroup.Party),
-            "with the frame clock this state has no party bit — the phase fix is what makes it reachable");
+        Assert.Equal(0f, features[PartyActiveFeature]);
     }
 
     private static PlannerState State(long nowMs, long phaseNowMs)

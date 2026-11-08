@@ -63,20 +63,22 @@ public static class GreedyCandidates
 
             var verdict = DirectiveApplier.Judge(in directive, actionId);
 
-            // **到点即唱**（保留，用户 2026-11-08 选定的硬门）：歌轴是固定周期（放浪神/贤者 43 秒、军神 34 秒），
-            // 没有状态相关性，交给近零边距的 Song 位会拖到 46 秒，周期整体后移。切歌门保证"必须切的是周期里的下一首
-            // 且已到点"，到点这一发升成 Fire。这是周期正确性的前提，不是可由 L2 学习的战术门。
-            var scheduledSong = BardSongCycle.TryTargetSong(in spec, out _)
-                && BardSongCutGate.ShouldOffer(in state, spec);
-
             // **安全门优先于位**：`BardSafetyPolicy.MustRefresh` 为真时伶牙俐齿必须能进域，否则
             // `BardTwoLayerResolver.ForcedIronJaws` 在候选里找不到它、只能退回收益选择，而位常灭时
             // 它连候选都不是（实测量：入包模型 DotRefresh 头权重全负，整场 0 次伶牙俐齿）。
             var safetyForced = forceIronJaws && catalog == BardAction.IronJaws;
 
-            if (verdict is BardDirectiveVerdict.Skip && !scheduledSong && !safetyForced)
+            // **歌不被位剪掉**：三个歌位是"现在就唱"的加速器，不是"允不允许唱歌"的总闸。
+            //
+            // 这与安全门同一个理由、但更硬：位常灭时（真机故障形状、`DirectiveNet.Zero` 的单元测试）
+            // 歌会整场一发不落——切歌门只剩"别把还在跳的歌扔掉"这一条时间规则，位是它唯一的上游，
+            // 于是 150 秒里只有起手计划那一首放浪神。让歌绕开 Skip 之后，切歌由 `BardSongValue.Delta`
+            // 驱动，位仍然可以把它升成 Fire（抢先、免估值），只是不能再把它关掉。
+            var songExempt = BardSongCycle.TryTargetSong(in spec, out _);
+
+            if (verdict is BardDirectiveVerdict.Skip && !safetyForced && !songExempt)
                 continue;
-            var isFire = verdict is BardDirectiveVerdict.Fire || scheduledSong;
+            var isFire = verdict is BardDirectiveVerdict.Fire;
 
             // **外部时间轴的窗禁**（协议硬掩码，不是决策）：轴里声明了爆发时段、而此刻不在允许段内时，
             // 四个开关一律不进候选域。
@@ -88,15 +90,14 @@ public static class GreedyCandidates
             if (state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(spec))
                 continue;
 
-            // **换歌门的结构部分**（同样不是决策）：歌还在唱时，"还没到该切的时刻"或"切的不是周期里的
-            // 下一首"这两种换歌不进候选域。
+            // **换歌门的时间部分**（同样不是决策）：歌还在唱时，还没到该切的时刻就不进候选域。
             //
             // 这一条必须保留，理由是算术上的：歌 45 秒、复唱 120 秒，提前切掉等于把剩下那 20 多秒
-            // 白烧——三首歌在 35 秒内被烧完后会有 40 秒完全无歌（实测：L2 的 Song 位一亮，L1 就抓
-            // 当前唯一合法的那个歌名按下去，21.3 秒切一次）。L1 估不出这个代价（歌是零威力动作，
-            // 收益在后续覆盖上），所以只能由门挡，判据与内核那一份同源。
+            // 白烧——三首歌在 35 秒内被烧完后会有 80 秒完全无歌。L1 估不出这个代价（`SongValue`
+            // 只比"旧歌剩余几跳 vs 新歌满 14 跳"），详见 `BardSongCutGate` 的类型注释。
             //
-            // "要不要在到点之后唱"仍归 L2 的 Song 位：门只回答"还没到点"。
+            // 切哪一首已经不由门回答：§7 Step 3 删掉了"必须切周期下一首"与"到点即唱升 Fire"，
+            // 三首歌各靠自己的 Fire 位与 `BardSongValue.Delta` 竞争；位全灭时由后者独撑。
             if (!BardSongCutGate.ShouldOffer(in state, spec))
                 continue;
 

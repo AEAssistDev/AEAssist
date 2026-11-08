@@ -23,15 +23,24 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// </para>
 ///
 /// <para>
-/// <b>判据取三条：</b>
+/// <b>判据取两条</b>（2026-11-09 §7 Step 3：删掉"必须切周期下一首"）：
 /// <list type="number">
 /// <item><description><b>没在唱歌</b> ⇒ 放行。起唱不该被门挡住。</description></item>
-/// <item><description><b>切的是周期里的下一首</b>（贤者→军神→放浪神→贤者）。跨着切（比如贤者直接跳放浪神）
-/// 会让周期错位，之后每一步都排在错误的相位上。</description></item>
 /// <item><description><b>当前歌剩下的时间 ≤ 这首歌该唱的余量</b>（<see cref="BardSongCycle.CutLeadMs"/>）。
 /// 剩下的比该唱的还多 ⇒ 还没到点。</description></item>
 /// </list>
-/// 三条都过才放行进候选域。
+/// <b>切哪一首不再由门回答</b>：三首歌各有自己的 Fire 位（§7 Step 2），L1 的
+/// <see cref="Valuation.BardSongValue.Delta"/> 给它们标价，位与收益一起决定。门只保留
+/// "现在能不能换"这一件**算术上的合法性**。
+/// </para>
+///
+/// <para>
+/// <b>为什么第二条（③）先留着，而不是交给 SongValue。</b>歌 45 秒、复唱 120 秒，三首在
+/// 35 秒内烧完就会有 80 秒以上无歌——这个代价是**一次换歌的全局机会成本**，不是"这一发
+/// 换不换"的即时收益。`SongValue.Delta` 只比较"旧歌剩余几跳 vs 新歌满 14 跳"，那个差值
+/// 恒为正（换掉 30 秒的贤者去唱放浪神，账面 +800），于是 L1 会在 3 秒内把三首全按掉。
+/// 要删③，得先让歌价值把"这首的复唱被提前消耗"算进去；在那之前留一条时间规则是**估值
+/// 缺口的护栏**，不是策略偏好（同类：DoT 续期门的 3 秒线）。
 /// </para>
 ///
 /// <para>
@@ -48,7 +57,7 @@ public static class BardSongCutGate
     public static bool ShouldOffer(in PlannerState state, in BardActionSpec spec)
     {
         // 不是换歌动作 ⇒ 这门不管它。
-        if (!BardSongCycle.TryTargetSong(in spec, out var target))
+        if (!BardSongCycle.TryTargetSong(in spec, out _))
             return true;
 
         // 读不到量谱 ⇒ 不判（见类型注释最后一段）。
@@ -62,12 +71,9 @@ public static class BardSongCutGate
             || current == BardMechanics.SongArmysPaeon
             || current == BardMechanics.SongWanderersMinuet)
         {
-            // ② 只能切周期里的下一首。
-            if ((int)target != (int)BardSongCycle.Next((BardSong)current))
-                return false;
-
-            // ③ 还没到该切的时刻（余量按**这个副本的爆发周期**算：130 秒周期 ⇒ 军神 44 秒，见 `BardSongCycle.LayoutFor`）。
-            //    周期切点是固定时间轴，不是可学习的战术判断，所以保留（用户 2026-11-08 选定的硬门，见 BardSongScheduleTests）。
+            // ② 还没到该切的时刻（余量按**这个副本的爆发周期**算：130 秒周期 ⇒ 军神 44 秒，见 `BardSongCycle.LayoutFor`）。
+            //    §7 Step 3 只删掉了"必须切周期下一首"；这一条是"别把还在跳的歌扔掉"的护栏，
+            //    理由见类型注释：`SongValue` 还算不出复唱被提前消耗的代价。
             var cutLead = BardSongCycle.CutLeadMs((BardSong)current, state.BurstCycleMs);
             if (remainingMs > cutLead)
                 return false;
