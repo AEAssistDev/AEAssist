@@ -69,7 +69,13 @@ public class ReferenceSuiteTests
     // KPI 回归 18 → 17、`own-buff-align-share` 三条全部转 PASS，`burst-window-actions` 9/14/18 → 7/15/12，
     // 共付 −0.48 %（29 462.74 → 29 322.30）。整周期等待的版本回归 16 但聚合 29 082.91（−1.29 %），
     // 30 秒的版本回归 17、聚合 29 322.30 同这一版，取 45 秒是为了让"窗里灵魂之声还不够 80"的那几发仍能提前打。
-    private const double SelectionAggregateBaseline = 29322.30;
+    // 2026-11-10 凌晨：安全层允许伶牙俐齿**提前一格**合并两条 DoT（`BardSafetyPolicy.MergeAlignMs`）。
+    // 两条 DoT 在起手上就差一个 GCD、此后相位差一直保持，严格按 3 秒判就只能永远单补，
+    // 既交不出伶牙俐齿（`burst-window-actions` 每窗欠一发），相位也永远错开。容差 = 一个 GCD 时：
+    // KPI 回归 14 → 13（lindwurm `buff-covered-gcds` 28 → 29 转 PASS），`burst-window-actions`
+    // 7/15/11 → 6/15/11，`dot-clip-per-min` lindwurm 不变、m2s 7.53 → 8.24（仍 PASS），
+    // 这一格 29 322.30 → 29 461.71（+0.48 %：一格 GCD 从轻续期换成重填充）。
+    private const double SelectionAggregateBaseline = 29461.71;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

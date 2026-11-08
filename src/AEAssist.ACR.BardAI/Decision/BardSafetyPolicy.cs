@@ -94,13 +94,30 @@ public static class BardSafetyPolicy
         if (!triggered)
             return false;
 
-        action = Math.Max(caustic, storm) <= threshold
+        action = Math.Max(caustic, storm) <= threshold + MergeAlignMs
             ? BardAction.IronJaws
             : caustic <= storm
                 ? BardAction.CausticBite
                 : BardAction.Stormbite;
         return true;
     }
+
+    /// <summary>
+    /// 让伶牙俐齿"提前一格"合并两条 DoT 的容差（毫秒）。
+    ///
+    /// <para>
+    /// 两条 DoT 在起手上相差约一个 GCD，之后各自按 45 秒转，相位差就一直保持这一个 GCD。
+    /// 于是"一条到 3 秒、另一条还有 5.5 秒"是每一次续期的常态——严格按 3 秒判，就永远只能用两次
+    /// 单发续期，把两条的相位差原样带下去，也永远交不出一发伶牙俐齿（KPI `burst-window-actions`
+    /// 每窗都欠一发）。用伶牙俐齿顶上时，另一条被顶掉的只有这 ≤2.5 秒，代价是一次 <see
+    /// cref="BardDotRefreshGate.RefreshDeadlineMs"/> 级的裁剪，换来的是省下一格 GCD、两条相位从此对齐。
+    /// </para>
+    /// <para>
+    /// 这一条与旧版"两条都在 8/11/12/20 秒窗口内就对齐"不同：那些窗口一次要顶掉十几秒的存量，
+    /// 实测 KPI 退化到 22–23 条；这里的容差只有一个 GCD，顶掉的只有安全线之外的那一点点。
+    /// </para>
+    /// </summary>
+    public const long MergeAlignMs = 2_500;
 
     /// <summary>
     /// **设置秒数 → 安全冗余毫秒**：夹到 0–5 秒再四舍五入。非有限值（`NaN` / `±Infinity`）与非正数

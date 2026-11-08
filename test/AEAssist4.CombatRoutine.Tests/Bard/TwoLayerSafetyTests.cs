@@ -104,6 +104,41 @@ public sealed class TwoLayerSafetyTests
         Assert.Equal(0, off.IronJawsOverrides);
     }
 
+    /// <summary>
+    /// 两条 DoT 只差一个 GCD 时，安全层把这一格改判成伶牙俐齿**合并**，而不是只补快掉的那条。
+    ///
+    /// <para>
+    /// 判据是"另一条也在这一个 GCD 内到期"（`BardSafetyPolicy.MergeAlignMs`）：两条在起手上就差
+    /// 一个 GCD，之后相位差一直保持，严格按 3 秒判就永远只能单补、永远交不出伶牙俐齿，两条的相位
+    /// 也永远错开（KPI `burst-window-actions` 每窗都欠一发）。合并顶掉的只是安全线之外的那 ≤2.5 秒。
+    /// </para>
+    /// <para>
+    /// 反向对照是下面那半：另一条还有 8 秒（远超一个 GCD）时不许动它——否则就是"一条快断就把
+    /// 40 秒的存量整段顶掉"的老毛病，`dot-clip-per-min` 会从 9.3 顶回 14 以上。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheSafetyLayerMergesTwoDotsThatAreOneGcdApart()
+    {
+        // 1 秒 + 5 秒：相差 4 秒（一个 GCD 多一点），合并。
+        var merged = NewResolver(directive: ReleaseEverything);
+        Resolve(
+            merged,
+            BuildFrame(nowMs: 3_000, song: BardSong.None, causticMs: 1_000, stormMs: 5_000, remainingWeaveCapacity: 2),
+            PlanActionKind.Gcd,
+            ironJawsSafetyMs: 2_000);
+        Assert.Equal(BardAction.IronJaws, merged.LastGcd);
+
+        // 1 秒 + 8 秒：不许合并，只补要掉的那条。
+        var single = NewResolver(directive: ReleaseEverything);
+        Resolve(
+            single,
+            BuildFrame(nowMs: 3_000, song: BardSong.None, causticMs: 1_000, stormMs: 8_000, remainingWeaveCapacity: 2),
+            PlanActionKind.Gcd,
+            ironJawsSafetyMs: 2_000);
+        Assert.Equal(BardAction.CausticBite, single.LastGcd);
+    }
+
     // ── 死亡恢复的爆发保持 ──────────────────────────────────────────────────
 
     /// <summary>
