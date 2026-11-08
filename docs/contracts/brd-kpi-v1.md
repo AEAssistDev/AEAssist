@@ -102,14 +102,16 @@
 | id | 方向 | 单位 | 公式 / 分母 | v1 状态 |
 |---|---|---|---|---|
 | `abc-uptime` | higher | ratio | `gcdSubmissions / Σ(activeDt / gcdRecastMs)`；`gcdRecastMs` = 该帧世界的有效 GCD 复唱（动作行里 Burst Shot 的 `recastMs`，含军神/Muse/诗心加速） | measured |
-| `idle-free` | lower | casts | 四个自由技能 + 合计：`Σ activeDt / recastMs`，只在 `charges == maxCharges` 的帧上积 | measured |
-| `idle-aligned` | lower | casts | 七个对齐技能 + 合计，公式同上；阈值只在有参考集时判，v1 不判 | measured（阈值 untested） |
+| `idle-free` | lower | casts | 四个自由技能 + 合计：`Σ activeDt / recastMs`，只在 `charges == maxCharges` 且**手上还有可打目标**（`hostileCount > 0`）的帧上积 | measured |
+| `idle-aligned` | lower | casts | 七个对齐技能 + 合计，公式同上（对齐技能都是自施，不看目标数）；阈值只在有参考集时判，v1 不判 | measured（阈值 untested） |
 | `cd-skill-coverage` | higher | ratio | 独立 CD 技能（自由 4 + 对齐 7，见下）的覆盖率 = `Σ 实际施放 / (Σ 实际施放 + Σ 满层空转)`；满层空转与 `idle-free` / `idle-aligned` 同一积分；逐动作行 = 该技能自己的覆盖率，分母为 0 不出行 | measured |
 | `empyreal-drift` | lower | count / ms | 相邻九天连箭的 `gap − 15000`，中间被迫空转 ≥ 15000 ms 时允许 4000；计 `> 2000 ms` 的次数与超出量合计 | measured（诊断） |
 | `first-use-offset` | lower | count | 首发时刻超过上限的**被跟踪技能数**；逐技能的 `firstUseMs` 放 `perAction` | measured（诊断） |
 
 - **`abc-uptime` 的分母**：逐帧积世界有效 GCD 复唱，不用静态 2500 ms，也不整段扣除歌/Muse 时长（那样会把歌段内的 GCD 从分子漏掉或把速度变化算成漏拍）。读数可以超过 1——超过是口径或执行的信号，不夹到 100 %。参考侧在 A5 用重放的 GCD 间隔推有效复唱，报告标 `approximate`。
 - **自由技能**：九天连箭、侧风诱导箭、碎心箭、死亡箭雨。**对齐技能**：猛者、战斗之声、光明神、纷乱箭、三首歌。被本场控制关掉 / 禁用的动作**不计空转**（玩家按不出来，不是"本来可以按"）；它们也不进首发类指标。
+- **没有可打目标时不算空转**：自由四项都要敌对目标，`hostileCount == 0` 的帧按不出去，不计 `idle-free`；对齐七项都是自施，照常记。这条与「被时间轴按住不算」同义：m2s 的两个焦点目标各有自己的可选中区间（`Schedules/m2s.json` 的 `targets[].targetable`），并集里有 53 秒 + 11 秒空档，而时间轴的 `segments` 只标了其中 27.4 秒；不排掉这三段，`idle-free[empyreal]` 会把"按不出去"记成"转好了没按"（5.29 vs 参考 1.371）。参考侧 FFLogs 不发布目标数，除被迫空转外一律按"有目标"重放（`BardReferenceKpiInputBuilder`）。
+
 - **`idle-free` 兜底门槛**：无参考集（`n < 10`）时退回合计 `< 1`；有参考集时判 `our ≤ R`。`idle-aligned` 的无参考兜底（「≤ 到下一个爆发窗起点的等待」）**v1 不实现**，只报读数。
 - **`first-use-offset` 的上限**：九天连箭 4 000 ms、战斗之声/光明神 7 500 ms、猛者 2 500 ms、纷乱箭/侧风诱导箭 12 000 ms。没出手过的技能**不出逐动作行**（`perAction` 没有状态字段），也不计入违规数。
 - **`empyreal-drift` 与 `first-use-offset` 是诊断线**，不单独判红；它们的读数随 `idle-free` 一起看。

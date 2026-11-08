@@ -4,6 +4,7 @@ using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -219,11 +220,21 @@ internal static class BardKpiIdleCalculator
         if (IsBlocked(input, action))
             return 0d;
 
+        // 需要敌对目标的动作，在没有可打目标的那几帧也不算空转：按不出去，不是选择。
+        // 这条不是给数据擦地板：m2s 的两个焦点目标各有自己的可选中区间，并集里有 53 秒 +
+        // 11 秒的空档，而时间轴只把其中 27.4 秒标成 `untargetable`（`Schedules/m2s.json` 的
+        // `segments` 与 `targets[].targetable` 是两套事实）。不加这一条，那 64 秒会记成
+        // "复唱转好了却没按"，`idle-free[empyreal]` 5.29 里大半来自这里。
+        var requiresHostile = BardActions.Of(action).Target == ActionTargetCompatibility.Hostile;
+
         var frames = input.Samples.Frames;
         var samples = input.Samples;
         var total = 0d;
         for (var index = 0; index < frames.Count; index++)
         {
+            if (requiresHostile && frames[index].HostileCount == 0)
+                continue;
+
             var sample = samples.ActionSample(index, action);
             // Do NOT require Ready: 满层 + 世界有效复唱 > 0 就是"这一帧本来可以按"。
             if (sample.MaxCharges == 0 || sample.Charges != sample.MaxCharges || sample.RecastMs <= 0f)

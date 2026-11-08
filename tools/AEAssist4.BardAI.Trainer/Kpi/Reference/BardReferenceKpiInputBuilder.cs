@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -105,8 +105,11 @@ internal static class BardReferenceKpiInputBuilder
             var caustic = ActiveRemainingMs(facts.Caustic, ref causticCursor, causticActive, atMs, out var causticSnapshot);
             var storm = ActiveRemainingMs(facts.Storm, ref stormCursor, stormActive, atMs, out var stormSnapshot);
 
-            // 中性值清单（拿不到的事实）：歌 / 量谱 / proc / 目标数 / 团辅窗 / 决策面一律填 0 或 false。
+            // 中性值清单（拿不到的事实）：歌 / 量谱 / proc / 团辅窗 / 决策面一律填 0 或 false。
             // 它们的指标要么被掩码，要么本来就未测——中性值不会让计算器"算出一个看起来合理的数"。
+            // 例外是目标数：FFLogs 事件不发布"附近有几个敌对目标"，但除被迫空转之外，
+            // 一个在打输出的诗人手上必然有目标；填 1 与"空转只在 activeDt 上积"是同一口径，
+            // 填 0 会让 `idle-free` 的宿主侧判据（无可打目标不算空转）把参考值也算成 0。
             frames[frameIndex] = new BardKpiFrame(
                 atMs,
                 BardSong.None,
@@ -128,7 +131,7 @@ internal static class BardReferenceKpiInputBuilder
                 false,
                 false,
                 0,
-                0,
+                1,
                 false,
                 0,
                 0,

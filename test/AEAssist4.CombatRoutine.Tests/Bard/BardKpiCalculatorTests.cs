@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -152,8 +152,8 @@ public class BardKpiCalculatorTests
         // 九天满层 + 世界复唱 15000ms → 600 / 15000 = 0.04 个空转。
         var frames = new[]
         {
-            default(BardKpiFrame) with { AtMs = 0 },
-            default(BardKpiFrame) with { AtMs = 1_000, ForcedIdleMs = 400 },
+            default(BardKpiFrame) with { AtMs = 0, HostileCount = 1 },
+            default(BardKpiFrame) with { AtMs = 1_000, ForcedIdleMs = 400, HostileCount = 1 },
         };
 
         var atMax = EmptyActions(2);
@@ -172,6 +172,34 @@ public class BardKpiCalculatorTests
         SetAction(belowMax, 1, BardAction.EmpyrealArrow, charges: 0, maxCharges: 1, recastMs: 15_000f);
         var noIdle = Calculate(Input(Samples(frames, belowMax), durationMs: 1_000, activeMs: 600));
         Assert.Equal(0d, noIdle.Metric("idle-free")!.Value.Value!.Value, 6);
+    }
+
+    [Fact]
+    public void IdleIsNotCountedWithoutATargetToHit()
+    {
+        // 没有可打的敌对目标时，九天连箭按不出去——那段不算"本来可以按却没按"。
+        // m2s 的两个焦点目标各有自己的可选中区间，并集里有 53 秒空档未被时间轴标成 untargetable，
+        // 旧口径把这 53 秒记进 `idle-free[empyreal]`（5.29 vs 参考 1.371）。
+        var frames = new[]
+        {
+            default(BardKpiFrame) with { AtMs = 0, HostileCount = 0 },
+            default(BardKpiFrame) with { AtMs = 1_000, HostileCount = 0 },
+        };
+
+        var atMax = EmptyActions(2);
+        SetAction(atMax, 0, BardAction.EmpyrealArrow, charges: 1, maxCharges: 1, recastMs: 15_000f);
+        SetAction(atMax, 1, BardAction.EmpyrealArrow, charges: 1, maxCharges: 1, recastMs: 15_000f);
+        var noTarget = Calculate(Input(Samples(frames, atMax), durationMs: 1_000));
+        Assert.Equal(0d, PerActionValue(noTarget, "idle-free", "empyreal-arrow"), 6);
+
+        // 同两帧，只要目标是可选的，空转照常记（1 秒满层 / 15 秒复唱）。
+        var withTarget = new[]
+        {
+            default(BardKpiFrame) with { AtMs = 0, HostileCount = 1 },
+            default(BardKpiFrame) with { AtMs = 1_000, HostileCount = 1 },
+        };
+        var counted = Calculate(Input(Samples(withTarget, atMax), durationMs: 1_000));
+        Assert.Equal(1d / 15d, PerActionValue(counted, "idle-free", "empyreal-arrow"), 6);
     }
 
     [Fact]
@@ -777,7 +805,12 @@ public class BardKpiCalculatorTests
     {
         var frames = new BardKpiFrame[count];
         for (var index = 0; index < count; index++)
-            frames[index] = default(BardKpiFrame) with { AtMs = index * stepMs };
+        {
+            // 目标数默认 1：这些夹具模拟的是"手上有目标、可以正常打"的普通世界；
+            // 无目标的那几帧不算空转是另一条判据，单独用 `HostileCount = 0` 的帧去测。
+            frames[index] = default(BardKpiFrame) with { AtMs = index * stepMs, HostileCount = 1 };
+        }
+
         return frames;
     }
 
