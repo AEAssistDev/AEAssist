@@ -24,8 +24,11 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// 求差——没变的槽位差值恒为 0，跳过它们也避免了一条读不到快照的无关 DoT 把整发候选毒成 NaN。
 /// </para>
 /// <para>
-/// 零直接威力的动作（爆发开关/歌/药水）本来就不该在这里估值：它们返回的 0 是"这发不产生直伤"，
-/// 不是"这发不值钱"。是否打、什么时候打由 L2 的 Fire 位回答。
+/// 零直接威力的动作里，**歌**是唯一在这里有价钱的：`BardSongValue.Delta` 把"剩余拍数 ×
+/// 每拍期望"折成等价威力，换歌时算的是新歌剩余拍 − 旧歌剩余拍。没有这一项，把切歌下放给 L1
+/// 就等于永远不唱（歌写 0 威力，负收益永远输给填充 220）。其余零直接威力的动作（爆发开关 /
+/// 药水 / 纷乱箭一类）返回的 0 是"这发不产生直伤"，不是"这发不值钱"：是否打、什么时候打由
+/// L2 的 Fire 位回答。
 /// </para>
 /// </summary>
 public static class BardExpectedGain
@@ -42,7 +45,8 @@ public static class BardExpectedGain
         var direct = BardRewardModel.DirectRewardOf(state, action.ActionId, effectiveAtMs);
         var total = direct
             + DotDelta(state, after, effectiveAtMs)
-            + ResourceDelta(state, after, action.ActionId, effectiveAtMs, direct);
+            + ResourceDelta(state, after, action.ActionId, effectiveAtMs, direct)
+            + BardSongValue.Delta(state, after);
 
         // **伶牙俐齿省下的那个 GCD**：两条 DoT 都在、且最近的一条已进续期窗时，这一发买到的
         // 不只是"剩余几跳按新倍率"（`DotDelta` 在快照没变时约等于 0），还有"不用等它们掉光后
