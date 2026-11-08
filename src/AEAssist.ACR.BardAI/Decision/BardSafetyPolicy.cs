@@ -9,10 +9,10 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist.ACR.BardAI.Decision;
 
 /// <summary>
-/// **伶牙俐齿安全层**：把"再晚就补不到原来那份"的尾部保护从决策里独立出来。
+/// **DoT 续期安全层**：把"再晚就补不到原来那份"的尾部保护从决策里独立出来。
 /// 这一层是**用户设置驱动、不训练**的：它回答"多早开始补"，不回答"补得对不对"（后者归
 /// <see cref="BardExpectedGain"/> 的即时收益算术）。触发时
-/// <see cref="BardTwoLayerResolver"/> 在 GCD lane 上**直接改判**成伶牙俐齿，不让 L1 的 Gain 投票——
+/// <see cref="BardTwoLayerResolver"/> 在 GCD lane 上**直接改判**成续期动作，不让 L1 的 Gain 投票——
 /// 这是"必须补"与"可以补"的区别。
 /// 判据两条：① 军神期间两条 DoT 里较短的那条 ≤ 安全冗余；② 三件爆发 buff 里最后掉的那件 ≤ 安全冗余，
 /// 且身上那份 DoT 快照还比此刻的倍率低。安全冗余是**用户设置项**（`BardAiSettings.IronJawsSafety`，
@@ -39,8 +39,28 @@ public static class BardSafetyPolicy
     /// </summary>
     /// <param name="state">这一拍的状态（读 DoT 剩余与歌）。</param>
     /// <param name="safetyMs">安全冗余（毫秒）；≤ 0 表示关掉这条强制。</param>
-    public static bool MustRefresh(in BardState state, long safetyMs)
+    public static bool MustRefresh(in BardState state, long safetyMs) =>
+        TryGetForcedRefresh(in state, safetyMs, out _);
+
+    /// <summary>
+    /// 这一拍**强制**用哪个动作续期：两条都快断时是伶牙俐齿，只有一条快断时是那条自己的
+    /// 续期动作（烈毒咬箭 / 狂风蚀箭）。返回 false 表示这一拍不强制。
+    ///
+    /// <para>
+    /// **为什么不再一律改判伶牙俐齿**（2026-11-09 实测）：伶牙俐齿同时续两条，安全门只因为
+    /// 其中一条掉到 3 秒就触发时，另一条往往还有 40 秒——那 40 秒会被整段顶掉，`dot-clip-per-min`
+    /// 上就是一次 40 秒级的裁剪（m1s 读到 28.2 s/min，参考 10.8；同一场 stormbite 只有 2.5）。
+    /// 单发的续期动作花的是同一个 GCD，只补真正要掉的那条，所以"只剩一条快断"时改判单发动作
+    /// 严格更好。两条都在窗口内时伶牙俐齿仍然最优：它一次补两条、省下一个 GCD，而两条本来
+    /// 就要续，顶掉的存量为零。
+    /// </para>
+    /// </summary>
+    /// <param name="action">被强制的目录动作（<see cref="BardAction.CausticBite"/> /
+    /// <see cref="BardAction.Stormbite"/> / <see cref="BardAction.IronJaws"/>）。</param>
+    public static bool TryGetForcedRefresh(
+        in BardState state, long safetyMs, out BardAction action)
     {
+        action = BardAction.IronJaws;
         if (safetyMs <= 0 || state.CausticRemainingMs <= 0 || state.StormRemainingMs <= 0)
             return false;
 
@@ -48,7 +68,10 @@ public static class BardSafetyPolicy
         if (state.InFinalBurst)
             return false;
 
-        var low = Math.Min(state.CausticRemainingMs, state.StormRemainingMs);
+        var caustic = state.CausticRemainingMs;
+        var storm = state.StormRemainingMs;
+        var low = Math.Min(caustic, storm);
+        var threshold = Math.Max(safetyMs, BardDotRefreshGate.RefreshDeadlineMs);
 
         // ① **任何歌：离到期 ≤ 一个 GCD（3 秒）就强制补**。
         //
@@ -56,11 +79,27 @@ public static class BardSafetyPolicy
         // 60~75 威力。真机 2026-11-08 的 150 秒木桩就是这么掉的：DoT 在爆发窗里到期，L1 先打
         // 返场余音，之后 `stormbite` / `caustic-bite` 各补一次（用户第 1 条）。
         // 军神段（Army's Muse 把 GCD 压短）用用户设置的冗余判，见 ①b。
-        if (low <= Math.Max(safetyMs, BardDotRefreshGate.RefreshDeadlineMs))
-            return true;
+        //
+        // ①c **两条都在 3 秒内才用伶牙俐齿合并**（2026-11-09 实测定稿）：只有一条快到点时，
+        // 用那条自己的续期动作。旧行为是"一条快断就整发伶牙俐齿"，实测另一条常还剩 40 秒，
+        // 那一发把 40 秒的存量整段顶掉——`dot-clip-per-min` 三场 14.4 / 28.2 / 16.2 s/min
+        // （参考 10.7 / 10.8 / 8.8），换成单补之后是 9.3 / 14.2 / 8.8，三场全部转 PASS。
+        //
+        // 也试过"两条都在刷新窗口内就提前用伶牙俐齿对齐"（窗口 8 / 11 / 12 / 20 秒都跑过）：
+        // KPI 退化到 22–23 条 REGRESSION，`burst-window-actions` 也被顶坏（18 → 26–28），
+        // 因为每次对齐都要同时顶掉两条 DoT 的剩余、还占掉一个窗内 GCD。所以对齐窗口不做，
+        // 只在两条真的都快断（≤ 3 秒）时合并——那一发两份存量本来就都只剩几秒，合并纯赚。
+        var triggered = low <= threshold
+                        || (state.Song == BardSong.ArmysPaeon && low <= safetyMs);
+        if (!triggered)
+            return false;
 
-        // ①b 军神期间：GCD 变短，机器/网络/断帧还会再吃一截，按用户设置的冗余（默认 2 秒）判。
-        return state.Song == BardSong.ArmysPaeon && low <= safetyMs;
+        action = Math.Max(caustic, storm) <= threshold
+            ? BardAction.IronJaws
+            : caustic <= storm
+                ? BardAction.CausticBite
+                : BardAction.Stormbite;
+        return true;
     }
 
     /// <summary>
@@ -73,4 +112,3 @@ public static class BardSafetyPolicy
             ? (long)Math.Round(Math.Clamp(seconds, 0d, 5d) * 1000d)
             : 0L;
 }
-

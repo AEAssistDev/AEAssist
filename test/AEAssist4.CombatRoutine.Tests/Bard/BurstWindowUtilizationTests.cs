@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -43,13 +43,23 @@ public class BurstWindowUtilizationTests
     // 口径是倍率快照（三条 DoT 恒按快照定价）：双 DoT 还剩 30 秒、倍率不高于快照时，重拍只剩本体 100，
     // 打不过 220 的填充，策略因此不拍。
     // 这条钉的是退化护栏：至少续一次，且不许退化成连发（v1 有 mask 时出现过 46 连发）。
+    //
+    // 2026-11-09 之后"续一次"不再必须是伶牙俐齿：安全层只在**两条都快断**时改判伶牙俐齿，
+    // 只有一条快断时用那条自己的续期动作（烈毒咬箭 / 狂风蚀箭）——一次 45 秒的 DoT 生命周期里
+    // 两条 DoT 的到期时刻通常错开，所以 150 秒免费场可以一次伶牙俐齿都不打（实测 0）。
+    // 因此这里按"续期 GCD 总数"与"单个动作不许连发"来钉，而不是钉伶牙俐齿的条数。
     [Fact]
-    public void IronJawsIsARefreshNotASpam()
+    public void DotRefreshIsARefreshNotASpam()
     {
         var result = AiFree150.Value;
-        var ironJawsId = BardActions.Of(BardAction.IronJaws).CanonicalId;
-        var total = result.Trace.Count(entry => entry.ActionId == ironJawsId && entry.IsGcd);
-        Assert.InRange(total, 1, 10);
+        var total = RefreshCasts(result).Count;
+        Assert.InRange(total, 1, 12);
+
+        foreach (var action in RefreshActions)
+        {
+            var count = RefreshCasts(result, action).Count;
+            Assert.True(count <= 10, $"{action} refreshed {count} times in 150 s; that is spam");
+        }
     }
 
     [Fact]
@@ -96,26 +106,48 @@ public class BurstWindowUtilizationTests
     // 当前实测钉住（15 000 ms），任何人改动使它更密都会红。W3/W4 落地后必须重扫并把下限
     // 抬到"刷新窗口"口径（DoT 时长减刷新提前量），那时这条才叫"按 DoT 窗口定节奏"。
     [Fact]
-    public void IronJawsRefreshCadenceMatchesTheMeasuredBaseline()
+    public void DotRefreshCadenceMatchesTheMeasuredBaseline()
     {
         var result = AiFree150.Value;
-        var ironJawsId = BardActions.Of(BardAction.IronJaws).CanonicalId;
-        var casts = result.Trace
-            .Where(entry => entry.ActionId == ironJawsId && entry.IsGcd)
-            .Select(entry => entry.AtMs)
-            .ToList();
+        var casts = RefreshCasts(result).Select(entry => entry.AtMs).ToList();
         Assert.NotEmpty(casts);
 
         // 实测下界：15 000 ms。低于它就是退化成连发（v1 的 46 连发是从这里抓出来的）。
+        // 注意按**单个动作**分：烈毒咬箭与狂风蚀箭各自独立续期，两条 DoT 的到期时刻本来就错开，
+        // 合起来看会出现"两发间隔只有十几秒"的正常形状。
         const long MeasuredMinGapMs = 15_000;
-        for (var index = 1; index < casts.Count; index++)
+        foreach (var action in RefreshActions)
         {
-            var gap = casts[index] - casts[index - 1];
-            Assert.True(
-                gap >= MeasuredMinGapMs,
-                $"Iron Jaws at {casts[index]}ms is only {gap}ms after the previous one; "
-                + "the measured baseline never goes below 15 s, so this is a regression into spam");
+            var times = RefreshCasts(result, action).Select(entry => entry.AtMs).ToList();
+            for (var index = 1; index < times.Count; index++)
+            {
+                var gap = times[index] - times[index - 1];
+                Assert.True(
+                    gap >= MeasuredMinGapMs,
+                    $"{action} at {times[index]}ms is only {gap}ms after the previous one; "
+                    + "the measured baseline never goes below 15 s, so this is a regression into spam");
+            }
         }
+    }
+
+    // 三个续期动作（伶牙俐齿一次补两条，两条单发各补一条）。
+    private static readonly BardAction[] RefreshActions =
+    [
+        BardAction.IronJaws,
+        BardAction.CausticBite,
+        BardAction.Stormbite,
+    ];
+
+    private static List<EpisodeTrace> RefreshCasts(EpisodeResult result) =>
+        result.Trace
+            .Where(entry => entry.IsGcd && RefreshActions.Any(action =>
+                entry.ActionId == BardActions.Of(action).CanonicalId))
+            .ToList();
+
+    private static List<EpisodeTrace> RefreshCasts(EpisodeResult result, BardAction action)
+    {
+        var id = BardActions.Of(action).CanonicalId;
+        return result.Trace.Where(entry => entry.IsGcd && entry.ActionId == id).ToList();
     }
 
     // BV 每次落地的时刻；每个时刻开一段 [t, t+20s) 的窗口。

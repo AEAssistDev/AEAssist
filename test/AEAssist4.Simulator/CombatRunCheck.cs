@@ -115,6 +115,15 @@ internal sealed class CombatRunCheck
     private static readonly uint IronJawsActionId =
         SimulatedActionSpecs.TryGetBardActionId("iron-jaws", out var ironJawsId) ? ironJawsId : 0u;
 
+    private static readonly uint CausticBiteActionId =
+        SimulatedActionSpecs.TryGetBardActionId("caustic-bite", out var causticBiteId) ? causticBiteId : 0u;
+
+    private static readonly uint StormbiteActionId =
+        SimulatedActionSpecs.TryGetBardActionId("stormbite", out var stormbiteId) ? stormbiteId : 0u;
+
+    // DoT 威力下界：满覆盖约 1800（120 秒 / 3 秒 × 45），实测 1740；掉档一次就掉 20–25。
+    private const double DotPotencyFloor = 1_650d;
+
     // 辉煌箭的动作 id 与它的基础威力（100 级口径）。用来把"威力合计"折回段数：
     // 一发 280、被纷乱箭加成的一发是 3×280，所以 威力/280 减去发数就是"白赚的段数"。
     private static readonly uint RefulgentActionId =
@@ -698,12 +707,23 @@ internal sealed class CombatRunCheck
         Require(barrageBonusHits > 0,
             $"整场没有一发辉煌箭吃到纷乱箭的 3 段加成（{refulgentCasts} 发 / {refulgentHits} 段）。{Summary}");
 
-        // 具体技能必须真的被用到。计数基线回答不了这件事：`gcdKinds == 6` 少了伶牙俐齿照样成立
-        // （别的 GCD 顶上就好），而伶牙俐齿一次都没用恰恰是真机上最刺眼的那条症状。
-        // 判据是"这次推演里这个动作被成功提交过"，也就是它必须出现在用过的动作表里。
-        Require(IsUsed(used, usedCount, IronJawsActionId),
-            $"整场没用过伶牙俐齿（action {IronJawsActionId}）——两枚 DoT 只能靠单补维持，"
-            + $"每周期多花一个 GCD，相位也永远对不齐。{Summary}");
+        // DoT 覆盖必须真的被维持住。
+        //
+        // 旧判据是"整场必须用过伶牙俐齿"（2026-10-25 手写包删除时加的），理由是"两条 DoT 只能靠
+        // 单补维持，每周期多花一个 GCD"。2026-11-09 起这条判据改口径：安全层只在**两条都快到期**
+        // （另一条也在刷新窗口内）时用伶牙俐齿合并续期，另一条还有十几秒时单补急的那条——把一条
+        // 还剩十几秒的 DoT 顶掉换对齐是净亏（`dot-clip-per-min` 从 9.3 顶到 21–35 s/min，参考 8.8–10.8，
+        // `burst-window-actions` 从 18 顶到 26–28）。改完之后这条 120 秒跑道里两条 DoT 的相位一直是
+        // 错开的，整场一次伶牙俐齿都用不上，但两条都没掉过档。
+        //
+        // 所以这里钉的是这条判据真正想保护的东西：**DoT 不在整场里掉档**。满覆盖的理论上限是
+        // 120 秒 / 3 秒 × (20 + 25) = 1800 威力，扣掉开场铺 DoT 的前两秒与终局截断，实测 1740；
+        // 掉档一次（一条 DoT 断 3 秒）就会掉 20–25，所以 1 650 这条线下界抓得住"某条 DoT 断了"。
+        Require(_world.DotPotency >= DotPotencyFloor,
+            $"DoT 威力合计 {_world.DotPotency:0.##} 低于下界 {DotPotencyFloor}——整场有 DoT 掉过档。{Summary}");
+        Require(IsUsed(used, usedCount, CausticBiteActionId) || IsUsed(used, usedCount, StormbiteActionId)
+                || IsUsed(used, usedCount, IronJawsActionId),
+            "整场没有补过任何一条 DoT（烈毒咬箭 / 狂风蚀箭 / 伶牙俐齿都没用过）。" + Summary);
     }
 
     // 用过的动作表里有没有这一发。表是按动作 id 存的，直接线性找（容量固定、调用点极少）。

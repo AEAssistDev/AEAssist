@@ -50,7 +50,12 @@ public class ReferenceSuiteTests
     // 本轮歌拆三位（55×12，`BardDirective.BitCount` 10 → 12）重训后的模型读到 29 090.84，
     // 即"强制伶牙俐齿"的代价在换模型后收回 1 856（−6.4 % → −2.6 %），剩下的差额归安全门本身。
     // 两个候选模型（`--hold-ms=15000` 与 `45000`）在这一格上逐位相同，所以这里钉的是"安全门之后的口径"。
-    private const double SelectionAggregateBaseline = 29090.84;
+    // 2026-11-09 晚：安全层不再"一条快断就整发伶牙俐齿"——两条里只有一条掉进 3 秒时用那条自己的
+    // 续期动作（烈毒咬箭 / 狂风蚀箭），两条都在 3 秒内才用伶牙俐齿合并。省下的存量
+    //（`dot-clip-per-min` 三场 14.4 / 28.2 / 16.2 → 9.3 / 14.2 / 8.8 s/min，全部从 REGRESSION 转 PASS，
+    // 其中 m2s 8.8 vs 参考 8.8 持平、m1s 14.2 vs 10.8 仍是 BELOW-MEAN）换掉的是部分相位对齐：
+    // 五场聚合 29 090.84 → 28 903.80（−0.64 %）。对齐窗口试过 8 / 11 / 12 / 20 秒，KPI 都退化，故不保留。
+    private const double SelectionAggregateBaseline = 28903.80;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

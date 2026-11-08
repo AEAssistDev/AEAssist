@@ -30,10 +30,11 @@ public static class GreedyCandidates
     /// <summary>
     /// 收集当前帧某一车道的候选，返回写入条数；<paramref name="truncated"/> 表示域比缓冲区大。
     /// </summary>
-    /// <param name="forceIronJaws">
-    /// 安全层是否已经判定"这格必须补伶牙俐齿"（<see cref="BardSafetyPolicy.MustRefresh"/>）。为真时
-    /// 伶牙俐齿无视 L2 的 <see cref="BardDirectiveVerdict.Skip"/> 直接进候选域：位是学习出来的，
+    /// <param name="forcedRefresh">
+    /// 安全层判定"这一格必须补 DoT"时指定的续期动作（<see cref="BardSafetyPolicy.TryGetForcedRefresh"/>）。
+    /// 非 <c>null</c> 时该动作无视 L2 的 <see cref="BardDirectiveVerdict.Skip"/> 直接进候选域：位是学习出来的，
     /// 学成常灭就等于把安全门饿死——用户 m00247 Q3=(a) 要求安全门优先于位。
+    /// 动作本身由安全层挑（两条都快断给伶牙俐齿，只有一条快断给它自己的续期动作）。
     /// </param>
     public static int Collect(
         BardPlanningKernel kernel,
@@ -42,7 +43,7 @@ public static class GreedyCandidates
         PlanActionKind lane,
         Span<GreedyCandidate> destination,
         out bool truncated,
-        bool forceIronJaws = false)
+        BardAction? forcedRefresh = null)
     {
         var written = 0;
         var total = 0;
@@ -63,10 +64,10 @@ public static class GreedyCandidates
 
             var verdict = DirectiveApplier.Judge(in directive, actionId);
 
-            // **安全门优先于位**：`BardSafetyPolicy.MustRefresh` 为真时伶牙俐齿必须能进域，否则
-            // `BardTwoLayerResolver.ForcedIronJaws` 在候选里找不到它、只能退回收益选择，而位常灭时
+            // **安全门优先于位**：安全层判定这一格必须补 DoT 时，指定动作必须能进域，否则
+            // `BardTwoLayerResolver` 在候选里找不到它、只能退回收益选择，而位常灭时
             // 它连候选都不是（实测量：入包模型 DotRefresh 头权重全负，整场 0 次伶牙俐齿）。
-            var safetyForced = forceIronJaws && catalog == BardAction.IronJaws;
+            var safetyForced = forcedRefresh == catalog;
 
             // **歌不被位剪掉**：三个歌位是"现在就唱"的加速器，不是"允不允许唱歌"的总闸。
             //

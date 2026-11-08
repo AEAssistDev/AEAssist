@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -94,18 +94,27 @@ public class DeathRecoveryPolicyTests
         // 30 秒死：起手铺的两条 DoT 都还在目标身上（DoT 不随玩家死亡消失）。
         var result = Run(policy, deathStartMs: 30_000, durationMs: 55_000);
 
-        // 窗口上界从 48 000 收到 45 000：45 秒之后续期是对的，不是"重铺"。
-        //
         // 起手的两条 DoT 落在 100 / 2 600 ms，时长 45 秒 ⇒ 自然到期 45 100 / 47 600 ms。
-        // 旧窗口右端 48 000 因此包含了"目标身上那条已经到期、必须补一发"的那一段；P2.1 把
-        // 「剩余 17–35 秒就提前续」的候选压掉之后，45 500 ms 的那发 stormbite 正是到期后续，
-        // 而旧行为是提前续过（剩余充足），所以窗口里恰好什么都看不到——测试靠缺陷才成立。
-        // 45 000 之前两条 DoT 必然还在（最早到期 45 100），这一段才是"不该重铺"要钉的东西。
+        //
+        // 判据（2026-11-09 起）：复活后第一次碰 DoT 必须落在**刷新窗口内**——
+        // 不早于 `到期 − 3 秒`（提前太多是重铺，白白顶掉存量），也不晚于到期后一个 GCD（掉档了）。
+        // 旧判据是"38 000–45 000 之间一个 DoT 动作都没有"；安全层现在只在剩 ≤ 一个 GCD 时强制续期，
+        // 落点自然收回到到期前 3 秒内。
+        const long FirstExpiryMs = 45_100;
+        const long RefreshDeadlineMs = 3_000;
         var reapplied = result.Trace
-            .Where(entry => entry.AtMs >= 38_000 && entry.AtMs < 45_000)
+            .Where(entry => entry.AtMs >= 30_000)
             .Where(entry => entry.ActionId is var id && (id == CausticId || id == StormId || id == IronJawsId))
             .ToArray();
-        Assert.Empty(reapplied);
+        Assert.NotEmpty(reapplied);
+        Assert.True(
+            reapplied[0].AtMs >= FirstExpiryMs - RefreshDeadlineMs,
+            $"复活后 {reapplied[0].AtMs}ms 就碰了 DoT，距最早到期还有 "
+            + $"{FirstExpiryMs - reapplied[0].AtMs}ms——超出刷新窗口的重铺");
+        Assert.True(
+            reapplied[0].AtMs <= FirstExpiryMs + 3_000,
+            $"复活后第一次续期落在 {reapplied[0].AtMs}ms，比最早到期 {FirstExpiryMs}ms 晚了"
+            + $"{reapplied[0].AtMs - FirstExpiryMs}ms——超过一个 GCD，这条 DoT 是真掉了档");
         Assert.True(policy.RecoveryCompletedAtMs >= 38_000, "复活后 30 秒内没有恢复完成");
         Assert.InRange(policy.RecoveryGcds, 0, 6);
     }

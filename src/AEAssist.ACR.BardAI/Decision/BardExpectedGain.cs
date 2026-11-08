@@ -1,3 +1,4 @@
+using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
 
@@ -52,8 +53,15 @@ public static class BardExpectedGain
         // 不只是"剩余几跳按新倍率"（`DotDelta` 在快照没变时约等于 0），还有"不用等它们掉光后
         // 各补一次"。不补这一项，M ≈ M_old 时它只值 100 威力 < 填充 220，生产里于是退化成
         // "等掉光再各补一次"（真机日志 stormbite/caustic 各 4 次、DoT 覆盖 98 %）。
-        if (action.ActionId == IronJawsActionId && ShouldCreditRefreshGcd(in state))
-            total += RefreshSavedGcdPotency;
+        //
+        // **但这一项要按"顶掉了多少还没到期的存量"打折**：伶牙俐齿会同时续两条，其中一条
+        // 还有 40 秒时，那 40 秒的续期被提前到现在，等于把这条 DoT 的下一次续期提前 40 秒，
+        // 迟早多花一个 GCD。原样给满 220 时搜索会为了"另一条快断了"而顶掉这一条——实际读数
+        // 就是 m1s 的 `dot-clip-per-min[caustic]` 28.2 s/min（参考 10.8，同一场的 stormbite 2.5），
+        // 其中 40 秒级的裁剪全部来自这里。折扣按"提前量 / 一条 DoT 的完整时长"线性折算，
+        // 与 220 本身同一个尺度：顶掉整条 = 这份信用归零，两条都在 3 秒内 = 原样给满。
+        if (action.ActionId == IronJawsActionId)
+            total += RefreshSavedGcdCredit(in state);
 
         return float.IsFinite(total) ? total : float.NaN;
     }
@@ -65,17 +73,38 @@ public static class BardExpectedGain
     private const float RefreshSavedGcdPotency = 220f;
 
     /// <summary>
-    /// 两条 DoT 都在、且最近的一条已进续期窗 —— 只有这时伶牙俐齿才"省掉一次重铺"。
-    /// 有一条已经掉了就属于补缺口，`DotDelta` 会把新挂的那条全额算进去，不再补这一项。
+    /// 伶牙俐齿"省下一次重铺"的信用，**扣掉它顺手顶掉的另一条 DoT 的提前量**。
+    ///
+    /// <para>
+    /// 两条都在时，最近的那条已进续期窗（≤ <see cref="BardDotRefreshGate.RefreshDeadlineMs"/>）
+    /// 才谈得上"省一次重铺"；另一条剩余越久，这次续期把它的周期往前推得越多，
+    /// 折扣就越大（按 <see cref="BardJobFacts.DotDurationMs"/> 线性折算）。
+    /// 一条已经掉了则属于补缺口，`DotDelta` 会把新挂的那条全额算进去，不再补这一项。
+    /// </para>
     /// </summary>
-    private static bool ShouldCreditRefreshGcd(in PlannerState state)
+    private static float RefreshSavedGcdCredit(in PlannerState state)
     {
         var caustic = MaxDotRemaining(in state, BardStatusIds.CausticBite);
         var storm = MaxDotRemaining(in state, BardStatusIds.Stormbite);
         if (caustic <= 0 || storm <= 0)
-            return false;
+            return 0f;
 
-        return Math.Min(caustic, storm) <= BardDotRefreshGate.RefreshDeadlineMs;
+        var duration = BardJobFacts.DotDurationMs;
+        if (duration <= 0)
+            return 0f;
+
+        var waste = ClippedShare(caustic, duration) + ClippedShare(storm, duration);
+        return RefreshSavedGcdPotency * Math.Clamp(1f - waste, 0f, 1f);
+    }
+
+    // 这一条 DoT 被提前续期时"白顶掉"的比例：到期窗口内的那 3 秒不算浪费（本来就要续了）。
+    private static float ClippedShare(long remainingMs, long durationMs)
+    {
+        if (remainingMs <= BardDotRefreshGate.RefreshDeadlineMs)
+            return 0f;
+
+        var early = remainingMs - BardDotRefreshGate.RefreshDeadlineMs;
+        return Math.Clamp(early / (float)durationMs, 0f, 1f);
     }
 
     /// <summary>所有敌人身上该状态的最长剩余（与 <c>DirectiveFeatures</c> 的同一口径）。</summary>

@@ -287,16 +287,21 @@ public sealed class BardTwoLayerResolver
         // **安全门先判、再建候选域**（用户 m00247 Q3=(a)）：判据本身读世界的 DoT 剩余与 buff，
         // 所以在这里落地成局部值；传递它比让候选域自己重算一遍更不容易分叉（CS8156：属性不能按 in 传）。
         var safetyState = _observation.State;
-        var mustRefresh = _ironJawsSafetyMs > 0 && BardSafetyPolicy.MustRefresh(in safetyState, _ironJawsSafetyMs);
+
+        // 分成两句：短路 `&&` 会让 `out` 变量在安全层关掉时未赋值（CS0165）。
+        var hasForcedRefresh = BardSafetyPolicy.TryGetForcedRefresh(
+            in safetyState, _ironJawsSafetyMs, out var forcedRefreshAction);
+        var mustRefresh = _ironJawsSafetyMs > 0 && hasForcedRefresh;
 
         var count = GreedyCandidates.Collect(
-            _kernel, in _state, in directive, PlanActionKind.Gcd, _candidates, out _, mustRefresh);
+            _kernel, in _state, in directive, PlanActionKind.Gcd, _candidates, out _,
+            mustRefresh ? forcedRefreshAction : null);
         count = ApplySafetyLayer(count, PlanActionKind.Gcd);
         LastCandidateCount = count;
 
-        // **伶牙俐齿安全层**：两条 DoT 快断、或爆发窗收尾且快照还比此刻低时，这一格改判伶牙俐齿，
-        // 不让 L1 的即时收益投票。判据在 `BardSafetyPolicy.MustRefresh`（用户设置驱动、不训练）。
-        var forced = ForcedIronJaws(count, mustRefresh);
+        // **DoT 续期安全层**：某条 DoT 快断时这一格改判续期动作，不让 L1 的即时收益投票。
+        // 判据与"改判成哪一个"都在 `BardSafetyPolicy.TryGetForcedRefresh`（用户设置驱动、不训练）。
+        var forced = mustRefresh ? ForcedRefresh(count, forcedRefreshAction) : -1;
         GreedyCandidate chosen;
         if (forced >= 0)
         {
@@ -431,23 +436,23 @@ public sealed class BardTwoLayerResolver
         return kept;
     }
 
-    // 伶牙俐齿安全层命中时返回它在候选里的下标；不命中或这一格没有伶牙俐齿返回 -1。
+    // DoT 续期安全层命中时返回被改判的动作在候选里的下标；不命中或这一格没有它返回 -1。
     //
-    // 判据由调用方在**建域之前**算好（`mustRefresh`）并同时交给 `GreedyCandidates.Collect`：
-    // 那一侧负责让伶牙俐齿无视 L2 的 Skip 进域，这一侧只负责在域里挑出它。两处用同一个布尔值，
-    // 所以不会出现"域里放行了、这里又判成不需要"的静默半套。
-    private int ForcedIronJaws(int count, bool mustRefresh)
+    // 判据与动作用同一个方法在**建域之前**算好（`TryGetForcedRefresh`），并同时交给
+    // `GreedyCandidates.Collect`：那一侧负责让它无视 L2 的 Skip 进域，这一侧只负责在域里挑出它。
+    // 两处用同一个值，所以不会出现"域里放行了、这里又判成不需要"的静默半套。
+    private int ForcedRefresh(int count, BardAction action)
     {
-        if (_ironJawsSafetyMs <= 0 || !mustRefresh)
+        if (_ironJawsSafetyMs <= 0)
             return -1;
 
         for (var index = 0; index < count; index++)
         {
-            if (_allowed[index].Catalog == BardAction.IronJaws)
+            if (_allowed[index].Catalog == action)
                 return index;
         }
 
-        // 玩家禁掉 DoT、或目标不可打时这条强制不许硬来：`IsLegal` 已经把伶牙俐齿挡在候选域外，
+        // 玩家禁掉 DoT、或目标不可打时这条强制不许硬来：`IsLegal` 已经把续期动作挡在候选域外，
         // 这里返回 -1 让它走正常的收益选择。
         return -1;
     }
