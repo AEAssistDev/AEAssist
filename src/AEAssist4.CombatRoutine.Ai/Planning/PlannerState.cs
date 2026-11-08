@@ -148,6 +148,32 @@ public struct PlannerState
     /// 离线夹具与内核测试不填就是"不进终局爆发"，逐位不变。
     /// </summary>
     public bool InFinalBurst;
+
+    /// <summary>
+    /// 起手相位：0 = 没有起手（稳态）、1 = 起手进行中、2 = 起手已完成或已放弃。
+    ///
+    /// <para>
+    /// 与"第几个 GCD"（<see cref="OpenerTargetBurstGcd"/> 的口径）分开记，是因为**起手可以没有终点**：
+    /// 玩家可能不装起手、可能第二拍就被机制打断。相位是"这一段还算不算起手"，GCD 序数是
+    /// "现在走到第几拍"——只有前者能让"过期就恢复稳态"有一条判据。
+    /// </para>
+    /// <para>
+    /// 默认 0 是刻意的：内核测试、离线标签、教师这些不填它的路径看不到起手，行为逐位不变。
+    /// </para>
+    /// </summary>
+    public byte OpenerPhase;
+
+    /// <summary>
+    /// 起手的**目标爆发 GCD 序数**（1 起算）：双团辅（战斗之声 + 光明神）落在第几拍。
+    /// 0 = 不起手。`2g100` = 2、`3g100` = 3、`4g100` = 4。
+    ///
+    /// <para>
+    /// 它是"期望"而不是"计划"：消费方只问"这一拍是不是该开双团辅"，不问"下一步该打哪个动作"。
+    /// 序数由调用方从 GCD 周期计数减基址算，内核不持有时钟。
+    /// </para>
+    /// </summary>
+    public byte OpenerTargetBurstGcd;
+
     /// <summary>施法动作 id；0 表示没在读条。</summary>
     public int CastActionId;
 
@@ -949,6 +975,10 @@ public struct PlannerState
 
         if (InBurstWindow != other.InBurstWindow || BurstWindowKnown != other.BurstWindowKnown)
             return false;
+        // 起手相位进相等判定：同一个 GCD 剩余、但"起手进行中"与"起手已过期"的候选域不同
+        // （双团辅只在目标那拍开），少比这两项会把两种状态合成一个节点。
+        if (OpenerPhase != other.OpenerPhase || OpenerTargetBurstGcd != other.OpenerTargetBurstGcd)
+            return false;
         // 倒计时进相等判定：同一场内"还剩 1 200 ms"与"还剩 900 ms"的合法动作集不同
         // （预拉窗口按动作自己的落地延迟算），所以它们是**不同的节点**。少比这一项，
         // 搜索会把"早一点开怪"那条分支当成同一个节点吃掉。
@@ -1136,6 +1166,8 @@ public struct PlannerState
         hash = Mix(hash, WeaveCapacityKnown ? 1UL : 0UL);
         hash = Mix(hash, InBurstWindow ? 1UL : 0UL);
         hash = Mix(hash, BurstWindowKnown ? 1UL : 0UL);
+        hash = Mix(hash, OpenerPhase);
+        hash = Mix(hash, OpenerTargetBurstGcd);
         hash = Mix(hash, (ulong)CastActionId);
         hash = Mix(hash, (ulong)CastRemainingMs);
         hash = Mix(hash, (ulong)Resource);
