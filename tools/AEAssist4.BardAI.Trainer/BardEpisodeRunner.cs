@@ -644,9 +644,13 @@ public sealed class BardEpisodeRunner
         var forcedIdleMs = _world.ForcedIdleMs;
         var invulnerableMs = _world.InvulnerableMs;
         var activeMs = durationMs - forcedIdleMs;
-        // 两条 DoT 满跳的上界：45 威力 / 3 秒 = 15/秒。分母要扣掉免疫那一段——那段时间
-        // DoT 照常挂、照常跳，但跳伤不结算，覆盖率的上界也跟着缩。锁行动不扣：DoT 照跳。
-        var dotCapacityMs = Math.Max(0, durationMs - invulnerableMs);
+        // 两条 DoT 满跳的上界：45 威力 / 3 秒 = 15/秒。分母要扣掉两段：
+        // ① 免疫：DoT 照常挂、照常跳，但跳伤不结算；
+        // ② 目标不可选中：`AdvanceStatuses` 在不可选中的那一跳直接 `continue`，跳了也不结算。
+        // 锁行动与死亡不扣：那两段 DoT 照跳（与 `ForcedIdle` 的三种情形刻意区分）。
+        // 参考侧同样按 `duration − untargetableMs` 建分母（`BardReferenceKpiFactReader`），
+        // 两边不扣的话我们这个分母天生够不到 1（lindwurm 11.6 秒 ≈ 3 %）。
+        var dotCapacityMs = Math.Max(0, durationMs - invulnerableMs - _world.UntargetableMs);
         var maxDotPotency = 15d * (dotCapacityMs / 1_000d);
 
         // 窗内期望伤害 = end 快照 − start 快照。end 没走到（窗越过收场）就用当前值；

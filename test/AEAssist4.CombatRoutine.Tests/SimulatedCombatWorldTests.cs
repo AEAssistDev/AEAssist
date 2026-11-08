@@ -649,6 +649,23 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(4, TicksIn(Dot()));
     }
 
+    // `UntargetableMs` 是 DoT 覆盖率分母要用的那本账：只有"目标在、但选不中"那一段 DoT 跳不结算，
+    // 锁行动与死亡那两段照跳。同一条时间轴上三段各 6 秒，被迫空转记 18 000，不可选中只记 6 000。
+    // 两本账分开记是必须的：拿被迫空转当排除集会把这 12 秒的白送时长也算进分母，读数虚高。
+    [Fact]
+    public void UntargetableMsCountsOnlyTheUntargetableSegmentNotTheWholeForcedIdle()
+    {
+        var world = ReadyWorld(SimulatedActionSpec.Gcd(BurstShotId));
+        world.SetSchedule(new FightSchedule([
+            new FightSegment(1_000, 7_000, FightWindow.Untargetable),
+            new FightSegment(7_000, 13_000, FightWindow.ActionLocked),
+            new FightSegment(13_000, 19_000, FightWindow.PlayerDead)]));
+        world.Advance(20_000);
+
+        Assert.Equal(18_000L, world.ForcedIdleMs);
+        Assert.Equal(6_000L, world.UntargetableMs);
+    }
+
     // DoT 存量 = "还没跳的每一跳按快照折算成期望伤害"。45 秒 = 15 跳，跳掉一跳就少一跳。
     // 它是 iron-jaws 那笔收益的唯一计价口径：刷新后按新快照重算全部剩余跳数，短视界里
     // 却几乎跳不出伤害（规划器的估值就靠这个存量把差价补回来，见 `Rollout.cs`）。

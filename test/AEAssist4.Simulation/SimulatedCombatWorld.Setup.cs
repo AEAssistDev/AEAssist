@@ -142,6 +142,7 @@ public sealed partial class SimulatedCombatWorld
         _window = FightWindow.None;
         _forcedIdleMs = 0;
         _invulnerableMs = 0;
+        _untargetableMs = 0;
         // 目标表与 DoT 黑名单也是这一场的声明：实体/状态表已经清空，这两张投影不能留着上一场的。
         _timelineTargetCount = 0;
         _dotBlacklistCount = 0;

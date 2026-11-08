@@ -190,6 +190,17 @@ public sealed class FightSchedule
     public long InvulnerableMs(long fromMs, long toMs) =>
         CoveredMs(FightWindow.Invulnerable, fromMs, toMs);
 
+    /// <summary>
+    /// `[fromMs, toMs)` 里目标不可选中的时长（只有 `Untargetable`）。
+    ///
+    /// <para>
+    /// 与 <see cref="ForcedIdleMs"/> 的差别是锁行动与死亡：那两段里 DoT 照跳，
+    /// DoT 覆盖率的分母不该扣；只有不可选中那一段是"跳了也不结算"。
+    /// </para>
+    /// </summary>
+    public long UntargetableMs(long fromMs, long toMs) =>
+        CoveredMs(FightWindow.Untargetable, fromMs, toMs);
+
     /// <summary>`[fromMs, toMs)` 里能正常输出的时长。</summary>
     public long ActiveMs(long fromMs, long toMs) => toMs - fromMs - ForcedIdleMs(fromMs, toMs);
 

@@ -23,6 +23,7 @@ public sealed partial class SimulatedCombatWorld
     private FightWindow _window = FightWindow.None;
     private long _forcedIdleMs;
     private long _invulnerableMs;
+    private long _untargetableMs;
 
     private readonly TimelineTargetRuntime[] _timelineTargets = new TimelineTargetRuntime[TimelineTargetCapacity];
     private readonly WorldTimelineTarget[] _timelineTargetViews = new WorldTimelineTarget[TimelineTargetCapacity];
@@ -41,6 +42,19 @@ public sealed partial class SimulatedCombatWorld
 
     /// <summary>从 <see cref="SetSchedule"/> 起累计的伤害作废时长（免疫窗口）。</summary>
     public long InvulnerableMs => _invulnerableMs;
+
+    /// <summary>
+    /// 从 <see cref="SetSchedule"/> 起累计的**目标不可选中**时长（只算 `Untargetable` 窗，
+    /// 不含锁行动与死亡）。
+    ///
+    /// <para>
+    /// 单独记这一本账是因为 DoT 覆盖率的分母要用它：`AdvanceStatuses` 在目标不可选中时不结算
+    /// 那一跳，所以这段时长里 DoT 根本不可能有输出，把它算进"理论上限"等于给满分设了个够不到
+    /// 的靶子（lindwurm 11.6 秒 ≈ 3 %，正好是 `dot-uptime` 0.9658 vs 参考 0.988 的量级）。
+    /// 锁行动与死亡不扣：那段时间 DoT 照跳，`dotCapacityMs` 的注释已经写明。
+    /// </para>
+    /// </summary>
+    public long UntargetableMs => _untargetableMs;
 
     /// <summary>时间轴目标表在此刻的投影（按声明顺序）。</summary>
     public ReadOnlySpan<WorldTimelineTarget> TimelineTargets =>
@@ -95,6 +109,7 @@ public sealed partial class SimulatedCombatWorld
         _schedule = schedule;
         _forcedIdleMs = 0;
         _invulnerableMs = 0;
+        _untargetableMs = 0;
         // 复活边与恢复窗的两本账同样是"这一场"的：换轴不能带着上一场的复活起算。
         LastResurrectionAtMs = 0;
         ResurrectionCount = 0;
@@ -161,6 +176,7 @@ public sealed partial class SimulatedCombatWorld
         {
             _forcedIdleMs += _schedule.ForcedIdleMs(fromMs, toMs);
             _invulnerableMs += _schedule.InvulnerableMs(fromMs, toMs);
+            _untargetableMs += _schedule.UntargetableMs(fromMs, toMs);
         }
 
         var window = _schedule.WindowAt(toMs);

@@ -120,7 +120,7 @@
 
 | id | 方向 | 单位 | 公式 / 分母 | v1 状态 |
 |---|---|---|---|---|
-| `dot-uptime` | higher | ratio | 世界 ledger：两条 DoT 的实际跳伤威力 / 理论满跳威力（分母扣免疫段） | measured |
+| `dot-uptime` | higher | ratio | 世界 ledger：两条 DoT 的实际跳伤威力 / 理论满跳威力（分母扣免疫段与**不可选中**段） | measured |
 | `dot-clip-per-min` | lower | seconds/min | 每次刷新时被裁掉的旧剩余之和 ÷ `activeMs / 60 000`；分档 10 / 15 / 20 s/min | measured |
 | `dot-snapshot-net` | higher | potency | 逐次刷新、逐条在场的 DoT：`tickPotency × [15·M_new − n·M_old − (15 − n)] / M_new`，求和；`n = TicksLeft(oldRemaining)` | measured |
 | `dot-casts` | report | count | 三个 DoT 动作（烈毒咬箭 / 狂风蚀箭 / 伶牙俐齿）的施放次数；detail 拆出落在增益内的次数；逐动作行分列三者 | measured（只报，不判） |
