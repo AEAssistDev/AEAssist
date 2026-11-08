@@ -1,4 +1,4 @@
-﻿> 回答什么问题 / 读者 / 不回答什么：回答默认路径现在的一组可复现读数（命令、日期、范围）与「零权重相同」这条事实；读者是要对照改动前后的人；不回答历史读数与调参方法（见 [tuning.md](tuning.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答默认路径现在的一组可复现读数（命令、日期、范围）与「零权重相同」这条事实；读者是要对照改动前后的人；不回答历史读数与调参方法（见 [tuning.md](tuning.md)）。
 
 > 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
@@ -245,6 +245,8 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi-referen
 每个指标 / 逐动作行带逐份 `values`（升序、6 位）。三个集各 20 条序列，全部 **20/20**、`skipped[]` 为空，
 `--require-full` 的退出码是 0。rank 18 的诗人 actor 取自 `actors.json` 的 241，不是 meta 里那个 0 cast 的 9。
 逐份 JSON 落在 `artifacts/fflogs/<set>/kpi-<code>-f<fight>.json`，汇总在 `artifacts/reports/kpi/`（都是 gitignored 本地证据）。
+
+**v3（2026-11-08，本段哈希已过期）**：公式新增 `buff-covered-gcds` / `buff-covered-ogcds`（参考侧掩码）、`cd-skill-coverage`、`dot-casts`（report），指标 19 → 23，`formulaHash = 39ed2a07…bc06`。三集 20/20 重跑：汇总 `artifacts/reports/kpi/reference-all-20-v3.json`；门槛 `eval kpi-thresholds` 重生成并镜像到 `config/thresholds-7.5.json`。参考侧 measured 11 条（新增 `cd-skill-coverage` 与 `dot-casts`），`cd-skill-coverage` 参考侧 R ≈ 0.79 / 0.81 / 0.84（lindwurm / m1s / m2s）。上面 `f77bfe78…402fa` 只对 v1/v2 有效，保留作历史。
 同一份输入重复运行逐位相同：`--sets=reference` 两次落盘 `reference-20-v2-a.json` / `reference-20-v2-b.json`，
 `Get-FileHash` 的 SHA256 都是 `199966EE…4D139F`；三集汇总两次落盘 `reference-all-20-v2.json` / `…-v2b.json`，
 SHA256 都是 `BEBCD3F5…33AD0`。
@@ -1134,3 +1136,16 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 - 单目标只改 AI 的 policy 潜能（−0.8%），重放 sim-priced 不变（提交率不变）。
 - 结论：AoE 覆盖估值只解释 ai ratio 的约 0.8 个百分点；m2s 的 ai ratio 1.025–1.033 都 ≥ 1.00，与覆盖无关。m2s 的 submission 缺口（88.6%）是重放侧的丢发（鹰眼 proc 与 oGCD 队头阻塞，见 round 27 读数），不在覆盖估值里。
 - 对"m2s 是覆盖还是 proc"的回答：覆盖只占一小部分；余下的提交率缺口属于 proc 门的 cast-only 误差界，不归因于策略。
+
+# 手写门删除与 L2 重训（2026-11-08，用户 m00065）
+
+依据：用户要求"为了安全的门应该保留，其他的交给 AI 学，不要手动规则"。
+
+- **删**：BardTwoLayerResolver.ApplyFireWatchdog（20 秒看门狗，原 FireWatchdogOverrides）；BardSafetyPolicy.MustRefreshInBurstWindow（窗头重拍，调用者仅 ForcedIronJaws）；GreedyCandidates 候选域的 BardBurstAnchor / BardPitchPerfectGate / BardHeartbreakGate / BardApexGate / BardDotRefreshGate 五道资源门。
+- **保留**：BardSafetyPolicy.MustRefresh（伶牙俐齿安全线，安全门）；BardDefensiveRules（内丹，安全门）；BardSongCutGate（换歌结构门）；到点即唱的 scheduledSong（删后正常策略下军神切点漂到 123.3 秒，超出 116–123 秒，是周期正确性的前提）；外部时间轴窗禁。
+- **读数（eval two-layer --directive=model，20 拷贝，均 violations=0）**：入包模型 reference-102 1.1222 / reference 1.0314 / reference-101 1.0307；删门后重训新模型 1.1235 / 1.0324 / 1.0325。新模型与入包持平（差 +0.001 ~ +0.002，区间重叠，属噪声级）。
+- **训练**：	wo-layer-train --allow-research --teacher=g1 --sets=reference,reference-101 --copies=5，产物 rtifacts/two-layer/directive-policy.txt（3497 字节）；入包模型 src/AEAssist.ACR.BardAI/Resources/directive-policy.txt（3642 字节）**未替换**，待用户确认。
+- **L1 选择套件**：ReferenceSuiteTests.SelectionAggregateBaseline 29923.27 → 29864.98（-0.2%），用户接受。
+- **注意**：不带 --directive=model 的 eval two-layer 评估的是参考推导位（g1），与入包模型无关；--model= 单独使用不生效。
+- **未做**：入包替换；	wo-layer-shadow 影子对照；	wo-layer-train 的 --directive 口径未与 g0 基线对照。
+

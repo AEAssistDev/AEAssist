@@ -118,6 +118,10 @@ public sealed class BardEpisodeRunner
     private readonly BardKpiDotSnapshotTracker _kpiDotSnapshots = new();
 
     private readonly List<EpisodeTrace> _trace = new(256);
+
+    // 诊断用：每发提交时刻的（灵魂之声、诗心层数），只给 `trace` 命令打印，不进 KPI。
+    private readonly List<(long AtMs, int SoulVoice, int Repertoire)> _gaugeAtSubmit = new(256);
+    internal IReadOnlyList<(long AtMs, int SoulVoice, int Repertoire)> GaugeAtSubmit => _gaugeAtSubmit;
     private readonly List<long> _gcdTimes = new(128);
 
     // E1 的观察窗（`EpisodeOptions.WatchWindows`）与它们在起点/终点第一次被跨过时的
@@ -454,7 +458,10 @@ public sealed class BardEpisodeRunner
         var isGcd = known && kind == SimulatedActionKind.Gcd;
         var atMs = _world.MonotonicTimeMs;
         if (_trace.Count < TraceCapacity)
+        {
             _trace.Add(new EpisodeTrace(atMs, actionId, isGcd));
+            _gaugeAtSubmit.Add((atMs, _world.SoulVoice, _world.Repertoire));
+        }
         // 场景对账：mask 漏一个动作、或哪条路径绕过了 policy，都会在这里露出来。
         //
         // `_control.IsBlocked` 这一路看起来该加，实际加不上（我试过，回退了）：
@@ -732,6 +739,7 @@ public sealed class BardEpisodeRunner
             PostResurrectionPotency = _world.PostResurrectionPotency,
             PostResurrectionGcds = _world.PostResurrectionGcds,
             Trace = _trace,
+            GaugeAtSubmit = _gaugeAtSubmit,
             UsedActions = used,
             Failures = _failures,
             Decisions = _decisions,

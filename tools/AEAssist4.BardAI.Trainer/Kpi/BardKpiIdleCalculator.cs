@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -41,6 +41,90 @@ internal static class BardKpiIdleCalculator
         BardAction.ArmysPaeon,
     ];
 
+    // cd-skill-coverage：有独立 CD 的技能（自由 4 项 + 对齐 7 项，即爆发 buff / 九天 / 纷乱箭 / 侧风 / 三首歌）
+    // 的覆盖率 = Σ 实际施放 / (Σ 实际施放 + Σ 满层空转)。满层空转即 idle-free / idle-aligned 的同一积分，
+    // 所以"没按出去的次数"与 idle 读数同源；被外部控制关掉的动作两边都不计。
+    // 逐动作行：每个技能自己的覆盖率（分母为 0 时不出行）。越高越好。
+    private static void ReportCdSkillCoverage(BardKpiInput input, BardKpiCalculator.Draft draft)
+    {
+        var used = new Dictionary<BardAction, int>();
+        foreach (var entry in input.Trace)
+        {
+            if (!BardActions.TryFindByCanonicalId(entry.ActionId, out var action))
+                continue;
+            if (!IsCdSkill(action) || IsBlocked(input, action))
+                continue;
+            used[action] = used.TryGetValue(action, out var count) ? count + 1 : 1;
+        }
+
+        double totalUsed = 0;
+        double totalIdle = 0;
+        var tracked = 0;
+        for (var index = 0; index < CdSkillActions.Length; index++)
+        {
+            var action = CdSkillActions[index];
+            if (IsBlocked(input, action))
+                continue;
+
+            tracked++;
+            var casts = used.TryGetValue(action, out var count) ? count : 0;
+            var idle = IdleCasts(input, action);
+            totalUsed += casts;
+            totalIdle += idle;
+
+            var denominator = casts + idle;
+            if (denominator > 0d)
+                draft.AddAction("cd-skill-coverage", BardActions.Of(action).Key.Value, casts / denominator, "ratio");
+        }
+
+        var total = totalUsed + totalIdle;
+        if (total <= 0d)
+        {
+            draft.AddMetric(BardKpiMetric.NotApplicable(
+                "cd-skill-coverage",
+                BardKpiDirection.Higher,
+                "ratio",
+                "no independent-CD skill was tracked in this fight"));
+            return;
+        }
+
+        draft.AddMetric(BardKpiMetric.Measured(
+            "cd-skill-coverage",
+            BardKpiDirection.Higher,
+            totalUsed / total,
+            "ratio",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"tracked={tracked} used={totalUsed:0.###} idle={totalIdle:0.###}")));
+    }
+
+    private static bool IsCdSkill(BardAction action)
+    {
+        for (var index = 0; index < CdSkillActions.Length; index++)
+        {
+            if (CdSkillActions[index] == action)
+                return true;
+        }
+
+        return false;
+    }
+
+    // 有独立 CD 的技能全集（cd-skill-coverage 的分母来源）：自由 4 项 + 对齐 7 项。
+    private static readonly BardAction[] CdSkillActions =
+    [
+        BardAction.EmpyrealArrow,
+        BardAction.Sidewinder,
+        BardAction.HeartbreakShot,
+        BardAction.RainOfDeath,
+        BardAction.RagingStrikes,
+        BardAction.BattleVoice,
+        BardAction.RadiantFinale,
+        BardAction.Barrage,
+        BardAction.WanderersMinuet,
+        BardAction.MagesBallad,
+        BardAction.ArmysPaeon,
+    ];
+
     // 首发时刻上限（毫秒）：九天 4 000、战斗之声 / 光明神 7 500、猛者 2 500、纷乱箭 / 侧风 12 000。
     private static readonly (BardAction Action, long LimitMs)[] FirstUseLimits =
     [
@@ -59,6 +143,7 @@ internal static class BardKpiIdleCalculator
         ReportIdle("idle-aligned", AlignedActions, input, draft);
         // 对齐类的读数是 measured；它的无参考兜底门槛（"≤ 到下一个爆发窗起点的等待"）v1 没实现。
         draft.AddUntestedReason(BardKpiCalculator.IdleAlignedFallbackReason);
+        ReportCdSkillCoverage(input, draft);
         ReportEmpyrealDrift(input, draft);
         ReportFirstUseOffset(input, draft);
     }

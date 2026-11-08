@@ -63,9 +63,6 @@ public sealed class BardTwoLayerResolver
     // 这几件动作功率为零（`BardExpectedGain` 只给直伤定价），L1 说不出"现在开值多少"，于是"开不开"
     // 全归 L2。L2 是学出来的，可能学出一个"只在团辅窗里开"的策略——生产上队伍窗一错位，整场就不放爆发。
     // 这条与伶牙俐齿安全冗余同类：**不是决策，是"别把循环停摆"的硬掩码**。
-    // 取 20 000 ms 而不是整数倍复唱：攒到下一个队伍窗最多值得等一个窗，再等就是白扔伤害。
-    private const long BurstHoldWatchdogMs = 20_000;
-
     // 与 `BardPolicy.NeverMs` 同一个哨兵：`long.MinValue` = "从未发生"。
     private const long NeverMs = long.MinValue;
 
@@ -130,9 +127,6 @@ public sealed class BardTwoLayerResolver
 
     // 上一拍用过的位图，用来数变化次数（诊断）。
     private BardDirective _lastDirective = BardDirective.ReleaseEverything;
-
-    // 四个 Fire 组各自的"最后一次点亮时刻"（下标 = 组序号 - 1），给 `ApplyFireWatchdog` 用。
-    private readonly long[] _fireHoldSinceMs = [NeverMs, NeverMs, NeverMs, NeverMs];
 
     // **交出意图 ≠ 提交成功**：lane 只登记"这一发交出去了"，
     // 划掉留到下一帧在 `ExecutionHistory` 里真的看见 `Submitted`。
@@ -233,9 +227,6 @@ public sealed class BardTwoLayerResolver
     /// <summary>最近一次因伶牙俐齿安全冗余而改判的次数（诊断：安全层真的生效过几次）。</summary>
     public int IronJawsOverrides { get; private set; }
 
-    /// <summary>最近一次因爆发保持看门狗而强制点亮 Fire 位的次数（诊断：L2 按住过久才会涨）。</summary>
-    public int FireWatchdogOverrides { get; private set; }
-
     /// <summary>当前生效的伶牙俐齿安全冗余（毫秒）；0 = 关掉这条强制。</summary>
     public long IronJawsSafetyMs => _ironJawsSafetyMs < 0 ? 0 : _ironJawsSafetyMs;
 
@@ -267,7 +258,6 @@ public sealed class BardTwoLayerResolver
         _defensiveHpPercent = -1;
         _weaveCycle = NeverMs;
         _weaveSubmittedInCycle = 0;
-        Array.Fill(_fireHoldSinceMs, NeverMs);
         _projector.Reset();
         HasGcd = false;
         HasOgcd = false;
@@ -442,11 +432,10 @@ public sealed class BardTwoLayerResolver
 
         // 属性不能按 `in` 传（CS8156）：先落地成局部变量再交给判据。
         //
-        // 两条强制来源：① 尾部保护（军神期 / 窗尾 2 秒）；② **三件 buff 齐了的窗头重拍一次**——
-        // DoT 快照在刷新那一刻定格 45 秒，窗头不重拍等于整段窗按旧倍率走（用户 2026-11-08 第 2 条）。
+        // 唯一来源：尾部保护（军神期 / 窗尾 2 秒，低于安全线）。窗头重拍不再是手写强制，
+        // 由 L2 / L1 的收益自己判（用户 2026-11-08 m00065：非安全门交给 AI 学）。
         var state = _observation.State;
-        if (!BardSafetyPolicy.MustRefresh(in state, _ironJawsSafetyMs)
-            && !BardSafetyPolicy.MustRefreshInBurstWindow(in state))
+        if (!BardSafetyPolicy.MustRefresh(in state, _ironJawsSafetyMs))
             return -1;
 
         for (var index = 0; index < count; index++)
@@ -632,52 +621,10 @@ public sealed class BardTwoLayerResolver
             directive = _net.Decide(_features);
         }
 
-        directive = ApplyFireWatchdog(directive, lane);
-
         if (directive.Bits != _lastDirective.Bits)
         {
             DirectiveChanges++;
             _lastDirective = directive;
-        }
-
-        return directive;
-    }
-
-    // 爆发保持看门狗：Fire 组连着 `BurstHoldWatchdogMs` 没点亮就强制点亮一拍。
-    //
-    // 为什么必须有：四个 Fire 组的动作功率都是零（`BardExpectedGain` 只给直伤定价），"开不开"只由 L2 说。
-    // L2 是从参考序列里蒸馏出来的，可能学成"只在团辅窗内开"——队伍窗一错位，整场就一次爆发都没有。
-    // 这条与伶牙俐齿安全冗余同类：**不是决策，是"别把循环停摆"的硬掩码**，所以写在执行面而不是模型里。
-    // 只拦"按住过久"这一种病，按不按、按哪一位仍由 L2 决定；每次强制点亮记一次
-    // <see cref="FireWatchdogOverrides"/>，影子对照能看出这条兜底被触发过多少次。
-    // 按值传：这是个 2 字节的位图，`in` 只会让函数体没法返回改过的副本。
-    private BardDirective ApplyFireWatchdog(BardDirective directive, PlanActionKind lane)
-    {
-        // 倒计时里不做兜底：开怪前唯一该交的是预铺 DoT（由 L1 的 Gain 自然选中），
-        // 强制点亮爆发开关会变成"提前开怪"。
-        if (BeforePull)
-            return directive;
-
-        // 每条车道各问一拍，但通行看门狗只该按"时间"计一次：同一时刻的第二条车道直接看结果。
-        var now = _state.NowMs;
-        for (var group = BardDirectiveGroup.Party; group <= BardDirectiveGroup.BarragePotion; group++)
-        {
-            var index = (int)group - 1;
-            if (directive.Has(group))
-            {
-                _fireHoldSinceMs[index] = NeverMs;
-                continue;
-            }
-
-            if (_fireHoldSinceMs[index] == NeverMs)
-                _fireHoldSinceMs[index] = now;
-            if (now - _fireHoldSinceMs[index] < BurstHoldWatchdogMs)
-                continue;
-
-            directive = directive.With(group, true);
-            _fireHoldSinceMs[index] = now;
-            if (lane is PlanActionKind.Ogcd)
-                FireWatchdogOverrides++;
         }
 
         return directive;

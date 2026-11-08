@@ -146,6 +146,9 @@ public sealed class EpisodeResult
     /// <summary>逐发轨迹（时间/动作 id/是否 GCD）。</summary>
     public required IReadOnlyList<EpisodeTrace> Trace { get; init; }
 
+    /// <summary>诊断：每发提交时刻的（灵魂之声、诗心层数）；只给 trace 命令用，默认空。</summary>
+    public IReadOnlyList<(long AtMs, int SoulVoice, int Repertoire)> GaugeAtSubmit { get; init; } = [];
+
     /// <summary>每个动作 id 的成功提交次数。</summary>
     public required IReadOnlyDictionary<uint, int> UsedActions { get; init; }
 

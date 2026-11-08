@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：本文件回答「150 秒无轴单体木桩的最优解怎么算、现在算到了什么程度、离 2% 的模型门还差什么」；读者是维护 `tools/AEAssist4.BardAI.Trainer/Oracle/**` 与准备做 L2 重训的人；不回答 KPI 口径（见 [../contracts/brd-kpi-v1.md](../contracts/brd-kpi-v1.md)）与逐技能覆盖率（见 [evaluation.md](evaluation.md)）。
+﻿> 回答什么问题 / 读者 / 不回答什么：本文件回答「150 秒无轴单体木桩的最优解怎么算、现在算到了什么程度、离 2% 的模型门还差什么」；读者是维护 `tools/AEAssist4.BardAI.Trainer/Oracle/**` 与准备做 L2 重训的人；不回答 KPI 口径（见 [../contracts/brd-kpi-v1.md](../contracts/brd-kpi-v1.md)）与逐技能覆盖率（见 [evaluation.md](evaluation.md)）。
 
 # 木桩最优解（oracle）
 
@@ -210,6 +210,7 @@ var isFire = verdict is BardDirectiveVerdict.Fire || scheduledSong;
    现在加 **① 任何歌：最短那条 ≤ `max(safetyMs, 3 000)` 就强制伶牙俐齿**（掉一条 = 两个 GCD，
    提前一跳只亏 60~75 威力），另加 **`MustRefreshInBurstWindow`**：两条 DoT 都在、三件 buff 同时在场、
    且此刻倍率 ≥ 已有快照 × `BardDotValuation.RefreshRatioThreshold`（1.216）时，窗一开就重拍一次。
+    （注 2026-11-08：`MustRefreshInBurstWindow` 已删，窗头重拍改由 L1/L2 收益判；保留本段作历史分析。）
    free 150 秒的读数：`dot=100.0%`，伶牙俐齿落在 `42.6 / 85.1 / 127.9 s`（都在窗内），objective 42 979 → 43 409。
 2. **绝峰箭 46 秒那一发**（爆发窗外）：`BardApexGate` 原来只被内核调用，生产 `GreedyCandidates`
    从来没接它。现在接到生产候选域，但**只保留 ≥ 80 灵魂之声**这条；"窗外一律憋着"撤掉了——

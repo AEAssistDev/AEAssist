@@ -50,8 +50,13 @@ internal static class EpisodeCommands
         }
 
         Console.WriteLine("-- submissions --");
-        foreach (var entry in result.Trace)
-            Console.WriteLine($"{entry.AtMs,7}ms  {(entry.IsGcd ? "G" : "o")}  {EpisodeResult.ActionName(entry.ActionId)}");
+        var gauge = result.GaugeAtSubmit;
+        for (var i = 0; i < result.Trace.Count; i++)
+        {
+            var entry = result.Trace[i];
+            var g = i < gauge.Count ? $"  sv={gauge[i].SoulVoice} rep={gauge[i].Repertoire}" : string.Empty;
+            Console.WriteLine($"{entry.AtMs,7}ms  {(entry.IsGcd ? "G" : "o")}  {EpisodeResult.ActionName(entry.ActionId)}{g}");
+        }
         return 0;
     }
 

@@ -18,6 +18,8 @@ internal static class BardKpiTable
         "party-align-share",
         "own-buff-align-share",
         "muse-gcds",
+        "buff-covered-gcds",
+        "buff-covered-ogcds",
     ];
 
     private static readonly string[] IdleMetrics =
@@ -25,6 +27,7 @@ internal static class BardKpiTable
         "abc-uptime",
         "idle-free",
         "idle-aligned",
+        "cd-skill-coverage",
         "empyreal-drift",
         "first-use-offset",
     ];
@@ -34,6 +37,7 @@ internal static class BardKpiTable
         "dot-uptime",
         "dot-clip-per-min",
         "dot-snapshot-net",
+        "dot-casts",
     ];
 
     private static readonly string[] DetailMetrics =

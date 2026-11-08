@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -24,7 +24,13 @@ public sealed record TwoLayerReplicaReading(
     bool Completed,
     string? Error,
     IReadOnlyList<GreedyActionTally> PolicyActions,
-    IReadOnlyList<GreedyActionTally> ReferenceActions);
+    IReadOnlyList<GreedyActionTally> ReferenceActions,
+    // 三件自身爆发（猛者/战斗之声/光明神）同时在身的窗内，基础威力 ≥ 600 的 GCD 伤害次数（窗口对齐标签的数据源）。
+    int BurstWindowGcds = 0,
+    // 两条 DoT 的覆盖率（与 BardEpisodeRunner 的 dot-uptime 同口径：DoT 威力 / (15 × 可计时长)，上限 1）。
+    double DotUptime = 0d,
+    // 独立 CD 技能的空转次数（代理：整场能放次数 − 实际提交，>0 部分求和）；越小越好，是 idle-aligned 的训练代理。
+    double CdIdleCasts = 0d);
 
 /// <summary>两层闭环单集汇总：R 的中位与 bootstrap 上下界、违规与完成数、Fire/回退计数。</summary>
 public sealed record TwoLayerSetSummary(

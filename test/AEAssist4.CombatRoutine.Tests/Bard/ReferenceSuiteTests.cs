@@ -43,7 +43,9 @@ public class ReferenceSuiteTests
     // 2026-11-08 爆发药接线（`BardPotionRule`）：五场各多一次 30 秒 10% 增伤覆盖，
     // free 30 835、burst-locked 21 930、dot-locked 22 380、banned 19 070、lindwurm 77 750，
     // 聚合 29 642.31 → 29 923.27（+281）；终局爆发 7 秒急救在这五场里不触发，读数不变。
-    private const double SelectionAggregateBaseline = 29923.27;
+    // 2026-11-08：删除候选域的资源门（爆发锚 / 诗心 / 碎心 / 绝峰 / DoT 续期）后，L1 选择套件聚合 -0.2%；
+    // 两层读数（入包模型对照）持平，故接受新基线。旧值 29923.27。
+    private const double SelectionAggregateBaseline = 29864.98;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

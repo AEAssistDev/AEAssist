@@ -53,13 +53,15 @@ internal static class BardThresholdsJudge
         + "the reference replays the static 15 s recast";
 
     /// <summary>
-    /// 指标 → 判定粒度。四个按指标比、三个按动作比，其余（含两条诊断线）不判：
+    /// 指标 → 判定粒度。按指标比的含 DoT 与爆发两组，加上 `cd-skill-coverage` 与 `buff-covered-*`（用户 m00533 要求加判据，
+    /// buff 口径只用自身 buff）；按动作比三个；其余（含两条诊断线与 `dot-casts`）不判：
     /// `empyreal-drift` 与 `first-use-offset` 都是诊断线，`evaluation.md` 明确「不单独判红」，
     /// 判据随 `idle-free` / `idle-aligned`——读数保留（`status = measured`、`r` / CI 照出），只是不进 A7 判红。
     /// </summary>
     public static string ForMetric(string id) => id switch
     {
-        "burst-window-actions" or "own-buff-align-share" or "dot-uptime" or "dot-snapshot-net" => Metric,
+        "burst-window-actions" or "own-buff-align-share" or "dot-uptime" or "dot-snapshot-net"
+            or "cd-skill-coverage" or "buff-covered-gcds" or "buff-covered-ogcds" => Metric,
         "idle-free" or "idle-aligned" or "dot-clip-per-min" => PerAction,
         _ => None,
     };

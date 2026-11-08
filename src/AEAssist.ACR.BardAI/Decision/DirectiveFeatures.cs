@@ -24,8 +24,8 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// </summary>
 public static class DirectiveFeatures
 {
-    /// <summary>状态量个数（下标 0..22）。</summary>
-    public const int StateCount = 23;
+    /// <summary>状态量个数（下标 0..22）。与入包 directive-policy.txt（34 维）保持一致；新增状态量前须同批替换模型。</summary>
+    public const int StateCount = 25;
 
     /// <summary>10 个指令组各一格，末尾一格给"填充 GCD"。</summary>
     public const int GainCount = 11;
@@ -89,7 +89,49 @@ public static class DirectiveFeatures
         destination[20] = HasSelf(in state, BardStatusIds.Barrage) ? 1f : 0f;
         destination[21] = HasSelf(in state, BardStatusIds.BlastArrowReady) ? 1f : 0f;
         destination[22] = HasSelf(in state, BardStatusIds.ResonantArrowReady) ? 1f : 0f;
+        destination[23] = Fraction(ToNextBurstMs(in state), BurstCycleMs);
+        destination[24] = Fraction(ToNextHeartbreakChargeMs(in state), HeartbreakRecastMs);
     }
+
+    // 距下一次自身爆发（猛者 101 / 战斗之声 118 / 光明神 25785 三组）的毫秒数；已就绪或未知时为 0。
+    private static long ToNextBurstMs(in PlannerState state)
+    {
+        var best = long.MaxValue;
+        foreach (var key in BurstGroupKeys)
+        {
+            var index = state.IndexOfRecastGroup(key);
+            if (index < 0)
+                continue;
+            var at = state.RecastGroups[index].NextChargeAtMs;
+            if (at == PlannerClock.UnknownMs)
+                continue;
+            var ahead = at - state.NowMs;
+            if (ahead <= 0)
+                return 0;
+            if (ahead < best)
+                best = ahead;
+        }
+
+        return best == long.MaxValue ? 0 : best;
+    }
+
+    // 距下一次碎心/雨充能（共享组 100 + 36975）的毫秒数；已有充能或未知时为 0。
+    private static long ToNextHeartbreakChargeMs(in PlannerState state)
+    {
+        var index = state.IndexOfRecastGroup(HeartbreakGroupKey);
+        if (index < 0)
+            return 0;
+        var slot = state.RecastGroups[index];
+        if (slot.NextChargeAtMs == PlannerClock.UnknownMs)
+            return 0;
+        var ahead = slot.NextChargeAtMs - state.NowMs;
+        return ahead > 0 ? ahead : 0;
+    }
+
+    private static readonly int[] BurstGroupKeys = [100 + 101, 100 + 118, 100 + 25785];
+    private const int HeartbreakGroupKey = 100 + 36975;
+    private const long BurstCycleMs = 120_000;
+    private const float HeartbreakRecastMs = 15_000f;
 
     /// <summary>填 Gain 向量：每个组的最高 Gain（0..9），最后一格给填充 GCD。</summary>
     public static void BuildGains(

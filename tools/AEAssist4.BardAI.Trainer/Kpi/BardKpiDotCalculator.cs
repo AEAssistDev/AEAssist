@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -75,7 +75,54 @@ internal static class BardKpiDotCalculator
 
         ReportClip(input, draft, causticClipMs, stormClipMs, refreshes);
         ReportSnapshotNet(draft, causticNet, stormNet, refreshes);
+        ReportDotCasts(input, draft);
     }
+
+    // dot-casts：三个 DoT 动作（烈毒咬箭 / 狂风蚀箭 / 伶牙俐齿）的施放次数，报告方向。
+    // 伶牙俐齿是刷新动作，次数多不一定坏；这里只给读数，判据另议。
+    // detail 拆出"落在自身爆发 buff 内"的次数（猛者 / 战斗之声 / 光明神），与 buff-covered-* 同口径（不计队伍窗）。
+    private static void ReportDotCasts(BardKpiInput input, BardKpiCalculator.Draft draft)
+    {
+        var frames = input.Samples.Frames;
+        var perAction = new Dictionary<BardAction, int>();
+        var inBuff = 0;
+        var total = 0;
+        foreach (var entry in input.Trace)
+        {
+            if (!BardActions.TryFindByCanonicalId(entry.ActionId, out var action) || !IsDotAction(action))
+                continue;
+
+            total++;
+            perAction[action] = perAction.TryGetValue(action, out var count) ? count + 1 : 1;
+            var frame = frames[BardKpiCalculator.FrameIndexAt(frames, entry.AtMs)];
+            if (frame.RagingRemainingMs > 0 || frame.BattleVoiceRemainingMs > 0
+                || frame.RadiantFinaleRemainingMs > 0)
+            {
+                inBuff++;
+            }
+        }
+
+        draft.AddMetric(BardKpiMetric.Measured(
+            "dot-casts",
+            BardKpiDirection.Report,
+            total,
+            "count",
+            string.Create(CultureInfo.InvariantCulture, $"casts={total} inBuff={inBuff}")));
+        foreach (var action in DotActions)
+        {
+            var count = perAction.TryGetValue(action, out var value) ? value : 0;
+            draft.AddAction("dot-casts", BardActions.Of(action).Key.Value, count, "count");
+        }
+    }
+
+    private static readonly BardAction[] DotActions =
+    [
+        BardAction.CausticBite,
+        BardAction.Stormbite,
+        BardAction.IronJaws,
+    ];
+
+    private static bool IsDotAction(BardAction action) => Array.IndexOf(DotActions, action) >= 0;
 
     private static void ReportClip(
         BardKpiInput input, BardKpiCalculator.Draft draft, long causticClipMs, long stormClipMs, int refreshes)

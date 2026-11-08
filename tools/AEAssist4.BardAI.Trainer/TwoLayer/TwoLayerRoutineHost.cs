@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -91,6 +91,12 @@ public sealed class TwoLayerRoutineHost : IRotationCallbackHost
 
     private readonly Dictionary<BardDirectiveGroup, int> _fireSubmissions = new();
 
+    // 诊断用：每次 L1 决定提交时的（时刻、游戏动作 id、灵魂之声、诗心层数）。只给校准命令读，不进 KPI。
+    private readonly List<(long AtMs, uint GameId, int SoulVoice, int Repertoire)> _decisionLog = new();
+
+    /// <summary>诊断：L1 决定提交的逐发记录（时刻、游戏动作 id、决定时的灵魂之声与诗心层数）。</summary>
+    public IReadOnlyList<(long AtMs, uint GameId, int SoulVoice, int Repertoire)> DecisionLog => _decisionLog;
+
     /// <inheritdoc />
     public string Name => "two-layer L1 (exact potency gain, no training)";
 
@@ -166,7 +172,10 @@ public sealed class TwoLayerRoutineHost : IRotationCallbackHost
         }
 
         if (Pi0Candidates.TryGameId(choice.Catalog, out var gameId))
+        {
             _castsByGameId[gameId] = _castsByGameId.GetValueOrDefault(gameId) + 1;
+            _decisionLog.Add((_world.MonotonicTimeMs, gameId, _world.SoulVoice, _world.Repertoire));
+        }
 
         if (lane is PlanActionKind.Gcd)
         {

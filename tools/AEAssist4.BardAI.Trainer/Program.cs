@@ -65,6 +65,10 @@ internal static class Program
         if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer-shadow", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerShadowCommand.Run(args);
 
+        // `eval two-layer-apex`（只读诊断）：生产两层宿主下绝峰 / 爆破的决定时刻与灵魂之声，对照量谱。
+        if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer-apex", StringComparison.OrdinalIgnoreCase))
+            return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerApexProbe.Run(args);
+
         // `eval window-option`（P2a 离线标定）：量"按到队伍窗口再放行"的配对 ΔR，只读，不写模型。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("window-option", StringComparison.OrdinalIgnoreCase))
             return AEAssist4.BardAI.Trainer.TwoLayer.WindowOptionCommand.Run(args);

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -25,6 +25,9 @@ internal static class BardKpiBurstCalculator
     // 原则 1 的"高威力"门槛：基础威力 ≥ 600（爆破箭 / 共鸣箭 / 返场余音）。
     private const float HighPotencyThreshold = 600f;
 
+    // "有威力"的门槛（buff-covered-*）：基础威力 ≥ 200；低于它的技能（风雅 / 歌 / 减伤）不计。
+    private const float PowerfulPotencyThreshold = 200f;
+
     private static readonly string[] RushedReducedKeys =
     [
         "barrage",
@@ -49,6 +52,63 @@ internal static class BardKpiBurstCalculator
         draft.AddMetric(BardKpiMetric.Untested(
             "muse-gcds", BardKpiDirection.Higher, "count", BardKpiCalculator.MuseGcdsReason));
         draft.AddUntestedReason(BardKpiCalculator.MuseGcdVariantReason);
+
+        // 有威力的 GCD / oGCD 落在任一增益（自身三件爆发 buff 或队伍支援窗）内的次数。
+        ReportBuffCovered(input, draft);
+    }
+
+    // buff-covered-gcds / buff-covered-ogcds：基础威力 ≥ 200 的技能，施放那一帧处于自身任一爆发 buff 内的次数。
+    // "自身 buff"= 猛者 / 战斗之声 / 光明神任一在身。不计队伍支援窗：世界的窗口是合成相位，日志是真团辅，
+    // 两侧不同源（见 negative-results.md §18），所以基线只用自身 buff，参考侧同口径可判。
+    // 取施放时刻所在帧的事实（采样帧按 AtMs 二分查找）。
+    private static void ReportBuffCovered(BardKpiInput input, BardKpiCalculator.Draft draft)
+    {
+        var frames = input.Samples.Frames;
+        var gcd = new BuffCoverTally();
+        var ogcd = new BuffCoverTally();
+        foreach (var entry in input.Trace)
+        {
+            if (!BardActions.TryFindByCanonicalId(entry.ActionId, out var action))
+                continue;
+            if (BardActions.Of(action).BasePotency < PowerfulPotencyThreshold)
+                continue;
+
+            var frame = frames[BardKpiCalculator.FrameIndexAt(frames, entry.AtMs)];
+            var own = frame.RagingRemainingMs > 0
+                      || frame.BattleVoiceRemainingMs > 0
+                      || frame.RadiantFinaleRemainingMs > 0;
+            if (entry.IsGcd)
+                gcd.Add(own);
+            else
+                ogcd.Add(own);
+        }
+
+        draft.AddMetric(BardKpiMetric.Measured(
+            "buff-covered-gcds",
+            BardKpiDirection.Higher,
+            gcd.Covered,
+            "count",
+            string.Create(CultureInfo.InvariantCulture, $"covered={gcd.Covered}/{gcd.Total} basis=own-buff")));
+        draft.AddMetric(BardKpiMetric.Measured(
+            "buff-covered-ogcds",
+            BardKpiDirection.Higher,
+            ogcd.Covered,
+            "count",
+            string.Create(CultureInfo.InvariantCulture, $"covered={ogcd.Covered}/{ogcd.Total} basis=own-buff")));
+    }
+
+    // 覆盖计数的累加器：总数与被自身 buff 覆盖的数。
+    private struct BuffCoverTally
+    {
+        public int Total;
+        public int Covered;
+
+        public void Add(bool own)
+        {
+            Total++;
+            if (own)
+                Covered++;
+        }
     }
 
     // 三 buff 同时有剩余的极大连续帧段；窗口行按时间顺序产出。

@@ -86,7 +86,7 @@ SwitchValue(target)     = CoverageValue(target, 45s) − CoverageValue(current, 
 
 - 没有死区 `D`、没有门提前量、没有窗口候选枚举；`BardTuning` 的对应字段仍在，但两层不消费。
 - 外部时间轴若声明"这段时间不要开爆发"，`GreedyCandidates.Collect` 直接把这几个动作从候选域里去掉（`PlannerState.BurstWindowKnown && !InBurstWindow`）。这条是**硬掩码**，不是估值。
-- 兜底：`BardTwoLayerResolver.ApplyFireWatchdog` 保证某个 Fire 组被按住满 20 秒后强制点亮（`FireWatchdogOverrides` 计数）。它是"玩家要求开的时候最终会开"的协议保证，不是策略。
+- 已删（2026-11-08，用户 m00065「非安全门交给 AI 学」）：`BardTwoLayerResolver.ApplyFireWatchdog` 的 20 秒看门狗（原 `FireWatchdogOverrides` 计数）。删后 Fire 组是否点亮完全由 L2 决定；`eval two-layer` 读数逐位不变，说明看门狗在离线场景里从未触发。
 
 # 代码承认的近似
 

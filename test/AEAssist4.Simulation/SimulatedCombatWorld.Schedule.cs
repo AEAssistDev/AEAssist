@@ -573,22 +573,27 @@ public sealed partial class SimulatedCombatWorld
             maxHp);
     }
 
-    // 当前目标只在"它已经不在了/死了"时换：全局不可选中窗开着不代表玩家丢了目标，
-    // 那一条不能成为自动切目标的理由。
+    // 当前目标在三种情况下换：死了 / 已不在 / 它自己被时间轴单独设为不可选中（双 boss 轮流不可选中，
+    // 如 m2s 的 red-hot 在 89.6–152.9 s 不可选中、deep-blue 可选中）。全局不可选中窗开着时不换：
+    // 那是全部目标同时不可选中，玩家并没有"丢了目标"的理由。
+    // 每次换的目标须是可选中的焦点/AoE；找不到可选中的替代时保留原目标（不清空），与旧行为一致。
     private void EnsureCurrentTarget()
     {
         // 没有时间轴目标时保持原行为：默认目标 7 不一定在实体表里，这里不能把它清掉。
         if (_timelineTargetCount == 0)
             return;
 
+        var globalUntargetable = (_window & FightWindow.Untargetable) != 0;
         if (_currentTarget.ObjectId is { } current)
         {
             if (current == _player.ObjectId)
                 return;
-            if (TryGetEntity(current, out var entity) && entity.Snapshot.IsDead != true)
+            if (TryGetEntity(current, out var entity) && entity.Snapshot.IsDead != true
+                && (globalUntargetable || TimelineTargetableOrUnknown(current)))
                 return;
-            _currentTarget = new CurrentTargetSnapshot(null);
         }
+
+        var previous = _currentTarget;
 
         // 先焦点、后 AoE：时间轴可能把 AoE 目标写在前面，自动选目标不该因此把焦点让出去。
         for (var pass = 0; pass < 2; pass++)
@@ -604,6 +609,22 @@ public sealed partial class SimulatedCombatWorld
                 return;
             }
         }
+
+        // 没有可选中的替代：原目标还活着就保留（可能只是暂时不可选中），死了/没了才清空。
+        if (previous.ObjectId is { } kept && TryGetEntity(kept, out var keptEntity) && keptEntity.Snapshot.IsDead != true)
+        {
+            _currentTarget = previous;
+            return;
+        }
+
+        _currentTarget = new CurrentTargetSnapshot(null);
+    }
+
+    // 时间轴单独声明的可选中性：不是时间轴目标（默认目标等）时视为可选中，保持旧行为。
+    private bool TimelineTargetableOrUnknown(ulong objectId)
+    {
+        var index = IndexOfTimelineTarget(objectId);
+        return index < 0 || _timelineTargets[index].Targetable;
     }
 
     private int IndexOfTimelineTarget(ulong objectId)

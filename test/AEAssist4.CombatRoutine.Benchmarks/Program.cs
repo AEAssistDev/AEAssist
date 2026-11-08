@@ -788,7 +788,7 @@ sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenar
     public string? Note =>
         $"calls={_resolver.DirectiveCalls}, none={_resolver.NoneChoices}, candidates={_resolver.LastCandidateCount}, "
         + $"bits={_resolver.DirectiveChanges}, handedOut={_resolver.SubmissionHandedOut}, weaveRejects={_resolver.WeaveBudgetRejections}, "
-        + $"ironJawsOverrides={_resolver.IronJawsOverrides}, watchdog={_resolver.FireWatchdogOverrides}, "
+        + $"ironJawsOverrides={_resolver.IronJawsOverrides}, "
         + $"projectionGaps={_resolver.ProjectionGaps}, constraints={_constraints.Count}";
 
     public void Frame()

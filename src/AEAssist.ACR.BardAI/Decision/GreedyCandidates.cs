@@ -57,16 +57,11 @@ public static class GreedyCandidates
 
             var verdict = DirectiveApplier.Judge(in directive, actionId);
 
-            // **到点即唱**：歌轴是固定周期（放浪神/贤者 43 秒、军神 34 秒），没有状态相关性，
-            // 交给近零边距的 Song 位会拖到 46 秒（真机 2026-11-08 实测：军神唱了 46 秒，
-            // 周期整体后移）。切歌门已经保证"必须切的是周期里的下一首且已到点"，
-            // 所以到点这一发直接升成 Fire，与爆发开关同一条硬优先级。
-            var scheduledSong = BardSongCycle.TryTargetSong(in spec, out _)
-                && BardSongCutGate.ShouldOffer(in state, spec);
-
-            if (verdict is BardDirectiveVerdict.Skip && !scheduledSong)
+            // 切歌时机不再由手写的"到点即唱"决定（2026-11-08，用户 m01916）：歌的切换只看 L2 的 Song 位，
+            // 时机由训练从量谱（SongRemainingMs 特征）学出来。
+            if (verdict is BardDirectiveVerdict.Skip)
                 continue;
-            var isFire = verdict is BardDirectiveVerdict.Fire || scheduledSong;
+            var isFire = verdict is BardDirectiveVerdict.Fire;
 
             // **外部时间轴的窗禁**（协议硬掩码，不是决策）：轴里声明了爆发时段、而此刻不在允许段内时，
             // 四个开关一律不进候选域。
@@ -90,19 +85,8 @@ public static class GreedyCandidates
             if (!BardSongCutGate.ShouldOffer(in state, spec))
                 continue;
 
-            // 资源门只挡"现在交出去会浪费存量"的三类：诗心（九天连箭）、碎心箭充能、爆发开关的锚。
-            // P0-1（2026-11-05）实测 Apex/DoT 两道门净负，当时没接；DoT 那一道已随续期估值一起接回
-            // （见下方 `BardDotRefreshGate`），绝峰箭这一道按用户 2026-11-08 第 3 条重新量。
-            if (!BardBurstAnchor.MayOffer(in state, spec))
-                continue;
-            if (!BardPitchPerfectGate.ShouldOffer(in state, spec))
-                continue;
-            if (!BardHeartbreakGate.ShouldOffer(in state, spec))
-                continue;
-            // 绝峰箭资源门：灵魂之声 < 80 时这一发不进候选域（低于门槛的绝峰箭比填充箭还低）。
-            // 窗外"憋到满层"那一条在 2026-11-08 的五场复测里是净负（见 oracle.md），暂不启用。
-            if (!BardApexGate.ShouldOffer(in state, spec))
-                continue;
+            // 资源/时机门（爆发锚、诗心、碎心充能、绝峰灵魂之声、DoT 续期）已全部删除（2026-11-08，用户 m00065
+            // "非安全的门交给 AI 学"）：这些"存量够不够"的判断交给 L1 的即时收益与 L2 的位。
 
             var isAoe = (definition.Tags & BardActionTag.Aoe) != 0;
 
@@ -111,12 +95,6 @@ public static class GreedyCandidates
                 for (var enemy = 0; enemy < enemyCount; enemy++)
                 {
                     if (!state.Enemies[enemy].IsUsed)
-                        continue;
-
-                    // **DoT 续期门的结构部分**（同内核 `CandidateActions` 的那道门）：两条 DoT 都还久、
-                    // 或快照也不更高时，重铺/续期的那一发不进候选域。生产 L1 原先没接这门，于是
-                    // "等掉光再各补一次"成了稳态（真机 `stormbite` / `caustic-bite` 各 4 次）。
-                    if (!BardDotRefreshGate.ShouldOffer(in state, spec, state.Enemies[enemy].Identity))
                         continue;
 
                     total += Emit(

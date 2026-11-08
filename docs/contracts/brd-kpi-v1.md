@@ -84,6 +84,8 @@
 | `party-align-share` | higher | ratio | `Σ 威力(高威力 GCD ∧ partyBuffActive) / Σ 威力(高威力 GCD)`；高威力 = 基础威力 ≥ 600（爆破箭、共鸣箭、返场余音） | measured |
 | `own-buff-align-share` | higher | ratio | 同上，条件换成 `ragingRemainingMs > 0` | measured |
 | `muse-gcds` | higher | count | 每段 Army's Muse（10 秒状态）内的 GCD 数，期望 5 | **untested** |
+| `buff-covered-gcds` | higher | count | 基础威力 ≥ 200 的 GCD 中，施放帧处于自身任一爆发 buff（猛者 / 战斗之声 / 光明神任一在身）内的次数；不计队伍支援窗（世界的窗口是合成相位，日志是真团辅，两侧不同源） | measured（基线：自身 buff 口径，两侧可比，判据 higher 按指标比） |
+| `buff-covered-ogcds` | higher | count | 同上，只数 oGCD | measured（判据 higher 按指标比） |
 
 - **交叠窗**：`ragingRemainingMs > 0 ∧ battleVoiceRemainingMs > 0 ∧ radiantFinaleRemainingMs > 0` 的极大连续帧段。窗起点 = 首帧 `atMs`，终点 = 末帧 `atMs + dt`。GCD 计入按 trace 的 `atMs ∈ [start, end)`。
 - **8 GCD 变体**：xivanalysis 在窗内 Army's Muse 覆盖 ≥ 2 个 GCD 时期望 8；v1 **不判**（`muse-gcds` 未测的同一个缺口），`expected` 恒 7，报告单列这条未测项。
@@ -102,6 +104,7 @@
 | `abc-uptime` | higher | ratio | `gcdSubmissions / Σ(activeDt / gcdRecastMs)`；`gcdRecastMs` = 该帧世界的有效 GCD 复唱（动作行里 Burst Shot 的 `recastMs`，含军神/Muse/诗心加速） | measured |
 | `idle-free` | lower | casts | 四个自由技能 + 合计：`Σ activeDt / recastMs`，只在 `charges == maxCharges` 的帧上积 | measured |
 | `idle-aligned` | lower | casts | 七个对齐技能 + 合计，公式同上；阈值只在有参考集时判，v1 不判 | measured（阈值 untested） |
+| `cd-skill-coverage` | higher | ratio | 独立 CD 技能（自由 4 + 对齐 7，见下）的覆盖率 = `Σ 实际施放 / (Σ 实际施放 + Σ 满层空转)`；满层空转与 `idle-free` / `idle-aligned` 同一积分；逐动作行 = 该技能自己的覆盖率，分母为 0 不出行 | measured |
 | `empyreal-drift` | lower | count / ms | 相邻九天连箭的 `gap − 15000`，中间被迫空转 ≥ 15000 ms 时允许 4000；计 `> 2000 ms` 的次数与超出量合计 | measured（诊断） |
 | `first-use-offset` | lower | count | 首发时刻超过上限的**被跟踪技能数**；逐技能的 `firstUseMs` 放 `perAction` | measured（诊断） |
 
@@ -118,6 +121,7 @@
 | `dot-uptime` | higher | ratio | 世界 ledger：两条 DoT 的实际跳伤威力 / 理论满跳威力（分母扣免疫段） | measured |
 | `dot-clip-per-min` | lower | seconds/min | 每次刷新时被裁掉的旧剩余之和 ÷ `activeMs / 60 000`；分档 10 / 15 / 20 s/min | measured |
 | `dot-snapshot-net` | higher | potency | 逐次刷新、逐条在场的 DoT：`tickPotency × [15·M_new − n·M_old − (15 − n)] / M_new`，求和；`n = TicksLeft(oldRemaining)` | measured |
+| `dot-casts` | report | count | 三个 DoT 动作（烈毒咬箭 / 狂风蚀箭 / 伶牙俐齿）的施放次数；detail 拆出落在增益内的次数；逐动作行分列三者 | measured（只报，不判） |
 
 - **刷新的判定**：某条 DoT 的 `remainingMs` 在相邻两帧之间**抬升到满档附近**（新剩余 ≥ 44 000 ms；跳数只减不增，抬升就是施加/刷新，低于这一档的是换目标那类未满档跳升）。旧剩余取抬升前一帧的 `remainingMs`；两条 DoT 各自判，伶牙俐齿会同时抬升两条。
 - **倍率**：`M_old` 取抬升前一帧的快照倍率，`M_new` 取抬升那一帧的快照倍率。快照由采样器在同一帧用 `BardDamageModel.CurrentMultiplier` 记下（剩余抬升 = 施加/刷新发生的帧），不读策略的延迟记录。跳过旧剩余为 0 的那条（那是「重新铺」，不是刷新）。
@@ -186,7 +190,7 @@
 | `control-violations` | `v2 events have no external-control surface` |
 | `refulgent-proc-waste` | `the v1 overwrote rule counts any non-consuming GCD cast while Hawk's Eye is up, which is not waste; this metric needs a definition fix before it can be thresholded` |
 
-`muse-gcds` 不掩码（本来两侧都 `untested`），但参考侧的未测清单补一句：日志里其实有 Army's Muse（1932），世界侧读不到，单侧读数不能当门槛。合计：19 条指标里 **9 条 measured**（`burst-window-actions` / `own-buff-align-share` / `idle-free` / `idle-aligned` / `empyreal-drift` / `first-use-offset` / `dot-uptime` / `dot-clip-per-min` / `dot-snapshot-net`）、**8 条掩码**、`muse-gcds` 与 `control-blocked-gcds` 本来就 untested。掩码只改状态与 detail，**不动 id / direction / unit**，所以两侧的 `formulaHash` 仍然相等（见「产物」）。
+`muse-gcds` 不掩码（本来两侧都 `untested`），但参考侧的未测清单补一句：日志里其实有 Army's Muse（1932），世界侧读不到，单侧读数不能当门槛。合计：23 条指标里 **13 条 measured**（`burst-window-actions` / `own-buff-align-share` / `buff-covered-gcds` / `buff-covered-ogcds` / `idle-free` / `idle-aligned` / `cd-skill-coverage` / `empyreal-drift` / `first-use-offset` / `dot-uptime` / `dot-clip-per-min` / `dot-snapshot-net` / `dot-casts`）、**8 条掩码**（与 v3 相同的 8 条）、`muse-gcds` 与 `control-blocked-gcds` 本来就 untested。掩码只改状态与 detail，**不动 id / direction / unit**，所以两侧的 `formulaHash` 仍然相等（见「产物」）。
 
 ## 近似（逐字进报告的 `sampling.approximate`）
 
@@ -237,7 +241,7 @@
 {
   "schemaVersion": 2,
   "formulaVersion": "brd-kpi-v1",
-  "formulaHash": "f77bfe782670d859e4a4906837ab9c1a9f6a6ad03553c34e83aef921a53402fa",
+  "formulaHash": "39ed2a07dbe6c4aae74c85e8696b1c945e7008716b4e3fe254fe91407af7bc06",
   "tag": "a1",
   "episodes": [
     {

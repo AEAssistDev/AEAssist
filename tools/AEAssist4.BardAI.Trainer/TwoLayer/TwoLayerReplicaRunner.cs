@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -20,7 +20,8 @@ public static class TwoLayerReplicaRunner
     public static TwoLayerReplicaReading Run(
         FflogsReferenceSequence parse,
         string set,
-        TwoLayerRoutineHost.DirectiveSource? directiveProvider = null)
+        TwoLayerRoutineHost.DirectiveSource? directiveProvider = null,
+        Action<TwoLayerRoutineHost>? inspect = null)
     {
         ArgumentNullException.ThrowIfNull(parse);
         var reference = ReferenceReading(parse);
@@ -30,6 +31,7 @@ public static class TwoLayerReplicaRunner
             var duration = parse.DurationMs;
             var world = TrainingWorld.Create(pullReady: true, gcdDurationMs: gcd);
             world.SetSchedule(FightSchedule.Free);
+            world.EnableStatusTimeline();
             world.SetDotTickPhase(0);
             world.DeclareProcScript(ProcScriptDeriver.Derive(parse.Actions));
             world.DeclareProcSeed(Pi0Constants.ProcSeed);
@@ -37,11 +39,21 @@ public static class TwoLayerReplicaRunner
             if (directiveProvider is not null)
                 host.DirectiveProvider = directiveProvider;
             var monitor = new Pi0ViolationMonitor(world, blocked: null);
+            var idle = new CdIdleFrameCounter(world);
             var pump = new WorldFramePump(world, host);
-            var finished = pump.Run((int)duration, Pi0Constants.StepMs, evaluationsPerStep: 2, onFrame: _ => monitor.Observe());
+            var finished = pump.Run((int)duration, Pi0Constants.StepMs, evaluationsPerStep: 2,
+                onFrame: _ =>
+                {
+                    monitor.Observe();
+                    idle.Observe(Pi0Constants.StepMs);
+                });
             monitor.Observe();
+            inspect?.Invoke(host);
             var potency = SumPotency(world.DamageLog);
             var policyActions = Tally(world.DamageLog, host.CastsByGameId);
+            var windowGcds = BurstWindowGcds(world.DamageLog, world.StatusTimeline);
+            var dotUptime = DotUptime(world.DamageLog, duration, world.InvulnerableMs);
+            var cdIdle = idle.TotalIdleMs / 1_000d;
             return new TwoLayerReplicaReading(
                 set,
                 parse.Rank,
@@ -59,7 +71,10 @@ public static class TwoLayerReplicaRunner
                 finished && !world.IsPlayerDead,
                 null,
                 policyActions,
-                reference.Actions);
+                reference.Actions,
+                windowGcds,
+                dotUptime,
+                cdIdle);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)
         {
@@ -89,6 +104,121 @@ public static class TwoLayerReplicaRunner
         }
 
         return (SumPotency(result.DamageLog), Tally(result.DamageLog, casts));
+    }
+
+    // 独立 CD 技能的空转次数（代理口径）：每个技能整场最多能放 duration / 复唱 次，减去实际提交次数，只取 >0 部分求和。
+    // 这是 KPI idle-aligned（满层时的空闲复唱）的代理：只数"整场能放而没放"的次数，不看每一帧的满层状态。
+    private static double CdIdleCasts(IReadOnlyDictionary<uint, int> casts, long durationMs)
+    {
+        var idle = 0d;
+        foreach (var action in CdSkillActions)
+        {
+            ref readonly var def = ref BardActions.Of(action);
+            if (def.RecastMs <= 0)
+                continue;
+            var possible = durationMs / (double)def.RecastMs;
+            var used = casts.GetValueOrDefault(def.CanonicalId);
+            var slack = possible - used;
+            if (slack > 0)
+                idle += slack;
+        }
+
+        return idle;
+    }
+
+    // 与 `BardKpiIdleCalculator.CdSkillActions` 同一份名单（cd-skill-coverage 的分母来源）。
+    private static readonly BardAction[] CdSkillActions =
+    [
+        BardAction.EmpyrealArrow,
+        BardAction.Sidewinder,
+        BardAction.HeartbreakShot,
+        BardAction.RainOfDeath,
+        BardAction.RagingStrikes,
+        BardAction.BattleVoice,
+        BardAction.RadiantFinale,
+        BardAction.Barrage,
+        BardAction.WanderersMinuet,
+        BardAction.MagesBallad,
+        BardAction.ArmysPaeon,
+    ];
+
+    // DoT 覆盖率：两条 DoT 的威力合计 / (15 威力每秒 × 可计时长)；可计时长扣掉免疫段（与 BardEpisodeRunner 同口径）。
+    private static double DotUptime(IReadOnlyList<DiagnosticDamageEvent> damage, long durationMs, long invulnerableMs)
+    {
+        var capacityMs = Math.Max(0L, durationMs - invulnerableMs);
+        if (capacityMs <= 0)
+            return 0d;
+
+        var dotPotency = 0d;
+        foreach (var hit in damage)
+            if (hit.IsDot)
+                dotPotency += hit.Potency;
+
+        return Math.Min(1d, dotPotency / (15d * (capacityMs / 1_000d)));
+    }
+
+    // 自身爆发三件（猛者 125 / 战斗之声 141 / 光明神 2964）同时在身的窗内，基础威力 ≥ 600 的 GCD 直伤次数。
+    // 窗口由 `StatusTimeline`（施加/刷新/移除）回放得出；与 KPI 的 own-buff-align-share 同一判据（三件同时在身）。
+    private const uint RagingStatusId = 125;
+    private const uint BattleVoiceStatusId = 141;
+    private const uint RadiantFinaleStatusId = 2964;
+    private const float WindowHighPotency = 600f;
+
+    private static int BurstWindowGcds(IReadOnlyList<DiagnosticDamageEvent> damage, IReadOnlyList<DiagnosticStatusEvent> timeline)
+    {
+        var windows = BurstWindows(timeline);
+        if (windows.Count == 0)
+            return 0;
+
+        var count = 0;
+        foreach (var hit in damage)
+        {
+            if (hit.IsDot || hit.Potency < WindowHighPotency)
+                continue;
+            if (!BardActions.TryFindByCanonicalId(hit.SourceId, out var action) || !BardActions.Of(action).Tags.HasFlag(BardActionTag.Gcd))
+                continue;
+            if (BardActions.Of(action).BasePotency < WindowHighPotency)
+                continue;
+            foreach (var (start, end) in windows)
+            {
+                if (hit.AtMs >= start && hit.AtMs < end)
+                {
+                    count++;
+                    break;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    // 回放时间轴：三件都在身的时段 [起, 止)。任何一件移除即关窗，三件都挂上即开窗。
+    private static List<(long Start, long End)> BurstWindows(IReadOnlyList<DiagnosticStatusEvent> timeline)
+    {
+        var windows = new List<(long Start, long End)>();
+        var present = new HashSet<uint>();
+        long? openedAt = null;
+        foreach (var change in timeline)
+        {
+            if (change.StatusId is not (RagingStatusId or BattleVoiceStatusId or RadiantFinaleStatusId))
+                continue;
+
+            if (change.Change == DiagnosticStatusChange.Removed)
+                present.Remove(change.StatusId);
+            else
+                present.Add(change.StatusId);
+
+            var all = present.Count == 3;
+            if (all && openedAt is null)
+                openedAt = change.AtMs;
+            else if (!all && openedAt is { } start)
+            {
+                windows.Add((start, change.AtMs));
+                openedAt = null;
+            }
+        }
+
+        return windows;
     }
 
     // 威力合计（DamageLog 的 Potency 之和，与 P2-c 同口径）。

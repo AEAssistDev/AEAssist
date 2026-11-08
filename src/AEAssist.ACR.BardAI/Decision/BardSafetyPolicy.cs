@@ -1,4 +1,4 @@
-using AEAssist4.CombatRoutine.Contracts;
+﻿using AEAssist4.CombatRoutine.Contracts;
 
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Runtime;
@@ -68,42 +68,6 @@ public static class BardSafetyPolicy
             return false;
         return BardDamageModel.CurrentMultiplier(in state) > state.CausticSnapshotMultiplier
             || BardDamageModel.CurrentMultiplier(in state) > state.StormSnapshotMultiplier;
-    }
-
-    /// <summary>
-    /// **三件增伤 buff 同时在场的开头必须重拍一次 DoT**（用户 2026-11-08 第 2 条）。
-    ///
-    /// <para>
-    /// DoT 的快照倍率在刷新那一刻定格，之后整段 45 秒都按它结算；所以三件齐了不重拍，等于整段窗
-    /// 里的跳伤都按旧倍率走。真机 2026-11-08 的 150 秒木桩里，猛者/战斗之声/光明神在 10:01:05–07
-    /// 齐了，而两条 DoT 在 10:01:10 掉光、被手动重铺两个 GCD——正是"等最后一件快掉才补"这条判据的
-    /// 残留形状（它只在窗尾 2 秒触发）。
-    /// </para>
-    /// <para>
-    /// **只需要一次**：刷新之后快照 = 此刻倍率，判据自然不再成立；若 BV/光明神稍后到齐让倍率再涨，
-    /// 会再触发一次，那也是对的（那是更高的一份快照）。倍率差不值得花一个 GCD 时不触发——
-    /// 门槛沿用 DoT 估值那份 <see cref="BardDotValuation.RefreshRatioThreshold"/>，与续期门同源。
-    /// </para>
-    /// <para>
-    /// 两条 DoT 必须都在：掉了一条时应该先把它挂回去，那是 <see cref="BardDotRefreshGate"/> /
-    /// L1 估值的事，不是"重拍"。
-    /// </para>
-    /// </summary>
-    /// <param name="state">这一拍的状态（读三件 buff 剩余与两条 DoT 快照）。</param>
-    public static bool MustRefreshInBurstWindow(in BardState state)
-    {
-        if (state.CausticRemainingMs <= 0 || state.StormRemainingMs <= 0)
-            return false;
-
-        // 三件必须**同时在场**：少一件时倍率还没到位，重拍只会吃掉一个更值钱的 GCD。
-        if (state.RagingRemainingMs <= 0
-            || state.BattleVoiceRemainingMs <= 0
-            || state.RadiantFinaleRemainingMs <= 0)
-            return false;
-
-        var multiplierNow = BardDamageModel.CurrentMultiplier(in state);
-        var bestSnapshot = Math.Max(state.CausticSnapshotMultiplier, state.StormSnapshotMultiplier);
-        return multiplierNow >= bestSnapshot * BardDotValuation.RefreshRatioThreshold;
     }
 
     /// <summary>
