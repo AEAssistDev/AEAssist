@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -39,6 +39,8 @@ internal static class EpisodeCommands
         var scenario = options.ResolveScenarios(allWhenUnspecified: false)[0];
         var result = EpisodeEvaluation.Evaluate(GenomeLoader.LoadWeightsOrPrior(options), options.Episode, scenario);
         Console.WriteLine(result.Summary());
+        if (result.ActionCoverage.Count > 0)
+            Console.WriteLine(result.DescribeCoverage());
         Console.WriteLine($"-- decisions ({scenario.Name}) --");
         foreach (var decision in result.Decisions.Take(TraceDecisionLimit))
         {

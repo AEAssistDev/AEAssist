@@ -1,81 +1,93 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
-using AEAssist.ACR.BardAI.Valuation;
+using System;
+using System.Collections.Generic;
+using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
-using AEAssist4.CombatRoutine.Contracts;
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist4.BardAI.Trainer;
 using Xunit;
 
-namespace AEAssist4.CombatRoutine.Tests;
+namespace AEAssist4.CombatRoutine.Tests.Bard;
 
-// P6 歌轴：43 / 43 / 34 现在是算出来的——两首团辅歌各让出 `LeadMs`，军神段吃周期剩余。
-// 43/43/34 只作为周期常量配错时的保底。
+/// <summary>
+/// 歌轴是固定周期：放浪神 43 秒、贤者 43 秒、军神 34 秒（`BardSongCycle`）。
+///
+/// <para>
+/// 真机 2026-11-08 的 199 秒木桩里，军神唱到了 46 秒、整条周期后移——原因是"到点要不要唱"
+/// 交给了近零边距的 L2 Song 位。现在切歌门判"到点且是周期下一首"时直接升成 Fire，
+/// 这两条测试把切点钉住：
+/// 一条走正常策略，一条把整个 L2 关掉（`DirectiveNet.Zero`，相当于"Song 位永远是 0"）。
+/// </para>
+/// </summary>
 public class BardSongScheduleTests
 {
+    private const uint WanderersMinuet = 3_559;
+    private const uint MagesBallad = 114;
+    private const uint ArmysPaeon = 116;
+
+    static BardSongScheduleTests() => TrainingWorld.Configure(allowResearch: true);
+
     [Fact]
-    public void TheThreeCutDurationsFillThe120SecondCycle()
+    public void TheSongCycleKeepsItsFixedCutTimes()
     {
-        Assert.Equal(BardSongSchedule.CycleMs,
-            BardSongSchedule.WanderersCutMs + BardSongSchedule.MagesCutMs + BardSongSchedule.ArmysCutMs);
-        Assert.Equal(43_000, BardSongSchedule.CutDurationMs(BardSong.WanderersMinuet));
-        Assert.Equal(43_000, BardSongSchedule.CutDurationMs(BardSong.MagesBallad));
-        Assert.Equal(34_000, BardSongSchedule.CutDurationMs(BardSong.ArmysPaeon));
-        Assert.Equal(0, BardSongSchedule.CutDurationMs(BardSong.None));
+        var result = Run(BardPolicy.Create(BardTuning.Prior));
+
+        AssertCutTimes(result);
+
+        // 军神只唱 34 秒（比另两首短 9 秒）：这条是周期形状，不是抖动。
+        var paeonLength = Times(result, WanderersMinuet)[1] - Times(result, ArmysPaeon)[0];
+        Assert.True(paeonLength is >= 31_000 and <= 37_000, $"armys-paeon length={paeonLength}ms");
     }
 
-    // 计算式：团辅歌的切歌时长 = 歌长 − 提前量；提前量 = 歌长 − 切歌时长；军神段由周期剩余推出。
+    /// <summary>
+    /// 即使 L2 一个位都不亮，歌轴也必须按周期转。
+    ///
+    /// <para>
+    /// 这正是真机故障的形状：`Song` 位是近零边距的抛硬币，真机上一直是 0，于是"到点该切"被
+    /// `Judge` 判成 Skip，军神一路唱到自然到期。切歌门只回答"还没到点"，回答不了"到点要唱"。
+    /// </para>
+    /// </summary>
     [Fact]
-    public void TheCutDurationsAreDerivedFromTheCycle()
+    public void TheCycleStillTurnsWithEveryDirectiveBitOff()
     {
-        Assert.Equal(BardSongSchedule.SongDurationMs - BardSongSchedule.LeadMs, BardSongSchedule.WanderersCutMs);
-        Assert.Equal(BardSongSchedule.SongDurationMs - BardSongSchedule.LeadMs, BardSongSchedule.MagesCutMs);
-        Assert.Equal(
-            BardSongSchedule.CycleMs - BardSongSchedule.WanderersCutMs - BardSongSchedule.MagesCutMs,
-            BardSongSchedule.ArmysCutMs);
+        var result = Run(BardPolicy.Create(new BardPolicyOptions { Net = DirectiveNet.Zero }));
 
-        Assert.Equal(2_000, BardSongSchedule.CutLeadMs(BardSong.WanderersMinuet));
-        Assert.Equal(2_000, BardSongSchedule.CutLeadMs(BardSong.MagesBallad));
-        Assert.Equal(11_000, BardSongSchedule.CutLeadMs(BardSong.ArmysPaeon));
-        Assert.Equal(0, BardSongSchedule.CutLeadMs(BardSong.None));
-
-        // 每段都不超过一首歌的自然时长（否则提前量会是负数）。
-        foreach (var song in new[] { BardSong.WanderersMinuet, BardSong.MagesBallad, BardSong.ArmysPaeon })
-            Assert.InRange(BardSongSchedule.CutDurationMs(song), 1, BardSongSchedule.SongDurationMs);
+        AssertCutTimes(result);
     }
 
-    [Fact]
-    public void TheCycleIsWanderersThenMagesThenArmys()
+    private static void AssertCutTimes(EpisodeResult result)
     {
-        var first = BardSongSchedule.Next(BardSong.None);
-        var second = BardSongSchedule.Next(first);
-        var third = BardSongSchedule.Next(second);
-        Assert.Equal(BardSong.WanderersMinuet, first);
-        Assert.Equal(BardSong.MagesBallad, second);
-        Assert.Equal(BardSong.ArmysPaeon, third);
-        Assert.Equal(first, BardSongSchedule.Next(third));
+        var wanderers = Times(result, WanderersMinuet);
+        var ballad = Times(result, MagesBallad);
+        var paeon = Times(result, ArmysPaeon);
+
+        Assert.True(wanderers.Count >= 2, $"wanderers-minuet: {wanderers.Count} casts");
+        Assert.True(ballad.Count >= 1, $"mages-ballad: {ballad.Count} casts");
+        Assert.True(paeon.Count >= 1, $"armys-paeon: {paeon.Count} casts");
+
+        // 切点是"上一首唱满 43 秒"：允许一个 GCD 的排布余量，但不容许拖到 46 秒。
+        Assert.InRange(ballad[0], 40_000, 46_000);
+        Assert.InRange(paeon[0], 83_000, 89_000);
+        Assert.InRange(wanderers[1], 116_000, 123_000);
     }
 
-    // S2：下一个放浪神（放浪神）窗的兑现点。周期 = 43 + 43 + 34（秒）；贤者起点 43 s，军神起点 86 s。
-    [Fact]
-    public void CycleOffsetsFollowTheCutDurations()
+    private static EpisodeResult Run(BardPolicy policy)
     {
-        Assert.Equal(0, BardSongSchedule.CycleOffsetMs(BardSong.WanderersMinuet));
-        Assert.Equal(43_000, BardSongSchedule.CycleOffsetMs(BardSong.MagesBallad));
-        Assert.Equal(86_000, BardSongSchedule.CycleOffsetMs(BardSong.ArmysPaeon));
+        var runner = new BardEpisodeRunner(policy, "opener.3g100");
+        return runner.Run(
+            new EpisodeOptions(DurationMs: 150_000),
+            new EpisodeScenario("song-cycle-150s", DurationMs: 150_000));
     }
 
-    [Fact]
-    public void ArmysCutAtItsEndWrapsToAFullCycle()
+    private static List<long> Times(EpisodeResult result, uint actionId)
     {
-        // 军神唱满切歌时长（34 s）时位置 = 86 + 34 = 120 ≡ 0，即刚好是放浪神的起点；
-        // 取模后位置回绕到 0，于是返回整整一个周期（严格晚于当前，与 BardEventSchedule 同口径）。
-        Assert.True(BardSongSchedule.TryMsUntilNextWanderers(BardSong.ArmysPaeon, 34_000, out var msUntil));
-        Assert.Equal(BardSongSchedule.CycleMs, msUntil);
-    }
+        var times = new List<long>();
+        foreach (var entry in result.Trace)
+        {
+            if (entry.ActionId == actionId)
+                times.Add(entry.AtMs);
+        }
 
-    [Fact]
-    public void NoSongHasNoCyclePosition()
-    {
-        Assert.False(BardSongSchedule.TryMsUntilNextWanderers(BardSong.None, 0, out _));
+        return times;
     }
 }
-

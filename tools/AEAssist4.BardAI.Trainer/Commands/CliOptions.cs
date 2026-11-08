@@ -189,6 +189,9 @@ internal sealed class CliOptions
     /// <summary>允许用未校准的机制 profile 跑；当前只有研究 profile，所以每个子命令都要显式带它。</summary>
     public bool AllowResearch { get; private set; }
 
+    /// <summary>`oracle --script`：用确定性优先级排方案，而不是束搜索。</summary>
+    public bool OracleScript { get; private set; }
+
     /// <summary>AoE 口径（`--aoe=single|excluded`，默认 single：AoE 按单体结算并进入候选域；excluded 为旧 π₀ 排除口径，用于复现旧读数）。</summary>
     public AoeHandling Aoe { get; private set; } = AoeHandling.SingleTargetUniform;
 
@@ -429,6 +432,7 @@ internal sealed class CliOptions
                 case "lock-dot": options.LockDot = true; break;
                 case "ban": options.BanKeys = CliOptionParsing.Require(key, value); break;
                 case "allow-research": options.AllowResearch = true; break;
+                case "script": options.OracleScript = true; break;
                 case "kpi":
                     // 打开只读 KPI 采样（`EpisodeOptions.CollectKpi`）。默认关，关掉时读数逐位不变。
                     options.Episode = options.Episode with { CollectKpi = true };

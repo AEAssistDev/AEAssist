@@ -22,6 +22,9 @@ internal static class EvalCommand
             if (options.ScheduleName is not null)
                 Console.WriteLine($"  schedule: {result.Schedule}");
             Console.WriteLine($"  objective={result.ObjectiveValue:0}  actions: {result.DescribeActions()}");
+            // 覆盖率只在 `--kpi` 打开的场次有采样，没开就不打印（不是打一行 0 空转）。
+            if (result.ActionCoverage.Count > 0)
+                Console.WriteLine($"  {result.DescribeCoverage()}");
             EpisodeEvaluation.ReportViolations(result);
         }
 
@@ -78,6 +81,8 @@ internal static class EvalCommand
                 if (options.ScheduleName is not null)
                     Console.WriteLine($"  schedule: {result.Schedule}");
                 Console.WriteLine($"  objective={result.ObjectiveValue:0}  actions: {result.DescribeActions()}");
+                if (result.ActionCoverage.Count > 0)
+                    Console.WriteLine($"  {result.DescribeCoverage()}");
                 EpisodeEvaluation.ReportViolations(result);
                 if (leadReports is not null)
                 {

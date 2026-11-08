@@ -1,4 +1,4 @@
-﻿using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -30,13 +30,27 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// </para>
 ///
 /// <para>
-/// 谱系：这六段来自 Wotou（`G:\Work\3rd-acr\Wotou\Bard\Opener\`）的 2G/3G/3G7080/5G70/FR 五套，
-/// 加上本仓自己拆出来的 1G100（把四件爆发压进更少的 GCD 拍）。命名沿用"第几个 GCD 起爆发"的口径：
-///   * `2g100` —— 第 2 个 GCD 进爆发（DoT2 那拍带战斗之声 + 光明神，下一拍猛者）；
-///   * `3g100` —— 第 3 个 GCD 进爆发（DoT2 那拍带猛者，下一拍战斗之声 + 光明神）；
-///   * `fr100` —— 开场药 + 九天连箭的"快开"版（药水在倒计时 1 秒时喝，九天提前到 buff 之前）；
-///   * `3g7080` / `5g70` —— 70/80 级没有光明神与返场余音，序列里不出现它们；
-///   * `1g100` —— 最少 GCD 的压缩版。
+/// 只保留三套（用户 2026-11-08）：`2g100` / `3g100` / `4g100`，命名沿用"第几个 GCD 起爆发"的口径：
+///   * `2g100` —— 第 2 个 GCD 开双团辅：第 1 个 GCD 带猛者（+放浪神），第 2 个 GCD 带战斗之声 + 光明神；
+///   * `3g100` ——（缺省）第 3 个 GCD 开双团辅：第 2 个 GCD 带猛者，第 3 个 GCD 带战斗之声 + 光明神；
+///   * `4g100` —— 第 4 个 GCD 开双团辅：第 3 个 GCD 带猛者，第 4 个 GCD 带战斗之声 + 光明神。
+/// 原来的 `1g100` / `3g7080` / `5g70` / `fr100` 已删除（用户要求"其他都去掉"）。
+/// </para>
+///
+/// <para>
+/// **猛者永远在双团辅的前一个 GCD 窗口，并且落在该 GCD 的第二个插槽（`SecondHalf`）**
+/// （用户 2026-11-08）：猛者是 20 秒的自身增伤，先落地才能把战斗之声/光明神那 15 秒整个包住；
+/// 三件开关 = 三个插槽，一个 GCD 只有两个，所以必须跨两个窗口。
+/// FFLogs top-20（`artifacts/fflogs/reference-101`，20 份）里起手那一发猛者相对前一个 GCD 的偏移是
+/// `711 / 846 / 1071 / 1122 / 1293 / 1339 / 1381（中位）×4 / 1427 / 1430 / 1470 / 1513 / 1600 / 1739` 毫秒，
+/// 即 **3/4 落在 GCD 后半段**（第一个插槽 ≈ 0.6–0.8 秒、第二个 ≈ 1.3–1.6 秒）；20/20 份的猛者窗口
+/// 都覆盖 8 个 GCD。想覆盖到 9 个 GCD 需要 GCD ≈ 2.2 秒（军神 4 层急速段），起始相位本身改不了它。
+/// </para>
+///
+/// <para>
+/// **爆发药**：`2g100` / `3g100` / `4g100` 的固定序列里都带一拍药，落在双团辅之后（`2g100` 是第 3 个
+/// GCD，另两套是双团辅那一格之后的填充拍）；稳态里由 `BardPotionRule` 在"双团辅都已落地"后补喝——
+/// 这样没轴的战斗、起手中断、第二瓶药都能覆盖。
 /// </para>
 ///
 /// <para>
@@ -53,91 +67,64 @@ internal static class BardOpeners
     // 跳过只损失一发 180 威力，序列继续。
 
     // plan key（也是设置里 `opener` 选项的取值）。
-    public const string OneG100 = "opener.1g100";
     public const string TwoG100 = "opener.2g100";
     public const string ThreeG100 = "opener.3g100";
-    public const string ThreeG7080 = "opener.3g7080";
-    public const string FiveG70 = "opener.5g70";
-    public const string Fr100 = "opener.fr100";
+    public const string FourG100 = "opener.4g100";
 
-    /// <summary>缺省起手：3G100（Wotou 的 3G 就是它的默认选择）。</summary>
+    /// <summary>缺省起手：3G100（第 3 个 GCD 开双团辅，猛者在第 2 个窗口）。</summary>
     public const string Default = ThreeG100;
 
     /// <summary>全部内置起手，声明序即设置页里的显示序。</summary>
     public static readonly IReadOnlyList<string> All =
     [
-        OneG100,
         TwoG100,
         ThreeG100,
-        ThreeG7080,
-        FiveG70,
-        Fr100
+        FourG100
     ];
 
     // 用 key 构造动作（字符串相等即同一个动作；plan 的目录由调用方给）。
     private static ActionCatalogKey Key(string key) => new(key);
 
-    /// <summary>设置项取值（`2g100` / `3g100` / `fr100` …）→ plan key；未知值报 null。</summary>
+    /// <summary>设置项取值（`2g100` / `3g100` / `4g100`）→ plan key；未知值报 null。</summary>
     /// <remarks>
     /// 设置里存的是**短名**而不是 plan key：短名是玩家在面板上看到的那几个字（"2G100"），
     /// plan key 是 `opener.2g100`。两边的映射只写这一处。
+    /// 2026-11-08 用户要求只保留 2G / 3G / 4G 三套；原来的 `1g100` / `3g7080` / `5g70` / `fr100` 已删除。
     /// </remarks>
     public static string? KeyForSetting(string? value) => value switch
     {
-        "1g100" => OneG100,
         "2g100" => TwoG100,
         "3g100" => ThreeG100,
-        "3g7080" => ThreeG7080,
-        "5g70" => FiveG70,
-        "fr100" => Fr100,
+        "4g100" => FourG100,
         _ => null
     };
 
     /// <summary>取一段起手序列；未知 key 报 null（调用方决定回退到 <see cref="Default"/>）。</summary>
     public static SequenceStep[]? Sequence(string openerKey) => openerKey switch
     {
-        OneG100 => OneG100Sequence(),
         TwoG100 => TwoG100Sequence(),
         ThreeG100 => ThreeG100Sequence(),
-        ThreeG7080 => ThreeG7080Sequence(),
-        FiveG70 => FiveG70Sequence(),
-        Fr100 => Fr100Sequence(),
+        FourG100 => FourG100Sequence(),
         _ => null
     };
 
-    // 1G100：两件爆发压进第 1 个 GCD（放浪神 + 战斗之声），光明神 + 猛者落在第 2 个 GCD。
-    // 一个 GCD 只有两个插槽，三件爆发塞不进去；真机里塞第三件的结果是最后那件被 Skip。
-    private static SequenceStep[] OneG100Sequence() => SequenceStep.Number(
-        SequenceStep.Gcd(Key("stormbite"),        countdown: 1_500),
-        SequenceStep.Ogcd(Key("wanderers-minuet")),
-        SequenceStep.Ogcd(Key("battle-voice"), WeaveTiming.SecondHalf),
-        SequenceStep.Gcd(Key("caustic-bite")),
-        SequenceStep.Ogcd(Key("radiant-finale"), failure: PlanFailurePolicy.Skip),
-        SequenceStep.Ogcd(Key("raging-strikes"), WeaveTiming.SecondHalf),
-        SequenceStep.Gcd(Key("burst-shot")),
-        SequenceStep.Ogcd(Key("potion")),
-        SequenceStep.Ogcd(Key("heartbreak-shot"), failure: PlanFailurePolicy.Skip),
-        SequenceStep.Gcd(Key("burst-shot")),
-        SequenceStep.Ogcd(Key("empyreal-arrow"), failure: PlanFailurePolicy.Skip),
-        SequenceStep.Gcd(Key("radiant-encore"),   failure: PlanFailurePolicy.Skip));
-
-    // 2G100：第 2 个 GCD 开爆发（战斗之声 + 光明神），下一拍猛者。
+    // 2G100：第 2 个 GCD 开双团辅——第 1 个 GCD 先落猛者（+放浪神），第 2 个 GCD 才是战斗之声 + 光明神。
+    // 猛者必须在前一个窗口：20 秒自身增伤要包住 15 秒的双团辅，反过来（先双团辅、下一拍猛者）会丢掉
+    // 双团辅最早那两个 GCD 的覆盖。药水挪到双团辅之后（那一格两个插槽都归 BV + RF）。
     private static SequenceStep[] TwoG100Sequence() => SequenceStep.Number(
         SequenceStep.Gcd(Key("stormbite"),        countdown: 1_500),
         SequenceStep.Ogcd(Key("wanderers-minuet")),
-        SequenceStep.Ogcd(Key("heartbreak-shot"), failure: PlanFailurePolicy.Skip),
+        SequenceStep.Ogcd(Key("raging-strikes"), WeaveTiming.SecondHalf),
         SequenceStep.Gcd(Key("caustic-bite")),
         SequenceStep.Ogcd(Key("battle-voice")),
         SequenceStep.Ogcd(Key("radiant-finale"), WeaveTiming.SecondHalf, failure: PlanFailurePolicy.Skip),
-        SequenceStep.Gcd(Key("burst-shot")),
-        SequenceStep.Ogcd(Key("potion")),
-        SequenceStep.Ogcd(Key("raging-strikes"), WeaveTiming.SecondHalf),
         // 多打一拍填充：九天的插槽必须在返场余音之前，且不能占掉爆发三件的插槽。
         SequenceStep.Gcd(Key("burst-shot")),
+        SequenceStep.Ogcd(Key("potion")),
         SequenceStep.Ogcd(Key("empyreal-arrow"), failure: PlanFailurePolicy.Skip),
         SequenceStep.Gcd(Key("radiant-encore"),   failure: PlanFailurePolicy.Skip));
 
-    // 3G100（缺省）：第 3 个 GCD 开爆发（战斗之声 + 光明神），猛者在 DoT2 那拍。
+    // 3G100（缺省）：第 3 个 GCD 开双团辅（战斗之声 + 光明神），猛者在第 2 个 GCD 窗口。
     private static SequenceStep[] ThreeG100Sequence() => SequenceStep.Number(
         SequenceStep.Gcd(Key("stormbite"),        countdown: 1_500),
         SequenceStep.Ogcd(Key("wanderers-minuet")),
@@ -153,46 +140,21 @@ internal static class BardOpeners
         SequenceStep.Ogcd(Key("empyreal-arrow"), failure: PlanFailurePolicy.Skip),
         SequenceStep.Gcd(Key("radiant-encore"),   failure: PlanFailurePolicy.Skip));
 
-    // 3G7080：70/80 级没有光明神与返场余音。
-    private static SequenceStep[] ThreeG7080Sequence() => SequenceStep.Number(
+    // 4G100：双团辅挪到第 4 个 GCD——第 3 个 GCD 落猛者，第 4 个 GCD 战斗之声 + 光明神。
+    // 多出来的一拍是填充（起手 DoT 之后先把诗心/灵魂之声垫起来），适合开场前两拍被机制打断、
+    // 或者需要把爆发压到最后一次团辅对齐的场合。
+    private static SequenceStep[] FourG100Sequence() => SequenceStep.Number(
         SequenceStep.Gcd(Key("stormbite"),        countdown: 1_500),
         SequenceStep.Ogcd(Key("wanderers-minuet")),
-        SequenceStep.Ogcd(Key("potion")),
-        SequenceStep.Gcd(Key("caustic-bite")),
-        SequenceStep.Ogcd(Key("empyreal-arrow"), failure: PlanFailurePolicy.Skip),
         SequenceStep.Ogcd(Key("heartbreak-shot"), failure: PlanFailurePolicy.Skip),
-        SequenceStep.Gcd(Key("burst-shot")),
-        SequenceStep.Ogcd(Key("battle-voice")),
-        SequenceStep.Ogcd(Key("raging-strikes"), WeaveTiming.SecondHalf),
-        SequenceStep.Gcd(Key("burst-shot")));
-
-    // 5G70：把爆发压到第 5 个 GCD；只有战斗之声与猛者。
-    private static SequenceStep[] FiveG70Sequence() => SequenceStep.Number(
-        SequenceStep.Gcd(Key("stormbite"),        countdown: 1_500),
-        SequenceStep.Ogcd(Key("wanderers-minuet")),
         SequenceStep.Gcd(Key("caustic-bite")),
-        SequenceStep.Ogcd(Key("empyreal-arrow"), failure: PlanFailurePolicy.Skip),
-        SequenceStep.Ogcd(Key("heartbreak-shot"), failure: PlanFailurePolicy.Skip),
         SequenceStep.Gcd(Key("burst-shot")),
         SequenceStep.Ogcd(Key("potion")),
-        SequenceStep.Gcd(Key("burst-shot")),
-        SequenceStep.Gcd(Key("burst-shot")),
-        SequenceStep.Ogcd(Key("battle-voice")),
-        SequenceStep.Ogcd(Key("raging-strikes"), WeaveTiming.SecondHalf));
-
-    // FR100：开场药 + 九天提前到 buff 之前的"快开"版（药水在倒计时 1 秒时喝）。
-    // 九天在这里是**故意**提前的：它换的是诗心相位，而不是 buff 覆盖；跑完这一段之后策略接管。
-    private static SequenceStep[] Fr100Sequence() => SequenceStep.Number(
-        SequenceStep.Ogcd(Key("potion"), countdown: 1_000),
-        SequenceStep.Gcd(Key("stormbite")),
-        SequenceStep.Ogcd(Key("empyreal-arrow"), failure: PlanFailurePolicy.Skip),
-        SequenceStep.Ogcd(Key("wanderers-minuet")),
-        SequenceStep.Gcd(Key("caustic-bite")),
-        SequenceStep.Ogcd(Key("heartbreak-shot"), failure: PlanFailurePolicy.Skip),
         SequenceStep.Ogcd(Key("raging-strikes"), WeaveTiming.SecondHalf),
         SequenceStep.Gcd(Key("burst-shot")),
         SequenceStep.Ogcd(Key("battle-voice")),
         SequenceStep.Ogcd(Key("radiant-finale"), WeaveTiming.SecondHalf, failure: PlanFailurePolicy.Skip),
-        SequenceStep.Gcd(Key("radiant-encore"),   failure: PlanFailurePolicy.Skip),
-        SequenceStep.Ogcd(Key("pitch-perfect"),   failure: PlanFailurePolicy.Skip));
+        SequenceStep.Gcd(Key("burst-shot")),
+        SequenceStep.Ogcd(Key("empyreal-arrow"), failure: PlanFailurePolicy.Skip),
+        SequenceStep.Gcd(Key("radiant-encore"),   failure: PlanFailurePolicy.Skip));
 }

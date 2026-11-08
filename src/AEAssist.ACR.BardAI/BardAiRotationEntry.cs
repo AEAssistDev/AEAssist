@@ -48,7 +48,7 @@ public sealed class BardAiRotationEntry
     public static IReadOnlyList<PlanDefinition> CreateOpenerPlans(BardControl control) =>
         BardAiPlans.Build(control);
 
-    /// <summary>设置里的起手短名（`3g100` / `fr100` …）→ plan key；未知值回退默认起手。</summary>
+    /// <summary>设置里的起手短名（`2g100` / `3g100` / `4g100`）→ plan key；未知值回退默认起手。</summary>
     public static string OpenerPlanKey(string? openerSetting) => BardAiSettings.KeyForOpener(openerSetting);
 
     /// <summary>

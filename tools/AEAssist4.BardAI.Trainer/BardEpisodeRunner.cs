@@ -687,6 +687,13 @@ public sealed class BardEpisodeRunner
         var heartbreakId = BardActions.Of(BardAction.HeartbreakShot).CanonicalId;
         var heartbreak = _trace.Count(entry => entry.ActionId == heartbreakId);
 
+        // 逐动作提交次数只数这一场的决策轨迹（世界侧的 used 表按整场生命周期累积）。
+        var castCounts = new Dictionary<uint, int>(BardActions.Count);
+        foreach (var entry in _trace)
+            castCounts[entry.ActionId] = castCounts.TryGetValue(entry.ActionId, out var seen) ? seen + 1 : 1;
+        // 采样集在 `Build` 里拷成定长副本，覆盖率与报告读同一份，避免两处各建一次。
+        var kpiSamples = _kpi?.Build();
+
         return new EpisodeResult
         {
             Scenario = _scenario.Name,
@@ -730,7 +737,11 @@ public sealed class BardEpisodeRunner
             Decisions = _decisions,
             DecisionsTruncated = _decisionsTruncated,
             // 采样只在 `--kpi` 打开的场次存在；`Build` 拷出定长副本，之后与采样器解耦。
-            KpiSamples = _kpi?.Build(),
+            KpiSamples = kpiSamples,
+            // 覆盖率与 KPI 同源：没有采样集就没有读数（空表，不是 0 空转）。
+            ActionCoverage = kpiSamples is null
+                ? []
+                : BardActionCoverageCalculator.Compute(kpiSamples, castCounts, activeMs, IsSingleTarget(kpiSamples)),
         };
     }
 
@@ -744,5 +755,19 @@ public sealed class BardEpisodeRunner
         def.BasePotency > 0f
         && (def.Tags & (BardActionTag.Song | BardActionTag.BurstBuff | BardActionTag.BurstCooldown
                         | BardActionTag.Defensive)) == 0;
+
+    // 单体判定：整场每一帧的敌人数都不超过 1。只有这时才把 AoE 形态排除出覆盖率表
+    // （死亡箭雨是碎心箭一族的 AoE 版本，与它共用同一组充能；单体场里 0 发是正确的）。
+    private static bool IsSingleTarget(BardKpiSamples samples)
+    {
+        var frames = samples.Frames;
+        for (var index = 0; index < frames.Count; index++)
+        {
+            if (frames[index].HostileCount > 1)
+                return false;
+        }
+
+        return true;
+    }
 }
 

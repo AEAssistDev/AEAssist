@@ -26,14 +26,14 @@ internal static class CliOptionParsing
     internal static string? ResolveOpener(string name) => name switch
     {
         "none" => null,
-        "1g100" or "2g100" or "3g100" or "3g7080" or "5g70" or "fr100" =>
+        "2g100" or "3g100" or "4g100" =>
             BardAiRotationEntry.OpenerPlanKey(name),
         "prepull" => throw new ArgumentException(
             "--opener=prepull no longer exists: the pre-pull decision moved into the planner "
             + "(the countdown is projected into PlannerState and the kernel's pre-pull landing guard "
-            + "decides which action may land before the pull). Use none|1g100|2g100|3g100|3g7080|5g70|fr100."),
+            + "decides which action may land before the pull). Use none|2g100|3g100|4g100."),
         _ => throw new ArgumentException(
-            $"Unknown --opener '{name}' (expected none|1g100|2g100|3g100|3g7080|5g70|fr100)."),
+            $"Unknown --opener '{name}' (expected none|2g100|3g100|4g100)."),
     };
 
     internal static TrainerRotation ResolveRotation(string name) => name switch

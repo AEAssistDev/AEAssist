@@ -28,6 +28,7 @@
 | 抄一组当前读数 | [readings.md](readings.md) |
 | 决定「这条方向要不要再试」 | [negative-results.md](negative-results.md) |
 | 查「收口时还欠什么」 | [open-gaps.md](open-gaps.md) |
+| 算 150 秒木桩的最优解 / 查它为什么还不是上界 | [oracle.md](oracle.md) |
 | 第一次读这个包 | [overview.md](overview.md) |
 
 ## 文档
@@ -50,6 +51,7 @@
 | [readings.md](readings.md) | 当前基线读数（一组） | 现在的分数是多少 |
 | [negative-results.md](negative-results.md) | 已排除方向 ADR | 哪些方向试过、为什么不再试 |
 | [open-gaps.md](open-gaps.md) | 未关闭缺口登记（审计产物） | 还欠什么、证据在哪、关掉要做什么 |
+| [oracle.md](oracle.md) | 150 秒木桩的束搜索上界、计时粒度、排序启发式与当前缺口 | 最优解算到哪了、为什么还不是上界 |
 
 ## 单一出处
 

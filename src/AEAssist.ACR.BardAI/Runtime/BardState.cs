@@ -99,5 +99,24 @@ public readonly record struct BardState(
     /// `PlayerDead` 窗（真机上可能没有轴）。读不到就是 false。
     /// </summary>
     public bool IsDead { get; init; }
+
+    /// <summary>
+    /// 副本是否只剩**最后一场首领战**（多首领副本里前面几场死亡时不能进终局爆发）。
+    /// null = 不知道（没有轴、或轴没声明），此时由 <see cref="Bard.BardFinalBurst"/> 按
+    /// "主目标快死了"推断；false = 明确还有后续战斗，不许进终局爆发。
+    /// </summary>
+    public bool? FinalEncounter { get; init; }
+
+    /// <summary>
+    /// 终局爆发：主目标预计 7 秒内死（或血量已到按队伍人数缩放的比例以下），攒着的资源要尽快花掉。
+    /// 由 <see cref="Bard.BardFinalBurst"/> 每帧算出，门与估值读它，不自己判断。
+    /// </summary>
+    public bool InFinalBurst { get; init; }
+
+    /// <summary>
+    /// 队伍人数（含自己，1 = 单人）。只用于把"还剩 7 秒"折成血量比例：
+    /// 8 人队 DPS 高，2 % 血就够 7 秒；4 人队要 6 %；单人 15 %。
+    /// </summary>
+    public int PartySize { get; init; } = 1;
 }
 

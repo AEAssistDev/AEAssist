@@ -11,8 +11,9 @@ namespace AEAssist.ACR.BardAI.Valuation;
 
 /// <summary>
 /// 歌轴的**切歌时刻**：歌不应该唱满 45 秒。一个 120 秒周期里三首歌唱满会超过复唱，只能靠"最后一首被动
-/// 截短"来对齐，结果是把军神压到 28 秒、放浪神/贤者各 45 秒——用户实测的最优是 **43 / 43 / 34**：
-/// 贤者的期望威力高于军神，多给贤者、少给军神。
+/// 截短"来对齐，结果是 43 / 43 / 34（用户实测的最优分法：贤者的期望威力高于军神，多给贤者）。
+/// 但 120 秒只是"爆发每 120 秒一次"时的周期：真正的锚点是相邻两个爆发窗的间隔——130 秒 ⇒ 43-43-44，
+/// 140 秒 ⇒ 45-45-45 再空 5 秒（见 `BardSongCycle.LayoutFor`）。
 /// 这里只给纯值；真正的"到点切歌"由 oGCD lane 执行。切歌是**提前**切（当前歌还剩 1~2 秒），
 /// 不是等它自然到期，所以不会在周期里留下无歌空档。
 ///
@@ -54,20 +55,20 @@ public static class BardSongSchedule
     /// </summary>
     public static long ArmysCutMs => BardSongCycle.ArmysCutMs;
 
-    public static long CutDurationMs(BardSong song) => BardSongCycle.CutDurationMs(song);
+    public static long CutDurationMs(BardSong song, long cycleMs = 0) => BardSongCycle.CutDurationMs(song, cycleMs);
 
     /// <summary>
     /// 离自然到期还有多久就开始切：提前量 = 歌自然时长 − 切歌时长。放浪神/贤者 2 秒（43 秒切），
     /// 军神 11 秒（34 秒切）——不唱满，也不留空档。
     /// </summary>
-    public static long CutLeadMs(BardSong song) => BardSongCycle.CutLeadMs(song);
+    public static long CutLeadMs(BardSong song, long cycleMs = 0) => BardSongCycle.CutLeadMs(song, cycleMs);
 
     /// <summary>
     /// 歌在一个周期里的起点偏移（毫秒）：放浪神从 0 开始；贤者接在放浪神切歌时长之后；军神接在前两段之后。
     /// 只由切歌时长推出，不写死 43 / 34。
     /// </summary>
     /// <param name="song">当前歌（<see cref="BardSong.None"/> 无周期位置，按 0）。</param>
-    public static long CycleOffsetMs(BardSong song) => BardSongCycle.CycleOffsetMs(song);
+    public static long CycleOffsetMs(BardSong song, long cycleMs = 0) => BardSongCycle.CycleOffsetMs(song, cycleMs);
 
     /// <summary>
     /// 距**下一次放浪神开始**还有多久（战斗毫秒）：即下一个放浪神爆发窗的兑现点。
@@ -80,10 +81,11 @@ public static class BardSongSchedule
     /// </summary>
     /// <param name="song">当前歌。</param>
     /// <param name="songElapsedMs">当前歌已唱时长（毫秒，负数按 0）。</param>
+    /// <param name="cycleMs">爆发周期；0 = 不知道，按 120 秒。</param>
     /// <param name="msUntil">输出：距下一次放浪神开始的毫秒数（返回 <c>true</c> 时有效）。</param>
     /// <returns>当前没有歌（<see cref="BardSong.None"/>）时返回 <c>false</c>，不编造位置。</returns>
-    public static bool TryMsUntilNextWanderers(BardSong song, long songElapsedMs, out long msUntil)
-        => BardSongCycle.TryMsUntilNextWanderers(song, songElapsedMs, out msUntil);
+    public static bool TryMsUntilNextWanderers(BardSong song, long songElapsedMs, long cycleMs, out long msUntil)
+        => BardSongCycle.TryMsUntilNextWanderers(song, songElapsedMs, cycleMs, out msUntil);
 
     public static BardSong Next(BardSong song) => BardSongCycle.Next(song);
 

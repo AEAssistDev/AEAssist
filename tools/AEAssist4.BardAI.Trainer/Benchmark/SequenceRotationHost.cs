@@ -42,6 +42,18 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     /// </summary>
     public const long DropThresholdMs = 6_000;
 
+    /// <summary>
+    /// GCD 队头的等待上限（约一个 GCD 周期）。
+    ///
+    /// <para>
+    /// GCD 行是最贵的一格：它卡住时，整条武器技能流都在空转。方案的 GCD 若依赖一个世界里
+    /// 不会出现的 proc（RefulgentArrow / ResonantArrow / RadiantEncore），等满 6 秒等于白扔
+    /// 两格 GCD —— 实测 150 秒里 10 行这样被丢，落地 GCD 只有 42 发（按 2.5 秒应约 57 发）。
+    /// 所以 GCD 的等待上限压到一个周期：等不到就跳过，让后面的填充顶上。
+    /// </para>
+    /// </summary>
+    public const long GcdHoldThresholdMs = 2_600;
+
     private static readonly ResolverRegistration[] Registrations =
     [
         new(GcdKey, ResolverLane.Gcd),
@@ -52,10 +64,17 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     private readonly List<QueuedAction> _ogcdQueue = [];
     private readonly Func<uint, bool> _isReady;
     private readonly Func<string, ulong?>? _resolveTarget;
+    private readonly bool _sequential;
+    private readonly Func<bool>? _gcdWindow;
+    private readonly Func<bool>? _weaveWindow;
+    private readonly uint? _gcdFillIn;
+    private QueuedAction? _pendingFillIn;
     private int _gcdIndex;
     private int _ogcdIndex;
     private bool _gcdDelayedCounted;
     private bool _ogcdDelayedCounted;
+    private long _gcdHeldSince = -1;
+    private long _ogcdHeldSince = -1;
 
     /// <summary>
     /// 构造。序列按记录顺序（`t` 升序）使用；不可重放的条目在这里一次数清。
@@ -65,12 +84,20 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     public SequenceRotationHost(
         IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
         Func<uint, bool> isReady,
-        Func<string, ulong?>? resolveTarget = null)
+        Func<string, ulong?>? resolveTarget = null,
+        bool sequential = false,
+        Func<bool>? gcdWindow = null,
+        Func<bool>? weaveWindow = null,
+        uint? gcdFillIn = null)
     {
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(isReady);
         _isReady = isReady;
         _resolveTarget = resolveTarget;
+        _sequential = sequential;
+        _gcdWindow = gcdWindow;
+        _weaveWindow = weaveWindow;
+        _gcdFillIn = gcdFillIn;
         TotalActions = actions.Count;
         foreach (var row in actions)
         {
@@ -117,6 +144,9 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
 
     /// <summary>落后记录时刻超过 <see cref="DropThresholdMs"/>、被跳过的动作数。</summary>
     public int Dropped { get; private set; }
+
+    /// <summary>方案行打不出来时顶上来的纯填充数（不计入 <see cref="Submitted"/> 与对账分母）。</summary>
+    public int FilledIn { get; private set; }
 
     /// <summary>不可重放的动作数（`item` / `unknown` / `mapped=false`）。</summary>
     public int Skipped { get; private set; }
@@ -178,11 +208,11 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
         return resolverKey switch
         {
             GcdKey => !windowKnown || window.CanSubmitGcd
-                ? ResolveLane(_gcdQueue, ref _gcdIndex, ref _gcdDelayedCounted, ResolverLane.Gcd, now)
+                ? ResolveLane(_gcdQueue, ref _gcdIndex, ref _gcdDelayedCounted, ref _gcdHeldSince, ResolverLane.Gcd, now)
                 : ResolverResult.NoDecision,
             OgcdKey => !windowKnown
                 || window.ConfirmedWeaveCount + window.SubmittedWeaveReservations < window.AllowedWeaves
-                ? ResolveLane(_ogcdQueue, ref _ogcdIndex, ref _ogcdDelayedCounted, ResolverLane.Ogcd, now)
+                ? ResolveLane(_ogcdQueue, ref _ogcdIndex, ref _ogcdDelayedCounted, ref _ogcdHeldSince, ResolverLane.Ogcd, now)
                 : ResolverResult.NoDecision,
             _ => ResolverResult.NoDecision,
         };
@@ -196,19 +226,57 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
         List<QueuedAction> queue,
         ref int index,
         ref bool delayedCounted,
+        ref long heldSince,
         ResolverLane lane,
         long now)
     {
         while (index < queue.Count)
         {
             var entry = queue[index];
+            // 确认式驱动：只有世界的车道真的能接这一发时才出手。没有这道闸时，宿主把"动作本身
+            // 不在复唱"当成"可以交"，而调度器会以"GCD 还没转好 / 没有编织位"静默拒掉——
+            // 游标却已经前移，那一发就永久丢了（oracle 回放里 67 发只落下 44 发）。
+            //
+            // 它必须放在"读队头"之前：放到就绪判定之后（先确认能打、再问车道）实测更差
+            // （威力 17 210 → 16 840，`delayed` 15 → 56）—— 因为排队中的队头会把整条通道
+            // 一直顶在"等一下"的状态，而车道在等的时候其实是可以被别人用的。
+            if (lane == ResolverLane.Gcd)
+            {
+                if (_gcdWindow is { } gcdWindow && !gcdWindow())
+                    return ResolverResult.NoDecision;
+            }
+            else if (_weaveWindow is { } weaveWindow && !weaveWindow())
+            {
+                return ResolverResult.NoDecision;
+            }
+
+            // 填充槽优先：方案里那一发打不出来（缺 proc）时，用一个纯填充顶掉这一格 GCD，
+            // 而不是让整格空转 —— 否则读数是"方案 + 世界的不配合"，不是"方案本身有多强"。
+            if (_pendingFillIn is { } fillIn)
+            {
+                if (!_isReady(fillIn.ActionId))
+                    return ResolverResult.NoDecision;
+
+                _pendingFillIn = null;
+                FilledIn++;
+                GcdSubmitted++;
+                ref readonly var fillDefinition = ref BardActions.Of(fillIn.Action);
+                var fillTarget = fillDefinition.Target == ActionTargetCompatibility.Hostile
+                    ? HostileTarget(fillIn.TargetLabel)
+                    : ActionTarget.Self;
+                return lane == ResolverLane.Gcd
+                    ? IntentBuild.Gcd(fillDefinition.Key, fillTarget)
+                    : IntentBuild.Ogcd(fillDefinition.Key, WeaveTiming.Asap, fillTarget);
+            }
             // 还没到记录时刻：这一帧不出手。
-            if (entry.T > now)
+            // `sequential` 模式只关心"这条动作序列能不能按序落地"，不关心记录时刻：
+            // oracle 排出来的方案是序列，不是解出来的时间轴（时刻由世界自己决定）。
+            if (!_sequential && entry.T > now)
                 return ResolverResult.NoDecision;
 
             // 丢弃先于就绪：落后超过阈值的一发即使此刻"就绪"也不再补打——补打会把整条序列
             // 越拖越远，读数变成"追帧能力"而不是"这条记录能不能在这个世界里重放"。
-            if (now - entry.T > DropThresholdMs)
+            if (!_sequential && now - entry.T > DropThresholdMs)
             {
                 // 报告的"丢弃归因"用这一行复现（默认关闭）：readyNow 区分"世界本来就打不出来"与
                 // "就绪了但一直没等到 lane 窗口"。
@@ -217,19 +285,42 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
                 Dropped++;
                 index++;
                 delayedCounted = false;
+                QueueFillIn(lane, now);
                 continue;
             }
 
             if (!_isReady(entry.ActionId))
             {
+                if (Environment.GetEnvironmentVariable("BARD_TRAINER_TRACE_REPLAY") is not null && !delayedCounted)
+                    Console.Error.WriteLine($"[hold] {lane} t={entry.T} now={now} id={entry.ActionId} action={entry.Action}");
                 if (!delayedCounted)
                 {
                     Delayed++;
                     delayedCounted = true;
                 }
 
+                // 就绪也分两种：等一会儿会好（GCD 还在转、充能差半秒），与**永远**不会好
+                // （方案里那一发要求一个世界里没发生的 proc）。后者在 `sequential` 模式下没有
+                // 记录时刻兜底，会永久堵住整条 lane —— 实测 150 s 只交出 3 发就是因为队头是一条
+                // 永远不可用的 ResonantArrow。所以这里保留"等太久就跳过"的判据，两种模式一致。
+                if (heldSince < 0)
+                {
+                    heldSince = now;
+                }
+                else if (now - heldSince > (lane == ResolverLane.Gcd ? GcdHoldThresholdMs : DropThresholdMs))
+                {
+                    Dropped++;
+                    index++;
+                    delayedCounted = false;
+                    heldSince = -1;
+                    QueueFillIn(lane, now);
+                    continue;
+                }
+
                 return ResolverResult.NoDecision;
             }
+
+            heldSince = -1;
 
             Submitted++;
             if (lane == ResolverLane.Gcd)
@@ -253,6 +344,17 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
         }
 
         return ResolverResult.NoDecision;
+    }
+
+    // 方案行打不出来时的填充：只顶 GCD 车道，且不改变对账分母（填入记 FilledIn）。
+    private void QueueFillIn(ResolverLane lane, long now)
+    {
+        if (lane != ResolverLane.Gcd || _gcdFillIn is not { } fillId)
+            return;
+        if (!BardActions.TryFindByCanonicalId(fillId, out var fillAction))
+            return;
+
+        _pendingFillIn = new QueuedAction(now, fillAction, fillId, "boss", true);
     }
 
     private ActionTarget HostileTarget(string label)
@@ -295,6 +397,6 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     }
 
     // 一条 lane 上的一发：记录时刻与表内动作。`ActionId` 保留原 id 给就绪查询（世界只认 id）。
-    private readonly record struct QueuedAction(long T, BardAction Action, uint ActionId, string TargetLabel);
+    private readonly record struct QueuedAction(long T, BardAction Action, uint ActionId, string TargetLabel, bool IsSubstitute = false);
 }
 

@@ -43,7 +43,56 @@ public static class BardExpectedGain
         var total = direct
             + DotDelta(state, after, effectiveAtMs)
             + ResourceDelta(state, after, action.ActionId, effectiveAtMs, direct);
+
+        // **伶牙俐齿省下的那个 GCD**：两条 DoT 都在、且最近的一条已进续期窗时，这一发买到的
+        // 不只是"剩余几跳按新倍率"（`DotDelta` 在快照没变时约等于 0），还有"不用等它们掉光后
+        // 各补一次"。不补这一项，M ≈ M_old 时它只值 100 威力 < 填充 220，生产里于是退化成
+        // "等掉光再各补一次"（真机日志 stormbite/caustic 各 4 次、DoT 覆盖 98 %）。
+        if (action.ActionId == IronJawsActionId && ShouldCreditRefreshGcd(in state))
+            total += RefreshSavedGcdPotency;
+
         return float.IsFinite(total) ? total : float.NaN;
+    }
+
+    /// <summary>伶牙俐齿的动作 id（与 <c>BardActions</c> 目录里的 3560 同源）。</summary>
+    private const int IronJawsActionId = 3560;
+
+    /// <summary>一次伶牙俐齿省下的那个 GCD 值多少：纯填充（爆发射击）的 220 威力。</summary>
+    private const float RefreshSavedGcdPotency = 220f;
+
+    /// <summary>
+    /// 两条 DoT 都在、且最近的一条已进续期窗 —— 只有这时伶牙俐齿才"省掉一次重铺"。
+    /// 有一条已经掉了就属于补缺口，`DotDelta` 会把新挂的那条全额算进去，不再补这一项。
+    /// </summary>
+    private static bool ShouldCreditRefreshGcd(in PlannerState state)
+    {
+        var caustic = MaxDotRemaining(in state, BardStatusIds.CausticBite);
+        var storm = MaxDotRemaining(in state, BardStatusIds.Stormbite);
+        if (caustic <= 0 || storm <= 0)
+            return false;
+
+        return Math.Min(caustic, storm) <= BardDotRefreshGate.RefreshDeadlineMs;
+    }
+
+    /// <summary>所有敌人身上该状态的最长剩余（与 <c>DirectiveFeatures</c> 的同一口径）。</summary>
+    private static long MaxDotRemaining(in PlannerState state, uint statusId)
+    {
+        var best = 0L;
+        for (var enemy = 0; enemy < state.EnemyCount; enemy++)
+        {
+            for (var slot = 0; slot < PlanCapacity.EnemyStatusesPerEnemy; slot++)
+            {
+                var status = state.Enemies[enemy].Statuses[slot];
+                if (!status.IsUsed || status.StatusId != statusId || !status.HasKnownExpiry)
+                    continue;
+
+                var remaining = status.ExpiresAtMs - state.NowMs;
+                if (remaining > best)
+                    best = remaining;
+            }
+        }
+
+        return best;
     }
 
     /// <summary>

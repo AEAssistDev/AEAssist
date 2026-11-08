@@ -19,16 +19,15 @@ public class BardAiPlanCoverageTests
     {
         var plans = BuildPlans();
 
-        // 六套与手写包共用的起手，仅此六套。
+        // 三套起手（2G / 3G / 4G）；1G、3G70-80、5G70、FR 已按用户 2026-11-08 的要求删除。
         //
-        // 这里只认 6 套。本包没有"只钉倒计时 1.5 秒的狂风蚀箭、其余交给策略"那套 plan：
-        // 预拉由规划器按动作的落地延迟自己算
+        // 本包没有"只钉倒计时 1.5 秒的狂风蚀箭、其余交给策略"那套 plan：预拉由规划器按动作的落地延迟自己算
         // （`PlannerState.InCountdown` + `BardPlanningKernel` 的预拉门），
         // 再留一条写死 id 的 plan 就是第二套预拉逻辑，会在规划器已经决定"这一发不该拉"时
         // 照样把技能按出去。所以这条断言反过来：清单里不该再有它。
         //
-        // 数字 6 就是 `BardOpeners.All` 的条数；那个类型是 internal，测试侧只能写常量。
-        Assert.Equal(6, plans.Count);
+        // 数字 3 就是 `BardOpeners.All` 的条数；那个类型是 internal，测试侧只能写常量。
+        Assert.Equal(3, plans.Count);
         Assert.DoesNotContain(plans, plan => plan.Key == "opener.prepull");
 
         var catalogKeys = BardActions.Entries

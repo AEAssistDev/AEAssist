@@ -78,6 +78,10 @@ public static class BardApexGate
         if (ActionId == 0 || spec.ActionId != ActionId)
             return true;
 
+        // **终局爆发**：主目标快死了，攒着的灵魂之声不再等门槛——再等就带进棺材了。
+        if (state.InFinalBurst)
+            return true;
+
         // 读不到量谱 ⇒ 不判（见类型注释最后一段）。
         if (!state.TryGetGauge(PlanGaugeField.SoulVoice, out var soulVoice))
             return true;
@@ -85,20 +89,11 @@ public static class BardApexGate
         if (soulVoice < GaugeThreshold)
             return false;
 
-        // **窗口外不交**：与爆发开关用同一条窗外门。
-        //
-        // 绝峰箭的价值不在它自己的直伤，而在它挂的 2692（爆破箭预备，700 威力、10 秒）——
-        // 那一发要落在猛者/战斗之声/光明神的窗里才值钱。实测（2026-11-05，lindwurm）：
-        // 只加"灵魂之声 ≥ 80"这一条时，绝峰箭 10 → 4、爆破箭 0 → 4、`objective` 89447 → 93233
-        //（+4.2 %），但 `own-buff-align-share` 1.0 → 0.743 ——**四发爆破箭里三发落在窗外**，
-        // KPI 正是这么读的（它按 ≥600 威力 GCD 的增益覆盖算）。把交出时机也压进窗里，
-        // 才同时满足"打得高"与"打得对"。
-        //
-        // `BurstWindowKnown == false` 时这一条不参与：离线夹具、教师、内核测试都不填它，
-        // 默认必须等于"窗开着"，否则那些路径一夜之间失去绝峰箭。
-        if (state.BurstWindowKnown && !state.InBurstWindow)
-            return false;
-
+        // **窗外的取舍（2026-11-08 重新量过）**：让绝峰箭"只在爆发窗里交"在五场参考集上是净负——
+        // free +430，但 dot-locked −699、lindwurm −515，聚合 −38。原因是窗外的灵魂之声会封顶，
+        // 每颗诗心都是白丢；150 秒木桩里窗只开两次，其余 100 秒憋着等于把整段诗心扔掉。
+        // 所以这里**只保留 ≥ 门槛**这一条（低于 80 的绝峰箭比填充箭还低），
+        // "尽量留进爆发期"靠 L2 的位与 `BardBurstAnchor` 的自然时序，不再用硬门挡。
         return true;
     }
 }

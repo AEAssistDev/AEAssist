@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -193,6 +193,26 @@ public sealed class EpisodeResult
 
     /// <summary>碎心箭实际提交数（每 15 分钟不超过一个充能时间的溢出要另看充能账）。</summary>
     public int HeartbreakCasts { get; init; }
+
+    /// <summary>
+    /// 逐 oGCD 冷却覆盖率（`--kpi` 打开的场次才有；没有采样集时是空表）。
+    /// 口径见 <see cref="BardActionCoverageCalculator"/>：`空转 = 1 − 实际次数 / 可用次数`。
+    /// </summary>
+    public IReadOnlyList<BardActionCoverageRow> ActionCoverage { get; init; } = [];
+
+    /// <summary>按"空转比例降序"打印一行覆盖率读数，给人工核对"哪个 CD 在睡大觉"。</summary>
+    public string DescribeCoverage()
+    {
+        if (ActionCoverage.Count == 0)
+            return "coverage=<none>";
+        var ordered = ActionCoverage
+            .OrderByDescending(row => row.IdleShare)
+            .ThenBy(row => row.Action, StringComparer.Ordinal);
+        return "coverage=" + string.Join(
+            " ",
+            ordered.Select(row =>
+                $"{row.Action}:{row.Casts}/{row.Opportunities:0.#}(idle={row.IdleShare:P0},ready={row.ReadyCappedMs}ms)"));
+    }
 
     /// <summary>一行摘要，训练日志与报告共用。</summary>
     public string Summary() =>

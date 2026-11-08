@@ -138,6 +138,12 @@ public sealed class BardTwoLayerResolver
     // 划掉留到下一帧在 `ExecutionHistory` 里真的看见 `Submitted`。
     private PendingSubmission? _pendingSubmission;
 
+    // 药水交出去之后的短护栏：世界的道具复唱在下一帧才刷新（同帧两个织入槽会重交一瓶）。
+    private long _potionHoldUntilMs = NeverMs;
+
+    /// <summary>药水重交护栏：交出去后这么久之内不再交第二瓶。</summary>
+    public const long PotionHoldMs = 2_000;
+
     /// <summary>构造执行面。</summary>
     /// <param name="net">L2 位策略；不给则必须给 <paramref name="directiveSource"/>。</param>
     /// <param name="constraints">生产那份约束集（玩家控制与复活 DoT 门都灌进这里）。</param>
@@ -176,8 +182,11 @@ public sealed class BardTwoLayerResolver
     /// <summary>这一帧 GCD lane 是否交出了动作。</summary>
     public bool HasGcd { get; private set; }
 
-    /// <summary>这一帧 oGCD lane 是否交出了动作。</summary>
+    /// <summary>这一帧 oGCD lane 是否交出了动作（药水不算：它不在目录的动作域里）。</summary>
     public bool HasOgcd { get; private set; }
+
+    /// <summary>这一帧是否交出了爆发药（见 <see cref="BardPotionRule"/>）。</summary>
+    public bool HasPotion { get; private set; }
 
     /// <summary>最近一发 GCD 的目标（宿主对象身份；自身动作为 null）。</summary>
     public PlanTargetId LastGcdTarget { get; private set; }
@@ -322,6 +331,7 @@ public sealed class BardTwoLayerResolver
     {
         Refresh(frame, context, in config);
         HasOgcd = false;
+        HasPotion = false;
 
         if (_observation.State.IsDead)
             return ResolverResult.NoDecision;
@@ -333,6 +343,21 @@ public sealed class BardTwoLayerResolver
         {
             WeaveBudgetRejections++;
             return ResolverResult.NoDecision;
+        }
+
+        // **爆发药**（用户 2026-11-08 第 3 条）：玩家在宿主里配了药，就在每个爆发窗头喝一瓶。
+        // 药水没有威力、也不在 `<see cref="BardAction"/>` 的决策域里（`CanonicalId = 0`，哪瓶由宿主
+        // 按配置解析），L1 的即时收益算术永远选不中它——所以和防御规则/到点切歌同一形状：硬规则接管。
+        // 判据全在 `BardPotionRule`（没配药 = 不喝；猛者落地且双团辅刚开/没开才喝）。
+        if (frame.Header.SampledAtMs >= _potionHoldUntilMs
+            && BardPotionRule.ShouldDrink(_observation.State, FrameQuery.Action(frame, BardActions.PotionKey)))
+        {
+            // 同帧两发织入槽：药刚交出去时世界的道具复唱还没刷新，靠这个短护栏防重交。
+            _potionHoldUntilMs = frame.Header.SampledAtMs + PotionHoldMs;
+            NoteWeaveSubmitted(frame);
+            HasPotion = true;
+            SubmissionHandedOut++;
+            return IntentBuild.Potion(BardActions.PotionKey);
         }
 
         var directive = Direct(in config, PlanActionKind.Ogcd);
@@ -416,8 +441,12 @@ public sealed class BardTwoLayerResolver
             return -1;
 
         // 属性不能按 `in` 传（CS8156）：先落地成局部变量再交给判据。
+        //
+        // 两条强制来源：① 尾部保护（军神期 / 窗尾 2 秒）；② **三件 buff 齐了的窗头重拍一次**——
+        // DoT 快照在刷新那一刻定格 45 秒，窗头不重拍等于整段窗按旧倍率走（用户 2026-11-08 第 2 条）。
         var state = _observation.State;
-        if (!BardSafetyPolicy.MustRefresh(in state, _ironJawsSafetyMs))
+        if (!BardSafetyPolicy.MustRefresh(in state, _ironJawsSafetyMs)
+            && !BardSafetyPolicy.MustRefreshInBurstWindow(in state))
             return -1;
 
         for (var index = 0; index < count; index++)

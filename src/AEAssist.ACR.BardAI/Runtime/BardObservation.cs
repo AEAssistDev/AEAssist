@@ -217,6 +217,10 @@ public sealed class BardObservation
         var playerId = player.ObjectId;
         var targetId = frame.CurrentTarget.ObjectId ?? 0;
 
+        // 队伍人数（含自己）：终局爆发的兜底血量阈值按人数缩放——同样"7 秒"，8 人队的 DPS 只要 2% 血、
+        // 4 人队 6%、单人 15%（见 `BardFinalBurst.FallbackHpPercentFor`）。
+        var partySize = 1 + frame.Party.Length;
+
         var gauge = frame.JobGauge?.Bard ?? default;
         var song = gauge.ActiveSong;
         var songRemaining = gauge.SongRemainingMs;
@@ -304,6 +308,8 @@ public sealed class BardObservation
             FocusTargetA = focusA,
             FocusTargetB = focusB,
             FocusTargetCount = focusCount,
+            InFinalBurst = BardFinalBurst.ShouldEnter(in currentTarget, finalEncounter: null, partySize),
+            PartySize = partySize,
         };
 
         var valuation = Valuation;
@@ -565,8 +571,14 @@ public sealed class BardObservation
         // 在“CombatElapsedMs 不随帧推进”的离线环境里也不会把观测窗口算成 0。
         sample.TryEarliest(frameNowMs - HpObservationWindowMs, out var earlierAt, out var earlierHp);
         var windowMs = sample.Count > 0 ? sample.LastAtMs - earlierAt : 0;
+
+        // 近期速率（4 秒）：爆发期掉血比平稳期快，10 秒平均会把"还有 40 秒"算得过于乐观。
+        // 两条都交给估计器，**它取更早的那个**——预测只许更保守。
+        sample.TryEarliest(frameNowMs - TargetLifeEstimator.RecentHealthWindowMs, out var recentAt, out var recentHp);
+        var recentWindowMs = sample.Count > 0 ? sample.LastAtMs - recentAt : 0;
+
         return TargetLifeEstimator.Estimate(
-            timelineNowMs, despawnMs, currentHp, maxHp, earlierHp, windowMs);
+            timelineNowMs, despawnMs, currentHp, maxHp, earlierHp, windowMs, recentHp, recentWindowMs);
     }
 
     private TargetHpSample GetHpSample(ulong objectId)

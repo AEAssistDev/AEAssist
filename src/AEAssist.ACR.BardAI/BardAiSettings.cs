@@ -38,7 +38,7 @@ public static class BardAiSettings
     /// </summary>
     public const string DefensiveHp = "defensive_hp";
 
-    /// <summary>起手序列（短名取值见 `BardOpeners.KeyForSetting`：`2g100`/`3g100`/`fr100` …）。</summary>
+    /// <summary>起手序列（短名取值见 `BardOpeners.KeyForSetting`：`2g100`/`3g100`/`4g100`）。</summary>
     public const string Opener = "opener";
 
     // —— mutation 键（热键与按钮引用；固定值写入）——
@@ -79,16 +79,13 @@ public static class BardAiSettings
         BardActions.Defs,
         static def => new UiOption(def.Key.Value, "ai.bard.action." + def.Key.Value));
 
-    // 起手候选项：六套内置起手（与手写包同一份数据 `BardOpeners`），取值是短名，标签单独一条文案。
+    // 起手候选项：七套内置起手（与手写包同一份数据 `BardOpeners`），取值是短名，标签单独一条文案。
     // **没有 `prepull` 那一项**：倒计时期间出手什么、提前多久，由规划器按落地延迟自己算。
     private static readonly IReadOnlyList<UiOption> OpenerOptions =
     [
-        new UiOption("1g100", "ai.bard.opener.1g100"),
         new UiOption("2g100", "ai.bard.opener.2g100"),
         new UiOption("3g100", "ai.bard.opener.3g100"),
-        new UiOption("3g7080", "ai.bard.opener.3g7080"),
-        new UiOption("5g70", "ai.bard.opener.5g70"),
-        new UiOption("fr100", "ai.bard.opener.fr100"),
+        new UiOption("4g100", "ai.bard.opener.4g100"),
     ];
 
     /// <summary>设置项 <see cref="Opener"/> 的短名 → plan key；未知值回退到内置默认（3G100）。</summary>

@@ -338,6 +338,7 @@ internal static class Program
                     "已删除 X2：intent-match 实验（IntentMatch / BardIntentClass）不再存在；用 eval decisions 的一致率。"),
                 "bundle" => EpisodeCommands.ExportBundle(options),
                 "trace" => EpisodeCommands.Trace(options),
+                "oracle" => BardOracleCommand.Run(options),
                 "death-recovery" => DeathRecoveryMatrix.Run(options),
                 "ogcd-loss" => UnsupportedCommand("ogcd-loss"),
                 "plan-model-reading" => UnsupportedCommand("plan-model-reading"),

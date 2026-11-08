@@ -31,7 +31,19 @@ public class ReferenceSuiteTests
     //
     // 基线只覆盖 `--suite=selection` 的五场，不与 KPI 门槛共用判据：KPI 的 `dot-snapshot-net`
     // 按快照增益算续期质量，这里按 `objective` 算总期望伤害，方向本来就不同。
-    private const double SelectionAggregateBaseline = 29173.39;
+    // 2026-11-08：生产 L1 接上 DoT 续期门 + 伶牙俐齿的"省一个 GCD"估值，五场聚合 29 173.39 → 29 274.61。
+    // 2026-11-08 晚：切歌门的"到点即唱"升成 Fire（不再等近零边距的 Song 位），29 274.61 → 29 664.18。
+    // 2026-11-08 深夜：歌轴周期改由时间轴的爆发窗间隔推（`BardSongCycle.LayoutFor`）。五场里只有 lindwurm
+    // 带时间轴爆发窗（起点 1 000 / 122 200 / 242 400 / 363 300，间隔约 121.2 秒），军神段 34 → 35.2 秒，
+    // lindwurm 105 092 → 104 639、聚合 29 664.18 → 29 632.03（−0.11 %，是"跟着副本周期排"的代价，
+    // 不是抖动；其余四场没有时间轴，读数逐位不变）。
+    // 2026-11-08 真机复测后：DoT 加"任何歌 3 秒地板 + 三 buff 窗内重拍"，绝峰箭接上 ≥80 门槛
+    //（但不再"窗外一律憋着"）。lindwurm 104 639 → 104 784（+145，DoT 在轴上少断一次），
+    // 其余四场逐位不变，聚合 29 632.03 → 29 642.31。
+    // 2026-11-08 爆发药接线（`BardPotionRule`）：五场各多一次 30 秒 10% 增伤覆盖，
+    // free 30 835、burst-locked 21 930、dot-locked 22 380、banned 19 070、lindwurm 77 750，
+    // 聚合 29 642.31 → 29 923.27（+281）；终局爆发 7 秒急救在这五场里不触发，读数不变。
+    private const double SelectionAggregateBaseline = 29923.27;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

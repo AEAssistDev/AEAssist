@@ -148,6 +148,12 @@ public sealed class BardStateProjector
 
         state.NowMs = facts.NowMs;
 
+        // **相位时钟与结算时钟分开**：`NowMs` 是帧采样时刻（真机 = 游戏进程单调时钟，可能已开服几小时），
+        // 而 L2 的相位特征（`DirectiveFeatures` 的特征 0 与队伍支援窗）训练时看到的是"本场从 0 起算"。
+        // 真机上不分开，`%45s` / `%120s` 的相位就落在任意位置，队伍窗几乎永远判成"没开"——
+        // 实测真机 199 秒 `battle-voice` / `radiant-finale` 一发没有，而模拟器同策略 2/2。
+        state.PhaseNowMs = facts.ElapsedMs;
+
         // **`CombatEndMs` 保持 `UnknownMs`：视界不是战斗终点**。
         // 终点未知时的编码就是"未知"，不是"h"。把 h 写进来会让 `TerminalValue` 在视界处
         // 返回 0，于是"叶子价值没估"从读数上整个消失。
@@ -172,9 +178,23 @@ public sealed class BardStateProjector
         //
         // **不读队伍支援窗的相位**：那是拿一条全局 120 秒周期假装知道副本，
         // 用它在 `--ai-run` 的 `timed-burst` 阶段直接判错。
-        var declaredBurst = observation.Timeline.BurstAllowanceAt(facts.TimelineElapsedMs ?? state.NowMs);
+        var timelineNow = facts.TimelineElapsedMs ?? state.NowMs;
+        var declaredBurst = observation.Timeline.BurstAllowanceAt(timelineNow);
         state.InBurstWindow = declaredBurst ?? BardBurstWindow.IsOpen(in state);
         state.BurstWindowKnown = true;
+
+        // **终局爆发**：主目标预计 20 秒内死亡（或血量 5 % 以下）时开闸，攒着的资源尽快花。
+        // `FinalEncounter` 由上层决定（多首领副本只有最后一场才允许），这里只做"快死了"的推断。
+        state.InFinalBurst = facts.InFinalBurst;
+
+        // **歌轴的周期**：三首歌合计最多 135 秒，而相邻爆发窗的起点间隔可以是 120 / 130 / 140 秒。
+        // 时间轴声明了 `Allowed` 爆发时段时，用"最近一次爆发的起点 → 下一次爆发的起点"当周期；
+        // 没声明就留 0，`BardSongCycle` 退回 120 秒的复唱周期（木桩/离线路径逐位不变）。
+        // 用户 2026-11-08：第二轮 130 秒才爆发就是 43-43-44；140 秒就是 45-45-45 加几秒空窗。
+        state.BurstCycleMs =
+            BardSongCycle.TryCycleFromBurstWindows(observation.Timeline.BurstWindows, timelineNow, out var burstCycle)
+                ? burstCycle
+                : 0;
         // **时间轴进状态。**
         //
         // 放在最后一步：前面的投影都可能往 `_gaps` 里写缺口，而时间轴投影自己也要报截断计数，

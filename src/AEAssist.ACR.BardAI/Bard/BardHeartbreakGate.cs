@@ -81,7 +81,7 @@ public static class BardHeartbreakGate
             return true;
 
         var elapsed = BardSongCycle.SongDurationMs - songRemainingMs;
-        if (!BardSongCycle.TryMsUntilNextWanderers(song, elapsed, out var toWindow))
+        if (!BardSongCycle.TryMsUntilNextWanderers(song, elapsed, state.BurstCycleMs, out var toWindow))
             return true;
 
         // 窗口远出视界：攒下来也没人兑现，不如现在就打，让复唱继续走。

@@ -1,4 +1,4 @@
-﻿using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -68,7 +68,7 @@ public static class BardPitchPerfectGate
 
         // 这首歌被切掉之前，下一拍还落得下吗？
         var toNextTick = BardSongCycle.MsToNextProcTick(songRemainingMs);
-        var toCut = songRemainingMs - BardSongCycle.CutLeadMs(song);
+        var toCut = songRemainingMs - BardSongCycle.CutLeadMs(song, state.BurstCycleMs);
 
         // 已经过了该切的时刻、或者这首歌再没有下一拍 ⇒ 现在交，不要白等。
         if (toCut <= 0 || toNextTick == long.MaxValue)

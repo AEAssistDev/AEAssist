@@ -117,12 +117,15 @@ public static class BardActions
         OgcdFromFacts(BardAction.ArmsLength, "arms-length", 7548, 1, 0, Self, BardActionTag.Defensive),
     ];
 
+    /// <summary>爆发药的目录键：起手 plan 与稳态的 <see cref="Bard.BardPotionRule"/> 共用这一个。</summary>
+    public static readonly ActionCatalogKey PotionKey = new("potion");
+
     /// <summary>
     /// 起手 plan 里的爆发药。**只给 plan 解析，不进策略决策空间**（<see cref="BardAction"/> 里没有它）：
     /// `CanonicalId = 0` 表示物品 id 由宿主按玩家设置解析；没配药时宿主跳过本步，plan 继续。
     /// </summary>
     private static readonly ActionCatalogEntry PotionEntry = new(
-        new ActionCatalogKey("potion"),
+        PotionKey,
         ActionKind.Potion,
         CanonicalId: 0,
         ActionTargetCompatibility.Self,

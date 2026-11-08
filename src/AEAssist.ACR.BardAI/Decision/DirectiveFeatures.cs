@@ -60,9 +60,13 @@ public static class DirectiveFeatures
     {
         var song = BardMechanics.SongOf(state);
         var repertoireMax = song == 0 ? 4 : BardMechanics.MaxRepertoireFor(song);
-        var (partyActive, untilParty, toNextParty) = PartyWindow(state.NowMs);
 
-        destination[0] = Fraction(state.NowMs, DotWindowMs);
+        // 相位用"开怪后经过时间"（`PhaseNowMs`）：训练时它就是本场从 0 起算的时钟，真机帧时刻则是
+        // 进程单调时钟。没投影过的状态（规划器/测试）退回帧时刻，行为与原来一致。
+        var phaseNow = state.PhaseNowMs > 0 ? state.PhaseNowMs : state.NowMs;
+        var (partyActive, untilParty, toNextParty) = PartyWindow(phaseNow);
+
+        destination[0] = Fraction(phaseNow, DotWindowMs);
         destination[1] = Fraction(state.GcdRemainingMs, GcdSlotMs);
         destination[2] = state.WeaveCapacityKnown ? Math.Min(2, state.WeaveSlotsAvailable) / 2f : 1f;
         destination[3] = song == 0 ? 0f : 1f;

@@ -25,6 +25,23 @@ public struct PlannerState
     /// <summary>当前时刻（战斗毫秒）。</summary>
     public long NowMs;
 
+    /// <summary>
+    /// 决策相位用的时钟（毫秒）：**t=0 = 进战斗那一刻**。
+    ///
+    /// <para>
+    /// `NowMs` 在真机上是采样时刻（游戏进程单调时钟，任意大），在模拟器里是"本场从 0 起算"。
+    /// 凡是"按周期看相位"的判据（队伍支援窗 `%120s`、DoT 相位 `%45s`）都应当用这个字段 ——
+    /// 用 `NowMs` 会让真机与模拟器的相位对不上：模拟器恰好对齐世界团辅窗，真机永远落不进去
+    /// （实测真机 `battle-voice`/`radiant-finale` 全程 0 次，模拟器每场 2 次）。
+    /// </para>
+    /// <para>
+    /// **当前没有消费者**：把 `DirectiveFeatures` 的相位特征换成它会改变已训练的位表行为
+    /// （实测开场返场余音从 11.5 秒内被挤到 12.6 秒），必须与重新训练同批落地（Phase 3）。
+    /// 由投影层填写（`BardStateProjector`），默认 0。
+    /// </para>
+    /// </summary>
+    public long PhaseNowMs;
+
     /// <summary>实际 GCD 剩余毫秒。</summary>
     public long GcdRemainingMs;
 
@@ -110,6 +127,27 @@ public struct PlannerState
     /// <see cref="InBurstWindow"/> 是不是真实读数（false = 没报，按"窗开着"处理）。
     /// </summary>
     public bool BurstWindowKnown;
+
+    /// <summary>
+    /// 两个爆发窗起点之间的间隔（毫秒）；0 = 不知道，歌轴按歌曲复唱的 120 秒周期排。
+    ///
+    /// <para>
+    /// 由投影层从时间轴的爆发时段推（`BardStateProjector`），只用于歌轴：三首歌合计最多 135 秒，
+    /// 而相邻爆发窗的间隔可以是 120、130、140 秒——歌要按**这个间隔**排，不是按固定 43/43/34
+    /// （用户 2026-11-08：第二轮 130 秒才爆发就是 43-43-44；140 秒就是 45-45-45 加几秒空窗）。
+    /// </para>
+    /// <para>
+    /// **默认 0 是刻意的**：时间轴缺席（木桩、离线标签、教师）时行为与原来逐位一致，
+    /// 不给这些路径喂一条猜出来的周期。
+    /// </para>
+    /// </summary>
+    public long BurstCycleMs;
+
+    /// <summary>
+    /// 终局爆发：主目标快死了，攒着的资源要尽快花（见 `BardFinalBurst`）。默认 false，
+    /// 离线夹具与内核测试不填就是"不进终局爆发"，逐位不变。
+    /// </summary>
+    public bool InFinalBurst;
     /// <summary>施法动作 id；0 表示没在读条。</summary>
     public int CastActionId;
 

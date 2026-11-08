@@ -66,8 +66,8 @@ public static class BardSongCutGate
             if ((int)target != (int)BardSongCycle.Next((BardSong)current))
                 return false;
 
-            // ③ 还没到该切的时刻。
-            var cutLead = BardSongCycle.CutLeadMs((BardSong)current);
+            // ③ 还没到该切的时刻（余量按**这个副本的爆发周期**算：130 秒周期 ⇒ 军神 44 秒，见 `BardSongCycle.LayoutFor`）。
+            var cutLead = BardSongCycle.CutLeadMs((BardSong)current, state.BurstCycleMs);
             if (remainingMs > cutLead)
                 return false;
         }

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -777,6 +777,40 @@ public sealed class BardProjectionTests
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// 相位时钟与结算时钟分开：`PhaseNowMs` 取自"本场经过时间"，`NowMs` 取自帧采样时刻。
+    ///
+    /// <para>
+    /// 真机上两者相差"进程启动到开怪"的时长。L2 的相位特征（队伍支援窗、特征 0）必须读前者，
+    /// 否则 `%45s` / `%120s` 的相位落在任意位置——真机 199 秒 `battle-voice` / `radiant-finale`
+    /// 一发没有就是这条。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ThePhaseClockIsTheFightClockNotTheFrameClock()
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.NowMs = 5_000;
+
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
+        var observation = new BardObservation();
+        PlannerState state = default;
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            state = projector.Project(kernel, observation, frame);
+        }));
+
+        // 契约：相位就是观测层的本场经过时间，结算时钟就是帧时刻。
+        Assert.Equal(observation.State.ElapsedMs, state.PhaseNowMs);
+        Assert.Equal(harness.NowMs, state.NowMs);
+
+        // 这条跑道上帧时刻（5 000）远大于本场经过时间（首帧 = 0）——两个时钟不相等才是常态。
+        Assert.NotEqual(state.NowMs, state.PhaseNowMs);
     }
 
     private static PlanRecastSlot FindGroup(in PlannerState state, int groupKey)

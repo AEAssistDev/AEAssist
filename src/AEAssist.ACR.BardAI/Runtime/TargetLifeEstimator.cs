@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -51,6 +51,13 @@ public static class TargetLifeEstimator
     /// <summary>HP 外推置信度到满所需的观测窗口（10 秒）。</summary>
     public const long FullConfidenceHealthWindowMs = 10_000;
 
+    /// <summary>
+    /// **近期速率窗口**（4 秒）：爆发期掉血比平稳期快一个量级，只看 10 秒的平均速率会把
+    /// "还有 40 秒"算得过于乐观。两条速率都算，**取更早的那个**（见 <see cref="Estimate"/> 的
+    /// `recentHp`/`recentWindowMs`）——预测只能更保守，不能把将死的目标算成还早。
+    /// </summary>
+    public const long RecentHealthWindowMs = 4_000;
+
     /// <summary>只有时间轴 `despawnMs` 时的置信度。</summary>
     public const float DespawnConfidence = 0.4f;
 
@@ -60,16 +67,25 @@ public static class TargetLifeEstimator
     /// <param name="maxHp">目标最大 HP；null/0 = 读不到，HP 外推不成立。</param>
     /// <param name="earlierHp">观测窗口起点的 HP；null = 没有起点样本。</param>
     /// <param name="observedWindowMs">起点样本到当前帧的毫秒数。</param>
+    /// <param name="recentHp">近期窗口（<see cref="RecentHealthWindowMs"/>）起点的 HP；null = 没有这条证据。</param>
+    /// <param name="recentWindowMs">近期窗口起点到当前帧的毫秒数。</param>
     public static TargetLifeEstimate Estimate(
         long nowMs,
         long? despawnMs,
         uint? currentHp,
         uint? maxHp,
         uint? earlierHp,
-        long observedWindowMs)
+        long observedWindowMs,
+        uint? recentHp = null,
+        long recentWindowMs = 0)
     {
         var despawnRemaining = despawnMs is { } despawn ? Math.Max(0L, despawn - nowMs) : (long?)null;
         var healthRemaining = EstimateFromHealth(currentHp, maxHp, earlierHp, observedWindowMs);
+
+        // 近期速率：爆发期掉血更快时，这条会比 10 秒平均更早看出死亡；**取更早的**。
+        var recentRemaining = EstimateFromHealth(currentHp, maxHp, recentHp, recentWindowMs);
+        if (recentRemaining is { } recent && (healthRemaining is null || recent < healthRemaining))
+            healthRemaining = recent;
 
         if (despawnRemaining is null && healthRemaining is null)
             return new TargetLifeEstimate(null, 0f, TargetLifeSource.None);

@@ -25,6 +25,9 @@ public sealed class BardPlanningKernel : IPlanningKernel
     private readonly long _animationLockMs;
     private readonly PlanConstraintSet? _constraints;
 
+    /// <summary>候选域上的战术剪枝开关；离线求上界时关掉，见构造器文档。</summary>
+    private readonly bool _pruneCandidateDomain;
+
     /// <summary>
     /// 给一个目标铺 DoT 时，它至少要还能跳出这么多跳（4 跳 = 12 秒）。
     ///
@@ -68,7 +71,21 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <param name="horizonMs">搜索视界。</param>
     /// <param name="animationLockMs">默认动画锁（事实表里每个动作自带，这个只是兜底）。</param>
     /// <param name="constraints">可选约束集；给了就真的生效。</param>
-    public BardPlanningKernel(long horizonMs, long animationLockMs = 600, PlanConstraintSet? constraints = null)
+    /// <param name="pruneCandidateDomain">
+    /// 是否启用候选域上的启发式剪枝（爆发窗外不带开关、锚序、绝峰箭资源门、切歌门、完美音调层数门、
+    /// 碎心箭留存门、续期门）。
+    ///
+    /// <para>
+    /// 这些门是**给在线规划器省时间**的战术偏好，不是"合法/非法"——它们全部只放在候选域，
+    /// 玩家手按照样打得出。离线求上界时必须关掉：一个被剪掉的域再搜也不是最优解，而"上界"
+    /// 这个词的意义正是"不被战术偏好裁掉任何合法选择"。默认 true，保持既有生产路径逐字节不变。
+    /// </para>
+    /// </param>
+    public BardPlanningKernel(
+        long horizonMs,
+        long animationLockMs = 600,
+        PlanConstraintSet? constraints = null,
+        bool pruneCandidateDomain = true)
     {
         if (horizonMs <= 0)
             throw new ArgumentOutOfRangeException(nameof(horizonMs), horizonMs, "The horizon must be positive.");
@@ -77,6 +94,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         _horizonMs = horizonMs;
         _animationLockMs = animationLockMs;
         _constraints = constraints;
+        _pruneCandidateDomain = pruneCandidateDomain;
     }
 
     /// <inheritdoc />
@@ -831,7 +849,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             //
             // `BurstWindowKnown == false` 时这一条**完全不参与**——教师、内核测试、离线标签
             // 都不填它，默认必须等于"窗开着"，否则那些路径一夜之间失去所有爆发开关。
-            if (state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(in spec))
+            if (_pruneCandidateDomain && state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(in spec))
                 continue;
 
             // **锚序门**：非锚的开关只在锚已经挂着时才进候选域。
@@ -843,7 +861,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 把非锚开关压到锚之后再进候选，`own-buff-align-share` 0.738806 → 1.0、
             // `burst-window-actions` 18 → 19（窗更短但每窗补的项更少），
             // 全局回归条数 11 → 10。
-            if (state.BurstWindowKnown && !BardBurstAnchor.MayOffer(in state, in spec))
+            if (_pruneCandidateDomain && state.BurstWindowKnown && !BardBurstAnchor.MayOffer(in state, in spec))
                 continue;
 
             // **资源门**（P4 补）：绝峰箭在灵魂之声够不到"打完给预备"那条线时不进候选域。
@@ -853,7 +871,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 而爆破箭（那份预备的唯一出口）一发都没有；整条禁掉后
             // `objective 89447 → 89869`、`potency 67620 → 68050`。
             // 门槛值从事实表里那条施加条件读，不写死。
-            if (!BardApexGate.ShouldOffer(in state, in spec))
+            if (_pruneCandidateDomain && !BardApexGate.ShouldOffer(in state, in spec))
                 continue;
 
             // **切歌门**（G1）：歌没到该切的时刻、或者切的不是周期里的下一首 ⇒ 不进候选域。
@@ -863,7 +881,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 军神从 51.3 秒唱到自然到期 96.3 秒，而贤者要到 130.7 秒才转好，中间 34.4 秒没有歌。
             // 换歌在搜索眼里是"立刻拿到新歌的诗心/加速"，代价是"旧歌剩下的那几跳"，
             // 而那几跳落在截断视界之外——与续期门的"续一次像是白赚几跳"是同一个账面错觉。
-            if (!BardSongCutGate.ShouldOffer(in state, in spec))
+            if (_pruneCandidateDomain && !BardSongCutGate.ShouldOffer(in state, in spec))
                 continue;
 
             // **完美音调层数门**（G2）：诗心没攒满、又还来得及再攒一层 ⇒ 不进候选域。
@@ -871,7 +889,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 完美音调吃掉全部诗心，威力分档 100 / 220 / 360（1 / 2 / 3 层）。2 层就交等于
             // 白送"再等一拍就多 140 威力"的那一拍。实测（2026-11-05，lindwurm）
             // 6 发里 5 发落在 2 层以下，KPI `resource-waste` 记 `pitchPerfectLowRepertoire=11`。
-            if (!BardPitchPerfectGate.ShouldOffer(in state, in spec))
+            if (_pruneCandidateDomain && !BardPitchPerfectGate.ShouldOffer(in state, in spec))
                 continue;
 
             // **碎心箭留存门**（G4）：军神期间、充能没满、下一轮放浪神窗落得进视界 ⇒ 不进候选域。
@@ -880,7 +898,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 实测（2026-11-05，lindwurm）军神期 93.8 / 109.0 / 123.8 秒各交一发，切到放浪神时
             // 手上是空的；用户第 4 条要求"军神期间留一些，切回放浪神爆发时打进去"。
             // 满层就交（复唱满层停走，攒着等于少打），窗口比一层复唱还近时才破例攒着。
-            if (!BardHeartbreakGate.ShouldOffer(in state, in spec))
+            if (_pruneCandidateDomain && !BardHeartbreakGate.ShouldOffer(in state, in spec))
                 continue;
 
             if (BardActionTable.RequiresHostileTarget(spec))
@@ -898,7 +916,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
                     // 伶牙俐齿全在剩余 17–35 秒时续；把它整条禁掉之后同一场
                     // `objective 86619 → 87270`、`direct 59845 → 60585`，而 `dot` 一位都没变——
                     // 那些续期换来的跳伤恰好是零，只花掉了 GCD。
-                    if (!BardDotRefreshGate.ShouldOffer(in state, spec, targets[index]))
+                    if (_pruneCandidateDomain && !BardDotRefreshGate.ShouldOffer(in state, spec, targets[index]))
                         continue;
 
                     if (ownershipConstraints is { } aimedOwners && aimedOwners.IsHeldByPlayerOrExternal(
