@@ -39,6 +39,9 @@ public static class BardWindowHold
     /// <summary>消耗灵魂之声的载荷（绝峰 / 爆裂）愿意等窗的上限：比普通载荷宽，但不到一整个复唱周期。</summary>
     public const long SoulVoiceHorizonMs = 45_000;
 
+    /// <summary>攒充能的载荷愿意等窗的上限：充能没满时复唱照走，等久一点不亏。</summary>
+    public const long ChargeHorizonMs = 20_000;
+
     /// <summary>这一发此刻要不要压着不打。</summary>
     public static bool ShouldHold(in PlannerState state, in BardActionSpec spec)
     {
@@ -48,6 +51,12 @@ public static class BardWindowHold
         var (active, _, toNext) = DirectiveFeatures.PartyWindow(state.NowMs);
         if (active)
             return false;
+
+        // 攒充能的载荷（碎心 / 死亡箭雨）在窗前只攒不交：复唱是充能制，没满层时"攒"的同时复唱照走，
+        // 不浪费；等窗一开三部曲一起进窗。窗外打出去只是提前把充能花掉，窗里就只剩一发。
+        // 上限 `ChargeHorizonMs` 与普通载荷的 15 秒不同：充能仍在流转，等得久一点不亏。
+        if (IsChargeBanked(in state, spec) && toNext > 0 && toNext <= ChargeHorizonMs)
+            return true;
 
         // 资源型载荷（绝峰 / 爆裂）多一条：灵魂之声没封顶就等窗，但只在窗前的半分钟内等。
         // 灵魂之声攒到 100 就没有去处，所以"等"的代价上限只是这几发晚一会儿；而打在窗外等于白丢三重增伤
@@ -74,4 +83,20 @@ public static class BardWindowHold
     private static bool IsSoulVoiceLoaded(int actionId) =>
         actionId == (int)BardActions.Of(BardAction.ApexArrow).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.BlastArrow).CanonicalId;
+
+    // 充能制载荷（碎心 / 死亡箭雨共用一个复唱组）：未满层时才值得攒，满层复唱已停。
+    private static bool IsChargeBanked(in PlannerState state, in BardActionSpec spec)
+    {
+        if (spec.ActionId != (int)BardActions.Of(BardAction.HeartbreakShot).CanonicalId
+            && spec.ActionId != (int)BardActions.Of(BardAction.RainOfDeath).CanonicalId)
+            return false;
+
+        // 读不到复唱槽 ⇒ 放行（与其余各门同一条：缺失不能被当成"还有充能"）。
+        var index = state.IndexOfRecastGroup(BardActionTable.GroupKeyOf(in spec));
+        if (index < 0)
+            return false;
+
+        var slot = state.RecastGroups[index];
+        return slot.Charges < slot.MaxCharges;
+    }
 }

@@ -52,4 +52,42 @@ public sealed class BardWindowHoldTests
 
         Assert.Equal(expected, BardWindowHold.ShouldHold(in state, spec!));
     }
+
+    // 攒充能那一档：充值没满时"攒"的同时复唱照走，所以窗前 20 秒就不交；
+    // 满层之后复唱停了，再攒是白丢，所以落回普通载荷的 15 秒视界。
+    [Theory]
+    [InlineData(107_000L, 1, true)]    // 距窗 18 秒、1/3 层：攒
+    [InlineData(107_000L, 3, false)]   // 距窗 18 秒但满层：不攒（视界外）
+    [InlineData(100_000L, 1, false)]   // 距窗 25 秒：超出 20 秒视界
+    public void BanksChargesOnlyWhileTheyCanStillRecharge(long nowMs, int charges, bool expected)
+    {
+        var spec = BardActionTable.Find((int)BardActions.Of(BardAction.HeartbreakShot).CanonicalId)!;
+        var state = StateWithCharges(in spec, nowMs, charges);
+
+        Assert.Equal(expected, BardWindowHold.ShouldHold(in state, spec));
+    }
+
+    [Fact]
+    public void FillerDoesNotBankCharges()
+    {
+        var spec = BardActionTable.Find((int)BardActions.Of(BardAction.BurstShot).CanonicalId)!;
+        var state = StateWithCharges(in spec, 107_000L, 2);
+
+        Assert.False(BardWindowHold.ShouldHold(in state, spec));
+    }
+
+    private static PlannerState StateWithCharges(in BardActionSpec spec, long nowMs, int charges)
+    {
+        var state = new PlannerState { NowMs = nowMs, RecastGroupCount = 1 };
+        state.RecastGroups[0] = new PlanRecastSlot
+        {
+            GroupKey = BardActionTable.GroupKeyOf(in spec),
+            Charges = (byte)charges,
+            MaxCharges = 3,
+            PerChargeMs = 15_000,
+            NextChargeAtMs = nowMs + 5_000,
+            Stamp = PlanFactStamp.Observed
+        };
+        return state;
+    }
 }
