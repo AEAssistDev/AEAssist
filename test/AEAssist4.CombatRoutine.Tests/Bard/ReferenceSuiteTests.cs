@@ -75,7 +75,13 @@ public class ReferenceSuiteTests
     // KPI 回归 14 → 13（lindwurm `buff-covered-gcds` 28 → 29 转 PASS），`burst-window-actions`
     // 7/15/11 → 6/15/11，`dot-clip-per-min` lindwurm 不变、m2s 7.53 → 8.24（仍 PASS），
     // 这一格 29 322.30 → 29 461.71（+0.48 %：一格 GCD 从轻续期换成重填充）。
-    private const double SelectionAggregateBaseline = 29461.71;
+    // 2026-11-10 凌晨（第 15 轮）：单条 DoT 不许提前重铺，到期才补（`GreedyCandidates` 的
+    // `singleDotRefresh` 判据，读 `BardDotRefreshGate.DotRemaining`）。位亮着时 L1 会为快照在还剩
+    // 十几秒时单补一条：这条的整段作废，两条的相位被拉开超过一个 GCD，之后安全层只能单补。
+    // `burst-window-actions` 6/15/11 → 5/15/11 且 m2s `buff-covered-gcds` 29 → PASS；
+    // 代价是 m1s `dot-snapshot-net` 621.66 → 555.63（跌破 610.7，新红一条），窗内那几次提前续期
+    // 确实换到了更高的倍率。回归条数仍是 13，这一格 29 461.71 → 29 503.36（+0.14 %）。
+    private const double SelectionAggregateBaseline = 29503.36;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

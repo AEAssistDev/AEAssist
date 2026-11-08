@@ -157,6 +157,38 @@ public static class BardDotRefreshGate
     /// 那一段时，它省下的那一格 GCD 才是净赚。`ShouldOffer` 判"值不值得续"，这一个判"合并划不划算"。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 这一发要挂的**那一条**目标侧 DoT 在目标身上还剩多少毫秒。
+    ///
+    /// <para>
+    /// 没挂着 / 已经掉了返回 0（调用方按"到期"处理，即"这一发是在补缺口"），
+    /// 目标不在帧里返回 -1（调用方当作"读不到"，不要据此剪掉候选）。
+    /// 单条 DoT 的提前重铺会同时付出 clip 与相位错位的代价，判据需要这个读数；
+    /// 伶牙俐齿要挂两条，用 <see cref="AllDotsWithin"/>。
+    /// </para>
+    /// </summary>
+    public static long DotRemaining(in PlannerState state, BardActionSpec spec, PlanTargetId target)
+    {
+        var enemyIndex = state.IndexOfEnemy(target);
+        if (enemyIndex < 0)
+            return -1;
+
+        foreach (var status in spec.AppliedStatuses)
+        {
+            if (status.Side != StatusSideTarget || status.PotencyPerTick <= 0f)
+                continue;
+
+            var slotIndex = IndexOfEnemyStatus(in state, enemyIndex, status.StatusId);
+            if (slotIndex < 0)
+                return 0;
+
+            var slot = state.Enemies[enemyIndex].Statuses[slotIndex];
+            return slot.IsActiveAt(state.NowMs) ? slot.RemainingAtMs(state.NowMs) : 0;
+        }
+
+        return -1;
+    }
+
     public static bool AllDotsWithin(
         in PlannerState state, BardActionSpec spec, PlanTargetId target, long windowMs)
     {

@@ -92,6 +92,14 @@ public static class GreedyCandidates
 
             var skippedByBit = verdict is BardDirectiveVerdict.Skip && !safetyForced && !songExempt;
 
+            // **单条 DoT 不许提前重铺**（2026-11-09 第 15 轮）：位亮着时 L1 也会为了快照在还剩十几秒时
+            // 单独补一条，代价有两条——这条的整段存量作废（`dot-clip-per-min`），两条的相位被拉开
+            // 超过一个 GCD，之后安全层只能单补、伶牙俐齿再也凑不齐（`burst-window-actions` 每窗欠一发）。
+            // 参考诗人是"每 45 秒一发伶牙俐齿、单补只在首次施加"（`dot-casts` 期望 9.7 / 1.15 / 1.15）。
+            // 所以单补只在**这一条真的到期**时留在域里（判据在敌人循环里按目标读剩余）；
+            // 想让整对重置只能用伶牙俐齿——两条一起刷新，相位天然对齐。
+            var singleDotRefresh = catalog is BardAction.CausticBite or BardAction.Stormbite;
+
             if (skippedByBit && !dotExempt)
                 continue;
             var isFire = verdict is BardDirectiveVerdict.Fire;
@@ -143,6 +151,11 @@ public static class GreedyCandidates
                         && !(BardDotRefreshGate.ShouldOffer(in state, spec, state.Enemies[enemy].Identity)
                              && BardDotRefreshGate.AllDotsWithin(
                                  in state, spec, state.Enemies[enemy].Identity, SnapshotMergeWindowMs)))
+                        continue;
+
+                    if (singleDotRefresh && !safetyForced
+                        && BardDotRefreshGate.DotRemaining(
+                               in state, spec, state.Enemies[enemy].Identity) > BardDotRefreshGate.RefreshDeadlineMs)
                         continue;
 
                     total += Emit(
