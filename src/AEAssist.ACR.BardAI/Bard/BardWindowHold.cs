@@ -36,6 +36,9 @@ public static class BardWindowHold
     /// <summary>愿意为增伤窗等的上限（毫秒）。超过它就不等，直接用。</summary>
     public const long HorizonMs = 15_000;
 
+    /// <summary>消耗灵魂之声的载荷（绝峰 / 爆裂）愿意等窗的上限：比普通载荷宽，但不到一整个复唱周期。</summary>
+    public const long SoulVoiceHorizonMs = 45_000;
+
     /// <summary>这一发此刻要不要压着不打。</summary>
     public static bool ShouldHold(in PlannerState state, in BardActionSpec spec)
     {
@@ -45,6 +48,16 @@ public static class BardWindowHold
         var (active, _, toNext) = DirectiveFeatures.PartyWindow(state.NowMs);
         if (active)
             return false;
+
+        // 资源型载荷（绝峰 / 爆裂）多一条：灵魂之声没封顶就等窗，但只在窗前的半分钟内等。
+        // 灵魂之声攒到 100 就没有去处，所以"等"的代价上限只是这几发晚一会儿；而打在窗外等于白丢三重增伤
+        // （窗口每 120 秒一次）。整段等会把"窗里灵魂之声还不够 80"的那几发直接等没（实测
+        // `buff-covered-gcds` 28 vs 29.45），所以留 `SoulVoiceHorizonMs` 这段上限。
+        // 这一条与 §8.2 删掉的"绝峰只在窗里"不同：那条没有溢出出口，攒满之后仍然压着不打。
+        if (IsSoulVoiceLoaded(spec.ActionId)
+            && toNext > 0 && toNext <= SoulVoiceHorizonMs
+            && BardMechanics.GaugeOf(in state, PlanGaugeField.SoulVoice) < BardMechanics.MaxSoulVoice)
+            return true;
 
         return toNext > 0 && toNext <= HorizonMs;
     }
@@ -56,4 +69,9 @@ public static class BardWindowHold
         || actionId == (int)BardActions.Of(BardAction.Sidewinder).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.HeartbreakShot).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.RainOfDeath).CanonicalId;
+
+    // 消耗灵魂之声的载荷：攒得越满打出去越值，所以它们比其它载荷更能等（上限见 `BardWindowHold` 注释）。
+    private static bool IsSoulVoiceLoaded(int actionId) =>
+        actionId == (int)BardActions.Of(BardAction.ApexArrow).CanonicalId
+        || actionId == (int)BardActions.Of(BardAction.BlastArrow).CanonicalId;
 }

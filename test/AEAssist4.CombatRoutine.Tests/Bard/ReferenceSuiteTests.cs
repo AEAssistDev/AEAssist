@@ -64,7 +64,12 @@ public class ReferenceSuiteTests
     // KPI：`burst-window-actions` 14/23/22 → 9/14/18、`own-buff-align-share` 0.59/0.54/0.58 → 0.71/0.68/0.61，
     // 回归 19 → 18；代价是整场期望伤害 −0.38 %（29 574.03 → 29 462.74）——把载荷从窗外挪进窗内，
     // 窗口里的 GCD 更贵、总 GCD 不变，所以是"重排"不是"多打"。
-    private const double SelectionAggregateBaseline = 29462.74;
+    // 再接一步：灵魂之声没封顶时，绝峰箭与爆裂箭的等待上限放宽到窗前的 45 秒（`SoulVoiceHorizonMs`）。
+    // 这两发的伤害随灵魂之声线性走，攒满 100 点封顶，所以"窗前等半分钟"只花时间不花资源；
+    // KPI 回归 18 → 17、`own-buff-align-share` 三条全部转 PASS，`burst-window-actions` 9/14/18 → 7/15/12，
+    // 共付 −0.48 %（29 462.74 → 29 322.30）。整周期等待的版本回归 16 但聚合 29 082.91（−1.29 %），
+    // 30 秒的版本回归 17、聚合 29 322.30 同这一版，取 45 秒是为了让"窗里灵魂之声还不够 80"的那几发仍能提前打。
+    private const double SelectionAggregateBaseline = 29322.30;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

@@ -13,24 +13,40 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// <para>
 /// 这条规则的价值全在"界限"上：压得早（离窗还远）等于白丢一发，压得晚（窗已经开了）等于不压。
 /// 所以测试钉的是**边界两侧**，不是某个中间值：支援窗每 120 秒在 [5s, 25s) 开，
-/// 于是 "13 秒后开窗" 要压、"20 秒后开窗" 不压、"窗内" 不压、填充动作任何时候都不压。
+/// 于是 "13 秒后开窗" 要压、"20 秒后开窗" 只有灵魂之声没满的绝峰/爆裂还等、"窗内" 不压、
+/// 填充动作任何时候都不压。
+/// </para>
+/// <para>
+/// 灵魂之声那一条是 §4.3 的一半：绝峰箭的伤害随灵魂之声线性走，攒满 100 点才封顶，
+/// 所以"窗前的半分钟"里它比其他载荷更能等；但等过 45 秒就会把"这一发本来能打"拖没，
+/// 30 秒与整周期的两个版本都实测过（整周期让聚合 −1.29%）。
 /// </para>
 /// </summary>
 public sealed class BardWindowHoldTests
 {
+    private const int FullSoulVoice = 100;
+
     [Theory]
-    [InlineData(BardAction.ApexArrow, 112_000L, true)]    // 距下次开窗 13 秒：压
-    [InlineData(BardAction.ApexArrow, 105_000L, false)]   // 距下次开窗 20 秒：不压
-    [InlineData(BardAction.ApexArrow, 10_000L, false)]    // 支援窗内：不压
-    [InlineData(BardAction.BlastArrow, 112_000L, true)]
-    [InlineData(BardAction.Sidewinder, 112_000L, true)]
-    [InlineData(BardAction.HeartbreakShot, 112_000L, true)]
-    [InlineData(BardAction.RainOfDeath, 112_000L, true)]
-    [InlineData(BardAction.BurstShot, 112_000L, false)]   // 填充不等窗
-    [InlineData(BardAction.CausticBite, 112_000L, false)] // DoT 维持不等窗（等它就白丢跳数）
-    public void HoldsOnlyTheLoadAndOnlyInTheLastStretch(BardAction action, long nowMs, bool expected)
+    [InlineData(BardAction.ApexArrow, 112_000L, 0, true)]      // 距开窗 13 秒：压
+    [InlineData(BardAction.ApexArrow, 105_000L, 0, true)]      // 距开窗 20 秒：灵魂之声没满也压
+    [InlineData(BardAction.ApexArrow, 105_000L, FullSoulVoice, false)] // 封顶了就不等
+    [InlineData(BardAction.ApexArrow, 70_000L, 0, false)]      // 距开窗 55 秒：超过灵魂之声那道上限
+    [InlineData(BardAction.ApexArrow, 10_000L, 0, false)]      // 支援窗内：不压
+    [InlineData(BardAction.BlastArrow, 112_000L, 0, true)]
+    [InlineData(BardAction.BlastArrow, 105_000L, 0, true)]
+    [InlineData(BardAction.Sidewinder, 112_000L, 0, true)]
+    [InlineData(BardAction.Sidewinder, 105_000L, 0, false)]    // 普通载荷只等 15 秒
+    [InlineData(BardAction.HeartbreakShot, 112_000L, 0, true)]
+    [InlineData(BardAction.RainOfDeath, 112_000L, 0, true)]
+    [InlineData(BardAction.BurstShot, 112_000L, 0, false)]     // 填充不等窗
+    [InlineData(BardAction.CausticBite, 112_000L, 0, false)]   // DoT 维持不等窗（等它就白丢跳数）
+    public void HoldsOnlyTheLoadAndOnlyInTheLastStretch(
+        BardAction action, long nowMs, int soulVoice, bool expected)
     {
         var state = new PlannerState { NowMs = nowMs };
+        Assert.True(state.SetGauge(
+            PlanGaugeField.SoulVoice, soulVoice, 0, PlanFactStamp.Observed));
+
         var spec = BardActionTable.Find((int)BardActions.Of(action).CanonicalId);
         Assert.NotNull(spec);
 
