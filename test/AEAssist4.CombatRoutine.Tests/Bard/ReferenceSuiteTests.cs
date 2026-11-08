@@ -59,7 +59,12 @@ public class ReferenceSuiteTests
     // 0 → 2 发（起手 15.1 秒 + 138.0 秒），KPI 的 `burst-window-actions` 18/25/25 → 14/23/22、
     // `own-buff-align-share` 0.45/0.40/0.42 → 0.59/0.54/0.58，回归条数 19（不变）而 PASS 38 → 39；
     // 这一格 28 903.80 → 29 574.03（+2.3 %，每发 640 顶掉 220 的填充）。
-    private const double SelectionAggregateBaseline = 29574.03;
+    // 2026-11-09 深夜：增伤窗前的短蓄（`BardWindowHold`，只压绝峰/爆破/碎心/侧风/死亡箭雨，≤15 秒）。
+    // 窗口相位取队友支援窗的固定 120 秒周期（5–25 秒），不是"下一个爆发键的复唱"（那个读数在用掉之前是 unknown）。
+    // KPI：`burst-window-actions` 14/23/22 → 9/14/18、`own-buff-align-share` 0.59/0.54/0.58 → 0.71/0.68/0.61，
+    // 回归 19 → 18；代价是整场期望伤害 −0.38 %（29 574.03 → 29 462.74）——把载荷从窗外挪进窗内，
+    // 窗口里的 GCD 更贵、总 GCD 不变，所以是"重排"不是"多打"。
+    private const double SelectionAggregateBaseline = 29462.74;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

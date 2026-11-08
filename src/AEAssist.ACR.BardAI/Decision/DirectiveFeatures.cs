@@ -225,7 +225,7 @@ public static class DirectiveFeatures
     }
 
     // 队友团辅的固定相位（brief 决策 2/6 的无轴口径）：每 120 秒的 [5s, 25s) 增伤。
-    private static (bool Active, long UntilMs, long ToNextMs) PartyWindow(long nowMs)
+    internal static (bool Active, long UntilMs, long ToNextMs) PartyWindow(long nowMs)
     {
         var phase = nowMs - PartyBuffStartMs;
         var offset = phase % PartyBuffCycleMs;

@@ -102,6 +102,12 @@ public static class GreedyCandidates
             if (!BardSongCutGate.ShouldOffer(in state, spec))
                 continue;
 
+            // **增伤窗前的短蓄**（≤15 秒）：L1 的单步估值看不见"十秒后同一发会多出三重增伤"，
+            // 于是载荷总落在窗外（`burst-window-actions` 14/23/22 vs 参考 1.6/2.15/5.05）。
+            // 判据与代价上限见 `BardWindowHold`：只压载荷、只压窗前的最后一小段。
+            if (BardWindowHold.ShouldHold(in state, spec))
+                continue;
+
             // 资源/时机门（爆发锚、诗心、碎心充能、绝峰灵魂之声、DoT 续期）已全部删除（2026-11-08，用户 m00065
             // "非安全的门交给 AI 学"）：这些"存量够不够"的判断交给 L1 的即时收益与 L2 的位。
 
