@@ -28,6 +28,12 @@ public static class GreedyCandidates
     public const int Capacity = BardActions.SlotCapacity * PlanCapacity.Enemies;
 
     /// <summary>
+    /// 豁免进来的伶牙俐齿还要求两条 DoT 都落在这条线以内：此时合并重铺最多白丢 6×2 秒，
+    /// 而它省下的那一格 GCD 是确定的。阈值是被 clip 读数逼出来的（见 `Collect` 里的注释）。
+    /// </summary>
+    private const long SnapshotMergeWindowMs = 6_000;
+
+    /// <summary>
     /// 收集当前帧某一车道的候选，返回写入条数；<paramref name="truncated"/> 表示域比缓冲区大。
     /// </summary>
     /// <param name="forcedRefresh">
@@ -77,7 +83,16 @@ public static class GreedyCandidates
             // 驱动，位仍然可以把它升成 Fire（抢先、免估值），只是不能再把它关掉。
             var songExempt = BardSongCycle.TryTargetSong(in spec, out _);
 
-            if (verdict is BardDirectiveVerdict.Skip && !safetyForced && !songExempt)
+            // **伶牙俐齿的"快照增益"豁免**：`DotRefresh` 位常灭时它连候选都不是，于是窗内的合并重铺
+            // 一次都不会发生（KPI `burst-window-actions` 的 iron-jaws 项每窗都欠 1）。但无条件豁免
+            // 也不行——实测 clip 会冲到 21–35（参考 10.7），因为它是把两条 DoT 剩下的整段都作废。
+            // 所以只在 `BardDotRefreshGate` 判定"新快照倍率显著高于旧倍率"（> 1.216×）的那一格放行，
+            // 判据与它自己的文档同源，不另写一份。
+            var dotExempt = catalog == BardAction.IronJaws;
+
+            var skippedByBit = verdict is BardDirectiveVerdict.Skip && !safetyForced && !songExempt;
+
+            if (skippedByBit && !dotExempt)
                 continue;
             var isFire = verdict is BardDirectiveVerdict.Fire;
 
@@ -118,6 +133,16 @@ public static class GreedyCandidates
                 for (var enemy = 0; enemy < enemyCount; enemy++)
                 {
                     if (!state.Enemies[enemy].IsUsed)
+                        continue;
+
+                    // 豁免进来的伶牙俐齿还要过两道判据：这一发确实在升级快照（`BardDotRefreshGate`），
+                    // 且两条 DoT 都已进入"快要重铺"的那一段（≤ 6 秒）。后者是 clip 的闸门：
+                    // 只要其中一条还很新，合并重铺就是把它的整段存量作废（实测只放前者时
+                    // `dot-clip-per-min[caustic]` 9.3 → 13.0，参考 10.7）。
+                    if (skippedByBit
+                        && !(BardDotRefreshGate.ShouldOffer(in state, spec, state.Enemies[enemy].Identity)
+                             && BardDotRefreshGate.AllDotsWithin(
+                                 in state, spec, state.Enemies[enemy].Identity, SnapshotMergeWindowMs)))
                         continue;
 
                     total += Emit(

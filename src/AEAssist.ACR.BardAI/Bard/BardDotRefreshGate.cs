@@ -150,6 +150,40 @@ public static class BardDotRefreshGate
     }
 
     /// <summary>
+    /// 这一发要挂的**每一条**目标侧 DoT 都还挂着、而且剩余都不超过 <paramref name="windowMs"/>。
+    ///
+    /// <para>
+    /// 合并重铺（伶牙俐齿）的代价是"两条 DoT 的剩余整段作废"，所以只有当两条都已进入快要重铺的
+    /// 那一段时，它省下的那一格 GCD 才是净赚。`ShouldOffer` 判"值不值得续"，这一个判"合并划不划算"。
+    /// </para>
+    /// </summary>
+    public static bool AllDotsWithin(
+        in PlannerState state, BardActionSpec spec, PlanTargetId target, long windowMs)
+    {
+        var enemyIndex = state.IndexOfEnemy(target);
+        if (enemyIndex < 0)
+            return false;
+
+        var anyDotStatus = false;
+        foreach (var status in spec.AppliedStatuses)
+        {
+            if (status.Side != StatusSideTarget || status.PotencyPerTick <= 0f)
+                continue;
+
+            anyDotStatus = true;
+            var slotIndex = IndexOfEnemyStatus(in state, enemyIndex, status.StatusId);
+            if (slotIndex < 0)
+                return false;
+
+            var slot = state.Enemies[enemyIndex].Statuses[slotIndex];
+            if (!slot.IsActiveAt(state.NowMs) || slot.RemainingAtMs(state.NowMs) > windowMs)
+                return false;
+        }
+
+        return anyDotStatus;
+    }
+
+    /// <summary>
     /// 新快照是否值得顶上旧快照。旧快照未锁定时**不能判**——"读不到"与"锁到 1.0"是两回事
     /// （见 <see cref="PlanDotSnapshot.UnknownMilli"/> 的文档），拿不准就放行，让估值去算。
     /// </summary>
