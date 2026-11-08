@@ -70,12 +70,19 @@ public sealed class BardDirectiveGroupTests
     }
 
     // 每个组至少一个成员，且三个歌 id 各自反查回自己那位（`GroupOf` 是动作 → 位的唯一入口）。
+    // 第 8 位是例外：共鸣箭已退休、不受 L2 管（proc 类合法即打恒优），位号只为位向量稳定而保留。
     [Fact]
     public void EveryGroupOwnsAtLeastOneMemberAndTheSongsReverseCleanly()
     {
         for (var group = 1; group <= BardDirective.BitCount; group++)
         {
             var value = (BardDirectiveGroup)group;
+            if (value is BardDirectiveGroup.Resonant)
+            {
+                Assert.True(BardDirectiveGroups.MembersOf(value).IsEmpty, "the retired slot must stay empty");
+                continue;
+            }
+
             Assert.False(BardDirectiveGroups.MembersOf(value).IsEmpty, $"{value} has no member action");
 
             foreach (var actionId in BardDirectiveGroups.MembersOf(value))
@@ -86,5 +93,8 @@ public sealed class BardDirectiveGroupTests
         Assert.Equal(BardDirectiveGroup.SongArmy, BardDirectiveGroups.GroupOf(116));
         Assert.Equal(BardDirectiveGroup.SongMinuet, BardDirectiveGroups.GroupOf(3559));
         Assert.Equal(BardDirectiveGroup.None, BardDirectiveGroups.GroupOf(3562));
+        // 共鸣箭现在由 L1 排序：`Judge` 对 `None` 放行，位灭了也照打。
+        Assert.Equal(BardDirectiveGroup.None, BardDirectiveGroups.GroupOf(36976));
+        Assert.Equal(BardDirectiveVerdict.Allow, DirectiveApplier.Judge(BardDirective.Empty, 36976));
     }
 }

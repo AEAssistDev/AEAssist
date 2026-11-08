@@ -46,7 +46,11 @@ public enum BardDirectiveGroup : byte
     /// <summary>死亡箭雨与碎心箭（共用三层充能）。</summary>
     Bloodletter = 7,
 
-    /// <summary>共鸣箭（诗心 proc 的出口）。</summary>
+    /// <summary>
+    /// 第 8 位：**已退休**（原"共鸣箭"）。共鸣箭只有`纷乱箭`给的 30 秒 proc，合法即打恒优于任何填充，
+    /// 没有可学的时机问题；让它走 L2 的结果是"位不亮就整场 0 发"（150 秒实测 0 次，参考 1.5 次/分钟）。
+    /// 位号留着不改：位向量是跨版本契约，抽掉中间一位会把后面所有位整体错位。
+    /// </summary>
     Resonant = 8,
 
     /// <summary>九天连箭（15 秒固定复唱的高威力能力技）。</summary>

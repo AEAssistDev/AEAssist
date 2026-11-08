@@ -58,7 +58,7 @@ internal static class WindowOptionCommand
     private static readonly BardDirectiveGroup[] ProbeGroups =
     [
         BardDirectiveGroup.Apex,
-        BardDirectiveGroup.Resonant,
+        // 第 8 位（原共鸣箭）已退休、没有成员，不再参与蓄力标定。
         BardDirectiveGroup.Bloodletter,
         BardDirectiveGroup.PitchPerfect,
         BardDirectiveGroup.Empyreal,

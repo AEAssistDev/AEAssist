@@ -22,10 +22,15 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// 而"唱哪首"由 `BardSongCutGate` 的周期顺序替它回答。拆开之后这个问题回到学习层，
 /// 代价是位宽从 10 变 12（见 <see cref="BardDirective.BitCount"/>）。
 /// </para>
+/// <para>
+/// **第 8 位（原共鸣箭）已退休、没有成员**：proc 类动作（共鸣箭、尾声）合法即打恒优于任何填充，
+/// 没有可学的时机问题，交给 L1 的精确收益排序；让它们走 L2 只会得到"位不亮就整场不打"。
+/// 位号不抽掉，是因为位向量与入包策略文件都按位号解释。
+/// </para>
 /// </summary>
 public static class BardDirectiveGroups
 {
-    /// <summary>一组的组成员（规范 id，升序）。空组返回空 span。</summary>
+    /// <summary>一组的组成员（规范 id，升序）。空组返回空 span（目前只有退休的第 8 位）。</summary>
     public static ReadOnlySpan<int> MembersOf(BardDirectiveGroup group) => group switch
     {
         // 猛者强击 / 战斗之声：队伍增伤，零直接威力。
@@ -44,7 +49,8 @@ public static class BardDirectiveGroups
         BardDirectiveGroup.PitchPerfect => [7404],
         // 死亡箭雨 / 碎心箭：共用三层充能。
         BardDirectiveGroup.Bloodletter => [117, 36975],
-        BardDirectiveGroup.Resonant => [36976],
+        // 退休位：共鸣箭（36976）不再受 L2 管，见类型注释。
+        BardDirectiveGroup.Resonant => [],
         BardDirectiveGroup.Empyreal => [3558],
         BardDirectiveGroup.DotRefresh => [3560],
         _ => [],
@@ -86,7 +92,6 @@ public static class BardDirectiveGroups
         16496 or 25784 => BardDirectiveGroup.Apex,
         7404 => BardDirectiveGroup.PitchPerfect,
         117 or 36975 => BardDirectiveGroup.Bloodletter,
-        36976 => BardDirectiveGroup.Resonant,
         3558 => BardDirectiveGroup.Empyreal,
         3560 => BardDirectiveGroup.DotRefresh,
         _ => BardDirectiveGroup.None,

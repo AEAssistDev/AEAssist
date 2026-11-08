@@ -55,7 +55,11 @@ public class ReferenceSuiteTests
     //（`dot-clip-per-min` 三场 14.4 / 28.2 / 16.2 → 9.3 / 14.2 / 8.8 s/min，全部从 REGRESSION 转 PASS，
     // 其中 m2s 8.8 vs 参考 8.8 持平、m1s 14.2 vs 10.8 仍是 BELOW-MEAN）换掉的是部分相位对齐：
     // 五场聚合 29 090.84 → 28 903.80（−0.64 %）。对齐窗口试过 8 / 11 / 12 / 20 秒，KPI 都退化，故不保留。
-    private const double SelectionAggregateBaseline = 28903.80;
+    // 2026-11-09 夜：第 8 位（原共鸣箭）退休——共鸣箭改走 L1 排序，位灭了也照打。150 秒 trace 里
+    // 0 → 2 发（起手 15.1 秒 + 138.0 秒），KPI 的 `burst-window-actions` 18/25/25 → 14/23/22、
+    // `own-buff-align-share` 0.45/0.40/0.42 → 0.59/0.54/0.58，回归条数 19（不变）而 PASS 38 → 39；
+    // 这一格 28 903.80 → 29 574.03（+2.3 %，每发 640 顶掉 220 的填充）。
+    private const double SelectionAggregateBaseline = 29574.03;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 
