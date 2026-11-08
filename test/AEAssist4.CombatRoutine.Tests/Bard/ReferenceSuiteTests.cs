@@ -86,7 +86,10 @@ public class ReferenceSuiteTests
     // 3863 一路在窗外被返场余音花掉，KPI 窗里就少一发 640。等窗之后 `burst-window-actions`
     // 5/10/10 → 6/10/9、m2s `buff-covered-gcds` 29 → PASS，`below-mean` 3 → 1，
     // 这一格 29 503.36 → 29 743.75（+0.81 %）。
-    private const double SelectionAggregateBaseline = 29743.75;
+    // 2026-11-10 凌晨（第 20 轮）：充能已满（复唱停了）的碎心 / 死亡箭雨不再为窗前的短蓄压着，
+    // 窗外直接交出去让它重新转起来（`BardWindowHold.IsChargeFull`）。KPI 13 条一位不变，
+    // 只有这一格 29 743.75 → 29 749.78（+0.02 %：多发了一发本该压到窗里的碎心）。
+    private const double SelectionAggregateBaseline = 29749.78;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

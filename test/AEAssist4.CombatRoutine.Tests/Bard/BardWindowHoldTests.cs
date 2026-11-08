@@ -62,6 +62,8 @@ public sealed class BardWindowHoldTests
     [InlineData(107_000L, 1, true)]    // 距窗 18 秒、1/3 层：攒
     [InlineData(107_000L, 3, false)]   // 距窗 18 秒但满层：不攒（视界外）
     [InlineData(100_000L, 1, false)]   // 距窗 25 秒：超出 20 秒视界
+    [InlineData(112_000L, 2, true)]    // 距窗 13 秒、2/3 层：仍在攒
+    [InlineData(112_000L, 3, false)]   // 距窗 13 秒但满层：复唱已停，压着只是白丢一发
     public void BanksChargesOnlyWhileTheyCanStillRecharge(long nowMs, int charges, bool expected)
     {
         var spec = BardActionTable.Find((int)BardActions.Of(BardAction.HeartbreakShot).CanonicalId)!;

@@ -58,6 +58,12 @@ public static class BardWindowHold
         if (IsChargeBanked(in state, spec) && toNext > 0 && toNext <= ChargeHorizonMs)
             return true;
 
+        // **满层的充能载荷不压**：复唱是充能制，满层之后复唱已经停，再压着等窗只是白丢一发——
+        // 窗外交出去至少还能让它重新转起来，窗里照样可能再攒出一发。
+        // 读不到复唱槽时不算满层（缺失不当成"还有充能"，也不当成"已经停了"），照旧按普通载荷等。
+        if (IsChargeBased(spec.ActionId) && IsChargeFull(in state, spec))
+            return false;
+
         // 资源型载荷（绝峰 / 爆裂）多一条：灵魂之声没封顶就等窗，但只在窗前的半分钟内等。
         // 灵魂之声攒到 100 就没有去处，所以"等"的代价上限只是这几发晚一会儿；而打在窗外等于白丢三重增伤
         // （窗口每 120 秒一次）。整段等会把"窗里灵魂之声还不够 80"的那几发直接等没（实测
@@ -93,10 +99,24 @@ public static class BardWindowHold
         || actionId == (int)BardActions.Of(BardAction.BlastArrow).CanonicalId;
 
     // 充能制载荷（碎心 / 死亡箭雨共用一个复唱组）：未满层时才值得攒，满层复唱已停。
+    private static bool IsChargeBased(int actionId) =>
+        actionId == (int)BardActions.Of(BardAction.HeartbreakShot).CanonicalId
+        || actionId == (int)BardActions.Of(BardAction.RainOfDeath).CanonicalId;
+
+    // 充能已满（复唱停了）。读不到复唱槽返回 false——缺失既不当成"还有充能"，也不当成"已经停了"。
+    private static bool IsChargeFull(in PlannerState state, in BardActionSpec spec)
+    {
+        var index = state.IndexOfRecastGroup(BardActionTable.GroupKeyOf(in spec));
+        if (index < 0)
+            return false;
+
+        var slot = state.RecastGroups[index];
+        return slot.Charges >= slot.MaxCharges;
+    }
+
     private static bool IsChargeBanked(in PlannerState state, in BardActionSpec spec)
     {
-        if (spec.ActionId != (int)BardActions.Of(BardAction.HeartbreakShot).CanonicalId
-            && spec.ActionId != (int)BardActions.Of(BardAction.RainOfDeath).CanonicalId)
+        if (!IsChargeBased(spec.ActionId))
             return false;
 
         // 读不到复唱槽 ⇒ 放行（与其余各门同一条：缺失不能被当成"还有充能"）。
