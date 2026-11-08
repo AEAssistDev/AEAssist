@@ -72,12 +72,20 @@ public static class BardWindowHold
     }
 
     // 窗前的"载荷"：只有这几发值得等窗；填充与 DoT 维持不等（等它们等于白丢跳数与直伤）。
+    // 返场余音（Radiant Encore）也在这里：它是单发最重的 GCD（640/700），而 3863 由光明神给、
+    // 持续 30 秒，实际打出去的点常常比增伤窗早一到两个 GCD —— 实测它因此在 KPI 窗的边界外，
+    // 每场少算 2–3 发。等窗不花资源（3863 还在），只是把同一发挪进窗。
+    // 光明神与纷乱箭同列：它们的复唱（110 / 120 秒）比爆发窗周期（120 秒）短或等长，
+    // 到点就交必然一路往前漂（实测光明神会早到窗开前 12 秒，3863 随之在窗外被返场余音花掉）。
     private static bool IsBurstLoaded(int actionId) =>
         actionId == (int)BardActions.Of(BardAction.ApexArrow).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.BlastArrow).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.Sidewinder).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.HeartbreakShot).CanonicalId
-        || actionId == (int)BardActions.Of(BardAction.RainOfDeath).CanonicalId;
+        || actionId == (int)BardActions.Of(BardAction.RainOfDeath).CanonicalId
+        || actionId == (int)BardActions.Of(BardAction.RadiantEncore).CanonicalId
+        || actionId == (int)BardActions.Of(BardAction.RadiantFinale).CanonicalId
+        || actionId == (int)BardActions.Of(BardAction.Barrage).CanonicalId;
 
     // 消耗灵魂之声的载荷：攒得越满打出去越值，所以它们比其它载荷更能等（上限见 `BardWindowHold` 注释）。
     private static bool IsSoulVoiceLoaded(int actionId) =>

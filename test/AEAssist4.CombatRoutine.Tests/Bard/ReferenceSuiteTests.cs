@@ -81,7 +81,12 @@ public class ReferenceSuiteTests
     // `burst-window-actions` 6/15/11 → 5/15/11 且 m2s `buff-covered-gcds` 29 → PASS；
     // 代价是 m1s `dot-snapshot-net` 621.66 → 555.63（跌破 610.7，新红一条），窗内那几次提前续期
     // 确实换到了更高的倍率。回归条数仍是 13，这一格 29 461.71 → 29 503.36（+0.14 %）。
-    private const double SelectionAggregateBaseline = 29503.36;
+    // 2026-11-10 凌晨（第 17 轮）：返场余音、光明神、纷乱箭也纳入窗前的短蓄
+    // （`BardWindowHold.IsBurstLoaded`）。实测光明神会早到窗开前 12 秒（复唱 110 秒 < 周期 120 秒），
+    // 3863 一路在窗外被返场余音花掉，KPI 窗里就少一发 640。等窗之后 `burst-window-actions`
+    // 5/10/10 → 6/10/9、m2s `buff-covered-gcds` 29 → PASS，`below-mean` 3 → 1，
+    // 这一格 29 503.36 → 29 743.75（+0.81 %）。
+    private const double SelectionAggregateBaseline = 29743.75;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

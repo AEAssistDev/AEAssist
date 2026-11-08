@@ -40,6 +40,9 @@ public sealed class BardWindowHoldTests
     [InlineData(BardAction.RainOfDeath, 112_000L, 0, true)]
     [InlineData(BardAction.BurstShot, 112_000L, 0, false)]     // 填充不等窗
     [InlineData(BardAction.CausticBite, 112_000L, 0, false)]   // DoT 维持不等窗（等它就白丢跳数）
+    [InlineData(BardAction.RadiantEncore, 112_000L, 0, true)]  // 返场余音是重 GCD：等窗
+    [InlineData(BardAction.RadiantFinale, 112_000L, 0, true)]  // 光明神复唱 110 秒，到点就交会一路往前漂
+    [InlineData(BardAction.Barrage, 112_000L, 0, true)]        // 纷乱箭同列：攒到窗里跟返场余音一起交
     public void HoldsOnlyTheLoadAndOnlyInTheLastStretch(
         BardAction action, long nowMs, int soulVoice, bool expected)
     {
