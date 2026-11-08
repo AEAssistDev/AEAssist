@@ -155,9 +155,21 @@ public class DeathRecoveryPolicyTests
             BardActions.Of(BardAction.BattleVoice).CanonicalId,
             BardActions.Of(BardAction.RadiantFinale).CanonicalId,
         };
-        Assert.Contains(
-            result.Trace,
-            entry => entry.AtMs >= 133_000 && entry.AtMs < 150_000 && burstIds.Contains(entry.ActionId));
+        // 判据是"复活之后马上把团辅重新开出来"，不是钉死某一毫秒：旧写法下界写 133 000，
+        // 那还是开窗相位前移之前的事；现在复活的 128 000 已经落在窗里，第一发团辅是 128 600。
+        // 上界取 5 秒（两个织入槽 + 一格的余量），只要"接着就开"这件事成立。
+        var revivalMs = 120_000 + DeathDurationMs;
+        var reopened = false;
+        foreach (var entry in result.Trace)
+        {
+            if (entry.AtMs >= revivalMs && entry.AtMs < revivalMs + 5_000 && burstIds.Contains(entry.ActionId))
+            {
+                reopened = true;
+                break;
+            }
+        }
+
+        Assert.True(reopened, "burst switches did not reopen right after resurrection");
     }
 
     [Fact]
