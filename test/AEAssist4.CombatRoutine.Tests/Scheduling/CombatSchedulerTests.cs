@@ -362,6 +362,26 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(0, unreadable.WeavesThatFit);
     }
 
+    // GCD 已就绪（remaining = 0）但周期仍在跑（duration = 2500）时，oGCD lane 必须关：
+    // 这一拍按 oGCD 会把下一个 GCD 推后一格，起手的猛者落点与"11.5 秒开场"都靠它
+    // （`BardRagingStrikesCoverageTests`、`BardAiOpenerCadenceTests`、`ProcScriptDerivationTests`）。
+    // 与上一条的"从未起转"对照：两者 remaining 都是 0，区分点是 duration。
+    [Fact]
+    public void AReadyGcdInsideARunningCycleClosesTheOgcdLane()
+    {
+        var scheduler = new CombatScheduler();
+
+        var ready = scheduler.CalculateWindow(State(100, gcd: 0));
+        Assert.True(ready.CanSubmitGcd, "GCD 就绪时本来就该能按下");
+        Assert.Equal(0, ready.WeavesThatFit);
+        Assert.False(ready.CanSubmitOgcd, "GCD 已就绪的周期里不许再挤 oGCD");
+
+        // 同一周期里还剩一段复唱时容量按剩余算，lane 才是开的。
+        var weaving = scheduler.CalculateWindow(State(100, gcd: 900));
+        Assert.True(weaving.WeavesThatFit > 0);
+        Assert.True(weaving.CanSubmitOgcd);
+    }
+
     [Fact]
     public void ConfirmedWeaveCountIsScopedToCurrentGcdCycle()
     {

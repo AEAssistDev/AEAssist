@@ -281,10 +281,11 @@ public sealed class CombatScheduler
         // 两个 0 必须同时成立：读不到 GCD 时 duration 报 0、remaining 报 600 哨兵，
         // 只判 duration 会误开 oGCD lane。回归网：`AnUnreadableGcdDoesNotReportTheGcdAsReady`。
         var noGcdCycle = state.GcdDurationMs <= 0 && state.GcdRemainingMs <= 0;
-        // GCD 已就绪、周期仍在跑时，oGCD 是独立一发，不受插槽容量约束：`GcdRemainingMs == 0`
-        // 表示没有 GCD 在走，打出去不挤占。按 0 算会让复活后的首步 oGCD 与 GCD lane 互相让路，
-        // 实测整段 10 秒零动作。
-        var standaloneOgcd = state.GcdDurationMs > 0 && state.GcdRemainingMs <= 0;
+        // GCD 已就绪但周期仍在跑（remaining == 0）时，`weavesThatFit` 按剩余算得 0，oGCD lane 关。
+        // 这是刻意的：此刻按 oGCD 会把下一个 GCD 推后一格，起手的猛者落点与"11.5 秒开场"都依赖这一条
+        // （`BardRagingStrikesCoverageTests`、`BardAiOpenerCadenceTests`、`ProcScriptDerivationTests`）。
+        // 曾经想在这里放行"独立一发"，实测那五条契约立刻转红，KPI 读数一位不变。
+        // 回归网：`CombatSchedulerTests.AReadyGcdInsideARunningCycleClosesTheOgcdLane`。
         // 实际可容纳插数：从动画锁清零那一刻起算，每插消耗一份锁预算，
         // 最后一插要留出"自身锁 + 延迟 + 余量"，保证 GCD 结束前放得下；预算非法视为不可插。
         var weavesThatFit = noGcdCycle ? policyMaximum
