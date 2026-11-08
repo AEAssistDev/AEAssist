@@ -144,6 +144,8 @@ dotnet run --project tools/AEAssist4.BardAI.Trainer -c Debug -p:Platform=x64 -- 
 
 ## 已落地的第三条修复（2026-11-08）：切歌"到点即唱"
 
+（注 2026-11-09：§7 Step 3 已删掉 `scheduledSong` 升 Fire 与切歌门的"必须周期下一首"判据——三首歌各自靠 Fire 位与 `BardSongValue.Delta` 竞争，位全灭时歌也照唱。本段保留作历史分析。）
+
 真机 199 秒木桩里歌轴整体后移：军神唱了 46 秒（应 34），周期里的下一首因此晚起 12 秒。原因是**到点要不要唱被交给了 L2 的 `Song` 位**——它是近零边距的抛硬币（权重 bias 量级 ±0.01），真机相位一乱就恒为 0；而切歌门（`BardSongCutGate`）只回答"还没到点"，回答不了"到点要唱"。
 
 落地：`src/AEAssist.ACR.BardAI/Decision/GreedyCandidates.cs` 在 `DirectiveApplier.Judge` 之后加一条——动作是换歌、且切歌门已放行（= 周期里的下一首且已到点）时，把它升成 `Fire`，即使 L2 位是 `Skip`：

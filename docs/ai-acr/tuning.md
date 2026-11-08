@@ -8,11 +8,11 @@
 
 | 项 | 值 |
 |---|---|
-| 形态 | 10 头线性策略（每头 34 维输入 + 1 个偏置），得分 > 0 点亮该位 |
+| 形态 | 12 头线性策略（每头 55 维输入 + 1 个偏置），得分 > 0 点亮该位 |
 | 特征 | `DirectiveFeatures.Length = 34`：23 维状态 + 11 维 Gain（10 组各取最佳 + 填充） |
 | 位 | 10 个：Party / Finale / Song / BarragePotion（Fire 组）+ Apex / PitchPerfect / Bloodletter / Resonant / Empyreal / DotRefresh（Release 组） |
 | 产物 | `src/AEAssist.ACR.BardAI/Resources/directive-policy.txt`（嵌入包，SHA256 `856D4BFF…`，与 `artifacts/two-layer/directive-policy-imitation2.txt` 逐字节相同） |
-| 格式 | 纯文本：`directive-net-v1` / `34 10` / 每行 `bias w0..w33`；`DirectiveNet.Serialize` 与 `TryParse` 逐位往返 |
+| 格式 | 纯文本：`directive-net-v1` / `55 12` / 每行 `bias w0..w54`；`DirectiveNet.Serialize` 与 `TryParse` 逐位往返 |
 
 `two-layer-train` 默认训练集是 `LearnedPolicyConstants.TrainSets`（reference、reference-101），留出集 reference-102 必须显式传入，传入时报告 `HeldOutInTraining=true` 并在 stderr 告警。报告写 `Sets`（集合与 parse 排名）、`FeatureLength`/`FeatureHash`、`ModelHash`/`DatasetHash`（SHA256，与 `Get-FileHash` 同口径）。入包模型是 imitation2 产物，其训练集由数据集分段时长核对为 reference + reference-101 各 5 拷贝；按当前代码重训哈希已不同（见 [window-hold-plan.md](window-hold-plan.md) §1 第 6 条）。
 
@@ -67,7 +67,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-s
 | `iron_jaws_safety`（`IronJawsSafetyMs`） | 2 000 ms | 用户 0–5 秒，步长 0.5 | 用少量确定性收益换尾部保护：DoT 快断档 / 爆发窗最后一刻快照将掉时，机器 / 网络 / 诗心加速的意外会让「按模型还来得及」变成真机断档；按 Selection 调它会把默认值推向 0 |
 
 - 定义：`BardSafetyPolicy.DefaultIronJawsSafetyMs`、`BardAiSettings` 的 `iron_jaws_safety` 控件（0–5 秒、步长 0.5）；秒数 → 毫秒的夹取在 `BardSafetyPolicy.ClampSafetyMs`。
-- 生效方式：**改判**。`BardTwoLayerResolver.ForcedIronJaws` 命中时直接把 L1 的选择换成伶牙俐齿并计 `IronJawsOverrides`；候选域里没有它时（禁 DoT / DoT 黑名单）这条自然失效。
+- 生效方式：**改判**。`BardTwoLayerResolver.ForcedRefresh` 命中时直接把 L1 的选择换成判据指定的动作并计 `IronJawsOverrides`；候选域里没有它时（禁 DoT / DoT 黑名单）这条自然失效。
 - 验收：不看 aggregate；看 `death-recovery` 全格、`dotUptime` 下限与断档计数。
 - 口径：调大 = 更保守，代价是少量期望伤害。
 

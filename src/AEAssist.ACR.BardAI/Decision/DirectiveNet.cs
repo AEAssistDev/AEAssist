@@ -9,7 +9,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist.ACR.BardAI.Decision;
 
 /// <summary>
-/// L2 的位策略：<see cref="DirectiveFeatures.Length"/> 维输入、10 个逻辑回归头的线性模型。
+/// L2 的位策略：<see cref="DirectiveFeatures.Length"/> 维输入、<see cref="BardDirective.BitCount"/> 个逻辑回归头的线性模型。
 ///
 /// <para>
 /// 为什么是线性而不是 MLP：位级坐标搜索已经证明"10 个二值位"这个动作空间本身够用（上限 0.93+），

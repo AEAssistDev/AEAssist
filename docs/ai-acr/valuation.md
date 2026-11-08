@@ -77,7 +77,7 @@ SwitchValue(target)     = CoverageValue(target, 45s) − CoverageValue(current, 
 - 歌时长 45 秒 = 18 个 GCD（`BardSongCoverage.SongDurationMs`）。
 - 三首歌的相对增益只有状态表那三条：贤者 +1 %、放浪神 +0.784 %、军神 +0.75 %（`BardSongCoverage.RelativeGain` 的注释与分支）。
 - 切歌时刻 **43 / 43 / 34 秒**（120 秒周期）：`BardSongSchedule.WanderersCutMs/MagesCutMs/ArmysCutMs`；提前量 = 45 秒 − 目标时长（放浪神 / 贤者 2 秒，军神 11 秒，`BardSongSchedule.CutLeadMs`）；固定循环放浪神 → 贤者 → 军神（`BardSongSchedule.Next`）。
-- **两层的用法**：这张表只用于**换歌门的结构判断**（`BardSongCutGate.ShouldOffer`，在候选域里拦掉"提前切会白烧剩余覆盖"的那一发）；"到点之后唱不唱"归 L2 的 Song 位。实测没有这道门时每 **21.3 秒**切一次歌，三首烧完会有 40 秒完全无歌。
+- **两层的用法**：这张表只用于**换歌门的结构判断**（`BardSongCutGate.ShouldOffer`，在候选域里拦掉"提前切会白烧剩余覆盖"的那一发）；"到点之后唱不唱"由 L1 的歌价值（`BardSongValue.Delta`）与 L2 的三个歌位共同决定；位全灭时歌也照唱（`GreedyCandidates` 的歌豁免）。实测没有这道门时每 **21.3 秒**切一次歌，三首烧完会有 40 秒完全无歌。
 - 边界：军神的诗心 4 %/层 GCD 加速在本通道里不建模，GCD 只有 2 500 ms 一档。
 
 # 爆发窗

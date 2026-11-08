@@ -52,9 +52,9 @@ public sealed record DirectiveTrainSet(string Set, IReadOnlyList<int> Ranks);
 /// `two-layer-train`：反事实 DAgger 训练 L2 位策略（计划 §4.2 的 T3 主回路）。
 ///
 /// <para>
-/// 每轮：对每个训练副本跑基线闭环并记录决策快照 → 均匀抽 <c>--probes</c> 个决策点、对 10 位各做一次
+/// 每轮：对每个训练副本跑基线闭环并记录决策快照 → 均匀抽 <c>--probes</c> 个决策点、对每一位各做一次
 /// "翻转 H 次决策" 的 CRN 复跑 → ΔR 超过 <c>--min-delta</c> 的探针变成标签（翻转更好=翻转值，
-/// 翻转更差=原值），权重为 |ΔR| → 用累计数据集重新拟合 10 个逻辑回归头 → 覆盖模型文件。
+/// 翻转更差=原值），权重为 |ΔR| → 用累计数据集重新拟合 <see cref="BardDirective.BitCount"/> 个逻辑回归头 → 覆盖模型文件。
 /// </para>
 /// <para>
 /// 不读参考动作（参考只作 R 的分母，与 G1 的口径不同——G1 是上界代理，本命令是自举）。退出码 2 只在
@@ -246,7 +246,7 @@ internal static class TwoLayerTrainCommand
         WriteDataset(datasetPath, samples);
         var report = new DirectiveTrainReport(
             Schema: "two-layer-train-v1",
-            Method: "反事实 DAgger：每轮基线闭环记录决策快照，均匀抽点把某一位翻转 H 次决策后同种子 CRN 复跑，ΔR 超阈值即打标签（翻转更好=翻转值/否则原值），权重 |ΔR|；10 个逻辑回归头加权交叉熵。",
+            Method: "反事实 DAgger：每轮基线闭环记录决策快照，均匀抽点把某一位翻转 H 次决策后同种子 CRN 复跑，ΔR 超阈值即打标签（翻转更好=翻转值/否则原值），权重 |ΔR|；每位一个逻辑回归头做加权交叉熵。",
             Rounds: rounds,
             Probes: probes,
             Hold: hold,
@@ -326,7 +326,7 @@ internal static class TwoLayerTrainCommand
         return balanced;
     }
 
-    /// <summary>G1 模仿：逐决策把参考推导的位图当标签，密集监督（每步 10 位）。</summary>
+    /// <summary>G1 模仿：逐决策把参考推导的位图当标签，密集监督（每步每一位）。</summary>
     private static int RunImitation(
         List<(string Set, FflogsReferenceSequence Parse)> parses,
         int epochs,
@@ -361,7 +361,7 @@ internal static class TwoLayerTrainCommand
             1, Median(ratios), calls, 0, 0, samples.Count, samples.Count, FitHash(modelText));
         var report = new DirectiveTrainReport(
             Schema: "two-layer-train-v1",
-            Method: "G1 模仿：参考推导指令在训练副本上逐决策给每位的标签（密集监督），10 个逻辑回归头加权交叉熵。",
+            Method: "G1 模仿：参考推导指令在训练副本上逐决策给每位的标签（密集监督），每位一个逻辑回归头做加权交叉熵。",
             Rounds: 1,
             Probes: probes,
             Hold: hold,

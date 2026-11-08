@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -13,7 +13,7 @@ namespace AEAssist4.BardAI.Trainer.TwoLayer;
 /// <para>
 /// G1 只在闭环评估里作上界代理（它逐决策偷看参考动作，R 到 0.98），但同一份标签可以离线蒸馏：
 /// 状态 → 位图是确定性映射，模型学它就能在不看参考的推理期复现"按时开爆发、按时续 DoT"的节奏。
-/// 与反事实 DAgger 的差别是标签密度（每步 10 位都有标签）与标签含义（模仿而非因果）。
+/// 与反事实 DAgger 的差别是标签密度（每步每一位都有标签）与标签含义（模仿而非因果）。
 /// </para>
 /// </summary>
 public sealed class TeacherDirectiveProvider

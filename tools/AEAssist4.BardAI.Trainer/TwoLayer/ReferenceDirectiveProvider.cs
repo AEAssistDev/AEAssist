@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -8,7 +8,7 @@ using AEAssist.ACR.BardAI.Bard;
 namespace AEAssist4.BardAI.Trainer.TwoLayer;
 
 /// <summary>
-/// 从参考序列推导 Directive（π₀ 的替代，标签空间只有约 10 位）。
+/// 从参考序列推导 Directive（π₀ 的替代，标签空间只有 <see cref="BardDirective.BitCount"/> 位）。
 ///
 /// <para>
 /// 在每个决策点找参考序列里"此刻该打的那一发"：先按时间游标跳过已错过的行，再在同车道里取

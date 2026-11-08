@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AEAssist.ACR.BardAI.Runtime;
@@ -99,7 +99,7 @@ internal static class TwoLayerEvalCommand
         var report = new TwoLayerEvalReport(
             Schema: "two-layer-v1",
             Directive: directiveMode is "model"
-                ? "模型位策略：DirectiveFeatures → 10 个逻辑回归头（反事实 DAgger 训练），位图直接驱动 L1。"
+                ? "模型位策略：DirectiveFeatures → 12 个逻辑回归头（反事实 DAgger 训练），位图直接驱动 L1。"
                 : directiveMode is "g1"
                 ? "G1：每个决策点从参考序列取该打的动作翻译成位图（Fire 组标 Fire；L1 选了别的释放组就标 Hold 再选，最多 4 轮），不做训练。"
                 : "G0：放行全开（Fire 全 0），L2 未接入；读数只反映 L1 的精确威力算术与不积攒口径。",

@@ -78,9 +78,9 @@
 
 本目录只接受三种事实，其余一律删掉或改写成这三种之一：
 
-1. **代码事实**：`BardDirective.BitCount = 10`（`Decision/BardDirective.cs`）；L1 的递进上限 `MaxWeavesPerCycle = 2`（`Runtime/BardTwoLayerResolver.cs`）。
+1. **代码事实**：`BardDirective.BitCount = 12`（`Decision/BardDirective.cs`）；L1 的递进上限 `MaxWeavesPerCycle = 2`（`Runtime/BardTwoLayerResolver.cs`）。
 2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；现值见 [readings.md](readings.md)。两层的读数是 `eval two-layer --allow-research` 的 `R` 中位。
-3. **测试断言**：`BardSafetyPolicy.MustRefresh` 在军神 + 双 DoT 只剩安全冗余时为真（`IronJawsOverrides` 计数在 `TwoLayerSafetyTests`），命中即改判成交出伶牙俐齿。
+3. **测试断言**：`BardSafetyPolicy.TryGetForcedRefresh` 在双 DoT 只剩安全冗余时为真（军神段放宽到安全冗余）（`IronJawsOverrides` 计数在 `TwoLayerSafetyTests`），命中即改判成判据指定的那一个。
 
 会随 A8/B 改动的代码只写符号名，不写行号；行号的有效期与重钉清单见各文档顶部的锚定横幅。不写无出处的判断、不写演化史、不把同一读数抄两处。
 

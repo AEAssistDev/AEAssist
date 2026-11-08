@@ -440,7 +440,7 @@ public static class DirectiveDagger
 }
 
 /// <summary>
-/// 10 个逻辑回归头的加权交叉熵训练（固定顺序 + 固定伪随机置换，保证同输入同权重）。
+/// <see cref="BardDirective.BitCount"/> 个逻辑回归头的加权交叉熵训练（固定顺序 + 固定伪随机置换，保证同输入同权重）。
 /// </summary>
 public static class DirectiveTrainer
 {

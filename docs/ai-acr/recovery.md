@@ -72,4 +72,4 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll death-recovery `
 
 出处：`artifacts/reports/death-recovery/report.json`（**本地生成的产物，不入库**，用 `--allow-research --out=artifacts/reports/death-recovery` 重跑即得）里的 `planned` / `run` / `skipped` / `failed` 四项，与同目录 `report.md` 的 `cells:` 行。两个跳过的原因逐字见 `report.json` 的 `skipped` 数组。
 
-测试：`DeathRecoveryPolicyTests`（7 条）、`ResurrectionRecoveryTests`（4 条，含 `TwoIdenticalRunsAreBitIdentical`）。安全参数（`iron_jaws_safety`，判据在 `BardSafetyPolicy.MustRefresh`）的验收看这里的全格与 DoT 断档，不看 aggregate（[tuning.md](tuning.md)）。
+测试：`DeathRecoveryPolicyTests`（7 条）、`ResurrectionRecoveryTests`（4 条，含 `TwoIdenticalRunsAreBitIdentical`）。安全参数（`iron_jaws_safety`，判据在 `BardSafetyPolicy.TryGetForcedRefresh`）的验收看这里的全格与 DoT 断档，不看 aggregate（[tuning.md](tuning.md)）。

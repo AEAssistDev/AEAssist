@@ -22,7 +22,7 @@
 
 - 不做低等级替换链、完整 AoE 循环、爆发药规划、真实机制脚本。
 - 不模拟真实队友技能：队友伤害只按固定相位与固定倍率计。
-- 不做全周期（120 秒以上）规划：L1 只看当前这一发的精确收益，L2 只看 34 维标量特征；两层都没有"往后推 N 步"的搜索；相关负结果见 [negative-results.md](negative-results.md)。
+- 不做全周期（120 秒以上）规划：L1 只看当前这一发的精确收益，L2 只看 55 维标量特征；两层都没有"往后推 N 步"的搜索；相关负结果见 [negative-results.md](negative-results.md)。
 - 不改宿主契约与模拟世界的战斗机制；包只通过 ACR 契约提交动作。
 - 不做 oGCD 档位贪心；发布包里只有一份实现。
 
@@ -40,11 +40,11 @@
           → BardStateProjector.Project（world → PlannerState）
           → BardConstraintSource.ContributeMerged（复活 DoT 门 / 定时抑制 / 设置开关 / 禁用名单）
           → BardRecoveryController.UpdateDeathState（死亡 → 清窗起点）
-          → L2：DirectiveFeatures.Build（23 状态 + 11 组 Gain）→ DirectiveNet.Decide（10 位）
+          → L2：DirectiveFeatures.Build（42 状态 + 13 组 Gain）→ DirectiveNet.Decide（12 位）
           → L1：GreedyCandidates.Collect（车道 / 位过滤 / 覆盖数 / kernel.IsLegal / 约束集）
                 → BardExpectedGain.Of（直伤 + DoT 差值 + 灵魂之声存量）
                 → GreedyExecutor.Select（Fire 优先 → 最大 Gain → 目录序号小者）
-          → BardSafetyPolicy（`iron_jaws_safety` 触发时改判成伶牙俐齿）
+          → BardSafetyPolicy（`iron_jaws_safety` 触发时按到期情况改判伶牙俐齿或单补）
   → ResolverResult（IntentBuild.Gcd / IntentBuild.Ogcd，倒计时窗口内带 prePull）
 ```
 
@@ -65,5 +65,5 @@
 | 保底 / 兜底 | 没有时间轴或没有覆盖信息时仍能工作的固定值或固定序列 | `BardSongSchedule` 的固定表（见 [valuation.md](valuation.md)） |
 | DoT 黑名单 | 时间轴声明「不可施加 DoT」的 `dataId`；硬约束 | `BardTimeline.IsDotBlacklisted`、`BardStateProjector` |
 | 候选资格 | 只决定「现在能不能进候选」，不改估值 | `GreedyCandidates.Collect`（`kernel.IsLegal` + 位 + 时间轴窗禁 + 换歌门） |
-| 安全冗余 | 用户可调的提前量，不是收益参数 | `BardSafetyPolicy.DefaultIronJawsSafetyMs`（判据 `BardSafetyPolicy.MustRefresh`）、`BardAiSettings` 的 `iron_jaws_safety` |
+| 安全冗余 | 用户可调的提前量，不是收益参数 | `BardSafetyPolicy.DefaultIronJawsSafetyMs`（判据 `BardSafetyPolicy.TryGetForcedRefresh`）、`BardAiSettings` 的 `iron_jaws_safety` |
 | 织入预算 | 一个 GCD 周期内最多两发 oGCD；宿主报的 `RemainingWeaveCapacity` 更小时以它为准 | `BardTwoLayerResolver.IsWeaveBudgetSpent` |

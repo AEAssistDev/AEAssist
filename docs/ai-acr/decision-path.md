@@ -4,7 +4,7 @@
 
 # 目标架构与装配
 
-决策分两层。**L1 只做算术**——在合法候选里挑当前即时收益最大的动作与目标；**L2 只做指挥**——输出 10 个二值位（Fire 组直接触发、Release 组放行或 Hold），不选动作、不看目标。两层之间唯一的耦合是 L1 向 L2 暴露的「每组最佳 Gain 向量」。
+决策分两层。**L1 只做算术**——在合法候选里挑当前即时收益最大的动作与目标；**L2 只做指挥**——输出 12 个二值位（Fire 组直接触发、Release 组放行或 Hold），不选动作、不看目标。两层之间唯一的耦合是 L1 向 L2 暴露的「每组最佳 Gain 向量」。
 
 | 模块 | 实现 | 职责 |
 |---|---|---|
@@ -18,9 +18,9 @@
 | `GreedyCandidates` | `Decision/GreedyCandidates.cs` | **唯一**候选域：车道、位过滤、覆盖数、`kernel.IsLegal`、约束集 |
 | `BardExpectedGain` | `Decision/BardExpectedGain.cs` | **唯一**打分：直伤 + DoT 差值 + 灵魂之声存量 |
 | `GreedyExecutor` | `Decision/GreedyExecutor.cs` | 选择与并列：Fire 优先 → 最大 Gain → 目录序号小者 |
-| `BardDirective` / `BardDirectiveGroups` | `Decision/` | 10 位位图、Fire / Release 组表与动作映射 |
+| `BardDirective` / `BardDirectiveGroups` | `Decision/` | 12 位位图、Fire / Release 组表与动作映射 |
 | `DirectiveApplier` | `Decision/DirectiveApplier.cs` | 位 + 动作 → `Skip` / `Allow` / `Fire` 三态 |
-| `DirectiveFeatures` / `DirectiveNet` | `Decision/` | L2 的 34 维特征与 10 头线性位策略（纯文本往返） |
+| `DirectiveFeatures` / `DirectiveNet` | `Decision/` | L2 的 55 维特征与 12 头线性位策略（纯文本往返） |
 | `BardCandidateGate` | `Decision/BardCandidateGate.cs` | 剩余判据：`IsBurstWindowOpen` / `ActionInRange` / `AllowedByKnowledge` |
 | `BardSafetyPolicy` | `Decision/BardSafetyPolicy.cs` | 安全冗余改判（伶牙俐齿），在贪心之后覆盖 |
 | `BardDefensiveRules` | `Decision/BardDefensiveRules.cs` | 防御类零威力 oGCD 的硬性触发（血量阈值，不训练） |
@@ -42,8 +42,8 @@
 | 死亡 / 复活期间禁用 DoT 动作、保持爆发开关 | 产品行为 | `BardRecoveryController.BlocksDotAfterResurrection` / `HeldBurstSwitch`，在候选域里剔除 |
 | 无可攻击目标不出手 | 环境事实 | `FrameQuery.HasAttackableTarget`（`BardTwoLayerResolver.ResolveGcd`） |
 | 零威力动作只在 L2 Fire 时出手 | 学习策略 | `DirectiveApplier.Judge` = `Fire` / `Allow` / `Skip` |
-| 开爆发 / 开歌 / 上 DoT 的时机 | 学习策略 | L2 的 10 个二值位（[tuning.md](tuning.md)） |
-| 伶牙俐齿必须刷新 | 安全冗余（用户设置） | `BardSafetyPolicy.MustRefresh(in BardState, long)`，命中即改判（加价不行） |
+| 开爆发 / 开歌 / 上 DoT 的时机 | 学习策略 | L2 的 12 个二值位（[tuning.md](tuning.md)） |
+| DoT 必须续期 | 安全冗余（用户设置） | `BardSafetyPolicy.TryGetForcedRefresh(in BardState, long, out BardAction)`，命中即改判（加价不行） |
 | 防御类零威力动作何时交 | 硬性规则（不训练） | 内丹按 `BardDefensiveRules.Trigger` 的自身血量阈值；行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 亲疏自行由副本轴 `command` 节点经 `BardControl.RequestDefensive` 请求，三秒窗口内由 resolver 认领 |
 | 换歌（提前切歌会白烧剩余覆盖） | 职业结构 | `BardSongCutGate.ShouldOffer`，在候选域里拦掉 |
 | 外部时间轴窗禁爆发 | 环境事实 | `PlannerState.BurstWindowKnown && !InBurstWindow`，在候选域里拦掉 |
@@ -54,7 +54,7 @@
 两条容易误判的边界：
 
 - **防御动作的价是 0，不是被 mask**：`BardExpectedGain` 对零威力动作返回 0，且它们没有对应的 L2 组，所以事实上不出手。文档写「本包不打防御技」，不写「交给估值」。
-- **伶牙俐齿是改判，不是加价**：`BardSafetyPolicy` 命中时 `BardTwoLayerResolver` 直接把选择换成伶牙俐齿并计 `IronJawsOverrides`；把它做成增益项会让它和爆发箭竞争，实测会把 68 个 GCD 从 220 威力换成 100 威力。
+- **续期是改判，不是加价**：`BardSafetyPolicy` 命中时 `BardTwoLayerResolver` 直接把选择换成判据指定的那一个（两条都快断→伶牙俐齿，否则只补快断的那条）并计 `IronJawsOverrides`；把它做成增益项会让它和爆发箭竞争，实测会把 68 个 GCD 从 220 威力换成 100 威力。
 
 # 不变量
 
