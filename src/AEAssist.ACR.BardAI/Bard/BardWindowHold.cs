@@ -49,6 +49,17 @@ public static class BardWindowHold
             return false;
 
         var (active, _, toNext) = DirectiveFeatures.PartyWindow(state.NowMs);
+
+        // **返场余音从光明神落地那一刻起等齐另外两条**：3863 由光明神给，落地之后返场余音
+        // 立刻合法，而猛者 / 战斗之声常在同一格的两个织入槽里晚 1 秒才上（实测 m2s：
+        // finale 511.9 → encore 512.8 → raging 513.5 → battle-voice 514.1，KPI 窗从 514.2 才算开）。
+        // 于是它每次都比窗早一点打出去，`burst-window-actions` 的 encore 一项整场欠账。
+        // 3863 持续 30 秒，等这一小段不花资源；三条都挂上之后立刻放行。
+        if (IsEncore(spec.ActionId)
+            && SelfRemainingMs(in state, BardStatusIds.RadiantFinale) > 0
+            && !OwnBurstBuffsUp(in state))
+            return true;
+
         if (active)
         {
             // 只压"晚交会漏出窗外"的载荷：灵魂之声这一对，以及返场余音。

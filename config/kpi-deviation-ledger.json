@@ -584,6 +584,12 @@
       "metric": "idle-free[sidewinder]",
       "verdict": "definition",
       "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "own-buff-align-share",
+      "verdict": "advantage",
+      "note": "返场余音改成等光明神落地后的三条增伤全部挂上才交，窗内重 GCD 与团辅对齐比例 0.615 → 0.819（参考 0.731）。"
     }
   ]
 }

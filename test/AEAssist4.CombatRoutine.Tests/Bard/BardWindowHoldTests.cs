@@ -127,6 +127,44 @@ public sealed class BardWindowHoldTests
 
         Assert.False(BardWindowHold.ShouldHold(in state, spec));
     }
+
+    // 这条管的是"标称窗还没到、但光明神已经落地"的那一段：3863 一有就合法，不压的话它会
+    // 抢在猛者 / 战斗之声前面打出去（m2s 实测 finale 511.9 → encore 512.8 → raging 513.5）。
+    [Fact]
+    public void HoldsTheEncoreFromTheMomentTheFinaleLands()
+    {
+        var spec = BardActionTable.Find((int)BardActions.Of(BardAction.RadiantEncore).CanonicalId)!;
+        var state = new PlannerState { NowMs = 100_000 };
+        state.SelfStatuses[0] = new PlanStatusSlot
+        {
+            StatusId = BardStatusIds.RadiantFinale,
+            ExpiresAtMs = 130_000,
+            Stacks = 1,
+            Stamp = PlanFactStamp.Applied,
+        };
+        state.SelfStatusCount = 1;
+
+        Assert.True(BardWindowHold.ShouldHold(in state, spec));
+
+        state.SelfStatuses[1] = new PlanStatusSlot
+        {
+            StatusId = BardStatusIds.RagingStrikes,
+            ExpiresAtMs = 130_000,
+            Stacks = 1,
+            Stamp = PlanFactStamp.Applied,
+        };
+        state.SelfStatuses[2] = new PlanStatusSlot
+        {
+            StatusId = BardStatusIds.BattleVoice,
+            ExpiresAtMs = 130_000,
+            Stacks = 1,
+            Stamp = PlanFactStamp.Applied,
+        };
+        state.SelfStatusCount = 3;
+
+        Assert.False(BardWindowHold.ShouldHold(in state, spec));
+    }
+
     // 攒充能那一档：充能没满时"攒"的同时复唱照走，所以窗前 20 秒就不交；
     // 满层之后复唱停了，再攒是白丢，所以落回普通载荷的 15 秒视界。
     [Theory]
