@@ -1,6 +1,13 @@
 > 回答什么问题 / 读者 / 不回答什么：回答五原则 KPI 的**机读形状**——指标 id、公式、分母、采样时机、未测怎么写、JSON 字段；读者是改采集器、写报告、接相对门槛的人。不回答「为什么这么判」（见 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）、不回答分数与读数（见 [ai-acr/readings.md](../ai-acr/readings.md)）、不回答目标函数（见 [objective-v2.md](objective-v2.md)）。
 
-> 状态：v1。`schemaVersion = 2`，`formulaVersion = "brd-kpi-v1"`。人读定义与外部裁定在 [ai-acr/evaluation.md](../ai-acr/evaluation.md)；本文只把同一批指标钉成可解析的字段。公式版本只随**定义**（分母、窗口、加权方式）变，不随实现重构变；`schemaVersion` 随 JSON 字段形状变（v2 起顶层带 `formulaHash`）。
+> 状态：**v2**。`schemaVersion = 2`，`formulaVersion = "brd-kpi-v2"`。文件名保留 `brd-kpi-v1.md` 只因为它是被代码注释与跨文档引用的稳定链接；正文以 v2 为准。人读定义与外部裁定在 [ai-acr/evaluation.md](../ai-acr/evaluation.md)；本文只把同一批指标钉成可解析的字段。公式版本只随**定义**（分母、窗口、加权方式）变，不随实现重构变；`schemaVersion` 随 JSON 字段形状变（v2 起顶层带 `formulaHash`）。
+
+# v2 变更（2026-11-09）
+
+- **`idle-free` / `idle-aligned` / `dot-snapshot-net` 改成按有效分钟归一**（单位 `casts/min`、`potency/min`）。v1 是整场积分：读数与 episode 的有效时长一起涨，长场景天然更差。参考侧的 20 份 parse 时长散在 384–573 秒，同一公式下 `R` 是混合时长的均值；把我们的固定场景与它比，长短差被当成了执行差（m2s 573 s 对参考均值 466–549 s）。归一后 m2s `idle-aligned[armys-paeon]` 从 1.004 降到 0.105（CI 上界 0.1092），与本轮其他长场景读数可比。
+- 归一用**有效时长**（`activeMs`，已扣不可选中段），分母 `activeMs / 60 000`；`activeMs <= 0` 时整条指标 `NotApplicable`，不补 0。
+- `cd-skill-coverage` 不受影响：它的分子（实际施放）与分母（实际施放 + 满层空转）同量纲，继续用未归一的空转积分。
+- 定义变了，`formulaHash` 随之下变（unit 是三元组的一部分）：现为 `fb242ff7e92c00c044adb13f4d981b30254f02ca77af54ab58681b8d6cd99d93`；`config/thresholds-7.5.json` 已按 `brd-kpi-v2` 重生成（`eval kpi-reference` → `eval kpi-thresholds`），旧读数保留为旧版本。
 
 # 一句话
 
@@ -97,14 +104,14 @@
 
 ## 原则 2：空转
 
-单位是「个」：累计等待毫秒 ÷ 该技能此刻的有效复唱。**有效复唱取世界读数**（动作行里的 `recastMs`），不用静态表反算。
+单位是「次/分」：累计等待毫秒 ÷ 该技能此刻的有效复唱，再 ÷ 有效分钟。**有效复唱取世界读数**（动作行里的 `recastMs`），不用静态表反算。
 
-| id | 方向 | 单位 | 公式 / 分母 | v1 状态 |
+| id | 方向 | 单位 | 公式 / 分母 | v2 状态 |
 |---|---|---|---|---|
 | `abc-uptime` | higher | ratio | `gcdSubmissions / Σ(activeDt / gcdRecastMs)`；`gcdRecastMs` = 该帧世界的有效 GCD 复唱（动作行里 Burst Shot 的 `recastMs`，含军神/Muse/诗心加速） | measured |
-| `idle-free` | lower | casts | 四个自由技能 + 合计：`Σ activeDt / recastMs`，只在 `charges == maxCharges` 且**手上还有可打目标**（`hostileCount > 0`）的帧上积 | measured |
-| `idle-aligned` | lower | casts | 七个对齐技能 + 合计，公式同上（对齐技能都是自施，不看目标数）；阈值只在有参考集时判，v1 不判 | measured（阈值 untested） |
-| `cd-skill-coverage` | higher | ratio | 独立 CD 技能（自由 4 + 对齐 7，见下）的覆盖率 = `Σ 实际施放 / (Σ 实际施放 + Σ 满层空转)`；满层空转与 `idle-free` / `idle-aligned` 同一积分；逐动作行 = 该技能自己的覆盖率，分母为 0 不出行 | measured |
+| `idle-free` | lower | casts/min | 四个自由技能 + 合计：`(Σ activeDt / recastMs) / (activeMs / 60 000)`，只在 `charges == maxCharges` 且**手上还有可打目标**（`hostileCount > 0`）的帧上积 | measured |
+| `idle-aligned` | lower | casts/min | 七个对齐技能 + 合计，公式同上（对齐技能都是自施，不看目标数）；阈值只在有参考集时判，v1 不判 | measured（阈值 untested） |
+| `cd-skill-coverage` | higher | ratio | 独立 CD 技能（自由 4 + 对齐 7，见下）的覆盖率 = `Σ 实际施放 / (Σ 实际施放 + Σ 满层空转)`；满层空转与 `idle-free` / `idle-aligned` 同一积分（**不归一**，分子分母同量纲）；逐动作行 = 该技能自己的覆盖率，分母为 0 不出行 | measured |
 | `empyreal-drift` | lower | count / ms | 相邻九天连箭的 `gap − 15000`，中间被迫空转 ≥ 15000 ms 时允许 4000；计 `> 2000 ms` 的次数与超出量合计 | measured（诊断） |
 | `first-use-offset` | lower | count | 首发时刻超过上限的**被跟踪技能数**；逐技能的 `firstUseMs` 放 `perAction` | measured（诊断） |
 
@@ -122,7 +129,7 @@
 |---|---|---|---|---|
 | `dot-uptime` | higher | ratio | 世界 ledger：两条 DoT 的实际跳伤威力 / 理论满跳威力（分母扣免疫段与**不可选中**段） | measured |
 | `dot-clip-per-min` | lower | seconds/min | 每次刷新时被裁掉的旧剩余之和 ÷ `activeMs / 60 000`；分档 10 / 15 / 20 s/min | measured |
-| `dot-snapshot-net` | higher | potency | 逐次刷新、逐条在场的 DoT：`tickPotency × [15·M_new − n·M_old − (15 − n)] / M_new`，求和；`n = TicksLeft(oldRemaining)` | measured |
+| `dot-snapshot-net` | higher | potency/min | 逐次刷新、逐条在场的 DoT：`tickPotency × [15·M_new − n·M_old − (15 − n)] / M_new`，求和后 ÷ `activeMs / 60 000`；`n = TicksLeft(oldRemaining)` | measured |
 | `dot-casts` | report | count | 三个 DoT 动作（烈毒咬箭 / 狂风蚀箭 / 伶牙俐齿）的施放次数；detail 拆出落在增益内的次数；逐动作行分列三者 | measured（只报，不判） |
 
 - **刷新的判定**：某条 DoT 的 `remainingMs` 在相邻两帧之间**抬升到满档附近**（新剩余 ≥ 44 000 ms；跳数只减不增，抬升就是施加/刷新，低于这一档的是换目标那类未满档跳升）。旧剩余取抬升前一帧的 `remainingMs`；两条 DoT 各自判，伶牙俐齿会同时抬升两条。
@@ -304,6 +311,6 @@
 - 不把 KPI 表做成第二条排序通道。
 - 不用「我们自己的世界」当参考侧：参考侧必须来自日志事件或重放。
 
-# v1 已知缺陷（待 `brd-kpi-v2`）
+# v1 已知缺陷（v2 未处理，待下一版）
 
 - `refulgent-proc-waste` 的 `overwrote` 口径把"延迟消费"算成浪费（鹰眼 30 秒内打任何非辉煌箭 GCD 都记一次）。真日志上 top parse 因此被记 14–31 次，世界侧恒为 2（我们的策略总是立刻消费），两侧不可比。修法：`overwrote` 应改为"新 proc 落在旧 proc 还活着的时候"，需要帧面新增一条 `HawksEyeGrantedThisFrame` 或 proc 授予事件；`dropped` 保持现状。这条在下次公式版本（`brd-kpi-v2`）处理，A6 不出 `R`。

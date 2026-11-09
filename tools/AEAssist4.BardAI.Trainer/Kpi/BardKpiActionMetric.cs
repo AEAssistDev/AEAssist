@@ -8,7 +8,7 @@
 /// <param name="Metric">父指标 id（idle-free / idle-aligned / first-use-offset / dot-* / resource-waste）。</param>
 /// <param name="Action">动作 catalog key（与 <see cref="AEAssist.ACR.BardAI.Valuation.BardAction"/> 一一对应）。</param>
 /// <param name="Value">该动作的读数（单位见 <paramref name="Unit"/>）。</param>
-/// <param name="Unit">单位（casts / ms / potency / seconds/min / count）。</param>
+/// <param name="Unit">单位（casts/min / ms / potency/min / seconds/min / count）。</param>
 public readonly record struct BardKpiActionMetric(
     string Metric,
     string Action,

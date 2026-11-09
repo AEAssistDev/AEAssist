@@ -62,7 +62,7 @@
   - [trajectory-v1.md](contracts/trajectory-v1.md) — episode JSONL 字段、seed/split 分区、配对 bootstrap。
   - [observation-v1.md](contracts/observation-v1.md) — 观察层的在途/新鲜度投影。
   - [brd-projection-v1.md](contracts/brd-projection-v1.md) — 观测 → `PlannerState` 的投影：`EmptyUnknown` 起点、三条已知性载体、五列字段矩阵（来源/单位/已知性/失效/消费者）、`PlanningHorizonEnd` 与 `CombatEnd` 分离。
-  - [brd-kpi-v1.md](contracts/brd-kpi-v1.md) — 五原则 KPI 的机读契约：指标 id、公式、分母、采样时机与未测写法。
+  - [brd-kpi-v1.md](contracts/brd-kpi-v1.md) — 五原则 KPI 的机读契约（正文为 v2，按有效分钟归一）：指标 id、公式、分母、采样时机与未测写法。
   - [brd-thresholds-v1.md](contracts/brd-thresholds-v1.md) — 相对门槛 JSON：`R`、样本下限、判定粒度、bootstrap 与刷新流程。
   - [brd-facts-v1.md](contracts/brd-facts-v1.md) — 职业事实 JSON：动作 / 状态 / 量谱字段、`factsHash` 与 `BardJobFacts` / `SimulatedActionSpec` 的对账。
   - [brd-fidelity-v1.md](contracts/brd-fidelity-v1.md) — 事件级保真度：报告 schema、cast / DoT 窗口 / buff / damage 口径、阈值重定规则与首轮读数。

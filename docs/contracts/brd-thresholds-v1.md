@@ -1,6 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答相对门槛文件的**机读形状**——`brd-thresholds-v1` 的字段、样本下限、判定粒度表、bootstrap 口径、`--against` 的两种分支、落盘路径与刷新流程；读者是改 `eval kpi-thresholds`、接 A7 判红、换一批参考 parse 的人。不回答指标定义与公式（见 [brd-kpi-v1.md](brd-kpi-v1.md)）、不回答「门槛为什么取相对值」（见 [ai-acr/evaluation.md](../ai-acr/evaluation.md) 的「相对门槛」）、不回答读数（见 [ai-acr/readings.md](../ai-acr/readings.md)）。
 
-> 状态：v1。`schema = "brd-thresholds-v1"`、`version = 1`、`formulaVersion = "brd-kpi-v1"`。输入是 `brd-kpi-reference-summary` **version 2**（带逐份值）；产物是 A7 的 CI 只读的那一份，镜像进 `config/thresholds-<version>.json`。
+> 状态：v1。`schema = "brd-thresholds-v1"`、`version = 1`、`formulaVersion = "brd-kpi-v2"`（2026-11-09 起；此前为 `brd-kpi-v1`，旧门槛文件保留历史）。输入是 `brd-kpi-reference-summary` **version 2**（带逐份值）；产物是 A7 的 CI 只读的那一份，镜像进 `config/thresholds-<version>.json`。
 
 # 一句话
 
@@ -51,7 +51,7 @@ dotnet Output/Tools/AEAssist4.BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval k
 | `version` | int | 恒 `1`（字段形状一变就升） |
 | `gameVersion` | string | 来自 `--version` |
 | `generatedOn` | string | 来自 `--generated-on`（`YYYY-MM-DD`） |
-| `formulaVersion` | string | `"brd-kpi-v1"`，与 KPI 报告同一常量 |
+| `formulaVersion` | string | `"brd-kpi-v2"`，与 KPI 报告同一常量（旧文件可以是 `brd-kpi-v1`，按文件自身读取） |
 | `formulaHash` | string | 与参考侧汇总 / 线上侧逐份报告同一个公式面哈希 |
 | `resolutionMs` | int | 采样分辨率（100） |
 | `minSamples` | int | 样本下限（10） |

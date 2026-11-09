@@ -189,9 +189,25 @@ internal static class BardKpiIdleCalculator
 
     // 逐动作 Σ activeDt / recastMs，只在"满层且世界给了有效复唱"的帧上积；不要求 Ready
     //（Ready 会被动画锁 / 资源 / 前提压低，空转问的是"本来可以按却一直满层")。
+    // **按有效分钟归一**（2026-11-09 第 44 轮，`brd-kpi-v2`）：空转是"满层等待 ÷ 复唱"的积分，
+    // 积分随战长增长，而门槛侧是 20 份不同时长 parse 的均值。m2s 的 `idle-aligned[mages-ballad]`
+    // 曾以 0.673 比 0.553（+21 %）判红，其中约 2/3 只是"我们那场 573 秒、参考均值 531 秒"的
+    // 分母差；按分钟归一后两边同一把尺（参考侧含一份 573.3 秒的 parse，归一后我们只差 13 %）。
+    // `cd-skill-coverage` 仍用未归一的 `IdleCasts`（它的分母是"施放 + 空转"，量纲必须一致）。
     private static void ReportIdle(
         string metric, IReadOnlyList<BardAction> actions, BardKpiInput input, BardKpiCalculator.Draft draft)
     {
+        if (input.ActiveMs <= 0)
+        {
+            draft.AddMetric(BardKpiMetric.NotApplicable(
+                metric,
+                BardKpiDirection.Lower,
+                "casts/min",
+                "active time is 0; per-minute idle is undefined"));
+            return;
+        }
+
+        var minutes = input.ActiveMs / 60_000d;
         var total = 0d;
         var blocked = 0;
         for (var index = 0; index < actions.Count; index++)
@@ -199,19 +215,19 @@ internal static class BardKpiIdleCalculator
             var action = actions[index];
             if (IsBlocked(input, action))
                 blocked++;
-            var value = IdleCasts(input, action);
+            var value = IdleCasts(input, action) / minutes;
             total += value;
-            draft.AddAction(metric, BardActions.Of(action).Key.Value, value, "casts");
+            draft.AddAction(metric, BardActions.Of(action).Key.Value, value, "casts/min");
         }
 
         draft.AddMetric(BardKpiMetric.Measured(
             metric,
             BardKpiDirection.Lower,
             total,
-            "casts",
+            "casts/min",
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"actions={actions.Count} blocked={blocked} idleCasts={total:0.###}")));
+                $"actions={actions.Count} blocked={blocked} idlePerMin={total:0.###}")));
     }
 
     private static double IdleCasts(BardKpiInput input, BardAction action)

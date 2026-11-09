@@ -74,7 +74,7 @@ internal static class BardKpiDotCalculator
         }
 
         ReportClip(input, draft, causticClipMs, stormClipMs, refreshes);
-        ReportSnapshotNet(draft, causticNet, stormNet, refreshes);
+        ReportSnapshotNet(draft, causticNet, stormNet, refreshes, input.ActiveMs);
         ReportDotCasts(input, draft);
     }
 
@@ -156,16 +156,36 @@ internal static class BardKpiDotCalculator
     }
 
     private static void ReportSnapshotNet(
-        BardKpiCalculator.Draft draft, double causticNet, double stormNet, int refreshes)
+        BardKpiCalculator.Draft draft, double causticNet, double stormNet, int refreshes, long activeMs)
     {
-        var total = causticNet + stormNet;
+        if (activeMs <= 0)
+        {
+            draft.AddMetric(BardKpiMetric.NotApplicable(
+                "dot-snapshot-net",
+                BardKpiDirection.Higher,
+                "potency/min",
+                "active time is 0; per-minute snapshot net is undefined"));
+            return;
+        }
+
+        // **按有效分钟归一**（2026-11-09 第 44 轮，`brd-kpi-v2`）：净值是"每次刷新换进多少威力"，
+        // 顺手也随刷新次数（= 战长）增长。旧口径直接把净值相加，于是 380 秒的 parse 与 420 秒的
+        // parse 值域差出 30 %，门却拿我们的单场读数比这堆混合时长的均值——lindwurm 582 vs 653
+        // 那条"回归"里有一半是这个分母造成的假差距。按分钟归一后所有场次同一把尺，
+        // 与相邻的 `dot-clip-per-min` 也同量纲。
+        var minutes = activeMs / 60_000d;
+        var causticPerMinute = causticNet / minutes;
+        var stormPerMinute = stormNet / minutes;
+        var totalPerMinute = causticPerMinute + stormPerMinute;
         var detail = refreshes == 0
             ? "refreshes=0"
-            : string.Create(CultureInfo.InvariantCulture, $"refreshes={refreshes} net={total:0.###}");
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"refreshes={refreshes} net={causticNet + stormNet:0.###} perMin={totalPerMinute:0.###}");
         draft.AddMetric(BardKpiMetric.Measured(
-            "dot-snapshot-net", BardKpiDirection.Higher, total, "potency", detail));
-        draft.AddAction("dot-snapshot-net", CausticKey, causticNet, "potency");
-        draft.AddAction("dot-snapshot-net", StormKey, stormNet, "potency");
+            "dot-snapshot-net", BardKpiDirection.Higher, totalPerMinute, "potency/min", detail));
+        draft.AddAction("dot-snapshot-net", CausticKey, causticPerMinute, "potency/min");
+        draft.AddAction("dot-snapshot-net", StormKey, stormPerMinute, "potency/min");
     }
 
     // tickPotency × (15·M_new − n·M_old − (15 − n)) / M_new；n 用 ceil 口径（TicksLeft）。

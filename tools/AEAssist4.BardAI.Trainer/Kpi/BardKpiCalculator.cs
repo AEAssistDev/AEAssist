@@ -14,7 +14,7 @@ namespace AEAssist4.BardAI.Trainer;
 public static class BardKpiCalculator
 {
     /// <summary>公式版本：定义（分母 / 窗口 / 加权方式）一变就升版本，实现重构不升。</summary>
-    public const string FormulaVersion = "brd-kpi-v1";
+    public const string FormulaVersion = "brd-kpi-v2";
 
     internal const string NoSamplesReason = "no KPI samples";
 
@@ -51,14 +51,14 @@ public static class BardKpiCalculator
         new("buff-covered-gcds", BardKpiDirection.Higher, "count", null),
         new("buff-covered-ogcds", BardKpiDirection.Higher, "count", null),
         new("abc-uptime", BardKpiDirection.Higher, "ratio", null),
-        new("idle-free", BardKpiDirection.Lower, "casts", null),
-        new("idle-aligned", BardKpiDirection.Lower, "casts", null),
+        new("idle-free", BardKpiDirection.Lower, "casts/min", null),
+        new("idle-aligned", BardKpiDirection.Lower, "casts/min", null),
         new("cd-skill-coverage", BardKpiDirection.Higher, "ratio", null),
         new("empyreal-drift", BardKpiDirection.Lower, "count", null),
         new("first-use-offset", BardKpiDirection.Lower, "count", null),
         new("dot-uptime", BardKpiDirection.Higher, "ratio", null),
         new("dot-clip-per-min", BardKpiDirection.Lower, "seconds/min", null),
-        new("dot-snapshot-net", BardKpiDirection.Higher, "potency", null),
+        new("dot-snapshot-net", BardKpiDirection.Higher, "potency/min", null),
         new("dot-casts", BardKpiDirection.Report, "count", null),
         new("refulgent-proc-waste", BardKpiDirection.Lower, "count", null),
         new("aoe-choice", BardKpiDirection.Lower, "count", null),

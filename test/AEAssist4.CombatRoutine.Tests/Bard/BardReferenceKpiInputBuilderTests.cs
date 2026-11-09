@@ -357,7 +357,7 @@ public class BardReferenceKpiInputBuilderTests
         // 掩码把 8 条指标变成 untested，但不改 id / direction / unit 三元组，所以哈希必须相等。
         // 钉字面量：两份报告都由同一段代码算出，"互比"证明不了任何事；字面量才是跨版本的真断言。
         Assert.Equal(
-            "39ed2a07dbe6c4aae74c85e8696b1c945e7008716b4e3fe254fe91407af7bc06",
+            "fb242ff7e92c00c044adb13f4d981b30254f02ca77af54ab58681b8d6cd99d93",
             reference.FormulaHash);
         Assert.Equal(reference.FormulaHash, world.FormulaHash);
     }

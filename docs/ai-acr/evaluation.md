@@ -138,14 +138,14 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 | `dot-uptime` | **已能测**（两侧；世界 ledger / 参考侧 boss 覆盖并集） | 参考侧分子分母都扣「没有任何 boss 可选中」的并集（不是被迫空转：那段时间诗人在打 adds）；剩余缺口是起手、boss 回来后补 DoT、debuff 清除机制 |
 | `control-violations`、`wasted-burst-ms` | **已能测**（线上侧） | 参考侧掩码：日志没有合成免疫窗 / 外部控制面 |
 | `abc-uptime` | **已能测**（线上侧，逐帧积世界有效 GCD 复唱） | 读数可超过 1；参考侧掩码：日志不带宽度的有效 GCD 复唱，用玩家自己的间隔反推是自指（稳定 3.4 s 一发也读 1.0），要重建得先有技能速度模型 |
-| `idle-free` / `idle-aligned` | **已能测**（满层等待 ÷ 有效复唱） | `idle-aligned` 的无参考兜底门槛未实现，等参考集的 `R`；`idle-free` 在参考侧被「本场不该按的技能」占住，必须**逐动作**比 |
+| `idle-free` / `idle-aligned` | **已能测**（满层等待 ÷ 有效复唱 ÷ 有效分钟，`brd-kpi-v2` 归一） | `idle-aligned` 的无参考兜底门槛未实现，等参考集的 `R`；`idle-free` 在参考侧被「本场不该按的技能」占住，必须**逐动作**比 |
 | `empyreal-drift`、`first-use-offset` | **已能测**（诊断线，不单独判红） | 上限沿用 xivanalysis 的通用分档；`judge = none`（读数保留，不进判红） |
 | `burst-window-actions` | **已能测**（两侧；三 buff 交叠窗 + 逐动作期望） | 8 GCD 的军神变体未测（Army's Muse 状态不在采样面）；参考侧的窗边界已按 cast 的时钟平移（`burstLag`） |
 | `burst-overlap-gcds` | **已能测**（线上侧） | 参考侧掩码：20 s 完整 buff 段在 2.49 s GCD 下能装 8 发，契约 `expected=7` 且 8 发变体未测，跨侧比是定义差 |
 | `party-align-share` | **已能测**（线上侧，威力加权） | 参考侧掩码：世界的队友支援窗是合成相位，日志里是真实团辅 |
 | `own-buff-align-share` | **已能测**（两侧；威力加权） | — |
 | `dot-clip-per-min` | **已能测**（两侧；按 DoT 剩余抬升判刷新） | 参考侧只跟主目标（多目标场次的当前目标不可知） |
-| `dot-snapshot-net` | **已能测**（两侧） | 参考侧的倍率取自 DoT 跳伤事件的 `multiplier`（同段恒定），与世界的快照倍率同类量 |
+| `dot-snapshot-net` | **已能测**（两侧；`brd-kpi-v2` 按有效分钟归一） | 参考侧的倍率取自 DoT 跳伤事件的 `multiplier`（同段恒定），与世界的快照倍率同类量 |
 | `refulgent-proc-waste` | **已能测**（线上侧） | 参考侧掩码：v1 的 `overwrote` 把「延迟消费」算成浪费（鹰眼 30 秒内打任何非辉煌箭 GCD 都记一次），真日志上被记 14–31 次、世界侧恒为 2，两侧不可比；修法见 `brd-kpi-v1.md` 的「v1 已知缺陷」 |
 | `aoe-choice`、`resource-waste` | **已能测**（线上侧） | 参考侧掩码：v2 没有目标数 / 量谱字段（`data1..4`）还没解码，cast 时刻的灵魂之声与诗心读不到 |
 | `muse-gcds`、`control-blocked-gcds` | **不能测** | 前者缺 Army's Muse 状态（日志里有 1932，世界侧读不到）；后者要反事实通道 |

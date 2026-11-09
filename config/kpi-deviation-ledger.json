@@ -515,6 +515,12 @@
     },
     {
       "fight": "m2s",
+      "metric": "idle-aligned",
+      "verdict": "definition",
+      "note": "对齐技空转合计：旧口径把整场积分直接相加（随战长增长），我们 573 秒场对参考 466-573 秒的均值，合计恒偏高；brd-kpi-v2 已按有效分钟归一（现 -14.1%）。逐首看军队长在 0.0997-0.1092 门槛内，贤者仍差 7%。"
+    },
+    {
+      "fight": "m2s",
       "metric": "idle-aligned[armys-paeon]",
       "verdict": "defect",
       "note": "缺陷：m2s 的切点落进 339.9-392.9 秒不可选中段，回来时相位已错过；WS-B 的歌曲模型负责在空档后挑重入点。"

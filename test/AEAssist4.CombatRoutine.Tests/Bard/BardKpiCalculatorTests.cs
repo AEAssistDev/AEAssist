@@ -149,7 +149,8 @@ public class BardKpiCalculatorTests
     public void IdleUsesActiveTimeAndWorldCharges()
     {
         // 两帧相隔 1000ms、被迫空转增量 400ms → 有效时长 600ms；
-        // 九天满层 + 世界复唱 15000ms → 600 / 15000 = 0.04 个空转。
+        // 九天满层 + 世界复唱 15000ms → 600 / 15000 = 0.04 个空转；
+        // `brd-kpi-v2` 按有效分钟归一（600ms = 0.01 分钟）→ 0.04 / 0.01 = 4.0。
         var frames = new[]
         {
             default(BardKpiFrame) with { AtMs = 0, HostileCount = 1 },
@@ -162,9 +163,9 @@ public class BardKpiCalculatorTests
         var idle = Calculate(Input(Samples(frames, atMax), durationMs: 1_000, activeMs: 600));
         var metric = idle.Metric("idle-free")!.Value;
         Assert.Equal(BardKpiStatus.Measured, metric.Status);
-        Assert.Equal(0.04, metric.Value!.Value, 6);
+        Assert.Equal(4d, metric.Value!.Value, 6);
         var empyreal = PerActionValue(idle, "idle-free", "empyreal-arrow");
-        Assert.Equal(0.04, empyreal, 6);
+        Assert.Equal(4d, empyreal, 6);
 
         // 层数没满 = 这一帧不是"本来可以按"，不计空转。
         var belowMax = EmptyActions(2);
@@ -192,14 +193,15 @@ public class BardKpiCalculatorTests
         var noTarget = Calculate(Input(Samples(frames, atMax), durationMs: 1_000));
         Assert.Equal(0d, PerActionValue(noTarget, "idle-free", "empyreal-arrow"), 6);
 
-        // 同两帧，只要目标是可选的，空转照常记（1 秒满层 / 15 秒复唱）。
+        // 同两帧，只要目标是可选的，空转照常记（1 秒满层 / 15 秒复唱 = 0.0667 个空转，
+        // 有效时长 1 秒 = 1/60 分钟 → 归一后 4.0）。
         var withTarget = new[]
         {
             default(BardKpiFrame) with { AtMs = 0, HostileCount = 1 },
             default(BardKpiFrame) with { AtMs = 1_000, HostileCount = 1 },
         };
         var counted = Calculate(Input(Samples(withTarget, atMax), durationMs: 1_000));
-        Assert.Equal(1d / 15d, PerActionValue(counted, "idle-free", "empyreal-arrow"), 6);
+        Assert.Equal(4d, PerActionValue(counted, "idle-free", "empyreal-arrow"), 6);
     }
 
     [Fact]
@@ -433,7 +435,7 @@ public class BardKpiCalculatorTests
 
         Assert.Equal(first, second);
         Assert.Contains("\"schemaVersion\": 2", first);
-        Assert.Contains("\"formulaVersion\": \"brd-kpi-v1\"", first);
+        Assert.Contains("\"formulaVersion\": \"brd-kpi-v2\"", first);
         Assert.Contains("\"formulaHash\": ", first);
     }
 
@@ -456,7 +458,7 @@ public class BardKpiCalculatorTests
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             var root = document.RootElement;
             Assert.Equal(2, root.GetProperty("schemaVersion").GetInt32());
-            Assert.Equal("brd-kpi-v1", root.GetProperty("formulaVersion").GetString());
+            Assert.Equal("brd-kpi-v2", root.GetProperty("formulaVersion").GetString());
             Assert.Equal(64, root.GetProperty("formulaHash").GetString()!.Length);
 
             var metrics = root.GetProperty("episodes")[0].GetProperty("metrics");
@@ -755,7 +757,7 @@ public class BardKpiCalculatorTests
         Assert.Null(idle.Value);
         Assert.Equal("no idle surface in this source", idle.Detail);
         Assert.Equal(BardKpiDirection.Lower, idle.Direction);   // 方向不变：公式面哈希才没变
-        Assert.Equal("casts", idle.Unit);
+        Assert.Equal("casts/min", idle.Unit);
         Assert.DoesNotContain(report.PerAction, row => row.Metric == "idle-free");
         Assert.Contains("no idle surface in this source", report.UntestedReasons);
         Assert.Contains("input note", report.Approximate);
