@@ -55,6 +55,18 @@ internal static class KpiCommand
         var scenarios = options.SuiteName is { } suiteName
             ? EvalCommand.ResolveSuite(options, suiteName)
             : options.ResolveScenarios(allWhenUnspecified: true).ToArray();
+        if (options.FightName is { } fightName)
+        {
+            // 实验期的单副本迭代（`--fight=lindwurm`）：三场各跑一次约 3–4 分钟，
+            // 只判一场能把一轮压到 1 分钟出头。名字必须与套件里的场景名逐字相同。
+            var available = scenarios.Select(scenario => scenario.Name).ToArray();
+            scenarios = scenarios.Where(scenario => scenario.Name == fightName).ToArray();
+            if (scenarios.Length == 0)
+            {
+                throw new ArgumentException(
+                    $"--fight '{fightName}' matched no scenario; available: {string.Join(", ", available)}");
+            }
+        }
 
         var reports = new List<BardKpiReport>(scenarios.Length);
         foreach (var scenario in scenarios)

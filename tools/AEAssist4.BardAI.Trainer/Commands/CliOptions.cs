@@ -91,6 +91,16 @@ internal sealed class CliOptions
     /// </summary>
     public bool AuditWarnOnly { get; private set; }
 
+    /// <summary>
+    /// `eval kpi --fight=lindwurm|m1s|m2s`：只跑参考套件里的那一场。
+    /// <para>
+    /// 调一个副本的常量时不必每次跑满三场（三场虚拟时间合计约 25 分钟，实测 3–4 分钟一轮），
+    /// 迭代速度 ×3。判据仍按该副本自己的门槛行走，所以"这一场过没过"与跑满三场同源；
+    /// 里程碑与提交前必须不带这个开关跑一次全量。
+    /// </para>
+    /// </summary>
+    public string? FightName { get; private set; }
+
     private static readonly string[] DefaultReferenceSets = ["reference", "reference-101", "reference-102"];
 
     /// <summary>
@@ -447,6 +457,7 @@ internal sealed class CliOptions
                 case "no-timeline": options.NoTimeline = true; break;
                 case "single-target": options.SingleTarget = true; SingleTargetScope.Set(true); break;
                 case "suite": options.SuiteName = CliOptionParsing.Require(key, value); break;
+            case "fight": options.FightName = CliOptionParsing.Require(key, value); break;
                 case "against": options.AgainstPath = CliOptionParsing.Require(key, value); break;
                 case "split": options.SplitName = CliOptionParsing.Require(key, value); break;
                 case "trace-jsonl": options.TraceJsonlPath = CliOptionParsing.Require(key, value); break;
