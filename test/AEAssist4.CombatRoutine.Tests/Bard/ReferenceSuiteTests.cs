@@ -89,7 +89,13 @@ public class ReferenceSuiteTests
     // 2026-11-10 凌晨（第 20 轮）：充能已满（复唱停了）的碎心 / 死亡箭雨不再为窗前的短蓄压着，
     // 窗外直接交出去让它重新转起来（`BardWindowHold.IsChargeFull`）。KPI 13 条一位不变，
     // 只有这一格 29 743.75 → 29 749.78（+0.02 %：多发了一发本该压到窗里的碎心）。
-    private const double SelectionAggregateBaseline = 29749.78;
+    // 2026-11-10 凌晨（第 26 轮）：窗的相位是假设的（每 120 秒 [5 s, 25 s)），而我们自己的三条增伤
+    // 常晚一到两个 GCD 才全落地（实测 lindwurm 第二窗开在 125.9 秒、第三窗 245.6 秒）。那一段里交出去的
+    // 绝峰 / 爆裂被 KPI 算在窗外：`burst-window-actions` 的 6 个窗里有 6 个缺 apex。窗内再加一道
+    // "实测的增伤是否都挂着"（`BardWindowHold.OwnBurstBuffsUp`），只压灵魂之声载荷这一对：
+    // 6/10/9 → 5/7/8，apex 只在开场窗缺席（那里本来就不计期望）；代价是 `dot-snapshot-net`
+    // 336.75 → 311.43、555.63 → 538.38（两条都已经是红的），这一格 29 749.78 → 29 768.88（+0.06 %）。
+    private const double SelectionAggregateBaseline = 29768.88;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

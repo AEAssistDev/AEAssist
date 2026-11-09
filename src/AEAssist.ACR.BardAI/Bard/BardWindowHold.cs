@@ -50,7 +50,17 @@ public static class BardWindowHold
 
         var (active, _, toNext) = DirectiveFeatures.PartyWindow(state.NowMs);
         if (active)
+        {
+            // **窗开了但三条增伤还没全落地**：相位是按 5 秒起点假设的（每 120 秒 [5 s, 25 s)），
+            // 而我们自己的光明神 / 战斗之声常晚一到两个 GCD 才全落到身上（实测第二窗开在 125.9 秒、
+            // 第三窗 245.6 秒）。这一段里交出去的绝峰与爆裂会被 KPI 算在窗外（`burst-window-actions`
+            // 的六个窗里有六个缺 apex）。所以窗内再按"实测的增伤"确认一次。
+            // 只压灵魂之声这一对：其余载荷晚交会顶掉窗内的重 GCD（实测 `buff-covered-gcds` 37 → 36）。
+            if (IsSoulVoiceLoaded(spec.ActionId))
+                return !OwnBurstBuffsUp(in state);
+
             return false;
+        }
 
         // 攒充能的载荷（碎心 / 死亡箭雨）在窗前只攒不交：复唱是充能制，没满层时"攒"的同时复唱照走，
         // 不浪费；等窗一开三部曲一起进窗。窗外打出去只是提前把充能花掉，窗里就只剩一发。
@@ -92,6 +102,22 @@ public static class BardWindowHold
         || actionId == (int)BardActions.Of(BardAction.RadiantEncore).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.RadiantFinale).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.Barrage).CanonicalId;
+
+    /// <summary>三条自身增伤（猛者 / 战斗之声 / 光明神）此刻是否都还挂着——"窗真的开了"的实测判据。</summary>
+    private static bool OwnBurstBuffsUp(in PlannerState state) =>
+        SelfRemainingMs(in state, BardStatusIds.RagingStrikes) > 0
+        && SelfRemainingMs(in state, BardStatusIds.BattleVoice) > 0
+        && SelfRemainingMs(in state, BardStatusIds.RadiantFinale) > 0;
+
+    private static long SelfRemainingMs(in PlannerState state, uint statusId)
+    {
+        var index = BardMechanics.IndexOfSelfStatus(in state, statusId);
+        if (index < 0)
+            return 0;
+
+        var slot = state.SelfStatuses[index];
+        return slot.HasKnownExpiry ? slot.RemainingAtMs(state.NowMs) : 0;
+    }
 
     // 消耗灵魂之声的载荷：攒得越满打出去越值，所以它们比其它载荷更能等（上限见 `BardWindowHold` 注释）。
     private static bool IsSoulVoiceLoaded(int actionId) =>

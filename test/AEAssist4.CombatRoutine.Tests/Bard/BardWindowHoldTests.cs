@@ -31,7 +31,7 @@ public sealed class BardWindowHoldTests
     [InlineData(BardAction.ApexArrow, 105_000L, 0, true)]      // 距开窗 20 秒：灵魂之声没满也压
     [InlineData(BardAction.ApexArrow, 105_000L, FullSoulVoice, false)] // 封顶了就不等
     [InlineData(BardAction.ApexArrow, 70_000L, 0, false)]      // 距开窗 55 秒：超过灵魂之声那道上限
-    [InlineData(BardAction.ApexArrow, 10_000L, 0, false)]      // 支援窗内：不压
+    [InlineData(BardAction.ApexArrow, 10_000L, 0, true)]       // 支援窗内但三条增伤还没全落地：仍压（见下面那条）
     [InlineData(BardAction.BlastArrow, 112_000L, 0, true)]
     [InlineData(BardAction.BlastArrow, 105_000L, 0, true)]
     [InlineData(BardAction.Sidewinder, 112_000L, 0, true)]
@@ -54,6 +54,42 @@ public sealed class BardWindowHoldTests
         Assert.NotNull(spec);
 
         Assert.Equal(expected, BardWindowHold.ShouldHold(in state, spec!));
+    }
+
+    // 判窗用的是固定相位（每 120 秒 [5 s, 25 s)），而我们自己的光明神 / 战斗之声常晚一到两个 GCD
+    // 才落到身上；那一段里交出去的绝峰会被 KPI 算在窗外。所以窗内还要再按"实测的增伤"确认一次：
+    // 三条都挂着 = 窗真的开了，这时候不再压。
+    [Fact]
+    public void DoesNotHoldSoulVoiceLoadOnceTheWindowBuffsAreUp()
+    {
+        var spec = BardActionTable.Find((int)BardActions.Of(BardAction.ApexArrow).CanonicalId)!;
+        var state = new PlannerState { NowMs = 10_000 };
+        Assert.True(state.SetGauge(
+            PlanGaugeField.SoulVoice, FullSoulVoice, 0, PlanFactStamp.Observed));
+        state.SelfStatuses[0] = new PlanStatusSlot
+        {
+            StatusId = BardStatusIds.RagingStrikes,
+            ExpiresAtMs = 20_000,
+            Stacks = 1,
+            Stamp = PlanFactStamp.Applied,
+        };
+        state.SelfStatuses[1] = new PlanStatusSlot
+        {
+            StatusId = BardStatusIds.BattleVoice,
+            ExpiresAtMs = 20_000,
+            Stacks = 1,
+            Stamp = PlanFactStamp.Applied,
+        };
+        state.SelfStatuses[2] = new PlanStatusSlot
+        {
+            StatusId = BardStatusIds.RadiantFinale,
+            ExpiresAtMs = 20_000,
+            Stacks = 1,
+            Stamp = PlanFactStamp.Applied,
+        };
+        state.SelfStatusCount = 3;
+
+        Assert.False(BardWindowHold.ShouldHold(in state, spec));
     }
 
     // 攒充能那一档：充值没满时"攒"的同时复唱照走，所以窗前 20 秒就不交；
