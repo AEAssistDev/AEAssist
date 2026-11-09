@@ -232,18 +232,22 @@ public class ProcScriptDerivationTests
         // 宽限、时间轴声明的不可选中段、`RefreshOnly` 的结算延迟只改 DoT 跳伤害与 mean potency，
         // 不改任何一个动作的合法性、复唱或 proc 判定。
         // 若这里哪天出现提交数变化，说明那条守卫漏进了别的判据。
+        // 2026-11-09 基线再刷一次：空档里"oGCD 车道别跟着 GCD 一起关"与"插槽预算按一个 GCD 翻页"
+        // 落地后，17 发从 dropped 转成 submitted（oGCD 提交 2 476 → 2 493、delayed 2 899 → 2 904），
+        // mean potency 68 598 → 68 610。这两条改的都是调度侧的车道/预算，不碰合法性、复唱与 proc 判定；
+        // GCD 侧一个数都没动（2 861 / 3 234），所以这不是"守卫漏进别的判据"。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
-        Assert.Equal(5_337, rows.Sum(static row => row.Submitted));
+        Assert.Equal(5_354, rows.Sum(static row => row.Submitted));
         Assert.Equal(6_006, rows.Sum(static row => row.TotalActions));
-        Assert.Equal(2_899, rows.Sum(static row => row.Delayed));
-        Assert.Equal(562, rows.Sum(static row => row.Dropped));
+        Assert.Equal(2_904, rows.Sum(static row => row.Delayed));
+        Assert.Equal(545, rows.Sum(static row => row.Dropped));
         Assert.Equal(67, rows.Sum(static row => row.Skipped));
         Assert.Equal(2_861, rows.Sum(static row => row.GcdSubmitted));
         Assert.Equal(3_234, rows.Sum(static row => row.GcdTotal));
-        Assert.Equal(2_476, rows.Sum(static row => row.OgcdSubmitted));
+        Assert.Equal(2_493, rows.Sum(static row => row.OgcdSubmitted));
         Assert.Equal(2_705, rows.Sum(static row => row.OgcdTotal));
-        Assert.Equal(68_598d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
+        Assert.Equal(68_610d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
     }
 
     // ── 脚手架 ──────────────────────────────────────────────────────

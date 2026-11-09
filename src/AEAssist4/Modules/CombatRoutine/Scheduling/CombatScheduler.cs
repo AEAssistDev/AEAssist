@@ -271,7 +271,12 @@ public sealed class CombatScheduler
 
     public void InterruptPlan(long nowMs) => _plan.Interrupt(nowMs);
 
-    public ExecutionWindow CalculateWindow(ExecutionHostState state, long? prePullOpenMs = null)
+    /// <param name="noHostileTarget">
+    /// 帧里没有任何可选中敌人（Boss 上天/离场）。此时 GCD 车道本来也交不出东西，
+    /// 再按"GCD 就绪就关 oGCD 车道"办就等于把自施动作（歌、团辅）也一起停掉，
+    /// 于是放行策略上限那几插，让不需要目标的动作用掉这段空转。
+    /// </param>
+    public ExecutionWindow CalculateWindow(ExecutionHostState state, long? prePullOpenMs = null, bool noHostileTarget = false)
     {
         // 复唱剩余归零 = 这一圈的排队窗口已经走到头。ledger 用它判断"排队那一发还会不会来"（见 `Summarize`）。
         var (confirmedWeaves, submittedGcd, submittedOgcd) = _attempts.Summarize(_epoch, state.GcdCycle, state.NowMs, state.GcdRemainingMs <= 0);
@@ -288,7 +293,11 @@ public sealed class CombatScheduler
         // 回归网：`CombatSchedulerTests.AReadyGcdInsideARunningCycleClosesTheOgcdLane`。
         // 实际可容纳插数：从动画锁清零那一刻起算，每插消耗一份锁预算，
         // 最后一插要留出"自身锁 + 延迟 + 余量"，保证 GCD 结束前放得下；预算非法视为不可插。
+        // 没有可选中目标 + GCD 已就绪：下一个 GCD 无论如何都排不出去（没有目标可打），
+        // 所以此刻插 oGCD 不会推迟任何 GCD，"GCD 就绪即关车道"那条理由在这里不成立。
+        var selfCastOpen = noHostileTarget && !noGcdCycle && state.GcdRemainingMs <= 0;
         var weavesThatFit = noGcdCycle ? policyMaximum
+            : selfCastOpen ? policyMaximum
             : state.WeaveLockBudgetMs <= 0 ? 0
             : Math.Max(0, (int)((state.GcdRemainingMs - state.AnimationLockMs - state.LatencyMs - state.SafetyMarginMs) / state.WeaveLockBudgetMs));
         var usedWeaves = confirmedWeaves + submittedOgcd;
@@ -335,6 +344,14 @@ public sealed class CombatScheduler
             secondHalfOpen,
             closed,
             prePullOpenMs);
+    }
+
+    // 帧里有没有任何可选中敌人。用来区分"Boss 上天/离场"与"正常战斗"：
+    // 前者连 GCD 都交不出去，自施动作（歌、团辅）应该照常落地。
+    private static bool HasHostileTarget(in CombatFrame frame)
+    {
+        Span<ulong> targets = stackalloc ulong[16];
+        return TargetSelection.Collect(frame, targets) > 0;
     }
 
     /// <summary>
@@ -401,7 +418,7 @@ public sealed class CombatScheduler
         TryActivateOpener(frame);
         Settle(frame, hostState.NowMs, rotation, enabled && !paused && !_stopped);
         _priority.Queue.Expire(hostState.NowMs);
-        LastWindow = CalculateWindow(hostState, PrePullOpenMsOf(frame));
+        LastWindow = CalculateWindow(hostState, PrePullOpenMsOf(frame), !HasHostileTarget(frame));
         // 包侧回调统一看到补齐后的帧：发布帧 + 本帧执行窗口 + scheduler 持有的两份历史。每帧只构造一次并只装箱一次。
         var packageFrame = PackageView(frame);
         LastFrame = packageFrame;

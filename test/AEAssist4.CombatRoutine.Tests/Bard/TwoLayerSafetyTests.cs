@@ -249,6 +249,29 @@ public sealed class TwoLayerSafetyTests
     private static ICombatFrame Frame(int remainingWeaveCapacity = 2, long nowMs = 3_000) =>
         BuildFrame(nowMs, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity);
 
+    /// <summary>
+    /// 插槽预算要按"一个 GCD 的时间"翻页，而不是只按 GCD 周期号。
+    ///
+    /// <para>
+    /// 周期号只在真有一发 GCD 转起来时才翻页；目标不可选中的空档里它一直不动，于是"每周期两插"
+    /// 会变成"整段空档两插"——歌这种自施动作也就跟着一起停了（m2s 有 53 秒这样的空档）。
+    /// 这条成对钉住：同一时刻第三发必须被拒；时间前进一个 GCD 之后（周期号没变）又必须放行。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheWeaveBudgetReopensAfterOneGcdEvenIfTheCycleNumberStaysPut()
+    {
+        var resolver = NewResolver(directive: PartyFire);
+
+        Assert.Equal(ResolverOutcome.Execute, Resolve(resolver, Frame(nowMs: 3_000), PlanActionKind.Ogcd).Outcome);
+        Assert.Equal(ResolverOutcome.Execute, Resolve(resolver, Frame(nowMs: 3_000), PlanActionKind.Ogcd).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, Resolve(resolver, Frame(nowMs: 3_000), PlanActionKind.Ogcd).Outcome);
+        Assert.True(resolver.WeaveBudgetRejections > 0, "the third weave in one window must be counted as rejected");
+
+        // 同一周期号、时间前进一个 GCD：空档里不再有 GCD 来翻页，所以这一页只能由时间翻。
+        Assert.Equal(ResolverOutcome.Execute, Resolve(resolver, Frame(nowMs: 5_500), PlanActionKind.Ogcd).Outcome);
+    }
+
     /// <summary>军神期间两条 DoT 各剩 1 / 2 秒的帧：安全层判据的"快断"分支。</summary>
     private static ICombatFrame DotsAboutToLapse() =>
         BuildFrame(nowMs: 3_000, song: BardSong.ArmysPaeon, causticMs: 1_000, stormMs: 2_000, remainingWeaveCapacity: 2);

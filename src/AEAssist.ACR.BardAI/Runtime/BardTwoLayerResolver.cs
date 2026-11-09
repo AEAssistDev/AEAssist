@@ -58,6 +58,9 @@ public sealed class BardTwoLayerResolver
     // 一个 GCD 格里至多两发。
     private const int MaxWeavesPerCycle = 2;
 
+    // 宿主没报 GCD 总时长时的兜底（毫秒）。只用在插槽预算窗的翻页判断上，不参与任何威胁/时间轴计算。
+    private const long DefaultGcdMs = 2_500;
+
     // 零威力爆发开关（猛者/战斗之声/光明神/纷乱箭）被 L2 按住的上限：一个爆发窗的长度。
     //
     // 这几件动作功率为零（`BardExpectedGain` 只给直伤定价），L1 说不出"现在开值多少"，于是"开不开"
@@ -114,6 +117,11 @@ public sealed class BardTwoLayerResolver
     // `RemainingWeaveCapacity` 也只在一帧一帧地走，所以这条预算必须自己记。
     private long _weaveCycle = NeverMs;
     private int _weaveSubmittedInCycle;
+
+    // 本预算窗的起点。GCD 周期号只在真有一发 GCD 转起来时才翻页，目标不可选中的空档里它不翻——
+    // 于是"每周期两插"会变成"整段空档两插"，歌这种自施动作也就跟着一起停（m2s 的 53 秒空档）。
+    // 按"距离本窗第一插已经过了一个 GCD"来翻页：正常战斗里一个周期本来就短于一个 GCD，行为不变。
+    private long _weaveWindowStartedAtMs = NeverMs;
 
     // 当帧投影出来的状态；`_projectedAtMs` 与 `_refreshedAtMs` 一致时有效。
     private PlannerState _state;
@@ -258,6 +266,7 @@ public sealed class BardTwoLayerResolver
         _defensiveHpPercent = -1;
         _weaveCycle = NeverMs;
         _weaveSubmittedInCycle = 0;
+        _weaveWindowStartedAtMs = NeverMs;
         _projector.Reset();
         HasGcd = false;
         HasOgcd = false;
@@ -515,16 +524,30 @@ public sealed class BardTwoLayerResolver
     private bool IsWeaveBudgetSpent(ICombatFrame frame)
     {
         var cycle = frame.ExecutionWindow.GcdCycle;
-        return _weaveCycle == cycle && _weaveSubmittedInCycle >= MaxWeavesPerCycle;
+        return _weaveCycle == cycle
+            && !WeaveWindowExpired(frame)
+            && _weaveSubmittedInCycle >= MaxWeavesPerCycle;
+    }
+
+    // 这一格距离本预算窗的第一插是否已经超过一个 GCD。超过就当作新的一窗：正常战斗里一个 GCD 周期
+    // 短于一个 GCD，所以这条只在"GCD 不再转"的空档里生效（见 `_weaveWindowStartedAtMs`）。
+    private bool WeaveWindowExpired(ICombatFrame frame)
+    {
+        if (_weaveWindowStartedAtMs == NeverMs)
+            return false;
+
+        var gcdMs = frame.ExecutionWindow.GcdDurationMs > 0 ? frame.ExecutionWindow.GcdDurationMs : DefaultGcdMs;
+        return frame.Header.SampledAtMs - _weaveWindowStartedAtMs >= gcdMs;
     }
 
     private void NoteWeaveSubmitted(ICombatFrame frame)
     {
         var cycle = frame.ExecutionWindow.GcdCycle;
-        if (_weaveCycle != cycle)
+        if (_weaveCycle != cycle || WeaveWindowExpired(frame))
         {
             _weaveCycle = cycle;
             _weaveSubmittedInCycle = 0;
+            _weaveWindowStartedAtMs = frame.Header.SampledAtMs;
         }
 
         _weaveSubmittedInCycle++;
