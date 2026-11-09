@@ -1,6 +1,7 @@
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist.ACR.BardAI.Valuation;
 
 namespace AEAssist.ACR.BardAI.Bard;
 
@@ -92,6 +93,13 @@ public static class BardSongCutGate
             if (remainingMs > cutLead + WeaveLeadMs)
                 return false;
         }
+
+        // ③ 顺序偏好：候选不是周期该唱的那一首、而那一首更好且现在换得过去 ⇒ 这一发让位。
+        //    歌的复唱 120 秒本来就把顺序钉在 放浪神 → 贤者 → 军神 上，这条只是把"顺序"由
+        //    `BardSongModel` 显式回答（而不是靠复唱时间偶然正确）；判据与数值见
+        //    `BardSongModel.PrefersAnotherSong`，弱偏好，不替代前两条。
+        if (BardSongCycle.TryTargetSong(in spec, out var song) && BardSongModel.PrefersAnotherSong(in state, (int)song))
+            return false;
 
         return true;
     }

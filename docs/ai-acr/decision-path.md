@@ -45,7 +45,7 @@
 | 开爆发 / 开歌 / 上 DoT 的时机 | 学习策略 | L2 的 12 个二值位（[tuning.md](tuning.md)） |
 | DoT 必须续期 | 安全冗余（用户设置） | `BardSafetyPolicy.TryGetForcedRefresh(in BardState, long, out BardAction)`，命中即改判（加价不行） |
 | 防御类零威力动作何时交 | 硬性规则（不训练） | 内丹按 `BardDefensiveRules.Trigger` 的自身血量阈值；行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 亲疏自行由副本轴 `command` 节点经 `BardControl.RequestDefensive` 请求，三秒窗口内由 resolver 认领 |
-| 换歌（提前切歌会白烧剩余覆盖） | 职业结构 | `BardSongCutGate.ShouldOffer`，在候选域里拦掉 |
+| 换歌（提前切歌会白烧剩余覆盖） | 职业结构 | `BardSongCutGate.ShouldOffer`：剩余时间判据 + `BardSongModel.PrefersAnotherSong` 的顺序弱偏好（放浪神 → 贤者 → 军神，与 FFLogs top-20 一致） |
 | 外部时间轴窗禁爆发 | 环境事实 | `PlannerState.BurstWindowKnown && !InBurstWindow`，在候选域里拦掉 |
 | 群体技能按覆盖数放大 | 环境事实 | `PlanEnemySlot.AoeCoverage` → `GreedyCandidates.Collect` 的 `coverage` 乘子 |
 | 每 GCD 周期至多 2 发 oGCD | 协议 | `BardTwoLayerResolver` 的 `MaxWeavesPerCycle` 与本周期 `RemainingWeaveCapacity` 取小 |
@@ -62,7 +62,7 @@
 2. 每帧只刷新一次：两条 lane 共享同一份 `PlannerState` 与同一次位判定（`BardTwoLayerResolver` 的 `_refreshedAtMs` 帧门）。
 3. 两层绕不过玩家控制、DoT 黑名单与复活保护：全部压在候选域（`GreedyCandidates.Collect`）与 `kernel.IsLegal`，没有"先选再拒"的通道。
 4. 候选面只有「游戏事实 + 玩家意图 + L2 位」；战术判据留在 L2 位、安全层或候选域门里。
-5. **零威力动作 L1 不估值**：三件爆发开关、纷乱箭、三首歌的收益恒 0，只在 L2 对应组 Fire 时先打。
+5. **零威力动作里只有歌有价**：三件爆发开关与纷乱箭的收益恒 0，只在 L2 对应组 Fire 时先打；三首歌由 `BardSongValue.Delta` 按"诗心拍数 + coda 阶梯"定价，`BardSongModel` 再补上持续时间与增伤窗重叠，所以位全灭时也照样换歌（§7 Step 3 / WS-B）。
 6. **填充 GCD 永不被 Hold**：GCD 车道只要有合法候选就必须交出一发。
 7. DoT 在施加 / 刷新那一刻锁倍率，之后每跳按快照结算（`BardSessionMemory` / `PlanStatusSlot.DotSnapshot`）。
 8. 死亡帧清空计划与缓存；复活后重新求值，不续跑死前那一条（`BardRecoveryController` 识别边沿，`BardTwoLayerResolver` 清窗起点）。
