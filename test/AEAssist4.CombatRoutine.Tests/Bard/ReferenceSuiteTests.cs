@@ -16,8 +16,9 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// </summary>
 public class ReferenceSuiteTests
 {
-    // 跨代尺子读数（`eval --suite=selection --allow-research` 的 `aggregate objective=`，120 秒折算）。
-    // 它不是"越高越好"的目标，是不许动的基线：动了说明尺子换了，所有跨代比较都作废。
+    // 历史：`eval --suite=selection --allow-research` 的 `aggregate objective=`（120 秒折算）曾被当作
+    // "不许动的基线"。2026-11-10 起它不再参与判定（用户口径：KPI 一律对国服 FFLogs 同副本的统计，
+    // 不自建基线）。下面的读数只留作历史记录；现在的判据是 `config/fflogs-top20.json` 的每 120 秒威力。
     //
     // 当前基线 29 173.39，量的是两层架构接管生产决策后的口径：候选域 `GreedyCandidates.Collect`
     // （含诗心 / 碎心箭 / 爆发锚三道资源门）、精确即时收益贪心、十位 Directive（L2 线性位策略）、
@@ -112,7 +113,9 @@ public class ReferenceSuiteTests
     // 从全缺变成全齐（`burst-window-actions` 12 → PASS）、lindwurm 4 → 3、`dot-snapshot-net`
     // 445 → 509，代价是 m2s `dot-clip-per-min[stormbite]` 9.30（参考 7.82）翻红；这一格
     // 29 835.57 → 29 841.34（+0.02 %）。
-    private const double SelectionAggregateBaseline = 29838;
+    // 外部参考只有一份：`config/fflogs-top20.json` 是从 20 份国服 FFLogs parse 重放（simPriced）出来的
+    // 每 120 秒威力。判定口径是"不低于 FFLogs top-20 的平均"，不是"不低于我们上一轮"。
+    private const double MinimumFflogsRatio = 1.0;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 
@@ -201,9 +204,9 @@ public class ReferenceSuiteTests
     }
 
     [Fact]
-    public void SelectionKeepsItsScenariosAndAggregate()
+    public void SelectionKeepsItsScenarioShapes()
     {
-        // 跨代尺子：名字、顺序、控制与聚合分都不许动。参考集只加在 `--suite=reference` 这一支。
+        // 尺子的形状不许动：名字、顺序、控制。参考集只加在 `--suite=reference` 这一支。
         var options = CliOptions.Parse(["eval", "--suite=selection", "--allow-research"]);
         var scenarios = EvalCommand.ResolveSuite(options, "selection");
         Assert.Equal(
@@ -212,15 +215,62 @@ public class ReferenceSuiteTests
         Assert.True(scenarios[1].BurstBlocked);
         Assert.True(scenarios[2].DotBlocked);
         Assert.NotEqual(0UL, scenarios[3].BannedActions);
+    }
 
-        // 与 `EvalCommand.Suite` 同一条装配 / 同一条聚合：一份权重逐场新建策略，再按 120 秒折算加权。
+    [Fact]
+    public void LindwurmKeepsUpWithTheFflogsTop20()
+    {
+        // 这条替换掉原来的"聚合分基线"：唯一判据是国服 FFLogs 同副本 top-20 的每 120 秒威力
+        // （`config/fflogs-top20.json`，由 `fflogs-benchmark` 在同一套模拟世界里重放得出）。
+        var options = CliOptions.Parse(["eval", "--suite=selection", "--allow-research"]);
+        var scenarios = EvalCommand.ResolveSuite(options, "selection");
+        var lindwurm = scenarios.Single(scenario => scenario.Name == "lindwurm");
+
         var weights = GenomeLoader.LoadWeightsOrPrior(options);
         var episode = GenomeLoader.WithProcScript(options.Episode, GenomeLoader.LoadProcScript(options));
-        var results = new EpisodeResult[scenarios.Length];
-        for (var index = 0; index < scenarios.Length; index++)
-            results[index] = EpisodeEvaluation.Evaluate(weights, episode, scenarios[index]);
+        var result = EpisodeEvaluation.Evaluate(weights, episode, lindwurm);
 
-        Assert.Equal(SelectionAggregateBaseline, Math.Round(EpisodeSuite.Aggregate(scenarios, results), 2));
+        var reference = FflogsTop20.PotencyPer120s("lindwurm");
+        var ours = result.TotalPotency * 120_000d / Math.Max(1, result.ActiveMs);
+        Assert.True(
+            ours >= reference * MinimumFflogsRatio,
+            $"lindwurm 每 120 秒威力 {ours:0.0} 低于 FFLogs top-20 的 {reference:0.0}"
+            + $"（potency={result.TotalPotency:0}, active={result.ActiveMs}ms）");
+    }
+
+    [Fact]
+    public void ThresholdsAreFflogsStatisticsNotOurOwnBaseline()
+    {
+        // 门槛文件必须逐副本、逐指标都来自 FFLogs 统计：每个副本的样本数达到 `minSamples`，
+        // 参与判定的每一项都带 `n` 与 `r`，被掩码的项不许带判定（否则就是拿"没有参考"冒充参考）。
+        var path = Path.Combine(RepositoryRoot.Find(), "config", "thresholds-7.5.json");
+        var thresholds = KpiGateThresholdsFile.LoadFile(path);
+
+        foreach (var fight in EpisodeScenarios.ReferenceFightNames)
+        {
+            var row = BardKpiGateThresholds.FindFight(thresholds, fight);
+            Assert.NotNull(row);
+            Assert.True(
+                row!.Samples >= thresholds.MinSamples,
+                $"fight '{fight}' 只有 {row.Samples} 份 parse，低于 minSamples={thresholds.MinSamples}");
+
+            foreach (var metric in row.Metrics)
+            {
+                if (string.Equals(metric.Judge, BardThresholdsJudge.None, StringComparison.Ordinal))
+                    continue;
+
+                Assert.True(metric.N >= thresholds.MinSamples, $"'{fight}/{metric.Id}' 的样本数 {metric.N}");
+                Assert.NotNull(metric.R);
+            }
+
+            foreach (var action in row.PerAction)
+            {
+                if (string.Equals(action.Judge, BardThresholdsJudge.None, StringComparison.Ordinal))
+                    continue;
+                Assert.True(action.N >= thresholds.MinSamples, $"'{fight}/{action.Metric}[{action.Action}]' 的样本数 {action.N}");
+                Assert.NotNull(action.R);
+            }
+        }
     }
 
     // 合成"健康报告"：把这份门槛里参与判定的行都填成 R（单侧判定的相等点），另补两条硬项。

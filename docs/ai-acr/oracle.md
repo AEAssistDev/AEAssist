@@ -170,7 +170,8 @@ var isFire = verdict is BardDirectiveVerdict.Fire || scheduledSong;
 
 门禁：
 - `test/AEAssist4.CombatRoutine.Tests/Bard/BardSongScheduleTests.cs` 两条。`TheSongCycleKeepsItsFixedCutTimes` 钉切点（贤者 40–46 s、军神 83–89 s、第二次放浪神 116–123 s、军神段 31–37 s）；`TheCycleStillTurnsWithEveryDirectiveBitOff` 用 `BardPolicyOptions { Net = DirectiveNet.Zero }` 把整个 L2 关掉跑同一场——把上面那条改动临时改成 `false &&` 后该测试立刻红（`wanderers-minuet: 1 casts`），所以它真的守着这条修复，而不是巧合。
-- `ReferenceSuiteTests.SelectionAggregateBaseline` 29 664.18，注释写明本轮原因。
+- 选择套件的判据已改为对 `config/fflogs-top20.json`（国服 FFLogs top-20 重放）的每 120 秒威力，
+  不再维护自建聚合分基线（2026-11-10）。
 
 ## 已落地的第四条修复（2026-11-08）：歌轴周期改由爆发窗间隔推
 
