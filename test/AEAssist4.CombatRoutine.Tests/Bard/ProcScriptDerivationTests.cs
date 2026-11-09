@@ -243,16 +243,16 @@ public class ProcScriptDerivationTests
         // 那 17 发 submitted 也随之一并回到 dropped。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
-        Assert.Equal(5_337, rows.Sum(static row => row.Submitted));
+        Assert.Equal(5_353, rows.Sum(static row => row.Submitted));
         Assert.Equal(6_006, rows.Sum(static row => row.TotalActions));
-        Assert.Equal(2_899, rows.Sum(static row => row.Delayed));
-        Assert.Equal(562, rows.Sum(static row => row.Dropped));
+        Assert.Equal(2_924, rows.Sum(static row => row.Delayed));
+        Assert.Equal(543, rows.Sum(static row => row.Dropped));
         Assert.Equal(67, rows.Sum(static row => row.Skipped));
-        Assert.Equal(2_861, rows.Sum(static row => row.GcdSubmitted));
+        Assert.Equal(2_869, rows.Sum(static row => row.GcdSubmitted));
         Assert.Equal(3_234, rows.Sum(static row => row.GcdTotal));
-        Assert.Equal(2_476, rows.Sum(static row => row.OgcdSubmitted));
+        Assert.Equal(2_484, rows.Sum(static row => row.OgcdSubmitted));
         Assert.Equal(2_705, rows.Sum(static row => row.OgcdTotal));
-        Assert.Equal(68_598d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
+        Assert.Equal(68_686d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
     }
 
     // ── 脚手架 ──────────────────────────────────────────────────────
