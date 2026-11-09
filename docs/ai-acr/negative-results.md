@@ -628,3 +628,20 @@
 **状态**：站位表保留与否、射程修正、基线重标定均待决定；剩余 5.8% 归因未做。
 
 **射程修正与 profile 重签（2026-11-07，已完成）**：去掉 Quick Nock(106) 与 Ladonsbite(25783) 的手写射程 12，两者改用表默认 25 yalm（Wide Volley 36974 的游戏内射程 25 m，[Game8](https://game8.jp/ff14/621627)；Quick Nock PvE 射程未验证，按默认值）。rd-research-7x-l100.json 的 	ableHash 由 f0e…8fb 重签为 967a026f…5722，并补一条 external 证据（外部资料只作假设，不抬高部署门）。m2s 重放 sim-priced 80036→80674（丢弃 943→911），AI 比值 1.066→1.058。全量测试 1435/1435。
+
+## 103. DoT 相位钉死的容差：clip 预算是刚性约束（两个方向都否决）
+
+**问题**：KPI 的逐窗表显示 `burst-window-actions` 的唯一主项是"伶牙俐齿没落进窗"（14 个窗里 9–10 个 `iron-jaws` 为 0，而 `gcds` 全部 ≥ `expectedGcds`）。第 28 轮已在"窗刚开的那一格"（`BardSafetyPolicy.PinWindowAgeMs = 1_500`）无条件整对重铺、把 DoT 周期钉成"从窗起算的 40 秒"，读数：回归仍 13、`dot-snapshot-net` 336.75 → 476.03（lindwurm）、`burst-window-actions` lindwurm 6 → 5、clip 三场不变。本轮问的是：能不能把钉相位的窗口放宽、或用合并容差腾出更多 clip 预算。
+
+**方法**：
+- A. `PinWindowAgeMs` 1_500 → 3_000，另加 `PinMaxMs = 25_000`（较早那条剩余还很多时不钉，理论上省 clip）。
+- B. `MergeAlignMs` 4_000 → 2_000（merge 只在两条更接近时发生），看 clip 是否随之下降。
+
+**结果**：
+- A：回归 **13 → 14**；`dot-snapshot-net` m2s 433.6 → **515.5**、`burst-window-actions` m2s 8 → **7**，但 `dot-clip-per-min` m2s stormbite 8.6 → **9.25**（阈值 7.82）新红。上一轮试过的 3 000 档（不带 `PinMaxMs`）是 clip lindwurm 13.4/12.7、5 000 档是 20 条回归——**每多钉一次相位就多付约 40 秒 clip**，多钉一次的收益（窗缺口 −1）抵不过一条 clip 回归。
+- B：`dot-clip-per-min` 三场**逐位不变**（8.2/7.4、5.7/5.4、4.4/8.6），只有 m2s `dot-snapshot-net` 444.9 → 433.6。⇒ clip 与合并容差无关，它等于"重铺那一刻较早那条还剩多少"，来源只有常规续期与钉相位两处。
+
+**结论**：钉相位的窗口必须停在一个 GCD 左右，clip 预算（基线 8.2、阈值 10.7）没有余量再放宽。两条都回退。要继续推 `dot-snapshot-net`（476 vs 653）与 `burst-window-actions`（5/8/8），得先把 clip 降下来——而 clip 的下限由"45 秒 DoT + 每 40 秒续期"这个节奏本身决定（约 5–6 s/min），腾不出一次 40 秒的钉相位。
+
+**附带确认的结构性问题**（记在 [open-gaps.md](open-gaps.md)）：m2s 有约 91 秒完全没有可选中目标，那段里歌、碎心、侧风都出不来——`ResolveGcd` 一进门就因 `TargetSelection.Collect == 0` 返回、`ResolverLaneRunner` 在 GCD 就绪时不排 oGCD 车道、`ResolveOgcd` 又因 `RemainingWeaveCapacity <= 0` 直接拒绝，三层任缺其一都出不来。第 14/19 轮分别只动过中间一层，所以两次都是"逐位不变"。
+
