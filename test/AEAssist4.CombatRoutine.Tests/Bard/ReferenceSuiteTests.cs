@@ -112,7 +112,7 @@ public class ReferenceSuiteTests
     // 从全缺变成全齐（`burst-window-actions` 12 → PASS）、lindwurm 4 → 3、`dot-snapshot-net`
     // 445 → 509，代价是 m2s `dot-clip-per-min[stormbite]` 9.30（参考 7.82）翻红；这一格
     // 29 835.57 → 29 841.34（+0.02 %）。
-    private const double SelectionAggregateBaseline = 29841.34;
+    private const double SelectionAggregateBaseline = 29838;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

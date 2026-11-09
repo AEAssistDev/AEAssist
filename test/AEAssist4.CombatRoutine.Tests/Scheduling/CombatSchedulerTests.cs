@@ -363,23 +363,6 @@ public sealed partial class CombatSchedulerTests
     }
 
     // GCD 已就绪（remaining = 0）但周期仍在跑（duration = 2500）时，oGCD lane 必须关：
-    // 这一拍按 oGCD 会把下一个 GCD 推后一格，起手的猛者落点与"11.5 秒开场"都靠它
-    // （`BardRagingStrikesCoverageTests`、`BardAiOpenerCadenceTests`、`ProcScriptDerivationTests`）。
-    // 与上一条的"从未起转"对照：两者 remaining 都是 0，区分点是 duration。
-    [Fact]
-    public void AReadyGcdWithoutATargetStillLeavesTheOgcdLaneOpen()
-    {
-        var scheduler = new CombatScheduler();
-
-        // 同样的"GCD 就绪、周期还在跑"，但帧里没有任何可选中敌人：GCD 反正交不出去，
-        // 再关 oGCD 车道就只是把自施动作（歌、团辅）一起停掉。
-        var idle = scheduler.CalculateWindow(State(100, gcd: 0), noHostileTarget: true);
-        Assert.True(idle.CanSubmitOgcd, "没有可选中目标时，自施 oGCD 不该跟着 GCD 车道一起关");
-
-        // 有目标时仍是老规矩。
-        Assert.False(scheduler.CalculateWindow(State(101, gcd: 0)).CanSubmitOgcd);
-    }
-
     // 这一拍按 oGCD 会把下一个 GCD 推后一格，起手的猛者落点与"11.5 秒开场"都靠它。
     [Fact]
     public void AReadyGcdInsideARunningCycleClosesTheOgcdLane()

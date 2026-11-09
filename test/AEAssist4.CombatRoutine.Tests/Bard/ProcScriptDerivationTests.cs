@@ -236,18 +236,23 @@ public class ProcScriptDerivationTests
         // 落地后，17 发从 dropped 转成 submitted（oGCD 提交 2 476 → 2 493、delayed 2 899 → 2 904），
         // mean potency 68 598 → 68 610。这两条改的都是调度侧的车道/预算，不碰合法性、复唱与 proc 判定；
         // GCD 侧一个数都没动（2 861 / 3 234），所以这不是"守卫漏进别的判据"。
+        //
+        // 2026-11-09 第 32 轮又回到 5 337：用户指出"Boss 上天不可选中期间本来就不应该用任何技能"，
+        // 于是"没有敌对目标也打开 oGCD 车道"那条撤掉（`1669b463` 的一半）。插槽预算按一个 GCD 翻页
+        // 保留——它修的是"GCD 周期号不翻页时插槽计数永不释放"这个真缺陷，与空档无关。
+        // 那 17 发 submitted 也随之一并回到 dropped。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
-        Assert.Equal(5_354, rows.Sum(static row => row.Submitted));
+        Assert.Equal(5_337, rows.Sum(static row => row.Submitted));
         Assert.Equal(6_006, rows.Sum(static row => row.TotalActions));
-        Assert.Equal(2_904, rows.Sum(static row => row.Delayed));
-        Assert.Equal(545, rows.Sum(static row => row.Dropped));
+        Assert.Equal(2_899, rows.Sum(static row => row.Delayed));
+        Assert.Equal(562, rows.Sum(static row => row.Dropped));
         Assert.Equal(67, rows.Sum(static row => row.Skipped));
         Assert.Equal(2_861, rows.Sum(static row => row.GcdSubmitted));
         Assert.Equal(3_234, rows.Sum(static row => row.GcdTotal));
-        Assert.Equal(2_493, rows.Sum(static row => row.OgcdSubmitted));
+        Assert.Equal(2_476, rows.Sum(static row => row.OgcdSubmitted));
         Assert.Equal(2_705, rows.Sum(static row => row.OgcdTotal));
-        Assert.Equal(68_610d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
+        Assert.Equal(68_598d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
     }
 
     // ── 脚手架 ──────────────────────────────────────────────────────

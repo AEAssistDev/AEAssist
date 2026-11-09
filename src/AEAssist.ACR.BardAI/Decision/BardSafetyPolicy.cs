@@ -89,22 +89,30 @@ public static class BardSafetyPolicy
         // KPI 退化到 22–23 条 REGRESSION，`burst-window-actions` 也被顶坏（18 → 26–28），
         // 因为每次对齐都要同时顶掉两条 DoT 的剩余、还占掉一个窗内 GCD。所以对齐窗口不做，
         // 只在两条真的都快断（≤ 3 秒）时合并——那一发两份存量本来就都只剩几秒，合并纯赚。
-        // ①d **窗口一开就把续期相位钉进窗里**（2026-11-09 第 28 轮）。
+        // ①d **窗口真的开出来时把续期相位钉进窗里**（2026-11-09 第 28 轮，第 32 轮改判据）。
         //
         // DoT 周期是 42.5 秒、窗周期是 120 秒，两者比不是整数，14 个窗里有 9 个缺伶牙俐齿
-        // （`burst-window-actions` 的唯一主项）。这里在窗刚开的那一格**无条件整一对重铺一次**，
-        // 把周期换成"从窗起算的 40 秒"——之后每 120 秒的三次重铺里必有一次正落在窗开，
-        // 那一发本来就只剩 5 秒，不额外白丢。
+        // （`burst-window-actions` 的唯一主项）。这里在窗开的那一格**整一对重铺一次**，
+        // 把周期换成"从窗起算的 40 秒"——之后每 120 秒的三次重铺里必有一次正落在窗开。
+        //
+        // **判据是"三条增伤真的挂上了"，不是标称相位**（第 32 轮）：KPI 的窗由我们自己的
+        // Raging/BattleVoice/RadiantFinale 三条状态定义，而它们不是同一帧落地，稳定开窗常在
+        // 标称相位之后一到两秒。按标称相位钉，那一发伶牙俐齿落在窗**之前**，窗里仍然缺；
+        // 改成三条都在身上才钉之后，lindwurm 的 `burst-window-actions` 直接转 PASS，
+        // m2s 的 `dot-clip-per-min[stormbite]` 也从 9.30 回落到 5.11。
         //
         // 只在开场之后做（`PinPhaseAfterMs`）：开场窗里两条 DoT 才挂上几秒，重铺等于白丢 40 秒。
-        // 也不在"本来就快到期"时做——那种情况 ①c 的常规判据已经会挑伶牙俐齿，重复触发会
-        // 白顶一次。条件写 `low > PinAvoidMs` 正是这个意思。
         var pinned = false;
         if (state.NowMs > PinPhaseAfterMs)
         {
             var (windowActive, windowUntilMs, _) = DirectiveFeatures.PartyWindow(state.NowMs);
             var windowAge = DirectiveFeatures.PartyBuffDurationMs - windowUntilMs;
-            pinned = windowActive && windowAge <= PinWindowAgeMs && low > PinAvoidMs;
+            pinned = windowActive
+                     && windowAge <= PinWindowAgeMs
+                     && low > 0
+                     && state.RagingRemainingMs > 0
+                     && state.BattleVoiceRemainingMs > 0
+                     && state.RadiantFinaleRemainingMs > 0;
         }
 
         var triggered = pinned
@@ -153,17 +161,14 @@ public static class BardSafetyPolicy
     /// 窗口开启后多久内算"窗刚开"（毫秒）。一个 GCD 多一点，容得下采样与织入延迟。
     ///
     /// <para>
-    /// **2026-11-09 第 32 轮从 1.5 秒放到 2 秒**：窗口并不是三条团辅同一帧落地，实测稳定的开窗
-    /// 时刻常在标称相位之后一到两秒。1.5 秒在多目标场景（m2s）整场一次都钉不上，五窗全缺伶牙
-    /// 俐齿；放到 2 秒之后 m2s 五窗全齐（`burst-window-actions` 12 → PASS）、lindwurm 4 → 3、
-    /// `dot-snapshot-net` 445 → 509，代价是 m2s `dot-clip-per-min[stormbite]` 9.30（参考 7.82）
-    /// 翻红——用一条 clip 换掉一条 burst-window，净值是 7 条回归不变、聚合 +0.02 %。
+    /// 判据本身要求三条增伤都真的挂上（见 <see cref="TryGetForcedRefresh"/> 的 ①d），这个窗口
+    /// 只负责"刚开出来那几格"，避免把窗中段的续期也整对重铺。**2026-11-09 第 32 轮从 1.5 秒
+    /// 放到 2 秒**：三条团辅不是同一帧落地，1.5 秒在多目标场景（m2s）整场一次都钉不上；
+    /// 2 秒之后 lindwurm `burst-window-actions` 转 PASS、m2s `dot-clip-per-min[stormbite]`
+    /// 9.30 → 5.11，回归条数不变。
     /// </para>
     /// </summary>
     public const long PinWindowAgeMs = 2_000;
-
-    /// <summary>两条 DoT 里较早那条的剩余超过这个值才钉相位；已经快到期时常规判据自己会挑伶牙俐齿。</summary>
-    public const long PinAvoidMs = 6_000;
 
     /// <summary>
     /// **设置秒数 → 安全冗余毫秒**：夹到 0–5 秒再四舍五入。非有限值（`NaN` / `±Infinity`）与非正数

@@ -151,20 +151,31 @@ public sealed class TwoLayerSafetyTests
     [Fact]
     public void TheSafetyLayerPinsTheDotPhaseWhenTheWindowJustOpened()
     {
-        // 125 秒：相位 (125 000 − 5 000) % 120 000 = 0，窗刚开；两条 DoT 还剩 40 / 41 秒（远没到期）。
+        // 125 秒：相位 (125 000 − 5 000) % 120 000 = 0，窗刚开；三条增伤也都挂上了，
+        // 两条 DoT 还剩 40 / 41 秒（远没到期）——这是唯一该整对重铺的一格。
         var pinned = NewResolver(directive: ReleaseEverything);
         Resolve(
             pinned,
-            BuildFrame(nowMs: 125_000, song: BardSong.None, causticMs: 40_000, stormMs: 41_000, remainingWeaveCapacity: 2),
+            BuildFrame(nowMs: 125_000, song: BardSong.None, causticMs: 40_000, stormMs: 41_000, remainingWeaveCapacity: 2, windowBuffs: true),
             PlanActionKind.Gcd,
             ironJawsSafetyMs: 2_000);
         Assert.Equal(BardAction.IronJaws, pinned.LastGcd);
 
-        // 20 秒：同样在窗里（相位 15 000），但还没过 60 秒的起手区，不许钉。
+        // 同一时刻、同样的 DoT，但三条增伤一条都没挂：相位说"窗开了"，实际还没开——不许钉。
+        // （KPI 的窗就是由这三条状态定义的；按标称相位钉会让伶牙俐齿落在窗外。）
+        var notYetUp = NewResolver(directive: ReleaseEverything);
+        Resolve(
+            notYetUp,
+            BuildFrame(nowMs: 125_000, song: BardSong.None, causticMs: 40_000, stormMs: 41_000, remainingWeaveCapacity: 2),
+            PlanActionKind.Gcd,
+            ironJawsSafetyMs: 2_000);
+        Assert.NotEqual(BardAction.IronJaws, notYetUp.LastGcd);
+
+        // 20 秒：同样在窗里（相位 15 000）、三条增伤也有，但还没过 60 秒的起手区，不许钉。
         var opener = NewResolver(directive: ReleaseEverything);
         Resolve(
             opener,
-            BuildFrame(nowMs: 20_000, song: BardSong.None, causticMs: 40_000, stormMs: 41_000, remainingWeaveCapacity: 2),
+            BuildFrame(nowMs: 20_000, song: BardSong.None, causticMs: 40_000, stormMs: 41_000, remainingWeaveCapacity: 2, windowBuffs: true),
             PlanActionKind.Gcd,
             ironJawsSafetyMs: 2_000);
         Assert.NotEqual(BardAction.IronJaws, opener.LastGcd);
@@ -318,7 +329,8 @@ public sealed class TwoLayerSafetyTests
         long stormMs,
         int remainingWeaveCapacity,
         bool dead = false,
-        bool raging = false)
+        bool raging = false,
+        bool windowBuffs = false)
     {
         var harness = new HeadlessCombatHarness();
         harness.NowMs = nowMs;
@@ -352,6 +364,13 @@ public sealed class TwoLayerSafetyTests
             harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.Stormbite, 1, stormMs, 1));
         if (raging)
             harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.RagingStrikes, 1, 15_000, 1));
+        if (windowBuffs)
+        {
+            harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.BattleVoice, 1, 15_000, 1));
+            harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.RadiantFinale, 1, 15_000, 1));
+            if (!raging)
+                harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.RagingStrikes, 1, 15_000, 1));
+        }
 
         ICombatFrame captured = null!;
         Assert.True(harness.Publish(frame =>

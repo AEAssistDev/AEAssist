@@ -23,7 +23,7 @@
 8. **X4 的死维度**：`BardValuation.DotRefreshWindowMs` 是 10 维基因组之一，但包内没有决策读数消费它（`refs` = 0）。训练空间里 10 % 是死的；接线或删除都需要动基因组长度，属 X4。
 9. **X3 未做**：`BardDamageModel` 仍是逐动作 `switch`。前置是"动作类型组合 + Facts 替换"这个替代物，替代物未建，因此推迟。
 
-10. **没有目标时连自施 oGCD 都出不来**：m2s 两个焦点目标的可选中区间并起来有四段空档（106.9–118.2、162.7–178.3、339.9–392.9、438.2–449.5，合计约 91 秒）。这段里歌、碎心、侧风全部停摆，表现为 `idle-aligned[armys-paeon]` 2.05（参考 0.92）、`idle-free[sidewinder]` 0.998（参考 0.53）。三堵墙各自独立：`src/AEAssist.ACR.BardAI/Runtime/BardTwoLayerResolver.cs:281` 的 `TargetSelection.Collect == 0` 直接返回、`src/AEAssist4/Modules/CombatRoutine/Scheduling/ResolverLaneRunner.cs:46` 在 GCD 就绪（`weavesThatFit == 0`）时不排 oGCD 车道、`BardTwoLayerResolver.cs:343` 又因 `RemainingWeaveCapacity <= 0` 拒绝。关掉需要一条「自施 oGCD 的独立提交车道」（判据现成：`BardActionDef.Target == ActionTargetCompatibility.Self`，但宿主调度器看不见这张表），并对歌 / 三条增伤 / 纷乱箭放行；不能只改中间那一层——第 14 轮（`standaloneOgcd`）与第 19 轮（`HasAttackableTarget`）分别只动过一层，两次读数都是「逐位不变」。
+10. **Boss 不可选中期间的空档**：m2s 两个焦点目标的可选中区间并起来有四段空档（106.9–118.2、162.7–178.3、339.9–392.9、438.2–449.5，合计约 91 秒）。**用户 2026-11-09 口径：这段本来就不该交任何技能**（除非另一个 Boss 可选中，而那种情况就已经是正常战斗），所以这里不再追求"空档里也把歌 / 碎心 / 侧风打出去"——第 30 轮的"没有敌对目标也打开 oGCD 车道"（`1669b463` 的一半）已按这条口径撤回。由此产生的 `idle-aligned` / `idle-free` 差值只在与参考侧**同一段空档对齐**时才有意义；剩余差距（`idle-aligned[armys-paeon]` 1.00 vs 0.92）来自"切点落进空档后被推迟"，那是歌轴切点与时间轴空档的相位问题，不是车道问题。
 
 ## 记录在案（不是缺口）
 
