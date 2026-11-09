@@ -51,6 +51,20 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// </summary>
 public static class BardSongCutGate
 {
+    /// <summary>
+    /// 切点提前量（毫秒）：歌进入"该切了"的那一小段时，允许它在 GCD 织入窗里提前落一发。
+    ///
+    /// <para>
+    /// 歌是 oGCD，只能借 GCD 周期的织入槽落地；而宿主的 oGCD 车道在"GCD 已就绪、正等下一发 GCD"
+    /// 那一段是关着的（起手契约要求如此）。切点若正好落在这一段，这一发就会推到歌过期之后，
+    /// 整首白丢——m2s 的军神 `idle-aligned` 2.05（参考 0.92）就是这么来的：复唱早已转好，
+    /// 却因为切点撞在"GCD 就绪"的缝里一次也切不出去。
+    /// 让切点提前一个 GCD 进候选域，等于把这一发挪到上一个 GCD 的织入窗里，代价只是多烧
+    /// 不到一个 GCD 的旧歌（`SongValue.Delta` 与 clip 都不敏感）。
+    /// </para>
+    /// </summary>
+    public const long WeaveLeadMs = 2_500;
+
     /// <summary>这一发要不要进候选域。</summary>
     /// <param name="state">规划状态。</param>
     /// <param name="spec">候选动作的规格。</param>
@@ -75,7 +89,7 @@ public static class BardSongCutGate
             //    §7 Step 3 只删掉了"必须切周期下一首"；这一条是"别把还在跳的歌扔掉"的护栏，
             //    理由见类型注释：`SongValue` 还算不出复唱被提前消耗的代价。
             var cutLead = BardSongCycle.CutLeadMs((BardSong)current, state.BurstCycleMs);
-            if (remainingMs > cutLead)
+            if (remainingMs > cutLead + WeaveLeadMs)
                 return false;
         }
 

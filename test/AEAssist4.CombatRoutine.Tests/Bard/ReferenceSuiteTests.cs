@@ -101,7 +101,12 @@ public class ReferenceSuiteTests
     // `dot-snapshot-net` 336.75 → 476.03、538.38 → 556.88，`burst-window-actions` lindwurm 6 → 5，
     // `dot-clip-per-min` 三场仍全 PASS（8.2/7.4、5.7/5.4、4.4/8.6），回归条数仍是 13；
     // 这一格 29 768.88 → 29 766.93（−0.007 %，噪声量级：多发的那几发伶牙俐齿抵掉了自己的 GCD）。
-    private const double SelectionAggregateBaseline = 29766.93;
+    // 2026-11-10 清晨（第 31 轮）：切歌点常常正好落在"GCD 就绪、正等下一发 GCD"那一段，而宿主的 oGCD
+    // 车道在那一段是关着的（起手契约要求如此），于是这一发被推到歌过期之后、整首白丢——m2s 军神
+    // `idle-aligned` 2.05（参考 0.92）。`BardSongCutGate.WeaveLeadMs = 2_500` 让切点提前一个 GCD 进
+    // 候选域，等于把它挪到上一个 GCD 的织入窗里：KPI 回归 13 → 7（m2s 军神 2.05 → 1.004、m1s 军神
+    // 0.81 → 0.698 转 PASS，m1s `burst-window-actions` 8 → 6），这一格 29 766.93 → 29 835.57（+0.23 %）。
+    private const double SelectionAggregateBaseline = 29835.57;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 
