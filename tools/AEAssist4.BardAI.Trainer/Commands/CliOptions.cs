@@ -85,6 +85,12 @@ internal sealed class CliOptions
     /// <summary>`eval kpi --fail-on-regression`：任一回归 → 退出码 1（默认只读，退出 0）。</summary>
     public bool FailOnRegression { get; private set; }
 
+    /// <summary>
+    /// `eval kpi --audit-warn`：把 >5 % 偏差的账本检查降级为只提示（默认未登记行判 2）。
+    /// 只给实验期用；提交前必须不带这个开关跑一次。
+    /// </summary>
+    public bool AuditWarnOnly { get; private set; }
+
     private static readonly string[] DefaultReferenceSets = ["reference", "reference-101", "reference-102"];
 
     /// <summary>
@@ -405,6 +411,7 @@ internal sealed class CliOptions
                 // eval kpi 的 A7 门：只读比较用的门槛 + 回归判红开关。
                 case "thresholds": options.ThresholdsPath = CliOptionParsing.Require(key, value); break;
                 case "fail-on-regression": options.FailOnRegression = true; break;
+        case "audit-warn": options.AuditWarnOnly = true; break;
                 case "in": options.InputPath = CliOptionParsing.Require(key, value); break;
                 case "axis": options.AxisName = CliOptionParsing.Require(key, value); break;
                 // eval decisions 的两个开关：子命令已下线，但参数仍要能解析出来，

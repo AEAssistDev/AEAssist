@@ -70,6 +70,10 @@
 
 **KPI 门（只读）**：`eval kpi --suite=reference --thresholds=config/thresholds-<version>.json` 把每个场景的 KPI 报告逐行对比门槛（`--fail-on-regression` 才在任一回归时退出 1，否则只读、恒退出 0）。scenario 名与 `fights[].fight` 同名才比；`--suite=reference` 是三条实战轴 `lindwurm` / `m1s` / `m2s`（各 `n=20`，也是 `BardThresholdsCalculator.DefaultFightMap` 的三个副本），三份都判；`--suite=selection` 里只有 `lindwurm` 同名，`free` / `burst-locked` / `dot-locked` / `banned` 打 `no-reference`，不判。粒度由 `judge` 决定：`metric` 用指标行、`per-action` 用同动作的逐动作行；`judge = none`、阈值行 `status ≠ measured`、报告行 `status ≠ measured` 都跳过，报告里缺那一行打 `missing`（不算回归，但要打印）。单侧判定界取 `R` 的 95 % CI：`lower` 在 `ours ≤ R`、`higher` 在 `ours ≥ R` 时 `PASS`；比 `R` 差但没超出 CI（`lower` 的 `ci95High` / `higher` 的 `ci95Low`）记 `BELOW-MEAN`（只报不判红）；超出 CI 才 `REGRESSION`。硬项与阈值无关、任何场景都判：`control-violations > 0`、`dot-uptime < 0.95`（该场 `DotBlocked` 时不判 DoT 断档）。**保真度门通过前 CI 只读、不判红**（世界未过保真度）；判红项只含硬项与相对门槛。规则唯一出处是 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) 的「A7 怎么消费」。
 
+**偏差 ledger（|偏差| > 5 % 必须解释）**：门只判「不劣于参考」这一侧；另一侧（比参考好很多）与 `judge = none` 的诊断行同样会失真，所以 `eval kpi` 在门之后固定跑一遍偏差审计——凡是 `|ours − r| / r > 5 %` 的指标行与逐动作行（`r` 非空即可，`judge = none` 也算），都必须在 `config/kpi-deviation-ledger.json`（`brd-kpi-deviation-v1`）里有一条 `verdict`（`definition` 口径差 / `advantage` 我方优势 / `defect` 缺陷）加一句 `note`（证据，指向读数或机制）。未登记的行让 `eval kpi` 退出 2（`--audit-warn` 临时降级为只提示，提交前必须不带它跑一次）。ledger与门槛是两份数据：门槛回答「够不够好」，ledger回答「差异是什么」，两者都不许改门槛文件来回避。
+
+**FFLogs 每 120 秒威力**：`config/fflogs-top20.json`（`brd-fflogs-top20-v1`）把三个副本各 20 份 parse 在同一模拟世界里重放（`fflogs-benchmark` 的 `simPriced`）后的 `meanPotency` / `meanDurationMs` / `potencyPer120s` 落盘，供「我们与同副本 top-20 差多少」按威力直接比较，不再使用自建聚合基线。
+
 参考侧怎么算（与线上同一份实现）：
 
 ```

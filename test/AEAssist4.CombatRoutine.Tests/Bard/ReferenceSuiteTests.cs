@@ -242,9 +242,13 @@ public class ReferenceSuiteTests
     public void ThresholdsAreFflogsStatisticsNotOurOwnBaseline()
     {
         // 门槛文件必须逐副本、逐指标都来自 FFLogs 统计：每个副本的样本数达到 `minSamples`，
-        // 参与判定的每一项都带 `n` 与 `r`，被掩码的项不许带判定（否则就是拿"没有参考"冒充参考）。
+        // 参与判定的每一项都带 `n`、`r` 与 95 % bootstrap 区间，被掩码的项不许带判定
+        // （否则就是拿"没有参考"冒充参考）。公式哈希也要与当前计算面一致，否则那份统计
+        // 与我们的读数是两套口径，比不出东西。
         var path = Path.Combine(RepositoryRoot.Find(), "config", "thresholds-7.5.json");
         var thresholds = KpiGateThresholdsFile.LoadFile(path);
+
+        Assert.Equal(BardKpiCalculator.FormulaSurfaceHash(), thresholds.FormulaHash);
 
         foreach (var fight in EpisodeScenarios.ReferenceFightNames)
         {
@@ -253,6 +257,7 @@ public class ReferenceSuiteTests
             Assert.True(
                 row!.Samples >= thresholds.MinSamples,
                 $"fight '{fight}' 只有 {row.Samples} 份 parse，低于 minSamples={thresholds.MinSamples}");
+            Assert.Equal(BardKpiReferenceSetFor(fight), row.Set);
 
             foreach (var metric in row.Metrics)
             {
@@ -261,6 +266,10 @@ public class ReferenceSuiteTests
 
                 Assert.True(metric.N >= thresholds.MinSamples, $"'{fight}/{metric.Id}' 的样本数 {metric.N}");
                 Assert.NotNull(metric.R);
+                Assert.NotNull(metric.Ci95Low);
+                Assert.NotNull(metric.Ci95High);
+                Assert.True(metric.Ci95Low!.Value <= metric.R!.Value, $"'{fight}/{metric.Id}' 的 ci95Low 高于均值");
+                Assert.True(metric.R.Value <= metric.Ci95High!.Value, $"'{fight}/{metric.Id}' 的 ci95High 低于均值");
             }
 
             foreach (var action in row.PerAction)
@@ -269,9 +278,22 @@ public class ReferenceSuiteTests
                     continue;
                 Assert.True(action.N >= thresholds.MinSamples, $"'{fight}/{action.Metric}[{action.Action}]' 的样本数 {action.N}");
                 Assert.NotNull(action.R);
+                Assert.NotNull(action.Ci95Low);
+                Assert.NotNull(action.Ci95High);
+                Assert.True(action.Ci95Low!.Value <= action.R!.Value, $"'{fight}/{action.Metric}[{action.Action}]' 的 ci95Low 高于均值");
+                Assert.True(action.R.Value <= action.Ci95High!.Value, $"'{fight}/{action.Metric}[{action.Action}]' 的 ci95High 低于均值");
             }
         }
     }
+
+    // 每个副本对应哪一份 FFLogs 参考集：与 `BardThresholdsCalculator` 的映射一致，
+    // 改映射必须同时改这里，否则门槛文件可以悄悄换成另一个副本的统计。
+    private static string BardKpiReferenceSetFor(string fight) => fight switch
+    {
+        "m1s" => "reference-101",
+        "m2s" => "reference-102",
+        _ => "reference",
+    };
 
     // 合成"健康报告"：把这份门槛里参与判定的行都填成 R（单侧判定的相等点），另补两条硬项。
     // 目的只是让门把三条副本都判一遍，不声称任何真实读数。

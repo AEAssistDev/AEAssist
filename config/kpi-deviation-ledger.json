@@ -1,0 +1,589 @@
+{
+  "schema": "brd-kpi-deviation-v1",
+  "version": 1,
+  "thresholdPercent": 5,
+  "entries": [
+    {
+      "fight": "lindwurm",
+      "metric": "buff-covered-ogcds",
+      "verdict": "advantage",
+      "note": "带增伤 oGCD 数：我们的增伤窗约 17.8 秒、参考 FFLogs 的有效段 13.5-18.6 秒，窗更长且我们 oGCD 总量更高，所以带增伤计数更高。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "burst-window-actions",
+      "verdict": "defect",
+      "note": "缺陷：逐窗缺口见 artifacts/reports/kpi/round34-deferral.json 的 windows[]；WS1（DoT 续期）与 WS2/WS3（余音、碎心箭）负责收。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "cd-skill-coverage",
+      "verdict": "advantage",
+      "note": "技能覆盖率：我们更常把复唱交出去（覆盖率更高）；lindwurm/m1s 的 rain-of-death 为 0 是因为单目标场景不放 AoE，参考侧那 0.18 来自含 add 的战斗段。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "dot-casts[caustic-bite]",
+      "verdict": "advantage",
+      "note": "优势：单补次数少于参考（我们把续期收进伶牙俐齿），见 dot-clip-per-min 与 dot-casts 的对照。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "dot-casts[iron-jaws]",
+      "verdict": "definition",
+      "note": "口径：参考几乎只用伶牙俐齿（9.7 发），我们 8 发接近上限；差异来自两条 DoT 掉光后的重建次数。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "dot-casts[stormbite]",
+      "verdict": "advantage",
+      "note": "优势：单补次数少于参考（我们把续期收进伶牙俐齿），见 dot-clip-per-min 与 dot-casts 的对照。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "dot-clip-per-min",
+      "verdict": "advantage",
+      "note": "裁剪量：参考每发 DoT 都提前重铺（clip 8-21 秒/分），我们只在剩 3 秒或窗开时重铺，裁剪显著更低（BardSafetyPolicy 的阈值与 pin 规则）。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "dot-clip-per-min[caustic-bite]",
+      "verdict": "advantage",
+      "note": "裁剪量：参考每发 DoT 都提前重铺（clip 8-21 秒/分），我们只在剩 3 秒或窗开时重铺，裁剪显著更低（BardSafetyPolicy 的阈值与 pin 规则）。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "dot-clip-per-min[stormbite]",
+      "verdict": "advantage",
+      "note": "裁剪量：参考每发 DoT 都提前重铺（clip 8-21 秒/分），我们只在剩 3 秒或窗开时重铺，裁剪显著更低（BardSafetyPolicy 的阈值与 pin 规则）。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "dot-snapshot-net",
+      "verdict": "defect",
+      "note": "缺陷：DoT 续期没有整对落进增伤窗，快照倍率没吃到；WS1 的 40 秒脉冲 + 窗开 pin 负责收。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "dot-snapshot-net[caustic-bite]",
+      "verdict": "defect",
+      "note": "缺陷：DoT 续期没有整对落进增伤窗，快照倍率没吃到；WS1 的 40 秒脉冲 + 窗开 pin 负责收。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "dot-snapshot-net[stormbite]",
+      "verdict": "defect",
+      "note": "缺陷：DoT 续期没有整对落进增伤窗，快照倍率没吃到；WS1 的 40 秒脉冲 + 窗开 pin 负责收。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "empyreal-drift",
+      "verdict": "definition",
+      "note": "计数噪声：参考 20 份 parse 均值 1.15 次、我们 1 次，差不足一次；同场 m1s 的 2 次已登记为 defect。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "first-use-offset",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "first-use-offset[barrage]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "first-use-offset[battle-voice]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "first-use-offset[empyreal-arrow]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "first-use-offset[raging-strikes]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "first-use-offset[sidewinder]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-aligned",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-aligned[armys-paeon]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-aligned[barrage]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-aligned[battle-voice]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-aligned[mages-ballad]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-aligned[radiant-finale]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-aligned[raging-strikes]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-aligned[wanderers-minuet]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-free",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-free[empyreal-arrow]",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-free[heartbreak-shot]",
+      "verdict": "defect",
+      "note": "缺陷：lindwurm 的碎心箭在窗前攒充能时封顶，被记为充能空转（≈11 秒）；WS3 会量化攒充能窗口并同步看这条。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-free[rain-of-death]",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "lindwurm",
+      "metric": "idle-free[sidewinder]",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "buff-covered-ogcds",
+      "verdict": "advantage",
+      "note": "带增伤 oGCD 数：我们的增伤窗约 17.8 秒、参考 FFLogs 的有效段 13.5-18.6 秒，窗更长且我们 oGCD 总量更高，所以带增伤计数更高。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "burst-window-actions",
+      "verdict": "defect",
+      "note": "缺陷：逐窗缺口见 artifacts/reports/kpi/round34-deferral.json 的 windows[]；WS1（DoT 续期）与 WS2/WS3（余音、碎心箭）负责收。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "cd-skill-coverage",
+      "verdict": "advantage",
+      "note": "技能覆盖率：我们更常把复唱交出去（覆盖率更高）；lindwurm/m1s 的 rain-of-death 为 0 是因为单目标场景不放 AoE，参考侧那 0.18 来自含 add 的战斗段。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "cd-skill-coverage[rain-of-death]",
+      "verdict": "definition",
+      "note": "口径：单目标场景不放 AoE（rain-of-death 是 AoE），参考侧 0.18 来自含 add 的战斗段；m2s 双目标时我们的 0.845 高于参考 0.560 才是可比读数。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "dot-casts[caustic-bite]",
+      "verdict": "advantage",
+      "note": "优势：单补次数少于参考（我们把续期收进伶牙俐齿），见 dot-clip-per-min 与 dot-casts 的对照。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "dot-casts[iron-jaws]",
+      "verdict": "definition",
+      "note": "口径：参考几乎只用伶牙俐齿（9.7 发），我们 8 发接近上限；差异来自两条 DoT 掉光后的重建次数。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "dot-casts[stormbite]",
+      "verdict": "advantage",
+      "note": "优势：单补次数少于参考（我们把续期收进伶牙俐齿），见 dot-clip-per-min 与 dot-casts 的对照。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "dot-clip-per-min",
+      "verdict": "advantage",
+      "note": "裁剪量：参考每发 DoT 都提前重铺（clip 8-21 秒/分），我们只在剩 3 秒或窗开时重铺，裁剪显著更低（BardSafetyPolicy 的阈值与 pin 规则）。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "dot-clip-per-min[caustic-bite]",
+      "verdict": "advantage",
+      "note": "裁剪量：参考每发 DoT 都提前重铺（clip 8-21 秒/分），我们只在剩 3 秒或窗开时重铺，裁剪显著更低（BardSafetyPolicy 的阈值与 pin 规则）。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "dot-clip-per-min[stormbite]",
+      "verdict": "advantage",
+      "note": "裁剪量：参考每发 DoT 都提前重铺（clip 8-21 秒/分），我们只在剩 3 秒或窗开时重铺，裁剪显著更低（BardSafetyPolicy 的阈值与 pin 规则）。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "dot-snapshot-net",
+      "verdict": "defect",
+      "note": "缺陷：DoT 续期没有整对落进增伤窗，快照倍率没吃到；WS1 的 40 秒脉冲 + 窗开 pin 负责收。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "dot-snapshot-net[caustic-bite]",
+      "verdict": "defect",
+      "note": "缺陷：DoT 续期没有整对落进增伤窗，快照倍率没吃到；WS1 的 40 秒脉冲 + 窗开 pin 负责收。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "dot-snapshot-net[stormbite]",
+      "verdict": "defect",
+      "note": "缺陷：DoT 续期没有整对落进增伤窗，快照倍率没吃到；WS1 的 40 秒脉冲 + 窗开 pin 负责收。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "empyreal-drift",
+      "verdict": "defect",
+      "note": "缺陷：m1s 有 2 次九天连箭超过 15 秒复唱才发出（参考 20 份均值 0.45 次），窗口期把它排在其他载荷之后，偶尔白丢一格；WS3 的充能管理与 WS2 的返回余音一并复核。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "first-use-offset",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "first-use-offset[barrage]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "first-use-offset[battle-voice]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "first-use-offset[empyreal-arrow]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "first-use-offset[radiant-finale]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "first-use-offset[raging-strikes]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "first-use-offset[sidewinder]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-aligned",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-aligned[armys-paeon]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-aligned[barrage]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-aligned[battle-voice]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-aligned[mages-ballad]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-aligned[radiant-finale]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-aligned[raging-strikes]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-aligned[wanderers-minuet]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-free",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-free[heartbreak-shot]",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-free[rain-of-death]",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "m1s",
+      "metric": "idle-free[sidewinder]",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "buff-covered-ogcds",
+      "verdict": "advantage",
+      "note": "带增伤 oGCD 数：我们的增伤窗约 17.8 秒、参考 FFLogs 的有效段 13.5-18.6 秒，窗更长且我们 oGCD 总量更高，所以带增伤计数更高。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "burst-window-actions",
+      "verdict": "defect",
+      "note": "缺陷：逐窗缺口见 artifacts/reports/kpi/round34-deferral.json 的 windows[]；WS1（DoT 续期）与 WS2/WS3（余音、碎心箭）负责收。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "cd-skill-coverage",
+      "verdict": "advantage",
+      "note": "技能覆盖率：我们更常把复唱交出去（覆盖率更高）；lindwurm/m1s 的 rain-of-death 为 0 是因为单目标场景不放 AoE，参考侧那 0.18 来自含 add 的战斗段。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "cd-skill-coverage[heartbreak-shot]",
+      "verdict": "advantage",
+      "note": "技能覆盖率：我们更常把复唱交出去（覆盖率更高）；lindwurm/m1s 的 rain-of-death 为 0 是因为单目标场景不放 AoE，参考侧那 0.18 来自含 add 的战斗段。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "cd-skill-coverage[rain-of-death]",
+      "verdict": "advantage",
+      "note": "技能覆盖率：我们更常把复唱交出去（覆盖率更高）；lindwurm/m1s 的 rain-of-death 为 0 是因为单目标场景不放 AoE，参考侧那 0.18 来自含 add 的战斗段。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "dot-casts[caustic-bite]",
+      "verdict": "definition",
+      "note": "口径：m2s 双目标，单补必须对每个目标各发一发；参考侧的动作序列只在 boss 身上统计。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "dot-casts[iron-jaws]",
+      "verdict": "definition",
+      "note": "口径：m2s 双目标，单补必须对每个目标各发一发；参考侧的动作序列只在 boss 身上统计。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "dot-casts[stormbite]",
+      "verdict": "definition",
+      "note": "口径：m2s 双目标，单补必须对每个目标各发一发；参考侧的动作序列只在 boss 身上统计。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "dot-clip-per-min",
+      "verdict": "advantage",
+      "note": "裁剪量：参考每发 DoT 都提前重铺（clip 8-21 秒/分），我们只在剩 3 秒或窗开时重铺，裁剪显著更低（BardSafetyPolicy 的阈值与 pin 规则）。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "dot-clip-per-min[caustic-bite]",
+      "verdict": "advantage",
+      "note": "裁剪量：参考每发 DoT 都提前重铺（clip 8-21 秒/分），我们只在剩 3 秒或窗开时重铺，裁剪显著更低（BardSafetyPolicy 的阈值与 pin 规则）。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "dot-clip-per-min[stormbite]",
+      "verdict": "advantage",
+      "note": "裁剪量：参考每发 DoT 都提前重铺（clip 8-21 秒/分），我们只在剩 3 秒或窗开时重铺，裁剪显著更低（BardSafetyPolicy 的阈值与 pin 规则）。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "dot-snapshot-net",
+      "verdict": "definition",
+      "note": "口径：m2s 双目标各挂两条 DoT，快照净值按两个敌人分别累计；参考侧只在 boss 身上补，两边的分母不是同一个。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "dot-snapshot-net[caustic-bite]",
+      "verdict": "definition",
+      "note": "口径：m2s 双目标各挂两条 DoT，快照净值按两个敌人分别累计；参考侧只在 boss 身上补，两边的分母不是同一个。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "dot-snapshot-net[stormbite]",
+      "verdict": "definition",
+      "note": "口径：m2s 双目标各挂两条 DoT，快照净值按两个敌人分别累计；参考侧只在 boss 身上补，两边的分母不是同一个。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "first-use-offset",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "first-use-offset[barrage]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "first-use-offset[battle-voice]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "first-use-offset[empyreal-arrow]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "first-use-offset[raging-strikes]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "first-use-offset[sidewinder]",
+      "verdict": "advantage",
+      "note": "首次使用时刻：我们起手 1.3-3.8 秒就交第一发，参考 5.2-8.2 秒；这是起手契约（11.5 秒双团辅）的一部分。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-aligned[armys-paeon]",
+      "verdict": "defect",
+      "note": "缺陷：m2s 的切点落进 339.9-392.9 秒不可选中段，回来时相位已错过；WS-B 的歌曲模型负责在空档后挑重入点。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-aligned[barrage]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-aligned[battle-voice]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-aligned[mages-ballad]",
+      "verdict": "defect",
+      "note": "缺陷：m2s 的切点落进 339.9-392.9 秒不可选中段，回来时相位已错过；WS-B 的歌曲模型负责在空档后挑重入点。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-aligned[radiant-finale]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-aligned[raging-strikes]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-aligned[wanderers-minuet]",
+      "verdict": "advantage",
+      "note": "对齐技空转：我们起手更早、复唱一好就交（first-use-offset 同向），所以空转普遍低于参考；m2s 两首并轨偏低是切点落进 53 秒空档，由 WS-B 修。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-free",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-free[empyreal-arrow]",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-free[heartbreak-shot]",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-free[rain-of-death]",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    },
+    {
+      "fight": "m2s",
+      "metric": "idle-free[sidewinder]",
+      "verdict": "definition",
+      "note": "口径：参考侧的 idle-free 用静态 15 秒复唱重放充能、不模拟诗心带来的复唱缩减（BardReferenceKpiInputBuilder 的 ApproximateNotes），所以参考侧把大量本已转好的充能记成空转；我们的读数低主要是这条近似差，不能当成纯优势。"
+    }
+  ]
+}

@@ -81,7 +81,46 @@ internal static class KpiCommand
         var gateScenarios = new BardKpiGateScenario[scenarios.Length];
         for (var index = 0; index < scenarios.Length; index++)
             gateScenarios[index] = new BardKpiGateScenario(scenarios[index].Name, reports[index], scenarios[index].DotBlocked);
-        return RunGate(gateScenarios, thresholds, options.FailOnRegression);
+
+        // 门的退出码与偏差审计的退出码是两件事：门判"回归"，审计判"超过 5% 却没有解释"。
+        // 两者都非 0 时以审计的 2 优先（那是流程错误，不是读数问题）。
+        var gateCode = RunGate(gateScenarios, thresholds, options.FailOnRegression);
+        var auditCode = RunDeviationAudit(gateScenarios, thresholds, options.AuditWarnOnly);
+        return auditCode != 0 ? auditCode : gateCode;
+    }
+
+    /// <summary>
+    /// 偏差审计（>5 % 必须逐条有ledger判定）：打印每一条，未登记的行让 `eval kpi` 判 2。
+    /// `warnOnly`（`--audit-warn`）只提示不失败，给实验期用；提交前必须关掉。
+    /// </summary>
+    internal static int RunDeviationAudit(
+        IReadOnlyList<BardKpiGateScenario> scenarios,
+        BardThresholds thresholds,
+        bool warnOnly,
+        BardKpiDeviationLedger? ledger = null)
+    {
+        var rows = BardKpiDeviationAudit.Evaluate(scenarios, thresholds, ledger ?? BardKpiDeviationLedger.LoadDefault());
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            Console.WriteLine(row.ToLine());
+            if (row.Note is { } note && !string.IsNullOrEmpty(note))
+                Console.WriteLine($"deviation-note fight={row.Fight} metric={row.Metric} note={note}");
+        }
+
+        var unledgered = BardKpiDeviationAudit.Unledgered(rows);
+        if (unledgered.Count == 0)
+        {
+            Console.WriteLine($"deviation-audit=ok rows={rows.Count}");
+            return 0;
+        }
+
+        Console.Error.WriteLine(
+            $"deviation-audit=unledgered rows={unledgered.Count}; add (fight, metric, verdict, note) to {BardKpiDeviationLedger.DefaultRelativePath}.");
+        for (var index = 0; index < unledgered.Count; index++)
+            Console.WriteLine(unledgered[index].ToLine());
+
+        return warnOnly ? 0 : 2;
     }
 
     /// <summary>
