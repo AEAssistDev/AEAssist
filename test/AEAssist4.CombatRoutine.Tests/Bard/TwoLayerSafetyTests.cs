@@ -151,12 +151,13 @@ public sealed class TwoLayerSafetyTests
     [Fact]
     public void TheSafetyLayerPinsTheDotPhaseWhenTheWindowJustOpened()
     {
-        // 125 秒：相位 (125 000 − 5 000) % 120 000 = 0，窗刚开；三条增伤也都挂上了，
-        // 两条 DoT 还剩 40 / 41 秒（远没到期）——这是唯一该整对重铺的一格。
+        // 125 秒：三条增伤刚刚全部挂上（`windowBuffs` 给的是 15 秒剩余，即刚落地 5 秒——
+        // 在 `PinWindowAgeMs` 的 2 秒判据之外），所以这里改给"落地 ≤2 秒"的剩余量。
+        // 判据现在是"三条里最后落地那条挂上多久"，不是标称相位。
         var pinned = NewResolver(directive: ReleaseEverything);
         Resolve(
             pinned,
-            BuildFrame(nowMs: 125_000, song: BardSong.None, causticMs: 40_000, stormMs: 41_000, remainingWeaveCapacity: 2, windowBuffs: true),
+            BuildFrame(nowMs: 125_000, song: BardSong.None, causticMs: 20_000, stormMs: 21_000, remainingWeaveCapacity: 2, windowBuffs: true, windowBuffsMs: 19_000),
             PlanActionKind.Gcd,
             ironJawsSafetyMs: 2_000);
         Assert.Equal(BardAction.IronJaws, pinned.LastGcd);
@@ -330,7 +331,8 @@ public sealed class TwoLayerSafetyTests
         int remainingWeaveCapacity,
         bool dead = false,
         bool raging = false,
-        bool windowBuffs = false)
+        bool windowBuffs = false,
+        long windowBuffsMs = 15_000)
     {
         var harness = new HeadlessCombatHarness();
         harness.NowMs = nowMs;
@@ -363,13 +365,13 @@ public sealed class TwoLayerSafetyTests
         if (stormMs > 0)
             harness.Statuses.Add(new StatusSnapshot(7, BardStatusIds.Stormbite, 1, stormMs, 1));
         if (raging)
-            harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.RagingStrikes, 1, 15_000, 1));
+            harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.RagingStrikes, 1, windowBuffsMs, 1));
         if (windowBuffs)
         {
-            harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.BattleVoice, 1, 15_000, 1));
-            harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.RadiantFinale, 1, 15_000, 1));
+            harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.BattleVoice, 1, windowBuffsMs, 1));
+            harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.RadiantFinale, 1, windowBuffsMs, 1));
             if (!raging)
-                harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.RagingStrikes, 1, 15_000, 1));
+                harness.Statuses.Add(new StatusSnapshot(1, BardStatusIds.RagingStrikes, 1, windowBuffsMs, 1));
         }
 
         ICombatFrame captured = null!;

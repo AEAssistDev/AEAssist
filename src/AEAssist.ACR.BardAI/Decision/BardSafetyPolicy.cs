@@ -103,16 +103,20 @@ public static class BardSafetyPolicy
         //
         // 只在开场之后做（`PinPhaseAfterMs`）：开场窗里两条 DoT 才挂上几秒，重铺等于白丢 40 秒。
         var pinned = false;
-        if (state.NowMs > PinPhaseAfterMs)
+        if (state.NowMs > PinPhaseAfterMs
+            && low > 0
+            && state.RagingRemainingMs > 0
+            && state.BattleVoiceRemainingMs > 0
+            && state.RadiantFinaleRemainingMs > 0)
         {
-            var (windowActive, windowUntilMs, _) = DirectiveFeatures.PartyWindow(state.NowMs);
-            var windowAge = DirectiveFeatures.PartyBuffDurationMs - windowUntilMs;
-            pinned = windowActive
-                     && windowAge <= PinWindowAgeMs
-                     && low > 0
-                     && state.RagingRemainingMs > 0
-                     && state.BattleVoiceRemainingMs > 0
-                     && state.RadiantFinaleRemainingMs > 0;
+            // **窗开的那一刻 = 三条增伤里"最后落地那条"刚挂上**：三条持续时间同为 20 秒，
+            // 所以最后落地的那条剩余最大；`20 秒 − 最大剩余` 就是这一窗已经开了多久。
+            // 用最小剩余会算成"最先落地那条的年龄"，m1s 末窗就从 4.4 秒起算、错过 2 秒的钉死窗口。
+            var newest = Math.Max(
+                Math.Max(state.RagingRemainingMs, state.BattleVoiceRemainingMs),
+                state.RadiantFinaleRemainingMs);
+            var windowAge = DirectiveFeatures.PartyBuffDurationMs - newest;
+            pinned = windowAge >= 0 && windowAge <= PinWindowAgeMs && low <= PinMaxMs;
         }
 
         var triggered = pinned
@@ -169,6 +173,14 @@ public static class BardSafetyPolicy
     /// </para>
     /// </summary>
     public const long PinWindowAgeMs = 2_000;
+
+    /// <summary>
+    /// 窗头钉死只在"这一对快到期"时才做（毫秒）：还剩三四十秒就整对重铺，等于把那些
+    /// 已经在高倍率下排队的高价值跳丢掉（`dot-snapshot-net` 的 n 越小越值钱），
+    /// 还把一格重 GCD 换成了续期用的轻 GCD（`buff-covered-gcds` 掉 1）。
+    /// 25 秒 = 窗长 17.8 秒 + 一个 GCD 多，正好覆盖"这一窗后半段会到期"的那一类。
+    /// </summary>
+    public const long PinMaxMs = 25_000;
 
     /// <summary>
     /// **设置秒数 → 安全冗余毫秒**：夹到 0–5 秒再四舍五入。非有限值（`NaN` / `±Infinity`）与非正数
