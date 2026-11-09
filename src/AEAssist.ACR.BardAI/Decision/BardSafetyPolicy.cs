@@ -1,4 +1,4 @@
-using AEAssist4.CombatRoutine.Contracts;
+﻿using AEAssist4.CombatRoutine.Contracts;
 
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Runtime;
@@ -89,12 +89,31 @@ public static class BardSafetyPolicy
         // KPI 退化到 22–23 条 REGRESSION，`burst-window-actions` 也被顶坏（18 → 26–28），
         // 因为每次对齐都要同时顶掉两条 DoT 的剩余、还占掉一个窗内 GCD。所以对齐窗口不做，
         // 只在两条真的都快断（≤ 3 秒）时合并——那一发两份存量本来就都只剩几秒，合并纯赚。
-        var triggered = low <= threshold
+        // ①d **窗口一开就把续期相位钉进窗里**（2026-11-09 第 28 轮）。
+        //
+        // DoT 周期是 42.5 秒、窗周期是 120 秒，两者比不是整数，14 个窗里有 9 个缺伶牙俐齿
+        // （`burst-window-actions` 的唯一主项）。这里在窗刚开的那一格**无条件整一对重铺一次**，
+        // 把周期换成"从窗起算的 40 秒"——之后每 120 秒的三次重铺里必有一次正落在窗开，
+        // 那一发本来就只剩 5 秒，不额外白丢。
+        //
+        // 只在开场之后做（`PinPhaseAfterMs`）：开场窗里两条 DoT 才挂上几秒，重铺等于白丢 40 秒。
+        // 也不在"本来就快到期"时做——那种情况 ①c 的常规判据已经会挑伶牙俐齿，重复触发会
+        // 白顶一次。条件写 `low > PinAvoidMs` 正是这个意思。
+        var pinned = false;
+        if (state.NowMs > PinPhaseAfterMs)
+        {
+            var (windowActive, windowUntilMs, _) = DirectiveFeatures.PartyWindow(state.NowMs);
+            var windowAge = DirectiveFeatures.PartyBuffDurationMs - windowUntilMs;
+            pinned = windowActive && windowAge <= PinWindowAgeMs && low > PinAvoidMs;
+        }
+
+        var triggered = pinned
+                        || low <= threshold
                         || (state.Song == BardSong.ArmysPaeon && low <= safetyMs);
         if (!triggered)
             return false;
 
-        action = Math.Max(caustic, storm) <= threshold + MergeAlignMs
+        action = pinned || Math.Max(caustic, storm) <= threshold + MergeAlignMs
             ? BardAction.IronJaws
             : caustic <= storm
                 ? BardAction.CausticBite
@@ -126,6 +145,15 @@ public static class BardSafetyPolicy
     /// </para>
     /// </summary>
     public const long MergeAlignMs = 4_000;
+
+    /// <summary>相位钉死的生效时刻之后：开场窗里两条 DoT 刚挂上，重铺等于白丢 40 秒。</summary>
+    public const long PinPhaseAfterMs = 60_000;
+
+    /// <summary>窗口开启后多久内算"窗刚开"（毫秒）。一个 GCD 多一点，容得下采样与织入延迟。</summary>
+    public const long PinWindowAgeMs = 1_500;
+
+    /// <summary>两条 DoT 里较早那条的剩余超过这个值才钉相位；已经快到期时常规判据自己会挑伶牙俐齿。</summary>
+    public const long PinAvoidMs = 6_000;
 
     /// <summary>
     /// **设置秒数 → 安全冗余毫秒**：夹到 0–5 秒再四舍五入。非有限值（`NaN` / `±Infinity`）与非正数

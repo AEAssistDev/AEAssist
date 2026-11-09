@@ -95,7 +95,13 @@ public class ReferenceSuiteTests
     // "实测的增伤是否都挂着"（`BardWindowHold.OwnBurstBuffsUp`），只压灵魂之声载荷这一对：
     // 6/10/9 → 5/7/8，apex 只在开场窗缺席（那里本来就不计期望）；代价是 `dot-snapshot-net`
     // 336.75 → 311.43、555.63 → 538.38（两条都已经是红的），这一格 29 749.78 → 29 768.88（+0.06 %）。
-    private const double SelectionAggregateBaseline = 29768.88;
+    // 2026-11-10 清晨（第 28 轮）：DoT 周期 42.5 秒与窗周期 120 秒不同相，14 个窗里 9 个缺伶牙俐齿
+    // （`burst-window-actions` 的唯一主项）。在窗刚开的那一格（`BardSafetyPolicy.PinWindowAgeMs`）
+    // 无条件整对重铺一次，把周期钉成"从窗起算的 40 秒"，之后每 120 秒的三次重铺必有一次落在窗开：
+    // `dot-snapshot-net` 336.75 → 476.03、538.38 → 556.88，`burst-window-actions` lindwurm 6 → 5，
+    // `dot-clip-per-min` 三场仍全 PASS（8.2/7.4、5.7/5.4、4.4/8.6），回归条数仍是 13；
+    // 这一格 29 768.88 → 29 766.93（−0.007 %，噪声量级：多发的那几发伶牙俐齿抵掉了自己的 GCD）。
+    private const double SelectionAggregateBaseline = 29766.93;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

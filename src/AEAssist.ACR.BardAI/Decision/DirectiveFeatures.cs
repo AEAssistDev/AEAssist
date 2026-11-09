@@ -36,7 +36,7 @@ public static class DirectiveFeatures
     private const float GcdSlotMs = 2_500f;
     private const float DotWindowMs = 45_000f;
     private const long PartyBuffCycleMs = 120_000;
-    private const long PartyBuffDurationMs = 20_000;
+    internal const long PartyBuffDurationMs = 20_000;
     private const long PartyBuffStartMs = 5_000;
 
     /// <summary>按状态、车道与位图构造一行特征；<paramref name="buffer"/> 至少 <see cref="GreedyCandidates.Capacity"/> 长。</summary>

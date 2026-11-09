@@ -139,6 +139,37 @@ public sealed class TwoLayerSafetyTests
         Assert.Equal(BardAction.CausticBite, single.LastGcd);
     }
 
+    /// <summary>
+    /// 增伤窗刚开的那一格，安全层**无条件整对重铺**一次，把 DoT 周期钉成"从窗起算的 40 秒"。
+    ///
+    /// <para>
+    /// 依据是 KPI 的逐窗表：DoT 周期 42.5 秒、窗周期 120 秒，两者不同相，14 个窗里有 9 个缺伶牙俐齿，
+    /// 而 `burst-window-actions` 每个窗都期望一发。钉住之后每 120 秒的三次重铺必有一次正落在窗开。
+    /// 开场窗（60 秒之前）不钉：那时两条 DoT 才挂上几秒，重铺等于白丢 40 秒。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheSafetyLayerPinsTheDotPhaseWhenTheWindowJustOpened()
+    {
+        // 125 秒：相位 (125 000 − 5 000) % 120 000 = 0，窗刚开；两条 DoT 还剩 40 / 41 秒（远没到期）。
+        var pinned = NewResolver(directive: ReleaseEverything);
+        Resolve(
+            pinned,
+            BuildFrame(nowMs: 125_000, song: BardSong.None, causticMs: 40_000, stormMs: 41_000, remainingWeaveCapacity: 2),
+            PlanActionKind.Gcd,
+            ironJawsSafetyMs: 2_000);
+        Assert.Equal(BardAction.IronJaws, pinned.LastGcd);
+
+        // 20 秒：同样在窗里（相位 15 000），但还没过 60 秒的起手区，不许钉。
+        var opener = NewResolver(directive: ReleaseEverything);
+        Resolve(
+            opener,
+            BuildFrame(nowMs: 20_000, song: BardSong.None, causticMs: 40_000, stormMs: 41_000, remainingWeaveCapacity: 2),
+            PlanActionKind.Gcd,
+            ironJawsSafetyMs: 2_000);
+        Assert.NotEqual(BardAction.IronJaws, opener.LastGcd);
+    }
+
     // ── 死亡恢复的爆发保持 ──────────────────────────────────────────────────
 
     /// <summary>
