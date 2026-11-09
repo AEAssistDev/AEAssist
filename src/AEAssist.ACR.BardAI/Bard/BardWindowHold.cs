@@ -42,7 +42,7 @@ public static class BardWindowHold
     /// <summary>攒充能的载荷愿意等窗的上限：充能没满时复唱照走，等久一点不亏。</summary>
     public const long ChargeHorizonMs = 20_000;
 
-    /// <summary>这一发此刻要不要压着不打。</summary>
+    /// <summary>
     public static bool ShouldHold(in PlannerState state, in BardActionSpec spec)
     {
         if (!IsBurstLoaded(spec.ActionId))
@@ -51,12 +51,12 @@ public static class BardWindowHold
         var (active, _, toNext) = DirectiveFeatures.PartyWindow(state.NowMs);
         if (active)
         {
-            // **窗开了但三条增伤还没全落地**：相位是按 5 秒起点假设的（每 120 秒 [5 s, 25 s)），
-            // 而我们自己的光明神 / 战斗之声常晚一到两个 GCD 才全落到身上（实测第二窗开在 125.9 秒、
-            // 第三窗 245.6 秒）。这一段里交出去的绝峰与爆裂会被 KPI 算在窗外（`burst-window-actions`
-            // 的六个窗里有六个缺 apex）。所以窗内再按"实测的增伤"确认一次。
-            // 只压灵魂之声这一对：其余载荷晚交会顶掉窗内的重 GCD（实测 `buff-covered-gcds` 37 → 36）。
-            if (IsSoulVoiceLoaded(spec.ActionId))
+            // 只压"晚交会漏出窗外"的载荷：灵魂之声这一对，以及返场余音。
+            // 返场余音落窗的位置由光明神决定——实测它常比 KPI 窗早 0.4–1.1 秒打出去
+            //（m1s 245.9 / 366.8 / 487.4 秒，而窗从 247 / 367.7 / 487.8 秒才算开），
+            // 所以窗开了也要等三条增伤都真的挂上再交；3863 还在，等这一段不花资源。
+            // 其余载荷晚交会顶掉窗内的重 GCD（实测 `buff-covered-gcds` 37 → 36）。
+            if (IsSoulVoiceLoaded(spec.ActionId) || IsEncore(spec.ActionId))
                 return !OwnBurstBuffsUp(in state);
 
             return false;
@@ -103,6 +103,9 @@ public static class BardWindowHold
         || actionId == (int)BardActions.Of(BardAction.RadiantFinale).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.Barrage).CanonicalId;
 
+    /// <summary>返场余音：单发最重的 GCD，3863 由光明神给、持续 30 秒，等"三条增伤都挂上"不花资源。</summary>
+    private static bool IsEncore(int actionId) => actionId == (int)BardActions.Of(BardAction.RadiantEncore).CanonicalId;
+
     /// <summary>三条自身增伤（猛者 / 战斗之声 / 光明神）此刻是否都还挂着——"窗真的开了"的实测判据。</summary>
     private static bool OwnBurstBuffsUp(in PlannerState state) =>
         SelfRemainingMs(in state, BardStatusIds.RagingStrikes) > 0
@@ -124,7 +127,6 @@ public static class BardWindowHold
         actionId == (int)BardActions.Of(BardAction.ApexArrow).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.BlastArrow).CanonicalId;
 
-    // 充能制载荷（碎心 / 死亡箭雨共用一个复唱组）：未满层时才值得攒，满层复唱已停。
     private static bool IsChargeBased(int actionId) =>
         actionId == (int)BardActions.Of(BardAction.HeartbreakShot).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.RainOfDeath).CanonicalId;

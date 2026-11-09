@@ -92,7 +92,42 @@ public sealed class BardWindowHoldTests
         Assert.False(BardWindowHold.ShouldHold(in state, spec));
     }
 
-    // 攒充能那一档：充值没满时"攒"的同时复唱照走，所以窗前 20 秒就不交；
+    // 返场余音同理：3863 由光明神给、持续 30 秒，等"三条增伤都挂上"不花资源。
+    // 实测它原本常在 KPI 窗开之前 0.4–1.4 秒就打出去（m1s 487.4 秒 vs 窗 487.8 秒）。
+    [Fact]
+    public void HoldsTheEncoreUntilTheWindowBuffsAreActuallyUp()
+    {
+        var spec = BardActionTable.Find((int)BardActions.Of(BardAction.RadiantEncore).CanonicalId)!;
+
+        var state = new PlannerState { NowMs = 10_000 };
+        Assert.True(BardWindowHold.ShouldHold(in state, spec));
+
+        state.SelfStatuses[0] = new PlanStatusSlot
+        {
+            StatusId = BardStatusIds.RagingStrikes,
+            ExpiresAtMs = 20_000,
+            Stacks = 1,
+            Stamp = PlanFactStamp.Applied,
+        };
+        state.SelfStatuses[1] = new PlanStatusSlot
+        {
+            StatusId = BardStatusIds.BattleVoice,
+            ExpiresAtMs = 20_000,
+            Stacks = 1,
+            Stamp = PlanFactStamp.Applied,
+        };
+        state.SelfStatuses[2] = new PlanStatusSlot
+        {
+            StatusId = BardStatusIds.RadiantFinale,
+            ExpiresAtMs = 20_000,
+            Stacks = 1,
+            Stamp = PlanFactStamp.Applied,
+        };
+        state.SelfStatusCount = 3;
+
+        Assert.False(BardWindowHold.ShouldHold(in state, spec));
+    }
+    // 攒充能那一档：充能没满时"攒"的同时复唱照走，所以窗前 20 秒就不交；
     // 满层之后复唱停了，再攒是白丢，所以落回普通载荷的 15 秒视界。
     [Theory]
     [InlineData(107_000L, 1, true)]    // 距窗 18 秒、1/3 层：攒
