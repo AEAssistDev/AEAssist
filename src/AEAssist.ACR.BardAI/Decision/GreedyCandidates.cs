@@ -114,6 +114,12 @@ public static class GreedyCandidates
             if (state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(spec))
                 continue;
 
+            // **打不完就推迟**（用户 2026-11-09 口径，FFLogs 20 份 m2s parse 佐证）：时间轴只声明了
+            // "接下来整段打不到"、没声明允许段时，离不可选中不足一个爆发窗就先不开团辅——开了也是
+            // 一半落在空档里。有允许段时不进这条：那一段已经是写轴的人替我们判过的权威窗。
+            if (BardBurstDeferral.ShouldDefer(in state) && BardBurstSwitches.IsSwitch(spec))
+                continue;
+
             // **换歌门的时间部分**（同样不是决策）：歌还在唱时，还没到该切的时刻就不进候选域。
             //
             // 这一条必须保留，理由是算术上的：歌 45 秒、复唱 120 秒，提前切掉等于把剩下那 20 多秒
