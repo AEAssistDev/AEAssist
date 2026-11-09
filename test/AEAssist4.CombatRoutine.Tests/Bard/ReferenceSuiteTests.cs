@@ -106,7 +106,13 @@ public class ReferenceSuiteTests
     // `idle-aligned` 2.05（参考 0.92）。`BardSongCutGate.WeaveLeadMs = 2_500` 让切点提前一个 GCD 进
     // 候选域，等于把它挪到上一个 GCD 的织入窗里：KPI 回归 13 → 7（m2s 军神 2.05 → 1.004、m1s 军神
     // 0.81 → 0.698 转 PASS，m1s `burst-window-actions` 8 → 6），这一格 29 766.93 → 29 835.57（+0.23 %）。
-    private const double SelectionAggregateBaseline = 29835.57;
+    // 2026-11-10 清晨（第 32 轮）：切点提前一格之后，m2s 的歌开始稳定落进窗口开的那两格里，
+    // 但多目标场景的 DoT 相位钉死一直卡在 1.5 秒内——窗口其实在开窗后两秒才稳定（团辅三条
+    // 不是同一帧落地）。`PinWindowAgeMs = 2_000` 让钉相位跨过一个 GCD：m2s 五窗的伶牙俐齿
+    // 从全缺变成全齐（`burst-window-actions` 12 → PASS）、lindwurm 4 → 3、`dot-snapshot-net`
+    // 445 → 509，代价是 m2s `dot-clip-per-min[stormbite]` 9.30（参考 7.82）翻红；这一格
+    // 29 835.57 → 29 841.34（+0.02 %）。
+    private const double SelectionAggregateBaseline = 29841.34;
 
     private static CliOptions ParsedReference() => CliOptions.Parse(["eval", "--suite=reference"]);
 

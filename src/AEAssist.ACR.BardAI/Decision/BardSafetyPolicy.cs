@@ -1,4 +1,4 @@
-﻿using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Contracts;
 
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Runtime;
@@ -149,8 +149,18 @@ public static class BardSafetyPolicy
     /// <summary>相位钉死的生效时刻之后：开场窗里两条 DoT 刚挂上，重铺等于白丢 40 秒。</summary>
     public const long PinPhaseAfterMs = 60_000;
 
-    /// <summary>窗口开启后多久内算"窗刚开"（毫秒）。一个 GCD 多一点，容得下采样与织入延迟。</summary>
-    public const long PinWindowAgeMs = 1_500;
+    /// <summary>
+    /// 窗口开启后多久内算"窗刚开"（毫秒）。一个 GCD 多一点，容得下采样与织入延迟。
+    ///
+    /// <para>
+    /// **2026-11-09 第 32 轮从 1.5 秒放到 2 秒**：窗口并不是三条团辅同一帧落地，实测稳定的开窗
+    /// 时刻常在标称相位之后一到两秒。1.5 秒在多目标场景（m2s）整场一次都钉不上，五窗全缺伶牙
+    /// 俐齿；放到 2 秒之后 m2s 五窗全齐（`burst-window-actions` 12 → PASS）、lindwurm 4 → 3、
+    /// `dot-snapshot-net` 445 → 509，代价是 m2s `dot-clip-per-min[stormbite]` 9.30（参考 7.82）
+    /// 翻红——用一条 clip 换掉一条 burst-window，净值是 7 条回归不变、聚合 +0.02 %。
+    /// </para>
+    /// </summary>
+    public const long PinWindowAgeMs = 2_000;
 
     /// <summary>两条 DoT 里较早那条的剩余超过这个值才钉相位；已经快到期时常规判据自己会挑伶牙俐齿。</summary>
     public const long PinAvoidMs = 6_000;
