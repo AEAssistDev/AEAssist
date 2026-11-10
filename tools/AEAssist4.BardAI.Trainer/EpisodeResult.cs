@@ -168,22 +168,20 @@ public sealed class EpisodeResult
     public BardKpiSamples? KpiSamples { get; init; }
 
     /// <summary>
-    /// 唯一目标：期望贡献 = 自己的期望伤害 + 团辅给队友的增量伤害
-    /// （`docs/contracts/objective-v2.md` §1）。
+    /// 唯一目标：每 120 秒的原始总威力（改造方案 §5.1 北极星 D2）。
+    /// 分子是世界结算的 <see cref="TotalPotency"/>（直伤 + DoT，不含增伤/暴击，与
+    /// ACT / <c>config/fflogs-top20.json</c> 的 simPriced 同口径），分母用 <see cref="ActiveMs"/>
+    /// （已扣被迫空转），折算到 120 秒视界。
     ///
-    /// 主项用期望伤害（`ExpectedDamage`）而不是实际伤害：实际伤害里的暴击/直击是确定性节拍，
-    /// 换一个动作就能重新对齐相位、白拿 6~8%（§17）。期望值同样乘过增伤/信念与
-    /// 发动率增益，所以"把爆发打进猛者/战斗之声/光明神窗口"照样直接体现在分数里。
+    /// 为什么换掉旧的 <c>ExpectedDamage + PartyBuffDamage</c>：那是两层手写常数估值出来的
+    /// "期望贡献"，把"指标好看"当成"打得高"；代理 KPI 会把真实威力的提升误判成回归
+    /// （见交接文档 §3.2 与实测 m2s PP 依赖偏序 +495 威力却被旧门判 regression=2）。
+    /// 这里改成世界真实结算的原始威力，判据与 FFLogs 对照同轴。
     ///
-    /// 团辅那份（`PartyBuffDamage`）只通过玩家的团辅变化，于是"团辅落在队友窗口里"直接变成
-    /// 可比较的收益（见那个属性的注释）。
-    ///
-    /// 没有塑形项：DoT 覆盖率与 GCD 漏拍只作为诊断采集（`DotUptime` / `GcdGaps` /
-    /// `FirstGcdMs` / `ExpectedGcds` / `GcdSubmissions`），不进目标。DoT 的收益已经在
-    /// `ExpectedDamage` 里（再单列等于算两遍）；空转已经损失伤害（再罚只是在教"多打"，
-    /// 不是在教"打得对"）。
+    /// 没有塑形项：DoT 覆盖率、GCD 漏拍、团辅增量都只作诊断，不进目标——它们的收益
+    /// 已经落在 <see cref="TotalPotency"/> 里或根本不是威力账。
     /// </summary>
-    public double ObjectiveValue => ExpectedDamage + PartyBuffDamage;
+    public double ObjectiveValue => TotalPotency / (double)Math.Max(1, ActiveMs) * 120_000d;
 
     /// <summary>
     /// 直伤 GCD/oGCD 落在 Raging / Battle Voice / Radiant Finale 窗口里的比例。

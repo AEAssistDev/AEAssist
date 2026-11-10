@@ -15,6 +15,15 @@ namespace AEAssist.ACR.BardAI.Runtime;
 /// </summary>
 public readonly record struct BardTwoLayerConfig
 {
+    /// <summary>
+    /// 显式无参构造：本类型有字段初始值设定项（<see cref="OpenerUsePotion"/> 默认 true），
+    /// C# 要求此时必须显式声明构造函数，否则编译报 CS8983。空体即可，初始化项照常执行。
+    /// </summary>
+    public BardTwoLayerConfig()
+    {
+        Timeline = BardTimeline.Empty;
+    }
+
     /// <summary>外部时间轴；`FightEndMs` 与 DoT 黑名单从这里读。</summary>
     public BardTimeline Timeline { get; init; }
 
@@ -26,6 +35,15 @@ public readonly record struct BardTwoLayerConfig
     /// 0 = 关掉这条规则（见 <see cref="BardDefensiveRules"/>）。
     /// </summary>
     public int DefensiveHpPercent { get; init; }
+
+    /// <summary>
+    /// 起手的**期望落点**：双团辅落在第几个 GCD（1 起算），0 = 稳态。
+    /// 生产每帧从设置项 `opener` 同步，训练器给固定值（见 <see cref="Decision.BardOpenerGate"/>）。
+    /// </summary>
+    public byte OpenerTargetBurstGcd { get; init; }
+
+    /// <summary>这一段起手要不要喝爆发药；默认 true = 保持既有行为。</summary>
+    public bool OpenerUsePotion { get; init; } = true;
 }
 
 /// <summary>
@@ -113,6 +131,13 @@ public sealed class BardTwoLayerResolver
     // 用 -1 当"还没同步过"的哨兵，0 是合法值（= 关掉这条规则）。
     private int _defensiveHpPercent = -1;
 
+    // 起手期望的目标拍（1 起算；0 = 稳态）：首帧取配置，之后每帧跟随设置项 `opener`。
+    // 用 -1 当"还没同步过"的哨兵（byte 装不下它，所以用 int）。
+    private int _openerTargetBurstGcd = -1;
+
+    // 这一段起手要不要喝爆发药（设置里没有这个开关，目前恒为 true = 既有行为）。
+    private bool _openerUsePotion = true;
+
     // 本 GCD 周期已经交出的 oGCD 数：**内核不递减** `WeaveSlotsAvailable`，宿主的
     // `RemainingWeaveCapacity` 也只在一帧一帧地走，所以这条预算必须自己记。
     private long _weaveCycle = NeverMs;
@@ -126,6 +151,9 @@ public sealed class BardTwoLayerResolver
     // 当帧投影出来的状态；`_projectedAtMs` 与 `_refreshedAtMs` 一致时有效。
     private PlannerState _state;
     private long _projectedAtMs = NeverMs;
+
+    // 当帧的起手期望落点（目标拍 + 当前拍）；没有起手时是 `BardOpenerGate.None`。
+    private BardOpenerGate _openerGate;
 
     // 本帧宿主是否处在预拉窗（倒计时在跑且还没进战斗），见 `BeforePull`。
     private bool _prePullWindow;
@@ -241,6 +269,12 @@ public sealed class BardTwoLayerResolver
     /// <summary>当前生效的防御规则血量阈值（百分比）；0 = 关掉这条规则。</summary>
     public int DefensiveHpPercent => _defensiveHpPercent < 0 ? 0 : _defensiveHpPercent;
 
+    /// <summary>当前生效的起手期望目标拍（1 起算）；0 = 没有起手期望。</summary>
+    public byte OpenerTargetBurstGcd => _openerTargetBurstGcd < 0 ? (byte)0 : (byte)_openerTargetBurstGcd;
+
+    /// <summary>当帧的起手期望落点（诊断/测试读它）。</summary>
+    public BardOpenerGate OpenerGate => _openerGate;
+
     /// <summary>最近一次因防御硬性规则改判的次数（诊断：规则真的生效过几次）。</summary>
     public int DefensiveOverrides { get; private set; }
 
@@ -264,6 +298,8 @@ public sealed class BardTwoLayerResolver
         _pendingSubmission = null;
         _ironJawsSafetyMs = -1;
         _defensiveHpPercent = -1;
+        _openerTargetBurstGcd = -1;
+        _openerGate = BardOpenerGate.None;
         _weaveCycle = NeverMs;
         _weaveSubmittedInCycle = 0;
         _weaveWindowStartedAtMs = NeverMs;
@@ -304,7 +340,7 @@ public sealed class BardTwoLayerResolver
 
         var count = GreedyCandidates.Collect(
             _kernel, in _state, in directive, PlanActionKind.Gcd, _candidates, out _,
-            mustRefresh ? forcedRefreshAction : null);
+            mustRefresh ? forcedRefreshAction : null, in _openerGate);
         count = ApplySafetyLayer(count, PlanActionKind.Gcd);
         LastCandidateCount = count;
 
@@ -362,6 +398,7 @@ public sealed class BardTwoLayerResolver
         // 按配置解析），L1 的即时收益算术永远选不中它——所以和防御规则/到点切歌同一形状：硬规则接管。
         // 判据全在 `BardPotionRule`（没配药 = 不喝；猛者落地且双团辅刚开/没开才喝）。
         if (frame.Header.SampledAtMs >= _potionHoldUntilMs
+            && _openerGate.AllowsPotion
             && BardPotionRule.ShouldDrink(_observation.State, FrameQuery.Action(frame, BardActions.PotionKey)))
         {
             // 同帧两发织入槽：药刚交出去时世界的道具复唱还没刷新，靠这个短护栏防重交。
@@ -373,20 +410,24 @@ public sealed class BardTwoLayerResolver
         }
 
         var directive = Direct(in config, PlanActionKind.Ogcd);
-        var count = GreedyCandidates.Collect(_kernel, in _state, in directive, PlanActionKind.Ogcd, _candidates, out _);
+        var count = GreedyCandidates.Collect(
+            _kernel, in _state, in directive, PlanActionKind.Ogcd, _candidates, out _, null, in _openerGate);
         count = ApplySafetyLayer(count, PlanActionKind.Ogcd);
         LastCandidateCount = count;
 
         // **防御类硬性规则**：与 GCD 车道的伶牙俐齿安全层同形——改判，不是加价。
         // 这五件威力为零，L1 的即时收益给不出正数，永远轮不到它们；而"血线低了该自愈"是外部意图，
         // 训练数据里没有，只能由阈值规则接管（见 `BardDefensiveRules`）。
+        // 方案 §6 前置事实：「本 GCD 周期还能提交几发 oGCD」合成出来，作 L1 选择器的显式入参。
+        // 阶段 0 只把事实接进链路、不改选择规则；阶段 1b 的依赖偏序才读它。
+        var weave = WeaveCapacity(frame);
         GreedyCandidate choice;
         var defensive = ForcedDefensive(count);
         if (defensive >= 0)
         {
             choice = _allowed[defensive];
         }
-        else if (!GreedyExecutor.Select(_allowed.AsSpan(0, count), PlanActionKind.Ogcd, out choice))
+        else if (!GreedyExecutor.Select(_allowed.AsSpan(0, count), PlanActionKind.Ogcd, out choice, in weave))
         {
             NoneChoices++;
             return ResolverResult.NoDecision;
@@ -519,6 +560,19 @@ public sealed class BardTwoLayerResolver
         return -1;
     }
 
+    // 方案 §6 的「本格还剩几发 oGCD」事实：宿主剩余插槽容量与 resolver 自己按周期箍住的上限取小。
+    // 合成算术只在 `WeaveCapacityFact.Compose` 一处，生产与单元测试共用；`RemainingWeaveCapacity`
+    // 是逐帧走的宿主读数，`_weaveSubmittedInCycle` 是"同帧被问两次、预留还没回写"时自己记的兜底，
+    // 两者单独看都不是"接下来还能打几发"的权威（见 negative-results.md §104）。
+    private WeaveCapacityFact WeaveCapacity(ICombatFrame frame)
+    {
+        var submitted = _weaveCycle == frame.ExecutionWindow.GcdCycle && !WeaveWindowExpired(frame)
+            ? _weaveSubmittedInCycle
+            : 0;
+        return WeaveCapacityFact.Compose(
+            Math.Max(0, frame.ExecutionWindow.RemainingWeaveCapacity), submitted, MaxWeavesPerCycle);
+    }
+
     // 本 GCD 周期里已经交了几发 oGCD。宿主的 `RemainingWeaveCapacity` 是权威，这个周期计数是
     // "同一帧被问两次、而宿主的预留还没回写"时的兜底——没有它一个格能交出三发。
     private bool IsWeaveBudgetSpent(ICombatFrame frame)
@@ -576,6 +630,17 @@ public sealed class BardTwoLayerResolver
         if (context is not null)
             _defensiveHpPercent = BardDefensiveRules.ClampPlayerHpPercent(context.ReadFloat(BardAiSettings.DefensiveHp));
 
+        // 起手期望的目标拍同期同步：首帧取配置快照，之后跟随设置项 `opener`（短名 → 第几拍）。
+        // 设置项存的是短名（`3g100`），映射到拍数的唯一出处是 `BardOpenerExpectation.For`。
+        if (_openerTargetBurstGcd < 0)
+            _openerTargetBurstGcd = config.OpenerTargetBurstGcd;
+        _openerUsePotion = config.OpenerUsePotion;
+        if (context is not null)
+        {
+            var planKey = BardAiRotationEntry.OpenerPlanKey(context.ReadOption(BardAiSettings.Opener));
+            _openerTargetBurstGcd = BardOpenerExpectation.For(planKey).TargetBurstGcd;
+        }
+
         if (now == _refreshedAtMs)
             return;
         _refreshedAtMs = now;
@@ -624,6 +689,20 @@ public sealed class BardTwoLayerResolver
             _state = _projector.Project(_kernel, _observation, frame);
         else
             _state = default;
+
+        // 起手期望的当帧落点：目标拍来自设置（首帧取配置），当前拍来自 GCD 周期计数减起手基址。
+        // 死亡帧不推进基址——复活后的第一拍仍然算"接着打"，不重新从 1 数。
+        if (!state.IsDead)
+        {
+            _memory.NoteOpenerBaseCycle(frame.ExecutionWindow.GcdCycle);
+            var ordinal = BardOpenerExpectation.OrdinalOf(
+                frame.ExecutionWindow.GcdCycle, _memory.OpenerBaseCycle);
+            _openerGate = new BardOpenerGate(OpenerTargetBurstGcd, ordinal, _openerUsePotion);
+        }
+        else
+        {
+            _openerGate = BardOpenerGate.None;
+        }
 
         _projectedAtMs = now;
     }

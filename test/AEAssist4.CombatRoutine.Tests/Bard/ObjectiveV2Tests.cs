@@ -11,9 +11,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// objective v2（`docs/contracts/objective-v2.md` §1–§3）：训练目标只有
-/// 自己的期望伤害 + 团辅给队友的增量伤害，v1 的四项塑形一项都不留；
-/// 聚合折算到 120 秒视界；跨代选优用固定选择集（轮换禁用与 `mix*` 只服务候选 fitness）。
+/// 训练目标（`docs/contracts/objective-v2.md` §1–§3，改造方案 §5.1 北极星）：
+/// 唯一目标 = 每 120 秒的原始总威力 `TotalPotency / ActiveMs × 120000`；期望伤害、团辅增量
+/// 与 v1 的四项塑形全部只作诊断，不进目标。聚合只按场景权重平均这个"率"，不再二次归一；
+/// 跨代选优用固定选择集（轮换禁用与 `mix*` 只服务候选 fitness）。
 /// </summary>
 public class ObjectiveV2Tests
 {
@@ -25,15 +26,17 @@ public class ObjectiveV2Tests
     }
 
     [Fact]
-    public void ObjectiveIsOwnPlusPartyBuff()
+    public void ObjectiveIsTotalPotencyNormalisedTo120Seconds()
     {
-        // 所有诊断项都在"旧公式会罚"的一侧：DoT 覆盖 0、12 次漏拍、起手晚 9 秒、少打 90 拍。
+        // 诊断项全部钉在"旧公式会罚"的一侧（DoT 覆盖 0、12 次漏拍、起手晚 9 秒、少打 90 拍），
+        // 期望伤害与团辅增量也都给非零：北极星只认 TotalPotency / ActiveMs × 120000。
+        // 150 秒里打 1000 威力 ⇒ 1000/150000×120000 = 800。
         var result = Episode(
-            expectedDamage: 1_000, partyBuffDamage: 250, dotUptime: 0f,
+            totalPotency: 1_000, expectedDamage: 1_000, partyBuffDamage: 250, dotUptime: 0f,
             gcdGaps: 12, firstGcdMs: 9_000, expectedGcds: 100, gcdSubmissions: 10);
 
-        Assert.Equal(1_250d, result.ObjectiveValue);
-        Assert.StartsWith("objective=1250 ", result.Summary(), StringComparison.Ordinal);
+        Assert.Equal(800d, result.ObjectiveValue, 6);
+        Assert.StartsWith("objective=800 ", result.Summary(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -44,20 +47,21 @@ public class ObjectiveV2Tests
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
         Assert.DoesNotContain(members, member => member.Name == "Score");
 
-        // 第二组输入（诊断项全在"最好"的一侧）：目标仍然只有两项之和。
+        // 第二组输入（诊断项全在"最好"的一侧、期望伤害/团辅与上一例不同）：目标仍只由威力决定。
+        // 150 秒里打 987.5 威力 ⇒ 987.5/150000×120000 = 790。
         var result = Episode(
-            expectedDamage: 987.5, partyBuffDamage: 12.25, dotUptime: 1f,
+            totalPotency: 987.5f, expectedDamage: 50_000, partyBuffDamage: 12.25, dotUptime: 1f,
             gcdGaps: 0, firstGcdMs: 1_250, expectedGcds: 48, gcdSubmissions: 48);
 
-        Assert.Equal(999.75d, result.ObjectiveValue, 6);
+        Assert.Equal(790d, result.ObjectiveValue, 6);
     }
 
     [Fact]
-    public void AggregationNormalisesTo120Seconds()
+    public void AggregationAveragesTheRateWithoutDoubleNormalising()
     {
-        // 两个 150 秒场次（各 1000，权重 2）与一个 600 秒场次（4000，权重 1）。
-        // 不折算就直接加权平均： (2×1000 + 2×1000 + 1×4000) / 5 = 1600 —— 十分钟场次靠"打得久"
-        // 把分数拉上去。折算到 120 秒之后，三场的单位时间质量都是 800。
+        // ObjectiveValue 本身已是「每 120 秒威力」这个率；聚合只按权重平均，不再乘 120000/duration。
+        // 两场 150 秒（各 1000 威力 → 率 800，权重 2）与一场 600 秒（5000 威力 → 率 1000，权重 1）。
+        // 期望 = (2×800 + 2×800 + 1×1000)/5 = 840。若再乘一次 120000/duration 会变成别的值。
         var scenarios = new[]
         {
             new EpisodeScenario("short-a", DurationMs: 150_000, FitnessWeight: 2.0),
@@ -66,20 +70,19 @@ public class ObjectiveV2Tests
         };
         var results = new[]
         {
-            Episode(durationMs: 150_000, expectedDamage: 1_000),
-            Episode(durationMs: 150_000, expectedDamage: 1_000),
-            Episode(durationMs: 600_000, expectedDamage: 4_000),
+            Episode(durationMs: 150_000, totalPotency: 1_000),
+            Episode(durationMs: 150_000, totalPotency: 1_000),
+            Episode(durationMs: 600_000, totalPotency: 5_000),
         };
 
-        var expected = ((2d * 1_000 * (120_000d / 150_000)) + (2d * 1_000 * (120_000d / 150_000))
-                        + (1d * 4_000 * (120_000d / 600_000))) / 5d;
-        Assert.Equal(expected, EpisodeSuite.Aggregate(scenarios, results), 9);
-        Assert.Equal(800d, EpisodeSuite.Aggregate(scenarios, results), 9);
+        Assert.Equal(800d, results[0].ObjectiveValue, 9);
+        Assert.Equal(800d, results[1].ObjectiveValue, 9);
+        Assert.Equal(1_000d, results[2].ObjectiveValue, 9);
+        Assert.Equal(840d, EpisodeSuite.Aggregate(scenarios, results), 9);
 
-        // 十分钟场次的原始总量是 150 秒场次的 4 倍，但折算后它没有独占适应度。
-        var unnormalised = ((2d * 1_000) + (2d * 1_000) + (1d * 4_000)) / 5d;
-        Assert.Equal(1_600d, unnormalised);
-        Assert.True(EpisodeSuite.Aggregate(scenarios, results) < unnormalised);
+        // 十分钟场次的原始总量是 150 秒场次的 5 倍，但它的"率"只有 1.25 倍，不独占适应度。
+        Assert.True(results[2].TotalPotency > results[0].TotalPotency * 4);
+        Assert.True(results[2].ObjectiveValue < results[0].ObjectiveValue * 2);
     }
 
     [Fact]
@@ -147,6 +150,7 @@ public class ObjectiveV2Tests
         double expectedDamage = 0,
         double partyBuffDamage = 0,
         long? durationMs = null,
+        float totalPotency = 0,
         float dotUptime = 0f,
         int gcdGaps = 0,
         long firstGcdMs = 0,
@@ -163,7 +167,7 @@ public class ObjectiveV2Tests
             InvulnerableMs = 0,
             ActiveMs = duration,
             ExpectedGcds = expectedGcds,
-            TotalPotency = 0,
+            TotalPotency = totalPotency,
             DirectPotency = 0,
             DotPotency = 0,
             AdjustedPotency = 0,

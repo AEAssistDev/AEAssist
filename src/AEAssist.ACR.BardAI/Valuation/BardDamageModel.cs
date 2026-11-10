@@ -123,6 +123,107 @@ public static class BardDamageModel
     }
 
     /// <summary>
+    /// **定价用的期望倍率**：<see cref="CurrentMultiplier"/> × 发动率因子（暴击 / 直击 / 贤者的 1 %）。
+    ///
+    /// <para>
+    /// <b>为什么必须与 <see cref="CurrentMultiplier"/> 分开。</b>后者是**世界表的增伤乘区**，
+    /// 只含真正乘在伤害上的四条常数；DoT 快照（`BardSessionMemory.ProjectDotSnapshots`）锁的就是它，
+    /// 而世界在施加那一刻锁的是同一份乘区——两者必须逐位同口径，否则刷新判定整体偏一点。
+    /// 战斗之声（直击率 +20 %）与三首歌的率增益改的是**判定概率**，世界把它们锁在
+    /// `StatusRuntime` 的另一份快照里，不在 `DamageMultiplierFor` 里。
+    /// </para>
+    /// <para>
+    /// <b>但定价必须按"这一发现在值多少"算</b>：战斗之声挂上之后每一发 GCD 的世界期望伤害真的高 5 %，
+    /// 而 `ExpectedDamage` 此前只乘 `CurrentMultiplier` ⇒ 模型说"没变"，可
+    /// `ExpectedDamage(BattleVoice)` 又说它值 +5 % 的窗内增量。同一条 buff 在两条通道上算出两个答案，
+    /// 这就是 §40.5 记的那处不一致。
+    /// </para>
+    /// <para>
+    /// 率因子的形状与 <see cref="BardRateModifiers.ExpectedFactorAt"/> 同一份算式：
+    /// <c>(1 + 暴击率 × 0.4) × (1 + 直击率 × 0.25)</c>，除以裸装基准那一份（1.02），
+    /// 于是"没有任何 buff"时返回 1.0。
+    /// </para>
+    /// </summary>
+    /// <param name="state">本帧事实（战斗之声 / 歌 / 增伤三条）。</param>
+    public static float ExpectedMultiplier(in BardState state) =>
+        Math.Clamp(
+            CurrentMultiplier(in state) * SongDamageFactor(in state)
+            * RateFactorOf(in state) / BaseRateFactor,
+            LowerBound, UpperBound);
+
+    /// <summary>
+    /// 歌的**伤害乘区**那一条（贤者 2217 ×1.01）；另外两首改的是发动率，不在这里。
+    /// </summary>
+    private static float SongDamageFactor(in BardState state) =>
+        state.SongRemainingMs > 0 && state.Song == BardSong.MagesBallad
+            ? BardDamageModifiers.MagesBalladMultiplier
+            : 1f;
+
+    /// <summary>这一刻的绝对暴击 / 直击率（含裸装基准，钳在 0..1），与世界侧 `CurrentHitRates` 同形。</summary>
+    private static void RatesOf(in BardState state, out float criticalRate, out float directRate)
+    {
+        var critical = BaseCriticalHitRate;
+        var direct = BaseDirectHitRate;
+
+        // 歌的三条增益只在**还在唱**时成立（到期后状态没了）。
+        if (state.SongRemainingMs > 0)
+        {
+            switch (state.Song)
+            {
+                // 2216：暴击率 +2 %。
+                case BardSong.WanderersMinuet:
+                    critical += BardRateModifiers.WanderersMinuetCriticalBonus;
+                    break;
+                // 2218：直击率 +3 %。
+                case BardSong.ArmysPaeon:
+                    direct += BardRateModifiers.ArmysPaeonDirectBonus;
+                    break;
+            }
+        }
+
+        // 141：直击率 +20 %（只有玩家自己唱得出来）。
+        if (state.BattleVoiceRemainingMs > 0)
+            direct += BardRateModifiers.BattleVoiceDirectBonus;
+
+        criticalRate = Math.Clamp(critical, 0f, 1f);
+        directRate = Math.Clamp(direct, 0f, 1f);
+    }
+
+    /// <summary>这一刻的绝对期望伤害系数（含裸装基准 1.02）。</summary>
+    private static float RateFactorOf(in BardState state)
+    {
+        RatesOf(in state, out var criticalRate, out var directRate);
+        return RateFactor(criticalRate, directRate);
+    }
+
+    // 一份 (暴击率, 直击率) 下的期望伤害系数，与世界侧 `SimulatedCombatWorld.Damage.cs` 同形。
+    private static float RateFactor(float criticalRate, float directRate) =>
+        (1f + (criticalRate * (CriticalHitMultiplier - 1f)))
+        * (1f + (directRate * (DirectHitMultiplier - 1f)));
+
+    /// <summary>裸装基准下的期望伤害系数（5 % 暴击 ⇒ 1.02），即"一点发动率增益都没有"那一档。</summary>
+    private static float BaseRateFactor => RateFactor(BaseCriticalHitRate, BaseDirectHitRate);
+
+    /// <summary>
+    /// 战斗之声那一发把窗内每一发的期望伤害抬高多少（相对比例）。
+    ///
+    /// <para>
+    /// **必须按当时的暴击/直击率算，不能写死 0.05**：直击率本来就是 0 时 <c>0.20 × 0.25 = 5 %</c>，
+    /// 但军神（2218 +3 %）同时在唱时边际只有 4.96 %，放浪神（暴击 +2 %）在的时候又会不同。
+    /// 写死常数会让"同一 buff 两条通道一致"这件事在别的 buff 共存时不再成立，
+    /// 而那种偏差只表现为"某一天爆发顺序变了"，没有任何断言指得出来。
+    /// </para>
+    /// </summary>
+    private static float DirectRateWindowGain(in BardState state)
+    {
+        RatesOf(in state, out var criticalRate, out var directRate);
+        var before = RateFactor(criticalRate, directRate);
+        var after = RateFactor(
+            criticalRate, Math.Clamp(directRate + BardRateModifiers.BattleVoiceDirectBonus, 0f, 1f));
+        return before > 0f ? (after / before) - 1f : 0f;
+    }
+
+    /// <summary>
     /// **统一价值函数**：这一发动作此刻值多少**伤害单位**（= 威力 × 增伤倍率）。
     /// 单位与世界同口径：`potency × DamageMultiplierFor(target)`（`SimulatedCombatWorld.Damage.cs:139`），
     /// **不含信念 / 暴击 / 直击**——同状态下那三者对所有动作是公共因子，比值里约掉（世界一致性测试
@@ -152,8 +253,9 @@ public static class BardDamageModel
     /// </summary>
     /// <param name="schedule">窗内增量用的时间表（用 <see cref="BardWindowSchedule.FromState"/>）。</param>
     public static float ExpectedDamage(in BardState state, BardAction action, in BardWindowSchedule schedule) =>
-        // 默认倍率就是"此刻"：`CurrentMultiplier` 是这一帧唯一的事实来源。
-        ExpectedDamageAt(in state, action, in schedule, CurrentMultiplier(in state));
+        // 默认倍率就是"此刻"，走**定价口径**（含发动率因子）：否则同一条战斗之声在
+        // "它自己的窗内增量"与"后续每一发的期望伤害"两条通道上会算出两个答案。
+        ExpectedDamageAt(in state, action, in schedule, ExpectedMultiplier(in state));
 
     /// <summary>
     /// **前瞻入口**：同一条动作在**另一个倍率**下值多少伤害。
@@ -165,7 +267,6 @@ public static class BardDamageModel
     /// <param name="multiplier">要代入的玩家侧增伤倍率（`M_next`）。</param>
     public static float ExpectedDamageAtMultiplier(in BardState state, BardAction action, float multiplier) =>
         ExpectedDamageAt(in state, action, BardWindowSchedule.FromState(in state), multiplier);
-
     // 唯一的伤害实现：`m` 由调用方给（"此刻"或"下一个窗"），其余一个字不差。
     private static float ExpectedDamageAt(
         in BardState state, BardAction action, in BardWindowSchedule schedule, float m)
@@ -225,10 +326,11 @@ public static class BardDamageModel
             BardAction.RagingStrikes => state.RagingRemainingMs > 0
                 ? 0f
                 : (RagingStrikesMultiplier - 1f) * m * windowPotency,
-            // 战斗之声：直击率 +20 %（状态 141，`:437`、`:533`）= 相对伤害 +20 % × (1.25 − 1) = +5 %。
+            // 战斗之声：直击率 +20 %（状态 141，`:437`、`:533`）。增量按**当时的暴击/直击率**算，
+            // 不写死 0.05——军神（+3 % 直击）同时在唱时边际只有 4.96 %（见 `DirectRateWindowGain`）。
             BardAction.BattleVoice => state.BattleVoiceRemainingMs > 0
                 ? 0f
-                : 0.20f * (DirectHitMultiplier - 1f) * m * windowPotency,
+                : DirectRateWindowGain(in state) * m * windowPotency,
             // 光明神：每层尾声 +2 %（状态 2964，`:479`、`:518`）；尾声 0 时开不了（`:482` 的前提），值 0。
             // **不把 3863（返场余音）算进来**：那份价值在 `RadiantEncore` 自己头上（每笔价值只计一次）。
             BardAction.RadiantFinale => state.RadiantFinaleRemainingMs > 0 || state.CodaCount <= 0

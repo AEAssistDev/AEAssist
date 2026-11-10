@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -98,11 +98,11 @@ public static class EpisodeSuite
     public const int ReferenceDurationMs = 120_000;
 
     /// <summary>
-    /// 场次族的聚合分：`Σ weight_i × objective_i × (120000 / duration_i) / Σ weight_i`。
+    /// 场次族的聚合分：`Σ weight_i × objective_i / Σ weight_i`。
     ///
-    /// 这是唯一实现（每代 fitness 与固定选择集共用同一个函数）：场景时长差别很大（木桩 150 秒、
-    /// 带时间轴的场次 8~12 分钟），而目标是"这一场的总量"，直接按总量加权平均会让十分钟的场次
-    /// 独占适应度。先折算到同一视界，比的是"策略在单位时间里的质量"，不是"哪场打得久"。
+    /// <see cref="EpisodeResult.ObjectiveValue"/> 本身已经是「每 120 秒的原始总威力」（改造方案
+    /// §5.1 北极星），这里只按场景权重加权平均，**不再乘 (120000 / duration)**——否则会把一个
+    /// 已经是率的量再归一一次。这是唯一实现（每代 fitness 与固定选择集共用同一个函数）。
     /// </summary>
     public static double Aggregate(IReadOnlyList<EpisodeScenario> scenarios, IReadOnlyList<EpisodeResult> results)
     {
@@ -113,10 +113,7 @@ public static class EpisodeSuite
 
         var weighted = 0d;
         for (var index = 0; index < scenarios.Count; index++)
-        {
-            var horizon = ReferenceDurationMs / (double)Math.Max(1, results[index].DurationMs);
-            weighted += EpisodeScenarios.Weight(scenarios[index]) * results[index].ObjectiveValue * horizon;
-        }
+            weighted += EpisodeScenarios.Weight(scenarios[index]) * results[index].ObjectiveValue;
 
         return weighted / EpisodeScenarios.TotalWeight(scenarios);
     }

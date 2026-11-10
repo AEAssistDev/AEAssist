@@ -162,6 +162,70 @@ public class BardDamageModelTests
         Assert.Equal(1f, BardDamageModel.CurrentMultiplier(State(finaleMs: 15_000, finaleStacks: 0)), 4);
     }
 
+    // **同一条 buff 必须只有一个答案**（handoff §40.9-1 的验收条件）。
+    //
+    // 战斗之声自己那一发说"窗内每发多打 5 %"（`ExpectedDamage(BattleVoice)` 除以窗内总威力），
+    // 那么挂上它之后**每一发**的期望伤害也必须真的高 5 %。两条通道各算一遍时，前者有、
+    // 后者没有——症状是"爆发开了，可模型认为前后一样值"，而任何单条断言都看不出来。
+    [Fact]
+    public void BattleVoicePaysTheSameInBothChannels()
+    {
+        var without = State();
+        var with = State(voiceMs: 20_000);
+        var schedule = BardWindowSchedule.FromState(in without);
+
+        var mWithout = BardDamageModel.ExpectedMultiplier(in without);
+        var mWith = BardDamageModel.ExpectedMultiplier(in with);
+
+        // 通道一：每一发的期望伤害涨了多少（相对）。
+        var perHitGain = (mWith / mWithout) - 1f;
+        // 通道二：开关自己那一发说的"窗内增量"折成相对比例。
+        var windowGain = BardDamageModel.ExpectedDamage(in without, BardAction.BattleVoice)
+                         / (mWithout * schedule.WindowPotency);
+
+        Assert.Equal(perHitGain, windowGain, 4);
+        // 裸装面板（5 % 暴击 / 0 % 直击）下它恰好是 +20 % × (1.25 − 1) = +5 %。
+        Assert.Equal(0.05f, perHitGain, 4);
+    }
+
+    // 三首歌的增益同样两条通道一致：贤者是伤害 ×1.01，放浪神/军神改的是发动率。
+    [Theory]
+    [InlineData(BardSong.MagesBallad, 0.01f)]
+    [InlineData(BardSong.WanderersMinuet, 0.02f * 0.4f / 1.02f)]
+    [InlineData(BardSong.ArmysPaeon, 0.03f * 0.25f)]
+    public void SongBuffsRaiseTheExpectedDamageByTheirPublishedShare(BardSong song, float expected)
+    {
+        var without = State();
+        var with = State(song: song, songMs: 30_000);
+
+        var gain = (BardDamageModel.ExpectedMultiplier(in with)
+                    / BardDamageModel.ExpectedMultiplier(in without)) - 1f;
+
+        Assert.Equal(expected, gain, 4);
+        // 通道二：`SwitchValue` 的 `RelativeGain` 报的就是同一个数。
+        Assert.Equal(expected, BardSongCoverage.RelativeGain(song), 4);
+    }
+
+    // DoT 快照锁的是**世界表的增伤乘区**，不含战斗之声与三首歌的率增益：
+    // 两者混在一起会让"刷新 DoT 值不值"整体偏一点，而读数上只表现为"刷早/刷晚"。
+    [Fact]
+    public void CurrentMultiplierStaysTheWorldDamageTable()
+    {
+        var plain = State();
+        var voice = State(voiceMs: 20_000);
+        var song = State(song: BardSong.WanderersMinuet, songMs: 30_000);
+
+        Assert.Equal(1f, BardDamageModel.CurrentMultiplier(in plain), 4);
+        // 战斗之声与世界表无关（它在 `_rateModifiers` 里，不在 `_damageModifiers` 里）。
+        Assert.Equal(1f, BardDamageModel.CurrentMultiplier(in voice), 4);
+        // 放浪神只有率增益；贤者的 ×1.01 仍按原口径排除在快照乘区之外。
+        Assert.Equal(1f, BardDamageModel.CurrentMultiplier(in song), 4);
+
+        // 但定价通道必须看见它们。
+        Assert.True(BardDamageModel.ExpectedMultiplier(in voice) > 1f);
+        Assert.True(BardDamageModel.ExpectedMultiplier(in song) > 1f);
+    }
+
     // 28 条动作全部有值，且两条通道不是同一个函数换了个名字（至少 20 条不相等）。
     [Fact]
     public void EveryCatalogActionHasAValueAndTheChannelIsNew()
@@ -873,15 +937,17 @@ public class BardDamageModelTests
     // 一发直伤/DoT 的读数：`TotalExpectedDamage + RemainingDotExpectedDamage` 的差（世界自己就有这两项）。
     // 探针的读数一律走 `Readings.Add`，这里只留 `Book` 的定义在 `Stage` 上，不再有第二个入口。
 
-    // `D_next` 与 `D_now` 必须是同一个 switch：代入当前倍率时逐位相等，28 条动作全部成立。
+    // `D_next` 与 `D_now` 必须是同一个 switch：代入当前**定价倍率**时逐位相等，28 条动作全部成立。
     // 这条来自已删的 `BardLookaheadTests`；`BardLookahead` 删除后仍要守住 `ExpectedDamageAtMultiplier` 的恒等式。
+    // **代入的是 `ExpectedMultiplier` 而不是 `CurrentMultiplier`**：后者只是世界表的增伤乘区，
+    // 定价还乘了发动率因子（战斗之声 / 三首歌），两者不是同一个数（见那一对函数的注释）。
     [Fact]
     public void DamageAtTheCurrentMultiplierIsExactlyTheCurrentDamage()
     {
         var state = State(causticMs: 20_000, stormMs: 30_000, ragingMs: 15_000, finaleMs: 10_000,
             finaleStacks: 3, codas: 2, soulVoice: 60, repertoire: 2, party: true, potion: true,
             song: BardSong.WanderersMinuet, songMs: 30_000, encoreStacks: 2);
-        var mNow = BardDamageModel.CurrentMultiplier(in state);
+        var mNow = BardDamageModel.ExpectedMultiplier(in state);
         foreach (var action in Enum.GetValues<BardAction>())
         {
             Assert.Equal(

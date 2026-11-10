@@ -645,3 +645,58 @@
 
 **附带确认的结构性问题**（记在 [open-gaps.md](open-gaps.md)）：m2s 有约 91 秒完全没有可选中目标，那段里歌、碎心、侧风都出不来——`ResolveGcd` 一进门就因 `TargetSelection.Collect == 0` 返回、`ResolverLaneRunner` 在 GCD 就绪时不排 oGCD 车道、`ResolveOgcd` 又因 `RemainingWeaveCapacity <= 0` 直接拒绝，三层任缺其一都出不来。第 14/19 轮分别只动过中间一层，所以两次都是"逐位不变"。
 
+## 104. L1 两发展开（rollout）修换歌/诗心顺序：通用版三场全红；只修冲突格零改动且不达目的
+**问题**：用户 2026-11-09 指出 L1 的贪心在这一格必错——"马上要从放浪神切到别的歌，现在有 1 层诗心（100 威力），切歌后诗心就消失，而此时 GCD 内只能用两发 oGCD，第二发肯定是下一首歌"。同一个窗口里若还有一发碎心箭（180 威力），碎心是充能的可以等，所以该先打诗心。用户 bet 的是"L1 该分两档优先级：①马上消失的资源 ②常规技能用贪心"，并问"也可以在 L2 层学会这种策略？"。
+
+**方法**：三轮，都只改 `src/AEAssist.ACR.BardAI/`，读数一律 `eval kpi --suite=reference --thresholds=config/thresholds-7.5.json`（三场 lindwurm/m1s/m2s）：
+- **A. 通用两发展开**：新 `Decision/GreedyRollout.cs`，对域里**每个**候选展开一发（`kernel.Apply` → 重算域 → 取第二发），按两发之和最大者选，同分退回贪心；接在 `BardTwoLayerResolver.SelectWithOrdering` 的 oGCD 车道。
+- **B. 只覆盖冲突格**：仅当"正在唱歌 + 身上有诗心 + 域里有能换的歌"时比"换歌在前 vs 诗心在前"两种顺序；域里没有诗心消费者时按 `kernel.IsLegal` 补一发完美音调参与比较（它在 Release 组，位灭时不在域里）。
+- **C. B + 严格要求这一格有两个织入槽**：`state.WeaveCapacityKnown && state.WeaveSlotsAvailable < 2` 时不介入。
+
+**关键实现细节（都踩过）**：
+- Fire 候选的 `Gain` 恒为 0（`GreedyCandidates.Emit` 里 `gain = isFire ? 0f : BardExpectedGain.Of(...)`），三首歌又都在 Fire 组 ⇒ 换歌在数值上与"什么都不做"同分，任何基于 `Gain` 的比较都看不见它清掉诗心。所以比较时必须回到 `BardExpectedGain.Of` 重算真实价值。
+- `kernel.Apply` 会把 `WeaveSlotsAvailable` 扣掉**并把 `AnimationLockRemainingMs` 抬到 $>=600$ ms**（`BardPlanningKernel.cs:1074`），于是按 `afterFirst` 原样重算的域**恒为空**（实测 `nextCount=0`）。比较"同一格第二发"必须临时把这两条读数关掉（`probe.WeaveCapacityKnown=false; probe.AnimationLockRemainingMs=0`），否则这一层永远只能看见"只打一发"、比不出顺序。
+- 补出来的完美音调若留 `Gain=0`，在比较里恒等于"什么都不做"，必须同样定价（实测补价后 `gain=102.8`）。
+- 实测三场里"有诗心 + 能换歌"的格只有 **1 处**（m2s `t=284100`，song=WanderersMinuet、reper=1、域里能换贤者），正是用户描述的形状。
+
+**结果**：
+- A：`gate rows=180 pass=37 below-mean=3 regression=20`。`burst-window-actions` lindwurm 2→8、m1s 3→11；`buff-covered-ogcds` 28→17 / 36→21 / 35→24；`idle-aligned` lindwurm 五条全线恶化（贤者 0.062→0.090、放浪神 0.006→0.040）。⇒ 否决，已删文件。机制：两发之和把"能接一发大收益"的候选整体前移，而歌的第二发永远是 0（Fire），于是换歌被系统性推迟到窗口末尾。
+- B：三场**逐字节不变**（`gate pass=54 regression=1`），因为唯一那格的完美音调不在域里、补进来的那一发定价后 102.8 仍低于换歌的 1300，两者之和 1502.8 vs 1300 … 但因 `nextCount=0` 两种顺序的"第二发"都算不出来，比较退化成单发比较。另外它会把 L2 点着的纷乱箭挤掉（m2s `t=519700` keep=Barrage）。
+- C：真正走到比较后，`t=284100` 判出诗心先手（1502.8 > 1300），行为改变 ⇒ `gate pass=53 regression=2`：m2s `burst-window-actions` 5→9、`own-buff-align-share` 0.819→0.759、`dot-clip-per-min` 15.36→16.63、`dot-snapshot-net` 51.0→52.1、`refulgent-proc-waste` 34→35。
+
+**结论**：三条都回退（`git checkout` 掉 `BardPitchPerfectGate.cs`、`BardTwoLayerResolver.cs`，删 `GreedyRollout.cs`），全量测试 1618/1618 通过、KPI 回到 `pass=54 regression=1`。否决的理由不是"收益不够大"，而是**判据本身不成立**：诗心先手换来 100 威力，代价是歌整体晚一格 GCD（2.5 秒），那一格的 `own-buff-align-share` 与 `burst-window-actions` 立刻变差——用户描述的场景里"第二发肯定是下一首歌"是**前提**，一旦宿主这一格真的只放得下一发，先手就是净亏。要再做，得先有"这一格确实还剩两发"的权威读数（内核的 `WeaveSlotsAvailable` 与宿主的 `RemainingWeaveCapacity` 都不是"接下来还能打几发"），而不是继续在顺序上做文章。
+
+## 105. 换歌/诗心的先后只用「依赖偏序 + 剩余织入发数」：真实威力上升，旧代理门判回归
+
+**问题**：§104 的结论是"先补剩余织入发数这个事实，别再在顺序上做文章"。补上之后，能否不改 rollout、只加一条结构性排序把诗心提到换歌之前？
+
+**方法**：三步，都只改 `src/AEAssist.ACR.BardAI/`：
+- **前置事实**：`Decision/WeaveCapacityFact.cs` 把宿主 `ExecutionWindow.RemainingWeaveCapacity` 与 resolver 的 `_weaveSubmittedInCycle` 合成"本 GCD 周期含本帧还能交几发 oGCD"，作 `GreedyExecutor.Select` 的显式入参（不投影进 `PlannerState`）。这一步单独上，三场 episode 与基线 SHA256 逐字节相同。
+- **第一版判据**：域里存在"会销毁资源的 Fire 候选"（换歌）时把诗心前置。**三场再次逐字节相同**——插桩实测所有换歌格的 `isFire` 都是 `false`：L2 歌位常灭，`GreedyCandidates.Collect` 的 `songExempt` 让歌绕过 Skip 进域，于是它由 `BardSongValue.Delta` 定价（实测 421.9 / 1158.4 / 1292.0 / 1300.0 / 1512.0）并靠"最大 Gain"胜出。§104 与方案文档里"换歌作为 Fire 抢第一槽"这个前提在生产不成立。
+- **第二版判据**（`Decision/ResourceDependency.cs`）：先按常规规则算出胜者（Fire 取目录序号小者，否则最大 Gain、并列取序号小者），**只有这个胜者是换歌、本格还剩 ≥2 发、且域里有诗心出口时**才把诗心提到它前面。判据从"域里有没有换歌 Fire"改成"按现状会选中的那一发是不是销毁者"。
+
+**结果**：
+- 三场里"诗心与换歌同域"的格只有 **1 处**（m2s `t=284100`，song=WanderersMinuet、reper=1、域里能换贤者），与 §104 实测一致；其余格诗心的 Release 位灭、连域都进不来。
+- 该格生效：`trace --schedule=m2s` 里 `284100ms` 先打完美音调、`284700ms` 才换贤者。
+- **真实威力**（`eval --suite=reference`，规则 ON/OFF 各重构建一次）：m2s `102900 → 103395`（**+495**），lindwurm 与 m1s 逐位不变。
+- **旧 KPI 门判 `pass=53 regression=2`**（m2s `burst-window-actions` 5→9、`idle-aligned[mages-ballad]` 0.0659→0.0706），与 §104 C 的读数完全一致。
+- 全场完美音调仍 60+ 发（诊断目标"34 → 20±2"未达成），说明低层诗心的浪费不是这一格的问题。
+
+**结论**：保留规则。判据换成 `TotalPotency / ActiveMs × 120_000` 之后，+495 是净收益、两条"回归"是代理指标自己的口径问题（`burst-window-actions` 数的是窗内发数不是窗内威力）。这一条正是"指标当判据"会误杀真实改进的实例，见 [evaluation.md](evaluation.md) 的北极星一节。
+
+## 106. 起手落点「越晚越差」：两个尺子上都不支持"为不同队伍推迟双团辅"（队伍模型缺相位耦合）
+
+**问题**：用户 2026-11-10 的口径是"不同起手是为不同队伍准备的——有的队伍第 2 个 GCD 就吃到增益，有的第 3 个、第 4 个"。若这句话在读数上成立，把双团辅压到第 N 拍就该在**某些相位下**更优，训练这一维才有意义。它成立吗？
+
+**方法**：`BardOpenerGate` 把三件零增益开关压到目标拍（`--target-burst-gcd=2..16`），`PartyPhaseShift` 把队友的爆发窗与支援窗一起平移（`--party-shift-ms`，7 档 −5000…15000）。每格跑 `eval --suite=reference --allow-research`，同时读两个尺子：`TotalPotency/120s`（北极星，只含自己的原始威力）与 `ExpectedDamage + PartyBuffDamage` 的 120 秒率（含团队收益）。
+
+**结果**：
+- **自己的威力**：`t=0` 23153.3、`t=2` 23153.3（2G 的猛者窗从第 1 拍就开，等于不压）、`t=3` 23088.5（−0.28%）、`t=4` 23006.4（−0.63%）。所有 7 个相位下**逐位相同**——队伍相位不影响自己的原始威力。
+- **含团队收益**：相位 0 下 `t=0` 31175.7 → `t=4` 30884.7（−0.93%）；相位 5000 下 30694.2 → 30491.9；相位 15000 下 29636.5 → 29457.5。**每个相位里都是 `t=0` 最好，平移整体只往下压。**
+- 机制：`PartyBuffDamage` 的窗口是 25 秒（`SimulatedPartySpec.SupportDurationMs`），三条增伤只有 20 秒；把双团辅从 1.3 秒推到 3.2 秒，能多盖住的队伍窗口不到 2 秒，而少盖的自己的载荷是实打实的。相位平移换不来"晚开更值"。
+
+**结论**：不把这一维当可训维度，也不给它单独的 fitness。起手保留为**玩家按队伍选的配置项**（默认 3G），`BardOpenerGate` 只负责"到点之前别把窗打散"。要在读数上复现"不同队伍 → 不同起手"，前置是把队伍侧建模成有自己起手相位的爆发序列（现在只有固定周期窗），这条记在 [open-gaps.md](open-gaps.md)。
+
+
+
+

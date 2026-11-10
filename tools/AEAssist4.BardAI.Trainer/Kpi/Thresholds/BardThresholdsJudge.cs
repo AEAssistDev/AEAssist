@@ -53,18 +53,17 @@ internal static class BardThresholdsJudge
         + "the reference replays the static 15 s recast";
 
     /// <summary>
-    /// 指标 → 判定粒度。按指标比的含 DoT 与爆发两组，加上 `cd-skill-coverage` 与 `buff-covered-*`（用户 m00533 要求加判据，
-    /// buff 口径只用自身 buff）；按动作比三个；其余（含两条诊断线与 `dot-casts`）不判：
-    /// `empyreal-drift` 与 `first-use-offset` 都是诊断线，`evaluation.md` 明确「不单独判红」，
-    /// 判据随 `idle-free` / `idle-aligned`——读数保留（`status = measured`、`r` / CI 照出），只是不进 A7 判红。
+    /// 指标 → 判定粒度。改造方案 §5.1：旧的 23 条代理 KPI **全部降为诊断**（`judge = none`），
+    /// 不再当门槛——判据换成北极星 `TotalPotency / 120s`（`EpisodeResult.ObjectiveValue`）。
+    /// 保留读数（`status = measured`、`r` / CI 照出）只做归因报告；判红的只剩
+    /// <see cref="BardKpiGate.AddHardRows"/> 里与阈值无关的两条安全硬项
+    /// （`control-violations` / `dot-uptime`）。
+    ///
+    /// 为什么全部降级：`buff-covered-ogcds` 是计数水分、`dot-snapshot-net` 两侧不同尺子，
+    /// 且实测「切歌前 PP」让 m2s 真实威力 +495 却被这些代理行判成 regression=2
+    /// （交接文档 §3.2 / §3.8 / §8）。把它们留在门里会把真实威力的提升误杀。
     /// </summary>
-    public static string ForMetric(string id) => id switch
-    {
-        "burst-window-actions" or "own-buff-align-share" or "dot-uptime" or "dot-snapshot-net"
-            or "cd-skill-coverage" or "buff-covered-gcds" or "buff-covered-ogcds" => Metric,
-        "idle-free" or "idle-aligned" or "dot-clip-per-min" => PerAction,
-        _ => None,
-    };
+    public static string ForMetric(string id) => None;
 
     /// <summary>动作是否在不可比清单里（ordinal 比较；动作键是 `BardActions` 的 `Key`）。</summary>
     public static bool IsIncomparableAction(string action)

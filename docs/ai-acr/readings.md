@@ -922,7 +922,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -Fro
 `factsHash` 只覆盖 statuses、看不见真正改世界的字段，只改 gauge 会让 `FactsReconciliationTests` 红；
 ③ `data facts`（事实推导）仍是桩，`data ingest` / `data reference` 已于 2026-11-04 实装（归一 v2 缓存 → 参考序列、序列 → `manifest.json`，实测 20 份重归一与旧文件逐份一致）：7.6 的参考侧仍只能换版本号，因为缺 7.6 的日志本身，不是缺命令。
 
-# 当前接受状态（2026-11-07）
+# 当前接受状态（2026-11-10 本机）
+
+判据是每 120 秒原始总威力（`ObjectiveValue = TotalPotency / max(1, ActiveMs) × 120_000`，无塑形项），23 条代理 KPI 全为诊断。
+
+| 读数 | 值 | 对照 |
+|---|---|---|
+| `eval --suite=reference`（120s 归一） | 24 466 / 24 026 / 21 807 | `aggregate objective=23432.86` |
+| 逐场原始威力 | 77 150 / 108 115 / 104 055 | `mean potency=96440` |
+| 完美音调 | 19 / 20 / 20 发，0 层浪费 `0/0/0` | `buff-covered-ogcds` 18 / 22 / 19 |
+| KPI 门 | `pass=6 below-mean=0 regression=0 skip=174` | 6 = 3 副本 × 2 安全硬项；`deviation-audit=ok rows=0` |
+| `--ai-run`（木桩） | `potency=22130` | `burst-off=21510 dot-off=21020 banned=19030 timed=22840` |
+| 全量测试 | 1658/1658 | — |
+
+木桩只有 50 个 GCD，诗心层数门的长程收益落不进去：同一份代码把门关掉时木桩回到 `potency=22350`，而三场参考仍是门开着更好（`aggregate` 23309.73 → 23432.86）。
+
+起手期望（`--target-burst-gcd`）在 7 个队伍相位下都判 `t=0` 最好：自己的威力 23153 → 23006（`t=4`）、含团队收益 31176 → 30885，理由见 [negative-results.md](negative-results.md) §106。
+
+# 2026-11-07 接受状态（旧口径）
 
 三子集资源门（`BardBurstAnchor.MayOffer` + `BardPitchPerfectGate.ShouldOffer` + `BardHeartbreakGate.ShouldOffer`）接进 L1 候选域后，入包状态为：
 
@@ -1143,6 +1160,7 @@ ull != false 为真，所以 benchmark 每帧都 playable，第 553 行的丢弃
 
 - **删**：BardTwoLayerResolver.ApplyFireWatchdog（20 秒看门狗，原 FireWatchdogOverrides）；BardSafetyPolicy.MustRefreshInBurstWindow（窗头重拍，调用者仅 ForcedIronJaws）；GreedyCandidates 候选域的 BardBurstAnchor / BardPitchPerfectGate / BardHeartbreakGate / BardApexGate / BardDotRefreshGate 五道资源门。
 - **保留**：BardSafetyPolicy.MustRefresh（伶牙俐齿安全线，安全门）；BardDefensiveRules（内丹，安全门）；BardSongCutGate（换歌结构门）；到点即唱的 scheduledSong（删后正常策略下军神切点漂到 123.3 秒，超出 116–123 秒，是周期正确性的前提）；外部时间轴窗禁。
+- **后续**：`BardPitchPerfectGate` 于 2026-11-10 单独复测后以"诗心层数门"的形式接回 L1 候选域（低层诗心 26/37/45 → 0/0/0，三场真实威力全正），见本文「当前接受状态」。
 - **读数（eval two-layer --directive=model，20 拷贝，均 violations=0）**：入包模型 reference-102 1.1222 / reference 1.0314 / reference-101 1.0307；删门后重训新模型 1.1235 / 1.0324 / 1.0325。新模型与入包持平（差 +0.001 ~ +0.002，区间重叠，属噪声级）。
 - **训练**：	wo-layer-train --allow-research --teacher=g1 --sets=reference,reference-101 --copies=5，产物 rtifacts/two-layer/directive-policy.txt（3497 字节）；入包模型 src/AEAssist.ACR.BardAI/Resources/directive-policy.txt（3642 字节）**未替换**，待用户确认。
 - **L1 选择套件**：ReferenceSuiteTests.SelectionAggregateBaseline 29923.27 → 29864.98（-0.2%），用户接受。

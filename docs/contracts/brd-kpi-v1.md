@@ -11,7 +11,7 @@
 
 # 一句话
 
-一场 episode 一份 KPI 记录：逐帧采到策略当时看到的事实，再由**同一个计算器**折成五原则读数。记录只做门与审计，**不进训练目标**（`fitness = ExpectedDamage + PartyBuffDamage` 不变）。
+一场 episode 一份 KPI 记录：逐帧采到策略当时看到的事实，再由**同一个计算器**折成五原则读数。记录只做门与审计，**不进训练目标**（`fitness = TotalPotency / max(1, ActiveMs) × 120_000`，见 [objective-v2.md](objective-v2.md)）；23 条代理 KPI 全为 `judge = none`，不判红。
 
 # 采样面与时机
 

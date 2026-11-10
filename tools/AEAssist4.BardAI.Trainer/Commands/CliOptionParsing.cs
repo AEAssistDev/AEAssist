@@ -36,12 +36,34 @@ internal static class CliOptionParsing
             $"Unknown --opener '{name}' (expected none|2g100|3g100|4g100)."),
     };
 
+    // `--target-burst-gcd=N`：只给"双团辅落在第几拍"这个**期望**（用户 2026-11-10），
+    // 不请求固定序列——具体打哪个动作、每拍打什么仍由 L1/L2 算。0 不接受：那等于没给期望。
+    //
+    // 上限 16 而不是 4：用户提的是 2/3/4，但"队伍第几个 GCD 才吃增益"没有理由停在 4——
+    // 开打 20 秒后才开团辅的队伍客观存在，而这一维要么能表达它、要么训练永远搜不到那一段。
+    internal static byte ResolveTargetBurstGcd(string value) =>
+        byte.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+        && parsed is >= 2 and <= 16
+            ? parsed
+            : throw new ArgumentException(
+                $"--target-burst-gcd '{value}' is not supported (expected an integer in 2..16).");
+
     internal static TrainerRotation ResolveRotation(string name) => name switch
     {
         "ai" => TrainerRotation.Ai,
         "handwritten" => TrainerRotation.Handwritten,
         _ => throw new ArgumentException($"Unknown --rotation '{name}' (expected ai|handwritten)."),
     };
+
+    // `--opener-potion=on|off`：起手的第二个期望维度（用户 2026-11-10）。不认 `true`/`1`
+    // 这类同义词——CLI 面只留两个词，拼错当场抛，别让它静默落回默认。
+    internal static bool ResolveToggle(string key, string? value) =>
+        Require(key, value).Trim().ToLowerInvariant() switch
+        {
+            "on" => true,
+            "off" => false,
+            var other => throw new ArgumentException($"--{key} '{other}' is not supported (expected on|off)."),
+        };
 
     // `--plans` / `--gcd-arbitration` 没有对应语义：plan 层整个不存在，解析分支只留墓碑。
 

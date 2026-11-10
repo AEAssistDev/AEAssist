@@ -119,6 +119,10 @@ internal static class BardKpiDeviationAudit
         for (var index = 0; index < fight.Metrics.Count; index++)
         {
             var threshold = fight.Metrics[index];
+            // 降为诊断的代理行（judge = none）只进 KPI 归因报告，不进偏差审计：
+            // 它们不是判据，>5% 的偏差不该逼着往 ledger 里补一条解释（方案 §5.1）。
+            if (string.Equals(threshold.Judge, BardThresholdsJudge.None, StringComparison.Ordinal))
+                continue;
             if (threshold.R is not { } reference || reference == 0)
                 continue;
             if (report.Metric(threshold.Id) is not { Status: BardKpiStatus.Measured, Value: { } ours })
@@ -151,6 +155,9 @@ internal static class BardKpiDeviationAudit
         for (var index = 0; index < fight.PerAction.Count; index++)
         {
             var threshold = fight.PerAction[index];
+            // 同上：降为诊断的行不参与偏差审计。
+            if (string.Equals(threshold.Judge, BardThresholdsJudge.None, StringComparison.Ordinal))
+                continue;
             if (threshold.R is not { } reference || reference == 0)
                 continue;
             if (FindAction(report, threshold.Metric, threshold.Action) is not { } ours)

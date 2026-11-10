@@ -1,8 +1,9 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist.ACR.BardAI.Bard;
 using Xunit;
 
@@ -32,6 +33,10 @@ public sealed class TwoLayerGreedyTests
     private const int ApexArrow = 16496;
     private const int BlastArrow = 25784;
     private const uint BlastArrowReady = 2692;
+    private const int PitchPerfect = 7404;
+    private const int MagesBalladSong = 114;
+    private const int HeartbreakShot = 36975;
+    private const int RagingStrikes = 101;
 
     private static readonly PlanTargetId EnemyIdentity = PlanTargetId.For(400UL, 1);
 
@@ -163,6 +168,246 @@ public sealed class TwoLayerGreedyTests
         var zero = new GreedyCandidate(BardAction.BurstShot, PlanAction.Of(BurstShot, PlanActionKind.Ogcd, PlanTarget.Self), 0f, false);
         Assert.False(GreedyExecutor.Select([zero], PlanActionKind.Ogcd, out _));
         Assert.True(GreedyExecutor.Select([zero], PlanActionKind.Gcd, out _));
+    }
+
+    /// <summary>
+    /// 方案 §6 前置事实的合成算术：宿主剩余容量与「策略上限 − 本周期已交发数」取小，下限 0。
+    /// </summary>
+    [Theory]
+    [InlineData(2, 0, 2, 2)] // 满格、还没交过：还能交 2 发（含本帧这一发）。
+    [InlineData(2, 1, 2, 1)] // 本格已交过 1 发：含本帧只剩 1 发，依赖偏序不该在这里触发（歌会被挤出这一格）。
+    [InlineData(1, 0, 2, 1)] // 宿主只给 1 个插槽：这一格打完就没了。
+    [InlineData(0, 0, 2, 0)] // 宿主不给插槽：这一格排满，不该记"蒸发损失"。
+    [InlineData(3, 0, 2, 2)] // 宿主多报也不能突破策略上限。
+    [InlineData(2, 2, 2, 0)] // 自己记的预算已经用尽：0。
+    public void WeaveCapacityComposeTakesTheSmallerBudget(int hostRemaining, int submitted, int maxWeaves, int expected)
+        => Assert.Equal(expected, WeaveCapacityFact.Compose(hostRemaining, submitted, maxWeaves).RemainingOgcds);
+
+    /// <summary>
+    /// 阶段 0 验收：把 <see cref="WeaveCapacityFact"/> 作显式入参透传，不改变任何选择结果。
+    /// 同一组候选、同一条车道，两种 Select 入口必须逐位一致——阶段 1b 才允许读这个入参。
+    /// </summary>
+    [Fact]
+    public void Stage0WeaveFactIsPassThroughForSelection()
+    {
+        var fire = new GreedyCandidate(BardAction.ApexArrow, PlanAction.Of(ApexArrow, PlanActionKind.Gcd, PlanTarget.Self), 0f, true);
+        var better = new GreedyCandidate(BardAction.BurstShot, PlanAction.Of(BurstShot, PlanActionKind.Gcd, PlanTarget.Self), 500f, false);
+        var candidates = new[] { better, fire };
+
+        foreach (var weave in new[] { new WeaveCapacityFact(0), new WeaveCapacityFact(1), new WeaveCapacityFact(2) })
+        {
+            Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Gcd, out var plain));
+            Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Gcd, out var wired, in weave));
+            Assert.Equal(plain.Action.ActionId, wired.Action.ActionId);
+            Assert.Equal(plain.Catalog, wired.Catalog);
+        }
+    }
+
+    // ── 阶段 1b：资源存续依赖偏序（方案 §4 / §5.2）──────────────────────────────
+    // 重建场景：一个 GCD 周期两个织入槽，域里同时有「换歌(Fire) + 完美音调(Release) + 碎心箭(Release)」。
+    // 换歌 SingSong 会清 Repertoire，Fire 先打会让第二槽的 PP 根本打不出来；依赖偏序把 PP 前置。
+
+    private static GreedyCandidate PitchPerfectCandidate(float gain = 200f) =>
+        new(BardAction.PitchPerfect, PlanAction.Of(PitchPerfect, PlanActionKind.Ogcd, PlanTarget.Self), gain, false);
+
+    // 生产里换歌从不是 Fire：L2 歌位常灭，songExempt 让它绕过 Skip 进域，靠 BardSongValue.Delta
+    // 的 Gain 胜出（见 ResourceDependency 类型注释）。默认按这个真实形状构造；另留一个 Fire 变体
+    // 证明规则同样能在「歌位被点亮」时工作。
+    private static GreedyCandidate SongSwitchCandidate(float gain = 1300f, bool isFire = false) =>
+        new(BardAction.MagesBallad, PlanAction.Of(MagesBalladSong, PlanActionKind.Ogcd, PlanTarget.Self), gain, isFire);
+
+    private static GreedyCandidate HeartbreakCandidate(float gain = 300f) =>
+        new(BardAction.HeartbreakShot, PlanAction.Of(HeartbreakShot, PlanActionKind.Ogcd, PlanTarget.Self), gain, false);
+
+    private static GreedyCandidate RagingFireCandidate() =>
+        new(BardAction.RagingStrikes, PlanAction.Of(RagingStrikes, PlanActionKind.Ogcd, PlanTarget.Self), 0f, true);
+
+    /// <summary>本格还有 ≥2 发时，切歌前的 PP 越过那个换歌 Fire 先打（碎心箭不被移出 Gain 比较）。</summary>
+    [Fact]
+    public void PitchPerfectBeatsTheSongSwitchThatWouldEraseIt()
+    {
+        var candidates = new[] { HeartbreakCandidate(), SongSwitchCandidate(), PitchPerfectCandidate() };
+        var weave = new WeaveCapacityFact(2);
+
+        Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Ogcd, out var chosen, in weave));
+        Assert.Equal(PitchPerfect, chosen.Action.ActionId);
+        Assert.Equal(BardAction.PitchPerfect, chosen.Catalog);
+    }
+
+    /// <summary>本格只剩 1 发时约束不触发：先打 PP 会把换歌挤出这一格，歌可能过期，交回 Fire 先打。</summary>
+    [Fact]
+    public void DependencyRequiresAtLeastTwoWeaveSlots()
+    {
+        var candidates = new[] { HeartbreakCandidate(), SongSwitchCandidate(), PitchPerfectCandidate() };
+        var weave = new WeaveCapacityFact(1);
+
+        Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Ogcd, out var chosen, in weave));
+        Assert.Equal(MagesBalladSong, chosen.Action.ActionId);
+    }
+
+    /// <summary>三参数版转发 default(0)，依赖偏序永不触发——只读参考臂 / 教学臂 / 单测保持 Fire 先打。</summary>
+    [Fact]
+    public void ThreeParameterSelectKeepsThePlainFireFirstRule()
+    {
+        var candidates = new[] { HeartbreakCandidate(), SongSwitchCandidate(), PitchPerfectCandidate() };
+
+        Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Ogcd, out var plain));
+        Assert.Equal(MagesBalladSong, plain.Action.ActionId);
+
+        Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Ogcd, out var wired, new WeaveCapacityFact(2)));
+        Assert.Equal(PitchPerfect, wired.Action.ActionId);
+    }
+
+    /// <summary>完美音调本身收益不为正时，不值得为它重排；交回常规规则（换歌 Fire 仍可先打）。</summary>
+    [Fact]
+    public void ANonPositivePitchPerfectDoesNotTriggerTheDependency()
+    {
+        var candidates = new[] { HeartbreakCandidate(), SongSwitchCandidate(), PitchPerfectCandidate(0f) };
+        var weave = new WeaveCapacityFact(2);
+
+        Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Ogcd, out var chosen, in weave));
+        Assert.Equal(MagesBalladSong, chosen.Action.ActionId);
+    }
+
+    /// <summary>域里另有非歌 Fire（猛者）时它才是 Fire 胜者，依赖偏序不普遍压过所有 Fire。</summary>
+    [Fact]
+    public void DependencyYieldsOnlyToTheSongSwitchNotToAnyFire()
+    {
+        var candidates = new[]
+        {
+            HeartbreakCandidate(), SongSwitchCandidate(), PitchPerfectCandidate(), RagingFireCandidate(),
+        };
+        var weave = new WeaveCapacityFact(2);
+
+        // 猛者作为 Fire 无论 Ordinal 大小都是胜者（Fire 优先）⇒ 换歌不是销毁者 ⇒ 不前置。
+        Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Ogcd, out var chosen, in weave));
+        Assert.Equal(RagingStrikes, chosen.Action.ActionId);
+    }
+
+    /// <summary>其它非 Fire 靠更大 Gain 胜出时也不介入：换歌不是销毁者，常规最大 Gain 说了算。</summary>
+    [Fact]
+    public void DependencyDoesNotFireWhenAnotherCandidateWinsOnGain()
+    {
+        var candidates = new[] { HeartbreakCandidate(2000f), SongSwitchCandidate(1300f), PitchPerfectCandidate() };
+        var weave = new WeaveCapacityFact(2);
+
+        Assert.Equal(-1, ResourceDependency.PreferredIndex(candidates, PlanActionKind.Ogcd, in weave));
+        Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Ogcd, out var chosen, in weave));
+        Assert.Equal(HeartbreakShot, chosen.Action.ActionId);
+    }
+
+    /// <summary>歌位被点亮的 Fire 形状也能工作：胜者是换歌 Fire 时，PP 越过它先打。</summary>
+    [Fact]
+    public void DependencyAlsoWorksWhenTheSongSwitchIsFire()
+    {
+        var candidates = new[] { HeartbreakCandidate(), SongSwitchCandidate(0f, true), PitchPerfectCandidate() };
+        var weave = new WeaveCapacityFact(2);
+
+        Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Ogcd, out var chosen, in weave));
+        Assert.Equal(PitchPerfect, chosen.Action.ActionId);
+    }
+
+    /// <summary>没有换歌 Fire 时约束不成立：常规最大 Gain 规则照旧（碎心箭 300 &gt; PP 200 时碎心胜出）。</summary>
+    [Fact]
+    public void WithoutASongSwitchTheNormalGainRuleStillDecides()
+    {
+        var candidates = new[] { HeartbreakCandidate(300f), PitchPerfectCandidate(200f) };
+        var weave = new WeaveCapacityFact(2);
+
+        Assert.Equal(-1, ResourceDependency.PreferredIndex(candidates, PlanActionKind.Ogcd, in weave));
+        Assert.True(GreedyExecutor.Select(candidates, PlanActionKind.Ogcd, out var chosen, in weave));
+        Assert.Equal(HeartbreakShot, chosen.Action.ActionId);
+    }
+
+    /// <summary>
+    /// 起手期望在候选域上的落点：目标拍之前猛者不进域，到拍之后进域（用户 2026-11-10）。
+    /// 这是**唯一**能表达"第几拍"的地方——三件零威力开关 L1 定不出价，L2 的位又没有拍数概念。
+    /// </summary>
+    [Fact]
+    public void TheOpenerGateKeepsRagingStrikesOutOfTheDomainUntilItsWindow()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var state = BareState();
+        var buffer = new GreedyCandidate[GreedyCandidates.Capacity];
+        // 猛者与战斗之声同属 Party 组（Fire 位）：位点亮时才进域，这与生产里"L2 要开爆发"同形。
+        var directive = BardDirective.Empty.With(BardDirectiveGroup.Party, true);
+
+        // 4G 起手：猛者允许窗是第 2、3 拍，所以第 1 拍不进域。
+        var held = GreedyCandidates.Collect(
+            kernel, state, in directive, PlanActionKind.Ogcd, buffer, out _,
+            null, new BardOpenerGate(targetBurstGcd: 4, ordinal: 1));
+        Assert.DoesNotContain("raging-strikes", KeysOf(buffer, held));
+
+        // 第 2 拍进了允许窗（`[max(1, target − 2), target − 1]`），猛者回到域里。
+        var open = GreedyCandidates.Collect(
+            kernel, state, in directive, PlanActionKind.Ogcd, buffer, out _,
+            null, new BardOpenerGate(targetBurstGcd: 4, ordinal: 2));
+        Assert.Contains("raging-strikes", KeysOf(buffer, open));
+
+        // 没有期望时与引入前逐位相同。
+        var none = GreedyCandidates.Collect(
+            kernel, state, in directive, PlanActionKind.Ogcd, buffer, out _);
+        Assert.True(none > 0, string.Join(",", KeysOf(buffer, none)));
+    }
+
+    private static List<string> KeysOf(GreedyCandidate[] buffer, int count)
+    {
+        var keys = new List<string>(count);
+        for (var index = 0; index < count; index++)
+            keys.Add(BardActions.Of(buffer[index].Catalog).Key.Value);
+        return keys;
+    }
+
+    /// <summary>
+    /// 诗心层数门接在 L1 候选域上：未满层且这首歌还落得下下一拍时，完美音调不进域（方案 §5.4）。
+    ///
+    /// <para>
+    /// 这是"低层诗心"的唯一可落点：L2 的位是二值的，没有"这一发先不打"这个位，所以撤掉这道门之后
+    /// 每场 26/37/45 发都落在 1 层（实测量见 `GreedyCandidates` 里的注释）。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheRepertoireGateKeepsLowStackPitchPerfectOutOfTheDomain()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var buffer = new GreedyCandidate[GreedyCandidates.Capacity];
+        var directive = BardDirective.Empty.With(BardDirectiveGroup.PitchPerfect, true);
+
+        // 放浪神（上限 3 层）还剩 40 秒、手上只有 1 层：下一拍落得下，门把这一发拦在域外。
+        var low = StateWithSongRepertoire(BardSong.WanderersMinuet, 40_000, 1);
+        var held = GreedyCandidates.Collect(kernel, low, in directive, PlanActionKind.Ogcd, buffer, out _);
+        Assert.DoesNotContain("pitch-perfect", KeysOf(buffer, held));
+
+        // 同一首歌、同样剩 40 秒，但已经 3 层：满了就该交，门放行。
+        var full = StateWithSongRepertoire(BardSong.WanderersMinuet, 40_000, 3);
+        var open = GreedyCandidates.Collect(kernel, full, in directive, PlanActionKind.Ogcd, buffer, out _);
+        Assert.Contains("pitch-perfect", KeysOf(buffer, open));
+    }
+
+    // 带歌与诗心的最小状态：`MagesBallad` 的诗心上限是 0（读事实表），所以只有军神/放浪神有意义。
+    private static PlannerState StateWithSongRepertoire(BardSong song, long remainingMs, int repertoire)
+    {
+        var state = BareState();
+        state.BurstCycleMs = 120_000;
+        state.SetGauge(PlanGaugeField.ActiveSong, (int)song, state.NowMs, PlanFactStamp.Observed);
+        state.SetGauge(PlanGaugeField.SongRemainingMs, (int)remainingMs, state.NowMs + remainingMs, PlanFactStamp.Observed);
+        state.SetGauge(PlanGaugeField.Repertoire, repertoire, state.NowMs, PlanFactStamp.Observed);
+        return state;
+    }
+
+    /// <summary>纯函数本身：GCD 车道不触发、只有换歌 Fire 触发、多目标时取 Gain 最大的那条 PP。</summary>
+    [Fact]
+    public void PreferredIndexIsAPureStructuralRule()
+    {
+        var two = new WeaveCapacityFact(2);
+        var songAndPp = new[] { SongSwitchCandidate(), PitchPerfectCandidate() };
+
+        Assert.Equal(1, ResourceDependency.PreferredIndex(songAndPp, PlanActionKind.Ogcd, in two));
+        Assert.Equal(-1, ResourceDependency.PreferredIndex(songAndPp, PlanActionKind.Gcd, in two));
+
+        var twoPp = new[] { SongSwitchCandidate(), PitchPerfectCandidate(220f), PitchPerfectCandidate(360f) };
+        // 两条 PP 同 Catalog / 同 Ordinal，取 Gain 大的那一条（下标 2）。
+        Assert.Equal(2, ResourceDependency.PreferredIndex(twoPp, PlanActionKind.Ogcd, in two));
     }
 
     /// <summary>同一状态两次求值必须逐位相同——这是反事实实验与复现检查的前提。</summary>

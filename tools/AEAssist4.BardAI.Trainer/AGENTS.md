@@ -47,7 +47,7 @@
 1. **Profile 门禁**：`TrainingWorld` 初始化必须通过 `Profile.RequireDeployable`；研究口径必须给 `--allow-research`；`tableHash` 不匹配拒绝启动。
 2. **严格确定性**：同 seed 两次运行逐位一致；世界内部不用 `System.Random`；100ms 一步、同帧求值两次。
 3. **场景分区**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（mix5..8，永不参与选优）、`Death`。
-4. **目标函数**：`ObjectiveValue = ExpectedDamage + PartyBuffDamage`，无塑形项；120 秒折算加权。
+4. **目标函数**：`ObjectiveValue = TotalPotency / max(1, ActiveMs) × 120_000`（每 120 秒原始总威力），无塑形项；`Aggregate` 只按场景权重平均，不二次折算。
 5. **跨代选优**：仅用 `Selection()`；0.3% 以下视作噪声不作结论；`--ruler` 需 95% 置信下界 > 0 才晋升。
 6. **Bundle 拒绝**：严格校验候选空间哈希、`BardTuning.Count` 长度与显式哈希。
 7. **隔离边界**：禁止在此引用 Simulator；训练器不修改包逻辑，仅调谐参数与生成产物。
@@ -78,6 +78,9 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-s
 - `--song-plan=off|auto`：只剩恢复期续歌的含义（`auto` = 复活后按歌循环的下一首续）。开窗时机由 L2 的十位决定；没有 `--window-plan`，`--beam-depth`/`--beam-width`/`--ogcd-per-slot`/`--gcd-branches`/`--candidate-prior`/`--force-window-ms` 传入即抛 `NotSupportedException`。
 - `--fail-below=<score>`：`eval` 门禁，低于阈值返回退出码 1。
 - `--lead-time`：打印决策提前量分析并输出报告。
+- `--target-burst-gcd=<2..16>`：只给"双团辅落在第几个 GCD"这个**期望**，不请求固定序列——具体打哪个动作、每拍打什么仍由 L1/L2 算（与 `--opener=` 是两条独立的路，后者跑的是离线对照用的固定序列）。
+- `--party-shift-ms=<毫秒>`：把队友的爆发窗与支援窗一起平移，用来问"这套起手适合哪支队伍"。它只改 `PartyBuffDamage`/`ExpectedDamage`，不改 `TotalPotency`（自己的原始威力与队伍相位无关）。
+- `--opener-potion=on|off`：起手这一段喝不喝爆发药。`off` 压满第一个爆发窗（目标拍起 8 拍），第一瓶落到下一个窗头。
 
 ## 退出码
 

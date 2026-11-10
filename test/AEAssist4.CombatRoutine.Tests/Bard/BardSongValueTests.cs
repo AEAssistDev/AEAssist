@@ -120,6 +120,69 @@ public class BardSongValueTests
         Assert.Equal(104f, BardSongValue.Delta(in ballad, in minuet), 2);
     }
 
+    // **换歌会把诗心清零**（`BardMechanics.SingSong` 的 `SetGauge(Repertoire, 0)`），
+    // 于是身上那几层完美音调再也打不出来。这笔存量必须计入换歌的代价，否则
+    // "带两层诗心切歌"与"空手切歌"同价——用户 2026-11-09 指出的正是这一点。
+    //
+    // 对照必须只动**诗心**一项：贤者每拍价值与层数无关（`BalladRepertoirePotency` 是常量），
+    // 所以"贤者 → 放浪神"这一对是干净的单变量实验。换用放浪神当起始歌就测不出这件事了——
+    // 放浪神的每拍价值随层数涨（`PitchPerfectMarginal`），差值里会混进拍价。
+    [Theory]
+    [InlineData(1, 100f)]
+    [InlineData(2, 220f)]
+    [InlineData(3, 360f)]
+    [InlineData(4, 360f)]
+    public void SwitchingSongsPaysForTheRepertoireItDestroys(int repertoire, float lostPotency)
+    {
+        var empty = Singing(BardSong.MagesBallad, 42_000, repertoire: 0);
+        var loaded = Singing(BardSong.MagesBallad, 42_000, repertoire);
+        var target = Singing(BardSong.WanderersMinuet, 42_000, repertoire: 0);
+
+        var withStock = BardSongValue.Delta(in loaded, in target);
+        var withoutStock = BardSongValue.Delta(in empty, in target);
+
+        Assert.Equal(-lostPotency, withStock - withoutStock, 2);
+    }
+
+    // **军神切出去会发 Muse**（78 级特性，用户 2026-11-09 转述）：军神还在唱、身上还有诗心时
+    // 切到贤者/放浪神，按切之前的层数给 10 秒 1/2/4/12 % 加速。这一笔是换歌才有的**收入**。
+    //
+    // 军神的每拍价值本身也随层数变，所以这里把三笔账拆开看：
+    // 拍价差（用 `PerTick` 显式扣掉）+ 诗心清算 + Muse。剩下的必须只是那 10 秒加速。
+    [Fact]
+    public void LeavingPaeonPaysForTheMuseItGrants()
+    {
+        var empty = Singing(BardSong.ArmysPaeon, 42_000, repertoire: 0);
+        var loaded = Singing(BardSong.ArmysPaeon, 42_000, repertoire: 3);
+        var target = Singing(BardSong.MagesBallad, 42_000, repertoire: 0);
+
+        var ticks = BardSongValue.Ticks(3_000, 42_000);
+        var tickGap = ticks * (BardSongValue.PerTick(BardMechanics.SongArmysPaeon, in loaded)
+                               - BardSongValue.PerTick(BardMechanics.SongArmysPaeon, in empty));
+
+        var stock = BardSongValue.Delta(in loaded, in target)
+                    - BardSongValue.Delta(in empty, in target)
+                    + tickGap;
+
+        // 三层 = 4 % Muse：10 000 × (1/2400 − 1/2500) × 220 ≈ 36.7 威力。
+        Assert.Equal(-360f + 36.7f, stock, 1);
+    }
+
+    // 军神**自然到期**只存 Ethos、不发 Muse（`BardMechanics.ExpireSong`），所以"没在唱军神"时
+    // 换歌不该凭空多出加速那笔钱。
+    [Fact]
+    public void MuseIsOnlyGrantedWhenPaeonIsStillPlaying()
+    {
+        var expired = Singing(BardSong.ArmysPaeon, 0, repertoire: 3);
+        var silent = Singing(BardSong.None, 0, repertoire: 3);
+        var target = Singing(BardSong.MagesBallad, 42_000, repertoire: 0);
+
+        // 歌已经到期（剩余 0）⇒ 没有诗心可清算，也没有 Muse。
+        Assert.Equal(
+            BardSongValue.Delta(in silent, in target),
+            BardSongValue.Delta(in expired, in target), 2);
+    }
+
     // 歌是唯一在这里有价钱的零直伤动作：L1 给唱贤者的价钱必须逐位等于 Delta，
     // 否则"歌有价钱"这件事只存在于注释里。
     [Fact]

@@ -284,6 +284,24 @@ internal sealed class CliOptions
     /// <summary>`--opener` 的原始取值（null = 没给，用生产默认的 3G100）。</summary>
     public string? OpenerName { get; private set; }
 
+    /// <summary>
+    /// `--target-burst-gcd` 的取值（= <see cref="EpisodeOptions.TargetBurstGcd"/>）；0 = 没给。
+    /// 与 `--opener` 的区别：这里只给"双团辅落第几拍"这个期望，不请求固定序列。
+    /// </summary>
+    public byte TargetBurstGcd { get; private set; }
+
+    /// <summary>
+    /// `--party-shift-ms` 的取值（= <see cref="EpisodeOptions.PartyShiftMs"/>）；0 = 没给。
+    /// 正数 = 队友的爆发窗与支援窗整体更晚，用来问"这套起手适合哪支队伍"。
+    /// </summary>
+    public long PartyShiftMs { get; private set; }
+
+    /// <summary>
+    /// `--opener-potion=on|off` 的取值（= <see cref="EpisodeOptions.OpenerUsePotion"/>）；null = 没给，
+    /// 用策略默认（起手这一段喝）。这是用户 2026-11-10 的第二个期望维度。
+    /// </summary>
+    public bool? OpenerUsePotion { get; private set; }
+
     /// <summary>`--rotation` 的原始取值（null = 没给，默认 AI）。</summary>
     public string? RotationName { get; private set; }
 
@@ -366,6 +384,24 @@ internal sealed class CliOptions
                     var openerName = CliOptionParsing.Require(key, value).Trim().ToLowerInvariant();
                     options.OpenerName = openerName;
                     options.Episode = options.Episode with { OpenerPlanKey = CliOptionParsing.ResolveOpener(openerName) };
+                    break;
+                case "target-burst-gcd":
+                    // 只给"期望"：不请求固定序列，只让候选门压住三件增伤直到这一拍（用户 2026-11-10）。
+                    var targetBurstGcd = CliOptionParsing.ResolveTargetBurstGcd(CliOptionParsing.Require(key, value));
+                    options.TargetBurstGcd = targetBurstGcd;
+                    options.Episode = options.Episode with { TargetBurstGcd = targetBurstGcd };
+                    break;
+                case "party-shift-ms":
+                    // 队伍相位平移：正 = 队友的爆发窗与支援窗整体更晚（问"这套起手适合哪支队伍"）。
+                    var partyShiftMs = CliOptionParsing.ParseInt(key, value);
+                    options.PartyShiftMs = partyShiftMs;
+                    options.Episode = options.Episode with { PartyShiftMs = partyShiftMs };
+                    break;
+                case "opener-potion":
+                    // 起手的第二个期望维度：这一段喝不喝爆发药。
+                    var openerPotion = CliOptionParsing.ResolveToggle(key, value);
+                    options.OpenerUsePotion = openerPotion;
+                    options.Episode = options.Episode with { OpenerUsePotion = openerPotion };
                     break;
                 case "rotation":
                     var rotationName = CliOptionParsing.Require(key, value).Trim().ToLowerInvariant();

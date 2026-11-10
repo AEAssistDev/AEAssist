@@ -29,6 +29,7 @@
 - 每帧顺序：`BardControl.Advance` → 设置同步 → 帧门 → `BardObservation.Refresh` → `BardStateProjector.Project` → 约束重建 → 死亡/复活边沿 → L2 位 → `GreedyExecutor` 选动作 → `IntentBuild`。
 - L1 打分：直伤用 `BardRewardModel.DirectRewardOf`（四张事实表乘积），DoT 用"新增有效跳数 × 新快照倍率 − 被覆盖剩余跳数 × 旧快照倍率 − 不刷新时的反事实基线"，绝峰箭再计灵魂之声存量（够 80 时按爆裂箭的边际价值兑现）。
 - 零威力动作（三件爆发开关、纷乱箭、三首歌）L1 不估值，只在 L2 对应组为 Fire 时先打；填充 GCD 永不被 Hold。
+- 起手期望门：`BardOpenerGate` 只表达"第 N 拍开完双团辅、这瓶药喝不喝"这个期望，不写死序列。第 N 拍之前把猛者 / 战斗之声 / 光明神的最终乐章从候选域里剔掉（`GreedyCandidates.Collect` 的 `opener.Holds` 门），过了第 N 拍立即退回稳态。拍数由 `BardAiSettings.Opener` 的设置值经 `BardOpenerExpectation.For` 换算，序数 = 当前 GCD 周期 − 首个战斗 GCD 周期 + 1（`GcdCycleTracker.Cycle` 单调不复位，必须减基址）。
 - 第一槽叠 `kernel.IsLegal`（复唱/射程/前提/织入槽/预拉）+ `BardControl` 约束集 + 外部时间轴窗禁 + 换歌门；恢复期爆发开关在候选域里被剔除。
 - 宿主每帧至多一次动作提交；每 GCD 周期至多 2 发 oGCD（`MaxWeavesPerCycle`，与本周期 `RemainingWeaveCapacity` 取小）。
 - `BardTimeline` = 机制窗口 + `FightEndMs`；时刻优先 `BardState.TimelineElapsedMs`。
@@ -63,11 +64,16 @@
 - `Runtime/BardStateProjector.cs` — world → `PlannerState` 的唯一投影入口。
 - `Valuation/BardTuning.cs` — 10 维可训参数集。
 - `Decision/BardExpectedGain.cs` — L1 的精确即时收益算术。
-- `Decision/GreedyCandidates.cs` — 候选域（车道、位过滤、覆盖数、合法性）。
-- `Decision/GreedyExecutor.cs` — 选择与并列规则（Fire 优先，其次最大 Gain，同分取目录序号小者）。
-- `Decision/BardDirective.cs` — 10 位指令位图与掩码。
+- `Decision/GreedyCandidates.cs` — 候选域（车道、位过滤、覆盖数、合法性，以及起手期望 / 诗心层数两道形状门）。
+- `Decision/GreedyExecutor.cs` — 选择与并列规则（资源存续依赖偏序 → Fire 优先 → 最大 Gain → 目录序号小者）。
+- `Decision/ResourceDependency.cs` — L1 资源存续依赖偏序：换歌前把诗心出口前置到那个换歌 Fire 之前。
+- `Decision/WeaveCapacityFact.cs` — 本 GCD 周期剩余可提交 oGCD 发数的合成事实，作 L1 选择的显式入参。
+- `Decision/BardOpenerGate.cs` — 起手期望门：第 N 拍之前压住双团辅与猛者，过期即退回稳态。
+- `Bard/BardOpenerExpectation.cs` — 起手 plan key → 目标拍数，以及拍数上的猛者窗 / 团辅拍 / 过期判定。
+- `Bard/BardPitchPerfectGate.cs` — 诗心层数门：未满层且切歌前还落得下下一拍时不进候选域（2026-11-10 接回 L1）。
+- `Decision/BardDirective.cs` — 12 位指令位图与掩码。
 - `Decision/BardDirectiveGroups.cs` — 组表（Fire 组 / Release 组与动作映射）。
-- `Decision/DirectiveFeatures.cs` — 34 维特征（23 状态 + 11 Gain）。
+- `Decision/DirectiveFeatures.cs` — 55 维特征（42 状态 + 13 Gain）。
 - `Decision/DirectiveNet.cs` — 10 头线性位策略与纯文本权重往返。
 - `Decision/BardSafetyPolicy.cs` — 安全层规则（用户设置驱动，不参与训练）。
 - `Decision/BardDefensiveRules.cs` — 防御类零威力 oGCD 的硬性触发规则（血量阈值，不参与训练）。

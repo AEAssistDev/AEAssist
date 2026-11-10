@@ -54,6 +54,12 @@ public sealed class BardPolicy
     // 防御类硬性规则的血量阈值入口值（同上：首帧给 resolver，之后它自己从设置项同步）。
     private int _defensiveHpPercent;
 
+    // 起手期望的目标拍入口值（同上：首帧给 resolver，之后它自己从设置项 `opener` 同步）。
+    private byte _openerTargetBurstGcd;
+
+    // 起手这一段要不要喝爆发药（同上，首帧给 resolver）。
+    private bool _openerUsePotion = true;
+
     /// <summary>
     /// **唯一装配入口**：<see cref="BardPolicyOptions"/> 的每一项落到下面同一批字段上；省略 = 生产默认。
     /// </summary>
@@ -119,6 +125,8 @@ public sealed class BardPolicy
         _control.Constraints = _constraints;
         _ironJawsSafetyMs = options.IronJawsSafetyMs;
         _defensiveHpPercent = options.DefensiveHpPercent;
+        _openerTargetBurstGcd = options.OpenerTargetBurstGcd;
+        _openerUsePotion = options.OpenerUsePotion;
         // 位策略：给了就用（训练器换产物），否则读包里嵌入的那一份——生产与离线同一份字节流。
         var net = options.Net ?? DirectivePolicyResource.Load();
         _resolver = new BardTwoLayerResolver(
@@ -340,6 +348,8 @@ public sealed class BardPolicy
         Timeline = Timeline,
         IronJawsSafetyMs = _ironJawsSafetyMs,
         DefensiveHpPercent = _defensiveHpPercent,
+        OpenerTargetBurstGcd = _openerTargetBurstGcd,
+        OpenerUsePotion = _openerUsePotion,
     };
 }
 

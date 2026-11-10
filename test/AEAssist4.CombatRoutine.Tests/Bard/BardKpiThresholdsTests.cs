@@ -123,21 +123,27 @@ public class BardKpiThresholdsTests
     }
 
     [Fact]
-    public void TheJudgeTableHasThreeBranches()
+    public void EveryProxyMetricIsDemotedToDiagnostic()
     {
-        Assert.Equal(BardThresholdsJudge.Metric, BardThresholdsJudge.ForMetric("dot-uptime"));
-        Assert.Equal(BardThresholdsJudge.Metric, BardThresholdsJudge.ForMetric("own-buff-align-share"));
-        Assert.Equal(BardThresholdsJudge.PerAction, BardThresholdsJudge.ForMetric("idle-free"));
-        Assert.Equal(BardThresholdsJudge.PerAction, BardThresholdsJudge.ForMetric("dot-clip-per-min"));
-        // 两条诊断线都不判红（读数保留）。
-        Assert.Equal(BardThresholdsJudge.None, BardThresholdsJudge.ForMetric("empyreal-drift"));
-        Assert.Equal(BardThresholdsJudge.None, BardThresholdsJudge.ForMetric("first-use-offset"));
-        Assert.Equal(BardThresholdsJudge.None, BardThresholdsJudge.ForMetric("resource-waste"));
+        // 改造方案 §5.1：23 条代理 KPI 全部降诊断，判红只留安全硬项。
+        // 这些曾是 metric / per-action 判据，现在一律 none（读数仍保留在 thresholds 里）。
+        foreach (var id in new[]
+                 {
+                     "burst-window-actions", "own-buff-align-share", "dot-uptime", "dot-snapshot-net",
+                     "cd-skill-coverage", "buff-covered-gcds", "buff-covered-ogcds",
+                     "idle-free", "idle-aligned", "dot-clip-per-min",
+                     "empyreal-drift", "first-use-offset", "resource-waste",
+                 })
+        {
+            Assert.Equal(BardThresholdsJudge.None, BardThresholdsJudge.ForMetric(id));
+        }
     }
 
     [Fact]
-    public void IncomparableActionsKeepTheirReadingButAreNotJudged()
+    public void ActionRowsKeepTheirReadingButAreAllDemotedToDiagnostic()
     {
+        // 改造方案 §5.1：父指标全部降诊断后，逐动作行也一律 judge = none（读数仍保留）。
+        // 不可比动作（heartbreak-shot / rain-of-death）仍单独写死原因，用于归因报告。
         var metrics = new List<BardReferenceKpiMetricSummary>
         {
             Metric("idle-free", BardKpiDirection.Lower, "casts", Series(20)),
@@ -153,11 +159,10 @@ public class BardKpiThresholdsTests
         var fight = Calculate(Summary(Set("reference", samples: 20, metrics, perAction))).Fights[0];
 
         var arrow = fight.PerAction[0];
-        Assert.Equal(BardThresholdsJudge.PerAction, arrow.Judge);
+        Assert.Equal(BardThresholdsJudge.None, arrow.Judge);
         Assert.Equal(BardThresholds.MeasuredStatus, arrow.Status);
         Assert.Null(arrow.Reason);
 
-        // 共用复唱组 9 + 诗心加速：读数保留，判定降成 none，原因写死。
         var heartbreak = fight.PerAction[1];
         Assert.Equal(BardThresholdsJudge.None, heartbreak.Judge);
         Assert.Equal(BardThresholds.MeasuredStatus, heartbreak.Status);
@@ -169,9 +174,10 @@ public class BardKpiThresholdsTests
         Assert.NotNull(rain.R);
         Assert.Equal(BardThresholdsJudge.IncomparableActionReason, rain.Reason);
 
-        // 父指标是 `metric` 粒度：逐动作行即使有读数也不判，但不写不可比原因。
+        // 非不可比动作：降诊断后也不判，但不写不可比原因。
         var caustic = fight.PerAction[3];
         Assert.Equal(BardThresholdsJudge.None, caustic.Judge);
+        Assert.NotNull(caustic.R);
         Assert.Null(caustic.Reason);
     }
 

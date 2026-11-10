@@ -9,13 +9,19 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist.ACR.BardAI.Decision;
 
 /// <summary>
-/// L1 的候选生成：目录动作 × 合法目标，过滤只用三件事——包目录、L2 的位、内核的合法性。
+/// L1 的候选生成：目录动作 × 合法目标，过滤只用三件事——包目录、L2 的位、内核的合法性，
+/// 外加少量"外部意图/存续"形状的硬门（起手期望、诗心层数、窗前短蓄、切歌时刻、DoT 到期）。
 ///
 /// <para>
 /// **不复制内核的候选域**（<c>BardPlanningKernel.CandidateActions</c> 里那七道结构门）。
 /// 那些门是搜索的剪枝：窗外不交爆发、歌不到点不切、绝峰不满不交。L1 的输入是 L2 的位——
 /// "该不该开爆发"已经由学习层回答了，再加一层手写门就是把同一个决定做两遍，而且两份会分叉。
 /// 所以这里只问 <c>IsLegal</c>（协议与安全），再按位取舍。
+/// </para>
+/// <para>
+/// **例外是有明确读数的那几条**：位表达不了"第几拍"（<see cref="BardOpenerGate"/>）与
+/// "这一发先不打、再攒一层"（<c>BardPitchPerfectGate</c>），这两件事只能落在候选域上；
+/// 切歌时刻与 DoT 到期是时间算术，不是决策。每条都在自己的类型注释里写了实测代价。
 /// </para>
 /// <para>
 /// 目标枚举用"每个可打敌人一发"，与内核同形：<c>IsLegal</c> 里的目标形状、距离、可选中、
@@ -42,6 +48,10 @@ public static class GreedyCandidates
     /// 学成常灭就等于把安全门饿死——用户 m00247 Q3=(a) 要求安全门优先于位。
     /// 动作本身由安全层挑（两条都快断给伶牙俐齿，只有一条快断给它自己的续期动作）。
     /// </param>
+    /// <param name="opener">
+    /// 起手的**期望落点**（用户 2026-11-10）：目标拍之前压住三件自带增伤，目标拍及以后放行。
+    /// 默认 = 没有期望，行为与没有这条判据逐位相同。
+    /// </param>
     public static int Collect(
         BardPlanningKernel kernel,
         in PlannerState state,
@@ -49,7 +59,8 @@ public static class GreedyCandidates
         PlanActionKind lane,
         Span<GreedyCandidate> destination,
         out bool truncated,
-        BardAction? forcedRefresh = null)
+        BardAction? forcedRefresh = null,
+        in BardOpenerGate opener = default)
     {
         var written = 0;
         var total = 0;
@@ -90,7 +101,11 @@ public static class GreedyCandidates
             // 判据与它自己的文档同源，不另写一份。
             var dotExempt = catalog == BardAction.IronJaws;
 
-            var skippedByBit = verdict is BardDirectiveVerdict.Skip && !safetyForced && !songExempt;
+            // **起手期望**：目标拍之前压住猛者 / 战斗之声 / 光明神（用户 2026-11-10：起手是配置项，
+            // 训练只产出"第 N 拍开完团辅"这个期望，打什么由 L1/L2 定）。这三件威力为零、L1 定不出价，
+            // 位又没有"第几拍"的概念，所以只能用门表达；过期即解除，退回稳态。
+            var skippedByBit = (verdict is BardDirectiveVerdict.Skip && !safetyForced && !songExempt)
+                               || opener.Holds(actionId);
 
             // **单条 DoT 不许提前重铺**（2026-11-09 第 15 轮）：位亮着时 L1 也会为了快照在还剩十几秒时
             // 单独补一条，代价有两条——这条的整段存量作废（`dot-clip-per-min`），两条的相位被拉开
@@ -137,8 +152,18 @@ public static class GreedyCandidates
             if (BardWindowHold.ShouldHold(in state, spec))
                 continue;
 
-            // 资源/时机门（爆发锚、诗心、碎心充能、绝峰灵魂之声、DoT 续期）已全部删除（2026-11-08，用户 m00065
-            // "非安全的门交给 AI 学"）：这些"存量够不够"的判断交给 L1 的即时收益与 L2 的位。
+            // **完美音调的层数门**（改造方案 §5.4「`pp-stacks-at-cast` 分布」的落点）：
+            // 诗心没攒满、而这首歌在切走之前还落得下下一拍时，这一发不进候选域。
+            //
+            // 这道门在 2026-11-08（用户 m00065「非安全的门交给 AI 学」）随其余资源门一起从生产域撤掉，
+            // 只在 `BardPlanningKernel` 的搜索剪枝里留着——于是生产 L1 完全不受它约束。实测（2026-11-10，
+            // 三场 `eval --suite=reference`）撤掉期间每场 47–53 发完美音调里 26/37/45 发落在 1 层
+            // （`resource-waste` 的 `pitchPerfectLowRepertoire`），而把这一门接回 L1 之后：
+            // 低层发数 26/37/45 → 0/0/0、总发数 49/47/53 → 14/20/20、`buff-covered-ogcds` 35/39/31 → 18/22/19，
+            // 真实威力 77010/107275/103395 → 77150/108115/104055（三场全正，aggregate 23309.73 → 23432.86）。
+            // 也就是说"低层诗心"不是 L2 能学出来的东西——位是二值的，没有"这一发先不打"这个位。
+            if (!BardPitchPerfectGate.ShouldOffer(in state, spec))
+                continue;
 
             var isAoe = (definition.Tags & BardActionTag.Aoe) != 0;
 

@@ -74,6 +74,17 @@ public static class BardPitchPerfectGate
         if (toCut <= 0 || toNextTick == long.MaxValue)
             return true;
 
+        // **战斗在这之前就结束**：攒下来的层数没有第二发兑现，等于把威力扔在场外。
+        // 判据只看"已知且在将来的"终点（`PlannerClock.IsKnown` + 晚于当前时刻）：默认构造的结构体
+        // `CombatEndMs` 是 0，那是"没有读数"而不是"上一秒就结束了"，与 `BardRewardModel` 的
+        // "越过已知终点算 0 收益"同源，不另立一套时间语义。
+        if (PlannerClock.IsKnown(state.CombatEndMs)
+            && state.CombatEndMs > state.NowMs
+            && state.NowMs + toNextTick >= state.CombatEndMs)
+        {
+            return true;
+        }
+
         // 下一拍赶不上切歌点 ⇒ 现在交。
         return toNextTick > toCut;
     }

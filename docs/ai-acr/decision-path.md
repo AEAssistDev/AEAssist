@@ -15,9 +15,12 @@
 | `BardStateProjector` | 同名 | world → `PlannerState` 的唯一投影入口（宿主的伤口径都在这里） |
 | `BardSessionMemory` | 同名 | 上一发 GCD、窗起点、DoT 刷新与快照、历史水位 |
 | `BardRecoveryController` | 同名 | 死亡 / 复活、补歌、补 DoT、爆发开关保持 |
-| `GreedyCandidates` | `Decision/GreedyCandidates.cs` | **唯一**候选域：车道、位过滤、覆盖数、`kernel.IsLegal`、约束集 |
+| `GreedyCandidates` | `Decision/GreedyCandidates.cs` | **唯一**候选域：车道、位过滤、覆盖数、`kernel.IsLegal`、约束集，以及起手期望 / 诗心层数两道形状门 |
 | `BardExpectedGain` | `Decision/BardExpectedGain.cs` | **唯一**打分：直伤 + DoT 差值 + 灵魂之声存量 |
-| `GreedyExecutor` | `Decision/GreedyExecutor.cs` | 选择与并列：Fire 优先 → 最大 Gain → 目录序号小者 |
+| `GreedyExecutor` | `Decision/GreedyExecutor.cs` | 选择与并列：资源存续依赖偏序 → Fire 优先 → 最大 Gain → 目录序号小者 |
+| `ResourceDependency` | `Decision/ResourceDependency.cs` | 依赖偏序的唯一判据：常规胜者是换歌、且本格还剩 ≥2 发时，把诗心出口提到它前面 |
+| `WeaveCapacityFact` | `Decision/WeaveCapacityFact.cs` | 「本 GCD 周期还剩几发可提交 oGCD」的合成事实，作 `GreedyExecutor.Select` 的显式入参 |
+| `BardOpenerGate` | `Decision/BardOpenerGate.cs` | 起手期望：目标拍之前压住双团辅与猛者，过期即退回稳态 |
 | `BardDirective` / `BardDirectiveGroups` | `Decision/` | 12 位位图、Fire / Release 组表与动作映射 |
 | `DirectiveApplier` | `Decision/DirectiveApplier.cs` | 位 + 动作 → `Skip` / `Allow` / `Fire` 三态 |
 | `DirectiveFeatures` / `DirectiveNet` | `Decision/` | L2 的 55 维特征与 12 头线性位策略（纯文本往返） |
@@ -46,6 +49,9 @@
 | DoT 必须续期 | 安全冗余（用户设置） | `BardSafetyPolicy.TryGetForcedRefresh(in BardState, long, out BardAction)`，命中即改判（加价不行） |
 | 防御类零威力动作何时交 | 硬性规则（不训练） | 内丹按 `BardDefensiveRules.Trigger` 的自身血量阈值；行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 亲疏自行由副本轴 `command` 节点经 `BardControl.RequestDefensive` 请求，三秒窗口内由 resolver 认领 |
 | 换歌（提前切歌会白烧剩余覆盖） | 职业结构 | `BardSongCutGate.ShouldOffer`：剩余时间判据 + `BardSongModel.PrefersAnotherSong` 的顺序弱偏好（放浪神 → 贤者 → 军神，与 FFLogs top-20 一致） |
+| 换歌会清空诗心（同一格内的先后） | 职业结构 | `ResourceDependency.PreferredIndex`：只在这一格确实还剩第二发时，把诗心出口提到换歌之前 |
+| 诗心没攒满就先不打（这一发让给下一拍） | 职业结构 | `BardPitchPerfectGate.ShouldOffer`：未满层且切歌前还落得下下一拍时，完美音调不进候选域；战斗在下一拍前结束则放行 |
+| 起手第几拍开完双团辅、这一瓶药喝不喝 | 玩家意图 | `BardOpenerGate`：目标拍之前把三件零威力开关从候选域里剔掉；拍数来自设置项 `opener` |
 | 外部时间轴窗禁爆发 | 环境事实 | `PlannerState.BurstWindowKnown && !InBurstWindow`，在候选域里拦掉 |
 | 群体技能按覆盖数放大 | 环境事实 | `PlanEnemySlot.AoeCoverage` → `GreedyCandidates.Collect` 的 `coverage` 乘子 |
 | 每 GCD 周期至多 2 发 oGCD | 协议 | `BardTwoLayerResolver` 的 `MaxWeavesPerCycle` 与本周期 `RemainingWeaveCapacity` 取小 |
@@ -66,7 +72,7 @@
 6. **填充 GCD 永不被 Hold**：GCD 车道只要有合法候选就必须交出一发。
 7. DoT 在施加 / 刷新那一刻锁倍率，之后每跳按快照结算（`BardSessionMemory` / `PlanStatusSlot.DotSnapshot`）。
 8. 死亡帧清空计划与缓存；复活后重新求值，不续跑死前那一条（`BardRecoveryController` 识别边沿，`BardTwoLayerResolver` 清窗起点）。
-9. 同分裁决固定：Fire 优先，其次最大 Gain，最后目录序号小者（`GreedyExecutor.Select`）。
+9. 裁决顺序固定：资源存续依赖偏序 → Fire 优先 → 最大 Gain → 目录序号小者（`GreedyExecutor.Select`）。依赖偏序只在「常规胜者是换歌、本格还剩 ≥2 发、域里有诗心出口」三件同时成立时生效，不普遍压过所有 Fire。
 10. 时间轴是输入，不是 mask；它只让执行面避开窗口、让 DoT 估值终点按战斗结束收紧（`BardTimeline`）。
 11. 安全层在贪心之后覆盖，不在评分里加价（`BardSafetyPolicy` + `IronJawsOverrides`）。
 12. 安全参数不进训练空间：`iron_jaws_safety` 只出现在用户设置与安全层默认值里（[tuning.md](tuning.md)）。

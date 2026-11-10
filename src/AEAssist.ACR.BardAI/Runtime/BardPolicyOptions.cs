@@ -61,6 +61,17 @@ public sealed record BardPolicyOptions
     public long IronJawsSafetyMs { get; init; } = BardSafetyPolicy.DefaultIronJawsSafetyMs;
 
     /// <summary>
+    /// 起手的**期望落点**：双团辅落在第几个 GCD（1 起算），0 = 不起手期望（稳态）。
+    ///
+    /// <para>
+    /// 用户 2026-11-10：起手是按队伍需求选的**配置项**，默认 3G；训练只产出"第 N 拍附近开完团辅"
+    /// 这个期望，具体打什么由 L1/L2 自己算。所以这里只存一个序数——不是序列、不是 plan key。
+    /// 生产从 `BardAiSettings.Opener` 的短名映射过来，训练器从 `EpisodeOptions` 搬过来。
+    /// </para>
+    /// </summary>
+    public byte OpenerTargetBurstGcd { get; init; }
+
+    /// <summary>
     /// 防御类硬性规则的血量阈值（百分比，≤0 = 关）；生产每帧从用户设置同步，训练器给固定值。
     /// 它是"自身血量低于这个比例就交内丹"的判据，与 L2 的位表无关（见 <see cref="BardDefensiveRules"/>）。
     /// </summary>
@@ -89,5 +100,15 @@ public sealed record BardPolicyOptions
     /// 只给评测用：设为 0 时覆盖数恒为 1，即"单目标视图"，只改覆盖放大，不改距离、可选中性与射程判据。
     /// </summary>
     public float AoeCoverageRadiusYalms { get; init; } = BardStateProjector.DefaultAoeCoverageRadiusYalms;
+
+    /// <summary>
+    /// 这一段起手要不要喝爆发药（用户 2026-11-10 的第二个期望维度）。
+    ///
+    /// <para>
+    /// 默认 true = 保持既有行为（<see cref="Bard.BardPotionRule"/> 在双团辅落地后喝）。
+    /// 训练器可以搜索它；生产目前恒为 true——"不喝药"是一个存档位，不是策略。
+    /// </para>
+    /// </summary>
+    public bool OpenerUsePotion { get; init; } = true;
 }
 

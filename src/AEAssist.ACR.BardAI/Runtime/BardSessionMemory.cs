@@ -52,11 +52,21 @@ public sealed class BardSessionMemory
     // 生产只在换场时 Reset（`ledger` 连续）。首次观测用当前最大序号判是哪种：小于水位就是新的 `ledger`，水位归零。
     private bool _ledgerBaselinePending;
 
+    // 起手第一拍所在的 GCD 周期计数（`-1` = 还没见过）。
+    //
+    // `GcdCycleTracker` 的计数是**单调的、从不复位**，所以"这是起手第几拍"必须减基址
+    // （`BardOpenerExpectation.OrdinalOf`）。基址取本场第一次看到的那一拍：起手期望只活在开场，
+    // 战斗第十分钟时拿计数直接当序数会得到 300 之类的数，`PartyBuffsDueAt` 永远为假。
+    private long _openerBaseCycle = -1;
+
     /// <summary>
     /// 爆发窗的起点（`ElapsedMs` 时钟；`null` = 此刻没有爆发窗）：`ClassifyBurstPhase` 判"刚开窗 5 秒内"，
     /// `EnterDeath` 用它换算死前窗起点。由 `TrackBurstWindow` 维护，死亡/复活边沿当帧由策略归零。
     /// </summary>
     public long? BurstWindowStartMs { get; internal set; }
+
+    /// <summary>起手第一拍所在的 GCD 周期计数（`-1` = 还没见过）。</summary>
+    public long OpenerBaseCycle => _openerBaseCycle;
 
     /// <summary>
     /// 烈毒咬箭身上那份快照的增伤倍率（诊断/离线复算用）：训练器的第二份观测层要靠它把同一帧的
@@ -67,7 +77,7 @@ public sealed class BardSessionMemory
     /// <summary>狂风蚀箭身上那份快照的增伤倍率（W1，语义同上）。</summary>
     public float StormSnapshotMultiplier => _stormSnapshotMultiplier;
 
-    /// <summary>新一场清空：上一发 GCD、爆发窗起点、两条 DoT 的快照与观察时刻、执行历史基线。</summary>
+    /// <summary>新一场清空：上一发 GCD、爆发窗起点、两条 DoT 的快照与观察时刻、执行历史基线、起手基址。</summary>
     public void Reset()
     {
         _lastGcdAction = null;
@@ -76,6 +86,18 @@ public sealed class BardSessionMemory
         ClearDotSnapshots();
         _snapshotAtMs = NeverMs;
         _ledgerBaselinePending = true;
+        _openerBaseCycle = -1;
+    }
+
+    /// <summary>
+    /// 记下起手第一拍所在的 GCD 周期（**只记第一次**；本场后续调用是空操作）。
+    /// 起手期望只活在开场，基址一旦定下就不再移动——重锚不该把"第几拍"整体平移。
+    /// </summary>
+    /// <param name="gcdCycle">本帧的 GCD 周期计数。</param>
+    public void NoteOpenerBaseCycle(long gcdCycle)
+    {
+        if (_openerBaseCycle < 0 && gcdCycle >= 0)
+            _openerBaseCycle = gcdCycle;
     }
 
     /// <summary>

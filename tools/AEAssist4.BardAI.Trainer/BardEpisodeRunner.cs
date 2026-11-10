@@ -37,6 +37,22 @@ public readonly record struct EpisodeOptions(
     TrainerRotation Rotation = TrainerRotation.Ai,
     // AI 策略要请求的起手 plan key（null = 不请求，起手也交给策略）。
     string? OpenerPlanKey = null,
+    // 起手的**期望落点**：双团辅落在第几个 GCD（1 起算）。0 = 从 `OpenerPlanKey` 推（没给 key 就是 0）。
+    //
+    // 用户 2026-11-10 的口径：起手是玩家配置项，训练只产出"第 N 拍开完团辅"这个期望。所以这条与
+    // `OpenerPlanKey` 是**两条独立的路**：给了 key 会额外跑固定序列（离线对照用），给了拍数则只让
+    // 候选门压住三件增伤直到那一拍——训练器要搜的就是后者。
+    byte TargetBurstGcd = 0,
+    // 队伍相位平移（毫秒，`--party-shift-ms`）：正 = 队友的爆发窗与支援窗整体更晚。
+    //
+    // 用户 2026-11-10：不同起手是为不同队伍准备的（有的队伍第 2 拍就吃到增益，有的第 3 / 4 拍）。
+    // 世界只声明一份默认相位，要回答"这套起手适合哪支队伍"就得在多个相位下各评一次。0 = 不动，
+    // 读数与引入前逐位相同。
+    long PartyShiftMs = 0,
+    // 起手这一段喝不喝爆发药（`--opener-potion=on|off`）。用户 2026-11-10 的第二个期望维度。
+    // true = 按 `BardPotionRule` 的既有时机在双团辅落地后喝；false = 这一整段起手不喝，
+    // 第一瓶留到下一个爆发窗头（与 Icy Veins 的"留到更大的爆发"同向）。
+    bool OpenerUsePotion = true,
     // 跑道：true = GCD 就绪（开打那一刻，见 `TrainingWorld.Create`）；false = 旧跑道（GCD 刚打出去）。
     bool PullReady = true,
     // 这一场的运气脚本（鹰眼 / 诗心）。null = 不在这里声明——世界保持它被建好时的 proc 来源
@@ -292,6 +308,13 @@ public sealed class BardEpisodeRunner
         // 逐 parse 分位在 2026-10-26 按「简单统一建模」的决定移除（见 negative-results §18）。
         var partySpec = SimulatedPartySpec.Default;
         var partyChanged = false;
+        // 队伍相位：`--party-shift-ms` 把两段窗口一起挪，用来问"这套起手适合哪支队伍"。
+        // 与扰动里的 `PartySupportStartMs` 独立（那条只挪支援窗、且只服务训练扰动）；默认 0 时不走。
+        if (options.PartyShiftMs != 0)
+        {
+            partySpec = PartyPhaseShift.Apply(partySpec, options.PartyShiftMs);
+            partyChanged = true;
+        }
         // 四项可接线的扰动都在世界时间还没动时装上（与其它 setup 同一时机）。
         // 第三项（提交延迟）没有接缝：`BardPolicyOptions` 不提供 decision lead，`WorldFramePump` 的
         // 100ms 步长是生产时序的一部分——`TrainingPerturbation` 照算它，但这里不应用，也不假装应用。

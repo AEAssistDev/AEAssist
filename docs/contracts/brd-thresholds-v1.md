@@ -77,7 +77,7 @@ dotnet Output/Tools/AEAssist4.BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval k
 | `id` | string | 契约指标 id（见 [brd-kpi-v1.md](brd-kpi-v1.md)） |
 | `direction` | string | `higher` / `lower` / `report` |
 | `unit` | string | 契约单位 |
-| `judge` | string | `metric` / `per-action` / `none`（见下节） |
+| `judge` | string | `none`（23 条代理 KPI 全降诊断；见下节） |
 | `n` | int | 参与统计的样本数（= 汇总的 measured 数） |
 | `r` | number? | 参考值 `R`（均值，6 位） |
 | `min` / `max` | number? | 取汇总的 6 位值 |
@@ -109,17 +109,15 @@ dotnet Output/Tools/AEAssist4.BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval k
 
 ## 判定粒度（`judge`）
 
-这张表是代码常量（`BardThresholdsJudge`），不从汇总推。
+这张表是代码常量（`BardThresholdsJudge`），不从汇总推。23 条代理 KPI 的 `judge` 全为 `none`：
+训练目标的判据是[每 120 秒的原始总威力](objective-v2.md)，代理指标只做归因诊断，读数（`status` /
+`r` / CI）照出但不判红——其中 `buff-covered-ogcds` 会被低层 PP 的计数刷高、`dot-snapshot-net`
+两侧不同尺子，拿它们当判据会把真实威力提升判成回归。判红只剩两条与 `judge` 无关的安全硬项：
+`control-violations > 0`、`dot-uptime < 0.95`（`BardKpiGate.AddHardRows`，任何 scenario 都判）。
 
-| 指标 | `judge` | 理由 |
-|---|---|---|
-| `burst-window-actions` / `own-buff-align-share` / `dot-uptime` / `dot-snapshot-net` | `metric` | 参考侧读数与世界的量同口径，直接按指标比 |
-| `idle-free` / `idle-aligned` / `dot-clip-per-min` | `per-action` | 指标级读数会被「本场不该按的技能」占住（单体场次里的死亡箭雨），必须按动作比 |
-| `empyreal-drift` / `first-use-offset` | `none` | 诊断线；[evaluation.md](../ai-acr/evaluation.md) 明确「不单独判红」。读数保留（`status = measured`、`r` / CI 照出），只是不进 A7 判红；首发起手差异噪声大，覆盖已由 `idle-free` / `idle-aligned` 承担 |
-| 其余（掩码 / 只报 / 本就未测） | `none` | 没有可判的单一 `R` |
-
-逐动作行的 `judge`：父指标是 `per-action` 且动作不在不可比清单 → `per-action`；否则 `none`。
-所以 `first-use-offset` 的逐动作行（6 个动作）也是 `none`——**读数在，但不判红**。
+逐动作行的 `judge` 同为 `none`，因此 `first-use-offset` 与 `idle-aligned` 的逐动作行也只报不判。
+偏差审计（`BardKpiDeviationAudit`）跳过所有 `judge = none` 的行，`config/kpi-deviation-ledger.json`
+不再需要为代理行登记 verdict。
 
 ## 不可比动作
 

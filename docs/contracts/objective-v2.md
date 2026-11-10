@@ -7,33 +7,28 @@
 ## 1. 目标
 
 ```csharp
-// 唯一目标：期望贡献 = 自己的期望伤害 + 团辅给队友的增量伤害。
-// 两项都是确定性期望值（不按暴击/直击的实际判定）。
-public double ObjectiveValue => ExpectedDamage + PartyBuffDamage;
+// 唯一目标：每 120 秒的原始总威力。
+public double ObjectiveValue => TotalPotency / (double)Math.Max(1, ActiveMs) * 120_000d;
 ```
 
-- **单位**：伤害点（与 `EpisodeResult.ExpectedDamage` / `SimulatedCombatWorld.PartyBuffDamage`
-  同一把尺）。不是威力、不是 ACT 的 DPS、不是百分比。
-- `ExpectedDamage` = `SimulatedCombatWorld.TotalExpectedDamage`：同一份威力按**当时**的暴击/直击
-  发动率取期望，已含增伤（猛者/战斗之声/光明神/战歌）、信念与 DoT 快照。**DoT 的收益只在这里
-  出现一次**，覆盖率不单列目标项。
-- `PartyBuffDamage` = `max(0, PartyDamage − PartyBaseDamage)`（`SimulatedCombatWorld.Party.cs`）：
-  只有玩家的 `PartyWide` 团辅（含 §4 的支援窗口）能改变它；队友的基准 DPS 与爆发窗口是常数，
-  不进目标。
-
-DoT 覆盖率与漏拍**仍要采集**（`EpisodeResult.DotUptime` / `GcdGaps` / `FirstGcdMs` / `ExpectedGcds` /
-`GcdSubmissions`），但只进报告与 `train-log.csv` 的诊断列，**不进目标**。
+- **单位**：`potency/120s`，与 `SimulatedCombatWorld.TotalPotency` 和
+  `config/fflogs-top20.json` 的 `potencyPer120s` 同一把尺。`TotalPotency` 是世界结算的原始
+  直伤 + DoT 威力，**不含**增伤 / 暴击 / 直击 / 信念；与 ACT potency 同口径。
+- `ActiveMs = DurationMs − ForcedIdleMs`：分母是这一场实际能打的时间，时间轴 `untargetable` /
+  `ActionLocked` / 死亡段不摊薄这个率。
+- 目标里没有塑形项：`ExpectedDamage` / `PartyBuffDamage` / DoT 覆盖率 / 漏拍仍采集，只进
+  报告与 `train-log.csv` 的诊断列，不进目标。代理指标（KPI 23 条）全部降为诊断，判红只剩
+  安全硬项。
 
 ### 聚合
 
 ```text
-aggregate = Σ weight_i × ObjectiveValue_i × (120000 / duration_i) / Σ weight_i
+aggregate = Σ weight_i × ObjectiveValue_i / Σ weight_i
 ```
 
-折算到 120 秒视界，否则十分钟场次独占适应度（唯一实现在 `Episode/EpisodeSuite.cs` 的
-`Aggregate`，`EpisodeEvaluation.EvaluateAll` 调用它；训练族与选择集共用这一个函数）。
-`duration_i` 是这一场**实际能打多久**（时间轴 `LengthMs` 与 `killScale` 之后的视界），
-不是排期名义长度。
+`ObjectiveValue` 本身已是每 120 秒威力这个率，`Aggregate` 只按场景权重平均，不再二次折算
+（唯一实现在 `Episode/EpisodeSuite.cs` 的 `Aggregate`，`EpisodeEvaluation.EvaluateAll` 调用它；
+训练族与选择集共用这一个函数）。
 
 ## 2. 一场 episode 的形状（RunShape）
 
@@ -58,7 +53,7 @@ free + burst-locked + dot-locked + banned + lindwurm(killScale 1.00)
 ```
 
 - 权重沿用场景自身（`2 : 1 : 1 : 1` + `lindwurm` 的 `1.5`），聚合方式与训练族**同一个函数**
-  （`EpisodeSuite.Aggregate` 的 120 秒折算，`Episode/EpisodeSuite.cs:99`），所以选择分与这一代的
+  （`EpisodeSuite.Aggregate` 按权重平均每 120 秒威力这个率，`Episode/EpisodeSuite.cs`），所以选择分与这一代的
   fitness 同量纲、只差场景清单。
 - 选择集**每代都不变**：`banned` 是固定的禁用名单（`empyreal-arrow` + `barrage`），
   不是 `Training(generation)` 里按代轮换的那份；轮换名单的 fitness 不能跨代比大小。

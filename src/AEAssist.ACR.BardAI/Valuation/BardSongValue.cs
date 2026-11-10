@@ -110,6 +110,11 @@ public static class BardSongValue
     /// 后者会把"你迟早要唱下一首"算成不切歌的收益，于是任何切歌都是亏的。
     /// 切歌门仍然限制"什么时候可以换"，所以这里的乐观偏差有界（§7.5 Step 3 再讨论）。
     /// </para>
+    /// <para>
+    /// **换歌还会一次性清算两笔存量**（见 <see cref="SwitchStockDelta"/>）：被清零的诗心层数
+    /// （完美音调就打不出来了）与军神切出去时发的 Muse（10 秒加速）。只算拍数差时这两笔都不在
+    /// 账上，于是"带着两层诗心切歌"与"空手切歌"同价——用户 2026-11-09 指出的正是这一点。
+    /// </para>
     /// </summary>
     public static float Delta(in PlannerState before, in PlannerState after)
     {
@@ -124,7 +129,61 @@ public static class BardSongValue
         if (beforeSong == afterSong && beforeRemaining == afterRemaining)
             return 0f;
 
-        return Of(afterSong, in after) - Of(beforeSong, in before);
+        return Of(afterSong, in after) - Of(beforeSong, in before)
+               + SwitchStockDelta(beforeSong, afterSong, in before);
+    }
+
+    /// <summary>
+    /// 换歌这一次性清算的两笔存量（等价威力，可负）：
+    /// <list type="number">
+    /// <item><b>−诗心存量</b>：<c>SingSong</c> 把 <c>Repertoire</c> 清零（`BardMechanics.cs:252-298`），
+    /// 于是身上这几层完美音调再也打不出来。按**现在就能兑现的档位**计价
+    /// （<see cref="BardDamageModel.PitchPerfectPotency"/>，1/2/≥3 = 100/220/360）——
+    /// 这是保守下界：真留着还有机会攒到满层。</item>
+    /// <item><b>+军神 Muse</b>：军神**还在唱**时切到贤者/放浪神，按切之前的诗心层数发 10 秒
+    /// 1/2/4/12 % 加速（用户 2026-11-09 转述的 78 级特性）。这一笔是**换歌才有的收入**，
+    /// 只在 <c>军神 → 贤者/放浪神</c> 且层数 &gt; 0 时成立；军神自然到期只存 Ethos，不发 Muse。</item>
+    /// </list>
+    /// </summary>
+    private static float SwitchStockDelta(int beforeSong, int afterSong, in PlannerState before)
+    {
+        if (afterSong == 0 || afterSong == beforeSong)
+            return 0f;
+        if (beforeSong == 0)
+            return 0f;
+
+        // 歌已经到期时量谱是残留值（`ExpireSong` 会先把它清掉并结 Ethos），
+        // 这种状态下既没有诗心可清算，也没有"Muse 还在唱的军神才发"这一说。
+        var beforeRemaining = BardMechanics.GaugeOf(in before, PlanGaugeField.SongRemainingMs);
+        if (beforeRemaining <= 0)
+            return 0f;
+
+        var repertoire = BardMechanics.GaugeOf(in before, PlanGaugeField.Repertoire);
+        var value = 0f;
+        if (repertoire > 0)
+        {
+            value -= BardDamageModel.PitchPerfectPotency(repertoire);
+            value += MuseGrantPotency(beforeSong, afterSong, repertoire);
+        }
+
+        return value;
+    }
+
+    /// <summary>
+    /// 军神切歌发的 Muse 值多少等价威力：10 秒里按 <paramref name="repertoire"/> 层对应的
+    /// 1/2/4/12 % 加速多打出来的 GCD，按填充 220 折价。
+    /// 层数用**切歌之前**的诗心（`BardMechanics.SingSong` 先读旧层数再清零）。
+    /// </summary>
+    private static float MuseGrantPotency(int beforeSong, int afterSong, int repertoire)
+    {
+        if (beforeSong != BardMechanics.SongArmysPaeon)
+            return 0f;
+        if (afterSong != BardMechanics.SongMagesBallad
+            && afterSong != BardMechanics.SongWanderersMinuet)
+            return 0f;
+
+        var stacks = Math.Min(repertoire, BardMechanics.MuseMaxStacks);
+        return SpeedPotency(stacks, BardMechanics.MuseDurationMs);
     }
 
     // 完美音调的边际档位：0/1/2 层时这一拍把层数推到 1/2/3，满层再加不涨威力。
@@ -142,11 +201,32 @@ public static class BardSongValue
     private static float PaeonHastePotency(int repertoire)
     {
         var stacks = Math.Clamp(repertoire + 1, 1, BardMechanics.MuseMaxStacks);
+        return SpeedPotency(stacks, BardMechanics.SongProcIntervalMs);
+    }
+
+    /// <summary>
+    /// <paramref name="stacks"/> 层加速在 <paramref name="durationMs"/> 里多打出来的 GCD 值多少等价威力。
+    ///
+    /// <para>
+    /// 加速只改变"单位时间里塞得下几个 GCD"，所以在 `durationMs` 里多出来的 GCD 数 =
+    /// <c>durationMs × (1/加速后GCD − 1/基准GCD)</c>；每个多出来的 GCD 按填充 220 计。
+    /// 军神在唱时的每拍加速（3 秒）与切歌发的 Muse（10 秒）是**同一份算术**，只是时长不同——
+    /// 两处各写一遍就会分叉，而分叉只表现为"某个时长下贵一点"，任何断言都看不出来。
+    /// </para>
+    /// </summary>
+    private static float SpeedPotency(int stacks, long durationMs)
+    {
+        if (stacks <= 0 || durationMs <= 0)
+            return 0f;
+
         var multiplier = BardMechanics.MuseSpeedMultiplier(stacks);
         var baseGcdMs = (double)BardJobFacts.GcdSlotMs;
         var hastedGcdMs = baseGcdMs * multiplier;
+        if (hastedGcdMs <= 0d)
+            return 0f;
+
         var extraGcdsPerMs = (1d / hastedGcdMs) - (1d / baseGcdMs);
-        return (float)(extraGcdsPerMs * BardMechanics.SongProcIntervalMs * FillerGcdPotency);
+        return (float)(extraGcdsPerMs * durationMs * FillerGcdPotency);
     }
 
     // 贤者：每拍诗心把碎心箭组复唱提前 7.5 秒，按"碎心箭本体威力 / 复唱秒数"折成那 7.5 秒的价值。
