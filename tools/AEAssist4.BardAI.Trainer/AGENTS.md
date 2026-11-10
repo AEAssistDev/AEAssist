@@ -11,7 +11,6 @@
 - `DeathRecovery/` — 死亡恢复矩阵：boss × 死亡时点 × 目标数，评估恢复门禁与报告。
 - `Diagnostics/` — `p2-diag` 闭环复现与报告（读 labels + 既有模型，不训练）。
 - `Episode/` — episode 分区、套件、轨迹、配对统计；`TrainingPerturbation`（训练世界扰动，评估路径永不构造）。
-- `Export/` — `PolicyBundle` 与 schema 哈希。
 - `Facts/` — 事件级保真度（`fidelity` 子命令与 runner）。
 - `Fflogs/` — FFLogs v2 网络通道与草稿；`ReferenceCadence` 是参考 GCD 中位数的唯一来源。
 - `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
@@ -27,7 +26,7 @@
 已抽到公共工程、写新职业训练器时直接引用：
 
 - `CombatRoutine.Training` 的 `Host/` — `WorldExecutionHost`、`WorldFramePump`（100ms 步进、同帧多次求值）、`RepositoryRoot`、`EpisodeSplit`/`EpisodeTraceWriter`/`PairedStats`。
-- `CombatRoutine.Training` — `FidelityProfile`（DoT/自动攻击/认证 buff 的可注入事实）、事件记录、保真测量/严格匹配/施法账本/认证、`CsvTable`、`WeightsJson`。
+- `CombatRoutine.Training` — `FidelityProfile`（DoT/自动攻击/认证 buff 的可注入事实）、事件记录、保真测量/严格匹配/施法账本/认证、`CsvTable`。
 - `Contracts` 的 `Timeline/` — 时间轴解析与通用查询（`TimelineScheduleReader`、`CombatTimeline`）。
 
 仍留在本工程、新职业需要自备或另抽的部分：
@@ -48,10 +47,10 @@
 2. **严格确定性**：同 seed 两次运行逐位一致；世界内部不用 `System.Random`；100ms 一步、同帧求值两次。
 3. **场景分区**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（mix5..8，永不参与选优）、`Death`。
 4. **目标函数**：`ObjectiveValue = TotalPotency / max(1, ActiveMs) × 120_000`（每 120 秒原始总威力），无塑形项；`Aggregate` 只按场景权重平均，不二次折算。
-5. **跨代选优**：仅用 `Selection()`；0.3% 以下视作噪声不作结论；`--ruler` 需 95% 置信下界 > 0 才晋升。
-6. **Bundle 拒绝**：严格校验候选空间哈希、`BardTuning.Count` 长度与显式哈希。
-7. **隔离边界**：禁止在此引用 Simulator；训练器不修改包逻辑，仅调谐参数与生成产物。
-8. **评估永不扰动**：`--perturb` 仅 `train` 生效；任何评估命令传入均返回退出码 2。
+5. **场景权重**：`Selection()` 是固定的 5 场；0.3% 以下视作噪声不作结论。
+6. **没有基因组**：生产侧没有可调参数集，训练器没有 `--weights` / `train` / `bundle`；唯一的学习产物是 L2 的位策略模型。
+7. **隔离边界**：禁止在此引用 Simulator；训练器不修改包逻辑，只生成 L2 的位策略模型。
+8. **评估永不扰动**：`--perturb` 不是命令行开关，只由 `EpisodeOptions.PerturbSeed` 在训练侧打开；命令行传入返回退出码 2。
 9. **队友 Buff**：全局统一为 `SimulatedPartySpec.Default`（每 120s 窗口 [5s, 25s) 增伤 ×1.15），无分副本改写。
 10. **保真度规则**：
     - 直伤 `SourceId` 记录动作 ID；DoT 记录状态 ID（`1200`/`1201`）；汇总必须保留未配对列表。
@@ -62,8 +61,6 @@
 ## 常用命令与关键参数
 
 ```powershell
-dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- train --generations=200 --population=24 --opener=3g100 --out=artifacts/bard-ai/genome-plan.json
-dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- eval --weights=artifacts/bard-ai/genome-plan.json --suite=selection
 dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- eval kpi --allow-research --tag=a1 --json=artifacts/reports/kpi/a1.json
 dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- death-recovery --allow-research --out=artifacts/reports/death-recovery
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight=lindwurm
@@ -74,8 +71,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-s
 
 - `death-recovery`：3 boss × 8 死亡时点 × 1/2 目标。五档真实门禁：① `death-edge`（死亡/复活各 1 次）；② `recovery-incomplete`；③ `recovery-over-budget`（120s 预算内完成）；④ `burst-held`（爆发锁释放）；⑤ `reopened-burst`（`BurstJustOpened` 时 `reopenedBurst == 0`）。30s post/baseline 比值与 `recoveryGcds` 仅为诊断信息，不构成门禁。
 - `--suite=train|heldout|selection|reference|death`：`eval --suite` 按场景并行（`--threads`）。
-- `--weights=path`：必须为 10 维 `BardTuning` 基因组。两层不消费其中的搜索项，这个开关只影响 `BardDamageModel` 的读数权重。
-- `--song-plan=off|auto`：只剩恢复期续歌的含义（`auto` = 复活后按歌循环的下一首续）。开窗时机由 L2 的十位决定；没有 `--window-plan`，`--beam-depth`/`--beam-width`/`--ogcd-per-slot`/`--gcd-branches`/`--candidate-prior`/`--force-window-ms` 传入即抛 `NotSupportedException`。
+- `--song-plan=off|auto`：只剩恢复期续歌的含义（`auto` = 复活后按歌循环的下一首续）。开窗时机由 L2 的十二位决定；没有 `--window-plan`，`--beam-depth`/`--beam-width`/`--ogcd-per-slot`/`--gcd-branches`/`--candidate-prior`/`--force-window-ms` 传入即抛 `NotSupportedException`。
 - `--fail-below=<score>`：`eval` 门禁，低于阈值返回退出码 1。
 - `--lead-time`：打印决策提前量分析并输出报告。
 - `--target-burst-gcd=<2..16>`：只给"双团辅落在第几个 GCD"这个**期望**，不请求固定序列——具体打哪个动作、每拍打什么仍由 L1/L2 算（与 `--opener=` 是两条独立的路，后者跑的是离线对照用的固定序列）。

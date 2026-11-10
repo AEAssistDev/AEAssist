@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -97,7 +97,7 @@ public sealed class BardCountdownEpisodeTests
             CountdownRemainingMs = 4_000,
         });
 
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         var host = new PolicyRotationHost(policy);
         var pump = new WorldFramePump(world, host);
         pump.Run(6_000, 100, 2);
@@ -124,7 +124,7 @@ public sealed class BardCountdownEpisodeTests
 
     private static EpisodeResult Run(long countdownMs, int durationMs)
     {
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         var runner = new BardEpisodeRunner(policy, openerPlanKey: null);
         var options = new EpisodeOptions(DurationMs: durationMs, CountdownMs: countdownMs);
         var scenario = new EpisodeScenario("countdown-episode", DurationMs: durationMs);

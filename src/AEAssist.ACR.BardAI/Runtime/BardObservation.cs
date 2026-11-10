@@ -68,12 +68,6 @@ public sealed class BardObservation
         set => _timeline = value ?? BardTimeline.Empty;
     }
 
-    /// <summary>
-    /// 本策略使用的估值口径：<see cref="BardPolicy"/> 构造时算出一份传进来。默认
-    /// <see cref="BardValuation.Prior"/>——离线直接 `new BardObservation()` 时用这份先验。
-    /// </summary>
-    public BardValuation Valuation { get; set; } = BardValuation.Prior;
-
     /// <summary>本帧执行历史里仍处于 `Submitted` 的条数（在途）。只在 `Refresh` 后有效。</summary>
     public int PendingActions { get; private set; }
 
@@ -312,9 +306,8 @@ public sealed class BardObservation
             PartySize = partySize,
         };
 
-        var valuation = Valuation;
         for (var index = 0; index < _views.Length; index++)
-            _views[index] = ReadAction(frame, (BardAction)index, in _state, in valuation);
+            _views[index] = ReadAction(frame, (BardAction)index, in _state);
     }
 
     // 目标表：按时间轴声明顺序绑定 live actor；两个焦点对称，顺序只用于稳定输出，不区分主/副。
@@ -675,10 +668,10 @@ public sealed class BardObservation
     }
 
     /// <summary>
-    /// 把策略跨帧记下的两条 DoT 快照倍率投影进本帧事实，并**只重算三条 DoT 的期望威力**（它们是唯一读
-    /// 这两个字段的动作）。
+    /// 把策略跨帧记下的两条 DoT 快照倍率投影进本帧事实。
     /// 为什么由策略写：快照倍率是**跨帧事实**（要在 DoT 施加/刷新那一刻记下来），而观测层按帧重建、不持有
-    /// 跨帧状态。**必须在两条 lane 读 `View(...)` 之前调用**（`BardPolicy.Refresh` 的顺序就是契约）。
+    /// 跨帧状态。**必须在投影规划状态之前调用**（`BardTwoLayerResolver.Refresh` 的顺序就是契约）：
+    /// 规划槽位的 DoT 快照（`BardStateProjector.LockDotSnapshot`）读的就是这里投影进去的那两个数。
     /// </summary>
     public void SetDotSnapshotMultipliers(float caustic, float storm)
     {
@@ -694,18 +687,7 @@ public sealed class BardObservation
                 StormSnapshotMultiplier = storm,
             },
         };
-        var valuation = Valuation;
-        Reprice(BardAction.IronJaws, in valuation);
-        Reprice(BardAction.CausticBite, in valuation);
-        Reprice(BardAction.Stormbite, in valuation);
     }
-
-    // 只用状态+估值重算一条动作的期望威力，其余字段（可用性/复唱/充能）原样保留。
-    private void Reprice(BardAction action, in BardValuation valuation) =>
-        _views[(int)action] = _views[(int)action] with
-        {
-            Potency = ExpectedPotency(action, in _state, in valuation),
-        };
 
     /// <summary>
     /// 队友支援窗口的相位。**包看不到世界**，所以周期/起止按本类的常量重算一份，由测试钉住与世界相等。
@@ -723,7 +705,7 @@ public sealed class BardObservation
     }
 
     private static BardActionView ReadAction(
-        ICombatFrame frame, BardAction action, in BardState state, in BardValuation valuation)
+        ICombatFrame frame, BardAction action, in BardState state)
     {
         ref readonly var def = ref BardActions.Of(action);
         var actionState = FrameQuery.Action(frame, def.Key);
@@ -741,138 +723,8 @@ public sealed class BardObservation
         var charges = actionState?.CurrentCharges ?? 0;
         var maxCharges = actionState?.MaximumCharges ?? def.MaxCharges;
         return new BardActionView(
-            ready, ExpectedPotency(action, in state, in valuation), cooldown, charges, maxCharges,
+            ready, cooldown, charges, maxCharges,
             actionState?.RangeYalms);
-    }
-
-    // 期望威力：把 proc / DoT 剩余 / 资源折算成"这一发现在打出去值多少"。数字只用于排序，不追求与真实
-    // 伤害公式逐位一致——真正的高低由训练后的权重决定。
-    //
-    // **这张表是唯一的战术判据**（`BardCandidateGate.AllowedByKnowledge` 只剩"能不能用 +
-    // 玩家禁没禁"）。所以下面每一条都带着一句"这条动作靠什么价挡住"：没有 mask 门，退化循环
-    // （伶牙俐齿连发、歌来回切、单目标 AoE）只能靠这里的估值挡住。**8 个估值常数来自
-    // <see cref="BardValuation"/>**。
-    //
-    // **三条 DoT 动作按倍率快照口径定价**（见 `BardDotValuation`）：刷新即重拍，值不值只看当前倍率与身上
-    // 那份快照倍率之比。
-    private static float ExpectedPotency(
-        BardAction action, in BardState state, in BardValuation valuation) => action switch
-    {
-        BardAction.BurstShot => 220f,
-        BardAction.RefulgentArrow => state.HasBarrage ? 840f : 280f,
-        BardAction.CausticBite => SnapshotCausticBitePotency(in state),
-        BardAction.Stormbite => SnapshotStormbitePotency(in state),
-        // 伶牙俐齿：本体 100 + 两条 DoT 各自的刷新增量（见 `BardDotValuation`）。两条都还有 30 秒、
-        // 倍率恒 1 时增量为 0，它只剩 100 基础威力，自然排到补 DoT 之后；倍率比超过阈值时刷新才值钱。
-        BardAction.IronJaws => SnapshotIronJawsPotency(in state),
-        // 绝峰箭：**低灵魂之声是便宜，不是禁止**。原来的 mask 要求灵魂之声 ≥80 才进候选；v2 起按线性
-        // 威力档（先验：20 灵魂之声 = 140、每点 +7、100 灵魂之声 = 700）定价，floor 保底——
-        // 一张 140 的 GCD 打出去不会亏过空转，但会被 220 的填充压住，于是"攒满再放"由权重学。
-        BardAction.ApexArrow => Math.Clamp(
-            valuation.ApexFloor + (valuation.ApexSlope * (state.SoulVoice - 20)), valuation.ApexFloor, valuation.ApexCap),
-        BardAction.BlastArrow => 700f,
-        BardAction.ResonantArrow => 640f,
-        BardAction.RadiantEncore => state.EncoreStacks >= 3 ? 1_100f : state.EncoreStacks == 2 ? 800f : 700f,
-        // AoE：按**实际命中数**折算（单目标时 140 的 Ladonsbite 打不过 220 的填充、影噬箭 200 也打不过
-        // 有 proc 的 840）。开关式的 `HostileCount >= 3` mask 门在这两个边界上判错，故按命中数折算。
-        BardAction.Ladonsbite => 140f * Math.Max(1, state.HostileCount),
-        BardAction.Shadowbite => (state.HasBarrage ? 300f : 200f) * Math.Max(1, state.HostileCount),
-        // 四个爆发开关："有复唱就交"的估值（取代时间轴上“会被吞掉 ≥50% 就不交”的 mask 判据）：
-        // buff 已经在身上时只值保住它的一点点，复唱转好时值一大笔——
-        // 于是"什么时候交"由第一层相位（时间轴特征只喂第一层）与动作分共同决定，而不是被 mask 挡掉。
-        // **`BurstSwitchScale` 只乘开关价**：120/80/100 那几档"窗内保底"不乘，否则爆发窗里反而怂。
-        BardAction.RagingStrikes => state.RagingRemainingMs > 0 ? 120f : 750f * valuation.BurstSwitchScale,
-        BardAction.BattleVoice => state.BattleVoiceRemainingMs > 0 ? 80f : 400f * valuation.BurstSwitchScale,
-        // 光明神：按尾声种类数定价（1/2/3 种 = 250/500/750）。
-        // 尾声 0 时它为 0，争不过任何别的 oGCD——"能不能开"由 `PreconditionsMet` 管（真机前提之一）。
-        BardAction.RadiantFinale => 250f * Math.Max(1, state.CodaCount) * valuation.BurstSwitchScale,
-        BardAction.Barrage => state.HasBarrage ? 100f : 560f * valuation.BurstSwitchScale,
-        BardAction.EmpyrealArrow => 260f,
-        BardAction.HeartbreakShot => 180f,
-        // 死亡箭雨同样按命中数折算：单目标 100，打不过同组的失血箭（130）与碎心箭（180）。
-        BardAction.RainOfDeath => 100f * Math.Max(1, state.HostileCount),
-        BardAction.Sidewinder => 400f,
-        // 完美音调：按诗心层数给的收益（1 层 100 / 2 层 220 / 3 层 360）。原来的 mask 门
-        // （`Repertoire >= 3`）换成了这个——1 层也能打，只是分数低，3 层才压得过同插槽的别的 oGCD。
-        BardAction.PitchPerfect => state.Repertoire >= 3 ? 360f : state.Repertoire == 2 ? 220f : 100f,
-        // 歌：**换歌的收益 = 新歌价值 − 当前歌剩余时间的价值**（拍掉剩余的那部分是机会成本）。
-        // 这就是挡住"歌来回切"的东西：当前歌还剩 30 秒时，
-        // 新歌的 480/460 被扣掉 500×30/45 ≈ 333，分数掉到与普通填充同一档，权重不会去切。
-        // 同歌保持 60：重唱同一首只是续上 45 秒，不值一个新歌的价值。
-        BardAction.WanderersMinuet => SongValue(state, BardSong.WanderersMinuet, 500f, in valuation),
-        BardAction.MagesBallad => SongValue(state, BardSong.MagesBallad, 480f, in valuation),
-        BardAction.ArmysPaeon => SongValue(state, BardSong.ArmysPaeon, 460f, in valuation),
-        // 防御动作在 dummy 上价值为 0：只有第一层判定"现在该防御"时，它们的 bias/特征才会把它们顶上来。
-        _ => 0f,
-    };
-
-    // 当前歌的个人价值（与 `ExpectedPotency` 里三首歌的新歌价值同一张表）。
-    private static float SongTableValue(BardSong song) => song switch
-    {
-        BardSong.WanderersMinuet => 500f,
-        BardSong.MagesBallad => 480f,
-        BardSong.ArmysPaeon => 460f,
-        _ => 0f,
-    };
-
-    // 换歌的估值：`max(0, 新歌价值 − 当前歌价值 × 剩余 / 歌时长)`。**同歌不按这个公式**：它只有"续一首
-    // 已有的歌"的价值（`SameSongReprice`），不参与"拍掉剩余时长"的竞争。
-    // 用 `max(0, …)` 而不是负数：负分会让"唱一首更便宜的歌"在空转时也永远排最后，而该由权重决定的是
-    // "现在切值不值"，不是"切了要罚多少"。
-    private static float SongValue(
-        in BardState state, BardSong song, float value, in BardValuation valuation) =>
-        state.Song == song
-            ? valuation.SameSongReprice
-            : Math.Max(0f, value - (SongTableValue(state.Song) * state.SongRemainingMs
-                                    / (float)valuation.SongOpportunityDivisorMs));
-
-    // 补一条不存在的 DoT 能拿到的全部剩余跳数价值（45 秒 / 3 秒一跳）。
-    // `maxTicks` 是目标预计寿命能覆盖的跳数：快死目标不能按满 45 秒计价。
-    private static float DotGain(long remainingMs, float potencyPerTick, int maxTicks) =>
-        remainingMs > 0 ? 0f : Math.Clamp(maxTicks, 0, BardDotValuation.DotFullTicks) * potencyPerTick;
-
-    // 当前目标预计还能吃到的 DoT 跳数；没有目标表/没有寿命证据时按满 15 跳。
-    private static int TargetDotTicks(in BardState state) =>
-        state.CurrentTarget.IsValid ? state.CurrentTarget.EstimatedDotTicks : BardDotValuation.DotFullTicks;
-
-    // ── 三条 DoT 的刷新定价（快照口径）─────────────────────────────────────
-
-    // 烈毒咬箭：不在 → 150 + 300 = 450（重新铺）；在 → 150 + 刷新增量。
-    // 刷新增量只按烈毒咬箭自己那 20/跳算（狂风蚀箭不在里面），于是"补哪条 DoT"与"刷两条"是两笔分开的账。
-    private static float SnapshotCausticBitePotency(in BardState state)
-    {
-        var maxTicks = TargetDotTicks(in state);
-        if (state.CausticRemainingMs <= 0)
-            return BardJobFacts.CausticBiteBasePotency
-                   + DotGain(state.CausticRemainingMs, BardDotValuation.CausticTickPotency, maxTicks);
-        return BardJobFacts.CausticBiteBasePotency + BardDotValuation.RefreshGainPotency(
-            BardDotValuation.TicksLeft(state.CausticRemainingMs, maxTicks), 0,
-            BardDamageModel.CurrentMultiplier(in state), state.CausticSnapshotMultiplier, 1f, maxTicks);
-    }
-
-    // 狂风蚀箭：不在 → 100 + 375 = 475（重新铺）；在 → 100 + 刷新增量（只按 25/跳算）。
-    private static float SnapshotStormbitePotency(in BardState state)
-    {
-        var maxTicks = TargetDotTicks(in state);
-        if (state.StormRemainingMs <= 0)
-            return BardJobFacts.StormbiteBasePotency
-                   + DotGain(state.StormRemainingMs, BardDotValuation.StormTickPotency, maxTicks);
-        return BardJobFacts.StormbiteBasePotency + BardDotValuation.RefreshGainPotency(
-            0, BardDotValuation.TicksLeft(state.StormRemainingMs, maxTicks),
-            BardDamageModel.CurrentMultiplier(in state), 1f, state.StormSnapshotMultiplier, maxTicks);
-    }
-
-    // 伶牙俐齿：本体 100 + 两条 DoT 各自的刷新增量（不在的那条不计刷新收益）。
-    private static float SnapshotIronJawsPotency(in BardState state)
-    {
-        var maxTicks = TargetDotTicks(in state);
-        return BardDotValuation.RefreshEquivalentPotency(
-            BardDotValuation.TicksLeft(state.CausticRemainingMs, maxTicks),
-            BardDotValuation.TicksLeft(state.StormRemainingMs, maxTicks),
-            BardDamageModel.CurrentMultiplier(in state),
-            state.CausticSnapshotMultiplier,
-            state.StormSnapshotMultiplier,
-            maxTicks);
     }
 
     // 威胁强度：Boss 读条（读到 5 秒内）压过一切；队伍/自身低血是次一级信号。

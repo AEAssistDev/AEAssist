@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+using AEAssist.ACR.BardAI;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -74,7 +75,6 @@ internal static class RatioCommand
         }
 
         var corpus = options.InputPath ?? Path.Combine("artifacts", "fflogs");
-        var weights = GenomeLoader.LoadWeightsOrPrior(options);
         FightSchedules.LoadDirectory(TrainingWorld.SchedulesDirectory);
 
         var jobs = new List<(string Set, string Fight, FflogsReferenceSequence Parse, string ParseId)>();
@@ -90,7 +90,7 @@ internal static class RatioCommand
 
         Console.WriteLine(
             $"ratio sets={string.Join(",", options.Sets)} parses={jobs.Count} aiSeeds={firstSeed}:{firstSeed + seedCount} "
-            + $"weights={(options.WeightsPath ?? "(prior)")}");
+            + $"model={options.ModelPath ?? "(embedded)"}");
 
         var readings = new ParseReading[jobs.Count];
         Parallel.For(
@@ -117,7 +117,7 @@ internal static class RatioCommand
                         PerturbSeed = seed,
                     };
                     var perturbation = TrainingPerturbation.For(seed, scenario, schedule);
-                    var policy = BardPolicy.Create(episode.ToPolicyOptions(weights));
+                    var policy = BardPolicy.Create(episode.ToPolicyOptions());
                     var result = new BardEpisodeRunner(
                             policy, episode.OpenerPlanKey, episode.PullReady, gcdDurationMs: perturbation.GcdDurationMs)
                         .Run(episode, scenario);
@@ -132,7 +132,7 @@ internal static class RatioCommand
                     reference.TotalActions, reference.CompensatedPotency);
             });
 
-        return Report(options, readings, firstSeed, seedCount, weights);
+        return Report(options, readings, firstSeed, seedCount);
     }
 
     // 集名 → 副本：101/102 是 m1s/m2s，其余（reference、heldout-104）是林德布鲁姆。
@@ -141,7 +141,7 @@ internal static class RatioCommand
         : set.EndsWith("102", StringComparison.Ordinal) ? "m2s"
         : "lindwurm";
 
-    private static int Report(CliOptions options, ParseReading[] readings, int firstSeed, int seedCount, float[] weights)
+    private static int Report(CliOptions options, ParseReading[] readings, int firstSeed, int seedCount)
     {
         var inv = CultureInfo.InvariantCulture;
         var perFight = new List<object>();
@@ -218,7 +218,7 @@ internal static class RatioCommand
             var report = new
             {
                 tag = options.Tag ?? string.Empty,
-                weights = options.WeightsPath ?? "(prior)",
+                model = options.ModelPath ?? "(embedded)",
                 seeds = new { from = firstSeed, count = seedCount },
                 gate = Gate,
                 pooled = new
@@ -259,13 +259,13 @@ internal static class RatioCommand
         }
 
         if (options.OutputPath is { } resultsPath)
-            WriteScoreRows(resultsPath, readings, firstSeed, weights);
+            WriteScoreRows(resultsPath, readings, firstSeed);
 
         return 0;
     }
 
     // 为 `data score` 写两侧逐行结果；环境哈希取自冻结清单，缺清单（例如封存集）就不写，也不编一个。
-    private static void WriteScoreRows(string path, ParseReading[] readings, int firstSeed, float[] weights)
+    private static void WriteScoreRows(string path, ParseReading[] readings, int firstSeed)
     {
         if (!File.Exists(DefaultManifest))
         {
@@ -283,9 +283,9 @@ internal static class RatioCommand
             }
         }
 
+        // 模型哈希取自实际跑的那份位策略文本：换模型（`--model`）就该换哈希，与权重文件不再有关。
         var modelHash = Convert.ToHexString(SHA256.HashData(
-            Encoding.UTF8.GetBytes(string.Join(",", weights.Select(w => w.ToString("R", CultureInfo.InvariantCulture))))))[..16]
-            .ToLowerInvariant();
+            Encoding.UTF8.GetBytes(DirectivePolicyResource.ReadText())))[..16].ToLowerInvariant();
         var builder = new StringBuilder();
         var skipped = 0;
         foreach (var r in readings)

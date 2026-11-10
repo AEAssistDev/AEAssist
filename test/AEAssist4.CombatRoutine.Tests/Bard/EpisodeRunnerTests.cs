@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -23,16 +23,13 @@ public class EpisodeRunnerTests
         CliOptions.Parse(["trace", "--schedule=lindwurm"]);
     }
 
-    // 先验基因组也是一份合法策略：这里量的是"可复现/隔离"，不是策略好坏。
-    private static readonly float[] ZeroWeights = BardTuning.Prior.ToWeights();
-
     [Fact]
     public void TheSameSeedRunsBitIdentical()
     {
         var options = new EpisodeRunOptions(10_001, EpisodeSplit.Validation, new EpisodeOptions(DurationMs: 4_000));
 
-        var first = EpisodeSuite.Run(options, ZeroWeights);
-        var second = EpisodeSuite.Run(options, ZeroWeights);
+        var first = EpisodeSuite.Run(options);
+        var second = EpisodeSuite.Run(options);
 
         Assert.Equal(first.Episode.ExpectedDamage, second.Episode.ExpectedDamage);
         Assert.Equal(first.Episode.TotalPotency, second.Episode.TotalPotency);
@@ -69,7 +66,7 @@ public class EpisodeRunnerTests
         Assert.False(EpisodeSplits.IsTuningAllowed(EpisodeSplit.Stress));
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            EpisodeSuite.RunRange(20_000, 20_001, new EpisodeOptions(DurationMs: 2_000), ZeroWeights, tuning: true));
+            EpisodeSuite.RunRange(20_000, 20_001, new EpisodeOptions(DurationMs: 2_000), tuning: true));
         Assert.Contains("sealed", exception.Message);
     }
 
@@ -78,7 +75,7 @@ public class EpisodeRunnerTests
     {
         var options = new EpisodeRunOptions(10_001, EpisodeSplit.Train, new EpisodeOptions(DurationMs: 2_000));
 
-        Assert.Throws<ArgumentException>(() => EpisodeSuite.Run(options, ZeroWeights));
+        Assert.Throws<ArgumentException>(() => EpisodeSuite.Run(options));
     }
 
     [Fact]
@@ -143,8 +140,7 @@ public class EpisodeRunnerTests
         try
         {
             EpisodeSuite.Run(
-                new EpisodeRunOptions(10_002, EpisodeSplit.Validation, new EpisodeOptions(DurationMs: 3_000), path),
-                ZeroWeights);
+                new EpisodeRunOptions(10_002, EpisodeSplit.Validation, new EpisodeOptions(DurationMs: 3_000), path));
 
             var lines = File.ReadAllLines(path);
             Assert.True(lines.Length >= 2, $"expected start+end, got {lines.Length}");
@@ -292,16 +288,15 @@ public class EpisodeRunnerTests
         var episode = new EpisodeOptions(
             DurationMs: 150_000,
             OpenerPlanKey: BardAiRotationEntry.OpenerPlanKey("3g100"));
-        var weights = BardTuning.Prior.ToWeights();
 
-        var first = new BardEpisodeRunner(BardPolicy.Create(weights), episode.OpenerPlanKey).Run(episode, scenario);
-        var second = new BardEpisodeRunner(BardPolicy.Create(weights), episode.OpenerPlanKey).Run(episode, scenario);
+        var first = new BardEpisodeRunner(BardPolicy.Create(), episode.OpenerPlanKey).Run(episode, scenario);
+        var second = new BardEpisodeRunner(BardPolicy.Create(), episode.OpenerPlanKey).Run(episode, scenario);
         Assert.Equal(first.Summary(), second.Summary());
         Assert.Equal(first.ObjectiveValue, second.ObjectiveValue);
 
         // 同一场只换运气剖面，目标必须分开：脚本真的接进了推演（否则这条会逐位相同）。
         var optimistic = scenario with { ProcScript = EpisodeScenarios.LuckProfiles[2] };
-        var different = new BardEpisodeRunner(BardPolicy.Create(weights), episode.OpenerPlanKey).Run(episode, optimistic);
+        var different = new BardEpisodeRunner(BardPolicy.Create(), episode.OpenerPlanKey).Run(episode, optimistic);
         Assert.NotEqual(first.ObjectiveValue, different.ObjectiveValue);
     }
 

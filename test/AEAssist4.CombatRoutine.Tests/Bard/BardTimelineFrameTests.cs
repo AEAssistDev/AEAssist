@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -30,7 +30,7 @@ public sealed class BardTimelineFrameTests
 
     private static ArmRun Run(bool feedTimeline)
     {
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         // 不请求起手 plan：起手那一整套会把前 15 秒的动作钉死，掩盖时间轴的影响面。
         var runner = new BardEpisodeRunner(policy, openerPlanKey: null);
         var schedule = WindowAhead();

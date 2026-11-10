@@ -54,8 +54,8 @@ public static class BardActions
     /// </para>
     /// <para>
     /// 若将来要重新评估（例如某个副本里减速真的能换出一发输出），把它加进 <see cref="Defs"/>
-    /// 与 <see cref="BardAction"/> 末尾，同时改 <see cref="SlotCapacity"/>——注意那会改变权重数组
-    /// 的形状，`BardTuning` 与 bundle schema 都要一起改。
+    /// 与 <see cref="BardAction"/> 末尾，同时改 <see cref="SlotCapacity"/>——注意那会改变候选表
+    /// 的形状，`BardCandidates` 的缓冲容量要一起改。
     /// </para>
     /// </summary>
     public static readonly uint[] DeliberatelyExcludedActionIds = [112u, 7551u, 7553u, 7554u, 7557u];

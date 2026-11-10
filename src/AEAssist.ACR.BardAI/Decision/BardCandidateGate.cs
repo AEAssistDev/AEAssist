@@ -18,7 +18,7 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// <item>目标投影：<see cref="PickSecondaryTarget"/> 挑第二个焦点，<see cref="ProjectTargetState"/>
 /// 把一帧状态换成"以这个目标为准"的那一份。</item>
 /// </list>
-/// 打分在 `BardDamageModel`，候选面输出在决策循环里。
+/// 打分在 `BardExpectedGain`，候选面输出在决策循环里。
 /// </summary>
 internal static class BardCandidateGate
 {
@@ -26,8 +26,8 @@ internal static class BardCandidateGate
     /// 动作 mask：**只剩"能不能用"与"玩家要不要用"**。
     /// `view.Ready` 已包含等级 / 复唱 / 射程 / `PreconditionsMet`（后者才是"诗心够了没、proc 在不在"
     /// 这类**能不能放**的事实，见 `test/AEAssist4.Simulation/SimulatedCombatWorld.Action.cs:31`）。
-    /// 除此之外**一条战术判据都不留**：防御技、爆发时机、诗心层数、伶牙俐齿的到期/快照、换歌时机、
-    /// AoE 命中数——全部由 <see cref="BardObservation.ExpectedPotency"/> 定价。
+    /// 除此之外**这条判据只管"能不能用"**：防御技、爆发时机、诗心层数、伶牙俐齿的到期/快照、换歌时机这些
+    /// 战术判断不在这里，它们在 <see cref="GreedyCandidates"/> 的候选域门与 <see cref="BardExpectedGain"/> 的收益算术里。
     /// 为什么不能靠 mask 兜底：mask 是"人写的硬规则"，它让模型永远学不到"这一发现在不划算"——
     /// 一旦估值与掩码打架，读数就看不出是哪一边错了（把 PP / 伶牙俐齿 / 歌轴写进 mask 就会这样把它们冻住）。
     /// </summary>

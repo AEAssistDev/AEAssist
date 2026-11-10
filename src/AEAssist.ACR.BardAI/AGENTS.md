@@ -2,12 +2,12 @@
 
 产物 `Output/ACR/AEAssist.ACR.BardAI/AEAssist.ACR.BardAI.dll`；`RotationId = "ai.bard"`，100 级。最多 2 个 `focus` 目标（对称、只互相续 DoT），>2 时主目标 + AoE；快死目标不刷，DoT 黑名单按时间轴 `data_id` 屏蔽；支持死亡恢复；不做移动与低等级链。见 [`docs/ai-acr/README.md`](../../docs/ai-acr/README.md)。
 
-决策分两层：**L1 贪心执行层**按精确即时收益在合法候选里选当前最值的一个动作与目标；**L2 指挥层**只输出 10 个二值位（Fire 组直接触发、Release 组放行/Hold），不选动作。
+决策分两层：**L1 贪心执行层**按精确即时收益在合法候选里选当前最值的一个动作与目标；**L2 指挥层**只输出 12 个二值位（Fire 组直接触发、Release 组放行/Hold），不选动作。
 
 ## 目录
 
 - `Runtime/` — 一帧事实、跨帧记忆、恢复、执行与编排（含 `BardTwoLayerResolver`）。
-- `Valuation/` — 职业动作目录、伤害 / DoT / 歌 / 窗估值、参数集。
+- `Valuation/` — 职业动作目录、伤害 / DoT / 歌估值。
 - `Decision/` — L1 贪心（收益、候选、执行器）、L2 指令（位图、组表、判定、映射）、学习面（特征与位策略）与安全 / 防御规则。
 - `Diagnostics/` — 只读诊断面与提交测量接缝。
 - `Bard/` — 诗人职业共用规划：规划内核、机制与事实表、起手 / 序列类型。
@@ -44,15 +44,15 @@
 - 约束重建：`BardConstraintSource.ContributeMerged` 原子替换，`Owns` 按精确来源四档判定，避免误删时间轴等生产者。
 - 段数与档位威力：奖励模型同时乘以段数（`HitsOf`）与档位威力（`PotencyOf`），且必须有消费者端断言覆盖。
 
-## 基因组
+## 没有基因组
 
-`BardTuning` 是 10 维可训参数集，`BardPolicy.Create(float[])` 只接受 10 维。`FromWeights` / `ToWeights` 强制 10 维往返，字段与动作序号只追加、不重排。
+生产侧没有可调参数集：`BardPolicy.Create` 只收 `BardPolicyOptions`（控制层、约束集、时间轴、L2 模型）。唯一的学习产物是 L2 的 `DirectiveNet`（`Resources/directive-policy.txt`），动作序号 `BardAction` 只追加、不重排。
 
 ## 约定
 
 1. 包不读文件、不读时钟、不持有 frame；评测只用回调期帧。
 2. `BardJobFacts` 为职业事实唯一源。
-3. 一起改：`BardTuning` 顺序/校验、`BardAction` 序号（均 append-only）、`BardDirectiveGroup` 与位表。
+3. 一起改：`BardAction` 序号（append-only）、`BardDirectiveGroup` 与位表、`DirectiveFeatures` 的维度。
 4. 设置读错抛 `SettingAccessException`；新增控件/热键必须补齐两份 loc。
 5. 命名空间按层：`AEAssist.ACR.BardAI.{Runtime,Valuation,Decision,Diagnostics}`；职业共用规划在 `AEAssist.ACR.BardAI.Bard`。
 
@@ -62,7 +62,6 @@
 - `Runtime/BardPolicyOptions.cs` — 策略装配入口纯值结构。
 - `Runtime/BardTwoLayerResolver.cs` — 两层执行面：刷新、投影、约束、安全层、织入预算、位策略与提交。
 - `Runtime/BardStateProjector.cs` — world → `PlannerState` 的唯一投影入口。
-- `Valuation/BardTuning.cs` — 10 维可训参数集。
 - `Decision/BardExpectedGain.cs` — L1 的精确即时收益算术。
 - `Decision/GreedyCandidates.cs` — 候选域（车道、位过滤、覆盖数、合法性，以及起手期望 / 诗心层数两道形状门）。
 - `Decision/GreedyExecutor.cs` — 选择与并列规则（资源存续依赖偏序 → Fire 优先 → 最大 Gain → 目录序号小者）。
@@ -74,7 +73,7 @@
 - `Decision/BardDirective.cs` — 12 位指令位图与掩码。
 - `Decision/BardDirectiveGroups.cs` — 组表（Fire 组 / Release 组与动作映射）。
 - `Decision/DirectiveFeatures.cs` — 55 维特征（42 状态 + 13 Gain）。
-- `Decision/DirectiveNet.cs` — 10 头线性位策略与纯文本权重往返。
+- `Decision/DirectiveNet.cs` — 12 头线性位策略与纯文本权重往返。
 - `Decision/BardSafetyPolicy.cs` — 安全层规则（用户设置驱动，不参与训练）。
 - `Decision/BardDefensiveRules.cs` — 防御类零威力 oGCD 的硬性触发规则（血量阈值，不参与训练）。
 - `Diagnostics/BardDiagnostics.cs` — 只读诊断面与提交测量接缝。

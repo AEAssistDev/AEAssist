@@ -72,7 +72,7 @@
 
 - 资源门：Apex、Pitch Perfect、Heartbreak、Iron Jaws 续期。
 - 窗口门：Apex/Blast/Resonant/Heartbreak/Rain 在窗口前 `ReserveHorizonMs` 内不进候选域。
-- 参数（先常量，后 `BardTuning`/独立 `BardHoldSettings`）：`ReserveHorizonMs`、`ApexMinSoulVoice`、`PitchPerfectMinStacks`、`HeartbreakReserve`、`IronJawsHoldMs`、`EncoreHoldMs`、`OverflowBudgetPotencyPer10Min`。
+- 参数（先常量，后独立 `BardHoldSettings`）：`ReserveHorizonMs`、`ApexMinSoulVoice`、`PitchPerfectMinStacks`、`HeartbreakReserve`、`IronJawsHoldMs`、`EncoreHoldMs`、`OverflowBudgetPotencyPer10Min`。
 - 每条门都要有：on/off、teacher-only、sunset 三个开关；默认关闭新门时行为逐位不变。
 
 ### 第 3 层：价值（最终解）

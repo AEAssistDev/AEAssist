@@ -29,11 +29,9 @@ public readonly record struct EpisodeSuiteResult(
 /// </summary>
 public static class EpisodeSuite
 {
-    /// <summary>跑一个 seed。`weights` 与 `policy` 二选一（给了 policy 就复用它的对象）。</summary>
-    public static EpisodeSuiteResult Run(EpisodeRunOptions options, float[]? weights = null, BardPolicy? policy = null)
+    /// <summary>跑一个 seed。给了 `policy` 就复用它的对象，否则按 `EpisodeOptions` 现装一份。</summary>
+    public static EpisodeSuiteResult Run(EpisodeRunOptions options, BardPolicy? policy = null)
     {
-        if (weights is null && policy is null)
-            throw new ArgumentException("EpisodeSuite.Run needs either weights or a policy.", nameof(weights));
 
         var split = EpisodeSplits.Of(options.Seed);
         if (options.Split != split)
@@ -43,7 +41,7 @@ public static class EpisodeSuite
         }
 
         var scenario = EpisodeScenarios.ForSeed(options.Seed, options.Episode.DurationMs);
-        var chosen = policy ?? BardPolicy.Create(options.Episode.ToPolicyOptions(weights));
+        var chosen = policy ?? BardPolicy.Create(options.Episode.ToPolicyOptions());
         // 扰动的 GCD 余量在建世界之前就要落地（rolling 跑道会按这个值铺第一发 GCD 的复唱）；
         // `BardEpisodeRunner.Run` 再用同一个纯函数补齐 DoT 相位 / 队友窗 / 目标寿命。
         // 不开扰动时这里是 null，一行都不走。
@@ -68,11 +66,9 @@ public static class EpisodeSuite
         int fromSeed,
         int toSeedExclusive,
         EpisodeOptions episode,
-        float[] weights,
         string? tracePath = null,
         bool tuning = false)
     {
-        ArgumentNullException.ThrowIfNull(weights);
         if (toSeedExclusive <= fromSeed)
             throw new ArgumentOutOfRangeException(nameof(toSeedExclusive));
         if (tracePath is not null && toSeedExclusive - fromSeed > 1)
@@ -88,7 +84,7 @@ public static class EpisodeSuite
                     $"Split {split} is sealed for tuning; seed {seed} cannot be used to train or tune.");
             }
 
-            results.Add(Run(new EpisodeRunOptions(seed, split, episode, tracePath), weights));
+            results.Add(Run(new EpisodeRunOptions(seed, split, episode, tracePath)));
         }
 
         return [.. results];

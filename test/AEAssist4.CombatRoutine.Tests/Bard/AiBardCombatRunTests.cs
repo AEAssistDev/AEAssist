@@ -28,7 +28,7 @@ public sealed class AiBardCombatRunTests
     // 理由必须留档，不许下次悄悄改回来。
     //
     // 选招只有一个 owner：`BardPlanningKernel` + `PlanDeadlineSearch`，估值是 `BardRewardModel` 的
-    // 手写闭式（`grep BardTuning|Weights src/AEAssist4.CombatRoutine.Ai/Planning src/AEAssist.ACR.BardAI/Bard` = 0 命中）。
+    // 手写闭式（`grep -i weight src/AEAssist4.CombatRoutine.Ai/Planning src/AEAssist.ACR.BardAI/Bard` = 0 命中）。
     // 奖励模型里根本不存在训练权重，它不是"同一套打分换了个执行器"。
     //
     // 读数 19 415 potency / 21 782 damage；差额来自两处已知且已定位的质量缺口，不是搜索没跑起来：

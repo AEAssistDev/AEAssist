@@ -226,9 +226,8 @@ public class ReferenceSuiteTests
         var scenarios = EvalCommand.ResolveSuite(options, "selection");
         var lindwurm = scenarios.Single(scenario => scenario.Name == "lindwurm");
 
-        var weights = GenomeLoader.LoadWeightsOrPrior(options);
         var episode = GenomeLoader.WithProcScript(options.Episode, GenomeLoader.LoadProcScript(options));
-        var result = EpisodeEvaluation.Evaluate(weights, episode, lindwurm);
+        var result = EpisodeEvaluation.Evaluate(episode, lindwurm);
 
         var reference = FflogsTop20.PotencyPer120s("lindwurm");
         var ours = result.TotalPotency * 120_000d / Math.Max(1, result.ActiveMs);

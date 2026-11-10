@@ -27,8 +27,9 @@ public sealed class BardAiRotationEntry
     private TimelineSchedule? _timelineSchedule;
     private IGameLogHost? _timelineLog;
 
-    /// <summary>按给定权重构造策略（训练器用这个入口，保证与生产同一份实现）。</summary>
-    public static BardPolicy CreatePolicy(float[] weights) => BardPolicy.Create(weights);
+    /// <summary>按给定控制状态构造策略（训练器用这个入口，保证与生产同一份实现）。</summary>
+    public static BardPolicy CreatePolicy(BardControl? control = null) => BardPolicy.Create(
+        new BardPolicyOptions { Control = control });
 
     /// <summary>
     /// 本包声明的起手 plan 集合（与生产 `Create` 里 `.Plans(...)` 的同一份数据）。
@@ -108,7 +109,6 @@ public sealed class BardAiRotationEntry
         _timelineSchedule = _timelineSource?.Current;
         BardPolicyOptions options = new()
         {
-            Tuning = BardTuning.Prior,
             Control = control,
             Timeline = BardTimelineAdapter.From(_timelineSchedule),
             // **约束链的生产端**：包在运行期持有并发一份规划器约束集。

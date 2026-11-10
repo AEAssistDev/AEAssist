@@ -44,7 +44,7 @@ public sealed class BardAiPackageEntry : IRoutinePackage, ICombatRoutinePackageH
     /// 见 <see cref="DirectivePolicyResource"/> 的说明。
     /// </para>
     /// <para>
-    /// 装配只装载 L2 的十位策略（嵌入 `directive-policy.txt`，与离线训练产物逐字节相同）。
+    /// 装配只装载 L2 的十二位策略（嵌入 `directive-policy.txt`，与离线训练产物逐字节相同）。
     /// </para>
     /// </summary>
     public Rotation CreateRotation(RotationId rotationId)

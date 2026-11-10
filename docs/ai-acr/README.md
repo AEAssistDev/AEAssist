@@ -2,7 +2,7 @@
 
 > 代码行号会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 现行形态：L1 精确收益贪心 + L2 十位二值指挥。当下形状的入口是 [decision-path.md](decision-path.md)。负结果文档里描述束搜索、规划器桥、窗口规划与 oGCD 档位的段落是已排除方向，不描述当下代码。
+> 现行形态：L1 精确收益贪心 + L2 十二位二值指挥。当下形状的入口是 [decision-path.md](decision-path.md)。负结果文档里描述束搜索、规划器桥、窗口规划与 oGCD 档位的段落是已排除方向，不描述当下代码。
 
 
 # AI 诗人 ACR 文档索引
@@ -42,7 +42,7 @@
 | [overview.md](overview.md) | 范围、非目标、一帧流程图、名词表 | 这个包做什么、不做啥、一帧里谁先谁后 |
 | [decision-path.md](decision-path.md) | 目标模块、判据归属、不变量 | 一条判据写在哪、为什么在那层 |
 | [valuation.md](valuation.md) | 伤害 / DoT / 歌 / 窗的公式、单位、边界 | 这个数怎么来的、单位是什么 |
-| [tuning.md](tuning.md) | `BardTuning` 字段表、训练命令、门禁、安全参数例外 | 哪些数能训、怎么训、什么算过 |
+| [tuning.md](tuning.md) | 唯一可训的 L2 位策略、训练命令、门禁、安全参数例外 | 哪些数能训、怎么训、什么算过 |
 | [targets-and-timeline.md](targets-and-timeline.md) | 目标模型、寿命估计、黑名单、时间轴消费 | 策略眼里的目标与环境是什么 |
 | [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
@@ -67,12 +67,12 @@
 | 效用函数的形式与五项组成 | [utility-model.md](utility-model.md)「效用函数的形式」 | 计划与目标架构只给链接 |
 | 负结果的「否定 / 未否定」对照 | [utility-model.md](utility-model.md)「负结果的正确读法」 | [negative-results.md](negative-results.md) 只留问题 / 方法 / 结果 / 结论 |
 | 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md`、计划文档只给链接 |
-| 团辅权重 θ | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 θ |
-| DoT 倍率比阈值 R | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 R |
-| 开窗死区 D | [tuning.md](tuning.md) 参数表 | `valuation.md` 只用符号 D |
+| 团辅权重 θ | 已随十维基因组删除 | `valuation.md` 不再引用 |
+| DoT 倍率比阈值 R | 已随十维基因组删除 | `valuation.md` 用 `BardDotRefreshGate` 的净威力账 |
+| 开窗死区 D | 已随十维基因组删除 | `valuation.md` 不再引用 |
 | 基线读数 | [readings.md](readings.md) | 其它文档只给链接；Negative-results 只抄被否决方向的对照读数 |
 
-生产基因组是 `BardTuning`（10 维）；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）不在代码中。排除理由与读数见 [negative-results.md](negative-results.md)。
+生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）与十维基因组都不在代码中。排除理由与读数见 [negative-results.md](negative-results.md)。
 
 ## 事实形式
 

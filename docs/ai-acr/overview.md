@@ -2,7 +2,7 @@
 
 > 代码行号锚定两层架构的当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 本文写**当下**的形态：L1 精确收益贪心 + L2 十位二值指挥。
+> 本文写**当下**的形态：L1 精确收益贪心 + L2 十二位二值指挥。
 
 # 范围与非目标
 
@@ -62,7 +62,7 @@
 | 尾声（Coda） | 三首歌各给一种，光明神按种类数加伤 | `BardMechanics.CodaCountOf` |
 | 爆发窗 `t_w` | L2 的四个 Fire 组（Party / Finale / Song / BarragePotion）点亮后由 L1 落地 | `BardDirectiveGroups`、`DirectiveNet` |
 | 位（Directive） | 十个二值开关：四个 Fire 组 + 六个 Release 组 | `Decision/BardDirective.cs` |
-| 保底 / 兜底 | 没有时间轴或没有覆盖信息时仍能工作的固定值或固定序列 | `BardSongSchedule` 的固定表（见 [valuation.md](valuation.md)） |
+| 保底 / 兜底 | 没有时间轴或没有覆盖信息时仍能工作的固定值或固定序列 | `BardSongCycle` 的 43 / 43 / 34 周期表（见 [valuation.md](valuation.md)） |
 | DoT 黑名单 | 时间轴声明「不可施加 DoT」的 `dataId`；硬约束 | `BardTimeline.IsDotBlacklisted`、`BardStateProjector` |
 | 候选资格 | 只决定「现在能不能进候选」，不改估值 | `GreedyCandidates.Collect`（`kernel.IsLegal` + 位 + 时间轴窗禁 + 换歌门） |
 | 安全冗余 | 用户可调的提前量，不是收益参数 | `BardSafetyPolicy.DefaultIronJawsSafetyMs`（判据 `BardSafetyPolicy.TryGetForcedRefresh`）、`BardAiSettings` 的 `iron_jaws_safety` |

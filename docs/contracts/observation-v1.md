@@ -43,7 +43,7 @@
 ## 消费者
 
 - 策略：`BardPolicy` 读 `State`/`View`；支援窗口的两个字段仍在 `BardState` 上，但意图/状态特征层已删除，
-  不再进任何权重布局。基因组是 10 维 `BardTuning`。
+  不再进任何权重布局；生产侧没有基因组。
 - 训练器：`EpisodeSuite` 的轨迹从帧侧记录；这两个字段只进诊断快照，不进权重布局。
 - 测试：`DecisionObservationTests` 钉上述投影；`PauseLinearizationTests` 钉"暂停只关新提交"。
 

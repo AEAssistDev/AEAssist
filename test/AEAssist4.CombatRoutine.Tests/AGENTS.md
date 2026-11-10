@@ -12,7 +12,6 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 - `Contracts/` — 契约反射快照、ABI 边界、发布器故障、21 职业量谱映射
 - `Dataset/` — 训练器 `Dataset/` 与 `Fflogs/` 的跨层门禁
 - `DocsNets/` — 五条文档/规格网
-- `Export/` — `PolicyBundle` 的可拒绝性
 - `Fixtures/` — 共用夹具（`internal`，两处以上才搬）
 - `Harness/` — 无头夹具与替身（`HeadlessCombatHarness` 一族）
 - `Hosting/` — 线程、每帧管线、宿主服务面、时间轴解释器

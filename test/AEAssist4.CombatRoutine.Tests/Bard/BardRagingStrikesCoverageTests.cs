@@ -56,7 +56,7 @@ public class BardRagingStrikesCoverageTests
     private static EpisodeResult RunAi()
     {
         // 与 `BardAiOpenerCadenceTests` 同一条跑道：训练器世界 + 生产调度器 + 3G100。
-        var runner = new BardEpisodeRunner(BardPolicy.Create(BardTuning.Prior), "opener.3g100");
+        var runner = new BardEpisodeRunner(BardPolicy.Create(), "opener.3g100");
         return runner.Run(
             new EpisodeOptions(DurationMs: DurationMs),
             new EpisodeScenario("free-30s", DurationMs: DurationMs));

@@ -7,10 +7,9 @@ using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist.ACR.BardAI.Runtime;
 
-/// <summary>单个动作在这一帧的时变事实（可用性、CD、充能、按当前状态估出的期望威力）。</summary>
+/// <summary>单个动作在这一帧的时变事实（可用性、复唱、充能、射程）。</summary>
 public readonly record struct BardActionView(
     bool Ready,
-    float Potency,
     float CooldownRemainingMs,
     byte Charges,
     byte MaxCharges,

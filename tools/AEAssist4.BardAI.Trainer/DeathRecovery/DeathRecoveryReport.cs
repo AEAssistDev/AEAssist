@@ -28,7 +28,7 @@ internal static class DeathRecoveryReport
 
     /// <summary>整份 markdown（控制台直接打印它，`report.md` 落盘同一份文本）。</summary>
     internal static string BuildMarkdown(
-        IReadOnlyList<DeathRecoveryCell> cells, string commandLine, string weightsLabel, int deathWindowMs)
+        IReadOnlyList<DeathRecoveryCell> cells, string commandLine, int deathWindowMs)
     {
         var summaries = Summaries(cells);
         var skipped = cells.Where(cell => cell.Skipped).ToArray();
@@ -37,7 +37,6 @@ internal static class DeathRecoveryReport
         builder.AppendLine("# Death recovery matrix (P2.5)");
         builder.AppendLine();
         builder.AppendLine($"- command: `{commandLine}`");
-        builder.AppendLine($"- weights: `{weightsLabel}`");
         builder.AppendLine($"- death window: {deathWindowMs}ms; recovery window: 30000ms from the resurrection edge");
         builder.AppendLine(
             $"- gates: recovery completed within {DeathScheduleFactory.RecoveryBudgetMs}ms of resurrection; "
@@ -126,20 +125,20 @@ internal static class DeathRecoveryReport
 
     /// <summary>写 `report.md` + `report.json`（目录不存在就建；两个文件都覆盖写）。</summary>
     internal static void WriteFiles(
-        IReadOnlyList<DeathRecoveryCell> cells, string directory, string commandLine, string weightsLabel, int deathWindowMs)
+        IReadOnlyList<DeathRecoveryCell> cells, string directory, string commandLine, int deathWindowMs)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         var fullDirectory = Path.GetFullPath(directory);
         Directory.CreateDirectory(fullDirectory);
         File.WriteAllText(
             Path.Combine(fullDirectory, MarkdownFileName),
-            BuildMarkdown(cells, commandLine, weightsLabel, deathWindowMs));
-        File.WriteAllText(Path.Combine(fullDirectory, JsonFileName), BuildJson(cells, commandLine, weightsLabel, deathWindowMs));
+            BuildMarkdown(cells, commandLine, deathWindowMs));
+        File.WriteAllText(Path.Combine(fullDirectory, JsonFileName), BuildJson(cells, commandLine, deathWindowMs));
     }
 
     /// <summary>整份 JSON：格子逐条 + 逐 boss/相位汇总 + 跳过/失败清单（键序固定，重复运行逐位相同）。</summary>
     internal static string BuildJson(
-        IReadOnlyList<DeathRecoveryCell> cells, string commandLine, string weightsLabel, int deathWindowMs)
+        IReadOnlyList<DeathRecoveryCell> cells, string commandLine, int deathWindowMs)
     {
         var summaries = Summaries(cells);
         var skipped = cells.Where(cell => cell.Skipped).ToArray();
@@ -147,7 +146,6 @@ internal static class DeathRecoveryReport
         var payload = new Dictionary<string, object?>
         {
             ["command"] = commandLine,
-            ["weights"] = weightsLabel,
             ["deathWindowMs"] = deathWindowMs,
             ["recoveryWindowMs"] = DeathScheduleFactory.RecoveryWindowMs,
             ["recoveryBudgetMs"] = DeathScheduleFactory.RecoveryBudgetMs,

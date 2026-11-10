@@ -322,7 +322,7 @@ internal static class TwoLayerShadowCommand
     private static IReadOnlyList<string> Deviations() =>
     [
         "两侧都不声明起手 plan（与生产 BardAiRotationEntry 同形：它没有 .Plans(...)）。",
-        "新链的 L2 读 --model 指定的蒸馏位策略；旧链读先验参数集（BardTuning.Prior）。",
+        "新链的 L2 读 --model 指定的蒸馏位策略；旧链没有可调参数集。",
         "木桩与三个受限场景都跑完整时长；时间轴场景不在本命令里（影子对照只判循环形状）。",
         "目标值只报不判：判据是 GCD 发数与 DoT 威力的相对差 ≤ 5%。",
         "防御类 oGCD（troubadour / natures-minne / wardens-paean / second-wind / arms-length）"

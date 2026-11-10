@@ -65,28 +65,29 @@ ResourceDelta = (之前 SV < 80 且之后拿到 blast-ready) ? DirectRewardOf(�
 - SV 低于 20（打不出去）或本就有 blast-ready 时不重复计价。
 - 缺这一段时爆裂箭永远出不来（实测 0 发，参考 8 发）；补上后 held-out `R` 从 0.9681 抬到 **1.0323**。
 
-# 战歌覆盖
+# 战歌
+
+歌的价值分两笔算，都在 `BardSongValue.Delta(before, after)` 里，它由 L1 的 `BardExpectedGain.Of` 调：
 
 ```text
-CoverageValue(song, ms) = GcdSlots(ms) × 220 × M × (1 + gain(song))
-CoveragePerSecond(song) = 220 × 1000 / 2500 × M × (1 + gain(song))
-SwitchValue(target)     = CoverageValue(target, 45s) − CoverageValue(current, 剩余) − 45s 的基准
+Delta = Of(afterSong, after) − Of(beforeSong, before) + SwitchStockDelta(beforeSong, afterSong, before)
+SwitchStockDelta = −PitchPerfectPotency(repertoire) + MuseGrantPotency(beforeSong, afterSong, repertoire)
 ```
 
-- 实现：`BardSongCoverage.CoverageValue/CoveragePerSecond/SwitchValue`。
-- 歌时长 45 秒 = 18 个 GCD（`BardSongCoverage.SongDurationMs`）。
-- 三首歌的相对增益只有状态表那三条：贤者 +1 %、放浪神 +0.784 %、军神 +0.75 %（`BardSongCoverage.RelativeGain` 的注释与分支）。
-- 切歌时刻 **43 / 43 / 34 秒**（120 秒周期）：`BardSongSchedule.WanderersCutMs/MagesCutMs/ArmysCutMs`；提前量 = 45 秒 − 目标时长（放浪神 / 贤者 2 秒，军神 11 秒，`BardSongSchedule.CutLeadMs`）；固定循环放浪神 → 贤者 → 军神（`BardSongSchedule.Next`）。
-- **两层的用法**：这张表只用于**换歌门的结构判断**（`BardSongCutGate.ShouldOffer`，在候选域里拦掉"提前切会白烧剩余覆盖"的那一发）；"到点之后唱不唱"由 L1 的歌价值（`BardSongValue.Delta`）与 L2 的三个歌位共同决定；位全灭时歌也照唱（`GreedyCandidates` 的歌豁免）。实测没有这道门时每 **21.3 秒**切一次歌，三首烧完会有 40 秒完全无歌。
-- 边界：军神的诗心 4 %/层 GCD 加速在本通道里不建模，GCD 只有 2 500 ms 一档。
+- `Of(song, state)`（`BardSongValue.Of`）只给**正在唱的那一首**的存量价值：剩余拍数 × 每拍价值。换歌不会把旧歌的拍数带过来，所以不在唱就返回 0。
+- `PerTick(song, state)`（`BardSongValue.PerTick`）是每拍价值：灵魂之声 `5 × 7 = 35` 威力，加歌的专属项——放浪神给完美音调的**边际**档位（1/2/3 层 = 100/220/360 的差，满层为 0）、军神给 3 秒的 4 %/层加速、贤者给 7.5 秒碎心箭组复唱缩减；乘 `ProcPermille / 1000`（每 3 秒一次判定）。
+- `SwitchStockDelta` 是**换歌清空诗心**的唯一一处算术（`BardSongValue.SwitchStockDelta`）：`repertoire > 0` 时把没打出去的诗心按 `BardDamageModel.PitchPerfectPotency`（1/2/≥3 = 100/220/360）折成损失，再补上军神→贤者/放浪神时 `MuseGrantPotency` 给的加速。歌自然到期（`beforeRemaining <= 0`）时不收这笔清仓费。
+- 这条损失同时是 L1 依赖偏序（`Decision/ResourceDependency.cs`）的判据来源：常规胜者是换歌、且本格还剩 ≥2 发织入槽时，诗心出口先于那一发换歌。
+- 歌什么时候允许切是**域**问题：`BardSongCutGate.ShouldOffer`（提前量 `WeaveLeadMs = 800`）判此刻切会不会白烧剩余覆盖，`BardSongCycle.CutLeadMs` 给三首各自的提前量。三首长度 `43 / 43 / 34` 秒由 `BardSongCycle.LayoutFor(cycleMs)` 从一个周期的长度推出来，时间轴给了相邻爆发窗起点时周期跟着变。
+- 边界：军神的 4 %/层加速只体现在 `PerTick` 的折算里，执行层仍按宿主给的 GCD 剩余走。
 
 # 爆发窗
 
 **两层没有开窗打分。** 开不开爆发由 L2 的四个 Fire 组决定（Party / Finale / Song / BarragePotion），L1 只在组点亮时按目录序号把动作打出去。所以：
 
-- 没有死区 `D`、没有门提前量、没有窗口候选枚举；`BardTuning` 的对应字段仍在，但两层不消费。
+- 没有死区 `D`、没有门提前量、没有窗口候选枚举。
 - 外部时间轴若声明"这段时间不要开爆发"，`GreedyCandidates.Collect` 直接把这几个动作从候选域里去掉（`PlannerState.BurstWindowKnown && !InBurstWindow`）。这条是**硬掩码**，不是估值。
-- 已删（2026-11-08，用户 m00065「非安全门交给 AI 学」）：`BardTwoLayerResolver.ApplyFireWatchdog` 的 20 秒看门狗（原 `FireWatchdogOverrides` 计数）。删后 Fire 组是否点亮完全由 L2 决定；`eval two-layer` 读数逐位不变，说明看门狗在离线场景里从未触发。
+- Fire 组是否点亮完全由 L2 决定；`BardTwoLayerResolver` 没有看门狗，超时不会替玩家补开。
 
 # 代码承认的近似
 

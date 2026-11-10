@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -8,7 +8,7 @@ namespace AEAssist.ACR.BardAI.Diagnostics;
 /// <summary>
 /// 只读诊断面：**oGCD 提交测量的接缝**。
 /// **只读、不改决策、不读时钟**：没有分数、没有 mask、没有跨帧决策状态，也不持有
-/// <see cref="BardPolicy"/> / <see cref="BardObservation"/> / <see cref="BardTuning"/>；
+/// <see cref="BardPolicy"/> / <see cref="BardObservation"/>；
 /// 帧事实与不可训参数都按参数传入。`BardPolicy` 持有一个实例并把公开读数原样转发，`Reset()` 按场清零。
 /// `SecondOgcd` 的落点报告**不在发布包里**：它挂在 <see cref="OgcdCommitObserver"/> 上，
 /// **生产恒记账；训练器挂 `OgcdCommitObserver`**（默认 `null` = 零开销）。

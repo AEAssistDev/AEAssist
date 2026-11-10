@@ -6,7 +6,7 @@ namespace AEAssist4.CombatRoutine.Ai;
 ///
 /// <para>
 /// 这些数是 FFXIV 侧的事实（GCD 2.5 s、歌 45 s / 120 s、DoT 3 s × 15 跳、各动作威力），不是策略参数：
-/// 可调项在 `src/AEAssist.ACR.BardAI/Valuation/BardTuning.cs` 与 `Valuation/BardValuation.cs`，不在这里。改本文件等于改职业事实，
+/// 两层没有可调项：L1 的算术是闭式的，L2 的模型是训练产物（`Resources/directive-policy.txt`），都不在这里。改本文件等于改职业事实，
 /// 必须同时核对 `docs/ffxiv-brd-pve.md` 的对应条目与世界的 `SimulatedActionSpec`。
 /// </para>
 /// <para>

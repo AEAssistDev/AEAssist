@@ -37,7 +37,6 @@ internal static class KpiCommand
 
         var procScript = GenomeLoader.LoadProcScript(options);
         GenomeLoader.ReportProcScript(options, procScript);
-        var weights = GenomeLoader.LoadWeightsOrPrior(options);
 
         // 允许 KPI 直接量一份候选 L2 模型：不用先替换嵌入资源再重编译。
         // 不给 --model 时 Net = null，仍用包里嵌入的那份（与生产一致）。
@@ -71,7 +70,7 @@ internal static class KpiCommand
         var reports = new List<BardKpiReport>(scenarios.Length);
         foreach (var scenario in scenarios)
         {
-            var result = EpisodeEvaluation.Evaluate(weights, episode, scenario, net: net);
+            var result = EpisodeEvaluation.Evaluate(episode, scenario, net: net);
             var report = BardKpiCalculator.Calculate(BardKpiInput.From(scenario, result));
             reports.Add(report);
             BardKpiTable.Print(report);

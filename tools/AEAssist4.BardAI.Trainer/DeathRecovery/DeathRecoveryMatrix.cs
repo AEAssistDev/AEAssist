@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -50,10 +50,6 @@ internal static class DeathRecoveryMatrix
     /// <summary>跑整个矩阵，打印 markdown、写报告，返回进程退出码（有任何失败格 = 1）。</summary>
     internal static int Run(CliOptions options)
     {
-        var weights = options.WeightsPath is { } path
-            ? GenomeLoader.LoadWeights(path)
-            : BardTuning.Prior.ToWeights();
-        var weightsLabel = options.WeightsPath ?? "<prior>";
 
         // boss 轴是数据文件：先注册再 Resolve（`CliOptions.Parse` 已经加载过一遍，这里幂等）。
         if (!Directory.Exists(TrainingWorld.SchedulesDirectory))
@@ -94,7 +90,7 @@ internal static class DeathRecoveryMatrix
                         continue;
                     }
 
-                    var cell = RunCell(weights, bossId, schedule, deathAtMs, deathWindowMs, targetCount);
+                    var cell = RunCell(bossId, schedule, deathAtMs, deathWindowMs, targetCount);
                     Console.WriteLine(
                         $"[{index}/{planned}] {bossId} deathMs={deathAtMs} targets={targetCount} "
                         + $"phase={cell.PhaseName} ratio={(cell.Ratio is { } value ? value.ToString("0.###", CultureInfo.InvariantCulture) : "n/a")} "
@@ -107,10 +103,10 @@ internal static class DeathRecoveryMatrix
         }
 
         Console.WriteLine();
-        Console.WriteLine(DeathRecoveryReport.BuildMarkdown(cells, options.CommandLine, weightsLabel, deathWindowMs));
+        Console.WriteLine(DeathRecoveryReport.BuildMarkdown(cells, options.CommandLine, deathWindowMs));
 
         var outputDirectory = options.OutputPath ?? DefaultOutputDirectory;
-        DeathRecoveryReport.WriteFiles(cells, outputDirectory, options.CommandLine, weightsLabel, deathWindowMs);
+        DeathRecoveryReport.WriteFiles(cells, outputDirectory, options.CommandLine, deathWindowMs);
 
         var run = cells.Count(cell => !cell.Skipped);
         var failed = cells.Count(cell => cell.Failed);
@@ -122,7 +118,7 @@ internal static class DeathRecoveryMatrix
 
     // 一格：死亡场 + 同口径无死亡基线。两场各自一份策略实例（策略的跨帧死亡状态不能串场）。
     private static DeathRecoveryCell RunCell(
-        float[] weights, string bossId, FightSchedule schedule, long deathAtMs, int deathWindowMs, int targetCount)
+        string bossId, FightSchedule schedule, long deathAtMs, int deathWindowMs, int targetCount)
     {
         var deathSchedule = DeathScheduleFactory.BuildDeath(schedule, deathAtMs, deathWindowMs, targetCount);
         var baselineSchedule = DeathScheduleFactory.BuildBaseline(schedule, targetCount);
@@ -133,13 +129,13 @@ internal static class DeathRecoveryMatrix
             [(resurrectedAtMs, resurrectedAtMs + DeathScheduleFactory.RecoveryWindowMs)];
         var opener = BardAiRotationEntry.OpenerPlanKey(OpenerName);
 
-        var policy = BardPolicy.Create(weights);
+        var policy = BardPolicy.Create();
         var result = new BardEpisodeRunner(policy, opener).Run(
             new EpisodeOptions(DurationMs: durationMs, Schedule: deathSchedule, WatchWindows: watchWindows),
             new EpisodeScenario("death-matrix"));
 
         var baseline = new BardEpisodeRunner(
-            BardPolicy.Create(weights), opener).Run(
+            BardPolicy.Create(), opener).Run(
             new EpisodeOptions(DurationMs: durationMs, Schedule: baselineSchedule, WatchWindows: watchWindows),
             new EpisodeScenario("death-matrix-baseline"));
 

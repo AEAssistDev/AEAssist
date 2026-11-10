@@ -6,7 +6,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 public static class LearnedLabelSyncPoint
 {
-    /// <summary>爆发窗口长度（毫秒），与 <c>BardWindowSchedule.DefaultWindowMs</c> 同值。</summary>
+    /// <summary>爆发窗口长度（毫秒），与 <c>DirectiveFeatures.PartyBuffDurationMs</c> 同值。</summary>
     public const long WindowMs = 20_000;
 
     /// <summary>窗口结束后的尾段（毫秒）。</summary>

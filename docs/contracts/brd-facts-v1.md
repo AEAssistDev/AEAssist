@@ -299,7 +299,7 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 # 不做什么
 
 - 不做价格与门槛：门槛见现行的 [brd-thresholds-v1.md](brd-thresholds-v1.md)；价格不在本契约范围内。
-- 不记录策略偏好、训练参数或 `BardTuning`：facts 是职业事实，不是可调项。
+- 不记录策略偏好或训练参数：facts 是职业事实，不是可调项。
 - 不搬 `BardPotencyScalings` / `BardLinearPotencyScalings` / `BardHitScalings` / `BardDamageModifiers` / `BardRateModifiers` / `BardGaugeRules` 这六张表（见「事实源范围」）。
 
 # 附录：B2 DoT 全局时钟复核报告（`brd-facts-dot-clock-v1`）

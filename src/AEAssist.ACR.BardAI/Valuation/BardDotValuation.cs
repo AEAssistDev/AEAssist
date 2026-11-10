@@ -45,7 +45,7 @@ public static class BardDotValuation
     /// 它是**从火力账解出来的，不是拍的**：伶牙俐齿整发 = `100 + 675 × (1 − M_old/M)`（`M_old = 1` 时
     /// `n` 约掉，675 = 45 × 15），要和 220 的爆发射击打平需要 `675 × (1 − M_old/M) &gt; 120`，
     /// 即 `M / M_old &gt; 675 / 555 ≈ 1.2162`。
-    /// **它不在权重里**：`BardValuation` 槽 0 仍是 `DotRefreshWindowMs`，本常量只服务这里的判定式与单测。
+    /// **它不是可调项**：本常量只服务这里的判定式与单测。
     /// </summary>
     public const float RefreshRatioThreshold = 1.216f;
 

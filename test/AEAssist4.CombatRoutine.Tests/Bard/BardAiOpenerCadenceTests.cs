@@ -106,7 +106,7 @@ public class BardAiOpenerCadenceTests
     {
         // AI 与手写包共用 `src/AEAssist.ACR.BardAI/Bard/BardOpeners.cs` 的同一份 plan key；训练器不引用
         // 包，所以这里只能写字面量（`BardOpeners.ThreeG100` 的值，键漂了这条测试当场红）。
-        var runner = new BardEpisodeRunner(BardPolicy.Create(BardTuning.Prior), "opener.3g100");
+        var runner = new BardEpisodeRunner(BardPolicy.Create(), "opener.3g100");
         return runner.Run(Options(), FreeThirtySeconds());
     }
 

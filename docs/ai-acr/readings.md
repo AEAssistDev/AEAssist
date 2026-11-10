@@ -1,8 +1,8 @@
-> 回答什么问题 / 读者 / 不回答什么：回答默认路径现在的一组可复现读数（命令、日期、范围）与「零权重相同」这条事实；读者是要对照改动前后的人；不回答历史读数与调参方法（见 [tuning.md](tuning.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答默认路径现在的一组可复现读数（命令、日期、范围）；读者是要对照改动前后的人；不回答历史读数与调参方法（见 [tuning.md](tuning.md)）。
 
 > 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 生产是两层（L1 精确收益贪心 + L2 十位二值指挥）。**本文件下半部分的读数按旧口径采集**，作为对照尺保留；现行读数见紧接着的这一节。
+> 生产是两层（L1 精确收益贪心 + L2 十二位二值指挥）。**本文件下半部分的读数按旧口径采集**，作为对照尺保留；现行读数见紧接着的这一节。
 
 # 两层（2026-11-06 本机）
 
@@ -62,15 +62,13 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 **aggregate objective = 29 614.02（旧口径，B3 前；B3 后见文末）**（对 A0 是 −0.098 %，对 b1 的 29 564.26 是 +0.169 %）。墙钟约 10 s。
 `--ogcd-commit=on` 的 **29 601.34**（默认 29 614.02）是这条 A/B 臂的读数；通道已随 S4 删除，读数与出处见 [negative-results.md](negative-results.md) §4。
 
-# `BardTuning` 接线后（2026-10-25，先验 = 改造前）
+# 十维基因组接线（2026-10-25，旧口径）
 
-`BardTuning` 的 9 维在 2026-10-25 接进决策（θ / 倍率比 / 压窗 / 余量 / 开窗提前量与死区 / 两个溢出价 /
-oGCD 分支上限）；`DotRefreshWindowMs` 是死训练维（X4 推迟），只经 `BardValuation.FromTuning` 夹取、无消费者，槽位保留只为兼容。**先验基因组必须与 b2 逐位相同**——它是这一片的等价门：
+> **这组读数已无法复现**：十维基因组、它的估值投影与训练器的 `--weights` 都不在代码中（X4）。下面的分数按当时的构建采集，只作历史对照；`--weights` 现在是未知开关，退出码 2。
 
-```powershell
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection `
-  --weights=artifacts/tmp/tuning-prior.json --allow-research
-```
+当时的十个维度（θ / DoT 刷新窗 / 倍率比 / 压窗 / 余量 / 开窗提前量与死区 / 两个溢出价 / oGCD 分支上限）
+在 2026-10-25 接进决策；先验与改造前逐位相同，那是这一片的等价门。当时的命令是
+`eval --suite=selection --weights=artifacts/tmp/tuning-prior.json --allow-research`。
 
 - 先验（`{"w":[2,8000,1.216,5000,200,250,0.04,35,140,4]}`）：**aggregate = 29 614.02（旧口径，B3 前）**，逐场与上一节相同；
   同轮 `tools/bard-baseline.ps1 -Diff -Against b5` 18/18 + `eval-selection` 全 PASS。
@@ -78,11 +76,10 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
   （早前同一探针的"0 影响"读数），现在不同，说明参数真的进了决策。
 - `dotUptime` 不变：100.0 / 98.9 / 0.0 / 98.6 / 98.7 %；`death-recovery` 46 run / 0 failed / 2 skipped。
 
-## `BardTuning` 单维探针（2026-10-25 本机）
+## 十维单维探针（2026-10-25，旧口径）
 
-口径：`eval --suite=selection --weights=<只改这一维的文件> --allow-research`，其余九维取先验；读数是 aggregate。
+口径是 `eval --suite=selection --weights=<只改这一维的文件> --allow-research`，其余九维取先验；读数是 aggregate。
 它只回答"这一维读没读"，**不回答"调它有没有收益"**。
-**这一节是 B3 之前的读数（旧口径）**；B3 后的当前读数见文末「B3 诗心判定改挂歌自己的 3 秒计时器」。
 
 | 只改这一维（其余先验） | aggregate | 说明 |
 |---|---:|---|
@@ -91,7 +88,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 | `DotRefreshRatio` = 1.05 | 29 602.47 | 更早放行伶牙俐齿 |
 | `WindowDeadZone` = 0.15 | 29 480.67 | 更不愿意挪窗 |
 | `OgcdSetBranches` = 1 | 20 851.98 | 只留第一个集合，分支被砍掉 |
-| `DotRefreshWindowMs` = 15 000 | 29 614.02 | **符合设计**：死训练维（X4 推迟），无消费者 |
+| `DotRefreshWindowMs` = 15 000 | 29 614.02 | **符合设计**：当时就没有决策侧消费者 |
 | `ApexHoldForWindowMs` = 0 | 29 614.02 | 这 5 场没触发"80–99 点 + 窗在 5 秒内"的边界；单测覆盖 |
 | `PitchPerfectSlackMs` = 1 000 | 29 614.02 | 同上（没有落在收尾余量边界上的帧） |
 | `WindowGateLeadMs` = 1 000 | 29 614.02 | 同上（门提前 0.75 秒被 2.5 秒的槽分辨率吞掉） |
@@ -99,8 +96,8 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 | `RepertoireOverflowPrice` = 0 | 29 614.02 | 同上 |
 
 **结论**：接线是真的（极端值与 4 个单维都改分），但 Selection 这 5 场只覆盖到 5/10 维；另外 4 维是**边界条件**，
-要靠单测与更长的场次才能看见。**全 0 的 10 维不是合法探针**：`default(BardTuning)` 会被 `BardPolicy` 的构造守卫
-折成先验，读出来仍是 29 614.02。
+要靠单测与更长的场次才能看见。后来的复核发现这十个维度**整体不在执行面上**（改 θ 与 DoT 刷新窗后三场读数逐位相同），
+于是整条链在 2026-11-10 删除，见 [negative-results.md](negative-results.md) §107。
 
 ## 单维坐标扫描（2026-10-25，探索，不改默认）
 
@@ -116,12 +113,12 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 # 388 维权重（旧口径）
 
 - 本组读数是 **A0（重构前）** 用 `src/AEAssist.ACR.BardAI/Ai/weights.json`（388 维）跑出的；该文件已不在仓库里，`PolicyWeights.Load()` 现在只返回先验。
-- **388 维权重在默认路径不参与决策**：`Model + Beam` 的动作排序只读 `BardDamageModel.ObjectiveDamage`。
+- **388 维权重在默认路径不参与决策**：那一代的 `Model + Beam` 动作排序只读 `BardDamageModel.ObjectiveDamage`。
 - **零权重读数相同**（2026-10-25 本机）：把 388 个值全部置 0、其余参数与默认一致，
   `eval --suite=selection` 的 aggregate 与逐场值与上表逐位相同；删文件后的先验读数同样逐位相同
   （`bard-baseline.ps1 -Diff -Against a0` 的 18 组 trace + eval 全 PASS）。
-- 因此「要不要重训 388 维」的答案不是重训，而是先让参数接入决策。**2026-10-25 已接入**：
-  `BardTuning` 的 10 维现在有决策侧消费者，见上一节与 [tuning.md](tuning.md)。
+- 因此「要不要重训 388 维」的答案不是重训。那一代之后先接过十维基因组，2026-11-10 复核发现它整体不在执行面上，
+  已随整条估值链删除，见 [tuning.md](tuning.md)。
 
 # 本轮读数（2026-10-25/26，S6c 之后）
 
@@ -171,7 +168,9 @@ R10 的门是 `songCycleMs ∈ [117, 123]` 秒 ⇒ 三轴都过：我们 120.2�
 `buffCoverage.song.onBurst.share`：参考侧 1.0、我们 1.0（`lindwurm` 的 160 秒窗两侧都被完全覆盖）。
 报告是本地 `artifacts/reports/intent-match/` 下的 gitignored 产物（该命令不在当前代码中），按「读数不存仓库产物」只在这里写数字与命令。
 
-## S7 十维坐标搜索（2026-10-25）
+## S7 十维坐标搜索（2026-10-25，旧口径）
+
+> 搜索用的十维基因组已删除（X4），本节只作历史对照。
 
 目标函数是**训练族**的 aggregate（`eval --suite=train`），`Selection` 只当尺子。候选值、逐候选读数与脚本见
 `artifacts/tmp/s7-coordinate.csv` / `.ps1`（gitignored）；候选基因组是 `artifacts/bard-ai/s7-genome.json`。
@@ -185,7 +184,7 @@ R10 的门是 `songCycleMs ∈ [117, 123]` 秒 ⇒ 三轴都过：我们 120.2�
 
 候选基因组 = `PartyBuffWeight` 2.5、`DotRefreshRatio` 1.10，其余八维取先验。**不采纳**：训练族的 +0.22 % 在
 0.3 % 噪声线内，尺子上 −0.1 %，留出轴 `mix7` −0.9 % 越门——读法与结论见
-[negative-results.md](negative-results.md) §12，默认保持 `BardTuning.Prior`。
+[negative-results.md](negative-results.md) §12。
 
 ## 规模（S6c 之后）
 

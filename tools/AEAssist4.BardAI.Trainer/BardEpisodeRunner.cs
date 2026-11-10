@@ -358,7 +358,6 @@ public sealed class BardEpisodeRunner
         {
             _kpiObservation = new BardObservation
             {
-                Valuation = BardValuation.FromTuning(_policy.Tuning),
                 Timeline = _policy.Timeline,
             };
         }

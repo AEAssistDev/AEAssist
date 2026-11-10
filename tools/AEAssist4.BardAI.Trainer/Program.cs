@@ -5,11 +5,9 @@ namespace AEAssist4.BardAI.Trainer;
 /// <summary>
 /// 训练器入口。子命令：
 ///  baseline — 手写先验跑一场，确认跑道/调度/记账都通；
-///  train  — ES 搜索，产出权重文件；
-///  eval   — 载入权重跑若干场，给报告与模拟器对照；
+///  eval   — 跑若干场，给报告与模拟器对照；
 ///  run   — 按 seed 跑通用 episode；
-///  trace  — 打一版权重的逐发时间线（人工核对循环长什么样）；
-///  bundle  — 把权重与候选空间哈希打成可拒绝的交付文件；
+///  trace  — 打一版逐发时间线（人工核对循环长什么样）；
 ///  fflogs-* — 国服 FFLogs 参考循环 / boss 轴的导入；
 ///  fflogs-v2-* — FFLogs v2（OAuth + GraphQL）下载完整事件流并跑探针（不建世界、不认 `CliOptions`）；
 ///  death-recovery — 死亡恢复/复活恢复矩阵：boss × 死亡时刻 × 目标数，逐格对同窗无死亡基线；
@@ -100,16 +98,6 @@ internal static class Program
             // 墓碑开关（`--ogcd-hold` / `--policy` / `--terminal-value` …）也走这个出口：它们故意
             // 不静默忽略，但也不该让进程以未处理异常结束（那会给出退出码 -1，脚本分不清"没跑"与"跑挂了"）。
             Console.Error.WriteLine(exception.Message);
-            return 2;
-        }
-
-        // 扰动的唯一入口是训练。守卫放在所有早分发之前（kpi-reference / kpi-thresholds /
-        // `eval kpi` / `eval ceiling`），否则那些命令会静默忽略它并退出 0——"有没有扰动"必须能从
-        // 命令行读出来，评估路径也必须是未扰动的那一条（`docs/contracts/trajectory-v1.md`）。
-        if (options.PerturbSeed is not null && !string.Equals(mode, "train", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine(
-                $"--perturb is only supported by 'train' (got '{mode}'); the evaluation path never perturbs.");
             return 2;
         }
 
@@ -324,7 +312,7 @@ internal static class Program
             var exitCode = mode switch
             {
                 "baseline" => EvalCommand.Baseline(options),
-                "train" => TrainCommand.Train(options),
+
                 "eval" => EvalCommand.Eval(options),
                 "run" => EpisodeCommands.RunEpisode(options),
                 "fflogs-benchmark" => BenchmarkCommand.FflogsBenchmark(options),
@@ -340,7 +328,7 @@ internal static class Program
                     "已删除 X2：window-order 实验（WindowOrderExperiment）不再存在；用 eval ceiling / decisions 的读数。"),
                 "intent-match" => throw new NotSupportedException(
                     "已删除 X2：intent-match 实验（IntentMatch / BardIntentClass）不再存在；用 eval decisions 的一致率。"),
-                "bundle" => EpisodeCommands.ExportBundle(options),
+
                 "trace" => EpisodeCommands.Trace(options),
                 "oracle" => BardOracleCommand.Run(options),
                 "death-recovery" => DeathRecoveryMatrix.Run(options),
@@ -393,22 +381,9 @@ internal static class Program
         Console.WriteLine("""
             AEAssist4.BardAI.Trainer
 
-              baseline [--episode-ms=150000] [--weights=path] [--schedule=free|demo|immune]
+              baseline [--episode-ms=150000] [--schedule=free|demo|immune]
                        [--opener=none|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
-              train    [--generations=200] [--population=24] [--sigma=0.05] [--lr=0.05]
-                       [--episode-ms=150000] [--threads=N] [--seed=N] [--perturb=<seed>] [--weights=path]
-                       [--free-only] [--opener=none|3g100|…] [--schedule=free|demo|immune]
-                       [--death-family] [--ruler=off|from:to] [--sigma-scale=off|auto|path]
-                       [--out=artifacts/bard-ai/genome.json] [--export=path]
-                       --perturb=<seed> (C5): training-only world perturbation with a fixed seed. Each
-                       (seed, scene) derives four applied offsets from a SplitMix64 stream (no System.Random,
-                       ordinal FNV-1a over the scene name): DoT tick phase +-1.5s, GCD recast +-100ms,
-                       party support window start +-2s, target lifetime +-min(2s, 5% of its declared
-                       lifespan). The submission-delay offset (+-100ms) is generated but NOT applied:
-                       BardPolicyOptions has no decision-lead knob and the 100ms pump cadence is production
-                       timing, so it is reported as not-applied. eval / eval kpi / run / trace / baseline
-                       reject --perturb with exit 2: the evaluation path never perturbs (trajectory-v1).
               fidelity --set=reference|reference-101|reference-102 [--fight=lindwurm|m1s|m2s]
                        --generated-on=YYYY-MM-DD [--all] [--report-only]
                        [--thresholds=config/fidelity-thresholds.json] [--out=path]
@@ -424,10 +399,10 @@ internal static class Program
                        fight threshold). Exit: 0 pass / 1 a measured rate is below its fight threshold
                        (skipped by --report-only) / 2 bad arguments or files.
 
-              eval     --weights=path [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
+              eval     [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
                        [--opener=none|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
-                       [--suite=train|heldout|selection|reference|death] [--against=path]
+                       [--suite=train|heldout|selection|reference|death]
                        [--threads=N] [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
                         --threads=N (eval --suite)：场景级并行的度数，默认核数（上限核数）；--threads=1 逐场串行。
                         每个场景一份 policy，读数与串行逐位相同（只有墙钟变化）。
@@ -484,11 +459,11 @@ internal static class Program
               (eval ceiling / structure / decisions / e2e / ogcd-loss / plan-model-reading are not supported
               by the two-layer chain; they print a tombstone and exit 2.)
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
-                       [--trace-jsonl=path] [--bootstrap] [--against=path] [--episode-ms=...]
-                       [--opener=...] [--runway=...] [--weights=path]
+                       [--trace-jsonl=path] [--episode-ms=...]
+                       [--opener=...] [--runway=...]
                        逐 seed 跑确定性场景（seed 是场景变体 id，不是随机数）；sealed/stress 只读。
               fflogs-benchmark --in=artifacts/fflogs/reference [--axis=lindwurm]
-                       [--out=artifacts/fflogs/benchmark/lindwurm.json] [--weights=path]
+                       [--out=artifacts/fflogs/benchmark/lindwurm.json]
                        [--proc-script=derived|off|path]
                        Replay the top-20 reference sequences on the axis schedule and report total
                        potency per parse under TWO pricing bases: sim-priced (the replay's world
@@ -499,18 +474,13 @@ internal static class Program
                        dropped/skipped), GCD and oGCD channel submission separately, plus one policy
                        arm at the median duration, the basis ratio (recordedBase/simPriced) and the
                        AI ratio (policy/simPriced) as two separately labelled numbers.
-                       --weights loads an explicit 10-dim genome; any other length (including the
-                       removed 388-dim layout) is rejected. Without it the package prior is used.
                        --proc-script: derived (default) derives Hawks Eye / Repertoire per parse from
                        the recorded casts; off uses the world's built-in cadence (pre-P1 behaviour);
                        a path loads an explicit JSON script for the replay arm.
-              bundle   [--weights=path] [--out=artifacts/bard-ai/policy.bundle.json]
-                       把权重 + 它所属的候选空间哈希打成一个可拒绝的交付文件。
-                       不给 --weights 时导出包内嵌的那一份；打印 bundle/catalog 哈希。
-              trace    --weights=path [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
+              trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
                        [--opener=none|3g100|…] [--rotation=ai|handwritten]
                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
-               death-recovery --weights=path --allow-research [--out=artifacts/reports/death-recovery]
+               death-recovery --allow-research [--out=artifacts/reports/death-recovery]
                         [--bosses=lindwurm,m1s,m2s] [--death-ms=8000]
                         P2.5 death/recovery matrix: every boss x death time (0/30/60/100/120/130/180/300 s)
                         x targets (1/2). Each cell runs a death episode (death window [t, t+death-ms),
@@ -559,30 +529,16 @@ internal static class Program
             给了非 free 的时间轴而没给 --episode-ms 时，时长按"最后一个窗口 + 1 分钟"自动取。
             起手：默认 3g100（生产同款固定序列）；`none` = 连起手也交给策略。
             （`prepull` 已取消：倒计时期间的出手改由规划器按落地延迟算，不再有一条写死 id 的 plan。）
-            rotation：ai（默认）或 handwritten（手写 3G 起手 + 优先级表，对照臂，不需要 --weights）。
-            suite=selection：训练器跨代选优用的**固定选择集**（free/burst-locked/dot-locked/banned/lindwurm，
+            rotation：ai（默认）或 handwritten（手写 3G 起手 + 优先级表，对照臂）。
+            suite=selection：固定选择集（free/burst-locked/dot-locked/banned/lindwurm，
             见 docs/contracts/objective-v2.md §3）；轮换禁用与 mix* 只服务候选 fitness。
             suite=reference：C4 的**三副本参考集**（lindwurm/m1s/m2s 各一场，场景名与
             config/thresholds-*.json 的 fights[].fight 同名）；只给 `eval kpi --thresholds` 判相对门槛，
             不进 Selection()、不参与选优，读数与 suite=selection 里同名的那一场逐位一致。
             suite=death：三条显式死亡时点（death-burst/death-song/death-empty），看 resurrected=/recovery=。
-            --death-family：train 的候选 fitness 改用 TrainingWithDeaths()（shipped 训练族 + 三条死亡轴，14 场）；
-            选优仍然是上面的固定选择集，shipped 训练族 Training 一个字不改。
-            --ruler：每代选优前，在**这批 seed** 上把"这一代最好的候选"与"现任"各跑一遍（默认 0:40，
-            40 个 training seed），只有配对差值的 95% 下界 > 0 才换现任，并打印 n / n_eff。
-            off = 退回 2026-10-25 之前的行为（选择集分数严格变大就换——那道门只有 1 个样本，
-            读数抖动 0.14% 时也照样换，见 docs/ai-acr/negative-results.md §12）。
-            --log-every=N：train 每隔 N 代打印一次进度（默认 1）。
-            --evals=N：每个 step 的求值次数（默认 2）。
             --kpi：打开只读 KPI 采样（容量 8192 帧，关掉时读数逐位不变）。
-            --force-window-ms=N：强制固定窗口毫秒（需配合 --allow-research 使用）。
-            --sigma-scale: per-dimension step size for train (P2). off (default) = isotropic noise,
-            byte-identical to the pre-P2 sampler. auto = measure every one of the 10 dimensions on 3
-            fixed scenes (free / burst-locked / banned, +/-sigma, 60 episode runs, --threads,
-            progress every 50 dims), whiten to a mean-1 scale and cache it to
-            artifacts/bard-ai/sigma-scale.json (atomic: .tmp then move). A path loads that cache
-            instead of measuring. Tell() still accumulates in the unscaled parameter space.
-            --ogcd-commit / --terminal-value 等）：代码中传入会抛 NotSupportedException，详见 docs/ai-acr/negative-results.md。
+            已删除的开关（--plans / --dot-pricing / --policy / --beam-* / --force-window-ms / --ogcd-commit /
+            --terminal-value 等）传入即抛 NotSupportedException，详见 docs/ai-acr/negative-results.md。
             --proc-script：把鹰眼/诗心从"世界自己掷"变成显式输入（只 eval 与 fflogs-benchmark 收）：
             fflogs-benchmark 上 derived（默认）= 逐 parse 从记录推导、off = 世界内置节拍、<path> = 显式文件；
             eval 只收 <path>（没有记录可推）。derived 的诗心按最大值假设（每跳都给，assumption=repertoire:full），

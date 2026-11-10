@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -89,7 +89,7 @@ public class DeathScenarioTests
         var scenario = EpisodeScenarios.Death()[0];
         Assert.Equal("death-burst", scenario.Name);
 
-        var result = new BardEpisodeRunner(BardPolicy.Create(BardTuning.Prior), Opener3G100)
+        var result = new BardEpisodeRunner(BardPolicy.Create(), Opener3G100)
             .Run(new EpisodeOptions(DurationMs: 150_000), scenario);
 
         // 先证明这一场真的在打，再证明死亡边与恢复账是世界的读数，不是默认值。

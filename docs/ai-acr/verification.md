@@ -68,7 +68,7 @@
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | `eval` 打印了更低的分数但 exit 0 | 没给 `--fail-below`（默认不设门，恒返回 0） | 要门就加 `--fail-below=<score>`（分数严格小于它 → exit 1）；要不设门就用 `--against` 配对比较 |
-| `eval`/`trace` 不要求 `--weights` | `eval`/`trace` 只接受 10 维 `BardTuning` JSON；默认用包内先验 | 直接跑；要换参数给 `--weights=<10 维 BardTuning JSON>`（`train --out` 的产物） |
+| `eval`/`trace` 不接受 `--weights` | 没有参数文件可给；`--weights` 是未知开关，退出码 2 | 直接跑 |
 | `--ai-run` 抛「包没加载」 | `Output/ACR/AEAssist.ACR.BardAI/` 里没有包，或 Simulator 未构建 | 先 `dotnet build AEAssist4.sln`，确认包产物在 `Output/` |
 | `--ai-run` 与训练器读数不同 | 训练器铺「开打那一刻」，`--ai-run` 铺「战斗中途」（历史非空 → 起手不触发） | 两边分别对照自己的基线，不互比 |
 | `death-recovery` 抛找不到 boss schedule 目录 | `Schedules/` 数据文件缺失 | 先构建训练器；`Schedules/` 是工程数据，不是配置 |

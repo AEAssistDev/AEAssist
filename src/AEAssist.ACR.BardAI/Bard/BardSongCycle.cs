@@ -10,7 +10,7 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// <para>
 /// <b>为什么这段数学必须在内核里。</b>歌是候选域里的一等动作，什么时候允许切是**域**层面的问题，
 /// 只能在 <see cref="BardPlanningKernel.CandidateActions"/> 里判；而内核看不见包层的
-/// <c>BardSongSchedule</c>。两份各写一遍（43 / 34 的字面量在两处出现）就是"两个真相"——
+/// <see cref="CutLeadMs"/>。两份各写一遍（43 / 34 的字面量在两处出现）就是"两个真相"——
 /// 所以这里成为唯一实现，包层转调用本类型。
 /// </para>
 ///

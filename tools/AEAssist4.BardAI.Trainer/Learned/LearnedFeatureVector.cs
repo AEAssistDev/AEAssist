@@ -1,4 +1,5 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist4.CombatRoutine.Ai;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -121,7 +122,7 @@ public static class LearnedFeatureVector
     ];
 
     // 各归一化分母（毫秒或倍数）。
-    private const double SongCapMs = BardSongSchedule.SongDurationMs;
+    private const double SongCapMs = BardJobFacts.SongDurationMs;
     private const double DotCapMs = BardDotValuation.DotDurationMs;
     private const double TickMs = LearnedDotFeatures.TickMs;
     private const double MaxTicks = BardDotValuation.DotFullTicks;

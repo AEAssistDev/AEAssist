@@ -29,7 +29,6 @@ public sealed class BardPolicy
     private readonly BardObservation _observation = new();
     private readonly BardControl _control;
     private readonly PlanConstraintSet _constraints;
-    private readonly BardValuation _valuation;
 
     // 死亡/复活恢复状态机：字段与判定整体在 `BardRecoveryController`，本类只转发读数与调用。
     private readonly BardRecoveryController _recovery = new();
@@ -39,7 +38,6 @@ public sealed class BardPolicy
     private readonly BardSessionMemory _memory = new();
 
     // 收益参数集：两层不读它（L1 的算术是闭式的），保留只因为观测层仍用它复算动作威力读数。
-    private readonly BardTuning _tuning;
 
     // 只读诊断面：SecondOgcd 提交报告；本类只转发读数。
     private readonly BardDiagnostics _diagnostics = new();
@@ -69,54 +67,10 @@ public sealed class BardPolicy
         return new(options);
     }
 
-    /// <summary>便捷重载（10 维基因组入口）：长度必须是 <see cref="BardTuning.Count"/>，null / 非 10 维当场抛。</summary>
-    public static BardPolicy Create(float[] weights, BardControl? control = null)
-    {
-        ValidateWeights(weights);
-        BardPolicyOptions options = new() { Weights = weights, Control = control };
-        return Create(options);
-    }
-
-    /// <summary>便捷重载（生产入口）：直接给定唯一一份收益类参数集。</summary>
-    public static BardPolicy Create(BardTuning tuning, BardControl? control = null)
-    {
-        BardPolicyOptions options = new() { Tuning = tuning, Control = control };
-        return Create(options);
-    }
-
-    // 数组入口的校验：null / 非 10 维必须当场报错，不能静默落到先验。
-    private static void ValidateWeights(float[] weights)
-    {
-        if (weights is null)
-            throw new ArgumentNullException(nameof(weights));
-        if (weights.Length != BardTuning.Count)
-        {
-            throw new ArgumentException(
-                $"Expected {BardTuning.Count} tuning values, got {weights.Length}.",
-                nameof(weights));
-        }
-    }
-
-    // options 路径：`Weights` 到这里一定非 null（null 的含义是"用先验"）。
-    private static BardTuning FromWeightsOrThrow(float[] weights)
-    {
-        ValidateWeights(weights);
-        return BardTuning.FromWeights(weights);
-    }
 
     /// <summary>唯一构造函数：**私有**，外部只能经 `Create` 装配。</summary>
     private BardPolicy(BardPolicyOptions options)
     {
-        // 基因组：`Tuning` 优先；`Weights` null = 先验。
-        var tuning = options.Tuning
-                     ?? (options.Weights is null ? BardTuning.Prior : FromWeightsOrThrow(options.Weights));
-        // `default(BardTuning)` 是 C# 结构体零值，不是先验；零值会把 DoT 窗夹到下限 3 000。
-        if (tuning == default)
-            tuning = BardTuning.Prior;
-        _tuning = tuning;
-        // 估值口径只算一次：夹取在 `BardValuation` 里，观测层与策略共用同一份，只有这一份解释。
-        _valuation = BardValuation.FromTuning(tuning);
-        _observation.Valuation = _valuation;
         _control = options.Control ?? new BardControl();
         // 约束集：**永远有一份**。给了就用调用方那份（生产入口每帧往里喂玩家控制），没给就自建一份。
         // 两层把这份集合直接交给内核：`IsLegal` 读的就是它，所以"玩家关掉爆发"不需要第二处判据。
@@ -143,9 +97,6 @@ public sealed class BardPolicy
         _observation.Timeline = Timeline;
         OgcdCommitObserver = options.OgcdCommitObserver;
     }
-
-    /// <summary>唯一一份收益类参数集（构造后不变；观测层复算动作威力读数时读它）。</summary>
-    public BardTuning Tuning => _tuning;
 
     /// <summary>
     /// 外部时间轴。**默认没有**（`BardTimeline.Empty`）：拿不到就等于"什么都不知道"，策略退化成纯反应式。

@@ -1,66 +1,13 @@
-using System.Text.Json;
-using AEAssist.ACR.BardAI.Runtime;
-using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 输入文件装载：基因组（`LoadWeights` / `LoadWeightsOrPrior`，只认 10 维现行基因组）
-/// 与 `--proc-script` 运气脚本（`LoadProcScript` / `WithProcScript` / `DescribeProcScript` /
-/// `ReportProcScript`）。谁都要读同一份权重、同一份运气，否则两侧读数不可比。
+/// 输入文件装载：`--proc-script` 运气脚本（`LoadProcScript` / `WithProcScript` / `DescribeProcScript` /
+/// `ReportProcScript`）。谁都要读同一份运气，否则两侧读数不可比。
 /// </summary>
 internal static class GenomeLoader
 {
-    // 只接受 10 维基因组；其它长度一律抛，避免把别的基因组静默当成先验。
-    // 坏输入统一抛 `InvalidDataException`，由 `Program.Main` 转成退出码 2 与一行原因；
-    // 文件不存在、非 JSON、缺 `w` 都不能以未处理异常结束。
-    internal static float[] LoadWeights(string path)
-    {
-        if (!File.Exists(path))
-            throw new InvalidDataException($"weights file not found: {path}");
-
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(File.ReadAllText(path));
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidDataException($"weights file '{path}' is not valid JSON: {exception.Message}", exception);
-        }
-
-        using (document)
-        {
-            if (!document.RootElement.TryGetProperty("w", out var array) || array.ValueKind != JsonValueKind.Array)
-                throw new InvalidDataException($"'{path}' does not contain a 'w' array.");
-
-            var length = array.GetArrayLength();
-            if (length == BardTuning.Count)
-                return ReadWeights(array, length);
-
-            throw new ArgumentException(
-                $"'{path}' contains a {length}-element 'w' array; expected {BardTuning.Count} "
-                + "(current genome). Unsupported lengths are rejected, not decoded.");
-        }
-    }
-
-    // 把 `w` 数组读成 float[]（长度已由调用方核过）。
-    private static float[] ReadWeights(JsonElement array, int length)
-    {
-        var weights = new float[length];
-        var index = 0;
-        foreach (var element in array.EnumerateArray())
-            weights[index++] = element.GetSingle();
-        return weights;
-    }
-
-    // 手写对照组不读权重；AI 路径没给文件时也允许跑（用先验），报告里会写 "(prior)"。
-    internal static float[] LoadWeightsOrPrior(CliOptions options) =>
-        options.WeightsPath is { } path ? LoadWeights(path) : BardTuning.Prior.ToWeights();
-
     // `--proc-script`：整场只加载一次，整族共用同一份脚本——"同一组运气"是拿结果比较的前提。
     // `off` = 不声明脚本（世界内置节拍）；`derived` 需要一条记录序列，只有 `fflogs-benchmark` 能推，
     // 所以在 `eval` 上当场拒绝，而不是把 "derived" 当成文件路径去读、报一个 FileNotFound。
@@ -117,4 +64,3 @@ internal enum BenchmarkProcScriptMode
     Off,
     File,
 }
-

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -173,7 +173,7 @@ public sealed class BardBurstWindowFromTimelineTests
             [],
             burstWindows));
 
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         policy.Timeline = BardTimelineAdapter.From(schedule.Timeline);
 
         // 不请求起手 plan：起手那一整套会把前 15 秒的动作钉死，把爆发时段的影响面盖掉。

@@ -63,7 +63,7 @@ public class BardActionCoverageTests
     [Fact]
     public void CoverageIsEmptyWhenKpiSamplingIsOff()
     {
-        var runner = new BardEpisodeRunner(BardPolicy.Create(BardTuning.Prior), "opener.3g100");
+        var runner = new BardEpisodeRunner(BardPolicy.Create(), "opener.3g100");
         var result = runner.Run(
             new EpisodeOptions(DurationMs: DurationMs),
             new EpisodeScenario("coverage-no-kpi", DurationMs: DurationMs));
@@ -78,7 +78,7 @@ public class BardActionCoverageTests
     [Fact]
     public void DummyFightKeepsTheBurstPackageAndDots()
     {
-        var runner = new BardEpisodeRunner(BardPolicy.Create(BardTuning.Prior), "opener.3g100");
+        var runner = new BardEpisodeRunner(BardPolicy.Create(), "opener.3g100");
         var result = runner.Run(
             new EpisodeOptions(DurationMs: 150_000, CollectKpi: true),
             new EpisodeScenario("coverage-150s", DurationMs: 150_000));
@@ -104,7 +104,7 @@ public class BardActionCoverageTests
 
     private static EpisodeResult RunAi()
     {
-        var runner = new BardEpisodeRunner(BardPolicy.Create(BardTuning.Prior), "opener.3g100");
+        var runner = new BardEpisodeRunner(BardPolicy.Create(), "opener.3g100");
         return runner.Run(
             new EpisodeOptions(DurationMs: DurationMs, CollectKpi: true),
             new EpisodeScenario("coverage-30s", DurationMs: DurationMs));

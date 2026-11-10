@@ -29,10 +29,10 @@
 | `BardDefensiveRules` | `Decision/BardDefensiveRules.cs` | 防御类零威力 oGCD 的硬性触发（血量阈值，不训练） |
 | `BardJobFacts` | 同名（链接进包与模拟世界） | 唯一职业数据表（GCD / 歌 / DoT / 威力），与模拟世界同源 |
 | `BardDamageModel` / `BardDotValuation` | 同名 | 动作 → 伤害；DoT 跳数 / 快照 / 刷新 |
-| `BardTuning` | 同名（`BardTuning.Prior`） | 10 维可训参数集（两层不消费搜索项） |
+| — | — | 没有可调参数集：L1 的算术是闭式的，L2 的模型是训练产物 |
 | `BardDiagnostics` | 同名 | 诊断；热路径一次 null 判断；`IBardOgcdCommitObserver` 是提交测量接缝 |
 
-**默认值**：`BardPolicyOptions` 的 init 初值（本文不抄值）。装配入口只有 `BardPolicy.Create`，它只收 `BardPolicyOptions`：训练器经 `EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射过来。唯一可训参数集是 `BardTuning`（[tuning.md](tuning.md)）。
+**默认值**：全部是常量，没有外部参数文件。装配入口只有 `BardPolicy.Create`，它只收 `BardPolicyOptions`：训练器经 `EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射过来。唯一的学习产物是 L2 的位策略模型（[tuning.md](tuning.md)）。
 
 # 判据归属
 

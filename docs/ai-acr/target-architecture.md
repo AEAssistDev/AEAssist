@@ -26,7 +26,7 @@
 | 工程 | 职责 | 引用 | 产物 |
 |---|---|---|---|
 | `src/AEAssist4.CombatRoutine.Ai` | 通用规划内核 + 职业事实的**纯值类型** + 生成的常量表；宿主、包与世界共用同一份 | 无（仅 BCL） | 宿主共享 DLL |
-| `src/AEAssist.ACR.BardAI` | 运行时：L1 即时收益贪心 + L2 十位指令；含 UI 与设置 | Contracts（含时间轴）、CombatRoutine.Ai | 单 DLL |
+| `src/AEAssist.ACR.BardAI` | 运行时：L1 即时收益贪心 + L2 十二位指令；含 UI 与设置 | Contracts（含时间轴）、CombatRoutine.Ai | 单 DLL |
 | `src/AEAssist4.BardAI.Codegen` | 构建期：把 `facts` JSON 生成 `Facts.g.cs`，并校验哈希 | 无 | 生成源码 + 哈希 |
 | `tools/AEAssist4.CombatRoutine.DataPipeline` | 数据管道：读取已缓存的 v2 事件、归一、推导 facts 草案、共识轴、参考集与评分；**不引用世界**，职业 id 走 `profiles/{id}.json` | 无（仅 BCL + JSON） | `artifacts/**` 的 JSON |
 | `tools/AEAssist4.CombatRoutine.Training` | 通用训练库：保真测量 / 事件对齐 / 认证与职业 id 配置，加 `Host/` 下的训练宿主（世界帧推进、执行宿主、episode 分区/轨迹/配对统计） | Contracts、Simulation、Core | 库 |
@@ -74,8 +74,8 @@ facts 草案 ──► Codegen ──► Facts.g.cs ──► Ai ──► BardA
 | 28 分支 `switch` 写死威力与倍率 | 事实表 + 动作类型（直伤 / 施加 / 刷新 / 资源兑换 / 增伤开关 / 率增益）组合出值；新技能只填一行表，漏填启动即抛 |
 | 终值只算 DoT | 叶分 = `Exact + Π + V`：DoT 跳数 + 资源价格 + 续期价值；项数固定、可解释 |
 | 候选资格三道手工门 | 精确算术 + 影子价格 + 续期价值；门槛表只兜底（`V` 覆盖不到的状态） |
-| 十维 `BardTuning` | **保留为运维开关**（不是训练空间）：只放风险/偏好类参数，不放收益类 |
-| 排序单通道 `ObjectiveDamage` | 仍是单通道，但由效用层组成；不引入第二条排序通道 |
+| 十维基因组 | **已删除**：生产侧没有可调参数集，风险/偏好留在用户设置里 |
+| 排序单通道 | 仍是单通道，但由效用层组成；不引入第二条排序通道 |
 
 执行面与宿主契约、`BardControl` 的外部控制语义、死亡恢复状态机**不变**——这次改造换的是知识从哪来，不是怎么出手。
 
@@ -179,7 +179,7 @@ tools/AEAssist4.BardAI.Trainer/
 | `BardActions.Defs` 手写 28 行 | 事实表 + 动作类型组合 | 保留目录结构，威力/复唱迁进 JSON |
 | `BardDamageModel` 的 28 分支 `switch` | 六个动作类型的组合式估值 | 逐个动作类型迁移，每个类型一条等价测试 |
 | 三道手工门 | 效用层（`Exact + Π + V`）+ 门槛兜底 | 先做 D0 测天花板，再逐道移交决策权（掉 0.3 % 即回滚）；代码保留为分布外 fallback |
-| `BardTuning` 十维 | 运维开关（安全/偏好）+ 价格与续期价值在生成物里 | 十维里收益类五维迁到 `Π` 与 `V` |
+| 十维基因组 | 已删除；风险/偏好留在用户设置，价格与续期价值在生成物里 | 收益类五维的概念迁到 `Π` 与 `V` |
 | `SimulatedActionSpecs` 手写 626 行 | 从 `facts.json` 加载 | 世界与包读同一份生成物 |
 
 # 风险

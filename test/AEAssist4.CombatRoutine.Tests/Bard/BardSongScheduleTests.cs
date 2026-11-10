@@ -40,7 +40,7 @@ public class BardSongScheduleTests
     [Fact]
     public void EverySegmentSingsItsShareAndNoSongGoesMissing()
     {
-        var result = Run(BardPolicy.Create(BardTuning.Prior));
+        var result = Run(BardPolicy.Create());
         AssertSongCycle(result);
     }
 

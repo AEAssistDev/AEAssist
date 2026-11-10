@@ -140,7 +140,7 @@ public static class BardActionCoverageCalculator
     // 第四条排除的是完美音调（1 秒复唱）：它真正的闸门是"放浪神三层诗心"，不是 CD。
     // 拿 1 秒当复唱会把"整场可用的次数"算到上百次，空转率恒在 90% 以上，读数没有信息量。
     // 第五条排除三首歌：它们不是"到点必须按一次"的 CD，而是 45 秒一换的循环；歌的质量由
-    // `BardSongCoverage` / `abc-uptime` 与 `song=None` 帧负责，按 120 秒复唱折算只会算出假的 50%。
+    // `abc-uptime` 与 `song=None` 帧负责，按 120 秒复唱折算只会算出假的 50%。
     private static bool IsMeasured(in BardActionDef def, bool singleTarget) =>
         def.Kind == ActionKind.Ogcd
         && def.CanonicalId != 0

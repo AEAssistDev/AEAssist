@@ -82,7 +82,7 @@ public class BurstWindowUtilizationTests
 
     private static EpisodeResult RunAiFree150()
     {
-        var runner = new BardEpisodeRunner(BardPolicy.Create(BardTuning.Prior), Opener3G100);
+        var runner = new BardEpisodeRunner(BardPolicy.Create(), Opener3G100);
         return runner.Run(new EpisodeOptions(DurationMs: 150_000), EpisodeScenario.Free);
     }
 

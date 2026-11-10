@@ -16,14 +16,9 @@ namespace AEAssist4.BardAI.Trainer;
 /// <summary>命令行参数。坏值当场抛，不静默退回默认值。</summary>
 internal sealed class CliOptions
 {
-    public int Generations { get; private set; } = 200;
-    public int Population { get; private set; } = 24;
-    public float Sigma { get; private set; } = 0.05f;
-    public float Lr { get; private set; } = 0.05f;
 
     public int Seed { get; private set; } = 12_345;
     public int Threads { get; private set; } = Environment.ProcessorCount;
-    public int LogEvery { get; private set; } = 1;
     public int Repeats { get; private set; } = 1;
     // 默认不请求起手 plan（P2.1，2026-11-05）：生产包 `BardAiRotationEntry` 已经没有
     // `.Plans(...)`，起手与预拉都由规划器自己签（`PlanFirstIntentToken.IsPrePull`）。
@@ -32,7 +27,6 @@ internal sealed class CliOptions
     // 那 5 秒/分的差全是 plan 第 04 步在 3.8 秒时重铺毒咬、把还剩 42.5 秒的那跳顶掉。
     // 要量固定起手仍然显式写 `--opener=3g100`。
     public EpisodeOptions Episode { get; private set; } = new(150_000, 100, 2);
-    public string? WeightsPath { get; private set; }
     public string? OutputPath { get; private set; }
 
     /// <summary>
@@ -244,28 +238,8 @@ internal sealed class CliOptions
     /// <summary>`--lead-time-json=path`：B4 报告的落盘路径；null = `artifacts/reports/lead-time/&lt;scope&gt;.json`。</summary>
     public string? LeadTimeJsonPath { get; private set; }
 
-    /// <summary>`--bootstrap`：同一批 seed 上的配对差值做置信区间。</summary>
-    public bool Bootstrap { get; private set; }
 
-    /// <summary>
-    /// `train --perturb=<seed>`：训练侧世界扰动的固定种子；null = 关（默认）。
-    /// 只由 `train` 消费；`Program.Main` 对其它子命令直接退出码 2（评估路径永不扰动）。
-    /// </summary>
-    public int? PerturbSeed { get; private set; }
 
-    /// <summary>
-    /// `--ruler=off|<from>:<to>`：每代选优的配对尺子（默认 `0:40` = 40 个 training seed）。
-    /// 每代在同一批 seed 上把"这一代最好的候选"与"现任"各跑一遍，只有差值的 95% 下界 > 0
-    /// 才换现任（`tools/AEAssist4.BardAI.Trainer/AGENTS.md` 的 P0.2）。
-    /// </summary>
-    public string Ruler { get; private set; } = "0:40";
-
-    /// <summary>
-    /// `--sigma-scale=off|auto|<path>`：每维步长（P2，见 <see cref="SigmaScale"/>）。`off`（默认）=
-    /// 各向同性，与 P2 之前逐位相同；`auto` = 现量 10 维基因组敏感度并缓存到 `SigmaScale.DefaultPath`；
-    /// 其余取值当缓存路径读（不测量）。
-    /// </summary>
-    public string SigmaScale { get; private set; } = "off";
 
     /// <summary>`--seeds=from:to`：连续 seed 区间（`to` 不含）。</summary>
     public int? SeedFrom { get; private set; }
@@ -367,18 +341,7 @@ internal sealed class CliOptions
             var value = separator < 0 ? null : argument[(separator + 1)..];
             switch (key)
             {
-                case "generations": options.Generations = CliOptionParsing.ParseInt(key, value); break;
-                case "population": options.Population = CliOptionParsing.ParseInt(key, value); break;
-                case "sigma": options.Sigma = CliOptionParsing.ParseFloat(key, value); break;
-                case "lr": options.Lr = CliOptionParsing.ParseFloat(key, value); break;
                 case "seed": options.Seed = CliOptionParsing.ParseInt(key, value); break;
-                case "perturb":
-                    // 训练期扰动的固定种子（不是 ES 的 --seed）。合法性由 `Program.Main` 按命令判。
-                    options.PerturbSeed = CliOptionParsing.ParseInt(key, value);
-                    options.Episode = options.Episode with { PerturbSeed = options.PerturbSeed };
-                    break;
-                case "threads": options.Threads = CliOptionParsing.ParseInt(key, value); break;
-                case "log-every": options.LogEvery = CliOptionParsing.ParseInt(key, value); break;
                 case "repeats": options.Repeats = CliOptionParsing.ParseInt(key, value); break;
                 case "opener":
                     var openerName = CliOptionParsing.Require(key, value).Trim().ToLowerInvariant();
@@ -433,8 +396,6 @@ internal sealed class CliOptions
                     break;
                 case "step-ms": options.Episode = options.Episode with { StepMs = CliOptionParsing.ParseInt(key, value) }; break;
                 case "evals": options.Episode = options.Episode with { EvaluationsPerStep = CliOptionParsing.ParseInt(key, value) }; break;
-                case "weights": options.WeightsPath = CliOptionParsing.Require(key, value); break;
-                case "model": options.ModelPath = CliOptionParsing.Require(key, value); break;
                 case "proc-script": options.ProcScriptPath = CliOptionParsing.Require(key, value); break;
                 case "fail-below": options.FailBelow = CliOptionParsing.ParseDouble(key, value); break;
                 case "out": options.OutputPath = CliOptionParsing.Require(key, value); break;
@@ -499,9 +460,6 @@ internal sealed class CliOptions
                 case "trace-jsonl": options.TraceJsonlPath = CliOptionParsing.Require(key, value); break;
             case "lead-time": options.LeadTime = true; break;
             case "lead-time-json": options.LeadTimeJsonPath = CliOptionParsing.Require(key, value); break;
-                case "bootstrap": options.Bootstrap = true; break;
-                case "ruler": options.Ruler = CliOptionParsing.Require(key, value); break;
-                case "sigma-scale": options.SigmaScale = CliOptionParsing.Require(key, value).Trim(); break;
                 case "plans":
                     // 训练器没有 plan 层，这个开关没有替代语义。
                     throw new NotSupportedException(
@@ -620,8 +578,6 @@ internal sealed class CliOptions
             }
         }
 
-        if (options.Population < 2 || options.Population % 2 != 0)
-            throw new ArgumentException("--population must be even and at least 2.");
         if (options.DeathWindowMs <= 0)
             throw new ArgumentException("--death-ms must be positive.");
         if (options.OgcdLossTargets is not (1 or 2))

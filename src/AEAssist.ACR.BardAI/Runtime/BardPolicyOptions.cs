@@ -25,12 +25,6 @@ namespace AEAssist.ACR.BardAI.Runtime;
 /// </summary>
 public sealed record BardPolicyOptions
 {
-    /// <summary>10 维基因组（<see cref="BardTuning.ToWeights"/> 顺序）；null = <see cref="BardTuning.Prior"/>。</summary>
-    public float[]? Weights { get; init; }
-
-    /// <summary>生产入口的参数集；与 <see cref="Weights"/> 同义，两者都给时以它为准（null = 先验）。</summary>
-    public BardTuning? Tuning { get; init; }
-
     /// <summary>手动控制状态（爆发/DoT 开关、禁用技能）；null = 自建一份，生产每帧从设置同步。</summary>
     public BardControl? Control { get; init; }
 

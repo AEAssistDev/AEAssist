@@ -202,14 +202,10 @@ internal static class BenchmarkCommand
             $"fidelity: replayed damage={replayedDamage:0} vs aDPS*duration={adpsDamage:0} ratio={fidelityRatio:0.000} "
             + "(no auto-attack, no external party buffs; GCD base 2500ms vs the parses' ~2470ms)");
 
-        // AI 臂：同一份轴、中位时长、生产起手。权重显式给就用文件（10 维基因组），
-        // 否则用包内先验（`BardTuning.Prior`）。
-        var policyWeights = options.WeightsPath is { } weightsPath
-            ? GenomeLoader.LoadWeights(weightsPath)
-            : BardTuning.Prior.ToWeights();
+        // AI 臂：同一份轴、中位时长、生产起手。
         var policyDurationMs = checked((int)Math.Min(int.MaxValue, FflogsReplay.MedianDurationMs(parses)));
         var policy = RunBenchmarkPolicy(
-            policyWeights, schedule, policyDurationMs, options.Episode.SongPlan);
+            schedule, policyDurationMs, options.Episode.SongPlan);
         // 两个比值分开算、分开打：基差比（两把尺子）与 `aiRatio`（同一把尺子上的策略读数）。
         // 装配只在 `PricingReadout.Assemble` 一处：`aiRatio` 的分子/分母就是 policy / sim-priced。
         var pricing = PricingReadout.Assemble(meanPotency, meanRecordedBase, policy.TotalPotency);
@@ -303,7 +299,7 @@ internal static class BenchmarkCommand
             ["rows"] = rows.Select((row, index) => BenchmarkRow(row, derivations[index], recordedBasePotencies[index])).ToArray(),
             ["policy"] = new Dictionary<string, object?>
             {
-                ["weights"] = options.WeightsPath ?? "(embedded prior)",
+                ["model"] = options.ModelPath ?? "(embedded)",
                 ["durationMs"] = policyDurationMs,
                 ["totalPotency"] = Stats.Round(policy.TotalPotency, 2),
                 ["totalDamageDealt"] = Stats.Round(policy.DamageDealt, 2),
@@ -346,7 +342,7 @@ internal static class BenchmarkCommand
     // AI 臂：与训练/评测同一条跑道（pull-ready、生产 3G100 起手），只换时长与时间轴。
     // 实验臂（`--plans` / `--gcd-arbitration`）与束搜索参数都没有对应语义。
     private static EpisodeResult RunBenchmarkPolicy(
-        float[] weights, FightSchedule schedule, int durationMs, BardSongPlan songPlan)
+        FightSchedule schedule, int durationMs, BardSongPlan songPlan)
     {
         var opener = BardAiRotationEntry.OpenerPlanKey("3g100");
         var scenario = EpisodeScenario.Free with { DurationMs = durationMs };
@@ -354,7 +350,7 @@ internal static class BenchmarkCommand
             DurationMs: durationMs, Schedule: schedule, OpenerPlanKey: opener,
             SongPlan: songPlan);
         return new BardEpisodeRunner(
-                BardPolicy.Create(episode.ToPolicyOptions(weights)), opener, pullReady: true)
+                BardPolicy.Create(episode.ToPolicyOptions()), opener, pullReady: true)
             .Run(episode, scenario);
     }
 

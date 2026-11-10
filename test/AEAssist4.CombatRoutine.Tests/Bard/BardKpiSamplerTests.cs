@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -24,9 +24,6 @@ public class BardKpiSamplerTests
 
     // 场景自带时长优先于 `EpisodeOptions.DurationMs`：钉 8 秒，一套测试才跑得快。
     private static readonly EpisodeScenario Scenario = new("free", DurationMs: EpisodeMs);
-
-    // 先验基因组也是一份合法策略：这里量的是采样面，不是策略好坏。
-    private static readonly float[] Weights = BardTuning.Prior.ToWeights();
 
     [Fact]
     public void KpiSamplingIsBitIdenticalForTheSameSeed()
@@ -287,7 +284,7 @@ public class BardKpiSamplerTests
     }
 
     private static EpisodeResult Run(EpisodeOptions options) =>
-        new BardEpisodeRunner(BardPolicy.Create(Weights)).Run(options, Scenario);
+        new BardEpisodeRunner(BardPolicy.Create()).Run(options, Scenario);
 
     // 采样行必须逐字段相同：这里手写全部字段（不用反射），漏一个字段就等于少钉一条。
     private static void AssertFrameEqual(in BardKpiFrame expected, in BardKpiFrame actual)

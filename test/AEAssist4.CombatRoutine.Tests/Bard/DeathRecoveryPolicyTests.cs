@@ -48,7 +48,7 @@ public class DeathRecoveryPolicyTests
     public void DeathEdgeClassifiesTheBurstPhaseFromTheLastLiveFrame(
         int deathStartMs, int durationMs, BardBurstPhase expected)
     {
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         var result = Run(policy, deathStartMs, durationMs);
 
         Assert.True(result.GcdSubmissions > 0, "这一场根本没在打，相位没有意义");
@@ -74,7 +74,7 @@ public class DeathRecoveryPolicyTests
         // 下面那条 `PostResurrectionGcds > 0` 要的是"复活之后马上回到循环"，那需要
         // 至少一格 GCD 的时间。旧夹具的 20 000 能过，是因为旧起手在复活瞬间就会把
         // 预排的一发放出来；新 owner 要先重算方案再交，2 秒不够。延长跑道不改判据。
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         var result = Run(policy, deathStartMs: 10_000, durationMs: 26_000);
 
         var duringDeath = result.Trace
@@ -90,7 +90,7 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void ExistingDotsAreNotReappliedInTheFirstTenSecondsAfterResurrection()
     {
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         // 30 秒死：起手铺的两条 DoT 都还在目标身上（DoT 不随玩家死亡消失）。
         var result = Run(policy, deathStartMs: 30_000, durationMs: 55_000);
 
@@ -122,7 +122,7 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void JustOpenedBurstIsHeldUntilTheNextCycle()
     {
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         _ = Run(policy, deathStartMs: 10_000, durationMs: 30_000);
 
         Assert.Equal(BardBurstPhase.BurstJustOpened, policy.BurstPhaseAtDeath);
@@ -132,7 +132,7 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void PassedBurstDoesNotArmTheHold()
     {
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         _ = Run(policy, deathStartMs: 60_000, durationMs: 70_000);
 
         Assert.NotEqual(BardBurstPhase.BurstJustOpened, policy.BurstPhaseAtDeath);
@@ -144,7 +144,7 @@ public class DeathRecoveryPolicyTests
     {
         // 死亡时刻同 `DeathEdgeClassifiesTheBurstPhaseFromTheLastLiveFrame` 的第三档：
         // 120 000 是"下一轮爆发还没到"那一格（旧夹具的 125 000 在新节奏下已经开过去了）。
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         var result = Run(policy, deathStartMs: 120_000, durationMs: 150_000);
 
         Assert.Equal(BardBurstPhase.BurstNotYet, policy.BurstPhaseAtDeath);
@@ -175,7 +175,7 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void NoDeathKeepsAllRecoveryStateAtZero()
     {
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         var result = Run(policy, deathStartMs: null, durationMs: 30_000);
 
         Assert.True(result.GcdSubmissions > 0);
@@ -220,7 +220,7 @@ public class DeathRecoveryPolicyTests
         // 中间那版夹具用 40 000，是因为切歌门前歌轴是 800 放浪神 / 18 300 贤者 /
         // 35 800 军神 / 121 300 放浪神，40 000 在军神内而 100 000 落在无歌间隙；
         // 门落地后轴变了，夹具跟着轴走，判据一个字没改。
-        var policy = BardPolicy.Create(BardTuning.Prior);
+        var policy = BardPolicy.Create();
         var result = Run(policy, deathStartMs: 100_000, durationMs: 150_000);
 
         // 死在军神：下一首是放浪神，不能拿贤者/军神占位；恢复按"DoT 补齐 + 歌推迟"算完成。

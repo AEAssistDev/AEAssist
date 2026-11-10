@@ -2,15 +2,15 @@
 
 > 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> **可训的东西只有一件：L2 的位策略。** `BardTuning` 是 10 维且能往返（`BardPolicy.Create(float[])` 只收 10 维，训练器与设置按这个形状读取），但两层不消费它的搜索项——束深、束宽、`OgcdPerSlot`、`GcdBranches`、开窗参数没有消费者，那几维只影响 `BardObservation.ExpectedPotency` 这条**不参与 L1 打分**的读法。
+> **可训的东西只有一件：L2 的位策略。** 生产侧没有可调参数集——L1 的收益算术是闭式的，候选域的门都是有明确读数来源的硬判据，`BardPolicy` 只收 `BardPolicyOptions` 里那些结构与策略开关。
 
 # L2 的模型（真正在训的东西）
 
 | 项 | 值 |
 |---|---|
 | 形态 | 12 头线性策略（每头 55 维输入 + 1 个偏置），得分 > 0 点亮该位 |
-| 特征 | `DirectiveFeatures.Length = 34`：23 维状态 + 11 维 Gain（10 组各取最佳 + 填充） |
-| 位 | 10 个：Party / Finale / Song / BarragePotion（Fire 组）+ Apex / PitchPerfect / Bloodletter / Resonant / Empyreal / DotRefresh（Release 组） |
+| 特征 | `DirectiveFeatures.Length = 55`：42 维状态 + 13 维 Gain（12 组各取最佳 + 填充） |
+| 位 | 12 个：Party / Finale / SongBallad / SongArmy / SongMinuet / BarragePotion（Fire 组）+ Apex / PitchPerfect / Bloodletter / Resonant / Empyreal / DotRefresh（Release 组） |
 | 产物 | `src/AEAssist.ACR.BardAI/Resources/directive-policy.txt`（嵌入包，SHA256 `856D4BFF…`，与 `artifacts/two-layer/directive-policy-imitation2.txt` 逐字节相同） |
 | 格式 | 纯文本：`directive-net-v1` / `55 12` / 每行 `bias w0..w54`；`DirectiveNet.Serialize` 与 `TryParse` 逐位往返 |
 
@@ -41,25 +41,15 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-s
 
 **反事实 DAgger 目前是负结果**：热启动（种子 = G1 蒸馏的 0.9681）后逐轮退化到 0.80–0.88，降 lr、加 epoch、拉长 H 都只是让退化变慢。原因是 30 条样本里没有"何时该开"的正例——探针看到的 ΔR 全是"这几位别开"。已加 keep-best 守卫（每轮存轮首模型，轮末实测更好才替换，最终落盘最好那一版），但口径本身没修好。读数与口径见 [negative-results.md](negative-results.md)。
 
-# `BardTuning` 字段表（保留但不消费）
+# 没有可调参数集
 
-| 字段 | 先验 | 两层的消费者 |
-|---|---:|---|
-| `PartyBuffWeight` θ | 2.0 | `BardDamageModel.ObjectiveDamage` / `PartyBuffFactor`（读数用，不进 L1） |
-| `DotRefreshWindowMs` | 8 000 | **无**（死维，只经 `BardValuation.FromTuning` 夹取） |
-| `DotRefreshRatio` R | 1.216 | **无**（门 `BardDotRefreshGate` 用固定的 8 000 ms，不读这条参数；L1 自带反事实基线） |
-| `ApexHoldForWindowMs` | 5 000 | **无**（绝峰箭的时机归 L2 的 Apex 位 + `ResourceDelta` 的存量定价） |
-| `PitchPerfectSlackMs` | 200 | **无**（归 L2 的 PitchPerfect 位） |
-| `WindowGateLeadMs` | 250 | **无**（没有消费者） |
-| `WindowDeadZone` D | 0.04 | **无**（同上） |
-| `SoulVoiceOverflowPrice` | 35 | **无**（`BardExpectedGain.ResourceDelta` 按边际价值算，不用常数） |
-| `RepertoireOverflowPrice` | 140 | **无**（同上） |
-| `OgcdSetBranches` | 4 | **无**（没有消费者） |
+生产侧不读任何参数文件：`BardPolicy.Create` 只收 `BardPolicyOptions`，里面全是结构（控制层、约束集、时间轴、模型）。训练器没有 `--weights` 与 `train` 子命令。
 
-结构上限 `OgcdPerSlot = 2` 由 `BardTwoLayerResolver.MaxWeavesPerCycle` 承担，仍不进训练空间。
+- L1 的收益算术是闭式的：`BardRewardModel.DirectRewardOf` + `BardExpectedGain.DotDelta` / `ResourceDelta` / `BardSongValue.Delta`，没有常数可调。
+- 候选域的门都是硬判据：`BardDotRefreshGate`（净威力账，`FillerGcdPotency = 235`）、`BardPitchPerfectGate`（层数与下一拍）、`BardSongCutGate`（`WeaveLeadMs = 800`）、`BardWindowHold` / `BardBurstDeferral`（视界）、`BardOpenerGate`（第几拍）。改它们要给出读数，不改参数。
+- 唯一的学习产物是 L2 的 `DirectiveNet`（`src/AEAssist.ACR.BardAI/Resources/directive-policy.txt`，`directive-net-v1` / `55 12`），用 `two-layer-train` 重训。
 
-**为什么留着这十维**：`BardPolicy.Create(float[])`、训练器的 `--weights=`、既有 `weights.json` 与 `BardTuningTests` 都按 10 维走；它不参与决策，保留没有风险。清掉它是一次独立的"基因组降维"改造。
-
+用户侧可改的只有设置项：`burst` / `dot` / `opener` / `iron_jaws_safety`（见 `BardAiSettings`），它们是意图与尾部风险，不进训练空间。
 # 安全参数不进训练
 
 | 参数 | 现值 | 范围 | 为什么不在训练空间 |
@@ -75,8 +65,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-s
 
 | 门 | 判据 | 出处 |
 |---|---|---|
-| 噪声线 | 同一份 `Selection` 上 < 0.3 % 不作结论 | 训练器打印的 ruler 提示 |
-| 换人判据 | 配对 seed 的 95 % 下界 > 0 才晋升 | `--ruler` / `--bootstrap` |
+| 噪声线 | 同一份 `Selection` 上 < 0.3 % 不作结论 | [readings.md](readings.md) 的测量噪声 |
 | 两层 R | `eval two-layer` 的 held-out 中位 ≥ 基线（R = 1.0）；当前 5 副本 **1.0411**（均值 1.0434、单侧下界 1.0295） | [readings.md](readings.md) |
 | 影子对照 | 两链 GCD 发数相对差 ≤ 5 %、DoT 威力相对差 ≤ 5 % | `eval two-layer-shadow`（schema `two-layer-shadow-v1`） |
 | 端到端 | `--ai-run` 六阶段全过（含关爆发 / 关 DoT / 禁用名单 / 定时抑制恢复 / 倒计时预拉） | `test/AEAssist4.Simulator/AiRunCheck.cs` |

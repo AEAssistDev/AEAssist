@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -34,7 +34,7 @@ public class ResurrectionRecoveryTests
     [Fact]
     public void NoDeathEpisodeReportsZeroRecovery()
     {
-        var result = new BardEpisodeRunner(BardPolicy.Create(BardTuning.Prior), Opener3G100)
+        var result = new BardEpisodeRunner(BardPolicy.Create(), Opener3G100)
             .Run(new EpisodeOptions(DurationMs: 20_000), new EpisodeScenario("recovery-free"));
 
         // 先证明这一场真的有输出：否则三个 0 可能只是"什么都没发生"。
@@ -88,7 +88,7 @@ public class ResurrectionRecoveryTests
     private static EpisodeResult RunWithDeath(int durationMs)
     {
         var schedule = new FightSchedule([new FightSegment(DeathStartMs, ResurrectionMs, FightWindow.PlayerDead)]);
-        var runner = new BardEpisodeRunner(BardPolicy.Create(BardTuning.Prior), Opener3G100);
+        var runner = new BardEpisodeRunner(BardPolicy.Create(), Opener3G100);
         return runner.Run(
             new EpisodeOptions(DurationMs: durationMs, Schedule: schedule),
             new EpisodeScenario("recovery-death"));

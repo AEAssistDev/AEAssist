@@ -549,7 +549,7 @@
 
 ## 91. 存量尾项（灵魂之声 / 诗心层 / 碎心箭充能）并进闭式估值：三轮读数全负，路线删除（否决）
 **问题**：四条要求（歌不该唱满 45 秒、诗心攒 3 层、灵魂之声 ≥80 且打进爆发、军神留碎心箭给下一轮放浪神窗）归并成“资源越攒越值钱、攒到封顶就白溢”，能否用闭式尾项给存量定价。
-**方法**：给 `BardValueEstimator` 加第四项 `StockValueOf`（三类存量各自算“到下一个放浪神窗能兑现多少威力”），窗口时刻由 `BardSongSchedule.TryMsUntilNextWanderers` 从当前歌推出；默认关，只开候选臂、基线臂永不开；`eval e2e --stock --seeds=0:32 --episode-ms=150000` 跑三档。
+**方法**：给 `BardValueEstimator` 加第四项 `StockValueOf`（三类存量各自算“到下一个放浪神窗能兑现多少威力”），窗口时刻由 `BardSongCycle.TryMsUntilNextWanderers` 从当前歌推出；默认关，只开候选臂、基线臂永不开；`eval e2e --stock --seeds=0:32 --episode-ms=150000` 跑三档。
 **结果**：三类全量 mean −2.000%（CI [−2.851%, −1.127%]）、gcd +313；去掉碎心箭项 −0.540%（[−0.925%, −0.160%]）、gcd +76；溢出改真实扣减 −2.261%（[−3.009%, −1.475%]）、gcd +287；三档硬项全过、`violations=0`、`dotUptime` 不动。
 **结论**：尾项确实进了搜索、也没让它打错，只是让它不打——存量价值加在终端而不是动作边际，“持有一份永远兑现的存量”恒等于“现在就兑现”，GCD 被花到别处。这是形状问题而非某一类别的 bug，路线删除，只留纯函数的 `CycleOffsetMs` / `TryMsUntilNextWanderers`。
 
@@ -696,6 +696,24 @@
 - 机制：`PartyBuffDamage` 的窗口是 25 秒（`SimulatedPartySpec.SupportDurationMs`），三条增伤只有 20 秒；把双团辅从 1.3 秒推到 3.2 秒，能多盖住的队伍窗口不到 2 秒，而少盖的自己的载荷是实打实的。相位平移换不来"晚开更值"。
 
 **结论**：不把这一维当可训维度，也不给它单独的 fitness。起手保留为**玩家按队伍选的配置项**（默认 3G），`BardOpenerGate` 只负责"到点之前别把窗打散"。要在读数上复现"不同队伍 → 不同起手"，前置是把队伍侧建模成有自己起手相位的爆发序列（现在只有固定周期窗），这条记在 [open-gaps.md](open-gaps.md)。
+
+## 107. 十维基因组不在执行面上：整条估值链与权重通路删除
+
+**问题**：`BardTuning` 的十个维度曾被当作"唯一一份收益类可训参数集"，2026-10-25 的接线读数还证明过"极端基因组改分"。它今天真的在执行面上吗？如果不在，该删到哪一档？
+
+**方法**：两次单点扰动 A/B，每次改完重新构建整个解决方案再跑 `eval --suite=reference --allow-research`：
+- θ（`PartyBuffWeight`）2.0 → 3.9；
+- `DotRefreshWindowMs` 8 000 → 3 000。
+
+**结果**：
+- 两次扰动下三场读数**逐位相同**（`78490 / 107925 / 105510`、`aggregate 23662.07`）⇒ 十个维度没有一个在执行面上。
+- 链路追下来：`BardTuning` → `BardPolicy._tuning` / `_valuation` → `BardObservation.Valuation` → `BardActionView.Potency`。而生产对 `BardActionView` 只读 `RangeYalms`（`BardCandidateGate.ActionInRange`）与 `Ready` / `CooldownRemainingMs`（`BardRecoveryController`）——`Potency` 零读取。
+- `BardDamageModel.ObjectiveDamage`（θ 的唯一消费点）唯一调用方是测试；`BardWindowSchedule` / `BardSongCoverage` 只在彼此与期望伤害链之间引用。整个"期望伤害"分支从生产链上脱落。
+- 搜索通路同样空转：`train` 的 ES 只搜这十维，`GenomeLoader` 只认 10 维数组，`PolicyBundle` 只装这十维权重——搜的是执行面读不到的数。
+
+**结论**：整条链删除，不保留"占位维"。删掉的是 `BardTuning`、`BardValuation`、`BardWindowSchedule`、`BardSongCoverage`、`BardSongSchedule`，`BardObservation` 的估值表与 `ExpectedPotency` 一族，`BardActionView.Potency`，`BardDamageModel` 的期望伤害/期望倍率/Jaws 等价威力一族，训练器的 `train`、`EvolutionStrategy`、`SigmaScale`、`GenomeLoader` 的权重读法、`--weights`、`--against`/`--bootstrap` 的配对基线、`PolicyBundle` 与其 `CandidateSchemaHash`、训练库的 `WeightsJson`。学习面只剩 L2 的 `DirectiveNet`（`Resources/directive-policy.txt`，55 维 → 12 位）。`CurrentMultiplier` 与 `PitchPerfectPotency` 留下，因为 DoT 快照与换歌清诗心还在用它们。
+
+删除后三场读数**逐位不变**（`78490 / 107925 / 105510`、`aggregate 23662.07`），这正是"它不在执行面上"的第二次证明；全量测试从 1658 降到 1611，减掉的 47 条全部是被删测试文件里的用例，不是回归。
 
 
 

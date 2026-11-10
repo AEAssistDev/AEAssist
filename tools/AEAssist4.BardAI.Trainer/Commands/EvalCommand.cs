@@ -13,11 +13,10 @@ internal static class EvalCommand
 {
     internal static int Baseline(CliOptions options)
     {
-        var weights = GenomeLoader.LoadWeightsOrPrior(options);
-        Console.WriteLine("baseline (prior)");
+        Console.WriteLine("baseline");
         foreach (var scenario in options.ResolveScenarios(allWhenUnspecified: true))
         {
-            var result = EpisodeEvaluation.Evaluate(weights, options.Episode, scenario);
+            var result = EpisodeEvaluation.Evaluate(options.Episode, scenario);
             Console.WriteLine($"{scenario.Name}: {result.Summary()}");
             if (options.ScheduleName is not null)
                 Console.WriteLine($"  schedule: {result.Schedule}");
@@ -28,8 +27,6 @@ internal static class EvalCommand
             EpisodeEvaluation.ReportViolations(result);
         }
 
-        if (options.OutputPath is { } output)
-            File.WriteAllText(output, WeightsJson.ToJson(weights, "prior"));
         return 0;
     }
 
@@ -64,7 +61,6 @@ internal static class EvalCommand
             return Suite(options, suiteName, procScript);
 
         GenomeLoader.ReportProcScript(options, procScript);
-        var weights = GenomeLoader.LoadWeightsOrPrior(options);
         var episode = GenomeLoader.WithProcScript(options.Episode, procScript);
         var scenarios = options.ResolveScenarios(allWhenUnspecified: true);
         var total = 0d;
@@ -74,7 +70,7 @@ internal static class EvalCommand
         {
             foreach (var scenario in scenarios)
             {
-                var result = EpisodeEvaluation.Evaluate(weights, episode, scenario);
+                var result = EpisodeEvaluation.Evaluate(episode, scenario);
                 total += result.ObjectiveValue;
                 runs++;
                 Console.WriteLine($"run {repeat + 1}/{options.Repeats} {scenario.Name}: {result.Summary()}");
@@ -128,28 +124,20 @@ internal static class EvalCommand
 
     // 场次族评测：报均值与跨度，不报单点。一个改进如果在某一场上赚 2%、另一场上亏 1.9%，
     // 单点报告会把它写成"赚 2%"；这里给的是"平均 + 最差"，那才是一个策略的属性。
-    // `--against=path` 做配对比较（同一批场次、同一顺序），差值比绝对值更能说明问题。
     private static int Suite(CliOptions options, string suiteName, SimulatedProcScript? procScript)
     {
         var scenarios = ResolveSuite(options, suiteName);
-        var weights = GenomeLoader.LoadWeightsOrPrior(options);
-        var against = options.AgainstPath is { } other ? GenomeLoader.LoadWeights(other) : null;
         var episode = GenomeLoader.WithProcScript(options.Episode, procScript);
-        Console.WriteLine($"suite={suiteName} schedules={scenarios.Length} weights={options.WeightsPath ?? "(prior)"}"
-                          + (options.AgainstPath is { } againstPath ? $" against={againstPath}" : string.Empty)
+        Console.WriteLine($"suite={suiteName} schedules={scenarios.Length}"
                           + GenomeLoader.DescribeProcScript(options, procScript));
 
         // 场景之间互相独立：并行跑，结果按原下标放回（打印顺序、聚合顺序都不变）。
         var workers = EpisodeScenarioWorkers(options);
-        var results = EpisodeEvaluation.EvaluateIndependent(weights, episode, scenarios, workers);
-        var references = against is null
-            ? null
-            : EpisodeEvaluation.EvaluateIndependent(against, episode, scenarios, workers);
+        var results = EpisodeEvaluation.EvaluateIndependent(episode, scenarios, workers);
         var potencies = new List<double>(scenarios.Length);
         var expected = new List<double>(scenarios.Length);
         var objectives = new List<double>(scenarios.Length);
         var partyBuff = new List<double>(scenarios.Length);
-        var deltaObjective = new List<double>(scenarios.Length);
         var leadReports = options.LeadTime ? new List<LeadTimeReport>() : null;
         for (var index = 0; index < scenarios.Length; index++)
         {
@@ -165,13 +153,6 @@ internal static class EvalCommand
                        + $"gcd={result.GcdSubmissions,3} dot={result.DotUptime,6:P1} "
                        + $"waste={result.WastedBurstMs,6}ms active={result.ActiveMs / 1000.0,5:0.0}s "
                        + $"resurrected={result.ResurrectedAtMs}ms recovery={result.PostResurrectionGcds}gcd/{result.PostResurrectionPotency:0}pot";
-            if (references is not null)
-            {
-                var reference = references[index];
-                var delta = (result.ObjectiveValue - reference.ObjectiveValue) / Math.Max(1d, reference.ObjectiveValue);
-                deltaObjective.Add(delta);
-                line += $"  vs {reference.ObjectiveValue,7:0} ({delta:+0.0%;-0.0%;0.0%})";
-            }
 
             Console.WriteLine(line);
             EpisodeEvaluation.ReportViolations(result);
@@ -190,10 +171,6 @@ internal static class EvalCommand
                           + $"partyBuff={Stats.Mean(partyBuff),6:0} [{Stats.Min(partyBuff):0}..{Stats.Max(partyBuff):0}]");
         var aggregate = EpisodeSuite.Aggregate(scenarios, results);
         Console.WriteLine($"aggregate objective={aggregate:0.##} (120s-normalised)");
-        if (against is not null)
-            Console.WriteLine($"delta  objective mean={Stats.Mean(deltaObjective):+0.0%;-0.0%;0.0%} "
-                              + $"[worst {Stats.Min(deltaObjective):+0.0%;-0.0%} / best {Stats.Max(deltaObjective):+0.0%;-0.0%}]");
-
         if (leadReports is not null)
         {
             var merged = LeadTimeReportMerge.Merge(suiteName, LeadTimeAnalyzer.Definition, leadReports);

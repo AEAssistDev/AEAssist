@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -24,9 +24,6 @@ public class TrainingPerturbationTests
         TrainingWorld.Configure(allowResearch: true);
         CliOptions.Parse(["trace", "--schedule=lindwurm"]);
     }
-
-    // 先验基因组就够：这里量的是可复现与扰动是否真的接上，不是策略好坏。
-    private static readonly float[] Prior = BardTuning.Prior.ToWeights();
 
     // 不要用 `EpisodeScenario.Free`：它把时长钉死在 150 秒，`EpisodeOptions.DurationMs` 会被它覆盖。
     private static EpisodeScenario ProbeScene => new("perturb-probe");
@@ -183,27 +180,26 @@ public class TrainingPerturbationTests
     }
 
     [Fact]
-    public void TheControlPathRejectsPerturbationOutsideTrain()
+    public void PerturbationHasNoCommandLineSwitch()
     {
-        // 真实分发链：评估 / KPI / seeded run 一律退出码 2（不是静默忽略，也不能被 KPI 路径读到）。
+        // 扰动只是 `EpisodeOptions` 的一个字段：命令行上没有任何开关能打开它（真实分发链退出码 2）。
         Assert.Equal(2, Program.Main(["eval", "--perturb=1", "--suite=selection", "--allow-research"]));
         Assert.Equal(2, Program.Main(["eval", "kpi", "--perturb=1", "--allow-research"]));
         Assert.Equal(2, Program.Main(["run", "--seed=10000", "--perturb=1"]));
     }
 
     [Fact]
-    public void PerturbationIsOffUnlessTrainingAsksForIt()
+    public void PerturbationIsOffUnlessTheEpisodeAsksForIt()
     {
         Assert.Null(new EpisodeOptions().PerturbSeed);
         Assert.Null(CliOptions.Parse(["eval", "--suite=selection"]).Episode.PerturbSeed);
-        Assert.Null(CliOptions.Parse(["train"]).Episode.PerturbSeed);
-        Assert.Equal(7, CliOptions.Parse(["train", "--perturb=7"]).Episode.PerturbSeed);
+        Assert.Equal(7, new EpisodeOptions(PerturbSeed: 7).PerturbSeed);
     }
 
     private static (EpisodeResult Result, string Hash) RunProbe(int seed)
     {
         var options = new EpisodeOptions(DurationMs: 20_000, PerturbSeed: seed);
-        var result = new BardEpisodeRunner(BardPolicy.Create(Prior), options.OpenerPlanKey, options.PullReady)
+        var result = new BardEpisodeRunner(BardPolicy.Create(), options.OpenerPlanKey, options.PullReady)
             .Run(options, ProbeScene);
         return (result, TraceHash(result));
     }

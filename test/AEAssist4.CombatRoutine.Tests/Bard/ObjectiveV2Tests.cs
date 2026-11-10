@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Text.Json;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -107,43 +106,6 @@ public class ObjectiveV2Tests
             Assert.DoesNotContain(scenario.Name, names);
     }
 
-    // 训练器只认 10 维基因组；388 与任何其它不支持长度走同一个错误，
-    // 不再有"只解码估值段"的分支。
-    [Fact]
-    public void LoadWeightsTakesTheTenValueGenomeAndRejectsEveryOtherLength()
-    {
-        Assert.Equal(10, BardTuning.Count);
-
-        var genome = BardTuning.Prior with { DotRefreshWindowMs = 12_000L };
-        var tenPath = Path.Combine(AppContext.BaseDirectory, $"genome-{Guid.NewGuid():N}.json");
-        var legacyPath = Path.Combine(AppContext.BaseDirectory, $"legacy-weights-{Guid.NewGuid():N}.json");
-        var badPath = Path.Combine(AppContext.BaseDirectory, $"bad-weights-{Guid.NewGuid():N}.json");
-        try
-        {
-            File.WriteAllText(tenPath, JsonSerializer.Serialize(new { w = genome.ToWeights() }));
-            var loaded = GenomeLoader.LoadWeights(tenPath);
-            Assert.Equal(BardTuning.Count, loaded.Length);
-            Assert.Equal(genome, BardTuning.FromWeights(loaded));
-
-            // 388 是 10 维之前的布局：它和 358 一样抛，错误里点名期望的长度与实际长度。
-            File.WriteAllText(legacyPath, JsonSerializer.Serialize(new { w = new float[388] }));
-            var legacy = Assert.Throws<ArgumentException>(() => GenomeLoader.LoadWeights(legacyPath));
-            File.WriteAllText(badPath, JsonSerializer.Serialize(new { w = new float[358] }));
-            var other = Assert.Throws<ArgumentException>(() => GenomeLoader.LoadWeights(badPath));
-
-            foreach (var (exception, length) in new[] { (legacy, "388"), (other, "358") })
-            {
-                Assert.Contains($"expected {BardTuning.Count}", exception.Message, StringComparison.Ordinal);
-                Assert.Contains(length, exception.Message, StringComparison.Ordinal);
-            }
-        }
-        finally
-        {
-            File.Delete(tenPath);
-            File.Delete(legacyPath);
-            File.Delete(badPath);
-        }
-    }
 
     // 只有目标相关的字段需要区分；其余读数填中性值，别让"顺手写出来的诊断项"变成隐含输入。
     private static EpisodeResult Episode(

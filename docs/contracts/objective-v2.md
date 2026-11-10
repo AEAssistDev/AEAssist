@@ -1,8 +1,8 @@
 # 训练目标契约（objective v2）
 
 训练器的目标、场景形状、选择集、队友支援窗口、观测布局与 mask 政策。实现位置：训练器
-`EpisodeResult`（目标）、`TrainCommand.Train`（选择集）、`test/AEAssist4.Simulation`（战斗世界与队伍账）、
-`src/AEAssist.ACR.BardAI/Ai`（观测与 mask）。
+`EpisodeResult`（目标）、`EpisodeSuite.Aggregate`（聚合）、`test/AEAssist4.Simulation`（战斗世界与队伍账）、
+`src/AEAssist.ACR.BardAI/Decision`（观测与 mask）。
 
 ## 1. 目标
 
@@ -95,9 +95,9 @@ free + burst-locked + dot-locked + banned + lindwurm(killScale 1.00)
 
 ### 布局
 
-生产与训练的基因组是 **`BardTuning` 的 10 维**（字段顺序见 `BardTuning.ToWeights`，append-only）。
-388 维旧布局（`PolicyLayout`）与它的解码路径已删除（X1）：`BardTuning.FromWeights` 与训练器的
-`GenomeLoader.LoadWeights` 都只认 10 维，其它长度一律抛。`ModeState` / `ActionFeature` / `Hold` 等偏移不再是契约。
+生产与训练都没有基因组：`BardPolicy` 只收结构性的 `BardPolicyOptions`，唯一的学习产物是 L2 的 `DirectiveNet`。
+388 维旧布局（`PolicyLayout`）与十维 `BardTuning` 的解码路径都不在代码中（X1）：
+`ModeState` / `ActionFeature` / `Hold` 等偏移不是契约。
 
 ### mask 政策
 
@@ -112,14 +112,14 @@ BardCandidateGate.AllowedByKnowledge(action, view, state, control) =>
 外加 `ResolveGcd` 的"没有可攻击目标就不出手"（`FrameQuery.HasAttackableTarget`）。
 `IntentAllowed` 只剩两条：手动关爆发、手动关 DoT。
 
-**没有战术 mask**：防御技的威胁、爆发会不会被吞、诗心/灵魂之声层数、DoT 到期与快照、有没有歌、
-单目标 AoE 都不做硬门，全部交给估值。估值分两条通道：
+**候选域里的门只保留"有明确读数的那几条"**：车道与目录有效性、L2 的位置掩码、起手期望（`BardOpenerGate`）、
+诗心层数（`BardPitchPerfectGate`）、切歌时刻（`BardSongCutGate`）、窗前短蓄（`BardWindowHold` / `BardBurstDeferral`）、
+DoT 续期（`BardDotRefreshGate` 的净威力账）、合法性与 AoE 覆盖。其余战术判断全部交给 L1 的收益算术：
 
-- 默认通道只用 `BardDamageModel.ObjectiveDamage`（纯伤害 + 团辅 θ）；DoT 按倍率快照口径定价。
-- `BardObservation.ExpectedPotency` 是等价威力口径（DoT 同样按快照定价），训练器/诊断读它；决策不读。
+- L1 的分数是 `BardExpectedGain.Of`：直伤 `BardRewardModel.DirectRewardOf` + DoT 差值 + 灵魂之声存量 + 歌价值（含换歌清诗心）。
+- 选择规则固定：资源存续依赖偏序 → Fire 优先 → 最大 Gain → 目录序号小者（`Decision/GreedyExecutor.cs`）。
 
-改估值必须有 `trace` 读数，不能靠“把 mask 挪进估值里”。
-
+改估值或改门都必须有 `trace` 读数，不能靠"把 mask 挪进估值里"。
 ## 6. FFLogs 指标（北极星）
 
 - **指标 = 原始总威力 `TotalPotency`，不是伤害**。它与 ACT 的 potency 同口径，

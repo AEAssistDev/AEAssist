@@ -2,7 +2,7 @@
 
 离线训练与保真测量的公共库：只放与职业无关的口径与算法，职业 id 由 `FidelityProfile` 注入。被 `AEAssist4.BardAI.Trainer`、`AEAssist4.CombatRoutine.Fidelity` 与 `AEAssist4.CombatRoutine.Tests` 引用。
 
-两半：直属文件是保真测量（日志 vs 世界的事件级对齐、认证、CSV/权重读写），`Host/` 是训练宿主（把模拟世界与 Core 生产调度器接成可分段推进的机器）。两半都不认职业 id。
+两半：直属文件是保真测量（日志 vs 世界的事件级对齐、认证、CSV 读写），`Host/` 是训练宿主（把模拟世界与 Core 生产调度器接成可分段推进的机器）。两半都不认职业 id。
 
 ## 目录
 
@@ -14,7 +14,6 @@
 - `FidelityCastLedger.cs` — 原始 cast 证据（目标 actor、包号、源行号）。
 - `FidelityCertification.cs` — 认证门判据与四态结果。
 - `CsvTable.cs` — 训练日志的 CSV 表读写。
-- `WeightsJson.cs` — 策略权重与元数据的 JSON 读写。
 - `Host/` — 训练宿主（见下节）。
 
 ## `Host/`：训练宿主
@@ -37,7 +36,7 @@
 ### 拆分顺序
 
 已抽出：执行宿主、帧推进、episode 分区/轨迹/配对统计、仓库根。
-下一批可抽：`EpisodeSuite`、`LeadTimeAnalyzer`、`TrainingPerturbation` 里不依赖诗人状态的部分，配合 `IEpisodeScenario`（动作脚本 + 世界铺法）与 `ITrainingPolicyHost`（策略工厂）。搬动前先确认没有引用 `BardState` / `BardActions` / `BardTuning`。
+下一批可抽：`EpisodeSuite`、`LeadTimeAnalyzer`、`TrainingPerturbation` 里不依赖诗人状态的部分，配合 `IEpisodeScenario`（动作脚本 + 世界铺法）与 `ITrainingPolicyHost`（策略工厂）。搬动前先确认没有引用 `BardState` / `BardActions`。
 
 ## 约定
 
