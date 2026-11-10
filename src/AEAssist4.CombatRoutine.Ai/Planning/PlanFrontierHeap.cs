@@ -64,8 +64,7 @@ internal sealed class PlanFrontierHeap
     /// 带插入序号的条目：同键时序号小者（先入）优先，出队顺序因此确定。
     ///
     /// <para>
-    /// **必须是引用类型，不能是 struct。** 实测依据：`Entry` 内含 `PlannerState`（实测 6992 字节，
-    /// 见 <see cref="PlanCapacity.StateByteBudget"/>；下面引用的 7760 是同一批量取的读数），
+    /// **必须是引用类型，不能是 struct。** `Entry` 内含 `PlannerState`（体积见 <see cref="PlanCapacity.StateByteBudget"/>），
     /// 若 `Slot` 是值类型，`List<Slot>` 每个元素就是约 7.8 KB，而 `List` 倍增扩容要**整体拷贝**。
     /// 展开一个节点会入队约 34 个条目，`List` 要长到 64 槽 ⇒ 累计拷贝约 900KB。
     /// 实测吻合：`budget=0` 分配 64 B，`budget=1` 分配 **917 872 B**——
@@ -73,9 +72,6 @@ internal sealed class PlanFrontierHeap
     /// </para>
     /// <para>
     /// 改成引用类型后 `List<Slot>` 元素只有 8 字节指针，扩容只拷指针。
-    /// 我另试过"状态移到 List<PlannerState> 池"与"预分配容量 256"，**两者都更差**
-    /// （1852→3690 / 1852→1881 KiB）：前者把同一个倍增问题搬到另一个大元素 List，
-    /// 后者把成本一次性前置，而 `GetAllocatedBytes` 记的是**累计分配**。
     /// </para>
     /// </summary>
     private sealed class Slot

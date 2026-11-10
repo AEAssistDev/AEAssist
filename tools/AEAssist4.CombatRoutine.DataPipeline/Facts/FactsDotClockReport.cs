@@ -1,6 +1,6 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Facts;
 
-/// <summary>B2 复核报告：每次 DoT 施加成一段，数它到下一次同状态施加 / removedebuff / 战斗结束之间的跳数。</summary>
+/// <summary>DoT 全局时钟复核报告：每次 DoT 施加成一段，数它到下一次同状态施加 / removedebuff / 战斗结束之间的跳数。</summary>
 public sealed record FactsDotClockReport(
     string Schema,
     int Version,
@@ -20,7 +20,7 @@ public sealed record FactsDotClockReport(
     string Conclusion,
     string ConclusionBasis);
 
-/// <summary>一个 DoT 状态在这批 parse 里的汇总。</summary>
+/// <summary>一个 DoT 状态在本次复核的 parse 里的汇总。</summary>
 public sealed record FactsDotClockStatus(uint Status, string Name, int Applications, int Ticks);
 
 /// <summary>一次施加 / 刷新切出的段。</summary>

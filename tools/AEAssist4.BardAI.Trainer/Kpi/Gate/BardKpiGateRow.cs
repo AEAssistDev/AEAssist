@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// A7 门的一行判定：场景 + 指标（或指标/动作）+ 判定粒度 + 我们 / 参考值 + 方向 + 状态 + 原因。
+/// 只读门的一行判定：场景 + 指标（或指标/动作）+ 判定粒度 + 我们 / 参考值 + 方向 + 状态 + 原因。
 /// 状态是门的状态，不是 KPI 的 measured/untested：`pass` / `regression` / `skip` /
 /// `no-reference` / `missing`。`missing` 提示人工看（例如某个动作一场都没按），不算回归。
 /// </summary>

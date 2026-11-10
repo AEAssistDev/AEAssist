@@ -27,7 +27,7 @@ public class MechanicsProfileManifestTests
         Assert.Empty(manifest.Unresolved);
         Assert.Equal(6, manifest.Evidence.Count(item => item.Kind == "owner"));
         Assert.Equal(3, manifest.Evidence.Count(item => item.Kind == "log"));
-        // 没有真机探针就不许写 probe：B7 的证据只能落在 owner + log 上。
+        // 没有真机探针就不许写 probe：证据只能落在 owner + log 上。
         Assert.DoesNotContain(manifest.Evidence, item => item.Kind == "probe");
         Assert.All(
             manifest.Evidence.Where(item => item.Kind == "owner"),
@@ -63,7 +63,7 @@ public class MechanicsProfileManifestTests
     }
 
     // `sv-SE` 的负号是 U+2212：整数按 CurrentCulture 格式化会让同一张表算出两个哈希，
-    // 于是 json 里的 `-1` 哨兵与灵魂之声 `-100` 这两个负数成为不确定性来源（复核意见 P2）。
+    // 于是 json 里的 `-1` 哨兵与灵魂之声 `-100` 这两个负数成为不确定性来源。
     [Fact]
     public void TheHashDoesNotDependOnTheCurrentCulture()
     {

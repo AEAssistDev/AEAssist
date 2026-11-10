@@ -10,7 +10,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <summary>
 /// 把一条 FFLogs 参考序列当成 rotation 回调面：按记录时刻重放，而不是让策略决策。
 ///
-/// 这是 objective v2 §6 的"北极星"读数的执行端：国服 FFLogs v1 没有 `damage` 事件，top-20 的
+/// 这是 objective v2 的"北极星"读数的执行端：国服 FFLogs v1 没有 `damage` 事件，top-20 的
 /// 总威力只能靠把他们的施法序列放进同一个模拟世界里重放得到。重放不追求逐发对齐：
 /// 世界自己的复唱、动画锁、proc 前提与真实战斗有差，所以每个动作有三种命运，全部显式计数——
 ///  * <c>submitted</c>：到点时世界说就绪，提交出去；
@@ -199,7 +199,7 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     {
         var now = frame.Header.SampledAtMs;
         // 没有插槽就不交：这一帧交上去只会被宿主拒掉，而 host 看不到拒绝，于是游标照样前移
-        // → 那一发就永久丢了（S5 那 839 次 `readyNow=true` 的丢弃就是这么来的）。
+        // → 那一发就永久丢了（那 839 次 `readyNow=true` 的丢弃就是这么来的）。
         // 先问执行窗口有没有位置；没位置这一帧就不出手，让队头等到下一个能插的帧。
         var window = frame.ExecutionWindow;
         // 手搭的帧（测试）带的是全零窗口 —— 那等于"没有窗口信息"，不能当成"窗口关着"，

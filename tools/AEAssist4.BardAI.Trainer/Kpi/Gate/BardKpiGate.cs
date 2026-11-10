@@ -41,10 +41,10 @@ internal static class BardKpiGate
     /// <summary>硬项的判定粒度标记（与阈值文件的 `metric` / `per-action` / `none` 区分）。</summary>
     public const string HardJudge = "hard";
 
-    /// <summary>硬项：`control-violations` 的固定门槛（计划 A7「违规」）。</summary>
+    /// <summary>硬项：`control-violations` 的固定门槛（「违规」这一项）。</summary>
     public const double ControlViolationsCeiling = 0;
 
-    /// <summary>硬项：`dot-uptime` 的固定下限（计划 A7「DoT 断档」；不是阈值文件的 `R`）。</summary>
+    /// <summary>硬项：`dot-uptime` 的固定下限（「DoT 断档」；不是阈值文件的 `R`）。</summary>
     public const double DotUptimeFloor = 0.95;
 
     internal const string ReasonJudgeNone = "judge-none";

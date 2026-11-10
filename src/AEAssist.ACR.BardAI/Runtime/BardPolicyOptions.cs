@@ -58,7 +58,7 @@ public sealed record BardPolicyOptions
     /// 起手的**期望落点**：双团辅落在第几个 GCD（1 起算），0 = 不起手期望（稳态）。
     ///
     /// <para>
-    /// 用户 2026-11-10：起手是按队伍需求选的**配置项**，默认 3G；训练只产出"第 N 拍附近开完团辅"
+    /// 起手是按队伍需求选的**配置项**，默认 3G；训练只产出"第 N 拍附近开完团辅"
     /// 这个期望，具体打什么由 L1/L2 自己算。所以这里只存一个序数——不是序列、不是 plan key。
     /// 生产从 `BardAiSettings.Opener` 的短名映射过来，训练器从 `EpisodeOptions` 搬过来。
     /// </para>
@@ -96,7 +96,7 @@ public sealed record BardPolicyOptions
     public float AoeCoverageRadiusYalms { get; init; } = BardStateProjector.DefaultAoeCoverageRadiusYalms;
 
     /// <summary>
-    /// 这一段起手要不要喝爆发药（用户 2026-11-10 的第二个期望维度）。
+    /// 这一段起手要不要喝爆发药。
     ///
     /// <para>
     /// 默认 true = 保持既有行为（<see cref="Bard.BardPotionRule"/> 在双团辅落地后喝）。

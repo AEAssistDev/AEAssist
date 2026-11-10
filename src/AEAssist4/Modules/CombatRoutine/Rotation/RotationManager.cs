@@ -122,9 +122,8 @@ public sealed class RotationManager : IDisposable
 
     // 全量重载：全局先断后建。
     //
-    // 快照语义变了——旧版只承诺读者看到"完整旧"或"完整新"两种，现在是三种：完整旧 / 空 / 完整新。
-    // 中间那个空窗口是严格 break-before-make 的必然代价（旧的全关掉、新的还没建起来），
-    // 也就是"这期间没有 ACR"。这是预期行为，不是缺陷。
+    // 快照语义是三种：完整旧 / 空 / 完整新。中间那个空窗口是严格 break-before-make 的必然代价
+    // （旧的全关掉、新的还没建起来），也就是"这期间没有 ACR"。这是预期行为，不是缺陷。
     public void ReloadAll(IEnumerable<string> scannedFolders)
     {
         var preferred = _currentRotation?.Identity;
@@ -162,10 +161,10 @@ public sealed class RotationManager : IDisposable
     // 注销翻译表和聊天指令 → 释放 package root → Unload），再从磁盘读新 DLL。
     //
     // 两段的顺序不能反：旧会话是按**名字**反注册翻译 overlay 和聊天指令的，一旦它晚于新会话
-    // 注册才关，就会把新会话刚装上的同名资源一起删掉——旧版 make-before-break 就是这么把新包
+    // 注册才关，就会把新会话刚装上的同名资源一起删掉——make-before-break 正是这样把新包
     // 的翻译整片抹掉的。先关完再建，这个冲突才从根上不存在。
     //
-    // 返回 true 表示这一轮确实加载成功了。
+    // 返回 true 表示这一次确实加载成功了。
     private bool ReloadFolder(string folderPath)
     {
         var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folderPath));
@@ -321,12 +320,10 @@ public sealed class RotationManager : IDisposable
                 loaded.Add(new LoadedRotation(folderName, assemblyPath, proxy, uiSession, identity, sessionKey));
             }
             ValidateDeclaredActions(loaded);
-            // 成功路径以前一条日志都没有（只有失败才 Error）。ACR 没加载起来是最常见的"什么都没发生"
-            // 之一，所以这两边都得留痕。
+            // 成功路径和失败路径都要留痕：ACR 没加载起来是最常见的"什么都没发生"之一。
             CoreLogger.Info($"ACR package loaded: folder={folderName} rotations=[{string.Join(",", loaded.Select(rotation => rotation.Key))}] entries={loaded.Count} session={sessionKey}");
-            // 记录与日志同理：成功也要留一条。放在这里而不是各个调用方，是因为全量重载
-            // （ReloadAll）以前只记失败 —— 于是"整包重载完，加载记录还是空的"。
-            // 规格要求留的是 candidate 的 outcome，成功也是 outcome。
+            // 记录同理：成功也是 outcome，规格要求留的就是 candidate 的 outcome；放在这里而不是
+            // 各个调用方，全量重载（ReloadAll）才不会漏。
             AddRecord(folderName, folderPath, assemblyPath, RotationLoadState.Loaded, $"loaded {loaded.Count} definitions", sessionKey, PackageResultReason.None);
             return new PackageSession(sessionKey, assemblyPath, loaded, _registry);
         }
@@ -522,8 +519,8 @@ public sealed class RotationManager : IDisposable
         //
         // 这里**故意没有 try/catch**：作者的异常在 registry 的调用边界就被隔离成结果
         // （`PackageInvocationRegistry.Invoke` 的职责 1，`InvocationResult.Fault`），
-        // `PackageRotationProxy.OnEnter` 把它透出来。以前那个 catch 看起来是道网，实际永远不执行
-        // ——除了掩盖"fault 传不出来"这件事之外没有任何作用，所以它连着失败的判断一起被换成了结果分支。
+        // `PackageRotationProxy.OnEnter` 把它透出来。catch 看起来是道网，实际永远不执行
+        // ——除了掩盖"fault 传不出来"这件事之外没有任何作用，所以这里只消费结果分支。
         var entered = rotation.Rotation.OnEnter();
         if (!entered.Succeeded)
         {
@@ -574,8 +571,8 @@ public sealed class RotationManager : IDisposable
     //
     // 作者回调的异常在 registry 边界已经被隔离成结果，这里只消费结果：失败记一条 Warning，**绝不抛**
     // ——spec 要求 Exit fault 继续 stop/close，抛出会打断调用方的清理顺序（那套顺序是 break-before-make
-    // 的一部分，见 `ReloadAll` 与 `CloseSession`）。这里以前也有个 try/catch，但它和 `SelectRotation`
-    // 里那个一样永远不执行：`PackageRotationProxy` 根本不抛。
+    // 的一部分，见 `ReloadAll` 与 `CloseSession`）。这里不包 try/catch：`PackageRotationProxy`
+    // 根本不抛，包起来也永远不执行。
     private static void InvokeLifecycle(LoadedRotation rotation, PackageCallbackKind kind, Func<LifecycleNoticeResult> callback)
     {
         var result = callback();

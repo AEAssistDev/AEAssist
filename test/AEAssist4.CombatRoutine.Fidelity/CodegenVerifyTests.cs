@@ -3,7 +3,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-/// <summary>B5 的 Codegen 门：空输入绿；有输入但生成物缺失/被改 → 1；生成后 → 0。</summary>
+/// <summary>Codegen 门：空输入绿；有输入但生成物缺失/被改 → 1；生成后 → 0。</summary>
 public sealed class CodegenVerifyTests
 {
     private const string MinimalFacts = """

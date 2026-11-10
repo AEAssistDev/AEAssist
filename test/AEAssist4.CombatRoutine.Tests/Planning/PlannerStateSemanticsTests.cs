@@ -177,7 +177,7 @@ public sealed class PlannerStateTests
     {
         var left = MakeState();
         var right = left;
-        // 义务进度是表项的状态（P2-WP2 起）：登记同一条义务、把它标满足，状态就必须不等。
+        // 义务进度是表项的状态：登记同一条义务、把它标满足，状态就必须不等。
         Assert.True(right.TryAddObligation(
             PlanConstraintKind.ActionObligation, 97, 0, 30_000, PlanFactStamp.Applied));
         var obligation = right.IndexOfObligation(PlanConstraintKind.ActionObligation, 97, 0, 30_000);
@@ -269,7 +269,7 @@ public sealed class PlannerStateTests
         return state;
     }
 
-    // ── 量谱槽与等价判定的漏项（P1-WP2） ─────────────────────────────────────
+    // ── 量谱槽与等价判定的漏项 ─────────────────────────────────────
 
     /// <summary>
     /// 只改一个量谱字段，两个状态就必须不相等。

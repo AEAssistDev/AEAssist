@@ -30,8 +30,8 @@ public static class BardDamageModel
     // （相位由 `BardObservation.PartyBuffPhase` 按 `ElapsedMs` 重算，与世界的窗口同相位）。
     private const float PartySupportMultiplier = 1.15f;
 
-    // 爆发药（状态 49「强化药」，30 秒）：`SimulatedActionSpec.BardPotionDamageMultiplier`（1.10，
-    // owner 2026-10-21 口径）。**读得到该状态才乘**——真机上药水状态是否可读不由本包决定，
+    // 爆发药（状态 49「强化药」，30 秒）：`SimulatedActionSpec.BardPotionDamageMultiplier`（1.10）。
+    // **读得到该状态才乘**——真机上药水状态是否可读不由本包决定，
     // 读不到就按 1.0（不猜），见 `BardState.HasPotionBuff`。
     private const float PotionMultiplier = 1.10f;
 

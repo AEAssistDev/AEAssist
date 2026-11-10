@@ -44,7 +44,7 @@ public static class EpisodeScenarios
     ];
 
     /// <summary>
-    /// 固定选择集：跨代比较"哪一代最好"只在它上面评（`docs/contracts/objective-v2.md` §3）。
+    /// 固定选择集：跨代比较"哪一代最好"只在它上面评（`docs/contracts/objective-v2.md`）。
     ///
     /// 每一代都完全一样：`free` / `burst-locked` / `dot-locked` / `banned`（固定禁
     /// `empyreal-arrow` + `barrage`，不是 `Training` 里按代轮换的那份）/ `lindwurm`（killScale 1.00）。
@@ -64,13 +64,13 @@ public static class EpisodeScenarios
     ];
 
     /// <summary>
-    /// C4 参考集套件（`--suite=reference`）：三条实战标定轴各一场，场景名与
+    /// 参考集套件（`--suite=reference`）：三条实战标定轴各一场，场景名与
     /// `config/thresholds-*.json` 的 `fights[].fight` 逐字相同（`lindwurm` / `m1s` / `m2s`），
     /// 所以 `eval kpi --suite=reference --thresholds=…` 能逐副本判相对门槛，而不是只判 `lindwurm`。
     ///
     /// 形状与 `Selection()` 里的 `lindwurm` 完全一致：`killScale = 1.00` 跑完整条轴、无手动控制、
     /// 无禁用、无固定运气脚本（世界按内置节拍），目标数沿用跑道的单目标，策略与起手沿用
-    /// `--suite` 的 `EpisodeOptions`（默认 3g100 生产起手）。只服务 A7 的只读 KPI 门：
+    /// `--suite` 的 `EpisodeOptions`（默认 3g100 生产起手）。只服务只读 KPI 门：
     /// 不进 `Selection()`（跨代尺子不能换）、不进 `Training` / `HeldOut` / `Death`，也不参与选优。
     ///
     /// 三份轴都来自 `Schedules/*.json`，宿主必须先 `FightSchedules.LoadDirectory`（`CliOptions.Parse`），
@@ -113,7 +113,7 @@ public static class EpisodeScenarios
     /// <summary>
     /// 留出场次（`mix5..mix8`）：只用于评测，不参与训练。
     /// 训练集里从没出现过的时间轴才是"泛化"的读数；训练集上的分数只说明拟合得好不好。
-    /// 2026-10-22（Phase 3）起唯一已复核的真实轴 `lindwurm` 进的是训练族——本族维持纯生成轴，
+    /// 已复核的真实轴 `lindwurm` 进的是训练族——本族维持纯生成轴，
     /// "真实轴泛化"暂无留出读数；下一根复核轴优先进本族（owner 已采纳为默认路径）。
     /// </summary>
     public static readonly IReadOnlyList<EpisodeScenario> HeldOut =
@@ -126,9 +126,9 @@ public static class EpisodeScenarios
 
     /// <summary>
     /// 训练一代用的场景：木桩上的四个控制局面 + 四份带窗口的十分钟场次（`mix1..mix4`）
-    /// + FFLogs 实战标定轴 `lindwurm` 的三个截短变体（2026-10-22 Phase 3 进族）。
+    /// + FFLogs 实战标定轴 `lindwurm` 的三个截短变体。
     ///
-    /// mix 四份是 P7/P8 才进来的：时间轴特征只有在有窗口的场次里才有梯度；四份而不是两份，
+    /// mix 四份：时间轴特征只有在有窗口的场次里才有梯度；四份而不是两份，
     /// 是因为单份时间轴的相位太容易被"押中"（同一套权重在两份上过一个、在另一份上挂掉）。
     /// kill time 会被截短（`killScale`）：时间轴说 10 分钟，Boss 也可能 8.5 分钟就倒，
     /// 策略拿到的"还能打多久"因此是错的——这正是实战里的常态，不是噪声。
@@ -181,13 +181,13 @@ public static class EpisodeScenarios
     ];
 
     /// <summary>
-    /// S7 微调族：shipped 训练族 `Training(generation: 0, seed: 0)` 的 11 场 + 三条死亡轴（共 14 场）。
+    /// 微调族：shipped 训练族 `Training(generation: 0, seed: 0)` 的 11 场 + 三条死亡轴（共 14 场）。
     /// 只服务 `train --death-family` 的候选 fitness；选优仍然是 `Selection()`（同一个尺子）。
     ///
     /// 固定用第 0 代的轮换禁用名单：微调要在同一批题上比每一代，不能让每代换一套题。
-    /// 也因此继承第 0 代钉死的运气脚本（P0.3：`Training` 每场钉一份、逐代轮换）：这一族是
+    /// 也因此继承第 0 代钉死的运气脚本（`Training` 每场钉一份、逐代轮换）：这一族是
     /// `--death-family` 的梯度集而不是评测集，固定题目 + 固定运气才比得出权重本身的差别。
-    /// `Training` 本身一个字不改，所以 S6 的读数仍然可比——微调产物是否采用由父任务决定。
+    /// `Training` 本身一个字不改，所以 `Training` 的读数仍然可比——微调产物是否采用由父任务决定。
     /// </summary>
     public static EpisodeScenario[] TrainingWithDeaths() =>
     [
@@ -199,7 +199,7 @@ public static class EpisodeScenarios
     /// 一个 seed 对应的场景变体：控制局面、时间轴、时长全由 seed 的算术决定（不用随机数）。
     /// 同一 seed 在任何机器上都得到同一场；不同 split 的 seed 范围不同，场景也跟着不同。
     /// 时长由调用者给（测试用短场，正式跑用 `FightSchedules.DurationFor`）。
-    /// 场景空间刻意不含 boss 轴（Phase 3 起真实轴只进 `Training`）：sealed/stress 与数据集的
+    /// 场景空间刻意不含 boss 轴（真实轴只进 `Training`）：sealed/stress 与数据集的
     /// 可复现性押在这份映射上，改它是单独的口径决策（要连 `docs/contracts/trajectory-v1.md` 一起动）。
     /// </summary>
     public static EpisodeScenario ForSeed(int seed, int durationMs)
@@ -207,7 +207,7 @@ public static class EpisodeScenarios
         if (durationMs <= 0)
             throw new ArgumentOutOfRangeException(nameof(durationMs), durationMs, "Episode duration must be positive.");
 
-        // 三个参数从同一个哈希的三段互不重叠的位取（2026-10-25 P0.1）：旧映射用
+        // 三个参数从同一个哈希的三段互不重叠的位取：旧映射用
         // `mixed & 4` 选轴、又用 `mixed % 4` 选控制局面，两者完全相关，于是 40 个 seed
         // 只落在 8 个格子里、给出 13 个不同读数——配对区间因此把重复场景当独立样本。
         // 现在轴 5 档 × 控制 4 档 × 时长 201 档（±10 %），40 个 seed 基本两两不同。

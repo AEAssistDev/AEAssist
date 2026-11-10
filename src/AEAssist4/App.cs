@@ -103,8 +103,8 @@ public static class App
 
     // 逐项派发，并把每一项的异常隔离在它自己身上：一个服务抛异常不许带走本帧其余工作。
     // 与 `FrameworkDispatcher.OnFrameworkUpdate` 排空投递队列时同一口径——那边的注释记的就是
-    // 同一个后果（"以前它会冒泡出 App.OnFrameworkUpdate，导致同帧所有后续 IFrameworkUpdate 被跳过"），
-    // 只是这个循环自己一直没补上。
+    // 同一个后果（"它会冒泡出 App.OnFrameworkUpdate，导致同帧所有后续 IFrameworkUpdate 被跳过"），
+    // 这个循环同样必须隔离。
     //
     // 失败交给 onFailure 而不是在这里直接写日志：这个方法负责"跑一遍并隔离失败"，"怎么记录"是调用方的事。
     // 分开之后"失败带得出是哪个服务"这条可以直接断言，不必造一个捕获 IPluginLog 的假实现。

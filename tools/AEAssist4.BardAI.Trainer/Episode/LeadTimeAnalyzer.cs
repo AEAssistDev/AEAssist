@@ -24,7 +24,7 @@ public sealed record LeadTimeStats(
     long Min,
     long Max);
 
-/// <summary>B4 提交提前量报告：一个场景/整族 + 定义 + 排除计数。</summary>
+/// <summary>提交提前量报告：一个场景/整族 + 定义 + 排除计数。</summary>
 public sealed record LeadTimeReport(
     string Scope,
     string Definition,

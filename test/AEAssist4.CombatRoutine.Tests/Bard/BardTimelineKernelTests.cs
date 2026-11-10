@@ -10,7 +10,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// W4a：时间轴进内核（计划 §7a.2 ①②）。
+/// 时间轴进内核。
 ///
 /// <para>
 /// 这一组钉的是判据本身，不是读数：一条"20 000 ms 后升空 8 000 ms"的声明，

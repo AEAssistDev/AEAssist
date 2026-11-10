@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine.Ui;
 
-// 声明面（schema）（S14 拆出的三个文件之一）。本文件是 `RotationUiService` 的 `partial`，装的全是
+// 声明面（schema）。本文件是 `RotationUiService` 的 `partial`，装的全是
 // `static` 成员：校验、冻结、窗格合成、依赖求值与首次 reconcile 的取值规则。它们没有实例状态、
 // 不碰 ImGui、不碰磁盘，所以是"读声明 → 建会话"这条链上唯一能在无头进程里直接断言的部分。
 // 另两份是 `RotationUiService.cs`（值类型、服务门面、会话构造/生命周期/热键求值）与
@@ -89,7 +89,7 @@ public sealed partial class RotationUiService
     // 要么做成循环点像猜谜）。Hotkeys 窗收全部——热键本来就是"按一下"。
     //
     // 合成窗格的 `TitleKey` 是空串：作者没声明窗格就没有作者的词条可查，而空串的语义正是
-    // "这一格不显示标题文字"（渲染器拿 paneKey 当拖动把手，那是 Task 10 的渲染决策）。
+    // "这一格不显示标题文字"（渲染器拿 paneKey 当拖动把手）。
     // **不在这里把它替换成 paneKey**：替换了就再也分不出"作者写了空串"与"作者写了 paneKey"。
     internal static IReadOnlyList<OverlayPane> SynthesizePanes(RotationUi ui)
     {
@@ -206,7 +206,6 @@ public sealed partial class RotationUiService
     // 值按 kind 校验不通过就退回控件自己的默认值——`AuthoringMigrationDiagnostic` 判据的
     // "是否回退默认"就是这个分支。
     //
-    // 它原来是 `Session` 的私有静态方法（S14 拆分时上移了一层）：这行代码读的是声明面 + 落盘值，
-    // 没有一处碰会话状态，所以归属跟着 schema 走。可见性仍是 `private`，调用点不变。
+    // 这行代码读的是声明面 + 落盘值，没有一处碰会话状态，所以归属跟着 schema 走。
     private static Dictionary<string, SettingValue> Reconcile(IReadOnlyList<UiControl> schema, IReadOnlyDictionary<string, StoredValue> stored) => schema.Where(x => x.Kind != UiControlKind.Button).ToDictionary(x => x.Key, x => stored.TryGetValue(x.Key, out var value) && value.TryValue(out var typed) && ValidateValue(x, typed) ? typed : x.DefaultValue, StringComparer.Ordinal);
 }

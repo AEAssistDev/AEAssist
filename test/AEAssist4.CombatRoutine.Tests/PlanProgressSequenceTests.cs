@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // `ActivePlan.ProgressSequence` 的语义是"真有进展"，不是"这一帧被处理过"。
 //
-// 判据（2026-10-18，`acr-combat-overlay` Task 4）：`ExecuteSelected` 是"这一帧选中了这一步"，
+// 判据：`ExecuteSelected` 是"这一帧选中了这一步"，
 // 它不算进展。真机日志 `Output/Release/AEAssist4/Log/Log-2026101715.log`（17 分钟、4632 行）
 // 里 `ACR plan:` 有 1009 行，其中同一个等待中的步骤 `08.raging-strikes#7 last=ExecuteSelected`
 // 就占 249 行 / 2.4 秒——每帧一条。成因不是"在哪里探测"，而是"什么算进展"：

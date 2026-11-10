@@ -13,7 +13,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // AI 诗人包在生产装配下的验收：`CoreEntry.Initialize` + 真 `RotationManager` + 真
 // `CombatRoutineService` + 真 ALC，只把帧来源/动作/时钟换成模拟世界。与 `SimulatorBardScenarioTests`
-// 的 `--combat-run` 是同一套装配，差别只有"选的 rotation"与"断言是这一版 AI 的基线"。
+// 的 `--combat-run` 是同一套装配，差别只有"选的 rotation"与"断言是 AI 的基线"。
 //
 // 为什么需要这条：训练器绕过了 DI，直接驱动 `CombatScheduler`；它能证明"策略会打"，但证明不了
 // "包能被 ALC 加载、权重能从嵌入资源读出来、意图在真实服务链上能提交"。这条测试补的正是那一段。

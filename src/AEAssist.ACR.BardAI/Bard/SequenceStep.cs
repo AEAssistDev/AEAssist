@@ -33,10 +33,8 @@ internal readonly record struct SequenceStep(
     /// </summary>
     /// <remarks>
     /// 失败策略默认 <see cref="PlanFailurePolicy.Skip"/>，**不是 Retry**：起手序列里一次没等到确认的 GCD
-    /// 不该把整段起手毙掉。
-    /// 真机故障（2026-10-17）：起手第 05 步 `venomous-bite` 连打三发都没等到执行事件，于是整段
-    /// `opener.1g100` 中止（`AttemptTimedOut`），后面的药水 / Raging Strikes / Radiant Finale /
-    /// Empyreal Arrow 一个都没按计划走——爆发的对齐全丢。
+    /// 不该把整段起手毙掉——某一步没等到执行事件就中止，后面的药水 / Raging Strikes / Radiant Finale /
+    /// Empyreal Arrow 一个都不会按计划走，爆发的对齐全丢。
     /// 代价对比很清楚：跳过本步只损失一个 GCD，而那一发本来还有规则表兜着（填充 GCD 永远可用、
     /// 爆发技与 DoT 各有自己的规则），中止则损失整段序列。
     /// </remarks>

@@ -20,7 +20,7 @@ public sealed class Top20EnvironmentTests
     public void OnlyTeammateBuffsBoundForTheBardCountAsExogenousInput()
     {
         // 同一条 ability、同一时刻：一条来自队友打在诗人身上，一条诗人自己给自己上。
-        // 只收前者——后者是决策输出，既注入又让 AI 重复施加就是双重计数（§3.4 第⑥条）。
+        // 只收前者——后者是决策输出，既注入又让 AI 重复施加就是双重计数。
         var evidence = new Top20EnvironmentEvidence(
             Targetability: [],
             Geometry: [],
@@ -235,7 +235,7 @@ public sealed class Top20EnvironmentTests
     [Fact]
     public void WorldFactsAndPolicyForecastStayInSeparateColumns()
     {
-        // 分栏是 §3.4 的硬要求：世界知道整场轨迹，规划器在线时只该拿到已揭示的那一份。
+        // 分栏是硬要求：世界知道整场轨迹，规划器在线时只该拿到已揭示的那一份。
         var environment = Top20EnvironmentBuilder.Build(
             Top20EnvironmentEvidence.Empty,
             StartTimeMs,

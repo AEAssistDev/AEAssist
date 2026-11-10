@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 起手执行器的 30 秒节奏：AI 3G100 与手写 3G100 必须落在同一条 GCD 节拍上。
 //
-// 钉的缺陷（D1）：AI 的 09.radiant-finale / 10.radiant-encore 在等待与 Skip 期间仍占着 GCD
+// 钉的缺陷：AI 的 09.radiant-finale / 10.radiant-encore 在等待与 Skip 期间仍占着 GCD
 // 周期，策略到 8.2 秒才补 burst-shot，于是 5.2→8.2、8.2→11.2 各丢 500ms；`VoluntaryGapMs`
 // 是 2700，这两拍被记成 2 个 gap（`EpisodeResult.GcdGaps` 计数；v1 每拍扣 900，objective v2 起
 // 只作诊断）。手写包同序但 GCD 不空，
@@ -58,7 +58,7 @@ public class BardAiOpenerCadenceTests
 
     // 3G100 的第一个九天：三件爆发之后、返场余音之前、开怪 11.5 秒内。
     //
-    // 真机 2026-10-25：光明神被插槽挡住 → 返场余音等资源 → 策略插了两拍 → 第一发九天拖到 12.7 秒；
+    // 真机：光明神被插槽挡住 → 返场余音等资源 → 策略插了两拍 → 第一发九天拖到 12.7 秒；
     // top-20（`artifacts/fflogs/reference-101`）第一发九天的中位数是 8.9 秒、17/20 在返场余音之前。
     // 九天会立即给一次诗心（放浪神 = 一层完美音调），所以它的期望不是 260，而是 260×增伤 + 诗心；
     // 它还是 15 秒复唱，晚 4 秒会让第二发掉出开场爆发窗。

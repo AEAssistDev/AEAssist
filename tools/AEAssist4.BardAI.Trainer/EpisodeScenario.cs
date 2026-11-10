@@ -46,8 +46,7 @@ public readonly record struct EpisodeScenario(
 
     /// <summary>
     /// "这一场是什么局面"的稳定签名：时间轴结构（逐段时刻与窗口）+ 手动控制 + 禁用名单 + 时长。
-    /// 用来数 `n_eff`——两个 seed 的签名相同就是同一场，配对区间不能把它们当两个独立样本
-    /// （`tools/AEAssist4.BardAI.Trainer/AGENTS.md` 的 P0.1/P0.2）。
+    /// 用来数 `n_eff`——两个 seed 的签名相同就是同一场，配对区间不能把它们当两个独立样本。
     /// </summary>
     public string Signature()
     {

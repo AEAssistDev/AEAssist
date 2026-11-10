@@ -8,13 +8,13 @@ using MemActionKind = AEAssist4.Framework.MemApi.ActionKind;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 训练器跑道的药水接线（2026-10-21 item 机制批次）：`TrainingWorld.Create` 必须声明共享药 spec
+/// 训练器跑道的药水接线：`TrainingWorld.Create` 必须声明共享药 spec
 /// 并把"用户配了这瓶药"铺进去（`SetPotionItemId`），提交后三个建模值——1500ms 动画锁、自身状态 49、
 /// 270 秒 HQ 复唱——落在训练器这条跑道上。
 /// <para>
 /// 钉的是接线而不是 spec 本身：spec 的建模值另由
 /// `SimulatedCombatWorldTests.TheSharedPotionSpecLocksBuffsAndRecastsPerTheHqModel` 钉住。
-/// 接线漏掉的失败形状是"训练世界里药水永远不可用 → 起手第 05 步永远 Skip"，与 2026-10-21 之前
+/// 接线漏掉的失败形状是"训练世界里药水永远不可用 → 起手第 05 步永远 Skip"，与以前
 /// `WorldExecutionHost.Request` 写死 `Action` 种类的症状一模一样，而且同样不报错。
 /// 提交种类用 `MemActionKind.Item`：那正是 `WorldExecutionHost.Request` 与生产
 /// `CombatRoutineService`（`CombatRoutineService.cs:726`）真实发出的值。

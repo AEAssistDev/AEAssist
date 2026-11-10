@@ -13,8 +13,8 @@ namespace AEAssist4.Framework.Services;
 //
 // **没有锁，因为整条路径是单线程的**：`Wait` 在框架线程调，登记发生在 await 的那个线程上
 // （受 `Register` 里的检查约束，也是框架线程），完成同样在框架线程。同一线程上，状态机
-// "求值 IsCompleted" 与"调 UnsafeOnCompleted"之间插不进任何别的代码，所以那个曾经需要锁
-// 保护的窗口不存在——不是"少一把锁"，是这类竞争在构造上就没有发生的地方。
+// "求值 IsCompleted" 与"调 UnsafeOnCompleted"之间插不进任何别的代码，所以这类竞争在构造上
+// 就不存在——不是"少一把锁"，是它压根没有发生的地方。
 public readonly struct TimerDelay
 {
     private readonly TimerEntry? _entry;

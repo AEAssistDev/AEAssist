@@ -49,8 +49,8 @@ public sealed class CombatRoutineModule : IModule
         UiLayout.Divider();
 
         // ── 页签：战斗循环 / 开发者 ──
-        // 用 `SegmentedTabs`（S19）：一次画完、返回选中索引，没有 BeginTabBar/BeginTabItem/EndTabItem 要配对。
-        // 以前这三层各包一个 try/finally，正文里任何一处抛异常都要靠 finally 把三层栈补齐才不至于错位。
+        // 用 `SegmentedTabs`：一次画完、返回选中索引，没有 BeginTabBar/BeginTabItem/EndTabItem 要配对。
+        // 这三层若各包一个 try/finally，正文里任何一处抛异常都要靠 finally 把三层栈补齐才不至于错位。
         var labels = new[]
         {
             App.Loc("combat.tab_user"), // 战斗循环

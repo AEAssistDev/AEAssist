@@ -43,7 +43,7 @@ public static class GreedyCandidates
     /// 动作本身由安全层挑（两条都快断给伶牙俐齿，只有一条快断给它自己的续期动作）。
     /// </param>
     /// <param name="opener">
-    /// 起手的**期望落点**（用户 2026-11-10）：目标拍之前压住三件自带增伤，目标拍及以后放行。
+    /// 起手的**期望落点**：目标拍之前压住三件自带增伤，目标拍及以后放行。
     /// 默认 = 没有期望，行为与没有这条判据逐位相同。
     /// </param>
     public static int Collect(
@@ -95,13 +95,13 @@ public static class GreedyCandidates
             // 判据与它自己的文档同源，不另写一份。
             var dotExempt = catalog == BardAction.IronJaws;
 
-            // **起手期望**：目标拍之前压住猛者 / 战斗之声 / 光明神（用户 2026-11-10：起手是配置项，
-            // 训练只产出"第 N 拍开完团辅"这个期望，打什么由 L1/L2 定）。这三件威力为零、L1 定不出价，
-            // 位又没有"第几拍"的概念，所以只能用门表达；过期即解除，退回稳态。
+            // **起手期望**：目标拍之前压住猛者 / 战斗之声 / 光明神。这三件威力为零、L1 定不出价，
+            // 位又没有"第几拍"的概念——起手是玩家按队伍需求选的配置项，训练只产出"第 N 拍开完团辅"。
+            // 所以只能用门表达；过期即解除，退回稳态。
             var skippedByBit = (verdict is BardDirectiveVerdict.Skip && !safetyForced && !songExempt)
                                || opener.Holds(actionId);
 
-            // **单条 DoT 不许提前重铺**（2026-11-09 第 15 轮）：位亮着时 L1 也会为了快照在还剩十几秒时
+            // **单条 DoT 不许提前重铺**：位亮着时 L1 也会为了快照在还剩十几秒时
             // 单独补一条，代价有两条——这条的整段存量作废（`dot-clip-per-min`），两条的相位被拉开
             // 超过一个 GCD，之后安全层只能单补、伶牙俐齿再也凑不齐（`burst-window-actions` 每窗欠一发）。
             // 参考诗人是"每 45 秒一发伶牙俐齿、单补只在首次施加"（`dot-casts` 期望 9.7 / 1.15 / 1.15）。
@@ -123,7 +123,7 @@ public static class GreedyCandidates
             if (state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(spec))
                 continue;
 
-            // **打不完就推迟**（用户 2026-11-09 口径，FFLogs 20 份 m2s parse 佐证）：时间轴只声明了
+            // **打不完就推迟**：时间轴只声明了
             // "接下来整段打不到"、没声明允许段时，离不可选中不足一个爆发窗就先不开团辅——开了也是
             // 一半落在空档里。有允许段时不进这条：那一段已经是写轴的人替我们判过的权威窗。
             if (BardBurstDeferral.ShouldDefer(in state) && BardBurstSwitches.IsSwitch(spec))
@@ -135,7 +135,7 @@ public static class GreedyCandidates
             // 白烧——三首歌在 35 秒内被烧完后会有 80 秒完全无歌。L1 估不出这个代价（`SongValue`
             // 只比"旧歌剩余几跳 vs 新歌满 14 跳"），详见 `BardSongCutGate` 的类型注释。
             //
-            // 切哪一首已经不由门回答：§7 Step 3 删掉了"必须切周期下一首"与"到点即唱升 Fire"，
+            // 切哪一首已经不由门回答：没有"必须切周期下一首"这种规则，
             // 三首歌各靠自己的 Fire 位与 `BardSongValue.Delta` 竞争；位全灭时由后者独撑。
             if (!BardSongCutGate.ShouldOffer(in state, spec))
                 continue;
@@ -146,16 +146,16 @@ public static class GreedyCandidates
             if (BardWindowHold.ShouldHold(in state, spec))
                 continue;
 
-            // **完美音调的层数门**（改造方案 §5.4「`pp-stacks-at-cast` 分布」的落点）：
+            // **完美音调的层数门**：
             // 诗心没攒满、而这首歌在切走之前还落得下下一拍时，这一发不进候选域。
             //
-            // 这道门在 2026-11-08（用户 m00065「非安全的门交给 AI 学」）随其余资源门一起从生产域撤掉，
-            // 只在 `BardPlanningKernel` 的搜索剪枝里留着——于是生产 L1 完全不受它约束。实测（2026-11-10，
-            // 三场 `eval --suite=reference`）撤掉期间每场 47–53 发完美音调里 26/37/45 发落在 1 层
-            // （`resource-waste` 的 `pitchPerfectLowRepertoire`），而把这一门接回 L1 之后：
-            // 低层发数 26/37/45 → 0/0/0、总发数 49/47/53 → 14/20/20、`buff-covered-ogcds` 35/39/31 → 18/22/19，
-            // 真实威力 77010/107275/103395 → 77150/108115/104055（三场全正，aggregate 23309.73 → 23432.86）。
-            // 也就是说"低层诗心"不是 L2 能学出来的东西——位是二值的，没有"这一发先不打"这个位。
+            // **为什么是门而不是学**：低层完美音调的损失不在单步即时收益里——L1 只比"这一发"与填充
+            // 的差，而档位差 140 威力要等下一拍才兑现。位是二值的，学不出"这一发先不打"，
+            // 学成常亮就等于没这道门。
+            // 因此判据只看形状：诗心没满、且这首歌在切走之前还落得下下一拍 ⇒ 等；来不及 ⇒ 交。
+            // 切歌会清空诗心，所以"切走之前"是判据的一部分（见 `BardPitchPerfectGate`）。
+            // 落点数据只用于校验收益方向：低层发数归零、总发数下降，而真实威力上升。
+            // 少打的都是本来就不该打的——不是"牺牲数量换质量"，而是同一发晚交几拍。
             if (!BardPitchPerfectGate.ShouldOffer(in state, spec))
                 continue;
 

@@ -29,7 +29,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 internal static class DeathRecoveryMatrix
 {
-    /// <summary>`--death-ms` 的默认值：8 秒躺地（与计划里的死亡轴同量级）。</summary>
+    /// <summary>`--death-ms` 的默认值：8 秒躺地（与死亡轴同量级）。</summary>
     internal const int DefaultDeathWindowMs = 8_000;
 
     /// <summary>"复活后重开爆发"的观察窗：复活边之后的 10 秒。</summary>

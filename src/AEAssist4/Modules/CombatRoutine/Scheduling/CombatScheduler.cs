@@ -284,14 +284,11 @@ public sealed class CombatScheduler
         // GCD 已就绪但周期仍在跑（remaining == 0）时，`weavesThatFit` 按剩余算得 0，oGCD lane 关。
         // 这是刻意的：此刻按 oGCD 会把下一个 GCD 推后一格，起手的猛者落点与"11.5 秒开场"都依赖这一条
         // （`BardRagingStrikesCoverageTests`、`BardAiOpenerCadenceTests`、`ProcScriptDerivationTests`）。
-        // 曾经想在这里放行"独立一发"，实测那五条契约立刻转红，KPI 读数一位不变。
         // 回归网：`CombatSchedulerTests.AReadyGcdInsideARunningCycleClosesTheOgcdLane`。
         // 实际可容纳插数：从动画锁清零那一刻起算，每插消耗一份锁预算，
         // 最后一插要留出"自身锁 + 延迟 + 余量"，保证 GCD 结束前放得下；预算非法视为不可插。
         // 没有可选中目标（Boss 上天/离场）时**不**特殊性放行：那时连 GCD 都排不出去，
-        // 自施动作也一律不交（用户 2026-11-09 的原话："Boss 上天不可选中期间本来就不应该用
-        // 任何技能，除非这时候另一个 Boss 可以选中"）。只有"另一个目标可选中"才算正常战斗，
-        // 而那种情况本来就走通用判据。
+        // 自施动作也一律不交；只有"另一个目标可选中"才算正常战斗，那种情况本来就走通用判据。
         var weavesThatFit = noGcdCycle ? policyMaximum
             : state.WeaveLockBudgetMs <= 0 ? 0
             : Math.Max(0, (int)((state.GcdRemainingMs - state.AnimationLockMs - state.LatencyMs - state.SafetyMarginMs) / state.WeaveLockBudgetMs));

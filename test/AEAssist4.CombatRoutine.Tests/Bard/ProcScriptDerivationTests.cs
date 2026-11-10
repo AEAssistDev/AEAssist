@@ -4,7 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P2：从记录里推出运气脚本（`ProcScriptDeriver`），再把它当重放臂的输入。
+// 从记录里推出运气脚本（`ProcScriptDeriver`），再把它当重放臂的输入。
 //
 // 这里钉五件事：
 //   1. 鹰眼序号是"这一发之前的武器技能序号"（1-based、只数记录里的 GCD），退化记录（第一发就是
@@ -13,7 +13,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 //      逐跳全给；报告必须逐字带 `assumption=repertoire:full`；
 //   3. 真实 top-20 的 GCD 通道提交率门是 99%（oGCD 的队头阻塞是另一个问题，门只管 GCD）；
 //   4. 同一份记录 + 同一份推导脚本两次重放逐位相同（脚本里没有随机数、没有墙钟）；
-//   5. `--proc-script=off` 仍逐位等于 P2 之前的读数（P1/P0 的"缺失即不变"在命令面也成立）。
+//   5. `--proc-script=off` 仍逐位等于引入脚本之前的读数（"缺失即不变"在命令面也成立）。
 public class ProcScriptDerivationTests
 {
     static ProcScriptDerivationTests() => TrainingWorld.Configure(allowResearch: true);
@@ -164,7 +164,7 @@ public class ProcScriptDerivationTests
                 + $"ogcd={row.OgcdSubmitted}/{row.OgcdTotal} potency={row.TotalPotency:0}");
         }
 
-        // 门槛分两层：`GcdNorthStarGate`（99%，P2 的目标）不是本轮能达到的——达不到时不许把
+        // 门槛分两层：`GcdNorthStarGate`（99%）目前达不到——达不到时不许把
         // 北极星门挪低，所以这里断言的是 `GcdRegressionFloor`（今天的实测 − 2 个点）：
         // 跌破它说明推导器或重放宿主坏了，而不是"还差 oGCD 通道那一步"。
         // 今天剩下的 GCD 丢弃分两类：
@@ -181,10 +181,10 @@ public class ProcScriptDerivationTests
             + "plus the Refulgent cascade behind them.");
     }
 
-    /// <summary>GCD 通道要当"北极星"的门槛（P2 的目标，本轮达不到：oGCD 队头阻塞先挡着）。</summary>
+    /// <summary>GCD 通道要当"北极星"的门槛（目前达不到：oGCD 队头阻塞先挡着）。</summary>
     private const double GcdNorthStarGate = 0.99;
 
-    /// <summary>回退线：P2 实测 83.8%，跌两个点就说明推导器/重放宿主坏了。</summary>
+    /// <summary>回退线：实测 83.8%，跌两个点就说明推导器/重放宿主坏了。</summary>
     private const double GcdRegressionFloor = 0.82;
 
     [Fact]
@@ -226,19 +226,19 @@ public class ProcScriptDerivationTests
         // 若这里哪天出现提交数变化，说明那条守卫漏进了别的判据。
         // 未认证重放基线（固定 seed 快照）。当前：总发数 6 006、GCD 3 234、oGCD 2 705；
         // 提交 5 337、GCD 提交 2 861、oGCD 提交 2 476；mean potency 68 598。
-        // 2026-11-08 基线随 `SequenceRotationHost` 的"车道闸在读队头之前"重排 + 生产 DoT 续期修复一起刷新：
+        // 基线随 `SequenceRotationHost` 的"车道闸在读队头之前"重排 + 生产 DoT 续期修复一起刷新：
         // 闸前移使 `delayed` 3 239 → 2 899、提交 5 339 → 5 337（另有 27 条从 delayed 转成 dropped），
         // 提交时刻变早又让 DoT 跳伤多结算了 406 点均值。调度侧的十个计数格与 DoT 结算解耦：
         // 宽限、时间轴声明的不可选中段、`RefreshOnly` 的结算延迟只改 DoT 跳伤害与 mean potency，
         // 不改任何一个动作的合法性、复唱或 proc 判定。
         // 若这里哪天出现提交数变化，说明那条守卫漏进了别的判据。
-        // 2026-11-09 基线再刷一次：空档里"oGCD 车道别跟着 GCD 一起关"与"插槽预算按一个 GCD 翻页"
+        // 基线再刷一次：空档里"oGCD 车道别跟着 GCD 一起关"与"插槽预算按一个 GCD 翻页"
         // 落地后，17 发从 dropped 转成 submitted（oGCD 提交 2 476 → 2 493、delayed 2 899 → 2 904），
         // mean potency 68 598 → 68 610。这两条改的都是调度侧的车道/预算，不碰合法性、复唱与 proc 判定；
         // GCD 侧一个数都没动（2 861 / 3 234），所以这不是"守卫漏进别的判据"。
         //
-        // 2026-11-09 第 32 轮又回到 5 337：用户指出"Boss 上天不可选中期间本来就不应该用任何技能"，
-        // 于是"没有敌对目标也打开 oGCD 车道"那条撤掉（`1669b463` 的一半）。插槽预算按一个 GCD 翻页
+        // 又回到 5 337："Boss 上天不可选中期间本来就不应该用任何技能"，
+        // 于是"没有敌对目标也打开 oGCD 车道"那条撤掉（那次改动的一半）。插槽预算按一个 GCD 翻页
         // 保留——它修的是"GCD 周期号不翻页时插槽计数永不释放"这个真缺陷，与空档无关。
         // 那 17 发 submitted 也随之一并回到 dropped。
         var rows = OffReplays.Value;

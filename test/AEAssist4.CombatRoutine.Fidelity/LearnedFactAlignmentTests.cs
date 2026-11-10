@@ -6,7 +6,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// P0-⓪ 事实对齐的门禁：常量一致性（反射读 Simulation 与读数命令的私有常量）与读数逻辑在合成数据上的手算复核。
+/// 事实对齐的门禁：常量一致性（反射读 Simulation 与读数命令的私有常量）与读数逻辑在合成数据上的手算复核。
 /// 不读真实 artifacts（见本目录 AGENTS.md）；合成样本的期望值都在断言旁手算写明，可独立复算。
 /// </summary>
 public sealed class LearnedFactAlignmentTests

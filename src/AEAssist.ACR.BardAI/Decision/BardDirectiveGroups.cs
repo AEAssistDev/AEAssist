@@ -15,12 +15,12 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// </para>
 /// <para>
 /// 爆发药不在表里：它不在包的动作目录中（<see cref="BardActions.PotionEntry"/> 只给方案解析），
-/// 闭环里没有提交路径。T1 的读数因此是"BarragePotion 组只含纷乱箭"，偏差写在报告里。
+/// 闭环里没有提交路径。因此 BarragePotion 组只含纷乱箭，没有爆发药这一位。
 /// </para>
 /// <para>
-/// **三首歌各自一位**（§7 Step 2）：原来合成一个 Song 位时，L2 回答的是"现在唱歌吗"，
-/// 而"唱哪首"由 `BardSongCutGate` 的周期顺序替它回答。拆开之后这个问题回到学习层，
-/// 代价是位宽从 10 变 12（见 <see cref="BardDirective.BitCount"/>）。
+/// **三首歌各自一位**：合成一个 Song 位时，L2 只回答"现在唱歌吗"，"唱哪首"由 `BardSongCutGate`
+/// 的周期顺序替它回答；拆开后这个问题回到学习层，代价是位宽从 10 变 12
+/// （见 <see cref="BardDirective.BitCount"/>）。
 /// </para>
 /// <para>
 /// **第 8 位（原共鸣箭）已退休、没有成员**：proc 类动作（共鸣箭、尾声）合法即打恒优于任何填充，
@@ -37,7 +37,7 @@ public static class BardDirectiveGroups
         BardDirectiveGroup.Party => [101, 118],
         // 光明神的最终乐章：按尾声数取档。
         BardDirectiveGroup.Finale => [25785],
-        // 贤者的叙事谣 / 军神的赞美歌 / 放浪神的小步舞曲：各占一位（§7 Step 2）。
+        // 贤者的叙事谣 / 军神的赞美歌 / 放浪神的小步舞曲：各占一位。
         BardDirectiveGroup.SongBallad => [114],
         BardDirectiveGroup.SongArmy => [116],
         BardDirectiveGroup.SongMinuet => [3559],

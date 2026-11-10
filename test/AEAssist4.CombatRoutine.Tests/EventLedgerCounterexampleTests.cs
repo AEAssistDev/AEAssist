@@ -8,7 +8,7 @@ using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// W1 §4.2 ②：计划要求的手算反例。每一条都把"期望值是怎么算出来的"写在注释里，
+// 计划要求的手算反例。每一条都把"期望值是怎么算出来的"写在注释里，
 // 断言直接比那个手算的数——不是比"和上一次跑出来的一样"。
 //
 // 这批反例守的是事件账守恒：一发动作可能落成多个伤害事件（多段、多目标），

@@ -423,7 +423,7 @@ public sealed class SimulatedObjectLayerTests
         Assert.False(combat.IsTargetable(Assert.IsAssignableFrom<ICharacter>(WorldObjects.Create(world, PlayerObjectId))),
             "Address == 0 的玩家不许被报成可选中");
 
-        // Boss / 训练假人两条判定现在只有 `MemApiCombat` 一处实现（S15 收掉了 `MemApiParty` 那一份、
+        // Boss / 训练假人两条判定现在只有 `MemApiCombat` 一处实现（收掉了 `MemApiParty` 那一份、
         // 以及帧快照源与扩展方法里各自硬编码的 541）。这里钉两件事：0 地址的实体上不给假答案（不抛、
         // 取名而非 541 时报 false），以及只有世界把它声明成训练假人时才算训练假人。
         Assert.False(combat.IsDummy(null));
@@ -513,7 +513,7 @@ public sealed class SimulatedObjectLayerTests
     private static MemApiCombat RealCombat(SimulatedCombatWorld world) =>
         new(new MockObjectTable(world), new MockDataManager(), new MockCommandManager());
 
-    // `MemApiDuty` 在 S15 之后只注入 `IPartyList`（`IMemApiParty` 那份人数兜底跟着那个适配器一起删了）。
+    // `MemApiDuty` 现在只注入 `IPartyList`（`IMemApiParty` 那份人数兜底跟着那个适配器一起删了）。
     private static MemApiDuty RealDuty(SimulatedCombatWorld world) =>
         new(new MockCondition(world), new MockClientState(world), new MockDataManager(),
             new MockPartyList(world));

@@ -140,7 +140,7 @@ public sealed class FidelityStrictMatcherTests
     [Fact]
     public void ExclusionsAreCarriedThroughInsteadOfSilentlyDroppingThem()
     {
-        // §4.4 最后一条：排除了什么必须显式。匹配器不改分母，只把排除表带出来，
+        // 排除了什么必须显式。匹配器不改分母，只把排除表带出来，
         // 由报告层决定"这条排除是 N/A 还是 UNTESTED"。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: true, Boss, 1_000) };
         var world = new[] { new FidelityStrictMatcher.StrictWorldEvent(Boulder, IsGcd: true, Boss, 1_000) };

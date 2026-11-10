@@ -47,8 +47,7 @@ public enum SummonerAttunement : byte
 
 /// <summary>召唤师量谱内容。</summary>
 /// <remarks>
-/// 这一份在老版本里要靠裸结构体指针才读得到（Dalamud 当时只暴露其中几个字段），
-/// 现在的来源已经原生给出全部，所以这里全是普通读法，没有任何内存布局假设。
+/// 全部字段都来自宿主侧的原生读取，没有任何内存布局假设。
 /// </remarks>
 public readonly record struct SummonerGauge(
     // 以太之魂（Attunement）层数。

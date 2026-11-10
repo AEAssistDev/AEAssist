@@ -7,8 +7,8 @@ namespace AEAssist4.Simulator.DalamudMock;
 // ICondition 的模拟实现：只有战斗中与读图这两个 flag 有真值，它们由模拟战斗世界回答。
 //
 // 这两个 flag 是帧外的执行门控输入——`MemApiAura.IsInCombat()` 直接读它，而那是热键门控与执行门
-// （`CombatRoutineService.cs:118`、`:149`）的输入。以前它恒 false，于是"帧里说在战斗中、帧外说不在"，
-// 同一批事实两个答案。现在它读世界，帧内帧外同源。
+// （`CombatRoutineService.cs:118`、`:149`）的输入。恒 false 会让"帧里说在战斗中、帧外说不在"变成
+// 同一批事实的两个答案；读世界之后帧内帧外同源。
 //
 // 其余 flag 模拟器不模拟（移动、施法、副本加载之类），恒 false。真值只从世界来，不在替身里另编一份。
 public class MockCondition(SimulatedCombatWorld world) : ICondition

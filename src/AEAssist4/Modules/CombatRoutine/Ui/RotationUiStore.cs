@@ -4,7 +4,7 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Ui;
 
-// 持久化（S14 拆出的三个文件之一）。本文件是 `RotationUiService` 的 `partial`，装着两类东西：
+// 持久化。本文件是 `RotationUiService` 的 `partial`，装着两类东西：
 //   ① `Session` 的那一半：五个 `AtomicJsonStore` 的持有、落盘排队、异步加载落地后的恢复回填；
 //   ② 文件本身：五个文件名常量、五个载荷 record、`StoredValue` 的值编解码、宿主偏好的默认值与校验。
 // 另两份是 `RotationUiService.cs`（值类型、服务门面、会话构造/生命周期/热键求值）与

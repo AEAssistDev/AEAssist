@@ -10,7 +10,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 事件侧只是加 <see cref="FflogsV2Gauge.StatusIdOffset"/>（buff / debuff 事件的 `ability.guid`
 /// = 状态 id + 1 000 000）。
 ///
-/// 证据（2026-10-25，本机探针；一次性脚本，不入库）：在 `artifacts/fflogs/v2-101-a195/cTRQmJwVN4rjF63H/f15`
+/// 证据（本机探针，一次性脚本，不入库）：在 `artifacts/fflogs/v2-101-a195/cTRQmJwVN4rjF63H/f15`
 /// （`meta.bardActorId = 195`，20 354 条事件）上逐条对齐：
 ///  * `cast 101`（猛者强击）5 发 → 目标为诗人的 `1000125` 五发全落在 cast 之后 531..535 ms；
 ///   同刻其它候选状态的最近一发都在 1 200 ms 之外。

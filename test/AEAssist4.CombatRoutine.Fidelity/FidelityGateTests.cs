@@ -103,7 +103,7 @@ public sealed class FidelityGateTests
         Assert.Equal(1, match.OffTargetWindows);
         Assert.Equal(2, match.OffTargetLogTicks);
 
-        // 同一个 `addTargetId` 一到，同一个窗口就进分母了 —— 这正是全目标口径（§4.4 ③）要的东西。
+        // 同一个 `addTargetId` 一到，同一个窗口就进分母了 —— 这正是全目标口径要的东西。
         // 它与上面那条不是互斥的两套实现：同一个测量函数，只是把"这个目标算不算"由调用方决定。
         // 所以两条断言必须并排存在，否则"小怪被排除"和"小怪能进"会看起来像互相矛盾的说法。
         var withAdd = FidelityMeasurement.MeasureDotWindows(
@@ -120,7 +120,7 @@ public sealed class FidelityGateTests
     public void AnAddTargetOnlyCountsWindowsOnThatExactActor()
     {
         // 世界只有一个 add 格。若把"每个小怪 target 都算进门"，就等于把它们合并到同一个实体上——
-        // 那正是 §5.2 第 6 条禁止的 "merge an add into a boss"，只是换了个方向。
+        // 那正是禁止的 "merge an add into a boss"，只是换了个方向。
         // 这条钉住：只有被点名的那个 actor 进分母，另一个小怪仍留在 off-target。
         var bossWindow = new FidelityDotWindow(Stormbite, BossActor, 0, 30_000);
         var chosen = new FidelityDotWindow(Stormbite, 99, 0, 30_000);
@@ -274,7 +274,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheReaderCollectsEverySelfAppliedStatusTheWorldModelsNotJustBattleVoice()
     {
-        // §4.4 ④：buff 不能只测 141。日志侧的区间读取器原先只认 141 与三首歌，其余状态
+        // buff 不能只测 141：日志侧的区间读取器若只认 141 与三首歌，其余状态
         // 在 `IsModelledBuff` 那一支被判成 unmodelled（只计数、不进区间），于是"认证量不到它们"
         // 看起来像"日志里没有事件"。这条测试钉的正是那一步：技能表建模的每个自身状态，
         // 读取器都要真的产出区间。
@@ -311,7 +311,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheHawksEyeSeamCountsEachActionOnItsOwnAndHonoursTheAcceptedSubset()
     {
-        // §19 家族七次尝试都死在同一个键上：全局武器技能序号。世界只给成功提交推进它，
+        // 这个家族七次尝试都死在同一个键上：全局武器技能序号。世界只给成功提交推进它，
         // 记录侧只能数"记录下来的第几发"，漏掉一发之后每个序号整体前移一位。
         //
         // 这条钉的是换过之后那个键的三条性质，任意一条错了都会让 3861 掉十几个点：
@@ -370,7 +370,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void OnlyCausalGrantsMayProduceAProcScriptEntry()
     {
-        // 计划 §5.2 第 1 条：packet 缺失或原因歧义必须显式记 unmatched/ambiguous，
+        // packet 缺失或原因歧义必须显式记 unmatched/ambiguous，
         // 而不是"找最近一发 cast"把猜出来的原因包装成精确。这里钉的是那条边界——
         // 歧义与缺失一律不产生 grant，因为世界无法区分"日志没说"和"日志说不是"。
         var burstShot = 16_495u;
@@ -413,9 +413,9 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheLogReaderJoinsThePacketInASecondPass()
     {
-        // 计划 §5.2 第 1 条要求两遍 join：先收事件、再解析。原因 `cast` 晚于 `applybuff`
-        // 到达是常态（同毫秒排序先给 buff，实测 379 条鹰眼、80 条 BlastReady 就是这样），
-        // 边读边查会把它们全判成"没有包级证据"，`3861` 的 anchored 数就会从 946 掉到 543。
+        // 两遍 join：先收事件、再解析。原因 `cast` 晚于 `applybuff`
+        // 到达是常态（同毫秒排序先给 buff），
+        // 边读边查会把它们全判成"没有包级证据"。
         //
         // 这条钉的就是"第二遍"：`cast` 事件写在 `applybuff` 之后，两路仍然必须 join 上。
         var package = NewTempRepository();
@@ -875,7 +875,7 @@ public sealed class FidelityGateTests
                 "tickCountDelta", "logTicks", "worldTicks", "worldTickRatio", "globalRecall", "globalMatched",
                 "applies", "excess", "offTarget", "allTargets", "perStatus",
             ]);
-            // 全目标口径（§4.4 ③）与 `dot` 并列存在，形状固定：外部读者按 key 匹配。
+            // 全目标口径与 `dot` 并列存在，形状固定：外部读者按 key 匹配。
             AssertKeys(rootElement.GetProperty("dot").GetProperty("allTargets"),
                 ["n", "emptyWindows", "passedWindows", "rate", "logTicks", "worldTicks", "matchedTicks",
                  "offTargetWindows", "offTargetLogTicks", "note"]);
@@ -943,7 +943,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheDamageReaderKeepsDirectHitsAndAutoAttacksOnSeparateTracks()
     {
-        // §4.4 ⑤：直伤原先在读取器里被整段丢掉（`case "damage"` 只收 DoT）。丢掉之后
+        // 直伤若在读取器里被整段丢掉（`case "damage"` 只收 DoT），
         // `critical-mapping` 的分母恒为 0，看起来像"没有可比数据"，其实是"没读"。
         //
         // 这条测试同时钉住三件事：直伤留在原始 guid 空间（不能减掉 1_000_000 那套 DoT 偏移）、
@@ -1007,7 +1007,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void AnActionTheWorldDoesNotModelIsNamedInsteadOfCountedAgainstIt()
     {
-        // §4.4 ⑤ "非关键未知必须列明确排除名单，不能未知即排除"。药与自动攻击世界根本没有，
+        // "非关键未知必须列明确排除名单，不能未知即排除"。药与自动攻击世界根本没有，
         // 计进分母等于用世界不具备的能力扣分——但它们也不能静默消失，要逐条点名。
         var log = new List<FidelityLogDamage>
         {
@@ -1060,9 +1060,9 @@ public sealed class FidelityGateTests
     [Fact]
     public void OneAoEPacketCountsAsOneExecutionAndItsExtraTargetsAreReportedApart()
     {
-        // §57：日志对 AoE 按目标各记一条 `damage`（同 `packetID`），而世界一次 `TryUseAction`
-        // 只结算一条。分母按命中数、分子按发动数时这一项必然偏低，偏低多少由 AoE 密度决定
-        // （实测 lindwurm 2.9 % / m1s 7.7 % / m2s 17.6 %）。这条钉住"折叠成发动数"，
+        // 日志对 AoE 按目标各记一条 `damage`（同 `packetID`），而世界一次 `TryUseAction`
+        // 只结算一条。分母按命中数、分子按发动数时这一项必然偏低，偏低多少由 AoE 密度决定。
+        // 这条钉住"折叠成发动数"，
         // 并钉住折叠前的命中数仍然可读——否则"分母为什么变了"无从查起。
         var anchors = new List<FidelityMeasurement.LogCast>();
         var log = new List<FidelityLogDamage>
@@ -1120,7 +1120,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void OneApplyAndTwoRefreshesStayThreeGrantsEvenWhenTheyMergeIntoOneInterval()
     {
-        // 计划 §5.3 第一条：一次 apply + 两次 refresh 合成一个持续区间之后，grant 仍然是三条。
+        // 一次 apply + 两次 refresh 合成一个持续区间之后，grant 仍然是三条。
         // 区间回答的是"这条 buff 什么时候挂着"，回答不了"发过几次"；从合并后的 on 区间反推
         // grant 数会永远得到 1，而 3861 这类高频 proc 的真实发数是认证的主分母。
         var root = NewTempRepository();
@@ -1158,7 +1158,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void DuplicateLinesFromAPageBoundaryNeitherAddNorRemoveAGrant()
     {
-        // 计划 §5.2 ① 的"稳定去重"：同一份 events.jsonl 被分页取回时，边界附近的行会整行重复。
+        // "稳定去重"：同一份 events.jsonl 被分页取回时，边界附近的行会整行重复。
         // 重复行不是"又发了一次 proc"。这里钉两件事：
         //   ① 完全相同的重复行只算一条；
         //   ② 同刻但不同包号的两条是真事件，不能被压成一条——去重键必须带事件身份，
@@ -1210,7 +1210,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void EveryCountStaysConservedWhenAnEventIsMissingOnOneSide()
     {
-        // 计划 §5.3 第五条：多段伤害、重复输入、缺一个 log/world 事件 ⇒ 计数守恒、
+        // 多段伤害、重复输入、缺一个 log/world 事件 ⇒ 计数守恒、
         // recall/precision ≤ 1、unmatched 表非空时整场汇总不能把它丢掉。
         // 这三条是同一条不变式的三个面：分母不能靠"少算一点"变小。
         var anchors = new List<FidelityMeasurement.LogCast>
@@ -1256,7 +1256,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void AnEmptyGrantStreamStaysAnExplicitZeroInsteadOfBeingBackfilledFromCasts()
     {
-        // 计划 §5.3 第二条：v2 明明没有 grant、后面却打了 proc 动作 ⇒ 如实暴露"复现不了"，
+        // v2 明明没有 grant、后面却打了 proc 动作 ⇒ 如实暴露"复现不了"，
         // 不许从 cast-only 推断回补。这是一条关于"分母从哪里来"的边界：如果把"打过辉煌箭"
         // 倒推成"那之前一定有鹰眼"，认证就会用推断的运气去对账观测的运气，缺的那一段永远看不见。
         var refulgent = 7_409u;
@@ -1293,7 +1293,7 @@ public sealed class FidelityGateTests
     [Fact]
     public void TwoTargetsAreNeverCrossedAndAMissingDotIsNotInventedByIronJaws()
     {
-        // 计划 §5.3 第四条：双目标、两条 DoT 同时到期与错开到期、目标提前消失都要分别保留，
+        // 双目标、两条 DoT 同时到期与错开到期、目标提前消失都要分别保留，
         // 绝不串目标；真正缺失的 DoT 不能被新造出来。这条钉的是日志侧窗口的构造，
         // 也就是"哪一条 DoT 在哪一个目标上从什么时候挂到什么时候"。
         var add = 99L;

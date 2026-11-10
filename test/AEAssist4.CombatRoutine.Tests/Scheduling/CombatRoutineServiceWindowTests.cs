@@ -7,7 +7,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 回合提交窗口的裁决只能有一个家：`ExecutionWindowGates.Allows`。
 //
-// 这一族的出发点是一次"两道门"的偏离（2026-10-18）：`CombatScheduler.Submit` 先用
+// 这一族的出发点是一次"两道门"的偏离：`CombatScheduler.Submit` 先用
 // `Allows(intent, window, planStep)` 判一次，`CombatRoutineService.ValidateLive` 又用一道更窄的判据
 // （`window.CanSubmitOgcd`，按宿主策略上限 2 算）再判一次。于是计划的第三插在同一次提交里
 // 先被放行、再被拒——而拒绝走 `Fail(WindowUnavailable)` → `PlanCoordinator.MapAbort` → `LiveValidation`，

@@ -30,10 +30,9 @@ public static class PlanCapacity
     /// <c>EveryRecastGroupInTheFactTableIsRepresentable</c> 在事实表新增组键而这里没跟上时会红。
     /// </para>
     /// <para>
-    /// 每格 <see cref="PlanRecastSlot"/> 实测 32 字节，24 格 = 768 字节，
-    /// 比 12 格多花 384 字节。状态里另有动作提交计数表（40 格 × 8 字节 = 320）、
-    /// 一个量谱字段（+24）与义务表（8 格 × 40 = 320）。`PlannerState` 现为 **6992 字节**（85.35%），
-    /// 距 <see cref="StateByteBudget"/> 的 95% 线（7782）还有 790 字节，距 90% 线（7372）还有 380。
+    /// 每格 <see cref="PlanRecastSlot"/> 32 字节，24 格 = 768 字节，比 12 格多花 384 字节。
+    /// 状态里另有动作提交计数表（40 格 × 8 字节 = 320）、一个量谱字段（+24）与义务表（8 格 × 40 = 320）；
+    /// 这些一起仍须落在 <see cref="StateByteBudget"/> 之内，新增字段前先跑字节预算用例。
     /// </para>
     ///
     /// <para>
@@ -75,10 +74,8 @@ public static class PlanCapacity
     ///
     /// <para>
     /// **状态槽位取 4，给目标让出容量。**
-    /// 实测 `PlannerState` 当时 7568 字节（预算 8192、95% 线 7782），
-    /// 单个 <see cref="PlanEnemySlot"/> 624 字节，其中状态表 8×72 = 576。
-    /// 两条路算下来：8 目标 × 8 状态 = +2496（超预算），
-    /// 8 目标 × 4 状态 = 2688 对 2496，净 **+192**，总 7760，落在 95% 线下。
+    /// 两条路算下来：8 目标 × 8 状态会超预算，
+    /// 8 目标 × 4 状态才落回 95% 线之下。
     /// </para>
     /// <para>
     /// 4 条够用的理由：诗人在单个目标身上只有**两条**自己的 DoT（烈毒咬箭 1200 / 狂风蚀箭 1201），
@@ -101,8 +98,7 @@ public static class PlanCapacity
     /// <b>计数对所有动作生效。</b>（门禁 <c>TheUseCounterAdvancesForActionsWithoutStatuses</c>
     /// 钉住这一点，理由写在 <c>BardPlanningKernel.ApplyStatuses</c>：用了几次只有一个答案，
     /// 不该因为这一发顺带挂了什么而改变）。于是任何走过 16 条以上**不同**动作的深搜
-    /// 都会在 <see cref="PlannerState.RecordActionUse"/> 里抛，症状是"计划一个都交不出来"
-    /// —— 实测 12 格视界 × 800µs 预算下 216 次尝试里 204 次撞在这里。
+    /// 都会在 <see cref="PlannerState.RecordActionUse"/> 里抛，症状是"计划一个都交不出来"。
     /// </para>
     /// <para>
     /// 40 格 × 8 字节 = 320 字节。按整表定容量是刻意的：容量比消费者的需要窄，
@@ -121,9 +117,8 @@ public static class PlanCapacity
     ///
     /// <para>
     /// 8 = "一个窗口里同时欠着几件事"的合理上界（防击退 + 减伤覆盖 + 一次指定动作 + 一次触发）。
-    /// 每格 <see cref="PlanObligationSlot"/> 实测 **40** 字节，8 格 = 320 字节；
-    /// <see cref="PlannerState"/> 现 **6992** 字节（85.35%），95% 线 7782，距 90% 线（7372）还有 380 字节。
-    /// 新增字段前先看 `PlannerStatePurityTests.StateStaysWithinByteBudget` 的实测占用，别按字段数推。
+    /// 每格 <see cref="PlanObligationSlot"/> **40** 字节，8 格 = 320 字节。
+    /// 新增字段前先跑 `PlannerStatePurityTests.StateStaysWithinByteBudget` 看占用，别按字段数推。
     /// </para>
     /// <para>
     /// 超容量时 <see cref="PlannerState.TryAddObligation"/> **返回 false**（不抛）：

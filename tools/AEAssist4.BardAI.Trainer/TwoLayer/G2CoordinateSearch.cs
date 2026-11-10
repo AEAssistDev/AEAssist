@@ -17,7 +17,7 @@ namespace AEAssist4.BardAI.Trainer.TwoLayer;
 /// 它不读参考动作——参考只在评估端做分母，所以 G2 与 G1 的区别是「有没有偷看参考」。
 /// </para>
 /// <para>
-/// 这是 T2 的探测而不是训练：跑通、读数落盘，用来回答「L1 的精确收益是不是够强」。搜索到的位图不
+/// 这是探测而不是训练：跑通、读数落盘，用来回答「L1 的精确收益是不是够强」。搜索到的位图不
 /// 当作策略产物，也不进任何门禁。
 /// </para>
 /// </summary>
@@ -119,7 +119,7 @@ internal static class G2CoordinateSearch
     }
 }
 
-/// <summary>G2 的一步尝试：第几轮、第几段、翻哪位、翻成什么、R、是否接受。</summary>
+/// <summary>G2 的一步尝试：第几趟、第几段、翻哪位、翻成什么、R、是否接受。</summary>
 public sealed record G2Step(int Pass, int Segment, string Group, bool On, double Ratio, bool Accepted);
 
 /// <summary>G2 坐标搜索结果（`two-layer-g2-v1`）：基线、最好 R、每段位图与全部尝试。</summary>

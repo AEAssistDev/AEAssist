@@ -43,13 +43,12 @@ internal readonly record struct BardKpiDeviation(
 ///
 /// <para>
 /// **为什么要往"更好"的方向也查**：比参考好 50 % 的读数同样可能是口径差（双目标 DoT、参考侧
-/// 拿不到的输入、静态充能近似），把它当成优势默认通过等于放过一个测量错误。用户 2026-11-09
-/// 的口径是"所有超过 5% 的指标都要严查，除非真的是可解释的"，所以这里不区分方向，只看
+/// 拿不到的输入、静态充能近似），把它当成优势默认通过等于放过一个测量错误。口径是"所有超过 5% 的指标都要严查，除非真的是可解释的"，所以这里不区分方向，只看
 /// <c>|dev| &gt; threshold</c>。
 /// </para>
 /// <para>
 /// **口径**：参考均值 `r` 是 20 份 FFLogs parse 在同一公式下的均值（`docs/contracts/brd-thresholds-v1.md`），
-/// 所以偏差是"我们 vs 同副本 top-20 均值"，不是"我们 vs 上一轮自己"。`direction = report` 的行
+/// 所以偏差是"我们 vs 同副本 top-20 均值"，不是"我们 vs 自己过去的读数"。`direction = report` 的行
 /// （`dot-casts` 一类）没有单一门槛方向，只能登记、不能判好坏，但**同样要进ledger**。
 /// </para>
 /// </summary>
@@ -120,7 +119,7 @@ internal static class BardKpiDeviationAudit
         {
             var threshold = fight.Metrics[index];
             // 降为诊断的代理行（judge = none）只进 KPI 归因报告，不进偏差审计：
-            // 它们不是判据，>5% 的偏差不该逼着往 ledger 里补一条解释（方案 §5.1）。
+            // 它们不是判据，>5% 的偏差不该逼着往 ledger 里补一条解释。
             if (string.Equals(threshold.Judge, BardThresholdsJudge.None, StringComparison.Ordinal))
                 continue;
             if (threshold.R is not { } reference || reference == 0)

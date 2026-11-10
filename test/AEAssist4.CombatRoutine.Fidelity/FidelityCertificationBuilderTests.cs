@@ -58,7 +58,7 @@ public sealed class FidelityCertificationBuilderTests
     public void AWorldThatInventsCastsIsCaughtByPrecisionEvenWhenRecallLooksFine()
     {
         // 日志 100 发全复现，但世界多打了 900 发：召回 100 %、精确率 10 %。
-        // 只报召回的旧口径会给满分，这正是 §4.4 ① 要求双向的理由。
+        // 只报召回会给满分，所以认证必须双向。
         var items = FidelityCertificationBuilder.Build(
             Measurement(strictMatched: 100, strictLog: 100, strictWorld: 1000));
 
@@ -83,7 +83,7 @@ public sealed class FidelityCertificationBuilderTests
         Assert.Contains("40 on a second boss actor", some[3].Detail, StringComparison.Ordinal);
         Assert.Contains("48 on adds", some[3].Detail, StringComparison.Ordinal);
 
-        // 小怪格与第二 boss 格现在都默认开（§48 / §49 / §59），"世界表达不了"这个理由不再成立，
+        // 小怪格与第二 boss 格都默认开着，"世界表达不了"这个理由不成立，
         // 所以 detail 必须写"两个落点都开着"，并且不得再声称落点因为"读数变差"被关掉。
         Assert.Contains("still outside the all-target denominator", some[3].Detail, StringComparison.Ordinal);
         Assert.Contains("are both on by default", some[3].Detail, StringComparison.Ordinal);
@@ -94,7 +94,7 @@ public sealed class FidelityCertificationBuilderTests
     /// <summary>
     /// 全目标口径一旦量得出来，`dot-all-targets` 就必须用它的分子分母，不能借门那一份。
     ///
-    /// 这条是 §50 的直接延续：读数早就有了（`dot.allTargets` 自 §52 起写进报告），而认证项还在报
+    /// 读数早就在报告里（`dot.allTargets`），认证项却还在报
     /// `UNTESTED`——"测了但没人读"比"没测"更难发现，因为两者在报告里长得一模一样。
     /// 夹具刻意让两个口径不同（门 8/10，全目标 12/20），从而分辨用的是哪一份。
     /// </summary>
@@ -156,7 +156,7 @@ public sealed class FidelityCertificationBuilderTests
     [Fact]
     public void KeyBuffsBeyondBattleVoiceIsMeasuredPerStatusInsteadOfFilledWithZero()
     {
-        // §4.4 ④：buff 不能只测 141。这一项现在对其余每个建模状态都报自己的命中数，
+        // buff 不能只测 141：这一项对其余每个建模状态都报自己的命中数，
         // detail 里逐条写 `id matched/anchored`——读的人要能立刻看出是哪一个拖累的。
         var items = FidelityCertificationBuilder.Build(
             Measurement(keyBuffs: [(125u, 90, 100), (3_861u, 30, 100)]));
@@ -336,7 +336,7 @@ public sealed class FidelityCertificationBuilderTests
             OffTargetOtherWindows = offTargetOther,
         };
 
-        // 全目标口径（§4.4 ③）：与门那一份分开，由调用方给的分子分母决定。
+        // 全目标口径：与门那一份分开，由调用方给的分子分母决定。
         var dotAll = new FidelityMeasurement.DotMatch(
             Windows: dotAllWindows,
             Passed: dotAllPassed,

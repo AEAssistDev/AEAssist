@@ -8,7 +8,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// B3：诗心判定挂歌自己的 3 秒计时器（起唱/换歌归零），不再是全局 DoT 节拍。
+/// 诗心判定挂歌自己的 3 秒计时器（起唱/换歌归零），不再是全局 DoT 节拍。
 /// 45 s 自然到期 14 次（45.0 s 边界不判）、43 s 切歌 14 次、34 s 军神 11 次，首判都在 3 s。
 /// </summary>
 public sealed class B3SongProcTests

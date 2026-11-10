@@ -10,7 +10,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 观察层的"这一把打了多久"必须从开打/倒计时锚起，而不是从 rotation 被选中锚起。
 // 真机上玩家通常在倒计时前就选中 ACR；旧实现把选中时刻当战斗起点，开打时 `ElapsedMs` 已经
-// 是几分钟，第一层的"开场 20 秒"特征恒 0，整段起手相位错位（2026-10-19 真机反馈）。
+// 是几分钟，第一层的"开场 20 秒"特征恒 0，整段起手相位错位（真机反馈）。
 public class BardAiObservationTests
 {
     [Fact]

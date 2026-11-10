@@ -72,10 +72,7 @@ internal sealed class MemApiDuty : IMemApiDuty
     }
 
     // 兜底只数 `IPartyList.Length`（**不含自己**，见 `IPartyList.Length` 的语义：它是"你还有几个队员"）。
-    // S15 之前这里还有一条 `Math.Max(_party.All.Count, _partyList.Length)`：那个 `.Count` 是
-    // "能解析成对象的队员 + 自己"，所以典型形态比 `Length` 大 1。两条路径对 `> 4` 这个档位的判决
-    // 在 4 人与 8 人两种真实副本形态上完全相同（3→4、7→8），差只出现在 5–7 人的预组队上
-    // （旧：5 > 4 → 8；新：4 → 4），而 `DutyMembersNumber()` 今天没有调用点。
+    // `DutyMembersNumber()` 今天没有调用点。
     private int PartyCountFallback()
     {
         var count = _partyList.Length;

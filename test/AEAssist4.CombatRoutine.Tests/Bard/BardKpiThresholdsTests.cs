@@ -125,7 +125,7 @@ public class BardKpiThresholdsTests
     [Fact]
     public void EveryProxyMetricIsDemotedToDiagnostic()
     {
-        // 改造方案 §5.1：23 条代理 KPI 全部降诊断，判红只留安全硬项。
+        // 23 条代理 KPI 全部降诊断，判红只留安全硬项。
         // 这些曾是 metric / per-action 判据，现在一律 none（读数仍保留在 thresholds 里）。
         foreach (var id in new[]
                  {
@@ -142,7 +142,7 @@ public class BardKpiThresholdsTests
     [Fact]
     public void ActionRowsKeepTheirReadingButAreAllDemotedToDiagnostic()
     {
-        // 改造方案 §5.1：父指标全部降诊断后，逐动作行也一律 judge = none（读数仍保留）。
+        // 父指标全部降诊断后，逐动作行也一律 judge = none（读数仍保留）。
         // 不可比动作（heartbreak-shot / rain-of-death）仍单独写死原因，用于归因报告。
         var metrics = new List<BardReferenceKpiMetricSummary>
         {

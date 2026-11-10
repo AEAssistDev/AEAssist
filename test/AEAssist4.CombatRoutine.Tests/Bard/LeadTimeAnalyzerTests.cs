@@ -7,7 +7,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>B4 的提前量分析器：纯函数，输入逐帧决策 + 成功 GCD 提交。</summary>
+/// <summary>提前量分析器：纯函数，输入逐帧决策 + 成功 GCD 提交。</summary>
 public sealed class LeadTimeAnalyzerTests
 {
     private static readonly uint BurstShotId = BardActions.Of(BardAction.BurstShot).CanonicalId;

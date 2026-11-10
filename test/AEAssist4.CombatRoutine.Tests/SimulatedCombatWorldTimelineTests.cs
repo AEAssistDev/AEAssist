@@ -7,7 +7,7 @@ using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P0b：时间轴目标生命周期在世界里的落地。覆盖出现/消失边沿、逐目标可选中、两个焦点各带 DoT、
+// 时间轴目标生命周期在世界里的落地。覆盖出现/消失边沿、逐目标可选中、两个焦点各带 DoT、
 // DoT 黑名单拒绝，以及"目标消失 ≠ 玩家死亡"这几条会互相串味的事实。
 public sealed class SimulatedCombatWorldTimelineTests
 {

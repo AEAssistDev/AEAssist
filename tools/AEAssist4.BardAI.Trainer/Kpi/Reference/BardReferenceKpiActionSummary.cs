@@ -3,7 +3,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <summary>
 /// 汇总 JSON 里"一个指标 × 一个动作"的读数（`sets[].perAction`）。
 /// 指标级读数在真副本上会被"本场不该按的技能"占住（例如单体场次里的死亡箭雨永远满层），
-/// 所以 A6 要能按动作逐条比：这一节把每个指标下的全部逐动作行都摊开，不只挑空转类。
+/// 所以相对门槛要能按动作逐条比：这一节把每个指标下的全部逐动作行都摊开，不只挑空转类。
 /// `n` 只数真的带这一行的报告；缺这行的报告（例如没出手过的技能没有 `first-use-offset` 行）不计数。
 /// </summary>
 internal sealed class BardReferenceKpiActionSummary

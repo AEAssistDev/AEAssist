@@ -10,8 +10,8 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 /// 冻结（序列 → manifest）。
 ///
 /// <para>
-/// 这两个命令以前是桩（打印 "lands with B2/B5" 并退出 2），所以版更流水线第 1 步
-/// 一直"没有 ingest 正文"。这一组测试钉的是可复算的那几件事：
+/// 这两个命令必须是真的实现而不是桩（桩只打印占位并退出 2），否则版更流水线第 1 步
+/// 就没有 ingest 正文。这一组测试钉的是可复算的那几件事：
 /// 分类只查表不猜、诗人身份按参考集走、行是单行且字段名与 Trainer 侧逐字一致、
 /// 清单的六项计数与逐 guid 直方图能从序列独立复算出来。
 /// </para>
@@ -80,8 +80,8 @@ public sealed class ReferencePipelineTests
     /// 负 targetID（FFLogs 的 Environment 哨兵）归 `party` 而不是 `none`。
     ///
     /// <para>
-    /// 后一条是 2026-11-02 的规则（`FflogsSequenceImporter.ClassifyTarget` 的注释），
-    /// 早于它的 `artifacts/fflogs/reference/` 里那些 `-1` 还写着 `none`。两条规则在重放上
+    /// 后一条规则见 `FflogsSequenceImporter.ClassifyTarget` 的注释，
+    /// `artifacts/fflogs/reference/` 里那些早先写出的 `-1` 还记着 `none`。两条规则在重放上
     /// 落到同一个格子（`HostileTargetFor` 对 `none` 与 `party` 都送主目标），所以这里钉语义、
     /// 不钉"和旧文件一样"。
     /// </para>

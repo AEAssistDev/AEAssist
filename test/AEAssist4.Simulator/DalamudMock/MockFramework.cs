@@ -7,10 +7,10 @@ namespace AEAssist4.Simulator.DalamudMock;
 
 // IFramework 的模拟实现。
 //
-// RunOnFrameworkThread / IsInFrameworkUpdateThread 以前是假的：直接在调用线程上内联执行、
-// 恒定返回 true。于是“依赖下载在后台线程完成，DX/WndProc 必须回到框架线程执行”这类真实调用
-// （InGameBrowserService 有 5 处）在模拟器里悄悄跑在后台线程上——模拟器给出的结论就不作数了。
-// 现在按 Dalamud 的语义来：已在线程上则内联，否则排进队列、由下一帧的 TriggerFrame 在框架线程上执行。
+// RunOnFrameworkThread / IsInFrameworkUpdateThread 不能内联成"直接在调用线程上执行、恒定返回 true"：
+// 那样“依赖下载在后台线程完成，DX/WndProc 必须回到框架线程执行”这类真实调用
+// （InGameBrowserService 有 5 处）会悄悄跑在后台线程上——模拟器给出的结论就不作数了。
+// 所以按 Dalamud 的语义来：已在线程上则内联，否则排进队列、由下一帧的 TriggerFrame 在框架线程上执行。
 //
 // 时间读数（LastUpdate / UpdateDelta）由模拟战斗世界的虚拟时钟供给，不再读 `DateTime.Now`、
 // 也不再硬编码 16ms——模拟进程里因此只剩一个时基。`LastUpdate` 的起点取 Unix 纪元这个固定常量：

@@ -122,7 +122,7 @@ public sealed class Rotation
             || InvalidKeys(commands.Select(x => x.Name))
             || plans.Any(x => x.Steps.Count == 0 || InvalidKeys(x.Steps.Select(step => step.Key)) || x.Callback is null))
             throw new InvalidOperationException("Invalid rotation declaration.");
-        // v5 新增跨引用校验：hotkey/button 引用的目标必须命中已声明集合。
+        // 跨引用校验：hotkey/button 引用的目标必须命中已声明集合。
         ValidateCrossReferences(_ui, commands);
         var customTabs = Array.AsReadOnly((_customUiTabs ?? []).ToArray());
         var facts = Array.AsReadOnly((_facts ?? []).ToArray());

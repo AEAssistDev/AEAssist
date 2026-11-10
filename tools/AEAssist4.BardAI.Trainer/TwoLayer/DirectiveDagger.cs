@@ -30,7 +30,7 @@ public sealed record DirectiveRoundReading(
 ///
 /// <para>
 /// 成本口径：每一轮 = 1 次基线跑 + 探针数 × 10 次复跑。单副本闭环约 3.3 秒，所以探针数要小（默认 2），
-/// 轮数靠跨轮累积补足（计划 §4.2 的 M 种子同义）。
+/// 轮数靠跨轮累积补足。
 /// </para>
 /// </summary>
 public static class DirectiveDagger
@@ -44,7 +44,7 @@ public static class DirectiveDagger
     /// **为什么需要它**：`hold=4` 是 4 次位图查询，而位图每帧每车道各查一次 —— 大约 200 毫秒，
     /// 比一个 GCD 还短。这种窗口里翻转一位几乎改不了任何东西，标签只能学到"这一帧要不要立刻打"，
     /// 学不到"按住等爆发窗"。窗口对齐、DoT 刷新时机、CD 技能的放置全部超出可测范围
-    /// （2026-11-08 的实测：Apex 组因此拿不到任何标签，只能单开一条 `ApexHoldMs` 时间探针）。
+    /// （Apex 组因此拿不到任何标签，只能单开一条 `ApexHoldMs` 时间探针）。
     /// 时间探针把翻转持续到一个 GCD 以上，ΔR 与窗口项才看得见这些决策的后果。
     /// </para>
     /// </param>
@@ -155,7 +155,7 @@ public static class DirectiveDagger
         }
 
         // 绝峰专项：均匀抽样几乎碰不到灵魂之声高位（SV ≥ 70）的 GCD 决策，4 次决策的 hold 也短于一个绝峰周期，
-        // 所以 Apex 组从来拿不到标签（2026-11-08 实测 cf 数据集 0 条）。这里只对高 SV 的 GCD 决策单独探针：
+        // 所以 Apex 组从来拿不到标签（cf 数据集 0 条）。这里只对高 SV 的 GCD 决策单独探针：
         // 把 Apex 组翻转，持续一个时间窗（ApexHoldMs），让 L2 直接学到"这个 SV 下放不放绝峰"。
         var apexPicks = PickApexSnapshots(snapshots, ApexProbeCount);
         foreach (var snapshot in apexPicks)
@@ -278,7 +278,7 @@ public static class DirectiveDagger
         - LossIdleWeight * (reading.FreeIdleCasts - baseFreeIdle)
         - LossIdleWeight * (reading.AlignedIdleCasts - baseAlignedIdle);
 
-    /// <summary>绝峰专项探针的每轮次数上限。</summary>
+    /// <summary>绝峰专项探针的单轮采样上限。</summary>
     private const int ApexProbeCount = 12;
 
     /// <summary>探针并行度：每条闭环约 3.3 秒、只占一个核；默认取逻辑核数的一半，留给系统与其它进程。</summary>

@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 确定性伪随机流（A6 的 bootstrap 用）：SplitMix64，一个 64 位状态、纯整数运算。
+/// 确定性伪随机流（bootstrap 用）：SplitMix64，一个 64 位状态、纯整数运算。
 ///
 /// 为什么不用 `System.Random`：它的实现跨 .NET 版本可以变（同一个种子换运行时就换序列），
 /// CI 与本地会算出不同的置信区间——门槛 JSON 要求同一份输入逐位相同。这里自己写一份，

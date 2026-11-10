@@ -114,7 +114,7 @@ public sealed class BardStateProjector
     /// `PlannerState.ActionUseCounts` 是规划器自己的转移ledger：`RecordActionUse` 在 `Apply` 里累加，
     /// 每帧投影又从 `EmptyUnknown` 重建，所以它只反映"当前这条搜索路径"，投影回来永远是空的。
     /// 于是任何需要**跨帧历史**的规则（"三首歌里补唱最少的那首"）在今天都写不出来——
-    /// 第 20 轮实测：`ActionUseCountOf` 恒返回 0，规则一次不触发。
+    /// `ActionUseCountOf` 恒返回 0，需要跨帧历史的规则一次都触发不了。
     /// </para>
     /// <para>
     /// 这里补上这份历史：从 `frame.ExecutionHistory` 里数**已确认**的条目，按全局序号去重
@@ -220,8 +220,8 @@ public sealed class BardStateProjector
 
         // **相位时钟与结算时钟分开**：`NowMs` 是帧采样时刻（真机 = 游戏进程单调时钟，可能已开服几小时），
         // 而 L2 的相位特征（`DirectiveFeatures` 的特征 0 与队伍支援窗）训练时看到的是"本场从 0 起算"。
-        // 真机上不分开，`%45s` / `%120s` 的相位就落在任意位置，队伍窗几乎永远判成"没开"——
-        // 实测真机 199 秒 `battle-voice` / `radiant-finale` 一发没有，而模拟器同策略 2/2。
+        // 真机上不分开，`%45s` / `%120s` 的相位就落在任意位置，队伍窗几乎永远判成"没开"，
+        // 团辅也就永远不会被安排。
         state.PhaseNowMs = facts.ElapsedMs;
 
         // **`CombatEndMs` 保持 `UnknownMs`：视界不是战斗终点**。
@@ -260,7 +260,6 @@ public sealed class BardStateProjector
         // **歌轴的周期**：三首歌合计最多 135 秒，而相邻爆发窗的起点间隔可以是 120 / 130 / 140 秒。
         // 时间轴声明了 `Allowed` 爆发时段时，用"最近一次爆发的起点 → 下一次爆发的起点"当周期；
         // 没声明就留 0，`BardSongCycle` 退回 120 秒的复唱周期（木桩/离线路径逐位不变）。
-        // 用户 2026-11-08：第二轮 130 秒才爆发就是 43-43-44；140 秒就是 45-45-45 加几秒空窗。
         state.BurstCycleMs =
             BardSongCycle.TryCycleFromBurstWindows(observation.Timeline.BurstWindows, timelineNow, out var burstCycle)
                 ? burstCycle
@@ -548,11 +547,8 @@ public sealed class BardStateProjector
                 // 后果分两段：`IsLegal` 认为那条 oGCD 永远不合法（它一次都不会被排进方案），
                 // 而 `BardMechanics` 的 `ChargeRestored` 又靠这个时刻排序、`IsKnown` 为假就
                 // `continue`——于是方案的时间轴上**根本没有这些 oGCD 的就绪时刻**。
-                // 实测（oGCD 插槽帧、41 个复唱组）：880 次组观测里 506 次是这种
-                // "0 层 + Unknown"，覆盖 16 个组；修好后是 195 次、5 个组，而"已知到期时刻"
-                // 的观测从 10 次升到 307 次——**状态终于带上了 oGCD 的恢复时刻**。
-                // 注意：这一条**没能**把 oGCD 覆盖率推上去（probe 读数 handed 22 → 21），
-                // 它修的是"状态里那一格是不是未知"，不是"方案会不会去用它"。
+                // 状态没带上这些恢复时刻时，方案的时间轴上就没有它们的就绪时刻；
+                // 但这一条只修"状态里那一格是不是未知"，不改变方案会不会去用它。
                 // 所以判据是"这一组本帧还没被观测过"或"层数更高"，不是"层数更高"。
                 if (current > group.Charges || group.Stamp != PlanFactStamp.Observed)
                 {
@@ -704,10 +700,9 @@ public sealed class BardStateProjector
         // **先投当前目标与两个焦点，再按最大血量补满到 8 个。**
         //
         // 顺序不是随意的：前三个位置有语义（0 = 当前目标、1/2 = 时间轴声明的主/副焦点），
-        // 而 3 起是"这一帧能看到的其他敌对单位"（用户：通常第 3 个开始是临时小怪）。
+        // 而 3 起是"这一帧能看到的其他敌对单位"（通常第 3 个开始是临时小怪）。
         // 所以不能简单"按血量排序取前 8"——那会把当前目标挤到随机位置，
-        // 而 `PlanFeatures` 的下标含义、以及 `BardTargetModelTests` 里
-        // "当前目标在槽 0" 的既有契约都依赖它。
+        // 而投影出的特征维度下标含义、以及"当前目标在槽 0"这条既有契约，都依赖它。
         AddTarget(frame, ref state, in current, facts.NowMs);
         AddTarget(frame, ref state, in focusA, facts.NowMs);
         AddTarget(frame, ref state, in focusB, facts.NowMs);
@@ -786,7 +781,7 @@ public sealed class BardStateProjector
     /// <summary>参与"按最大血量补槽"的候选上限。超出的不参与排序，直接当作被截掉。</summary>
     private const int MaxRemainingCandidates = 64;
 
-    /// <summary>这个 ObjectId 是否已经占了槽位（当前目标 / 焦点 / 本轮已补的）。</summary>
+    /// <summary>这个 ObjectId 是否已经占了槽位（当前目标 / 焦点 / 本帧已补的）。</summary>
     private static bool AlreadyProjected(ref PlannerState state, ulong objectId)
     {
         for (var index = 0; index < state.EnemyCount; index++)
@@ -865,9 +860,8 @@ public sealed class BardStateProjector
     /// 数一发群体技能能打到几个敌对单位（含中心自己）。
     ///
     /// <para>
-    /// 用户的原话（2026-11-03）："这个位置关系，我觉得不能简单的记录坐标，这个没啥意义，
-    /// 应该是根据 AoE 技能的目标选择逻辑，来确定当前选哪个目标，可以让 AoE 技能覆盖比较多的单位
-    /// （贪心算法即可，不要求精准，高难环境几乎很少需要使用 AoE 技能的时候）。"
+    /// 关系判据按 AoE 技能的目标选择逻辑算：以候选中心为圆心数覆盖到的敌对单位
+    /// （贪心即可，不要求精准；高难环境很少需要用到 AoE 技能）。
     /// </para>
     /// <para>
     /// 所以这里算的是**答案**：不是把坐标塞进规划状态让规划器自己再算一遍，
@@ -963,7 +957,7 @@ public sealed class BardStateProjector
         }
 
         // **距离未知时必须显式写 -1，不能留给结构体默认值。**
-        // 评审实测指出：`AddTarget` 只填身份/HP/可打性/Stamp，`DistanceMilliYalms` 留在
+        // `AddTarget` 只填身份/HP/可打性/Stamp，`DistanceMilliYalms` 留在
         // 结构体零值 0——那不是"未知"（-1），而是"贴着玩家"这个肯定性事实。
         // 今天 `IsLegal` 对 0 与 -1 的行为相同（都放过），所以决策不变；
         // 但状态里记着的事实是错的，而下一个读它的人没有理由怀疑。
@@ -1070,17 +1064,16 @@ public sealed class BardStateProjector
                 Stamp = PlanFactStamp.Observed,
                 // **DoT 槽位必须带锁定快照，否则整条规划链读不出分数。**
                 //
-                // 原来这里写 `Unlocked`，注释说"观测层不报面板数"——那是**过时的**：
-                // 观测层从 W1 起就有 `CausticSnapshotMultiplier`/`StormSnapshotMultiplier`
-                // （`BardSessionMemory.ProjectDotSnapshots` 在每次刷新时重拍，
-                // 值来自 `BardDamageModel.CurrentMultiplier`，即"施加那一刻的面板"）。
+                // 必须写锁定快照，不能写 `Unlocked`：观测层每帧都给出 `CausticSnapshotMultiplier` /
+                // `StormSnapshotMultiplier`（`BardSessionMemory.ProjectDotSnapshots` 在每次刷新时重拍，
+                // 值来自 `BardDamageModel.CurrentMultiplier`，即"施加那一刻的面板"），
+                // 所以"面板读不到"这个前提不成立。
                 //
                 // 后果不是"少一点精度"，而是**搜索交不出方案**：`BardRewardModel.TryResolveTickWindow`
                 // 对 `DamageMultiplierMilli == UnknownMilli` 返回 false ⇒ `DotSlotValueOver` 返回 NaN
                 // ⇒ `PassiveValueOver`/`TransitionReward` 返回 NaN ⇒ 每条含"等待"或推进的边都读不出分
-                // ⇒ `ScoreOfSteps` 返回 NaN ⇒ 贪心播种的 incumbent 被丢掉 ⇒ `HasPlan` 恒假。
-                // 实测（800µs 生产预算、暖机后 600 帧）：`PlanAttempts=122`、`PlansAdopted=0`，
-                // 而把预算放宽只是让别的路径偶尔侥幸交出一条（`adopted=13` 仍靠退化的 0 分方案）。
+                // ⇒ `ScoreOfSteps` 返回 NaN ⇒ 贪心播种的 incumbent 被丢掉 ⇒ `HasPlan` 恒假，
+                // 于是这条路径永远交不出可提交的方案；放宽预算只会让别的路径侥幸交一条 0 分方案。
                 DotSnapshot = LockDotSnapshot(in state, status.StatusId, nowMs, in target)
             };
         }

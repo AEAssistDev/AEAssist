@@ -23,7 +23,7 @@ public enum TrainerRotation : byte
 /// <summary>一次推演的参数。</summary>
 public readonly record struct EpisodeOptions(
     // 推演时长（模拟毫秒）。默认 150 秒：120 秒看不到 2 分钟爆发窗口的第二个完整循环，
-    // 而"军神收尾 → 换歌 10 秒加速 → 下一套爆发"这条正是第 2 个窗口里的收益（见设计文档 §32）。
+    // 而"军神收尾 → 换歌 10 秒加速 → 下一套爆发"这条正是第 2 个窗口里的收益。
     int DurationMs = 150_000,
     // 一步的世界演化时长。
     int StepMs = 100,
@@ -39,17 +39,17 @@ public readonly record struct EpisodeOptions(
     string? OpenerPlanKey = null,
     // 起手的**期望落点**：双团辅落在第几个 GCD（1 起算）。0 = 从 `OpenerPlanKey` 推（没给 key 就是 0）。
     //
-    // 用户 2026-11-10 的口径：起手是玩家配置项，训练只产出"第 N 拍开完团辅"这个期望。所以这条与
+    // 起手是玩家配置项，训练只产出"第 N 拍开完团辅"这个期望。所以这条与
     // `OpenerPlanKey` 是**两条独立的路**：给了 key 会额外跑固定序列（离线对照用），给了拍数则只让
     // 候选门压住三件增伤直到那一拍——训练器要搜的就是后者。
     byte TargetBurstGcd = 0,
     // 队伍相位平移（毫秒，`--party-shift-ms`）：正 = 队友的爆发窗与支援窗整体更晚。
     //
-    // 用户 2026-11-10：不同起手是为不同队伍准备的（有的队伍第 2 拍就吃到增益，有的第 3 / 4 拍）。
+    // 不同起手是为不同队伍准备的（有的队伍第 2 拍就吃到增益，有的第 3 / 4 拍）。
     // 世界只声明一份默认相位，要回答"这套起手适合哪支队伍"就得在多个相位下各评一次。0 = 不动，
     // 读数与引入前逐位相同。
     long PartyShiftMs = 0,
-    // 起手这一段喝不喝爆发药（`--opener-potion=on|off`）。用户 2026-11-10 的第二个期望维度。
+    // 起手这一段喝不喝爆发药（`--opener-potion=on|off`）。起手的第二个期望维度。
     // true = 按 `BardPotionRule` 的既有时机在双团辅落地后喝；false = 这一整段起手不喝，
     // 第一瓶留到下一个爆发窗头（与 Icy Veins 的"留到更大的爆发"同向）。
     bool OpenerUsePotion = true,
@@ -110,7 +110,7 @@ public sealed class BardEpisodeRunner
     // 一次爆发包覆盖的时长（与包内 `BardPolicy.BurstWindowMs` 同口径：猛者/战斗之声/光明神都是 20 秒）。
     private const int BurstWindowMs = 20_000;
 
-    // 一格 GCD 的判定上限：GCD 基准 + 200ms 容差（与旧版 `2_700` 同一口径）。从基准推，不写死。
+    // 一格 GCD 的判定上限：GCD 基准 + 200ms 容差。从基准推，不写死。
     private static long VoluntaryGapMs => (long)SimulatedActionSpecs.GcdRecastMs + 200;
 
     private readonly SimulatedCombatWorld _world;
@@ -119,7 +119,7 @@ public sealed class BardEpisodeRunner
     private readonly BardControl _control;
     private readonly Action<CombatFrame> _callback;
 
-    // W1 的两个实验钩子（窗内序号强制 / 时段禁用）随 X2 删除；世界回执不再需要喂给任何计划。
+    // 世界回执只用于诊断，不再喂给任何计划。
 
     // KPI 采样器：由 `Run` 按这一场的开关落地（同一个 runner 会被连跑几场），关掉或没有策略
     // 观测面时为 null。不是 readonly：`Run` 是它唯一的赋值点，C# 的 readonly 字段只能构造函数赋值。
@@ -140,7 +140,7 @@ public sealed class BardEpisodeRunner
     internal IReadOnlyList<(long AtMs, int SoulVoice, int Repertoire)> GaugeAtSubmit => _gaugeAtSubmit;
     private readonly List<long> _gcdTimes = new(128);
 
-    // E1 的观察窗（`EpisodeOptions.WatchWindows`）与它们在起点/终点第一次被跨过时的
+    // 观察窗（`EpisodeOptions.WatchWindows`）与它们在起点/终点第一次被跨过时的
     // `TotalExpectedDamage` 快照。null = 那个边界还没走到。每次 `Run` 重新落地一遍
     //（窗内期望伤害是这一场的差分，不能跨 episode 复用）。
     private readonly List<(long StartMs, long EndMs)> _watchWindows = new();
@@ -185,7 +185,7 @@ public sealed class BardEpisodeRunner
     }
 
     /// <summary>
-    /// 用已经装配好的 <see cref="PolicyRotationHost"/> 跑一场（P5 标注/强制动作用）。
+    /// 用已经装配好的 <see cref="PolicyRotationHost"/> 跑一场（标注/强制动作用）。
     /// host 必须包着同一个 <paramref name="policy"/>：策略的跨帧状态由它推进，这里只是不另建一层。
     /// </summary>
     /// <param name="policy">这一场的策略（与 host 里的是同一个）。</param>
@@ -304,8 +304,8 @@ public sealed class BardEpisodeRunner
             });
         }
         // 队友 buff 只有一份模型：世界在 `TrainingWorld.Create` 声明的 `SimulatedPartySpec.Default`
-        //（所有职业、所有副本同一段"爆发期第 5–25 秒 ×1.15"）。这里不再按副本改写相位——C3 的
-        // 逐 parse 分位在 2026-10-26 按「简单统一建模」的决定移除（见 negative-results §18）。
+        //（所有职业、所有副本同一段"爆发期第 5–25 秒 ×1.15"）。
+        // 这是一次口径简化：队友 buff 单一模型，不再按副本改写相位。
         var partySpec = SimulatedPartySpec.Default;
         var partyChanged = false;
         // 队伍相位：`--party-shift-ms` 把两段窗口一起挪，用来问"这套起手适合哪支队伍"。
@@ -337,7 +337,7 @@ public sealed class BardEpisodeRunner
         if (partyChanged)
             _world.DeclareParty(partySpec);
         // 运气脚本：在开跑之前、世界时间还没动的时候声明（脚本是声明，不是历史）。
-        // 场景优先：训练场景可以给自己钉一份运气（同一代里每个候选共享同一份，P0.3）；
+        // 场景优先：训练场景可以给自己钉一份运气（同一代里每个候选共享同一份）；
         // `--proc-script` 是全局覆盖，服务 `eval` / `fflogs-benchmark`（它们的场景不自带脚本）。
         // 两者都没有时什么都不做，让世界保留建好时的来源（内置节拍）——这时读数逐位不变；
         // FFLogs 重放在它自己的 rotation 工厂里声明脚本，这里再声明一次 null 会把那份清掉。
@@ -415,7 +415,7 @@ public sealed class BardEpisodeRunner
             ? schedule.LengthMs
             : schedule.LastEndMs > 0 ? schedule.LastEndMs + 60_000 : null;
         // 目标表与 DoT 黑名单是同一份 `TimelineSchedule` 的字段；训练器不能只搬窗口，
-        // 否则 episode 里的策略看不到双焦点/黑名单，P2 的读数会与生产分叉。
+        // 否则 episode 里的策略看不到双焦点/黑名单，读数会与生产分叉。
         var blacklist = new uint[schedule.Timeline.DotBlacklist.Count];
         for (var index = 0; index < blacklist.Length; index++)
             blacklist[index] = schedule.Timeline.DotBlacklist[index].DataId;
@@ -492,8 +492,8 @@ public sealed class BardEpisodeRunner
         // 而策略遵守这些约束——于是"被禁却仍打出去"不成立，两路判据读的又是同一份位图，
         // 加进去既不改变任何读数、也无法被任何测试区分。
         //
-        // 真要覆盖"规划约束被违反"，得先有一个不来自场景的约束源（P2 的 `PlanConstraintSet`
-        // 还没有接进训练器）。那属于 P3 的工作面，不是这里加一句 `||` 就能算完的。
+        // 真要覆盖"规划约束被违反"，得先有一个不来自场景的约束源（`PlanConstraintSet`
+        // 还没有接进训练器），不是这里加一句 `||` 就能算完的。
         if (BardActions.TryFindByCanonicalId(actionId, out var used) && _scenario.IsBlocked(used))
             _violations++;
         if (!isGcd)
@@ -689,7 +689,7 @@ public sealed class BardEpisodeRunner
             windowPotency[index] = potencyEnd - potencyStart;
         }
 
-        // P6 诊断：直伤落在 Raging/BV/RF 窗口里的比例；九天/碎心的实际发数。
+        // 诊断：直伤落在 Raging/BV/RF 窗口里的比例；九天/碎心的实际发数。
         var buffWindows = new List<(long Start, long End)>(8);
         foreach (var entry in _trace)
         {

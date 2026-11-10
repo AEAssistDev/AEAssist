@@ -44,7 +44,7 @@ public static class GreedyExecutor
         => Select(candidates, lane, out choice, default);
 
     /// <summary>
-    /// 带 <see cref="WeaveCapacityFact"/> 事实的选择入口（方案 §6 / §5.2）。三参数版转发
+    /// 带 <see cref="WeaveCapacityFact"/> 事实的选择入口。三参数版转发
     /// <c>default</c>，因此只读参考臂 / 教学臂 / 单测不会触发依赖偏序；只有生产 resolver 把真实
     /// 织入预算传进来时，<see cref="ResourceDependency"/> 才有机会把「换歌前该打的完美音调」前置。
     /// 其余 Fire 优先 / 最大 Gain / 并列 Ordinal 规则保持不变。
@@ -53,7 +53,7 @@ public static class GreedyExecutor
     {
         choice = default;
 
-        // 唯一新增规则（方案 §4 结论 B）：换歌这个 Fire 会销毁诗心，让被它影响的完美音调越过
+        // 唯一新增规则：换歌这个 Fire 会销毁诗心，让被它影响的完美音调越过
         // **那个具体的换歌 Fire**，而不是普遍压过所有 Fire。约束不成立、或这一发本身收益不为正
         // 时交回下面的常规规则（ reorder 而非"这一格不打"：歌仍可能由 Fire 先打，不能返回 false）。
         var dependent = ResourceDependency.PreferredIndex(candidates, lane, in weave);

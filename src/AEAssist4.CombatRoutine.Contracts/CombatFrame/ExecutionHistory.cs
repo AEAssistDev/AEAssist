@@ -64,7 +64,7 @@ public readonly record struct ExecutionHistoryEntry(
     /// **生效时刻**（战斗毫秒）；未知为 <see cref="UnknownEffectiveAtMs"/>。
     ///
     /// <para>
-    /// 三时刻链（提交 / 生效 / 确认）在宿主 → 包 → 规划状态这条路上，此前**中段是缺的**：
+    /// 三时刻链（提交 / 生效 / 确认）在宿主 → 包 → 规划状态这条路上，中段需要自己的事实来源：
     /// <see cref="OccurredAtMs"/> 是"这条记录生成的时刻"，它随记录种类变（提交那条是提交时刻、
     /// 确认那条是确认时刻），所以**不能**当生效时刻用。缺了它，规划侧只能把生效时刻
     /// 猜成提交时刻或者留未知，而两者都不是事实。
@@ -72,7 +72,7 @@ public readonly record struct ExecutionHistoryEntry(
     /// <para>
     /// <b>具名 init 属性、不占位置参数</b>：位置参数一改，按旧形状编译的调用方
     /// （含反序列化与解构）会在运行期对不上。这也是本仓对公开值类型的既定做法
-    /// （见 `PlanOracleStatistics` 的具名 init 系列、`JobGaugePayload` 的 20 个具名 init）。
+    /// （`JobGaugePayload` 的 20 个具名 init 就是本仓这种做法的例子）。
     /// </para>
     /// </summary>
     public long EffectiveAtMs { get; init; } = UnknownEffectiveAtMs;

@@ -65,7 +65,7 @@ public sealed class FrameworkDispatcher : IFrameworkUpdate
     {
         while (_pending.TryDequeue(out var action))
         {
-            // 单个回调抛异常不能带走本帧其余工作：以前它会冒泡出 App.OnFrameworkUpdate，
+            // 单个回调抛异常不能带走本帧其余工作：它会冒泡出 App.OnFrameworkUpdate，
             // 导致同帧所有后续 IFrameworkUpdate 被跳过，而且掉队的项永久留在队列里。
             try
             {

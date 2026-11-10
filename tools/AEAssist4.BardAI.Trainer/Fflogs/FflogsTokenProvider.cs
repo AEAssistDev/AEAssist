@@ -101,7 +101,7 @@ public sealed class FflogsTokenProvider
         if (!response.IsSuccess)
         {
             // 503 是服务维护，不是"你的密钥不对"：两者必须分开报，否则维护期间会让人以为
-            // 自己的凭据过期了，去 FFLogs 上重新生成一个（2026-10-24 实测就是整站 503）。
+            // 自己的凭据过期了，去 FFLogs 上重新生成一个。
             if (response.StatusCode == 503)
             {
                 throw new FflogsServiceUnavailableException(

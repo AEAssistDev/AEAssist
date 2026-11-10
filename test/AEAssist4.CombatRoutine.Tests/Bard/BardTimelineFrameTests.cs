@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 时间轴进内核（W4a 改动 1/2）在真实帧上的端到端证据。
+// 时间轴进内核在真实帧上的端到端证据。
 //
 // 为什么这里不拿 trace 的差异当判据：`BardEpisodeRunner` 会把同一份 `FightSchedule` 同时交给
 // 世界（`_world.SetSchedule`）与策略（`_policy.Timeline`）。世界自己就会拦住落在窗口里的动作，

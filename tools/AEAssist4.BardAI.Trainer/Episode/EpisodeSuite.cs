@@ -97,7 +97,7 @@ public static class EpisodeSuite
     /// 场次族的聚合分：`Σ weight_i × objective_i / Σ weight_i`。
     ///
     /// <see cref="EpisodeResult.ObjectiveValue"/> 本身已经是「每 120 秒的原始总威力」（改造方案
-    /// §5.1 北极星），这里只按场景权重加权平均，**不再乘 (120000 / duration)**——否则会把一个
+    /// 北极星），这里只按场景权重加权平均，**不再乘 (120000 / duration)**——否则会把一个
     /// 已经是率的量再归一一次。这是唯一实现（每代 fitness 与固定选择集共用同一个函数）。
     /// </summary>
     public static double Aggregate(IReadOnlyList<EpisodeScenario> scenarios, IReadOnlyList<EpisodeResult> results)

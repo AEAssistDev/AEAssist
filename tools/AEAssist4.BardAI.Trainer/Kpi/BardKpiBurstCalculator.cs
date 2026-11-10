@@ -59,7 +59,7 @@ internal static class BardKpiBurstCalculator
 
     // buff-covered-gcds / buff-covered-ogcds：基础威力 ≥ 200 的技能，施放那一帧处于自身任一爆发 buff 内的次数。
     // "自身 buff"= 猛者 / 战斗之声 / 光明神任一在身。不计队伍支援窗：世界的窗口是合成相位，日志是真团辅，
-    // 两侧不同源（见 negative-results.md §18），所以基线只用自身 buff，参考侧同口径可判。
+    // 两侧不同源，所以基线只用自身 buff，参考侧同口径可判。
     // 取施放时刻所在帧的事实（采样帧按 AtMs 二分查找）。
     private static void ReportBuffCovered(BardKpiInput input, BardKpiCalculator.Draft draft)
     {

@@ -20,7 +20,7 @@ internal sealed class CliOptions
     public int Seed { get; private set; } = 12_345;
     public int Threads { get; private set; } = Environment.ProcessorCount;
     public int Repeats { get; private set; } = 1;
-    // 默认不请求起手 plan（P2.1，2026-11-05）：生产包 `BardAiRotationEntry` 已经没有
+    // 默认不请求起手 plan：生产包 `BardAiRotationEntry` 已经没有
     // `.Plans(...)`，起手与预拉都由规划器自己签（`PlanFirstIntentToken.IsPrePull`）。
     // 训练器里再钉一份 45 秒写死序列，量的就不是出厂策略：实测 lindwurm 上它把
     // `dot-clip-per-min` 从 10.7 秒/分顶到 16.95（单条 `caustic-bite` 12.64 vs 参考 10.67），
@@ -43,7 +43,7 @@ internal sealed class CliOptions
     /// <summary>`eval kpi --json=path`：契约 JSON 的落盘路径（不给时只打印控制台表）。</summary>
     public string? JsonPath { get; private set; }
 
-    /// <summary>`eval kpi --tag=name`：写进 JSON 顶层 <c>tag</c> 的基线轮次标签（默认空串）。</summary>
+    /// <summary>`eval kpi --tag=name`：写进 JSON 顶层 <c>tag</c> 的基线标签（默认空串）。</summary>
     public string? Tag { get; private set; }
 
     /// <summary>`eval kpi-reference --sets=a,b,c`：要跑的参考集（默认三个）。顺序 = 报告顺序。</summary>
@@ -119,76 +119,42 @@ internal sealed class CliOptions
     public string CommandLine { get; private set; } = string.Empty;
 
     /// <summary>
-    /// `eval decisions --verify` / `--regret=N` 的残留开关：D1 已下线，两个开关现在只用来
+    /// `eval decisions --verify` / `--regret=N` 的残留开关：子命令已经不存在，两个开关现在只用来
     /// 让老命令行拿到一句"这个子命令没了"（`Program` 里统一报错），不再参与任何评测。
     /// </summary>
     public bool VerifyDecisions { get; private set; }
 
     /// <summary>
-    /// `eval decisions --regret=N`：每条 parse 最多对 N 个不一致决策点算后悔（D2；0 = 不算）。
+    /// `eval decisions --regret=N`：每条 parse 最多对 N 个不一致决策点算后悔（0 = 不算）。
     /// 抽样是确定性的等距抽样，报告里写明 n 与抽样规则。
     /// </summary>
     public int RegretLimit { get; private set; }
 
-    /// <summary>
-    /// `eval siblings` 的续跑视界（毫秒，0 = 用命令自己的缺省）。
-    ///
-    /// <para>
-    /// 它存在的理由是一条实测：60 秒视界 + 8 个动作的 oracle 在交战夹具上
-    /// 每一条候选都撞满节点预算（expanded=150 009、BudgetReached=true、OptimalityProven=false）。
-    /// 于是"教师值"根本不是最优值，只是一个被剪断的最优候选，贪心续跑超过它成了常态。
-    /// 要让读数有意义，必须能把视界缩到 oracle 真能证明最优的那一档，并且把证明状态印出来。
-    /// </para>
-    /// </summary>
+    /// <summary>`--horizon`：续跑视界（毫秒）。只做参数解析，当前没有命令消费它。</summary>
     public int SiblingHorizonMs { get; private set; }
 
-    /// <summary>`eval siblings` 的 oracle 节点预算（0 = 用命令自己的缺省）。</summary>
+    /// <summary>`--oracle-budget`：只做参数解析，当前没有命令消费它。</summary>
     public int OracleBudget { get; private set; }
 
-    /// <summary>`eval siblings` 的 oracle 动作数上限（0 = 用命令自己的缺省）。</summary>
+    /// <summary>`--oracle-actions`：只做参数解析，当前没有命令消费它。</summary>
     public int OracleActions { get; private set; }
 
-    /// <summary>`eval siblings` 的 oracle 等待数上限（0 = 用命令自己的缺省）。</summary>
+    /// <summary>`--oracle-waits`：只做参数解析，当前没有命令消费它。</summary>
     public int OracleWaits { get; private set; }
 
-    /// <summary>
-    /// `eval deviants` 每条轨迹最多采多少个决策点（0 = 用命令自己的缺省 40）。
-    ///
-    /// <para>
-    /// 存在的理由是可重复：决策点越多，一条轨迹上的局面越接近相邻帧的重复，
-    /// 而"同一个错误被数十遍"会把错误清单的排序变成采样密度的排序。
-    /// </para>
-    /// </summary>
+    /// <summary>`--points`：每条轨迹最多采多少个决策点。只做参数解析，当前没有命令消费它。</summary>
     public int DeviantPoints { get; private set; }
 
-    /// <summary>
-    /// `eval deviants --pairs`：除了错误清单，还把每个决策点的全部候选读数落进 `--json`。
-    ///
-    /// <para>
-    /// 错误清单只留"闭式挑错的那一行"，对训练没有用——训练要的是同一父状态下所有候选的
-    /// 实测回报，这样才有组内可比性（同父成对）。不开这个开关就维持旧输出与旧文件大小。
-    /// </para>
-    /// </summary>
+    /// <summary>`--pairs`：除了错误清单，还把每个决策点的全部候选读数落进 `--json`。只做参数解析，当前没有命令消费它。</summary>
     public bool DeviantPairs { get; private set; }
 
-    /// <summary>
-    /// `eval deviants --search-continuation`：续跑改用生产的截止期搜索，而不是单步贪心。
-    ///
-    /// <para>
-    /// 成对标签的全部意义是"如果我这一发这么打，后面按生产策略走能得多少"。单步贪心
-    /// （<c>PlanGreedyRollout.TryChoose</c>）与生产（<c>PlanDeadlineSearch.Run</c>）不是同一个策略：
-    /// 贪心只看一步加尾项估值，实测它从不唱歌、从不用 barrage/碎心箭，于是"强制这一发"
-    /// 会把这些动作的全部未来价值都记成收益——标签因此偏向策略本来就不用的动作。
-    /// 这个开关把续跑换成与 <c>BardPlannerBridge</c> 同一条装配（同一视界、同一节点预算），
-    /// 让"后面按生产策略走"这句话字面成立。代价是每一步都要搜一次，采样慢一到两个数量级。
-    /// </para>
-    /// </summary>
+    /// <summary>`--search-continuation`：续跑改用生产的截止期搜索，而不是单步贪心。只做参数解析，当前没有命令消费它。</summary>
     public bool DeviantSearchContinuation { get; private set; }
 
-    /// <summary>`eval fit-candidates --lambda=`：候选级线性打分器的 L2 强度。</summary>
+    /// <summary>`--l2`：候选级线性打分器的 L2 强度。只做参数解析，当前没有命令消费它。</summary>
     public float CandidateFitLambda { get; private set; }
 
-    /// <summary>`eval fit-candidates --split-seed=`：小于它的种子进训练段，其余留出。</summary>
+    /// <summary>`--split-seed`：小于它的种子进训练段，其余留出。只做参数解析，当前没有命令消费它。</summary>
     public int CandidateFitSplitSeed { get; private set; }
 
     public string? ExportPath { get; private set; }
@@ -205,7 +171,7 @@ internal sealed class CliOptions
     /// <summary>AoE 口径（`--aoe=single|excluded`，默认 single：AoE 按单体结算并进入候选域；excluded 为旧 π₀ 排除口径，用于复现旧读数）。</summary>
     public AoeHandling Aoe { get; private set; } = AoeHandling.SingleTargetUniform;
 
-    /// <summary>P2 标签目录（`--labels=`，只被 `eval p2-train` 消费；不给时用 LearnedPolicyConstants.LabelsDirectory）。</summary>
+    /// <summary>标签目录（`--labels=`）：只做参数解析，当前没有命令消费它。</summary>
     public string? LabelsPath { get; private set; }
 
     /// <summary>这一场的时间轴（`--schedule=free|demo|immune|mix1..mix8|<boss-id>`；boss-id 是 `Schedules/*.json` 的 id）。</summary>
@@ -232,10 +198,10 @@ internal sealed class CliOptions
     /// <summary>`--trace-jsonl`：单场轨迹落盘路径（一行一条记录）。</summary>
     public string? TraceJsonlPath { get; private set; }
 
-    /// <summary>`--lead-time`：打印 B4 提交提前量表（默认关，关闭时输出逐字节不变）。</summary>
+    /// <summary>`--lead-time`：打印提交提前量表（默认关，关闭时输出逐字节不变）。</summary>
     public bool LeadTime { get; private set; }
 
-    /// <summary>`--lead-time-json=path`：B4 报告的落盘路径；null = `artifacts/reports/lead-time/&lt;scope&gt;.json`。</summary>
+    /// <summary>`--lead-time-json=path`：提前量报告的落盘路径；null = `artifacts/reports/lead-time/&lt;scope&gt;.json`。</summary>
     public string? LeadTimeJsonPath { get; private set; }
 
 
@@ -272,14 +238,14 @@ internal sealed class CliOptions
 
     /// <summary>
     /// `--opener-potion=on|off` 的取值（= <see cref="EpisodeOptions.OpenerUsePotion"/>）；null = 没给，
-    /// 用策略默认（起手这一段喝）。这是用户 2026-11-10 的第二个期望维度。
+    /// 用策略默认（起手这一段喝）。这是起手的第二个期望维度。
     /// </summary>
     public bool? OpenerUsePotion { get; private set; }
 
     /// <summary>`--rotation` 的原始取值（null = 没给，默认 AI）。</summary>
     public string? RotationName { get; private set; }
 
-    /// <summary>只用正常场景训练（第二阶段的"把木桩上限再往上推一点"）。</summary>
+    /// <summary>`--free-only`：只做参数解析，当前没有命令消费它。</summary>
     public bool FreeOnly { get; private set; }
 
     /// <summary>
@@ -349,7 +315,7 @@ internal sealed class CliOptions
                     options.Episode = options.Episode with { OpenerPlanKey = CliOptionParsing.ResolveOpener(openerName) };
                     break;
                 case "target-burst-gcd":
-                    // 只给"期望"：不请求固定序列，只让候选门压住三件增伤直到这一拍（用户 2026-11-10）。
+                    // 只给"期望"：不请求固定序列，只让候选门压住三件增伤直到这一拍。
                     var targetBurstGcd = CliOptionParsing.ResolveTargetBurstGcd(CliOptionParsing.Require(key, value));
                     options.TargetBurstGcd = targetBurstGcd;
                     options.Episode = options.Episode with { TargetBurstGcd = targetBurstGcd };
@@ -399,7 +365,7 @@ internal sealed class CliOptions
                 case "proc-script": options.ProcScriptPath = CliOptionParsing.Require(key, value); break;
                 case "fail-below": options.FailBelow = CliOptionParsing.ParseDouble(key, value); break;
                 case "out": options.OutputPath = CliOptionParsing.Require(key, value); break;
-                // eval kpi：契约 JSON 路径 + 基线轮次标签（只被 KpiCommand 消费）。
+                // eval kpi：契约 JSON 路径 + 基线标签（只被 KpiCommand 消费）。
                 case "json": options.JsonPath = CliOptionParsing.Require(key, value); break;
                 case "tag": options.Tag = CliOptionParsing.Require(key, value); break;
                 // eval kpi-reference：参考集列表 / 每集条数上限 / 缺失即判红。
@@ -415,29 +381,28 @@ internal sealed class CliOptions
                 case "generated-on": options.GeneratedOn = CliOptionParsing.Require(key, value); break;
                 case "config-out": options.ConfigOutPath = CliOptionParsing.Require(key, value); break;
                 case "fight-map": options.FightMap = CliOptionParsing.ParseFightMap(CliOptionParsing.Require(key, value)); break;
-                // eval kpi 的 A7 门：只读比较用的门槛 + 回归判红开关。
+                // eval kpi 的只读门：只读比较用的门槛 + 回归判红开关。
                 case "thresholds": options.ThresholdsPath = CliOptionParsing.Require(key, value); break;
                 case "fail-on-regression": options.FailOnRegression = true; break;
         case "audit-warn": options.AuditWarnOnly = true; break;
                 case "in": options.InputPath = CliOptionParsing.Require(key, value); break;
                 case "axis": options.AxisName = CliOptionParsing.Require(key, value); break;
-                // eval decisions 的两个开关：子命令已下线，但参数仍要能解析出来，
-                // 好让 `Program` 回一句"这个子命令没了"而不是"未知选项 --verify"。
+                // eval decisions 的两个开关：子命令已经不存在，但参数仍要能解析出来，
+                // 好让 `Program` 给出"没有对应物"，而不是让解析就此失败。
                 case "verify": options.VerifyDecisions = true; break;
                 case "regret": options.RegretLimit = CliOptionParsing.ParseInt(key, value); break;
-                // eval siblings：视界与 oracle 预算。两个都要能从命令行改，
-                // 否则"oracle 到底证没证明最优"就只能靠改代码去试。
+                // 这几个开关的子命令已经不存在，只做参数解析。
                 case "horizon": options.SiblingHorizonMs = CliOptionParsing.ParseInt(key, value); break;
                 case "oracle-budget": options.OracleBudget = CliOptionParsing.ParseInt(key, value); break;
                 case "oracle-actions": options.OracleActions = CliOptionParsing.ParseInt(key, value); break;
                 case "oracle-waits": options.OracleWaits = CliOptionParsing.ParseInt(key, value); break;
-                // eval deviants：每条轨迹采多少个决策点。
+                // 采集点数：子命令已经不存在，只做参数解析。
                 case "points": options.DeviantPoints = CliOptionParsing.ParseInt(key, value); break;
-                // eval deviants：把全部候选读数（同父成对）也落进 --json，供候选级训练。
+                // 候选读数落盘：子命令已经不存在，只做参数解析。
                 case "pairs": options.DeviantPairs = true; break;
                 case "search-continuation": options.DeviantSearchContinuation = true; break;
-                // eval fit-candidates：L2 强度与训练/留出分段。
-                // 名字不能叫 `--lambda`：那个键是 S3b 的墓碑（下面会抛 NotSupportedException），
+                // 候选级打分器：子命令已经不存在，只做参数解析。
+                // 名字不能叫 `--lambda`：那个键是更早的墓碑（下面会抛 NotSupportedException），
                 // 复活它会悄悄改变"这个开关被删除过"的语义。
                 case "l2": options.CandidateFitLambda = (float)CliOptionParsing.ParseDouble(key, value); break;
                 case "split-seed": options.CandidateFitSplitSeed = CliOptionParsing.ParseInt(key, value); break;
@@ -487,7 +452,7 @@ internal sealed class CliOptions
                         "--legacy-pad was removed in A8b-4; no padding arm exists.");
                 case "party-buffs":
                 case "party-buffs-quantile":
-                    // C3 的逐 parse 相位在 2026-10-26 撤销：队友 buff 只剩世界那份固定窗。
+                    // 逐 parse 相位已撤销：队友 buff 只剩世界那份固定窗。
                     // 留墓碑是为了让旧命令行的报错说出原因，而不是只回一句 `Unknown option`。
                     throw new NotSupportedException(
                         $"--{key} was removed on 2026-10-26: party buffs are one uniform fixed window "
@@ -566,7 +531,7 @@ internal sealed class CliOptions
                 // oGCD 损失：这一场用几个目标（1 默认；2 = 两个对称 focus）。
                 case "targets": options.OgcdLossTargets = CliOptionParsing.ParseInt(key, value); break;
                 // AoE 口径：single（默认，按单体结算并进候选）/ excluded（旧 π₀ 排除）。进程级静态值同步写入。
-                // P2 标签目录：p2-train 从这里读 reference / reference-101 / reference-102 的 JSONL（不给时读原产物目录）。
+                // 标签目录：只做参数解析，当前没有命令消费它。
                 case "labels": options.LabelsPath = CliOptionParsing.Require(key, value); break;
                 case "aoe":
                     if (!AoeHandlingScope.TryParse(CliOptionParsing.Require(key, value), out var aoeMode))

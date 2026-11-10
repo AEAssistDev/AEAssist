@@ -4,12 +4,12 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// KPI 报告的确定性 JSON（契约 <c>docs/contracts/brd-kpi-v1.md</c> §JSON 形状）：
+/// KPI 报告的确定性 JSON（契约 <c>docs/contracts/brd-kpi-v1.md</c>「JSON 形状」）：
 /// <c>{ schemaVersion: 2, formulaVersion: "brd-kpi-v1", formulaHash, tag, episodes: [...] }</c>，字段名 camelCase。
 /// 不含墙钟、路径、随机数或 GUID；同一份报告列表重复调用逐位相同。
 /// 字段以契约示例为骨架：窗口行额外带 <c>opening</c>（开场豁免的可追溯性），
 /// 未测清单额外列"没有独立指标行"的变体 / 兜底原因。显示层的取整不写进 JSON。
-/// <c>schemaVersion = 2</c> 起顶层带 <c>formulaHash</c>（A5 起参考侧与线上侧比对的就是它）。
+/// <c>schemaVersion = 2</c> 起顶层带 <c>formulaHash</c>（参考侧与线上侧比对的就是它）。
 /// </summary>
 public static class BardKpiJson
 {

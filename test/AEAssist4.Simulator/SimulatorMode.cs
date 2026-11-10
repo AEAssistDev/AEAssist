@@ -16,6 +16,6 @@ public enum SimulatorMode : byte
     CombatSmoke,
     /// <summary>`--combat-run`：跑满 120 秒模拟时间，断一组不变量。</summary>
     CombatRun,
-    /// <summary>`--ai-run`：把 AI 诗人包装进生产装配跑满 120 秒，断这一版 AI 的基线；不开窗口。</summary>
+    /// <summary>`--ai-run`：把 AI 诗人包装进生产装配跑满 120 秒，断当前 AI 的基线；不开窗口。</summary>
     AiRun
 }

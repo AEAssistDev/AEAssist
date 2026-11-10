@@ -84,7 +84,7 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(120f, first.Y);
         // 新窗格的每行个数来自它自己的声明，不是第一个窗格的。
         Assert.Equal(2, second.PerRow);
-        // 首次出现全可见、不锁、不透明（spec §6.8②：上一轮的头号故障就是没人能看见它）。
+        // 首次出现全可见、不锁、不透明（spec §6.8②：头号故障就是没人能看见它）。
         Assert.True(second.Visible);
         Assert.False(second.Locked);
         Assert.Equal(1.0, second.Alpha, 3);

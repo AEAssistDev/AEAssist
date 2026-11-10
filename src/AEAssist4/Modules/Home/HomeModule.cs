@@ -62,7 +62,7 @@ public class HomeModule : IModule
 
         UiLayout.Spacer();
 
-        // 回车即提交。以前这里套着一层 `unsafe { }`：InputText 的 `ref string` 重载在别的绑定版本里
+        // 回车即提交。这里不套 `unsafe { }`：InputText 的 `ref string` 重载在别的绑定版本里
         // 需要 unsafe 上下文，而 ImGuiEx 里已经把那层封掉了，调用点不再需要。
         var input = _inputKey;
         if (UiInput.Text("##AuthKeyInput", ref input, 256, ImGuiInputTextFlags.EnterReturnsTrue))

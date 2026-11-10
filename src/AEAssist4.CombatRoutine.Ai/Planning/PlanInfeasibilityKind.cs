@@ -37,7 +37,7 @@ public enum PlanInfeasibilityKind : byte
     /// 于是很容易得出 <see cref="DomainExhaustive"/>——可那是**假证明**，
     /// 因为关键事实（什么时候解禁）根本不在手上。禁掉未来的未知时长，不等于未来不存在。
     /// 所以这类情形必须报告"未知"，而不是"不可行"：结果是
-    /// <see cref="PlanResultStatus.BudgetExhaustedWithoutFeasible"/>，证据是这一条。
+    /// "预算耗尽仍无可行解"，证据是这一条。
     /// </para>
     /// </summary>
     UnknownReleaseBlocksDomain = 7

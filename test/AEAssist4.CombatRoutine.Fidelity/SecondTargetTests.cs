@@ -7,9 +7,9 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 /// 第二个敌对落点：路由要精确，而且不设开关时一格都不能挪。
 ///
 /// <para>
-/// 这一层在 2026-10-31 第一次实现时串了目标——世界侧第二个落点的 DoT 跳全被贴成主 boss 的
-/// actor id，主目标那些窗口凭空多出 1400 多个世界跳，`coverageExcess` 146/148 个窗口、DoT
-/// 覆盖率从 74.2 % 塌到 24.9 %。读数看起来像"双目标把 DoT 弄坏了"，实际是串目标。
+/// 串目标的表现：世界侧第二个落点的 DoT 跳全被贴成主 boss 的
+/// actor id，主目标那些窗口凭空多出世界跳，`coverageExcess` 撑满、DoT
+/// 覆盖率塌陷。读数看起来像"双目标把 DoT 弄坏了"，实际是串目标。
 /// 这些测试钉的就是"串目标"这件事的两个面：路由只认 `boss2`，以及换算表只给第二个落点用。
 /// </para>
 /// </summary>
@@ -19,9 +19,9 @@ public sealed class SecondTargetTests
     /// `boss2` 才进第二落点；`party` / `add` / `boss` 一格都不许挪。
     ///
     /// <para>
-    /// 这是 §5.5 那次 93.8 % → 76.6 % 的直接教训：`ClassifyTarget` 的 `party` 档里同时有
+    /// 教训：`ClassifyTarget` 的 `party` 档里同时有
     /// "另一个 boss"和"小怪"，把整个 `party` 挪到第二落点会让本该打主 boss 的施法全部落空。
-    /// 第 45 轮补出独立的 `boss2` 档之后，第二落点只认这一档。
+    /// 所以有独立的 `boss2` 档之后，第二落点只认这一档。
     /// </para>
     /// </summary>
     [Fact]
@@ -44,7 +44,7 @@ public sealed class SecondTargetTests
     ///
     /// <para>
     /// 这条钉的是开关本身的语义（`SECOND_TARGET=0` 时一格都不许挪），不是"默认值是什么"。
-    /// 默认值在 2026-11-01 从"关"翻成"开"（见 <see cref="FidelityFightRunner.SecondTargetEnabled"/>）：
+    /// 默认值现在是"开"（见 <see cref="FidelityFightRunner.SecondTargetEnabled"/>）：
     /// 默认关的后果是把另一个 boss 的 DoT 施加全砸到主目标上，与「不能把 add 合并为 boss」同类。
     /// </para>
     /// </summary>
@@ -63,9 +63,9 @@ public sealed class SecondTargetTests
     /// 开关默认开：不设环境变量、或设成 `1`，都启用；只有显式 `0` 才关。
     ///
     /// <para>
-    /// 这条是把默认值写死的地方。2026-11-01 之前"默认关"的理由是"口径未决"，但默认关本身是一个
-    /// 有方向的选择——它把日志算在另一个 boss 上的 DoT 施加白送给主目标（m2s 20 份里 371 发）。
-    /// 所以默认值不能悄悄回到"关"：那会让 `dot-all-targets` 的残差重新变成 383 个窗口而没有任何
+    /// 这条是把默认值写死的地方。默认关的理由曾是"口径未决"，但默认关本身是一个
+    /// 有方向的选择——它把日志算在另一个 boss 上的 DoT 施加白送给主目标。
+    /// 所以默认值不能悄悄回到"关"：那会让 `dot-all-targets` 的残差重新变大而没有任何
     /// 测试转红。
     /// </para>
     /// </summary>

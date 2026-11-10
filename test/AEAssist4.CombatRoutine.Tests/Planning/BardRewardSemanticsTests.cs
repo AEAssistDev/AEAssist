@@ -46,7 +46,7 @@ public sealed class BardRewardTests
     /// 把跳数写成"一跳"（丢掉 <c>/DotTickMs</c>）会得到 20 与 20，两条断言都会红。
     /// </para>
     /// <para>
-    /// <b>2026-11-04 起每跳不再乘团队支援窗系数</b>：窗口与世界侧 <c>DamageMultiplierFor</c> 同口径，
+    /// <b>每跳不再乘团队支援窗系数</b>：窗口与世界侧 <c>DamageMultiplierFor</c> 同口径，
     /// 只在施加那一刻进快照（见 <see cref="PartySupportIsLockedIntoTheSnapshot"/>）。所以这里三个落点
     /// （3000 在窗外、6000 与 9000 在 <c>[5 s, 25 s)</c> 内）同价，合计 60 而不是旧实现的 66——
     /// 那 6 点差额来自"每跳再乘一遍窗相位"，与"爆发窗里挂的 DoT 被算成 1.15×1.15"是同一个错。
@@ -159,7 +159,7 @@ public sealed class BardRewardTests
     /// 团队支援窗只进快照，不在每跳上再乘一遍。
     ///
     /// <para>
-    /// 这是 2026-11-04 用户定下「按实际生效价值 × 当前获得的所有 buff 的总增益算」之后
+    /// 这是按「按实际生效价值 × 当前获得的所有 buff 的总增益算」之后
     /// 对齐世界侧的结果：<c>SimulatedCombatWorld.Damage.cs</c> 的 <c>DamageMultiplierFor</c> 是玩家伤害
     /// （直伤 <b>与 DoT 快照</b>）唯一的增伤入口，支援窗的 ×1.15 在那里乘一次、
     /// <c>RuntimeFor</c> 施加那一刻把它锁进 <c>StatusRuntime.SnapshotMultiplier</c>，
@@ -346,7 +346,7 @@ public sealed class BardRewardTests
 
         // 区间没走完 ⇒ 读到的是"已经挂上的被动收益"，不是一个占位的常量。
         //
-        // 这条测试原来断言 `IsNaN`。P3 第六次评审指出那个立场与契约矛盾：
+        // 这条测试原来断言 `IsNaN`。那个立场与契约矛盾：
         // 契约说 `HorizonScore` 是"搜索区间剩余部分的收益（区间没走完时非零）"。
         // 而一律 `NaN` 的直接后果是 战斗在视界之前结束时教师交不出任何方案
         // （实测 `combatEnd=5000, h=12000` → `BudgetExhausted`，`unscored=330485`）。
@@ -369,7 +369,7 @@ public sealed class BardRewardTests
         var dotApplied = false;
         for (var index = 0; index < count; index++)
         {
-            // 必须挑一个真的挂 DoT 的动作。 上一版只要求"带敌对目标"，
+            // 必须挑一个真的挂 DoT 的动作。这里只要求"带敌对目标"，
             // 于是它可能挑到重斩这类只给资源、不留跳伤的动作，`HorizonScore` 读 0
             // 与"被动收益没实现"分不开。这里直接按 1201（Stormbite）过滤。
             if (buffer[index].ActionId != 7_407 || buffer[index].Target.Enemy.IsNone)
@@ -412,7 +412,7 @@ public sealed class BardRewardTests
         Assert.Equal(0f, kernel.EstimateTerminalValue(dead, 30_000), 3);
 
         // 训练标签仍然未知：它与截断补偿是同一个函数作用在不同的参上，可算性不会更宽。
-        // 为了"看起来完整"填 0 正是这一轮要消灭的错。
+        // 为了"看起来完整"填 0 正是要消灭的错。
         Assert.True(float.IsNaN(kernel.EstimateReturnToGo(state, 30_000)));
     }
 
@@ -423,7 +423,7 @@ public sealed class BardRewardTests
     /// 这条测试存在的理由是一次失败的自证：`BardPotencyScalingParityTests` 只验
     /// <see cref="BardPotencyScalings.PotencyOf"/> 与世界侧一致，不经过奖励模型。
     /// 把 `DirectRewardOf` 里的 `PotencyOf` 换回裸 `spec.Potency`，那一组照样全绿——
-    /// 表是对的、没人用它。这正是 §32 记的"绕过被测层去验证那一层"的老陷阱。
+    /// 表是对的、没人用它。这正是"绕过被测层去验证那一层"的老陷阱。
     /// </para>
     /// <para>
     /// 手算（区间取 3000，落在支援窗 <c>[5 s, 25 s)</c> 之外，系数 1.0；状态里没有 DoT，被动 0）：
@@ -462,7 +462,7 @@ public sealed class BardRewardTests
     /// </summary>
     /// <remarks>
     /// 这条与 `BardDamageModifierParityTests` 成对：那条只验表对不对，把 `ProductAt` 从
-    /// `DirectRewardOf` 里摘掉时它照样全绿——表是对的、没人用。§32 与 §33 里那个陷阱
+    /// `DirectRewardOf` 里摘掉时它照样全绿——表是对的、没人用；同一个陷阱
     /// 已经踩过两次，所以这里判的是 `TransitionReward` 上的绝对值。
     ///
     /// 取 3 000 毫秒：支援窗是 `[5 s, 25 s)`，窗外系数恒 1.0，手算的威力可以直接比。
@@ -540,7 +540,7 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// 拆账必须与总数逐位相等（P1.3）：<c>Direct + Dot + Party</c> 恒等于
+    /// 拆账必须与总数逐位相等：<c>Direct + Dot + Party</c> 恒等于
     /// <see cref="BardRewardModel.TransitionReward"/>。
     /// </summary>
     /// <remarks>
@@ -614,7 +614,7 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// 固定状态上的逐项对账（P1.4）：三段各自等于它的独立来源，不是一个总数被拆成三段。
+    /// 固定状态上的逐项对账：三段各自等于它的独立来源，不是一个总数被拆成三段。
     /// </summary>
     /// <remarks>
     /// 与 <see cref="TransitionRewardSplitAlwaysSumsToTheTotal"/> 的区别：那条只守"加起来对"，

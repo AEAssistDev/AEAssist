@@ -8,7 +8,7 @@ using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 学习策略 P0 ⑤：CRN（common random numbers）端到端验证。计划 H8：世界 RNG 以 <c>hash(seed, tick, source)</c>
+/// CRN（common random numbers）端到端验证。世界 RNG 以 <c>hash(seed, tick, source)</c>
 /// 取值，使同一世界中不同动作的反事实共享触发。
 ///
 /// <para>

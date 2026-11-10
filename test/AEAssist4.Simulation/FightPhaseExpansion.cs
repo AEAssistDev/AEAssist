@@ -125,12 +125,12 @@ public static class FightPhaseExpansion
     }
 
     /// <summary>
-    /// 从一份已经展开好的绝对时间轴反推阶段图能给出的窗口，用于迁移对账。
+    /// 从一份已经展开好的绝对时间轴反推阶段图能给出的窗口，用于对账。
     ///
     /// <para>
     /// 判据是"逐段相同"：展开结果与手写绝对轴在 <see cref="FightSegment.StartMs"/> /
     /// <see cref="FightSegment.EndMs"/> / <see cref="FightSegment.Window"/> 三个字段上全等。
-    /// 它是把既有副本迁到阶段图语言的唯一验收方式——只比段数会漏掉整段偏移。
+    /// 它是阶段图语言与手写绝对轴的唯一验收方式——只比段数会漏掉整段偏移。
     /// </para>
     /// </summary>
     /// <param name="expected">手写的绝对窗口段。</param>

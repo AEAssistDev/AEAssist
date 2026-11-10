@@ -238,7 +238,7 @@ public static class PlanObligationEvaluator
     ///
     /// <para>
     /// 证据必须**点名**：每条证据带主体与窗口，于是"为什么这个方案不可行"能追到具体哪一条义务。
-    /// 匿名证据会被 <see cref="PlanResult.Validate"/> 拒收，所以这里不提供只报条数的重载。
+    /// 匿名证据会被结果自检拒收，所以这里不提供只报条数的重载。
     /// </para>
     /// </summary>
     public static int CollectMissedEvidence(

@@ -36,7 +36,7 @@ internal static class CliOptionParsing
             $"Unknown --opener '{name}' (expected none|2g100|3g100|4g100)."),
     };
 
-    // `--target-burst-gcd=N`：只给"双团辅落在第几拍"这个**期望**（用户 2026-11-10），
+    // `--target-burst-gcd=N`：只给"双团辅落在第几拍"这个**期望**，
     // 不请求固定序列——具体打哪个动作、每拍打什么仍由 L1/L2 算。0 不接受：那等于没给期望。
     //
     // 上限 16 而不是 4：用户提的是 2/3/4，但"队伍第几个 GCD 才吃增益"没有理由停在 4——
@@ -55,7 +55,7 @@ internal static class CliOptionParsing
         _ => throw new ArgumentException($"Unknown --rotation '{name}' (expected ai|handwritten)."),
     };
 
-    // `--opener-potion=on|off`：起手的第二个期望维度（用户 2026-11-10）。不认 `true`/`1`
+    // `--opener-potion=on|off`：起手的第二个期望维度。不认 `true`/`1`
     // 这类同义词——CLI 面只留两个词，拼错当场抛，别让它静默落回默认。
     internal static bool ResolveToggle(string key, string? value) =>
         Require(key, value).Trim().ToLowerInvariant() switch

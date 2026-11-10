@@ -159,8 +159,7 @@ internal sealed class MemApiCombat : IMemApiCombat
     public byte Role(ICharacter? chara) =>
         chara?.ClassJob.Value.Role ?? 0;
 
-    // Boss 与训练假人两条判定**只有这一处实现**（S15 收的：从前 `MemApiParty` 有一份一模一样的、
-    // 帧快照源与 `IBattleCharaExtensions` 各自又硬编码了一遍 541）。要问"这怪是不是 Boss / 是不是训练假人"
+    // Boss 与训练假人两条判定**只有这一处实现**。要问"这怪是不是 Boss / 是不是训练假人"
     // 就走这两个方法，别在调用点重写判据——那种复制不会报错，只会在某天三条判据里的两条被改掉时
     // 给出两个答案。
     //

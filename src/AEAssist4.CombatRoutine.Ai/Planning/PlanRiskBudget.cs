@@ -10,11 +10,11 @@ namespace AEAssist4.CombatRoutine.Ai.Planning;
 /// </para>
 /// <para>
 /// <b>它不是义务，也不是禁令</b>（<see cref="PlanConstraintKind.RiskBudget"/> 两侧都为假，
-/// 见 <see cref="PlanConstraintKinds.IsNeitherKind"/>）。它回答的是第三个问题：
+/// 既非硬约束也非软约束）。它回答的是第三个问题：
 /// "这个方案**还撑得住吗**"。三种处置完全不同：
 /// </para>
 /// <list type="bullet">
-/// <item><description>义务没完成 → 方案不合法（<see cref="PlanResultStatus.Infeasible"/>）；</description></item>
+/// <item><description>义务没完成 → 方案不合法（不可行）；</description></item>
 /// <item><description>被禁令挡住 → 这个动作此刻不能选；</description></item>
 /// <item><description>风险超预算 → 方案**可能**可行，但要报风险，且不许把"按最好的情况算刚好够"
 /// 当成"够"。</description></item>

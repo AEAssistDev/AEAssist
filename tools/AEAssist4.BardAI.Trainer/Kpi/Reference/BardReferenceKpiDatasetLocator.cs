@@ -49,7 +49,7 @@ internal static class BardReferenceKpiDatasetLocator
 
     /// <summary>
     /// 找这条 parse 的缓存。找不到时返回 null 并给出 <paramref name="skipReason"/>（不会抛出——
-    /// 缺数据是这批数据的常态，命令要如实逐条报出来）。
+    /// 缺数据是常态，命令要如实逐条报出来）。
     /// </summary>
     /// <param name="dataRoot">数据根（`--out`，已解析成绝对路径）。</param>
     /// <param name="sequence">榜上的那一行。</param>

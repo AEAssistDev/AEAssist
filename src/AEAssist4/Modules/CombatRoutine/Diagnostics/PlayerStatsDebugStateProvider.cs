@@ -41,7 +41,7 @@ internal sealed class PlayerStatsDebugStateProvider(IMemApiAction actions, IComb
         target["directHit"] = actions.DirectHit is { } directHit ? JsonValue.Create(directHit) : null;
         target["determination"] = actions.Determination is { } determination ? JsonValue.Create(determination) : null;
 
-        // 战歌与诗心：4%/层的 GCD 加速只属于**军神的赞美歌**（真机 2026-10-18：放浪神段 GCD 仍是
+        // 战歌与诗心：4%/层的 GCD 加速只属于**军神的赞美歌**（真机观测：放浪神段 GCD 仍是
         // 2410ms，诗心是 Pitch Perfect 的档数；贤者段诗心不显示层数，效果是即时减碎心箭复唱）。
         var gauge = service?.Snapshot.LastFrame.JobGauge;
         if (gauge is { Kind: JobGaugeKind.Bard, Bard: { } bard })

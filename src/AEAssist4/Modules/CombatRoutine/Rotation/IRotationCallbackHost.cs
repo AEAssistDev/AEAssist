@@ -27,7 +27,7 @@ public readonly record struct LifecycleNoticeResult(
 // **`OnEnter`/`OnExit` 的契约是"不抛，用返回值报失败"**：作者的异常在 `PackageInvocationRegistry.Invoke`
 // 的调用边界被隔离成 `InvocationResult.Fault`，实现方把它翻译成 `LifecycleNoticeResult`。
 // 调用方（`RotationManager.SelectRotation` / `InvokeLifecycle`）因此只消费结果、不再包 try/catch——
-// 留一个"理论上可能抛"的 catch 就是留一条永不执行的失败路径（这个坑本轮修的就是它）。
+// 留一个"理论上可能抛"的 catch 就是留一条永不执行的失败路径。
 public interface IRotationCallbackHost : IDisposable
 {
     string Name { get; }
@@ -66,8 +66,8 @@ public interface IRotationCallbackHost : IDisposable
     /// </summary>
     /// <remarks>
     /// 它**故意不是** `OnExit(bool)`：带默认值的参数会让"只重写了 `OnExit()` 的实现"静默失效
-    /// （调用 `OnExit(false)` 命中默认实现、绕开重写），那个失手既不报错也没有测试能看见
-    /// ——实测踩过一次（`CombatSchedulerTests.EventRotation`）。所以覆盖点只有一个：
+    /// （调用 `OnExit(false)` 命中默认实现、绕开重写），那个失手既不报错也没有测试能看见。
+    /// 所以覆盖点只有一个：
     /// **`OnExit()`**；这个方法自带具体实现，转发（或穿透短路）由实现方在这里做，
     /// 不要把它改成第二个可重写的虚成员。
     /// </remarks>
@@ -78,7 +78,7 @@ public interface IRotationCallbackHost : IDisposable
     /// **一次提交在真正发出去之前被拒**：作者能观测到失败事实。
     ///
     /// <para>
-    /// 它补的是一个具体的缺口（P2-WP5 的 `ResolverSubmissionFailureIsObservable`）：
+    /// 它补的是一个具体的缺口（`ResolverSubmissionFailureIsObservable`）：
     /// 以前只有 `DecisionSource.Plan` 的失败会反馈给激活中的 plan
     /// （<c>CombatScheduler</c> 的 <c>_plan.ActivePlan?.Fail(...)</c>），
     /// 而 **resolver 来源的提交**（也就是 AI 包绝大部分动作）被 <c>ValidateLive</c>
@@ -86,7 +86,7 @@ public interface IRotationCallbackHost : IDisposable
     /// </para>
     /// <para>
     /// <b>它与 <see cref="OnExecutionEvent"/> 不是一件事</b>：那条边说的是"已经提交出去了，
-    /// 后来有个执行事件"，而这条说的是"**从来没提交出去**"。后者以前没有任何观测面，
+    /// 后来有个执行事件"，而这条说的是"**从来没提交出去**"。后者若没有任何观测面，
     /// 于是"我以为打了、其实被宿主挡了"在读数上与"打了但没命中"完全同形。
     /// </para>
     /// <para>

@@ -119,7 +119,7 @@ internal sealed class ActivePlan
     //
     // **还要叠加本状态机自己的"轮到我了没有"（`IsEligible`）**：声明了倒计时偏移的步骤（opener 的第一步）
     // 在倒计时到点之前本来就不该出手，那段时间不是"等不到机会"，而是"时机没到"。
-    // 以前这里只看物理条件，于是倒计时一开始就激活的 opener 会拿 13 秒的等待去烧 1 秒的步骤预算，
+    // 只看物理条件的话，倒计时一开始就激活的 opener 会拿 13 秒的等待去烧 1 秒的步骤预算，
     // 到点时 plan 早就 StepTimedOut 中止了——**技能一次都放不出去**。
     public void CheckBoundaries(CombatFrame frame, long nowMs, bool canAct)
     {
@@ -154,7 +154,7 @@ internal sealed class ActivePlan
     // 倒计时事实的逐帧观测。**取消与归零必须分开**：`CountdownRemainingMs` 消失本身不说明是哪一种，
     // 唯一可用的证据是"消失前最后读到多少"——归零前一定会读数掉到接近 0，取消则停在任意值。
     //
-    // 以前没有这一档，`IsEligible` 把 null 一律当 0，若倒计时中途被取消会导致 opener 误开怪。
+    // 没有这一档的话，`IsEligible` 把 null 一律当 0，若倒计时中途被取消会导致 opener 误开怪。
     public void ObserveCountdown(in CombatFrame frame)
     {
         if (State != PlanState.Active || Step.CountdownOffsetMs is null)
@@ -252,7 +252,6 @@ internal sealed class ActivePlan
     // "GCD 步骤要等 GCD 进排队窗口"这条豁免——清掉就等于让一个被打断的 GCD 步骤在等排队窗口时
     // 照常烧预算（`PlanCoordinator.CanStepAct` 的 `StepLane != ActionLane.Gcd` 分支），
     // 一秒后 `Fail(StepTimedOut)` 中止 plan，与 spec 的 plans:55"窗口关闭属于等待、不 Abort"相悖。
-    // （这里曾经只写了"重置不清"这句话，而它其实会清——注释写着的行为不等于代码的行为。）
     //
     // `_heldCycleThisStep` 与 `AdvanceStep` 一样清掉：本步已经重新求值了，它声明的那次
     // "提交前先关本 GCD 周期"的一次性机会就该重新可用，否则被打断后的本步会在周期翻页时

@@ -30,7 +30,7 @@ internal static class EvalCommand
         return 0;
     }
 
-    // ---- eval 的可选门（S6b）----
+    // ---- eval 的可选门 ----
 
     // 判门的纯函数：给了 `--fail-below` 且分数严格小于门限 → 1（相等通过），否则 0。
     // 只回答"过不过"，不打印；打印在 `ReportFailBelow` 里，单测直接调这一条。
@@ -109,7 +109,7 @@ internal static class EvalCommand
 
     // `--suite` 的场次解析是 `eval` 与 `eval kpi` 的同一份映射：两边各写一份会让同名的
     // "selection" 跑出不同的场次。未知名字当场抛，不静默退回默认集。
-    // `reference` 是 C4 的三副本参考集（只服务 A7 的 KPI 只读门，不是选优尺子）。
+    // `reference` 是三副本参考集（只服务 KPI 只读门，不是选优尺子）。
     internal static EpisodeScenario[] ResolveSuite(CliOptions options, string suiteName) =>
         suiteName.Trim().ToLowerInvariant() switch
         {
@@ -182,7 +182,7 @@ internal static class EvalCommand
         return ReportFailBelow(options, "aggregate objective", aggregate);
     }
 
-    // ---- B4：提交提前量 ----
+    // ---- 提交提前量 ----
 
     private static void PrintLeadTime(LeadTimeReport report)
     {

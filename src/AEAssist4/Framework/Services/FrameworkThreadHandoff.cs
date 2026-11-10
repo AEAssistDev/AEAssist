@@ -7,8 +7,8 @@ namespace AEAssist4.Framework.Services;
 // 为什么不用 TaskCompletionSource：TCS 默认在完成线程上内联跑续体，但那只是默认、不是保证——
 // 续体可能被丢回线程池（调度器的决定、栈深保护都算）。于是 `await SwitchToFrameworkThread()`
 // 之后的代码偶尔跑在**线程池线程**上：不报错、不崩，只是静默违背这个 API 唯一的承诺。
-// 实测旧实现的测试 25 次里失败 2 次（`FrameworkThreadingTests.SwitchToFrameworkThreadMarshalsFromAnotherThread`
-// 的 Expected: 7, Actual: 8），失败现场只有线程 id 变了，其余一切照旧。
+// 这种失败现场只有线程 id 变了，其余一切照旧；测试偶尔能抓到一次
+// （`FrameworkThreadingTests.SwitchToFrameworkThreadMarshalsFromAnotherThread` 的 Expected: 7, Actual: 8）。
 //
 // 自定义 awaiter 把承诺变成机制：`OnCompleted` 收到的续体就是状态机的 MoveNext，我们直接
 // 塞进投递队列；框架线程排空时**同步调用**它（`FrameworkDispatcher.OnFrameworkUpdate` 里

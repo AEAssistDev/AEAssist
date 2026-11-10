@@ -15,8 +15,7 @@ using Core = AEAssist4.CombatRoutine;
 
 // 帧数默认就是门禁用的那组，但可以由环境变量覆盖。
 //
-// 一万预热 + 十万测量，整套本机约十五分钟。W3 要在算法层面反复问"这一版比上一版快多少"，
-// 每改一行等十五分钟、一天只做得了两三次实验。覆盖口子只给探索用：
+// 一万预热 + 十万测量，整套本机约十五分钟；调优时每改一行都要重跑整套，所以覆盖口子只给探索用：
 // 报告里照原样写出实际用的帧数（`benchmark-results.md` 的 Warmup / Measurement 两行），
 // 所以一份用 2 000 帧量出来的报告不可能被误读成门禁读数；门禁脚本不设这两个变量，
 // 走的就是默认值。
@@ -87,7 +86,7 @@ var profiles = new[]
     Profile("status lookup", static () => new StatusLookupScenario()),
     // 时间轴解释器：一档真实形状的树（并行两轴 + 无限循环 + 条件等待），验证稳态推进零分配。
     Profile("timeline tree advance", static () => new TimelineScenario()),
-    // 决策高压帧：两层执行面真的做了一次决策的那些帧的耗时尾部（审查 §6.5 单列的一项）。
+    // 决策高压帧：两层执行面真的做了一次决策的那些帧的耗时尾部，单独统计以免被 idle 帧稀释。
     // 放在最后是因为它建立得最慢（每帧要跨一次 `BardObservation.Refresh` 与桥推进），
     // 而前面的档必须在同一进程里先量完才能保持基线可比。
     Profile("two-layer decisions", static () => new TwoLayerDecisionScenario())
@@ -181,7 +180,7 @@ static BenchmarkProfile Profile(string name, Func<IFrameScenario> create)
     GC.WaitForPendingFinalizers();
     GC.Collect();
     var samples = new long[measurement];
-    // 高压帧单列：审查 §6.5 明确要求"不能用大量 idle 帧降低 p99"，也不能把
+    // 高压帧单列：不能用大量 idle 帧降低 p99，也不能把
     // 每 250ms 一次的重规划摊进所有帧里报。所以场景可以声明"这一帧是不是高压帧"，
     // 两套分布分开统计。没有声明的档，高压集合为空，报告里留 0。
     var heavy = new List<long>(capacity: 1024);
@@ -209,7 +208,7 @@ static BenchmarkProfile Profile(string name, Func<IFrameScenario> create)
         samples.Average() * tickNs,
         Percentile(samples, .95) * tickNs,
         Percentile(samples, .99) * tickNs,
-        // 最大值单列：审查 §6.5 要求报告"最大观测值"，而 p99 在有界样本上永远看不见尾部。
+        // 最大值单列：p99 在有界样本上永远看不见尾部，最大观测值才是最坏情况。
         samples[^1] * tickNs,
         measurement,
         report?.NoPlanRate,
@@ -405,7 +404,7 @@ static string Markdown(BenchmarkArtifact artifact) => $"""
 {HeavySection(artifact.Profiles)}
 """;
 
-// 高压帧与判据读数单列一段，理由是审查 §6.5 的两条硬要求：
+// 高压帧与判据读数单列一段，理由有两条：
 // ① "不能用大量 idle 帧降 p99"——所以高压帧的 p99/max 必须与全体分开报，混进上表就看不见了；
 // ② "分别报……无方案率"——它不是耗时，塞进纳秒列会让那一格失去单位。
 // 只有真的报了读数的档才出现在这里；其余档留空而不是写 0，0 是一个会被误读的肯定断言。
@@ -440,6 +439,7 @@ static string FindRepositoryRoot()
     return directory?.FullName ?? throw new DirectoryNotFoundException("Repository root not found.");
 }
 
+// 最小每帧场景：空帧喂给调度器、空 rotation 不产方案，测调度器自己的每帧开销。
 sealed class Scenario : IDisposable
     , IFrameScenario
 {
@@ -454,8 +454,10 @@ sealed class Scenario : IDisposable
     public void Dispose() => Rotation?.Dispose();
 }
 
+// 各类每帧场景的统一口子：只要能推一帧、能释放。
 interface IFrameScenario : IDisposable { void Frame(); }
 
+// 帧发布路径的每帧成本：来源只回空表，测发布本身。
 sealed class PublisherScenario : IFrameScenario
 {
     private readonly CombatFramePublisher _publisher = new(new PublisherSource(), new TargetMemory(), 8, 8, 8, 8, [new ActionSamplerEntry(new("10"), 10, 0, 0, false)], 8);
@@ -533,6 +535,7 @@ sealed class TimelineScenario : IFrameScenario
     ]);
 }
 
+// 逐实体几何判定：32 个实体对同一个 AoE 锥逐帧数包含。
 sealed class GeometryScenario : IFrameScenario
 {
     private readonly AEAssist4.CombatRoutine.Contracts.EntitySnapshot[] _entities = Enumerable.Range(1, 32).Select(index => new AEAssist4.CombatRoutine.Contracts.EntitySnapshot((ulong)index, 1, CombatEntityCategory.Hostile, new(index % 8, 0, index / 8), 1, 0, false, false, null, null, true, true, false, true, 1, 1, 0, 0, null)).ToArray();
@@ -697,7 +700,7 @@ sealed class LookupSource(int statusCount) : ICombatFrameSnapshotSource
 // 决策高压帧：量"决策那一帧有多长"，即两层执行面的每帧成本。
 //
 // 这一档量的是每帧真的做了一次决策的那些帧有多长，而不是所有帧的平均——后者会被
-// 大量 idle 帧摊平，正是审查明令禁止的报法。所以场景声明 `IsHeavyFrame`，
+// 大量 idle 帧摊平，正是判据不许的报法。所以场景声明 `IsHeavyFrame`，
 // `Profile(...)` 把两套分布分开统计。
 //
 // 夹具就是生产那条链：`HeadlessCombatHarness` 出帧 → `BardTwoLayerResolver` 把帧投影成
@@ -857,6 +860,7 @@ sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenar
     public void Dispose() => _resolver.Reset();
 }
 
+// 优先级请求替换路径：同一模板每帧提交两次，测替换与合并的开销。
 sealed class ReplacementScenario : IFrameScenario
 {
     private readonly CombatScheduler _scheduler = new(false);
@@ -899,9 +903,10 @@ sealed class ReplacementScenario : IFrameScenario
     }
 }
 
+// 一次基准运行的产物：样本设置、运行时信息与逐档读数。
 sealed record BenchmarkArtifact(DateTimeOffset Utc, int WarmupFrames, int MeasurementFrames, string Runtime, string? TieredPgo, bool ServerGc, IReadOnlyList<BenchmarkProfile> Profiles);
-// `MaxNanoseconds`、`Samples`、`NoPlanRate`、`Note` 是 R3.2 加的报告字段：
-// 审查 §6.5 要求"报告样本数、预热、GC、JIT、系统配置和最大观测值"，还要求单独报"无方案率"。
+// `MaxNanoseconds`、`Samples`、`NoPlanRate`、`Note` 是报告字段：
+// 报告要写出样本数、预热、GC、JIT、系统配置和最大观测值，并单独报"无方案率"。
 // 它们都不参与 `Compare`（门禁只比 `BytesPerFrame`，耗时不可跨机器当阈值），
 // 所以给它们默认值、不写进基线文件——基线里多一列就多一处需要维护的伪阈值。
 sealed record BenchmarkProfile(
@@ -931,7 +936,7 @@ interface IScenarioReport
 }
 
 // 声明"当前这一帧是不是高压帧"，让高压帧的分布单列统计。
-// 审查 §6.5：不能用大量 idle 帧压低 p99，也不能把每 250ms 一次的重规划摊进所有帧。
+// 不能用大量 idle 帧压低 p99，也不能把每 250ms 一次的重规划摊进所有帧。
 interface IScenarioFrameClass
 {
     bool IsHeavyFrame { get; }
@@ -946,6 +951,7 @@ sealed record BaselineFile(string? Note, IReadOnlyList<BaselineProfile> Profiles
         profiles.Select(profile => new BaselineProfile(profile.Name, profile.BytesPerFrame)).ToArray());
 }
 
+// 基线文件里的一行：只记名字与每帧字节数。
 sealed record BaselineProfile(string Name, double BytesPerFrame);
 
 // 命令行开关的解析结果。--min-absolute 与 --max-regression 是两个独立旋钮，别合成一个。

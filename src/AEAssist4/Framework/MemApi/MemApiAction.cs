@@ -123,7 +123,7 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // ── GCD ──────────────────────────────────────────────────────────
 
     // GCD 的复唱组下标：Action 表的 CooldownGroup 是 1 基的，GetRecastGroupDetail 收 0 基下标，
-    // 所以取 GcdCooldownGroup - 1。旧版对每个技能都走 action.CooldownGroup - 1，对 GCD 就是这一个组。
+    // 所以取 GcdCooldownGroup - 1。对 GCD 来说走的就是这一个组。
     private const int GcdRecastGroup = GcdCooldownGroup - 1;
 
     public unsafe float GetGCDDurationMs()
@@ -366,7 +366,7 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         };
     }
 
-    // GetActionInRangeOrLoS 的返回码。566 沿用旧版 AEAssist 的用法；562 由 BossMod 侧证实
+    // GetActionInRangeOrLoS 的返回码。566 是 AEAssist 一直在用的值；562 由 BossMod 侧证实
     // （它专门 hook 这个函数、拿到 562 就发"视线失败"事件）。两个都还没在本机实测过。
     private const uint OutOfRangeCode = 566;
     private const uint LineOfSightBlockedCode = 562;
@@ -494,7 +494,7 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             return ActionUseResult.Fail(ActionUseFailureKind.TargetResolutionFailed, targetResult.FailureReason ?? "target resolution failed");
 
         // 道具路径要带 extraParam 0xFFFF：游戏就是这么标记"用在自己身上"的，
-        // 少这个参数会让部分消耗品用不出去（旧版 UseItem 同样传这个值）。
+        // 少这个参数会让部分消耗品用不出去。
         var extraParam = actionType == ActionType.Item ? (uint)0xFFFF : 0u;
         return am->UseAction(actionType, adjusted, targetResult.GameObject.EntityId, extraParam)
             ? ActionUseResult.Success

@@ -11,9 +11,8 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// 世界侧在 <c>SimulatedActionSpecs.BardPotencyScalings</c> /
 /// <c>BardLinearPotencyScalings</c> 里声明同一张表
 /// （`test/AEAssist4.Simulation/SimulatedActionSpec.cs`），由
-/// <c>SimulatedCombatWorld.ResolvePotency</c> 逐动作取第一档成立的值。内核侧到
-/// 2026-10-31 为止**完全没有这个概念**：奖励模型只读 <see cref="BardActionSpec.Potency"/>，
-/// 也就是事实表里那个"基础档"。
+/// <c>SimulatedCombatWorld.ResolvePotency</c> 逐动作取第一档成立的值。奖励模型只读
+/// <see cref="BardActionSpec.Potency"/>，也就是事实表里那个"基础档"。
 /// </para>
 /// <para>
 /// <b>这与 <see cref="BardHitScalings"/> 是同一类缺陷的两个面</b>，但方向相反：那个说的是
@@ -37,8 +36,8 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// <para>
 /// <b>为什么表在代码里而不是在事实表里</b>：与 <see cref="BardHitScalings"/> 同一个理由——
 /// <c>facts.json</c> 的导出器只导 `Potency/RecastMs/Charges/.../ConsumedStatuses`，不含分段；
-/// 把分段塞进事实表要改导出器、codegen 模板、生成产物与 `factsHash`，那是 W1 的活。
-/// 这里先按"内核侧规则 + 世界侧对账"的老路写，由 <c>BardPotencyScalingParityTests</c> 钉住
+/// 把分段塞进事实表要改导出器、codegen 模板、生成产物与 `factsHash`，代价不划算。
+/// 这里按"内核侧规则 + 世界侧对账"的方式写，由 <c>BardPotencyScalingParityTests</c> 钉住
 /// 两边一致：哪一侧漂了，那条测试先红。
 /// </para>
 /// </summary>

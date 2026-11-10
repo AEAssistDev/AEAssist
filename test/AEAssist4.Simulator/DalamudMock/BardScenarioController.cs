@@ -45,7 +45,7 @@ public sealed class BardScenarioController
 
     // `--combat-run` 跑道的回归等级。基线那组计数（GCD 48 / oGCD 28 / 动作 17 种 / 合计 76 发）
     // 是在这一级测出来的：世界默认的 90 级会锁住 92 级的 heartbreak-shot，于是 oGCD 少 10 发、
-    // 用过的动作少 2 种——2026-10-18 复核这条红时实测（同一份代码在 90 级稳定读出 18/15/66）。
+    // 用过的动作少 2 种。
     // `--level=N` 仍然覆盖它：那是等级门的调试路径，数字会变，不是回归路径。
     public const byte CombatRunLevel = 100;
 

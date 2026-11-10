@@ -4,7 +4,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // RecastAdvanceDetector：从复唱组读数快照的前后差异里判断"刚用的是哪个动作"。
-// 2026-10-17 真机故障的根因就在这条判据上：原实现只认 `RecastDetail.ActionId` 变了，
+// 真机故障的根因就在这条判据上：原实现只认 `RecastDetail.ActionId` 变了，
 // 于是同一个动作连续两发（ActionId 不变）永远认不出来 → 不产事件 → attempt 挂满 3000ms 超时。
 public sealed class RecastAdvanceDetectorTests
 {
@@ -128,7 +128,7 @@ public sealed class RecastAdvanceDetectorTests
 
     // ── 基线：每一帧都必须换 ─────────────────────────────────────────────
     //
-    // 2026-10-17 真机上剩下的那一类超时（3 次 `burst-shot`）根因不在判据本身，而在"什么时候换基线"。
+    // 真机上剩下的那一类超时（3 次 `burst-shot`）根因不在判据本身，而在"什么时候换基线"。
     // 真机证据：① 认得出的那些提交在 +10~15ms 就被确认，说明序号推进与复唱组变化落在同一帧；
     // ② 那 3 次认不出也发生在自己提交之后 +10ms，且都是同一动作连发、中间没有别的动作；
     // ③ 中间夹了一发 oGCD 的同类配对全都认得出（夹在中间那发会把基线换到"这一圈已经攒了大半"那一侧）。

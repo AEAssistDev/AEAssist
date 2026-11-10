@@ -56,7 +56,7 @@ public sealed class BardKpiSampler
                 $"Expected {BardActions.Count} action samples, got {actions.Length}.", nameof(actions));
         }
 
-        // 行时刻就是采样键：两者不一致会让去重与报告里的时刻分叉（A3 按 `frame.AtMs` 对齐）。
+        // 行时刻就是采样键：两者不一致会让去重与报告里的时刻分叉（按 `frame.AtMs` 对齐）。
         if (frame.AtMs != atMs)
         {
             throw new ArgumentException(

@@ -790,7 +790,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         // **归属门**（G14）：规划器不该主动挑"玩家按住的那一发"。
         //
         // `PlanOwnershipGate.IsSelfSelectable` 的判据是"只有 `Automatic` 可自选"，
-        // 而它此前**零调用点**——于是三档归属在行为上只有一档。这条把它接进候选收集：
+        // 不接进候选收集时三档归属在行为上只有一档；这条把它接上：
         // 玩家按住的动作**不进候选**，玩家自己会打，规划器再挑一次等于把同一发算两次。
         //
         // **但它仍然是可行性证据**：`IsLegal` 照样问"是否被禁"，所以
@@ -837,7 +837,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 时必然为负，于是"GCD 已转好、还没交下一发"这个瞬间任何 oGCD 都被拒。
             // 那是装配的窗口算术，修在 `CombatScheduler.CalculateWindow`（见那里的 `standaloneOgcd`）。
 
-            // **开关层**（用户 2026-11-03 第 ① 条）：窗外不交爆发开关。
+            // **开关层**：窗外不交爆发开关。
             //
             // 用户的原话（术语按国服写）："在不进入爆发时，对于诗人来说，放浪神/双 buff/猛者/纷乱等技能是不会使用的，
             // 这应该是一个天然的剪枝策略"。这句话在搜索里成立的理由不是"省时间"，而是
@@ -855,8 +855,8 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // **切歌门**（G1）：歌没到该切的时刻、或者切的不是周期里的下一首 ⇒ 不进候选域。
             //
             // 与上面三条同一条理由：不到点的换歌**合法**，只是不该由规划器挑。
-            // 实测（2026-11-05，lindwurm）歌轴完全不听周期——贤者唱 25 秒就切、放浪神只唱 15.6 秒，
-            // 军神从 51.3 秒唱到自然到期 96.3 秒，而贤者要到 130.7 秒才转好，中间 34.4 秒没有歌。
+            // 实战里歌轴常不听周期——贤者只唱 25 秒就切、放浪神只唱 15 秒出头，
+            // 军神唱到自然到期，而贤者要过一阵才转好，中间几十秒没有歌。
             // 换歌在搜索眼里是"立刻拿到新歌的诗心/加速"，代价是"旧歌剩下的那几跳"，
             // 而那几跳落在截断视界之外——与续期门的"续一次像是白赚几跳"是同一个账面错觉。
             if (_pruneCandidateDomain && !BardSongCutGate.ShouldOffer(in state, in spec))
@@ -865,8 +865,8 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // **完美音调层数门**（G2）：诗心没攒满、又还来得及再攒一层 ⇒ 不进候选域。
             //
             // 完美音调吃掉全部诗心，威力分档 100 / 220 / 360（1 / 2 / 3 层）。2 层就交等于
-            // 白送"再等一拍就多 140 威力"的那一拍。实测（2026-11-05，lindwurm）
-            // 6 发里 5 发落在 2 层以下，KPI `resource-waste` 记 `pitchPerfectLowRepertoire=11`。
+            // 白送"再等一拍就多 140 威力"的那一拍。
+            // 低层诗心交出去等于白丢档位差，所以没攒满时不进候选域。
             if (_pruneCandidateDomain && !BardPitchPerfectGate.ShouldOffer(in state, in spec))
                 continue;
 
@@ -881,10 +881,10 @@ public sealed class BardPlanningKernel : IPlanningKernel
                     // **续期门**：只续期的动作在"不值得续"的时候不进候选域。
                     //
                     // 与下面的爆发开关、上面的归属门同一条理由：它**合法**（玩家手按照样打得出），
-                    // 只是不该由规划器挑。实测（2026-11-05）150 s 的 lindwurm 里 21 次
-                    // 伶牙俐齿全在剩余 17–35 秒时续；把它整条禁掉之后同一场
-                    // `objective 86619 → 87270`、`direct 59845 → 60585`，而 `dot` 一位都没变——
-                    // 那些续期换来的跳伤恰好是零，只花掉了 GCD。
+                    // 只是不该由规划器挑。续期这件事只有在快断的那一格才值得；
+                    // 提前续的整段旧跳数作废，而换来的新跳数还要等十几秒才兑现，
+                    // 中间这段账面收益正是那个"续一次像白赚几跳"的错觉。
+                    // 所以只有快断的那一格才进候选域。
                     if (_pruneCandidateDomain && !BardDotRefreshGate.ShouldOffer(in state, spec, targets[index]))
                         continue;
 
@@ -1048,7 +1048,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         //
         // 唯一的消费者是 `apex-arrow` 的"灵魂之声 ≥ 80 才授予 2692（爆破箭预备）"：
         // 那一发自己的量谱效果是 `soul-voice delta = -100`，先改量谱再判条件 ⇒ 条件恒假
-        // ⇒ 爆破箭在**整条规划链上**从来没有被规划过（实测三场爆发窗里的 blast-arrow 都是 0）。
+        // ⇒ 爆破箭在**整条规划链上**都不会被规划到（爆发窗里的 blast-arrow 恒为 0）。
         var conditionState = next;
 
         // 量谱效果：换歌、加减诗心/灵魂之声、清尾声。

@@ -578,7 +578,7 @@ public static class BardMechanics
         /// 发动率 = 绝对暴击/直击率（含裸装基准），倍率 = 1.4 / 1.25。
         ///
         /// <para>
-        /// <b>2026-11-04 用户定（「按实际生效价值 × 当前获得的所有 buff 的总增益算」）。</b>
+        /// <b>按实际生效价值 × 当前获得的所有 buff 的总增益算。</b>
         /// 只锁 <see cref="PlanPartyProfile.Baseline"/> 的团队模板 1.15 会丢掉猛者强击 / 光明神
         /// 的最终乐章 / 贤者的叙事谣，四个发动率只能填 <see cref="PlanDotSnapshot.UnknownMilli"/>。
         /// 后果是"爆发窗里挂的 DoT"在规划器眼里与窗外同价，而那正是诗人最值钱的一次决策。
@@ -591,7 +591,7 @@ public static class BardMechanics
         /// <para>
         /// <b>药水（状态 49，×1.10）仍然不在里面</b>：<c>facts.json</c> 只导动作不导道具状态，
         /// 所以 49 永远进不了 <see cref="PlannerState.SelfStatuses"/>，<see cref="BardDamageModifiers.Potion"/>
-        /// 那一条在这里天然不命中。用户 2026-11-04 明确「暂不进，先只管能看到的 buff」。
+        /// 那一条在这里天然不命中：药水状态暂不进，先只管能看到的 buff。
         /// 观测侧不受影响：投影用的是观测层拍下来的倍率，那一份含药水。
         /// </para>
         /// <para>

@@ -72,7 +72,7 @@ internal sealed class RotationPanel
         var ui = current.Ui;
 
         // 这一行画在页签条 **之上**：设置落盘失败是整块用户面的事实，跟"现在停在哪一页"无关。
-        // 以前它在页签内部，另外两页上就看不见。
+        // 放在页签内部的话，另外两页上就看不见。
         if (AcrComponentRenderer.UnsavedSettingsNotice(ui) is { } unsaved)
             UiText.Label(App.Loc("combat.settings_unsaved", unsaved)); // 设置未能保存（{0}），重启后会回退；详见日志
 
@@ -80,10 +80,10 @@ internal sealed class RotationPanel
 
         // 页签装配只有 `UserPageKeys` 一份声明，绘制按**位置**分派：第 i 个位置画的就是它第 i 项那一页。
         // 位置 0/1/2 是固定三页（`FixedPageKeys` 的顺序），之后的位置依次对应 `customTabs`。
-        // 以前"有 custom tab"与"没有 custom tab"是两套重复正文，补一支漏一支都是静默的界面缺失。
+        // 把"有 custom tab"与"没有 custom tab"写成两套重复正文，补一支漏一支都是静默的界面缺失。
         //
-        // 页签条用 `SegmentedTabs`（S19）：它是"一次画完、返回选中索引"的形状，与这里按位置分派正文天然对齐，
-        // 而且没有 Begin/End 要配对——以前那套 `try/finally` 补 `EndTabItem` 的东西整个消失。
+        // 页签条用 `SegmentedTabs`：它是"一次画完、返回选中索引"的形状，与这里按位置分派正文天然对齐，
+        // 也没有 Begin/End 要配对。
         var pageKeys = UserPageKeys(customTabs);
         var labels = new string[pageKeys.Count];
         for (var index = 0; index < labels.Length; index++)
@@ -134,8 +134,8 @@ internal sealed class RotationPanel
     }
 
     // 设置页：ACR 的公开控件 → 分隔线 → 私有设置 → 恢复默认 → 宿主策略。
-    // 这一组整组都是"调参"，所以它们值得独占一页——以前它们与浮层开关、热键列表挤在同一条
-    // 滚动条里，用户要在一列开关中间找自己要改的那一项。
+    // 这一组整组都是"调参"，所以它们值得独占一页——和浮层开关、热键列表挤在同一条
+    // 滚动条里的话，用户要在一列开关中间找自己要改的那一项。
     private void DrawSettingsPage(IRotationUiSession ui)
     {
         AcrComponentRenderer.DrawComponents(ui, ui.Definition.Controls, false, _bindingDispatcher);
@@ -654,7 +654,7 @@ internal sealed class RotationPanel
                 UiText.Label($"Skipped: {publish.SkippedFrames}");
                 if (publish.SkippedFrames > 0)
                 {
-                    // **这一处没有换成 ImRaii**：Dalamud 这一版的 `ImRaii.IndentDisposable` 只有实例方法
+                    // **这一处没有换成 ImRaii**：Dalamud 的 `ImRaii.IndentDisposable` 只有实例方法
                     // `Indent(...)` / `Unindent(...)`，没有静态工厂，`using` 形状写不出来。两块之间没有早退，
                     // 配对是安全的；`AEAS0009` 也不管 `Indent`/`Unindent`——它们不是 Begin/End，不压栈。
                     ImGui.Indent();

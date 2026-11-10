@@ -263,8 +263,8 @@ public sealed class CombatFramePublisher
     //
     // **判定失败的方向是"丢掉量谱分区"而不是"丢掉整帧"**（`TryPublish` 把载荷留空继续发布）：
     // 量谱只是帧的一项事实，"这一项读不到/不可信"与"整帧采样不连贯"是两件事——后者才是 generation
-    // 复查要管的东西。这里以前是整帧跳过，代价在 2026-10-17 真机上兑现了：一条编错的字段上界
-    // （`Repertoire <= 3`，而 Army's Paeon 的合法上限是 4）让整场战斗静默 37 秒。
+    // 复查要管的东西。整帧跳过的代价很大：一条编错的字段上界（`Repertoire <= 3`，而 Army's Paeon
+    // 的合法上限是 4）会让整场战斗静默 37 秒。
     //
     // 因此这里**只放结构**，一条内容知识都不放：
     //
@@ -326,8 +326,8 @@ public sealed class CombatFramePublisher
     private const int KnownBardSoulVoiceMax = 100;
 
     // 超出已知上界的读数**只记一笔报告，不影响发布**：字段与取值进诊断，由 `CombatRoutineService` 按门控
-    // 打一条 Warning。存在理由是 2026-10-17 那次调查——当时整条链只留下"量谱损坏"这一个词，没有任何
-    // 线索指向是哪个字段、值是多少，只能靠人肉读官方词条加代码才定位。
+    // 打一条 Warning。存在理由：若只留下"量谱损坏"这一个词，就没有任何线索指向是哪个字段、值是多少，
+    // 只能靠人肉读官方词条加代码才定位。
     //
     // 一帧里几个字段离谱就算几次；字段身份记"最后查到的那个"（`Repertoire` 先于 `SoulVoice`）。
     private void NoteGaugeAnomalies(in JobGaugePayload value)

@@ -8,7 +8,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist.ACR.BardAI.Decision;
 
-/// <summary>DoT 续期安全层：按用户设置的安全冗余强制补 DoT，不让 L1 的收益投票覆盖。</summary>
+/// <summary>DoT 续期安全层：按设置的安全冗余强制补 DoT，不让 L1 的收益投票覆盖。</summary>
 public static class BardSafetyPolicy
 {
     /// <summary>伶牙俐齿安全冗余的默认值（毫秒）。</summary>

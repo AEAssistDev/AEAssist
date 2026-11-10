@@ -153,7 +153,7 @@ public class WorldProbeBardLinesTests
     }
 
     // 切歌拿 Muse 的那一刻诗心已经归零：`rep` 必须是 0，`museStacks` 仍然是 `-`。
-    // 旧版把 `rep` 当 `stacks` 写，正好在加速开始的那一帧报"0 层"——这条钉住它。
+    // 曾有实现把 `rep` 当 `stacks` 写，正好在加速开始的那一帧报"0 层"——这条钉住它。
     [Fact]
     public void MuseAfterSongSwitchDoesNotReportTheNewSongsRepertoireAsMuseStacks()
     {

@@ -80,7 +80,7 @@ internal static class OverlayLayoutLimits
     internal const float EstimatedRowHeight = 56;
     internal const float EstimatedPanePadding = 16;
 
-    // 新窗格的默认透明度：首次出现不透明。旧版默认 0.9 那种"半透明开局"正是"浮层看不见"的一半原因。
+    // 新窗格的默认透明度：首次出现不透明。"半透明开局"会让浮层看不见。
     internal const double DefaultPaneAlpha = 1.0;
 
     // 没存过主色时的默认值。返回新数组而不是共享一个静态数组：`AccentColor` 是可变数组，

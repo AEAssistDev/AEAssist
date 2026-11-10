@@ -96,7 +96,7 @@ public static class DirectiveFeatures
         destination[26] = Fraction(SelfRemainingMs(in state, BardStatusIds.BattleVoice), BurstBuffDurationMs);
         destination[27] = Fraction(SelfRemainingMs(in state, BardStatusIds.RadiantFinale), BurstBuffDurationMs);
 
-        // ── §7.6：歌轴下放需要的 14 维（28..41） ────────────────────────────
+        // ── 歌轴下放需要的 14 维（28..41） ────────────────────────────────
         // 没有这些维时 L2 看不到"歌还剩多久、下一拍什么时候、三首复唱转好没有"，
         // 把切歌下放给它就只能靠时间相位的边角特征去猜。
         var songRemaining = BardMechanics.GaugeOf(state, PlanGaugeField.SongRemainingMs);

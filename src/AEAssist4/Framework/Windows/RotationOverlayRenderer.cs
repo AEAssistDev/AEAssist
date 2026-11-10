@@ -381,7 +381,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
     private void DrawToggle(IRotationUiSession session, OverlayItem item, Vector2 cell, double[] accent)
     {
         var on = ReadToggle(session, item);
-        // 开/关两种配色是同一个作用域，`using` 一退就还原——以前那条 `finally { PopStyleColor(3) }` 的分支已经不用写。
+        // 开/关两种配色是同一个作用域，`using` 一退就还原，不需要 `finally { PopStyleColor(3) }` 那种分支。
         using var toggleColors = on ? PushEnabledColors(accent) : PushInactiveColors();
         if (ImGui.Button(ToggleLabel(item, on), cell))
             session.SetControl(item.Key, SettingValue.FromBool(!on));

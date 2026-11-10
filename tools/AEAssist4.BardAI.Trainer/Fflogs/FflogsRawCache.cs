@@ -7,7 +7,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// `artifacts/fflogs/v2/&lt;code&gt;/f&lt;id&gt;/` 的读写。缓存是这条通道的核心：FFLogs 的配额
 /// 是点数制，一份战斗几十个请求，跑第二次必须一个请求都不发。
 ///
-/// 布局（见计划 §3.2）：`meta.json` / `actors.json` / `events.jsonl`。缺任何一个文件就当作
+/// 布局：`meta.json` / `actors.json` / `events.jsonl`。缺任何一个文件就当作
 /// 没有缓存（不做部分读取）——半份数据比没有数据危险，它会让探针得出"这个人只打了前 2 分钟"。
 ///
 /// 写是原子的：先写 `.tmp` 再 `Move(overwrite)`。中途被打断时，目录里不会出现"看起来能读、

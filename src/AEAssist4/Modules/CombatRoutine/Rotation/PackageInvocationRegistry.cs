@@ -208,10 +208,8 @@ public sealed class PackageInvocationRegistry
 
         _sessions.Remove(sessionKey);
         // 最后一步：释放 package root，触发 collectible ALC 卸载。
-        // 这一步失败必须留痕：它的后果是那次 `Unload()` 没发生（闭包中途抛了）。以前这里只往
-        // `_diagnostics` 里塞一个字符串，而那个列表**今天没有任何生产读取方**（Task 1.4 之后
-        // `PackageRotationProxy.Observe` 也改成读 `InvocationResult.Fault` 了），`CloseReleaseFailed`
-        // 更不会有人读到。所以这一类的失败一律 Error + Record 两条都写。
+        // 这一步失败必须留痕：它的后果是那次 `Unload()` 没发生（闭包中途抛了）。`_diagnostics` 里的字符串
+        // 没有生产读取方，`CloseReleaseFailed` 更不会有人读到，所以这一类的失败一律 Error + Record 两条都写。
         try { session.Release(); }
         catch (Exception exception)
         {

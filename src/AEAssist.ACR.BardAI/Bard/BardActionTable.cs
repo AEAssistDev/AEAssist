@@ -78,7 +78,7 @@ public static class BardActionTable
     {
         // 走 id → 下标表而不是线性扫。`Find` 在 `IsLegal` 里是热路径：
         // 每个搜索节点要按 26 条候选各查一次，线性扫 40 条 × 26 × 每帧数百节点
-        // 是实测里 `IsLegal` 那 7.27 µs/节点的主要来源之一。表是静态不可变的，
+        // 是 `IsLegal` 热路径的主要成本之一。表是静态不可变的，
         // 所以在静态构造里建一次即可。
         return ByActionId.TryGetValue(actionId, out var index) ? Table[index] : null;
     }

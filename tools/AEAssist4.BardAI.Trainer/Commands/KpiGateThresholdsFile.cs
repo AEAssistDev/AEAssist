@@ -76,7 +76,7 @@ internal static class KpiGateThresholdsFile
         }
 
         // shape：`fights: null` / `fights: []` / 行里 metrics/perAction 为 null 都不能静默绿过，
-        // 否则 A7 只打 no-reference 却看起来"通过"。
+        // 否则门只打 no-reference 却看起来"通过"。
         if (thresholds.Fights is not { Count: > 0 })
         {
             throw new InvalidDataException(

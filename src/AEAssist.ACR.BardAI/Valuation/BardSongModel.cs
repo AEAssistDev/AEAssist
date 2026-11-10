@@ -22,9 +22,8 @@ namespace AEAssist.ACR.BardAI.Valuation;
 /// </para>
 ///
 /// <para>
-/// 2026-11-09 的 FFLogs 实测（三个参考集各 20 份 parse）：首曲 **20/20 都是放浪神**，
-/// 三连次序全部是 放浪神 → 贤者 → 军神，切点间隔 43.6 / 42.7 / 35.6 秒，与
-/// <see cref="BardSongCycle.LayoutFor"/> 的 43/43/34 一致；有一段 53 秒不可选中之后也是
+/// 歌轴的版本先验：首曲总是放浪神，三连次序是 放浪神 → 贤者 → 军神，切点间隔与
+/// <see cref="BardSongCycle.LayoutFor"/> 的 43/43/34 一致；长时间不可选中之后也会
 /// **回到放浪神重新起头**。这个模型的验收口径就是复现这两条。
 /// </para>
 /// </summary>
@@ -41,7 +40,7 @@ public static class BardSongModel
 
     /// <summary>
     /// 周期里的默认顺序：放浪神 → 贤者 → 军神。与 <see cref="BardSongCycle.Next"/> 相同，
-    /// 也是 FFLogs top-20 的实测顺序（见类型注释）。
+    /// 也是参考集里的主流顺序（见类型注释）。
     /// </summary>
     public static readonly int[] CycleOrder = [WanderersMinuet, MagesBallad, ArmysPaeon];
 
@@ -145,7 +144,7 @@ public static class BardSongModel
 
     /// <summary>
     /// 最优顺序：六个排列里 <see cref="CycleValue"/> 最大的那个；并列时按 <see cref="CycleOrder"/> 的先后。
-    /// 默认状态下返回 放浪神 → 贤者 → 军神（FFLogs 实测顺序）。
+    /// 默认状态下返回 放浪神 → 贤者 → 军神。
     /// </summary>
     public static int[] PlanCycle(in PlannerState state)
     {

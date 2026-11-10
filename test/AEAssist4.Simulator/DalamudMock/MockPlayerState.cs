@@ -9,8 +9,8 @@ namespace AEAssist4.Simulator.DalamudMock;
 
 // IPlayerState 的模拟实现：真实 `MemApiClient` 读的那四项（名字/等级/职业/EntityId）由世界供给。
 //
-// 这四项以前写死在替身里（"SimPlayer" 90 级），而帧里的玩家分区读的是世界——同一批事实两个答案，
-// 场景换玩家时只有一边跟着变。现在两边同源，`MemApiClient` 也就能在模拟环境下跑真实实现了。
+// 这四项写死在替身里（"SimPlayer" 90 级）会与帧里的玩家分区（读世界）变成同一批事实的两个答案，
+// 场景换玩家时只有一边跟着变；两边同源之后 `MemApiClient` 才能在模拟环境下跑真实实现。
 //
 // 其余成员（属性点、出生日月、导师状态、收藏点……）和战斗无关，世界不提供，报固定值。
 public class MockPlayerState(SimulatedCombatWorld world) : IPlayerState

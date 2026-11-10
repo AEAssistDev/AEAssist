@@ -116,7 +116,7 @@ public interface IPlanningKernel
     /// 把回本时刻或毫秒填进来会让它算不出来（<c>docs/contracts/planner-v1.md</c> "收益与标签"）。
     /// </para>
     /// <para>
-    /// 读不到时返回 <see cref="float.NaN"/>；调用方用 <see cref="PlanRewardBreakdown.HasReturnToGo"/> 判断，
+    /// 读不到时返回 <see cref="float.NaN"/>；调用方用"终局估值这一位是否给出"判断，
     /// 不得把未知当成 0 参与训练或差距归因。
     /// </para>
     /// </summary>
@@ -182,7 +182,7 @@ public interface IPlanningKernel
     ///
     /// <para>
     /// 存在的唯一理由：<see cref="PlanConstraintKind.EffectObligation"/> 的主体是**状态 id**，
-    /// 而"哪个动作能挂哪个状态"是职业事实。规划层（`PlanSupportReachability`）不认识任何职业，
+    /// 而"哪个动作能挂哪个状态"是职业事实。规划层的可达性判断不认识任何职业，
     /// 所以它只能问内核——而内核持有动作事实表（诗人的 `BardActionSpec.AppliedStatuses`）。
     /// </para>
     /// <para>

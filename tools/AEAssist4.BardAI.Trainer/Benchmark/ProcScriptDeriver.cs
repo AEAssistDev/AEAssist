@@ -170,8 +170,8 @@ public static class ProcScriptDeriver
     /// <summary>
     /// 推导"鹰眼逐发"通道：把日志里的每个发放锚点换成 `(动作 id, 这个动作自己的第几次提交)`。
     ///
-    /// 这是 §19 家族七次尝试之后换的那条路。前七次都在调"全局武器技能序号怎么推"，而那个键
-    /// 天生会被重放漏发带偏（世界只给成功提交推进 `_weaponUseCount`）。逐发通道换成一个不受漏发
+    /// 不用"全局武器技能序号"当键：那个键天生会被重放漏发带偏（世界只给成功提交推进
+    /// `_weaponUseCount`）。逐发通道换成一个不受漏发
     /// 影响的键：`useOrdinal` 数的是"这个动作自己成功提交了几次"。
     ///
     /// 事实基础（实测 `reference-101` 的 20 份 parse、963 个 `1003861` 事件）：
@@ -278,7 +278,7 @@ public static class ProcScriptDeriver
     ///   `FidelityProcAttribution` 四档）。它因此不需要回看窗口，也不允许回落到概率采样。
     ///
     /// 关键性质：即使一个 grant 都没有，返回的脚本也带 <see cref="SimulatedProcEvidence.GrantObserved"/>，
-    /// 世界会把它读成"日志证明零次发放"而不是"没有脚本，请随机"。这正是 §5.2 第 3 条要求的语义：
+    /// 世界会把它读成"日志证明零次发放"而不是"没有脚本，请随机"。这正是显式空脚本与无脚本的语义差别：
     /// 显式空脚本 ≠ 无脚本。
     /// </summary>
     public static Derivation DeriveFromGrants(

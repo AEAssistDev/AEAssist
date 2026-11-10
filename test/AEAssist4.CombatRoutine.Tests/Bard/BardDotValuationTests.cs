@@ -77,7 +77,7 @@ public class BardDotValuationTests
         Assert.Equal(337f, BardDotValuation.RefreshEquivalentPotency(11, 11, 1.54f, 1f, 1f), 0);
     }
 
-    // 本轮的核心性质：`M_old = 1` 时结果与 n 无关。
+    // 核心性质：`M_old = 1` 时结果与 n 无关。
     // 为什么：增量 = Σ 单跳 × [15M − n·M_old − (15 − n)] / M，代入 M_old = 1 后括号变成
     // `15M − n − 15 + n = 15(M − 1)`——n 被约掉了。所以"还剩 12 跳所以不该刷""跳数越多越赚"
     // 两种说法都不成立：满覆盖率下刷新只改这 15 跳按哪份倍率结算，不增加总跳数。
@@ -146,12 +146,12 @@ public class BardDotValuationTests
         Assert.Equal(1f, BardDamageModel.CurrentMultiplier(State(radiantMs: 20_000, radiantStacks: 0)));
         Assert.Equal(1f, BardDamageModel.CurrentMultiplier(State(radiantMs: 0, radiantStacks: 3)));
 
-        // 叠乘：猛者 ×1.15 × 支援 ×1.15 × 光明神 3 层 ×1.06 = 1.40185（= 计划 §1 的 1.402）。
+        // 叠乘：猛者 ×1.15 × 支援 ×1.15 × 光明神 3 层 ×1.06 = 1.40185（≈ 1.402）。
         var stacked = BardDamageModel.CurrentMultiplier(
             State(ragingMs: 20_000, radiantMs: 20_000, radiantStacks: 3, party: true));
         Assert.Equal(1.40185f, stacked, 4);
 
-        // 再叠药水 = 1.542（= 计划 §1 的满窗读数）。
+        // 再叠药水 = 1.542（满窗读数）。
         var potted = BardDamageModel.CurrentMultiplier(
             State(ragingMs: 20_000, radiantMs: 20_000, radiantStacks: 3, party: true, potion: true));
         Assert.Equal(1.542f, potted, 3);

@@ -4,7 +4,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// L2 决策空间的形状：每个指令组一位、三首歌各自独立一位（§7 Step 2），
+/// L2 决策空间的形状：每个指令组一位、三首歌各自独立一位，
 /// 而"哪些位是 Fire、哪些是 Release"必须与 <see cref="BardDirective.ReleaseMask"/> 逐位对齐。
 ///
 /// <para>

@@ -7,7 +7,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 倒计时归零后的"开怪窗口"。
 //
 // resolver 在 `InCombat == false` 时被宿主的战斗相关性 gate 关着，而倒计时归零到第一发动作落地
-// 之间游戏仍然报"不在战斗"（2026-10-18 真机日志：`countdown=-`、`inCombat=0`、`attempts=+0`）。
+// 之间游戏仍然报"不在战斗"（真机日志：`countdown=-`、`inCombat=0`、`attempts=+0`）。
 // 于是任何没有脚本化 opener 的 ACR（如 AI 诗人包）在倒计时结束后一发都不出手——
 // "倒计时结束时也不工作"。
 //

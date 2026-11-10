@@ -31,10 +31,9 @@ public static class TrainingWorld
     /// 于是"这个 DoT 挂在谁身上"根本表达不出来。
     /// </para>
     /// <para>
-    /// 只有确认打在第二个 boss 上的施法才落这里。 2026-10-31 第一次尝试把日志归成 `party`
-    /// 的敌对动作全部丢到第二落点，代价是严格 cast 93.8 % → 76.6 %：`party` 那个分类里
-    /// 混着"第二个 boss"与"小怪"，而小怪本该打主 boss。现在 `ClassifyTarget` 能分出 `boss2`，
-    /// 所以只把 `boss2` 挪过来。
+    /// 只有确认打在第二个 boss 上的施法才落这里。`party` 那个分类里混着"第二个 boss"与
+    /// "小怪"，把小怪也丢到第二落点会让严格 cast 从 93.8 % 掉到 76.6 %——小怪本该打主 boss。
+    /// `ClassifyTarget` 能分出 `boss2`，所以只把 `boss2` 挪过来。
     /// </para>
     /// </summary>
     public const ulong SecondaryTargetObjectId = 8;
@@ -64,7 +63,7 @@ public static class TrainingWorld
     /// <para>
     /// 为什么要三格而不是一格。 60 份 parse 的小怪 DoT 窗口按 actor 集中度：最强的 1 个覆盖
     /// 83.6 %、前 2 个 96.7 %、前 3 个 100 %。只有一格时剩下 16.4 % 要么丢掉（判据欠账），
-    /// 要么塞进同一格（add 之间互相合并，§5.2 第 6 条禁止）。三格把这件事做到结构与日志同形：
+    /// 要么塞进同一格（add 之间互相合并）。三格把这件事做到结构与日志同形：
     /// 每份 parse 里窗口最多的前三个 actor 各占一格，剩下的才如实留在残差里。
     /// </para>
     /// <para>
@@ -136,7 +135,7 @@ public static class TrainingWorld
     /// </param>
     /// <param name="addSlots">
     /// 铺几个小怪落点（0–3，见 <see cref="AddTargetObjectIds"/>）。0 与 `addTarget: false` 等价。
-    /// 由重放按"这份日志里有多少个不同的小怪 actor 真被打过 DoT"决定，见 §53。
+    /// 由重放按"这份日志里有多少个不同的小怪 actor 真被打过 DoT"决定。
     /// </param>
     public static SimulatedCombatWorld Create(
         bool pullReady = true,

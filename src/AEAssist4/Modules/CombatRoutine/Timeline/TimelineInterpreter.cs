@@ -63,7 +63,7 @@ public sealed class TimelineInterpreter(
     private TimelineTriggerAction[] _dispatched = [];
     private int _dispatchedCount;
 
-    // 待落地的变量变更：本轮 Tick 写入、下一次 Tick 生效。
+    // 待落地的变量变更：本次 Tick 写入、下一次 Tick 生效。
     private readonly List<(string Name, TimelineValue Value)> _pendingVariables = [];
     private readonly Dictionary<string, TimelineValue> _variableValues = new(StringComparer.Ordinal);
 
@@ -352,7 +352,7 @@ public sealed class TimelineInterpreter(
         //     新 run 的第一帧必然是新帧号，旧值天然不再相等（见 `Tick` 的 `_frameIndex++`）；
         //   - loop 翻轮只对 **Delay 槽位**清它（见 Loop 那一支），因为"每一轮都按自己的毫秒数
         //     阻塞"是 `delay` 的契约，而"每帧最多一次"是 `wait` 的契约。
-        // 在这里无条件清掉就等于把两条守卫一起放掉：实测过这一版，`loop(0)[wait true]` 与
+        // 在这里无条件清掉就等于把两条守卫一起放掉：`loop(0)[wait true]` 与
         // `loop(0)[delay 0]` 在第一帧各派出上百个动作（Step 上限 512 是唯一的拦阻）。
         _deadlineMs[index] = Unset;
     }

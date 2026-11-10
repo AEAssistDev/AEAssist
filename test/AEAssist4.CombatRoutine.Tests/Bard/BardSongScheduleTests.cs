@@ -11,7 +11,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 歌轴**不再有固定切点**（§7 Step 3）：切哪一首由三个 Fire 位与 `BardSongValue.Delta` 决定，
+/// 歌轴**不再有固定切点**：切哪一首由三个 Fire 位与 `BardSongValue.Delta` 决定，
 /// 切歌门只保留"别把还在跳的歌扔掉"这一条时间规则（`BardSongCutGate`）。
 ///
 /// <para>
@@ -49,7 +49,7 @@ public class BardSongScheduleTests
     ///
     /// <para>
     /// 这正是真机故障的形状：位是近零边距的抛硬币，真机上一直是 0，于是"到点该切"被
-    /// `Judge` 判成 Skip、军神一路唱到自然到期。§7 Step 3 删掉"到点即唱升 Fire"之后，
+    /// `Judge` 判成 Skip、军神一路唱到自然到期。删掉"到点即唱升 Fire"之后，
     /// 这条测试守的是"删掉之后歌还在转"。
     /// </para>
     /// </summary>

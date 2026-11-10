@@ -8,7 +8,7 @@ namespace AEAssist4.Simulator.DalamudMock;
 // IMemApiDuty 的模拟实现：随战斗变化的那部分读模拟战斗世界，静态读数留在原处。
 //
 // 副本状态、Boss 战、任务中、深层迷宫、高难、PvP、区域与天气全部来自世界里的同一份遭遇快照
-// （帧里的遭遇分区就是那一份）——以前这里恒"在副本/Boss/8 人"、帧里另有一套值，同一批事实两个答案。
+// （帧里的遭遇分区就是那一份）——恒报"在副本/Boss/8 人"会让帧里另有一套值，同一批事实两个答案。
 // 副本名与人数不随战斗变化，是固定 fixture，留在原地。
 public sealed class MockMemApiDuty(SimulatedCombatWorld world) : IMemApiDuty
 {

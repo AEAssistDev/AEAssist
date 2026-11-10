@@ -7,8 +7,8 @@ namespace AEAssist4.Simulator.DalamudMock;
 
 // IClientState 的模拟实现：真实 `MemApiClient` 读的那两项（登录态、区域）由世界供给。
 //
-// 登录态以前写死 `true`，地图写死 128——那是又一份"环境说它在地图 128"而世界说它在区域 1 的分叉。
-// 现在都读世界。其余成员（PvP、GPose、实例号）与战斗无关，报固定值。
+// 登录态与地图不能写死（`true` / 128）：写死就是又一份"环境说它在地图 128"而世界说它在区域 1 的分叉，
+// 所以这两项都读世界。其余成员（PvP、GPose、实例号）与战斗无关，报固定值。
 public class MockClientState(SimulatedCombatWorld world) : IClientState
 {
     public bool IsLoggedIn => world.IsLoggedIn;

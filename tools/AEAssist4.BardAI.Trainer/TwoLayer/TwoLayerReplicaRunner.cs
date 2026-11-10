@@ -439,7 +439,7 @@ public static class TwoLayerReplicaRunner
         return windows;
     }
 
-    // 威力合计（DamageLog 的 Potency 之和，与 P2-c 同口径）。
+    // 威力合计（DamageLog 的 Potency 之和，与两层评估同一口径）。
     private static double SumPotency(IReadOnlyList<DiagnosticDamageEvent> log)
     {
         var sum = 0d;

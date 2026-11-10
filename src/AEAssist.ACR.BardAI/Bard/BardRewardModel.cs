@@ -205,7 +205,6 @@ public static class BardRewardModel
         // 后果比"少一项"严重：`PlanOracle` 只在末端可评分时收答案，
         // 而可评分 ⟺ `NowMs == horizon`（见 `TerminalValue` 的分支）
         // ⇒ **战斗在视界之前结束时，教师交不出任何方案**。
-        // 实测 `combatEnd=5000, h=12000` → `BudgetExhaustedWithoutFeasible`，`unscored=330485`。
         // 真机上"剩余战斗时间 < 规划视界"是常态。
         //
         // 所以**只补被动那部分**：`PassiveValueOver` 算的是"已经挂上的 DoT 在剩余区间跳多少"，
@@ -258,9 +257,7 @@ public static class BardRewardModel
     //
     // **段数要乘进来**：`spec.Potency` 是"一段"的威力。纷乱箭让下一发单体武器技能打 3 段
     // （`BardHitScalings`），而 128 自己 0 威力、在状态表里只活 10 秒。少了这一乘，
-    // "打纷乱箭再打辉煌箭"与"直接打辉煌箭"在搜索眼里同价甚至更差，于是搜索永远不排这一对——
-    // `--combat-run` 的「辉煌箭 7 发 / 7 段（纷乱箭加成 0 段）」就是这个读数
-    // （实测 `delta = 0`，见 `BardHitScalings` 的注释）。
+    // "打纷乱箭再打辉煌箭"与"直接打辉煌箭"在搜索眼里同价甚至更差，于是搜索永远不排这一对。
     //
     // **档位也要算进来**：`spec.Potency` 是"基础档"。绝峰箭按灵魂之声线性取档
     // （20→140、100→700）、完美音调按诗心取档（100/220/360）、返场余音按尾声种类数取档

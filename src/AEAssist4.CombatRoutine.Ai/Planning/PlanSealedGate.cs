@@ -38,7 +38,7 @@ public readonly record struct PlanSealedRunRecord(
     string MeanGap,
     // 实测的最坏差距。
     string WorstGap,
-    // 结论：pass / fail / untested-only。
+    // 判定结果：pass / fail / untested-only。
     string Verdict)
 {
     /// <summary>

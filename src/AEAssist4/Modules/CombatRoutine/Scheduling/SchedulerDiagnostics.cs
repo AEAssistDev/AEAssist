@@ -116,7 +116,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
 
     // 优先级请求被拒的日志。包在这里的入口很多（热键、时间轴、命名命令、resolver），返回点有七八处，
     // 所以包一层比逐处插桩可靠。热键/时间轴级联过来的 forced 请求被静默丢掉，
-    // 正是"我按了但没出技能"的常见原因——而它以前在日志里完全不存在。
+    // 正是"我按了但没出技能"的常见原因；这条日志就是为了让它在日志里可见。
     public void LogRequestRejected(string sourceKey, string actionKey, PriorityRequestSubmitOutcome outcome, PriorityRequestReason reason, long nowMs)
     {
         if (!enabled || outcome == PriorityRequestSubmitOutcome.Accepted)
@@ -225,7 +225,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         // **别写成 `plan?.…`**：上面那道 `plan is null` 早返回已经把流分析收窄成非空，
         // 这里再补一个 `?.` 会把它**退回"可能为空"**，于是下一行拼消息时 CS8602 说 `plan` 可能为空。
         // `LastProgressKind` 是**非可空**的 `PlanTransitionKind`（`PlanStateMachine.cs:101`），所以这里直接
-        // `ToString()`。以前写的是 `last?.ToString() ?? "-"`，那个 `"-"` 分支从来没有值走过——
+        // `ToString()`。若写成 `last?.ToString() ?? "-"`，那个 `"-"` 分支永远不会被走到——
         // 它看起来像"还没进展时报个横线"，实际永远打的是枚举的第一个成员。
         var last = plan.LastProgressKind;
         var message = $"ACR plan: key={plan.PlanKey} activation={activation} state={state} abort={abort} cancel={cancel} step={plan.StepKey}#{plan.StepIndex} retry={plan.RetryCount} progress={progress} last={last}";

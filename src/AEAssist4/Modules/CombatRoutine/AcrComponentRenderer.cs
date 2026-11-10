@@ -188,8 +188,8 @@ internal static class AcrComponentRenderer
 
     // 拖动速度与格式串是 `UiControl.Step` 的两个消费者，抽成纯函数才能被无头测试直接断言。
     //
-    // 这段抽取的理由是"别再让它变回死字段"：`Step` 曾经没有任何读者（`DrawInteger` 硬编码 1f、
-    // `DrawSlider` 用没有步进的 SliderFloat），作者写了 `step: 1_000` 却一格一格拖。
+    // 这段抽取的理由是"别再让它变回死字段"：`Step` 若没有读者（`DrawInteger` 硬编码 1f、
+    // `DrawSlider` 用没有步进的 SliderFloat），作者写了 `step: 1_000` 也只会一格一格拖。
     // 浮点滑块的兜底速度取"范围的一百分之一"（作者没声明步长时的手感），整数控件至少 1。
     internal static float SliderSpeed(Contracts.UiControl definition)
         => definition.Step > 0
@@ -217,7 +217,7 @@ internal static class AcrComponentRenderer
         var value = (int)read.Value.Integer;
         var min = (int)definition.Minimum;
         var max = (int)definition.Maximum;
-        // 拖动速度消费作者声明的 Step：以前硬编码 1f，作者写的 step 是死字段。
+        // 拖动速度消费作者声明的 Step，所以作者写的 step 不会变成死字段。
         var speed = IntegerSpeed(definition);
         var changed = false;
         UiLayout.Width(NumericWidgetWidth, () => changed = UiInput.DragInt(label, ref value, speed, min, max));

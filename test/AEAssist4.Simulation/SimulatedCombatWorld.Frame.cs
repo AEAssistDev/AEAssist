@@ -98,7 +98,7 @@ public sealed partial class SimulatedCombatWorld
         return false;
     }
 
-    /// <summary>P2 快照只读：按目标 + 状态 id 读 DoT 施加/刷新那一刻锁定的快照倍率；不在场返回 false，不改任何状态。</summary>
+    /// <summary>快照只读：按目标 + 状态 id 读 DoT 施加/刷新那一刻锁定的快照倍率；不在场返回 false，不改任何状态。</summary>
     public bool TryGetStatusSnapshotMultiplier(uint statusId, uint targetObjectId, out double multiplier)
     {
         for (var index = 0; index < _statusCount; index++)
@@ -114,7 +114,7 @@ public sealed partial class SimulatedCombatWorld
         return false;
     }
 
-    /// <summary>P2 快照只读：此刻若施加 DoT 会拍下的玩家增伤倍率（与 DamageMultiplierFor 同一入口）；不改任何状态。</summary>
+    /// <summary>快照只读：此刻若施加 DoT 会拍下的玩家增伤倍率（与 DamageMultiplierFor 同一入口）；不改任何状态。</summary>
     public float CurrentDamageMultiplierFor(ulong targetObjectId) => DamageMultiplierFor(targetObjectId);
 
     public bool TryReadGauge(out JobGaugePayload gauge)
@@ -206,7 +206,7 @@ public sealed partial class SimulatedCombatWorld
     }
 
     // 物品/药水条目：动作表里没有它们，它们只有"背包持有 + 道具复唱"两个事实（与真实适配器同一形状）。
-    // 药水条目声明的 CanonicalId 是 0，含义是"物品 id 由宿主按用户配置解析"——模拟环境里没有用户的
+    // 药水条目声明的 CanonicalId 是 0，含义是"物品 id 由宿主按插件配置解析"——模拟环境里没有这份
     // 配置，所以由 `SetPotionItemId` 顶替；解析不出就报 null，作者侧 ActionReady 自然为 false，
     // 失败结果是"不吃药"而不是"吃错药"。
     private ActionStateSnapshot ReadItemEntry(in ActionSamplerEntry entry)

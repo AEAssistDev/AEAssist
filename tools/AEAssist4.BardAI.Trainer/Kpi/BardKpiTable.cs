@@ -7,7 +7,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// `eval kpi` 的控制台表：每场一条场景头（<c>scenario=… schedule=… duration=…s active=…s frames=… truncated=…</c>），
 /// 然后按 <c>principle 1 burst / 2 idle / 3 dot / 4 detail / 5 control</c> 分段打印指标行
 /// （<c>id value unit status</c> + detail）、逐动作行与爆发窗行，最后是 <c>approximate:</c> 与 <c>untested:</c>
-/// 清单。只在显示层取整（ratio 用 P1 百分比），JSON 保留全精度；所有格式化走 <see cref="CultureInfo.InvariantCulture"/>。
+/// 清单。只在显示层取整（ratio 用百分比），JSON 保留全精度；所有格式化走 <see cref="CultureInfo.InvariantCulture"/>。
 /// </summary>
 internal static class BardKpiTable
 {

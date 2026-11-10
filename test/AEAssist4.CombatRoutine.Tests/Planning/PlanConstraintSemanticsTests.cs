@@ -584,7 +584,7 @@ public sealed class PlanConstraintTests
         Assert.False(risk.IsProhibition);
 
         // 十种，且每一种都被三个判定中的恰好一个认领。 硬编码数字是为了让"新加了一格
-        // 但没归类"这件事在编译期之后立刻变红——`PlanConstraintKinds` 的三分类必须完整。
+        // 但没归类"这件事在编译期之后立刻变红——三个判定必须恰好覆盖全部种类。
         Assert.Equal(10, Enum.GetValues<PlanConstraintKind>().Length);
         foreach (var kind in Enum.GetValues<PlanConstraintKind>())
         {

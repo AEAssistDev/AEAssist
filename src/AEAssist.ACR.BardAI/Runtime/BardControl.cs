@@ -125,7 +125,7 @@ public sealed class BardControl
     public void SuppressDot(long durationMs, long nowMs) =>
         Suppress(ref _dotSuppressUntilMs, ref _dotSuppressStartMs, durationMs, nowMs);
 
-    // 两个抑制的唯一写入路径：起点与解禁时刻**一起**写，否则窗口的一端会是上一轮的残值。
+    // 两个抑制的唯一写入路径：起点与解禁时刻**一起**写，否则窗口的一端会残留上一次的值。
     private static void Suppress(ref long untilField, ref long startField, long durationMs, long nowMs)
     {
         if (durationMs <= 0 || !PlannerClock.IsKnown(nowMs))

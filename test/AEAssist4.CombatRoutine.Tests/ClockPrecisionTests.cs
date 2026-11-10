@@ -138,7 +138,7 @@ public sealed class ClockPrecisionTests
     // `IClock` 换成只随 `world.Advance()` 前进的虚拟时钟 ⇒ 一次 `PlanDeadlineSearch.Run`
     // 内部读数恒定 ⇒ `PlanDeadline.IsExpired` 恒假 ⇒ `Deadline` 这一档结构上不可达。
     // 静态断言：provider 的构造参数类型必须是 `IComputeClock`——把它改回 `IClock`，这条编译失败，
-    // 而运行期没有任何读数能区分（那正是上一轮没被发现的原因）。
+    // 而运行期没有任何读数能区分（那正是当初没被发现的原因）。
     [Fact]
     public void TheProviderIsBuiltOnTheComputeClockAndNotOnTheEnvironmentClock()
     {

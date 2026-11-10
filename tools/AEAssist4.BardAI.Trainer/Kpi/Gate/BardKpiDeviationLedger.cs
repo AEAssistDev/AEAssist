@@ -48,7 +48,7 @@ public sealed class BardKpiDeviationEntry
 
 /// <summary>
 /// `config/kpi-deviation-ledger.json`（`brd-kpi-deviation-v1`）的读取与查表：
-/// **>5 % 偏差必须逐条有判定**，这是用户 2026-11-09 的口径（"所有超过 5% 的指标都要严查"）。
+/// **>5 % 偏差必须逐条有判定**（"所有超过 5% 的指标都要严查"）。
 ///
 /// <para>
 /// 这个文件只放结论，不放读数：读数每次 `eval kpi` 都会变，ledger按 `(fight, metric)` 记住

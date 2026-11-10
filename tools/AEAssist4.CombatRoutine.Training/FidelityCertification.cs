@@ -3,7 +3,7 @@ namespace AEAssist4.CombatRoutine.Training;
 /// <summary>
 /// 认证门，与回归棘轮是两件事。
 ///
-/// 棘轮回答"这一版比上一版退步了吗"：阈值 = 实测 − 2.0 pp，只要不比上次差就算过。
+/// 棘轮回答"这次比上次退步了吗"：阈值 = 实测 − 2.0 pp，不比上次差就算过。
 /// 认证回答"世界到底复现了日志没有"：判据写死在本类的四个 <c>Target</c> 常量里
 /// （<see cref="CastTarget"/> 99 % / <see cref="DotTarget"/> 95 % / <see cref="BuffTarget"/> 95 % /
 /// <see cref="CriticalTarget"/> 100 %），达不到就是没达到，不许用棘轮读数冒充。
@@ -12,7 +12,7 @@ namespace AEAssist4.CombatRoutine.Training;
 /// <list type="bullet">
 /// <item><c>PASS</c>：分母非空且达到判据。</item>
 /// <item><c>FAIL</c>：分母非空且未达到判据。</item>
-/// <item><c>UNTESTED</c>：这一维度这一轮根本量不出来（分母为 0 或该维度尚未接线）。
+/// <item><c>UNTESTED</c>：这一维度本次根本量不出来（分母为 0 或该维度尚未接线）。
 /// 它不是"通过"，也不是"没通过"；任何 <c>UNTESTED</c> 都让整场认证不成立。</item>
 /// <item><c>NOT-APPLICABLE</c>：这个副本里该维度结构上不存在（比如单目标副本没有"非主目标 DoT"），
 /// 必须写明理由，不能拿它给没做的事开后门。</item>

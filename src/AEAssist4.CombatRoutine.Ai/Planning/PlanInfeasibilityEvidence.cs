@@ -64,8 +64,8 @@ public readonly record struct PlanInfeasibilityEvidence(
     /// "被一条结束时刻未知的硬约束卡住"类证据：**点名那一条**，而不是笼统说域空了。
     ///
     /// <para>
-    /// 它配的结论是 <see cref="PlanResultStatus.BudgetExhaustedWithoutFeasible"/>（见
-    /// <see cref="PlanResult.UnknownForbidsDecision"/>），**不是** `Infeasible`：
+    /// 它配的结论是"预算耗尽仍无可行解"（见
+    /// "未知量禁止下判定"），**不是** `Infeasible`：
     /// 不知道何时解禁，就没有资格说"不存在可行方案"。这条证据的用处是让上层去弄清楚那条约束，
     /// 而不是让规划器自己猜一个解禁时刻。
     /// </para>
@@ -122,7 +122,7 @@ public readonly record struct PlanInfeasibilityEvidence(
     /// <para>
     /// 三类证据各有各的身份来源：双方冲突靠两个不同主体；单方靠那条约束的 id；穷举靠域规模。
     /// 一个三类都不占的证据说明它什么都没说，此时正确结论是
-    /// <see cref="PlanResultStatus.BudgetExhaustedWithoutFeasible"/>，不是 `Infeasible`。
+    /// "预算耗尽仍无可行解"，不是 `Infeasible`。
     /// </para>
     /// </summary>
     public bool NamesIdentity => Kind switch

@@ -12,7 +12,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P1：时间轴从 Contracts 的 ICombatTimeline 进到策略。这里钉三件事：
+// 时间轴从 Contracts 的 ICombatTimeline 进到策略。这里钉三件事：
 // ① 快照到 BardTimeline 的映射；② 时间轴查询用战斗开始时基；③ 宿主只读门面返回同一份快照。
 public sealed class BardTimelineWiringTests
 {

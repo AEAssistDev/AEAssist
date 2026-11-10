@@ -15,9 +15,9 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// </para>
 /// <para>
 /// 顺序与位号绑定（<see cref="BardDirective"/> 按 <c>(int)group - 1</c> 取位），只能追加在末尾：
-/// 中间插一个组会把所有已保存的位向量整体错位。唯一的例外是 §7 把"三首歌"从一组拆成三组：
-/// 原来那一格的位号留给贤者（<see cref="SongBallad"/>），另外两首追加在末尾——它们都是 Fire 组，
-/// 所以 <see cref="BardDirective.ReleaseMask"/> 必须按方向算，不能再假设"前四格是 Fire"。
+/// 中间插一个组会把所有已保存的位向量整体错位。三首歌是三个独立组：贤者占原 Song 位
+/// （<see cref="SongBallad"/>），军神/放浪神追加在末尾——它们都是 Fire 组，
+/// 所以 <see cref="BardDirective.ReleaseMask"/> 必须按方向算，不能假设"前四格是 Fire"。
 /// </para>
 /// </summary>
 public enum BardDirectiveGroup : byte
@@ -48,7 +48,7 @@ public enum BardDirectiveGroup : byte
 
     /// <summary>
     /// 第 8 位：**已退休**（原"共鸣箭"）。共鸣箭只有`纷乱箭`给的 30 秒 proc，合法即打恒优于任何填充，
-    /// 没有可学的时机问题；让它走 L2 的结果是"位不亮就整场 0 发"（150 秒实测 0 次，参考 1.5 次/分钟）。
+    /// 没有可学的时机问题；让它走 L2 的结果是"位不亮就整场 0 发"。
     /// 位号留着不改：位向量是跨版本契约，抽掉中间一位会把后面所有位整体错位。
     /// </summary>
     Resonant = 8,

@@ -51,9 +51,8 @@ public static class BardWindowHold
         var (active, _, toNext) = DirectiveFeatures.PartyWindow(state.NowMs);
 
         // **返场余音从光明神落地那一刻起等齐另外两条**：3863 由光明神给，落地之后返场余音
-        // 立刻合法，而猛者 / 战斗之声常在同一格的两个织入槽里晚 1 秒才上（实测 m2s：
-        // finale 511.9 → encore 512.8 → raging 513.5 → battle-voice 514.1，KPI 窗从 514.2 才算开）。
-        // 于是它每次都比窗早一点打出去，`burst-window-actions` 的 encore 一项整场欠账。
+        // 立刻合法，而猛者 / 战斗之声常在同一格的两个织入槽里晚一秒才上，于是返场余音
+        // 总是比增伤窗早一点打出去，`burst-window-actions` 的 encore 一项整场欠账。
         // 3863 持续 30 秒，等这一小段不花资源；三条都挂上之后立刻放行。
         if (IsEncore(spec.ActionId)
             && SelfRemainingMs(in state, BardStatusIds.RadiantFinale) > 0
@@ -63,10 +62,9 @@ public static class BardWindowHold
         if (active)
         {
             // 只压"晚交会漏出窗外"的载荷：灵魂之声这一对，以及返场余音。
-            // 返场余音落窗的位置由光明神决定——实测它常比 KPI 窗早 0.4–1.1 秒打出去
-            //（m1s 245.9 / 366.8 / 487.4 秒，而窗从 247 / 367.7 / 487.8 秒才算开），
+            // 返场余音落窗的位置由光明神决定——它常比增伤窗早一点打出去，
             // 所以窗开了也要等三条增伤都真的挂上再交；3863 还在，等这一段不花资源。
-            // 其余载荷晚交会顶掉窗内的重 GCD（实测 `buff-covered-gcds` 37 → 36）。
+            // 其余载荷晚交会顶掉窗内的重 GCD。
             if (IsSoulVoiceLoaded(spec.ActionId) || IsEncore(spec.ActionId))
                 return !OwnBurstBuffsUp(in state);
 
@@ -87,9 +85,9 @@ public static class BardWindowHold
 
         // 资源型载荷（绝峰 / 爆裂）多一条：灵魂之声没封顶就等窗，但只在窗前的半分钟内等。
         // 灵魂之声攒到 100 就没有去处，所以"等"的代价上限只是这几发晚一会儿；而打在窗外等于白丢三重增伤
-        // （窗口每 120 秒一次）。整段等会把"窗里灵魂之声还不够 80"的那几发直接等没（实测
-        // `buff-covered-gcds` 28 vs 29.45），所以留 `SoulVoiceHorizonMs` 这段上限。
-        // 这一条与 §8.2 删掉的"绝峰只在窗里"不同：那条没有溢出出口，攒满之后仍然压着不打。
+        // （窗口每 120 秒一次）。整段等会把"窗里灵魂之声还不够 80"的那几发直接等没，
+        // 所以留 `SoulVoiceHorizonMs` 这段上限。
+        // 这一条不是"绝峰只在窗里"：那种写法没有溢出出口，攒满之后仍然压着不打。
         if (IsSoulVoiceLoaded(spec.ActionId)
             && toNext > 0 && toNext <= SoulVoiceHorizonMs
             && BardMechanics.GaugeOf(in state, PlanGaugeField.SoulVoice) < BardMechanics.MaxSoulVoice)
@@ -100,10 +98,10 @@ public static class BardWindowHold
 
     // 窗前的"载荷"：只有这几发值得等窗；填充与 DoT 维持不等（等它们等于白丢跳数与直伤）。
     // 返场余音（Radiant Encore）也在这里：它是单发最重的 GCD（640/700），而 3863 由光明神给、
-    // 持续 30 秒，实际打出去的点常常比增伤窗早一到两个 GCD —— 实测它因此在 KPI 窗的边界外，
-    // 每场少算 2–3 发。等窗不花资源（3863 还在），只是把同一发挪进窗。
+    // 持续 30 秒，实际打出去的点常常比增伤窗早一到两个 GCD，于是落在 KPI 窗的边界外。
+    // 等窗不花资源（3863 还在），只是把同一发挪进窗。
     // 光明神与纷乱箭同列：它们的复唱（110 / 120 秒）比爆发窗周期（120 秒）短或等长，
-    // 到点就交必然一路往前漂（实测光明神会早到窗开前 12 秒，3863 随之在窗外被返场余音花掉）。
+    // 到点就交必然一路往前漂（光明神会早到窗开前十几秒，3863 随之在窗外被返场余音花掉）。
     private static bool IsBurstLoaded(int actionId) =>
         actionId == (int)BardActions.Of(BardAction.ApexArrow).CanonicalId
         || actionId == (int)BardActions.Of(BardAction.BlastArrow).CanonicalId
@@ -117,7 +115,7 @@ public static class BardWindowHold
     /// <summary>返场余音：单发最重的 GCD，3863 由光明神给、持续 30 秒，等"三条增伤都挂上"不花资源。</summary>
     private static bool IsEncore(int actionId) => actionId == (int)BardActions.Of(BardAction.RadiantEncore).CanonicalId;
 
-    /// <summary>三条自身增伤（猛者 / 战斗之声 / 光明神）此刻是否都还挂着——"窗真的开了"的实测判据。</summary>
+    /// <summary>三条自身增伤（猛者 / 战斗之声 / 光明神）此刻是否都还挂着——"窗真的开了"的判据。</summary>
     private static bool OwnBurstBuffsUp(in PlannerState state) =>
         SelfRemainingMs(in state, BardStatusIds.RagingStrikes) > 0
         && SelfRemainingMs(in state, BardStatusIds.BattleVoice) > 0

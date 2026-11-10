@@ -204,13 +204,13 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         // 序号推进了但认不出是哪个动作：确认通道按动作 id 匹配，报一个 id 为 0 的事件没有意义，
         // 所以不产出。这是少报不是错报——但**少报不是免费的**：对方那一发会挂满 3000ms 超时，
         // 期间 GCD lane / oGCD lane 都被在途预留关着（真机上就是 3.00s / 3.68s 的 GCD 间隔）。
-        // 它以前完全静默：2026-10-17 那次真机日志里 10 条超时警告、0 条外部事件，
+        // 它若静默，日志里只会出现 10 条超时警告、0 条外部事件，
         // 只能靠人肉对复唱组才分清"游戏没执行"与"执行了但认不出"。所以这里必须留痕。
         //
         // `reason=NoGroupChanged` 是这条判据的定义（整表比对下来没有任何一个组动过），**不是**"丢了一次确认"
         // 的同义词。它有两种成因，读的时候要分开：
         //   ① 这次推进是我们自己提交的那一发，但我们没能认出它 —— 那一发会在 3 秒后变成一条
-        //      `Combat action attempt TimedOut`（2026-10-17 的三次 burst-shot 就是这一档；根因是基线换 generation 的时机，
+        //      `Combat action attempt TimedOut`（burst-shot 连发就是这一档；根因是基线换 generation 的时机，
         //      已修，见 `RecastGroupBaseline`）；
         //   ② 这次推进根本不对应我们提交的任何动作。真机证据：ACR 整段停摆（零提交）的 37 秒里仍然观测到过
         //      序号推进。这一类没有 attempt 在等它，所以是无害的如实少报。
@@ -282,7 +282,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private long? _combatStartedAtMs;
 
     // 战斗已持续：进入战斗的那一刻记一笔（宿主视角），离开战斗清掉。
-    // 以前这里是恒 null，代价是 PlanActivationPolicy.CombatStart 那条起手路径在生产上永不触发、
+    // 恒 null 的代价是 PlanActivationPolicy.CombatStart 那条起手路径在生产上永不触发、
     // 时间轴的 CombatElapsedMs 条件永远读到 Unknown。
     private long? CombatElapsedMs(bool inCombat)
     {
@@ -433,7 +433,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
             gameObject.Position, gameObject.HitboxRadius, gameObject.Rotation,
             IsMoving: null, IsCasting: battleChara?.IsCasting, CastActionId: battleChara is { IsCasting: true } ? battleChara.CastActionId : null,
-            // 读条剩余是打断判断的唯一依据（旧版 TargetHelper 就是用它算打断窗口）。
+            // 读条剩余是打断判断的唯一依据。
             CastRemainingMs: CastRemainingMs(battleChara),
             IsTargetable: gameObject.IsTargetable, IsHostile: category == CombatEntityCategory.Hostile,
             IsDead: battleChara is { CurrentHp: 0 }, InCombat: null,

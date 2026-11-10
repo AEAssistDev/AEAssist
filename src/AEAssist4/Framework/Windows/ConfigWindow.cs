@@ -152,7 +152,7 @@ internal sealed class ConfigWindow : Window
         var changed = false;
         UiLayout.Width(ComboWidth, () =>
         {
-            // ImRaii.Combo 保证 EndCombo 一定被调：以前是 `if (!BeginCombo) return false;` + 末尾
+            // ImRaii.Combo 保证 EndCombo 一定被调：若写成 `if (!BeginCombo) return false;` + 末尾
             // EndCombo，中间任何一个提前返回都会漏掉配对。
             using var combo = ImRaii.Combo(label, PreviewOf(items, chosen));
             if (!combo)

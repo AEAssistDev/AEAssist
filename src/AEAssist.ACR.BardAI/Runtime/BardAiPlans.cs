@@ -13,7 +13,7 @@ namespace AEAssist.ACR.BardAI.Runtime;
 /// 本包声明的起手 plan：序列本身在 `src/AEAssist.ACR.BardAI/Bard/BardOpeners.cs`，
 /// 这里只把它翻译成 `PlanDefinition`（目录换成本包的 `<see cref="BardActions"/>`）。
 /// 为什么训练出来的包也要有固定起手：策略是**每帧独立 argmax**，表达不了"这一发之后立刻接那一发"。
-/// 实测近最优计划愿意拿 2.4% 自己的伤害换 9.7% 的队友伤害去把爆发压进团辅窗口，
+/// 近最优计划愿意拿一点自己的伤害换队友伤害，把爆发压进团辅窗口，
 /// 而每帧打分够不到这个顺序——它由每格两个 oGCD 插槽与三件零威力开关的先后定住。
 /// 所以起手交给数据（固定序列），起手之后才交回策略。生产装配不声明这些 plan（`BardOpenerGate` 只表达
 /// "第 N 拍开完双团辅"这个期望），它们只服务离线对照与训练器。
@@ -91,7 +91,7 @@ internal static class BardAiPlans
     /// 玩家手动控制是否允许这一套起手整段跑完：序列里**每一步**的动作都不在禁用名单/类别开关里。
     /// 一条被关掉的技能出现在固定序列里，mask 是拦不住的（plan 不走策略的候选集），
     /// 所以"关爆发/关 DoT/禁用某技能"必须在这里挡在**请求 plan 之前**——
-    /// 否则玩家关掉爆发，起手照样把猛者/战斗之声/光明神/纷乱箭按出去（实测：受限场景出现 5 次违规提交）。
+    /// 否则玩家关掉爆发，起手照样把猛者/战斗之声/光明神/纷乱箭按出去。
     /// 药水不在 <see cref="BardAction"/> 决策空间里（`CanonicalId = 0`，由宿主解析），不参与这条判据。
     /// </summary>
     public static bool AllowedBy(string openerKey, BardControl control)

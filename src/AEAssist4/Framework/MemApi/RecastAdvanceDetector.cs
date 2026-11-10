@@ -14,7 +14,7 @@ internal readonly record struct RecastGroupSnapshot(uint ActionId, float Elapsed
 /// 所以必须拿复唱组反查一次真实 id。这段判据原来内联在 <see cref="MemApiAction"/> 里、只认
 /// `ActionId` 变了，于是**同一个动作在同一个组里连续两发**永远认不出来（值一字不变）——
 /// 后果不是"少报一条日志"，而是那一发 attempt 挂满 3000ms 才超时，期间它把 GCD lane / oGCD lane
-/// 关死、把 plan 卡在同一步、把整帧停掉（2026-10-17 真机故障的根因）。
+/// 关死、把 plan 卡在同一步、把整帧停掉（这是真机故障的根因）。
 /// 抽成纯函数是为了让这条判据能被直接驱动：它只吃两份快照，不碰 FFXIVClientStructs。
 /// </remarks>
 internal static class RecastAdvanceDetector

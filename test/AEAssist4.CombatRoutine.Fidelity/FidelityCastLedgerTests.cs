@@ -184,8 +184,8 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AWorldRejectionIsReportedAsACauseAndNotAsAbsence()
     {
-        // §4.1 要求未匹配原因能区分的正是这一条：世界投递过并被拒，与"世界压根没投递"
-        // 在 cast 计数上完全一样，修法相反。以前两行都写"100 ms 内没有世界执行"。
+        // 未匹配原因要能区分这一条：世界投递过并被拒，与"世界压根没投递"
+        // 在 cast 计数上完全一样，修法相反；两行必须能分开读。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Burst, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
         {
@@ -227,7 +227,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AnActionSubmittedToAnotherTargetIsReportedAsARoutingMismatchAndNotAsAbsence()
     {
-        // 同动作、同毫秒、投到了别的目标格：这是路由问题（§4.2 ① 说不能把两个 boss 合并），
+        // 同动作、同毫秒、投到了别的目标格：这是路由问题（不能把两个 boss 合并），
         // 与"重放没排进队列"是两回事——前者要改落点，后者要改排程。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Burst, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
@@ -342,8 +342,8 @@ public sealed class FidelityCastLedgerTests
         // 排队等待是落地延迟，不是"打晚了"。日志 5 000 ms 按下、世界差 150 ms 冷却，
         // 于是排队到 5 150 ms 才生效——它仍然是同一发，配对落在 cast 边。
         //
-        // 这条口径来自计划 §4.2 ③："cast 边确认合法并冻结快照，延迟落地效果用因果队列"。
-        // 拿生效时刻去比窗口，会把每一次排队都算成漏打一发外加多发一发：m2s 实测 787 条。
+        // 这条口径：cast 边确认合法并锁定快照，延迟落地效果用因果队列。
+        // 拿生效时刻去比窗口，会把每一次排队都算成漏打一发、外加多发一发。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
         {

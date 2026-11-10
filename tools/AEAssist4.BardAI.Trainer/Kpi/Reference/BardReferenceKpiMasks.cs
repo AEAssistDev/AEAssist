@@ -2,7 +2,7 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 参考侧的掩码表：v2 事件流里根本没有那类事实的指标，逐条声明"算不了"及原因。
-/// 原因逐字固定（A6 的相对门槛按 id 读，措辞变了就是口径变了）；全部 ASCII。
+/// 原因逐字固定（相对门槛按 id 读，措辞变了就是口径变了）；全部 ASCII。
 ///
 /// 另有一条 `muse-gcds` 的补充说明：它本来两侧都未测（世界读不到 Army's Muse 状态），
 /// 但日志里有这条状态——所以参考侧要给未测清单补一句，免得有人把单侧读数当门槛。
@@ -52,7 +52,7 @@ internal static class BardReferenceKpiMasks
     public const string MuseNote =
         "muse-gcds is untested on both sides: the logs do carry Army's Muse (1932), but the world side cannot read it, so a one-sided reading is not a gate";
 
-    /// <summary>一条参考侧近似（逐字固定；A6 的读法要能追到这些句子）。</summary>
+    /// <summary>一条参考侧近似（逐字固定；读法要能追到这些句子）。</summary>
     public const string GcdRecastApproximation =
         "reference gcd recast is the observed GCD interval that spans each frame (clamped to 1500-3500 ms), with the fight's median as fallback; the world integrates the effective recast per frame";
 

@@ -36,8 +36,8 @@ public readonly record struct BardDirective(ushort Bits)
     /// Release 组那几位全 1 的掩码。
     ///
     /// <para>
-    /// **按方向算，不按位号猜**：§7 把歌拆成三组之后，Fire 位不再连续（贤者 3、军神 11、放浪神 12），
-    /// 旧的 `(1 &lt;&lt; BitCount) - 1 &amp; ~0xF` 会把军神/放浪神也放行，于是 G0 基线会"自己唱歌"。
+    /// **按方向算，不按位号猜**：歌拆成三组之后 Fire 位不再连续（贤者 3、军神 11、放浪神 12），
+    /// 若按"前四格是 Fire"算掩码，军神/放浪神会被放行，于是 G0 基线会"自己唱歌"。
     /// 方向只有 <see cref="BardDirectiveGroups.ModeOf"/> 一处定义，这里直接用那份定义。
     /// </para>
     /// </summary>

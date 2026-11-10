@@ -6,7 +6,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P2：目标预计寿命是纯函数，证据不足必须返回 null，不能猜成 0 或满血。
+// 目标预计寿命是纯函数，证据不足必须返回 null，不能猜成 0 或满血。
 public sealed class TargetLifeEstimatorTests
 {
     [Fact]
@@ -123,7 +123,7 @@ public sealed class TargetLifeEstimatorTests
     }
 
     /// <summary>
-    /// 用户 2026-11-08：爆发期掉血比平稳期快得多，只看 10 秒平均会把"还有 40 秒"算得过于乐观。
+    /// 爆发期掉血比平稳期快得多，只看 10 秒平均会把"还有 40 秒"算得过于乐观。
     /// 10 秒窗口说 40 秒、最近 4 秒说 5 秒时，必须取更早的 5 秒——预测只许更保守。
     /// </summary>
     [Fact]

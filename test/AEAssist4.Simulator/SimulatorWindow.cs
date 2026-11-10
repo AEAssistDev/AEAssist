@@ -174,7 +174,7 @@ public class SimulatorWindow : GameWindow
             // 之后每帧推进 100ms 模拟时间并触发一帧生产管线。帧来源构造时交进去（无窗口的调用方也走它）。
             //
             // 轨迹落点指到插件目录（`App.BaseDirectory` = `Output/<Config>/Simulator/`），与日志同一个根：
-            // "跑完之后循环长什么样"是可复盘的第一手材料，而它必须在没有窗口的调用方那边也不存在
+            // "跑完之后循环长什么样"是可回顾的第一手材料，而它必须在没有窗口的调用方那边也不存在
             // （xUnit 不落盘）——所以落点是构造参数而不是写死的路径。
             if (_combatRunMode)
                 _combatRun = new CombatRunCheck(_bardScenarios.World, _bardScenarios, _host.MockFramework,

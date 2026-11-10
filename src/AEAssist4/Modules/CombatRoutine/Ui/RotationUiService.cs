@@ -6,16 +6,14 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Ui;
 
-// 会话、生命周期与热键求值（S14 拆出的三个文件之一）。
+// 会话、生命周期与热键求值的表现层门面。
 //
-// `RotationUiService` 与它内部的 `Session` 按职责分在三个文件里，**三份都是 `partial`**：
-//   `RotationUiService.cs`（本文件）—— 下面这批值类型、服务门面（`Current` / `CreateSession` /
-//     `SetCurrent`）、`Session` 的构造、快照发布（`PublishFrame`）、关闭与释放（`Close` /
-//     `DisposeAsync`）、热键求值（`EvaluateHotkeys` / `InvokeHotkey` 与它们共用的门和派发候选）；
+// 按职责分在三个文件里，**三份都是 `partial`**：
+//   `RotationUiService.cs`（本文件）—— 值类型、服务门面、`Session` 的构造、快照发布（`PublishFrame`）、
+//     关闭与释放、热键求值（`EvaluateHotkeys` / `InvokeHotkey` 与它们共用的门和派发候选）；
 //   `RotationUiStore.cs` —— 五个持久化文件（控件/设定/宿主偏好/热键/浮层布局）的读写与恢复；
 //   `RotationUiSchema.cs` —— 声明面的校验、冻结、窗格合成、依赖求值与首次 reconcile。
-// 拆的是文件不是类型：**没有新增类型、没有放宽任何可见性、没有改行为**——`partial` 让三份仍是
-// 同一个类型声明，`private` 成员跨文件照旧互见。别为了"让文件能编过"把它们改成 `internal`。
+// `partial` 让三份仍是同一个类型声明，`private` 成员跨文件照旧互见；别为了让文件能编过把它们改成 `internal`。
 // 设定值读取的结果类别。
 public enum SettingReadStatus : byte
 {

@@ -17,7 +17,7 @@ namespace AEAssist4.CombatRoutine.Ai.Planning;
 /// <para>
 /// **冲突策略：绝不静默放宽。** 本类型提供 <see cref="DetectConflicts"/> 把互相矛盾的硬约束
 /// 找出来，<see cref="PlanConstraintConflict"/> 记录双方；求解器必须把冲突转成
-/// <see cref="PlanResultStatus.Infeasible"/> 并带上证据，而不是挑一边丢掉。
+/// 判成"不可行"并带上证据，而不是挑一边丢掉。
 /// 唯一允许覆盖的路径是**显式声明的紧急策略**（<see cref="OverrideWithEmergencyPolicy"/>），
 /// 且它必须在结果上留下显式标记（<see cref="EmergencyPolicyApplied"/> 与
 /// <see cref="EmergencyPolicySource"/>）。
@@ -259,7 +259,7 @@ public sealed class PlanConstraintSet
     }
 
     /// <summary>
-    /// 传入的这批约束与当前内容**逐条相等**吗（顺序也要求相同——约束集是有序的）。
+    /// 传入的约束与当前内容**逐条相等**吗（顺序也要求相同——约束集是有序的）。
     ///
     /// <para>
     /// 逐条比 <c>Equals</c> 而不是比哈希：哈希碰撞会把"改过"读成"没改"，

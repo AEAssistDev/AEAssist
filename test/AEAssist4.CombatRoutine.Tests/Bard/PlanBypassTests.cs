@@ -10,10 +10,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 没有任何一条自动提交路径能绕过复检（P2-WP6）。
+/// 没有任何一条自动提交路径能绕过复检。
 ///
 /// <para>
-/// 这一组钉的是"旁路关闭"。P2 之前，玩家手动控制只在请求 plan 之前被问一遍
+/// 这一组钉的是"旁路关闭"。以前玩家手动控制只在请求 plan 之前被问一遍
 /// （<see cref="BardAiRotationEntry.OpenerAllowedBy"/>），于是起手跑到第 3 步时关掉爆发，
 /// 第 4 步照样按出去——一次请求通过之后，整段序列的每一步都不再问任何问题。
 /// 而药水步骤更彻底：它在 `BardAction` 决策空间之外（`CanonicalId = 0`，由宿主解析），

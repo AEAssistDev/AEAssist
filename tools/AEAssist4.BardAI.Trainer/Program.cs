@@ -4,8 +4,7 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 训练器入口：只保留生产两层链路、发布门禁与数据管道所需的子命令。
-/// 已下线的研究方向（束搜索 / 学习策略线 / π₀ / 窗口选项 / oracle 等）见
-/// <c>docs/ai-acr/negative-results.md</c>，不再有对应命令与实现。
+/// 已下线方向的负结果与结论见 <c>docs/ai-acr/negative-results.md</c>，本工程不再保留对应命令与实现。
 /// </summary>
 internal static class Program
 {

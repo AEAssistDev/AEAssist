@@ -8,7 +8,7 @@ namespace AEAssist4.Framework.MemApi;
 // 读 FFXIVClientStructs 内存、`HasPositional` 读 Lumina 的 BNpcBase 表），其余 14 个——**包括全部身位几何**
 // （`FrontPosition`/`BehindPosition`/`SidePosition`/`ClosestAttackPosition`/`FlankPosition`）——只依赖
 // 服务接口与标量。为这 3 处开一个口子，整个适配器就能在模拟环境下跑真实实现，而那 14 个成员不必再有一份
-// 平行的假实现（以前那份给几何方法返回常量，把"没算"伪装成了一个值）。
+// 平行的假实现（给几何方法返回常量，等于把"没算"伪装成了一个值）。
 //
 // **口子里只装原始事实，不装结论**：这里回答"这个 BaseId 是不是全方位"，不回答"这个目标有没有身位"——
 // 后半句是 `MemApiTarget.HasPositional` 自己的判定，跑的是真实代码。把结论放进接口就等于把算法复制一份

@@ -12,7 +12,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 约束生产路径：玩家控制 → 带绝对窗口的 <see cref="PlanConstraint"/>。
 ///
 /// <para>
-/// P0/P1 冻结了约束的形状，但全仓 <c>new PlanConstraintSet()</c> 都在测试里，生产代码里
+/// 约束的形状已经冻结，但全仓 <c>new PlanConstraintSet()</c> 都在测试里，生产代码里
 /// 一个构造点都没有。后果不是"少一个便利方法"，而是三件真事：
 /// </para>
 /// <list type="bullet">
@@ -20,11 +20,11 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <item><description><c>ConstraintVersion</c> 永远不会因为玩家按热键而变化，
 /// 于是缓存不会失效、规划器会拿旧方案继续执行；</description></item>
 /// <item><description>"禁了爆发"这件事在规划器眼里不存在，只有包自己的候选门看得见——
-/// 那正是计划 §9.3「所有自动路径统一复检」要消除的形状。</description></item>
+/// 那正是「所有自动路径统一复检」要消除的形状。</description></item>
 /// </list>
 /// <para>
 /// 这一组测试守的是那条链的每一段。判据一律是"约束集里现在有什么"这种可数的东西，
-/// 不是"控制层的布尔对不对"——后者在 P1 之前就已经是对的。
+/// 不是"控制层的布尔对不对"——后者本来就已经是对的。
 /// </para>
 /// </summary>
 public sealed class PlanConstraintSourceTests
@@ -288,7 +288,7 @@ public sealed class PlanConstraintSourceTests
     /// 约束集满了不抛，且"没加进去"可观测。
     ///
     /// <para>
-    /// 容量是 <see cref="PlanCapacity.Constraints"/>。P2 起约束会在帧内被生产者填，
+    /// 容量是 <see cref="PlanCapacity.Constraints"/>。约束会在帧内被生产者填，
     /// 在帧内抛异常等于把战斗停下。判据：第 33 条
     /// 要么加进去（有已过期的可淘汰）、要么返回 <see cref="PlanConstraintAddResult.FullWithNoEvictable"/>，
     /// 但不许抛。
@@ -439,7 +439,7 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// 别人的约束不许被当成自己的清掉（§5.5 第四条的现实后果）。
+    /// 别人的约束不许被当成自己的清掉——这是归属判据的现实后果。
     ///
     /// <para>
     /// 同一帧里有第二个生产者（时间轴窗口、义务）时，重建之后它的每条都必须还在原位。
@@ -481,7 +481,7 @@ public sealed class PlanConstraintSourceTests
     }
 
     /// <summary>
-    /// 归属判据按精确来源，不按 `ai.bard:` 前缀（计划 §5.5 第四条）。
+    /// 归属判据按精确来源，不按 `ai.bard:` 前缀。
     ///
     /// <para>
     /// 前缀属于整个包，不属于某一个生产者。原来按前缀清理，于是同一前缀下的

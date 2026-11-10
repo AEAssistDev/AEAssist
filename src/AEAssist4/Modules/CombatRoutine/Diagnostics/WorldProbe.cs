@@ -631,7 +631,7 @@ internal sealed class WorldProbe : IWorldProbe
     // 判读方式：某条多充能动作的 `剩余` 在诗心 +1 的同一帧掉了 7500ms（贤者的叙事谣下的碎心箭），
     // 而平时间隔的减少量只应等于两次量谱变化之间的 `dt`。`cd` 行也能看到跳变，但它是 1 秒采样，
     // 无法把跳变与"诗心那一层"对齐到同一时间戳——这一行的存在就是为了让因果关系可见。
-    // 2026-10-20 起灵魂之声变化也走这一行（`soulDelta`/`soulSource`）：+5 跟判定还是跟 GCD，靠它分辨。
+    // 灵魂之声变化也走这一行（`soulDelta`/`soulSource`）：+5 跟判定还是跟 GCD，靠它分辨。
     private void EmitLink(in CombatFrame frame, long now, in BardGauge bard, int repertoireDelta, int soulDelta)
     {
         var builder = WorldProbeLines.Begin(_builder, "link", now);

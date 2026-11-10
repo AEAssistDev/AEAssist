@@ -2,7 +2,7 @@ namespace AEAssist4.Framework.Services;
 
 // 插件级单调时钟。全仓只有一个"现在"，单位毫秒，起点是插件启动，只增不减。
 //
-// 为什么要有它：以前几处各取各的时间——`Environment.TickCount64`（自开机、15.6ms 粒度）、
+// 为什么要有它：几处各取各的时间的话——`Environment.TickCount64`（自开机、15.6ms 粒度）、
 // `DateTime.Now`（墙上时钟，会被 NTP/用户/时区回拨）、`Stopwatch.GetTimestamp()`（自开机）。
 // 前两个用来看日志和诊断时数字大得没法读，混用还会让"同一件事的两个时间戳"落在不同时间轴上。
 //

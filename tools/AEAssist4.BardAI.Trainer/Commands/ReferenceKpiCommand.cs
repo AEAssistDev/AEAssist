@@ -19,7 +19,7 @@ internal static class ReferenceKpiCommand
     /// <summary>`--out` 的默认值：v2 缓存的数据根，同时也是逐份报告的落盘根。</summary>
     public const string DefaultDataRoot = "artifacts/fflogs";
 
-    /// <summary>`--json` 的默认值：汇总文件（A6 吃这一份）。</summary>
+    /// <summary>`--json` 的默认值：汇总文件（门槛生成吃这一份）。</summary>
     public const string DefaultJsonPath = "artifacts/reports/kpi/reference-summary.json";
 
     /// <summary>逐份报告 JSON 的 tag 前缀（后面接集名，标明这是参考侧）。</summary>
@@ -31,7 +31,7 @@ internal static class ReferenceKpiCommand
         ArgumentNullException.ThrowIfNull(options);
 
         // 这两条与 `eval kpi` 同口径：手写臂没有参考侧输入（参考侧来自日志，不来自策略），
-        // `--fail-below` 是 `eval` 的分数门（KPI 的门在 A7）。静默接受会让人以为它们生效了。
+        // `--fail-below` 是 `eval` 的分数门（KPI 的门在只读门）。静默接受会让人以为它们生效了。
         if (string.Equals(options.RotationName, "handwritten", StringComparison.Ordinal))
         {
             throw new ArgumentException(
@@ -211,7 +211,7 @@ internal static class ReferenceKpiCommand
         BardReferenceKpiDatasetLocator.Match match)
     {
         var idle = Number(report.Metric("idle-free"));
-        // 身份也进这一行：哪份缓存、命中率、采信的诗人 actor（readings 只在内存里，A3 的可追性靠这一行）。
+        // 身份也进这一行：哪份缓存、命中率、采信的诗人 actor（readings 只在内存里，可追性靠这一行）。
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"set={setName} rank={sequence.Rank} report={sequence.ReportId} f={sequence.FightId} "

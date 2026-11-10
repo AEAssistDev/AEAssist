@@ -44,7 +44,7 @@ public static class FidelityCertificationBuilder
             FidelityCertification.CastTarget,
             "no mapped gcd/ogcd cast in the log window");
 
-    // 同一套一对一匹配的另一侧：世界打出去的每一发是否都对得上日志。§4.4 ①要求双向，
+    // 同一套一对一匹配的另一侧：世界打出去的每一发是否都对得上日志。要求双向，
     // 只报召回会把"世界多打了一堆日志里没有的技能"读成满分。
     private static FidelityCertification.Item CastPrecision(FidelityFightMeasurement measurement) =>
         FidelityCertification.Judge(
@@ -124,7 +124,7 @@ public static class FidelityCertificationBuilder
             "no anchored Battle Voice interval in the log");
     }
 
-    // §4.4 ④：buff 不能只测 141。141 归上一项，这里量其余全部"世界建模为自身施加"的状态，
+    // buff 不能只测 141。141 归上一项，这里量其余全部"世界建模为自身施加"的状态，
     // 范围由 `FidelityLogData.CertifiedBuffStatuses` 从技能表推出（不在这里抄 id）。
     //
     // 这一项从 `UNTESTED` 变成实测（认证）：日志侧的区间读取器原先只认 4 个状态，其余
@@ -182,15 +182,15 @@ public static class FidelityCertificationBuilder
         return string.Join("; ", parts);
     }
 
-    // §4.4 ⑤：100 % 的分母要含药、自动攻击、关键伤害、资源与状态事件。
+    // 100 % 映射的分母要含药、自动攻击、关键伤害、资源与状态事件。
     //
-    // 这一项从 `UNTESTED` 变成实测（认证）：世界侧原先根本不记直伤（`_damageLog` 只在 `isDot`
+    // 这一项现在走实测认证：世界侧原先根本不记直伤（`_damageLog` 只在 `isDot`
     // 分支里写），日志侧 `damage` 事件也只在是 DoT 时才收。两头都补上之后，这一项才有分母。
     //
     // 口径（三条，各自都能让读数看起来更好，所以写死）：
     //  * 分母只含世界动作表里有的伤害动作；日志里那些世界根本没有的（药、自动攻击、别的职业 id）
     //   逐条按动作点名进 detail，不退化成"未知即排除"。
-    //  * 要求 `Missing == 0`（100 % 映射），不是"率够高就行"——§4.4 ⑤ 写的是 100 %。
+    //  * 要求 `Missing == 0`（100 % 映射），不是"率够高就行"——契约写的就是 100 %。
     //  * DoT 伤害与 DoT 覆盖率分开报：同一个事件不进两个分母。
     private static FidelityCertification.Item CriticalMapping(FidelityFightMeasurement measurement)
     {
@@ -200,8 +200,8 @@ public static class FidelityCertificationBuilder
             $"direct hits {damage.Matched}/{damage.LogTotal}, missing {damage.Missing}, extra {damage.Extra}");
 
         // 分母的粒度必须写出来：`LogTotal` 是发动数，而日志按目标命中各记一条。
-        // 两者在有 AoE 的副本里差得多（实测 lindwurm 2.9 % / m1s 7.7 % / m2s 17.6 %），
-        // 不写清楚会让人把它读成"世界漏打"（§57）。
+        // 两者在有 AoE 的副本里差得多（lindwurm 2.9 % / m1s 7.7 % / m2s 17.6 %），
+        // 不写清楚会让人把它读成"世界漏打"。
         if (damage.TargetHits > damage.LogTotal)
         {
             // 注意：这一整句必须写成一个插值串（用 `+` 拼普通字符串会退化成 `Append(char*, int)` 重载）。
@@ -222,7 +222,7 @@ public static class FidelityCertificationBuilder
         if (missingActions.Count > 0)
             detail.Append("; not mapped: ").Append(string.Join(", ", missingActions));
 
-        // §4.4 ⑤ 的"明确排除名单"：世界不具备的动作必须点名，不能静默消失。
+        // "明确排除名单"：世界不具备的动作必须点名，不能静默消失。
         var unmapped = new List<string>();
         for (var index = 0; index < damage.UnmappedByAction.Count; index++)
         {
@@ -265,7 +265,7 @@ public static class FidelityCertificationBuilder
             return " (item)";
         return " (not in the action table)";
     }
-    // §4.4 ⑥：偏移只能在 calibration 拟合后冻结。本轮没有 calibration，所以只允许可观测的 t=0 对齐——
+    // 偏移只能在 calibration 拟合后冻结。现在没有 calibration，所以只允许可观测的 t=0 对齐——
     // 这是契约允许的形态，因此是 NOT-APPLICABLE（有理由），不是没测。
     private static FidelityCertification.Item TimeOffsetPolicy() =>
         FidelityCertification.NotApplicable(

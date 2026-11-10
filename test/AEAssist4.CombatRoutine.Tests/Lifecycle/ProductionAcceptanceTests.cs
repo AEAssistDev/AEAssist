@@ -27,7 +27,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // ——本类有两条测试把它换成录制替身来断言日志原文，而那条无头 `--combat-run` 会经
 // `CoreEntry.Initialize` → `App.Initialize`（`App.cs:42`）把它换成自己的 `IPluginLog`。
 // 不同 collection 的测试类默认并行（本工程没有 `xunit.runner.json`），撞上就是假红
-// （录制器被换掉 → Warning 断言落空），正是这一轮要消灭的东西。同一个 collection 保证两者不并行。
+// （录制器被换掉 → Warning 断言落空），正是要消灭的东西。同一个 collection 保证两者不并行。
 [Collection("CoreLogger Dalamud sink")]
 public sealed class ProductionAcceptanceTests
 {
@@ -647,7 +647,7 @@ public sealed class ProductionAcceptanceTests
     // `RebuildOverlay` 重扫剩下的源不会再撞上它，整条链会自己痊愈。真正出事的是"关 A 的时候
     // B 的坏文案还在表里"——也就是"一个包带坏文案、玩家把界面切成中文之后，之后每一次卸载都漏水"。
     //
-    // 判据取 `Unloading` 事件，不取弱引用回收（这里踩过一次，别再改回去）：实测（2026-10-16，
+    // 判据取 `Unloading` 事件，不取弱引用回收（这里踩过一次，别再改回去）：实测（
     // 本机 Debug/x64）把 ALC 的弱引用拿在调用方、跑同一套 `GC.Collect + WaitForPendingFinalizers`
     // 循环，"调用 Unload" 与 "从不调用 Unload" 两种都是 `IsAlive == false`——没有 Unload 的
     // ALC 只要没人引用就会被回收。所以"弱引用还活着"根本不是这条不变式的判据，用它写出来的

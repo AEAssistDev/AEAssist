@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 把 <see cref="BardPolicy"/> 包成调度器认识的 rotation 回调面。**生产包用的是同一个
 /// <see cref="BardPolicy"/>**，两份接线都只有一个 resolver per lane，所以训练与模拟器跑的是同一套决策。
 ///
-/// 起手 plan（P8 起）：生产装配里 `BardAiRotationEntry` 会声明 `BardAiPlans.Build()` 的整族 plan，
+/// 起手 plan：生产装配里 `BardAiRotationEntry` 会声明 `BardAiPlans.Build()` 的整族 plan，
 /// 并由 Always lane 的 `opener` 规则在倒计时/开打 3 秒内请求。训练器以前没有这一段——
 /// 于是权重是在"第 1 个 GCD 就由策略全权排"的世界里学的，而线上前十几拍由固定序列接管：
 /// 训练与交付是两个局面。这个类现在把同一份 plan 声明出来（`Plans` + `AdvancePlan`），

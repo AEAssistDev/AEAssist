@@ -7,15 +7,14 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// 起手期望在候选域上的落点：**目标拍之前压住团辅，目标拍及以后交给 L1/L2**。
 ///
 /// <para>
-/// 用户 2026-11-10 的口径：起手是玩家按队伍需求选的配置项（默认 3G），训练只产出**期望**——
+/// 起手是玩家按队伍需求选的配置项（默认 3G），训练只产出**期望**——
 /// "第 N 个 GCD 附近把双团辅开完"，具体打哪个动作、什么时候打仍由 L1 的精确收益与 L2 的位决定。
 /// 所以这里不改候选的收益、不排序、不含序列，只回答"这件零威力的开关**现在还不到点**吗"。
 /// </para>
 /// <para>
 /// **为什么必须由候选门来压**：猛者 / 战斗之声 / 光明神三件威力为零，<see cref="BardExpectedGain"/>
 /// 给它们定价是 0；它们的"开不开"全归 L2 的位。而位是学出来的、没有"第几拍"这个概念——
-/// 实测（`--opener=none` 与 `--opener=3g100` 三场对照）双团辅在开打后 3.8 秒就打完了，
-/// 猛者只包住 15.6 秒而不是 20 秒。期望是**外部意图**，只能用硬门表达，与伶牙俐齿安全冗余、
+/// 没有这道门时双团辅会在开打后立刻打完，猛者只能包住十几秒而不是 20 秒。期望是**外部意图**，
 /// 防御规则同一形状（都是"这不是决策，是别把窗打散"）。
 /// </para>
 /// <para>
@@ -31,7 +30,7 @@ public readonly record struct BardOpenerGate
     /// <summary>构造一份落点。</summary>
     /// <param name="targetBurstGcd">双团辅落在第几个 GCD（1 起算）；0 = 没有期望。</param>
     /// <param name="ordinal">当前是起手的第几个 GCD（1 起算）；0 = 这条读数不存在。</param>
-    /// <param name="usePotion">这一段起手要不要喝爆发药（用户 2026-11-10 的第二个期望维度）。</param>
+    /// <param name="usePotion">这一段起手要不要喝爆发药。</param>
     public BardOpenerGate(byte targetBurstGcd, int ordinal, bool usePotion = true)
     {
         TargetBurstGcd = targetBurstGcd;
@@ -89,7 +88,7 @@ public readonly record struct BardOpenerGate
     /// </para>
     /// <para>
     /// 为什么不能只压到目标拍：<see cref="BardPotionRule"/> 本来就要求双团辅已落地才喝，而那正好发生在
-    /// 目标拍——若压制在目标拍就解除，这个开关等于没有（实测 `--opener-potion=off` 与 `on` 逐位相同）。
+    /// 目标拍——若压制在目标拍就解除，这个开关等于没有。
     /// </para>
     /// </summary>
     public bool AllowsPotion => !HoldsPotion || UsePotion;

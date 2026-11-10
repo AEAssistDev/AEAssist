@@ -37,7 +37,7 @@ public sealed class BardKpiReport
     /// <summary>相邻采样帧的最大间隔（毫秒）；0 = 没有两帧。</summary>
     public long MaxGapMs { get; init; }
 
-    /// <summary>公式版本；每个数字都能追到这一版公式。</summary>
+    /// <summary>公式版本；每个数字都能追到对应版本的公式。</summary>
     public string FormulaVersion { get; init; } = BardKpiCalculator.FormulaVersion;
 
     /// <summary>

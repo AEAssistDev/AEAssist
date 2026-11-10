@@ -49,7 +49,7 @@ public static class BardActions
     /// </para>
     /// <para>
     /// **它们仍留在保真度的 cast 分母里**：`DirectWorldReplay` 对这类 mapped cast 记 <c>skipped</c>
-    /// （三场实测 6 / 7 / 4 发），`FidelityCastLedger` 会按动作 id 逐条说明原因——见
+    /// （每场个位数），`FidelityCastLedger` 会按动作 id 逐条说明原因——见
     /// `DirectWorldReplay.IsExecutable`。也就是说"不打它们"不会让 recall 变好看，分母里照样扣着。
     /// </para>
     /// <para>
@@ -108,9 +108,9 @@ public static class BardActions
         // 两个"友方"动作按自身声明：第一阶段只对自己用（真机两者都可以指向自己），
         // 声明成 Friendly 会让宿主去锁队友目标，训练器没有"选中队友"这个事实。
         Ogcd(BardAction.Troubadour, "troubadour", 7405, 90_000, 1, 0, Self, BardActionTag.Defensive),
-        // 下面三个的复唱**读生成表**：本文件此前写 90 s / 60 s / 60 s，而事实表是世界真正读的那份，
-        // 写的是 120 s（Job Guide 7.5：Natures Minne 120 s、Second Wind 120 s、Arms Length 120 s）。
-        // 包以为还有 30–60 s 就好了，世界说还有 120 s——那些减伤方案在真机上交不出去。
+        // 下面三个的复唱**读生成表**：事实表是世界真正读的那份（Job Guide 7.5：
+        // Natures Minne 120 s、Second Wind 120 s、Arms Length 120 s）。
+        // 若按本地估值写小（90 s / 60 s / 60 s），那些减伤方案在真机上交不出去。
         OgcdFromFacts(BardAction.NaturesMinne, "natures-minne", 7408, 1, 0, Self, BardActionTag.Defensive),
         Ogcd(BardAction.WardensPaean, "wardens-paean", 3561, 45_000, 1, 0, Self, BardActionTag.Defensive),
         OgcdFromFacts(BardAction.SecondWind, "second-wind", 7541, 1, 0, Self, BardActionTag.Defensive),
@@ -190,11 +190,10 @@ public static class BardActions
     /// 同上，但复唱与层数**读生成表**（`GeneratedFacts.Actions`，按 action id 对齐）。
     ///
     /// <para>
-    /// 为什么这几个动作要走这条路：它们的复唱此前是手写在本文件里的，而世界是从 `facts.json`
-    /// 导出的那张表读的，两边各写一次必然分叉——实测已经分叉了三个
-    /// （`natures-minne` / `second-wind` / `arms-length` 本文件写 60–90 s，事实表是 120 s；
-    /// 按 Job Guide 7.5，事实表那一边是对的）。分叉的后果不是"数字差一点"，
-    /// 而是包以为某个减伤还有 30 秒就好了、世界说还有 60 秒，搜索出来的方案在真机上交不出去。
+    /// 为什么这几个动作要走这条路：它们的复唱必须与世界读的 `facts.json` 表同源，两边各写一次必然分叉
+    /// （`natures-minne` / `second-wind` / `arms-length` 在生成表里是 120 s，按 Job Guide 7.5 那一边是对的）。
+    /// 分叉的后果不是"数字差一点"，而是包以为某个减伤还有 30 秒就好了、世界说还有 60 秒，
+    /// 搜索出来的方案在真机上交不出去。
     /// </para>
     /// <para>
     /// 对齐方式：按 <paramref name="canonicalId"/> 在生成表里找。<b>找不到就抛</b>——

@@ -6,7 +6,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-/// <summary>B5：生成事实表与手写世界表逐字段对账；生成物有字段但没被读时会在这里红。</summary>
+/// <summary>生成事实表与手写世界表逐字段对账；生成物有字段但没被读时会在这里红。</summary>
 public sealed class FactsReconciliationTests
 {
     [Fact]
@@ -99,7 +99,7 @@ public sealed class FactsReconciliationTests
     /// gauge 的每一个数都必须等于量谱模型用的那个数。
     ///
     /// <para>
-    /// 这条补的是本轮之前的真实缺口：`facts.json` 的 gauge 块是一串字面量写在导出器里的，
+    /// 这条钉住的是一个真实缺口：`facts.json` 的 gauge 块是一串字面量写在导出器里的，
     /// 量谱模型里另有一串，两边各改各的。于是"发布出去的事实"与"世界真正按它演化的数"
     /// 可以完全无关，而两边各自的测试都绿——它们测的是各自那一份。
     /// </para>
@@ -259,8 +259,8 @@ public sealed class FactsReconciliationTests
     /// 包的每个动作都必须与生成事实表逐字段一致。
     ///
     /// <para>
-    /// 这条补的是本轮之前真实存在的分叉：包内 `BardActions.Defs` 自己写了一份复唱，
-    /// 世界从 `facts.json` 导出的表读另一份，两边各改各的。实测已经分叉了三个——
+    /// 这条钉住的是一个真实存在的分叉：包内 `BardActions.Defs` 自己写了一份复唱，
+    /// 世界从 `facts.json` 导出的表读另一份，两边各改各的。已经分叉了三个——
     /// `natures-minne` / `second-wind` / `arms-length` 包里写 90 s / 60 s / 60 s，
     /// 事实表是 120 s（Job Guide 7.5：三者都是 120 s，事实侧是对的）。
     /// </para>

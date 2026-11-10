@@ -84,9 +84,8 @@ internal static class PlanSequence
         // **GCD 步骤：这一拍已经有人打出了同一个动作 → 本步直接算完成，别等到动作重新可用。**
         //
         // 起手第一步的 `stormbite` 常常是 resolver 在同一帧先打出去的（plan 与 resolver 同帧都在决策，
-        // resolver 先提交预拉/GCD lane）。旧实现让 plan 一直 Wait 到"动作再次可打"，也就是要等整个
-        // GCD 转完（约 2.5 秒），于是整段起手晚一个 GCD 起步，后续每一步都被挤到下一拍
-        // （2026-11 实测：`wanderers-minuet` 落到 3200、`caustic-bite` 在 5100 又盲打一发）。
+        // resolver 先提交预拉/GCD lane）。若让 plan 一直 Wait 到"动作再次可打"，就要等整个
+        // GCD 转完（约 2.5 秒），于是整段起手晚一个 GCD 起步，后续每一步都被挤到下一拍。
         //
         // 判据用执行窗口给的事实：GCD 还在转（`GcdRemainingMs > 0`）时，本周期起点是
         // `采样时刻 −（GCD 总时长 − 剩余）`；该动作在这个周期内已有 `Submitted`/`Confirmed` 记录，

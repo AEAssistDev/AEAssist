@@ -47,7 +47,7 @@ public sealed record DirectiveTrainReport(
 public sealed record DirectiveTrainSet(string Set, IReadOnlyList<int> Ranks);
 
 /// <summary>
-/// `two-layer-train`：反事实 DAgger 训练 L2 位策略（计划 §4.2 的 T3 主回路）。
+/// `two-layer-train`：反事实 DAgger 训练 L2 位策略（主回路）。
 ///
 /// <para>
 /// 每轮：对每个训练副本跑基线闭环并记录决策快照 → 均匀抽 <c>--probes</c> 个决策点、对每一位各做一次

@@ -6,10 +6,10 @@ namespace AEAssist4.CombatRoutine.Tests;
 // ImGuiEx 里不碰 ImGui 状态的那一半：卡片标识、按 id 缓存的高度、页签选中索引的钳制。
 //
 // 为什么只测这一半：无头进程没有 ImGui context，任何一次 ImGui 调用都是进程级访问违例
-// （0xC0000005，连 catch 都走不到，2026-10-18 在 `RotationUiTests` 那条链上实测过），
+// （0xC0000005，连 catch 都走不到，在 `RotationUiTests` 那条链上实测过），
 // 所以断言只能落在纯函数与纯数据上；"画出来是什么样"由模拟器人工对照（rollout 计划 R1）。
 //
-// 这一组是本步（S17 / ImGuiEx Phase 0）的验收网：修掉的三处空转各自有对应用例，
+// 这一组是 ImGuiEx 封装的验收网：修掉的三处空转各自有对应用例，
 // 把任何一处改回去都会当场变红。
 public sealed class ImGuiExTests
 {

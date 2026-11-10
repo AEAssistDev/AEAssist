@@ -9,8 +9,8 @@ namespace AEAssist4.BardAI.Trainer;
 /// 契约 JSON（<see cref="BardKpiJson"/>）。手写对照臂没有策略估值口径、采不到 KPI，直接拒绝；
 /// <c>--fail-below</c> 不属于本命令。
 ///
-/// A7 门（可选）：<c>--thresholds=&lt;path&gt;</c> 只读比较（恒退出 0）；
-/// 再加 <c>--fail-on-regression</c> 时任一回归退出 1。两个都不给时行为与 A7 之前逐位相同
+/// KPI 只读门（可选）：<c>--thresholds=&lt;path&gt;</c> 只读比较（恒退出 0）；
+/// 再加 <c>--fail-on-regression</c> 时任一回归退出 1。两个都不给时行为与没有门时逐位相同
 /// （不读阈值、不打印门、退出 0）。
 /// </summary>
 internal static class KpiCommand

@@ -6,7 +6,7 @@ namespace AEAssist4.Simulator.DalamudMock;
 
 // `ITargetFacts` 在模拟环境下的实现：三个事实里的一个从世界实体读，两个由场景声明。
 //
-// 它替掉的是 `MockMemApiTarget` 那份平行实现：以前整个 `IMemApiTarget` 都被换掉，身位几何返回常量，
+// 它替掉的是 `MockMemApiTarget` 那份平行实现：整个 `IMemApiTarget` 被换掉时，身位几何返回常量，
 // 把"没算"伪装成了一个值。现在只有这三处读取被环境接走，`MemApiTarget` 的其余 14 个成员——包括全部身位
 // 几何——跑的是真实代码。
 //

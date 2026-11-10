@@ -44,7 +44,7 @@ public static class FidelityCommand
     /// <summary>buff 首轮预设阈值。</summary>
     public const double InitialBuffThreshold = 0.95;
 
-    /// <summary>damage 段的离散度上限（沿用 `FflogsReplayTests`；这一轮不动）。</summary>
+    /// <summary>damage 段的离散度上限（沿用 `FflogsReplayTests`；暂不判门）。</summary>
     public const double DamageSpreadThreshold = 0.5;
 
     /// <summary>buff 门只看这一个状态（141 Battle Voice）；其余歌 buff 没有可靠日志覆盖。</summary>
@@ -76,7 +76,7 @@ public static class FidelityCommand
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    // 这一轮明确测不了 / 只能部分测的项：写进报告，不静默当成 0。
+    // 明确测不了 / 只能部分测的项：写进报告，不静默当成 0。
     private static readonly IReadOnlyList<string> HarnessLimits =
     [
         "dot: the replay always targets the single main target, so DoTs on adds cannot be reproduced; windows on non-boss targets are excluded from the gate and counted under dot.coverage (m2s cannot be compared to the single-target bar)",
@@ -152,7 +152,7 @@ public static class FidelityCommand
                 continue;
             }
 
-            // §4.1 的行级对账表：单独一份 JSONL 落点，与报告同源但不同文件。
+            // 行级对账表：单独一份 JSONL 落点，与报告同源但不同文件。
             // 不做成报告里的一个数组，是因为它逐条事件、每场几万行——塞进被棘轮读的
             // `artifacts/reports/fidelity/*.json` 会让那份报告的 diff 没法读，也会让
             // `FidelityGateTests` 的"两跑字节相同"变成两跑几百 KB 逐行比对。
@@ -354,7 +354,7 @@ public static class FidelityCommand
                 },
                 // 逐发因果的证据质量：这把 cast / buff 读数的"世界为什么没发那一发"从猜测
                 // 变成可以逐档核对的东西。`ambiguous`/`unmatched` 非零说明日志本身说不出
-                // 那一发的原因动作，不是世界漏了——计划 §5.2 第 1 条要求这个区分显式可见。
+                // 那一发的原因动作，不是世界漏了——这个区分必须显式可见。
                 procGrants = new
                 {
                     total = measurement.ProcGrants.Total,
@@ -743,7 +743,7 @@ public static class FidelityCommand
         passed = reportOnly ? (bool?)null : result.Passed,
     };
 
-    // damage 这一轮不判门：计划里的 <50 % 离散度是在旧的 scheduler 臂上定义的，
+    // damage 暂不判门：<50 % 离散度是在旧的 scheduler 臂上定义的，
     // 现在的 canonical / direct 臂换了口径，先只报读数，阈值问题留给 owner。
     private static object DamageBlock(FidelityDamageArm arm) => new
     {
@@ -1229,7 +1229,7 @@ public static class FidelityCommand
     };
 
     /// <summary>
-    /// 写 §4.1 的 cast 行级对账表。
+    /// 写 cast 行级对账表。
     ///
     /// <para>
     /// 表头写的是守恒自检而不是再抄一遍报告里的率：`matched + unmatchedLog = logTotal`、

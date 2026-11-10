@@ -133,7 +133,7 @@ public class FflogsReplayTests
 
         // 门只管 GCD 通道：oGCD 有自己的一套问题（记录的 oGCD 常落在 GCD 后半段，调度器没给插槽，
         // 队头阻塞会把它拖到 6 秒丢弃），与"记录能不能在这个世界里重放"不是同一个读数。这里跑的是
-        // 不带脚本（世界内置 proc 节拍）的 P1 行为：GCD 2 673/3 234 = 82.7%。
+        // 不带脚本（世界内置 proc 节拍）的行为：GCD 2 673/3 234 = 82.7%。
         var submitted = rows.Sum(static row => row.GcdSubmitted);
         var total = rows.Sum(static row => row.GcdTotal);
         var rate = total == 0 ? 0d : (double)submitted / total;
@@ -147,8 +147,8 @@ public class FflogsReplayTests
             }
         }
 
-        // 北极星门是 90%，今天达不到（2026-10-22 实测 82.7%，2 673/3 234）：GCD 的丢弃分两类——
-        // 一类是 proc 门（鹰眼/诗心，P2 的 `derived` 脚本正是为它准备的），一类是 oGCD 通道丢弃上游
+        // 北极星门是 90%，今天达不到（实测 82.7%，2 673/3 234）：GCD 的丢弃分两类——
+        // 一类是 proc 门（鹰眼/诗心，`derived` 脚本正是为它准备的），一类是 oGCD 通道丢弃上游
         // proc 源（纷乱箭/光明神的最终乐章）后，共鸣箭/返场余音的前提恒 false。在重放世界校准
         // （技能速度、proc 相位输入、插槽通道）之前，`fflogs-benchmark` 的比值只能当下界用。
         // 这里钉的是回退线：跌破 70% 说明重放本身坏了（那才是要立刻查的），

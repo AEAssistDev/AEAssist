@@ -17,7 +17,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // 观测点是 `scheduler.LastFrame`，不是帧回调收到的那一份：回调收到的是本帧结算之前的视图
 // （`PackageView` 在 `ExecuteFrame` 的 `Settle` 之后才组装），所以那份历史里看不到本次结算。
-// 注意 `LastFrame` 里那份历史会过期而不是被改写，但"怎么过期"在 2026-10-30 变了，读它的人必须知道：
+// 注意 `LastFrame` 里那份历史会过期而不是被改写，但"怎么过期"变了，读它的人必须知道：
 // `BoundedHistory.Snapshot()` 过去在版本变化时新分配一个数组，旧帧那个 `ReadOnlyMemory` 从此冻结在
 // 旧内容上；现在它原地覆写同一块预分配缓冲（理由见 `BoundedHistory.Snapshot()` 的注释——按条目
 // 长度新分配把 `Submitted weave reservation` 一档抬到 9.31 B/frame，越基线 193.8%）。

@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// A7 门的汇总：逐行判定 + 各状态计数。计数按行（硬项与相对门槛各占一行，`dot-uptime` 会各出现一次），
+/// 只读门的汇总：逐行判定 + 各状态计数。计数按行（硬项与相对门槛各占一行，`dot-uptime` 会各出现一次），
 /// `missing` 与 `skip` 分开计。`HasRegression` 决定 `--fail-on-regression` 的退出码；
 /// `below-mean`（比 `R` 差但仍在 95 % CI 内）不算回归。
 /// </summary>

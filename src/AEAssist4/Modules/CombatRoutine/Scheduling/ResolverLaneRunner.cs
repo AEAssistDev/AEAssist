@@ -64,7 +64,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                 {
                     // 异常隔离：失败视为 NoDecision，仅记录诊断，不影响后续候选。
                     diagnostics.Record($"ResolverError:{registration.Key}:{exception.GetType().Name}");
-                    // 以前这里只写进 Record 那个没人读的环形缓冲——一个每帧抛异常的 ACR，
+                    // 只写进 Record 那个没人读的环形缓冲的话，一个每帧抛异常的 ACR，
                     // 日志文件里一个字都没有，排查的人只能看到"什么都没发生"。
                     diagnostics.EmitResolverFault(registration.Key, exception, callbackFrame.Header.SampledAtMs);
                     result = ResolverResult.NoDecision;

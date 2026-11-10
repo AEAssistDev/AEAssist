@@ -162,7 +162,7 @@ public sealed class EncounterTimelineLoader
                 return true;
 
             case TimelineWaitNode wait:
-                // `action` 条件引用的也是 ACR 的 catalog 键。它以前不在白名单里：写错不报错，
+                // `action` 条件引用的也是 ACR 的 catalog 键。它若不在白名单里：写错不报错，
                 // 运行期在动作表里查不到就当条件为假，表现为"这条 wait 静默永不通过"。
                 return ValidateCondition(wait.Condition, actionKeys, variableNames, factNames, out diagnostic);
 

@@ -3,7 +3,7 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一份数据集里的 `gaugeupdate` 流，已经解码成可读字段（2026-10-22 实测，见
+/// 一份数据集里的 `gaugeupdate` 流，已经解码成可读字段（详见
 /// `artifacts/reports/fflogs-v2/a5-findings.md`）。
 ///
 /// 三条硬事实决定这个类型长什么样：

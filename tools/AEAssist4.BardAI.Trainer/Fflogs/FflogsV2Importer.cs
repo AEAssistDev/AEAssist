@@ -236,7 +236,7 @@ public static class FflogsV2Importer
     /// `actors.json` 里 `subType == "Boss"` 的全部 actor id。
     ///
     /// <para>
-    /// 存在的理由：计划 §5.6 把"日志的 `party` 分不出第二 boss 与小怪"记成双目标重放的前置问题，
+    /// 存在的理由：日志的 `party` 分不出第二 boss 与小怪，这是双目标重放的前置问题，
     /// 但那份清单一直都在（`FidelityLogEvents.ReadBossActors` 早就在读它）。这里把它接进
     /// `ClassifyTarget`，让参考序列自己就能说出"这一发打在第二个 boss 上"。
     /// 实测 m2s 21 份 parse 的 8303 次施法里，另外那个 boss 占 27.7 %——不是噪声。

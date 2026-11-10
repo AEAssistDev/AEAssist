@@ -11,7 +11,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 internal static class EpisodeCommands
 {
-    // `trace` 只打印前这么多条决策（诊断命令；B4 把轨迹容量按场次放大后，这个上限保持不变）。
+    // `trace` 只打印前这么多条决策（诊断命令；轨迹容量按场次放大后这个上限保持不变）。
     private const int TraceDecisionLimit = 4_096;
 
     internal static int Trace(CliOptions options)
@@ -68,7 +68,7 @@ internal static class EpisodeCommands
 
         // 场景由 seed 决定（`EpisodeScenarios.ForSeed`），控制开关只对 `eval`/`baseline` 生效。
         // 静默忽略会让"锁了爆发怎么没差别"这种读数看起来像结论——实测 `run --lock-burst` 与不锁
-        // 逐位相同（2026-10-25 门 P0 现场踩到），所以这里必须出声。
+        // 逐位相同，所以这里必须出声。
         if (options.LockBurst || options.LockDot || options.BanKeys is not null)
             Console.Error.WriteLine(
                 "warning: run takes its scenario from the seed; --lock-burst/--lock-dot/--ban are ignored here "

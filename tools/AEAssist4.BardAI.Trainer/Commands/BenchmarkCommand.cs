@@ -34,7 +34,7 @@ internal static class BenchmarkCommand
         }
     }
 
-    // objective v2 §6 的北极星读数：把 top-20 参考序列放进同一个模拟世界重放，报原始
+    // objective v2 的北极星读数：把 top-20 参考序列放进同一个模拟世界重放，报原始
     // `TotalPotency`（国服 FFLogs v1 没有 damage 事件，伤害读不出来）。同一份轴、同一套管线，
     // 只有"谁做决策"换成了记录序列；再在中位时长上跑一次当前策略，给 AI 的绝对值与比值。
     internal static int FflogsBenchmark(CliOptions options)
@@ -54,7 +54,7 @@ internal static class BenchmarkCommand
 
         // 显式运气：只作用于重放臂（"这些记录能复现多少"），AI 臂仍用它自己的内置节拍；
         // 报告里分开写，免得把"脚本让重放变好看"误读成"策略变强"。
-        // 三种取值：derived（默认，逐 parse 从记录推）/ off（世界内置节拍 = P1 之前的行为）/ 显式 JSON 路径。
+        // 三种取值：derived（默认，逐 parse 从记录推）/ off（世界内置节拍）/ 显式 JSON 路径。
         var procScriptMode = ProcScriptLoader.ResolveBenchmarkProcScriptMode(options.ProcScriptPath, out var procScriptPath);
         var explicitScript = procScriptMode == BenchmarkProcScriptMode.File
             ? ProcScriptFile.Load(procScriptPath!)

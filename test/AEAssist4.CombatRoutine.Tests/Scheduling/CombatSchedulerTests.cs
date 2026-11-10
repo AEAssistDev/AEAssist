@@ -202,7 +202,7 @@ public sealed partial class CombatSchedulerTests
 
     // ── 提交排序：GCD 优先于"有位置就插"的 oGCD ─────────────────────
     //
-    // 钉的是一次真机故障（2026-10-17）：起手的 Asap oGCD 与 19ms 后的 GCD 撞在同一个 GCD 边界，
+    // 钉的是一次真机故障：起手的 Asap oGCD 与 19ms 后的 GCD 撞在同一个 GCD 边界，
     // 游戏先执行 oGCD，它的动画锁让那一圈 GCD 晚 638ms 才起转——日志里就是 3.058s 那条间隔。
     // 判据是"GCD 现在就能交出去"：本帧先让 GCD lane 出招，plan 那一步顺延到下一帧。
     [Fact]

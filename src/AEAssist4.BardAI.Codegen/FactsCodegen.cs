@@ -191,6 +191,7 @@ public static class FactsCodegen
     private static string Escape(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
 }
 
+/// <summary>facts.json 的整体结构：动作表、状态表与量谱常量。</summary>
 public sealed record FactsFile(
     string Schema,
     int Version,
@@ -200,6 +201,7 @@ public sealed record FactsFile(
     FactsStatus[] Statuses,
     FactsGauge Gauge);
 
+/// <summary>一条动作声明：键、id、数值口径与它带来的状态、量谱效果。</summary>
 public sealed record FactsAction(
     uint Id,
     uint CanonicalId,
@@ -222,10 +224,13 @@ public sealed record FactsAction(
     uint[] ConsumedStatuses,
     bool ConsumeOnlyFirstAvailableStatus = false);
 
+/// <summary>一条状态声明：时长、每跳威力与跳伤间隔。</summary>
 public sealed record FactsStatus(uint Id, string Key, long DurationMs, float PotencyPerTick, long TickIntervalMs);
 
+/// <summary>动作事实的前置条件：字段名、状态 id 与比较值。</summary>
 public sealed record FactsCondition(string Kind, uint StatusId, string Field, int Value);
 
+/// <summary>动作施加的状态：时长、层数、proc 概率与可选的触发条件。</summary>
 public sealed record FactsAppliedStatus(
     uint StatusId,
     long DurationMs,
@@ -240,8 +245,10 @@ public sealed record FactsAppliedStatus(
     string Proc,
     FactsCondition? Condition);
 
+/// <summary>动作对量谱的一次改变：字段、数值、增量与时长。</summary>
 public sealed record FactsGaugeEffect(string Kind, string Field, int Value, int Delta, long DurationMs, FactsCondition? Condition);
 
+/// <summary>量谱常量与战歌 / DoT 节拍；缺的项用 -1 或空数组表示没写。</summary>
 public sealed record FactsGauge(
     long SongDurationMs,
     long SongCycleMs,
@@ -285,4 +292,5 @@ public sealed record FactsGauge(
     public long BalladRecastReductionMs { get; init; } = -1;
 }
 
+/// <summary>三首战歌各自的诗心层数上限。</summary>
 public sealed record FactsRepertoireMax(int MagesBallad, int ArmysPaeon, int WanderersMinuet);

@@ -51,7 +51,7 @@ public static class DirectWorldReplay
         world.SetSchedule(BindTimelineTargets(schedule, secondTarget, parse.BossActorId, secondBossActorId, actorGameIds));
         world.SetDotTickPhase(dotPhaseMs);
         world.DeclareProcScript(procScript);
-        // P0.5 天花板的 CRN 接缝：显式给了种子就覆盖世界默认种子（未给时逐位保持原行为）。
+        // 天花板的 CRN 接缝：显式给了种子就覆盖世界默认种子（未给时逐位保持原行为）。
         if (procSeed is { } procSeedValue)
             world.DeclareProcSeed(procSeedValue);
         var attempts = new List<Attempt>();
@@ -299,9 +299,9 @@ public static class DirectWorldReplay
     /// </para>
     /// <para>
     /// 小怪这一档只对 `7406`/`7407`/`3560` 开。 `party` 同时装着"小怪"与"环境落点"
-    /// （负 targetID 的 AoE 哨兵），2026-10-31 第一次尝试把 `party` 整体挪到第二落点，代价是
-    /// 严格 cast 93.8 % → 76.6 %。但 AoE 打小怪本来就该由主目标代表，而**单目标 DoT 不可能
-    /// 落在 AoE 哨兵上**——实测 20 份 m2s：`party` 上的 DoT 施法 309 条全正 id（`dotNeg=0`）。
+    /// （负 targetID 的 AoE 哨兵），把 `party` 整体挪到第二落点的代价是严格 cast
+    /// 93.8 % → 76.6 %。但 AoE 打小怪本来就该由主目标代表，而**单目标 DoT 不可能
+    /// 落在 AoE 哨兵上**——20 份 m2s：`party` 上的 DoT 施法 309 条全正 id（`dotNeg=0`）。
     /// 所以对这一族不存在歧义，只对它开口子。
     /// </para>
     /// <para>
@@ -319,7 +319,7 @@ public static class DirectWorldReplay
 
         // `party` 上的施法按日志里的真实 actor 找小怪格，不区分动作族。
         //
-        // 这一支限制在 DoT 族（`7406`/`7407`/`3560`）时，m2s 掉 7.2 个点：那份日志在
+        // 把这一支限制在 DoT 族（`7406`/`7407`/`3560`）会掉 m2s 7.2 个点：那份日志在
         // `[339900,392900)`（两个 boss 同时不可选中）里有 290 发 `16495` 的 `target=party`，
         // 全部被送回主目标 7，而 7 当时不可选中 ⇒ 世界如实拒收 ⇒ `casts.strict` 0.9938 → 0.9215，
         // 失败理由里「目标 7 已死亡或不可选中」290 条。日志证明诗人当时打的是小怪

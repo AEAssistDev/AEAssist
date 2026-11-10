@@ -17,7 +17,7 @@ internal static class EpisodeEvaluation
     internal static (double Objective, EpisodeResult[] Results) EvaluateAll(
         EpisodeOptions episode, IReadOnlyList<EpisodeScenario> scenarios)
     {
-        // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除；这里的装配只剩单通道。
+        // 没有实验臂（`--plans` / `--gcd-arbitration`）：这里的装配只剩单通道。
         var policy = BardPolicy.Create(episode.ToPolicyOptions());
         var results = new EpisodeResult[scenarios.Count];
         for (var index = 0; index < scenarios.Count; index++)
@@ -29,7 +29,7 @@ internal static class EpisodeEvaluation
     internal static EpisodeResult Evaluate(EpisodeOptions episode, EpisodeScenario scenario,
         Action<BardPolicy>? configure = null, DirectiveNet? net = null)
     {
-        // 实验臂（`--plans` / `--gcd-arbitration`）已随 X0 删除；这里的装配只剩单通道。
+        // 没有实验臂（`--plans` / `--gcd-arbitration`）：这里的装配只剩单通道。
         var policy = BardPolicy.Create(episode.ToPolicyOptions(net));
         configure?.Invoke(policy);
         return RunOnce(policy, episode, scenario);
@@ -37,8 +37,8 @@ internal static class EpisodeEvaluation
 
     /// <summary>
     /// 一组互相独立的场景并行跑。每场一份新 `BardPolicy`：策略跨场没有需要保留的状态（同一份观测口径），
-    /// 2026-10-26 已按「每场新 policy」与「整族共用一个 policy」逐场对数，读数逐位相同
-    /// （selection 5 场全部相同，aggregate 29 058.59；换成当前世界采样后是 29 092.31，这条结论不变）。
+    /// 「每场新 policy」与「整族共用一个 policy」逐场对数读数逐位相同
+    /// （selection 5 场全部相同），所以两种装配等价。
     /// 候选并行区之外才用它；候选并行区内部不要用——再嵌一层只会把线程池撑爆。
     /// </summary>
     internal static EpisodeResult[] EvaluateIndependent(

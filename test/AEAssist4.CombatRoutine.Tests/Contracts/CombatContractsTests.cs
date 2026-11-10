@@ -361,7 +361,7 @@ public sealed class CombatContractsTests
 
     // ── 量谱分区：判定失败只丢这一项事实，不丢整帧 ──
     //
-    // 2026-10-17 真机事故：判 `Repertoire <= 3` 时，Army's Paeon 的诗心上限是 4
+    // 真机事故：判 `Repertoire <= 3` 时，Army's Paeon 的诗心上限是 4
     // （官方职业技能表原文 "Can be stacked up to 4 times"）。判定失败的方向是整帧不发布，于是那首歌
     // 升起之后诗心一到 4，每一帧都被判成"量谱损坏"：战斗循环静默 37 秒（真机日志 2183 帧零决策零提交），
     // 唯一的线索是一行 `ACR frame skip: reason=InvalidGauge`。

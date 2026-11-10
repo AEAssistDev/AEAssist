@@ -50,7 +50,7 @@ internal static class AiRunCheck
     private const int PullSteps = 60;
 
     // 归零之后再跑满 120 秒：`PullSteps` 只够断「归零后有一发」，证明不了起手交回策略之后
-    // 循环还能自己走下去。这一段才是「这一版权重在有起手的跑道上值多少」。
+    // 循环还能自己走下去。这一段才是「当前权重在有起手的跑道上值多少」。
     private const int PostPullSteps = 1_200;
 
     // 起手 + 3G100 跑道的总威力下限。
@@ -59,9 +59,9 @@ internal static class AiRunCheck
     // "锚点之后"的分界：起手的第一步锚在 1.5 秒，取证 3 秒以内容下 100ms 步长与两次求值。
     private const long OpenerAnchorMs = 3_000;
 
-    // 这一版训练权重的验收下限。比训练器的读数留了余量：这里多了服务层的
+    // 当前训练权重的验收下限。比训练器的读数留了余量：这里多了服务层的
     // 死亡/过场/占用门、时间轴与发布器，不该指望逐位相同。
-    // 2026-10-22 按 objective v2 重训的中途读数 21 665/24 128 重钉；v1 的 23 000/25 000 是带起手的读数。
+    // 阈值按训练读数重钉；带起手的跑道另有一套读数。
     //
     // 当前 owner 实测 20 620/23 030/GCD 48。阈值留 3 % 余量而不是贴着读数写：贴着写的话，任何一次无害的重排都会把它顶红，
     // 而这条断言要拦的是"整类动作不出手"这种退化，不是个位数波动。
@@ -124,7 +124,7 @@ internal static class AiRunCheck
         IRotationUiSession Session() => uiService.Current
                                         ?? throw new InvalidOperationException("--ai-run: 没有 UI 会话，设置改不了。");
 
-        // ① 正常循环：这一版的基线。
+        // ① 正常循环：基线。
         var free = RunPhase(controller, host, "free");
         Require(free.GcdCount >= MinGcdCount, $"GCD 发数 {free.GcdCount} < {MinGcdCount}。{free.Summary()}");
         Require(free.Potency >= MinPotency, $"总威力 {free.Potency:0} < {MinPotency}。{free.Summary()}");
@@ -176,7 +176,7 @@ internal static class AiRunCheck
 
         // ⑥ 倒计时开怪：真机上唯一能自己开打的那条路。倒计时里宿主的 resolver 链只跑 Always 守卫/触发
         // 且只接受"请求 plan"（`planRequestsOnly`），所以倒计时里的动作只能来自起手 plan——这正是
-        // "15 秒倒计时就把起手开出去"要验的东西。2026-10-18 真机故障死在这里：归零后 `attempts=+0`、一发都没有。
+        // "15 秒倒计时就把起手开出去"要验的东西：归零后一发都没有的故障会在这里暴露。
         var pull = RunCountdownPhase(controller, host);
         // 锚点之前（倒计时还剩 >3 秒）一发都不许出：那是"提前把 Boss 拉起来"，不是起手。
         Require(pull.EarlyCountdown == 0, $"倒计时锚点之前提交了 {pull.EarlyCountdown} 发（开怪前不该出手）。");
@@ -188,8 +188,8 @@ internal static class AiRunCheck
         // 归零之后必须还有提交（起手继续往下走）。不再要求那一发是 GCD：预铺 DoT 已经在倒计时里交掉了，
         // 归零时轮到的是歌/爆发开关这些 oGCD。
         Require(pull.PullActionId != 0, "倒计时归零之后没有交出任何动作（倒计时结束不工作）。");
-        // 2026-10-22（objective v2）起这一段跑满 120 秒：只断"归零后有一发"证明不了起手交回策略
-        // 之后循环还能自己走下去，也量不出这一版权重在实战跑道上值多少。
+        // 这一段跑满 120 秒：只断"归零后有一发"证明不了起手交回策略
+        // 之后循环还能自己走下去，也量不出当前权重在实战跑道上值多少。
         Require(pull.PostPullGcd >= MinGcdCount, $"起手之后的 GCD 发数 {pull.PostPullGcd} < {MinGcdCount}（{pull.Summary()}）。");
         Require(pull.Potency >= MinPullPotency, $"起手 + 3G100 的总威力 {pull.Potency:0} < {MinPullPotency}（{pull.Summary()}）。");
         Require(pull.DotPotency >= MinDotPotency, $"起手跑道的 DoT 威力 {pull.DotPotency:0} < {MinDotPotency}（{pull.Summary()}）。");
@@ -300,7 +300,7 @@ internal static class AiRunCheck
             }
         }
 
-        // 归零之后继续跑满 120 秒：起手 plan 交回策略之后的那一段，才是"这一版权重在实战跑道上值多少"。
+        // 归零之后继续跑满 120 秒：起手 plan 交回策略之后的那一段，才是"当前权重在实战跑道上值多少"。
         var postPullGcd = 0;
         for (var step = 0; step < PostPullSteps; step++)
         {

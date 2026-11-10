@@ -121,8 +121,7 @@ public static class BardGaugeFacts
     // 为什么不能反过来读 `BardJobFacts` / `GeneratedFacts`：那两个是生成物，
     // 而生成物的输入正是这里导出的 `facts.json`。一旦从下游取值，导出器就会拿上一次的产物
     // 生成这一次的产物——一个没有外部锚点的闭环，改了数也看不出来是"源头变了"还是"产物旧了"。
-    // 我在这一轮真的踩过：把 `Build()` 改成读 `BardJobFacts` 之后，四个数照样对，
-    // 但链子已经首尾相接了。所以方向只能是这一边往下。
+    // 换成从下游取值时，四个数照样对，但链子已经首尾相接了。所以方向只能是这一边往下。
     //
     // 对账由测试钉住（`GeneratedGaugeMatchesTheGaugeModel`）：生成物与这里不一致就红。
 

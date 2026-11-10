@@ -13,7 +13,7 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// `facts-export`：构建期从世界的动作表导出 `brd-facts-v1` JSON。只读，不建世界、不进评估路径。
-/// 这一轮不换表：`BardDefaults` 仍是手写源，导出物只用于 `Facts.g.cs` 与逐字段对账。
+/// 表还没换：`BardDefaults` 仍是手写源，导出物只用于 `Facts.g.cs` 与逐字段对账。
 /// </summary>
 public static class FactsExportCommand
 {

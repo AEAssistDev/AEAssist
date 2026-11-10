@@ -138,9 +138,9 @@ public sealed class ModuleStartupGenerator : IIncrementalGenerator
             DisplayNameOf(symbol));
 
         // 与 ServiceRegistrationGenerator.TypeName.From 同一口径（两处必须一致，否则同一个
-        // 嵌套类型在两个生成器里会得到两个不同的名字）。命名空间走"取最外层那个类型"的写法；
-        // 实测 symbol.ContainingNamespace 对嵌套类型本来就返回最外层那个命名空间，
-        // 所以这一层是防御性的——缺陷 #2 的落点在下面的 DisplayNameOf。
+        // 嵌套类型在两个生成器里会得到两个不同的名字）。命名空间走"取最外层那个类型"的写法：
+        // symbol.ContainingNamespace 对嵌套类型本来就返回最外层那个命名空间，所以这一层是
+        // 防御性的；真正的落点在下面的 DisplayNameOf。
         private static string ContainingNamespaceOf(INamedTypeSymbol symbol)
         {
             var outermost = symbol;

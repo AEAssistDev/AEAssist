@@ -160,10 +160,10 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
             DisplayNameOf(symbol));
 
         // 嵌套类型（`Outer.Inner`）的命名空间走"取最外层那个类型"的写法。
-        // 实测（2026-10-16，`Sample.Deep.Outer+Middle+Inner`）：`symbol.ContainingNamespace`
-        // 对嵌套类型**本来**就返回最外层类型的命名空间 `Sample.Deep`，所以这一层今天与旧写法等价，
-        // 是**防御性**的——它保证"显示名带上包含类型"与"命名空间取自哪一层"这两件事不会各自变得不一致。
-        // 缺陷 #2 真正的落点在下面的 DisplayNameOf，不在命名空间。
+        // `symbol.ContainingNamespace` 对嵌套类型本来返回的就是最外层类型的命名空间
+        //（`Sample.Deep.Outer+Middle+Inner` → `Sample.Deep`），所以这一层是**防御性**的：
+        // 它保证"显示名带上包含类型"与"命名空间取自哪一层"这两件事不会各自变得不一致。
+        // 真正的落点在下面的 DisplayNameOf，不在命名空间。
         private static string ContainingNamespaceOf(INamedTypeSymbol symbol)
         {
             var outermost = symbol;
@@ -175,10 +175,10 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
                 : outermost.ContainingNamespace.ToDisplayString();
         }
 
-        // 不带 `global::` 的可用名：非嵌套就是简单名（与以前一致，生成的 `using` 靠它），
-        // 嵌套类型则必须是 `Outer.Inner`。**这是缺陷 #2 的落点**：
-        // 以前恒用 symbol.Name，于是嵌套的 [Service]/[Module] 生成的是裸 `Inner`，
-        // 在命名空间层根本不存在 → CS0246，而作者那边没有任何提示说"你的服务类嵌套了"。
+        // 不带 `global::` 的可用名：非嵌套就是简单名（生成的 `using` 靠它），
+        // 嵌套类型则必须是 `Outer.Inner` —— 若恒用 symbol.Name，嵌套的 [Service]/[Module]
+        // 会生成裸 `Inner`，在命名空间层根本不存在 → CS0246，而作者那边没有任何提示说
+        // "你的服务类嵌套了"。
         private static string DisplayNameOf(INamedTypeSymbol symbol)
         {
             if (symbol.ContainingType is null)

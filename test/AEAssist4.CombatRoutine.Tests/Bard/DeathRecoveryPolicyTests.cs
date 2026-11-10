@@ -56,7 +56,7 @@ public class DeathRecoveryPolicyTests
         Assert.Equal(1, policy.ResurrectionCount);
         // 死亡边沿按帧观测：世界 100ms 一步、发布器在玩家状态换代时还会跳帧，所以窗口起点之后的
         // 0~几帧都可能被记成边沿。这里钉的是"窗口一开就判死、复活也在窗口结尾附近"，不是逐毫秒相等
-        // ——2026-10-25 的起手改动让 125 秒那一格从 125 000 变成 125 300（同样的死前相位、同样的复活时长）。
+        // ——起手改动让 125 秒那一格从 125 000 变成 125 300（同样的死前相位、同样的复活时长）。
         Assert.InRange(policy.DeathAtMs, deathStartMs, deathStartMs + DeathEdgeToleranceMs);
         Assert.InRange(policy.ResurrectedAtMs,
             deathStartMs + DeathDurationMs, deathStartMs + DeathDurationMs + DeathEdgeToleranceMs);
@@ -96,7 +96,7 @@ public class DeathRecoveryPolicyTests
 
         // 起手的两条 DoT 落在 100 / 2 600 ms，时长 45 秒 ⇒ 自然到期 45 100 / 47 600 ms。
         //
-        // 判据（2026-11-09 起）：复活后第一次碰 DoT 必须落在**刷新窗口内**——
+        // 判据：复活后第一次碰 DoT 必须落在**刷新窗口内**——
         // 不早于 `到期 − 3 秒`（提前太多是重铺，白白顶掉存量），也不晚于到期后一个 GCD（掉档了）。
         // 旧判据是"38 000–45 000 之间一个 DoT 动作都没有"；安全层现在只在剩 ≤ 一个 GCD 时强制续期，
         // 落点自然收回到到期前 3 秒内。

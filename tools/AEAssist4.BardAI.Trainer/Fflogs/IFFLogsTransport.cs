@@ -2,7 +2,7 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 唯一的网络出口。这是测试与生产唯一的分叉点：所有 HTTP 都从这里走，所以单测可以完全不碰
-/// socket、不碰凭据、不碰维护中的 fflogs 服务（2026-10-24 实测四个端点都是 503）。
+/// socket、不碰凭据、不碰维护中的 fflogs 服务。
 ///
 /// 故意不暴露 `HttpClient`：实现者只有一个，替身也不会去解释 `HttpClientHandler` 的行为。
 /// </summary>

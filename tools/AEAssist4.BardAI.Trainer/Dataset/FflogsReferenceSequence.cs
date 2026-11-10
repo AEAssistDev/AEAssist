@@ -98,7 +98,7 @@ public sealed record FflogsReferenceSequence
         /// <see cref="Target"/> 是归桶后的字符串，`party` 一个桶里装着所有小怪。60 份 parse 的小怪
         /// DoT 窗口按 actor 数：1 个覆盖 83.6 %、2 个 96.7 %、3 个 100 %——只靠桶名，重放分辨不出
         /// "这条 DoT 打在哪个小怪身上"，只能全部塞进同一个落点，那就是 add 之间互相合并。
-        /// 这一列让重放按真实 actor 分配落点（§53）。
+        /// 这一列让重放按真实 actor 分配落点。
         /// </para>
         /// <para>旧的 `reference-sequences.jsonl` 没有这一列，反序列化后是 0，重放退回"单落点"行为。</para>
         /// </summary>

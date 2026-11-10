@@ -48,7 +48,7 @@ public sealed class EpisodeResult
     /// 期望伤害：同一份威力，暴击/直击按当时的发动率取期望（不按判定结果）。
     ///
     /// 这是评分口径，不是报告口径。实际伤害里的暴击/直击在本环境里是确定性累加器节拍，
-    /// 计划换一个动作就能把整条相位重新对齐，实测刷出过 +6~8% 的假收益（设计文档 §17）；
+    /// 计划换一个动作就能把整条相位重新对齐，能刷出 +6~8% 的假收益；
     /// 期望值对相位不敏感，且仍然奖励"把爆发打进增伤窗口"（发动率增益也按窗口生效）。
     /// </summary>
     public required double ExpectedDamage { get; init; }
@@ -104,7 +104,7 @@ public sealed class EpisodeResult
     ///
     /// 读数口径是 `TotalExpectedDamage` 在窗起点与窗终点第一次被跨过时的差分——窗内真的结算了
     /// 多少期望伤害，不是"这一窗的威力"。DoT 的期末存量（`RemainingDotExpectedDamage`）不在里面：
-    /// 窗内新挂的 DoT 在窗后的跳要等它跳出来才进账（E1 的 Δ 与它同口径）。
+    /// 窗内新挂的 DoT 在窗后的跳要等它跳出来才进账（窗口差分口径）。
     /// 窗可以不相邻；终点超出本场时用收场值，起点也没走到时记 0（不是负值）。
     /// </summary>
     public IReadOnlyList<double> WindowExpectedDamage { get; init; } = [];
@@ -119,7 +119,7 @@ public sealed class EpisodeResult
     /// 爆发开关（猛者/战斗之声/光明神/纷乱箭）按下去之后，buff 时长里落在免疫窗口的毫秒数。
     ///
     /// 这是"知道未来值多少"的直接读数：数发数会把"只损失 5 秒"和"整段白打"记成一样，
-    /// 毫秒数才是真正的浪费量（§24 的验收标准之一）。
+    /// 毫秒数才是真正的浪费量。
     /// </summary>
     public required long WastedBurstMs { get; init; }
 
@@ -133,7 +133,7 @@ public sealed class EpisodeResult
     /// 复活时刻（世界毫秒，= `PlayerDead` 窗口结束那一刻）；0 = 这一场没死过。
     ///
     /// 恢复口径从世界的复活边量起，不是从包里的某个状态：策略本身无状态，复活那一刻它和
-    /// 刚进场时一样只有帧（S7 的验收读数）。
+    /// 刚进场时一样只有帧。
     /// </summary>
     public long ResurrectedAtMs { get; init; }
 
@@ -158,24 +158,24 @@ public sealed class EpisodeResult
     /// <summary>前若干次求值的决策快照（`trace` 子命令打印）。</summary>
     public required IReadOnlyList<DecisionTrace> Decisions { get; init; }
 
-    /// <summary>决策轨迹是否因容量上限被截断；true 时 B4 的分位数只覆盖前段。</summary>
+    /// <summary>决策轨迹是否因容量上限被截断；true 时分位数只覆盖前段。</summary>
     public bool DecisionsTruncated { get; init; }
 
     /// <summary>
     /// KPI 采样集（`--kpi` 打开时才有）：每帧一条 <see cref="BardKpiFrame"/> + 全部动作行。
-    /// null = 这一场没开采样（默认）。采样只读：开与不开的读数逐位相同，A3 才消费它算指标。
+    /// null = 这一场没开采样（默认）。采样只读：开与不开的读数逐位相同，指标计算才消费它。
     /// </summary>
     public BardKpiSamples? KpiSamples { get; init; }
 
     /// <summary>
-    /// 唯一目标：每 120 秒的原始总威力（改造方案 §5.1 北极星 D2）。
+    /// 唯一目标：每 120 秒的原始总威力（北极星读数）。
     /// 分子是世界结算的 <see cref="TotalPotency"/>（直伤 + DoT，不含增伤/暴击，与
     /// ACT / <c>config/fflogs-top20.json</c> 的 simPriced 同口径），分母用 <see cref="ActiveMs"/>
     /// （已扣被迫空转），折算到 120 秒视界。
     ///
     /// 为什么换掉旧的 <c>ExpectedDamage + PartyBuffDamage</c>：那是两层手写常数估值出来的
     /// "期望贡献"，把"指标好看"当成"打得高"；代理 KPI 会把真实威力的提升误判成回归
-    /// （见交接文档 §3.2 与实测 m2s PP 依赖偏序 +495 威力却被旧门判 regression=2）。
+    /// （实测 m2s 的 PP 依赖偏序 +495 威力，却被旧代理门判成 regression=2）。
     /// 这里改成世界真实结算的原始威力，判据与 FFLogs 对照同轴。
     ///
     /// 没有塑形项：DoT 覆盖率、GCD 漏拍、团辅增量都只作诊断，不进目标——它们的收益
@@ -226,7 +226,7 @@ public sealed class EpisodeResult
         + $"wasteBurst={WastedBurstMs}ms violations={ControlViolations} "
         + $"resurrected={ResurrectedAtMs}ms recovery={PostResurrectionGcds}gcd/{PostResurrectionPotency:0}pot";
 
-    /// <summary>按动作名字打印使用次数，给人工核对"这一版到底在打什么"。</summary>
+    /// <summary>按动作名字打印使用次数，给人工核对"到底在打什么"。</summary>
     public string DescribeActions()
     {
         var lines = new List<string>(UsedActions.Count);

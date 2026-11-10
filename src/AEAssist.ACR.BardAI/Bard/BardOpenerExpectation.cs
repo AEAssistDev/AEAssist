@@ -1,7 +1,7 @@
 namespace AEAssist.ACR.BardAI.Bard;
 
 /// <summary>
-/// 起手的**期望形状**（§9 Step 1）：只记"双团辅应该落在第几个 GCD"，不记"第几步打哪个动作"。
+/// 起手的**期望形状**：只记"双团辅应该落在第几个 GCD"，不记"第几步打哪个动作"。
 ///
 /// <para>
 /// 固定序列的问题不是它写错了顺序，而是它把**时间**编码成了步骤：第 5 步必须等第 4 步落地、
@@ -46,8 +46,8 @@ internal readonly record struct BardOpenerExpectation(byte TargetBurstGcd)
     ///
     /// <para>
     /// 为什么允许两拍：三件开关只有两个插槽，猛者必须先落地才包得住双团辅；而真机上"前一拍"
-    /// 可能被 DoT 刷新或机制占掉，退到再前一拍仍然覆盖 8 个 GCD（`BardOpeners` 注释里的 top-20
-    /// 读数：20/20 份猛者窗口都覆盖 8 个 GCD）。再往前就没有意义了——那等于开场爆发已经打完。
+    /// 可能被 DoT 刷新或机制占掉，退到再前一拍仍然覆盖 8 个 GCD。再往前就没有意义了——
+    /// 那等于开场爆发已经打完。
     /// </para>
     /// </summary>
     public bool RagingStrikesDueAt(int ordinal)

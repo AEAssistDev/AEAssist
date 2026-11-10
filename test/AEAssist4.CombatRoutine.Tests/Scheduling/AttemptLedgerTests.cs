@@ -5,7 +5,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Scheduling;
 
 /// <summary>
-/// 三时刻链的中段在宿主侧真的落地了（P2-WP5 的宿主侧缺口）。
+/// 三时刻链的中段在宿主侧真的落地了。
 ///
 /// <para>
 /// 链路是「提交 → 生效 → 确认」，而在此之前中段是缺的：
@@ -85,7 +85,7 @@ public sealed class AttemptLedgerTests
     }
 
     /// <summary>
-    /// 终态事实不丢信息：`RecentActionUse.Find` 选中哪一条，生效时刻都在（计划 §5.4 的第二个宿主回归）。
+    /// 终态事实不丢信息：`RecentActionUse.Find` 选中哪一条，生效时刻都在。
     ///
     /// <para>
     /// 缺陷形态：`Transition` 在改状态那一刻已经写下一条带 `EffectiveAtMs` 的终态记录，
@@ -130,7 +130,7 @@ public sealed class AttemptLedgerTests
     }
 
     /// <summary>
-    /// 双目标同技能混合成败不串单（计划 §5.4 的第一个宿主回归）。
+    /// 双目标同技能混合成败不串单。
     ///
     /// <para>
     /// 缺陷形态：匹配条件里 `attempt.TargetObjectId is null || item.TargetObjectId is null || 相等`
@@ -186,7 +186,7 @@ public sealed class AttemptLedgerTests
     }
 
     /// <summary>
-    /// 一发成功提交只关联一个 <see cref="AttemptId"/>，终态重复到达不会再记一条（计划 §6 验收 1 的第五句）。
+    /// 一发成功提交只关联一个 <see cref="AttemptId"/>，终态重复到达不会再记一条。
     ///
     /// <para>
     /// 判据分两半，缺一半就能被一个错实现蒙过去：

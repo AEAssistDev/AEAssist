@@ -6,7 +6,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// KPI 计算器的唯一输入：一场 episode 的场景 / 时间轴 / 世界记账 / 逐发轨迹 / A2 采样集。
+/// KPI 计算器的唯一输入：一场 episode 的场景 / 时间轴 / 世界记账 / 逐发轨迹 / 采样集。
 /// 计算器不读世界、不读时钟、不读文件，所以同一份输入重复算出的报告逐位相同。
 /// 正常路径走 <see cref="From"/>；测试可以直接用对象初始化器铺合成输入（每个属性都是 required init）。
 /// </summary>
@@ -51,7 +51,7 @@ public sealed class BardKpiInput
     /// <summary>逐发轨迹（成功提交的时刻 / 动作 id / 是否 GCD）；空场次合法。</summary>
     public required IReadOnlyList<EpisodeTrace> Trace { get; init; }
 
-    /// <summary>A2 的只读采样集：每帧一条帧行 + 全部动作行。</summary>
+    /// <summary>只读采样集：每帧一条帧行 + 全部动作行。</summary>
     public required BardKpiSamples Samples { get; init; }
 
     /// <summary>

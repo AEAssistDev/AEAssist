@@ -8,8 +8,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 起手序列与 AI catalog 的 key 集合必须对得上。2026-10-19 真机前的一次提交把起手接进 AI 包，
-// 但共享数据还写着 `windbite`/`venomous-bite`（Demo 的替换源 key），AI catalog 只有 100 级规范 key
+// 起手序列与 AI catalog 的 key 集合必须对得上。把起手接进 AI 包时踩过一次：
+// 共享数据还写着 `windbite`/`venomous-bite`（Demo 的替换源 key），AI catalog 只有 100 级规范 key
 // `stormbite`/`caustic-bite`；plan 第一步 `TryFind` 失败 → `Abort(LiveValidation)`，整段起手静默消失。
 // 这条测试直接核"每个 plan 步骤的动作 key 都在 catalog 里"，比跑一遍 120 秒更早、更准。
 public class BardAiPlanCoverageTests
@@ -19,7 +19,7 @@ public class BardAiPlanCoverageTests
     {
         var plans = BuildPlans();
 
-        // 三套起手（2G / 3G / 4G）；1G、3G70-80、5G70、FR 已按用户 2026-11-08 的要求删除。
+        // 三套起手（2G / 3G / 4G）；1G、3G70-80、5G70、FR 已删除。
         //
         // 本包没有"只钉倒计时 1.5 秒的狂风蚀箭、其余交给策略"那套 plan：预拉由规划器按动作的落地延迟自己算
         // （`PlannerState.InCountdown` + `BardPlanningKernel` 的预拉门），

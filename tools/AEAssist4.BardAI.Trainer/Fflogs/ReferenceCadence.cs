@@ -5,7 +5,7 @@ namespace AEAssist4.BardAI.Trainer;
 ///
 /// 世界只有一份固定复唱，而参考序列里每一拍的间隔并不相同（有开花、有停顿），所以单副本重放
 /// 取间隔的中位数当世界复唱。这条口径原本长在 `DecisionDatasetRunner` 里，但它的消费者是
-/// 全部离线重放（Pi0 / P2 / 贪心 / 两层），与决策点数据集无关，故搬到这里。
+/// 全部离线重放（贪心 / 两层等），与决策点数据集无关，所以单独放在这里。
 /// </summary>
 internal static class ReferenceCadence
 {

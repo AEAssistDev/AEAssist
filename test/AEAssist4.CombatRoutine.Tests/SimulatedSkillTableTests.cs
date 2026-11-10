@@ -533,7 +533,7 @@ public class SimulatedSkillTableTests
     //
     // 其余 oGCD 与道具一律保持 `OgcdRecastMs` / `ItemRecastMs` 这两条约定值：仓库里没有数据源
     // （Action 表要经 `IDataManager`，模拟环境里是物理墙），给约定值比编一份"看起来像游戏数据"的假表要好。
-    // 复唱/充能：官方 Job Guide 7.5（2026-10-20 校对）把以前"没有数据源"的约定档逐条补上了——
+    // 复唱/充能：官方 Job Guide 7.5 把以前"没有数据源"的约定档逐条补上了——
 // Nature's Minne 120s、Repelling Shot 30s、六个职能技能（Second Wind / Arm's Length 120s，
 // Head / Foot / Leg Graze 30s，Peloton 5s）。歌的 120s 与 Pitch Perfect 的 1000ms 是真机实测。
     // GCD 的 2500ms 是 `SimulatedActionSpecs.GcdRecastMs` 的既有约定。
@@ -553,10 +553,10 @@ public class SimulatedSkillTableTests
             (3561, 45_000, 1),  // wardens-paean
             (25785, 110_000, 1),// radiant-finale
             (36975, 15_000, 3), // heartbreak-shot（Bloodletter 的升级形态，充能跟过来）
-            (114, 120_000, 1),  // mages-ballad（2026-10-18 真机）
-            (116, 120_000, 1),  // armys-paeon（2026-10-18 真机）
-            (3559, 120_000, 1), // wanderers-minuet（2026-10-18 真机）
-            (7404, 1_000, 1),   // pitch-perfect（2026-10-18 真机）
+            (114, 120_000, 1),  // mages-ballad（真机）
+            (116, 120_000, 1),  // armys-paeon（真机）
+            (3559, 120_000, 1), // wanderers-minuet（真机）
+            (7404, 1_000, 1),   // pitch-perfect（真机）
             (7408, 120_000, 1), // natures-minne（官方 120s）
             (112, 30_000, 1),   // repelling-shot（官方 30s）
             (7541, 120_000, 1), // second-wind（官方 120s）
@@ -809,7 +809,7 @@ public class SimulatedSkillTableTests
 
     // `RefreshOnly`：目标身上没有这条状态时不施加，已经有才刷新。Iron Jaws 就是这一档
     // （真机只续已有的狂风蚀箭/烈毒咬箭，没有的那条不铺）。以前没有这一档，模拟器给"没 DoT 时打 Iron Jaws"
-    // 白送两条 45 秒 DoT，训练出来的策略把它学成了起手，而真机上那一发只有 100 威力（设计文档 §29.5）。
+    // 白送两条 45 秒 DoT，训练出来的策略把它学成了起手，而真机上那一发只有 100 威力。
     [Fact]
     public void RefreshOnlyStatusAppliesOnlyWhenItIsAlreadyPresent()
     {

@@ -472,7 +472,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                         // timeline 里引用了未声明的热键 key 时 FirstOrDefault 会返回 null，不能直接解 .Binding。
                         if (active.Ui.Definition.Hotkeys.FirstOrDefault(h => h.Key == invocation.HotkeyKey) is not { } declared)
                         {
-                            // 以前这里是静默 continue：不报错、也不生效，作者只看到"这条时间轴动作没反应"。
+                            // 静默 continue 既不会报错也不会生效，作者只看到"这条时间轴动作没反应"。
                             if (_timelineHotkeyMissGate.ShouldLog(invocation.HotkeyKey.GetHashCode()))
                                 CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={invocation.HotkeyKey} reason=undeclared-hotkey");
                             continue;
@@ -519,7 +519,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // 没有 plan 名的白名单：外部数据不得命名 plan，时间轴影响 plan 激活只能靠写偏好（mutation）。
         var commandNames = rotation.Rotation.NamedCommands.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var hotkeyKeys = rotation.Ui.Definition.Hotkeys.Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
-        // action 条件引用的是 catalog 键，也得进白名单——以前没校验，写错只会静默永不触发。
+        // action 条件引用的是 catalog 键，也得进白名单——不校验的话，写错只会静默永不触发。
         var actionKeys = rotation.Rotation.ActionCatalog.Entries.Select(entry => entry.Key.Value).ToHashSet(StringComparer.Ordinal);
         // 命名事实名也进白名单：时间轴条件里写错事实名要当场拒，不能等到运行期静默永不通过。
         var factNames = rotation.Rotation.FactDeclarations.Select(fact => fact.Name).ToHashSet(StringComparer.Ordinal);
@@ -540,7 +540,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             return external;
         }
 
-        // 以前这里完全静默：文件写坏、引用写错、schema 版本不对，作者看到的只是"时间轴没生效"。
+        // 静默处理的话：文件写坏、引用写错、schema 版本不对，作者看到的只是"时间轴没生效"。
         // 数据从包里搬出来之后"忘了放"会变成常态，至少要留下一条能查的日志。
         CoreLogger.Warning($"Timeline '{candidate.Name}' failed to load ({result.Outcome}): {result.Diagnostic} [{result.FilePath}]");
         _activeTimelineName = null;

@@ -51,7 +51,8 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 
 1. **同名标识符碰撞**：`Count` / `Group` / `Outcome` / `Distribution` / `struct` 这类嵌套类型或常见词，会让闭包把研究文件误判成 KEEP。用「打印引用行 + 源码行」的脚本核对，不要只看计数。
 2. **只出现一次的扩展方法宿主**：`internal static class EpisodePolicyOptions` 提供 `ToPolicyOptions(this EpisodeOptions ...)`，类型名只在声明处出现一次，词法统计判 DEAD，删掉后 6 处 `CS1061`。**删「只出现一次的类型」前必须查它是不是扩展方法宿主 / 反射入口。**
-3. **字符串 / 反射 / 源生成器引用**：按类型名加载 ACR 包、`nameof(...)`、csproj 的 `LogicalName`、JSON 里的类型名，都不在标识符图里。
+3. **扩展方法按「成员名」调用，类型名全仓零命中**：这是第 2 条的加强版、全仓扫描最容易漏的一类。`public static class PlanConstraintKinds` 声明 `IsObligationKind(this PlanConstraintKind)` 等 3 个扩展方法，全仓**没有任何一处写出 `PlanConstraintKinds` 这个类型名**（调用都写成 `kind.IsObligationKind()`），所以「按被删类型名扫全仓代码引用 = 0」的终检照样通过，删掉后 `PlannerState.cs:703` 与 3 个测试点报 `CS1061`。**删一批文件前，对每个待删文件用 `git show HEAD:<path>` 抽出它声明的方法/属性/扩展方法名，再按 `.成员名(` / `成员名(` 扫存活代码**（脚本 `scripts/find_ext_hosts.py` 的思路）；只对类型名做可达性分析一定会漏这一类。删后第一次 `dotnet build` 是抓它的最后一道网，别跳过。
+4. **字符串 / 反射 / 源生成器引用**：按类型名加载 ACR 包、`nameof(...)`、csproj 的 `LogicalName`、JSON 里的类型名，都不在标识符图里。
 
 ### 区分「真复用」与「整条研究链」
 
@@ -148,15 +149,29 @@ dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run
 
 ## 9. 教训（都踩过）
 
-- 引用数低 ≠ 死代码：嵌套 DTO、扩展方法宿主、反射入口都只出现一次却必须保留；**编译器是最终 oracle**。
-- 整条研究链常与生产共用几个常量/工具，直接删整目录会 `CS0246` 一片；**先抽取再删**。
+- 引用数低 ≠ 死代码：嵌套 DTO、扩展方法宿主、反射入口都只出现一次却必须保留；**编译器是最终 oracle**。扩展方法按成员名调用，类型名可以全仓零命中（见第 2 节第 3 条），删前必须按成员名反查一次。
+- 整条研究链常与生产共用几个常量/工具，直接删整目录会 `CS0246` / `CS1061` 一片；**先抽取再删**。
 - 两套同名 RNG/bootstrap 口径不可合并，会静默改行为读数。
 - 删 `src/` 下类型不同步 `AGENTS.md` 会挂 `AgentsTypeInventoryTests`；删空测试子目录不同步目录表会挂 `DirectoryNavigationTests`。
 - 文档里的 `路径:行号` 硬引用要单独扫；散文提及不会红但会误导读者。
+- **冻结行号**：docs 里以 `` `<path>.cs:NN` `` 引用的文件（本仓 45 个），注释精简时总行数必须不变（只做同行文字替换或整份跳过），否则 `DocReferenceTests` 硬项行号越界、软项标识符 ±15 行落空。扫描器要同时收 `` `File.cs:NN` `` 裸文件名与同行裸 `` `:NN` ``。
 - PowerShell here-string 内联 Python 会被引号解析破坏（`print("==",tag,"==")` → `print(==,tag,==)`），多行脚本一律先写文件。
 - `.dsh/codemap/index.json` 的 `files` 是 dict（path → 信息），不是 list。
 - 别把「历史归档」文档当死文档删：负结果结论是下一次不再踩坑的唯一依据。
 
+## 10. 全仓并行：多子 Agent 分工
+
+全仓一视同仁时按「前缀互不重叠」切成 5–8 个 SCOPE，每个子 Agent 只改自己的前缀，主 Agent 统一收尾：
+
+- **先提交**已完成的部分（用户明确要求「先把本地的东西提交了」再并行），工作树干净后再派发。
+- 共享简报写死硬禁令：**禁 build/test**（并发互踩 `Output/`/`obj/`/`bin/`）、**禁 `mcp__codemap__codemap op=index`**（并发写索引）、**禁任何 git 写操作**、禁改 `docs/`/`openspec/`/`.github/`/根级/`*.csproj`、禁新建 `.cs`；只允许改 SCOPE 内 `AGENTS.md`。
+- **主次分明**：主任务是精简注释，删文件只允许 1 个 Agent 做（其余只报告不删）；带 `[Fact]`/`[Theory]`/断言特性的方法一律不删（xUnit 反射发现，词法统计会把它们全判成死码）。给出每 SCOPE 的冻结文件清单、严口径命中、成员死码候选、已确认假阳性。
+- **术语门禁预警**：`TermGlossaryTests` 扫 `docs|src|test|openspec|.github` 的 `.cs`/`.md` 注释，改写注释时别写下禁用词；纯删除不会引入违规，`tools/` 不在扫描面。
+- 每个 Agent 用 `.tmp/refactor/agentN/` 放临时脚本；汇报固定格式（SCOPE / DELETED / MODIFIED / KEPT-BUT-SUSPICIOUS / CROSS-SCOPE DANGLING REFS / SELF-CHECK）。**给「控制规模、务必收尾」的硬话**：大 SCOPE 首跑容易跑到一半失败且不留收尾消息。
+- 主 Agent 收尾必做：①全仓 `dotnet build`（抓扩展方法漏网）②`verify_after.py` 式六项只读核查（删除/引用/cref/冻结行号/编码/文档散文）③禁用词新增行扫描 ④完整 Release 门禁 ⑤一次提交。
+
 ## 附录：一次实战的规模（2026-11-10）
 
 `tools/AEAssist4.BardAI.Trainer`：459 类型 / 325 文件 → 删 185 文件（约 45%），新增 7 个生产命名文件，重写 `Program.cs`（557 → 199 行）；删后 Release 全链路门禁、1612 + 228 + 44 测试、六阶段 `--ai-run`、`eval two-layer` R=1.0415、`death-recovery` 46 格、`eval kpi` 读数全部与基线一致。`src/AEAssist.ACR.BardAI`：78 文件全部可达，成员级删 11 + 不动点再删 1，达 0 死成员。
+
+第二阶段全仓（`a265ce77` 之后，7 个子 Agent 并行）：`src/AEAssist4.CombatRoutine.Ai/Planning/` 删 24 个模型/MLP/认证死岛文件（4114 行），恢复 1 个扩展方法宿主 `PlanConstraintKinds.cs`（编译期 `CS1061` 才暴露）；7 个 SCOPE 共改约 300 个 `.cs` 的注释（删阶段码/日期/轮次/用户原话/迁移史/自评/读数流水账），`docs/contracts/planner-v1.md` 加一句「模型链已下线」。〇 文件误删、〇 逻辑改动、45 个冻结文件行数不变、禁用词新增命中 0。

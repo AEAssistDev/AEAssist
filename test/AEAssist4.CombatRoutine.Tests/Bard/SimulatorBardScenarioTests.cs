@@ -176,8 +176,8 @@ public sealed class SimulatorBardScenarioTests
 
         // 道具的复唱是另一张表，所以要从道具那一路读回来（这正是 `PutItemOnRecast` 存在的原因）。
         // id 用真正那瓶敏捷药（49235），不是随手编一个数。总时长是共享药 spec 的 270 秒
-        //（`SimulatedActionSpecs.BardPotionRecastMs`，HQ 真机口径；2026-10-21 起药水不再用 30 秒
-        // 占位值——旧钉 30_000/10_000 随建模批次一起移动，见 potion-runway 报告 §10），
+        //（`SimulatedActionSpecs.BardPotionRecastMs`，HQ 真机口径；药水不再用 30 秒
+        // 占位值——旧钉的 30_000/10_000 已被替换，见 potion-runway 报告 §10），
         // 已过去 20 秒 → 还剩 250 秒。
         var potion = world.ReadItemState(MockMemApiData.DexterityPotionItemId);
         Assert.True(potion.Owned);
@@ -311,7 +311,7 @@ public sealed class SimulatorBardScenarioTests
         //（下面这行断言的那一个）不该依赖磁盘。构造时没传落点就是"没有产物"，这条钉住它。
         Assert.Null(check.TracePath);
 
-        // 120 秒里没有一格 GCD 空转（2026-10-18 实测：48 发，相邻间隔 47 个全部 2500ms）。
+        // 120 秒里没有一格 GCD 空转（实测：48 发，相邻间隔 47 个全部 2500ms）。
         // 这一句不是复述 `Verify` 的基线，它钉的是另一件事：四个计数只回答"一共打了几发"，
         // 隔一格发一发只要凑得上总数它照样绿；"有没有漏拍"只有逐对比较才答得了。判据仍然只有
         // `CombatRunCheck` 一份——这里读的是它算出来的那一行，不是第二份计算。

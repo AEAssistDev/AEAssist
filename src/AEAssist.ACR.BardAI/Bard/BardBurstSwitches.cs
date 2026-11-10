@@ -3,8 +3,8 @@ using AEAssist4.CombatRoutine.Ai;
 namespace AEAssist.ACR.BardAI.Bard;
 
 /// <summary>
-/// **开关层**（用户 2026-11-03 的第 ① 条：策略分两层，第一层决定爆发窗的进出时机，
-/// 第二层才是行为策略）的唯一事实源：哪些动作算"爆发开关"。
+/// **开关层**：策略分两层，第一层决定爆发窗的进出时机，
+/// 第二层才是行为策略。开关层唯一的事实源：哪些动作算"爆发开关"。
 ///
 /// <para>
 /// **为什么这一层要写在核心里、而不是留在包的 <c>BardActionTag.BurstCooldown</c>**
@@ -21,7 +21,7 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// **判据：零威力的能力技，且给自己挂了状态，且那些状态不全是歌**
 /// </para>
 /// <para>
-/// 用户的原话是"在不进入爆发时，对于诗人来说，放浪神/双 buff/猛者/纷乱等技能是不会使用的"。
+/// 非爆发期，诗人不会用放浪神/双 buff/猛者/纷乱这类动作。
 /// 把这些动作在事实表里摊开会发现它们的形状完全一致：<b>威力 0</b>（自身不造成伤害）、
 /// <b>能力技</b>、<b><c>AppliedStatuses</c> 全部指向 <c>self</c></b>。按这条形状筛，
 /// 100 级事实表里恰好得到七个：`101 raging-strikes`、`107 barrage`、`118 battle-voice`、
@@ -32,7 +32,7 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// **刻意不按"挂的状态是不是乘区"来判**：`107 barrage` 挂的是 128 与 3862（辉煌箭的 proc），
 /// 两条都<b>不</b>出现在 <see cref="BardDamageModifiers"/> / <see cref="BardRateModifiers"/> 里，
 /// 但它确实是爆发开关（下一发辉煌箭必暴击必直击）。按"是不是乘区"筛会漏掉它，
-/// 而漏掉它的后果是非爆发期猛打纷乱箭——正是用户说要剪掉的那种行为。
+/// 而漏掉它的后果是非爆发期猛打纷乱箭——这正是开关层要挡掉的那类行为。
 /// </para>
 ///
 /// <para>

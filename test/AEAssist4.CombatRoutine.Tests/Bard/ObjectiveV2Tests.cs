@@ -10,7 +10,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 训练目标（`docs/contracts/objective-v2.md` §1–§3，改造方案 §5.1 北极星）：
+/// 训练目标（`docs/contracts/objective-v2.md` §1–§3，北极星）：
 /// 唯一目标 = 每 120 秒的原始总威力 `TotalPotency / ActiveMs × 120000`；期望伤害、团辅增量
 /// 与 v1 的四项塑形全部只作诊断，不进目标。聚合只按场景权重平均这个"率"，不再二次归一；
 /// 跨代选优用固定选择集（轮换禁用与 `mix*` 只服务候选 fitness）。

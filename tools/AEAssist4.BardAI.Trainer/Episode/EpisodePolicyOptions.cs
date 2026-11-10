@@ -34,7 +34,7 @@ internal static class EpisodePolicyOptions
         Net = net,
         // `--single-target` 评测：覆盖圆半径归零，覆盖数恒为 1；距离/可选中性/射程不动。
         AoeCoverageRadiusYalms = SingleTargetScope.Enabled ? 0f : BardStateProjector.DefaultAoeCoverageRadiusYalms,
-        // 起手期望：从 plan key 推出"双团辅落在第几拍"。用户 2026-11-10 的口径是**期望不是序列**，
+        // 起手期望：从 plan key 推出"双团辅落在第几拍"。口径是**期望不是序列**，
         // 所以这里只搬拍数——`OpenerPlanKey` 仍会交给 `PolicyRotationHost` 去驱动固定序列（离线对照），
         // 两条路各自独立：序列存在时由 plan 的步骤占位，不存在时由期望门压住团辅直到目标拍。
         // 显式给了 `TargetBurstGcd` 就用它（训练器搜的就是这一维），否则从 plan key 推。

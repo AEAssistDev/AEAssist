@@ -18,7 +18,7 @@ namespace AEAssist4.CombatRoutine;
 // `IClock` 是环境时基，模拟器会整体换成只随 `world.Advance()` 前进的虚拟时钟；
 // 一次 `PlanDeadlineSearch.Run` 内部时钟读数恒定 ⇒ `PlanDeadline.IsExpired` 恒假 ⇒
 // `Deadline` 这一档结构上不可达，搜索会把前沿吃穿才回来，而读数表现为 `stop=Exhausted`。
-// 上一版正是这样接的，实测 `--ai-run` 墙钟 13.3s → 20.4s 而决策读数逐位不变。
+// 接错不会报错，只会让搜索把前沿吃穿才回来：读数表现为 `stop=Exhausted`，与"问题很小"同形。
 // 计算预算必须来自**任何环境都不替换**的那个时钟，见 `Framework/Services/IComputeClock.cs`。
 [Service(typeof(ICombatRoutineClock))]
 public sealed class CombatRoutineClockProvider(IComputeClock clock) : ICombatRoutineClock

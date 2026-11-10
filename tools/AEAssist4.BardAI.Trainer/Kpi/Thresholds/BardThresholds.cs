@@ -8,7 +8,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 的参考值 `R`、样本数与 95 % bootstrap CI。契约见 `docs/contracts/brd-thresholds-v1.md`。
 ///
 /// 确定性：`generatedOn` 由命令行给（不读墙钟）、没有路径 / 随机数，同一份输入两次落盘逐字节相同。
-/// 这是 A7 的 CI 只读的那份（镜像进 `config/thresholds-&lt;version&gt;.json`）。
+/// 这是 CI 只读的那份（镜像进 `config/thresholds-&lt;version&gt;.json`）。
 /// </summary>
 internal sealed class BardThresholds
 {
@@ -18,7 +18,7 @@ internal sealed class BardThresholds
     /// <summary>门槛文件的版本（字段形状一变就升）。</summary>
     public const int SchemaVersion = 1;
 
-    /// <summary>样本下限：`n ≥ 10` 才出线（计划 A6 的 `explicit_rule`）。</summary>
+    /// <summary>样本下限：`n ≥ 10` 才出线（`explicit_rule`）。</summary>
     public const int MinimumSamples = 10;
 
     /// <summary>measured：有足够的逐份样本，`r` 是一份可用门槛。</summary>

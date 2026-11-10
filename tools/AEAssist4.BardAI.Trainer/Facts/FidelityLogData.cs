@@ -33,7 +33,7 @@ public sealed record FidelityLogData(
     ///
     /// <para>
     /// 参考序列（`reference-sequences.jsonl`）只留了归一化后的 `(t, id, target 桶)`，把"这条施法在原始
-    /// 事件流里是哪一行、包号是多少"丢掉了。计划 §4.1 的行级对账表要求逐条记「原始 log event ID、
+    /// 事件流里是哪一行、包号是多少"丢掉了。行级对账表要求逐条记「原始 log event ID、
     /// packet、source/target actor」，所以这一层必须从缓存里再读一遍——它是证据，
     /// 不是参考序列能推出来的东西。
     /// </para>
@@ -73,7 +73,7 @@ public sealed record FidelityLogData(
     /// <summary>
     /// 回归棘轮（报告里 `gate` 那一列）覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218。
     ///
-    /// 这份清单是冻结的：棘轮问的是"这一版比上一版退步了吗"，它的分母一旦变动，
+    /// 这份清单要求固定：棘轮问的是"这次比基线退步了吗"，它的分母一旦变动，
     /// 历史阈值（`config/fidelity-thresholds.json`）就与本列读数不再可比——扩一次清单会让
     /// 整列读数暴跌，而它看起来和"退步"一模一样。所以它只跟着"故意重新定阈值"一起改。
     ///
@@ -86,7 +86,7 @@ public sealed record FidelityLogData(
     /// 认证覆盖的自身 buff：世界建模为"施加在自己身上"的全部状态，逐条从技能表推出来
     /// （`SimulatedActionSpecs.BardDefaults` 的 `AppliedStatuses` 且 `Side == Self`），不在这里抄 id 表。
     ///
-    /// 与 <see cref="GateBuffStatuses"/> 的差正是 §4.4 ④ 要求检查、而棘轮从来没量过的那几个：
+    /// 与 <see cref="GateBuffStatuses"/> 的差正是要求检查、而棘轮从来没量过的那几个：
     /// Raging Strikes 125、纷乱箭 128、鹰眼 3861、共鸣箭/返场余音就绪 3862/3863、
     /// 爆破箭就绪 2692、光明神的伤害提高 2964。认证必须量它们，否则"buff 不只测 141"只是一句声明。
     /// </summary>
@@ -117,7 +117,7 @@ public sealed record FidelityLogData(
     /// 自动攻击的动作 id（日志里叫"射击"）。
     ///
     /// 世界不建模自动攻击——`SimulatedActionSpecs.BardDefaults` 里没有这个动作，它由游戏的
-    /// 平A节拍产生，不是 ACR 提交的。所以它是 §4.4 ⑤ 里一条必须显式排除的维度：
+    /// 平A节拍产生，不是 ACR 提交的。所以它是一条必须显式排除的维度：
     /// 日志侧有 4 367 条、世界侧结构性 0 条。列出来，而不是让它从分母里静默消失。
     /// </summary>
     public const uint AutoAttackActionId = 8;

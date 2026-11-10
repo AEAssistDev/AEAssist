@@ -9,10 +9,10 @@ namespace AEAssist4.CombatRoutine.Ai.Planning;
 /// 在"该重试"和"该放弃"之间无法选择。
 /// </para>
 /// <para>
-/// 与 <see cref="PlanResultStatus"/> 的关系：那是 <see cref="PlanResult"/> 的三态（含应急政策与证据），
+/// 与求解结果三态的关系：那是求解结果的三态（含应急政策与证据），
 /// 这里是**搜索读数层**的三态，可以由"有没有方案 + 域是否完整"两件事直接判定，
 /// 因此可用于任何一次 <see cref="PlanDeadlineSearch"/> 的结果而不需要附带证据。
-/// 取值刻意与 <see cref="PlanResultStatus"/> 一一对应、顺序一致，便于对照阅读。
+/// 取值刻意与求解结果三态一一对应、顺序一致，便于对照阅读。
 /// </para>
 /// </summary>
 public enum PlanFeasibility : byte

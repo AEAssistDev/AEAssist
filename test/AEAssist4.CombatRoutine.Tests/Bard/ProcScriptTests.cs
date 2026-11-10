@@ -8,10 +8,10 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// P1：把运气（鹰眼 / 诗心）变成显式脚本输入之后的两条收口。
+// 把运气（鹰眼 / 诗心）变成显式脚本输入之后的两条收口。
 //
-// 三条不变式，任何一条破了都算 P1 失败：
-//   1. 没有脚本 = 与引入脚本之前逐位相同（下面钉的是 P1 之前实测出来的那组数）；
+// 三条不变式，任何一条破了都算失败：
+//   1. 没有脚本 = 与引入脚本之前逐位相同（下面钉的是引入脚本之前的那组数）；
 //   2. 脚本存在时，两个接缝各自只按脚本判（脚本是唯一来源，不会与 `ProcPermille` 采样双触发）；
 //   3. 越界（脚本比实际跳数/歌数短）按"不给"处理，不抛、不偷偷退回概率采样。
 //
@@ -29,7 +29,7 @@ public class ProcScriptTests
     public void AbsentScriptKeepsThePreScriptBaseline()
     {
         // 30 秒、放浪神歌、诗心满 3 层就交 Pitch Perfect、九天连箭按复唱交、其余 Burst Shot。
-        // 下面这些数是引入 `SimulatedProcScript` 之前用这段代码跑出来的（P1 的 pre-script baseline）：
+        // 下面这些数是引入 `SimulatedProcScript` 之前用这段代码跑出来的（引入脚本之前的基线）：
         // 缺省脚本时它们必须逐位不变——这是"既有 1 160 条测试与历史读数不失效"的硬保证。
         var absent = RunThirtySecondEpisode();
         Assert.Equal(4240d, absent.TotalPotency);

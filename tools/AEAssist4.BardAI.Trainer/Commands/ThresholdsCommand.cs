@@ -5,7 +5,7 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// `eval kpi-thresholds`：把参考侧汇总（`brd-kpi-reference-summary` version 2）落成相对门槛
-/// JSON（`brd-thresholds-v1`），并镜像一份进 git 的 `config/thresholds-&lt;version&gt;.json` 供 A7 的 CI 只读。
+/// JSON（`brd-thresholds-v1`），并镜像一份进 git 的 `config/thresholds-&lt;version&gt;.json` 供 CI 只读。
 ///
 /// 不建世界、不碰机制 profile（分发点在 `TrainingWorld.Configure` 之前，与 `eval kpi-reference` 同一条）。
 /// 参数 / 输入坏一律抛 <see cref="ArgumentException"/> / <see cref="InvalidDataException"/>（`Program` 映射为退出码 2）：
@@ -31,7 +31,7 @@ internal static class ThresholdsCommand
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        // 与 `eval kpi` / `eval kpi-reference` 同口径：门在 A7，这里收下只会让人以为门生效了。
+        // 与 `eval kpi` / `eval kpi-reference` 同口径：门在只读门，这里收下只会让人以为门生效了。
         if (options.FailBelow is not null)
         {
             throw new ArgumentException(

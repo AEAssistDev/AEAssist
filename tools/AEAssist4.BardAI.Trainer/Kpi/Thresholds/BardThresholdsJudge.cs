@@ -53,7 +53,7 @@ internal static class BardThresholdsJudge
         + "the reference replays the static 15 s recast";
 
     /// <summary>
-    /// 指标 → 判定粒度。改造方案 §5.1：旧的 23 条代理 KPI **全部降为诊断**（`judge = none`），
+    /// 指标 → 判定粒度。旧的 23 条代理 KPI **全部降为诊断**（`judge = none`），
     /// 不再当门槛——判据换成北极星 `TotalPotency / 120s`（`EpisodeResult.ObjectiveValue`）。
     /// 保留读数（`status = measured`、`r` / CI 照出）只做归因报告；判红的只剩
     /// <see cref="BardKpiGate.AddHardRows"/> 里与阈值无关的两条安全硬项
@@ -61,7 +61,7 @@ internal static class BardThresholdsJudge
     ///
     /// 为什么全部降级：`buff-covered-ogcds` 是计数水分、`dot-snapshot-net` 两侧不同尺子，
     /// 且实测「切歌前 PP」让 m2s 真实威力 +495 却被这些代理行判成 regression=2
-    /// （交接文档 §3.2 / §3.8 / §8）。把它们留在门里会把真实威力的提升误杀。
+    /// 所以它们留在门里只会把真实威力的提升误杀。
     /// </summary>
     public static string ForMetric(string id) => None;
 

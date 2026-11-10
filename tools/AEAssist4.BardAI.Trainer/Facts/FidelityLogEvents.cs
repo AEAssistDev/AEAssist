@@ -54,7 +54,7 @@ public static class FidelityLogEvents
         // 诗人自己的 cast 事件（逐条原始身份）：行级对账表用，见 `FidelityLogCast`。
         var casts = new List<FidelityLogCast>();
         var targetabilityUpdates = new List<FidelityTargetabilityUpdate>();
-        // grant 的事件身份去重。§5.2 ① 要求"稳定去重"：同一份 `events.jsonl` 被分页
+        // grant 的事件身份去重。要求"稳定去重"：同一份 `events.jsonl` 被分页
         // 抓取时，边界附近的事件可能整行重复出现两次。重复行不是"又发了一次 proc"——
         // 不去重会让 `matched` 凭空多出一条，而读数上看起来只是"覆盖率变高了"。
         // 键取事件的完整身份（时刻 / 状态 / 类型 / 目标 / 包号 / 效果动作），不能只取时刻+状态：
@@ -190,7 +190,7 @@ public static class FidelityLogEvents
 
                         // 包号一并带上：FFLogs 对 AoE 按目标各记一条 `damage`（同包号、不同 targetID），
                         // 而世界一次结算只出一条。没有包号就分不出"一次发动命中三次"和"打了三次"，
-                        // `critical-mapping` 的分母会系统性偏大（§57）。
+                        // `critical-mapping` 的分母会系统性偏大。
                         var damagePacket = TryReadInt64(item, "packetID", out var damageId) ? damageId : 0L;
                         damageEvents.Add(new FidelityLogDamage(guid, atMs, damagePacket));
                         break;
@@ -369,7 +369,7 @@ public static class FidelityLogEvents
     // 或那次自施没被记录），只认 applybuff 会把整段 on 区间漏掉。
     // 合并后每个状态在每个 on 段里只有一条区间——刷新不切段。
     //
-    // 区间的动作锚点只认包级证据（旧版在这里算 `FindAnchor`，即"同一施加动作、1000 ms 内
+    // 区间的动作锚点只认包级证据（以前在这里算 `FindAnchor`，即"同一施加动作、1000 ms 内
     // 向前找最近一发"）。那个锚点是时间无关的近似：它假设"apply 之后回看 1 秒内那一发就是原因"，
     // 会把找不到原因的事件也凑一个原因出来。现在锚点来自 `packetID` → 那条 `cast` 事件的时刻，
     // 而解析必须整个文件读完之后做：原因 `cast` 晚于 `applybuff` 是常态（同毫秒排序先给 buff，

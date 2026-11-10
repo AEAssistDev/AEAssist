@@ -7,7 +7,7 @@ using AEAssist.ACR.BardAI.Runtime;
 namespace AEAssist.ACR.BardAI.Valuation;
 
 /// <summary>
-/// 歌的**纯函数**定价（§7 Step 1）：一首歌在它的剩余时间里还能吃到几拍诗心判定，
+/// 歌的**纯函数**定价：一首歌在它的剩余时间里还能吃到几拍诗心判定，
 /// 每拍按"诗心 → 灵魂之声 / 完美音调 / 军神加速 / 贤者减复唱"折成等价威力，
 /// 与 <see cref="BardDotValuation"/>、<see cref="BardExpectedGain"/> 同一个尺度（填充 220 = 1 个 GCD）。
 ///
@@ -18,7 +18,7 @@ namespace AEAssist.ACR.BardAI.Valuation;
 /// 切歌门与 Fire 升仍然照旧，所以行为逐位不变（见 `BardSongValueTests` 里的不变量）。
 /// </para>
 /// <para>
-/// **口径与手写的 7.3 节一致**：拍点在 3、6、…、42 秒（14 拍），45.0 秒不存在；42.0 秒切歌
+/// **拍点口径**：拍点在 3、6、…、42 秒（14 拍），45.0 秒不存在；42.0 秒切歌
 /// 仍吃到第 14 拍，41.9 秒切只吃到 13 拍。这就是 <see cref="Ticks"/> 里那个
 /// `min(elapsed + remaining, 45000 − 1)` 的来源，不是"少算一拍"。
 /// </para>
@@ -38,9 +38,9 @@ public static class BardSongValue
     /// 两者都从 0 起算到 <see cref="BardJobFacts.SongDurationMs"/>。
     ///
     /// <para>
-    /// 末尾的 `− 1` 是判定边界本身：最后一拍在 42 秒，45.0 秒没有拍（§7.3 第 1 条）。
+    /// 末尾的 `− 1` 是判定边界本身：最后一拍在 42 秒，45.0 秒没有拍。
     /// 少了它会凭空多出一拍，症状是"唱满 45 秒的歌比 43 秒切的歌多值 1 拍"——
-    /// 而两者拍数相同，这正是 7.3 第 3 条要区分的那件事。
+    /// 而两者拍数相同，这正是"多唱两秒"与"多算一拍"要区分的那件事。
     /// </para>
     /// </summary>
     public static int Ticks(long elapsedMs, long remainingMs)
@@ -108,12 +108,12 @@ public static class BardSongValue
     /// <para>
     /// **换歌的对照项是"当前这首歌的剩余拍"**，不是"当前剩余拍 + 下一首将来的拍"：
     /// 后者会把"你迟早要唱下一首"算成不切歌的收益，于是任何切歌都是亏的。
-    /// 切歌门仍然限制"什么时候可以换"，所以这里的乐观偏差有界（§7.5 Step 3 再讨论）。
+    /// 切歌门仍然限制"什么时候可以换"，所以这里的乐观偏差有界。
     /// </para>
     /// <para>
     /// **换歌还会一次性清算两笔存量**（见 <see cref="SwitchStockDelta"/>）：被清零的诗心层数
     /// （完美音调就打不出来了）与军神切出去时发的 Muse（10 秒加速）。只算拍数差时这两笔都不在
-    /// 账上，于是"带着两层诗心切歌"与"空手切歌"同价——用户 2026-11-09 指出的正是这一点。
+    /// 账上，于是"带着两层诗心切歌"与"空手切歌"同价——所以这两笔必须单独结算。
     /// </para>
     /// </summary>
     public static float Delta(in PlannerState before, in PlannerState after)
@@ -141,7 +141,7 @@ public static class BardSongValue
     /// （<see cref="BardDamageModel.PitchPerfectPotency"/>，1/2/≥3 = 100/220/360）——
     /// 这是保守下界：真留着还有机会攒到满层。</item>
     /// <item><b>+军神 Muse</b>：军神**还在唱**时切到贤者/放浪神，按切之前的诗心层数发 10 秒
-    /// 1/2/4/12 % 加速（用户 2026-11-09 转述的 78 级特性）。这一笔是**换歌才有的收入**，
+    /// 1/2/4/12 % 加速（78 级特性）。这一笔是**换歌才有的收入**，
     /// 只在 <c>军神 → 贤者/放浪神</c> 且层数 &gt; 0 时成立；军神自然到期只存 Ethos，不发 Muse。</item>
     /// </list>
     /// </summary>

@@ -48,7 +48,7 @@ public interface IActionExecutionHost
     FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame);
     // 提交前的实时复核：目标还在不在、动作此刻能不能用、射程与视线。
     // **窗口不归它判**——那件事的唯一回答者是 `ExecutionWindowGates.Allows`（`CombatScheduler.Submit` 调它）。
-    // 这里曾经也判过一次，用的是更窄的策略上限，于是计划的第三插先被放行、再被拒。
+    // 这里若也判一次、用更窄的策略上限，计划的第三插会先被放行、再被拒。
     ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target);
     bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target);
 }

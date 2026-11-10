@@ -110,7 +110,7 @@ public sealed class FrameworkModuleBoundaryTests
     public void ContractsIsNotCountedAsAModuleDependency()
     {
         // 反例取自活树：它只 `using …Contracts`，必须被判成"没有模块依赖"。
-        // 这一条是 §5 那个"18 处"错数的根因——把契约程序集算进了模块。
+        // 这一条是那个"18 处"错数的根因——把契约程序集算进了模块。
         var root = RepositoryRoot();
         var contractsOnly = Path.Combine(root, "src", "AEAssist4", "Framework", "MemApi", "JobGaugeMapping.cs");
         Assert.True(File.Exists(contractsOnly), $"反例文件不存在：{contractsOnly}");

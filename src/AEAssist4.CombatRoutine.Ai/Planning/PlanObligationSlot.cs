@@ -14,7 +14,7 @@ namespace AEAssist4.CombatRoutine.Ai.Planning;
 /// 这句话在状态上无法表达。</description></item>
 /// <item><description><b>主体</b>（<see cref="Subject"/>）：没有它，不可行证据只能报"有义务没完成"，
 /// 报不出是**哪一条**。契约要求证据必须点名（<see cref="PlanInfeasibilityEvidence.NamesIdentity"/>），
-/// 匿名证据会被 <see cref="PlanResult.Validate"/> 拒收。</description></item>
+/// 匿名证据会被结果自检拒收。</description></item>
 /// <item><description><b>种类</b>（<see cref="Kind"/>）：四种义务的判据本来就不同
 /// （动作判生效时刻、效果判覆盖、触发判窗口内第一次成立、目标面判累计落地次数），
 /// 压成一格就没法分别求值。</description></item>

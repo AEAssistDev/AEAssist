@@ -390,7 +390,7 @@ public sealed class BardTwoLayerResolver
             return ResolverResult.NoDecision;
         }
 
-        // **爆发药**（用户 2026-11-08 第 3 条）：玩家在宿主里配了药，就在每个爆发窗头喝一瓶。
+        // **爆发药**：玩家在宿主里配了药，就在每个爆发窗头喝一瓶。
         // 药水没有威力、也不在 `<see cref="BardAction"/>` 的决策域里（`CanonicalId = 0`，哪瓶由宿主
         // 按配置解析），L1 的即时收益算术永远选不中它——所以和防御规则/到点切歌同一形状：硬规则接管。
         // 判据全在 `BardPotionRule`（没配药 = 不喝；猛者落地且双团辅刚开/没开才喝）。
@@ -415,8 +415,8 @@ public sealed class BardTwoLayerResolver
         // **防御类硬性规则**：与 GCD 车道的伶牙俐齿安全层同形——改判，不是加价。
         // 这五件威力为零，L1 的即时收益给不出正数，永远轮不到它们；而"血线低了该自愈"是外部意图，
         // 训练数据里没有，只能由阈值规则接管（见 `BardDefensiveRules`）。
-        // 方案 §6 前置事实：「本 GCD 周期还能提交几发 oGCD」合成出来，作 L1 选择器的显式入参。
-        // 阶段 0 只把事实接进链路、不改选择规则；阶段 1b 的依赖偏序才读它。
+        // 前置事实：「本 GCD 周期还能提交几发 oGCD」合成出来，作 L1 选择器的显式入参。
+        // 依赖偏序会读它；选择规则本身不变。
         var weave = WeaveCapacity(frame);
         GreedyCandidate choice;
         var defensive = ForcedDefensive(count);
@@ -557,10 +557,10 @@ public sealed class BardTwoLayerResolver
         return -1;
     }
 
-    // 方案 §6 的「本格还剩几发 oGCD」事实：宿主剩余插槽容量与 resolver 自己按周期箍住的上限取小。
+    // 「本格还剩几发 oGCD」事实：宿主剩余插槽容量与 resolver 自己按周期箍住的上限取小。
     // 合成算术只在 `WeaveCapacityFact.Compose` 一处，生产与单元测试共用；`RemainingWeaveCapacity`
     // 是逐帧走的宿主读数，`_weaveSubmittedInCycle` 是"同帧被问两次、预留还没回写"时自己记的兜底，
-    // 两者单独看都不是"接下来还能打几发"的权威（见 negative-results.md §104）。
+    // 两者单独看都不是"接下来还能打几发"的权威。
     private WeaveCapacityFact WeaveCapacity(ICombatFrame frame)
     {
         var submitted = _weaveCycle == frame.ExecutionWindow.GcdCycle && !WeaveWindowExpired(frame)

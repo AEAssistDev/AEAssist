@@ -243,7 +243,7 @@ public sealed class SimulatedCombatWorldTests
 
     // 军神的赞美歌：每层 Repertoire 让 GCD 缩短 4%——2 层 = 8%，2500 → 2300；这一发自己还会把层数加到 3，
     // 但已经落定的复唱组时长不能被事后重算（所以读的是组里的 `PerChargeMs`，不是当前层数）。
-    // 真机 2026-10-18：军神段 GCD 2410 → 2310/2220/2120/2020，正是每层 4%。
+    // 真机：军神段 GCD 2410 → 2310/2220/2120/2020，正是每层 4%。
     [Fact]
     public void RepertoireStacksShortenTheGcdByFourPercentEach()
     {
@@ -1394,7 +1394,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.False(world.ReadItemState(BurstShotId).Owned);
     }
 
-    // 共享药 spec（`SimulatedActionSpecs.BardPotion`，2026-10-21 建模批次定案）把四个建模值真的带进世界：
+    // 共享药 spec（`SimulatedActionSpecs.BardPotion`）把四个建模值真的带进世界：
     // 1500ms 动画锁、状态 49「强化药」挂自己 30 秒、×1.10 定时增伤（`BardDamageModifiers` 里那一行）、
     // 复唱 270 秒（HQ 口径，不是 `ItemRecastMs` 的 30 秒占位）。数据依据见 spec 那段注释与
     // `artifacts/reports/potion-runway.md` §10。
@@ -1799,7 +1799,7 @@ public sealed class SimulatedCombatWorldTests
     {
         // 实战标定轴：cn.fflogs.com encounter 104「林德布鲁姆」，aDPS 前 20 诗人施法序列对齐
         // （历史标定来自 v1 cast 对齐；v2 重新标定记在 `unresolved`，方法见 `.dsh/skills/fflogs-cn-data/SKILL.md`）。
-        // 2026-10-21 起它是数据文件 `Schedules/lindwurm.json`（boss 轴一个 boss 一份，不是 C# 属性）；
+        // 它是数据文件 `Schedules/lindwurm.json`（boss 轴一个 boss 一份，不是 C# 属性）；
         // 窗口数值依然不是可调参数：改它 = 改这条实战标定的证据面，必须重跑对齐。
         FightSchedules.LoadDirectory(SchedulesSourceDirectory);
         var schedule = FightSchedules.Resolve("lindwurm");

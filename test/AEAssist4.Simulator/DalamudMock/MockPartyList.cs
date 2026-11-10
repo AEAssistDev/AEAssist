@@ -6,8 +6,8 @@ namespace AEAssist4.Simulator.DalamudMock;
 
 // IPartyList 的模拟实现：世界的队伍表里有几个人，这里就有几个。
 //
-// 以前这里是空队伍（`Length` 恒 0、索引器恒 null），而帧里的队伍分区一直是有内容的——
-// 同一批事实两个答案。现在两边读同一张表：一个队伍成员就是 `WorldPartyMember`（世界的视图）。
+// 空队伍（`Length` 恒 0、索引器恒 null）与帧里有内容的队伍分区是同一批事实的两个答案；
+// 所以两边读同一张表：一个队伍成员就是 `WorldPartyMember`（世界的视图）。
 public class MockPartyList(SimulatedCombatWorld world) : IPartyList
 {
     public int Length => world.Party.Length;

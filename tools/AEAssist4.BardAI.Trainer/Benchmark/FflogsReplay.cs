@@ -6,7 +6,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 一条 FFLogs parse 的重放：把归一化后的施法序列交给 <see cref="SequenceRotationHost"/>，
 /// 用生产调度器 + 模拟世界跑满这条 parse 的时长，返回原始威力与提交账。
 ///
-/// 这是 objective v2 §6 的口径：指标是 `TotalPotency`（不含增伤/暴击/信念，与 ACT 的 potency
+/// 这是 objective v2 的口径：指标是 `TotalPotency`（不含增伤/暴击/信念，与 ACT 的 potency
 /// 同口径），不是伤害——国服 FFLogs v1 没有 `damage` 事件，伤害读不出来；重放环境的
 /// `TotalDamageDealt` 只给保真度当旁证（`aDPS × 时长` 的对照），不进目标。
 ///
@@ -59,7 +59,7 @@ public static class FflogsReplay
 
     /// <summary>
     /// 派生脚本的同口径对齐（benchmark 的 derived 路径）：先用未对齐脚本跑一次，取世界接受的 GCD 序列，
-    /// 据此推出接受前缀再派生脚本，最多 3 轮；接受数不升就保留上一轮的脚本（与 <c>AlignProcScript</c> 同口径）。
+    /// 据此推出接受前缀再派生脚本，最多 3 轮；接受数不升就保留前一轮的脚本（与 <c>AlignProcScript</c> 同口径）。
     /// </summary>
     public static Result RunAligned(
         FflogsReferenceSequence parse,
@@ -270,7 +270,7 @@ public static class FflogsReplay
         /// <summary>提交率（分母含不可重放的 item/unknown）。</summary>
         public double SubmissionRate => TotalActions == 0 ? 0d : (double)Submitted / TotalActions;
 
-        /// <summary>GCD 通道提交率。门只看这一条：oGCD 的队头阻塞是另一个问题（见 §5）。</summary>
+        /// <summary>GCD 通道提交率。门只看这一条：oGCD 的队头阻塞是另一个问题。</summary>
         public double GcdSubmissionRate => GcdTotal == 0 ? 0d : (double)GcdSubmitted / GcdTotal;
 
         /// <summary>oGCD 通道提交率（诊断用；不设门）。</summary>
@@ -290,7 +290,7 @@ public static class FflogsReplay
         ///
         /// <para>
         /// 它不是精确重量（真按原时刻重打会改变窗口与 DoT 相位），而是把读数从明显偏低拉回中性的
-        /// 一阶补偿。存在的理由是一个实测结论：m2s 的 <c>R = 1.074</c> 在补偿后落到 <c>1.0045</c>，
+        /// 一阶补偿。理由是 m2s 的 <c>R = 1.074</c> 在补偿后落到 <c>1.0045</c>，
         /// 而它与提交率的相关性是 <c>r = −0.82</c>（lindwurm/m1s 是 −0.97）。
         /// 也就是说"AI 打赢了参考"这个读法来自重放掉动作，不来自策略。
         /// </para>

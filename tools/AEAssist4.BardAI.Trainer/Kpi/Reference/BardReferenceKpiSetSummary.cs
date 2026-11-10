@@ -33,7 +33,7 @@ internal sealed class BardReferenceKpiSetSummary
 
     /// <summary>
     /// 逐指标 × 逐动作统计（顺序 = 指标顺序、动作键 ordinal）。指标级读数会被"本场不该按的技能"占住，
-    /// 所以 A6 比相对门槛时要能落到动作这一层。
+    /// 所以比相对门槛时要能落到动作这一层。
     /// </summary>
     public IReadOnlyList<BardReferenceKpiActionSummary> PerAction { get; init; } = [];
 

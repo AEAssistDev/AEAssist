@@ -51,7 +51,7 @@ internal sealed class BardReferenceKpiMetricSummary
 
     /// <summary>
     /// 逐份 measured 值（升序、6 位取整）；`n = 0` 时是空数组。字段名 `values`。
-    /// 读方不许拿 mean / 分位数造样本（A6 的 bootstrap 只对这份重采样）。
+    /// 读方不许拿 mean / 分位数造样本（bootstrap 只对这份重采样）。
     /// </summary>
     public IReadOnlyList<double> Values { get; init; } = [];
 

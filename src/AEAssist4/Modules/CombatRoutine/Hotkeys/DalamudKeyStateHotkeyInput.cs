@@ -11,8 +11,8 @@ namespace AEAssist4.CombatRoutine;
 // 从 Dalamud 的按键状态捕获热键输入：这是全仓唯一读键盘的地方。
 //
 // 为什么不是 ImGui：作者声明热键用的是 Win32 虚键码（`VirtualKeys`，`VK_J = 0x4A`），
-// 而 ImGui 的具名键号是另一个域（`ImGuiKey.J = 555`）。曾经的实现采 ImGui 的键号、再靠一张
-// 私有的映射表把 ImGui 键号翻回虚键码——那张表就是域错误的补丁。`IKeyState` 采到的数原生就是虚键码，
+// 而 ImGui 的具名键号是另一个域（`ImGuiKey.J = 555`）。若采 ImGui 的键号、再靠一张私有的映射表
+// 把 ImGui 键号翻回虚键码，那张表就是域错误的补丁。`IKeyState` 采到的数原生就是虚键码，
 // 于是"输入源"与"作者声明"之间不再有转换这一步，也就没有可对不齐的地方。
 [Service(typeof(ICombatHotkeyInput))]
 public sealed class DalamudKeyStateHotkeyInput(IKeyState keys) : ICombatHotkeyInput

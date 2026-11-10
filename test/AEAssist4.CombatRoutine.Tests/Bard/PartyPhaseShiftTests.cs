@@ -5,7 +5,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 队伍相位平移（用户 2026-11-10：不同起手是为不同队伍准备的——有的队伍第 2 拍就吃到增益，
+/// 队伍相位平移（不同起手是为不同队伍准备的——有的队伍第 2 拍就吃到增益，
 /// 有的第 3 / 4 拍）。这里钉两件事：偏移 0 逐位不变；两段窗口一起挪且被钳在周期内。
 /// </summary>
 public sealed class PartyPhaseShiftTests

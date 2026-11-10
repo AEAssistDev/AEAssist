@@ -115,7 +115,7 @@ public readonly record struct FightPhaseTrigger
 /// 一个阶段里的一条脚本：相对该阶段起点的偏移与时长。
 ///
 /// <para>
-/// 用户原话："这种血量轴的不可选中/刷新小怪等的时间是一个相对某阶段开始的时间偏移"。
+/// 血量轴的不可选中 / 刷新小怪等窗口都记成相对某阶段开始的时间偏移。
 /// 所以这里存的是偏移，不是绝对时刻——同一个阶段图能同时服务打得快与打得慢的两份日志，
 /// 因为"阶段开始"这个锚点本身就随 DPS 移动。
 /// </para>
@@ -172,7 +172,7 @@ public sealed class FightPhase(string name, FightPhaseTrigger trigger, IReadOnly
 ///
 /// <para>
 /// 它存在的唯一理由是让"血量轴"这种形态第一次可以被写下来。在此之前，
-/// <see cref="FightSchedule"/> 只有绝对 <c>StartMs/EndMs</c>，而用户指出的那种副本
+/// <see cref="FightSchedule"/> 只有绝对 <c>StartMs/EndMs</c>，而血量轴那种副本
 /// （阶段由血量推进、阶段内机制是相对偏移）在仓里没有任何语言可以表达——
 /// 这不是"判定它不是血量轴"，是"从没表达过"。
 /// </para>

@@ -73,7 +73,7 @@ public readonly record struct TrainingPerturbation(
             throw new ArgumentException("A perturbation needs a named scenario.", nameof(scenario));
 
         var lifetimeBound = TargetLifetimeBoundMs(effectiveSchedule ?? scenario.Schedule);
-        // 复用 A6 的确定性流：SplitMix64，内部状态 64 位、无 `Random`、无墙钟。
+        // 复用参考侧 KPI 的确定性流：SplitMix64，内部状态 64 位、无 `Random`、无墙钟。
         var random = new BardDeterministicRandom(SeedFor(seed, scenario.Name));
         return new TrainingPerturbation(
             Seed: seed,

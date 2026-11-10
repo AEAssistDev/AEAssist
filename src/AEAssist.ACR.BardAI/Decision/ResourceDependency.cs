@@ -4,7 +4,7 @@ using AEAssist.ACR.BardAI.Valuation;
 namespace AEAssist.ACR.BardAI.Decision;
 
 /// <summary>
-/// L1 的「资源存续依赖」偏序（交接方案 §4 / §5.2 第一阶段）：换歌会由 <c>SingSong</c> 清零
+/// L1 的「资源存续依赖」偏序：换歌会由 <c>SingSong</c> 清零
 /// <c>Repertoire</c>，而完美音调是诗心的唯一出口，两者之间存在「消费者必须排在销毁者之前」的数据依赖。
 ///
 /// <para>
@@ -13,16 +13,16 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// 1 层 PP 该继续等。碎心箭充能不被换歌销毁（顶多溢出），所以它没有这个约束。
 /// </para>
 /// <para>
-/// <b>为什么按「常规胜者是不是换歌」判，而不是「域里有没有换歌 Fire」。</b>实测三场：换歌在生产里
-/// 从不以 Fire 出现——L2 的歌位常灭，<c>GreedyCandidates.Collect</c> 的 <c>songExempt</c> 让它绕开 Skip
-/// 进域，<c>isFire = verdict is Fire</c> 因而是 false，它作为普通候选由 <c>BardSongValue.Delta</c> 定价
-/// （421–1512），靠「最大 Gain」胜出。所以销毁者是「按现状会被选中的那一发换歌」，与它是不是 Fire 无关；
+/// <b>为什么按「常规胜者是不是换歌」判，而不是「域里有没有换歌 Fire」。</b>生产里换歌通常不以 Fire 出现——
+/// L2 的歌位常灭，<c>GreedyCandidates.Collect</c> 的 <c>songExempt</c> 让它绕开 Skip
+/// 进域，<c>isFire = verdict is Fire</c> 因而是 false，它作为普通候选由 <c>BardSongValue.Delta</c> 定价，
+/// 靠「最大 Gain」胜出。所以销毁者是「按现状会被选中的那一发换歌」，与它是不是 Fire 无关；
 /// 判据必须先看常规规则会选谁，再只对那个具体销毁者让位。域里若有别的（非歌）Fire 胜出，或其它非 Fire
-/// 靠更大 Gain 胜出，本规则一律不介入——这正是方案 §4 结论 B 的「不普遍压过所有 Fire」。
+/// 靠更大 Gain 胜出，本规则一律不介入——即「不普遍压过所有 Fire」。
 /// </para>
 /// <para>
-/// 第一阶段只做结构性偏序，不引入连续 Urgency 分数 / <c>LossIfDeferred</c> 数值档（评审点 ② 已明确推迟）、
-/// 不展开第二发（§104 已否）、不改 Fire 组内部顺序、不动 L2。「切歌会清诗心值多少威力」
+/// 只做结构性偏序，不引入连续 Urgency 分数 / <c>LossIfDeferred</c> 数值档、不展开第二发、
+/// 不改 Fire 组内部顺序、不动 L2。「切歌会清诗心值多少威力」
 /// （<c>PitchPerfectPotency(repertoire)</c>，1/2/≥3 = 100/220/360）的算术只在
 /// <c>BardSongValue.SwitchStockDelta</c> / <c>BardDamageModel.PitchPerfectPotency</c> 一处，本规则不另算。
 /// </para>
@@ -31,8 +31,8 @@ public static class ResourceDependency
 {
     // 本格至少要容得下「完美音调 + 换歌」两发；WeaveCapacityFact 的读数含本帧这一发，
     // 所以下限是 2（= 选完这一发还剩 ≥1 发，换歌落在同一 GCD 周期的第二个织入槽）。
-    // 这是 §104 结论点名的那个权威读数：只剩 1 发时先打 PP 会把歌挤到下一个 GCD（净亏），不介入。
-    // 阶段 2/3 若要把它变成可训阈值，改这一处常量即可。
+    // 这是权威读数：只剩 1 发时先打 PP 会把歌挤到下一个 GCD（净亏），不介入。
+    // 若要把它变成可训阈值，改这一处常量即可。
     private const int MinWeaveSlotsForDependency = 2;
 
     /// <summary>

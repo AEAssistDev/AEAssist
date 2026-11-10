@@ -9,7 +9,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 三条硬约束：
 ///  1. bootstrap 只用逐份值（`metrics[].values` / `perAction[].values`），不从均值或分位数造样本；
 ///   每行先校验 `|mean(values) − summary.mean| ≤ 1e-5`，不同源就抛（不许静默拿两批数算 CI）。
-///  2. `n ≥ 10` 才出线（计划 A6 的 `explicit_rule`）；不足的写 `insufficient-samples` 且读数全 null。
+///  2. `n ≥ 10` 才出线（`explicit_rule`）；不足的写 `insufficient-samples` 且读数全 null。
 ///  3. 判定粒度与不可比动作取自 <see cref="BardThresholdsJudge"/>，不从汇总推。
 /// </summary>
 internal static class BardThresholdsCalculator
@@ -263,7 +263,7 @@ internal static class BardThresholdsCalculator
             Unit = metric.Unit,
             Judge = judge,
             N = metric.N,
-            // `r` 取汇总的 6 位均值：与 A5 读数表同一份数，避免第 6 位出现两边各round一次的差。
+            // `r` 取汇总的 6 位均值：与读数表同一份数，避免第 6 位出现两边各round一次的差。
             R = Round(metric.Mean!.Value),
             Min = metric.Min,
             Max = metric.Max,

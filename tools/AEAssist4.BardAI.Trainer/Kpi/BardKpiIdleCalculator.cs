@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 原则 2（空转）：<c>abc-uptime</c> 的 GCD 覆盖率（分母 = 世界有效 GCD 复唱积分）、自由 / 对齐技能的
 /// "满层等待 ÷ 世界有效复唱"、九天连箭的偏移诊断，以及六件被跟踪技能的首发时刻。
 /// 空转只在 <c>activeDt</c> 上积（被时间轴按住的时间不算空转），复唱与充能取世界读数，
-/// 不用静态表反算；<c>idle-aligned</c> 的"到下一个爆发窗"兜底门槛 v1 不实现（A6 才有参考集）。
+/// 不用静态表反算；<c>idle-aligned</c> 的"到下一个爆发窗"兜底门槛 v1 不实现（参考侧 KPI 才有参考集）。
 /// </summary>
 internal static class BardKpiIdleCalculator
 {
@@ -185,7 +185,7 @@ internal static class BardKpiIdleCalculator
 
     // 逐动作 Σ activeDt / recastMs，只在"满层且世界给了有效复唱"的帧上积；不要求 Ready
     //（Ready 会被动画锁 / 资源 / 前提压低，空转问的是"本来可以按却一直满层")。
-    // **按有效分钟归一**（2026-11-09 第 44 轮，`brd-kpi-v2`）：空转是"满层等待 ÷ 复唱"的积分，
+    // **按有效分钟归一**（`brd-kpi-v2`）：空转是"满层等待 ÷ 复唱"的积分，
     // 积分随战长增长，而门槛侧是 20 份不同时长 parse 的均值。m2s 的 `idle-aligned[mages-ballad]`
     // 曾以 0.673 比 0.553（+21 %）判红，其中约 2/3 只是"我们那场 573 秒、参考均值 531 秒"的
     // 分母差；按分钟归一后两边同一把尺（参考侧含一份 573.3 秒的 parse，归一后我们只差 13 %）。

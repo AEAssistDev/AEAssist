@@ -8,7 +8,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 训练器的 `ControlViolations` 认规划约束，不只认场景禁用表（P2-WP6）。
+/// 训练器的 `ControlViolations` 认规划约束，不只认场景禁用表。
 ///
 /// <para>
 /// 训练器里有两张"不许打"的表，抓的是不同的东西：
