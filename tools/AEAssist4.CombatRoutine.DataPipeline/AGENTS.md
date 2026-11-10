@@ -1,7 +1,7 @@
 # AEAssist4.CombatRoutine.DataPipeline — 数据管道
 
 离线数据管道：归一化 FFLogs v2 事件、复核 facts 草案、生成共识轴、构建参考集清单与评分。
-**绝对禁止引用世界与业务程序集**：数据管道是外部事实源，不能用自身模拟器当论据（`docs/ai-acr/target-architecture.md`）。
+**绝对禁止引用世界与业务程序集**：数据管道是外部事实源，不能用自身模拟器当论据。
 `net10.0`，`Platforms=x64`，输出落点为 `Output/Tools/DataPipeline/`。
 
 ## 目录结构

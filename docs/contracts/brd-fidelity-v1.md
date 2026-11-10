@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答 B6 事件级保真度的**机读形状**——报告 schema、四个口径的精确定义、阈值文件与重定规则、首轮重定的读数与残差归因；读者是改保真度测量、重定阈值、判断「世界能不能拿来训练」的人。不回答世界怎么跑（见 [combat-simulation-dynamics](../../openspec/specs/combat-simulation-dynamics/spec.md) 与 `test/AEAssist4.Simulation/`）、不回答 KPI 口径（见 [brd-kpi-v1.md](brd-kpi-v1.md)）、不回答读数的叙述版（见 [ai-acr/readings.md](../ai-acr/readings.md)）、不回答负结果（见 [ai-acr/negative-results.md](../ai-acr/negative-results.md) §13）。
+> 回答什么问题 / 读者 / 不回答什么：回答 B6 事件级保真度的**机读形状**——报告 schema、四个口径的精确定义、阈值文件与重定规则、首轮重定的读数与残差归因；读者是改保真度测量、重定阈值、判断「世界能不能拿来训练」的人。不回答世界怎么跑（见 [combat-simulation-dynamics](../../openspec/specs/combat-simulation-dynamics/spec.md) 与 `test/AEAssist4.Simulation/`）、不回答 KPI 口径（见 [brd-kpi-v1.md](brd-kpi-v1.md)）、不回答读数的叙述版（由命令现取）、不回答负结果（见 [ai-acr/negative-results.md](../ai-acr/negative-results.md) §13）。
 
 # B6 事件级保真度契约（v2）
 
@@ -647,4 +647,4 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
 
 1. 先修测量臂或世界，再重跑 `--report-only` 两遍（逐字节相同）。
 2. 用同一规则重算阈值；只许在**残差已归因**的口径上重定，不许把未归因的残差算成新常态。
-3. 同一次改动里更新本文件、`config/fidelity-thresholds.json`、[readings.md](../ai-acr/readings.md) 的 B6 表与计划 B6 的状态行；只改表 = 不成立。
+3. 同一次改动里更新本文件与 `config/fidelity-thresholds.json`；只改表 = 不成立。

@@ -6,7 +6,7 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
 /// 硬边界：数据管道只能引用 BCL。它一旦引用世界或包，facts / 轴的推导就会拿"我们自己的模型"
-/// 当证据（循环论证，见 `docs/ai-acr/target-architecture.md` 的两条边界）。
+/// 当证据（那就成了循环论证）。
 /// 两条断言互补：程序集引用表 ⊆ BCL 白名单；csproj 源码里没有 ProjectReference、没有指向自己目录外的
 /// `Compile Include`（未使用引用与链接源码都绕不过第二道）。
 /// </summary>

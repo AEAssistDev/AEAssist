@@ -15,6 +15,6 @@
   </ItemGroup>
 
   <!-- 数据管道只允许 BCL：不得引用 AEAssist4 / AEAssist4.Simulation / AEAssist.ACR.BardAI。
-       facts 与共识轴若用"我们自己的世界"当证据就是循环论证（target-architecture.md 的两条边界之一）。
+       facts 与共识轴若用"我们自己的世界"当证据就是循环论证。
        边界由 test/AEAssist4.CombatRoutine.Fidelity 的程序集引用断言钉住。 -->
 </Project>

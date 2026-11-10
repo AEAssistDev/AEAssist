@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答「BardAI 打得算不算好」按什么判、每个判据的指标怎么算、门槛从哪来、哪些指标已经能测；读者是改策略、跑训练、验收版本的人；不回答数值事实（见 [世界机制的外部核对表](../ffxiv-mechanics-crosscheck.md)）、不回答读数（见 [readings.md](readings.md)）、不回答训练流程（见 [tuning.md](tuning.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答「BardAI 打得算不算好」按什么判、每个判据的指标怎么算、门槛从哪来、哪些指标已经能测；读者是改策略、跑训练、验收版本的人；不回答数值事实（见 [世界机制的外部核对表](../ffxiv-mechanics-crosscheck.md)）、不回答读数（由命令现取）、不回答训练流程（见 [tuning.md](tuning.md)）。
 
 > **判据的优先级：五条原则（纲） > xivanalysis 的诗人裁定（目） > 本仓实现（现值）。** 原则与外部裁定冲突时以原则为准；原则没覆盖的细节以 xivanalysis 同版本裁定为准；三者与代码冲突时当场改代码或改本文，不留第三种说法。
 
@@ -46,7 +46,7 @@
 | `empyreal-drift` | 每次九天连箭相对「上次施放 + 15 000 ms」的超出量 | 单次 **> 2 000 ms** 才计；停手 ≥ 15 000 ms 之后的重开允许 **4 000 ms**。**这是诊断线，不单独判红**——判据随 `idle-free` | `DriftingEa.tsx` |
 | `first-use-offset` | 每个被跟踪技能的第一发相对战斗开始的时刻上限 | 九天 4 000；战斗之声/光明神 7 500；猛者 2 500；纷乱箭/侧风 12 000。**诊断线，不判红**；`judge = none`，读数保留（`status = measured`、`r` / CI 照出），覆盖由 `idle-free` / `idle-aligned` 承担 | `OGCDDowntime.ts` |
 
-**训练器侧的同名读数**（`EpisodeResult.ActionCoverage` / `DescribeCoverage`）按「开场层数 + ∫dt/有效复唱，向下取整」算可用次数，并与实际发数取大；充能技能**不能**用 `层数 × 时长 ÷ 复唱`（3 层 15 秒在 150 秒里是 13 发，不是 33 发）。单体场（整场敌人数 ≤ 1）不把 AoE 形态算进表——死亡箭雨与碎心箭共用充能组，单体 0 发是正确的。详见 [oracle.md](oracle.md) 的覆盖率口径一节。
+**训练器侧的同名读数**（`EpisodeResult.ActionCoverage` / `DescribeCoverage`）按「开场层数 + ∫dt/有效复唱，向下取整」算可用次数，并与实际发数取大；充能技能**不能**用 `层数 × 时长 ÷ 复唱`（3 层 15 秒在 150 秒里是 13 发，不是 33 发）。单体场（整场敌人数 ≤ 1）不把 AoE 形态算进表——死亡箭雨与碎心箭共用充能组，单体 0 发是正确的。
 
 **绝对门槛只当参考线，不当放行条件**。xivanalysis 给的数字是「一个人打得好不好」的通用分档，不是「这台机器该达到多少」；玩家侧的实际水平按副本、按版本、按队伍配置差得很远。空转这一类指标的判据因此改成**相对同副本 top-20**（下一节），xivanalysis 的数字留在报告里做对照。
 
@@ -150,7 +150,7 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 | `aoe-choice`、`resource-waste` | **已能测**（线上侧） | 参考侧掩码：v2 没有目标数 / 量谱字段（`data1..4`）还没解码，cast 时刻的灵魂之声与诗心读不到 |
 | `muse-gcds`、`control-blocked-gcds` | **不能测** | 前者缺 Army's Muse 状态（日志里有 1932，世界侧读不到）；后者要反事实通道 |
 
-`eval kpi` 的读数落在 [readings.md](readings.md) 的 KPI 基线一节，参考侧落在同一篇的「KPI 参考侧基线」一节（三个集都是 20/20）。**已有 `R`**：`eval kpi-thresholds` 把参考侧均值、样本数与 95 % bootstrap 区间落成 `brd-thresholds-v1`，镜像进 `config/thresholds-<version>.json` 供 KPI 门的 CI 只读（契约 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)）；**判红在 KPI 门**，在此之前这些数只做审计，不许写进验收结论。
+`eval kpi` 的读数由命令现取，不落文档（三个集都是 20/20）。**已有 `R`**：`eval kpi-thresholds` 把参考侧均值、样本数与 95 % bootstrap 区间落成 `brd-thresholds-v1`，镜像进 `config/thresholds-<version>.json` 供 KPI 门的 CI 只读（契约 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)）；**判红在 KPI 门**，在此之前这些数只做审计，不许写进验收结论。
 空转类指标会跳过**本场被控制关掉 / 禁用的动作**（`BlockedActions`）：玩家按不出来的技能不算「本来可以按却没按」，否则 `banned` / `burst-locked` 这类场景会把控制记成操作失误。
 
 **相对门槛按动作比，不只按指标**：`idle-free` 的指标级读数在真副本上被「本场不该按的技能」占住（单体 parse 里的死亡箭雨满层等待），所以 `eval kpi-reference` 的汇总 JSON 带 `perAction`（逐指标 × 逐动作的 n / 均值 / 范围）。判空转时用动作级的 `R`；`dot-clip-per-min` 按动作判；`first-use-offset` 只保留逐动作读数，`judge = none`（诊断线）。
@@ -183,7 +183,7 @@ gate    = 安全硬项（control-violations / dot-uptime）逐副本判；其余
 | 五条原则与门槛 | 本文 | `AGENTS.md`、README 只给链接 |
 | 指标 id、公式、分母、采样时机与未测写法 | [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) | 本文只写人读定义；实现见 `tools/AEAssist4.BardAI.Trainer/Kpi/` |
 | 世界机制的数值与外部对照 | [世界机制的外部核对表](../ffxiv-mechanics-crosscheck.md) | 本文只引裁定，不抄数值 |
-| 当前读数 | [readings.md](readings.md) | 本文不抄任何分数 |
+| 当前读数 | 由 `eval kpi` 等命令现取 | 本文不抄任何分数 |
 | 训练门与噪声线 | [tuning.md](tuning.md) | 本文只给指标门槛 |
 | 训练目标与计分口径 | [objective-v2.md](../contracts/objective-v2.md) | — |
 

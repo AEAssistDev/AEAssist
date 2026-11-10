@@ -1,6 +1,6 @@
 # AEAssist4.BardAI.Codegen — 构建期生成
 
-把 `facts.json` 生成 `Facts.g.cs` 并核对哈希的构建期工具。**只认 JSON schema，不引用业务程序集**（`docs/ai-acr/target-architecture.md` 的「两条边界」之二）；schema 变了它该编译失败。`net10.0`、`Platforms=x64`、无 ProjectReference（JSON 走 BCL 的 `System.Text.Json`）、输出 `Output/Tools/BardAI.Codegen/`。
+把 `facts.json` 生成 `Facts.g.cs` 并核对哈希的构建期工具。**只认 JSON schema，不引用业务程序集**；schema 变了它该编译失败。`net10.0`、`Platforms=x64`、无 ProjectReference（JSON 走 BCL 的 `System.Text.Json`）、输出 `Output/Tools/BardAI.Codegen/`。
 
 ## 目录
 

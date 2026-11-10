@@ -1,8 +1,8 @@
-> 回答什么问题 / 读者 / 不回答什么：本目录回答 AI 诗人包的现行形态与目标架构；读者是维护 `src/AEAssist.ACR.BardAI/**` 与 `tools/AEAssist4.BardAI.Trainer/**` 的人；不回答行为契约（本包的能力名是 `combat-routine-ai-bard`，契约见 `openspec/specs/combat-routine-ai-bard/spec.md`；其余能力见 `openspec/specs/`）、目录导航（`src/AEAssist.ACR.BardAI/AGENTS.md`）与发布门禁（`docs/combat-routine-release-baseline.md`）。
+> 回答什么问题 / 读者 / 不回答什么：本目录回答 AI 诗人包的现行形态；读者是维护 `src/AEAssist.ACR.BardAI/**` 与 `tools/AEAssist4.BardAI.Trainer/**` 的人；不回答行为契约（本包的能力名是 `combat-routine-ai-bard`，契约见 `openspec/specs/combat-routine-ai-bard/spec.md`；其余能力见 `openspec/specs/`）、目录导航（`src/AEAssist.ACR.BardAI/AGENTS.md`）与发布门禁（`docs/combat-routine-release-baseline.md`）。
 
 > 代码行号会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 现行形态：L1 精确收益贪心 + L2 十二位二值指挥。当下形状的入口是 [decision-path.md](decision-path.md)。负结果文档里描述束搜索、规划器桥、窗口规划与 oGCD 档位的段落是已排除方向，不描述当下代码。带「历史归档」标记的文档只保留结论与读数，其中的命令与实现均已下线。
+> 现行形态：L1 精确收益贪心 + L2 十二位二值指挥。当下形状的入口是 [decision-path.md](decision-path.md)。负结果文档里描述束搜索、规划器桥、窗口规划与 oGCD 档位的段落是已排除方向，不描述当下代码。
 
 
 # AI 诗人 ACR 文档索引
@@ -14,8 +14,6 @@
 | 你要做的事 | 先读 |
 |---|---|
 | 判断这一版打得好不好、缺口在哪 | [evaluation.md](evaluation.md) |
-| 看彻底改造之后的形状（含训练器工程） | [target-architecture.md](target-architecture.md) |
-| 决定「这条规则要不要改成效用值、能不能学」 | [utility-model.md](utility-model.md) |
 | 跑长任务、想让它更快 | [performance.md](performance.md) |
 | 改一帧决策、加一条判据 | [decision-path.md](decision-path.md) |
 | 查伤害 / DoT / 歌 / 开窗为什么这样算 | [valuation.md](valuation.md) |
@@ -23,9 +21,8 @@
 | 改目标模型或接时间轴 | [targets-and-timeline.md](targets-and-timeline.md) |
 | 改死亡 / 复活恢复 | [recovery.md](recovery.md) |
 | 跑等价基线、复现门禁 | [verification.md](verification.md) |
-| 抄一组当前读数 | [readings.md](readings.md) |
+| 抄一组当前读数 | 由 `eval --suite=selection --allow-research` 等命令现取 |
 | 决定「这条方向要不要再试」 | [negative-results.md](negative-results.md) |
-| 查「收口时还欠什么」 | [open-gaps.md](open-gaps.md) |
 | 第一次读这个包 | [overview.md](overview.md) |
 
 ## 文档
@@ -33,9 +30,6 @@
 | 文档 | 一句话职责 | 回答的问题 |
 |---|---|---|
 | [evaluation.md](evaluation.md) | 五条原则、逐项指标与门槛、可测性缺口 | 这版打得好不好、哪一项还没测 |
-| [window-hold-plan.md](window-hold-plan.md) | 历史归档：2026-11-07 对比的根因、P0–P2 顺序与收口结论 | 当时先修了什么、为什么收口 |
-| [target-architecture.md](target-architecture.md) | 目标态分层、工程拆分、构建期生成、训练器模块与命令 | 改造之后长什么样、数据怎么流 |
-| [utility-model.md](utility-model.md) | 规则的五类分诊、效用函数 `U = Exact + Π + V − Mask`、option 尺度、负结果的读法、不退化四道锁 | 哪条规则能改成效用值、哪一项能学、学坏了怎么退 |
 | [overview.md](overview.md) | 范围、非目标、一帧流程图、名词表 | 这个包做什么、不做啥、一帧里谁先谁后 |
 | [decision-path.md](decision-path.md) | 目标模块、判据归属、不变量 | 一条判据写在哪、为什么在那层 |
 | [valuation.md](valuation.md) | 伤害 / DoT / 歌 / 窗的公式、单位、边界 | 这个数怎么来的、单位是什么 |
@@ -44,11 +38,7 @@
 | [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
 | [performance.md](performance.md) | 墙钟账、已并行的位置、Debug/Release 差、GPU 为什么不做 | 时间花在哪、怎么让它更快 |
-| [prefix-replay.md](prefix-replay.md) | 历史归档：前缀重放的结论与当时的成本读数（实现已下线） | 为什么不能只快照世界 |
-| [readings.md](readings.md) | 当前基线读数（一组） | 现在的分数是多少 |
 | [negative-results.md](negative-results.md) | 已排除方向 ADR | 哪些方向试过、为什么不再试 |
-| [open-gaps.md](open-gaps.md) | 未关闭缺口登记（审计产物） | 还欠什么、证据在哪、关掉要做什么 |
-| [oracle.md](oracle.md) | 历史归档：150 秒木桩束搜索的方法、读数与关闭理由（实现已下线） | 为什么这条方向不能当上界 |
 
 ## 单一出处
 
@@ -56,18 +46,17 @@
 |---|---|---|
 | 五条原则、指标定义与门槛 | [evaluation.md](evaluation.md) | `AGENTS.md`、本索引只给链接 |
 | KPI 的指标 id、公式、分母、采样时机与 JSON | [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) | [evaluation.md](evaluation.md) 只写人读定义 |
-| 相对门槛阈值 JSON（`R`、样本下限、bootstrap） | [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) | [readings.md](readings.md) 只抄 `R`，[evaluation.md](evaluation.md) 只写判定规则 |
-| 职业事实 JSON（动作 / 状态 / 量谱、`factsHash`） | [brd-facts-v1.md](../contracts/brd-facts-v1.md) | [target-architecture.md](target-architecture.md) 只写分层，代码对账见契约本身 |
-| 影子价格 JSON（五个系数、NNLS、`pricesHash`） | 无（D3 已中止、代码已删） | [target-architecture.md](target-architecture.md) 只写分层 |
-| 续期价值 JSON（44 个特征、拟合值迭代、`utilityHash`） | 无（D4 已中止、代码已删） | [target-architecture.md](target-architecture.md) 只写分层 |
+| 相对门槛阈值 JSON（`R`、样本下限、bootstrap） | [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) | [evaluation.md](evaluation.md) 只写判定规则，`R` 由 `eval kpi-thresholds` 现取 |
+| 职业事实 JSON（动作 / 状态 / 量谱、`factsHash`） | [brd-facts-v1.md](../contracts/brd-facts-v1.md) | 代码对账见契约本身 |
+| 影子价格 JSON（五个系数、NNLS、`pricesHash`） | 无（当前执行面没有这条链） | — |
+| 续期价值 JSON（44 个特征、拟合值迭代、`utilityHash`） | 无（当前执行面没有这条链） | — |
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
-| 效用函数的形式与五项组成 | [utility-model.md](utility-model.md)「效用函数的形式」 | 计划与目标架构只给链接 |
-| 负结果的「否定 / 未否定」对照 | [utility-model.md](utility-model.md)「负结果的正确读法」 | [negative-results.md](negative-results.md) 只留问题 / 方法 / 结果 / 结论 |
-| 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md`、计划文档只给链接 |
+| 负结果的读法 | [negative-results.md](negative-results.md) 开头横幅 | 各节只留问题 / 方法 / 结果 / 结论 |
+| 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md` 只给链接 |
 | 团辅权重 θ | 已随十维基因组删除 | `valuation.md` 不再引用 |
 | DoT 倍率比阈值 R | 已随十维基因组删除 | `valuation.md` 用 `BardDotRefreshGate` 的净威力账 |
 | 开窗死区 D | 已随十维基因组删除 | `valuation.md` 不再引用 |
-| 基线读数 | [readings.md](readings.md) | 其它文档只给链接；Negative-results 只抄被否决方向的对照读数 |
+| 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 只抄被否决方向的对照读数 |
 
 生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）与十维基因组都不在代码中。排除理由与读数见 [negative-results.md](negative-results.md)。
 
@@ -76,7 +65,7 @@
 本目录只接受三种事实，其余一律删掉或改写成这三种之一：
 
 1. **代码事实**：`BardDirective.BitCount = 12`（`Decision/BardDirective.cs`）；L1 的递进上限 `MaxWeavesPerCycle = 2`（`Runtime/BardTwoLayerResolver.cs`）。
-2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；现值见 [readings.md](readings.md)。两层的读数是 `eval two-layer --allow-research` 的 `R` 中位。
+2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；两层的读数是 `eval two-layer --allow-research` 的 `R` 中位。现值一律由命令现取，不落文档。
 3. **测试断言**：`BardSafetyPolicy.TryGetForcedRefresh` 在双 DoT 只剩安全冗余时为真（军神段放宽到安全冗余）（`IronJawsOverrides` 计数在 `TwoLayerSafetyTests`），命中即改判成判据指定的那一个。
 
 会随 A8/B 改动的代码只写符号名，不写行号；行号的有效期与重钉清单见各文档顶部的锚定横幅。不写无出处的判断、不写演化史、不把同一读数抄两处。

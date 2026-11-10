@@ -11,7 +11,7 @@ namespace AEAssist4.CombatRoutine.DataPipeline;
 /// <summary>
 /// `AEAssist4.CombatRoutine.DataPipeline` 的命令入口：数据管道负责把 FFLogs v2 事件归一、
 /// 推导 facts 草案、生成共识轴与参考集清单。不引用世界——facts 与轴不能拿本仓库的模拟器当证据，
-/// 否则是循环论证（见 `docs/ai-acr/target-architecture.md` 的「两条边界」）。
+/// 否则是循环论证。
 ///
 /// `data facts` 复核 DoT 全局时钟；`data axes` 出逐秒共识轴并与人工轴对比；
 /// `data buffs` 出队友 buff / 自己 buff 的相位分布；`data ingest` 把"已有 v2 缓存"归一成参考序列；

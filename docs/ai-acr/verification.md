@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答改完怎么构建、怎么跑等价基线、哪些是硬门、常见失败怎么定位；读者是提交前自检的人；不回答读数本身（见 [readings.md](readings.md)）与参数怎么调（见 [tuning.md](tuning.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答改完怎么构建、怎么跑等价基线、哪些是硬门、常见失败怎么定位；读者是提交前自检的人；不回答读数本身（由命令现取）与参数怎么调（见 [tuning.md](tuning.md)）。
 
 > 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
@@ -56,7 +56,7 @@
 |---|---|---|
 | 构建 | `dotnet build AEAssist4.sln` 0 error | 根 `AGENTS.md`「构建」 |
 | 单测 | `AEAssist4.CombatRoutine.Tests` + `AEAssist4.Analyzers.Tests` 0 failed | `docs/combat-routine-release-baseline.md` |
-| 等价（默认路径） | 18 组 trace 逐位相同；`Selection` = 基线（±1e-4） | [readings.md](readings.md)、`tools/bard-baseline.ps1` |
+| 等价（默认路径） | 18 组 trace 逐位相同；`Selection` = 基线（±1e-4） | `tools/bard-baseline.ps1` |
 | 行为门 | `--ai-run` 六阶段（含倒计时）EXIT=0 | `AiRunCheck.cs:12-14` |
 | 恢复门 | 全格通过；失败格 exit 1；格数见 [recovery.md](recovery.md) | `DeathRecoveryMatrix.Run` |
 | 结构 | `dotUptime ≥ 95 %`、`ControlViolations = 0` | `tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs` |

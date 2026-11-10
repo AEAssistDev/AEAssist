@@ -70,7 +70,7 @@ public static class LeadTimeReportMerge
 /// <summary>读取单场 `EpisodeResult` 的输入；纯函数，不碰文件/世界。</summary>
 public static class LeadTimeAnalyzer
 {
-    /// <summary>报告里的定义原文（代码不能写中文字面量，中文定义见 `readings.md`）。</summary>
+    /// <summary>报告里的定义原文（代码不能写中文字面量）。</summary>
     public const string Definition =
         "A GCD cycle is the interval between two successful GCD submissions. gcdReadyMs = the last "
         + "frame's ExecutionWindow.AtMs + GcdRemainingMs in the cycle (last value if it changed). "

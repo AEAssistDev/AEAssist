@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答「训练与评估的时间花在哪、哪些地方已经并行、为什么不上 GPU、一次改动该拿什么当证据」；读者是要跑长任务或想提速的人。不回答「哪个策略更好」（见 [evaluation.md](evaluation.md)）、不回答命令全集（见 [tools/AEAssist4.BardAI.Trainer/AGENTS.md](../../tools/AEAssist4.BardAI.Trainer/AGENTS.md)）、不回答读数（见 [readings.md](readings.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答「训练与评估的时间花在哪、哪些地方已经并行、为什么不上 GPU、一次改动该拿什么当证据」；读者是要跑长任务或想提速的人。不回答「哪个策略更好」（见 [evaluation.md](evaluation.md)）、不回答命令全集（见 [tools/AEAssist4.BardAI.Trainer/AGENTS.md](../../tools/AEAssist4.BardAI.Trainer/AGENTS.md)）、不回答读数（由命令现取）。
 
 # 训练与评估的墙钟账
 

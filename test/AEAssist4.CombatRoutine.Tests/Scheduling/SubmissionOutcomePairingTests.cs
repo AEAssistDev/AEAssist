@@ -7,7 +7,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 接受回收的配对前提：规则返回的每个 intent，恰好收到一次 `OnSubmissionFailed`（未提交）
 // 或一次终态 `OnExecutionEvent`（已成 attempt）；被拒的那一发不会挤占后续 intent 的回调。
-// benchmark 若要按提交顺序配对接受结果，这条必须先成立（见 readings.md round 15）。
+// benchmark 若要按提交顺序配对接受结果，这条必须先成立。
 public sealed partial class CombatSchedulerTests
 {
     [Fact]

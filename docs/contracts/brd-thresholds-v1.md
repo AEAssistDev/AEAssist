@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答相对门槛文件的**机读形状**——`brd-thresholds-v1` 的字段、样本下限、判定粒度表、bootstrap 口径、`--against` 的两种分支、落盘路径与刷新流程；读者是改 `eval kpi-thresholds`、接 A7 判红、换一批参考 parse 的人。不回答指标定义与公式（见 [brd-kpi-v1.md](brd-kpi-v1.md)）、不回答「门槛为什么取相对值」（见 [ai-acr/evaluation.md](../ai-acr/evaluation.md) 的「相对门槛」）、不回答读数（见 [ai-acr/readings.md](../ai-acr/readings.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答相对门槛文件的**机读形状**——`brd-thresholds-v1` 的字段、样本下限、判定粒度表、bootstrap 口径、`--against` 的两种分支、落盘路径与刷新流程；读者是改 `eval kpi-thresholds`、接 A7 判红、换一批参考 parse 的人。不回答指标定义与公式（见 [brd-kpi-v1.md](brd-kpi-v1.md)）、不回答「门槛为什么取相对值」（见 [ai-acr/evaluation.md](../ai-acr/evaluation.md) 的「相对门槛」）、不回答读数（由命令现取）。
 
 > 状态：v1。`schema = "brd-thresholds-v1"`、`version = 1`、`formulaVersion = "brd-kpi-v2"`（2026-11-09 起；此前为 `brd-kpi-v1`，旧门槛文件保留历史）。输入是 `brd-kpi-reference-summary` **version 2**（带逐份值）；产物是 A7 的 CI 只读的那一份，镜像进 `config/thresholds-<version>.json`。
 

@@ -8,6 +8,6 @@
     <OutputPath>$(MSBuildThisFileDirectory)..\..\Output\Tools\BardAI.Codegen\</OutputPath>
   </PropertyGroup>
 
-  <!-- 构建期工具：只认 JSON schema，不引用任何业务程序集（target-architecture.md 的第二条边界）。
+  <!-- 构建期工具：只认 JSON schema，不引用任何业务程序集。
        没有 ProjectReference；JSON 走 BCL 里的 System.Text.Json。 -->
 </Project>
