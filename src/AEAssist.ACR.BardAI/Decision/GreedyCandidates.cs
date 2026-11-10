@@ -34,12 +34,6 @@ public static class GreedyCandidates
     public const int Capacity = BardActions.SlotCapacity * PlanCapacity.Enemies;
 
     /// <summary>
-    /// 豁免进来的伶牙俐齿还要求两条 DoT 都落在这条线以内：此时合并重铺最多白丢 6×2 秒，
-    /// 而它省下的那一格 GCD 是确定的。阈值是被 clip 读数逼出来的（见 `Collect` 里的注释）。
-    /// </summary>
-    private const long SnapshotMergeWindowMs = 6_000;
-
-    /// <summary>
     /// 收集当前帧某一车道的候选，返回写入条数；<paramref name="truncated"/> 表示域比缓冲区大。
     /// </summary>
     /// <param name="forcedRefresh">
@@ -174,19 +168,15 @@ public static class GreedyCandidates
                     if (!state.Enemies[enemy].IsUsed)
                         continue;
 
-                    // 豁免进来的伶牙俐齿还要过两道判据：这一发确实在升级快照（`BardDotRefreshGate`），
-                    // 且两条 DoT 都已进入"快要重铺"的那一段（≤ 6 秒）。后者是 clip 的闸门：
-                    // 只要其中一条还很新，合并重铺就是把它的整段存量作废（实测只放前者时
-                    // `dot-clip-per-min[caustic]` 9.3 → 13.0，参考 10.7）。
-                    if (skippedByBit
-                        && !(BardDotRefreshGate.ShouldOffer(in state, spec, state.Enemies[enemy].Identity)
-                             && BardDotRefreshGate.AllDotsWithin(
-                                 in state, spec, state.Enemies[enemy].Identity, SnapshotMergeWindowMs)))
-                        continue;
-
-                    if (singleDotRefresh && !safetyForced
-                        && BardDotRefreshGate.DotRemaining(
-                               in state, spec, state.Enemies[enemy].Identity) > BardDotRefreshGate.RefreshDeadlineMs)
+                    // 续期只在**这笔账为正**时留在域里（判据见 `BardDotRefreshGate`）：
+                    // 未来 45 秒按新快照跳的威力，减去不刷时旧快照还能跳完的那几跳，再减掉
+                    // 这一发花掉的 GCD。旧 DoT 剩余越多，被作废的存量越多，账越亏；
+                    // 在同一个 buff 窗里它随时间单调变好，所以"窗内越晚刷越赚"是这条算术的后果，
+                    // 不需要另一条阈值。伶牙俐齿与单条重铺走同一道算式——差别只是续一条还是两条。
+                    // 安全层强制的那一发例外（它按"掉 DoT 要重铺两次"的代价判定）。
+                    if (!safetyForced
+                        && (skippedByBit || singleDotRefresh)
+                        && !BardDotRefreshGate.ShouldOffer(in state, spec, state.Enemies[enemy].Identity))
                         continue;
 
                     total += Emit(

@@ -18,10 +18,6 @@ internal static class BardKpiIdleCalculator
 {
     private const long EmpyrealRecastMs = 15_000;
     private const long DriftThresholdMs = 2_000;
-    private const long DriftAllowanceMs = 4_000;
-
-    // 两次九天之间被迫空转 ≥ 15 秒才给 4 秒重开宽容（DriftingEa.tsx）。
-    private const long ForcedIdleAllowanceThresholdMs = 15_000;
 
     private static readonly BardAction[] FreeActions =
     [
@@ -285,8 +281,14 @@ internal static class BardKpiIdleCalculator
                 var gap = entry.AtMs - previousAtMs;
                 var forcedBetween = frames[BardKpiCalculator.FrameIndexAt(frames, entry.AtMs)].ForcedIdleMs
                                     - frames[BardKpiCalculator.FrameIndexAt(frames, previousAtMs)].ForcedIdleMs;
-                var allowance = forcedBetween >= ForcedIdleAllowanceThresholdMs ? DriftAllowanceMs : 0L;
-                var drift = Math.Max(0L, gap - EmpyrealRecastMs - allowance);
+
+                // **场上没有可打目标的时段不算漂移**：这段时间九天连箭按不出去，把它算进 gap 会得到
+                // "56 秒没打九天"这种读数（实测 m2s 330.5s→401.8s，中间两个 boss 各自不可选中）。
+                // 世界账本里的 `ForcedIdleMs` 只记时间轴 `segments` 那两段全局不可选中，
+                // 逐目标的可选中区间不在里面，所以这里按"这一帧敌对数是不是 0"另算一份并扣掉。
+                // 原先那条"空转 ≥15 秒给 4 秒宽容"是拿不到真实值时的粗估，有真值之后不再需要。
+                var noTargetMs = NoTargetBetween(frames, previousAtMs, entry.AtMs);
+                var drift = Math.Max(0L, gap - EmpyrealRecastMs - forcedBetween - noTargetMs);
                 totalDrift += drift;
                 if (drift > maxDrift)
                     maxDrift = drift;
@@ -321,6 +323,31 @@ internal static class BardKpiIdleCalculator
     // 场景 / 手动控制关掉的动作在位图里；位序号就是 `BardAction`。
     private static bool IsBlocked(BardKpiInput input, BardAction action) =>
         (input.BlockedActions & (1UL << (int)action)) != 0;
+
+    // `[fromMs, toMs)` 里"场上没有可打目标"的时长：按帧的敌对数是否为 0 逐段累加 dt。
+    // 逐目标可选中区间不进世界的 `ForcedIdleMs`（它只认时间轴 `segments` 那几段全局不可选中），
+    // 所以两段之间必须另算；敌对数读不到时按"有目标"处理，缺失不当成空场。
+    private static long NoTargetBetween(IReadOnlyList<BardKpiFrame> frames, long fromMs, long toMs)
+    {
+        if (toMs <= fromMs || frames.Count == 0)
+            return 0;
+
+        var total = 0L;
+        var start = BardKpiCalculator.FrameIndexAt(frames, fromMs);
+        for (var index = start; index < frames.Count; index++)
+        {
+            var begin = Math.Max(frames[index].AtMs, fromMs);
+            var end = index + 1 < frames.Count ? Math.Min(frames[index + 1].AtMs, toMs) : toMs;
+            if (end <= begin)
+                continue;
+            if (frames[index].HostileCount == 0)
+                total += end - begin;
+            if (end >= toMs)
+                break;
+        }
+
+        return total;
+    }
 
     // 首发偏移：每个被跟踪技能的第一发时刻 vs 上限；没出手过的技能不出逐动作行、不算违规。
     private static void ReportFirstUseOffset(BardKpiInput input, BardKpiCalculator.Draft draft)

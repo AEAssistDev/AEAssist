@@ -8,7 +8,7 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// 完美音调的层数门：**诗心没攒满、又还来得及再攒一层时，这一发不进候选域**。
 ///
 /// <para>
-/// <b>为什么这不是第二套策略判据。</b>与 <see cref="BardApexGate"/>、<see cref="BardSongCutGate"/>
+/// <b>为什么这不是第二套策略判据。</b>与 <see cref="BardSongCutGate"/>、<see cref="BardDotRefreshGate"/>
 /// 同族：未满层的完美音调**完全合法**（玩家手按照样按得出），只是不该由规划器挑。
 /// 判据放在候选域，不放 <see cref="BardPlanningKernel.IsLegal"/>——放进 `IsLegal` 会让内核说"非法"、
 /// 世界说"合法"，世界一致性测试当场分叉。

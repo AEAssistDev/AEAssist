@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+using System.Globalization;
+using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -36,7 +37,12 @@ internal static class BardKpiDetailCalculator
         ReportResultLedgers(input, draft);
     }
 
-    // overwrote = 鹰眼在身时提交了别的 GCD 武器技能；dropped = 鹰眼由真变假且这段里没有辉煌箭。
+    // overwrote = 这一发**会给自己挂鹰眼**（带 35% / 20% proc 的武器技能），而提交前鹰眼已经挂着
+    // ——新 proc 顶掉旧 proc，旧的那一发辉煌箭就没了。dropped = 鹰眼由真变假且这段里没有辉煌箭。
+    //
+    // **"手里有 proc 却打了别的 GCD"不算浪费**：鹰眼持续 30 秒、不会被别的武器技能吃掉，
+    // 拿它当浪费会把"绝峰箭 / 返场余音 / 伶牙俐齿落在 proc 窗口里"整片记成欠账
+    //（实测 lindwurm 的 15 里 13 条是这一类，真正的顶掉是 2 条）。
     private static void ReportRefulgentProc(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var frames = input.Samples.Frames;
@@ -50,7 +56,15 @@ internal static class BardKpiDetailCalculator
                 continue;
             if (action == BardAction.RefulgentArrow)
                 continue;
-            if (frames[BardKpiCalculator.FrameIndexAt(frames, entry.AtMs)].HasHawksEye)
+            if (!GrantsHawksEye((int)entry.ActionId))
+                continue;
+
+            // **读提交之前那一帧**：这一发自己刚给出的 proc 会出现在"提交之后"的帧里，
+            // 拿它判"顶掉"会把每一次 proc 的产生都记成一次浪费。提交时刻常常正好落在一个采样帧上
+            //（采样器 100 ms 一拍、动作也落在整拍），那一帧已经是事后状态，所以要看它前一帧。
+            var index = BardKpiCalculator.FrameIndexAt(frames, entry.AtMs);
+            var before = index > 0 && frames[index].AtMs == entry.AtMs ? index - 1 : index;
+            if (before >= 0 && frames[before].HasHawksEye)
                 overwrote++;
         }
 
@@ -71,6 +85,22 @@ internal static class BardKpiDetailCalculator
             overwrote + dropped,
             "count",
             string.Create(CultureInfo.InvariantCulture, $"overwrote={overwrote} dropped={dropped}")));
+    }
+
+    // 这一发会不会给自己挂鹰眼：事实表里带 `ProcPermille > 0` 的鹰眼状态才算。
+    private static bool GrantsHawksEye(int actionId)
+    {
+        var spec = BardActionTable.Find(actionId);
+        if (spec is null)
+            return false;
+
+        foreach (var status in spec.AppliedStatuses)
+        {
+            if (status.StatusId == BardStatusIds.HawksEye && status.ProcPermille > 0)
+                return true;
+        }
+
+        return false;
     }
 
     // 区间 [fromMs, toMs] 里有没有辉煌箭提交。必须含 fromMs：消耗 proc 的那一发与

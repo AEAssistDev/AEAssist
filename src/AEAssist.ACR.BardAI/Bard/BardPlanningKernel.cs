@@ -852,28 +852,6 @@ public sealed class BardPlanningKernel : IPlanningKernel
             if (_pruneCandidateDomain && state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(in spec))
                 continue;
 
-            // **锚序门**：非锚的开关只在锚已经挂着时才进候选域。
-            //
-            // 与上面的窗外门、下面的续期门同一条理由：它们都**合法**，只是不该由规划器挑。
-            // 实测（2026-11-05，lindwurm `eval kpi --opener=none`）：光明神的最终乐章在
-            // 122700 就开了，猛者到 124600 才开，于是第 2 个窗 `[129700..142700)` 只有
-            // 13 秒 / 5 个 GCD——三条 20 秒 buff 的交集被"先开的那条"白烧掉了一段。
-            // 把非锚开关压到锚之后再进候选，`own-buff-align-share` 0.738806 → 1.0、
-            // `burst-window-actions` 18 → 19（窗更短但每窗补的项更少），
-            // 全局回归条数 11 → 10。
-            if (_pruneCandidateDomain && state.BurstWindowKnown && !BardBurstAnchor.MayOffer(in state, in spec))
-                continue;
-
-            // **资源门**（P4 补）：绝峰箭在灵魂之声够不到"打完给预备"那条线时不进候选域。
-            //
-            // 同样只放候选域：门槛之下这一发完全合法，只是不该由规划器挑。
-            // 实测（2026-11-05，lindwurm）10 发绝峰箭全在灵魂之声 < 80 时交出，
-            // 而爆破箭（那份预备的唯一出口）一发都没有；整条禁掉后
-            // `objective 89447 → 89869`、`potency 67620 → 68050`。
-            // 门槛值从事实表里那条施加条件读，不写死。
-            if (_pruneCandidateDomain && !BardApexGate.ShouldOffer(in state, in spec))
-                continue;
-
             // **切歌门**（G1）：歌没到该切的时刻、或者切的不是周期里的下一首 ⇒ 不进候选域。
             //
             // 与上面三条同一条理由：不到点的换歌**合法**，只是不该由规划器挑。
@@ -890,15 +868,6 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 白送"再等一拍就多 140 威力"的那一拍。实测（2026-11-05，lindwurm）
             // 6 发里 5 发落在 2 层以下，KPI `resource-waste` 记 `pitchPerfectLowRepertoire=11`。
             if (_pruneCandidateDomain && !BardPitchPerfectGate.ShouldOffer(in state, in spec))
-                continue;
-
-            // **碎心箭留存门**（G4）：军神期间、充能没满、下一轮放浪神窗落得进视界 ⇒ 不进候选域。
-            //
-            // 碎心箭与死亡箭雨共用 3 层充能（15 秒一层），是唯一"有伤害、但打进爆发窗更值"的存量。
-            // 实测（2026-11-05，lindwurm）军神期 93.8 / 109.0 / 123.8 秒各交一发，切到放浪神时
-            // 手上是空的；用户第 4 条要求"军神期间留一些，切回放浪神爆发时打进去"。
-            // 满层就交（复唱满层停走，攒着等于少打），窗口比一层复唱还近时才破例攒着。
-            if (_pruneCandidateDomain && !BardHeartbreakGate.ShouldOffer(in state, in spec))
                 continue;
 
             if (BardActionTable.RequiresHostileTarget(spec))
