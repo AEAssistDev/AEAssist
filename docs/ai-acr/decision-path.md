@@ -15,7 +15,7 @@
 | `BardStateProjector` | 同名 | world → `PlannerState` 的唯一投影入口（宿主的伤口径都在这里） |
 | `BardSessionMemory` | 同名 | 上一发 GCD、窗起点、DoT 刷新与快照、历史水位 |
 | `BardRecoveryController` | 同名 | 死亡 / 复活、补歌、补 DoT、爆发开关保持 |
-| `GreedyCandidates` | `Decision/GreedyCandidates.cs` | **唯一**候选域：车道、位过滤、覆盖数、`kernel.IsLegal`、约束集，以及起手期望 / 诗心层数两道形状门 |
+| `GreedyCandidates` | `Decision/GreedyCandidates.cs` | **唯一**候选域：车道、位过滤、覆盖数、`kernel.IsLegal`、约束集，以及起手期望 / 诗心层数两道形状门；只挡「此刻交出会把存量作废」的少量门（窗前短蓄 / 切歌时刻 / DoT 到期），不接内核的全套资源门——L1 要吞吐，全量接入会把合法动作挡成少打 |
 | `BardExpectedGain` | `Decision/BardExpectedGain.cs` | **唯一**打分：直伤 + DoT 差值 + 灵魂之声存量 |
 | `GreedyExecutor` | `Decision/GreedyExecutor.cs` | 选择与并列：资源存续依赖偏序 → Fire 优先 → 最大 Gain → 目录序号小者 |
 | `ResourceDependency` | `Decision/ResourceDependency.cs` | 依赖偏序的唯一判据：常规胜者是换歌、且本格还剩 ≥2 发时，把诗心出口提到它前面 |

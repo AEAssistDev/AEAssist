@@ -38,7 +38,7 @@
 | [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
 | [performance.md](performance.md) | 墙钟账、已并行的位置、Debug/Release 差、GPU 为什么不做 | 时间花在哪、怎么让它更快 |
-| [negative-results.md](negative-results.md) | 已排除方向 ADR | 哪些方向试过、为什么不再试 |
+| [negative-results.md](negative-results.md) | 按主题归并的排除方向清单 | 哪些方向试过、为什么不再试 |
 
 ## 单一出处
 
@@ -51,14 +51,14 @@
 | 影子价格 JSON（五个系数、NNLS、`pricesHash`） | 无（当前执行面没有这条链） | — |
 | 续期价值 JSON（44 个特征、拟合值迭代、`utilityHash`） | 无（当前执行面没有这条链） | — |
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
-| 负结果的读法 | [negative-results.md](negative-results.md) 开头横幅 | 各节只留问题 / 方法 / 结果 / 结论 |
+| 负结果的读法 | [negative-results.md](negative-results.md) 开头横幅 | 按主题归并，每条只写方向 / 做法 / 结论，不留读数 |
 | 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md` 只给链接 |
 | 团辅权重 θ | 已随十维基因组删除 | `valuation.md` 不再引用 |
 | DoT 倍率比阈值 R | 已随十维基因组删除 | `valuation.md` 用 `BardDotRefreshGate` 的净威力账 |
 | 开窗死区 D | 已随十维基因组删除 | `valuation.md` 不再引用 |
-| 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 只抄被否决方向的对照读数 |
+| 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 也不复刻读数 |
 
-生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）与十维基因组都不在代码中。排除理由与读数见 [negative-results.md](negative-results.md)。
+生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）与十维基因组都不在代码中。排除理由见 [negative-results.md](negative-results.md)。
 
 ## 事实形式
 
