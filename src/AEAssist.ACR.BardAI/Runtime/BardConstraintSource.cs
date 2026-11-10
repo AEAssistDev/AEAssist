@@ -192,7 +192,7 @@ public sealed class BardConstraintSource : IPlanConstraintSource
         // ⓪ 复活后的 DoT 重上门：**进入合法性**，不是在 lane 上拦。
         //
         // 只禁"目标身上已经有的那条"（以及两条都在时的伶牙俐齿），缺的那条仍然可以补——
-        // 这是原有语义，`BlocksDotAfterResurrection` 的文档写着同一句话。
+        // 只禁目标身上已有的那条，缺的那条仍然可以补。
         // 窗口两端都已知（起点是复活时刻，终点是复活 + 10 秒），所以走 `AddWindowed`。
         if (_dotGuardActive)
         {

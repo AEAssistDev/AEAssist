@@ -3,35 +3,23 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 训练器入口。子命令：
-///  baseline — 手写先验跑一场，确认跑道/调度/记账都通；
-///  eval   — 跑若干场，给报告与模拟器对照；
-///  run   — 按 seed 跑通用 episode；
-///  trace  — 打一版逐发时间线（人工核对循环长什么样）；
-///  fflogs-* — 国服 FFLogs 参考循环 / boss 轴的导入；
-///  fflogs-v2-* — FFLogs v2（OAuth + GraphQL）下载完整事件流并跑探针（不建世界、不认 `CliOptions`）；
-///  death-recovery — 死亡恢复/复活恢复矩阵：boss × 死亡时刻 × 目标数，逐格对同窗无死亡基线；
-///  ogcd-loss — P4 测量：每 boss 一场默认臂，统计 SecondOgcd 的 planned/recovered/replaced/lost；
-///  plan-model-reading — 端到端对照：同一批 seed 各跑一次"装模型 / 闭式兜底"，产出 W4-cert 要的读数。
-///
-/// 除 `trace` 外默认都跑四个场景（正常 / 关爆发 / 关 DoT / 禁用技能）：
-/// 训练与评测必须看同一组局面，否则"受限时还能不能打"没有任何读数。
+/// 训练器入口：只保留生产两层链路、发布门禁与数据管道所需的子命令。
+/// 已下线的研究方向（束搜索 / 学习策略线 / π₀ / 窗口选项 / oracle 等）见
+/// <c>docs/ai-acr/negative-results.md</c>，不再有对应命令与实现。
 /// </summary>
 internal static class Program
 {
-    // `eval` 认识的全部子命令；不在里面的裸参数必须退出 2（不能悄悄退化成 plain eval）。
+    // `eval` 认识的全部子命令；不在里面的裸参数必须退出 2，不能悄悄退化成 plain eval。
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "kpi", "decisions", "ceiling", "structure", "kpi-reference", "kpi-thresholds", "reconcile", "siblings",
-        "stability", "e2e", "ratio", "deviants", "fit-candidates", "leaf-log", "leaf-train", "r-read", "prefix-cost", "learned-ceiling",
-        "pi0", "p2-labels", "p2-train", "p2-dagger", "p2-diag", "greedy", "two-layer", "two-layer-shadow",
+        "kpi", "kpi-reference", "kpi-thresholds", "two-layer",
     };
 
-    // `internal` 而不是 `private`：测试要按真实分发链断言退出码（例如 `eval kpi-thresholds`
-    // 缺 `--generated-on` 必须是 2），只放行测试程序集，入口行为不变。
+    // `internal` 而不是 `private`：测试要按真实分发链断言退出码。
     internal static int Main(string[] args)
     {
         var mode = args.Length > 0 ? args[0] : "help";
+
         // 构建期导出只读动作表，不建世界、不读 profile，先于 CLI/训练器初始化接走。
         if (string.Equals(mode, "facts-export", StringComparison.Ordinal))
             return FactsExportCommand.Run(args[1..]);
@@ -43,48 +31,13 @@ internal static class Program
         if (args.Length == 0 || mode is "help" or "--help" or "-h")
             return Help();
 
-        // `eval p2-labels`（P2-b 反事实标签）：`--seeds=M` 与 CliOptions 的 from:to 冲突，所以在 CliOptions 解析之前分发。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("p2-labels", StringComparison.OrdinalIgnoreCase))
-            return LearnedLabelCommand.Run(args);
-
-        // `eval p2-train`（P2-c 学习策略）：`--epochs=` / `--lr=` 等不是 CliOptions 的键，同样在 CliOptions 解析之前分发。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("p2-train", StringComparison.OrdinalIgnoreCase))
-            return AEAssist4.BardAI.Trainer.Policy.LearnedPolicyCommand.Run(args);
-
-        // `eval greedy`（贪心基线，不训练）：`--sets=` / `--copies=` 不是 CliOptions 的键，在 CliOptions 之前分发。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("greedy", StringComparison.OrdinalIgnoreCase))
-            return AEAssist4.BardAI.Trainer.Policy.LearnedGreedyCommand.Run(args);
-
-        // `eval two-layer`（两层架构 L1 的 G0 读数）：与 greedy 同参数面，走同一套世界与口径。
+        // 两条两层命令的参数面与 CliOptions 不同，在解析之前分发。
         if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer", StringComparison.OrdinalIgnoreCase))
-            return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerEvalCommand.Run(args);
-
-        // `eval two-layer-shadow`（影子对照）：同场景跑两组装配，比动作谱与威力。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer-shadow", StringComparison.OrdinalIgnoreCase))
-            return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerShadowCommand.Run(args);
-
-        // `eval two-layer-apex`（只读诊断）：生产两层宿主下绝峰 / 爆破的决定时刻与灵魂之声，对照量谱。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer-apex", StringComparison.OrdinalIgnoreCase))
-            return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerApexProbe.Run(args);
-
-        // `eval window-option`（P2a 离线标定）：量"按到队伍窗口再放行"的配对 ΔR，只读，不写模型。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("window-option", StringComparison.OrdinalIgnoreCase))
-            return AEAssist4.BardAI.Trainer.TwoLayer.WindowOptionCommand.Run(args);
-
-        // `two-layer-train`（反事实 DAgger 训练 L2 位策略）：不挂在 eval 下，因为它写模型文件。
+            return TwoLayer.TwoLayerEvalCommand.Run(args);
         if (mode.Equals("two-layer-train", StringComparison.OrdinalIgnoreCase))
-            return AEAssist4.BardAI.Trainer.TwoLayer.TwoLayerTrainCommand.Run(args);
+            return TwoLayer.TwoLayerTrainCommand.Run(args);
 
-        // `eval p2-dagger`（P2-d 一轮 DAgger）：`--seeds=`、`--epsilon=` 等同样在 CliOptions 之前剥离。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("p2-dagger", StringComparison.OrdinalIgnoreCase))
-            return AEAssist4.BardAI.Trainer.Policy.LearnedDaggerCommand.Run(args);
-
-        // `eval p2-diag`（P2 只读诊断）：不跑 DAgger 轮次，只读既有产物；在 CliOptions 之前分发。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("p2-diag", StringComparison.OrdinalIgnoreCase))
-            return AEAssist4.BardAI.Trainer.Diagnostics.P2DiagCommand.Run(args);
-
-        // FFLogs v2 的两条命令不建世界，参数面与 `CliOptions` 完全不同；放进那套解析会让每个
-        // 既有子命令都多背几个开关，所以在它之前分发。
+        // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
             return FflogsV2Command.Run(mode, args);
 
@@ -95,44 +48,33 @@ internal static class Program
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or NotSupportedException)
         {
-            // 墓碑开关（`--ogcd-hold` / `--policy` / `--terminal-value` …）也走这个出口：它们故意
-            // 不静默忽略，但也不该让进程以未处理异常结束（那会给出退出码 -1，脚本分不清"没跑"与"跑挂了"）。
+            // 参数/数据校验失败与墓碑开关统一走退出码 2，不把栈打给用户。
             Console.Error.WriteLine(exception.Message);
             return 2;
         }
 
-        // A7 的两个开关只属于 `eval kpi`：守卫必须在所有早分发之前，否则 `kpi-reference` /
-        // `kpi-thresholds` 会静默忽略它们并退出 0（`kpi-thresholds` 还可能顺手写 tracked 的 config/）。
-        // `eval <subcommand>` 里只有不带 subcommand 的 plain `eval` 才是"跑 episode"。其余子命令
-        // （kpi / decisions / ceiling / kpi-reference / kpi-thresholds）共享
-        // `options.Episode`，未知子命令则必须退出 2，而不是被当成 plain eval 跑掉。
         var evalSub = mode == "eval" && args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal)
             ? args[1]
             : null;
         if (evalSub is not null && !KnownEvalSubcommands.Contains(evalSub))
             return UnknownCommand("eval " + evalSub);
 
-        var isKpiCommand = mode == "eval" && args.Length > 1
-            && args[1].Equals("kpi", StringComparison.OrdinalIgnoreCase);
+        var isKpiCommand = evalSub is not null && evalSub.Equals("kpi", StringComparison.OrdinalIgnoreCase);
         if (!isKpiCommand && (options.ThresholdsPath is not null || options.FailOnRegression))
         {
             Console.Error.WriteLine(
                 $"--thresholds and --fail-on-regression are only supported by 'eval kpi' (got '{mode}').");
             return 2;
         }
-
-        // D1（决策点数据集）不适用于两层：它的接缝是束搜索的候选面，两层没有候选打分可抓。
-        // 参数还在 `CliOptions` 里（其它子命令共用解析器），但给了就是错，不能静默忽略。
         if (options.VerifyDecisions || options.RegretLimit > 0)
         {
             Console.Error.WriteLine(
-                $"--verify and --regret require 'eval decisions', which the two-layer chain does not provide (got '{mode}').");
+                $"--verify and --regret have no counterpart in the two-layer chain (got '{mode}').");
             return 2;
         }
 
-        // 参考侧 KPI 只读 v2 事件缓存，不建世界、不碰机制 profile：在 `TrainingWorld.Configure`
-        // 之前分发，免得被研究口径门拦住（它的输入里没有任何世界读数）。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("kpi-reference", StringComparison.OrdinalIgnoreCase))
+        // 参考侧 KPI 与相对门槛只读汇总 JSON，不建世界，在 profile 门之前分发。
+        if (evalSub is not null && evalSub.Equals("kpi-reference", StringComparison.OrdinalIgnoreCase))
         {
             try
             {
@@ -144,9 +86,7 @@ internal static class Program
                 return 2;
             }
         }
-
-        // 相对门槛同样只读汇总 JSON / 不建世界：与 `eval kpi-reference` 同一条分发点。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("kpi-thresholds", StringComparison.OrdinalIgnoreCase))
+        if (evalSub is not null && evalSub.Equals("kpi-thresholds", StringComparison.OrdinalIgnoreCase))
         {
             try
             {
@@ -159,9 +99,7 @@ internal static class Program
             }
         }
 
-        // 机制 profile 是训练口径的一部分：研究 profile 只有显式 --allow-research 才放行，
-        // 哈希与技能表对不上时连研究模式也不放行（见 `docs/contracts/mechanics.md`）。
-        // 读不到 profile（源码树不在）也走同一个出口，不把栈打给用户。
+        // 机制 profile 是训练口径的一部分：研究 profile 只有显式 --allow-research 才放行。
         try
         {
             TrainingWorld.Configure(options.AllowResearch);
@@ -174,383 +112,87 @@ internal static class Program
 
         try
         {
-            // 脚本化运气是重放/评测专用的输入：training 的运气组还没有接，静默忽略这个开关
-            // 会让人以为"训练时用了同一份运气"——所以除这两条命令之外当场拒绝。
             if (options.ProcScriptPath is not null && mode is not ("eval" or "fflogs-benchmark"))
                 throw new ArgumentException("--proc-script is only supported by eval and fflogs-benchmark.");
-
-            // `--fail-below` 是 `eval` 的自动门：其它子命令的退出码有自己的含义（`death-recovery`
-            // 的失败格），收下这个开关只会让人以为门生效了。
             if (options.FailBelow is not null && mode is not "eval")
                 throw new ArgumentException("--fail-below is only supported by eval.");
             if (options.LeadTime && mode is not "eval")
                 throw new ArgumentException("--lead-time is only supported by eval.");
 
-            // `eval r-read`（P0-① R 读数）：参考侧 60 条 parse 的重放读数（窗起点资源、IJ 覆盖浪费、溢出损失），
-            // 需要世界来重放，所以放在 `TrainingWorld.Configure` 之后；只写 artifacts/reports/r-read/，不扰动、不改源数据。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("r-read", StringComparison.OrdinalIgnoreCase))
-            {
-                return RReadCommand.Run(options);
-            }
-
-            // `eval pi0`（P1 π₀ 行为克隆）：数据集 + 留出 + 闭环 + 报告；只写 artifacts/reports/pi0/，需要世界故放在 Configure 之后。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("pi0", StringComparison.OrdinalIgnoreCase))
-            {
-                return Pi0.Pi0Command.Run(options);
-            }
-
-            // `eval prefix-cost`（P0-④ 方案 b）：前缀重放的逐位一致性 + 每切点耗时，写 artifacts/reports/state-injection/。
-            // 同样需要世界，放在 `TrainingWorld.Configure` 之后；只读 artifacts/fflogs。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("prefix-cost", StringComparison.OrdinalIgnoreCase))
-            {
-                return PrefixCostCommand.Run(options);
-            }
-
-            // `eval learned-ceiling`：结构性状态上的 CRN 续跑 regret 天花板；写 artifacts/reports/learned-ceiling/ceiling.json。
-            // 需要世界（同 prefix-cost，放在 `TrainingWorld.Configure` 之后）。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("learned-ceiling", StringComparison.OrdinalIgnoreCase))
-            {
-                return LearnedCeilingCommand.Run(options);
-            }
-
-            // `eval ceiling` / `eval structure` / `eval decisions` / `eval e2e` / `ogcd-loss` /
-            // `plan-model-reading` 都已下线：它们量的都是束搜索的形状（候选面、
-            // 结构整数、决策点一致性、oGCD 提交损失、价值分层计数器），两层没有这些量。
-            // 名字保留在这里，让老命令行拿到一句明确的墓碑而不是"未知命令"。
-            if (mode == "eval" && args.Length > 1
-                && (args[1].Equals("ceiling", StringComparison.OrdinalIgnoreCase)
-                    || args[1].Equals("structure", StringComparison.OrdinalIgnoreCase)))
-            {
-                return UnsupportedCommand(args[1]);
-            }
-
-            // `eval reconcile`：在固定局面上把标签值 / 特征行 / 线上估值 / 最终分数
-            // 并排打出来，并让三段拆账与总收益对账。只读、不建世界、不写任何产物。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("reconcile", StringComparison.OrdinalIgnoreCase))
-            {
-                return UnsupportedCommand("reconcile");
-            }
-
-            // `eval siblings`（P2.1/P2.2）：从同一个父状态出发，把每一个合法候选各续跑一遍，
-            // 逐行打教师值 / 模型值 / 实际续跑收益，并把差额归到 direct/dot/party 之一。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("siblings", StringComparison.OrdinalIgnoreCase))
-            {
-                return UnsupportedCommand("siblings");
-            }
-
-            // `eval stability` 已下线：它量的"同父候选谁排第一"来自 oracle
-            // 续跑值，两层没有候选面也没有 oracle。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("stability", StringComparison.OrdinalIgnoreCase))
-            {
-                return UnsupportedCommand("eval stability");
-            }
-
-            // `eval ratio`（训练方案 P0.4）：AI 在每份 parse 自己的时长/时间轴上的 R 与单侧 95% 下界。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("ratio", StringComparison.OrdinalIgnoreCase))
-            {
-                return RatioCommand.Run(options);
-            }
-
-            // `eval e2e` 与 `eval decisions` 同样没有对应语义（见上）。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("e2e", StringComparison.OrdinalIgnoreCase))
-            {
-                return UnsupportedCommand("e2e");
-            }
-
-            // `eval deviants`（训练方案 P1）：反事实偏离，找"闭式估值挑错了"的局面与差额。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("deviants", StringComparison.OrdinalIgnoreCase))
-            {
-                return UnsupportedCommand("deviants");
-            }
-
-            // `eval fit-candidates`：把 `--pairs` 的同父候选标签拟合成候选级线性打分器（产物可被生产装载）。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("fit-candidates", StringComparison.OrdinalIgnoreCase))
-            {
-                return UnsupportedCommand("eval fit-candidates");
-            }
-
-            // `eval leaf-log`（训练方案 P3）：把叶子状态、闭式估值与实测回报写进 JSONL，
-            // 供残差模型训练。它是 P3 的"数据钩子"，本身不训练任何东西。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("leaf-log", StringComparison.OrdinalIgnoreCase))
-            {
-                return UnsupportedCommand("eval leaf-log");
-            }
-
-            // `eval leaf-train`（训练方案 P3）：把叶子日志训成残差价值模型，
-            // 同时报线性 / 盲两条对照臂的验证损失。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("leaf-train", StringComparison.OrdinalIgnoreCase))
-            {
-                return UnsupportedCommand("eval leaf-train");
-            }
-
-            // `eval decisions`已下线，理由同上。
-            if (mode == "eval" && args.Length > 1
-                && args[1].Equals("decisions", StringComparison.OrdinalIgnoreCase))
-            {
-                return UnsupportedCommand("decisions");
-            }
-
-            // `eval kpi` 是 eval 域下的独立命令：它需要强制 CollectKpi 并改走 KPI 计算器，
-            // 不跑 EvalCommand 的分数路径。`kpi` 只认第二个参数，避免把权重文件叫 kpi 时误分发；
-            // A7 开关的守卫已经在 `CliOptions.Parse` 之后统一做过（早分发之前）。
             if (isKpiCommand)
                 return KpiCommand.Run(options);
 
-            var exitCode = mode switch
+            return mode switch
             {
                 "baseline" => EvalCommand.Baseline(options),
-
                 "eval" => EvalCommand.Eval(options),
                 "run" => EpisodeCommands.RunEpisode(options),
-                "fflogs-benchmark" => BenchmarkCommand.FflogsBenchmark(options),
-                "fit" => NotYetImplemented(
-                    "fit value 不再是独立命令：学习终端价值那一臂在 S3b 删除（实测 −3.01 %），"
-                    + "续期价值那一臂（D4）也未过门并已整条删除；`eval fit` 不会退化跑成普通 eval。"),
-                "fit-terminal-value" => throw new NotSupportedException(
-                    "已删除 S3b：V 实测 −3.01 %（aggregate 28 723.04），fit-terminal-value 不再存在；"
-                    + "续期价值那一臂（D4，两轮均未过门）同样已整条删除。"),
-                "dot-timing" => throw new NotSupportedException(
-                    "已删除 X2：dot-timing 实验（DotTimingExperiment）不再存在；用 eval decisions / fidelity 的读数。"),
-                "window-order" => throw new NotSupportedException(
-                    "已删除 X2：window-order 实验（WindowOrderExperiment）不再存在；用 eval ceiling / decisions 的读数。"),
-                "intent-match" => throw new NotSupportedException(
-                    "已删除 X2：intent-match 实验（IntentMatch / BardIntentClass）不再存在；用 eval decisions 的一致率。"),
-
                 "trace" => EpisodeCommands.Trace(options),
-                "oracle" => BardOracleCommand.Run(options),
+                "fflogs-benchmark" => BenchmarkCommand.FflogsBenchmark(options),
                 "death-recovery" => DeathRecoveryMatrix.Run(options),
-                "ogcd-loss" => UnsupportedCommand("ogcd-loss"),
-                "plan-model-reading" => UnsupportedCommand("plan-model-reading"),
                 _ => UnknownCommand(mode),
             };
-
-            return exitCode;
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or NotSupportedException)
         {
-            // 参数/数据文件校验失败走退出码 2，不把栈打给用户（与 profile 门同一个出口）。
-            // `InvalidDataException` 来自 `--schedule`/`--proc-script` 的严格解析：坏文件是用户输入错，不是崩溃。
-            // `NotSupportedException` 是墓碑（没有对应语义的命令/开关）：同样退出 2，不落到未处理异常。
             Console.Error.WriteLine(exception.Message);
             return 2;
         }
     }
 
-    // 尚未实现的命令：明确 stderr + 退出 2。用未捕获的 NotSupportedException 会让进程以
-    // 未处理异常结束（退出码变成 -1），脚本读不出「没跑」和「跑挂了」的区别。
-    private static int NotYetImplemented(string message)
-    {
-        Console.Error.WriteLine(message);
-        return 2;
-    }
-
-    // 未知子命令必须非零退出：`fit value` 这种拼错/未实现的命令如果只是打 help 再返回 0，
-    // 脚本会把「什么都没跑」当成成功（E1 演练在 steps 9/10 上就是这么被它骗过一次）。
+    // 未知子命令必须非零退出，否则脚本会把「什么都没跑」当成成功。
     private static int UnknownCommand(string mode)
     {
         Console.Error.WriteLine($"unknown command '{mode}'; run without arguments for the command list.");
         return 2;
     }
 
-    // 不支持的一批子命令：它们量的都是束搜索的形状（候选面、结构整数、决策点一致性、
-    // oGCD 提交损失、价值分层计数器），两层没有这些量。给一句明确的墓碑 + 退出 2，
-    // 而不是让老脚本拿到"未知命令"去猜是不是拼错。
-    private static int UnsupportedCommand(string command)
-    {
-        Console.Error.WriteLine(
-            $"'{command}' is not supported by the two-layer chain; "
-            + "the two-layer chain has no candidates to score. Use 'eval' / 'eval kpi' / 'eval two-layer'.");
-        return 2;
-    }
-
     private static int Help()
     {
         Console.WriteLine("""
-            AEAssist4.BardAI.Trainer
+            AEAssist4.BardAI.Trainer — 诗人两层链路的训练与验收
 
               baseline [--episode-ms=150000] [--schedule=free|demo|immune]
-                       [--opener=none|3g100|…] [--rotation=ai|handwritten]
-                       [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
-              fidelity --set=reference|reference-101|reference-102 [--fight=lindwurm|m1s|m2s]
-                       --generated-on=YYYY-MM-DD [--all] [--report-only]
-                       [--thresholds=config/fidelity-thresholds.json] [--out=path]
-                       B6 event-level fidelity: replays the reference set's casts through the world and
-                       pairs casts / DoT windows / buff intervals against the log, then reads
-                       config/fidelity-thresholds.json (brd-fidelity-thresholds-v1) and prints a per-fight
-                       PASS/FAIL table. --fight defaults to the set's fight (reference=lindwurm,
-                       reference-101=m1s, reference-102=m2s). --all runs all three sets and also writes
-                       artifacts/reports/fidelity/summary.json. --generated-on is required and is never
-                       read from the clock, so two runs of the same inputs are byte-identical.
-                       Controls: identity (canonical accepted attempts fed back as the log; cast and DoT
-                       must be >= 99 %) and shift300 (all cast times +300 ms; cast must fall below the
-                       fight threshold). Exit: 0 pass / 1 a measured rate is below its fight threshold
-                       (skipped by --report-only) / 2 bad arguments or files.
-
+                        [--opener=none|3g100|…] [--rotation=ai|handwritten]
+                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
               eval     [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
-                       [--opener=none|3g100|…] [--rotation=ai|handwritten]
-                       [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
-                       [--suite=train|heldout|selection|reference|death]
-                       [--threads=N] [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
-                        --threads=N (eval --suite)：场景级并行的度数，默认核数（上限核数）；--threads=1 逐场串行。
-                        每个场景一份 policy，读数与串行逐位相同（只有墙钟变化）。
-                        --fail-below=<score>：可选门（opt-in），报完分数之后再判（eval 判 average objective，
-                        --suite 判 aggregate objective）；分数严格小于它 -> 退出码 1（相等通过），并在退出前
-                        打一行原因；不给这个开关时 eval 仍恒返回 0。
-                        --lead-time：打印 B4 提交提前量表（gcdReady − decisionReady / finalDecision），
-                        并落 artifacts/reports/lead-time/<scope>.json；不给时输出逐字节不变。
-                        --lead-time-json=<path>：改报告落点。
+                        [--opener=none|3g100|…] [--rotation=ai|handwritten]
+                        [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
+                        [--suite=train|heldout|selection|reference|death]
+                        [--threads=N] [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
               eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression] [--model=<path>]
-                       Five-principles KPI table for the AI policy (forces CollectKpi): per-episode
-                       metrics, per-action idle rows, burst windows, and explicit untested items
-                       (muse-gcds / control-blocked-gcds / threshold fallbacks are never written as 0).
-                       --model swaps the L2 bit policy for a candidate file (default = embedded resource).
-                       --json writes the deterministic brd-kpi-v1 contract JSON; --tag labels a
-                       baseline round. Rejects --rotation=handwritten (no KPI observation) and
-                       --fail-below.
-                       --thresholds=<path>: A7 read-only gate against a brd-thresholds-v1 JSON
-                       (default: discover exactly one config/thresholds-*.json). Only scenarios whose
-                       name matches fights[].fight are compared; with --suite=selection that is
-                       lindwurm only, so use --suite=reference for the three-fight gate
-                       (lindwurm / m1s / m2s, the same fights as BardThresholdsCalculator.DefaultFightMap).
-                       Synthetic scenarios print no-reference. Rows print PASS/REGRESSION/SKIP/MISSING;
-                       judge=none and non-measured rows are skipped, missing rows are reported but never regress.
-                       Hard items are always judged per fight: control-violations > 0, dot-uptime < 0.95
-                       (not for a scenario with DoT disabled). Exit is 0 in read-only mode.
-                       --fail-on-regression: same comparison, but exit 1 when any row regresses.
-                       Read-only in CI until B6 (world fidelity); see docs/ai-acr/evaluation.md.
+                        五原则 KPI 表；默认只读，--fail-on-regression 才判红。
               eval kpi-reference [--sets=reference,reference-101,reference-102] [--out=artifacts/fflogs]
-                       [--json=artifacts/reports/kpi/reference-summary.json] [--limit=N] [--require-full]
-                       Reference side of the same five-principles KPI: FFLogs v2 events + a frame replay
-                       feed the SAME BardKpiCalculator and BardKpiInput shape (no world, no sampler).
-                       Each measured parse writes <out>/<set>/kpi-<code>-f<fight>.json; the summary
-                       JSON carries per-metric n/mean/range for A6. Params without the facts the logs
-                       cannot carry (hostile count, snapshot multipliers, gauges) are masked as untested
-                       with a fixed reason, never filled with 0. Skipped parses are listed per rank.
-                       Exit: 0 ok / 1 missing with --require-full / 2 a set measured nothing.
-               eval kpi-thresholds --summary=<path> --version=7.5 --generated-on=YYYY-MM-DD
-                       [--sets=reference,reference-101,reference-102]
-                       [--fight-map=reference=lindwurm,reference-101=m1s,reference-102=m2s]
-                       [--out=artifacts/reports/kpi/thresholds-7.5.json]
-                       [--config-out=config/thresholds-7.5.json] [--against=<old summary|old thresholds>]
-                       Turns the reference summary (version 2, per-parse values) into the relative
-                       thresholds contract (brd-thresholds-v1): per fight x metric / per-action R,
-                       sample count, and a deterministic 95% bootstrap CI over the per-parse values.
-                       n >= 10 is required (otherwise insufficient-samples, all readings null);
-                       masked / not-applicable / report-only rows carry a status, never a fake 0.
-                       Writes the same bytes to --out and --config-out (the latter is committed for
-                       A7's CI). --generated-on is required and never read from the clock, so two
-                       runs are byte-identical. --against only prints: an old v2 summary gives a
-                       two-sample mean-difference CI; a v1 summary or an old thresholds JSON gives
-                       point differences labelled no-samples. Exit: 0 ok / 2 bad arguments or input
-                       (summary version != 2, formulaHash mismatch, values disagree with mean).
-              (eval ceiling / structure / decisions / e2e / ogcd-loss / plan-model-reading are not supported
-              by the two-layer chain; they print a tombstone and exit 2.)
-              run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
-                       [--trace-jsonl=path] [--episode-ms=...]
-                       [--opener=...] [--runway=...]
-                       逐 seed 跑确定性场景（seed 是场景变体 id，不是随机数）；sealed/stress 只读。
-              fflogs-benchmark --in=artifacts/fflogs/reference [--axis=lindwurm]
-                       [--out=artifacts/fflogs/benchmark/lindwurm.json]
-                       [--proc-script=derived|off|path]
-                       Replay the top-20 reference sequences on the axis schedule and report total
-                       potency per parse under TWO pricing bases: sim-priced (the replay's world
-                       ledger; the AI ratio and every gate use this one) and recordedBase (recorded
-                       casts priced at BASE skill-table values: no DoT ticks, no Pitch Perfect /
-                       Apex / Shadowbite tiers; reference only, never a gate).
-                       Also reports mean/median, submission counters (submitted/delayed/
-                       dropped/skipped), GCD and oGCD channel submission separately, plus one policy
-                       arm at the median duration, the basis ratio (recordedBase/simPriced) and the
-                       AI ratio (policy/simPriced) as two separately labelled numbers.
-                       --proc-script: derived (default) derives Hawks Eye / Repertoire per parse from
-                       the recorded casts; off uses the world's built-in cadence (pre-P1 behaviour);
-                       a path loads an explicit JSON script for the replay arm.
-              trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
-                       [--opener=none|3g100|…] [--rotation=ai|handwritten]
-                       [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage]
-               death-recovery --allow-research [--out=artifacts/reports/death-recovery]
-                        [--bosses=lindwurm,m1s,m2s] [--death-ms=8000]
-                        P2.5 death/recovery matrix: every boss x death time (0/30/60/100/120/130/180/300 s)
-                        x targets (1/2). Each cell runs a death episode (death window [t, t+death-ms),
-                        death wins over overlapping windows; the covered segments are trimmed or split)
-                        plus a no-death baseline at the same boss/targets/duration and over the SAME
-                        30 s window after the resurrection edge. Gates: recovery completed within
-                        120 s budget (120 000 ms), burst gate released by end, reopenedBurst == 0
-                        for BurstJustOpened, DeathCount == 1 and ResurrectionCount == 1. Informational
-                        (not gates): 30s post/baseline ratio, recoveryGcds, songDeferred. Cells whose
-                        boss length cannot hold death+window+120 s (recovery budget) are reported as
-                        skipped. Writes
-                        report.md and report.json under --out; exits 1 on any failed cell. Read-only:
-                        no policy, mask or weight change.
-               eval two-layer --allow-research [--sets=reference-102,...] [--copies=N]
+                        [--json=artifacts/reports/kpi/reference-summary.json] [--limit=N] [--require-full]
+              eval kpi-thresholds --summary=<path> --version=7.5 --generated-on=YYYY-MM-DD
+                        [--sets=...] [--fight-map=...] [--out=...] [--config-out=...] [--against=<path>]
+              eval two-layer --allow-research [--sets=reference-102,...] [--copies=N]
                         [--directive=g0|g1|g2|model] [--segments=N] [--passes=N] [--model=path]
-                        Two-layer reading: the production L1 greedy executor driven by an L2 directive
-                        policy, replayed over reference parses. R = policy potency / reference replay
-                        potency, reported per set as median with bootstrap bounds. --directive picks the
-                        commander: g0 (release everything), g1 (derive the bits from the reference
-                        actions), g2 (coordinate search over segments), model (the embedded
-                        directive-policy.txt, i.e. production). Writes
-                        artifacts/reports/two-layer/two-layer-report.json.
-               eval window-option --allow-research [--sets=...] [--copies=N] [--horizons=6,8,10] [--model=path]
-                         P2a calibration (read-only): holds one Release group from a decision point
-                         up to the next party-buff window, replays with CRN, and reports the paired
-                         delta of R per set/group/horizon plus a per-point oracle bound.
-                         Writes artifacts/reports/two-layer/window-option-report.json.
-               two-layer-train [--teacher=g1|cf] [--sets=...] [--copies=N] [--probes=N] [--hold=N]
-                        [--rounds=N] [--epochs=N] [--lr=R] [--min-delta=R] [--model=path] [--dataset=path]
-                        Fits the 10-head linear directive policy. --teacher=g1 distils the reference
-                        derivation (the arm that currently ships); --teacher=cf runs counterfactual
-                        DAgger, flipping one bit per probe for --hold decisions and labelling by the
-                        measured delta (a known negative result: keep-best guards the output).
-                        Writes the model and a JSONL dataset next to artifacts/two-layer/.
-               eval two-layer-shadow [--model=embedded|path]
-                        Shadow comparison: the old policy and the two-layer resolver run the same
-                        episode scenarios through one runner and one control layer, then report GCD
-                        count, DoT potency and objective deltas. Writes
-                        artifacts/reports/two-layer/switch-shadow.json.
+                        held-out 中位 R ≥ 1.0；写 artifacts/reports/two-layer/two-layer-report.json。
+              two-layer-train --teacher=g1 [--sets=...] [--copies=N] [--epochs=N] [--model=path]
+                        拟合十二位线性位策略并落盘（--teacher=cf 是已知负结果）。
+              run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
+                        [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
+              trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
+                        [--opener=...] [--rotation=ai|handwritten] [--lock-burst] [--lock-dot] [--ban=...]
+              fflogs-benchmark --in=artifacts/fflogs/reference [--axis=lindwurm]
+                        [--out=artifacts/fflogs/benchmark/lindwurm.json] [--proc-script=derived|off|path]
+              fflogs-v2-*  — 国服 FFLogs v2 事件下载 / 导入（不建世界）。
+              facts-export --out=artifacts/codegen/facts.json — 导出只读动作表供 Codegen 校验。
+              fidelity --set=reference|reference-101|reference-102 [--fight=lindwurm|m1s|m2s]
+                        --generated-on=YYYY-MM-DD [--all] [--report-only]
+                        [--thresholds=config/fidelity-thresholds.json] [--out=path]
+              death-recovery --allow-research [--out=artifacts/reports/death-recovery]
+                        [--bosses=lindwurm,m1s,m2s] [--death-ms=8000]
+
             场景：不给限制参数时 baseline/eval 跑全部四个场景（正常/关爆发/关 DoT/禁用）；
             trace 只跑正常场景。给了任一限制参数就只跑那一个组合。
-            时间轴：free = 木桩全程可打（默认，150 秒）；demo = 十分钟、六段"上天/锁行动"（策略看得见）；
-            immune = demo 之上再加两段免疫（能打、伤害不结算，策略看不见）；此外 `Schedules/*.json`
-            里的 boss 轴（实战标定，一个 boss 一份）按 id 取用——例如 lindwurm = 国服 FFLogs encounter 104
-            前 20 诗人标定的实战时间轴（209.9~221.5s 一段 Untargetable，总长 390 秒）。
-            给了非 free 的时间轴而没给 --episode-ms 时，时长按"最后一个窗口 + 1 分钟"自动取。
-            起手：默认 3g100（生产同款固定序列）；`none` = 连起手也交给策略。
-            （`prepull` 已取消：倒计时期间的出手改由规划器按落地延迟算，不再有一条写死 id 的 plan。）
+            时间轴：free = 木桩全程可打（默认，150 秒）；demo = 十分钟、六段「上天/锁行动」；
+            immune = demo 之上再加两段免疫；此外 Schedules/*.json 里的 boss 轴按 id 取用。
+            起手：默认 3g100（生产同款固定序列）；none = 连起手也交给策略。
             rotation：ai（默认）或 handwritten（手写 3G 起手 + 优先级表，对照臂）。
-            suite=selection：固定选择集（free/burst-locked/dot-locked/banned/lindwurm，
-            见 docs/contracts/objective-v2.md §3）；轮换禁用与 mix* 只服务候选 fitness。
-            suite=reference：C4 的**三副本参考集**（lindwurm/m1s/m2s 各一场，场景名与
-            config/thresholds-*.json 的 fights[].fight 同名）；只给 `eval kpi --thresholds` 判相对门槛，
-            不进 Selection()、不参与选优，读数与 suite=selection 里同名的那一场逐位一致。
-            suite=death：三条显式死亡时点（death-burst/death-song/death-empty），看 resurrected=/recovery=。
-            --kpi：打开只读 KPI 采样（容量 8192 帧，关掉时读数逐位不变）。
-            已删除的开关（--plans / --dot-pricing / --policy / --beam-* / --force-window-ms / --ogcd-commit /
-            --terminal-value 等）传入即抛 NotSupportedException，详见 docs/ai-acr/negative-results.md。
-            --proc-script：把鹰眼/诗心从"世界自己掷"变成显式输入（只 eval 与 fflogs-benchmark 收）：
-            fflogs-benchmark 上 derived（默认）= 逐 parse 从记录推导、off = 世界内置节拍、<path> = 显式文件；
-            eval 只收 <path>（没有记录可推）。derived 的诗心按最大值假设（每跳都给，assumption=repertoire:full），
-            因为国服 v1 没有 buff/damage 事件——重放因此把 Pitch Perfect 按最高档计价，这是假设不是读数。
-            显式 JSON 形如 {"hawksEyeAfterWeaponUse":[3,7],"repertoirePerSong":[[true,false,true],[true]]}：
-            序号是 1-based 的**武器技能**提交序号；逐次判定数组按**第几首歌**（按唱计）分，true = 这次判定给 1 层。
-            字段缺省 = 那个接缝仍用内置节拍；整份不给 = 行为与以前逐位相同。
-
-            机制：当前唯一 profile 是 7.x 100 级口径（deployable=true，B6 保真度阈值见
-            test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json 与
-            docs/contracts/brd-fidelity-v1.md）；默认路径不再要求 --allow-research。
-            profile 的 tableHash 与技能表对不上时，--allow-research 也不放行。
+            suite=selection：固定选择集；suite=reference：三副本参考集；suite=death：三条死亡时点。
+            --allow-research：研究口径显式放行；profile 的 tableHash 不匹配时也不放行。
             """);
         return 0;
     }

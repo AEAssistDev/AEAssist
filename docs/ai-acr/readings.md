@@ -19,7 +19,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer -
 | G2 坐标搜索（`--directive=g2`，4 段 2 轮） | 0.9270 | — | — | 单副本 rank1，不偷看参考；8 段 0.9368 |
 | 蒸馏模型（`--directive=model`，入包那份） | **1.0411**（均值 1.0434、下界 1.0295） | 0.9463 | 0.9517 | 5 副本；G0→模型 +25.7 点 |
 
-影子对照（`eval two-layer-shadow`，两链跑同一 `BardEpisodeRunner`、共用同一份 `BardControl`）：GCD 发数四个场景**逐个相等**、DoT 威力相对差 ≤ 2.9%、目标值 −9.9%~+2.5%。已知缺口：oGCD 发数偏少（62→51）与防御类 oGCD 恒为 0。
+影子对照（当时的 `eval two-layer-shadow`，命令已下线；两链跑同一 `BardEpisodeRunner`、共用同一份 `BardControl`）：GCD 发数四个场景**逐个相等**、DoT 威力相对差 ≤ 2.9%、目标值 −9.9%~+2.5%。已知缺口：oGCD 发数偏少（62→51）与防御类 oGCD 恒为 0。
 
 `--ai-run`（`test/AEAssist4.Simulator/AiRunCheck.cs`）：六阶段全绿，free 场 `potency=23180 damage=25735 gcd=49 dot=1760`；对照值 free 21890。分配：`two-layer decisions` 档 4333 B/frame、no-plan 0.00%。
 
@@ -189,7 +189,7 @@ R10 的门是 `songCycleMs ∈ [117, 123]` 秒 ⇒ 三轴都过：我们 120.2�
 ## 规模（S6c 之后）
 
 发布包 47 个 `.cs` / 7 355 非空行 / 注释 32.74 % / 最大文件 775（`BardRollout`）/ `BardPolicy` 323；
-训练器 `Program.cs` 1 871 → **283** 非空行，`Commands/` 10 个文件（最大 349 非空行）。
+训练器 `Program.cs` 1 871 → **283** 非空行，`Commands/` 10 个文件（最大 349 非空行）。研究链删除后 `Program.cs` 约 160 非空行，只分发生产两层链路与发布门禁。
 
 # KPI 基线（A4，2026-10-25 本机）
 

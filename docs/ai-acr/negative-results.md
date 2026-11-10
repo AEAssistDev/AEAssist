@@ -611,7 +611,7 @@
 
 ## 101. P2a 窗口蓄力离线标定：按到队伍窗口再放行，配对 ΔR 全部落在噪声里（否决，P2 关闭）
 **问题**：把某个 Release 组（Apex / 完美音调 / 死亡箭雨/碎心箭 / 共鸣箭 / 九天连箭）在窗口前 6/8/10 秒起按住、到下一次队伍窗口开始再放行，整场 R 会变多少？这是 P2 `WindowOptionValue` 能拿到的收益上界；与 §91 的区别是不改候选域、不并存量，只量“等”的价值。
-**方法**：新增只读命令 `eval window-option`（`tools/AEAssist4.BardAI.Trainer/TwoLayer/WindowOptionCommand.cs`）。入包模型先跑基线并记快照；对每个队伍窗口（5 s + 120 s 周期）、每个蓄力时长、每组，在窗口前第一个决策点把该组的位强制为 Hold 直到窗口开始，同种子 CRN 复跑，ΔR = R(hold) − R(base)。三个集合各取 rank 1–2（`reference-102` 为留出集），共 315 个配对；另算“逐点取各组最优且 ≥ 0”的 oracle 上界。
+**方法**：当时的只读命令 `eval window-option`（`tools/AEAssist4.BardAI.Trainer/TwoLayer/WindowOptionCommand.cs`，现已下线）。入包模型先跑基线并记快照；对每个队伍窗口（5 s + 120 s 周期）、每个蓄力时长、每组，在窗口前第一个决策点把该组的位强制为 Hold 直到窗口开始，同种子 CRN 复跑，ΔR = R(hold) − R(base)。三个集合各取 rank 1–2（`reference-102` 为留出集），共 315 个配对；另算“逐点取各组最优且 ≥ 0”的 oracle 上界。
 **自检（两次踩坑，不改结论）**：(1) `--sanity` 整场按住某组时 ΔR 为 −2.7%…−11.8%，证明探针链路能改变行为；(2) 第一版 `PatchHold=0` 时 `PatchStart + int.MaxValue` 在 int 里溢出，探针整段失效、ΔR 恒 0，已改成 long 并加 `PatchChanges` 计数（每次探针都打印改动次数）；(3) `window − horizon < 0` 的开场窗口不测。
 **结果**：每组 63 个配对。Apex 中位 0、均值 +0.008%、正向占 10%；完美音调、死亡箭雨、共鸣箭 均为 0（0 个正向）；九天连箭均值 −0.145%、正向 3%。单点最大正值 +0.34%（reference rank1/2 第 365 s 窗的 Apex，且同一模式在 reference-101 反号 −0.02%）；oracle 均值 +0.027%。留出集 `reference-102` 无任何正向且显著的格子。
 **结论**：中位数与 oracle 上界都远低于 0.3% 噪声线 → 按 [window-hold-plan.md](window-hold-plan.md) §3 P2a 的停止阈值 1，**P2 `WindowOptionValue` 关闭，不进 P2b**。读法的限制：队伍窗口用的是 `DirectiveFeatures` 的固定 5 s + 120 s 相位，不是各场真实增伤；只量了“把单一组按到窗口”的一次性蓄力，没有量多组联合或连续蓄力。这些限制不改变判断，因为 oracle 上界也只有 0.027%，比世界保真误差小一个量级。

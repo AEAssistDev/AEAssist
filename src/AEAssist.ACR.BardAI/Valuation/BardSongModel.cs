@@ -119,18 +119,6 @@ public static class BardSongModel
     }
 
     /// <summary>
-    /// 唱一首歌的总价值：持续时间的逐拍价值 + 它给的那一格 coda。
-    /// <paramref name="codasHeld"/> 是**唱之前**已经有的 coda 数。
-    /// </summary>
-    public static float SongValue(
-        int song,
-        long startOffsetMs,
-        long tenureMs,
-        int codasHeld,
-        in PlannerState state) =>
-        TenureValue(song, startOffsetMs, tenureMs, in state) + CodaMarginal(codasHeld);
-
-    /// <summary>
     /// 一整轮 120 秒的排列价值：三段持续时间按 <see cref="BardSongCycle.LayoutFor"/> 的长度分别给三首，
     /// 顺序由 <paramref name="order"/> 决定；每唱一首拿一格 coda，所以第三首之后 coda 计到三格。
     /// </summary>

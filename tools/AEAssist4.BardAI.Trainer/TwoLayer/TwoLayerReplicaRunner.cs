@@ -3,8 +3,6 @@ using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Ai.Planning;
-using AEAssist4.BardAI.Trainer.Pi0;
-using AEAssist4.BardAI.Trainer.Policy;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer.TwoLayer;
@@ -34,18 +32,18 @@ public static class TwoLayerReplicaRunner
             world.EnableStatusTimeline();
             world.SetDotTickPhase(0);
             world.DeclareProcScript(ProcScriptDeriver.Derive(parse.Actions));
-            world.DeclareProcSeed(Pi0Constants.ProcSeed);
+            world.DeclareProcSeed(TwoLayerConstants.ProcSeed);
             var host = new TwoLayerRoutineHost(world);
             if (directiveProvider is not null)
                 host.DirectiveProvider = directiveProvider;
-            var monitor = new Pi0ViolationMonitor(world, blocked: null);
+            var monitor = new SubmissionViolationMonitor(world);
             var idle = new CdIdleFrameCounter(world);
             var pump = new WorldFramePump(world, host);
-            var finished = pump.Run((int)duration, Pi0Constants.StepMs, evaluationsPerStep: 2,
+            var finished = pump.Run((int)duration, TwoLayerConstants.StepMs, evaluationsPerStep: 2,
                 onFrame: _ =>
                 {
                     monitor.Observe();
-                    idle.Observe(Pi0Constants.StepMs);
+                    idle.Observe(TwoLayerConstants.StepMs);
                 });
             monitor.Observe();
             inspect?.Invoke(host);
@@ -94,16 +92,16 @@ public static class TwoLayerReplicaRunner
     }
 
     // 参考重放：与 GreedyReplicaRunner 同参数，同时产出按动作的拆分（参考侧提交次数取 parse 行数）。
-    private static (double Potency, IReadOnlyList<GreedyActionTally> Actions) ReferenceReading(FflogsReferenceSequence parse)
+    private static (double Potency, IReadOnlyList<ActionTally> Actions) ReferenceReading(FflogsReferenceSequence parse)
     {
         var result = DirectWorldReplay.Run(
             parse,
             FightSchedule.Free,
             gcdDurationMs: ReferenceCadence.MedianGcd(parse.Actions),
             dotPhaseMs: 0,
-            stepMs: Pi0Constants.StepMs,
+            stepMs: TwoLayerConstants.StepMs,
             procScript: ProcScriptDeriver.Derive(parse.Actions),
-            procSeed: Pi0Constants.ProcSeed);
+            procSeed: TwoLayerConstants.ProcSeed);
         var casts = new Dictionary<uint, int>();
         foreach (var row in parse.Actions)
         {
@@ -451,7 +449,7 @@ public static class TwoLayerReplicaRunner
     }
 
     // 按动作（直伤）或 DoT 状态（DoT）汇总事件数与威力，并并入提交次数；输出按名排序以保证报告确定性。
-    private static List<GreedyActionTally> Tally(IReadOnlyList<DiagnosticDamageEvent> log, IReadOnlyDictionary<uint, int> casts)
+    private static List<ActionTally> Tally(IReadOnlyList<DiagnosticDamageEvent> log, IReadOnlyDictionary<uint, int> casts)
     {
         var accumulator = new Dictionary<(string Name, bool IsDot), (int Casts, int Events, double Potency)>();
         foreach (var damage in log)
@@ -471,7 +469,7 @@ public static class TwoLayerReplicaRunner
 
         return accumulator
             .OrderBy(entry => entry.Key.Name, StringComparer.Ordinal)
-            .Select(entry => new GreedyActionTally(entry.Key.Name, entry.Key.IsDot, entry.Value.Casts, entry.Value.Events, entry.Value.Potency))
+            .Select(entry => new ActionTally(entry.Key.Name, entry.Key.IsDot, entry.Value.Casts, entry.Value.Events, entry.Value.Potency))
             .ToList();
     }
 

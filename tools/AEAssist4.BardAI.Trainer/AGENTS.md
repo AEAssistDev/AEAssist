@@ -1,25 +1,20 @@
 # AEAssist4.BardAI.Trainer — 离线训练与评估
 
-离线无头训练与评估：将 `SimulatedCombatWorld` 与 Core 生产调度器（`CombatScheduler` + `CombatFramePublisher`）对接。世界推进与执行宿主来自 `tools/AEAssist4.CombatRoutine.Training` 的 `Host/`（同一工程还给通用保真测量）；本工程只保留诗人包适配、场景、KPI 与 CLI。输出目录 `Output/Tools/BardAI.Trainer/`，引用 Core + Simulation + BardAI，禁止引用 Simulator。
+离线无头训练与评估：把 `SimulatedCombatWorld` 与 Core 的生产调度器（`CombatScheduler` + `CombatFramePublisher`）对接。世界推进、执行宿主与仓库根来自 `tools/AEAssist4.CombatRoutine.Training` 的 `Host/`；本工程只保留诗人包适配、场景、KPI 与 CLI。输出目录 `Output/Tools/BardAI.Trainer/`，引用 Core + Simulation + BardAI，禁止引用 Simulator。
 
 ## 目录结构
 
 - 世界推进、执行宿主与仓库根由 `AEAssist4.CombatRoutine.Training` 的 `Host/` 提供；本工程通过全局 using 使用。
-- `Commands/` — CLI 子命令实现类与 `CliOptions`。
+- `Commands/` — CLI 选项解析、episode / benchmark / KPI 子命令，以及 `ProcScriptLoader`（`--proc-script` 运气脚本装载）。
 - `Benchmark/` — FFLogs 重放、`ProcScript*` 与 `SequenceRotationHost`，只做重放不进 fitness。
 - `Dataset/` — 参考循环行形状与死亡/停手类型。
 - `DeathRecovery/` — 死亡恢复矩阵：boss × 死亡时点 × 目标数，评估恢复门禁与报告。
-- `Diagnostics/` — `p2-diag` 闭环复现与报告（读 labels + 既有模型，不训练）。
-- `Episode/` — episode 分区、套件、轨迹、配对统计；`TrainingPerturbation`（训练世界扰动，评估路径永不构造）。
+- `Episode/` — episode 分区、套件、轨迹、配对统计；`EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射成 `BardPolicyOptions`；`TrainingPerturbation` 只服务训练世界，评估路径不构造。
 - `Facts/` — 事件级保真度（`fidelity` 子命令与 runner）。
 - `Fflogs/` — FFLogs v2 网络通道与草稿；`ReferenceCadence` 是参考 GCD 中位数的唯一来源。
 - `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
-- `Learned/`、`LearnedCeiling/`、`LearnedLabels/` — 学习策略线的特征、标签括号判定与上限聚合（只读评估）。
-- `Pi0/` — π₀ 闭环：候选词表、违规监视、bootstrap 汇总与 `p2-diag` 用的单副本重放。
-- `Policy/` — 策略宿主谱系：即时威力贪心的复现（`GreedyReplicaRunner`，`eval greedy` 的对照基线）。
-- `RRead/` — `rread` 读数命令与比值统计。
-- `StateInjection/` — 前缀代价实验（`PrefixCostCommand`）：注入状态后重放，量同一决策的代价。
-- `TwoLayer/` — 两层架构闭环：L1 贪心执行层宿主（world → `BardStateProjector` → 精确即时收益）、单副本重放、`eval two-layer` 报告（schema `two-layer-v1`）、反事实 DAgger 训练（`two-layer-train`）与模型位策略评估（`--directive=model`）、`eval window-option`（研究命令，需 `--allow-research`：把某组 Release 位按到队伍窗口再放行的配对 ΔR 标定，schema `window-option-v1`；结论见 negative-results §101）；`BardTwoLayerRotationHost` 是**生产形状**的两层宿主（包 `BardTwoLayerResolver`，控制层与约束集由调用方共享），`eval two-layer-shadow`（schema `two-layer-shadow-v1`）用它跟旧链做影子对照。
+- `TwoLayer/` — 两层链路：`eval two-layer` 报告（schema `two-layer-v1`）、`two-layer-train` 的位策略拟合、单副本重放宿主，以及这条链专用的常量、确定性随机流、bootstrap 汇总、动作计数与动作 id 映射。
+- 根目录 — `Program`（CLI 分发）、`TrainingWorld`、`BardEpisodeRunner`、`EpisodeScenario(s)`、`HandwrittenBardRotation`、`PolicyRotationHost`、`AoeHandling*` 与 `SingleTargetScope`。
 
 ## 新职业复用边界
 
@@ -33,11 +28,11 @@
 
 | 层 | 内容 | 新职业处理 |
 |---|---|---|
-| 包适配 | `BardEpisodeRunner`、`PolicyRotationHost`、`HandwrittenBardRotation`、`TwoLayer/BardTwoLayerRotationHost` | 换成该职业的 rotation host 与状态投影 |
-| 场景 | `EpisodeScenario(s)`、`TrainingWorld`、`Learned*ScenarioGenerator`、`DeathScheduleFactory` | 按职业重写场景与分区 |
+| 包适配 | `BardEpisodeRunner`、`PolicyRotationHost`、`HandwrittenBardRotation` | 换成该职业的 rotation host 与状态投影 |
+| 场景 | `EpisodeScenario(s)`、`TrainingWorld`、`DeathScheduleFactory` | 按职业重写场景与分区 |
 | 指标 | `Kpi/**`、`Facts/FidelityThresholds`、`Kpi/Gate` | 复用采样/报告骨架，替换动作与状态口径 |
 | 数据 | `Fflogs/**`、`Dataset/**`、`Commands/ReferenceKpiCommand` | FFLogs 通道可复用，事件到职业语义的映射要重写 |
-| 命令 | `Commands/**`、`Diagnostics/**`、`Pi0/**`、`Policy/**` | CLI 骨架可抄，实验命令按职业删减 |
+| 命令 | `Commands/**`、`TwoLayer/**` | CLI 骨架可抄，两层链路按职业重接 |
 
 再往下拆的收益已经很低：`EpisodeSuite`/`LeadTimeAnalyzer`/`TrainingPerturbation` 都直接依赖 `BardState`/`BardActions`，抽成接口只会把职业类型塞进公共层。新职业训练器应以本工程为模板复制命令与场景，而不是追求一个能配置出任意职业的通用训练器。
 
@@ -56,7 +51,7 @@
     - 直伤 `SourceId` 记录动作 ID；DoT 记录状态 ID（`1200`/`1201`）；汇总必须保留未配对列表。
     - 自比自控制臂传 `bossActorId: 0`；多目标按 actor 路由至主目标、`boss2` 与小怪槽（三格）。
     - 匹配锚定施法时刻（`DamageAnchorMs = 2000`）；buff 止边综合考量时长与绝对时刻。
-11. **不支持的开关**：`--plans`、`--dot-pricing`、`--policy` 等传入即抛 `NotSupportedException`，负结果与读数详见 `docs/ai-acr/negative-results.md`。
+11. **不支持的开关**：`--plans`、`--dot-pricing`、`--policy`、`--verify`、`--regret` 等传入即退出码 2；负结果与读数详见 `docs/ai-acr/negative-results.md`。
 
 ## 常用命令与关键参数
 
@@ -66,7 +61,6 @@ dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- death-recovery
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight=lindwurm
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer --allow-research
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll two-layer-train --teacher=g1 --sets=reference,reference-101 --copies=5
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-shadow --allow-research
 ```
 
 - `death-recovery`：3 boss × 8 死亡时点 × 1/2 目标。五档真实门禁：① `death-edge`（死亡/复活各 1 次）；② `recovery-incomplete`；③ `recovery-over-budget`（120s 预算内完成）；④ `burst-held`（爆发锁释放）；⑤ `reopened-burst`（`BurstJustOpened` 时 `reopenedBurst == 0`）。30s post/baseline 比值与 `recoveryGcds` 仅为诊断信息，不构成门禁。

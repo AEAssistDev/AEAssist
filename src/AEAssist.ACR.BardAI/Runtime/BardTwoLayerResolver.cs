@@ -155,7 +155,7 @@ public sealed class BardTwoLayerResolver
     // 当帧的起手期望落点（目标拍 + 当前拍）；没有起手时是 `BardOpenerGate.None`。
     private BardOpenerGate _openerGate;
 
-    // 本帧宿主是否处在预拉窗（倒计时在跑且还没进战斗），见 `BeforePull`。
+    // 本帧宿主是否处在预拉窗（倒计时在跑且还没进战斗）。
     private bool _prePullWindow;
 
     // 本帧倒计时还剩多少毫秒（不在倒计时里时是 `long.MinValue`）。
@@ -615,7 +615,7 @@ public sealed class BardTwoLayerResolver
             SyncControl(context);
 
         // 安全冗余同期同步：`-1` 表示还没同步过，首帧取配置快照；之后每帧跟随设置项。
-        // 只在值变了时写（这个字段会被 `MustRefresh` 每格读一次）。
+        // 只在值变了时写（这个字段每格被安全层读一次）。
         if (_ironJawsSafetyMs < 0)
             _ironJawsSafetyMs = config.IronJawsSafetyMs;
         if (context is not null)
@@ -750,14 +750,8 @@ public sealed class BardTwoLayerResolver
     private static bool IsPrePullWindow(in ICombatFrame frame) =>
         frame.ExecutionWindow.PrePullOpenMs is not null;
 
-    // 开怪之前的整段（倒计时还在走，含归零那一格）：用**帧**判而不是用投影出来的 `InCountdown`。
-    //
-    // 两者的差别就在归零那一格：`InCountdown` 要求 `CountdownRemainingMs >= 0`，归零当帧它已经是 false，
-    // 而宿主这一格仍然是"没进战斗"——用投影判会让归零当帧放出零威力的歌/爆发开关（白开）。
-    // `PrePullOpenMs` 正好把整段盖住（它只在"没进战斗且倒计时在跑"时非空）。
-    private bool BeforePull => _prePullWindow;
-
-    // "还早"：倒计时严格大于 0。归零那一格已经算开怪，歌与爆发开关这时可以交。
+    // "还早"：倒计时严格大于 0。用帧上的预拉窗判而不是投影的 `InCountdown`，
+    // 因为归零当帧 `InCountdown` 已经是 false，而宿主仍算"没进战斗"。
     private bool BeforePullInstant => _prePullWindow && _countdownRemainingMs > 0;
 
     private void SyncControl(ICallbackContext context) =>

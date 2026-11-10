@@ -51,18 +51,7 @@ public sealed class BardRecoveryController
     private long _recoveryCompletedAtMs = NeverMs;
     private long _dotGuardUntilMs = NeverMs;
 
-    /// <summary>
-    /// 复活后那条 DoT 重上门关掉的时刻（`NeverMs` = 没在恢复）。
-    ///
-    /// <para>
-    /// 暴露它的唯一理由是**把它变成规划约束**：这条门若只活在 lane 的
-    /// `BlocksDotAfterResurrection` 里，"lane 拒了"没有
-    /// 第二个决策者接手。实测（死亡 10 000–18 000 的恢复场景）：方案首步是伶牙俐齿，
-    /// lane 以 `dot-guard` 拒、GCD lane 当帧静默，**复活后整整 10 秒零 GCD**（第一发在 28 000）。
-    /// 写进 `PlanConstraintSet` 之后，内核自己就不会再提这一发——
-    /// "恢复限制进入合法性，选招仍归唯一 owner"。
-    /// </para>
-    /// </summary>
+    /// <summary>复活后 DoT 重上门关掉的时刻（`NeverMs` = 没在恢复），交给约束层转成合法性窗口。</summary>
     public long DotGuardUntilMs => _dotGuardUntilMs;
 
     // 恢复计数的去重：`RecordGcd` 会同时被决策与执行历史各喂一次，同一发的时间差不到 1.5 秒。
@@ -363,22 +352,6 @@ public sealed class BardRecoveryController
     /// <summary>刚开完爆发就死的恢复门：到下一个 120 秒周期之前，三件开关一件都不许交。</summary>
     public bool HeldBurstSwitch(BardAction action) => _holdBurstUntilNextWindow && IsBurstSwitch(action);
 
-    /// <summary>
-    /// 复活后的 10 秒里，已经在目标身上的 DoT 不重上。只 mask 单条 DoT 与"两条都在"的伶牙俐齿；
-    /// 缺哪条仍然可以补哪条。
-    /// </summary>
-    public bool BlocksDotAfterResurrection(BardAction action, in BardTarget target, long elapsedMs)
-    {
-        if (_dotGuardUntilMs == NeverMs || !target.IsValid || elapsedMs >= _dotGuardUntilMs)
-            return false;
-        return action switch
-        {
-            BardAction.CausticBite => target.HasCaustic,
-            BardAction.Stormbite => target.HasStorm,
-            BardAction.IronJaws => target.HasCaustic && target.HasStorm,
-            _ => false,
-        };
-    }
 }
 
 /// <summary>

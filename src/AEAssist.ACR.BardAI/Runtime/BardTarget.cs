@@ -1,10 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
 
-using AEAssist.ACR.BardAI.Runtime;
-using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
-
 namespace AEAssist.ACR.BardAI.Runtime;
 
 /// <summary>
@@ -39,9 +34,6 @@ public readonly record struct BardTarget(
 
     /// <summary>这个槽位真有一个可攻击目标。</summary>
     public bool IsValid => ObjectId != 0 && IsPresent;
-
-    /// <summary>这个目标此刻能不能作为敌对动作的目标。</summary>
-    public bool IsAttackable => IsValid && IsTargetable;
 
     public bool HasCaustic => CausticRemainingMs > 0;
 

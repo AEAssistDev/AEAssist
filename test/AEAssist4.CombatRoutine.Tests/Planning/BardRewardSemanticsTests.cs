@@ -504,9 +504,8 @@ public sealed class BardRewardTests
     /// 发动率增益（战斗之声 141 / 放浪神的小步舞曲 2216 / 军神的赞美歌 2218）必须真的进奖励路径。
     /// </summary>
     /// <remarks>
-    /// 这条与 `BardRateModifierParityTests` 成对：那条只验表对不对，把 `MultiplierAt` 从
-    /// `DirectRewardOf` 里摘掉时它照样全绿——表是对的、没人用。§32 / §33 / 第六段
-    /// 已踩过三次同一个陷阱，所以这里判的是 `TransitionReward` 上的绝对值。
+    /// 这条与 `BardRateModifierParityTests` 成对：那条只验表对不对，这里判的是
+    /// `TransitionReward` 上的绝对值，确保增益真的进了奖励路径。
     ///
     /// 取 3 000 毫秒：支援窗是 `[5 s, 25 s)`，窗外系数恒 1.0，手算的威力可以直接比。
     /// </remarks>

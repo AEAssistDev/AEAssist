@@ -35,8 +35,8 @@ internal static class KpiCommand
             ? KpiGateThresholdsFile.Load(options.ThresholdsPath)
             : null;
 
-        var procScript = GenomeLoader.LoadProcScript(options);
-        GenomeLoader.ReportProcScript(options, procScript);
+        var procScript = ProcScriptLoader.LoadProcScript(options);
+        ProcScriptLoader.ReportProcScript(options, procScript);
 
         // 允许 KPI 直接量一份候选 L2 模型：不用先替换嵌入资源再重编译。
         // 不给 --model 时 Net = null，仍用包里嵌入的那份（与生产一致）。
@@ -49,7 +49,7 @@ internal static class KpiCommand
             Console.WriteLine($"model={RepositoryPath.Display(resolved)}");
         }
 
-        var episode = GenomeLoader.WithProcScript(options.Episode, procScript) with { CollectKpi = true };
+        var episode = ProcScriptLoader.WithProcScript(options.Episode, procScript) with { CollectKpi = true };
         // `--suite` 与 `eval` 共用同一份场次映射；不给时按场景/限制参数走 `ResolveScenarios`。
         var scenarios = options.SuiteName is { } suiteName
             ? EvalCommand.ResolveSuite(options, suiteName)

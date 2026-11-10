@@ -5,8 +5,6 @@ using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
-using AEAssist4.BardAI.Trainer.Pi0;
-using AEAssist4.BardAI.Trainer.Policy;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer.TwoLayer;
@@ -81,7 +79,7 @@ internal static class TwoLayerTrainCommand
     {
         ArgumentNullException.ThrowIfNull(args);
         // 默认只用训练集；留出集必须显式 --sets 传入，且会在报告里标 HeldOutInTraining。
-        var sets = LearnedPolicyConstants.TrainSets.ToArray();
+        var sets = TwoLayerConstants.TrainSets.ToArray();
         int copies = 1;
         int probes = 2;
         int hold = 4;
@@ -160,7 +158,7 @@ internal static class TwoLayerTrainCommand
         Directory.CreateDirectory(Path.GetDirectoryName(modelPath)!);
         Directory.CreateDirectory(Path.GetDirectoryName(datasetPath)!);
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
-        var dataRoot = RepositoryPath.Resolve(PrefixCostCommand.DefaultDataRoot);
+        var dataRoot = RepositoryPath.Resolve(TwoLayerConstants.DataRoot);
 
         var parses = new List<(string Set, FflogsReferenceSequence Parse)>();
         foreach (var set in sets)
@@ -176,9 +174,9 @@ internal static class TwoLayerTrainCommand
                 parses.Add((set, parse));
         }
 
-        var heldOutInTraining = sets.Contains(LearnedPolicyConstants.HeldOutSet, StringComparer.Ordinal);
+        var heldOutInTraining = sets.Contains(TwoLayerConstants.HeldOutSet, StringComparer.Ordinal);
         if (heldOutInTraining)
-            Console.Error.WriteLine($"warning: held-out set '{LearnedPolicyConstants.HeldOutSet}' is in the training sets; eval on it is no longer held out.");
+            Console.Error.WriteLine($"warning: held-out set '{TwoLayerConstants.HeldOutSet}' is in the training sets; eval on it is no longer held out.");
         var usedSets = parses
             .GroupBy(entry => entry.Set, StringComparer.Ordinal)
             .Select(group => new DirectiveTrainSet(group.Key, group.Select(entry => entry.Parse.Rank).ToArray()))

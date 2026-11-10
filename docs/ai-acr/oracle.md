@@ -1,4 +1,6 @@
-﻿> 回答什么问题 / 读者 / 不回答什么：本文件回答「150 秒无轴单体木桩的最优解怎么算、现在算到了什么程度、离 2% 的模型门还差什么」；读者是维护 `tools/AEAssist4.BardAI.Trainer/Oracle/**` 与准备做 L2 重训的人；不回答 KPI 口径（见 [../contracts/brd-kpi-v1.md](../contracts/brd-kpi-v1.md)）与逐技能覆盖率（见 [evaluation.md](evaluation.md)）。
+﻿> 回答什么问题 / 读者 / 不回答什么：本文件记录「150 秒无轴单体木桩的最优解」这条研究方向的方法、读数与关闭理由；读者是准备提新方案的人。不回答 KPI 口径（见 [../contracts/brd-kpi-v1.md](../contracts/brd-kpi-v1.md)）与逐技能覆盖率（见 [evaluation.md](evaluation.md)）。
+
+> **该方向已关闭，命令与实现均已下线**：`oracle` 子命令、`Oracle/` 目录与 `BardPlanningKernel.pruneCandidateDomain` 都不在当前代码中；本文只保留结论与读数，不要照它跑命令。负结果登记见 [negative-results.md](negative-results.md)。
 
 # 木桩最优解（oracle）
 
@@ -17,7 +19,7 @@ dotnet run --project tools/AEAssist4.BardAI.Trainer -c Debug -p:Platform=x64 -- 
 dotnet run --project tools/AEAssist4.BardAI.Trainer -c Debug -p:Platform=x64 -- oracle --allow-research --script
 ```
 
-`--script` 走第二条路：**按技能优先级直接排**（`Oracle/BardOracleScript.cs`），不搜索、不训练。GCD 车道按绝峰/爆裂/共鸣/终章/proc/DoT 维持/填充，编织车道按团辅→纷乱→完美音调→鹰眼→碎心→箭雨→侧风；两条车道的就绪判定一律问内核，不另写规则。它的价值是**可审计**：每一发都能指着一条优先级说明，而束搜索的取舍目前还依赖手写存量项。
+`--script` 当时走第二条路：**按技能优先级直接排**（`Oracle/BardOracleScript.cs`，现已下线），不搜索、不训练。GCD 车道按绝峰/爆裂/共鸣/终章/proc/DoT 维持/填充，编织车道按团辅→纷乱→完美音调→鹰眼→碎心→箭雨→侧风；两条车道的就绪判定一律问内核，不另写规则。它的价值是**可审计**：每一发都能指着一条优先级说明，而束搜索的取舍目前还依赖手写存量项。
 
 
 ## 为什么需要「关掉剪枝」

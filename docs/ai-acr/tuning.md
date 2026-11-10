@@ -14,7 +14,7 @@
 | 产物 | `src/AEAssist.ACR.BardAI/Resources/directive-policy.txt`（嵌入包，SHA256 `856D4BFF…`，与 `artifacts/two-layer/directive-policy-imitation2.txt` 逐字节相同） |
 | 格式 | 纯文本：`directive-net-v1` / `55 12` / 每行 `bias w0..w54`；`DirectiveNet.Serialize` 与 `TryParse` 逐位往返 |
 
-`two-layer-train` 默认训练集是 `LearnedPolicyConstants.TrainSets`（reference、reference-101），留出集 reference-102 必须显式传入，传入时报告 `HeldOutInTraining=true` 并在 stderr 告警。报告写 `Sets`（集合与 parse 排名）、`FeatureLength`/`FeatureHash`、`ModelHash`/`DatasetHash`（SHA256，与 `Get-FileHash` 同口径）。入包模型是 imitation2 产物，其训练集由数据集分段时长核对为 reference + reference-101 各 5 拷贝；按当前代码重训哈希已不同（见 [window-hold-plan.md](window-hold-plan.md) §1 第 6 条）。
+`two-layer-train` 默认训练集是 `TwoLayerConstants.TrainSets`（reference、reference-101），留出集 reference-102 必须显式传入，传入时报告 `HeldOutInTraining=true` 并在 stderr 告警。报告写 `Sets`（集合与 parse 排名）、`FeatureLength`/`FeatureHash`、`ModelHash`/`DatasetHash`（SHA256，与 `Get-FileHash` 同口径）。入包模型是 imitation2 产物，其训练集由数据集分段时长核对为 reference + reference-101 各 5 拷贝；按当前代码重训哈希已不同（见 [window-hold-plan.md](window-hold-plan.md) §1 第 6 条）。
 
 训练命令（两种教师）：
 
@@ -36,7 +36,6 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll two-layer-train 
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer --allow-research
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer --directive=g1 --allow-research   # 参考教师上限
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer --directive=g2 --allow-research   # 坐标搜索上界
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-shadow --allow-research           # 与影子实现对照
 ```
 
 **反事实 DAgger 目前是负结果**：热启动（种子 = G1 蒸馏的 0.9681）后逐轮退化到 0.80–0.88，降 lr、加 epoch、拉长 H 都只是让退化变慢。原因是 30 条样本里没有"何时该开"的正例——探针看到的 ΔR 全是"这几位别开"。已加 keep-best 守卫（每轮存轮首模型，轮末实测更好才替换，最终落盘最好那一版），但口径本身没修好。读数与口径见 [negative-results.md](negative-results.md)。
@@ -67,7 +66,6 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer-s
 |---|---|---|
 | 噪声线 | 同一份 `Selection` 上 < 0.3 % 不作结论 | [readings.md](readings.md) 的测量噪声 |
 | 两层 R | `eval two-layer` 的 held-out 中位 ≥ 基线（R = 1.0）；当前 5 副本 **1.0411**（均值 1.0434、单侧下界 1.0295） | [readings.md](readings.md) |
-| 影子对照 | 两链 GCD 发数相对差 ≤ 5 %、DoT 威力相对差 ≤ 5 % | `eval two-layer-shadow`（schema `two-layer-shadow-v1`） |
 | 端到端 | `--ai-run` 六阶段全过（含关爆发 / 关 DoT / 禁用名单 / 定时抑制恢复 / 倒计时预拉） | `test/AEAssist4.Simulator/AiRunCheck.cs` |
 | 结构 | `dotUptime ≥ 95 %`、`ControlViolations = 0` | `tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs` |
 | 安全层 | `death-recovery` 全格通过；DoT 断档事件 = 0；不看 aggregate | [recovery.md](recovery.md) |

@@ -56,12 +56,12 @@ internal static class EvalCommand
     internal static int Eval(CliOptions options)
     {
         // 手写对照组不需要权重；AI 路径必须有。
-        var procScript = GenomeLoader.LoadProcScript(options);
+        var procScript = ProcScriptLoader.LoadProcScript(options);
         if (options.SuiteName is { } suiteName)
             return Suite(options, suiteName, procScript);
 
-        GenomeLoader.ReportProcScript(options, procScript);
-        var episode = GenomeLoader.WithProcScript(options.Episode, procScript);
+        ProcScriptLoader.ReportProcScript(options, procScript);
+        var episode = ProcScriptLoader.WithProcScript(options.Episode, procScript);
         var scenarios = options.ResolveScenarios(allWhenUnspecified: true);
         var total = 0d;
         var runs = 0;
@@ -127,9 +127,9 @@ internal static class EvalCommand
     private static int Suite(CliOptions options, string suiteName, SimulatedProcScript? procScript)
     {
         var scenarios = ResolveSuite(options, suiteName);
-        var episode = GenomeLoader.WithProcScript(options.Episode, procScript);
+        var episode = ProcScriptLoader.WithProcScript(options.Episode, procScript);
         Console.WriteLine($"suite={suiteName} schedules={scenarios.Length}"
-                          + GenomeLoader.DescribeProcScript(options, procScript));
+                          + ProcScriptLoader.DescribeProcScript(options, procScript));
 
         // 场景之间互相独立：并行跑，结果按原下标放回（打印顺序、聚合顺序都不变）。
         var workers = EpisodeScenarioWorkers(options);

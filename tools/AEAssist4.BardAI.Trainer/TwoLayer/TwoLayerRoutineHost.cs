@@ -4,7 +4,6 @@ using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
-using AEAssist4.BardAI.Trainer.Pi0;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
@@ -171,7 +170,7 @@ public sealed class TwoLayerRoutineHost : IRotationCallbackHost
             _fireSubmissions[group] = _fireSubmissions.GetValueOrDefault(group) + 1;
         }
 
-        if (Pi0Candidates.TryGameId(choice.Catalog, out var gameId))
+        if (BardGameIds.TryGameId(choice.Catalog, out var gameId))
         {
             _castsByGameId[gameId] = _castsByGameId.GetValueOrDefault(gameId) + 1;
             _decisionLog.Add((_world.MonotonicTimeMs, gameId, _world.SoulVoice, _world.Repertoire));

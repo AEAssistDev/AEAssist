@@ -109,22 +109,6 @@ public static class BardDotValuation
     // 上面三个函数保持等价威力口径不变：观测定价与它们的单测都钉着这条通道。
 
     /// <summary>
-    /// 这条 DoT 还剩几跳，**按世界的口径**（伤害通道用）：`floor(remaining / 3000)` 夹到 0..15。
-    /// 与 <see cref="TicksLeft"/> 的 `ceil` 差一跳，差别来自**世界 DoT 跳数的相位**：世界的跳数走目标身上
-    /// 一条全局 3 秒时钟（`SimulatedCombatWorld.Damage.cs:108` 的 `DotTicksLeft`），所以"还剩几跳"取决于
-    /// `remaining` 落在两个整秒之间的哪里，而这一点模型**观测不到**（`BardState` 里没有相位）。`ceil` 与
-    /// `floor` 正是相位不确定区间的两个端点：`ceil` 是上界（W1 等价威力口径，宁可贵一点、倾向刷新）；
-    /// 本函数是下界，也**恰好是相位 0 时世界的规则**，所以伤害通道用它——一致性测试把世界相位钉在 0，
-    /// 这一项逐位可对账。真实相位下最多差 1 跳（一条 DoT 满覆盖的 1/15），这是已知残差。
-    /// </summary>
-    public static int TicksLeftForDamage(long remainingMs, int maxTicks = DotFullTicks)
-    {
-        if (remainingMs <= 0 || maxTicks <= 0)
-            return 0;
-        return (int)Math.Clamp(remainingMs / DotTickMs, 0, Math.Clamp(maxTicks, 0, DotFullTicks));
-    }
-
-    /// <summary>
     /// 刷新这两条 DoT 带来的**边际伤害**（伤害单位 = 威力 × 增伤倍率）：
     /// <code>
     /// Δ = Σ_在场的 DoT  单跳威力 × (15 × M_now − n × M_old)

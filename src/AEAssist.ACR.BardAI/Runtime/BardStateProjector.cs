@@ -254,8 +254,7 @@ public sealed class BardStateProjector
         state.InBurstWindow = declaredBurst ?? BardBurstWindow.IsOpen(in state);
         state.BurstWindowKnown = true;
 
-        // **终局爆发**：主目标预计 20 秒内死亡（或血量 5 % 以下）时开闸，攒着的资源尽快花。
-        // `FinalEncounter` 由上层决定（多首领副本只有最后一场才允许），这里只做"快死了"的推断。
+        // **终局爆发**：主目标快死时开闸，攒着的资源尽快花；判据在 `BardFinalBurst`。
         state.InFinalBurst = facts.InFinalBurst;
 
         // **歌轴的周期**：三首歌合计最多 135 秒，而相邻爆发窗的起点间隔可以是 120 / 130 / 140 秒。

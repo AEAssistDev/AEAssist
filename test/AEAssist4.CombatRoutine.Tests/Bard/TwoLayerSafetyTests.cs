@@ -84,7 +84,7 @@ public sealed class TwoLayerSafetyTests
     /// 军神期间两条 DoT 快断时，安全层把这一格改判成伶牙俐齿，并记一次改判。
     ///
     /// <para>
-    /// 判据在 `BardSafetyPolicy.MustRefresh(in BardState, safetyMs)`：不是"伶牙俐齿收益高"，
+    /// 判据在 `BardSafetyPolicy.TryGetForcedRefresh`：不是"伶牙俐齿收益高"，
     /// 而是"再晚就补不到原来那份"。所以这里钉的是改判本身——关掉冗余（0）时改判计数必须为 0，
     /// 否则一个"永远优先伶牙俐齿"的实现也能让前一句通过。
     /// </para>

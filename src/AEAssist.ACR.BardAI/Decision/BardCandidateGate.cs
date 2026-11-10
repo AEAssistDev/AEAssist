@@ -4,22 +4,10 @@ using AEAssist4.CombatRoutine.Contracts;
 
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist.ACR.BardAI.Decision;
 
-/// <summary>
-/// 候选资格与目标投影。**只回答候选资格 / 目标投影，不改估值、不写跨帧状态**：这里没有字段、
-/// 不读时钟、不碰 <see cref="BardPolicy"/> 的实例状态；帧事实与玩家控制都按参数传入。
-/// <list type="bullet">
-/// <item>候选资格：<see cref="AllowedByKnowledge"/>（`Ready` + 玩家控制 + DoT 黑名单）、
-/// <see cref="ActionInRange"/>、<see cref="IsDotAction"/>、<see cref="RequiredDotTicks"/>；</item>
-/// <item>目标投影：<see cref="PickSecondaryTarget"/> 挑第二个焦点，<see cref="ProjectTargetState"/>
-/// 把一帧状态换成"以这个目标为准"的那一份。</item>
-/// </list>
-/// 打分在 `BardExpectedGain`，候选面输出在决策循环里。
-/// </summary>
+/// <summary>候选资格门：只回答"这一发能不能用"，不改估值、不写跨帧状态。</summary>
 internal static class BardCandidateGate
 {
     /// <summary>
@@ -74,53 +62,6 @@ internal static class BardCandidateGate
             ? PlanActionKind.Gcd
             : PlanActionKind.Ogcd;
         return !constraints.IsProhibited(atMs, (int)BardActions.Of(action).CanonicalId, kind, PlanTargetId.None);
-    }
-
-    // 第二个焦点的搜索只换“目标相关状态”：当前目标、两条 DoT、快照与寿命。资源/歌/proc/GCD
-    // 仍然是同一帧的事实，不能另造一份。
-    internal static BardState ProjectTargetState(in BardState state, in BardTarget target) => state with
-    {
-        CurrentTarget = target,
-        CausticRemainingMs = target.CausticRemainingMs,
-        StormRemainingMs = target.StormRemainingMs,
-        CausticSnapshotMultiplier = target.CausticSnapshotMultiplier,
-        StormSnapshotMultiplier = target.StormSnapshotMultiplier,
-    };
-
-    internal static int RequiredDotTicks(BardAction action) => action switch
-    {
-        BardAction.CausticBite => 4,
-        BardAction.Stormbite => 5,
-        _ => 0,
-    };
-
-    internal static BardTarget? PickSecondaryTarget(in BardState state)
-    {
-        if (state.FocusTargetCount < 2)
-            return null;
-        for (var index = 0; index < 2; index++)
-        {
-            var candidate = index == 0 ? state.FocusTargetA : state.FocusTargetB;
-            if (!candidate.IsAttackable
-                || candidate.IsDotBlacklisted
-                || candidate.ObjectId == state.CurrentTarget.ObjectId)
-                continue;
-            return candidate;
-        }
-
-        return null;
-    }
-
-    // 射程读观测层的 `RangeYalms`（观测层是策略的实例字段，按参数显式传入）；判据顺序与内联版逐字一致。
-    internal static bool ActionInRange(BardAction action, in BardTarget target, BardObservation observation)
-    {
-        ref readonly var def = ref BardActions.Of(action);
-        if (def.Target != ActionTargetCompatibility.Hostile)
-            return true;
-        var range = observation.View(action).RangeYalms;
-        if (range is not { } maxRange || target.DistanceYalms is not { } distance)
-            return true;
-        return distance <= maxRange;
     }
 
     internal static bool IsDotAction(BardAction action)

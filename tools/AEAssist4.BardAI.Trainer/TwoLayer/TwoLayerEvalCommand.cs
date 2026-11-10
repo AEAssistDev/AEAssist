@@ -7,8 +7,6 @@ using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
-using AEAssist4.BardAI.Trainer.Pi0;
-using AEAssist4.BardAI.Trainer.Policy;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer.TwoLayer;
@@ -62,7 +60,7 @@ internal static class TwoLayerEvalCommand
 
         var outPath = RepositoryPath.Resolve(options.OutputPath, DefaultReportPath);
         Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
-        var dataRoot = RepositoryPath.Resolve(PrefixCostCommand.DefaultDataRoot);
+        var dataRoot = RepositoryPath.Resolve(TwoLayerConstants.DataRoot);
 
         if (directiveMode is "g2")
         {
@@ -94,7 +92,7 @@ internal static class TwoLayerEvalCommand
             summaries.Add(Summarize(set, replicas));
         }
 
-        var heldOut = summaries.FirstOrDefault(s => s.Set == LearnedPolicyConstants.HeldOutSet);
+        var heldOut = summaries.FirstOrDefault(s => s.Set == TwoLayerConstants.HeldOutSet);
         IReadOnlyList<TwoLayerActionRow> table = heldOut is null ? new List<TwoLayerActionRow>() : ActionTable(heldOut.Replicas);
         var report = new TwoLayerEvalReport(
             Schema: "two-layer-v1",
@@ -106,8 +104,8 @@ internal static class TwoLayerEvalCommand
             L1: "GreedyExecutor：Fire 优先（组内按目录序号），其余取最大即时 Gain，并列按目录序号；oGCD 最优 ≤ 0 不织；填充 GCD 永不 Hold。",
             AoeMode: AoeHandlingScope.Current.ToString(),
             AoeNote: "AoE 按单体结算（SingleTargetUniform）；≥3 目标替换规则本次不生效（闭环 targets=1）。",
-            BootstrapResamples: LearnedPolicyConstants.BootstrapResamples,
-            BootstrapSeed: LearnedPolicyConstants.BootstrapSeed,
+            BootstrapResamples: TwoLayerConstants.BootstrapResamples,
+            BootstrapSeed: TwoLayerConstants.BootstrapSeed,
             Sets: summaries,
             HeldOutActionTable: table,
             Deviations: Deviations());
@@ -130,7 +128,7 @@ internal static class TwoLayerEvalCommand
     // 拆分参数：--sets / --copies 由本命令处理，其余原序交给 CliOptions。
     private static string[] SplitArgs(string[] args, out string[] sets, out int copies, out string directiveMode, out int segments, out int passes, out string? modelPath)
     {
-        sets = [LearnedPolicyConstants.HeldOutSet, .. LearnedPolicyConstants.TrainSets];
+        sets = [TwoLayerConstants.HeldOutSet, .. TwoLayerConstants.TrainSets];
         directiveMode = "g0";
         segments = 4;
         passes = 2;
@@ -210,7 +208,7 @@ internal static class TwoLayerEvalCommand
     private static TwoLayerSetSummary Summarize(string set, IReadOnlyList<TwoLayerReplicaReading> replicas)
     {
         var ratios = replicas.Where(r => r.Error is null && !double.IsNaN(r.Ratio)).Select(r => r.Ratio).ToList();
-        var summary = Pi0Bootstrap.Summarize(ratios, LearnedPolicyConstants.BootstrapSeed, LearnedPolicyConstants.BootstrapResamples);
+        var summary = RatioBootstrap.Summarize(ratios, TwoLayerConstants.BootstrapSeed, TwoLayerConstants.BootstrapResamples);
         return new TwoLayerSetSummary(
             set,
             replicas.Count,

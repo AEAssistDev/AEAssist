@@ -2,7 +2,6 @@ using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
-using AEAssist4.BardAI.Trainer.Policy;
 
 namespace AEAssist4.BardAI.Trainer.TwoLayer;
 
@@ -23,8 +22,8 @@ public sealed record TwoLayerReplicaReading(
     int DirectiveChanges,
     bool Completed,
     string? Error,
-    IReadOnlyList<GreedyActionTally> PolicyActions,
-    IReadOnlyList<GreedyActionTally> ReferenceActions,
+    IReadOnlyList<ActionTally> PolicyActions,
+    IReadOnlyList<ActionTally> ReferenceActions,
     // 三件自身爆发（猛者/战斗之声/光明神）同时在身的窗内，基础威力 ≥ 600 的 GCD 伤害次数（窗口对齐标签的数据源）。
     int BurstWindowGcds = 0,
     // 同一窗内、基础威力 ≥ 200 的 oGCD 伤害次数（KPI buff-covered-ogcds 的训练代理）。

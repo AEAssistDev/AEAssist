@@ -55,7 +55,7 @@ internal static class BenchmarkCommand
         // 显式运气：只作用于重放臂（"这些记录能复现多少"），AI 臂仍用它自己的内置节拍；
         // 报告里分开写，免得把"脚本让重放变好看"误读成"策略变强"。
         // 三种取值：derived（默认，逐 parse 从记录推）/ off（世界内置节拍 = P1 之前的行为）/ 显式 JSON 路径。
-        var procScriptMode = GenomeLoader.ResolveBenchmarkProcScriptMode(options.ProcScriptPath, out var procScriptPath);
+        var procScriptMode = ProcScriptLoader.ResolveBenchmarkProcScriptMode(options.ProcScriptPath, out var procScriptPath);
         var explicitScript = procScriptMode == BenchmarkProcScriptMode.File
             ? ProcScriptFile.Load(procScriptPath!)
             : null;

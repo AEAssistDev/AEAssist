@@ -2,7 +2,7 @@
 
 > 代码行号会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 现行形态：L1 精确收益贪心 + L2 十二位二值指挥。当下形状的入口是 [decision-path.md](decision-path.md)。负结果文档里描述束搜索、规划器桥、窗口规划与 oGCD 档位的段落是已排除方向，不描述当下代码。
+> 现行形态：L1 精确收益贪心 + L2 十二位二值指挥。当下形状的入口是 [decision-path.md](decision-path.md)。负结果文档里描述束搜索、规划器桥、窗口规划与 oGCD 档位的段落是已排除方向，不描述当下代码。带「历史归档」标记的文档只保留结论与读数，其中的命令与实现均已下线。
 
 
 # AI 诗人 ACR 文档索引
@@ -14,11 +14,9 @@
 | 你要做的事 | 先读 |
 |---|---|
 | 判断这一版打得好不好、缺口在哪 | [evaluation.md](evaluation.md) |
-| 看 2026-11-07 对比之后先修什么、怎么验收 | [window-hold-plan.md](window-hold-plan.md) |
 | 看彻底改造之后的形状（含训练器工程） | [target-architecture.md](target-architecture.md) |
 | 决定「这条规则要不要改成效用值、能不能学」 | [utility-model.md](utility-model.md) |
 | 跑长任务、想让它更快 | [performance.md](performance.md) |
-| 想省掉 MC/ceiling 的前缀重放 | [prefix-replay.md](prefix-replay.md) |
 | 改一帧决策、加一条判据 | [decision-path.md](decision-path.md) |
 | 查伤害 / DoT / 歌 / 开窗为什么这样算 | [valuation.md](valuation.md) |
 | 调参数、跑训练、判「是不是杠杆」 | [tuning.md](tuning.md) |
@@ -28,7 +26,6 @@
 | 抄一组当前读数 | [readings.md](readings.md) |
 | 决定「这条方向要不要再试」 | [negative-results.md](negative-results.md) |
 | 查「收口时还欠什么」 | [open-gaps.md](open-gaps.md) |
-| 算 150 秒木桩的最优解 / 查它为什么还不是上界 | [oracle.md](oracle.md) |
 | 第一次读这个包 | [overview.md](overview.md) |
 
 ## 文档
@@ -36,7 +33,7 @@
 | 文档 | 一句话职责 | 回答的问题 |
 |---|---|---|
 | [evaluation.md](evaluation.md) | 五条原则、逐项指标与门槛、可测性缺口 | 这版打得好不好、哪一项还没测 |
-| [window-hold-plan.md](window-hold-plan.md) | 2026-11-07 对比的根因、P0–P2 开发顺序、验收与状态 | 先修什么、怎么算修好 |
+| [window-hold-plan.md](window-hold-plan.md) | 历史归档：2026-11-07 对比的根因、P0–P2 顺序与收口结论 | 当时先修了什么、为什么收口 |
 | [target-architecture.md](target-architecture.md) | 目标态分层、工程拆分、构建期生成、训练器模块与命令 | 改造之后长什么样、数据怎么流 |
 | [utility-model.md](utility-model.md) | 规则的五类分诊、效用函数 `U = Exact + Π + V − Mask`、option 尺度、负结果的读法、不退化四道锁 | 哪条规则能改成效用值、哪一项能学、学坏了怎么退 |
 | [overview.md](overview.md) | 范围、非目标、一帧流程图、名词表 | 这个包做什么、不做啥、一帧里谁先谁后 |
@@ -47,11 +44,11 @@
 | [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
 | [performance.md](performance.md) | 墙钟账、已并行的位置、Debug/Release 差、GPU 为什么不做 | 时间花在哪、怎么让它更快 |
-| [prefix-replay.md](prefix-replay.md) | 前缀重放的现状、为什么不能只快照世界、两条可行路线 | MC/ceiling 的重放怎么省 |
+| [prefix-replay.md](prefix-replay.md) | 历史归档：前缀重放的结论与当时的成本读数（实现已下线） | 为什么不能只快照世界 |
 | [readings.md](readings.md) | 当前基线读数（一组） | 现在的分数是多少 |
 | [negative-results.md](negative-results.md) | 已排除方向 ADR | 哪些方向试过、为什么不再试 |
 | [open-gaps.md](open-gaps.md) | 未关闭缺口登记（审计产物） | 还欠什么、证据在哪、关掉要做什么 |
-| [oracle.md](oracle.md) | 150 秒木桩的束搜索上界、计时粒度、排序启发式与当前缺口 | 最优解算到哪了、为什么还不是上界 |
+| [oracle.md](oracle.md) | 历史归档：150 秒木桩束搜索的方法、读数与关闭理由（实现已下线） | 为什么这条方向不能当上界 |
 
 ## 单一出处
 
