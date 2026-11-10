@@ -272,9 +272,6 @@ public sealed class BardTwoLayerResolver
     /// <summary>当前生效的起手期望目标拍（1 起算）；0 = 没有起手期望。</summary>
     public byte OpenerTargetBurstGcd => _openerTargetBurstGcd < 0 ? (byte)0 : (byte)_openerTargetBurstGcd;
 
-    /// <summary>当帧的起手期望落点（诊断/测试读它）。</summary>
-    public BardOpenerGate OpenerGate => _openerGate;
-
     /// <summary>最近一次因防御硬性规则改判的次数（诊断：规则真的生效过几次）。</summary>
     public int DefensiveOverrides { get; private set; }
 

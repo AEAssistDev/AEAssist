@@ -131,7 +131,7 @@
 | 队友 buff 相位 | `Absent` | — | 结构性缺失 | 观测层算得出 `BardState.PartyBuffActive`，但 `PlannerState` **没有对应字段** | Valuation | 无 |
 | `Constraints` | `Derived`（内核构造参数 `BardPlanningKernel(constraints:)`） | — | 随构造给定 | 桥构造时传 null ⇒ 规划器看不见玩家控制 | Legality | `IsLegal` 的约束评估 |
 | `Obligations[]` | `Absent` | — | 结构性缺失 | 今天没有投影写入点 | Valuation | `BardEventSchedule`（读了但没有内容） |
-| `TimelineEvents[]` | `Absent` | — | **有消费者但没有生产者** | 桥从不填它 ⇒ "时间轴影响决策"在生产路径上不成立 | Legality | `BardEventSchedule`（`BardEventSchedule.cs:25`） |
+| `TimelineEvents[]` | `Absent` | — | **有消费者但没有生产者** | 桥从不填它 ⇒ "时间轴影响决策"在生产路径上不成立 | Legality | `BardEventSchedule`（`BardEventSchedule.cs:27`） |
 | `Phase` | `Absent` | — | 结构性缺失 | 没有投影写入点 | Valuation | — |
 
 **`TimelineEvents` 这一行的诚实之处**：`PlannerState.TimelineEvents` 确实有消费者

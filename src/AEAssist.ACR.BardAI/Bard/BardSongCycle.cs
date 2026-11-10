@@ -63,9 +63,6 @@ public static class BardSongCycle
     /// <summary>军神段的保底下限（毫秒）：算出来比它还短说明周期常量配错了，回退到 43/43/34。</summary>
     public const long MinArmysMs = 20_000;
 
-    /// <summary>保底方案：周期常量异常时用的手调值（43 / 43 / 34）。</summary>
-    public const long FallbackCutMs = 43_000;
-
     /// <summary>
     /// 从时间轴接受的最小/最大爆发周期（毫秒）：超出这个范围的"间隔"多半是漏了一条爆发窗，
     /// 拿来排歌轴会让三首歌排成一条错位的时间轴，所以宁可退回复唱周期。
@@ -80,19 +77,6 @@ public static class BardSongCycle
 
     /// <summary>贤者段长度：与放浪神同为团辅歌，同样让出 2 秒（43 秒）。</summary>
     public static long MagesCutMs => SongDurationMs - LeadMs;
-
-    /// <summary>
-    /// 军神段长度：**由周期剩多少推出来**（120 − 43 − 43 = 34 秒）。算出来越界（≤ <see cref="MinArmysMs"/>
-    /// 或 &gt; 歌自然时长）时回退到保底方案，不让一个错常量变成"军神唱 0 秒"。
-    /// </summary>
-    public static long ArmysCutMs
-    {
-        get
-        {
-            var remaining = CycleMs - WanderersCutMs - MagesCutMs;
-            return remaining is >= MinArmysMs and <= GeneratedFacts.SongDurationMs ? remaining : FallbackCutMs;
-        }
-    }
 
     /// <summary>
     /// 一个周期里三首各唱多久。<see cref="CycleMs"/> 是两个爆发窗起点的间隔：歌轴跟着它排，
@@ -127,14 +111,6 @@ public static class BardSongCycle
 
         /// <summary>这首歌的提前量（自然时长 − 该唱时长）；无歌返回 0。</summary>
         public long LeadOf(BardSong song) => song == BardSong.None ? 0 : SongDurationMs - DurationOf(song);
-
-        /// <summary>这首歌在周期里的起点；无歌返回 0。</summary>
-        public long OffsetOf(BardSong song) => song switch
-        {
-            BardSong.MagesBallad => WanderersMs,
-            BardSong.ArmysPaeon => WanderersMs + MagesMs,
-            _ => 0,
-        };
     }
 
     /// <summary>
@@ -208,38 +184,6 @@ public static class BardSongCycle
         BardSong.MagesBallad => BardSong.ArmysPaeon,
         _ => BardSong.WanderersMinuet,
     };
-
-    /// <summary>歌在一个周期里的起点偏移（毫秒）：放浪神从 0 开始；贤者接在放浪神切歌时长之后；
-    /// 军神接在前两段之后。只由切歌时长推出，不写死 43 / 34。</summary>
-    /// <param name="song">当前歌（<see cref="BardSong.None"/> 无周期位置，按 0）。</param>
-    /// <param name="cycleMs">爆发周期；0 = 不知道，按 120 秒。</param>
-    public static long CycleOffsetMs(BardSong song, long cycleMs = 0) => LayoutFor(cycleMs).OffsetOf(song);
-
-    /// <summary>
-    /// 距**下一次放浪神开始**还有多久（战斗毫秒）：即下一个放浪神爆发窗的兑现点。
-    ///
-    /// <para>
-    /// 位置 = <see cref="CycleOffsetMs"/> + 当前歌已唱时长，对周期取模；
-    /// 下一次放浪神在一个周期后的同一位置，所以返回 <c>周期 − 位置</c>。位置恰为 0（刚开始放浪神）时
-    /// 返回整整一个周期，即严格晚于当前，与 <c>BardEventSchedule</c> 的"严格晚于"同口径。
-    /// </para>
-    /// </summary>
-    /// <param name="song">当前歌。</param>
-    /// <param name="songElapsedMs">当前歌已唱时长（毫秒，负数按 0）。</param>
-    /// <param name="cycleMs">爆发周期；0 = 不知道，按 120 秒。</param>
-    /// <param name="msUntil">输出：距下一次放浪神开始的毫秒数（返回 <c>true</c> 时有效）。</param>
-    /// <returns>当前没有歌（<see cref="BardSong.None"/>）时返回 <c>false</c>，不编造位置。</returns>
-    public static bool TryMsUntilNextWanderers(BardSong song, long songElapsedMs, long cycleMs, out long msUntil)
-    {
-        msUntil = 0;
-        if (song == BardSong.None)
-            return false;
-
-        var layout = LayoutFor(cycleMs);
-        var position = (layout.OffsetOf(song) + Math.Max(0, songElapsedMs)) % layout.CycleMs;
-        msUntil = layout.CycleMs - position;
-        return true;
-    }
 
     /// <summary>
     /// 从时间轴的爆发时段推"两个爆发窗起点之间的间隔"；推不出来返回 <c>false</c>。

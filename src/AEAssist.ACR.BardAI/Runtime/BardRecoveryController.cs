@@ -65,9 +65,6 @@ public sealed class BardRecoveryController
     /// </summary>
     public long DotGuardUntilMs => _dotGuardUntilMs;
 
-    /// <summary>这条 DoT 重上门还在生效（`[复活时刻, DotGuardUntilMs)` 的右端点还没到）。</summary>
-    public bool DotGuardActiveAt(long nowMs) =>
-        _dotGuardUntilMs != NeverMs && nowMs < _dotGuardUntilMs;
     // 恢复计数的去重：`RecordGcd` 会同时被决策与执行历史各喂一次，同一发的时间差不到 1.5 秒。
     private long _resurrectedAtElapsedMs = NeverMs;
     private long _recoveryLastGcdAtMs = NeverMs;
@@ -255,32 +252,6 @@ public sealed class BardRecoveryController
         // 死亡期间可能又攒下了计划/搜索缓存；复活第一帧必须重新求值（由边沿当帧清）。
     }
 
-    /// <summary>
-    /// 恢复期补歌：只在"复活后、歌还没起"时生效，且尊重 `SongPlan.Off` 与手动禁用。
-    /// **按死前那首歌的下一首走，不跳歌**：死在军神时下一首是放浪神，而放浪神要等爆发窗；这期间宁可没歌，
-    /// 也不拿贤者/军神把位置占掉（用户 2026-10-24 的口径）。
-    /// </summary>
-    public bool TryRecoverSong(
-        in BardState state,
-        BardObservation observation,
-        BardControl control,
-        BardSongPlan songPlan,
-        out BardAction song)
-    {
-        song = default;
-        if (!_recoveryActive || songPlan == BardSongPlan.Off || state.Song != BardSong.None)
-            return false;
-        var next = NextSongInCycle(_deathSnapshot.Song);
-        if (RecoverySongShouldWait(in state, _deathSnapshot.Song)
-            || !IsRecoverySongReady(next, observation, control))
-        {
-            return false;
-        }
-
-        song = ToBardAction(next);
-        return true;
-    }
-
     // 歌的固定循环：放浪神 → 贤者 → 军神 → 放浪神。死亡时没有歌就从放浪神重新起。
     private static BardSong NextSongInCycle(BardSong song) => song switch
     {
@@ -326,66 +297,6 @@ public sealed class BardRecoveryController
         if (RecoverySongShouldWait(in state, _deathSnapshot.Song))
             return true;
         return !IsRecoverySongReady(NextSongInCycle(_deathSnapshot.Song), observation, control);
-    }
-
-    // 恢复期缺 DoT 的硬优先：只挑**活着、可选中、非黑名单**的焦点，缺哪条补哪条。
-    // 已经在身上的 DoT 仍由 `BlocksDotAfterResurrection` 挡住，不会无条件重上。
-    public bool TryRecoveryDot(
-        in BardState state,
-        BardObservation observation,
-        BardControl control,
-        out BardAction action,
-        out BardTarget target)
-    {
-        action = default;
-        target = default;
-        if (!_recoveryActive)
-            return false;
-        if (TryMissingDot(state.CurrentTarget, observation, control, out action, out target))
-            return true;
-        if (state.FocusTargetA.IsValid && state.FocusTargetA.ObjectId != state.CurrentTarget.ObjectId
-            && TryMissingDot(state.FocusTargetA, observation, control, out action, out target))
-        {
-            return true;
-        }
-
-        if (state.FocusTargetB.IsValid
-            && state.FocusTargetB.ObjectId != state.CurrentTarget.ObjectId
-            && state.FocusTargetB.ObjectId != state.FocusTargetA.ObjectId
-            && TryMissingDot(state.FocusTargetB, observation, control, out action, out target))
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool TryMissingDot(
-        in BardTarget candidate,
-        BardObservation observation,
-        BardControl control,
-        out BardAction action,
-        out BardTarget target)
-    {
-        action = default;
-        target = default;
-        if (!candidate.IsValid || !candidate.IsAttackable || candidate.IsDotBlacklisted)
-            return false;
-        action = !candidate.HasCaustic
-            ? BardAction.CausticBite
-            : !candidate.HasStorm
-                ? BardAction.Stormbite
-                : default;
-        if (action == default
-            || !observation.View(action).Ready
-            || control.IsBlocked(action)
-            || !BardCandidateGate.ActionInRange(action, in candidate, observation))
-        {
-            return false;
-        }
-
-        target = candidate;
-        return true;
     }
 
     // 恢复完成 = 歌在唱 + 当前焦点两条 DoT 都在。DoT 本来就不随玩家死亡消失，所以这两条

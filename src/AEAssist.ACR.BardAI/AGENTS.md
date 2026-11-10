@@ -35,7 +35,7 @@
 - `BardTimeline` = 机制窗口 + `FightEndMs`；时刻优先 `BardState.TimelineElapsedMs`。
 - 投影：`BardStateProjector.Project` 起点为 `BardPlanningKernel.EmptyUnknown`，字段清单与来源见 [`docs/contracts/brd-projection-v1.md`](../../docs/contracts/brd-projection-v1.md) 与 `BardProjectionMatrix.Rows`。
 - 目标：当前 + 最多两个 `focus`，寿命由 `TargetLifeEstimator` 估算；敌对动作对每个已用敌人各生成一条候选，收益按 `PlanEnemySlot.AoeCoverage` 乘群体覆盖数。
-- 死亡/复活：`BardRecoveryController` 识别死亡边沿，按死前相位重置与恢复，复活 10 秒内不重上已有 DoT，歌重起、资源重置；`BurstSwitchesHeld` 期间爆发开关被候选域剔除。
+- 死亡/复活：`BardRecoveryController` 识别死亡边沿，按死前相位重置与恢复，复活 10 秒内不重上已有 DoT，资源重置；`BurstSwitchesHeld` 期间爆发开关被候选域剔除。恢复期不自带选招：换歌与补 DoT 仍走 L1 的候选域，控制器只提供读数与三条硬规则（DoT 门、`RecoverySongDeferred`、120 秒预算）。
 - 伶牙俐齿安全：`BardSafetyPolicy.MustRefresh(in BardState, long)` 命中时 L1 直接改判成交出伶牙俐齿（不投票、加价也不行），设置值经 `ClampSafetyMs` 夹到 0–5 秒。
 - 防御类零威力 oGCD（行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 内丹 / 亲疏自行）：威力为 0，L1 的收益算术永远选不中，**完全不训练**，由 `BardDefensiveRules` 与命名命令两条来源改判——内丹按自身血量阈值（设置项 `defensive_hp`，30% 默认、10–90% 滑块），其余四件由副本轴上的 `command` 节点按时刻拉动（`BardControl.RequestDefensive` 三秒窗口，resolver 在候选域里认领）。
 - 预拉：倒计时窗口内（`ExecutionWindow.PrePullOpenMs` 非 null）交出的意图带 `prePull: true`；零威力动作（歌 / 爆发开关）开怪前不发。

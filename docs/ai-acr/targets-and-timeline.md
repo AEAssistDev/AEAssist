@@ -6,22 +6,22 @@
 
 # 目标模型
 
-`BardTarget` 是按帧重建的**值**，不是世界状态的第二份真值（`BardTarget.cs:5-13`）。
+`BardTarget` 是按帧重建的**值**，不是世界状态的第二份真值（`BardTarget.cs:10-18`）。
 
 | 字段 | 含义 | 出处 |
 |---|---|---|
-| `Id` / `ObjectId` / `DataId` | 时间轴稳定 id、运行期 object id、游戏 DataId | `BardTarget.cs:15-17` |
-| `Role` | 焦点或 AoE | `BardTarget.cs:18` |
-| `SpawnMs` / `DespawnMs` | 时间轴预计出现 / 消失时刻；`DespawnMs` 为 null = 打到战斗结束或没声明 | `BardTarget.cs:19-20` |
-| `HpPercent` | 当前 HP 百分比；null = 读不到 | `BardTarget.cs:21` |
-| `IsPresent` / `IsTargetable` | 是否在场、是否可选中（已含全局不可选中窗） | `BardTarget.cs:22-23` |
-| `IsDotBlacklisted` | 该 DataId 是否在 DoT 黑名单上 | `BardTarget.cs:24` |
-| `EstimatedRemainingLifeMs` | 预计还能活多久；null = 证据不足 | `BardTarget.cs:25` |
-| `TargetableRemainingMs` | 当前可选中段还剩多久；null = 不知道 | `BardTarget.cs:26` |
-| `Caustic/StormRemainingMs`、快照倍率 | 两条 DoT 的剩余与施加快照 | `BardTarget.cs:27-30` |
-| `DistanceYalms` | hitbox-aware 距离；null = 位置读不到 | `BardTarget.cs:32-33` |
+| `Id` / `ObjectId` / `DataId` | 时间轴稳定 id、运行期 object id、游戏 DataId | `BardTarget.cs:20-22` |
+| `Role` | 焦点或 AoE | `BardTarget.cs:23` |
+| `SpawnMs` / `DespawnMs` | 时间轴预计出现 / 消失时刻；`DespawnMs` 为 null = 打到战斗结束或没声明 | `BardTarget.cs:24-25` |
+| `HpPercent` | 当前 HP 百分比；null = 读不到 | `BardTarget.cs:26` |
+| `IsPresent` / `IsTargetable` | 是否在场、是否可选中（已含全局不可选中窗） | `BardTarget.cs:27-28` |
+| `IsDotBlacklisted` | 该 DataId 是否在 DoT 黑名单上 | `BardTarget.cs:29` |
+| `EstimatedRemainingLifeMs` | 预计还能活多久；null = 证据不足 | `BardTarget.cs:30` |
+| `TargetableRemainingMs` | 当前可选中段还剩多久；null = 不知道 | `BardTarget.cs:31` |
+| `Caustic/StormRemainingMs`、快照倍率 | 两条 DoT 的剩余与施加快照 | `BardTarget.cs:32-35` |
+| `DistanceYalms` | hitbox-aware 距离；null = 位置读不到 | `BardTarget.cs:37-38` |
 
-判定属性：`IsValid` 要求 `ObjectId != 0 && IsPresent`（`BardTarget.cs:35-36`）；`IsFocus`（`:38`）；`IsAttackable = IsValid && IsTargetable`（`:40-41`）；`HasCaustic` / `HasStorm`（`:43-45`）。
+判定属性：`IsValid` 要求 `ObjectId != 0 && IsPresent`（`BardTarget.cs:40-41`）；`IsAttackable = IsValid && IsTargetable`（`:43-44`）；`HasCaustic` / `HasStorm`（`:46-48`）。
 
 策略帧上的槽位：`CurrentTarget` / `FocusTargetA` / `FocusTargetB` / `FocusTargetCount`（`BardState.cs:72-84`）；`IsDead` 是反应式事实（`:92-96`）。
 

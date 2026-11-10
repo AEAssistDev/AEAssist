@@ -1281,19 +1281,6 @@ public sealed class BardPlanningKernel : IPlanningKernel
         BardRewardModel.TransitionReward(before, action, fromMs, toMs);
 
     /// <summary>
-    /// 同一笔收益的三段拆账：自身直伤 / DoT 跳伤 / 团队支援窗增量。
-    ///
-    /// <para>
-    /// 它是 <see cref="RewardOfTransition"/> 的**同一笔账**换个形状，不是另一个算子：
-    /// 三段之和逐位等于那个返回值（<c>BardRewardTests.TransitionRewardSplitAlwaysSumsToTheTotal</c> 守着）。
-    /// 独立出一个方法而不是改接口，是因为契约里的收益只有一个标量——
-    /// 拆账是**对账用的读数**，不该变成第二个"真实收益"让下游二选一。
-    /// </para>
-    /// </summary>
-    public PlanRewardSplit RewardSplitOfTransition(in PlannerState before, in PlanAction action, long fromMs, long toMs) =>
-        BardRewardModel.TransitionRewardSplit(before, action, fromMs, toMs);
-
-    /// <summary>
     /// 搜索区间剩余部分的收益。**算不出就是 <see cref="float.NaN"/>，不是 0。**
     ///
     /// <para>

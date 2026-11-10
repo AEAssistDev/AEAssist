@@ -63,41 +63,6 @@ public static class BardEventSchedule
         return true;
     }
 
-    /// <summary>
-    /// 收下某一时刻**全部**发生的事件，按 <see cref="PlanEventOrder"/> 的总序排好。
-    ///
-    /// <para>
-    /// 这是给观测用的（测试与诊断）：清单本身证明"这一刻确实有多类事件同时发生"，
-    /// 而内核只需要其中最早那一类（见 <see cref="TryResolve"/>）。
-    /// </para>
-    /// <para>
-    /// <b>缓冲不够时置 <paramref name="truncated"/>，而且丢的一定是总序尾部。</b>
-    /// 采用**按总序插入**：每收一个键就用
-    /// <see cref="PlanEventOrder.Compare(in PlanEventKey, in PlanEventKey)"/> 找到它该在的位置，
-    /// 把已收的后面几条挪一格；缓冲满时只有新键排在已有尾部之前才挤掉尾部，
-    /// 否则直接丢新键，确保留下来的总是总序最小的那些且保持有序。
-    /// </para>
-    /// </summary>
-    public static int CollectAt(
-        in PlannerState state,
-        long dueAtMs,
-        long horizonMs,
-        Span<PlanEventKey> destination,
-        out bool truncated)
-    {
-        var at = new Accumulator
-        {
-            NowMs = state.NowMs,
-            Earliest = PlannerClock.UnknownMs,
-            OnlyDueAt = dueAtMs,
-            Buffer = destination
-        };
-        Walk(state, horizonMs, ref at);
-
-        truncated = at.Truncated;
-        return at.Written;
-    }
-
     private static long FindEarliest(in PlannerState state, long horizonMs)
     {
         var at = new Accumulator
@@ -281,9 +246,6 @@ public static class BardEventSchedule
         public PlanEventKind EarliestKind;
         public int EarliestSourceOrdinal;
         public bool HasEarliestKind;
-        public Span<PlanEventKey> Buffer;
-        public int Written;
-        public bool Truncated;
 
         public void Offer(long dueAtMs, PlanEventKind kind, int sourceOrdinal)
         {
@@ -306,51 +268,6 @@ public static class BardEventSchedule
                 EarliestSourceOrdinal = sourceOrdinal;
                 HasEarliestKind = true;
             }
-
-            if (Buffer.IsEmpty)
-                return;
-
-            // **按总序插入，而不是"填满再排"。**
-            //
-            // 先 Append、最后一次性 `Sort` 会让缓冲满时丢掉"最后被走到的那几条"，
-            // 而文档却说"截断只丢尾部"——两条不是一回事，诊断清单因此可能丢掉最早的键。
-            // 插入法让"留下来的最小"与"留下来的有序"变成同一条不变式，且不依赖填充顺序。
-            var key = PlanEventOrder.Key(dueAtMs, kind, sourceOrdinal);
-            if (Written < Buffer.Length)
-            {
-                var at = FirstIndexNotPreceding(Buffer[..Written], key);
-                for (var move = Written; move > at; move--)
-                    Buffer[move] = Buffer[move - 1];
-                Buffer[at] = key;
-                Written++;
-                return;
-            }
-
-            // 满了：只有严格排在当前尾部之前才值得挤进去，否则新键比已有的都靠后，直接丢。
-            Truncated = true;
-            if (PlanEventOrder.Compare(key, Buffer[Written - 1]) >= 0)
-                return;
-
-            var position = FirstIndexNotPreceding(Buffer[..Written], key);
-            for (var move = Written - 1; move > position; move--)
-                Buffer[move] = Buffer[move - 1];
-            Buffer[position] = key;
-        }
-
-        /// <summary>
-        /// 第一个**不排在 <paramref name="key"/> 之前**的已收位置（即插入点）。
-        ///
-        /// <para>
-        /// 用 <see cref="PlanEventOrder.Compare(in PlanEventKey, in PlanEventKey)"/> 而不是自己比三元组：
-        /// 总序的唯一出处是 <see cref="PlanEventOrder"/>，这里再写一遍就是第二份契约。
-        /// </para>
-        /// </summary>
-        private static int FirstIndexNotPreceding(ReadOnlySpan<PlanEventKey> written, PlanEventKey key)
-        {
-            var index = 0;
-            while (index < written.Length && PlanEventOrder.Compare(written[index], key) < 0)
-                index++;
-            return index;
         }
     }
 

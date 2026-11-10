@@ -61,7 +61,7 @@
 | 灵魂之声（Soul Voice） | 量谱资源；绝峰箭 / 爆裂箭的兑换池 | `BardMechanics.MaxSoulVoice`、`BardExpectedGain.ResourceDelta` |
 | 尾声（Coda） | 三首歌各给一种，光明神按种类数加伤 | `BardMechanics.CodaCountOf` |
 | 爆发窗 `t_w` | L2 的四个 Fire 组（Party / Finale / Song / BarragePotion）点亮后由 L1 落地 | `BardDirectiveGroups`、`DirectiveNet` |
-| 位（Directive） | 十个二值开关：四个 Fire 组 + 六个 Release 组 | `Decision/BardDirective.cs` |
+| 位（Directive） | 十二个二值开关：六个 Fire 组 + 六个 Release 组 | `Decision/BardDirective.cs` |
 | 保底 / 兜底 | 没有时间轴或没有覆盖信息时仍能工作的固定值或固定序列 | `BardSongCycle` 的 43 / 43 / 34 周期表（见 [valuation.md](valuation.md)） |
 | DoT 黑名单 | 时间轴声明「不可施加 DoT」的 `dataId`；硬约束 | `BardTimeline.IsDotBlacklisted`、`BardStateProjector` |
 | 候选资格 | 只决定「现在能不能进候选」，不改估值 | `GreedyCandidates.Collect`（`kernel.IsLegal` + 位 + 时间轴窗禁 + 换歌门） |

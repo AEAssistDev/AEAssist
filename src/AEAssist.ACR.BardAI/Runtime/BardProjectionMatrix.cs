@@ -258,32 +258,6 @@ public static class BardProjectionMatrix
         return null;
     }
 
-    /// <summary>某一档的字段数（门禁用它核对"分档表不是空的"）。</summary>
-    public static int CountOf(BardProjectionUse use)
-    {
-        var count = 0;
-        foreach (var row in Table)
-        {
-            if (row.Use == use)
-                count++;
-        }
-
-        return count;
-    }
-
-    /// <summary>某一组里有几行（门禁用它核对五组都不是空的）。</summary>
-    public static int CountInGroup(int group)
-    {
-        var count = 0;
-        foreach (var row in Table)
-        {
-            if (row.Group == group)
-                count++;
-        }
-
-        return count;
-    }
-
     /// <summary>
     /// **今天结构上量不到的字段名**（按表顺序）。这条读数是"缺能力"与"这一帧没读到"的分界：
     /// 前者要靠补帧契约或补写入点才能消失，后者下一帧可能就好了。

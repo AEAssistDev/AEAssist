@@ -40,48 +40,11 @@ public readonly record struct BardTarget(
     /// <summary>这个槽位真有一个可攻击目标。</summary>
     public bool IsValid => ObjectId != 0 && IsPresent;
 
-    public bool IsFocus => Role == TimelineTargetRole.Focus;
-
     /// <summary>这个目标此刻能不能作为敌对动作的目标。</summary>
     public bool IsAttackable => IsValid && IsTargetable;
 
     public bool HasCaustic => CausticRemainingMs > 0;
 
     public bool HasStorm => StormRemainingMs > 0;
-
-    /// <summary>
-    /// 两条 DoT 里较早到期的剩余毫秒；**任一条缺失时为 0**（缺失就是最急的情况）。
-    /// 不要在这里只返回另一条的剩余，否则“当前目标缺一条 DoT”会被误判成不紧急。
-    /// </summary>
-    public long MinDotRemainingMs
-    {
-        get
-        {
-            if (CausticRemainingMs <= 0 || StormRemainingMs <= 0)
-                return 0;
-            return Math.Min(CausticRemainingMs, StormRemainingMs);
-        }
-    }
-
-    /// <summary>
-    /// 预计剩余寿命能覆盖的 DoT 跳数（0..15）。**不知道寿命时按满 15 跳**：那是“不因寿命缩短而
-    /// 少算”的保守方向，与没有目标寿命数据时的口径一致；已知寿命 ≤0 时返回 0。
-    /// </summary>
-    public int EstimatedDotTicks
-    {
-        get
-        {
-            if (EstimatedRemainingLifeMs is not { } remaining)
-                return BardDotValuation.DotFullTicks;
-            if (remaining <= 0)
-                return 0;
-            // 用 floor：目标只活 2.9 秒时，下一跳（3 秒）落不到它身上。DoT 剩余时间那条账用 ceil
-            // 是“还有一跳要结算”的上界，两者语义不同，不能混。
-            var ticks = remaining / BardDotValuation.DotTickMs;
-            return (int)Math.Clamp(ticks, 0, BardDotValuation.DotFullTicks);
-        }
-    }
-
-    public ActionTarget ToActionTarget() => ActionTarget.ForObjectId(ObjectId);
 }
 

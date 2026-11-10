@@ -60,9 +60,6 @@ public readonly record struct BardDirective(ushort Bits)
         return new(on ? (ushort)(Bits | BitOf(group)) : (ushort)(Bits & ~BitOf(group)));
     }
 
-    /// <summary>是否只有 Release 位（G0 的口径）。</summary>
-    public bool IsReleaseEverything => Bits == ReleaseMask;
-
     /// <summary>按位向量构造；越界位必须抛，不能静默截断。</summary>
     public static BardDirective FromBits(ushort bits)
     {

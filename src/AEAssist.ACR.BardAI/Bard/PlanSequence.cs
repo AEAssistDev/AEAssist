@@ -34,32 +34,6 @@ internal static class PlanSequence
         Func<ActionCatalogKey, bool>? stepAllowed = null)
         => Build(key, PlanKind.Opener, PlanActivationPolicy.Explicit, deadlineMs, sequence, catalog, stepAllowed);
 
-    /// <summary>构建一个顺序流程 plan（只由显式请求激活，整段有截止时间）。</summary>
-    public static PlanDefinition BuildSequence(
-        string key,
-        long deadlineMs,
-        SequenceStep[] sequence,
-        IReadOnlyList<ActionCatalogEntry> catalog,
-        Func<ActionCatalogKey, bool>? stepAllowed = null)
-        => Build(key, PlanKind.Sequence, PlanActivationPolicy.Explicit, deadlineMs, sequence, catalog, stepAllowed);
-
-    /// <summary>
-    /// 构建"用户自定义起手"plan：步骤不在这里写死，而是逐步读设置 <paramref name="stepsSettingKey"/> 里
-    /// 用户配的那一步。步骤键是**纯序号**（"01"…），不带动作名——推进时要按序号反查用户配的步骤。
-    /// </summary>
-    public static PlanDefinition BuildCustomOpener(
-        string key,
-        long deadlineMs,
-        int capacity,
-        string stepsSettingKey,
-        IReadOnlyList<ActionCatalogEntry> catalog)
-    {
-        var steps = Enumerable.Range(0, capacity).Select(index => new PlanStepDeclaration($"{index + 1:D2}", 2, FailurePolicy: PlanFailurePolicy.Abort));
-        return PlanDefinition.Create(key, PlanKind.Opener, PlanActivationPolicy.Explicit, deadlineMs)
-            .WithSteps(steps)
-            .WithCallback((frame, context) => AdvanceCustom(frame, context, capacity, stepsSettingKey, catalog));
-    }
-
     /// <summary>按当前 <see cref="IPlanContext.StepKey"/> 推进序列中的那一步。</summary>
     public static PlanStepResult Advance(
         ICombatFrame frame,
@@ -149,35 +123,6 @@ internal static class PlanSequence
         return PlanDefinition.Create(key, kind, policy, deadlineMs)
             .WithSteps(steps)
             .WithCallback((frame, context) => Advance(frame, context, sequence, catalog, stepAllowed));
-    }
-
-    private static PlanStepResult AdvanceCustom(
-        ICombatFrame frame,
-        IPlanContext context,
-        int capacity,
-        string stepsSettingKey,
-        IReadOnlyList<ActionCatalogEntry> catalog)
-    {
-        // 玩家死亡/战斗状态由宿主运行前提保证（死亡时 Plan 推进不会执行），这里不做重复校验。
-        var steps = context.ReadSteps(stepsSettingKey);
-        var index = int.TryParse(context.StepKey, out var parsed) ? parsed - 1 : -1;
-        if (index == steps.Count)
-            return PlanStepResult.Complete;
-        if (index < 0 || index >= steps.Count || index >= capacity)
-            return PlanStepResult.Abort(PlanAbortReason.CallbackFault);
-
-        var configured = steps[index];
-        var actionKey = new ActionCatalogKey(configured.ActionKey);
-        if (!TryFind(catalog, actionKey, out var entry))
-            return PlanStepResult.Abort(PlanAbortReason.LiveValidation);
-
-        // 自定义起手里用户可能选到 GCD 技能，那就和内置序列的 G 步一样，按 GCD 周期当拍子打。
-        return ExecuteStep(frame, context, new SequenceStep(
-            configured.StepKey,
-            actionKey,
-            configured.Weave,
-            HoldGcdCycle: entry.Kind == ActionKind.Gcd,
-            CountdownMs: configured.CountdownOffsetMs), catalog);
     }
 
     private static PlanStepResult BuildIntent(IPlanContext context, SequenceStep step, ActionCatalogEntry entry, ActionCatalogKey actionKey)
