@@ -7,14 +7,14 @@ namespace AEAssist4.BardAI.Trainer;
 /// 与 `FflogsSequenceImporter` 的行完全同形，所以重放/评测/草稿一行都不用改），同时把每条读数
 /// 的证据等级写成 <see cref="FflogsV2Reading"/>。
 ///
-/// 与 v1 导入的分工：v1 只吃 `casts`，v2 多出 `applybuff` / `damage` / `gaugeupdate`。
+/// 缓存里的事件分工：`cast` 钉动作序列，`applybuff` / `damage` / `gaugeupdate` 钉运气与量谱。
 /// 三者能钉住的东西不一样，所以这里逐项标等级而不是给整份数据一个总等级：
 ///  * 动作序列 = `exact(cast)`；
 ///  * 鹰眼 = `exact(buff)`（状态 id 要加 1000000，见 <see cref="FflogsV2Gauge.StatusIdOffset"/>）；
 ///  * 诗心/歌掩码 = `exact(gauge)`，但只有量谱属于诗人自己时：`data1` 低字节 = 23 只证明
 ///   "某个 23 号职业的角色拥有它"，还必须这个角色就是 `meta.BardActorId`（报告里唯一的 23 号
 ///   职业 actor 且 id 对得上）；
-///  * 量谱属于别人（或 actor 表对不上）时诗心退回 `derived`（`repertoire:full`，与 v1 同一条假设），
+///  * 量谱属于别人（或 actor 表对不上）时诗心退回 `derived`（`repertoire:full`，最大值假设），
 ///   歌改从 `cast` 读。
 ///
 /// 不猜：这份数据没有 `gaugeupdate`、量谱主人不是诗人（`data1` 最低字节 ≠ 23）、量谱的主人对不上
@@ -26,8 +26,8 @@ public static class FflogsV2Importer
     public const uint Barrage = 107;
 
     /// <summary>
-    /// 自动攻击（"Shot"）。v2 的 `cast` 流里混着它，v1 的 `casts` 里没有：
-    /// 同一条 parse（rank 1）v1 是 290 条，v2 原始 418 条，差 128 条正好是自动攻击。
+    /// 自动攻击（"Shot"）。缓存的 `cast` 流里混着它，归一后的参考序列行里没有：
+    /// 同一条 parse（rank 1）归一后 290 条，原始 cast 流 418 条，差 128 条正好是自动攻击。
     /// 不剔掉的话重放会把它记成 130 条不可重放动作，提交率的账直接失真。
     /// </summary>
     public const uint AutoAttack = 8;

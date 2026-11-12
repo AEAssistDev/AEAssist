@@ -26,6 +26,12 @@ public static class BardSafetyPolicy
     /// <summary>窗头钉死只在"这一对快到期"时才做（毫秒）。</summary>
     public const long PinMaxMs = 25_000;
 
+    /// <summary>相位差超过两个合并带即视为病态错相：单补较短那条只会把差在 d 与一条存续期减 d 之间来回推。</summary>
+    public const long RealignPhaseGapMs = 2 * MergeAlignMs;
+
+    /// <summary>整对重铺只允许顶掉半条以内的存量，避免把接近满存的另一条整段作废。</summary>
+    public const long RealignMaxStockMs = BardDotValuation.DotDurationMs / 2;
+
     /// <summary>设置秒数 → 安全冗余毫秒：夹到 0–5 秒再四舍五入，非有限值与非正数按 0。</summary>
     public static long ClampSafetyMs(double seconds) =>
         double.IsFinite(seconds) && seconds > 0d
@@ -68,7 +74,13 @@ public static class BardSafetyPolicy
         if (!triggered)
             return false;
 
-        action = pinned || Math.Max(caustic, storm) <= threshold + MergeAlignMs
+        var longer = Math.Max(caustic, storm);
+        // 病态错相：两条被开场形状错开到一整条存续期之外时，单补较短那条只会让相位差在
+        // d 与「一条存续期 − d」之间永久震荡，两个值都进不了合并窗，整场交不出伶牙俐齿。
+        // 较长那条还没攒到半条存量时，这一拍整对重铺一次把相位并回来：顶掉的是那半条
+        // 以内的存量，换来后续同相、可由窗口钉死、不再需要每条各补一次。
+        var realign = longer - low > RealignPhaseGapMs && longer <= RealignMaxStockMs;
+        action = pinned || longer <= threshold + MergeAlignMs || realign
             ? BardAction.IronJaws
             : caustic <= storm
                 ? BardAction.CausticBite

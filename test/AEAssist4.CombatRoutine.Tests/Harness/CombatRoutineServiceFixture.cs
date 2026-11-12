@@ -43,7 +43,7 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
     private readonly CombatFramePublisher _publisher;
     private readonly PackageRotationProxy _rotation;
 
-    public CombatRoutineServiceFixture(uint dataId)
+    public CombatRoutineServiceFixture(uint dataId, ActionCatalog? catalog = null, IMemApiAction? action = null)
     {
         ObjectTable.Add(Enemy(Slot, dataId));
         var configuration = new Configuration
@@ -52,7 +52,7 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
             Probe = new ProbeSettings { Enabled = false }
         };
         Service = new CombatRoutineService(
-            CombatRoutineServiceStubs.Action(() => RangeCheck),
+            action ?? CombatRoutineServiceStubs.Action(() => RangeCheck),
             CombatRoutineServiceStubs.Aura(),
             CombatRoutineServiceStubs.Client(),
             this,
@@ -62,7 +62,7 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
             new CombatTimelineService(),
             new WorldProbe(configuration, CombatRoutineServiceStubs.Action(), CombatRoutineServiceStubs.Aura()));
         _publisher = (CombatFramePublisher)typeof(CombatRoutineService).GetField("_frames", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Service)!;
-        _rotation = InstallRotation();
+        _rotation = InstallRotation(catalog);
         Host = new ReportingExecutionHost(Service);
         Scheduler = new CombatScheduler();
         Scheduler.InstallPublication(_rotation);
@@ -115,12 +115,12 @@ internal sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
     public static ActionIntent FriendlyOgcdAt(ulong objectId) => new(new("friendly"), ContractActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.ForObjectId(objectId), Source: "test");
 
 
-    private PackageRotationProxy InstallRotation()
+    private PackageRotationProxy InstallRotation(ActionCatalog? catalog = null)
     {
         var sessionKey = PackageSessionKey.Create("recycled");
         var registry = new PackageInvocationRegistry();
         registry.RegisterSession(sessionKey, () => { });
-        var catalog = new ActionCatalog([
+        catalog ??= new ActionCatalog([
             new(new("recycled"), ContractActionKind.Ogcd, ActualActionId, ActionTargetCompatibility.Hostile, false),
             new(new("friendly"), ContractActionKind.Ogcd, FriendlyActionId, ActionTargetCompatibility.Friendly, false)
         ]);
@@ -220,6 +220,16 @@ internal static class CombatRoutineServiceStubs
     {
         "IsUnlocked" or "IsLevelEnough" or "IsReady" => true,
         "CheckActionRange" => rangeCheck?.Invoke() ?? ActionRangeCheck.Ok,
+        _ => DispatchProxyStub.Default(method.ReturnType)
+    });
+
+    // A range-0 self skill is only in range when the frozen target is the player itself.
+    // This proxy reads the real CheckActionRange args so a test can model the game's 566
+    // answer without calling ActionManager (which throws outside the game process).
+    public static IMemApiAction ActionByTarget(Func<uint, ResolvedActionTarget, ActionRangeCheck> check) => Proxy<IMemApiAction>((method, args) => method.Name switch
+    {
+        "IsUnlocked" or "IsLevelEnough" or "IsReady" => true,
+        "CheckActionRange" => check((uint)args![0]!, (ResolvedActionTarget)args[1]!),
         _ => DispatchProxyStub.Default(method.ReturnType)
     });
 

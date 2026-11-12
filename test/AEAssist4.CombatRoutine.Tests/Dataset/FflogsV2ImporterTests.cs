@@ -226,31 +226,6 @@ public class FflogsV2ImporterTests
         Assert.True(script.Script.HawksEyeAfterWeaponUse.Count > 30);
     }
 
-    [Fact]
-    public void CachedFixtureAgreesWithTheV1ActionCount()
-    {
-        var dataset = ReadCached("GMVC9JRTn4Ndj2vW", 5);
-
-        var sequences = Path.Combine(
-            RepositoryRoot.Find(), "artifacts", "fflogs", "reference", FflogsSequenceImporter.SequencesFileName);
-        if (!File.Exists(sequences))
-        {
-            Assert.Skip(
-                $"'{sequences}' is absent; the v1/v2 action-count cross-check needs both channels.");
-        }
-
-        var v1 = FflogsSequenceImporter.ReadSequences(sequences)
-            .FirstOrDefault(row => row.ReportId == "GMVC9JRTn4Ndj2vW" && row.FightId == 5);
-        if (v1 is null)
-            Assert.Skip("report GMVC9JRTn4Ndj2vW fight 5 is not in the v1 reference sequences.");
-
-        var import = FflogsV2Importer.Import(dataset);
-
-        // 两条通道对同一条 parse 必须给出同样多的动作：v2 只是多出自动攻击，剔掉之后逐发同数。
-        Assert.Equal(v1.Actions.Count, import.Sequence.Actions.Count);
-        Assert.Equal(v1.BardActorId, import.Sequence.BardActorId);
-    }
-
     private static FflogsCachedDataset ReadCached(string code, int fight)
     {
         var root = Path.Combine(RepositoryRoot.Find(), "artifacts", "fflogs", "v2");

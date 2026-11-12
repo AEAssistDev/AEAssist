@@ -7,7 +7,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 用生产调度器 + 模拟世界跑满这条 parse 的时长，返回原始威力与提交账。
 ///
 /// 这是 objective v2 的口径：指标是 `TotalPotency`（不含增伤/暴击/信念，与 ACT 的 potency
-/// 同口径），不是伤害——国服 FFLogs v1 没有 `damage` 事件，伤害读不出来；重放环境的
+/// 同口径），不是伤害——参考序列是 cast-only 行，不含 `damage` 事件，伤害读不出来；重放环境的
 /// `TotalDamageDealt` 只给保真度当旁证（`aDPS × 时长` 的对照），不进目标。
 ///
 /// 同一个世界：每条 parse 都从 `TrainingWorld.Create(pullReady: true)` 的跑道开局、把同一条

@@ -15,7 +15,7 @@ namespace AEAssist4.BardAI.Trainer;
 ///   的武器技能序号；世界只在该序号对应的动作自己声明了 `Proc: HawksEye` 时才真的发放，所以当直接
 ///   前驱不是 proc 源（绝峰箭/爆破箭/共鸣箭/返场余音）时，回看 30 秒内的 proc 源一起补上——
 ///   鹰眼持续 30 秒，在窗口里更早的 proc 源上发是同一条声明，不是多给一次运气。
-///  * 诗心——只能声明上界：国服 FFLogs v1 的 parse 只有 `casts`，没有 `applybuff` / `damage`
+///  * 诗心——只能声明上界：参考序列是 cast-only 行，只有 `casts`，没有 `applybuff` / `damage`
 ///   事件，所以"某一跳 DoT 判定到底给没给诗心"不可知。推导器取最大值 `repertoire:full`
 ///   （每首歌里的每一跳都给 1 层），重放因此把 <see cref="PitchPerfect"/> 按最高档计价。
 ///   这是一份假设而不是从数据读出的事实；报告必须逐字带上 `assumption=repertoire:full`。
@@ -307,7 +307,7 @@ public static class ProcScriptDeriver
     /// 诗心逐首脚本：最大值假设。每首歌唱出来的那一刻到下一首（或记录末尾）的跨度取
     /// `min(45s, 间隔)`，判定数 = `floor((跨度 − 1) / 3000)`（第 0 项 = 歌起唱后 3 s 那次判定；
     /// 45 s 14 次、43 s 14 次、34 s 11 次），每一项都给 true。
-    /// 国服 FFLogs v1 没有 buff/damage 事件，逐次判定的真实结果读不出来——这份脚本说的是
+    /// 参考序列是 cast-only 行，不含 buff/damage 事件，逐次判定的真实结果读不出来——这份脚本说的是
     /// "如果每次判定都命中"，重放因此把 Pitch Perfect 按最高档计价。
     /// </summary>
     private static List<IEnumerable<bool>> DeriveRepertoire(

@@ -17,13 +17,13 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 /// </para>
 /// <para>
 /// 不含：停手窗口（`downtimeWindows` 写空数组，与 v2 通道同口径）、aDPS/rDPS/名次/版本
-/// （缓存里没有这些事实，写占位而不是猜）。自动攻击（guid 8）剔除——v2 的 cast 流混着它，
-/// v1 没有，保留会让 GCD 计数与参考侧 KPI 全部失真。
+/// （缓存里没有这些事实，写占位而不是猜）。自动攻击（guid 8）剔除——缓存的 cast 流混着它，
+/// 参考序列行里没有这一项，保留会让 GCD 计数与参考侧 KPI 全部失真。
 /// </para>
 /// </summary>
 public static class ReferenceSequenceNormalizer
 {
-    /// <summary>自动攻击的 guid（v2 cast 流里混着它；v1 没有这一项）。</summary>
+    /// <summary>自动攻击的 guid（缓存 cast 流里混着它；参考序列行里没有这一项）。</summary>
     public const uint AutoAttack = 8;
 
     /// <summary>

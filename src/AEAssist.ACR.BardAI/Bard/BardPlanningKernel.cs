@@ -1271,10 +1271,13 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// 一段区间的收益 = 这个动作自身的效果 + 区间内的被动累积（DoT 跳伤）。
     ///
     /// <para>
-    /// 契约要求它"**同时**包含被动累积与这个动作自身的效果"。只算前者会让"挂着两条 DoT 时补一发"
-    /// 与"什么都没挂时补一发"同价，于是搜索学不到"补 DoT 是投资"——而两条分支的
-    /// <c>CumulativeReward</c> 看起来都正常。算式集中在 <see cref="BardRewardModel"/>，
+    /// 契约要求它"**同时**包含被动累积与这个动作自身的效果"。算式集中在 <see cref="BardRewardModel"/>，
     /// 本方法只做转交：两处各算一遍就等于两个真相。
+    /// </para>
+    /// <para>
+    /// <paramref name="after"/> 不参与这一步的结算。动作改变的存量（DoT 快照、歌、诗心）由后续区间的
+    /// 被动累积与后续动作的直伤兑现，在本步再折一次就是重复计数；视界没覆盖到兑现点时，
+    /// <c>PlanScoringWindow</c> 用 <c>IsTruncated</c> 如实报下界，不拿存量估值把缺的那段补上。
     /// </para>
     /// </summary>
     public float RewardOfTransition(in PlannerState before, in PlanAction action, in PlannerState after, long fromMs, long toMs) =>

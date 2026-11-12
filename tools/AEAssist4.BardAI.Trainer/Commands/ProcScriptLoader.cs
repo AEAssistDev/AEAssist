@@ -31,8 +31,22 @@ internal static class ProcScriptLoader
                 return BenchmarkProcScriptMode.Off;
             default:
                 path = value;
-                return BenchmarkProcScriptMode.File;
+                return Directory.Exists(value)
+                    ? BenchmarkProcScriptMode.Directory
+                    : BenchmarkProcScriptMode.File;
         }
+    }
+
+    // 目录模式：每条 parse 按自己的 report/fight 取一份脚本，缺哪份就当场抛且点名，
+    // 不静默退回内置节拍——否则"同一套运气"又被换成另一套。
+    internal static SimulatedProcScript LoadForParse(string directory, FflogsReferenceSequence parse)
+    {
+        var fileName = ProcScriptFile.FileNameFor(parse.ReportId, parse.FightId);
+        var path = Path.Combine(directory, fileName);
+        if (!File.Exists(path))
+            throw new FileNotFoundException(
+                $"No proc script for report '{parse.ReportId}' fight {parse.FightId}; expected '{path}'.");
+        return ProcScriptFile.Load(path);
     }
 
     // 脚本只改推演输入，不改场景；null 时原样返回，避免无意义的拷贝。

@@ -219,40 +219,23 @@ public class ProcScriptDerivationTests
             return;
         }
 
-        // 未认证重放基线（固定 seed 快照）。当前：总发数 6 006、GCD 3 234、oGCD 2 705；
-        // 提交 5 339、GCD 提交 2 866、oGCD 提交 2 473；mean potency 68 192。
+        // 未认证重放基线（固定 seed 快照）：总发数 6 006、GCD 3 234、oGCD 2 705；
+        // 提交 5 337、GCD 提交 2 861、oGCD 提交 2 476；mean potency 68 598。
         // 调度侧的十个计数格与 DoT 结算解耦：宽限、时间轴声明的不可选中段、`RefreshOnly` 的
         // 结算延迟只改 DoT 跳伤害与 mean potency，不改任何一个动作的合法性、复唱或 proc 判定。
-        // 若这里哪天出现提交数变化，说明那条守卫漏进了别的判据。
-        // 未认证重放基线（固定 seed 快照）。当前：总发数 6 006、GCD 3 234、oGCD 2 705；
-        // 提交 5 337、GCD 提交 2 861、oGCD 提交 2 476；mean potency 68 598。
-        // 基线随 `SequenceRotationHost` 的"车道闸在读队头之前"重排 + 生产 DoT 续期修复一起刷新：
-        // 闸前移使 `delayed` 3 239 → 2 899、提交 5 339 → 5 337（另有 27 条从 delayed 转成 dropped），
-        // 提交时刻变早又让 DoT 跳伤多结算了 406 点均值。调度侧的十个计数格与 DoT 结算解耦：
-        // 宽限、时间轴声明的不可选中段、`RefreshOnly` 的结算延迟只改 DoT 跳伤害与 mean potency，
-        // 不改任何一个动作的合法性、复唱或 proc 判定。
-        // 若这里哪天出现提交数变化，说明那条守卫漏进了别的判据。
-        // 基线再刷一次：空档里"oGCD 车道别跟着 GCD 一起关"与"插槽预算按一个 GCD 翻页"
-        // 落地后，17 发从 dropped 转成 submitted（oGCD 提交 2 476 → 2 493、delayed 2 899 → 2 904），
-        // mean potency 68 598 → 68 610。这两条改的都是调度侧的车道/预算，不碰合法性、复唱与 proc 判定；
-        // GCD 侧一个数都没动（2 861 / 3 234），所以这不是"守卫漏进别的判据"。
-        //
-        // 又回到 5 337："Boss 上天不可选中期间本来就不应该用任何技能"，
-        // 于是"没有敌对目标也打开 oGCD 车道"那条撤掉（那次改动的一半）。插槽预算按一个 GCD 翻页
-        // 保留——它修的是"GCD 周期号不翻页时插槽计数永不释放"这个真缺陷，与空档无关。
-        // 那 17 发 submitted 也随之一并回到 dropped。
+        // 若这里哪天出现提交数变化，说明那条守卫漏进了别的判据，或动作目录的目标声明变了。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
-        Assert.Equal(5_353, rows.Sum(static row => row.Submitted));
+        Assert.Equal(5_337, rows.Sum(static row => row.Submitted));
         Assert.Equal(6_006, rows.Sum(static row => row.TotalActions));
-        Assert.Equal(2_924, rows.Sum(static row => row.Delayed));
-        Assert.Equal(543, rows.Sum(static row => row.Dropped));
+        Assert.Equal(2_899, rows.Sum(static row => row.Delayed));
+        Assert.Equal(562, rows.Sum(static row => row.Dropped));
         Assert.Equal(67, rows.Sum(static row => row.Skipped));
-        Assert.Equal(2_869, rows.Sum(static row => row.GcdSubmitted));
+        Assert.Equal(2_861, rows.Sum(static row => row.GcdSubmitted));
         Assert.Equal(3_234, rows.Sum(static row => row.GcdTotal));
-        Assert.Equal(2_484, rows.Sum(static row => row.OgcdSubmitted));
+        Assert.Equal(2_476, rows.Sum(static row => row.OgcdSubmitted));
         Assert.Equal(2_705, rows.Sum(static row => row.OgcdTotal));
-        Assert.Equal(68_686d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
+        Assert.Equal(68_598d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
     }
 
     // ── 脚手架 ──────────────────────────────────────────────────────

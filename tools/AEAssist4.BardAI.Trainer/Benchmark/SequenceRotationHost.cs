@@ -10,7 +10,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <summary>
 /// 把一条 FFLogs 参考序列当成 rotation 回调面：按记录时刻重放，而不是让策略决策。
 ///
-/// 这是 objective v2 的"北极星"读数的执行端：国服 FFLogs v1 没有 `damage` 事件，top-20 的
+/// 这是 objective v2 的"北极星"读数的执行端：参考序列是 cast-only 行，不含 `damage` 事件，top-20 的
 /// 总威力只能靠把他们的施法序列放进同一个模拟世界里重放得到。重放不追求逐发对齐：
 /// 世界自己的复唱、动画锁、proc 前提与真实战斗有差，所以每个动作有三种命运，全部显式计数——
 ///  * <c>submitted</c>：到点时世界说就绪，提交出去；

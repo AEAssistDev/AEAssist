@@ -6,14 +6,14 @@ description: 下载/分析国服 FFLogs (cn.fflogs.com) v2 数据时使用——
 # CN FFLogs v2 数据通道
 
 目标场景：拿某场战斗的诗人序列与敌方事件，归一成训练器/模拟器可吃的参考序列与 boss 轴草稿。
-**只走 v2 OAuth GraphQL**；v1 api_key 与 `Download-BardTop.ps1` / `Analyze-Downtime.ps1` 链已删除，
+**只走 v2 OAuth GraphQL**；v1 端点不在活树代码里，盘上的历史脚本见 `artifacts/fflogs/`，不由任何命令调用，
 不再作为数据来源。
 
 ## API 事实
 
 - 端点：`https://cn.fflogs.com/api/v2/client`（国际站 `www`）；取票口共用
   `POST https://www.fflogs.com/oauth/token`，`grant_type=client_credentials`，HTTP Basic。
-- 凭据是 FFLogs 资料页的 **Web API 客户端**（client id + secret），不是 v1 api_key；
+- 凭据是 FFLogs 资料页的 **Web API 客户端**（client id + secret），基于 OAuth client credentials；
   走环境变量 `FFLOGS_CLIENT_ID` / `FFLOGS_CLIENT_SECRET`，或 `--credentials=<json>`。
 - 事件查询：`events(fightIDs: [N], startTime, endTime, limit: 10000, includeResources: true, useAbilityIDs: false)`
   → `{data, nextPageTimestamp}`；按 2 分钟切窗、`nextPageTimestamp` 翻页，重叠窗事件要去重。

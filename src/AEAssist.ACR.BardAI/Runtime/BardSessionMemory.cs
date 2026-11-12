@@ -92,11 +92,13 @@ public sealed class BardSessionMemory
     /// <summary>
     /// 记下起手第一拍所在的 GCD 周期（**只记第一次**；本场后续调用是空操作）。
     /// 起手期望只活在开场，基址一旦定下就不再移动——重锚不该把"第几拍"整体平移。
+    /// 倒计时里 GCD 没在转、周期计数恒为 0；基址从第一发 GCD（计数 1）起算，
+    /// 序数才等于"开打后第几拍"。
     /// </summary>
     /// <param name="gcdCycle">本帧的 GCD 周期计数。</param>
     public void NoteOpenerBaseCycle(long gcdCycle)
     {
-        if (_openerBaseCycle < 0 && gcdCycle >= 0)
+        if (_openerBaseCycle < 0 && gcdCycle > 0)
             _openerBaseCycle = gcdCycle;
     }
 

@@ -27,7 +27,11 @@ public sealed class SimulatedCombatWorldTests
 
     // 一个可打的目标：敌对、可选中、没死、有血量（`ApplyDamage` 只动声明了血量的实体）。
     private static SimEntity Dummy(ulong objectId, uint hp = 10_000) =>
-        new(new EntitySnapshot(objectId, 1, CombatEntityCategory.Hostile, Vector3.Zero, 1, 0, null, null, null, null,
+        DummyAt(objectId, Vector3.Zero, hp);
+
+    // 同一份假人，位置可挪：射程判定要看玩家与目标的距离，不能让人和怪永远叠在原点。
+    private static SimEntity DummyAt(ulong objectId, Vector3 position, uint hp = 10_000) =>
+        new(new EntitySnapshot(objectId, 1, CombatEntityCategory.Hostile, position, 1, 0, null, null, null, null,
             true, true, false, true, hp, hp, null, null, null), "Training Dummy");
 
     // 帧时间戳与虚拟时钟同源：不是"帧时间轴自有一套、时钟另有一套"。
@@ -1798,7 +1802,7 @@ public sealed class SimulatedCombatWorldTests
     public void LindwurmScheduleMatchesTheCalibratedFflogsWindow()
     {
         // 实战标定轴：cn.fflogs.com encounter 104「林德布鲁姆」，aDPS 前 20 诗人施法序列对齐
-        // （历史标定来自 v1 cast 对齐；v2 重新标定记在 `unresolved`，方法见 `.dsh/skills/fflogs-cn-data/SKILL.md`）。
+        // （标定来自 cast-only 参考序列的施法对齐；v2 重新标定记在 `unresolved`，方法见 `.dsh/skills/fflogs-cn-data/SKILL.md`）。
         // 它是数据文件 `Schedules/lindwurm.json`（boss 轴一个 boss 一份，不是 C# 属性）；
         // 窗口数值依然不是可调参数：改它 = 改这条实战标定的证据面，必须重跑对齐。
         FightSchedules.LoadDirectory(SchedulesSourceDirectory);
@@ -1876,6 +1880,31 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(ActionRangeCheck.LineOfSightBlocked, world.CheckActionRange(BurstShotId, target));
         world.DeclareLineOfSightBlocked(TargetObjectId, false);
         Assert.Equal(ActionRangeCheck.Ok, world.CheckActionRange(BurstShotId, target));
+    }
+
+    // 真机整场开不出歌的形状：歌是射程 0 的自身技，一旦被当成"对敌技"指向敌人，
+    // 游戏对 GetActionInRangeOrLoS 回 566（OutOfRange）。模拟器若把歌的射程也声明成 0、
+    // 并且目标真的落在远处敌人上，就必须报同一个码；反过来 A′ 之后目录声明 Self，
+    // 目标被锁定到玩家（距离 0），同一条歌必须是 Ok。用内联声明的 range-0 spec
+    // 钉死世界侧这条判据（不进 BardDefaults，不动技能表哈希），与目录侧的
+    // RealSongCatalogEntryLocksDeclaredTargetToSelf / SongTargetDeclarationAgreesWithFactsTable
+    // 合起来就是"真机无歌、模拟器照开"这条根因的两端。
+    [Theory]
+    [InlineData(3559u)]
+    [InlineData(114u)]
+    [InlineData(116u)]
+    public void RangeZeroSelfCastRejectsADistantEnemyButAcceptsThePlayer(uint songId)
+    {
+        var world = new SimulatedCombatWorld();
+        world.Declare(SimulatedActionSpec.Ogcd(songId, rangeYalms: 0f));
+        world.SetEntities([DummyAt(TargetObjectId, new Vector3(8.51f, 0f, 0f))]);
+
+        var onEnemy = ResolvedActionTarget.ForObjectId(TargetObjectId);
+        var onPlayer = ResolvedActionTarget.ForObjectId(PlayerObjectId);
+
+        Assert.Equal(0f, world.GetActionRange(songId));
+        Assert.Equal(ActionRangeCheck.OutOfRange, world.CheckActionRange(songId, onEnemy));
+        Assert.Equal(ActionRangeCheck.Ok, world.CheckActionRange(songId, onPlayer));
     }
 
     // boss 轴目录的源路径（与机制 profile 同法：从仓库源码树读，不依赖输出目录）。

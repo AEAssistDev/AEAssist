@@ -45,7 +45,7 @@ public class FflogsV2ClientTests
 
                 var exception = Assert.Throws<FflogsCredentialsException>(() => FflogsCredentials.Load());
                 Assert.Contains("FFLOGS_CLIENT_ID", exception.Message, StringComparison.Ordinal);
-                Assert.Contains("api_key", exception.Message, StringComparison.Ordinal);
+                Assert.Contains("client credentials", exception.Message, StringComparison.Ordinal);
             }
             finally
             {

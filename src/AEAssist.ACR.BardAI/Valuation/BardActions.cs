@@ -102,9 +102,11 @@ public static class BardActions
         Ogcd(BardAction.RainOfDeath, "rain-of-death", 117, 15_000, 3, 100, Hostile, BardActionTag.Ogcd | BardActionTag.Aoe),
         Ogcd(BardAction.Sidewinder, "sidewinder", 3562, 60_000, 1, 400, Hostile, BardActionTag.Ogcd),
         Ogcd(BardAction.PitchPerfect, "pitch-perfect", 7404, 1_000, 1, 220, Hostile, BardActionTag.Ogcd),
-        Ogcd(BardAction.WanderersMinuet, "wanderers-minuet", 3559, 120_000, 1, 0, Hostile, BardActionTag.Song),
-        Ogcd(BardAction.MagesBallad, "mages-ballad", 114, 120_000, 1, 0, Hostile, BardActionTag.Song),
-        Ogcd(BardAction.ArmysPaeon, "armys-paeon", 116, 120_000, 1, 0, Hostile, BardActionTag.Song),
+        // 三首歌是射程 0 的自身技：只在战斗状态可用，不需要敌对目标。
+        // 声明 Self 后 DeclaredTarget 把目标锁给玩家，射程判定才是自对自。
+        Ogcd(BardAction.WanderersMinuet, "wanderers-minuet", 3559, 120_000, 1, 0, Self, BardActionTag.Song),
+        Ogcd(BardAction.MagesBallad, "mages-ballad", 114, 120_000, 1, 0, Self, BardActionTag.Song),
+        Ogcd(BardAction.ArmysPaeon, "armys-paeon", 116, 120_000, 1, 0, Self, BardActionTag.Song),
         // 两个"友方"动作按自身声明：第一阶段只对自己用（真机两者都可以指向自己），
         // 声明成 Friendly 会让宿主去锁队友目标，训练器没有"选中队友"这个事实。
         Ogcd(BardAction.Troubadour, "troubadour", 7405, 90_000, 1, 0, Self, BardActionTag.Defensive),

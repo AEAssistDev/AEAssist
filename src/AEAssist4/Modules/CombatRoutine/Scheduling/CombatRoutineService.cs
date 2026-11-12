@@ -647,7 +647,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         }
         // 已发布帧保证采样连贯，目标解析只会因目标缺失/不可用而失败，不再有分区不可用分支。
         // **目录声明优先于作者意图**：声明 Self 的动作一律锁给自己（见 `DeclaredTarget`）——
-        // 漏写一次不该变成"每帧被射程闸门拒一次"的静默失效，这里兜住并把它报出来。
+        // 射程 0 的自身技拿别人做射程判定会被游戏回 566，这里兜住并把它报出来。
         var declared = ActionTargetResolver.DeclaredTarget(query, intent.Target);
         if (declared.Kind != intent.Target.Kind
             && _declaredTargetGate.ShouldLog((int)declared.Kind, frame.Header.SampledAtMs, 2_000, out var declaredSuppressed))

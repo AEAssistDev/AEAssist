@@ -110,6 +110,6 @@ public sealed class FflogsCredentials
         "FFLogs v2 credentials are missing. Create a Web API client (client credentials flow) at " +
         "https://www.fflogs.com/profile, then either set the environment variables " +
         "FFLOGS_CLIENT_ID and FFLOGS_CLIENT_SECRET, or pass --credentials=<path> to a JSON file " +
-        "like {\"clientId\":\"...\",\"clientSecret\":\"...\"}. The v1 api_key cannot read buff, " +
+        "like {\"clientId\":\"...\",\"clientSecret\":\"...\"}. Only an OAuth client-credentials app can read buff, " +
         "damage or gauge events, which is exactly what the replay needs.";
 }

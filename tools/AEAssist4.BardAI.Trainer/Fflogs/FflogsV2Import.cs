@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一份 v2 数据集的导入结果：一行参考循环（与 v1 完全同形） + 逐条带证据等级的读数 + 量谱解码。
+/// 一份 v2 数据集的导入结果：一行参考循环（cast-only 行） + 逐条带证据等级的读数 + 量谱解码。
 ///
 /// 为什么读数与行分开：`FflogsReferenceSequence` 是下游消费者共用的形状（重放、评测、草稿都吃它），
 /// 往里塞证据等级会污染所有既有读取方；而"这条 parse 的运气是从 buff 读出来的还是假设的"必须能被
@@ -9,7 +9,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 public sealed record FflogsV2Import
 {
-    /// <summary>归一化后的参考循环（v1 同一条形状，可直接喂 `FflogsReplay`）。</summary>
+    /// <summary>归一化后的参考循环（cast-only 行形状，可直接喂 `FflogsReplay`）。</summary>
     public FflogsReferenceSequence Sequence { get; init; } = new();
 
     /// <summary>逐条读数（顺序固定：先总账，再鹰眼，再诗心/歌，最后量谱归属）。</summary>

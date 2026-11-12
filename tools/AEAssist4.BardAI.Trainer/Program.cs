@@ -175,7 +175,7 @@ internal static class Program
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
                         [--opener=...] [--rotation=ai|handwritten] [--lock-burst] [--lock-dot] [--ban=...]
               fflogs-benchmark --in=artifacts/fflogs/reference [--axis=lindwurm]
-                        [--out=artifacts/fflogs/benchmark/lindwurm.json] [--proc-script=derived|off|path]
+                        [--out=artifacts/fflogs/benchmark/lindwurm.json] [--proc-script=derived|off|path|dir]
               fflogs-v2-*  — 国服 FFLogs v2 事件下载 / 导入（不建世界）。
               facts-export --out=artifacts/codegen/facts.json — 导出只读动作表供 Codegen 校验。
               fidelity --set=reference|reference-101|reference-102 [--fight=lindwurm|m1s|m2s]

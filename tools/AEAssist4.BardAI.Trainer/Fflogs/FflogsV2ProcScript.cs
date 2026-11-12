@@ -4,7 +4,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 从一份 v2 数据集推出那份运气脚本（<see cref="SimulatedProcScript"/>）。与 v1 的
+/// 从一份 v2 数据集推出那份运气脚本（<see cref="SimulatedProcScript"/>）。与按 cast-only 行推导的
 /// `ProcScriptDeriver` 的分工：两条缝的证据来源不同，逐缝标等级。
 ///
 ///  * 鹰眼 —— `exact(buff)`：`applybuff`/`refreshbuff` 1003861 的时刻就是"发这一发 GCD 的那一刻"
@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer;
 ///   （1-based），所以序号 = 该时刻紧邻之前那次 GCD 在记录里的序号 —— 观测决定，不再靠回看窗口补。
 ///  * 诗心 —— `exact(gauge)` 或 `derived`：`gaugeupdate` 的 `data2` 高位字节是诗心层数，
 ///   但只有量谱属于诗人自己时（`data1` 最低字节 = 23，且主人就是 `meta.BardActorId`）才是读数；
-///   否则退回 v1 的 `repertoire:full` 最大值假设（复用 `ProcScriptDeriver`，不另写一份）。
+///   否则退回 `repertoire:full` 最大值假设（复用 `ProcScriptDeriver`，不另写一份）。
 ///   量谱路径上若有发放锚点找不到空槽、或落在所有歌的跨度之外，发数就不完整：等级降回 `derived`
 ///   并在报告里写 `repertoireDropped=N`，不把残缺的脚本标成 `exact(gauge)`。
 ///
@@ -57,7 +57,7 @@ public static class FflogsV2ProcScript
         }
         else
         {
-            // v1 同一条假设：每首歌每一跳都给（`repertoire:full`）。
+            // 最大值假设：每首歌每一跳都给（`repertoire:full`）。
             repertoire = ProcScriptDeriver.DeriveWithDiagnostics(import.Sequence.Actions).Script.RepertoirePerSong;
         }
 

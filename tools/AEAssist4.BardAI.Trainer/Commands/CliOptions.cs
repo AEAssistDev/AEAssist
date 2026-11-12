@@ -99,7 +99,8 @@ internal sealed class CliOptions
 
     /// <summary>
     /// `--proc-script`：运气脚本的来源。`fflogs-benchmark` 收 `derived`（默认，逐 parse 从记录推）/ `off` /
-    /// 显式 JSON 路径；`eval` 只收路径或 `off`（没有记录序列可推）。见 `ProcScriptDeriver`。
+    /// 单份 JSON 路径 / 脚本目录（按 parse 的 `<report>-f<fight>.json` 各取一份）；
+    /// `eval` 只收路径或 `off`（没有记录序列可推）。见 `ProcScriptDeriver`。
     /// </summary>
     public string? ProcScriptPath { get; private set; }
 

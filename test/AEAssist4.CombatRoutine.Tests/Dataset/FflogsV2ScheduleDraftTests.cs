@@ -4,7 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>`fflogs-v2-schedule` 的骨架：单份 v2 数据集 → schema 2 草稿；不落 v1 对齐产物。</summary>
+/// <summary>`fflogs-v2-schedule` 的骨架：单份 v2 数据集 → schema 2 草稿；不落对齐产物。</summary>
 public class FflogsV2ScheduleDraftTests
 {
     [Fact]

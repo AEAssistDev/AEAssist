@@ -35,7 +35,7 @@ internal static class BenchmarkCommand
     }
 
     // objective v2 的北极星读数：把 top-20 参考序列放进同一个模拟世界重放，报原始
-    // `TotalPotency`（国服 FFLogs v1 没有 damage 事件，伤害读不出来）。同一份轴、同一套管线，
+    // `TotalPotency`（参考序列是 cast-only 行，不含 damage 事件，伤害读不出来）。同一份轴、同一套管线，
     // 只有"谁做决策"换成了记录序列；再在中位时长上跑一次当前策略，给 AI 的绝对值与比值。
     internal static int FflogsBenchmark(CliOptions options)
     {
@@ -64,12 +64,12 @@ internal static class BenchmarkCommand
         switch (procScriptMode)
         {
             case BenchmarkProcScriptMode.Derived:
-                // 说大声：诗心这一侧不是从数据读出来的，是按最大值假设的。国服 FFLogs v1 的 parse
+                // 说大声：诗心这一侧不是从数据读出来的，是按最大值假设的。参考序列是 cast-only 行
                 // 只有 casts，没有 applybuff/damage 事件，所以"这一跳到底给没给诗心"不可知；重放因此
                 // 把 Pitch Perfect 按最高档计价。报告里这一行是逐字的（`assumption=repertoire:full`）。
                 Console.WriteLine(
                     $"  proc-script=derived (default) per parse; assumption={ProcScriptDeriver.RepertoireAssumption}: "
-                    + "every DoT tick is scripted to grant 1 Repertoire (maximal). CN v1 has no buff/damage "
+                    + "every DoT tick is scripted to grant 1 Repertoire (maximal). Reference rows carry no buff/damage "
                     + "events, so the true per-tick outcome is unknowable; the replay therefore prices "
                     + "Pitch Perfect at its top tier.");
                 break;
@@ -78,6 +78,9 @@ internal static class BenchmarkCommand
                 break;
             case BenchmarkProcScriptMode.File:
                 Console.WriteLine($"  proc-script={Path.GetFileName(procScriptPath!)} grants={explicitScript?.ScriptedGrantCount ?? 0}");
+                break;
+            case BenchmarkProcScriptMode.Directory:
+                Console.WriteLine($"  proc-script-dir={procScriptPath} (per-parse <report>-f<fight>.json; mutually exclusive with derived)");
                 break;
         }
 
@@ -93,11 +96,19 @@ internal static class BenchmarkCommand
         var derivations = new List<ProcScriptDeriver.Derivation?>(parses.Count);
         var derivedGrants = 0;
         var derivedSongs = 0;
+        var directoryGrants = 0;
         foreach (var parse in parses)
         {
             // derived 是逐 parse 的：每一条记录有自己的 proc 相位，共用一份脚本等于换了一套运气。
             ProcScriptDeriver.Derivation? derivation = null;
             var script = explicitScript;
+            string? directoryScriptName = null;
+            if (procScriptMode == BenchmarkProcScriptMode.Directory)
+            {
+                script = ProcScriptLoader.LoadForParse(procScriptPath!, parse);
+                directoryScriptName = ProcScriptFile.FileNameFor(parse.ReportId, parse.FightId);
+                directoryGrants += script.ScriptedGrantCount;
+            }
             FflogsReplay.Result row;
             if (procScriptMode == BenchmarkProcScriptMode.Derived)
             {
@@ -132,16 +143,22 @@ internal static class BenchmarkCommand
                 if (derivation.DegenerateRefulgent)
                     Console.WriteLine("        degenerate: a recorded Refulgent/Shadowbite is the first GCD (granted at ordinal 1).");
             }
+            if (directoryScriptName is not null)
+                Console.WriteLine($"        proc-script={directoryScriptName} grants={script!.ScriptedGrantCount}");
         }
         if (procScriptMode == BenchmarkProcScriptMode.Derived)
             Console.WriteLine(
                 $"summary: script=derived grants={derivedGrants} songs={derivedSongs} "
                 + $"assumption={ProcScriptDeriver.RepertoireAssumption}");
-        // 读数口径：derived 的鹰眼证据只能来自施法推断（CN v1 无 applybuff），推断误差不可由对齐修正，
+        if (procScriptMode == BenchmarkProcScriptMode.Directory)
+            Console.WriteLine(
+                $"summary: script-dir={procScriptPath} grants={directoryGrants} "
+                + "(one <report>-f<fight>.json per parse)");
+        // 读数口径：derived 的鹰眼证据只能来自施法推断（参考序列不含 applybuff 事件），推断误差不可由对齐修正，
         // 所以 derived 读数是下界式的估计，不是保真读数。把这句写进报告，不让读者把它当成全保真。
         if (procScriptMode == BenchmarkProcScriptMode.Derived)
             Console.WriteLine(
-                "reading: hawk's-eye evidence is cast-only inference (CN v1 has no applybuff); "
+                "reading: hawk's-eye evidence is cast-only inference (reference rows carry no applybuff events); "
                 + "the replay's proc gate carries an unquantified error band, so read ai ratio as an estimate, not a fidelity reading.");
 
         var potencies = new List<double>(rows.Count);
@@ -231,6 +248,7 @@ internal static class BenchmarkCommand
                 {
                     BenchmarkProcScriptMode.Derived => "derived",
                     BenchmarkProcScriptMode.Off => "off",
+                    BenchmarkProcScriptMode.Directory => "directory",
                     _ => "file",
                 },
                 // 诗心口径逐字进报告：`repertoire:full` = 每跳都给的最大值假设（不是读出来的事实）。
@@ -243,9 +261,13 @@ internal static class BenchmarkCommand
                     : null,
                 ["file"] = procScriptMode == BenchmarkProcScriptMode.File ? Path.GetFileName(procScriptPath!) : null,
                 ["path"] = procScriptMode == BenchmarkProcScriptMode.File ? procScriptPath : null,
-                ["scriptedGrants"] = procScriptMode == BenchmarkProcScriptMode.File
-                    ? explicitScript?.ScriptedGrantCount ?? 0
-                    : derivedGrants,
+                ["directory"] = procScriptMode == BenchmarkProcScriptMode.Directory ? procScriptPath : null,
+                ["scriptedGrants"] = procScriptMode switch
+                {
+                    BenchmarkProcScriptMode.File => explicitScript?.ScriptedGrantCount ?? 0,
+                    BenchmarkProcScriptMode.Directory => directoryGrants,
+                    _ => derivedGrants,
+                },
                 ["songs"] = procScriptMode == BenchmarkProcScriptMode.Derived ? derivedSongs : null,
                 // 只作用于重放臂；AI 臂（`policy`）仍是世界的内置节拍。
                 ["appliesTo"] = "replay",

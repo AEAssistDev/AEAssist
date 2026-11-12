@@ -124,7 +124,7 @@ DoT 续期（`BardDotRefreshGate` 的净威力账）、合法性与 AoE 覆盖�
 
 - **指标 = 原始总威力 `TotalPotency`，不是伤害**。它与 ACT 的 potency 同口径，
   不含增伤/暴击/信念，因此 §4 的 +15% 不影响它。
-- **国服 FFLogs v1 没有 `damage` 事件**，所以 top-20 的"总威力"由
+- **参考序列是 cast-only 行，不含 `damage` 事件**，所以 top-20 的"总威力"由
   `reference-sequences.jsonl` 在**同一个世界**里重放得到（`fflogs-benchmark --axis=lindwurm`）。
 - 报告字段：逐 parse 的 `TotalPotency`、top-20 均值与中位数、AI 的绝对值与比值、
   重放提交率（`submitted/delayed/dropped/skipped`）。

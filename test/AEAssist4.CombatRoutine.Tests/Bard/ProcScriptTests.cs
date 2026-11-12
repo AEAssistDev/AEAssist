@@ -182,6 +182,94 @@ public class ProcScriptTests
         }
     }
 
+    [Fact]
+    public void ProcScriptFileWriteRoundTripsBothSeams()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "proc.json");
+        // 序号故意乱序：集合无序，写出必须定序，读回才是同一份运气。
+        var script = new SimulatedProcScript(
+            hawksEyeAfterWeaponUse: [7, 3],
+            repertoirePerSong: [new[] { true, false, true }, new[] { true, true }]);
+
+        ProcScriptFile.Write(path, script);
+        var loaded = ProcScriptFile.Load(path);
+
+        Assert.Equal(new[] { 3, 7 }, loaded.HawksEyeAfterWeaponUse.Order());
+        Assert.Equal(2, loaded.RepertoirePerSong.Count);
+        Assert.Equal(new[] { true, false, true }, loaded.RepertoirePerSong[0]);
+        Assert.Equal(new[] { true, true }, loaded.RepertoirePerSong[1]);
+        Assert.Equal(script.ScriptedGrantCount, loaded.ScriptedGrantCount);
+        Assert.Equal(script.HawksEyeEvidence, loaded.HawksEyeEvidence);
+
+        var again = Path.Combine(directory.Path, "again.json");
+        ProcScriptFile.Write(again, script);
+        Assert.Equal(File.ReadAllText(path), File.ReadAllText(again));
+    }
+
+    [Fact]
+    public void ProcScriptFileWriteRefusesChannelsItCannotCarry()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "proc.json");
+
+        var perAction = new SimulatedProcScript(
+            hawksEyeAfterActionUse: new Dictionary<uint, IReadOnlySet<int>> { [BurstShot] = new HashSet<int> { 1 } });
+        Assert.Throws<InvalidOperationException>(() => ProcScriptFile.Write(path, perAction));
+        Assert.False(File.Exists(path));
+
+        var observed = new SimulatedProcScript([3], hawksEyeEvidence: SimulatedProcEvidence.GrantObserved);
+        Assert.Throws<InvalidOperationException>(() => ProcScriptFile.Write(path, observed));
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void PerParseScriptNameIsSharedByWriterAndReader()
+    {
+        Assert.Equal("GMVC9JRTn4Ndj2vW-f5.json", ProcScriptFile.FileNameFor("GMVC9JRTn4Ndj2vW", 5));
+        Assert.Equal("NaT62zC4jtAGnYrh-f1.json", ProcScriptFile.FileNameFor("NaT62zC4jtAGnYrh", 1));
+    }
+
+    [Fact]
+    public void ResolveBenchmarkProcScriptModeDistinguishesDirectoryFromFile()
+    {
+        using var directory = new TemporaryDirectory();
+        Assert.Equal(BenchmarkProcScriptMode.Directory,
+            ProcScriptLoader.ResolveBenchmarkProcScriptMode(directory.Path, out var dirPath));
+        Assert.Equal(directory.Path, dirPath);
+
+        Assert.Equal(BenchmarkProcScriptMode.File,
+            ProcScriptLoader.ResolveBenchmarkProcScriptMode("one.json", out var filePath));
+        Assert.Equal("one.json", filePath);
+
+        Assert.Equal(BenchmarkProcScriptMode.Derived,
+            ProcScriptLoader.ResolveBenchmarkProcScriptMode(null, out _));
+        Assert.Equal(BenchmarkProcScriptMode.Derived,
+            ProcScriptLoader.ResolveBenchmarkProcScriptMode("derived", out _));
+        Assert.Equal(BenchmarkProcScriptMode.Off,
+            ProcScriptLoader.ResolveBenchmarkProcScriptMode("off", out _));
+    }
+
+    [Fact]
+    public void LoadForParseUsesItsOwnScriptAndFailsLoudlyWhenMissing()
+    {
+        using var directory = new TemporaryDirectory();
+        var parse = new FflogsReferenceSequence { ReportId = "ABC", FightId = 7 };
+        var written = new SimulatedProcScript(
+            hawksEyeAfterWeaponUse: [5, 2],
+            repertoirePerSong: [new[] { true, false }]);
+        ProcScriptFile.Write(
+            Path.Combine(directory.Path, ProcScriptFile.FileNameFor("ABC", 7)), written);
+
+        var loaded = ProcScriptLoader.LoadForParse(directory.Path, parse);
+        Assert.Equal(new[] { 2, 5 }, loaded.HawksEyeAfterWeaponUse.Order());
+
+        var missing = new FflogsReferenceSequence { ReportId = "OTHER", FightId = 3 };
+        var error = Assert.Throws<FileNotFoundException>(
+            () => ProcScriptLoader.LoadForParse(directory.Path, missing));
+        Assert.Contains("OTHER-f3.json", error.Message);
+    }
+
     // ── 脚手架 ──────────────────────────────────────────────────────
 
     // 与 `TrainingWorld.Create` 同一条跑道（满级、裸装面板、诗人全套声明），但可选装一首歌、

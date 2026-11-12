@@ -156,7 +156,16 @@ public static class FflogsV2Command
             var script = FflogsV2ProcScript.Derive(import);
             Console.WriteLine("  " + script.Describe());
             if (mode == "fflogs-v2-script")
+            {
+                if (options.ScriptOutDir is { Length: > 0 } scriptDir)
+                {
+                    var name = ProcScriptFile.FileNameFor(dataset.Meta.ReportCode, dataset.Meta.FightId);
+                    var scriptPath = Path.GetFullPath(Path.Combine(scriptDir, name));
+                    ProcScriptFile.Write(scriptPath, script.Script);
+                    Console.WriteLine("wrote " + scriptPath);
+                }
                 return 0;
+            }
 
             var outDir = options.OutDir ?? Path.Combine(RepositoryRoot.Find(), "artifacts", "fflogs", "reference-v2");
             var path = Path.GetFullPath(Path.Combine(outDir, FflogsSequenceImporter.SequencesFileName));
@@ -328,6 +337,7 @@ public static class FflogsV2Command
               --realm=cn|global        which site holds the report; default cn
               --out=<dir>              cache root; default artifacts/fflogs/v2
               --out-dir=<dir>          import output directory; default artifacts/fflogs/reference-v2
+              --script-out=<dir>       proc-script directory (-script); writes <report>-f<fight>.json per parse
               --id=<kebab-id>          schedule id (-schedule)
               --schedule-out=<path>    schedule draft path; default artifacts/fflogs/schedules/<id>.json
               --title=<text>           schedule title
@@ -344,11 +354,12 @@ public static class FflogsV2Command
               -h, --help               this text
 
             fflogs-v2-probe prints the raw decode; fflogs-v2-import writes one reference-sequence row
-            (same shape as the v1 import) plus per-reading evidence levels; fflogs-v2-script prints only
-            the derived SimulatedProcScript line (script=exact(buff)+derived ...); fflogs-v2-schedule
+            (cast-only) plus per-reading evidence levels; fflogs-v2-script prints the derived
+            SimulatedProcScript line (script=exact(buff)+derived ...) and, with --script-out=<dir>,
+            writes the two-field proc-script JSON as <report>-f<fight>.json; fflogs-v2-schedule
             writes a schema 2 schedule draft from one cached dataset.
             Credentials come from FFLOGS_CLIENT_ID / FFLOGS_CLIENT_SECRET, or from --credentials.
-            The v1 api_key cannot read buff, damage or gauge events; v2 needs a client credentials app.
+            Only an OAuth client-credentials app can read buff, damage or gauge events.
             """);
     }
 
@@ -365,6 +376,8 @@ public static class FflogsV2Command
         public string? OutRoot { get; init; }
 
         public string? OutDir { get; init; }
+
+        public string? ScriptOutDir { get; init; }
 
         public string? ScheduleId { get; init; }
 
@@ -409,6 +422,7 @@ public static class FflogsV2Command
                     "--realm" => options with { Realm = ParseRealm(Require(name, value)) },
                     "--out" => options with { OutRoot = Require(name, value) },
                     "--out-dir" => options with { OutDir = Require(name, value) },
+                    "--script-out" => options with { ScriptOutDir = Require(name, value) },
                     "--id" => options with { ScheduleId = Require(name, value) },
                     "--schedule-out" => options with { ScheduleOut = Require(name, value) },
                     "--title" => options with { Title = Require(name, value) },

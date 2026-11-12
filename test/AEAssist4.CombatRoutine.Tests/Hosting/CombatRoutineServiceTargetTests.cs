@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 // 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。
@@ -10,10 +11,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class CombatRoutineServiceTargetTests
 {
     // 目录声明的目标形态优先于作者意图里写的目标。
-    //
-    // 钉的是一次真机故障：诗人切歌的意图默认对"当前目标"，而三首歌都是射程 0 的自身技，
-    // 宿主据此拿敌人做射程判定 → 566 超距 → 那首歌永远切不动（106 帧连续 OutOfRange）。
-    // 声明在 catalog 里的 `TargetCompatibility` 必须是唯一真相：作者漏写一次不该等于静默失效。
+    // 射程 0 自身技的 catalog 声明为 Self 时，宿主把目标锁给玩家，射程判定自对自；
+    // 声明为 Hostile 时会带敌人目标过射程判定，游戏回 566。声明是唯一真相：作者漏写不该等于静默失效。
     [Fact]
     public void ACatalogSelfDeclarationOverridesTheAuthorIntentTarget()
     {
@@ -29,6 +28,29 @@ public sealed class CombatRoutineServiceTargetTests
 
     private static ActionStateSnapshot Snapshot(ActionTargetCompatibility? compatibility) => new(
         new("song"), Availability.Available, 3_559, 3_559, true, true, 30_000, 0, null, null, null, null, null, null, null, compatibility);
+
+    // 用真实动作目录里的歌条目驱动宿主解析，而不是手搓 Snapshot(Self)。
+    // 三首歌是射程 0 的自身技：catalog 必须声明 Self，宿主才会把目标锁给玩家。
+    // 目录声明面一旦改回 Hostile，这条就红——那正是真机整场开不出歌的根因。
+    [Theory]
+    [InlineData(3559u)]
+    [InlineData(114u)]
+    [InlineData(116u)]
+    public void RealSongCatalogEntryLocksDeclaredTargetToSelf(uint canonicalId)
+    {
+        ActionTargetCompatibility? declared = null;
+        foreach (var entry in BardActions.Entries)
+        {
+            if (entry.CanonicalId != canonicalId)
+                continue;
+            declared = entry.TargetCompatibility;
+            break;
+        }
+
+        Assert.True(declared.HasValue, "song entry must be present in the real catalog");
+        Assert.Equal(ActionTargetCompatibility.Self, declared!.Value);
+        Assert.Equal(ActionTargetKind.Self, ActionTargetResolver.DeclaredTarget(Snapshot(declared), ActionTarget.CurrentTarget).Kind);
+    }
 
     [Fact]
     public void FinalValidationMapsEveryContractSelectorToItsFrozenTarget()
