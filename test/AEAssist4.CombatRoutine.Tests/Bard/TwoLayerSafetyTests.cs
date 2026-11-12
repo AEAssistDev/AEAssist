@@ -63,16 +63,22 @@ public sealed class TwoLayerSafetyTests
     [Fact]
     public void AManualBurstBanKeepsTheSwitchesOutOfTheCandidates()
     {
+        // 整段 Allowed 声明把窗钉成恒开：固定默认轴在开场相位（PhaseNowMs≈0）判窗外，
+        // 会把四件开关一并挡掉、掩盖本测试要隔离的「手动 ban」这唯一变量。
+        // 对照组/实验组只差约束集，两条原断言一个不删。
+        var windowOpen = new BardTimeline([], burstWindows:
+            [new TimelineBurstWindow(0, 600_000, TimelineBurstMode.Allowed)]);
+
         // 对照组：没关爆发时，Party 组点着 → L1 交爆发开关（Fire 候选优先，并列取目录序号小者）。
         var open = NewResolver(directive: PartyFire);
-        Assert.Equal(ResolverOutcome.Execute, Resolve(open, Frame(), PlanActionKind.Ogcd).Outcome);
+        Assert.Equal(ResolverOutcome.Execute, Resolve(open, Frame(), PlanActionKind.Ogcd, timeline: windowOpen).Outcome);
         Assert.Equal(BardAction.RagingStrikes, open.LastOgcd);
 
         // 关掉爆发：同一帧、同一位图，必须交不出任何爆发开关。
         var control = new BardControl();
         control.ApplySettings(burstDisabled: true, dotDisabled: false, banned: 0);
         var banned = NewResolver(directive: PartyFire, control: control);
-        Resolve(banned, Frame(), PlanActionKind.Ogcd);
+        Resolve(banned, Frame(), PlanActionKind.Ogcd, timeline: windowOpen);
         Assert.False(
             banned.HasOgcd && IsBurstSwitch(banned.LastOgcd),
             $"a burst switch must never be submitted while the player has it switched off (got {banned.LastOgcd})");
@@ -245,11 +251,12 @@ public sealed class TwoLayerSafetyTests
         BardTwoLayerResolver resolver,
         ICombatFrame frame,
         PlanActionKind lane,
-        long ironJawsSafetyMs = BardSafetyPolicy.DefaultIronJawsSafetyMs)
+        long ironJawsSafetyMs = BardSafetyPolicy.DefaultIronJawsSafetyMs,
+        BardTimeline? timeline = null)
     {
         var config = new BardTwoLayerConfig
         {
-            Timeline = BardTimeline.Empty,
+            Timeline = timeline ?? BardTimeline.Empty,
             IronJawsSafetyMs = ironJawsSafetyMs,
         };
         return lane is PlanActionKind.Ogcd

@@ -240,18 +240,27 @@ public sealed class BardStateProjector
         ProjectTargets(frame, ref state, in facts);
         // **开关层**：这一帧在不在爆发窗里。
         //
-        // 判据分两级，顺序不能反：
-        // ① **时间轴说了算**（`schedule.burstWindows`）：用户要的那种场景——"开场立即进入爆发 /
-        //    0s、150s 进，30s、180s 退"——是**场景事实**，只有副本的轴知道。声明了 `Allowed`
-        //    就是要求开，声明了 `Forbidden` 就是不许开（压过 `Allowed`）。
-        // ② 时间轴没说话（没声明、或这段落在声明之外）才退回状态自己的答案（见 `BardBurstWindow`）：
-        //    身上挂着开关状态 ⇒ 窗在跑；开关全部在冷却里 ⇒ 窗关着；有开关转好了 ⇒ 窗开着。
-        //
-        // **不读队伍支援窗的相位**：那是拿一条全局 120 秒周期假装知道副本，
-        // 用它在 `--ai-run` 的 `timed-burst` 阶段直接判错。
+        // 判据分三级，顺序不能反：
+        // ① **时间轴说了算**（`schedule.burstWindows`）：声明了 `Allowed` 就是要求开，
+        //    声明了 `Forbidden` 就是不许开（压过 `Allowed`）。这是场景事实，只有副本的轴知道。
+        // ② 时间轴没声明爆发时段（无轴、离线自由跑道）⇒ 按固定 120 秒默认轴：
+        //    每轮窗口起点后 5~25 秒为对齐区间，相位取 `PhaseNowMs`（开怪后经过时间），
+        //    与 L2 队伍支援特征、世界队友模型是同一份口径。有轴无轴统一走这条，
+        //    四件团辅憋到窗内再进候选域，复唱早转好的那件压到本轮窗头等齐。
+        // ③ 时间轴声明了爆发时段、但这一刻没落在任何声明里 ⇒ 退回状态自己的答案
+        //    （见 `BardBurstWindow`）：身上挂着开关状态 ⇒ 窗在跑；有开关转好了 ⇒ 窗开着。
         var timelineNow = facts.TimelineElapsedMs ?? state.NowMs;
         var declaredBurst = observation.Timeline.BurstAllowanceAt(timelineNow);
-        state.InBurstWindow = declaredBurst ?? BardBurstWindow.IsOpen(in state);
+        // 有界等待：默认轴只在「窗内」或「距下一窗不超过一个窗长」时收拢团辅；
+        // 离下一窗还远就放开，免得玩家临时关爆发到点解除、相位恰好落在两段窗之间时，
+        // 四件团辅被这扇窗永久挡在候选域外面（手动控制权优先于对齐偏好）。
+        var defaultOpen = declaredBurst;
+        if (defaultOpen is null && observation.Timeline.BurstWindows.Count == 0)
+        {
+            var (active, _, toNext) = DirectiveFeatures.PartyWindow(state.PhaseNowMs);
+            defaultOpen = active || toNext > DirectiveFeatures.PartyBuffDurationMs;
+        }
+        state.InBurstWindow = defaultOpen ?? BardBurstWindow.IsOpen(in state);
         state.BurstWindowKnown = true;
 
         // **终局爆发**：主目标快死时开闸，攒着的资源尽快花；判据在 `BardFinalBurst`。

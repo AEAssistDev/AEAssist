@@ -95,26 +95,33 @@ public sealed class BardBurstWindowFromTimelineTests
     }
 
     /// <summary>
-    /// 桥把声明写进状态，而不是让状态自己猜。
+    /// 桥把声明写进状态；没有声明时，状态走固定 120 秒默认轴，而不是恒开。
     ///
     /// <para>
-    /// 两臂只差一份爆发时段：声明"整场禁止"。若桥读了声明，规划起点里
-    /// `InBurstWindow` 必须是 `false` 且 `BurstWindowKnown` 必须是 `true`；
-    /// 不读时它会是"开关表自己的答案"（起手全满 ⇒ 开），两者在读数上能分辨。
+    /// 三臂把三件事分开钉住：① 无声明、开场相位（[0,5s) 窗外）⇒ 默认轴判关；
+    /// ② 无声明、窗内相位（[5s,25s)）⇒ 默认轴判开；③ 同一窗内相位但声明整段禁止 ⇒ 声明压过默认轴判关。
+    /// 少了 ① 或 ②，"恒开 / 恒关"这两种退化都能混过去；少了 ③，声明就压不住默认轴。
+    /// `BurstWindowKnown` 三臂都必须为 true，投影层始终给出答案。
     /// </para>
     /// </summary>
     [Fact]
     public void TheDeclaredWindowReachesThePlannerStateInsteadOfBeingGuessed()
     {
-        var blind = Run(DurationMs: 3_000, burstWindows: []);
+        var outside = Run(DurationMs: 3_000, burstWindows: []);
+        var inside = Run(DurationMs: 15_000, burstWindows: []);
         var forbidden = Run(
-            DurationMs: 3_000,
+            DurationMs: 15_000,
             burstWindows: [new TimelineBurstWindow(0, 600_000, TimelineBurstMode.Forbidden)]);
 
-        Assert.True(blind.View.BurstWindowKnown);
-        Assert.True(blind.View.InBurstWindow, "with no declaration the switch table itself says the window is open");
+        Assert.True(outside.View.BurstWindowKnown);
+        Assert.False(outside.View.InBurstWindow,
+            $"outside the [5s,25s) default axis window the switch must be closed (phaseNow={outside.View.PhaseNowMs})");
+        Assert.True(inside.View.BurstWindowKnown);
+        Assert.True(inside.View.InBurstWindow,
+            $"inside the [5s,25s) default axis window the switch must be open (phaseNow={inside.View.PhaseNowMs})");
         Assert.True(forbidden.View.BurstWindowKnown);
-        Assert.False(forbidden.View.InBurstWindow, "a forbidden declaration must override the switch table");
+        Assert.False(forbidden.View.InBurstWindow,
+            $"a forbidden declaration must override the default axis (phaseNow={forbidden.View.PhaseNowMs})");
     }
 
     /// <summary>
@@ -158,7 +165,7 @@ public sealed class BardBurstWindowFromTimelineTests
 
     private sealed record ArmRun(PlannerView View, EpisodeResult Result);
 
-    private readonly record struct PlannerView(bool BurstWindowKnown, bool InBurstWindow);
+    private readonly record struct PlannerView(bool BurstWindowKnown, bool InBurstWindow, long PhaseNowMs);
 
     /// <summary>
     /// 跑一场：`BardTimeline` 走生产同一条适配器（`From`），不带时间轴窗口，
@@ -183,7 +190,7 @@ public sealed class BardBurstWindowFromTimelineTests
             new EpisodeScenario("burst-window", Schedule: schedule, DurationMs: DurationMs));
 
         var state = policy.CurrentPlannerState;
-        return new ArmRun(new PlannerView(state.BurstWindowKnown, state.InBurstWindow), result);
+        return new ArmRun(new PlannerView(state.BurstWindowKnown, state.InBurstWindow, state.PhaseNowMs), result);
     }
 
     private static BardTimeline TimelineWith(params TimelineBurstWindow[] burstWindows)
