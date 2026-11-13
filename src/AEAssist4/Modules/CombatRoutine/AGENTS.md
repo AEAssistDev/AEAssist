@@ -7,7 +7,7 @@
 - `CombatRoutineModule` — 模块入口：三个开关 + `SegmentedTabs` 两页签；`Update()` 只做热键录制判活 `TickHotkeyRecording`，不是 `IFrameworkUpdate`。
 - `RotationPanel` — `DrawUser` / `DrawDeveloper` 两个面。
 - `AcrComponentRenderer` — `internal static` 声明式控件渲染（`DrawComponents` / `DrawOne`）。
-- `HotkeyFormatter` — `internal static`：`Format` / `KeyName`；未识别键码 `0x` + 两位十六进制。
+- `HotkeyFormatter` — `internal static`：`Format`（缩写 `C`/`S`/`A`，给角标与日志）/ `Describe`（全称 `Ctrl`/`Shift`/`Alt`，给 tooltip）/ `KeyName`；未识别键码 `0x` + 两位十六进制。
 
 ## 直属子目录
 
@@ -62,7 +62,9 @@
 
 - `RotationUiService.cs` / `RotationUiStore.cs` / `RotationUiSchema.cs` 是同一个类型的三个 `partial`；`Session` 是 `private` 嵌套 `partial`，加会话成员走 `IRotationUiSession`。
 - 渲染器不直接写会话：值类走 `SetSetting` / `SetControl`，按钮类走 `IBindingDispatcher.Dispatch`，两条路都校验并落盘排队。
-- `Freeze` 是每个新字段的抄写网（`UiControl.DescriptionKey` / `SectionKey`、`RotationUi.Presets` / `Panes`、`RotationHotkey.IconFile`），漏一行就"界面永远看不到它"。
+- `Freeze` 是每个新字段的抄写网（`UiControl.DescriptionKey` / `SectionKey`、`RotationUi.Presets` / `Panes`、`RotationHotkey.IconFile` / `IconId` / `IconActionId`），漏一行就"界面永远看不到它"。
+- 图标解析只有一份：`Ui/HotkeyIconResolver`（`IconFile` → `IconId` → `IconActionId` → 绑定反查的 `CanonicalId`），面板热键页与浮层热键窗格都走它；格子外观只有一份：`Framework/Windows/HotkeyIconSkin`。
+- 说明性文字只走 tooltip，不常驻：`UiTooltip.ForLast`。键位角标走 `HotkeyFormatter.Format`（缩写 `C`/`S`/`A`），tooltip 里写全称走 `Describe`。
 
 ## 验证
 

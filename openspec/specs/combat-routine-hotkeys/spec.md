@@ -108,22 +108,28 @@
 - **THEN** 该按键不被消费，同键的下一候选仍有机会被派发
 
 ### Requirement: 热键图标只是展示层标识
-`RotationHotkey` SHALL 携带 `IconId`（`uint`，0 表示作者未指定）与具名 `init` 属性 `IconFile`（宿主 `Resources/` 目录下的相对路径，null 或空串表示作者未指定）。
+`RotationHotkey` SHALL 携带 `IconId`（`uint`，0 表示作者未指定）、具名 `init` 属性 `IconActionId`（`uint`，游戏动作 id，0 表示作者未指定）与具名 `init` 属性 `IconFile`（宿主 `Resources/` 目录下的相对路径，null 或空串表示作者未指定）。
 
-宿主 SHALL 按以下顺序解析图标：`IconFile` → `IconId` → 绑定所指向的动作条目的 `CanonicalId`（仅 `PriorityRequest` 可得，用该动作 id 查游戏技能图标）。三者都取不到时宿主 SHALL 把该热键画成文本（标签 + 键位），SHALL NOT 画占位图标。
+宿主 SHALL 按以下顺序解析图标：`IconFile` → `IconId` → `IconActionId` → 绑定所指向的动作条目的 `CanonicalId`（仅 `PriorityRequest` 可得，用该动作 id 查游戏技能图标）。四者都取不到时宿主 SHALL 把该热键画成文本（标签 + 键位角标），SHALL NOT 画占位图标。
+
+`IconActionId` 存在的原因是绑 `Mutation` / `Command` 的热键没有 `PriorityRequest` 可以反查：不给它一条自己的路径，这类热键在图标界面上就永远只能是文字。
 
 `IconFile` SHALL 是相对路径：绝对路径、URI 或含 `..` 的路径 SHALL 在 `CreateSession` 的声明校验中被拒绝，宿主解析时只在自己的 `Resources/` 目录下拼接。
 
 `RotationHotkey` SHALL NOT 携带纹理或宿主图形对象——图标以标识/相对路径声明，纹理由宿主解析。
 
-图标 SHALL 只是展示层事实：加载校验、冻结、派发与消费判定 SHALL NOT 因图标取不到、`IconId` 未知、`IconFile` 不存在或在非渲染线程无法解析而失败。
+图标 SHALL 只是展示层事实：加载校验、冻结、派发与消费判定 SHALL NOT 因图标取不到、`IconId` 未知、`IconActionId` 无对应技能、`IconFile` 不存在或在非渲染线程无法解析而失败。
 
 #### Scenario: 作者用游戏技能图标
 - **WHEN** 一个热键声明的 `IconId` 等于某个游戏动作的图标 id
 - **THEN** 宿主把它解析为该图标纹理供面板显示，解析失败只影响显示
 
+#### Scenario: 绑 mutation 的热键用动作 id 取图
+- **WHEN** 一个热键绑定 `BindingKind.Mutation`（没有 `PriorityRequest` 可反查），并声明 `IconActionId = 101`
+- **THEN** 宿主用 101 查 Action 表拿到图标并显示，不要求作者填 `IconId`
+
 #### Scenario: 未指定图标
-- **WHEN** 一个热键声明 `IconId = 0` 且没有 `IconFile`，并绑定到已声明的优先级请求模板
+- **WHEN** 一个热键声明 `IconId = 0`、`IconActionId = 0` 且没有 `IconFile`，并绑定到已声明的优先级请求模板
 - **THEN** 宿主用该模板动作的规范 id 推出技能图标，不要求作者填任何图标字段
 
 #### Scenario: 复杂动作使用 Resources 图片

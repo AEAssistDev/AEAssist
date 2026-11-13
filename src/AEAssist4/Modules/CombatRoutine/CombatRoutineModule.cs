@@ -5,6 +5,7 @@ using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using Dalamud.Plugin;
 using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
 
@@ -20,11 +21,12 @@ public sealed class CombatRoutineModule : IModule
 
     public CombatRoutineModule(ICombatRoutineService combatRoutine, RotationManager rotationManager,
         IRotationUiService uiService, IBindingDispatcher bindingDispatcher,
-        Configuration configuration, IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture)
+        Configuration configuration, IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture,
+        IMemApiIcon icons)
     {
         _combatRoutine = combatRoutine;
         _rotationPanel = new RotationPanel(combatRoutine, rotationManager, bindingDispatcher,
-            configuration, pluginInterface, hotkeyCapture);
+            configuration, pluginInterface, hotkeyCapture, icons);
     }
 
     public ModuleInfo Info { get; } = new("combat", "module.combat", ModuleOrder.CombatRoutine, "");

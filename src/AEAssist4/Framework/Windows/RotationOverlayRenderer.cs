@@ -48,11 +48,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
     // 又会把写循环排满；500ms 是"松手之后很快就存下了"与"拖的过程中不刷盘"的交点。
     internal const long LayoutFlushThrottleMs = 500;
 
-    // 热键的图标皮肤。三张边框图与旧框架 `SpellHelper.DrawSpellInfo` 用的是同一套贴图
-    // （`Resources/Spells/Icon/`），按下高亮沿用旧框架的 600ms。
-    private const string FrameFile = "iconframe.png";
-    private const string DisabledFrameFile = "icona_frame_disabled.png";
-    private const string ActiveFrameFile = "activeaction.png";
+    // 按下高亮沿用旧框架的 600ms。边框图与键位角标在 `HotkeyIconSkin` 里（与面板热键页共用一份）。
     private const long HotkeyActiveMs = 600;
     // "这个复唱就是当前 GCD"的判定容差（毫秒）：两者差得比这更小，就不把 GCD 画成冷却。
     private const float GcdCooldownToleranceMs = 250f;
@@ -62,15 +58,9 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
     private readonly IClock _clock;
     private readonly IMemApiIcon _icons;
     private readonly IMemApiAction _action;
+    // 边框图与键位角标的皮肤：与面板热键页共用同一个实现，两处画出来才是同一颗东西。
+    private readonly HotkeyIconSkin _skin;
 
-    // 边框图/充能图只取一次：纹理服务有缓存，但每帧每格都排队去要一遍没有收益。
-    // `_framesResolved` 让"取不到"也只试一次（取不到就退回没有边框的图标，不是每帧重试）。
-    private bool _framesResolved;
-    private ImTextureID? _frame;
-    private ImTextureID? _frameDisabled;
-    private ImTextureID? _frameActive;
-    private bool _chargesResolved;
-    private readonly ImTextureID?[] _chargeTextures = new ImTextureID?[4];
     // 刚按过的热键：键 -> 高亮截止时刻（`IClock` 单调毫秒）。只影响边框，不参与派发。
     private readonly Dictionary<string, long> _hotkeyActiveUntilMs = new(StringComparer.Ordinal);
 
@@ -91,6 +81,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         _clock = clock;
         _icons = icons;
         _action = action;
+        _skin = new HotkeyIconSkin(icons);
     }
 
     // 节流水位的落点。见类头：它只做落盘，不参与任何决策。
@@ -311,27 +302,25 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         }
     }
 
-    // 一个项需要多大：有图标的热键是一个图标 + 底部键位条；其余按自己的两行文本量。
-    // 量的是**屏幕像素**（`CalcTextSize` 与 `FramePadding` 都在这个坐标系里），
+    // 一个项需要多大。**热键与开关都是同一种格子**（`HotkeyIconSkin`）：图标（没有图标就是标签文字）
+    // 加底部一枚角标。量的是**屏幕像素**（`CalcTextSize` 与 `FramePadding` 都在这个坐标系里），
     // 所以 `ImGui.Button(label, size)` 直接收它、不再乘 `GlobalScale`。
     private static Vector2 MeasureItem(IRotationUiSession session, OverlayItem item)
     {
-        if (item.IsHotkey && item.IconHandle is not null)
+        if (item.IsHotkey)
         {
-            var scale = ImGuiHelpers.GlobalScale;
-            var side = OverlayLayoutLimits.IconButtonSize * scale;
-            // 宽度取"图标"与"底部键位条"的较大者：长组合键（`Ctrl+Shift+O`）比图标宽，
-            // 按图标宽定格子会让文字压到旁边那一格上。
-            var chordWidth = ImGui.CalcTextSize(HotkeyFormatter.Format(session.ReadHotkey(item.Key).Chord)).X + 2f * scale;
-            return new Vector2(MathF.Max(side, chordWidth), side + ImGui.GetTextLineHeight() + 2f * scale);
+            // 有图标就不写字（图标本身就是标签）；没有图标才退回标签文字。
+            var label = item.IconHandle is null ? LocalizeLabel(item.LabelKey) : null;
+            return HotkeyIconSkin.CellSize(label, HotkeyFormatter.Format(session.ReadHotkey(item.Key).Chord));
         }
 
         return item.RenderKind switch
         {
             // 开关量**两态取大**：`On`/`Off` 或「开」/「关」宽度不同，按当前态量会让窗格宽度
             // 每次切换都抖一下。
-            OverlayItemRenderKind.Toggle => MaxOf(MeasureText(ToggleLabel(item, true)), MeasureText(ToggleLabel(item, false))),
-            _ when item.IsHotkey => MeasureText(HotkeyLabel(item, session.ReadHotkey(item.Key).Chord)),
+            OverlayItemRenderKind.Toggle => MaxOf(
+                HotkeyIconSkin.CellSize(LocalizeLabel(item.LabelKey), ToggleBadge(true)),
+                HotkeyIconSkin.CellSize(LocalizeLabel(item.LabelKey), ToggleBadge(false))),
             _ => MeasureText(LocalizeLabel(item.LabelKey)),
         };
     }
@@ -375,15 +364,14 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         ShowControlTooltip(item);
     }
 
-    // 开关：按一下取反。**两态文案 + 主色/灰两色**——状态不能只靠颜色：色觉不同的用户看不出
-    // 主色与灰的差别，而"这个开关到底开没开"正是他下一发要不要按的东西。
-    // **开关一律显示文本**（与热键用图标相对）：它管的是一个设置，不是一个技能。
+    // 开关：按一下取反。**角标写状态**（开 / 关）——状态不能只靠颜色：色觉不同的用户看不出
+    // "开着的主色"与"关着的灰"的差别，而"这个开关到底开没开"正是他下一发要不要按的东西。
+    // 开关与热键是同一个格子（`HotkeyIconSkin`）：都是"按一下就派发一次"，只是角标写的东西不同。
     private void DrawToggle(IRotationUiSession session, OverlayItem item, Vector2 cell, double[] accent)
     {
         var on = ReadToggle(session, item);
-        // 开/关两种配色是同一个作用域，`using` 一退就还原，不需要 `finally { PopStyleColor(3) }` 那种分支。
-        using var toggleColors = on ? PushEnabledColors(accent) : PushInactiveColors();
-        if (ImGui.Button(ToggleLabel(item, on), cell))
+        if (_skin.Draw(item.Key, cell, item.IconHandle, LocalizeLabel(item.LabelKey), ToggleBadge(on), enabled: true,
+                active: false, troubled: false, face: on ? AccentFace(accent) : null))
             session.SetControl(item.Key, SettingValue.FromBool(!on));
         ShowControlTooltip(item);
     }
@@ -394,144 +382,74 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         return read.Kind == SettingReadStatus.Found && read.Value.Bool;
     }
 
-    private static string ToggleLabel(OverlayItem item, bool on)
-    {
-        var state = on
+    private static string ToggleBadge(bool on)
+        => on
             ? App.Loc("combat.overlay_toggle_on") // 开
             : App.Loc("combat.overlay_toggle_off"); // 关
-        return $"{LocalizeLabel(item.LabelKey)}\n{state}";
-    }
 
-    // 热键：**有图标就画图标**（技能图标或作者声明的 Resources 图片），没有图标才退回两行文本。
-    // 图标来自 `ResolveIcon`（换会话时解析一次）；键位压在图标底部一条暗底上——图标是主信息，
+    // 热键：**有图标就画图标**（技能图标或作者声明的 Resources 图片），没有图标就把标签画在角标之上。
+    // 图标来自 `HotkeyIconResolver`（换会话时解析一次）；键位缩写压在底部一条暗底上——图标是主信息，
     // 但"这个键怎么按"不能只藏在 tooltip 里。
     private void DrawHotkey(IRotationUiSession session, OverlayItem item, Vector2 cell)
     {
         var (enabled, chord) = session.ReadHotkey(item.Key);
         // 被禁用的热键画成灰：按下去不会派发任何东西，把它画得和能用的一样就是假信号
-        // （与 `DrawToggle` 那一句灰是同一个语义，两处说法不同就会让用户去猜差别）。
-        using var hotkeyColors = PushInactiveColors(!enabled);
-
-        var pressed = item.IconHandle is { } icon
-            ? DrawHotkeyIcon(item, icon, enabled, cell, HotkeyFormatter.Format(chord))
-            : ImGui.Button(HotkeyLabel(item, chord), cell);
+        // （与开关那一边的灰是同一个语义，两处说法不同就会让用户去猜差别）。
+        var label = item.IconHandle is null ? LocalizeLabel(item.LabelKey) : null;
+        var active = IsHotkeyActive(item.Key);
+        var pressed = _skin.Draw(item.Key, cell, item.IconHandle, label, HotkeyFormatter.Format(chord), enabled, active,
+            troubled: false, face: null, decorate: (min, max) => DrawHotkeyStatus(item, min, max));
 
         if (pressed)
+        {
+            _hotkeyActiveUntilMs[item.Key] = _clock.ElapsedMs + HotkeyActiveMs;
             session.InvokeHotkey(item.Key, candidate => CombatRoutineHotkeys.Dispatch(_dispatcher, session, candidate));
+        }
+
         ShowHotkeyTooltip(session, item);
     }
 
-    // 图标按钮：先画一个同尺寸的按钮吃点击与悬停（图片本身不吃输入），再按**旧框架的图标皮肤**
-    // 铺几层：
-    //   ① 技能图标本体，四周留 10% 内边距（旧框架 `Draw` 是 `size * 0.1f` 起画、`size * 0.8f`）；
-    //   ② 游戏原生边框（正常 / 禁用 / 刚按过的 `activeaction`），就是 `Resources/Spells/Icon/` 那三张；
-    //   ③ 左下角冷却秒数、右下角充能层数（多充能技能才有）。
-    // 冷却与充能只对"有单一动作"的热键成立（`ActionId != 0`）：命令 / 写设置的热键没有动作可读，
+    // 图标内的两枚附注：左下角冷却秒数、右下角充能层数（多充能技能才有）。
+    // 只对"有单一动作"的热键成立（`ActionId != 0`）：命令 / 写设置的热键没有动作可读，
     // 它们本来也不该显示某个技能的 CD。
-    private bool DrawHotkeyIcon(OverlayItem item, ImTextureID icon, bool enabled, Vector2 cell, string chord)
+    private void DrawHotkeyStatus(OverlayItem item, Vector2 iconMin, Vector2 iconMax)
     {
-        var pressed = ImGui.Button($"##{item.Key}", cell);
-        var min = ImGui.GetItemRectMin();
-        var max = ImGui.GetItemRectMax();
+        if (item.ActionId == 0)
+            return;
+
         var scale = ImGuiHelpers.GlobalScale;
-        var side = OverlayLayoutLimits.IconButtonSize * scale;
         var drawList = ImGui.GetWindowDrawList();
-        var iconMax = new Vector2(min.X + side, min.Y + side);
-
-        // ① 图标本体：留出内边距，外圈由边框图补满。
-        var inset = side * 0.1f;
-        drawList.AddImage(icon, min + new Vector2(inset, inset), iconMax - new Vector2(inset, inset),
-            Vector2.Zero, Vector2.One, 0xFFFFFFFFu);
-
-        // ② 边框：按下高亮优先于"正常/禁用"——按下去那一刻要立刻有反馈，像旧框架的 0.5 秒激活态。
-        EnsureFrameTextures();
-        var frame = IsHotkeyActive(item.Key) ? _frameActive : enabled ? _frame : _frameDisabled;
-        if (frame is { } frameHandle)
-            drawList.AddImage(frameHandle, min, iconMax);
-
-        // ③ 冷却与充能：数字压在左下角，充能层数在右下角。
-        if (item.ActionId > 0)
+        // 有充能层时 `GetCooldownMs` 是 0（"还能放"），所以先读下一层。
+        var remainingMs = _action.GetNextChargeMs(item.ActionId);
+        if (remainingMs <= 0f)
+            remainingMs = _action.GetCooldownMs(item.ActionId);
+        // GCD 技能自己的"复唱"就是当前这一格 GCD：它每 2.5 秒都会非零，照着画会让每个 GCD
+        // 图标上永远挂着一个 2 秒倒计时。旧框架 `DrawSpellInfo` 也是拿剩余量和 GCD 窗口比过才画。
+        if (remainingMs > 0f && MathF.Abs(remainingMs - _action.GetRemainingGCDMs()) < GcdCooldownToleranceMs)
+            remainingMs = 0f;
+        if (remainingMs > 0f)
         {
-            // 有充能层时 `GetCooldownMs` 是 0（"还能放"），所以先读下一层。
-            var remainingMs = _action.GetNextChargeMs(item.ActionId);
-            if (remainingMs <= 0f)
-                remainingMs = _action.GetCooldownMs(item.ActionId);
-            // GCD 技能自己的"复唱"就是当前这一格 GCD：它每 2.5 秒都会非零，照着画会让每个 GCD
-            // 图标上永远挂着一个 2 秒倒计时。旧框架 `DrawSpellInfo` 也是拿剩余量和 GCD 窗口比过才画。
-            if (remainingMs > 0f && MathF.Abs(remainingMs - _action.GetRemainingGCDMs()) < GcdCooldownToleranceMs)
-                remainingMs = 0f;
-            if (remainingMs > 0f)
-            {
-                var seconds = ((int)MathF.Ceiling(remainingMs / 1000f)).ToString(CultureInfo.InvariantCulture);
-                var position = new Vector2(min.X + 3f * scale, iconMax.Y - ImGui.GetTextLineHeight() - 2f * scale);
-                // 数字要压在任意亮度的技能图上：先垫一层深色描影再画本体。
-                drawList.AddText(position + new Vector2(scale, scale), 0xB0000000u, seconds);
-                drawList.AddText(position, 0xFFFFFFFFu, seconds);
-            }
-
-            if (_action.MaxCharges(item.ActionId) > 1)
-            {
-                EnsureChargeTextures();
-                var charges = (int)_action.CurrentCharges(item.ActionId);
-                if (charges >= 0 && charges < _chargeTextures.Length && _chargeTextures[charges] is { } chargeHandle)
-                {
-                    var pip = side * 0.3f;
-                    drawList.AddImage(chargeHandle,
-                        new Vector2(iconMax.X - pip - 2f * scale, iconMax.Y - pip - 2f * scale),
-                        new Vector2(iconMax.X - 2f * scale, iconMax.Y - 2f * scale));
-                }
-            }
+            var seconds = ((int)MathF.Ceiling(remainingMs / 1000f)).ToString(CultureInfo.InvariantCulture);
+            var position = new Vector2(iconMin.X + 3f * scale, iconMax.Y - ImGui.GetTextLineHeight() - 2f * scale);
+            // 数字要压在任意亮度的技能图上：先垫一层深色描影再画本体。
+            drawList.AddText(position + new Vector2(scale, scale), 0xB0000000u, seconds);
+            drawList.AddText(position, 0xFFFFFFFFu, seconds);
         }
 
-        // 底部键位条。文字可能比格子宽（长组合键）：居中不了就贴左，宁可出一点也胜过截断。
-        var lineHeight = ImGui.GetTextLineHeight();
-        var stripTop = max.Y - lineHeight - scale;
-        drawList.AddRectFilled(new Vector2(min.X, stripTop), max, 0xC0000000u);
-        var textWidth = ImGui.CalcTextSize(chord).X;
-        var textX = min.X + MathF.Max(scale, (max.X - min.X - textWidth) * 0.5f);
-        drawList.AddText(new Vector2(textX + scale, stripTop + scale), 0xB0000000u, chord);
-        drawList.AddText(new Vector2(textX, stripTop), 0xFFFFFFFFu, chord);
-
-        if (ImGui.IsItemHovered())
-            drawList.AddRect(min, iconMax, ImGui.GetColorU32(ImGuiCol.ButtonHovered), ImGui.GetStyle().FrameRounding);
-
-        if (pressed)
-            _hotkeyActiveUntilMs[item.Key] = _clock.ElapsedMs + HotkeyActiveMs;
-
-        return pressed;
+        if (_action.MaxCharges(item.ActionId) <= 1)
+            return;
+        var charges = (int)_action.CurrentCharges(item.ActionId);
+        if (_skin.ChargePip(charges) is not { } chargeHandle)
+            return;
+        var pip = HotkeyIconSkin.TileSide * 0.3f;
+        drawList.AddImage(chargeHandle,
+            new Vector2(iconMax.X - pip - 2f * scale, iconMax.Y - pip - 2f * scale),
+            new Vector2(iconMax.X - 2f * scale, iconMax.Y - 2f * scale));
     }
 
     private bool IsHotkeyActive(string key)
         => _hotkeyActiveUntilMs.TryGetValue(key, out var until) && _clock.ElapsedMs < until;
 
-    // 三张边框图各取一次。取不到就保持 null：没有边框的图标仍然能按，皮肤不该是功能的前提。
-    private void EnsureFrameTextures()
-    {
-        if (_framesResolved)
-            return;
-        _framesResolved = true;
-        _frame = LoadIconSkinTexture(FrameFile);
-        _frameDisabled = LoadIconSkinTexture(DisabledFrameFile);
-        _frameActive = LoadIconSkinTexture(ActiveFrameFile);
-    }
-
-    private void EnsureChargeTextures()
-    {
-        if (_chargesResolved)
-            return;
-        _chargesResolved = true;
-        for (var index = 0; index < _chargeTextures.Length; index++)
-            _chargeTextures[index] = LoadIconSkinTexture($"Charge{index}.png");
-    }
-
-    private ImTextureID? LoadIconSkinTexture(string fileName)
-    {
-        var path = Path.Combine(App.BaseDirectory, "Resources", "Spells", "Icon", fileName);
-        return _icons.TryGetTexture(path, out var texture) && texture is not null ? texture.Handle : null;
-    }
-
-    private static string HotkeyLabel(OverlayItem item, HotkeyChord chord)
-        => $"{LocalizeLabel(item.LabelKey)}\n{HotkeyFormatter.Format(chord)}";
 
     // 控件的悬停说明。**长标签的唯一出路**：按钮宽度由内容决定，但一列里的统一格可能在
     // 更长的兄弟项出现前就定下了；tooltip 里是完整的 `App.Loc(LabelKey)`；有 `DescriptionKey` 就多一行。
@@ -546,13 +464,15 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
 
     // 热键的悬停说明：标签 + 键位（用户要知道按什么），再加两条只在真成立时才出现的事实——
     // 被禁用（按下去不会派发）与长按重复（Pulse：按住会连发）。
+    // 键位在这里写**全称**（`Ctrl+Shift+B`）：角标上那个 `C+S+B` 是给"已经知道是哪条"的人看的速记，
+    // 悬停的人要的是"到底哪个键"，两者是不同的读者（`HotkeyFormatter` 的两个入口就按这条分工）。
     private static void ShowHotkeyTooltip(IRotationUiSession session, OverlayItem item)
     {
         // 悬停判据留在前面：`ReadHotkey` 每项每帧都会走一遍会话，没悬停时不该为一段看不见的文本付这笔钱。
         if (!ImGui.IsItemHovered())
             return;
         var (enabled, chord) = session.ReadHotkey(item.Key);
-        var text = $"{LocalizeLabel(item.LabelKey)}\n{HotkeyFormatter.Format(chord)}";
+        var text = $"{LocalizeLabel(item.LabelKey)}\n{HotkeyFormatter.Describe(chord)}";
         if (!enabled)
             text += "\n" + App.Loc("combat.overlay_hotkey_disabled"); // 已禁用：按下去不会派发
         if (item.RepeatIntervalMs > 0)
@@ -586,24 +506,9 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         => new(red * scale, green * scale, blue * scale, 1f);
 
     // 开着的开关用主色的亮档：与旁边那些关着的按钮一眼分得开。
-    private static ImRaii.ColorDisposable PushEnabledColors(double[] accent)
-    {
-        return UiColors
-            .Push(ImGuiCol.Button, Shade((float)accent[0], (float)accent[1], (float)accent[2], 1.0f))
-            .Push(ImGuiCol.ButtonHovered, Shade((float)accent[0], (float)accent[1], (float)accent[2], 1.15f))
-            .Push(ImGuiCol.ButtonActive, Shade((float)accent[0], (float)accent[1], (float)accent[2], 0.9f));
-    }
-
-    // "这一格现在不生效"的灰：**关着的开关**与**被禁用的热键**共用一份——
-    // 两处的语义是同一句"按下去不会改变任何东西"，画成两种灰只会让用户去猜差别。
-    // `condition` 一路传给 `PushColor`：它为假时三条都不压、`Dispose` 自然也不弹。
-    private static ImRaii.ColorDisposable PushInactiveColors(bool condition = true)
-    {
-        return UiColors
-            .Push(ImGuiCol.Button, new Vector4(0.22f, 0.22f, 0.22f, 1f), condition)
-            .Push(ImGuiCol.ButtonHovered, new Vector4(0.26f, 0.26f, 0.26f, 1f), condition)
-            .Push(ImGuiCol.ButtonActive, new Vector4(0.30f, 0.30f, 0.30f, 1f), condition);
-    }
+    // 关着的那一档在 `HotkeyIconSkin` 里（灰，与禁用的热键共用一份）。
+    private static Vector4 AccentFace(double[] accent)
+        => Shade((float)accent[0], (float)accent[1], (float)accent[2], 1.0f);
 
     // 从渲染器内存值拼一份布局交给会话落盘。窗格顺序与声明序一致（reconcile 的产物就是这样）。
     private OverlayLayout BuildLayout()
@@ -648,6 +553,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
                         RepeatIntervalMs = hotkey.RepeatIntervalMs,
                         IconFile = hotkey.IconFile,
                         IconId = hotkey.IconId,
+                        IconActionId = hotkey.IconActionId,
                     };
                 continue;
             }
@@ -671,12 +577,8 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         return items;
     }
 
-    // 解析一个热键的图标。取值顺序就是作者能声明的顺序：
-    //   ① `IconFile`（宿主 `Resources/` 下的相对路径）——起手/预设这类没有单一技能的动作；
-    //   ② `IconId`（游戏图标 id）；
-    //   ③ `PriorityRequest` 绑定指向的动作的规范 id → 游戏技能图标；药水的规范 id 是 0（由宿主按
-    //      玩家配置解析），所以药水必须自己写 `IconFile`。
-    // 三条都取不到就保持 null：`DrawHotkey` 退回文本，图标**只是展示层**，取不到不影响派发。
+    // 解析一个热键的图标与它指向的动作。取值顺序与"图标只是展示层"的规则都在
+    // `HotkeyIconResolver`（面板热键页与这里共用一份，两处各写一遍必然写歪一次）。
     //
     // 顺带记下动作 id：图标皮肤上的冷却秒数与充能层数都挂在它上面，而它是"声明"的一部分
     // （同一个热键永远对应同一个动作），所以只在换会话时算一次，不每帧从 binding 反查。
@@ -685,56 +587,8 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         if (!item.IsHotkey || !item.Renderable)
             return;
 
-        if (item.Binding is { Kind: BindingKind.PriorityRequest } request)
-            item.ActionId = CanonicalIdFor(session.Definition, session.Catalog, request);
-
-        if (!string.IsNullOrEmpty(item.IconFile))
-        {
-            // 声明阶段已经拒绝绝对路径与 `..`（`InvalidIconFile`），这里只管拼接。
-            var path = Path.Combine(App.BaseDirectory, "Resources", item.IconFile);
-            if (_icons.TryGetTexture(path, out var fileTexture) && fileTexture is not null)
-            {
-                item.IconHandle = fileTexture.Handle;
-                return;
-            }
-        }
-
-        if (item.IconId > 0 && _icons.GetIconTexture((int)item.IconId, out var iconTexture) && iconTexture is not null)
-        {
-            item.IconHandle = iconTexture.Handle;
-            return;
-        }
-
-        if (item.ActionId > 0
-            && _icons.GetActionTexture(item.ActionId, out var actionTexture) && actionTexture is not null)
-        {
-            item.IconHandle = actionTexture.Handle;
-        }
-    }
-
-    // `PriorityRequest` 的 SourceKey → 模板 → 动作键 → 目录里的规范 id。任何一跳落空就返回 0
-    // （0 是"这个热键没有单一动作"的诚实答案，不是错误）。
-    //
-    // `internal` 是为了让这条"技能 id → 图标"的判据能在无头进程里直接断言：走 `ResolveIcon` 的话
-    // 要一份真会话 + 真纹理服务，而这条规则本身与渲染无关。
-    internal static uint CanonicalIdFor(RotationUi definition, ActionCatalog catalog, Binding binding)
-    {
-        if (binding.Kind != BindingKind.PriorityRequest)
-            return 0;
-
-        var templates = definition.PriorityRequests;
-        for (var index = 0; index < templates.Count; index++)
-        {
-            if (!string.Equals(templates[index].SourceKey, binding.Name, StringComparison.Ordinal))
-                continue;
-            var actionKey = templates[index].ActionKey;
-            var entries = catalog.Entries;
-            for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
-                if (entries[entryIndex].Key.Equals(actionKey))
-                    return entries[entryIndex].CanonicalId;
-            return 0;
-        }
-        return 0;
+        item.ActionId = HotkeyIconResolver.ActionIdFor(session.Definition, session.Catalog, item.IconActionId, item.Binding);
+        item.IconHandle = HotkeyIconResolver.Resolve(_icons, item.IconFile, item.IconId, item.ActionId);
     }
 
     private static UiControl? FindControl(IReadOnlyList<UiControl> controls, string key)
@@ -795,6 +649,9 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         // 图标声明（换会话时抄自热键声明）与解析出来的纹理句柄（解析失败为 null = 画文本）。
         public string? IconFile { get; init; }
         public uint IconId { get; init; }
+        // 作者直接声明的动作 id（绑 `Mutation` / `Command` 的热键没有 `PriorityRequest` 可反查，
+        // 这是它们唯一能指定"我代表哪个技能"的入口）。
+        public uint IconActionId { get; init; }
         public ImTextureID? IconHandle { get; set; }
         // 这个热键指向的动作规范 id（`PriorityRequest` 才有；命令 / 写设置是 0）。图标皮肤读它取
         // 冷却与充能——没有动作的热键显示冷却就成了编出来的信息。

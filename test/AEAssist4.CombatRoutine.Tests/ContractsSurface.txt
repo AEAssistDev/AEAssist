@@ -1800,6 +1800,7 @@ class AEAssist4.CombatRoutine.Contracts.RotationHotkey
   property System.String IconFile { get; set; }
   property System.String Key { get; set; }
   property System.String LabelKey { get; set; }
+  property System.UInt32 IconActionId { get; set; }
   property System.UInt32 IconId { get; set; }
 struct AEAssist4.CombatRoutine.Contracts.RotationId
   ctor(System.String Value)

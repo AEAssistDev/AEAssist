@@ -188,39 +188,69 @@ public static class BardAiSettings
         },
     ];
 
-    /// <summary>热键：两对开关 + 两个"临时关"。</summary>
+    /// <summary>
+    /// 热键：两对开关 + 两个"临时关"。
+    ///
+    /// <para>
+    /// 每条都声明 <see cref="RotationHotkey.IconActionId"/>：这六条绑的是 mutation / command，没有
+    /// `PriorityRequest` 可以反查动作，不声明就永远画不出图标（界面上只剩文字）。
+    /// </para>
+    /// <para>
+    /// 图标按**子系统**取，不按"这一条具体做什么"：同一族的开始 / 关闭 / 临时关三枚用同一张技能图
+    /// （爆发族 = 猛者强击，DoT 族 = 烈毒咬箭），区分靠底下的**键位角标**与悬停说明。
+    /// 硬给"关闭爆发"另找一张图只会编出一个并不存在的语义——那张图会让人以为按它是在打那个技能。
+    /// </para>
+    /// </summary>
     private static readonly IReadOnlyList<RotationHotkey> Hotkeys =
     [
         new RotationHotkey(
             HotkeyBurstOn,
             "ai.bard.hotkey.burst_on", // 开启爆发
             new HotkeyChord(VirtualKeys.VK_B, Control: true),
-            new Binding(BindingKind.Mutation, MutBurstOn)),
+            new Binding(BindingKind.Mutation, MutBurstOn))
+        {
+            IconActionId = BardActions.Of(BardAction.RagingStrikes).CanonicalId,
+        },
         new RotationHotkey(
             HotkeyBurstOff,
             "ai.bard.hotkey.burst_off", // 关闭爆发
             new HotkeyChord(VirtualKeys.VK_B, Control: true, Shift: true),
-            new Binding(BindingKind.Mutation, MutBurstOff)),
+            new Binding(BindingKind.Mutation, MutBurstOff))
+        {
+            IconActionId = BardActions.Of(BardAction.RagingStrikes).CanonicalId,
+        },
         new RotationHotkey(
             HotkeyDotOn,
             "ai.bard.hotkey.dot_on", // 开启 DoT 维持
             new HotkeyChord(VirtualKeys.VK_G, Control: true),
-            new Binding(BindingKind.Mutation, MutDotOn)),
+            new Binding(BindingKind.Mutation, MutDotOn))
+        {
+            IconActionId = BardActions.Of(BardAction.CausticBite).CanonicalId,
+        },
         new RotationHotkey(
             HotkeyDotOff,
             "ai.bard.hotkey.dot_off", // 关闭 DoT 维持
             new HotkeyChord(VirtualKeys.VK_G, Control: true, Shift: true),
-            new Binding(BindingKind.Mutation, MutDotOff)),
+            new Binding(BindingKind.Mutation, MutDotOff))
+        {
+            IconActionId = BardActions.Of(BardAction.CausticBite).CanonicalId,
+        },
         new RotationHotkey(
             HotkeySuppressBurst,
             "ai.bard.hotkey.suppress_burst", // 临时关爆发（按设置里的秒数）
             new HotkeyChord(VirtualKeys.VK_B, Control: true, Alt: true),
-            new Binding(BindingKind.Command, nameof(BardAiCommands.SuppressBurst))),
+            new Binding(BindingKind.Command, nameof(BardAiCommands.SuppressBurst)))
+        {
+            IconActionId = BardActions.Of(BardAction.RagingStrikes).CanonicalId,
+        },
         new RotationHotkey(
             HotkeySuppressDot,
             "ai.bard.hotkey.suppress_dot", // 临时关 DoT 维持（按设置里的秒数）
             new HotkeyChord(VirtualKeys.VK_G, Control: true, Alt: true),
-            new Binding(BindingKind.Command, nameof(BardAiCommands.SuppressDot))),
+            new Binding(BindingKind.Command, nameof(BardAiCommands.SuppressDot)))
+        {
+            IconActionId = BardActions.Of(BardAction.CausticBite).CanonicalId,
+        },
     ];
 
     /// <summary>named mutation：每个键原子替换一个设置值。</summary>

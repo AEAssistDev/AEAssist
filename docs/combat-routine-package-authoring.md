@@ -100,7 +100,9 @@ Standard 是唯一作者 UI。package 通过 `RotationUi` 发布 `UiControl`、`
 
 `Command` 是唯一能提交动作的档，但它的意图**由宿主包装成 forced 请求**，走与声明式模板完全相同的目标解析与锁定、execution window、reservation 与 live validation——Forced 只是调度优先级，不是第二条提交路径。
 
-热键另有两条宿主侧规则：**同一热键两次成功派发之间不小于 1 秒**（宿主兜底，作者声明的 `RepeatDelayMs`/`RepeatIntervalMs` 只能把这个间隔拉长，不能缩短）；`CombatOnly`（默认 `true`）为 `false` 的热键在战斗外也能按——那种热键在 freeze 期被限制成只能绑 `Command`/`Mutation`，所以战斗外永远不会提交动作。图标以**标识**声明，纹理由宿主解析：`IconId`（游戏图标 id）、或具名 `init` 的 `IconFile`（宿主 `Resources/` 下的相对路径，用于起手/药水这类没有单一技能 id 的热键）；都没有时宿主从 `PriorityRequest` 绑定的动作 `CanonicalId` 推技能图标，再取不到就画文本。作者不传纹理引用，绝对路径、URI 与 `..` 会被 `CreateSession` 拒绝。
+热键另有两条宿主侧规则：**同一热键两次成功派发之间不小于 1 秒**（宿主兜底，作者声明的 `RepeatDelayMs`/`RepeatIntervalMs` 只能把这个间隔拉长，不能缩短）；`CombatOnly`（默认 `true`）为 `false` 的热键在战斗外也能按——那种热键在 freeze 期被限制成只能绑 `Command`/`Mutation`，所以战斗外永远不会提交动作。图标以**标识**声明，纹理由宿主解析，解析顺序是 `IconFile` → `IconId` → `IconActionId` → `PriorityRequest` 绑定动作的 `CanonicalId`：`IconId`（游戏图标 id）、具名 `init` 的 `IconFile`（宿主 `Resources/` 下的相对路径，用于起手/药水这类没有单一技能 id 的热键）、具名 `init` 的 `IconActionId`（游戏动作 id，给绑 `Mutation`/`Command` 的热键用——它们没有 `PriorityRequest` 可反查）；都没有时宿主从 `PriorityRequest` 绑定的动作 `CanonicalId` 推技能图标，再取不到就画文本。作者不传纹理引用，绝对路径、URI 与 `..` 会被 `CreateSession` 拒绝。
+
+键位在界面上是**角标**（缩写形态，`Ctrl+B` 画成 `C+B`），全称与操作提示走悬停 tooltip；角标与 `hotkey gate:` 诊断日志用同一个格式化函数，所以日志里读到的字符串与界面上看到的一致。
 
 **新增一条设置读取，就必须同步在 `RotationUi` 里声明该 key**，否则调用时会抛。
 

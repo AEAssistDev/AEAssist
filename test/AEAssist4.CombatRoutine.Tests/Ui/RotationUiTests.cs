@@ -401,6 +401,9 @@ public sealed class RotationUiTests
     // 的键位：用户把声明里的 Ctrl+A 改成 Shift+K 之后，日志里出现 Ctrl+A 就等于什么都没回答。
     // 这条钉的是接线（判据函数本身是纯的，由 `HotkeyGateDiagnosisTests` 管）：会调用它的只有
     // `EvaluateHotkeys`，两处门各一次——这里是第一道（停手）。
+    //
+    // 键位是**缩写**形态（`HotkeyFormatter.Format` → `S+K`）：日志与角标走同一条规则，
+    // 于是"界面上写的"与"日志里写的"永远是同一个字符串，排障时不用做一次心算翻译。
     [Fact]
     public async Task ABlockedHotkeyLogsTheEffectiveChordAndTheBlockingGate()
     {
@@ -415,7 +418,7 @@ public sealed class RotationUiTests
 
         var line = Assert.Single(log.InfosMatching("hotkey gate:"));
         Assert.Contains("stopped=True", line, StringComparison.Ordinal);
-        Assert.Contains("blocked=Shift+K", line, StringComparison.Ordinal);
+        Assert.Contains("blocked=S+K", line, StringComparison.Ordinal);
         Assert.DoesNotContain("Ctrl+A", line, StringComparison.Ordinal);
     }
 

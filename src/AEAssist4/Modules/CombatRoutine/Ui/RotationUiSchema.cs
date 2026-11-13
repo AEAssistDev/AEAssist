@@ -183,6 +183,7 @@ public sealed partial class RotationUiService
     private static RotationHotkey Freeze(RotationHotkey x) => new(x.Key, x.LabelKey, x.DefaultChord, x.Binding, x.DefaultEnabled, x.Priority, x.ConsumePolicy, x.RepeatDelayMs, x.RepeatIntervalMs, Array.AsReadOnly(x.Conditions.ToArray()), x.IconId, x.CombatOnly)
     {
         IconFile = x.IconFile,
+        IconActionId = x.IconActionId,
     };
 
     private static UiControl Freeze(UiControl x) => new(x.Key, x.LabelKey, x.Kind, x.DefaultValue, Array.AsReadOnly(x.Options.ToArray()), x.Minimum, x.Maximum, x.Step, x.Binding, Array.AsReadOnly(x.Dependencies.ToArray()), x.Capacity)

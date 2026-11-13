@@ -34,6 +34,22 @@ Standard 面 SHALL 渲染由 `UiControl`、设置与热键组成的封闭 `Rotat
 - **WHEN** 候选包链上一个合法的 `RotationUi`
 - **THEN** 宿主用共享的 Standard 组件渲染出它的控制项与设置
 
+### Requirement: 说明性文字走悬停提示，键位走角标
+
+Standard 面上由 `UiControl.DescriptionKey`、热键与窗格产生的**说明性文字** SHALL 以悬停提示呈现，SHALL NOT 常驻占据版面。键位 SHALL 以**角标**呈现，角标内 SHALL 用缩写形态（`Ctrl+B` 显示为 `C+B`）；全称与操作提示 SHALL 出现在悬停提示里。
+
+角标与 `hotkey gate:` 诊断日志 SHALL 用同一个缩写规则，使界面上读到的键位字符串与日志里的完全一致。
+
+控制项所在行 MAY 在该行末尾贴出它的键位角标；热键页 SHOULD 以图标格子为主、以角标标出键位，使同一页上的多条热键能靠图标而不是靠文字标签区分。
+
+#### Scenario: 控件声明了说明文字
+- **WHEN** 一个 `UiControl` 带 `DescriptionKey`
+- **THEN** 那段文字只在鼠标悬停该控件时出现，版面高度不因它增加
+
+#### Scenario: 热键页显示键位
+- **WHEN** 用户打开热键页，一条热键的当前键位是 `Ctrl+Shift+B`
+- **THEN** 界面上该格子底部显示角标 `C+S+B`，悬停提示里写全称 `Ctrl+Shift+B`
+
 ### Requirement: 控件定义是强类型的封闭定义
 
 每个控件定义 SHALL 以 `(PackageId, RotationId)` 与它自己声明的控件键标识，并使用与设置、作者页共用的一整套封闭宿主 UI 组件 schema。Toggle、Select、Slider、有序唯列表、有界结构化列表 SHALL 使用强类型不可变值；Button SHALL 没有值，并 SHALL 绑定当前发布版本里的一个 `Binding`（`BindingKind.Command` 或 `BindingKind.Mutation`）。定义 MAY 对其他强类型设置键声明稳定的可见性与可用性依赖，也 MAY 声明具名的流程变更（用于整表或整体顺序替换）。定义 SHALL NOT 携带任意 ImGui 调用、predicate、renderer 或变更回调，SHALL NOT 存在第三条派发路径。

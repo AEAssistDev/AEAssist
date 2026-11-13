@@ -83,9 +83,23 @@ internal static class AcrComponentRenderer
             UiText.Label(App.Loc("combat.authoring_value_unavailable", label)); // 控件值不可用：{0}
         ShowDescription(definition);
         // 热键贴在它控制的开关同一行上（旧 QT 面板就是这么画的）：用户不用翻源码才知道有 Ctrl+D。
+        // 画成**缩写的键位角标**（`C+D`）而不是一段灰字：键位是按键的代号，不是句子的一部分，
+        // 画成牌子才和它描述的那个控件是一个整体（`KeyCap` 与浮层、热键页共用一份文字规则）。
         // 放在 ShowDescription 之后：那里面读的是 `IsItemHovered()`，先把 SameLine 插进去就会指向这段文本。
         if (chords.TryGetValue(definition.Key, out var controlChords))
-            UiLayout.SameLine(() => UiText.Disabled(string.Join(" / ", controlChords)));
+            UiLayout.SameLine(() => DrawChordCaps(controlChords));
+    }
+
+    // 一行并排的键位角标。一个设置可以被**多条**热键驱动（爆发开 / 爆发关挂在同一个开关上），
+    // 所以角标要能排成一串，而不是把键位拼成一句" / "分隔的文本。
+    private static void DrawChordCaps(IReadOnlyList<string> chords)
+    {
+        for (var index = 0; index < chords.Count; index++)
+        {
+            if (index > 0)
+                ImGui.SameLine();
+            KeyCap.Draw(chords[index]);
+        }
     }
 
     // 悬停说明只在鼠标真的落在控件上时弹。空键不弹：没有描述就该安静，而不是弹一个空框。

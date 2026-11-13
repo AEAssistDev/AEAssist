@@ -3,6 +3,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Log;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
@@ -27,16 +28,24 @@ internal sealed class RotationPanel
     private readonly Configuration _configuration;
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly HotkeyCapture _hotkeyCapture;
+    // 热键格子的皮肤：与战斗浮层共用同一个实现，两处画出来才是同一颗东西。
+    private readonly HotkeyIconSkin _hotkeySkin;
+    // 图标服务：只给热键页取图用（解析顺序在 `HotkeyIconResolver`）。
+    private readonly IMemApiIcon _icons;
     private readonly CustomUiTabContext _customUiTabContext = new();
     private string _reloadFolderName;
     // 恢复默认按钮的两步确认状态：第一次点只提出问题，第二次才写。
     private bool _resetDefaultsPending;
     // 热键页上一帧有没有被画过。录制状态靠它判活：见 `TickHotkeyRecording`。
     private bool _hotkeyPageSeen;
+    // 热键页的图标：只在换会话时解析一次（声明在会话生命周期里不变）。
+    private readonly Dictionary<string, ImTextureID?> _hotkeyTiles = new(StringComparer.Ordinal);
+    private bool _hotkeyTilesSynced;
+    private PackageSessionKey _hotkeyTilesSession;
 
     public RotationPanel(ICombatRoutineService combatRoutine, RotationManager rotationManager,
         IBindingDispatcher bindingDispatcher, Configuration configuration,
-        IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture)
+        IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture, IMemApiIcon icons)
     {
         _combatRoutine = combatRoutine;
         _rotationManager = rotationManager;
@@ -44,6 +53,8 @@ internal sealed class RotationPanel
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _hotkeyCapture = hotkeyCapture;
+        _icons = icons;
+        _hotkeySkin = new HotkeyIconSkin(icons);
         _reloadFolderName = configuration.CombatRoutine.LastReloadFolder;
     }
 
@@ -296,10 +307,22 @@ internal sealed class RotationPanel
             _resetDefaultsPending = false;
     }
 
-    // 热键页：能改的那批热键逐行列出，附带录制与冲突提示。
+    // 热键页：全部热键画成**一排图标格子**，附带录制与冲突提示。
     //
-    // 只画"贴不到控件上"的那批：判据是 `HotkeyBindingIndex.ControlsByHotkey`——查得到的
-    // （`Mutation` 档）已经贴在它控制的开关那一行上了，这里再列一遍就是重复。
+    // 为什么是格子而不是"一行文字 + 一个键位按钮"：热键说的是"按这个键做那件事"，
+    // 那件事有图标（技能图标 / 作者声明的 Resources 图片），而图标的识别速度远高于标题文字。
+    // 所以格子 = 图标 + 底部一枚**缩写**键位角标（`C+B`），标题与说明进 tooltip（`Tips`）。
+    // 这条与浮层热键窗格是同一种格子（`HotkeyIconSkin`）：两处画出来必须是同一颗东西。
+    //
+    // 交互只占用鼠标的两个键，都写在 tooltip 里：
+    //   * 左键 = 改键（进录制）；
+    //   * 右键 = 启用/禁用（禁用后画灰，按下去不派发任何东西）。
+    // 录制中的右键**仍然是取消**（与左键、Esc 同义）：录制是一个瞬时模式，此时用户想的就是退出。
+    //
+    // **这一页是唯一的改键入口，所以它列全部热键**：绑 `Mutation` 的那几条会同时以角标形式
+    // 贴在它们控制的设置行上，但那枚角标是只读提示（画在设置行里，点它等于点设置），
+    // 只列"贴不到控件上"的那几条会让另外几条**根本没有地方能改键**——那正是这一页早先的形态。
+    // 重复出现在两处不是问题：这里是"能改的地方"，设置行上的是"顺带告诉你它绑在哪"。
     //
     // **录制状态的生命周期 = "这一页还在被画"**，而它不在这里清：录到的键是在**下一帧**的
     // `CombatRoutineHotkeys.Process` 里才被采集到的，在本次绘制结束时清掉会让录制活不过一帧
@@ -317,61 +340,113 @@ internal sealed class RotationPanel
 
         UiLayout.Divider();
         UiText.Label(App.Loc("combat.rotation_hotkeys")); // 热键
+
+        SyncHotkeyTiles(ui);
+
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var available = ImGui.GetContentRegionAvail().X;
+        var cursor = 0f;
+        var onRow = false;
         foreach (var hotkey in definition.Hotkeys)
         {
-            if (inline.ContainsKey(hotkey.Key))
-                continue;
-
-            var (enabled, chord) = ui.ReadHotkey(hotkey.Key);
             var recording = _hotkeyCapture.RecordingFor is { } recordingFor
                 && string.Equals(recordingFor, hotkey.Key, StringComparison.Ordinal);
+            var (enabled, chord) = ui.ReadHotkey(hotkey.Key);
+            // 有图标就不写字（图标本身就是标签）；没有图标才退回标题文字。
+            var icon = _hotkeyTiles.TryGetValue(hotkey.Key, out var resolved) ? resolved : null;
+            var label = icon is null ? App.Loc(hotkey.LabelKey) : null; // 热键标题（由 ACR 声明）
+            // 录制中角标只写一个省略号：此刻"按什么键"还没有答案，写旧键位会让人以为已经改好了。
+            var badge = recording ? HotkeyRecordingBadge : HotkeyFormatter.Format(chord);
+            var cell = HotkeyIconSkin.CellSize(label, badge);
 
-            // `##{hotkey.Key}` 不是装饰：ImGui 按标签文本做 ID，两个热键声明了同一条标签时会撞 ID，
-            // 于是点一个两个一起变。`##` 之后只算 ID、不显示，所以用户眼里还是只有标题。
-            // `enabled` 由回调更新：下面"录制中"那条分支写回键位时还要带上它（`SetHotkey` 一次写启用 + 键位两份）。
-            ConfigCheckbox.Draw($"{App.Loc(hotkey.LabelKey)}##{hotkey.Key}", enabled, value => // 热键标题（由 ACR 声明）
+            // 一行放不下就换行。宽度按当前这一格的**实际**宽度累加：长组合键的角标比图标宽，
+            // 按图标宽切行会让最后一格压到窗口外。
+            if (onRow && cursor + cell.X > available)
             {
-                enabled = value;
-                ui.SetHotkey(hotkey.Key, value, chord);
-            });
-            UiLayout.SameLine(() =>
+                cursor = 0f;
+                onRow = false;
+            }
+            else if (onRow)
             {
-                if (recording)
-                {
-                    var recordingLabel = App.Loc("combat.hotkey_recording"); // 按下要绑定的键…（再点一次、Esc 或右键取消）
-                    // 录制中：按钮只显示状态；点它、右键、Esc 都是放弃（Esc 先判，否则它会把自己绑成主键）。
-                    if (ScaledButton.Draw($"{recordingLabel}##{hotkey.Key}")
-                        || ImGui.IsMouseClicked(ImGuiMouseButton.Right)
-                        || ImGui.IsKeyPressed(ImGuiKey.Escape))
-                    {
-                        _hotkeyCapture.Cancel();
-                    }
-                    else if (_hotkeyCapture.TakeCapturedChord() is { } capturedChord)
-                    {
-                        // 键位（主键 + 边沿那一帧的修饰键）由 `HotkeyCapture` 一起交过来，面板不自己读键盘状态。
-                        // 写回走会话：校验与落盘排队都在那条路上，绕过它就是"界面上改了、磁盘上还是旧的"。
-                        ui.SetHotkey(hotkey.Key, enabled, capturedChord);
-                        _hotkeyCapture.Cancel();
-                    }
-                }
-                else if (ScaledButton.Small($"{HotkeyFormatter.Format(chord)}##{hotkey.Key}"))
-                {
-                    // 点一下进录制。同一时刻只录一条：`Begin` 会把上一条换掉，待录制的目标只有 `HotkeyCapture` 存。
-                    _hotkeyCapture.Begin(hotkey.Key);
-                }
-            });
+                ImGui.SameLine();
+            }
 
-            if (conflicts.Contains(hotkey.Key))
+            var pressed = _hotkeySkin.Draw(hotkey.Key, cell, icon, label, badge, enabled, recording,
+                conflicts.Contains(hotkey.Key));
+            var hovered = ImGui.IsItemHovered();
+            var rightClicked = hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Right);
+            var inlineBound = inline.ContainsKey(hotkey.Key);
+
+            if (recording)
+            {
+                // 录制中：左键、右键、Esc 都是放弃（Esc 先判，否则它会把录制目标绑成主键）。
+                if (pressed || rightClicked || ImGui.IsKeyPressed(ImGuiKey.Escape))
+                {
+                    _hotkeyCapture.Cancel();
+                }
+                else if (_hotkeyCapture.TakeCapturedChord() is { } capturedChord)
+                {
+                    // 键位（主键 + 边沿那一帧的修饰键）由 `HotkeyCapture` 一起交过来，面板不自己读键盘状态。
+                    // 写回走会话：校验与落盘排队都在那条路上，绕过它就是"界面上改了、磁盘上还是旧的"。
+                    ui.SetHotkey(hotkey.Key, enabled, capturedChord);
+                    _hotkeyCapture.Cancel();
+                }
+            }
+            else if (pressed)
+            {
+                // 点一下进录制。同一时刻只录一条：`Begin` 会把上一条换掉，待录制的目标只有 `HotkeyCapture` 存。
+                _hotkeyCapture.Begin(hotkey.Key);
+            }
+            else if (rightClicked)
             {
                 // 冲突只提示、不拦人：硬拒绝会让"先把 A 改成 B、再把 B 改成 C"变得不可能。
-                UiLayout.SameLine(() => StatusBadge.Warning(App.Loc("combat.hotkey_conflict"))); // 与其他热键同键位
+                ui.SetHotkey(hotkey.Key, !enabled, chord);
             }
-        }
 
-        // `Mutation` 档不在这张列表里（它贴在设置页那一行上了），但它同时是浮层开关窗格里的一个开关。
-        // 一行说明比"这里为什么少一条"的疑问便宜——列表条数和声明条数对不上时，用户会以为界面坏了。
-        if (inline.Count > 0)
-            UiText.Disabled(App.Loc("combat.hotkey_mutation_elsewhere")); // 绑定设置的热键贴在设置行上，也在浮层开关窗格里
+            if (hovered)
+                ShowHotkeyTileTooltip(hotkey, chord, enabled, recording, conflicts.Contains(hotkey.Key), inlineBound);
+
+            cursor += cell.X + spacing;
+            onRow = true;
+        }
+    }
+
+    // 录制中的角标。一个字面量（不是 i18n 键）：省略号在任何语言里都是同一件事，
+    // 而排查时"这一格写着 …"比"这一格写着某语言的提示语"更容易被认出来。
+    private const string HotkeyRecordingBadge = "…";
+
+    // 格子的悬停说明：标题 + 键位（**全称**：缩写给角标看，悬停的人要的是"到底哪个键"）+ 状态。
+    // `inlineBound` = 这条热键绑的是某个设置（它也会以角标形式出现在设置页那一行上）：
+    // 那时多写一句"这枚键也贴在它控制的设置行上"，用户就能把两处看到的东西对上号。
+    private static void ShowHotkeyTileTooltip(RotationHotkey hotkey, HotkeyChord chord, bool enabled, bool recording, bool conflict, bool inlineBound)
+    {
+        var text = $"{App.Loc(hotkey.LabelKey)}\n{HotkeyFormatter.Describe(chord)}"; // 热键标题（由 ACR 声明）
+        text += "\n" + (recording
+            ? App.Loc("combat.hotkey_recording") // 按下要绑定的键…（再点一次、Esc 或右键取消）
+            : App.Loc("combat.hotkey_tile_hint")); // 左键改键，右键启用或禁用
+        if (!enabled && !recording)
+            text += "\n" + App.Loc("combat.overlay_hotkey_disabled"); // 已禁用：按下去不会派发
+        if (conflict)
+            text += "\n" + App.Loc("combat.hotkey_conflict"); // 与其他热键同键位
+        if (inlineBound && !recording)
+            text += "\n" + App.Loc("combat.hotkey_mutation_elsewhere"); // 这枚键也贴在它控制的设置行上，浮层开关窗格里同样能看到
+        UiTooltip.ForLast(text);
+    }
+
+    // 热键页的图标与"这条热键代表哪个技能"：只在会话变化时解析一次（与浮层同一条规则）。
+    // 图标解析顺序只有 `HotkeyIconResolver` 一份，两处各写一遍必然写歪一次。
+    private void SyncHotkeyTiles(IRotationUiSession ui)
+    {
+        if (_hotkeyTilesSynced && ui.SessionKey == _hotkeyTilesSession)
+            return;
+        _hotkeyTilesSynced = true;
+        _hotkeyTilesSession = ui.SessionKey;
+        _hotkeyTiles.Clear();
+        foreach (var hotkey in ui.Definition.Hotkeys)
+        {
+            var actionId = HotkeyIconResolver.ActionIdFor(ui.Definition, ui.Catalog, hotkey.IconActionId, hotkey.Binding);
+            _hotkeyTiles[hotkey.Key] = HotkeyIconResolver.Resolve(_icons, hotkey.IconFile, hotkey.IconId, actionId);
+        }
     }
 
     // 每帧由模块的 `Update` 调一次（与窗口开没开、当前停在哪个页签都无关）：热键页上一帧没有被画过，
@@ -419,8 +494,9 @@ internal sealed class RotationPanel
 
         ConfigCheckbox.Draw(App.Loc("combat.overlay_clickthrough"), ui.OverlayLayout.Clickthrough, clickthrough => // 鼠标穿透
             ApplyOverlay(ui, current => current with { Clickthrough = clickthrough }));
-        // 这行说明不是客套：穿透开着时浮层真的不吃鼠标（`NoInputs`），而用户的第一反应是"按钮坏了"。
-        UiText.Wrapped(App.Loc("combat.overlay_clickthrough_hint")); // 穿透开着时浮层上的按钮点不动，窗格也拖不动
+        // 这句不是客套：穿透开着时浮层真的不吃鼠标（`NoInputs`），而用户的第一反应是"按钮坏了"。
+        // 说明性文字一律走 tooltip（`Tips`），不占版面——常驻一行会把下面的窗格列表往下推。
+        UiTooltip.ForLast(App.Loc("combat.overlay_clickthrough_hint")); // 穿透开着时浮层上的按钮点不动，窗格也拖不动
 
         if (ScaledButton.Draw(App.Loc("combat.overlay_show_all"))) // 全部显示
             ApplyOverlay(ui, current => OverlayLayoutEdit.SetAllVisible(current, true));
@@ -600,9 +676,9 @@ internal sealed class RotationPanel
             SaveConfiguration();
         });
 
-        // 悬停给细读的人，常驻一行给不悬停的人：老用户不会去悬停，新用户想读到为什么。
+        // 说明性文字只走 tooltip（`Tips`）：常驻一行会把它下面那一屏窗格列表往下推，
+        // 而这段话是读一次就够的东西。
         UiTooltip.ForLast(App.Loc("combat.allow_triple_weave_hint")); // 开启后一次 GCD 里允许安排三个能力技…
-        UiText.Wrapped(App.Loc("combat.allow_triple_weave_hint")); // 同上一句，常驻显示
     }
 
     private void DrawDiagnostics(IRotationUiSession? ui, CombatRoutineSnapshot snapshot)

@@ -323,6 +323,19 @@ public sealed record RotationHotkey(
     /// <para>具名 <c>init</c> 属性，不动主构造器——旧包构造 <see cref="RotationHotkey"/> 的 IL 照常加载。</para>
     /// </summary>
     public string? IconFile { get; init; }
+
+    /// <summary>
+    /// 图标来源的**动作 id**：宿主取这个游戏动作的技能图标（如猛者强击 <c>101</c>）。
+    /// </summary>
+    /// <para>
+    /// 用于绑 <see cref="BindingKind.Mutation"/> / <see cref="BindingKind.Command"/> 的热键：它们没有
+    /// <see cref="BindingKind.PriorityRequest"/> 的动作可反查，而作者清楚这条热键说的是哪个技能。
+    /// 与 <see cref="IconId"/> 的分工是"写哪个数字"：<see cref="IconId"/> 要图标 id（那是随版本变的一串数字），
+    /// 这里写**动作 id**（作者本来就在动作目录里写着它），宿主自己查 Action 表换成图标。
+    /// </para>
+    /// <para>优先级在 <see cref="IconId"/> 之后、绑定反查之前；0 表示作者未指定。只是展示层标识，取不到不影响派发。</para>
+    /// <para>具名 <c>init</c> 属性，不动主构造器——旧包构造 <see cref="RotationHotkey"/> 的 IL 照常加载。</para>
+    public uint IconActionId { get; init; }
 }
 
 // ─────────────────────────── 浮层窗格 ───────────────────────────
