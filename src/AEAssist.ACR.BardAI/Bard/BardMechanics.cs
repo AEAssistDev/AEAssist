@@ -456,10 +456,31 @@ public static class BardMechanics
             var index = IndexOfSelfStatus(state, status.StatusId);
             if (index < 0)
             {
-                if (state.SelfStatusCount >= PlanCapacity.SelfStatuses)
-                    return false;
-                index = state.SelfStatusCount++;
+                // **先回收已经到期的那一格，再考虑增长。**
+                //
+                // 只按 `SelfStatusCount++` 往后开新格，等于把表当成只增不减：一条状态到期后
+                // 槽位虽然被 `Expire()` 清空，计数却不回落，于是累计挂过 16 条不同状态之后
+                // 表就"满"了——再挂任何新状态都返回 false，而调用方把它读成"这一发失败了"。
+                // 症状极隐蔽：长时间轴上很久以后才出现，且表现为"所有带新状态的动作突然都用不了"，
+                // 规划里只剩"等"，不带任何错误码。世界侧的状态表是**紧凑**的（到期即移除、
+                // 后续整体前移），这里按同一语义回收。
+                for (var candidate = 0; candidate < state.SelfStatusCount; candidate++)
+                {
+                    if (state.SelfStatuses[candidate].IsUsed)
+                        continue;
+                    index = candidate;
+                    break;
+                }
+
+                if (index < 0)
+                {
+                    if (state.SelfStatusCount >= PlanCapacity.SelfStatuses)
+                        return false;
+                    index = state.SelfStatusCount++;
+                }
+
                 state.SelfStatuses[index].StatusId = status.StatusId;
+                state.SelfStatuses[index].Stamp = PlanFactStamp.Unknown;
             }
 
             var slot = state.SelfStatuses[index];
