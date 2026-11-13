@@ -24,6 +24,8 @@
 | 抄一组当前读数 | 由 `eval --suite=selection --allow-research` 等命令现取 |
 | 决定「这条方向要不要再试」 | [negative-results.md](negative-results.md) |
 | 第一次读这个包 | [overview.md](overview.md) |
+| 从头接一条训练改动、看阶段与顺序 | [workflow.md](workflow.md) |
+| 接一个没有歌、也没有 DoT 的职业 | [workflow.md](workflow.md)「没有歌、没有 DoT 的职业怎么套」 |
 
 ## 文档
 
@@ -39,6 +41,7 @@
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
 | [performance.md](performance.md) | 墙钟账、已并行的位置、Debug/Release 差、GPU 为什么不做 | 时间花在哪、怎么让它更快 |
 | [negative-results.md](negative-results.md) | 按主题归并的排除方向清单 | 哪些方向试过、为什么不再试 |
+| [workflow.md](workflow.md) | 开发流程：阶段、入口产物、退出判据、一次改动的循环、无歌无 DoT 职业的对照 | 从定职责到进游戏，按什么顺序做、每步什么算过、换个职业要换什么 |
 
 ## 单一出处
 
@@ -56,6 +59,8 @@
 | 团辅权重 θ | 已随十维基因组删除 | `valuation.md` 不再引用 |
 | DoT 倍率比阈值 R | 已随十维基因组删除 | `valuation.md` 用 `BardDotRefreshGate` 的净威力账 |
 | 开窗死区 D | 已随十维基因组删除 | `valuation.md` 不再引用 |
+| 开发流程的阶段、顺序与退出判据 | [workflow.md](workflow.md) | 各专题文档只给链接，不重复阶段表 |
+| 基线与门禁命令 | [verification.md](verification.md)、[combat-routine-release-baseline.md](../combat-routine-release-baseline.md) | [workflow.md](workflow.md) 只写「哪一步该跑哪一档」 |
 | 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 也不复刻读数 |
 
 生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）与十维基因组都不在代码中。排除理由见 [negative-results.md](negative-results.md)。
