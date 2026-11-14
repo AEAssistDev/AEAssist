@@ -36,8 +36,7 @@ public readonly record struct EncounterSnapshot(
     bool? IsPvp,
     // 是否高难副本。
     bool? IsHighEndDuty,
-    // 是否等级同步：宿主按"在副本内且玩家等级高于该副本的同步等级"推导；不在副本/读不到同步信息时为 null。
-    // 已知不覆盖不走 ContentFinderCondition 的同步源（FATE、深层迷宫之类）。
+    // 客户端当前是否应用了等级同步；读不到玩家状态时为 null。
     bool? IsLevelSynced,
     // 同步后等级；不与 IsLevelSynced 同时有意义，未同步或读不到时为 null。
     byte? SyncedLevel)

@@ -4,7 +4,7 @@
 
 - **Contracts 契约面**：没有 ABI 版本号，宿主也不做版本校验。兼容性由"宿主永远提供自己那一份 Contracts"（`PackageAssemblyLoadContext.cs:49`）、共享源码 + 编译期与契约面基线快照 `ContractsSurface.txt` 保证；破坏性改动在同一次提交里改完仓内全部调用点。
 - ACR 信任模型：仓库和发布流程控制的受信任内部 DLL；不是第三方分发、安全沙箱、签名或 capability 系统。
-- ACR identity：仓库现行的包是 package `AEAssist.ACR.BardAI`、rotation `ai.bard`；没有其他包。
+- ACR identity：诗人 `AEAssist.ACR.BardAI::ai.bard`；机工 `AEAssist.ACR.MachinistAI::ai.mch` 提供 1–100 级 PvE [单体基线](ai-acr/machinist-baseline.md)。
 - 游戏客户端：Dawntrail 7.3，等级同步 1-100，动作数据按 2026-07-12 客户端数据核对。
 - 运行环境：Windows 10+ x64、.NET 10、当前项目支持的 XIVLauncherCN/Dalamud dev API。
 
@@ -14,7 +14,7 @@
 
 ```powershell
 # 1) 先整体构建，且必须在第 2 步与三条模拟器命令之前：ACR 包只由这一步产出
-#    （落点 Output/ACR/AEAssist.ACR.BardAI/，与 -c 无关），
+#    （落点 Output/ACR/<包目录>/，与 -c 无关），
 #    模拟器只从 Output/ACR/ 发现包——单独 build Simulator 不会带上它们。
 dotnet build AEAssist4.sln -c Release
 

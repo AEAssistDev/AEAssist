@@ -284,6 +284,8 @@ public sealed class PackageSessionTests
         // （`weights.json` 是训练器的导出产物，编译期嵌进 DLL）。
         public static TestPackage FromAi() => FromBuiltPackage("AEAssist.ACR.BardAI", "AEAssist.ACR.BardAI.dll");
 
+        public static TestPackage FromMachinist() => FromBuiltPackage("AEAssist.ACR.MachinistAI", "AEAssist.ACR.MachinistAI.dll");
+
         private static TestPackage FromBuiltPackage(string folder, string assemblyName)
         {
             var sourceRoot = Path.Combine(FindRepositoryRoot(), "Output", "ACR", folder);

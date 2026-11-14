@@ -34,6 +34,9 @@ public sealed partial class SimulatedCombatWorld
         condition.Kind switch
         {
             SimulatedConditionKind.OwnsStatus => OwnsStatus(condition.StatusId),
+            SimulatedConditionKind.LacksStatus => !OwnsStatus(condition.StatusId),
+            SimulatedConditionKind.OwnsStatusOrGaugeAtLeast => OwnsStatus(condition.StatusId)
+                || SimulatedGaugeRegistry.TryReadField(gauge, condition.Field.Id, out var resource) && resource >= condition.Value,
             // 二选一：两条里任意一条在身即可（"鹰眼或纷乱箭"）。两条都按 `OwnsStatus` 的同一份判据
             //（施加者必须是自己），不是另写一种"身上有"。
             SimulatedConditionKind.OwnsAnyStatus =>
@@ -115,6 +118,8 @@ public sealed partial class SimulatedCombatWorld
         SimulatedConditionKind.OwnsStatusWithStacks => $"身上状态 {condition.StatusId} 至少 {condition.Value} 层",
         // `Value` 里存的是第二条状态 id（见 `OwnsAnyStatus` 的注释）。
         SimulatedConditionKind.OwnsAnyStatus => $"身上有状态 {condition.StatusId} 或 {(uint)condition.Value}",
+        SimulatedConditionKind.LacksStatus => $"身上没有状态 {condition.StatusId}",
+        SimulatedConditionKind.OwnsStatusOrGaugeAtLeast => $"身上有状态 {condition.StatusId} 或量谱 {condition.Field.Name} 不低于 {condition.Value}",
         SimulatedConditionKind.GaugeAtLeast => $"量谱 {condition.Field.Name} 不低于 {condition.Value}",
         // 活动歌那个字段的取值域就是 `BardSong`，报枚举名比报数字可读（"活动歌是 WanderersMinuet"
         // 比"活动歌等于 3"更像一句话）。这不是世界认识诗人：取值域由字段的身份决定，

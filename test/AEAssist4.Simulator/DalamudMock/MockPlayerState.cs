@@ -23,7 +23,7 @@ public class MockPlayerState(SimulatedCombatWorld world) : IPlayerState
     public RowRef<ClassJobRow> ClassJob => new(null!, (uint)world.Player.Job, null);
     public RowRef<ClassJobRow> FirstClass => ClassJob;
 
-    public short EffectiveLevel => Level;
+    public short EffectiveLevel => world.EffectivePlayerLevel;
     public short GetClassJobLevel(ClassJob classJob) => Level;
 
     public int BaseDexterity => 100;
@@ -45,7 +45,7 @@ public class MockPlayerState(SimulatedCombatWorld world) : IPlayerState
     public RowRef<Aetheryte> HomeAetheryte => new(null!, 0u, null);
     public RowRef<World> HomeWorld => new(null!, 0u, null);
     public bool IsBattleMentor => false;
-    public bool IsLevelSynced => false;
+    public bool IsLevelSynced => world.Encounter.IsLevelSynced == true;
     public bool IsLoaded => true;
     public bool IsMentor => false;
     public bool IsNovice => false;

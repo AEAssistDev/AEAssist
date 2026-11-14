@@ -20,9 +20,10 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 - `Scheduling/` — 决策管线、窗口、时间来源、暂停线性化、优先请求
 - `Ui/` — `RotationUi*` / `Hotkey*` / `Overlay*` / `CustomUiTab*` / `ImGuiEx*`
 
-## 直属类型（42 个测试类）
+## 直属类型
 
 - 世界与模拟器：`SimulatedCombatWorldTests`、`SimulatedCombatWorldTimelineTests`、`SimulatedActionKeyTableTests`、`SimulatedActionLedgerTests`、`SimulatedBardEffectDataTests`、`SimulatedCountdownTests`、`SimulatedGaugeEffectTests`、`SimulatedGaugeRuleTests`、`SimulatedPartyModelTests`、`SimulatedSkillTableTests`、`BardSmokeCheckTests`、`SimulatorArgumentTests`、`SimulatorLevelArgumentTests`
+- 机工士：`MachinistCombatRunTests` 走真实包加载与调度验证等级同步、连击替换、爆发开关、过热与野火窗口，以及技能充能。
 - Debug RPC：`DebugRpcAuthTests`、`DebugRpcCombatSectionsTests`、`DebugRpcEndToEndTests`、`DebugRpcHttpTests`、`DebugRpcProjectionTests`、`DebugRpcRuntimeSectionTests`、`DebugRpcSchedulerSurfaceTests`、`DebugRpcSettingsTests`、`DebugRpcStatsSectionTests`、`DebugRpcThreadAffinityTests`、`DebugVerdictRegisterTests`
 - 时钟、约束与反例：`ClockPrecisionTests`、`PlanConstraintSourceTests`、`EventLedgerCounterexampleTests`、`TargetLifecycleCounterexampleTests`
 - 设置与界面：`OrderedListEditTests`、`OverlayGridTests`、`OverlayLayoutEditTests`、`OverlayLayoutReconcileTests`、`OverlayLayoutSessionTests`、`SettingPresetTests`、`DefaultsResetTests`、`UiSectionsTests`、`StepFormattingTests`、`SchedulingPolicyHintTests`、`PlanProgressSequenceTests`、`LogKeyPeriodicGateTests`、`HostAbilitiesClockTests`、`RecycledTargetIdentityTests`

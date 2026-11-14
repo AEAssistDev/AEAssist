@@ -45,6 +45,18 @@ public readonly record struct SimulatedGaugeField(SimulatedGaugeFieldId Id, stri
 
     /// <summary>诗人：Army's Ethos 的剩余毫秒（0 = 没有）。</summary>
     public static SimulatedGaugeField EthosRemainingMs => new(SimulatedGaugeFieldId.EthosRemainingMs, "军神的意志剩余");
+
+    /// <summary>机工士枪管热度。</summary>
+    public static SimulatedGaugeField Heat => new(SimulatedGaugeFieldId.Heat, "枪管热度");
+
+    /// <summary>机工士电能。</summary>
+    public static SimulatedGaugeField Battery => new(SimulatedGaugeFieldId.Battery, "电能");
+
+    /// <summary>机工士过热标志；写入时给出层数，读取时返回是否仍在过热。</summary>
+    public static SimulatedGaugeField Overheat => new(SimulatedGaugeFieldId.Overheat, "过热");
+
+    /// <summary>机工士人偶是否在场。</summary>
+    public static SimulatedGaugeField RobotActive => new(SimulatedGaugeFieldId.RobotActive, "人偶在场");
 }
 
 /// <summary>
@@ -74,5 +86,13 @@ public enum SimulatedGaugeFieldId : byte
     /// <summary>Army's Ethos 存储层数。</summary>
     EthosStacks,
     /// <summary>Army's Ethos 剩余毫秒。</summary>
-    EthosRemainingMs
+    EthosRemainingMs,
+    /// <summary>枪管热度。</summary>
+    Heat,
+    /// <summary>电能。</summary>
+    Battery,
+    /// <summary>过热。</summary>
+    Overheat,
+    /// <summary>人偶在场。</summary>
+    RobotActive
 }

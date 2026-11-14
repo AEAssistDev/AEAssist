@@ -19,6 +19,7 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
     private readonly IDataManager _dataManager;
     private readonly IObjectTable _objectTable;
+    private readonly IPlayerState _playerState;
 
     private float _animationLock;
 
@@ -36,10 +37,11 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     private uint? _skillSpeed;
     private uint? _spellSpeed;
 
-    public MemApiAction(IDataManager dataManager, IObjectTable objectTable)
+    public MemApiAction(IDataManager dataManager, IObjectTable objectTable, IPlayerState playerState)
     {
         _dataManager = dataManager;
         _objectTable = objectTable;
+        _playerState = playerState;
     }
 
     int IFrameworkUpdate.Priority => UpdatePriorities.MemApiActionTracking;
@@ -102,7 +104,7 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         var local = _objectTable.LocalPlayer;
         if (local == null) return false;
         var row = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>()?.GetRow(spellId);
-        return row != null && local.Level >= row.Value.ClassJobLevel;
+        return row != null && EffectivePlayerLevel >= row.Value.ClassJobLevel;
     }
 
     // 冷却是否转好交给游戏判定：它会算上滑步窗口，拿 Total/Elapsed 自己比会漏掉那一段。
@@ -241,14 +243,14 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         var am = ReadableInstance();
         if (am == null) return CooldownUnknownMs;
         var adjusted = am->GetAdjustedActionId(spellId);
-        var cap = CapCharges(adjusted);
+        var cap = EffectiveChargeCap(adjusted);
         if (cap <= 1) return 0f;
         if (am->GetCurrentCharges(adjusted) >= cap) return 0f;
 
         var group = am->GetRecastGroup((int)ActionType.Action, adjusted);
         var detail = Detail(am, group);
         if (detail == null) return CooldownUnknownMs;
-        var perCharge = am->GetRecastTimeForGroup(group) / cap;
+        var perCharge = SingleChargeSeconds(adjusted);
         if (perCharge <= 0f) return 0f;
         // 攒满一层是 Elapsed 跨过单次复唱的下一个整数倍；刚好整除时说明刚用掉一层，等满一整轮。
         var progress = detail->Elapsed % perCharge;
@@ -266,18 +268,21 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return TimeSpan.FromSeconds(MainPerChargeSeconds(am, adjusted));
     }
 
-    // Action 表里的满充能层数（上限）。绝大多数无充能技能表里写 0，所以夹到至少 1。
-    private int CapCharges(uint spellId)
-    {
-        var row = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>()?.GetRow(spellId);
-        return row is { } action ? Math.Max(1, (int)action.MaxCharges) : 1;
-    }
+    private int EffectiveChargeCap(uint adjusted)
+        => Math.Max((int)ActionManager.GetMaxCharges(adjusted, (uint)EffectivePlayerLevel), 1);
 
-    // 主复唱组的单次复唱时长：组总时长摊到满充能层数。
+    // 复唱组的总时长可能仍按未同步的层数记账（如 60 级虹吸弹的总时长为 90 秒，手里只有两层）。
+    // 多充能动作直接问客户端每层复唱。其余动作继续读组时长，公共 GCD 随最后使用的战技变化。
+    private static unsafe float SingleChargeSeconds(uint adjusted)
+        => ActionManager.GetAdjustedRecastTime(ActionType.Action, adjusted) / 1000f;
+
     private unsafe float MainPerChargeSeconds(ActionManager* am, uint adjusted)
     {
         var group = am->GetRecastGroup((int)ActionType.Action, adjusted);
-        return group < 0 ? 0f : am->GetRecastTimeForGroup(group) / CapCharges(adjusted);
+        if (group < 0) return 0f;
+        return group != GcdRecastGroup && EffectiveChargeCap(adjusted) > 1
+            ? SingleChargeSeconds(adjusted)
+            : am->GetRecastTimeForGroup(group);
     }
 
     // 主复唱组的"还要多久能用"。读不到复唱组时报"未知"（+∞）而不是 0——0 会被读成"现在就能按"，
@@ -287,7 +292,8 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         var group = am->GetRecastGroup((int)ActionType.Action, adjusted);
         if (group < 0) return 0f;
         var detail = Detail(am, group);
-        return detail == null ? CooldownUnknownMs : MathF.Max(0f, MainPerChargeSeconds(am, adjusted) - detail->Elapsed);
+        return detail == null ? CooldownUnknownMs
+            : detail->IsActive ? MathF.Max(0f, MainPerChargeSeconds(am, adjusted) - detail->Elapsed) : 0f;
     }
 
     // 某个复唱组的剩余时长，按单次冷却算（附加组不分充能——它是"除了主冷却之外另挂的一个冷却"）。
@@ -310,12 +316,13 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     public unsafe int MaxCharges(uint spellId)
     {
         var am = ActionManager.Instance();
-        // 传玩家真实等级。游戏那边 0 也表示"当前等级"，所以这里传真实等级不是修 bug，只是把意图写明白；
-        // 夹到至少 1 是因为绝大多数无充能技能这个函数返回 0，而它们逻辑上都算一层。
-        return am != null ? Math.Max((int)ActionManager.GetMaxCharges(am->GetAdjustedActionId(spellId), PlayerLevel), 1) : 0;
+        // 等级同步会去掉增加充能的特性。无充能动作返回 0，逻辑上仍算一层。
+        return am != null ? EffectiveChargeCap(am->GetAdjustedActionId(spellId)) : 0;
     }
 
-    private uint PlayerLevel => (uint)(_objectTable.LocalPlayer?.Level ?? 0);
+    private int EffectivePlayerLevel
+        => _playerState.IsLoaded && _playerState.EffectiveLevel > 0
+            ? _playerState.EffectiveLevel : _objectTable.LocalPlayer?.Level ?? 0;
 
     // ── 连击 ────────────────────────────────────────────────────────
 

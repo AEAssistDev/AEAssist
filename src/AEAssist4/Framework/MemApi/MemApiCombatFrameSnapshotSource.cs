@@ -16,6 +16,7 @@ namespace AEAssist4.Framework.MemApi;
 [Service(typeof(ICombatFrameSnapshotSource))]
 internal sealed class MemApiCombatFrameSnapshotSource(
     IClientState clientState,
+    IPlayerState playerState,
     IObjectTable objectTable,
     IPartyList partyList,
     ITargetManager targetManager,
@@ -261,14 +262,13 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         }
         var info = duty.DutyInfo();
         var inCombat = condition[ConditionFlag.InCombat];
-        // 等级同步：拿副本的同步等级跟玩家等级比。读不到同步等级或读不到玩家等级都报 null（不猜）。
-        // 已知不覆盖不走 ContentFinderCondition 的同步源（FATE、深层迷宫之类）。
-        var syncLevel = duty.LevelSyncLevel();
-        var playerLevel = objectTable.LocalPlayer?.Level;
-        var isLevelSynced = syncLevel is { } sync && playerLevel is { } level ? level > sync : (bool?)null;
+        // 从客户端玩家状态读实际同步结果，也覆盖不走副本匹配表的同步（如 FATE）。
+        bool? isLevelSynced = playerState.IsLoaded ? playerState.IsLevelSynced : null;
+        var effectiveLevel = isLevelSynced == true ? playerState.EffectiveLevel : 0;
+        byte? syncLevel = effectiveLevel is > 0 and <= byte.MaxValue ? (byte)effectiveLevel : null;
         encounter = new EncounterSnapshot(inCombat, CombatElapsedMs(inCombat), countdownMs, clientState.TerritoryType,
             info?.RowId, duty.IsOver() ? DutyState.Complete : duty.IsBoundByDuty() ? DutyState.InProgress : DutyState.None,
-            duty.GetWeatherId(), duty.IsPvP(), duty.IsHighEndDuty(), isLevelSynced, isLevelSynced == true ? syncLevel : null)
+            duty.GetWeatherId(), duty.IsPvP(), duty.IsHighEndDuty(), isLevelSynced, syncLevel)
         {
             InBossBattle = duty.InBossBattle(),
             InMission = duty.InMission(),

@@ -152,7 +152,7 @@ public sealed partial class SimulatedCombatWorld
     // 任何一条没过都放不出来。等级/前提/资源已经先判过了，所以这里只剩时间。
     private long UsableInMs(in SimulatedActionSpec spec)
     {
-        var wait = Math.Max(0L, RecastOf(spec).ReadyInMs);
+        var wait = RecastReadyInMs(spec);
         var lockMs = (long)Math.Ceiling(Math.Max(0f, _animationLockMs));
         if (lockMs > wait)
             wait = lockMs;
@@ -165,7 +165,7 @@ public sealed partial class SimulatedCombatWorld
     // 否则读数与判定会各说一套：判定按 A 排队、读数说 B 挡着。
     private QueueBlocker BlockerOf(in SimulatedActionSpec spec)
     {
-        var recast = Math.Max(0L, RecastOf(spec).ReadyInMs);
+        var recast = RecastReadyInMs(spec);
         var lockMs = (long)Math.Ceiling(Math.Max(0f, _animationLockMs));
         var castMs = _castRemainingMs;
         if (recast > 0 && recast >= lockMs && recast >= castMs)

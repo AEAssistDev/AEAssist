@@ -508,7 +508,7 @@ public sealed class SimulatedObjectLayerTests
     }
 
     private static MemApiAction RealActions(SimulatedCombatWorld world) =>
-        new(new MockDataManager(), new MockObjectTable(world));
+        new(new MockDataManager(), new MockObjectTable(world), new MockPlayerState(world));
 
     private static MemApiCombat RealCombat(SimulatedCombatWorld world) =>
         new(new MockObjectTable(world), new MockDataManager(), new MockCommandManager());

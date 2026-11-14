@@ -27,6 +27,7 @@ internal static class SimulatedGaugeRegistry
     public static JobGaugeModel? CreateFor(JobGaugeKind kind) => kind switch
     {
         JobGaugeKind.Bard => BardGaugeModel.CreateDefault(),
+        JobGaugeKind.Machinist => new MachinistGaugeModel(),
         // 其余职业：等它的场景来的时候在这里加一行，并写一个 `JobGaugeModel` 实现。
         _ => null
     };
@@ -51,6 +52,8 @@ internal static class SimulatedGaugeRegistry
     {
         if (gauge.Kind == JobGaugeKind.Bard)
             return BardGaugeModel.TryReadFieldOf(gauge.Bard, field, out value);
+        if (gauge.Kind == JobGaugeKind.Machinist)
+            return MachinistGaugeModel.TryReadFieldOf(gauge.Machinist, field, out value);
 
         value = 0;
         return false;

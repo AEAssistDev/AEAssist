@@ -30,6 +30,7 @@
 | `src/AEAssist4.BardAI.Codegen/` | [AGENTS.md](../src/AEAssist4.BardAI.Codegen/AGENTS.md) |
 | `src/AEAssist4.Loader/` | [AGENTS.md](../src/AEAssist4.Loader/AGENTS.md) |
 | `src/AEAssist.ACR.BardAI/` | [AGENTS.md](../src/AEAssist.ACR.BardAI/AGENTS.md) |
+| `src/AEAssist.ACR.MachinistAI/` | [AGENTS.md](../src/AEAssist.ACR.MachinistAI/AGENTS.md) |
 | `test/AEAssist4.Simulation/` | [AGENTS.md](../test/AEAssist4.Simulation/AGENTS.md) |
 | `test/AEAssist4.Simulator/` | [AGENTS.md](../test/AEAssist4.Simulator/AGENTS.md) |
 | `test/AEAssist4.CombatRoutine.Tests/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Tests/AGENTS.md) |
@@ -48,6 +49,7 @@
 - [combat-routine-performance.md](combat-routine-performance.md) — 性能基线与复现路径。
 - [combat-routine-capacity-and-overflow.md](combat-routine-capacity-and-overflow.md) — 固定容量 profile 表。
 - [combat-routine-package-authoring.md](combat-routine-package-authoring.md) — ACR 作者参考。
+- [ai-acr/machinist-baseline.md](ai-acr/machinist-baseline.md) — 机工士单体循环与模拟验收。
 - [combat-routine-simulator-fixtures.md](combat-routine-simulator-fixtures.md) — 模拟器的 Bard 场景与替身降级形态。
 - [simulation-add-a-job.md](simulation-add-a-job.md) — 在模拟世界里新增职业的步骤。
 - [world-probe.md](world-probe.md) — 真机世界探针：`WORLD` 日志字段、采集流程与逐字段对照。

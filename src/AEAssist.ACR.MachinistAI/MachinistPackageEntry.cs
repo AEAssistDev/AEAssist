@@ -1,0 +1,33 @@
+using AEAssist4.CombatRoutine.Ai;
+using AEAssist4.CombatRoutine.Contracts;
+
+[assembly: CombatRoutinePackage("AEAssist.ACR.MachinistAI")]
+
+namespace AEAssist.ACR.MachinistAI;
+
+/// <summary>机工士包唯一入口；同一 PvE 循环覆盖同步后的等级。</summary>
+public sealed class MachinistPackageEntry : IRoutinePackage
+{
+    public PackageId PackageId => new("AEAssist.ACR.MachinistAI");
+
+    public IReadOnlyList<RotationInfo> GetRotations() =>
+    [
+        new(new("ai.mch"), "Machinist", "AEAssist4", [JobId.Machinist],
+            MinLevel: MachinistJobFacts.MinLevel, MaxLevel: MachinistJobFacts.MaxLevel)
+    ];
+
+    public Rotation CreateRotation(RotationId rotationId)
+    {
+        if (rotationId.Value != "ai.mch")
+            throw new ArgumentOutOfRangeException(nameof(rotationId));
+
+        var policy = new MachinistPolicy();
+        return Rotation.Create()
+            .ActionCatalog(MachinistActions.Catalog)
+            .Ui(MachinistSettings.Ui)
+            .OnEnter(_ => policy.Reset())
+            .OnUpdate((frame, context) => policy.Observe(frame, context.ExecutionEpoch))
+            .Resolver(ResolverLane.Gcd, "machinist-gcd", policy.Gcd)
+            .Resolver(ResolverLane.Ogcd, "machinist-ogcd", policy.Ogcd);
+    }
+}

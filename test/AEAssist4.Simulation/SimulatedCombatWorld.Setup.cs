@@ -34,6 +34,10 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>世界的当前玩家等级。等级只有 `SimulatedPlayer` 一处记账，这里不是第二份。</summary>
     public byte PlayerLevel => _player.Level;
 
+    /// <summary>等级同步影响动作资格和替换，不改玩家本来的等级。</summary>
+    public byte EffectivePlayerLevel => _encounter.IsLevelSynced == true && _encounter.SyncedLevel is { } synced
+        ? synced : PlayerLevel;
+
     /// <summary>世界里的当前遭遇。`IMemApiDuty` 的副本状态读数与帧里的遭遇分区同源。</summary>
     public EncounterSnapshot Encounter => _encounter;
 

@@ -24,6 +24,10 @@ public enum SimulatedConditionKind : byte
     OwnsAnyStatus,
     /// <summary>自己身上某条状态至少 N 层。</summary>
     OwnsStatusWithStacks,
+    /// <summary>自己身上没有该状态。</summary>
+    LacksStatus,
+    /// <summary>有指定状态，或指定量谱不低于阈值。</summary>
+    OwnsStatusOrGaugeAtLeast,
 }
 
 /// <summary>一条条件。只有 <see cref="Kind"/> 对应的那几个字段有意义，其余是 0／<see cref="SimulatedGaugeField.None"/>。</summary>
@@ -39,6 +43,14 @@ public readonly record struct SimulatedSkillCondition(
     /// <summary>自己身上有某个状态（施加者必须是自己，判据与 `FrameQuery.HasOwnedStatus` 同口径）。</summary>
     public static SimulatedSkillCondition OwnsStatus(uint statusId) =>
         new(SimulatedConditionKind.OwnsStatus, statusId, SimulatedGaugeField.None, 0);
+
+    /// <summary>用状态的有无表达两种互斥消耗方式。</summary>
+    public static SimulatedSkillCondition LacksStatus(uint statusId) =>
+        new(SimulatedConditionKind.LacksStatus, statusId, SimulatedGaugeField.None, 0);
+
+    /// <summary>额外状态可以代替正常的量谱消耗资格。</summary>
+    public static SimulatedSkillCondition OwnsStatusOrGaugeAtLeast(uint statusId, SimulatedGaugeField field, int value) =>
+        new(SimulatedConditionKind.OwnsStatusOrGaugeAtLeast, statusId, field, value);
 
     /// <summary>自己身上某条状态至少 <paramref name="minStacks"/> 层（用在"返场余音按尾声种类数取威力"）。</summary>
     public static SimulatedSkillCondition OwnsStatusWithStacks(uint statusId, int minStacks) =>

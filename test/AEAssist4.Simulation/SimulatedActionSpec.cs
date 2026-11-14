@@ -79,6 +79,8 @@ public readonly record struct SimulatedActionSpec(
     /// <summary>这个动作的威力（100 级口径）；0 = 不造成伤害（buff/歌/道具）。只用于世界记账与 DoT 快照测试，
     /// 不是 ACR 能读到的事实——ACR 读的是 `ActionStateSnapshot`，那里没有威力。</summary>
     public float Potency { get; init; }
+    /// <summary>此战技耗自己的复唱或充能，同时启动和受公共 GCD 限制。</summary>
+    public bool UsesAdditionalGlobalCooldown { get; init; }
     /// <summary>
     /// AoE 半径（雅尔姆）；0 = 单体。非 0 时直伤在主目标之外，对圆心（主目标位置）半径内、可选中的其余敌对实体
     /// 各结算一份同样的威力（见 `DealAoeSplash`）。圆形是对扇形/地面圈的统一近似，口径与 AI 估值的

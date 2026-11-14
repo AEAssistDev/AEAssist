@@ -16,6 +16,7 @@
          Core 虽然间接引用它，但显式引用才说明"这个工程的测试目标是谁"。 -->
     <ProjectReference Include="..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.MachinistAI\AEAssist.ACR.MachinistAI.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\AEAssist4.Simulator\AEAssist4.Simulator.csproj" />
     <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <!-- 通用 episode runner 的行为网（seed 可复现、split 隔离、JSONL 字段）。

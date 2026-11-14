@@ -131,13 +131,13 @@ public sealed partial class SimulatedCombatWorld
     public uint? Determination => _combatStats.Determination;
 
     // 等级谓词的唯一出处：`IsUnlocked`、`IsReady` 与帧里的 `IsUnlocked` 全走它。三处各写一遍
-    // `_player.Level >= spec.Level` 就是"同一个量三种算法"的起手式，只差一次改漏。
+    // 比较的是同步后的有效等级，与替换链共用一份读数。
     //
     // 收的是已经找到的 spec 而不是 id：手上已经有 spec 时不该再解析一次 id（`IsUnlocked(id)`
     // 内部要再走一遍替换解析与二分查找）。对已解析到头的 id 那是幂等的——没有出边就停——但环或超长链
     // 会被 `ReplacementChainLimit` 截断，那时从中段再解析一次可能落到另一个节点上，帧里的 `ResolvedId`
     // 与这一位就会各说各话。
-    private bool IsLevelEnoughFor(in SimulatedActionSpec spec) => _player.Level >= spec.Level;
+    private bool IsLevelEnoughFor(in SimulatedActionSpec spec) => EffectivePlayerLevel >= spec.Level;
 
     // 学会了没有 = 表里有这条规格（含替换解析）且玩家等级到了规格的门槛。真机上这一位是
     // `GetActionStatus(...) != 559`（`MemApiAction.cs:46-49`）。
@@ -150,7 +150,7 @@ public sealed partial class SimulatedCombatWorld
     // "表里有没有 + 等级够不够"决定）。这个落差记在 `AGENTS.md` 里（本变更 Task 9 落笔）。
     public bool IsLevelEnough(uint spellId) => IsUnlocked(spellId);
 
-    public bool IsActionOffCooldown(uint spellId) => TryFindSpec(spellId, out var spec) && RecastOf(spec).ReadyInMs <= 0;
+    public bool IsActionOffCooldown(uint spellId) => TryFindSpec(spellId, out var spec) && RecastReadyInMs(spec) <= 0;
 
     public bool IsResourceSufficient(uint spellId) =>
         TryFindSpec(spellId, out var spec) && _player.CurrentMp >= spec.ResourceCost;

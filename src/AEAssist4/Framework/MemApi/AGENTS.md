@@ -50,7 +50,7 @@
 ## 射程、充能、读条
 
 - `CheckActionRange` 只用 `ActionManager.GetActionInRangeOrLoS` 按返回码分流：566 超距、562 视线被挡，对的是锁定后的提交目标。别自己打 `BGCollisionModule` 射线：那是第二套判定，且 `ErrorCode` 必须把 `OutOfRange` 与 `LineOfSightBlocked` 分开。
-- `Total` = 资源条从空攒满（多充能 = 单次复唱 × 层数），`Elapsed` = 当前攒了多少，用掉一层是扣除而不是清零。"还要多久能用" = `max(0, Total / 满充能层数 − Elapsed)`；`Total − Elapsed` 是攒满所有层的时间。附加复唱组（非 spell 恒 -1）与主冷却取较大者，模拟世界同口径。
+- `Elapsed` = 当前攒了多少，用掉一层是扣除而不是清零。等级同步后，组的 `Total` 仍可能按未同步的层数记账。多充能动作的单次复唱用 `GetAdjustedRecastTime`，充能上限用有效等级；普通动作和公共 GCD 继续读组时长。"还要多久能用" = `max(0, 单次复唱 − Elapsed)`，附加复唱组与主冷却取较大者。
 - `CastRemainingMs` 对非玩家角色加 0.3 秒（`NPCFinishDelay`，在 `MemApiCombatFrameSnapshotSource.cs`）：NPC 上报一贯短 0.3 秒，按它算打断会落在读条之后。
 
 ## 事件与爆发药

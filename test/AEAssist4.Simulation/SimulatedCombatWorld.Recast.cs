@@ -57,10 +57,11 @@ public sealed partial class SimulatedCombatWorld
     /// 这个乘法的取值点就在"用掉一层"之前，所以这一发自己不会被它刚获得的层数加速。</summary>
     private long PerChargeOf(in SimulatedActionSpec spec)
     {
-        var recast = spec.Kind == SimulatedActionKind.Gcd && _gcdDurationOverrideMs is { } overrideMs
+        var scalesWithGcd = spec.Kind == SimulatedActionKind.Gcd && !spec.UsesAdditionalGlobalCooldown;
+        var recast = scalesWithGcd && _gcdDurationOverrideMs is { } overrideMs
             ? overrideMs
             : spec.RecastMs;
-        if (spec.Kind == SimulatedActionKind.Gcd)
+        if (scalesWithGcd)
             recast *= _gaugeModel?.ActionSpeedMultiplier ?? 1f;
         return Math.Max(1, (long)recast);
     }
@@ -75,6 +76,14 @@ public sealed partial class SimulatedCombatWorld
         var group = RecastGroupOf(spec);
         return GroupRecast(group) ?? RecastState.Full(group, PerChargeOf(spec), spec.Charges);
     }
+
+    // 动作的充能仍然只读主复唱；要判断能不能放，附加公共复唱也必须转好。
+    private long RecastReadyInMs(in SimulatedActionSpec spec) => RecastReadyInMs(spec, RecastOf(spec).ReadyInMs);
+
+    private long RecastReadyInMs(in SimulatedActionSpec spec, long main)
+        => spec.UsesAdditionalGlobalCooldown
+            ? Math.Max(main, GroupRecast(SimulatedActionSpecs.GcdRecastGroup)?.ReadyInMs ?? 0)
+            : main;
 
     private RecastState? GroupRecast(ushort group) =>
         TryGetByKey(_recasts, _recastCount, group, RecastGroupOfState, out var state) ? state : null;
@@ -92,8 +101,17 @@ public sealed partial class SimulatedCombatWorld
     // 用掉一层：把已过去量扣掉单次复唱，不是清零。
     private void UseRecastCharge(in SimulatedActionSpec spec)
     {
-        var perCharge = PerChargeOf(spec);
-        var index = EnsureRecastSlot(RecastGroupOf(spec), perCharge, spec.Charges);
+        UseRecastCharge(RecastGroupOf(spec), PerChargeOf(spec), spec.Charges);
+        if (spec.UsesAdditionalGlobalCooldown)
+        {
+            var speed = _gaugeModel?.ActionSpeedMultiplier ?? 1f;
+            UseRecastCharge(SimulatedActionSpecs.GcdRecastGroup, Math.Max(1, (long)(_gcdDurationMs * speed)), 1);
+        }
+    }
+
+    private void UseRecastCharge(ushort group, long perCharge, byte charges)
+    {
+        var index = EnsureRecastSlot(group, perCharge, charges);
         // 动作速度是会变的（军神的诗心 4%/层、78 级「军神的加护」3%/层）：这一发的复唱按此刻的速度算。
         // 旧实现只在建组时写一次 `PerChargeMs`，于是组一旦在加速里建出来就永远回不去——加护 10 秒到期之后
         // GCD 仍然是 2200，而且 `GetGCDDurationMs()` 也一直报旧值。诗人是第一个会改速度的职业，

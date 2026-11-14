@@ -1,6 +1,6 @@
 # ACR Package 作者指南
 
-> **要看能跑的代码**：仓库里唯一的 ACR 包是 `src/AEAssist.ACR.BardAI`（模型臂诗人包），既是契约的完整消费者，也是可回收加载/热重载/作者 UI 的现行参考。
+> **要看能跑的代码**：`src/AEAssist.ACR.BardAI` 是加载、作者 UI 与两层决策的完整参考；`src/AEAssist.ACR.MachinistAI` 是支持等级同步的单体手写策略参考。
 > **要往 `loc/*.json` 里填技能名**：先看 [FF14 国服术语核对](ffxiv-cn-terminology-sources.md)——译名得用国服官方那个，测试不会替你发现写错。
 
 ## 边界
@@ -152,7 +152,7 @@ sequenceDiagram
     Rotation-->>UI: Accepted、Rejected 或 Unavailable
 ```
 
-仓库现行的包只发布 package `AEAssist.ACR.BardAI`、rotation `ai.bard`。它包含完整动作目录、两条 lane 的 resolver、起手 plan、DoT/歌曲/资源与爆发决策、priority request、标准控件与热键、mutation 与命名命令；**timeline 数据不在包里**——它归主工程（插件配置目录下的 `Timelines/`，由专门的编辑器产出），ACR 只注册能被它拉动的把手（named mutation / named command / hotkey / 变量）——**没有 plan 名**，外部影响 plan 激活只能靠写偏好。JSON 的字段与取值见 [外部时间轴 JSON 格式](combat-routine-timeline-format.md)；结构与客户端基线见 [AI 诗人 ACR](ai-acr/README.md)。
+诗人 package `AEAssist.ACR.BardAI`、rotation `ai.bard` 是 [完整作者面参考](ai-acr/README.md)。机工士 package `AEAssist.ACR.MachinistAI`、rotation `ai.mch` 提供 [单体手写基线](ai-acr/machinist-baseline.md)。**时间轴数据不在包里**，由主工程从插件的 `Timelines/` 配置目录加载。ACR 对外注册 mutation、命令、热键或变量；外部影响 plan 激活要靠写偏好。字段和取值见 [外部时间轴 JSON 格式](combat-routine-timeline-format.md)。
 
 容量必须在 candidate prepare 时满足宿主 profile；运行期采样不连贯（溢出/来源故障/generation 变了）时宿主整帧跳过，本帧回调不执行。已发布帧完全可信：集合为空即确实为空，未知事实用 nullable 表示。详见 [容量与溢出策略](combat-routine-capacity-and-overflow.md)。
 

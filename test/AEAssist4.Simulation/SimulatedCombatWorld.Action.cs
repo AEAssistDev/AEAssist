@@ -31,7 +31,7 @@ public sealed partial class SimulatedCombatWorld
     public bool IsReady(uint spellId) =>
         !IsPlayerActionLocked
         && TryFindSpec(spellId, out var spec)
-        && RecastOf(spec).ReadyInMs <= 0
+        && RecastReadyInMs(spec) <= 0
         && _animationLockMs <= 0f
         && _castingActionId == 0
         && _player.CurrentMp >= spec.ResourceCost
@@ -49,7 +49,7 @@ public sealed partial class SimulatedCombatWorld
         : 0f;
 
     public float GetCooldownMs(uint spellId) => TryFindSpec(spellId, out var spec)
-        ? RecastOf(spec).ReadyInMs
+        ? RecastReadyInMs(spec)
         : UnavailableDurationMs;
 
     public float GetNextChargeMs(uint spellId) => TryFindSpec(spellId, out var spec)
@@ -63,7 +63,7 @@ public sealed partial class SimulatedCombatWorld
     {
         if (!TryFindSpec(spellId, out var spec))
             return TimeSpan.Zero;
-        if (spec.Kind == SimulatedActionKind.Gcd
+        if (spec.Kind == SimulatedActionKind.Gcd && !spec.UsesAdditionalGlobalCooldown
             && GroupRecast(SimulatedActionSpecs.GcdRecastGroup) is { } state)
             return TimeSpan.FromMilliseconds(state.PerChargeMs);
         return TimeSpan.FromMilliseconds(PerChargeOf(spec));
@@ -154,7 +154,7 @@ public sealed partial class SimulatedCombatWorld
         // 这里只是把"哪一项没过"多报一句——不是第二套判定。
         if (!IsLevelEnoughFor(spec))
             return Fail(actionId, ActionUseFailureKind.UseActionFailed,
-                $"动作 {actionId} 等级不够：需要 {spec.Level}，当前 {_player.Level}");
+                $"动作 {actionId} 等级不够：需要 {spec.Level}，当前 {EffectivePlayerLevel}");
         if (!PreconditionsMet(spec, out var unmet))
             return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"动作 {actionId} 前提不满足：{Describe(unmet)}");
 

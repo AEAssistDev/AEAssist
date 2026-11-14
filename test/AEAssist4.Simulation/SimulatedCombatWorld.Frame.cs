@@ -182,6 +182,7 @@ public sealed partial class SimulatedCombatWorld
             return UnavailableEntry(entry);
 
         var recast = RecastOf(spec);
+        var readyInMs = RecastReadyInMs(spec, recast.ReadyInMs);
         // 表里有这条规格 → Availability.Available；等级不够只让 `IsUnlocked` 落 false，不改 Availability。
         // 分辨"未声明"与"等级不够"正是靠 Availability 与这一位一起看（前者是 Unavailable、这一位为 null，
         // 后者是 Available + IsUnlocked false），`ActionBlockedBy` 据此分别报 NotDeclared 与 Locked。
@@ -192,7 +193,7 @@ public sealed partial class SimulatedCombatWorld
             // 总时长是单次复唱（多充能技能报的是单层时长），剩余是"还要多久才能按"，
             // 下一层是"再攒一层要多久"——三个事实各答各的，别互相顶替。
             CooldownDurationMs: recast.PerChargeMs,
-            CooldownRemainingMs: recast.ReadyInMs,
+            CooldownRemainingMs: readyInMs,
             CurrentCharges: recast.Charges,
             MaximumCharges: spec.Charges,
             NextChargeRemainingMs: recast.NextChargeInMs,
@@ -201,7 +202,7 @@ public sealed partial class SimulatedCombatWorld
             RecastGroup: spec.RecastGroup,
             RangeYalms: spec.RangeYalms,
             TargetCompatibility: (ActionTargetCompatibility)entry.TargetCompatibility,
-            IsOffCooldown: recast.ReadyInMs <= 0,
+            IsOffCooldown: readyInMs <= 0,
             IsResourceSufficient: _player.CurrentMp >= spec.ResourceCost);
     }
 

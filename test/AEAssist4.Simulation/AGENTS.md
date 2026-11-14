@@ -9,8 +9,8 @@
 - `Schedules/` boss 时间轴（`FightScheduleFile` + 一 boss 一份 JSON），宿主调 `FightSchedules.LoadDirectory` 注册进 `Resolve`。
 - 直属类型：
   - 世界与时基：`SimulatedCombatWorld`（`sealed partial`，按职责分多个 partial 文件）、`VirtualClock`、`SimEntity`、`SimulatedPlayer`、`StatusRuntime`、`QueuedFire`、`QueueBlocker`、`DiagnosticDamageEvent`
-  - 技能表：`SimulatedActionSpec`、`SimulatedActionSpecs`、`SimulatedActionKind`、`SimulatedSkillCondition`、`SimulatedConditionKind`
-  - 量谱：`BardGaugeFacts`、`JobGaugeModel`、`BardGaugeModel`、`BardGaugeEffects`、`GaugeTimeScope`、`SimulatedGaugeField`、`SimulatedGaugeFieldId`、`SimulatedGaugeEffect`、`SimulatedGaugeEffectKind`、`SimulatedGaugeRule`、`SimulatedGaugeRegistry`
+  - 技能表：`SimulatedActionSpec`、`SimulatedActionSpecs`、`SimulatedActionKind`、`SimulatedSkillCondition`、`SimulatedConditionKind`、`MachinistActionSpecs`
+  - 量谱：`BardGaugeFacts`、`JobGaugeModel`、`BardGaugeModel`、`BardGaugeEffects`、`MachinistGaugeModel`、`GaugeTimeScope`、`SimulatedGaugeField`、`SimulatedGaugeFieldId`、`SimulatedGaugeEffect`、`SimulatedGaugeEffectKind`、`SimulatedGaugeRule`、`SimulatedGaugeRegistry`
   - 状态与 proc：`SimulatedAppliedStatus`、`SimulatedStatusSide`、`SimulatedProcScript`、`SimulatedProcEvidence`、`SimulatedProcKind`、`SimulatedProcSampler`、`SimulatedProcSource`、`DiagnosticStatusEvent`（B6 只读状态时间线的事件）、`DiagnosticStatusChange`
   - 伤害与威力：`SimulatedCombatStats`、`SimulatedHitRates`、`SimulatedRateModifier`、`SimulatedDamageModifier`、`SimulatedDamageSide`、`SimulatedPotencyScaling`、`SimulatedPotencyTier`、`SimulatedLinearPotencyScaling`、`SimulatedHitScaling`、`SimulatedHitTier`
   - 阶段、队伍与时间轴：`FightPhase`、`FightPhaseTrigger`、`FightPhaseTriggerKind`、`FightPhaseScript`、`FightPhaseGraph`、`FightPhaseExpansion`、`FightPhaseResolution`、`FightSchedule`、`FightSegment`、`FightWindow`、`FightSchedules`、`WorldTimelineTarget`、`SimulatedPartySpec`
@@ -30,10 +30,11 @@
 
 ## 动作、提交与 ledger
 
-- 技能表由环境在 setup 时声明（`SimulatedActionSpecs.BardDefaults`），场景改不动；表外动作不可用（就绪 false、两个"还要多久" `+∞`、提交返回带 id 的失败）。
+- 技能表由环境在 setup 时声明（如 `SimulatedActionSpecs.BardDefaults`、`MachinistActionSpecs.ForLevel`）；表外动作不可用（就绪 false、两个"还要多久" `+∞`、提交返回带 id 的失败）。有效等级由玩家与遭遇分区提供，控制技能资格和等级替换；机工的特性充能按场景的有效等级声明。
 - 两个 id：键是 `ActionId`；`CanonicalId` 表示等级替换，`ReplacementInto` 是多步替换边，都受升级形态的 `ReplacementMinLevel` 门控（0 = 无条件）。
 - 默认 `GcdRecastMs = 2500`、`DefaultAnimationLockMs = 600`（`SimulatedActionSpec.cs:133`、`:163`）。提交失败一律"一个字段都不改 + 带原因"，`LastFailureActionId`/`LastFailureReason` 供面板读。
 - 复唱：`Total` = 单次 × 满层；用掉一层扣单次，不清零。"还要多久" = `max(0, 单次 − Elapsed)`；"再攒一层" = 满层 0，否则 `单次 − (Elapsed % 单次)`。每用掉一层按此刻动作速度重写 `PerChargeMs`/`TotalMs`，先把 `Elapsed` 夹进新总时长再扣这一发。
+- 战技可声明独立复唱和 `UsesAdditionalGlobalCooldown`。可用时间取两组的较大值，公共 GCD 不消耗独立充能，也不会把工具技的冷却写成 GCD 时长。
 - `Reset` 清声明、复唱（动作与道具）、状态、量谱、动画锁、咏唱、待投递事件、队伍与时间轴，只保留动作序号。铺中间态（`PutOnRecast`/`PutItemOnRecast`）只在 setup 阶段，事件与序号不动。
 
 ## 量谱与 proc
