@@ -87,6 +87,10 @@ public readonly record struct SimulatedActionSpec(
     /// 覆盖数（`BardStateProjector.GreedyCoverage`，半径 5）同一个，两边对"打到几个"才是同一个答案。
     /// </summary>
     public float AoeRadiusYalms { get; init; }
+    /// <summary>非零时使用以玩家为原点、朝向主目标的扇形；半径沿用 AoeRadiusYalms。</summary>
+    public float AoeConeHalfAngleRadians { get; init; }
+    /// <summary>把目标侧状态同时施加到范围内的其余敌人；自身状态仍只施加一次。</summary>
+    public bool AoeAppliesTargetStatuses { get; init; }
     /// <summary>GCD：默认 2.5 秒、共享 GCD 复唱组。catalog 里绝大多数 GCD 都是这个形状。</summary>
     public static SimulatedActionSpec Gcd(
         uint actionId,

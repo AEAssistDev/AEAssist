@@ -15,6 +15,9 @@ internal static class MachinistActions
     public static readonly ActionCatalogEntry Excavator = Gcd("excavator", MachinistJobFacts.Excavator);
     public static readonly ActionCatalogEntry FullMetal = Gcd("full-metal-field", MachinistJobFacts.FullMetalField);
     public static readonly ActionCatalogEntry HeatShot = Gcd("blazing-shot", MachinistJobFacts.HeatBlast, resolve: true);
+    public static readonly ActionCatalogEntry Spread = Gcd("scattergun", MachinistJobFacts.SpreadShot, resolve: true);
+    public static readonly ActionCatalogEntry Crossbow = Gcd("auto-crossbow", MachinistJobFacts.AutoCrossbow);
+    public static readonly ActionCatalogEntry Bioblaster = Gcd("bioblaster", MachinistJobFacts.Bioblaster);
     public static readonly ActionCatalogEntry Reassemble = Ogcd("reassemble", MachinistJobFacts.Reassemble, self: true);
     public static readonly ActionCatalogEntry Wildfire = Ogcd("wildfire", MachinistJobFacts.Wildfire, resolve: true);
     public static readonly ActionCatalogEntry Barrel = Ogcd("barrel-stabilizer", MachinistJobFacts.BarrelStabilizer, self: true);
@@ -24,7 +27,7 @@ internal static class MachinistActions
     public static readonly ActionCatalogEntry Ricochet = Ogcd("checkmate", MachinistJobFacts.Ricochet, resolve: true);
 
     public static readonly ActionCatalog Catalog = new([
-        Split, Slug, Clean, Drill, Anchor, ChainSaw, Excavator, FullMetal, HeatShot,
+        Split, Slug, Clean, Drill, Anchor, ChainSaw, Excavator, FullMetal, HeatShot, Spread, Crossbow, Bioblaster,
         Reassemble, Wildfire, Barrel, Hypercharge, Robot, Gauss, Ricochet]);
 
     // 接受同一动作的等级升级，排除姿态替换里的引爆、超档等其他动作。

@@ -7,7 +7,7 @@
 - `Planning/`：通用战斗规划内核——状态、约束、搜索、期限与风险预算。命名空间 `AEAssist4.CombatRoutine.Ai.Planning`。
 - `Generated/`：`Facts.g.cs` 由 `AEAssist4.BardAI.Codegen` 从 `artifacts/codegen/facts.json` 生成，不手改。
 - 直属 `BardJobFacts.cs`：诗人职业事实常量（GCD、歌、DoT、威力），命名空间 `AEAssist4.CombatRoutine.Ai`。
-- 直属 `MachinistJobFacts.cs`：`MachinistJobFacts`，机工包和单靶跑道共用的动作、资源与计时常量。
+- 直属 `MachinistJobFacts.cs`：`MachinistJobFacts`，机工包和单体／群攻跑道共用的动作、资源、范围与计时常量。
 
 ## 消费与装载
 

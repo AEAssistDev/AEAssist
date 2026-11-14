@@ -48,7 +48,7 @@ internal sealed class MachinistGaugeModel : JobGaugeModel
                 break;
             case SimulatedGaugeFieldId.Overheat when effect.Kind == SimulatedGaugeEffectKind.Add && _overheatStacks > 0:
                 _overheatStacks = Math.Clamp(_overheatStacks + effect.Delta, 0, MachinistJobFacts.OverheatStacks);
-                _pendingChargeAdvances = 2;
+                _pendingChargeAdvances = effect.SuppressRecastAdvance ? 0 : 2;
                 _gauge = g with
                 {
                     IsOverheated = _overheatStacks > 0,

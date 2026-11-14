@@ -2,7 +2,7 @@ using static AEAssist4.CombatRoutine.Ai.MachinistJobFacts;
 
 namespace AEAssist4.Simulation;
 
-/// <summary>各同步等级的单靶动作规格；野火和机械召唤只模拟状态、资源与时间。</summary>
+/// <summary>各同步等级的单体与群攻动作规格；野火和机械召唤只模拟状态、资源与时间。</summary>
 public static class MachinistActionSpecs
 {
     private static readonly uint[] ConsumeReassemble = [Reassembled];
@@ -45,7 +45,26 @@ public static class MachinistActionSpecs
                 ConsumedStatuses = [FullMetalMachinist]
             },
             HeatWeapon(HeatBlast, HeatBlastLevel, HeatBlastPotency),
-            Upgrade(HeatWeapon(BlazingShot, BlazingShotLevel, BlazingPotency), HeatBlast),
+            Upgrade(HeatWeapon(BlazingShot, BlazingShotLevel,
+                level >= EnhancedDrillLevel ? BlazingPotency : BasicBlazingPotency), HeatBlast),
+            Cone(Weapon(SpreadShot, SpreadShotLevel, SpreadPotency)) with { GaugeEffects = heatGain },
+            Upgrade(Cone(Weapon(Scattergun, ScattergunLevel, ScattergunPotency)) with
+            {
+                GaugeEffects = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Heat, ScattergunHeat)]
+            }, SpreadShot),
+            Cone(HeatWeapon(AutoCrossbow, AutoCrossbowLevel,
+                level >= EnhancedDrillLevel ? AutoCrossbowPotency : BasicAutoCrossbowPotency)) with
+            {
+                // 自动弩既不享受单体过热加威力，也不缩短双将／将死的复唱。
+                Potency = level >= EnhancedDrillLevel ? AutoCrossbowPotency : BasicAutoCrossbowPotency,
+                GaugeEffects = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Overheat, -1) with { SuppressRecastAdvance = true }]
+            },
+            Cone(Tool(Bioblaster, BioblasterLevel, BioblasterPotency, DrillRecastMs, 4,
+                level >= EnhancedDrillLevel ? (byte)2 : (byte)1)) with
+            {
+                AppliedStatuses = [new(BioblasterStatus, BioblasterDurationMs, Potency: BioblasterDotPotency)],
+                AoeAppliesTargetStatuses = true
+            },
             Ability(Reassemble, ReassembleLevel, ReassembleRecastMs, 17,
                 charges: level >= EnhancedReassembleLevel ? (byte)2 : (byte)1, self: true) with
             {
@@ -88,6 +107,9 @@ public static class MachinistActionSpecs
 
     private static SimulatedActionSpec Upgrade(SimulatedActionSpec spec, uint baseId)
         => spec with { CanonicalId = baseId, ReplacementMinLevel = spec.Level };
+
+    private static SimulatedActionSpec Cone(SimulatedActionSpec spec)
+        => spec with { RangeYalms = AoeRangeYalms, AoeRadiusYalms = AoeRangeYalms, AoeConeHalfAngleRadians = AoeHalfAngleRadians };
 
     private static SimulatedActionSpec Weapon(uint id, byte level, float potency, long recastMs = BaseGcdMs)
         => SimulatedActionSpec.Gcd(id, recastMs: recastMs, rangeYalms: WeaponRangeYalms) with

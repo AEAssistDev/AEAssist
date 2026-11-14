@@ -40,6 +40,9 @@ public readonly record struct SimulatedGaugeEffect(
 
     /// <summary>这条效果自己的生效条件；null = 无条件。不成立时这条效果不发生，动作的其余后果照常。</summary>
     public SimulatedSkillCondition? Condition { get; init; }
+
+    /// <summary>本次量谱消耗不触发模型附带的复唱缩短（如自动弩与热冲击的差异）。</summary>
+    public bool SuppressRecastAdvance { get; init; }
 }
 
 /// <summary>量谱效果的两种操作。封闭枚举：别的职业要什么操作，等它的场景来的时候再加一行。</summary>

@@ -91,6 +91,14 @@ public static class MechanicsProfileHash
         builder.Append(",\"consumedStatuses\":");
         AppendConsumed(builder, spec.ConsumedStatuses);
         builder.Append(",\"consumeOnlyFirstAvailableStatus\":").Append(spec.ConsumeOnlyFirstAvailableStatus ? '1' : '0');
+        // 默认值省略，保留既有单体／圆形 profile 的哈希；新形状和范围状态必须参与机制身份。
+        if (spec.AoeConeHalfAngleRadians != 0)
+        {
+            builder.Append(",\"aoeConeHalfAngle\":");
+            AppendFloat(builder, spec.AoeConeHalfAngleRadians);
+        }
+        if (spec.AoeAppliesTargetStatuses)
+            builder.Append(",\"aoeAppliesTargetStatuses\":1");
         builder.Append('}');
     }
 
@@ -193,6 +201,8 @@ public static class MechanicsProfileHash
                 builder.Append(',');
                 AppendNumber(builder, effect.DurationMs);
                 builder.Append(',').Append(effect.Condition is { } condition ? ConditionToken(condition) : "-");
+                if (effect.SuppressRecastAdvance)
+                    builder.Append(",1");
                 builder.Append(']');
             }
         }

@@ -198,6 +198,38 @@ public sealed partial class SimulatedCombatWorld
             return ActionUseResult.Success;
         }
 
+        var castGauge = CurrentGauge;
+        var useOrdinal = StorageSlotOf(spec, out var useSlot) ? _usedActionCounts[useSlot] + 1 : 1;
+        var weaponUseOrdinal = spec.Kind == SimulatedActionKind.Gcd ? _weaponUseCount + 1 : 0;
+        var appliedStatuses = spec.AppliedStatuses;
+        var appliedStatusCount = appliedStatuses?.Count ?? 0;
+        Span<bool> procAllowed = appliedStatusCount <= ProcBitmapInline
+            ? stackalloc bool[ProcBitmapInline] : new bool[appliedStatusCount];
+        Span<ulong> statusHosts = stackalloc ulong[_entityCount + 1];
+
+        // 范围状态必须整批放得下；在扣充能、启动 GCD 或改量谱之前预检，不能半途失败。
+        // proc 只裁决一次，施加时复用结果；条件始终读取本次动作开始时的量谱。
+        if (appliedStatuses is not null)
+        {
+            var newStatuses = 0;
+            for (var index = 0; index < appliedStatusCount; index++)
+            {
+                var status = appliedStatuses[index];
+                procAllowed[index] = ProcAllows(actionId, status, useOrdinal, weaponUseOrdinal);
+                var hostCount = CopyActionStatusHosts(spec, status, statusTarget, statusHosts);
+                for (var hostIndex = 0; hostIndex < hostCount; hostIndex++)
+                {
+                    var statusHost = statusHosts[hostIndex];
+                    if (!ShouldApplyStatus(status, statusHost, procAllowed[index], castGauge))
+                        continue;
+                    if (IndexOfStatus(_statuses, _statusCount, statusHost, status.StatusId) < 0)
+                        newStatuses++;
+                    if (!CanApplyStatus(statusHost, status) || _statusCount + newStatuses > _statuses.Length)
+                        return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"状态表满了，挂不上 {status.StatusId}");
+                }
+            }
+        }
+
         // ── ② 改状态 ──
         if (spec.Kind is SimulatedActionKind.Item or SimulatedActionKind.Potion)
             StartItemRecast(actionId, spec);
@@ -228,22 +260,10 @@ public sealed partial class SimulatedCombatWorld
         //   3. 累积规则最后跑，条件读的是当前量谱——所以"刚刚改了量谱的那一发"自己也吃得到累积
         //      （唱起歌来的那一发就攒诗心）。累积描述的是当下的世界，不是"这一发的条件"。
         //
-        // 容量预检与施加循环必须紧挨着、用同一份条件判定与同一批条目，中间不许隔着任何会改世界的
-        // 步骤，否则两处算出来的"会挂哪几条"就可能不同——而不同的时候预检放行、施加静默跳过，动作还报成功。
+        // 容量预检和施加共用动作开始时的量谱与 proc 裁决；中间的复唱和量谱变更不会改变状态挂载表。
         //
         // 三段都按下标走而不是 foreach：`IReadOnlyList<T>` 的 foreach 会装箱枚举器
         //（与 `PreconditionsMet` 同一条全局约束）。
-        var castGauge = CurrentGauge;
-
-        // 本次提交是这个动作的第几次（从 1 起）。proc 的"每第 N 次"节拍按它判——数的是动作自己的
-        // 成功提交次数，不是全局命中数。`RecordActionUsed` 在效果之后才 +1，所以这里读到的正好是"之前用了几次"。
-        var useOrdinal = StorageSlotOf(spec, out var useSlot) ? _usedActionCounts[useSlot] + 1 : 1;
-
-        // 本次提交会成为第几次全局武器技能提交（1-based；非武器技能为 0）。
-        // 脚本里的"第 k 次武器技能之后给鹰眼"按它判，不能用 `useOrdinal`：后者是"这个动作自己的
-        // 提交次数"，换一个武器技能就重新从 1 数，读不出"整场第几发"。只数 GCD——歌/能力技不是武器技能。
-        var weaponUseOrdinal = spec.Kind == SimulatedActionKind.Gcd ? _weaponUseCount + 1 : 0;
-
         if (spec.GaugeEffects is { } gaugeEffects)
         {
             for (var index = 0; index < gaugeEffects.Count; index++)
@@ -254,44 +274,18 @@ public sealed partial class SimulatedCombatWorld
             }
         }
 
-        if (spec.AppliedStatuses is { } appliedStatuses)
+        if (appliedStatuses is not null)
         {
-            // proc 裁决先算一次，两个循环共用同一份结果。
-            //
-            // 这不是优化而是正确性：`ProcAllows` 里是概率采样，两次调用会抽到两个不同结果——
-            // 于是"预检放行、施加不给"（少了 buff，但动作报成功）或者反过来（预检占位、施加越界）。
-            // 两条路都不红，只是读数偏了小一半。位图长度就是本次声明的条数。
-            var count = appliedStatuses.Count;
-            Span<bool> procAllowed = count <= ProcBitmapInline
-                ? stackalloc bool[ProcBitmapInline]
-                : new bool[count];
-            for (var index = 0; index < count; index++)
-                procAllowed[index] = ProcAllows(actionId, appliedStatuses[index], useOrdinal, weaponUseOrdinal);
-
-            // 容量预检：对"会施加的条目"逐条问放不放得下——任一条放不下就整次提交失败，理由与单值
-            // 时代相同：半挂的状态比失败更糟。不该施加的条目（proc 没中 / 条件不成立 /
-            // `RefreshOnly` 而目标身上没有）不占容量、也不导致失败。这个判据只有一处：
-            // `ShouldApplyStatus`（`Effects.cs`），施加循环用的也是它，两处不许各写一份。
-            for (var index = 0; index < count; index++)
+            for (var index = 0; index < appliedStatusCount; index++)
             {
                 var status = appliedStatuses[index];
-                // 挂到谁身上是声明的一部分：DoT 挂目标，武器技能 proc 的自身 buff 挂自己。
-                var statusHost = status.Side == SimulatedStatusSide.Self ? _player.ObjectId : statusTarget;
-                if (!ShouldApplyStatus(status, statusHost, procAllowed[index], castGauge))
-                    continue;
-                if (!CanApplyStatus(statusHost, status))
-                    return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"状态表满了，挂不上 {status.StatusId}");
-            }
-
-            // 施加循环与预检紧挨着，用同一份判据（也都是那份 castGauge 快照）。
-            for (var index = 0; index < count; index++)
-            {
-                var status = appliedStatuses[index];
-                var statusHost = status.Side == SimulatedStatusSide.Self ? _player.ObjectId : statusTarget;
-                if (!ShouldApplyStatus(status, statusHost, procAllowed[index], castGauge))
-                    continue;
-                // 层数可能在量谱里（尾声种类数），要在施加之前的那份快照上读。
-                ApplyStatus(statusHost, WithGaugeStacks(status, castGauge));
+                var hostCount = CopyActionStatusHosts(spec, status, statusTarget, statusHosts);
+                for (var hostIndex = 0; hostIndex < hostCount; hostIndex++)
+                {
+                    var statusHost = statusHosts[hostIndex];
+                    if (ShouldApplyStatus(status, statusHost, procAllowed[index], castGauge))
+                        ApplyStatus(statusHost, WithGaugeStacks(status, castGauge));
+                }
             }
         }
 
@@ -315,10 +309,10 @@ public sealed partial class SimulatedCombatWorld
         var damageMultiplier = DamageMultiplierFor(statusTarget);
         for (var hit = 0; hit < hits; hit++)
             DealDamage(actionId, potency, damageMultiplier, isDot: false, targetObjectId: statusTarget);
-        // AoE：圆心在主目标上，圈内其余敌对实体各吃一份同样的直伤（每段各判一次暴击/直击，与主目标同口径）。
+        // AoE：范围内其余敌对实体各吃一份同样的直伤；圆形与扇形共用范围状态的命中判定。
         // 单体动作（半径 0）与圈内没有别的目标时，这一行什么都不做，读数与没有这段代码逐位相同。
         if (spec.AoeRadiusYalms > 0f)
-            DealAoeSplash(actionId, potency, hits, statusTarget, spec.AoeRadiusYalms);
+            DealAoeSplash(actionId, potency, hits, statusTarget, spec);
 
         // 消耗放在伤害结算之后：段数与威力取档要看到这一发落下时身上还挂着的那条状态。
         // 先消耗会把"纷乱箭的 3 段"算成 1 段，而那时没有任何东西会红——伤害只是变小了。

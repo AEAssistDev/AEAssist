@@ -9,6 +9,10 @@ public static class MachinistJobFacts
     public const uint SlugShot = 2868;
     public const uint CleanShot = 2873;
     public const uint HotShot = 2872;
+    public const uint SpreadShot = 2870;
+    public const uint Scattergun = 25786;
+    public const uint AutoCrossbow = 16497;
+    public const uint Bioblaster = 16499;
     public const uint HeatedSplitShot = 7411;
     public const uint HeatedSlugShot = 7412;
     public const uint HeatedCleanShot = 7413;
@@ -34,21 +38,25 @@ public static class MachinistJobFacts
     public const byte HotShotLevel = 4;
     public const byte ReassembleLevel = 10;
     public const byte GaussRoundLevel = 15;
+    public const byte SpreadShotLevel = 18;
     public const byte CleanShotLevel = 26;
     public const byte HyperchargeLevel = 30;
     public const byte HeatBlastLevel = 35;
     public const byte RookAutoturretLevel = 40;
     public const byte WildfireLevel = 45;
     public const byte RicochetLevel = 50;
+    public const byte AutoCrossbowLevel = 52;
     public const byte HeatedSplitShotLevel = 54;
     public const byte DrillLevel = 58;
     public const byte HeatedSlugShotLevel = 60;
     public const byte HeatedCleanShotLevel = 64;
     public const byte BarrelStabilizerLevel = 66;
     public const byte BlazingShotLevel = 68;
+    public const byte BioblasterLevel = 72;
     public const byte EnhancedChargeShotLevel = 74;
     public const byte AirAnchorLevel = 76;
     public const byte AutomatonQueenLevel = 80;
+    public const byte ScattergunLevel = 82;
     public const byte EnhancedReassembleLevel = 84;
     public const byte ChainSawLevel = 90;
     public const byte ChargeShotMasteryLevel = 92;
@@ -62,6 +70,7 @@ public static class MachinistJobFacts
         SlugShot => HeatedSlugShot,
         CleanShot => HeatedCleanShot,
         HotShot => AirAnchor,
+        SpreadShot => Scattergun,
         HeatBlast => BlazingShot,
         RookAutoturret => AutomatonQueen,
         GaussRound => DoubleCheck,
@@ -74,9 +83,11 @@ public static class MachinistJobFacts
     public const uint Hypercharged = 3864;
     public const uint ExcavatorReady = 3865;
     public const uint FullMetalMachinist = 3866;
+    public const uint BioblasterStatus = 1866;
 
     public const int GaugeMax = 100;
     public const int ComboHeat = 5;
+    public const int ScattergunHeat = 10;
     public const int ComboBattery = 10;
     public const int ToolBattery = 20;
     public const int HeatCost = 50;
@@ -92,7 +103,14 @@ public static class MachinistJobFacts
     public const long QueenDurationMs = 12_000;
     public const long ReassembleDurationMs = 5_000;
     public const long ReadyDurationMs = 30_000;
+    public const long BioblasterDurationMs = 15_000;
+    public const long BioblasterRefreshMs = 3_000;
     public const float WeaponRangeYalms = 25f;
+    public const float AoeRangeYalms = 12f;
+    public const float AbilityAoeRadiusYalms = 5f;
+    public const float ChargeShotSplashMultiplier = 0.7f;
+    public const float AoeHalfAngleRadians = MathF.PI / 4;
+    public const int AoeMinimumTargets = 3;
 
     public const int SplitPotency = 220;
     public const int BasicSplitPotency = 160;
@@ -104,10 +122,17 @@ public static class MachinistJobFacts
     public const int ToolPotency = 660;
     public const int FullMetalPotency = 900;
     public const int BlazingPotency = 240;
+    public const int BasicBlazingPotency = 220;
     public const int HeatBlastPotency = 200;
     public const int OverheatedPotencyBonus = 20;
     public const int ChargeShotPotency = 180;
     public const int BasicChargeShotPotency = 130;
+    public const int SpreadPotency = 110;
+    public const int ScattergunPotency = 130;
+    public const int AutoCrossbowPotency = 180;
+    public const int BasicAutoCrossbowPotency = 140;
+    public const int BioblasterPotency = 50;
+    public const int BioblasterDotPotency = 50;
 
     public const long DrillRecastMs = 20_000;
     public const long AirAnchorRecastMs = 40_000;

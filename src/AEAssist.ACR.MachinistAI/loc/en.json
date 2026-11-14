@@ -1,4 +1,6 @@
 {
   "ai.mch.burst": "Use burst abilities",
-  "ai.mch.burst_hint": "Turn off to hold Wildfire, Barrel Stabilizer, and Reassemble. Tools, Hypercharge, and Automaton Queen remain enabled."
+  "ai.mch.burst_hint": "Turn off to hold Wildfire, Barrel Stabilizer, and Reassemble. Tools, Hypercharge, and Automaton Queen remain enabled.",
+  "ai.mch.aoe": "Use area attacks",
+  "ai.mch.aoe_hint": "Use Spread Shot / Scattergun, Auto Crossbow, and Bioblaster when the cone toward your current target covers at least three enemies."
 }

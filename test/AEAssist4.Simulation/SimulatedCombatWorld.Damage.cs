@@ -365,21 +365,12 @@ public sealed partial class SimulatedCombatWorld
     // 其余实体各按同一份威力与段数结算一次。主目标那一份已经在调用方结算过，这里跳过它。
     // 每个溅射目标走完整的 `DealDamage`（含暴击/直击节拍与 ledger），所以多目标时序列会比单体更长——
     // 这是真机行为（每个命中目标各自判定），不是实现细节。
-    private void DealAoeSplash(uint actionId, float potency, int hits, ulong mainTargetObjectId, float radiusYalms)
+    private void DealAoeSplash(uint actionId, float potency, int hits, ulong mainTargetObjectId, in SimulatedActionSpec spec)
     {
-        if (!TryGetEntity(mainTargetObjectId, out var main) || main.Snapshot.PositionYalms is not { } origin)
-            return;
-
-        var circle = new AoeCircle(origin, radiusYalms);
         for (var index = 0; index < _entityCount; index++)
         {
             var entity = _entities[index].Snapshot;
-            if (entity.ObjectId == mainTargetObjectId
-                || entity.Category != CombatEntityCategory.Hostile
-                || entity.IsHostile != true
-                || entity.IsTargetable != true
-                || entity.IsDead == true
-                || !circle.Contains(entity))
+            if (!IsAoeSplashTarget(spec, mainTargetObjectId, entity))
                 continue;
 
             var multiplier = DamageMultiplierFor(entity.ObjectId);

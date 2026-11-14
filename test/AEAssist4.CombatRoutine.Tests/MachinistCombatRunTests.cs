@@ -13,7 +13,7 @@ using MemActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>通过生产包加载、决策、提交与确认验收机工的单体循环和等级同步。</summary>
+/// <summary>通过生产包加载、决策、提交与确认验收机工的单体、群攻循环和等级同步。</summary>
 [Collection("CoreLogger Dalamud sink")]
 public sealed class MachinistCombatRunTests
 {
@@ -190,9 +190,235 @@ public sealed class MachinistCombatRunTests
         Assert.DoesNotContain(trace, x => x.Id is Hypercharge or RookAutoturret);
     }
 
+    [Theory]
+    [InlineData(17)]
+    [InlineData(18)]
+    [InlineData(26)]
+    [InlineData(30)]
+    [InlineData(51)]
+    [InlineData(52)]
+    [InlineData(58)]
+    [InlineData(71)]
+    [InlineData(72)]
+    [InlineData(81)]
+    [InlineData(82)]
+    [InlineData(93)]
+    [InlineData(94)]
+    [InlineData(100)]
+    public void UsesAreaAttacksAtTheirEffectiveUnlockLevels(byte level)
+    {
+        var trace = Run(120_000, enableBurst: true, level, hasGauge: level >= HyperchargeLevel,
+            prepare: world => world.SetEntities(Pack()));
+        Assert.True(trace.Count(x => x.Kind == SimulatedActionKind.Gcd) >= 47);
+        Assert.Equal(level >= SpreadShotLevel, trace.Any(x => x.Id is SpreadShot or Scattergun));
+        Assert.DoesNotContain(trace, x => x.Id == AutoCrossbow);
+        Assert.Equal(level >= BioblasterLevel, trace.Any(x => x.Id == Bioblaster));
+        if (level >= BioblasterLevel)
+            Assert.DoesNotContain(trace, x => x.Id == Drill);
+        Assert.DoesNotContain(trace, x => x.Id == (level >= ScattergunLevel ? SpreadShot : Scattergun));
+        if (level >= SpreadShotLevel)
+            Assert.DoesNotContain(trace, x => ComboActions.Contains(x.Id));
+
+        if (level >= AutoCrossbowLevel)
+        {
+            var firstHeat = Array.FindIndex(trace, x => x.Id == Hypercharge);
+            Assert.Equal(Enumerable.Repeat(level >= BlazingShotLevel ? BlazingShot : HeatBlast, OverheatStacks),
+                trace.Skip(firstHeat + 1).Where(x => x.Kind == SimulatedActionKind.Gcd).Take(OverheatStacks).Select(x => x.Id));
+        }
+
+        foreach (var reassemble in trace.Where(x => x.Id == Reassemble))
+            Assert.NotEqual(Bioblaster, trace.First(x => x.Ms > reassemble.Ms && x.Kind == SimulatedActionKind.Gcd).Id);
+    }
+
+    [Theory]
+    [InlineData(52, 3, false)]
+    [InlineData(52, 4, true)]
+    [InlineData(91, 3, false)]
+    [InlineData(91, 4, true)]
+    [InlineData(92, 6, false)]
+    [InlineData(93, 24, true)]
+    [InlineData(94, 5, false)]
+    [InlineData(94, 6, true)]
+    [InlineData(100, 3, false)]
+    [InlineData(100, 5, false)]
+    [InlineData(100, 6, true)]
+    public void ComparesCrossbowAgainstTheShotAndRenewedAbilitySplash(byte level, int targets, bool useCrossbow)
+    {
+        var trace = Run(60_000, enableBurst: true, level, prepare: world => world.SetEntities(Pack(targets)));
+        Assert.Equal(useCrossbow, trace.Any(x => x.Id == AutoCrossbow));
+        if (useCrossbow)
+        {
+            var heat = Array.FindIndex(trace, x => x.Id == Hypercharge);
+            Assert.Equal(Enumerable.Repeat(AutoCrossbow, OverheatStacks),
+                trace.Skip(heat + 1).Where(x => x.Kind == SimulatedActionKind.Gcd).Take(OverheatStacks).Select(x => x.Id));
+        }
+    }
+
+    [Fact]
+    public void CrossbowCanWinAtThreeTargetsWhenTheAbilitiesCannotSplashTheOtherTwo()
+    {
+        var trace = Run(30_000, enableBurst: true, prepare: world => world.SetEntities([
+            PlayerEntity(), EnemyEntity(DummyId, new Vector3(0, 0, 1)),
+            EnemyEntity(DummyId + 1, new Vector3(-5, 0, 8)), EnemyEntity(DummyId + 2, new Vector3(5, 0, 8))]));
+        Assert.Contains(trace, x => x.Id == AutoCrossbow);
+    }
+
+    [Fact]
+    public void TurningOffAoeKeepsTheSingleTargetLoopInAPack()
+    {
+        var single = Run(120_000, enableBurst: true);
+        var pack = Run(120_000, enableBurst: true, prepare: world => world.SetEntities(Pack()), enableAoe: false);
+        Assert.Equal(single, pack);
+    }
+
+    [Theory]
+    [InlineData("two")]
+    [InlineData("behind")]
+    [InlineData("side")]
+    [InlineData("far")]
+    [InlineData("dead")]
+    [InlineData("friendly")]
+    [InlineData("untargetable")]
+    [InlineData("unknown-position")]
+    [InlineData("unknown-hitbox")]
+    [InlineData("distant-target")]
+    public void FallsBackToSingleTargetWhenTheConeCannotHitThreeEnemies(string layout)
+    {
+        var trace = Run(30_000, enableBurst: true, prepare: world =>
+        {
+            var entities = Pack();
+            var extra = entities[3].Snapshot;
+            entities[3] = entities[3] with { Snapshot = layout switch
+            {
+                "two" => extra with { IsHostile = false },
+                "behind" => extra with { PositionYalms = new Vector3(0, 0, -4) },
+                "side" => extra with { PositionYalms = new Vector3(8, 0, 1) },
+                "far" => extra with { PositionYalms = new Vector3(0, 0, 20) },
+                "dead" => extra with { IsDead = true },
+                "friendly" => extra with { IsHostile = false, Category = CombatEntityCategory.Friendly },
+                "untargetable" => extra with { IsTargetable = false },
+                "unknown-position" => extra with { PositionYalms = null },
+                "unknown-hitbox" => extra with { HitboxRadiusYalms = null },
+                _ => extra,
+            }};
+            if (layout == "distant-target")
+                entities[1] = entities[1] with { Snapshot = entities[1].Snapshot with { PositionYalms = new Vector3(0, 0, 20) } };
+            world.SetEntities(entities);
+        });
+        Assert.Contains(trace, x => ComboActions.Contains(x.Id));
+        Assert.DoesNotContain(trace, x => x.Id is SpreadShot or Scattergun or AutoCrossbow or Bioblaster);
+    }
+
+    [Fact]
+    public void ConfirmedSpreadShotsResetTheSingleTargetComboWhenThePackDisappears()
+    {
+        var trace = Run(18_000, enableBurst: false, level: CleanShotLevel,
+            prepare: world => world.PutOnRecast(HotShot, 0),
+            onFrame: (world, elapsed) => world.SetEntities(elapsed is >= 6_000 and < 11_000 ? Pack() : Pack(1)));
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).ToArray();
+        Assert.Equal(new[] { SplitShot, SlugShot }, gcds.Take(2).Select(x => x.Id));
+        Assert.Contains(gcds, x => x.Id == SpreadShot);
+        Assert.Equal(SplitShot, gcds.First(x => x.Ms >= 11_000).Id);
+    }
+
+    [Fact]
+    public void BioblasterRefreshesOurDotsWithoutSpendingTheSavedChargeOnDrill()
+    {
+        var trace = Run(45_000, enableBurst: false, prepare: world =>
+        {
+            world.SetEntities(Pack());
+            // 别的机工上的毒菌不能被误认作自己的覆盖。
+            world.SetStatuses(Enumerable.Range(0, 3).Select(i =>
+                new StatusSnapshot(DummyId + (ulong)i, BioblasterStatus, 99, BioblasterDurationMs, 1)).ToArray());
+        }, inspect: world =>
+        {
+            var targets = world.DamageLog.Where(x => x.IsDot && x.SourceId == BioblasterStatus)
+                .Select(x => x.TargetObjectId).Distinct().Order();
+            Assert.Equal(new[] { DummyId, DummyId + 1, DummyId + 2 }, targets);
+        });
+        var bio = trace.Where(x => x.Id == Bioblaster).ToArray();
+        Assert.True(bio.Length >= 2);
+        Assert.InRange(bio[0].Ms, BaseGcdMs, BioblasterDurationMs - BioblasterRefreshMs - 1);
+        for (var i = 1; i < bio.Length; i++)
+            Assert.True(bio[i].Ms - bio[i - 1].Ms >= BioblasterDurationMs - BioblasterRefreshMs);
+        Assert.DoesNotContain(trace, x => x.Id == Drill);
+    }
+
+    [Fact]
+    public void BioblasterSharesDrillChargesAndAppliesDamageAndDotsOnlyInsideItsCone()
+    {
+        var world = new SimulatedCombatWorld();
+        Seed(world);
+        world.SetEntities([.. Pack(), EnemyEntity(20, new Vector3(0, 0, -3)), EnemyEntity(21, new Vector3(10, 0, 2)),
+            EnemyEntity(22, new Vector3(0, 0, 20))]);
+        world.Advance(BaseGcdMs);
+        Assert.True(world.TryUseAction(Bioblaster, MemActionKind.Action, ResolvedActionTarget.ForObjectId(DummyId)).Succeeded);
+        Assert.Equal(1u, world.CurrentCharges(Drill));
+        Assert.Equal(1u, world.CurrentCharges(Bioblaster));
+        Assert.Equal(BaseGcdMs, world.GetRemainingGCDMs());
+        Assert.Equal(new[] { DummyId, DummyId + 1, DummyId + 2 },
+            world.DamageLog.Where(x => x.SourceId == Bioblaster).Select(x => x.TargetObjectId).Order());
+        world.Advance(3_000);
+        Assert.Equal(3 * BioblasterDotPotency, world.DotPotency);
+        Assert.True(world.TryUseAction(Drill, MemActionKind.Action, ResolvedActionTarget.ForObjectId(DummyId)).Succeeded);
+        Assert.Equal(0u, world.CurrentCharges(Bioblaster));
+    }
+
+    [Fact]
+    public void AutoCrossbowConsumesFiveStacksWithoutAdvancingChargeShotRecasts()
+    {
+        var world = new SimulatedCombatWorld();
+        Seed(world);
+        world.SetEntities(Pack());
+        world.Advance(BaseGcdMs);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+        {
+            Machinist = new MachinistGauge { Heat = HeatCost }
+        });
+        world.PutOnRecast(GaussRound, 0);
+        world.PutOnRecast(Ricochet, 0);
+        Assert.True(world.TryUseAction(Hypercharge, MemActionKind.Action,
+            ResolvedActionTarget.ForObjectId(SimulatedPlayer.Default.ObjectId)).Succeeded);
+        world.Advance(600);
+        for (var i = 0; i < OverheatStacks; i++)
+        {
+            if (i > 0)
+                world.Advance(BlazingGcdMs);
+            Assert.True(world.TryUseAction(AutoCrossbow, MemActionKind.Action, ResolvedActionTarget.ForObjectId(DummyId)).Succeeded);
+        }
+        Assert.True(world.TryReadGauge(out var payload));
+        Assert.False(payload.Machinist!.Value.IsOverheated);
+        Assert.Equal(ChargeShotRecastMs - 600 - (OverheatStacks - 1) * BlazingGcdMs, world.GetNextChargeMs(GaussRound));
+        Assert.Equal(world.GetNextChargeMs(GaussRound), world.GetNextChargeMs(Ricochet));
+        Assert.Equal(OverheatStacks * 3, world.DamageLog.Count(x => x.SourceId == AutoCrossbow));
+        Assert.Equal(OverheatStacks * 3 * AutoCrossbowPotency, world.DirectPotency);
+    }
+
+    [Fact]
+    public void AoeStatusCapacityFailureLeavesTheSharedChargesAndGlobalCooldownUntouched()
+    {
+        var world = new SimulatedCombatWorld();
+        Seed(world);
+        world.SetEntities(Pack());
+        world.SetStatuses(Enumerable.Range(0, SimulatedCombatWorld.StatusCapacity - 2)
+            .Select(i => new StatusSnapshot(DummyId, (uint)(10_000 + i),
+                SimulatedPlayer.Default.ObjectId, 100_000, 1)).ToArray());
+        world.Advance(BaseGcdMs);
+        Assert.False(world.TryUseAction(Bioblaster, MemActionKind.Action, ResolvedActionTarget.ForObjectId(DummyId)).Succeeded);
+        Assert.Equal(2u, world.CurrentCharges(Drill));
+        Assert.Equal(2u, world.CurrentCharges(Bioblaster));
+        Assert.Equal(0, world.GetRemainingGCDMs());
+        Assert.Equal(0, world.ActionRequests);
+        Assert.Empty(world.DamageLog);
+        var statuses = new StatusSnapshot[SimulatedCombatWorld.StatusCapacity];
+        Assert.True(world.TryCopyStatuses(statuses, out var count));
+        Assert.Equal(SimulatedCombatWorld.StatusCapacity - 2, count);
+    }
+
     private static (long Ms, uint Id, SimulatedActionKind Kind)[] Run(
         int durationMs, bool enableBurst, byte level = MaxLevel, bool hasGauge = true,
-        Action<SimulatedCombatWorld>? prepare = null)
+        Action<SimulatedCombatWorld>? prepare = null, bool enableAoe = true,
+        Action<SimulatedCombatWorld, int>? onFrame = null, Action<SimulatedCombatWorld>? inspect = null)
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
@@ -215,6 +441,7 @@ public sealed class MachinistCombatRunTests
         host.MockFramework.TriggerFrame();
         var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
         Assert.True(ui.SetControl("burst", SettingValue.FromBool(enableBurst)));
+        Assert.True(ui.SetControl("aoe", SettingValue.FromBool(enableAoe)));
         ui.PublishFrame();
         Assert.Equal(enableBurst, ui.ContractSettings["burst"].Bool);
         combat.IsEnabled = true;
@@ -223,6 +450,7 @@ public sealed class MachinistCombatRunTests
         int recorded = 0;
         for (var elapsed = 0; elapsed < durationMs; elapsed += 100)
         {
+            onFrame?.Invoke(world, elapsed);
             world.Advance(100);
             for (var evaluation = 0; evaluation < 2; evaluation++)
             {
@@ -239,6 +467,7 @@ public sealed class MachinistCombatRunTests
 
         Assert.Equal(0u, world.LastFailureActionId);
         Assert.DoesNotContain(combat.Snapshot.Attempts, x => x.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+        inspect?.Invoke(world);
         world.SetCurrentTarget(null);
         world.SetEntities([PlayerEntity()]);
         for (var i = 0; i < 40; i++)
@@ -248,6 +477,7 @@ public sealed class MachinistCombatRunTests
         }
         Assert.Equal(recorded, world.ActionRequests);
         ui.SetControl("burst", SettingValue.FromBool(true));
+        ui.SetControl("aoe", SettingValue.FromBool(true));
         return trace.ToArray();
     }
 
@@ -269,6 +499,14 @@ public sealed class MachinistCombatRunTests
     private static SimEntity PlayerEntity() => new(new EntitySnapshot(SimulatedPlayer.Default.ObjectId, 0,
         CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0, false, false, null, null,
         true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer");
+
+    private static SimEntity EnemyEntity(ulong id, Vector3 position) => new(new EntitySnapshot(id, (uint)id,
+        CombatEntityCategory.Hostile, position, 0.5f, 0, false, false, null, null,
+        true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "Training Dummy");
+
+    private static SimEntity[] Pack(int count = 3)
+        => [PlayerEntity(), .. Enumerable.Range(0, count).Select(i =>
+            EnemyEntity(DummyId + (ulong)i, new Vector3(i % 2, 0, 3 + i * 0.2f)))];
 
     /// <summary>无头跑道没有 ImGui 焦点或键盘事件。</summary>
     private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
