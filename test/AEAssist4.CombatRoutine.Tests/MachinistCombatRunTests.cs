@@ -54,6 +54,39 @@ public sealed class MachinistCombatRunTests
         Assert.Contains(held, x => x.Id == AutomatonQueen);
     }
 
+    [Theory]
+    [InlineData(28_000, 0, AirAnchor, FullMetalField)]
+    [InlineData(2_000, 0, FullMetalField, AirAnchor)]
+    [InlineData(28_000, 2_000, FullMetalField, AirAnchor)]
+    public void FitsAirAnchorAndFullMetalIntoTheBurstWithoutLosingWildfireHits(
+        long fullMetalRemainingMs, long airAnchorRemainingMs, uint firstGcd, uint secondGcd)
+    {
+        var trace = Run(18_000, enableBurst: true, prepare: world =>
+        {
+            // 复现两分钟爆发中的抉择：刚插枪管加热，野火与回转飞锯即将转好。
+            var playerId = SimulatedPlayer.Default.ObjectId;
+            world.SetStatuses([
+                new StatusSnapshot(playerId, FullMetalMachinist, playerId, fullMetalRemainingMs, 0),
+                new StatusSnapshot(playerId, Hypercharged, playerId, ReadyDurationMs, 0),
+            ]);
+            world.PutOnRecast(BarrelStabilizer, 2_000);
+            world.PutOnRecast(Drill, DrillRecastMs - 5_000);
+            world.PutOnRecast(Reassemble, 0);
+            world.PutOnRecast(AirAnchor, AirAnchorRecastMs - airAnchorRemainingMs);
+            world.PutOnRecast(ChainSaw, ChainSawRecastMs - 2_400);
+            world.PutOnRecast(Wildfire, BurstRecastMs - 5_100);
+            world.PutOnRecast(SplitShot, BaseGcdMs - 150);
+        });
+
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).ToArray();
+        Assert.Equal(new[] { firstGcd, secondGcd }, gcds.Take(2).Select(x => x.Id));
+        Assert.InRange(gcds[0].Ms, 150, 250);
+        Assert.InRange(gcds[1].Ms - gcds[0].Ms, BaseGcdMs, BaseGcdMs + 100);
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        Assert.InRange(wildfire.Ms, 5_100, 6_500);
+        Assert.Equal(6, gcds.Count(x => x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
+    }
+
     [Fact]
     public void DrillConsumesOneChargeAndSharesOnlyTheGlobalLockoutWithFiller()
     {
@@ -158,10 +191,12 @@ public sealed class MachinistCombatRunTests
     }
 
     private static (long Ms, uint Id, SimulatedActionKind Kind)[] Run(
-        int durationMs, bool enableBurst, byte level = MaxLevel, bool hasGauge = true)
+        int durationMs, bool enableBurst, byte level = MaxLevel, bool hasGauge = true,
+        Action<SimulatedCombatWorld>? prepare = null)
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
+        prepare?.Invoke(world);
         var host = new MockDalamudHost(world);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);

@@ -74,17 +74,22 @@ internal sealed class MachinistPolicy
         if (frame.JobGauge?.Machinist is { IsOverheated: true } && Ready(frame, MachinistActions.HeatShot))
             return IntentBuild.Gcd(MachinistActions.HeatShot.Key);
 
-        var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled);
-
-        if (!reassembled && Ready(frame, MachinistActions.FullMetal) && HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist))
+        var anchorReady = Ready(frame, MachinistActions.Anchor);
+        // 空气锚的 40 秒冷却从出手才开始；全金属预备还能留一拍时，先走工具技优先级。
+        if (Ready(frame, MachinistActions.FullMetal)
+            && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.FullMetalMachinist) is { } remainingMs
+            && remainingMs > 0)
+        {
+            if (!CanDeferFullMetal(frame.ExecutionWindow, remainingMs))
+                return IntentBuild.Gcd(MachinistActions.FullMetal.Key);
+            if ((anchorReady || HasSelfStatus(frame, MachinistJobFacts.Reassembled))
+                && PickTool(frame, level, anchorReady) is { } burstTool)
+                return IntentBuild.Gcd(burstTool.Key);
             return IntentBuild.Gcd(MachinistActions.FullMetal.Key);
+        }
 
-        var tool = PickTool(frame, level);
-        if (tool is { } selected)
-            return IntentBuild.Gcd(selected.Key);
-
-        if (Ready(frame, MachinistActions.FullMetal) && HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist))
-            return IntentBuild.Gcd(MachinistActions.FullMetal.Key);
+        if (PickTool(frame, level, anchorReady) is { } tool)
+            return IntentBuild.Gcd(tool.Key);
 
         var filler = Filler(frame, frame.ExecutionWindow.GcdRemainingMs ?? 0);
         return Ready(frame, filler) ? IntentBuild.Gcd(filler.Key) : ResolverResult.NoDecision;
@@ -182,14 +187,22 @@ internal sealed class MachinistPolicy
         return true;
     }
 
-    private static ActionCatalogEntry? PickTool(ICombatFrame frame, byte? level)
+    private static bool CanDeferFullMetal(in ExecutionWindow window, long remainingMs)
+    {
+        // 上一拍可能是烈焰弹的短 GCD；工具技之后仍按常规复唱预留时间。
+        var gcdMs = Math.Max(MachinistJobFacts.BaseGcdMs, window.GcdDurationMs ?? 0);
+        return remainingMs > (window.GcdRemainingMs ?? 0) + gcdMs
+            + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
+    }
+
+    private static ActionCatalogEntry? PickTool(ICombatFrame frame, byte? level, bool anchorReady)
     {
         var drillReady = Ready(frame, MachinistActions.Drill);
         // 热弹的威力低于钻头；升级为空气锚以后回到原有工具优先级。
         if (drillReady && (level < MachinistJobFacts.AirAnchorLevel
             || FrameQuery.Action(frame, MachinistActions.Drill.Key)?.CurrentCharges >= 2))
             return MachinistActions.Drill;
-        if (Ready(frame, MachinistActions.Anchor))
+        if (anchorReady)
             return MachinistActions.Anchor;
         if (Ready(frame, MachinistActions.Excavator) && HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady))
             return MachinistActions.Excavator;
