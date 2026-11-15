@@ -26,7 +26,7 @@
 
 ## 战斗相关性 gate 与开怪窗口
 
-Plan/Resolver 只在 `InCombat != false`、倒计时内、或倒计时归零后的开怪窗口里运行；`Forced` / utility 不拦，`null` 保守放行；激活中的 plan 例外（`combatRelevant || State == Active`）。倒计时里是受限扫描：只跑 `Always` 守卫/触发、只接受 `PlanRequest`。开怪窗口只由两种输入打开（倒计时进最后一刻 `PullLeadMs`，或从最后一秒内消失 `PullReacquireMs`），`PullWindowMs` 后自关；中途取消不开窗，换 scope 一起作废。
+Plan/Resolver 在玩家 `InCombat != false`、当前目标 `InCombat == true`、倒计时内、或倒计时归零后的开怪窗口里运行；当前目标由 `FrameQuery.IsCurrentTargetInCombat` 查询，缺失/未知不构成进战信号。`Forced` / utility 不拦，玩家战斗状态 `null` 沿用原有放行语义；激活中的 plan 例外（`combatRelevant || State == Active`）。倒计时里两条决策 lane 照常运行，只接受显式标记 `PrePull` 的动作或 `PlanRequest`；玩家或当前目标进战后不再受预拉限制。开怪窗口只由两种输入打开（倒计时进最后一刻 `PullLeadMs`，或从最后两秒内消失 `PullReacquireMs`），`PullWindowMs` 后自关；中途取消不开窗，换 scope 一起作废。
 
 ## 提交门与 plan 状态
 

@@ -144,7 +144,7 @@ public readonly record struct EntitySnapshot(
     bool? IsHostile,
     // 是否死亡。
     bool? IsDead,
-    // 是否进入战斗状态。**当前来源不提供（逐实体的自身战斗状态游戏侧读不到），恒 null**，不要依赖它。
+    // 是否进入战斗状态；角色读取游戏的 StatusFlags.InCombat，非角色或来源不提供时为 null。
     bool? InCombat,
     // 当前 HP。
     uint? CurrentHp,

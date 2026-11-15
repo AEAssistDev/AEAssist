@@ -240,9 +240,10 @@ public static class TrainingWorld
         },
         "SimPlayer");
 
+    // 场景未声明目标自身的战斗状态时保持未知，避免默认战斗跑道把倒计时目标也提前标成已进战。
     private static SimEntity Hostile(ulong id, Vector3 position, string name) => new(
         new EntitySnapshot(id, 1, CombatEntityCategory.Hostile, position, 1, 0, null, null, null, null,
-            true, true, false, true, DummyHp, DummyHp, null, null, null)
+            true, true, false, null, DummyHp, DummyHp, null, null, null)
         {
             IsBoss = id is MainTargetObjectId or SecondaryTargetObjectId,            ShieldPercent = 0
         },

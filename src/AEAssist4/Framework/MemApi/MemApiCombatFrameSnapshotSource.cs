@@ -437,7 +437,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             // 读条剩余是打断判断的唯一依据。
             CastRemainingMs: CastRemainingMs(battleChara),
             IsTargetable: gameObject.IsTargetable, IsHostile: category == CombatEntityCategory.Hostile,
-            IsDead: battleChara is { CurrentHp: 0 }, InCombat: null,
+            IsDead: battleChara is { CurrentHp: 0 },
+            InCombat: battleChara is null ? null : (battleChara.StatusFlags & StatusFlags.InCombat) != 0,
             CurrentHp: battleChara?.CurrentHp, MaxHp: battleChara?.MaxHp, CurrentMp: battleChara?.CurrentMp, MaxMp: battleChara?.MaxMp,
             CurrentTargetObjectId: gameObject.TargetObject?.EntityId,
             IsDummy: isDummy)

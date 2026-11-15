@@ -241,7 +241,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     // 所以不排除它，而是如实标出来。
     public void EmitNoDecision(in CombatFrame frame, in ExecutionHostState state, bool stopFrame, in ExecutionWindow window, ActivePlan? plan, PackageSessionKey session)
     {
-        if (frame.Encounter.InCombat == false)
+        if (frame.Encounter.InCombat == false && !FrameQuery.IsCurrentTargetInCombat(frame))
             return;
         // 窗口本来就关着说明时机未到（在等 GCD、动画锁没清零、本周期已经出过动作），那是正常节奏。
         if (!window.CanSubmitGcd && !window.CanSubmitOgcd)

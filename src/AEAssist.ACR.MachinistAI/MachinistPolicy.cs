@@ -9,8 +9,7 @@ internal sealed class MachinistPolicy
     private const long WildfireHeatReserveMs = 20_000;
 
     private long _seenSequence;
-    private bool _wasInCombat;
-    private long _lastEpoch;
+    private long? _lastEpoch;
     private uint _lastCombo;
     private long _comboUntilMs;
     private ulong? _wildfireTarget;
@@ -19,18 +18,19 @@ internal sealed class MachinistPolicy
     public void Reset()
     {
         _seenSequence = 0;
-        _wasInCombat = false;
-        ResetFight();
+        _lastEpoch = null;
+        ResetExecutionMemory();
     }
 
     public void Observe(ICombatFrame frame, long epoch)
     {
-        var inCombat = frame.Encounter.InCombat == true && frame.Player.IsDead != true;
-        var continuing = inCombat && _wasInCombat && _lastEpoch == epoch;
-        if (!continuing)
-            ResetFight();
-        _wasInCombat = inCombat;
-        _lastEpoch = epoch;
+        // 是否开打由框架裁决；这里只按执行会话隔离记忆，确认事件和有效期决定连击如何推进。
+        if (_lastEpoch != epoch)
+        {
+            _seenSequence = 0;
+            ResetExecutionMemory();
+            _lastEpoch = epoch;
+        }
 
         var seen = _seenSequence;
         foreach (ref readonly var entry in frame.ExecutionHistory.Entries.Span)
@@ -38,7 +38,7 @@ internal sealed class MachinistPolicy
             if (entry.Sequence <= seen)
                 continue;
             _seenSequence = Math.Max(_seenSequence, entry.Sequence);
-            if (!continuing || entry.AttemptId.Epoch != epoch || entry.State != ExecutionHistoryState.Confirmed
+            if (entry.AttemptId.Epoch != epoch || entry.State != ExecutionHistoryState.Confirmed
                 || entry.ActorObjectId != frame.Player.ObjectId)
                 continue;
 
@@ -65,7 +65,7 @@ internal sealed class MachinistPolicy
         }
 
         // 手动群攻或未关联到 attempt 的第三段也会结束连击。动作序号事件只用来清除旧连击，不推进连击。
-        if (!continuing || _lastCombo == 0)
+        if (_lastCombo == 0)
             return;
         foreach (ref readonly var action in frame.Events.Events.Span)
         {
@@ -81,7 +81,7 @@ internal sealed class MachinistPolicy
 
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext context)
     {
-        if (!frame.ExecutionWindow.CanSubmitGcd || !TryFight(frame, out var level))
+        if (!frame.ExecutionWindow.CanSubmitGcd || !TryReadAttackContext(frame, out var level))
             return ResolverResult.NoDecision;
 
         var aoeHits = AoeHits(frame, context);
@@ -121,7 +121,7 @@ internal sealed class MachinistPolicy
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context)
     {
         var window = frame.ExecutionWindow;
-        if (!window.CanSubmitOgcd || window.RemainingWeaveCapacity < 1 || !TryFight(frame, out var level))
+        if (!window.CanSubmitOgcd || window.RemainingWeaveCapacity < 1 || !TryReadAttackContext(frame, out var level))
             return ResolverResult.NoDecision;
 
         var burst = context.ReadBool(MachinistSettings.Burst);
@@ -181,7 +181,7 @@ internal sealed class MachinistPolicy
         return secondReady ? IntentBuild.Ogcd(MachinistActions.Ricochet.Key) : ResolverResult.NoDecision;
     }
 
-    private void ResetFight()
+    private void ResetExecutionMemory()
     {
         ResetCombo();
         _wildfireTarget = null;
@@ -211,13 +211,13 @@ internal sealed class MachinistPolicy
         };
     }
 
-    private static bool TryFight(ICombatFrame frame, out byte? level)
+    // 宿主已检查职业与玩家可行动状态；选招只需本包支持的等级/模式，以及当前攻击目标的事实。
+    private static bool TryReadAttackContext(ICombatFrame frame, out byte? level)
     {
         var encounter = frame.Encounter;
         level = encounter.IsLevelSynced == true ? encounter.SyncedLevel : frame.Player.Level;
         if (level is not (>= MachinistJobFacts.MinLevel and <= MachinistJobFacts.MaxLevel)
-            || frame.Player.JobId != JobId.Machinist || encounter.IsPvp == true || encounter.InCombat != true
-            || frame.Player.IsDead == true
+            || encounter.IsPvp == true
             || !FrameQuery.TryCurrentEntity(frame, out var target)
             || target is not { IsHostile: true, IsTargetable: true, IsDead: false })
             return false;

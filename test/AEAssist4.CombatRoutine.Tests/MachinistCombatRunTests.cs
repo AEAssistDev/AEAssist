@@ -24,6 +24,52 @@ public sealed class MachinistCombatRunTests
     private const string RotationKey = PackageFolder + "::ai.mch";
     private static readonly uint[] ComboActions = [SplitShot, SlugShot, CleanShot, HeatedSplitShot, HeatedSlugShot, HeatedCleanShot];
 
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, null, false)]
+    [InlineData(null, null, true)]
+    [InlineData(true, false, true)]
+    public void StartsTheComboWheneverTheFrameworkAdmitsTheFrame(
+        bool? playerInCombat, bool? targetInCombat, bool shouldAttack)
+    {
+        var trace = Run(8_000, enableBurst: false, level: CleanShotLevel, prepare: world =>
+        {
+            world.SetEncounter(world.Encounter with { InCombat = playerInCombat, CombatElapsedMs = null });
+            world.PutOnRecast(HotShot, 0);
+            Assert.True(world.TryGetEntity(DummyId, out var target));
+            world.SetEntities([PlayerEntity(), target with { Snapshot = target.Snapshot with { InCombat = targetInCombat } }]);
+        }, inspect: world => Assert.Equal(playerInCombat, world.ReadPlayer()!.Value.InCombat));
+
+        if (shouldAttack)
+            Assert.Equal(new[] { SplitShot, SlugShot, CleanShot },
+                trace.Where(x => x.Kind == SimulatedActionKind.Gcd).Take(3).Select(x => x.Id));
+        else
+            Assert.Empty(trace);
+    }
+
+    [Fact]
+    public void FollowsTheFrameworkPullWindowAndKeepsTheConfirmedComboBeforeCombatFlagsArrive()
+    {
+        var trace = Run(8_000, enableBurst: false, level: CleanShotLevel, prepare: world =>
+        {
+            world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 250 });
+            world.PutOnRecast(HotShot, 0);
+            world.PutOnRecast(SplitShot, BaseGcdMs);
+            Assert.True(world.TryGetEntity(DummyId, out var target));
+            world.SetEntities([PlayerEntity(), target with { Snapshot = target.Snapshot with { InCombat = false } }]);
+        }, onFrame: (world, elapsed) =>
+        {
+            if (elapsed == 200)
+                world.SetEncounter(world.Encounter with { CountdownRemainingMs = null });
+        }, inspect: world => Assert.False(world.ReadPlayer()!.Value.InCombat));
+
+        // 玩家与目标均未进战，开怪窗口内仍能接上连击；窗口到期后由框架停手。
+        Assert.Equal(new[] { SplitShot, SlugShot },
+            trace.Where(x => x.Kind == SimulatedActionKind.Gcd).Select(x => x.Id));
+        Assert.All(trace, action => Assert.InRange(action.Ms, 0, 3_200));
+    }
+
     [Fact]
     public void RunsTheSingleTargetLoopThroughTheProductionScheduler()
     {

@@ -25,6 +25,32 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// </summary>
 public sealed class BardProjectionTests
 {
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(null, true)]
+    public void AnEngagedCurrentTargetEndsTheCountdownProjectionBeforeThePlayerEntersCombat(
+        bool? targetInCombat, bool expectedInCountdown)
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.Encounter = harness.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 4_000 };
+        harness.Player = harness.Player!.Value with { InCombat = false };
+        harness.Entities[0] = harness.Entities[0] with { InCombat = targetInCombat };
+        var observation = new BardObservation();
+        var projector = new BardStateProjector();
+        var kernel = new BardPlanningKernel(long.MaxValue);
+        PlannerState state = default;
+
+        Assert.True(harness.Publish(frame =>
+        {
+            observation.Refresh(frame);
+            state = projector.Project(kernel, observation, frame);
+        }));
+
+        Assert.Equal(expectedInCountdown, state.InCountdown);
+        Assert.Equal(expectedInCountdown ? 4_000 : PlannerClock.UnknownMs, state.CountdownRemainingMs);
+    }
+
     /// <summary>
     /// 起点是 `EmptyUnknown`：复唱组 0 层、量谱没有槽、战斗终点未知。
     ///

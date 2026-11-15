@@ -325,8 +325,8 @@ public sealed class BardStateProjector
     /// 两个来源都要看，缺一不可：
     /// </para>
     /// <list type="number">
-    /// <item><description><c>Encounter.InCombat == true</c> ⇒ 一定不在倒计时里。**抢开**走的正是这条路：
-    /// 队友在倒计时还剩两秒时把 Boss 拉起来，于是 <c>InCombat</c> 先翻真、<c>CountdownRemainingMs</c>
+    /// <item><description>玩家或当前目标进入战斗 ⇒ 一定不在倒计时里。**抢开**走的正是这条路：
+    /// 队友在倒计时还剩两秒时把 Boss 拉起来，于是目标的 <c>InCombat</c> 先翻真、<c>CountdownRemainingMs</c>
     /// 还可能残留一帧。这里让 <c>InCombat</c> 优先，投影立刻变成"正常战斗"，
     /// 预拉门整段不参与——ACR 因此不会还按"离开怪还有 1.2 秒"去排那几发预拉。</description></item>
     /// <item><description>否则读 <c>CountdownRemainingMs</c>；为负或缺失 ⇒ 没有倒计时。</description></item>
@@ -340,6 +340,7 @@ public sealed class BardStateProjector
     {
         var encounter = frame.Encounter;
         if (encounter.InCombat == true
+            || FrameQuery.IsCurrentTargetInCombat(frame)
             || encounter.CountdownRemainingMs is not { } remaining
             || remaining < 0)
         {

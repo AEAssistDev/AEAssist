@@ -348,7 +348,7 @@ public sealed class CombatScheduler
     /// </remarks>
     private static long? PrePullOpenMsOf(in CombatFrame frame)
     {
-        if (frame.Encounter.InCombat == true)
+        if (frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
             return null;
         if (frame.Encounter.CountdownRemainingMs is not { } remaining || remaining < 0)
             return null;
@@ -449,7 +449,7 @@ public sealed class CombatScheduler
 
     private FrameDecision SelectIntent(CombatFrame frame, CombatFrame packageFrame, ExecutionHostState hostState, IRotationCallbackHost? rotation)
     {
-        // 战斗相关性 gate：Plan 推进与 Resolver 只在战斗中、倒计时窗口内、或倒计时归零后的开怪窗口里运行；
+        // 战斗相关性 gate：玩家或当前目标进战、倒计时窗口内、或倒计时归零后的开怪窗口里运行；
         // Forced 请求与宿主 utility（冲刺/药水/物品）是显式发起，不在战斗外拦截。
         var pullWindowOpen = PullWindowOpen(frame.Header.SampledAtMs);
         var combatRelevant = CombatRelevant(frame, pullWindowOpen);
@@ -532,11 +532,11 @@ public sealed class CombatScheduler
         if (high is not null)
             return new(high.Intent, DecisionSource.HighRequest, high, false);
 
-        // Resolver 链：InCombat 明确为 false（战斗外）时不开放，开怪窗口与倒计时里除外——倒计时归零是
+        // Resolver 链：玩家与当前目标都未进战时不开放，开怪窗口与倒计时里除外——倒计时归零是
         // 外部给的马上开打信号，第一发本来就落在服务器把 InCombat 翻成 true 之前。
         // 倒计时里两条决策 lane 照常执行，但仅当意图显式声明 ActionIntent.PrePull 且处于预拉窗口时才被接受（见 IsPrePullAllowed）。
         // 预拉选择权由包侧根据动作前摇与落地延迟自主决定，避免硬编码时机。
-        var playable = frame.Encounter.InCombat != false || pullWindowOpen;
+        var playable = frame.Encounter.InCombat != false || FrameQuery.IsCurrentTargetInCombat(frame) || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
         if (rotation == null || (!playable && !countdownRunning))
             return default;
@@ -793,9 +793,10 @@ public sealed class CombatScheduler
     // 开怪窗口是否仍然开放：跨"倒计时归零 → 第一发落地 → 服务器把 InCombat 翻成 true"这几帧。
     private bool PullWindowOpen(long nowMs) => nowMs < _pullWindowUntilMs;
 
-    // 战斗相关性：战斗中、倒计时内、或开怪窗口里。Plan 与 resolver 共用这一个判据。
+    // 战斗相关性：玩家或当前目标进战、倒计时内、或开怪窗口里。未知的玩家战斗状态沿用原有放行语义。
     private static bool CombatRelevant(in CombatFrame frame, bool pullWindowOpen) =>
         frame.Encounter.InCombat != false
+        || FrameQuery.IsCurrentTargetInCombat(frame)
         || frame.Encounter.CountdownRemainingMs is >= 0
         || pullWindowOpen;
 

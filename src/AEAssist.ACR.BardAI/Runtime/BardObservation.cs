@@ -181,7 +181,8 @@ public sealed class BardObservation
         // 就选中 ACR（甚至一直挂着），所以首次观测时刻不能直接当战斗起点：否则真机上开打时
         // `ElapsedMs` 已经是几分钟，第一层的"开场 20 秒"特征恒 0，整个起手相位都错位。
         // 三个能证明"新的一把开始"的边沿：倒计时开始、倒计时结束（归零）、进入战斗。
-        var inCombat = frame.Encounter.InCombat ?? frame.Player.InCombat ?? false;
+        var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat ?? false)
+            || FrameQuery.IsCurrentTargetInCombat(frame);
         var countdown = frame.Encounter.CountdownRemainingMs is >= 0;
         if (countdown && !_wasInCountdown)
             _firstSeenMs = now;

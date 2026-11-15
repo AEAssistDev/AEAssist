@@ -839,6 +839,7 @@ class AEAssist4.CombatRoutine.Contracts.FrameQuery
   method System.Boolean HasAttackableTarget<TFrame>(in TFrame frame)
   method System.Boolean HasDispellableDebuff<TFrame>(in TFrame frame, System.UInt64 targetObjectId)
   method System.Boolean HasOwnedStatus<TFrame>(in TFrame frame, System.UInt32 statusId)
+  method System.Boolean IsCurrentTargetInCombat<TFrame>(in TFrame frame)
   method System.Boolean RecentlyUsedAction<TFrame>(in TFrame frame, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey key, System.Int64 windowMs)
   method System.Boolean TryCurrentEntity<TFrame>(in TFrame frame, out AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)
   method System.Boolean TryPartyEntity<TFrame>(in TFrame frame, in AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot member, out AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)

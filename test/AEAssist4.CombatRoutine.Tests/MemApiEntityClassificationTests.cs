@@ -38,6 +38,11 @@ public sealed class MemApiEntityClassificationTests
         var frame = default(CombatFrame) with { Entities = entities.AsMemory(0, count) };
         Assert.Equal(1, FrameQuery.CountHostileHits(frame, new AoeCone(Vector3.Zero, 0, 12, MathF.PI / 4)));
         Assert.True(FrameQuery.HasAttackableTarget(frame with { CurrentTarget = new(dummyId) }));
+        Assert.False(entities[0].InCombat);
+        Assert.True(entities[1].InCombat);
+        Assert.True(entities[2].InCombat);
+        Assert.True(entities[3].InCombat);
+        Assert.False(entities[4].InCombat);
     }
 
     private static IBattleNpc BattleNpc(uint id, uint dataId, Vector3 position, StatusFlags flags) =>

@@ -45,7 +45,7 @@ sequenceDiagram
 
 **key 与 id 的分工**：`ActionCatalogKey` 不是技能 id 的冗余包装，而是"声明的身份"（id 只是目录条目的一个属性）：① replacement/等级同步——`RequiresReplacementResolution` 条目按等级经 `GetAdjustedActionId` 解析（如 windbite 113 ⇄ stormbite 7407），一份声明覆盖 1-100 同步区间；② 多对一 id——heavy-shot 与 burst-shot 高等级解析为同一 id，但它们是不同规则、各自防重，只有按声明 key 记录的 `ExecutionHistory.ActionKey` 能区分；③ 药水/物品是 Item 表 id，提交走 `ActionType.Item`，裸 uint 跨 Kind 有歧义；④ 用户持久化的自定义 opener、i18n label key、外部 timeline JSON、诊断日志都依赖跨补丁稳定的字符串。裸 id 保留在"游戏是权威"的位置：事件关联、`ActualId`、live validation、`UseAction`、状态 id。
 
-**宿主运行前提**：回调运行时宿主已保证——激活 rotation 的 `SupportedJobs`（Contracts `JobId` 枚举）含当前职业（切职后 `RotationManager` 自动 `Exit`；手动选择与恢复/回退按职业过滤，职业未知时跳过匹配）、玩家存活（死亡/过图时 `enabled` gate 关闭）、战斗相关性 gate 已过滤：**这道 gate 只管 resolver 与 Plan 推进**——resolver 只在战斗中回调（`Encounter.InCombat == false` 不回调），Plan 在战斗中或倒计时窗口内推进。它管不到的：Forced 请求与宿主 utility（冲刺/药水/物品）在 gate 之前就返回了（显式发起，战斗外不拦），High 请求也排在 gate 之前，`OnUpdate` 与 timeline 同理不受它约束。作者的常规优先级判定逻辑不应检查职业/死亡/战斗状态等自身异常，只处理帧内真正可能缺失的事实（目标、量谱载荷等；缺失时规则静默不适用）。
+**宿主运行前提**：回调运行时宿主已保证——激活 rotation 的 `SupportedJobs`（Contracts `JobId` 枚举）含当前职业（切职后 `RotationManager` 自动 `Exit`；手动选择与恢复/回退按职业过滤，职业未知时跳过匹配）、玩家存活（死亡/过图时 `enabled` gate 关闭）、战斗相关性 gate 已过滤：**这道 gate 只管 resolver 与 Plan 推进**——玩家自身或当前目标进战即可运行普通 resolver，当前目标战斗状态由 `FrameQuery.IsCurrentTargetInCombat` 查询，缺失或未知不构成进战信号；玩家战斗状态未知时沿用原有放行语义。倒计时内也会调用 resolver，但只接受显式声明 `PrePull` 的动作；倒计时末尾的开怪窗口允许正常起手，已激活的 Plan 可以继续完成序列。玩家或当前目标已进战时，残留倒计时不再限制为预拉动作。它管不到的：Forced 请求与宿主 utility（冲刺/药水/物品）在 gate 之前就返回了（显式发起，战斗外不拦），High 请求也排在 gate 之前，`OnUpdate` 与 timeline 同理不受它约束。作者的常规优先级判定逻辑不应检查职业/死亡/战斗状态等自身异常，只处理帧内真正可能缺失的事实（目标、量谱载荷等；缺失时规则静默不适用）。
 
 **执行窗口（ExecutionWindow）**：帧内的 GCD/插槽可用性由宿主从真实 GCD 时间轴推导，容量与资格不是固定配置值：
 
@@ -75,7 +75,7 @@ sequenceDiagram
 
 | 拿不到 | 原因 |
 |---|---|
-| 逐实体的"移动中"与"自身进入战斗" | 游戏只给玩家级的移动标志，逐实体没有可信读法；字段恒 `null` |
+| 逐实体的"移动中" | 游戏只给玩家级的移动标志，逐实体没有可信读法；字段恒 `null`。角色的 `InCombat` 则由游戏 `StatusFlags.InCombat` 填写，非角色为 `null` |
 | 青魔法师的量谱 | 游戏侧没有这个分区（宿主读的 Dalamud 与 FFXIVClientStructs 都没有对应结构），不是"还没做" |
 | 骑士的忏悔连击段、枪刃的连击计时上限、舞者的完整舞步序列 | 宿主读的那层 API 没给：骑士只暴露忠义值，枪刃那个计时字段来源没标单位，舞者的舞步数组在两层 API 里的宽度对不上（不猜）。舞者真正要的五个事实（是否起舞、已完成步数、下一步、灵光、羽翼）都给了 |
 | 诗人之外那些量谱的**时间轴条件** | 帧里都有了，但时间轴的条件类型目前只有 `bardGauge` 一个（诗人专用）。要在时间轴里判断别的职业的量谱，得先扩那一面 |

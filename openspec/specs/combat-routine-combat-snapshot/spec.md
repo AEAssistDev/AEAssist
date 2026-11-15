@@ -56,7 +56,7 @@ frame 的每个分区 SHALL 能区分"本次为空"与"来源不支持/读不到
 
 **角色与队友几何 SHALL 由帧给出，不由 ACR 从 job id 反推**：player 与每个 party member SHALL 带 `JobRole`（值对齐游戏 `ClassJob.Role`：1 tank / 2 melee dps / 3 ranged dps / 4 healer / 5 magic dps），party member SHALL 另带有限位置、有限朝向、hitbox 半径、读条状态（含读条剩余毫秒）与 targetability。契约 SHALL NOT 提供 job id → 角色的手写映射表：那张表是内容知识，会随新职业静默失效。**帧给数据、ACR 给策略**——"哪些角色优先照顾"是 ACR 自己的顺序判断。
 
-**帧上的每个字段 SHALL 有可信来源**：宿主 SHALL 只发布能采样到的事实，读不到的字段 SHALL 报 null 而不是占位值。契约 SHALL 在字段上写明该事实的来源，或写明"当前来源不提供、恒 null"，使作者不必靠试来发现某个字段永远是空的。具体地，player 的 `IsMoving`、encounter 的战斗已持续毫秒/等级同步/同步后等级、action state 的 recast group、execution history 的目标位置 SHALL 按各自来源填上；逐实体的移动与自身战斗状态在游戏侧没有可信读法，SHALL 保持 null 并在注释中声明这一点。战斗已持续毫秒 SHALL 由宿主按"进入战斗"的上升沿记账，使依赖它的 plan 激活策略与 timeline condition 在生产来源下可用。
+**帧上的每个字段 SHALL 有可信来源**：宿主 SHALL 只发布能采样到的事实，读不到的字段 SHALL 报 null 而不是占位值。契约 SHALL 在字段上写明该事实的来源，或写明"当前来源不提供、恒 null"，使作者不必靠试来发现某个字段永远是空的。具体地，player 的 `IsMoving`、encounter 的战斗已持续毫秒/等级同步/同步后等级、action state 的 recast group、execution history 的目标位置 SHALL 按各自来源填上；逐实体的移动在游戏侧没有可信读法，SHALL 保持 null 并在注释中声明这一点。角色实体的自身战斗状态 SHALL 读取游戏的 `StatusFlags.InCombat`，未置位为 false，非角色对象或来源不支持为 null。战斗已持续毫秒 SHALL 由宿主按玩家"进入战斗"的上升沿记账，使依赖它的 plan 激活策略与 timeline condition 在生产来源下可用；当前目标进战不改写玩家或遭遇的原始战斗状态。
 
 frame SHALL 另外携带两张 keyed 查询索引：动作表按 catalog key、状态表按 `(挂载者 ObjectId, StatusId)`。索引 SHALL 是自包含的帧内数据，SHALL NOT 携带公共关联标识、lease 或 version，SHALL NOT 让调用方改写集合内容。**索引为空 SHALL 表示"这一帧没有索引"，调用方 SHALL 回退逐条扫描，SHALL NOT 把它当成"查不到"**——所以手工构造的帧与尚未装载 catalog 的帧行为不变。状态表的同一对 `(挂载者, StatusId)` 允许出现多条（施加者不同），索引 SHALL 使这些条目全部可达，且取"槽位最小"的那条与逐条扫描取首个匹配等价。已发布帧的动作表 SHALL 按 catalog key 的 ordinal 序有序且 key 唯一，这条 SHALL 同时是 sampler 回填槽位的顺序；宿主 SHALL 在换 generation 后的第一帧核对一次，不符时按采样故障整帧跳过而不是发布一张索引与表对不上的帧。
 

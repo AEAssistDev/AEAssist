@@ -470,7 +470,8 @@ public sealed class BardScenarioController
         ShieldPercent = 0
     }, "SimPlayer");
 
-    private static SimEntity Hostile(ulong id, Vector3 position, string name) => new(new EntitySnapshot(id, 1, CombatEntityCategory.Hostile, position, 1, 0, null, null, null, null, true, true, false, true, DummyHp, DummyHp, null, null, null)
+    // 目标自身是否进战由场景单独声明；默认未知，不能在尚未开怪的倒计时里写成 true。
+    private static SimEntity Hostile(ulong id, Vector3 position, string name) => new(new EntitySnapshot(id, 1, CombatEntityCategory.Hostile, position, 1, 0, null, null, null, null, true, true, false, null, DummyHp, DummyHp, null, null, null)
     {
         IsBoss = id == MainTargetObjectId,
         ShieldPercent = 0

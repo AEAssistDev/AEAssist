@@ -549,6 +549,31 @@ public sealed partial class CombatSchedulerTests
         Assert.Single(scheduler.Attempts);
     }
 
+    [Theory]
+    [InlineData(true, false, null, true)]
+    [InlineData(true, false, 5_000L, true)]
+    [InlineData(false, true, null, false)]
+    [InlineData(null, true, null, false)]
+    public void OnlyTheCurrentTargetsCombatStateCanStartResolversBeforeThePlayerEntersCombat(
+        bool? currentInCombat, bool otherInCombat, long? countdownMs, bool shouldAttack)
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.Encounter = harness.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = countdownMs };
+        harness.Player = harness.Player!.Value with { InCombat = false };
+        harness.Entities[0] = harness.Entities[0] with { InCombat = currentInCombat };
+        harness.Entities.Add(harness.Entities[0] with { ObjectId = 8, InCombat = otherInCombat });
+        var scheduler = new CombatScheduler();
+        var rotation = new CountingRotation(Intent(11));
+
+        harness.Execute(scheduler, new HarnessExecutionHost(), rotation);
+
+        Assert.Equal(shouldAttack ? 1 : 0, rotation.Calls);
+        Assert.Equal(shouldAttack ? 1 : 0, scheduler.Attempts.Count);
+        Assert.Null(scheduler.LastWindow.PrePullOpenMs);
+        Assert.False(scheduler.LastFrame.Encounter.InCombat);
+        Assert.False(scheduler.LastFrame.Player.InCombat);
+    }
+
     [Fact]
     public void CountdownWindowRunsPlansAndOnlyAcceptsPrePullFromResolvers()
     {

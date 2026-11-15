@@ -14,6 +14,10 @@ namespace AEAssist4.CombatRoutine.Contracts;
 /// </summary>
 public static class FrameQuery
 {
+    /// <summary>玩家当前选中的实体是否已进入战斗；目标缺失或战斗状态未知时返回 false。</summary>
+    public static bool IsCurrentTargetInCombat<TFrame>(in TFrame frame) where TFrame : ICombatFrame
+        => TryCurrentEntity(frame, out var target) && target.InCombat == true;
+
     /// <summary>按 catalog key 查找动作状态。未命中返回 null（调用方视为 not-ready）。</summary>
     public static ActionStateSnapshot? Action<TFrame>(in TFrame frame, ActionCatalogKey key) where TFrame : ICombatFrame
     {
