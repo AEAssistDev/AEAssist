@@ -6,6 +6,8 @@ namespace AEAssist.ACR.MachinistAI;
 /// <summary>单体与群攻手写基线：按帧挑一发战技或能力技；确认过的动作才推进连击。</summary>
 internal sealed class MachinistPolicy
 {
+    private const long WildfireHeatReserveMs = 20_000;
+
     private long _seenSequence;
     private bool _wasInCombat;
     private long _lastEpoch;
@@ -52,18 +54,28 @@ internal sealed class MachinistPolicy
                     _lastCombo = entry.ActualId;
                     _comboUntilMs = atMs + MachinistJobFacts.ComboDurationMs;
                     break;
-                case MachinistJobFacts.CleanShot:
-                case MachinistJobFacts.HeatedCleanShot:
-                case MachinistJobFacts.SpreadShot:
-                case MachinistJobFacts.Scattergun:
-                    _lastCombo = 0;
-                    _comboUntilMs = 0;
-                    break;
                 case MachinistJobFacts.Wildfire:
                     _wildfireTarget = entry.TargetObjectId;
                     _wildfireUntilMs = atMs + MachinistJobFacts.WildfireDurationMs;
                     break;
+                case var action when EndsCombo(action):
+                    ResetCombo();
+                    break;
             }
+        }
+
+        // 手动群攻或未关联到 attempt 的第三段也会结束连击。动作序号事件只用来清除旧连击，不推进连击。
+        if (!continuing || _lastCombo == 0)
+            return;
+        foreach (ref readonly var action in frame.Events.Events.Span)
+        {
+            if (action.ActorObjectId != frame.Player.ObjectId || action.ErrorCode != ErrorCode.None
+                || action.Kind is not (CombatEventKind.RequestAccepted or CombatEventKind.ActionEffect)
+                || action.ObservedAtMs < _comboUntilMs - MachinistJobFacts.ComboDurationMs || !EndsCombo(action.ActionId))
+                continue;
+
+            ResetCombo();
+            break;
         }
     }
 
@@ -126,7 +138,12 @@ internal sealed class MachinistPolicy
         var target = frame.CurrentTarget.ObjectId!.Value;
         var wildfireUp = (_wildfireTarget == target && _wildfireUntilMs > frame.Header.SampledAtMs)
             || FrameQuery.OwnedStatusRemaining(frame, target, MachinistJobFacts.WildfireStatus) > 0;
-        var wildfireReady = burst && Ready(frame, MachinistActions.Wildfire);
+        var wildfire = FrameQuery.Action(frame, MachinistActions.Wildfire.Key);
+        var wildfireReady = burst && Ready(wildfire, MachinistActions.Wildfire);
+        // 野火快转好时，付费超荷若会花掉下轮需要的 50 热量，就把它留给野火。
+        var reserveHeat = burst && !freeHeat && gauge is { Heat: < 2 * MachinistJobFacts.HeatCost }
+            && wildfire is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: MachinistJobFacts.Wildfire,
+                CooldownRemainingMs: > 0 and <= WildfireHeatReserveMs };
         var nextGcdMs = window.GcdRemainingMs ?? MachinistJobFacts.BaseGcdMs;
         var hasToolNext = aoeHits >= MachinistJobFacts.AoeMinimumTargets
             ? PickAoeTool(frame, level, aoeHits, nextGcdMs) is not null
@@ -141,7 +158,7 @@ internal sealed class MachinistPolicy
         if (canHeat && wildfireReady && !wildfireUp && !fullMetal && !reassembled
             && (pairsThisGcd || window.SecondHalfOpen))
             return IntentBuild.Ogcd(MachinistActions.Wildfire.Key);
-        if (canHeat && (wildfireUp || !wildfireReady && !fullMetal && !reassembled
+        if (canHeat && (wildfireUp || !wildfireReady && !reserveHeat && !fullMetal && !reassembled
             && (highHeat || !hasToolNext)))
             return Self(MachinistActions.Hypercharge);
 
@@ -166,10 +183,18 @@ internal sealed class MachinistPolicy
 
     private void ResetFight()
     {
-        _lastCombo = 0;
-        _comboUntilMs = 0;
+        ResetCombo();
         _wildfireTarget = null;
         _wildfireUntilMs = 0;
+    }
+
+    private static bool EndsCombo(uint action) => action is MachinistJobFacts.CleanShot or MachinistJobFacts.HeatedCleanShot
+        or MachinistJobFacts.SpreadShot or MachinistJobFacts.Scattergun;
+
+    private void ResetCombo()
+    {
+        _lastCombo = 0;
+        _comboUntilMs = 0;
     }
 
     private ActionCatalogEntry Filler(ICombatFrame frame, long gcdRemainingMs)
@@ -249,13 +274,13 @@ internal sealed class MachinistPolicy
         if (!reassembled && MachinistAoe.NeedsBioblaster(frame, deadlineMs ?? 0) && Available(MachinistActions.Bioblaster))
             return MachinistActions.Bioblaster;
 
-        var fillerPotency = hits * (level >= MachinistJobFacts.ScattergunLevel
-            ? MachinistJobFacts.ScattergunPotency : MachinistJobFacts.SpreadPotency);
-        var anchorPotency = level >= MachinistJobFacts.AirAnchorLevel
-            ? MachinistJobFacts.ToolPotency : MachinistJobFacts.HotShotPotency;
-        if (anchorPotency >= fillerPotency && Available(MachinistActions.Anchor))
+        // 空气锚提供 20 电能并开启下一轮 40 秒复唱，群攻也排在填充之前。
+        if (Available(MachinistActions.Anchor)
+            && FrameQuery.Action(frame, MachinistActions.Anchor.Key)?.ResolvedId == MachinistJobFacts.AirAnchor)
             return MachinistActions.Anchor;
 
+        var fillerPotency = hits * (level >= MachinistJobFacts.ScattergunLevel
+            ? MachinistJobFacts.ScattergunPotency : MachinistJobFacts.SpreadPotency);
         // 毒菌仍在跳时保留共享充能，避免钻头把下一轮毒菌的充能花掉。
         // 已有整备时用其他工具或范围填充消耗，不借用毒菌的共享充能。
         return !Unlocked(frame, MachinistActions.Bioblaster)

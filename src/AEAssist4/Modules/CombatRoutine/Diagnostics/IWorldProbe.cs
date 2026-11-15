@@ -11,13 +11,15 @@ namespace AEAssist4.CombatRoutine;
 public interface IWorldProbe
 {
     /// <summary>一帧结束时调用。实现必须自行隔离异常，绝不能把异常抛回战斗链。</summary>
-    void ObserveFrame(in CombatFrame frame);
+    void ObserveFrame(in CombatFrame frame, IReadOnlyDictionary<string, SettingValue>? settings = null);
 
     /// <summary>一次动作真的交给游戏之后调用；记录提交瞬间的原始读数。</summary>
-    void ObserveUse(in ActionIntent intent, uint actualId, in ResolvedActionTarget target, ActionUseResult result, in CombatFrame frame);
+    void ObserveUse(in ActionIntent intent, uint actualId, in ResolvedActionTarget target, ActionUseResult result, in CombatFrame frame,
+        IReadOnlyDictionary<string, SettingValue>? settings = null);
 
     /// <summary>一次提交在 `ValidateLive` 被挡下时调用；`rangeCheck` 是本次射程/视线判定的结果。</summary>
-    void ObserveBlocked(string code, in ActionIntent intent, uint actualId, in ResolvedActionTarget target, in CombatFrame frame, ActionRangeCheck rangeCheck);
+    void ObserveBlocked(string code, in ActionIntent intent, uint actualId, in ResolvedActionTarget target, in CombatFrame frame, ActionRangeCheck rangeCheck,
+        IReadOnlyDictionary<string, SettingValue>? settings = null);
 
     /// <summary>会话结束前调用（日志 sink 还活着的时候）。</summary>
     void FlushSummary();

@@ -2,6 +2,8 @@ using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator;
@@ -85,6 +87,39 @@ public sealed class MachinistCombatRunTests
         var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
         Assert.InRange(wildfire.Ms, 5_100, 6_500);
         Assert.Equal(6, gcds.Count(x => x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
+    }
+
+    [Theory]
+    [InlineData(50, 17_000, true, true)]
+    [InlineData(100, 17_000, true, false)]
+    [InlineData(50, 27_000, true, false)]
+    [InlineData(50, 17_000, false, false)]
+    public void ReservesHeatForAnImminentWildfireUnlessThereIsEnoughToSpend(
+        byte heat, long wildfireCooldownMs, bool enableBurst, bool reserve)
+    {
+        var trace = Run(29_000, enableBurst, prepare: world =>
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = heat }
+            });
+            foreach (var action in new[] { Drill, AirAnchor, ChainSaw, Reassemble, BarrelStabilizer })
+                world.PutOnRecast(action, 0);
+            world.PutOnRecast(Wildfire, BurstRecastMs - wildfireCooldownMs);
+        });
+
+        var firstHeat = trace.First(x => x.Id == Hypercharge);
+        if (!reserve)
+        {
+            Assert.InRange(firstHeat.Ms, 0, BaseGcdMs);
+            return;
+        }
+
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        Assert.InRange(wildfire.Ms, wildfireCooldownMs, wildfireCooldownMs + BaseGcdMs);
+        Assert.InRange(firstHeat.Ms - wildfire.Ms, 1, 1_000);
+        Assert.Equal(6, trace.Count(x => x.Kind == SimulatedActionKind.Gcd
+            && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
     }
 
     [Fact]
@@ -263,6 +298,19 @@ public sealed class MachinistCombatRunTests
         Assert.Contains(trace, x => x.Id == AutoCrossbow);
     }
 
+    [Theory]
+    [InlineData(6)]
+    [InlineData(8)]
+    public void AirAnchorKeepsCyclingInALargePack(int targets)
+    {
+        var trace = Run(95_000, enableBurst: true, prepare: world => world.SetEntities(Pack(targets)));
+        var anchors = trace.Where(x => x.Id == AirAnchor).Select(x => x.Ms).ToArray();
+        Assert.True(anchors.Length >= 2, "Air Anchor should start and complete another recast in a sustained pack.");
+        Assert.InRange(anchors[0], 0, 20_000);
+        Assert.InRange(anchors[1] - anchors[0], AirAnchorRecastMs, AirAnchorRecastMs + 15_000);
+        Assert.Contains(trace, x => x.Id == Scattergun);
+    }
+
     [Fact]
     public void TurningOffAoeKeepsTheSingleTargetLoopInAPack()
     {
@@ -319,6 +367,70 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(new[] { SplitShot, SlugShot }, gcds.Take(2).Select(x => x.Id));
         Assert.Contains(gcds, x => x.Id == SpreadShot);
         Assert.Equal(SplitShot, gcds.First(x => x.Ms >= 11_000).Id);
+    }
+
+    [Theory]
+    [InlineData(CleanShot)]
+    [InlineData(SpreadShot)]
+    public void AComboEndingActionWithoutAMatchedAttemptRestartsTheCombo(uint externalAction)
+    {
+        var usedExternally = false;
+        var trace = Run(13_000, enableBurst: false, level: CleanShotLevel, enableAoe: false,
+            prepare: world => world.PutOnRecast(HotShot, 0),
+            onFrame: (world, _) =>
+            {
+                if (usedExternally || world.LastSuccessfulActionId != SlugShot || world.GetRemainingGCDMs() is > 100)
+                    return;
+                world.Advance((long)world.GetRemainingGCDMs());
+                Assert.True(world.TryUseAction(externalAction, MemActionKind.Action,
+                    ResolvedActionTarget.ForObjectId(DummyId)).Succeeded);
+                usedExternally = true;
+            });
+
+        Assert.True(usedExternally);
+        Assert.Equal(new[] { SplitShot, SlugShot, externalAction, SplitShot },
+            trace.Where(x => x.Kind == SimulatedActionKind.Gcd).Take(4).Select(x => x.Id));
+    }
+
+    [Fact]
+    public void AoeProbePreservesRejectedEntitiesAndSeparatesTheObservedShotFrame()
+    {
+        var log = new RecordingPluginLog();
+        var usedExternally = false;
+        Run(6_000, enableBurst: false, level: CleanShotLevel, probeLog: log,
+            prepare: world =>
+            {
+                var pack = Pack();
+                pack[2] = pack[2] with { Snapshot = pack[2].Snapshot with
+                {
+                    IsTargetable = false,
+                    PositionYalms = new Vector3(0.12345678f, 0, 3.2f),
+                } };
+                pack[3] = pack[3] with { Snapshot = pack[3].Snapshot with { HitboxRadiusYalms = null } };
+                world.SetEntities(pack);
+                world.PutOnRecast(HotShot, 0);
+            },
+            onFrame: (world, _) =>
+            {
+                if (usedExternally || world.LastSuccessfulActionId != SplitShot || world.GetRemainingGCDMs() is > 100)
+                    return;
+                world.SetEntities(Pack());
+                world.Advance((long)world.GetRemainingGCDMs());
+                Assert.True(world.TryUseAction(SpreadShot, MemActionKind.Action,
+                    ResolvedActionTarget.ForObjectId(DummyId)).Succeeded);
+                usedExternally = true;
+            });
+
+        var use = Assert.Single(log.InfosMatching("WORLD mchAoe"), line => line.Contains(" | source=use | "));
+        Assert.Contains(" | key=heated-split-shot | id=2866 | ", use);
+        Assert.Contains(" | aoe=1 | ", use);
+        Assert.Contains("11:11:Hostile:1:0:0:0.12345678,0,3.2:0.5:-", use);
+        Assert.Contains("12:12:Hostile:1:1:0:0,0,3.4:-:-", use);
+
+        var observed = Assert.Single(log.InfosMatching("WORLD mchAoe"), line => line.Contains(" | source=observed | "));
+        Assert.Contains(" | id=2870 | ", observed);
+        Assert.Contains("11:11:Hostile:1:1:0:1,0,3.2:0.5:-", observed);
+        Assert.Contains("12:12:Hostile:1:1:0:0,0,3.4:0.5:-", observed);
     }
 
     [Fact]
@@ -418,7 +530,8 @@ public sealed class MachinistCombatRunTests
     private static (long Ms, uint Id, SimulatedActionKind Kind)[] Run(
         int durationMs, bool enableBurst, byte level = MaxLevel, bool hasGauge = true,
         Action<SimulatedCombatWorld>? prepare = null, bool enableAoe = true,
-        Action<SimulatedCombatWorld, int>? onFrame = null, Action<SimulatedCombatWorld>? inspect = null)
+        Action<SimulatedCombatWorld, int>? onFrame = null, Action<SimulatedCombatWorld>? inspect = null,
+        RecordingPluginLog? probeLog = null)
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
@@ -431,6 +544,13 @@ public sealed class MachinistCombatRunTests
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
         });
+        if (probeLog is not null)
+        {
+            var config = App.Resolve<Configuration>();
+            config.Probe.Enabled = true;
+            config.CombatRoutine.VerboseLog = true;
+            CoreLogger.SetDalamudLog(probeLog.Log);
+        }
 
         var manager = App.Resolve<RotationManager>();
         PackageSessionTests.TestPackage.FromMachinist().InstallInto(manager.AcrRootDirectory, PackageFolder);
@@ -451,17 +571,12 @@ public sealed class MachinistCombatRunTests
         for (var elapsed = 0; elapsed < durationMs; elapsed += 100)
         {
             onFrame?.Invoke(world, elapsed);
+            RecordAction();
             world.Advance(100);
             for (var evaluation = 0; evaluation < 2; evaluation++)
             {
                 host.MockFramework.TriggerFrame();
-                if (world.ActionRequests == recorded)
-                    continue;
-                Assert.Equal(recorded + 1, world.ActionRequests);
-                recorded = world.ActionRequests;
-                var actionId = world.LastSuccessfulActionId;
-                Assert.True(world.IsDeclared(actionId, out var kind));
-                trace.Add((world.MonotonicTimeMs, actionId, kind));
+                RecordAction();
             }
         }
 
@@ -479,6 +594,17 @@ public sealed class MachinistCombatRunTests
         ui.SetControl("burst", SettingValue.FromBool(true));
         ui.SetControl("aoe", SettingValue.FromBool(true));
         return trace.ToArray();
+
+        void RecordAction()
+        {
+            if (world.ActionRequests == recorded)
+                return;
+            Assert.Equal(recorded + 1, world.ActionRequests);
+            recorded = world.ActionRequests;
+            var actionId = world.LastSuccessfulActionId;
+            Assert.True(world.IsDeclared(actionId, out var kind));
+            trace.Add((world.MonotonicTimeMs, actionId, kind));
+        }
     }
 
     private static void Seed(SimulatedCombatWorld world, byte level = MaxLevel, bool hasGauge = true)

@@ -1,4 +1,5 @@
 using System.Text;
+using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
@@ -146,13 +147,13 @@ internal sealed class WorldProbe : IWorldProbe
     private bool IsEnabled => _environmentOverride ?? Settings.Enabled;
 
     /// <summary>一帧结束时调用（`CombatRoutineService.RunFrame` 的末尾）。读取的都是本帧已发布的事实。</summary>
-    public void ObserveFrame(in CombatFrame frame)
+    public void ObserveFrame(in CombatFrame frame, IReadOnlyDictionary<string, SettingValue>? settings = null)
     {
         if (!IsEnabled)
             return;
         try
         {
-            ObserveFrameCore(frame);
+            ObserveFrameCore(frame, settings);
         }
         catch (Exception exception)
         {
@@ -164,7 +165,8 @@ internal sealed class WorldProbe : IWorldProbe
     /// 一次动作真的交给了游戏（`TryUseAction` 之后）时调用。记录提交瞬间的全部原始读数，
     /// 包括"为什么它是可用的"——这些读数正是模拟环境需要复刻的那一份。
     /// </summary>
-    public void ObserveUse(in ActionIntent intent, uint actualId, in ResolvedActionTarget target, ActionUseResult result, in CombatFrame frame)
+    public void ObserveUse(in ActionIntent intent, uint actualId, in ResolvedActionTarget target, ActionUseResult result, in CombatFrame frame,
+        IReadOnlyDictionary<string, SettingValue>? settings = null)
     {
         if (!IsEnabled)
             return;
@@ -185,11 +187,14 @@ internal sealed class WorldProbe : IWorldProbe
             Emit(builder);
 
             _uses++;
-            if (!result.Succeeded)
-                return;
+            if (result.Succeeded)
+            {
+                Remember(intent, actualId, now);
+                Tally(intent, actualId, frame);
+            }
 
-            Remember(intent, actualId, now);
-            Tally(intent, actualId, frame);
+            if (intent.Kind == Contracts.ActionKind.Gcd && frame.Encounter.InCombat == true && ShouldTraceMachinistAoe(frame))
+                EmitMachinistAoe(frame, settings, "use", intent.ActionKey.Value, actualId);
         }
         catch (Exception exception)
         {
@@ -201,7 +206,8 @@ internal sealed class WorldProbe : IWorldProbe
     /// 一次提交在 `ValidateLive` 被挡下时调用。与 `use` 行共用同一套原始读数，
     /// 差别只在 `code=`：它回答"想动、但游戏说不行，是哪一条不行"。
     /// </summary>
-    public void ObserveBlocked(string code, in ActionIntent intent, uint actualId, in ResolvedActionTarget target, in CombatFrame frame, ActionRangeCheck rangeCheck)
+    public void ObserveBlocked(string code, in ActionIntent intent, uint actualId, in ResolvedActionTarget target, in CombatFrame frame, ActionRangeCheck rangeCheck,
+        IReadOnlyDictionary<string, SettingValue>? settings = null)
     {
         if (!IsEnabled)
             return;
@@ -222,6 +228,9 @@ internal sealed class WorldProbe : IWorldProbe
             WorldProbeLines.Field(builder, "suppressed", suppressed);
             AppendActionFacts(builder, actualId, target, frame, rangeCheck, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion);
             Emit(builder);
+
+            if (intent.Kind == Contracts.ActionKind.Gcd && frame.Encounter.InCombat == true && ShouldTraceMachinistAoe(frame))
+                EmitMachinistAoe(frame, settings, "blocked", intent.ActionKey.Value, actualId);
         }
         catch (Exception exception)
         {
@@ -272,7 +281,7 @@ internal sealed class WorldProbe : IWorldProbe
         }
     }
 
-    private void ObserveFrameCore(in CombatFrame frame)
+    private void ObserveFrameCore(in CombatFrame frame, IReadOnlyDictionary<string, SettingValue>? settings)
     {
         var now = frame.Header.SampledAtMs;
         if (!_started)
@@ -286,7 +295,7 @@ internal sealed class WorldProbe : IWorldProbe
         TrackFlags(frame, now);
         TrackStatuses(frame, now);
         TrackGauge(frame, now);
-        EmitEvents(frame, now);
+        EmitEvents(frame, now, settings);
         ExpirePending(now);
 
         var interval = Math.Clamp(Settings.SampleIntervalMs, 250, 60_000);
@@ -311,6 +320,7 @@ internal sealed class WorldProbe : IWorldProbe
         WorldProbeLines.Field(builder, "intervalMs", Settings.SampleIntervalMs);
         WorldProbeLines.Field(builder, "statuses", Settings.IncludeStatuses);
         WorldProbeLines.Field(builder, "logLevel", CoreLogger.MinimumLevel.ToString());
+        WorldProbeLines.Field(builder, "mchAoe", _configuration.CombatRoutine.VerboseLog);
         WorldProbeLines.Field(builder, "env", _environmentOverride?.ToString() ?? "config");
         builder.Append(" | baseDir=").Append(App.BaseDirectory);
         Emit(builder);
@@ -378,7 +388,7 @@ internal sealed class WorldProbe : IWorldProbe
             && maximum > 1
             && current < maximum);
 
-    private void EmitEvents(in CombatFrame frame, long now)
+    private void EmitEvents(in CombatFrame frame, long now, IReadOnlyDictionary<string, SettingValue>? settings)
     {
         var batch = frame.Events;
         if (batch.Loss.Kind != EventLossKind.Complete)
@@ -416,7 +426,33 @@ internal sealed class WorldProbe : IWorldProbe
                 .Append(" | cycle=").Append(window.GcdCycle);
             WorldProbeLines.AppendGauge(builder, frame.JobGauge);
             Emit(builder);
+
+            // 手动施放没有 ACR 决策帧；用动作序号事件所在的帧单独标记，便于和服务器命中对照。
+            if (combatEvent.ActorObjectId == frame.Player.ObjectId && combatEvent.ErrorCode == ErrorCode.None
+                && combatEvent.Kind is CombatEventKind.RequestAccepted or CombatEventKind.ActionEffect
+                && combatEvent.ActionId is MachinistJobFacts.SpreadShot or MachinistJobFacts.Scattergun
+                    or MachinistJobFacts.AutoCrossbow or MachinistJobFacts.Bioblaster
+                && ShouldTraceMachinistAoe(frame))
+                EmitMachinistAoe(frame, settings, "observed", null, combatEvent.ActionId, combatEvent.SourceSequence);
         }
+    }
+
+    private bool ShouldTraceMachinistAoe(in CombatFrame frame) =>
+        frame.Player.JobId == JobId.Machinist && _configuration.CombatRoutine.VerboseLog;
+
+    private void EmitMachinistAoe(in CombatFrame frame, IReadOnlyDictionary<string, SettingValue>? settings,
+        string source, string? key, uint actualId, ulong? sequence = null)
+    {
+        var builder = WorldProbeLines.Begin(_builder, "mchAoe", frame.Header.SampledAtMs);
+        WorldProbeLines.Field(builder, "source", source);
+        WorldProbeLines.Field(builder, "key", key);
+        WorldProbeLines.Field(builder, "id", actualId);
+        WorldProbeLines.Field(builder, "seq", sequence);
+        var enabled = settings is not null && settings.TryGetValue("aoe", out var setting) && setting.Kind == SettingValueKind.Bool
+            ? setting.Bool : (bool?)null;
+        WorldProbeLines.Field(builder, "aoe", enabled);
+        WorldProbeLines.AppendMachinistAoeFrame(builder, frame);
+        Emit(builder);
     }
 
     private void TrackAnimationLock(in CombatFrame frame, long now)

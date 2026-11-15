@@ -62,11 +62,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 
 | kind | 何时出现 | 回答什么 |
 |---|---|---|
-| `start` | 会话第一帧 | 版本、采样间隔、日志级别、`baseDir`（用来分辨真机/模拟器） |
+| `start` | 会话第一帧 | 版本、采样间隔、日志级别、机工群攻取证是否已打开（`mchAoe`）、`baseDir`（用来分辨真机/模拟器） |
 | `tick` | 每 `SampleIntervalMs`（默认 1000ms） | 玩家/目标/执行窗口/遭遇/量谱/实体计数的整帧快照 |
 | `cd` | 同上 | 所有「还在转」或「充能没满」的动作：`键:id:总时长:剩余:充能/上限:下一层:复唱组:射程:可用:解锁:转好:资源:读条` |
 | `use` | 每次 `TryUseAction` 之后立即记录 | 提交瞬间的原始读数：`unlocked/lvlOk/ready/offcd/res/cd/next/dur/chg/grp/cast/range/rangeCheck` + 目标几何 + `ok/fail` |
 | `blocked` | `ValidateLive` 拒掉一次提交 | 与 `use` 同一套读数 + `code`；回答"想动，是哪一条不让动" |
+| `mchAoe` | 机工士打开「详细日志」时，每次战斗内的战技提交或探针记录到的校验拒绝；也记观察到的自身扇形战技事件 | ACR 帧的群攻开关、硬目标、玩家位置和朝向、逐实体位置／碰撞箱／可选状态、自己的毒菌剩余，以及相关动作就绪状态。用于按同帧数据重算扇形及溅射覆盖 |
 | `accept` | 帧里出现动作事件 | 游戏自己认下的动作：`id/seq/at/lagMs/pending` + 当前窗口与量谱 |
 | `miss` | 提交后 3000ms 没有等到事件 | 动作没被游戏认出来（或根本没执行）。`pending` 与 `lagMs` 是判据 |
 | `lock` | 动画锁由非 0 回到 0 | 这一段的 `peak/spanMs` 与首尾 GCD，用来判"这一发有没有把 GCD 推后" |
@@ -103,6 +104,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 - **探针读的是帧，不是另采一份游戏事实**。ACR 看到什么就记什么（`WorldProbe.cs:149`）；只有动画锁、占用状态与提交瞬间的
   原始读数走 `IMemApiAction` / `IMemApiAura`（帧里没有这几样）。
 - **`use` 行是提交之后、`accept` 行是下一帧**。两者之间隔着游戏的一帧与网络；`lagMs` 就是那段。
+- **`mchAoe` 和对应的 `use`、`blocked` 或 `accept` 用同一个 `t`**。`source=use/blocked` 保存 ACR 原始决策帧，`source=observed` 保存框架发现动作序号变化的帧（包括手动施放），不等于服务器命中。`entities` 不另做筛选；每条是 `对象ID:数据ID:类别:敌对:可选中:死亡:x,y,z:碰撞箱半径:自己的毒菌剩余毫秒`，分号分隔，`entityCount` 以已发布的实体表为准。`actions` 比 `cd` 多 `规范ID:可用性` 两列，并包含已就绪条目。
 - **道具/药水走另一套字段**：`owned` / `itemActive` / `itemRemain` / `itemTotal` / `itemElapsed`（来自 `ReadItemState`），
   不会出现动作侧的 `unlocked/ready/chg/grp`——那些读法对物品 id 是另一套语义。
 - **`cd` 只报冷却中/充能未满的条目**。已就绪的条目不下发，`use` 行里有它们那一刻的完整读数。

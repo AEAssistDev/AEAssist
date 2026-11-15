@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text;
+using AEAssist4.CombatRoutine.Ai;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 
@@ -241,6 +242,71 @@ internal static class WorldProbeLines
             builder.Append(" | nearest=none");
         }
     }
+
+    /// <summary>群攻复盘用同一帧的全实体表。连被过滤或判不了几何的实体也记下来，才能区分没有目标和计数漏掉。</summary>
+    public static void AppendMachinistAoeFrame(StringBuilder builder, in CombatFrame frame)
+    {
+        Field(builder, "session", frame.Header.RuntimeSessionId);
+        Field(builder, "zone", frame.Header.TerritoryId);
+        Field(builder, "level", frame.Encounter.IsLevelSynced == true ? frame.Encounter.SyncedLevel : frame.Player.Level);
+        Field(builder, "hardTarget", frame.CurrentTarget.ObjectId);
+        AppendPosition(builder.Append(" | ppos="), frame.Player.PositionYalms);
+        Field(builder, "pface", RoundTrip(frame.Player.FacingRadians));
+        Field(builder, "heat", frame.JobGauge?.Machinist?.Heat);
+        Field(builder, "overheat", frame.JobGauge?.Machinist?.IsOverheated);
+        Field(builder, "reassembled", FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.Reassembled));
+        Field(builder, "excavatorReady", FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.ExcavatorReady));
+        Field(builder, "fullMetalReady", FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.FullMetalMachinist));
+        AppendWindow(builder, frame.ExecutionWindow);
+
+        builder.Append(" | actions=");
+        var first = true;
+        foreach (ref readonly var action in frame.ActionStates.Span)
+        {
+            if (action.CanonicalId is not (MachinistJobFacts.SpreadShot or MachinistJobFacts.Scattergun
+                or MachinistJobFacts.AutoCrossbow or MachinistJobFacts.Bioblaster or MachinistJobFacts.Drill
+                or MachinistJobFacts.HeatBlast or MachinistJobFacts.BlazingShot
+                or MachinistJobFacts.HotShot or MachinistJobFacts.AirAnchor or MachinistJobFacts.ChainSaw
+                or MachinistJobFacts.Excavator or MachinistJobFacts.FullMetalField
+                or MachinistJobFacts.GaussRound or MachinistJobFacts.Ricochet
+                or MachinistJobFacts.DoubleCheck or MachinistJobFacts.Checkmate))
+                continue;
+            if (!first)
+                builder.Append(';');
+            first = false;
+            AppendActionState(builder, action);
+            builder.Append(':').Append(action.CanonicalId).Append(':').Append(action.Availability);
+        }
+        if (first)
+            builder.Append('-');
+
+        var entities = frame.Entities.Span;
+        Field(builder, "entityCount", entities.Length);
+        builder.Append(" | entities=");
+        if (entities.IsEmpty)
+            builder.Append('-');
+        for (var i = 0; i < entities.Length; i++)
+        {
+            ref readonly var entity = ref entities[i];
+            if (i != 0)
+                builder.Append(';');
+            builder.Append(entity.ObjectId).Append(':').Append(entity.DataId).Append(':').Append(entity.Category)
+                .Append(':').Append(Tri(entity.IsHostile)).Append(':').Append(Tri(entity.IsTargetable)).Append(':').Append(Tri(entity.IsDead)).Append(':');
+            AppendPosition(builder, entity.PositionYalms);
+            builder.Append(':').Append(RoundTrip(entity.HitboxRadiusYalms))
+                .Append(':').Append(FrameQuery.OwnedStatusRemaining(frame, entity.ObjectId, MachinistJobFacts.BioblasterStatus)?.ToString(Invariant) ?? "-");
+        }
+    }
+
+    private static void AppendPosition(StringBuilder builder, Vector3? position)
+    {
+        if (position is { } point)
+            builder.Append(RoundTrip(point.X)).Append(',').Append(RoundTrip(point.Y)).Append(',').Append(RoundTrip(point.Z));
+        else
+            builder.Append('-');
+    }
+
+    private static string RoundTrip(float? value) => value?.ToString("R", Invariant) ?? "-";
 
     /// <summary>量谱：目前只有诗人那一份有内容，其余职业只报种类（`JobGaugePayload` 一帧至多一个槽位）。</summary>
     public static void AppendGauge(StringBuilder builder, in JobGaugePayload? payload)

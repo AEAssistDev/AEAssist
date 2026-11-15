@@ -508,8 +508,10 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // 传的是调度器补过窗口的 `LastFrame`（`PackageView` 的产物），**不是**发布器交进来的原始帧：
         // 后者的 `ExecutionWindow` 还是默认值，GCD/插槽字段会全是 `-`。它自带异常隔离，
         // 不会把异常带出 RunFrame（那会让这一帧被记成跳帧）。
-        _probe.ObserveFrame(_execution.LastFrame);
+        _probe.ObserveFrame(_execution.LastFrame, ProbeRotationSettings);
     }
+
+    private IReadOnlyDictionary<string, SettingValue>? ProbeRotationSettings => _rotation?.Rotation.SettingsValues;
 
     private TimelinePublication? ResolveActiveTimeline(LoadedRotation rotation, uint territoryId)
     {
@@ -714,12 +716,12 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             // 而上面那句短路的判断已经把绝大多数情况挡在外面了。
             if (_actionNotUsableGate.ShouldLog((int)actual, _execution.LastFrame.Header.SampledAtMs, 2_000, out var actionSuppressed))
                 CoreLogger.Warning($"ACR action not usable: id={actual} unlocked={_actions.IsUnlocked(actual)} levelEnough={_actions.IsLevelEnough(actual)} ready={_actions.IsReady(actual)} key={intent.ActionKey.Value} suppressed={actionSuppressed}");
-            _probe.ObserveBlocked(ContractErrorCode.ActionUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok);
+            _probe.ObserveBlocked(ContractErrorCode.ActionUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok, ProbeRotationSettings);
             return ContractErrorCode.ActionUnavailable;
         }
         if (target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId == 0)
         {
-            _probe.ObserveBlocked(ContractErrorCode.InvalidTarget.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved);
+            _probe.ObserveBlocked(ContractErrorCode.InvalidTarget.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
             return ContractErrorCode.InvalidTarget;
         }
         // 拆成两条而不是合成一个大 `||`：合起来写在编译器眼里 `live` 是"可能未赋值"（CS0165），
@@ -729,7 +731,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         {
             if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true || live.IsDead != false)
             {
-                _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved);
+                _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
                 return ContractErrorCode.TargetUnavailable;
             }
             // 光凭 ObjectId 只建立得起"存在一个 id 相同、可选中、没死的对象"，从来不是"它就是当初那个对象"：
@@ -739,7 +741,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             // 那时退回上面那条弱判据：宁可维持既有行为，也不拿一个猜出来的期望值去误拒。
             if (target.FrozenDataId is { } expectedDataId && live.DataId != expectedDataId)
             {
-                _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved);
+                _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
                 return ContractErrorCode.TargetUnavailable;
             }
         }
@@ -756,7 +758,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 // 超距不记——那是"正在靠近"的正常状态，记了会形成"靠近→被排除→没有目标→不动"的自锁。
                 if (blockedCode == ContractErrorCode.LineOfSightBlocked)
                     _rejections.Observe(target.ObjectId, _execution.LastFrame.Header.SampledAtMs);
-                _probe.ObserveBlocked(blockedCode.ToString(), intent, actual, target, _execution.LastFrame, rangeCheck);
+                _probe.ObserveBlocked(blockedCode.ToString(), intent, actual, target, _execution.LastFrame, rangeCheck, ProbeRotationSettings);
             }
             return rangeCheck switch
             {
@@ -773,7 +775,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.ActionKind.Item : Framework.MemApi.ActionKind.Action, target);
         // 探针在 `TryUseAction` 之后读：提交瞬间的"可用性/复唱/射程"读数与动作结果必须在同一行里，
         // 否则事后对不上"这一发是为什么出去的"。`LastFrame` 就是本帧 ACR 看过的那份帧。
-        _probe.ObserveUse(intent, actualId, target, result, _execution.LastFrame);
+        _probe.ObserveUse(intent, actualId, target, result, _execution.LastFrame, ProbeRotationSettings);
         return result.Succeeded;
     }
     void ICombatRoutineHost.SetCurrentRotation(LoadedRotation? rotation)

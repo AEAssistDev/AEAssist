@@ -389,7 +389,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         observation = new UserTargetObservation(
             TargetObservationOrigin.User,
             objectId,
-            GetCategory(target),
+            GetCategory(target, IsDummy(target as IBattleChara) == true),
             MonotonicTimeMs);
         return true;
     }
@@ -429,7 +429,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private EntitySnapshot ToSnapshot(IGameObject gameObject)
     {
         var battleChara = gameObject as IBattleChara;
-        var category = GetCategory(gameObject);
+        var isDummy = IsDummy(battleChara);
+        var category = GetCategory(gameObject, isDummy == true);
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
             gameObject.Position, gameObject.HitboxRadius, gameObject.Rotation,
             IsMoving: null, IsCasting: battleChara?.IsCasting, CastActionId: battleChara is { IsCasting: true } ? battleChara.CastActionId : null,
@@ -439,7 +440,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             IsDead: battleChara is { CurrentHp: 0 }, InCombat: null,
             CurrentHp: battleChara?.CurrentHp, MaxHp: battleChara?.MaxHp, CurrentMp: battleChara?.CurrentMp, MaxMp: battleChara?.MaxMp,
             CurrentTargetObjectId: gameObject.TargetObject?.EntityId,
-            IsDummy: IsDummy(battleChara))
+            IsDummy: isDummy)
         {
             // 训练假人之外的另一类"该不该投资源"的判断。非角色对象没有这个概念，报 null 而不是 false。
             IsBoss = battleChara is null ? null : combat.IsBoss(battleChara),
@@ -479,12 +480,14 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     private static JobRole? ToJobRole(byte? role) => role is { } value ? ToJobRole(value) : null;
 
-    private CombatEntityCategory GetCategory(IGameObject gameObject)
+    private CombatEntityCategory GetCategory(IGameObject gameObject, bool isDummy)
     {
         if (IsPartyMember(gameObject.EntityId))
             return CombatEntityCategory.PartyMember;
 
-        return gameObject.ObjectKind == ObjectKind.BattleNpc
+        // BattleNpc 是对象类型，仙女、后式自走人偶与助战 NPC 也属于它。敌对读游戏的标志，木桩单独保留。
+        return gameObject.ObjectKind == ObjectKind.BattleNpc && gameObject is IBattleChara chara
+            && (isDummy || (chara.StatusFlags & StatusFlags.Hostile) != 0)
             ? CombatEntityCategory.Hostile
             : CombatEntityCategory.Friendly;
     }
