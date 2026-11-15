@@ -1,0 +1,55 @@
+using AEAssist4.CombatRoutine.Ai;
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist.ACR.MachinistAI;
+
+/// <summary>倒计时预备整备、归零后提交首发，再交回同一套工具技与超荷循环。</summary>
+internal sealed class MachinistOpener(MachinistPolicy policy)
+{
+    private const string ReassembleStep = "prepull-reassemble";
+    // 攻略约提前五秒整备；为五秒状态留出半秒，避免归零边界先过期再命中。
+    private const long ReassembleLeadMs = MachinistJobFacts.ReassembleDurationMs - 500;
+
+    public PlanDefinition Build() => PlanDefinition.Create("machinist-countdown", PlanKind.Opener, PlanActivationPolicy.Countdown)
+        .WithSteps([
+            new(ReassembleStep, CountdownOffsetMs: ReassembleLeadMs),
+            new("pull", CountdownOffsetMs: 0)
+        ])
+        .WithCallback(Advance);
+
+    private PlanStepResult Advance(ICombatFrame frame, IPlanContext context)
+    {
+        // 队友已经开怪时立即交回常规循环，不等残留倒计时，也不追补预拉动作。
+        if (frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
+            return PlanStepResult.Complete;
+
+        if (context.StepKey == ReassembleStep)
+        {
+            if (!context.ReadBool(MachinistSettings.Burst) || !policy.CanPreparePull(frame)
+                || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.Reassembled) > 0)
+                return PlanStepResult.Skip;
+
+            var remainingMs = frame.Encounter.CountdownRemainingMs;
+            // 动作快照可能报告当前剩余锁（空闲时为零），至少预留宿主的一次织入预算。
+            var lockMs = Math.Max(frame.ExecutionWindow.WeaveLockBudgetMs ?? 600,
+                FrameQuery.Action(frame, MachinistActions.Reassemble.Key)?.AnimationLockMs ?? 0);
+            var minimumLeadMs = lockMs + (frame.ExecutionWindow.EstimatedLatencyMs ?? 0)
+                + (frame.ExecutionWindow.SafetyMarginMs ?? 0);
+            // 短倒计时宁可不补整备，也不让动画锁推迟首发战技。
+            if (remainingMs is null || remainingMs <= minimumLeadMs)
+                return PlanStepResult.Skip;
+            if (FrameQuery.Action(frame, MachinistActions.Reassemble.Key) is not
+                { Availability: Availability.Available, IsUnlocked: true, IsUsable: true,
+                    ResolvedId: MachinistJobFacts.Reassemble })
+                return PlanStepResult.Skip;
+            return PlanStepResult.Execute(new(MachinistActions.Reassemble.Key, ActionKind.Ogcd, ActionLane.Ogcd,
+                ActionTarget.Self, PrePull: true));
+        }
+
+        var decision = policy.Gcd(frame, context);
+        if (decision.Outcome != ResolverOutcome.Execute)
+            return PlanStepResult.Wait;
+        policy.BeginCountdownPull(frame);
+        return PlanStepResult.Execute(decision.Intent with { PrePull = true });
+    }
+}

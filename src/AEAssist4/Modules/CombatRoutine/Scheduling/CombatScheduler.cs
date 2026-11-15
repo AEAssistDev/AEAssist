@@ -255,12 +255,18 @@ public sealed class CombatScheduler
         _entered = false;
     }
 
-    public void Restart(IRotationCallbackHost? rotation)
+    public void Restart(IRotationCallbackHost? rotation) => Restart(rotation, preserveOpener: false);
+
+    // 倒计时先激活 opener、服务随后自动启用时，恢复执行但保留刚激活且尚未提交的序列。
+    internal void RestartForOpener(IRotationCallbackHost? rotation) => Restart(rotation, preserveOpener: true);
+
+    private void Restart(IRotationCallbackHost? rotation, bool preserveOpener)
     {
         if (!_stopped) return;
         _stopped = false;
         _pausedAt = null;
-        _plan.ClearActivation();
+        if (!preserveOpener)
+            _plan.ClearActivation();
         _attempts.Reset();
         _diagnostics.ResetGates();
         _epoch++;
@@ -277,10 +283,9 @@ public sealed class CombatScheduler
         var (confirmedWeaves, submittedGcd, submittedOgcd) = _attempts.Summarize(_epoch, state.GcdCycle, state.NowMs, state.GcdRemainingMs <= 0);
         // 策略上限只封顶，不参与实际容量计算。提前算因为"没有 GCD 周期"时要用它当兜底。
         var policyMaximum = state.AllowTripleWeave ? Math.Max(state.MaxWeaves, 3) : Math.Min(state.MaxWeaves, 2);
-        // GCD 复唱组从未起转（总时长与剩余同时为 0）：没有 GCD 周期可插，oGCD 按策略上限放开。
-        // 两个 0 必须同时成立：读不到 GCD 时 duration 报 0、remaining 报 600 哨兵，
-        // 只判 duration 会误开 oGCD lane。回归网：`AnUnreadableGcdDoesNotReportTheGcdAsReady`。
-        var noGcdCycle = state.GcdDurationMs <= 0 && state.GcdRemainingMs <= 0;
+        // 没有 GCD 周期，或倒计时归零前 GCD 已就绪时，预备能力技按策略上限放开。
+        // 读不到 GCD 时 remaining 报 600 哨兵，始终不放行；归零后恢复 GCD 优先。
+        var noGcdCycle = state.GcdRemainingMs <= 0 && (state.GcdDurationMs <= 0 || prePullOpenMs is > 0);
         // GCD 已就绪但周期仍在跑（remaining == 0）时，`weavesThatFit` 按剩余算得 0，oGCD lane 关。
         // 这是刻意的：此刻按 oGCD 会把下一个 GCD 推后一格，起手的猛者落点与"11.5 秒开场"都依赖这一条
         // （`BardRagingStrikesCoverageTests`、`BardAiOpenerCadenceTests`、`ProcScriptDerivationTests`）。
@@ -616,7 +621,7 @@ public sealed class CombatScheduler
         if (_executingFrame != frame.Header.SampledAtMs || _submittedThisFrame)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
 
-        var currentWindow = CalculateWindow(state);
+        var currentWindow = CalculateWindow(state, PrePullOpenMsOf(frame));
         if (intent.DeadlineMs is { } deadline && state.NowMs > deadline)
             return Fail(ContractErrorCode.DeadlineExpired, intent);
         if (!ExecutionWindowGates.Allows(intent, currentWindow, planStep))

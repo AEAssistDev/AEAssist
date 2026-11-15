@@ -381,6 +381,27 @@ public sealed partial class CombatSchedulerTests
     }
 
     [Fact]
+    public void ACountdownAllowsPreparationAbilitiesBeforeTheFirstGcd()
+    {
+        var scheduler = new CombatScheduler();
+        var ready = scheduler.CalculateWindow(State(100, gcd: 0), prePullOpenMs: 4_000);
+        Assert.True(ready.CanSubmitGcd);
+        Assert.True(ready.CanSubmitOgcd);
+        Assert.Equal(2, ready.RemainingWeaveCapacity);
+        Assert.False(scheduler.CalculateWindow(State(100, gcd: 0)).CanSubmitOgcd);
+        Assert.False(scheduler.CalculateWindow(State(100, gcd: 0), prePullOpenMs: 0).CanSubmitOgcd);
+    }
+
+    [Fact]
+    public void ACountdownDoesNotOpenWeavesWhenTheGcdCannotBeRead()
+    {
+        var scheduler = new CombatScheduler();
+        var unreadable = scheduler.CalculateWindow(State(100, gcd: 600, duration: 0), prePullOpenMs: 4_000);
+        Assert.False(unreadable.CanSubmitGcd);
+        Assert.False(unreadable.CanSubmitOgcd);
+    }
+
+    [Fact]
     public void ConfirmedWeaveCountIsScopedToCurrentGcdCycle()
     {
         var scheduler = new CombatScheduler();

@@ -126,21 +126,28 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     public bool IsEnabled
     {
         get => _enabled;
-        set
+        set => SetEnabled(value);
+    }
+
+    private void SetEnabled(bool value, bool preserveOpener = false)
+    {
+        if (_enabled == value)
+            return;
+        _enabled = value;
+        if (value)
         {
-            if (_enabled == value)
-                return;
-            _enabled = value;
-            if (value)
-                _execution.Restart(_rotation?.Rotation);
+            if (preserveOpener)
+                _execution.RestartForOpener(_rotation?.Rotation);
             else
-                _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
-            _configuration.CombatRoutine.IsEnabled = value;
-            _configuration.Save(_pluginInterface);
-            // 只在这次真的翻转时记一条：这三个开关是"整个循环到底跑不跑"的第一现场，
-            // 日志里没有它的话，看到满屏静止的读数根本不知道是没启用还是被卡住了。
-            CoreLogger.Info($"ACR state: enabled={value} rotation={_rotation?.Key ?? "<none>"}");
+                _execution.Restart(_rotation?.Rotation);
         }
+        else
+            _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
+        _configuration.CombatRoutine.IsEnabled = value;
+        _configuration.Save(_pluginInterface);
+        // 只在这次真的翻转时记一条：这三个开关是"整个循环到底跑不跑"的第一现场，
+        // 日志里没有它的话，看到满屏静止的读数根本不知道是没启用还是被卡住了。
+        CoreLogger.Info($"ACR state: enabled={value} rotation={_rotation?.Key ?? "<none>"}");
     }
 
     public bool IsPaused
@@ -502,7 +509,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // opener 激活在执行门之前跑（TryActivateOpener → 执行门），所以这里能检测到"opener 刚激活但 enabled=false"。
         // 不自动启用的话，opener 会一直卡在 step 0 永远不推进，日志里只有满屏 enabled=False。
         if (_execution.OpenerJustActivated && !IsEnabled)
-            IsEnabled = true;
+            SetEnabled(true, preserveOpener: true);
 
         // 世界探针放在最后：这一帧的决策、提交与结算都已经发生，读到的是"ACR 完整看过一遍的世界"。
         // 传的是调度器补过窗口的 `LastFrame`（`PackageView` 的产物），**不是**发布器交进来的原始帧：

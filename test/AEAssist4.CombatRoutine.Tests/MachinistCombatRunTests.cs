@@ -24,6 +24,151 @@ public sealed class MachinistCombatRunTests
     private const string RotationKey = PackageFolder + "::ai.mch";
     private static readonly uint[] ComboActions = [SplitShot, SlugShot, CleanShot, HeatedSplitShot, HeatedSlugShot, HeatedCleanShot];
 
+    [Fact]
+    public void CountdownPreparesOneReassembleAndOpensAtZeroWithTheSecondInBurst()
+    {
+        const int countdownMs = 15_000;
+        var trace = Run(45_000, enableBurst: true, prepare: world => PrepareCountdown(world, countdownMs),
+            onFrame: (world, elapsed) =>
+            {
+                if (elapsed == countdownMs)
+                    world.SetEncounter(world.Encounter with { InCombat = true, CountdownRemainingMs = null, CombatElapsedMs = 0 });
+            });
+
+        var prep = Assert.Single(trace, x => x.Ms < countdownMs);
+        Assert.Equal(Reassemble, prep.Id);
+        Assert.InRange(countdownMs - prep.Ms, 4_000, 4_500);
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).ToArray();
+        Assert.InRange(gcds[0].Ms, countdownMs, countdownMs + 100);
+        Assert.True(prep.Ms + ReassembleDurationMs > gcds[0].Ms);
+        Assert.Equal(new[] { AirAnchor, Drill, ChainSaw, Excavator, FullMetalField }, gcds.Take(5).Select(x => x.Id));
+        var secondReassemble = trace.First(x => x.Id == Reassemble && x.Ms >= countdownMs);
+        Assert.InRange(secondReassemble.Ms, countdownMs + 5_000, trace.First(x => x.Id == Excavator).Ms - 1);
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        Assert.Equal(6, gcds.Count(x => x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
+    }
+
+    [Theory]
+    [InlineData((byte)1, SplitShot, false)]
+    [InlineData((byte)9, HotShot, false)]
+    [InlineData((byte)10, HotShot, true)]
+    [InlineData((byte)26, HotShot, true)]
+    [InlineData((byte)58, Drill, true)]
+    [InlineData((byte)76, AirAnchor, true)]
+    [InlineData((byte)84, AirAnchor, true)]
+    [InlineData((byte)100, AirAnchor, true)]
+    public void CountdownUsesEffectiveLevelForPreparationAndTheFirstWeapon(byte level, uint firstWeapon, bool prepareReassemble)
+    {
+        const int countdownMs = 15_000;
+        var trace = Run(20_000, enableBurst: true, level, hasGauge: level >= HyperchargeLevel,
+            prepare: world => PrepareCountdown(world, countdownMs), onFrame: (world, elapsed) =>
+            {
+                if (elapsed == countdownMs)
+                    world.SetEncounter(world.Encounter with { InCombat = true, CountdownRemainingMs = null, CombatElapsedMs = 0 });
+            });
+
+        Assert.Equal(prepareReassemble, trace.Any(x => x.Ms < countdownMs && x.Id == Reassemble));
+        Assert.DoesNotContain(trace, x => x.Ms < countdownMs && x.Id != Reassemble);
+        Assert.Equal(firstWeapon, trace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
+    }
+
+    [Fact]
+    public void CancellingTheCountdownAfterPreparationDoesNotPull()
+    {
+        var trace = Run(22_000, enableBurst: true, prepare: world => PrepareCountdown(world, 15_000),
+            onFrame: (world, elapsed) =>
+            {
+                if (elapsed == 12_000)
+                    world.SetEncounter(world.Encounter with { CountdownRemainingMs = null });
+            });
+        Assert.Equal(Reassemble, Assert.Single(trace).Id);
+    }
+
+    [Fact]
+    public void RestartingACancelledCountdownCanPrepareAndPullAgain()
+    {
+        var trace = Run(33_000, enableBurst: true, prepare: world => PrepareCountdown(world, 15_000),
+            onFrame: (world, elapsed) =>
+            {
+                if (elapsed == 12_000)
+                    world.SetEncounter(world.Encounter with { CountdownRemainingMs = null });
+                if (elapsed == 13_000)
+                    world.SetEncounter(world.Encounter with { CountdownRemainingMs = 15_000 });
+                if (elapsed == 28_000)
+                    world.SetEncounter(world.Encounter with { InCombat = true, CountdownRemainingMs = null, CombatElapsedMs = 0 });
+            });
+        Assert.Equal(2, trace.Count(x => x.Id == Reassemble && x.Ms < 28_000));
+        Assert.InRange(trace.First(x => x.Kind == SimulatedActionKind.Gcd).Ms, 28_000, 28_100);
+    }
+
+    [Theory]
+    [InlineData(true, 500)]
+    [InlineData(false, 15_000)]
+    public void CountdownSkipsPreparationWhenBurstIsOffOrThereIsNoAnimationLockBudget(bool burst, int countdownMs)
+    {
+        var trace = Run(countdownMs + 5_000, burst, prepare: world => PrepareCountdown(world, countdownMs),
+            onFrame: (world, elapsed) =>
+            {
+                if (elapsed == countdownMs)
+                    world.SetEncounter(world.Encounter with { InCombat = true, CountdownRemainingMs = null, CombatElapsedMs = 0 });
+            });
+        Assert.DoesNotContain(trace, x => x.Ms < countdownMs);
+        Assert.InRange(trace.First(x => x.Kind == SimulatedActionKind.Gcd).Ms, countdownMs, countdownMs + 100);
+    }
+
+    [Fact]
+    public void AnEarlyEngagedTargetHandsTheCountdownBackToTheNormalRotation()
+    {
+        var trace = Run(20_000, enableBurst: true, prepare: world => PrepareCountdown(world, 15_000),
+            onFrame: (world, elapsed) =>
+            {
+                if (elapsed != 10_000)
+                    return;
+                Assert.True(world.TryGetEntity(DummyId, out var target));
+                world.SetEntities([PlayerEntity(), target with { Snapshot = target.Snapshot with { InCombat = true } }]);
+            });
+        Assert.InRange(trace.First(x => x.Kind == SimulatedActionKind.Gcd).Ms, 10_000, 10_200);
+        Assert.DoesNotContain(trace, x => x.Ms < 10_000);
+    }
+
+    [Fact]
+    public void CountdownWithUnavailableReassembleStillPullsAtZero()
+    {
+        var trace = Run(20_000, enableBurst: true, prepare: world =>
+        {
+            PrepareCountdown(world, 15_000);
+            world.PutOnRecast(Reassemble, 0);
+        }, onFrame: (world, elapsed) =>
+        {
+            if (elapsed == 15_000)
+                world.SetEncounter(world.Encounter with { InCombat = true, CountdownRemainingMs = null, CombatElapsedMs = 0 });
+        });
+        Assert.DoesNotContain(trace, x => x.Ms < 15_000);
+        Assert.InRange(trace.First(x => x.Kind == SimulatedActionKind.Gcd).Ms, 15_000, 15_100);
+    }
+
+    [Fact]
+    public void LosingTheCountdownTargetDoesNotKeepAStaleOpenerAfterCombatResumes()
+    {
+        var trace = Run(26_000, enableBurst: true, prepare: world => PrepareCountdown(world, 15_000),
+            onFrame: (world, elapsed) =>
+            {
+                if (elapsed == 12_000)
+                {
+                    world.SetCurrentTarget(null);
+                    world.SetEntities([PlayerEntity()]);
+                }
+                if (elapsed == 20_000)
+                {
+                    world.SetEntities([PlayerEntity(), EnemyEntity(DummyId, new Vector3(0, 0, 3))]);
+                    world.SetCurrentTarget(DummyId);
+                    world.SetEncounter(world.Encounter with { InCombat = true, CountdownRemainingMs = null, CombatElapsedMs = 0 });
+                }
+            });
+        Assert.Equal(Reassemble, Assert.Single(trace, x => x.Ms < 20_000).Id);
+        Assert.InRange(trace.First(x => x.Kind == SimulatedActionKind.Gcd).Ms, 20_000, 20_200);
+    }
+
     [Theory]
     [InlineData(false, true, true)]
     [InlineData(false, false, false)]
@@ -103,13 +248,13 @@ public sealed class MachinistCombatRunTests
     }
 
     [Theory]
-    [InlineData(28_000, 0, AirAnchor, FullMetalField)]
+    [InlineData(28_000, 0, AirAnchor, ChainSaw)]
     [InlineData(2_000, 0, FullMetalField, AirAnchor)]
     [InlineData(28_000, 2_000, FullMetalField, AirAnchor)]
     public void FitsAirAnchorAndFullMetalIntoTheBurstWithoutLosingWildfireHits(
         long fullMetalRemainingMs, long airAnchorRemainingMs, uint firstGcd, uint secondGcd)
     {
-        var trace = Run(18_000, enableBurst: true, prepare: world =>
+        var trace = Run(24_000, enableBurst: true, prepare: world =>
         {
             // 复现两分钟爆发中的抉择：刚插枪管加热，野火与回转飞锯即将转好。
             var playerId = SimulatedPlayer.Default.ObjectId;
@@ -131,7 +276,9 @@ public sealed class MachinistCombatRunTests
         Assert.InRange(gcds[0].Ms, 150, 250);
         Assert.InRange(gcds[1].Ms - gcds[0].Ms, BaseGcdMs, BaseGcdMs + 100);
         var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
-        Assert.InRange(wildfire.Ms, 5_100, 6_500);
+        var toolsFinishedMs = Math.Max(gcds.First(x => x.Id == FullMetalField).Ms, gcds.First(x => x.Id == Excavator).Ms);
+        Assert.InRange(wildfire.Ms, 5_100, Math.Max(5_100, toolsFinishedMs) + BaseGcdMs);
+        Assert.True(wildfire.Ms + WildfireDurationMs < 24_000);
         Assert.Equal(6, gcds.Count(x => x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
     }
 
@@ -151,6 +298,8 @@ public sealed class MachinistCombatRunTests
             });
             foreach (var action in new[] { Drill, AirAnchor, ChainSaw, Reassemble, BarrelStabilizer })
                 world.PutOnRecast(action, 0);
+            world.PutOnRecast(GaussRound, ChargeShotRecastMs);
+            world.PutOnRecast(Ricochet, ChargeShotRecastMs);
             world.PutOnRecast(Wildfire, BurstRecastMs - wildfireCooldownMs);
         });
 
@@ -166,6 +315,175 @@ public sealed class MachinistCombatRunTests
         Assert.InRange(firstHeat.Ms - wildfire.Ms, 1, 1_000);
         Assert.Equal(6, trace.Count(x => x.Kind == SimulatedActionKind.Gcd
             && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
+    }
+
+    [Theory]
+    [InlineData(Drill, 50)]
+    [InlineData(AirAnchor, 50)]
+    [InlineData(ChainSaw, 50)]
+    [InlineData(AirAnchor, 100)]
+    public void FinishesAnImminentToolBeforeStartingAnUnpairedHypercharge(uint tool, byte heat)
+    {
+        var trace = Run(22_000, enableBurst: false, prepare: world =>
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = heat }
+            });
+            foreach (var action in new[] { Drill, AirAnchor, ChainSaw })
+                world.PutOnRecast(action, 0);
+            var recast = tool == Drill ? DrillRecastMs : tool == AirAnchor ? AirAnchorRecastMs : ChainSawRecastMs;
+            world.PutOnRecast(tool, recast - 5_000);
+        });
+
+        var firstTool = trace.First(x => x.Id == tool);
+        Assert.InRange(firstTool.Ms, 5_000, 5_100);
+        Assert.True(trace.First(x => x.Id == Hypercharge).Ms > firstTool.Ms);
+    }
+
+    [Fact]
+    public void ReducesBothAbilityChargesBeforeAnUnpairedHypercharge()
+    {
+        var trace = Run(20_000, enableBurst: false, prepare: world =>
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = HeatCost }
+            });
+            foreach (var action in new[] { Drill, AirAnchor, ChainSaw })
+                world.PutOnRecast(action, 0);
+        });
+
+        var beforeHeat = trace.TakeWhile(x => x.Id != Hypercharge).ToArray();
+        Assert.True(beforeHeat.Count(x => x.Id == DoubleCheck) >= 2);
+        Assert.True(beforeHeat.Count(x => x.Id == Checkmate) >= 2);
+        Assert.Contains(trace, x => x.Id == Hypercharge);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void PoolsOneAbilityChargeForWildfireAndSpendsTheExcess(int initialCharges)
+    {
+        var trace = Run(30_000, enableBurst: true, prepare: world =>
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = HeatCost }
+            });
+            foreach (var action in new[] { Drill, AirAnchor, ChainSaw, Reassemble, BarrelStabilizer })
+                world.PutOnRecast(action, 0);
+            world.PutOnRecast(GaussRound, initialCharges * ChargeShotRecastMs);
+            world.PutOnRecast(Ricochet, initialCharges * ChargeShotRecastMs);
+            world.PutOnRecast(Wildfire, BurstRecastMs - 17_000);
+        });
+
+        var beforeWildfire = trace.TakeWhile(x => x.Id != Wildfire).ToArray();
+        Assert.Equal(initialCharges - 1, beforeWildfire.Count(x => x.Id == DoubleCheck));
+        Assert.Equal(initialCharges - 1, beforeWildfire.Count(x => x.Id == Checkmate));
+        Assert.Contains(trace, x => x.Id == Wildfire);
+        Assert.Contains(trace, x => x.Id == BlazingShot);
+    }
+
+    [Fact]
+    public void HoldsTheLastReassembleForBurstWhenItsNextChargeCannotOvercap()
+    {
+        var trace = Run(35_000, enableBurst: true, prepare: world =>
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = HeatCost }
+            });
+            foreach (var action in new[] { Drill, ChainSaw, BarrelStabilizer })
+                world.PutOnRecast(action, 0);
+            world.PutOnRecast(Reassemble, ReassembleRecastMs);
+            world.PutOnRecast(Wildfire, BurstRecastMs - 17_000);
+        });
+
+        Assert.True(trace.First(x => x.Id == Reassemble).Ms > trace.First(x => x.Id == Wildfire).Ms);
+    }
+
+    [Fact]
+    public void UsesBarrelStabilizerDuringAnExistingOverheatWithoutInterruptingTheFiveShots()
+    {
+        var trace = Run(20_000, enableBurst: true, prepare: world =>
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { IsOverheated = true, OverheatRemainingMs = OverheatDurationMs }
+            }));
+
+        var firstFive = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).Take(5).ToArray();
+        Assert.Equal(Enumerable.Repeat(BlazingShot, OverheatStacks), firstFive.Select(x => x.Id));
+        Assert.InRange(trace.First(x => x.Id == BarrelStabilizer).Ms, 0, BaseGcdMs);
+    }
+
+    [Fact]
+    public void OpensWithAirAnchorAndFinishesTheBatteryToolsBeforeFullMetal()
+    {
+        var trace = Run(27_000, enableBurst: true);
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).ToArray();
+        Assert.Equal(new[] { AirAnchor, Drill, ChainSaw, Excavator, FullMetalField }, gcds.Take(5).Select(x => x.Id));
+
+        var queen = trace.First(x => x.Id == AutomatonQueen);
+        var excavator = trace.First(x => x.Id == Excavator);
+        Assert.InRange(queen.Ms - excavator.Ms, 1, 1_500);
+        Assert.True(queen.Ms < trace.First(x => x.Id == Wildfire).Ms);
+        var wildfire = trace.First(x => x.Id == Wildfire);
+        Assert.Equal(6, gcds.Count(x => x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
+    }
+
+    [Theory]
+    [InlineData(80, false)]
+    [InlineData(90, true)]
+    public void SummonsBeforeTheNextBatteryToolOnlyWhenItWouldOvercap(byte battery, bool beforeAnchor)
+    {
+        var trace = Run(8_000, enableBurst: false, prepare: world =>
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Battery = battery }
+            });
+            foreach (var action in new[] { Drill, ChainSaw })
+                world.PutOnRecast(action, 0);
+        });
+
+        var queen = trace.First(x => x.Id == AutomatonQueen);
+        var anchor = trace.First(x => x.Id == AirAnchor);
+        Assert.Equal(beforeAnchor, queen.Ms < anchor.Ms);
+    }
+
+    [Theory]
+    [InlineData(420u, 100)]
+    [InlineData(1_162u, 25)]
+    public void PreservesComboAndSixHitWildfiresThroughRepeatedBurstWindows(uint skillSpeed, int stepMs)
+    {
+        const int durationMs = 480_000;
+        var trace = Run(durationMs, enableBurst: true, stepMs: stepMs, prepare: world =>
+        {
+            world.SetSkillSpeed(skillSpeed);
+            world.DeclareRange(MachinistActionSpecs.ForLevel(MaxLevel));
+        });
+        var fillers = trace.Where(x => ComboActions.Contains(x.Id)).Select(x => x.Id).ToArray();
+        var combo = new[] { HeatedSplitShot, HeatedSlugShot, HeatedCleanShot };
+        Assert.Equal(Enumerable.Range(0, fillers.Length).Select(i => combo[i % combo.Length]), fillers);
+
+        var wildfires = trace.Where(x => x.Id == Wildfire && x.Ms + WildfireDurationMs < durationMs).ToArray();
+        Assert.True(wildfires.Length >= 4);
+        Assert.All(wildfires, wildfire => Assert.True(6 == trace.Count(x => x.Kind == SimulatedActionKind.Gcd
+            && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs),
+            $"Wildfire at {wildfire.Ms}: {string.Join(", ", trace.Where(x => x.Ms >= wildfire.Ms - 3_000
+                && x.Ms < wildfire.Ms + 12_000).Select(x => $"{x.Id}@{x.Ms}"))}"));
+        foreach (var tool in new[] { AirAnchor, ChainSaw })
+        {
+            var uses = trace.Where(x => x.Id == tool).ToArray();
+            var recast = tool == AirAnchor ? AirAnchorRecastMs : ChainSawRecastMs;
+            Assert.True(uses.Length >= durationMs / recast);
+            for (var i = 1; i < uses.Length; i++)
+                // 两个工具同时就绪可以占相邻两拍，但不能因超荷额外空转一整段 7.5 秒。
+                Assert.True(uses[i].Ms - uses[i - 1].Ms <= recast + 2 * BaseGcdMs + stepMs,
+                    $"Tool {tool}: {uses[i - 1].Ms} -> {uses[i].Ms}. {string.Join(", ", trace.Where(x =>
+                        x.Ms >= uses[i].Ms - 12_000 && x.Ms <= uses[i].Ms + 3_000).Select(x => $"{x.Id}@{x.Ms}"))}");
+        }
     }
 
     [Fact]
@@ -577,7 +895,7 @@ public sealed class MachinistCombatRunTests
         int durationMs, bool enableBurst, byte level = MaxLevel, bool hasGauge = true,
         Action<SimulatedCombatWorld>? prepare = null, bool enableAoe = true,
         Action<SimulatedCombatWorld, int>? onFrame = null, Action<SimulatedCombatWorld>? inspect = null,
-        RecordingPluginLog? probeLog = null)
+        RecordingPluginLog? probeLog = null, int stepMs = 100)
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
@@ -614,11 +932,11 @@ public sealed class MachinistCombatRunTests
 
         var trace = new List<(long, uint, SimulatedActionKind)>();
         int recorded = 0;
-        for (var elapsed = 0; elapsed < durationMs; elapsed += 100)
+        for (var elapsed = 0; elapsed < durationMs; elapsed += stepMs)
         {
             onFrame?.Invoke(world, elapsed);
             RecordAction();
-            world.Advance(100);
+            world.Advance(stepMs);
             for (var evaluation = 0; evaluation < 2; evaluation++)
             {
                 host.MockFramework.TriggerFrame();
@@ -666,6 +984,12 @@ public sealed class MachinistCombatRunTests
             world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null) { Machinist = default(MachinistGauge) });
         world.DeclareRange(MachinistActionSpecs.ForLevel(level));
         world.PutOnRecast(SplitShot, 0);
+    }
+
+    private static void PrepareCountdown(SimulatedCombatWorld world, int remainingMs)
+    {
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = remainingMs });
+        world.PutOnRecast(SplitShot, BaseGcdMs);
     }
 
     private static SimEntity PlayerEntity() => new(new EntitySnapshot(SimulatedPlayer.Default.ObjectId, 0,

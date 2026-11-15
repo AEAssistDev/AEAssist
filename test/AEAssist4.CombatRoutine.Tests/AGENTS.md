@@ -24,7 +24,7 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 
 - 世界与模拟器：`SimulatedCombatWorldTests`、`SimulatedCombatWorldTimelineTests`、`SimulatedActionKeyTableTests`、`SimulatedActionLedgerTests`、`SimulatedBardEffectDataTests`、`SimulatedCountdownTests`、`SimulatedGaugeEffectTests`、`SimulatedGaugeRuleTests`、`SimulatedPartyModelTests`、`SimulatedSkillTableTests`、`BardSmokeCheckTests`、`SimulatorArgumentTests`、`SimulatorLevelArgumentTests`
 - 真机实体分类：`MemApiEntityClassificationTests` 走帧适配器，验证友方战斗 NPC 不计入范围覆盖，训练木桩仍可攻击。
-- 机工士：`MachinistCombatRunTests` 走真实包加载与调度验证等级同步、连击替换、爆发与群攻开关、扇形覆盖与回退、毒菌多目标 DoT、过热与野火窗口，以及共享技能充能。
+- 机工士：`MachinistCombatRunTests` 走真实包加载与调度验证倒计时预备与归零首发、取消和重启、等级同步、连击替换、爆发与群攻开关、扇形覆盖与回退、毒菌多目标 DoT、过热与野火窗口，以及共享技能充能。
 - Debug RPC：`DebugRpcAuthTests`、`DebugRpcCombatSectionsTests`、`DebugRpcEndToEndTests`、`DebugRpcHttpTests`、`DebugRpcProjectionTests`、`DebugRpcRuntimeSectionTests`、`DebugRpcSchedulerSurfaceTests`、`DebugRpcSettingsTests`、`DebugRpcStatsSectionTests`、`DebugRpcThreadAffinityTests`、`DebugVerdictRegisterTests`
 - 时钟、约束与反例：`ClockPrecisionTests`、`PlanConstraintSourceTests`、`EventLedgerCounterexampleTests`、`TargetLifecycleCounterexampleTests`
 - 设置与界面：`OrderedListEditTests`、`OverlayGridTests`、`OverlayLayoutEditTests`、`OverlayLayoutReconcileTests`、`OverlayLayoutSessionTests`、`SettingPresetTests`、`DefaultsResetTests`、`UiSectionsTests`、`StepFormattingTests`、`SchedulingPolicyHintTests`、`PlanProgressSequenceTests`、`LogKeyPeriodicGateTests`、`HostAbilitiesClockTests`、`RecycledTargetIdentityTests`

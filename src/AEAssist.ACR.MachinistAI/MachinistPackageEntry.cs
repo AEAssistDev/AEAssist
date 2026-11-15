@@ -22,9 +22,11 @@ public sealed class MachinistPackageEntry : IRoutinePackage
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
         var policy = new MachinistPolicy();
+        var opener = new MachinistOpener(policy);
         return Rotation.Create()
             .ActionCatalog(MachinistActions.Catalog)
             .Ui(MachinistSettings.Ui)
+            .Plans([opener.Build()])
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, context) => policy.Observe(frame, context.ExecutionEpoch))
             .Resolver(ResolverLane.Gcd, "machinist-gcd", policy.Gcd)

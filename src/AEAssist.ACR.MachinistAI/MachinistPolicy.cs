@@ -7,6 +7,7 @@ namespace AEAssist.ACR.MachinistAI;
 internal sealed class MachinistPolicy
 {
     private const long WildfireHeatReserveMs = 20_000;
+    private const long HeatSequenceMs = MachinistJobFacts.OverheatStacks * MachinistJobFacts.BlazingGcdMs;
 
     private long _seenSequence;
     private long? _lastEpoch;
@@ -14,6 +15,7 @@ internal sealed class MachinistPolicy
     private long _comboUntilMs;
     private ulong? _wildfireTarget;
     private long _wildfireUntilMs;
+    private long _countdownReassembleHoldUntilMs;
 
     public void Reset()
     {
@@ -79,9 +81,10 @@ internal sealed class MachinistPolicy
         }
     }
 
-    public ResolverResult Gcd(ICombatFrame frame, IResolverContext context)
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context)
     {
-        if (!frame.ExecutionWindow.CanSubmitGcd || !TryReadAttackContext(frame, out var level))
+        if (frame.ExecutionWindow.PrePullOpenMs is > 0
+            || !frame.ExecutionWindow.CanSubmitGcd || !TryReadAttackContext(frame, out var level))
             return ResolverResult.NoDecision;
 
         var aoeHits = AoeHits(frame, context);
@@ -95,18 +98,29 @@ internal sealed class MachinistPolicy
             return IntentBuild.Gcd(MachinistActions.HeatShot.Key);
 
         var anchorReady = Ready(frame, MachinistActions.Anchor);
-        // 空气锚的 40 秒冷却从出手才开始；全金属预备还能留一拍时，先走工具技优先级。
+        var nextGcdMs = frame.ExecutionWindow.GcdRemainingMs ?? 0;
+        var filler = Filler(frame, nextGcdMs);
+        var refreshCombo = aoeHits < MachinistJobFacts.AoeMinimumTargets
+            && !HasSelfStatus(frame, MachinistJobFacts.Reassembled)
+            && ComboExpiresBy(frame, nextGcdMs + NormalGcdMs(frame));
+        // 全金属预备允许先开空气锚／飞锯的复唱，满层钻头也先消耗；最后一层留作野火第六发。
         if (Ready(frame, MachinistActions.FullMetal)
             && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.FullMetalMachinist) is { } remainingMs
             && remainingMs > 0)
         {
             if (aoeHits >= MachinistJobFacts.AoeMinimumTargets || !CanDeferFullMetal(frame.ExecutionWindow, remainingMs))
                 return IntentBuild.Gcd(MachinistActions.FullMetal.Key);
-            if ((anchorReady || HasSelfStatus(frame, MachinistJobFacts.Reassembled))
-                && PickTool(frame, level, anchorReady, aoeHits) is { } burstTool)
+            if (refreshCombo && Ready(frame, filler))
+                return IntentBuild.Gcd(filler.Key);
+            if (PickTool(frame, level, anchorReady, aoeHits) is { } burstTool
+                && (burstTool != MachinistActions.Drill || HasSelfStatus(frame, MachinistJobFacts.Reassembled)
+                    || FrameQuery.Action(frame, MachinistActions.Drill.Key)?.CurrentCharges >= 2))
                 return IntentBuild.Gcd(burstTool.Key);
             return IntentBuild.Gcd(MachinistActions.FullMetal.Key);
         }
+
+        if (refreshCombo && Ready(frame, filler))
+            return IntentBuild.Gcd(filler.Key);
 
         if (PickTool(frame, level, anchorReady, aoeHits) is { } tool)
             return IntentBuild.Gcd(tool.Key);
@@ -114,14 +128,14 @@ internal sealed class MachinistPolicy
         if (aoeHits >= MachinistJobFacts.AoeMinimumTargets && Ready(frame, MachinistActions.Spread))
             return IntentBuild.Gcd(MachinistActions.Spread.Key);
 
-        var filler = Filler(frame, frame.ExecutionWindow.GcdRemainingMs ?? 0);
         return Ready(frame, filler) ? IntentBuild.Gcd(filler.Key) : ResolverResult.NoDecision;
     }
 
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context)
     {
         var window = frame.ExecutionWindow;
-        if (!window.CanSubmitOgcd || window.RemainingWeaveCapacity < 1 || !TryReadAttackContext(frame, out var level))
+        if (window.PrePullOpenMs is > 0
+            || !window.CanSubmitOgcd || window.RemainingWeaveCapacity < 1 || !TryReadAttackContext(frame, out var level))
             return ResolverResult.NoDecision;
 
         var burst = context.ReadBool(MachinistSettings.Burst);
@@ -130,9 +144,6 @@ internal sealed class MachinistPolicy
         var overheated = gauge is { IsOverheated: true };
         var freeHeat = HasSelfStatus(frame, MachinistJobFacts.Hypercharged);
         var fullMetal = HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist);
-        var fillerHeat = aoeHits >= MachinistJobFacts.AoeMinimumTargets && level >= MachinistJobFacts.ScattergunLevel
-            ? MachinistJobFacts.ScattergunHeat : MachinistJobFacts.ComboHeat;
-        var highHeat = gauge is { } currentGauge && currentGauge.Heat >= MachinistJobFacts.GaugeMax - fillerHeat;
         var canHeat = gauge is { IsOverheated: false } heat && (freeHeat || heat.Heat >= MachinistJobFacts.HeatCost)
             && Ready(frame, MachinistActions.Hypercharge);
         var target = frame.CurrentTarget.ObjectId!.Value;
@@ -140,42 +151,76 @@ internal sealed class MachinistPolicy
             || FrameQuery.OwnedStatusRemaining(frame, target, MachinistJobFacts.WildfireStatus) > 0;
         var wildfire = FrameQuery.Action(frame, MachinistActions.Wildfire.Key);
         var wildfireReady = burst && Ready(wildfire, MachinistActions.Wildfire);
+        var wildfireSoon = wildfire is { Availability: Availability.Available, IsUnlocked: true,
+            ResolvedId: MachinistJobFacts.Wildfire, CooldownRemainingMs: > 0 and <= WildfireHeatReserveMs };
         // 野火快转好时，付费超荷若会花掉下轮需要的 50 热量，就把它留给野火。
         var reserveHeat = burst && !freeHeat && gauge is { Heat: < 2 * MachinistJobFacts.HeatCost }
-            && wildfire is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: MachinistJobFacts.Wildfire,
-                CooldownRemainingMs: > 0 and <= WildfireHeatReserveMs };
+            && wildfireSoon;
+        var poolForWildfire = burst && !overheated && !wildfireUp && !freeHeat && !fullMetal && wildfireSoon;
         var nextGcdMs = window.GcdRemainingMs ?? MachinistJobFacts.BaseGcdMs;
         var hasToolNext = aoeHits >= MachinistJobFacts.AoeMinimumTargets
             ? PickAoeTool(frame, level, aoeHits, nextGcdMs) is not null
             : ToolReadyBy(frame, nextGcdMs);
+        // 五发短 GCD 会占满 7.5 秒；从下一发战技开始计算，不能只看当前插槽前的工具状态。
+        var heatDeadlineMs = nextGcdMs + HeatSequenceMs
+            + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
+        var hasToolDuringHeat = Unlocked(frame, MachinistActions.HeatShot)
+            && (aoeHits >= MachinistJobFacts.AoeMinimumTargets
+                ? PickAoeTool(frame, level, aoeHits, heatDeadlineMs) is not null
+                : ToolReadyBy(frame, heatDeadlineMs));
+        // 野火可把一层钻头留作第六发，但不能把空气锚、飞锯和掘地预备压到过热之后。
+        var hasFixedToolDuringHeat = ReadyBy(frame, MachinistActions.Anchor, heatDeadlineMs)
+                && (aoeHits < MachinistJobFacts.AoeMinimumTargets
+                    || FrameQuery.Action(frame, MachinistActions.Anchor.Key)?.ResolvedId == MachinistJobFacts.AirAnchor)
+            || ReadyBy(frame, MachinistActions.ChainSaw, heatDeadlineMs)
+            || HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady) && ReadyBy(frame, MachinistActions.Excavator, heatDeadlineMs);
+        var comboDuringHeat = aoeHits < MachinistJobFacts.AoeMinimumTargets && ComboExpiresBy(frame, heatDeadlineMs);
         var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled);
+        var first = FrameQuery.Action(frame, MachinistActions.Gauss.Key);
+        var second = FrameQuery.Action(frame, MachinistActions.Ricochet.Key);
+        var usesHeatShot = Unlocked(frame, MachinistActions.HeatShot)
+            && (aoeHits < MachinistJobFacts.AoeMinimumTargets || !MachinistAoe.PreferCrossbow(frame, level, aoeHits));
+        var needsChargeDrain = usesHeatShot && (Ready(first, MachinistActions.Gauss) && first?.CurrentCharges > 1
+            || Ready(second, MachinistActions.Ricochet) && second?.CurrentCharges > 1);
 
-        if (burst && gauge is { IsOverheated: false } && !freeHeat && !fullMetal && Ready(frame, MachinistActions.Barrel))
+        // 野火一经确认，下一格必须接超荷；不能让刚退场的人偶或其他能力技拆开这对插入。
+        if (canHeat && wildfireUp)
+            return Self(MachinistActions.Hypercharge);
+
+        if (burst && !freeHeat && !fullMetal && Ready(frame, MachinistActions.Barrel))
             return Self(MachinistActions.Barrel);
+
+        // 先于野火召唤，给人偶进场时间；平稳段允许电能涨到 100，只有下一发会溢出时才提前花掉。
+        if (gauge is { IsRobotActive: false, Battery: >= MachinistJobFacts.RobotMinimumBattery } robot
+            && Ready(frame, MachinistActions.Robot)
+            && (robot.Battery == MachinistJobFacts.GaugeMax
+                || robot.Battery + NextBatteryGain(frame, nextGcdMs) > MachinistJobFacts.GaugeMax
+                || burst && (freeHeat || fullMetal || wildfireReady || wildfireUp)))
+            return Self(MachinistActions.Robot);
 
         // 先给野火上状态，再开超荷。留足时间让五次烈焰弹和下一发战技命中同一个目标。
         var pairsThisGcd = window.RemainingWeaveCapacity >= 2;
-        if (canHeat && wildfireReady && !wildfireUp && !fullMetal && !reassembled
+        if (canHeat && wildfireReady && !wildfireUp && !fullMetal && !reassembled && !comboDuringHeat && !hasFixedToolDuringHeat
             && (pairsThisGcd || window.SecondHalfOpen))
             return IntentBuild.Ogcd(MachinistActions.Wildfire.Key);
-        if (canHeat && (wildfireUp || !wildfireReady && !reserveHeat && !fullMetal && !reassembled
-            && (highHeat || !hasToolNext)))
+        if (canHeat && !wildfireReady && !reserveHeat && !fullMetal && !reassembled
+            && !hasToolNext && !hasToolDuringHeat && !comboDuringHeat && !needsChargeDrain)
             return Self(MachinistActions.Hypercharge);
 
-        if (gauge is { IsRobotActive: false } robot && Ready(frame, MachinistActions.Robot)
-            && (robot.Battery >= MachinistJobFacts.GaugeMax - MachinistJobFacts.ToolBattery
-                || (robot.Battery >= MachinistJobFacts.RobotMinimumBattery && wildfireUp)))
-            return Self(MachinistActions.Robot);
-
-        if (burst && !overheated && !reassembled && Ready(frame, MachinistActions.Reassemble)
+        var reassemble = FrameQuery.Action(frame, MachinistActions.Reassemble.Key);
+        var holdReassemble = poolForWildfire && reassemble is
+            { CurrentCharges: 1, MaximumCharges: > 1, NextChargeRemainingMs: { } nextReassembleMs }
+            && nextReassembleMs > wildfire?.CooldownRemainingMs;
+        if (burst && !overheated && !reassembled && Ready(reassemble, MachinistActions.Reassemble)
+            && frame.Header.SampledAtMs >= _countdownReassembleHoldUntilMs
             && (aoeHits < MachinistJobFacts.AoeMinimumTargets || !fullMetal)
+            && !holdReassemble
             && ReassembleTargetReady(frame, level, nextGcdMs, hasToolNext, aoeHits))
             return Self(MachinistActions.Reassemble);
 
-        var first = FrameQuery.Action(frame, MachinistActions.Gauss.Key);
-        var second = FrameQuery.Action(frame, MachinistActions.Ricochet.Key);
-        var firstReady = Ready(first, MachinistActions.Gauss);
-        var secondReady = Ready(second, MachinistActions.Ricochet);
+        // 临近野火保留各一层能力技，超过一层仍照常花掉，给自然复唱和过热回转留位置。
+        var firstReady = Ready(first, MachinistActions.Gauss) && (!poolForWildfire || first?.CurrentCharges is not 1);
+        var secondReady = Ready(second, MachinistActions.Ricochet) && (!poolForWildfire || second?.CurrentCharges is not 1);
         if (firstReady && (!secondReady || CompareCharge(first!.Value, second!.Value) >= 0))
             return IntentBuild.Ogcd(MachinistActions.Gauss.Key);
         return secondReady ? IntentBuild.Ogcd(MachinistActions.Ricochet.Key) : ResolverResult.NoDecision;
@@ -186,7 +231,16 @@ internal sealed class MachinistPolicy
         ResetCombo();
         _wildfireTarget = null;
         _wildfireUntilMs = 0;
+        _countdownReassembleHoldUntilMs = 0;
     }
+
+    public bool CanPreparePull(ICombatFrame frame)
+        => TryReadAttackContext(frame, out _) && Unlocked(frame, MachinistActions.Reassemble)
+            && frame.JobGauge?.Machinist is not { IsOverheated: true }
+            && !HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist);
+
+    public void BeginCountdownPull(ICombatFrame frame)
+        => _countdownReassembleHoldUntilMs = frame.Header.SampledAtMs + 2 * NormalGcdMs(frame);
 
     private static bool EndsCombo(uint action) => action is MachinistJobFacts.CleanShot or MachinistJobFacts.HeatedCleanShot
         or MachinistJobFacts.SpreadShot or MachinistJobFacts.Scattergun;
@@ -209,6 +263,21 @@ internal sealed class MachinistPolicy
                 when Unlocked(frame, MachinistActions.Clean) => MachinistActions.Clean,
             _ => MachinistActions.Split,
         };
+    }
+
+    private bool ComboExpiresBy(ICombatFrame frame, long deadlineMs)
+        => _lastCombo != 0 && _comboUntilMs > frame.Header.SampledAtMs + (frame.ExecutionWindow.GcdRemainingMs ?? 0)
+            && _comboUntilMs <= frame.Header.SampledAtMs + deadlineMs;
+
+    private static long NormalGcdMs(ICombatFrame frame)
+        => Math.Max(MachinistJobFacts.BaseGcdMs, frame.ExecutionWindow.GcdDurationMs ?? 0);
+
+    private int NextBatteryGain(ICombatFrame frame, long deadlineMs)
+    {
+        if (ReadyBy(frame, MachinistActions.Anchor, deadlineMs) || ReadyBy(frame, MachinistActions.ChainSaw, deadlineMs)
+            || HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady) && ReadyBy(frame, MachinistActions.Excavator, deadlineMs))
+            return MachinistJobFacts.ToolBattery;
+        return Filler(frame, deadlineMs) == MachinistActions.Clean ? MachinistJobFacts.ComboBattery : 0;
     }
 
     // 宿主已检查职业与玩家可行动状态；选招只需本包支持的等级/模式，以及当前攻击目标的事实。
@@ -237,7 +306,7 @@ internal sealed class MachinistPolicy
             + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
     }
 
-    private static int AoeHits(ICombatFrame frame, IResolverContext context)
+    private static int AoeHits(ICombatFrame frame, ICallbackContext context)
         => context.ReadBool(MachinistSettings.Aoe) && Unlocked(frame, MachinistActions.Spread)
             ? MachinistAoe.ConeHits(frame) : 0;
 
@@ -247,7 +316,9 @@ internal sealed class MachinistPolicy
             return PickAoeTool(frame, level, aoeHits);
 
         var drillReady = Ready(frame, MachinistActions.Drill);
-        // 热弹的威力低于钻头；升级为空气锚以后回到原有工具优先级。
+        // 空气锚先开启 40 秒复唱并获取电能；未升级的热弹仍排在钻头之后。
+        if (anchorReady && level >= MachinistJobFacts.AirAnchorLevel)
+            return MachinistActions.Anchor;
         if (drillReady && (level < MachinistJobFacts.AirAnchorLevel
             || FrameQuery.Action(frame, MachinistActions.Drill.Key)?.CurrentCharges >= 2))
             return MachinistActions.Drill;
@@ -295,6 +366,19 @@ internal sealed class MachinistPolicy
             var nextTool = PickAoeTool(frame, level, aoeHits, deadlineMs);
             return nextTool != MachinistActions.Bioblaster
                 && (nextTool is not null || ReadyBy(frame, MachinistActions.Spread, deadlineMs));
+        }
+
+        if (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.FullMetalMachinist) is { } remainingMs
+            && remainingMs > 0)
+        {
+            if (!CanDeferFullMetal(frame.ExecutionWindow, remainingMs))
+                return false;
+            var toolBeforeFullMetal = ReadyBy(frame, MachinistActions.Anchor, deadlineMs)
+                || ReadyBy(frame, MachinistActions.ChainSaw, deadlineMs)
+                || HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady) && ReadyBy(frame, MachinistActions.Excavator, deadlineMs)
+                || FrameQuery.Action(frame, MachinistActions.Drill.Key)?.CurrentCharges >= 2;
+            if (!toolBeforeFullMetal)
+                return false;
         }
 
         if (level < MachinistJobFacts.AirAnchorLevel && Unlocked(frame, MachinistActions.Drill))

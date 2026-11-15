@@ -28,6 +28,8 @@
 
 Plan/Resolver 在玩家 `InCombat != false`、当前目标 `InCombat == true`、倒计时内、或倒计时归零后的开怪窗口里运行；当前目标由 `FrameQuery.IsCurrentTargetInCombat` 查询，缺失/未知不构成进战信号。`Forced` / utility 不拦，玩家战斗状态 `null` 沿用原有放行语义；激活中的 plan 例外（`combatRelevant || State == Active`）。倒计时里两条决策 lane 照常运行，只接受显式标记 `PrePull` 的动作或 `PlanRequest`；玩家或当前目标进战后不再受预拉限制。开怪窗口只由两种输入打开（倒计时进最后一刻 `PullLeadMs`，或从最后两秒内消失 `PullReacquireMs`），`PullWindowMs` 后自关；中途取消不开窗，换 scope 一起作废。
 
+倒计时归零前、GCD 剩余为 0 时，预备能力技按策略上限开放插槽；提交复检使用同一份预拉窗口。归零后恢复 GCD 优先，GCD 不可读的剩余哨兵仍关闭两条 lane。起手自动启用调度时经 `RestartForOpener` 保留刚激活的 plan；用户手动重新启用仍清除旧激活态。
+
 ## 提交门与 plan 状态
 
 - 提交门只由 `ExecutionWindowGates.Allows` 回答，顺序：关闸 → lane 队列 → 插槽容量 → 插槽时机；plan 用 `min(WeavesThatFit, 3)`，常规用 `AllowedWeaves`。
