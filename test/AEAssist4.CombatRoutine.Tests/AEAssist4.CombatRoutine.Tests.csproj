@@ -39,8 +39,11 @@
       <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
       <Private>true</Private>
     </Reference>
-    <!-- 这里没有 Dalamud.Bindings.ImGui 的引用：热键采样换成 Dalamud 的按键状态之后，
-         本工程没有任何测试源文件直接写 ImGui 类型（以前唯一那个消费者是热键键码域核对）。 -->
+    <!-- 纹理生命周期回归只比较 ImTextureID 的值，不调用需要原生 ImGui context 的函数。 -->
+    <Reference Include="Dalamud.Bindings.ImGui">
+      <HintPath>$(DalamudDevPath)\Dalamud.Bindings.ImGui.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <!-- 坏文案那条链的载体：`LocalizationService.LoadExternalResource` 只认程序集的**清单资源**，

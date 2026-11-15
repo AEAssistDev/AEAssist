@@ -27,6 +27,7 @@ internal static class HotkeyIconResolver
             : binding is { Kind: BindingKind.PriorityRequest } request ? CanonicalIdFor(definition, catalog, request) : 0;
 
     // 图标纹理。顺序：`IconFile` → `IconId` → 动作 id 对应的游戏技能图标。
+    // 返回的共享纹理句柄只在当前绘制帧有效；调用点每次绘制重新解析，不缓存结果。
     internal static ImTextureID? Resolve(IMemApiIcon icons, string? iconFile, uint iconId, uint actionId)
     {
         if (!string.IsNullOrEmpty(iconFile))

@@ -137,9 +137,8 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         session.ApplyOverlayLayout(BuildLayout());
     }
 
-    // 会话换了：重建窗格表与项表，并把每个热键的图标解析一次。**只在换会话时做这些**（声明在
-    // 会话生命周期里不变），不是每帧。项表在这里解析成"能画/不能画 + 有没有图标"，而不是每帧去
-    // `Definition` 里翻。
+    // 会话换了：重建窗格表与项表，只缓存图标声明与动作 id。
+    // 共享纹理句柄只在当前绘制帧有效，由量尺寸和绘制的调用点重新获取。
     private void SyncSession(IRotationUiSession session)
     {
         _hasSession = true;
@@ -155,7 +154,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
             var items = BuildItems(pane, controls, hotkeys);
             if (pane.Kind == OverlayPaneKind.Hotkeys)
                 foreach (var item in items.Values)
-                    ResolveIcon(session, item);
+                    item.ActionId = HotkeyIconResolver.ActionIdFor(session.Definition, session.Catalog, item.IconActionId, item.Binding);
             _panes.Add(new PaneState(pane.Key, pane.TitleKey, items));
         }
 
@@ -305,12 +304,12 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
     // 一个项需要多大。**热键与开关都是同一种格子**（`HotkeyIconSkin`）：图标（没有图标就是标签文字）
     // 加底部一枚角标。量的是**屏幕像素**（`CalcTextSize` 与 `FramePadding` 都在这个坐标系里），
     // 所以 `ImGui.Button(label, size)` 直接收它、不再乘 `GlobalScale`。
-    private static Vector2 MeasureItem(IRotationUiSession session, OverlayItem item)
+    private Vector2 MeasureItem(IRotationUiSession session, OverlayItem item)
     {
         if (item.IsHotkey)
         {
             // 有图标就不写字（图标本身就是标签）；没有图标才退回标签文字。
-            var label = item.IconHandle is null ? LocalizeLabel(item.LabelKey) : null;
+            var label = ResolveIcon(item) is null ? LocalizeLabel(item.LabelKey) : null;
             return HotkeyIconSkin.CellSize(label, HotkeyFormatter.Format(session.ReadHotkey(item.Key).Chord));
         }
 
@@ -370,7 +369,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
     private void DrawToggle(IRotationUiSession session, OverlayItem item, Vector2 cell, double[] accent)
     {
         var on = ReadToggle(session, item);
-        if (_skin.Draw(item.Key, cell, item.IconHandle, LocalizeLabel(item.LabelKey), ToggleBadge(on), enabled: true,
+        if (_skin.Draw(item.Key, cell, null, LocalizeLabel(item.LabelKey), ToggleBadge(on), enabled: true,
                 active: false, troubled: false, face: on ? AccentFace(accent) : null))
             session.SetControl(item.Key, SettingValue.FromBool(!on));
         ShowControlTooltip(item);
@@ -388,16 +387,17 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
             : App.Loc("combat.overlay_toggle_off"); // 关
 
     // 热键：**有图标就画图标**（技能图标或作者声明的 Resources 图片），没有图标就把标签画在角标之上。
-    // 图标来自 `HotkeyIconResolver`（换会话时解析一次）；键位缩写压在底部一条暗底上——图标是主信息，
+    // 图标来自 `HotkeyIconResolver`（每次绘制重新获取）；键位缩写压在底部一条暗底上——图标是主信息，
     // 但"这个键怎么按"不能只藏在 tooltip 里。
     private void DrawHotkey(IRotationUiSession session, OverlayItem item, Vector2 cell)
     {
         var (enabled, chord) = session.ReadHotkey(item.Key);
         // 被禁用的热键画成灰：按下去不会派发任何东西，把它画得和能用的一样就是假信号
         // （与开关那一边的灰是同一个语义，两处说法不同就会让用户去猜差别）。
-        var label = item.IconHandle is null ? LocalizeLabel(item.LabelKey) : null;
+        var icon = ResolveIcon(item);
+        var label = icon is null ? LocalizeLabel(item.LabelKey) : null;
         var active = IsHotkeyActive(item.Key);
-        var pressed = _skin.Draw(item.Key, cell, item.IconHandle, label, HotkeyFormatter.Format(chord), enabled, active,
+        var pressed = _skin.Draw(item.Key, cell, icon, label, HotkeyFormatter.Format(chord), enabled, active,
             troubled: false, face: null, decorate: (min, max) => DrawHotkeyStatus(item, min, max));
 
         if (pressed)
@@ -546,7 +546,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
                 items[key] = hotkey is null
                     ? OverlayItem.Unrenderable(key)
                     // 热键与 `Button` 控件同属"按一下派发一次"；`IsHotkey` 是渲染上的区别（图标 + 键位）。
-                    // binding 留着给 `ResolveIcon` 用：`PriorityRequest` 能从这里反查到动作 id。
+                    // binding 留着给 `SyncSession` 用：`PriorityRequest` 能从这里反查到动作 id。
                     : new OverlayItem(key, OverlayItemRenderKind.Action, hotkey.LabelKey, hotkey.Binding, isHotkey: true)
                     {
                         RepeatDelayMs = hotkey.RepeatDelayMs,
@@ -577,18 +577,14 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         return items;
     }
 
-    // 解析一个热键的图标与它指向的动作。取值顺序与"图标只是展示层"的规则都在
-    // `HotkeyIconResolver`（面板热键页与这里共用一份，两处各写一遍必然写歪一次）。
-    //
-    // 顺带记下动作 id：图标皮肤上的冷却秒数与充能层数都挂在它上面，而它是"声明"的一部分
-    // （同一个热键永远对应同一个动作），所以只在换会话时算一次，不每帧从 binding 反查。
-    private void ResolveIcon(IRotationUiSession session, OverlayItem item)
+    // 每次使用前重新借当前帧的纹理，不把句柄放进跨帧存在的项表。
+    // 动作 id 是声明的一部分，已在换会话时解析；图标暂时不可用则退回文字。
+    internal ImTextureID? ResolveIcon(OverlayItem item)
     {
         if (!item.IsHotkey || !item.Renderable)
-            return;
+            return null;
 
-        item.ActionId = HotkeyIconResolver.ActionIdFor(session.Definition, session.Catalog, item.IconActionId, item.Binding);
-        item.IconHandle = HotkeyIconResolver.Resolve(_icons, item.IconFile, item.IconId, item.ActionId);
+        return HotkeyIconResolver.Resolve(_icons, item.IconFile, item.IconId, item.ActionId);
     }
 
     private static UiControl? FindControl(IReadOnlyList<UiControl> controls, string key)
@@ -646,13 +642,12 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
         // 热键的长按重复声明，只用于 tooltip 的说明文字（渲染侧不实现重复，那是会话的语义）。
         public int RepeatDelayMs { get; init; }
         public int RepeatIntervalMs { get; init; }
-        // 图标声明（换会话时抄自热键声明）与解析出来的纹理句柄（解析失败为 null = 画文本）。
+        // 图标声明（换会话时抄自热键声明）；纹理句柄不跨绘制帧保存。
         public string? IconFile { get; init; }
         public uint IconId { get; init; }
         // 作者直接声明的动作 id（绑 `Mutation` / `Command` 的热键没有 `PriorityRequest` 可反查，
         // 这是它们唯一能指定"我代表哪个技能"的入口）。
         public uint IconActionId { get; init; }
-        public ImTextureID? IconHandle { get; set; }
         // 这个热键指向的动作规范 id（`PriorityRequest` 才有；命令 / 写设置是 0）。图标皮肤读它取
         // 冷却与充能——没有动作的热键显示冷却就成了编出来的信息。
         public uint ActionId { get; set; }

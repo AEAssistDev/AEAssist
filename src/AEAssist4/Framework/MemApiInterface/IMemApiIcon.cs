@@ -5,11 +5,11 @@ namespace AEAssist4.Framework.MemApi;
 
 public interface IMemApiIcon
 {
-    /// <summary>获取技能图标纹理</summary>
+    /// <summary>获取当前绘制帧的技能图标纹理；不可用返回 false/null，wrap 与句柄均不得跨帧缓存或释放。</summary>
     bool GetActionTexture(uint spellId, out IDalamudTextureWrap? textureWrap);
-    /// <summary>获取指定 ID 图标纹理</summary>
+    /// <summary>获取当前绘制帧的指定 ID 图标纹理；不可用返回 false/null，wrap 与句柄均不得跨帧缓存或释放。</summary>
     bool GetIconTexture(int iconId, out IDalamudTextureWrap? textureWrap, bool hq = true);
-    /// <summary>尝试按路径获取纹理</summary>
+    /// <summary>尝试按路径获取当前绘制帧的纹理；不可用返回 false/null，wrap 与句柄均不得跨帧缓存或释放。</summary>
     bool TryGetTexture(string path, out IDalamudTextureWrap? textureWrap);
     /// <summary>根据职业 ID 获取职业图标 ID</summary>
     uint GetJobIconIdByJob(byte jobId);

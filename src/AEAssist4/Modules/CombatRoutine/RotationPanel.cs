@@ -38,10 +38,6 @@ internal sealed class RotationPanel
     private bool _resetDefaultsPending;
     // 热键页上一帧有没有被画过。录制状态靠它判活：见 `TickHotkeyRecording`。
     private bool _hotkeyPageSeen;
-    // 热键页的图标：只在换会话时解析一次（声明在会话生命周期里不变）。
-    private readonly Dictionary<string, ImTextureID?> _hotkeyTiles = new(StringComparer.Ordinal);
-    private bool _hotkeyTilesSynced;
-    private PackageSessionKey _hotkeyTilesSession;
 
     public RotationPanel(ICombatRoutineService combatRoutine, RotationManager rotationManager,
         IBindingDispatcher bindingDispatcher, Configuration configuration,
@@ -341,8 +337,6 @@ internal sealed class RotationPanel
         UiLayout.Divider();
         UiText.Label(App.Loc("combat.rotation_hotkeys")); // 热键
 
-        SyncHotkeyTiles(ui);
-
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var available = ImGui.GetContentRegionAvail().X;
         var cursor = 0f;
@@ -353,7 +347,7 @@ internal sealed class RotationPanel
                 && string.Equals(recordingFor, hotkey.Key, StringComparison.Ordinal);
             var (enabled, chord) = ui.ReadHotkey(hotkey.Key);
             // 有图标就不写字（图标本身就是标签）；没有图标才退回标题文字。
-            var icon = _hotkeyTiles.TryGetValue(hotkey.Key, out var resolved) ? resolved : null;
+            var icon = ResolveHotkeyIcon(ui, hotkey);
             var label = icon is null ? App.Loc(hotkey.LabelKey) : null; // 热键标题（由 ACR 声明）
             // 录制中角标只写一个省略号：此刻"按什么键"还没有答案，写旧键位会让人以为已经改好了。
             var badge = recording ? HotkeyRecordingBadge : HotkeyFormatter.Format(chord);
@@ -433,20 +427,12 @@ internal sealed class RotationPanel
         UiTooltip.ForLast(text);
     }
 
-    // 热键页的图标与"这条热键代表哪个技能"：只在会话变化时解析一次（与浮层同一条规则）。
-    // 图标解析顺序只有 `HotkeyIconResolver` 一份，两处各写一遍必然写歪一次。
-    private void SyncHotkeyTiles(IRotationUiSession ui)
+    // 共享纹理的 wrap 与句柄只保证当前绘制帧有效，不能按会话缓存。
+    // 每次绘制重新取图，也让尚未加载完的图标在后续帧恢复，而不是永久退回文字。
+    internal ImTextureID? ResolveHotkeyIcon(IRotationUiSession ui, RotationHotkey hotkey)
     {
-        if (_hotkeyTilesSynced && ui.SessionKey == _hotkeyTilesSession)
-            return;
-        _hotkeyTilesSynced = true;
-        _hotkeyTilesSession = ui.SessionKey;
-        _hotkeyTiles.Clear();
-        foreach (var hotkey in ui.Definition.Hotkeys)
-        {
-            var actionId = HotkeyIconResolver.ActionIdFor(ui.Definition, ui.Catalog, hotkey.IconActionId, hotkey.Binding);
-            _hotkeyTiles[hotkey.Key] = HotkeyIconResolver.Resolve(_icons, hotkey.IconFile, hotkey.IconId, actionId);
-        }
+        var actionId = HotkeyIconResolver.ActionIdFor(ui.Definition, ui.Catalog, hotkey.IconActionId, hotkey.Binding);
+        return HotkeyIconResolver.Resolve(_icons, hotkey.IconFile, hotkey.IconId, actionId);
     }
 
     // 每帧由模块的 `Update` 调一次（与窗口开没开、当前停在哪个页签都无关）：热键页上一帧没有被画过，

@@ -34,13 +34,6 @@ internal sealed class HotkeyIconSkin
     private static readonly Vector4 InactivePressed = new(0.30f, 0.30f, 0.30f, 1f);
 
     private readonly IMemApiIcon _icons;
-    // 取不到也只试一次：纹理服务有缓存，但每帧每格都排队去要一遍没有收益。
-    private bool _framesResolved;
-    private ImTextureID? _frame;
-    private ImTextureID? _frameDisabled;
-    private ImTextureID? _frameActive;
-    private bool _chargesResolved;
-    private readonly ImTextureID?[] _charges = new ImTextureID?[4];
 
     public HotkeyIconSkin(IMemApiIcon icons) => _icons = icons;
 
@@ -107,8 +100,7 @@ internal sealed class HotkeyIconSkin
                 Vector2.Zero, Vector2.One, 0xFFFFFFFFu);
 
             // ② 边框：按下高亮优先于"正常/禁用"——按下去那一刻要立刻有反馈。
-            EnsureFrames();
-            var frame = active ? _frameActive : enabled ? _frame : _frameDisabled;
+            var frame = Frame(enabled, active);
             if (frame is { } frameHandle)
                 drawList.AddImage(frameHandle, iconMin, iconMax);
         }
@@ -151,34 +143,18 @@ internal sealed class HotkeyIconSkin
     // 充能层数的小 pip（多充能技能才有）。取不到返回 null，调用点就不画。
     internal ImTextureID? ChargePip(int charges)
     {
-        if (charges < 0 || charges >= _charges.Length)
+        if (charges < 0 || charges > 3)
             return null;
-        EnsureCharges();
-        return _charges[charges];
+        return Load($"Charge{charges}.png");
     }
 
     // 角标那一条占的高度。角标为空时是 0——录制中的格子只显示提示语，没有角标。
     private static float BadgeStrip(string badge)
         => badge.Length == 0 ? 0f : KeyCap.Size(badge).Y + ImGuiHelpers.GlobalScale;
 
-    private void EnsureFrames()
-    {
-        if (_framesResolved)
-            return;
-        _framesResolved = true;
-        _frame = Load(FrameFile);
-        _frameDisabled = Load(DisabledFrameFile);
-        _frameActive = Load(ActiveFrameFile);
-    }
-
-    private void EnsureCharges()
-    {
-        if (_chargesResolved)
-            return;
-        _chargesResolved = true;
-        for (var index = 0; index < _charges.Length; index++)
-            _charges[index] = Load($"Charge{index}.png");
-    }
+    // 每次绘制只取当前需要的边框。共享纹理由服务缓存，借出的句柄不能跨帧保留。
+    internal ImTextureID? Frame(bool enabled, bool active)
+        => Load(active ? ActiveFrameFile : enabled ? FrameFile : DisabledFrameFile);
 
     private ImTextureID? Load(string fileName)
     {

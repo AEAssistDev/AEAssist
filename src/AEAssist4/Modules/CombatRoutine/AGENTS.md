@@ -64,6 +64,7 @@
 - 渲染器不直接写会话：值类走 `SetSetting` / `SetControl`，按钮类走 `IBindingDispatcher.Dispatch`，两条路都校验并落盘排队。
 - `Freeze` 是每个新字段的抄写网（`UiControl.DescriptionKey` / `SectionKey`、`RotationUi.Presets` / `Panes`、`RotationHotkey.IconFile` / `IconId` / `IconActionId`），漏一行就"界面永远看不到它"。
 - 图标解析只有一份：`Ui/HotkeyIconResolver`（`IconFile` → `IconId` → `IconActionId` → 绑定反查的 `CanonicalId`），面板热键页与浮层热键窗格都走它；格子外观只有一份：`Framework/Windows/HotkeyIconSkin`。
+- 图标声明与动作 id 可以按会话缓存；`IMemApiIcon` 借出的 wrap 与句柄只在当前绘制帧有效，图标、边框与充能贴图都必须在使用前重新获取，取不到时下一帧继续尝试。
 - 说明性文字只走 tooltip，不常驻：`UiTooltip.ForLast`。键位角标走 `HotkeyFormatter.Format`（缩写 `C`/`S`/`A`），tooltip 里写全称走 `Describe`。
 
 ## 验证
