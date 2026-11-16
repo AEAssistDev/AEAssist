@@ -7,7 +7,7 @@
   "target_selector.keep_current_target": "当前有目标时不切换",
   "target_selector.priority": "选敌优先级",
   "target_selector.range": "选敌距离（雅尔姆）",
-  "target_selector.help": "启用后，战斗内外均按所选优先级自动选敌。手动切换后会短暂保留目标，开怪倒计时期间不会切换。",
+  "target_selector.help": "启用后，战斗内外均按所选优先级自动选敌。副本战斗中，支持联动的 ACR 会按群攻收益优化目标；当前有目标时不切换仍优先生效。手动切换后会短暂保留目标，开怪倒计时期间不会切换。",
   "target_selector.nearest": "离自己最近",
   "target_selector.highest_max_hp": "最大生命值最高",
   "target_selector.lowest_max_hp": "最大生命值最低",

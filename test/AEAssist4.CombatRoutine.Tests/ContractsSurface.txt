@@ -297,6 +297,68 @@ class AEAssist4.CombatRoutine.Contracts.AoeShapeExtensions
   method System.Boolean Contains<TShape>(TShape shape, System.Numerics.Vector3 point)
   method System.Boolean Contains<TShape>(TShape shape, in AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)
   method System.Boolean TryDistance<TShape>(TShape shape, in AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity, out System.Single distanceYalms)
+struct AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate
+  ctor(AEAssist4.CombatRoutine.Contracts.EntitySnapshot Entity, System.Double PriorityScore)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate left, AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate left, AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.EntitySnapshot Entity, out System.Double PriorityScore)
+  property AEAssist4.CombatRoutine.Contracts.EntitySnapshot Entity { get; set; }
+  property System.Double PriorityScore { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.AoeTargetDamage
+  ctor(System.Double PrimaryPotency, System.Double SecondaryPotency, System.UInt32 DotStatusId, System.Int64 DotDurationMs, System.Int64 DotTickMs, System.Double DotPotency)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeTargetDamage other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeTargetDamage left, AEAssist4.CombatRoutine.Contracts.AoeTargetDamage right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeTargetDamage left, AEAssist4.CombatRoutine.Contracts.AoeTargetDamage right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Double PrimaryPotency, out System.Double SecondaryPotency, out System.UInt32 DotStatusId, out System.Int64 DotDurationMs, out System.Int64 DotTickMs, out System.Double DotPotency)
+  property System.Double DotPotency { get; set; }
+  property System.Double PrimaryPotency { get; set; }
+  property System.Double SecondaryPotency { get; set; }
+  property System.Int64 DotDurationMs { get; set; }
+  property System.Int64 DotTickMs { get; set; }
+  property System.UInt32 DotStatusId { get; set; }
+class AEAssist4.CombatRoutine.Contracts.AoeTargetingCallback
+  ctor(System.Object object, System.IntPtr method)
+  method AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision EndInvoke(System.IAsyncResult result)
+  method AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision Invoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.ICallbackContext context, AEAssist4.CombatRoutine.Contracts.AoeTargetingContext targets)
+  method System.IAsyncResult BeginInvoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.ICallbackContext context, AEAssist4.CombatRoutine.Contracts.AoeTargetingContext targets, System.AsyncCallback callback, System.Object object)
+struct AEAssist4.CombatRoutine.Contracts.AoeTargetingContext
+  ctor(System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate> Candidates, System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Enemies, System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> ExcludedEnemies, System.UInt64? CurrentTargetObjectId)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeTargetingContext other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeTargetingContext left, AEAssist4.CombatRoutine.Contracts.AoeTargetingContext right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeTargetingContext left, AEAssist4.CombatRoutine.Contracts.AoeTargetingContext right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate> Candidates, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Enemies, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> ExcludedEnemies, out System.UInt64? CurrentTargetObjectId)
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate> Candidates { get; set; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Enemies { get; set; }
+  property System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> ExcludedEnemies { get; set; }
+  property System.UInt64? CurrentTargetObjectId { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision
+  ctor(System.UInt64 ObjectId, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, System.Double EstimatedPotency, System.Int32 HitCount)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision left, AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision left, AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.UInt64 ObjectId, out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, out System.Double EstimatedPotency, out System.Int32 HitCount)
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision None { get; }
+  property System.Boolean IsValid { get; }
+  property System.Double EstimatedPotency { get; set; }
+  property System.Int32 HitCount { get; set; }
+  property System.UInt64 ObjectId { get; set; }
+class AEAssist4.CombatRoutine.Contracts.AoeTargetingQuery
+  method AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision Score<TFrame, TShape>(in TFrame frame, in AEAssist4.CombatRoutine.Contracts.AoeTargetingContext targets, in AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate primary, AEAssist4.CombatRoutine.Contracts.ActionCatalogKey actionKey, in TShape shape, in AEAssist4.CombatRoutine.Contracts.AoeTargetDamage damage)
+  method System.Boolean IsBetter(in AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision candidate, in AEAssist4.CombatRoutine.Contracts.AoeTargetCandidate target, in AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision incumbent, System.Double incumbentPriority, System.UInt64? currentTargetObjectId)
 enum AEAssist4.CombatRoutine.Contracts.AstrologianCard
   enum None = 0
   enum Balance = 1
@@ -1751,6 +1813,7 @@ struct AEAssist4.CombatRoutine.Contracts.ResolverResult
   property AEAssist4.CombatRoutine.Contracts.ResolverResult StopLane { get; }
 class AEAssist4.CombatRoutine.Contracts.Rotation
   method AEAssist4.CombatRoutine.Contracts.Rotation ActionCatalog(AEAssist4.CombatRoutine.Contracts.ActionCatalog catalog)
+  method AEAssist4.CombatRoutine.Contracts.Rotation AoeTargeting(AEAssist4.CombatRoutine.Contracts.AoeTargetingCallback callback)
   method AEAssist4.CombatRoutine.Contracts.Rotation Command(AEAssist4.CombatRoutine.Contracts.NamedCommandCallback handler)
   method AEAssist4.CombatRoutine.Contracts.Rotation Create()
   method AEAssist4.CombatRoutine.Contracts.Rotation CustomUi(AEAssist4.CombatRoutine.Contracts.ICustomUiTab[] tabs)

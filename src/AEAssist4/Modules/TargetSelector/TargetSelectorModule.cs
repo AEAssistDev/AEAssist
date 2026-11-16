@@ -33,7 +33,7 @@ internal sealed class TargetSelectorModule(Configuration configuration, IDalamud
         }
 
         UiLayout.Spacer();
-        UiText.Wrapped(App.Loc("target_selector.help")); // 启用后，战斗内外均按所选优先级自动选敌。手动切换后会短暂保留目标，开怪倒计时期间不会切换。
+        UiText.Wrapped(App.Loc("target_selector.help")); // 按优先级自动选敌；副本战斗中联动支持的 ACR 优化群攻收益，保留目标设置与手动宽限期仍有效。
         if (changed)
             configuration.Save(pluginInterface);
     }

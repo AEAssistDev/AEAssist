@@ -16,6 +16,7 @@ public sealed class Rotation
     private LifecycleNoticeCallback? _onExit;
     private LifecycleUpdateCallback? _onUpdate;
     private ExecutionEventCallback? _events;
+    private AoeTargetingCallback? _aoeTargeting;
     private Action? _dispose;
     private ActionCatalog? _catalog;
     private IReadOnlyList<ICustomUiTab>? _customUiTabs;
@@ -93,6 +94,8 @@ public sealed class Rotation
     public Rotation OnUpdate(LifecycleUpdateCallback callback) { SetOnce(ref _onUpdate, callback, nameof(OnUpdate)); return this; }
     /// <summary>设置执行事件回调。</summary>
     public Rotation Events(ExecutionEventCallback callback) { SetOnce(ref _events, callback, nameof(Events)); return this; }
+    /// <summary>声明只读群攻目标评估；宿主在副本战斗中按需调用，不支持时沿用通用优先级。</summary>
+    public Rotation AoeTargeting(AoeTargetingCallback callback) { SetOnce(ref _aoeTargeting, callback, nameof(AoeTargeting)); return this; }
     /// <summary>设置释放回调。</summary>
     public Rotation OnDispose(Action callback) { SetOnce(ref _dispose, callback, nameof(OnDispose)); return this; }
     /// <summary>声明自定义 ImGui tab 集合。每个 tab 必须有非空唯一的 TabNameKey。宿主在 Standard 页面之后渲染。</summary>
@@ -127,7 +130,10 @@ public sealed class Rotation
         var customTabs = Array.AsReadOnly((_customUiTabs ?? []).ToArray());
         var facts = Array.AsReadOnly((_facts ?? []).ToArray());
         _frozen = true;
-        return new(resolvers, new Dictionary<string, ResolverCallback>(_resolverHandlers, StringComparer.Ordinal), _ui, plans, commands, new Dictionary<string, NamedCommandCallback>(_commandHandlers, StringComparer.Ordinal), _onEnter, _onExit, _onUpdate, _events, _dispose, _catalog ?? Contracts.ActionCatalog.Empty, customTabs, facts);
+        return new(resolvers, new Dictionary<string, ResolverCallback>(_resolverHandlers, StringComparer.Ordinal), _ui, plans, commands, new Dictionary<string, NamedCommandCallback>(_commandHandlers, StringComparer.Ordinal), _onEnter, _onExit, _onUpdate, _events, _dispose, _catalog ?? Contracts.ActionCatalog.Empty, customTabs, facts)
+        {
+            AoeTargeting = _aoeTargeting
+        };
     }
 
     private static void ValidateCrossReferences(RotationUi? ui, IReadOnlyList<Command> commands)
@@ -162,7 +168,7 @@ public sealed class Rotation
         }
     }
 
-    internal void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _dispose = null; _customUiTabs = null; }
+    internal void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _aoeTargeting = null; _dispose = null; _customUiTabs = null; }
     private static bool InvalidKeys(IEnumerable<string> keys) { var values = keys.ToArray(); return values.Any(string.IsNullOrWhiteSpace) || values.Distinct(StringComparer.Ordinal).Count() != values.Length; }
     /// <summary>从 handler 方法名派生诊断名；编译器生成名回退为 fallback（如 "Gcd#3"）。</summary>
     private static string DeriveDiagnosticName(string? methodName, string fallback) =>
@@ -190,6 +196,7 @@ internal sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolve
     /// <summary>每帧回调；未声明时为 null。</summary>
     internal LifecycleUpdateCallback? Update { get; private set; } = onUpdate;
     internal ExecutionEventCallback? Events { get; private set; } = events;
+    internal AoeTargetingCallback? AoeTargeting { get; set; }
     internal Action? Dispose { get; private set; } = dispose;
     internal ActionCatalog ActionCatalog { get; } = catalog;
     /// <summary>自定义 ImGui tab 集合；可能为空。</summary>
@@ -201,7 +208,7 @@ internal sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolve
         // 清空全部委托根，确保 collectible ALC 可回收。resolver/command handler 表、plan callback 与 custom UI tab 一并清。
         ResolverHandlers.Clear(); CommandHandlers.Clear();
         foreach (var plan in Plans) plan.ClearCallback();
-        Enter = null; Exit = null; Update = null; Events = null; Dispose = null;
+        Enter = null; Exit = null; Update = null; Events = null; AoeTargeting = null; Dispose = null;
         CustomUiTabs = [];
     }}
 

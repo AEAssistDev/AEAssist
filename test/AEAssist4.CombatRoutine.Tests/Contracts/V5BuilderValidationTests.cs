@@ -8,6 +8,21 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class V5BuilderValidationTests
 {
     [Fact]
+    public void AoeTargetingIsOptionalSingleRegistrationAndClearedWithOtherDelegates()
+    {
+        var builder = Rotation.Create().Resolver(ResolverLane.Always, (_, _) => ResolverResult.NoDecision);
+        AoeTargetingCallback callback = (_, _, _) => default;
+        builder.AoeTargeting(callback);
+        Assert.Throws<InvalidOperationException>(() => builder.AoeTargeting(callback));
+        var frozen = builder.Freeze();
+        Assert.Same(callback, frozen.AoeTargeting);
+        Assert.Throws<InvalidOperationException>(() => builder.AoeTargeting(callback));
+        frozen.ClearDelegates();
+        Assert.Null(frozen.AoeTargeting);
+        Assert.Null(Rotation.Create().Resolver(ResolverLane.Always, (_, _) => ResolverResult.NoDecision).Freeze().AoeTargeting);
+    }
+
+    [Fact]
     public void PlanDefinitionWithoutCallbackIsRejectedAtFreeze()
     {
         var plan = PlanDefinition.Create("plan", PlanKind.Sequence, PlanActivationPolicy.Explicit)

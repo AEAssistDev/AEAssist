@@ -12,7 +12,7 @@
 - `Localization/` — i18n 引擎 `ILocalization` / `LocalizationService`。
 - `Log/` — `CoreLogger` 与五个限流门控。
 - `MemApi/` — 适配器；`MemApiInterface/` — 接口与 DTO，共用命名空间，见 `MemApi/AGENTS.md`。
-- `Modules/` — `IModule` / `IModuleStartup` / `ModuleManager` / `ModuleInfo`，以及完整帧发布后调用的 `ICombatFrameTargetSelector`。
+- `Modules/` — `IModule` / `IModuleStartup` / `ModuleManager` / `ModuleInfo`，以及完整帧发布后调用的 `ICombatFrameTargetSelector`、活动 ACR 的只读群攻建议接口 `IAoeTargetingProvider`。
 - `Services/` — `Clock`、`IComputeClock`、`FrameworkDispatcher`、`TimerManager`、`PotionItemResolver`。`Clock` 同时实现 `IClock`（环境时基，模拟器会整体替换）与 `IComputeClock`（计算耗时，永不被替换）；两者在 `AddCore` 里手工映射到同一实例，因为 `[Service(typeof(X))]` 只能表达一个服务类型。任何"给搜索算预算"的代码必须依赖 `IComputeClock`——依赖 `IClock` 会在模拟器里退化成"时间不走"（`PlanDeadline` 永不到期，且没有任何读数报警）。
 - `Windows/` — 窗口壳、`IWindowHost`、`RotationOverlayRenderer`、`OverlayGrid`。
 

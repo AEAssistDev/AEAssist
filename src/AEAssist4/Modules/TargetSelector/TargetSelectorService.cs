@@ -22,7 +22,10 @@ internal sealed class TargetSelectorService(
     private long _nextEvaluationAtMs;
     private long _preserveCurrentUntilMs;
 
-    public bool TrySelectTarget(in CombatFrame frame, out ulong selectedObjectId)
+    public bool TrySelectTarget(in CombatFrame frame, out ulong selectedObjectId) =>
+        TrySelectTarget(frame, null, 0, out selectedObjectId);
+
+    public bool TrySelectTarget(in CombatFrame frame, IAoeTargetingProvider? aoe, long epoch, out ulong selectedObjectId)
     {
         selectedObjectId = 0;
         if (configuration.TargetSelector is not { Enabled: true } settings
@@ -56,7 +59,7 @@ internal sealed class TargetSelectorService(
             return false;
 
         _nextEvaluationAtMs = now + EvaluationIntervalMs;
-        if (_ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs) is not { } candidate
+        if (_ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs, aoe, epoch) is not { } candidate
             || !targets.TrySetHostileTarget(candidate.ObjectId, candidate.DataId, current))
             return false;
 

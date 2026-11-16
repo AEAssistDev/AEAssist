@@ -24,7 +24,9 @@ public enum PackageCallbackKind
     /// <summary>执行事件回调。</summary>
     ExecutionEvent,
     /// <summary>释放回调。</summary>
-    Dispose
+    Dispose,
+    /// <summary>只读群攻目标评估。</summary>
+    AoeTargeting
 }
 
 // 全局唯一的回调单元 id。

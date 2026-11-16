@@ -425,7 +425,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // 回归网 `PlayerOccupancyGateTests`。
         var occupied = _auras.IsPlayerOccupied();
         if (!isDead && !betweenAreas && !occupied && _targetSelector is { } selector)
-            ApplyTargetSelection(selector, ref frame);
+            ApplyTargetSelection(selector, ref frame, state);
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
         // 这个总闸今天完全静默：没启用、玩家死了、过场中、被占住，四种情况在日志里长得一模一样（都是什么都没发生）。
         // 把判决和它的四个输入一起记下来，"为什么整个循环不动"就不用猜了。
@@ -525,11 +525,21 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _probe.ObserveFrame(_execution.LastFrame, ProbeRotationSettings);
     }
 
-    private void ApplyTargetSelection(ICombatFrameTargetSelector selector, ref CombatFrame frame)
+    private void ApplyTargetSelection(ICombatFrameTargetSelector selector, ref CombatFrame frame, ExecutionHostState state)
     {
         try
         {
-            if (!selector.TrySelectTarget(frame, out var objectId))
+            var provider = IsEnabled && !IsPaused && !IsStopped && _execution.PlanState != PlanState.Active
+                ? _rotation?.Rotation : null;
+            var targetingFrame = frame with
+            {
+                ExecutionWindow = _execution.LastWindow with
+                {
+                    GcdRemainingMs = (long)state.GcdRemainingMs,
+                    GcdDurationMs = (long)state.GcdDurationMs
+                }
+            };
+            if (!selector.TrySelectTarget(targetingFrame, provider, _execution.Epoch, out var objectId))
                 return;
 
             frame = frame with

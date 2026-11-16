@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework.Modules;
 using AEAssist4.TargetSelector;
 using Xunit;
 
@@ -9,6 +10,65 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 直接用发布帧的候选事实验证通用排序、准入和副本优先级。
 public sealed class EnemyTargetRankerTests
 {
+    [Fact]
+    public void AoeProviderReceivesOnlyTheHighestDutyCandidatesAndCannotReintroduceExcludedTargets()
+    {
+        var frame = Frame([Enemy(11, 1), Enemy(12, 5), Enemy(13, 7), Enemy(14, 6), Enemy(15, 40)], 11, 12, 13, 14, 15);
+        frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
+        var provider = new AoeProvider(13);
+        var ranker = new EnemyTargetRanker([new Rule(70, 12, 10), new Rule(70, 13, 10), new Rule(70, 14, null)]);
+        Assert.Equal(13UL, ranker.Pick(frame, new(), false, provider, 42)?.ObjectId);
+        Assert.Equal(new ulong[] { 12, 13 }, provider.CandidateIds);
+        Assert.Equal(new ulong[] { 11, 12, 13, 15 }, provider.EnemyIds); // 超出主目标距离的实体仍可用于范围覆盖。
+        Assert.Equal(new ulong[] { 14 }, provider.ExcludedIds);
+        Assert.Equal(42, provider.Epoch);
+        provider.Target = 14;
+        Assert.Equal(12UL, ranker.Pick(frame, new(), false, provider)?.ObjectId);
+        provider.Target = 11;
+        Assert.Equal(12UL, ranker.Pick(frame, new(), false, provider)?.ObjectId);
+        provider.Target = 999;
+        Assert.Equal(12UL, ranker.Pick(frame, new(), false, provider)?.ObjectId);
+    }
+
+    [Theory]
+    [InlineData(false, DutyState.InProgress)]
+    [InlineData(true, DutyState.None)]
+    public void AoeProviderDoesNotRunOutsideAnActiveDutyBattle(bool combat, DutyState duty)
+    {
+        var frame = Frame([Enemy(11, 1), Enemy(12, 5)], 11, 12);
+        frame = frame with { Encounter = frame.Encounter with { InCombat = combat, DutyState = duty } };
+        var provider = new AoeProvider(12);
+        Assert.Equal(11UL, new EnemyTargetRanker([]).Pick(frame, new(), false, provider)?.ObjectId);
+        Assert.Equal(0, provider.Calls);
+    }
+
+    [Fact]
+    public void AoeAdviceKeepsItsCurrentBestTargetButManualHoldSkipsTheCallback()
+    {
+        var frame = Frame([Enemy(11, 1), Enemy(12, 5)], 11, 12);
+        frame = frame with { CurrentTarget = new(12), Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
+        var provider = new AoeProvider(12);
+        var ranker = new EnemyTargetRanker([]);
+        Assert.Null(ranker.Pick(frame, new(), false, provider));
+        Assert.Equal(1, provider.Calls);
+        provider.Target = 11;
+        Assert.Null(ranker.Pick(frame, new(), true, provider));
+        Assert.Equal(1, provider.Calls);
+        provider.Target = 0;
+        Assert.Equal(11UL, ranker.Pick(frame, new(), false, provider)?.ObjectId);
+    }
+
+    [Fact]
+    public void AoeCapacityOverflowFallsBackWithoutScoringATruncatedWorld()
+    {
+        var enemies = Enumerable.Range(11, 257).Select(id => Enemy((ulong)id, 5)).ToArray();
+        var frame = Frame(enemies, enemies.Select(e => e.ObjectId).ToArray());
+        frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
+        var provider = new AoeProvider(12);
+        Assert.Equal(11UL, new EnemyTargetRanker([]).Pick(frame, new(), false, provider)?.ObjectId);
+        Assert.Equal(0, provider.Calls);
+    }
+
     [Theory]
     [InlineData(TargetSelectorPriority.Nearest, 11UL)]
     [InlineData(TargetSelectorPriority.HighestMaxHp, 12UL)]
@@ -143,5 +203,25 @@ public sealed class EnemyTargetRankerTests
     private sealed record Rule(uint TerritoryId, uint DataId, int? Result) : IDutyTargetRule
     {
         public int? GetPriority(in CombatFrame frame, in EntitySnapshot candidate) => candidate.DataId == DataId ? Result : 0;
+    }
+
+    // 记录回调边界上的借用数据，单元测试只保存值的副本。
+    private sealed class AoeProvider(ulong target) : IAoeTargetingProvider
+    {
+        public ulong Target { get; set; } = target;
+        public int Calls { get; private set; }
+        public long Epoch { get; private set; }
+        public ulong[] CandidateIds { get; private set; } = [];
+        public ulong[] EnemyIds { get; private set; } = [];
+        public ulong[] ExcludedIds { get; private set; } = [];
+        public AoeTargetingDecision SelectAoeTarget(in CombatFrame frame, AoeTargetingContext targets, long epoch)
+        {
+            Calls++;
+            Epoch = epoch;
+            CandidateIds = targets.Candidates.ToArray().Select(e => e.Entity.ObjectId).ToArray();
+            EnemyIds = targets.Enemies.ToArray().Select(e => e.ObjectId).ToArray();
+            ExcludedIds = targets.ExcludedEnemies.ToArray().Select(e => e.ObjectId).ToArray();
+            return new(Target, new("test.aoe"), 300, 3);
+        }
     }
 }

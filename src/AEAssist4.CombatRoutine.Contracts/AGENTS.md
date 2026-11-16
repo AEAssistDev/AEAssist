@@ -8,9 +8,9 @@
 - `Callback/` — `Contexts.cs`：callback 期上下文 `ICallbackContext` / `IResolverContext` / `INamedCommandContext` / `ICustomUiTabContext`，以及 `ICustomUiTab`、`INamedValueSink`、`ResolverCallback`。
 - `CombatFrame/` — 一帧的纯值：`CombatFrame`、`ICombatFrame`、`FrameQuery`、`FrameIndex`、`Availability`、`ActionState`、`ExecutionHistory`、`PriorityRequest`、`Events`、`Encounter`、`HeaderAndSnapshots`、`TargetMemory`。
 - `CombatFrame/JobGauge/` — 量谱：`JobGaugeKind`（22 个战斗职业，含青魔）、`JobGaugePayload`、21 个 `XxxGauge` 类型（一职业一文件一类型）。
-- `Rotation/` — `Rotation` builder、`RotationFacts`、`RotationMetadata`、`RotationValues`、`RotationPlanValues`、`IntentBuild`。
+- `Rotation/` — `Rotation` builder、`RotationFacts`、`RotationMetadata`、`RotationValues`、`RotationPlanValues`、`IntentBuild`；`AoeTargeting.cs` 提供群攻候选、借用上下文、威力模型、决策与可选回调。
 - `Plan/` — `Plans.cs`：`PlanDefinition` 与步骤/激活策略纯值。
-- `Geometry/` — `Geometry`、`AoeShapes`（`AoeCircle`/`AoeCone`/`AoeRect`）、`AoeShapeExtensions`。角度一律用游戏约定：朝向 `f` 对应 `(sin f, 0, cos f)`，即 `Atan2(d.X, d.Z)`。
+- `Geometry/` — `Geometry`、`AoeShapes`（`AoeCircle`/`AoeCone`/`AoeRect`）、`AoeShapeExtensions`、`AoeTargetingQuery`（预过滤目标的衰减与持续伤害增量评分）。角度一律用游戏约定：朝向 `f` 对应 `(sin f, 0, cos f)`，即 `Atan2(d.X, d.Z)`。
 - `Hosting/` — `ICombatRoutineHostAbilities` 能力门面：`Services`（`ICombatRoutineHostServices.Get<T>()`，未注册或类型身份不一致返回 null）、`Commands`、`Ipc`、`Chat`、`Log`；委托 `ChatCommandHandler`、`IpcMessageHandler`。
 - `Timeline/` — 时间轴的数据面与查询面：纯值 `TimelineSchedule`、`TimelineSegment`、`TimelineTarget`、`TimelineBurstWindow`、`TimelineDotBlacklistEntry`、窗口/角色/模式枚举，只读门面 `ICombatTimeline`，解析器 `TimelineScheduleReader`（`schedule` 段 → `TimelineSchedule`，格式错误一律 `FormatException`），以及通用查询基类 `CombatTimeline`（窗口 / 目标表 / DoT 黑名单 / 爆发窗 / 战斗总长；`PlayerDead` 在构造时折算成 `ActionLocked`）。职业包以 `BardTimeline : CombatTimeline` 加自己的查询。**这里不读文件、不读帧、不绑定 live actor**，也不认识 Core 的触发器树。
 - `Timing/` — `ICombatRoutineClock`：宿主提供的亚帧单调时钟（微秒）。只服务"这次搜索还能花多久"这类**帧内预算**，不替代 `Header.SampledAtMs` 当"现在是什么时候"。

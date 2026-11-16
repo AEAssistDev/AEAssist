@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Modules;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -28,8 +29,9 @@ public readonly record struct LifecycleNoticeResult(
 // 的调用边界被隔离成 `InvocationResult.Fault`，实现方把它翻译成 `LifecycleNoticeResult`。
 // 调用方（`RotationManager.SelectRotation` / `InvokeLifecycle`）因此只消费结果、不再包 try/catch——
 // 留一个"理论上可能抛"的 catch 就是留一条永不执行的失败路径。
-public interface IRotationCallbackHost : IDisposable
+public interface IRotationCallbackHost : IDisposable, IAoeTargetingProvider
 {
+    AoeTargetingDecision IAoeTargetingProvider.SelectAoeTarget(in CombatFrame frame, AoeTargetingContext targets, long epoch) => default;
     string Name { get; }
     string Author { get; }
     IReadOnlyList<JobId> SupportedJobs => [];

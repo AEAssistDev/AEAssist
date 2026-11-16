@@ -24,6 +24,87 @@ public sealed class MachinistCombatRunTests
     private const string RotationKey = PackageFolder + "::ai.mch";
     private static readonly uint[] ComboActions = [SplitShot, SlugShot, CleanShot, HeatedSplitShot, HeatedSlugShot, HeatedCleanShot];
 
+    [Theory]
+    [InlineData(true, true, false, SpreadShot, 11UL)]
+    [InlineData(true, false, false, SplitShot, 10UL)]
+    [InlineData(true, true, true, SplitShot, 10UL)]
+    [InlineData(false, true, false, SplitShot, 10UL)]
+    public void DutyTargetingFindsTheConePackAndRespectsBothMasterAndAcrOptions(
+        bool targeting, bool aoe, bool keep, uint firstGcd, ulong target)
+    {
+        var trace = Run(1_000, enableBurst: false, level: 18, enableAoe: aoe, prepare: world =>
+        {
+            world.SetHeader(70, 1);
+            world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress });
+            world.SetEntities([PlayerEntity(), EnemyEntity(10, new(-6, 0, 0)), EnemyEntity(11, new(0, 0, 8)),
+                EnemyEntity(12, new(3, 0, 9)), EnemyEntity(13, new(-3, 0, 9))]);
+            world.PutOnRecast(SplitShot, BaseGcdMs);
+            world.PutOnRecast(HotShot, 0);
+        }, targeting: settings => { settings.Enabled = targeting; settings.KeepCurrentTarget = keep; },
+        inspect: world =>
+        {
+            Assert.Equal(target, world.CurrentTargetObjectId);
+            Assert.Equal(target, App.Resolve<ICombatRoutineService>().Snapshot.LastFrame.CurrentTarget.ObjectId);
+        });
+        Assert.Equal(firstGcd, trace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
+    }
+
+    [Fact]
+    public void DutyTargetingCentersFullMetalOnTheMiddleOfThePack()
+    {
+        ulong? actualTarget = null;
+        var trace = Run(1_000, enableBurst: false, prepare: world =>
+        {
+            world.SetHeader(70, 1);
+            world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress });
+            world.SetEntities([PlayerEntity(), EnemyEntity(10, new(0, 0, 3)), EnemyEntity(11, new(8, 0, 10)),
+                EnemyEntity(12, new(12, 0, 10)), EnemyEntity(13, new(16, 0, 10))]);
+            var player = world.Player.ObjectId;
+            world.SetStatuses([new StatusSnapshot(player, FullMetalMachinist, player, 20_000, 1)]);
+            world.PutOnRecast(SplitShot, BaseGcdMs);
+            foreach (var action in new[] { AirAnchor, Drill, ChainSaw }) world.PutOnRecast(action, 0);
+        }, targeting: settings => settings.Enabled = true,
+        onAction: (world, action) => { if (action == FullMetalField) actualTarget = world.CurrentTargetObjectId; });
+        Assert.Equal(FullMetalField, trace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
+        Assert.Equal(12UL, actualTarget);
+    }
+
+    [Fact]
+    public void DutyTargetingKeepsTheUpcomingConeTargetWhileTheGcdIsCoolingDown()
+    {
+        var trace = Run(3_000, enableBurst: false, level: 18, prepare: world =>
+        {
+            world.SetHeader(70, 1);
+            world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress });
+            world.SetEntities([PlayerEntity(), EnemyEntity(10, new(-6, 0, 0)), EnemyEntity(11, new(0, 0, 8)),
+                EnemyEntity(12, new(3, 0, 9)), EnemyEntity(13, new(-3, 0, 9))]);
+            world.PutOnRecast(HotShot, 0);
+        }, targeting: settings => settings.Enabled = true, onFrame: (world, elapsed) =>
+        {
+            if (elapsed is >= 100 and < 2_400) Assert.Equal(11UL, world.CurrentTargetObjectId);
+        });
+        Assert.Equal(SpreadShot, trace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
+    }
+
+    [Fact]
+    public void DutyTargetingAimsChainSawAlongTheLinePack()
+    {
+        ulong? actualTarget = null;
+        var trace = Run(1_000, enableBurst: false, prepare: world =>
+        {
+            world.SetHeader(70, 1);
+            world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress });
+            world.SetEntities([PlayerEntity(), EnemyEntity(10, new(-6, 0, 0)), EnemyEntity(11, new(0, 0, 8)),
+                EnemyEntity(12, new(0.5f, 0, 12)), EnemyEntity(13, new(-0.5f, 0, 16))]);
+            world.PutOnRecast(SplitShot, BaseGcdMs);
+            world.PutOnRecast(AirAnchor, 0);
+            world.PutOnRecast(Drill, 0);
+        }, targeting: settings => settings.Enabled = true,
+        onAction: (world, action) => { if (action == ChainSaw) actualTarget = world.CurrentTargetObjectId; });
+        Assert.Equal(ChainSaw, trace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
+        Assert.Equal(11UL, actualTarget);
+    }
+
     [Fact]
     public void CountdownPreparesOneReassembleAndOpensAtZeroWithTheSecondInBurst()
     {
@@ -895,7 +976,8 @@ public sealed class MachinistCombatRunTests
         int durationMs, bool enableBurst, byte level = MaxLevel, bool hasGauge = true,
         Action<SimulatedCombatWorld>? prepare = null, bool enableAoe = true,
         Action<SimulatedCombatWorld, int>? onFrame = null, Action<SimulatedCombatWorld>? inspect = null,
-        RecordingPluginLog? probeLog = null, int stepMs = 100)
+        RecordingPluginLog? probeLog = null, int stepMs = 100, Action<TargetSelectorSettings>? targeting = null,
+        Action<SimulatedCombatWorld, uint>? onAction = null)
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
@@ -928,6 +1010,9 @@ public sealed class MachinistCombatRunTests
         Assert.True(ui.SetControl("aoe", SettingValue.FromBool(enableAoe)));
         ui.PublishFrame();
         Assert.Equal(enableBurst, ui.ContractSettings["burst"].Bool);
+        var targetSettings = App.Resolve<Configuration>().TargetSelector;
+        targetSettings.Enabled = false;
+        targeting?.Invoke(targetSettings);
         combat.IsEnabled = true;
 
         var trace = new List<(long, uint, SimulatedActionKind)>();
@@ -968,6 +1053,7 @@ public sealed class MachinistCombatRunTests
             var actionId = world.LastSuccessfulActionId;
             Assert.True(world.IsDeclared(actionId, out var kind));
             trace.Add((world.MonotonicTimeMs, actionId, kind));
+            onAction?.Invoke(world, actionId);
         }
     }
 

@@ -27,6 +27,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     private readonly IReadOnlyList<ResolverRegistration> _resolverRegistrations;
     private readonly RotationFactStore _facts;
     private bool _faulted;
+    private readonly FrameView _targetingFrame = new();
     private string? _faultDetail;
 
     public PackageRotationProxy(PackageInvocationRegistry registry, PackageSessionKey sessionKey, RotationMetadata metadata, PackageCallbackMap callbacks, RotationFactStore facts)
@@ -66,6 +67,25 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.Resolve, callback => ((ResolverCallback)callback)(frame, context));
         Observe(result);
         return result.Succeeded ? result.Value : ResolverResult.NoDecision;
+    }
+
+    public AoeTargetingDecision SelectAoeTarget(in CombatFrame frame, AoeTargetingContext targets, long epoch)
+    {
+        if (Faulted || _callbacks.AoeTargeting is not { } id)
+            return default;
+        _targetingFrame.Update(frame);
+        try
+        {
+            var context = new ResolverContext(epoch, Invocation(InvocationKind.Resolver, "aoe-targeting"), SettingsValues);
+            var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.AoeTargeting,
+                callback => ((AoeTargetingCallback)callback)(_targetingFrame, context, targets));
+            Observe(result);
+            return result.Succeeded ? result.Value : default;
+        }
+        finally
+        {
+            _targetingFrame.Update(default);
+        }
     }
 
     public NamedCommandResult InvokeNamedCommand(ICombatFrame frame, string commandName, long epoch)
@@ -176,6 +196,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 /// </summary>
 public sealed class PackageCallbackMap
 {
+    public CallbackId? AoeTargeting { get; init; }
     public required Dictionary<string, CallbackId> Resolvers { get; init; }
     public required Dictionary<string, CallbackId> Commands { get; init; }
     public required Dictionary<string, CallbackId> Plans { get; init; }

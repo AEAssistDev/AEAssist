@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework.Modules;
 
 namespace AEAssist4.TargetSelector;
 
@@ -13,8 +14,12 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
     // 与生产帧分区容量一致：不会为了给敌人补齐血量而逐个线扫实体快照。
     private readonly HashSet<ulong> _listed = new(64);
     private readonly HashSet<ulong> _blocked = new(16);
+    private readonly EntitySnapshot[] _enemies = new EntitySnapshot[256];
+    private readonly EntitySnapshot[] _excluded = new EntitySnapshot[256];
+    private readonly AoeTargetCandidate[] _candidates = new AoeTargetCandidate[256];
 
-    public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent)
+    public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent,
+        IAoeTargetingProvider? aoe = null, long epoch = 0)
     {
         var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat) == true;
         var enemyList = frame.EnemyList;
@@ -40,6 +45,11 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
         double bestScore = 0;
         var priority = settings.Priority;
         var range = settings.RangeYalms;
+        var enemyCount = 0;
+        var excludedCount = 0;
+        var candidateCount = 0;
+        var canUseAoe = aoe is not null && frame.Encounter is { InCombat: true, DutyState: DutyState.InProgress };
+        long candidateDutyPriority = long.MinValue;
         for (var i = 0; i < entities.Length; i++)
         {
             ref readonly var entity = ref entities[i];
@@ -53,20 +63,40 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             if (id == current && (!hostile || (preserveCurrent && alive)))
                 return null;
 
-            if (!hostile || !alive || _blocked.Contains(id))
+            if (!hostile || !alive)
                 continue;
-            if (settings.ExcludeTrainingDummies && entity.IsDummy == true)
+            if (_blocked.Contains(id)
+                || settings.ExcludeTrainingDummies && entity.IsDummy == true
+                || (restrictToList ? !_listed.Contains(id) : inCombat && entity.InCombat != true)
+                || !TryGetDutyPriority(rules, frame, entity, out var dutyPriority))
+            {
+                if (canUseAoe && excludedCount < _excluded.Length)
+                    _excluded[excludedCount++] = entity;
+                else
+                    canUseAoe = false;
                 continue;
-            if (restrictToList ? !_listed.Contains(id) : inCombat && entity.InCombat != true)
-                continue;
+            }
+            if (canUseAoe && enemyCount < _enemies.Length)
+                _enemies[enemyCount++] = entity;
+            else
+                canUseAoe = false;
             if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not { } distance
                 || !float.IsFinite(distance) || distance > range)
                 continue;
 
-            if (!TryGetDutyPriority(rules, frame, entity, out var dutyPriority))
-                continue;
-
             var score = Score(priority, entity, distance);
+            if (canUseAoe && dutyPriority > candidateDutyPriority)
+            {
+                candidateDutyPriority = dutyPriority;
+                candidateCount = 0;
+            }
+            if (canUseAoe && dutyPriority == candidateDutyPriority)
+            {
+                if (candidateCount < _candidates.Length)
+                    _candidates[candidateCount++] = new(entity, score);
+                else
+                    canUseAoe = false;
+            }
             if (bestIndex >= 0 && !Beats(id, dutyPriority, score, entities[bestIndex].ObjectId, bestDutyPriority, bestScore, current))
                 continue;
             bestIndex = i;
@@ -74,6 +104,16 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             bestScore = score;
         }
 
+        if (canUseAoe && candidateCount > 1 && enemyCount > 1)
+        {
+            var context = new AoeTargetingContext(_candidates.AsMemory(0, candidateCount), _enemies.AsMemory(0, enemyCount),
+                _excluded.AsMemory(0, excludedCount), frame.CurrentTarget.ObjectId);
+            var decision = aoe!.SelectAoeTarget(frame, context, epoch);
+            if (decision.IsValid)
+                for (var i = 0; i < candidateCount; i++)
+                    if (_candidates[i].Entity.ObjectId == decision.ObjectId)
+                        return decision.ObjectId == current ? null : _candidates[i].Entity;
+        }
         return bestIndex >= 0 && entities[bestIndex].ObjectId != current ? entities[bestIndex] : null;
     }
 

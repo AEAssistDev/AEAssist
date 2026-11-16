@@ -23,9 +23,11 @@ public sealed class MachinistPackageEntry : IRoutinePackage
 
         var policy = new MachinistPolicy();
         var opener = new MachinistOpener(policy);
+        var targeting = new MachinistTargeting(policy);
         return Rotation.Create()
             .ActionCatalog(MachinistActions.Catalog)
             .Ui(MachinistSettings.Ui)
+            .AoeTargeting(targeting.Select)
             .Plans([opener.Build()])
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, context) => policy.Observe(frame, context.ExecutionEpoch))

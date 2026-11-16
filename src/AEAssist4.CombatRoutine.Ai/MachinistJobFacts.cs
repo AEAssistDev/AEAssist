@@ -108,6 +108,8 @@ public static class MachinistJobFacts
     public const float WeaponRangeYalms = 25f;
     public const float AoeRangeYalms = 12f;
     public const float AbilityAoeRadiusYalms = 5f;
+    public const float ChainSawHalfWidthYalms = 2f;
+    public const float ToolSplashMultiplier = 0.75f;
     public const float ChargeShotSplashMultiplier = 0.7f;
     public const float AoeHalfAngleRadians = MathF.PI / 4;
     public const int AoeMinimumTargets = 3;
