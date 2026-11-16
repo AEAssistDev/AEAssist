@@ -47,6 +47,7 @@
 - 帧上的敌对列表只从 `UIState.Instance()->Hater` 读（32 槽，每槽只有 `EntityId` 与 `Enmity`）：**没有** `IsTargetable`/距离/血量，所以"这个目标现在能不能打"要回到帧实体分区与 `CheckActionRange` 判。不要用 `AgentHUD` 的 `CurrentTargetId`/`HudPartyMemberEnmity`——那是队友仇恨条 HUD，不是敌方列表。
 - 它是 `ICombatFrameSnapshotSource` 的成员（`SupportsEnemyList` + `TryCopyEnemyList`），不是新开接口：替身要能转发，放新接口就会绕开 `SimulatorEnvironment` 的三张表。
 - 地址读不到/未登录的语义与其它分区一致：不支持报 `Unavailable`，支持但这一帧失败返回 false → 发布器整帧跳过，绝不发一份"敌人数量为零"的可信帧。
+- `MemApiTarget.TrySetHostileTarget` 只按候选的 EntityId 查询一个实时对象，复核 BaseId、敌对性、存活和可选状态，并要求当前硬目标仍与采样一致。写入后读回确认。
 
 ## 射程、充能、读条
 

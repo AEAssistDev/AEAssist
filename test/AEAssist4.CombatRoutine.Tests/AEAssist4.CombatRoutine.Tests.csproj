@@ -54,6 +54,7 @@
          资源会被搬到 satellite 里去（实测主程序集的清单资源是空的，`GetManifestResourceNames()`
          一个都没有）。关掉文化推断 + 显式写死逻辑资源名，它才真的落在主程序集里，
          并且以 `LoadExternalResource` 匹配的 `.loc.zh-cn.json` 收尾。 -->
+    <EmbeddedResource Include="Assets\windurst-alexander-adds.json" />
     <EmbeddedResource Include="Assets\broken.loc.zh-cn.json" WithCulture="false"
                       LogicalName="AEAssist4.CombatRoutine.Tests.Assets.broken.loc.zh-cn.json" />
   </ItemGroup>

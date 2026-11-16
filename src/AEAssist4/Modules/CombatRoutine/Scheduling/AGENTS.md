@@ -9,7 +9,7 @@
 - `PriorityRequestFacade` / `ResolverLaneRunner` — 请求队列、命令名、utility；lane 扫描与异常隔离。
 - `IActionExecutionHost` / `ExecutionHostState` / `FrozenSubmission`（`ActionExecutionHost.cs`）— `Freeze` / `ValidateLive` / `Request`；窗口不在 `ValidateLive` 的职责里。
 - `CombatRoutineFrameCoordinator` — 唯一生产 Update owner（优先级 5）：每帧 `ProcessFrameRequests()` → `ProcessFrame(...)`，首帧 `ReloadAll()`。
-- `CombatRoutineService` — `ProcessFrame`：重入保护 → 热键采样 → 帧发布 → `RunFrame` → `ExecuteFrame`；之后有"opener 激活即自动启用"。
+- `CombatRoutineService` — `ProcessFrame`：重入保护 → 热键采样 → 帧发布 → `RunFrame`（目标选择模块、时间轴）→ `ExecuteFrame`；之后有"opener 激活即自动启用"。
 - `ExecutionWindowGates` — `Allows` 由提交与优先级共用；`ValidateLive` 刻意收不到 `ExecutionWindow`。
 - `AttemptLedger` — attempt ledger：GCD 预留有两条释放路径（attempt 转移、周期翻页），另认复唱转好停住 200ms（`GcdQueueMissGraceMs`）；`Summarize` 两半都按当前 GCD 周期过滤。
 - `PriorityRequestQueue` / `PlanStateMachine` / `ResolverDirectory` — 选择顺序 lane 升序 → priority 降序 → FIFO → id；`ActivePlan` 纯值、不持有 `CombatScheduler`；`Ensure` 按 lane 稳定排序，声明序即优先级。

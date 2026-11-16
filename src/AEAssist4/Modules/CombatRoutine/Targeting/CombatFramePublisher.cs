@@ -22,6 +22,9 @@ public interface ICombatFrameSnapshotSource
     bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries, Span<ActionStateSnapshot> destination, out int count) { count = 0; return false; }
     bool TryReadUserTargetObservation(out UserTargetObservation observation) { observation = default; return false; }
 
+    // 宿主已读回确认的硬目标切换；从硬目标推断手动选择的来源应随之更新观察基线。
+    void OnProgrammaticTargetSelected(ulong objectId) { }
+
     // 敌对列表分区（游戏"敌人列表"）。默认**不支持**：帧上会报 Unavailable，列表相关的规则不生效——
     // 读不到整张表与"表里没有敌人"是两件事，前者不许伪装成后者。
     bool SupportsEnemyList => false;

@@ -561,7 +561,7 @@ public sealed class SimulatedObjectLayerTests
     // ── 辅助 ────────────────────────────────────────────────────────
 
     private static MemApiTarget RealTargets(SimulatedCombatWorld world) =>
-        new(new MockTargetManager(world), new MockObjectTable(world), new MockTargetFacts(world));
+        new(new MockTargetManager(world), new MockObjectTable(world), new MockTargetFacts(world), RealCombat(world));
 
     private static SimulatedCombatWorld Rotated(SimulatedCombatWorld world, float rotation)
     {

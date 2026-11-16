@@ -44,6 +44,7 @@
 
 - [ai-acr/README.md](ai-acr/README.md) — AI 诗人 ACR 的索引：范围、判据归属、估值、调参、目标/时间轴、恢复、验证、性能、负结果、开发流程与效果评估（单一职责文档集）。
 - [architecture.md](architecture.md) — 三条接入路径、DI 组合根、每帧管线、游戏数据访问层。
+- [target-selector.md](target-selector.md) — 自动选敌设置、候选来源与副本规则接入。
 - [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 发布门禁命令与 CI、ACR 支持范围。
 - [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式。
 - [combat-routine-performance.md](combat-routine-performance.md) — 性能基线与复现路径。

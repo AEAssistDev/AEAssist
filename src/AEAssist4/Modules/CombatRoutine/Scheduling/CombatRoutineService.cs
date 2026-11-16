@@ -4,6 +4,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Modules;
 using Dalamud.Plugin;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
@@ -32,6 +33,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly CombatFramePublisher _frames;
     private readonly ICombatFrameSnapshotSource _source;
+    private readonly ICombatFrameTargetSelector? _targetSelector;
     private readonly EncounterTimelineLoader _timelineLoader;
     // ACR 可读的当前时间轴快照。写入只在这里；ACR 经 ICombatTimeline 读到同一份对象。
     private readonly CombatTimelineService? _timelineSnapshot;
@@ -84,6 +86,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private LogPeriodicGate _gaugeAnomalyRateGate;
     private LogChangeGate _pipelineFaultGate;
     private LogPeriodicGate _pipelineFaultRateGate;
+    private LogPeriodicGate _targetSelectorFaultGate;
     private LogChangeGate _executionGate;
     private LogChangeGate _actionNotUsableGate;
     private LogChangeGate _itemNotUsableGate;
@@ -107,7 +110,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         IDalamudPluginInterface pluginInterface,
         EncounterTimelineLoader timelineLoader,
         CombatTimelineService? timelineSnapshot,
-        IWorldProbe probe)
+        IWorldProbe probe,
+        ICombatFrameTargetSelector? targetSelector = null)
     {
         _actions = actions;
         _auras = auras;
@@ -115,6 +119,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _source = source;
+        _targetSelector = targetSelector;
         _timelineLoader = timelineLoader;
         _timelineSnapshot = timelineSnapshot;
         _probe = probe;
@@ -419,6 +424,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // 旧框架 `SpellHelper.IsPlayerOccupied` 管着同一批状态，判据在 `MemApiAura.IsPlayerOccupied`，
         // 回归网 `PlayerOccupancyGateTests`。
         var occupied = _auras.IsPlayerOccupied();
+        if (!isDead && !betweenAreas && !occupied && _targetSelector is { } selector)
+            ApplyTargetSelection(selector, ref frame);
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
         // 这个总闸今天完全静默：没启用、玩家死了、过场中、被占住，四种情况在日志里长得一模一样（都是什么都没发生）。
         // 把判决和它的四个输入一起记下来，"为什么整个循环不动"就不用猜了。
@@ -516,6 +523,28 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // 后者的 `ExecutionWindow` 还是默认值，GCD/插槽字段会全是 `-`。它自带异常隔离，
         // 不会把异常带出 RunFrame（那会让这一帧被记成跳帧）。
         _probe.ObserveFrame(_execution.LastFrame, ProbeRotationSettings);
+    }
+
+    private void ApplyTargetSelection(ICombatFrameTargetSelector selector, ref CombatFrame frame)
+    {
+        try
+        {
+            if (!selector.TrySelectTarget(frame, out var objectId))
+                return;
+
+            frame = frame with
+            {
+                CurrentTarget = new CurrentTargetSnapshot(objectId),
+                Player = frame.Player with { CurrentTargetObjectId = objectId }
+            };
+            _source.OnProgrammaticTargetSelected(objectId);
+        }
+        catch (Exception exception)
+        {
+            // 副本规则或目标适配器故障不应中断本帧的循环与动作结算。
+            if (_targetSelectorFaultGate.ShouldLog(frame.Header.SampledAtMs, 5_000))
+                CoreLogger.Warning($"Target selector failed: {exception}");
+        }
     }
 
     private IReadOnlyDictionary<string, SettingValue>? ProbeRotationSettings => _rotation?.Rotation.SettingsValues;

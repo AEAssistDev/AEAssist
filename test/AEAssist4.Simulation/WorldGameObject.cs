@@ -23,7 +23,7 @@ namespace AEAssist4.Simulation;
 // "世界推进之后同一个 objectId 的读数跟着变，不需要任何同步步骤"。
 //
 // 世界没有的事实报默认值，不编一个（判据同 `MemApiInterface/AGENTS.md` 约定 7）：位置读不到报
-// `Vector3.Zero`、`StatusFlags` 报 `None`、装饰数据报全零、`Address` 报 0——最后这个尤其要紧：
+// `Vector3.Zero`、装饰数据报全零、`Address` 报 0——最后这个尤其要紧：
 // 0 不是可用的地址，谁拿它去解引用谁就错，撞内存的成员一律走窄口子或被整体替换（见归属表）。
 //
 // 唯一的例外是 `StatusList`：Dalamud 的 `StatusList` 没有公开构造函数（只有 `(nint)` 与 `(void*)` 两个
@@ -93,7 +93,7 @@ public class WorldCharacter(SimulatedCombatWorld world, ulong objectId)
     public byte ShieldPercentage => (byte)Math.Clamp(Read().ShieldPercent, 0u, 100u);
     public byte Level => Read().Level;
     public uint NameId => Read().NameId;
-    public StatusFlags StatusFlags => StatusFlags.None;
+    public StatusFlags StatusFlags => Read().StatusFlags;
     public SeString CompanyTag => SeString.Empty;
 
     // RowRef 的 rowId 是存储字段，脱离 ExcelModule 也能读出正确的行号——所以这里给得出"职业是哪一行"，
@@ -240,7 +240,11 @@ public readonly record struct WorldObjectFacts(
     uint OnlineStatusRowId,
     uint NameId,
     string Name,
-    ulong? CurrentTargetObjectId);
+    ulong? CurrentTargetObjectId)
+{
+    // 从帧中的敌对、战斗标记投影；未建模的其他位为空。
+    public StatusFlags StatusFlags { get; init; }
+}
 
 // 世界 → 对象层字段的唯一一处翻译。
 //
@@ -296,7 +300,10 @@ public static class WorldObjectReader
                 OnlineStatusRowId: 0,
                 NameId: 0,
                 Name: player.Name,
-                CurrentTargetObjectId: world.CurrentTargetObjectId);
+                CurrentTargetObjectId: world.CurrentTargetObjectId)
+            {
+                StatusFlags = world.Encounter.InCombat == true ? StatusFlags.InCombat : StatusFlags.None
+            };
             return true;
         }
 
@@ -327,7 +334,11 @@ public static class WorldObjectReader
                 OnlineStatusRowId: 0,
                 NameId: snapshot.IsDummy == true ? 541u : 0u,
                 Name: entity.Name,
-                CurrentTargetObjectId: snapshot.CurrentTargetObjectId);
+                CurrentTargetObjectId: snapshot.CurrentTargetObjectId)
+            {
+                StatusFlags = (snapshot.IsHostile == true ? StatusFlags.Hostile : StatusFlags.None)
+                            | (snapshot.InCombat == true ? StatusFlags.InCombat : StatusFlags.None)
+            };
             return true;
         }
 

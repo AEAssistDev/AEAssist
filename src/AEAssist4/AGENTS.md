@@ -17,6 +17,7 @@ Core 不实现 `IDalamudPlugin`。宿主与 Core 之间的契约面只有 `IDala
 - `Config/` — 插件配置类、集中常量（`UpdatePriorities` / `ModuleOrder` / `ResourcePaths`）与 i18n 文案 `loc/{lang}.json`；只放配置，不放机制。
 - `Framework/` — 机制层 `AEAssist4.Framework.*`：DI、MemApi、生命周期、窗口、日志、i18n 引擎、诊断。见 `Framework/AGENTS.md` 与 `Framework/MemApi/AGENTS.md`。
 - `Modules/` — 业务模块，目录不参与命名空间：`CombatRoutine/`（ACR 宿主编排，见 `Modules/CombatRoutine/AGENTS.md`）、`Home/`（`HomeModule` + `AuthState`：`Unverified` 画输入框、`Verified` 画通过提示；判据是 `HomeModule.cs` 里的字面量 `"123456"`，对上才写 `Configuration.AuthKey` 并 `Save`）。
+  - `TargetSelector/` — 独立的目标选择页、框架目标切换服务、通用排序、副本规则接口与温达斯亚历山大的绝对防御规则，见 [目标选择器](../../docs/target-selector.md)。
 - `Resources/` — 构建资源（技能图、图标框等），由 csproj `Content` 拷到输出目录。
 
 ## 组合与注册
@@ -41,7 +42,7 @@ Core 不实现 `IDalamudPlugin`。宿主与 Core 之间的契约面只有 `IDala
 
 ## 配置
 
-- `Configuration` 在命名空间 `AEAssist4.Config`（类型名与命名空间末段不同名，规避 CS0118）：`Version`、`AuthKey`、`CombatRoutine`、`DebugRpc`、`Probe`；持久化经 `IPluginConfiguration`。
+- `Configuration` 在命名空间 `AEAssist4.Config`（类型名与命名空间末段不同名，规避 CS0118）：`Version`、`AuthKey`、`CombatRoutine`、`TargetSelector`、`DebugRpc`、`Probe`；持久化经 `IPluginConfiguration`。
 - ACR 的宿主级设置全部进 `CombatRoutineSettings`，不往 `Configuration` 上摊；`DebugRpc` 与 `Probe` 是插件级两段，与 ACR 并列。
 - `PotionStat` 的枚举值就是 `ItemFood.Params[0].BaseParam.RowId`，可直接强转，不改现有值；`PotionChoices` 为 0 或缺失 = 还没选，读取方按 `_configuration.CombatRoutine?.PotionChoices` 容忍缺失段落。
 - `DebugRpcSettings.Enabled` 默认 false、`Port` 默认 27183，不做端口扫描；`ProbeSettings` 默认开，`SampleIntervalMs` 1000、`IncludeStatuses` true。

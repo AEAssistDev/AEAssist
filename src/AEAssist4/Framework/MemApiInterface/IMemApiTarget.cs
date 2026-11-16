@@ -13,6 +13,12 @@ public interface IMemApiTarget
     /// <summary>清除当前目标</summary>
     void ClearTarget();
 
+    /// <summary>
+    /// 在框架线程写入硬目标。当前目标须仍与快照相同，候选须仍是同一存活、可选中的敌人。
+    /// 找不到、条件已变化或设置后读回不符时返回 false。
+    /// </summary>
+    bool TrySetHostileTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId);
+
     // ── 位置计算 ──────────────────────────────────────────────────────
 
     /// <summary>目标前方位置</summary>

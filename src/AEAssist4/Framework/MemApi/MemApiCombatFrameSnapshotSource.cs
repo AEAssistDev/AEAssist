@@ -31,6 +31,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     IClock clock) : ICombatFrameSnapshotSource
 {
     private bool _wasLoggedIn;
+    private uint _territoryId;
     private ulong _runtimeSessionId;
 
     // 帧时间轴的唯一来源。用插件级单调时钟而不是自开机的 Stopwatch：日志与诊断里的 SampledAtMs
@@ -43,9 +44,16 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         {
             _wasLoggedIn = clientState.IsLoggedIn;
             _runtimeSessionId++;
+            _userTargetInitialized = false;
         }
 
-        return new CombatFrameHeader(sampledAtMs, clientState.TerritoryType, _runtimeSessionId);
+        var territoryId = clientState.TerritoryType;
+        if (territoryId != _territoryId)
+        {
+            _territoryId = territoryId;
+            _userTargetInitialized = false;
+        }
+        return new CombatFrameHeader(sampledAtMs, territoryId, _runtimeSessionId);
     }
 
     // `combat.IsMoving()` 报的是 `bool?`：读不到时是 `null`（未知），不会被压成 `false`。
@@ -359,6 +367,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     private bool _userTargetInitialized;
     private ulong _lastUserTargetId;
+
+    public void OnProgrammaticTargetSelected(ulong objectId)
+    {
+        _lastUserTargetId = objectId;
+        _userTargetInitialized = true;
+    }
 
     // 只在玩家**换了**目标时上报一次。每帧都上报"当前目标"就成了当前目标轮询——
     // 宿主为某个动作临时切的目标会被记成"玩家选过的"，之后 LastSelected* 会解析到一个

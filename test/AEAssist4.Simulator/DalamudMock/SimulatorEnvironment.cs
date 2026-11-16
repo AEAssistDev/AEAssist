@@ -76,8 +76,8 @@ public static class SimulatorEnvironment
             "只是一张已经到手的图；`MemApiTexture` 不是注册服务，由 `MemApiTextures` 产出",
             "不适用"),
         new(typeof(IMemApiTarget), AdapterVerdict.RunsRealAfterNarrowPort,
-            "17 个成员里只有 3 处撞墙（`MemApiTarget.cs:138-144`：CanUseActionOn/ShieldPercent 读内存、"
-            + "HasPositional 读 BNpcBase 表），其余 14 个含**全部身位几何**只读服务与标量",
+            "只有 3 处撞墙：CanUseActionOn/ShieldPercent 读内存、HasPositional 读 BNpcBase 表。"
+            + "其余成员（含身位几何与硬目标切换）使用模拟侧的对象表与目标管理器",
             "不适用，三处读取由 ITargetFacts 回答"),
         new(typeof(IMemApiAction), AdapterVerdict.SubstitutedForSimulator,
             "整份适配器有 24 处 `ActionManager.*` 调用，读的是 `RecastDetail*` 这类指针（`MemApiAction.cs:99-102`）",

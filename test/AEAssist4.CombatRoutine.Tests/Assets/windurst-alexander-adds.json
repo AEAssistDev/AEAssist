@@ -1,0 +1,34 @@
+{
+  "encounterId": "f5c20b33f1264443916af9f163a20e41",
+  "territoryId": 1368,
+  "contentId": 1117,
+  "sourceSha256": "f668e712166aedd6863704f04aeaeb26eb0da53c5f54c4d7bd3073c20fd7bf53",
+  "recordingBuildMvid": "7c6280b8-f87c-47f6-9f7a-58a66a8ff2f1",
+  "sourceEventCount": 12947,
+  "partialStart": false,
+  "droppedEvents": 0,
+  "droppedPackets": 0,
+  "invalidPackets": 0,
+  "actors": [
+    { "objectId": 1073751821, "dataId": 19805, "maxHp": 3282069, "position": [12.5, -450, 372.5], "hitboxRadius": 4.005 },
+    { "objectId": 1073751822, "dataId": 19805, "maxHp": 3282069, "position": [-12.5, -450, 372.5], "hitboxRadius": 4.005 },
+    { "objectId": 1073751823, "dataId": 19805, "maxHp": 3282069, "position": [12.5, -450, 347.5], "hitboxRadius": 4.005 },
+    { "objectId": 1073751824, "dataId": 19805, "maxHp": 3282069, "position": [-12.5, -450, 347.5], "hitboxRadius": 4.005 }
+  ],
+  "events": [
+    { "type": "actor_snapshot", "id": 37592, "elapsedMs": 139989, "sourceId": 1073751821, "hp": 3282069, "dead": false },
+    { "type": "actor_snapshot", "id": 37593, "elapsedMs": 139989, "sourceId": 1073751822, "hp": 3282069, "dead": false },
+    { "type": "actor_snapshot", "id": 37594, "elapsedMs": 139989, "sourceId": 1073751823, "hp": 3282069, "dead": false },
+    { "type": "actor_snapshot", "id": 37595, "elapsedMs": 139989, "sourceId": 1073751824, "hp": 3282069, "dead": false },
+    { "type": "status_observed", "id": 38148, "elapsedMs": 148578, "targetId": 1073751711, "statusId": 5376, "remainingTime": 0 },
+    { "type": "status_observed", "id": 38529, "elapsedMs": 158741, "targetId": 1073751823, "statusId": 5377, "remainingTime": 0 },
+    { "type": "status_observed", "id": 38531, "elapsedMs": 158741, "targetId": 1073751824, "statusId": 5377, "remainingTime": 0 },
+    { "type": "actor_snapshot", "id": 38903, "elapsedMs": 168914, "sourceId": 1073751822, "hp": 0, "dead": true },
+    { "type": "status_removed_observed", "id": 38904, "elapsedMs": 168914, "targetId": 1073751824, "statusId": 5377 },
+    { "type": "status_removed_observed", "id": 38909, "elapsedMs": 168914, "targetId": 1073751823, "statusId": 5377 },
+    { "type": "actor_snapshot", "id": 38933, "elapsedMs": 169372, "sourceId": 1073751821, "hp": 0, "dead": true },
+    { "type": "actor_snapshot", "id": 39017, "elapsedMs": 172282, "sourceId": 1073751823, "hp": 0, "dead": true },
+    { "type": "actor_snapshot", "id": 39130, "elapsedMs": 175659, "sourceId": 1073751824, "hp": 0, "dead": true },
+    { "type": "status_removed_observed", "id": 39131, "elapsedMs": 175659, "targetId": 1073751711, "statusId": 5376 }
+  ]
+}

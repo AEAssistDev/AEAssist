@@ -56,7 +56,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 - **顶层**：`App`（静态门面与唯一的每帧入口）、`CoreEntry`（两个 `Initialize` 重载的汇聚点）、`IDalamudHost` / `DalamudServiceHost`（宿主传入的 Dalamud 服务袋）、`Resources/`（随包资源）。
 - **`Config/`**：`Configuration` 与它的 `CombatRoutine` 段、`UpdatePriorities`、i18n 文案（`loc/`）。
 - **`Framework/`**：引擎层，12 个子目录——`Async/`、`Di/`、`Diagnostics/`、`Extension/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`Services/`、`Windows/`。
-- **`Modules/`**：业务模块（`Home/`、`CombatRoutine/`）。目录不参与命名空间。
+- **`Modules/`**：业务模块（`Home/`、`CombatRoutine/`、`TargetSelector/`）。目录不参与命名空间。
 - **Framework 不依赖模块命名空间**：边界测试在 `test/AEAssist4.CombatRoutine.Tests/Hosting/FrameworkModuleBoundaryTests.cs`。
 
 ## 三条接入路径
@@ -97,6 +97,8 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 | 7 | `RotationOverlayRenderer` | 把拖动攒下的窗格位置节流落盘（≥500ms），不读帧、不选意图、不提交动作 |
 
 槽位 2 与 4 是空槽，编号不复用。
+
+目标选择器通过 `ICombatFrameTargetSelector` 接收同一份战斗帧，在时间轴和调度器之前更新已确认的硬目标。它有独立的设置和启用状态，见 [目标选择器](target-selector.md)。
 
 一帧内的阶段顺序、窗口关闭/暂停/无当前 ACR 的旁路走向见 [单帧时序图](diagrams/combat-routine-frame.svg)；行为契约见 `openspec/specs/combat-routine-scheduling/spec.md`。
 

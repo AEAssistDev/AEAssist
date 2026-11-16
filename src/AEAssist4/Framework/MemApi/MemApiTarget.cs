@@ -1,9 +1,9 @@
 using System.Numerics;
 using System.Text.RegularExpressions;
 using AEAssist4.Framework.Di;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
-using ObjectKind = Dalamud.Game.ClientState.Objects.Enums.ObjectKind;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -14,12 +14,14 @@ internal sealed class MemApiTarget : IMemApiTarget
     private readonly ITargetManager _targetManager;
     private readonly IObjectTable _objectTable;
     private readonly ITargetFacts _facts;
+    private readonly IMemApiCombat _combat;
 
-    public MemApiTarget(ITargetManager targetManager, IObjectTable objectTable, ITargetFacts facts)
+    public MemApiTarget(ITargetManager targetManager, IObjectTable objectTable, ITargetFacts facts, IMemApiCombat combat)
     {
         _targetManager = targetManager;
         _objectTable = objectTable;
         _facts = facts;
+        _combat = combat;
     }
 
     public void SetTarget(IGameObject? target) =>
@@ -27,6 +29,23 @@ internal sealed class MemApiTarget : IMemApiTarget
 
     public void ClearTarget() =>
         _targetManager.Target = null;
+
+    public bool TrySetHostileTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId)
+    {
+        if (objectId is 0 or > uint.MaxValue || objectId == expectedCurrentTargetId
+            || _targetManager.Target?.EntityId != expectedCurrentTargetId)
+            return false;
+
+        var id = (uint)objectId;
+        if (_objectTable.SearchByEntityId(id) is not IBattleChara
+            { ObjectKind: ObjectKind.BattleNpc, IsTargetable: true, IsDead: false, CurrentHp: > 0 } candidate
+            || candidate.EntityId != id || candidate.BaseId != dataId
+            || ((candidate.StatusFlags & StatusFlags.Hostile) == 0 && !_combat.IsDummy(candidate)))
+            return false;
+
+        SetTarget(candidate);
+        return _targetManager.Target is { } actual && actual.EntityId == id && actual.BaseId == dataId;
+    }
 
     public Vector3 FrontPosition(IBattleChara? target)
     {
