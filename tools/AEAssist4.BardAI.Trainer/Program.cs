@@ -34,6 +34,10 @@ internal static class Program
         if (mode == "eval" && args.Length > 1 && args[1].Equals("scenario", StringComparison.OrdinalIgnoreCase))
             return Scenario.ScenarioEvalCommand.Run(args);
 
+        // `analyze deviation` 的参数面（--set / --max-points / --prefix-ms …）也不在 CliOptions 里。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("deviation", StringComparison.OrdinalIgnoreCase))
+            return Analysis.DeviationCommand.Run(args);
+
         // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
             return FflogsV2Command.Run(mode, args);
@@ -165,6 +169,10 @@ internal static class Program
                         [--sets=...] [--fight-map=...] [--out=...] [--config-out=...] [--against=<path>]
               eval scenario --allow-research [--sets=reference-102,...] [--copies=N]
                         held-out 中位 R ≥ 1.0；写 artifacts/reports/scenario/scenario-report.json。
+              analyze deviation --allow-research [--set=reference,reference-101,reference-102]
+                        [--landscape=auto|free|<boss-id>] [--max-points=N] [--max-candidates=N]
+                        [--max-replays=N] [--prefix-ms=N] [--threads=N] [--out=path] [--md=path]
+                        M4 单点偏离：逐点强制换成其它候选并重放，读前 N 秒前缀威力差。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]

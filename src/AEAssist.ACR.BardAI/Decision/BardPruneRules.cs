@@ -27,11 +27,15 @@ public static class BardPruneRules
     /// <param name="recovery">恢复控制器；null = 这一侧没有恢复期（离线工具/训练器不模拟死亡）。</param>
     /// <param name="scheduler">排班；null = 这一侧不做歌轴覆盖。</param>
     /// <param name="song">此刻正在唱的歌（歌轴覆盖判据与 <see cref="BardScheduler"/> 同一份事实）。</param>
+    /// <param name="ragingRemainingMs">猛者剩余毫秒；0 = 没开。</param>
+    /// <param name="ragingCooldownMs">猛者冷却剩余毫秒；0 = 已就绪。</param>
     /// <param name="ledger">裁剪 ledger。</param>
     public static int Collect(
         BardRecoveryController? recovery,
         BardScheduler? scheduler,
         BardSong song,
+        long ragingRemainingMs,
+        long ragingCooldownMs,
         BardConstraintLedger ledger)
     {
         ArgumentNullException.ThrowIfNull(ledger);
@@ -49,6 +53,9 @@ public static class BardPruneRules
         {
             var count = scheduler.CollectBlockedSongSwitches(song, buffer);
             written += Note(buffer[..count], BardConstraintTag.ScheduledSongSwitch, ledger);
+
+            count = scheduler.CollectHeldApex(ragingRemainingMs, ragingCooldownMs, buffer);
+            written += Note(buffer[..count], BardConstraintTag.ScheduledApexHold, ledger);
         }
 
         return written;

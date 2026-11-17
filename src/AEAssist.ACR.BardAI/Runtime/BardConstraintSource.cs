@@ -104,8 +104,10 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     /// </para>
     /// </summary>
     /// <param name="song">当帧正在唱的歌（来自观测层，投影之前就能拿到）。</param>
-    public void ObservePrune(BardSong song) =>
-        BardPruneRules.Collect(_recovery, _scheduler, song, _ledger);
+    /// <param name="ragingRemainingMs">猛者剩余毫秒（观测层的自 buff 事实）。</param>
+    /// <param name="ragingCooldownMs">猛者冷却剩余毫秒（观测层的动作事实）。</param>
+    public void ObservePrune(BardSong song, long ragingRemainingMs, long ragingCooldownMs) =>
+        BardPruneRules.Collect(_recovery, _scheduler, song, ragingRemainingMs, ragingCooldownMs, _ledger);
 
     /// <inheritdoc />
     public string SourceName => BardConstraintRoleMap.ControlSource;

@@ -92,6 +92,9 @@ public sealed class RoutineHost : IRotationCallbackHost
     /// <summary>宿主使用的规划内核（策略侧枚举候选时要靠它）。</summary>
     public BardPlanningKernel Kernel => _kernel;
 
+    /// <summary>本场世界：只读出口，给离线分析（前缀威力等）在跑完后取伤害日志用。</summary>
+    public SimulatedCombatWorld World => _world;
+
     /// <summary>排班表：歌轴与爆发窗头的开关到点由宿主直接交出（与生产执行面同一份数据与判定）。</summary>
     public BardScheduler Scheduler => _scheduler;
 
@@ -197,7 +200,10 @@ public sealed class RoutineHost : IRotationCallbackHost
 
         // 约束面与投影同一个帧门：裁剪按当帧在场的那首歌判（观测层已经给出），
         // 紧接着重建约束集把同一批事实镜像成软禁令，然后重建当帧的作用域。
-        _constraintSource.ObservePrune(_observation.State.Song);
+        _constraintSource.ObservePrune(
+            _observation.State.Song,
+            _observation.State.RagingRemainingMs,
+            (long)_observation.View(BardAction.RagingStrikes).CooldownRemainingMs);
         _constraintSource.ContributeMerged(now, _constraints, _scratch, out _);
         _scope = new BardConstraintScope(_constraints, _constraintSource.Ledger, _constraintProfile, Audit);
 

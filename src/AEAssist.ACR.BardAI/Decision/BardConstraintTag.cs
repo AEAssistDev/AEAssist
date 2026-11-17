@@ -35,6 +35,9 @@ public enum BardConstraintTag : byte
     /// <summary>不属于以上任何一族的来源（外部系统写进来的）。</summary>
     Other = 7,
 
+    /// <summary>排班暂缓绝峰箭（猛者窗对齐；只能由排班不要让）。</summary>
+    ScheduledApexHold = 8,
+
     /// <summary>标签个数（审计表的列数；不是合法标签）。</summary>
-    Count = 8,
+    Count = 9,
 }

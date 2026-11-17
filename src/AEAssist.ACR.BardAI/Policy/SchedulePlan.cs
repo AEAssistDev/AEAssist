@@ -37,7 +37,8 @@ public sealed record SchedulePlan
             new BurstHeadStep(118, 2, SecondHalf: false),
             new BurstHeadStep(25785, 2, SecondHalf: true),
             new BurstHeadStep(107, 3, SecondHalf: true)
-        ]
+        ],
+        ApexHold = new ApexHoldStep(16_496, 8_000, 12_000)
     };
 
     /// <summary>空排班：歌与零威力动作都退回收益排序。</summary>
@@ -51,6 +52,18 @@ public sealed record SchedulePlan
 
     /// <summary>药水时点（相对爆发窗头）；null = 由 <see cref="Bard.BardPotionRule"/> 的既有判据决定。</summary>
     public PotionSlot? Potion { get; init; }
+
+    /// <summary>
+    /// 绝峰箭的兑现暂缓条件；null = 不暂缓（按逐拍收益排序兑现）。
+    ///
+    /// <para>
+    /// 绝峰箭（16496）与爆裂箭是一对 GCD：绝峰箭给自己上"爆裂箭可用"，下一发 GCD 才把高威力打出去。
+    /// 若绝峰箭落在猛者窗关掉之后，爆裂箭就整发打在窗外——这是"绝峰箭按约 50 秒自转、猛者按 120 秒转"
+    /// 双节拍错位的直接后果。暂缓只写**便宜的那一档**：猛者还开着（剩余够长）或猛者马上就好
+    /// （冷却够短）时先打别的 GCD，等窗口对齐再兑现；压得比这更久的取舍属于求解器，不在这里。
+    /// </para>
+    /// </summary>
+    public ApexHoldStep? ApexHold { get; init; }
 }
 
 /// <summary>
@@ -75,3 +88,13 @@ public readonly record struct BurstHeadStep(uint ActionId, int GcdOffset, bool S
 
 /// <summary>药水时点：相对爆发窗头多少毫秒。本轮未接入（药仍走 <see cref="Bard.BardPotionRule"/>）。</summary>
 public readonly record struct PotionSlot(long OffsetFromBurstHeadMs);
+
+/// <summary>
+/// 绝峰箭的暂缓条件：猛者剩余至少多少毫秒、或猛者冷却短于多少毫秒时，先不兑现绝峰箭。
+///
+/// <para>
+/// 两个门槛都写成**时间**而不是"第几拍"：它们要能跨 GCD 速度与歌曲相位不变，
+/// 而"还有多久窗关"与"还有多久窗开"本来就是这一段唯一稳定的事实。
+/// </para>
+/// </summary>
+public readonly record struct ApexHoldStep(uint ActionId, long RagingRemainingAtLeastMs, long RagingCooldownBelowMs);

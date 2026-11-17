@@ -228,6 +228,34 @@ public sealed class BardScheduler
         return written;
     }
 
+    /// <summary>
+    /// 绝峰箭暂缓时被剔出候选域的动作（0 或 1 条）。
+    ///
+    /// <para>
+    /// 判据是**两条时间事实**：猛者还开着且剩余不少于门槛（窗还没关，等一下更划算），
+    /// 或者猛者冷却短于门槛（下一发绝峰箭的爆裂箭正好能压进新窗）。两条都不成立就立刻兑现——
+    /// 这条规则只描述"什么时候值得等"，不描述"该打什么"，所以它落在排班面而不是候选域或价格里。
+    /// </para>
+    /// </summary>
+    /// <param name="ragingRemainingMs">猛者剩余毫秒；0 = 没开。</param>
+    /// <param name="ragingCooldownMs">猛者冷却剩余毫秒；0 = 已就绪。</param>
+    /// <param name="destination">写入目标；长度不足时只写前若干条。</param>
+    /// <returns>写入的条数（不暂缓时为 0）。</returns>
+    public int CollectHeldApex(long ragingRemainingMs, long ragingCooldownMs, Span<BardAction> destination)
+    {
+        if (_plan.ApexHold is not { } rule || destination.IsEmpty)
+            return 0;
+
+        if (ragingRemainingMs < rule.RagingRemainingAtLeastMs && ragingCooldownMs >= rule.RagingCooldownBelowMs)
+            return 0;
+
+        if (!BardActions.TryFindByCanonicalId(rule.ActionId, out var action))
+            return 0;
+
+        destination[0] = action;
+        return 1;
+    }
+
     // 歌分支：正在唱轴上的歌，且本首剩余量到了"提前量 + 织入余量"，就交出下一首（环形）。
     private bool TryDueSong(in PlannerState state, out ScheduledStep step)
     {
