@@ -65,11 +65,16 @@ public sealed record ScenarioLandscape(
         var addTarget = DirectWorldReplay.NeedsAddTarget(parse);
         var secondBossActorId = secondTarget ? PickSecondBoss(parse.BossActorId, log) : 0L;
         var addActors = addTarget ? PickAddActors(parse.BossActorId, secondBossActorId, log) : [];
-        // 同一份绑定逻辑再跑一次，只为在报告里回答"目标级区间到底绑上没有"——重放内部还会再绑一次。
+        // 绑定只在这里做一次，绑后的轴就是尺子本体：学生侧与参考侧拿到的必须是同一份。
+        // 原来这里算出了 `bound` 却把 `schedule` 交出去，学生侧世界因此按未绑定的 DataId 自己新建
+        // 目标实体（多出一个全程可打的幽灵目标）；`TimelineTargetsBound` 也就成了"报告说绑上了、
+        // 世界其实没绑"的唯一证据。参考侧 `DirectWorldReplay.Run` 内部还会再调一次
+        // `BindTimelineTargets`，但那一步对已绑定的轴是幂等的（`ObjectId` 非 0 的目标不动，
+        // 无改动时返回同一个实例），不会造出第二套实体身份。
         var bound = DirectWorldReplay.BindTimelineTargets(
             schedule, secondTarget, parse.BossActorId, secondBossActorId, log.ActorGameIds);
         return new ScenarioLandscape(
-            name, schedule, phase, secondTarget, addTarget, addActors, secondBossActorId,
+            name, bound, phase, secondTarget, addTarget, addActors, secondBossActorId,
             log.ActorGameIds, scheduleFile, scheduleHash)
         {
             TimelineTargetsBound = !ReferenceEquals(bound, schedule),
@@ -82,6 +87,10 @@ public sealed record ScenarioLandscape(
     /// <para>
     /// 绑不上时世界会按 DataId 自己新建实体，目标级「可选中区间」于是不落在主目标/第二 boss 上
     /// ——只剩全局窗口生效。这是本次接线的一处已知残差，必须由读取数的人看见，不能当成已接上。
+    /// </para>
+    /// <para>
+    /// 为真时 <see cref="Schedule"/> 里的目标已经带着 `ObjectId`（与参考侧同一批实体身份），
+    /// 学生世界与参考世界因此铺的是同一组格子；为假说明这条轴的目标没能落到任何既有实体上。
     /// </para>
     /// </summary>
     public bool TimelineTargetsBound { get; init; }
