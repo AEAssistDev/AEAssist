@@ -2,6 +2,13 @@ using AEAssist.ACR.BardAI.Runtime;
 
 namespace AEAssist4.BardAI.Trainer.Scenario;
 
+/// <summary>
+/// 策略侧看到的爆发窗沿：时间轴声明的 <c>burstWindows</c> 把状态里的
+/// <c>InBurstWindow</c> 翻到 <paramref name="Open"/> 那一侧的时刻（战斗毫秒）。
+/// 报告用它举证「爆发开/关由窗沿决定」，而不是由歌轴周期决定。
+/// </summary>
+public sealed record ScenarioBurstEdge(long AtMs, bool Open);
+
 /// <summary>场景闭环单副本读数：R、提交次数、控制违规与 L1 自有的观测（目标回退）。</summary>
 public sealed record ScenarioReplicaReading(
     string Set,
@@ -77,7 +84,20 @@ public sealed record ScenarioReplicaReading(
     // 前缀比值 = 策略前缀威力 / 参考前缀威力。与整场 Ratio 是**两个字段**，互不覆盖：
     // 归一化口径不同就得分开报，否则"前缀更差"与"整场更差"永远分不清。
     // 窗口 ≥ 副本时长时两侧走同一条整场求和路径，所以这里与 Ratio 逐位相等。
-    double? WindowRatio = null);
+    double? WindowRatio = null,
+    // ── 策略侧轴读数（诊断：证明轴真的进了策略，而不只是世界拦了动作）────────
+    // 投影进状态的事件条数峰值。0 = 策略一格都没读到轴（接线前就是 0）；峰值才是判据，
+    // 末尾条数会回落（只收未来事件），见 TimelineEventsAtEnd。
+    int TimelineEventCount = 0,
+    // 末帧条数：与峰值并列，用来区分「一场接好的轴走到末尾」与「从头到尾都没有轴」。
+    int TimelineEventsAtEnd = 0,
+    // 轴声明的战斗终点在规划时基上的落点（状态里的 CombatEnd 事件，Estimated 戳）；null = 表里没有。
+    long? CombatEndEventMs = null,
+    // PlannerState.CombatEndMs 这个标量：帧投影按设计保持未知，故通常为 null。
+    // 与上一条并存，就不必靠猜「终点到底有没有落到位」。
+    long? CombatEndMs = null,
+    // 轴驱动时爆发的开/关窗沿（战斗毫秒，最多 8 条）：与轴文件的 burstWindows 起点直接对照。
+    IReadOnlyList<ScenarioBurstEdge>? BurstEdges = null);
 
 /// <summary>场景闭环单集汇总：R 的中位与 bootstrap 上下界、违规与完成数、目标回退计数，以及本集用的尺子。</summary>
 public sealed record ScenarioSetSummary(

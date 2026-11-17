@@ -68,6 +68,15 @@ public static class ScenarioRunner
             var host = new RoutineHost(world, constraintProfile, audit);
             if (policy is not null)
                 host.Policy = policy;
+            // **策略侧的轴**：世界拿到的是同一份轴（`world.SetSchedule`），但它只用来拦动作；
+            // 策略那一侧的「接下来会发生什么」必须走这里，否则 `BardTimelineProjection` 在
+            // `!HasFacts` 处早退、事件表恒空、爆发窗退回周期退化路径。
+            //
+            // 转换走 `BardEpisodeRunner.ToTimeline`——`eval kpi` 那条已接轴跑道的同一条路径，
+            // 不在这里另写一份：两份转换迟早会在「空轴怎么读」「fightEnd 取哪个」上分叉，
+            // 而分叉的两侧各自都有合理读数。free 尺子（`FightSchedule.Free`：无窗口、无总长）
+            // 落到它的 Empty 分支，行为与接线前逐位相同。
+            host.Timeline = BardEpisodeRunner.ToTimeline(scale.Schedule);
             var monitor = new SubmissionViolationMonitor(world);
             var idle = new CdIdleFrameCounter(world);
             var pump = new WorldFramePump(world, host);
@@ -137,7 +146,12 @@ public static class ScenarioRunner
                 windowMs,
                 reference.WindowPotency,
                 windowPotency,
-                WindowRatio(windowPotency, reference.WindowPotency));
+                WindowRatio(windowPotency, reference.WindowPotency),
+                host.TimelineEventPeak,
+                host.TimelineEventsAtEnd,
+                host.CombatEndEventMs,
+                host.CombatEndMs,
+                host.BurstEdges.Count == 0 ? null : [.. host.BurstEdges]);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)
         {

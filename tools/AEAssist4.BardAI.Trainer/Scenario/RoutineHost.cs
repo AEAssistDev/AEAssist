@@ -57,6 +57,12 @@ public sealed class RoutineHost : IRotationCallbackHost
     private readonly Dictionary<(uint GameId, ulong ObjectId), int> _hostileCasts = new();
     private readonly BardScheduler _scheduler = new(SchedulePlan.Default, BardPolicyParameters.Default);
 
+    // 轴读数（诊断，不进判定）：跨帧峰值、战斗终点事件、爆发窗沿。
+    private const int BurstEdgeCapacity = 8;
+    private readonly List<ScenarioBurstEdge> _burstEdges = new(BurstEdgeCapacity);
+    private bool _burstSampled;
+    private bool _burstOpen;
+
     private PlannerState _state;
     private BardConstraintScope _scope;
     private long _projectedAtMs = long.MinValue;
@@ -82,6 +88,64 @@ public sealed class RoutineHost : IRotationCallbackHost
     /// 选择规则（**唯一的策略接缝**）：默认即时收益贪心。换实现不需要碰候选生成与约束面。
     /// </summary>
     public IPolicyProvider Policy { get; set; }
+
+    /// <summary>
+    /// 宿主发布的时间轴：策略侧**唯一**的轴入口，与生产 `BardResolver` 每帧写
+    /// <c>_observation.Timeline</c> 同一口径（`BardObservation.cs` 的那个属性）。
+    ///
+    /// <para>
+    /// 世界侧的 <c>SimulatedCombatWorld.SetSchedule</c> 只管世界去拦动作（不可选中 / 免疫 / 锁行动），
+    /// 它一个字都不会进策略：策略读的是 <see cref="BardObservation.Timeline"/>，经
+    /// <see cref="BardTimelineProjection"/> 变成状态里的事件表。两件事都得喂，读数才是"接了轴"的读数。
+    /// </para>
+    /// <para>
+    /// <b>赋值必须让帧门失效。</b> 同一毫秒里两条车道共用一次投影（<see cref="Project"/> 的
+    /// <c>_projectedAtMs</c> 判据），换轴如果不清门，第二条车道会拿到按旧轴算出来的状态。
+    /// 归到 <see cref="long.MinValue"/> 而不是 <c>-1</c>：帧时刻可以是 0，而 0 == 0 会误命中。
+    /// </para>
+    /// <para>
+    /// 默认 <see cref="BardTimeline.Empty"/>：不喂轴时投影在 <c>!HasFacts</c> 处早退、一格不写，
+    /// 读数与接线前逐位相同——"没接线"这条退化路径就是靠这个默认值成立的。
+    /// </para>
+    /// </summary>
+    public BardTimeline Timeline
+    {
+        get => _observation.Timeline;
+        set
+        {
+            _observation.Timeline = value ?? BardTimeline.Empty;
+            _projectedAtMs = long.MinValue;
+        }
+    }
+
+    /// <summary>
+    /// 投影进状态的轴事件条数的**跨帧峰值**。逐帧条数只收"严格在未来"的事件，末尾必然回落，
+    /// 所以峰值才是"轴接上没有"的读数：0 = 一格都没写。
+    /// </summary>
+    public int TimelineEventPeak { get; private set; }
+
+    /// <summary>末帧的轴事件条数（末尾回落是正常的，不能当成没接上；判据看 <see cref="TimelineEventPeak"/>）。</summary>
+    public int TimelineEventsAtEnd => _state.TimelineEventCount;
+
+    /// <summary>
+    /// 轴声明的战斗终点在规划时基上的落点（状态里的 <see cref="PlanTimelineEventKind.CombatEnd"/> 事件）；
+    /// null = 表里没有这条事件（无轴、轴没写总长、或终点已经过去）。
+    /// </summary>
+    public long? CombatEndEventMs { get; private set; }
+
+    /// <summary>
+    /// <see cref="PlannerState.CombatEndMs"/> 这个**标量**：帧投影按设计保持未知（见
+    /// <c>BardStateProjector.Project</c> 的注释与 <c>PlanTimelineEventKind</c> 的说明），所以这里通常是 null。
+    /// 它在这里只为一件事：证明"终点没落到位"不是漏接线——终点走的是事件表，不是这个标量。
+    /// </summary>
+    public long? CombatEndMs => PlannerClock.IsKnown(_state.CombatEndMs) ? _state.CombatEndMs : null;
+
+    /// <summary>
+    /// 爆发窗沿：时间轴把 <see cref="PlannerState.InBurstWindow"/> 翻到另一侧的时刻（上限 8 条）。
+    /// 只在轴**声明了**爆发时段时记（<see cref="PlannerState.BurstWindowKnown"/>）：没有声明时按"窗开着"
+    /// 处理，那条退化路径没有窗沿，混进来会让"轴驱动"与"没声明"看起来一样。
+    /// </summary>
+    public IReadOnlyList<ScenarioBurstEdge> BurstEdges => _burstEdges;
 
     /// <summary>三种约束作用的开关（构造时定，场景评测用它在三档之间切换做归因）。</summary>
     public BardConstraintProfile ConstraintProfile => _constraintProfile;
@@ -186,6 +250,34 @@ public sealed class RoutineHost : IRotationCallbackHost
         return Submit(choice.Catalog, choice.Action.Target, lane);
     }
 
+    // 从当帧状态里抠出两条可举证的轴读数：战斗终点事件与爆发窗沿。只读，不影响任何判定。
+    private void NoteTimelineEvidence()
+    {
+        for (var index = 0; index < _state.TimelineEventCount; index++)
+        {
+            if (_state.TimelineEvents[index].Kind != PlanTimelineEventKind.CombatEnd)
+                continue;
+            CombatEndEventMs = _state.TimelineEvents[index].AtMs;
+            break;
+        }
+
+        if (!_state.BurstWindowKnown)
+            return;
+
+        var open = _state.InBurstWindow;
+        if (_burstSampled && open == _burstOpen)
+            return;
+
+        _burstSampled = true;
+        _burstOpen = open;
+        if (_burstEdges.Count < BurstEdgeCapacity)
+        {
+            // 用轴时基（战斗毫秒）而不是帧采样时刻：窗沿要能与 `burstWindows` 的毫秒直接对照。
+            var atMs = _observation.State.TimelineElapsedMs ?? _state.PhaseNowMs;
+            _burstEdges.Add(new ScenarioBurstEdge(atMs, open));
+        }
+    }
+
     // 同一帧两条车道共用一次观测与投影：`BardObservation` 按帧时刻缓存，重复刷新是 no-op。
     private PlannerState Project(ICombatFrame frame)
     {
@@ -197,6 +289,12 @@ public sealed class RoutineHost : IRotationCallbackHost
         _state = _projector.Project(_kernel, _observation, frame);
         _projectedAtMs = now;
         ProjectionGapKinds = _projector.ProjectionGaps.Count;
+
+        // 轴读数：峰值单独记。逐帧条数只收未来事件，末尾回落是正常的，
+        // 用末帧判"接上没有"会把一场接好的轴读成没接上。
+        if (_state.TimelineEventCount > TimelineEventPeak)
+            TimelineEventPeak = _state.TimelineEventCount;
+        NoteTimelineEvidence();
 
         // 约束面与投影同一个帧门：裁剪按当帧在场的那首歌判（观测层已经给出），
         // 紧接着重建约束集把同一批事实镜像成软禁令，然后重建当帧的作用域。
