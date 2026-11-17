@@ -23,8 +23,9 @@ internal static class DeviationMarkdown
         builder.AppendLine();
         builder.AppendLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"前缀口径：只累加 `AtMs < {report.PrefixMs}` 的伤害事件；重放仍跑副本原长。"));
+            $"前缀口径 = `Scope=DamageLog` 的威力：`AtMs < {report.PrefixMs}` 的伤害事件按 `Potency` 求和，读的是 `ScenarioRunner` 的 `PolicyWindowPotency`——与 `eval scenario --window` 同一个字段，所以 `WindowRatio` 与本表的前缀差是同一把尺子。"));
         builder.AppendLine();
+        builder.AppendLine("> 这个字段是世界的原始威力：快照乘算与暴击/直击只进世界的 `TotalAdjustedPotency` 与期望伤害，不在 `DamageLog` 里，两个工具都看不见。这是共用的盲区，不是两个口径的差异。");
         builder.AppendLine("> 重放始终跑副本原长；只在统计侧按 `[0, prefixMs)` 过滤伤害。这样末尾的「快结束」判据不会被提前触发。");
         builder.AppendLine();
 

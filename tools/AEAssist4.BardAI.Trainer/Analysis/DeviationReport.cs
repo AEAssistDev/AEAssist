@@ -1,7 +1,9 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze deviation` 的 JSON 报告（schema `m4-deviation-v2`：<c>NeedsSearch</c> 从「最大 delta 超噪声」改为三条规则同时满足）。
+/// `analyze deviation` 的 JSON 报告（schema `m4-deviation-v3`：前缀威力改读
+/// <see cref="Scenario.ScenarioRunner"/> 的 <c>PolicyWindowPotency</c>，与 `eval scenario --window` 同一个字段；
+/// v2 的判定语义——三条规则同时满足才算需要精确解——不变）。
 ///
 /// <para>
 /// 必需的溯源字段全部在顶层：`sets` / `landscapeRequest` / `copies` / `profileHash` /
@@ -12,7 +14,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 internal sealed record DeviationReport
 {
     /// <summary>schema 版本。</summary>
-    public string Schema { get; init; } = "m4-deviation-v2";
+    public string Schema { get; init; } = "m4-deviation-v3";
 
     /// <summary>生成时刻（本地时间，ISO 8601）。</summary>
     public string GeneratedAt { get; init; } = string.Empty;

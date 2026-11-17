@@ -17,7 +17,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <para>
 /// 流程固定为四步：① 默认策略跑一遍并录制每一格；② 同一条轨迹再跑一遍，证明基线逐位相同、
 /// 录制包装不改行为；③ 从 <c>[0, prefixMs)</c> 的轨迹里按类别等距抽样，每点按 Gain 取前若干个替代；
-/// ④ 逐点强制重放<b>副本原长</b>，用 <c>[0, prefixMs)</c> 的前缀威力做差。
+/// ④ 逐点强制重放<b>副本原长</b>，用 <c>[0, prefixMs)</c> 的前缀威力做差——前缀读的是
+/// <see cref="ScenarioRunner"/> 的 <c>PolicyWindowPotency</c>，与 `eval scenario --window` 同一个字段。
 /// </para>
 /// <para>
 /// 前缀而不是整场，是因为初期只验证前 170 秒；但绝不能把重放在 170 秒处截断——
@@ -111,29 +112,28 @@ internal sealed class DeviationExperiment
         var landscape = ResolveLandscape(set, parse);
         var scale = landscape.Scale;
 
-        double defaultPrefix = 0;
-        var defaultReading = ScenarioRunner.Run(
-            parse,
-            set,
-            landscape: scale,
-            inspect: host => defaultPrefix = DeviationPotency.Prefix(host.World.DamageLog, prefixMs));
+        // 前缀威力不再由本工具自己求和：把 `--prefix-ms` 原样交给 `ScenarioRunner`，读它为
+        // `eval scenario --window` 算出的那个字段——同一场、同一副本、同一个数。
+        var windowMs = DeviationPrefix.Window(prefixMs);
+        var defaultReading = ScenarioRunner.Run(parse, set, landscape: scale, windowMs: windowMs);
+        var defaultPrefix = DeviationPrefix.Of(defaultReading);
 
         var recorder = new RecordingPolicy(new GreedyPolicy());
-        double recordedPrefix = 0;
         var recordedReading = ScenarioRunner.Run(
             parse,
             set,
             policy: recorder,
             landscape: scale,
-            inspect: host => recordedPrefix = DeviationPotency.Prefix(host.World.DamageLog, prefixMs));
+            windowMs: windowMs);
+        var recordedPrefix = DeviationPrefix.Of(recordedReading);
 
-        double repeatPrefix = 0;
         var repeatReading = ScenarioRunner.Run(
             parse,
             set,
             policy: new RecordingPolicy(new GreedyPolicy()),
             landscape: scale,
-            inspect: host => repeatPrefix = DeviationPotency.Prefix(host.World.DamageLog, prefixMs));
+            windowMs: windowMs);
+        var repeatPrefix = DeviationPrefix.Of(repeatReading);
 
         var error = defaultReading.Error ?? recordedReading.Error ?? repeatReading.Error;
         if (error is not null)
@@ -260,7 +260,6 @@ internal sealed class DeviationExperiment
     {
         var forced = new ForcedPolicy(new GreedyPolicy(), item.Point.Lane, item.Point.LaneIndex, item.Forced);
         var watch = Stopwatch.StartNew();
-        double prefix = 0;
         try
         {
             var reading = ScenarioRunner.Run(
@@ -268,7 +267,7 @@ internal sealed class DeviationExperiment
                 plan.Set,
                 policy: forced,
                 landscape: plan.Scale,
-                inspect: host => prefix = DeviationPotency.Prefix(host.World.DamageLog, prefixMs));
+                windowMs: DeviationPrefix.Window(prefixMs));
 
             if (reading.Error is not null)
             {
@@ -278,7 +277,7 @@ internal sealed class DeviationExperiment
             }
 
             return new DeviationOutcome(
-                item, plan.BaselinePrefix, prefix, reading.PolicyPotency, reading, null,
+                item, plan.BaselinePrefix, DeviationPrefix.Of(reading), reading.PolicyPotency, reading, null,
                 forced.Applied, forced.Approximated, forced.Missed, watch.Elapsed.TotalSeconds);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)
@@ -405,10 +404,11 @@ internal sealed class DeviationExperiment
         var songSwitchPoints = points.Count(point => point.Category == DeviationCategory.SongSwitch);
         var notes = new List<string>
         {
-            "前缀威力只累加 AtMs 落在 [0, prefixMs) 的伤害事件；重放本身始终跑副本原长。",
+            "前缀威力的口径 = `Scope=DamageLog` 的威力（`DiagnosticDamageEvent.Potency`，世界的原始威力；快照乘算与暴击/直击不在这个字段里），与 `eval scenario` 的 `WindowRatio` 同源——读的是同一个 `PolicyWindowPotency` 字段。",
+            "前缀只累计 `AtMs < prefixMs` 的伤害事件；重放本身始终跑副本原长。",
             "判定规则：① 超噪声条数 ≥ 该类偏离次数的 5%；② 跨集同向（至少两集最大 delta 同号且都超噪声）；③ 样本量 ≥ 3 个决策点；三条同时满足才判「需要精确解」。逐集行只报读数，不单独判定。",
             "逐类重放次数与墙钟只统计偏离重放（含失败），不含 3 集 × 3 遍基线、抽查与身份对照；18 线程并行下逐类墙钟之和大于整次墙钟。",
-            "schema 为 m4-deviation-v2：NeedsSearch 的语义已从「最大 delta 超噪声」改为三条规则同时满足，旧 v1 产物的判定列不可与新表并列比较。",
+            "schema 为 m4-deviation-v3：前缀威力改读 `ScenarioRunner` 的 `PolicyWindowPotency`（与 `eval scenario --window` 同一字段），工具内自带的那份 `DamageLog` 求和已删除。v2 与 v3 的读数逐位相同——这是口径统一的证据，不是「什么也没改」：v3 之后两个工具不可能再各自演化。",
             "偏离候选按即时 Gain 从高到低取前 N 个非选中项；并列时按目录序号、再按域内下标定序。",
             songSwitchPoints == 0
                 ? "歌曲切换全部由 BardScheduleArbiter.TryForce 在策略被问之前直接交出：该类为 0 是架构事实，不是缺测。"
@@ -445,8 +445,9 @@ internal sealed class DeviationExperiment
             ProfileHash = profileHash,
             PrefixMs = prefixMs,
             PrefixDefinition = prefixMs > 0
-                ? "sum of damage events with AtMs < prefixMs; replay length is the full parse duration"
-                : "whole-fight potency sum",
+                ? "ScenarioReplicaReading.PolicyWindowPotency: DamageLog event potency summed over AtMs < prefixMs "
+                  + "(same field eval scenario --window reports); replay length is the full parse duration"
+                : "ScenarioReplicaReading.PolicyPotency: whole-fight DamageLog potency sum",
             NoiseLinePercent = NoiseLinePercent,
             MaxPointsPerCategory = _options.MaxPoints,
             MaxCandidatesPerPoint = _options.MaxCandidates,

@@ -20,16 +20,16 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// </summary>
 public class ScenarioWindowRulerTests
 {
-    // 合成 parse：40 秒、每 2.5 秒一发 GCD，前半段填充、后半段带 DoT 与爆发，
-    // 目的是让两侧的伤害在时间上分布不同——前缀比值才有机会与整场比值分道扬镳。
-    private const long DurationMs = 40_000;
-    private const long ActiveWindowMs = 12_000;
+    // 合成 parse（40 秒、前半段填充、后半段 DoT + 爆发）由 `Fixtures/SyntheticBardParse` 提供：
+    // `DeviationMetricTests` 用的是同一份，两处的「前缀」因此跑在同一个世界上。
+    private const long DurationMs = SyntheticBardParse.DurationMs;
+    private const long ActiveWindowMs = SyntheticBardParse.ActiveWindowMs;
 
     [Fact]
     public void TheWindowRulerNeverChangesTheReplay()
     {
         TrainingWorld.Configure(allowResearch: true);
-        var parse = SyntheticParse();
+        var parse = SyntheticBardParse.Sequence();
         var whole = ScenarioRunner.Run(parse, "synthetic");
         var prefix = ScenarioRunner.Run(parse, "synthetic", windowMs: ActiveWindowMs);
 
@@ -68,7 +68,7 @@ public class ScenarioWindowRulerTests
     public void AWindowAtLeastTheCopyLengthEqualsTheWholeFight(long windowMs)
     {
         TrainingWorld.Configure(allowResearch: true);
-        var parse = SyntheticParse();
+        var parse = SyntheticBardParse.Sequence();
         var reading = ScenarioRunner.Run(parse, "synthetic", windowMs: windowMs);
 
         // 逐位相等，不是"近似相等"：两侧前缀求和与整场求和是同一条路径。
@@ -82,7 +82,7 @@ public class ScenarioWindowRulerTests
     public void AnActiveWindowKeepsWholeAndPrefixRatiosApart()
     {
         TrainingWorld.Configure(allowResearch: true);
-        var parse = SyntheticParse();
+        var parse = SyntheticBardParse.Sequence();
         var reading = ScenarioRunner.Run(parse, "synthetic", windowMs: ActiveWindowMs);
 
         // 前缀真的切掉了东西：前缀威力严格小于整场（否则这条用例什么也没测）。
@@ -159,60 +159,4 @@ public class ScenarioWindowRulerTests
         var nullJson = JsonSerializer.Serialize(withoutWindow, ScenarioEvalCommand.JsonOptions);
         Assert.Contains("\"WindowMs\": null", nullJson, StringComparison.Ordinal);
     }
-
-    // 一条 40 秒的合成 parse：前半段纯填充、后半段 DoT + 爆发，让两侧伤害在时间上分布不同。
-    // 只用技能表里真有的 id（表外动作会被重放拒绝，读数就变成"什么都没发生"）。
-    private static FflogsReferenceSequence SyntheticParse()
-    {
-        var actions = new List<FflogsReferenceSequence.ActionRow>();
-        void Gcd(long atMs, long id) => actions.Add(Row(atMs, id, "gcd"));
-        void Ogcd(long atMs, long id) => actions.Add(Row(atMs, id, "ogcd"));
-
-        // 起手：两发填充 + 双 DoT（与生产起手同形，让两条 DoT 在前缀里就开始跳）。
-        Gcd(2_500, 16495);   // burst-shot
-        Gcd(5_000, 7406);    // caustic-bite
-        Gcd(7_500, 7407);    // stormbite
-        Ogcd(8_000, 107);    // barrage
-        Gcd(10_000, 7409);   // refulgent-arrow
-        Gcd(12_500, 16495);
-        Gcd(15_000, 3560);   // iron-jaws（续 DoT）
-        Ogcd(15_500, 7404);  // pitch-perfect
-        Gcd(17_500, 16495);
-        Gcd(20_000, 16496);  // apex-arrow
-        Gcd(22_500, 16495);
-        Gcd(25_000, 7406);
-        Gcd(27_500, 7407);
-        Ogcd(28_000, 107);
-        Gcd(30_000, 7409);
-        Gcd(32_500, 16495);
-        Gcd(35_000, 3560);
-        Gcd(37_500, 16496);
-
-        return new FflogsReferenceSequence
-        {
-            Rank = 1,
-            Player = "Synthetic",
-            Server = "TestServer",
-            Patch = 7.5,
-            ReportId = "SYNTHWINDOW",
-            FightId = 1,
-            BardActorId = 1,
-            BossActorId = 7,
-            ADps = 0d,
-            RDps = 0d,
-            DurationMs = DurationMs,
-            Kill = true,
-            Actions = actions,
-        };
-    }
-
-    private static FflogsReferenceSequence.ActionRow Row(long atMs, long id, string kind) => new()
-    {
-        T = atMs,
-        Id = id,
-        Name = string.Empty,
-        Kind = kind,
-        Mapped = true,
-        Target = kind == "gcd" ? "boss" : "self",
-    };
 }
