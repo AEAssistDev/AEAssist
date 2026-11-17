@@ -1,8 +1,8 @@
 > 回答什么问题 / 读者 / 不回答什么：回答这个包的范围、非目标、一帧的决策顺序与名词；读者是第一次读 `AEAssist.ACR.BardAI` 的人；不回答具体公式（见 [valuation.md](valuation.md)）、判据归属（见 [decision-path.md](decision-path.md)）与验证命令（见 [verification.md](verification.md)）。
 
-> 代码行号锚定两层架构的当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+> 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 本文写**当下**的形态：L1 精确收益贪心 + L2 十二位二值指挥。
+> 本文写**当下**的形态：候选由约束集生成 + 一个策略提供者接口（`IPolicyProvider`）。
 
 # 范围与非目标
 
@@ -14,7 +14,7 @@
 | 同一时刻最多两个 `focus` 目标；目标表最多声明 A / B 两个焦点位 | `BardState.FocusTargetA/B`、`BardState.FocusTargetCount` |
 | 超过两个可攻击目标时只做 AoE 命中，不单独给第三个目标上 DoT | `BardState.HostileCount` 与 `PlanEnemySlot.AoeCoverage` 放大群体技能 Gain（`GreedyCandidates.Collect`） |
 | 允许战斗中死亡；死亡 / 复活按死前爆发相位恢复 | 实现是 `BardRecoveryController`；状态与读数见 [recovery.md](recovery.md) |
-| 队友是固定抽象：每 120 秒一个支援窗 `[5s, 25s)`，队伍爆发窗 `[5s, 30s)`；不读真实队友 buff | `BardObservation.PartyBuffCycleMs/StartMs/DurationMs`、`DirectiveFeatures.PartyBuffCycleMs/StartMs/DurationMs` |
+| 队友是固定抽象：每 120 秒一个支援窗 `[5s, 25s)`，队伍爆发窗 `[5s, 30s)`；不读真实队友 buff | `BardObservation.PartyBuffCycleMs/StartMs/DurationMs`、`BardObservation.PartyBuffPhase` |
 | 不处理移动；会阻止输出的机制统一成「不可选中 / 锁行动 / 免疫」窗口 | `BardTimelineAdapter.From` |
 | 数据只从 FFLogs v2 取；v2 没有的事实不建模 | 训练器 `tools/AEAssist4.BardAI.Trainer/AGENTS.md`「目录 · `Fflogs/`」 |
 
@@ -22,7 +22,7 @@
 
 - 不做低等级替换链、完整 AoE 循环、爆发药规划、真实机制脚本。
 - 不模拟真实队友技能：队友伤害只按固定相位与固定倍率计。
-- 不做全周期（120 秒以上）规划：L1 只看当前这一发的精确收益，L2 只看 55 维标量特征；两层都没有"往后推 N 步"的搜索；相关负结果见 [negative-results.md](negative-results.md)。
+- 不做全周期（120 秒以上）规划：只看当前这一发的精确收益，没有"往后推 N 步"的搜索；相关负结果见 [negative-results.md](negative-results.md)。
 - 不改宿主契约与模拟世界的战斗机制；包只通过 ACR 契约提交动作。
 - 不做 oGCD 档位贪心；发布包里只有一份实现。
 
@@ -31,39 +31,37 @@
 ```text
 宿主帧
   ResolverLane.Always   StartOpener：倒计时 / 开打 3 秒内请求固定起手 plan（仅起手；生产默认不设）
-  ResolverLane.Gcd      BardTwoLayerResolver.ResolveGcd
-  ResolverLane.Ogcd     BardTwoLayerResolver.ResolveOgcd
+  ResolverLane.Gcd      BardResolver.ResolveGcd
+  ResolverLane.Ogcd     BardResolver.ResolveOgcd
         同一帧只刷新一次（BardPolicy 一行转发，两车道共享）
           → BardControl.Advance + 设置同步（关爆发 / 关 DoT / 禁用名单）
           → 帧门（_refreshedAtMs）
           → BardObservation.Refresh（一帧只读事实）
           → BardStateProjector.Project（world → PlannerState）
-          → BardConstraintSource.ContributeMerged（复活 DoT 门 / 定时抑制 / 设置开关 / 禁用名单）
+          → BardConstraintSource.ContributeMerged（复活 DoT 门 / 定时抑制 / 设置开关 / 禁用名单 / 裁剪镜像）
           → BardRecoveryController.UpdateDeathState（死亡 → 清窗起点）
-          → L2：DirectiveFeatures.Build（42 状态 + 13 组 Gain）→ DirectiveNet.Decide（12 位）
-          → L1：GreedyCandidates.Collect（车道 / 位过滤 / 覆盖数 / kernel.IsLegal / 约束集）
+          → GreedyCandidates.Collect（BardCatalog 全动作 / 车道 / 覆盖数 / kernel.IsLegalIgnoringConstraints / 约束门）
                 → BardExpectedGain.Of（直伤 + DoT 差值 + 灵魂之声存量）
-                → GreedyExecutor.Select（Fire 优先 → 最大 Gain → 目录序号小者）
+                → IPolicyProvider.TrySelect（默认 GreedyPolicy：依赖偏序 → 软裁少者 → 最大 Gain → 目录序号小者）
           → BardSafetyPolicy（`iron_jaws_safety` 触发时按到期情况改判伶牙俐齿或单补）
   → ResolverResult（IntentBuild.Gcd / IntentBuild.Ogcd，倒计时窗口内带 prePull）
 ```
 
-两层的分工只有一句话：**L1 回答"现在哪个动作最值"，L2 回答"哪些该放行、哪些该按住"**。L2 不选动作也不选目标，L1 不决定开不开爆发、开不开歌、什么时候续 DoT。
+决策面只有一句话：**候选由动作空间与约束集展开，收益算术回答"现在哪个动作最值"，而"怎么比"由可替换的策略实现决定**；三件爆发开关、纷乱箭与换歌时机属于零威力或窗口决策，由排班表（`BardScheduler`）或替代的 `IPolicyProvider` 交出。
 
 ## 名词表
 
 | 名词 | 含义 | 出处 |
 |---|---|---|
-| GCD 槽 | 一个 2 500 ms 的决策单元；槽内最多两发 oGCD | `BardTwoLayerResolver.MaxWeavesPerCycle`、`ExecutionWindow.GcdCycle` |
-| 落点 / 提交 | 策略返回 `ResolverResult`，由宿主调度器决定哪一帧真的打出 | `BardTwoLayerResolver.ResolveGcd/ResolveOgcd` |
+| GCD 槽 | 一个 2 500 ms 的决策单元；槽内最多两发 oGCD | `BardResolver.MaxWeavesPerCycle`、`ExecutionWindow.GcdCycle` |
+| 落点 / 提交 | 策略返回 `ResolverResult`，由宿主调度器决定哪一帧真的打出 | `BardResolver.ResolveGcd/ResolveOgcd` |
 | 快照倍率 | DoT 在施加 / 刷新那一刻锁住的增伤倍率，之后每跳按它结算 | `BardSessionMemory`、`PlanStatusSlot.DotSnapshot` |
-| 诗心（Repertoire） | 放浪神期间 DoT 跳数给的层数，兑换完美音调 | `BardMechanics.MaxRepertoireFor`、`DirectiveFeatures` |
+| 诗心（Repertoire） | 放浪神期间 DoT 跳数给的层数，兑换完美音调 | `BardMechanics.MaxRepertoireFor`、`BardExpectedGain` |
 | 灵魂之声（Soul Voice） | 量谱资源；绝峰箭 / 爆裂箭的兑换池 | `BardMechanics.MaxSoulVoice`、`BardExpectedGain.ResourceDelta` |
 | 尾声（Coda） | 三首歌各给一种，光明神按种类数加伤 | `BardMechanics.CodaCountOf` |
-| 爆发窗 `t_w` | L2 的四个 Fire 组（Party / Finale / Song / BarragePotion）点亮后由 L1 落地 | `BardDirectiveGroups`、`DirectiveNet` |
-| 位（Directive） | 十二个二值开关：六个 Fire 组 + 六个 Release 组 | `Decision/BardDirective.cs` |
+| 爆发窗 `t_w` | 时间轴声明的可爆发区间；没有声明就是不知道 | `BardTimeline.BurstAllowanceAt`、`BardStateProjector` |
 | 保底 / 兜底 | 没有时间轴或没有覆盖信息时仍能工作的固定值或固定序列 | `BardSongCycle` 的 43 / 43 / 34 周期表（见 [valuation.md](valuation.md)） |
 | DoT 黑名单 | 时间轴声明「不可施加 DoT」的 `dataId`；硬约束 | `BardTimeline.IsDotBlacklisted`、`BardStateProjector` |
-| 候选资格 | 只决定「现在能不能进候选」，不改估值 | `GreedyCandidates.Collect`（`kernel.IsLegal` + 位 + 时间轴窗禁 + 换歌门） |
+| 候选资格 | 只决定「现在能不能进候选」，不改估值 | `GreedyCandidates.Collect`（`kernel.IsLegal` + 约束集 + 覆盖数） |
 | 安全冗余 | 用户可调的提前量，不是收益参数 | `BardSafetyPolicy.DefaultIronJawsSafetyMs`（判据 `BardSafetyPolicy.TryGetForcedRefresh`）、`BardAiSettings` 的 `iron_jaws_safety` |
-| 织入预算 | 一个 GCD 周期内最多两发 oGCD；宿主报的 `RemainingWeaveCapacity` 更小时以它为准 | `BardTwoLayerResolver.IsWeaveBudgetSpent` |
+| 织入预算 | 一个 GCD 周期内最多两发 oGCD；宿主报的 `RemainingWeaveCapacity` 更小时以它为准 | `BardResolver.IsWeaveBudgetSpent` |

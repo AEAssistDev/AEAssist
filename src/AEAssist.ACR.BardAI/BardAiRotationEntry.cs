@@ -10,7 +10,7 @@ namespace AEAssist.ACR.BardAI;
 
 /// <summary>
 /// 唯一 rotation 的组合入口：动作目录 + 两条 lane 各一个 resolver + 手动控制的 UI/命令。
-/// 决策在 <see cref="BardPolicy"/> 与 <see cref="BardTwoLayerResolver"/> 里，这里只做契约接线。
+/// 决策在 <see cref="BardPolicy"/> 与 <see cref="Runtime.BardResolver"/> 里，这里只做契约接线。
 /// </summary>
 public sealed class BardAiRotationEntry
 {
@@ -67,7 +67,8 @@ public sealed class BardAiRotationEntry
     /// 玩家按下的"临时关爆发"不该因为一次热重载就被悄悄清掉。
     ///
     /// <para>
-    /// L2 的位策略由 <see cref="BardPolicy"/> 自行从嵌入资源装载（<see cref="DirectivePolicyResource"/>）。
+    /// 决策出口只有一个：<see cref="BardPolicy"/> 把当前帧投影成候选与收益，宿主可用
+    /// <c>IPolicyProvider</c> 注入显式策略；包内不再装载任何模型。
     /// </para>
     /// </summary>
     public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host)
@@ -112,7 +113,7 @@ public sealed class BardAiRotationEntry
             Control = control,
             Timeline = BardTimelineAdapter.From(_timelineSchedule),
             // **约束链的生产端**：包在运行期持有并发一份规划器约束集。
-            // 集合由 `BardTwoLayerResolver.Refresh` 每帧从 `control` 重写（先清过期、再重新贡献），
+            // 集合由 `BardResolver.Refresh` 每帧从 `control` 重写（先清过期、再重新贡献），
             // 于是"热键按下 → 下一帧 `IsLegal` 就看得见"是一条真链，而不是一份只有测试在用的类型。
             Constraints = _constraints,
         };

@@ -29,17 +29,6 @@ internal sealed class CliOptions
     public EpisodeOptions Episode { get; private set; } = new(150_000, 100, 2);
     public string? OutputPath { get; private set; }
 
-    /// <summary>
-    /// `plan-model-reading --model=path`：要量的候选价值模型产物。
-    ///
-    /// <para>
-    /// 只有那条命令读它：其它命令都不装模型。理由不是省事——训练/评估/基准的读数要与历史
-    /// 逐位可比，而 `ValueModel` 一旦非 null 就换掉了 <c>EstimateReturnToGo</c> 那一支，
-    /// 读数会整体平移。要测装了模型之后打多少，就显式跑那条命令。
-    /// </para>
-    /// </summary>
-    public string? ModelPath { get; private set; }
-
     /// <summary>`eval kpi --json=path`：契约 JSON 的落盘路径（不给时只打印控制台表）。</summary>
     public string? JsonPath { get; private set; }
 
@@ -80,7 +69,7 @@ internal sealed class CliOptions
     public bool FailOnRegression { get; private set; }
 
     /// <summary>
-    /// `eval kpi --audit-warn`：把 >5 % 偏差的账本检查降级为只提示（默认未登记行判 2）。
+    /// `eval kpi --audit-warn`：把 >5 % 偏差的ledger检查降级为只提示（默认未登记行判 2）。
     /// 只给实验期用；提交前必须不带这个开关跑一次。
     /// </summary>
     public bool AuditWarnOnly { get; private set; }
@@ -151,9 +140,6 @@ internal sealed class CliOptions
 
     /// <summary>`--search-continuation`：续跑改用生产的截止期搜索，而不是单步贪心。只做参数解析，当前没有命令消费它。</summary>
     public bool DeviantSearchContinuation { get; private set; }
-
-    /// <summary>`--l2`：候选级线性打分器的 L2 强度。只做参数解析，当前没有命令消费它。</summary>
-    public float CandidateFitLambda { get; private set; }
 
     /// <summary>`--split-seed`：小于它的种子进训练段，其余留出。只做参数解析，当前没有命令消费它。</summary>
     public int CandidateFitSplitSeed { get; private set; }
@@ -402,10 +388,14 @@ internal sealed class CliOptions
                 // 候选读数落盘：子命令已经不存在，只做参数解析。
                 case "pairs": options.DeviantPairs = true; break;
                 case "search-continuation": options.DeviantSearchContinuation = true; break;
-                // 候选级打分器：子命令已经不存在，只做参数解析。
-                // 名字不能叫 `--lambda`：那个键是更早的墓碑（下面会抛 NotSupportedException），
+                // 候选级打分器的子命令已经不存在：`--split-seed` 只剩解析，
+                // `--l2` 走墓碑（同 `--plans` / `--policy`：传入即退出码 2）。
+                // 键名也不能收回成 `--lambda`：那个名字是更早的墓碑（下面会抛 NotSupportedException），
                 // 复活它会悄悄改变"这个开关被删除过"的语义。
-                case "l2": options.CandidateFitLambda = (float)CliOptionParsing.ParseDouble(key, value); break;
+                case "l2":
+                    // L2 强度只服务已经下线的候选级线性打分链，没有替代语义。
+                    throw new NotSupportedException(
+                        "--l2 was removed with the candidate-scoring chain; no L2 strength exists.");
                 case "split-seed": options.CandidateFitSplitSeed = CliOptionParsing.ParseInt(key, value); break;
                 case "export": options.ExportPath = CliOptionParsing.Require(key, value); break;
                 case "lock-burst": options.LockBurst = true; break;
@@ -481,14 +471,14 @@ internal sealed class CliOptions
                 case "force-window-ms":
                 case "window-plan":
                     // 束搜索的六个展开面参数 + 开窗时机 + 候选先验：全部没有对应语义。
-                    // 两层没有束、没有候选先验，换歌与开窗由 L2 的十位 Directive 决定。
+                    // 策略层没有束、没有候选先验，换歌与开窗由时间轴与约束集决定。
                     throw new NotSupportedException(
                         $"不支持：--{key}={value} 属于束搜索参数；"
-                        + " 换歌与开窗由 L2 的十位 Directive 决定，没有搜索宽度可调。"
-                        + " The beam-search knobs are not supported by the two-layer chain.");
+                        + " 换歌与开窗由时间轴与约束集决定，没有搜索宽度可调。"
+                        + " The beam-search knobs are not supported by the decision layer.");
                 case "song-plan":
                     // 歌轴开关只剩一个含义：复活后要不要主动续歌（`BardSongPlan`）。
-                    // 正常换歌归 L2 的 Song 位，这里读不到。
+                    // 正常换歌由候选收益与时间轴回答，这里读不到。
                     options.Episode = options.Episode with { SongPlan = CliOptionParsing.ResolveSongPlan(CliOptionParsing.Require(key, value)) };
                     break;
                 case "ogcd-hold":

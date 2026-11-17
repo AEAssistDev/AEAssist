@@ -37,7 +37,7 @@
 | `schedule.segments[]` | object[] | 全局窗口；`startMs ≥ 0`、`endMs > startMs`、`window` 是 `untargetable|invulnerable|action-locked|player-dead` 的 `+` 组合；升序不重叠 |
 | `schedule.dotBlacklist[]` | object[] | 可选；`{ dataId, name? }`，`dataId > 0` 且唯一；这些单位不能被施加 DoT |
 | `schedule.targets[]` | object[] | 可选；目标表。同一时刻最多 2 个 `focus`；`aoe` 可多个 |
-| `schedule.burstWindows[]` | object[] | 可选；`{ startMs, endMs, mode: allowed|forbidden }`；约束 `startMs ≥ 0`、`endMs > startMs`、`endMs ≤ lengthMs`；整窗落位由消费侧（`BardSongCycle.TryCycleFromBurstWindows`、`BardTwoLayerResolver`）判定，不在本契约校验面 |
+| `schedule.burstWindows[]` | object[] | 可选；`{ startMs, endMs, mode: allowed|forbidden }`；约束 `startMs ≥ 0`、`endMs > startMs`、`endMs ≤ lengthMs`；整窗落位由消费侧（`BardSongCycle.TryCycleFromBurstWindows`、`BardTimeline.BurstAllowanceAt`）判定，不在本契约校验面 |
 | `schedule.phases[]` | object[] | 可选；动态阶段图；定义阶段切换触发器与伴随脚本窗口；缺省或空数组时解析为 null（与空图刻意区分） |
 | `layout` | object | 可选；站位表（仅 Simulation 侧，不进 Contracts）：`{ dummyHost?, tracks[] }`。`tracks[]` 每条 `{ targetId, keyframes: [[atMs,x,z], ...] }`，`targetId` 必须是 `schedule.targets` 里声明过的 id，`atMs ≥ 0` 且严格升序，阶梯保持（不插值），早于首帧取首帧；`dummyHost` 指定认领训练木桩（dataId 1）的目标，缺省不认领。缺省时目标保持原点 |
 | `evidence[]` | object[] | **至少一条**；`kind` ∈ `fflogs|code|probe|external`；v2 日志标定是主证据源 |

@@ -11,7 +11,7 @@ internal static class Program
     // `eval` 认识的全部子命令；不在里面的裸参数必须退出 2，不能悄悄退化成 plain eval。
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "kpi", "kpi-reference", "kpi-thresholds", "two-layer",
+        "kpi", "kpi-reference", "kpi-thresholds", "scenario",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码。
@@ -30,11 +30,9 @@ internal static class Program
         if (args.Length == 0 || mode is "help" or "--help" or "-h")
             return Help();
 
-        // 两条两层命令的参数面与 CliOptions 不同，在解析之前分发。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer", StringComparison.OrdinalIgnoreCase))
-            return TwoLayer.TwoLayerEvalCommand.Run(args);
-        if (mode.Equals("two-layer-train", StringComparison.OrdinalIgnoreCase))
-            return TwoLayer.TwoLayerTrainCommand.Run(args);
+        // `eval scenario` 的参数面与 CliOptions 不同，在解析之前分发。
+        if (mode == "eval" && args.Length > 1 && args[1].Equals("scenario", StringComparison.OrdinalIgnoreCase))
+            return Scenario.ScenarioEvalCommand.Run(args);
 
         // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
@@ -68,7 +66,7 @@ internal static class Program
         if (options.VerifyDecisions || options.RegretLimit > 0)
         {
             Console.Error.WriteLine(
-                $"--verify and --regret have no counterpart in the two-layer chain (got '{mode}').");
+                $"--verify and --regret have no counterpart in the scenario chain (got '{mode}').");
             return 2;
         }
 
@@ -149,7 +147,7 @@ internal static class Program
     private static int Help()
     {
         Console.WriteLine("""
-            AEAssist4.BardAI.Trainer — 诗人两层链路的训练与验收
+            AEAssist4.BardAI.Trainer — 诗人决策链路的训练与验收
 
               baseline [--episode-ms=150000] [--schedule=free|demo|immune]
                         [--opener=none|3g100|…] [--rotation=ai|handwritten]
@@ -159,17 +157,14 @@ internal static class Program
                         [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
                         [--suite=train|heldout|selection|reference|death]
                         [--threads=N] [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
-              eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression] [--model=<path>]
+              eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression]
                         五原则 KPI 表；默认只读，--fail-on-regression 才判红。
               eval kpi-reference [--sets=reference,reference-101,reference-102] [--out=artifacts/fflogs]
                         [--json=artifacts/reports/kpi/reference-summary.json] [--limit=N] [--require-full]
               eval kpi-thresholds --summary=<path> --version=7.5 --generated-on=YYYY-MM-DD
                         [--sets=...] [--fight-map=...] [--out=...] [--config-out=...] [--against=<path>]
-              eval two-layer --allow-research [--sets=reference-102,...] [--copies=N]
-                        [--directive=g0|g1|g2|model] [--segments=N] [--passes=N] [--model=path]
-                        held-out 中位 R ≥ 1.0；写 artifacts/reports/two-layer/two-layer-report.json。
-              two-layer-train --teacher=g1 [--sets=...] [--copies=N] [--epochs=N] [--model=path]
-                        拟合十二位线性位策略并落盘（--teacher=cf 是已知负结果）。
+              eval scenario --allow-research [--sets=reference-102,...] [--copies=N]
+                        held-out 中位 R ≥ 1.0；写 artifacts/reports/scenario/scenario-report.json。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]

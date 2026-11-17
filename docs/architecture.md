@@ -25,7 +25,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 | `src/AEAssist4.Analyzers` | 分析器 DLL | 9 条编码诊断 + 3 个源生成器（补 DI 注册与模块启动） |
 | `src/AEAssist4.ImGuiEx` | 类库 | ImGui 安全封装：`Primitives/` 一对一替换裸调用并做 DPI 换算，另有布局、控件与集中颜色；不引用 Core |
 | `src/AEAssist4.CombatRoutine.Ai` | 共享 AI DLL | 通用规划内核（`Planning/`）+ 职业事实（`BardJobFacts` / `Generated/Facts.g.cs`）；随 Core 发布，由包 ALC 共享 |
-| `src/AEAssist.ACR.BardAI` | ACR 包 DLL | 两层架构的诗人包：L1 精确收益贪心 + L2 二值位指挥，引用 Contracts 与 `AEAssist4.CombatRoutine.Ai`（分析器仅编译期） |
+| `src/AEAssist.ACR.BardAI` | ACR 包 DLL | 诗人包：L1 精确收益贪心选候选，时机类判据由 `Policy/` 下的排班数据（`SchedulePlan` + `BardPolicyParameters`）强制交出，引用 Contracts 与 `AEAssist4.CombatRoutine.Ai`（分析器仅编译期） |
 | `src/AEAssist.ACR.MachinistAI` | ACR 包 DLL | 机工士单体手写基线，引用同一份 Contracts 与公共职业事实 |
 | `src/AEAssist4.BardAI.Codegen` | 构建期生成 CLI | 把 `facts.json` 生成为 `Facts.g.cs`；`--verify` 做逐字节校验；只认 JSON，不引用业务程序集 |
 | `test/AEAssist4.Simulation` | 类库 | 模拟战斗世界：模拟环境下唯一持有可变战斗状态的地方 |

@@ -321,7 +321,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// </para>
     /// <para>
     /// 这个入口不改变 `CreateStart` 的既有形状（既有调用方逐位不变），
-    /// 只给"要在真实域上做教师"的调用方一个显式的、可解释的起点。
+    /// 只给投影侧一个显式的、可解释的敌人落点：当前目标与最多两个 focus 各填一格。
     /// </para>
     /// <para>
     /// `Stamp` 用 <see cref="PlanFactStamp.Observed"/>：`IsActionable` 要求可靠戳
@@ -333,7 +333,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     {
         if (state.EnemyCount >= PlanCapacity.Enemies)
             throw new InvalidOperationException(
-                $"PlanCapacity.Enemies is {PlanCapacity.Enemies}; a teacher fixture must not silently drop targets.");
+                $"PlanCapacity.Enemies is {PlanCapacity.Enemies}; extra targets must not be silently dropped.");
 
         state.Enemies[state.EnemyCount++] = new PlanEnemySlot
         {
@@ -483,6 +483,32 @@ public sealed class BardPlanningKernel : IPlanningKernel
 
     /// <inheritdoc />
     public bool IsLegal(in PlannerState state, in PlanAction action, out string? reason)
+        => IsLegalCore(state, action, out reason, checkConstraints: true);
+
+    /// <summary>
+    /// 与 <see cref="IsLegal"/> **同一条机制判据**，但跳过约束集那一道。
+    ///
+    /// <para>
+    /// 存在的理由是"约束只有一处读者"。候选生成在决策面这一侧判约束（它要知道被哪一族挡住、
+    /// 以及三种作用能不能分别关掉），若内核同时又判一次，就会出现两个判据点：关掉约束那侧的硬过滤
+    /// 也关不掉内核里的这条，于是"关掉硬过滤会交出不合法动作"这件事根本观测不到。
+    /// </para>
+    /// <para>
+    /// 唯一允许用它的地方是**候选域展开**：那里的约束判定紧跟其后、且读同一个集合。
+    /// 排班强制、投影、单测这些"问一发能不能打"的地方一律继续用 <see cref="IsLegal"/>。
+    /// </para>
+    /// </summary>
+    /// <param name="state">规划状态。</param>
+    /// <param name="action">待判动作。</param>
+    /// <param name="reason">不合法原因。</param>
+    public bool IsLegalIgnoringConstraints(in PlannerState state, in PlanAction action, out string? reason)
+        => IsLegalCore(state, action, out reason, checkConstraints: false);
+
+    private bool IsLegalCore(
+        in PlannerState state,
+        in PlanAction action,
+        out string? reason,
+        bool checkConstraints)
     {
         // 终止状态没有任何合法动作（与 IsTerminal 统一判据）。
         if (IsTerminal(state, _horizonMs))
@@ -492,8 +518,9 @@ public sealed class BardPlanningKernel : IPlanningKernel
         }
 
         // 约束集先判：硬禁令是外部意图，机制层没有资格放行。
-        if (_constraints is { } constraints &&
-            constraints.IsProhibited(state.NowMs, action.ActionId, action.Kind, action.Target.Enemy))
+        if (checkConstraints
+            && _constraints is { } constraints
+            && constraints.IsProhibited(state.NowMs, action.ActionId, action.Kind, action.Target.Enemy))
         {
             reason = "prohibited by a hard constraint";
             return false;
@@ -514,8 +541,9 @@ public sealed class BardPlanningKernel : IPlanningKernel
             }
 
             // 等待占的是整段区间，不是一瞬间：点查询会漏掉"在锁开始前发起、整段跨过锁"的情形。
-            if (_constraints is { } overConstraints &&
-                overConstraints.IsProhibitedOver(state.NowMs, action.WaitUntilMs, action.ActionId, action.Kind, action.Target.Enemy))
+            if (checkConstraints
+                && _constraints is { } overConstraints
+                && overConstraints.IsProhibitedOver(state.NowMs, action.WaitUntilMs, action.ActionId, action.Kind, action.Target.Enemy))
             {
                 reason = "wait spans a hard action lock";
                 return false;
@@ -837,55 +865,18 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 时必然为负，于是"GCD 已转好、还没交下一发"这个瞬间任何 oGCD 都被拒。
             // 那是装配的窗口算术，修在 `CombatScheduler.CalculateWindow`（见那里的 `standaloneOgcd`）。
 
-            // **开关层**：窗外不交爆发开关。
+            // **候选域只过三种判据**：被替换的低级形态、`IsLegal`、归属门（G14）。
             //
-            // 用户的原话（术语按国服写）："在不进入爆发时，对于诗人来说，放浪神/双 buff/猛者/纷乱等技能是不会使用的，
-            // 这应该是一个天然的剪枝策略"。这句话在搜索里成立的理由不是"省时间"，而是
-            // **窗外交出去的那几个乘区状态没有任何东西可乘**：猛者/战斗之声/光明神的全部价值
-            // 都在窗内的后续 GCD 上，纷乱箭的价值在下一发辉煌箭。窗外交 = 纯损失一次复唱。
-            //
-            // 判据只放在**候选域**、不放进 `IsLegal`：窗外的开关完全合法（玩家手按照样打得出），
-            // 只是不该由规划器挑。这与归属门 G14 是同一条理由。
-            //
-            // `BurstWindowKnown == false` 时这一条**完全不参与**——教师、内核测试、离线标签
-            // 都不填它，默认必须等于"窗开着"，否则那些路径一夜之间失去所有爆发开关。
-            if (_pruneCandidateDomain && state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(in spec))
-                continue;
-
-            // **切歌门**（G1）：歌没到该切的时刻、或者切的不是周期里的下一首 ⇒ 不进候选域。
-            //
-            // 与上面三条同一条理由：不到点的换歌**合法**，只是不该由规划器挑。
-            // 实战里歌轴常不听周期——贤者只唱 25 秒就切、放浪神只唱 15 秒出头，
-            // 军神唱到自然到期，而贤者要过一阵才转好，中间几十秒没有歌。
-            // 换歌在搜索眼里是"立刻拿到新歌的诗心/加速"，代价是"旧歌剩下的那几跳"，
-            // 而那几跳落在截断视界之外——与续期门的"续一次像是白赚几跳"是同一个账面错觉。
-            if (_pruneCandidateDomain && !BardSongCutGate.ShouldOffer(in state, in spec))
-                continue;
-
-            // **完美音调层数门**（G2）：诗心没攒满、又还来得及再攒一层 ⇒ 不进候选域。
-            //
-            // 完美音调吃掉全部诗心，威力分档 100 / 220 / 360（1 / 2 / 3 层）。2 层就交等于
-            // 白送"再等一拍就多 140 威力"的那一拍。
-            // 低层诗心交出去等于白丢档位差，所以没攒满时不进候选域。
-            if (_pruneCandidateDomain && !BardPitchPerfectGate.ShouldOffer(in state, in spec))
-                continue;
-
+            // 旧版这里还有四道"决策形状"的剪枝：窗外不交爆发、不到点不切歌、诗心不满不交完美音调、
+            // DoT 不到期不续。它们与执行面的门是同一批判据的第二份实现，删了执行面不删这里行为不变——
+            // 所以一并删除。什么时候开、什么时候切，改由时间轴（直接消费）与约束集表达；
+            // 这里的域收缩只保留"存在性"判断：这个动作此刻根本打不出来（非法、被玩家按住）。
             if (BardActionTable.RequiresHostileTarget(spec))
             {
                 for (var index = 0; index < targetCount; index++)
                 {
                     var aimed = PlanAction.Of(spec.ActionId, spec.Kind, PlanTarget.EnemyOf(targets[index]));
                     if (!IsLegal(state, aimed, out _))
-                        continue;
-
-                    // **续期门**：只续期的动作在"不值得续"的时候不进候选域。
-                    //
-                    // 与下面的爆发开关、上面的归属门同一条理由：它**合法**（玩家手按照样打得出），
-                    // 只是不该由规划器挑。续期这件事只有在快断的那一格才值得；
-                    // 提前续的整段旧跳数作废，而换来的新跳数还要等十几秒才兑现，
-                    // 中间这段账面收益正是那个"续一次像白赚几跳"的错觉。
-                    // 所以只有快断的那一格才进候选域。
-                    if (_pruneCandidateDomain && !BardDotRefreshGate.ShouldOffer(in state, spec, targets[index]))
                         continue;
 
                     if (ownershipConstraints is { } aimedOwners && aimedOwners.IsHeldByPlayerOrExternal(

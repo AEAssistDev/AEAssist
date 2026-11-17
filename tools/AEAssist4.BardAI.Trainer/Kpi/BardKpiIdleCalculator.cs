@@ -284,7 +284,7 @@ internal static class BardKpiIdleCalculator
 
                 // **场上没有可打目标的时段不算漂移**：这段时间九天连箭按不出去，把它算进 gap 会得到
                 // "56 秒没打九天"这种读数（实测 m2s 330.5s→401.8s，中间两个 boss 各自不可选中）。
-                // 世界账本里的 `ForcedIdleMs` 只记时间轴 `segments` 那两段全局不可选中，
+                // 世界ledger里的 `ForcedIdleMs` 只记时间轴 `segments` 那两段全局不可选中，
                 // 逐目标的可选中区间不在里面，所以这里按"这一帧敌对数是不是 0"另算一份并扣掉。
                 // 原先那条"空转 ≥15 秒给 4 秒宽容"是拿不到真实值时的粗估，有真值之后不再需要。
                 var noTargetMs = NoTargetBetween(frames, previousAtMs, entry.AtMs);

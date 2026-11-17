@@ -26,10 +26,10 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// </para>
 /// <para>
 /// 零直接威力的动作里，**歌**是唯一在这里有价钱的：`BardSongValue.Delta` 把"剩余拍数 ×
-/// 每拍期望"折成等价威力，换歌时算的是新歌剩余拍 − 旧歌剩余拍。没有这一项，把切歌下放给 L1
-/// 就等于永远不唱（歌写 0 威力，负收益永远输给填充 220）。其余零直接威力的动作（爆发开关 /
-/// 药水 / 纷乱箭一类）返回的 0 是"这发不产生直伤"，不是"这发不值钱"：是否打、什么时候打由
-/// L2 的 Fire 位回答。
+/// 每拍期望"折成等价威力，换歌时算的是新歌剩余拍 − 旧歌剩余拍。没有这一项，歌写 0 威力，
+/// 负收益永远输给填充 220。其余零直接威力的动作（爆发开关 / 药水 / 纷乱箭一类）返回的 0 是
+/// "这发不产生直伤"，不是"这发不值钱"：它们不走收益排序，由 `Policy/SchedulePlan` 的排班项
+/// 在指定时刻强制交出。
 /// </para>
 /// </summary>
 public static class BardExpectedGain
@@ -107,7 +107,7 @@ public static class BardExpectedGain
         return Math.Clamp(early / (float)durationMs, 0f, 1f);
     }
 
-    /// <summary>所有敌人身上该状态的最长剩余（与 <c>DirectiveFeatures</c> 的同一口径）。</summary>
+    /// <summary>所有敌人身上该状态的最长剩余（与 DoT 定价同一口径）。</summary>
     private static long MaxDotRemaining(in PlannerState state, uint statusId)
     {
         var best = 0L;

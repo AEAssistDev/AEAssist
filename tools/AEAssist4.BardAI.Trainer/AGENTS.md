@@ -13,7 +13,7 @@
 - `Facts/` — 事件级保真度（`fidelity` 子命令与 runner）。
 - `Fflogs/` — FFLogs v2 网络通道与草稿；`ReferenceCadence` 是参考 GCD 中位数的唯一来源。
 - `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
-- `TwoLayer/` — 两层链路：`eval two-layer` 报告（schema `two-layer-v1`）、`two-layer-train` 的位策略拟合、单副本重放宿主，以及这条链专用的常量、确定性随机流、bootstrap 汇总、动作计数与动作 id 映射。
+- `Scenario/` — 单副本重放链路：`eval scenario` 报告（schema `scenario-v1`）、`ScenarioRunner` 重放与 ratio、`RoutineHost` 宿主（`IPolicyProvider` 注入点，构造时装 `GreedyPolicy`，策略失败直接不决策），以及这条链专用的常量、确定性随机流、bootstrap 汇总、动作计数与动作 id 映射。
 - 根目录 — `Program`（CLI 分发）、`TrainingWorld`、`BardEpisodeRunner`、`EpisodeScenario(s)`、`HandwrittenBardRotation`、`PolicyRotationHost`、`AoeHandling*` 与 `SingleTargetScope`。
 
 ## 新职业复用边界
@@ -21,7 +21,7 @@
 已抽到公共工程、写新职业训练器时直接引用：
 
 - `CombatRoutine.Training` 的 `Host/` — `WorldExecutionHost`、`WorldFramePump`（100ms 步进、同帧多次求值）、`RepositoryRoot`、`EpisodeSplit`/`EpisodeTraceWriter`/`PairedStats`。
-- `CombatRoutine.Training` — `FidelityProfile`（DoT/自动攻击/认证 buff 的可注入事实）、事件记录、保真测量/严格匹配/施法账本/认证、`CsvTable`。
+- `CombatRoutine.Training` — `FidelityProfile`（DoT/自动攻击/认证 buff 的可注入事实）、事件记录、保真测量/严格匹配/施法ledger/认证、`CsvTable`。
 - `Contracts` 的 `Timeline/` — 时间轴解析与通用查询（`TimelineScheduleReader`、`CombatTimeline`）。
 
 仍留在本工程、新职业需要自备或另抽的部分：
@@ -32,7 +32,7 @@
 | 场景 | `EpisodeScenario(s)`、`TrainingWorld`、`DeathScheduleFactory` | 按职业重写场景与分区 |
 | 指标 | `Kpi/**`、`Facts/FidelityThresholds`、`Kpi/Gate` | 复用采样/报告骨架，替换动作与状态口径 |
 | 数据 | `Fflogs/**`、`Dataset/**`、`Commands/ReferenceKpiCommand` | FFLogs 通道可复用，事件到职业语义的映射要重写 |
-| 命令 | `Commands/**`、`TwoLayer/**` | CLI 骨架可抄，两层链路按职业重接 |
+| 命令 | `Commands/**`、`Scenario/**` | CLI 骨架可抄，重放链路按职业重接 |
 
 再往下拆的收益已经很低：`EpisodeSuite`/`LeadTimeAnalyzer`/`TrainingPerturbation` 都直接依赖 `BardState`/`BardActions`，抽成接口只会把职业类型塞进公共层。新职业训练器应以本工程为模板复制命令与场景，而不是追求一个能配置出任意职业的通用训练器。
 
@@ -43,8 +43,8 @@
 3. **场景分区**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（mix5..8，永不参与选优）、`Death`。
 4. **目标函数**：`ObjectiveValue = TotalPotency / max(1, ActiveMs) × 120_000`（每 120 秒原始总威力），无塑形项；`Aggregate` 只按场景权重平均，不二次折算。
 5. **场景权重**：`Selection()` 是固定的 5 场；0.3% 以下视作噪声不作结论。
-6. **没有基因组**：生产侧没有可调参数集，训练器没有 `--weights` / `train` / `bundle`；唯一的学习产物是 L2 的位策略模型。
-7. **隔离边界**：禁止在此引用 Simulator；训练器不修改包逻辑，只生成 L2 的位策略模型。
+6. **没有基因组**：生产侧没有可调参数集，训练器没有 `--weights` / `train` / `bundle`；决策层没有位策略与教师蒸馏，策略出口是包外的 `IPolicyProvider`。
+7. **隔离边界**：禁止在此引用 Simulator；训练器不修改包逻辑，只做重放与读数。
 8. **评估永不扰动**：`--perturb` 不是命令行开关，只由 `EpisodeOptions.PerturbSeed` 在训练侧打开；命令行传入返回退出码 2。
 9. **队友 Buff**：全局统一为 `SimulatedPartySpec.Default`（每 120s 窗口 [5s, 25s) 增伤 ×1.15），无分副本改写。
 10. **保真度规则**：
@@ -59,16 +59,15 @@
 dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- eval kpi --allow-research --tag=a1 --json=artifacts/reports/kpi/a1.json
 dotnet run --project tools/AEAssist4.BardAI.Trainer -c Release -- death-recovery --allow-research --out=artifacts/reports/death-recovery
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --fight=lindwurm
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer --allow-research
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll two-layer-train --teacher=g1 --sets=reference,reference-101 --copies=5
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --allow-research
 ```
 
 - `death-recovery`：3 boss × 8 死亡时点 × 1/2 目标。五档真实门禁：① `death-edge`（死亡/复活各 1 次）；② `recovery-incomplete`；③ `recovery-over-budget`（120s 预算内完成）；④ `burst-held`（爆发锁释放）；⑤ `reopened-burst`（`BurstJustOpened` 时 `reopenedBurst == 0`）。30s post/baseline 比值与 `recoveryGcds` 仅为诊断信息，不构成门禁。
 - `--suite=train|heldout|selection|reference|death`：`eval --suite` 按场景并行（`--threads`）。
-- `--song-plan=off|auto`：只剩恢复期续歌的含义（`auto` = 复活后按歌循环的下一首续）。开窗时机由 L2 的十二位决定；没有 `--window-plan`，`--beam-depth`/`--beam-width`/`--ogcd-per-slot`/`--gcd-branches`/`--candidate-prior`/`--force-window-ms` 传入即抛 `NotSupportedException`。
+- `--song-plan=off|auto`：只剩恢复期续歌的含义（`auto` = 复活后按歌循环的下一首续）。开窗时机由时间轴与策略数据决定；没有 `--window-plan`，`--beam-depth`/`--beam-width`/`--ogcd-per-slot`/`--gcd-branches`/`--candidate-prior`/`--force-window-ms` 传入即抛 `NotSupportedException`。
 - `--fail-below=<score>`：`eval` 门禁，低于阈值返回退出码 1。
 - `--lead-time`：打印决策提前量分析并输出报告。
-- `--target-burst-gcd=<2..16>`：只给"双团辅落在第几个 GCD"这个**期望**，不请求固定序列——具体打哪个动作、每拍打什么仍由 L1/L2 算（与 `--opener=` 是两条独立的路，后者跑的是离线对照用的固定序列）。
+- `--target-burst-gcd=<2..16>`：只给"双团辅落在第几个 GCD"这个**期望**，不请求固定序列——具体打哪个动作、每拍打什么仍由候选收益与策略数据算（与 `--opener=` 是两条独立的路，后者跑的是离线对照用的固定序列）。
 - `--party-shift-ms=<毫秒>`：把队友的爆发窗与支援窗一起平移，用来问"这套起手适合哪支队伍"。它只改 `PartyBuffDamage`/`ExpectedDamage`，不改 `TotalPotency`（自己的原始威力与队伍相位无关）。
 - `--opener-potion=on|off`：起手这一段喝不喝爆发药。`off` 压满第一个爆发窗（目标拍起 8 拍），第一瓶落到下一个窗头。
 

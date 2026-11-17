@@ -159,16 +159,16 @@
 终点未知时唯一合法的编码就是"未知"。把 `h` 写进去会让 `TerminalValue` 在视界处返回 0，
 于是"叶子价值没估"从读数上整个消失——那不是一个估计被设得太乐观，而是**缺陷变得不可见**。
 
-两层不设视界（`new BardPlanningKernel(long.MaxValue)`），所以这条从"防止把 `h` 写进
-`CombatEndMs`"退化成"**只有真终局才写 `CombatEndMs`**"：`BardStateProjector` 只在时间轴给了
-`FightEndMs`（或战斗真的结束时）才填它，其余一律 `UnknownMs`。`PlanScoringWindow.Prepare`
+决策面不设视界（`new BardPlanningKernel(long.MaxValue)`），剩下的要求只有一条：**只有真终局才写
+`CombatEndMs`**——`BardStateProjector` 只在时间轴给了 `FightEndMs`（或战斗真的结束时）才填它，
+其余一律 `UnknownMs`。`PlanScoringWindow.Prepare`
 （`src/AEAssist4.CombatRoutine.Ai/Planning/PlanScoringWindow.cs:52`）与它的 `IsTruncated` 标注仍在内核里，
 只是线上路径不再用它裁剪。
 
 **代价要写下来**：执行面今天**没有 `V(h)` 的估计**（那是 R3.1 的"统一 G+V"），
-所以任何走出视界的轨迹分数都是**下界**。两层对此的处理不是补一个估计，而是压根不做跨视界的
-比较——L1 只比当前这一发的即时收益，L2 只知道 34 维标量。**"没有末端价值"这件事仍然是缺口**，
-只是它不再伪装成一个被设得乐观的参数。
+所以任何走出视界的轨迹分数都是**下界**。决策面对此的处理不是补一个估计，而是压根不做跨视界的
+比较——策略接缝看到的是候选集合与投影状态，选择规则只比当前这一发的即时收益。
+**"没有末端价值"这件事仍然是缺口**，只是它不再伪装成一个被设得乐观的参数。
 
 ## 未测与不建议依赖的
 

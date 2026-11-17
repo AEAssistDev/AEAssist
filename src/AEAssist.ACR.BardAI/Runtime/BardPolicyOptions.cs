@@ -5,6 +5,7 @@ using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist.ACR.BardAI.Policy;
 
 namespace AEAssist.ACR.BardAI.Runtime;
 
@@ -47,9 +48,18 @@ public sealed record BardPolicyOptions
 
     /// <summary>
     /// 歌轴开关：只影响**复活后要不要主动续歌**（见 <see cref="BardSongPlan"/>）。
-    /// 正常循环的换歌由 L2 的 Song 位决定，不读这里。
+    /// 正常循环的换歌时点由 <see cref="SchedulePlan.SongAxis"/> 排班，不读这里。
     /// </summary>
     public BardSongPlan SongPlan { get; init; } = BardSongPlan.Auto;
+
+    /// <summary>
+    /// 排班表：歌轴顺序与切点、爆发窗头的开关时点。空表 = 歌退回收益排序、零威力动作不交。
+    /// 换策略就是换这一份数据（与 <see cref="Parameters"/> 一起），不改代码分支。
+    /// </summary>
+    public SchedulePlan Schedule { get; init; } = SchedulePlan.Default;
+
+    /// <summary>策略标量（切歌余量、窗口容差、各类阈值）。与 <see cref="Schedule"/> 一起构成 V1 的全部策略表达。</summary>
+    public BardPolicyParameters Parameters { get; init; } = BardPolicyParameters.Default;
 
     /// <summary>伶牙俐齿安全冗余（毫秒，≤0 = 关）；生产每帧从用户设置同步，训练器给固定值。</summary>
     public long IronJawsSafetyMs { get; init; } = BardSafetyPolicy.DefaultIronJawsSafetyMs;
@@ -78,18 +88,6 @@ public sealed record BardPolicyOptions
     public IBardOgcdCommitObserver? OgcdCommitObserver { get; init; }
 
     /// <summary>
-    /// **L2 位策略**（10 头线性模型）；null = 装载包里嵌入的那一份
-    /// （<see cref="DirectivePolicyResource"/>，与生产逐字节相同）。
-    ///
-    /// <para>
-    /// 训练器 <c>--model=</c> 用它换一份候选产物、<c>eval two-layer-shadow</c> 用它做对照；
-    /// 生产只走嵌入资源。给了坏文档要在<b>第一次决策之前</b>就炸掉，所以这里只收已解析好的
-    /// <see cref="DirectiveNet"/>，解析失败的责任在装载方。
-    /// </para>
-    /// </summary>
-    public DirectiveNet? Net { get; init; }
-
-    /// <summary>
     /// 群体覆盖计数的圆半径（雅尔姆）。默认 5 = 游戏口径（见 <c>BardStateProjector.GreedyCoverage</c>）。
     /// 只给评测用：设为 0 时覆盖数恒为 1，即"单目标视图"，只改覆盖放大，不改距离、可选中性与射程判据。
     /// </summary>
@@ -104,5 +102,28 @@ public sealed record BardPolicyOptions
     /// </para>
     /// </summary>
     public bool OpenerUsePotion { get; init; } = true;
+
+    /// <summary>
+    /// 选择规则（**唯一的策略接缝**）：null = 默认的即时收益贪心（<see cref="GreedyPolicy"/>）。
+    ///
+    /// <para>
+    /// 换一个策略实现只换这一个属性：候选生成（<see cref="GreedyCandidates"/>）与约束集
+    /// （<see cref="Constraints"/> / <see cref="ConstraintProfile"/>）都不必动。
+    /// </para>
+    /// </summary>
+    public IPolicyProvider? Policy { get; init; }
+
+    /// <summary>
+    /// 三种约束作用的开关（硬过滤 / 搜索排序 / 启发式裁剪）；默认三档全开 = 生产行为。
+    ///
+    /// <para>
+    /// 评测用它把三档分别关掉做归因：关掉硬过滤会交出不合法动作，关掉搜索排序只是改变同分候选的次序，
+    /// 关掉启发式裁剪得到的是**纯合法集**（恢复期开关与排班覆盖的换歌会重新进域）。
+    /// </para>
+    /// </summary>
+    public BardConstraintProfile ConstraintProfile { get; init; } = BardConstraintProfile.Default;
+
+    /// <summary>决策面审计的落点；null = 不审计（生产默认不分配这两千来个计数器）。</summary>
+    public BardDecisionAudit? Audit { get; init; }
 }
 

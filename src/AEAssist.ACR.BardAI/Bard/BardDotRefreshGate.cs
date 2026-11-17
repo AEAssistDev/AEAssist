@@ -135,68 +135,6 @@ public static class BardDotRefreshGate
     }
 
     /// <summary>
-    /// 这一发要不要进候选域。<paramref name="target"/> 必须是敌方目标的身份（自身动作用不到这个门）。
-    /// </summary>
-    public static bool ShouldOffer(in PlannerState state, BardActionSpec spec, PlanTargetId target)
-    {
-        var enemyIndex = state.IndexOfEnemy(target);
-        if (enemyIndex < 0)
-            return true;
-
-        var anyDotStatus = false;
-        var establishes = false;
-        var expiring = false;
-        var present = 0;
-        foreach (var status in spec.AppliedStatuses)
-        {
-            if (status.Side != StatusSideTarget || status.PotencyPerTick <= 0f)
-                continue;
-
-            anyDotStatus = true;
-            var slotIndex = IndexOfEnemyStatus(in state, enemyIndex, status.StatusId);
-            if (slotIndex < 0)
-            {
-                // **只续期**的状态（伶牙俐齿的两条 `RefreshOnly`）没挂着时这一发什么也不会发生；
-                // 会新挂的状态（烈毒咬箭 / 狂风蚀箭）没挂着时是在补缺口。
-                if (!status.RefreshOnly)
-                    establishes = true;
-                continue;
-            }
-
-            var slot = state.Enemies[enemyIndex].Statuses[slotIndex];
-            if (!slot.IsActiveAt(state.NowMs) || !slot.HasKnownExpiry)
-            {
-                if (!status.RefreshOnly)
-                    establishes = true;
-                continue;
-            }
-
-            present++;
-            if (slot.RemainingAtMs(state.NowMs) <= RefreshDeadlineMs)
-                expiring = true;
-        }
-
-        // 压根没有目标侧 DoT 状态（不是 DoT 动作）⇒ 这门不管它。
-        if (!anyDotStatus)
-            return true;
-
-        // 一条都续不上（纯续期动作而目标身上本来就没挂）⇒ 这一发是空转，不进域。
-        if (present == 0 && !establishes)
-            return false;
-
-        // 有一条要新挂 ⇒ 这一发不只是续期，缺口必须补。
-        if (establishes)
-            return true;
-
-        // 有一条快断了 ⇒ 安全线，收益为负也要刷（掉完要花两个 GCD 重铺）。
-        if (expiring)
-            return true;
-
-        var net = NetGainAt(in state, spec, target, state.NowMs + spec.CastMs);
-        return float.IsNaN(net) || net > 0f;
-    }
-
-    /// <summary>
     /// 这一发要挂的**那一条**目标侧 DoT 在目标身上还剩多少毫秒。
     ///
     /// <para>

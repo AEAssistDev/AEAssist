@@ -1,0 +1,420 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist4.Simulation;
+
+namespace AEAssist4.BardAI.Trainer.Scenario;
+
+/// <summary>
+/// `eval scenario`（场景闭环 L1 基线）：对 --sets 指定的集各取前 --copies 个副本跑闭环，
+/// 口径与贪心基线逐项一致，所以两者的 R 可以直接相减。
+/// 参数：--sets=a,b,c、--copies=N、--out=路径、--landscape=auto|free|&lt;boss-id&gt;、
+/// --constraint-profile=all|none|hard+order+prune（三种约束作用各自开关，默认为全开）。
+///
+/// <para>
+/// `--landscape` 决定这次读数用的尺子：`free` = 旧口径（全程可打、单目标、DoT 相位 0）；
+/// `auto`（默认）= 按 `DefaultFightMap` 从集名推 boss id 再读 `Schedules/&lt;id&gt;.json`；
+/// `&lt;boss-id&gt;` = 显式指定轴。映射缺失或轴读不到一律退出码 2——尺子不许被悄悄换掉。
+/// </para>
+/// <para>
+/// `--constraint-profile` 决定约束面开哪几档：`hard`（硬过滤：关掉就会交出不合法动作）、
+/// `order`（搜索排序：关掉只是排序退化成纯收益）、`prune`（启发式裁剪：关掉应得到纯合法集）。
+/// 它存在是为了**归因**——某个动作零次时，能当场看出是哪一档拿掉了它，而不是靠读代码猜。
+/// </para>
+/// 退出码：参数错误 / 数据缺失 → 2；否则 0（读数写在报告里）。
+/// </summary>
+internal static class ScenarioEvalCommand
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
+
+    private const string DefaultReportPath = "artifacts/reports/scenario/scenario-report.json";
+
+    /// <summary>入口（args[0] = "eval"，args[1] = "scenario"）。</summary>
+    public static int Run(string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        string[] sets;
+        int copies;
+        string landscape;
+        BardConstraintProfile profile;
+        CliOptions options;
+        // 集 → 尺子来源。在解析阶段就把轴读出来：映射缺失 / 轴文件读不到都属于参数错误（退出码 2），
+        // 且绝不允许静默退回 free——尺子被悄悄换掉时读数看起来完全正常，那是最坏的一种错。
+        var sources = new Dictionary<string, LandscapeSource>(StringComparer.Ordinal);
+        try
+        {
+            var split = SplitArgs(args, out sets, out copies, out landscape, out profile);
+            options = CliOptions.Parse(split);
+            foreach (var set in sets)
+                sources[set] = LandscapeSource.Resolve(set, landscape);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or NotSupportedException or IOException)
+        {
+            Console.Error.WriteLine(exception.Message);
+            return 2;
+        }
+
+        try
+        {
+            TrainingWorld.Configure(options.AllowResearch);
+        }
+        catch (Exception exception) when (exception is ProfileNotCalibratedException or IOException)
+        {
+            Console.Error.WriteLine(exception.Message);
+            return 2;
+        }
+
+        var outPath = RepositoryPath.Resolve(options.OutputPath, DefaultReportPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+        var dataRoot = RepositoryPath.Resolve(ScenarioConstants.DataRoot);
+
+        var summaries = new List<ScenarioSetSummary>();
+        foreach (var set in sets)
+        {
+            var parses = LoadParses(dataRoot, set);
+            if (parses.Count == 0)
+            {
+                Console.Error.WriteLine($"no parses for set '{set}' under {dataRoot}");
+                return 2;
+            }
+
+            var source = sources[set];
+            var freeScale = ScenarioLandscape.Free();
+            var replicas = new List<ScenarioReplicaReading>();
+            // 一集的审计：逐副本一份（各自记各自的选择），再累计进这一集的总表。
+            var audit = new BardDecisionAudit();
+            foreach (var parse in parses.Take(copies))
+            {
+                // 参考相位与多目标落点逐 parse 从它自己的日志推：同一个集的不同副本，DoT 全局时钟的对齐点不同。
+                var scale = source.Schedule is null
+                    ? freeScale
+                    : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash);
+                var replicaAudit = new BardDecisionAudit();
+                replicas.Add(ScenarioRunner.Run(
+                    parse,
+                    set,
+                    landscape: scale,
+                    constraintProfile: profile,
+                    audit: replicaAudit));
+                audit.Add(replicaAudit);
+            }
+
+            summaries.Add(Summarize(set, replicas, source, audit, profile.ToString()));
+        }
+
+        var heldOut = summaries.FirstOrDefault(s => s.Set == ScenarioConstants.HeldOutSet);
+        IReadOnlyList<ScenarioActionRow> table = heldOut is null ? new List<ScenarioActionRow>() : ActionTable(heldOut.Replicas);
+        // 只要有一集真的挂了轴，"闭环 targets=1" 那句话就与这次读数不符，必须换成当前口径。
+        var landscapeBound = sources.Values.Any(source => source.Schedule is not null);
+        var report = new ScenarioReport(
+            Schema: "scenario-v1",
+            Policy: "无显式策略：宿主只跑「目录全动作展开 + 约束集过滤」的候选域，选择规则由 IPolicyProvider 提供（默认即时收益贪心）。",
+            L1: "GreedyPolicy：取最大即时 Gain，并列按目录序号；oGCD 最优 ≤ 0 不织；填充 GCD 永不 Hold。",
+            AoeMode: AoeHandlingScope.Current.ToString(),
+            AoeNote: landscapeBound
+                ? "AoE 仍按单体结算（SingleTargetUniform）；时间轴窗与 boss2/add 落点已接进重放（--landscape），策略侧目标选择按候选 PlanTarget 的 ObjectId 锁定（与生产执行面同口径）。"
+                : "AoE 按单体结算（SingleTargetUniform）；≥3 目标替换规则本次不生效（闭环 targets=1）。",
+            BootstrapResamples: ScenarioConstants.BootstrapResamples,
+            BootstrapSeed: ScenarioConstants.BootstrapSeed,
+            Sets: summaries,
+            HeldOutActionTable: table,
+            Deviations: Deviations(landscapeBound),
+            ConstraintProfile: profile.ToString());
+
+        File.WriteAllText(outPath, JsonSerializer.Serialize(report, JsonOptions));
+        foreach (var summary in summaries)
+        {
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"scenario set={summary.Set} copies={summary.Copies} median={summary.Median:0.####} "
+                + $"lower95={summary.LowerOneSided95:0.####} upper95={summary.UpperOneSided95:0.####} "
+                + $"violations={summary.ControlViolations} completed={summary.Completed}/{summary.Copies} "
+                + $"targetFallbacks={summary.TargetFallbacks} "
+                + $"selfShapedHostile={summary.SelfShapedHostileCasts}"));
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"scenario scale set={summary.Set} landscape={summary.Landscape} "
+                + $"axis={summary.ScheduleFile ?? "-"} sha256={summary.ScheduleHash ?? "-"} "
+                + $"axisLengthMs={summary.ScheduleLengthMs} targetsBound={summary.TargetsBound}/{summary.Copies} "
+                + $"dotPhaseMs={summary.DotPhaseMsMin}..{summary.DotPhaseMsMax}(n={summary.DotPhaseMsDistinct}) "
+                + $"refPotency={summary.ReferencePotency:0.##} policyPotency={summary.PolicyPotency:0.##} "
+                + $"refPer120s={summary.ReferencePer120s:0.##} policyPer120s={summary.PolicyPer120s:0.##}"));
+            var boss2Potency = summary.Replicas.Sum(replica => replica.ReferenceBoss2Potency);
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"scenario multi set={summary.Set} "
+                + $"boss2Actions={summary.Replicas.Sum(replica => replica.ReferenceBoss2Actions)} "
+                + $"boss2Potency={boss2Potency:0.##} "
+                + $"boss2Share={(summary.ReferencePotency > 0 ? boss2Potency / summary.ReferencePotency : 0d):0.####} "
+                + $"addDotActions={summary.Replicas.Sum(replica => replica.ReferenceAddDotActions)} "
+                + $"addDotDamage={summary.Replicas.Sum(replica => replica.ReferenceAddDotDamage)} "
+                + $"policyAddDotActions={summary.Replicas.Sum(replica => replica.PolicyAddDotActions)} "
+                + $"policyAddDotDamage={summary.Replicas.Sum(replica => replica.PolicyAddDotDamage)} "
+                + $"suppressed=untargetable:{summary.Replicas.Sum(replica => replica.SuppressedUntargetable)} "
+                + $"invulnerable:{summary.Replicas.Sum(replica => replica.SuppressedInvulnerable)} "
+                + $"actionLocked:{summary.Replicas.Sum(replica => replica.SuppressedActionLocked)}"));
+            // 决策序列指纹：证明"改造前后逐位相同"用的就是这一列（R 相同可以靠不同序列凑出来）。
+            var hashes = summary.Replicas.Select(replica => replica.DecisionHash).Distinct().OrderBy(value => value).ToList();
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"scenario hash set={summary.Set} distinct={hashes.Count} "
+                + $"first=0x{(hashes.Count == 0 ? 0UL : hashes[0]):X16} "
+                + $"profile={summary.ConstraintProfile}"));
+            foreach (var row in summary.CandidateTable ?? [])
+            {
+                Console.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"candidates set={summary.Set} action={row.Action} id={row.ActionId} lane={row.Lane} "
+                    + $"offered={row.Offered} admitted={row.Admitted} selected={row.Selected} forced={row.Forced} "
+                    + $"maxCoverage={row.MaxCoverage} "
+                    + $"blocked={(row.Blocked.Length == 0 ? "-" : row.Blocked)}"));
+            }
+        }
+
+        Console.WriteLine($"out={RepositoryPath.Display(outPath)}");
+        return 0;
+    }
+
+    // 拆分参数：--sets / --copies / --landscape / --constraint-profile 由本命令处理，其余原序交给 CliOptions。
+    private static string[] SplitArgs(
+        string[] args,
+        out string[] sets,
+        out int copies,
+        out string landscape,
+        out BardConstraintProfile profile)
+    {
+        sets = [ScenarioConstants.HeldOutSet, .. ScenarioConstants.TrainSets];
+        copies = 20;
+        landscape = "auto";
+        profile = BardConstraintProfile.Default;
+        var remaining = new List<string>();
+        foreach (var arg in args.Skip(2))
+        {
+            if (arg.StartsWith("--sets=", StringComparison.Ordinal))
+            {
+                sets = arg["--sets=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (sets.Length == 0)
+                    throw new ArgumentException("--sets expects a comma-separated list.");
+            }
+            else if (arg.StartsWith("--copies=", StringComparison.Ordinal))
+            {
+                if (!int.TryParse(arg["--copies=".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out copies) || copies <= 0)
+                    throw new ArgumentException($"--copies expects a positive integer, got '{arg["--copies=".Length..]}'.");
+            }
+            else if (arg.StartsWith("--landscape=", StringComparison.Ordinal))
+            {
+                landscape = arg["--landscape=".Length..].Trim();
+                if (landscape.Length == 0)
+                    throw new ArgumentException("--landscape expects 'auto', 'free' or a schedule id.");
+            }
+            else if (arg.StartsWith("--constraint-profile=", StringComparison.Ordinal))
+            {
+                var text = arg["--constraint-profile=".Length..];
+                if (!BardConstraintProfile.TryParse(text, out profile))
+                    throw new ArgumentException($"--constraint-profile expects all|none or a subset of hard/order/prune, got '{text}'.");
+            }
+            else
+            {
+                remaining.Add(arg);
+            }
+        }
+
+        return remaining.ToArray();
+    }
+
+    // 汇总一集：R 的中位与 bootstrap 上下界（与贪心基线同种子、同重采样数）、违规与完成数、目标回退计数，
+    // 外加这集用的尺子与两侧总威力（分母变了多少，看 refPotency 与 refPer120s 两列）。
+    private static ScenarioSetSummary Summarize(
+        string set,
+        IReadOnlyList<ScenarioReplicaReading> replicas,
+        LandscapeSource source,
+        BardDecisionAudit audit,
+        string profileText)
+    {
+        var ratios = replicas.Where(r => r.Error is null && !double.IsNaN(r.Ratio)).Select(r => r.Ratio).ToList();
+        var summary = RatioBootstrap.Summarize(ratios, ScenarioConstants.BootstrapSeed, ScenarioConstants.BootstrapResamples);
+        var phases = replicas.Select(replica => replica.DotPhaseMs).Distinct().OrderBy(value => value).ToList();
+        // 归一威力按"总威力 ÷ 总可计时长"算：逐副本先归一再加权会把短副本的噪声放大。
+        var activeMs = replicas.Sum(replica => replica.ActiveMs);
+        var referencePotency = replicas.Sum(replica => replica.ReferencePotency);
+        var policyPotency = replicas.Sum(replica => replica.PolicyPotency);
+        return new ScenarioSetSummary(
+            set,
+            replicas.Count,
+            summary.Median,
+            summary.LowerOneSided95Median,
+            summary.UpperOneSided95Median,
+            replicas.Sum(replica => replica.ControlViolations),
+            replicas.Count(replica => replica.Completed && replica.Error is null),
+            replicas.Sum(replica => replica.NoneChoices),
+            replicas.Sum(replica => replica.TargetFallbacks),
+            replicas,
+            source.Name,
+            source.AxisFile,
+            source.Hash,
+            source.Schedule?.LengthMs ?? 0,
+            phases.Count == 0 ? 0 : phases[0],
+            phases.Count == 0 ? 0 : phases[^1],
+            phases.Count,
+            replicas.Count(replica => replica.TimelineTargetsBound == true),
+            referencePotency,
+            policyPotency,
+            activeMs <= 0 ? 0d : referencePotency / activeMs * 120_000,
+            activeMs <= 0 ? 0d : policyPotency / activeMs * 120_000,
+            replicas.Sum(replica => replica.SelfShapedHostileCasts),
+            CandidateTable(audit),
+            profileText);
+    }
+
+    // 逐目录动作的审计表：**每一个**动作一行，包括零次的（零次才是要看的东西）。
+    // 表里不筛"有施放的"——筛掉零次就等于把这张表唯一的目的筛掉了。
+    private static List<ScenarioCandidateRow> CandidateTable(BardDecisionAudit audit)
+    {
+        var rows = new List<ScenarioCandidateRow>(BardCatalog.Count);
+        for (var index = 0; index < BardCatalog.Count; index++)
+        {
+            var catalog = BardCatalog.At(index);
+            ref readonly var definition = ref BardActions.Of(catalog);
+            rows.Add(new ScenarioCandidateRow(
+                definition.Key.Value,
+                (int)definition.CanonicalId,
+                BardCatalog.LaneOf(catalog) is PlanActionKind.Gcd ? "gcd" : "ogcd",
+                audit.Offered(catalog),
+                audit.Admitted(catalog),
+                audit.Selected(catalog),
+                audit.Forced(catalog),
+                DescribeBlocked(audit, catalog),
+                audit.MaxCoverage(catalog)));
+        }
+
+        return rows;
+    }
+
+    // 把"被谁挡住"压成一行：先按拒绝原因（机制/硬过滤/裁剪…），再按来源族（哪一条约束）。
+    private static string DescribeBlocked(BardDecisionAudit audit, BardAction catalog)
+    {
+        var parts = new List<string>(4);
+        for (var reason = (int)BardCandidateRejection.None + 1; reason < BardDecisionAudit.ReasonCount; reason++)
+        {
+            var count = audit.Rejected(catalog, (BardCandidateRejection)reason);
+            if (count > 0)
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{(BardCandidateRejection)reason}={count}"));
+        }
+
+        for (var tag = (int)BardConstraintTag.None + 1; tag < BardDecisionAudit.TagCount; tag++)
+        {
+            var count = audit.RejectedByTag(catalog, (BardConstraintTag)tag);
+            if (count > 0)
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{(BardConstraintTag)tag}={count}"));
+        }
+
+        return string.Join(',', parts);
+    }
+
+    // 一集的尺子来源：轴名、轴文件路径、文件内容哈希（SHA-256），以及非 free 时的轴本体。
+    // 属性名不叫 `File`：那会在 `Resolve` 里把 `System.IO.File` 遮住（同名静态类解析成实例属性）。
+    private sealed record LandscapeSource(string Name, FightSchedule? Schedule, string? AxisFile, string? Hash)
+    {
+        // 解析 `--landscape`：`free` → 旧口径；`auto` → 按 DefaultFightMap 从集名推 boss id；其余当 boss id。
+        // 映射缺失、文件读不到、文件 id 与名字不符都抛（调用方转成退出码 2），绝不静默退回 free。
+        public static LandscapeSource Resolve(string set, string landscape)
+        {
+            if (string.Equals(landscape, "free", StringComparison.Ordinal))
+                return new LandscapeSource("free", null, null, null);
+
+            var bossId = string.Equals(landscape, "auto", StringComparison.Ordinal) ? RequireMapping(set) : landscape;
+            var path = Path.Combine(TrainingWorld.SchedulesDirectory, bossId + ".json");
+            if (!File.Exists(path))
+                throw new ArgumentException($"fight schedule '{bossId}.json' not found under {TrainingWorld.SchedulesDirectory}.");
+            var bytes = File.ReadAllBytes(path);
+            var file = FightScheduleFile.Parse(Encoding.UTF8.GetString(bytes), path);
+            if (!string.Equals(file.Id, bossId, StringComparison.Ordinal))
+                throw new InvalidDataException($"fight schedule {path} declares id '{file.Id}', not '{bossId}'.");
+            return new LandscapeSource(bossId, file.Schedule, path, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        }
+
+        private static string RequireMapping(string set)
+        {
+            if (!BardThresholdsCalculator.DefaultFightMap.TryGetValue(set, out var bossId) || string.IsNullOrWhiteSpace(bossId))
+            {
+                throw new ArgumentException(
+                    $"--landscape=auto has no fight mapping for set '{set}'; pass --landscape=<boss-id> or --landscape=free explicitly.");
+            }
+
+            return bossId;
+        }
+    }
+
+    // 按动作合并 held-out 各副本的施放次数与威力（策略 vs 参考），威力差按策略减参考。
+    private static List<ScenarioActionRow> ActionTable(IReadOnlyList<ScenarioReplicaReading> replicas)
+    {
+        var policy = new Dictionary<(string Name, bool IsDot), (int Casts, double Potency)>();
+        var reference = new Dictionary<(string Name, bool IsDot), (int Casts, double Potency)>();
+        foreach (var replica in replicas)
+        {
+            foreach (var tally in replica.PolicyActions)
+                Accumulate(policy, (tally.Action, tally.IsDot), tally.Casts, tally.Potency);
+            foreach (var tally in replica.ReferenceActions)
+                Accumulate(reference, (tally.Action, tally.IsDot), tally.Casts, tally.Potency);
+        }
+
+        var keys = policy.Keys.Concat(reference.Keys).Distinct().OrderBy(k => k.Name, StringComparer.Ordinal).ToList();
+        var rows = new List<ScenarioActionRow>(keys.Count);
+        foreach (var key in keys)
+        {
+            var p = policy.GetValueOrDefault(key);
+            var r = reference.GetValueOrDefault(key);
+            rows.Add(new ScenarioActionRow(key.Name, key.IsDot, p.Casts, r.Casts, p.Potency, r.Potency, p.Potency - r.Potency));
+        }
+
+        return rows;
+    }
+
+    private static void Accumulate(Dictionary<(string Name, bool IsDot), (int Casts, double Potency)> map, (string Name, bool IsDot) key, int casts, double potency)
+    {
+        var current = map.GetValueOrDefault(key);
+        map[key] = (current.Casts + casts, current.Potency + potency);
+    }
+
+    // 读取某集的 parse，按 Rank 升序；文件缺失时返回空列表（调用方据此报错，不补数）。
+    private static List<FflogsReferenceSequence> LoadParses(string dataRoot, string set)
+    {
+        var path = Path.Combine(dataRoot, set, FflogsSequenceImporter.SequencesFileName);
+        if (!File.Exists(path))
+            return [];
+        var sequences = new List<FflogsReferenceSequence>(FflogsSequenceImporter.ReadSequences(path));
+        sequences.Sort(static (left, right) => left.Rank.CompareTo(right.Rank));
+        return sequences;
+    }
+
+    private static IReadOnlyList<string> Deviations(bool landscapeBound)
+    {
+        var items = new List<string>
+        {
+            "场景宿主不训练、不积攒、不溢出预测、不爆发规划：策略出口是空壳，读数只反映 L1 的精确威力算术。",
+            "闭环候选的 Timing 偏移未实现：同一动作即时施放（与 P2-c 同口径）。",
+            landscapeBound
+                ? "多目标两侧同口径：策略侧 Submit 按候选 PlanTarget.Enemy.ObjectId 锁定目标（与 BardResolver.HostileTarget 一致），候选带不出 ObjectId 时才退回当前目标并计入 targetFallbacks。"
+                : "AoE ≥3 目标替换规则本次不生效（闭环 targets=1，按单体结算）；多目标 Gain 差分只在 targets=1 上有读数。",
+            "KPI 五原则未测（宿主未接 BardKpiSampler），不以 0 代替。",
+            "药水不在决策目录（PotionEntry.CanonicalId == 0），本次不评估药水时点。",
+            "L1 只比较即时 Gain，不含视界尾值（HorizonScore）；CombatEndMs 保持未知，节点价值不由 L1 判。",
+        };
+        if (landscapeBound)
+        {
+            items.Add("轴声明总长之后的长尾不在轴覆盖内：那一段退回无窗口的木桩（报告里 axisLengthMs 对副本 DurationMs 即缺口）。");
+            items.Add("参考相位按每条 parse 的第一次 DoT 跳对齐；事件缓存缺失的 parse 相位为 0，且目标级绑定不生效（targetsBound 会掉）。");
+        }
+
+        return items;
+    }
+}

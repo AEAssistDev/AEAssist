@@ -31,8 +31,8 @@
 - 超过两个可攻击目标时，多出来的只做 AoE 命中，不单独上 DoT（`PlanEnemySlot.AoeCoverage` 只放大群体技能的 Gain，`GreedyCandidates.Collect` 的 `coverage` 乘子）。
 - 双焦点各自的 DoT 候选都在候选域里，由 L1 的 Gain 比较决定这一发续谁的；没有单独的短视界仲裁步骤。
 - 当前目标缺任一条 DoT 或快到期时，它的 DoT 候选 Gain 更高（`BardExpectedGain.DotDelta` 里"新增有效跳数"更多），自然胜出；没有单独的 8 000 ms 门槛。
-- 目标写进 `PlanAction.Target`（`PlanTarget.EnemyOf`），提交时再反解成宿主 `ActionTarget`（`BardTwoLayerResolver.HostileTarget`）。
-- 测试：`ADeadPlayerNeverActs`、`ClusteredTargetsMakeTheAreaActionWinTheGcd`、`TheCoverageMultipliesTheGainOfAnAreaAction`（`TwoLayerResolverTests` / `TwoLayerAoeTests`）。
+- 目标写进 `PlanAction.Target`（`PlanTarget.EnemyOf`），提交时再反解成宿主 `ActionTarget`（`BardResolver.HostileTarget`）。
+- 测试：`ADeadPlayerNeverActs`、`ClusteredTargetsMakeTheAreaActionWinTheGcd`、`TheCoverageMultipliesTheGainOfAnAreaAction`（`BardResolverTests` / `BardAoeCoverageTests`）。
 
 # 目标寿命估计
 

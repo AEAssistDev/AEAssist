@@ -1,0 +1,186 @@
+# 自主规划型 ACR：任务
+
+每阶段先建立测试与最小可重复实验，审查结果后再扩展。所有任务当前未开始。
+
+## M0 基础改造
+
+项目未对外发布，改造在单个长分支上完成；中间态不要求可编译、不要求包可用（见 [design.md](design.md) §20.6）。本阶段所有条目的验收合并到最终提交。
+
+- [x] 一次性删除旧决策层（[design.md](design.md) §20.5）：`DirectiveNet`、`Resources/directive-policy.txt`、`DirectiveFeatures`、`DirectiveTrainer`、`DirectiveDagger`、`ReferenceDirectiveProvider` 的 G1 标签路径、训练器的 `--teacher` 与 `eval two-layer` 的教师语义、`GreedyCandidates.Collect` 的十余道门、`BardStateProjector` 的「爆发窗三级判据 + 固定 120 秒相位」。
+      验收：全仓搜索 `directive-policy`、`DirectiveNet`、`DirectiveFeatures`、`--teacher` 只剩 git 历史。
+- [x] 把时间轴与目标接进重放链路（`ScenarioRunner.Run` 已收 `ScenarioLandscape`，参考侧补齐 `schedule` / `dotPhaseMs` / `secondTarget` / `addTarget` / `secondBossActorId`），`--landscape=auto` 按 `DefaultFightMap` 取轴、映射缺失即退出码 2。
+      验收：三集的参考侧每 120 秒威力分布落进报告；m2s 副 boss 有独立动作与伤害桶；add 的 DoT 落在 add 槽。
+- [ ] 用新尺子记一次参照读数（[design.md](design.md) §20.4）。这条只留档，不作判定，也不驱动任何改动。
+      验收：`reference` / `reference-101` / `reference-102` 三集的 R 中位与 bootstrap 区间落进报告，且报告写明 `profileHash`、轴文件哈希与 `dotPhaseMs`。
+- [ ] 清点模拟器接口、状态复制、随机流、收益与观测合同，产出能力矩阵（对照 [design.md](design.md) §5.3）。
+      验收：`dotnet build AEAssist4.sln` 通过，且矩阵中每格都能指向一个类型名或明确写「无」。
+- [ ] 冻结版本 profile、目标、控制与时间单位（`BardJobFacts` + `SimulatedActionSpec` 对账）。
+      验收：`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~Bard"` 全绿。
+- [ ] 列出高影响未知机制及其误差范围（DoT 快照倍率、3 秒判定点、动画锁与队列）。
+      验收：清单每条附 `文件:行号` 或「未知」标记。
+- [ ] 建立未来信息泄漏、收益双算、期限与确认测试夹具。
+      验收：夹具在故意注入「读未来 proc」时失败，在正常实现下通过。
+- [ ] 冻结保真边界：自动攻击不建模、团队伤害固定 3× 曲线、团队 buff 只保留一条 `PartyWide` 相对增益（[design.md](design.md) §21）。
+      验收：报告同时写出 `profileHash` 与 `SimulatedPartySpec` 九字段；三处简化在代码里各有唯一出处且无第二份实现。
+- [ ] 增加模拟世界整世界 checkpoint / restore / clone（效率项，不阻塞后续阶段；没有它靠重放也能跑通）。
+      验收：同一状态 clone 后两条分支各自推进 10 秒，再回到 clone 点重放，伤害日志逐字节相同。
+
+停止条件：无法隔离未来信息、收益不能对账，或高影响机制无可解释模型。
+
+## M1 决策面改造：动作空间与约束集
+
+这一步之前不许再量 R。要有意义地比较策略，先得让「候选怎么来」和「哪些可做」变成通用机制，而不是包里的手写枚举：在 `GreedyCandidates` 之上做什么优化，量的都是那套枚举残留的形状。
+
+- [x] 用内核的动作空间展开替换 `GreedyCandidates.Collect` 的手写枚举：每个车道由 `BardCatalog` + `kernel.IsLegal` 生成全部合法动作，不再有包内候选清单。
+      验收：审计报告列出每条合法动作在一场战斗里进入候选的次数；存在长期为零的动作即为失败。
+      落地：`Decision/BardCatalog.cs`（canonical id + 事实表 + 非被取代，28 条）+ `GreedyCandidates.Collect` 缩成薄适配器（车道 × 已知目标 × `IsLegalIgnoringConstraints` × 约束门 × 覆盖数放大），无候选清单。
+      审计：`artifacts/reports/m1-audit/decision-audit.md`（m1s / m2s 逐 28 动作的 offered / admitted / selected / forced / maxCoverage / blocked）。
+- [x] 用 `PlanConstraintSet` 替换候选生成里的隐式规则（车道、可替换性、覆盖数放大之外的判断），硬过滤、搜索排序与启发式裁剪三种作用必须能分别关掉。
+      验收：三种模式各跑一组，读数与开关状态一并落盘；关掉启发式裁剪时候选集等于纯合法集。
+      落地：硬过滤 = `PlanConstraintSet.TryFindProhibition` + `BardCandidateGate.Allows`；搜索排序 = `GreedyPolicy` 的 `CountSoftProhibitions` 序；启发式裁剪 = `BardPruneRules` → `BardConstraintLedger`（恢复期爆发锁、歌轴覆盖换歌，源串见 `BardConstraintRoleMap`）；开关 = `BardConstraintProfile`（`--constraint-profile=all|hard+order|none`）。
+      读数：`artifacts/reports/m1-audit/{after,profile-hard-order,profile-none}-m1s.json` —— all: R=1.0844；hard+order: R=1.0844、哈希 `0x1C7A61700AA45FB6` 与 all 相同（裁剪项回到域：换歌 admitted 20 → 9980/31029/76586，但一次也没被选中——它们本来就赢不了收益序）；none: R=1.0149、候选域只剩 `Mechanics` / `NonFiniteGain` 两类拒绝（= 纯合法集）。
+- [x] 把即时收益 argmax 降级成**一个策略实现**（`IPolicyProvider` 的一个实现），不是架构本身；架构里不许再有「选择规则」的固定位置。
+      验收：换一个策略实现不触碰候选生成与约束集；旧的选择规则不得留在架构里（本轮按删除处理：`Decision/GreedyExecutor.cs` 已删，规则整体搬进 `GreedyPolicy`）。
+      落地：`Decision/IPolicyProvider.cs`（`TrySelect`）+ `Decision/GreedyPolicy.cs`（原 `GreedyExecutor` 的全部规则，`GreedyExecutor.cs` 已删）；`BardResolver` 与训练器 `RoutineHost` 只持 `IPolicyProvider`，测试里注入 `new GreedyPolicy()` 即可换掉整套选择规则。
+      接线验收：`test/AEAssist4.CombatRoutine.Tests/Bard/BardPolicySeamTests.cs` —— 同一帧、同一份约束集、同一次候选展开，注入"取最小 Gain"的策略后 `LastCandidateCount` 相等（候选域不认识策略）而 `LastGcd` 不同（策略真的在裁决）。
+- [x] 保持行为不退化：三组场地的逐动作次数与总威力与改造前一致。
+      验收：同一 seed 前后两版对比，逐动作「动作:次数:威力」串一致；有差异的必须逐条归因。
+      读数：`tools/AEAssist4.BardAI.Trainer/compare-scenario-reports.ps1` 比 18 个策略侧字段 + 逐动作「动作:次数:威力」串，三组均 `replicas=20 diffs=0`（改造前 `before-*.json` 对改造后 `after-*.json`）。
+      **口径限制**：这个脚本比的是每动作的次数与总威力，不比先后顺序；它证明的是「动作集合与总量不变」，不是「逐位相同」。逐位对照要靠下面的决策序列哈希。
+      决策序列哈希（FNV-1a over 每发 `(atMs, gameId)`，`Scenario/ScenarioRunner.cs:575-585`，`eval scenario` 会打印 `first=`）：free=`0x154E89BA177819F9`、m1s=`0x1C7A61700AA45FB6`、m2s=`0x04A9C53B33645BCE`。这三个值是改造**之后**才有的，`before-*.json` 里没有该字段，所以它们只能当后续改动的对照基线，不能用来声称「与改造前逐位相同」。
+      三组 R 分别是 1.0354（`reference`）/ 1.0844（`reference-101`）/ 1.1434（`reference-102`），**三套参考集的分母不同，不是一条曲线**，不许横向比较或当作趋势。
+
+门槛：不存在未经记录的职业优先级限制；候选来源可被审计到「每条合法动作」的粒度。
+
+## M2 初版策略：按五项原则推导
+
+初版策略由分析者从**职业事实 + 五项通用原则**推导，不再逐条抄公开攻略：攻略是写给人看的，假设读者有反应延迟、会临场判断，而这个循环没有那两个前提。产物仍然是**数据**，不允许新增 `if` 分支（[design.md](design.md) §8.1）。
+
+推导的输入只有三样：`BardJobFacts`（威力、复唱、时长、判定点）、`docs/ai-acr/evaluation.md` 的五项原则、以及时间轴能给出的副本结构。每一个取值必须能写成「事实引用」或「从原则推出的式子」；两者都写不出的，不许进表。
+
+- [x] 用五项原则逐条推导，产出 `SchedulePlan` 排班项与 `BardPolicyParameters` 标量；每一项附**推导理由**（引用事实行号，或写出「为了满足原则 N，取这个值」的式子）。
+      验收：表里每一行都有理由列；写不出理由的项一律删除，不留「大概这样」。
+      落地：推导本身在 `artifacts/analysis/initial-policy-derivation.md`（逐条理由 + 待测项区间）。**参数面从 54 个字段删到 2 个**——留下的只有排班机制的两个容差（`SongCutWeaveLeadMs`、`BurstStepSkipGraceMs`），被删的 53 个旧名字在 `src/` `tools/` 里零引用（逐名 grep 核实），既无消费者也无推导理由。原来堆在参数表里的判定条件（九天几层、灵魂之声攒到多少、伶牙俐齿提前多久）全部改写成带时间比较的式子，由收益算术直接算，不落成常数：收益算术本来就能比较「三层 360 vs 二层 220」与「绝峰+爆破 700/GCD vs 填充 220」，把式子的解抄成阈值反而会错。
+- [x] 与职业事实对账：18 项威力与时长必须与 `Facts.g.cs` / `SimulatedActionSpec` 逐位一致。
+      验收：不一致项为零；若发现事实表本身有问题，改事实表并记负结果。
+      落地：对账由 `facts-sheet` 子 Agent 完成（40 动作 / 15 状态逐行 `文件:行号`）。**数值冲突 0**，但记下七条口径冲突，其中三条影响推导：① `Bloodletter=110/130`、`Rain of Death=117/100`、`36975=Heartbreak Shot（CanonicalId=110）`；② 战斗之声是直击率 +20% 而不是伤害 ×1.20，光明神是 +2%/层（2/4/6%）——`BardSongModel.cs:60-65` 的「×1.10 / ×1.05」只用于窗内窗外比较，不参与结算；③ `Profiles/brd-research-7x-l100.json:86` 与 `BardGaugeFacts.cs:81-106` 对「诗心判定是独立伯努利 80% 还是确定性 4/5」陈述相反，世界按前者。
+- [ ] 不确定的项标成**待测参数**并给区间，不许猜一个值写死。
+      验收：参数表每行有区间与默认值；默认值必须落在区间内且写明选它的依据。
+      待测清单（区间已写进推导文件）：猛者落 0 号还是 1 号 GCD；纷乱箭落 2–4 号；窗内伶牙俐齿放第 4 槽还是最后一槽；碎心箭窗外保留 2 层还是 3 层；侧风诱导箭等窗的提前量 0–30 秒；九天窗外二层最多等 3–9 秒；鹰眼到期阈值取 1 个还是 2 个 GCD；灵魂之声溢出系数取期望 1.33 还是下界 0。
+- [ ] 三集跑一遍，只核对行为硬项，R 仅记录不作判定（[design.md](design.md) §8.1）。
+      验收：`control-violations = 0`、`dot-uptime ≥ 0.95`、每条排班项在实跑里确实发生（发数不为 0）；R 落盘且写明 `profileHash` 与轴文件哈希，但不用来选优。
+
+出口：排班数据全部在实跑里发生，硬项全过，每条取值都有推导理由。R 此时只是记录，不是尺子——真正开始比策略要等 M4 之后。
+
+## M3 缺口一次性核对（不迭代）
+
+初版跑起来之后，把 23 条 KPI 的缺口按五原则归组，**每个原则最多动一次**，改动只许落在数据面或闭式算术，不许新增分支。
+
+- [ ] 把 23 条 KPI 的当前读数做成一份缺口清单，按五原则归组，并标出哪些是**测量口径问题**而不是策略问题。
+      验收：每条缺口指向一个机制项；口径问题单列（已知三例：`abc-uptime` 分母、`aoe-choice` 的 eligible 口径、`party-align` 的相位偏差）。
+- [ ] 对真缺口，按「爆发对齐 → 空转 → DoT → 机制细节 → 外部控制」顺序每个原则改一次，改完记录 R 与对应 KPI 的前后值。
+      验收：每轮只动一个原则；R 退步就地回滚并记负结果；同一个原则不许改第二次。
+- [ ] 收尾结论：要么缺口已进 0.3% 噪声线，要么剩下的被证明是数据面表达不了的东西（那就是求解器的输入）。
+      验收：结论写明属于哪一种，后者须指向具体的机制项。
+
+出口：本阶段只求「初版不弱到让求解器白捡便宜」，不求收敛。剩余缺口直接进 M5 求解器（[design.md](design.md) §14.5）。
+
+## M4 局部精确解与多步协同
+
+- [ ] 实现小问题枚举 / 动态规划（PP 与九天的层数节奏、Apex 与爆裂箭的兑现时机、期限、隐藏硬币）。
+      验收：`dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run` 六阶段全过，且局部求解结果与手算枚举一致。
+- [ ] 为每一类小问题给出「单步贪心与精确解的差距」读数；差距小于噪声线的类别记录为「不需要搜索」。
+      验收：每类问题一行读数，含状态数、求解耗时与差距。
+- [ ] 增加「单步改变无收益、连续两三步后有收益」的多步协同夹具。
+      验收：单步 rollout 在该夹具上不改善，多步搜索改善。
+
+门槛：局部精确解与独立枚举一致；哪些问题需要搜索、哪些不需要，有逐类读数支撑。
+
+## M5 随机树搜索与成本实验
+
+- [ ] 实现 decision / chance / history 节点与独立 planning RNG。
+      验收：反例夹具（猜硬币再揭示）中正常信息解得 0.5 期望，全知解被拒绝。
+- [ ] 实现冻结 continuation、预算上限与 incumbent。
+      验收：预算耗尽时仍返回可执行动作，且 `StopReason` 记录为 `NodeBudget` 或 `Deadline`。
+- [ ] 从约 100 个可达分层状态做 profiling。
+      验收：报告含吞吐、排序稳定性、显式深度、模拟时长与收益。
+- [ ] 比较单步 / 多步、不同 rollout 时长与候选预算。
+      验收：质量—成本曲线落盘，且能解释何种问题因更深搜索而改善。
+
+门槛：非预知测试通过。无收益时先定位机制、候选、尾值或算法原因，不直接扩大算力。
+
+## M6 自动策略迭代
+
+- [ ] 固定策略表示与版本清单。
+- [ ] 生成闭环可达状态并补边界样本。
+- [ ] 搜索探索与独立确认分开，样本按 episode 与派生 checkpoint 划 split。
+- [ ] 更新候选策略并做隔离闭环验证；保留旧策略与失败报告，不自动覆盖。
+      验收：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference-102 --copies=20` 的新旧两份读数并列落盘，未经独立确认不替换入包件。
+
+门槛：闭环改善或覆盖改善；不能用标签准确率代替。
+
+## M7 在线规划与树复用
+
+- [ ] 加入状态/控制 revision、提交前复核与截止时间（复用 `ICombatRoutineClock`）。
+- [ ] 实现缓存、兼容子树复用与失效规则（key 含 `PlanResult.Versions` 四元组）。
+- [ ] 接入统一调度、确认、暂停与恢复。
+- [ ] 评估真实计算时间造成的执行损失，并验证闭式宏观模型与模拟世界的对拍误差。
+- [ ] 验证回退、过期意图与异常观测。
+      验收：注入 20% 额外计算延迟与丢帧后，非法/重复提交与 Pause 后新提交均为零。
+
+门槛：控制与合法性不退化；不能用忽略计算耗时的离线成绩代替在线表现；每帧增量分配 <866 B。
+
+## M8 按需优化与最终评估
+
+- [ ] 按 profiling 选择价值缓存、策略表、决策树、程序合成或神经网络（模型产物链需先重建）。
+- [ ] 做压缩前后与宏动作前后消融。
+- [ ] 冻结候选后开展封存场景与专家基线比较。
+- [ ] 对机制不确定性检验动作排序与收益稳定性。
+- [ ] 生成适用范围、局限、成本、回退和版本报告。
+
+## E1 机制文件与时间轴编译
+
+- [ ] 解析、校验窗口并生成提前 10 秒预告；编译产物落成既有 `TimelineSchedule`，不新增第二套格式。
+      验收：`pwsh -File docs/conventions/check-agents-chains.ps1` 通过，且同一份 `mechanics.yaml` 两次编译逐字节相同。
+- [ ] 实现区间合并、目标状态区别、控制优先级和边界事件顺序。
+      验收：重叠、首尾相接、与人工 Pause 重叠三种夹具各给出预期并集结果。
+- [ ] 测试开战前预告、迟到预告、窗口更新和重叠。
+      验收：迟到预告被标记为迟到，不伪造提前量。
+
+## E2 副本专属离线求解
+
+- [ ] 允许全时间轴先验（真机可取完整时间轴），不允许未来 proc 泄漏。
+- [ ] 做时间轴知识价值的消融：无轴 / 部分轴 / 完整轴三组，衡量「多知道多少时间轴值多少收益」。这是收益归因，不是信息权限模式，三组读数可以比较但必须分开报告。
+- [ ] 搜索停手前后、跨阶段和整场使用次数，不只优化一个爆发窗口；用 `test/AEAssist4.Simulation/Schedules/m2s.json` 的 147.3 秒间隔作首个夹具。
+- [ ] 把确定性骨干与随机残差分开求解：骨干离线一次解出并落成按时间轴索引的计划表，残差沿 proc 边界展开成分支树。
+- [ ] 采用独立样本确认，报告预算与最优性边界。
+      验收：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference-102,reference,reference-101 --copies=20` 三组读数并列，且带轴与无轴不可混算。
+
+## E3 策略文件与在线应用
+
+- [ ] 按副本 ID 与完整配置保存、加载、拒绝不兼容策略。
+- [ ] 验证导出策略与离线策略闭环一致性。
+- [ ] 验证 10 秒预告后的对账与修正、暂停内零新增输出提交及恢复重规划。
+- [ ] 验证随机资源不足、时间轴偏差和人工 Pause 下的回退。
+
+必备夹具：
+
+- 两分钟爆发跨越暂停窗口，比较提前 / 延后的整场代价。
+- Ready 在暂停中到期，比较停手前消费与避免提前生成。
+- 暂停中 DoT 仍有效与目标阶段使其无效，两种 profile 分开结算。
+- Soul / 充能在暂停中变化，恢复后按真实状态决定动作。
+- 暂停窗口重叠、连续、多次修订及战斗提前结束。
+- 同一副本文件、不同 proc 产生不同动作分支，而不是固定脚本。
+- 预告与离线计划不一致时按 revision 更新，且不覆盖已在途动作事实。
+- 策略包 `knowledge_mode` 不是 `full_timeline_prior`、或时间轴 hash 不匹配时必须拒绝加载。
+
+## 迁移（改名与文档）
+
+删除已在 M0 第一条完成，一节不含删除项。
+
+- [ ] 合法候选改由 `PlanConstraintSet` 生成，`BardRewardModel` 的威力算术保留为闭式宏观模型底座。
+      验收：同一批状态上的候选集差异逐条列出，每条都能归因到某个约束种类。
+- [x] 去掉 `TwoLayer*` 命名：`TwoLayerReplicaRunner` → `ScenarioRunner`、`TwoLayerEvalCommand` → `eval scenario`、`TwoLayerRoutineHost` → `RoutineHost`。
+      验收：全仓搜索 `TwoLayer` 只剩 git 历史；CLI 帮助里无 `two-layer` 子命令。
+- [x] 同步文档：`docs/ai-acr/*` 里描述位策略与教师蒸馏的段落按新行为重写；`openspec/specs/combat-routine-ai-bard/spec.md:10` 的「束搜索 + 10 维参数集」同样重写。
+      验收：`pwsh -File docs/conventions/check-agents-chains.ps1` 通过。

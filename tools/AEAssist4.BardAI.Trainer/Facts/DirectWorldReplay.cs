@@ -149,7 +149,7 @@ public static class DirectWorldReplay
             var index = pending.FindIndex(item => item.ActionId == fire.ActionId);
             if (index < 0)
             {
-                // 世界放出的一发必须有一条对应的请求记录；对不上说明账本身错了，不能猜一个补上。
+                // 世界放出的一发必须有一条对应的请求记录；对不上说明ledger身错了，不能猜一个补上。
                 continue;
             }
 
@@ -229,8 +229,13 @@ public static class DirectWorldReplay
     /// <para>
     /// 没有声明目标、或没有 actor↔gameID 证据时原样返回，行为与以前逐位一致。
     /// </para>
+    /// <para>
+    /// `internal` 而不是 `private`：场景闭环的尺子（`ScenarioLandscape`）要在报告里回答"这条轴的
+    /// 目标级区间绑上了没有"，判据只能是"绑定是否真的改写了目标表"——那必须调用同一份实现，
+    /// 另写一份近似会在两边漂开之后给出"绑上了"的假答案。
+    /// </para>
     /// </summary>
-    private static FightSchedule BindTimelineTargets(
+    internal static FightSchedule BindTimelineTargets(
         FightSchedule schedule,
         bool secondTarget,
         long bossActorId,

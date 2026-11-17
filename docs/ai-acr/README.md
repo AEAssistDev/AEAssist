@@ -2,7 +2,7 @@
 
 > 代码行号会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 现行形态：L1 精确收益贪心 + L2 十二位二值指挥。当下形状的入口是 [decision-path.md](decision-path.md)。负结果文档里描述束搜索、规划器桥、窗口规划与 oGCD 档位的段落是已排除方向，不描述当下代码。
+> 现行形态：候选由约束集生成 + 一个策略提供者接口（`IPolicyProvider`），包内不再有 L2 位策略、教师蒸馏或十余道手写优先级门。当下形状的入口是 [decision-path.md](decision-path.md)。负结果文档里描述束搜索、位策略、教师管线与窗口规划的段落是已排除方向，不描述当下代码。
 
 
 # AI 诗人 ACR 文档索引
@@ -37,7 +37,7 @@
 | [overview.md](overview.md) | 范围、非目标、一帧流程图、名词表 | 这个包做什么、不做啥、一帧里谁先谁后 |
 | [decision-path.md](decision-path.md) | 目标模块、判据归属、不变量 | 一条判据写在哪、为什么在那层 |
 | [valuation.md](valuation.md) | 伤害 / DoT / 歌 / 窗的公式、单位、边界 | 这个数怎么来的、单位是什么 |
-| [tuning.md](tuning.md) | 唯一可训的 L2 位策略、训练命令、门禁、安全参数例外 | 哪些数能训、怎么训、什么算过 |
+| [tuning.md](tuning.md) | 现行没有可训参数集；调参与「是不是杠杆」的判据，安全参数例外 | 哪些数能调、怎么调、什么算过 |
 | [targets-and-timeline.md](targets-and-timeline.md) | 目标模型、寿命估计、黑名单、时间轴消费 | 策略眼里的目标与环境是什么 |
 | [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
@@ -65,15 +65,15 @@
 | 基线与门禁命令 | [verification.md](verification.md)、[combat-routine-release-baseline.md](../combat-routine-release-baseline.md) | [workflow.md](workflow.md) 只写「哪一步该跑哪一档」 |
 | 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 也不复刻读数 |
 
-生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）与十维基因组都不在代码中。排除理由见 [negative-results.md](negative-results.md)。
+生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）、十维基因组与 12 位位策略都不在代码中。可调面是显式策略数据：`SchedulePlan` 的排班项，加上 `BardPolicyParameters` 里两个排班机制容差（切歌织入余量、排班项搁置时长）。带时间比较的判定条件不落成常数，由收益算术算。见 `openspec/changes/autonomous-planning-acr/design.md` §8.1。排除理由见 [negative-results.md](negative-results.md)。
 
 ## 事实形式
 
 本目录只接受三种事实，其余一律删掉或改写成这三种之一：
 
-1. **代码事实**：`BardDirective.BitCount = 12`（`Decision/BardDirective.cs`）；L1 的递进上限 `MaxWeavesPerCycle = 2`（`Runtime/BardTwoLayerResolver.cs`）。
-2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；两层的读数是 `eval two-layer --allow-research` 的 `R` 中位。现值一律由命令现取，不落文档。
-3. **测试断言**：`BardSafetyPolicy.TryGetForcedRefresh` 在双 DoT 只剩安全冗余时为真（军神段放宽到安全冗余）（`IronJawsOverrides` 计数在 `TwoLayerSafetyTests`），命中即改判成判据指定的那一个。
+1. **代码事实**：`GreedyCandidates.Collect` 的判据只有车道、可替换性、合法性与覆盖数（`Decision/GreedyCandidates.cs`）；织入上限 `MaxWeavesPerCycle = 2`（`Runtime/BardResolver.cs`）。
+2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；单副本读数是 `eval scenario --allow-research` 的 `R` 中位。现值一律由命令现取，不落文档。
+3. **测试断言**：`BardSafetyPolicy.TryGetForcedRefresh` 在双 DoT 只剩安全冗余时为真（军神段放宽到安全冗余）（`IronJawsOverrides` 计数在 `BardSafetyLayerTests`），命中即改判成判据指定的那一个。
 
 会随 A8/B 改动的代码只写符号名，不写行号；行号的有效期与重钉清单见各文档顶部的锚定横幅。不写无出处的判断、不写演化史、不把同一读数抄两处。
 

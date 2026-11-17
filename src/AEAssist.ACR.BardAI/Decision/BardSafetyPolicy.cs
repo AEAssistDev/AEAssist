@@ -64,7 +64,7 @@ public static class BardSafetyPolicy
             var newest = Math.Max(
                 Math.Max(state.RagingRemainingMs, state.BattleVoiceRemainingMs),
                 state.RadiantFinaleRemainingMs);
-            var windowAge = DirectiveFeatures.PartyBuffDurationMs - newest;
+            var windowAge = BardObservation.PartyBuffDurationMs - newest;
             pinned = windowAge >= 0 && windowAge <= PinWindowAgeMs && low <= PinMaxMs;
         }
 

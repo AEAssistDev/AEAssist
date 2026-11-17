@@ -7,7 +7,7 @@
 规划器内核是**共享源码**，不是独立程序集：
 
 ```text
-src/AEAssist4.CombatRoutine.Ai/Planning/        规划器共享源码（无 csproj，两层架构下只剩包与 CombatRoutine.Tests 两处链接面）
+src/AEAssist4.CombatRoutine.Ai/Planning/        规划器共享源码（随 CombatRoutine.Ai 工程编译，包与 CombatRoutine.Tests 各经一处引用拿到同一份类型身份）
     ├─ 以 <Compile Include> 链接进 ACR 包（AEAssist.ACR.BardAI，单 DLL）
     └─ 以 <Compile Include> 链接进 test/AEAssist4.CombatRoutine.Tests
 ```

@@ -28,7 +28,7 @@ public sealed class BardAiPackageEntry : IRoutinePackage, ICombatRoutinePackageH
     [
         new(
             new RotationId(BardAiRotationEntry.RotationId),
-            "AI Bard (two-layer)",
+            "AI Bard",
             "AEAssist4",
             [JobId.Bard],
             MinLevel: 100,
@@ -36,23 +36,18 @@ public sealed class BardAiPackageEntry : IRoutinePackage, ICombatRoutinePackageH
     ];
 
     /// <summary>
-    /// 建立 rotation，**先把指挥层的位策略装起来**，再把控制面与宿主能力交给 rotation。
+    /// 建立 rotation：把控制面与宿主能力交给 rotation。
     ///
     /// <para>
-    /// 顺序是判据的一部分：装载失败要在<b>做出任何决策之前</b>抛出，否则 ACR 会先跑起来、
-    /// 再在某帧里第一次用到模型时炸掉——那时读数已经混进了半场。
-    /// 见 <see cref="DirectivePolicyResource"/> 的说明。
-    /// </para>
-    /// <para>
-    /// 装配只装载 L2 的十二位策略（嵌入 `directive-policy.txt`，与离线训练产物逐字节相同）。
+    /// 装配不做任何模型装载：决策层只有"目录候选 + 约束集 + 即时威力收益"这一条路，
+    /// 没有需要先读盘再校验的产物，所以不存在"跑起来之后第一次决策才发现坏产物"的窗口。
+    /// 显式策略由宿主侧的 <c>IPolicyProvider</c> 注入（训练器实现），包内不持有策略数据。
     /// </para>
     /// </summary>
     public Rotation CreateRotation(RotationId rotationId)
     {
         if (rotationId.Value != BardAiRotationEntry.RotationId)
             throw new ArgumentOutOfRangeException(nameof(rotationId));
-        // 先装载：坏产物让装配失败，而不是在战斗中途第一次决策时才发现。
-        DirectivePolicyResource.Load();
         return new BardAiRotationEntry().Create(_control, _host);
     }
 

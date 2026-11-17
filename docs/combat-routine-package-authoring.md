@@ -1,6 +1,6 @@
 # ACR Package 作者指南
 
-> **要看能跑的代码**：`src/AEAssist.ACR.BardAI` 是加载、作者 UI 与两层决策的完整参考；`src/AEAssist.ACR.MachinistAI` 是支持等级同步的单体手写策略参考。
+> **要看能跑的代码**：`src/AEAssist.ACR.BardAI` 是加载、作者 UI 与「候选展开 + 策略选择」决策面的完整参考；`src/AEAssist.ACR.MachinistAI` 是支持等级同步的单体手写策略参考。
 > **要往 `loc/*.json` 里填技能名**：先看 [FF14 国服术语核对](ffxiv-cn-terminology-sources.md)——译名得用国服官方那个，测试不会替你发现写错。
 
 ## 边界

@@ -35,8 +35,8 @@ public struct PlannerState
     /// （实测真机 `battle-voice`/`radiant-finale` 全程 0 次，模拟器每场 2 次）。
     /// </para>
     /// <para>
-    /// **当前没有消费者**：把 `DirectiveFeatures` 的相位特征换成它会改变已训练的位表行为
-    /// （把开场返场余音的时点整体推移），必须与重新训练同批落地。
+    /// **决策层已不再用它做相位落点**：默认 120 秒轴与位策略一并删除后，爆发窗由时间轴直接声明。
+    /// 保留它是因为它是纯投影事实（只读诊断面仍会读），删掉会同时改动 `PlannerState` 的纯值契约。
     /// 由投影层填写（`BardStateProjector`），默认 0。
     /// </para>
     /// </summary>

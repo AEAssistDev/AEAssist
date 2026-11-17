@@ -8,7 +8,7 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 
 - `Assets/` — 夹具 JSON：`broken.loc.zh-cn.json`、`benchmark-profile.json`、`windurst-alexander-adds.json`（实际战斗的敌人状态、死亡变化与来源摘要）
 - `Authoring/` — 设置读取、帧查询、意图、resolver 命名、AOE 几何、本地化覆盖、热键输入
-- `Bard/` — 诗人核心规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective 与特征、FFLogs 重放、boss 轴契约、观测 → `PlannerState` 的投影（`BardProjectionTests`）；两层执行面（`TwoLayerGreedyTests` 的 DoT 差值与灵魂之声定价、`TwoLayerSafetyTests` 的织入预算/禁用名单/伶牙俐齿改判/死亡保持、`TwoLayerAoeTests` 的覆盖数放大与预拉标志、`TwoLayerResolverTests` 的位策略资源往返与提交回执）、L2 的参考位推导与线性位策略
+- `Bard/` — 诗人核心规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective 与特征、FFLogs 重放、boss 轴契约、观测 → `PlannerState` 的投影（`BardProjectionTests`）；候选生成与收益算术（`BardGreedyArithmeticTests` 的 DoT 差值与灵魂之声定价、`BardSafetyLayerTests` 的织入预算/禁用名单/伶牙俐齿改判/死亡保持、`BardAoeCoverageTests` 的覆盖数放大与预拉标志、`BardResolverTests` 的提交回执与答复）
 - `Contracts/` — 契约反射快照、ABI 边界、发布器故障、21 职业量谱映射
 - `Dataset/` — 训练器 `Dataset/` 与 `Fflogs/` 的跨层门禁
 - `DocsNets/` — 五条文档/规格网
@@ -33,7 +33,7 @@ ProjectReference：Contracts、Core、ImGuiEx、BardAI、Simulator、Simulation�
 
 1. `xUnit1051` / `xUnit1031` / `xUnit2013` / `xUnit2029` 在本工程是编译错误。
 2. 无头进程没有 ImGui context：真 ImGui 调用是进程级访问违例；判据只落在纯函数、纯数据、订阅表与 IL 上。
-3. `[Collection("CoreLogger Dalamud sink")]` 里的类不能并行：`ProductionAcceptanceTests`、`SimulatorBardScenarioTests`、`RotationUiTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`DebugRpcEndToEndTests`、`DebugRpcSettingsTests`、`AiBardCombatRunTests`、`WorldProbeBardLinesTests`——都碰进程级日志双写目标，撞上就是假红。碰 `SetDalamudLog` 的测试必须进这个 collection。
+3. `[Collection("CoreLogger Dalamud sink")]` 里的类不能并行：`ProductionAcceptanceTests`、`SimulatorBardScenarioTests`、`RotationUiTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`DebugRpcEndToEndTests`、`DebugRpcSettingsTests`、`WorldProbeBardLinesTests`——都碰进程级日志双写目标，撞上就是假红。碰 `SetDalamudLog` 的测试必须进这个 collection。
 4. `--no-build` 有两个输出目录（`bin/x64/Release/`、`bin/Release/`）：加 `-p:Platform=x64`，否则读到上一份 DLL。
 5. "作者能读到的事实"两侧都落测试：Contracts 侧钉读不到（`null`/`false`），BardAI/Core 侧钉真实判决。
 6. Snapshot 测试源必须报不支持的分区，不虚构宿主事实（`TryCopy*` false 且 `count = 0`）；字段取值照原样发布，不把内容上界写成判定。
@@ -93,4 +93,4 @@ dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --out
 
 只比每帧分配 `B/frame`，不比耗时：`overshoot > --min-absolute`(0.05) 且 `actual > 基线 × (1 + --max-regression/100)`(20) 才算回归；基线 `Assets/benchmark-baseline.json`（14 档，从仓库源路径读），profile 增删后跑 `--update-baseline`，集合对不上就红。退出码 0 达标 / 1 超阈值或基线缺失 / 2 用法或格式错误。
 
-`two-layer decisions` 这一档量的是**两层执行面在自己的决策点上**的每帧成本（`BardTwoLayerResolver` + `BardObservation` + `BardStateProjector`，60 fps 的 GCD 相位）。它的分配是确定量（不随时钟展开节点），**已进分配门禁**；报告里另单列高压帧 p99/max 与无方案率（`IScenarioReport` / `IScenarioFrameClass`），那一列只看不设门。
+`scenario decisions` 这一档量的是**决策面在自己的决策点上**的每帧成本（`BardResolver` + `BardObservation` + `BardStateProjector`，60 fps 的 GCD 相位）。它的分配是确定量（不随时钟展开节点），**已进分配门禁**；报告里另单列高压帧 p99/max 与无方案率（`IScenarioReport` / `IScenarioFrameClass`），那一列只看不设门。

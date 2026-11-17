@@ -12,11 +12,11 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 时间轴上的爆发时段真的决定了开关层——
+/// 时间轴上的爆发时段真的决定了规划起点里的开关——
 /// 策略因此能和声明的时间轴、手动控制爆发来打配合。
 ///
 /// <para>
-/// 这一组钉三件事：
+/// 这一组钉两件事：
 /// </para>
 /// <list type="number">
 /// <item><description>
@@ -28,19 +28,11 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 这份声明经过适配器与桥之后，真的改写了规划起点里的 `InBurstWindow`。
 /// 用"只差这一份爆发时段"的两臂比较，把差异锁在这一次投影上。
 /// </description></item>
-/// <item><description>
-/// 端到端：整场里禁止时段内一发开关都没有、允许时段内至少有一发。
-/// 前半条是判据，后半条是反向对照——只钉前半条的话，"策略从此不再开爆发"也能过。
-/// </description></item>
 /// </list>
 /// </summary>
 public sealed class BardBurstWindowFromTimelineTests
 {
     static BardBurstWindowFromTimelineTests() => TrainingWorld.Configure(allowResearch: true);
-
-    // 猛者/战斗之声/光辉终曲/纷乱箭——与 `BardBurstSwitchesTests` 断言的名单同源，
-    // 这里按 id 列出来是因为 trace 里只有 id。名单本身由那一组用例钉。
-    private static readonly uint[] SwitchIds = SwitchIdsOfTheFactsTable();
 
     [Fact]
     public void AnEmptyDeclarationSaysNothingRatherThanForbiddingEverything()
@@ -95,47 +87,47 @@ public sealed class BardBurstWindowFromTimelineTests
     }
 
     /// <summary>
-    /// 桥把声明写进状态；没有声明时，状态走固定 120 秒默认轴，而不是恒开。
+    /// 桥把声明写进状态；没有声明时不拦，有禁止声明时关窗。
     ///
     /// <para>
-    /// 三臂把三件事分开钉住：① 无声明、开场相位（[0,5s) 窗外）⇒ 默认轴判关；
-    /// ② 无声明、窗内相位（[5s,25s)）⇒ 默认轴判开；③ 同一窗内相位但声明整段禁止 ⇒ 声明压过默认轴判关。
-    /// 少了 ① 或 ②，"恒开 / 恒关"这两种退化都能混过去；少了 ③，声明就压不住默认轴。
-    /// `BurstWindowKnown` 三臂都必须为 true，投影层始终给出答案。
+    /// 两臂把两件事分开钉住：① 无声明 ⇒ `BurstWindowKnown` 为假、`InBurstWindow` 为真
+    /// （没写轴不等于不许开——那会让没写全的轴把策略锁死在"永远不开爆发"）；
+    /// ② 声明整段禁止 ⇒ 已知且关窗，声明真的压过了默认。
+    /// </para>
+    /// <para>
+    /// 第三臂（无声明、开场相位走固定 120 秒默认轴判关）已删除：决策层不再猜相位，
+    /// 没有声明就是不知道；开窗时机改由时间轴与 V1 的排班数据提供。
     /// </para>
     /// </summary>
     [Fact]
     public void TheDeclaredWindowReachesThePlannerStateInsteadOfBeingGuessed()
     {
         var outside = Run(DurationMs: 3_000, burstWindows: []);
-        var inside = Run(DurationMs: 15_000, burstWindows: []);
         var forbidden = Run(
             DurationMs: 15_000,
             burstWindows: [new TimelineBurstWindow(0, 600_000, TimelineBurstMode.Forbidden)]);
 
-        Assert.True(outside.View.BurstWindowKnown);
-        Assert.False(outside.View.InBurstWindow,
-            $"outside the [5s,25s) default axis window the switch must be closed (phaseNow={outside.View.PhaseNowMs})");
-        Assert.True(inside.View.BurstWindowKnown);
-        Assert.True(inside.View.InBurstWindow,
-            $"inside the [5s,25s) default axis window the switch must be open (phaseNow={inside.View.PhaseNowMs})");
+        Assert.False(outside.View.BurstWindowKnown);
+        Assert.True(outside.View.InBurstWindow,
+            $"an undeclared burst window must not block the switch (now={outside.View.NowMs})");
         Assert.True(forbidden.View.BurstWindowKnown);
         Assert.False(forbidden.View.InBurstWindow,
-            $"a forbidden declaration must override the default axis (phaseNow={forbidden.View.PhaseNowMs})");
+            $"a forbidden declaration must close the switch (now={forbidden.View.NowMs})");
     }
 
     /// <summary>
-    /// 端到端：禁止时段内一发开关都没有，允许时段内至少有一发。
+    /// 时间轴说"这里可以爆发"就必须真的爆发：禁止段内一件开关都不交，允许段开始之后至少交一件。
     ///
     /// <para>
-    /// 30 秒的战斗、前 12 秒禁止开爆发、12 秒之后允许。之后那一段必须真的打出开关——
-    /// 否则"窗外的开关进不了候选域"这条判据可以靠"永远不开爆发"通过。
+    /// 这一条的性质是"允许窗不空转"——只钉"禁止段不交"的话，策略从此一件开关都不交也能过，
+    /// 而那正是最坏的回归（爆发包整段丢失，读数上看不出来）。判据读的是世界真接受的提交，
+    /// 不是排班表里写了什么：排班写了却交不出去，这里必须红。
     /// </para>
     /// </summary>
     [Fact]
     public void NoSwitchIsSubmittedWhileForbiddenAndAtLeastOneFollowsOnceAllowed()
     {
-        const long ForbiddenUntilMs = 12_000;
+        const int ForbiddenUntilMs = 12_000;
         var run = Run(
             DurationMs: 30_000,
             burstWindows:
@@ -144,12 +136,9 @@ public sealed class BardBurstWindowFromTimelineTests
                 new TimelineBurstWindow(ForbiddenUntilMs, 600_000, TimelineBurstMode.Allowed),
             ]);
 
-        var switches = new List<EpisodeTrace>();
-        foreach (var step in run.Result.Trace)
-        {
-            if (Array.IndexOf(SwitchIds, step.ActionId) >= 0)
-                switches.Add(step);
-        }
+        var switches = run.Result.Trace
+            .Where(step => SwitchIds.Contains(step.ActionId))
+            .ToList();
 
         foreach (var step in switches)
         {
@@ -165,7 +154,21 @@ public sealed class BardBurstWindowFromTimelineTests
 
     private sealed record ArmRun(PlannerView View, EpisodeResult Result);
 
-    private readonly record struct PlannerView(bool BurstWindowKnown, bool InBurstWindow, long PhaseNowMs);
+    // 开关的判据只有一处（事实表里的形状：威力 0 + 能力技 + 状态全指向自己），这里直接复用它。
+    private static readonly HashSet<uint> SwitchIds = CollectSwitchIds();
+
+    private static HashSet<uint> CollectSwitchIds()
+    {
+        var ids = new HashSet<uint>();
+        foreach (var spec in BardActionTable.Actions)
+        {
+            if (BardBurstSwitches.IsSwitch(in spec))
+                ids.Add((uint)spec.ActionId);
+        }
+
+        return ids;
+    }
+    private readonly record struct PlannerView(bool BurstWindowKnown, bool InBurstWindow, long NowMs);
 
     /// <summary>
     /// 跑一场：`BardTimeline` 走生产同一条适配器（`From`），不带时间轴窗口，
@@ -190,22 +193,10 @@ public sealed class BardBurstWindowFromTimelineTests
             new EpisodeScenario("burst-window", Schedule: schedule, DurationMs: DurationMs));
 
         var state = policy.CurrentPlannerState;
-        return new ArmRun(new PlannerView(state.BurstWindowKnown, state.InBurstWindow, state.PhaseNowMs), result);
+        return new ArmRun(new PlannerView(state.BurstWindowKnown, state.InBurstWindow, state.NowMs), result);
     }
 
     private static BardTimeline TimelineWith(params TimelineBurstWindow[] burstWindows)
         => new([], fightEndMs: 120_000, targets: [], dotBlacklist: [], burstWindows: burstWindows);
-
-    private static uint[] SwitchIdsOfTheFactsTable()
-    {
-        var ids = new List<uint>();
-        foreach (var spec in BardActionTable.Actions)
-        {
-            if (BardBurstSwitches.IsSwitch(in spec))
-                ids.Add((uint)spec.ActionId);
-        }
-
-        return [.. ids];
-    }
 }
 

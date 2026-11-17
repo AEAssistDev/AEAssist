@@ -95,7 +95,7 @@ free + burst-locked + dot-locked + banned + lindwurm(killScale 1.00)
 
 ### 布局
 
-生产与训练都没有基因组：`BardPolicy` 只收结构性的 `BardPolicyOptions`，唯一的学习产物是 L2 的 `DirectiveNet`。
+生产与训练都没有基因组：`BardPolicy` 只收结构性的 `BardPolicyOptions`；决策层没有位策略，策略出口是包外的 `IPolicyProvider`。
 388 维旧布局（`PolicyLayout`）与十维 `BardTuning` 的解码路径都不在代码中（X1）：
 `ModeState` / `ActionFeature` / `Hold` 等偏移不是契约。
 
@@ -104,20 +104,21 @@ free + burst-locked + dot-locked + banned + lindwurm(killScale 1.00)
 候选集只由三件事决定：
 
 ```csharp
-BardCandidateGate.AllowedByKnowledge(action, view, state, control) =>
-    view.Ready                          // 等级 / 复唱 / 射程 / PreconditionsMet（SimulatedCombatWorld.Action.cs:31）
-    && !control.IsBlocked(action)       // 玩家的手动控制（BardControl.IsBlockedBy）
+BardCatalog.TryDescribe(catalog, out entry, out rejection)   // 动作空间：canonical id + 事实表 + 非被取代
+    && kernel.IsLegalIgnoringConstraints(state, action)      // 等级 / 复唱 / 射程 / 前提 / 织入槽 / 预拉
+    && BardCandidateGate.Allows(state, action, scope)        // 约束集：硬禁令 + 裁剪 ledger
 ```
 
 外加 `ResolveGcd` 的"没有可攻击目标就不出手"（`FrameQuery.HasAttackableTarget`）。
 `IntentAllowed` 只剩两条：手动关爆发、手动关 DoT。
 
-**候选域里的门只保留"有明确读数的那几条"**：车道与目录有效性、L2 的位置掩码、起手期望（`BardOpenerGate`）、
-诗心层数（`BardPitchPerfectGate`）、切歌时刻（`BardSongCutGate`）、窗前短蓄（`BardWindowHold` / `BardBurstDeferral`）、
-DoT 续期（`BardDotRefreshGate` 的净威力账）、合法性与 AoE 覆盖。其余战术判断全部交给 L1 的收益算术：
+**候选域里的门只剩硬判据**：目录有效性、机制合法性、约束集硬禁令（玩家控制 / 定时抑制 / 复活 DoT 门 / 禁用名单）、
+启发式裁剪（恢复期爆发锁、歌轴覆盖换歌，可由 `BardConstraintProfile` 单独关掉）、以及 AoE 覆盖数放大。
+零威力动作与换歌时机的战术判断全部交给策略数据（V1 的排班项与标量）；旧的手写优先级门已随决策层空壳化删除：
 
-- L1 的分数是 `BardExpectedGain.Of`：直伤 `BardRewardModel.DirectRewardOf` + DoT 差值 + 灵魂之声存量 + 歌价值（含换歌清诗心）。
-- 选择规则固定：资源存续依赖偏序 → Fire 优先 → 最大 Gain → 目录序号小者（`Decision/GreedyExecutor.cs`）。
+- 分数是 `BardExpectedGain.Of`：直伤 `BardRewardModel.DirectRewardOf` + DoT 差值 + 灵魂之声存量 + 歌价值（含换歌清诗心）。
+- 选择规则由 `IPolicyProvider` 的实现决定，架构里没有它的固定位置：默认 `Decision/GreedyPolicy.cs`
+  的顺序是资源存续依赖偏序 → 软裁少者优先 → 最大 Gain → 目录序号小者。
 
 改估值或改门都必须有 `trace` 读数，不能靠"把 mask 挪进估值里"。
 ## 6. FFLogs 指标（北极星）

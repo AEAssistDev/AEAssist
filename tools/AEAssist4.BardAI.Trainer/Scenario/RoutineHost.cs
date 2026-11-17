@@ -1,0 +1,262 @@
+using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Decision;
+using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist.ACR.BardAI.Bard;
+using AEAssist.ACR.BardAI.Policy;
+using AEAssist.ACR.BardAI.Valuation;
+using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Simulation;
+
+namespace AEAssist4.BardAI.Trainer.Scenario;
+
+/// <summary>
+/// 场景闭环的动作层宿主：世界帧 → <see cref="BardStateProjector"/> → 候选 → 意图。
+///
+/// <para>
+/// 它跑的**就是生产那条决策面**：候选由 <see cref="BardCatalog"/> 的全动作展开、按
+/// <see cref="BardConstraintSource"/> 每帧发布的约束集过滤，选谁由注入的 <see cref="IPolicyProvider"/>
+/// 回答。默认实现是即时收益贪心（<see cref="GreedyPolicy"/>），与生产默认同一个类——
+/// 于是"训练器读数"与"线上读数"之间不再夹着一份只有训练器才有的手写过滤。
+/// </para>
+/// <para>
+/// 宿主不记任何决策历史：候选面、约束面与策略都是无状态纯函数。唯一的跨帧东西是
+/// <see cref="BardScheduler"/>（排班的锚点）与审计计数，两者都只观察、不参与判定。
+/// </para>
+/// </summary>
+public sealed class RoutineHost : IRotationCallbackHost
+{
+    /// <summary>GCD 车道的解析键。</summary>
+    public const string GcdKey = "Gcd:scenario";
+
+    /// <summary>oGCD 车道的解析键。</summary>
+    public const string OgcdKey = "Ogcd:scenario";
+
+    private static readonly ResolverRegistration[] Registrations =
+    [
+        new(GcdKey, ResolverLane.Gcd),
+        new(OgcdKey, ResolverLane.Ogcd),
+    ];
+
+    private readonly SimulatedCombatWorld _world;
+    private readonly BardObservation _observation = new();
+    private readonly BardStateProjector _projector = new();
+
+    // 约束面：与生产同一个生产者、同一份集合形状。没有恢复期（场景不模拟死亡）与玩家控制输入，
+    // 但**裁剪照样要跑**——排班覆盖时的换歌就是靠它剔出候选域的。
+    private readonly PlanConstraintSet _constraints = new();
+    private readonly PlanConstraintSet _scratch = new();
+    private readonly BardConstraintSource _constraintSource;
+    private readonly BardConstraintProfile _constraintProfile;
+
+    // 内核拿着同一份约束集：机制合法性由它判，硬禁令由候选门判（两者分开才能各自关掉）。
+    private readonly BardPlanningKernel _kernel;
+
+    private readonly GreedyCandidate[] _buffer = new GreedyCandidate[GreedyCandidates.Capacity];
+    private readonly Dictionary<uint, int> _castsByGameId = new();
+    private readonly Dictionary<(uint GameId, ulong ObjectId), int> _hostileCasts = new();
+    private readonly BardScheduler _scheduler = new(SchedulePlan.Default, BardPolicyParameters.Default);
+
+    private PlannerState _state;
+    private BardConstraintScope _scope;
+    private long _projectedAtMs = long.MinValue;
+
+    /// <summary>构造：world 为本场世界。</summary>
+    /// <param name="world">本场世界。</param>
+    /// <param name="constraintProfile">三种约束作用的开关；null = 三档全开（生产行为）。</param>
+    /// <param name="audit">决策面审计的落点；null = 不审计。</param>
+    public RoutineHost(
+        SimulatedCombatWorld world,
+        BardConstraintProfile? constraintProfile = null,
+        BardDecisionAudit? audit = null)
+    {
+        _world = world ?? throw new ArgumentNullException(nameof(world));
+        _constraintProfile = constraintProfile ?? BardConstraintProfile.Default;
+        Audit = audit;
+        _constraintSource = new BardConstraintSource(new BardControl(), recovery: null, _scheduler);
+        _kernel = new BardPlanningKernel(long.MaxValue, constraints: _constraints);
+        Policy = new GreedyPolicy(_constraints, _constraintProfile);
+    }
+
+    /// <summary>
+    /// 选择规则（**唯一的策略接缝**）：默认即时收益贪心。换实现不需要碰候选生成与约束面。
+    /// </summary>
+    public IPolicyProvider Policy { get; set; }
+
+    /// <summary>三种约束作用的开关（构造时定，场景评测用它在三档之间切换做归因）。</summary>
+    public BardConstraintProfile ConstraintProfile => _constraintProfile;
+
+    /// <summary>决策面审计的落点；null = 不审计。</summary>
+    public BardDecisionAudit? Audit { get; }
+
+    /// <summary>宿主使用的规划内核（策略侧枚举候选时要靠它）。</summary>
+    public BardPlanningKernel Kernel => _kernel;
+
+    /// <summary>排班表：歌轴与爆发窗头的开关到点由宿主直接交出（与生产执行面同一份数据与判定）。</summary>
+    public BardScheduler Scheduler => _scheduler;
+
+    /// <summary>GCD 车道做出的动作次数。</summary>
+    public int GcdActions { get; private set; }
+
+    /// <summary>oGCD 车道做出的动作次数。</summary>
+    public int OgcdActions { get; private set; }
+
+    /// <summary>两条车道选中 NONE 的次数（无候选、最优收益 ≤ 0，或策略放弃）。</summary>
+    public int NoneChoices { get; private set; }
+
+    /// <summary>
+    /// 敌对候选**给了敌人身份却读不出 <c>ObjectId</c>**、只能退回 <see cref="ActionTarget.CurrentTarget"/>
+    /// 的提交次数。正常路径恒为 0：候选由 <c>PlanTarget.EnemyOf</c> 生成，目标身份就是它给的 ObjectId。
+    /// 规划形状为 <see cref="PlanTarget.Self"/> 的敌对动作不走这里，见 <see cref="SelfShapedHostileCasts"/>。
+    /// </summary>
+    public int TargetFallbacks { get; private set; }
+
+    /// <summary>
+    /// 规划形状为 <see cref="PlanTarget.Self"/> 的敌对动作提交次数（单目标直伤与群攻：事实表里没有
+    /// <c>side=target</c> 状态，候选域只给一条自身目标的候选，落点就是当前目标）。它是设计，不是回退。
+    /// </summary>
+    public int SelfShapedHostileCasts { get; private set; }
+
+    /// <summary>投影报出的缺口种类数（每帧取本帧的 <see cref="BardStateProjector.ProjectionGaps"/> 计数）。</summary>
+    public int ProjectionGapKinds { get; private set; }
+
+    /// <summary>按游戏动作 id 统计的提交次数（只含提交给宿主的动作）。</summary>
+    public IReadOnlyDictionary<uint, int> CastsByGameId => _castsByGameId;
+
+    /// <summary>
+    /// 敌对动作按（游戏动作 id, 锁定 ObjectId）统计的提交次数。诊断用：路由修好之后，
+    /// 小怪格（9/10/11）上应当真的出现 DoT 施放，而不是全部堆在主 boss 的 id 上。
+    /// </summary>
+    public IReadOnlyDictionary<(uint GameId, ulong ObjectId), int> HostileCastsByTarget => _hostileCasts;
+
+    // 诊断用：每次提交时的（时刻、游戏动作 id、灵魂之声、诗心层数）。只给校准命令读，不进 KPI。
+    private readonly List<(long AtMs, uint GameId, int SoulVoice, int Repertoire)> _decisionLog = new();
+
+    /// <summary>诊断：决定提交的逐发记录（时刻、游戏动作 id、决定时的灵魂之声与诗心层数）。</summary>
+    public IReadOnlyList<(long AtMs, uint GameId, int SoulVoice, int Repertoire)> DecisionLog => _decisionLog;
+
+    /// <inheritdoc />
+    public string Name => "scenario L1 (constraint candidates, exact potency gain)";
+
+    /// <inheritdoc />
+    public string Author => "AEAssist4";
+
+    /// <inheritdoc />
+    public IReadOnlyList<JobId> SupportedJobs => [JobId.Bard];
+
+    /// <inheritdoc />
+    public IReadOnlyList<ResolverRegistration> ResolverRegistrations => Registrations;
+
+    /// <inheritdoc />
+    public ActionCatalog ActionCatalog => BardActions.Catalog;
+
+    /// <inheritdoc />
+    public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
+    {
+        if (resolverKey is not (GcdKey or OgcdKey))
+            return ResolverResult.NoDecision;
+        var lane = resolverKey == GcdKey ? PlanActionKind.Gcd : PlanActionKind.Ogcd;
+
+        var state = Project(frame);
+        _scheduler.Observe(in state);
+
+        // **排班**：歌轴切点与爆发窗头的开关到点就交，不参与收益排序。
+        // 宿主没有 plan、也没有时间轴以外的相位来源，所以这张表就是它全部的"什么时候开爆发"。
+        if (lane is PlanActionKind.Ogcd
+            && BardScheduleArbiter.TryForce(_scheduler, _kernel, in state, out var scheduled, out _, out var step))
+        {
+            _scheduler.NoteSubmitted(in step);
+            Audit?.NoteSelected(scheduled, forced: true);
+            return Submit(scheduled, PlanTarget.Self, lane);
+        }
+
+        var count = GreedyCandidates.Collect(_kernel, in state, lane, in _scope, _buffer, out _);
+        if (!Policy.TrySelect(in state, _buffer.AsSpan(0, count), lane, default, out var choice))
+        {
+            NoneChoices++;
+            return ResolverResult.NoDecision;
+        }
+
+        Audit?.NoteSelected(choice.Catalog, forced: false);
+
+        // 候选自带目标身份：敌对动作按它的 ObjectId 锁定，不再像以前那样一律改打当前目标。
+        return Submit(choice.Catalog, choice.Action.Target, lane);
+    }
+
+    // 同一帧两条车道共用一次观测与投影：`BardObservation` 按帧时刻缓存，重复刷新是 no-op。
+    private PlannerState Project(ICombatFrame frame)
+    {
+        _observation.Refresh(frame);
+        var now = _observation.State.NowMs;
+        if (now == _projectedAtMs)
+            return _state;
+
+        _state = _projector.Project(_kernel, _observation, frame);
+        _projectedAtMs = now;
+        ProjectionGapKinds = _projector.ProjectionGaps.Count;
+
+        // 约束面与投影同一个帧门：裁剪按当帧在场的那首歌判（观测层已经给出），
+        // 紧接着重建约束集把同一批事实镜像成软禁令，然后重建当帧的作用域。
+        _constraintSource.ObservePrune(_observation.State.Song);
+        _constraintSource.ContributeMerged(now, _constraints, _scratch, out _);
+        _scope = new BardConstraintScope(_constraints, _constraintSource.Ledger, _constraintProfile, Audit);
+
+        return _state;
+    }
+
+    // 把选择翻译成意图：敌对动作锁**候选给的那个 ObjectId**，其余锁自己。
+    // 与生产执行面同口径（`BardResolver.HostileTarget`：`PlanTarget.Enemy.ObjectId` → `ForObjectId`）：
+    // 候选带不出具体 ObjectId 时才退回当前目标，并如实计数——退回不是错，但必须看得见。
+    private ResolverResult Submit(BardAction catalog, in PlanTarget target, PlanActionKind lane)
+    {
+        ref readonly var definition = ref BardActions.Of(catalog);
+        var resolvedTarget = definition.Target == ActionTargetCompatibility.Hostile
+            ? HostileTarget(in target)
+            : ActionTarget.Self;
+
+        if (BardGameIds.TryGameId(catalog, out var gameId))
+        {
+            _castsByGameId[gameId] = _castsByGameId.GetValueOrDefault(gameId) + 1;
+            _decisionLog.Add((_world.MonotonicTimeMs, gameId, _world.SoulVoice, _world.Repertoire));
+            if (resolvedTarget.Kind == ActionTargetKind.ObjectId)
+            {
+                var key = (gameId, resolvedTarget.Value);
+                _hostileCasts[key] = _hostileCasts.GetValueOrDefault(key) + 1;
+            }
+        }
+
+        if (lane is PlanActionKind.Gcd)
+        {
+            GcdActions++;
+            return IntentBuild.Gcd(definition.Key, resolvedTarget);
+        }
+
+        OgcdActions++;
+        return IntentBuild.Ogcd(definition.Key, WeaveTiming.Asap, resolvedTarget);
+    }
+
+    // 目标反解：`PlanTarget` 带的是 (生命周期序号, ObjectId)，宿主只认 ObjectId。
+    // `ForObjectId(0)` 会抛，所以 0 走退回分支（与生产侧同一个形状）。
+    private ActionTarget HostileTarget(in PlanTarget target)
+    {
+        if (target.IsEnemy)
+        {
+            if (target.Enemy.ObjectId != 0)
+                return ActionTarget.ForObjectId(target.Enemy.ObjectId);
+
+            // 候选给了敌人身份却读不出 ObjectId：这是真正丢目标，必须计进 `TargetFallbacks`。
+            TargetFallbacks++;
+            return ActionTarget.CurrentTarget;
+        }
+
+        // 规划形状本身就是 `Self`：事实表里没有 `side=target` 状态的动作（单目标直伤、群攻）
+        // 在候选域里只有一条自身目标的候选，落点本来就是当前目标。这不是回退，单独计。
+        SelfShapedHostileCasts++;
+        return ActionTarget.CurrentTarget;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+    }
+}

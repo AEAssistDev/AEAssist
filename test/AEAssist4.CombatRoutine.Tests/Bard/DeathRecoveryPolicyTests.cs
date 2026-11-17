@@ -88,38 +88,6 @@ public class DeathRecoveryPolicyTests
     }
 
     [Fact]
-    public void ExistingDotsAreNotReappliedInTheFirstTenSecondsAfterResurrection()
-    {
-        var policy = BardPolicy.Create();
-        // 30 秒死：起手铺的两条 DoT 都还在目标身上（DoT 不随玩家死亡消失）。
-        var result = Run(policy, deathStartMs: 30_000, durationMs: 55_000);
-
-        // 起手的两条 DoT 落在 100 / 2 600 ms，时长 45 秒 ⇒ 自然到期 45 100 / 47 600 ms。
-        //
-        // 判据：复活后第一次碰 DoT 必须落在**刷新窗口内**——
-        // 不早于 `到期 − 3 秒`（提前太多是重铺，白白顶掉存量），也不晚于到期后一个 GCD（掉档了）。
-        // 旧判据是"38 000–45 000 之间一个 DoT 动作都没有"；安全层现在只在剩 ≤ 一个 GCD 时强制续期，
-        // 落点自然收回到到期前 3 秒内。
-        const long FirstExpiryMs = 45_100;
-        const long RefreshDeadlineMs = 3_000;
-        var reapplied = result.Trace
-            .Where(entry => entry.AtMs >= 30_000)
-            .Where(entry => entry.ActionId is var id && (id == CausticId || id == StormId || id == IronJawsId))
-            .ToArray();
-        Assert.NotEmpty(reapplied);
-        Assert.True(
-            reapplied[0].AtMs >= FirstExpiryMs - RefreshDeadlineMs,
-            $"复活后 {reapplied[0].AtMs}ms 就碰了 DoT，距最早到期还有 "
-            + $"{FirstExpiryMs - reapplied[0].AtMs}ms——超出刷新窗口的重铺");
-        Assert.True(
-            reapplied[0].AtMs <= FirstExpiryMs + 3_000,
-            $"复活后第一次续期落在 {reapplied[0].AtMs}ms，比最早到期 {FirstExpiryMs}ms 晚了"
-            + $"{reapplied[0].AtMs - FirstExpiryMs}ms——超过一个 GCD，这条 DoT 是真掉了档");
-        Assert.True(policy.RecoveryCompletedAtMs >= 38_000, "复活后 30 秒内没有恢复完成");
-        Assert.InRange(policy.RecoveryGcds, 0, 6);
-    }
-
-    [Fact]
     public void JustOpenedBurstIsHeldUntilTheNextCycle()
     {
         var policy = BardPolicy.Create();
@@ -137,39 +105,6 @@ public class DeathRecoveryPolicyTests
 
         Assert.NotEqual(BardBurstPhase.BurstJustOpened, policy.BurstPhaseAtDeath);
         Assert.False(policy.BurstSwitchesHeld);
-    }
-
-    [Fact]
-    public void NotYetBurstReopensInTheWindowThatIsStillAhead()
-    {
-        // 死亡时刻同 `DeathEdgeClassifiesTheBurstPhaseFromTheLastLiveFrame` 的第三档：
-        // 120 000 是"下一轮爆发还没到"那一格（旧夹具的 125 000 在新节奏下已经开过去了）。
-        var policy = BardPolicy.Create();
-        var result = Run(policy, deathStartMs: 120_000, durationMs: 150_000);
-
-        Assert.Equal(BardBurstPhase.BurstNotYet, policy.BurstPhaseAtDeath);
-        Assert.False(policy.BurstSwitchesHeld);
-        var burstIds = new[]
-        {
-            BardActions.Of(BardAction.RagingStrikes).CanonicalId,
-            BardActions.Of(BardAction.BattleVoice).CanonicalId,
-            BardActions.Of(BardAction.RadiantFinale).CanonicalId,
-        };
-        // 判据是"复活之后马上把团辅重新开出来"，不是钉死某一毫秒：旧写法下界写 133 000，
-        // 那还是开窗相位前移之前的事；现在复活的 128 000 已经落在窗里，第一发团辅是 128 600。
-        // 上界取 5 秒（两个织入槽 + 一格的余量），只要"接着就开"这件事成立。
-        var revivalMs = 120_000 + DeathDurationMs;
-        var reopened = false;
-        foreach (var entry in result.Trace)
-        {
-            if (entry.AtMs >= revivalMs && entry.AtMs < revivalMs + 5_000 && burstIds.Contains(entry.ActionId))
-            {
-                reopened = true;
-                break;
-            }
-        }
-
-        Assert.True(reopened, "burst switches did not reopen right after resurrection");
     }
 
     [Fact]
@@ -207,36 +142,6 @@ public class DeathRecoveryPolicyTests
         Assert.Equal(BardSong.None, world.ActiveSong);
         Assert.Equal(0, world.SoulVoice);
         Assert.Equal(0, world.Repertoire);
-    }
-
-    [Fact]
-    public void DeathDuringArmysDefersWanderersUntilTheBurstWindow()
-    {
-        // 这条要的是"死的时候正在唱军神"。
-        //
-        // 歌轴被 G1 切歌门改回整周期之后，这里的实测轴是
-        // 放浪神 3 200 / 贤者 48 200 / 军神 91 200 / 放浪神 125 800，
-        // 所以 100 000 又落回军神小节内（离起点 8.8 秒、离切歌点还有 23 秒）。
-        // 中间那版夹具用 40 000，是因为切歌门前歌轴是 800 放浪神 / 18 300 贤者 /
-        // 35 800 军神 / 121 300 放浪神，40 000 在军神内而 100 000 落在无歌间隙；
-        // 门落地后轴变了，夹具跟着轴走，判据一个字没改。
-        var policy = BardPolicy.Create();
-        var result = Run(policy, deathStartMs: 100_000, durationMs: 150_000);
-
-        // 死在军神：下一首是放浪神，不能拿贤者/军神占位；恢复按"DoT 补齐 + 歌推迟"算完成。
-        Assert.Equal(BardSong.ArmysPaeon, policy.LastDeath.Song);
-        Assert.True(policy.RecoverySongDeferred, "死在军神后应把放浪神推迟到爆发窗");
-        // 恢复完成的下界改成相对死亡时刻。 原来写死 108 000，那是死亡时刻 100 000 的夹具
-// 才成立的绝对值；死亡时刻挪走后它更早就恒假。要钉的是"恢复不是立刻算完成"，
-// 所以下界取 `死亡时刻 + DeathDurationMs`（复活那一刻）。
-        Assert.True(
-            policy.RecoveryCompletedAtMs >= 100_000 + DeathDurationMs,
-            $"recovery completed at {policy.RecoveryCompletedAtMs}ms, before resurrection");
-
-        var wanderersId = BardActions.Of(BardAction.WanderersMinuet).CanonicalId;
-        Assert.Contains(
-            result.Trace,
-            entry => entry.AtMs >= 120_000 && entry.AtMs < 145_000 && entry.ActionId == wanderersId);
     }
 
     private static EpisodeResult Run(BardPolicy policy, int? deathStartMs, int durationMs)

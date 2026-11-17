@@ -1,31 +1,32 @@
 using AEAssist4.CombatRoutine.Ai.Planning;
-using AEAssist.ACR.BardAI.Bard;
 
-using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist.ACR.BardAI.Decision;
 
 /// <summary>
-/// L1 的候选生成：目录动作 × 合法目标，过滤只用三件事——包目录、L2 的位、内核的合法性，
-/// 外加少量"外部意图/存续"形状的硬门（起手期望、诗心层数、窗前短蓄、切歌时刻、DoT 到期）。
+/// 候选生成：**动作空间 × 合法目标**的一个薄适配器。
 ///
 /// <para>
-/// **不复制内核的候选域**（<c>BardPlanningKernel.CandidateActions</c> 里那七道结构门）。
-/// 那些门是搜索的剪枝：窗外不交爆发、歌不到点不切、绝峰不满不交。L1 的输入是 L2 的位——
-/// "该不该开爆发"已经由学习层回答了，再加一层手写门就是把同一个决定做两遍，而且两份会分叉。
-/// 所以这里只问 <c>IsLegal</c>（协议与安全），再按位取舍。
+/// 这个类型以前装的是"诗人这一帧会考虑哪些动作"的完整清单（十余道手写判据）。现在它只剩三件事：
+/// 把 <see cref="BardCatalog"/> 展开成动作、把目标枚举出来、把每条候选依次交给
+/// <see cref="BardCandidateGate"/> 和估值。**它不认识任何一件具体动作**——不点名换歌、不点名爆发、
+/// 不点名 DoT，也不带任何"这个阶段先不要考虑它"的判断。谁该被排除，答案在约束集与裁剪 ledger里
+/// （<see cref="BardConstraintScope"/>），谁该被选中，答案在 <see cref="IPolicyProvider"/> 里。
 /// </para>
 /// <para>
-/// **例外是有明确读数的那几条**：位表达不了"第几拍"（<see cref="BardOpenerGate"/>）与
-/// "这一发先不打、再攒一层"（<c>BardPitchPerfectGate</c>），这两件事只能落在候选域上；
-/// 切歌时刻与 DoT 到期是时间算术，不是决策。每条都在自己的类型注释里写了实测代价。
+/// 留下来的判断都是**事实与协议**，不是策略：
 /// </para>
+/// <list type="bullet">
+/// <item><description>车道由目录标签决定（静态事实）；</description></item>
+/// <item><description>没有机制侧 id / 事实表里没有 / 已被高级形态替换的动作不进域（否则同一发会被算两次）；</description></item>
+/// <item><description>目标按"每个可打敌人一发"展开，不带敌对目标形状的走自身目标；</description></item>
+/// <item><description>群体技能按覆盖数放大收益（<c>PlanEnemySlot.AoeCoverage</c> 是投影层数出来的覆盖数，不是策略参数）。</description></item>
+/// </list>
 /// <para>
-/// 目标枚举用"每个可打敌人一发"，与内核同形：<c>IsLegal</c> 里的目标形状、距离、可选中、
-/// DoT 最少跳数全部照常生效。自身动作只有 <c>PlanTarget.Self</c> 一个目标。
+/// 每一条被拒的候选都记进 <see cref="BardDecisionAudit"/>（给了才记），所以"某个动作一次都没进过域"
+/// 会有确切的计数与原因，而不是只能靠猜。
 /// </para>
 /// </summary>
 public static class GreedyCandidates
@@ -36,152 +37,52 @@ public static class GreedyCandidates
     /// <summary>
     /// 收集当前帧某一车道的候选，返回写入条数；<paramref name="truncated"/> 表示域比缓冲区大。
     /// </summary>
-    /// <param name="forcedRefresh">
-    /// 安全层判定"这一格必须补 DoT"时指定的续期动作（<see cref="BardSafetyPolicy.TryGetForcedRefresh"/>）。
-    /// 非 <c>null</c> 时该动作无视 L2 的 <see cref="BardDirectiveVerdict.Skip"/> 直接进候选域：位是学习出来的，
-    /// 学成常灭就等于把安全门饿死——用户 m00247 Q3=(a) 要求安全门优先于位。
-    /// 动作本身由安全层挑（两条都快断给伶牙俐齿，只有一条快断给它自己的续期动作）。
-    /// </param>
-    /// <param name="opener">
-    /// 起手的**期望落点**：目标拍之前压住三件自带增伤，目标拍及以后放行。
-    /// 默认 = 没有期望，行为与没有这条判据逐位相同。
-    /// </param>
+    /// <param name="kernel">规划内核（用来问机制合法性与收益）。</param>
+    /// <param name="state">当帧规划状态。</param>
+    /// <param name="lane">车道；不属于这条车道的动作不进域（也不按拒绝计数，见 <see cref="CollectOffLane"/>）。</param>
+    /// <param name="scope">当帧的约束上下文（集合、ledger、档位、审计）。</param>
+    /// <param name="destination">候选缓冲区。</param>
+    /// <param name="truncated">域比缓冲区大。</param>
     public static int Collect(
         BardPlanningKernel kernel,
         in PlannerState state,
-        in BardDirective directive,
         PlanActionKind lane,
+        in BardConstraintScope scope,
         Span<GreedyCandidate> destination,
-        out bool truncated,
-        BardAction? forcedRefresh = null,
-        in BardOpenerGate opener = default)
+        out bool truncated)
     {
+        ArgumentNullException.ThrowIfNull(kernel);
+
         var written = 0;
         var total = 0;
         var enemyCount = Math.Min(state.EnemyCount, PlanCapacity.Enemies);
-        for (var index = 0; index < BardActions.Count; index++)
+        for (var index = 0; index < BardCatalog.Count; index++)
         {
-            var catalog = (BardAction)index;
-            ref readonly var definition = ref BardActions.Of(catalog);
-            if (!LaneMatches(in definition, lane))
+            var catalog = BardCatalog.At(index);
+            if (!BardCatalog.TryDescribe(catalog, out var entry, out var describeRejection))
+            {
+                scope.Audit?.NoteRejected(catalog, describeRejection);
                 continue;
-            if (definition.CanonicalId == 0 || definition.CanonicalId > int.MaxValue)
+            }
+
+            if (entry.Lane != lane)
+            {
+                // 另一条车道的动作：本车道的候选域里不该出现它，也不进审计——车道是目录静态事实，
+                // 不是"被拒"。审计表里它的两行会分别落在 gcd/ogcd 上，看的正是各车道自己的展开。
                 continue;
+            }
 
-            var actionId = (int)definition.CanonicalId;
-            var spec = BardActionTable.Find(actionId);
-            if (spec is null || BardActionTable.IsSuperseded(actionId))
-                continue;
-
-            var verdict = DirectiveApplier.Judge(in directive, actionId);
-
-            // **安全门优先于位**：安全层判定这一格必须补 DoT 时，指定动作必须能进域，否则
-            // `BardTwoLayerResolver` 在候选里找不到它、只能退回收益选择，而位常灭时
-            // 它连候选都不是（实测量：入包模型 DotRefresh 头权重全负，整场 0 次伶牙俐齿）。
-            var safetyForced = forcedRefresh == catalog;
-
-            // **歌不被位剪掉**：三个歌位是"现在就唱"的加速器，不是"允不允许唱歌"的总闸。
-            //
-            // 这与安全门同一个理由、但更硬：位常灭时（真机故障形状、`DirectiveNet.Zero` 的单元测试）
-            // 歌会整场一发不落——切歌门只剩"别把还在跳的歌扔掉"这一条时间规则，位是它唯一的上游，
-            // 于是 150 秒里只有起手计划那一首放浪神。让歌绕开 Skip 之后，切歌由 `BardSongValue.Delta`
-            // 驱动，位仍然可以把它升成 Fire（抢先、免估值），只是不能再把它关掉。
-            var songExempt = BardSongCycle.TryTargetSong(in spec, out _);
-
-            // **伶牙俐齿的"快照增益"豁免**：`DotRefresh` 位常灭时它连候选都不是，于是窗内的合并重铺
-            // 一次都不会发生（KPI `burst-window-actions` 的 iron-jaws 项每窗都欠 1）。但无条件豁免
-            // 也不行——实测 clip 会冲到 21–35（参考 10.7），因为它是把两条 DoT 剩下的整段都作废。
-            // 所以只在 `BardDotRefreshGate` 判定"新快照倍率显著高于旧倍率"（> 1.216×）的那一格放行，
-            // 判据与它自己的文档同源，不另写一份。
-            var dotExempt = catalog == BardAction.IronJaws;
-
-            // **起手期望**：目标拍之前压住猛者 / 战斗之声 / 光明神。这三件威力为零、L1 定不出价，
-            // 位又没有"第几拍"的概念——起手是玩家按队伍需求选的配置项，训练只产出"第 N 拍开完团辅"。
-            // 所以只能用门表达；过期即解除，退回稳态。
-            var skippedByBit = (verdict is BardDirectiveVerdict.Skip && !safetyForced && !songExempt)
-                               || opener.Holds(actionId);
-
-            // **单条 DoT 不许提前重铺**：位亮着时 L1 也会为了快照在还剩十几秒时
-            // 单独补一条，代价有两条——这条的整段存量作废（`dot-clip-per-min`），两条的相位被拉开
-            // 超过一个 GCD，之后安全层只能单补、伶牙俐齿再也凑不齐（`burst-window-actions` 每窗欠一发）。
-            // 参考诗人是"每 45 秒一发伶牙俐齿、单补只在首次施加"（`dot-casts` 期望 9.7 / 1.15 / 1.15）。
-            // 所以单补只在**这一条真的到期**时留在域里（判据在敌人循环里按目标读剩余）；
-            // 想让整对重置只能用伶牙俐齿——两条一起刷新，相位天然对齐。
-            var singleDotRefresh = catalog is BardAction.CausticBite or BardAction.Stormbite;
-
-            if (skippedByBit && !dotExempt)
-                continue;
-            var isFire = verdict is BardDirectiveVerdict.Fire;
-
-            // **外部时间轴的窗禁**（协议硬掩码，不是决策）：轴里声明了爆发时段、而此刻不在允许段内时，
-            // 四个开关一律不进候选域。
-            //
-            // 内核的候选域里也有一条同源的门（`BardPlanningKernel` 的窗外门），但 L1 不复用那个域，
-            // 所以必须在这里再判一次——否则"轴里禁止爆发"会被 L2 的位直接压过去，写轴的人以为
-            // 自己关掉了爆发、实际一发不落。判据只读 `PlannerState` 的两个字段，与内核同源：
-            // `BurstWindowKnown == false`（没报）时不参与，与那一道门逐位一致。
-            if (state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(spec))
-                continue;
-
-            // **打不完就推迟**：时间轴只声明了
-            // "接下来整段打不到"、没声明允许段时，离不可选中不足一个爆发窗就先不开团辅——开了也是
-            // 一半落在空档里。有允许段时不进这条：那一段已经是写轴的人替我们判过的权威窗。
-            if (BardBurstDeferral.ShouldDefer(in state) && BardBurstSwitches.IsSwitch(spec))
-                continue;
-
-            // **换歌门的时间部分**（同样不是决策）：歌还在唱时，还没到该切的时刻就不进候选域。
-            //
-            // 这一条必须保留，理由是算术上的：歌 45 秒、复唱 120 秒，提前切掉等于把剩下那 20 多秒
-            // 白烧——三首歌在 35 秒内被烧完后会有 80 秒完全无歌。L1 估不出这个代价（`SongValue`
-            // 只比"旧歌剩余几跳 vs 新歌满 14 跳"），详见 `BardSongCutGate` 的类型注释。
-            //
-            // 切哪一首已经不由门回答：没有"必须切周期下一首"这种规则，
-            // 三首歌各靠自己的 Fire 位与 `BardSongValue.Delta` 竞争；位全灭时由后者独撑。
-            if (!BardSongCutGate.ShouldOffer(in state, spec))
-                continue;
-
-            // **增伤窗前的短蓄**（≤15 秒）：L1 的单步估值看不见"十秒后同一发会多出三重增伤"，
-            // 于是载荷总落在窗外（`burst-window-actions` 14/23/22 vs 参考 1.6/2.15/5.05）。
-            // 判据与代价上限见 `BardWindowHold`：只压载荷、只压窗前的最后一小段。
-            if (BardWindowHold.ShouldHold(in state, spec))
-                continue;
-
-            // **完美音调的层数门**：
-            // 诗心没攒满、而这首歌在切走之前还落得下下一拍时，这一发不进候选域。
-            //
-            // **为什么是门而不是学**：低层完美音调的损失不在单步即时收益里——L1 只比"这一发"与填充
-            // 的差，而档位差 140 威力要等下一拍才兑现。位是二值的，学不出"这一发先不打"，
-            // 学成常亮就等于没这道门。
-            // 因此判据只看形状：诗心没满、且这首歌在切走之前还落得下下一拍 ⇒ 等；来不及 ⇒ 交。
-            // 切歌会清空诗心，所以"切走之前"是判据的一部分（见 `BardPitchPerfectGate`）。
-            // 落点数据只用于校验收益方向：低层发数归零、总发数下降，而真实威力上升。
-            // 少打的都是本来就不该打的——不是"牺牲数量换质量"，而是同一发晚交几拍。
-            if (!BardPitchPerfectGate.ShouldOffer(in state, spec))
-                continue;
-
-            var isAoe = (definition.Tags & BardActionTag.Aoe) != 0;
-
-            if (BardActionTable.RequiresHostileTarget(spec))
+            if (entry.RequiresHostileTarget)
             {
                 for (var enemy = 0; enemy < enemyCount; enemy++)
                 {
                     if (!state.Enemies[enemy].IsUsed)
                         continue;
 
-                    // 续期只在**这笔账为正**时留在域里（判据见 `BardDotRefreshGate`）：
-                    // 未来 45 秒按新快照跳的威力，减去不刷时旧快照还能跳完的那几跳，再减掉
-                    // 这一发花掉的 GCD。旧 DoT 剩余越多，被作废的存量越多，账越亏；
-                    // 在同一个 buff 窗里它随时间单调变好，所以"窗内越晚刷越赚"是这条算术的后果，
-                    // 不需要另一条阈值。伶牙俐齿与单条重铺走同一道算式——差别只是续一条还是两条。
-                    // 安全层强制的那一发例外（它按"掉 DoT 要重铺两次"的代价判定）。
-                    if (!safetyForced
-                        && (skippedByBit || singleDotRefresh)
-                        && !BardDotRefreshGate.ShouldOffer(in state, spec, state.Enemies[enemy].Identity))
-                        continue;
-
                     total += Emit(
-                        kernel, in state, catalog, actionId, lane, isFire,
-                        PlanTarget.EnemyOf(state.Enemies[enemy].Identity), isAoe ? CoverageFactor(in state, enemy) : 1,
+                        kernel, in state, in scope, in entry, catalog,
+                        PlanTarget.EnemyOf(state.Enemies[enemy].Identity),
+                        entry.IsAoe ? CoverageFactor(in state, enemy) : 1,
                         destination, ref written);
                 }
             }
@@ -192,8 +93,8 @@ public static class GreedyCandidates
                 // 状态，内核因此只接受 `PlanTarget.Self`），而它们的伤害实际落在"当前目标周围"。
                 // 覆盖数取槽 0（= 当前目标）那一格——那正是这发会落在的位置。
                 total += Emit(
-                    kernel, in state, catalog, actionId, lane, isFire, PlanTarget.Self,
-                    isAoe ? CurrentTargetCoverage(in state) : 1,
+                    kernel, in state, in scope, in entry, catalog, PlanTarget.Self,
+                    entry.IsAoe ? CurrentTargetCoverage(in state) : 1,
                     destination, ref written);
             }
         }
@@ -206,22 +107,39 @@ public static class GreedyCandidates
     private static int Emit(
         BardPlanningKernel kernel,
         in PlannerState state,
+        in BardConstraintScope scope,
+        in BardCatalogEntry entry,
         BardAction catalog,
-        int actionId,
-        PlanActionKind lane,
-        bool isFire,
         PlanTarget target,
         int coverage,
         Span<GreedyCandidate> destination,
         ref int written)
     {
-        var action = PlanAction.Of(actionId, lane, target);
-        if (!kernel.IsLegal(state, action, out _))
-            return 0;
+        var action = PlanAction.Of(entry.ActionId, entry.Lane, target);
 
-        var gain = isFire ? 0f : BardExpectedGain.Of(kernel, state, action);
-        if (!float.IsFinite(gain))
+        // 机制合法性**不含硬禁令**：禁令是约束集的事，由下面的门判，两者分开才能各自关掉。
+        // 关掉硬过滤之后这里仍然只放行"机制上打得出去"的动作——那正是"关掉硬过滤会交出不合法动作"
+        // 这条验收的边界所在（不合法只来自禁令，不来自复唱/射程/前提）。
+        if (!kernel.IsLegalIgnoringConstraints(state, action, out _))
+        {
+            scope.Audit?.NoteRejected(catalog, BardCandidateRejection.Mechanics);
             return 0;
+        }
+
+        scope.Audit?.NoteOffered(catalog);
+
+        if (!BardCandidateGate.Allows(in state, in action, in scope, out var rejection, out var tag))
+        {
+            scope.Audit?.NoteRejected(catalog, rejection, tag);
+            return 0;
+        }
+
+        var gain = BardExpectedGain.Of(kernel, state, action);
+        if (!float.IsFinite(gain))
+        {
+            scope.Audit?.NoteRejected(catalog, BardCandidateRejection.NonFiniteGain);
+            return 0;
+        }
 
         // **群体技能按覆盖数放大**：`PlanEnemySlot.AoeCoverage` 是投影层用一次圆判定数出来的
         // "以这个敌人为圆心能打到几个"（0 = 没算过，按单体处理）。内核的 `BardDamageModel`
@@ -231,7 +149,15 @@ public static class GreedyCandidates
             gain *= coverage;
 
         if (written < destination.Length)
-            destination[written++] = new GreedyCandidate(catalog, in action, gain, isFire, coverage);
+        {
+            destination[written++] = new GreedyCandidate(catalog, in action, gain, coverage);
+            scope.Audit?.NoteAdmitted(catalog, coverage);
+        }
+        else
+        {
+            scope.Audit?.NoteRejected(catalog, BardCandidateRejection.BufferFull);
+        }
+
         return 1;
     }
 
@@ -246,13 +172,4 @@ public static class GreedyCandidates
     // 保证当前目标先占槽 0，这里的兜底只是防投影退化）时按单体处理。
     private static int CurrentTargetCoverage(in PlannerState state) =>
         state.EnemyCount > 0 ? CoverageFactor(in state, 0) : 1;
-
-    // 车道只按目录标签分：标签是静态事实，和词表/权重同源。
-    private static bool LaneMatches(in BardActionDef definition, PlanActionKind lane) => lane switch
-    {
-        PlanActionKind.Gcd => (definition.Tags & BardActionTag.Gcd) != 0,
-        PlanActionKind.Ogcd => (definition.Tags & BardActionTag.Ogcd) != 0,
-        _ => false,
-    };
 }
-

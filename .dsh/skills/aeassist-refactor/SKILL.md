@@ -26,7 +26,7 @@ dotnet build AEAssist4.sln -c Debug --nologo -v:q
 dotnet build AEAssist4.sln -c Release -p:Platform=x64
 ```
 
-记下当前 warning（区分既有 warning 与本次引入）、`--ai-run` 六阶段读数、`eval two-layer` 的 held-out R、`eval kpi` 的 `gate rows=...`。**行为读数不变是比「编译过」更强的验收**。门禁命令与阈值只以 [`docs/combat-routine-release-baseline.md`](../../../docs/combat-routine-release-baseline.md) 的「CI」一节为准，不要凭记忆。
+记下当前 warning（区分既有 warning 与本次引入）、`--ai-run` 六阶段读数、`eval scenario` 的 held-out R、`eval kpi` 的 `gate rows=...`。**行为读数不变是比「编译过」更强的验收**。门禁命令与阈值只以 [`docs/combat-routine-release-baseline.md`](../../../docs/combat-routine-release-baseline.md) 的「CI」一节为准，不要凭记忆。
 
 ## 2. 三层扫描（从粗到细，各司其职）
 
@@ -76,7 +76,7 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 把第 2 步认定的真复用成员搬到生产目录，语义正确的英文名，一类一文件，最小中文注释：
 
 - **常量/配置**：合并到一个 `*Constants.cs`，只搬生产真正用到的字段，值逐字照抄。
-- **确定性 RNG 与 bootstrap**：**逐位照搬**，不要「顺手去重」。本仓有两套口径——`Kpi/Thresholds/BardDeterministicRandom.cs`（纯 SplitMix64 stepping，10 000 重采样、FNV-1a 种子）与 `TwoLayer/DeterministicRandom.cs`（SplitMix64 播种 + xorshift64*，2000 重采样）。序列不同，合并会改 `eval two-layer` 的 held-out R。
+- **确定性 RNG 与 bootstrap**：**逐位照搬**，不要「顺手去重」。本仓有两套口径，用途不同不要合并：`Kpi/Thresholds/BardDeterministicRandom.cs`（FNV-1a 种子 + SplitMix64 出数，配 `BardBootstrap.Resamples = 10_000`）是阈值 bootstrap 的随机源；`Scenario/DeterministicRandom.cs`（SplitMix64 播种 + xorshift64*）是场景扰动的随机源。换任何一个都会改 `eval scenario` 的 held-out R。
 - **只被生产用一部分的类型**：删掉多余参数与分支（例 `Pi0ViolationMonitor` 的 `Func<BardAction,bool>? blocked` 生产恒传 null → 抽成无参 `SubmissionViolationMonitor`）；但保留供门禁对账的字段（如恒 0 的 `Violations`）。
 - **改名调用点**：删掉指向将消失命名空间的 `using`，改所有调用点。改完用脚本扫一遍 dangling `using`，应为 0。
 
@@ -102,7 +102,7 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 | `AgentsTypeInventoryTests` | **只扫 `src/` 下自带 `AGENTS.md` 的目录**，要求该目录 `.cs` 里每个顶层类型名在 `AGENTS.md` 正文出现 | 删 `src/` 下类型必须同步该目录 `AGENTS.md`；删 `tools/` 下文件不触发 |
 | `DirectoryNavigationTests` | 只要求 `test/AEAssist4.CombatRoutine.Tests` 每个含直属 `.cs` 的子目录被最近祖先 `AGENTS.md` 点名；有扫描面自检下限，别删断言 | 删空测试子目录后从 AGENTS.md 目录表移除对应行 |
 
-另外必查：目标工程的 `AGENTS.md` 目录表（删掉的目录行、已下线命令描述）、`docs/ai-acr/README.md` 索引、`negative-results.md` / `oracle.md` / `prefix-replay.md` / `window-hold-plan.md` 里指向已删实现的句子、`readings.md` 里记录的 `Program.cs` 行数、文档里提到的已删类型名（如 `LearnedPolicyConstants.TrainSets` → `TwoLayerConstants.TrainSets`）。
+另外必查：目标工程的 `AGENTS.md` 目录表（删掉的目录行、已下线命令描述）、`docs/ai-acr/README.md` 索引、`negative-results.md` / `oracle.md` / `prefix-replay.md` / `window-hold-plan.md` 里指向已删实现的句子、`readings.md` 里记录的 `Program.cs` 行数、文档里提到的改名前后类型名（如 `TwoLayerRoutineHost` → `RoutineHost`、`TwoLayerReplicaRunner` → `ScenarioRunner`、`eval two-layer` → `eval scenario`）。
 
 **历史归档文档不删**，加一句「该方向已关闭，命令与实现均已下线」即可；`readings.md` 里明确标为「历史读数、命令已删」的记录保留不改。
 
@@ -139,13 +139,13 @@ dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run
 
 `2>&1 | Select-Object -Last N` 会把 stderr 的 `NativeCommandError` 变成假 `[exit code: 1]`，**重定向到文件再取 `$LASTEXITCODE`**。
 
-再跑 CI 的命令链（`facts-export` → Codegen `--verify` → `eval kpi --allow-research --suite=reference --thresholds=... --json=...` → `Summarize-Gate.ps1` → Benchmarks → `fidelity` → `eval two-layer` → `death-recovery`）。注意：
+再跑 CI 的命令链（`facts-export` → Codegen `--verify` → `eval kpi --allow-research --suite=reference --thresholds=... --json=...` → `Summarize-Gate.ps1` → Benchmarks → `fidelity` → `eval scenario` → `death-recovery`）。注意：
 
 - `Summarize-Gate.ps1` 用环境变量 `GATE_KPI` / `GATE_OUT` / `GATE_NO_FAIL` 调用（`.github/workflows/gate.yml` 用 `[scriptblock]::Create(...)`），直接 `-File` 会因 `$Out` 为空报错。
 - `fidelity --fight=lindwurm` 必须带 `--generated-on=YYYY-MM-DD`，否则 exit 2。
 - `eval kpi` 只读、exit 恒 0，读数 `gate rows=180 pass=6 below-mean=0 regression=0 skip=174` 要一致；不要改回 `--suite=selection`、不要加 `--fail-on-regression`。
 
-**行为读数对账**：`--ai-run` 六阶段 potency、`eval two-layer` 的 held-out 中位 R、`eval --suite=selection` 的 `aggregate objective`、`two-layer decisions` 的 B/frame，都要与基线一致或在门禁内。读数变了说明抽取没保真，回去查 RNG / 常量 / 分支。
+**行为读数对账**：`--ai-run` 六阶段 potency、`eval scenario` 的 held-out 中位 R、`eval --suite=selection` 的 `aggregate objective`、`scenario` 子命令打出的决策 B/frame，都要与基线一致或在门禁内。读数变了说明抽取没保真，回去查 RNG / 常量 / 分支。
 
 ## 9. 教训（都踩过）
 
@@ -172,6 +172,6 @@ dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run
 
 ## 附录：一次实战的规模（2026-11-10）
 
-`tools/AEAssist4.BardAI.Trainer`：459 类型 / 325 文件 → 删 185 文件（约 45%），新增 7 个生产命名文件，重写 `Program.cs`（557 → 199 行）；删后 Release 全链路门禁、1612 + 228 + 44 测试、六阶段 `--ai-run`、`eval two-layer` R=1.0415、`death-recovery` 46 格、`eval kpi` 读数全部与基线一致。`src/AEAssist.ACR.BardAI`：78 文件全部可达，成员级删 11 + 不动点再删 1，达 0 死成员。
+`tools/AEAssist4.BardAI.Trainer`：459 类型 / 325 文件 → 删 185 文件（约 45%），新增 7 个生产命名文件，重写 `Program.cs`（557 → 199 行）；删后 Release 全链路门禁、1612 + 228 + 44 测试、六阶段 `--ai-run`、`eval scenario` R=1.0415、`death-recovery` 46 格、`eval kpi` 读数全部与基线一致。`src/AEAssist.ACR.BardAI`：78 文件全部可达，成员级删 11 + 不动点再删 1，达 0 死成员。
 
 第二阶段全仓（`a265ce77` 之后，7 个子 Agent 并行）：`src/AEAssist4.CombatRoutine.Ai/Planning/` 删 24 个模型/MLP/认证死岛文件（4114 行），恢复 1 个扩展方法宿主 `PlanConstraintKinds.cs`（编译期 `CS1061` 才暴露）；7 个 SCOPE 共改约 300 个 `.cs` 的注释（删阶段码/日期/轮次/用户原话/迁移史/自评/读数流水账），`docs/contracts/planner-v1.md` 加一句「模型链已下线」。〇 文件误删、〇 逻辑改动、45 个冻结文件行数不变、禁用词新增命中 0。

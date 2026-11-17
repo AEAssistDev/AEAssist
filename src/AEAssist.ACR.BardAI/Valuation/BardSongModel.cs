@@ -4,6 +4,7 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Runtime;
 
 namespace AEAssist.ACR.BardAI.Valuation;
 
@@ -184,7 +185,7 @@ public static class BardSongModel
 
     /// <summary>
     /// 这首歌现在换得过去吗：歌是 120 秒复唱、1 层充能。读不到复唱槽时返回 **false**——
-    /// "不知道"不能当作"可以"，否则弱偏好会在离线夹具里剪掉合法候选（`BardSongCutGateTests` 就是这样抓到它的）。
+    /// "不知道"不能当作"可以"，否则弱偏好会在离线夹具里剪掉合法候选（`BardSongScheduleTests` 就是这样抓到它的）。
     /// </summary>
     public static bool IsAvailable(in PlannerState state, int song)
     {
@@ -206,13 +207,13 @@ public static class BardSongModel
 
     /// <summary>
     /// 这一发候选歌是不是该让位：周期要求的那首更好、且它现在换得过去，就让候选等下一次。
-    /// 这是**弱偏好**——只用来把"顺序"说清楚，不替代切歌的合法性判据（那在
-    /// <see cref="BardSongCutGate"/> 里，按剩余时间判）。
+    /// 这是**弱偏好**——只把"顺序"说清楚，不决定能不能换（换歌的时机由 `BardSongCycle` 的
+    /// 剩余时间算术与候选收益共同回答）。
     /// </summary>
     public static bool PrefersAnotherSong(in PlannerState state, int candidate)
     {
         // 起唱阶段不偏好：没有正在唱的歌时"先唱哪一首"由起手计划与 L1 的歌价值决定，
-        // 契约上任何一首都可以起头（`BardSongCutGateTests.WithNoSongAnySongMayStart`）。
+        // 契约上任何一首都可以起头（`BardSongScheduleTests.WithNoSongAnySongMayStart`）。
         var current = (int)BardMechanics.SongOf(in state);
         if (current == 0)
             return false;
@@ -233,9 +234,17 @@ public static class BardSongModel
         return wantedValue > candidateValue * 1.01f;
     }
 
+    /// <summary>
+    /// 这一拍落在队友增伤窗口里时，DoT 一跳按 <see cref="WindowTickMultiplier"/> 折算。
+    ///
+    /// <para>
+    /// 相位算术只认 <see cref="BardObservation.PartyBuffPhase"/>——包看不到世界，窗口的周期与起止由
+    /// 观测层按世界常量重算一份；估值侧再抄一遍就会两处不同源。
+    /// </para>
+    /// </summary>
     private static float TickMultiplier(long atMs)
     {
-        var (active, _, _) = DirectiveFeatures.PartyWindow(atMs);
+        var (active, _) = BardObservation.PartyBuffPhase(atMs);
         return active ? WindowTickMultiplier : 1f;
     }
 }

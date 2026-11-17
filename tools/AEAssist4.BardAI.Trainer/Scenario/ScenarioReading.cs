@@ -1,0 +1,142 @@
+using AEAssist.ACR.BardAI.Runtime;
+
+namespace AEAssist4.BardAI.Trainer.Scenario;
+
+/// <summary>场景闭环单副本读数：R、提交次数、控制违规与 L1 自有的观测（目标回退）。</summary>
+public sealed record ScenarioReplicaReading(
+    string Set,
+    int Rank,
+    long DurationMs,
+    double ReferencePotency,
+    double PolicyPotency,
+    double Ratio,
+    int GcdSubmissions,
+    int OgcdSubmissions,
+    int ControlViolations,
+    int NoneChoices,
+    int TargetFallbacks,
+    bool Completed,
+    string? Error,
+    IReadOnlyList<ActionTally> PolicyActions,
+    IReadOnlyList<ActionTally> ReferenceActions,
+    // 三件自身爆发（猛者/战斗之声/光明神）同时在身的窗内，基础威力 ≥ 600 的 GCD 伤害次数（窗口对齐标签的数据源）。
+    int BurstWindowGcds = 0,
+    // 同一窗内、基础威力 ≥ 200 的 oGCD 伤害次数（KPI buff-covered-ogcds 的训练代理）。
+    int BurstWindowOgcds = 0,
+    // 两条 DoT 的覆盖率（与 BardEpisodeRunner 的 dot-uptime 同口径：DoT 威力 / (15 × 可计时长)，上限 1）。
+    double DotUptime = 0d,
+    // 独立 CD 技能的空转次数（代理：整场能放次数 − 实际提交，>0 部分求和）；越小越好，是 idle-aligned 的训练代理。
+    double CdIdleCasts = 0d,
+    // KPI 精确口径的 idle-free：自由组（九天/侧风/碎心/箭雨）按 dt÷世界复唱 积出的"丢掉几次施放"。
+    double FreeIdleCasts = 0d,
+    // KPI 精确口径的 idle-aligned：对齐组（猛者/战斗之声/光明神/纷乱/三首歌）的同一积分。
+    double AlignedIdleCasts = 0d,
+    // own-buff-align-share：基础威力 ≥ 600 的 GCD 伤害里，落在猛者窗内的威力占比（与 KPI 同口径）。
+    double OwnBuffAlignShare = 0d,
+    // 与 KPI burst-window-actions 同口径的窗内动作短缺总数（越接近 0 越好）。
+    int BurstWindowShortfall = 0,
+    // 整场爆发窗个数：窗越少期望动作也越少，这一项把「靠减少窗来降短缺」的捷径抵消掉。
+    int BurstWindowCount = 0,
+    // 这条副本重放时世界用的 DoT 全局相位（毫秒）；free 尺子恒 0，实战尺子按这条 parse 的第一次 DoT 跳对齐。
+    long DotPhaseMs = 0,
+    // 参考侧落在第二 boss 落点上的动作数与伤害（多目标真的接上的证据；单目标世界里恒 0）。
+    int ReferenceBoss2Actions = 0,
+    double ReferenceBoss2Potency = 0d,
+    // 参考侧落在小怪格上的单目标 DoT 动作数，与小怪格上的 DoT 跳伤事件数
+    // （后者为 0 而前者不为 0 ⇒「adds 上的 DoT 复现不了」仍然成立，不能当成接上了）。
+    int ReferenceAddDotActions = 0,
+    int ReferenceAddDotDamage = 0,
+    // 参考侧落在时间轴窗内、按该窗语义被压制的动作数：不可选中 / 锁行动按「被拒」计，免疫按「收下了但零伤害」计。
+    int SuppressedUntargetable = 0,
+    int SuppressedInvulnerable = 0,
+    int SuppressedActionLocked = 0,
+    // 归一威力的分母：本场扣除被迫空转（不可选中 / 锁行动 / 死亡）后的毫秒数。
+    long ActiveMs = 0,
+    // 这条轴按 DataId 声明的目标有没有绑到这条跑道铺的格子上。
+    // null = 这条尺子没有声明目标（free），false = 声明了但绑不上（目标级可选中区间不生效，只剩全局窗）。
+    bool? TimelineTargetsBound = null,
+    // 策略侧落在小怪格上的单目标 DoT 提交数，与小怪格上的 DoT 跳伤事件数（与参考侧同口径）。
+    // 路由修好之前两者恒为 0：DoT 全打在主 boss 身上，小怪身上的 DoT 永远补不上。
+    int PolicyAddDotActions = 0,
+    int PolicyAddDotDamage = 0,
+    // 规划形状为 Self 的敌对动作提交次数（单目标直伤/群攻）：落点就是当前目标，不是丢目标。
+    // 与 TargetFallbacks 分开，避免"设计如此"把真正的路由回退淹没掉。
+    int SelfShapedHostileCasts = 0,
+    // 本副本决策序列的哈希（FNV-1a over 每发的「时刻 + 游戏动作 id」，按提交顺序）。
+    // 用途只有一个：证明改造前后**逐位相同**——R 与威力相同还不够，相同威力可以由不同序列凑出来。
+    ulong DecisionHash = 0);
+
+/// <summary>场景闭环单集汇总：R 的中位与 bootstrap 上下界、违规与完成数、目标回退计数，以及本集用的尺子。</summary>
+public sealed record ScenarioSetSummary(
+    string Set,
+    int Copies,
+    double Median,
+    double LowerOneSided95,
+    double UpperOneSided95,
+    int ControlViolations,
+    int Completed,
+    int NoneChoices,
+    int TargetFallbacks,
+    IReadOnlyList<ScenarioReplicaReading> Replicas,
+    // 本集用的尺子：轴名（free 或 boss id）、轴文件、轴文件内容哈希（SHA-256）；free 时后两者为 null。
+    string Landscape = "free",
+    string? ScheduleFile = null,
+    string? ScheduleHash = null,
+    // 轴声明的总长（毫秒，0 = 没有轴）；与各副本的 DurationMs 一比就知道轴外长尾占多少。
+    long ScheduleLengthMs = 0,
+    // 参考相位逐副本不同（对齐点来自每条 parse 自己的第一次 DoT 跳），所以给区间与不同值个数。
+    long DotPhaseMsMin = 0,
+    long DotPhaseMsMax = 0,
+    int DotPhaseMsDistinct = 0,
+    // 本集目标级绑定成功的副本数（0 且轴里有目标表 = 一条都没绑上）。
+    int TargetsBound = 0,
+    // 两侧总威力与每 120 秒归一威力：分母（参考侧）变了多少，直接看这两对数。
+    double ReferencePotency = 0d,
+    double PolicyPotency = 0d,
+    double ReferencePer120s = 0d,
+    double PolicyPer120s = 0d,
+    // 规划形状为 Self 的敌对动作提交次数（单目标直伤/群攻）：落点恒为当前目标，与 TargetFallbacks 分开计。
+    int SelfShapedHostileCasts = 0,
+    // 逐目录动作的决策面审计：进候选几次、进域几次、被选中几次（策略/强制分开），以及被谁挡住。
+    IReadOnlyList<ScenarioCandidateRow>? CandidateTable = null,
+    // 本集用的约束档位文本（"hard+order+prune"）：读数必须带上它是哪一档跑出来的。
+    string ConstraintProfile = "hard+order+prune");
+
+/// <summary>按动作（或 DoT）汇总的施放次数与威力：策略 vs 参考。</summary>
+public sealed record ScenarioActionRow(
+    string Action,
+    bool IsDot,
+    int PolicyCasts,
+    int ReferenceCasts,
+    double PolicyPotency,
+    double ReferencePotency,
+    double PotencyDelta);
+
+/// <summary>按目录动作的决策面审计行：进候选、进域、选中（策略/强制）、以及挡住它的那一族。</summary>
+public sealed record ScenarioCandidateRow(
+    string Action,
+    int ActionId,
+    string Lane,
+    int Offered,
+    int Admitted,
+    int Selected,
+    int Forced,
+    // 挡住它的原因与来源族，紧凑文本（"Mechanics=120, HardFilter[PlayerBannedAction]=3"）；空 = 没被挡过。
+    string Blocked,
+    // 进域时见过的最大覆盖数：群攻动作零次选中时，这一列是"覆盖数不够"或"排序输了"的分界线。
+    int MaxCoverage = 1);
+
+/// <summary>场景报告（artifacts/reports/scenario/scenario-report.json）。</summary>
+public sealed record ScenarioReport(
+    string Schema,
+    string Policy,
+    string L1,
+    string AoeMode,
+    string AoeNote,
+    int BootstrapResamples,
+    ulong BootstrapSeed,
+    IReadOnlyList<ScenarioSetSummary> Sets,
+    IReadOnlyList<ScenarioActionRow> HeldOutActionTable,
+    IReadOnlyList<string> Deviations,
+    // 本报告用的约束档位（"hard+order+prune" 之类）：读数必须带上它是哪一档跑出来的。
+    string ConstraintProfile = "hard+order+prune");
