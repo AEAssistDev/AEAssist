@@ -200,8 +200,10 @@ internal static class DeviationCommand
                 CultureInfo.InvariantCulture,
                 $"category={category.Category} points={category.PointsTested} tests={category.DeviationTests} "
                 + $"positive={category.PositiveDeltas} aboveNoise={category.AboveNoise} "
+                + $"aboveNoisePct={category.AboveNoisePercent:0.###} crossSetSameSign={category.CrossSetSameSign} "
                 + $"maxDelta={category.MaxDelta:0.##} maxPct={category.MaxDeltaPercent:0.###} "
-                + $"medianDelta={category.MedianDelta:0.##} needsSearch={category.NeedsSearch}"));
+                + $"medianDelta={category.MedianDelta:0.##} replays={category.Replays} "
+                + $"wallClock={category.WallClockSeconds:0.0}s needsSearch={category.NeedsSearch}"));
         }
 
         Console.WriteLine(string.Create(

@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze deviation` 的 JSON 报告（schema `m4-deviation-v1`）。
+/// `analyze deviation` 的 JSON 报告（schema `m4-deviation-v2`：<c>NeedsSearch</c> 从「最大 delta 超噪声」改为三条规则同时满足）。
 ///
 /// <para>
 /// 必需的溯源字段全部在顶层：`sets` / `landscapeRequest` / `copies` / `profileHash` /
@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 internal sealed record DeviationReport
 {
     /// <summary>schema 版本。</summary>
-    public string Schema { get; init; } = "m4-deviation-v1";
+    public string Schema { get; init; } = "m4-deviation-v2";
 
     /// <summary>生成时刻（本地时间，ISO 8601）。</summary>
     public string GeneratedAt { get; init; } = string.Empty;
@@ -197,6 +197,30 @@ internal sealed record CategoryRow
     /// <summary>delta 超过噪声线的条数。</summary>
     public int AboveNoise { get; init; }
 
+    /// <summary>超噪声条数占该类偏离次数的百分比（规则①的分子/分母）。</summary>
+    public double AboveNoisePercent { get; init; }
+
+    /// <summary>逐集最大 delta；跨集行用来判「跨集同向」，逐集行只有自己一条。</summary>
+    public IReadOnlyList<CategorySetMaxRow> SetMaxima { get; init; } = [];
+
+    /// <summary>跨集同向：至少两集最大 delta 同号且都超噪声（规则②）。</summary>
+    public bool CrossSetSameSign { get; init; }
+
+    /// <summary>规则①：超噪声占比 ≥ 5%。</summary>
+    public bool RuleAboveNoiseShare { get; init; }
+
+    /// <summary>规则②：跨集同向。</summary>
+    public bool RuleCrossSetSameSign { get; init; }
+
+    /// <summary>规则③：被测决策点 ≥ 3。</summary>
+    public bool RuleEnoughPoints { get; init; }
+
+    /// <summary>该类实际执行的重放次数（含失败；不含基线、抽查与身份对照）。</summary>
+    public int Replays { get; init; }
+
+    /// <summary>该类重放的墙钟秒数之和（并行下逐类之和大于整次墙钟）。</summary>
+    public double WallClockSeconds { get; init; }
+
     /// <summary>最大 delta（前缀威力）。</summary>
     public double MaxDelta { get; init; }
 
@@ -215,11 +239,27 @@ internal sealed record CategoryRow
     /// <summary>最小 delta。</summary>
     public double MinDelta { get; init; }
 
-    /// <summary>这一类是否需要精确解（最大正 delta 超过噪声线）。</summary>
+    /// <summary>这一类是否需要精确解（规则①②③同时满足；逐集行不判跨集，恒为 false）。</summary>
     public bool NeedsSearch { get; init; }
 
     /// <summary>备注（例如「策略没有决策可偏离」）。</summary>
     public string? Note { get; init; }
+}
+
+/// <summary>某一集在某类别上的最大 delta，是规则②「跨集同向」的逐集证据。</summary>
+internal sealed record CategorySetMaxRow
+{
+    /// <summary>集名。</summary>
+    public string Set { get; init; } = string.Empty;
+
+    /// <summary>该集该类的最大 delta（前缀威力）。</summary>
+    public double MaxDelta { get; init; }
+
+    /// <summary>该集该类的最大 delta 百分比。</summary>
+    public double MaxDeltaPercent { get; init; }
+
+    /// <summary>该集最大 delta 是否超过噪声线。</summary>
+    public bool AboveNoise { get; init; }
 }
 
 /// <summary>一个被测决策点的明细。</summary>

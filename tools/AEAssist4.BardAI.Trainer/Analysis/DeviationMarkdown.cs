@@ -160,25 +160,29 @@ internal static class DeviationMarkdown
         builder.AppendLine("## " + title);
         builder.AppendLine();
         builder.AppendLine(includeSet
-            ? "| 集 | 类别 | 被测点数 | 偏离条数 | 正 delta 数 | 超噪声 | 最大 delta | 最大 delta % | 中位 delta | 中位 % | 判定 |"
-            : "| 类别 | 被测点数 | 偏离条数 | 正 delta 数 | 超噪声 | 最大 delta | 最大 delta % | 中位 delta | 中位 % | 判定 |");
+            ? "| 集 | 类别 | 被测点数 | 偏离条数 | 正 delta 数 | 超噪声 | 超噪声占比 | 最大 delta | 最大 delta % | 中位 delta | 中位 % | 重放次数 | 墙钟 (s) | 判定 |"
+            : "| 类别 | 被测点数 | 偏离条数 | 正 delta 数 | 超噪声 | 超噪声占比 | 跨集最大 delta %（逐集） | 跨集同向 | 最大 delta | 最大 delta % | 中位 delta | 中位 % | 重放次数 | 墙钟 (s) | 判定 |");
         builder.AppendLine(includeSet
-            ? "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"
-            : "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|");
+            ? "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
+            : "|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---|");
         foreach (var row in rows)
         {
-            var verdict = Verdict(row);
+            // 逐集行不能判「跨集同向」，所以判定列写「见跨集表」而不是「不需要」。
+            var verdict = includeSet ? "—（见跨集表）" : Verdict(row);
             if (includeSet)
             {
                 builder.AppendLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"| {row.Set} | {row.Label} | {row.PointsTested} | {row.DeviationTests} | {row.PositiveDeltas} | {row.AboveNoise} | {Signed(row.MaxDelta)} | {Percent(row.MaxDeltaPercent)} | {Signed(row.MedianDelta)} | {Percent(row.MedianDeltaPercent)} | {verdict} |"));
+                    $"| {row.Set} | {row.Label} | {row.PointsTested} | {row.DeviationTests} | {row.PositiveDeltas} | {row.AboveNoise} | {Share(row.AboveNoisePercent)} | {Signed(row.MaxDelta)} | {Percent(row.MaxDeltaPercent)} | {Signed(row.MedianDelta)} | {Percent(row.MedianDeltaPercent)} | {row.Replays} | {row.WallClockSeconds:0.0} | {verdict} |"));
             }
             else
             {
+                var maxima = row.SetMaxima.Count == 0
+                    ? "—"
+                    : string.Join(" / ", row.SetMaxima.Select(max => Percent(max.MaxDeltaPercent)));
                 builder.AppendLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"| {row.Label} | {row.PointsTested} | {row.DeviationTests} | {row.PositiveDeltas} | {row.AboveNoise} | {Signed(row.MaxDelta)} | {Percent(row.MaxDeltaPercent)} | {Signed(row.MedianDelta)} | {Percent(row.MedianDeltaPercent)} | {verdict} |"));
+                    $"| {row.Label} | {row.PointsTested} | {row.DeviationTests} | {row.PositiveDeltas} | {row.AboveNoise} | {Share(row.AboveNoisePercent)} | {maxima} | {YesNo(row.CrossSetSameSign)} | {Signed(row.MaxDelta)} | {Percent(row.MaxDeltaPercent)} | {Signed(row.MedianDelta)} | {Percent(row.MedianDeltaPercent)} | {row.Replays} | {row.WallClockSeconds:0.0} | {verdict} |"));
             }
         }
 
@@ -225,25 +229,31 @@ internal static class DeviationMarkdown
         builder.AppendLine();
     }
 
-    // 结论：逐类一句话，最后给总判定。
+    // 结论：先写三条规则，再逐类给结构化读数与判定，最后给总判定。
     private static void AppendConclusion(StringBuilder builder, DeviationReport report)
     {
         var overall = report.OverallCategories;
         var tested = overall.Where(row => row.PointsTested > 0).ToList();
         var needs = tested.Where(row => row.NeedsSearch).ToList();
-        var zero = tested.Where(row => !row.NeedsSearch).ToList();
         var songSwitch = overall.FirstOrDefault(row => row.Category == DeviationCategory.SongSwitch);
 
         builder.AppendLine("## 结论");
         builder.AppendLine();
+        builder.AppendLine("判定规则（三条同时满足才判「需要精确解」）：① 超噪声条数 ≥ 该类偏离次数的 5%；"
+            + "② 跨集同向（至少两集最大 delta 同号且都超噪声）；③ 样本量 ≥ 3 个决策点。"
+            + "逐集表只报读数，不单独判定。");
+        builder.AppendLine();
         foreach (var row in tested)
         {
-            var verdict = row.NeedsSearch
-                ? $"最大正 delta {Percent(row.MaxDeltaPercent)} 超过噪声线，**需要精确解**"
-                : $"最大正 delta {Percent(row.MaxDeltaPercent)} 在噪声线内，**不需要精确解**";
+            var maxima = row.SetMaxima.Count == 0
+                ? "—"
+                : string.Join(" / ", row.SetMaxima.Select(max => Percent(max.MaxDeltaPercent)));
             builder.AppendLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"- {row.Label}：{row.PointsTested} 点 / {row.DeviationTests} 次偏离，正 delta {row.PositiveDeltas} 条，{verdict}。"));
+                $"- {row.Label}：{row.PointsTested} 点 / {row.DeviationTests} 次偏离 / {row.AboveNoise} 条超噪声（{Share(row.AboveNoisePercent)}）；"
+                + $"跨集最大 {maxima}，同向={YesNo(row.CrossSetSameSign)}；最大 {Percent(row.MaxDeltaPercent)}（{Signed(row.MaxDelta)}），"
+                + $"中位 {Percent(row.MedianDeltaPercent)}（{Signed(row.MedianDelta)}）；重放 {row.Replays} 次 / {row.WallClockSeconds:0.0} 秒；"
+                + $"**{Verdict(row)}**。"));
         }
 
         if (songSwitch is { PointsTested: 0 })
@@ -254,16 +264,15 @@ internal static class DeviationMarkdown
         builder.AppendLine();
         if (needs.Count == 0)
         {
-            builder.AppendLine("**总判定：单步贪心在这些类别上已局部最优**（所有正 delta 均在 "
-                + Percent(report.NoiseLinePercent) + " 噪声线内）。M4 不需要为这些类别做局部精确解；"
-                + "下一步若要继续找收益，应转向多步协同（连续两三步的组合），而不是逐点替代。");
+            builder.AppendLine("**总判定：没有类别同时满足三条规则。** 按单步后悔值口径，这些类别的收益不足以支撑局部精确解；"
+                + "下一步若要继续找收益，应转向多步协同（连续两三步的组合）或先补估值/事实面的缺项，而不是逐点替代。");
         }
         else
         {
-            builder.AppendLine("**总判定：以下类别存在超过噪声线的正 delta，单步贪心不是全局最优：** "
+            builder.AppendLine("**总判定：以下类别同时满足三条规则，值得做局部精确解：** "
                 + string.Join("、", needs.Select(row => row.Label)) + "。"
-                + "这类点只有做局部精确解（或至少多步搜索）才可能兑现收益；"
-                + "至于根因是「当下少赚、后续多赚」的多步协同，还是该类估值口径的缺陷，"
+                + "其余类别不达标，未通过的规则代号见上面逐类读数的括号；"
+                + "根因是「当下少赚、后续多赚」的多步协同，还是该类估值口径的缺陷，"
                 + "要看明细里被换掉的动作是否带剩余时间/层数估值——报告只给证据，不替表达式下结论。");
         }
 
@@ -291,12 +300,12 @@ internal static class DeviationMarkdown
         builder.AppendLine();
     }
 
-    // 一行判定。
+    // 一行判定：三条规则同时满足才算需要，否则在括号里列出未通过的规则代号。
     private static string Verdict(CategoryRow row)
     {
         if (row.PointsTested == 0)
             return row.Note is null ? "未采样" : "策略无此决策";
-        return row.NeedsSearch ? "需要精确解" : "不需要精确解";
+        return DeviationRules.Verdict(row.RuleAboveNoiseShare, row.RuleCrossSetSameSign, row.RuleEnoughPoints);
     }
 
     // 类别代号转人读标签。
@@ -338,6 +347,11 @@ internal static class DeviationMarkdown
     private static string Percent(double value) => double.IsNaN(value)
         ? "—"
         : value.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + "%";
+
+    // 占比（0–100 的百分点，不带正负号）。
+    private static string Share(double value) => double.IsNaN(value)
+        ? "—"
+        : value.ToString("0.00", CultureInfo.InvariantCulture) + "%";
 
     // 是/否。
     private static string YesNo(bool value) => value ? "是" : "否";

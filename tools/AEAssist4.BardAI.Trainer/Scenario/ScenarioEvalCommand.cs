@@ -86,6 +86,8 @@ internal static class ScenarioEvalCommand
         var dataRoot = RepositoryPath.Resolve(ScenarioConstants.DataRoot);
 
         var summaries = new List<ScenarioSetSummary>();
+        // 重放长度 vs 副本原长：只有逐副本相等，控制台才敢说「前缀只是统计侧过滤、没有截断」。
+        var lengthChecks = new Dictionary<string, (long ParseMs, long ReplayMs)>(StringComparer.Ordinal);
         foreach (var set in sets)
         {
             var parses = LoadParses(dataRoot, set);
@@ -107,13 +109,16 @@ internal static class ScenarioEvalCommand
                     ? freeScale
                     : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash);
                 var replicaAudit = new BardDecisionAudit();
-                replicas.Add(ScenarioRunner.Run(
+                var reading = ScenarioRunner.Run(
                     parse,
                     set,
                     landscape: scale,
                     constraintProfile: profile,
                     audit: replicaAudit,
-                    windowMs: windowMs));
+                    windowMs: windowMs);
+                replicas.Add(reading);
+                var check = lengthChecks.GetValueOrDefault(set);
+                lengthChecks[set] = (check.ParseMs + parse.DurationMs, check.ReplayMs + reading.DurationMs);
                 audit.Add(replicaAudit);
             }
 
@@ -161,6 +166,11 @@ internal static class ScenarioEvalCommand
             // 前缀口径单独一行：整场 R 与前缀 R 必须同时可读（只报一个就分不清是哪边变差了）。
             if (summary.WindowMs is { } window)
             {
+                // 截断与否由实际长度算出：重放长度与副本原长逐副本相等才写 false。
+                var lengths = lengthChecks.GetValueOrDefault(summary.Set);
+                // 原长读不到（0）时不假装比较过：宁可写「原长未知」，也不写一个恒假的 truncated。
+                var comparable = lengths.ParseMs > 0;
+                var truncated = comparable && lengths.ReplayMs != lengths.ParseMs;
                 Console.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
                     $"scenario window set={summary.Set} windowMs={window} "
@@ -170,10 +180,12 @@ internal static class ScenarioEvalCommand
                     + $"ratio={summary.Ratio:0.####} windowRatio={Text(summary.WindowRatio)} "
                     + $"refPotency={summary.ReferencePotency:0.##} refWindowPotency={Text(summary.ReferenceWindowPotency)} "
                     + $"policyPotency={summary.PolicyPotency:0.##} policyWindowPotency={Text(summary.PolicyWindowPotency)} "
-                    + $"replayLengthMs={summary.Replicas.Sum(replica => replica.DurationMs)} truncated=false"));
+                    + $"replayLengthMs={lengths.ReplayMs} parseLengthMs={lengths.ParseMs} "
+                    + $"truncated={(comparable ? truncated.ToString().ToLowerInvariant() : "unknown")}"));
                 Console.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"前缀口径 [0, {window} ms)，重放长度未截断"));
+                    $"前缀口径 [0, {window} ms)，重放长度 {lengths.ReplayMs} ms"
+                    + $"（副本原长 {lengths.ParseMs} ms，{(comparable ? (truncated ? "已截断" : "未截断") : "原长未知")}）"));
             }
             var boss2Potency = summary.Replicas.Sum(replica => replica.ReferenceBoss2Potency);
             Console.WriteLine(string.Create(

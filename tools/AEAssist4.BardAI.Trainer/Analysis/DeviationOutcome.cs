@@ -19,7 +19,8 @@ internal sealed record DeviationOutcome(
     string? Error,
     bool ForceApplied,
     bool ForceApproximated,
-    bool ForceMissed)
+    bool ForceMissed,
+    double ElapsedSeconds)
 {
     /// <summary>前缀威力差：偏离后 − 基线；重放失败时为 NaN。</summary>
     public double Delta => Reading is null ? double.NaN : DeviatedPrefixPotency - BaselinePrefixPotency;

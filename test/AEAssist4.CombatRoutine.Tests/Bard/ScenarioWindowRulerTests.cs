@@ -95,10 +95,30 @@ public class ScenarioWindowRulerTests
     public void TheCommandRejectsAWindowThatIsNotAPositiveNumber()
     {
         // 参数错误必须在读数据之前就退出 2：静默退化成整场会让读数看着完全正常。
-        Assert.Equal(2, Program.Main(["eval", "scenario", "--allow-research", "--window=0"]));
-        Assert.Equal(2, Program.Main(["eval", "scenario", "--allow-research", "--window=-1"]));
-        Assert.Equal(2, Program.Main(["eval", "scenario", "--allow-research", "--window=abc"]));
-        Assert.Equal(2, Program.Main(["eval", "scenario", "--allow-research", "--window"]));
+        // 但只断言退出码不够——「参数被静默忽略 + 因缺 --sets 退出 2」也会通过；
+        // 所以同时要求 stderr 说清 --window 期望什么。
+        var original = Console.Error;
+        using var stderr = new StringWriter();
+        Console.SetError(stderr);
+        try
+        {
+            foreach (var args in new[]
+                     {
+                         new[] { "eval", "scenario", "--allow-research", "--window=0" },
+                         new[] { "eval", "scenario", "--allow-research", "--window=-1" },
+                         new[] { "eval", "scenario", "--allow-research", "--window=abc" },
+                         new[] { "eval", "scenario", "--allow-research", "--window" },
+                     })
+            {
+                stderr.GetStringBuilder().Clear();
+                Assert.Equal(2, Program.Main(args));
+                Assert.Contains("--window expects", stderr.ToString(), StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
     }
 
     [Fact]

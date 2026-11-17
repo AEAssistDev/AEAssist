@@ -26,8 +26,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// </summary>
 internal sealed class DeviationExperiment
 {
-    // 仓库噪声线：正 delta 超过这个百分比才算「显著」。
-    private const double NoiseLinePercent = 0.3;
+    // 仓库噪声线：正 delta 超过这个百分比才算「显著」；与判定规则共用同一常量。
+    private const double NoiseLinePercent = DeviationRules.NoiseLinePercent;
 
     private readonly DeviationOptions _options;
     private readonly Dictionary<string, SetPlan> _plans = new(StringComparer.Ordinal);
@@ -259,6 +259,7 @@ internal sealed class DeviationExperiment
     private static DeviationOutcome Replay(SetPlan plan, DeviationWorkItem item, long prefixMs)
     {
         var forced = new ForcedPolicy(new GreedyPolicy(), item.Point.Lane, item.Point.LaneIndex, item.Forced);
+        var watch = Stopwatch.StartNew();
         double prefix = 0;
         try
         {
@@ -273,18 +274,18 @@ internal sealed class DeviationExperiment
             {
                 return new DeviationOutcome(
                     item, plan.BaselinePrefix, double.NaN, double.NaN, reading, reading.Error,
-                    forced.Applied, forced.Approximated, forced.Missed);
+                    forced.Applied, forced.Approximated, forced.Missed, watch.Elapsed.TotalSeconds);
             }
 
             return new DeviationOutcome(
                 item, plan.BaselinePrefix, prefix, reading.PolicyPotency, reading, null,
-                forced.Applied, forced.Approximated, forced.Missed);
+                forced.Applied, forced.Approximated, forced.Missed, watch.Elapsed.TotalSeconds);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)
         {
             return new DeviationOutcome(
                 item, plan.BaselinePrefix, double.NaN, double.NaN, null, exception.Message,
-                forced.Applied, forced.Approximated, forced.Missed);
+                forced.Applied, forced.Approximated, forced.Missed, watch.Elapsed.TotalSeconds);
         }
     }
 
@@ -405,6 +406,9 @@ internal sealed class DeviationExperiment
         var notes = new List<string>
         {
             "前缀威力只累加 AtMs 落在 [0, prefixMs) 的伤害事件；重放本身始终跑副本原长。",
+            "判定规则：① 超噪声条数 ≥ 该类偏离次数的 5%；② 跨集同向（至少两集最大 delta 同号且都超噪声）；③ 样本量 ≥ 3 个决策点；三条同时满足才判「需要精确解」。逐集行只报读数，不单独判定。",
+            "逐类重放次数与墙钟只统计偏离重放（含失败），不含 3 集 × 3 遍基线、抽查与身份对照；18 线程并行下逐类墙钟之和大于整次墙钟。",
+            "schema 为 m4-deviation-v2：NeedsSearch 的语义已从「最大 delta 超噪声」改为三条规则同时满足，旧 v1 产物的判定列不可与新表并列比较。",
             "偏离候选按即时 Gain 从高到低取前 N 个非选中项；并列时按目录序号、再按域内下标定序。",
             songSwitchPoints == 0
                 ? "歌曲切换全部由 BardScheduleArbiter.TryForce 在策略被问之前直接交出：该类为 0 是架构事实，不是缺测。"
@@ -466,10 +470,11 @@ internal sealed class DeviationExperiment
         string category,
         IReadOnlyList<DeviationOutcome> outcomes)
     {
-        // 重放失败的点 Reading 非空但 Delta 是 NaN，统计时必须剔除，否则会污染最大值与中位数。
-        var relevant = outcomes
-            .Where(outcome => outcome.Item.Category == category && !double.IsNaN(outcome.Delta))
+        var categoryOutcomes = outcomes
+            .Where(outcome => outcome.Item.Category == category)
             .ToList();
+        // 重放失败的点 Reading 非空但 Delta 是 NaN，统计时必须剔除，否则会污染最大值与中位数。
+        var relevant = categoryOutcomes.Where(outcome => !double.IsNaN(outcome.Delta)).ToList();
         var deltas = relevant.Select(outcome => outcome.Delta).ToList();
         var percents = relevant.Select(outcome => outcome.DeltaPercent).ToList();
         var points = relevant
@@ -477,7 +482,25 @@ internal sealed class DeviationExperiment
             .Distinct()
             .Count();
         var positive = relevant.Count(outcome => outcome.Delta > 0d);
-        var aboveNoise = relevant.Count(outcome => outcome.DeltaPercent > NoiseLinePercent);
+        var aboveNoise = relevant.Count(outcome => outcome.DeltaPercent > DeviationRules.NoiseLinePercent);
+
+        // 规则②的逐集证据：每集取自己的最大 delta；只有跨集行才可能凑出「至少两集」。
+        var setMaxima = categoryOutcomes
+            .Where(outcome => !double.IsNaN(outcome.Delta))
+            .GroupBy(outcome => outcome.Item.Set, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => group.MaxBy(outcome => outcome.Delta)!)
+            .Select(outcome => new CategorySetMaxRow
+            {
+                Set = outcome.Item.Set,
+                MaxDelta = outcome.Delta,
+                MaxDeltaPercent = outcome.DeltaPercent,
+                AboveNoise = outcome.DeltaPercent > DeviationRules.NoiseLinePercent,
+            })
+            .ToList();
+        var crossSetSameSign = DeviationRules.SameSignAcrossSets(setMaxima);
+        var ruleOne = DeviationRules.PassesAboveNoiseShare(aboveNoise, relevant.Count);
+        var ruleThree = points >= DeviationRules.MinimumPoints;
 
         string? note = null;
         if (points == 0 && category == DeviationCategory.SongSwitch)
@@ -492,13 +515,21 @@ internal sealed class DeviationExperiment
             DeviationTests = relevant.Count,
             PositiveDeltas = positive,
             AboveNoise = aboveNoise,
+            AboveNoisePercent = DeviationRules.AboveNoiseShare(aboveNoise, relevant.Count),
+            SetMaxima = setMaxima,
+            CrossSetSameSign = crossSetSameSign,
+            RuleAboveNoiseShare = ruleOne,
+            RuleCrossSetSameSign = crossSetSameSign,
+            RuleEnoughPoints = ruleThree,
+            Replays = categoryOutcomes.Count,
+            WallClockSeconds = categoryOutcomes.Sum(outcome => outcome.ElapsedSeconds),
             MaxDelta = deltas.Count == 0 ? double.NaN : deltas.Max(),
             MaxDeltaPercent = percents.Count == 0 ? double.NaN : percents.Max(),
             MedianDelta = Median(deltas),
             MedianDeltaPercent = Median(percents),
             MeanDelta = deltas.Count == 0 ? double.NaN : deltas.Average(),
             MinDelta = deltas.Count == 0 ? double.NaN : deltas.Min(),
-            NeedsSearch = percents.Count > 0 && percents.Max() > NoiseLinePercent,
+            NeedsSearch = DeviationRules.NeedsSearch(points, aboveNoise, relevant.Count, crossSetSameSign),
             Note = note,
         };
     }
