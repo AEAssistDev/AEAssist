@@ -1,5 +1,7 @@
 # 自主规划型 ACR：任务
 
+> 场景尺子的代数：`eval scenario` 读数只与同一输入面代数内的读数可比；输入面变更记在 `design.md` §20。
+
 每阶段先建立测试与最小可重复实验，审查结果后再扩展。所有任务当前未开始。
 
 ## M0 基础改造
@@ -38,7 +40,7 @@
 - [x] 用 `PlanConstraintSet` 替换候选生成里的隐式规则（车道、可替换性、覆盖数放大之外的判断），硬过滤、搜索排序与启发式裁剪三种作用必须能分别关掉。
       验收：三种模式各跑一组，读数与开关状态一并落盘；关掉启发式裁剪时候选集等于纯合法集。
       落地：硬过滤 = `PlanConstraintSet.TryFindProhibition` + `BardCandidateGate.Allows`；搜索排序 = `GreedyPolicy` 的 `CountSoftProhibitions` 序；启发式裁剪 = `BardPruneRules` → `BardConstraintLedger`（恢复期爆发锁、歌轴覆盖换歌，源串见 `BardConstraintRoleMap`）；开关 = `BardConstraintProfile`（`--constraint-profile=all|hard+order|none`）。
-      读数：`artifacts/reports/m1-audit/{after,profile-hard-order,profile-none}-m1s.json` —— all: R=1.0844；hard+order: R=1.0844、哈希 `0x1C7A61700AA45FB6` 与 all 相同（裁剪项回到域：换歌 admitted 20 → 9980/31029/76586，但一次也没被选中——它们本来就赢不了收益序）；none: R=1.0149、候选域只剩 `Mechanics` / `NonFiniteGain` 两类拒绝（= 纯合法集）。
+      读数：`artifacts/reports/m1-audit/rebaseline-{all,hard-order,none}-m1s.json` —— all: R=1.0818、哈希 `0x1F743C334D303526`；hard+order: R=1.0863、哈希 `0x1E513575DF009AD3`（裁剪项回到域：换歌 admitted 1 → 498/1656/4120，一次也没被选中——它们本来就赢不了收益序；但同一档裁剪也放开了 Apex 的 `ScheduledApexHold`，`apex-arrow` admitted 127 → 174、selected 11 → 12，整条轨迹因此不同）；none: R=1.0045、哈希 `0x240B2F60B01B7B0C`、候选域只剩 `Mechanics` / `NonFiniteGain` 两类拒绝（= 纯合法集）。
 - [x] 把即时收益 argmax 降级成**一个策略实现**（`IPolicyProvider` 的一个实现），不是架构本身；架构里不许再有「选择规则」的固定位置。
       验收：换一个策略实现不触碰候选生成与约束集；旧的选择规则不得留在架构里（本轮按删除处理：`Decision/GreedyExecutor.cs` 已删，规则整体搬进 `GreedyPolicy`）。
       落地：`Decision/IPolicyProvider.cs`（`TrySelect`）+ `Decision/GreedyPolicy.cs`（原 `GreedyExecutor` 的全部规则，`GreedyExecutor.cs` 已删）；`BardResolver` 与训练器 `RoutineHost` 只持 `IPolicyProvider`，测试里注入 `new GreedyPolicy()` 即可换掉整套选择规则。
@@ -47,8 +49,8 @@
       验收：同一 seed 前后两版对比，逐动作「动作:次数:威力」串一致；有差异的必须逐条归因。
       读数：`tools/AEAssist4.BardAI.Trainer/compare-scenario-reports.ps1` 比 18 个策略侧字段 + 逐动作「动作:次数:威力」串，三组均 `replicas=20 diffs=0`（改造前 `before-*.json` 对改造后 `after-*.json`）。
       **口径限制**：这个脚本比的是每动作的次数与总威力，不比先后顺序；它证明的是「动作集合与总量不变」，不是「逐位相同」。逐位对照要靠下面的决策序列哈希。
-      决策序列哈希（FNV-1a over 每发 `(atMs, gameId)`，`Scenario/ScenarioRunner.cs:575-585`，`eval scenario` 会打印 `first=`）：free=`0x154E89BA177819F9`、m1s=`0x1C7A61700AA45FB6`、m2s=`0x04A9C53B33645BCE`。这三个值是改造**之后**才有的，`before-*.json` 里没有该字段，所以它们只能当后续改动的对照基线，不能用来声称「与改造前逐位相同」。
-      三组 R 分别是 1.0354（`reference`）/ 1.0844（`reference-101`）/ 1.1434（`reference-102`），**三套参考集的分母不同，不是一条曲线**，不许横向比较或当作趋势。
+      决策序列哈希（FNV-1a over 每发 `(atMs, gameId)`，`Scenario/ScenarioRunner.cs:575-585`，`eval scenario` 会打印 `first=`；本代 `--copies=1`）：free=`0x82666EF30E01B03F`、m1s=`0x1F743C334D303526`、m2s=`0xCBCAE3EFBFF69058`。这三个值是改造**之后**才有的，`before-*.json` 里没有该字段，所以它们只能当后续改动的对照基线，不能用来声称「与改造前逐位相同」。
+      三组 R 分别是 0.9954（`reference`）/ 1.0818（`reference-101`）/ 1.0553（`reference-102`），**三套参考集的分母不同，不是一条曲线**，不许横向比较或当作趋势。
 
 门槛：不存在未经记录的职业优先级限制；候选来源可被审计到「每条合法动作」的粒度。
 
@@ -102,17 +104,17 @@ M3 与 M4 的判定只在**前 170 秒**内做。对诗人这已经覆盖开场�
 
 ## M4 局部精确解与多步协同
 
-- [ ] 实现小问题枚举 / 动态规划（PP 与九天的层数节奏、Apex 与爆裂箭的兑现时机、期限、隐藏硬币）。
+- [ ] 实现小问题枚举 / 动态规划（DoT 刷新的时机与跳伤相位、爆发窗内 GCD 槽的 proc 溢出上下文、绝峰箭/爆裂箭的兑现时机、期限、隐藏硬币）。
       验收：`dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run` 六阶段全过，且局部求解结果与手算枚举一致。
 - [x] 为每一类小问题给出**单步后悔值**读数（不是「与精确解的差距」——精确解要等上面的枚举/DP 任务，本项只量「在这一格改一次口、整场重放后前缀差多少」）。
       验收：每类问题一行读数，含被测点数、偏离次数、超噪声条数、最大/中位 delta、重放次数与墙钟。
       口径：**单点偏离反事实**——在 `[0, 170000)` 内的决策点上强制换成另一个候选、整场重放、只比 `[0, 170000)` 的前缀威力；重放长度不截断。
       **判定规则**（不许只看最大值）：一个类别判「需要精确解」要同时满足 ① 超噪声条数 ≥ 该类别偏离次数的 5%，② 跨集同向（至少两集最大 delta 同号且都超噪声），③ 样本量 ≥ 3 个决策点。只看 `max > 0.3%` 会把「一个点的偶然」判成「整类要搜索」。
-      读数（`artifacts/analysis/m4-deviation-v3.md`，工具 `analyze deviation --allow-research --prefix-ms=170000`，1818 次重放 / 681.2 秒 / 18 线程 / 三集各 1 副本；前缀口径见 `m4-deviation-v3` 报告顶部；自检含「基线两遍逐位相同」「强制回原选择 delta=0 且哈希相同」）：爆发窗 GCD 92 点 504 偏离、超噪声 17（3.37%，最大 +180 / +0.507%，中位 −70）；DoT 刷新 34/293/18（6.14%，+170 / +0.470%，中位 −40）；绝峰箭-爆裂箭 8/97/4（4.12%，+145 / +0.390%，中位 −25）；诗心 PP 76/459/**1**（0.22%，+180 / +0.507%）；歌曲切换 1/18/6（+640 / +1.802%，**只有 1 个决策点，样本量不达标**）；oGCD 编织 35/432/4（0.93%，+240 / +0.645%）。基线前缀威力 35510 / 37205 / 36205。
-      按上面的判定规则重新归类，**只有 DoT 刷新同时满足三条**（18/293 = 6.14%，跨集同向，34 个决策点），需要精确解。**口径已统一（`m4-deviation-v3`）且没有改变结论**：`analyze deviation` 的前缀威力改读 `ScenarioRunner` 的 `PolicyWindowPotency`，与 `eval scenario --window=170000` 是同一个字段（工具自带的那份 `DamageLog` 求和尚除），三集基线与场景报告逐位相同（35510 / 37205 / 36205），全部逐点读数与 v2 逐位相同（43882 个 JSON 叶子 0 差异）⇒「DoT 刷新的超噪声是尺子口径造成的」这一假说不成立，6.14% 不是两把尺子比出来的（证据见 `artifacts/analysis/deviation-metric.md`）。它的正 delta 仍呈「即时收益差只有 −25 而前缀 +160~+170」的形状（典型是 `stormbite → caustic-bite` 两格：−25.5 / −25.7，前缀 +160 / +165；ApexHold 之前的同一格量到 +305，`m34-fixes.md` §2 已把其中 +125 归为「换任何 GCD 都有的底噪」、+180 归为 DoT 换序的目标/次序成分——正因为估值分不清这两者，才要先修口径），指向 `BardDotValuation` 少了「刷新时机 × 跳伤相位」这一项：先修估值，不做搜索；同时记一条待补的世界事实——跳伤相位本身没有进事实面（`BardState` 只有剩余时长，没有相位，也没有「刷新不重置相位」的换算约定）。**尺子真正剩下的盲区是两把尺子共用的**：`DamageLog` 只记原始威力，快照乘算只进世界侧的 `TotalAdjustedPotency` 与期望伤害；要看见它得给日志加一条逐事件的调整后威力（那会改变偏差读数），另立任务，不在本轮。
-      **绝峰箭/爆裂箭已由 `SchedulePlan.ApexHold` 处理**（4/97 = 4.12%，规则①不达标），不再需要搜索。
-      **爆发窗 GCD 与 oGCD 编织不达标**（3.37% / 0.93%，规则①）。爆发窗 GCD 的正 delta 集中在 proc 溢出上下文（`radiant-encore` / `refulgent-arrow` → `burst-shot`，+180），属于「候选域里 proc 上限没有被显式建模」：先补 proc 上限事实，不先做搜索。
-      **诗心 PP**（1/459 = 0.22%，规则①②，只有 reference 一集超噪声）与**歌曲切换**（1 个决策点，规则③）不达标。
+      读数（`artifacts/analysis/rebaseline-deviation.md`，工具 `analyze deviation --allow-research --prefix-ms=170000`，1998 次重放 / 669.6 秒 / 18 线程 / 三集各 1 副本；前缀口径见报告顶部；自检含「基线两遍逐位相同」「强制回原选择 delta=0 且哈希相同」「强制偏离精确命中 1983 / 目录兜底 0 / 未命中 0」）：爆发窗 GCD 21 点 194 偏离、超噪声 21（10.82%，最大 +180 / +0.507%，中位 0）；DoT 刷新 33/256/28（10.94%，+265 / +0.715%，中位 0）；绝峰箭-爆裂箭 9/98/7（7.14%，+215 / +0.580%，中位 −27.5）；诗心 PP 84/461/**0**（0.00%，+95 / +0.273%）；歌曲切换 1/18/6（+640 / +1.803%，**只有 1 个决策点，样本量不达标**）；oGCD 编织 49/426/5（1.17%，+240 / +0.688%）；填充 GCD 83/530/38（7.17%，+275 / +0.742%，跨集不同向）。本代基线前缀威力 35490 / 37060 / 34860。
+      按上面的判定规则重新归类，**爆发窗内 GCD 槽、DoT 刷新、绝峰箭/爆裂箭三类同时满足三条**，需要精确解：爆发窗 GCD（21/194 = 10.82%，跨集同向，21 个决策点）、DoT 刷新（28/256 = 10.94%，跨集同向，33 个决策点）、绝峰箭-爆裂箭（7/98 = 7.14%，跨集同向，9 个决策点）。**口径同源，本代已再次核对**：`analyze deviation` 的前缀威力读 `ScenarioRunner` 的 `PolicyWindowPotency`，与 `eval scenario --window=170000` 是同一个字段（工具自带的那份 `DamageLog` 求和尚除），三集基线与场景报告逐位相同（35490 / 37060 / 34860）⇒「DoT 刷新的超噪声是尺子口径造成的」这一假说不成立（口径统一的读数证据见 `artifacts/analysis/deviation-metric.md`）。它的正 delta 仍呈「即时收益差为负而前缀为正」的形状（典型是 `stormbite → iron-jaws` 三格：−385.4 / +250、−325.7 / +245、−353.7 / +245；旧代同一格还量到 +305，`m34-fixes.md` §2 已把其中 +125 归为「换任何 GCD 都有的底噪」、+180 归为 DoT 换序的目标/次序成分——正因为估值分不清这两者，才要先修口径），指向 `BardDotValuation` 少了「刷新时机 × 跳伤相位」这一项：先修估值，不做搜索；同时记一条待补的世界事实——跳伤相位本身没有进事实面（`BardState` 只有剩余时长，没有相位，也没有「刷新不重置相位」的换算约定）。**尺子真正剩下的盲区是两把尺子共用的**：`DamageLog` 只记原始威力，快照乘算只进世界侧的 `TotalAdjustedPotency` 与期望伤害；要看见它得给日志加一条逐事件的调整后威力（那会改变偏差读数），另立任务，不在本轮。
+      **绝峰箭/爆裂箭的排班级启发式（`SchedulePlan.ApexHold`）没有把兑现时机解干净**：本代 7/98 = 7.14%（规则①过），跨集同向、9 个决策点 ⇒ 三条全过，重新列入精确解范围——`ApexHold` 只回答「窗内留几层」，不回答「这一格兑现还是续层」。
+      **爆发窗 GCD 达标、oGCD 编织不达标**（10.82% / 1.17%，规则①）。爆发窗 GCD 的正 delta 集中在 proc 溢出上下文（`radiant-encore` / `refulgent-arrow` → `burst-shot`，+180），属于「候选域里 proc 上限没有被显式建模」：先补 proc 上限事实，不先做搜索。
+      **诗心 PP**（0/461 = 0.00%，规则①②，无超噪声）与**歌曲切换**（1 个决策点，规则③）不达标；**填充 GCD（上下文）** 83 点 / 530 次偏离 / 38 条超噪声（7.17%）但跨集不同向（规则②），也不达标。
 - [ ] 增加「单步改变无收益、连续两三步后有收益」的多步协同夹具。
       验收：单步 rollout 在该夹具上不改善，多步搜索改善。
 

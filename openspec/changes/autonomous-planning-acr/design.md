@@ -701,7 +701,7 @@ strategies/<encounter_id>/<difficulty>/brd/<bundle_version>/
 
 旧读数降级为历史记录，不进入任何验收。
 
-**接上时间轴与目标之后，尺子本身会变。** 参考侧重放目前不传 `secondTarget` / `addTarget`（`ScenarioRunner.cs` 的 `Run`），`reference-102` 的双 boss 被压成单体，分母因此偏低——这正是它在旧读数里 R>1 而每 120 秒威力只有 21308（另两集 24061 / 23965）的原因。多目标接进去后分母上移，**所有历史 R 都不能再用**。所以 M0 出口必须用新尺子重测一次基线，此前一切读数作废。
+**接上时间轴与目标之后，尺子本身会变。** 参考侧重放现在会传 `secondTarget` / `addTarget`（`ScenarioRunner.Run`），`reference-102` 的双 boss 不再被压成单体，分母因此上移——它的每 120 秒参考威力从旧读数 21308 升到 23528.9（另两集 24061 → 25124.66、23965 → 23741.42），R 随之从 1.1434 落到 1.0553；`reference` 与 `reference-101` 也分别从 1.0354 / 1.0844 移到 0.9954 / 1.0818。**输入面变更前的历史 R 一律作废**，只在同一输入面代数内可比（变更清单与本代基线见 §20.8）。M0 出口的新尺子基线已经落下（`artifacts/reports/scenario/rebaseline-scenario.json`，`--copies=1 --landscape=auto --window=170000`），此后以它为准。
 
 ### 20.5 删除时机：一次性删完
 
@@ -735,6 +735,20 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run
 ### 20.7 回退目标
 
 回退是 git 上的上一个已验收提交，**不是两层策略**。副本策略包无匹配时使用通用规划器，也不是回退到 L2 位策略。若某天需要临时兜底，那是明确的降级开关，要单独标注并在评估里分轨，不能写进架构。
+
+### 20.8 输入面代数
+
+`eval scenario` 与 `analyze deviation` 的读数只与同一「输入面代数」内的读数可比。输入面 = 世界侧读到的轴 + 策略侧收到的轴 + 目标绑定 + 轴声明总长填的终点标量。同一批提交里改过三处：
+
+| 变更 | 提交 | 影响 |
+|---|---|---|
+| 世界侧改用绑定后的轴 | `71840687` | 场景尺子读的是世界绑定出的那条轴，学生世界的幽灵目标消失 |
+| 策略侧收到时间轴 | `f5393077` | 评估管线把轴喂给策略，决策所依赖的输入变了 |
+| 轴声明总长时填终点标量 | `f1bdbe14` | 轴声明总长超过重放长度时 `combatEndMs` 填 Estimated 终点标量，不再是击杀时刻 |
+
+同批还有两处口径变动：`2b34912b` 给 `eval scenario` 加前缀口径 `--window`，`8768f3bd` 把偏离的前缀威力改成读同一个 `PolicyWindowPotency` 字段；`f34330e9` 把偏离判定改成三条件规则。它们不改输入面，但改变读数的用法。
+
+本代基线（`artifacts/reports/scenario/rebaseline-scenario.json`，`--copies=1 --landscape=auto --window=170000`；日志 `artifacts/analysis/rebaseline-scenario.log`）：整场 R **0.9954 / 1.0818 / 1.0553**，前缀 R **1.0126 / 1.0731 / 1.1452**，决策哈希 `0x92293E1F156803BA` / `0x1F743C334D303526` / `0xCBCAE3EFBFF69058`，轴哈希前缀 `91c994c1c9ef7e63` / `0770ee038ddd410f` / `71ef3932dbfca22f`。上一代（轴绑定前）的 R 1.0354 / 1.0844 / 1.1434 与对应哈希全部作废。
 
 ## 21. 保真边界：三处刻意简化
 
