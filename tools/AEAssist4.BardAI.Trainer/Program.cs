@@ -168,6 +168,7 @@ internal static class Program
               eval kpi-thresholds --summary=<path> --version=7.5 --generated-on=YYYY-MM-DD
                         [--sets=...] [--fight-map=...] [--out=...] [--config-out=...] [--against=<path>]
               eval scenario --allow-research [--sets=reference-102,...] [--copies=N]
+                        [--landscape=auto|free|<boss-id>] [--window=<ms>]
                         held-out 中位 R ≥ 1.0；写 artifacts/reports/scenario/scenario-report.json。
               analyze deviation --allow-research [--set=reference,reference-101,reference-102]
                         [--landscape=auto|free|<boss-id>] [--max-points=N] [--max-candidates=N]
@@ -195,6 +196,9 @@ internal static class Program
             rotation：ai（默认）或 handwritten（手写 3G 起手 + 优先级表，对照臂）。
             suite=selection：固定选择集；suite=reference：三副本参考集；suite=death：三条死亡时点。
             --allow-research：研究口径显式放行；profile 的 tableHash 不匹配时也不放行。
+            --window：只把两侧的伤害统计截到前缀 [0, N ms) 上（R_window = 策略前缀 / 参考前缀），
+            重放长度不变（仍跑完整副本，不截断）；不给 = 整场口径。报告里 WindowMs 为 null 表示整场，
+            Ratio 与 WindowRatio 是两个字段；窗口 ≥ 副本时长时两者逐位相等。
             """);
         return 0;
     }

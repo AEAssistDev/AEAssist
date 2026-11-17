@@ -64,7 +64,20 @@ public sealed record ScenarioReplicaReading(
     int SelfShapedHostileCasts = 0,
     // 本副本决策序列的哈希（FNV-1a over 每发的「时刻 + 游戏动作 id」，按提交顺序）。
     // 用途只有一个：证明改造前后**逐位相同**——R 与威力相同还不够，相同威力可以由不同序列凑出来。
-    ulong DecisionHash = 0);
+    ulong DecisionHash = 0,
+    // ── 前缀（window）口径 ───────────────────────────────────────────────
+    // 请求的前缀长度（毫秒）。null = 没请求前缀口径（整场就是尺子）；有值 = 只统计 [0, WindowMs) 的伤害。
+    // 「没请求」与「请求了一个 ≥ 时长的窗口」是两件事，靠这个字段区分，不许互相代写。
+    // 它只影响统计侧：重放永远跑完整副本长度（截断会让「战斗快结束」的判据提前成立）。
+    long? WindowMs = null,
+    // 两侧在 [0, WindowMs) 上的威力：按每条伤害事件的 AtMs 过滤，不截断重放。
+    // WindowMs 为 null 时这两项也是 null（不是 0：0 会被读成"前缀上一点伤害都没有"）。
+    double? ReferenceWindowPotency = null,
+    double? PolicyWindowPotency = null,
+    // 前缀比值 = 策略前缀威力 / 参考前缀威力。与整场 Ratio 是**两个字段**，互不覆盖：
+    // 归一化口径不同就得分开报，否则"前缀更差"与"整场更差"永远分不清。
+    // 窗口 ≥ 副本时长时两侧走同一条整场求和路径，所以这里与 Ratio 逐位相等。
+    double? WindowRatio = null);
 
 /// <summary>场景闭环单集汇总：R 的中位与 bootstrap 上下界、违规与完成数、目标回退计数，以及本集用的尺子。</summary>
 public sealed record ScenarioSetSummary(
@@ -100,7 +113,20 @@ public sealed record ScenarioSetSummary(
     // 逐目录动作的决策面审计：进候选几次、进域几次、被选中几次（策略/强制分开），以及被谁挡住。
     IReadOnlyList<ScenarioCandidateRow>? CandidateTable = null,
     // 本集用的约束档位文本（"hard+order+prune"）：读数必须带上它是哪一档跑出来的。
-    string ConstraintProfile = "hard+order+prune");
+    string ConstraintProfile = "hard+order+prune",
+    // 整场聚合 R = 本集策略总威力 / 参考总威力（与 median 的逐副本中位是两个口径，各报各的）。
+    double Ratio = double.NaN,
+    // ── 前缀（window）口径 ───────────────────────────────────────────────
+    // 请求的前缀长度（毫秒）；null = 整场口径。一集只允许一个窗口（逐副本同一个窗口）。
+    long? WindowMs = null,
+    // 逐副本前缀比值的中位与 bootstrap 单侧 95% 区间；没有可用的前缀比值时为 null。
+    double? WindowMedian = null,
+    double? WindowLowerOneSided95 = null,
+    double? WindowUpperOneSided95 = null,
+    // 两侧在 [0, WindowMs) 上的总威力（本集各副本求和），以及聚合前缀 R = 策略 / 参考。
+    double? ReferenceWindowPotency = null,
+    double? PolicyWindowPotency = null,
+    double? WindowRatio = null);
 
 /// <summary>按动作（或 DoT）汇总的施放次数与威力：策略 vs 参考。</summary>
 public sealed record ScenarioActionRow(
@@ -139,4 +165,7 @@ public sealed record ScenarioReport(
     IReadOnlyList<ScenarioActionRow> HeldOutActionTable,
     IReadOnlyList<string> Deviations,
     // 本报告用的约束档位（"hard+order+prune" 之类）：读数必须带上它是哪一档跑出来的。
-    string ConstraintProfile = "hard+order+prune");
+    string ConstraintProfile = "hard+order+prune",
+    // 本报告请求的前缀窗口（毫秒）；null = 整场口径。JSON 里显式写出 null 与数值的差别，
+    // 不许"没请求"与"请求了整场"在报告里长得一样。
+    long? WindowMs = null);

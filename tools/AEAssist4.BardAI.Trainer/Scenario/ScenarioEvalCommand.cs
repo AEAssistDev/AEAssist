@@ -14,12 +14,18 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 /// `eval scenario`（场景闭环 L1 基线）：对 --sets 指定的集各取前 --copies 个副本跑闭环，
 /// 口径与贪心基线逐项一致，所以两者的 R 可以直接相减。
 /// 参数：--sets=a,b,c、--copies=N、--out=路径、--landscape=auto|free|&lt;boss-id&gt;、
-/// --constraint-profile=all|none|hard+order+prune（三种约束作用各自开关，默认为全开）。
+/// --window=&lt;ms&gt;、--constraint-profile=all|none|hard+order+prune（三种约束作用各自开关，默认为全开）。
 ///
 /// <para>
 /// `--landscape` 决定这次读数用的尺子：`free` = 旧口径（全程可打、单目标、DoT 相位 0）；
 /// `auto`（默认）= 按 `DefaultFightMap` 从集名推 boss id 再读 `Schedules/&lt;id&gt;.json`；
 /// `&lt;boss-id&gt;` = 显式指定轴。映射缺失或轴读不到一律退出码 2——尺子不许被悄悄换掉。
+/// </para>
+/// <para>
+/// `--window` 决定这次读数用哪个统计口径：给了就把两侧的威力都截到 <c>[0, N ms)</c> 上累计
+/// （<c>R_window = 策略前缀威力 / 参考前缀威力</c>），不给就是整场。**重放长度不随它改变**：
+/// 副本仍按原长跑完，只在统计侧过滤——截断重放会让「战斗快结束」的判据提前成立。
+/// 整场 `Ratio` 与前缀 `WindowRatio` 在报告里是两个字段，互不覆盖；窗口 ≥ 副本时长时两者逐位相等。
 /// </para>
 /// <para>
 /// `--constraint-profile` 决定约束面开哪几档：`hard`（硬过滤：关掉就会交出不合法动作）、
@@ -30,7 +36,8 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 /// </summary>
 internal static class ScenarioEvalCommand
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    // 报告写盘用的 JSON 选项；`internal` 只为让测试用同一份选项断言字段形状（null 必须写出来）。
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
@@ -46,13 +53,14 @@ internal static class ScenarioEvalCommand
         int copies;
         string landscape;
         BardConstraintProfile profile;
+        long? windowMs;
         CliOptions options;
         // 集 → 尺子来源。在解析阶段就把轴读出来：映射缺失 / 轴文件读不到都属于参数错误（退出码 2），
         // 且绝不允许静默退回 free——尺子被悄悄换掉时读数看起来完全正常，那是最坏的一种错。
         var sources = new Dictionary<string, LandscapeSource>(StringComparer.Ordinal);
         try
         {
-            var split = SplitArgs(args, out sets, out copies, out landscape, out profile);
+            var split = SplitArgs(args, out sets, out copies, out landscape, out profile, out windowMs);
             options = CliOptions.Parse(split);
             foreach (var set in sets)
                 sources[set] = LandscapeSource.Resolve(set, landscape);
@@ -104,11 +112,12 @@ internal static class ScenarioEvalCommand
                     set,
                     landscape: scale,
                     constraintProfile: profile,
-                    audit: replicaAudit));
+                    audit: replicaAudit,
+                    windowMs: windowMs));
                 audit.Add(replicaAudit);
             }
 
-            summaries.Add(Summarize(set, replicas, source, audit, profile.ToString()));
+            summaries.Add(Summarize(set, replicas, source, audit, profile.ToString(), windowMs));
         }
 
         var heldOut = summaries.FirstOrDefault(s => s.Set == ScenarioConstants.HeldOutSet);
@@ -127,8 +136,9 @@ internal static class ScenarioEvalCommand
             BootstrapSeed: ScenarioConstants.BootstrapSeed,
             Sets: summaries,
             HeldOutActionTable: table,
-            Deviations: Deviations(landscapeBound),
-            ConstraintProfile: profile.ToString());
+            Deviations: Deviations(landscapeBound, windowMs),
+            ConstraintProfile: profile.ToString(),
+            WindowMs: windowMs);
 
         File.WriteAllText(outPath, JsonSerializer.Serialize(report, JsonOptions));
         foreach (var summary in summaries)
@@ -139,7 +149,7 @@ internal static class ScenarioEvalCommand
                 + $"lower95={summary.LowerOneSided95:0.####} upper95={summary.UpperOneSided95:0.####} "
                 + $"violations={summary.ControlViolations} completed={summary.Completed}/{summary.Copies} "
                 + $"targetFallbacks={summary.TargetFallbacks} "
-                + $"selfShapedHostile={summary.SelfShapedHostileCasts}"));
+                + $"selfShapedHostile={summary.SelfShapedHostileCasts} ratio={summary.Ratio:0.####}"));
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"scenario scale set={summary.Set} landscape={summary.Landscape} "
@@ -148,6 +158,23 @@ internal static class ScenarioEvalCommand
                 + $"dotPhaseMs={summary.DotPhaseMsMin}..{summary.DotPhaseMsMax}(n={summary.DotPhaseMsDistinct}) "
                 + $"refPotency={summary.ReferencePotency:0.##} policyPotency={summary.PolicyPotency:0.##} "
                 + $"refPer120s={summary.ReferencePer120s:0.##} policyPer120s={summary.PolicyPer120s:0.##}"));
+            // 前缀口径单独一行：整场 R 与前缀 R 必须同时可读（只报一个就分不清是哪边变差了）。
+            if (summary.WindowMs is { } window)
+            {
+                Console.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"scenario window set={summary.Set} windowMs={window} "
+                    + $"windowMedian={Text(summary.WindowMedian)} "
+                    + $"windowLower95={Text(summary.WindowLowerOneSided95)} "
+                    + $"windowUpper95={Text(summary.WindowUpperOneSided95)} "
+                    + $"ratio={summary.Ratio:0.####} windowRatio={Text(summary.WindowRatio)} "
+                    + $"refPotency={summary.ReferencePotency:0.##} refWindowPotency={Text(summary.ReferenceWindowPotency)} "
+                    + $"policyPotency={summary.PolicyPotency:0.##} policyWindowPotency={Text(summary.PolicyWindowPotency)} "
+                    + $"replayLengthMs={summary.Replicas.Sum(replica => replica.DurationMs)} truncated=false"));
+                Console.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"前缀口径 [0, {window} ms)，重放长度未截断"));
+            }
             var boss2Potency = summary.Replicas.Sum(replica => replica.ReferenceBoss2Potency);
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
@@ -184,18 +211,21 @@ internal static class ScenarioEvalCommand
         return 0;
     }
 
-    // 拆分参数：--sets / --copies / --landscape / --constraint-profile 由本命令处理，其余原序交给 CliOptions。
+    // 拆分参数：--sets / --copies / --landscape / --constraint-profile / --window 由本命令处理，其余原序交给 CliOptions。
     private static string[] SplitArgs(
         string[] args,
         out string[] sets,
         out int copies,
         out string landscape,
-        out BardConstraintProfile profile)
+        out BardConstraintProfile profile,
+        out long? windowMs)
     {
         sets = [ScenarioConstants.HeldOutSet, .. ScenarioConstants.TrainSets];
         copies = 20;
         landscape = "auto";
         profile = BardConstraintProfile.Default;
+        // null = 没请求前缀口径（整场就是尺子）；不写 0 或"整场时长"：那会让两种口径在报告里长得一样。
+        windowMs = null;
         var remaining = new List<string>();
         foreach (var arg in args.Skip(2))
         {
@@ -222,6 +252,18 @@ internal static class ScenarioEvalCommand
                 if (!BardConstraintProfile.TryParse(text, out profile))
                     throw new ArgumentException($"--constraint-profile expects all|none or a subset of hard/order/prune, got '{text}'.");
             }
+            else if (arg.StartsWith("--window=", StringComparison.Ordinal))
+            {
+                var text = arg["--window=".Length..];
+                // 0 与负数不是"关掉前缀"，是写错了：静默退化成整场会让读数看着完全正常。
+                if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var window) || window <= 0)
+                    throw new ArgumentException($"--window expects a positive number of milliseconds, got '{text}'.");
+                windowMs = window;
+            }
+            else if (string.Equals(arg, "--window", StringComparison.Ordinal))
+            {
+                throw new ArgumentException("--window expects a positive number of milliseconds, e.g. --window=170000.");
+            }
             else
             {
                 remaining.Add(arg);
@@ -238,15 +280,31 @@ internal static class ScenarioEvalCommand
         IReadOnlyList<ScenarioReplicaReading> replicas,
         LandscapeSource source,
         BardDecisionAudit audit,
-        string profileText)
+        string profileText,
+        long? windowMs)
     {
         var ratios = replicas.Where(r => r.Error is null && !double.IsNaN(r.Ratio)).Select(r => r.Ratio).ToList();
         var summary = RatioBootstrap.Summarize(ratios, ScenarioConstants.BootstrapSeed, ScenarioConstants.BootstrapResamples);
+        // 前缀比值单独做一份分布：窗口 ≥ 时长时它与上面那份逐位相同，但那是因为口径退化，不是巧合，
+        // 所以两份都留着，让"退化了"这件事在报告里看得见。
+        var windowRatios = replicas
+            .Where(r => r.Error is null && r.WindowRatio is { } value && !double.IsNaN(value))
+            .Select(r => r.WindowRatio!.Value)
+            .ToList();
+        var windowSummary = windowMs is null
+            ? null
+            : RatioBootstrap.Summarize(windowRatios, ScenarioConstants.BootstrapSeed, ScenarioConstants.BootstrapResamples);
         var phases = replicas.Select(replica => replica.DotPhaseMs).Distinct().OrderBy(value => value).ToList();
         // 归一威力按"总威力 ÷ 总可计时长"算：逐副本先归一再加权会把短副本的噪声放大。
         var activeMs = replicas.Sum(replica => replica.ActiveMs);
         var referencePotency = replicas.Sum(replica => replica.ReferencePotency);
         var policyPotency = replicas.Sum(replica => replica.PolicyPotency);
+        var referenceWindowPotency = windowMs is null
+            ? (double?)null
+            : replicas.Sum(replica => replica.ReferenceWindowPotency ?? 0d);
+        var policyWindowPotency = windowMs is null
+            ? (double?)null
+            : replicas.Sum(replica => replica.PolicyWindowPotency ?? 0d);
         return new ScenarioSetSummary(
             set,
             replicas.Count,
@@ -272,8 +330,22 @@ internal static class ScenarioEvalCommand
             activeMs <= 0 ? 0d : policyPotency / activeMs * 120_000,
             replicas.Sum(replica => replica.SelfShapedHostileCasts),
             CandidateTable(audit),
-            profileText);
+            profileText,
+            referencePotency > 0 ? policyPotency / referencePotency : double.NaN,
+            windowMs,
+            windowSummary is { } boot ? boot.Median : null,
+            windowSummary is { } low ? low.LowerOneSided95Median : null,
+            windowSummary is { } high ? high.UpperOneSided95Median : null,
+            referenceWindowPotency,
+            policyWindowPotency,
+            referenceWindowPotency is { } refWindow && policyWindowPotency is { } policyWindow
+                ? refWindow > 0 ? policyWindow / refWindow : double.NaN
+                : null);
     }
+
+    // 可空的读数统一按小数格式化：null 打 "-"，与真实的 0 区分开。
+    private static string Text(double? value) =>
+        value is { } number ? number.ToString("0.####", CultureInfo.InvariantCulture) : "-";
 
     // 逐目录动作的审计表：**每一个**动作一行，包括零次的（零次才是要看的东西）。
     // 表里不筛"有施放的"——筛掉零次就等于把这张表唯一的目的筛掉了。
@@ -396,7 +468,7 @@ internal static class ScenarioEvalCommand
         return sequences;
     }
 
-    private static IReadOnlyList<string> Deviations(bool landscapeBound)
+    private static IReadOnlyList<string> Deviations(bool landscapeBound, long? windowMs)
     {
         var items = new List<string>
         {
@@ -414,6 +486,11 @@ internal static class ScenarioEvalCommand
             items.Add("轴声明总长之后的长尾不在轴覆盖内：那一段退回无窗口的木桩（报告里 axisLengthMs 对副本 DurationMs 即缺口）。");
             items.Add("参考相位按每条 parse 的第一次 DoT 跳对齐；事件缓存缺失的 parse 相位为 0，且目标级绑定不生效（targetsBound 会掉）。");
         }
+
+        // 前缀口径生效时把口径本身写进报告：读数离开这句话就分不清是整场还是前缀，
+        // 也分不清重放有没有被截断（这里没有截断：重放长度仍是副本原长）。
+        if (windowMs is { } window)
+            items.Add($"前缀口径 [0, {window} ms)，重放长度未截断；整场 Ratio 与前缀 WindowRatio 是两个字段，窗口 ≥ 副本时长时两者相同。");
 
         return items;
     }

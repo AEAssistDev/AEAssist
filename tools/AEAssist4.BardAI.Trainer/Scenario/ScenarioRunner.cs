@@ -24,6 +24,16 @@ public static class ScenarioRunner
     /// （<see cref="ScenarioLandscape.Free"/>：全程可打、单目标、相位 0），行为与引入这一层之前逐位相同。
     /// 学生侧与参考侧共用同一份——两侧若各用一份，R 的分子与分母就不是同一个世界。
     /// </param>
+    /// <param name="windowMs">
+    /// 前缀口径的窗口（毫秒）：两侧都只累计 <c>[0, windowMs)</c> 的伤害，
+    /// <c>R_window = 策略前缀威力 / 参考前缀威力</c>；null = 整场口径（行为与引入前缀之前相同）。
+    ///
+    /// <para>
+    /// 它**只作用于统计侧**：重放仍然按副本原长跑完。截断重放会让「战斗快结束」的判据提前成立
+    /// （收尾窗的豁免、`Completed` 的判据都挂在推进长度上），量到的差值就成了截断的产物。
+    /// 窗口 ≥ 副本时长时退化成整场，且与整场走同一条求和路径——`WindowRatio` 与 `Ratio` 逐位相等。
+    /// </para>
+    /// </param>
     public static ScenarioReplicaReading Run(
         FflogsReferenceSequence parse,
         string set,
@@ -31,11 +41,15 @@ public static class ScenarioRunner
         Action<RoutineHost>? inspect = null,
         ScenarioLandscape? landscape = null,
         BardConstraintProfile? constraintProfile = null,
-        BardDecisionAudit? audit = null)
+        BardDecisionAudit? audit = null,
+        long? windowMs = null)
     {
         ArgumentNullException.ThrowIfNull(parse);
+        // 0 与负数不是"关掉前缀"，是写错了参数：静默退化成整场会让读数看着完全正常。
+        if (windowMs is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(windowMs), windowMs, "window must be a positive number of milliseconds.");
         var scale = landscape ?? ScenarioLandscape.Free();
-        var reference = ReferenceReading(parse, scale);
+        var reference = ReferenceReading(parse, scale, windowMs);
         try
         {
             var gcd = ReferenceCadence.MedianGcd(parse.Actions);
@@ -66,6 +80,8 @@ public static class ScenarioRunner
             monitor.Observe();
             inspect?.Invoke(host);
             var potency = SumPotency(world.DamageLog);
+            // 同一份伤害账上的前缀和：重放已经跑完，这里只按事件时刻过滤，不回头改推进长度。
+            var windowPotency = PrefixPotency(world.DamageLog, potency, windowMs, duration);
             var policyActions = Tally(world.DamageLog, host.CastsByGameId);
             var policyAddDotActions = AddDotActions(host);
             var policyAddDotDamage = AddDotDamage(world.DamageLog);
@@ -117,17 +133,57 @@ public static class ScenarioRunner
                 policyAddDotActions,
                 policyAddDotDamage,
                 host.SelfShapedHostileCasts,
-                DecisionHash(host));
+                DecisionHash(host),
+                windowMs,
+                reference.WindowPotency,
+                windowPotency,
+                WindowRatio(windowPotency, reference.WindowPotency));
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)
         {
             return new ScenarioReplicaReading(set, parse.Rank, parse.DurationMs, reference.Potency, 0, double.NaN,
-                0, 0, 0, 0, 0, false, exception.Message, [], reference.Actions, DotPhaseMs: scale.DotPhaseMs);
+                0, 0, 0, 0, 0, false, exception.Message, [], reference.Actions,
+                DotPhaseMs: scale.DotPhaseMs,
+                WindowMs: windowMs,
+                ReferenceWindowPotency: reference.WindowPotency,
+                PolicyWindowPotency: windowMs is null ? null : 0d,
+                WindowRatio: windowMs is null ? null : double.NaN);
         }
     }
 
+    // 前缀威力：windowMs 为 null 或 ≥ 整场时长时直接返回整场威力（**同一条求和路径**），
+    // 所以「窗口 ≥ 时长」时 WindowRatio 与 Ratio 逐位相等，而不是"几乎相等"。
+    // 其余情况按每条伤害事件的 AtMs 过滤：0 ≤ AtMs < windowMs。
+    private static double? PrefixPotency(
+        IReadOnlyList<DiagnosticDamageEvent> log,
+        double wholePotency,
+        long? windowMs,
+        long durationMs)
+    {
+        if (windowMs is not { } window)
+            return null;
+        if (window >= durationMs)
+            return wholePotency;
+
+        var sum = 0d;
+        foreach (var damage in log)
+        {
+            if (damage.AtMs < window)
+                sum += damage.Potency;
+        }
+
+        return sum;
+    }
+
+    // 前缀比值：两侧都没有前缀口径时是 null（"没请求"），否则按与整场完全相同的表达式求值
+    // （参考侧非正时 NaN），这样窗口 ≥ 时长时的结果与 Ratio 逐位相同。
+    private static double? WindowRatio(double? policyWindowPotency, double? referenceWindowPotency) =>
+        policyWindowPotency is { } policy && referenceWindowPotency is { } reference
+            ? reference > 0d ? policy / reference : double.NaN
+            : null;
+
     // 参考重放：与学生侧共用同一份尺子，同时产出按动作的拆分与多目标/窗口证据（参考侧提交次数取 parse 行数）。
-    private static ReferenceResult ReferenceReading(FflogsReferenceSequence parse, ScenarioLandscape scale)
+    private static ReferenceResult ReferenceReading(FflogsReferenceSequence parse, ScenarioLandscape scale, long? windowMs)
     {
         var result = DirectWorldReplay.Run(
             parse,
@@ -191,8 +247,11 @@ public static class ScenarioRunner
                 addDotDamage++;
         }
 
+        var referencePotency = SumPotency(result.DamageLog);
         return new ReferenceResult(
-            SumPotency(result.DamageLog),
+            referencePotency,
+            // 参考侧前缀：同一份伤害账按事件时刻过滤；窗口 ≥ 时长时就是上面那条整场求和的结果。
+            PrefixPotency(result.DamageLog, referencePotency, windowMs, parse.DurationMs),
             Tally(result.DamageLog, casts),
             boss2Actions,
             boss2Potency,
@@ -236,8 +295,10 @@ public static class ScenarioRunner
     }
 
     // 参考侧重放的读数与证据；学生侧只记自己的读数，但两侧的尺子同源。
+    // `WindowPotency` 是参考侧在 [0, windowMs) 上的威力（null = 没请求前缀口径）。
     private readonly record struct ReferenceResult(
         double Potency,
+        double? WindowPotency,
         IReadOnlyList<ActionTally> Actions,
         int Boss2Actions,
         double Boss2Potency,
