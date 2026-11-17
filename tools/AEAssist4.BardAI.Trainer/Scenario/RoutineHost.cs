@@ -134,9 +134,10 @@ public sealed class RoutineHost : IRotationCallbackHost
     public long? CombatEndEventMs { get; private set; }
 
     /// <summary>
-    /// <see cref="PlannerState.CombatEndMs"/> 这个**标量**：帧投影按设计保持未知（见
-    /// <c>BardStateProjector.Project</c> 的注释与 <c>PlanTimelineEventKind</c> 的说明），所以这里通常是 null。
-    /// 它在这里只为一件事：证明"终点没落到位"不是漏接线——终点走的是事件表，不是这个标量。
+    /// <see cref="PlannerState.CombatEndMs"/> 这个**标量**：轴声明了总长且换算后仍在未来时等于
+    /// <see cref="CombatEndEventMs"/>（来源 `PlanFactStamp.Estimated`——`Inferred`，是轴的总长，
+    /// 不是观测到的击杀时刻）；无轴、轴没写总长、或重放已越过声明终点时为 null。
+    /// 与事件表的分工：事件给推进边界，标量给估值与终局判定。
     /// </summary>
     public long? CombatEndMs => PlannerClock.IsKnown(_state.CombatEndMs) ? _state.CombatEndMs : null;
 

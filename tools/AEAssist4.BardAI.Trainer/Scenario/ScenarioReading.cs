@@ -93,8 +93,8 @@ public sealed record ScenarioReplicaReading(
     int TimelineEventsAtEnd = 0,
     // 轴声明的战斗终点在规划时基上的落点（状态里的 CombatEnd 事件，Estimated 戳）；null = 表里没有。
     long? CombatEndEventMs = null,
-    // PlannerState.CombatEndMs 这个标量：帧投影按设计保持未知，故通常为 null。
-    // 与上一条并存，就不必靠猜「终点到底有没有落到位」。
+    // PlannerState.CombatEndMs 这个标量：轴声明了总长且仍在未来时与 CombatEndEventMs 同值，
+    // 来源 Estimated（是轴的总长，不是击杀时刻）；无轴 / 轴没写总长 / 已越过声明终点时为 null。
     long? CombatEndMs = null,
     // 轴驱动时爆发的开/关窗沿（战斗毫秒，最多 8 条）：与轴文件的 burstWindows 起点直接对照。
     IReadOnlyList<ScenarioBurstEdge>? BurstEdges = null);

@@ -60,6 +60,57 @@ public sealed class BardTimelineKernelTests
     }
 
     [Fact]
+    public void TheDeclaredFightEndFillsTheScalarAsAnEstimateButADeclarationThatPassedStaysUnknown()
+    {
+        var kernel = new BardPlanningKernel(long.MaxValue);
+        var facts = new BardState { NowMs = 123_456, TimelineElapsedMs = 5_000 };
+
+        // 声明总长 390 000 换算到规划时基：390 000 + (123 456 - 5 000) = 508 456。
+        var declared = new BardTimeline(
+            [],
+            fightEndMs: 390_000,
+            targets: [],
+            dotBlacklist: []);
+        var state = kernel.EmptyUnknown();
+        state.NowMs = facts.NowMs;
+        var result = BardTimelineProjection.Project(ref state, declared, in facts);
+
+        Assert.Equal(1, result.Written);
+        Assert.Equal(508_456, state.CombatEndMs);
+        var slot = state.TimelineEvents[0];
+        Assert.Equal(PlanTimelineEventKind.CombatEnd, slot.Kind);
+        Assert.Equal(508_456, slot.AtMs);
+        // 来源必须是推断：轴的总长是**估计**，不是观测到的击杀时刻，硬可行性不认它。
+        Assert.Equal(PlanFactStamp.Estimated, slot.Stamp);
+        Assert.Equal(PlanFactOrigin.Inferred, slot.Stamp.Origin);
+        Assert.False(slot.Stamp.IsReliable);
+
+        // 声明已经过去（重放/实战比轴长）：估计没应验，编码仍是未知，也不写事件。
+        var passed = new BardTimeline([], fightEndMs: 4_000, targets: [], dotBlacklist: []);
+        var late = kernel.EmptyUnknown();
+        late.NowMs = facts.NowMs;
+        _ = BardTimelineProjection.Project(ref late, passed, in facts);
+        Assert.Equal(PlannerClock.UnknownMs, late.CombatEndMs);
+        Assert.Equal(0, late.TimelineEventCount);
+
+        // 没有终点声明（空轴、或轴没写总长）：保持未知——不是把视界写进来。
+        var unknown = kernel.EmptyUnknown();
+        unknown.NowMs = facts.NowMs;
+        _ = BardTimelineProjection.Project(ref unknown, BardTimeline.Empty, in facts);
+        Assert.Equal(PlannerClock.UnknownMs, unknown.CombatEndMs);
+
+        var noLength = new BardTimeline(
+            [new TimelineSegment(20_000, 28_000, TimelineWindowFlags.Untargetable)],
+            fightEndMs: null,
+            targets: [],
+            dotBlacklist: []);
+        var noEnd = kernel.EmptyUnknown();
+        noEnd.NowMs = facts.NowMs;
+        _ = BardTimelineProjection.Project(ref noEnd, noLength, in facts);
+        Assert.Equal(PlannerClock.UnknownMs, noEnd.CombatEndMs);
+    }
+
+    [Fact]
     public void AnEmptyTimelineWritesNothingSoTheNoTimelinePathIsUnchanged()
     {
         var facts = new BardState { NowMs = 7_000, TimelineElapsedMs = 7_000 };

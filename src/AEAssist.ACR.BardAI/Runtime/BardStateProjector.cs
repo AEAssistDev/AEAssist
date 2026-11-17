@@ -201,7 +201,8 @@ public sealed class BardStateProjector
     /// <para>
     /// **只投影观测层真的有的量。** 观测层给不出的留未知，由 `PlannerState` 的既有语义
     /// 保守处理——不在这里编默认值。把"我不知道"写成"是 0"会让所有依赖它的动作
-    /// 判成合法或非法，而两种结果都没有可见症状。
+    /// 判成合法或非法，而两种结果都没有可见症状。唯一的例外是宿主**声明**的时间轴
+    /// （窗口与总长）：它不是观测，投影时按 `PlanFactStamp.Estimated` 标注，见 `BardTimelineProjection`。
     /// </para>
     /// </summary>
     public PlannerState Project(BardPlanningKernel kernel, BardObservation observation, ICombatFrame frame)
@@ -223,10 +224,13 @@ public sealed class BardStateProjector
         // 保留它是因为 `PlannerState` 的只读诊断面与纯值契约仍把它算作一个投影事实。
         state.PhaseNowMs = facts.ElapsedMs;
 
-        // **`CombatEndMs` 保持 `UnknownMs`：视界不是战斗终点**。
-        // 终点未知时的编码就是"未知"，不是"h"。把 h 写进来会让 `TerminalValue` 在视界处
-        // 返回 0，于是"叶子价值没估"从读数上整个消失。
-        // 真正需要"在 h 处收住"的地方（搜索打分）由 `PlanScoringWindow` 显式裁剪并报 `IsTruncated`。
+        // **`CombatEndMs` 只由时间轴的终点声明填**（`BardTimelineProjection.Project`：轴给了
+        // `FightEndMs` 且换算后仍在未来时写标量，来源 `PlanFactStamp.Estimated`——`Inferred`，
+        // 不是观测到的击杀时刻）；其余情况保持 `UnknownMs`。
+        //
+        // 它不是视界：把 `h` 写进来会让 `TerminalValue` 在视界处返回 0，于是"叶子价值没估"
+        // 从读数上整个消失。真正需要"在 h 处收住"的地方（搜索打分）由 `PlanScoringWindow`
+        // 显式裁剪并报 `IsTruncated`，那不是战斗终点。
         ProjectHealth(ref state, in facts);
         ProjectDurations(frame, ref state);
         ProjectCountdown(frame, ref state);

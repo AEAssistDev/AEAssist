@@ -165,7 +165,8 @@ internal static class ScenarioEvalCommand
                 + $"refPer120s={summary.ReferencePer120s:0.##} policyPer120s={summary.PolicyPer120s:0.##}"));
             // 策略侧的轴读数单独一行：`timelineEvents` 是峰值（0 = 策略一格都没读到轴，接线前就是 0），
             // `combatEndEvent` 是轴声明的终点在事件表里的落点（空 = 轴没写总长或终点已过）。
-            // 标量 `combatEndMs` 与它并列，是因为帧投影按设计把这个标量留未知——两列一起才说得清「落没落到位」。
+            // 标量 `combatEndMs` 与它并列：声明总长仍在未来时两者同值（标量来源 `Estimated`）；重放越过
+            // 声明终点后标量回到空，而 `combatEndEvent` 记的是曾经落过的时刻（不回落）。
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"scenario timeline set={summary.Set} "
@@ -521,7 +522,7 @@ internal static class ScenarioEvalCommand
                 : "AoE ≥3 目标替换规则本次不生效（闭环 targets=1，按单体结算）；多目标 Gain 差分只在 targets=1 上有读数。",
             "KPI 五原则未测（宿主未接 BardKpiSampler），不以 0 代替。",
             "药水不在决策目录（PotionEntry.CanonicalId == 0），本次不评估药水时点。",
-            "L1 只比较即时 Gain，不含视界尾值（HorizonScore）；标量 CombatEndMs 保持未知（轴的终点以 CombatEnd 事件进表、Estimated 戳），节点价值不由 L1 判。",
+            "L1 只比较即时 Gain，不含视界尾值（HorizonScore）；标量 CombatEndMs 只由轴的声明总长填（Estimated/Inferred，不是击杀时刻），且 L1 与贪心都不读它——它只对搜索/估值路径生效。",
         };
         if (landscapeBound)
         {

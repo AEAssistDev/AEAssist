@@ -87,15 +87,24 @@ public static class BardTimelineProjection
         // 因为消费者（`BardEventSchedule`）依赖下标做来源序号排序。
         AppendWindows(ref state, timeline, offset, nowMs, ref written, ref dropped, ref nextMilestoneMs);
 
-        // 战斗终点是**估计**，用 `Estimated` 戳：`IsReliable == false`，于是它参与排序
-        // （`NextDeclaredMilestoneAfter` 只认可靠戳，所以它其实不参与视界裁剪），
-        // 也不否决任何动作。这一点很重要：把估计的终点当硬事实会让每一发在终点之后都非法。
+        // 战斗终点是**估计**：来源 `Inferred`、置信度 `Estimated`，不是观测到的击杀时刻。
+        // 它同时写两处，分工不同：
+        //   * 事件表里的 `CombatEnd` 给"下一步的边界"（`BardEventSchedule` 把它折成 `CombatTerminal`）；
+        //   * 标量 `CombatEndMs` 给估值与终局判定（`BardRewardModel.TerminalValue`、
+        //     `PlannerState.HorizonOf`、`IsTerminal`）——只写事件表的话，这几个读者看到的终点仍是未知。
+        // 两者同刻同类，`BardEventSchedule` 的累加器只留一条，不会重复触发。
+        //
+        // **只在严格未来写**，与事件同一条门。声明已经过去时（重放/实战比轴长）说明这个估计没应验，
+        // 此刻唯一诚实的编码仍是未知：写一个过去的终点会让整段历史都变成"已终局"。
         if (timeline.FightEndMs is { } fightEndMs)
         {
             var atMs = fightEndMs + offset;
             if (atMs > nowMs)
+            {
+                state.CombatEndMs = atMs;
                 Offer(ref state, PlanTimelineEventKind.CombatEnd, atMs, long.MinValue, PlanTargetId.None,
                     PlanFactStamp.Estimated, ref written, ref dropped);
+            }
         }
 
         state.TimelineEventCount = written;

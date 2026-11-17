@@ -72,11 +72,12 @@ public class ScenarioTimelineFeedTests
             $"the projection wrote no timeline event (peak={host.TimelineEventPeak})");
         Assert.True(host.TimelineEventsAtEnd >= 0);
 
-        // 3. 轴的终点落到位：`CombatEnd` 事件在规划时基上，`AtMs` 就是声明总长。
-        //    标量 `CombatEndMs` 按设计仍是未知（帧投影不折它），两者并存正是为了区分
-        //    "终点没接线"与"终点走的是事件表"。
+        // 3. 轴的终点落到位：`CombatEnd` 事件在规划时基上，`AtMs` 就是声明总长；
+        //    标量 `CombatEndMs` 同时被帧投影填上同一个值（来源 `Estimated`/`Inferred`，
+        //    是轴的估计总长，不是观测到的击杀时刻）。两者分工：事件给推进边界，标量给估值/终局判定。
+        //    m2s 的重放（466 749 ms）比声明总长短，所以末帧时终点仍在未来。
         Assert.Equal(573_300, host.CombatEndEventMs);
-        Assert.Null(host.CombatEndMs);
+        Assert.Equal(573_300, host.CombatEndMs);
 
         // 4. 爆发窗沿按轴翻转：m2s 的第一段 `burstWindows` 从 2000ms 起，窗沿在它之后的第一帧
         //    （`TimelineElapsedMs` 与帧时刻同源，误差不超过一个决策间隔）。

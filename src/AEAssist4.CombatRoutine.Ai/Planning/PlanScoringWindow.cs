@@ -31,7 +31,8 @@ namespace AEAssist4.CombatRoutine.Ai.Planning;
 /// <para>
 /// 判据刻意用"<c>CombatEndMs</c> 是否已知且 ≤ `h`"而不是"`CombatEndMs == h`"：
 /// 后来的 `PlanOracle.Solve` 会把 `CombatEndMs` 收成 `min(CombatEndMs, h)`，
-/// 若只认相等，第二次经过这里就会把一次真实终局误报成截断。
+/// 若只认相等，第二次经过这里就会把一次真实终局误报成截断。已知值可以来自时间轴的声明总长
+/// （`Inferred`/`Estimated`）：那仍是"这一集到此为止"的声明，只是不是观测到的击杀时刻。
 /// </para>
 /// </summary>
 public static class PlanScoringWindow
@@ -60,7 +61,9 @@ public static class PlanScoringWindow
 
         if (PlannerClock.IsKnown(state.CombatEndMs) && state.CombatEndMs <= horizonMs)
         {
-            // 真实终点就在视界之内或正好在视界上 —— 打分闭合在真终局，不是下界。
+            // 已知终点就在视界之内或正好在视界上 —— 打分闭合在这个终点，不是下界。
+            // 它可能是时间轴的**声明总长**（`Inferred`/`Estimated`，不是观测到的击杀）：本判据只看时刻，
+            // 来源标注由时间轴事件承载（见 `BardTimelineProjection`）。
             return false;
         }
 

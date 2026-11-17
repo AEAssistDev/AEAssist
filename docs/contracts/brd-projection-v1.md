@@ -10,14 +10,14 @@
 
 ## 起点：`EmptyUnknown` 而不是 `CreateStart`
 
-`EmptyUnknown`（`src/AEAssist.ACR.BardAI/Bard/BardPlanningKernel.cs:385`）与
-`CreateStart`（同文件 `:296`）的差别，就是"编造"与"不编造"的差别：
+`EmptyUnknown`（`src/AEAssist.ACR.BardAI/Bard/BardPlanningKernel.cs:423`）与
+`CreateStart`（同文件 `:348`）的差别，就是"编造"与"不编造"的差别：
 
 | | `CreateStart` | `EmptyUnknown` |
 |---|---|---|
 | 复唱组层数 | 每个组填满 `MaxCharges`，`Stamp = Applied` | 全部 `0` 层，`Stamp = Unknown` |
 | 量谱 | 11 个字段各写一个"已知的 0" | **一个槽都不写**（`GaugeSlotCount = 0`） |
-| `CombatEndMs` | `_horizonMs`（构造内核时的视界） | `PlannerClock.UnknownMs` |
+| `CombatEndMs` | `_horizonMs`（构造内核时的视界） | `PlannerClock.UnknownMs`；随后只有时间轴投影写入声明总长的估计值 |
 | 用途 | 训练/教师/求解器夹具（"这一场从头开始"是真的） | 生产投影（"从头开始"是编的） |
 
 `CreateStart` 的两条假设只对离线夹具成立，所以它没有被改掉；生产路径改走 `EmptyUnknown`。
@@ -131,12 +131,12 @@
 | 队友 buff 相位 | `Absent` | — | 结构性缺失 | 观测层算得出 `BardState.PartyBuffActive`，但 `PlannerState` **没有对应字段** | Valuation | 无 |
 | `Constraints` | `Derived`（内核构造参数 `BardPlanningKernel(constraints:)`） | — | 随构造给定 | 桥构造时传 null ⇒ 规划器看不见玩家控制 | Legality | `IsLegal` 的约束评估 |
 | `Obligations[]` | `Absent` | — | 结构性缺失 | 今天没有投影写入点 | Valuation | `BardEventSchedule`（读了但没有内容） |
-| `TimelineEvents[]` | `Absent` | — | **有消费者但没有生产者** | 桥从不填它 ⇒ "时间轴影响决策"在生产路径上不成立 | Legality | `BardEventSchedule`（`BardEventSchedule.cs:27`） |
+| `TimelineEvents[]` | `Derived`（`BardTimelineProjection.Project`，输入是宿主发布的 `BardTimeline`） | 毫秒，规划时基 | 宿主发布轴且 `TimelineElapsedMs` 已知时写入；窗口按 `Observed` 写、终点按 `Estimated` 写 | 宿主不发布轴（`BardTimeline.Empty`）⇒ 一格不写，路径与接线前逐位相同 | Legality | `BardEventSchedule`（`BardEventSchedule.cs:27`）、`IsLegal` 的窗口门 |
 | `Phase` | `Absent` | — | 结构性缺失 | 没有投影写入点 | Valuation | — |
 
-**`TimelineEvents` 这一行的诚实之处**：`PlannerState.TimelineEvents` 确实有消费者
-（`BardEventSchedule` 会把它们变成推进边界），但桥**从不填它**。所以"已知的环境事件影响决策"
-这句话在生产路径上**仍然不成立**——标 `Absent` 就是把这句话写下来。填上它属于后续阶段。
+**`TimelineEvents` 这一行的诚实之处**：生产者只有时间轴投影一条路。宿主**不发布**轴时一格都不写，
+所以"没有轴 ⇒ 行为不变"是结构性的；轴存在时，"哪些事会影响决策"就由这张表与终止标量承担。
+窗口与终点都不是观测层采到的：窗口是宿主对轴的声明，终点是轴的**估计**总长——后者的标注见下一节。
 
 ### (5) 来源与缺口
 
@@ -153,15 +153,23 @@
 
 ## `PlanningHorizonEnd` 与 `CombatEnd` 分离
 
-计划 §6.2 ①：`h` 不是 `CombatEnd`。投影里 `state.CombatEndMs` **保持 `UnknownMs`**，
-不再写 `horizonMs`（旧写法在已删的 `BardPlannerBridge.Project` 里）。
+计划 §6.2 ①：`h` 不是 `CombatEnd`。投影里 `state.CombatEndMs` **不写 `horizonMs`**
+（旧写法在已删的 `BardPlannerBridge.Project` 里）；时间轴声明了 `FightEndMs`、且换算到规划时基后
+**仍在未来**时，`BardTimelineProjection.Project` 才把它写进这个标量，来源是
+`PlanFactStamp.Estimated`（`Inferred` + `Estimated`，`IsReliable == false`）。
+
+**它是"这一集按轴在哪里结束"的估计，不是"本次击杀发生在哪一毫秒"。** 声明总长来自
+`TimelineSchedule.lengthMs`（`CombatTimeline.FightEndMs` 的注释写明"估计值，不是真值"），
+所以报告、标签与归因都不得把它写成击杀时刻——这两件事在 `planner-v1` 的截断七档里分属
+`CombatEnded` 与 `HorizonReached`，混写会让"截断"看起来像"打完了"。
 
 终点未知时唯一合法的编码就是"未知"。把 `h` 写进去会让 `TerminalValue` 在视界处返回 0，
 于是"叶子价值没估"从读数上整个消失——那不是一个估计被设得太乐观，而是**缺陷变得不可见**。
 
-决策面不设视界（`new BardPlanningKernel(long.MaxValue)`），剩下的要求只有一条：**只有真终局才写
+决策面不设视界（`new BardPlanningKernel(long.MaxValue)`），剩下的要求只有一条：**只有已知的终局才写
 `CombatEndMs`**——`BardStateProjector` 只在时间轴给了 `FightEndMs`（或战斗真的结束时）才填它，
-其余一律 `UnknownMs`。`PlanScoringWindow.Prepare`
+其余一律 `UnknownMs`。声明已经过去时也回到 `UnknownMs`：估计没应验，写一个过去的终点会把
+整段历史都读成"已终局"。`PlanScoringWindow.Prepare`
 （`src/AEAssist4.CombatRoutine.Ai/Planning/PlanScoringWindow.cs:52`）与它的 `IsTruncated` 标注仍在内核里，
 只是线上路径不再用它裁剪。
 
@@ -172,8 +180,8 @@
 
 ## 未测与不建议依赖的
 
-- **`PartyBuffs` / `Phase` / `Obligations` / `MuseEthos` / `GlobalProcTicks` / `EnemyHitbox` /
-  `TimelineEvents` 七行是 `Absent`**：它们的共同含义是"这个维度今天到不了规划器"。
+- **`PartyBuffs` / `Phase` / `Obligations` / `MuseEthos` / `GlobalProcTicks` / `EnemyHitbox`
+  六行是 `Absent`**：它们的共同含义是"这个维度今天到不了规划器"。
   依赖它们得出"规划器考虑了 X"的结论一律不成立。
 - **`DistanceMilliYalms` 未知时是 -1，不是 0**：`IsLegal` 今天对 0 与 -1 行为相同（都放过），
   所以决策不变；但状态里记着的事实不同，读它的人没有理由怀疑。

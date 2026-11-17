@@ -157,19 +157,16 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// 阶段今天还没有生产写入点（`PlannerState.Phase` 的注释承认这一点）。
     /// </para>
     /// <para>
-    /// <b>不折 `CombatEndMs`，尽管契约把"战斗终点估计"算进环境。</b>理由是它在两条路径上
-    /// 都不是"环境"：
+    /// <b>不折 `CombatEndMs`，尽管契约把"战斗终点估计"算进环境。</b>理由是它在这条路径上
+    /// 不是独立的"环境"：生产投影只在时间轴声明了 `FightEndMs` 且它仍在未来时填它，而同一份声明
+    /// 已经以 `CombatEnd` 事件（同刻、同 `Estimated` 戳）折进下面的 <see cref="PlannerState.TimelineEvents"/>——
+    /// 再折一次是把同一个事实折两遍。无轴时它是常量 `UnknownMs`。夹具与求解器路径则把它收成
+    /// `min(CombatEndMs, horizonMs)`（`PlannerState.HorizonOf`），退化成**视界**，而视界那一半
+    /// 已经由无状态那份折过 `_horizonMs` 了。
     /// </para>
-    /// <list type="bullet">
-    /// <item><description>生产投影（`BardStateProjector` 走 `EmptyUnknown`）把它留成
-    /// `UnknownMs`——那是一个常量，折进去等于折 0，不携带任何信息。</description></item>
-    /// <item><description>夹具与求解器路径把它收成 `min(CombatEndMs, horizonMs)`
-    /// （`PlannerState.HorizonOf`），于是它退化成**视界**，而视界那一半已经由无状态那份
-    /// 折过 `_horizonMs` 了。</description></item>
-    /// </list>
     /// <para>
-    /// 折一个恒为 <see cref="PlannerClock.UnknownMs"/> 的字段只会让哈希看起来更"完整"，
-    /// 而它一个 bit 的信息都没多。
+    /// 已知缺口：事件表装满时按"最近优先"丢掉最远的 `CombatEnd`，此时终点变化对哈希不可见。
+    /// 这是表容量截断的既有性质（`Dropped` 可数），不是给这个字段单开一位的理由。
     /// </para>
     /// <para>
     /// <b>为什么必须带状态。</b> 环境事实住在 <see cref="PlannerState"/> 里，无状态属性拿不到它们。
@@ -357,7 +354,8 @@ public sealed class BardPlanningKernel : IPlanningKernel
         state.Hp = 100_000;
         state.MaxHp = 100_000;
         state.Mp = 10_000;
-        // 起点状态取内核视界作为战斗终点（适用于夹具/求解器环境，保证 TerminalValue 可求值；生产环境走 EmptyUnknown 为 UnknownMs）。
+        // 起点状态取内核视界作为战斗终点（适用于夹具/求解器环境，保证 TerminalValue 可求值；生产环境走 EmptyUnknown 为
+        // UnknownMs，只有时间轴声明了总长时投影才会把它填成那个估计值）。
         state.CombatEndMs = _horizonMs;
         // 起点状态**当场带上模型版本**：不是等调用方记得补一次 `WithModelHash`。
         // 缓存键的第四个分量从第一帧起就非 0，于是"模型换了"这件事在缓存层立刻可见。
@@ -409,7 +407,9 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <c>byte</c>、没有"未知"编码，所以"不知道还有几层"只能编码成 0——后果是那条动作
     /// 不合法。这不是缺陷：手里不知道有没有层时按出去，比少按一次糟得多。</description></item>
     /// <item><description>`CombatEndMs` 是 <see cref="PlannerClock.UnknownMs"/>。**视界不是战斗终点**：
-    /// "不知道战斗何时结束就编码为 unknown，不能设成 `h`"。
+    /// "不知道战斗何时结束就编码为 unknown，不能设成 `h`"。之后的
+    /// `BardTimelineProjection.Project` 只会在时间轴声明了总长时把它写成那个估计值（`Estimated` 戳）；
+    /// 投影读不到声明时它仍停在这里。
     /// `CreateStart` 写 `_horizonMs` 有它自己的理由（见那里的长注释：让同一内核上的
     /// `PlanOracle` 能打分），那条理由只对夹具成立。</description></item>
     /// <item><description>`Hp`/`MaxHp`/`Mp` 全是 0：观测层可能给不出血量，给不出时不能写成满血。</description></item>
