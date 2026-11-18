@@ -56,7 +56,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow
 
 | 门 | 判据 | 出处 |
 |---|---|---|
-| 显著性 / 效应量 | 同副本重跑逐位相同，噪声恒为 0；单副本对 20 副本中位的绝对偏差中位 0.54 % / 1.70 % / 1.27 %，20 副本中位的 90 % bootstrap 半宽 0.38 % / 1.34 % / 0.91 %（reference / -101 / -102）。0.3 % 低于这个半宽，只当效应量下限：单集 / 单副本不足 0.3 % 只作诊断，不单独下结论 | 本轮 `eval scenario --copies=20` 标定，见 `artifacts/analysis/trace-noise.md` |
+| 显著性 / 效应量 | 同副本重跑逐位相同，噪声恒为 0；单副本对 20 副本中位的绝对偏差中位 0.54 % / 1.70 % / 1.27 %，20 副本中位的 90 % bootstrap 半宽 0.38 % / 1.34 % / 0.91 %（reference / -101 / -102）。0.3 % 低于这个半宽，只当效应量下限：单集 / 单副本不足 0.3 % 只作诊断，不单独下结论 | 本轮 `eval scenario --copies=20` 标定（**100ms 尺子 G1**；事件驱动尺子 G2 下未重标，这几个半宽只在 G1 内部有效），见 `artifacts/analysis/trace-noise.md` |
 | 单副本 R | 配对判决 `eval scenario --paired` 的中位 Δ 与符号同向；非配对的单次中位只作诊断，判决看三集合计的配对 Δ 与逐集劣化 | `eval scenario --paired` 现取 |
 | 端到端 | `--ai-run` 六阶段（本轮允许退化） | `test/AEAssist4.Simulator/AiRunCheck.cs` |
 | 结构 | `dotUptime ≥ 95 %`、`ControlViolations = 0` | `tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs` |

@@ -113,6 +113,13 @@ public sealed class WorldFramePump
     /// 另外用 <paramref name="stepMs"/> 给宿主一条"最迟多久必须再问策略一次"的决策栅格
     /// （策略只会在被问到时出手；没有世界事件的时段一样要给它机会）。世界本身不按栅格推进：
     /// 栅格只决定"下一次求值最晚在什么时候"，两者之间有事件时世界会先停在事件上。
+    /// <para>
+    /// 因此栅格的意义对两类量不同：**对连续量是软阈值**——GCD 剩余、资源、DoT 剩余这类读数
+    /// 最坏比事件时刻偏晚一格且只偏一侧；**对事件锚定的决策为零延迟**——GCD 就绪、
+    /// <c>InputQueueOpen</c>、DoT 跳伤、buff 到期、计划边界本身就是停点，策略在整点被问到。
+    /// 靠动作提交时刻与 buff 窗边界取数的读数（`first-use-offset`、`own-buff-align-share`）
+    /// 因此不受 `stepMs` 污染，不能把它们的变化归因于采样粒度。
+    /// </para>
     /// <paramref name="onStep"/> 收到"距上一个停点过了多少毫秒"，供按时间累加的读数使用。
     /// </summary>
     public bool RunEventDriven(
