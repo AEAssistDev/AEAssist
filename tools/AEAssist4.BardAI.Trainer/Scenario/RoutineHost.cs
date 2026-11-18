@@ -70,7 +70,7 @@ public sealed class RoutineHost : IRotationCallbackHost
     private readonly GreedyCandidate[] _buffer = new GreedyCandidate[GreedyCandidates.Capacity];
     private readonly Dictionary<uint, int> _castsByGameId = new();
     private readonly Dictionary<(uint GameId, ulong ObjectId), int> _hostileCasts = new();
-    private readonly BardScheduler _scheduler = new(Schedule, Parameters);
+    private readonly BardScheduler _scheduler;
 
     // 轴读数（诊断，不进判定）：跨帧峰值、战斗终点事件、爆发窗沿。
     private const int BurstEdgeCapacity = 8;
@@ -86,18 +86,34 @@ public sealed class RoutineHost : IRotationCallbackHost
     /// <param name="world">本场世界。</param>
     /// <param name="constraintProfile">三种约束作用的开关；null = 三档全开（生产行为）。</param>
     /// <param name="audit">决策面审计的落点；null = 不审计。</param>
+    /// <param name="plan">排班表；null = <see cref="SchedulePlan.Default"/>（生产排班）。</param>
+    /// <param name="parameters">两个排班容差；null = <see cref="BardPolicyParameters.Default"/>。</param>
     public RoutineHost(
         SimulatedCombatWorld world,
         BardConstraintProfile? constraintProfile = null,
-        BardDecisionAudit? audit = null)
+        BardDecisionAudit? audit = null,
+        SchedulePlan? plan = null,
+        BardPolicyParameters? parameters = null)
     {
         _world = world ?? throw new ArgumentNullException(nameof(world));
         _constraintProfile = constraintProfile ?? BardConstraintProfile.Default;
+        Plan = plan ?? SchedulePlan.Default;
+        Tuning = parameters ?? BardPolicyParameters.Default;
         Audit = audit;
+        _scheduler = new BardScheduler(Plan, Tuning);
         _constraintSource = new BardConstraintSource(new BardControl(), recovery: null, _scheduler);
         _kernel = new BardPlanningKernel(long.MaxValue, constraints: _constraints);
         Policy = new GreedyPolicy(_constraints, _constraintProfile);
     }
+
+    /// <summary>
+    /// 本场实际用的排班表。默认等于 <see cref="Schedule"/>（生产那份）；配对评估要换排班时从这里换，
+    /// 而不是改静态属性——静态属性是"生产默认"，一改就会把同一进程里的另一侧也带着变。
+    /// </summary>
+    public SchedulePlan Plan { get; }
+
+    /// <summary>本场实际用的两个排班容差；默认等于 <see cref="Parameters"/>。</summary>
+    public BardPolicyParameters Tuning { get; }
 
     /// <summary>
     /// 选择规则（**唯一的策略接缝**）：默认即时收益贪心。换实现不需要碰候选生成与约束面。

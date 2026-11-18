@@ -13,7 +13,7 @@
 - `Facts/` — 事件级保真度（`fidelity` 子命令与 runner）。
 - `Fflogs/` — FFLogs v2 网络通道与草稿；`ReferenceCadence` 是参考 GCD 中位数的唯一来源。
 - `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
-- `Scenario/` — 单副本重放链路：`eval scenario` 报告（schema `scenario-v1`）、`ScenarioRunner` 重放与 ratio、`RoutineHost` 宿主（`IPolicyProvider` 注入点，构造时装 `GreedyPolicy`，策略失败直接不决策），以及这条链专用的常量、确定性随机流、bootstrap 汇总、动作计数与动作 id 映射。
+- `Scenario/` — 单副本重放链路：`eval scenario` 报告（schema `scenario-v1`）、`ScenarioRunner` 重放与 ratio、`RoutineHost` 宿主（`IPolicyProvider` 注入点，构造时装 `GreedyPolicy`，策略失败直接不决策），以及这条链专用的常量、确定性随机流、bootstrap 汇总、动作计数与动作 id 映射。配对判决（`eval scenario --paired`，schema `paired-v1`）也在这里：`PolicyAssembly`（排班 + 两容差 + 候选扣留的指纹）、`PolicySnapshot`（快照与 `scenario-v1` 报告都能当基线）、`PairedHoldPolicy`（评估侧装饰器，扣留候选不改生产）、`PairedDelta`（逐副本 Δ + 符号检验）、`PairedScenarioCommand`。
 - 根目录 — `Program`（CLI 分发）、`TrainingWorld`、`BardEpisodeRunner`、`EpisodeScenario(s)`、`HandwrittenBardRotation`、`PolicyRotationHost`、`AoeHandling*` 与 `SingleTargetScope`。
 
 ## 新职业复用边界

@@ -1,4 +1,5 @@
 using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Ai.Planning;
@@ -45,6 +46,16 @@ public static class ScenarioRunner
     /// false = 不跑参考侧重放。只给「同一条 parse 上已经量过参考侧、现在只关心策略侧前缀」的
     /// 搜索重放用：省掉一半时间，代价是 <c>ReferencePotency = 0</c>、`Ratio`/`WindowRatio` 为 NaN。
     /// </param>
+    /// <param name="plan">
+    /// 本场排班表；null = 生产默认。配对评估靠它在同一进程里跑两套排班而不改静态属性
+    /// （静态属性一改，同一进程里的另一侧也跟着变，Δ 里就会混进"两边都换了"）。
+    /// </param>
+    /// <param name="parameters">本场两个排班容差；null = 生产默认。</param>
+    /// <param name="policyFactory">
+    /// 用宿主自己的策略构造一个装饰器（拿到 <see cref="RoutineHost.Policy"/> 与排班器）。
+    /// 非 null 时优先于 <paramref name="policy"/>：装饰器要包住宿主那份贪心才能保住它的约束集，
+    /// 在宿主之外 new 一个 <c>GreedyPolicy</c> 会丢掉 `PlanConstraintSet`。
+    /// </param>
     public static ScenarioReplicaReading Run(
         FflogsReferenceSequence parse,
         string set,
@@ -55,7 +66,10 @@ public static class ScenarioRunner
         BardDecisionAudit? audit = null,
         long? windowMs = null,
         long? advanceLimitMs = null,
-        bool includeReference = true)
+        bool includeReference = true,
+        SchedulePlan? plan = null,
+        BardPolicyParameters? parameters = null,
+        Func<RoutineHost, IPolicyProvider>? policyFactory = null)
     {
         ArgumentNullException.ThrowIfNull(parse);
         // 0 与负数不是"关掉前缀"，是写错了参数：静默退化成整场会让读数看着完全正常。
@@ -82,9 +96,13 @@ public static class ScenarioRunner
             world.SetDotTickPhase(scale.DotPhaseMs);
             world.DeclareProcScript(ProcScriptDeriver.Derive(parse.Actions));
             world.DeclareProcSeed(ScenarioConstants.ProcSeed);
-            var host = new RoutineHost(world, constraintProfile, audit);
+            var host = new RoutineHost(world, constraintProfile, audit, plan, parameters);
             if (policy is not null)
                 host.Policy = policy;
+            // 装饰器在宿主就位之后才构造（它要包住宿主自己那份策略），且优先于直接注入的策略：
+            // 两者都给时装饰器赢，因为它表达的是"在策略外面加一层"，不是"换一个策略"。
+            if (policyFactory is not null)
+                host.Policy = policyFactory(host);
             // **策略侧的轴**：世界拿到的是同一份轴（`world.SetSchedule`），但它只用来拦动作；
             // 策略那一侧的「接下来会发生什么」必须走这里，否则 `BardTimelineProjection` 在
             // `!HasFacts` 处早退、事件表恒空、爆发窗退回周期退化路径。

@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AEAssist.ACR.BardAI.Decision;
@@ -32,6 +30,12 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 /// `order`（搜索排序：关掉只是排序退化成纯收益）、`prune`（启发式裁剪：关掉应得到纯合法集）。
 /// 它存在是为了**归因**——某个动作零次时，能当场看出是哪一档拿掉了它，而不是靠读代码猜。
 /// </para>
+/// <para>
+/// 配对模式（`--paired=a,b` / `--baseline=` / `--snapshot-out=`）在同一个入口里转给
+/// <see cref="PairedScenarioCommand"/>：同一批 parse 上两侧各跑一次，报逐 parse 的 Δ 与符号检验。
+/// 它复用的正是本命令的脚手架——`--sets` / `--copies` / `--landscape` / `--window` /
+/// `--constraint-profile` 的语义完全相同，尺子也只解析一次（两侧共用），所以 Δ 里不会混进分母变化。
+/// </para>
 /// 退出码：参数错误 / 数据缺失 → 2；否则 0（读数写在报告里）。
 /// </summary>
 internal static class ScenarioEvalCommand
@@ -54,13 +58,23 @@ internal static class ScenarioEvalCommand
         string landscape;
         BardConstraintProfile profile;
         long? windowMs;
+        PairedPlan? paired = null;
         CliOptions options;
         // 集 → 尺子来源。在解析阶段就把轴读出来：映射缺失 / 轴文件读不到都属于参数错误（退出码 2），
         // 且绝不允许静默退回 free——尺子被悄悄换掉时读数看起来完全正常，那是最坏的一种错。
         var sources = new Dictionary<string, LandscapeSource>(StringComparer.Ordinal);
         try
         {
-            var split = SplitArgs(args, out sets, out copies, out landscape, out profile, out windowMs);
+            var split = SplitArgs(args, out sets, out copies, out landscape, out profile, out windowMs, out var pairedRequest);
+            // 配对模式的准备（读装配、指纹守卫、导出快照）放在 CliOptions 之前：
+            // 它不碰世界与数据，所以"两侧其实没换"这类错误能在加载任何 parse 之前报出来。
+            if (pairedRequest is not null)
+            {
+                paired = PairedScenarioCommand.Prepare(pairedRequest);
+                if (paired.SnapshotOnly)
+                    return 0;
+            }
+
             options = CliOptions.Parse(split);
             foreach (var set in sets)
                 sources[set] = LandscapeSource.Resolve(set, landscape);
@@ -84,6 +98,10 @@ internal static class ScenarioEvalCommand
         var outPath = RepositoryPath.Resolve(options.OutputPath, DefaultReportPath);
         Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
         var dataRoot = RepositoryPath.Resolve(ScenarioConstants.DataRoot);
+
+        // 配对模式到此才跑：装配与指纹都已确认，尺子也只解析了一次（两侧共用）。
+        if (paired is not null)
+            return PairedScenarioCommand.Execute(paired, sets, copies, sources, profile, windowMs);
 
         var summaries = new List<ScenarioSetSummary>();
         // 重放长度 vs 副本原长：只有逐副本相等，控制台才敢说「前缀只是统计侧过滤、没有截断」。
@@ -246,14 +264,16 @@ internal static class ScenarioEvalCommand
         return 0;
     }
 
-    // 拆分参数：--sets / --copies / --landscape / --constraint-profile / --window 由本命令处理，其余原序交给 CliOptions。
+    // 拆分参数：--sets / --copies / --landscape / --constraint-profile / --window 与配对开关由本命令处理，
+    // 其余原序交给 CliOptions（它只认自己那张表，未知开关一律拒）。
     private static string[] SplitArgs(
         string[] args,
         out string[] sets,
         out int copies,
         out string landscape,
         out BardConstraintProfile profile,
-        out long? windowMs)
+        out long? windowMs,
+        out PairedRequest? paired)
     {
         sets = [ScenarioConstants.HeldOutSet, .. ScenarioConstants.TrainSets];
         copies = 20;
@@ -261,6 +281,7 @@ internal static class ScenarioEvalCommand
         profile = BardConstraintProfile.Default;
         // null = 没请求前缀口径（整场就是尺子）；不写 0 或"整场时长"：那会让两种口径在报告里长得一样。
         windowMs = null;
+        paired = null;
         var remaining = new List<string>();
         foreach (var arg in args.Skip(2))
         {
@@ -299,12 +320,57 @@ internal static class ScenarioEvalCommand
             {
                 throw new ArgumentException("--window expects a positive number of milliseconds, e.g. --window=170000.");
             }
+            else if (arg.StartsWith("--paired=", StringComparison.Ordinal))
+            {
+                var text = arg["--paired=".Length..];
+                var sides = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (sides.Length != 2)
+                {
+                    throw new ArgumentException(
+                        $"--paired expects two comma-separated assembly files, got '{text}'. "
+                        + "Pass --paired=<baseline>,<candidate>; for a one-sided swap use --baseline=<file>.");
+                }
+
+                paired ??= new PairedRequest();
+                paired.BaselinePath = sides[0];
+                paired.CandidatePath = sides[1];
+            }
+            else if (arg.StartsWith("--baseline=", StringComparison.Ordinal))
+            {
+                var text = arg["--baseline=".Length..].Trim();
+                if (text.Length == 0)
+                    throw new ArgumentException("--baseline expects an assembly snapshot or a scenario-v1 report path.");
+                paired ??= new PairedRequest();
+                paired.BaselinePath = text;
+            }
+            else if (arg.StartsWith("--snapshot-out=", StringComparison.Ordinal))
+            {
+                var text = arg["--snapshot-out=".Length..].Trim();
+                if (text.Length == 0)
+                    throw new ArgumentException("--snapshot-out expects a path.");
+                paired ??= new PairedRequest();
+                paired.SnapshotPath = text;
+            }
+            else if (arg.StartsWith("--paired-out=", StringComparison.Ordinal))
+            {
+                var text = arg["--paired-out=".Length..].Trim();
+                if (text.Length == 0)
+                    throw new ArgumentException("--paired-out expects a path.");
+                paired ??= new PairedRequest();
+                paired.OutputPath = text;
+            }
+            else if (string.Equals(arg, "--paired-allow-same", StringComparison.Ordinal))
+            {
+                paired ??= new PairedRequest();
+                paired.AllowSame = true;
+            }
             else
             {
                 remaining.Add(arg);
             }
         }
 
+        paired?.Validate();
         return remaining.ToArray();
     }
 
@@ -446,40 +512,6 @@ internal static class ScenarioEvalCommand
         return string.Join(',', parts);
     }
 
-    // 一集的尺子来源：轴名、轴文件路径、文件内容哈希（SHA-256），以及非 free 时的轴本体。
-    // 属性名不叫 `File`：那会在 `Resolve` 里把 `System.IO.File` 遮住（同名静态类解析成实例属性）。
-    private sealed record LandscapeSource(string Name, FightSchedule? Schedule, string? AxisFile, string? Hash)
-    {
-        // 解析 `--landscape`：`free` → 旧口径；`auto` → 按 DefaultFightMap 从集名推 boss id；其余当 boss id。
-        // 映射缺失、文件读不到、文件 id 与名字不符都抛（调用方转成退出码 2），绝不静默退回 free。
-        public static LandscapeSource Resolve(string set, string landscape)
-        {
-            if (string.Equals(landscape, "free", StringComparison.Ordinal))
-                return new LandscapeSource("free", null, null, null);
-
-            var bossId = string.Equals(landscape, "auto", StringComparison.Ordinal) ? RequireMapping(set) : landscape;
-            var path = Path.Combine(TrainingWorld.SchedulesDirectory, bossId + ".json");
-            if (!File.Exists(path))
-                throw new ArgumentException($"fight schedule '{bossId}.json' not found under {TrainingWorld.SchedulesDirectory}.");
-            var bytes = File.ReadAllBytes(path);
-            var file = FightScheduleFile.Parse(Encoding.UTF8.GetString(bytes), path);
-            if (!string.Equals(file.Id, bossId, StringComparison.Ordinal))
-                throw new InvalidDataException($"fight schedule {path} declares id '{file.Id}', not '{bossId}'.");
-            return new LandscapeSource(bossId, file.Schedule, path, Convert.ToHexStringLower(SHA256.HashData(bytes)));
-        }
-
-        private static string RequireMapping(string set)
-        {
-            if (!BardThresholdsCalculator.DefaultFightMap.TryGetValue(set, out var bossId) || string.IsNullOrWhiteSpace(bossId))
-            {
-                throw new ArgumentException(
-                    $"--landscape=auto has no fight mapping for set '{set}'; pass --landscape=<boss-id> or --landscape=free explicitly.");
-            }
-
-            return bossId;
-        }
-    }
-
     // 按动作合并 held-out 各副本的施放次数与威力（策略 vs 参考），威力差按策略减参考。
     private static List<ScenarioActionRow> ActionTable(IReadOnlyList<ScenarioReplicaReading> replicas)
     {
@@ -512,7 +544,8 @@ internal static class ScenarioEvalCommand
     }
 
     // 读取某集的 parse，按 Rank 升序；文件缺失时返回空列表（调用方据此报错，不补数）。
-    private static List<FflogsReferenceSequence> LoadParses(string dataRoot, string set)
+    // internal：配对模式（`--paired`）必须与单侧读数读**同一份** parse，不能再写一份加载逻辑。
+    internal static List<FflogsReferenceSequence> LoadParses(string dataRoot, string set)
     {
         var path = Path.Combine(dataRoot, set, FflogsSequenceImporter.SequencesFileName);
         if (!File.Exists(path))

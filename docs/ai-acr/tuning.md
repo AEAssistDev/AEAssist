@@ -23,6 +23,10 @@
 # 单副本重放：无指挥基线臂，报告 schema scenario-v1
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --allow-research
 
+# 配对判决：同 parse 上跑两套装配，只换被判定的那一项，报告 schema paired-v1
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --allow-research `
+  --paired=artifacts/reports/scenario/base.json,artifacts/reports/scenario/cand.json --window=170000
+
 # 五条原则的 KPI 采样与门槛
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research
 ```
@@ -53,7 +57,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow
 | 门 | 判据 | 出处 |
 |---|---|---|
 | 显著性 / 效应量 | 同副本重跑逐位相同，噪声恒为 0；单副本对 20 副本中位的绝对偏差中位 0.54 % / 1.70 % / 1.27 %，20 副本中位的 90 % bootstrap 半宽 0.38 % / 1.34 % / 0.91 %（reference / -101 / -102）。0.3 % 低于这个半宽，只当效应量下限：单集 / 单副本不足 0.3 % 只作诊断，不单独下结论 | 本轮 `eval scenario --copies=20` 标定，见 `artifacts/analysis/trace-noise.md` |
-| 单副本 R | `eval scenario --allow-research` 的 held-out 中位 ≥ 基线；单集读数只作诊断，判决看三集合计与逐集劣化 | `eval scenario --allow-research` 现取 |
+| 单副本 R | 配对判决 `eval scenario --paired` 的中位 Δ 与符号同向；非配对的单次中位只作诊断，判决看三集合计的配对 Δ 与逐集劣化 | `eval scenario --paired` 现取 |
 | 端到端 | `--ai-run` 六阶段（本轮允许退化） | `test/AEAssist4.Simulator/AiRunCheck.cs` |
 | 结构 | `dotUptime ≥ 95 %`、`ControlViolations = 0` | `tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs` |
 | 安全层 | `death-recovery` 全格通过；DoT 断档事件 = 0；不看 aggregate | [recovery.md](recovery.md) |
@@ -61,12 +65,31 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow
 
 # 判定口径
 
-判定只看三集合计与逐集劣化上界，单副本 / 单集读数只作诊断。
+判定只看三集合计与逐集劣化上界，单副本 / 单集读数只作诊断。**判决必须配对**：同一批 parse 上分别跑基线与候选，取逐副本的 `Δ_i = R_cand(i) − R_base(i)`，判决看这些 Δ 的符号一致性与中位；两次独立跑的 level 中位相减不作判决依据。
 
 - **接受**：三集合计为正，且没有任一集劣化超过 0.3 %；机制能一句话说清（说清才收，说不清先查机制）。几个 bp 的真收益也收，0.3 % 不是「值不值得做」的闸门。
 - **拒绝**：三集合计为负，或任一集劣化超 0.3 % 且无解释。
 - **停止迭代**：不是「无 >0.3 % 收益」，而是「允许面内已无机制可讲」。
 - 0.3 % 只用于「单集 / 单副本声称变差 / 变好」的显著性判断；按本轮标定，它低于 20 副本中位半宽，所以这个判断在 -101 / -102 上偏保守——它会把真收益和噪声一起挡掉。要让几个 bp 的真收益可判，用同一批 parse 的逐副本配对差（同 `Rank` 前后相减）与符号一致性，不要拿两次 level 中位直接比。
+
+## 配对判决怎么读
+
+配对把副本之间的方差消掉：同一个 parse 上的两侧共用时长、轴、proc 脚本与排班，Δ 里只剩「被判定的那一项」。所以判决读的是 Δ，不是 level。
+
+```powershell
+# 导出一侧的装配快照（排班 + 两个容差 + 候选扣留），不跑重放
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --snapshot-out=artifacts/reports/scenario/base.json
+
+# 配对：同 seed / 同 parse / 同 profile / 同排班，只换被判定的那一项
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --allow-research `
+  --paired=artifacts/reports/scenario/base.json,artifacts/reports/scenario/cand.json `
+  --window=170000 --paired-out=artifacts/reports/scenario/paired.json
+```
+
+- `--paired=<基线>,<候选>` 两侧都是装配快照；`--baseline=<快照或 scenario-v1 报告>` 用「当前默认装配」当候选。两侧指纹相同直接退出 2——那说明被判定的那一项其实没换；`--paired-allow-same` 只用于自比验证确定性。
+- 每集输出逐 parse 的 Δ（比值与威力各一份；给了 `--window` 再加窗口口径两份），以及 `median / mean / min / max`、符号检验 `k/n` 与双侧精确 p。
+- 同一装配自比必须得到精确 0 差、`k = 0/n`（零差记作零，不算正也不算负）。拿不到这个，先查确定性（同副本身份）再读效应。
+- 非配对的单次读数只作诊断：它的 20 副本中位 90 % 半宽就是 0.38 % / 1.34 % / 0.91 %，几个 bp 的效应落在里面分不出来。
 
 ## 0.3 % 实测怎么读
 

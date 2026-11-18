@@ -182,6 +182,10 @@ internal static class Program
               eval scenario --allow-research [--sets=reference-102,...] [--copies=N]
                         [--landscape=auto|free|<boss-id>] [--window=<ms>]
                         held-out 中位 R ≥ 1.0；写 artifacts/reports/scenario/scenario-report.json。
+              eval scenario --paired=<baseline.json>,<candidate.json> [--window=<ms>] [--paired-out=<path>]
+                        [--baseline=<snapshot 或 scenario-v1 报告>] [--paired-allow-same]
+                        [--snapshot-out=<path>]（导出当前装配后退出）
+                        配对判决：同 parse 上跑两侧，逐副本取 Δ_i = R_cand(i) − R_base(i)；两侧指纹相同退 2。
               analyze deviation --allow-research [--set=reference,reference-101,reference-102]
                         [--landscape=auto|free|<boss-id>] [--max-points=N] [--max-candidates=N]
                         [--max-replays=N] [--prefix-ms=N] [--threads=N] [--out=path] [--md=path]
