@@ -1,7 +1,7 @@
 namespace AEAssist.ACR.BardAI.Policy;
 
 /// <summary>
-/// V1 策略的**排班面**：歌轴顺序与切点、爆发窗头的开关时点，全部是可替换的数据。
+/// V1 策略的**排班面**：歌轴顺序与切点、爆发窗头的开关时点、窗头未交齐前扣住哪些动作，全部是可替换的数据。
 ///
 /// <para>
 /// 这三首歌是一个每 120 秒转一圈的**有限三阶段周期**（45 × 3 = 135 秒 &gt; 120 秒），
@@ -10,7 +10,7 @@ namespace AEAssist.ACR.BardAI.Policy;
 /// </para>
 /// <para>
 /// 换掉整张表就是换一套策略：`BardPolicyOptions.Schedule` 收它，`BardScheduler` 只读它。
-/// 表空 = 这两件事都退回收益排序（歌靠 `BardSongValue.Delta`，零威力动作不交）。
+/// 表空 = 这三件事都退回收益排序（歌靠 `BardSongValue.Delta`，零威力动作不交，窗头扣留不扣）。
 /// </para>
 /// </summary>
 public sealed record SchedulePlan
@@ -49,7 +49,9 @@ public sealed record SchedulePlan
             new BurstHeadStep(25785, 1),
             new BurstHeadStep(107, 2)
         ],
-        ApexHold = new ApexHoldStep(16_496, 8_000, 12_000)
+        ApexHold = new ApexHoldStep(16_496, 8_000, 12_000),
+        // DoT 续期那一发押在窗头未交齐时，快照会早于团辅落地：扣到窗头四件都交出再续。
+        BurstHeadHold = [new BurstHeadHoldStep(3_560)]
     };
 
     /// <summary>空排班：歌与零威力动作都退回收益排序。</summary>
@@ -72,6 +74,21 @@ public sealed record SchedulePlan
     /// </para>
     /// </summary>
     public ApexHoldStep? ApexHold { get; init; }
+
+    /// <summary>
+    /// 窗头没交齐之前先扣住的动作（默认只有伶牙俐齿）：它们的收益要等窗头那几件落地才兑现。
+    ///
+    /// <para>
+    /// 伶牙俐齿给双 DoT 续期，并把这一发的伤害记成快照的"每跳基准"。窗头四件（猛者、战斗之声、
+    /// 光明神、纷乱箭）是分拍落地的：在它们交齐之前续期，快照记的是没有团辅的基准，
+    /// 之后每一跳都按低基准结算。扣到窗头交齐再续，DoT 段才落在增益之后。
+    /// </para>
+    /// <para>
+    /// 判据是"窗头这一次列了几件、已经交出几件"，与 <see cref="BurstHeadHoldStep"/> 的 id 一起构成
+    /// 唯一条件：没有窗（锚点为空）或窗头已交齐就立刻放行。空表 = 不扣。
+    /// </para>
+    /// </summary>
+    public IReadOnlyList<BurstHeadHoldStep> BurstHeadHold { get; init; } = [];
 }
 
 /// <summary>
@@ -103,3 +120,8 @@ public readonly record struct BurstHeadStep(uint ActionId, int GcdOffset);
 /// </para>
 /// </summary>
 public readonly record struct ApexHoldStep(uint ActionId, long RagingRemainingAtLeastMs, long RagingCooldownBelowMs);
+
+/// <summary>
+/// 窗头扣留的一件：动作 id。条件只有"窗头有没有交齐"，所以这里不带门槛数值。
+/// </summary>
+public readonly record struct BurstHeadHoldStep(uint ActionId);

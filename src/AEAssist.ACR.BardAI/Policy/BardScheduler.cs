@@ -260,6 +260,38 @@ public sealed class BardScheduler
         return 1;
     }
 
+    /// <summary>
+    /// 窗头还没交齐时被剔出候选域的动作（0 ~ <see cref="SchedulePlan.BurstHeadHold"/> 条）。
+    ///
+    /// <para>
+    /// 判据只有一条**排班事实**：这一圈有窗（锚点非空）且窗头还有没交出的件。窗头四件分拍落地，
+    /// 在它们交齐之前把 DoT 续期那一发打出去，快照会记成没吃到团辅的基准；扣到交齐再续才对。
+    /// 所以这条规则描述的是"什么时候值得等"，与 <see cref="CollectHeldApex"/> 同一性质，落在排班面。
+    /// </para>
+    /// </summary>
+    /// <param name="destination">写入目标；长度不足时只写前若干条。</param>
+    /// <returns>写入的条数（窗头已交齐或没有窗时为 0）。</returns>
+    public int CollectHeldBurstHead(Span<BardAction> destination)
+    {
+        if (destination.IsEmpty || _plan.BurstHeadHold.Count == 0)
+            return 0;
+
+        if (_burstAnchorMs == NeverMs || BurstStepIndex >= _plan.BurstHead.Count)
+            return 0;
+
+        var written = 0;
+        foreach (var step in _plan.BurstHeadHold)
+        {
+            if (written == destination.Length)
+                break;
+
+            if (BardActions.TryFindByCanonicalId(step.ActionId, out var action))
+                destination[written++] = action;
+        }
+
+        return written;
+    }
+
     // 歌分支：正在唱轴上的歌，且本首剩余量到了"提前量 + 织入余量"，就交出下一首（环形）。
     private bool TryDueSong(in PlannerState state, out ScheduledStep step)
     {

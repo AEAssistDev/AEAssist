@@ -41,11 +41,13 @@ public class ScheduleFingerprintTests
             BurstHead = [new BurstHeadStep(101, 1), .. SchedulePlan.Default.BurstHead.Skip(1)],
         };
         var apex = SchedulePlan.Default with { ApexHold = new ApexHoldStep(16_496, 9_000, 12_000) };
+        var headHoldRemoved = SchedulePlan.Default with { BurstHeadHold = [] };
         var empty = SchedulePlan.Empty;
 
         Assert.NotEqual(baseline, ScheduleFingerprint.Of(songLead, BardPolicyParameters.Default));
         Assert.NotEqual(baseline, ScheduleFingerprint.Of(burstOffset, BardPolicyParameters.Default));
         Assert.NotEqual(baseline, ScheduleFingerprint.Of(apex, BardPolicyParameters.Default));
+        Assert.NotEqual(baseline, ScheduleFingerprint.Of(headHoldRemoved, BardPolicyParameters.Default));
         Assert.NotEqual(baseline, ScheduleFingerprint.Of(empty, BardPolicyParameters.Default));
 
         var fasterCut = BardPolicyParameters.Default with { SongCutWeaveLeadMs = 900 };
@@ -93,6 +95,7 @@ public class ScheduleFingerprintTests
         Assert.Equal(3, lines.Count(line => line.StartsWith("song ", StringComparison.Ordinal)));
         Assert.Equal(4, lines.Count(line => line.StartsWith("burst ", StringComparison.Ordinal)));
         Assert.Equal(1, lines.Count(line => line.StartsWith("apex ", StringComparison.Ordinal)));
+        Assert.Equal(1, lines.Count(line => line.StartsWith("head-hold ", StringComparison.Ordinal)));
         Assert.Contains("song-cut-weave-lead 800\n", text, StringComparison.Ordinal);
         Assert.Contains("burst-step-skip-grace 5000\n", text, StringComparison.Ordinal);
     }

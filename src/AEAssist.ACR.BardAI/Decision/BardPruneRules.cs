@@ -11,8 +11,10 @@ namespace AEAssist.ACR.BardAI.Decision;
 ///
 /// <para>
 /// 这里只有裁定，没有名单：恢复期锁哪三件由 <see cref="BardRecoveryController.CollectHeldBurstSwitches"/>
-/// 回答，排班覆盖时剔哪些换歌由 <see cref="BardScheduler.CollectBlockedSongSwitches"/> 回答——
-/// 两处都是改造前那条手写过滤的**同一个实现**，本类只是把它搬到决策面的统一入口上，
+/// 回答，排班覆盖时剔哪些换歌、暂缓哪一件绝峰箭、窗头未交齐前扣住哪些动作分别由
+/// <see cref="BardScheduler.CollectBlockedSongSwitches"/>、<see cref="BardScheduler.CollectHeldApex"/>、
+/// <see cref="BardScheduler.CollectHeldBurstHead"/> 回答——三处都是改造前那条手写过滤的**同一个实现**，
+/// 本类只是把它搬到决策面的统一入口上，
 /// 于是"裁剪"这件事有唯一位置，也才可能在 <see cref="BardConstraintProfile"/> 里被整体关掉。
 /// </para>
 /// <para>
@@ -56,6 +58,9 @@ public static class BardPruneRules
 
             count = scheduler.CollectHeldApex(ragingRemainingMs, ragingCooldownMs, buffer);
             written += Note(buffer[..count], BardConstraintTag.ScheduledApexHold, ledger);
+
+            count = scheduler.CollectHeldBurstHead(buffer);
+            written += Note(buffer[..count], BardConstraintTag.ScheduledBurstHeadHold, ledger);
         }
 
         return written;

@@ -132,6 +132,7 @@ public class PairedScenarioTests
         Assert.Equal(PolicyAssembly.Default.ScheduleHash, loaded.ScheduleHash);
         Assert.Equal(PolicyAssembly.Default.Plan.BurstHead, loaded.Plan.BurstHead);
         Assert.Equal(PolicyAssembly.Default.Plan.SongAxis, loaded.Plan.SongAxis);
+        Assert.Equal(PolicyAssembly.Default.Plan.BurstHeadHold, loaded.Plan.BurstHeadHold);
         Assert.Equal(PolicyAssembly.Default.Parameters.SongCutWeaveLeadMs, loaded.Parameters.SongCutWeaveLeadMs);
         Assert.Equal(PolicyAssembly.Default.Parameters.BurstStepSkipGraceMs, loaded.Parameters.BurstStepSkipGraceMs);
         Assert.False(loaded.Hold.IsActive);

@@ -38,6 +38,9 @@ public enum BardConstraintTag : byte
     /// <summary>排班暂缓绝峰箭（猛者窗对齐；只能由排班不要让）。</summary>
     ScheduledApexHold = 8,
 
+    /// <summary>排班在爆发窗头交齐之前扣住的动作（DoT 续期要等增益落地）。</summary>
+    ScheduledBurstHeadHold = 9,
+
     /// <summary>标签个数（审计表的列数；不是合法标签）。</summary>
-    Count = 9,
+    Count = 10,
 }

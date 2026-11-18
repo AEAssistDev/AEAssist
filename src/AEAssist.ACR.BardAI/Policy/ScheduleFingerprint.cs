@@ -60,6 +60,9 @@ public static class ScheduleFingerprint
         builder.Append("song-cut-weave-lead ").Append(parameters.SongCutWeaveLeadMs).Append('\n');
         builder.Append("burst-step-skip-grace ").Append(parameters.BurstStepSkipGraceMs).Append('\n');
 
+        foreach (var step in plan.BurstHeadHold)
+            builder.Append("head-hold ").Append(step.ActionId).Append('\n');
+
         return builder.ToString();
     }
 }

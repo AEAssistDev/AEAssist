@@ -75,6 +75,11 @@ internal static class PolicySnapshot
                 writer.WriteNull("apexHold");
             }
 
+            writer.WriteStartArray("burstHeadHold");
+            foreach (var step in assembly.Plan.BurstHeadHold)
+                writer.WriteNumberValue(step.ActionId);
+            writer.WriteEndArray();
+
             writer.WriteEndObject();
 
             writer.WriteStartObject("parameters");
@@ -176,6 +181,19 @@ internal static class PolicySnapshot
                 (int)RequireNonNegative(RequireInt64(item, "gcdOffset", path), "gcdOffset", path)));
         }
 
+        var heldHead = new List<BurstHeadHoldStep>();
+        if (TryGet(planElement, "burstHeadHold", out var heldHeadElement) && heldHeadElement.ValueKind != JsonValueKind.Null)
+        {
+            if (heldHeadElement.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException($"'{path}': 'plan.burstHeadHold' must be an array.");
+            foreach (var item in heldHeadElement.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Number || !item.TryGetUInt32(out var actionId))
+                    throw new InvalidDataException($"'{path}': 'plan.burstHeadHold' must hold unsigned integers.");
+                heldHead.Add(new BurstHeadHoldStep(actionId));
+            }
+        }
+
         ApexHoldStep? apex = null;
         if (TryGet(planElement, "apexHold", out var apexElement) && apexElement.ValueKind != JsonValueKind.Null)
         {
@@ -225,7 +243,7 @@ internal static class PolicySnapshot
             hold = new HoldRule(actions, mode);
         }
 
-        var assembly = new PolicyAssembly(label, new SchedulePlan { SongAxis = songs, BurstHead = bursts, ApexHold = apex }, parameters, hold);
+        var assembly = new PolicyAssembly(label, new SchedulePlan { SongAxis = songs, BurstHead = bursts, ApexHold = apex, BurstHeadHold = heldHead }, parameters, hold);
 
         if (hold.IsActive && hold.Mode == HoldMode.BurstHead && bursts.Count == 0)
         {
