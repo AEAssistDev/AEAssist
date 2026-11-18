@@ -59,6 +59,7 @@ internal static class ScenarioEvalCommand
         BardConstraintProfile profile;
         long? windowMs;
         int? stepMs;
+        int threads;
         PairedPlan? paired = null;
         CliOptions options;
         // 集 → 尺子来源。在解析阶段就把轴读出来：映射缺失 / 轴文件读不到都属于参数错误（退出码 2），
@@ -67,7 +68,7 @@ internal static class ScenarioEvalCommand
         try
         {
             var split = SplitArgs(
-                args, out sets, out copies, out landscape, out profile, out windowMs, out stepMs, out var pairedRequest);
+                args, out sets, out copies, out landscape, out profile, out windowMs, out stepMs, out threads, out var pairedRequest);
             // 配对模式的准备（读装配、指纹守卫、导出快照）放在 CliOptions 之前：
             // 它不碰世界与数据，所以"两侧其实没换"这类错误能在加载任何 parse 之前报出来。
             if (pairedRequest is not null)
@@ -103,10 +104,13 @@ internal static class ScenarioEvalCommand
 
         // 配对模式到此才跑：装配与指纹都已确认，尺子也只解析了一次（两侧共用）。
         if (paired is not null)
-            return PairedScenarioCommand.Execute(paired, sets, copies, sources, profile, windowMs, stepMs);
+            return PairedScenarioCommand.Execute(paired, sets, copies, sources, profile, windowMs, stepMs, threads);
 
         var overallStamp = ScenarioTiming.Stamp();
-        PumpTiming.Enabled = ScenarioTiming.Enabled;
+        // 计时器是全局累加器（不是每副本一份），并行下会互相踩：并行时只留墙钟与 GC，阶段表按串行口径给。
+        PumpTiming.Enabled = ScenarioTiming.Enabled && threads == 1;
+        if (threads > 1)
+            Console.WriteLine($"scenario threads={threads}");
         var summaries = new List<ScenarioSetSummary>();
         // 重放长度 vs 副本原长：只有逐副本相等，控制台才敢说「前缀只是统计侧过滤、没有截断」。
         var lengthChecks = new Dictionary<string, (long ParseMs, long ReplayMs)>(StringComparer.Ordinal);
@@ -126,14 +130,20 @@ internal static class ScenarioEvalCommand
             var replicas = new List<ScenarioReplicaReading>();
             // 一集的审计：逐副本一份（各自记各自的选择），再累计进这一集的总表。
             var audit = new BardDecisionAudit();
-            foreach (var parse in parses.Take(copies))
+            var taken = parses.Take(copies).ToList();
+            var replicaAudits = new BardDecisionAudit[taken.Count];
+            // 副本之间没有共享状态，唯一被共享的是这张下标表：结果按下标写回，
+            // 汇总与控制台顺序与串行逐位相同（见 `ReplicaReplay`）。
+            var readings = ReplicaReplay.Run(taken.Count, threads, index =>
             {
+                var parse = taken[index];
                 // 参考相位与多目标落点逐 parse 从它自己的日志推：同一个集的不同副本，DoT 全局时钟的对齐点不同。
                 var scale = source.Schedule is null
                     ? freeScale
                     : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash);
                 var replicaAudit = new BardDecisionAudit();
-                var reading = ScenarioRunner.Run(
+                replicaAudits[index] = replicaAudit;
+                return ScenarioRunner.Run(
                     parse,
                     set,
                     landscape: scale,
@@ -141,10 +151,13 @@ internal static class ScenarioEvalCommand
                     audit: replicaAudit,
                     windowMs: windowMs,
                     stepMs: stepMs);
-                replicas.Add(reading);
+            });
+            for (var index = 0; index < readings.Length; index++)
+            {
+                replicas.Add(readings[index]);
                 var check = lengthChecks.GetValueOrDefault(set);
-                lengthChecks[set] = (check.ParseMs + parse.DurationMs, check.ReplayMs + reading.DurationMs);
-                audit.Add(replicaAudit);
+                lengthChecks[set] = (check.ParseMs + taken[index].DurationMs, check.ReplayMs + readings[index].DurationMs);
+                audit.Add(replicaAudits[index]);
             }
 
             var summarizeStamp = ScenarioTiming.Stamp();
@@ -287,11 +300,13 @@ internal static class ScenarioEvalCommand
         out BardConstraintProfile profile,
         out long? windowMs,
         out int? stepMs,
+        out int threads,
         out PairedRequest? paired)
     {
         sets = [ScenarioConstants.HeldOutSet, .. ScenarioConstants.TrainSets];
         copies = 20;
         stepMs = null;
+        threads = ReplicaReplay.DefaultThreads;
         landscape = "auto";
         profile = BardConstraintProfile.Default;
         // null = 没请求前缀口径（整场就是尺子）；不写 0 或"整场时长"：那会让两种口径在报告里长得一样。
@@ -322,6 +337,14 @@ internal static class ScenarioEvalCommand
             else if (string.Equals(arg, "--step-ms", StringComparison.Ordinal))
             {
                 throw new ArgumentException("--step-ms expects a positive number of milliseconds, e.g. --step-ms=10.");
+            }
+            else if (arg.StartsWith("--threads=", StringComparison.Ordinal))
+            {
+                threads = ReplicaReplay.Parse(arg["--threads=".Length..]);
+            }
+            else if (string.Equals(arg, "--threads", StringComparison.Ordinal))
+            {
+                throw new ArgumentException("--threads expects a positive integer, e.g. --threads=8 (1 = serial).");
             }
             else if (arg.StartsWith("--landscape=", StringComparison.Ordinal))
             {
