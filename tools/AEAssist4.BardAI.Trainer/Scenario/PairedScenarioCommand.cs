@@ -92,7 +92,8 @@ internal static class PairedScenarioCommand
         IReadOnlyDictionary<string, LandscapeSource> sources,
         BardConstraintProfile profile,
         long? windowMs,
-        int? stepMs = null)
+        int? stepMs = null,
+        int threads = 1)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(sets);
@@ -118,16 +119,21 @@ internal static class PairedScenarioCommand
 
                 var source = sources[set];
                 var freeScale = ScenarioLandscape.Free();
-                var rows = new List<PairedReplicaRow>();
-                foreach (var parse in parses.Take(copies))
+                var taken = parses.Take(copies).ToList();
+                // 配对的两臂仍是"同一 parse 上先后跑"：它们共用同一份 parse 对象（`Bind` 会就地回填落点），
+                // 并行只发生在 parse 与 parse 之间。行按下标写回，汇总顺序与串行逐位相同。
+                var rows = new List<PairedReplicaRow>(taken.Count);
+                var computed = ReplicaReplay.Run(taken.Count, threads, index =>
                 {
+                    var parse = taken[index];
                     var scale = source.Schedule is null
                         ? freeScale
                         : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash);
                     var baseline = RunOne(parse, set, scale, plan.Baseline, profile, windowMs, stepMs);
                     var candidate = RunOne(parse, set, scale, plan.Candidate, profile, windowMs, stepMs);
-                    rows.Add(Compare(set, parse, baseline, candidate));
-                }
+                    return Compare(set, parse, baseline, candidate);
+                });
+                rows.AddRange(computed);
 
                 var row = Summarize(set, copies, source, rows, windowMs);
                 setRows.Add(row);
