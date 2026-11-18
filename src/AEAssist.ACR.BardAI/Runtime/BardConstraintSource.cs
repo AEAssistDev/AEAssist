@@ -106,8 +106,30 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     /// <param name="song">当帧正在唱的歌（来自观测层，投影之前就能拿到）。</param>
     /// <param name="ragingRemainingMs">猛者剩余毫秒（观测层的自 buff 事实）。</param>
     /// <param name="ragingCooldownMs">猛者冷却剩余毫秒（观测层的动作事实）。</param>
-    public void ObservePrune(BardSong song, long ragingRemainingMs, long ragingCooldownMs) =>
-        BardPruneRules.Collect(_recovery, _scheduler, song, ragingRemainingMs, ragingCooldownMs, _ledger);
+    /// <param name="safetyForced">安全层这一拍判出的强制续期动作；裁剪不许盖过它（null = 不强制）。</param>
+    public void ObservePrune(
+        BardSong song,
+        long ragingRemainingMs,
+        long ragingCooldownMs,
+        BardAction? safetyForced = null)
+    {
+        BardPruneRules.Collect(
+            _recovery,
+            _scheduler,
+            song,
+            ragingRemainingMs,
+            ragingCooldownMs,
+            _ledger,
+            safetyForced,
+            out var exempted);
+        LastPruneExemptions = exempted;
+    }
+
+    /// <summary>
+    /// 上一次 <see cref="ObservePrune"/> 因安全层强制而放行的裁剪条数（诊断：扣留给安全层让了几次路）。
+    /// 恒 0 说明两道门从未撞上；每次命中都必须是"安全层要的那一发本来会被扣留"。
+    /// </summary>
+    public int LastPruneExemptions { get; private set; }
 
     /// <inheritdoc />
     public string SourceName => BardConstraintRoleMap.ControlSource;
@@ -129,7 +151,8 @@ public sealed class BardConstraintSource : IPlanConstraintSource
         || string.Equals(source, BanSource, StringComparison.Ordinal)
         || string.Equals(source, RecoveryDotSource, StringComparison.Ordinal)
         || string.Equals(source, BardConstraintRoleMap.RecoveryBurstHoldSource, StringComparison.Ordinal)
-        || string.Equals(source, BardConstraintRoleMap.ScheduledSongSwitchSource, StringComparison.Ordinal);
+        || string.Equals(source, BardConstraintRoleMap.ScheduledSongSwitchSource, StringComparison.Ordinal)
+        || string.Equals(source, BardConstraintRoleMap.ScheduledBurstHeadHoldSource, StringComparison.Ordinal);
 
     /// <summary>
     /// 每帧重建约束集的**唯一正确顺序**：贡献先落暂存集 → 保留别人的 → 一次原子替换。

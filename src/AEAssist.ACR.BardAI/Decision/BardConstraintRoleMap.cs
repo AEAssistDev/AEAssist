@@ -34,6 +34,9 @@ public static class BardConstraintRoleMap
     /// <summary>歌轴覆盖时的换歌裁剪。</summary>
     public const string ScheduledSongSwitchSource = "ai.bard: scheduled song switch (prune constraint)";
 
+    /// <summary>排班在爆发窗头交齐之前扣住的动作（队长是伶牙俐齿）。</summary>
+    public const string ScheduledBurstHeadHoldSource = "ai.bard: scheduled burst head hold (prune constraint)";
+
     /// <summary>这条来源属于哪一族；不认识的来源归 <see cref="BardConstraintTag.Other"/>。</summary>
     /// <param name="source">约束的来源串。</param>
     public static BardConstraintTag TagOf(string? source)
@@ -50,6 +53,8 @@ public static class BardConstraintRoleMap
             return BardConstraintTag.RecoveryBurstHold;
         if (string.Equals(source, ScheduledSongSwitchSource, StringComparison.Ordinal))
             return BardConstraintTag.ScheduledSongSwitch;
+        if (string.Equals(source, ScheduledBurstHeadHoldSource, StringComparison.Ordinal))
+            return BardConstraintTag.ScheduledBurstHeadHold;
         return string.IsNullOrEmpty(source) ? BardConstraintTag.None : BardConstraintTag.Other;
     }
 
@@ -60,6 +65,7 @@ public static class BardConstraintRoleMap
         BardConstraintTag.None => BardConstraintRole.None,
         BardConstraintTag.RecoveryBurstHold => BardConstraintRole.HeuristicPrune,
         BardConstraintTag.ScheduledSongSwitch => BardConstraintRole.HeuristicPrune,
+        BardConstraintTag.ScheduledBurstHeadHold => BardConstraintRole.HeuristicPrune,
         _ => BardConstraintRole.HardFilter,
     };
 
@@ -69,6 +75,7 @@ public static class BardConstraintRoleMap
     {
         BardConstraintTag.RecoveryBurstHold => RecoveryBurstHoldSource,
         BardConstraintTag.ScheduledSongSwitch => ScheduledSongSwitchSource,
+        BardConstraintTag.ScheduledBurstHeadHold => ScheduledBurstHeadHoldSource,
         _ => null,
     };
 }

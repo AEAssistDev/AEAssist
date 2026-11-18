@@ -75,12 +75,70 @@ public class BardSchedulerBurstHeadHoldTests
         var ledger = new BardConstraintLedger();
         var ironJaws = (int)BardActions.Of(BardAction.IronJaws).CanonicalId;
 
-        BardPruneRules.Collect(null, scheduler, BardSong.WanderersMinuet, 0, 0, ledger);
+        BardPruneRules.Collect(null, scheduler, BardSong.WanderersMinuet, 0, 0, ledger, safetyForced: null, out _);
 
         // 归因要分得开：这一条属于"窗头扣留"，不是恢复期、不是换歌、也不是绝峰箭暂缓。
         Assert.True(ledger.TryMatch(ironJaws, out var tag));
         Assert.Equal(BardConstraintTag.ScheduledBurstHeadHold, tag);
         Assert.Equal(1, ledger.CountOf(BardConstraintTag.ScheduledBurstHeadHold));
+    }
+
+    // 安全层这一拍要伶牙俐齿时，扣留不许把它登记进ledger。
+    //
+    // 两道门对同一发动作给出相反结论：扣留说"等窗头交齐再续"，安全层说"再晚就断"。
+    // 后者是硬事实，必须赢——否则候选门会把它剔出域，而安全层的改判只在域里找它，
+    // 找不到就静默退回收益排序（B1：reference 集 3/20 副本 dot-uptime 掉到 0.95 以下）。
+    [Fact]
+    public void TheSafetyLayerReleasesTheHoldForTheActionItWants()
+    {
+        var scheduler = OpenWindow();
+        var ledger = new BardConstraintLedger();
+        var ironJaws = (int)BardActions.Of(BardAction.IronJaws).CanonicalId;
+
+        // 基线：没有安全层判决时，扣留把伶牙俐齿登记进去。
+        var baseline = BardPruneRules.Collect(
+            null, scheduler, BardSong.WanderersMinuet, 0, 0, ledger, safetyForced: null, out var noExemption);
+        Assert.Equal(0, noExemption);
+        Assert.True(ledger.TryMatch(ironJaws, out _));
+
+        // 安全层要它：同一条扣留不再登记，且正好少一条。
+        var written = BardPruneRules.Collect(
+            null,
+            scheduler,
+            BardSong.WanderersMinuet,
+            0,
+            0,
+            ledger,
+            safetyForced: BardAction.IronJaws,
+            out var exempted);
+
+        Assert.Equal(1, exempted);
+        Assert.Equal(baseline - 1, written);
+        Assert.False(ledger.TryMatch(ironJaws, out _));
+    }
+
+    // 豁免按动作判，不是按"安全层有判决"整批放行：安全层要的是单补某一条时，
+    // 扣留里的伶牙俐齿照样要被裁掉——否则豁免面太大，等于把这次收益让回给安全层。
+    [Fact]
+    public void AnUnrelatedSafetyForceLeavesTheHoldAlone()
+    {
+        var scheduler = OpenWindow();
+        var ledger = new BardConstraintLedger();
+        var ironJaws = (int)BardActions.Of(BardAction.IronJaws).CanonicalId;
+
+        BardPruneRules.Collect(
+            null,
+            scheduler,
+            BardSong.WanderersMinuet,
+            0,
+            0,
+            ledger,
+            safetyForced: BardAction.CausticBite,
+            out var exempted);
+
+        Assert.Equal(0, exempted);
+        Assert.True(ledger.TryMatch(ironJaws, out var tag));
+        Assert.Equal(BardConstraintTag.ScheduledBurstHeadHold, tag);
     }
 
     private static BardScheduler OpenWindow()

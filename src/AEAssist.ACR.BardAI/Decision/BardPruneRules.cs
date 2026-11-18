@@ -32,45 +32,66 @@ public static class BardPruneRules
     /// <param name="ragingRemainingMs">猛者剩余毫秒；0 = 没开。</param>
     /// <param name="ragingCooldownMs">猛者冷却剩余毫秒；0 = 已就绪。</param>
     /// <param name="ledger">裁剪 ledger。</param>
+    /// <param name="safetyForced">安全层这一拍判出的强制续期动作；null = 安全层不强制。</param>
+    /// <param name="exempted">因安全层强制而放行的条数（诊断：扣留给安全层让了几次路）。</param>
     public static int Collect(
         BardRecoveryController? recovery,
         BardScheduler? scheduler,
         BardSong song,
         long ragingRemainingMs,
         long ragingCooldownMs,
-        BardConstraintLedger ledger)
+        BardConstraintLedger ledger,
+        BardAction? safetyForced,
+        out int exempted)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         ledger.Clear();
+        exempted = 0;
 
         Span<BardAction> buffer = stackalloc BardAction[BardConstraintLedger.Capacity];
         var written = 0;
         if (recovery is not null)
         {
             var count = recovery.CollectHeldBurstSwitches(buffer);
-            written += Note(buffer[..count], BardConstraintTag.RecoveryBurstHold, ledger);
+            written += Note(buffer[..count], BardConstraintTag.RecoveryBurstHold, ledger, safetyForced, ref exempted);
         }
 
         if (scheduler is not null)
         {
             var count = scheduler.CollectBlockedSongSwitches(song, buffer);
-            written += Note(buffer[..count], BardConstraintTag.ScheduledSongSwitch, ledger);
+            written += Note(buffer[..count], BardConstraintTag.ScheduledSongSwitch, ledger, safetyForced, ref exempted);
 
             count = scheduler.CollectHeldApex(ragingRemainingMs, ragingCooldownMs, buffer);
-            written += Note(buffer[..count], BardConstraintTag.ScheduledApexHold, ledger);
+            written += Note(buffer[..count], BardConstraintTag.ScheduledApexHold, ledger, safetyForced, ref exempted);
 
             count = scheduler.CollectHeldBurstHead(buffer);
-            written += Note(buffer[..count], BardConstraintTag.ScheduledBurstHeadHold, ledger);
+            written += Note(buffer[..count], BardConstraintTag.ScheduledBurstHeadHold, ledger, safetyForced, ref exempted);
         }
 
         return written;
     }
 
-    private static int Note(ReadOnlySpan<BardAction> actions, BardConstraintTag tag, BardConstraintLedger ledger)
+    // 登记一族裁剪；**安全层要的那一发不登记**。
+    //
+    // 裁剪是"这一帧还不该轮到它"的启发式判断，安全层是"这一帧再不续就断了"的硬事实：
+    // 两者对同一发动作给出相反结论时，后者赢。否则那一发会被候选门剔出域，
+    // 而安全层的改判又只在域里找它——找不到就静默退回收益排序，DoT 断掉却没有任何读数。
+    private static int Note(
+        ReadOnlySpan<BardAction> actions,
+        BardConstraintTag tag,
+        BardConstraintLedger ledger,
+        BardAction? safetyForced,
+        ref int exempted)
     {
         var written = 0;
         foreach (var action in actions)
         {
+            if (safetyForced == action)
+            {
+                exempted++;
+                continue;
+            }
+
             if (ledger.Add((int)BardActions.Of(action).CanonicalId, tag))
                 written++;
         }

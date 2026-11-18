@@ -48,7 +48,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow
 | `iron_jaws_safety`（`IronJawsSafetyMs`） | 2 000 ms | 用户 0–5 秒，步长 0.5 | 用少量确定性收益换尾部保护：DoT 快断档 / 爆发窗最后一刻快照将掉时，机器 / 网络 / 诗心加速的意外会让「按算术还来得及」变成真机断档；按 Selection 调它会把默认值推向 0 |
 
 - 定义：`BardSafetyPolicy.DefaultIronJawsSafetyMs`、`BardAiSettings` 的 `iron_jaws_safety` 控件（0–5 秒、步长 0.5）；秒数 → 毫秒的夹取在 `BardSafetyPolicy.ClampSafetyMs`。
-- 生效方式：**改判**。`BardResolver.ForcedRefresh` 命中时直接把选择换成判据指定的动作并计 `IronJawsOverrides`；候选域里没有它时（禁 DoT / DoT 黑名单）这条自然失效。
+- 生效方式：**改判**。`BardResolver.ForcedRefresh` 命中时直接把选择换成判据指定的动作并计 `IronJawsOverrides`；候选域里没有它时（禁 DoT / DoT 黑名单）这条自然失效。窗头扣留会让路：安全层这一拍判出强制续期时，扣留对那一件不生效（判据仍只在 `BardSafetyPolicy`，`BardPruneRules` 放行、`BardConstraintSource.LastPruneExemptions` 计数），所以不会出现「安全层要它、它却被扣在域外」。
 - 验收：不看 aggregate；看 `death-recovery` 全格、`dotUptime` 下限与断档计数。
 - 口径：调大 = 更保守，代价是少量期望伤害。
 

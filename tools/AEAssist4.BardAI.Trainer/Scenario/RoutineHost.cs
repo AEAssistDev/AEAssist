@@ -82,6 +82,15 @@ public sealed class RoutineHost : IRotationCallbackHost
     private BardConstraintScope _scope;
     private long _projectedAtMs = long.MinValue;
 
+    // 伶牙俐齿安全冗余：取生产默认值（`BardSafetyPolicy.DefaultIronJawsSafetyMs`）。
+    // 场景宿主跑的是生产那条决策面，安全层是那条决策面上的**一条规则**而不是一个可选装饰；
+    // 不接它，扣留把安全续期剔出域之后就没有任何东西能把那一发要回来——读数会看到 DoT 掉、
+    // 而且看不到是谁弄掉的（这正是验收里 B1 在训练器上被漏判的原因）。
+    private const long IronJawsSafetyMs = BardSafetyPolicy.DefaultIronJawsSafetyMs;
+
+    // 本帧安全层的强制续期动作（null = 不强制）：与生产同一个判据、同样每帧只算一次。
+    private BardAction? _forcedRefresh;
+
     /// <summary>构造：world 为本场世界。</summary>
     /// <param name="world">本场世界。</param>
     /// <param name="constraintProfile">三种约束作用的开关；null = 三档全开（生产行为）。</param>
@@ -219,6 +228,12 @@ public sealed class RoutineHost : IRotationCallbackHost
     /// <summary>投影报出的缺口种类数（每帧取本帧的 <see cref="BardStateProjector.ProjectionGaps"/> 计数）。</summary>
     public int ProjectionGapKinds { get; private set; }
 
+    /// <summary>GCD 车道被安全层改判成续期动作的次数（诊断：安全层在这里真的生效过几次）。</summary>
+    public int ForcedRefreshes { get; private set; }
+
+    /// <summary>因安全层强制续期而把窗头扣留让开的条数（诊断：两道门撞上过几次）。</summary>
+    public int SafetyHoldExemptions { get; private set; }
+
     /// <summary>按游戏动作 id 统计的提交次数（只含提交给宿主的动作）。</summary>
     public IReadOnlyDictionary<uint, int> CastsByGameId => _castsByGameId;
 
@@ -270,6 +285,21 @@ public sealed class RoutineHost : IRotationCallbackHost
         }
 
         var count = GreedyCandidates.Collect(_kernel, in state, lane, in _scope, _buffer, out _);
+
+        // **DoT 续期安全层**：与生产同一个判据与同一个域内查找（`BardSafetyPolicy`），只在 GCD 车道改判。
+        // 它只在那一发真的进了域时才生效——玩家禁了 DoT、或目标不可打时照常走策略，
+        // 与生产按 `IndexOf` 返回 -1 时退回收益排序是同一个行为。
+        if (lane is PlanActionKind.Gcd && _forcedRefresh is { } forcedAction)
+        {
+            var forcedIndex = BardSafetyPolicy.IndexOf(_buffer.AsSpan(0, count), forcedAction);
+            if (forcedIndex >= 0)
+            {
+                ForcedRefreshes++;
+                Audit?.NoteSelected(forcedAction, forced: true);
+                return Submit(forcedAction, _buffer[forcedIndex].Action.Target, lane);
+            }
+        }
+
         if (!Policy.TrySelect(in state, _buffer.AsSpan(0, count), lane, default, out var choice))
         {
             NoneChoices++;
@@ -315,6 +345,13 @@ public sealed class RoutineHost : IRotationCallbackHost
     {
         _observation.Refresh(frame);
         var now = _observation.State.NowMs;
+
+        // 安全层判决与生产同一处、同一判据：**先于裁剪**算，扣留据此让开。
+        var safetyState = _observation.State;
+        _forcedRefresh = BardSafetyPolicy.TryGetForcedRefresh(in safetyState, IronJawsSafetyMs, out var forced)
+            ? forced
+            : null;
+
         if (now == _projectedAtMs)
             return _state;
 
@@ -333,7 +370,9 @@ public sealed class RoutineHost : IRotationCallbackHost
         _constraintSource.ObservePrune(
             _observation.State.Song,
             _observation.State.RagingRemainingMs,
-            (long)_observation.View(BardAction.RagingStrikes).CooldownRemainingMs);
+            (long)_observation.View(BardAction.RagingStrikes).CooldownRemainingMs,
+            _forcedRefresh);
+        SafetyHoldExemptions = _constraintSource.LastPruneExemptions;
         _constraintSource.ContributeMerged(now, _constraints, _scratch, out _);
         _scope = new BardConstraintScope(_constraints, _constraintSource.Ledger, _constraintProfile, Audit);
 

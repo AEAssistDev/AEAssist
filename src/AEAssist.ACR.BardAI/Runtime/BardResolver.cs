@@ -126,6 +126,11 @@ public sealed class BardResolver
     // 用 -1 当"还没同步过"的哨兵，0 是合法值（= 关掉这条强制）。
     private long _ironJawsSafetyMs = -1;
 
+    // 本帧安全层的强制续期动作（null = 这一拍不强制）。**每帧只算一次**：
+    // 裁剪的豁免（`ObservePrune`）与 GCD 车道的改判（`ResolveGcd`）读同一个值，
+    // 否则会出现"扣留以为安全层不要、安全层以为扣留会放"的静默丢弃。
+    private BardAction? _forcedRefresh;
+
     // 防御类硬性规则的血量阈值（百分比）：首帧取配置，之后每帧跟随玩家设置项。
     // 用 -1 当"还没同步过"的哨兵，0 是合法值（= 关掉这条规则）。
     private int _defensiveHpPercent = -1;
@@ -269,6 +274,17 @@ public sealed class BardResolver
     /// <summary>最近一次因伶牙俐齿安全冗余而改判的次数（诊断：安全层真的生效过几次）。</summary>
     public int IronJawsOverrides { get; private set; }
 
+    /// <summary>
+    /// 最近一次因安全层强制续期、把窗头扣留让开的条数（诊断：两道门撞上过几次）。
+    ///
+    /// <para>
+    /// 它与 <see cref="IronJawsOverrides"/> 一起读才说明问题：豁免发生而改判没发生，
+    /// 说明安全层要的那一发因为别的原因（玩家禁了 DoT、目标不可打）进不了域；
+    /// 豁免恒 0 而改判发生，说明扣留从来没盖住安全层（或者扣留没生效）。
+    /// </para>
+    /// </summary>
+    public int SafetyHoldExemptions { get; private set; }
+
     /// <summary>当前生效的伶牙俐齿安全冗余（毫秒）；0 = 关掉这条强制。</summary>
     public long IronJawsSafetyMs => _ironJawsSafetyMs < 0 ? 0 : _ironJawsSafetyMs;
 
@@ -299,6 +315,7 @@ public sealed class BardResolver
         _state = default;
         _pendingSubmission = null;
         _ironJawsSafetyMs = -1;
+        _forcedRefresh = null;
         _defensiveHpPercent = -1;
         _openerTargetBurstGcd = -1;
         _openerGate = BardOpenerGate.None;
@@ -330,22 +347,16 @@ public sealed class BardResolver
         if (TargetSelection.Collect(frame, admitted) == 0)
             return ResolverResult.NoDecision;
 
-        // **安全门先判、再建候选域**（用户 m00247 Q3=(a)）：判据本身读世界的 DoT 剩余与 buff，
-        // 所以在这里落地成局部值；传递它比让候选域自己重算一遍更不容易分叉（CS8156：属性不能按 in 传）。
-        var safetyState = _observation.State;
-
-        // 分成两句：短路 `&&` 会让 `out` 变量在安全层关掉时未赋值（CS0165）。
-        var hasForcedRefresh = BardSafetyPolicy.TryGetForcedRefresh(
-            in safetyState, _ironJawsSafetyMs, out var forcedRefreshAction);
-        var mustRefresh = _ironJawsSafetyMs > 0 && hasForcedRefresh;
-
+        // 安全门的判决在 `Refresh` 里已经算过一次（裁剪的豁免读的是同一个值），这里只取用，
+        // 不重算：重算就有两处判据，而两处判据分歧时的表现正是"静默丢一次续期"。
         var count = GreedyCandidates.Collect(
             _kernel, in _state, PlanActionKind.Gcd, in _scope, _candidates, out _);
         LastCandidateCount = count;
 
         // **DoT 续期安全层**：某条 DoT 快断时这一格改判续期动作，不让即时收益投票。
         // 判据与"改判成哪一个"都在 `BardSafetyPolicy.TryGetForcedRefresh`（用户设置驱动、不训练）。
-        var forced = mustRefresh ? ForcedRefresh(count, forcedRefreshAction) : -1;
+        // 扣留不再能把它挡在域外：`BardPruneRules` 收到同一个 `_forcedRefresh` 时不会登记那一发。
+        var forced = _forcedRefresh is { } forcedAction ? BardSafetyPolicy.IndexOf(_candidates.AsSpan(0, count), forcedAction) : -1;
         GreedyCandidate chosen;
         if (forced >= 0)
         {
@@ -506,25 +517,8 @@ public sealed class BardResolver
     // 所以"哪三件算爆发开关""哪些动作算换歌"依旧只有一处答案；
     // 但它们现在可以被 `BardConstraintProfile.HeuristicPrune` 整体关掉，而不再是一段无法证伪的 if。
 
-    // DoT 续期安全层命中时返回被改判的动作在候选里的下标；不命中或这一格没有它返回 -1。
-    //
-    // 判据与动作用同一个方法在**建域之前**算好（`TryGetForcedRefresh`），这一侧只负责在域里挑出它。
-    // 两处用同一个值，所以不会出现"域里放行了、这里又判成不需要"的静默半套。
-    private int ForcedRefresh(int count, BardAction action)
-    {
-        if (_ironJawsSafetyMs <= 0)
-            return -1;
-
-        for (var index = 0; index < count; index++)
-        {
-            if (_candidates[index].Catalog == action)
-                return index;
-        }
-
-        // 玩家禁掉 DoT、或目标不可打时这条强制不许硬来：`IsLegal` 已经把续期动作挡在候选域外，
-        // 这里返回 -1 让它走正常的收益选择。
-        return -1;
-    }
+    // DoT 续期安全层的域内查找：`BardSafetyPolicy.IndexOf` 是唯一实现（两个宿主共用），
+    // 这里不再留一份循环——两份循环就是两份"域里有没有它"的答案，而那正是 B1 的形态。
 
     // 防御硬性规则命中时返回它在候选里的下标；不命中、规则关掉或这一格没有那件动作返回 -1。
     //
@@ -668,6 +662,13 @@ public sealed class BardResolver
         _memory.ProjectDotSnapshots(frame, _observation);
         var state = _observation.State;
 
+        // **安全层判决在这一帧只算一次**，且必须早于裁剪：窗头扣留要知道"安全层这一拍是不是非要续期"，
+        // 命中就让开（`BardPruneRules` 不登记那一发）。判据本身仍只有 `BardSafetyPolicy` 一份实现。
+        _forcedRefresh = _ironJawsSafetyMs > 0
+                         && BardSafetyPolicy.TryGetForcedRefresh(in state, _ironJawsSafetyMs, out var forced)
+            ? forced
+            : null;
+
         // **启发式裁剪先算**：ledger按当帧在场的那首歌判（此刻还没有当帧的 `PlannerState`——投影在重建之后，
         // 而观测层已经给出了当帧的歌），紧接着重建约束集把同一批事实镜像成软禁令，两处读同一个答案。
         // 这一段**不能**放进下面的 `if (_constraints is { })`：ledger是门上裁剪的唯一依据，
@@ -675,8 +676,10 @@ public sealed class BardResolver
         _constraintSource.ObservePrune(
             state.Song,
             state.RagingRemainingMs,
-            (long)_observation.View(BardAction.RagingStrikes).CooldownRemainingMs);
+            (long)_observation.View(BardAction.RagingStrikes).CooldownRemainingMs,
+            _forcedRefresh);
         RecoveryVetoes = _constraintSource.Ledger.CountOf(BardConstraintTag.RecoveryBurstHold);
+        SafetyHoldExemptions = _constraintSource.LastPruneExemptions;
 
         if (_constraints is { } constraintSet)
         {

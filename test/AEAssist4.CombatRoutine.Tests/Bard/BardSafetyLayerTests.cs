@@ -1,4 +1,5 @@
 using AEAssist.ACR.BardAI;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -183,6 +184,62 @@ public sealed class BardSafetyLayerTests
         Assert.Equal(ResolverOutcome.Execute, Resolve(open.Resolver, Frame(nowMs: 9_500), PlanActionKind.Ogcd).Outcome);
     }
 
+    // ── 窗头扣留 × 安全层 ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// 窗头扣留中、两条 DoT 同处合并窗、安全层要伶牙俐齿：最终交出的**仍是伶牙俐齿**，且带 forced 标记。
+    ///
+    /// <para>
+    /// 这是 B1 的组合条件：扣留（窗头未交齐）与安全层（两条 DoT 都进了合并窗）对同一发给出相反结论。
+    /// 修好之前，扣留在候选门上把伶牙俐齿剔掉，安全层在剔完的域里找不到它就静默退回收益排序——
+    /// DoT 断掉、`IronJawsOverrides` 不涨、审计里没有任何一行能指出是谁弄丢的。
+    /// </para>
+    /// <para>
+    /// 反向对照把安全冗余关掉（0）：同样的两帧里扣留必须重新生效（那一发不在域里，改判计数为 0），
+    /// 否则"扣留根本没扣"也能让前一句通过。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheBurstHeadHoldCannotSwallowTheSafetyRefresh()
+    {
+        var audit = new BardDecisionAudit();
+        var resolver = NewResolver(audit: audit, schedule: SchedulePlan.Default);
+        var timeline = BurstWindowTimeline();
+
+        // ① 窗刚开：排班在这一帧落窗头锚点（扣留从下一帧起才有条件），两条 DoT 都还早。
+        Resolve(resolver, BuildFrame(3_000, BardSong.None, 30_000, 31_000, 2), PlanActionKind.Gcd, timeline: timeline);
+        Assert.Equal(0, resolver.SafetyHoldExemptions);
+
+        // ② 窗头未交齐 + 两条 DoT 落到合并窗（1 秒 / 5 秒）+ 安全层要伶牙俐齿。
+        Assert.Equal(
+            ResolverOutcome.Execute,
+            Resolve(resolver, BuildFrame(5_500, BardSong.None, 1_000, 5_000, 2), PlanActionKind.Gcd, timeline: timeline).Outcome);
+        Assert.Equal(BardAction.IronJaws, resolver.LastGcd);
+        Assert.Equal(1, resolver.IronJawsOverrides);
+        Assert.Equal(1, resolver.SafetyHoldExemptions);
+        Assert.Equal(1, audit.Forced(BardAction.IronJaws));
+
+        Assert.Equal(0, audit.RejectedByTag(BardAction.IronJaws, BardConstraintTag.ScheduledBurstHeadHold));
+
+        // 反向对照：同一组合、只把安全冗余关掉——扣留重新生效（那一发被"窗头扣留"拒出域），
+        // 改判无从发生。这一条同时钉住"扣留本身没被这次修改取消"。
+        var offAudit = new BardDecisionAudit();
+        var off = NewResolver(audit: offAudit, schedule: SchedulePlan.Default);
+
+        // 冗余只在首帧取配置快照（之后跟随设置项），所以两帧都要传 0，否则第二帧仍是默认的 2 秒。
+        Resolve(off, BuildFrame(3_000, BardSong.None, 30_000, 31_000, 2), PlanActionKind.Gcd, ironJawsSafetyMs: 0, timeline: timeline);
+        Resolve(off, BuildFrame(5_500, BardSong.None, 1_000, 5_000, 2), PlanActionKind.Gcd, ironJawsSafetyMs: 0, timeline: timeline);
+        Assert.Equal(0, off.IronJawsOverrides);
+        Assert.Equal(0, off.SafetyHoldExemptions);
+        Assert.True(
+            offAudit.RejectedByTag(BardAction.IronJaws, BardConstraintTag.ScheduledBurstHeadHold) > 0,
+            "without the safety verdict the hold must reject IronJaws from the domain");
+    }
+
+    // 声明了 Allowed 爆发时段的轴：窗头锚点由它的上升沿落下（`BardScheduler.Observe`），扣留因此有条件。
+    private static BardTimeline BurstWindowTimeline() =>
+        new([], burstWindows: [new TimelineBurstWindow(0, 60_000, TimelineBurstMode.Allowed)]);
+
     // ── 夹具 ────────────────────────────────────────────────────────────────
 
     private static bool IsBurstSwitch(BardAction action) =>
@@ -190,14 +247,18 @@ public sealed class BardSafetyLayerTests
 
     private static BardResolver NewResolver(
         BardControl? control = null,
-        BardRecoveryController? recovery = null) =>
+        BardRecoveryController? recovery = null,
+        BardDecisionAudit? audit = null,
+        SchedulePlan? schedule = null) =>
         new(
             new BardObservation(),
             control ?? new BardControl(),
             new BardSessionMemory(),
             recovery ?? new BardRecoveryController(),
             new BardDiagnostics(),
-            new PlanConstraintSet());
+            new PlanConstraintSet(),
+            schedule: schedule,
+            audit: audit);
 
     private static ResolverResult Resolve(
         BardResolver resolver,

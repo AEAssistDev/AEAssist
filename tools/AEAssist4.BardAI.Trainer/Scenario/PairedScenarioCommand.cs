@@ -404,9 +404,11 @@ internal static class PairedScenarioCommand
         BardConstraintProfile profile,
         long? windowMs)
     {
+        // 三集用的轴文件不同时写 auto：每集按 DefaultFightMap 自己推 boss id。
+        // 不能写 "mixed"——那只是给人看的展示标签，不是 --landscape 的取值，照抄会 exit 2。
         var landscape = sources.Values.Select(source => source.Name).Distinct().Count() == 1
             ? sources.Values.First().Name
-            : "mixed";
+            : "auto";
         var window = windowMs is { } value ? $" --window={value}" : string.Empty;
         return string.Create(
             CultureInfo.InvariantCulture,
