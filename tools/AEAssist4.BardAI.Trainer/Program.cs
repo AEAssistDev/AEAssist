@@ -42,6 +42,10 @@ internal static class Program
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("apex", StringComparison.OrdinalIgnoreCase))
             return Analysis.ApexSpikeCommand.Run(args);
 
+        // `analyze apex-shadow`：可达状态离线表 + 影子/采纳对拍（只读，默认不接进生产策略）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("apex-shadow", StringComparison.OrdinalIgnoreCase))
+            return Analysis.ApexShadowCommand.Run(args);
+
         // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
             return FflogsV2Command.Run(mode, args);
@@ -183,6 +187,11 @@ internal static class Program
                         [--horizon=3] [--prefix-ms=N] [--advance-slack-ms=N] [--max-replays=N]
                         [--threads=N] [--no-verify-full] [--out=path] [--md=path]
                         apex/blast 三槽穷举：连续三格 GCD 全排，读前 N 秒前缀威力差（只量上界）。
+              analyze apex-shadow --allow-research [--set=reference,reference-101,reference-102]
+                        [--landscape=auto|free|<boss-id>] [--max-points=N] [--prefix-ms=N]
+                        [--advance-slack-ms=N] [--max-replays=N] [--threads=N] [--no-verify-full]
+                        [--table=path] [--out=path] [--md=path]
+                        可达状态离线表 + 影子/采纳对拍：表会选什么、全部采纳后前缀威力是多少（只读）。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
