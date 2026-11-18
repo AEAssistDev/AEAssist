@@ -58,6 +58,7 @@ internal static class ScenarioEvalCommand
         string landscape;
         BardConstraintProfile profile;
         long? windowMs;
+        int? stepMs;
         PairedPlan? paired = null;
         CliOptions options;
         // 集 → 尺子来源。在解析阶段就把轴读出来：映射缺失 / 轴文件读不到都属于参数错误（退出码 2），
@@ -65,7 +66,8 @@ internal static class ScenarioEvalCommand
         var sources = new Dictionary<string, LandscapeSource>(StringComparer.Ordinal);
         try
         {
-            var split = SplitArgs(args, out sets, out copies, out landscape, out profile, out windowMs, out var pairedRequest);
+            var split = SplitArgs(
+                args, out sets, out copies, out landscape, out profile, out windowMs, out stepMs, out var pairedRequest);
             // 配对模式的准备（读装配、指纹守卫、导出快照）放在 CliOptions 之前：
             // 它不碰世界与数据，所以"两侧其实没换"这类错误能在加载任何 parse 之前报出来。
             if (pairedRequest is not null)
@@ -101,14 +103,18 @@ internal static class ScenarioEvalCommand
 
         // 配对模式到此才跑：装配与指纹都已确认，尺子也只解析了一次（两侧共用）。
         if (paired is not null)
-            return PairedScenarioCommand.Execute(paired, sets, copies, sources, profile, windowMs);
+            return PairedScenarioCommand.Execute(paired, sets, copies, sources, profile, windowMs, stepMs);
 
+        var overallStamp = ScenarioTiming.Stamp();
+        PumpTiming.Enabled = ScenarioTiming.Enabled;
         var summaries = new List<ScenarioSetSummary>();
         // 重放长度 vs 副本原长：只有逐副本相等，控制台才敢说「前缀只是统计侧过滤、没有截断」。
         var lengthChecks = new Dictionary<string, (long ParseMs, long ReplayMs)>(StringComparer.Ordinal);
         foreach (var set in sets)
         {
+            var loadStamp = ScenarioTiming.Stamp();
             var parses = LoadParses(dataRoot, set);
+            ScenarioTiming.Since("0.load-parses", loadStamp);
             if (parses.Count == 0)
             {
                 Console.Error.WriteLine($"no parses for set '{set}' under {dataRoot}");
@@ -133,14 +139,17 @@ internal static class ScenarioEvalCommand
                     landscape: scale,
                     constraintProfile: profile,
                     audit: replicaAudit,
-                    windowMs: windowMs);
+                    windowMs: windowMs,
+                    stepMs: stepMs);
                 replicas.Add(reading);
                 var check = lengthChecks.GetValueOrDefault(set);
                 lengthChecks[set] = (check.ParseMs + parse.DurationMs, check.ReplayMs + reading.DurationMs);
                 audit.Add(replicaAudit);
             }
 
+            var summarizeStamp = ScenarioTiming.Stamp();
             summaries.Add(Summarize(set, replicas, source, audit, profile.ToString(), windowMs));
+            ScenarioTiming.Since("5.summarize", summarizeStamp);
         }
 
         var heldOut = summaries.FirstOrDefault(s => s.Set == ScenarioConstants.HeldOutSet);
@@ -167,7 +176,9 @@ internal static class ScenarioEvalCommand
             BurstStepSkipGraceMs: RoutineHost.Parameters.BurstStepSkipGraceMs,
             ProfileHash: ProfileFingerprint.Default);
 
+        var serializeStamp = ScenarioTiming.Stamp();
         File.WriteAllText(outPath, JsonSerializer.Serialize(report, JsonOptions));
+        ScenarioTiming.Since("6.serialize", serializeStamp);
         // 排班指纹与剖面指纹单列一行：控制台读数要能自己说清"这一跑用的是哪版尺子"。
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
@@ -261,10 +272,12 @@ internal static class ScenarioEvalCommand
         }
 
         Console.WriteLine($"out={RepositoryPath.Display(outPath)}");
+        // 分项计时只在 AEASSIST_PERF=1 时打印，其余情况一行都不多。
+        ScenarioTiming.Report(Console.Out, overallStamp);
         return 0;
     }
 
-    // 拆分参数：--sets / --copies / --landscape / --constraint-profile / --window 与配对开关由本命令处理，
+    // 拆分参数：--sets / --copies / --landscape / --constraint-profile / --window / --step-ms 与配对开关由本命令处理，
     // 其余原序交给 CliOptions（它只认自己那张表，未知开关一律拒）。
     private static string[] SplitArgs(
         string[] args,
@@ -273,10 +286,12 @@ internal static class ScenarioEvalCommand
         out string landscape,
         out BardConstraintProfile profile,
         out long? windowMs,
+        out int? stepMs,
         out PairedRequest? paired)
     {
         sets = [ScenarioConstants.HeldOutSet, .. ScenarioConstants.TrainSets];
         copies = 20;
+        stepMs = null;
         landscape = "auto";
         profile = BardConstraintProfile.Default;
         // null = 没请求前缀口径（整场就是尺子）；不写 0 或"整场时长"：那会让两种口径在报告里长得一样。
@@ -295,6 +310,18 @@ internal static class ScenarioEvalCommand
             {
                 if (!int.TryParse(arg["--copies=".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out copies) || copies <= 0)
                     throw new ArgumentException($"--copies expects a positive integer, got '{arg["--copies=".Length..]}'.");
+            }
+            else if (arg.StartsWith("--step-ms=", StringComparison.Ordinal))
+            {
+                var text = arg["--step-ms=".Length..];
+                // 0 与负数不是"关掉步进"，是写错了；静默退回默认值会让"用了哪个步长"从读数里消失。
+                if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var step) || step <= 0)
+                    throw new ArgumentException($"--step-ms expects a positive number of milliseconds, got '{text}'.");
+                stepMs = step;
+            }
+            else if (string.Equals(arg, "--step-ms", StringComparison.Ordinal))
+            {
+                throw new ArgumentException("--step-ms expects a positive number of milliseconds, e.g. --step-ms=10.");
             }
             else if (arg.StartsWith("--landscape=", StringComparison.Ordinal))
             {

@@ -84,13 +84,15 @@ internal static class PairedScenarioCommand
     /// <param name="sources">集 → 尺子（与单侧读数共用同一份解析结果）。</param>
     /// <param name="profile">约束档。</param>
     /// <param name="windowMs">窗口；null = 整场。</param>
+    /// <param name="stepMs">步长；null = 生产口径（<see cref="ScenarioConstants.StepMs"/>）。两臂共用同一个步长。</param>
     public static int Execute(
         PairedPlan plan,
         string[] sets,
         int copies,
         IReadOnlyDictionary<string, LandscapeSource> sources,
         BardConstraintProfile profile,
-        long? windowMs)
+        long? windowMs,
+        int? stepMs = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(sets);
@@ -122,8 +124,8 @@ internal static class PairedScenarioCommand
                     var scale = source.Schedule is null
                         ? freeScale
                         : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash);
-                    var baseline = RunOne(parse, set, scale, plan.Baseline, profile, windowMs);
-                    var candidate = RunOne(parse, set, scale, plan.Candidate, profile, windowMs);
+                    var baseline = RunOne(parse, set, scale, plan.Baseline, profile, windowMs, stepMs);
+                    var candidate = RunOne(parse, set, scale, plan.Candidate, profile, windowMs, stepMs);
                     rows.Add(Compare(set, parse, baseline, candidate));
                 }
 
@@ -174,7 +176,8 @@ internal static class PairedScenarioCommand
         ScenarioLandscape scale,
         PolicyAssembly assembly,
         BardConstraintProfile profile,
-        long? windowMs)
+        long? windowMs,
+        int? stepMs = null)
     {
         PairedHoldPolicy? hold = null;
         Func<RoutineHost, IPolicyProvider>? factory = null;
@@ -195,7 +198,8 @@ internal static class PairedScenarioCommand
             windowMs: windowMs,
             plan: assembly.Plan,
             parameters: assembly.Parameters,
-            policyFactory: factory);
+            policyFactory: factory,
+            stepMs: stepMs);
         return new ReplicaRun(reading, hold?.Removed ?? 0);
     }
 

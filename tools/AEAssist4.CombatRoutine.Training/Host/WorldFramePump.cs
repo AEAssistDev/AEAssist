@@ -95,14 +95,19 @@ public sealed class WorldFramePump
 
         _onFrame = onFrame;
         var steps = durationMs / stepMs;
+        var timing = PumpTiming.Enabled;
         for (var step = 0; step < steps; step++)
         {
             if (stop is not null && stop())
                 return false;
+            // 计时分支放在循环外：关着时这一步与没有计时逐位相同（只是少了一个 `if`）。
+            var advanceStamp = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
             World.Advance(stepMs);
+            if (timing)
+                PumpTiming.AddAdvance(advanceStamp);
             afterAdvance?.Invoke(World.MonotonicTimeMs);
             for (var evaluation = 0; evaluation < evaluationsPerStep; evaluation++)
-                Publisher.TryPublish(_pump);
+                PublishOnce(timing);
         }
 
         return true;
@@ -134,11 +139,12 @@ public sealed class WorldFramePump
             throw new ArgumentOutOfRangeException(nameof(durationMs), "Pump needs positive duration/step.");
 
         _onFrame = onFrame;
+        var timing = PumpTiming.Enabled;
         var end = World.MonotonicTimeMs + durationMs;
         // 开打瞬间先把当下这一毫秒的事件批结算掉（时间轴与目标段从 0 起），再求值一次：
         // 起手动作必须能被提交，但同一时刻只能有一批、只有一次求值。
         World.Advance(0);
-        Publisher.TryPublish(_pump);
+        PublishOnce(timing);
         onStep?.Invoke(0);
 
         while (World.MonotonicTimeMs < end)
@@ -147,24 +153,65 @@ public sealed class WorldFramePump
                 return false;
             var before = World.MonotonicTimeMs;
             var horizon = Math.Min(end, before + stepMs);
+            // 计时分支放在循环外：关着时这一步与没有计时逐位相同（只是少了一个 `if`）。
+            var advanceStamp = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
             var advanced = World.AdvanceToNextStop(horizon);
             if (!advanced)
                 World.Advance(horizon - World.MonotonicTimeMs);
+            if (timing)
+                PumpTiming.AddAdvance(advanceStamp);
             afterAdvance?.Invoke(World.MonotonicTimeMs);
-            Publisher.TryPublish(_pump);
+            PublishOnce(timing);
             onStep?.Invoke(World.MonotonicTimeMs - before);
         }
 
         return true;
     }
 
+    // 计时用的三个瞬时值：`Pump` 里分别记"装宿主状态""调度器执行"与"逐帧回调"三段。
+    private long _sampleTicks;
+    private long _schedulerTicks;
+    private long _frameTicks;
+
+    // 一次求值：计时开着时把"整段 / 装状态 / 调度器 / 逐帧回调"四段分别记到 `PumpTiming`。
+    private void PublishOnce(bool timing)
+    {
+        if (!timing)
+        {
+            Publisher.TryPublish(_pump);
+            return;
+        }
+
+        var publishStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        _sampleTicks = 0L;
+        _schedulerTicks = 0L;
+        _frameTicks = 0L;
+        Publisher.TryPublish(_pump);
+        PumpTiming.AddPublish(publishStamp, _sampleTicks, _schedulerTicks, _frameTicks);
+    }
+
     // 一帧的全部求值：执行宿主状态从世界现读，与 `CombatRoutineService.RunFrame` 同一组输入
     // （GCD 剩余/时长、动画锁、是否读条、GCD 周期号）。窗口计算与提交都在调度器里。
     private void Pump(CombatFrame frame)
     {
-        var state = CreateState(frame, World, _cycles);
-        Scheduler.ExecuteFrame(frame, state, ExecutionHost, _rotation, enabled: true, paused: false);
-        _onFrame?.Invoke(frame);
+        if (PumpTiming.Enabled)
+        {
+            var sampleStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            var timedState = CreateState(frame, World, _cycles);
+            _sampleTicks = System.Diagnostics.Stopwatch.GetTimestamp() - sampleStamp;
+            var schedulerStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            Scheduler.ExecuteFrame(frame, timedState, ExecutionHost, _rotation, enabled: true, paused: false);
+            _schedulerTicks = System.Diagnostics.Stopwatch.GetTimestamp() - schedulerStamp;
+            var frameStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            _onFrame?.Invoke(frame);
+            _frameTicks = System.Diagnostics.Stopwatch.GetTimestamp() - frameStamp;
+        }
+        else
+        {
+            var state = CreateState(frame, World, _cycles);
+            Scheduler.ExecuteFrame(frame, state, ExecutionHost, _rotation, enabled: true, paused: false);
+            _onFrame?.Invoke(frame);
+        }
     }
 
     // 一帧的宿主状态：从世界上现读 GCD 剩余/时长、动画锁、是否读条，再让 tracker 推进周期号。
