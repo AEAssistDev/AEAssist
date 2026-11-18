@@ -50,6 +50,10 @@ public sealed class BardScheduler
     private bool[] _burstFired = [];
     private long[] _burstBlockedUntil = [];
 
+    // 窗头四件的整体偏移（GCD 槽数）：0 = 排班原样（首件压在窗头当拍），1 = 整体退一个槽。
+    // 只在"排班把首件放在窗头当拍、而窗头那一刻织不进去"时取 1，见 `HeadAnchoredBurstIsUnweavable`。
+    private int _burstHeadDefer;
+
     // 时间轴窗内的上一帧状态，用来识别上升沿/下降沿。
     private bool _lastWindowOpen;
 
@@ -109,7 +113,7 @@ public sealed class BardScheduler
             {
                 _cycleAnchorMs = now;
                 if (!state.BurstWindowKnown)
-                    RestartBurst(now);
+                    RestartBurst(in state);
             }
         }
 
@@ -120,7 +124,7 @@ public sealed class BardScheduler
         {
             _lastWindowOpen = state.InBurstWindow;
             if (state.InBurstWindow)
-                RestartBurst(now);
+                RestartBurst(in state);
             else
                 ClearBurst();
         }
@@ -328,7 +332,10 @@ public sealed class BardScheduler
         return ragingIndex >= 0 && !_burstFired[ragingIndex];
     }
 
-    private long DueAt(in BurstHeadStep item) => _burstAnchorMs + (item.GcdOffset * GeneratedFacts.GcdSlotMs);
+    // 到期时刻 = 窗头 + (排班偏移 + 本圈整体退让) 个 GCD 槽。退让只在"有时间轴窗、且窗头当拍
+    // 容量报零"时发生；无时间轴与读不到容量的路径照排班原偏移走。
+    private long DueAt(in BurstHeadStep item) =>
+        _burstAnchorMs + ((item.GcdOffset + _burstHeadDefer) * GeneratedFacts.GcdSlotMs);
 
     // 排班表里这一件是第几项（按动作 id 找第一项；爆发包里的动作不重复）。
     private int IndexOfStep(uint actionId)
@@ -365,16 +372,55 @@ public sealed class BardScheduler
         return spec is not null && BardSongCycle.TryTargetSong(in spec, out var song) ? (int)song : 0;
     }
 
-    private void RestartBurst(long nowMs)
+    private void RestartBurst(in PlannerState state)
     {
-        _burstAnchorMs = nowMs;
+        _burstAnchorMs = state.NowMs;
+        _burstHeadDefer = HeadAnchoredBurstIsUnweavable(in state) ? 1 : 0;
         Array.Clear(_burstFired);
         Array.Clear(_burstBlockedUntil);
     }
 
+    /// <summary>
+    /// 排班把首件压在**窗头当拍**、而窗头那一刻**织不进去**时必须整体退一个 GCD 槽。
+    ///
+    /// <para>
+    /// 两个条件各是一条事实，合起来才成立：
+    /// </para>
+    /// <para>
+    /// **① 排班把首件放在窗头当拍**（<c>BurstHead[0].GcdOffset == 0</c>，表按偏移升序）：只有这种排班
+    /// 才声称"第一件就在窗头落地"。首件本来就在 +1 及以后的排班没有这个主张，再往后推只会白丢覆盖，
+    /// 所以这条规则对它们不生效——这也是旧偏移（1/2/2/3）与新偏移（0/1/1/2）能在同一份代码里
+    /// 用配对工具对照的原因：旧偏移那侧压根不触发本规则。
+    /// </para>
+    /// <para>
+    /// **② 窗头这一拍织不进去**：先得有窗（<see cref="PlannerState.BurstWindowKnown"/>，无时间轴时
+    /// 锚点只是歌轴周期的起点，不是窗头），再看宿主的织入容量读数**报出了零**
+    /// （<see cref="PlannerState.WeaveCapacityKnown"/> 为真且
+    /// <see cref="PlannerState.WeaveSlotsAvailable"/> 为零）。
+    /// 窗头落在 GCD 的第二个织入点上时（lindwurm 1 210 ms = GCD 起点 + 1 200），此刻至少有一格，
+    /// 第一件当场落地（实测首件滞后 0 ms）；窗头落在 GCD 尾部时（m1s/m2s 都是 2 010 ms，
+    /// 该 GCD 只剩 500 ms，`fit = 0`），压在窗头的那一件**根本交不出去**，只能等下一个织入点，
+    /// 于是"前移一槽"并不改变首件相对窗头的滞后（实测两边都是 1 100 ms），收益归零；
+    /// 更糟的是整块 20 000 ms 的 buff 窗被一起提前，窗尾不再覆盖到（m2s 第一窗 base 猛者窗
+    /// `[5 610,25 610)` 压住轴窗结束，cand `[3 110,23 110)` 尾巴空出 2 500 ms）。
+    /// </para>
+    /// <para>
+    /// 读不到容量（时间轴缺席、夹具、离线标签）按"不拦"处理：那正是
+    /// <see cref="PlannerState.WeaveCapacityKnown"/> 的既有极性（没有读数 ≠ 一格都没有），
+    /// 排班照原样执行，不因为一个缺失的读数把整组动作换到另一个偏移上。
+    /// </para>
+    /// </summary>
+    private bool HeadAnchoredBurstIsUnweavable(in PlannerState state) =>
+        _plan.BurstHead.Count > 0
+        && _plan.BurstHead[0].GcdOffset == 0
+        && state.BurstWindowKnown
+        && state.WeaveCapacityKnown
+        && state.WeaveSlotsAvailable <= 0;
+
     private void ClearBurst()
     {
         _burstAnchorMs = NeverMs;
+        _burstHeadDefer = 0;
         Array.Clear(_burstFired);
         Array.Clear(_burstBlockedUntil);
     }
@@ -385,5 +431,6 @@ public sealed class BardScheduler
         _burstBlockedUntil = new long[_plan.BurstHead.Count];
         Array.Fill(_burstBlockedUntil, NeverMs);
         _burstAnchorMs = NeverMs;
+        _burstHeadDefer = 0;
     }
 }

@@ -39,6 +39,9 @@ public sealed record SchedulePlan
             new SongAxisStep(114, 2_000),
             new SongAxisStep(116, 11_000)
         ],
+        // 窗头四件按"窗头当拍能就地织进去"给出（0/1/1/2）。窗头落在 GCD 尾部、当拍织不进去时，
+        // `BardScheduler` 会把这一组整体退一个槽再排（变回 1/2/2/3）——那个偏移才是收益为零的场次该用的，
+        // 判据与实测见 `BardScheduler.HeadAnchoredBurstIsUnweavable`。
         BurstHead =
         [
             new BurstHeadStep(101, 0),
