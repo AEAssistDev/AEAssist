@@ -2,7 +2,7 @@
 
 > 代码行号会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 现行形态：候选由约束集生成 + 一个策略提供者接口（`IPolicyProvider`），包内不再有 L2 位策略、教师蒸馏或十余道手写优先级门。当下形状的入口是 [decision-path.md](decision-path.md)。负结果文档里描述束搜索、位策略、教师管线与窗口规划的段落是已排除方向，不描述当下代码。
+> 现行形态：候选由约束集生成 + 一个策略提供者接口（`IPolicyProvider`），包内不再有 L2 位策略、教师蒸馏或十余道手写优先级门。当下形状的入口是 [decision-path.md](decision-path.md)。[negative-results.md](negative-results.md) 只收录当前架构下仍能表达、且已用配对或读数复核过的排除项；实现已删除的方向不在那里。
 
 
 # AI 诗人 ACR 文档索引
@@ -57,17 +57,17 @@
 | 影子价格 JSON（五个系数、NNLS、`pricesHash`） | 无（当前执行面没有这条链） | — |
 | 续期价值 JSON（44 个特征、拟合值迭代、`utilityHash`） | 无（当前执行面没有这条链） | — |
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
-| 负结果的读法 | [negative-results.md](negative-results.md) 开头横幅 | 按主题归并，每条只写方向 / 做法 / 结论，不留读数 |
+| 负结果的读法 | [negative-results.md](negative-results.md) 开头横幅 | 按主题归并；每条写方向 / 做法 / 结论，证据等级只有配对与读数两种 |
 | 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md` 只给链接 |
 | 团辅权重 θ | 无（不在当前参数面） | `valuation.md` 不引用 |
 | DoT 倍率比阈值 R | 无（不在当前参数面） | `valuation.md` 用 `BardDotRefreshGate` 的净威力核算 |
 | 开窗死区 D | 无（不在当前参数面） | `valuation.md` 不引用 |
 | 开发流程的阶段、顺序与退出判据 | [workflow.md](workflow.md) | 各专题文档只给链接，不重复阶段表 |
 | 基线与门禁命令 | [verification.md](verification.md)、[combat-routine-release-baseline.md](../combat-routine-release-baseline.md) | [workflow.md](workflow.md) 只写「哪一步该跑哪一档」 |
-| 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 也不复刻读数 |
+| 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 只留复核时的那一组配对读数 |
 | 排班项与两容差的取值依据 | [policy-values.md](policy-values.md) | `AGENTS.md`、`tuning.md` 只给链接 |
 
-生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）、十维基因组与 12 位位策略都不在代码中。可调面是显式策略数据：`SchedulePlan` 的排班项（歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件），加上 `BardPolicyParameters` 里两个排班机制容差（切歌织入余量、排班项搁置时长）；逐项取值与依据见 [policy-values.md](policy-values.md)。药水时点不在排班面，由 `BardPotionRule` 的起手期望判。带时间比较的判定条件不落成常数，由收益算术算。见 `openspec/changes/autonomous-planning-acr/design.md` §8.1。排除理由见 [negative-results.md](negative-results.md)。
+生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）、十维基因组与 12 位位策略都不在代码中。可调面是显式策略数据：`SchedulePlan` 的排班项（歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件、窗头未交齐前扣住的 DoT 续期），加上 `BardPolicyParameters` 里两个排班机制容差（切歌织入余量、排班项搁置时长）；逐项取值与依据见 [policy-values.md](policy-values.md)。药水时点不在排班面，由 `BardPotionRule` 的起手期望判。带时间比较的判定条件不落成常数，由收益算术算。见 `openspec/changes/autonomous-planning-acr/design.md` §8.1。排除理由见 [negative-results.md](negative-results.md)。
 
 ## 事实形式
 

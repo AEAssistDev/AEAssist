@@ -522,7 +522,7 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
   等三张表，`AdvanceStatuses` 里写），`ShouldApplyStatus` 的 `RefreshOnly` 分支在这条状态**刚刚到期**
   且距移除不超过 `RefreshOnlyGraceMs = 1_900` 时也判"挂着"。1900 ms 取自实测结算延迟的上界，且小于
   一个 GCD 的 2.5 s，所以同一发 GCD 的窗口里最多命中一次。
-  **这不重开 `docs/ai-acr/negative-results.md` §29.5**：这一格只在"状态真的挂过并到期"时写，
+  **这不放宽 DoT 存在性判据**：这一格只在"状态真的挂过并到期"时写，
   从来没挂过的 DoT 仍然判 false。语料也支持这个形状——31 份 parse 里 Iron Jaws 共 383 发，
   在 DoT 挂着时打 374 发（`applydebuff` 11 / `refreshdebuff` 363），真正缺失时只有 9 发（`applydebuff` 2 /
   `refreshdebuff` 6）。也就是说"落进缝里"绝大多数是**结算延迟造成的假缺失**，不是真机语义。

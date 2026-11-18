@@ -165,7 +165,7 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 
 # 为什么不进目标
 
-指标只做**门**与审计，不做奖励项。训练目标一旦加入塑形项，优化器会去刷那个项而不是把循环打对——学习版终端价值把 DoT 覆盖率从 98.7 % 拉低到 90.6 % 同时总分掉了 3.01 %（[negative-results.md](negative-results.md) §11）；而代理指标本身也可能被"计数"刷高（`buff-covered-ogcds` 多打低层 PP 就涨）或与参考侧不同尺子（`dot-snapshot-net`），拿它们当判据会把真实威力提升判成回归。`ObjectiveValue` 的注释写「没有塑形项」（`EpisodeResult.cs`）。
+指标只做**门**与审计，不做奖励项。训练目标一旦加入塑形项，优化器会去刷那个项而不是把循环打对——学习版终端价值把 DoT 覆盖率从 98.7 % 拉低到 90.6 % 同时总分掉了 3.01 %；而代理指标本身也可能被"计数"刷高（`buff-covered-ogcds` 多打低层 PP 就涨）或与参考侧不同尺子（`dot-snapshot-net`），拿它们当判据会把真实威力提升判成回归。`ObjectiveValue` 的注释写「没有塑形项」（`EpisodeResult.cs`）。
 
 因此判据的形态是：
 
