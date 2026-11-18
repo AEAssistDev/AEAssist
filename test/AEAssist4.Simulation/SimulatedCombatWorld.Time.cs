@@ -53,12 +53,23 @@ public sealed partial class SimulatedCombatWorld
     }
 
     // 放出现在就到点的那几发。两条车道各自判定——它们在真机上本来就不是同一扇门。
-    private void FireDueQueued()
+    // 返回放出的发数：事件批的收敛判定要把它算进去（"这一毫秒有没有真的发生什么"）。
+    private int FireDueQueued()
     {
+        var fired = 0;
         if (_hasQueuedGcd && _queuedGcd.FireAtMs <= _clock.ElapsedMs)
+        {
             FireQueued(SimulatedActionKind.Gcd);
+            fired++;
+        }
+
         if (_hasQueuedOgcd && _queuedOgcd.FireAtMs <= _clock.ElapsedMs)
+        {
             FireQueued(SimulatedActionKind.Ogcd);
+            fired++;
+        }
+
+        return fired;
     }
 
     private long AdvanceCore(long deltaMs)

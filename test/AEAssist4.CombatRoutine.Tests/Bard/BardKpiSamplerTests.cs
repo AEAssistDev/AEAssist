@@ -77,10 +77,14 @@ public class BardKpiSamplerTests
         var frames = samples.Frames;
         Assert.True(frames.Count > 1, "the sampler recorded at most one frame");
 
-        // 采样每个求值帧一条（同一帧的两次求值去重）：8 秒 / 100ms 一步 = 80 行。
-        Assert.True(frames.Count == EpisodeMs / 100, $"expected {EpisodeMs / 100} sampled frames, got {frames.Count}");
+        // 采样每个求值帧一条（同一帧的两次求值去重）。事件驱动之后帧 = 停点：
+        // 100ms 决策栅格的 80 个点仍各有一条，另外每个世界事件（GCD 就绪、排队窗口、DoT 跳伤……）
+        // 之后还会多一条，所以这里钉的是"不少于栅格点数"而不是旧尺子的"恰好 80"。
+        Assert.True(
+            frames.Count >= EpisodeMs / 100,
+            $"expected at least {EpisodeMs / 100} sampled frames, got {frames.Count}");
 
-        // 行时刻 = 发布帧的 `SampledAtMs`，严格递增、贴着 100ms 一步走（一步一帧，同帧两次求值去重）。
+        // 行时刻 = 发布帧的 `SampledAtMs`，严格递增，且相邻不超过一格栅格（100ms）加一个事件偏移。
         for (var index = 1; index < frames.Count; index++)
         {
             var gap = frames[index].AtMs - frames[index - 1].AtMs;

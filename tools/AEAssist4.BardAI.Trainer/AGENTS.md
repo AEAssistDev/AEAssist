@@ -20,7 +20,7 @@
 
 已抽到公共工程、写新职业训练器时直接引用：
 
-- `CombatRoutine.Training` 的 `Host/` — `WorldExecutionHost`、`WorldFramePump`（100ms 步进、同帧多次求值）、`RepositoryRoot`、`EpisodeSplit`/`EpisodeTraceWriter`/`PairedStats`。
+- `CombatRoutine.Training` 的 `Host/` — `WorldExecutionHost`、`WorldFramePump`（事件驱动推进、每个停点求值一次）、`RepositoryRoot`、`EpisodeSplit`/`EpisodeTraceWriter`/`PairedStats`。
 - `CombatRoutine.Training` — `FidelityProfile`（DoT/自动攻击/认证 buff 的可注入事实）、事件记录、保真测量/严格匹配/施法ledger/认证、`CsvTable`。
 - `Contracts` 的 `Timeline/` — 时间轴解析与通用查询（`TimelineScheduleReader`、`CombatTimeline`）。
 
@@ -39,7 +39,7 @@
 ## 核心规则与不变量
 
 1. **Profile 门禁**：`TrainingWorld` 初始化必须通过 `Profile.RequireDeployable`；研究口径必须给 `--allow-research`；`tableHash` 不匹配拒绝启动。
-2. **严格确定性**：同 seed 两次运行逐位一致；世界内部不用 `System.Random`；100ms 一步、同帧求值两次。
+2. **严格确定性**：同 seed 两次运行逐位一致；世界内部不用 `System.Random`；按世界的停点推进（事件批 / 提前入队的出手 / 倒计时归零），每个停点求值一次。
 3. **场景分区**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（mix5..8，永不参与选优）、`Death`。
 4. **目标函数**：`ObjectiveValue = TotalPotency / max(1, ActiveMs) × 120_000`（每 120 秒原始总威力），无塑形项；`Aggregate` 只按场景权重平均，不二次折算。
 5. **场景权重**：`Selection()` 是固定的 5 场；0.3% 以下视作噪声不作结论。

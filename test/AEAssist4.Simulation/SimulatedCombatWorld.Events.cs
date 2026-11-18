@@ -64,6 +64,33 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>
+    /// 推进到下一个"停点"：下一个事件、下一次提前入队的出手、倒计时归零，或 <paramref name="limitMs"/> 先到。
+    /// 返回 true 表示时间确实前进了，宿主应在此求值一次。阶段二的训练/评估宿主用它做求值节拍。
+    /// </summary>
+    public bool AdvanceToNextStop(long limitMs)
+    {
+        var now = _clock.ElapsedMs;
+        if (limitMs < now)
+            throw new ArgumentOutOfRangeException(nameof(limitMs), $"停点上界 {limitMs} 早于当前时刻 {now}");
+
+        var target = limitMs;
+        if (_events.TryPeek(out var next) && next.TimeMs < target)
+            target = next.TimeMs;
+        var fireAt = EarliestFireAtMs();
+        if (fireAt >= 0 && fireAt < target)
+            target = fireAt;
+        if (_encounter.CountdownRemainingMs is { } countdown && countdown > 0 && now + countdown < target)
+            target = now + countdown;
+
+        if (target <= now)
+            // 停在当下：这一毫秒还有事件或排队动作没处理（上一帧求值时挂上的 0 时长状态、
+            // 刚排进队列又立刻到点的动作）。处理完再让宿主求值，绝不能把它当成"没有停点"跳过。
+            return ProcessDueBatch();
+        AdvanceUntil(target);
+        return true;
+    }
+
+    /// <summary>
     /// 推进到指定时刻。中途在每个事件时刻与排队动作的放出时刻切成一段：先线性结算，再成批处理。
     /// 与"一次推进多少"无关：同一个目标时刻，不管切几刀，结果一致。
     /// </summary>
@@ -95,10 +122,12 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>把当前时刻的全部事件按全序成批处理，然后（只在这一批之后）放出到点的排队动作。</summary>
-    private void ProcessDueBatch()
+    /// <returns>这一毫秒是否真的消费了事件或放出了排队动作；false 表示无事可做。</returns>
+    private bool ProcessDueBatch()
     {
         var now = _clock.ElapsedMs;
         var batch = 0;
+        var fired = 0;
         for (var round = 0; round < BatchRoundLimit; round++)
         {
             var consumedThisRound = 0;
@@ -113,24 +142,25 @@ public sealed partial class SimulatedCombatWorld
                 HandleEvent(next);
             }
 
-            if (consumedThisRound == 0)
-                break;
-
             // 放出动作可能产生落在同一毫秒的事件（例如 GCD 只剩不到 500ms 时的排队窗口）：
             // 下一轮会把它们一起消费掉，保证"同一时刻一次性成批"。
-            FireDueQueued();
+            var firedThisRound = FireDueQueued();
+            fired += firedThisRound;
+            if (consumedThisRound == 0 && firedThisRound == 0)
+                break;
         }
 
         if (batch == 0)
         {
             // 没有事件可消费时保留上一批的读数：`LastBatchEvents` 是"最近处理过的那一批"，
             // 不是"最近一次调用有没有事做"。清空只发生在 `ClearEvents()`。
-            return;
+            return fired > 0;
         }
 
         _lastBatchSize = batch;
         if (_events.TryPeek(out var leftover) && leftover.TimeMs <= now)
             throw new InvalidOperationException($"同一时刻的事件批处理没有收敛：{leftover.Kind} @ {leftover.TimeMs}");
+        return true;
     }
 
     private void HandleEvent(in WorldEvent value)

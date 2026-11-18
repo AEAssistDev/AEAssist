@@ -117,12 +117,10 @@ public static class ScenarioRunner
             var pump = new WorldFramePump(world, host);
             // 搜索重放只推进到 advanceLimitMs；duration 仍是副本原长，所以「距结束」类判据不受影响。
             var advance = advanceLimitMs is { } limit ? Math.Min((int)duration, (int)limit) : (int)duration;
-            var finished = pump.Run(advance, ScenarioConstants.StepMs, evaluationsPerStep: 2,
-                onFrame: _ =>
-                {
-                    monitor.Observe();
-                    idle.Observe(ScenarioConstants.StepMs);
-                });
+            var finished = pump.RunEventDriven(advance,
+                ScenarioConstants.StepMs,
+                onFrame: _ => monitor.Observe(),
+                onStep: delta => idle.Observe(delta));
             monitor.Observe();
             inspect?.Invoke(host);
             var potency = SumPotency(world.DamageLog);

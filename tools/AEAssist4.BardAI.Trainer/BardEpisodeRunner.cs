@@ -386,10 +386,9 @@ public sealed class BardEpisodeRunner
             _world.SetEncounter(encounter with { InCombat = true, CountdownRemainingMs = null });
         }
 
-        _pump.Run(
+        _pump.RunEventDriven(
             durationMs,
             options.StepMs,
-            options.EvaluationsPerStep,
             _callback,
             afterAdvance: PullWhenTheCountdownReachesZero);
 

@@ -108,6 +108,49 @@ public sealed class WorldFramePump
         return true;
     }
 
+    /// <summary>
+    /// 事件驱动推进：世界的每个停点（事件批、提前入队的出手、倒计时归零）之后求值一次，
+    /// 另外用 <paramref name="stepMs"/> 给宿主一条"最迟多久必须再问策略一次"的决策栅格
+    /// （策略只会在被问到时出手；没有世界事件的时段一样要给它机会）。世界本身不按栅格推进：
+    /// 栅格只决定"下一次求值最晚在什么时候"，两者之间有事件时世界会先停在事件上。
+    /// <paramref name="onStep"/> 收到"距上一个停点过了多少毫秒"，供按时间累加的读数使用。
+    /// </summary>
+    public bool RunEventDriven(
+        int durationMs,
+        int stepMs,
+        Action<CombatFrame>? onFrame = null,
+        Func<bool>? stop = null,
+        Action<long>? afterAdvance = null,
+        Action<long>? onStep = null)
+    {
+        if (durationMs <= 0 || stepMs <= 0)
+            throw new ArgumentOutOfRangeException(nameof(durationMs), "Pump needs positive duration/step.");
+
+        _onFrame = onFrame;
+        var end = World.MonotonicTimeMs + durationMs;
+        // 开打瞬间先把当下这一毫秒的事件批结算掉（时间轴与目标段从 0 起），再求值一次：
+        // 起手动作必须能被提交，但同一时刻只能有一批、只有一次求值。
+        World.Advance(0);
+        Publisher.TryPublish(_pump);
+        onStep?.Invoke(0);
+
+        while (World.MonotonicTimeMs < end)
+        {
+            if (stop is not null && stop())
+                return false;
+            var before = World.MonotonicTimeMs;
+            var horizon = Math.Min(end, before + stepMs);
+            var advanced = World.AdvanceToNextStop(horizon);
+            if (!advanced)
+                World.Advance(horizon - World.MonotonicTimeMs);
+            afterAdvance?.Invoke(World.MonotonicTimeMs);
+            Publisher.TryPublish(_pump);
+            onStep?.Invoke(World.MonotonicTimeMs - before);
+        }
+
+        return true;
+    }
+
     // 一帧的全部求值：执行宿主状态从世界现读，与 `CombatRoutineService.RunFrame` 同一组输入
     // （GCD 剩余/时长、动画锁、是否读条、GCD 周期号）。窗口计算与提交都在调度器里。
     private void Pump(CombatFrame frame)

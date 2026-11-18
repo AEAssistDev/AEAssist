@@ -19,7 +19,7 @@
 ## `Host/`：训练宿主
 
 - `WorldExecutionHost.cs`：`IActionExecutionHost` 实现，把 `Freeze / ValidateLive / Request` 接到世界上；目标解析、射程、就绪全部问世界。
-- `WorldFramePump.cs`：世界 + 调度器 + 发布器；`Run` 按 100ms 推进、同帧多次求值，可选 `onFrame` / `stop` / `afterAdvance`。动作表来自 `IRotationCallbackHost.ActionCatalog`。
+- `WorldFramePump.cs`：世界 + 调度器 + 发布器。`RunEventDriven` 按世界的停点（事件批 / 提前入队的出手 / 倒计时归零）推进，每个停点求值一次，是训练与评估的新时序；`Run` 保留为固定步长入口（旧读数与逐步对照用）。动作表来自 `IRotationCallbackHost.ActionCatalog`。
 - `EpisodeSplit.cs` / `EpisodeTraceRecord.cs` / `EpisodeTraceWriter.cs` / `PairedStats.cs`：episode 分区、JSONL 轨迹记录与配对统计，只依赖 BCL。
 - `RepositoryRoot.cs`：从 `AppContext.BaseDirectory` 向上找 `AEAssist4.sln`，供随源码走的配置与语料定位。
 
