@@ -146,43 +146,48 @@ M4.5 把局部精确解作为负结果关闭：三类局部余量同时采纳后
       失败处置：R 降超 0.3%，或还原分母后 KPI 不改善 → 回退并把双读数写进 `artifacts/analysis/m5-rejected.md`。
       前置清单：23 条 KPI 三集全表与判读在 `artifacts/analysis/value-iter-1.md` 第一节（真缺口 6 / 持平或更好 7 / 假缺口 4 / 不可测 4 / 零值 2）。
 
-- [ ] M5.2 后续逐条单变量迭代：一次只动一处取值，候选生成、收益算术、约束门与估值不改。
+- [x] M5.2 后续逐条单变量迭代：一次只动一处取值，候选生成、收益算术、约束门与估值不改。
       目标：每条改动消一个真缺口，或证明它不可取值改动。
       验收命令：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --json=artifacts/reports/kpi/m5-<tag>.json`；`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference,reference-101,reference-102 --copies=1 --landscape=auto --window=170000`（与首条同轴；前缀与整场分列，不许并列比较）。
       退出判据：目标 KPI 改善（含分母还原）；同时守住首条留下的约束——`idle-aligned` 不得再恶化（m1s 0.2511 / m2s 0.4889 为上限）、`refulgent-proc-waste` 与 `resource-waste` 的 m2s 读数不得再涨、`dot-snapshot-net`（m2s）不低于 42；三集 R 无一降超 0.3% → 保留。
       失败处置：任一条不满足即回退并写拒绝记录；同一缺口连试两次不成，标「取值面表达不了」并交给 M8 的「还差什么」清单，不许改判据或加门。
 
-- [ ] M5.3 停止判据与交接：连续三条改动没有 >0.3% 的增益即停；停止时把清单、拒绝记录与保留的取值点交给 M6。
+- [x] M5.3 停止判据与交接：连续三条改动没有 >0.3% 的增益即停；停止时把清单、拒绝记录与保留的取值点交给 M6。
       验收命令：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --fail-on-regression`（只被安全硬项触发，退出 0）+ 三集 `eval scenario`。
       退出判据：连续三条无增益，或剩余缺口全部标成「不可取值改动」→ 停；停止记录写明最后三条改动与读数。
       失败处置：KPI 改善而三集 R 一致下降按 R 否决处理，不得只报 KPI；有争议的条目留给 M8 复核，不再加试。
+      停止记录：自 M5.1 之后连续三条改动没有 >0.3% 增益（第三轮为零行改动，见 `artifacts/analysis/value-iter-3.md`）。交接给 M6 的保留取值点是 M5.1 的窗头整体前移一槽；`first-use-offset` 的 m1s/m2s 猛者 3200 ms 是**相位读数而非损失**——窗头晚于周期最后一个织入点 1300 ms，那一格被收益路径的 sidewinder 占掉，容量门在窗头帧直接 return，覆盖的窗内 GCD 数与 1300 ms 情形相同（各 8 发），净增益 0；m2s 窗头 2000 ms 时 `fit=1` 但 `used=2`，腾格也无效，修它要新增手写门或给 `PlannerState` 补事实面，都在本轮改动面之外。`resource-waste` 51 全来自诗心 1 层的完美音调，只能在 `Decision/ResourceDependency.cs` 的存续依赖层修，上限 22×360=7920 对现状 6780（≤0.1%），留作已知读数。
 
 ## M6 取值面固化
 
 M6 把 M5 迭代出来的取值写成数据（排班项 + 必要容差），删掉为对照加的死开关与临时代码；`--ai-run` 与三条门禁全绿；把「哪些值有事实依据、哪些从原则推出」记在一处。
 
-- [ ] M6.1 收口取值面：`SchedulePlan` 排班项 + `BardPolicyParameters` 两个容差是唯一可调面；为对照加的开关、临时分支与一次性脚本从生产路径删除。
+- [x] M6.1 收口取值面：`SchedulePlan` 排班项 + `BardPolicyParameters` 两个容差是唯一可调面；为对照加的开关、临时分支与一次性脚本从生产路径删除。
       目标：可调面只剩数据，不散落在调度代码的条件里。
       验收命令：`git log --oneline ff721609..HEAD -- src/AEAssist.ACR.BardAI` 逐条核对；`Select-String -Path src/AEAssist.ACR.BardAI/**/*.cs -Pattern 'GetEnvironmentVariable|#if '`。
       退出判据：生产路径上搜不到为对照加的环境开关与临时代码；`BardScheduler` / `BardScheduleArbiter` 只读排班项与两个容差。
       失败处置：必须保留的开关写明理由与唯一入口（例：`BardConstraintProfile` 是 M1 的审计模式，只由 `--constraint-profile` 打开）。
+      读数：删四项——`Analysis/ApexSpikeExperiment.cs` 的 `APEX_DEBUG` 与两处调试打印（M4 纯诊断）、`BardConstraintProfile.LegalOnly`（全仓无引用）、`SchedulePlan.Potion`/`PotionSlot`（药走 `BardPotionRule`，全仓无消费者）、`BurstHeadStep.SecondHalf`/`ScheduledStep.SecondHalf`（仲裁器恒给 `WeaveTiming.Asap`，无消费者）。保留 `--constraint-profile` 的 `all|none|hard|order|prune` 组合（可复用诊断面，`BardConstraintProfile.Default/Off` 与 `TryParse` 不动）。保留后 `BardScheduler` 只读 `SchedulePlan` 与两个容差，`BardScheduleArbiter` 只做「查表 → 目录 → `IsLegal`」。
 
-- [ ] M6.2 取值依据表：把每个排班项与容差分成「事实引用」（`BardJobFacts` / `Generated/Facts.g.cs` / 时间轴行号）与「从原则推出」（原则编号 + 式子），记在 `docs/ai-acr/policy-values.md` 的一张表里。
+- [x] M6.2 取值依据表：把每个排班项与容差分成「事实引用」（`BardJobFacts` / `Generated/Facts.g.cs` / 时间轴行号）与「从原则推出」（原则编号 + 式子），记在 `docs/ai-acr/policy-values.md` 的一张表里。
       目标：任一取值都能追到事实行号或推导式子。
       验收命令：`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~TermGlossary"`；表里每行都有依据列。
       退出判据：没有「大概这样」与无依据项；`SchedulePlan.Default` 的每个字段与两个容差在表里各有一行。
       失败处置：写不出依据的值退回 M5 重新取，或写「从原则推出 + 待测区间」，不许留空。
+      读数：`docs/ai-acr/policy-values.md` 的 15 行表（8 个排班项 + 2 个容差 + 歌轴顺序与三个提前量之和 + 药水不在排班面的说明），每行都有「含义 / 依据 / 改动影响」三列；依据分「事实」与「从原则推出 + 式子」两类。
 
-- [ ] M6.3 端到端与三条门禁：`--ai-run` 六阶段全过；构建 0 警告 0 错误；测试全绿；`docs/conventions/check-agents-chains.ps1` 退出 0。
+- [x] M6.3 端到端与三条门禁：`--ai-run` 六阶段全过；构建 0 警告 0 错误；测试全绿；`docs/conventions/check-agents-chains.ps1` 退出 0。
       验收命令：`dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run`；`dotnet build AEAssist4.sln -c Debug`；`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64`；`powershell -ExecutionPolicy Bypass -File docs/conventions/check-agents-chains.ps1`。
       退出判据：四项退出码 0；`--ai-run` 报告的动作序列与 `eval scenario` 同 seed 的决策序列哈希一致。
       失败处置：任何一项红就停在 M6，不进 M8；`--ai-run` 与 scenario 不一致时以 `--ai-run` 为准查宿主与包的提交路径。
+      读数：build 退出 0（0 警告 0 错误）；`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64` 退出 0（1904 通过 / 0 失败 / 0 跳过）；`check-agents-chains.ps1` 退出 0；`--ai-run` 退出 0，六阶段全过（free 23230 potency / burst-off 20450 / dot-off 21815 / banned 19130 / timed 22390 restored=4 / pull countdown=15000ms early=0 opener=stormbite）。
 
-- [ ] M6.4 版本落点：默认排班与两个容差写进包内数据，报告带 `SchedulePlan` 哈希与两容差的取值。
+- [x] M6.4 版本落点：默认排班与两个容差写进包内数据，报告带 `SchedulePlan` 哈希与两容差的取值。
       目标：一个包一份取值，可复现，不引入 policy id 目录与自动枚举。
       验收命令：`eval scenario --sets=reference,reference-101,reference-102 --copies=1 --landscape=auto` 两次运行除 `tag` 外逐字节相同。
       退出判据：报告里能读到排班哈希与两个容差；两次运行一致。
       失败处置：报告缺字段先补报告，不改取值。
+      读数：`Policy/ScheduleFingerprint.cs` 把歌轴、四件窗头偏移、绝峰箭暂缓与两个容差拼成 `schedule-v1` 规范文本后取 SHA-256（小写 hex）；`eval scenario` 报告顶层写 `ScheduleHash`/`SongCutWeaveLeadMs`/`BurstStepSkipGraceMs`，`eval kpi` 的 JSON 顶层 `policy` 块同三项（`schemaVersion` 升 3）。同参数两跑逐字节相同。
 
 ## M7 世界事实补齐（条件触发，可跳过）
 

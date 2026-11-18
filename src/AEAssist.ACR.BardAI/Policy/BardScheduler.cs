@@ -7,8 +7,8 @@ using AEAssist.ACR.BardAI.Valuation;
 
 namespace AEAssist.ACR.BardAI.Policy;
 
-/// <summary>排班表在这一帧要求交出的一件动作：动作 id 与要不要等本 GCD 后半段。</summary>
-public readonly record struct ScheduledStep(uint ActionId, bool SecondHalf);
+/// <summary>排班表在这一帧要求交出的一件动作。</summary>
+public readonly record struct ScheduledStep(uint ActionId);
 
 /// <summary>
 /// 把 <see cref="SchedulePlan"/> 变成"这一帧该交哪一件"的状态机，一个策略实例一个。
@@ -277,7 +277,7 @@ public sealed class BardScheduler
             return false;
 
         var next = _plan.SongAxis[(index + 1) % _plan.SongAxis.Count];
-        step = new ScheduledStep(next.ActionId, SecondHalf: false);
+        step = new ScheduledStep(next.ActionId);
         return true;
     }
 
@@ -309,7 +309,7 @@ public sealed class BardScheduler
             if (state.BurstWindowKnown && IsRadiantFinaleGatedByRagingStrikes(item.ActionId))
                 continue;
 
-            step = new ScheduledStep(item.ActionId, item.SecondHalf);
+            step = new ScheduledStep(item.ActionId);
             return true;
         }
 

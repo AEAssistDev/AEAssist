@@ -38,6 +38,7 @@
 | [decision-path.md](decision-path.md) | 目标模块、判据归属、不变量 | 一条判据写在哪、为什么在那层 |
 | [valuation.md](valuation.md) | 伤害 / DoT / 歌 / 窗的公式、单位、边界 | 这个数怎么来的、单位是什么 |
 | [tuning.md](tuning.md) | 现行没有可训参数集；调参与「是不是杠杆」的判据，安全参数例外 | 哪些数能调、怎么调、什么算过 |
+| [policy-values.md](policy-values.md) | 策略面每个值的含义、事实依据或推导式子、改动影响面 | 这些数为什么是这些数 |
 | [targets-and-timeline.md](targets-and-timeline.md) | 目标模型、寿命估计、黑名单、时间轴消费 | 策略眼里的目标与环境是什么 |
 | [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
@@ -64,8 +65,9 @@
 | 开发流程的阶段、顺序与退出判据 | [workflow.md](workflow.md) | 各专题文档只给链接，不重复阶段表 |
 | 基线与门禁命令 | [verification.md](verification.md)、[combat-routine-release-baseline.md](../combat-routine-release-baseline.md) | [workflow.md](workflow.md) 只写「哪一步该跑哪一档」 |
 | 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 也不复刻读数 |
+| 排班项与两容差的取值依据 | [policy-values.md](policy-values.md) | `AGENTS.md`、`tuning.md` 只给链接 |
 
-生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）、十维基因组与 12 位位策略都不在代码中。可调面是显式策略数据：`SchedulePlan` 的排班项，加上 `BardPolicyParameters` 里两个排班机制容差（切歌织入余量、排班项搁置时长）。带时间比较的判定条件不落成常数，由收益算术算。见 `openspec/changes/autonomous-planning-acr/design.md` §8.1。排除理由见 [negative-results.md](negative-results.md)。
+生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）、十维基因组与 12 位位策略都不在代码中。可调面是显式策略数据：`SchedulePlan` 的排班项（歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件），加上 `BardPolicyParameters` 里两个排班机制容差（切歌织入余量、排班项搁置时长）；逐项取值与依据见 [policy-values.md](policy-values.md)。药水时点不在排班面，由 `BardPotionRule` 的起手期望判。带时间比较的判定条件不落成常数，由收益算术算。见 `openspec/changes/autonomous-planning-acr/design.md` §8.1。排除理由见 [negative-results.md](negative-results.md)。
 
 ## 事实形式
 

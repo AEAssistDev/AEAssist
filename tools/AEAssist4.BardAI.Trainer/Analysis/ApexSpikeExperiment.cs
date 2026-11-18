@@ -173,7 +173,6 @@ internal sealed class ApexSpikeExperiment
         var casts = new List<DecisionRecord>();
         var chosen = 0;
         var missed = 0;
-        var debug = Environment.GetEnvironmentVariable("APEX_DEBUG") == "1";
 
         // 折叠成施放级。宿主在 GCD 就绪期间会反复问同一个决定（世界直到真的打出去才进冷却），
         // 所以一次施放对应**一段**连续记录，真正生效的是这一段里的最后一次提交：
@@ -189,14 +188,6 @@ internal sealed class ApexSpikeExperiment
                 continue;
 
             casts.Add(record);
-            if (debug && casts.Count <= 12)
-            {
-                Console.WriteLine(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"debug cast#{casts.Count - 1} frame#{record.LaneIndex} at={record.NowMs} "
-                    + $"domain={record.Candidates.Length} sel={(record.HasSelection ? record.Selected.Catalog.ToString() : "none")} "
-                    + $"ready={record.GcdReady} remain={record.GcdRemainingMs}"));
-            }
 
             if (!TouchesApexOrBlast(record))
                 continue;
@@ -204,14 +195,6 @@ internal sealed class ApexSpikeExperiment
                 chosen++;
             else
                 missed++;
-        }
-
-        if (debug)
-        {
-            Console.WriteLine(string.Create(
-                CultureInfo.InvariantCulture,
-                $"debug gcdFrames={gcdFrames} casts={casts.Count} "
-                + $"castsInPrefix={casts.Count(record => record.NowMs < _options.PrefixMs)}"));
         }
 
         var baseline = new ApexBaselineRow

@@ -188,4 +188,10 @@ public sealed record ScenarioReport(
     string ConstraintProfile = "hard+order+prune",
     // 本报告请求的前缀窗口（毫秒）；null = 整场口径。JSON 里显式写出 null 与数值的差别，
     // 不许"没请求"与"请求了整场"在报告里长得一样。
-    long? WindowMs = null);
+    long? WindowMs = null,
+    // ── 排班指纹（`ScheduleFingerprint`）────────────────────────────────
+    // 本报告用的排班表与两个容差压成的 SHA-256（小写十六进制）：定位"这次读数用的是哪版排班"。
+    string ScheduleHash = "",
+    // 指纹覆盖的两个容差取值，与哈希并列写出：哈希对不上时先看是哪一项动了。
+    long SongCutWeaveLeadMs = 0,
+    long BurstStepSkipGraceMs = 0);

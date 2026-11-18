@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -434,9 +435,13 @@ public class BardKpiCalculatorTests
             [Calculate(Input(Samples(frames), durationMs: 2_000, trace: trace))], "a1");
 
         Assert.Equal(first, second);
-        Assert.Contains("\"schemaVersion\": 2", first);
+        Assert.Contains("\"schemaVersion\": 3", first);
         Assert.Contains("\"formulaVersion\": \"brd-kpi-v2\"", first);
         Assert.Contains("\"formulaHash\": ", first);
+        // 排班指纹与被它覆盖的两个容差一起落盘：读数要能自证用的是哪版排班。
+        Assert.Contains($"\"scheduleHash\": \"{ScheduleFingerprint.ProductionDefault}\"", first);
+        Assert.Contains($"\"songCutWeaveLeadMs\": {BardPolicyParameters.Default.SongCutWeaveLeadMs}", first);
+        Assert.Contains($"\"burstStepSkipGraceMs\": {BardPolicyParameters.Default.BurstStepSkipGraceMs}", first);
     }
 
     [Fact]
@@ -457,9 +462,12 @@ public class BardKpiCalculatorTests
 
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             var root = document.RootElement;
-            Assert.Equal(2, root.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(3, root.GetProperty("schemaVersion").GetInt32());
             Assert.Equal("brd-kpi-v2", root.GetProperty("formulaVersion").GetString());
             Assert.Equal(64, root.GetProperty("formulaHash").GetString()!.Length);
+            Assert.Equal(
+                ScheduleFingerprint.ProductionDefault,
+                root.GetProperty("policy").GetProperty("scheduleHash").GetString());
 
             var metrics = root.GetProperty("episodes")[0].GetProperty("metrics");
             var foundDotUptime = false;

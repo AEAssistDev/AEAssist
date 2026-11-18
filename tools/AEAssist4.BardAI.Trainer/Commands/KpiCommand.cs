@@ -1,5 +1,6 @@
 using System.Globalization;
 using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Policy;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -57,6 +58,11 @@ internal static class KpiCommand
         }
 
         var reports = new List<BardKpiReport>(scenarios.Length);
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"kpi policy scheduleHash={ScheduleFingerprint.ProductionDefault} "
+            + $"songCutWeaveLeadMs={BardPolicyParameters.Default.SongCutWeaveLeadMs} "
+            + $"burstStepSkipGraceMs={BardPolicyParameters.Default.BurstStepSkipGraceMs}"));
         foreach (var scenario in scenarios)
         {
             var result = EpisodeEvaluation.Evaluate(episode, scenario);

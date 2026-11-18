@@ -2,12 +2,12 @@
 
 产物 `Output/ACR/AEAssist.ACR.BardAI/AEAssist.ACR.BardAI.dll`；`RotationId = "ai.bard"`，100 级。最多 2 个 `focus` 目标（对称、只互相续 DoT），>2 时主目标 + AoE；快死目标不刷，DoT 黑名单按时间轴 `data_id` 屏蔽；支持死亡恢复；不做移动与低等级链。见 [`README`](../../docs/ai-acr/README.md)。
 
-决策面只有一个出口：**候选由约束集生成 + 一个策略提供者接口**。`BardResolver` 把当前帧投影成合法候选与精确即时收益，宿主可以用 `IPolicyProvider` 注入显式策略；包内不装载任何模型。开窗、歌轴与药水时点由 `Policy/` 数据提供（design §8.1、§20）。
+决策面只有一个出口：**候选由约束集生成 + 一个策略提供者接口**。`BardResolver` 把当前帧投影成合法候选与精确即时收益，宿主可以用 `IPolicyProvider` 注入显式策略；包内不装载任何模型。开窗与歌轴由 `Policy/` 数据提供（design §8.1、§20）；药水时点不在排班面，由 `BardPotionRule` 的起手期望判。
 
 ## 目录
 
 - `Runtime/` — 一帧事实、跨帧记忆、恢复、执行与编排（`BardResolver` 是唯一的执行面）。
-- `Policy/` — 策略数据面：`SchedulePlan` 排班项、`BardPolicyParameters` 标量、把排班变成「本帧交哪一件」的 `BardScheduler`（歌轴到点 / 窗头按 GCD）与 `BardScheduleArbiter`（生产与评估共用）。
+- `Policy/` — 策略数据面：`SchedulePlan` 排班项、`BardPolicyParameters` 标量、把排班变成「本帧交哪一件」的 `BardScheduler`（歌轴到点 / 窗头按 GCD）、`BardScheduleArbiter`（生产与评估共用），以及把两者压成 SHA-256 的 `ScheduleFingerprint`（报告用它定位「这次读数用的哪版排班」）。
 - `Valuation/` — 职业动作目录、伤害 / DoT / 歌估值。
 - `Decision/` — 候选生成（`GreedyCandidates` 只过车道、合法性、覆盖数、不持有清单）、选择规则、收益与安全规则。
 - `Diagnostics/` — 只读诊断面与提交测量接缝。
@@ -46,7 +46,7 @@
 
 ## 策略数据
 
-`BardPolicy.Create` 只收 `BardPolicyOptions`（控制层、约束集、时间轴、`Schedule`、`Parameters`）。可调面是 `SchedulePlan` 的排班项——歌轴顺序与切歌提前量、爆发窗头之后的开关排班、药水时点；`BardPolicyParameters` 只剩两个排班机制容差（切歌织入余量、排班项搁置时长），**没有消费者的字段不许存在**。动作序号 `BardAction` 只追加、不重排。
+`BardPolicy.Create` 只收 `BardPolicyOptions`（控制层、约束集、时间轴、`Schedule`、`Parameters`）。可调面是 `SchedulePlan` 的排班项——歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件；`BardPolicyParameters` 只剩两个排班机制容差（切歌织入余量、排班项搁置时长），**没有消费者的字段不许存在**。逐项依据见 [`docs/ai-acr/policy-values.md`](../../docs/ai-acr/policy-values.md)。动作序号 `BardAction` 只追加、不重排。
 
 ## 约定
 

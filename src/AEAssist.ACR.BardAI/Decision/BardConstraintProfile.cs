@@ -21,9 +21,6 @@ public readonly record struct BardConstraintProfile(bool HardFilter, bool Search
     /// <summary>三档全关：纯机制合法集，不受任何约束影响（审计与对照用）。</summary>
     public static BardConstraintProfile Off => new(false, false, false);
 
-    /// <summary>只留合法性：关掉裁剪与排序，得到"合法但因为裁剪被移出域"之前的全集。</summary>
-    public static BardConstraintProfile LegalOnly => new(true, false, false);
-
     /// <summary>这个角色在本档下是否生效。</summary>
     /// <param name="role">角色。</param>
     public bool Allows(BardConstraintRole role) => role switch

@@ -2,7 +2,7 @@
 
 > 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> **本轮没有可训参数集，也没有位策略。** 收益算术是闭式的；策略出口是宿主的 `IPolicyProvider`。策略面是显式数据：`src/AEAssist.ACR.BardAI/Policy/SchedulePlan.cs`（排班项）与同目录的 `BardPolicyParameters.cs`（两个排班容差）。
+> **本轮没有可训参数集，也没有位策略。** 收益算术是闭式的；策略出口是宿主的 `IPolicyProvider`。策略面是显式数据：`src/AEAssist.ACR.BardAI/Policy/SchedulePlan.cs`（排班项）与同目录的 `BardPolicyParameters.cs`（两个排班容差）；逐项取值与依据见 [policy-values.md](policy-values.md)。
 
 # 策略数据面
 
@@ -10,10 +10,12 @@
 |---|---|---|
 | `SchedulePlan.SongAxis` | 三首的先后与各自的切歌提前量 | `BardScheduler.TryDue` 到点强制交出下一首；`BlocksSongSwitch` 把其它换歌候选剔出候选域 |
 | `SchedulePlan.BurstHead` | 爆发窗头之后第几个 GCD 交哪件开关（猛者 / 战斗之声 / 光明神 / 纷乱箭） | 同上；窗头取时间轴的 `Allowed` 窗，没有时间轴时退回歌轴周期起点 |
-| `SchedulePlan.Potion` | 药水时点 | 未接入：药仍由 `BardPotionRule.ShouldDrink` 判 |
+| `SchedulePlan.ApexHold` | 绝峰箭的暂缓条件（猛者剩余 / 冷却两个时间门槛） | `BardScheduler.CollectHeldApex` 把绝峰箭剔出候选域 |
 | `BardPolicyParameters` | 只剩两个排班机制容差：切歌织入余量（`SongCutWeaveLeadMs`）与排班项搁置时长（`BurstStepSkipGraceMs`）；判定条件由收益算术算，不落常数 | `BardScheduler`、`BardPolicyOptions` |
 
-判据的原始出处与实测值在 `artifacts/analysis/v1-policy-parameters.md` 与 `artifacts/analysis/gates-rationale.md`（判据的原注释）。参数表只有 2 个排班容差（`BardPolicyParameters`）与 16 个排班项（`SchedulePlan`），每条带来源：**没有消费者的字段不许存在**。
+逐项取值的依据（事实 / 从哪条原则推出）与改动影响面在 [policy-values.md](policy-values.md)。
+
+判据的原始出处与实测值在 `artifacts/analysis/v1-policy-parameters.md` 与 `artifacts/analysis/gates-rationale.md`（判据的原注释）。参数表只有 2 个排班容差（`BardPolicyParameters`）与 8 个排班项（`SchedulePlan`：3 条歌轴 + 4 件窗头开关 + 1 条绝峰箭暂缓），逐项依据见 [policy-values.md](policy-values.md)：**没有消费者的字段不许存在**。
 
 # 现在能跑的评估
 

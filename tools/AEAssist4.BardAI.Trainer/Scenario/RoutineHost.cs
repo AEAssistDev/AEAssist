@@ -42,6 +42,21 @@ public sealed class RoutineHost : IRotationCallbackHost
     private readonly BardObservation _observation = new();
     private readonly BardStateProjector _projector = new();
 
+    /// <summary>宿主实际用的排班表：生产默认那一份（报告里的排班指纹也取自这里）。</summary>
+    public static SchedulePlan Schedule { get; } = SchedulePlan.Default;
+
+    /// <summary>宿主实际用的排班容差：生产默认那一份。</summary>
+    public static BardPolicyParameters Parameters { get; } = BardPolicyParameters.Default;
+
+    /// <summary>
+    /// 排班指纹：把 <see cref="Schedule"/> 与 <see cref="Parameters"/> 压成 SHA-256。
+    ///
+    /// <para>
+    /// 读数必须能自证"用的是哪版排班"：报告里带着它，排班改动前后两跑的算术差异才可分。
+    /// </para>
+    /// </summary>
+    public static string ScheduleHash { get; } = ScheduleFingerprint.Of(Schedule, Parameters);
+
     // 约束面：与生产同一个生产者、同一份集合形状。没有恢复期（场景不模拟死亡）与玩家控制输入，
     // 但**裁剪照样要跑**——排班覆盖时的换歌就是靠它剔出候选域的。
     private readonly PlanConstraintSet _constraints = new();
@@ -55,7 +70,7 @@ public sealed class RoutineHost : IRotationCallbackHost
     private readonly GreedyCandidate[] _buffer = new GreedyCandidate[GreedyCandidates.Capacity];
     private readonly Dictionary<uint, int> _castsByGameId = new();
     private readonly Dictionary<(uint GameId, ulong ObjectId), int> _hostileCasts = new();
-    private readonly BardScheduler _scheduler = new(SchedulePlan.Default, BardPolicyParameters.Default);
+    private readonly BardScheduler _scheduler = new(Schedule, Parameters);
 
     // 轴读数（诊断，不进判定）：跨帧峰值、战斗终点事件、爆发窗沿。
     private const int BurstEdgeCapacity = 8;

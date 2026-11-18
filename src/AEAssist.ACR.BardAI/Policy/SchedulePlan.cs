@@ -41,10 +41,10 @@ public sealed record SchedulePlan
         ],
         BurstHead =
         [
-            new BurstHeadStep(101, 0, SecondHalf: true),
-            new BurstHeadStep(118, 1, SecondHalf: false),
-            new BurstHeadStep(25785, 1, SecondHalf: true),
-            new BurstHeadStep(107, 2, SecondHalf: true)
+            new BurstHeadStep(101, 0),
+            new BurstHeadStep(118, 1),
+            new BurstHeadStep(25785, 1),
+            new BurstHeadStep(107, 2)
         ],
         ApexHold = new ApexHoldStep(16_496, 8_000, 12_000)
     };
@@ -57,9 +57,6 @@ public sealed record SchedulePlan
 
     /// <summary>爆发窗头的开关时点，按 <see cref="BurstHeadStep.GcdOffset"/> 从小到大交出。</summary>
     public IReadOnlyList<BurstHeadStep> BurstHead { get; init; } = [];
-
-    /// <summary>药水时点（相对爆发窗头）；null = 由 <see cref="Bard.BardPotionRule"/> 的既有判据决定。</summary>
-    public PotionSlot? Potion { get; init; }
 
     /// <summary>
     /// 绝峰箭的兑现暂缓条件；null = 不暂缓（按逐拍收益排序兑现）。
@@ -85,17 +82,14 @@ public sealed record SchedulePlan
 public readonly record struct SongAxisStep(uint ActionId, long CutLeadMs);
 
 /// <summary>
-/// 爆发窗头的一件开关：动作 id、它落在窗头后第几个 GCD（0 = 窗头当拍），以及是否等本 GCD 后半段。
+/// 爆发窗头的一件开关：动作 id，以及它落在窗头后第几个 GCD（0 = 窗头当拍）。
 ///
 /// <para>
-/// 后半段标志与起手 plan 的 <c>SecondHalf</c> 是同一个语义：爆发类 buff 等队友的团辅落地再放。
-/// 它也是排班项与起手 plan 不打架的原因——两边写的是同一拍的同一个位置。
+/// 偏移写成 GCD 序号而不是毫秒：窗头由时间轴（或歌轴周期起点）给出，序号让同一份排班
+/// 在任何 GCD 速度下都落在同一拍。
 /// </para>
 /// </summary>
-public readonly record struct BurstHeadStep(uint ActionId, int GcdOffset, bool SecondHalf);
-
-/// <summary>药水时点：相对爆发窗头多少毫秒。本轮未接入（药仍走 <see cref="Bard.BardPotionRule"/>）。</summary>
-public readonly record struct PotionSlot(long OffsetFromBurstHeadMs);
+public readonly record struct BurstHeadStep(uint ActionId, int GcdOffset);
 
 /// <summary>
 /// 绝峰箭的暂缓条件：猛者剩余至少多少毫秒、或猛者冷却短于多少毫秒时，先不兑现绝峰箭。
