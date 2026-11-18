@@ -33,6 +33,8 @@ public interface IMemApiAction
     bool IsUnlocked(uint spellId);
     /// <summary>技能是否可用 (CD 就绪且资源足够)</summary>
     bool IsReady(uint spellId);
+    /// <summary>目标型 GCD 能否在复唱结束前进入游戏队列；读不到时为 false。</summary>
+    bool CanQueueGcd(uint spellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000) => false;
     /// <summary>等级是否满足技能要求</summary>
     bool IsLevelEnough(uint spellId);
     /// <summary>技能冷却是否已转好 (含滑步窗口, 由游戏判定)</summary>
@@ -97,6 +99,12 @@ public interface IMemApiAction
     /// <summary>读取玩家动作序号, 并在序号推进时给出这一次动作的实际 id。
     /// 这是"动作真的发出去了"的唯一真实来源: 序号由游戏自己维护, 不是宿主推断出来的。</summary>
     ActionSequenceRead ReadActionSequence();
+
+    /// <summary>读取游戏技能队列和当前动作序号；空队列的技能 ID 为 0，读不到为 null。</summary>
+    SkillQueueRead? ReadSkillQueue() => null;
+
+    /// <summary>对显示此技能的可见普通热栏槽触发原生按压动画；热栏不可用时跳过。</summary>
+    void PulseHotbarSkill(uint actionId) { }
 
     // ── 执行 ───────────────────────────────────────────────────────────
 
@@ -173,6 +181,9 @@ public readonly record struct ActionSequenceRead(
     /// <summary>来源不可读。</summary>
     public static ActionSequenceRead Unavailable { get; } = new(false, false, 0, 0);
 }
+
+/// <summary>游戏技能队列的只读快照；动作序号用于区分排队与实际出手。</summary>
+public readonly record struct SkillQueueRead(uint ActionId, ulong TargetObjectId, ushort Sequence);
 
 /// <summary>动作使用结果的纯值：成功与否 + 失败类别与原因。</summary>
 public sealed record ActionUseResult(

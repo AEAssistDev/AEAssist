@@ -26,6 +26,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private const int CodePathRequestPriority = 100;
     private readonly CombatScheduler _execution = new();
     private readonly GcdCycleTracker _gcdCycles = new();
+    private HotbarPressSequence _hotbarPresses;
     private readonly IMemApiAction _actions;
     private readonly IMemApiAura _auras;
     private readonly IMemApiClient _client;
@@ -147,7 +148,10 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 _execution.Restart(_rotation?.Rotation);
         }
         else
+        {
+            _hotbarPresses.Reset();
             _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
+        }
         _configuration.CombatRoutine.IsEnabled = value;
         _configuration.Save(_pluginInterface);
         // 只在这次真的翻转时记一条：这三个开关是"整个循环到底跑不跑"的第一现场，
@@ -162,6 +166,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         {
             var changed = _paused != value;
             _paused = value;
+            if (changed && value)
+                _hotbarPresses.Reset();
             // 用帧时钟，不用 IClock：恢复时这个 nowMs 会被写进 plan 的步骤预算基准
             // （PlanStateMachine.Resume），而那里的其余输入全是 frame.Header.SampledAtMs。
             // 混第二个时钟会让下一次 CheckBoundaries 的 delta 变成跨时基的负数。
@@ -183,7 +189,10 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
             _stopped = value;
             if (value)
+            {
+                _hotbarPresses.Reset();
                 _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
+            }
             else
                 _execution.Restart(_rotation?.Rotation);
             CoreLogger.Info($"ACR state: stopped={value}");
@@ -207,13 +216,15 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             // 输入采样独立于帧发布：跳帧（未登录/采样失败）时热键仍要处理，否则按住的键无法等待释放。
             hotkeys.Process(IsEnabled, IsPaused, IsStopped, _auras.IsInCombat(), monotonicMs);
             _processFrameCount++;
-            _frames.TryPublish(frame => RunFrame(frame, timeline, dispatcher));
+            if (!_frames.TryPublish(frame => RunFrame(frame, timeline, dispatcher)))
+                _hotbarPresses.Reset();
             EmitPublishDiagnostics(monotonicMs);
             EmitGaugeDiagnostics(monotonicMs);
             EmitHeartbeat(monotonicMs);
         }
         catch (Exception exception)
         {
+            _hotbarPresses.Reset();
             EmitPipelineFault(exception, monotonicMs);
         }
         finally
@@ -511,6 +522,10 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             }
         }
         _execution.ExecuteFrame(frame, state, this, _rotation?.Rotation, executionEnabled, IsPaused);
+        if (executionEnabled && !IsPaused && !IsStopped)
+            _hotbarPresses.Advance(_actions, frame, state);
+        else
+            _hotbarPresses.Reset();
 
         // 倒计时/战斗开始激活了 opener，但用户还没手动启用调度——自动打开。
         // opener 激活在执行门之前跑（TryActivateOpener → 执行门），所以这里能检测到"opener 刚激活但 enabled=false"。
@@ -728,10 +743,12 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     }
 
 
-    // 动作此刻能不能用。短路顺序与原实现逐字一致（未解锁时不再查 Excel 表或问游戏），
-    // 日志那份完整三元组在真要打日志时才单独算。
-    private bool IsActionPlayable(uint actual)
-        => _actions.IsUnlocked(actual) && _actions.IsLevelEnough(actual) && _actions.IsReady(actual);
+    // 目标型 GCD 可以通过游戏队列出手；地面动作直接使用坐标，没有原生排队路径。
+    private bool IsActionPlayable(ActionIntent intent, uint actual, ResolvedActionTarget target)
+        => _actions.IsUnlocked(actual) && _actions.IsLevelEnough(actual)
+            && (_actions.IsReady(actual)
+                || (intent.Kind == Contracts.ActionKind.Gcd && target.Kind == ResolvedActionTargetKind.ObjectId
+                    && _actions.CanQueueGcd(actual, _actions.GetCooldownMs(actual), target.ObjectId)));
 
     ContractErrorCode IActionExecutionHost.ValidateLive(ActionIntent intent, uint actual, ResolvedActionTarget target)
     {
@@ -754,7 +771,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             _probe.ObserveBlocked(ContractErrorCode.ItemUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok);
             return ContractErrorCode.ItemUnavailable;
         }
-        if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd) && !IsActionPlayable(actual))
+        if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd) && !IsActionPlayable(intent, actual, target))
         {
             // 三个原因被压成一个 ActionUnavailable 是宿主错误码的设计（作者不需要区分），
             // 但排查时必须分得开：没解锁 / 等级不够 / 复唱没好，这三件事的处理方式完全不同。
@@ -818,7 +835,18 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     }
     bool IActionExecutionHost.Request(ActionIntent intent, uint actualId, ResolvedActionTarget target)
     {
+        var isSkill = intent.Kind is Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd;
+        var state = _execution.LastHostState;
+        var trackQueue = isSkill && intent.Lane == ActionLane.Gcd && target.Kind == ResolvedActionTargetKind.ObjectId
+            && HotbarPressSequence.InQueueWindow(state.GcdRemainingMs);
+        var before = trackQueue ? _actions.ReadSkillQueue() : null;
+        var adjusted = isSkill ? _actions.CheckActionChange(actualId) : 0u;
+        if (isSkill)
+            _hotbarPresses.Pulse(_actions, adjusted, state.NowMs);
+
         var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.ActionKind.Item : Framework.MemApi.ActionKind.Action, target);
+        if (result.Succeeded && before is not null)
+            _hotbarPresses.Track(before, _actions.ReadSkillQueue(), adjusted, target.ObjectId, _execution.LastFrame, state);
         // 探针在 `TryUseAction` 之后读：提交瞬间的"可用性/复唱/射程"读数与动作结果必须在同一行里，
         // 否则事后对不上"这一发是为什么出去的"。`LastFrame` 就是本帧 ACR 看过的那份帧。
         _probe.ObserveUse(intent, actualId, target, result, _execution.LastFrame, ProbeRotationSettings);
@@ -831,6 +859,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
         // rotation 切换是 publication 边界：先去掉旧包状态，才能允许其 session 关闭和 ALC 回收。
         _execution.UnloadPublication();
+        _hotbarPresses.Reset();
         _execution.MarkEntered(false);
         _rotation = rotation;
         // 换 rotation 就是换会话：服务侧的门控一起清掉，否则"每个 key 只报一次"这类会跨会话串。

@@ -8,6 +8,8 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -16,6 +18,12 @@ namespace AEAssist4.Framework.MemApi;
 internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 {
     public const byte GcdCooldownGroup = 58;
+
+    private static readonly string[] StandardHotbarAddons =
+    [
+        "_ActionBar", "_ActionBar01", "_ActionBar02", "_ActionBar03", "_ActionBar04",
+        "_ActionBar05", "_ActionBar06", "_ActionBar07", "_ActionBar08", "_ActionBar09"
+    ];
 
     private readonly IDataManager _dataManager;
     private readonly IObjectTable _objectTable;
@@ -97,6 +105,23 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     {
         var am = ActionManager.Instance();
         return am != null && am->GetActionStatus(ActionType.Action, spellId) == 0;
+    }
+
+    // 留一点余量给游戏的约半秒排队窗；技能自己的复唱也必须能随本次 GCD 一起转好。
+    private const float GcdQueueLeadMs = 450;
+
+    public unsafe bool CanQueueGcd(uint spellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000)
+    {
+        if (!(cooldownRemainingMs is >= 0 and <= GcdQueueLeadMs) || AnimationLock > 0)
+            return false;
+        var gcdRemaining = GetRemainingGCDMs();
+        if (!(gcdRemaining is > 0 and <= GcdQueueLeadMs) || cooldownRemainingMs > gcdRemaining + 1)
+            return false;
+
+        var manager = ReadableInstance();
+        return manager != null && !manager->ActionQueued
+            && manager->GetActionStatus(ActionType.Action, manager->GetAdjustedActionId(spellId), targetObjectId,
+                checkRecastActive: false) == 0;
     }
 
     public bool IsLevelEnough(uint spellId)
@@ -472,6 +497,63 @@ internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         _lastSequence = sequence;
         var group = _groupBaseline.Observe(_groupSnapshotScratch, advanced, GcdRecastGroup);
         return new(true, advanced, sequence, group == RecastAdvanceDetector.NotFound ? 0u : _groupSnapshotScratch[group].ActionId);
+    }
+
+    public unsafe SkillQueueRead? ReadSkillQueue()
+    {
+        var manager = ReadableInstance();
+        if (manager == null)
+            return null;
+        return manager->ActionQueued && manager->QueuedActionType == ActionType.Action
+            ? new(manager->QueuedActionId, manager->QueuedTargetId.Id, manager->LastUsedActionSequence)
+            : new(0, 0, manager->LastUsedActionSequence);
+    }
+
+    public unsafe void PulseHotbarSkill(uint actionId)
+    {
+        var manager = ReadableInstance();
+        if (manager == null || actionId == 0)
+            return;
+
+        try
+        {
+            PulseStandardHotbars(manager, actionId);
+        }
+        catch (InvalidOperationException)
+        {
+            // 客户端未初始化热栏或当前 SDK 未解析到入口时，跳过动画。
+        }
+    }
+
+    private static unsafe void PulseStandardHotbars(ActionManager* manager, uint actionId)
+    {
+        var units = RaptureAtkUnitManager.Instance();
+        var hotbars = RaptureHotbarModule.Instance();
+        if (units == null || hotbars == null)
+            return;
+
+        var adjusted = manager->GetAdjustedActionId(actionId);
+        foreach (var name in StandardHotbarAddons)
+        {
+            var unit = units->GetAddonByName(name);
+            if (unit == null || !unit->IsVisible || !unit->IsReady)
+                continue;
+
+            var bar = (AddonActionBarBase*)unit;
+            if (bar->RaptureHotbarId >= StandardHotbarAddons.Length || bar->DisplayPetBar || bar->DragDropInProgress)
+                continue;
+
+            var count = Math.Min(Math.Min((int)bar->SlotCount, 12), bar->ActionBarSlotVector.Count);
+            for (var index = 0; index < count; index++)
+            {
+                var slot = hotbars->GetSlotById(bar->RaptureHotbarId, (uint)index);
+                if (slot == null || slot->CommandType != RaptureHotbarModule.HotbarSlotType.Action || slot->CommandId == 0)
+                    continue;
+                if ((slot->ApparentSlotType == RaptureHotbarModule.HotbarSlotType.Action && slot->ApparentActionId == adjusted)
+                    || manager->GetAdjustedActionId(slot->CommandId) == adjusted)
+                    bar->PulseActionBarSlot(index);
+            }
+        }
     }
 
     private unsafe void CaptureGroupSnapshots(ActionManager* am, RecastGroupSnapshot[] destination)

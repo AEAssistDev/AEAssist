@@ -9,6 +9,7 @@ using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -355,8 +356,13 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             var nextCharge = actions.GetNextChargeMs(resolved);
             var maximum = actions.MaxCharges(resolved);
             var current = actions.CurrentCharges(resolved);
+            // GCD 的可用性包括能立刻进入原生队列。复唱、充能及 off-cooldown 仍按实况发布。
+            var usable = actions.IsReady(resolved)
+                || (entry.Kind == (byte)ContractActionKind.Gcd
+                    && entry.TargetCompatibility != (byte)ActionTargetCompatibility.Ground
+                    && actions.CanQueueGcd(resolved, remaining));
             destination[count++] = new ActionStateSnapshot(entry.Key, Availability.Available, entry.CanonicalId, resolved,
-                actions.IsUnlocked(resolved), actions.IsReady(resolved), (long)Math.Max(0, duration), (long)Math.Max(0, remaining),
+                actions.IsUnlocked(resolved), usable, (long)Math.Max(0, duration), (long)Math.Max(0, remaining),
                 (byte)Math.Clamp(current, 0u, byte.MaxValue), (byte)Math.Clamp(maximum, 0, byte.MaxValue),
                 (long)Math.Max(0, nextCharge), actions.GetCastTimeMs(resolved), (long)Math.Max(0, actions.AnimationLock), actions.RecastGroup(resolved),
                 actions.GetActionRange(resolved), (ActionTargetCompatibility)entry.TargetCompatibility,

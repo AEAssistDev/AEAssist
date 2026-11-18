@@ -11,6 +11,7 @@
 - `CombatRoutineFrameCoordinator` — 唯一生产 Update owner（优先级 5）：每帧 `ProcessFrameRequests()` → `ProcessFrame(...)`，首帧 `ReloadAll()`。
 - `CombatRoutineService` — `ProcessFrame`：重入保护 → 热键采样 → 帧发布 → `RunFrame`（目标选择模块、时间轴）→ `ExecuteFrame`；之后有"opener 激活即自动启用"。
 - `ExecutionWindowGates` — `Allows` 由提交与优先级共用；`ValidateLive` 刻意收不到 `ExecutionWindow`。
+- `HotbarPressSequence` — 技能请求前触发原生普通热栏动画；确认请求创建了游戏 GCD 队列项后，每 140ms 续播，出手、队列变更或执行门关闭时停止。目标型 GCD 可在复唱结束前约 450ms 进入原生队列；采样与实时校验共用 `IMemApiAction.CanQueueGcd`，保留复唱及充能的实时读数。
 - `AttemptLedger` — attempt ledger：GCD 预留有两条释放路径（attempt 转移、周期翻页），另认复唱转好停住 200ms（`GcdQueueMissGraceMs`）；`Summarize` 两半都按当前 GCD 周期过滤。
 - `PriorityRequestQueue` / `PlanStateMachine` / `ResolverDirectory` — 选择顺序 lane 升序 → priority 降序 → FIFO → id；`ActivePlan` 纯值、不持有 `CombatScheduler`；`Ensure` 按 lane 稳定排序，声明序即优先级。
 - `SchedulerDiagnostics` / `ICombatRoutineService` / `ICombatRoutineHost` / `CombatRoutineSnapshot` / `BoundedHistory` / `FrameView` / `GcdCycleTracker`。

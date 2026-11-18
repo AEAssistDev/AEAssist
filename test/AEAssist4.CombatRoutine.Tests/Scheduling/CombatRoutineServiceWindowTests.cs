@@ -1,6 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using Xunit;
+using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -17,6 +18,39 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 放不放行取决于当时的动画锁（动画锁清零后 `WeavesThatFit` 才是 3）。
 public sealed class CombatRoutineServiceWindowTests
 {
+    [Fact]
+    public void TheHostAllowsNativeQueueReadinessOnlyForObjectTargetedGcds()
+    {
+        var queueChecks = new List<(uint ActionId, float RemainingMs, ulong TargetId)>();
+        var actions = DispatchProxyStub.Create<IMemApiAction>((method, args) =>
+        {
+            switch (method.Name)
+            {
+                case nameof(IMemApiAction.IsUnlocked):
+                case nameof(IMemApiAction.IsLevelEnough):
+                    return true;
+                case nameof(IMemApiAction.GetCooldownMs):
+                    return 430f;
+                case nameof(IMemApiAction.CanQueueGcd):
+                    queueChecks.Add(((uint)args![0]!, (float)args[1]!, (ulong)args[2]!));
+                    return true;
+                default:
+                    return DispatchProxyStub.Default(method.ReturnType);
+            }
+        });
+        var fixture = new CombatRoutineServiceFixture(CombatRoutineServiceFixture.DataIdOfA, action: actions);
+        IActionExecutionHost host = fixture.Service;
+        var ogcd = CombatRoutineServiceFixture.OgcdAt(CombatRoutineServiceFixture.Slot);
+        var gcd = ogcd with { Kind = ContractActionKind.Gcd, Lane = ActionLane.Gcd };
+        var target = ResolvedActionTarget.ForObjectId(CombatRoutineServiceFixture.Slot);
+        const uint actionId = CombatRoutineServiceFixture.ActualActionId;
+
+        Assert.Equal(ContractErrorCode.None, host.ValidateLive(gcd, actionId, target));
+        Assert.Equal(ContractErrorCode.ActionUnavailable, host.ValidateLive(ogcd, actionId, target));
+        Assert.Equal(ContractErrorCode.ActionUnavailable, host.ValidateLive(gcd, actionId, ResolvedActionTarget.ForLocation(default)));
+        Assert.Equal((actionId, 430f, CombatRoutineServiceFixture.Slot), Assert.Single(queueChecks));
+    }
+
     [Fact]
     public void TheHostDoesNotSecondGuessTheGateOnAPlanStepsThirdWeave()
     {
