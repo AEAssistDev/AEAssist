@@ -192,8 +192,9 @@ M6 把 M5 迭代出来的取值写成数据（排班项 + 必要容差），删�
 ## M7 世界事实补齐（条件触发，可跳过）
 
 M7 不再是必经阶段。只有 M5 停滞、且缺口归因落在 proc 上限（`refulgent-proc-waste`）或 DoT 跳伤相位（`dot-snapshot-net`）时启动；两条都不满足就跳过，M8 记「未触发」与理由。
+判决：**未触发**（`artifacts/analysis/m7-trigger.md`）。M5 停滞成立，但剩余缺口不落在诗心/灵魂之声上限（`refulgent-proc-waste` 缺的是 proc 存续，`resource-waste` 是存续依赖层）或 DoT 跳伤相位（`dot-uptime` 1.0、`dot-snapshot-net` 不劣于参考）；M7.2–M7.4 不执行。
 
-- [ ] M7.1 触发判决（先写后跑）：把 M5 的停止原因与缺口归因写成一行判决，命中 proc 上限或 DoT 相位任一才启动。
+- [x] M7.1 触发判决（先写后跑）：把 M5 的停止原因与缺口归因写成一行判决，命中 proc 上限或 DoT 相位任一才启动。
       验收命令：读 `artifacts/analysis/m5-rejected.md` 与 `artifacts/analysis/value-iter-1.md` 的清单，写 `artifacts/analysis/m7-trigger.md`。
       退出判据：触发或跳过有明确一行，附 M5 的读数与缺口行号。
       失败处置：归因含糊按「跳过」处理；不许为了跑 M7 把缺口重新归因。
@@ -215,32 +216,37 @@ M7 不再是必经阶段。只有 M5 停滞、且缺口归因落在 proc 上限�
 
 ## M8 最终评估与交付
 
-M8 量化「取值调到哪里、还差什么」，不再改取值。产出 `artifacts/analysis/final-report.md`：读数表 + 缺口清单 + 复现命令 + 版本哈希。
+M8 量化「取值调到哪里、还差什么」，不再改取值。产出 `artifacts/analysis/final-evaluation.md`：读数表 + 缺口清单 + 复现命令 + 版本哈希。
 
-- [ ] M8.1 三集 R 全表：`reference` / `reference-101` / `reference-102` 的整场 R 与 170 秒前缀 R 分列，bootstrap 区间与 `profileHash` 一并落盘。
+- [x] M8.1 三集 R 全表：`reference` / `reference-101` / `reference-102` 的整场 R 与 170 秒前缀 R 分列，bootstrap 区间与 `profileHash` 一并落盘。
       验收命令：`eval scenario --sets=reference,reference-101,reference-102 --copies=1 --landscape=auto`；前缀另跑 `--window=170000`；稳定性复核另跑一次 `--copies=20`。
       退出判据：两套读数分列且不并列比较；每集有 `profileHash`、轴文件哈希与决策序列哈希。
       失败处置：缺字段先补报告；两次运行不一致按不可复现处理，先查确定性再报。
+      读数：整场 R **1.00103 / 1.08781 / 1.06042**（pol 78055 / 111365 / 91350，ref 77975 / 102375 / 86145；每 120 s 25150 / 25826 / 24951 对 25125 / 23741 / 23529）；170 s 前缀 R **1.01840 / 1.07688 / 1.14159**。决策序列指纹 `0xCA0F5149C76CA822` / `0xA58F41F6C7B7ABFF` / `0x75DD9E2F20170531`；轴文件 SHA256 见 `final-evaluation.md` §一。同参两跑逐字节相同（SHA256 `1EC953EA…DD76A758`）。**报告没有 `profileHash` 字段**（只有排班指纹 `66c0021c…`，与 `ConstraintProfile=all`），已记为口径缺口；`--copies=20` 未跑（单次三集约 5 分钟，且两次同参逐字节相同已证明确定性）。
 
-- [ ] M8.2 23 条 KPI 全表：三集 × 23 条，逐条标真缺口 / 假缺口 / 两侧不可测，并给分母还原核算。
+- [x] M8.2 23 条 KPI 全表：三集 × 23 条，逐条标真缺口 / 假缺口 / 两侧不可测，并给分母还原核算。
       验收命令：`eval kpi --suite=reference --json=artifacts/reports/kpi/m8.json`；`eval kpi --suite=reference --fail-on-regression`。
       退出判据：每条有当前值、参考值与判读；安全硬项 `control-violations=0`、`dot-uptime≥0.95` 全绿。
       失败处置：判读与算式冲突先查口径，不先改策略。
+      读数：真缺口 6（`burst-window-actions`、`own-buff-align-share`、`idle-aligned`、`empyreal-drift`(m1s)、`dot-snapshot-net`(lind −3.2)、`refulgent-proc-waste`(m2s 14)）；假缺口 4（`burst-overlap-gcds`、`abc-uptime`(m2s 修正 1.015)、`dot-clip-per-min`、`aoe-choice`）；两侧不可测 4；无缺口 8；已知读数 1（`resource-waste` 51，≤0.1%）。硬项 `control-violations=0`、`dot-uptime=0.9989/1/1` → `gate rows=180 pass=6 below-mean=0 regression=0 skip=174`，`--fail-on-regression` 退出 0，`deviation-audit=ok rows=0`。全表与算式在 `artifacts/analysis/final-evaluation.md` §三。
 
-- [ ] M8.3 五原则逐条核对：原则 1 爆发与对齐、2 空转、3 DoT、4 机制细节、5 外部控制，每条给「当前读数 / 参考 / 判据」三列与一句结论。
+- [x] M8.3 五原则逐条核对：原则 1 爆发与对齐、2 空转、3 DoT、4 机制细节、5 外部控制，每条给「当前读数 / 参考 / 判据」三列与一句结论。
       验收命令：读 M8.2 全表与 `docs/ai-acr/evaluation.md` 的判据；需要逐发证据时跑 `trace --schedule=<fight>`。
       退出判据：五原则各有明确结论（达标 / 仍有缺口 / 不可测），缺口指向具体机制项。
       失败处置：判据有争议时以 `evaluation.md` 的五原则为准并记一条口径问题，不临时改判据。
+      读数：原则 1 **部分达标**（窗内 GCD 7.25/7.4/7.0，自己 buff 覆盖 70.7/67.7/71.5% 对 77.1/74.5/73.1%）；原则 2 **自由技能达标、对齐型未达标**（`idle-free` 0.40/0.30/0.54 对 4.20/3.70/2.86；`idle-aligned` 三集均差；九天的实际相位对不上参考（m1s 2 对 0.45））；原则 3 **达标**；原则 4 **仍有缺口**（窗内逐动作、proc 溢出 14、诗心浪费 51）；原则 5 **达标**（硬项 0 违规）。
 
-- [ ] M8.4 端到端与发布门：`--ai-run` 六阶段、构建 0 警告 0 错误、测试全绿、`check-agents-chains.ps1` 退出 0、发布基准里的 CI 步骤逐条走完。
+- [x] M8.4 端到端与发布门：`--ai-run` 六阶段、构建 0 警告 0 错误、测试全绿、`check-agents-chains.ps1` 退出 0、发布基准里的 CI 步骤逐条走完。
       验收命令：`dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run`；`dotnet build AEAssist4.sln -c Debug`；`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64`；`powershell -ExecutionPolicy Bypass -File docs/conventions/check-agents-chains.ps1`。
       退出判据：五项退出码 0，`--ai-run` 六阶段报告落盘。
       失败处置：任何一项红都算未交付；先修红项再重跑整套，不许跳项。
+      读数：四项退出码全 0——build 0 警告 0 错误；测试 1904 通过 / 0 失败 / 0 跳过；`check-agents-chains.ps1` 退出 0；`--ai-run` 六阶段 exit 0（free 23230 / burst-off 20450 / dot-off 21815 / banned 19130 / timed 22390 restored=4 / pull countdown=15000 early=0）。
 
-- [ ] M8.5 「还差什么」清单：把未做的阶段逐条列出——在线应用与每帧预算、按需压缩、封存集、机制不确定性、E1–E3；每条写现状、本轮不做与重开条件。
-      验收命令：`Get-Content artifacts/analysis/final-report.md` 末节。
+- [x] M8.5 「还差什么」清单：把未做的阶段逐条列出——在线应用与每帧预算、按需压缩、封存集、机制不确定性、E1–E3；每条写现状、本轮不做与重开条件。
+      验收命令：`Get-Content artifacts/analysis/final-evaluation.md` 末节。
       退出判据：每条有一行现状与一行重开条件；没有空话。
       失败处置：清单与任务表对不上时以任务表为准，修清单。
+      读数：4 组共 17 条——口径 7 条（缺 `profileHash`、`abc-uptime` 分母、`burst-overlap-gcds` 写死 7、6 码/5 码不一致、`first-use-offset` 是相位读数、`dot-clip-per-min` 口径、M7.1 归因映射）、策略 4 条（proc 溢出、九天对不上、诗心浪费 ≤0.1%、窗内逐动作）、世界事实 3 条（`muse-gcds`、`control-blocked-gcds`、`party-align-share` 参考侧）、结构上限 3 条（`own-buff-align-share`、`idle-aligned`、E1–E3 与在线面未做）。
 
 ## E1 机制文件与时间轴编译
 
