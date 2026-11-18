@@ -208,7 +208,7 @@ PlanConstraint     { Kind, Hardness, Ownership, Subject, StartMs, EndMs, Source,
 丢掉最远的终点事件，这一格确实会漏，见 `brd-projection-v1`。）
 **"战斗终点估计"因此不单独占环境哈希的一位，也不以"视界"的形式参与**：无状态那份折的是内核
 **构造期**的 `horizonMs`，它在包内就是常量 `EventHorizonMs = 2_000`，和战斗终点估计没有关系。
-已知的**提前结束**（`PlanOracle` 用 `HorizonOf` 把起点收紧）在环境分量上因此**不可见**——调用方
+已知的**提前结束**（调用方用 `PlannerState.HorizonOf` 把起点收紧）在环境分量上因此**不可见**——调用方
 不得把"环境没变"读成"战斗终点没变"；那条信息由方案自身的 `HorizonMs` 与执行回路的到期判定承载。
 
 **零值语义**：`PlanResult.Versions == PlanStateVersions.Initial`（全 0）表示该求解器不声明版本
@@ -344,7 +344,7 @@ ReturnToGo(s) − ReturnToGo(s') = r
 既 `BudgetLimited` 又是截断。最容易错的第三种是——**搜索很干净地穷尽了，但它穷尽的是一个
 提前钉死的窗口**：`OptimalityProven` 为真、`CapReached` 为假、既有读数全部正常，
 唯一的证据是"这个窗口早于战斗终点"。因此这个判据**必须用调用方给的起点**，
-不能用 `PlanOracle.Solve` 内部收紧过 `CombatEndMs` 的那份（它为了让末端估值可读会把终点钉到视界上）。
+不能用 `PlanScoringWindow.Prepare` 内部收紧过 `CombatEndMs` 的那份（它为了让末端估值可读会把终点钉到视界上）。
 
 **"不给零尾回报"的落点**：`PlanTeacherLabel.IsTerminalSample => IsUsable && Termination.IsTerminal()`，
 以及 `PlanSample.Validate()` 的两条判据——① `Oracle` 样本必须说清窗口怎么结束（一维声称精确、
