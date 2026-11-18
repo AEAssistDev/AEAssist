@@ -56,6 +56,18 @@ public static class ScenarioRunner
     /// 非 null 时优先于 <paramref name="policy"/>：装饰器要包住宿主那份贪心才能保住它的约束集，
     /// 在宿主之外 new 一个 <c>GreedyPolicy</c> 会丢掉 `PlanConstraintSet`。
     /// </param>
+    /// <param name="stepMs">
+    /// 世界推进步长（毫秒）；null = <see cref="ScenarioConstants.StepMs"/>（生产口径，逐位不变）。
+    ///
+    /// <para>
+    /// 它存在是为了**量离散化误差**：同一条 parse、同一装配、只改步长，ΔR 就是"时间量化"这一项
+    /// 的贡献。世界内部的 DoT 跳伤与状态到期都按精确时刻结算（<c>SimulatedCombatWorld.Time.cs</c>），
+    /// 所以步长只影响"决策能多晚看到一件事"——即提交时刻的粒度。
+    /// </para>
+    /// <para>
+    /// **不是**"调快用的开关"：默认值就是生产口径，任何读数都必须报出用了哪个步长。
+    /// </para>
+    /// </param>
     public static ScenarioReplicaReading Run(
         FflogsReferenceSequence parse,
         string set,
@@ -69,7 +81,8 @@ public static class ScenarioRunner
         bool includeReference = true,
         SchedulePlan? plan = null,
         BardPolicyParameters? parameters = null,
-        Func<RoutineHost, IPolicyProvider>? policyFactory = null)
+        Func<RoutineHost, IPolicyProvider>? policyFactory = null,
+        int? stepMs = null)
     {
         ArgumentNullException.ThrowIfNull(parse);
         // 0 与负数不是"关掉前缀"，是写错了参数：静默退化成整场会让读数看着完全正常。
@@ -77,12 +90,19 @@ public static class ScenarioRunner
             throw new ArgumentOutOfRangeException(nameof(windowMs), windowMs, "window must be a positive number of milliseconds.");
         if (advanceLimitMs is <= 0)
             throw new ArgumentOutOfRangeException(nameof(advanceLimitMs), advanceLimitMs, "advance limit must be a positive number of milliseconds.");
+        if (stepMs is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(stepMs), stepMs, "step must be a positive number of milliseconds.");
+        var step = stepMs ?? ScenarioConstants.StepMs;
         var scale = landscape ?? ScenarioLandscape.Free();
+        // 参考侧与学生侧共用一个步长：两侧步长不同的话 R 的分子与分母就不是同一把尺子。
+        var referenceStamp = ScenarioTiming.Stamp();
         var reference = includeReference
-            ? ReferenceReading(parse, scale, windowMs)
+            ? ReferenceReading(parse, scale, windowMs, step)
             : EmptyReference;
+        ScenarioTiming.Since("1.reference-replay", referenceStamp);
         try
         {
+            var setupStamp = ScenarioTiming.Stamp();
             var gcd = ReferenceCadence.MedianGcd(parse.Actions);
             var duration = parse.DurationMs;
             var world = TrainingWorld.Create(
@@ -115,14 +135,35 @@ public static class ScenarioRunner
             var monitor = new SubmissionViolationMonitor(world);
             var idle = new CdIdleFrameCounter(world);
             var pump = new WorldFramePump(world, host);
+            ScenarioTiming.Since("2.world-setup", setupStamp);
             // 搜索重放只推进到 advanceLimitMs；duration 仍是副本原长，所以「距结束」类判据不受影响。
             var advance = advanceLimitMs is { } limit ? Math.Min((int)duration, (int)limit) : (int)duration;
-            var finished = pump.Run(advance, ScenarioConstants.StepMs, evaluationsPerStep: 2,
+            var pumpStamp = ScenarioTiming.Stamp();
+            if (ScenarioTiming.Enabled)
+                PumpTiming.Reset();
+            var finished = pump.Run(advance, step, evaluationsPerStep: 2,
                 onFrame: _ =>
                 {
                     monitor.Observe();
-                    idle.Observe(ScenarioConstants.StepMs);
+                    idle.Observe(step);
                 });
+            ScenarioTiming.Since("3.student-pump", pumpStamp);
+            if (ScenarioTiming.Enabled)
+            {
+                // 三段的分界线只有 `WorldFramePump` 划得准：世界推进 / 帧采样装状态 / 调度器执行 / 逐帧回调。
+                ScenarioTiming.Add("3a.world-advance", PumpTiming.AdvanceTicks);
+                ScenarioTiming.Add("3b.frame-sample", PumpTiming.SampleTicks);
+                ScenarioTiming.Add("3c.scheduler-exec", PumpTiming.SchedulerTicks);
+                ScenarioTiming.Add("3d.frame-callback", PumpTiming.FrameTicks);
+                ScenarioTiming.Add(
+                    "3e.publisher-assembly",
+                    PumpTiming.PublishTicks - PumpTiming.SampleTicks - PumpTiming.SchedulerTicks - PumpTiming.FrameTicks);
+            }
+
+            ScenarioTiming.Count("steps", advance / step);
+            ScenarioTiming.Count("evaluations", (long)advance / step * 2);
+            ScenarioTiming.Count("frames", 0);
+            var aggregateStamp = ScenarioTiming.Stamp();
             monitor.Observe();
             inspect?.Invoke(host);
             var potency = SumPotency(world.DamageLog);
@@ -141,6 +182,7 @@ public static class ScenarioRunner
             // 归一威力的分母：扣掉轴里被迫空转（不可选中 / 锁行动 / 死亡）的那几段；免疫段不扣
             // （手是自由的、GCD 也在转，只是白打——与 `FightSchedule.ForcedIdleMs` 的口径一致）。
             var activeMs = Math.Max(1, duration - scale.Schedule.ForcedIdleMs(0, duration));
+            ScenarioTiming.Since("4.readings", aggregateStamp);
             return new ScenarioReplicaReading(
                 set,
                 parse.Rank,
@@ -234,14 +276,14 @@ public static class ScenarioRunner
             : null;
 
     // 参考重放：与学生侧共用同一份尺子，同时产出按动作的拆分与多目标/窗口证据（参考侧提交次数取 parse 行数）。
-    private static ReferenceResult ReferenceReading(FflogsReferenceSequence parse, ScenarioLandscape scale, long? windowMs)
+    private static ReferenceResult ReferenceReading(FflogsReferenceSequence parse, ScenarioLandscape scale, long? windowMs, int stepMs)
     {
         var result = DirectWorldReplay.Run(
             parse,
             scale.Schedule,
             gcdDurationMs: ReferenceCadence.MedianGcd(parse.Actions),
             dotPhaseMs: scale.DotPhaseMs,
-            stepMs: ScenarioConstants.StepMs,
+            stepMs: stepMs,
             procScript: ProcScriptDeriver.Derive(parse.Actions),
             secondTarget: scale.SecondTarget,
             addTarget: scale.AddTarget,
