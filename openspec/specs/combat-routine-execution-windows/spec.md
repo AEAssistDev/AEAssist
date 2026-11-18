@@ -24,7 +24,7 @@
 `ActionAttempt` SHALL 仅在宿主请求返回 true 后创建，状态只有 `Submitted`、`Confirmed`、`Rejected`、`TimedOut`、`Cancelled`。提交前失败和请求返回 false SHALL NOT 创建 attempt。终态转换 SHALL 恰好一次且不可逆。
 
 #### Scenario: 提交前验证失败
-- **WHEN** 执行窗口闸曾开放并产生意图，但最终提交校验发现窗口已经关闭
+- **WHEN** 执行窗口闸先开放并产生意图，但最终提交校验发现窗口已经关闭
 - **THEN** 返回错误并停止当前 Update，且不创建 attempt
 
 ### Requirement: 提交与确认是两件事

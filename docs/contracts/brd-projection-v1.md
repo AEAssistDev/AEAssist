@@ -158,7 +158,7 @@
 **仍在未来**时，`BardTimelineProjection.Project` 才把它写进这个标量，来源是
 `PlanFactStamp.Estimated`（`Inferred` + `Estimated`，`IsReliable == false`）。
 
-**它是"这一集按轴在哪里结束"的估计，不是"本次击杀发生在哪一毫秒"。** 声明总长来自
+**它是"这一集按轴在哪里结束"的估计，不是"这一击杀发生在哪一毫秒"。** 声明总长来自
 `TimelineSchedule.lengthMs`（`CombatTimeline.FightEndMs` 的注释写明"估计值，不是真值"），
 所以报告、标签与归因都不得把它写成击杀时刻——这两件事在 `planner-v1` 的截断七档里分属
 `CombatEnded` 与 `HorizonReached`，混写会让"截断"看起来像"打完了"。

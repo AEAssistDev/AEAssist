@@ -26,7 +26,7 @@ dotnet build AEAssist4.sln -c Debug --nologo -v:q
 dotnet build AEAssist4.sln -c Release -p:Platform=x64
 ```
 
-记下当前 warning（区分既有 warning 与本次引入）、`--ai-run` 六阶段读数、`eval scenario` 的 held-out R、`eval kpi` 的 `gate rows=...`。**行为读数不变是比「编译过」更强的验收**。门禁命令与阈值只以 [`docs/combat-routine-release-baseline.md`](../../../docs/combat-routine-release-baseline.md) 的「CI」一节为准，不要凭记忆。
+记下当前 warning（区分既有 warning 与改动新引入的）、`--ai-run` 六阶段读数、`eval scenario` 的 held-out R、`eval kpi` 的 `gate rows=...`。**行为读数不变是比「编译过」更强的验收**。门禁命令与阈值只以 [`docs/combat-routine-release-baseline.md`](../../../docs/combat-routine-release-baseline.md) 的「CI」一节为准，不要凭记忆。
 
 ## 2. 三层扫描（从粗到细，各司其职）
 

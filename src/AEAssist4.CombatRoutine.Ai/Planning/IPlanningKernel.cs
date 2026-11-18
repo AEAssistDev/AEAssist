@@ -162,8 +162,8 @@ public interface IPlanningKernel
     ///
     /// <para>
     /// 默认返回 <see cref="PlanRiskBudget.Unknown"/>，意思是"这个内核给不出生存投影"，
-    /// 于是 <see cref="PlanInfeasibilityReasoning"/> 里那条基于风险预算的
-    /// `SurvivalImpossible` 分支**不参与判定**（未知不等于安全，但也构不成证据）。
+    /// 于是不可行判决里那条基于风险预算的
+    /// <see cref="PlanInfeasibilityKind.SurvivalImpossible"/> 分支**不参与判定**（未知不等于安全，但也构不成证据）。
     /// </para>
     /// <para>
     /// 为什么由内核自报：算它需要"即将到来的伤害"与"可获得的治疗"两份投影，
@@ -240,6 +240,7 @@ public interface IPlanningKernel
     /// <param name="state">要哈希的那个状态；实现可以只读它，不许改它。</param>
     ulong EnvironmentHashAt(in PlannerState state) => EnvironmentHash;
 
+    /// <summary>
     /// 内核当前机制模型的哈希；<c>0</c> 表示这个内核没有模型（玩具机制）。
     ///
     /// <para>

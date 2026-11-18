@@ -14,7 +14,7 @@
 - **THEN** 提交失败，且上一份 resolver 目录保持活动
 
 #### Scenario: 作者删掉分派 switch
-- **WHEN** 一个 v4 rotation 曾用一个 `Resolve()` 方法，靠 `switch (context.Invocation.Key)` 在十二个键上分派
+- **WHEN** 一个 v4 rotation 用一个 `Resolve()` 方法，靠 `switch (context.Invocation.Key)` 在十二个键上分派
 - **THEN** v5 迁移按预期的调用顺序注册十二条独立的 `.Resolver(key, lane, handler)` 声明（没有数值优先级），并删掉 `Resolve()` 里的 switch
 
 ### Requirement: resolver 的结果是封闭的

@@ -68,7 +68,7 @@
   `EpisodeOptions.PerturbSeed` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 不执行任何扰动代码。
 - **C3 的队友 buff 相位已收口**：原 `train --party-buffs=<fight>.json` 只改训练侧世界的
   `SimulatedPartySpec.SupportStartMs`，会让训练与评估出现两套相位；2026-10-26 起该开关与其装载器
-  已删除（[negative-results.md](../ai-acr/negative-results.md) §18），世界对每一场都用同一份
+  不再是当前形状（[negative-results.md](../ai-acr/negative-results.md) §18），世界对每一场都用同一份
   `SimulatedPartySpec.Default`（`[5 s, 25 s)` ×1.15）。`EpisodeOptions` 不再有 `PartyBuffs`
   字段，因此没有"训练一套、评测另一套"的分叉。
 - 因此不变式 1 仍成立：带扰动的训练轨迹是**另一个** `EpisodeOptions`（多了一个非 null 的

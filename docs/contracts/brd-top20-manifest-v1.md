@@ -75,7 +75,7 @@ dotnet Output/Tools/DataPipeline/AEAssist4.CombatRoutine.DataPipeline.dll data a
 
 四个值：`known` / `declared` / `partial` / `unknown`。
 
-- `known`：字段值来自本次实际读到的证据，`source` 指到具体文件与事件（例：`<cache>/events.jsonl@combatantinfo:2364489`）。
+- `known`：字段值来自该次实际读到的证据，`source` 指到具体文件与事件（例：`<cache>/events.jsonl@combatantinfo:2364489`）。
 - `declared`：值只来自**文件声明**（schedule 的 `encounter` / `zone` / `patch`、参考序列里的 player 名），`source` 指到声明文件的**行号**。声明不是复核：`encounter-identity` 因此是 UNTESTED。
 - `partial`：有一部分证据但不完整，`source` + `reason` 都必填（例：`combatantinfo` 只有部分属性字段）。
 - `unknown`：`values` 与 `auras` 必须为空，`reason` 必填。**禁止**把 unknown 写成 0、`false`、空数组或默认装备。

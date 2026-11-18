@@ -126,7 +126,7 @@ DoT 黑名单是硬 mask（三条 DoT 不进候选，世界侧同样拒绝）。
 
 ## 旧格式
 
-`schemaVersion 1`（扁平 `lengthMs` + `segments`）与外部 timeline schema 3 都已删除：文件改写为 schema 2，
+`schemaVersion 1`（扁平 `lengthMs` + `segments`）与外部 timeline schema 3 都不再支持：文件为 schema 2，
 解析器不保留双读/迁移分支。旧文件遇到本构建会明确报 `unsupported schemaVersion`。
 
 ## 测试

@@ -2,7 +2,7 @@
 
 > 场景尺子的代数：`eval scenario` 读数只与同一输入面代数内的读数可比；输入面变更记在 `design.md` §20。
 
-每阶段先建立测试与最小可重复实验，审查结果后再扩展。所有任务当前未开始。
+每阶段先建立测试与最小可重复实验，审查结果后再扩展。`[x]` 是已完成并带读数的条目；M5 起按取值迭代推进，M7 只在条件命中时启动。
 
 ## M0 基础改造
 
@@ -100,7 +100,7 @@ M3 与 M4 的判定只在**前 170 秒**内做。对诗人这已经覆盖开场�
 - [ ] 收尾结论：要么缺口已进 0.3% 噪声线，要么剩下的被证明是数据面表达不了的东西（那就是求解器的输入）。
       验收：结论写明属于哪一种，后者须指向具体的机制项。
 
-出口：本阶段只求「初版不弱到让求解器白捡便宜」，不求收敛。剩余缺口直接进 M5 的分岔判决（[design.md](design.md) §14.5）。
+出口：本阶段只求「初版不弱到让求解器白捡便宜」，不求收敛。剩余缺口直接进 M5 的取值迭代（[design.md](design.md) §8.5），M5 只调取值、不造搜索。
 
 ## M4 局部精确解与多步协同
 
@@ -132,75 +132,110 @@ M3 与 M4 的判定只在**前 170 秒**内做。对诗人这已经覆盖开场�
 - [x] 结论：**M4.5 关闭**，作为负结果记录（`docs/ai-acr/negative-results.md`「局部精确解的余量」）；M4 的局部精确解不作为 M5 的起点。
       验收：写明「逐点上界不可加」的实测倍数（2.3459% → 0.3902%，6.0 倍）与重开条件。
 
-出口：局部精确解这一路在本代没有余量。余量若还在，只在初版策略本身的取值（爆发对齐、空转、DoT、排班容差）上，不在搜索；M5 的搜索对象因此是策略之上的决策，不是把启发式换成表。
+出口：局部精确解这一路在本代没有余量。余量若还在，只在初版策略本身的取值（爆发对齐、空转、DoT、排班容差）上，不在搜索；M5 与 M6 因此只动取值，不动候选生成与估值，也不把启发式换成表。
 
-## M5 基于负结果的分岔
+## M5 策略取值迭代（主线）
 
-M4.5 的读数是局部精确解在本代没有余量：`dot-refresh` 同时采纳 +0.3902%，`burst-gcd` −0.9430%，逐点上界不可加。M5 因此不默认树搜索，先判 A；A 只判一次，不成立即转 B，不反复。
+M4.5 把局部精确解作为负结果关闭：三类局部余量同时采纳后分别是 +0.3902%、−0.9430%、+0.17%，逐点上界不可加（关闭结论与重开条件见 `docs/ai-acr/negative-results.md`「局部精确解的余量」）。M5 因此不造搜索，主线是**调取值**：从 KPI 真缺口出发，一次只动一处（`SchedulePlan` 排班项、`BardScheduler`/`BardScheduleArbiter` 的取值逻辑、`BardPolicyParameters` 的两个容差），用「目标 KPI 改善 + 三集整场 R 不退化」双向验收；连续三条改动都没有 >0.3% 的增益即停。
 
-### M5.A 补世界事实，判是否重开 M4.5
+- [x] M5.1 第一条取值迭代：爆发窗头四件开关整体前移一个 GCD 槽位（`src/AEAssist.ACR.BardAI/Policy/SchedulePlan.cs:41-48`，`GcdOffset` 1/2/2/3 → 0/1/1/2；四件平移，相对间隔不变，"光辉等猛者"保序仍成立）。
+      目标：修 `first-use-offset`（猛者 3800 ms 对上限 2500 ms，上限恰为一槽位）与窗头那部分 `own-buff-align-share`（`blast-arrow` 四个窗的实测计数全为 0）。
+      验收命令：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --json=artifacts/reports/kpi/vi1-bursthead.json`；`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference,reference-101,reference-102 --copies=1 --landscape=auto --window=170000`；`dotnet build AEAssist4.sln -c Debug`；`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64`。
+      读数：`own-buff-align-share` 59.06/59.12/52.00% → 70.71/67.69/71.54%（还原分母 65.89/64.24/67.69%）；`burst-window-actions` 16/22/19 → 10/18/14；`first-use-offset` 2/4/4 → 1/1/1；整场 R +0.567% / −0.094% / −0.115%；构建 0 警告 0 错误、测试 1899/1899、同参数两遍逐位相同。
+      退出判据：目标 KPI 改善、分子未塌（分母收缩要还原核算）、三集 R 无一降超 0.3% → 保留。
+      失败处置：R 降超 0.3%，或还原分母后 KPI 不改善 → 回退并把双读数写进 `artifacts/analysis/m5-rejected.md`。
+      前置清单：23 条 KPI 三集全表与判读在 `artifacts/analysis/value-iter-1.md` 第一节（真缺口 6 / 持平或更好 7 / 假缺口 4 / 不可测 4 / 零值 2）。
 
-- [ ] A1 把 proc 上限投影成规划事实：诗心上限与灵魂之声上限进入 `PlannerState`，由 `BardProjectionMatrix` 新增行声明来源；键必须能区分「已到上限」与「未到上限」。事实表另有单周期 proc 次数上限时一并投影。
-      验收：`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~BardProjection"` 全绿；`BardProjectionMatrix.Rows` 新增行的 `Source` 指向 `BardMechanics.MaxRepertoireFor` / `MaxSoulVoice`，且 `trace` 能读出每个决策点的剩余 proc 上限。
-- [ ] A2 给 DoT 增加跳伤相位事实：记录下一跳时刻、剩余跳数与刷新是否重置相位；`BardState` 与投影矩阵同步，估值只读相位，不改伤害公式。
-      验收：`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~BardDotRefreshGate"` 全绿；`trace` 的每发 DoT 输出 `nextTickMs` 与 `ticksRemaining`，刷新前后相位不变。
-- [ ] A3 重跑 1 槽普查与同时采纳，按 `docs/ai-acr/negative-results.md` 的三条判据判决：
-      ① 同一类在新点集上「同时采纳」≥1.0% 且跨集同向；
-      ② 键补上窗内剩余格数与待兑现爆发资源数后，同键冲突消失；
-      ③ 世界事实补齐后 1 槽普查点面显著大于 M4.5 的 48 / 36 点。
-      验收：三集各跑一次 `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll analyze headroom --allow-research --category=dot-refresh --set=reference --landscape=auto --slots=1 --out=artifacts/reports/analysis/m5a-dot.json`（`burst-gcd` 与 `reference-101` / `reference-102` 同形），报告给出点面数、同时采纳百分比与三集符号。
-- [ ] A4 判决：①③是硬门槛、②是表方法的前置，三条同时成立才重开 M4.5；否则转 B。
-      验收：`Get-Item artifacts/analysis/m5-a-verdict.md` 存在，且逐条写成立 / 不成立与对应命令输出；判据在跑之前写定，判决后不改写。
+- [ ] M5.2 后续逐条单变量迭代：一次只动一处取值，候选生成、收益算术、约束门与估值不改。
+      目标：每条改动消一个真缺口，或证明它不可取值改动。
+      验收命令：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --json=artifacts/reports/kpi/m5-<tag>.json`；`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference,reference-101,reference-102 --copies=1 --landscape=auto --window=170000`（与首条同轴；前缀与整场分列，不许并列比较）。
+      退出判据：目标 KPI 改善（含分母还原）；同时守住首条留下的约束——`idle-aligned` 不得再恶化（m1s 0.2511 / m2s 0.4889 为上限）、`refulgent-proc-waste` 与 `resource-waste` 的 m2s 读数不得再涨、`dot-snapshot-net`（m2s）不低于 42；三集 R 无一降超 0.3% → 保留。
+      失败处置：任一条不满足即回退并写拒绝记录；同一缺口连试两次不成，标「取值面表达不了」并交给 M8 的「还差什么」清单，不许改判据或加门。
 
-### M5.B 策略取值迭代（A 不成立时的默认路线）
+- [ ] M5.3 停止判据与交接：连续三条改动没有 >0.3% 的增益即停；停止时把清单、拒绝记录与保留的取值点交给 M6。
+      验收命令：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --fail-on-regression`（只被安全硬项触发，退出 0）+ 三集 `eval scenario`。
+      退出判据：连续三条无增益，或剩余缺口全部标成「不可取值改动」→ 停；停止记录写明最后三条改动与读数。
+      失败处置：KPI 改善而三集 R 一致下降按 R 否决处理，不得只报 KPI；有争议的条目留给 M8 复核，不再加试。
 
-- [ ] B1 建 KPI 缺口 ledger：三集各跑 `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --json=artifacts/reports/kpi/m5b-<set>.json` 与 `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --copies=1 --landscape=auto --window=170000`，每行写缺口类别、当前值、目标值、可动的排班项或容差。
-      验收：两份读数落盘；ledger 每行都有基线值、目标值与改动点，缺口只取五原则核对后的项。
-- [ ] B2 单变量改动：只动 `SchedulePlan` 排班项、`BardPolicyParameters` 两个容差或 `BardScheduler` 的本圈保序，一次一条；候选生成、收益算术与门不改。
-      验收：每条改动跑 B1 的同一对命令；整场 R 不降、分母与发数不缩水、KPI 缺口缩小才保留。
-- [ ] B3 拒绝与回退：KPI 上升但分母缩水或 R 下降的改动回退，并写入拒绝记录（`align-fix` 的 C2 型）。
-      验收：`Get-Item artifacts/analysis/m5-b-rejected.md` 存在，每条含改动、双读数与回退点。
-- [ ] B4 出口：连续三条改动没有 >0.3% 的增益即停；保留 ledger 与拒绝记录，交给 M6 做取值面固化。
-      验收：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --fail-on-regression` 退出 0。
+## M6 取值面固化
 
-## M6 取值面固化与自动迭代
+M6 把 M5 迭代出来的取值写成数据（排班项 + 必要容差），删掉为对照加的死开关与临时代码；`--ai-run` 与三条门禁全绿；把「哪些值有事实依据、哪些从原则推出」记在一处。
 
-M6 只枚举 M5.B 证明可动的取值面，不引入树搜索，也不改候选生成。
+- [ ] M6.1 收口取值面：`SchedulePlan` 排班项 + `BardPolicyParameters` 两个容差是唯一可调面；为对照加的开关、临时分支与一次性脚本从生产路径删除。
+      目标：可调面只剩数据，不散落在调度代码的条件里。
+      验收命令：`git log --oneline ff721609..HEAD -- src/AEAssist.ACR.BardAI` 逐条核对；`Select-String -Path src/AEAssist.ACR.BardAI/**/*.cs -Pattern 'GetEnvironmentVariable|#if '`。
+      退出判据：生产路径上搜不到为对照加的环境开关与临时代码；`BardScheduler` / `BardScheduleArbiter` 只读排班项与两个容差。
+      失败处置：必须保留的开关写明理由与唯一入口（例：`BardConstraintProfile` 是 M1 的审计模式，只由 `--constraint-profile` 打开）。
 
-- [ ] M6.1 固定策略表示与版本清单：每条候选是 `SchedulePlan` 排班项、两个容差与保序开关的离散组合，带不可变 id 与适用场景。
-      验收：清单落 `artifacts/analysis/m6-policy-catalog.md`；`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference-102 --copies=1` 对每条候选跑通，报告含 policy id。
-- [ ] M6.2 在 Training 上枚举候选，在 Selection 上独立确认；样本按 episode 与派生 checkpoint 划 split，同一 episode 不跨 split。
-      验收：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=train --allow-research` 与 `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection --allow-research` 的读数分列落盘，Selection 不参与候选生成。
-- [ ] M6.3 晋级：候选在 `reference-102` 的 `--copies=20` 上优于基线且三集同向才进包；否则保留旧策略与失败报告，不自动覆盖。
-      验收：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference-102 --copies=20` 新旧并列；`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection --fail-below=<baseline>` 退出 0 才晋级。
-- [ ] M6.4 回归：晋级候选重跑 M5.B 的 KPI 与整场 R，分母与发数不得缩水。
-      验收：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --fail-on-regression` 退出 0，且 `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference,reference-101,reference-102 --copies=20` 的 casts 与基线相同或更多。
+- [ ] M6.2 取值依据表：把每个排班项与容差分成「事实引用」（`BardJobFacts` / `Generated/Facts.g.cs` / 时间轴行号）与「从原则推出」（原则编号 + 式子），记在 `docs/ai-acr/policy-values.md` 的一张表里。
+      目标：任一取值都能追到事实行号或推导式子。
+      验收命令：`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~TermGlossary"`；表里每行都有依据列。
+      退出判据：没有「大概这样」与无依据项；`SchedulePlan.Default` 的每个字段与两个容差在表里各有一行。
+      失败处置：写不出依据的值退回 M5 重新取，或写「从原则推出 + 待测区间」，不许留空。
 
-## M7 在线应用与预算
+- [ ] M6.3 端到端与三条门禁：`--ai-run` 六阶段全过；构建 0 警告 0 错误；测试全绿；`docs/conventions/check-agents-chains.ps1` 退出 0。
+      验收命令：`dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run`；`dotnet build AEAssist4.sln -c Debug`；`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64`；`powershell -ExecutionPolicy Bypass -File docs/conventions/check-agents-chains.ps1`。
+      退出判据：四项退出码 0；`--ai-run` 报告的动作序列与 `eval scenario` 同 seed 的决策序列哈希一致。
+      失败处置：任何一项红就停在 M6，不进 M8；`--ai-run` 与 scenario 不一致时以 `--ai-run` 为准查宿主与包的提交路径。
 
-- [ ] M7.1 在线只查表或闭式估值，不推进模拟世界；策略产物来自 M6 冻结候选，`PlanDeadlineSearch` 只作为离线求解器。
-      验收：`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~PlanDeadlineSearch"` 全绿；`trace` 的在线路径不构造 `SimulatedCombatWorld`。
-- [ ] M7.2 状态 / 控制 revision、提交前复核与截止时间（`ICombatRoutineClock`）；过期意图不提交，Pause 后不产生新提交。
-      验收：`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~PlanDeadlineTimeoutPauseAndCancellationBoundariesAreExact"` 与 `--filter "FullyQualifiedName~PauseLinearization"` 全绿；新增 `PlanDeadlineInjectionTests` 后 `--filter "FullyQualifiedName~PlanDeadlineInjection"` 全绿，注入 20% 延迟与丢帧后非法 / 重复提交为零。
-- [ ] M7.3 缓存与复用：key 含 `PlanResult.Versions` 四元组、状态 revision 与时间平移；版本或控制变化即失效，不跨 revision 复用。
-      验收：新增 `PlanRevisionInvalidationTests` 后 `dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~PlanRevisionInvalidation"` 全绿；版本变更后旧缓存命中为零。
-- [ ] M7.4 回退与异常：求解失败、超时、观测冲突时回退到上一可执行意图，并记录原因。
-      验收：新增 `PlanFallbackTests` 后 `dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~PlanFallback"` 全绿；`trace` 的失败注入报告含回退原因与耗时。
-- [ ] M7.5 预算：每帧增量分配 <866 B（基线 4333 B/frame），同 seed 逐位一致，单线程 anytime。
-      验收：新增 `PlannerFrameBudgetTests` 后 `dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~PlannerFrameBudget"` 全绿，报告给出每帧增量与基线；`eval scenario` 同 seed 两次输出逐字节相同。
+- [ ] M6.4 版本落点：默认排班与两个容差写进包内数据，报告带 `SchedulePlan` 哈希与两容差的取值。
+      目标：一个包一份取值，可复现，不引入 policy id 目录与自动枚举。
+      验收命令：`eval scenario --sets=reference,reference-101,reference-102 --copies=1 --landscape=auto` 两次运行除 `tag` 外逐字节相同。
+      退出判据：报告里能读到排班哈希与两个容差；两次运行一致。
+      失败处置：报告缺字段先补报告，不改取值。
 
-## M8 按需压缩与最终评估
+## M7 世界事实补齐（条件触发，可跳过）
 
-- [ ] M8.1 按 profiling 决定是否压缩：价值缓存、策略表、决策树、程序合成或神经网络，只有 profiling 指明瓶颈才做；模型产物链重建是前置。
-      验收：`Get-Content artifacts/analysis/m8-profile.md` 给出瓶颈与选择；未选中的方案写明不选原因。
-- [ ] M8.2 消融：压缩前后、宏动作前后各一组，固定场景与预算。
-      验收：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference,reference-101,reference-102 --copies=20` 四组读数落盘，增益与成本同表。
-- [ ] M8.3 冻结候选后跑封存场景，与专家基线比较；封存场景不参与调参。
-      验收：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=heldout --allow-research` 的读数落盘，候选 id 与冻结哈希一致。
-- [ ] M8.4 机制不确定性：对 proc 上限、DoT 相位、延迟与丢帧做扰动，检验动作排序与收益稳定性。
-      验收：新增 `MechanismUncertaintyTests` 后 `dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~MechanismUncertainty"` 全绿；排序翻转点写入报告。
-- [ ] M8.5 生成适用范围、局限、成本、回退与版本报告。
-      验收：`Get-Content artifacts/analysis/m8-final.md` 含上述五节与三项门禁退出码。
+M7 不再是必经阶段。只有 M5 停滞、且缺口归因落在 proc 上限（`refulgent-proc-waste`）或 DoT 跳伤相位（`dot-snapshot-net`）时启动；两条都不满足就跳过，M8 记「未触发」与理由。
+
+- [ ] M7.1 触发判决（先写后跑）：把 M5 的停止原因与缺口归因写成一行判决，命中 proc 上限或 DoT 相位任一才启动。
+      验收命令：读 `artifacts/analysis/m5-rejected.md` 与 `artifacts/analysis/value-iter-1.md` 的清单，写 `artifacts/analysis/m7-trigger.md`。
+      退出判据：触发或跳过有明确一行，附 M5 的读数与缺口行号。
+      失败处置：归因含糊按「跳过」处理；不许为了跑 M7 把缺口重新归因。
+
+- [ ] M7.2 proc 上限事实：诗心上限与灵魂之声上限进 `PlannerState`，由 `BardProjectionMatrix` 新增行声明来源；键区分「已到上限」与「未到上限」；事实表另有单周期 proc 次数上限时一并投影。
+      验收命令：`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~BardProjection"`；`trace` 每决策点读剩余 proc 上限。
+      退出判据：新增行的 `Source` 指向 `BardMechanics.MaxRepertoireFor` / `MaxSoulVoice`；测试全绿。
+      失败处置：投影表达不了就停在这里，记「事实面表达不了」，不重开 M4.5。
+
+- [ ] M7.3 DoT 跳伤相位事实：记录下一跳时刻、剩余跳数与刷新是否重置相位；`BardState` 与投影矩阵同步，估值只读相位，不改伤害公式。
+      验收命令：`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~BardDotRefreshGate"`；`trace` 每发 DoT 输出 `nextTickMs` 与 `ticksRemaining`。
+      退出判据：刷新前后相位不变；世界侧跳伤时钟可复现。
+      失败处置：跳伤时钟读不出就记负结果，不重开 M4.5。
+
+- [ ] M7.4 重开判决：按 `docs/ai-acr/negative-results.md`「局部精确解的余量」的三条重开条件重跑一槽普查。
+      验收命令：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll analyze headroom --allow-research --category=dot-refresh --set=reference --landscape=auto --slots=1 --out=artifacts/reports/analysis/m7-dot.json`（`burst-gcd` 与另两集同形）。
+      退出判据：① 同一类在新点集上「同时采纳」≥1.0% 且跨集同向；② 键补上窗内剩余格数与待兑现爆发资源数后同键冲突消失；③ 点面显著大于 48 / 36 点——三条同时成立才重开 M4.5。
+      失败处置：任一条不成立即关死；两条世界事实保留（它们本身是真事实），M8 记结论。
+
+## M8 最终评估与交付
+
+M8 量化「取值调到哪里、还差什么」，不再改取值。产出 `artifacts/analysis/final-report.md`：读数表 + 缺口清单 + 复现命令 + 版本哈希。
+
+- [ ] M8.1 三集 R 全表：`reference` / `reference-101` / `reference-102` 的整场 R 与 170 秒前缀 R 分列，bootstrap 区间与 `profileHash` 一并落盘。
+      验收命令：`eval scenario --sets=reference,reference-101,reference-102 --copies=1 --landscape=auto`；前缀另跑 `--window=170000`；稳定性复核另跑一次 `--copies=20`。
+      退出判据：两套读数分列且不并列比较；每集有 `profileHash`、轴文件哈希与决策序列哈希。
+      失败处置：缺字段先补报告；两次运行不一致按不可复现处理，先查确定性再报。
+
+- [ ] M8.2 23 条 KPI 全表：三集 × 23 条，逐条标真缺口 / 假缺口 / 两侧不可测，并给分母还原核算。
+      验收命令：`eval kpi --suite=reference --json=artifacts/reports/kpi/m8.json`；`eval kpi --suite=reference --fail-on-regression`。
+      退出判据：每条有当前值、参考值与判读；安全硬项 `control-violations=0`、`dot-uptime≥0.95` 全绿。
+      失败处置：判读与算式冲突先查口径，不先改策略。
+
+- [ ] M8.3 五原则逐条核对：原则 1 爆发与对齐、2 空转、3 DoT、4 机制细节、5 外部控制，每条给「当前读数 / 参考 / 判据」三列与一句结论。
+      验收命令：读 M8.2 全表与 `docs/ai-acr/evaluation.md` 的判据；需要逐发证据时跑 `trace --schedule=<fight>`。
+      退出判据：五原则各有明确结论（达标 / 仍有缺口 / 不可测），缺口指向具体机制项。
+      失败处置：判据有争议时以 `evaluation.md` 的五原则为准并记一条口径问题，不临时改判据。
+
+- [ ] M8.4 端到端与发布门：`--ai-run` 六阶段、构建 0 警告 0 错误、测试全绿、`check-agents-chains.ps1` 退出 0、发布基准里的 CI 步骤逐条走完。
+      验收命令：`dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run`；`dotnet build AEAssist4.sln -c Debug`；`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64`；`powershell -ExecutionPolicy Bypass -File docs/conventions/check-agents-chains.ps1`。
+      退出判据：五项退出码 0，`--ai-run` 六阶段报告落盘。
+      失败处置：任何一项红都算未交付；先修红项再重跑整套，不许跳项。
+
+- [ ] M8.5 「还差什么」清单：把未做的阶段逐条列出——在线应用与每帧预算、按需压缩、封存集、机制不确定性、E1–E3；每条写现状、本轮不做与重开条件。
+      验收命令：`Get-Content artifacts/analysis/final-report.md` 末节。
+      退出判据：每条有一行现状与一行重开条件；没有空话。
+      失败处置：清单与任务表对不上时以任务表为准，修清单。
 
 ## E1 机制文件与时间轴编译
 

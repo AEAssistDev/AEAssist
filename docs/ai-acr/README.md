@@ -58,9 +58,9 @@
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
 | 负结果的读法 | [negative-results.md](negative-results.md) 开头横幅 | 按主题归并，每条只写方向 / 做法 / 结论，不留读数 |
 | 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md` 只给链接 |
-| 团辅权重 θ | 已随十维基因组删除 | `valuation.md` 不再引用 |
-| DoT 倍率比阈值 R | 已随十维基因组删除 | `valuation.md` 用 `BardDotRefreshGate` 的净威力账 |
-| 开窗死区 D | 已随十维基因组删除 | `valuation.md` 不再引用 |
+| 团辅权重 θ | 无（不在当前参数面） | `valuation.md` 不引用 |
+| DoT 倍率比阈值 R | 无（不在当前参数面） | `valuation.md` 用 `BardDotRefreshGate` 的净威力核算 |
+| 开窗死区 D | 无（不在当前参数面） | `valuation.md` 不引用 |
 | 开发流程的阶段、顺序与退出判据 | [workflow.md](workflow.md) | 各专题文档只给链接，不重复阶段表 |
 | 基线与门禁命令 | [verification.md](verification.md)、[combat-routine-release-baseline.md](../combat-routine-release-baseline.md) | [workflow.md](workflow.md) 只写「哪一步该跑哪一档」 |
 | 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 也不复刻读数 |

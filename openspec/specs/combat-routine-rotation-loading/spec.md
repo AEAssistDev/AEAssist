@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 本地 ACR 使用固定 DLL 约定加载
-宿主 SHALL 只将 ACR 根目录下名称有效的一级子目录作为候选，并只加载其 `{folderName}.dll`；目录名 SHALL 是单一文件名，不得为空、含路径分隔符、导航段或指向根目录外。宿主 SHALL 不要求 manifest、hash、依赖声明、签名或安全授权。候选程序集中 SHALL 恰好有一个可实例化的 `IRoutinePackage`；候选任一环节失败时，宿主 SHALL 撤掉该候选产生的全部东西（ALC、翻译表、命令/IPC handler、注册表单元、UI 会话），SHALL NOT 留下任何半成品；该目录在本次快照中不存在。宿主 SHALL NOT 保留该目录的旧加载。
+宿主 SHALL 只将 ACR 根目录下名称有效的一级子目录作为候选，并只加载其 `{folderName}.dll`；目录名 SHALL 是单一文件名，不得为空、含路径分隔符、导航段或指向根目录外。宿主 SHALL 不要求 manifest、hash、依赖声明、签名或安全授权。候选程序集中 SHALL 恰好有一个可实例化的 `IRoutinePackage`；候选任一环节失败时，宿主 SHALL 撤掉该候选产生的全部东西（ALC、翻译表、命令/IPC handler、注册表单元、UI 会话），SHALL NOT 留下任何半成品；该目录在该帧快照中不存在。宿主 SHALL NOT 保留该目录的旧加载。
 
 #### Scenario: 候选目录试图越界
 - **WHEN** 候选名称包含导航段或其入口 DLL 解析到 ACR 根目录外
@@ -42,7 +42,7 @@
 - **WHEN** 多个目录先后准备完成且读者与 commit 并发
 - **THEN** 读者只观察完整旧快照、空快照或完整新快照，不会看到逐目录拼出来的中间状态
 
-#### Scenario: 包目录已删除
+#### Scenario: 包目录不存在
 - **WHEN** 全量扫描不再发现当前已发布包的目录
 - **THEN** 新快照不含该包，且其会话按统一关闭顺序释放
 

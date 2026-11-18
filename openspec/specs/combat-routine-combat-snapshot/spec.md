@@ -14,7 +14,7 @@
 - **THEN** callback 在返回前可读取完整一致的当前帧数据，返回后不得保留 frame 或集合引用
 
 ### Requirement: 分区不可用不等于空集合
-frame 的每个分区 SHALL 能区分"本次为空"与"来源不支持/读不到"。实体、小队、状态等必需分区读不到时宿主 SHALL 不发布该帧；可选分区（敌对列表、视线拒绝记忆）SHALL 用显式可用性标记，未标记为可用时使用方 SHALL NOT 把空内容当作"确实没有"。
+frame 的每个分区 SHALL 能区分"该帧为空"与"来源不支持/读不到"。实体、小队、状态等必需分区读不到时宿主 SHALL 不发布该帧；可选分区（敌对列表、视线拒绝记忆）SHALL 用显式可用性标记，未标记为可用时使用方 SHALL NOT 把空内容当作"确实没有"。
 
 #### Scenario: 来源不支持敌对列表
 - **WHEN** 帧来源不实现敌对列表读取
@@ -132,7 +132,7 @@ frame SHALL 另外携带两张 keyed 查询索引：动作表按 catalog key、�
 - **THEN** 旧 `ObjectId` 不解析到新单位
 
 ### Requirement: 每帧只有一个 CombatEventBatch
-每帧 SHALL 内嵌唯一 `CombatEventBatch { WindowStartMs, WindowEndMs, Loss, Events }`，并 SHALL 提供从该 batch 和 host attempts 构造的同帧有界 submitted/confirmed history。窗口 SHALL 从上次 Update 的窗口终点连续覆盖至本次采样截止点；事件按 `(ObservedAtMs, SourceOrdinal, SourceSequence)` 稳定排序，除来源身份完全相同的传输副本外不得去重。batch SHALL 包含用于动作关联的请求、效果、取消、拒绝及可获得的施法或状态事件，并以完整、部分丢失或整体不可用描述来源质量。history SHALL 保留 action/item identity、actor、可用 target、attempt/request identity、submitted/confirmed time 和证据类型，不得把 submitted 推断为 confirmed。ACR、execution 与 timeline SHALL 消费同一 batch，系统 SHALL NOT 提供旁路 package 事件泵。
+每帧 SHALL 内嵌唯一 `CombatEventBatch { WindowStartMs, WindowEndMs, Loss, Events }`，并 SHALL 提供从该 batch 和 host attempts 构造的同帧有界 submitted/confirmed history。窗口 SHALL 从上次 Update 的窗口终点连续覆盖至该帧采样截止点；事件按 `(ObservedAtMs, SourceOrdinal, SourceSequence)` 稳定排序，除来源身份完全相同的传输副本外不得去重。batch SHALL 包含用于动作关联的请求、效果、取消、拒绝及可获得的施法或状态事件，并以完整、部分丢失或整体不可用描述来源质量。history SHALL 保留 action/item identity、actor、可用 target、attempt/request identity、submitted/confirmed time 和证据类型，不得把 submitted 推断为 confirmed。ACR、execution 与 timeline SHALL 消费同一 batch，系统 SHALL NOT 提供旁路 package 事件泵。
 
 #### Scenario: 玩家动作序号推进
 - **WHEN** 游戏为玩家动作维护的序号在一个窗口内推进
@@ -164,7 +164,7 @@ frame SHALL 另外携带两张 keyed 查询索引：动作表按 catalog key、�
 
 #### Scenario: 单位在两帧之间创建后消失
 - **WHEN** 一个 `ObjectId` 在同一事件窗口中先创建后消失
-- **THEN** batch 按发生顺序包含独立的 `ObjectCreated` 和 `ObjectDestroyed` 事件，即使本次 frame 的对象表中不存在该单位
+- **THEN** batch 按发生顺序包含独立的 `ObjectCreated` 和 `ObjectDestroyed` 事件，即使该帧对象表中不存在该单位
 
 #### Scenario: 相同事件类型连续发生
 - **WHEN** 同一对象产生两条类型相同但 source sequence 不同的事件
