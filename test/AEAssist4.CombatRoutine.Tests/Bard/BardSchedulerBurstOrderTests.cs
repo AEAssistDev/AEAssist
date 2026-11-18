@@ -56,13 +56,20 @@ public class BardSchedulerBurstOrderTests
         Assert.Equal(BattleVoice, step.ActionId);
         scheduler.NoteSubmitted(step);
 
-        // 光辉到期但猛者还没落地：不放。
-        Assert.False(scheduler.TryDue(state, out _));
-
-        // 更晚档位的纷乱箭可以照常排出去，说明"压着"的是光辉这一件，不是整圈。
-        state.NowMs = 7_500;
+        // 光辉到期但猛者还没落地：不放——先排出去的是同圈更晚档位的纷乱箭，
+        // 说明"压着"的是光辉这一件，不是整圈。
         Assert.True(scheduler.TryDue(state, out step));
         Assert.Equal(Barrage, step.ActionId);
+        scheduler.NoteSubmitted(step);
+
+        // 猛者的搁置到期、真正落地之后，光辉才跟着放行。
+        state.NowMs = 10_000;
+        Assert.True(scheduler.TryDue(state, out step));
+        Assert.Equal(RagingStrikes, step.ActionId);
+        scheduler.NoteSubmitted(step);
+
+        Assert.True(scheduler.TryDue(state, out step));
+        Assert.Equal(RadiantFinale, step.ActionId);
     }
 
     private static BardScheduler OpenWindow(out PlannerState state)

@@ -16,7 +16,15 @@ namespace AEAssist.ACR.BardAI.Policy;
 public sealed record SchedulePlan
 {
     /// <summary>
-    /// 出厂排班：歌轴 WM→MB→AP（43/43/34），爆发窗头交猛者、战斗之声、光明神，纷乱箭落在第四拍。
+    /// 出厂排班：歌轴 WM→MB→AP（43/43/34），爆发窗头交猛者、战斗之声、光明神，纷乱箭落在窗头第三拍。
+    ///
+    /// <para>
+    /// 窗头四件的 <see cref="BurstHeadStep.GcdOffset"/> 从窗头当拍起算（猛者 0、战斗之声与光明神 1、
+    /// 纷乱箭 2）：锚点本身就是时间轴声明的窗头，"再往后挪一拍"等于让整组开关晚
+    /// <see cref="BardJobFacts.GcdSlotMs"/> 落地。`first-use-offset` 给猛者的上限 2 500 ms 正好
+    /// 是一个 GCD 槽位，晚一拍就越界（实测 lindwurm 3 800 / m1s 5 700）。四件一起挪，
+    /// 相对间隔不变，所以上一轮的"光辉等猛者"保序仍然成立。
+    /// </para>
     ///
     /// <para>
     /// 切点写的是**提前量**：43 秒 = 45 − 2，34 秒 = 45 − 11。三首唱满 120 秒，
@@ -33,10 +41,10 @@ public sealed record SchedulePlan
         ],
         BurstHead =
         [
-            new BurstHeadStep(101, 1, SecondHalf: true),
-            new BurstHeadStep(118, 2, SecondHalf: false),
-            new BurstHeadStep(25785, 2, SecondHalf: true),
-            new BurstHeadStep(107, 3, SecondHalf: true)
+            new BurstHeadStep(101, 0, SecondHalf: true),
+            new BurstHeadStep(118, 1, SecondHalf: false),
+            new BurstHeadStep(25785, 1, SecondHalf: true),
+            new BurstHeadStep(107, 2, SecondHalf: true)
         ],
         ApexHold = new ApexHoldStep(16_496, 8_000, 12_000)
     };
