@@ -34,6 +34,17 @@ public static class ScenarioRunner
     /// 窗口 ≥ 副本时长时退化成整场，且与整场走同一条求和路径——`WindowRatio` 与 `Ratio` 逐位相等。
     /// </para>
     /// </param>
+    /// <param name="advanceLimitMs">
+    /// **搜索专用**：世界只推进到这一刻就停（null = 跑完整场）。它不改变 <c>duration</c>，
+    /// 所以所有「距结束还有多久」的判据仍按副本原长算——这是它能与整场重放逐位对齐的前提，
+    /// 调用方必须自己证明前缀读数一致（<see cref="ApexSpikeExperiment"/> 每次都先做这条对照）。
+    /// 除 <see cref="ScenarioReplicaReading.PolicyPotency"/> 与前缀威力之外的读数
+    /// （DoT 覆盖率、窗内计数、`Completed`）只描述被推进的那一段，不能与整场读数混用。
+    /// </param>
+    /// <param name="includeReference">
+    /// false = 不跑参考侧重放。只给「同一条 parse 上已经量过参考侧、现在只关心策略侧前缀」的
+    /// 搜索重放用：省掉一半时间，代价是 <c>ReferencePotency = 0</c>、`Ratio`/`WindowRatio` 为 NaN。
+    /// </param>
     public static ScenarioReplicaReading Run(
         FflogsReferenceSequence parse,
         string set,
@@ -42,14 +53,20 @@ public static class ScenarioRunner
         ScenarioLandscape? landscape = null,
         BardConstraintProfile? constraintProfile = null,
         BardDecisionAudit? audit = null,
-        long? windowMs = null)
+        long? windowMs = null,
+        long? advanceLimitMs = null,
+        bool includeReference = true)
     {
         ArgumentNullException.ThrowIfNull(parse);
         // 0 与负数不是"关掉前缀"，是写错了参数：静默退化成整场会让读数看着完全正常。
         if (windowMs is <= 0)
             throw new ArgumentOutOfRangeException(nameof(windowMs), windowMs, "window must be a positive number of milliseconds.");
+        if (advanceLimitMs is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(advanceLimitMs), advanceLimitMs, "advance limit must be a positive number of milliseconds.");
         var scale = landscape ?? ScenarioLandscape.Free();
-        var reference = ReferenceReading(parse, scale, windowMs);
+        var reference = includeReference
+            ? ReferenceReading(parse, scale, windowMs)
+            : EmptyReference;
         try
         {
             var gcd = ReferenceCadence.MedianGcd(parse.Actions);
@@ -80,7 +97,9 @@ public static class ScenarioRunner
             var monitor = new SubmissionViolationMonitor(world);
             var idle = new CdIdleFrameCounter(world);
             var pump = new WorldFramePump(world, host);
-            var finished = pump.Run((int)duration, ScenarioConstants.StepMs, evaluationsPerStep: 2,
+            // 搜索重放只推进到 advanceLimitMs；duration 仍是副本原长，所以「距结束」类判据不受影响。
+            var advance = advanceLimitMs is { } limit ? Math.Min((int)duration, (int)limit) : (int)duration;
+            var finished = pump.Run(advance, ScenarioConstants.StepMs, evaluationsPerStep: 2,
                 onFrame: _ =>
                 {
                     monitor.Observe();
@@ -321,6 +340,10 @@ public static class ScenarioRunner
         int SuppressedUntargetable,
         int SuppressedInvulnerable,
         int SuppressedActionLocked);
+
+    // 不跑参考侧时用的空读数：只保证字段非 null；Ratio/WindowRatio 因为分母为 0 变成 NaN。
+    private static readonly ReferenceResult EmptyReference =
+        new(0d, null, Array.Empty<ActionTally>(), 0, 0d, 0, 0, 0, 0, 0);
 
     // DoT 覆盖率：两条 DoT 的威力合计 / (15 威力每秒 × 可计时长)；可计时长扣掉免疫段（与 BardEpisodeRunner 同口径）。
     private static double DotUptime(IReadOnlyList<DiagnosticDamageEvent> damage, long durationMs, long invulnerableMs)

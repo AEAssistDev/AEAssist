@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Valuation;
@@ -108,8 +107,8 @@ internal sealed class DeviationExperiment
     // 基线：默认策略一遍 + 录制包装两遍；三者的决策哈希与威力必须完全一致。
     private SetPlan MeasureBaseline(string set, long prefixMs)
     {
-        var parse = LoadParse(set);
-        var landscape = ResolveLandscape(set, parse);
+        var parse = SetReplayContext.LoadParse(set);
+        var landscape = SetReplayContext.Resolve(_options.Landscape, set, parse);
         var scale = landscape.Scale;
 
         // 前缀威力不再由本工具自己求和：把 `--prefix-ms` 原样交给 `ScenarioRunner`，读它为
@@ -615,54 +614,6 @@ internal sealed class DeviationExperiment
             : sorted[middle];
     }
 
-    // 读取某集的第一条 parse（按 rank 升序），与 eval scenario --copies=1 同口径。
-    private static FflogsReferenceSequence LoadParse(string set)
-    {
-        var root = RepositoryPath.Resolve(ScenarioConstants.DataRoot);
-        var path = Path.Combine(root, set, FflogsSequenceImporter.SequencesFileName);
-        if (!File.Exists(path))
-            throw new ArgumentException($"no sequences file for set '{set}' under {path}.");
-
-        var sequences = new List<FflogsReferenceSequence>(FflogsSequenceImporter.ReadSequences(path));
-        if (sequences.Count == 0)
-            throw new InvalidDataException($"set '{set}' has no parses under {path}.");
-        sequences.Sort(static (left, right) => left.Rank.CompareTo(right.Rank));
-        return sequences[0];
-    }
-
-    // 尺子解析：free / auto（按集名映射）/ 显式 boss id；读不到轴一律报错，不静默退回 free。
-    private LandscapeResolution ResolveLandscape(string set, FflogsReferenceSequence parse)
-    {
-        var request = _options.Landscape;
-        if (string.Equals(request, "free", StringComparison.Ordinal))
-            return new LandscapeResolution(ScenarioLandscape.Free(), "free", null, null);
-
-        var bossId = string.Equals(request, "auto", StringComparison.Ordinal) ? RequireMapping(set) : request;
-        var path = Path.Combine(TrainingWorld.SchedulesDirectory, bossId + ".json");
-        if (!File.Exists(path))
-            throw new ArgumentException($"fight schedule '{bossId}.json' not found under {TrainingWorld.SchedulesDirectory}.");
-
-        var bytes = File.ReadAllBytes(path);
-        var file = FightScheduleFile.Parse(Encoding.UTF8.GetString(bytes), path);
-        if (!string.Equals(file.Id, bossId, StringComparison.Ordinal))
-            throw new InvalidDataException($"fight schedule {path} declares id '{file.Id}', not '{bossId}'.");
-        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        var scale = ScenarioLandscape.Bind(parse, bossId, file.Schedule, path, hash);
-        return new LandscapeResolution(scale, bossId, path, hash);
-    }
-
-    // 集名到 boss id 的映射与场景链路同一张表。
-    private static string RequireMapping(string set)
-    {
-        if (!BardThresholdsCalculator.DefaultFightMap.TryGetValue(set, out var bossId) || string.IsNullOrWhiteSpace(bossId))
-        {
-            throw new ArgumentException(
-                $"--landscape=auto has no fight mapping for set '{set}'; pass --landscape=<boss-id> or --landscape=free explicitly.");
-        }
-
-        return bossId;
-    }
-
     // 目录动作名转 kebab-case（报告口径与既有产物一致）。
     internal static string ActionToken(BardAction action)
     {
@@ -740,11 +691,4 @@ internal sealed class DeviationExperiment
         /// <summary>按预算截断后的待测列表。</summary>
         public required List<DeviationWorkItem> Items { get; set; }
     }
-
-    // 尺子的溯源三元组。
-    private sealed record LandscapeResolution(
-        ScenarioLandscape Scale,
-        string Name,
-        string? ScheduleFile,
-        string? ScheduleHash);
 }

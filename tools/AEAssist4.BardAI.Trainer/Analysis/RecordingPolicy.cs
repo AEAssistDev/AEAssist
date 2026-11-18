@@ -40,8 +40,9 @@ internal sealed class RecordingPolicy : IPolicyProvider
     {
         var accepted = _inner.TrySelect(in state, candidates, lane, in weave, out choice);
 
-        // 只把「域非空」的调用当成一个决策点：宿主在 GCD 未就绪时也会用空域调用策略，
-        // 那些调用不是决策，计进序号只会把序号撑到几万，报告里也就看不出「第几个决策」。
+        // 只把「域非空」的调用当成一个决策点：空域调用不是决策，计进序号只会把序号撑到几万。
+        // 注意这仍**不是**施放序号：GCD 车道每帧都有域，一次 GCD 会留下上百条记录，
+        // 按施放取点的一方要自己用 DecisionRecord.GcdReady 折叠。
         if (candidates.Length == 0)
             return accepted;
 
@@ -56,7 +57,9 @@ internal sealed class RecordingPolicy : IPolicyProvider
             state.InBurstWindow,
             state.BurstWindowKnown,
             domain,
-            selected));
+            selected,
+            state.IsGcdReady,
+            state.GcdRemainingMs));
         return accepted;
     }
 

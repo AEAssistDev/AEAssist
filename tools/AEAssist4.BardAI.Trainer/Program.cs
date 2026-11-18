@@ -38,6 +38,10 @@ internal static class Program
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("deviation", StringComparison.OrdinalIgnoreCase))
             return Analysis.DeviationCommand.Run(args);
 
+        // `analyze apex` 同族：三槽穷举，参数面也与 CliOptions 不重叠（研究工具，只量上界）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("apex", StringComparison.OrdinalIgnoreCase))
+            return Analysis.ApexSpikeCommand.Run(args);
+
         // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
             return FflogsV2Command.Run(mode, args);
@@ -174,6 +178,11 @@ internal static class Program
                         [--landscape=auto|free|<boss-id>] [--max-points=N] [--max-candidates=N]
                         [--max-replays=N] [--prefix-ms=N] [--threads=N] [--out=path] [--md=path]
                         M4 单点偏离：逐点强制换成其它候选并重放，读前 N 秒前缀威力差。
+              analyze apex --allow-research [--set=reference,reference-101,reference-102]
+                        [--landscape=auto|free|<boss-id>] [--max-points=N] [--max-missed=N]
+                        [--horizon=3] [--prefix-ms=N] [--advance-slack-ms=N] [--max-replays=N]
+                        [--threads=N] [--no-verify-full] [--out=path] [--md=path]
+                        apex/blast 三槽穷举：连续三格 GCD 全排，读前 N 秒前缀威力差（只量上界）。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
