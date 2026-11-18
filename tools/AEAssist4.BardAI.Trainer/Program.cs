@@ -46,6 +46,10 @@ internal static class Program
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("apex-shadow", StringComparison.OrdinalIgnoreCase))
             return Analysis.ApexShadowCommand.Run(args);
 
+        // `analyze headroom`：同一套表/影子/采纳，换个类别问「还有没有余量」（只读）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("headroom", StringComparison.OrdinalIgnoreCase))
+            return Analysis.HeadroomCommand.Run(args);
+
         // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
             return FflogsV2Command.Run(mode, args);
@@ -192,6 +196,12 @@ internal static class Program
                         [--advance-slack-ms=N] [--max-replays=N] [--threads=N] [--no-verify-full]
                         [--table=path] [--out=path] [--md=path]
                         可达状态离线表 + 影子/采纳对拍：表会选什么、全部采纳后前缀威力是多少（只读）。
+              analyze headroom --allow-research --category=dot-refresh|burst-gcd
+                        [--set=reference,reference-101,reference-102] [--landscape=auto|free|<boss-id>]
+                        [--slots=2] [--max-points=N] [--prefix-ms=N] [--advance-slack-ms=N]
+                        [--max-replays=N] [--threads=N] [--no-verify-full]
+                        [--table=path] [--out=path] [--md=path]
+                        一类的可兑现余量：普查 → 可达状态表 → 影子 → 同时采纳整场重跑（只读）。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]

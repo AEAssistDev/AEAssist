@@ -32,7 +32,7 @@ internal static class ApexTableBuilder
     /// <summary>一次重放读数（内部用）。</summary>
     private sealed record Probe(double Prefix, GreedyCandidate[]? CapturedDomain, long[] SlotAtMs);
 
-    /// <summary>建一个点的表项。</summary>
+    /// <summary>建一个点的表项（默认三槽，与 `analyze apex` 同口径）。</summary>
     internal static ApexPointOutcome Build(
         FflogsReferenceSequence parse,
         string set,
@@ -43,6 +43,21 @@ internal static class ApexTableBuilder
         int advanceSlackMs,
         int maxReplays,
         bool verifyFullLength,
+        Action<string>? log) =>
+        Build(parse, set, scale, segment, casts, prefixMs, advanceSlackMs, maxReplays, verifyFullLength, 3, log);
+
+    /// <summary>建一个点的表项，链长由 <paramref name="slots"/> 指定（1..3）。</summary>
+    internal static ApexPointOutcome Build(
+        FflogsReferenceSequence parse,
+        string set,
+        ScenarioLandscape scale,
+        ApexCastSegment segment,
+        IReadOnlyList<ApexCastSegment> casts,
+        long prefixMs,
+        int advanceSlackMs,
+        int maxReplays,
+        bool verifyFullLength,
+        int slots,
         Action<string>? log)
     {
         if (segment.Candidates.Length == 0)
@@ -60,9 +75,9 @@ internal static class ApexTableBuilder
                 OutsideWindow: true);
         }
 
-        var order = new GreedyCandidate[3];
-        var best = new GreedyCandidate[3];
-        var bestSlots = new long[3];
+        var order = new GreedyCandidate[slots];
+        var best = new GreedyCandidate[slots];
+        var bestSlots = new long[slots];
         var bestPrefix = double.NegativeInfinity;
         var leaves = 0;
         var replays = 0;
@@ -83,12 +98,12 @@ internal static class ApexTableBuilder
                 order[depth] = candidate;
                 var sequence = order.Take(depth + 1).ToArray();
                 var probe = Replay(parse, set, scale, sequence, segment.FirstAtMs,
-                    depth < 2 ? depth + 1 : -1, prefixMs, advanceSlackMs);
+                    depth < slots - 1 ? depth + 1 : -1, prefixMs, advanceSlackMs);
                 replays++;
                 if (probe is null)
                     continue;
 
-                if (depth < 2)
+                if (depth < slots - 1)
                 {
                     if (probe.CapturedDomain is { Length: > 0 } captured)
                         Walk(depth + 1, captured);
@@ -103,8 +118,8 @@ internal static class ApexTableBuilder
                     continue;
 
                 bestPrefix = probe.Prefix;
-                Array.Copy(order, best, 3);
-                Array.Copy(probe.SlotAtMs, bestSlots, 3);
+                Array.Copy(order, best, slots);
+                Array.Copy(probe.SlotAtMs, bestSlots, slots);
             }
         }
 
@@ -118,7 +133,7 @@ internal static class ApexTableBuilder
         // 基线三连必须能逐位复现基线前缀：这是"搜到的赢家确实比基线好"的前提，
         // 也是把"解错了"和"尺子错了"分开的唯一办法（m5 §6.3）。
         var baselinePrefix = double.NaN;
-        var baseline = BaselineSequence(casts, segment.Index);
+        var baseline = BaselineSequence(casts, segment.Index, slots);
         if (baseline is not null)
         {
             var probe = Replay(parse, set, scale, baseline, segment.FirstAtMs, -1, prefixMs, advanceSlackMs);
@@ -153,8 +168,8 @@ internal static class ApexTableBuilder
             }
         }
 
-        var steps = new ApexTableStep[3];
-        for (var slot = 0; slot < 3; slot++)
+        var steps = new ApexTableStep[slots];
+        for (var slot = 0; slot < slots; slot++)
             steps[slot] = ApexTableStep.FromCandidate(best[slot], bestSlots[slot]);
 
         log?.Invoke($"  {set} cast#{segment.Index} leaves={leaves} replays={replays} "
@@ -175,26 +190,36 @@ internal static class ApexTableBuilder
         return new ApexPointOutcome(entry, replays, leaves, null);
     }
 
-    /// <summary>基线在这一段起的连续三格（段 i / i+1 / i+2 各自选中的候选）。</summary>
-    private static GreedyCandidate[]? BaselineSequence(IReadOnlyList<ApexCastSegment> casts, int index)
+    /// <summary>基线在这一段起的连续 <paramref name="slots"/> 格（段 i / i+1 / … 各自选中的候选）。</summary>
+    private static GreedyCandidate[]? BaselineSequence(IReadOnlyList<ApexCastSegment> casts, int index, int slots)
     {
-        if (index + 2 >= casts.Count)
+        if (index + slots - 1 >= casts.Count)
             return null;
 
-        var slot0 = casts[index].Selected;
-        var slot1 = casts[index + 1].Selected;
-        var slot2 = casts[index + 2].Selected;
-        if (slot0 is null || slot1 is null || slot2 is null)
-            return null;
+        var sequence = new GreedyCandidate[slots];
+        for (var slot = 0; slot < slots; slot++)
+        {
+            if (casts[index + slot].Selected is not { } selected)
+                return null;
+            sequence[slot] = selected;
+        }
 
-        return [slot0.Value, slot1.Value, slot2.Value];
+        return sequence;
     }
 
-    // 三格必须真的落在三个不同的 GCD 上：相邻 ≥1 秒且首格不是 0 时刻。
-    private static bool IsGcdSpaced(long[] slotAtMs) =>
-        slotAtMs[0] > 0
-        && slotAtMs[1] - slotAtMs[0] >= SequencePolicy.CastGapMs
-        && slotAtMs[2] - slotAtMs[1] >= SequencePolicy.CastGapMs;
+    // 每一格必须真的落在不同的 GCD 上：相邻 ≥1 秒且首格不是 0 时刻。
+    private static bool IsGcdSpaced(long[] slotAtMs)
+    {
+        if (slotAtMs.Length == 0 || slotAtMs[0] <= 0)
+            return false;
+        for (var index = 1; index < slotAtMs.Length; index++)
+        {
+            if (slotAtMs[index] - slotAtMs[index - 1] < SequencePolicy.CastGapMs)
+                return false;
+        }
+
+        return true;
+    }
 
     // 一条序列的重放；异常/世界报错都折成 null（与 spike 的 Probe.Failed 同口径）。
     // `fullLength` 只影响推进上限（null = 跑完整场），前缀窗口始终按 prefixMs 读。

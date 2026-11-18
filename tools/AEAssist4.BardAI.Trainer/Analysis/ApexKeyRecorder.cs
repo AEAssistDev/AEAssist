@@ -147,6 +147,9 @@ internal sealed class ApexCastSegment
     /// <summary>段尾域里是否有绝峰箭/爆裂箭。</summary>
     public bool TouchesApexOrBlast { get; init; }
 
+    /// <summary>段尾投影说在爆发窗内（分类要用；与 <see cref="ApexKeyRecord.InBurstWindow"/> 同一来源）。</summary>
+    public bool InBurstWindow { get; init; }
+
     /// <summary>选中的候选；没选时为 null。</summary>
     public GreedyCandidate? Selected => SelectedIndex >= 0 && SelectedIndex < Candidates.Length ? Candidates[SelectedIndex] : null;
 
@@ -193,5 +196,6 @@ internal sealed class ApexCastSegment
         Candidates = tail.Candidates,
         SelectedIndex = tail.SelectedIndex,
         TouchesApexOrBlast = tail.TouchesApexOrBlast,
+        InBurstWindow = tail.InBurstWindow,
     };
 }
