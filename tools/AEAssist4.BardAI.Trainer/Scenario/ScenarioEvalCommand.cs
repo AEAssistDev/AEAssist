@@ -255,7 +255,7 @@ internal static class ScenarioEvalCommand
                     CultureInfo.InvariantCulture,
                     $"candidates set={summary.Set} action={row.Action} id={row.ActionId} lane={row.Lane} "
                     + $"offered={row.Offered} admitted={row.Admitted} selected={row.Selected} forced={row.Forced} "
-                    + $"maxCoverage={row.MaxCoverage} "
+                    + $"maxCoverage={row.MaxCoverage} unknownGain={row.UnknownGain} "
                     + $"blocked={(row.Blocked.Length == 0 ? "-" : row.Blocked)}"));
             }
         }
@@ -485,7 +485,8 @@ internal static class ScenarioEvalCommand
                 audit.Selected(catalog),
                 audit.Forced(catalog),
                 DescribeBlocked(audit, catalog),
-                audit.MaxCoverage(catalog)));
+                audit.MaxCoverage(catalog),
+                audit.UnknownGain(catalog)));
         }
 
         return rows;

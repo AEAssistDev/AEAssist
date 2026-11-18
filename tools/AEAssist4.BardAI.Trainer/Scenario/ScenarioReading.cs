@@ -170,7 +170,10 @@ public sealed record ScenarioCandidateRow(
     // 挡住它的原因与来源族，紧凑文本（"Mechanics=120, HardFilter[PlayerBannedAction]=3"）；空 = 没被挡过。
     string Blocked,
     // 进域时见过的最大覆盖数：群攻动作零次选中时，这一列是"覆盖数不够"或"排序输了"的分界线。
-    int MaxCoverage = 1);
+    int MaxCoverage = 1,
+    // 收益读不出来（`NaN`）但因为是安全层点名的那一发而仍然进域的次数（Gain 记 0，见
+    // `GreedyCandidates.Emit`）。非零说明安全层这一轮真的踩到过未知读数——正是"不再静默少一发"的证据。
+    int UnknownGain = 0);
 
 /// <summary>场景报告（artifacts/reports/scenario/scenario-report.json）。</summary>
 public sealed record ScenarioReport(

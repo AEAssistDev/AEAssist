@@ -27,6 +27,8 @@ public sealed class BardGreedyArithmeticTests
 
     private const int CausticBite = 7406;
     private const uint CausticBiteStatus = 1200;
+    private const uint StormBiteStatus = 1201;
+    private const int IronJaws = 3560;
     private const int BurstShot = 16495;
     private const int ApexArrow = 16496;
     private const int BlastArrow = 25784;
@@ -279,6 +281,76 @@ public sealed class BardGreedyArithmeticTests
         Assert.Equal(blast * blastShare, gain, Relative(blast));
         // 满灵魂之声这一发确实给了爆裂箭预备，不满则不给——缺口就在这里。
         Assert.Equal(soulVoice >= 80, BardMechanics.IndexOfSelfStatus(in after, BlastArrowReady) >= 0);
+    }
+
+    /// <summary>
+    /// 收益读不出来（`NaN`）时，安全层点名的那一发仍然必须交得出去。
+    ///
+    /// <para>
+    /// 现场（第二轮验收 P2）：DoT 施加了、到期也已知，但**面板快照没锁**时，
+    /// <see cref="BardRewardModel"/> 的期望发动率读成"未知"，候选收益整条变成 `NaN`。
+    /// 若这一发正好是安全层要续期的伶牙俐齿，旧实现会在门之后把它当"不合格"剔掉——
+    /// 改判在剔完的域里找不到人，于是静默少一次续期，与 B1（窗头扣留剔掉伶牙俐齿）同一类失效。
+    /// </para>
+    /// <para>
+    /// 修法：点名的那一发**只**在"落在当前目标上 + 这一发真的打得出去"时以 `Gain = 0` 收进域
+    /// （策略排序自然沉底，只有 <see cref="BardSafetyPolicy.IndexOf"/> 会认领它），并记
+    /// <see cref="BardDecisionAudit.NoteUnknownGain"/>；其余候选的 `NaN` 照旧记
+    /// <see cref="BardCandidateRejection.NonFiniteGain"/> 剔除。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void UnknownGainCannotSwallowTheSafetyNamedRefresh()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var state = BareState();
+
+        // 两条 DoT 都在、到期已知，快照留成 Unlocked（= 面板读不到）。
+        var caustic = new PlanStatusSlot { StatusId = CausticBiteStatus, Stacks = 1, Stamp = PlanFactStamp.Applied };
+        caustic.RefreshUntil(30_000, 1, PlanFactStamp.Applied);
+        var storm = new PlanStatusSlot { StatusId = StormBiteStatus, Stacks = 1, Stamp = PlanFactStamp.Applied };
+        storm.RefreshUntil(30_000, 1, PlanFactStamp.Applied);
+        state.Enemies[0].Statuses[0] = caustic;
+        state.Enemies[0].Statuses[1] = storm;
+        Assert.False(state.Enemies[0].Statuses[0].DotSnapshot.IsLocked, "the fixture must keep the snapshot unknown");
+
+        var ironJaws = PlanAction.Of(IronJaws, PlanActionKind.Gcd, PlanTarget.EnemyOf(EnemyIdentity));
+        Assert.True(float.IsNaN(BardExpectedGain.Of(kernel, state, ironJaws)),
+            "an unlocked snapshot must read as unknown, not as a finite 1.0 price");
+        Assert.True(kernel.Apply(state, ironJaws, out _, out _),
+            "the refresh itself is executable; only its price is unknown");
+
+        // ① 没有改判：NaN 照旧剔除，原因落在 NonFiniteGain 上。
+        var plainAudit = new BardDecisionAudit();
+        var plain = new GreedyCandidate[GreedyCandidates.Capacity];
+        var plainCount = GreedyCandidates.Collect(
+            kernel, state, PlanActionKind.Gcd,
+            new BardConstraintScope(null, null, BardConstraintProfile.Default, plainAudit),
+            plain, out _);
+        Assert.Equal(0, plainAudit.UnknownGain(BardAction.IronJaws));
+        Assert.Equal(1, plainAudit.Rejected(BardAction.IronJaws, BardCandidateRejection.NonFiniteGain));
+        Assert.Equal(-1, BardSafetyPolicy.IndexOf(plain.AsSpan(0, plainCount), BardAction.IronJaws));
+
+        // ② 安全层点名了伶牙俐齿：它必须留在域里，而且 `IndexOf` 认领得到——这就是"交出 IronJaws"。
+        var forcedAudit = new BardDecisionAudit();
+        var forced = new GreedyCandidate[GreedyCandidates.Capacity];
+        var forcedCount = GreedyCandidates.Collect(
+            kernel, state, PlanActionKind.Gcd,
+            new BardConstraintScope(null, null, BardConstraintProfile.Default, forcedAudit, BardAction.IronJaws),
+            forced, out _);
+        Assert.Equal(1, forcedAudit.UnknownGain(BardAction.IronJaws));
+        Assert.Equal(0, forcedAudit.Rejected(BardAction.IronJaws, BardCandidateRejection.NonFiniteGain));
+
+        var index = BardSafetyPolicy.IndexOf(forced.AsSpan(0, forcedCount), BardAction.IronJaws);
+        Assert.True(index >= 0, "the safety layer must still find the refresh it named");
+        Assert.Equal(BardAction.IronJaws, forced[index].Catalog);
+        Assert.Equal(0f, forced[index].Gain);
+        // 沉底：域里任何一条正收益候选都排在它前面，策略排序不会因为它进域而改主意。
+        for (var other = 0; other < forcedCount; other++)
+        {
+            if (other != index && forced[other].Gain > 0f)
+                Assert.True(forced[other].Gain > forced[index].Gain);
+        }
     }
 
     // 跳数 × 每跳威力 × 快照倍率 × 期望发动率（期望 = 暴击与直击两条独立乘区）。

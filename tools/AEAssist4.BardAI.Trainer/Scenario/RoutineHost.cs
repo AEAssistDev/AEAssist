@@ -288,7 +288,8 @@ public sealed class RoutineHost : IRotationCallbackHost
 
         // **DoT 续期安全层**：与生产同一个判据与同一个域内查找（`BardSafetyPolicy`），只在 GCD 车道改判。
         // 它只在那一发真的进了域时才生效——玩家禁了 DoT、或目标不可打时照常走策略，
-        // 与生产按 `IndexOf` 返回 -1 时退回收益排序是同一个行为。
+        // 与生产按 `IndexOf` 返回 -1 时退回收益排序是同一个行为。这里说的"域内查找"仅指**裁剪之后**
+        // 这一步：域是怎么建起来的（含点名那一件的 `UnknownGain` 豁免）由候选生成负责，本处不重复判。
         if (lane is PlanActionKind.Gcd && _forcedRefresh is { } forcedAction)
         {
             var forcedIndex = BardSafetyPolicy.IndexOf(_buffer.AsSpan(0, count), forcedAction);
@@ -374,7 +375,8 @@ public sealed class RoutineHost : IRotationCallbackHost
             _forcedRefresh);
         SafetyHoldExemptions = _constraintSource.LastPruneExemptions;
         _constraintSource.ContributeMerged(now, _constraints, _scratch, out _);
-        _scope = new BardConstraintScope(_constraints, _constraintSource.Ledger, _constraintProfile, Audit);
+        _scope = new BardConstraintScope(
+            _constraints, _constraintSource.Ledger, _constraintProfile, Audit, _forcedRefresh);
 
         return _state;
     }

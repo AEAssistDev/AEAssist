@@ -137,8 +137,31 @@ public static class GreedyCandidates
         var gain = BardExpectedGain.Of(kernel, state, action);
         if (!float.IsFinite(gain))
         {
-            scope.Audit?.NoteRejected(catalog, BardCandidateRejection.NonFiniteGain);
-            return 0;
+            // **安全层点名的那一发不许被 NaN 吃掉。** 与 `BardPruneRules` 里 `safetyForced == action`
+            // 的豁免是同一条原则：安全层的判决不依赖收益，收益读不出来不是"这一发不值得打"，
+            // 只是"这笔账算不出来"。剔除它等于让改判在剔完的域里找不到人——静默少一发，
+            // 和 B1（窗头扣留在门上剔掉伶牙俐齿）是同一类失效，只是触发条件更隐蔽。
+            //
+            // 收进来的方式是 `Gain = 0` + `UnknownGain` 计数：策略排序会把它沉底（0 收益永远赢不了
+            // 任何正收益候选），**只有** `BardSafetyPolicy.IndexOf` 会认领它，改判行为不变。
+            //
+            // 两个限定：
+            // ① 只认落在**当前目标**（槽 0）上的那一发。安全层刷的是当前目标身上的 DoT，
+            //    别的敌人身上的同目录候选认领了也刷不到，反而会让 `IndexOf` 的首匹配指错目标。
+            // ② 只在 `Apply` 真的成功时收——`BardExpectedGain.Of` 也读不出分的那一种 NaN 是
+            //    "这一发打不出去"（机制/前提不成立），那种情况下收进来会交出非法动作。
+            if (scope.SafetyForced != catalog
+                || state.EnemyCount == 0
+                || !target.IsEnemy
+                || !target.Enemy.Equals(state.Enemies[0].Identity)
+                || !kernel.Apply(state, action, out _, out _))
+            {
+                scope.Audit?.NoteRejected(catalog, BardCandidateRejection.NonFiniteGain);
+                return 0;
+            }
+
+            gain = 0f;
+            scope.Audit?.NoteUnknownGain(catalog);
         }
 
         // **群体技能按覆盖数放大**：`PlanEnemySlot.AoeCoverage` 是投影层用一次圆判定数出来的

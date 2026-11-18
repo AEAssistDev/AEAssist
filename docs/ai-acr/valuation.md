@@ -27,6 +27,8 @@ Gain(a, t) = DirectRewardOf(before, a, t) + DotDelta(before, after, t) + Resourc
 
 三段的实现分别是 `BardRewardModel.DirectRewardOf`（共享内核，逐位复用）、`BardExpectedGain.DotDelta`、`BardExpectedGain.ResourceDelta`。任一段出 NaN（快照倍率或暴击/直击率未知）就整条候选按不可结算处理，**不猜**。
 
+唯一的例外是**安全层当帧点名的那一件**（`BardConstraintScope.SafetyForced`）：它不按不可结算剔除，而是 `Gain = 0` 进域并记 `BardDecisionAudit.UnknownGain`——改判不依赖收益，剔掉它等于静默少一次续期；0 收益在策略排序里自然沉底，只有 `BardSafetyPolicy.IndexOf` 会认领它。豁免还有两个限定：只在落在当前目标（槽 0）时生效，且要求 `kernel.Apply` 成功（读不出分的 NaN 也可能是"这一发打不出去"）。
+
 ## 直伤
 
 ```text

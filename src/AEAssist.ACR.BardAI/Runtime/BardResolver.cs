@@ -281,6 +281,8 @@ public sealed class BardResolver
     /// 它与 <see cref="IronJawsOverrides"/> 一起读才说明问题：豁免发生而改判没发生，
     /// 说明安全层要的那一发因为别的原因（玩家禁了 DoT、目标不可打）进不了域；
     /// 豁免恒 0 而改判发生，说明扣留从来没盖住安全层（或者扣留没生效）。
+    /// "收益读不出来（`NaN`）"不再是这些原因之一：点名的那一发由 `GreedyCandidates.Emit` 以
+    /// `Gain = 0` 收进域并记 `BardDecisionAudit.UnknownGain`，改判照样找得到它。
     /// </para>
     /// </summary>
     public int SafetyHoldExemptions { get; private set; }
@@ -517,8 +519,11 @@ public sealed class BardResolver
     // 所以"哪三件算爆发开关""哪些动作算换歌"依旧只有一处答案；
     // 但它们现在可以被 `BardConstraintProfile.HeuristicPrune` 整体关掉，而不再是一段无法证伪的 if。
 
-    // DoT 续期安全层的域内查找：`BardSafetyPolicy.IndexOf` 是唯一实现（两个宿主共用），
-    // 这里不再留一份循环——两份循环就是两份"域里有没有它"的答案，而那正是 B1 的形态。
+    // DoT 续期安全层的域内查找：`BardSafetyPolicy.IndexOf` 是**裁剪路径上**挑出它的唯一实现
+    // （两个宿主共用），这里不再留一份循环——两份循环就是两份"域里有没有它"的答案，而那正是 B1 的形态。
+    // 限定在裁剪路径上：裁剪之后还有两处会改变"这一发还在不在域里"——候选生成对点名那一件的
+    // `UnknownGain` 豁免（`GreedyCandidates.Emit`，它只核点名，不查找）、以及机制侧的拒绝
+    // （例如 `<4` 跳地板）。所以"IndexOf 唯一"说的是查找只有一处，不是"域外的丢法只有一种"。
 
     // 防御硬性规则命中时返回它在候选里的下标；不命中、规则关掉或这一格没有那件动作返回 -1。
     //
@@ -691,8 +696,11 @@ public sealed class BardResolver
                 _diagnostics.NoteConstraintOverflow(full);
         }
 
-        // 当帧的约束上下文：约束集 + 本帧ledger + 三档开关 + 审计。候选门与策略都只读它。
-        _scope = new BardConstraintScope(_constraints, _constraintSource.Ledger, _constraintProfile, _audit);
+        // 当帧的约束上下文：约束集 + 本帧ledger + 三档开关 + 审计 + 安全层点名的那一发。
+        // `_forcedRefresh` 让候选生成知道"这一发是安全层的判决"，读数未知时也把它收进域
+        // （Gain 记 0 + 审计 UnknownGain），免得改判在剔完的域里找不到人。
+        _scope = new BardConstraintScope(
+            _constraints, _constraintSource.Ledger, _constraintProfile, _audit, _forcedRefresh);
 
         _memory.DropCrossFrameStateBefore(state.ElapsedMs);
 

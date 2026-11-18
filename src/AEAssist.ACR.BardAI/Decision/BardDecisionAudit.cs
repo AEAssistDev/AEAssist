@@ -30,6 +30,7 @@ public sealed class BardDecisionAudit
     private readonly int[] _admitted = new int[Slots];
     private readonly int[] _selected = new int[Slots];
     private readonly int[] _forced = new int[Slots];
+    private readonly int[] _unknownGain = new int[Slots];
     private readonly int[] _rejected = new int[Slots * ReasonCount];
     private readonly int[] _rejectedByTag = new int[Slots * TagCount];
 
@@ -44,6 +45,7 @@ public sealed class BardDecisionAudit
         Array.Clear(_admitted);
         Array.Clear(_selected);
         Array.Clear(_forced);
+        Array.Clear(_unknownGain);
         Array.Clear(_rejected);
         Array.Clear(_rejectedByTag);
         Array.Clear(_maxCoverage);
@@ -95,6 +97,18 @@ public sealed class BardDecisionAudit
         _rejectedByTag[((int)catalog * TagCount) + (int)tag]++;
     }
 
+    /// <summary>
+    /// 这一发收益算不出来（`NaN`），但因为**安全层点名了它**仍然收进了域，Gain 记 0。
+    ///
+    /// <para>
+    /// 单独一列而不是并进 <see cref="NoteAdmitted"/>：这一发在域里"看得见、但没有任何收益依据"，
+    /// 只有安全层的 `IndexOf` 会认领它。计数为 0 与"从来不会发生"是两件事——
+    /// 前者是"这次没有"，后者要靠这一列一直是 0 才敢说。
+    /// </para>
+    /// </summary>
+    /// <param name="catalog">目录动作。</param>
+    public void NoteUnknownGain(BardAction catalog) => _unknownGain[(int)catalog]++;
+
     /// <summary>本该进候选域的条数。</summary>
     /// <param name="catalog">目录动作。</param>
     public int Offered(BardAction catalog) => _offered[(int)catalog];
@@ -114,6 +128,10 @@ public sealed class BardDecisionAudit
     /// <summary>被强制改判选中的次数。</summary>
     /// <param name="catalog">目录动作。</param>
     public int Forced(BardAction catalog) => _forced[(int)catalog];
+
+    /// <summary>收益未知（`NaN`）但仍被安全层收进域的次数（Gain 记 0）。</summary>
+    /// <param name="catalog">目录动作。</param>
+    public int UnknownGain(BardAction catalog) => _unknownGain[(int)catalog];
 
     /// <summary>被某一原因拒绝的次数。</summary>
     /// <param name="catalog">目录动作。</param>
@@ -140,6 +158,7 @@ public sealed class BardDecisionAudit
             _admitted[index] += other._admitted[index];
             _selected[index] += other._selected[index];
             _forced[index] += other._forced[index];
+            _unknownGain[index] += other._unknownGain[index];
             if (other._maxCoverage[index] > _maxCoverage[index])
                 _maxCoverage[index] = other._maxCoverage[index];
         }
