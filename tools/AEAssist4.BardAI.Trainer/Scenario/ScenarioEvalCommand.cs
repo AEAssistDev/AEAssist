@@ -146,13 +146,15 @@ internal static class ScenarioEvalCommand
             WindowMs: windowMs,
             ScheduleHash: RoutineHost.ScheduleHash,
             SongCutWeaveLeadMs: RoutineHost.Parameters.SongCutWeaveLeadMs,
-            BurstStepSkipGraceMs: RoutineHost.Parameters.BurstStepSkipGraceMs);
+            BurstStepSkipGraceMs: RoutineHost.Parameters.BurstStepSkipGraceMs,
+            ProfileHash: ProfileFingerprint.Default);
 
         File.WriteAllText(outPath, JsonSerializer.Serialize(report, JsonOptions));
-        // 排班指纹单列一行：控制台读数要能自己说清"这一跑用的是哪版排班"。
+        // 排班指纹与剖面指纹单列一行：控制台读数要能自己说清"这一跑用的是哪版尺子"。
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"scenario policy scheduleHash={RoutineHost.ScheduleHash} "
+            + $"profileHash={ProfileFingerprint.Default} "
             + $"songCutWeaveLeadMs={RoutineHost.Parameters.SongCutWeaveLeadMs} "
             + $"burstStepSkipGraceMs={RoutineHost.Parameters.BurstStepSkipGraceMs}"));
         foreach (var summary in summaries)

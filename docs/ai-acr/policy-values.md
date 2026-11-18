@@ -30,14 +30,14 @@
 
 `SchedulePlan` 描述「什么时候交哪一件」，`BardPolicyParameters` 描述「交不出去时等多久」。前者是策略，后者是执行面的机制容差（织入余量、搁置时长），两者改动的影响面也不同：改排班项动的是**决策**，改容差动的是**落地时刻**。混在一起会让「策略改了」与「网络/后摇变了」在读数上分不开。
 
-## 怎么复核一次读数用的是哪版排班
+## 怎么复核一次读数用的是哪版排班与哪把队伍尺子
 
-报告里带排班指纹：`ScheduleFingerprint.Of(plan, parameters)` 把上面全部取值拼成一行无歧义文本（每项一行、字段空一格）后取 SHA-256。
+报告里带两份指纹：`ScheduleFingerprint.Of(plan, parameters)` 把排班取值拼成一行无歧义文本（每项一行、字段空一格）后取 SHA-256；`ProfileFingerprint.Of(SimulatedPartySpec)` 把队伍剖面九字段拼成同样形状的 `profile-v1` 文本后取 SHA-256。
 
-- `eval scenario` 的报告顶层写 `ScheduleHash`、`SongCutWeaveLeadMs`、`BurstStepSkipGraceMs`，控制台另打一行 `scenario policy scheduleHash=…`；
-- `eval kpi` 的 JSON 顶层 `policy` 块写同样三项（`schemaVersion = 3`），控制台打 `kpi policy scheduleHash=…`。
+- `eval scenario` 的报告顶层写 `ScheduleHash`、`ProfileHash`、`SongCutWeaveLeadMs`、`BurstStepSkipGraceMs`，控制台另打一行 `scenario policy scheduleHash=… profileHash=…`；
+- `eval kpi` 的 JSON 顶层 `policy` 块写同样四项（`schemaVersion = 4`），控制台打 `kpi policy scheduleHash=… profileHash=…`。
 
-指纹只覆盖可调面，不覆盖动作表与收益算术——那两处分别由 `formulaHash`（KPI 公式面）与包版本负责。两跑对不上时，先看 `ScheduleFingerprint.CanonicalText` 的哪一行不同，再看读数。
+指纹只覆盖可调面，不覆盖动作表与收益算术——那两处分别由 `formulaHash`（KPI 公式面）与包版本负责。两跑对不上时，先看 `ScheduleFingerprint.CanonicalText` 或 `ProfileFingerprint.CanonicalText` 的哪一行不同，再看读数。
 
 ## 不在策略面里的数
 

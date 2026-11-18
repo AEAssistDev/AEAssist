@@ -148,13 +148,28 @@ internal static class BardKpiIdleCalculator
     // abc-uptime：gcdSubmissions / Σ(activeDt / 世界有效 GCD 复唱)。分母积分世界每一帧真正在用的
     // GCD 复唱（`BurstShot` 的动作行，含动作速度与军神加速），所以分子里的 GCD 与分母同一口径，
     // 军神段不需要另扣。不夹上界：> 1 是"提交数超过这一场的复唱预算"的信号，夹掉就看不见了。
+    //
+    // 分母还要扣掉"场上没有任何可选中敌对目标"的时段：那段时间按不出 GCD，不是空转。
+    // m2s 实测 `HostileCount == 0` 共 107.7 秒，其中 27.4 秒已由 `ForcedIdleMs` 扣过、
+    // 另 80.3 秒没有；不扣等于把这 80.3 秒摊成 33 发"没打"的缺口。
+    // 世界 ledger 的 `ForcedIdleMs` 只记时间轴 `segments` 的全局不可选中，逐目标的可选中区间
+    // 不在里面，所以这里按帧的 `HostileCount == 0` 另算一份并整帧归零（`IdleCasts` 同口径，
+    // 整帧跳过而不是再减一次 forced，避免两套口径重叠时重复扣）。
     private static void ReportAbcUptime(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var frames = input.Samples.Frames;
         var samples = input.Samples;
         var budget = 0d;
+        var noTargetMs = 0L;
         for (var index = 0; index < frames.Count; index++)
         {
+            var dt = BardKpiCalculator.Dt(frames, index);
+            if (frames[index].HostileCount == 0)
+            {
+                noTargetMs += dt;
+                continue;
+            }
+
             var recastMs = samples.ActionSample(index, BardAction.BurstShot).RecastMs;
             if (recastMs <= 0f)
                 continue;
@@ -179,7 +194,7 @@ internal static class BardKpiIdleCalculator
             "ratio",
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"gcds={input.GcdSubmissions} budget={budget:0.###}")));
+                $"gcds={input.GcdSubmissions} budget={budget:0.###} noTargetMs={noTargetMs}")));
         draft.AddApproximate(BardKpiCalculator.AbcUptimeApproximation);
     }
 

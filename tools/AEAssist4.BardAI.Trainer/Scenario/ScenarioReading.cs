@@ -194,4 +194,8 @@ public sealed record ScenarioReport(
     string ScheduleHash = "",
     // 指纹覆盖的两个容差取值，与哈希并列写出：哈希对不上时先看是哪一项动了。
     long SongCutWeaveLeadMs = 0,
-    long BurstStepSkipGraceMs = 0);
+    long BurstStepSkipGraceMs = 0,
+    // ── 队伍剖面指纹（`ProfileFingerprint`）──────────────────────────────
+    // 本报告用的 `SimulatedPartySpec` 九字段压成的 SHA-256（小写十六进制）：与排班指纹并列，
+    // 回答"队友/支援这把尺子是哪一版"。
+    string ProfileHash = "");

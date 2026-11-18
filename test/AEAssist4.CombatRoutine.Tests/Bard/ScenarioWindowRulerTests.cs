@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Scenario;
+using AEAssist4.Simulation;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -142,7 +143,8 @@ public class ScenarioWindowRulerTests
             WindowRatio: 0.85d);
         var report = new ScenarioReport(
             "scenario-v1", "policy", "l1", "aoe", "note", 2000, 1UL, [summary], [], [],
-            WindowMs: ActiveWindowMs);
+            WindowMs: ActiveWindowMs,
+            ProfileHash: ProfileFingerprint.Default);
 
         var json = JsonSerializer.Serialize(report, ScenarioEvalCommand.JsonOptions);
 
@@ -151,6 +153,8 @@ public class ScenarioWindowRulerTests
         Assert.Contains("\"WindowRatio\": 0.85", json, StringComparison.Ordinal);
         Assert.Contains("\"WindowMs\": 12000", json, StringComparison.Ordinal);
         Assert.Contains("\"ReferenceWindowPotency\": 400", json, StringComparison.Ordinal);
+        // 剖面指纹与排班指纹并列落盘：读数要能自证用的是哪把尺子。
+        Assert.Contains($"\"ProfileHash\": \"{ProfileFingerprint.Default}\"", json, StringComparison.Ordinal);
 
         // 没请求前缀时 JSON 里必须是 null，不能悄悄写成整场时长：否则「没请求」与
         // 「请求了一个覆盖整场的窗口」在报告里长得一模一样。

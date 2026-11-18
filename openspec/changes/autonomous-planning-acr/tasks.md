@@ -136,27 +136,35 @@ M3 与 M4 的判定只在**前 170 秒**内做。对诗人这已经覆盖开场�
 
 ## M5 策略取值迭代（主线）
 
-M4.5 把局部精确解作为负结果关闭：三类局部余量同时采纳后分别是 +0.3902%、−0.9430%、+0.17%，逐点上界不可加（关闭结论与重开条件见 `docs/ai-acr/negative-results.md`「局部精确解的余量」）。M5 因此不造搜索，主线是**调取值**：从 KPI 真缺口出发，一次只动一处（`SchedulePlan` 排班项、`BardScheduler`/`BardScheduleArbiter` 的取值逻辑、`BardPolicyParameters` 的两个容差），用「目标 KPI 改善 + 三集整场 R 不退化」双向验收；连续三条改动都没有 >0.3% 的增益即停。
+M4.5 把局部精确解作为负结果关闭：三类局部余量同时采纳后分别是 +0.3902%、−0.9430%、+0.17%，逐点上界不可加（关闭结论与重开条件见 `docs/ai-acr/negative-results.md`「局部精确解的余量」）。M5 因此不造搜索，主线是**调取值**：从 KPI 真缺口出发，一次只动一处（`SchedulePlan` 排班项、`BardScheduler`/`BardScheduleArbiter` 的取值逻辑、`BardPolicyParameters` 的两个容差）。
+
+**判定口径（唯一一份，`docs/ai-acr/tuning.md` 与 `docs/ai-acr/workflow.md` 同文）**：
+
+- **接受**：三集合计为正，且没有任一集劣化超过 0.3%；机制能一句话说清（说清才收，说不清先查机制）。0.3% 只用于「单集声称变差 / 变好」的显著性，不用于卡收益；几个 bp 的真正向也收。
+- **拒绝**：三集合计为负，或任一集劣化超 0.3% 且无解释。
+- **停止迭代**：不是「无 >0.3% 收益」，而是「允许面内已无机制可讲」。停止时把清单、拒绝记录与保留的取值点交给下一阶段。
+- **单副本 / 单集读数只作诊断，不作判决**；判决用三集合计与逐集劣化上界。
+- **0.3% 的实测依据**：同副本重跑逐位相同（噪声恒为 0）；20 副本中位半宽实测 0.38% / 1.34% / 0.91%（reference / -101 / -102），0.3% 比它还小，只当效应量下限。单集 0.3% 守卫在 -101 / -102 上偏保守；几个 bp 的真收益要用同批 parse 的逐副本配对差与符号一致性来判，详见 `docs/ai-acr/tuning.md` 与 `artifacts/analysis/trace-noise.md`。
 
 - [x] M5.1 第一条取值迭代：爆发窗头四件开关整体前移一个 GCD 槽位（`src/AEAssist.ACR.BardAI/Policy/SchedulePlan.cs:41-48`，`GcdOffset` 1/2/2/3 → 0/1/1/2；四件平移，相对间隔不变，"光辉等猛者"保序仍成立）。
       目标：修 `first-use-offset`（猛者 3800 ms 对上限 2500 ms，上限恰为一槽位）与窗头那部分 `own-buff-align-share`（`blast-arrow` 四个窗的实测计数全为 0）。
       验收命令：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --json=artifacts/reports/kpi/vi1-bursthead.json`；`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference,reference-101,reference-102 --copies=1 --landscape=auto --window=170000`；`dotnet build AEAssist4.sln -c Debug`；`dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64`。
       读数：`own-buff-align-share` 59.06/59.12/52.00% → 70.71/67.69/71.54%（还原分母 65.89/64.24/67.69%）；`burst-window-actions` 16/22/19 → 10/18/14；`first-use-offset` 2/4/4 → 1/1/1；整场 R +0.567% / −0.094% / −0.115%；构建 0 警告 0 错误、测试 1899/1899、同参数两遍逐位相同。
-      退出判据：目标 KPI 改善、分子未塌（分母收缩要还原核算）、三集 R 无一降超 0.3% → 保留。
+      退出判据：目标 KPI 改善、分子未塌（分母收缩要还原核算）、三集合计为正且无一集降超 0.3% → 保留。
       失败处置：R 降超 0.3%，或还原分母后 KPI 不改善 → 回退并把双读数写进 `artifacts/analysis/m5-rejected.md`。
       前置清单：23 条 KPI 三集全表与判读在 `artifacts/analysis/value-iter-1.md` 第一节（真缺口 6 / 持平或更好 7 / 假缺口 4 / 不可测 4 / 零值 2）。
 
 - [x] M5.2 后续逐条单变量迭代：一次只动一处取值，候选生成、收益算术、约束门与估值不改。
       目标：每条改动消一个真缺口，或证明它不可取值改动。
       验收命令：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --json=artifacts/reports/kpi/m5-<tag>.json`；`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --sets=reference,reference-101,reference-102 --copies=1 --landscape=auto --window=170000`（与首条同轴；前缀与整场分列，不许并列比较）。
-      退出判据：目标 KPI 改善（含分母还原）；同时守住首条留下的约束——`idle-aligned` 不得再恶化（m1s 0.2511 / m2s 0.4889 为上限）、`refulgent-proc-waste` 与 `resource-waste` 的 m2s 读数不得再涨、`dot-snapshot-net`（m2s）不低于 42；三集 R 无一降超 0.3% → 保留。
+      退出判据：目标 KPI 改善（含分母还原）；同时守住首条留下的约束——`idle-aligned` 不得再恶化（m1s 0.2511 / m2s 0.4889 为上限）、`refulgent-proc-waste` 与 `resource-waste` 的 m2s 读数不得再涨、`dot-snapshot-net`（m2s）不低于 42；三集合计为正且无一集降超 0.3% → 保留；几个 bp 的真正向也收。
       失败处置：任一条不满足即回退并写拒绝记录；同一缺口连试两次不成，标「取值面表达不了」并交给 M8 的「还差什么」清单，不许改判据或加门。
 
-- [x] M5.3 停止判据与交接：连续三条改动没有 >0.3% 的增益即停；停止时把清单、拒绝记录与保留的取值点交给 M6。
+- [x] M5.3 停止判据与交接：不是「连续三条改动没有 >0.3% 的增益」，而是「允许面内已无机制可讲」——每条候选都要能一句话说清机制；机制说不清的先查机制，不拿 0.3% 当停止理由。停止时把清单、拒绝记录与保留的取值点交给 M6。
       验收命令：`dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --fail-on-regression`（只被安全硬项触发，退出 0）+ 三集 `eval scenario`。
-      退出判据：连续三条无增益，或剩余缺口全部标成「不可取值改动」→ 停；停止记录写明最后三条改动与读数。
-      失败处置：KPI 改善而三集 R 一致下降按 R 否决处理，不得只报 KPI；有争议的条目留给 M8 复核，不再加试。
-      停止记录：自 M5.1 之后连续三条改动没有 >0.3% 增益（第三轮为零行改动，见 `artifacts/analysis/value-iter-3.md`）。交接给 M6 的保留取值点是 M5.1 的窗头整体前移一槽；`first-use-offset` 的 m1s/m2s 猛者 3200 ms 是**相位读数而非损失**——窗头晚于周期最后一个织入点 1300 ms，那一格被收益路径的 sidewinder 占掉，容量门在窗头帧直接 return，覆盖的窗内 GCD 数与 1300 ms 情形相同（各 8 发），净增益 0；m2s 窗头 2000 ms 时 `fit=1` 但 `used=2`，腾格也无效，修它要新增手写门或给 `PlannerState` 补事实面，都在本轮改动面之外。`resource-waste` 51 全来自诗心 1 层的完美音调，只能在 `Decision/ResourceDependency.cs` 的存续依赖层修，上限 22×360=7920 对现状 6780（≤0.1%），留作已知读数。
+      退出判据：允许面内已无机制可讲，或剩余缺口全部标成「不可取值改动」→ 停；停止记录写明最后三条改动与读数，并逐条给出机制的一句话说明。
+      失败处置：三集 R 合计为负、或任一集降超 0.3% 且无解释 → 按 R 否决处理，不得只报 KPI；有争议的条目留给 M8 复核，不再加试。
+      停止记录：允许面内已无机制可讲（最后三条改动见 `artifacts/analysis/value-iter-3.md`；其中第三轮为零行改动，机制面已清空）。交接给 M6 的保留取值点是 M5.1 的窗头整体前移一槽；`first-use-offset` 的 m1s/m2s 猛者 3200 ms 是**相位读数而非损失**——窗头晚于周期最后一个织入点 1300 ms，那一格被收益路径的 sidewinder 占掉，容量门在窗头帧直接 return，覆盖的窗内 GCD 数与 1300 ms 情形相同（各 8 发），净增益 0；m2s 窗头 2000 ms 时 `fit=1` 但 `used=2`，腾格也无效，修它要新增手写门或给 `PlannerState` 补事实面，都在本轮改动面之外。`resource-waste` 51 全来自诗心 1 层的完美音调，只能在 `Decision/ResourceDependency.cs` 的存续依赖层修，上限 22×360=7920 对现状 6780（≤0.1%），留作已知读数。
 
 ## M6 取值面固化
 
@@ -187,7 +195,7 @@ M6 把 M5 迭代出来的取值写成数据（排班项 + 必要容差），删�
       验收命令：`eval scenario --sets=reference,reference-101,reference-102 --copies=1 --landscape=auto` 两次运行除 `tag` 外逐字节相同。
       退出判据：报告里能读到排班哈希与两个容差；两次运行一致。
       失败处置：报告缺字段先补报告，不改取值。
-      读数：`Policy/ScheduleFingerprint.cs` 把歌轴、四件窗头偏移、绝峰箭暂缓与两个容差拼成 `schedule-v1` 规范文本后取 SHA-256（小写 hex）；`eval scenario` 报告顶层写 `ScheduleHash`/`SongCutWeaveLeadMs`/`BurstStepSkipGraceMs`，`eval kpi` 的 JSON 顶层 `policy` 块同三项（`schemaVersion` 升 3）。同参数两跑逐字节相同。
+      读数：`Policy/ScheduleFingerprint.cs` 把歌轴、四件窗头偏移、绝峰箭暂缓与两个容差拼成 `schedule-v1` 规范文本后取 SHA-256（小写 hex）；`Simulation/ProfileFingerprint.cs` 把 `SimulatedPartySpec` 九字段拼成 `profile-v1` 规范文本后同样取 SHA-256；`eval scenario` 报告顶层写 `ScheduleHash`/`ProfileHash`/`SongCutWeaveLeadMs`/`BurstStepSkipGraceMs`，`eval kpi` 的 JSON 顶层 `policy` 块同四项（`schemaVersion` 升 4）。同参数两跑逐字节相同。
 
 ## M7 世界事实补齐（条件触发，可跳过）
 
