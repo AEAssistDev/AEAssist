@@ -233,6 +233,9 @@ public sealed partial class SimulatedCombatWorld
 
     private void ApplyStatus(ulong targetObjectId, in SimulatedAppliedStatus status)
     {
+        // 每次施加/刷新都换新实例号：旧实例上的 DoT/到期事件按号查不到，自然失效。
+        var instanceId = ++_nextStatusInstance;
+        var expiresAtMs = _clock.ElapsedMs + status.DurationMs;
         var index = IndexOfStatus(_statuses, _statusCount, targetObjectId, status.StatusId);
         if (index >= 0)
         {
@@ -244,8 +247,9 @@ public sealed partial class SimulatedCombatWorld
                 CanDispel = status.CanDispel
             };
             // 刷新 = 重拍快照（旧面板作废），跳伤害计时也从头起算。
-            _statusRuntimes[index] = RuntimeFor(status, targetObjectId);
+            _statusRuntimes[index] = RuntimeFor(status, targetObjectId, expiresAtMs, instanceId);
             RecordStatusChange(DiagnosticStatusChange.Refreshed, status.StatusId, targetObjectId, status.DurationMs);
+            ScheduleStatusEvents(index);
             return;
         }
 
@@ -260,10 +264,11 @@ public sealed partial class SimulatedCombatWorld
         // 不在这一层。这条是已知缺口，本文不改它。
         if (_statusCount >= _statuses.Length)
             return;
-        _statusRuntimes[_statusCount] = RuntimeFor(status, targetObjectId);
+        _statusRuntimes[_statusCount] = RuntimeFor(status, targetObjectId, expiresAtMs, instanceId);
         _statuses[_statusCount++] = new StatusSnapshot(targetObjectId, status.StatusId, _player.ObjectId,
             status.DurationMs, status.Stacks) { CanDispel = status.CanDispel };
         RecordStatusChange(DiagnosticStatusChange.Applied, status.StatusId, targetObjectId, status.DurationMs);
+        ScheduleStatusEvents(_statusCount - 1);
     }
 
     // 层数可以从"动作落下之前"的量谱取（光明神的最终乐章：尾声种类数 → 2964/3863 的层数）。
@@ -282,13 +287,18 @@ public sealed partial class SimulatedCombatWorld
     //
     // 发动率这一份在真机上同样锁：战斗之声（+20% 直击）挂着时挂上去的 DoT，buff 到期之后
     // 每跳仍然按 20% 直击结算。所以 DoT 的期望值不能读"当下的率"，只能读这一份。
-    private StatusRuntime RuntimeFor(in SimulatedAppliedStatus status, ulong targetObjectId)
+    private StatusRuntime RuntimeFor(in SimulatedAppliedStatus status, ulong targetObjectId,
+        long expiresAtMs, uint instanceId)
     {
         if (status.Potency <= 0f)
-            return StatusRuntime.None;
+            return StatusRuntime.None with { ExpiresAtMs = expiresAtMs, InstanceId = instanceId };
         var rates = CurrentHitRates();
         return new StatusRuntime(DamageMultiplierFor(targetObjectId), status.Potency, status.TickIntervalMs, 0,
-            rates.CriticalHitRate, rates.CriticalHitMultiplier, rates.DirectHitRate, rates.DirectHitMultiplier);
+            rates.CriticalHitRate, rates.CriticalHitMultiplier, rates.DirectHitRate, rates.DirectHitMultiplier)
+        {
+            ExpiresAtMs = expiresAtMs,
+            InstanceId = instanceId
+        };
     }
 
     // proc 的裁决。两条来源互斥，不是一个叠一个：

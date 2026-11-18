@@ -417,6 +417,34 @@ internal sealed class BardGaugeModel : JobGaugeModel
         };
     }
 
+    // 下一条诗心判定边界。歌内第 3、6、… 秒各判一次；正好落在歌结束那一刻的边界不判
+    // （与 `AdvanceTime` 的 `judgeUntil = min(末尾, 歌结束−1)` 同口径），所以那种情况返回"没有"。
+    public override long NextProcAtMs(long nowMs)
+    {
+        if (_gauge is not { } gauge || gauge.ActiveSong == BardSong.None)
+            return long.MaxValue;
+
+        var songEndElapsed = _songElapsedMs + gauge.SongRemainingMs;
+        var next = ((_songElapsedMs / GlobalProcIntervalMs) + 1) * GlobalProcIntervalMs;
+        if (next >= songEndElapsed)
+            return long.MaxValue;
+        return nowMs + (next - _songElapsedMs);
+    }
+
+    // 量谱自己的定时边界：歌结束、Army's Muse 到期、Army's Ethos 到期。三者都会改动作速度或资源读法，
+    // 值得在事件时刻求值一次，而不是等下一次固定步进顺带看见。
+    public override long NextTimerBoundaryAtMs(long nowMs)
+    {
+        var next = long.MaxValue;
+        if (_museRemainingMs > 0)
+            next = Math.Min(next, nowMs + _museRemainingMs);
+        if (_ethosRemainingMs > 0)
+            next = Math.Min(next, nowMs + _ethosRemainingMs);
+        if (_gauge is { ActiveSong: not BardSong.None } gauge && gauge.SongRemainingMs > 0)
+            next = Math.Min(next, nowMs + gauge.SongRemainingMs);
+        return next;
+    }
+
     public override bool TryTakeRecastAdvance(out ushort recastGroup, out long advanceMs)
     {
         if (_pendingRecastMs <= 0)

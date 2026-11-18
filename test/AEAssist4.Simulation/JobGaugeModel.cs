@@ -74,6 +74,18 @@ internal abstract class JobGaugeModel
     }
 
     /// <summary>
+    /// 下一条"每 3 秒一次"判定的绝对时刻；没有歌/不会再判定时返回 <see cref="long.MaxValue"/>。
+    /// 事件驱动用它在判定边界停一次（旧实现只在固定步进里顺带算，边界可能落在一步中间）。
+    /// </summary>
+    public virtual long NextProcAtMs(long nowMs) => long.MaxValue;
+
+    /// <summary>
+    /// 量谱自己的定时边界（歌结束、Muse/Ethos 到期）的最近一条绝对时刻；没有则返回
+    /// <see cref="long.MaxValue"/>。这些时刻会改动作速度/资源读法，值得单独求值一次。
+    /// </summary>
+    public virtual long NextTimerBoundaryAtMs(long nowMs) => long.MaxValue;
+
+    /// <summary>
     /// 取走一条"这次演化要推进某个复唱组"的请求（advance = 把复唱组的已过去量往前推多少毫秒）。
     /// 量谱模型只声明"该减了"，复唱表在世界手里，所以由世界在 `AdvanceGauge` 之后取走并施加；
     /// 世界不认识是哪个职业、也不认识 7500 这个数。没有待处理请求时返回 false。

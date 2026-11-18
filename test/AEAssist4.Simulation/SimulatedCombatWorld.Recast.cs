@@ -127,6 +127,8 @@ public sealed partial class SimulatedCombatWorld
             TotalMs = perCharge * state.MaxCharges
         };
         _recasts[index] = state with { ElapsedMs = Math.Max(0, elapsed - perCharge) };
+        // 这一发用掉一层之后，这条资源条下一次转好的时刻要变成一条事件（GCD 组还带排队窗口）。
+        ScheduleRecastEvents(group);
     }
 
     // 复唱的演化就这一条纯函数：Elapsed = min(Total, Elapsed + delta)。攒满就停在满，
@@ -153,6 +155,8 @@ public sealed partial class SimulatedCombatWorld
 
         var state = _recasts[index];
         _recasts[index] = state with { ElapsedMs = Math.Min(state.TotalMs, state.ElapsedMs + advanceMs) };
+        // 往前推可能让转好时刻提前：重排这一组的复唱事件（旧时刻的那条会按"时间已过"自然失效）。
+        ScheduleRecastEvents(group);
     }
 }
 

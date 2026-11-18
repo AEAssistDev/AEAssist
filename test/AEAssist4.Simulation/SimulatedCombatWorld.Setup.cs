@@ -170,6 +170,9 @@ public sealed partial class SimulatedCombatWorld
         _pendingAction = null;
         // 队列也是上一场留下的：不清的话下一场第一次推进就会把上一场排到一半的一发放出去。
         ClearQueue();
+        // 事件队列与计数同样是"这一场"的：清完 `EmittedEvents == ConsumedEvents == PendingEvents == 0`，
+        // 不变量从同一个起点重新成立。
+        ClearEvents();
         // 动作序号故意不清：它是个只增不减的计数器，唯一的用途是"相对上一次读取有没有推进"，
         // 保留它不影响任何判断（真实环境里换个场景也不会让游戏那个序号回到 0）。
         // 它也是帧侧事件分区的唯一来源，清掉会让下一次 `ReadActionSequence` 把一个历史动作
@@ -283,8 +286,24 @@ public sealed partial class SimulatedCombatWorld
     public void SetParty(ReadOnlySpan<PartyMemberSnapshot> party) =>
         _partyCount = CopyInto(party, _party, nameof(party), "队伍表");
 
-    public void SetStatuses(ReadOnlySpan<StatusSnapshot> statuses) =>
+    public void SetStatuses(ReadOnlySpan<StatusSnapshot> statuses)
+    {
         _statusCount = CopyInto(statuses, _statuses, nameof(statuses), "状态表");
+        // 铺进来的状态同样要进事件账：给它一个实例号与绝对到期时刻，并排到期边。
+        // 剩余时长读不到（null）表示"不知道什么时候到期"，不排到期。
+        var now = _clock.ElapsedMs;
+        for (var index = 0; index < _statusCount; index++)
+        {
+            var remaining = _statuses[index].RemainingMs;
+            var expiresAtMs = remaining is { } value ? now + value : -1;
+            _statusRuntimes[index] = StatusRuntime.None with
+            {
+                ExpiresAtMs = expiresAtMs,
+                InstanceId = ++_nextStatusInstance
+            };
+            ScheduleStatusEvents(index);
+        }
+    }
 
     // ── 运气脚本（setup 阶段）────────────────────────────────────────
     //
@@ -488,6 +507,7 @@ public sealed partial class SimulatedCombatWorld
         var index = EnsureRecastSlot(RecastGroupOf(spec), PerChargeOf(spec), spec.Charges);
         var state = _recasts[index];
         _recasts[index] = state with { ElapsedMs = Math.Clamp(elapsedMs, 0, state.TotalMs) };
+        ScheduleRecastEvents(state.Group);
     }
 
     /// <summary>
