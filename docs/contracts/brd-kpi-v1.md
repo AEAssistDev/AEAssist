@@ -94,6 +94,7 @@
 | `buff-covered-gcds` | higher | count | 基础威力 ≥ 200 的 GCD 中，施放帧处于自身任一爆发 buff（猛者 / 战斗之声 / 光明神任一在身）内的次数；不计队伍支援窗（世界的窗口是合成相位，日志是真团辅，两侧不同源） | measured（基线：自身 buff 口径，两侧可比，判据 higher 按指标比） |
 | `buff-covered-ogcds` | higher | count | 同上，只数 oGCD | measured（判据 higher 按指标比） |
 
+- **对齐比是集中度，不是覆盖率**：`party-align-share` 与 `own-buff-align-share` 的分母是整场所有高威力 GCD 的威力之和，不受窗数与窗内格数约束。少打一枚高威力 GCD（分母变小）或把它挪进窗内（分子变大）都会抬高读数，两者不等价。判读时必须连同 `casts`、分子分母绝对值一起看，单看比值会把"少打"误读成"对齐变好"。
 - **交叠窗**：`ragingRemainingMs > 0 ∧ battleVoiceRemainingMs > 0 ∧ radiantFinaleRemainingMs > 0` 的极大连续帧段。窗起点 = 首帧 `atMs`，终点 = 末帧 `atMs + dt`。GCD 计入按 trace 的 `atMs ∈ [start, end)`。
 - **8 GCD 变体**：xivanalysis 在窗内 Army's Muse 覆盖 ≥ 2 个 GCD 时期望 8；v1 **不判**（`muse-gcds` 未测的同一个缺口），`expected` 恒 7，报告单列这条未测项。
 - **`burst-window-actions` 期望**：纷乱箭 1、伶牙俐齿 1、绝峰箭 1、爆破箭 1、返场余音 1、共鸣箭 1、九天连箭 ≥ 1、侧风诱导箭 1、碎心箭+死亡箭雨合计 3。**不跟踪辉煌箭**（它不在这一项的外部裁定里）。
