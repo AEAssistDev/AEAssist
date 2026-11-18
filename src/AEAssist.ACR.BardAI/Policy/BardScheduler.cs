@@ -283,6 +283,7 @@ public sealed class BardScheduler
 
     // 爆发分支：窗头之后第 GcdOffset 个 GCD 到了、本圈还没交过、也没被搁置，就交出这一件。
     // 窗内动作是一个**集合**（攻略对这几件的先后无所谓），所以这里不排游标：每一件各看各的到期时刻。
+    // 唯一的例外是"光辉不能抢在猛者之前"——它的后续 GCD（返场余音）要落进猛者窗口，见下。
     private bool TryDueBurst(in PlannerState state, out ScheduledStep step)
     {
         step = default;
@@ -301,11 +302,30 @@ public sealed class BardScheduler
             if (state.NowMs < DueAt(item))
                 continue;
 
+            // 本圈保序：猛者（101）还没交出时，光辉（25785）到期也不交出。否则光辉先落地，
+            // 它的返场余音会早猛者 0.6 秒，整发 700 掉出窗（lindwurm 第 3/4 圈实测）。
+            // 只在时间轴声明了窗时生效：无轴场的锚点是歌轴周期起点，窗头常常开在猛者复唱之前，
+            // 这时保序会把光辉压到十几秒后，反而丢自己的窗（实测 150 秒假人 own-buff 38.1%→32.7%）。
+            if (state.BurstWindowKnown && IsRadiantFinaleGatedByRagingStrikes(item.ActionId))
+                continue;
+
             step = new ScheduledStep(item.ActionId, item.SecondHalf);
             return true;
         }
 
         return false;
+    }
+
+    // 本圈保序：猛者还没交出时，光辉不抢先。
+    // 这里只保这一条链，不推广成"所有后档位等前档位"：同一份 KPI 下，宽口径还会把纷乱箭
+    // 一并推迟 2.1 秒，390 秒场次多掉 418 伤害（实测，见 artifacts/analysis/align-fix.md）。
+    private bool IsRadiantFinaleGatedByRagingStrikes(uint actionId)
+    {
+        if (actionId != BardActions.Of(BardAction.RadiantFinale).CanonicalId)
+            return false;
+
+        var ragingIndex = IndexOfStep(BardActions.Of(BardAction.RagingStrikes).CanonicalId);
+        return ragingIndex >= 0 && !_burstFired[ragingIndex];
     }
 
     private long DueAt(in BurstHeadStep item) => _burstAnchorMs + (item.GcdOffset * GeneratedFacts.GcdSlotMs);
