@@ -38,6 +38,10 @@ internal static class Program
         if (string.Equals(mode, "search", StringComparison.Ordinal))
             return Search.SearchCommand.Run(args);
 
+        // `solve response`：给副本轴求应对轴（爆发窗落位），参数面同样不在 CliOptions 里。
+        if (string.Equals(mode, "solve", StringComparison.Ordinal))
+            return Solver.ResponseSolveCommand.Run(args);
+
         // `analyze deviation` 的参数面（--set / --max-points / --prefix-ms …）也不在 CliOptions 里。
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("deviation", StringComparison.OrdinalIgnoreCase))
             return Analysis.DeviationCommand.Run(args);

@@ -36,8 +36,6 @@ public sealed class BardResponse
         ArgumentNullException.ThrowIfNull(burstHead);
         ArgumentNullException.ThrowIfNull(burstHeadHold);
         ArgumentNullException.ThrowIfNull(dotPhaseBlacklist);
-        ArgumentNullException.ThrowIfNull(parameters);
-        ArgumentNullException.ThrowIfNull(solver);
 
         SchemaVersion = schemaVersion;
         FightId = fightId;

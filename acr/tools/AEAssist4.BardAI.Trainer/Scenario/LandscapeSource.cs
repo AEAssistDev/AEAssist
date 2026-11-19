@@ -27,8 +27,11 @@ internal sealed record LandscapeSource(string Name, FightSchedule? Schedule, str
     /// </summary>
     /// <param name="set">集名。</param>
     /// <param name="landscape">`free` / `auto` / boss id。</param>
-    public static LandscapeSource Resolve(string set, string landscape)
+    public static LandscapeSource Resolve(string set, string landscape, string? axisFile = null)
     {
+        if (!string.IsNullOrWhiteSpace(axisFile))
+            return FromFile(axisFile);
+
         if (string.Equals(landscape, "free", StringComparison.Ordinal))
             return new LandscapeSource("free", null, null, null);
 
@@ -36,6 +39,19 @@ internal sealed record LandscapeSource(string Name, FightSchedule? Schedule, str
         var path = Path.Combine(TrainingWorld.SchedulesDirectory, bossId + ".json");
         if (!File.Exists(path))
             throw new ArgumentException($"fight schedule '{bossId}.json' not found under {TrainingWorld.SchedulesDirectory}.");
+        return FromFile(path, bossId);
+    }
+
+    /// <summary>
+    /// 直接读一份轴文件（`--axis-file` 与求解器写出的候选轴都走这里）。
+    /// 名字取文件自己声明的 id：候选轴的文件名是哈希，与 id 不是一回事。
+    /// </summary>
+    /// <param name="path">轴文件路径。</param>
+    /// <param name="expectedId">给了就核对文件里的 id，不符即抛。</param>
+    public static LandscapeSource FromFile(string path, string? expectedId = null)
+    {
+        if (!File.Exists(path))
+            throw new ArgumentException($"fight schedule file '{path}' does not exist.");
         var bytes = File.ReadAllBytes(path);
         var json = Encoding.UTF8.GetString(bytes);
         // 轴文件里有带 UTF-8 BOM 的（m3s/m4s1/m4s2）：`File.ReadAllBytes` 不解码 BOM，
@@ -43,9 +59,9 @@ internal sealed record LandscapeSource(string Name, FightSchedule? Schedule, str
         if (json.Length > 0 && json[0] == '\uFEFF')
             json = json[1..];
         var file = FightScheduleFile.Parse(json, path);
-        if (!string.Equals(file.Id, bossId, StringComparison.Ordinal))
-            throw new InvalidDataException($"fight schedule {path} declares id '{file.Id}', not '{bossId}'.");
-        return new LandscapeSource(bossId, file.Schedule, path, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        if (expectedId is not null && !string.Equals(file.Id, expectedId, StringComparison.Ordinal))
+            throw new InvalidDataException($"fight schedule {path} declares id '{file.Id}', not '{expectedId}'.");
+        return new LandscapeSource(file.Id, file.Schedule, path, Convert.ToHexStringLower(SHA256.HashData(bytes)));
     }
 
     /// <summary>集名 → boss id；没有映射就抛，不猜。</summary>

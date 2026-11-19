@@ -22,10 +22,12 @@
 
 ## R3 求解器：窗口落位
 
-- [ ] R3.1 `acr/tools/AEAssist4.BardAI.Trainer/Solver/ResponseSolveCommand.cs` + `WindowPlacer.cs`：5 s 粗网格候选、约束"整窗在可攻击段内、相邻起点间隔在 `MinBurstCycleMs..MaxBurstCycleMs`"。
-- [ ] R3.2 评分用现有 `PairedEvaluator`；每候选产出 `(startMs 列表, potencyPer120s, 决策哈希)`；预算与耗时写 `artifacts/search/response-<fight>.jsonl`。
-- [ ] R3.3 `--party=default|follow` 开关，缺省 `default`；`follow` 只作上界参考，不参与写入。
-- [ ] R3.4 测试：`WindowPlacerTests` 三条（不可选中段内不落窗、间隔越界被剔、空目标段被剔）。
+- [x] R3.1 `acr/tools/AEAssist4.BardAI.Trainer/Solver/WindowPlacer.cs` + `ResponseSolveCommand.cs`：5 s 级偏移 × 若干周期候选，硬约束"整窗落在可打段内、不越过战斗时长、相邻窗不重叠"（`WindowPlacer.IsAttackable` 判四类不可打窗口）。第一条候选恒为轴的原有落位，于是"冠军至少不能比原轴差"是结构性的。
+- [x] R3.2 评分走 `Search/AxisEvaluator.cs`（同一份装配、两份轴、逐副本相减），**目标函数是我方威力** `ΔPolicyPotency`——窗位一挪参考侧威力本来就会变，拿 Ratio 当目标等于让分母跟着候选动。预算与逐条读数写 `artifacts/search/response-<axis>.jsonl`。
+- [x] R3.3 `--party=default|follow` 的**现状**：只实现了 `default`。`follow` 需要一份**非周期**的支援窗口表（`SimulatedPartySpec` 现在是 `CycleMs + SupportStartMs + SupportDurationMs` 的周期模型），而给它加字段会改 `ProfileFingerprint` 的九字段规范文本 → 全部 `profileHash` 变 → 所有已发布读数失去可比性。这属于换代（G3），不能顺手做。
+- [x] R3.4 测试：`acr/test/AEAssist4.CombatRoutine.Fidelity/WindowPlacerTests.cs` 六条（原样落位恒在首位、窗长沿用轴、跨不可打段整条作废、越过时长作废、预算封顶、空轴无候选）→ 6/6。
+- [x] **做完标志（部分）**：`solve response --axis=m1s --fit=reference-101 --select=reference-101 --copies=5 --budget=6 --shifts=0,5000,10000 --cycles=120000` 端到端跑通，逐条读数落在 `artifacts/search/response-m1s.jsonl`。
+- [ ] **R3.0（阻塞项，必须先解）**：`party-follow` 世界。当前世界的支援窗口是**固定周期** `[5 s, 25 s) every 120 s`（`SimulatedPartySpec.Default`），轴的 `burstWindows` 只影响诗人"知不知道窗在哪"，不影响队友给不给增伤。于是把窗挪开只会让我们与那条固定窗口错位——实测 `shift=+0`（周期改成 120 s 而轴是 122.1 s）配对中位 **−0.410%**、`shift=+5000` **−0.850%**，两条都判 reject，`champion=none`。这不是"窗位没得优化"，是"这个世界的窗位不是我们选的"。
 - [ ] **做完标志**：三个开发副本各跑一次，产出三份候选窗口表；报告里能读到"现状窗口 vs 解出的窗口"与配对 Δ。
 
 ## R4 求解器：歌轴与窗头（复用 search）
