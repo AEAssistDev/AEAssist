@@ -13,7 +13,7 @@ namespace AEAssist4.Simulator;
 // `CombatSmokeCheck.RequireRotation` 读的是同一份事实（那一条负责点名某个 folder，它现在先由本类负责
 // "一个包都没有"）。不能改成"提交了几个动作""日志里有没有那一行"：包在、但某个场景本来就无事可做
 // 是合法结果，正是这条命令要覆盖的形状，按动作数判会把它一起变成红的。
-internal sealed class BardSmokeCheck
+public sealed class BardSmokeCheck
 {
     private int _scenario;
 
@@ -72,7 +72,7 @@ internal sealed class BardSmokeCheck
             : string.Join("; ", snapshot.Records.Select(record => $"{record.FolderName}={record.State}/{record.Message}"));
         return $"--bard-smoke: 一个 ACR 包都没有从 '{snapshot.AcrRootDirectory}' 加载到，" +
                "十个 Bard 场景会全部退回当前选中的 rotation（<none>）安静跑完——这条命令的绿灯不证明包在。" +
-               "先把 ACR 包 build 出来（`AEAssist.ACR.BardAI`，落点是 Output/ACR/）。" +
+               "先把 ACR 包 build 出来（落点是 Output/ACR/BardAI/BardAI.dll）。" +
                $"Loaded: {loaded}. Records: {records}";
     }
 }

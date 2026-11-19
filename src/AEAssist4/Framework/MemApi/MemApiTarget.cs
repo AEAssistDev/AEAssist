@@ -9,7 +9,7 @@ namespace AEAssist4.Framework.MemApi;
 
 // 目标信息 MemApi 适配器。
 [Service(typeof(IMemApiTarget))]
-internal sealed class MemApiTarget : IMemApiTarget
+public sealed class MemApiTarget : IMemApiTarget
 {
     private readonly ITargetManager _targetManager;
     private readonly IObjectTable _objectTable;

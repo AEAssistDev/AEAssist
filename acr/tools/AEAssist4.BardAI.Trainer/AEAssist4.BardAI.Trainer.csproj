@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Platforms>x64</Platforms>
+    <OutputPath>$(AcrToolsOutputDir)BardAI.Trainer\</OutputPath>
+  </PropertyGroup>
+
+  <!-- 训练器把战斗世界与生产调度器当普通库用：宿主对象用 ProjectReference，拆仓后换成宿主 dll。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\AEAssist4\AEAssist4.csproj" />
+    <ProjectReference Include="..\..\..\test\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
+    <ProjectReference Include="..\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="AEAssist4.CombatRoutine.Training" />
+  </ItemGroup>
+
+  <!-- 宿主战斗夹具（Profiles/Schedules）：随输出复制，运行期路径与仓库位置无关。 -->
+  <ItemGroup>
+    <Content Include="$(HostFixturesDir)Profiles\*.json">
+      <Link>host-fixtures\Profiles\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="$(HostFixturesDir)Schedules\*.json">
+      <Link>host-fixtures\Schedules\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- 训练器把战斗世界与生产调度器当普通库用，不初始化 Core/DI；但要用到 Core 里
+       `CombatScheduler`/`CombatFramePublisher` 的同一条实现，所以必须让它们的运行时依赖
+       （Dalamud/Lumina/Serilog）在输出目录里找得到。 -->
+  <ItemGroup>
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina">
+      <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina.Excel">
+      <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Serilog">
+      <HintPath>$(DalamudDevPath)\Serilog.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Serilog.Sinks.Async">
+      <HintPath>$(DalamudDevPath)\Serilog.Sinks.Async.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Serilog.Sinks.File">
+      <HintPath>$(DalamudDevPath)\Serilog.Sinks.File.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Core 的 DI 容器不是引用能带来的：由训练器自己建。 -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.9" />
+  </ItemGroup>
+</Project>

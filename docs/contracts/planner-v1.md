@@ -4,17 +4,22 @@
 
 # 落点与身份
 
-规划器内核是**共享源码**，不是独立程序集：
+规划器内核是 ACR 半边里的独立程序集（`acr/src/`），随诗人包发布：
 
 ```text
-src/AEAssist4.CombatRoutine.Ai/Planning/        规划器共享源码（随 CombatRoutine.Ai 工程编译，包与 CombatRoutine.Tests 各经一处引用拿到同一份类型身份）
-    ├─ 以 <Compile Include> 链接进 ACR 包（AEAssist.ACR.BardAI，单 DLL）
-    └─ 以 <Compile Include> 链接进 test/AEAssist4.CombatRoutine.Tests
+acr/src/AEAssist4.CombatRoutine.Ai/        规划内核工程（net10.0，只含 Planning/）
+    ├─ ProjectReference 进 ACR 包 AEAssist.ACR.BardAI（程序集名 `BardAI`，随包复制）
+    └─ ProjectReference 进 acr/test/AEAssist4.CombatRoutine.AcrTests
 ```
 
 理由是有先例的硬约束，不是风格偏好：ACR 包必须单 DLL，跨包引用会让可回收 `AssemblyLoadContext` 里的类型身份分叉
-（`src/AEAssist.ACR.BardAI/AEAssist.ACR.BardAI.csproj`、`docs/architecture.md`）。`src/AEAssist4.CombatRoutine.Ai/` 没有
-csproj，它的 `BardJobFacts.cs` / `Generated/Facts.g.cs` 已经以同一手法同时供包与模拟世界使用。
+（`acr/src/AEAssist.ACR.BardAI/AEAssist.ACR.BardAI.csproj`、`docs/architecture.md`）。宿主不引用本工程；
+`PackageAssemblyLoadContext` 对 `AEAssist4` 前缀的 DLL 先复用默认加载上下文里已加载的那份，没加载就从包目录解析——
+生产环境内核与包在同一目录，类型身份仍然唯一。
+
+职业事实**不在本工程**：`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs` 属于宿主的
+`AEAssist4.CombatRoutine.JobFacts`（`src/AEAssist4.CombatRoutine.JobFacts/`），由 Core 引用并随插件发布，ACR 以
+`Private=false` 引用（`ProjectReference` + `Private=false`，抽仓后才拿 DLL）。
 
 命名空间 `AEAssist4.CombatRoutine.Ai.Planning`（目录不参与命名空间）。职业机制扩展放
 `AEAssist4.CombatRoutine.Ai.Planning.Jobs.<Job>`，一个职业一组文件。

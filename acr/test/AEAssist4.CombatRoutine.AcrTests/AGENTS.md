@@ -1,0 +1,30 @@
+# AEAssist4.CombatRoutine.AcrTests — ACR 侧场景与门禁
+
+诗人/机工的端到端场景、Planner 内核语义、包生命周期、UI 接线与 ACR 文档网。宿主对象全部经 `HostTestKit` DLL 访问，不读宿主源码。
+
+ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，只做构建依赖）、`BardAI.Trainer`、`CombatRoutine.Training`；宿主 DLL 引用 `Core`、`Simulation`、`Simulator`、`Contracts`、`JobFacts`、`ImGuiEx`、`HostTestKit`。
+
+## 目录
+
+- `Assets/` — `benchmark-profile.json`、`broken.loc.zh-cn.json`（故意写坏的翻译，内嵌给生产验收当坏包）
+- `Bard/` — 诗人规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective、FFLogs 重放、boss 轴契约、观测投影、候选生成与收益算术
+- `Planning/` — 内核语义门禁：`PlannerState`、DoT 快照、约束集、Bard 内核与奖励；只测"内核怎么算"，不测"引擎怎么搜"
+- `Dataset/` — 训练器 `Dataset/` 与 `Fflogs/` 的跨层门禁
+- `Lifecycle/` — 包会话、ALC 回收、生产验收
+- `Fixtures/` — 共用夹具（`SyntheticBardParse` 等依赖 BardAI/Trainer 的替身）
+- 根 — `BardSmokeCheckTests`、`MachinistCombatRunTests`、`PlanConstraintSourceTests`、`SimulatedActionKeyTableTests`、`SimulatedSkillTableTests`、`RepositoryRoots`
+
+## 不变量
+
+1. 仓库根以 `AEAssist.ACR.sln` 为标记（`RepositoryRoots.Find()`）；`Output/ACR/` 可能在上一级（本仓开发时留在宿主仓根），用 `RepositoryRoots.OutputRoot()` 找。
+2. 宿主的 `InternalsVisibleTo` 不覆盖本工程；需要宿主 internal 类型时先把它公开进 `HostTestKit` 或宿主 SDK，不要在本工程靠 IVT 绕。
+3. ACR 包与 Trainer 的 `InternalsVisibleTo` 指向 `AEAssist4.CombatRoutine.AcrTests`（连同 `Fidelity`）。
+4. `[Collection("CoreLogger Dalamud sink")]` 的类不能并行：`ProductionAcceptanceTests`、`SimulatorBardScenarioTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`WorldProbeBardLinesTests`。
+5. 模拟器窗口类测试要用 OpenTK 4.9.3（本工程显式 `PackageReference`，不靠传递）。
+
+## 验证
+
+```powershell
+dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
+dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Debug -p:Platform=x64
+```

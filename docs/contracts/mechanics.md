@@ -1,6 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答机制 profile 的**机读形状**——`schemaVersion`、`tableHash` 算法、证据等级（`probe` / `code` / `external` / `owner` / `log`）与部署门；读者是改 profile、补证据、接研究口径的人。不回答世界怎么跑（见 [combat-simulation-dynamics](../../openspec/specs/combat-simulation-dynamics/spec.md) 与 `test/AEAssist4.Simulation/`）、不回答职业事实表（见 [brd-facts-v1.md](brd-facts-v1.md)）、不回答读数（由命令现取）。
 
-> 版本：**v3 已实装**。`MechanicsProfileManifest.CurrentSchemaVersion = 3`，profile 必带 `facts` 段（`factsHash` 必须等于 `GeneratedFacts.FactsHash`）；`EvidenceKinds` 含 `probe|code|external|owner|log`；`owner` / `log` 的校验（claim 前缀、`n ≥ 10`、部署门）在 `Load`/`Parse` 里。`owner` 只替代 `probe` 的证明力，**不能替代 B6 的保真度**（日志动作重放逐事件对账）。2026-10-26（B7）起唯一 profile `brd-research-7x-l100` 为 **`deployable=true`**：`unresolved=[]`，证据 6 条 `owner` + 3 条 `log`、0 条 `probe`（本机无真机探针）；B6 是「实测 − 2 pp」的棘轮，读数与残差归因见 [brd-fidelity-v1.md](brd-fidelity-v1.md)。
+> 版本：**v3 已实装**。`MechanicsProfileManifest.CurrentSchemaVersion = 3`，profile 必带 `facts` 段（`factsHash` 必须等于 `GeneratedFacts.FactsHash`）；`EvidenceKinds` 含 `probe|code|external|owner|log`；`owner` / `log` 的校验（claim 前缀、`n ≥ 10`、部署门）在 `Load`/`Parse` 里。`owner` 只替代 `probe` 的证明力，**不能替代 B6 的保真度**（日志动作重放逐事件对账）。2026-10-26（B7）起唯一 profile `brd-research-7x-l100` 为 **`deployable=true`**：`unresolved=[]`，证据 6 条 `owner` + 3 条 `log`、0 条 `probe`（本机无真机探针）；B6 是「实测 − 2 pp」的棘轮，读数与残差归因见 `brd-fidelity-v1.md`。
 
 # 机制 profile 契约（mechanics v2）
 
@@ -132,7 +132,7 @@ manifest.RequireDeployable(MechanicsProfileHash.Compute(SimulatedActionSpecs.Bar
 | `deployable=false` + `allowResearch=true` | 放行（研究模式） |
 | `deployable=false` + `allowResearch=false` | 抛，消息里列出全部 `unresolved.id` |
 
-训练器（`tools/AEAssist4.BardAI.Trainer`）：
+训练器（`acr/tools/AEAssist4.BardAI.Trainer`）：
 
 - `TrainingWorld.Configure(options.AllowResearch)` 在 `Program.Main` 启动时调用一次：打印
   `mechanics profile: <id> deployable=<bool> unresolved=<n> tableHash=<hash>`，再核一遍；

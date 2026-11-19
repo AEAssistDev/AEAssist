@@ -6,7 +6,7 @@ namespace AEAssist4.Framework.Diagnostics;
 //
 // **接口在 Framework、实现在各 Modules**——与 IFrameworkUpdate 同一个模式。这样传输层不必认识
 // 任何具体 section，Framework 层也不必引用 Modules（那会破 Framework/AGENTS.md 的分层）。
-internal interface IDebugStateProvider
+public interface IDebugStateProvider
 {
     // 本 provider 拥有的 section。说明给 /where 用。
     IReadOnlyList<DebugSectionInfo> Sections { get; }

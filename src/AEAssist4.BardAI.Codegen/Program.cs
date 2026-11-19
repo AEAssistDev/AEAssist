@@ -83,9 +83,9 @@ public static class Program
         Console.WriteLine("""
             AEAssist4.BardAI.Codegen
 
-              --generate [--in=artifacts/codegen/facts.json] [--out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs]
+              --generate [--in=artifacts/codegen/facts.json] [--out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs]
                                       Generate Facts.g.cs from a brd-facts-v1 JSON.
-              --verify   [--in=artifacts/codegen/facts.json] [--out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs]
+              --verify   [--in=artifacts/codegen/facts.json] [--out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs]
                                       Regenerate in memory and compare byte-for-byte.
                                       Missing input -> "nothing to verify", exit 0;
                                       stale/missing generated file -> exit 1.

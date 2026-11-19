@@ -13,7 +13,7 @@ namespace AEAssist4.Framework.Diagnostics;
 // 为什么值得单独占一段：`Output/Debug/` 与 `Output/Release/` 各有一份 `Log/`，目录名本身分不出
 // "用户手上这份包是哪一个"，而"把日志发我看看"整条流程都建立在这个答案上。
 [Service(typeof(IDebugStateProvider))]
-internal sealed class FrameworkDebugStateProvider(DebugRpcState state) : IDebugStateProvider
+public sealed class FrameworkDebugStateProvider(DebugRpcState state) : IDebugStateProvider
 {
     private const string RuntimeSection = "runtime";
 

@@ -4,7 +4,7 @@ namespace AEAssist4.Framework.Diagnostics;
 //
 // 单独抽一个接口是为了让**路由器能在单元测试里裸跑**：它只关心"调到没调到"与"旧级别是谁"，
 // 不需要一个真的 Serilog。生产实现见 `DebugLogLevelController`。
-internal interface IDebugLogLevelController
+public interface IDebugLogLevelController
 {
     // 当前最低级别名。
     string Current { get; }

@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text;
-using AEAssist4.CombatRoutine.Ai;
+using AEAssist4.CombatRoutine.JobFacts;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 
@@ -15,7 +15,7 @@ namespace AEAssist4.CombatRoutine;
 //   * 一个字段内需要多个子值时用 `,` 分项、`:` 分键值（`tgt=id:9,data:100,...`）；
 //   * **值里不出现空格与 `|`**，否则脚本要处理引号；路径这类可能带空格的值放行尾；
 //   * 未知事实写 `-`（不是 `0`）——两者的区别是"没读到"与"真的是 0"，这正是本仓反复强调的那条口径。
-internal static class WorldProbeLines
+public static class WorldProbeLines
 {
     /// <summary>浮点一律用固定小数点、invariant 文化：日志是给脚本读的，逗号小数点会让整列错位。</summary>
     internal static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;

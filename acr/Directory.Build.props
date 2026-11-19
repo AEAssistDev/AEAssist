@@ -1,0 +1,15 @@
+<Project>
+
+  <!-- acr/ 子树继承仓库根的公共设置（输出目录约定、警告闸、DalamudDevPath）。 -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <!-- 单仓开发形态：ACR 工程用 ProjectReference 引用宿主工程；拆成独立仓后整批换成对宿主编译产物的引用。 -->
+    <!-- 宿主战斗夹具（机制 profile 与 boss 轴）：直接取宿主树里的源文件，构建期复制到输出 host-fixtures/。 -->
+    <HostFixturesDir>$(RepoRoot)test\AEAssist4.Simulation\</HostFixturesDir>
+    <!-- ACR 包落到仓库根的 Output/ACR/<文件夹名>/<文件夹名>.dll：宿主按文件夹名 + 同名 dll 加载。 -->
+    <AcrOutputDir>$(OutputRoot)ACR\</AcrOutputDir>
+    <AcrToolsOutputDir>$(OutputRoot)Tools\</AcrToolsOutputDir>
+  </PropertyGroup>
+
+</Project>

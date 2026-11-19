@@ -14,7 +14,7 @@ namespace AEAssist4.Framework.Di;
 // [Service] 标记的服务由源生成器补全 AddGeneratedServices partial hook；
 // [Module] 标记的 IModuleStartup / IModule 由源生成器补全 AddGeneratedModules partial hook。
 // 这里只做"无法用标记表达"的少量注册（如 Configuration 从宿主加载）。
-internal static partial class ServiceRegistrar
+public static partial class ServiceRegistrar
 {
     public static IServiceProvider Build(IDalamudHost host)
     {

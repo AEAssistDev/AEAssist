@@ -113,7 +113,7 @@ public sealed class Rotation
         return this;
     }
 
-    internal FrozenRotation Freeze()
+    public FrozenRotation Freeze()
     {
         EnsureMutable();
         var resolvers = Array.AsReadOnly(_resolvers.ToArray());
@@ -168,7 +168,7 @@ public sealed class Rotation
         }
     }
 
-    internal void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _aoeTargeting = null; _dispose = null; _customUiTabs = null; }
+    public void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _aoeTargeting = null; _dispose = null; _customUiTabs = null; }
     private static bool InvalidKeys(IEnumerable<string> keys) { var values = keys.ToArray(); return values.Any(string.IsNullOrWhiteSpace) || values.Distinct(StringComparer.Ordinal).Count() != values.Length; }
     /// <summary>从 handler 方法名派生诊断名；编译器生成名回退为 fallback（如 "Gcd#3"）。</summary>
     private static string DeriveDiagnosticName(string? methodName, string fallback) =>
@@ -179,31 +179,31 @@ public sealed class Rotation
 }
 
 /// <summary>冻结后的循环定义快照，宿主按此派发与清理。</summary>
-internal sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers, Dictionary<string, ResolverCallback> resolverHandlers, RotationUi? ui, IReadOnlyList<PlanDefinition> plans, IReadOnlyList<Command> commands, Dictionary<string, NamedCommandCallback> commandHandlers, LifecycleNoticeCallback? onEnter, LifecycleNoticeCallback? onExit, LifecycleUpdateCallback? onUpdate, ExecutionEventCallback? events, Action? dispose, ActionCatalog catalog, IReadOnlyList<ICustomUiTab> customUiTabs, IReadOnlyList<RotationFactDeclaration> facts)
+public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers, Dictionary<string, ResolverCallback> resolverHandlers, RotationUi? ui, IReadOnlyList<PlanDefinition> plans, IReadOnlyList<Command> commands, Dictionary<string, NamedCommandCallback> commandHandlers, LifecycleNoticeCallback? onEnter, LifecycleNoticeCallback? onExit, LifecycleUpdateCallback? onUpdate, ExecutionEventCallback? events, Action? dispose, ActionCatalog catalog, IReadOnlyList<ICustomUiTab> customUiTabs, IReadOnlyList<RotationFactDeclaration> facts)
 {
-    internal IReadOnlyList<ResolverRegistration> Resolvers { get; } = resolvers;
+    public IReadOnlyList<ResolverRegistration> Resolvers { get; } = resolvers;
     /// <summary>resolver key → handler 映射；宿主按 key 查表派发。</summary>
-    internal Dictionary<string, ResolverCallback> ResolverHandlers { get; } = resolverHandlers;
-    internal RotationUi? Ui { get; } = ui;
-    internal IReadOnlyList<PlanDefinition> Plans { get; } = plans;
-    internal IReadOnlyList<Command> Commands { get; } = commands;
+    public Dictionary<string, ResolverCallback> ResolverHandlers { get; } = resolverHandlers;
+    public RotationUi? Ui { get; } = ui;
+    public IReadOnlyList<PlanDefinition> Plans { get; } = plans;
+    public IReadOnlyList<Command> Commands { get; } = commands;
     /// <summary>command name → handler 映射；宿主按 name 查表派发。</summary>
-    internal Dictionary<string, NamedCommandCallback> CommandHandlers { get; } = commandHandlers;
+    public Dictionary<string, NamedCommandCallback> CommandHandlers { get; } = commandHandlers;
     /// <summary>"进入"通知回调；未声明时为 null。</summary>
-    internal LifecycleNoticeCallback? Enter { get; private set; } = onEnter;
+    public LifecycleNoticeCallback? Enter { get; private set; } = onEnter;
     /// <summary>"退出"通知回调；未声明时为 null。</summary>
-    internal LifecycleNoticeCallback? Exit { get; private set; } = onExit;
+    public LifecycleNoticeCallback? Exit { get; private set; } = onExit;
     /// <summary>每帧回调；未声明时为 null。</summary>
-    internal LifecycleUpdateCallback? Update { get; private set; } = onUpdate;
-    internal ExecutionEventCallback? Events { get; private set; } = events;
-    internal AoeTargetingCallback? AoeTargeting { get; set; }
-    internal Action? Dispose { get; private set; } = dispose;
-    internal ActionCatalog ActionCatalog { get; } = catalog;
+    public LifecycleUpdateCallback? Update { get; private set; } = onUpdate;
+    public ExecutionEventCallback? Events { get; private set; } = events;
+    public AoeTargetingCallback? AoeTargeting { get; set; }
+    public Action? Dispose { get; private set; } = dispose;
+    public ActionCatalog ActionCatalog { get; } = catalog;
     /// <summary>自定义 ImGui tab 集合；可能为空。</summary>
-    internal IReadOnlyList<ICustomUiTab> CustomUiTabs { get; private set; } = customUiTabs;
+    public IReadOnlyList<ICustomUiTab> CustomUiTabs { get; private set; } = customUiTabs;
     /// <summary>声明的命名事实；可能为空。</summary>
-    internal IReadOnlyList<RotationFactDeclaration> Facts { get; } = facts;
-    internal void ClearDelegates()
+    public IReadOnlyList<RotationFactDeclaration> Facts { get; } = facts;
+    public void ClearDelegates()
     {
         // 清空全部委托根，确保 collectible ALC 可回收。resolver/command handler 表、plan callback 与 custom UI tab 一并清。
         ResolverHandlers.Clear(); CommandHandlers.Clear();

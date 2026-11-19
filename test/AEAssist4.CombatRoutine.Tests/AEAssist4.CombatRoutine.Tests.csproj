@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -15,15 +15,10 @@
     <!-- `ImGuiExTests` 直接断言 ImGuiEx 的纯逻辑面（Card 的标识派生与高度缓存、PageHost 的选中语义）。
          Core 虽然间接引用它，但显式引用才说明"这个工程的测试目标是谁"。 -->
     <ProjectReference Include="..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
-    <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
-    <ProjectReference Include="..\..\src\AEAssist.ACR.MachinistAI\AEAssist.ACR.MachinistAI.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\AEAssist4.Simulator\AEAssist4.Simulator.csproj" />
     <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
-    <!-- 通用 episode runner 的行为网（seed 可复现、split 隔离、JSONL 字段）。
-         trainer 是 Exe，但被库工程引用时只取其程序集，不会把入口点带进来。 -->
-    <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />
-    <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
-    <Using Include="AEAssist4.CombatRoutine.Training" />
+    <!-- 跨程序集共享的测试面：无头 harness 与夹具；ACR 侧通过宿主 SDK 的 dll 引用同一份。 -->
+    <ProjectReference Include="..\AEAssist4.HostTestKit\AEAssist4.HostTestKit.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Dalamud">
@@ -55,7 +50,5 @@
          一个都没有）。关掉文化推断 + 显式写死逻辑资源名，它才真的落在主程序集里，
          并且以 `LoadExternalResource` 匹配的 `.loc.zh-cn.json` 收尾。 -->
     <EmbeddedResource Include="Assets\windurst-alexander-adds.json" />
-    <EmbeddedResource Include="Assets\broken.loc.zh-cn.json" WithCulture="false"
-                      LogicalName="AEAssist4.CombatRoutine.Tests.Assets.broken.loc.zh-cn.json" />
   </ItemGroup>
 </Project>

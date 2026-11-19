@@ -1,5 +1,5 @@
 using System.Text;
-using AEAssist4.CombatRoutine.Ai;
+using AEAssist4.CombatRoutine.JobFacts;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
@@ -38,7 +38,7 @@ namespace AEAssist4.CombatRoutine;
 // 真机跑一轮 → 取 `Log/Log-*.log` 里 `WORLD ` 开头的行 → 与模拟器 `--combat-run` 的同名行逐字段比。
 // 操作说明与字段表见 `docs/world-probe.md`。
 [Service(typeof(IWorldProbe))]
-internal sealed class WorldProbe : IWorldProbe
+public sealed class WorldProbe : IWorldProbe
 {
     // 等不到动作事件就报 `miss` 的时长。与调度器的 attempt 超时窗口（3000ms）同一个数：
     // 两处对不上的话，要么探针先报"没认出来"而调度器还在等，要么反过来。

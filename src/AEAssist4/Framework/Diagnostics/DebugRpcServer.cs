@@ -23,7 +23,7 @@ namespace AEAssist4.Framework.Diagnostics;
 // - `Stop()` 幂等，且必须让在途请求拿到答复或明确失败，不能把它们挂着。
 // - `Start()` 可以重复调用（设置界面勾选就调），`Stop()` 之后端口与发现文件都不再存在。
 [Service]
-internal sealed class DebugRpcServer(
+public sealed class DebugRpcServer(
     FrameworkDispatcher dispatcher,
     DebugRpcRouter router,
     DebugRpcState state,
@@ -53,7 +53,7 @@ internal sealed class DebugRpcServer(
     private volatile bool _running;
 
     // 在途请求数。只给测试与将来的状态行用——"忙"是一个可观测的事实，不该只能靠猜。
-    internal int InFlight => MaxConcurrentRequests - _slots.CurrentCount;
+    public int InFlight => MaxConcurrentRequests - _slots.CurrentCount;
 
     public void Start()
     {

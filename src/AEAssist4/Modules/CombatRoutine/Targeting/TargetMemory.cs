@@ -22,7 +22,7 @@ public sealed class TargetMemory
 
     // 仅测试用：绕开来源观察、直接拿实体快照写记忆的旁路。生产只认 `User` 来源的观测
     // （`Observe`）——给它加生产调用方等于让"目标记忆只认用户观测"这条契约失效。
-    internal void ObserveSelection(EntitySnapshot entity, long observedAtMs, uint territoryId, ulong runtimeSessionId)
+    public void ObserveSelection(EntitySnapshot entity, long observedAtMs, uint territoryId, ulong runtimeSessionId)
     {
         EnsureSession(territoryId, runtimeSessionId);
         Remember(entity.ObjectId, entity.Category, observedAtMs);

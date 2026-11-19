@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Platforms>x64</Platforms>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- 宿主测试面：跨程序集的共享夹具与无头 harness。
+       公开的理由很直接——ACR 半边通过 dll 引用它，而不是靠 InternalsVisibleTo 偷看宿主。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
+    <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 夹具用 Assert 做前置校验，故与测试工程同一套 xunit。 -->
+    <PackageReference Include="xunit.v3.extensibility.core" Version="3.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina">
+      <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina.Excel">
+      <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -32,7 +32,7 @@ public sealed class DalamudKeyStateHotkeyInput(IKeyState keys) : ICombatHotkeyIn
 
     // `Capture` 去掉 ImGui 之后剩下的部分：抽成纯函数，无头测试才能直接驱动整条采样链
     // （没有 ImGui context 时 `ImGui.GetIO()` 是进程级访问违例，连 catch 都走不到）。
-    internal static HostInputState CaptureCore(IKeyState keys, HashSet<int> pressedKeys, bool isTyping, bool isPaused, bool inCombat)
+    public static HostInputState CaptureCore(IKeyState keys, HashSet<int> pressedKeys, bool isTyping, bool isPaused, bool inCombat)
     {
         CollectPressedKeys(keys, pressedKeys);
 
@@ -55,7 +55,7 @@ public sealed class DalamudKeyStateHotkeyInput(IKeyState keys) : ICombatHotkeyIn
     // 采样循环的语义只有一句："虚键码 → 按住"，不做任何过滤。
     // 修饰键也在集合里——它们是"按住的键"，而"这次按键算不算某条热键"是下游
     // `MatchesHeld` 的判据（键位命中且三个修饰键位相等），在采集层过滤会让两处各自维护一份规则。
-    internal static void CollectPressedKeys(IKeyState keys, HashSet<int> target)
+    public static void CollectPressedKeys(IKeyState keys, HashSet<int> target)
     {
         target.Clear();
         // 手写 foreach，不用 LINQ：这条循环每帧都跑，而 `GetValidVirtualKeys()` 每次调用都返回一份新枚举。

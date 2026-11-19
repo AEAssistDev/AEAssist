@@ -11,7 +11,7 @@ namespace AEAssist4.Framework.Windows;
 // 所以"窗口壳怎么画"必须是可替换的；模拟器给的就是一份能跑的替身（`MockWindowHost`）。
 //
 // 生产实现是 `DalamudWindowHost`——薄薄一层包住 `WindowSystem`，真机上的行为一个字没变。
-internal interface IWindowHost
+public interface IWindowHost
 {
     /// <summary>注册一个窗口（等价于 <c>WindowSystem.AddWindow</c>）。</summary>
     void Add(Window window);

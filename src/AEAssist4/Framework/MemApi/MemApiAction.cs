@@ -15,7 +15,7 @@ namespace AEAssist4.Framework.MemApi;
 
 // 动作执行 MemApi 适配器：目标解析锁定、提交前 live 校验，并把结果回派给宿主。
 [Service(typeof(IMemApiAction))]
-internal sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
+public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 {
     public const byte GcdCooldownGroup = 58;
 

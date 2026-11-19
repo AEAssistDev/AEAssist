@@ -119,7 +119,7 @@ internal static class AnalyzerTestHarness
                 public System.Type? ServiceType { get; }
             }
 
-            internal static partial class ServiceRegistrar
+            public static partial class ServiceRegistrar
             {
                 // 与生产逐字同形：Core 里这三条是只声明不实现的 partial 钩子
                 // （src/AEAssist4/Framework/Di/ServiceRegistrar.cs:59-63），实现由生成器补。

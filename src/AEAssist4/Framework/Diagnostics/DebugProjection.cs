@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace AEAssist4.Framework.Diagnostics;
 
 // 一次完整投影的结果。
-internal sealed record DebugProjection(
+public sealed record DebugProjection(
     // section 名 → 投影体。**不可用的 section 不在这里**（它们在 Failures 里）。
     JsonObject Sections,
     // 不可用的 section 与原因。
@@ -13,14 +13,14 @@ internal sealed record DebugProjection(
     IReadOnlyList<string> TruncatedSections);
 
 // 一个 section 为什么没出现在投影里。
-internal readonly record struct DebugSectionFailure(
+public readonly record struct DebugSectionFailure(
     // section 名。
     string Section,
     // 不可用原因。
     DebugSectionUnavailableReason Reason);
 
 // 一次 /query 的结果。
-internal sealed record DebugQueryResult(
+public sealed record DebugQueryResult(
     // 路径是否走到了。
     bool Found,
     // 走到的节点；没走到时为 null。

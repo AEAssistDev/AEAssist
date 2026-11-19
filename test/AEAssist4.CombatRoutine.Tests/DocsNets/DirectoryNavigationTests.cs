@@ -14,7 +14,8 @@ public sealed class DirectoryNavigationTests
 {
     private const string ProjectDirectory = "test/AEAssist4.CombatRoutine.Tests";
 
-    private const int MinimumSourceDirectories = 10;
+    // ACR 侧场景（Bard/Planning/Dataset/Lifecycle）已迁到 `acr/test/`，宿主只剩六类。
+    private const int MinimumSourceDirectories = 6;
 
     [Fact]
     public void EverySourceDirectoryIsNamedByItsNearestAgentsDocument()

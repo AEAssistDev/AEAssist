@@ -1,0 +1,81 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+
+  <!-- ACR 侧行为网：诗人/机工包、规划内核、数据集与包生命周期。
+       单仓形态下宿主对象用 ProjectReference；拆成独立仓后同一批引用换成宿主发布的 dll。 -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.9" />
+    <PackageReference Include="OpenTK" Version="4.9.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\AEAssist4\AEAssist4.csproj" />
+    <ProjectReference Include="..\..\..\test\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
+    <ProjectReference Include="..\..\..\test\AEAssist4.Simulator\AEAssist4.Simulator.csproj" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
+    <ProjectReference Include="..\..\..\test\AEAssist4.HostTestKit\AEAssist4.HostTestKit.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.MachinistAI\AEAssist.ACR.MachinistAI.csproj" ReferenceOutputAssembly="false" />
+    <!-- trainer 是 Exe，被库工程引用时只取程序集，不把入口点带进来。 -->
+    <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />
+    <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
+    <Using Include="AEAssist4.CombatRoutine.Training" />
+    <Using Include="AEAssist4.BardAI.Trainer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina">
+      <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Lumina.Excel">
+      <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Dalamud.Bindings.ImGui">
+      <HintPath>$(DalamudDevPath)\Dalamud.Bindings.ImGui.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 宿主夹具（机制 profile 与 boss 轴）：构建期从宿主树复制，测试不读宿主源码目录。 -->
+    <Content Include="$(HostFixturesDir)Profiles\*.json">
+      <Link>host-fixtures\Profiles\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="$(HostFixturesDir)Schedules\*.json">
+      <Link>host-fixtures\Schedules\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 坏文案那条链的载体：`LocalizationService.LoadExternalResource` 只认程序集的清单资源，
+         而 ACR 包的 DLL 是构建产物、测试往不进去。`WithCulture="false"` 与显式 LogicalName 的理由
+         写在宿主侧同名资源条目里（文件名里的 zh-cn 会被 SDK 当成附属程序集文化）。 -->
+    <EmbeddedResource Include="Assets\broken.loc.zh-cn.json" WithCulture="false"
+                      LogicalName="AEAssist4.CombatRoutine.Tests.Assets.broken.loc.zh-cn.json" />
+  </ItemGroup>
+</Project>

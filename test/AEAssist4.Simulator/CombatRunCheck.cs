@@ -29,7 +29,7 @@ namespace AEAssist4.Simulator;
 // 每步少推一次，同一段推演就少一发 GCD（47 / 75），也就是门禁会为一件与回归无关的事变红。
 //
 // 形状与 `CombatSmokeCheck` 一致：每帧被调一次，返回 true 表示收工。
-internal sealed class CombatRunCheck
+public sealed class CombatRunCheck
 {
     // 世界与场景控制器。显式构造而不是主构造函数：这个类多了一个可选的轨迹落点，
     // 而"字段初始化器先于构造体"的顺序会让"哪个构造在什么时候跑"变成一件要读语言规则才知道的事。
@@ -332,7 +332,7 @@ internal sealed class CombatRunCheck
         var keys = _scenarios.DeclaredActionKeys();
         Require(keys is { Count: > 0 },
             "没有选中的 rotation，或者它的 catalog 一条动作都没声明——" +
-            "先 build ACR 包（`AEAssist.ACR.BardAI`）。");
+            "先 build ACR 包到 Output/ACR/BardAI/BardAI.dll。");
 
         var gcd = 0;
         var ogcd = 0;

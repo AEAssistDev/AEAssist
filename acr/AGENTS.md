@@ -1,0 +1,40 @@
+# ACR 半边
+
+ACR 包的半边仓库根。自己的解决方案 `AEAssist.ACR.sln`、自己的 `Directory.Build.props`、自己的文档（`docs/`）、数据（`config/`）与规格（`openspec/`）。
+
+**唯一的跨半依赖是宿主工程**：单仓形态下用 `ProjectReference` 引用 `src/`、`test/`、`tools/` 的宿主工程（包对宿主 DLL 一律 `Private=false`，不复制进包目录）；抽仓时同一批引用换成宿主编译产物。宿主先构建，ACR 再构建。
+
+## 目录表
+
+| 目录 | 内容 |
+|---|---|
+| `src/AEAssist.ACR.BardAI` | 默认诗人包：候选由约束集生成 + `IPolicyProvider`（默认 `GreedyPolicy`）；策略数据在 `Policy/SchedulePlan` 与 `BardPolicyParameters` |
+| `src/AEAssist.ACR.MachinistAI` | 1–100 级 PvE 机工士包：单体与群攻手写循环 |
+| `src/AEAssist4.CombatRoutine.Ai` | 通用规划内核 `Planning/`（纯值）；随包发布，不引用宿主 |
+| `test/AEAssist4.CombatRoutine.AcrTests` | 诗人/机工场景、Planning、生命周期、UI 接线与 ACR 文档网 |
+| `test/AEAssist4.CombatRoutine.Fidelity` | 事件级保真度、数据管道门禁、Codegen smoke、ACR 边界测试 |
+| `test/AEAssist4.CombatRoutine.Benchmarks` | 发布门禁的每帧分配基准 |
+| `tools/AEAssist4.BardAI.Trainer` | 离线训练与评估（episode / scenario / KPI / 保真 / 死亡恢复 / FFLogs） |
+| `tools/AEAssist4.CombatRoutine.Training` | 通用训练库：保真测量/对齐/认证、职业 profile，以及 `Host/` 训练宿主与仓库根 |
+| `tools/AEAssist4.CombatRoutine.DataPipeline` | 数据管道（纯 BCL）：`axes` / `buffs` / `facts` / `audit` / `score` / `ingest` / `reference` |
+| `tools/AEAssist4.Timeline.Validator` | 时间轴离线校验（只引用宿主 Contracts） |
+| `docs/` | ACR 文档，入口 `docs/README.md`；外部资料与 ACR 架构图 |
+| `config/` | 门禁数据：`thresholds-7.5.json`、`fidelity-thresholds.json`、`kpi-deviation-ledger.json`、`fflogs-top20.json` |
+| `openspec/` | ACR 能力规格：`combat-routine-ai-bard`、`combat-routine-bard-parity`，以及变更 `autonomous-planning-acr` |
+
+## 引用与输出
+
+- 包（BardAI、MachinistAI）对宿主 DLL 一律 `Private=false`：运行期由宿主提供同一份 `Contracts` / `JobFacts` / `ImGuiEx`；规划内核与包同目录。
+- ACR 的可执行工程（Trainer、Fidelity、Benchmarks、AcrTests、Timeline.Validator）把宿主 DLL 复制进自己的输出目录（默认 `Private=true`），否则独立跑不起来。
+- 包输出落点是宿主仓根的 `Output/ACR/<文件夹名>/<文件夹名>.dll`：`Output/ACR/BardAI/BardAI.dll`、`Output/ACR/MachinistAI/MachinistAI.dll`（宿主按文件夹名 + 同名 dll 找入口，两者必须一致）；工具输出在 `Output/Tools/`。
+- 宿主夹具（`Profiles/`、`Schedules/`）从 `host-fixtures/` 读，不读宿主源码目录；仓库根以 `AEAssist.ACR.sln` 为标记（`Host/RepositoryRoot.cs`）。
+
+## 验证
+
+```powershell
+dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
+dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Debug -p:Platform=x64
+dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64
+```
+
+门禁清单与拆仓注意（含 `facts-export` 跨半循环）见 `docs/combat-routine-release-baseline.md`。

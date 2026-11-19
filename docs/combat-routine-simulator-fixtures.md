@@ -4,7 +4,7 @@
 
 场景由 `test/AEAssist4.Simulator/DalamudMock/BardScenarioController.cs` 的 `BardScenarioController` 驱动。它**不实现任何 MemApi 接口**：随战斗变化的状态在 `SimulatedCombatWorld` 里，帧由世界按 `ICombatFrameSnapshotSource` 的形状提供，动作机制按 `IMemApiAction` 的形状提供；控制器只做选场景、一次 setup、一次交互。**技能表不在这儿**——它是环境持有的 `SimulatedActionSpecs`。
 
-场景经 Simulator DI 替换真实 MemApi，加载真实 `AEAssist.ACR.BardAI.dll`，状态经过生产 frame publisher、callback registry、authoring、timeline、scheduler、目标锁定、事件关联和 reload owner；不得直接调用 Bard callback。
+场景经 Simulator DI 替换真实 MemApi，加载真实 `BardAI.dll`，状态经过生产 frame publisher、callback registry、authoring、timeline、scheduler、目标锁定、事件关联和 reload owner；不得直接调用 Bard callback。
 
 ## 场景 = 世界 setup
 
@@ -53,7 +53,7 @@
 - **诗心判定挂歌自己的 3 秒计时器**：起唱/换歌相位归零，45 秒的歌判 14 次（45.0 秒到期那次不判）。诗心满层不阻止灵魂之声继续涨；自然判定与 `empyreal-arrow` 走同一个 grant 入口。贤者歌的 grant 即时推进碎心箭/死亡箭雨组 7 500 ms，不积诗心层。
 - **有序择一消耗**：`ConsumeOnlyFirstAvailableStatus` 是通用机制；辉煌箭/影噬箭的顺序为 `[128, 3861]`，两条共存时只吃纷乱箭、保留鹰眼。未声明此字段的多状态消耗仍全吃。
 
-`RefreshOnlyGraceMs = 1_900` 与按 (目标, 状态) 记录的过期表是**未认证过渡补丁**：它允许最近到期的状态被刷新，用来弥补瞬时施加模型的时序偏差，不是真实技能规则。两条 B1a 宽限测试只钉住这个补丁，不构成外部保真证据。真实日志存在 `cast < DoT expiry < apply`，应由 cast 捕获刷新资格、应用队列延迟刷新落地来解释；替换必须与因果应用队列同包，不能靠继续放宽限刷分。给 DoT 加落地延迟来替代宽限的做法试过、不成立，理由见 [negative-results.md](ai-acr/negative-results.md)。
+`RefreshOnlyGraceMs = 1_900` 与按 (目标, 状态) 记录的过期表是**未认证过渡补丁**：它允许最近到期的状态被刷新，用来弥补瞬时施加模型的时序偏差，不是真实技能规则。两条 B1a 宽限测试只钉住这个补丁，不构成外部保真证据。真实日志存在 `cast < DoT expiry < apply`，应由 cast 捕获刷新资格、应用队列延迟刷新落地来解释；替换必须与因果应用队列同包，不能靠继续放宽限刷分。给 DoT 加落地延迟来替代宽限的做法试过、不成立，理由见 `negative-results.md`。
 
 ### 伤害记账与 DoT 快照
 
@@ -133,7 +133,7 @@ dotnet run --project test/AEAssist4.Simulator -- --level=50     # 把玩家等�
 
 **三种模式互斥**（`--bard-smoke` / `--combat-smoke` / `--combat-run`）：它们驱动同一个 rotation，同帧交错会互相改状态；任意两个同时给出会当场抛，消息点名是哪两个开关（`Program.ParseMode`）。`--smoke` 与 `--level=N` 不是"模式"，与任何一个都能并存。
 
-交互模式使用 `Simulator Bard scenarios` 面板选场景，推进按钮让模拟时间往前走，"世界状态"区显示玩家等级、GCD 剩余、动画锁、已声明动作数与最近一次失败（`SimulatorWindow.cs:425`）。`--bard-smoke` 对全部场景做"切换 → 推进一步"并退出，失败返回非零。新增场景时同时更新 controller enum、`ApplyScenarioToWorld`、面板、smoke 遍历和 `SimulatorBardScenarioTests`；场景要用的动作若不在**环境那份技能表**里，补的是 `SimulatedActionSpecs.BardDefaults`。
+交互模式使用 `Simulator Bard scenarios` 面板选场景，推进按钮让模拟时间往前走，"世界状态"区显示玩家等级、GCD 剩余、动画锁、已声明动作数与最近一次失败（`SimulatorWindow.cs:425`）。`--bard-smoke` 对全部场景做"切换 → 推进一步"并退出，失败返回非零。新增场景时同时更新 controller enum、`ApplyScenarioToWorld`、面板、smoke 遍历和 `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/SimulatorBardScenarioTests.cs`；场景要用的动作若不在**环境那份技能表**里，补的是 `SimulatedActionSpecs.BardDefaults`。
 
 ### `--combat-run`：120 秒连续推演
 

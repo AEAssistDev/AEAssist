@@ -16,7 +16,7 @@ namespace AEAssist4.Simulator;
 //
 // 它不做"按下再弹起"的时序：热键的边沿、1 秒防抖、按住重复全在生产判定链里（会话），
 // 这里只是那台键盘。
-internal sealed class MockKeyboardPanel(MockKeyState keys)
+public sealed class MockKeyboardPanel(MockKeyState keys)
 {
     // 面板提供的键（Win32 虚键码，与作者声明的 `VirtualKeys` 同一个域）。
     // 覆盖 BardAI 声明的每一条热键的主键与修饰键——漏一个的症状是"某个热键在模拟器里按不出来"，
@@ -24,7 +24,7 @@ internal sealed class MockKeyboardPanel(MockKeyState keys)
     //
     // 六条热键用到的主键：B（爆发开/关/临时关）、G（DoT 开/关/临时关），修饰键 Ctrl / Shift / Alt。
     // 其余键位是模拟器面板自己的调试开关（旧手写包时代留下的键，仍可用于手工操作）。
-    internal static readonly IReadOnlyList<int> Keys =
+    public static readonly IReadOnlyList<int> Keys =
     [
         (int)VirtualKey.CONTROL,
         (int)VirtualKey.SHIFT,

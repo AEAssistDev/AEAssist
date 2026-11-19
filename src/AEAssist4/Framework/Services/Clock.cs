@@ -26,7 +26,7 @@ namespace AEAssist4.Framework.Services;
 // 注册见 `ServiceRegistrar.AddCore`：这里只标无参 `[Service]`（生成 `AddSingleton<Clock>()`），
 // 两个接口映射在组合根里显式写出——因为 `[Service(typeof(X))]` 只表达**一个**服务类型。
 [Service]
-internal sealed class Clock : IClock, IComputeClock
+public sealed class Clock : IClock, IComputeClock
 {
     private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
 
@@ -36,7 +36,7 @@ internal sealed class Clock : IClock, IComputeClock
 
     // ticks -> 微秒：必须先整除再取余累加，不能写成朴素式 `ticks * 1_000_000 / frequency`，
     // 后者乘积会在约 10.6 天（10MHz 下）溢出 long.MaxValue 导致负数与差值失真。
-    internal static long MicrosecondsOf(long ticks, long frequency)
+    public static long MicrosecondsOf(long ticks, long frequency)
     {
         if (frequency <= 0) return 0;
         return (ticks / frequency) * 1_000_000L + (ticks % frequency) * 1_000_000L / frequency;

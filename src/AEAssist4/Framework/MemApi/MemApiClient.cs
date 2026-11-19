@@ -6,7 +6,7 @@ namespace AEAssist4.Framework.MemApi;
 
 // 客户端本地玩家信息 MemApi 适配器。
 [Service(typeof(IMemApiClient))]
-internal sealed class MemApiClient : IMemApiClient
+public sealed class MemApiClient : IMemApiClient
 {
     private readonly IClientState _clientState;
     private readonly IPlayerState _playerState;

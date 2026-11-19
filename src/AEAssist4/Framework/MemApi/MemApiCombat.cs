@@ -12,7 +12,7 @@ namespace AEAssist4.Framework.MemApi;
 
 // 战斗状态 MemApi 适配器。
 [Service(typeof(IMemApiCombat))]
-internal sealed class MemApiCombat : IMemApiCombat
+public sealed class MemApiCombat : IMemApiCombat
 {
     private readonly IObjectTable _objectTable;
     private readonly IDataManager _dataManager;

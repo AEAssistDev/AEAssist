@@ -1,4 +1,4 @@
-﻿# FF14 国服术语核对
+# FF14 国服术语核对
 
 ACR 包里的技能名、状态名、歌曲名最终都会显示给用户，写错会直接显示在界面上。这份文档记的是**怎么查国服官方译名**——换职业、加技能、升客户端版本时照着做。
 
@@ -55,7 +55,7 @@ ACR 包里的技能名、状态名、歌曲名最终都会显示给用户，写�
 - `Action:29393` 的「绝峰箭」是 PvP 变体，PvE 的是 `Action:16496`。
 - `Action:2877` 的「伤腿击」是 PvP 变体，PvE 的腿击是 `Action:7554`。
 
-所以永远先拿到 id 再查名。id 在包里本来就有：`src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 的 `Defs` 表把每个动作的 `CanonicalId` 写成常量。
+所以永远先拿到 id 再查名。id 在包里本来就有：`acr/src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 的 `Defs` 表把每个动作的 `CanonicalId` 写成常量。
 
 ## 不可信来源
 
@@ -64,7 +64,7 @@ ACR 包里的技能名、状态名、歌曲名最终都会显示给用户，写�
 | NGA 帖子 | 社区简称、暂译，跟官方名不一样 | 「龙咬箭」（官方 百首龙牙箭）、「光明神的重奏」（官方 光明神的返场余音）、「碎心击」（官方 碎心箭） |
 | 台服官网 `ffxiv.com.tw` | 繁体，且部分词条停在旧版 | 「束缚」对应官方的「伤足」 |
 | 搜索结果摘要 | 转述，会张冠李戴 | 上面三处冲突全是它错、维基页面标题对 |
-| 模拟器的假数据 | `test/AEAssist4.Simulator/DalamudMock/MockMemApiData.cs:26` 那几张名字表是**编出来给界面用的 mock**，不是译名来源 | 它把「直线射击」挂在 id 3617 上，而直线射击是 98（`src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 的 `Defs`） |
+| 模拟器的假数据 | `test/AEAssist4.Simulator/DalamudMock/MockMemApiData.cs:26` 那几张名字表是**编出来给界面用的 mock**，不是译名来源 | 它把「直线射击」挂在 id 3617 上，而直线射击是 98（`acr/src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 的 `Defs`） |
 
 **有歧义时看官方译名的成体系性。** 官方的名字往往成套：「伤头 / 伤足 / 伤腿」是一套，「光明神的最终乐章 / 光明神的返场余音」是一套。凑不成套的那个，大概率是社区叫法。
 
@@ -72,9 +72,9 @@ ACR 包里的技能名、状态名、歌曲名最终都会显示给用户，写�
 
 只改 `loc/*.json` 里的那一条，界面和注释就会互相矛盾。同一批要一起看的：
 
-- **派生的界面标签**：歌曲名被多处复用——`src/AEAssist.ACR.BardAI/loc/zh-CN.json` 里的歌序候选项、控件标签与起手标签都用同一批歌名/技能名。
-- **热键标签**：`src/AEAssist.ACR.BardAI/loc/zh-CN.json` 里嵌了技能名的热键标签。
-- **代码里的中文注释**：`src/AEAssist.ACR.BardAI/BardAiSettings.cs`、`src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 都拿技能名当了说明词。注释要口语化，但**名字得是官方那个**——不能因为"注释随便写写"就留着错译名。
+- **派生的界面标签**：歌曲名被多处复用——`acr/src/AEAssist.ACR.BardAI/loc/zh-CN.json` 里的歌序候选项、控件标签与起手标签都用同一批歌名/技能名。
+- **热键标签**：`acr/src/AEAssist.ACR.BardAI/loc/zh-CN.json` 里嵌了技能名的热键标签。
+- **代码里的中文注释**：`acr/src/AEAssist.ACR.BardAI/BardAiSettings.cs`、`acr/src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 都拿技能名当了说明词。注释要口语化，但**名字得是官方那个**——不能因为"注释随便写写"就留着错译名。
 - **文档**：包自己的 `AGENTS.md`、根 `AGENTS.md`、`docs/` 下提到该技能的地方。
 
 改完扫一遍被替换的写法确认清零（排除输出目录与归档）：
@@ -90,6 +90,6 @@ grep -rn "重型射击\|铁颚\|追星箭\|旅神\|风咬\|侧风箭\|广域群�
 ## 谁在兜底
 
 - **译名黑名单**：`TermGlossaryTests`（`test/AEAssist4.CombatRoutine.Tests/DocsNets/TermGlossaryTests.cs`）的 `Banned` 表里有本文件列出的每一个错译名，写回 `docs`/`src`/`test`/`openspec`/`.github` 会直接红。加新词就加一条 `BannedTerm(错的, 对的, 为什么)`；正则形态的（比如「毒咬」要放过「烈毒咬箭」）用第四参数。
-- **哪些东西它不校验**：`BardAiLocalizationCoverageTests`（`test/AEAssist4.CombatRoutine.Tests/Authoring/BardAiLocalizationCoverageTests.cs`）只断言两份语言表的键集合一致、声明表用到的键都有词条。**它不校验译文对不对**——把「强力射击」写成「重型射击」照样全绿。所以黑名单那张网是唯一的手动兜底，译名的正确性仍然靠上面那套来源核对。
+- **哪些东西它不校验**：`BardAiLocalizationCoverageTests`（`test/AEAssist4.CombatRoutine.AcrTests/Authoring/BardAiLocalizationCoverageTests.cs`）只断言两份语言表的键集合一致、声明表用到的键都有词条。**它不校验译文对不对**——把「强力射击」写成「重型射击」照样全绿。所以黑名单那张网是唯一的手动兜底，译名的正确性仍然靠上面那套来源核对。
 
 

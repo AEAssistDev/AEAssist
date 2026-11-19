@@ -4,7 +4,7 @@ using AEAssist4.Framework.Log;
 namespace AEAssist4.CombatRoutine;
 
 // 目标准入的限流日志：被拒的意图每帧都会有，不能每帧打一条；"来源不支持敌对列表"只报一次。
-internal sealed class TargetSelectionLog
+public sealed class TargetSelectionLog
 {
     // 准入拒绝的日志门控。键取结论枚举的底层值：枚举不进 key，避免每帧 ToString 装箱（同 CombatRoutineService 的口径）。
     private LogChangeGate _admissionGate;

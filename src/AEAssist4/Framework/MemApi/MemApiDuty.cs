@@ -7,7 +7,7 @@ namespace AEAssist4.Framework.MemApi;
 
 // 副本信息 MemApi 适配器。
 [Service(typeof(IMemApiDuty))]
-internal sealed class MemApiDuty : IMemApiDuty
+public sealed class MemApiDuty : IMemApiDuty
 {
     private readonly ICondition _condition;
     private readonly IClientState _clientState;

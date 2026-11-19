@@ -1,6 +1,6 @@
 # ACR Package 作者指南
 
-> **要看能跑的代码**：`src/AEAssist.ACR.BardAI` 是加载、作者 UI 与「候选展开 + 策略选择」决策面的完整参考；`src/AEAssist.ACR.MachinistAI` 是支持等级同步的单体手写策略参考。
+> **要看能跑的代码**：`acr/src/AEAssist.ACR.BardAI` 是加载、作者 UI 与「候选展开 + 策略选择」决策面的完整参考；`acr/src/AEAssist.ACR.MachinistAI` 是支持等级同步的单体手写策略参考。
 > **要往 `loc/*.json` 里填技能名**：先看 [FF14 国服术语核对](ffxiv-cn-terminology-sources.md)——译名得用国服官方那个，测试不会替你发现写错。
 
 ## 边界
@@ -158,16 +158,18 @@ sequenceDiagram
     Rotation-->>UI: Accepted、Rejected 或 Unavailable
 ```
 
-诗人 package `AEAssist.ACR.BardAI`、rotation `ai.bard` 是 [完整作者面参考](ai-acr/README.md)。机工士 package `AEAssist.ACR.MachinistAI`、rotation `ai.mch` 提供 [单体手写基线](ai-acr/machinist-baseline.md)。**时间轴数据不在包里**，由主工程从插件的 `Timelines/` 配置目录加载。ACR 对外注册 mutation、命令、热键或变量；外部影响 plan 激活要靠写偏好。字段和取值见 [外部时间轴 JSON 格式](combat-routine-timeline-format.md)。
+诗人 package `AEAssist.ACR.BardAI`、rotation `ai.bard` 是 `完整作者面参考`。机工士 package `AEAssist.ACR.MachinistAI`、rotation `ai.mch` 提供 `单体手写基线`。**时间轴数据不在包里**，由主工程从插件的 `Timelines/` 配置目录加载。ACR 对外注册 mutation、命令、热键或变量；外部影响 plan 激活要靠写偏好。字段和取值见 [外部时间轴 JSON 格式](combat-routine-timeline-format.md)。
 
 容量必须在 candidate prepare 时满足宿主 profile；运行期采样不连贯（溢出/来源故障/generation 变了）时宿主整帧跳过，本帧回调不执行。已发布帧完全可信：集合为空即确实为空，未知事实用 nullable 表示。详见 [容量与溢出策略](combat-routine-capacity-and-overflow.md)。
 
 ## 验证
 
+包用 `ProjectReference` 依赖宿主工程（`Private=false`，不复制宿主 DLL 进包目录），所以先构建宿主、再构建 ACR 半边；抽仓时同一批引用换成对宿主编译产物的引用：
+
 ```powershell
-dotnet build src/AEAssist4.CombatRoutine.Contracts -c Release
-dotnet build src/AEAssist.ACR.BardAI -c Release
-dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64
+dotnet build AEAssist4.sln -c Release -p:Platform=x64
+dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
+dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64
 ```
 
 包成品的唯一发布位置与目录约束见 [发布与客户端基线](combat-routine-release-baseline.md)。

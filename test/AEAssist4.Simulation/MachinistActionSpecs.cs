@@ -1,4 +1,4 @@
-using static AEAssist4.CombatRoutine.Ai.MachinistJobFacts;
+using static AEAssist4.CombatRoutine.JobFacts.MachinistJobFacts;
 
 namespace AEAssist4.Simulation;
 

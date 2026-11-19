@@ -1,4 +1,4 @@
-# AEAssist4.BardAI.Codegen — 构建期生成
+﻿# AEAssist4.BardAI.Codegen — 构建期生成
 
 把 `facts.json` 生成 `Facts.g.cs` 并核对哈希的构建期工具。**只认 JSON schema，不引用业务程序集**；schema 变了它该编译失败。`net10.0`、`Platforms=x64`、无 ProjectReference（JSON 走 BCL 的 `System.Text.Json`）、输出 `Output/Tools/BardAI.Codegen/`。
 
@@ -18,11 +18,11 @@
 ## 命令与退出码
 
 ```powershell
-dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs
-dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs
+dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
+dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
 ```
 
-- 默认输入 `artifacts/codegen/facts.json`、默认输出 `src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs`。
+- 默认输入 `artifacts/codegen/facts.json`、默认输出 `src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs`。
 - 输入不存在 → `nothing to verify`，0；生成物缺失/手改 → 1；未知/重复开关 → 2。
 
 ## 输入
@@ -35,7 +35,7 @@ CI 里 `Codegen verify` 的位置与命令只以 `docs/combat-routine-release-ba
 
 ```powershell
 dotnet build src/AEAssist4.BardAI.Codegen
-dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs
+dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
 dotnet test test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~CodegenVerifyTests"
 ```
 
@@ -43,4 +43,5 @@ dotnet test test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64 --fil
 
 - 不换表：`SimulatedActionSpecs.BardDefaults` 仍是手写源。
 - 不读世界、不读 `artifacts/` 里的大序列 / 事件：输入只有 JSON。
+
 

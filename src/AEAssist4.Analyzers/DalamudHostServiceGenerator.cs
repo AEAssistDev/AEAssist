@@ -57,7 +57,7 @@ public sealed class DalamudHostServiceGenerator : IIncrementalGenerator
         sb.AppendLine();
         sb.AppendLine("namespace AEAssist4.Framework.Di;");
         sb.AppendLine();
-        sb.AppendLine("internal static partial class ServiceRegistrar");
+        sb.AppendLine("public static partial class ServiceRegistrar");
         sb.AppendLine("{");
         sb.AppendLine("    static partial void AddGeneratedDalamudServices(global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)");
         sb.AppendLine("    {");

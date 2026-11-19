@@ -13,7 +13,7 @@ namespace AEAssist4.Framework.Diagnostics;
 // 2. **封顶与 provider 怎么写无关**：provider 被要求用传进来的 limits 自己先截（那是省），
 //    投影器最后仍跑一遍兜底裁剪（那是保证）。只有后者是机制。
 [Service]
-internal sealed class DebugProjector
+public sealed class DebugProjector
 {
     private readonly Dictionary<string, IDebugStateProvider> _bySection = new(StringComparer.Ordinal);
     private readonly List<DebugSectionInfo> _sections = [];

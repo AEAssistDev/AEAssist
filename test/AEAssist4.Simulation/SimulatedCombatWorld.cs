@@ -1,5 +1,5 @@
 using System.Numerics;
-using AEAssist4.CombatRoutine.Ai;
+using AEAssist4.CombatRoutine.JobFacts;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;

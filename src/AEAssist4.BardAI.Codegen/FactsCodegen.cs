@@ -9,7 +9,7 @@ namespace AEAssist4.BardAI.Codegen;
 public static class FactsCodegen
 {
     public const string DefaultInput = "artifacts/codegen/facts.json";
-    public const string DefaultOutput = "src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs";
+    public const string DefaultOutput = "src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -118,7 +118,7 @@ public static class FactsCodegen
         builder.AppendLine($"// schema: {facts.Schema} v{facts.Version}");
         builder.AppendLine("#nullable enable");
         builder.AppendLine();
-        builder.AppendLine("namespace AEAssist4.CombatRoutine.Ai;");
+        builder.AppendLine("namespace AEAssist4.CombatRoutine.JobFacts;");
         builder.AppendLine();
         builder.AppendLine("public sealed record GeneratedFactCondition(string Kind, uint StatusId, string Field, int Value);");
         builder.AppendLine();

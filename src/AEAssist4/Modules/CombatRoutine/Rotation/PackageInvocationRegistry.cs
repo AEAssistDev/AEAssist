@@ -85,8 +85,8 @@ public sealed class PackageInvocationRegistry
     private readonly Dictionary<CallbackId, CallbackCell> _callbacks = [];
     private readonly Dictionary<PackageSessionKey, SessionState> _sessions = [];
     private readonly List<string> _diagnostics = [];
-    internal int CallbackCount => _callbacks.Count;
-    internal int SessionCount => _sessions.Count;
+    public int CallbackCount => _callbacks.Count;
+    public int SessionCount => _sessions.Count;
     public IReadOnlyList<string> Diagnostics => _diagnostics;
     public PackageRegistryRootCount RootCount => new(_sessions.Count, _callbacks.Count, _sessions.Values.Sum(session => session.Active));
 

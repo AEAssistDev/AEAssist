@@ -8,13 +8,14 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 |---|---|---|
 | 整体框架架构图 | [framework-architecture.mmd](diagrams/framework-architecture.mmd) | [.svg](diagrams/framework-architecture.svg) |
 | 单帧逻辑时序图 | [combat-routine-frame.mmd](diagrams/combat-routine-frame.mmd) | [.svg](diagrams/combat-routine-frame.svg) |
-| ACR 架构图 | [acr-architecture.mmd](diagrams/acr-architecture.mmd) | [.svg](diagrams/acr-architecture.svg) |
+
+ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），跟 ACR 文档一起走。
 
 图源是唯一出处；改图后按 [diagrams-and-guides.md](conventions/diagrams-and-guides.md) 重新渲染 SVG。
 
 ## 工程组成
 
-解决方案含 18 个工程：`src/` 8 个、`test/` 6 个、`tools/` 4 个；`acr` 解决方案目录另聚合诗人包、Codegen 与 Trainer。
+宿主解决方案 `AEAssist4.sln` 含 12 个工程：`src/` 7 个、`test/` 5 个。ACR 半边是自己的解决方案 `acr/AEAssist.ACR.sln`（10 个工程），单仓形态下用 `ProjectReference` 引用宿主工程，抽仓时换成宿主编译产物，见 `acr/README.md`。
 时间轴没有自己的工程：`TimelineSchedule`（纯值）、`TimelineScheduleReader`（解析）与 `CombatTimeline`（通用查询）都住在 Contracts 的 `Timeline/` 里，所以包与宿主本来就共享同一份类型身份。
 
 | 工程 | 产物 | 职责 |
@@ -24,30 +25,32 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 | `src/AEAssist4.CombatRoutine.Contracts` | 共享契约 DLL | ACR 与宿主之间的稳定 ABI，不依赖任何运行时工程（分析器仅编译期） |
 | `src/AEAssist4.Analyzers` | 分析器 DLL | 9 条编码诊断 + 3 个源生成器（补 DI 注册与模块启动） |
 | `src/AEAssist4.ImGuiEx` | 类库 | ImGui 安全封装：`Primitives/` 一对一替换裸调用并做 DPI 换算，另有布局、控件与集中颜色；不引用 Core |
-| `src/AEAssist4.CombatRoutine.Ai` | 共享 AI DLL | 通用规划内核（`Planning/`）+ 职业事实（`BardJobFacts` / `Generated/Facts.g.cs`）；随 Core 发布，由包 ALC 共享 |
-| `src/AEAssist.ACR.BardAI` | ACR 包 DLL | 诗人包：L1 精确收益贪心选候选，时机类判据由 `Policy/` 下的排班数据（`SchedulePlan` + `BardPolicyParameters`）强制交出，引用 Contracts 与 `AEAssist4.CombatRoutine.Ai`（分析器仅编译期） |
-| `src/AEAssist.ACR.MachinistAI` | ACR 包 DLL | 机工士单体手写基线，引用同一份 Contracts 与公共职业事实 |
+| `src/AEAssist4.CombatRoutine.JobFacts` | 共享职业事实 DLL | `BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs`；随 Core 发布，由包 ALC 共享 |
+| `src/AEAssist.ACR.BardAI`（`acr/src/`） | ACR 包 DLL | 诗人包：L1 精确收益贪心选候选，时机类判据由 `Policy/` 下的排班数据（`SchedulePlan` + `BardPolicyParameters`）强制交出；只引用宿主工程与规划内核 |
+| `src/AEAssist.ACR.MachinistAI`（`acr/src/`） | ACR 包 DLL | 机工士单体手写基线，只引用宿主工程 |
+| `src/AEAssist4.CombatRoutine.Ai`（`acr/src/`） | 规划内核 DLL | 通用 `Planning/` 纯值内核；随包发布，不引用宿主 |
 | `src/AEAssist4.BardAI.Codegen` | 构建期生成 CLI | 把 `facts.json` 生成为 `Facts.g.cs`；`--verify` 做逐字节校验；只认 JSON，不引用业务程序集 |
 | `test/AEAssist4.Simulation` | 类库 | 模拟战斗世界：模拟环境下唯一持有可变战斗状态的地方 |
 | `test/AEAssist4.Simulator` | WinExe | 离线模拟器：假 Dalamud 服务 + 假游戏数据，读 Simulation 的世界 |
-| `test/AEAssist4.CombatRoutine.Tests` | 测试 | 契约、调度、生命周期、Bard 场景与文档网 |
+| `test/AEAssist4.CombatRoutine.Tests` | 测试 | 宿主侧契约、调度、生命周期与文档网（诗人场景在 `acr/test/`） |
 | `test/AEAssist4.Analyzers.Tests` | 测试 | 分析器与源生成器的 behavioral 测试 |
-| `test/AEAssist4.CombatRoutine.Benchmarks` | Exe | 性能 profile |
-| `test/AEAssist4.CombatRoutine.Fidelity` | 测试 | 事件级保真度与数据管道门禁 |
-| `tools/AEAssist4.BardAI.Trainer` | Exe | 诗人离线训练与评估 |
-| `tools/AEAssist4.CombatRoutine.DataPipeline` | Exe | 数据管道：逐秒共识轴、队友 buff 分布、Dot 全局时钟复核 |
-| `tools/AEAssist4.CombatRoutine.Training` | 类库 | 通用训练库：保真测量 / 对齐 / 认证与职业 profile（`FidelityProfile` 注入职业 id），以及 `Host/` 下的职业无关训练宿主（世界帧推进、执行宿主、episode 分区/轨迹/配对统计） |
-| `tools/AEAssist4.Timeline.Validator` | Exe | 时间轴与 fight schedule 的离线合法性校验 |
+| `test/AEAssist4.HostTestKit` | 类库 | 跨程序集公开的测试面：无头 harness 与夹具 |
+| `test/AEAssist4.CombatRoutine.Benchmarks`（`acr/test/`） | Exe | 性能 profile |
+| `test/AEAssist4.CombatRoutine.Fidelity`（`acr/test/`） | 测试 | 事件级保真度与数据管道门禁 |
+| `tools/AEAssist4.BardAI.Trainer`（`acr/tools/`） | Exe | 诗人离线训练与评估 |
+| `tools/AEAssist4.CombatRoutine.DataPipeline`（`acr/tools/`） | Exe | 数据管道：逐秒共识轴、队友 buff 分布、Dot 全局时钟复核 |
+| `tools/AEAssist4.CombatRoutine.Training`（`acr/tools/`） | 类库 | 通用训练库：保真测量 / 对齐 / 认证与职业 profile（`FidelityProfile` 注入职业 id），以及 `Host/` 下的职业无关训练宿主（世界帧推进、执行宿主、episode 分区/轨迹/配对统计） |
+| `tools/AEAssist4.Timeline.Validator`（`acr/tools/`） | Exe | 时间轴与 fight schedule 的离线合法性校验 |
 
-`src/AEAssist4.CombatRoutine.Ai/` 是独立工程：通用 `Planning/` 内核与 `BardJobFacts` / `Facts.g.cs`。它不引用 Contracts 或 Core，由 Core 引用并随插件发布到 `AEAssist4/`；`PackageAssemblyLoadContext` 把 `typeof(PlannerState).Assembly` 登记为宿主共享程序集，BardAI 以 `ProjectReference Private="false"` 使用它。包目录因而仍只有单个 `BardAI.dll`，规划器类型在宿主与包内是同一份。模拟世界与测试同样引用该工程。语义见 [contracts/planner-v1.md](contracts/planner-v1.md)。
+`src/AEAssist4.CombatRoutine.JobFacts/` 是宿主侧的独立工程：职业事实（`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs`）。它由 Core 引用并随插件发布；`PackageAssemblyLoadContext` 按 `AEAssist4` 前缀共享宿主已加载的同名 DLL，BardAI 以 `Private=false` 引用它。规划内核 `AEAssist4.CombatRoutine.Ai` 不属于宿主，住在 ACR 半边并随诗人包发布。模拟世界与测试引用 JobFacts，不引用规划内核。
 
-`src/AEAssist4.CombatRoutine.Contracts/Timeline/` 里的三件东西共用一个程序集身份：`TimelineSchedule`（纯值）、`TimelineScheduleReader`（解析 schema 2 的 `schedule` 段）与 `CombatTimeline`（窗口 / 目标 / DoT 黑名单 / 爆发窗的通用查询基类）。因为它们就是 Contracts，包与宿主**本来就**共享同一份类型身份，不需要 `PackageAssemblyLoadContext` 里再登记一行；`BardTimeline : CombatTimeline` 只加 `NowMs(BardState)`。格式与校验见 [contracts/fight-schedule.md](contracts/fight-schedule.md)；离线自查用 `tools/AEAssist4.Timeline.Validator`。
+`src/AEAssist4.CombatRoutine.Contracts/Timeline/` 里的三件东西共用一个程序集身份：`TimelineSchedule`（纯值）、`TimelineScheduleReader`（解析 schema 2 的 `schedule` 段）与 `CombatTimeline`（窗口 / 目标 / DoT 黑名单 / 爆发窗的通用查询基类）。因为它们就是 Contracts，包与宿主**本来就**共享同一份类型身份，不需要 `PackageAssemblyLoadContext` 里再登记一行；`BardTimeline : CombatTimeline` 只加 `NowMs(BardState)`。格式与校验见 [contracts/fight-schedule.md](contracts/fight-schedule.md)；离线自查用 ACR 半边的 `AEAssist4.Timeline.Validator`。
 
 依赖方向：
 
 - **Loader 不引用 Core**：运行时从 `<插件目录>/AEAssist4/AEAssist4.dll` 以流加载进可回收 `AssemblyLoadContext`；`CoreBridge.OnResolving` 优先复用 Default 上下文已加载的 Dalamud/Lumina/ImGui，保证跨 ALC 类型身份唯一；入口签名只用 Dalamud/BCL 类型。
 - **Core 引用** Contracts（共享 ABI 类型身份）、ImGuiEx（ImGui 安全封装）、Analyzers（编译期）。
-- **BardAI 引用 Contracts 与 `AEAssist4.CombatRoutine.Ai`**：宿主把包当普通 ACR 包从 `Output/ACR/{目录名}/{目录名}.dll` 加载，两个依赖都由宿主提供。
+- **ACR 包只引用宿主工程**：`Contracts` / `JobFacts` / `ImGuiEx` 用 `ProjectReference`（`Private=false`，不复制宿主 DLL 进包目录），规划内核随包发布；抽仓时整批换成宿主编译产物。宿主把包当普通 ACR 包从 `Output/ACR/{目录名}/{目录名}.dll` 加载（目录名=入口程序集名，如 `Output/ACR/BardAI/BardAI.dll`）。
 - **Simulator 引用 Core**，走下面的离线接入路径。
 - **Simulator 与测试都引用 `AEAssist4.Simulation`**，共用同一个世界。该世界引用 Dalamud 与 Lumina，只为实现 `IGameObject`/`ICharacter`/`IBattleChara`/`IPartyMember` 一族接口；不调用 Dalamud 实现、不读内存。
 
@@ -63,7 +66,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，用 IoC 容器（`Microsoft.Exten
 
 1. **线上**：Dalamud 加载 `AEAssist4.Loader` → `Plugin` 构造注入 17 个 Dalamud 服务 → `CoreBridge.Load()` 流式加载 Core 并反射 `CoreEntry.Initialize` → Core 用 `DalamudServiceHost` 组装 `IDalamudHost` → `ServiceRegistrar.Build(host)`。
 2. **离线**：`AEAssist4.Simulator` 直接引用 Core，先把 `MockDalamudHost` 注册进 `IServiceCollection`，再调 `CoreEntry.Initialize(services, overrides)` → `ServiceRegistrar.Register(services)` + `SimulatorEnvironment.Apply` 按环境面清单替换实现 → `BuildServiceProvider`。Core 不改，跑在有内容的假数据上。
-3. **ACR 包**：宿主不引用 ACR 工程，从 `Output/ACR/{目录名}/{目录名}.dll` 以流读进独立可回收 ALC，校验声明后整目录原子发布。边界、加载与重载协议见 [ACR 架构图](diagrams/acr-architecture.svg) 与 Contracts 的 `AGENTS.md`。
+3. **ACR 包**：宿主不引用 ACR 工程，从 `Output/ACR/{目录名}/{目录名}.dll` 以流读进独立可回收 ALC，校验声明后整目录原子发布。边界、加载与重载协议见 `ACR 架构图` 与 Contracts 的 `AGENTS.md`。
 
 ## DI 组合根
 

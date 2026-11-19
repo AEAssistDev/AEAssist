@@ -217,7 +217,7 @@
 }
 ```
 
-这份示例引用的 `burst.on` / `dots.on` / `ai.burst.off` / `ai.dot.off` 都是 `AEAssist.ACR.BardAI` 真实声明过的名字（mutation 与热键各两条，见 `src/AEAssist.ACR.BardAI/BardAiSettings.cs`）。换别的 rotation 时，这些必须在它的声明名单里存在，否则整份会被拒。
+这份示例引用的 `burst.on` / `dots.on` / `ai.burst.off` / `ai.dot.off` 都是 `AEAssist.ACR.BardAI` 真实声明过的名字（mutation 与热键各两条，见 `acr/src/AEAssist.ACR.BardAI/BardAiSettings.cs`）。换别的 rotation 时，这些必须在它的声明名单里存在，否则整份会被拒。
 
 ## 出错时怎么查
 

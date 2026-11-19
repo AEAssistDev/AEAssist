@@ -7,7 +7,7 @@ namespace AEAssist4.Framework.Diagnostics;
 // 方向是**服务器写、路由器读**。反过来的话路由器要注入服务器、服务器要注入路由器，构造成环；
 // 而这个方向还顺带让两个类都能在单元测试里裸造——路由器只需要一个令牌与一份状态，不需要 socket。
 [Service]
-internal sealed class DebugRpcState
+public sealed class DebugRpcState
 {
     // 访问令牌。服务器启动时生成一次；空串表示"还没生成"，此时一切请求都会被拒。
     public string Token { get; set; } = string.Empty;

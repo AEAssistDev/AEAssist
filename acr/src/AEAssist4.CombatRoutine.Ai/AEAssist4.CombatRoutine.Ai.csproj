@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Platforms>x64</Platforms>
+    <IsPackable>false</IsPackable>
+    <!-- 与工程同名而不是短名 `Ai`：包目录里 `<文件夹>.dll` 是入口，短名会和名为 `Ai` 的包目录
+         在大小写不敏感的文件系统上撞名（`ai.dll` 与 `Ai.dll` 是同一个文件）。 -->
+    <AssemblyName>AEAssist4.CombatRoutine.Ai</AssemblyName>
+  </PropertyGroup>
+
+  <!-- 纯库，不引用 Contracts/Core：规划内核只吃纯值与职业事实。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

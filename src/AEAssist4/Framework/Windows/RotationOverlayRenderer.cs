@@ -42,11 +42,11 @@ namespace AEAssist4.Framework.Windows;
 // 与 `OnFrameworkUpdate`（`App` 的每帧管线，同样在框架线程上）都只被框架线程调，所以那几份
 // 可变的窗格状态（`_panes` / `_sessionLayout` / `_dirtySinceMs`）之间插不进第二个线程。
 [Service]
-internal sealed class RotationOverlayRenderer : IFrameworkUpdate
+public sealed class RotationOverlayRenderer : IFrameworkUpdate
 {
     // 布局落盘的节流间隔。拖动时每帧都会变化，而每帧写一次盘既没必要（用户还在拖）
     // 又会把写循环排满；500ms 是"松手之后很快就存下了"与"拖的过程中不刷盘"的交点。
-    internal const long LayoutFlushThrottleMs = 500;
+    public const long LayoutFlushThrottleMs = 500;
 
     // 按下高亮沿用旧框架的 600ms。边框图与键位角标在 `HotkeyIconSkin` 里（与面板热键页共用一份）。
     private const long HotkeyActiveMs = 600;
@@ -535,7 +535,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
     //
     // `internal` 是为了让那条判据能被无头断言（`OverlayItemKindTests`）：它只在换会话时跑一次，
     // 不在每帧热路径上，所以放开可见性没有性能含义。
-    internal static Dictionary<string, OverlayItem> BuildItems(OverlayPane pane, IReadOnlyList<UiControl> controls, IReadOnlyList<RotationHotkey> hotkeys)
+    public static Dictionary<string, OverlayItem> BuildItems(OverlayPane pane, IReadOnlyList<UiControl> controls, IReadOnlyList<RotationHotkey> hotkeys)
     {
         var items = new Dictionary<string, OverlayItem>(pane.ItemKeys.Count, StringComparer.Ordinal);
         foreach (var key in pane.ItemKeys)
@@ -579,7 +579,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
 
     // 每次使用前重新借当前帧的纹理，不把句柄放进跨帧存在的项表。
     // 动作 id 是声明的一部分，已在换会话时解析；图标暂时不可用则退回文字。
-    internal ImTextureID? ResolveIcon(OverlayItem item)
+    public ImTextureID? ResolveIcon(OverlayItem item)
     {
         if (!item.IsHotkey || !item.Renderable)
             return null;
@@ -629,7 +629,7 @@ internal sealed class RotationOverlayRenderer : IFrameworkUpdate
 
     // 一个项：键、画成哪一类、画它需要什么。`Omitted` 的项也留在表里，只是画的时候跳过
     // （留着是为了让"声明了但画不出来"在项表里可数——网格数的是"画得出来的"，不是总数）。
-    internal sealed class OverlayItem(string key, OverlayItemRenderKind renderKind, string labelKey, Binding? binding, bool isHotkey)
+    public sealed class OverlayItem(string key, OverlayItemRenderKind renderKind, string labelKey, Binding? binding, bool isHotkey)
     {
         public string Key { get; } = key;
         public OverlayItemRenderKind RenderKind { get; } = renderKind;

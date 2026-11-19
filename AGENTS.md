@@ -2,42 +2,42 @@
 
 基于 Dalamud 的 FFXIV 插件：Loader 把 Core 装进可回收的 `AssemblyLoadContext`；IoC 用 `Microsoft.Extensions.DependencyInjection`；游戏数据/状态/动作统一经 `IMemApiXxx`。UI 统一走 `AEAssist4.ImGuiEx`，没有页面框架；手写成对 ImGui 调用即编译错误（`AEAS0009`）。
 
-## 项目结构
+本仓分成两半：**宿主**（`AEAssist4.sln`，本文件所在的树）与 **ACR 半边**（`acr/AEAssist.ACR.sln`）。单仓形态下 ACR 用 `ProjectReference` 引用宿主工程（对宿主 DLL 一律 `Private=false`，不复制进包目录），不读宿主源码；抽仓时整批换成宿主编译产物。两半可以各自独立成仓。ACR 侧的总说明在 `acr/README.md`。
+
+## 项目结构：宿主
 
 | 工程 | 职责 |
 |---|---|
-| `src/AEAssist4` | 全部业务逻辑、UI 与配置，不实现 `IDalamudPlugin`。组合根 `Framework/Di/ServiceRegistrar`；游戏数据/状态/动作统一经 `IMemApiXxx`。Loader 与 Simulator 共用。 |
+| `src/AEAssist4` | 全部宿主业务逻辑、UI 与配置，不实现 `IDalamudPlugin`。组合根 `Framework/Di/ServiceRegistrar`；游戏数据/状态/动作统一经 `IMemApiXxx`。Loader 与 Simulator 共用。 |
 | `src/AEAssist4.Loader` | 实际的 Dalamud 插件，不引用 Core：按类型名 `AEAssist4.CoreEntry` + 签名反射调用 `CoreEntry.Initialize`；`OnResolving` 优先复用已加载的 Dalamud/Lumina/ImGui。 |
 | `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` 配对的裸调用替换）、`Layout/`、`Controls/`、`Safety/`。不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 9 条诊断（`AEAS0001`–`AEAS0009`）+ 3 个 `IIncrementalGenerator`，产出 DI 注册与每帧注册。 |
-| `src/AEAssist4.BardAI.Codegen` | 构建期生成：`--verify` 空输入门；只认 JSON，不引用业务程序集。 |
+| `src/AEAssist4.BardAI.Codegen` | 构建期生成：`--verify` 空输入门；只认 JSON，不引用业务程序集。写 `JobFacts` 的 `Generated/Facts.g.cs`。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果；不引用 Core。**时间轴的数据面与查询面也在这里**（`Timeline/` 下的 `TimelineSchedule`、`TimelineScheduleReader`、`CombatTimeline`）：宿主与 ACR 包要用同一份类型身份，包看不到 Core。兼容性由共享源码、编译期与 `ContractsSurface.txt` 保证。 |
-| `src/AEAssist4.CombatRoutine.Ai` | 公共 AI 工程：通用规划内核 `Planning/`，以及 `BardJobFacts`、`Generated/Facts.g.cs` 与 `MachinistJobFacts`。Core 随插件发布，包 ALC 共享。 |
-| `src/AEAssist.ACR.BardAI` | 默认诗人包：候选由约束集生成 + 可替换的 `IPolicyProvider`（默认 `GreedyPolicy`）；策略数据是 `Policy/SchedulePlan` 的排班项，`BardPolicyParameters` 只剩两个排班容差；职业共用源码在 `Bard/`。手动控制层走标准控件与 mutation。 |
-| `src/AEAssist.ACR.MachinistAI` | 1–100 级 PvE 机工士包：单体与群攻手写循环，经两条 resolver 和宿主的动作确认工作；机工训练以它作基线。 |
+| `src/AEAssist4.CombatRoutine.JobFacts` | 职业事实（`BardJobFacts`、`MachinistJobFacts`、`Generated/Facts.g.cs`）：归宿主，随 Core 发布，包 ALC 按 `AEAssist4` 前缀共享同一份。 |
 | `test/AEAssist4.Simulation` | 模拟战斗世界：唯一持有可变战斗状态；时间由虚拟时钟推进，帧按 `ICombatFrameSnapshotSource` 回填，动作机制按 `IMemApiAction` 回答。 |
 | `test/AEAssist4.Simulator` | Mock 全部 Dalamud 服务与撞墙的 MemApi 适配器，直接引用 Core；`SimulatorEnvironment.Apply` 按三张表替换帧来源、`IClock` 与 `IMemApiAction`。 |
-| `test/AEAssist4.CombatRoutine.Tests` | 契约、调度、生命周期、Bard 场景与文档网的跨层门禁；引用真实 BardAI DLL、Simulator、Simulation 与 Trainer。 |
+| `test/AEAssist4.HostTestKit` | 跨程序集公开的测试面：无头 harness 与夹具，宿主测试直接引用工程，ACR 测试经 `ProjectReference`（抽仓后才拿 DLL）。 |
+| `test/AEAssist4.CombatRoutine.Tests` | 宿主侧跨层门禁：契约、调度、线程、生命周期、UI 与文档网。 |
 | `test/AEAssist4.Analyzers.Tests` | 分析器/生成器的 behavioral 测试：内存里搭编译，9 条诊断各有会报与不报，3 个生成器各有断言。 |
-| `test/AEAssist4.CombatRoutine.Benchmarks` | 发布门禁的每帧分配基准。 |
-| `tools/AEAssist4.BardAI.Trainer` | 离线训练与评估，复用 `CombatScheduler` + `CombatFramePublisher` + `SimulatedCombatWorld`；不引用 Simulator。 |
-| `tools/AEAssist4.CombatRoutine.DataPipeline` | 数据管道：`axes`（逐秒共识轴 + 1 秒边界比对）、`buffs`（队友 buff 起始分布）、`facts`（Dot 全局时钟复核）、`ingest`（v2 缓存 → 参考序列）、`reference`（序列 → 参考集清单）；职业 id/时长/门槛读 `profiles/{id}.json`，只 BCL。 |
-| `tools/AEAssist4.CombatRoutine.Training` | 通用训练库：保真测量 / 对齐 / 认证与职业 profile（职业 id 由 `FidelityProfile` 注入），以及 `Host/` 下职业无关的训练宿主（`IActionExecutionHost`、世界+调度器帧推进、仓库根）；Fidelity 与 Trainer 共用。 |
-| `tools/AEAssist4.Timeline.Validator` | 时间轴离线校验 CLI：`--file` / `--dir` 校验 schema 2 与触发器树，退出码 0/1/2；复用 `TimelineScheduleReader`。 |
-| `test/AEAssist4.CombatRoutine.Fidelity` | 事件级保真度与数据管道门禁：`fidelity` 报告契约、`data axes` / `data buffs` 的合成夹具与逐字节确定性、Data 引用边界 + Codegen 空输入 smoke。 |
+
+## 项目结构：ACR 半边（`acr/`）
+
+`acr/AGENTS.md` 有完整目录表。要点：`acr/src/` 是诗人与机工两个包和通用规划内核 `AEAssist4.CombatRoutine.Ai`；`acr/test/` 是 AcrTests、Fidelity、Benchmarks；`acr/tools/` 是 Trainer、Training、DataPipeline、Timeline.Validator；数据在 `acr/config/`，文档在 `acr/docs/`，规格在 `acr/openspec/`。
 
 ## 构建
 
-插件、ACR 包、训练器与 Simulator 统一输出到根目录 `Output\`，落点在各 csproj 的 `<OutputPath>`；`Directory.Build.props` 关闭 TFM/RID 两级子目录，纯库工程不设 `OutputPath`。解决方案只保留 `Debug|Release|Experimental` × `x64`。
+全部输出到根目录 `Output\`，落点在各 csproj 的 `<OutputPath>`；`Directory.Build.props` 关闭 TFM/RID 两级子目录，纯库工程不设 `OutputPath`。解决方案只保留 `Debug|Release|Experimental` × `x64`。
 
 ```powershell
-dotnet build AEAssist4.sln            # 完整构建（Loader 不构建 Core，必须整体构建保证 Core.dll 就位）
+dotnet build AEAssist4.sln            # 宿主完整构建
 dotnet build src/AEAssist4            # 仅 Core（类型检查）
+dotnet build acr/AEAssist.ACR.sln     # ACR 半边（必须先有宿主构建）
 dotnet run --project test/AEAssist4.Simulator   # 启动模拟器
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头六阶段验收
 ```
 
-发布门禁的自动化版本是 `.github/workflows/gate.yml`。**步骤清单与取舍只以 `docs/combat-routine-release-baseline.md` 的「CI」一节为准**，命令与阈值也在那里。
+发布门禁的自动化版本是 `.github/workflows/gate.yml`。**宿主步骤与取舍只以 `docs/combat-routine-release-baseline.md` 的「CI」一节为准**；ACR 步骤见 `acr/docs/combat-routine-release-baseline.md`，命令与阈值也在那里。
 
 ## 环境要求
 
@@ -57,13 +57,14 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头�
 10. **Loader 的 `InternalName` 不可更改**。
 11. 配置经 `IPluginConfiguration` 持久化；配置类与 i18n 文案集中在 `src/AEAssist4/Config/`。
 12. 日志经 `IPluginLog`；Core 内部另有 Serilog `CoreLogger`。
+13. **跨半边界**：`src/`、`test/`、`tools/` 下的宿主工程不引用 `acr/` 的任何工程；ACR 工程用 `ProjectReference` 引用宿主工程、不引用宿主源码；抽仓时整批换成宿主编译产物。宿主不引用 ACR。两侧都有测试钉这条（宿主 `JobFactsBoundaryTests`、ACR `AiSharedBoundaryTests`）。
 
 ## 文档与代码地图
 
 `AGENTS.md` 只覆盖重要目录：工程根、Core 的框架机制层与主要业务子系统、测试与工具工程根；其余由父级目录表、代码地图与注释覆盖。规则见 `docs/conventions/documentation.md`。
 
-- 索引入口 `docs/README.md`；架构 `docs/architecture.md`。
-- 专题：`docs/combat-routine-package-authoring.md`、`docs/combat-routine-release-baseline.md`、`docs/ai-acr/README.md`、`docs/contracts/`、`openspec/specs/`。
+- 宿主索引入口 `docs/README.md`；架构 `docs/architecture.md`；ACR 索引入口 `acr/docs/README.md`。
+- 专题：`docs/combat-routine-package-authoring.md`、`docs/combat-routine-release-baseline.md`、`acr/docs/ai-acr/README.md`、`docs/contracts/` 与 `acr/docs/contracts/`、`openspec/specs/` 与 `acr/openspec/specs/`。
 
 代码地图是 MCP 服务 `.dsh/codemap-mcp/`（`mcp__codemap__codemap`）。顺序：`map` → `CODE_MAP.md` → `outline` → `read` → `refs`。
 
@@ -78,4 +79,3 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头�
 
 - 改文件用 `edit` / `write`，不要用 `pwsh` 拼长单行做文本替换：反引号、`|`、`$`、引号与中文混在一起时，JSON 参数与 PowerShell 的引号解析两头都容易坏。
 - `pwsh` 只跑短命令（构建、查询）；步骤多就先 `write` 脚本文件，再用一行 `pwsh` 调用。
-

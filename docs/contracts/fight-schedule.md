@@ -14,13 +14,13 @@
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineScheduleReader.cs` | `TimelineScheduleReader` | 解析 `schedule` 段（Core、Simulation 与离线校验器共用） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/CombatTimeline.cs` | `CombatTimeline` | 通用时间轴查询：窗口、目标表、DoT 黑名单、爆发时段；职业包以 `BardTimeline : CombatTimeline` 扩展 |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/ICombatTimeline.cs` | `ICombatTimeline` | ACR 只读门面：`TimelineSchedule? Current` |
-| `tools/AEAssist4.Timeline.Validator/Program.cs` | `Program` | 离线校验 `--file` / `--dir`；`schedule` 复用同一 `TimelineScheduleReader`，退出码 0/1/2 |
+| `acr/tools/AEAssist4.Timeline.Validator/Program.cs` | `Program` | 离线校验 `--file` / `--dir`；`schedule` 复用同一 `TimelineScheduleReader`，退出码 0/1/2 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineService.cs` | `CombatTimelineService` | Core 内当前快照的唯一写入面 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineProvider.cs` | `CombatTimelineProvider` | 把内部快照暴露成 ACR 可解析的 `ICombatTimeline` |
 | `test/AEAssist4.Simulation/Schedules/FightScheduleFile.cs` | `FightScheduleFile` | 读整份文档（`id`/evidence/unresolved + `schedule`），构建 `FightSchedule` |
 | `test/AEAssist4.Simulation/FightSchedule.cs` | `FightSchedule` | 世界侧窗口表 + `Timeline` 本体 |
 | `test/AEAssist4.Simulation/FightSchedules.cs` | `FightSchedules` | 注册表：`LoadDirectory` / `Register` / `Resolve` / `TryGetFile` |
-| `tools/AEAssist4.BardAI.Trainer/Fflogs/FflogsV2ScheduleDraft.cs` | `FflogsV2ScheduleDraft` | `fflogs-v2-schedule` 单数据集草稿生成器（v2 damage/cast/deaths；目标表留空并记 unresolved） |
+| `acr/tools/AEAssist4.BardAI.Trainer/Fflogs/FflogsV2ScheduleDraft.cs` | `FflogsV2ScheduleDraft` | `fflogs-v2-schedule` 单数据集草稿生成器（v2 damage/cast/deaths；目标表留空并记 unresolved） |
 
 `MechanicsEvidence` / `MechanicsUnresolved`（`test/AEAssist4.Simulation/Profiles/`）继续复用在顶层。
 
@@ -113,7 +113,7 @@ resolver 里检查引用变化，变了才重建 `BardTimeline`（换轴下一�
 `BardTimeline` 映射**窗口 + `FightEndMs` + 目标表 + DoT 黑名单**。`BardObservation` 把目标表的
 `dataId` 绑定到帧上的 live actor，读该目标的 DoT/HP/可选中，并用 `TargetLifeEstimator` 估计剩余寿命；
 DoT 黑名单是硬 mask（三条 DoT 不进候选，世界侧同样拒绝）。两个 `focus` 对称，另一个焦点的 DoT 由策略用
-显式 ObjectId 维护；超过两个可攻击目标只做 AoE 命中。运行期细节见 [`docs/ai-acr/README.md`](../ai-acr/README.md)。
+显式 ObjectId 维护；超过两个可攻击目标只做 AoE 命中。运行期细节见 ``acr/docs/ai-acr/README.md``。
 
 ## 校验与注册语义
 
@@ -131,8 +131,8 @@ DoT 黑名单是硬 mask（三条 DoT 不进候选，世界侧同样拒绝）。
 
 ## 测试
 
-- `test/AEAssist4.CombatRoutine.Tests/Bard/FightScheduleFileTests.cs` — 解析矩阵、注册表语义、shipped 目录一致性。
-- `test/AEAssist4.CombatRoutine.Tests/Bard/FightPhaseTests.cs` — 阶段图解析、触发器求值与动态窗口展开。
-- `test/AEAssist4.CombatRoutine.Tests/Bard/ScheduleCliTests.cs` — `--schedule=` 的 CLI 链。
+- `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/FightScheduleFileTests.cs` — 解析矩阵、注册表语义、shipped 目录一致性。
+- `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/FightPhaseTests.cs` — 阶段图解析、触发器求值与动态窗口展开。
+- `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/ScheduleCliTests.cs` — `--schedule=` 的 CLI 链。
 - `test/AEAssist4.CombatRoutine.Tests/SimulatedCombatWorldTests.cs` — lindwurm 标定数值的世界侧钉住。
 - `test/AEAssist4.CombatRoutine.Tests/SimulatedCombatWorldTimelineTests.cs` — 目标出现/消失、逐目标可选中、两个 focus 各带 DoT、DoT 黑名单、`dataId` 绑定。

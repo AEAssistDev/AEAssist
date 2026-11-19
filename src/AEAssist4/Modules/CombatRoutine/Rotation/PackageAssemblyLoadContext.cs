@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -17,13 +16,17 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
     private static readonly Dictionary<string, Assembly> HostSharedAssemblies = new(StringComparer.Ordinal);
     // ACR 可直接引用的宿主共享程序集前缀。命中时复用宿主已加载的同一份程序集，
     // 保证 typeof(IClientState) 等类型跨 ALC 身份一致；未命中才回落到包目录/默认探测。
+    // `AEAssist4` 前缀覆盖宿主发布给包的公共 dll（职业事实 JobFacts 等）：
+    // 宿主默认 ALC 里已经加载过就复用，没加载过（如纯生产环境的规划内核）就从包目录取。
     private static readonly string[] SharedAssemblyPrefixes =
     [
         "Dalamud",
         "Lumina",
         "FFXIVClientStructs",
         "InteropGenerator.Runtime",
+        "Terrafx.Placeholder",
         "TerraFX.Interop.Windows",
+        "AEAssist4",
     ];
     private readonly AssemblyDependencyResolver _resolver;
     private readonly string _packageDirectory;
@@ -35,10 +38,11 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
         TryAddHostAssembly(() => typeof(Dalamud.Bindings.ImGui.ImGui).Assembly);
         TryAddHostAssembly(() => typeof(Lumina.Excel.Sheets.Action).Assembly);
         TryAddHostAssembly(() => typeof(FFXIVClientStructs.FFXIV.Client.Game.GameMain).Assembly);
-        // AI dll 随 Core 发布，包与宿主必须共用同一份类型。
+        // 规划内核与职业事实随包发布，宿主不再登记它们：
+        // 上面的 `AEAssist4` 前缀分支会在宿主已加载时复用同一份，
+        // 否则由 `_resolver` / 包目录同级 dll 解析（见 `Load` 的末尾回退）。
         // 通用时间轴（`CombatTimeline` / `TimelineScheduleReader`）住在 Contracts 里，
         // 已经由上面的 `ContractName` 分支按 simple name 共享，这里不再单独登记。
-        TryAddHostAssembly(() => typeof(PlannerState).Assembly);
     }
 
     public PackageAssemblyLoadContext(string entryAssemblyPath, PackageSessionKey sessionKey)

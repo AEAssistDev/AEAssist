@@ -14,7 +14,7 @@ namespace AEAssist4.Framework.Diagnostics;
 //
 // 端点是刻意少的：**能问什么由 provider 的 section 名单决定**，加一个新的取数面不需要碰这里。
 [Service]
-internal sealed class DebugRpcRouter(DebugProjector projector, DebugRpcState state, IDebugLogLevelController logLevel)
+public sealed class DebugRpcRouter(DebugProjector projector, DebugRpcState state, IDebugLogLevelController logLevel)
 {
     public DebugHttpResponse Handle(DebugHttpRequest request)
     {

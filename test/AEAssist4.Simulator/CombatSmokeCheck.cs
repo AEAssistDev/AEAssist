@@ -17,7 +17,7 @@ internal sealed class CombatSmokeCheck
 {
     // 面板要能画出下拉框，前提是 ACR 包被 build 过。断言写"这个文件夹在"，
     // 不是"恰好一个"——将来加第二个 ACR 包时后者会误红。
-    private const string BardFolder = "AEAssist.ACR.BardAI";
+    private const string BardFolder = "BardAI";
 
     private int _step;
 

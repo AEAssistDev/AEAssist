@@ -1,5 +1,8 @@
 # AEAssist4 发布门禁 CI。
 #
+# 仓库是单仓双根：宿主 `AEAssist4.sln` 与 ACR 半边 `acr/AEAssist.ACR.sln`。
+# 宿主先构建，ACR 半边以 ProjectReference 依赖宿主工程（抽仓形态才换成宿主编译产物）。
+#
 # 门禁命令的权威清单在 docs/combat-routine-release-baseline.md「发布门禁」；
 # 步骤清单、顺序与取舍只在那份文档的「CI」一节，本文件不抄。
 #
@@ -7,15 +10,15 @@
 #
 # runner 前置：装过 XIVLauncherCN、%AppData%\XIVLauncherCN\addon\Hooks\dev\ 里有
 # Dalamud / Lumina / ImGui dev DLL 的 Windows x64 自建 runner（标签 dalamud-dev）。
-# 9 个工程需要那套 DLL；其中 8 个从 Directory.Build.props 的 DalamudDevPath 取
-# （可用 -p:DalamudDevPath=... 覆盖），Loader 另认 DALAMUD_HOME。没有这种 runner 时
-# job 会一直排队，不会变成一条永远红的流水线。
+# 宿主与 ACR 的可执行工程（Simulator、Trainer、Fidelity、Benchmarks、AcrTests）都读那套
+# DLL；宿主从 Directory.Build.props 的 DalamudDevPath 取（可用 -p:DalamudDevPath=... 覆盖），
+# Loader 另认 DALAMUD_HOME。没有这种 runner 时 job 会一直排队，不会变成一条永远红的流水线。
 #
 # 没进 CI 的两条：
-#   * 第 3 条三条模拟器命令：要起 OpenGL 窗口，判定是"stdout/stderr 为空 + 日志里找两行"，
-#     不是自动化 pass/fail 信号。无头等价在 Test 步骤里（SimulatorBardScenarioTests /
+#   * 第 4 条三条模拟器命令：要起 OpenGL 窗口，判定是"stdout/stderr 为空 + 日志里找两行"，
+#     不是自动化 pass/fail 信号。无头等价在 Test ACR 步骤里（SimulatorBardScenarioTests /
 #     BardSmokeCheckTests），它们跑同一份 CombatRunCheck.Verify()。
-#   * 第 5 条 openspec validate：CLI 不是本仓库依赖，runner 上装不到可复现版本。
+#   * 第 6 条 openspec validate：CLI 不是本仓库依赖，runner 上装不到可复现版本。
 #     SpecLanguageTests 覆盖其中最容易退化的一条规则（Purpose 长度与形状）。
 #
 
@@ -86,20 +89,26 @@ jobs:
           }
           Write-Host "Dalamud dev directory OK: $dir ($((Get-ChildItem -File $dir | Measure-Object).Count) files)"
 
-      # 第 1 条：整体构建。必须在测试之前——ACR 包只由这一步产出，
-      # 而且 Loader 不在测试工程的引用闭包里，只有整体构建才编译它。
-      - name: Build
+      # 第 1 条：宿主整体构建。Loader 不在测试工程的引用闭包里，只有整体构建才编译它。
+      - name: Build host
         shell: powershell
         run: dotnet build AEAssist4.sln -c Release -p:Platform=x64
 
+      # 第 2 条：ACR 半边，对宿主全部 ProjectReference（抽仓形态才换成宿主编译产物）；
+      # ACR 包落点 Output/ACR/<文件夹名>/<文件夹名>.dll，模拟器只从那里发现包。
+      - name: Build ACR
+        shell: powershell
+        run: dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
+
       # B5：先从世界动作表导出 facts.json（只读，不建世界），再逐字节校验提交的 Facts.g.cs。
+      # facts-export 由 ACR 的 Trainer 提供，写的是宿主的 JobFacts 源码——目前唯一跨半写路径。
       # 生成器落点与 -c 无关（csproj 的 OutputPath 是 Output/Tools/BardAI.Codegen/）。
       - name: Facts export
         shell: powershell
         run: dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
       - name: Codegen verify
         shell: powershell
-        run: dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs
+        run: dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
 
       # KPI 门（**只读阶段**）。跑三副本参考集 `--suite=reference`
       # （lindwurm / m1s / m2s，场景名与门槛的 fights[].fight 同名），逐行打印
@@ -116,7 +125,7 @@ jobs:
       # 所以上面 Build -c Release 产出的 DLL 直接用，不要写死 Debug。
       - name: KPI read-only
         shell: powershell
-        run: dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research --suite=reference --thresholds=config/thresholds-7.5.json --json=artifacts/reports/kpi/ci.json
+        run: dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research --suite=reference --thresholds=acr/config/thresholds-7.5.json --json=artifacts/reports/kpi/ci.json
 
       # gate 汇总器（只读）：合并 KPI JSON 并输出一份机读报告。硬项（ledgerClosed、
       # control-violations、dot-uptime）命中时退出 1；ai ratio 与 submission 提议线只报告、不判红。
@@ -131,20 +140,25 @@ jobs:
           $sb = [scriptblock]::Create((Get-Content tools/gate/Summarize-Gate.ps1 -Raw -Encoding UTF8))
           & $sb
 
-      # 第 2 条：测试。**-p:Platform=x64 不能省**：bin/ 下同时有 bin/Release 与
+      # 第 3 条：宿主测试。**-p:Platform=x64 不能省**：bin/ 下同时有 bin/Release 与
       # bin/x64/Release 两份产物，不加这个参数（尤其配 --no-build 时）会静默读到旧 DLL。
       # 五张文档/规格网跟着一起跑（没有排除）；DOC_REFERENCE_SOFT=1 把行号软项转硬。
-      - name: Test
+      - name: Test host
         shell: powershell
         env:
           DOC_REFERENCE_SOFT: "1"
         run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64
 
-      # Fidelity 工程的边界与 Codegen smoke（Data 只引用 BCL；Codegen 空输入 → 0）。
-      # 与 CombatRoutine.Tests 是两个工程，必须单独跑。
+      # 第 3 条：ACR 测试（场景、规划内核、生命周期、UI 接线、模拟器场景）。
+      # 宿主对象走 ProjectReference（抽仓形态是宿主编译产物），与宿主测试无引用关系。
+      - name: Test ACR
+        shell: powershell
+        run: dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64
+
+      # 第 8 条：保真与数据边界（Data 只引用 BCL；Codegen 空输入 → 0；ACR 不引用宿主源码）。
       - name: Fidelity
         shell: powershell
-        run: dotnet test test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64
+        run: dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64
 
       # ACR 唯一的端到端验收：倒计时预拉 + 六阶段行为（自由 / 关爆发 / 关 DoT / 禁用能力技 /
       # 定时爆发 / 倒计时开怪）。
@@ -156,26 +170,29 @@ jobs:
         shell: powershell
         run: dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run
 
-      # 第 4 条：性能门禁。任一档 B/frame 超过"相对 +20% 或绝对 +0.05 B/frame"
+      # 第 5 条：性能门禁。任一档 B/frame 超过"相对 +20% 或绝对 +0.05 B/frame"
       # （两条同时满足才算超）即 exit 1；基线文件缺失也 exit 1。只比分配、不比耗时。
       - name: Benchmark gate
         shell: powershell
-        run: dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks
+        run: dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks
 
-      # 第 6 条：分析器与源生成器的 behavioral 测试。与第 2 条不是同一个工程、
+      # 第 7 条：分析器与源生成器的 behavioral 测试。与第 3 条不是同一个工程、
       # 没有引用关系（net10.0、不引 Dalamud dev DLL），所以 Test 步骤不会带上它。
       - name: Analyzer tests
         shell: powershell
         run: dotnet test test/AEAssist4.Analyzers.Tests -c Release -p:Platform=x64
 
-      # 第 7 条：实验构建配置。X0 已把 `src/AEAssist.ACR.BardAI/Experimental/`（plan 层）整目录删除，
-      # 配置本身保留，这一步保证 `-c Experimental` 仍能构建（0 error）。
+      # 第 9 条：实验构建配置。`acr/src/AEAssist.ACR.BardAI/Experimental/`（plan 层）整目录删除，
+      # 配置本身保留，这一步保证两个 sln 的 `-c Experimental` 仍能构建（0 error）。
       #
-      # **必须放在最后**：ACR 落点是 Output/ACR/AEAssist.ACR.BardAI/，与 -c 无关；
+      # **必须放在最后**：ACR 落点是 Output/ACR/BardAI/，与 -c 无关；
       # 先跑 Experimental 会把 Release 包覆盖成实验版，后面的测试与性能门禁就读错产物。
       - name: Build experimental configuration
         shell: powershell
-        run: dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
+        run: |
+          dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build acr/AEAssist.ACR.sln -c Experimental -p:Platform=x64
 
       # benchmark 红了也要留下报告——那正是要看它的时刻。
       - name: Upload benchmark report

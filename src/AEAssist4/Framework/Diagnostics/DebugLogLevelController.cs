@@ -11,7 +11,7 @@ namespace AEAssist4.Framework.Diagnostics;
 // 这一条**单向**路径（`App.cs:59-60`），不镜像的话：在端点上开了 Debug、重启插件、级别被那条单向路径
 // 之外的东西悄悄改回编译默认——用户看到的是"我明明开了，重启之后又没了"，而且没有任何日志解释。
 [Service(typeof(IDebugLogLevelController))]
-internal sealed class DebugLogLevelController(Configuration configuration, IDalamudPluginInterface pluginInterface) : IDebugLogLevelController
+public sealed class DebugLogLevelController(Configuration configuration, IDalamudPluginInterface pluginInterface) : IDebugLogLevelController
 {
     // 返回的是 `LogLevel` 枚举名（`Debug` / `Info` / `Warning` / `Error`），不是 Serilog 的
     // `Information`——两端用同一套名字，读的人不必在两套词之间翻译。

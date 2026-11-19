@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Platforms>x64</Platforms>
+    <OutputPath>$(AcrToolsOutputDir)Timeline.Validator\</OutputPath>
+  </PropertyGroup>
+
+  <!-- 时间轴的数据面与查询面在宿主的 Contracts 工程里（单仓形态用 ProjectReference）。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
+  </ItemGroup>
+</Project>

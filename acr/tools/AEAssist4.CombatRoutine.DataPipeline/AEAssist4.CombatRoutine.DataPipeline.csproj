@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Platforms>x64</Platforms>
+    <OutputPath>$(AcrToolsOutputDir)DataPipeline\</OutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="profiles\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- boss 轴与机制 profile 是宿主树的数据夹具，不作为程序集引用：
+         数据管道只认 JSON，不认世界。 -->
+    <Content Include="$(HostFixturesDir)Schedules\*.json">
+      <Link>host-fixtures\Schedules\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="$(HostFixturesDir)Profiles\*.json">
+      <Link>host-fixtures\Profiles\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- 数据管道只允许 BCL：不得引用 AEAssist4 / AEAssist4.Simulation / AEAssist.ACR.BardAI。
+       facts 与共识轴若用"我们自己的世界"当证据就是循环论证。
+       边界由 acr/test/AEAssist4.CombatRoutine.Fidelity 的程序集引用断言钉住。 -->
+</Project>

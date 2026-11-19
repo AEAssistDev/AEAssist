@@ -10,8 +10,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
-    <!-- 职业事实与规划内核来自宿主共享的 AI dll，世界与包读同一份类型。 -->
-    <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Ai\AEAssist4.CombatRoutine.Ai.csproj" />
+    <!-- 职业事实随宿主发布：世界与包读同一份类型。规划内核不在这里。 -->
+    <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj" />
   </ItemGroup>
 
   <!-- 只为实现 IGameObject/ICharacter/IBattleChara 一族接口（对象层），不读 Dalamud 的任何实现：

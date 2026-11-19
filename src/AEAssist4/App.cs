@@ -89,7 +89,7 @@ public static class App
     //
     // 抽成独立方法是为了能直接断言"排除生效且只排除它、顺序不变"——`App` 是静态门面，
     // 为测试把它 Initialize 起来会污染全局状态（订阅 `IFramework.Update`、装 `CoreLogger`）。
-    internal static IFrameworkUpdate[] CollectUpdates(
+    public static IFrameworkUpdate[] CollectUpdates(
         IEnumerable<IFrameworkUpdate> updates,
         IEnumerable<IFrameworkUpdateSuppression> suppressions)
     {

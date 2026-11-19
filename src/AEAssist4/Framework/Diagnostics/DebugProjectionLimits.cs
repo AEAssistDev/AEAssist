@@ -5,7 +5,7 @@ namespace AEAssist4.Framework.Diagnostics;
 // 封顶是必需而不是洁癖：这份投影在**框架线程**上建，花的是帧预算；而调试端点最可能被
 // "已经出问题"的系统调用——那时集合本来就异常大（几十个 aura、几百条执行历史），没有上限
 // 的话一次查询就能把一帧拖长。
-internal sealed record DebugProjectionLimits(
+public sealed record DebugProjectionLimits(
     // 允许的最大嵌套层数。section 根对象是第 0 层。
     int MaxDepth,
     // 单个集合最多保留的元素数。

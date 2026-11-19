@@ -1,0 +1,44 @@
+schema: spec-driven
+
+context: |
+  AEAssist.ACR 是 AEAssist4 的 ACR 半边：诗人与机工 AI 包、通用规划内核、离线训练/评估工具与保真门禁。
+  它最终会独立成仓，因此这里只描述 ACR 自己的架构；宿主事实在单仓里经 `ProjectReference` 进入，抽仓后改为对宿主编译产物的引用。
+
+  ## 架构
+  - 本半边的可执行单元是 `AEAssist.ACR.sln`，位于仓库根 `acr/`；宿主 `AEAssist4.sln` 在上一级。
+  - 规划内核 `src/AEAssist4.CombatRoutine.Ai/`（`Planning/`）随包发布，包运行期由宿主的 `PackageAssemblyLoadContext` 按 `AEAssist4` 前缀共享。
+  - 两个包 `src/AEAssist.ACR.BardAI/` 与 `src/AEAssist.ACR.MachinistAI/` 只认宿主公共面：`AEAssist4.CombatRoutine.Contracts`、`AEAssist4.CombatRoutine.JobFacts`（职业事实由宿主 codegen 生成），以 `ProjectReference` + `Private=false` 引用（抽仓后换成同名 DLL），不引用宿主其它源码。
+  - 训练与评估在 `tools/`：`AEAssist4.CombatRoutine.Training` 提供通用训练宿主与保真测量，`AEAssist4.BardAI.Trainer` 提供诗人场景、KPI 与 CLI，`AEAssist4.CombatRoutine.DataPipeline` 是纯 BCL 的外部数据管道，`AEAssist4.Timeline.Validator` 是时间轴离线校验。
+  - 训练世界 `SimulatedCombatWorld` 来自宿主 `AEAssist4.Simulation`（单仓里是 `ProjectReference`，抽仓后是 DLL），本半边不引用宿主 `test/` 源码。
+  - 测试：`test/AEAssist4.CombatRoutine.AcrTests`（场景、内核、生命周期、UI 接线）、`test/AEAssist4.CombatRoutine.Fidelity`（逐事件保真与数据边界）、`test/AEAssist4.CombatRoutine.Benchmarks`（每帧分配基准）。
+
+  ## 宿主边界（不可协商）
+  - 抽仓形态：ACR 以 `<Reference HintPath>` 指向宿主编译产物；单仓形态统一用 `ProjectReference`，不得混用。
+  - ACR 的 csproj 不得出现宿主 DLL 的 `<HintPath>`（单仓形态统一 `ProjectReference`），也不得引用 `src/AEAssist4/` 的其它源码——由 `acr/test/AEAssist4.CombatRoutine.Fidelity/AiSharedBoundaryTests.cs` 遍历断言。
+  - 职业事实与规划内核分属两半：`BardJobFacts`/`MachinistJobFacts`/`Generated/Facts.g.cs` 在宿主的 `JobFacts` 程序集，`Planning/` 在本半边。
+
+  ## 文档分层
+  - `openspec/specs/` 只描述**系统该怎样表现**，一律能写成 WHEN/THEN。
+  - `AGENTS.md` 只放在重要目录，描述目录结构与本地约定，不复述行为契约。
+  - `docs/` 只放现行参考（ACR 架构、策略、契约、发布基线、性能），不设按日期的归档目录。
+  - 变更过程与设计史留在 git 历史。
+
+  ## 语言与风格
+  - 仓库文档、注释、提交信息用中文。
+  - 注释里的技术名词拿不准就保留英文原词（lane / epoch / generation / attempt / ledger 等）。
+  - 字符串字面量不得含中文（AEAS0001 强制），所有中文文案走 i18n。
+
+rules:
+  specs:
+    - 只描述可验收的行为，必须能写成 WHEN/THEN 形式。
+    - 结构性落位属于实现外貌，不要写进 specs：某文件必须叫什么名字、某类必须拆成几个文件、某集合必须有多少条目。这些归各目录 AGENTS.md 或 docs/。
+    - 点名公开契约类型**不算**实现外貌——包入口、ABI 类型名、作者可见的枚举与结构是契约本身，该保留。
+    - 发现存量 spec 夹带实现外貌时单独开一次变更清理，不要在与文档无关的变更里顺手改——那会静默改动权威规范。
+  proposal:
+    - 用中文写。
+    - 必须包含 Non-goals 一节。
+  design:
+    - 用中文写。
+    - 涉及代码位置的主张附 `文件:行号` 出处。
+  tasks:
+    - 每个任务必须可独立验收，给出验收命令。

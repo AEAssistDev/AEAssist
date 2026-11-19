@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using AEAssist4.CombatRoutine.Ai;
+using AEAssist4.CombatRoutine.JobFacts;
 
 namespace AEAssist4.Simulation;
 

@@ -20,12 +20,12 @@ namespace AEAssist4.Simulator.DalamudMock;
 // 它不实现焦点管理、窗口位置/尺寸持久化、`DrawConditions`、ATK 事件抑制这些 Dalamud 内建行为：
 // 模拟器里没有那些输入（没有 ATK、没有 Dalamud 的服务上下文），编一份只会在"看起来对"与
 // "真的对"之间造假。缺什么就在这份注释里说清楚，别让它看起来像"应该和真机一样"。
-internal sealed class MockWindowHost : IWindowHost
+public sealed class MockWindowHost : IWindowHost
 {
     private readonly List<Window> _windows = [];
 
     /// <summary>注册进来的窗口（注册顺序）。测试靠它断言"生产窗口是从同一条路径注册的"。</summary>
-    internal IReadOnlyList<Window> Windows => _windows;
+    public IReadOnlyList<Window> Windows => _windows;
 
     public void Add(Window window) => _windows.Add(window);
 

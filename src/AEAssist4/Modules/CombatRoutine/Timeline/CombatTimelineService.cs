@@ -16,5 +16,5 @@ public sealed class CombatTimelineService
     public TimelineSchedule? Current { get; private set; }
 
     /// <summary>发布一份新快照（换轴、加载失败、换 rotation 时都可以写 null）。</summary>
-    internal void Set(TimelineSchedule? schedule) => Current = schedule;
+    public void Set(TimelineSchedule? schedule) => Current = schedule;
 }

@@ -23,7 +23,7 @@ public interface ICombatRoutineService
 }
 
 // 调度服务反向调用的宿主接口（设置当前 rotation）。
-internal interface ICombatRoutineHost
+public interface ICombatRoutineHost
 {
     /// <summary>设置当前生效的 rotation（可为 null 表示清空）。</summary>
     void SetCurrentRotation(LoadedRotation? rotation);

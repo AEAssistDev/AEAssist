@@ -4,7 +4,7 @@ namespace AEAssist4.Framework.MemApi;
 /// 一个复唱组在某一帧的读数快照：这个组里最后一次触发它的动作 id，以及资源条已攒量（秒）。
 /// 只放判"这个组刚被重新触发过吗"所需的两个字段——其余读数与这件事无关。
 /// </summary>
-internal readonly record struct RecastGroupSnapshot(uint ActionId, float Elapsed);
+public readonly record struct RecastGroupSnapshot(uint ActionId, float Elapsed);
 
 /// <summary>
 /// 从"复唱组读数快照的前后差异"里判断这一帧是哪个动作被重新触发了。
@@ -17,7 +17,7 @@ internal readonly record struct RecastGroupSnapshot(uint ActionId, float Elapsed
 /// 关死、把 plan 卡在同一步、把整帧停掉（这是真机故障的根因）。
 /// 抽成纯函数是为了让这条判据能被直接驱动：它只吃两份快照，不碰 FFXIVClientStructs。
 /// </remarks>
-internal static class RecastAdvanceDetector
+public static class RecastAdvanceDetector
 {
     /// <summary>复唱组的组数上限（`ActionManager` 那张定长表的长度）。</summary>
     public const int GroupCapacity = 80;
@@ -96,7 +96,7 @@ internal static class RecastAdvanceDetector
 /// 若只在序号推进的那一帧换基线，当"同一动作连续两发且中间没有别的动作"时，基线会停留在上一发刚把资源条归零的一侧，
 /// 导致无法通过资源条回退识别再次触发；每帧更新基线才能保证对比到动作落地前的高位读数。
 /// </remarks>
-internal sealed class RecastGroupBaseline
+public sealed class RecastGroupBaseline
 {
     private readonly RecastGroupSnapshot[] _previous = new RecastGroupSnapshot[RecastAdvanceDetector.GroupCapacity];
     private bool _seeded;

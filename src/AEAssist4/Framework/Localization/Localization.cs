@@ -9,7 +9,7 @@ namespace AEAssist4.Framework.Localization;
 
 // i18n 本地化服务实现。
 [Service(typeof(ILocalization))]
-internal sealed class LocalizationService : ILocalization, IDisposable
+public sealed class LocalizationService : ILocalization, IDisposable
 {
     private readonly IDalamudHost _host;
     private readonly FrameworkDispatcher _dispatcher;

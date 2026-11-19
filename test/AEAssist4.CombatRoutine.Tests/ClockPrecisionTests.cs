@@ -36,14 +36,16 @@ public sealed class ClockPrecisionTests
 
     // 微秒读数与毫秒读数必须同源：微秒除以一千不早于毫秒。
     //
-    // 允许"早于"是给实现留的余量（毫秒读数是另一次取样），但不允许反过来差出一个数量级——
-    // 那说明两个读数来自不同的表。
+    // 两个读数各是独立的一次取样，先后次序由这里决定：**先读毫秒，再读微秒**。
+    // 反过来的次序会在负载下变红——读数之间停顿 2ms 时，微秒仍停在 44µs 而毫秒已经进位到 2，
+    // 那不是两个时基分歧，只是取样窗口里被调度走了。按单调计时器的方向读，停顿只会让微秒更大，
+    // 断言因而只可能因为"两个读数确实来自不同的表"而失败。
     [Fact]
     public void MicrosecondsAndMillisecondsShareOneTimebase()
     {
         IClock clock = new Clock();
-        var micros = clock.ElapsedMicroseconds;
         var millis = clock.ElapsedMs;
+        var micros = clock.ElapsedMicroseconds;
 
         Assert.True(micros >= 0, $"ElapsedMicroseconds must never be negative, got {micros}.");
         Assert.True(

@@ -8,7 +8,7 @@ namespace AEAssist4.Framework.Diagnostics;
 // **写不进去绝不能挡住服务。** 目录只读、磁盘满、路径不存在，都只意味着"发现文件不存在"，
 // 端点照常回答——一个为了"方便"而存在的文件不该有能力把一个能用的调试通道关掉。所以这里
 // 全部吞异常、只留一条 Warning。
-internal static class DebugRpcDiscoveryFile
+public static class DebugRpcDiscoveryFile
 {
     private const string FileName = "debug-rpc.json";
 

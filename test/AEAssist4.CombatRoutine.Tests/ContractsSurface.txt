@@ -925,6 +925,24 @@ class AEAssist4.CombatRoutine.Contracts.FrameQuery
   method System.Single? HitboxDistanceYalms(in AEAssist4.CombatRoutine.Contracts.EntitySnapshot first, in AEAssist4.CombatRoutine.Contracts.EntitySnapshot second)
   method System.Single? HitboxDistanceYalms(in AEAssist4.CombatRoutine.Contracts.PlayerSnapshot player, in AEAssist4.CombatRoutine.Contracts.EntitySnapshot entity)
   method System.Single? HitboxDistanceYalms(in AEAssist4.CombatRoutine.Contracts.PlayerSnapshot player, in AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot member)
+class AEAssist4.CombatRoutine.Contracts.FrozenRotation
+  ctor(System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ResolverRegistration> resolvers, System.Collections.Generic.Dictionary<System.String, AEAssist4.CombatRoutine.Contracts.ResolverCallback> resolverHandlers, AEAssist4.CombatRoutine.Contracts.RotationUi ui, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PlanDefinition> plans, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.Command> commands, System.Collections.Generic.Dictionary<System.String, AEAssist4.CombatRoutine.Contracts.NamedCommandCallback> commandHandlers, AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback onEnter, AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback onExit, AEAssist4.CombatRoutine.Contracts.LifecycleUpdateCallback onUpdate, AEAssist4.CombatRoutine.Contracts.ExecutionEventCallback events, System.Action dispose, AEAssist4.CombatRoutine.Contracts.ActionCatalog catalog, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ICustomUiTab> customUiTabs, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration> facts)
+  method System.Void ClearDelegates()
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalog ActionCatalog { get; }
+  property AEAssist4.CombatRoutine.Contracts.AoeTargetingCallback AoeTargeting { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ExecutionEventCallback Events { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback Enter { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback Exit { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.LifecycleUpdateCallback Update { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.RotationUi Ui { get; }
+  property System.Action Dispose { get; set; }
+  property System.Collections.Generic.Dictionary<System.String, AEAssist4.CombatRoutine.Contracts.NamedCommandCallback> CommandHandlers { get; }
+  property System.Collections.Generic.Dictionary<System.String, AEAssist4.CombatRoutine.Contracts.ResolverCallback> ResolverHandlers { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.Command> Commands { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ICustomUiTab> CustomUiTabs { get; set; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.PlanDefinition> Plans { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.ResolverRegistration> Resolvers { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration> Facts { get; }
 class AEAssist4.CombatRoutine.Contracts.Geometry
   method AEAssist4.CombatRoutine.Contracts.EntitySnapshot[] StableHits(System.ReadOnlySpan<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> entities, System.Func<AEAssist4.CombatRoutine.Contracts.EntitySnapshot, System.Boolean> membership)
   method System.Boolean IsFinite(System.Numerics.Vector3 value)
@@ -1812,6 +1830,7 @@ struct AEAssist4.CombatRoutine.Contracts.ResolverResult
   property AEAssist4.CombatRoutine.Contracts.ResolverResult StopForFrame { get; }
   property AEAssist4.CombatRoutine.Contracts.ResolverResult StopLane { get; }
 class AEAssist4.CombatRoutine.Contracts.Rotation
+  method AEAssist4.CombatRoutine.Contracts.FrozenRotation Freeze()
   method AEAssist4.CombatRoutine.Contracts.Rotation ActionCatalog(AEAssist4.CombatRoutine.Contracts.ActionCatalog catalog)
   method AEAssist4.CombatRoutine.Contracts.Rotation AoeTargeting(AEAssist4.CombatRoutine.Contracts.AoeTargetingCallback callback)
   method AEAssist4.CombatRoutine.Contracts.Rotation Command(AEAssist4.CombatRoutine.Contracts.NamedCommandCallback handler)
@@ -1827,6 +1846,7 @@ class AEAssist4.CombatRoutine.Contracts.Rotation
   method AEAssist4.CombatRoutine.Contracts.Rotation Resolver(AEAssist4.CombatRoutine.Contracts.ResolverLane lane, AEAssist4.CombatRoutine.Contracts.ResolverCallback handler)
   method AEAssist4.CombatRoutine.Contracts.Rotation Resolver(AEAssist4.CombatRoutine.Contracts.ResolverLane lane, System.String name, AEAssist4.CombatRoutine.Contracts.ResolverCallback handler)
   method AEAssist4.CombatRoutine.Contracts.Rotation Ui(AEAssist4.CombatRoutine.Contracts.RotationUi ui)
+  method System.Void ClearDelegates()
 struct AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration
   ctor(System.String Name, AEAssist4.CombatRoutine.Contracts.RotationFactKind Kind)
   method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration other)

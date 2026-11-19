@@ -3,6 +3,10 @@
   <PropertyGroup>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <!-- 仓库根与共享目录：宿主与 acr/ 子树都从这一份取，避免每处再拼相对路径。 -->
+    <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
+    <ArtifactsDir>$(RepoRoot)artifacts\</ArtifactsDir>
+    <OutputRoot>$(RepoRoot)Output\</OutputRoot>
     <!-- XIVLauncherCN 的 dev DLL 目录：仓库里所有 HintPath 的唯一来源。
          托管 runner 上要换路径只需覆盖这一个属性（CI 仍用自建 runner，见 gate.yml）。 -->
     <DalamudDevPath>$(AppData)\XIVLauncherCN\addon\Hooks\dev</DalamudDevPath>
