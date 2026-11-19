@@ -107,8 +107,10 @@ internal static class ScenarioEvalCommand
             return PairedScenarioCommand.Execute(paired, sets, copies, sources, profile, windowMs, stepMs, threads);
 
         var overallStamp = ScenarioTiming.Stamp();
-        // 计时器是全局累加器（不是每副本一份），并行下会互相踩：并行时只留墙钟与 GC，阶段表按串行口径给。
-        PumpTiming.Enabled = ScenarioTiming.Enabled && threads == 1;
+        // 计时器改成"每线程一份 + 全局加锁汇总"之后，并行下阶段表记的是各副本 CPU 之和（不是墙钟），
+        // 所以并行也照样开计时，只是报告里多一行说明（share 的分母仍是墙钟，会超过 100%）。
+        PumpTiming.Enabled = ScenarioTiming.Enabled;
+        ScenarioTiming.SummedAcrossThreads = threads > 1;
         if (threads > 1)
             Console.WriteLine($"scenario threads={threads}");
         var summaries = new List<ScenarioSetSummary>();
