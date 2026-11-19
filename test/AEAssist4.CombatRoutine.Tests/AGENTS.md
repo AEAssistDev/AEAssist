@@ -27,6 +27,7 @@ ProjectReference：Contracts、Core、ImGuiEx、HostTestKit、Simulator、Simula
 1. `xUnit1051` / `xUnit1031` / `xUnit2013` / `xUnit2029` 在本工程是编译错误。
 2. 无头进程没有 ImGui context：真 ImGui 调用是进程级访问违例；判据只落在纯函数、纯数据、订阅表与 IL 上。
 3. `[Collection("CoreLogger Dalamud sink")]` 里的类不能并行：`RotationUiTests`、`OverlayHotkeyInvocationTests`、`DebugRpcEndToEndTests`、`DebugRpcSettingsTests`、`WorldProbeBardLinesTests`——都碰进程级日志双写目标，撞上就是假红。碰 `SetDalamudLog` 的测试必须进这个 collection。
+3b. `[Collection(JobPackRegistryCollection.Name)]`（`Contracts/JobPackRegistryCollection.cs`，`DisableParallelization = true`）里的类与世界其它测试**串行**：`JobPackCatalogTests`、`JobPackRegistryTests`、`JobGaugeMappingTests`。它们读写进程级 `JobPackRegistry`；`JobPackCatalogTests` 会把 HostTestKit 里所有 `IJobPack`（含占 Bard 的 `GaugeBoundsJobPack`）注册进去，与 `JobGaugeMappingTests` 的 21 职业遍历并行时"Bard 归谁"取决于赛跑。碰注册表的测试请进这个集合。
 4. `--no-build` 有两个输出目录（`bin/x64/Release/`、`bin/Release/`）：加 `-p:Platform=x64`，否则读到上一份 DLL。
 5. "作者能读到的事实"两侧都落测试：Contracts 侧钉读不到（`null`/`false`），Core 侧钉真实判决。
 6. Snapshot 测试源必须报不支持的分区，不虚构宿主事实（`TryCopy*` false 且 `count = 0`）；字段取值照原样发布，不把内容上界写成判定。
@@ -67,13 +68,14 @@ test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.e
 
 ### 重生成契约面基线
 
-`ContractsSurfaceTests` 在契约面变更后重写 `ContractsSurface.txt`：
+`ContractsSurfaceTests` 在契约面变更后重写 `ContractsSurface.txt`（`AEAssist4.CombatRoutine.Contracts`），`JobPackContractsSurfaceTests` 重写 `JobPackContractsSurface.txt`（`AEAssist4.JobPack.Contracts`）：
 
 ```powershell
 dotnet run --project test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 -- -explicit only -method '*RegeneratingTheBaselineWritesTheSameContent*'
+dotnet run --project test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 -- -explicit only -method '*RegeneratingTheJobPackBaselineWritesTheSameContent*'
 ```
 
-改了 Contracts/Core 公开表面、`FrozenRotation` 集合、`CombatScheduler` 最终时刻语义或 DI 注册之后，整套都要跑。
+两份基线都是普通运行的**只读**断言：正常跑测试不会碰它们，只有上面两条 `-explicit` 会重写。改了 Contracts/Core 公开表面、`FrozenRotation` 集合、`CombatScheduler` 最终时刻语义或 DI 注册之后，整套都要跑；改了 `JobPack.Contracts` 的公开签名，还要同批改两个职业包与 `test/AEAssist4.HostTestKit/TestJobPack.cs`。
 
 ## 同级工程
 

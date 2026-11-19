@@ -1,10 +1,15 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using System.Reflection;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
 // Package 会话、回调注册表、可回收 ALC 与 catalog 冻结行为的测试。
+//
+// 归 `JobPackLoadingCollection`：会经 `JobPackCatalog` 把真包装进进程级 `JobPackRegistry`，
+// 与并行的重放测试共用那份静态；串行执行的理由写在集合定义上。
+[Collection(JobPackLoadingCollection.Name)]
 public sealed class PackageSessionTests
 {
     [Fact]
@@ -51,6 +56,50 @@ public sealed class PackageSessionTests
         finally
         {
             context.Unload();
+        }
+    }
+
+    // 同一个职业包在进程里只能有一份程序集：`JobPackCatalog` 按字节流装进宿主 ALC 之后，
+    // 入口包的 ALC 必须复用那一份，不能按路径再从包目录装第二份——否则同一进程会有两份
+    // 量谱模型/事实表静态，而且包目录的 dll 会被句柄锁住（ACR 下次构建写不进去，
+    // 测试里同进程反复铺包也会撞 `being used by another process`）。这条同时钉两件事：
+    // ①入口 ALC 解析出的 `BardAI.jobpack` 就是 catalog 那份实例；②包目录的 dll 没有句柄，
+    // 在 ALC 还活着的时候就能独占打开。
+    [Fact]
+    public void EntryContextReusesTheCatalogJobPackAssemblyAndKeepsTheDllUnlocked()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "AEAssist4.JobPackLock", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var warnings = new List<string>();
+        try
+        {
+            TestPackage.FromAi().InstallInto(root, "BardAI");
+            AEAssist4.Framework.JobPackCatalog.RegisterFromDirectory(root, warnings.Add);
+            Assert.Empty(warnings);
+
+            var pack = JobPackRegistry.For(JobId.Bard);
+            Assert.NotNull(pack);
+            var packPath = Path.Combine(root, "BardAI", "BardAI.jobpack.dll");
+
+            var context = new PackageAssemblyLoadContext(
+                Path.Combine(root, "BardAI", "BardAI.dll"),
+                PackageSessionKey.Create("jobpack-shared"));
+            try
+            {
+                var resolved = context.ResolveManagedAssembly(new AssemblyName("BardAI.jobpack"));
+                Assert.Same(pack.GetType().Assembly, resolved);
+
+                using var handle = new FileStream(packPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                Assert.True(handle.Length > 0);
+            }
+            finally
+            {
+                context.Unload();
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 
@@ -328,13 +377,10 @@ public sealed class PackageSessionTests
 
                 var target = Path.Combine(destination, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                // 入口程序集由宿主按字节流读（`RotationManager` 不锁文件），但包内其余依赖是
-                // `PackageAssemblyLoadContext.Load` 的 `LoadFromAssemblyPath` 载入的，句柄要等
-                // ALC 回收才释放。同一进程里反复铺同一份包（一个测试类跑上百个用例）时，
-                // 内容没变就没有覆写的必要——照写会撞上 "being used by another process"。
-                if (File.Exists(target) && SameContent(source, target))
-                    continue;
-
+                // 无条件覆写：装载后的包 dll 不持有文件句柄——`<目录名>.jobpack.dll` 由宿主按字节流
+                // 读进 Core ALC（`JobPackCatalog.LoadPack`）并登记进共享表，入口 ALC 复用的是同一份，
+                // 不走 `LoadFromAssemblyPath`；入口程序集本身也不锁。同进程反复铺同一份包因此不会撞上
+                // "being used by another process"（`PackageSessionTests` 里有一条测试专门钉这个前提）。
                 File.Copy(source, target, true);
             }
         }
@@ -352,16 +398,6 @@ public sealed class PackageSessionTests
             var destination = Path.Combine(acrRootDirectory, folder);
             Directory.CreateDirectory(destination);
             File.Copy(EntryAssemblyPath, Path.Combine(destination, folder + Path.GetExtension(AssemblyName)), true);
-        }
-
-        private static bool SameContent(string left, string right)
-        {
-            var leftInfo = new FileInfo(left);
-            var rightInfo = new FileInfo(right);
-            if (leftInfo.Length != rightInfo.Length)
-                return false;
-
-            return File.ReadAllBytes(left).AsSpan().SequenceEqual(File.ReadAllBytes(right));
         }
 
         private static string FindRepositoryRoot()

@@ -4,8 +4,12 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack;
 
-// 探针行的共享格式层：宿主 `WorldProbeLines` 与职业包 tracker 都用这一份，保证同一种读数在
-// 宿主与包里拼出**逐字相同**的 `WORLD` 行。
+// `WORLD` 行的**职业中立**格式原语：行首、字段分隔、三态布尔、状态/动作/量谱种类的写法。
+// 宿主 `WorldProbeLines` 与职业包 tracker 都用这一份，保证同一种读数在宿主与包里拼出逐字相同的行。
+//
+// 职业专属的字段名不在这里：包在自己的 tracker 里追加（诗人是 `BardProbeTracker` + `BardProbeLines`）。
+// P4 之前职业行的字段拼装也住在这个文件里，等于让 ABI 认识某一个职业；搬走之后契约只剩"怎么分隔"，
+// 不再有"哪个职业有哪些字段"。
 //
 // 为什么不各写一份：这些行是分析脚本的输入，两处各写一份时只要有一处 token 拼错（多一个空格、
 // 少一个 `:`），脚本就会把真机与模拟器的同一事实读成两列。**改 token 名等于改分析脚本**。
@@ -86,7 +90,10 @@ public static class JobProbeLines
             .Append(" | closed=").Append(window.ClosedForCycle ? '1' : '0');
     }
 
-    /// <summary>量谱：目前只有诗人那一份有内容，其余职业只报种类（`JobGaugePayload` 一帧至多一个槽位）。</summary>
+    /// <summary>
+    /// 量谱：只写种类（`JobGaugePayload` 一帧至多一个槽位）。职业专属字段由包 tracker 自己在
+    /// `gauge=<Kind>` 后追加（诗人见 `BardProbeTracker.EmitGauge`），ABI 里只留通用原语。
+    /// </summary>
     public static void AppendGauge(StringBuilder builder, in JobGaugePayload? payload)
     {
         if (payload is not { } gauge)
@@ -96,73 +103,6 @@ public static class JobProbeLines
         }
 
         builder.Append(" | gauge=").Append(gauge.Kind);
-        if (gauge.Bard is { } bard)
-        {
-            builder.Append(":song=").Append(bard.ActiveSong)
-                .Append(",last=").Append(bard.LastSong)
-                .Append(",remain=").Append(bard.SongRemainingMs)
-                .Append(",soul=").Append(bard.SoulVoice)
-                .Append(",rep=").Append(bard.Repertoire)
-                .Append(",codas=").Append(bard.Coda1).Append('/').Append(bard.Coda2).Append('/').Append(bard.Coda3);
-        }
-    }
-
-    /// <summary>
-    /// `songProc.source` 的**相关性标签**：自上帧以来用了九天连箭 = `ea`；用了别的**非 GCD** 动作 = `trait`；
-    /// 其余 = `natural`。GCD 本身不产生诗心（它只加灵魂之声），所以 GCD 不让这个标签变成 `trait`。
-    /// </summary>
-    public static string SongProcSource(bool empyrealArrowSinceLastFrame, bool nonGcdUseSinceLastFrame) =>
-        empyrealArrowSinceLastFrame ? "ea" : nonGcdUseSinceLastFrame ? "trait" : "natural";
-
-    /// <summary>
-    /// `link.soulSource`：同帧诗心 +1 = `proc`；同帧有 GCD = `gcd`；其余 = `trait`。
-    /// </summary>
-    public static string SoulSource(bool repertoireChanged, bool gcdUseSinceLastFrame) =>
-        repertoireChanged ? "proc" : gcdUseSinceLastFrame ? "gcd" : "trait";
-
-    /// <summary>一次诗心判定的前后读数。`checkIndex` 从**这首歌唱起**算 1，切歌归零。</summary>
-    public static void AppendSongProc(
-        StringBuilder builder,
-        long songElapsedMs,
-        int checkIndex,
-        byte repBefore,
-        byte repAfter,
-        byte soulBefore,
-        byte soulAfter,
-        string source)
-    {
-        Field(builder, "songElapsed", songElapsedMs);
-        Field(builder, "checkIndex", checkIndex);
-        Field(builder, "repBefore", repBefore);
-        Field(builder, "repAfter", repAfter);
-        Field(builder, "soulBefore", soulBefore);
-        Field(builder, "soulAfter", soulAfter);
-        Field(builder, "source", source);
-    }
-
-    /// <summary>军神加护（Army's Muse）的读数。`museStacks`/`remainMs` 帧上没有，写 `-`。</summary>
-    public static void AppendMuse(
-        StringBuilder builder,
-        byte repertoire,
-        long? museStacks,
-        long? remainMs,
-        long? gcdDurationMs,
-        string sourceSong,
-        long songRemainMs)
-    {
-        Field(builder, "rep", repertoire);
-        Field(builder, "museStacks", museStacks);
-        Field(builder, "remainMs", remainMs);
-        Field(builder, "gcdDurationMs", gcdDurationMs);
-        Field(builder, "sourceSong", sourceSong);
-        Field(builder, "songRemain", songRemainMs);
-    }
-
-    /// <summary>`link` 的灵魂之声增量与来源（见 <see cref="SoulSource"/>）。</summary>
-    public static void AppendLinkSoul(StringBuilder builder, int soulDelta, string soulSource)
-    {
-        Field(builder, "soulDelta", soulDelta);
-        Field(builder, "soulSource", soulSource);
     }
 
     /// <summary>一个拥有者的状态列表：`id:剩余毫秒:层数:来源`。</summary>

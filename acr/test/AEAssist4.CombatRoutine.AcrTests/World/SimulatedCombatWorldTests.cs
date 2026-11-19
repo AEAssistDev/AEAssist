@@ -1594,7 +1594,7 @@ public sealed class SimulatedCombatWorldTests
                         ResolvedActionTarget.ForObjectId(target)).Succeeded);
                 }
 
-                var song = world.ActiveSong;
+                var song = world.ReadActiveSong();
                 gaugeReadings.Add(new GaugeReading(song, world.SoulVoice, world.Repertoire));
 
                 for (var index = 0; index < BardActionTable.BardDefaults.Count; index++)

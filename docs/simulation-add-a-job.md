@@ -83,8 +83,14 @@ csproj 里两条属性决定宿主认不认得出它：`AssemblyName` 必须是 
 `Job` 与 `GaugeKind` 是注册表的两个键；`FactsHash` 是事实内容的指纹。包实例是单例，**不许有可变字段**——
 跨帧状态只能放 `JobGaugeModel` 或 `IJobProbeTracker`。
 
-`WORLD` 行的职业段由 tracker 写，格式层是契约里的 `JobProbeLines`（`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:14`）：
-拿 `JobProbeLines.Begin(...)` 起行，再用它的 `Field` / `AppendGauge` / `AppendSongProc` 这些方法拼 token。
+`WORLD` 行的骨架来自契约里的 `JobProbeLines`（`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:18`）：
+拿 `JobProbeLines.Begin(...)` 起行，再用它的 `Field` / `Tri` / `AppendGauge` 这些**职业中立原语**拼字段。
+**不要自己发明分隔符或行首**；但职业专属的字段名、行内顺序、来源标签**归你的包**（诗人在
+`acr/src/AEAssist4.JobPack.Bard/BardProbeLines.cs` 与 `BardProbeTracker.EmitGauge`，可以作为样板）——
+契约里不放任何职业字段名。
+`gauge` 行是**两段式**：宿主在首帧与 `JobGaugeKind` 变化时先写 `gauge=<Kind>`（职业中立，没有包也写），
+tracker 要报职业专属读数就在同一行后面自己追加 `:字段=值`（诗人的 `BardProbeTracker.EmitGauge` 是样板）；
+既然宿主已经写了这一行，tracker 就**不要**再发第二条 `gauge`。`JobProbeLines.AppendGauge` 只写种类。
 **不要自己拼字符串**：token 表是 `docs/world-probe.md` 里那张，也是训练器与外部脚本的输入格式。
 
 ## 5. 事实从哪来

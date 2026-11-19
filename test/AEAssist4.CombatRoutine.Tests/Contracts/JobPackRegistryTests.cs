@@ -9,6 +9,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 职业包注册表的替换语义：热重载要重扫包，靠的就是"同 JobId 后注册的胜出"。
 // 这里的包用 `HostTestKit` 的合成实现，只钉注册表与目录扫描这两层，不碰真实职业内容。
+// 归 `JobPackRegistryCollection`：写的是进程级注册表，与 `JobGaugeMappingTests` 的按职业遍历并行会赛跑。
+[Collection(JobPackRegistryCollection.Name)]
 public sealed class JobPackRegistryTests
 {
     // 合成包：只换身份（Job / GaugeKind / Id），世界与读数面都取 HostTestKit 的最小实现。

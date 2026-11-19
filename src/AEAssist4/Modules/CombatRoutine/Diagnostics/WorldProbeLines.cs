@@ -240,55 +240,6 @@ public static class WorldProbeLines
         JobProbeLines.AppendGauge(builder, payload);
 
     /// <summary>
-    /// `songProc.source` 的**相关性标签**：自上帧以来用了九天连箭 = `ea`；用了别的**非 GCD** 动作 = `trait`；
-    /// 其余 = `natural`。GCD 本身不产生诗心（它只加灵魂之声），所以 GCD 不让这个标签变成 `trait`。
-    /// 探针看不到游戏内部"为什么加了一层诗心"，这里只写同帧发生了什么。
-    /// </summary>
-    public static string SongProcSource(bool empyrealArrowSinceLastFrame, bool nonGcdUseSinceLastFrame) =>
-        JobProbeLines.SongProcSource(empyrealArrowSinceLastFrame, nonGcdUseSinceLastFrame);
-
-    /// <summary>
-    /// `link.soulSource`：同帧诗心 +1 = `proc`；同帧有 GCD = `gcd`；其余 = `trait`。
-    /// 真机上"灵魂之声 +5 到底跟判定还是跟 GCD"就靠这一列分辨。
-    /// </summary>
-    public static string SoulSource(bool repertoireChanged, bool gcdUseSinceLastFrame) =>
-        JobProbeLines.SoulSource(repertoireChanged, gcdUseSinceLastFrame);
-
-    /// <summary>
-    /// 一次诗心判定的前后读数。`checkIndex` 从**这首歌唱起**算 1，切歌归零；`songElapsed` 是探针第一次
-    /// 看到这首歌到现在的毫秒数（不是游戏给的剩余，探针算不了真机上的绝对起点）。
-    /// </summary>
-    public static void AppendSongProc(
-        StringBuilder builder,
-        long songElapsedMs,
-        int checkIndex,
-        byte repBefore,
-        byte repAfter,
-        byte soulBefore,
-        byte soulAfter,
-        string source) =>
-        JobProbeLines.AppendSongProc(builder, songElapsedMs, checkIndex, repBefore, repAfter, soulBefore, soulAfter, source);
-
-    /// <summary>
-    /// 军神加护（Army's Muse）的读数。**`museStacks`/`remainMs` 今天帧上没有**：模拟器把 Muse 层数
-    /// 存在 `BardGaugeModel` 内部，切歌那一刻诗心会归零，所以窗口里的 `rep` 不是 Muse 层数。
-    /// 两个未知字段写 `-`；`gcdDurationMs` 才是反推加速曲线的那一列，`rep` 是当前歌的诗心。
-    /// </summary>
-    public static void AppendMuse(
-        StringBuilder builder,
-        byte repertoire,
-        long? museStacks,
-        long? remainMs,
-        long? gcdDurationMs,
-        string sourceSong,
-        long songRemainMs) =>
-        JobProbeLines.AppendMuse(builder, repertoire, museStacks, remainMs, gcdDurationMs, sourceSong, songRemainMs);
-
-    /// <summary>`link` 的灵魂之声增量与来源（见 <see cref="SoulSource"/>）。</summary>
-    public static void AppendLinkSoul(StringBuilder builder, int soulDelta, string soulSource) =>
-        JobProbeLines.AppendLinkSoul(builder, soulDelta, soulSource);
-
-    /// <summary>
     /// 一个拥有者的状态列表：`id:剩余毫秒:层数:来源`，来源 `s` = 自己施加、`o` = 他人、`-` = 未知。
     /// 能不能驱散不在这里——它随状态 id 固定，帧里已有，重复一遍只会让行更长。
     /// </summary>

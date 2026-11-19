@@ -39,6 +39,9 @@ public sealed class FrameworkModuleBoundaryTests
         (
             "src/AEAssist4/Framework/Windows/RotationOverlayRenderer.cs",
             "浮层渲染器：会话身份 PackageSessionKey（AEAssist4.CombatRoutine）与作者面接口 IRotationUiService/IRotationUiSession（.Ui）都在模块侧"),
+        (
+            "src/AEAssist4/Framework/JobPack/JobPackCatalog.cs",
+            "职业包目录扫描器：把宿主按字节流装载的包程序集登记进入口 ALC 的共享表（PackageAssemblyLoadContext.AddHostAssembly），入口包才会复用它、包目录 dll 才不锁；共享表定义在模块侧"),
     ];
 
     // `using AEAssist4.CombatRoutine…;`。`.Contracts` 必须排除（独立的契约程序集）。

@@ -122,11 +122,8 @@ public sealed partial class SimulatedCombatWorld
         SimulatedConditionKind.LacksStatus => $"身上没有状态 {condition.StatusId}",
         SimulatedConditionKind.OwnsStatusOrGaugeAtLeast => $"身上有状态 {condition.StatusId} 或量谱 {condition.Field.Name} 不低于 {condition.Value}",
         SimulatedConditionKind.GaugeAtLeast => $"量谱 {condition.Field.Name} 不低于 {condition.Value}",
-        // 活动歌那个字段的取值域就是 `BardSong`，报枚举名比报数字可读（"活动歌是 WanderersMinuet"
-        // 比"活动歌等于 3"更像一句话）。这不是世界认识诗人：取值域由字段的身份决定，
-        // 别的职业的字段照这个形状给它自己的取值域加一条格式化即可。
-        SimulatedConditionKind.GaugeEquals when condition.Field.Id == SimulatedGaugeFieldId.ActiveSong =>
-            $"活动歌是 {(BardSong)condition.Value}",
+        // 不在这里强转任何职业枚举：字段名取 `SimulatedGaugeField.Name`（"活动歌""灵魂之声"…），
+        // 数值就是载荷里的整数。职业侧想在日志里看到枚举名，由它自己的格式化负责。
         SimulatedConditionKind.GaugeEquals => $"量谱 {condition.Field.Name} 等于 {condition.Value}",
         SimulatedConditionKind.GaugeNotEquals => $"量谱 {condition.Field.Name} 不等于 {condition.Value}",
         _ => condition.Kind.ToString(),

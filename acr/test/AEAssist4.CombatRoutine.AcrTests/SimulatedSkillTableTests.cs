@@ -345,8 +345,11 @@ public class SimulatedSkillTableTests
     }
 
     // 失败原因要指名是哪一条前提（design.md 的可读性要求）：只报笼统的"不就绪"分不出
-    // "前提挡的"与"复唱没走完"，而这两件事的处置完全不同。渲染一律带载荷——歌名、状态 id、阈值都要在场，
-    // 只打一个数字或者只打一个下标，看的人还得回去翻声明。
+    // "前提挡的"与"复唱没走完"，而这两件事的处置完全不同。渲染一律带载荷——状态 id、阈值、
+    // 量谱字段的**数值**都要在场，只打一个数字或者只打一个下标，看的人还得回去翻声明。
+    //
+    // 量谱字段故意只报数值、不报职业枚举的名字：`SimulatedCombatWorld` 是宿主侧，不认识
+    // `BardSong` 这类职业枚举（活动歌的语义归诗人包）。这里钉的是"值在场"，名字留给包的诊断行。
     [Fact]
     public void PreconditionFailureNamesItsOperand()
     {
@@ -357,7 +360,7 @@ public class SimulatedSkillTableTests
         world.SetGauge(NoSong);
 
         Assert.False(world.TryUseAction(7404, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(1)).Succeeded);
-        Assert.Contains("ArmysPaeon", world.LastFailureReason);
+        Assert.Contains("活动歌 等于 2", world.LastFailureReason);
 
         Assert.False(world.TryUseAction(7409, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(1)).Succeeded);
         Assert.Contains("3861", world.LastFailureReason);

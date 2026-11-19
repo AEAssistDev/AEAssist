@@ -117,11 +117,14 @@ public sealed class RotationManager : IDisposable
     public void ReloadAll()
     {
         Directory.CreateDirectory(AcrRootDirectory);
-        ReloadAll(Directory.EnumerateDirectories(AcrRootDirectory));
-        // 入口 dll 与包 dll 是两条装载链：只重载入口、不重扫包，就会留下"新入口 + 旧包"的错配
-        // （事实哈希对不上、量谱字段名与 `jobGauge` 字段按旧契约解析）。包扫描失败只告警，
-        // 不改变这一次重载的结果——`ReloadAll` 的语义是"入口全都换新"，包缺席由帧侧降级承担。
+        // 入口 dll 与包 dll 是两条装载链，且**包必须先就位**：入口 ALC 的 `Load` 靠
+        // `PackageAssemblyLoadContext` 的共享表复用宿主装的那一份包程序集（见
+        // `JobPackCatalog.RegisterFromDirectory`）。顺序反了，入口会在包目录里按路径再装一份、
+        // 锁住 dll，同进程出现两份事实表/量谱模型静态，本次热重载也拿不到新包字节。
+        // 包扫描失败只告警，不改变这一次重载的结果——`ReloadAll` 的语义是"入口全都换新"，
+        // 包缺席由帧侧降级承担。
         AEAssist4.Framework.JobPackCatalog.Refresh(AcrRootDirectory, message => CoreLogger.Warning(message));
+        ReloadAll(Directory.EnumerateDirectories(AcrRootDirectory));
     }
 
     // 全量重载：全局先断后建。
@@ -154,6 +157,11 @@ public sealed class RotationManager : IDisposable
     public void Reload(string folderName)
     {
         if (string.IsNullOrWhiteSpace(folderName)) return;
+        // 单目录重载同样走"入口 + 包"两条链：只换入口、不重扫包会留下"新入口 + 旧包"的错配；
+        // 而且入口 ALC 拿不到共享表里的那一份，就会在包目录里按路径再装一份并锁住 dll。
+        // 全根重扫（而不是只扫这个目录）是 `JobPackCatalog` 的既有语义：包按 `JobId` last-wins，
+        // 重扫其余目录只是重复登记同一份字节，不会丢包。
+        AEAssist4.Framework.JobPackCatalog.Refresh(AcrRootDirectory, message => CoreLogger.Warning(message));
         // 关旧之前先把身份记下来：ReloadFolder 第一段就会把 _currentRotation 清空。
         var preferred = _currentRotation?.Identity;
         var loaded = ReloadFolder(Path.Combine(AcrRootDirectory, folderName));

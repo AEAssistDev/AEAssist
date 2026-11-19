@@ -9,6 +9,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 职业量谱分发相关测试。
+//
+// 归 `JobPackRegistryCollection`：本类按职业遍历全部量谱种类，读数取决于进程级注册表里有谁；
+// 与 `JobPackCatalogTests`（会把 HostTestKit 里的 `GaugeBoundsJobPack` 注册到 Bard）并行就会赛跑。
+[Collection(JobPackRegistryCollection.Name)]
 public sealed class JobGaugeMappingTests
 {
     // 诗人/机工的量谱由职业包回答，宿主不再为这两个职业保留分支。宿主测试不引用 `acr/`，

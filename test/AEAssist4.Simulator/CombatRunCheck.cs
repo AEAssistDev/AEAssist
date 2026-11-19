@@ -253,8 +253,13 @@ public sealed class CombatRunCheck
         // 起手先验前置：缺包 / 没选中 rotation / catalog 的 key 与技能表对不上，这三件事都会让整场
         // 推演安静地跑成 0 提交，而那时的失败消息指向的是"世界坏了"。早点把它们分开报。
         RequirePreconditions();
-        _lastSong = _world.ActiveSong;
+        _lastSong = ReadActiveSong();
     }
+
+    // 活动歌读数：世界只提供中立的量谱字段读口，`BardSong` 这层解释留在这一侧——
+    // `SimulatedCombatWorld` 不再有职业专属的 `ActiveSong` 属性。
+    private BardSong ReadActiveSong() =>
+        _world.TryReadGaugeField(SimulatedGaugeFieldId.ActiveSong, out var value) ? (BardSong)value : BardSong.None;
 
 
 
@@ -391,7 +396,7 @@ public sealed class CombatRunCheck
         if (_world.Repertoire > _peakRepertoire)
             _peakRepertoire = _world.Repertoire;
 
-        var song = _world.ActiveSong;
+        var song = ReadActiveSong();
         if (song != _lastSong)
         {
             if (song != BardSong.None)
@@ -619,7 +624,7 @@ public sealed class CombatRunCheck
         Require(_elapsedMs >= RunLengthMs, $"没跑满 {RunLengthMs}ms 模拟时间。{actual}");
         Require(gcdKinds > 0, $"GCD lane 一个动作都没成功提交过。{actual}");
         Require(ogcdKinds > 0, $"oGCD lane 一个动作都没成功提交过。{actual}");
-        Require(_songSwitches >= 1, $"歌一次都没切换过（`ActiveSong` 从未出现第二个非空取值）。{actual}");
+        Require(_songSwitches >= 1, $"歌一次都没切换过（量谱活动歌字段从未出现第二个非空取值）。{actual}");
         Require(_peakSoulVoice >= SoulVoiceThreshold,
             $"灵魂之声从未到过循环读的阈值 {SoulVoiceThreshold}（量谱没被动作推起来？）。{actual}");
         Require(_peakRepertoire > 0, $"诗心从未到过非零。{actual}");

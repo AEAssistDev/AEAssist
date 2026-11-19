@@ -17,6 +17,7 @@
 | `BardGaugeEffects.cs` | 量谱效果与规则表的组装 |
 | `BardJobFacts.cs` | 手写事实入口：把 `GeneratedFacts` 转成世界与包要用的形状 |
 | `BardProbeTracker.cs` | `WORLD` 行的诗人段（`gauge`/`songProc`/`muse`/`link` 等），每个探针一只 |
+| `BardProbeLines.cs` | 诗人专属行的 token（`songProc`/`muse`/`link` 的字段名与 `songProc.source`、`link.soulSource` 标签）；ABI 只留职业中立骨架 |
 | `NoopProbeTracker.cs` | 不需要诗人段时的空 tracker |
 | `Generated/Facts.g.cs` | **生成物，不许手改**：由 `tools/AEAssist4.JobFacts.Codegen` 从 `facts.json` 写出 |
 
@@ -24,7 +25,7 @@
 
 1. **不引宿主实现**：csproj 只许 `Private=false` 引 `AEAssist4.CombatRoutine.Contracts` 与 `AEAssist4.JobPack.Contracts`；不许引 `src/AEAssist4`、`test/AEAssist4.Simulation`、Dalamud。
 2. **不许可变字段**：包、`BardJobWorld`、`BardJobClient` 都是单例，跨帧状态只能进 `BardGaugeModel`（每个世界一份）或 `BardProbeTracker`（每个探针一份）。在包上缓存“上一次的读数”会让多个世界/探针互相污染。
-3. **不许自己拼 `WORLD` 行**：前缀、字段分隔、三态布尔、量谱字段名都走 `JobProbeLines`；自己拼一次，训练脚本的解析就少一类数据。
+3. **不许自己发明 `WORLD` 行的骨架**：行首、字段分隔、三态布尔走 ABI 的 `JobProbeLines`；诗人段的 token（`songProc`/`muse`/`link` 的字段名与 `songProc.source`、`link.soulSource` 标签）**只能**写在 `BardProbeLines.cs`——它们是本包的格式，不再进契约。输出必须与旧实现逐字一致：`WorldProbeBardLinesTests` 与训练脚本都按这些 token 解析。
 4. **不许手改 `Generated/Facts.g.cs`**：事实来自 `facts.json`，改完要重新生成并让 `FactsHash` 跟着变；门禁里 codegen 的 `--verify` 会逐行对。
 5. **不许让宿主认识诗人**：所有诗人专属的读法（钳位字段名、时间轴字段名、调试面板键）都在本包回答，宿主只递 `IJobGaugeSource` 与 `JobGaugePayload`。
 

@@ -3,7 +3,7 @@
 模拟环境（`test/AEAssist4.Simulation`）里的复唱、动画锁、射程、充能、量谱、状态与目标几何都来自一份手写模型。
 模型与真机不一致时，模拟器会给出真机上不成立的结论，而**这类偏差不会被任何测试自动抓到**（测试全跑在模拟环境里）。
 世界探针把真机上**ACR 实际看到的那一帧**按固定字段写进主日志，模拟器与真机的差异因此可以逐字段比对。
-实现是 `WorldProbe`（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:41`）；行的字段名与格式在契约程序集的 `JobProbeLines`，职业专属段由各职业包的 tracker 填。
+实现是 `WorldProbe`（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:41`）；行的骨架与通用字段在契约程序集的 `JobProbeLines`（行首、`Field`/`Tri`、只写种类的 `AppendGauge`），职业专属段的字段名归各职业包（诗人：`acr/src/AEAssist4.JobPack.Bard/BardProbeLines.cs`）。
 
 ## 怎么开、去哪儿拿
 
@@ -73,7 +73,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 | `lock` | 动画锁由非 0 回到 0 | 这一段的 `peak/spanMs` 与首尾 GCD，用来判"这一发有没有把 GCD 推后" |
 | `flags` | 遭遇/门控/区域变化 | `inCombat/boss/mission/deep/pvp/highEnd/lvlSync/weather/between/occupied/countdown` |
 | `status` | 玩家或目标的状态集合变化（含剩余秒数跨秒） | `id:剩余:Param:来源`；来源 `s`=自己、`o`=他人。**`Param` 不是统一的"层数"**：多数可叠状态它是层数，DoT 状态里是每跳威力（真机 1200/1201 显示 40） |
-| `gauge` | 量谱形状变化 | 种类加细节：`gauge=Bard:song=…,last=…,remain=…,soul=…,rep=…,codas=a/b/c`；其余职业只报种类（`gauge=Machinist`），因为一帧的 `JobGaugePayload` 只有一个槽位（`JobProbeLines.cs:90`） |
+| `gauge` | 量谱形状变化：**首帧**或 `JobGaugeKind` 变了 | 两种写法，看这一职业有没有专属 tracker。① 宿主那一行（所有职业都有，包缺席时也有）：只报种类，`gauge=Machinist`、`gauge=Bard`，因为一帧的 `JobGaugePayload` 只有一个槽位（`JobProbeLines.cs:97`）。② 诗人：同一行由 `BardProbeTracker.EmitGauge` 在种类之后追加细节，`gauge=Bard:song=…,last=…,remain=…,soul=…,rep=…,codas=a/b/c`。同一帧只会有一行：tracker 写了宿主就不再补（`WorldProbe.cs:631` 的 `EmitGaugeKindLine` 先看 `_trackerEmittedGauge`） |
 | `songProc` | 诗心层数**上升**（一次判定）时 | `songElapsed`（探针第一次看到这首歌到现在）、`checkIndex`（这首歌唱起第几次，切歌归零）、`repBefore/repAfter`、`soulBefore/soulAfter`、`source=ea\|trait\|natural`。用来回答"一首歌 14 还是 15 次判定" |
 | `muse` | GCD 总时长变化（一层加速上/下）、歌或诗心变化时 | `rep`（**当前歌**的诗心）、`museStacks`（当前恒 `-`）、`remainMs`（当前恒 `-`）、`gcdDurationMs`、`sourceSong`、`songRemain`。用它反推加速曲线，**不要**把 `rep` 当 Muse 层数（切歌后诗心归零） |
 | `link` | 量谱变化（歌/诗心/**灵魂之声**改变）时，跟在同一次量谱变化的 `gauge` 之后（中间可能夹 `songProc`/`muse`） | 与变化同帧的 `rep/repDelta/song/songRemain/soul/soulDelta/soulSource`，加上**所有多充能动作**（`charges=键:充能/上限:剩余/总时长`）与当前目标的状态（最多 8 条，超出写 `,...`）。用来把"诗心 +1 → 碎心箭复唱 −7.5s"这类联动对齐到同一时间戳；`soulSource=proc\|gcd\|trait` 用来分辨灵魂之声 +5 跟判定还是跟 GCD |
@@ -129,9 +129,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 
 ## 改字段之前
 
-字段名与格式只有一处定义：契约程序集里的 `JobProbeLines`（`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:14`，前缀在 `:20`）。宿主的 `WorldProbeLines` 只是一层转发（`Begin` 在 `WorldProbeLines.cs:27`），行由 `WorldProbe` 攒；职业专属的那几行由包自己写：
+字段名与格式分两层：**职业中立的骨架**在契约程序集里的 `JobProbeLines`（`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:18`，行首在 `:24`：`Begin`/`Field`/三态布尔/`AppendStatuses`/`AppendActionState`/`AppendCharges`/只写种类的 `AppendGauge`）；**职业段的字段名归包**。宿主的 `WorldProbeLines` 只是转发骨架（`Begin` 在 `WorldProbeLines.cs:27`），行由 `WorldProbe` 攒：
 
-- 诗人：`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:52`
+- 诗人的行与字段：`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:53`（`songProc`/`muse`/`link` 的 token 在 `acr/src/AEAssist4.JobPack.Bard/BardProbeLines.cs`）
 - 机工：`acr/src/AEAssist4.JobPack.Machinist/MachinistProbeTracker.cs:18`
+
+`gauge` 行是**两段拼起来的**，改它要同时看两边：种类那一段归宿主（`WorldProbe.EmitGaugeKindLine`，`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:631`，只写 `gauge=<Kind>`），诗人的字段段归 `BardProbeTracker.EmitGauge`（`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:141`）。契约里的 `JobProbeLines.AppendGauge` 只负责前者——它不认识任何职业字段。
 
 **改 token 名等于改 `tools/probe-report.ps1` 的解析与本文件的表**，三处一起改；只改一处的结果是报表安静地少一类数据。

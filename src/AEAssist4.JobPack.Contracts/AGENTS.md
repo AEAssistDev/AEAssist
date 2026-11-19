@@ -1,8 +1,8 @@
 # JobPack Contracts — 宿主与职业包的 ABI
 
-独立 ABI 程序集（`net10.0-windows`，命名空间 `AEAssist4.JobPack`）：职业包对宿主暴露的全部类型都在这里——三个接口（`IJobPack` / `IJobWorld` / `IJobClient`）、量谱来源 `IJobGaugeSource`、诊断面 `IJobProbeTracker` 一族、`WORLD` 行的格式层 `JobProbeLines`、注册表 `JobPackRegistry`，以及从模拟世界搬过来的纯世界数据模型。
+独立 ABI 程序集（`net10.0-windows`，命名空间 `AEAssist4.JobPack`）：职业包对宿主暴露的全部类型都在这里——三个接口（`IJobPack` / `IJobWorld` / `IJobClient`）、量谱来源 `IJobGaugeSource`、诊断面 `IJobProbeTracker` 一族、`WORLD` 行的职业中立骨架 `JobProbeLines`、注册表 `JobPackRegistry`，以及从模拟世界搬过来的纯世界数据模型。
 
-不引用 Core、不引用 `test/AEAssist4.Simulation`、不碰 Dalamud：csproj 的两个 `ProjectReference` 只有 `AEAssist4.CombatRoutine.Contracts` 与 AEAS 分析器。契约里**没有版本号、没有公开面快照**（`ContractsSurface.txt` 只钉 `AEAssist4.CombatRoutine.Contracts`），兼容性靠共享源码与编译期；改签名等于改 ABI，同批要改两个职业包与 `test/AEAssist4.HostTestKit/TestJobPack.cs`。
+不引用 Core、不引用 `test/AEAssist4.Simulation`、不碰 Dalamud：csproj 的两个 `ProjectReference` 只有 `AEAssist4.CombatRoutine.Contracts` 与 AEAS 分析器。契约里**没有版本号**；兼容性靠共享源码与编译期，外加一份公开面快照 `test/AEAssist4.CombatRoutine.Tests/JobPackContractsSurface.txt`（`JobPackContractsSurfaceTests` 钉住，重生成命令见 `test/AEAssist4.CombatRoutine.Tests/AGENTS.md`）。改签名等于改 ABI，同批要改两个职业包、这份快照与 `test/AEAssist4.HostTestKit/TestJobPack.cs`。
 
 逐成员语义见 `docs/contracts/job-pack-v1.md`；加职业的步骤见 `docs/simulation-add-a-job.md`。
 
@@ -10,8 +10,8 @@
 
 包的身份与取用：
 
-- `JobPackContracts.cs` — `IJobPack`：`Id`、`Job`、`GaugeKind`、`FactsHash`、`World`、`Client` 六个成员。
-- `JobPackRegistry.cs` — `JobPackRegistry`：静态注册表，`Register` 是 last-wins，`For(JobId)` / `ForGauge(JobGaugeKind)` / `All`，`Clear` 只给测试。
+- `JobPackContracts.cs` — `IJobPack`：`Id`、`Job`、`GaugeKind`、`FactsHash`、`World`、`Client` 六个成员。`Id` 的唯一读者是 `JobPackCatalog` 的成功日志（`loaded <Id> (<文件>)`），供排查"目录里是哪个包"。
+- `JobPackRegistry.cs` — `JobPackRegistry`：静态注册表，`Register` 是 last-wins，`For(JobId)` / `ForGauge(JobGaugeKind)`，`Clear` 只给测试。枚举全部已注册包不是 ABI 的一部分（`All` 没有消费者，已删）：要列包就从磁盘目录或日志走。
 
 世界侧：
 
@@ -24,7 +24,7 @@
 - `IJobClient.cs` — `IJobClient`、`JobGaugeBound`、`JobStatsDebugField`。
 - `IJobGaugeSource.cs` — `IJobGaugeSource`：21 个 typed 量谱读数，宿主实现为 `IMemApiJobGauge`。
 - `IJobProbeTracker.cs` — `IJobProbeTracker`、`IJobProbeSink`、`JobProbeTrigger`、`JobProbeContext`。
-- `JobProbeLines.cs` — `JobProbeLines`：`WORLD` 行的唯一格式层，宿主与包共用。
+- `JobProbeLines.cs` — `JobProbeLines`：`WORLD` 行的**职业中立骨架**（行首、`Field`/`Tri`/`Window`、`AppendStatuses`/`AppendActionState`/`AppendCharges`、只写种类的 `AppendGauge`）。宿主与包共用它拼骨架；职业段的字段名归包（诗人 `song/last/remain/soul/rep/codas` 在 `BardProbeTracker.EmitGauge`，`songProc`/`muse`/`link` 的 token 在 `acr/src/AEAssist4.JobPack.Bard/BardProbeLines.cs`）。这里**不许出现职业字段名**。
 
 纯世界数据模型：
 
@@ -47,7 +47,7 @@
 
 1. **只放契约类型**：任何 `Dalamud` / FFXIVClientStructs / Core 类型都不许出现在公开签名里。`IJobGaugeSource` 的注释写着"只放契约类型、不带 `HasPet` 这类宿主私有读数"。
 2. **无状态**：这里只有类型定义；`JobPackRegistry` 是唯一允许有可变静态字段的类型，且只有 `JobPackCatalog` 与测试写它。
-3. **`JobProbeLines` 是唯一格式层**：宿主与职业包都不许自己拼 `WORLD` 行；改 token 等于改训练脚本与 `docs/world-probe.md` 的表。
+3. **`JobProbeLines` 只放职业中立的骨架原语**：行首、`Field`/`Tri`/`Window`、`AppendStatuses`/`AppendActionState`/`AppendCharges`、只写种类的 `AppendGauge`。职业段的 token（字段名、顺序、来源标签）归包——诗人在 `acr/src/AEAssist4.JobPack.Bard/BardProbeLines.cs`（`songProc`/`muse`/`link`）与 `BardProbeTracker.EmitGauge`（`gauge` 字段段）。**这个文件里不许出现任何职业字段名**（`song`/`rep`/`codas`/`soul` 等）；加一条职业诊断行不需要改 ABI。改骨架 token 等于改训练脚本与 `docs/world-probe.md` 的表。
 4. **`Simulated*` 前缀表示"世界数据"**，不是"只在测试里用"：宿主的 `test/AEAssist4.Simulation` 与 ACR 的职业包都引用这些类型，所以它们必须留在这里，不能搬回测试工程。
 5. 文件是 file-scoped namespace，一个文件一个类型（成族的纯值/枚举可同文件）。
 

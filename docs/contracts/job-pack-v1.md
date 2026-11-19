@@ -1,6 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答"职业内容外部化之后，宿主与职业包之间那份 ABI 长什么样"——包放在哪、宿主怎么装载、`IJobPack` / `IJobWorld` / `IJobClient` 的每个成员谁在消费、哪些状态不许跨帧、哪一步失败时宿主退到什么程度。读者是写职业包的人、改宿主职业接缝的人、排查"包在目录里但量谱/诊断行为空"的人。不回答诗人与机工的具体数值与选招策略（见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md) 与 `acr/docs/ai-acr/`），也不回答 ACR 包的作者面、回调协议与规划内核（见 `docs/contracts/planner-v1.md`、`src/AEAssist4.CombatRoutine.Contracts/AGENTS.md`）。
 
-> 状态：**P3 冻结**。P0–P2 已经把两个职业的世界数据、量谱、事实与诊断行搬进职业包，宿主不再认识具体职业；本文件是那条边界在 P3 的现状快照，不是对未来的承诺。改 `IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource` 的签名等于改 ABI：同一次改动必须带上两个包、`test/AEAssist4.HostTestKit/TestJobPack.cs` 与本文。
+> 状态：**P3 冻结，P4 修订**。P0–P2 已经把两个职业的世界数据、量谱、事实与诊断行搬进职业包，宿主不再认识具体职业；P4 修掉独立审查报的阻断项（包程序集在进程里两份且 dll 被锁、单目录热重载不重扫包、非诗人 `gauge` 行消失、`test/AEAssist4.Simulation` 写死诗人、ABI 面没有快照），并把诗人专属的 `WORLD` 行 token 从 ABI 搬回包里的 `BardProbeLines`，再给 `JobPack.Contracts` 补了公开面基线。本文件是那条边界在 P4 的现状快照，不是对未来的承诺。改 `IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource` 的签名等于改 ABI：同一次改动必须带上两个包、`test/AEAssist4.HostTestKit/TestJobPack.cs`、`test/AEAssist4.CombatRoutine.Tests/JobPackContractsSurface.txt` 与本文。
 
 # 落点与身份
 
@@ -20,7 +20,7 @@ Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的
 - **不能改成短名**（`BardAI.dll`、`jobpack.dll`）：宿主扫描时按 `<目录名> + 后缀` 在目录里找，短名要么命中入口程序集、要么在别的包目录里撞名，症状是"包静默漏装"——扫描器不报错，只是找不到。
 - **不能合并进入口 dll**：入口是 ACR 的装载单元，热重载会整目录换掉它；职业内容一旦绑在入口里，"只换内容不换入口"和"只换入口不换内容"都不可能。而且宿主在不装载入口的场合也要用包：模拟器只装职业包不装 ACR 包（`test/AEAssist4.Simulator/Program.cs:12`），量谱映射在框架层按 `JobId` 查注册表。单 DLL 与类型身份分叉的教训见 [planner-v1.md](planner-v1.md) 的「落点与身份」：跨包引用会让可回收 ALC 里的类型身份分叉，所以包只以 `Private=false` 引用宿主工程，运行期复用宿主那一份契约程序集。
 
-宿主的装载动作只有两处：启动时一次（`src/AEAssist4/CoreEntry.cs:47`），以及每次 `RotationManager.ReloadAll` 成功后的一次重扫（`src/AEAssist4/Modules/CombatRoutine/Rotation/RotationManager.cs:124` 调 `JobPackCatalog.Refresh`）。扫描规则写在 `JobPackCatalog.RegisterFromDirectory`（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs:34`）：逐个直接子目录、大小写不敏感地找那个文件名、按字节流读进 `IJobPack` 所在的 ALC（`JobPackCatalog.cs:128`）、实例化每个实现 `IJobPack` 的非抽象类型、交给 `JobPackRegistry.Register`。
+宿主的装载动作有三处：启动时一次（`src/AEAssist4/CoreEntry.cs:47`）、每次 `RotationManager.ReloadAll`（`src/AEAssist4/Modules/CombatRoutine/Rotation/RotationManager.cs:126` 在重建会话**之前**调 `JobPackCatalog.Refresh`），以及 UI 那个"重载这一个包"按钮走的 `RotationManager.Reload(folderName)`（同文件 `:164` 也先刷包——只换入口不重扫包会留下"新入口 + 旧包"的错配）。扫描规则写在 `JobPackCatalog.RegisterFromDirectory`（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs:34`）：逐个直接子目录、大小写不敏感地找那个文件名、按字节流读进 `IJobPack` 所在的 ALC（`JobPackCatalog.cs:135` 的 `LoadPack`，用 `LoadFromStream`，**不锁 dll**——ACR 下一次构建要能覆写它）、实例化每个实现 `IJobPack` 的非抽象类型、交给 `JobPackRegistry.Register`。装完立刻把程序集登记进入口 ALC 的共享表（`JobPackCatalog.cs:61` 调 `PackageAssemblyLoadContext.AddHostAssembly`）：入口包对同名包程序集的引用命中共享表，复用宿主这一份，不会在包目录里再装第二份、也不会把 dll 按路径锁住。成功注册时打一条 `[JobPack] loaded <Id> (<文件>) job=<Job> gauge=<GaugeKind>`（`JobPackCatalog.cs:71`），排查"目录里是哪个包"就看它。
 
 装载器**不认职业**：它不读职业 id、不校验 `Job` 与目录名是否匹配、不调包的任何方法。所以 `IJobPack` 是"按形状认出来"的契约，而不是宿主侧的一张职业表。
 
@@ -30,12 +30,12 @@ Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的
 
 | 成员 | 语义 | 谁读它 |
 |---|---|---|
-| `Id`（`:10`） | 包的自述 id，字符串 | 宿主运行期不读：`JobPackCatalog` 只做 `is IJobPack` 判断，注册表按 `Job`/`GaugeKind` 建索引。它给包作者、日志与排查用 |
-| `Job`（`:13`） | 这个包服务哪个 `JobId` | 注册表主键（`JobPackRegistry.cs:14`），`For(JobId)` 查它（`JobPackRegistry.cs:25`）；`JobGaugeMapping.cs:46` 与 `WorldProbe.cs:601` 按玩家职业取包 |
+| `Id`（`:10`） | 包的自述 id，字符串 | 宿主运行期读一处：`JobPackCatalog` 的成功日志（`loaded <Id> (<文件>)`，`JobPackCatalog.cs:71`）。注册表按 `Job`/`GaugeKind` 建索引，不用它；它给包作者、日志与排查用 |
+| `Job`（`:13`） | 这个包服务哪个 `JobId` | 注册表主键（`JobPackRegistry.cs:14`），`For(JobId)` 查它（`JobPackRegistry.cs:25`）；`JobGaugeMapping.cs:46` 与 `WorldProbe.cs:610` 按玩家职业取包 |
 | `GaugeKind`（`:16`） | 这个包的量谱属于哪个 `JobGaugeKind` | 注册表次键（`JobPackRegistry.cs:14`），`ForGauge` 查它（`JobPackRegistry.cs:34`）；`PlayerStatsDebugStateProvider.cs:51`、`CombatFramePublisher.cs:77`、`TimelineConditionEvaluator.cs:225` 都按帧里的量谱种类查 |
 | `FactsHash`（`:19`） | 职业事实内容的指纹（SHA-256，64 个十六进制字符） | **宿主运行期不校验**。消费者是保真门禁 `acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs:110` 与训练器的机制 profile（`acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileManifest.cs:95` 传入期望哈希，不匹配就抛） |
 | `World`（`:22`） | 世界侧知识：动作表、量谱规则、时间口径 | `test/AEAssist4.Simulation` 的装配方、模拟器场景控制器（见下一节） |
-| `Client`（`:25`） | 真机侧知识：读量谱、钳位上界、探针、时间轴字段、统计面板字段 | 框架层：`JobGaugeMapping.cs:46`、`WorldProbe.cs:613`、`PlayerStatsDebugStateProvider.cs:53`、`TimelineConditionEvaluator.cs:226`、`CombatFramePublisher.cs:348` |
+| `Client`（`:25`） | 真机侧知识：读量谱、钳位上界、探针、时间轴字段、统计面板字段 | 框架层：`JobGaugeMapping.cs:46`、`WorldProbe.cs:622`、`PlayerStatsDebugStateProvider.cs:53`、`TimelineConditionEvaluator.cs:226`、`CombatFramePublisher.cs:348` |
 
 `FactsHash` 的写法有两条既定事实来源：诗人是生成物（`acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs:34` 的常量），机工是手写常量加一个算哈希的静态方法（`acr/src/AEAssist4.JobPack.Machinist/MachinistJobFacts.cs:20` 与 `MachinistJobFacts.cs:175` 的 `ComputeFactsHash()`）。两边都走 SHA-256，工具的用法见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md)。
 
@@ -51,8 +51,8 @@ Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的
 | `GaugeRules`（`:19`） | 状态/事件驱动的量谱累积规则 | 场景整表声明（`BardScenarioController.cs:297`） |
 | `DamageModifiers`（`:22`） / `RateModifiers`（`:25`） | 增伤与速率修正（条件 + 系数） | 同上（`BardScenarioController.cs:298`、`:299`） |
 | `PotencyScalings`（`:28`） / `LinearPotencyScalings`（`:31`） / `HitScalings`（`:34`） | 威力按条件改写、按属性线性缩放、按条件改命中段数 | 同上（`BardScenarioController.cs:300`、`:301`、`:302`） |
-| `CreateGaugeModel`（`:37`） | 造一份本职业的可变量谱模型（每个世界一份） | 世界建默认量谱（`test/AEAssist4.Simulation/SimulatedCombatWorld.Gauge.cs:41`） |
-| `TryReadGaugeField`（`:43`） | 按字段身份读一份载荷里的读数 | 帧发布时的钳位诊断（`src/AEAssist4/Modules/CombatRoutine/Targeting/CombatFramePublisher.cs:356`）与模拟世界的读字段转发（`SimulatedCombatWorld.Gauge.cs:92`） |
+| `CreateGaugeModel`（`:37`） | 造一份本职业的可变量谱模型（每个世界一份） | 世界建默认量谱（`test/AEAssist4.Simulation/SimulatedCombatWorld.Gauge.cs:46`，按**当前玩家的 `JobId`** 查包；无包时为空模型） |
+| `TryReadGaugeField`（`:43`） | 按字段身份读一份载荷里的读数 | 帧发布时的钳位诊断（`src/AEAssist4/Modules/CombatRoutine/Targeting/CombatFramePublisher.cs:356`）与模拟世界的读字段转发（`SimulatedCombatWorld.Gauge.cs:87` 的公开读口；`ActiveSong` 这类职业专属属性不许出现在 Simulation 里） |
 | `ActionsForLevel`（`:46`） | 按等级过滤后的动作表 | 按等级跑的场景（`acr/test/AEAssist4.CombatRoutine.AcrTests/MachinistCombatRunTests.cs:549`） |
 | `TryGetActionId`（`:49`） | 目录 key → 游戏动作 id | `--combat-run` 的动作键解析（`test/AEAssist4.Simulator/CombatRunCheck.cs:138`） |
 
@@ -66,7 +66,7 @@ Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的
 |---|---|---|
 | `TryReadGauge`（`:9`） | 从一个 `IJobGaugeSource`（宿主的 21 个 typed 原始读数）拼出本职业的 `JobGaugePayload` | 量谱映射的第一顺位（`src/AEAssist4/Framework/MemApi/JobGaugeMapping.cs:46`）；返回 `false` 才落到宿主的非包兜底 |
 | `GaugeBounds`（`:12`） | 字段名 → 合理上界（`JobGaugeBound`） | 钳位诊断（`CombatFramePublisher.cs:348`）：读数越过上界只记一条 `GaugeAnomaly` 字段名，不拦帧 |
-| `CreateProbeTracker`（`:15`） | 造一个探针记录器（每个探针一份） | `WorldProbe` 在包或量谱种类变化时换 tracker（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:613`） |
+| `CreateProbeTracker`（`:15`） | 造一个探针记录器（每个探针一份） | `WorldProbe` 在包或量谱种类变化时换 tracker（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:622`） |
 | `TryReadTimelineField`（`:18`） | 按不透明字段名读一个时间轴条件要的 `long` | 时间轴的 `jobGauge` 条件（`src/AEAssist4/Modules/CombatRoutine/Timeline/TimelineConditionEvaluator.cs:226`） |
 | `StatsDebugFields`（`:21`） | 统计面板要展示的字段（key + 从载荷取值的读法） | 玩家统计调试面板（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/PlayerStatsDebugStateProvider.cs:53`） |
 
@@ -78,13 +78,13 @@ Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的
 
 | 落点 | 粒度 | 谁持有 | 例子 |
 |---|---|---|---|
-| `JobGaugeModel`（`src/AEAssist4.JobPack.Contracts/JobGaugeModel.cs:22`） | **每个世界一份**：`CreateGaugeModel` 每次造新的，`Clone` 也被世界在 fork 时用 | 模拟世界（`SimulatedCombatWorld.Gauge.cs:41`）；真机侧宿主不持有模型 | 诗人歌计时、诗心计数、DoT 节拍 |
-| `IJobProbeTracker`（`src/AEAssist4.JobPack.Contracts/IJobProbeTracker.cs:11`） | **每个探针一份**：`CreateProbeTracker` 每个 `WorldProbe` 面各造一份 | 宿主诊断（`WorldProbe.cs:613`） | 诗人调试行里跨帧要保持的上一帧状态 |
+| `JobGaugeModel`（`src/AEAssist4.JobPack.Contracts/JobGaugeModel.cs:22`） | **每个世界一份**：`CreateGaugeModel` 每次造新的，`Clone` 也被世界在 fork 时用 | 模拟世界（`SimulatedCombatWorld.Gauge.cs:46`）；真机侧宿主不持有模型 | 诗人歌计时、诗心计数、DoT 节拍 |
+| `IJobProbeTracker`（`src/AEAssist4.JobPack.Contracts/IJobProbeTracker.cs:11`） | **每个探针一份**：`CreateProbeTracker` 每个 `WorldProbe` 面各造一份 | 宿主诊断（`WorldProbe.cs:622`） | 诗人调试行里跨帧要保持的上一帧状态 |
 
 违反后的症状是可复现的，不是理论风险：
 
 - 状态放进 `World` 或 `Client` → 同一次测试里两个世界（`SimulatedCombatWorld` 的 fork、并行测试各自 `new` 一个世界）互相改对方的量谱，表现为"单跑绿、全量跑红"，且读数取决于测试执行顺序。
-- 状态放进包实例 → ACR 重载后旧包实例被新包覆盖，旧实例上的残留状态与新入口的世界对不上；`WorldProbe` 环探针（`WorldProbe.cs:613` 会按包换 tracker）读到的是上一个职业的残留。
+- 状态放进包实例 → ACR 重载后旧包实例被新包覆盖，旧实例上的残留状态与新入口的世界对不上；`WorldProbe` 环探针（`WorldProbe.cs:622` 会按包换 tracker）读到的是上一个职业的残留。
 - 状态放进 `static` → 进程内所有会话共享，热重载与并行测试一起中招；这一条与 `src/AEAssist4.CombatRoutine.Contracts/AGENTS.md` 的"禁止 `static` 持有宿主服务"同源。
 - 状态放进 `JobGaugeModel` 的 `static` 字段 → 看着像"每世界一份"，实际仍然是全局一份；`Clone` 出来的模型会共享它。世界的隔离断言在 `acr/test/AEAssist4.CombatRoutine.AcrTests/World/SimulatedGaugeEffectTests.cs`。
 
@@ -111,13 +111,18 @@ Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的
 
 ## `WORLD` 行
 
-`WORLD` 行只有**一个格式层**：`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:14`。宿主与职业包都用它拼 token，谁都不许自己拼字符串。
+`WORLD` 行的**骨架只有一份**：`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:18` 里的职业中立原语（行首、`Field`/`Tri`/`Window`、`AppendStatuses`/`AppendActionState`/`AppendCharges`、只写种类的 `AppendGauge`）。宿主与职业包都用它拼骨架，谁都不许自己发明分隔符。职业段的字段名归职业包：诗人的 `songProc`/`muse`/`link` token 在 `acr/src/AEAssist4.JobPack.Bard/BardProbeLines.cs`，`gauge` 字段段在 `BardProbeTracker.EmitGauge`；契约里**不再出现任何诗人字段名**（P4 从 `JobProbeLines` 搬走）。
 
-- 行首由 `JobProbeLines.Begin`（`JobProbeLines.cs:20`）写成 `WORLD <kind> | t=<ms>`；量谱段由 `AppendGauge`（`JobProbeLines.cs:90`）写，诗人口径是 `song/last/remain/soul/rep/codas`，没有量谱时写 `gauge=none`。
-- 职业行由包里的 tracker 写：`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:13`、`acr/src/AEAssist4.JobPack.Machinist/MachinistProbeTracker.cs:14`。宿主 `WorldProbe` 只负责组装上下文、调 `Observe`、把 `Append` 收到的整行交给日志（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:621` 的 sink，`:630` 的 `EmitTrackerLine`）。
+- 行首由 `JobProbeLines.Begin`（`JobProbeLines.cs:24`）写成 `WORLD <kind> | t=<ms>`。
+- `gauge` 行**分两段**，界线是"职业知识归包、种类归宿主"：
+  - 种类那一段归宿主：`JobProbeLines.AppendGauge`（`JobProbeLines.cs:97`）只写 `gauge=<Kind>`（没有载荷时 `gauge=none`），**不认识任何职业字段**。
+  - `WorldProbe` 在**首帧或 `JobGaugeKind` 变化**时用 `WorldProbeLines.Begin`/`AppendGauge`/`Emit` 打一行仅含种类的 `gauge`（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:631` 的 `EmitGaugeKindLine`）。包缺席时也照打——这是 P2 之前的行为，P2 一度把它丢给包 tracker，机工的 `default: return` 让非诗人整行消失。
+  - 职业字段那一段归包：诗人的 `song/last/remain/soul/rep/codas` 由 `BardProbeTracker.EmitGauge`（`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:141`）在种类之后追加。
+  - 同一帧只有一行：tracker 先写了 `gauge` 通道，宿主就不再补（`WorldProbe.cs:640` 看 `_trackerEmittedGauge`，`WorldProbe.cs:659` 由 sink 置位）。诗人因此逐字保持原样，非诗人拿到"首帧 + 每次换种类"各一行。
+- 职业行由包里的 tracker 写：`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:14`、`acr/src/AEAssist4.JobPack.Machinist/MachinistProbeTracker.cs:14`。宿主 `WorldProbe` 只负责组装上下文、调 `Observe`、把 `Append` 收到的整行交给日志（`WorldProbe.cs:664` 的 `EmitTrackerLine`）。
 - **改一个 token 等于改脚本**：`WORLD` 行是训练器与外部脚本的输入格式，token 表是 `docs/world-probe.md` 里那张表。改 `JobProbeLines` 的 token、改 tracker 的字段顺序，同一次改动必须改那张表。
 
-`JobProbeContext`（`src/AEAssist4.JobPack.Contracts/IJobProbeTracker.cs:42`）是宿主给 tracker 的只读快照：`NowMs`（`:45`）、`Gauge`（`:48`）、`HasGauge`（`:51`）、`Frame`（`:54`）、`Trigger`（`:57`）、`Verbose`（`:60`）、`Settings`（`:63`）、`Intent`（`:66`）、`ActualId`（`:69`）、`Success`（`:72`）、`Event`（`:75`）、`AnimationLockMs`（`:78`）。触发点由 `JobProbeTrigger`（`IJobProbeTracker.cs:26`）给出四种：`Frame`（每帧一条）、`Use`（动作提交后）、`Blocked`（被拦）、`Event`（世界事件）；上下文在 `WorldProbe.cs:581` 附近组装。
+`JobProbeContext`（`src/AEAssist4.JobPack.Contracts/IJobProbeTracker.cs:42`）是宿主给 tracker 的只读快照：`NowMs`（`:45`）、`Gauge`（`:48`）、`HasGauge`（`:51`）、`Frame`（`:54`）、`Trigger`（`:57`）、`Verbose`（`:60`）、`Settings`（`:63`）、`Intent`（`:66`）、`ActualId`（`:69`）、`Success`（`:72`）、`Event`（`:75`）、`AnimationLockMs`（`:78`）。触发点由 `JobProbeTrigger`（`IJobProbeTracker.cs:26`）给出四种：`Frame`（每帧一条）、`Use`（动作提交后）、`Blocked`（被拦）、`Event`（世界事件）；上下文在 `WorldProbe.cs:590` 附近组装。
 
 ## 时间轴条件
 
@@ -144,15 +149,17 @@ Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的
 
 | 情形 | 宿主行为 |
 |---|---|
-| ACR 根目录不存在 | 返回 0，告警 `[JobPack] ACR directory not found, no job pack registered: <root>`（`JobPackCatalog.cs:38`），插件照常启动 |
+| ACR 根目录不存在 | 返回 0，告警 `[JobPack] ACR directory not found, no job pack registered: <root>`（`JobPackCatalog.cs:40`），插件照常启动 |
 | 目录里没有 `*.jobpack.dll` | 静默跳过这个目录，返回 0；不告警（这是"这个包只提供入口"的正常形态） |
-| dll 里没有 `IJobPack` 实现 | 告警 `loaded but declares no IJobPack implementation (contract identity mismatch?)`（`JobPackCatalog.cs:72`）——最常见成因是契约程序集跨 ALC 出现两份 |
-| dll 加载或构造抛异常 | 告警 `[JobPack] Failed to load job pack <path>: <类型>: <消息>`（`JobPackCatalog.cs:77`），只让这一个包缺席 |
-| 版本不符（字段改名/字节换了但程序集身份没换） | 重扫时文件戳变了却仍拿回已加载的实例，告警 `changed on disk but <name> is already loaded in this session; restart to pick up the new bytes`（`JobPackCatalog.cs:116`）。**不会静默换成旧字节**，也不会假装新字节生效 |
+| dll 里没有 `IJobPack` 实现 | 告警 `loaded but declares no IJobPack implementation (contract identity mismatch?)`（`JobPackCatalog.cs:79`）——最常见成因是契约程序集跨 ALC 出现两份 |
+| dll 加载或构造抛异常 | 告警 `[JobPack] Failed to load job pack <path>: <类型>: <消息>`（`JobPackCatalog.cs:84`），只让这一个包缺席 |
+| 版本不符（字段改名/字节换了但程序集身份没换） | 重扫时文件戳变了却仍拿回已加载的实例，告警 `changed on disk but <name> is already loaded in this session; restart to pick up the new bytes`（`JobPackCatalog.cs:123`）。**不会静默换成旧字节**，也不会假装新字节生效 |
 | 重扫时同名 `JobId` 已有包 | last-wins 覆盖（`JobPackRegistry.cs:14`），不先清表——清表会留出一段"这个职业没有包"的空窗 |
-| 没有包 | 该职业的 `JobGaugeMapping.TryBuild` 落到宿主兜底；量谱种类在时间轴里判 `Unknown`；`PlayerStatsDebugStateProvider` 没有额外字段；`WorldProbe` 不写职业诊断行；模拟世界里该职业没有动作表与量谱模型 |
+| 没有包 | 该职业的 `JobGaugeMapping.TryBuild` 落到宿主兜底；量谱种类在时间轴里判 `Unknown`；`PlayerStatsDebugStateProvider` 没有额外字段；`WorldProbe` 仍写一行仅含种类的 `gauge`（首帧/换种类，`WorldProbe.cs:631`），不写包 tracker 的那些职业行；模拟世界里该职业没有动作表，量谱模型为空 |
 
 热重载的语义边界要说清：`Refresh` 能处理"包目录增删"和"程序集身份变了"（版本号改了），**换不掉同名同版本的原地重编**——同一个 ALC 里同一程序集身份只装一次，第二次 `LoadFromStream` 返回已加载的那个实例（`test/AEAssist4.CombatRoutine.Tests/Contracts/JobPackCatalogTests.cs` 钉住这条：文件戳变了必须留告警）。要让新字节生效，只能重启会话或改 `AssemblyVersion`。
+
+装载**不留文件句柄**：包 dll 走 `LoadFromStream`，且装完登记进共享表，入口 ALC 不会再用 `LoadFromAssemblyPath` 装第二份。两条测试钉这个前提：`acr/test/AEAssist4.CombatRoutine.AcrTests/Lifecycle/PackageSessionTests.cs` 的 `EntryContextReusesTheCatalogJobPackAssemblyAndKeepsTheDllUnlocked`（装完对包 dll 做 `FileAccess.ReadWrite` + `FileShare.None` 打开，并在入口 ALC 里解析 `BardAI.jobpack` 时拿到宿主那一份实例），以及同一文件的 `TestPackage.InstallInto` 现在**无条件覆写**旧文件（同进程反复铺同一份包不再撞 `being used by another process`）。
 
 # 新增一个职业要改什么
 
@@ -160,7 +167,7 @@ Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的
 
 1. 新建 `acr/src/AEAssist4.JobPack.<Job>/`，`AssemblyName` 写 `<包目录名>.jobpack`、`OutputPath` 落到 `$(AcrOutputDir)<包目录名>\`（照 `acr/src/AEAssist4.JobPack.Bard/AEAssist4.JobPack.Bard.csproj:11` 与 `:12`）。
 2. 实现 `IJobWorld` / `IJobClient` / `IJobPack`，事实来源用 `facts.json` + `tools/AEAssist4.JobFacts.Codegen`（默认输出路径见 `tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:12`）。
-3. 有量谱就实现 `JobGaugeModel` 与 `BardProbeTracker` 那一层的 tracker（照 `BardProbeTracker.cs:13`）。
+3. 有量谱就实现 `JobGaugeModel` 与 `BardProbeTracker` 那一层的 tracker（照 `BardProbeTracker.cs:14`）。
 4. 遍历目录的装载不需要任何注册代码：文件名对了就会被 `JobPackCatalog` 认出来。
 
 **当前仍然要改宿主本体的地方**（诚实清单，别信"零改动"）：
@@ -176,13 +183,45 @@ Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的
 
 # 契约稳定性
 
-`src/AEAssist4.JobPack.Contracts/` **没有 ABI 版本号，也没有公开面快照**：`test/AEAssist4.CombatRoutine.Tests/ContractsSurface.txt` 只钉 `AEAssist4.CombatRoutine.Contracts`，`JobPack.Contracts` 不在快照里。这条与 `src/AEAssist4.CombatRoutine.Contracts/AGENTS.md` 的口径一致——契约不靠版本号，靠三件事：
+`src/AEAssist4.JobPack.Contracts/` **有公开面快照，仍然没有 ABI 版本号**：`test/AEAssist4.CombatRoutine.Tests/JobPackContractsSurface.txt` 是它的反射快照，由 `Contracts/JobPackContractsSurfaceTests.cs` 钉住——与 `ContractsSurface.txt` 钉 `AEAssist4.CombatRoutine.Contracts` 是同一套做法、同一个工程、同一种 `-explicit` 重生成入口（命令写在 `test/AEAssist4.CombatRoutine.Tests/AGENTS.md` 的「重生成契约面基线」）。快照管"公开面有没有变"（类型、成员、签名、常量值），不管语义；语义还是靠下面三件事：
 
 1. **共享源码 + 编译期**：宿主与两个包引用同一个工程，签名对不上就编译不过；包以 `Private=false` 引用，运行期复用宿主那份程序集，类型身份唯一。
-2. **同一份格式层**：`JobProbeLines` 与 `JobProbeContext` 在契约里，宿主与包不可能各自写出两套 token。
+2. **同一份骨架**：`JobProbeLines` 与 `JobProbeContext` 在契约里，宿主与包不可能各自发明一套分隔符与行首；`JobProbeLines` 只放职业中立的原语，职业段（字段名、来源标签、行内顺序）归包——诗人在 `BardProbeLines` + `BardProbeTracker.EmitGauge`。所以"加一条职业诊断行"不需要改 ABI，只有"改行首/改未知值的写法"才要。
 3. **跨包一致性门禁**：`acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs:110` 要求每个包对外的 `FactsHash` 等于它自己事实内容算出来的值；`Contracts/JobPackRegistryTests.cs` 与 `Contracts/JobPackCatalogTests.cs` 钉注册与重扫语义。
 
-代价是明确的：改 `IJobWorld`/`IJobClient` 的成员是**破坏性变更**，没有版本协商，两个包与 `test/AEAssist4.HostTestKit/TestJobPack.cs` 必须同批改。
+代价是明确的：改 `IJobWorld`/`IJobClient` 的成员是**破坏性变更**，没有版本协商，两个包、`test/AEAssist4.HostTestKit/TestJobPack.cs` 与那份快照必须同批改。快照的作用是先把差异摆出来——"只改一边"会在普通测试里立刻红，而不是等到运行期才发现包与宿主对不上。
+
+`JobPackRegistry.All` 已删：全仓（含测试）除定义外零消费者。枚举"注册表里现在有哪些包"不是 ABI 要保证的能力——注册表是 last-wins 的查询索引，不是清单；包在不在看目录与 `[JobPack] loaded` 日志，真要列就从磁盘扫。
+
+# 已知例外
+
+这条边界上还剩四处"宿主或 Simulation 侧仍带具体职业"的地方，都是本轮有意留下的。每处都写了怎么改，不要只留一句"以后再说"。
+
+## `SimulatedPlayer.Default` 的默认职业是诗人（测试便利默认值）
+
+`test/AEAssist4.Simulation/SimulatedCombatWorld.cs:244` 的 `Default` 是 90 级诗人。它是**测试便利默认值**，不是职业包内容：宿主的许多用例直接 `new SimulatedCombatWorld()` 就靠它起手（`Default` 只在 `Reset()` 与 `SetPlayer` 路径上用）。
+
+- 为什么不改：`SimulatedPlayer.Default` 被直接点名 11 处（宿主测试 5、ACR 测试 6），但 `new SimulatedCombatWorld()` 有 115 处（宿主 29、ACR 86）靠它隐式起手——默认玩家换成中立职业，这 100+ 个用例的世界就都没有诗人量谱，凡是读歌/诗心/灵魂之声的断言要逐个改成显式 `SetPlayer`。改动面不是一个默认值，是半个测试面的语义前提。
+- 怎么改：把 `Default` 换成中立职业（例如 `JobId.Gladiator`），再把依赖诗人数值的用例改成在夹具里显式 `SetPlayer` 一个诗人；两半（`test/` 与 `acr/test/`）要同批改，先数调用点再动手。
+
+## `test/AEAssist4.Simulator` 的诗人场景是发布门禁的验收夹具（P4 明确不迁）
+
+`test/AEAssist4.Simulator/DalamudMock/BardScenarioController.cs` 及其驱动的 `--ai-run` / `--combat-run` 是**验收夹具**：`--ai-run` 那行六阶段读数逐字进发布判据。它按"诗人这一个职业"写死（技能 id、状态 id、场景轴），因为门禁要钉的是一条完整的真实战斗，而不是通用场景框架。
+
+- 怎么改：把它降级成"通用场景控制器 + 每职业一份场景数据"，诗人那份搬进 `acr/src/AEAssist4.JobPack.Bard`（世界数据面已经在 `IJobWorld` 里，缺的是 Dalamud mock 这一侧的驱动）；代价是 `--ai-run` 的读数要重新定基线，Simulator 也会第一次出现"按 `JobPackRegistry` 选场景"的分支。那是独立重构（P2 已把它列为不迁项），不是补丁。
+
+## `PotionItemResolver` 的 job→主属性表是 Core 的游戏数据兜底
+
+`src/AEAssist4/Framework/Services/PotionItemResolver.cs:25-26`（以及 `:18` 起的 switch）用一张 job→主属性表挑爆发药。它不属职业包内容：这是**游戏数据兜底**——没有包时（19 个非包职业）也必须有地方知道"这个职业吃哪种属性"；`IJobWorld.Potion` 只在包声明了才覆盖。
+
+- 怎么改：优先搬进 `Framework/MemApi` 的游戏数据读取（`IMemApiData` 已经有爆发药清单，属性系数在 Lumina 的物品表里；要先确认那张表能给出系数）。另一条路是给 19 个非包职业各造一份"只声明药"的世界数据——能删掉这张表，但要新增 19 份空壳包，收益与成本倒挂。
+
+## `SimulatedGaugeFieldId` 是"量谱槽位集"，不是职业表
+
+`src/AEAssist4.JobPack.Contracts/SimulatedGaugeField.cs` 里那组 id（`ActiveSong`、`SoulVoice`、`Repertoire`、`MuseStacks`…）**不是**按职业切的：它是"模拟世界的一份量谱模型能暴露哪些槽位"的集合，任何职业的量谱模型都可以声明其中几个；诗人用 `ActiveSong`/`SoulVoice`/`Repertoire`/`Muse*`，机工用另一组。
+
+- 何时要加：只有**新增量谱种类**才需要往里加 id，新增包职业不需要。加一个是改契约，要走上面的 ABI 流程（两个包、`TestJobPack`、快照）。
+- 代价（为什么不改字符串键）：换成字符串键能去掉"加一个槽位要改契约"，但会同时改写 `SimulatedGaugeField` 的相等性与哈希、所有规则表/条件表的字面量、`TryReadGaugeField` 的调用点与 `JobGaugeModel` 的字段身份——那是另一个工程量，P4 明确不碰枚举设计。
 
 # 验证
 

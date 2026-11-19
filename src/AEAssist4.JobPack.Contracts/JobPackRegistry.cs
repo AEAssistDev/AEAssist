@@ -39,18 +39,6 @@ public static class JobPackRegistry
         }
     }
 
-    /// <summary>当前注册的全部包（快照；新增/清空不影响已取到的列表）。</summary>
-    public static IReadOnlyList<IJobPack> All
-    {
-        get
-        {
-            lock (Gate)
-            {
-                return [.. ByJob.Values];
-            }
-        }
-    }
-
     /// <summary>清空注册表；仅供测试在用例之间重置。</summary>
     public static void Clear()
     {

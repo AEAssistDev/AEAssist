@@ -4,6 +4,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.JobPack.Bard;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -18,7 +19,7 @@ public class WorldProbeBardLinesTests
     public void SongProcLineCarriesBeforeAndAfter()
     {
         var builder = WorldProbeLines.Begin(new StringBuilder(), "songProc", 1_000);
-        WorldProbeLines.AppendSongProc(builder, 3_000, 2, 1, 2, 40, 45, "ea");
+        BardProbeLines.AppendSongProc(builder, 3_000, 2, 1, 2, 40, 45, "ea");
 
         Assert.Equal(
             "WORLD songProc | t=1000 | songElapsed=3000 | checkIndex=2 | repBefore=1 | repAfter=2 | soulBefore=40 | soulAfter=45 | source=ea",
@@ -29,7 +30,7 @@ public class WorldProbeBardLinesTests
     public void MuseLineWritesDashForFactsTheFrameDoesNotCarry()
     {
         var builder = WorldProbeLines.Begin(new StringBuilder(), "muse", 2_500);
-        WorldProbeLines.AppendMuse(builder, 3, null, null, null, "ArmysPaeon", 12_345);
+        BardProbeLines.AppendMuse(builder, 3, null, null, null, "ArmysPaeon", 12_345);
 
         Assert.Equal(
             "WORLD muse | t=2500 | rep=3 | museStacks=- | remainMs=- | gcdDurationMs=- | sourceSong=ArmysPaeon | songRemain=12345",
@@ -41,14 +42,14 @@ public class WorldProbeBardLinesTests
     [InlineData(false, true, "trait")]
     [InlineData(false, false, "natural")]
     public void SongProcSourceIsACorrelationLabel(bool usedEmpyrealArrow, bool usedAnything, string expected) =>
-        Assert.Equal(expected, WorldProbeLines.SongProcSource(usedEmpyrealArrow, usedAnything));
+        Assert.Equal(expected, BardProbeLines.SongProcSource(usedEmpyrealArrow, usedAnything));
 
     [Theory]
     [InlineData(true, true, "proc")]
     [InlineData(false, true, "gcd")]
     [InlineData(false, false, "trait")]
     public void SoulSourcePrefersProcOverGcd(bool repertoireChanged, bool gcdUsed, string expected) =>
-        Assert.Equal(expected, WorldProbeLines.SoulSource(repertoireChanged, gcdUsed));
+        Assert.Equal(expected, BardProbeLines.SoulSource(repertoireChanged, gcdUsed));
 
     [Fact]
     public void ARepertoireIncreaseEmitsSongProcOnceAndLinksTheSoulDelta()
@@ -186,6 +187,42 @@ public class WorldProbeBardLinesTests
         Assert.Contains("repDelta=0", link);
     }
 
+    // 诗人量谱行逐字固定：`gauge=<Kind>` 之后接 song/last/remain/soul/rep/codas，字段顺序不许变。
+    // ABI 只留通用原语（`JobProbeLines.AppendGauge` 只写种类），这几个字段由 `BardProbeTracker` 拼；
+    // 这条把"搬家之后字节没变"钉死。
+    [Fact]
+    public void BardGaugeLineKeepsItsFieldsAndOrder()
+    {
+        var log = new RecordingPluginLog();
+        CoreLogger.SetDalamudLog(log.Log);
+        var probe = CreateProbe();
+
+        probe.ObserveFrame(Frame(1_000, Gauge(BardSong.ArmysPaeon, repertoire: 0, soul: 10)));
+
+        Assert.Equal(
+            "WORLD gauge | t=1000 | gauge=Bard:song=ArmysPaeon,last=None,remain=30000,soul=10,rep=0,codas=None/None/None",
+            Assert.Single(log.InfosMatching("WORLD gauge")));
+    }
+
+    // 非包职业（这里没有注册任何量谱种类为 Monk/Paladin 的包）也要有"只报种类"的那一行：
+    // 首帧一行、同种不重复、换种类再来一行。这一行归宿主，不是包的职责。
+    [Fact]
+    public void NonPackGaugeEmitsOneKindOnlyLinePerKindChange()
+    {
+        var log = new RecordingPluginLog();
+        CoreLogger.SetDalamudLog(log.Log);
+        var probe = CreateProbe();
+
+        probe.ObserveFrame(KindFrame(1_000, JobGaugeKind.Monk));
+        probe.ObserveFrame(KindFrame(2_000, JobGaugeKind.Monk));
+        probe.ObserveFrame(KindFrame(3_000, JobGaugeKind.Paladin));
+
+        var lines = log.InfosMatching("WORLD gauge");
+        Assert.Equal(2, lines.Length);
+        Assert.Equal("WORLD gauge | t=1000 | gauge=Monk", lines[0]);
+        Assert.Equal("WORLD gauge | t=3000 | gauge=Paladin", lines[1]);
+    }
+
     private static WorldProbe CreateProbe() => new(
         new Configuration { Probe = new ProbeSettings { Enabled = true, SampleIntervalMs = 1_000 } },
         CombatRoutineServiceStubs.Action(),
@@ -194,7 +231,13 @@ public class WorldProbeBardLinesTests
     private static BardGauge Gauge(BardSong song, byte repertoire, byte soul) =>
         new(song, 30_000, repertoire, soul, BardCoda.None, BardCoda.None, BardCoda.None);
 
-    private static CombatFrame Frame(long atMs, BardGauge? gauge, long? gcdDurationMs = null)
+    private static CombatFrame Frame(long atMs, BardGauge? gauge, long? gcdDurationMs = null) =>
+        BuildFrame(atMs, gauge is { } value ? new JobGaugePayload(JobGaugeKind.Bard, 1, value) : null, gcdDurationMs);
+
+    private static CombatFrame KindFrame(long atMs, JobGaugeKind kind) =>
+        BuildFrame(atMs, new JobGaugePayload(kind, 1, null), gcdDurationMs: null);
+
+    private static CombatFrame BuildFrame(long atMs, JobGaugePayload? gauge, long? gcdDurationMs)
     {
         var window = new ExecutionWindow(
             GcdCycle: 0,
@@ -224,7 +267,7 @@ public class WorldProbeBardLinesTests
             ReadOnlyMemory<PartyMemberSnapshot>.Empty,
             ReadOnlyMemory<EntitySnapshot>.Empty,
             ReadOnlyMemory<StatusSnapshot>.Empty,
-            gauge is { } value ? new JobGaugePayload(JobGaugeKind.Bard, 1, value) : null,
+            gauge,
             ReadOnlyMemory<ActionStateSnapshot>.Empty,
             default,
             window,

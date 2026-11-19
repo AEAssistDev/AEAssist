@@ -91,6 +91,12 @@ internal static class ContractSurface
         "dotnet run --project test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 -- "
         + "-explicit only -method '*RegeneratingTheBaselineWritesTheSameContent*'";
 
+    // 职业包 ABI（`src/AEAssist4.JobPack.Contracts`）那一份的重生成入口：同一套渲染规则，
+    // 同一个测试工程与同一种命令风格，只是断言的程序集与基线文件不同。
+    internal const string JobPackRegenerationCommand =
+        "dotnet run --project test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 -- "
+        + "-explicit only -method '*RegeneratingTheJobPackBaselineWritesTheSameContent*'";
+
     public static string Render(Assembly assembly)
     {
         var builder = new StringBuilder();
@@ -108,22 +114,22 @@ internal static class ContractSurface
 
     // 基线放在源码树里（不是输出目录），这样它随仓库入库、能被 review。
     // 从输出目录往上找到仓库根（含 AEAssist4.sln 的那一级）。
-    public static string BaselinePath()
+    public static string BaselinePath(string fileName = BaselineFileName)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null)
         {
             if (File.Exists(Path.Combine(directory.FullName, "AEAssist4.sln")))
-                return Path.Combine(directory.FullName, "test", "AEAssist4.CombatRoutine.Tests", BaselineFileName);
+                return Path.Combine(directory.FullName, "test", "AEAssist4.CombatRoutine.Tests", fileName);
             directory = directory.Parent;
         }
-        return Path.Combine(AppContext.BaseDirectory, BaselineFileName);
+        return Path.Combine(AppContext.BaseDirectory, fileName);
     }
 
     // git 的换行转换不该让这条测试红：两边都归一成 \n 再比。
     public static string Normalize(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
-    public static string DescribeDifference(string expected, string actual, string path)
+    public static string DescribeDifference(string expected, string actual, string path, string regenerationCommand = RegenerationCommand)
     {
         var expectedLines = expected.Split('\n').ToHashSet(StringComparer.Ordinal);
         var actualLines = actual.Split('\n').ToHashSet(StringComparer.Ordinal);
@@ -137,7 +143,7 @@ internal static class ContractSurface
         builder.AppendLine("—— 现在有、基线里没有（纯加法也要把基线一起更新）：");
         builder.AppendLine(string.Join('\n', missing));
         builder.AppendLine("确认无误后用下面这条命令重生成基线，让它进同一个提交：");
-        builder.AppendLine(RegenerationCommand);
+        builder.AppendLine(regenerationCommand);
         return builder.ToString();
     }
 

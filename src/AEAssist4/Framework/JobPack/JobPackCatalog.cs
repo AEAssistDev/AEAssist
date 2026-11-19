@@ -1,6 +1,8 @@
 using System.IO;
 using System.Reflection;
 using System.Runtime.Loader;
+using AEAssist4.CombatRoutine;
+using AEAssist4.Framework.Log;
 using AEAssist4.JobPack;
 
 namespace AEAssist4.Framework;
@@ -53,6 +55,10 @@ public static class JobPackCatalog
             try
             {
                 var assembly = LoadPack(candidate);
+                // 入口包（`<目录名>.dll`）编译期引用了同一个 `*.jobpack.dll`。把宿主这一份登记进入口
+                // ALC 的共享表，它才会复用这一份；否则入口 ALC 会按路径在包目录里再装一份并锁住文件，
+                // 同进程出现两份事实表/量谱模型静态，ACR 下次构建也写不进去。
+                PackageAssemblyLoadContext.AddHostAssembly(assembly);
                 WarnIfLoadServedStaleBytes(candidate, assembly, warn);
                 var found = 0;
                 foreach (var type in assembly.GetTypes())
@@ -62,6 +68,7 @@ public static class JobPackCatalog
                     if (Activator.CreateInstance(type) is not IJobPack pack)
                         continue;
                     JobPackRegistry.Register(pack);
+                    CoreLogger.Info($"[JobPack] loaded {pack.Id} ({Path.GetFileName(candidate)}) job={pack.Job} gauge={pack.GaugeKind}");
                     registered++;
                     found++;
                 }

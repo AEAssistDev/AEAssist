@@ -100,6 +100,13 @@ public sealed class WorldProbe : IWorldProbe
     private int _targetStatusPrint;
     private bool _statusSeeded;
 
+    // 量谱种类行的变化检测：首帧或 `JobGaugeKind` 变化时写一行。这里只管种类，
+    // 职业专属字段由包 tracker 在同一行后追加（诗人见 `BardProbeTracker.EmitGauge`）。
+    private bool _gaugeSeeded;
+    private JobGaugeKind _lastGaugeKind;
+    // 本帧包 tracker 是否已经写过 `gauge` 行：写过就不再补种类行，保证诗人输出每帧仍只有一行。
+    private bool _trackerEmittedGauge;
+
     // 职业专属探针由包提供。宿主只在"帧/提交/被挡/事件"这四个时刻把当前读数交出去；
     // 跨帧比较（上一首歌、上一次诗心）的状态在 tracker 实例里，换职业时换实例。
     //
@@ -314,6 +321,7 @@ public sealed class WorldProbe : IWorldProbe
         TrackFlags(frame, now);
         TrackStatuses(frame, now);
         ObserveTrackerFrame(frame, now);
+        EmitGaugeKindLine(frame, now);
         EmitEvents(frame, now, settings);
         ExpirePending(now);
 
@@ -574,6 +582,7 @@ public sealed class WorldProbe : IWorldProbe
     // 选对包（量谱种类优先、职业兜底）和把当前帧的公共读数交出去。
     private void ObserveTrackerFrame(in CombatFrame frame, long now)
     {
+        _trackerEmittedGauge = false;
         if (EnsureTracker(frame) is not { } tracker)
             return;
 
@@ -616,6 +625,26 @@ public sealed class WorldProbe : IWorldProbe
         return _tracker;
     }
 
+    // 职业无关的量谱行：首帧、或量谱种类变化时写一行 `gauge=<Kind>`（无包也写——这是 P2 之前的旧行为，
+    // "其余职业只报种类"那一行不能因为包体系缺席就整体消失）。职业专属字段（诗人的 song/last/…）
+    // 由包 tracker 写；本帧 tracker 已经发过 `gauge` 行时不再补，否则同一帧会出现两行。
+    private void EmitGaugeKindLine(in CombatFrame frame, long now)
+    {
+        if (frame.JobGauge is not { } gauge)
+            return;
+        if (_gaugeSeeded && gauge.Kind == _lastGaugeKind)
+            return;
+
+        _gaugeSeeded = true;
+        _lastGaugeKind = gauge.Kind;
+        if (_trackerEmittedGauge)
+            return;
+
+        var builder = WorldProbeLines.Begin(_builder, "gauge", now);
+        WorldProbeLines.AppendGauge(builder, frame.JobGauge);
+        Emit(builder);
+    }
+
     // tracker 由包实现，但输出仍要落在探针同一个日志 sink 上。channel 留着，供以后按 kind 分流；
     // 正文本身已经以 `WORLD <kind>` 开头，所以现在只写正文就能保持逐字不变。
     private sealed class ProbeSink : IJobProbeSink
@@ -624,7 +653,12 @@ public sealed class WorldProbe : IWorldProbe
 
         public ProbeSink(WorldProbe owner) => _owner = owner;
 
-        public void Append(string channel, string line) => _owner.EmitTrackerLine(channel, line);
+        public void Append(string channel, string line)
+        {
+            if (string.Equals(channel, "gauge", StringComparison.Ordinal))
+                _owner._trackerEmittedGauge = true;
+            _owner.EmitTrackerLine(channel, line);
+        }
     }
 
     private void EmitTrackerLine(string channel, string line) => CoreLogger.Info(line);

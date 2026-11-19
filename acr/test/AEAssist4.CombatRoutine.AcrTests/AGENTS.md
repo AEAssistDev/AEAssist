@@ -20,8 +20,9 @@ ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，
 1. 仓库根以 `AEAssist.ACR.sln` 为标记（`RepositoryRoots.Find()`）；`Output/ACR/` 可能在上一级（本仓开发时留在宿主仓根），用 `RepositoryRoots.OutputRoot()` 找。
 2. 宿主的 `InternalsVisibleTo` 不覆盖本工程；需要宿主 internal 类型时先把它公开进 `HostTestKit` 或宿主 SDK，不要在本工程靠 IVT 绕。
 3. ACR 包与 Trainer 的 `InternalsVisibleTo` 指向 `AEAssist4.CombatRoutine.AcrTests`（连同 `Fidelity`）。
-4. `[Collection("CoreLogger Dalamud sink")]` 的类不能并行：`ProductionAcceptanceTests`、`SimulatorBardScenarioTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`WorldProbeBardLinesTests`。
-5. 模拟器窗口类测试要用 OpenTK 4.9.3（本工程显式 `PackageReference`，不靠传递）。
+4. `[Collection("CoreLogger Dalamud sink")]` 的类不能并行：`SimulatorBardScenarioTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`WorldProbeBardLinesTests`。碰进程级日志双写指向的类必须进这个 collection。
+5. `[Collection(JobPackLoadingCollection.Name)]`（`Lifecycle/JobPackLoadingCollection.cs`，`DisableParallelization = true`）里的类与世界其它测试**串行**：`ProductionAcceptanceTests`、`PackageSessionTests`。它们经 `JobPackCatalog` 把真包装进进程级 `JobPackRegistry`、还会替换 `CoreLogger` 目标；与并行的重放测试撞上时读数会漂（`ProcScriptDerivationTests` 从 5349 变 5343）。新加"装载职业包"的测试请进这个集合。
+6. 模拟器窗口类测试要用 OpenTK 4.9.3（本工程显式 `PackageReference`，不靠传递）。
 
 ## 验证
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
@@ -13,7 +14,10 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
     private static readonly string ContractName = typeof(IRoutinePackage).Assembly.GetName().Name!;
     // 宿主共享程序集缓存：种子为 Core 自身引用的 Dalamud/Lumina/ImGui/FFXIVClientStructs，
     // 避免 ACR 先于 Core 触发这些程序集加载时产生跨 ALC 类型身份不一致。
-    private static readonly Dictionary<string, Assembly> HostSharedAssemblies = new(StringComparer.Ordinal);
+    //
+    // 并发容器：`JobPackCatalog` 在任意线程装载 `*.jobpack.dll` 后往这里登记（见 `AddHostAssembly`），
+    // 而各入口 ALC 的 `Load` 同时在这里查——普通 Dictionary 会读到半改状态。
+    private static readonly ConcurrentDictionary<string, Assembly> HostSharedAssemblies = new(StringComparer.Ordinal);
     // ACR 可直接引用的宿主共享程序集前缀。命中时复用宿主已加载的同一份程序集，
     // 保证 typeof(IClientState) 等类型跨 ALC 身份一致；未命中才回落到包目录/默认探测。
     // `AEAssist4` 前缀覆盖宿主发布给包的公共 dll（职业事实 JobFacts 等）：
@@ -94,9 +98,14 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
     private static bool IsSharedAssemblyName(string? name) =>
         name != null && SharedAssemblyPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal));
 
-    private static void AddHostAssembly(Assembly assembly)
+    // 登记宿主已装载的程序集，供各入口 ALC 的 `Load` 优先复用。
+    //
+    // 也用于职业包：`JobPackCatalog` 用 `LoadFromStream` 装 `*.jobpack.dll`（不锁文件），入口包
+    // 编译期引用了同一个包，靠这条登记让入口 ALC 复用宿主这一份，而不是在包目录里按路径再装第二份
+    // （那会锁住 dll，且同进程出现两份事实表/量谱模型静态）。
+    internal static void AddHostAssembly(Assembly assembly)
     {
-        HostSharedAssemblies.TryAdd(assembly.GetName().Name!, assembly);
+        HostSharedAssemblies[assembly.GetName().Name!] = assembly;
     }
 
     private static void TryAddHostAssembly(Func<Assembly> assemblyFactory)

@@ -9,7 +9,8 @@ namespace AEAssist4.JobPack.Bard;
 // 跨帧比较必须**按探针实例**保存：同一个进程里可能同时有多个 `WorldProbe`（真机、训练、模拟），
 // 若把上一帧的歌/诗心放进 `BardJobPack` 或 `BardJobClient`，两个探针会互相污染；包类型本身因此保持无状态。
 //
-// 行的格式全部走 `JobProbeLines`，与宿主 `WorldProbeLines` 共用同一份实现——这些 token 是分析脚本的输入。
+// 行的骨架走 ABI 的 `JobProbeLines`（`Begin`/`Field`/`AppendGauge`/`AppendCharges`/`AppendStatuses` 这些职业中立原语），
+// 诗人专属的字段名与来源标签走本包的 `BardProbeLines`——P4 把诗人 token 从 ABI 搬了出来，契约里不再有职业字段。
 public sealed class BardProbeTracker : IJobProbeTracker
 {
     // 九天连箭。只用于给 `songProc.source` 归因：同帧出现这一发就是 `ea`。
@@ -141,6 +142,17 @@ public sealed class BardProbeTracker : IJobProbeTracker
     {
         JobProbeLines.Begin(_builder, "gauge", now);
         JobProbeLines.AppendGauge(_builder, gauge);
+        // 诗人字段归包：ABI 只写 `gauge=<Kind>`，`song/last/remain/soul/rep/codas` 在这里拼。
+        if (gauge.Bard is { } bard)
+        {
+            _builder.Append(":song=").Append(bard.ActiveSong)
+                .Append(",last=").Append(bard.LastSong)
+                .Append(",remain=").Append(bard.SongRemainingMs)
+                .Append(",soul=").Append(bard.SoulVoice)
+                .Append(",rep=").Append(bard.Repertoire)
+                .Append(",codas=").Append(bard.Coda1).Append('/').Append(bard.Coda2).Append('/').Append(bard.Coda3);
+        }
+
         sink.Append("gauge", _builder.ToString());
     }
 
@@ -149,7 +161,7 @@ public sealed class BardProbeTracker : IJobProbeTracker
     {
         var usedSinceLastFrame = UsedSinceLastFrame();
         JobProbeLines.Begin(_builder, "songProc", now);
-        JobProbeLines.AppendSongProc(
+        BardProbeLines.AppendSongProc(
             _builder,
             _songStartedMs == 0 ? 0 : now - _songStartedMs,
             _songCheckIndex,
@@ -157,7 +169,7 @@ public sealed class BardProbeTracker : IJobProbeTracker
             bard.Repertoire,
             previousSoul,
             bard.SoulVoice,
-            JobProbeLines.SongProcSource(
+            BardProbeLines.SongProcSource(
                 usedSinceLastFrame && _lastUsedId == EmpyrealArrowId,
                 usedSinceLastFrame && _lastUsedKind != ActionKind.Gcd));
         sink.Append("songProc", _builder.ToString());
@@ -172,7 +184,7 @@ public sealed class BardProbeTracker : IJobProbeTracker
     private void EmitMuse(IJobProbeSink sink, long now, in BardGauge bard, long? gcdDurationMs)
     {
         JobProbeLines.Begin(_builder, "muse", now);
-        JobProbeLines.AppendMuse(_builder, bard.Repertoire, null, null, gcdDurationMs, bard.ActiveSong.ToString(), bard.SongRemainingMs);
+        BardProbeLines.AppendMuse(_builder, bard.Repertoire, null, null, gcdDurationMs, bard.ActiveSong.ToString(), bard.SongRemainingMs);
         sink.Append("muse", _builder.ToString());
     }
 
@@ -191,12 +203,12 @@ public sealed class BardProbeTracker : IJobProbeTracker
         JobProbeLines.Field(_builder, "rep", bard.Repertoire);
         JobProbeLines.Field(_builder, "repDelta", repertoireDelta);
         JobProbeLines.Field(_builder, "soul", bard.SoulVoice);
-        JobProbeLines.AppendLinkSoul(
+        BardProbeLines.AppendLinkSoul(
             _builder,
             soulDelta,
             soulDelta == 0
                 ? "-"
-                : JobProbeLines.SoulSource(
+                : BardProbeLines.SoulSource(
                     repertoireDelta > 0,
                     UsedSinceLastFrame() && _lastUsedKind == ActionKind.Gcd));
         JobProbeLines.AppendCharges(_builder, context.Frame.ActionStates.Span, 4);

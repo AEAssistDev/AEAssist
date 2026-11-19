@@ -34,7 +34,7 @@ public sealed class B3SongProcTests
 
         world.Advance(42_000); // 45.0 s：自然到期，45.0 s 那次不判
         Assert.Equal(14, world.SongProcCount);
-        Assert.Equal(BardSong.None, world.ActiveSong);
+        Assert.Equal(BardSong.None, world.ReadActiveSong());
         Assert.Equal(0, world.Repertoire);
 
         world.Advance(3_000);
@@ -49,7 +49,7 @@ public sealed class B3SongProcTests
         Assert.Equal(14, world.SongProcCount);
 
         Assert.True(Use(world, 3559)); // Wanderer's Minuet
-        Assert.Equal(BardSong.WanderersMinuet, world.ActiveSong);
+        Assert.Equal(BardSong.WanderersMinuet, world.ReadActiveSong());
         Assert.Equal(0, world.SongProcCount);
 
         world.Advance(2_999);
@@ -101,7 +101,7 @@ public sealed class B3SongProcTests
 
         world.Advance(500); // 5.0 s：死亡清歌
         Assert.Equal(0, world.SongProcCount);
-        Assert.Equal(BardSong.None, world.ActiveSong);
+        Assert.Equal(BardSong.None, world.ReadActiveSong());
 
         world.Advance(1_000); // 6.0 s：复活，新歌从这里起算
         SetSong(world, BardSong.WanderersMinuet);

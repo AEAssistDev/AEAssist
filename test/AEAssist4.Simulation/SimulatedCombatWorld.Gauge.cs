@@ -12,8 +12,8 @@ namespace AEAssist4.Simulation;
 // 量谱：`SimulatedCombatWorld` 的这一部分——它自己不认任何职业。
 //
 // 这里只做三件事：把载荷交给当前职业的模型、把效果/计时转给模型、把模型包好的载荷交出去。
-// "诗人"这个词在这份文件里一次都不出现：活动歌、灵魂之声、诗心、那两个钳位、歌到期就结束歌——
-// 全部在职业包的量谱模型里。加一个新职业不改这个文件，只加一个包。
+// 这份文件不按职业分支：活动歌、灵魂之声、诗心、那两个钳位、歌到期就结束歌——全部在职业包的
+// 量谱模型里。加一个新职业不改这个文件，只加一个包。
 //
 // 两个刻意的空档，都有既有理由：
 //   * 没有注册模型的职业 = 空量谱。效果静默跳过、字段读不到、条件判不满足——与"量谱结构不在"
@@ -26,20 +26,24 @@ public sealed partial class SimulatedCombatWorld
     // 当前职业的模型。它同时是"当前量谱是谁的"这个问题的答案——`null` 表示没有模型管得着这份载荷
     // （未注册的职业、或空量谱），这时世界只当中转站，原样存原样取。
     //
-    // 字段初始化器不能省：`new SimulatedCombatWorld()` 之后就得有一份可用的量谱（`Reset` 之前
-    // 也有人发布帧），只在 `Reset` 里初始化会让构造出来的世界拿着"Kind = Bard 但槽位是 null"的载荷，
-    // 而那份载荷会被发布器的槽位断言判为非法——整帧发不出去。
+    // 构造器里就要摆上一份：`new SimulatedCombatWorld()` 之后就得有一份可用的量谱（`Reset` 之前
+    // 也有人发布帧），只在 `Reset` 里初始化会让构造出来的世界拿着"Kind = 默认职业但槽位是 null"的
+    // 载荷，而那份载荷会被发布器的槽位断言判为非法——整帧发不出去。
     //
-    // 默认量谱仍走训练跑道的既有口径：有诗人包就是它的初始资源；没注册任何包（宿主纯机制测试）
+    // 默认量谱按**当前玩家的职业**查包：有包就是它的初始资源；没注册包（宿主纯机制测试）
     // 就是空量谱（`null`），效果静默跳过、字段读不到。
-    private JobGaugeModel? _gaugeModel = CreateDefaultGaugeModel();
+    private JobGaugeModel? _gaugeModel;
 
     // 没有模型管得着时原样保存的载荷（未注册职业的量谱：世界不解释它，只负责搬运）。
     private JobGaugePayload _unmanagedGauge;
 
-    // `Reset` 与字段初始化用同一个默认：查注册表，没包就是空量谱。
-    private static JobGaugeModel? CreateDefaultGaugeModel() =>
-        JobPackRegistry.ForGauge(JobGaugeKind.Bard)?.World.CreateGaugeModel();
+    // 字段初始化器读不到 `_player`（它也是字段初始化器），所以默认量谱放在构造器里：
+    // 到那时所有字段初始化器都已跑完，`_player` 一定是默认玩家。
+    public SimulatedCombatWorld() => ResetGaugeModel(CreateDefaultGaugeModel());
+
+    // `Reset` 与构造器用同一个默认：按当前玩家职业查注册表，没包就是空量谱。
+    private JobGaugeModel? CreateDefaultGaugeModel() =>
+        JobPackRegistry.For(_player.Job)?.World.CreateGaugeModel();
 
     /// <summary>
     /// setup：装一份量谱。载荷的 <see cref="JobGaugeKind"/> 决定它归哪个职业的模型管；
@@ -68,15 +72,19 @@ public sealed partial class SimulatedCombatWorld
         _unmanagedGauge = default;
     }
 
-    // 死亡把量谱打回空：歌、灵魂之声、诗心、尾声全部归零。不是换成 `CreateDefault()`——
-    // 那是训练跑道的初始资源（诗人默认带放浪神/80 灵魂之声），不是死亡后的空量谱。
+    // 死亡把量谱打回空：模型自己定义的资源全部归零。不是换成 `CreateDefault()`——
+    // 那是训练跑道的初始资源（包里声明的那份），不是死亡后的空量谱。
     private void ResetGaugeToStart()
     {
         _gaugeModel?.ResetToEmpty();
     }
 
-    /// <summary>读一个量谱字段；读不到（没模型、字段不属于这个职业）返回 false，由条件判定判"不满足"。</summary>
-    private bool TryReadGaugeField(SimulatedGaugeFieldId field, out int value)
+    /// <summary>
+    /// 读一个量谱字段；读不到（没模型、字段不属于这个职业）返回 false，由条件判定判"不满足"。
+    /// 中立的读口：世界只回答"这个字段是多少"，字段名与取值域的解释归调用侧（例如 ACR 侧把
+    /// `ActiveSong` 的数值当 `BardSong` 用）。
+    /// </summary>
+    public bool TryReadGaugeField(SimulatedGaugeFieldId field, out int value)
     {
         if (_gaugeModel is null)
         {
@@ -128,15 +136,13 @@ public sealed partial class SimulatedCombatWorld
         RefreshGaugeEvents();
     }
 
-    // ── 量谱的三个标量读数（驱动器与面板用）────────────────────────────
+    // ── 量谱的标量读数（驱动器与面板用）────────────────────────────
     //
-    // 它们是模型的转发，不是世界自己读槽位：世界不知道"活动歌"是哪个字段，也不该知道。
-    // 名字保留成诗人那三个、类型也不改，是因为驱动（`CombatRunCheck`）与测试用的是这三个词；
+    // 它们是模型的转发，不是世界自己读槽位：世界不知道"SoulVoice"是哪个字段，也不该知道。
+    // 名字保留成既有那两个，是因为驱动（`CombatRunCheck`）与测试用的是这两个词；
     // 换个职业跑时，驱动那一侧要跟着换读数，而世界这一侧只是把同一个问题的答案转出去。
-
-    /// <summary>当前活动歌；没有诗人量谱时报 <see cref="BardSong.None"/>。</summary>
-    public BardSong ActiveSong =>
-        TryReadGaugeField(SimulatedGaugeFieldId.ActiveSong, out var value) ? (BardSong)value : BardSong.None;
+    // 活动歌没有专属属性：读它走中立的 `TryReadGaugeField(SimulatedGaugeFieldId.ActiveSong, …)`，
+    // 枚举解释留在调用侧（ACR 侧 helper 仍叫 `ReadActiveSong`）。
 
     /// <summary>当前灵魂之声；读不到时报 0。</summary>
     public byte SoulVoice =>
