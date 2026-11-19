@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -41,20 +42,28 @@ public static class ScheduleFingerprint
         parameters ??= BardPolicyParameters.Default;
 
         var builder = new StringBuilder();
-        builder.Append("schedule-v1\n");
+        builder.Append("schedule-v2\n");
 
         foreach (var step in plan.SongAxis)
             builder.Append("song ").Append(step.ActionId).Append(' ').Append(step.CutLeadMs).Append('\n');
 
         foreach (var step in plan.BurstHead)
-            builder.Append("burst ").Append(step.ActionId).Append(' ').Append(step.GcdOffset).Append('\n');
+        {
+            builder.Append("burst ").Append(step.ActionId).Append(' ')
+                .Append(step.GcdOffset).Append(' ')
+                .Append(step.GcdOffsetWhenHeadUnweavable?.ToString(CultureInfo.InvariantCulture) ?? "-")
+                .Append('\n');
+        }
 
         if (plan.ApexHold is { } apex)
         {
             builder.Append("apex ")
                 .Append(apex.ActionId).Append(' ')
                 .Append(apex.RagingRemainingAtLeastMs).Append(' ')
-                .Append(apex.RagingCooldownBelowMs).Append('\n');
+                .Append(apex.RagingCooldownBelowMs).Append(' ')
+                .Append(apex.RagingRemainingAtLeastMsWhenHeadUnweavable?.ToString(CultureInfo.InvariantCulture) ?? "-").Append(' ')
+                .Append(apex.RagingCooldownBelowMsWhenHeadUnweavable?.ToString(CultureInfo.InvariantCulture) ?? "-")
+                .Append('\n');
         }
 
         builder.Append("song-cut-weave-lead ").Append(parameters.SongCutWeaveLeadMs).Append('\n');

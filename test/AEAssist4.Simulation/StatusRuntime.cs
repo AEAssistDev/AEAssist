@@ -26,7 +26,11 @@ internal readonly record struct StatusRuntime(
     // 施加那一刻的直击率（含战斗之声的 +20%）。
     double DirectHitRate = 0,
     // 施加那一刻的直击倍率。
-    double DirectHitMultiplier = 1)
+    double DirectHitMultiplier = 1,
+    // 到期时刻（世界绝对毫秒）；-1 = 不按时间到期（剩余时长读不到）。
+    long ExpiresAtMs = -1,
+    // 状态实例号：每次施加/刷新都换新号，旧实例上的事件自然失效。0 = 没有实例（不会被事件引用）。
+    uint InstanceId = 0)
 {
     /// <summary>有威力且间隔大于 0 才是 DoT；纯 buff/debuff 不跳伤害。</summary>
     public bool IsDot => Potency > 0f && TickIntervalMs > 0;

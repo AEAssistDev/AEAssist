@@ -21,6 +21,10 @@ internal sealed class TargetSelectorService(
     private ulong? _observedTarget;
     private long _nextEvaluationAtMs;
     private long _preserveCurrentUntilMs;
+    // 群攻提供者是否在场。它在启用/暂停/停止/计划切换时会变，而"没有提供者"的那一帧
+    // 仍然是一次评估——会把 `_nextEvaluationAtMs` 往后推 150ms。提供者刚上线的那一帧
+    // 若被这段间隔压掉，首发 GCD 就用旧目标出手（机工 2870/2866 用例）。
+    private bool _hadAoeProvider;
 
     public bool TrySelectTarget(in CombatFrame frame, out ulong selectedObjectId) =>
         TrySelectTarget(frame, null, 0, out selectedObjectId);
@@ -51,6 +55,13 @@ internal sealed class TargetSelectorService(
         {
             _observedTarget = current;
             _preserveCurrentUntilMs = current is > 0 ? now + ManualSelectionHoldMs : now;
+        }
+
+        // 提供者可用性变了就当场重评：可选目标面刚变过，上一次（没有群攻建议的）评估不算数。
+        if ((aoe is not null) != _hadAoeProvider)
+        {
+            _hadAoeProvider = aoe is not null;
+            _nextEvaluationAtMs = now;
         }
 
         // 保留硬目标时不必建立候选索引；目标槽清空后恢复获取。

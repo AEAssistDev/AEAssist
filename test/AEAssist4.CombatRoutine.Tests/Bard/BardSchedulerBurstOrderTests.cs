@@ -72,9 +72,22 @@ public class BardSchedulerBurstOrderTests
         Assert.Equal(RadiantFinale, step.ActionId);
     }
 
+    // 偏移钉在 1/1：这组测试只问"光辉不抢猛者"的保序，不问落地拍。出厂偏移会随窗头
+    // 条件化调整，钉死它测试才不会被排班默认值带走。
+    private static readonly SchedulePlan OrderingPlan = SchedulePlan.Default with
+    {
+        BurstHead =
+        [
+            new BurstHeadStep(101, 0),
+            new BurstHeadStep(118, 1),
+            new BurstHeadStep(25785, 1),
+            new BurstHeadStep(107, 2),
+        ],
+    };
+
     private static BardScheduler OpenWindow(out PlannerState state)
     {
-        var scheduler = new BardScheduler(SchedulePlan.Default, BardPolicyParameters.Default);
+        var scheduler = new BardScheduler(OrderingPlan, BardPolicyParameters.Default);
         state = new PlannerState { NowMs = 0, InBurstWindow = true, BurstWindowKnown = true };
         scheduler.Observe(state);
         return scheduler;

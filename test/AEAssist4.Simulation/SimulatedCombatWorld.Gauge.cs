@@ -88,6 +88,8 @@ public sealed partial class SimulatedCombatWorld
         // 动作触发的即时复唱效果不能滞留到下一次 Advance（例如九天连箭的贤者诗心）。
         while (model.TryTakeRecastAdvance(out var recastGroup, out var advanceMs))
             AdvanceRecastGroup(recastGroup, advanceMs);
+        // 换歌/打药可能改掉下一跳诗心判定与歌结束的时刻：重排量谱边界。
+        RefreshGaugeEvents();
     }
 
     /// <summary>让会到期的量谱字段递减。模型说它的量谱不随时间变时不做任何事。</summary>
@@ -102,6 +104,7 @@ public sealed partial class SimulatedCombatWorld
         // 量谱模型只说"该把某个复唱组往前推多少"，复唱表在世界手里——这里取走并施加。
         while (model.TryTakeRecastAdvance(out var recastGroup, out var advanceMs))
             AdvanceRecastGroup(recastGroup, advanceMs);
+        RefreshGaugeEvents();
     }
 
     // ── 量谱的三个标量读数（驱动器与面板用）────────────────────────────

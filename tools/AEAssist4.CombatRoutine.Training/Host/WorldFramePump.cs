@@ -107,19 +107,62 @@ public sealed class WorldFramePump
                 PumpTiming.AddAdvance(advanceStamp);
             afterAdvance?.Invoke(World.MonotonicTimeMs);
             for (var evaluation = 0; evaluation < evaluationsPerStep; evaluation++)
-            {
-                if (!timing)
-                {
-                    Publisher.TryPublish(_pump);
-                    continue;
-                }
+                PublishOnce(timing);
+        }
 
-                var publishStamp = System.Diagnostics.Stopwatch.GetTimestamp();
-                _sampleTicks = 0L;
-                _schedulerTicks = 0L;
-                Publisher.TryPublish(_pump);
-                PumpTiming.AddPublish(publishStamp, _sampleTicks, _schedulerTicks, _frameTicks);
-            }
+        return true;
+    }
+
+    /// <summary>
+    /// 事件驱动推进：世界的每个停点（事件批、提前入队的出手、倒计时归零）之后求值一次，
+    /// 另外用 <paramref name="stepMs"/> 给宿主一条"最迟多久必须再问策略一次"的决策栅格
+    /// （策略只会在被问到时出手；没有世界事件的时段一样要给它机会）。世界本身不按栅格推进：
+    /// 栅格只决定"下一次求值最晚在什么时候"，两者之间有事件时世界会先停在事件上。
+    /// <para>
+    /// 因此栅格的意义对两类量不同：**对连续量是软阈值**——GCD 剩余、资源、DoT 剩余这类读数
+    /// 最坏比事件时刻偏晚一格且只偏一侧；**对事件锚定的决策为零延迟**——GCD 就绪、
+    /// <c>InputQueueOpen</c>、DoT 跳伤、buff 到期、计划边界本身就是停点，策略在整点被问到。
+    /// 靠动作提交时刻与 buff 窗边界取数的读数（`first-use-offset`、`own-buff-align-share`）
+    /// 因此不受 `stepMs` 污染，不能把它们的变化归因于采样粒度。
+    /// </para>
+    /// <paramref name="onStep"/> 收到"距上一个停点过了多少毫秒"，供按时间累加的读数使用。
+    /// </summary>
+    public bool RunEventDriven(
+        int durationMs,
+        int stepMs,
+        Action<CombatFrame>? onFrame = null,
+        Func<bool>? stop = null,
+        Action<long>? afterAdvance = null,
+        Action<long>? onStep = null)
+    {
+        if (durationMs <= 0 || stepMs <= 0)
+            throw new ArgumentOutOfRangeException(nameof(durationMs), "Pump needs positive duration/step.");
+
+        _onFrame = onFrame;
+        var timing = PumpTiming.Enabled;
+        var end = World.MonotonicTimeMs + durationMs;
+        // 开打瞬间先把当下这一毫秒的事件批结算掉（时间轴与目标段从 0 起），再求值一次：
+        // 起手动作必须能被提交，但同一时刻只能有一批、只有一次求值。
+        World.Advance(0);
+        PublishOnce(timing);
+        onStep?.Invoke(0);
+
+        while (World.MonotonicTimeMs < end)
+        {
+            if (stop is not null && stop())
+                return false;
+            var before = World.MonotonicTimeMs;
+            var horizon = Math.Min(end, before + stepMs);
+            // 计时分支放在循环外：关着时这一步与没有计时逐位相同（只是少了一个 `if`）。
+            var advanceStamp = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+            var advanced = World.AdvanceToNextStop(horizon);
+            if (!advanced)
+                World.Advance(horizon - World.MonotonicTimeMs);
+            if (timing)
+                PumpTiming.AddAdvance(advanceStamp);
+            afterAdvance?.Invoke(World.MonotonicTimeMs);
+            PublishOnce(timing);
+            onStep?.Invoke(World.MonotonicTimeMs - before);
         }
 
         return true;
@@ -129,6 +172,23 @@ public sealed class WorldFramePump
     private long _sampleTicks;
     private long _schedulerTicks;
     private long _frameTicks;
+
+    // 一次求值：计时开着时把"整段 / 装状态 / 调度器 / 逐帧回调"四段分别记到 `PumpTiming`。
+    private void PublishOnce(bool timing)
+    {
+        if (!timing)
+        {
+            Publisher.TryPublish(_pump);
+            return;
+        }
+
+        var publishStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        _sampleTicks = 0L;
+        _schedulerTicks = 0L;
+        _frameTicks = 0L;
+        Publisher.TryPublish(_pump);
+        PumpTiming.AddPublish(publishStamp, _sampleTicks, _schedulerTicks, _frameTicks);
+    }
 
     // 一帧的全部求值：执行宿主状态从世界现读，与 `CombatRoutineService.RunFrame` 同一组输入
     // （GCD 剩余/时长、动画锁、是否读条、GCD 周期号）。窗口计算与提交都在调度器里。

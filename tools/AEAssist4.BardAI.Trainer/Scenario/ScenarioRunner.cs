@@ -141,12 +141,10 @@ public static class ScenarioRunner
             var pumpStamp = ScenarioTiming.Stamp();
             if (ScenarioTiming.Enabled)
                 PumpTiming.Reset();
-            var finished = pump.Run(advance, step, evaluationsPerStep: 2,
-                onFrame: _ =>
-                {
-                    monitor.Observe();
-                    idle.Observe(step);
-                });
+            var finished = pump.RunEventDriven(advance,
+                step,
+                onFrame: _ => monitor.Observe(),
+                onStep: delta => idle.Observe(delta));
             ScenarioTiming.Since("3.student-pump", pumpStamp);
             if (ScenarioTiming.Enabled)
             {
@@ -158,11 +156,11 @@ public static class ScenarioRunner
                 ScenarioTiming.Add(
                     "3e.publisher-assembly",
                     PumpTiming.PublishTicks - PumpTiming.SampleTicks - PumpTiming.SchedulerTicks - PumpTiming.FrameTicks);
+                // 事件驱动下"步数"不再是求值次数：世界停在事件上也会求值，所以两者分开记。
+                ScenarioTiming.Count("evaluations", PumpTiming.Evaluations);
+                ScenarioTiming.Count("grid-steps", (long)advance / step);
             }
 
-            ScenarioTiming.Count("steps", advance / step);
-            ScenarioTiming.Count("evaluations", (long)advance / step * 2);
-            ScenarioTiming.Count("frames", 0);
             var aggregateStamp = ScenarioTiming.Stamp();
             monitor.Observe();
             inspect?.Invoke(host);

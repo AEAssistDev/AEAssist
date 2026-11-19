@@ -9,6 +9,7 @@
 - `Schedules/` boss 时间轴（`FightScheduleFile` + 一 boss 一份 JSON），宿主调 `FightSchedules.LoadDirectory` 注册进 `Resolve`。
 - 直属类型：
   - 世界与时基：`SimulatedCombatWorld`（`sealed partial`，按职责分多个 partial 文件）、`VirtualClock`、`SimEntity`、`SimulatedPlayer`、`StatusRuntime`、`QueuedFire`、`QueueBlocker`、`DiagnosticDamageEvent`
+  - 事件队列：`WorldEvent`、`WorldEventKind`、`WorldEventQueue`（离散事件时基；`SimulatedCombatWorld.Events.cs`）
   - 技能表：`SimulatedActionSpec`、`SimulatedActionSpecs`、`SimulatedActionKind`、`SimulatedSkillCondition`、`SimulatedConditionKind`、`MachinistActionSpecs`
   - 量谱：`BardGaugeFacts`、`JobGaugeModel`、`BardGaugeModel`、`BardGaugeEffects`、`MachinistGaugeModel`、`GaugeTimeScope`、`SimulatedGaugeField`、`SimulatedGaugeFieldId`、`SimulatedGaugeEffect`、`SimulatedGaugeEffectKind`、`SimulatedGaugeRule`、`SimulatedGaugeRegistry`
   - 状态与 proc：`SimulatedAppliedStatus`、`SimulatedStatusSide`、`SimulatedProcScript`、`SimulatedProcEvidence`、`SimulatedProcKind`、`SimulatedProcSampler`、`SimulatedProcSource`、`DiagnosticStatusEvent`（B6 只读状态时间线的事件）、`DiagnosticStatusChange`
@@ -18,7 +19,8 @@
 
 ## 推进与时间
 
-- `Advance` 是唯一演化入口，顺序固定：时钟/倒计时 → 队伍 → 时间轴窗口与目标生命周期 → 复唱 → 动画锁 → 咏唱 → 状态 → 目标消失收尾 → 量谱 → 道具复唱（`SimulatedCombatWorld.Time.cs`）。读时不补算。
+- `Advance` 是唯一演化入口，但不按固定步长走：它把时间**直接结算到**「目标时刻 / 下一个事件时刻 / 最早入队出手时刻」里最早的那个，再成批处理该时刻的全部事件（`SimulatedCombatWorld.Events.cs`）。批内只结算连续量，顺序固定：时钟/倒计时 → 队伍 → 时间轴窗口与目标生命周期 → 复唱 → 动画锁 → 咏唱 → 状态剩余量 → 目标消失收尾 → 量谱 → 道具复唱（`SimulatedCombatWorld.Time.cs`）；**批内不求值、不出手**，整批处理完才 `FireDueQueued` 出手一次。读时不补算。
+- 事件总序 `WorldEventKind`：时刻 → 种类序 → 来源序号 → 发射序号，全序且不依赖容器遍历。`EmittedEvents == ConsumedEvents + PendingEvents` 恒等；`LastBatchEvents` 是只读末批。单步 `Advance(delta)` 只是 `AdvanceUntil(now + delta)` 的便捷写法，`AdvanceToNextEvent` 供宿主在事件点求值。
 - `CombatElapsedMs` 只在 `IsInCombat` 时累加，锚"战斗开始"，倒计时归零后停在 0。帧里的 `EncounterSnapshot.CombatElapsedMs` 无 schedule 时保持 setup 静态值，装上后 = 本场推进。
 - 不读墙钟、不并行，负 delta 抛。随机数只许经 `SimulatedProcSampler` 取。世界只有一份时基（`Clock`），宿主用它替换 `IClock` 单例。
 
@@ -41,7 +43,7 @@
 
 - 世界不持量谱状态：量谱在 `JobGaugeModel` 实例里，`CreateFor` 每次新建（共用实例会被 `Apply` 串场）。顺序固定：量谱效果 → 状态（含容量预检）→ 累积规则；判定只有一处 `ConditionMet`，钳位与数值在职业模型。
 - 概率一律独立采样，不走确定性节拍，且一次提交里每条状态只裁决一次；`RefreshOnlyGraceMs = 1_900` 是未认证过渡补丁，替换须与因果应用队列同包。四条规则的机制与实测代价见[fixture 指南](../../docs/combat-routine-simulator-fixtures.md#量谱随战斗演化)。
-- DoT 快照在施加/刷新那刻锁增伤倍率与暴击/直击率；跳伤走目标身上的全局 3 秒时钟，刷新不重置相位。
+- DoT 快照在施加/刷新那刻锁增伤倍率与暴击/直击率；跳伤仍走目标身上的全局 3 秒时钟（相位 `_dotTickPhaseMs`，刷新不重置），但**每条 DoT 各有自己的 `DotTick` 事件**，落在真实网格时刻而不是某个步进内的批量结算。
 
 ## 队伍与时间轴
 

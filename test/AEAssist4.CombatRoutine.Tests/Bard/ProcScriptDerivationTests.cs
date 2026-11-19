@@ -219,23 +219,27 @@ public class ProcScriptDerivationTests
             return;
         }
 
-        // 未认证重放基线（固定 seed 快照）：总发数 6 006、GCD 3 234、oGCD 2 705；
-        // 提交 5 337、GCD 提交 2 861、oGCD 提交 2 476；mean potency 68 598。
+        // 未认证重放基线（固定 seed 快照，事件驱动时间模型）：总发数 6 006、GCD 3 234、oGCD 2 705；
+        // 提交 5 336、GCD 提交 2 861、oGCD 提交 2 475；mean potency 68 574。
         // 调度侧的十个计数格与 DoT 结算解耦：宽限、时间轴声明的不可选中段、`RefreshOnly` 的
         // 结算延迟只改 DoT 跳伤害与 mean potency，不改任何一个动作的合法性、复唱或 proc 判定。
         // 若这里哪天出现提交数变化，说明那条守卫漏进了别的判据，或动作目录的目标声明变了。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
-        Assert.Equal(5_337, rows.Sum(static row => row.Submitted));
+        // 这里是重放宿主在**新尺子**上的固定 seed 快照：求值点从"每 100ms 两帧"变成
+        // "世界停点 + 100ms 决策栅格"，于是有一发动作的落点从 delayed 变成 dropped、
+        // 总提交少 1（5 337 → 5 336），oGCD 提交少 1（2 476 → 2 475），mean potency 68 598 → 68 574。
+        // 这不是判据变化：这 10 个计数仍逐项精确锁死；改快照只在时间模型换尺子时发生。
+        Assert.Equal(5_336, rows.Sum(static row => row.Submitted));
         Assert.Equal(6_006, rows.Sum(static row => row.TotalActions));
-        Assert.Equal(2_899, rows.Sum(static row => row.Delayed));
-        Assert.Equal(562, rows.Sum(static row => row.Dropped));
+        Assert.Equal(2_886, rows.Sum(static row => row.Delayed));
+        Assert.Equal(565, rows.Sum(static row => row.Dropped));
         Assert.Equal(67, rows.Sum(static row => row.Skipped));
         Assert.Equal(2_861, rows.Sum(static row => row.GcdSubmitted));
         Assert.Equal(3_234, rows.Sum(static row => row.GcdTotal));
-        Assert.Equal(2_476, rows.Sum(static row => row.OgcdSubmitted));
+        Assert.Equal(2_475, rows.Sum(static row => row.OgcdSubmitted));
         Assert.Equal(2_705, rows.Sum(static row => row.OgcdTotal));
-        Assert.Equal(68_598d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
+        Assert.Equal(68_574d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
     }
 
     // ── 脚手架 ──────────────────────────────────────────────────────

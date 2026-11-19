@@ -245,6 +245,11 @@ public sealed partial class SimulatedCombatWorld
             _castRemainingMs = EffectiveCastMs(spec);
         }
 
+        // 离散事件：动画锁结束是下一次能织入 oGCD 的时刻，读条结束是策略该重新决策的时刻。
+        // 复唱事件由 `UseRecastCharge` 自己排（它知道这一发落在哪个组）。
+        ScheduleAnimationLockEvent();
+        ScheduleCastEvent();
+
         if (spec.ResourceCost > 0)
             _player = _player with { CurrentMp = ClampHp(_player.CurrentMp - (long)spec.ResourceCost, _player.MaxMp) };
 

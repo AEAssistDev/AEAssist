@@ -91,12 +91,52 @@ public class ScheduleFingerprintTests
         var text = ScheduleFingerprint.CanonicalText(SchedulePlan.Default, BardPolicyParameters.Default);
         var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
-        Assert.Equal("schedule-v1", lines[0]);
+        Assert.Equal("schedule-v2", lines[0]);
         Assert.Equal(3, lines.Count(line => line.StartsWith("song ", StringComparison.Ordinal)));
         Assert.Equal(4, lines.Count(line => line.StartsWith("burst ", StringComparison.Ordinal)));
         Assert.Equal(1, lines.Count(line => line.StartsWith("apex ", StringComparison.Ordinal)));
         Assert.Equal(1, lines.Count(line => line.StartsWith("head-hold ", StringComparison.Ordinal)));
         Assert.Contains("song-cut-weave-lead 800\n", text, StringComparison.Ordinal);
         Assert.Contains("burst-step-skip-grace 5000\n", text, StringComparison.Ordinal);
+    }
+
+    // 条件化的备用值也是可调面：不写进指纹，报告就分不清"条件化没生效"和"备用值没给"。
+    [Fact]
+    public void ConditionalFallbacksArePartOfTheFingerprint()
+    {
+        var baseline = ScheduleFingerprint.Of(SchedulePlan.Default, BardPolicyParameters.Default);
+
+        var otherSlot = SchedulePlan.Default with
+        {
+            BurstHead =
+            [
+                new BurstHeadStep(101, 0),
+                new BurstHeadStep(118, 3, 2),
+                .. SchedulePlan.Default.BurstHead.Skip(2),
+            ],
+        };
+        var otherThreshold = SchedulePlan.Default with
+        {
+            ApexHold = new ApexHoldStep(16_496, 16_000, 20_000, 8_000, 11_000),
+        };
+        var noFallbacks = SchedulePlan.Default with
+        {
+            BurstHead =
+            [
+                new BurstHeadStep(101, 0),
+                new BurstHeadStep(118, 3),
+                .. SchedulePlan.Default.BurstHead.Skip(2),
+            ],
+            ApexHold = new ApexHoldStep(16_496, 16_000, 20_000),
+        };
+
+        Assert.NotEqual(baseline, ScheduleFingerprint.Of(otherSlot, BardPolicyParameters.Default));
+        Assert.NotEqual(baseline, ScheduleFingerprint.Of(otherThreshold, BardPolicyParameters.Default));
+        Assert.NotEqual(baseline, ScheduleFingerprint.Of(noFallbacks, BardPolicyParameters.Default));
+
+        // 缺省（null）写成 `-`，与"备用值恰好等于原值"不会混成同一串。
+        var text = ScheduleFingerprint.CanonicalText(noFallbacks, BardPolicyParameters.Default);
+        Assert.Contains("burst 118 3 -\n", text, StringComparison.Ordinal);
+        Assert.Contains("apex 16496 16000 20000 - -\n", text, StringComparison.Ordinal);
     }
 }

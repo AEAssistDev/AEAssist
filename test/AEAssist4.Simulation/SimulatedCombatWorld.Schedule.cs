@@ -124,6 +124,9 @@ public sealed partial class SimulatedCombatWorld
         ApplyWindow(schedule.WindowAt(_clock.ElapsedMs));
         AdvanceTimelineTargets(_clock.ElapsedMs);
         FinalizeTimelineTargets();
+        // 时间轴的边（段、目标出现/离场/可选中、死亡/复活、战斗结束）各排一条事件：
+        // 阶段二的求值点就落在这些时刻，不再靠 100ms 网格碰。
+        ScheduleTimelineEvents();
     }
 
     /// <summary>某个时刻是否在 DoT 黑名单上（按 live 实体的 DataId 判）。</summary>

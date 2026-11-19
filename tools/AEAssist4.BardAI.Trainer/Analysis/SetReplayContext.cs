@@ -47,7 +47,12 @@ internal static class SetReplayContext
             throw new ArgumentException($"fight schedule '{bossId}.json' not found under {TrainingWorld.SchedulesDirectory}.");
 
         var bytes = File.ReadAllBytes(path);
-        var file = FightScheduleFile.Parse(Encoding.UTF8.GetString(bytes), path);
+        var json = Encoding.UTF8.GetString(bytes);
+        // 轴文件里有带 UTF-8 BOM 的（m3s/m4s1/m4s2）：`File.ReadAllBytes` 不解码 BOM，
+        // 直接交给 `JsonDocument.Parse` 会把首个 `{` 判成非法字节。
+        if (json.Length > 0 && json[0] == '\uFEFF')
+            json = json[1..];
+        var file = FightScheduleFile.Parse(json, path);
         if (!string.Equals(file.Id, bossId, StringComparison.Ordinal))
             throw new InvalidDataException($"fight schedule {path} declares id '{file.Id}', not '{bossId}'.");
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));

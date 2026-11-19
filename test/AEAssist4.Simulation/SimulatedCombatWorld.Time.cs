@@ -30,11 +30,15 @@ public sealed partial class SimulatedCombatWorld
     public long CombatElapsedMs { get; private set; }
 
     /// <summary>
-    /// 推进模拟时间，并让世界里一切按时间演化的东西跟着走一步。这是唯一能改变模拟时间的入口，
-    /// 推进量与渲染帧数无关。负的 deltaMs 直接抛（`VirtualClock` 那层就挡了），不做"忽略并记录"——
+    /// 推进模拟时间，并让世界里一切按时间演化的东西跟着走。这是唯一能改变模拟时间的入口，
+    /// 推进量与渲染帧数无关。负的 deltaMs 直接抛（与 `VirtualClock` 同一条边界），不做"忽略并记录"——
     /// 静默吞掉会让调用方以为时间真的走了。
     ///
-    /// 演化顺序（它决定同一次 Advance 里多个读数的一致性）：
+    /// 推进不再按固定步长：内部切成"结算到下一个事件时刻（或排队动作的放出时刻）→ 成批处理该时刻的
+    /// 事件 → 再结算"。事件见 `WorldEventKind`，循环见 `AdvanceUntil`。所以同一个目标时刻，
+    /// 不管调用方分几刀推进，结果一致；事件时刻上世界一定停过一次。
+    ///
+    /// 每段结算的演化顺序（它决定同一段里多个读数的一致性）：
     ///   虚拟时钟 → 时间轴窗口 → 复唱组 → 动画锁 → 咏唱 → 状态剩余 → 量谱 → 道具复唱。
     /// 队友伤害按这一段开始那一刻的团辅倍率累计（`AdvanceParty` 在时钟推进之后、其余演化之前取值），
     /// 所以"这一发挂上的团辅"从下一次推进开始计时。
@@ -44,43 +48,28 @@ public sealed partial class SimulatedCombatWorld
     /// </summary>
     public long Advance(long deltaMs)
     {
-        // 队列里那一发的放出时刻必须精确落在它自己的毫秒上，不能等这一段推进走完再放。
-        // 不切这一刀，放出时刻会晚到这段末尾：一次 200 ms 的推进能让冷却只剩 20 ms 的动作晚 180 ms 落地，
-        // 而调用方按"推进一次 = 世界走一步"读结果时，看到的是一发凭空的迟到。
-        //
-        // 切法：先推进到下一条车道的放出时刻（跑完整套演化），放出来，再推进剩下的部分。
-        // 两条车道各切各的——它们互不等待，一次推进里可能先后放出两发。
-        // 循环必然终止：`FireQueued` 先把车道清空再提交，而提交用 `allowQueue: false`，
-        // 不会把同一发再排回去，所以每一轮至少放出一发并清空一条车道。
-        var remaining = deltaMs;
-        while (true)
-        {
-            var nextFire = EarliestFireAtMs();
-            if (nextFire < 0)
-                return AdvanceCore(remaining);
-
-            var untilFire = nextFire - _clock.ElapsedMs;
-            if (untilFire > remaining)
-                return AdvanceCore(remaining);
-
-            if (untilFire > 0)
-            {
-                AdvanceCore(untilFire);
-                remaining -= untilFire;
-            }
-
-            // 到点了：把此刻该放的那些放出来（可能两条车道同时到点）。
-            FireDueQueued();
-        }
+        ArgumentOutOfRangeException.ThrowIfNegative(deltaMs);
+        return AdvanceUntil(_clock.ElapsedMs + deltaMs);
     }
 
     // 放出现在就到点的那几发。两条车道各自判定——它们在真机上本来就不是同一扇门。
-    private void FireDueQueued()
+    // 返回放出的发数：事件批的收敛判定要把它算进去（"这一毫秒有没有真的发生什么"）。
+    private int FireDueQueued()
     {
+        var fired = 0;
         if (_hasQueuedGcd && _queuedGcd.FireAtMs <= _clock.ElapsedMs)
+        {
             FireQueued(SimulatedActionKind.Gcd);
+            fired++;
+        }
+
         if (_hasQueuedOgcd && _queuedOgcd.FireAtMs <= _clock.ElapsedMs)
+        {
             FireQueued(SimulatedActionKind.Ogcd);
+            fired++;
+        }
+
+        return fired;
     }
 
     private long AdvanceCore(long deltaMs)
@@ -180,86 +169,27 @@ public sealed partial class SimulatedCombatWorld
     private bool IsScheduleUntargetableAt(long atMs) =>
         (_schedule.WindowAt(atMs) & FightWindow.Untargetable) != 0;
 
-    // 倒计时递减，到期的整条删掉（`TryCopyStatuses` 里不能出现"剩余为 0"的状态，否则 ACR 会在
-    // 真机永远不会出现的状态上做判断）。剩余读不到（null）表示"不知道什么时候到期"，不动它。
+    // 状态在这一层只做"剩余量等量递减"与"推进全局 DoT 相位"两件事。
+    //
+    // 跳伤与到期都不在这里：它们是离散事件（`DotTick`/`BuffExpire`/`DebuffExpire`），由
+    // `ProcessDueBatch` 在事件时刻逐条处理。旧实现把"段内每一跳"与"段末一次性移除"混在这段推进里，
+    // 于是同一跳会不会被重复计入取决于这一段切了几刀；现在跳伤只认事件，一段切多细都只跳一次。
+    //
+    // 剩余量夹在 0：到期事件一定会在 `ExpiresAtMs` 那一毫秒之前把状态移除（`AdvanceUntil` 在那里
+    // 停过），所以这里不会出现负数；夹 0 只是防御"事件缺席"的旧数据。
     private void AdvanceStatuses(long deltaMs)
     {
-        // DoT 是目标身上的全局 3 秒节拍，不是每条 DoT 各自从施加时刻起算。真机服务器每 3 秒
-        // 统一结算一次目标身上的 DoT；所以 2.9 秒时补的 DoT 在 3.0 秒就会跳第一跳，而不是等到 3 秒后。
-        // 倍率/发动率仍用施加那一刻的快照（锁面板），见 `StatusRuntime`。
-        var phase = _dotTickPhaseMs;
-        var total = phase + deltaMs;
-        var tickCount = total / DotTickIntervalMs;
-        for (var tick = 1; tick <= tickCount; tick++)
+        for (var index = 0; index < _statusCount; index++)
         {
-            var offset = (tick * DotTickIntervalMs) - phase;
-            // 这一跳的绝对时刻：`_clock.ElapsedMs` 已经推进到这一段末尾，减回这一段起点再加偏移。
-            // 目标消失/出现的时间轴边沿要按这个时刻判，不能按"这一段末尾"判。
-            var tickAtMs = _clock.ElapsedMs - deltaMs + offset;
-            // 这一跳只结算伤害：诗心判定挂在歌自己的 3 秒计时器上（`BardGaugeModel.AdvanceTime`），
-            // 不在 DoT 跳伤循环里推进。
-            for (var index = 0; index < _statusCount; index++)
-            {
-                var runtime = _statusRuntimes[index];
-                if (!runtime.IsDot)
-                    continue;
-                // 这条状态在这一跳之前已经到期就不跳；正好在边界到期算最后一跳。
-                if (_statuses[index].RemainingMs is { } remaining && remaining < offset)
-                    continue;
-                // 目标已经消失（或还没出现）的那一跳不结算：DoT 挂在目标身上，目标不在就没有这一跳。
-                // 与 `FinalizeTimelineTargets` 分工——那个负责移除，这里负责"消失点之后的跳不结算"。
-                if (IsTimelineTargetGoneAt(_statuses[index].TargetObjectId, tickAtMs))
-                    continue;
-                // 时间轴声明"目标不可选中"的那一跳不结算。与上一条守卫的分工：那个管"目标这一侧不存在"
-                // （死亡/未出现/已离场），这个管"目标在、但这一刻选不中"。
-                //
-                // 这里判两个层次：全局窗（整段战斗的敌人一律选不中）与目标自己的可选中区间。
-                // 只看全局窗在 m2s 上是错的：两个 boss 各自升降、区间错开，诗人在 Red Hot 升空的
-                // [89570,152836) 里对它 0 次命中、同时对 Deep Blue 81 次命中。一份全局窗给不出这个答案，
-                // 只能把两个 boss 一起关掉——于是目标升高之后 DoT 还在跳，`coverageExcess` 全部来自这里。
-                if (IsScheduleUntargetableAt(tickAtMs))
-                    continue;
-                if (IsTimelineTargetUntargetableAt(_statuses[index].TargetObjectId, tickAtMs))
-                    continue;
-                // 源头记的是状态 id：跳伤害的是这条 DoT，动作只管把它挂上去（刷新可能换动作）。
-                DealDamage(_statuses[index].StatusId, runtime.Potency, runtime.SnapshotMultiplier, isDot: true,
-                    runtime.CriticalHitRate, runtime.CriticalHitMultiplier,
-                    runtime.DirectHitRate, runtime.DirectHitMultiplier,
-                    targetObjectId: _statuses[index].TargetObjectId, atMs: tickAtMs,
-                    statusRemainingMs: _statuses[index].RemainingMs);
-            }
+            var status = _statuses[index];
+            if (status.RemainingMs is not { } remaining)
+                continue;
+            _statuses[index] = status with { RemainingMs = Math.Max(0, remaining - deltaMs) };
         }
-        _dotTickPhaseMs = total % DotTickIntervalMs;
 
-        var write = 0;
-        for (var read = 0; read < _statusCount; read++)
-        {
-            var status = _statuses[read];
-            if (status.RemainingMs is { } remaining)
-            {
-                var left = remaining - deltaMs;
-                if (left <= 0)
-                {
-                    // 到期的精确边界 = 这一段起点 + 剩余时长；不记"发现到期的那一步末尾"。
-                    var expiredAtMs = _clock.ElapsedMs - deltaMs + remaining;
-                    RecordStatusChangeAt(expiredAtMs, DiagnosticStatusChange.Removed,
-                        status.StatusId, status.TargetObjectId, remainingMs: null);
-                    // 记下"刚刚到期"这一条：`ShouldApplyStatus` 的 `RefreshOnly` 用它认
-                    // "结算延迟造成的假缺失"（见 `_expiredStatusIds` 字段上的说明）。
-                    // 同一趟里可能有多条一起到期（1200/1201 总是同一发施加、同一刻到期），
-                    // 所以按 (目标, 状态) 逐条留一格，不能只留最后一条。
-                    RecordExpiredStatus(status.StatusId, status.TargetObjectId, expiredAtMs);
-                    continue;
-                }
-
-                status = status with { RemainingMs = left };
-            }
-
-            _statuses[write] = status;
-            _statusRuntimes[write] = _statusRuntimes[read];
-            write++;
-        }
-        _statusCount = write;
+        // 全局 3 秒网格的相位照旧推进：`RemainingDotExpectedDamage` 的"还剩几跳"读它，
+        // 而下一跳的时刻是 `现在 + (3000 − 相位)`。相位在事件时刻正好归零。
+        _dotTickPhaseMs = (_dotTickPhaseMs + deltaMs) % DotTickIntervalMs;
     }
 
     // 量谱演化：只认时间，不认动作。"歌生效时每 GCD 攒灵魂之声/诗心"是累积规则（`DeclareGaugeRules`），

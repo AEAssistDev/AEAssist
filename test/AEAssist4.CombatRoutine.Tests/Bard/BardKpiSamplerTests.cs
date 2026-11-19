@@ -77,10 +77,16 @@ public class BardKpiSamplerTests
         var frames = samples.Frames;
         Assert.True(frames.Count > 1, "the sampler recorded at most one frame");
 
-        // 采样每个求值帧一条（同一帧的两次求值去重）：8 秒 / 100ms 一步 = 80 行。
-        Assert.True(frames.Count == EpisodeMs / 100, $"expected {EpisodeMs / 100} sampled frames, got {frames.Count}");
+        // 采样每个求值帧一条（同一帧的两次求值去重）。本集的停点就是 100ms 决策栅格的
+        // 0, 100, …, EpisodeMs 共 EpisodeMs/100 + 1 个（含 t=0 那一拍）；事件驱动没有在本集产生
+        // 额外的停点，所以这里逐点比对整份时刻表：少一个停点（丢事件）或多一个停点都会红。
+        // 旧断言写成 `Count == EpisodeMs/100` 漏算了 t=0，那个 80 本来就是错的。
+        var expectedTimes = new List<long>((int)(EpisodeMs / 100) + 1);
+        for (var step = 0; step <= EpisodeMs / 100; step++)
+            expectedTimes.Add(step * 100);
+        Assert.Equal(expectedTimes, frames.Select(frame => frame.AtMs).ToList());
 
-        // 行时刻 = 发布帧的 `SampledAtMs`，严格递增、贴着 100ms 一步走（一步一帧，同帧两次求值去重）。
+        // 行时刻 = 发布帧的 `SampledAtMs`，严格递增，且相邻不超过一格栅格（100ms）加一个事件偏移。
         for (var index = 1; index < frames.Count; index++)
         {
             var gap = frames[index].AtMs - frames[index - 1].AtMs;
