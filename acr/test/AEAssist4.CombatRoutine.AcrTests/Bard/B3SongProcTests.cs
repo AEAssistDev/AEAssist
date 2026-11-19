@@ -6,6 +6,8 @@ using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
@@ -153,13 +155,13 @@ public sealed class B3SongProcTests
         world.Reset();
         world.SetPlayerLevel(100);
         world.SetCombatStats(SimulatedCombatStats.Level100Base);
-        world.DeclareRange([.. SimulatedActionSpecs.BardDefaults]);
-        world.DeclareGaugeRules([.. SimulatedActionSpecs.BardGaugeRules]);
-        world.DeclareDamageModifiers([.. SimulatedActionSpecs.BardDamageModifiers]);
-        world.DeclareRateModifiers([.. SimulatedActionSpecs.BardRateModifiers]);
-        world.DeclarePotencyScalings([.. SimulatedActionSpecs.BardPotencyScalings]);
-        world.DeclareLinearPotencyScalings([.. SimulatedActionSpecs.BardLinearPotencyScalings]);
-        world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
+        world.DeclareRange([.. BardActionTable.BardDefaults]);
+        world.DeclareGaugeRules([.. BardActionTable.BardGaugeRules]);
+        world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]);
+        world.DeclareRateModifiers([.. BardActionTable.BardRateModifiers]);
+        world.DeclarePotencyScalings([.. BardActionTable.BardPotencyScalings]);
+        world.DeclareLinearPotencyScalings([.. BardActionTable.BardLinearPotencyScalings]);
+        world.DeclareHitScalings([.. BardActionTable.BardHitScalings]);
         world.SetEntities([Dummy(Target)]);
         SetSong(world, song, song == BardSong.None ? 0 : 45_000);
         return world;

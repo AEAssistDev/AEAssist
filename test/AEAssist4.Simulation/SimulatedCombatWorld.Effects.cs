@@ -37,7 +37,7 @@ public sealed partial class SimulatedCombatWorld
             SimulatedConditionKind.OwnsStatus => OwnsStatus(condition.StatusId),
             SimulatedConditionKind.LacksStatus => !OwnsStatus(condition.StatusId),
             SimulatedConditionKind.OwnsStatusOrGaugeAtLeast => OwnsStatus(condition.StatusId)
-                || SimulatedGaugeRegistry.TryReadField(gauge, condition.Field.Id, out var resource) && resource >= condition.Value,
+                || TryReadGaugeFieldOf(gauge, condition.Field.Id, out var resource) && resource >= condition.Value,
             // 二选一：两条里任意一条在身即可（"鹰眼或纷乱箭"）。两条都按 `OwnsStatus` 的同一份判据
             //（施加者必须是自己），不是另写一种"身上有"。
             SimulatedConditionKind.OwnsAnyStatus =>
@@ -48,11 +48,11 @@ public sealed partial class SimulatedCombatWorld
             // 阈值 `Value` 是 int，字段读数也是 int（模型负责把 byte/long 安全地送过来）——
             // 比较不经过任何窄化，所以不会出现"超出 int 范围的读数被读成负数"那种判反。
             SimulatedConditionKind.GaugeAtLeast =>
-                SimulatedGaugeRegistry.TryReadField(gauge, condition.Field.Id, out var atLeast) && atLeast >= condition.Value,
+                TryReadGaugeFieldOf(gauge, condition.Field.Id, out var atLeast) && atLeast >= condition.Value,
             SimulatedConditionKind.GaugeEquals =>
-                SimulatedGaugeRegistry.TryReadField(gauge, condition.Field.Id, out var equal) && equal == condition.Value,
+                TryReadGaugeFieldOf(gauge, condition.Field.Id, out var equal) && equal == condition.Value,
             SimulatedConditionKind.GaugeNotEquals =>
-                SimulatedGaugeRegistry.TryReadField(gauge, condition.Field.Id, out var notEqual) && notEqual != condition.Value,
+                TryReadGaugeFieldOf(gauge, condition.Field.Id, out var notEqual) && notEqual != condition.Value,
             _ => false,
         };
 
@@ -278,7 +278,7 @@ public sealed partial class SimulatedCombatWorld
     {
         if (status.StacksFromGauge.Id == SimulatedGaugeFieldId.None)
             return status;
-        var stacks = SimulatedGaugeRegistry.TryReadField(gauge, status.StacksFromGauge.Id, out var value)
+        var stacks = TryReadGaugeFieldOf(gauge, status.StacksFromGauge.Id, out var value)
             ? Math.Clamp(value, 1, byte.MaxValue)
             : 1;
         return status with { Stacks = (byte)stacks };

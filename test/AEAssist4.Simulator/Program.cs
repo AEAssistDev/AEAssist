@@ -1,3 +1,6 @@
+using AEAssist4.JobPack;
+using AEAssist4.JobPack.Bard;
+using AEAssist4.JobPack.Machinist;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.Simulator;
@@ -6,6 +9,9 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // 职业数据由包提供：世界只认 `JobPackRegistry` 里的注册，启动时先装诗人与机工。
+        JobPackRegistry.Register(new BardJobPack());
+        JobPackRegistry.Register(new MachinistJobPack());
         var mode = ParseMode(args);
         // `--ai-run` 在构造窗口之前接走：它不开窗口、不碰 OpenGL，没有显示环境的机器也能跑。
         if (mode == SimulatorMode.AiRun)

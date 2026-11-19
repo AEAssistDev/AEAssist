@@ -159,13 +159,49 @@ internal static class ResponseSolveCommand
         }
 
         string? written = null;
+
+        // 第二段（R4）：窗位定了以后，在同一片世界里解"什么时候开自己的爆发"——
+        // 歌轴切点、窗头槽位、绝峰箭门槛。变量落在**装配**上、世界（轴）钉死，
+        // 所以这一段用换装配的配对评估（`PairedEvaluator` 的 `axisFile` 参数），
+        // 而判据仍是那两道闸：fit 显著为正 + select 不劣。
+        var solvedAssembly = assembly;
+        SearchOutcome? assemblyOutcome = null;
+        if (request.SolveAssembly)
+        {
+            var space = SearchSpace.Load(request.SpacePath);
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"solve assembly space={RepositoryPath.Display(RepositoryPath.Resolve(request.SpacePath))} "
+                + $"knobs={space.Knobs.Count} axis={RepositoryPath.Display(best.CandidatePath)}"));
+            assemblyOutcome = ChampionLoop.Run(
+                dataRoot,
+                space,
+                assembly,
+                request.FitSet,
+                request.SelectSet,
+                request.Copies,
+                request.Landscape,
+                request.Profile,
+                request.Threads,
+                request.Budget,
+                line => Console.WriteLine(line),
+                null,
+                best.CandidatePath);
+            solvedAssembly = assemblyOutcome.Champion;
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"solve assembly done accepted={assemblyOutcome.Trials.Count(trial => trial.Decision == "accepted")} "
+                + $"evaluations={assemblyOutcome.Evaluations} converged={(assemblyOutcome.Converged ? "yes" : "no")} "
+                + $"hash={solvedAssembly.Hash}"));
+        }
+
         if (passedSelect)
         {
-            written = WriteResponse(request, axisId, schedule, best.Plan);
+            written = WriteResponse(request, axisId, schedule, best.Plan, solvedAssembly);
             Console.WriteLine($"solve response out={RepositoryPath.Display(written)}");
         }
 
-        WriteLog(request, axisId, axisPath, trials, best, select, verify);
+        WriteLog(request, axisId, axisPath, trials, best, select, verify, solvedAssembly);
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"solve done axis={axisId} champion={best.Plan.Describe()} written={(written is null ? "no" : "yes")} "
@@ -173,15 +209,20 @@ internal static class ResponseSolveCommand
         return 0;
     }
 
-    /// <summary>写应对轴（`bard-response-v1`）：窗位取候选冠军，其余一律取出厂排班。</summary>
-    private static string WriteResponse(Request request, string axisId, FightSchedule schedule, WindowPlan plan)
+    /// <summary>写应对轴（`bard-response-v1`）：窗位取候选冠军，其余取这次解出来的装配。</summary>
+    private static string WriteResponse(
+        Request request,
+        string axisId,
+        FightSchedule schedule,
+        WindowPlan plan,
+        PolicyAssembly assembly)
     {
         var outPath = request.OutPath ?? Path.Combine(DefaultOutDirectory, axisId + ".json");
         var resolved = RepositoryPath.Resolve(outPath);
         Directory.CreateDirectory(Path.GetDirectoryName(resolved)!);
 
-        var schedulePlan = SchedulePlan.Default;
-        var parameters = BardPolicyParameters.Default;
+        var schedulePlan = assembly.Plan;
+        var parameters = assembly.Parameters;
         var builder = new StringBuilder();
         using (var stream = new MemoryStream())
         {
@@ -300,7 +341,8 @@ internal static class ResponseSolveCommand
         IReadOnlyList<Trial> trials,
         Trial? champion,
         AxisEval? select,
-        AxisEval? verify)
+        AxisEval? verify,
+        PolicyAssembly? assembly = null)
     {
         var path = RepositoryPath.Resolve(
             request.LogPath ?? string.Create(CultureInfo.InvariantCulture, $"{DefaultLogPrefix}-{axisId}.jsonl"));
@@ -342,6 +384,7 @@ internal static class ResponseSolveCommand
             champion = champion is null ? null : new { shiftMs = champion.Plan.ShiftMs, cycleMs = champion.Plan.CycleMs },
             select = select is null ? null : Summary(select),
             verify = verify is null ? null : Summary(verify),
+            assembly = assembly is null ? null : new { hash = assembly.Hash, plan = assembly.Describe() },
         })).Append('\n');
 
         File.WriteAllText(path, builder.ToString());
@@ -379,8 +422,15 @@ internal static class ResponseSolveCommand
         IReadOnlyList<long> Cycles,
         string? OutPath,
         string? LogPath,
-        BardConstraintProfile Profile)
+        BardConstraintProfile Profile,
+        string SpacePath,
+        bool SolveAssembly)
     {
+        private const string DefaultSpacePath = "acr/config/search-space.json";
+
+        /// <summary>副本环境；默认 <c>auto</c>（与 <c>search run</c> 同口径）。</summary>
+        public string Landscape { get; init; } = "auto";
+
         private static readonly long[] DefaultShifts = [0, 5_000, 10_000, 15_000, 20_000];
         private static readonly long[] DefaultCycles = [115_000, 120_000, 125_000];
 
@@ -400,6 +450,8 @@ internal static class ResponseSolveCommand
             var shifts = (IReadOnlyList<long>)DefaultShifts;
             var cycles = (IReadOnlyList<long>)DefaultCycles;
             var profile = BardConstraintProfile.Default;
+            var spacePath = DefaultSpacePath;
+            var solveAssembly = false;
 
             foreach (var arg in args)
             {
@@ -464,7 +516,7 @@ internal static class ResponseSolveCommand
 
             return new Request(
                 axis ?? Path.GetFileNameWithoutExtension(axisFile!), axisFile, generatedOn, fit, select, verify,
-                copies, threads, budget, shifts, cycles, outPath, logPath, profile);
+                copies, threads, budget, shifts, cycles, outPath, logPath, profile, spacePath, solveAssembly);
         }
 
         private static void GuardSet(string set, string option)

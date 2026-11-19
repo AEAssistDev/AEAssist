@@ -3,6 +3,7 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.JobPack;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Xunit;
@@ -287,8 +288,8 @@ public sealed class SimulatedCombatWorldTests
     {
         var world = ReadyWorld(
             SimulatedActionSpec.Gcd(BurstShotId, animationLockMs: 0),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 116),   // armys-paeon
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 114));  // mages-ballad
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 116),   // armys-paeon
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 114));  // mages-ballad
         world.SetPlayerLevel(100);
         SetBardSong(world, BardSong.ArmysPaeon, repertoire: 4);
 
@@ -309,8 +310,8 @@ public sealed class SimulatedCombatWorldTests
     {
         var world = ReadyWorld(
             SimulatedActionSpec.Gcd(BurstShotId, animationLockMs: 0),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 116),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 114));
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 116),
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 114));
         world.SetPlayerLevel(100);
         SetBardSong(world, BardSong.ArmysPaeon, repertoire: 1);
 
@@ -326,8 +327,8 @@ public sealed class SimulatedCombatWorldTests
     {
         var world = ReadyWorld(
             SimulatedActionSpec.Gcd(BurstShotId, animationLockMs: 0),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 116),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 114));
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 116),
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 114));
         world.SetPlayerLevel(100);
         SetBardSong(world, BardSong.ArmysPaeon, repertoire: 0);
         Assert.True(world.TryUseAction(114, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
@@ -337,7 +338,7 @@ public sealed class SimulatedCombatWorldTests
 
         var sameSong = ReadyWorld(
             SimulatedActionSpec.Gcd(BurstShotId, animationLockMs: 0),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 116));
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 116));
         sameSong.SetPlayerLevel(100);
         SetBardSong(sameSong, BardSong.ArmysPaeon, repertoire: 4);
         Assert.True(sameSong.TryUseAction(116, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
@@ -358,9 +359,9 @@ public sealed class SimulatedCombatWorldTests
     {
         var world = ReadyWorld(
             SimulatedActionSpec.Gcd(BurstShotId, animationLockMs: 0),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 116),   // armys-paeon
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 114),   // mages-ballad
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 3559)); // wanderers-minuet
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 116),   // armys-paeon
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 114),   // mages-ballad
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 3559)); // wanderers-minuet
         world.SetPlayerLevel(100);
         SetBardSong(world, BardSong.ArmysPaeon, repertoire: 4, remainingMs: 1_000);
 
@@ -396,8 +397,8 @@ public sealed class SimulatedCombatWorldTests
     {
         var world = ReadyWorld(
             SimulatedActionSpec.Gcd(BurstShotId, animationLockMs: 0),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 116),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 114));
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 116),
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 114));
         world.SetPlayerLevel(100);
         SetBardSong(world, BardSong.ArmysPaeon, repertoire: 3, remainingMs: 1_000);
 
@@ -484,7 +485,7 @@ public sealed class SimulatedCombatWorldTests
     public void EmpyrealArrowGrantsRepertoireOnlyWhileASongIsUp()
     {
         // 用 `BardDefaults` 里那条（带 `GaugeEffects` 与条件），而不是现造一条不带效果的规格。
-        var spec = SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 3558);
+        var spec = BardActionTable.BardDefaults.Single(s => s.ActionId == 3558);
         var withoutSong = ReadyWorld(spec);
         withoutSong.SetPlayerLevel(100);
         Assert.True(withoutSong.TryUseAction(3558, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
@@ -503,7 +504,7 @@ public sealed class SimulatedCombatWorldTests
     [InlineData(BardSong.WanderersMinuet, 3)]
     public void CappedRepertoireStillGrantsSoulVoice(BardSong song, int cap)
     {
-        var world = ReadyWorld(SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 3558));
+        var world = ReadyWorld(BardActionTable.BardDefaults.Single(s => s.ActionId == 3558));
         world.SetPlayerLevel(100);
         SetBardSong(world, song, (byte)cap);
         world.DeclareProcScript(new SimulatedProcScript(repertoirePerSong: [[true]]));
@@ -520,8 +521,8 @@ public sealed class SimulatedCombatWorldTests
     public void EmpyrealInBalladImmediatelyAdvancesTheBloodletterGroup()
     {
         var world = ReadyWorld(
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 3558),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 36975));
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 3558),
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 36975));
         world.SetPlayerLevel(100);
         SetBardSong(world, BardSong.MagesBallad);
         Assert.True(world.TryUseAction(36975, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
@@ -790,10 +791,10 @@ public sealed class SimulatedCombatWorldTests
     [Fact]
     public void ApexArrowPotencyScalesWithSoulVoice()
     {
-        var apex = SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 16496);
+        var apex = BardActionTable.BardDefaults.Single(s => s.ActionId == 16496);
         var world = ReadyWorld(apex);
         world.SetPlayerLevel(100);
-        world.DeclareLinearPotencyScalings([.. SimulatedActionSpecs.BardLinearPotencyScalings]);
+        world.DeclareLinearPotencyScalings([.. BardActionTable.BardLinearPotencyScalings]);
 
         SetGaugeWithSoulVoice(world, 100);
         Assert.True(world.TryUseAction(16496, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
@@ -815,10 +816,10 @@ public sealed class SimulatedCombatWorldTests
     [Fact]
     public void PitchPerfectPotencyScalesWithRepertoire()
     {
-        var pitchPerfect = SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 7404);
+        var pitchPerfect = BardActionTable.BardDefaults.Single(s => s.ActionId == 7404);
         var world = ReadyWorld(pitchPerfect);
         world.SetPlayerLevel(100);
-        world.DeclarePotencyScalings([.. SimulatedActionSpecs.BardPotencyScalings]);
+        world.DeclarePotencyScalings([.. BardActionTable.BardPotencyScalings]);
         SetBardSong(world, BardSong.WanderersMinuet, repertoire: 3);
 
         Assert.True(world.TryUseAction(7404, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
@@ -831,10 +832,10 @@ public sealed class SimulatedCombatWorldTests
     public void BarrageMakesTheNextSingleTargetWeaponSkillHitThreeTimes()
     {
         var world = ReadyWorld(
-            SimulatedActionSpecs.BardDefaults.Single(spec => spec.ActionId == 107),    // barrage
-            SimulatedActionSpecs.BardDefaults.Single(spec => spec.ActionId == 7409));  // refulgent-arrow
+            BardActionTable.BardDefaults.Single(spec => spec.ActionId == 107),    // barrage
+            BardActionTable.BardDefaults.Single(spec => spec.ActionId == 7409));  // refulgent-arrow
         world.SetPlayerLevel(100);
-        world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
+        world.DeclareHitScalings([.. BardActionTable.BardHitScalings]);
 
         Assert.True(world.TryUseAction(107, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
         Assert.True(OwnsStatus(world, PlayerObjectId, 128));
@@ -856,7 +857,7 @@ public sealed class SimulatedCombatWorldTests
     [InlineData(16494u)]
     public void BarrageTakesPriorityWithoutConsumingHawksEye(uint actionId)
     {
-        var world = ReadyWorld(SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == actionId));
+        var world = ReadyWorld(BardActionTable.BardDefaults.Single(s => s.ActionId == actionId));
         world.SetPlayerLevel(100);
         world.SetStatuses([
             new StatusSnapshot(PlayerObjectId, 128, PlayerObjectId, 10_000, 1),
@@ -877,11 +878,11 @@ public sealed class SimulatedCombatWorldTests
     public void BarrageRaisesShadowbitePotencyInsteadOfAddingHits()
     {
         var world = ReadyWorld(
-            SimulatedActionSpecs.BardDefaults.Single(spec => spec.ActionId == 107),    // barrage
-            SimulatedActionSpecs.BardDefaults.Single(spec => spec.ActionId == 16494)); // shadowbite
+            BardActionTable.BardDefaults.Single(spec => spec.ActionId == 107),    // barrage
+            BardActionTable.BardDefaults.Single(spec => spec.ActionId == 16494)); // shadowbite
         world.SetPlayerLevel(100);
-        world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
-        world.DeclarePotencyScalings([.. SimulatedActionSpecs.BardPotencyScalings]);
+        world.DeclareHitScalings([.. BardActionTable.BardHitScalings]);
+        world.DeclarePotencyScalings([.. BardActionTable.BardPotencyScalings]);
 
         Assert.True(world.TryUseAction(107, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
         world.Advance(600);
@@ -913,7 +914,7 @@ public sealed class SimulatedCombatWorldTests
     // 连打 40 发爆裂箭（35%），返回"这一发是否挂上了鹰眼"。
     private static bool[] SampleHawksEye(ulong seed)
     {
-        var world = ReadyWorld(SimulatedActionSpecs.BardDefaults.Single(spec => spec.ActionId == 16495));
+        var world = ReadyWorld(BardActionTable.BardDefaults.Single(spec => spec.ActionId == 16495));
         world.SetPlayerLevel(100);
         world.DeclareProcSeed(seed);
         world.EnableStatusTimeline();
@@ -1071,9 +1072,9 @@ public sealed class SimulatedCombatWorldTests
     public void SongsAccumulateOneCodaEach()
     {
         var world = ReadyWorld(
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 114),    // mages-ballad → Mage
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 116),    // armys-paeon → Army
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 3559));  // wanderers-minuet → Wanderer
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 114),    // mages-ballad → Mage
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 116),    // armys-paeon → Army
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 3559));  // wanderers-minuet → Wanderer
         world.SetPlayerLevel(100);
 
         Assert.True(world.TryUseAction(114, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
@@ -1091,11 +1092,11 @@ public sealed class SimulatedCombatWorldTests
     public void RadiantFinaleConsumesCodasAndWritesTheirCountIntoTheStatusStacks()
     {
         var world = ReadyWorld(
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 25785),
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 36977));
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 25785),
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 36977));
         world.SetPlayerLevel(100);
-        world.DeclarePotencyScalings([.. SimulatedActionSpecs.BardPotencyScalings]);
-        world.DeclareDamageModifiers([.. SimulatedActionSpecs.BardDamageModifiers]);
+        world.DeclarePotencyScalings([.. BardActionTable.BardPotencyScalings]);
+        world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]);
 
         // 没有尾声时不可用（真机发动条件）。
         Assert.False(world.IsReady(25785));
@@ -1116,14 +1117,14 @@ public sealed class SimulatedCombatWorldTests
     [Fact]
     public void RadiantFinaleDamageBuffScalesWithCodaStacks()
     {
-        var radiantFinale = SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 25785);
+        var radiantFinale = BardActionTable.BardDefaults.Single(s => s.ActionId == 25785);
         var filler = SimulatedActionSpec.Gcd(9002, animationLockMs: 0) with { Potency = 100 };
 
         foreach (var (codas, expected) in new[] { (1, 102), (3, 106) })
         {
             var world = ReadyWorld(radiantFinale, filler);
             world.SetPlayerLevel(100);
-            world.DeclareDamageModifiers([.. SimulatedActionSpecs.BardDamageModifiers]);
+            world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]);
             SetGaugeWithCodas(world, codas);
 
             Assert.True(world.TryUseAction(25785, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
@@ -1139,10 +1140,10 @@ public sealed class SimulatedCombatWorldTests
     public void MagesBalladRaisesDamageByOnePercent()
     {
         var world = ReadyWorld(
-            SimulatedActionSpecs.BardDefaults.Single(s => s.ActionId == 114),
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 114),
             SimulatedActionSpec.Gcd(9003, animationLockMs: 0) with { Potency = 100 });
         world.SetPlayerLevel(100);
-        world.DeclareDamageModifiers([.. SimulatedActionSpecs.BardDamageModifiers]);
+        world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]);
 
         Assert.True(world.TryUseAction(114, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
         Assert.True(OwnsStatus(world, PlayerObjectId, 2217));
@@ -1399,7 +1400,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.False(world.ReadItemState(BurstShotId).Owned);
     }
 
-    // 共享药 spec（`SimulatedActionSpecs.BardPotion`）把四个建模值真的带进世界：
+    // 共享药 spec（`BardActionTable.BardPotion`）把四个建模值真的带进世界：
     // 1500ms 动画锁、状态 49「强化药」挂自己 30 秒、×1.10 定时增伤（`BardDamageModifiers` 里那一行）、
     // 复唱 270 秒（HQ 口径，不是 `ItemRecastMs` 的 30 秒占位）。数据依据见 spec 那段注释与
     // `artifacts/reports/potion-runway.md` §10。
@@ -1408,19 +1409,19 @@ public sealed class SimulatedCombatWorldTests
     {
         var world = ReadyWorld(
             SimulatedActionSpec.Gcd(BurstShotId, animationLockMs: 0) with { Potency = 100 },
-            SimulatedActionSpecs.BardPotion);
-        world.DeclareDamageModifiers([.. SimulatedActionSpecs.BardDamageModifiers]);
+            BardActionTable.BardPotion);
+        world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]);
 
-        Assert.True(world.TryUseAction(SimulatedActionSpecs.BardPotionItemId, MemApiActionKind.Potion,
+        Assert.True(world.TryUseAction(BardActionTable.BardPotionItemId, MemApiActionKind.Potion,
             ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
 
         // ① 动画锁 1500ms：锁里别的动作不就绪（与 `AnimationLockBlocksReadinessUntilItElapses` 同一判据）。
-        Assert.Equal(SimulatedActionSpecs.BardPotionAnimationLockMs, world.AnimationLock);
+        Assert.Equal(BardActionTable.BardPotionAnimationLockMs, world.AnimationLock);
         Assert.False(world.IsReady(BurstShotId));
 
         // ② 状态 49 挂在自己身上，不许挂到木桩身上（`Side: Self` 的声明就是这件事）。
-        Assert.True(OwnsStatus(world, PlayerObjectId, SimulatedActionSpecs.BardPotionStatusId));
-        Assert.False(OwnsStatus(world, TargetObjectId, SimulatedActionSpecs.BardPotionStatusId));
+        Assert.True(OwnsStatus(world, PlayerObjectId, BardActionTable.BardPotionStatusId));
+        Assert.False(OwnsStatus(world, TargetObjectId, BardActionTable.BardPotionStatusId));
 
         // ③ ×1.10 增伤进直伤账：100 × 1.10 = 110（与 `DirectDamageUsesTheLiveBuffMultiplier` 同形；
         // 裸装面板下暴击/直击累加器的第一拍都不触发，期望值就是精确乘积）。
@@ -1429,14 +1430,14 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(110, world.LastDamageAmount);
 
         // ④ 复唱是 270 秒（HQ），不是 30 秒占位约定。
-        var recast = world.ReadItemState(SimulatedActionSpecs.BardPotionItemId);
+        var recast = world.ReadItemState(BardActionTable.BardPotionItemId);
         Assert.True(recast.RecastActive);
         Assert.Equal(270_000f, recast.RecastTotalMs);
 
         // ⑤ 30 秒后状态到期、增伤回 1.0（第二发同威力回到 100）；复唱仍在转（270 秒远没走完）。
         world.Advance(28_500);  // 距喝药共 30_000
-        Assert.False(OwnsStatus(world, PlayerObjectId, SimulatedActionSpecs.BardPotionStatusId));
-        Assert.True(world.ReadItemState(SimulatedActionSpecs.BardPotionItemId).RecastActive);
+        Assert.False(OwnsStatus(world, PlayerObjectId, BardActionTable.BardPotionStatusId));
+        Assert.True(world.ReadItemState(BardActionTable.BardPotionItemId).RecastActive);
         Assert.True(world.TryUseAction(BurstShotId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
         Assert.Equal(100, world.LastDamageAmount);
     }
@@ -1502,7 +1503,7 @@ public sealed class SimulatedCombatWorldTests
         static Timeline RunScript()
         {
             var world = new SimulatedCombatWorld();
-            world.DeclareRange([.. SimulatedActionSpecs.BardDefaults, SimulatedActionSpec.Item(PotionId)]);
+            world.DeclareRange([.. BardActionTable.BardDefaults, SimulatedActionSpec.Item(PotionId)]);
             world.SetEntities([Dummy(TargetObjectId), Dummy(8, hp: 100)]);
             var publisher = new CombatFramePublisher(world, new TargetMemory());
             var timestamps = new List<long>();
@@ -1561,8 +1562,8 @@ public sealed class SimulatedCombatWorldTests
         {
             var world = new SimulatedCombatWorld();
             world.SetPlayerLevel(90);
-            world.DeclareRange(SimulatedActionSpecs.BardDefaults);
-            world.DeclareGaugeRules([.. SimulatedActionSpecs.BardGaugeRules]);
+            world.DeclareRange(BardActionTable.BardDefaults);
+            world.DeclareGaugeRules([.. BardActionTable.BardGaugeRules]);
             world.SetEntities([Dummy(TargetObjectId)]);
             world.SetCurrentTarget(TargetObjectId);
             world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, default(BardGauge)));
@@ -1596,9 +1597,9 @@ public sealed class SimulatedCombatWorldTests
                 var song = world.ActiveSong;
                 gaugeReadings.Add(new GaugeReading(song, world.SoulVoice, world.Repertoire));
 
-                for (var index = 0; index < SimulatedActionSpecs.BardDefaults.Count; index++)
+                for (var index = 0; index < BardActionTable.BardDefaults.Count; index++)
                 {
-                    var declared = SimulatedActionSpecs.BardDefaults[index].ActionId;
+                    var declared = BardActionTable.BardDefaults[index].ActionId;
                     var count = world.UsedActionCount(declared);
                     if (index < usedActions.Count)
                         usedActions[index] = count;
@@ -1735,30 +1736,6 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(0f, world.AnimationLock);
         Assert.True(world.IsReady(BurstShotId));
         Assert.True(world.TryUseAction(BurstShotId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
-    }
-
-    // 帧外标量那条链的端到端钉子：世界说在战斗中 → 真实 `MemApiAura`（读 `ICondition`）也说在，
-    // 而它正是热键门控与执行门的输入（`CombatRoutineService` 的 `_auras.IsInCombat()`）。
-    //
-    // 以前 `MockCondition` 的所有 flag 恒 false，于是"帧里说在战斗中、帧外说不在"是同一批事实的
-    // 两个答案。这条从世界一路断到真实适配器，中间不换任何一个替身。
-    [Fact]
-    public void FrameOutsideCombatFlagFollowsTheWorldThroughTheRealAuraAdapter()
-    {
-        var world = new SimulatedCombatWorld();
-        var auras = new MemApiAura(new MockCondition(world));
-        var publisher = new CombatFramePublisher(world, new TargetMemory());
-
-        // 默认遭遇在战斗中：帧内帧外一个答案。
-        Assert.True(auras.IsInCombat());
-        Assert.False(auras.IsBetweenAreas());
-        Assert.True(publisher.TryPublish(frame => Assert.Equal(auras.IsInCombat(), frame.Player.InCombat == true)));
-
-        // 换一份遭遇：两处一起翻，不存在"只翻了一边"。
-        world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with { InCombat = false, IsBetweenAreas = true });
-        Assert.False(auras.IsInCombat());
-        Assert.True(auras.IsBetweenAreas());
-        Assert.True(publisher.TryPublish(frame => Assert.Equal(auras.IsInCombat(), frame.Player.InCombat == true)));
     }
 
     // 世界按帧回填固定容量快照的稳态不分配：容量稳定后连发若干帧，托管分配应当是 0。

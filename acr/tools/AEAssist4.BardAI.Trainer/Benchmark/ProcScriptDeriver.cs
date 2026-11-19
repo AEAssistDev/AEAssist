@@ -3,6 +3,8 @@ using System.Collections.ObjectModel;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -58,7 +60,7 @@ public static class ProcScriptDeriver
     // 哪些动作在世界里可能触发鹰眼：直接从技能表读 `Proc: HawksEye` 的声明，不在这里再抄一份 id 表。
     // 抄件的失效方式很隐蔽：技能表改了而抄件没改，症状是"推导器给了序号、世界却无处可挂"，
     // 重放仍然丢动作，而没有任何东西会红。`CanonicalId` 一并收：低等级形态在记录里可能是旧 id。
-    private static readonly FrozenSet<long> HawksEyeProcActions = SimulatedActionSpecs.BardDefaults
+    private static readonly FrozenSet<long> HawksEyeProcActions = BardActionTable.BardDefaults
         .Where(static spec => spec.AppliedStatuses is { } statuses
             && statuses.Any(static status => status.Proc == SimulatedProcKind.HawksEye))
         .SelectMany(static spec => spec.CanonicalId == 0

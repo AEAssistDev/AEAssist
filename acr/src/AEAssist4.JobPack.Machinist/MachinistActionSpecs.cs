@@ -1,0 +1,150 @@
+using AEAssist4.JobPack;
+using static AEAssist4.JobPack.Machinist.MachinistJobFacts;
+
+namespace AEAssist4.JobPack.Machinist;
+
+/// <summary>各同步等级的单体与群攻动作规格；野火和机械召唤只模拟状态、资源与时间。</summary>
+public static class MachinistActionSpecs
+{
+    private static readonly uint[] ConsumeReassemble = [Reassembled];
+    private static readonly IReadOnlyList<SimulatedGaugeEffect> HeatGain = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Heat, ComboHeat)];
+    private static readonly IReadOnlyList<SimulatedGaugeEffect> BatteryGain = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Battery, ToolBattery)];
+
+    public static IReadOnlyList<SimulatedActionSpec> ForLevel(byte level)
+    {
+        var heatGain = level >= HyperchargeLevel ? HeatGain : null;
+        var batteryGain = level >= RookAutoturretLevel ? BatteryGain : null;
+        var finisherGain = level >= RookAutoturretLevel
+            ? new[] { HeatGain[0], SimulatedGaugeEffect.Add(SimulatedGaugeField.Battery, ComboBattery) }
+            : heatGain;
+        var shotCharges = level >= EnhancedChargeShotLevel ? (byte)3 : (byte)2;
+        return
+        [
+            Weapon(SplitShot, MinLevel, BasicSplitPotency) with { GaugeEffects = heatGain },
+            Weapon(SlugShot, SlugShotLevel, BasicSlugComboPotency) with { GaugeEffects = heatGain },
+            Weapon(CleanShot, CleanShotLevel, BasicCleanComboPotency) with { GaugeEffects = finisherGain },
+            Upgrade(Weapon(HeatedSplitShot, HeatedSplitShotLevel, SplitPotency) with { GaugeEffects = heatGain }, SplitShot),
+            Upgrade(Weapon(HeatedSlugShot, HeatedSlugShotLevel, SlugComboPotency) with { GaugeEffects = heatGain }, SlugShot),
+            Upgrade(Weapon(HeatedCleanShot, HeatedCleanShotLevel, CleanComboPotency) with { GaugeEffects = finisherGain }, CleanShot),
+            Tool(Drill, DrillLevel, ToolPotency, DrillRecastMs, 4, level >= EnhancedDrillLevel ? (byte)2 : (byte)1),
+            Tool(HotShot, HotShotLevel, HotShotPotency, AirAnchorRecastMs, 8) with { GaugeEffects = batteryGain },
+            Upgrade(Tool(AirAnchor, AirAnchorLevel, ToolPotency, AirAnchorRecastMs, 8) with { GaugeEffects = batteryGain }, HotShot),
+            Tool(ChainSaw, ChainSawLevel, ToolPotency, ChainSawRecastMs, 11) with
+            {
+                GaugeEffects = batteryGain,
+                AppliedStatuses = level >= ExcavatorLevel ? [Self(ExcavatorReady, ReadyDurationMs)] : null
+            },
+            Weapon(Excavator, ExcavatorLevel, ToolPotency) with
+            {
+                Preconditions = [SimulatedSkillCondition.OwnsStatus(ExcavatorReady)],
+                ConsumedStatuses = [Reassembled, ExcavatorReady],
+                GaugeEffects = batteryGain
+            },
+            Weapon(FullMetalField, FullMetalFieldLevel, FullMetalPotency) with
+            {
+                Preconditions = [SimulatedSkillCondition.OwnsStatus(FullMetalMachinist)],
+                ConsumedStatuses = [FullMetalMachinist]
+            },
+            HeatWeapon(HeatBlast, HeatBlastLevel, HeatBlastPotency),
+            Upgrade(HeatWeapon(BlazingShot, BlazingShotLevel,
+                level >= EnhancedDrillLevel ? BlazingPotency : BasicBlazingPotency), HeatBlast),
+            Cone(Weapon(SpreadShot, SpreadShotLevel, SpreadPotency)) with { GaugeEffects = heatGain },
+            Upgrade(Cone(Weapon(Scattergun, ScattergunLevel, ScattergunPotency)) with
+            {
+                GaugeEffects = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Heat, ScattergunHeat)]
+            }, SpreadShot),
+            Cone(HeatWeapon(AutoCrossbow, AutoCrossbowLevel,
+                level >= EnhancedDrillLevel ? AutoCrossbowPotency : BasicAutoCrossbowPotency)) with
+            {
+                // 自动弩既不享受单体过热加威力，也不缩短双将／将死的复唱。
+                Potency = level >= EnhancedDrillLevel ? AutoCrossbowPotency : BasicAutoCrossbowPotency,
+                GaugeEffects = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Overheat, -1) with { SuppressRecastAdvance = true }]
+            },
+            Cone(Tool(Bioblaster, BioblasterLevel, BioblasterPotency, DrillRecastMs, 4,
+                level >= EnhancedDrillLevel ? (byte)2 : (byte)1)) with
+            {
+                AppliedStatuses = [new(BioblasterStatus, BioblasterDurationMs, Potency: BioblasterDotPotency)],
+                AoeAppliesTargetStatuses = true
+            },
+            Ability(Reassemble, ReassembleLevel, ReassembleRecastMs, 17,
+                charges: level >= EnhancedReassembleLevel ? (byte)2 : (byte)1, self: true) with
+            {
+                AppliedStatuses = [Self(Reassembled, ReassembleDurationMs)]
+            },
+            Ability(Wildfire, WildfireLevel, BurstRecastMs, 19) with { AppliedStatuses = [new(WildfireStatus, WildfireDurationMs)] },
+            Ability(BarrelStabilizer, BarrelStabilizerLevel, BurstRecastMs, 20, self: true) with
+            {
+                AppliedStatuses = level >= FullMetalFieldLevel
+                    ? [Self(Hypercharged, ReadyDurationMs), Self(FullMetalMachinist, ReadyDurationMs)]
+                    : [Self(Hypercharged, ReadyDurationMs)]
+            },
+            Ability(Hypercharge, HyperchargeLevel, HyperchargeRecastMs, 1, self: true) with
+            {
+                Preconditions =
+                [
+                    SimulatedSkillCondition.GaugeEquals(SimulatedGaugeField.Overheat, 0),
+                    SimulatedSkillCondition.OwnsStatusOrGaugeAtLeast(Hypercharged, SimulatedGaugeField.Heat, HeatCost)
+                ],
+                GaugeEffects =
+                [
+                    SimulatedGaugeEffect.Add(SimulatedGaugeField.Heat, -HeatCost) with
+                    {
+                        Condition = SimulatedSkillCondition.LacksStatus(Hypercharged)
+                    },
+                    SimulatedGaugeEffect.Set(SimulatedGaugeField.Overheat, OverheatStacks, OverheatDurationMs)
+                ],
+                ConsumedStatuses = [Hypercharged]
+            },
+            Robot(RookAutoturret, RookAutoturretLevel, RookDurationMs),
+            Upgrade(Robot(AutomatonQueen, AutomatonQueenLevel, QueenDurationMs), RookAutoturret),
+            Ability(GaussRound, GaussRoundLevel, ChargeShotRecastMs, DoubleCheckGroup, shotCharges) with { Potency = BasicChargeShotPotency },
+            Ability(Ricochet, RicochetLevel, ChargeShotRecastMs, CheckmateGroup, shotCharges) with { Potency = BasicChargeShotPotency },
+            Upgrade(Ability(DoubleCheck, ChargeShotMasteryLevel, ChargeShotRecastMs, DoubleCheckGroup, shotCharges)
+                with { Potency = ChargeShotPotency }, GaussRound),
+            Upgrade(Ability(Checkmate, ChargeShotMasteryLevel, ChargeShotRecastMs, CheckmateGroup, shotCharges)
+                with { Potency = ChargeShotPotency }, Ricochet)
+        ];
+    }
+
+    private static SimulatedActionSpec Upgrade(SimulatedActionSpec spec, uint baseId)
+        => spec with { CanonicalId = baseId, ReplacementMinLevel = spec.Level };
+
+    private static SimulatedActionSpec Cone(SimulatedActionSpec spec)
+        => spec with { RangeYalms = AoeRangeYalms, AoeRadiusYalms = AoeRangeYalms, AoeConeHalfAngleRadians = AoeHalfAngleRadians };
+
+    private static SimulatedActionSpec Weapon(uint id, byte level, float potency, long recastMs = BaseGcdMs)
+        => SimulatedActionSpec.Gcd(id, recastMs: recastMs, rangeYalms: WeaponRangeYalms) with
+        {
+            Level = level,
+            Potency = potency,
+            ConsumedStatuses = ConsumeReassemble
+        };
+
+    private static SimulatedActionSpec Tool(uint id, byte level, float potency, long cooldownMs, ushort group, byte charges = 1)
+        => Weapon(id, level, potency, cooldownMs) with { RecastGroup = group, Charges = charges, UsesAdditionalGlobalCooldown = true };
+
+    private static SimulatedActionSpec HeatWeapon(uint id, byte level, float potency)
+        => Weapon(id, level, potency + OverheatedPotencyBonus, BlazingGcdMs) with
+        {
+            Preconditions = [SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Overheat, 1)],
+            GaugeEffects = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Overheat, -1)]
+        };
+
+    private static SimulatedActionSpec Robot(uint id, byte level, long durationMs)
+        => Ability(id, level, QueenRecastMs, 2, self: true) with
+        {
+            Preconditions =
+            [
+                SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Battery, RobotMinimumBattery),
+                SimulatedSkillCondition.GaugeEquals(SimulatedGaugeField.RobotActive, 0)
+            ],
+            GaugeEffects = [SimulatedGaugeEffect.Set(SimulatedGaugeField.RobotActive, 1, durationMs)]
+        };
+
+    private static SimulatedActionSpec Ability(uint id, byte level, long cooldownMs, ushort group, byte charges = 1, bool self = false)
+        => SimulatedActionSpec.Ogcd(id, recastMs: cooldownMs, rangeYalms: self ? 0 : WeaponRangeYalms)
+            with { Level = level, RecastGroup = group, Charges = charges };
+
+    private static SimulatedAppliedStatus Self(uint id, long lifetime)
+        => new(id, lifetime, Side: SimulatedStatusSide.Self);
+}

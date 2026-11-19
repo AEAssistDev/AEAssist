@@ -4,13 +4,15 @@ using System.Text.Json.Serialization;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// FFLogs 施法序列的公共归一器：把 v2 数据集对照模拟器技能表归一成参考循环数据集的最后一行形状
 /// `FflogsReferenceSequence`（`reference-sequences.jsonl`，一行一个 parse，按 rank 升序）。
 ///
-/// 为什么在 C# 里做而不是在下载脚本里做：`kind`/`mapped` 要查 `SimulatedActionSpecs.BardDefaults`
+/// 为什么在 C# 里做而不是在下载脚本里做：`kind`/`mapped` 要查 `BardActionTable.BardDefaults`
 /// （只有这边有技能表），输出要守 Dataset 的确定性口径（无时间戳、同输入同字节）。
 /// 这份归一逻辑由 v2 导入、重放/评测与 `fflogs-v2-schedule` 草稿共用。
 /// </summary>
@@ -65,7 +67,7 @@ public static class FflogsSequenceImporter
     internal static Dictionary<uint, SimulatedActionSpec> SpecTable()
     {
         var specs = new Dictionary<uint, SimulatedActionSpec>();
-        foreach (var spec in SimulatedActionSpecs.BardDefaults)
+        foreach (var spec in BardActionTable.BardDefaults)
             specs[spec.ActionId] = spec;
         return specs;
     }

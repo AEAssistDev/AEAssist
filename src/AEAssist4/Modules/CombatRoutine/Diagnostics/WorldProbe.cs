@@ -51,7 +51,7 @@ public sealed class WorldProbe : IWorldProbe
     private const int StatusCapacity = 48;
 
     // 九天连箭。只用于给 `songProc.source` 归因：同帧出现这一发就是 `ea`。
-    // 这个 id 与 `SimulatedActionSpecs.BardDefaults` 里那一条是同一个事实，改技能表时要一起核。
+    // 这个 id 与 `BardActionTable.BardDefaults` 里那一条是同一个事实，改技能表时要一起核。
     private const uint EmpyrealArrowId = 3558;
 
     private readonly Configuration _configuration;

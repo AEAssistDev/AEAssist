@@ -119,7 +119,7 @@ public readonly record struct SimulatedActionSpec(
             animationLockMs, null);
 
     /// <summary>道具/药水：普通倒计时，没有充能层数。动画锁默认不声明（0 = 瞬间解锁），既有的裸
-    /// `Item(...)` 用例保持原语义；共享药 spec（`SimulatedActionSpecs.BardPotion`）显式给 1500ms。</summary>
+    /// `Item(...)` 用例保持原语义；共享药 spec（`BardActionTable.BardPotion`）显式给 1500ms。</summary>
     public static SimulatedActionSpec Item(
         uint itemId,
         SimulatedActionKind kind = SimulatedActionKind.Potion,

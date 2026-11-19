@@ -5,6 +5,16 @@ using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
 
+using AEAssist4.JobPack.Bard;
+
+// 生成事实表在宿主 JobFacts 程序集里（`GeneratedFacts` 与包里那份同名），显式别名消歧。
+using BardJobFacts = AEAssist4.CombatRoutine.JobFacts.BardJobFacts;
+using GeneratedFacts = AEAssist4.CombatRoutine.JobFacts.GeneratedFacts;
+using GeneratedFactAction = AEAssist4.CombatRoutine.JobFacts.GeneratedFactAction;
+using GeneratedFactAppliedStatus = AEAssist4.CombatRoutine.JobFacts.GeneratedFactAppliedStatus;
+using GeneratedFactCondition = AEAssist4.CombatRoutine.JobFacts.GeneratedFactCondition;
+using GeneratedFactGaugeEffect = AEAssist4.CombatRoutine.JobFacts.GeneratedFactGaugeEffect;
+
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>生成事实表与手写世界表逐字段对账；生成物有字段但没被读时会在这里红。</summary>
@@ -13,7 +23,7 @@ public sealed class FactsReconciliationTests
     [Fact]
     public void GeneratedActionsMatchEveryFieldOfTheHandwrittenTable()
     {
-        var expected = SimulatedActionSpecs.BardDefaults;
+        var expected = BardActionTable.BardDefaults;
         var actual = GeneratedFacts.Actions;
         Assert.Equal(expected.Count, actual.Length);
 
@@ -36,9 +46,9 @@ public sealed class FactsReconciliationTests
             Assert.Equal(left.AnimationLockMs, right.AnimationLockMs);
             Assert.Equal(left.RecastGroup ?? -1, right.RecastGroup);
             Assert.Equal(left.Level, right.Level);
-            Assert.True(SimulatedActionSpecs.TryGetBardActionKey(right.Id, out var expectedKey), $"{where}: key {right.Key}");
+            Assert.True(BardActionTable.TryGetBardActionKey(right.Id, out var expectedKey), $"{where}: key {right.Key}");
             Assert.Equal(expectedKey, right.Key);
-            Assert.True(SimulatedActionSpecs.TryGetBardActionId(right.Key, out var keyedId), $"{where}: key {right.Key}");
+            Assert.True(BardActionTable.TryGetBardActionId(right.Key, out var keyedId), $"{where}: key {right.Key}");
             Assert.Equal(right.Id, keyedId);
 
             Assert.Equal(left.Preconditions?.Count ?? 0, right.Preconditions.Length);
@@ -61,7 +71,7 @@ public sealed class FactsReconciliationTests
     [Fact]
     public void GeneratedStatusesMatchTheAppliedStatusFacts()
     {
-        var expected = SimulatedActionSpecs.BardDefaults
+        var expected = BardActionTable.BardDefaults
             .SelectMany(spec => spec.AppliedStatuses ?? [])
             .GroupBy(status => status.StatusId)
             .Select(group => group.First())

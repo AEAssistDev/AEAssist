@@ -21,6 +21,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
+    <!-- 职业包：模拟器运行期把诗人/机工包装进 JobPackRegistry（注册写在 Program，不拉 Training）。 -->
+    <ProjectReference Include="..\..\acr\src\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj" />
+    <ProjectReference Include="..\..\acr\src\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" />
   </ItemGroup>
 
   <ItemGroup>

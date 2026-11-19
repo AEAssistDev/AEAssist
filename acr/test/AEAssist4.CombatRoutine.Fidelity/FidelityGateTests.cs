@@ -7,6 +7,8 @@ using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
@@ -300,7 +302,7 @@ public sealed class FidelityGateTests
 
             // 药不在 `BardDefaults` 里，读取器也不该收它——它由 `ExcludedBuffStatuses` 显式列出。
             Assert.DoesNotContain(
-                AEAssist4.Simulation.SimulatedActionSpecs.BardPotionStatusId,
+                BardActionTable.BardPotionStatusId,
                 FidelityLogData.CertifiedBuffStatuses);
         }
         finally

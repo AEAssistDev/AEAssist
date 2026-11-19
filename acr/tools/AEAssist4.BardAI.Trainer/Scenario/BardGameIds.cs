@@ -1,5 +1,7 @@
-﻿using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.Simulation;
+
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.BardAI.Trainer.Scenario;
 
@@ -10,6 +12,6 @@ internal static class BardGameIds
     public static bool TryGameId(BardAction action, out uint gameId)
     {
         ref readonly var def = ref BardActions.Of(action);
-        return SimulatedActionSpecs.TryGetBardActionId(def.Key.Value, out gameId);
+        return BardActionTable.TryGetBardActionId(def.Key.Value, out gameId);
     }
 }

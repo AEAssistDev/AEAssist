@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.Simulation;
 using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
@@ -108,13 +109,13 @@ public class SimulatedBardEffectDataTests
     [Fact]
     public void BardRateModifiersCarryTheSourcedBonuses()
     {
-        Assert.Contains(SimulatedActionSpecs.BardRateModifiers, modifier =>
+        Assert.Contains(BardActionTable.BardRateModifiers, modifier =>
             modifier.Condition == SimulatedSkillCondition.OwnsStatus(2216)
             && modifier.CriticalHitRateBonus == 0.02);
-        Assert.Contains(SimulatedActionSpecs.BardRateModifiers, modifier =>
+        Assert.Contains(BardActionTable.BardRateModifiers, modifier =>
             modifier.Condition == SimulatedSkillCondition.OwnsStatus(2218)
             && modifier.DirectHitRateBonus == 0.03);
-        Assert.Contains(SimulatedActionSpecs.BardRateModifiers, modifier =>
+        Assert.Contains(BardActionTable.BardRateModifiers, modifier =>
             modifier.Condition == SimulatedSkillCondition.OwnsStatus(141)
             && modifier.DirectHitRateBonus == 0.20);
     }
@@ -186,7 +187,7 @@ public class SimulatedBardEffectDataTests
         // 70 级起 98 解析成 7409（替换边）；重射是 1 级形态，76 级起解析成 burst-shot。
         world.SetPlayerLevel(69);
 
-        var applied = SimulatedActionSpecs.BardDefaults.Single(spec => spec.ActionId == 97).AppliedStatuses;
+        var applied = BardActionTable.BardDefaults.Single(spec => spec.ActionId == 97).AppliedStatuses;
         Assert.NotNull(applied);
         var status = applied.Single(entry => entry.StatusId == 3861);
         Assert.Equal(200, status.ProcPermille);
@@ -332,14 +333,14 @@ public class SimulatedBardEffectDataTests
     {
         var world = new SimulatedCombatWorld();
         world.SetPlayerLevel(90);
-        world.DeclareRange(SimulatedActionSpecs.BardDefaults);
-        world.DeclareGaugeRules([.. SimulatedActionSpecs.BardGaugeRules]);
+        world.DeclareRange(BardActionTable.BardDefaults);
+        world.DeclareGaugeRules([.. BardActionTable.BardGaugeRules]);
         world.SetEntities([Dummy(7)]);
         return world;
     }
 
     private static SimulatedActionSpec Spec(uint actionId) =>
-        SimulatedActionSpecs.BardDefaults.First(spec => spec.ActionId == actionId);
+        BardActionTable.BardDefaults.First(spec => spec.ActionId == actionId);
 
     private static SimEntity Dummy(ulong objectId, uint hp = 10_000) =>
         new(new EntitySnapshot(objectId, 1, CombatEntityCategory.Hostile, Vector3.Zero, 1, 0, null, null, null, null,

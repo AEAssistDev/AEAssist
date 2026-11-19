@@ -1,3 +1,5 @@
+using AEAssist4.CombatRoutine.Contracts;
+
 namespace AEAssist4.JobPack;
 
 // 一个职业在模拟世界里的全部纯数据：动作表、药水、时间口径、量谱规则、增伤/概率/威力缩放表，
@@ -33,6 +35,15 @@ public interface IJobWorld
 
     /// <summary>为这个职业新建一份可变的量谱模型（每个世界实例各持一份）。</summary>
     JobGaugeModel CreateGaugeModel();
+
+    /// <summary>
+    /// 从一份指定的量谱载荷里读一个字段。只读载荷本身、不碰模型实例：并行的世界只该读自己那份载荷。
+    /// 载荷不属于这个职业、或字段不在它的槽位里时返回 false（条件是"不满足"，不是"等于 0"）。
+    /// </summary>
+    bool TryReadGaugeField(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value);
+
+    /// <summary>这个等级下可用的动作表（等级不够的行不在里面）。</summary>
+    IReadOnlyList<SimulatedActionSpec> ActionsForLevel(byte level);
 
     /// <summary>按 catalog key 取动作 id；该 key 不在这个包的动作表里时返回 false。</summary>
     bool TryGetActionId(string catalogKey, out uint? actionId);

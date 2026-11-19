@@ -6,6 +6,8 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -31,7 +33,7 @@ public static class FidelityFightRunner
     public const long ShiftMs = 300;
 
     // 哪些动作会挂 DoT：直接读技能表，不在报告里抄一份 id 表（抄件的失效方式很隐蔽）。
-    private static readonly IReadOnlyList<uint> DotCastActionIds = [.. SimulatedActionSpecs.BardDefaults
+    private static readonly IReadOnlyList<uint> DotCastActionIds = [.. BardActionTable.BardDefaults
         .Where(static spec => spec.AppliedStatuses is { } statuses
                               && statuses.Any(static status => FidelityLogData.IsDot(status.StatusId)))
         .Select(static spec => spec.ActionId)];
@@ -48,7 +50,7 @@ public static class FidelityFightRunner
     private static IReadOnlySet<uint> BuildMappedDamageActionIds()
     {
         var ids = new HashSet<uint>();
-        var specs = SimulatedActionSpecs.BardDefaults;
+        var specs = BardActionTable.BardDefaults;
         for (var index = 0; index < specs.Count; index++)
         {
             var spec = specs[index];
@@ -998,7 +1000,7 @@ public static class FidelityFightRunner
 
     /// <summary>这条动作在世界里是不是打敌对目标。定义查不到时按敌对处理（诗人绝大多数动作如此）。</summary>
     private static bool HostileAction(uint actionId) =>
-        !SimulatedActionSpecs.TryGetBardActionKey(actionId, out var key)
+        !BardActionTable.TryGetBardActionKey(actionId, out var key)
         || !BardActions.TryParseKey(key, out var action)
         || BardActions.Of(action).Target == ActionTargetCompatibility.Hostile;
 

@@ -112,7 +112,7 @@ public sealed class BardEpisodeRunner
     private const int BurstWindowMs = 20_000;
 
     // 一格 GCD 的判定上限：GCD 基准 + 200ms 容差。从基准推，不写死。
-    private static long VoluntaryGapMs => (long)SimulatedActionSpecs.GcdRecastMs + 200;
+    private static long VoluntaryGapMs => (long)SimulatedActionTiming.GcdRecastMs + 200;
 
     private readonly SimulatedCombatWorld _world;
     private readonly WorldFramePump _pump;
@@ -735,7 +735,7 @@ public sealed class BardEpisodeRunner
             ForcedIdleMs = forcedIdleMs,
             InvulnerableMs = invulnerableMs,
             ActiveMs = activeMs,
-            ExpectedGcds = activeMs / SimulatedActionSpecs.GcdRecastMs,
+            ExpectedGcds = activeMs / SimulatedActionTiming.GcdRecastMs,
             TotalPotency = (float)_world.TotalPotency,
             DirectPotency = (float)_world.DirectPotency,
             DotPotency = (float)_world.DotPotency,

@@ -4,6 +4,8 @@ using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>一次 seeded episode 的结果：场景、读数、以及它属于哪个分区/种子。</summary>
@@ -118,7 +120,7 @@ public static class EpisodeSuite
     {
         var options = result.Options;
         var split = options.Split.ToString().ToLowerInvariant();
-        var profileHash = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+        var profileHash = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
 
         using var writer = new EpisodeTraceWriter(path);
         writer.Write(new EpisodeTraceRecord(

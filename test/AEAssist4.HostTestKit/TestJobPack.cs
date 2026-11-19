@@ -57,6 +57,15 @@ public sealed class TestJobWorld : IJobWorld
 
     public JobGaugeModel CreateGaugeModel() => new TestGaugeModel();
 
+    public bool TryReadGaugeField(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value)
+    {
+        value = 0;
+        return false;
+    }
+
+    public IReadOnlyList<SimulatedActionSpec> ActionsForLevel(byte level) =>
+        [.. Specs.Where(action => action.Level <= level)];
+
     public bool TryGetActionId(string catalogKey, out uint? actionId)
     {
         actionId = null;

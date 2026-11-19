@@ -20,10 +20,14 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
     <ProjectReference Include="..\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
+    <!-- 职业包数据面：Trainer 运行时用 `BardJobPack.World` / `BardActionTable`。 -->
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="AEAssist4.CombatRoutine.Training" />
+    <Using Include="AEAssist4.CombatRoutine.Training.Profiles" />
   </ItemGroup>
 
   <!-- 宿主战斗夹具（Profiles/Schedules）：随输出复制，运行期路径与仓库位置无关。 -->

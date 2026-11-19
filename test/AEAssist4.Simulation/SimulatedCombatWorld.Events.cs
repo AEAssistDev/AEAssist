@@ -1,3 +1,7 @@
+using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
+
 namespace AEAssist4.Simulation;
 
 // 离散事件：队列、推进循环、成批处理与各事件的处理器。`SimulatedCombatWorld` 的这一部分。
@@ -232,7 +236,7 @@ public sealed partial class SimulatedCombatWorld
 
         var readyAt = _clock.ElapsedMs + readyIn;
         Enqueue(WorldEventKind.CooldownReady, readyAt, group);
-        if (group != SimulatedActionSpecs.GcdRecastGroup)
+        if (group != SimulatedActionTiming.GcdRecastGroup)
             return;
         Enqueue(WorldEventKind.GcdReady, readyAt, group);
         Enqueue(WorldEventKind.InputQueueOpen, readyAt - QueueWindowMs, group);

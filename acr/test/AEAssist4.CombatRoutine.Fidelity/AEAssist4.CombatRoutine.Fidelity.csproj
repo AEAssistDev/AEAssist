@@ -28,9 +28,13 @@
     <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.DataPipeline\AEAssist4.CombatRoutine.DataPipeline.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
+    <!-- 职业包数据面：测试经 `JobPacks.RegisterAll()`（ModuleInitializer）注册诗人/机工包。 -->
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="AEAssist4.CombatRoutine.Training" />
+    <Using Include="AEAssist4.CombatRoutine.Training.Profiles" />
   </ItemGroup>
   <ItemGroup>
     <!-- 职业 id 的场景配置：JobIds 从输出目录的 Scenarios/ 下读，换职业只换文件不改编译。 -->

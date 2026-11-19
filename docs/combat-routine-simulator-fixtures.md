@@ -11,7 +11,7 @@
 场景改的是 `ApplyScenarioToWorld`（`BardScenarioController.cs:183`）里写的**世界初值**，不是又一份常量表：
 
 - 玩家、遭遇、实体、队伍、状态、量谱各有唯一出处（世界的字段），场景只写它要覆盖的那几项，其余留在默认值上。
-- **技能表不归场景**：它是**环境持有的那一份**（`SimulatedActionSpecs.BardDefaults`，`SimulatedActionSpec.cs:215`；类本身在 `:122`），等价于真机上的 Lumina `Action` 表——世界按 id 查它，场景改不动它；模拟器替用户挑的那瓶药也属于这一份。
+- **技能表不归场景**：它是**环境持有的那一份**（`BardActionTable.BardDefaults`，`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:95`；类本身在 `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:10`），等价于真机上的 Lumina `Action` 表——世界按 id 查它，场景改不动它；模拟器替用户挑的那瓶药也属于这一份。
 - 场景**只做 setup，不做战斗规则**：提交之后的后果（复唱起转、动画锁、资源扣除、buff、掉血）由世界按技能表自己推。
 - 要"从战斗中途起跑"时用 `PutOnRecast` / `PutItemOnRecast` **铺状态**（见"铺中间态"），不伪造历史。
 - 时间也是世界的一件状态：`Select` 推一格，其余由按钮或 `--bard-smoke` 的遍历推进。

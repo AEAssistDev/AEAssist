@@ -2,7 +2,7 @@
 
 诗人/机工的端到端场景、Planner 内核语义、包生命周期、UI 接线与 ACR 文档网。宿主对象全部经 `HostTestKit` DLL 访问，不读宿主源码。
 
-ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，只做构建依赖）、`BardAI.Trainer`、`CombatRoutine.Training`；宿主 DLL 引用 `Core`、`Simulation`、`Simulator`、`Contracts`、`JobFacts`、`ImGuiEx`、`HostTestKit`。
+ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，只做构建依赖）、`BardAI.Trainer`、`CombatRoutine.Training`、`JobPack.Bard`、`JobPack.Machinist`；宿主 DLL 引用 `Core`、`Simulation`、`Simulator`、`Contracts`、`JobFacts`、`ImGuiEx`、`HostTestKit`。
 
 ## 目录
 
@@ -12,6 +12,7 @@ ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，
 - `Dataset/` — 训练器 `Dataset/` 与 `Fflogs/` 的跨层门禁
 - `Lifecycle/` — 包会话、ALC 回收、生产验收
 - `Fixtures/` — 共用夹具（`SyntheticBardParse` 等依赖 BardAI/Trainer 的替身）
+- `World/` — 从宿主搬来的世界内容测试（`SimulatedCombatWorldTests`、`SimulatedBardEffectDataTests`、`SimulatedGaugeEffectTests`、`SimulatedGaugeRuleTests`、`EventLedgerCounterexampleTests`；命名空间仍是 `AEAssist4.CombatRoutine.Tests`）
 - 根 — `BardSmokeCheckTests`、`MachinistCombatRunTests`、`PlanConstraintSourceTests`、`SimulatedActionKeyTableTests`、`SimulatedSkillTableTests`、`RepositoryRoots`
 
 ## 不变量

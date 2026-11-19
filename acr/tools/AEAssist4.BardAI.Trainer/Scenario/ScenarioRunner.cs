@@ -5,6 +5,8 @@ using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
@@ -778,7 +780,7 @@ public static class ScenarioRunner
                 1201 => "dot:stormbite",
                 _ => $"dot:{id}",
             };
-        if (id >= 0 && id <= uint.MaxValue && SimulatedActionSpecs.TryGetBardActionKey((uint)id, out var key))
+        if (id >= 0 && id <= uint.MaxValue && BardActionTable.TryGetBardActionKey((uint)id, out var key))
             return key;
         return $"id:{id}";
     }

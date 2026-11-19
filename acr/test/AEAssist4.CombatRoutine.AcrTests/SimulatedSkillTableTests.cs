@@ -12,6 +12,8 @@ using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.CombatRoutine.Tests;
 
 public class SimulatedSkillTableTests
@@ -148,7 +150,7 @@ public class SimulatedSkillTableTests
         Assert.NotEqual(below, above);
     }
 
-    // 诗人链（`SimulatedActionSpecs.BardDefaults` 的 16495 那条）走的是 `Declare` 里的规范边
+    // 诗人链（`BardActionTable.BardDefaults` 的 16495 那条）走的是 `Declare` 里的规范边
     // （`CanonicalId → ActionId`，`SimulatedCombatWorld.cs:414`），不是显式边那条分支。所以门必须也落在
     // 规范边上：合成用例里的 `Gcd(97)` 不写门是刻意的（它只钉"规范边这条分支会不会走门"本身），
     // 而真表里"每条边都自带门"由另一条不变式测试钉死——`BardDefaults` 的 16495 那条一旦把
@@ -378,7 +380,7 @@ public class SimulatedSkillTableTests
     public void MaxLevelUnlocksEveryCatalogEntry()
     {
         var world = new SimulatedCombatWorld();
-        world.DeclareRange(SimulatedActionSpecs.BardDefaults);
+        world.DeclareRange(BardActionTable.BardDefaults);
         world.SetPlayerLevel(100);
 
         foreach (var entry in AEAssist.ACR.BardAI.Valuation.BardActions.Entries)
@@ -405,7 +407,7 @@ public class SimulatedSkillTableTests
     [Fact]
     public void EveryBardEdgeCarriesItsOwnGate()
     {
-        foreach (var spec in SimulatedActionSpecs.BardDefaults)
+        foreach (var spec in BardActionTable.BardDefaults)
         {
             if (spec.CanonicalId == 0 && spec.ReplacementInto == 0)
                 continue;
@@ -424,7 +426,7 @@ public class SimulatedSkillTableTests
     [Fact]
     public void NoBardRowCarriesBothEdgeKinds()
     {
-        Assert.DoesNotContain(SimulatedActionSpecs.BardDefaults,
+        Assert.DoesNotContain(BardActionTable.BardDefaults,
             spec => spec.CanonicalId != 0 && spec.ReplacementInto != 0);
     }
 
@@ -454,7 +456,7 @@ public class SimulatedSkillTableTests
         const uint burstShotId = 16495;
 
         var world = new SimulatedCombatWorld();
-        world.DeclareRange(SimulatedActionSpecs.BardDefaults);
+        world.DeclareRange(BardActionTable.BardDefaults);
 
         var entries = new[]
         {
@@ -504,7 +506,7 @@ public class SimulatedSkillTableTests
         // `GetAdjustedActionId`"的提示，不等于它有等级升级边。本表的边只从升级形态的 `CanonicalId` 来，
         // 所以"顺手给 117 补一条链"会表现为某一条的 `CanonicalId == 117`，两处一起断言才钉得住。
         Assert.Equal(0u, Spec(117).ReplacementInto);
-        Assert.DoesNotContain(SimulatedActionSpecs.BardDefaults, spec => spec.CanonicalId == 117);
+        Assert.DoesNotContain(BardActionTable.BardDefaults, spec => spec.CanonicalId == 117);
     }
 
     // 等级表逐条钉住（全部多源一致）：1 级 Heavy Shot 到 100 级 Radiant Encore。
@@ -525,7 +527,7 @@ public class SimulatedSkillTableTests
             (36975, 92),
         ];
 
-        Assert.Equal(table.Length, SimulatedActionSpecs.BardDefaults.Count);
+        Assert.Equal(table.Length, BardActionTable.BardDefaults.Count);
         foreach (var (id, level) in table)
             Assert.Equal(level, Spec(id).Level);
     }
@@ -537,7 +539,7 @@ public class SimulatedSkillTableTests
     // 复唱/充能：官方 Job Guide 7.5 把以前"没有数据源"的约定档逐条补上了——
 // Nature's Minne 120s、Repelling Shot 30s、六个职能技能（Second Wind / Arm's Length 120s，
 // Head / Foot / Leg Graze 30s，Peloton 5s）。歌的 120s 与 Pitch Perfect 的 1000ms 是真机实测。
-    // GCD 的 2500ms 是 `SimulatedActionSpecs.GcdRecastMs` 的既有约定。
+    // GCD 的 2500ms 是 `SimulatedActionTiming.GcdRecastMs` 的既有约定。
     [Fact]
     public void RecastsAndChargesFollowTheSourcedTable()
     {
@@ -611,7 +613,7 @@ public class SimulatedSkillTableTests
         AssertGuardedBy(25785, SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.CodaCount, 1));  // 尾声 ≥ 1 种
 
         // 一共就这八条：数一遍，免得"顺手多挂一条"或"少挂一条"看不出来。
-        Assert.Equal(8, SimulatedActionSpecs.BardDefaults.Count(spec => spec.Preconditions is { Count: > 0 }));
+        Assert.Equal(8, BardActionTable.BardDefaults.Count(spec => spec.Preconditions is { Count: > 0 }));
     }
 
     // ── 世界状态初始化面：把场景铺到战斗中途（Task 7）────────────────────
@@ -891,7 +893,7 @@ public class SimulatedSkillTableTests
         Assert.Equal(expected, Assert.Single(Spec(actionId).Preconditions!));
 
     private static SimulatedActionSpec Spec(uint actionId) =>
-        SimulatedActionSpecs.BardDefaults.First(s => s.ActionId == actionId);
+        BardActionTable.BardDefaults.First(s => s.ActionId == actionId);
 
     // 门的两侧各断言一次：门以下停在原形态，达到门解析成升级形态。
     private static void AssertUpgrade(uint from, uint to, byte atLevel)
@@ -903,7 +905,7 @@ public class SimulatedSkillTableTests
         Assert.Equal(0u, Spec(from).ReplacementInto);       // 低级形态只是一条普通条目，不带边
 
         var world = new SimulatedCombatWorld();
-        world.DeclareRange(SimulatedActionSpecs.BardDefaults);
+        world.DeclareRange(BardActionTable.BardDefaults);
 
         world.SetPlayerLevel((byte)(atLevel - 1));
         Assert.Equal(from, world.CheckActionChange(from));

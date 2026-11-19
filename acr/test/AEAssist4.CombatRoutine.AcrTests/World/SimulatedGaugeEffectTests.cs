@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.Simulation;
 using Xunit;
 // 提交时给的是 MemApi 那个 `ActionKind`（Action/Item/Potion），不是 Contracts 的 catalog 声明枚举。

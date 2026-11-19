@@ -11,7 +11,11 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Tests;
+using AEAssist4.CombatRoutine.Training;
 using Core = AEAssist4.CombatRoutine;
+
+// 职业数据由包提供：基准夹具里的世界与动作表都读注册表。
+JobPacks.RegisterAll();
 
 // 帧数默认就是门禁用的那组，但可以由环境变量覆盖。
 //

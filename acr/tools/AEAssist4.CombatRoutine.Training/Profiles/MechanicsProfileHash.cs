@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using AEAssist4.JobPack;
 
-namespace AEAssist4.Simulation;
+namespace AEAssist4.CombatRoutine.Training.Profiles;
 
 /// <summary>
 /// 技能表的规范哈希：把整张 <see cref="SimulatedActionSpec"/> 表（含前提、施加状态、量谱效果、消耗）

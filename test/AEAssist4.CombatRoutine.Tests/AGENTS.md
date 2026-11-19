@@ -16,7 +16,7 @@ ProjectReference：Contracts、Core、JobFacts、ImGuiEx、HostTestKit、Simulat
 
 ## 直属类型
 
-- 世界与模拟器：`SimulatedCombatWorldTests`、`SimulatedCombatWorldTimelineTests`、`SimulatedActionLedgerTests`、`SimulatedBardEffectDataTests`、`SimulatedCountdownTests`、`SimulatedGaugeEffectTests`、`SimulatedGaugeRuleTests`、`SimulatedPartyModelTests`、`SimulatorArgumentTests`、`SimulatorLevelArgumentTests`
+- 世界与模拟器：`SimulatedCombatWorldEventTests`、`SimulatedCombatWorldCoreTests`、`SimulatedCombatWorldTimelineTests`、`SimulatedActionLedgerTests`、`SimulatedCountdownTests`、`SimulatedPartyModelTests`、`SimulatorArgumentTests`、`SimulatorLevelArgumentTests`
 - 真机实体分类：`MemApiEntityClassificationTests` 走帧适配器，验证友方战斗 NPC 不计入范围覆盖，训练木桩仍可攻击。
 - Debug RPC：`DebugRpcAuthTests`、`DebugRpcCombatSectionsTests`、`DebugRpcEndToEndTests`、`DebugRpcHttpTests`、`DebugRpcProjectionTests`、`DebugRpcRuntimeSectionTests`、`DebugRpcSchedulerSurfaceTests`、`DebugRpcSettingsTests`、`DebugRpcStatsSectionTests`、`DebugRpcThreadAffinityTests`、`DebugVerdictRegisterTests`
 - 时钟、约束与反例：`ClockPrecisionTests`、`EventLedgerCounterexampleTests`、`TargetLifecycleCounterexampleTests`、`JobFactsBoundaryTests`

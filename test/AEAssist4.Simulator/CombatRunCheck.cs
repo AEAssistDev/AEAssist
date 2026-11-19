@@ -2,6 +2,7 @@ using AEAssist4;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.Framework.Log;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
@@ -95,14 +96,14 @@ public sealed class CombatRunCheck
     //
     // 与上面基线的关系：这条断言比计数基线强。四个计数只回答"一共打了几发"，一发不发、
     // 隔一格发一发，只要总数凑得上它照样绿；而这条逐对回答"每一次都接上了没有"。
-    private const long MaxGcdGapMs = (long)SimulatedActionSpecs.GcdRecastMs + StepMs + 100;
+    private const long MaxGcdGapMs = (long)SimulatedActionTiming.GcdRecastMs + StepMs + 100;
 
     // 有 Repertoire 加速时最短的 GCD：2500ms × (1 − 4×4%) = 2100ms。`--combat-run` 的跑道会唱歌，
     // 诗心最多 4 层，所以间隔下界不能再钉 2500；没有这一条时，合法的 2100ms 会被误判成"复唱没转好"。
     // 从基准推出来，不要写 2100：基准改了（`--skill-speed` 或换版本）而这里没跟着改，断言就会在
     // "明明合法"的间隔上红——那类红看起来像"循环坏了"。
     private const float MaxGaugeSpeedup = 0.84f;
-    private const long MinGcdRecastMs = (long)(SimulatedActionSpecs.GcdRecastMs * MaxGaugeSpeedup);
+    private const long MinGcdRecastMs = (long)(SimulatedActionTiming.GcdRecastMs * MaxGaugeSpeedup);
 
     // 第一发 GCD 最晚可以什么时候来。跑道把 GCD 复唱组铺成"刚打出去"（剩余满格 2500ms），
     // 而 GCD lane 的门是"剩余 ≤ `ActionQueueWindowMs`(500)"才开——所以按构造它最早就是
@@ -110,17 +111,17 @@ public sealed class CombatRunCheck
     // 因此这一条钉的不是"能不能更早"（更早在构造上不可能），而是"没能更晚"：它一旦变大，
     // 就是起手多等了一拍——而那正好是下面那道间隔断言看不见的一种缝（它发生在第一格之前）。
     // 同样从基准推：这一格的时长就是 GCD 基准。
-    private const long MaxFirstGcdMs = (long)SimulatedActionSpecs.GcdRecastMs;
+    private const long MaxFirstGcdMs = (long)SimulatedActionTiming.GcdRecastMs;
 
     // 伶牙俐齿的动作 id：从世界的 bard key 表取，不在这里再抄一遍数字（抄一遍就有两份真相）。
     private static readonly uint IronJawsActionId =
-        SimulatedActionSpecs.TryGetBardActionId("iron-jaws", out var ironJawsId) ? ironJawsId : 0u;
+        BardActionTable.TryGetBardActionId("iron-jaws", out var ironJawsId) ? ironJawsId : 0u;
 
     private static readonly uint CausticBiteActionId =
-        SimulatedActionSpecs.TryGetBardActionId("caustic-bite", out var causticBiteId) ? causticBiteId : 0u;
+        BardActionTable.TryGetBardActionId("caustic-bite", out var causticBiteId) ? causticBiteId : 0u;
 
     private static readonly uint StormbiteActionId =
-        SimulatedActionSpecs.TryGetBardActionId("stormbite", out var stormbiteId) ? stormbiteId : 0u;
+        BardActionTable.TryGetBardActionId("stormbite", out var stormbiteId) ? stormbiteId : 0u;
 
     // DoT 威力下界：满覆盖约 1800（120 秒 / 3 秒 × 45），实测 1740；掉档一次就掉 20–25。
     private const double DotPotencyFloor = 1_650d;
@@ -128,7 +129,7 @@ public sealed class CombatRunCheck
     // 辉煌箭的动作 id 与它的基础威力（100 级口径）。用来把"威力合计"折回段数：
     // 一发 280、被纷乱箭加成的一发是 3×280，所以 威力/280 减去发数就是"白赚的段数"。
     private static readonly uint RefulgentActionId =
-        SimulatedActionSpecs.TryGetBardActionId("refulgent-arrow", out var refulgentId) ? refulgentId : 0u;
+        BardActionTable.TryGetBardActionId("refulgent-arrow", out var refulgentId) ? refulgentId : 0u;
     private const float RefulgentPotency = 280f;
 
     // 逐发轨迹：本场里每一次成功提交（按时间序）。存的是值类型，不装箱。
@@ -326,7 +327,7 @@ public sealed class CombatRunCheck
     //
     //   1. rotation 被选中了（缺包时 `Attach` 只写一句 `LastOperation`、不抛）；
     //   2. 它的 catalog 声明了动作，且每一个 key 都在环境那份技能表里找得到
-    //     （key 与 id 是两份独立声明，会对不上——见 `SimulatedActionSpecs.TryGetBardActionId`）；
+    //     （key 与 id 是两份独立声明，会对不上——见 `BardActionTable.TryGetBardActionId`）；
     //   3. 两条 lane 都有条目（否则"两条 lane 都出过手"从一开始就不可能成立）。
     private void RequirePreconditions()
     {
@@ -339,11 +340,11 @@ public sealed class CombatRunCheck
         var ogcd = 0;
         foreach (var key in keys!)
         {
-            if (!SimulatedActionSpecs.TryGetBardActionId(key, out var actionId))
+            if (!BardActionTable.TryGetBardActionId(key, out var actionId))
             {
                 Require(false,
                     $"catalog 声明的 key '{key}' 在技能表里查不到对应动作——" +
-                    $"`SimulatedActionSpecs.TryGetBardActionId` 那张 key 表漏了这一条。");
+                    $"`BardActionTable.TryGetBardActionId` 那张 key 表漏了这一条。");
                 continue;
             }
 
@@ -679,8 +680,8 @@ public sealed class CombatRunCheck
             + $"循环在那一拍上没接住。{Summary}");
         Require(maxIntervalMs <= MaxGcdGapMs,
             $"最长的 GCD 间隔 {maxIntervalMs}ms 超过了 {MaxGcdGapMs}ms。{Summary}");
-        Require(_gcdSubmissionsMs.Count >= RunLengthMs / SimulatedActionSpecs.GcdRecastMs,
-            $"这一场里的 GCD 发数少于无加速时的最小格数（{RunLengthMs / SimulatedActionSpecs.GcdRecastMs} 发）——"
+        Require(_gcdSubmissionsMs.Count >= RunLengthMs / SimulatedActionTiming.GcdRecastMs,
+            $"这一场里的 GCD 发数少于无加速时的最小格数（{RunLengthMs / SimulatedActionTiming.GcdRecastMs} 发）——"
             + $"有整整一格 GCD 从头到尾没被用上。{Summary}");
         Require(_gcdSubmissionsMs.Count > 1 && _gcdSubmissionsMs[0] <= MaxFirstGcdMs,
             $"第一发 GCD 来得太晚（{(_gcdSubmissionsMs.Count > 0 ? _gcdSubmissionsMs[0] : -1)}ms > {MaxFirstGcdMs}ms）——"
@@ -758,7 +759,7 @@ public sealed class CombatRunCheck
             // 跑长报这一场的长度（带时间轴时是 `_runLengthMs`，不是 120 秒的默认值）：
             // 表头报错会让"6000 步的推演"看起来像"1200 步"。
             writer.WriteLine($"# runMs={_runLengthMs} stepMs={StepMs} evaluationsPerStep={EvaluationsPerStep} "
-                + $"gcdRecastMs={SimulatedActionSpecs.GcdRecastMs} maxGcdGapMs={MaxGcdGapMs}");
+                + $"gcdRecastMs={SimulatedActionTiming.GcdRecastMs} maxGcdGapMs={MaxGcdGapMs}");
             writer.WriteLine($"# submissions={_trace.Count} gcds={_gcdSubmissionsMs.Count} gcdGaps={_gcdGaps} "
                 + $"minGcdIntervalMs={(_minGcdIntervalMs == long.MaxValue ? 0 : _minGcdIntervalMs)}");
             writer.WriteLine($"# summary={Summary}");

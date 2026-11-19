@@ -8,7 +8,7 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Facts;
 ///
 /// <para>
 /// 为什么读文件而不是引用技能表：本工程只允许 BCL（`DataBoundaryTests` 钉住），
-/// 而 `SimulatedActionSpecs.BardDefaults` 在模拟世界里——引用它就是循环论证。
+/// 而职业包的动作表（`BardActionTable.BardDefaults`）在世界侧——引用它就是循环论证。
 /// facts.json 是 `facts-export` 从那张表导出的产物，读产物不违反边界，
 /// 也不会出现第二份判据：`kind` 只有这一个来源。
 /// </para>

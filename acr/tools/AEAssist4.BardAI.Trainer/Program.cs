@@ -1,3 +1,4 @@
+using AEAssist4.CombatRoutine.Training;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
@@ -17,6 +18,8 @@ internal static class Program
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码。
     internal static int Main(string[] args)
     {
+        // 职业数据由包提供：所有子命令（含 facts-export）都从注册表读动作表与量谱模型。
+        JobPacks.RegisterAll();
         var mode = args.Length > 0 ? args[0] : "help";
 
         // 构建期导出只读动作表，不建世界、不读 profile，先于 CLI/训练器初始化接走。

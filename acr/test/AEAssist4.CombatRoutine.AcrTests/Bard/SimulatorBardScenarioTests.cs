@@ -19,6 +19,8 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.CombatRoutine.Tests;
 
 // SimulatorBardScenario相关测试。
@@ -177,7 +179,7 @@ public sealed class SimulatorBardScenarioTests
 
         // 道具的复唱是另一张表，所以要从道具那一路读回来（这正是 `PutItemOnRecast` 存在的原因）。
         // id 用真正那瓶敏捷药（49235），不是随手编一个数。总时长是共享药 spec 的 270 秒
-        //（`SimulatedActionSpecs.BardPotionRecastMs`，HQ 真机口径；药水不再用 30 秒
+        //（`BardActionTable.BardPotionRecastMs`，HQ 真机口径；药水不再用 30 秒
         // 占位值——旧钉的 30_000/10_000 已被替换，见 potion-runway 报告 §10），
         // 已过去 20 秒 → 还剩 250 秒。
         var potion = world.ReadItemState(MockMemApiData.DexterityPotionItemId);
@@ -214,7 +216,7 @@ public sealed class SimulatorBardScenarioTests
 
         // 数目本身也钉住：环境持有那一套，外加药水那一条——模拟器替用户挑的那瓶也在环境这一侧
         //（`PotionSpec`），它不属于任何单个场景。
-        Assert.Equal(SimulatedActionSpecs.BardDefaults.Count + 1, declared);
+        Assert.Equal(BardActionTable.BardDefaults.Count + 1, declared);
         // 多出来的那一条就是它：`Owned` 为真只在"表里有、且声明成道具/药水"时才成立。
         Assert.True(controller.World.ReadItemState(MockMemApiData.DexterityPotionItemId).Owned);
     }

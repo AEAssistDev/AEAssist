@@ -7,15 +7,15 @@
 `test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json` 是**研究口径的机读摘要**：
 它说"这份研究对应哪张技能表、依据是什么、还有哪些机制没确认"。
 
-它**不是运行时真相**：技能表仍然是 `SimulatedActionSpecs.BardDefaults`（`test/AEAssist4.Simulation/SimulatedActionSpec.cs:215`），
+它**不是运行时真相**：技能表仍然是 `BardActionTable.BardDefaults`（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:95`），
 世界照表跑；profile 只引用它、记录证据与未确认项，不改任何机制数值。
 
 ## 类型与文件
 
 | 路径 | 类型 | 作用 |
 |---|---|---|
-| `test/AEAssist4.Simulation/Profiles/MechanicsProfileManifest.cs` | `MechanicsProfileManifest` | `Load`/`Parse` + 校验 + `RequireDeployable` |
-| `test/AEAssist4.Simulation/Profiles/MechanicsProfileHash.cs` | `MechanicsProfileHash` | 对技能表算规范 SHA-256 |
+| `acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileManifest.cs` | `MechanicsProfileManifest` | `Load`/`Parse` + 校验 + `RequireDeployable` |
+| `acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileHash.cs` | `MechanicsProfileHash` | 对技能表算规范 SHA-256 |
 | `test/AEAssist4.Simulation/Profiles/ProfileNotCalibratedException.cs` | `ProfileNotCalibratedException` | 不可部署/哈希不匹配的唯一失败类型 |
 | `test/AEAssist4.Simulation/Profiles/MechanicsEvidence.cs` | `MechanicsEvidence` | 一条依据（`probe`/`code`/`external`/`owner`/`log`） |
 | `test/AEAssist4.Simulation/Profiles/MechanicsUnresolved.cs` | `MechanicsUnresolved` | 一条未确认机制 |

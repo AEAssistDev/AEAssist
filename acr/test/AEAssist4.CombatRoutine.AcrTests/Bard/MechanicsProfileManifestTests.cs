@@ -3,6 +3,8 @@ using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.CombatRoutine.Tests;
 
 // M0：机制 profile 的可追溯性。研究资料可以进仓库，但必须把"未确认"写成机读清单；
@@ -49,17 +51,17 @@ public class MechanicsProfileManifestTests
     {
         var manifest = MechanicsProfileManifest.Load(ProfilePath);
 
-        Assert.Equal(manifest.TableHash, MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults));
+        Assert.Equal(manifest.TableHash, MechanicsProfileHash.Compute(BardActionTable.BardDefaults));
     }
 
     [Fact]
     public void TheHashIsOrderIndependentAndStable()
     {
-        var forward = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
-        var reversed = SimulatedActionSpecs.BardDefaults.Reverse().ToArray();
+        var forward = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
+        var reversed = BardActionTable.BardDefaults.Reverse().ToArray();
 
         Assert.Equal(forward, MechanicsProfileHash.Compute(reversed));
-        Assert.Equal(forward, MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults));
+        Assert.Equal(forward, MechanicsProfileHash.Compute(BardActionTable.BardDefaults));
         Assert.Equal(64, forward.Length);
     }
 
@@ -72,10 +74,10 @@ public class MechanicsProfileManifestTests
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-            var invariant = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+            var invariant = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
 
             CultureInfo.CurrentCulture = new CultureInfo("sv-SE");
-            var swedish = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+            var swedish = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
 
             Assert.Equal(invariant, swedish);
         }
@@ -89,8 +91,8 @@ public class MechanicsProfileManifestTests
     [Fact]
     public void TheHashChangesWhenABehaviourBearingFieldChanges()
     {
-        var baseline = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
-        var source = SimulatedActionSpecs.BardDefaults.ToArray();
+        var baseline = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
+        var source = BardActionTable.BardDefaults.ToArray();
 
         Assert.NotEqual(baseline, MechanicsProfileHash.Compute(
             Mutate(source, 36977, spec => spec with { Potency = 701 })));
@@ -121,7 +123,7 @@ public class MechanicsProfileManifestTests
     [Fact]
     public void AResearchProfileStillNeedsAnExplicitOptIn()
     {
-        var hash = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+        var hash = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
         var manifest = MechanicsProfileManifest.Parse(
             Json(evidence: Evidence(), unresolved: Unresolved("still-open"), tableHash: hash));
 
@@ -310,7 +312,7 @@ public class MechanicsProfileManifestTests
     }
 
     private static SimulatedActionSpec Spec(uint actionId) =>
-        Assert.Single(SimulatedActionSpecs.BardDefaults, spec => spec.ActionId == actionId);
+        Assert.Single(BardActionTable.BardDefaults, spec => spec.ActionId == actionId);
 
     private static SimulatedActionSpec[] Mutate(
         SimulatedActionSpec[] source,

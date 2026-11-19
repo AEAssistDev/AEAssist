@@ -24,12 +24,11 @@ public sealed class SimulatedCombatWorldEventTests
         new(new EntitySnapshot(TargetObjectId, 1, CombatEntityCategory.Hostile, Vector3.Zero, 1, 0, null, null,
             null, null, true, true, false, true, 10_000, 10_000, null, null, null), "Training Dummy");
 
-    // 一个"能打"的起点：清掉默认的歌与诗心（免得 4% 每层的 GCD 加速改掉 2500ms 的期望），
-    // 声明给定的动作规格，摆一个可打的目标。
+    // 一个"能打"的起点：宿主跑纯机制测试，没有注册职业包，默认量谱就是空的
+    // （没有歌也没有诗心，4% 每层的 GCD 加速不会出现），声明给定的动作规格，摆一个可打的目标。
     private static SimulatedCombatWorld World(params SimulatedActionSpec[] specs)
     {
         var world = new SimulatedCombatWorld();
-        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, default(BardGauge)));
         world.DeclareRange(specs);
         world.SetEntities([Dummy()]);
         world.SetCurrentTarget(TargetObjectId);

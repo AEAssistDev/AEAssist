@@ -3,6 +3,8 @@ using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using System.Runtime.CompilerServices;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -85,7 +87,7 @@ public sealed record FidelityLogData(
 
     /// <summary>
     /// 认证覆盖的自身 buff：世界建模为"施加在自己身上"的全部状态，逐条从技能表推出来
-    /// （`SimulatedActionSpecs.BardDefaults` 的 `AppliedStatuses` 且 `Side == Self`），不在这里抄 id 表。
+    /// （`BardActionTable.BardDefaults` 的 `AppliedStatuses` 且 `Side == Self`），不在这里抄 id 表。
     ///
     /// 与 <see cref="GateBuffStatuses"/> 的差正是要求检查、而棘轮从来没量过的那几个：
     /// Raging Strikes 125、纷乱箭 128、鹰眼 3861、共鸣箭/返场余音就绪 3862/3863、
@@ -101,7 +103,7 @@ public sealed record FidelityLogData(
     /// 在世界侧永远是 0 段。这不是"世界算错了"，是"这条路测不到"，所以它必须被显式列出
     /// 并写进认证项的 detail，而不是从分母里静默消失。
     /// </summary>
-    public static readonly IReadOnlyList<uint> ExcludedBuffStatuses = [SimulatedActionSpecs.BardPotionStatusId];
+    public static readonly IReadOnlyList<uint> ExcludedBuffStatuses = [BardActionTable.BardPotionStatusId];
 
     /// <summary>两条 DoT 的状态 id。</summary>
     public static readonly IReadOnlyList<uint> DotStatuses = [1_200u, 1_201u];
@@ -117,7 +119,7 @@ public sealed record FidelityLogData(
     /// <summary>
     /// 自动攻击的动作 id（日志里叫"射击"）。
     ///
-    /// 世界不建模自动攻击——`SimulatedActionSpecs.BardDefaults` 里没有这个动作，它由游戏的
+    /// 世界不建模自动攻击——`BardActionTable.BardDefaults` 里没有这个动作，它由游戏的
     /// 平A节拍产生，不是 ACR 提交的。所以它是一条必须显式排除的维度：
     /// 日志侧有 4 367 条、世界侧结构性 0 条。列出来，而不是让它从分母里静默消失。
     /// </summary>
@@ -141,7 +143,7 @@ public sealed record FidelityLogData(
     private static IReadOnlyList<uint> BuildCertifiedBuffStatuses()
     {
         var ids = new SortedSet<uint>();
-        var specs = SimulatedActionSpecs.BardDefaults;
+        var specs = BardActionTable.BardDefaults;
         for (var specIndex = 0; specIndex < specs.Count; specIndex++)
         {
             if (specs[specIndex].AppliedStatuses is not { } statuses)

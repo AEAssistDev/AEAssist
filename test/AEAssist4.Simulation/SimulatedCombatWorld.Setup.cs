@@ -88,7 +88,7 @@ public sealed partial class SimulatedCombatWorld
         _sourceLost = false;
         _player = SimulatedPlayer.Default;
         _currentTarget = new CurrentTargetSnapshot(DefaultTargetObjectId);
-        ResetGaugeModel(SimulatedGaugeRegistry.CreateDefault());
+        ResetGaugeModel(CreateDefaultGaugeModel());
         _encounter = DefaultEncounter;
         _territoryId = 1;
         _runtimeSessionId = 1;
@@ -161,7 +161,7 @@ public sealed partial class SimulatedCombatWorld
         _gcdDurationOverrideMs = null;
         _dotSpeedMultiplier = 1.0;
         _potionItemId = 0;
-        _nextExclusiveRecastGroup = SimulatedActionSpecs.GcdRecastGroup + 1;
+        _nextExclusiveRecastGroup = SimulatedActionTiming.GcdRecastGroup + 1;
         _animationLockMs = 0f;
         _castingActionId = 0;
         _castRemainingMs = 0;

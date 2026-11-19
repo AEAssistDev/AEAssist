@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Platforms>x64</Platforms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <!-- 程序集名 = 包目录名：宿主按 `<文件夹名>/<文件夹名>.dll` 找入口，职业包作为同目录的附属程序集随包发布。 -->
+    <AssemblyName>AEAssist4.JobPack.Machinist</AssemblyName>
+    <OutputPath>$(AcrOutputDir)MachinistAI\</OutputPath>
+  </PropertyGroup>
+
+  <!-- 宿主对象（契约与 ABI）由宿主发布，包内不复制（Private=false）：运行期由宿主默认 ALC 提供同一份类型身份。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj" Private="false" />
+  </ItemGroup>
+
+  <!-- AEAS 分析器：与宿主工程同一个分析器，编译期门禁在职业包上也生效。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- `IJobGauges`（Dalamud.Plugin.Services）是 IJobClient 读量谱的入参，只借形状、不复制 DLL。 -->
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

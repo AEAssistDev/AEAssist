@@ -5,7 +5,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 钉住宿主侧的引用边界：职业事实（<c>JobFacts</c>）随宿主发布并被包共享，
+/// 钉住宿主侧的引用边界：职业事实（<c>JobFacts</c>）随宿主发布并被包共享，世界不再读它；
 /// 规划内核（<c>Ai</c>）不在宿主树里；宿主工程不引用任何 ACR 源码。
 /// ACR 那半边的对应断言在 <c>acr/test/AEAssist4.CombatRoutine.Fidelity/AiSharedBoundaryTests.cs</c>。
 /// </summary>
@@ -37,8 +37,10 @@ public sealed class JobFactsBoundaryTests
         Assert.DoesNotContain("AEAssist4.CombatRoutine.Ai.csproj", core, StringComparison.Ordinal);
         Assert.DoesNotContain("AEAssist.ACR", core, StringComparison.Ordinal);
 
+        // 世界本身不认职业事实：职业内容由职业包经 `JobPack.Contracts` 注入。
         var simulation = File.ReadAllText(Path.Combine(root, "test", "AEAssist4.Simulation", "AEAssist4.Simulation.csproj"));
-        Assert.Contains("AEAssist4.CombatRoutine.JobFacts.csproj", simulation, StringComparison.Ordinal);
+        Assert.DoesNotContain("AEAssist4.CombatRoutine.JobFacts.csproj", simulation, StringComparison.Ordinal);
+        Assert.Contains("AEAssist4.JobPack.Contracts.csproj", simulation, StringComparison.Ordinal);
         Assert.DoesNotContain("AEAssist4.CombatRoutine.Ai.csproj", simulation, StringComparison.Ordinal);
 
         var loadContext = File.ReadAllText(Path.Combine(root, "src", "AEAssist4", "Modules", "CombatRoutine", "Rotation", "PackageAssemblyLoadContext.cs"));

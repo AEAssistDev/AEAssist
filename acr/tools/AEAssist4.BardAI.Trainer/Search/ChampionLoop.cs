@@ -114,7 +114,8 @@ internal static class ChampionLoop
         int threads,
         int budget,
         Action<string> log,
-        IReadOnlyList<SearchKnob>? priority = null)
+        IReadOnlyList<SearchKnob>? priority = null,
+        string? axisFile = null)
     {
         ArgumentNullException.ThrowIfNull(space);
         ArgumentNullException.ThrowIfNull(start);
@@ -164,7 +165,7 @@ internal static class ChampionLoop
                     }
 
                     var fit = PairedEvaluator.Evaluate(
-                        dataRoot, fitSet, copies, landscape, champion, candidate, profile, threads);
+                        dataRoot, fitSet, copies, landscape, champion, candidate, profile, threads, axisFile: axisFile);
                     evaluations++;
 
                     if (fit.RatioDelta.Count == 0)
@@ -187,7 +188,7 @@ internal static class ChampionLoop
                     }
 
                     var select = PairedEvaluator.Evaluate(
-                        dataRoot, selectSet, copies, landscape, champion, candidate, profile, threads);
+                        dataRoot, selectSet, copies, landscape, champion, candidate, profile, threads, axisFile: axisFile);
                     evaluations++;
 
                     var selectPass = select.RatioDelta.Count > 0

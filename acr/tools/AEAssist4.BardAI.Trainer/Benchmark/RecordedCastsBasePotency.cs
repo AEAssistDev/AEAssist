@@ -1,5 +1,7 @@
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -61,8 +63,8 @@ public static class RecordedCastsBasePotency
 
     private static Dictionary<uint, float> BuildTable()
     {
-        var map = new Dictionary<uint, float>(SimulatedActionSpecs.BardDefaults.Count);
-        foreach (var spec in SimulatedActionSpecs.BardDefaults)
+        var map = new Dictionary<uint, float>(BardActionTable.BardDefaults.Count);
+        foreach (var spec in BardActionTable.BardDefaults)
             map.TryAdd(spec.ActionId, spec.Potency);
         return map;
     }

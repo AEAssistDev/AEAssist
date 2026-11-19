@@ -52,6 +52,7 @@ internal static class PairedEvaluator
     /// <param name="threads">并行度（副本之间）。</param>
     /// <param name="windowMs">窗口；null = 整场。</param>
     /// <param name="stepMs">步长；null = 生产口径。</param>
+    /// <param name="axisFile">把两侧都钉在一条指定的轴上（求应对轴的第二段用）；null = 按 `set` 走 `--landscape`。</param>
     public static SearchEval Evaluate(
         string dataRoot,
         string set,
@@ -62,7 +63,8 @@ internal static class PairedEvaluator
         BardConstraintProfile profile,
         int threads,
         long? windowMs = null,
-        int? stepMs = null)
+        int? stepMs = null,
+        string? axisFile = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(set);
@@ -74,7 +76,9 @@ internal static class PairedEvaluator
             throw new InvalidDataException($"no parses for set '{set}' under {RepositoryPath.Display(dataRoot)}.");
 
         var taken = parses.Take(copies).ToList();
-        var source = LandscapeSource.Resolve(set, landscape);
+
+        // 指定了轴文件就两侧都用它：换装配的搜索本来就不该顺带换世界。
+        var source = axisFile is null ? LandscapeSource.Resolve(set, landscape) : LandscapeSource.FromFile(axisFile);
         var freeScale = ScenarioLandscape.Free();
 
         var deltas = ReplicaReplay.Run(taken.Count, threads, index =>

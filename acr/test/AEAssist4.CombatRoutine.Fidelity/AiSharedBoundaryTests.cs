@@ -78,6 +78,9 @@ public sealed class AiSharedBoundaryTests
     {
         // 方向反了就是宿主反向依赖 ACR：宿主先行构建、ACR 可整体抽出的前提会当场失效。
         // 只看 `<ProjectReference>` 的 include 路径——宿主工程注释里提到 `acr/src/` 是说明文字，不是依赖。
+        //
+        // 例外只有职业包数据面（`acr/src/AEAssist4.JobPack.*`）：它们是 ABI 驱动的纯数据程序集，
+        // 宿主世界的模拟器/测试要用它们组装职业世界；`AEAssist.ACR.*`（生产者包）仍然一个都不许引用。
         var hostRoot = Path.GetDirectoryName(RepositoryRoot())!;
         var hostProjects = Directory.GetFiles(Path.Combine(hostRoot, "src"), "*.csproj", SearchOption.AllDirectories)
             .Concat(Directory.GetFiles(Path.Combine(hostRoot, "test"), "*.csproj", SearchOption.AllDirectories))
@@ -87,8 +90,9 @@ public sealed class AiSharedBoundaryTests
         {
             var references = Regex.Matches(File.ReadAllText(project), @"<ProjectReference\s+Include=""([^""]*)""");
             Assert.DoesNotContain(references.Select(match => match.Groups[1].Value),
-                path => path.Contains("acr\\", StringComparison.OrdinalIgnoreCase)
-                    || path.Contains("acr/", StringComparison.OrdinalIgnoreCase));
+                path => (path.Contains("acr\\", StringComparison.OrdinalIgnoreCase)
+                        || path.Contains("acr/", StringComparison.OrdinalIgnoreCase))
+                    && !path.Contains("AEAssist4.JobPack", StringComparison.OrdinalIgnoreCase));
         }
     }
 

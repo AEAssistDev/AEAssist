@@ -5,6 +5,8 @@ using AEAssist4.Simulation;
 using Xunit;
 using MemActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
@@ -29,7 +31,7 @@ public class TrainingWorldPotionWiringTests
     {
         var world = TrainingWorld.Create();
 
-        var state = world.ReadItemState(SimulatedActionSpecs.BardPotionItemId);
+        var state = world.ReadItemState(BardActionTable.BardPotionItemId);
         Assert.True(state.Owned, "训练器跑道必须声明共享药 spec 并铺 SetPotionItemId");
         Assert.False(state.RecastActive);
     }
@@ -39,17 +41,17 @@ public class TrainingWorldPotionWiringTests
     {
         var world = TrainingWorld.Create();
 
-        Assert.True(world.TryUseAction(SimulatedActionSpecs.BardPotionItemId, MemActionKind.Item,
+        Assert.True(world.TryUseAction(BardActionTable.BardPotionItemId, MemActionKind.Item,
             ResolvedActionTarget.ForObjectId(TrainingWorld.PartyMemberObjectId)).Succeeded);
 
         // 动画锁 1500ms：起手里"药水之后的 oGCD 要等下一个 GCD 周期"就是它造成的。
-        Assert.Equal(SimulatedActionSpecs.BardPotionAnimationLockMs, world.AnimationLock);
+        Assert.Equal(BardActionTable.BardPotionAnimationLockMs, world.AnimationLock);
         // 状态 49「强化药」挂在自己身上（×1.10 增伤由 `BardDamageModifiers` 那一行接管）。
-        Assert.True(OwnsStatus(world, TrainingWorld.PartyMemberObjectId, SimulatedActionSpecs.BardPotionStatusId));
+        Assert.True(OwnsStatus(world, TrainingWorld.PartyMemberObjectId, BardActionTable.BardPotionStatusId));
         // 复唱 270 秒（HQ 口径）——不再是 `ItemRecastMs` 的 30 秒占位约定。
-        var state = world.ReadItemState(SimulatedActionSpecs.BardPotionItemId);
+        var state = world.ReadItemState(BardActionTable.BardPotionItemId);
         Assert.True(state.RecastActive);
-        Assert.Equal(SimulatedActionSpecs.BardPotionRecastMs, state.RecastTotalMs);
+        Assert.Equal(BardActionTable.BardPotionRecastMs, state.RecastTotalMs);
     }
 
     private static bool OwnsStatus(SimulatedCombatWorld world, ulong targetObjectId, uint statusId)

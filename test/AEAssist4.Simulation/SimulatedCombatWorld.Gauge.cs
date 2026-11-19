@@ -13,7 +13,7 @@ namespace AEAssist4.Simulation;
 //
 // 这里只做三件事：把载荷交给当前职业的模型、把效果/计时转给模型、把模型包好的载荷交出去。
 // "诗人"这个词在这份文件里一次都不出现：活动歌、灵魂之声、诗心、那两个钳位、歌到期就结束歌——
-// 全部在 `BardGaugeModel` 里。加一个新职业不改这个文件，只加一个模型 + 注册表一行。
+// 全部在职业包的量谱模型里。加一个新职业不改这个文件，只加一个包。
 //
 // 两个刻意的空档，都有既有理由：
 //   * 没有注册模型的职业 = 空量谱。效果静默跳过、字段读不到、条件判不满足——与"量谱结构不在"
@@ -29,10 +29,17 @@ public sealed partial class SimulatedCombatWorld
     // 字段初始化器不能省：`new SimulatedCombatWorld()` 之后就得有一份可用的量谱（`Reset` 之前
     // 也有人发布帧），只在 `Reset` 里初始化会让构造出来的世界拿着"Kind = Bard 但槽位是 null"的载荷，
     // 而那份载荷会被发布器的槽位断言判为非法——整帧发不出去。
-    private JobGaugeModel? _gaugeModel = SimulatedGaugeRegistry.CreateDefault();
+    //
+    // 默认量谱仍走训练跑道的既有口径：有诗人包就是它的初始资源；没注册任何包（宿主纯机制测试）
+    // 就是空量谱（`null`），效果静默跳过、字段读不到。
+    private JobGaugeModel? _gaugeModel = CreateDefaultGaugeModel();
 
     // 没有模型管得着时原样保存的载荷（未注册职业的量谱：世界不解释它，只负责搬运）。
     private JobGaugePayload _unmanagedGauge;
+
+    // `Reset` 与字段初始化用同一个默认：查注册表，没包就是空量谱。
+    private static JobGaugeModel? CreateDefaultGaugeModel() =>
+        JobPackRegistry.ForGauge(JobGaugeKind.Bard)?.World.CreateGaugeModel();
 
     /// <summary>
     /// setup：装一份量谱。载荷的 <see cref="JobGaugeKind"/> 决定它归哪个职业的模型管；
@@ -40,7 +47,7 @@ public sealed partial class SimulatedCombatWorld
     /// </summary>
     public void SetGauge(JobGaugePayload gauge)
     {
-        _gaugeModel = SimulatedGaugeRegistry.CreateFor(gauge.Kind);
+        _gaugeModel = JobPackRegistry.ForGauge(gauge.Kind)?.World.CreateGaugeModel();
         if (_gaugeModel is null)
         {
             _unmanagedGauge = gauge;
@@ -55,7 +62,7 @@ public sealed partial class SimulatedCombatWorld
 
     // 换个模型（`Reset` 与 `SetGauge` 用它）。换的时候把旧模型里那份量谱丢掉——同一时刻只有一个
     // 职业的量谱是"当前的"，留着旧的就是同一批事实两个出处。
-    private void ResetGaugeModel(JobGaugeModel model)
+    private void ResetGaugeModel(JobGaugeModel? model)
     {
         _gaugeModel = model;
         _unmanagedGauge = default;
@@ -78,6 +85,19 @@ public sealed partial class SimulatedCombatWorld
         }
 
         return _gaugeModel.TryReadField(field, out value);
+    }
+
+    // 从一份指定载荷里读字段（条件与威力表用）：查载荷那个职业的包，由包读自己的槽位。
+    // 不碰任何模型实例——并行的世界只该读自己那份载荷。没包/字段不属于那个职业都返回 false。
+    private static bool TryReadGaugeFieldOf(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value)
+    {
+        if (JobPackRegistry.ForGauge(gauge.Kind) is not { } pack)
+        {
+            value = 0;
+            return false;
+        }
+
+        return pack.World.TryReadGaugeField(gauge, field, out value);
     }
 
     /// <summary>照着一条效果改量谱。没有模型时静默跳过（效果是内容，量谱结构不在）。</summary>
@@ -139,7 +159,7 @@ public sealed partial class SimulatedCombatWorld
     // 这四个量从前没有任何读取口，于是推演侧算出来的 Muse/Ethos 无法与世界对账，
     // 两边"看起来一致"只是因为没人比（`BardWorldParityTests` 的注释里就写着这句话）。
     //
-    // 只读：没有对应的方法能改它们。改它们的唯一路径仍是 `Advance`/`Apply` → `BardGaugeModel`
+    // 只读：没有对应的方法能改它们。改它们的唯一路径仍是 `Advance`/`Apply` → 职业包量谱模型
     // 的私有写入点（换歌那一刻、军神自然到期那一刻、计时递减），也就是说这四条路读不到也写不进。
 
     /// <summary>Army's Muse 的层数（0..4）；读不到时报 0。</summary>

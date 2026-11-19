@@ -20,8 +20,8 @@ internal static class BardThresholdsJudge
     /// 不可比动作：`heartbreak-shot`（36975）与 `rain-of-death`（117）共用复唱组 9，
     /// 且那一组每吃一次诗心就减 7 500 ms；参考侧逐动作独立重放、只用静态 15 s。
     /// 两边的「满层等待」不是同一个量，所以它们保留读数但 `judge = none`。
-    /// 出处：复唱组与加速在 `test/AEAssist4.Simulation/SimulatedActionSpec.cs`（`RecastGroup = 9` 的
-    /// bloodletter / rain-of-death / heartbreak-shot）与 `test/AEAssist4.Simulation/BardGaugeModel.cs`
+    /// 出处：复唱组与加速在 `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`（`RecastGroup = 9` 的
+    /// bloodletter / rain-of-death / heartbreak-shot）与 `acr/src/AEAssist4.JobPack.Bard/BardGaugeModel.cs`
     /// （`HeartbreakRecastGroup = 9`、`BalladRecastReductionMs = 7_500`）——`BardActions` 表没有复唱组字段；
     /// 读法见 `docs/ai-acr/evaluation.md`「相对门槛」第 1 条与 `docs/contracts/brd-kpi-v1.md`
     /// 「动作行是逐动作独立重放的，不模拟复唱组共享」。

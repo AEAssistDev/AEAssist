@@ -6,6 +6,8 @@ using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
@@ -110,7 +112,7 @@ public sealed class B1aSemanticsTests
         world.Advance(2_500);
         Assert.True(Use(world, CausticBite));
 
-        var declaredActions = SimulatedActionSpecs.BardDefaults.Select(spec => spec.ActionId).ToHashSet();
+        var declaredActions = BardActionTable.BardDefaults.Select(spec => spec.ActionId).ToHashSet();
         Assert.NotEmpty(world.PotencyByAction);
         Assert.All(world.PotencyByAction.Keys, actionId => Assert.Contains(actionId, declaredActions));
     }
@@ -235,18 +237,18 @@ public sealed class B1aSemanticsTests
         world.Reset();
         world.SetPlayerLevel(100);
         world.SetCombatStats(SimulatedCombatStats.Level100Base);
-        world.DeclareRange([.. SimulatedActionSpecs.BardDefaults]);
-        world.DeclareGaugeRules([.. SimulatedActionSpecs.BardGaugeRules]);
+        world.DeclareRange([.. BardActionTable.BardDefaults]);
+        world.DeclareGaugeRules([.. BardActionTable.BardGaugeRules]);
         // 测试专用：鹰眼状态给 2× 增伤，让"状态先于直伤"变成可观察的读数。
         world.DeclareDamageModifiers(
         [
-            .. SimulatedActionSpecs.BardDamageModifiers,
+            .. BardActionTable.BardDamageModifiers,
             new SimulatedDamageModifier(HawksEye, SimulatedDamageSide.Player, 2f),
         ]);
-        world.DeclareRateModifiers([.. SimulatedActionSpecs.BardRateModifiers]);
-        world.DeclarePotencyScalings([.. SimulatedActionSpecs.BardPotencyScalings]);
-        world.DeclareLinearPotencyScalings([.. SimulatedActionSpecs.BardLinearPotencyScalings]);
-        world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
+        world.DeclareRateModifiers([.. BardActionTable.BardRateModifiers]);
+        world.DeclarePotencyScalings([.. BardActionTable.BardPotencyScalings]);
+        world.DeclareLinearPotencyScalings([.. BardActionTable.BardLinearPotencyScalings]);
+        world.DeclareHitScalings([.. BardActionTable.BardHitScalings]);
         world.DeclareProcScript(withScriptedHawksEye
             ? new SimulatedProcScript(hawksEyeAfterWeaponUse: [1])
             // 对照组也必须声明脚本："空脚本"不等于"第一次不给"，

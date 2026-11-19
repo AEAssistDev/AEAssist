@@ -212,7 +212,7 @@ public sealed partial class SimulatedCombatWorld
             var linear = _linearPotencyScalings[linearIndex];
             if (linear.ActionId != spec.ActionId)
                 continue;
-            if (SimulatedGaugeRegistry.TryReadField(gauge, linear.Field.Id, out var fieldValue)
+            if (TryReadGaugeFieldOf(gauge, linear.Field.Id, out var fieldValue)
                 && fieldValue >= linear.FieldBase)
                 return linear.PotencyAtBase + linear.PotencyPerPoint * (fieldValue - linear.FieldBase);
             break;

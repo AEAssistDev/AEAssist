@@ -172,7 +172,6 @@ public sealed class TargetLifecycleCounterexampleTests
         var world = new SimulatedCombatWorld();
         world.SetPlayerLevel(100);
         world.SetHitRates(SimulatedHitRates.None);
-        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, default(BardGauge)));
         world.DeclareRange(specs);
         world.SetSchedule(new FightSchedule(timeline));
         return world;

@@ -1,5 +1,4 @@
 using System.Numerics;
-using AEAssist4.CombatRoutine.JobFacts;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
@@ -29,7 +28,7 @@ namespace AEAssist4.Simulation;
 //
 // 不随战斗变化的静态数据（技能/物品名字典、爆发药清单、图标）不进世界。
 // 动作规格（`SimulatedActionSpec`）是另一回事：它是一张由环境持有的技能表（等价于真机上的 Lumina
-// `Action` 表，`SimulatedActionSpecs`），进世界的是数据不是状态，判据见那个类型的注释。
+// `Action` 表，数据来自职业包的 `IJobWorld.Actions`），进世界的是数据不是状态，判据见那个类型的注释。
 public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, IMemApiAction
 {
     // 容量与 `CombatFramePublisher` 的默认值逐项一致（Targeting/CombatFramePublisher.cs:59）：
@@ -37,7 +36,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     public const int EntityCapacity = 256;
     public const int PartyCapacity = 8;
     public const int StatusCapacity = 512;
-    // 技能表的容量。诗人两个包的 catalog 加起来 40 条出头（`SimulatedActionSpecs.BardDefaults`），
+    // 技能表的容量。诗人包的动作表 40 条出头（`BardActionTable.BardDefaults`），
     // 留一倍余量。
     private const int SpecCapacity = 128;
     // 替换边与复唱组都是"声明驱动"的表，规模比技能表更小。
@@ -147,7 +146,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     // 目标身上的 DoT 全局节拍：每 3 秒一次，从这一场开始算，不跟着每条 DoT 的施加时刻走。
     // `_dotTickPhaseMs` 是距上一次全局跳的毫秒数；`Advance` 跨过边界时统一结算所有还在身上的 DoT。
     private long _dotTickPhaseMs;
-    private const long DotTickIntervalMs = BardJobFacts.DotTickMs;
+    private const long DotTickIntervalMs = SimulatedActionTiming.DefaultDotTickMs;
 
     private uint _territoryId = 1;
     private ulong _runtimeSessionId = 1;
@@ -172,7 +171,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private uint? _skillSpeed;
     // 满级咏唱速度倍率；1 = 无修正。读条时长 = spec.CastMs × 这个 × 量谱动作速度倍率。
     private float _spellSpeedMultiplier = 1f;
-    private ushort _nextExclusiveRecastGroup = SimulatedActionSpecs.GcdRecastGroup + 1;
+    private ushort _nextExclusiveRecastGroup = SimulatedActionTiming.GcdRecastGroup + 1;
     private uint _potionItemId;
     private ushort _actionSequence;
     private uint _lastAdvanceActionId;
@@ -192,7 +191,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
 
     // GCD 基准时长。真机上它由技能速度与动作共同决定，模拟环境里没有那份数据，所以给一个通用值；
     // 场景要改就 `SetGcdDurationMs`。它只在 GCD 复唱组还没有过条目时生效。
-    private const long DefaultGcdDurationMs = (long)SimulatedActionSpecs.GcdRecastMs;
+    private const long DefaultGcdDurationMs = (long)SimulatedActionTiming.GcdRecastMs;
 
     /// <summary>默认遭遇：在副本中、Boss 战、执行任务中、高难、没有倒计时。场景基于它改自己那几项
     /// （比如 Countdown 场景只把倒计时填上），不必重抄一遍。</summary>

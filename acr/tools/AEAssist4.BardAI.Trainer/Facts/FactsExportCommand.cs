@@ -10,6 +10,8 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -100,7 +102,7 @@ public static class FactsExportCommand
 
     private static FactsDocument Build()
     {
-        var actions = SimulatedActionSpecs.BardDefaults.Select(ToAction).ToArray();
+        var actions = BardActionTable.BardDefaults.Select(ToAction).ToArray();
         var statuses = BuildStatuses(actions);
         // gauge 的每个数都读 `BardGaugeFacts`——那是量谱模型自己也在读的那一份。
         // 以前这里是一串字面量，模型里另有一串，于是"改 gauge 会改 DoT 窗口，却不会改 factsHash"
@@ -147,7 +149,7 @@ public static class FactsExportCommand
             statuses,
             gauge,
             [
-                new FactsEvidence("actions", "code", "SimulatedActionSpecs.BardDefaults", actions.Length),
+                new FactsEvidence("actions", "code", "BardActionTable.BardDefaults", actions.Length),
                 new FactsEvidence("gauge", "code", "BardGaugeFacts", 1),
             ]);
     }
@@ -175,7 +177,7 @@ public static class FactsExportCommand
         spec.ConsumeOnlyFirstAvailableStatus);
 
     private static string KeyOf(uint actionId) =>
-        SimulatedActionSpecs.TryGetBardActionKey(actionId, out var key) ? key : $"action-{actionId}";
+        BardActionTable.TryGetBardActionKey(actionId, out var key) ? key : $"action-{actionId}";
 
     private static string KindOf(SimulatedActionKind kind) => kind switch
     {

@@ -1,10 +1,12 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
+
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -38,7 +40,7 @@ public sealed class FidelityRotationHost : IRotationCallbackHost
         foreach (var row in actions)
         {
             if (!row.Mapped || row.Kind is not ("gcd" or "ogcd") || row.Id is <= 0 or > uint.MaxValue
-                || !SimulatedActionSpecs.TryGetBardActionKey((uint)row.Id, out var key)
+                || !BardActionTable.TryGetBardActionKey((uint)row.Id, out var key)
                 || !BardActions.TryParseKey(key, out var action))
             {
                 Skipped++;

@@ -3,6 +3,8 @@ using System.Text.Json;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -441,7 +443,7 @@ public static class FidelityLogEvents
     private static System.Collections.Frozen.FrozenSet<uint> BuildProcScriptStatuses()
     {
         var ids = new HashSet<uint>();
-        foreach (var spec in SimulatedActionSpecs.BardDefaults)
+        foreach (var spec in BardActionTable.BardDefaults)
         {
             if (spec.AppliedStatuses is not { } statuses)
                 continue;
@@ -597,7 +599,7 @@ public static class FidelityLogEvents
     private static IReadOnlyDictionary<uint, SimulatedActionSpec> BuildActionSpecs()
     {
         var map = new Dictionary<uint, SimulatedActionSpec>();
-        foreach (var spec in SimulatedActionSpecs.BardDefaults)
+        foreach (var spec in BardActionTable.BardDefaults)
         {
             map[spec.ActionId] = spec;
             if (spec.CanonicalId != 0)

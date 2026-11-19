@@ -13,7 +13,7 @@ public enum SimulatedDamageSide : byte
 
 /// <summary>
 /// 一条伤害修正：某个状态在身（或某个条件成立）时，造成的伤害乘这个倍率。世界不认识状态叫什么，
-/// 只按状态 id / 条件查表；数值与 id 都是内容声明（诗人那几条在 `SimulatedActionSpecs.BardDamageModifiers`）。
+/// 只按状态 id / 条件查表；数值与 id 都是内容声明（诗人那几条在 `BardActionTable.BardDamageModifiers`）。
 ///
 /// 三种来源共用这一条声明：
 ///   * 纯状态：`SimulatedDamageModifier(125, Player, 1.15f)` —— 猛者强击 +15%；

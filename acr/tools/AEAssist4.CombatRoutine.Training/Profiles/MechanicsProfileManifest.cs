@@ -1,13 +1,14 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using AEAssist4.CombatRoutine.JobFacts;
+using AEAssist4.JobPack.Bard;
+using AEAssist4.Simulation;
 
-namespace AEAssist4.Simulation;
+namespace AEAssist4.CombatRoutine.Training.Profiles;
 
 /// <summary>
 /// 机制 profile 的机读摘要：这份研究口径对应哪张技能表、依据是什么、还有哪些机制没确认。
 /// <para>
-/// 它不是运行时真相：技能表仍是 <see cref="SimulatedActionSpecs.BardDefaults"/>，profile 只引用它并记录
+/// 它不是运行时真相：技能表仍是 <see cref="BardActionTable.BardDefaults"/>，profile 只引用它并记录
 /// 证据与未确认项。`deployable=false` 的 profile 不能用于生产/训练，除非调用方显式选择研究模式
 /// （<see cref="RequireDeployable"/> 的 `allowResearch`）。
 /// </para>
@@ -23,7 +24,7 @@ public sealed class MechanicsProfileManifest
     public const int CurrentSchemaVersion = 3;
 
     /// <summary>当前生成事实的哈希（测试与 profile 可读的单一出口，避免双程序集类型歧义）。</summary>
-    public const string CurrentFactsHash = GeneratedFacts.FactsHash;
+    public const string CurrentFactsHash = BardJobPack.FactsHashValue;
 
     private static readonly HashSet<string> EvidenceKinds = new(StringComparer.Ordinal)
     {
@@ -68,7 +69,7 @@ public sealed class MechanicsProfileManifest
     /// <summary>技能表的规范哈希（小写十六进制）。</summary>
     public string TableHash { get; }
 
-    /// <summary>facts 段引用的 `GeneratedFacts.FactsHash`。</summary>
+    /// <summary>facts 段引用的 `BardJobPack.FactsHash`。</summary>
     public string FactsHash { get; }
 
     /// <summary>facts 段声明的动作数（仅供报告/诊断）。</summary>
@@ -145,10 +146,10 @@ public sealed class MechanicsProfileManifest
             if (facts.ValueKind != JsonValueKind.Object)
                 throw new ProfileNotCalibratedException($"Mechanics profile {origin} field 'facts' must be an object.");
             var factsHash = RequiredString(facts, "factsHash", origin).ToLowerInvariant();
-            if (!string.Equals(factsHash, GeneratedFacts.FactsHash, StringComparison.Ordinal))
+            if (!string.Equals(factsHash, BardJobPack.FactsHashValue, StringComparison.Ordinal))
             {
                 throw new ProfileNotCalibratedException(
-                    $"Mechanics profile {origin} factsHash {factsHash} does not match GeneratedFacts.FactsHash {GeneratedFacts.FactsHash}.");
+                    $"Mechanics profile {origin} factsHash {factsHash} does not match GeneratedFacts.FactsHash {BardJobPack.FactsHashValue}.");
             }
 
             var factActions = RequiredInt(facts, "actions", origin);

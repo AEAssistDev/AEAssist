@@ -9,6 +9,8 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 using Xunit;
 
+using AEAssist4.JobPack;
+
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 训练扰动：只在训练侧生效的世界扰动。这里钉四件事：
@@ -72,7 +74,7 @@ public class TrainingPerturbationTests
                 -TrainingPerturbation.PartySupportStartRangeMs, TrainingPerturbation.PartySupportStartRangeMs);
             // 没有时间轴目标 = 没有寿命可扰动（当前 shipped 场景就是这一档）。
             Assert.Equal(0, perturbation.TargetLifetimeMs);
-            Assert.Equal((long)SimulatedActionSpecs.GcdRecastMs + perturbation.GcdSlackMs,
+            Assert.Equal((long)SimulatedActionTiming.GcdRecastMs + perturbation.GcdSlackMs,
                 perturbation.GcdDurationMs);
         }
     }
