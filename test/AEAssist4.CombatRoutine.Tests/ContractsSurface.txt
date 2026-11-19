@@ -474,7 +474,7 @@ struct AEAssist4.CombatRoutine.Contracts.BardResponseDotBlackout
   property System.Int64 StartMs { get; set; }
   property System.String Reason { get; set; }
 class AEAssist4.CombatRoutine.Contracts.BardResponseHash
-  method System.String Of(System.String fightId, AEAssist4.CombatRoutine.Contracts.TimelineSchedule schedule)
+  method System.String Of(AEAssist4.CombatRoutine.Contracts.TimelineSchedule schedule)
 struct AEAssist4.CombatRoutine.Contracts.BardResponseParameters
   ctor(System.Int32 SongCutWeaveLeadMs, System.Int32 BurstStepSkipGraceMs)
   method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BardResponseParameters other)
