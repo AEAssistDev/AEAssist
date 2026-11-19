@@ -47,7 +47,8 @@ public static class BardExpectedGain
         var total = direct
             + DotDelta(state, after, effectiveAtMs)
             + ResourceDelta(state, after, action.ActionId, effectiveAtMs, direct)
-            + BardSongValue.Delta(state, after);
+            + BardSongValue.Delta(state, after)
+            - ProcOverwriteCost(in state, action.ActionId, effectiveAtMs);
 
         // **伶牙俐齿省下的那个 GCD**：两条 DoT 都在、且最近的一条已进续期窗时，这一发买到的
         // 不只是"剩余几跳按新倍率"（`DotDelta` 在快照没变时约等于 0），还有"不用等它们掉光后
@@ -64,6 +65,59 @@ public static class BardExpectedGain
             total += RefreshSavedGcdCredit(in state);
 
         return float.IsFinite(total) ? total : float.NaN;
+    }
+
+    /// <summary>
+    /// 这一发**会给自己挂「辉煌箭就绪」**（3861）而手里已经握着一发时，顶掉旧 proc 的代价。
+    ///
+    /// <para>
+    /// 就绪只有一个槽：新 proc 顶掉旧的，于是本来能换成一发辉煌箭（280）的那格变成
+    /// 「还是只能换一发」——丢掉的是 <c>(280 − 220)</c> 这一发差价，乘上这一发真会 proc 的概率
+    /// （事实表的 `ProcPermille`，Burst Shot / Shadowbite / 风暴箭 / 伶牙俐齿都是 35 %）。
+    /// 不扣这一项时，「手里握着就绪却去续 DoT」在收益上完全免费——实测 m2s 的
+    /// `refulgent-proc-waste` 是 24（顶掉 21 / 放坏 3），顶掉的那 21 发全是这种边际决策。
+    /// </para>
+    /// <para>
+    /// 这是算术，不是规则：概率与差价都从事实表与估值表来，不看时间轴、不看副本、不看剩余战斗时长。
+    /// 「握着 proc 去打别的 GCD」不扣（就绪持续 30 秒、不会被别的武器技能吃掉），
+    /// 只有**这一发会重新掷同一个 proc**时才算，与 KPI 的口径一致。
+    /// </para>
+    /// </summary>
+    private static float ProcOverwriteCost(in PlannerState state, int actionId, long effectiveAtMs)
+    {
+        if (BardMechanics.IndexOfSelfStatus(in state, (int)BardStatusIds.HawksEye) < 0)
+            return 0f;
+
+        var spec = BardActionTable.Find(actionId);
+        if (spec is null)
+            return 0f;
+
+        var permille = 0;
+        foreach (var status in spec.AppliedStatuses)
+        {
+            if (status.StatusId != BardStatusIds.HawksEye || status.ProcPermille <= 0)
+                continue;
+
+            permille = status.ProcPermille;
+            break;
+        }
+
+        if (permille <= 0)
+            return 0f;
+
+        var refulgent = BardRewardModel.DirectRewardOf(
+            in state,
+            (int)BardActions.Of(BardAction.RefulgentArrow).CanonicalId,
+            effectiveAtMs);
+        var filler = BardRewardModel.DirectRewardOf(
+            in state,
+            (int)BardActions.Of(BardAction.BurstShot).CanonicalId,
+            effectiveAtMs);
+        var lost = refulgent - filler;
+        if (!float.IsFinite(lost) || lost <= 0f)
+            return 0f;
+
+        return lost * permille / 1_000f;
     }
 
     /// <summary>伶牙俐齿的动作 id（与 <c>BardActions</c> 目录里的 3560 同源）。</summary>

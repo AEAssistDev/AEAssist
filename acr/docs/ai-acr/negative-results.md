@@ -133,3 +133,18 @@
   - **判决：维持不启用**。这是「策略轨迹分叉、收益不跨轴」的又一例（同型于 3 槽双团辅那条）：换一格容差在两集上省下的等待，在第三集上变成少交的两件开关——`BardPolicyParameters.BurstStepSkipGraceMs` 注释里写的正是这个机制（小于两个 GCD 格会把「复唱还差 2 秒」误判成这一轮不交）。
 - **机制层面的教训**：`burst-step-skip-grace-ms` 与 `song-cut-lead-*-ms` 这类量的收益方向**依赖副本的爆发节奏**，不是全局常量；在只有一个拟合集 + 一个确认集的坐标下降里，它们会被调成那两条轴的局部最优。因此 `search run` 的 `accepted` 只是**提案**，进生产还要过：①循环没读过的第三轴（`--verify`，只报告不回灌）；②KPI 读数（`burst-window-actions` 等）；③一句话机制。
 - **证据等级**：配对（报告 `artifacts/reports/scenario/champion-vs-default.json`、`attr-third-102.json`、`attr-grace-102.json`；账目 `artifacts/search/champion-log.jsonl`，52 次评估、4 接受、44 拒绝、`converged=yes`）。
+
+## 鹰眼 proc 顶掉的期望代价（2026-11-19）
+
+- **目标**：P2-1 想清的读数是 m2s 的 `refulgent-proc-waste = 24`（`overwrote = 21`）。想法是给收益算术补一项「顶掉一发未打出的辉煌箭」的期望代价，让策略自己避开。
+- **改动**：`BardExpectedGain.ProcOverwriteCost`——鹰眼在身时，交一发会挂鹰眼的武器技能扣 `(辉煌箭 280 − 碎心箭 220) × ProcPermille = 21` 威力（20% 档为 12）。只改期望值，不碰排班、不碰 KPI 口径。
+- **配对读数（尺子 G2，20 副本/集，`--landscape=auto`，逐副本对齐同世界相减）**：
+  - `reference` median **+0.224 %**（20 正 0 负，min +0.147 %、max +0.361 %），整场 `R` 1.01487 → 1.01670。
+  - `reference-101` median **0.000 %**（9 正 2 负 9 平，min −0.060 %、max +0.772 %），`R` 1.07783 → 1.07760。
+  - `reference-102` median **+0.125 %**（12 正 8 负，min −1.149 %、max +1.033 %），但**均值 −0.017 %、总威力 −385 / 2,125,650**，`R` 1.07404 → 1.07073 —— 这一集是净持平、个别副本换了一条轨迹。
+  - 三集合计 60 副本 median **+0.150 %**，41 正 10 负 9 平。
+- **KPI 读数（`--suite=reference`）**：`refulgent-proc-waste` 仍是 **1 / 1 / 24**，21 次顶掉一条没少；其余 22 条与 `artifacts/reports/kpi/ci.json` 逐项相同。
+- **为什么 KPI 不动**：那 21 次顶掉都发生在「DoT 快到期的续期」与「辉煌箭」抢同一格的时候，续期收益远大于 21 威力，加扣分不会翻过来。真要消掉它们得改**顺序**（先辉煌箭、下一格再续期），代价是 DoT 晚一格 —— 那是另一件事，不在本项。
+- **判决**：**采纳**，但把它当「期望值的一处改正」而不是「消掉顶掉的修法」。依据：lindwurm 20/20 全正且机制一句话说清（省下的都是「本来要顶掉、改了之后先花 proc」的那几格）；m2s 净持平、无集显著为负。
+- **证据等级**：配对（报告 `artifacts/reports/scenario/baseline-p21.json` 与 `after-p21.json`；KPI `artifacts/reports/kpi/refulgent-cost-ref.json`）。
+

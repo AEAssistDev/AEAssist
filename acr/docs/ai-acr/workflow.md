@@ -82,6 +82,7 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
 - **同名诗人要按施法数定夺**：国服同一场里挂同一个角色名的号不止一个（小号、同名朋友）。缓存里 `subType` 是**职业名**（`Bard` / `Summoner` / `Unknown`），`type` 才是 `Player`；训练器已按这两种形状挑人（`FflogsBardActorPicker`），但真出现两个诗人时它会拒绝猜并列出候选——这时用 `events(dataType: Casts)` 数施法，取有输出的那个，再显式 `--actor=`。
 - **`data ingest` 会用缓存里的 meta 时长重写 `durationMs`**：榜单时长与 meta 时长不是同一个数（实测同一批 20 份差约 750 ms/份，整集均值 400551 对 401303）。若要与旧存档逐位可比，必须在 `ingest` **之后**把 `durationMs` 改回榜单时长再 `data reference`；改在 `ingest` 之前会被覆盖掉。
+- **`data ingest` 会把 `rank` / `aDPS` / `rDPS` 写成 0**：这三栏是榜单侧的读数，`ingest` 只从缓存归一动作序列。重建后要按 `report.code|fightID` 从 `rankings-<enc>-raw.json` 回填——`FflogsReplayTests` 的保真度分母就是 `aDPS × 时长`，不填会让每条 parse 的比值恒为 0（读数报 `fidelity ratio 0.00000`）。
 - **重放提交率必须一起看**：`eval scenario` 每集会打一行 `scenario replay set=… submitted=… dropped=… skipped=… total=… rate=…`。`submitted + dropped + skipped == total` 恒成立，`rate < 90%` 时那一集的 `aiRatio` 不能直接读（objective-v2 §6）。
 
 出口：`FactsDotClockTests` / `AxesConsensusTests` / `PartyBuffsTests` / `Top20AuditTests` / `Top20ScoreTests` 全绿，且清单与计分报告都带 SHA256。

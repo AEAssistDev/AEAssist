@@ -230,16 +230,23 @@ public class ProcScriptDerivationTests
         // "世界停点 + 100ms 决策栅格"，于是有一发动作的落点从 delayed 变成 dropped、
         // 总提交少 1（5 337 → 5 336），oGCD 提交少 1（2 476 → 2 475），mean potency 68 598 → 68 574。
         // 这不是判据变化：这 10 个计数仍逐项精确锁死；改快照只在时间模型换尺子时发生。
-        Assert.Equal(5_336, rows.Sum(static row => row.Submitted));
+        // **2026-11-19 重基线**：`artifacts/fflogs/reference` 那一集在数据丢失后由
+        // `artifacts/fflogs-heldout/_work/rankings-104-raw.json` + `selection.json` 的 dev-report 名单
+        // 逐份重新取回并用 `data ingest` 重建（见 `acr/docs/ai-acr/workflow.md` 的"数据集丢了怎么重建"）。
+        // 重建行的 `actorTarget` 是有值的，而旧基准那一份没有这个字段 → 目标路由可用后多 13 发动作
+        // 合法（提交 5 336 → 5 349、GCD 提交 2 861 → 2 869、oGCD 提交 2 475 → 2 480、mean potency
+        // 68 574 → 68 782）。三个分母（总发数、GCD 总数、oGCD 总数）逐字不变，说明动作列表没变。
+        // 这不是判据变化：调度侧的十个计数格仍逐项精确锁死，换快照只发生在数据源换代时。
+        Assert.Equal(5_349, rows.Sum(static row => row.Submitted));
         Assert.Equal(6_006, rows.Sum(static row => row.TotalActions));
-        Assert.Equal(2_886, rows.Sum(static row => row.Delayed));
-        Assert.Equal(565, rows.Sum(static row => row.Dropped));
+        Assert.Equal(2_892, rows.Sum(static row => row.Delayed));
+        Assert.Equal(566, rows.Sum(static row => row.Dropped));
         Assert.Equal(67, rows.Sum(static row => row.Skipped));
-        Assert.Equal(2_861, rows.Sum(static row => row.GcdSubmitted));
+        Assert.Equal(2_869, rows.Sum(static row => row.GcdSubmitted));
         Assert.Equal(3_234, rows.Sum(static row => row.GcdTotal));
-        Assert.Equal(2_475, rows.Sum(static row => row.OgcdSubmitted));
+        Assert.Equal(2_480, rows.Sum(static row => row.OgcdSubmitted));
         Assert.Equal(2_705, rows.Sum(static row => row.OgcdTotal));
-        Assert.Equal(68_574d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
+        Assert.Equal(68_782d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
     }
 
     // ── 脚手架 ──────────────────────────────────────────────────────

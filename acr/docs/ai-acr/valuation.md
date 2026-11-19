@@ -23,9 +23,19 @@ M = clamp(M, 1, 2)
 
 ```text
 Gain(a, t) = DirectRewardOf(before, a, t) + DotDelta(before, after, t) + ResourceDelta(before, after, a, t)
+           + BardSongValue.Delta(before, after) − ProcOverwriteCost(before, a)
 ```
 
-三段的实现分别是 `BardRewardModel.DirectRewardOf`（共享内核，逐位复用）、`BardExpectedGain.DotDelta`、`BardExpectedGain.ResourceDelta`。任一段出 NaN（快照倍率或暴击/直击率未知）就整条候选按不可结算处理，**不猜**。
+各段的实现分别是 `BardRewardModel.DirectRewardOf`（共享内核，逐位复用）、`BardExpectedGain.DotDelta`、`BardExpectedGain.ResourceDelta`、`BardSongValue.Delta`、`BardExpectedGain.ProcOverwriteCost`。任一段出 NaN（快照倍率或暴击/直击率未知）就整条候选按不可结算处理，**不猜**。
+
+`ProcOverwriteCost` 是唯一一个**扣分**项：手里已挂着鹰眼（`BardStatusIds.HawksEye = 3861`）时，再交一发「会挂鹰眼」的武器技能会顶掉那一发没打出去的辉煌箭。就绪只有一个槽，所以这次顶掉的期望代价是
+
+```text
+cost = (DirectRewardOf(辉煌箭) − DirectRewardOf(碎心箭)) × ProcPermille / 1000
+     = (280 − 220) × 0.35 = 21 威力            （碎心箭 35%，重弩/快弩/风暴/影噬 20%–35%）
+```
+
+它**不看**时间轴、副本与剩余战斗时长，也**不扣**「握着 proc 打别的 GCD」——鹰眼 30 秒不会被别的武器技能吃掉，那类只是相位，不是欠账（KPI `refulgent-proc-waste` 的注释里记着 lindwurm 的 15 条里 13 条属于这一类）。读数：`acr/docs/ai-acr/negative-results.md` 的「鹰眼 proc 顶掉的期望代价」。
 
 唯一的例外是**安全层当帧点名的那一件**（`BardConstraintScope.SafetyForced`）：它不按不可结算剔除，而是 `Gain = 0` 进域并记 `BardDecisionAudit.UnknownGain`——改判不依赖收益，剔掉它等于静默少一次续期；0 收益在策略排序里自然沉底，只有 `BardSafetyPolicy.IndexOf` 会认领它。豁免还有两个限定：只在落在当前目标（槽 0）时生效，且要求 `kernel.Apply` 成功（读不出分的 NaN 也可能是"这一发打不出去"）。
 
