@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text;
-using AEAssist4.CombatRoutine.JobFacts;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.JobPack;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -15,80 +15,72 @@ namespace AEAssist4.CombatRoutine;
 //   * 一个字段内需要多个子值时用 `,` 分项、`:` 分键值（`tgt=id:9,data:100,...`）；
 //   * **值里不出现空格与 `|`**，否则脚本要处理引号；路径这类可能带空格的值放行尾；
 //   * 未知事实写 `-`（不是 `0`）——两者的区别是"没读到"与"真的是 0"，这正是本仓反复强调的那条口径。
+//
+// 职业包也要拼同一批行（`JobProbeLines`），所以两边共用的字段格式全部转发到契约层的同一份实现；
+// 本文件只留宿主独有的帧读取（玩家/目标/几何/遭遇/计数）。
 public static class WorldProbeLines
 {
     /// <summary>浮点一律用固定小数点、invariant 文化：日志是给脚本读的，逗号小数点会让整列错位。</summary>
-    internal static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+    internal static readonly CultureInfo Invariant = JobProbeLines.Invariant;
 
     /// <summary>开始一行：清空缓冲并写上 `WORLD &lt;kind&gt; | t=&lt;毫秒&gt;`。</summary>
     public static StringBuilder Begin(StringBuilder builder, string kind, long nowMs) =>
-        builder.Clear().Append("WORLD ").Append(kind).Append(" | t=").Append(nowMs);
+        JobProbeLines.Begin(builder, kind, nowMs);
 
     public static void Field(StringBuilder builder, string key, long value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value);
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, long? value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, int value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value);
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, int? value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, uint value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value);
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, uint? value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, byte value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value);
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, byte? value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, float value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value.ToString("F2", Invariant));
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, float? value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value is { } actual ? Fixed(actual) : "-");
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, ushort? value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, ulong value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value);
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, ulong? value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, bool value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(value ? '1' : '0');
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, bool? value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(Tri(value));
+        JobProbeLines.Field(builder, key, value);
 
     public static void Field(StringBuilder builder, string key, string? value) =>
-        builder.Append(" | ").Append(key).Append('=').Append(string.IsNullOrEmpty(value) ? "-" : value);
+        JobProbeLines.Field(builder, key, value);
 
     /// <summary>三态布尔：`1` / `0` / `-`（未知）。**未知不能折成 0**，那会被读成"事实为假"。</summary>
-    public static string Tri(bool? value) => value is null ? "-" : value.Value ? "1" : "0";
+    public static string Tri(bool? value) => JobProbeLines.Tri(value);
 
     /// <summary>帧头之外的本帧执行窗口：ACR 做决策时看到的那一份。</summary>
-    public static void AppendWindow(StringBuilder builder, in ExecutionWindow window)
-    {
-        builder.Append(" | gcd=").Append(window.GcdRemainingMs?.ToString(Invariant) ?? "-")
-            .Append('/').Append(window.GcdDurationMs?.ToString(Invariant) ?? "-")
-            .Append(" | lock=").Append(window.AnimationLockRemainingMs?.ToString(Invariant) ?? "-")
-            .Append(" | cycle=").Append(window.GcdCycle)
-            .Append(" | weave=").Append(window.ConfirmedWeaveCount).Append('+').Append(window.SubmittedWeaveReservations)
-            .Append('/').Append(window.AllowedWeaves)
-            .Append(" | canGcd=").Append(window.CanSubmitGcd ? '1' : '0')
-            .Append(" | canOgcd=").Append(window.CanSubmitOgcd ? '1' : '0')
-            .Append(" | secondHalf=").Append(window.SecondHalfOpen ? '1' : '0')
-            .Append(" | closed=").Append(window.ClosedForCycle ? '1' : '0');
-    }
+    public static void AppendWindow(StringBuilder builder, in ExecutionWindow window) =>
+        JobProbeLines.AppendWindow(builder, window);
 
     /// <summary>本地玩家。`casting` 是 `是否在读条/动作 id/剩余毫秒` 三元组。</summary>
     public static void AppendPlayer(StringBuilder builder, in PlayerSnapshot player)
@@ -243,91 +235,9 @@ public static class WorldProbeLines
         }
     }
 
-    /// <summary>群攻复盘用同一帧的全实体表。连被过滤或判不了几何的实体也记下来，才能区分没有目标和计数漏掉。</summary>
-    public static void AppendMachinistAoeFrame(StringBuilder builder, in CombatFrame frame)
-    {
-        Field(builder, "session", frame.Header.RuntimeSessionId);
-        Field(builder, "zone", frame.Header.TerritoryId);
-        Field(builder, "level", frame.Encounter.IsLevelSynced == true ? frame.Encounter.SyncedLevel : frame.Player.Level);
-        Field(builder, "hardTarget", frame.CurrentTarget.ObjectId);
-        AppendPosition(builder.Append(" | ppos="), frame.Player.PositionYalms);
-        Field(builder, "pface", RoundTrip(frame.Player.FacingRadians));
-        Field(builder, "heat", frame.JobGauge?.Machinist?.Heat);
-        Field(builder, "overheat", frame.JobGauge?.Machinist?.IsOverheated);
-        Field(builder, "reassembled", FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.Reassembled));
-        Field(builder, "excavatorReady", FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.ExcavatorReady));
-        Field(builder, "fullMetalReady", FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.FullMetalMachinist));
-        AppendWindow(builder, frame.ExecutionWindow);
-
-        builder.Append(" | actions=");
-        var first = true;
-        foreach (ref readonly var action in frame.ActionStates.Span)
-        {
-            if (action.CanonicalId is not (MachinistJobFacts.SpreadShot or MachinistJobFacts.Scattergun
-                or MachinistJobFacts.AutoCrossbow or MachinistJobFacts.Bioblaster or MachinistJobFacts.Drill
-                or MachinistJobFacts.HeatBlast or MachinistJobFacts.BlazingShot
-                or MachinistJobFacts.HotShot or MachinistJobFacts.AirAnchor or MachinistJobFacts.ChainSaw
-                or MachinistJobFacts.Excavator or MachinistJobFacts.FullMetalField
-                or MachinistJobFacts.GaussRound or MachinistJobFacts.Ricochet
-                or MachinistJobFacts.DoubleCheck or MachinistJobFacts.Checkmate))
-                continue;
-            if (!first)
-                builder.Append(';');
-            first = false;
-            AppendActionState(builder, action);
-            builder.Append(':').Append(action.CanonicalId).Append(':').Append(action.Availability);
-        }
-        if (first)
-            builder.Append('-');
-
-        var entities = frame.Entities.Span;
-        Field(builder, "entityCount", entities.Length);
-        builder.Append(" | entities=");
-        if (entities.IsEmpty)
-            builder.Append('-');
-        for (var i = 0; i < entities.Length; i++)
-        {
-            ref readonly var entity = ref entities[i];
-            if (i != 0)
-                builder.Append(';');
-            builder.Append(entity.ObjectId).Append(':').Append(entity.DataId).Append(':').Append(entity.Category)
-                .Append(':').Append(Tri(entity.IsHostile)).Append(':').Append(Tri(entity.IsTargetable)).Append(':').Append(Tri(entity.IsDead)).Append(':');
-            AppendPosition(builder, entity.PositionYalms);
-            builder.Append(':').Append(RoundTrip(entity.HitboxRadiusYalms))
-                .Append(':').Append(FrameQuery.OwnedStatusRemaining(frame, entity.ObjectId, MachinistJobFacts.BioblasterStatus)?.ToString(Invariant) ?? "-");
-        }
-    }
-
-    private static void AppendPosition(StringBuilder builder, Vector3? position)
-    {
-        if (position is { } point)
-            builder.Append(RoundTrip(point.X)).Append(',').Append(RoundTrip(point.Y)).Append(',').Append(RoundTrip(point.Z));
-        else
-            builder.Append('-');
-    }
-
-    private static string RoundTrip(float? value) => value?.ToString("R", Invariant) ?? "-";
-
     /// <summary>量谱：目前只有诗人那一份有内容，其余职业只报种类（`JobGaugePayload` 一帧至多一个槽位）。</summary>
-    public static void AppendGauge(StringBuilder builder, in JobGaugePayload? payload)
-    {
-        if (payload is not { } gauge)
-        {
-            builder.Append(" | gauge=none");
-            return;
-        }
-
-        builder.Append(" | gauge=").Append(gauge.Kind);
-        if (gauge.Bard is { } bard)
-        {
-            builder.Append(":song=").Append(bard.ActiveSong)
-                .Append(",last=").Append(bard.LastSong)
-                .Append(",remain=").Append(bard.SongRemainingMs)
-                .Append(",soul=").Append(bard.SoulVoice)
-                .Append(",rep=").Append(bard.Repertoire)
-                .Append(",codas=").Append(bard.Coda1).Append('/').Append(bard.Coda2).Append('/').Append(bard.Coda3);
-        }
-    }
+    public static void AppendGauge(StringBuilder builder, in JobGaugePayload? payload) =>
+        JobProbeLines.AppendGauge(builder, payload);
 
     /// <summary>
     /// `songProc.source` 的**相关性标签**：自上帧以来用了九天连箭 = `ea`；用了别的**非 GCD** 动作 = `trait`；
@@ -335,14 +245,14 @@ public static class WorldProbeLines
     /// 探针看不到游戏内部"为什么加了一层诗心"，这里只写同帧发生了什么。
     /// </summary>
     public static string SongProcSource(bool empyrealArrowSinceLastFrame, bool nonGcdUseSinceLastFrame) =>
-        empyrealArrowSinceLastFrame ? "ea" : nonGcdUseSinceLastFrame ? "trait" : "natural";
+        JobProbeLines.SongProcSource(empyrealArrowSinceLastFrame, nonGcdUseSinceLastFrame);
 
     /// <summary>
     /// `link.soulSource`：同帧诗心 +1 = `proc`；同帧有 GCD = `gcd`；其余 = `trait`。
     /// 真机上"灵魂之声 +5 到底跟判定还是跟 GCD"就靠这一列分辨。
     /// </summary>
     public static string SoulSource(bool repertoireChanged, bool gcdUseSinceLastFrame) =>
-        repertoireChanged ? "proc" : gcdUseSinceLastFrame ? "gcd" : "trait";
+        JobProbeLines.SoulSource(repertoireChanged, gcdUseSinceLastFrame);
 
     /// <summary>
     /// 一次诗心判定的前后读数。`checkIndex` 从**这首歌唱起**算 1，切歌归零；`songElapsed` 是探针第一次
@@ -356,16 +266,8 @@ public static class WorldProbeLines
         byte repAfter,
         byte soulBefore,
         byte soulAfter,
-        string source)
-    {
-        Field(builder, "songElapsed", songElapsedMs);
-        Field(builder, "checkIndex", checkIndex);
-        Field(builder, "repBefore", repBefore);
-        Field(builder, "repAfter", repAfter);
-        Field(builder, "soulBefore", soulBefore);
-        Field(builder, "soulAfter", soulAfter);
-        Field(builder, "source", source);
-    }
+        string source) =>
+        JobProbeLines.AppendSongProc(builder, songElapsedMs, checkIndex, repBefore, repAfter, soulBefore, soulAfter, source);
 
     /// <summary>
     /// 军神加护（Army's Muse）的读数。**`museStacks`/`remainMs` 今天帧上没有**：模拟器把 Muse 层数
@@ -379,22 +281,12 @@ public static class WorldProbeLines
         long? remainMs,
         long? gcdDurationMs,
         string sourceSong,
-        long songRemainMs)
-    {
-        Field(builder, "rep", repertoire);
-        Field(builder, "museStacks", museStacks);
-        Field(builder, "remainMs", remainMs);
-        Field(builder, "gcdDurationMs", gcdDurationMs);
-        Field(builder, "sourceSong", sourceSong);
-        Field(builder, "songRemain", songRemainMs);
-    }
+        long songRemainMs) =>
+        JobProbeLines.AppendMuse(builder, repertoire, museStacks, remainMs, gcdDurationMs, sourceSong, songRemainMs);
 
     /// <summary>`link` 的灵魂之声增量与来源（见 <see cref="SoulSource"/>）。</summary>
-    public static void AppendLinkSoul(StringBuilder builder, int soulDelta, string soulSource)
-    {
-        Field(builder, "soulDelta", soulDelta);
-        Field(builder, "soulSource", soulSource);
-    }
+    public static void AppendLinkSoul(StringBuilder builder, int soulDelta, string soulSource) =>
+        JobProbeLines.AppendLinkSoul(builder, soulDelta, soulSource);
 
     /// <summary>
     /// 一个拥有者的状态列表：`id:剩余毫秒:层数:来源`，来源 `s` = 自己施加、`o` = 他人、`-` = 未知。
@@ -406,32 +298,8 @@ public static class WorldProbeLines
         ReadOnlySpan<StatusSnapshot> statuses,
         ulong ownerId,
         ulong selfId,
-        int capacity)
-    {
-        builder.Append(" | ").Append(key).Append('=');
-        var written = 0;
-        foreach (var status in statuses)
-        {
-            if (status.TargetObjectId != ownerId)
-                continue;
-            if (written >= capacity)
-            {
-                builder.Append(",...");
-                break;
-            }
-
-            if (written > 0)
-                builder.Append(',');
-            written++;
-            builder.Append(status.StatusId).Append(':')
-                .Append(status.RemainingMs?.ToString(Invariant) ?? "-").Append(':')
-                .Append(status.Stacks?.ToString(Invariant) ?? "-").Append(':')
-                .Append(status.SourceObjectId is { } source ? (source == selfId ? "s" : "o") : "-");
-        }
-
-        if (written == 0)
-            builder.Append("none");
-    }
+        int capacity) =>
+        JobProbeLines.AppendStatuses(builder, key, statuses, ownerId, selfId, capacity);
 
     /// <summary>
     /// 状态集合的成员指纹：看"有谁、几层、还剩大约几秒"，不看逐帧的剩余时间。
@@ -453,51 +321,12 @@ public static class WorldProbeLines
     }
 
     /// <summary>一条动作状态：`键:实际id:总时长:剩余:充能/上限:下一层:组:射程:可用:解锁:转好:资源:读条`。</summary>
-    public static void AppendActionState(StringBuilder builder, in ActionStateSnapshot state)
-    {
-        builder.Append(state.ActionKey.Value).Append(':')
-            .Append(state.ResolvedId?.ToString(Invariant) ?? "-").Append(':')
-            .Append(state.CooldownDurationMs?.ToString(Invariant) ?? "-").Append(':')
-            .Append(state.CooldownRemainingMs?.ToString(Invariant) ?? "-").Append(':')
-            .Append(state.CurrentCharges?.ToString(Invariant) ?? "-").Append('/')
-            .Append(state.MaximumCharges?.ToString(Invariant) ?? "-").Append(':')
-            .Append(state.NextChargeRemainingMs?.ToString(Invariant) ?? "-").Append(':')
-            .Append(state.RecastGroup?.ToString(Invariant) ?? "-").Append(':')
-            .Append(state.RangeYalms is { } range ? Fixed(range) : "-").Append(':')
-            .Append(Tri(state.IsUsable)).Append(':')
-            .Append(Tri(state.IsUnlocked)).Append(':')
-            .Append(Tri(state.IsOffCooldown)).Append(':')
-            .Append(Tri(state.IsResourceSufficient)).Append(':')
-            .Append(state.CastTimeMs?.ToString(Invariant) ?? "-");
-    }
+    public static void AppendActionState(StringBuilder builder, in ActionStateSnapshot state) =>
+        JobProbeLines.AppendActionState(builder, state);
 
     /// <summary>多充能动作的当前读数：`键:充能/上限:剩余/总时长`。供联动行把"诗心那一下"与充能跳变对齐。</summary>
-    public static void AppendCharges(StringBuilder builder, ReadOnlySpan<ActionStateSnapshot> states, int capacity)
-    {
-        builder.Append(" | charges=");
-        var written = 0;
-        foreach (var state in states)
-        {
-            if (state.MaximumCharges is not { } maximum || maximum <= 1)
-                continue;
-            if (written >= capacity)
-            {
-                builder.Append(",...");
-                break;
-            }
-
-            if (written++ > 0)
-                builder.Append(';');
-            builder.Append(state.ActionKey.Value).Append(':')
-                .Append(state.CurrentCharges?.ToString(Invariant) ?? "-").Append('/')
-                .Append(maximum.ToString(Invariant)).Append(':')
-                .Append(state.CooldownRemainingMs?.ToString(Invariant) ?? "-").Append('/')
-                .Append(state.CooldownDurationMs?.ToString(Invariant) ?? "-");
-        }
-
-        if (written == 0)
-            builder.Append("none");
-    }
+    public static void AppendCharges(StringBuilder builder, ReadOnlySpan<ActionStateSnapshot> states, int capacity) =>
+        JobProbeLines.AppendCharges(builder, states, capacity);
 
     /// <summary>动作目标的可读表示（供 `use` 行的 `target=`）。</summary>
     public static string DescribeTarget(in ResolvedActionTarget target) => target.Kind == ResolvedActionTargetKind.ObjectId

@@ -15,17 +15,8 @@ public enum GaugeDropReason : byte
     MultipleSlots = 4
 }
 
-// 读数超出已知内容上界的字段身份。**只用于报告**：这些上界是内容知识（来自官方职业技能表），
+// 读数超出包声明上界的字段名。**只用于报告**：上界由职业包提供（内容知识归包），
 // 编错一个的代价只能是"多一条日志"，绝不允许变成判定——判定编错的代价见 `CombatFramePublisher.RejectGauge`。
-public enum GaugeAnomalyField : byte
-{
-    // 没有离谱读数（诊断字段的初值）。
-    None = 0,
-    // 诗人诗心（`BardGauge.Repertoire`）。
-    BardRepertoire = 1,
-    // 诗人灵魂之声（`BardGauge.SoulVoice`）。
-    BardSoulVoice = 2
-}
 
 /// <summary>帧发布诊断计数：已发布帧数、各跳过原因、量谱分区的丢弃与离谱读数累计（仅宿主诊断，不上帧、不进 ABI）。</summary>
 public readonly record struct FramePublishDiagnostics(
@@ -49,8 +40,8 @@ public readonly record struct FramePublishDiagnostics(
     GaugeDropReason GaugeDrop,
     // 量谱字段读数超出已知内容上界的次数（一帧里几个字段离谱就算几次）。只报不拦。
     long GaugeAnomalies,
-    // 最近一次离谱读数的字段身份（同一帧里多个字段离谱时是最后查到的那个）。
-    GaugeAnomalyField GaugeAnomaly,
+    // 最近一次离谱读数的字段名（同一帧里多个字段离谱时是最后查到的那个）；没有离谱读数为 null。
+    string? GaugeAnomaly,
     // 最近一次离谱读数的取值。
     int GaugeAnomalyValue,
     // 因敌对列表分区拷贝失败而跳过的帧数（来源声明支持这张表，但这一帧读不出来）。

@@ -1,13 +1,12 @@
 using AEAssist4.CombatRoutine.Contracts;
-using Dalamud.Plugin.Services;
 
 namespace AEAssist4.JobPack;
 
-// 一个职业在真机侧的读数面：把 Dalamud 的量谱转换成契约载荷，并给出调试/时间轴读取所需的字段表。
+// 一个职业在真机侧的读数面：把宿主的量谱来源转换成契约载荷，并给出调试/时间轴读取所需的字段表。
 public interface IJobClient
 {
     /// <summary>读本职业量谱；当前分区不可读或形状不认识时返回 false。</summary>
-    bool TryReadGauge(IJobGauges gauges, out JobGaugePayload payload);
+    bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload);
 
     /// <summary>量谱字段的钳位上界（调试面与 UI 条使用）。</summary>
     IReadOnlyList<JobGaugeBound> GaugeBounds { get; }

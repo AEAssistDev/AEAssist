@@ -17,11 +17,5 @@
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- `IJobGauges`（Dalamud.Plugin.Services）是 IJobClient 读量谱的入参，同 Core 一样只借形状、不复制 DLL。 -->
-    <Reference Include="Dalamud">
-      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
+  <!-- 本 ABI 不碰任何 Dalamud 类型：量谱来源由宿主实现成 `IJobGaugeSource`，包只看契约形状。 -->
 </Project>

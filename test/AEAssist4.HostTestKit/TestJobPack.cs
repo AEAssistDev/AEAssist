@@ -1,6 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
-using Dalamud.Plugin.Services;
 
 namespace AEAssist4.HostTestKit;
 
@@ -29,7 +28,8 @@ public sealed class TestJobPack : IJobPack
 }
 
 // 合成包的动作表：一个 GCD（威力 100）与一个 oGCD，其余规则表一律为空。
-public sealed class TestJobWorld : IJobWorld
+// 不密封：`GaugeBoundsJobPack` 要在这张表之上只改量谱字段读数（见 `GaugeBoundsJobPack.cs`）。
+public class TestJobWorld : IJobWorld
 {
     private static readonly SimulatedActionSpec[] Specs =
     [
@@ -57,7 +57,7 @@ public sealed class TestJobWorld : IJobWorld
 
     public JobGaugeModel CreateGaugeModel() => new TestGaugeModel();
 
-    public bool TryReadGaugeField(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value)
+    public virtual bool TryReadGaugeField(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value)
     {
         value = 0;
         return false;
@@ -73,16 +73,16 @@ public sealed class TestJobWorld : IJobWorld
     }
 }
 
-// 合成包的真机读数面：一律读不到，也不给任何调试字段。
-public sealed class TestJobClient : IJobClient
+// 合成包的真机读数面：一律读不到，也不给任何调试字段。不密封的理由同上（钳位包要改上界表）。
+public class TestJobClient : IJobClient
 {
-    public bool TryReadGauge(IJobGauges gauges, out JobGaugePayload payload)
+    public bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload)
     {
         payload = default;
         return false;
     }
 
-    public IReadOnlyList<JobGaugeBound> GaugeBounds => [];
+    public virtual IReadOnlyList<JobGaugeBound> GaugeBounds => [];
 
     public IJobProbeTracker CreateProbeTracker() => new TestProbeTracker();
 

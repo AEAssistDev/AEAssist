@@ -610,7 +610,9 @@ public sealed class RotationManager : IDisposable
 
     private const int MaxRecords = 200;
     private string ResolveSettingsDirectory(RotationIdentity identity) => Path.Combine(_pluginInterface.GetPluginConfigDirectory(), "CombatRoutine", "Settings", identity.PackageId.Value, identity.RotationId.Value);
-    private static string ResolveAcrRootDirectory(IDalamudPluginInterface pluginInterface) { var directory = pluginInterface.AssemblyLocation.Directory?.FullName ?? Path.GetDirectoryName(typeof(RotationManager).Assembly.Location) ?? AppContext.BaseDirectory; return Path.Combine(Directory.GetParent(directory)?.Parent?.FullName ?? directory, "ACR"); }
+    // 宿主启动时的职业包目录与 `RotationManager` 的 ACR 根同一口径：插件目录往上一级再上一级下的 `ACR`。
+    // 公开它是为了让 Core 的启动链（`CoreEntry`）能装载 `*.jobpack.dll`；装载口径本身没有第二个版本。
+    public static string ResolveAcrRootDirectory(IDalamudPluginInterface pluginInterface) { var directory = pluginInterface.AssemblyLocation.Directory?.FullName ?? Path.GetDirectoryName(typeof(RotationManager).Assembly.Location) ?? AppContext.BaseDirectory; return Path.Combine(Directory.GetParent(directory)?.Parent?.FullName ?? directory, "ACR"); }
     // 内部结构：候选包校验失败的异常载体。
     private sealed class CandidateException(PackageResultReason reason) : Exception { public PackageResultReason Reason { get; } = reason; }
     // 内部结构：一个已加载包会话（assembly 路径 + rotations）。

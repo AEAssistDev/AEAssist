@@ -459,6 +459,21 @@ public sealed class TimelineInterpreterTests
         Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(
             new TimelineBardGaugeCondition((TimelineBardGaugeFact)200, TimelineCompareOperator.Equal, 0)));
 
+    // 量谱条件现在按"不透明字段名"求值：帧上没有量谱（这里正是）或没有注册包时都是 Unknown，
+    // 绝不能算成 0 —— `Equal 0` 会当场成立，等于让整份时间轴在没量谱的职业上乱触发。
+    [Theory]
+    [InlineData("SoulVoice")]
+    [InlineData("NoSuchField")]
+    public void AJobGaugeConditionWithoutAGaugeIsUnknownNotFalse(string field) =>
+        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(
+            new TimelineJobGaugeCondition(field, TimelineCompareOperator.Equal, 0)));
+
+    // 旧 `bardGauge` 条件走同一条求值路径（字段名由枚举映射），同样不能算成 0。
+    [Fact]
+    public void TheLegacyBardGaugeConditionAlsoGoesThroughTheJobPackPath() =>
+        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(
+            new TimelineBardGaugeCondition(TimelineBardGaugeFact.Repertoire, TimelineCompareOperator.Equal, 0)));
+
     [Fact]
     public void AnUndefinedIntegerCompareOperatorIsUnknownNotFalse() =>
         Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(

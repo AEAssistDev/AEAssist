@@ -2,7 +2,6 @@ using AEAssist4;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
-using AEAssist4.JobPack.Bard;
 using AEAssist4.Framework.Log;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
@@ -113,24 +112,33 @@ public sealed class CombatRunCheck
     // 同样从基准推：这一格的时长就是 GCD 基准。
     private const long MaxFirstGcdMs = (long)SimulatedActionTiming.GcdRecastMs;
 
-    // 伶牙俐齿的动作 id：从世界的 bard key 表取，不在这里再抄一遍数字（抄一遍就有两份真相）。
-    private static readonly uint IronJawsActionId =
-        BardActionTable.TryGetBardActionId("iron-jaws", out var ironJawsId) ? ironJawsId : 0u;
+    // 伶牙俐齿的动作 id：从职业包的 key 表取，不在这里再抄一遍数字（抄一遍就有两份真相）。
+    private static uint IronJawsActionId => RequireBardActionId("iron-jaws");
 
-    private static readonly uint CausticBiteActionId =
-        BardActionTable.TryGetBardActionId("caustic-bite", out var causticBiteId) ? causticBiteId : 0u;
+    private static uint CausticBiteActionId => RequireBardActionId("caustic-bite");
 
-    private static readonly uint StormbiteActionId =
-        BardActionTable.TryGetBardActionId("stormbite", out var stormbiteId) ? stormbiteId : 0u;
+    private static uint StormbiteActionId => RequireBardActionId("stormbite");
 
     // DoT 威力下界：满覆盖约 1800（120 秒 / 3 秒 × 45），实测 1740；掉档一次就掉 20–25。
     private const double DotPotencyFloor = 1_650d;
 
     // 辉煌箭的动作 id 与它的基础威力（100 级口径）。用来把"威力合计"折回段数：
     // 一发 280、被纷乱箭加成的一发是 3×280，所以 威力/280 减去发数就是"白赚的段数"。
-    private static readonly uint RefulgentActionId =
-        BardActionTable.TryGetBardActionId("refulgent-arrow", out var refulgentId) ? refulgentId : 0u;
+    private static uint RefulgentActionId => RequireBardActionId("refulgent-arrow");
     private const float RefulgentPotency = 280f;
+
+    // 诗人职业包必须有：`--combat-run` 的读数全部由职业包的动作表与 key 表定义，
+    // 缺包时明确报出该构建哪一半，而不是静默跑一套空表。
+    private static IJobWorld BardWorld() => JobPackRegistry.For(JobId.Bard)?.World
+        ?? throw new InvalidOperationException(
+            "模拟器场景必须装有诗人职业包：Output/ACR/BardAI/BardAI.jobpack.dll 没有注册成功（先构建 ACR 半边，再跑模拟器）。");
+
+    private static uint RequireBardActionId(string key)
+    {
+        if (!BardWorld().TryGetActionId(key, out var actionId))
+            throw new InvalidOperationException($"诗人职业包的 key 表里查不到 '{key}'——动作表与 catalog 对不上。");
+        return actionId.GetValueOrDefault(0u);
+    }
 
     // 逐发轨迹：本场里每一次成功提交（按时间序）。存的是值类型，不装箱。
     private readonly List<TraceEntry> _trace = new(TraceCapacity);
@@ -327,7 +335,7 @@ public sealed class CombatRunCheck
     //
     //   1. rotation 被选中了（缺包时 `Attach` 只写一句 `LastOperation`、不抛）；
     //   2. 它的 catalog 声明了动作，且每一个 key 都在环境那份技能表里找得到
-    //     （key 与 id 是两份独立声明，会对不上——见 `BardActionTable.TryGetBardActionId`）；
+    //     （key 与 id 是两份独立声明，会对不上——见 `IJobWorld.TryGetActionId`）；
     //   3. 两条 lane 都有条目（否则"两条 lane 都出过手"从一开始就不可能成立）。
     private void RequirePreconditions()
     {
@@ -340,13 +348,15 @@ public sealed class CombatRunCheck
         var ogcd = 0;
         foreach (var key in keys!)
         {
-            if (!BardActionTable.TryGetBardActionId(key, out var actionId))
+            if (!BardWorld().TryGetActionId(key, out var maybeActionId))
             {
                 Require(false,
                     $"catalog 声明的 key '{key}' 在技能表里查不到对应动作——" +
-                    $"`BardActionTable.TryGetBardActionId` 那张 key 表漏了这一条。");
+                    $"职业包的 `IJobWorld.TryGetActionId` 那张 key 表漏了这一条。");
                 continue;
             }
+
+            var actionId = maybeActionId.GetValueOrDefault(0u);
 
             // 0 = 这类动作没有固定 id（今天只有药水：它的 catalog 条目 `CanonicalId` 声明成 0，
             // 物品 id 由宿主按插件配置解析）。所以 id 那一步跳过，但它照样要出现在技能表里——

@@ -211,6 +211,37 @@ public sealed class EncounterTimelineLoaderTests
         Assert.Equal(EncounterTimelineLoadOutcome.Loaded, result.Outcome);
     }
 
+    // 量谱条件从 `bardGauge` 扩展成 `jobGauge` + 不透明字段名：宿主不再认识具体职业的字段，
+    // 字段名由职业包解释（`IJobClient.TryReadTimelineField`）。旧的 `bardGauge` 作为冻结的兼容面保留。
+    [Theory]
+    [InlineData("jobGauge")]
+    [InlineData("bardGauge")]
+    public void AcceptsGaugeConditionsByKind(string kind)
+    {
+        var condition = "{\"kind\":\"" + kind + "\",\"fact\":\"SoulVoice\",\"op\":\"GreaterOrEqual\",\"value\":50}";
+
+        var result = LoadJson(TriggerJson("[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]", condition));
+
+        Assert.Equal(EncounterTimelineLoadOutcome.Loaded, result.Outcome);
+        var sequence = Assert.IsType<TimelineSequenceNode>(result.Publication!.Root);
+        var wait = Assert.IsType<TimelineWaitNode>(sequence.Children[0]);
+
+        // `jobGauge` 是通用形状（字段名不透明）；`bardGauge` 保留成独立的冻结类型，求值时映射到同一路径，
+        // 这样已发出去的轴文件不必改写，而解析结果仍然能一眼看出"这是旧写法"。
+        if (kind == "jobGauge")
+            Assert.Equal("SoulVoice", Assert.IsType<TimelineJobGaugeCondition>(wait.Condition).Field);
+        else
+            Assert.Equal(TimelineBardGaugeFact.SoulVoice, Assert.IsType<TimelineBardGaugeCondition>(wait.Condition).Fact);
+    }
+
+    [Fact]
+    public void RejectsGaugeConditionWithoutComparisonOperator()
+    {
+        var condition = "{\"kind\":\"jobGauge\",\"fact\":\"SoulVoice\",\"value\":50}";
+
+        Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, LoadJson(TriggerJson("[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]", condition)).Outcome);
+    }
+
     [Fact]
     public void RejectsTimelineWithoutAcrId()
     {

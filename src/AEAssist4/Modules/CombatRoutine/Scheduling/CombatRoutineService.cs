@@ -374,7 +374,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         var anomalies = current.GaugeAnomalies - previous.GaugeAnomalies;
         if (anomalies > 0
             && _gaugeAnomalyRateGate.ShouldLog(monotonicMs, 500)
-            && _gaugeAnomalyGate.ShouldLog((int)current.GaugeAnomaly, monotonicMs, 3_000, out var anomalySuppressed))
+            && _gaugeAnomalyGate.ShouldLog(current.GaugeAnomaly?.GetHashCode() ?? 0, monotonicMs, 3_000, out var anomalySuppressed))
         {
             // 只报不拦：这个读数越界了，但帧已经照原样带出去了——它是"来源结构可能变了"的信号，不是判定。
             CoreLogger.Warning($"ACR gauge anomaly: field={current.GaugeAnomaly} value={current.GaugeAnomalyValue} readings=+{anomalies} total={current.GaugeAnomalies} suppressed={anomalySuppressed}");

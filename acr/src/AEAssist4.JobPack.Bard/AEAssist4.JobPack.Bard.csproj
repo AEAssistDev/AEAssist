@@ -6,8 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <!-- 程序集名 = 包目录名：宿主按 `<文件夹名>/<文件夹名>.dll` 找入口，职业包作为同目录的附属程序集随包发布。 -->
-    <AssemblyName>AEAssist4.JobPack.Bard</AssemblyName>
+    <!-- 程序集名 = `<包目录名>.jobpack`：宿主按 `<文件夹名>/<文件夹名>.jobpack.dll` 找职业包，
+         入口程序集仍是同目录的 `BardAI.dll`。两者同目录不同名，宿主不会把包当成 entry。 -->
+    <AssemblyName>BardAI.jobpack</AssemblyName>
     <OutputPath>$(AcrOutputDir)BardAI\</OutputPath>
   </PropertyGroup>
 
@@ -23,11 +24,5 @@
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- `IJobGauges`（Dalamud.Plugin.Services）是 IJobClient 读量谱的入参，只借形状、不复制 DLL。 -->
-    <Reference Include="Dalamud">
-      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
+  <!-- 本包不碰 Dalamud：量谱来源由宿主实现成 `IJobGaugeSource`，包只看契约形状。 -->
 </Project>

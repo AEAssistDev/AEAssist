@@ -6,6 +6,8 @@ using ContractGeometry = AEAssist4.CombatRoutine.Contracts.Geometry;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractEntity = AEAssist4.CombatRoutine.Contracts.EntitySnapshot;
 using Contracts = AEAssist4.CombatRoutine.Contracts;
+// 只取这一个合成包类型：`HostTestKit` 里另有若干与契约同名的快照类型，整段 using 会撞名。
+using GaugeBoundsJobPack = AEAssist4.HostTestKit.GaugeBoundsJobPack;
 using Xunit;
 // 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
@@ -388,6 +390,11 @@ public sealed class CombatContractsTests
 
     // 离谱读数只报不拦，且报出是哪个字段、值是多少：下次同类问题不必再从"整帧静默"倒推。
     // 这条同时是"不许把内容知识改回门"的网——谁把那个上界改成判定，上面那条 Fact 立刻变红。
+    //
+    // 字段名与上界现在都由职业包给（`IJobClient.GaugeBounds`），宿主不再有自己的 `GaugeAnomalyField`
+    // 枚举，所以这里注入一个合成包：它的上界就是以前那两个写死的 4 / 100。包实现本身在 ACR 侧测。
+    private static readonly GaugeBoundsJobPack BoundsPack = new();
+
     [Fact]
     public void GaugeReadingsBeyondKnownContentBoundsAreReportedWithoutGating()
     {
@@ -396,13 +403,30 @@ public sealed class CombatContractsTests
             Gauge = new(Contracts.JobGaugeKind.Bard, 1, new(Contracts.BardSong.ArmysPaeon, 20_000, 5, 101,
                 Contracts.BardCoda.Army, Contracts.BardCoda.None, Contracts.BardCoda.None))
         };
-        var publisher = new CombatFramePublisher(source, new TargetMemory());
+        var publisher = new CombatFramePublisher(
+            source, new TargetMemory(), gaugePackResolver: _ => BoundsPack);
 
         Assert.True(publisher.TryPublish(_ => { }));
         Assert.Equal(2L, publisher.Diagnostics.GaugeAnomalies);                             // 两个字段各算一次
-        Assert.Equal(GaugeAnomalyField.BardSoulVoice, publisher.Diagnostics.GaugeAnomaly);  // 同时离谱时记最后看过的那个
+        Assert.Equal("SoulVoice", publisher.Diagnostics.GaugeAnomaly);                      // 同时离谱时记最后看过的那个
         Assert.Equal(101, publisher.Diagnostics.GaugeAnomalyValue);
         Assert.Equal(0L, publisher.Diagnostics.SkippedFrames);
+    }
+
+    // 没有注册包的职业不做钳位诊断：字节上界属于内容知识，宿主不猜。
+    [Fact]
+    public void GaugeReadingsAreNotCheckedWithoutAJobPack()
+    {
+        var source = new Source
+        {
+            Gauge = new(Contracts.JobGaugeKind.Bard, 1, new(Contracts.BardSong.ArmysPaeon, 20_000, 5, 101,
+                Contracts.BardCoda.Army, Contracts.BardCoda.None, Contracts.BardCoda.None))
+        };
+        var publisher = new CombatFramePublisher(source, new TargetMemory(), gaugePackResolver: _ => null);
+
+        Assert.True(publisher.TryPublish(_ => { }));
+        Assert.Equal(0L, publisher.Diagnostics.GaugeAnomalies);
+        Assert.Null(publisher.Diagnostics.GaugeAnomaly);
     }
 
     // 结构不合法（版本 / 种类 / 槽位）只丢量谱分区：帧照发、载荷缺失、不计跳帧。

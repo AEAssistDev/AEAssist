@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using Contracts = AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine;
@@ -34,6 +35,7 @@ public static class TimelineConditionEvaluator
             case TimelineEventCondition value: return Enum.IsDefined((CombatEventKind)value.EventKind);
             case TimelineActionCondition value: return !string.IsNullOrWhiteSpace(value.ActionKey.Value) && Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
             case TimelineBardGaugeCondition value: return Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
+            case TimelineJobGaugeCondition value: return !string.IsNullOrWhiteSpace(value.Field) && Enum.IsDefined(value.Operator);
             case TimelineSourceStatusCondition value: return value.StatusId != 0 && value.TargetObjectId != 0 && value.MinimumRemainingMs is null or >= 0;
             case TimelineEncounterCondition value: return Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
             case TimelineTargetCondition value: return Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
@@ -69,6 +71,7 @@ public static class TimelineConditionEvaluator
             case TimelineEventCondition value: return MatchEvent(value, frame);
             case TimelineActionCondition value: return ActionFact(value, frame);
             case TimelineBardGaugeCondition value: return GaugeFact(value, frame);
+            case TimelineJobGaugeCondition value: return JobGaugeFact(value.Field, value.Operator, value.Value, frame);
             case TimelineSourceStatusCondition value: return StatusFact(value, frame);
             case TimelineEncounterCondition value: return EncounterFact(value, frame);
             case TimelineTargetCondition value: return TargetFact(value, frame);
@@ -199,22 +202,30 @@ public static class TimelineConditionEvaluator
 
     private static TimelineTruth GaugeFact(TimelineBardGaugeCondition condition, in CombatFrame frame)
     {
-        // 量谱载荷缺失（不支持的职业 / 读取失败）视为 Unknown，不是 False。
-        if (frame.JobGauge is not { Bard: { } bard })
-            return TimelineTruth.Unknown;
-        long? value = condition.Fact switch
+        // 遗留类型冻结在 ABI 里，但求值不再认识诗人：把枚举映射成字段名，与 `jobGauge` 走同一条包路径。
+        string? field = condition.Fact switch
         {
-            TimelineBardGaugeFact.ActiveSong => (long)bard.ActiveSong,
-            TimelineBardGaugeFact.SongRemainingMs => bard.SongRemainingMs,
-            TimelineBardGaugeFact.Repertoire => bard.Repertoire,
-            TimelineBardGaugeFact.SoulVoice => bard.SoulVoice,
-            // 尾声计数走契约的派生量 helper：同一个量在仓里只留一处算法。
-            TimelineBardGaugeFact.CodaCount => Contracts.FrameQuery.CodaCount(in bard),
-            // 枚举里没有的 fact 是 Unknown，不是 0——同 EncounterFact / ActionFact 的默认分支：
-            // 将来加成员忘了补这里时，`{"op":"Equal","value":0}` 不该当场成立。
+            TimelineBardGaugeFact.ActiveSong => "ActiveSong",
+            TimelineBardGaugeFact.SongRemainingMs => "SongRemainingMs",
+            TimelineBardGaugeFact.Repertoire => "Repertoire",
+            TimelineBardGaugeFact.SoulVoice => "SoulVoice",
+            TimelineBardGaugeFact.CodaCount => "CodaCount",
+            // 枚举里没有的 fact 是 Unknown，不是 0——将来加成员忘了补这里时，`{"op":"Equal","value":0}` 不该当场成立。
             _ => null
         };
-        return value is { } number ? Compare(number, condition.Operator, condition.Value) : TimelineTruth.Unknown;
+        return JobGaugeFact(field, condition.Operator, condition.Value, frame);
+    }
+
+    // 量谱字段的解释权在职业包：字段名是包与量谱世界之间的契约，宿主只负责把载荷和字段名递过去。
+    // 无包 / 无字段 / 载荷缺失一律 Unknown——"读不到"与"确实是假"必须分得开。
+    private static TimelineTruth JobGaugeFact(string? field, TimelineCompareOperator op, long target, in CombatFrame frame)
+    {
+        if (string.IsNullOrWhiteSpace(field) || frame.JobGauge is not { } payload)
+            return TimelineTruth.Unknown;
+        var pack = JobPackRegistry.ForGauge(payload.Kind);
+        if (pack is null || !pack.Client.TryReadTimelineField(payload, field, out var value))
+            return TimelineTruth.Unknown;
+        return Compare(value, op, target);
     }
 
     private static TimelineTruth StatusFact(TimelineSourceStatusCondition condition, in CombatFrame frame)

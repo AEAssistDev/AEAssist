@@ -2,7 +2,6 @@ using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
-using AEAssist4.JobPack.Bard;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Simulation;
 using ActionTarget = AEAssist4.CombatRoutine.Contracts.ActionTarget;
@@ -36,7 +35,7 @@ public enum BardSimulatorScenario : byte
 // "提交之后 IsReady 返回什么"没有共同的真相来源，那正是动作后果进世界要修掉的东西。
 //
 // 场景在这里降级为 setup：它给世界铺初值（玩家/遭遇/实体/队伍/状态/量谱），并注入一次交互。
-// 技能表不归它——那是环境持有的那一份（`BardActionTable.BardDefaults`），场景能改的只有状态。
+// 技能表不归它——那是职业包的世界数据面（`JobPackRegistry.For(JobId.Bard)!.World`），场景能改的只有状态。
 // 它不引入另一份常量表，也不再自己造帧数据或回答任何"能不能用"。时间同理——
 // 这里没有第二个 `_nowMs`，`Advance` 只是转发。
 public sealed class BardScenarioController
@@ -51,13 +50,21 @@ public sealed class BardScenarioController
     // `--level=N` 仍然覆盖它：那是等级门的调试路径，数字会变，不是回归路径。
     public const byte CombatRunLevel = 100;
 
-    // 模拟器没有"用户配置的爆发药"这回事，所以环境替它挑一瓶：`BardActionTable.BardPotion`
-    // 那唯一一份共享 spec（4级巧力之宝药 49235，与 `MockMemApiData.DexterityPotionItemId` 同一瓶；
-    // 1500ms 动画锁 + 状态 49 的 ×1.10/30s 增伤 + 270 秒 HQ 复唱）。真机上这一步是宿主按玩家职业
-    // 与用户设置解析，模拟环境里没有那份配置，于是由环境声明一次——这也让药水那条路径在模拟器里
-    // 是活的，而不是永远"解析不出"。不许再自己拼一条：训练器 `TrainingWorld.Create` 引用的是
-    // 同一份，两条跑道漂了就是"训练/验证两个世界"。
-    private static readonly SimulatedActionSpec PotionSpec = BardActionTable.BardPotion;
+    // 模拟器没有"用户配置的爆发药"这回事，所以环境替它挑一瓶：诗人职业包声明的 `IJobWorld.Potion`
+    // （4级巧力之宝药 49235，与 `MockMemApiData.DexterityPotionItemId` 同一瓶；1500ms 动画锁 +
+    // 状态 49 的 ×1.10/30s 增伤 + 270 秒 HQ 复唱）。真机上这一步是宿主按玩家职业与用户设置解析，
+    // 模拟环境里没有那份配置，于是由环境声明一次——这也让药水那条路径在模拟器里是活的，
+    // 而不是永远"解析不出"。不许再自己拼一条：训练器 `TrainingWorld.Create` 引用的是同一份，
+    // 两条跑道漂了就是"训练/验证两个世界"。
+    private readonly SimulatedActionSpec PotionSpec;
+
+    // 场景构造时就解析药水：缺诗人包要在这时候明确失败，而不是跑到某次声明时才暴露成空表。
+    public BardScenarioController()
+    {
+        PotionSpec = BardWorld().Potion
+            ?? throw new InvalidOperationException(
+                "诗人职业包没有声明爆发药：模拟器场景必须使用完整的诗人包（Output/ACR/BardAI/BardAI.jobpack.dll）。");
+    }
 
     private readonly SimulatedCombatWorld _world = new();
     private RotationManager? _manager;
@@ -192,18 +199,18 @@ public sealed class BardScenarioController
         _world.SetSkillSpeed(_skillSpeedOverride);
         _world.SetSpellSpeed(_spellSpeedOverride);
         ApplyCombatStats();
-        // 技能表是环境那一份（`BardActionTable.BardDefaults`），场景不各声明一份：它就是模拟环境
+        // 技能表是职业包那一份（`IJobWorld.Actions`），场景不各声明一份：它就是模拟环境
         // 版的 Lumina `Action` 表，表里的行不随战斗变，环境按 id 查行——场景能改的始终只有状态。
         // 药水也在这一份里：模拟器替用户挑的那瓶（`PotionSpec`）同样属于环境，不属于某个场景。
         // 语义没变：不在表里的动作仍然打不出去，漏了照样当场可见（面板会报出动作 id 与原因）。不过
         // 经场景 setup 已经产生不了"漏"了——每个场景按构造声明的是同一张表；这条路径今天只在 rotation
         // 提交了一个表外 id 时才走得到。
-        _world.DeclareRange([.. BardActionTable.BardDefaults, PotionSpec]);
+        _world.DeclareRange([.. BardWorld().Actions, PotionSpec]);
         // 量谱规则/增伤/分段威力/段数/暴击直击节拍：每个场景都要铺。以前只有 `--combat-run` 铺它们，
         // 于是交互模式下（用户点开任意场景）灵魂之声永远攒不起来、Apex 永远按 140 打——循环在真机上成立、
         // 在模拟器里不成立，而这不会报错，只会让面板上的读数看起来"怪"。
         DeclareBardEnvironment();
-        _world.SetPotionItemId(BardActionTable.BardPotionItemId);
+        _world.SetPotionItemId(BardWorld().Potion?.ActionId ?? 0u);
         _world.SetEncounter(scenario == BardSimulatorScenario.Countdown
             ? SimulatedCombatWorld.DefaultEncounter with { CountdownRemainingMs = 15_000 }
             : SimulatedCombatWorld.DefaultEncounter);
@@ -286,16 +293,23 @@ public sealed class BardScenarioController
     // 少任何一条都不会抛：循环只是悄悄按另一个世界跑（灵魂之声不涨、Apex 固定 140、纷乱箭不 3 段）。
     private void DeclareBardEnvironment()
     {
-        _world.DeclareGaugeRules([.. BardActionTable.BardGaugeRules]);
-        _world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]);
-        _world.DeclareRateModifiers([.. BardActionTable.BardRateModifiers]);
-        _world.DeclarePotencyScalings([.. BardActionTable.BardPotencyScalings]);
-        _world.DeclareLinearPotencyScalings([.. BardActionTable.BardLinearPotencyScalings]);
-        _world.DeclareHitScalings([.. BardActionTable.BardHitScalings]);
+        var world = BardWorld();
+        _world.DeclareGaugeRules([.. world.GaugeRules]);
+        _world.DeclareDamageModifiers([.. world.DamageModifiers]);
+        _world.DeclareRateModifiers([.. world.RateModifiers]);
+        _world.DeclarePotencyScalings([.. world.PotencyScalings]);
+        _world.DeclareLinearPotencyScalings([.. world.LinearPotencyScalings]);
+        _world.DeclareHitScalings([.. world.HitScalings]);
         // 队伍抽象与训练器同一份（`TrainingWorld.Create`）：模拟器/训练器是两条验证跑道，
         // 铺的值不一样就会变成"训练/验证两个世界"，而这种事不会抛异常，只会让读数对不上。
         _world.DeclareParty(SimulatedPartySpec.Default);
     }
+
+    // 诗人职业包的世界数据面。模拟器场景必须有诗人包：缺包时明确报出"该构建哪一半"，
+    // 而不是静默跑一套空表（那会变成"循环什么都不打、但没人知道为什么"）。
+    private static IJobWorld BardWorld() => JobPackRegistry.For(JobId.Bard)?.World
+        ?? throw new InvalidOperationException(
+            "模拟器场景必须装有诗人职业包：Output/ACR/BardAI/BardAI.jobpack.dll 没有注册成功（先构建 ACR 半边，再跑模拟器）。");
 
     // rotation 缺席时保持当前选择不动——某个包没构建不该把别的场景一起搞坏。
     private void ApplyRotationForScenario(BardSimulatorScenario scenario)
@@ -372,9 +386,9 @@ public sealed class BardScenarioController
         _world.SetSpellSpeed(_spellSpeedOverride);
         ApplyCombatStats();
 
-        _world.DeclareRange([.. BardActionTable.BardDefaults, PotionSpec]);
+        _world.DeclareRange([.. BardWorld().Actions, PotionSpec]);
         DeclareBardEnvironment();
-        _world.SetPotionItemId(BardActionTable.BardPotionItemId);
+        _world.SetPotionItemId(BardWorld().Potion?.ActionId ?? 0u);
         _world.SetEncounter(SimulatedCombatWorld.DefaultEncounter);
         _world.SetUserTargetObservation(TargetObservationOrigin.User, MainTargetObjectId, CombatEntityCategory.Hostile);
         _world.SetEntities([Friendly(PartyMemberObjectId), Hostile(MainTargetObjectId, Vector3.Zero, "Training Dummy")]);
@@ -401,7 +415,7 @@ public sealed class BardScenarioController
         // 铺成"刚打出去"之后，第一帧的 GCD 剩余就是满格 2500ms → 窗口开 → plan 的第一步当帧就能插。
         // 铺的是状态不是历史：`ActionRequests`、动作序号与 `RecentlyUsedAction` 都不动
         //（`PutOnRecast` 的既定语义），所以循环看到的只是"这一发正在转"。
-        _world.PutOnRecast(BardActionTable.BardDefaults[0].ActionId, GcdSeedElapsedMs);
+        _world.PutOnRecast(BardWorld().Actions[0].ActionId, GcdSeedElapsedMs);
         _world.ClearSubmissionCounters();
         LastOperation = "Combat run seeded (songless, zero gauge, GCD just used)";
     }
@@ -454,9 +468,9 @@ public sealed class BardScenarioController
     // 为什么必须是这个值而不是"打到一半"，见 `SetupCombatRun` 的注释。
     private const long GcdSeedElapsedMs = 0;
 
-    // PostOpener 场景要铺进复唱里的那四个爆发手段。id 与 `src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 同一批——
-    // 模拟器项目不依赖任何 ACR 包，所以这里只能写字面量，靠注释点名（表里那几条同 id 的复唱时长是
-    // `BardActionTable` 那边的真机值）。
+    // PostOpener 场景要铺进复唱里的那四个爆发手段。id 与诗人包的动作目录（`Valuation/` 下的 catalog）同一批——
+    // 模拟器项目不依赖任何 ACR 包，所以这里只能写字面量，靠注释点名（表里那几条同 id 的复唱时长由
+    // 诗人职业包的动作表给出真机值）。
     private const uint RagingStrikesId = 101, BattleVoiceId = 118, RadiantFinaleId = 25785, BarrageId = 107;
 
     // 铺进去的"已过去量"：前三条各 120 秒复唱、Radiant Finale 110 秒、药水 30 秒，20 秒都还远没转好——

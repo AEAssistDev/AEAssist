@@ -129,6 +129,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 
 ## 改字段之前
 
-字段名与格式只有一处定义（`WorldProbeLines`，`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbeLines.cs:17`），
-行由 `WorldProbe` 攒（`Begin` 在 `WorldProbeLines.cs:23`，逐动作条目在 `:390`）。**改 token 名等于改 `tools/probe-report.ps1` 的解析与
+字段名与格式只有一处定义（`JobProbeLines`，`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:19`；
+宿主 `WorldProbeLines` 与两个职业包的 tracker 都转发到它），行由 `WorldProbe` 攒
+（`Begin` 在 `WorldProbeLines.cs:27`），职业专属行由包自己写（如
+`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs`）。**改 token 名等于改 `tools/probe-report.ps1` 的解析与
 本文件的表**，三处一起改；只改一处的结果是报表安静地少一类数据。
