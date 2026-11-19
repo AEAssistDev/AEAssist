@@ -27,7 +27,7 @@
 
 ## 构建
 
-全部输出到根目录 `Output\`，落点在各 csproj 的 `<OutputPath>`；`Directory.Build.props` 关闭 TFM/RID 两级子目录，纯库工程不设 `OutputPath`。解决方案只保留 `Debug|Release|Experimental` × `x64`。
+全部输出到根目录 `Output\`，落点在各 csproj 的 `<OutputPath>`；`Directory.Build.props` 关闭 TFM/RID 两级子目录，纯库工程不设 `OutputPath`。宿主提供 `Debug`、`Release` 和 `Experimental`，ACR 提供 `Debug` 和 `Release`，两套方案的平台均为 `x64`。
 
 ```powershell
 dotnet build AEAssist4.sln            # 宿主完整构建

@@ -140,8 +140,8 @@ jobs:
           $sb = [scriptblock]::Create((Get-Content tools/gate/Summarize-Gate.ps1 -Raw -Encoding UTF8))
           & $sb
 
-      # 第 3 条：宿主测试。**-p:Platform=x64 不能省**：bin/ 下同时有 bin/Release 与
-      # bin/x64/Release 两份产物，不加这个参数（尤其配 --no-build 时）会静默读到旧 DLL。
+      # 第 3 条：宿主测试。项目默认使用 x64，命令也显式指定该平台。
+      # 使用 --no-build 时，测试产物位于 bin/x64/Release。
       # 五张文档/规格网跟着一起跑（没有排除）；DOC_REFERENCE_SOFT=1 把行号软项转硬。
       - name: Test host
         shell: powershell
@@ -182,17 +182,10 @@ jobs:
         shell: powershell
         run: dotnet test test/AEAssist4.Analyzers.Tests -c Release -p:Platform=x64
 
-      # 第 9 条：实验构建配置。`acr/src/AEAssist.ACR.BardAI/Experimental/`（plan 层）整目录删除，
-      # 配置本身保留，这一步保证两个 sln 的 `-c Experimental` 仍能构建（0 error）。
-      #
-      # **必须放在最后**：ACR 落点是 Output/ACR/BardAI/，与 -c 无关；
-      # 先跑 Experimental 会把 Release 包覆盖成实验版，后面的测试与性能门禁就读错产物。
+      # 第 9 条：验证宿主的 Experimental 配置。
       - name: Build experimental configuration
         shell: powershell
-        run: |
-          dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet build acr/AEAssist.ACR.sln -c Experimental -p:Platform=x64
+        run: dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
 
       # benchmark 红了也要留下报告——那正是要看它的时刻。
       - name: Upload benchmark report

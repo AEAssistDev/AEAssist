@@ -4,6 +4,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
+    <Configurations>Debug;Release</Configurations>
     <!-- 单仓开发形态：ACR 工程用 ProjectReference 引用宿主工程；拆成独立仓后整批换成对宿主编译产物的引用。 -->
     <!-- 宿主战斗夹具（机制 profile 与 boss 轴）：直接取宿主树里的源文件，构建期复制到输出 host-fixtures/。 -->
     <HostFixturesDir>$(RepoRoot)test\AEAssist4.Simulation\</HostFixturesDir>

@@ -112,7 +112,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 | 分配门 | Benchmark `B/frame`：超基线（相对 +20% 且绝对 +0.05）即退出 1 | 热路径多了分配 |
 | 文档网 | `DocsNets` 五条（引用 / 术语 / 规格语言 / 类型清单 / 目录导航） | 代码改了、文档没改 |
 
-- **`-p:Platform=x64` 不是可选项**：`bin/` 下同时有 `bin/Release` 与 `bin/x64/Release`，漏了它会静默读到另一份旧 DLL。
+- 项目默认使用 `x64`，门禁命令也显式指定该平台。使用 `--no-build` 时，测试产物位于 `bin/x64/Release`。
 - **`--ai-run` 必须用 `Output/Release/` 的 DLL**：`Output/Debug/` 下的同名件可能是一份旧构建，跑它等于验一个没构建的版本。
 - **等价基线**：`tools/bard-baseline.ps1` 冻结 18 份 trace（6 个轴 × 3 个起手）+ 1 份 `Selection` + 1 份 `--ai-run`，按 `manifest.json` 重放并逐 case diff。判据三条：轨迹逐位相同（分数按 3 位小数比）、聚合读数容差 `1e-4`、行为门全过。**任何一片让轨迹变了，就地回滚，不解释成改进。**
 - **本机串跑用 `artifacts/gate-run.ps1`**：`-Tier quick|std|full` 三档，档位定义、耗时与「跳过 Benchmark 何时安全」只以 [combat-routine-release-baseline.md` 的「本机与 CI 的两处已知偏差」一节为准，本文不抄。要点是：`std` 跳过 Benchmark，而碰了执行面、候选域、`PlannerState` 或投影就必须 `full`。

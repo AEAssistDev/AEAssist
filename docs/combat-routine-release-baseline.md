@@ -23,8 +23,8 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 #    ACR 包落点 Output/ACR/<包目录>/（与 -c 无关），模拟器只从那里发现包。
 dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 
-# 3) 两套测试。**必须带 -p:Platform=x64**：bin/ 下同时存在 bin/Release 与 bin/x64/Release，
-#    不加这个参数（尤其配 --no-build 时）会静默读到另一份旧 DLL。
+# 3) 两套测试。项目默认使用 x64，命令也显式指定该平台。
+#    使用 --no-build 时，测试产物位于 bin/x64/Release。
 dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64
 dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64
 
@@ -47,10 +47,8 @@ dotnet test test/AEAssist4.Analyzers.Tests -c Release -p:Platform=x64
 # 8) 保真与数据边界（ACR 侧独立工程）
 dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64
 
-# 9) 实验构建配置。`acr/src/AEAssist.ACR.BardAI/Experimental/`（plan 层）不在仓库里；
-#    配置本身保留，这一步证明两个 sln 的 `-c Experimental` 仍能构建（0 error）。
+# 9) 验证宿主的 Experimental 配置。
 dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
-dotnet build acr/AEAssist.ACR.sln -c Experimental -p:Platform=x64
 ```
 
 第 1、2、3、5、7、8、9 条在 CI（`.github/workflows/gate.yml`）里；第 4、6 条留在本地手工门禁，原因见「CI」。
@@ -119,9 +117,9 @@ dotnet build acr/AEAssist.ACR.sln -c Experimental -p:Platform=x64
 | ACR 端到端验收（`--ai-run`：倒计时预拉 + 六阶段行为） | `AI run` |
 | 第 5 条 benchmark 阈值 | `Benchmark gate` |
 | 第 7 条 分析器测试 | `Analyzer tests` |
-| 第 9 条 实验配置构建（宿主 + ACR） | `Build experimental configuration` |
+| 第 9 条 宿主实验配置构建 | `Build experimental configuration` |
 
-各步骤之间 fail-fast：前一条红了后面不跑。**宿主必须先构建**：ACR 对宿主工程的 `ProjectReference` 在编译期就要宿主的产物。**实验配置构建必须排最后**：ACR 落点与 `-c` 无关，先跑 Experimental 会把 Release 包覆盖成实验版。**KPI 只读与 Test 互不依赖**：KPI 只依赖两次构建的产物，放在 Test 前可以先看到指标。**Facts export 与 Codegen verify 跟在两次构建之后**（Codegen verify 读 Facts export 写出的 `facts.json`，所以顺序不能反；`facts-export` 由 ACR 的 Trainer 提供、写的是宿主的 `Facts.g.cs`，这是目前唯一跨半的写路径，拆仓后要按 `acr/docs/combat-routine-release-baseline.md` 的处置改）；**Fidelity 紧跟 Test ACR**（独立测试工程）。规划器内核与执行回路没有独立门禁步骤；它们钉的内核语义测试在 `acr/test/AEAssist4.CombatRoutine.AcrTests/Planning/`，跟 ACR 测试同一条命令跑。
+各步骤之间 fail-fast：前一条红了后面不跑。**宿主必须先构建**：ACR 对宿主工程的 `ProjectReference` 在编译期就要宿主的产物。**KPI 只读与 Test 互不依赖**：KPI 只依赖两次构建的产物，放在 Test 前可以先看到指标。**Facts export 与 Codegen verify 跟在两次构建之后**（Codegen verify 读 Facts export 写出的 `facts.json`，所以顺序不能反；`facts-export` 由 ACR 的 Trainer 提供、写的是宿主的 `Facts.g.cs`，这是目前唯一跨半的写路径，拆仓后要按 `acr/docs/combat-routine-release-baseline.md` 的处置改）；**Fidelity 紧跟 Test ACR**（独立测试工程）。规划器内核与执行回路没有独立门禁步骤；它们钉的内核语义测试在 `acr/test/AEAssist4.CombatRoutine.AcrTests/Planning/`，跟 ACR 测试同一条命令跑。
 
 **Codegen verify 与 Fidelity**：`Codegen verify` 跑 `dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs`（OutputPath 与 `-c` 无关，直接用 `Build host` 的产物），校验提交的 `Facts.g.cs` 逐字节等于从 `facts.json` 重新生成的结果。**不带 `--in` / `--out` 的写法不等于 CI 这一步**：它的默认值（`FactsCodegen.cs` 的 `DefaultInput` / `DefaultOutput`）恰好等于上面那组 flag，所以行为一样，但"命令逐字照抄"这条要求写实际命令。`--verify` 遇到空输入时打印 `nothing to verify` 并退出 0。`Fidelity` 跑 `dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64`，断言 `AEAssist4.CombatRoutine.DataPipeline` 的程序集引用 ⊆ BCL 白名单、csproj 无 ProjectReference / 无外部 `Compile Include`、`acr/` 下没有对宿主源码工程的 ProjectReference，并跑 Codegen 的空输入 smoke。
 

@@ -1,6 +1,10 @@
 <Project>
 
   <PropertyGroup>
+    <!-- 供 IDE 识别解决方案映射的项目配置。 -->
+    <Configurations>Debug;Release;Experimental</Configurations>
+    <!-- 直接构建项目或由另一套解决方案引用时，默认使用与解决方案一致的平台。 -->
+    <Platform Condition="'$(Platform)' == ''">x64</Platform>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
     <!-- 仓库根与共享目录：宿主与 acr/ 子树都从这一份取，避免每处再拼相对路径。 -->
