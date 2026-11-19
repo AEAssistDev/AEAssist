@@ -28,19 +28,19 @@ internal sealed class MachinistOpener(MachinistPolicy policy)
             if (!context.ReadBool(MachinistSettings.Burst) || !policy.CanPreparePull(frame)
                 || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.Reassembled) > 0)
                 return PlanStepResult.Skip;
+            if (FrameQuery.Action(frame, MachinistActions.Reassemble.Key) is not
+                { Availability: Availability.Available, IsUnlocked: true, IsUsable: true,
+                    ResolvedId: MachinistJobFacts.Reassemble } reassemble)
+                return PlanStepResult.Skip;
 
             var remainingMs = frame.Encounter.CountdownRemainingMs;
             // 动作快照可能报告当前剩余锁（空闲时为零），至少预留宿主的一次织入预算。
             var lockMs = Math.Max(frame.ExecutionWindow.WeaveLockBudgetMs ?? 600,
-                FrameQuery.Action(frame, MachinistActions.Reassemble.Key)?.AnimationLockMs ?? 0);
+                reassemble.AnimationLockMs ?? 0);
             var minimumLeadMs = lockMs + (frame.ExecutionWindow.EstimatedLatencyMs ?? 0)
                 + (frame.ExecutionWindow.SafetyMarginMs ?? 0);
             // 短倒计时宁可不补整备，也不让动画锁推迟首发战技。
             if (remainingMs is null || remainingMs <= minimumLeadMs)
-                return PlanStepResult.Skip;
-            if (FrameQuery.Action(frame, MachinistActions.Reassemble.Key) is not
-                { Availability: Availability.Available, IsUnlocked: true, IsUsable: true,
-                    ResolvedId: MachinistJobFacts.Reassemble })
                 return PlanStepResult.Skip;
             return PlanStepResult.Execute(new(MachinistActions.Reassemble.Key, ActionKind.Ogcd, ActionLane.Ogcd,
                 ActionTarget.Self, PrePull: true));
