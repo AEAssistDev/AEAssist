@@ -37,7 +37,7 @@ internal static class CliOptionParsing
     };
 
     // `--target-burst-gcd=N`：只给"双团辅落在第几拍"这个**期望**，
-    // 不请求固定序列——具体打哪个动作、每拍打什么仍由 L1/L2 算。0 不接受：那等于没给期望。
+    // 不请求固定序列——具体打哪个动作、每拍打什么仍由候选收益与排班项算。0 不接受：那等于没给期望。
     //
     // 上限 16 而不是 4：用户提的是 2/3/4，但"队伍第几个 GCD 才吃增益"没有理由停在 4——
     // 开打 20 秒后才开团辅的队伍客观存在，而这一维要么能表达它、要么训练永远搜不到那一段。
@@ -73,9 +73,9 @@ internal static class CliOptionParsing
 
     // `--lookahead=greedy` 没有对应语义：只剩 Model + Beam 一条通道，解析分支只留墓碑
     // （`beam` 仍在解析分支里接受，见上）。
-    // `--window-plan=off|auto` 没有对应语义：开窗已归 L2 的十位 Directive。
+    // `--window-plan=off|auto` 没有对应语义：开窗时机由时间轴与 `Policy/SchedulePlan` 的排班项决定。
 
-    // `--song-plan=off|auto` 只影响复活后要不要主动续歌（`BardSongPlan`）；正常换歌归 L2 的 Song 位。
+    // `--song-plan=off|auto` 只影响复活后要不要主动续歌（`BardSongPlan`）；正常换歌归排班项与候选域。
     internal static BardSongPlan ResolveSongPlan(string name) => name.Trim().ToLowerInvariant() switch
     {
         "auto" => BardSongPlan.Auto,

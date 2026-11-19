@@ -89,7 +89,7 @@ var profiles = new[]
     // 决策高压帧：两层执行面真的做了一次决策的那些帧的耗时尾部，单独统计以免被 idle 帧稀释。
     // 放在最后是因为它建立得最慢（每帧要跨一次 `BardObservation.Refresh` 与桥推进），
     // 而前面的档必须在同一进程里先量完才能保持基线可比。
-    Profile("two-layer decisions", static () => new TwoLayerDecisionScenario())
+    Profile("scenario decisions", static () => new ScenarioDecisionScenario())
 };
 
 // 实例缓存起来复用：每次 new 出来的 JsonSerializerOptions 自带一份元数据缓存，逐文件各 new 一个是明确的坑。
@@ -344,7 +344,7 @@ static List<string> Compare(
     var failures = new List<string>();
     foreach (var profile in actualProfiles)
     {
-        // 所有档都进分配门禁：`two-layer decisions` 不按计算时钟展开节点，
+        // 所有档都进分配门禁：`scenario decisions` 不按计算时钟展开节点，
         // 每帧的分配量是确定值（候选缓冲与特征缓冲都在构造时预分配）。
         var value = baseline[profile.Name];
         var overshoot = profile.BytesPerFrame - value;
@@ -697,22 +697,22 @@ sealed class LookupSource(int statusCount) : ICombatFrameSnapshotSource
     }
 }
 
-// 决策高压帧：量"决策那一帧有多长"，即两层执行面的每帧成本。
+// 决策高压帧：量"决策那一帧有多长"，即决策面的每帧成本。
 //
 // 这一档量的是每帧真的做了一次决策的那些帧有多长，而不是所有帧的平均——后者会被
 // 大量 idle 帧摊平，正是判据不许的报法。所以场景声明 `IsHeavyFrame`，
 // `Profile(...)` 把两套分布分开统计。
 //
-// 夹具就是生产那条链：`HeadlessCombatHarness` 出帧 → `BardTwoLayerResolver` 把帧投影成
-// `PlannerState` → L2 位策略（包里嵌入的那份 `directive-policy.txt`）→ L1 为目录里每个合法候选
-// 精确算一次 Gain（直伤 × 四张事实表 + DoT 差分 + 灵魂之声机会成本）→ 取最大。没有搜索，
+// 夹具就是生产那条链：`HeadlessCombatHarness` 出帧 → `BardResolver` 把帧投影成
+// `PlannerState` → 候选由约束集生成 → 为目录里每个合法候选精确算一次 Gain
+// （直伤 × 四张事实表 + DoT 差分 + 灵魂之声机会成本）→ 取最大。没有搜索，
 // 所以这一档不再有"跑多少节点由计算时钟决定"那种与环境速度强相关的分配，`B/frame` 是确定量，
 // 已经进了分配门禁（`SpeedBoundProfile` 的豁免随之取消）。
 //
 // 每帧的帧形状是"GCD 刚好转好"：`GcdRemainingMs = 0`。留成"未知"的话 `IsLegal` 会拒掉一切
 // 需要 GCD 的动作（"不知道能不能按就先不按"），候选域只剩等待，这一档就退化成量一段空跑。
 // `GcdCycle` 按 156 帧一个周期推进（2 500 ms / 16 ms），好让每格的两次织入预算真的会被用到。
-sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenarioFrameClass
+sealed class ScenarioDecisionScenario : IFrameScenario, IScenarioReport, IScenarioFrameClass
 {
     private readonly HeadlessCombatHarness _harness = new();
     private readonly PlanConstraintSet _constraints = new();
@@ -721,8 +721,8 @@ sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenar
     private readonly BardSessionMemory _memory = new();
     private readonly BardRecoveryController _recovery = new();
     private readonly BardDiagnostics _diagnostics = new();
-    private readonly BardTwoLayerResolver _resolver;
-    private readonly BardTwoLayerConfig _config = new()
+    private readonly BardResolver _resolver;
+    private readonly BardResolverConfig _config = new()
     {
         Timeline = BardTimeline.Empty,
         IronJawsSafetyMs = BardSafetyPolicy.DefaultIronJawsSafetyMs,
@@ -735,11 +735,10 @@ sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenar
     private long _readyCalls;
     private long _heavyCalls;
     private long _heavyNone;
-    private int _callsBefore;
     private int _noneBefore;
     private bool _heavy;
 
-    public TwoLayerDecisionScenario()
+    public ScenarioDecisionScenario()
     {
         _harness.NowMs = 3_000;
         // 必须配动作表：复唱组充能从这张表读，表空时每组都是"未知 + 零充能"，
@@ -773,15 +772,14 @@ sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenar
         // 生产那份约束集必须交给内核：玩家手动关闭与复活 DoT 门都灌进这里，不交的话
         // 这一档量到的是"没有任何约束"的决策成本，与线上不是同一条链。
         _control.Constraints = _constraints;
-        _resolver = new BardTwoLayerResolver(
-            _observation, _control, _memory, _recovery, _diagnostics, _constraints, DirectivePolicyResource.Load());
+        _resolver = new BardResolver(
+            _observation, _control, _memory, _recovery, _diagnostics, _constraints);
     }
 
-    // 这一帧真的问过位图（`DirectiveCalls` 涨了）就是高压帧。用"问过"而不是"耗时"来判，
-    // 是因为耗时用来自证自己，而决策点数是这次调用真的做了工作的证据。
+    // 高压帧 = GCD 真的转好、这一拍要真的挑一发 GCD 的那些帧（判据在 `Frame` 里由 `_readyCalls` 定）。
     public bool IsHeavyFrame => _heavy;
 
-    // 无方案率：只统计高压帧（GCD 真的转好的那些帧）里 L1 一个候选都挑不出来的比例。
+    // 无方案率：只统计高压帧（GCD 真的转好的那些帧）里一个候选都挑不出来的比例。
     // 拿全体帧当分母会把"GCD 还在转、本来就不能出手"的一百多个快帧也算成失败，
     // 读数会恒定在 98%，看不出真正的缺口。
     public double? NoPlanRate => _heavyCalls == 0
@@ -789,15 +787,14 @@ sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenar
         : _heavyNone / (double)_heavyCalls;
 
     public string? Note =>
-        $"calls={_resolver.DirectiveCalls}, none={_resolver.NoneChoices}, candidates={_resolver.LastCandidateCount}, "
-        + $"bits={_resolver.DirectiveChanges}, handedOut={_resolver.SubmissionHandedOut}, weaveRejects={_resolver.WeaveBudgetRejections}, "
+        $"calls={_heavyCalls}, none={_resolver.NoneChoices}, candidates={_resolver.LastCandidateCount}, "
+        + $"handedOut={_resolver.SubmissionHandedOut}, weaveRejects={_resolver.WeaveBudgetRejections}, "
         + $"ironJawsOverrides={_resolver.IronJawsOverrides}, "
         + $"projectionGaps={_resolver.ProjectionGaps}, constraints={_constraints.Count}";
 
     public void Frame()
     {
         _frames++;
-        _callsBefore = _resolver.DirectiveCalls;
         _noneBefore = _resolver.NoneChoices;
         // 60 fps。屏幕刷新率的细微差异不影响判据——判据是"高压帧占总帧的比例"与"高压帧的尾部耗时"。
         _harness.NowMs += 16;
@@ -813,7 +810,7 @@ sealed class TwoLayerDecisionScenario : IFrameScenario, IScenarioReport, IScenar
         _heavy = _readyCalls > 0;
         if (_heavy)
         {
-            _heavyCalls += _resolver.DirectiveCalls - _callsBefore;
+            _heavyCalls++;
             _heavyNone += _resolver.NoneChoices - _noneBefore;
         }
     }

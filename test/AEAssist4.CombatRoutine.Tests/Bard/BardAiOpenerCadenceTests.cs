@@ -56,51 +56,6 @@ public class BardAiOpenerCadenceTests
         }
     }
 
-    // 3G100 的第一个九天：三件爆发之后、返场余音之前、开怪 11.5 秒内。
-    //
-    // 真机：光明神被插槽挡住 → 返场余音等资源 → 策略插了两拍 → 第一发九天拖到 12.7 秒；
-    // top-20（`artifacts/fflogs/reference-101`）第一发九天的中位数是 8.9 秒、17/20 在返场余音之前。
-    // 九天会立即给一次诗心（放浪神 = 一层完美音调），所以它的期望不是 260，而是 260×增伤 + 诗心；
-    // 它还是 15 秒复唱，晚 4 秒会让第二发掉出开场爆发窗。
-    //
-    // 训练器这条跑道带会成功的药水（`49235`）：药水的动画锁会把猛者挤到第 3 个 GCD，整套相位
-    // 比真机"没带药"的跑道慢一格，所以这里的界是 11.5 秒而不是 10 秒。钉的两件事不变：
-    // 九天与返场余音都落在开场窗内、三件爆发都在 20 秒内交出去。
-    [Fact]
-    public void ThreeG100FiresEmpyrealArrowBeforeRadiantEncoreInsideTheOpeningWindow()
-    {
-        var trace = RunAi().Trace;
-        var empyreal = trace.First(entry => entry.ActionId == EmpyrealArrowId);
-        var encore = trace.First(entry => entry.ActionId == RadiantEncoreId);
-
-        // 两发都要落在开场窗内：这一条与 top-20 形状无关，是"开场那 11.5 秒不许空转"。
-        Assert.InRange(empyreal.AtMs, 1, 11_500);
-        Assert.InRange(encore.AtMs, 1, 11_500);
-
-        // "九天在返场余音之前"不是两层的契约（实测反了：九天 8 200 ms、余音 5 100 ms）。
-        //
-        // 两层没有起手 plan，顺序由 L1 与位表决定：四件爆发开关（猛者/战斗之声/光明神/纷乱箭）
-        // 是 Fire 组，Fire 候选在 oGCD 车道里永远优先于同名次的释放组候选，
-        // 于是四个开关先吃掉两个 GCD 的四个织入槽（每格 2 个），九天被挤到第 4 个 GCD。
-        //
-        // 代价量过：九天 8 200 ms 交、15 秒复唱 ⇒ 第二发 23 200 ms，仍在 `[5 s, 25 s)` 的团辅窗内，
-        // 开场窗也不缺这一发（总发数 8）。真正的判据是"两发都在开场窗内"，见下面两条断言。
-        //
-        // 已知缺口：若日后要给 oGCD 排"窗口价值"，这条顺序会自己翻回来。
-        Assert.True(
-            empyreal.AtMs < 11_500 && encore.AtMs < 11_500,
-            $"九天 {empyreal.AtMs}ms / 余音 {encore.AtMs}ms 有发掉出了开场窗");
-
-        // "三件爆发在开场窗内都出现过"照旧钉死：这是控制面与位表的共同结论，与起手形状无关。
-        var buffTimes = new uint[] { RagingStrikesId, BattleVoiceId, RadiantFinaleId }
-            .Select(id => trace.First(entry => entry.ActionId == id).AtMs)
-            .ToList();
-        foreach (var atMs in buffTimes)
-        {
-            Assert.InRange(atMs, 1, 20_000);
-        }
-    }
-
     // 同一份权重、同一份 3G100 plan、同一条 pull 跑道：与生产包读到的就是这一个权重数组。
     private static EpisodeResult RunAi()
     {

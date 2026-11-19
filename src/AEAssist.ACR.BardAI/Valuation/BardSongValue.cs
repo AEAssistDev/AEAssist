@@ -12,10 +12,10 @@ namespace AEAssist.ACR.BardAI.Valuation;
 /// 与 <see cref="BardDotValuation"/>、<see cref="BardExpectedGain"/> 同一个尺度（填充 220 = 1 个 GCD）。
 ///
 /// <para>
-/// **为什么先要价钱、再谈谁来决定**：`BardExpectedGain.Of` 对歌返回 0，所以歌只能靠 L2 的
-/// Fire 位（`GreedyCandidates` 里"到点即唱"那条）进候选域。没有价钱，把切歌下放给 L1 就
-/// 等于"永远不唱歌"——负 gain 赢不了填充。这一步只加算术，不动任何判定点：
-/// 切歌门与 Fire 升仍然照旧，所以行为逐位不变（见 `BardSongValueTests` 里的不变量）。
+/// **这个价钱做什么、不做什么**：`BardExpectedGain.Of` 把歌的剩余存量差额并进同一条收益，
+/// 所以歌在候选域里有正值、能参与排序；但**什么时候切不由它决定**——切点来自
+/// <see cref="Policy.SchedulePlan.SongAxis"/> 的排班项，`BardScheduler` 到点强制交出下一首，
+/// 同时把其它换歌候选剔出候选域。这里的差分只在排班未覆盖时兜底、以及同一刻并列时裁决。
 /// </para>
 /// <para>
 /// **拍点口径**：拍点在 3、6、…、42 秒（14 拍），45.0 秒不存在；42.0 秒切歌
@@ -108,7 +108,12 @@ public static class BardSongValue
     /// <para>
     /// **换歌的对照项是"当前这首歌的剩余拍"**，不是"当前剩余拍 + 下一首将来的拍"：
     /// 后者会把"你迟早要唱下一首"算成不切歌的收益，于是任何切歌都是亏的。
-    /// 切歌门仍然限制"什么时候可以换"，所以这里的乐观偏差有界。
+    /// </para>
+    /// <para>
+    /// **这个差值恒为正，不能单独拿它决定切歌**：旧歌只剩几拍、新歌满 15 拍，任何一首新歌都比
+    /// 剩下的旧歌"值钱"，于是只看它会在一帧里连按三首、然后八十秒无歌。约束它的地方是
+    /// <see cref="Policy.BardScheduler.BlocksSongSwitch"/>——排班覆盖时换歌候选根本不进域；
+    /// 这里的差分只在排班未覆盖时兜底与同刻并列时裁决。
     /// </para>
     /// <para>
     /// **换歌还会一次性清算两笔存量**（见 <see cref="SwitchStockDelta"/>）：被清零的诗心层数

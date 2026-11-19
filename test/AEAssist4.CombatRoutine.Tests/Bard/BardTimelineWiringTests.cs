@@ -153,8 +153,8 @@ public sealed class BardTimelineWiringTests
         var createPolicy = typeof(BardAiRotationEntry).GetMethod(
             "CreatePolicy", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(createPolicy);
-        // 两层的 `CreatePolicy` 只剩两个参数（控制层与宿主）：值模型与候选级先验不在两层的装配里，
-        // L2 的模型走包里嵌入的 `directive-policy.txt`。反射 `Invoke` 必须给满实参个数。
+        // `CreatePolicy` 只剩两个参数（控制层与宿主）：值模型与候选级先验不在装配里，
+        // 包内也不装载任何模型文件。反射 `Invoke` 必须给满实参个数。
         var policy = Assert.IsType<BardPolicy>(createPolicy.Invoke(entry, [new BardControl(), host]));
 
         Assert.Equal(120_000, policy.Timeline.FightEndMs);

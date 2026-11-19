@@ -9,11 +9,11 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist.ACR.BardAI.Runtime;
 
 /// <summary>
-/// **两层架构的外壳**：装配一次，之后每帧只做"投影 → 问 L2 要位 → 让 L1 选动作 → 翻成 intent"。
+/// **决策层的外壳**：装配一次，之后每帧只做"投影 → 按约束集生成候选 → 选动作 → 翻成 intent"。
 ///
 /// <para>
-/// 内部只有一个执行面 <see cref="BardTwoLayerResolver"/>。它自己不做搜索：候选由目录枚举、
-/// 价值由精确威力期望算、"什么时候该开"由 L2 的十个二值位决定。本类只持有跨帧对象
+/// 内部只有一个执行面 <see cref="BardResolver"/>。它自己不做搜索：候选由目录枚举、
+/// 价值由精确威力期望算、显式策略由宿主侧的 <c>IPolicyProvider</c> 注入。本类只持有跨帧对象
 /// （观测 <see cref="BardObservation"/>、控制 <see cref="BardControl"/>、约束集
 /// <see cref="PlanConstraintSet"/>、会话记忆 <see cref="BardSessionMemory"/>、死亡恢复
 /// <see cref="BardRecoveryController"/>、诊断 <see cref="BardDiagnostics"/>）并把读数转发出去。
@@ -42,8 +42,8 @@ public sealed class BardPolicy
     // 只读诊断面：SecondOgcd 提交报告；本类只转发读数。
     private readonly BardDiagnostics _diagnostics = new();
 
-    // 两条 lane 的执行 / 提交面：投影、位图、候选、选择与 intent 拼装都在这里。
-    private readonly BardTwoLayerResolver _resolver;
+    // 两条 lane 的执行 / 提交面：投影、候选、选择与 intent 拼装都在这里。
+    private readonly BardResolver _resolver;
 
     // 伶牙俐齿安全冗余的入口值：首帧交给 resolver，之后每帧由它从设置项同步回自己的字段。
     // 本类保留一份是为了 `ResolverConfig` 能给出"还没被设置项覆盖过"时的初值。
@@ -81,17 +81,19 @@ public sealed class BardPolicy
         _defensiveHpPercent = options.DefensiveHpPercent;
         _openerTargetBurstGcd = options.OpenerTargetBurstGcd;
         _openerUsePotion = options.OpenerUsePotion;
-        // 位策略：给了就用（训练器换产物），否则读包里嵌入的那一份——生产与离线同一份字节流。
-        var net = options.Net ?? DirectivePolicyResource.Load();
-        _resolver = new BardTwoLayerResolver(
+        _resolver = new BardResolver(
             _observation,
             _control,
             _memory,
             _recovery,
             _diagnostics,
             _constraints,
-            net,
-            aoeCoverageRadiusYalms: options.AoeCoverageRadiusYalms);
+            aoeCoverageRadiusYalms: options.AoeCoverageRadiusYalms,
+            schedule: options.Schedule,
+            parameters: options.Parameters,
+            policy: options.Policy,
+            constraintProfile: options.ConstraintProfile,
+            audit: options.Audit);
         // 时间轴与诊断接缝。
         Timeline = options.Timeline ?? BardTimeline.Empty;
         _observation.Timeline = Timeline;
@@ -149,15 +151,6 @@ public sealed class BardPolicy
     /// <summary>最近一帧 GCD 交出去时选的目标（自身动作是 <see cref="PlanTargetId.None"/>）。</summary>
     public PlanTargetId LastGcdTarget => _resolver.LastGcdTarget;
 
-    /// <summary>本帧 L2 给出的位图（诊断/影子对照读它）。</summary>
-    public BardDirective LastDirective => _resolver.LastDirective;
-
-    /// <summary>L2 决策点数（两条 lane 各问一次）。</summary>
-    public int DirectiveCalls => _resolver.DirectiveCalls;
-
-    /// <summary>位图变化次数（诊断）。</summary>
-    public int DirectiveChanges => _resolver.DirectiveChanges;
-
     /// <summary>本帧投影出来的规划状态（只读诊断面）。</summary>
     public PlannerState CurrentPlannerState => _resolver.CurrentState;
 
@@ -190,6 +183,15 @@ public sealed class BardPolicy
 
     /// <summary>死亡恢复期从候选域里剔掉的爆发开关数（诊断）。</summary>
     public int RecoveryVetoes => _resolver.RecoveryVetoes;
+
+    /// <summary>决策面审计（null = 没接审计；见 <see cref="BardPolicyOptions.Audit"/>）。</summary>
+    public BardDecisionAudit? Audit => _resolver.Audit;
+
+    /// <summary>当前生效的三种约束作用开关。</summary>
+    public BardConstraintProfile ConstraintProfile => _resolver.ConstraintProfile;
+
+    /// <summary>当前注入的选择规则。</summary>
+    public IPolicyProvider Policy => _resolver.Policy;
 
     /// <summary>伶牙俐齿安全冗余改判过几次（诊断：安全层真的生效过几次）。</summary>
     public int IronJawsOverrides => _resolver.IronJawsOverrides;
@@ -294,7 +296,7 @@ public sealed class BardPolicy
         _resolver.ResolveOgcd(frame, context, ResolverConfig);
 
     // 执行面配置快照：每帧读当时的值，resolver 不回读策略对象。
-    private BardTwoLayerConfig ResolverConfig => new()
+    private BardResolverConfig ResolverConfig => new()
     {
         Timeline = Timeline,
         IronJawsSafetyMs = _ironJawsSafetyMs,

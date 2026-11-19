@@ -11,7 +11,7 @@ internal static class Program
     // `eval` 认识的全部子命令；不在里面的裸参数必须退出 2，不能悄悄退化成 plain eval。
     private static readonly HashSet<string> KnownEvalSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "kpi", "kpi-reference", "kpi-thresholds", "two-layer",
+        "kpi", "kpi-reference", "kpi-thresholds", "scenario",
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码。
@@ -30,11 +30,25 @@ internal static class Program
         if (args.Length == 0 || mode is "help" or "--help" or "-h")
             return Help();
 
-        // 两条两层命令的参数面与 CliOptions 不同，在解析之前分发。
-        if (mode == "eval" && args.Length > 1 && args[1].Equals("two-layer", StringComparison.OrdinalIgnoreCase))
-            return TwoLayer.TwoLayerEvalCommand.Run(args);
-        if (mode.Equals("two-layer-train", StringComparison.OrdinalIgnoreCase))
-            return TwoLayer.TwoLayerTrainCommand.Run(args);
+        // `eval scenario` 的参数面与 CliOptions 不同，在解析之前分发。
+        if (mode == "eval" && args.Length > 1 && args[1].Equals("scenario", StringComparison.OrdinalIgnoreCase))
+            return Scenario.ScenarioEvalCommand.Run(args);
+
+        // `analyze deviation` 的参数面（--set / --max-points / --prefix-ms …）也不在 CliOptions 里。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("deviation", StringComparison.OrdinalIgnoreCase))
+            return Analysis.DeviationCommand.Run(args);
+
+        // `analyze apex` 同族：三槽穷举，参数面也与 CliOptions 不重叠（研究工具，只量上界）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("apex", StringComparison.OrdinalIgnoreCase))
+            return Analysis.ApexSpikeCommand.Run(args);
+
+        // `analyze apex-shadow`：可达状态离线表 + 影子/采纳对拍（只读，默认不接进生产策略）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("apex-shadow", StringComparison.OrdinalIgnoreCase))
+            return Analysis.ApexShadowCommand.Run(args);
+
+        // `analyze headroom`：同一套表/影子/采纳，换个类别问「还有没有余量」（只读）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("headroom", StringComparison.OrdinalIgnoreCase))
+            return Analysis.HeadroomCommand.Run(args);
 
         // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
@@ -68,7 +82,7 @@ internal static class Program
         if (options.VerifyDecisions || options.RegretLimit > 0)
         {
             Console.Error.WriteLine(
-                $"--verify and --regret have no counterpart in the two-layer chain (got '{mode}').");
+                $"--verify and --regret have no counterpart in the scenario chain (got '{mode}').");
             return 2;
         }
 
@@ -149,7 +163,7 @@ internal static class Program
     private static int Help()
     {
         Console.WriteLine("""
-            AEAssist4.BardAI.Trainer — 诗人两层链路的训练与验收
+            AEAssist4.BardAI.Trainer — 诗人决策链路的训练与验收
 
               baseline [--episode-ms=150000] [--schedule=free|demo|immune]
                         [--opener=none|3g100|…] [--rotation=ai|handwritten]
@@ -159,17 +173,39 @@ internal static class Program
                         [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
                         [--suite=train|heldout|selection|reference|death]
                         [--threads=N] [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
-              eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression] [--model=<path>]
+              eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression]
                         五原则 KPI 表；默认只读，--fail-on-regression 才判红。
               eval kpi-reference [--sets=reference,reference-101,reference-102] [--out=artifacts/fflogs]
                         [--json=artifacts/reports/kpi/reference-summary.json] [--limit=N] [--require-full]
               eval kpi-thresholds --summary=<path> --version=7.5 --generated-on=YYYY-MM-DD
                         [--sets=...] [--fight-map=...] [--out=...] [--config-out=...] [--against=<path>]
-              eval two-layer --allow-research [--sets=reference-102,...] [--copies=N]
-                        [--directive=g0|g1|g2|model] [--segments=N] [--passes=N] [--model=path]
-                        held-out 中位 R ≥ 1.0；写 artifacts/reports/two-layer/two-layer-report.json。
-              two-layer-train --teacher=g1 [--sets=...] [--copies=N] [--epochs=N] [--model=path]
-                        拟合十二位线性位策略并落盘（--teacher=cf 是已知负结果）。
+              eval scenario --allow-research [--sets=reference-102,...] [--copies=N]
+                        [--landscape=auto|free|<boss-id>] [--window=<ms>]
+                        held-out 中位 R ≥ 1.0；写 artifacts/reports/scenario/scenario-report.json。
+              eval scenario --paired=<baseline.json>,<candidate.json> [--window=<ms>] [--paired-out=<path>]
+                        [--baseline=<snapshot 或 scenario-v1 报告>] [--paired-allow-same]
+                        [--snapshot-out=<path>]（导出当前装配后退出）
+                        配对判决：同 parse 上跑两侧，逐副本取 Δ_i = R_cand(i) − R_base(i)；两侧指纹相同退 2。
+              analyze deviation --allow-research [--set=reference,reference-101,reference-102]
+                        [--landscape=auto|free|<boss-id>] [--max-points=N] [--max-candidates=N]
+                        [--max-replays=N] [--prefix-ms=N] [--threads=N] [--out=path] [--md=path]
+                        M4 单点偏离：逐点强制换成其它候选并重放，读前 N 秒前缀威力差。
+              analyze apex --allow-research [--set=reference,reference-101,reference-102]
+                        [--landscape=auto|free|<boss-id>] [--max-points=N] [--max-missed=N]
+                        [--horizon=3] [--prefix-ms=N] [--advance-slack-ms=N] [--max-replays=N]
+                        [--threads=N] [--no-verify-full] [--out=path] [--md=path]
+                        apex/blast 三槽穷举：连续三格 GCD 全排，读前 N 秒前缀威力差（只量上界）。
+              analyze apex-shadow --allow-research [--set=reference,reference-101,reference-102]
+                        [--landscape=auto|free|<boss-id>] [--max-points=N] [--prefix-ms=N]
+                        [--advance-slack-ms=N] [--max-replays=N] [--threads=N] [--no-verify-full]
+                        [--table=path] [--out=path] [--md=path]
+                        可达状态离线表 + 影子/采纳对拍：表会选什么、全部采纳后前缀威力是多少（只读）。
+              analyze headroom --allow-research --category=dot-refresh|burst-gcd
+                        [--set=reference,reference-101,reference-102] [--landscape=auto|free|<boss-id>]
+                        [--slots=2] [--max-points=N] [--prefix-ms=N] [--advance-slack-ms=N]
+                        [--max-replays=N] [--threads=N] [--no-verify-full]
+                        [--table=path] [--out=path] [--md=path]
+                        一类的可兑现余量：普查 → 可达状态表 → 影子 → 同时采纳整场重跑（只读）。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
@@ -192,6 +228,9 @@ internal static class Program
             rotation：ai（默认）或 handwritten（手写 3G 起手 + 优先级表，对照臂）。
             suite=selection：固定选择集；suite=reference：三副本参考集；suite=death：三条死亡时点。
             --allow-research：研究口径显式放行；profile 的 tableHash 不匹配时也不放行。
+            --window：只把两侧的伤害统计截到前缀 [0, N ms) 上（R_window = 策略前缀 / 参考前缀），
+            重放长度不变（仍跑完整副本，不截断）；不给 = 整场口径。报告里 WindowMs 为 null 表示整场，
+            Ratio 与 WindowRatio 是两个字段；窗口 ≥ 副本时长时两者逐位相等。
             """);
         return 0;
     }

@@ -2,7 +2,7 @@
 
 > 代码行号会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 现行形态：L1 精确收益贪心 + L2 十二位二值指挥。当下形状的入口是 [decision-path.md](decision-path.md)。负结果文档里描述束搜索、规划器桥、窗口规划与 oGCD 档位的段落是已排除方向，不描述当下代码。
+> 现行形态：候选由约束集生成 + 一个策略提供者接口（`IPolicyProvider`），包内不再有 L2 位策略、教师蒸馏或十余道手写优先级门。当下形状的入口是 [decision-path.md](decision-path.md)。[negative-results.md](negative-results.md) 只收录当前架构下仍能表达、且已用配对或读数复核过的排除项；实现已删除的方向不在那里。
 
 
 # AI 诗人 ACR 文档索引
@@ -37,7 +37,8 @@
 | [overview.md](overview.md) | 范围、非目标、一帧流程图、名词表 | 这个包做什么、不做啥、一帧里谁先谁后 |
 | [decision-path.md](decision-path.md) | 目标模块、判据归属、不变量 | 一条判据写在哪、为什么在那层 |
 | [valuation.md](valuation.md) | 伤害 / DoT / 歌 / 窗的公式、单位、边界 | 这个数怎么来的、单位是什么 |
-| [tuning.md](tuning.md) | 唯一可训的 L2 位策略、训练命令、门禁、安全参数例外 | 哪些数能训、怎么训、什么算过 |
+| [tuning.md](tuning.md) | 现行没有可训参数集；调参与「是不是杠杆」的判据，安全参数例外 | 哪些数能调、怎么调、什么算过 |
+| [policy-values.md](policy-values.md) | 策略面每个值的含义、事实依据或推导式子、改动影响面 | 这些数为什么是这些数 |
 | [targets-and-timeline.md](targets-and-timeline.md) | 目标模型、寿命估计、黑名单、时间轴消费 | 策略眼里的目标与环境是什么 |
 | [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
@@ -56,24 +57,25 @@
 | 影子价格 JSON（五个系数、NNLS、`pricesHash`） | 无（当前执行面没有这条链） | — |
 | 续期价值 JSON（44 个特征、拟合值迭代、`utilityHash`） | 无（当前执行面没有这条链） | — |
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
-| 负结果的读法 | [negative-results.md](negative-results.md) 开头横幅 | 按主题归并，每条只写方向 / 做法 / 结论，不留读数 |
+| 负结果的读法 | [negative-results.md](negative-results.md) 开头横幅 | 按主题归并；每条写方向 / 做法 / 结论，证据等级只有配对与读数两种 |
 | 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md` 只给链接 |
-| 团辅权重 θ | 已随十维基因组删除 | `valuation.md` 不再引用 |
-| DoT 倍率比阈值 R | 已随十维基因组删除 | `valuation.md` 用 `BardDotRefreshGate` 的净威力账 |
-| 开窗死区 D | 已随十维基因组删除 | `valuation.md` 不再引用 |
+| 团辅权重 θ | 无（不在当前参数面） | `valuation.md` 不引用 |
+| DoT 倍率比阈值 R | 无（不在当前参数面） | `valuation.md` 用 `BardDotRefreshGate` 的净威力核算 |
+| 开窗死区 D | 无（不在当前参数面） | `valuation.md` 不引用 |
 | 开发流程的阶段、顺序与退出判据 | [workflow.md](workflow.md) | 各专题文档只给链接，不重复阶段表 |
 | 基线与门禁命令 | [verification.md](verification.md)、[combat-routine-release-baseline.md](../combat-routine-release-baseline.md) | [workflow.md](workflow.md) 只写「哪一步该跑哪一档」 |
-| 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 也不复刻读数 |
+| 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 只留复核时的那一组配对读数 |
+| 排班项与两容差的取值依据 | [policy-values.md](policy-values.md) | `AGENTS.md`、`tuning.md` 只给链接 |
 
-生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）与十维基因组都不在代码中。排除理由见 [negative-results.md](negative-results.md)。
+生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）、十维基因组与 12 位位策略都不在代码中。可调面是显式策略数据：`SchedulePlan` 的排班项（歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件、窗头未交齐前扣住的 DoT 续期），加上 `BardPolicyParameters` 里两个排班机制容差（切歌织入余量、排班项搁置时长）；逐项取值与依据见 [policy-values.md](policy-values.md)。药水时点不在排班面，由 `BardPotionRule` 的起手期望判。带时间比较的判定条件不落成常数，由收益算术算。见 `openspec/changes/autonomous-planning-acr/design.md` §8.1。排除理由见 [negative-results.md](negative-results.md)。
 
 ## 事实形式
 
 本目录只接受三种事实，其余一律删掉或改写成这三种之一：
 
-1. **代码事实**：`BardDirective.BitCount = 12`（`Decision/BardDirective.cs`）；L1 的递进上限 `MaxWeavesPerCycle = 2`（`Runtime/BardTwoLayerResolver.cs`）。
-2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；两层的读数是 `eval two-layer --allow-research` 的 `R` 中位。现值一律由命令现取，不落文档。
-3. **测试断言**：`BardSafetyPolicy.TryGetForcedRefresh` 在双 DoT 只剩安全冗余时为真（军神段放宽到安全冗余）（`IronJawsOverrides` 计数在 `TwoLayerSafetyTests`），命中即改判成判据指定的那一个。
+1. **代码事实**：`GreedyCandidates.Collect` 的判据只有车道、可替换性、合法性与覆盖数（`Decision/GreedyCandidates.cs`）；织入上限 `MaxWeavesPerCycle = 2`（`Runtime/BardResolver.cs`）。
+2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；单副本读数是 `eval scenario --allow-research` 的 `R` 中位。现值一律由命令现取，不落文档。
+3. **测试断言**：`BardSafetyPolicy.TryGetForcedRefresh` 在双 DoT 只剩安全冗余时为真（军神段放宽到安全冗余）（`IronJawsOverrides` 计数在 `BardSafetyLayerTests`），命中即改判成判据指定的那一个。
 
 会随 A8/B 改动的代码只写符号名，不写行号；行号的有效期与重钉清单见各文档顶部的锚定横幅。不写无出处的判断、不写演化史、不把同一读数抄两处。
 

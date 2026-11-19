@@ -131,7 +131,7 @@ public sealed class BardStateProjector
     /// 记一次"解析器把这一发交给了调度器"。
     ///
     /// <para>
-    /// 数据源是解析器自己的交付点（`BardTwoLayerResolver` 的 `_pendingSubmission` 赋值处），
+    /// 数据源是解析器自己的交付点（`BardResolver` 的 `_pendingSubmission` 赋值处），
     /// 不是 `ExecutionHistory`：训练器那条路（`WorldFramePump` + `WorldExecutionHost`）根本不写
     /// 执行 ledger，从历史里数会在 KPI 里恒得 0——那样写出来的规则在训练器里永远是惰性的，
     /// 也就没法用 KPI 判定它值不值得留。
@@ -201,7 +201,8 @@ public sealed class BardStateProjector
     /// <para>
     /// **只投影观测层真的有的量。** 观测层给不出的留未知，由 `PlannerState` 的既有语义
     /// 保守处理——不在这里编默认值。把"我不知道"写成"是 0"会让所有依赖它的动作
-    /// 判成合法或非法，而两种结果都没有可见症状。
+    /// 判成合法或非法，而两种结果都没有可见症状。唯一的例外是宿主**声明**的时间轴
+    /// （窗口与总长）：它不是观测，投影时按 `PlanFactStamp.Estimated` 标注，见 `BardTimelineProjection`。
     /// </para>
     /// </summary>
     public PlannerState Project(BardPlanningKernel kernel, BardObservation observation, ICombatFrame frame)
@@ -219,15 +220,17 @@ public sealed class BardStateProjector
         state.NowMs = facts.NowMs;
 
         // **相位时钟与结算时钟分开**：`NowMs` 是帧采样时刻（真机 = 游戏进程单调时钟，可能已开服几小时），
-        // 而 L2 的相位特征（`DirectiveFeatures` 的特征 0 与队伍支援窗）训练时看到的是"本场从 0 起算"。
-        // 真机上不分开，`%45s` / `%120s` 的相位就落在任意位置，队伍窗几乎永远判成"没开"，
-        // 团辅也就永远不会被安排。
+        // 而 `PhaseNowMs` 是"本场从 0 起算"的经过时间。决策层不再用它做相位落点（默认 120 秒轴已删），
+        // 保留它是因为 `PlannerState` 的只读诊断面与纯值契约仍把它算作一个投影事实。
         state.PhaseNowMs = facts.ElapsedMs;
 
-        // **`CombatEndMs` 保持 `UnknownMs`：视界不是战斗终点**。
-        // 终点未知时的编码就是"未知"，不是"h"。把 h 写进来会让 `TerminalValue` 在视界处
-        // 返回 0，于是"叶子价值没估"从读数上整个消失。
-        // 真正需要"在 h 处收住"的地方（搜索打分）由 `PlanScoringWindow` 显式裁剪并报 `IsTruncated`。
+        // **`CombatEndMs` 只由时间轴的终点声明填**（`BardTimelineProjection.Project`：轴给了
+        // `FightEndMs` 且换算后仍在未来时写标量，来源 `PlanFactStamp.Estimated`——`Inferred`，
+        // 不是观测到的击杀时刻）；其余情况保持 `UnknownMs`。
+        //
+        // 它不是视界：把 `h` 写进来会让 `TerminalValue` 在视界处返回 0，于是"叶子价值没估"
+        // 从读数上整个消失。真正需要"在 h 处收住"的地方（搜索打分）由 `PlanScoringWindow`
+        // 显式裁剪并报 `IsTruncated`，那不是战斗终点。
         ProjectHealth(ref state, in facts);
         ProjectDurations(frame, ref state);
         ProjectCountdown(frame, ref state);
@@ -240,28 +243,16 @@ public sealed class BardStateProjector
         ProjectTargets(frame, ref state, in facts);
         // **开关层**：这一帧在不在爆发窗里。
         //
-        // 判据分三级，顺序不能反：
-        // ① **时间轴说了算**（`schedule.burstWindows`）：声明了 `Allowed` 就是要求开，
-        //    声明了 `Forbidden` 就是不许开（压过 `Allowed`）。这是场景事实，只有副本的轴知道。
-        // ② 时间轴没声明爆发时段（无轴、离线自由跑道）⇒ 按固定 120 秒默认轴：
-        //    每轮窗口起点后 5~25 秒为对齐区间，相位取 `PhaseNowMs`（开怪后经过时间），
-        //    与 L2 队伍支援特征、世界队友模型是同一份口径。有轴无轴统一走这条，
-        //    四件团辅憋到窗内再进候选域，复唱早转好的那件压到本轮窗头等齐。
-        // ③ 时间轴声明了爆发时段、但这一刻没落在任何声明里 ⇒ 退回状态自己的答案
-        //    （见 `BardBurstWindow`）：身上挂着开关状态 ⇒ 窗在跑；有开关转好了 ⇒ 窗开着。
+        // 判据只剩一条：**时间轴说了算**（`schedule.burstWindows` 的 `BurstAllowanceAt`：
+        // 声明了 `Allowed` 就是要求开，声明了 `Forbidden` 就是不许开）。
+        // 没有声明（无轴、或轴没写爆发时段）⇒ **不约束**：`InBurstWindow` 为真、`BurstWindowKnown` 为假，
+        // 什么时候开由通用规划器与约束集决定。旧版在这里还有第二、第三级判据（固定 120 秒默认轴、
+        // 以及"身上挂着开关状态就当窗开着"的回退），它们把团辅按假设相位收拢，与"直接消费时间轴"分叉，
+        // 已随位策略一并删除。
         var timelineNow = facts.TimelineElapsedMs ?? state.NowMs;
         var declaredBurst = observation.Timeline.BurstAllowanceAt(timelineNow);
-        // 有界等待：默认轴只在「窗内」或「距下一窗不超过一个窗长」时收拢团辅；
-        // 离下一窗还远就放开，免得玩家临时关爆发到点解除、相位恰好落在两段窗之间时，
-        // 四件团辅被这扇窗永久挡在候选域外面（手动控制权优先于对齐偏好）。
-        var defaultOpen = declaredBurst;
-        if (defaultOpen is null && observation.Timeline.BurstWindows.Count == 0)
-        {
-            var (active, _, toNext) = DirectiveFeatures.PartyWindow(state.PhaseNowMs);
-            defaultOpen = active || toNext > DirectiveFeatures.PartyBuffDurationMs;
-        }
-        state.InBurstWindow = defaultOpen ?? BardBurstWindow.IsOpen(in state);
-        state.BurstWindowKnown = true;
+        state.InBurstWindow = declaredBurst ?? true;
+        state.BurstWindowKnown = declaredBurst is not null;
 
         // **终局爆发**：主目标快死时开闸，攒着的资源尽快花；判据在 `BardFinalBurst`。
         state.InFinalBurst = facts.InFinalBurst;

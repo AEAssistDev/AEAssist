@@ -58,7 +58,7 @@
 ### Requirement: Condition 是封闭 AST
 condition SHALL 仅包含 bounded boolean composition、typed compare、event match、action-state fact、versioned gauge fact、source-aware status fact、encounter fact、target/entity count fact、timeline variable fact 与 rotation 命名事实比较。节点数 ≤ 64、深度 ≤ 8；`all`/`any` 的操作数不能为空。
 
-condition SHALL 只读取当前 `CombatFrame`、本次 run 的时间轴变量，以及当前 rotation 通过命名事实发布的值；不得实时查询其他来源。缺失数据 SHALL 求值为 `Unknown`，`Unknown` 永不等于 `False`，也永远不让一个 `wait` 通过。
+condition SHALL 只读取当前 `CombatFrame`、当次 run 的时间轴变量，以及当前 rotation 通过命名事实发布的值；不得实时查询其他来源。缺失数据 SHALL 求值为 `Unknown`，`Unknown` 永不等于 `False`，也永远不让一个 `wait` 通过。
 
 #### Scenario: 量谱条件不可用
 - **WHEN** 歌曲触发器比较 repertoire 但量谱载荷不可用
@@ -107,7 +107,7 @@ NamedPlan 与 NamedCommand SHALL 通过当前 rotation session 的统一 named-f
 - **THEN** `Publish` 返回 `StaleOwner` 且不改变任何状态
 
 ### Requirement: Timeline variable 由本 run 拥有
-`TimelineValue` SHALL 仅为 `Bool|Int64|FiniteDouble|Utf8String|DurationMs`。变量 SHALL 归属本次 run、并在发布与 run 复位时回到声明默认值；时间轴的动作写入 SHALL 在**下一次推进**才可见。变量名在加载期对照同一份发布的声明校验。
+`TimelineValue` SHALL 仅为 `Bool|Int64|FiniteDouble|Utf8String|DurationMs`。变量 SHALL 归属该次 run、并在发布与 run 复位时回到声明默认值；时间轴的动作写入 SHALL 在**下一次推进**才可见。变量名在加载期对照同一份发布的声明校验。
 
 #### Scenario: 写入下一帧可见
 - **WHEN** 一个动作节点写入变量，同一帧里后面的 `wait` 读它

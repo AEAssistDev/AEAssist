@@ -2,7 +2,9 @@ using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist4.CombatRoutine.Contracts;
 
 
 namespace AEAssist.ACR.BardAI.Runtime;
@@ -41,9 +43,9 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     //
     // 这条选择是有意的：CategoryBan 的主体是 PlanActionKind，而诗人的"爆发"是
     // { 猛者强击, 战斗之声, 光明神的最终乐章, 纷乱箭, 绝峰箭 } —— 它们横跨 GCD 与 oGCD。
-    private const string BurstSource = "ai.bard: burst suppression (planner constraint)";
-    private const string DotSource = "ai.bard: dot suppression (planner constraint)";
-    private const string BanSource = "ai.bard: banned action (planner constraint)";
+    private const string BurstSource = BardConstraintRoleMap.BurstSuppressionSource;
+    private const string DotSource = BardConstraintRoleMap.DotSuppressionSource;
+    private const string BanSource = BardConstraintRoleMap.BannedActionSource;
 
     /// <summary>
     /// 复活后 10 秒不许重上"已经在身上的 DoT"。
@@ -55,24 +57,82 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     /// 下一个生产者误删。
     /// </para>
     /// </summary>
-    private const string RecoveryDotSource = "ai.bard: post-resurrection dot guard (planner constraint)";
+    private const string RecoveryDotSource = BardConstraintRoleMap.ResurrectionDotSource;
 
     private readonly BardControl _control;
 
     /// <summary>恢复控制器的只读视图：只用来读那条 DoT 重上门的窗口。</summary>
     private readonly BardRecoveryController? _recovery;
 
+    /// <summary>排班：只用来问"歌轴覆盖中吗"（裁剪那一条族的裁定在排班自己身上）。</summary>
+    private readonly BardScheduler? _scheduler;
+
+    // 本帧的裁剪 ledger：由 `ObservePrune` 填，候选门读，本类的 `Contribute` 把它镜像成软约束。
+    private readonly BardConstraintLedger _ledger = new();
+
+    // 每帧重建的合并缓冲（一次分配、逐帧复用）：`ContributeMerged` 曾经每帧 new 一份 256 格数组。
+    private readonly PlanConstraint[] _merged = new PlanConstraint[PlanCapacity.Constraints];
+
     /// <summary>构造：直接读 <paramref name="control"/> 的当前状态。</summary>
     /// <param name="control">玩家控制层。</param>
     /// <param name="recovery">恢复控制器；为 null 时这一来源不贡献（老夹具与离线工具不必建它）。</param>
-    public BardConstraintSource(BardControl control, BardRecoveryController? recovery = null)
+    /// <param name="scheduler">排班；为 null 时不做歌轴换歌裁剪。</param>
+    public BardConstraintSource(
+        BardControl control,
+        BardRecoveryController? recovery = null,
+        BardScheduler? scheduler = null)
     {
         _control = control ?? throw new ArgumentNullException(nameof(control));
         _recovery = recovery;
+        _scheduler = scheduler;
     }
 
+    /// <summary>本帧的裁剪 ledger（候选门与审计读它；由 <see cref="ObservePrune"/> 填充）。</summary>
+    public BardConstraintLedger Ledger => _ledger;
+
+    /// <summary>
+    /// 每帧登记一次"哪些合法动作这一帧被启发式裁剪剔除"，并把它填进ledger。
+    ///
+    /// <para>
+    /// 与 <see cref="ObserveDotGuard"/> 同一个形状（先观察、再 <see cref="Contribute"/> 重建约束）：
+    /// 裁剪的**裁定**需要当帧的规划状态（"此刻在唱轴上的歌吗"），而 <see cref="Contribute"/> 只拿得到时刻。
+    /// 先观察后重建，保证软约束与ledger读到的是同一帧的同一个答案。
+    /// </para>
+    /// <para>
+    /// 它**不必**有约束集也能工作：ledger是门上裁剪的唯一依据，软约束只是把它镜像进集合供归因与排序。
+    /// 没有约束集的宿主（老夹具、轻量工具）因此不会静默失去裁剪。
+    /// </para>
+    /// </summary>
+    /// <param name="song">当帧正在唱的歌（来自观测层，投影之前就能拿到）。</param>
+    /// <param name="ragingRemainingMs">猛者剩余毫秒（观测层的自 buff 事实）。</param>
+    /// <param name="ragingCooldownMs">猛者冷却剩余毫秒（观测层的动作事实）。</param>
+    /// <param name="safetyForced">安全层这一拍判出的强制续期动作；裁剪不许盖过它（null = 不强制）。</param>
+    public void ObservePrune(
+        BardSong song,
+        long ragingRemainingMs,
+        long ragingCooldownMs,
+        BardAction? safetyForced = null)
+    {
+        BardPruneRules.Collect(
+            _recovery,
+            _scheduler,
+            song,
+            ragingRemainingMs,
+            ragingCooldownMs,
+            _ledger,
+            safetyForced,
+            out var exempted);
+        LastPruneExemptions = exempted;
+    }
+
+    /// <summary>
+    /// 上一次 <see cref="ObservePrune"/> 因安全层强制而放行的裁剪条数（诊断：扣留给安全层让了几次路）。
+    /// 恒 0 说明两道门从未撞上；每次命中都必须是"安全层要的那一发本来会被扣留"。
+    /// </summary>
+    public int LastPruneExemptions { get; private set; }
+
     /// <inheritdoc />
-    public string SourceName => "ai.bard.control";
+    public string SourceName => BardConstraintRoleMap.ControlSource;
 
     /// <summary>
     /// 这条约束是不是**本生产者**写的（含本类每个种类各自的来源串）。
@@ -89,7 +149,10 @@ public sealed class BardConstraintSource : IPlanConstraintSource
         || string.Equals(source, BurstSource, StringComparison.Ordinal)
         || string.Equals(source, DotSource, StringComparison.Ordinal)
         || string.Equals(source, BanSource, StringComparison.Ordinal)
-        || string.Equals(source, RecoveryDotSource, StringComparison.Ordinal);
+        || string.Equals(source, RecoveryDotSource, StringComparison.Ordinal)
+        || string.Equals(source, BardConstraintRoleMap.RecoveryBurstHoldSource, StringComparison.Ordinal)
+        || string.Equals(source, BardConstraintRoleMap.ScheduledSongSwitchSource, StringComparison.Ordinal)
+        || string.Equals(source, BardConstraintRoleMap.ScheduledBurstHeadHoldSource, StringComparison.Ordinal);
 
     /// <summary>
     /// 每帧重建约束集的**唯一正确顺序**：贡献先落暂存集 → 保留别人的 → 一次原子替换。
@@ -123,7 +186,8 @@ public sealed class BardConstraintSource : IPlanConstraintSource
         Contribute(nowMs, scratch, out var scratchFull);
 
         // ② 保留**不是本生产者写的**那些。
-        var merged = new PlanConstraint[PlanCapacity.Constraints];
+        Array.Clear(_merged);
+        var merged = _merged;
         var mergedCount = 0;
         full = scratchFull;
         foreach (var existing in destination.Constraints)
@@ -231,6 +295,56 @@ public sealed class BardConstraintSource : IPlanConstraintSource
             if ((banned & (1UL << (int)action)) == 0)
                 continue;
             written += AddOpenEnded(destination, nowMs, [(action, ActionKindOgcdOrGcd(action))], BanSource, ref full);
+        }
+
+        // ④ 启发式裁剪：**软** ActionBan。
+        //
+        // 与 ①②③ 只差一处，但决定性：那三条硬禁令进 `IsProhibited`，被禁的动作永远是非法；
+        // 而恢复期按住的三件开关、排班覆盖中的换歌机制上完全打得出去，只是"这一帧不该轮到它"。
+        // 它们必须留在合法集里——这样 `BardConstraintProfile.HeuristicPrune` 关掉时得到的是
+        // 纯合法集，而不是"多出几张根本打不出去的动作"。
+        written += AddPrune(destination, nowMs, ref full);
+
+        return written;
+    }
+
+    // 把本帧的裁剪 ledger镜像成软 ActionBan。
+    //
+    // ledger才是裁剪的**判定依据**（门按它剔候选），软约束只是同一批事实在集合里的存档：
+    // 有了它，`CountSoftProhibitions` 能在裁剪关掉时仍然把这几件排到后面，
+    // 归因也能指着一条 `ai.bard: … (prune constraint)` 说"是这里裁的"。
+    //
+    // 起点写 0 而不是 `nowMs`：内容逐帧不变，`ReplaceAll` 才不会因为一条没变的禁令
+    // 每帧把 `ConstraintVersion` 顶上去（版本抖动会让按版本复用方案的下游退化成每帧重规划）。
+    private int AddPrune(PlanConstraintSet destination, long nowMs, ref int full)
+    {
+        var written = 0;
+        for (var index = 0; index < _ledger.Count; index++)
+        {
+            if (!_ledger.TryGet(index, out var actionId, out var tag))
+                continue;
+
+            var source = BardConstraintRoleMap.SourceOf(tag);
+            if (source is null)
+                continue;
+
+            var constraint = PlanConstraint.CreateOpenEnded(
+                PlanConstraintKind.ActionBan,
+                PlanHardness.Soft,
+                PlanConstraintOwnership.Automatic,
+                actionId,
+                startMs: 0,
+                source);
+            switch (destination.TryAdd(constraint, nowMs))
+            {
+                case PlanConstraintAddResult.Added:
+                case PlanConstraintAddResult.EvictedExpired:
+                    written++;
+                    break;
+                default:
+                    full++;
+                    break;
+            }
         }
 
         return written;

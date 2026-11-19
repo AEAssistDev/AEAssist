@@ -17,16 +17,7 @@ internal static class EpisodeCommands
     internal static int Trace(CliOptions options)
     {
         var scenario = options.ResolveScenarios(allWhenUnspecified: false)[0];
-        // `--model` 必须真正生效（与 `eval kpi` 同口径）：不给则用包里嵌入的那份。
-        DirectiveNet? net = null;
-        if (options.ModelPath is { } modelPath)
-        {
-            var resolved = RepositoryPath.Resolve(modelPath);
-            if (!DirectiveNet.TryParse(File.ReadAllText(resolved), out net) || net is null)
-                throw new ArgumentException($"'{resolved}' is not a valid {DirectiveNet.FormatTag} document.");
-        }
-
-        var result = EpisodeEvaluation.Evaluate(options.Episode, scenario, net: net);
+        var result = EpisodeEvaluation.Evaluate(options.Episode, scenario);
         Console.WriteLine(result.Summary());
         if (result.ActionCoverage.Count > 0)
             Console.WriteLine(result.DescribeCoverage());

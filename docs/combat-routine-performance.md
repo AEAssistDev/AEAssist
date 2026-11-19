@@ -10,13 +10,13 @@ dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --out
 
 结果写到 `artifacts/CombatRoutineBenchmarks/benchmark-results.json` 和 `benchmark-results.md`。报告必须同时保存 runtime、x64、TieredPGO、Server GC、预热与测量帧数。
 
-除全体帧的分布外，报告另有一张 **Heavy frames and liveness** 表：声明了「这一帧是高压帧」的档（当前只有 `two-layer decisions`）在这里单列高压帧数、占比、**高压帧 p99 与 max**、无方案率与该档的判据读数。这样分表的理由有两条：不能用大量 idle 帧压低 p99；「无方案率」不是耗时，混进纳秒列会让那一格失去单位。
+除全体帧的分布外，报告另有一张 **Heavy frames and liveness** 表：声明了「这一帧是高压帧」的档（当前只有 `scenario decisions`）在这里单列高压帧数、占比、**高压帧 p99 与 max**、无方案率与该档的判据读数。这样分表的理由有两条：不能用大量 idle 帧压低 p99；「无方案率」不是耗时，混进纳秒列会让那一格失去单位。
 
 机器不同不能只按绝对纳秒比较：先比较同机前后结果和分配，再解释延迟变化。分配是回归信号，延迟不是——同机重跑的 mean 能在 30% 幅度上摆动（`action lookup` 实测在 2701.05 与 2140.87 之间），拿它当阈值就是噪声门禁。
 
 这条命令同时是门禁：它拿 `test/AEAssist4.CombatRoutine.Benchmarks/Assets/benchmark-baseline.json` 里的 `B/frame` 逐档比对，超"相对 +20% 或绝对 +0.05 B/frame"（两条同时满足才算超）即 exit 1，基线文件缺失同样 exit 1。只比分配，不比耗时。判定语义见 [发布与客户端基线](combat-routine-release-baseline.md)；发布集共 14 档（清单见下表）。
 
-**14 档全部在分配门禁里**（`Program.cs`）。没有"按计算时钟展开节点"的档：两层的每步都是确定量（一次投影 + 一次位判定 + 遍历 28 条候选），分配合法地构成回归信号，分配门禁不设豁免分支。如果引入预算型搜索，豁免口径要重新论证，不能直接照抄。
+**14 档全部在分配门禁里**（`Program.cs`）。没有"按计算时钟展开节点"的档：决策面的每帧都是确定量（一次投影 + 候选展开 + 策略选择），分配合法地构成回归信号，分配门禁不设豁免分支。如果引入预算型搜索，豁免口径要重新论证，不能直接照抄。
 
 ## 判读规则
 
@@ -45,21 +45,21 @@ dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --out
 | action lookup | 0.00 | 2393.76 | 8300 | 9700 | 304500 |
 | status lookup | 0.00 | 4605.60 | 13200 | 13500 | 244900 |
 | timeline tree advance | 0.00 | 318.22 | 400 | 400 | 210000 |
-| two-layer decisions | 4333.00 | 12192.58 | 24000 | 53200 | 6406000 |
+| scenario decisions | 3104.18 | 12192.58 | 24000 | 53200 | 6406000 |
 
 分配这一列是结论，延迟列不构成回归信号（同机重跑的 mean 能在 30% 幅度上摆动）。
 
 整体帧的 `max` 一列普遍在十几万到四十万纳秒（0.15–0.4 ms），那是系统的抢占与 JIT 抖动，不是这条路径的固有成本——它恰恰说明**为什么 max 必须与 p99 分开报**：p99 在有界样本上永远看不见尾部，而"偶发一帧慢 0.3 ms"与"每帧慢 0.3 ms"是两件完全不同的事。
 
-### 两层决策帧
+### 决策帧：候选展开与策略选择
 
 | Heavy frames | 占比 | 高压帧 p99 | 高压帧 max | 无方案率 | 判据读数 |
 |---:|---:|---:|---:|---:|---|
-| 641 | 0.64% | 0.34 ms | 0.58 ms | 0.00% | `calls=111412`、`handedOut=2117`、`weaveRejects=108588`、`bits=626`、`constraints=0` |
+| 641 | 0.64% | 0.34 ms | 0.58 ms | 0.00% | `calls=111412`、`handedOut=2117`、`weaveRejects=108588`、`constraints=0` |
 
-这一档用真的 `BardTwoLayerResolver` + `BardObservation` + `BardStateProjector` 驱动（不是替身），帧时基 60 fps（一个 GCD 156 帧），`ExecutionWindow` 按 2 500 ms 周期推。
+这一档用真的 `BardResolver` + `BardObservation` + `BardStateProjector` 驱动（不是替身），帧时基 60 fps（一个 GCD 156 帧），`ExecutionWindow` 按 2 500 ms 周期推。
 
-- **分配 4333 B/frame 进门禁**：两层每帧做的是「一次投影 + 一次位判定 + 遍历 28 条候选」，没有按计算时钟展开的搜索，所以分配是确定量、可以当回归信号。这 4.3 KB 里主要是 `BardStateProjector.Project` 的 `PlannerState` 拷贝与 `GreedyCandidates` 的候选数组。
+- **分配 3104 B/frame 进门禁**：决策面每帧做的是「一次投影 + 候选展开（28 条目录动作 × 目标 × 合法性 × 约束）+ 策略选择」，没有按计算时钟展开的搜索，所以分配是确定量、可以当回归信号。这 3.1 KB 里主要是 `BardStateProjector.Project` 的 `PlannerState` 拷贝与 `GreedyCandidates` 的候选数组。
 - **高压帧只占 0.64%**：判据是"GCD 真的转好了"（`GcdRemainingMs == 0`），一个 156 帧的周期里只有 1 帧。按全体帧算无方案率会恒为 98%（oGCD 车道在没东西可打时本来就不交），所以这一档只统计高压帧。
 - **`weaveRejects=108588`**：绝大多数帧 `RemainingWeaveCapacity = 0`（宿主只在 GCD 后的织入窗里给容量），这是正确行为，不是拒绝错误。
 - **无方案率 0.00%**：641 个高压帧里每一次都交出了 GCD。`none=109295` 全是 oGCD 车道的"最优 ≤ 0 就不发"。

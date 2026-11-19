@@ -2,7 +2,7 @@
 
 > 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 现行估值只有一处消费者：**L1 的 `BardExpectedGain.Of`**。它算的是"这一发的精确即时收益"，不是"未来 N 步的总收益"；L2 的位策略只用候选收益做掩码与排序，没有叶子分、终端存量或开窗打分。
+> 现行估值只有一处消费者：**L1 的 `BardExpectedGain.Of`**。它算的是"这一发的精确即时收益"，不是"未来 N 步的总收益"；排班项覆盖的时机（换歌、爆发窗头的开关、纷乱箭）不走估值，由 `SchedulePlan` 按时刻强制交出，估值在这些动作上只作兜底与同刻并列时的裁决。
 
 # 单位
 
@@ -26,6 +26,8 @@ Gain(a, t) = DirectRewardOf(before, a, t) + DotDelta(before, after, t) + Resourc
 ```
 
 三段的实现分别是 `BardRewardModel.DirectRewardOf`（共享内核，逐位复用）、`BardExpectedGain.DotDelta`、`BardExpectedGain.ResourceDelta`。任一段出 NaN（快照倍率或暴击/直击率未知）就整条候选按不可结算处理，**不猜**。
+
+唯一的例外是**安全层当帧点名的那一件**（`BardConstraintScope.SafetyForced`）：它不按不可结算剔除，而是 `Gain = 0` 进域并记 `BardDecisionAudit.UnknownGain`——改判不依赖收益，剔掉它等于静默少一次续期；0 收益在策略排序里自然沉底，只有 `BardSafetyPolicy.IndexOf` 会认领它。豁免还有两个限定：只在落在当前目标（槽 0）时生效，且要求 `kernel.Apply` 成功（读不出分的 NaN 也可能是"这一发打不出去"）。
 
 ## 直伤
 
@@ -78,16 +80,16 @@ SwitchStockDelta = −PitchPerfectPotency(repertoire) + MuseGrantPotency(beforeS
 - `PerTick(song, state)`（`BardSongValue.PerTick`）是每拍价值：灵魂之声 `5 × 7 = 35` 威力，加歌的专属项——放浪神给完美音调的**边际**档位（1/2/3 层 = 100/220/360 的差，满层为 0）、军神给 3 秒的 4 %/层加速、贤者给 7.5 秒碎心箭组复唱缩减；乘 `ProcPermille / 1000`（每 3 秒一次判定）。
 - `SwitchStockDelta` 是**换歌清空诗心**的唯一一处算术（`BardSongValue.SwitchStockDelta`）：`repertoire > 0` 时把没打出去的诗心按 `BardDamageModel.PitchPerfectPotency`（1/2/≥3 = 100/220/360）折成损失，再补上军神→贤者/放浪神时 `MuseGrantPotency` 给的加速。歌自然到期（`beforeRemaining <= 0`）时不收这笔清仓费。
 - 这条损失同时是 L1 依赖偏序（`Decision/ResourceDependency.cs`）的判据来源：常规胜者是换歌、且本格还剩 ≥2 发织入槽时，诗心出口先于那一发换歌。
-- 歌什么时候允许切是**域**问题：`BardSongCutGate.ShouldOffer`（提前量 `WeaveLeadMs = 800`）判此刻切会不会白烧剩余覆盖，`BardSongCycle.CutLeadMs` 给三首各自的提前量。三首长度 `43 / 43 / 34` 秒由 `BardSongCycle.LayoutFor(cycleMs)` 从一个周期的长度推出来，时间轴给了相邻爆发窗起点时周期跟着变。
+- 歌什么时候切**不由这条算术决定**：切点来自 `SchedulePlan.SongAxis` 的排班项（`BardSongCycle.CutLeadMs` 给三首各自的尾段提前量，`BardSongCycle.LayoutFor(cycleMs)` 从周期长度推出 `43 / 43 / 34` 秒）。`BardSongValue.Delta` 只用于排班未覆盖时的兜底与同刻并列的裁决——它的差值恒为正（旧歌只剩几跳、新歌满 15 跳），单独拿它决定切歌会在 3 秒内把三首全按掉，然后 80 秒无歌。
 - 边界：军神的 4 %/层加速只体现在 `PerTick` 的折算里，执行层仍按宿主给的 GCD 剩余走。
 
 # 爆发窗
 
-**两层没有开窗打分。** 开不开爆发由 L2 的四个 Fire 组决定（Party / Finale / Song / BarragePotion），L1 只在组点亮时按目录序号把动作打出去。所以：
+**没有开窗打分。** 开不开爆发是策略面的决定：收益算术对零威力动作给不出正值，本轮由宿主侧 `IPolicyProvider` 或 V1 的排班数据在指定时刻交出，候选生成只负责把合法动作摆出来。所以：
 
 - 没有死区 `D`、没有门提前量、没有窗口候选枚举。
 - 外部时间轴若声明"这段时间不要开爆发"，`GreedyCandidates.Collect` 直接把这几个动作从候选域里去掉（`PlannerState.BurstWindowKnown && !InBurstWindow`）。这条是**硬掩码**，不是估值。
-- Fire 组是否点亮完全由 L2 决定；`BardTwoLayerResolver` 没有看门狗，超时不会替玩家补开。
+- `BardResolver` 没有看门狗，超时不会替玩家补开。
 
 # 代码承认的近似
 
@@ -95,7 +97,7 @@ SwitchStockDelta = −PitchPerfectPotency(repertoire) + MuseGrantPotency(beforeS
 |---|---|
 | 直伤不含信念 / 暴击 / 直击的等级曲线，只乘期望修正 | `BardRateModifiers.ExpectedFactorAt` |
 | 九天连箭的 +1 诗心不建模；诗心只从 DoT 跳来 | `BardMechanics.GrantRepertoire` |
-| 军神的诗心 GCD 加速不建模（执行层只认宿主给的 GCD 剩余） | `BardTwoLayerResolver` |
+| 军神的诗心 GCD 加速不建模（执行层只认宿主给的 GCD 剩余） | `BardResolver` |
 | 群体技能按"以该目标为圆心、半径 5 雅尔姆里能打到几个"放大，不逐个结算 | `BardStateProjector.GreedyCoverage`、`GreedyCandidates.Collect` |
-| 五个防御动作的即时收益恒 0，且位表里没有对应组 ⇒ 事实上不出手 | `BardExpectedGain.Of`、`BardDirectiveGroups` |
+| 五个防御动作的即时收益恒 0，因此事实上不出手 | `BardExpectedGain.Of` |
 | DoT 跳相位固定为 `k × 3 000 ms`，不随世界变化 | `BardRewardModel.TickPhaseMs` |

@@ -4,22 +4,17 @@ using AEAssist.ACR.BardAI.Valuation;
 namespace AEAssist.ACR.BardAI.Decision;
 
 /// <summary>
-/// 起手期望在候选域上的落点：**目标拍之前压住团辅，目标拍及以后交给 L1/L2**。
+/// 起手期望里执行面还需要的那一半：**这一段起手要不要喝爆发药**。
 ///
 /// <para>
-/// 起手是玩家按队伍需求选的配置项（默认 3G），训练只产出**期望**——
-/// "第 N 个 GCD 附近把双团辅开完"，具体打哪个动作、什么时候打仍由 L1 的精确收益与 L2 的位决定。
-/// 所以这里不改候选的收益、不排序、不含序列，只回答"这件零威力的开关**现在还不到点**吗"。
-/// </para>
-/// <para>
-/// **为什么必须由候选门来压**：猛者 / 战斗之声 / 光明神三件威力为零，<see cref="BardExpectedGain"/>
-/// 给它们定价是 0；它们的"开不开"全归 L2 的位。而位是学出来的、没有"第几拍"这个概念——
-/// 没有这道门时双团辅会在开打后立刻打完，猛者只能包住十几秒而不是 20 秒。期望是**外部意图**，
-/// 防御规则同一形状（都是"这不是决策，是别把窗打散"）。
+/// 起手是玩家按队伍需求选的配置项（默认 3G）。旧版这里还压"目标拍之前不许开团辅""猛者要提前一拍"，
+/// 那些判据已经删除：什么时候开团辅改由时间轴与约束集表达，不再由执行面按拍数压制候选。
+/// 剩下的是药水时点——它不在动作目录里（<c>CanonicalId = 0</c>），收益算术永远选不中它，
+/// 只能由这条硬规则回答，所以保留。
 /// </para>
 /// <para>
 /// **过期就退回稳态**：目标拍之后 <see cref="IsExpired"/> 为真，压制全部解除——起手被打断、
-/// 玩家手动改了顺序时，继续等一个永远不会来的"第 3 拍"等于整场不开爆发，比没起手更糟。
+/// 玩家手动改了顺序时，继续等一个永远不会来的"第 3 拍"等于整场不喝药。
 /// </para>
 /// </summary>
 public readonly record struct BardOpenerGate
@@ -41,7 +36,7 @@ public readonly record struct BardOpenerGate
     /// <summary>双团辅（战斗之声 + 光明神）落在第几个 GCD；0 = 没有期望。</summary>
     public byte TargetBurstGcd { get; }
 
-    /// <summary>当前是起手的第几个 GCD（1 起算）；0 = 读数不存在（读数缺失一律不压，见类型注释）。</summary>
+    /// <summary>当前是起手的第几个 GCD（1 起算）；0 = 读数不存在。</summary>
     public int Ordinal { get; }
 
     /// <summary>这一段起手要不要喝爆发药。默认要（与 <see cref="BardPotionRule"/> 的既有行为一致）。</summary>
@@ -52,32 +47,6 @@ public readonly record struct BardOpenerGate
 
     /// <summary>目标拍已过：期望作废，压制全部解除。</summary>
     public bool IsExpired => IsActive && Ordinal > TargetBurstGcd;
-
-    /// <summary>双团辅还不到点、要压住（战斗之声 / 光明神）。</summary>
-    public bool HoldsPartyBuffs => IsActive && !IsExpired && Ordinal < TargetBurstGcd;
-
-    /// <summary>
-    /// 猛者的允许窗：`[max(1, target − 2), target − 1]`。
-    ///
-    /// <para>
-    /// 20 秒自身增伤要包住 15 秒双团辅，所以猛者必须先落地；真机上"前一拍"可能被 DoT 刷新或机制占掉，
-    /// 退到再前一拍仍然覆盖 8 个 GCD。窗口与 <see cref="BardOpenerExpectation.RagingStrikesDueAt"/>
-    /// **同源**（同一组边界），两处不各写一份。
-    /// </para>
-    /// </summary>
-    public bool InRagingStrikesWindow =>
-        IsActive && Ordinal >= Math.Max(1, TargetBurstGcd - 2) && Ordinal <= TargetBurstGcd - 1;
-
-    /// <summary>
-    /// 猛者还不到允许窗（或已经晚于它）、要压住。
-    ///
-    /// <para>
-    /// 窗后那一拍也压：猛者与双团辅同拍开，20 秒增伤的头 5 秒落在双团辅之前、尾 5 秒落在窗外，
-    /// 等于白开半条。真正的稳态需求由 <see cref="BardWindowHold"/> 与 L2 的位接管，这里只保证
-    /// 起手不把它放在错的位置上。过期之后（<see cref="IsExpired"/>）整段解除，不再压。
-    /// </para>
-    /// </summary>
-    public bool HoldsRagingStrikes => IsActive && !IsExpired && !InRagingStrikesWindow;
 
     /// <summary>
     /// 这一段起手要不要喝药：只压**整段起手爆发窗**（目标拍起 <see cref="BurstWindowGcds"/> 拍内）。
@@ -98,29 +67,4 @@ public readonly record struct BardOpenerGate
 
     /// <summary>一个爆发窗按 20 秒 / 2.5 秒一格算出来的 GCD 发数（与 8-GCD 清单同源）。</summary>
     public const int BurstWindowGcds = 8;
-
-    /// <summary>
-    /// 这个动作在这一拍是否被起手期望压住。
-    ///
-    /// <para>
-    /// 只认三件自带增伤：猛者与战斗之声同属 <see cref="BardDirectiveGroup.Party"/>，
-    /// 但允许窗不同（猛者要更早落地）；光明神是 <see cref="BardDirectiveGroup.Finale"/>。
-    /// 动作 id 从目录取，不另写一份字面量（目录是唯一出处）。
-    /// </para>
-    /// </summary>
-    /// <param name="actionId">规范动作 id。</param>
-    public bool Holds(int actionId)
-    {
-        if (!IsActive || IsExpired)
-            return false;
-
-        if (actionId == (int)BardActions.Of(BardAction.RagingStrikes).CanonicalId)
-            return HoldsRagingStrikes;
-
-        if (actionId == (int)BardActions.Of(BardAction.BattleVoice).CanonicalId
-            || actionId == (int)BardActions.Of(BardAction.RadiantFinale).CanonicalId)
-            return HoldsPartyBuffs;
-
-        return false;
-    }
 }

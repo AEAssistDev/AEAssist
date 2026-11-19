@@ -26,10 +26,10 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// </para>
 /// <para>
 /// 零直接威力的动作里，**歌**是唯一在这里有价钱的：`BardSongValue.Delta` 把"剩余拍数 ×
-/// 每拍期望"折成等价威力，换歌时算的是新歌剩余拍 − 旧歌剩余拍。没有这一项，把切歌下放给 L1
-/// 就等于永远不唱（歌写 0 威力，负收益永远输给填充 220）。其余零直接威力的动作（爆发开关 /
-/// 药水 / 纷乱箭一类）返回的 0 是"这发不产生直伤"，不是"这发不值钱"：是否打、什么时候打由
-/// L2 的 Fire 位回答。
+/// 每拍期望"折成等价威力，换歌时算的是新歌剩余拍 − 旧歌剩余拍。没有这一项，歌写 0 威力，
+/// 负收益永远输给填充 220。其余零直接威力的动作（爆发开关 / 药水 / 纷乱箭一类）返回的 0 是
+/// "这发不产生直伤"，不是"这发不值钱"：它们不走收益排序，由 `Policy/SchedulePlan` 的排班项
+/// 在指定时刻强制交出。
 /// </para>
 /// </summary>
 public static class BardExpectedGain
@@ -72,6 +72,19 @@ public static class BardExpectedGain
     /// <summary>一次伶牙俐齿省下的那个 GCD 值多少：纯填充（爆发射击）的 220 威力。</summary>
     private const float RefreshSavedGcdPotency = 220f;
 
+    /// <summary>烈毒咬箭掉光的代价：一整份应用的跳伤（20 × 15 = 300）减去它的重铺直伤（150）。</summary>
+    private const float CausticDropCostPotency =
+        (BardJobFacts.CausticTickPotency * BardJobFacts.DotFullTicks) - BardJobFacts.CausticBiteBasePotency;
+
+    /// <summary>风暴箭掉光的代价：一整份应用的跳伤（25 × 15 = 375）减去它的重铺直伤（100）。</summary>
+    private const float StormDropCostPotency =
+        (BardJobFacts.StormTickPotency * BardJobFacts.DotFullTicks) - BardJobFacts.StormbiteBasePotency;
+
+    /// <summary>两条同掉：675 的跳伤减去两条重铺直伤合计 250（烈毒咬箭 150 + 风暴箭 100）。</summary>
+    private const float PairDropCostPotency =
+        ((BardJobFacts.CausticTickPotency + BardJobFacts.StormTickPotency) * BardJobFacts.DotFullTicks)
+        - (BardJobFacts.CausticBiteBasePotency + BardJobFacts.StormbiteBasePotency);
+
     /// <summary>
     /// 伶牙俐齿"省下一次重铺"的信用，**扣掉它顺手顶掉的另一条 DoT 的提前量**。
     ///
@@ -107,7 +120,7 @@ public static class BardExpectedGain
         return Math.Clamp(early / (float)durationMs, 0f, 1f);
     }
 
-    /// <summary>所有敌人身上该状态的最长剩余（与 <c>DirectiveFeatures</c> 的同一口径）。</summary>
+    /// <summary>所有敌人身上该状态的最长剩余（与 DoT 定价同一口径）。</summary>
     private static long MaxDotRemaining(in PlannerState state, uint statusId)
     {
         var best = 0L;
@@ -225,9 +238,77 @@ public static class BardExpectedGain
 
                 total += afterValue - beforeValue - baseline;
             }
+
+            total -= ExpiryCost(in after, effectiveAtMs, lifeEndMs, enemy);
         }
 
         return total;
+    }
+
+    /// <summary>
+    /// 这一发之后**没有任何机会续上**的那条 DoT 掉光的代价（正数，由 <see cref="DotDelta"/> 从总账里减）。
+    ///
+    /// <para>
+    /// **窗口是可推导的：一个 GCD 槽 + 重铺要占的槽数。** 这一发之后，下一次能交出 GCD 的时刻是
+    /// <c>+GcdSlotMs</c>（<see cref="BardJobFacts.GcdSlotMs"/>）。剩余不足一个槽的 DoT 会在那一发之前
+    /// 到期，而到期之后伶牙俐齿**铺不出它**（3560 对两条目标侧 DoT 都是 <c>RefreshOnly</c>），只能用
+    /// 烈毒咬箭 / 风暴箭自己重铺；那一发又占掉一个槽，所以另一条 DoT 若活不过两个槽，也会在这次重铺之前
+    /// 掉。判据于是分成两半：剩余 ≤ 1 槽的那条必掉；另一条剩余 ≤ 2 槽则两条同掉。两个槽数正是
+    /// 「这次不刷，下一次最早什么时候能刷上」的算术结果，不是拍出来的时间常数。
+    /// </para>
+    /// <para>
+    /// **价格同样从事实表推出来**：掉光意味着这条 DoT 的下一份**完整应用**（<see cref="BardJobFacts.DotFullTicks"/>
+    /// 跳 × 该条单跳威力）要从重铺之后才开始，而重铺那一发只换回它自己的直接威力。单条掉按单条的价；
+    /// 两条同掉要按两条合计的价——两条重铺的直伤不同（烈毒咬箭 150 / 风暴箭 100），所以「单掉烈毒咬箭」
+    /// 「单掉风暴箭」「两条同掉」是三个不同的数，混用一个数会把单条掉低估或把两条掉高估。
+    /// 目标剩余寿命短于掉光时刻时不计：目标先死，就没有「之后还得重铺」这件事。
+    /// </para>
+    /// </summary>
+    private static float ExpiryCost(in PlannerState after, long effectiveAtMs, long lifeEndMs, int enemy)
+    {
+        var slotMs = BardJobFacts.GcdSlotMs;
+        if (slotMs <= 0)
+            return 0f;
+
+        var caustic = RemainingAt(in after.Enemies[enemy], BardStatusIds.CausticBite, effectiveAtMs);
+        var storm = RemainingAt(in after.Enemies[enemy], BardStatusIds.Stormbite, effectiveAtMs);
+
+        var causticAtRisk = IsDropAtRisk(caustic, slotMs, effectiveAtMs, lifeEndMs);
+        var stormAtRisk = IsDropAtRisk(storm, slotMs, effectiveAtMs, lifeEndMs);
+        if (!causticAtRisk && !stormAtRisk)
+            return 0f;
+
+        // 掉了一条之后要先花一格重铺它，所以另一条要活过两格才算安全。
+        var causticCaught = IsDropAtRisk(caustic, 2 * slotMs, effectiveAtMs, lifeEndMs);
+        var stormCaught = IsDropAtRisk(storm, 2 * slotMs, effectiveAtMs, lifeEndMs);
+        if ((causticAtRisk && stormCaught) || (stormAtRisk && causticCaught))
+            return PairDropCostPotency;
+
+        return causticAtRisk ? CausticDropCostPotency : StormDropCostPotency;
+    }
+
+    // 这一发之后，剩余不足 windowMs 且目标活得比掉光时刻更久 ⇒ 这条 DoT 真的会掉。
+    private static bool IsDropAtRisk(long remainingMs, long windowMs, long effectiveAtMs, long lifeEndMs) =>
+        remainingMs > 0
+        && remainingMs <= windowMs
+        && lifeEndMs > effectiveAtMs + remainingMs;
+
+    // 该敌人身上这条 DoT 在生效时刻还剩多久（不在/到期未知按 0，不参与到期账）。
+    private static long RemainingAt(in PlanEnemySlot enemy, uint statusId, long atMs)
+    {
+        var best = 0L;
+        for (var index = 0; index < PlanCapacity.EnemyStatusesPerEnemy; index++)
+        {
+            var status = enemy.Statuses[index];
+            if (!status.IsUsed || status.StatusId != statusId || !status.HasKnownExpiry)
+                continue;
+
+            var remaining = status.ExpiresAtMs - atMs;
+            if (remaining > best)
+                best = remaining;
+        }
+
+        return best;
     }
 
     /// <summary>槽位在生效时刻是否仍然在场（刷新），而不是新铺。</summary>

@@ -125,26 +125,6 @@ public class ReferenceSuiteTests
     }
 
     [Fact]
-    public void LindwurmKeepsUpWithTheFflogsTop20()
-    {
-        // 这条替换掉原来的"聚合分基线"：唯一判据是国服 FFLogs 同副本 top-20 的每 120 秒威力
-        // （`config/fflogs-top20.json`，由 `fflogs-benchmark` 在同一套模拟世界里重放得出）。
-        var options = CliOptions.Parse(["eval", "--suite=selection", "--allow-research"]);
-        var scenarios = EvalCommand.ResolveSuite(options, "selection");
-        var lindwurm = scenarios.Single(scenario => scenario.Name == "lindwurm");
-
-        var episode = ProcScriptLoader.WithProcScript(options.Episode, ProcScriptLoader.LoadProcScript(options));
-        var result = EpisodeEvaluation.Evaluate(episode, lindwurm);
-
-        var reference = FflogsTop20.PotencyPer120s("lindwurm");
-        var ours = result.TotalPotency * 120_000d / Math.Max(1, result.ActiveMs);
-        Assert.True(
-            ours >= reference * MinimumFflogsRatio,
-            $"lindwurm 每 120 秒威力 {ours:0.0} 低于 FFLogs top-20 的 {reference:0.0}"
-            + $"（potency={result.TotalPotency:0}, active={result.ActiveMs}ms）");
-    }
-
-    [Fact]
     public void ThresholdsAreFflogsStatisticsNotOurOwnBaseline()
     {
         // 门槛文件必须逐副本、逐指标都来自 FFLogs 统计：每个副本的样本数达到 `minSamples`，

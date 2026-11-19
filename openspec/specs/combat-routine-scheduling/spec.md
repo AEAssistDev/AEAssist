@@ -39,7 +39,7 @@ NamedCommand/NamedPlan 派发、Plan、resolver 与宿主 utility 产生的候�
 
 #### Scenario: 动画锁期间没有开放执行窗口
 - **WHEN** 当前 `CanSubmitGcd` 和 `CanSubmitOgcd` 均为 false
-- **THEN** 本次 Update 不调用动作决策回调，但仍发布帧/事件并处理 `Submitted` 确认
+- **THEN** 该次 Update 不调用动作决策回调，但仍发布帧/事件并处理 `Submitted` 确认
 
 #### Scenario: GCD 排队窗口在动画锁结束前开放
 - **WHEN** `CanSubmitGcd` 为 true 且 `CanSubmitOgcd` 为 false

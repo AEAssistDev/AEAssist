@@ -352,6 +352,42 @@ public sealed class BardRecoveryController
     /// <summary>刚开完爆发就死的恢复门：到下一个 120 秒周期之前，三件开关一件都不许交。</summary>
     public bool HeldBurstSwitch(BardAction action) => _holdBurstUntilNextWindow && IsBurstSwitch(action);
 
+    /// <summary>
+    /// 恢复期被按住的**全部**开关（写进 <paramref name="destination"/>，返回条数）。
+    ///
+    /// <para>
+    /// 这条枚举之所以在这里、而不是在候选门里：名单是"哪几件算爆发开关"这个**知识**，
+    /// 它的唯一出处是本类的 <see cref="IsBurstSwitch"/>。门只读结果（裁剪 ledger），
+    /// 于是"恢复期锁哪三件"不可能在别处被写成第二份名单——尤其不能用
+    /// <c>BardBurstSwitches.IsSwitch</c> 顶替：那条形状判据额外包含 <c>Barrage</c>，
+    /// 换过去会让恢复期连纷乱箭也一起按掉，而那不是恢复期剔除法原本的行为。
+    /// </para>
+    /// </summary>
+    /// <param name="destination">写入目标；长度不足时只写前若干条。</param>
+    /// <returns>写入的条数（门没开时为 0）。</returns>
+    public int CollectHeldBurstSwitches(Span<BardAction> destination)
+    {
+        if (!_holdBurstUntilNextWindow)
+            return 0;
+
+        var written = 0;
+        foreach (var action in BurstSwitchList)
+        {
+            if (written >= destination.Length)
+                break;
+            destination[written++] = action;
+        }
+
+        return written;
+    }
+
+    // 三件开关的固定顺序（枚举顺序，与 `IsBurstSwitch` 同源）。
+    private static readonly BardAction[] BurstSwitchList =
+    [
+        BardAction.RagingStrikes,
+        BardAction.BattleVoice,
+        BardAction.RadiantFinale,
+    ];
 }
 
 /// <summary>

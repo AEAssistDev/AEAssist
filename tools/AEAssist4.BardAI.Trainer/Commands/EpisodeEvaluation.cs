@@ -27,10 +27,10 @@ internal static class EpisodeEvaluation
     }
 
     internal static EpisodeResult Evaluate(EpisodeOptions episode, EpisodeScenario scenario,
-        Action<BardPolicy>? configure = null, DirectiveNet? net = null)
+        Action<BardPolicy>? configure = null)
     {
         // 没有实验臂（`--plans` / `--gcd-arbitration`）：这里的装配只剩单通道。
-        var policy = BardPolicy.Create(episode.ToPolicyOptions(net));
+        var policy = BardPolicy.Create(episode.ToPolicyOptions());
         configure?.Invoke(policy);
         return RunOnce(policy, episode, scenario);
     }

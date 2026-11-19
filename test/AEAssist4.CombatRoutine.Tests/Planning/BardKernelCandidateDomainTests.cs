@@ -6,12 +6,11 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// 候选域剪枝开关的行为门：离线求上界时关掉剪枝，生产路径保持逐字节不变。
+/// 候选域不再按战术偏好剪枝：爆发窗外的开关同样留在域里，由收益与约束集回答打不打。
 ///
 /// <para>
-/// 这些门（爆发窗外的开关、锚序、绝峰箭资源门、切歌门……）都是**战术偏好**，不是合法性；
-/// 它们只放在候选域。`oracle` 要的是"不被偏好裁掉任何合法选择"，所以需要一个能关掉它们的开关，
-/// 而生产路径默认必须是开着的——两条断言一起钉住这件事。
+/// 这条钉住"删干净"：内核里曾有一组按窗口/歌/诗心剪枝的偏好门，它们不是合法性；
+/// 只要有一条漏回来，域里就会出现"某些帧看不到开关"的隐性行为，而读数上只表现为收益对不上。
 /// </para>
 /// </summary>
 public sealed class BardKernelCandidateDomainTests
@@ -20,21 +19,9 @@ public sealed class BardKernelCandidateDomainTests
     private const int BattleVoice = 118;
 
     [Fact]
-    public void DefaultKernelPrunesBurstSwitchesOutsideTheWindow()
+    public void TheKernelKeepsBurstSwitchesInTheDomainOutsideTheWindow()
     {
         var kernel = new BardPlanningKernel(120_000);
-        var state = OutsideBurstWindow(kernel.CreateStart());
-
-        var ids = CandidateIds(kernel, state);
-
-        Assert.DoesNotContain(RagingStrikes, ids);
-        Assert.DoesNotContain(BattleVoice, ids);
-    }
-
-    [Fact]
-    public void UnprunedKernelOffersBurstSwitchesOutsideTheWindow()
-    {
-        var kernel = new BardPlanningKernel(120_000, pruneCandidateDomain: false);
         var state = OutsideBurstWindow(kernel.CreateStart());
 
         var ids = CandidateIds(kernel, state);

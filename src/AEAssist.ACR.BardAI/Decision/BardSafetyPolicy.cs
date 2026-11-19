@@ -38,6 +38,28 @@ public static class BardSafetyPolicy
             ? (long)Math.Round(Math.Clamp(seconds, 0d, 5d) * 1000d)
             : 0L;
 
+    /// <summary>
+    /// 在候选域里找安全层要的那一发；-1 = 域里没有它。
+    ///
+    /// <para>
+    /// 判据（<see cref="TryGetForcedRefresh"/>）与"在域里挑出它"是两步：这一步只做查找，
+    /// 所以"域里放行了、这里又判成不需要"这种半套不可能出现——两个宿主（生产 resolver 与场景宿主）
+    /// 都只调这一个查找，不各写一份循环。
+    /// </para>
+    /// </summary>
+    /// <param name="candidates">当帧的候选域。</param>
+    /// <param name="action">安全层判出的强制动作。</param>
+    public static int IndexOf(ReadOnlySpan<GreedyCandidate> candidates, BardAction action)
+    {
+        for (var index = 0; index < candidates.Length; index++)
+        {
+            if (candidates[index].Catalog == action)
+                return index;
+        }
+
+        return -1;
+    }
+
     /// <summary>这一拍强制用哪个动作续期；false 表示不强制。</summary>
     public static bool TryGetForcedRefresh(in BardState state, long safetyMs, out BardAction action)
     {
@@ -64,7 +86,7 @@ public static class BardSafetyPolicy
             var newest = Math.Max(
                 Math.Max(state.RagingRemainingMs, state.BattleVoiceRemainingMs),
                 state.RadiantFinaleRemainingMs);
-            var windowAge = DirectiveFeatures.PartyBuffDurationMs - newest;
+            var windowAge = BardObservation.PartyBuffDurationMs - newest;
             pinned = windowAge >= 0 && windowAge <= PinWindowAgeMs && low <= PinMaxMs;
         }
 

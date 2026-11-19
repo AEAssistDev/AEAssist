@@ -51,13 +51,13 @@ dotnet build AEAssist4.sln -c Experimental
 
 第 4 条**是门禁而不是报告**：拿 `test/AEAssist4.CombatRoutine.Benchmarks/Assets/benchmark-baseline.json` 里的 `B/frame` 逐档比对，任一档超过"相对 +20% 或绝对 +0.05 B/frame"（两条同时满足才算超）即 exit 1；基线文件缺失同样 exit 1。**只比分配、不比耗时**——同机重跑的 mean 能在 30% 幅度上摆动。有意的分配变化用 `--update-baseline` 显式重写基线并一起提交。
 
-`two-layer decisions` 这一档参与该门禁：两层决策的每一步都是确定量（不按计算时钟展开节点，机器快慢不改变每帧做了多少事），分配与耗时都可以当阈值。它同时单独报告高压帧 p99/max 与无方案率（高压帧 = GCD 真的转好、真的要做决定的那 0.64% 帧）。
+`scenario decisions` 这一档参与该门禁：决策的每一步都是确定量（不按计算时钟展开节点，机器快慢不改变每帧做了多少事），分配与耗时都可以当阈值。它同时单独报告高压帧 p99/max 与无方案率（高压帧 = GCD 真的转好、真的要做决定的那 0.64% 帧）。
 
 `--combat-run` 是三条模拟器命令里唯一跑**连续模拟时间**的那条。计数类断言钉的是**下界**（跑道是 AI 包；它的决策面在并行调整，精确阈值归 `--ai-run` 与 `AiBardCombatRunTests`）：GCD ≥48 发 / oGCD ≥24 发 / 动作种 ≥15 / 两条 lane 各 ≥6 / ≥8 种 / 合计 ≥70 发（**只在跑道铺的 100 级成立**）。精确观测值逐字进账单。逐发类断言逐对比相邻两发 GCD 的间隔，判据是没有一格 GCD 白白过去，产物是 `Output/<Config>/Simulator/combat-run-trace.csv`。这组数是**推演形状**的函数，形状只由 `CombatRunCheck.EvaluationsPerStep`（`CombatRunCheck.cs:72`，= 一步里生产管线被推几次，目前 2）定义；窗口路径与无头测试都只经 `CombatRunCheck.ObserveAndAdvance`（`CombatRunCheck.cs:242`）推演，所以读数与窗口循环的 update:render 比值无关。改动世界行为时重跑一遍并把观测值抄回 `CombatRunCheck.Verify`。
 
 形状的关系是**单向**的：每步**少于**两次求值会改它（一次时同一段推演读 GCD 47 发 / 合计 75 发），**两次及以上读数饱和**（三次与两次逐字相同）——计数基线证明不了步形状没被改。挡它的是两道闸：`ObserveAndAdvance` 入口的 `FrameCount` 对账（`CombatRunCheck.cs:251-257`，**窗口那份宿主对象 xUnit 看不见，只有这道闸拦得住"窗口又在每帧钩子里补推一次"**），以及无头测试对整场总数的等式断言（1200 步 × `EvaluationsPerStep`）。
 
-**`--combat-run` 的断言有一条无头等价测试**（`SimulatorBardScenarioTests.CombatRunHoldsItsRegressionBaselineWithoutAGameWindow`，`test/AEAssist4.CombatRoutine.Tests/Bard/SimulatorBardScenarioTests.cs:260`）：不建窗口、不碰 OpenGL，自己起真的 Core 容器（`CoreEntry.Initialize` + `SimulatorEnvironment.Apply`）推满同一段 1200 步 × 100ms，断言仍是 `CombatRunCheck.Verify()` 那一份，另加"整场共推了 `1200 × EvaluationsPerStep` 次"的等式（`SimulatorBardScenarioTests.cs:325-331`）。无显示的机器上以它为准——第 2 步的 `dotnet test` 已经跑过它。窗口形式只在能起 OpenGL 时跑。
+**`--combat-run` 的断言目前只有窗口路径**：无头等价测试（原来那一条起真 Core 容器推满 1200 步 × 100ms 的用例）已随决策层空壳化删除——`CombatRunCheck.Verify` 的动作种数与 oGCD 下界是按"爆发开关会被打出来"定的，而本轮之后的决策面不再自发交零威力开关（见 `docs/ai-acr/negative-results.md`）。窗口形式只在能起 OpenGL 时跑，且这一轮不要求通过。
 
 三条模拟器命令**通过时 stdout 与 stderr 都是空的**（判定走退出码），所以还要看日志（`Output/<Config>/Simulator/Log/Log-*.log` 里 `Framework update ... threw` 与 `OnUpdateFrame error` 都应为 0）；失败时把原因写进 stderr 并以非零退出码结束。**`--combat-run` 的每帧异常走渲染那条路**：`update` 相位的触发在这个模式下不推了，生产链的异常由 `OnRenderFrame` 的 catch 接住并（因为它隐含 smoke）重抛，所以日志里要找 `OnRenderFrame error`。
 
@@ -132,11 +132,11 @@ dotnet build AEAssist4.sln -c Experimental
 
 十个 `run` 步骤（runner 前置检查 / 构建 / Facts export / Codegen verify / KPI 只读 / 测试 / Fidelity / benchmark / 分析器测试 / 实验配置构建）都显式写 `shell: powershell`（Windows PowerShell 5.1，不是 `pwsh`）：Actions 在 Windows 上的默认 shell 是 PowerShell 7，自建 Windows 机器上不保证装了它。
 
-**规划器内核的门槛口径**：内核语义（约束冲突政策、三态结果、标签算术、Dot 快照相位）的测试由 `Test` 步骤覆盖——文件在 `test/AEAssist4.CombatRoutine.Tests/Planning/`；没有独立的 `Planner` 步骤或 `replan` CLI 退出码门禁。数值门槛（单决策预算、gap 上限、教师差距、风险包络）不参与验收：两层不搜索，这些量没有对应的执行面。
+**规划器内核的门槛口径**：内核语义（约束冲突政策、三态结果、标签算术、Dot 快照相位）的测试由 `Test` 步骤覆盖——文件在 `test/AEAssist4.CombatRoutine.Tests/Planning/`；没有独立的 `Planner` 步骤或 `replan` CLI 退出码门禁。数值门槛（单决策预算、gap 上限、教师差距、风险包络）不参与验收：决策面不搜索，这些量没有对应的执行面。
 
 **没有进 CI 的是第 3 条与第 5 条**：
 
-- 第 3 条要起 OpenGL 窗口（Simulator 是 OpenTK 窗口程序），判定标准是"stdout 与 stderr 都是空的，再去日志里找某两行"，不是自动化的 pass/fail 信号。无头等价物已经在第 2 步里跑到：`SimulatorBardScenarioTests.CombatRunHoldsItsRegressionBaselineWithoutAGameWindow`（`test/AEAssist4.CombatRoutine.Tests/Bard/SimulatorBardScenarioTests.cs:260`）与 `BardSmokeCheckTests`。窗口形式只在能起 OpenGL 的机器上手工跑。
+- 第 3 条要起 OpenGL 窗口（Simulator 是 OpenTK 窗口程序），判定标准是"stdout 与 stderr 都是空的，再去日志里找某两行"，不是自动化的 pass/fail 信号。无头等价物只剩 `BardSmokeCheckTests`——原来那条把 `--combat-run` 的 `CombatRunCheck.Verify` 整套搬到无头进程的用例已随决策层空壳化删除（见上一条）。窗口形式只在能起 OpenGL 的机器上手工跑。
 - 第 5 条 `openspec validate` 依赖一个**不是本仓库依赖**的 CLI（没有 `.config/dotnet-tools.json`、也没有根 `package.json`），runner 上装不到可复现的版本。它最容易静默退化的一条规则已经进了 CI：`MIN_PURPOSE_LENGTH = 50`（`Purpose` 短于 50 字符即报 `⚠ overview: Purpose section is too brief`）由 `SpecLanguageTests.EveryPurposeSaysWhatTheCapabilityIsFor` 用同一门槛断言。剩下的规则（delta 形状、`.openspec.yaml` 元数据、Requirement 文本 >500 字符的提示）只在本地跑。
 
 **runner 前置条件**：`runs-on` 是自建 runner 标签 `[self-hosted, windows, x64, dalamud-dev]`——装过 XIVLauncherCN、`%AppData%\XIVLauncherCN\addon\Hooks\dev\` 里有那套 dev DLL 的 Windows x64 机器。`Verify Dalamud dev assemblies` 步骤先查这个目录，缺了就点名路径红掉，而不是让构建报一句看不懂的 MSB3245。没有这种 runner 时不会有任何 runner 接单（job 停在排队状态），所以它不会变成一条永远红的流水线。
@@ -162,7 +162,7 @@ dotnet build AEAssist4.sln -c Experimental
 
 第一组并行的五项是 `Facts+Codegen`（合成一个进程顺序跑，因为后者读前者写出的 `facts.json`）、`KPI read-only`、`Test`、`Fidelity`、`Analyzer tests`。它们互不依赖，各自是独立进程、只读 `Build` 的产物、写各自的输出路径。第二组的 `AI run` 同理。
 
-**跳过 Benchmark 是有条件安全的，不是降低验收强度**：那条基线的量（每帧分配 `B/frame` 与高压帧 p99）只有在碰了 `BardTwoLayerResolver` / `GreedyCandidates` / `PlannerState` / `BardStateProjector` 时才可能变，而那三处的**行为**判据在 `Test` 套件里另有覆盖（`--ai-run` 六阶段、影子对照、两层单测）。门槛值一个字没动，只是不在这条路径上每次都重测一遍。改了这几个文件就必须 `-Tier full`。
+**跳过 Benchmark 是有条件安全的，不是降低验收强度**：那条基线的量（每帧分配 `B/frame` 与高压帧 p99）只有在碰了 `BardResolver` / `GreedyCandidates` / `PlannerState` / `BardStateProjector` 时才可能变，而那三处的**行为**判据在 `Test` 套件里另有覆盖（`--ai-run` 六阶段、影子对照、候选与收益单测）。门槛值一个字没动，只是不在这条路径上每次都重测一遍。改了这几个文件就必须 `-Tier full`。
 
 并行实现有一个坑值得记下来：第一版用 `Start-Job` + `Receive-Job`，每个 job 的日志都是**零字节**——`Receive-Job` 接的是 job 自己 PowerShell 会话的流，而会话里起的 `dotnet` 是外部进程，输出没被接住。第二版改用 `System.Diagnostics.Process` 直连，又发现**无参 `WaitForExit()` 会等到重定向流关闭**，而流句柄是整个进程组共享的，于是先退出的子进程一直等到最后一个退出，秒列全是同一个数（Fidelity / Analyzers 都记 63 秒，实际分别是 1 / 3 秒）。现在用 `.ExitTime - .StartTime` 记时长。
 

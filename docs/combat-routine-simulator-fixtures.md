@@ -144,7 +144,7 @@ check.Seed();                                                // 铺跑道 + 打�
 while (!check.ObserveAndAdvance(CombatRunCheck.StepMs)) { }   // 直到跑满 120 秒模拟时间
 ```
 
-`ObserveAndAdvance` 一步做三件事：`world.Advance(100)` 让世界演化（复唱、状态、量谱、歌计时）、在**这同一份世界**上把生产管线推 `CombatRunCheck.EvaluationsPerStep` 次（目前 2，两次之间世界不演化）、然后观察读数。**"一步推几次"只有这一处定义**：`SimulatorWindow` 在 `--combat-run` 模式下不自己触发（`SimulatorWindow.cs:209` 的判据，`OnUpdateFrame` 在 `:200-217`）。**"谁多推了一次"有两道闸，都在 `ObserveAndAdvance` 这条共用路径上**：入口对账——从上一步收工到现在 `FrameCount` 一次都不许动（`CombatRunCheck.cs:251-257`），跑完再由无头测试断整场总数（`SimulatorBardScenarioTests.cs:325-331` 的 1200 步 × `EvaluationsPerStep`）。窗口那份 `MockFramework` 是 xUnit 看不见的对象，所以只能靠入口那道账。
+`ObserveAndAdvance` 一步做三件事：`world.Advance(100)` 让世界演化（复唱、状态、量谱、歌计时）、在**这同一份世界**上把生产管线推 `CombatRunCheck.EvaluationsPerStep` 次（目前 2，两次之间世界不演化）、然后观察读数。**"一步推几次"只有这一处定义**：`SimulatorWindow` 在 `--combat-run` 模式下不自己触发（`SimulatorWindow.cs:209` 的判据，`OnUpdateFrame` 在 `:200-217`）。**"谁多推了一次"有两道闸，都在 `ObserveAndAdvance` 这条共用路径上**：入口对账——从上一步收工到现在 `FrameCount` 一次都不许动（`CombatRunCheck.cs:251-257`）。原来还有第二道"无头测试断整场总数"的闸，那条用例已随决策层空壳化删除；现在只剩入口这道账。窗口那份 `MockFramework` 是 xUnit 看不见的对象，所以只能靠入口那道账。
 
 跑满之后断一组不变量、用退出码判定（`CombatRunCheck`）：
 
@@ -170,4 +170,4 @@ while (!check.ObserveAndAdvance(CombatRunCheck.StepMs)) { }   // 直到跑满 12
 | **理由** | 60 的来历：若内核的奖励模型只读事实表的**基础档**威力，绝峰箭（16496）按 140 定价，而它按灵魂之声线性取档（20→140、每点 +7、100→700）——满资源实际 700，**被低估 5 倍**。于是"打绝峰箭"排在别的 GCD 之后，量谱一路攒到 75，60 这个门槛才立得住。<br>奖励模型读档位威力后（`BardPotencyScalings` + `BardRewardModel.DirectRewardOf`），同一场跑道的**峰值降到 40**：不是量谱没被推起来，而是它被**及时花掉**了。抬着 60 会要求 AI 继续攒着不用，等于把缺陷锁进门槛。<br>同一条跑道的连带读数：威力合计 20 415 → **21 475**（直伤 19 695 / DoT 1 780），辉煌箭 13 发 **15 段（纷乱箭加成 2 段）**，GCD 49 发 / oGCD 45 发，歌切换 3 次。 |
 | **改动时是否已看过 sealed 结果** | **不适用**：这条门槛在模拟器跑道（`test/AEAssist4.Simulator`）上，不属于规划器验收，两者没有共享的冻结结果。它自己的判据是"这条跑道上的实测值"，改前改后都由 `SimulatorBardScenarioTests` 当场重算。 |
 
-**这条修订为什么不算"把红改绿"**：判据的方向没变（仍然是"量谱被动作推起来过"），变的只是"推起来"在这条跑道上的最小值；而同时变好的两个读数（威力 +1 060、辉煌箭加成从 0 段到 2 段）是**独立于这个门槛**的——它们由 `AiBardCombatRunTests` 与 `SimulatorBardScenarioTests` 的其余断言各自把关，不受 `SoulVoiceThreshold` 影响。
+**这条修订为什么不算"把红改绿"**：判据的方向没变（仍然是"量谱被动作推起来过"），变的只是"推起来"在这条跑道上的最小值；而同时变好的两个读数（威力 +1 060、辉煌箭加成从 0 段到 2 段）是**独立于这个门槛**的——它们由 `SimulatorBardScenarioTests` 的其余断言把关，不受 `SoulVoiceThreshold` 影响。

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -10,7 +10,7 @@ namespace AEAssist.ACR.BardAI.Decision;
 ///
 /// <para>
 /// 为什么必须手写：这五件动作（行吟、大地神的抒情恋歌、光阴神的礼赞凯歌、内丹、亲疏自行）威力都是 0，
-/// <see cref="GreedyExecutor"/> 在 oGCD 车道上要求收益大于 0，于是 L1 永远选不中它们；而"什么时候该减伤"
+/// <see cref="GreedyPolicy"/> 在 oGCD 车道上要求收益大于 0，于是 L1 永远选不中它们；而"什么时候该减伤"
 /// 不是伤害最大化问题——它取决于这一发之后三秒里 Boss 会不会打穿队伍，那是外部信息，训练数据里没有。
 /// </para>
 /// <para>

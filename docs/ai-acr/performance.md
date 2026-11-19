@@ -18,7 +18,7 @@
 | Release，场景并行（默认） | 2.4 s | 5 场各占一核；上限由最长的一场（lindwurm 378 秒）决定 |
 | Release，`--rotation=handwritten` | 0.63 s | 地板：世界推进 + 调度 + 记账 |
 
-**读法**：`--rotation=handwritten` 是地板（世界推进 + 调度 + 记账）；两层执行面的决策成本在这之上。任何**改变候选数**的改动都会直接改行为，属于策略变更，不能当性能优化做。
+**读法**：`--rotation=handwritten` 是地板（世界推进 + 调度 + 记账）；候选生成与选择的决策成本在这之上。任何**改变候选数**的改动都会直接改行为，属于策略变更，不能当性能优化做。
 
 ## 并行已经用在哪，以及它的边界
 
@@ -33,7 +33,7 @@
 
 ## Debug 与 Release
 
-两个配置写到**同一个** `Output/Tools/BardAI.Trainer/`：最后一个 build 的配置会覆盖前一个。`dotnet run` 默认 Debug，而两层决策与内核是纯标量热循环，Debug 的 JIT 不内联、不做边界消除，慢 3.2 倍。规矩：
+两个配置写到**同一个** `Output/Tools/BardAI.Trainer/`：最后一个 build 的配置会覆盖前一个。`dotnet run` 默认 Debug，而决策与内核是纯标量热循环，Debug 的 JIT 不内联、不做边界消除，慢 3.2 倍。规矩：
 
 - 计时、长跑、任何会写 artifact 的命令一律 `-c Release`；
 - 跑之前确认刚 build 的是 Release（同一条命令在 Debug 下只是"慢"，读数不变，所以很容易跑一整夜才发现）；

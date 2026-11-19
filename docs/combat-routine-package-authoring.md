@@ -1,6 +1,6 @@
 # ACR Package 作者指南
 
-> **要看能跑的代码**：`src/AEAssist.ACR.BardAI` 是加载、作者 UI 与两层决策的完整参考；`src/AEAssist.ACR.MachinistAI` 是支持等级同步的单体手写策略参考。
+> **要看能跑的代码**：`src/AEAssist.ACR.BardAI` 是加载、作者 UI 与「候选展开 + 策略选择」决策面的完整参考；`src/AEAssist.ACR.MachinistAI` 是支持等级同步的单体手写策略参考。
 > **要往 `loc/*.json` 里填技能名**：先看 [FF14 国服术语核对](ffxiv-cn-terminology-sources.md)——译名得用国服官方那个，测试不会替你发现写错。
 
 ## 边界
@@ -100,7 +100,7 @@ Standard 是唯一作者 UI。package 通过 `RotationUi` 发布 `UiControl`、`
 |---|---|---|---|
 | `PriorityRequest` | 声明 | 纯值模板，目标在声明时就定死 | 对当前目标打 Iron Jaws |
 | `Mutation` | 声明 | 写一个已声明的设置值（偏好），ACR 下一帧读设置后自己决定 | 一键关掉 DoT 维持 |
-| `Command` | 代码 | 回调拿到帧：返回 `Execute(intent)` 提交动作、`Completed`（已处理但故意不产生动作，如只打日志）、`Rejected`（不消费本次按键）或 `RequestPlan`（请求自己声明的序列） | 挑出最该保护的队友再施放 |
+| `Command` | 代码 | 回调拿到帧：返回 `Execute(intent)` 提交动作、`Completed`（已处理但故意不产生动作，如只打日志）、`Rejected`（不消费该次按键）或 `RequestPlan`（请求自己声明的序列） | 挑出最该保护的队友再施放 |
 
 **plan 没有对外绑定名**：它只能由 ACR 自己的代码按 plan key 请求（resolver 的 `RequestPlan` 或命令回调）。外部数据（timeline JSON）与外部绑定名都写不进 plan key——plan 的步骤顺序与时机是 ACR 的决策结果，让外部按名字直接请求它等于绕过 resolver 的优先级判断；外部想影响激活，只能写偏好。
 

@@ -157,19 +157,16 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// 阶段今天还没有生产写入点（`PlannerState.Phase` 的注释承认这一点）。
     /// </para>
     /// <para>
-    /// <b>不折 `CombatEndMs`，尽管契约把"战斗终点估计"算进环境。</b>理由是它在两条路径上
-    /// 都不是"环境"：
+    /// <b>不折 `CombatEndMs`，尽管契约把"战斗终点估计"算进环境。</b>理由是它在这条路径上
+    /// 不是独立的"环境"：生产投影只在时间轴声明了 `FightEndMs` 且它仍在未来时填它，而同一份声明
+    /// 已经以 `CombatEnd` 事件（同刻、同 `Estimated` 戳）折进下面的 <see cref="PlannerState.TimelineEvents"/>——
+    /// 再折一次是把同一个事实折两遍。无轴时它是常量 `UnknownMs`。夹具与求解器路径则把它收成
+    /// `min(CombatEndMs, horizonMs)`（`PlannerState.HorizonOf`），退化成**视界**，而视界那一半
+    /// 已经由无状态那份折过 `_horizonMs` 了。
     /// </para>
-    /// <list type="bullet">
-    /// <item><description>生产投影（`BardStateProjector` 走 `EmptyUnknown`）把它留成
-    /// `UnknownMs`——那是一个常量，折进去等于折 0，不携带任何信息。</description></item>
-    /// <item><description>夹具与求解器路径把它收成 `min(CombatEndMs, horizonMs)`
-    /// （`PlannerState.HorizonOf`），于是它退化成**视界**，而视界那一半已经由无状态那份
-    /// 折过 `_horizonMs` 了。</description></item>
-    /// </list>
     /// <para>
-    /// 折一个恒为 <see cref="PlannerClock.UnknownMs"/> 的字段只会让哈希看起来更"完整"，
-    /// 而它一个 bit 的信息都没多。
+    /// 已知缺口：事件表装满时按"最近优先"丢掉最远的 `CombatEnd`，此时终点变化对哈希不可见。
+    /// 这是表容量截断的既有性质（`Dropped` 可数），不是给这个字段单开一位的理由。
     /// </para>
     /// <para>
     /// <b>为什么必须带状态。</b> 环境事实住在 <see cref="PlannerState"/> 里，无状态属性拿不到它们。
@@ -321,7 +318,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// </para>
     /// <para>
     /// 这个入口不改变 `CreateStart` 的既有形状（既有调用方逐位不变），
-    /// 只给"要在真实域上做教师"的调用方一个显式的、可解释的起点。
+    /// 只给投影侧一个显式的、可解释的敌人落点：当前目标与最多两个 focus 各填一格。
     /// </para>
     /// <para>
     /// `Stamp` 用 <see cref="PlanFactStamp.Observed"/>：`IsActionable` 要求可靠戳
@@ -333,7 +330,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     {
         if (state.EnemyCount >= PlanCapacity.Enemies)
             throw new InvalidOperationException(
-                $"PlanCapacity.Enemies is {PlanCapacity.Enemies}; a teacher fixture must not silently drop targets.");
+                $"PlanCapacity.Enemies is {PlanCapacity.Enemies}; extra targets must not be silently dropped.");
 
         state.Enemies[state.EnemyCount++] = new PlanEnemySlot
         {
@@ -357,7 +354,8 @@ public sealed class BardPlanningKernel : IPlanningKernel
         state.Hp = 100_000;
         state.MaxHp = 100_000;
         state.Mp = 10_000;
-        // 起点状态取内核视界作为战斗终点（适用于夹具/求解器环境，保证 TerminalValue 可求值；生产环境走 EmptyUnknown 为 UnknownMs）。
+        // 起点状态取内核视界作为战斗终点（适用于夹具/求解器环境，保证 TerminalValue 可求值；生产环境走 EmptyUnknown 为
+        // UnknownMs，只有时间轴声明了总长时投影才会把它填成那个估计值）。
         state.CombatEndMs = _horizonMs;
         // 起点状态**当场带上模型版本**：不是等调用方记得补一次 `WithModelHash`。
         // 缓存键的第四个分量从第一帧起就非 0，于是"模型换了"这件事在缓存层立刻可见。
@@ -409,7 +407,9 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <c>byte</c>、没有"未知"编码，所以"不知道还有几层"只能编码成 0——后果是那条动作
     /// 不合法。这不是缺陷：手里不知道有没有层时按出去，比少按一次糟得多。</description></item>
     /// <item><description>`CombatEndMs` 是 <see cref="PlannerClock.UnknownMs"/>。**视界不是战斗终点**：
-    /// "不知道战斗何时结束就编码为 unknown，不能设成 `h`"。
+    /// "不知道战斗何时结束就编码为 unknown，不能设成 `h`"。之后的
+    /// `BardTimelineProjection.Project` 只会在时间轴声明了总长时把它写成那个估计值（`Estimated` 戳）；
+    /// 投影读不到声明时它仍停在这里。
     /// `CreateStart` 写 `_horizonMs` 有它自己的理由（见那里的长注释：让同一内核上的
     /// `PlanOracle` 能打分），那条理由只对夹具成立。</description></item>
     /// <item><description>`Hp`/`MaxHp`/`Mp` 全是 0：观测层可能给不出血量，给不出时不能写成满血。</description></item>
@@ -483,6 +483,32 @@ public sealed class BardPlanningKernel : IPlanningKernel
 
     /// <inheritdoc />
     public bool IsLegal(in PlannerState state, in PlanAction action, out string? reason)
+        => IsLegalCore(state, action, out reason, checkConstraints: true);
+
+    /// <summary>
+    /// 与 <see cref="IsLegal"/> **同一条机制判据**，但跳过约束集那一道。
+    ///
+    /// <para>
+    /// 存在的理由是"约束只有一处读者"。候选生成在决策面这一侧判约束（它要知道被哪一族挡住、
+    /// 以及三种作用能不能分别关掉），若内核同时又判一次，就会出现两个判据点：关掉约束那侧的硬过滤
+    /// 也关不掉内核里的这条，于是"关掉硬过滤会交出不合法动作"这件事根本观测不到。
+    /// </para>
+    /// <para>
+    /// 唯一允许用它的地方是**候选域展开**：那里的约束判定紧跟其后、且读同一个集合。
+    /// 排班强制、投影、单测这些"问一发能不能打"的地方一律继续用 <see cref="IsLegal"/>。
+    /// </para>
+    /// </summary>
+    /// <param name="state">规划状态。</param>
+    /// <param name="action">待判动作。</param>
+    /// <param name="reason">不合法原因。</param>
+    public bool IsLegalIgnoringConstraints(in PlannerState state, in PlanAction action, out string? reason)
+        => IsLegalCore(state, action, out reason, checkConstraints: false);
+
+    private bool IsLegalCore(
+        in PlannerState state,
+        in PlanAction action,
+        out string? reason,
+        bool checkConstraints)
     {
         // 终止状态没有任何合法动作（与 IsTerminal 统一判据）。
         if (IsTerminal(state, _horizonMs))
@@ -492,8 +518,9 @@ public sealed class BardPlanningKernel : IPlanningKernel
         }
 
         // 约束集先判：硬禁令是外部意图，机制层没有资格放行。
-        if (_constraints is { } constraints &&
-            constraints.IsProhibited(state.NowMs, action.ActionId, action.Kind, action.Target.Enemy))
+        if (checkConstraints
+            && _constraints is { } constraints
+            && constraints.IsProhibited(state.NowMs, action.ActionId, action.Kind, action.Target.Enemy))
         {
             reason = "prohibited by a hard constraint";
             return false;
@@ -514,8 +541,9 @@ public sealed class BardPlanningKernel : IPlanningKernel
             }
 
             // 等待占的是整段区间，不是一瞬间：点查询会漏掉"在锁开始前发起、整段跨过锁"的情形。
-            if (_constraints is { } overConstraints &&
-                overConstraints.IsProhibitedOver(state.NowMs, action.WaitUntilMs, action.ActionId, action.Kind, action.Target.Enemy))
+            if (checkConstraints
+                && _constraints is { } overConstraints
+                && overConstraints.IsProhibitedOver(state.NowMs, action.WaitUntilMs, action.ActionId, action.Kind, action.Target.Enemy))
             {
                 reason = "wait spans a hard action lock";
                 return false;
@@ -837,55 +865,18 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 时必然为负，于是"GCD 已转好、还没交下一发"这个瞬间任何 oGCD 都被拒。
             // 那是装配的窗口算术，修在 `CombatScheduler.CalculateWindow`（见那里的 `standaloneOgcd`）。
 
-            // **开关层**：窗外不交爆发开关。
+            // **候选域只过三种判据**：被替换的低级形态、`IsLegal`、归属门（G14）。
             //
-            // 用户的原话（术语按国服写）："在不进入爆发时，对于诗人来说，放浪神/双 buff/猛者/纷乱等技能是不会使用的，
-            // 这应该是一个天然的剪枝策略"。这句话在搜索里成立的理由不是"省时间"，而是
-            // **窗外交出去的那几个乘区状态没有任何东西可乘**：猛者/战斗之声/光明神的全部价值
-            // 都在窗内的后续 GCD 上，纷乱箭的价值在下一发辉煌箭。窗外交 = 纯损失一次复唱。
-            //
-            // 判据只放在**候选域**、不放进 `IsLegal`：窗外的开关完全合法（玩家手按照样打得出），
-            // 只是不该由规划器挑。这与归属门 G14 是同一条理由。
-            //
-            // `BurstWindowKnown == false` 时这一条**完全不参与**——教师、内核测试、离线标签
-            // 都不填它，默认必须等于"窗开着"，否则那些路径一夜之间失去所有爆发开关。
-            if (_pruneCandidateDomain && state.BurstWindowKnown && !state.InBurstWindow && BardBurstSwitches.IsSwitch(in spec))
-                continue;
-
-            // **切歌门**（G1）：歌没到该切的时刻、或者切的不是周期里的下一首 ⇒ 不进候选域。
-            //
-            // 与上面三条同一条理由：不到点的换歌**合法**，只是不该由规划器挑。
-            // 实战里歌轴常不听周期——贤者只唱 25 秒就切、放浪神只唱 15 秒出头，
-            // 军神唱到自然到期，而贤者要过一阵才转好，中间几十秒没有歌。
-            // 换歌在搜索眼里是"立刻拿到新歌的诗心/加速"，代价是"旧歌剩下的那几跳"，
-            // 而那几跳落在截断视界之外——与续期门的"续一次像是白赚几跳"是同一个账面错觉。
-            if (_pruneCandidateDomain && !BardSongCutGate.ShouldOffer(in state, in spec))
-                continue;
-
-            // **完美音调层数门**（G2）：诗心没攒满、又还来得及再攒一层 ⇒ 不进候选域。
-            //
-            // 完美音调吃掉全部诗心，威力分档 100 / 220 / 360（1 / 2 / 3 层）。2 层就交等于
-            // 白送"再等一拍就多 140 威力"的那一拍。
-            // 低层诗心交出去等于白丢档位差，所以没攒满时不进候选域。
-            if (_pruneCandidateDomain && !BardPitchPerfectGate.ShouldOffer(in state, in spec))
-                continue;
-
+            // 旧版这里还有四道"决策形状"的剪枝：窗外不交爆发、不到点不切歌、诗心不满不交完美音调、
+            // DoT 不到期不续。它们与执行面的门是同一批判据的第二份实现，删了执行面不删这里行为不变——
+            // 所以一并删除。什么时候开、什么时候切，改由时间轴（直接消费）与约束集表达；
+            // 这里的域收缩只保留"存在性"判断：这个动作此刻根本打不出来（非法、被玩家按住）。
             if (BardActionTable.RequiresHostileTarget(spec))
             {
                 for (var index = 0; index < targetCount; index++)
                 {
                     var aimed = PlanAction.Of(spec.ActionId, spec.Kind, PlanTarget.EnemyOf(targets[index]));
                     if (!IsLegal(state, aimed, out _))
-                        continue;
-
-                    // **续期门**：只续期的动作在"不值得续"的时候不进候选域。
-                    //
-                    // 与下面的爆发开关、上面的归属门同一条理由：它**合法**（玩家手按照样打得出），
-                    // 只是不该由规划器挑。续期这件事只有在快断的那一格才值得；
-                    // 提前续的整段旧跳数作废，而换来的新跳数还要等十几秒才兑现，
-                    // 中间这段账面收益正是那个"续一次像白赚几跳"的错觉。
-                    // 所以只有快断的那一格才进候选域。
-                    if (_pruneCandidateDomain && !BardDotRefreshGate.ShouldOffer(in state, spec, targets[index]))
                         continue;
 
                     if (ownershipConstraints is { } aimedOwners && aimedOwners.IsHeldByPlayerOrExternal(

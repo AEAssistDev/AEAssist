@@ -671,7 +671,7 @@ public sealed class BardObservation
     /// <summary>
     /// 把策略跨帧记下的两条 DoT 快照倍率投影进本帧事实。
     /// 为什么由策略写：快照倍率是**跨帧事实**（要在 DoT 施加/刷新那一刻记下来），而观测层按帧重建、不持有
-    /// 跨帧状态。**必须在投影规划状态之前调用**（`BardTwoLayerResolver.Refresh` 的顺序就是契约）：
+    /// 跨帧状态。**必须在投影规划状态之前调用**（`BardResolver.Refresh` 的顺序就是契约）：
     /// 规划槽位的 DoT 快照（`BardStateProjector.LockDotSnapshot`）读的就是这里投影进去的那两个数。
     /// </summary>
     public void SetDotSnapshotMultipliers(float caustic, float storm)
@@ -694,8 +694,13 @@ public sealed class BardObservation
     /// 队友支援窗口的相位。**包看不到世界**，所以周期/起止按本类的常量重算一份，由测试钉住与世界相等。
     /// `NextMs` 的语义是**"还有多久进窗口"**，不是"窗口还剩多久"：窗口内它恒为 0——策略要知道的是"现在
     /// 就在 15 % 里"以及"离下一次还有多远"。
+    ///
+    /// <para>
+    /// 这是队友增伤相位的**唯一**算术出处：估值侧（`BardSongModel` 的跳伤倍率）与安全侧的窗口年龄
+    /// 都调它，不各自抄一份周期常量——抄两份就会在改常量时一半新一半旧。
+    /// </para>
     /// </summary>
-    private static (bool Active, long NextMs) PartyBuffPhase(long elapsedMs)
+    internal static (bool Active, long NextMs) PartyBuffPhase(long elapsedMs)
     {
         // 负数也归一化到 [0, 周期)：世界从 0 开始，但 `ResumeAt` 与时间倒退的处理不该依赖这个前提。
         var phase = ((elapsedMs % PartyBuffCycleMs) + PartyBuffCycleMs) % PartyBuffCycleMs;

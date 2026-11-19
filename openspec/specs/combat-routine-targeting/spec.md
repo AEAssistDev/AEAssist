@@ -44,7 +44,7 @@
 
 #### Scenario: frame 后 live 对象失效
 - **WHEN** frame 中目标有效但提交前 live 对象表已不存在该 `ObjectId`
-- **THEN** 最终验证失败且本次提交不调用游戏动作 API
+- **THEN** 最终验证失败且该次提交不调用游戏动作 API
 
 ### Requirement: 提交前准入只否决、不重选
 宿主 SHALL 在锁定目标之后、提交之前按目标选择法则否决敌对意图：被否决时 SHALL 返回 `TargetUnavailable`，且 SHALL NOT 重新解析、替换实体或改成"退而求其次打另一个"。准入 SHALL 只作用于敌对意图；目录声明为非敌对的动作 SHALL NOT 被该规则拦截。

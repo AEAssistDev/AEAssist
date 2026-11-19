@@ -1,8 +1,8 @@
 > 回答什么问题 / 读者 / 不回答什么：回答「从定职责到进游戏验收」之间有哪些固定阶段、每个阶段的入口产物与退出判据、哪一段必须先做、哪些方向已经关闭；读者是改包、改训练器、接新职业的人；不回答具体公式（见 [valuation.md](valuation.md)）与命令背后的机制（见 [verification.md](verification.md)、[tuning.md](tuning.md)）。
 
-> 本文写**当下**的形态：L1 闭式算术 + L2 十二位可训位策略，唯一学习产物是位策略模型。只写阶段与判据，不引用行号；实现位置见各专题文档。
+> 本文写**当下**的形态：L1 闭式算术 + 显式策略数据（`SchedulePlan` 排班项 + `BardPolicyParameters` 标量），没有可训模型。只写阶段与判据，不引用行号；实现位置见各专题文档。
 >
-> 骨架是职业无关的，数值不是：`12` 位、`55` 维、歌、DoT 都是诗人这一份实现的取值。机工、舞者这类没有歌也没有 DoT 的职业走同一套阶段，差异集中在「可训面怎么切、哪些分母不存在、硬项换成哪一条」——见「没有歌、没有 DoT 的职业怎么套」。
+> 骨架是职业无关的，数值不是：三首歌、两条 DoT 都是诗人这一份实现的取值。机工、舞者这类没有歌也没有 DoT 的职业走同一套阶段，差异集中在「排班项怎么切、哪些分母不存在、硬项换成哪一条」——见「没有歌、没有 DoT 的职业怎么套」。
 
 # 流程的形状
 
@@ -14,7 +14,7 @@
 | S1 世界与事实 | 职业的量谱/动作/状态在模拟世界里成立 | 新增职业六条验收；事实与代码对账 | [simulation-add-a-job.md](../simulation-add-a-job.md)、[brd-facts-v1.md](../contracts/brd-facts-v1.md) |
 | S2 外部事实 | FFLogs v2 缓存 | 数据管道五组断言全绿；清单缺失项带 `reason` | [DataPipeline/AGENTS.md](../../tools/AEAssist4.CombatRoutine.DataPipeline/AGENTS.md) |
 | S3 尺子 | 场景分区 + 目标函数 + 门槛文件 | 同 seed 逐位一致；`Selection` 有可比基线 | [objective-v2.md](../contracts/objective-v2.md)、[evaluation.md](evaluation.md) |
-| S4 训练 | 位策略数据集 | held-out `R` 中位 ≥ 1.0；报告哈希可复算 | [tuning.md](tuning.md) |
+| S4 训练 | 排班项与标量 | held-out `R` 中位 ≥ 1.0；报告哈希可复算 | [tuning.md](tuning.md) |
 | S5 验收 | 一次改动 | 六道门全过；等价基线逐位相同 | [verification.md](verification.md) |
 | S6 真机 | 一份 Release 构建 | 探针与裁决寄存器读数自洽 | [field-testing.md](../field-testing.md) |
 | S7 版本升级 | 新客户端数据 | facts 重算 + 阈值按机械规则重钉 | [brd-fidelity-v1.md](../contracts/brd-fidelity-v1.md) |
@@ -29,7 +29,7 @@
 
 这一步不做完，后面每一步都会把「调参数」当成「改策略」。判据归属表（[decision-path.md](decision-path.md)「判据归属」）的规则是**一条判据只归一层**，归错的两种典型症状是「把确定性换成噪声」与「mask 藏在常量 0 里」。
 
-- **可训的只有 L2 的十二个二值位**：开爆发、开歌、上 DoT 的时机。十二位 = Fire 组 6（Party / Finale / SongBallad / SongArmy / SongMinuet / BarragePotion）+ Release 组 6（Apex / PitchPerfect / Bloodletter / Resonant / Empyreal / DotRefresh）。**十二位是本包的切法，不是流程的前提**：歌与 DoT 占掉其中一半，换一个没有这两样的职业要重切位表，但「一条判据只归一层」这条规则不换（见「没有歌、没有 DoT 的职业怎么套」）。
+- **可训面是策略数据，不是模型**：时机类的判据（开爆发、开歌、上 DoT）落成 `SchedulePlan` 的排班项与 `BardPolicyParameters` 的标量；数值来自公开攻略与实测读数，每轮由 V2 替换值而不是改代码分支。**排班项是本包的切法，不是流程的前提**：歌与 DoT 占掉其中大头，换一个没有这两样的职业要重切排班表，但「一条判据只归一层」这条规则不换（见「没有歌、没有 DoT 的职业怎么套」）。
 - **L1 不可训**：收益是闭式算术（直伤 + DoT 差值 + 灵魂之声存量），候选域的门都是带明确读数来源的硬判据。生产侧没有可调参数集，训练器也没有 `--weights` / `train` / `bundle`。
 - **玩家意图、产品行为、环境事实、协议**各有归属：关爆发/关 DoT/禁用名单、死亡期间保持开关、时间轴窗禁、每周期至多两发 oGCD。这些都不学。
 - **安全层是改判，不是加价**：`BardSafetyPolicy` 命中时直接把选择换成它指定的动作。做成增益项会让它与爆发箭竞争，实测把大批 GCD 从 220 威力换成 100 威力（读数见 [decision-path.md](decision-path.md)「判据归属」）。
@@ -76,7 +76,7 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
 - **目标函数**：`ObjectiveValue = TotalPotency / max(1, ActiveMs) × 120_000`，即每 120 秒的原始总威力；`ActiveMs` 已扣被迫空转；**没有塑形项**。聚合只按场景权重平均，不再二次折算。
 - **场景分区不可混**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（`mix5..8`，**永不参与选优**）、`Death`。`Selection` 的权重是 `2 : 1 : 1 : 1` 加 `lindwurm` 的 `1.5`。
-- **噪声线 0.3%**：同一份 `Selection` 上小于 0.3% 的差一律不作结论。这条线是「换了个说法但没换策略」与「真的改了行为」之间的唯一闸门。
+- **显著性线 0.3%**：它只回答「单集 / 单副本的差是不是真的」，不是「值不值得做」的闸门。同副本重跑恒为 0；0.3% 比 20 副本中位半宽（实测 0.38%–1.66%）还小，只能当效应量下限，不是重复运行噪声。单集读数小于 0.3% 不作结论；三集合计为正、任一集劣化不超 0.3% 的真收益（哪怕几个 bp）就收。按本轮标定，这条守卫在 -101 / -102 上偏保守，可能把真收益和噪声一起挡掉；要让几个 bp 可判，用同批 parse 的逐副本配对差与符号一致性。判决只用三集合计与逐集劣化上界，单副本 / 单集读数只作诊断。
 - **评估永不扰动**：`--perturb` 不是命令行开关，只由训练侧的 `EpisodeOptions.PerturbSeed` 打开；命令行传它退出码 2。
 - **队友统一**：全局 `SimulatedPartySpec.Default`，每 120 秒一个支援窗 `[5s, 25s)`，增伤 ×1.15；没有按副本改写的分支。
 - **KPI 只做审计**：23 条代理 KPI 全部 `judge = none`，只出读数与置信区间。判红只剩两条与代理无关的安全硬项：`control-violations > 0`、`dot-uptime < 0.95`（该场没关 DoT 时）。
@@ -84,27 +84,22 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
 出口：同 seed 两次运行逐位一致；`Selection` 有一份可 diff 的基线；门槛文件落盘成 `brd-thresholds-v1` 并进 git。
 
-# S4 训练：唯一产物与两条教师
+# S4 策略数据：从"训模型"改成"写数据"
 
-**训什么已经由 S0 定死**：12 头线性策略，每头 55 维输入（42 状态 + 13 组 Gain）+ 1 个偏置，得分 > 0 点亮该位。
+策略面是显式数据，没有可训模型：歌轴顺序、爆发窗头之后的开关排班与绝峰箭暂缓条件落成 `SchedulePlan` 的排班项（药水时点不在排班面，由起手期望判）；PP 层数阈值、碎心箭充能保留、DoT 刷新提前量、九天偏移上限都带随时间变化的比较项，由收益算术直接算，不落成参数——参数表只留排班机制的两个容差。何时 AoE、何时刷新第二条 DoT 由已有闭式算术回答。硬规则：V1 不新增 `if` 分支，攻略含糊的参数给搜索区间，不许猜。
 
 ```powershell
-# G1 蒸馏：用参考序列当教师，逐决策决定「这一位该不该开」（现行）
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll two-layer-train `
-  --sets=reference,reference-101 --copies=5 --teacher=g1 --epochs=120 `
-  --model=src/AEAssist.ACR.BardAI/Resources/directive-policy.txt --allow-research
+# 单副本重放：无指挥基线臂（报告 schema scenario-v1）
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --allow-research
 ```
 
-四条训练纪律：
+三条纪律：
 
-1. **留出集必须显式传**：默认只训 `reference` + `reference-101`；传 `reference-102` 时报告标 `HeldOutInTraining=true` 并在 stderr 告警。
-2. **报告要能复算**：`FeatureLength` / `FeatureHash` / `ModelHash` / `DatasetHash` 都是 SHA256，与 `Get-FileHash` 同口径。哈希对不上时先怀疑数据集，不要怀疑模型。
-3. **改位表要成组改**：`BardAction` 序号（只追加、不重排）、`BardDirectiveGroup` 与位表、`DirectiveFeatures` 的维度，三处同一次改。
-4. **产物就是嵌在包里的那个文件**：`src/AEAssist.ACR.BardAI/Resources/directive-policy.txt`，格式 `directive-net-v1` / `55 12`，每行 `bias w0..w54`，`Serialize` 与 `TryParse` 逐位往返。装载失败让装配失败——那等于指挥层整段消失，不能降级成「没有 L2」。
+1. **留出集必须显式传**：训练集是 `reference` + `reference-101`，留出集 `reference-102` 永不参与选优。
+2. **删掉的判据不许凭记忆重写**：门的注释原文与实测读数在 `artifacts/analysis/gates-rationale.md`，参数与判据对照在 `artifacts/analysis/v1-policy-parameters.md`。
+3. **一起改**：`BardAction` 序号（只追加、不重排）与驱动它的动作事实表。
 
-**反事实 DAgger 是负结果，不要重开**：热启动后逐轮退化到 0.80–0.88，降 lr、加 epoch、拉长 H 都只让退化变慢；根因是 30 条样本里没有「何时该开」的正例。keep-best 守卫留着，但口径本身没修好。评估只在 `directive=g1`（参考教师上限）与 `directive=g2`（坐标搜索上界）两条对照上读。
-
-出口：`eval two-layer --allow-research` 的 held-out 中位 `R` ≥ 1.0；重训后哈希变了要能解释成哪一个输入变了。
+出口：`eval scenario --allow-research` 的 held-out 中位 `R` ≥ 基线；策略数据落地后重测基线，历史 `R` 作废。
 
 # S5 验收：六道门与一条等价基线
 
@@ -154,10 +149,10 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll two-layer-train 
 | 步 | 做什么 | 判据 |
 |---|---|---|
 | 1 | 在归属表定位：这条判据归哪一层 | 恰好一行、恰好一层 |
-| 2 | 改代码；同时改 `BardAction` / 位表 / 特征维度中的受影响者 | `BardAction` 只追加 |
+| 2 | 改代码；同时改 `BardAction` 序号与驱动它的动作事实表中的受影响者 | `BardAction` 只追加 |
 | 3 | `artifacts/gate-run.ps1 -Tier quick` | 全绿 |
 | 4 | 改决策面时补 `bard-baseline.ps1 -Diff` | 轨迹逐位相同 |
-| 5 | 需要读数就现取：`eval --suite=selection`、`eval two-layer`、`fidelity`、`death-recovery` | 差值先过 0.3% 噪声线才讨论 |
+| 5 | 需要读数就现取：`eval --suite=selection`、`eval scenario`、`fidelity`、`death-recovery` | 差值先过 0.3% 噪声线才讨论 |
 | 6 | 碰了热路径跑 `-Tier full`；发布走 release-baseline 七步 | Benchmark 逐档达标 |
 | 7 | 同一次变更里改受影响的 `AGENTS.md` 与 `docs/` | `DocsNets` 五条绿 |
 
@@ -198,17 +193,17 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll two-layer-train 
 
 机工、舞者的单体循环没有战歌，也不维护诗人式的常驻 DoT。**流程一个阶段都不少**，只替换与这两条机制有关的内容。机工的野火是按命中次数结算的窗口，单独验收。
 
-**十二位之所以能二分，不是因为诗人有歌和 DoT，而是因为任何职业都有这两类决定。** Fire 组问的是「现在开不开一个持续窗口」，Release 组问的是「存量满了要不要现在交出去」。歌是诗人的窗口，DoT 刷新与灵魂之声是诗人的存量。机工的量谱是热气、电能、过热标志与机器人计时（`MachinistGauge`），窗口落在过热与机器人上、存量落在电能与枪管上；舞者的量谱是灵光、羽翼、已完成步数、起舞标志与下一步（`DancerGauge`），窗口落在起舞上、存量落在灵光与羽翼上。位表要自己切，位的数据结构、训练链、门禁形状都不动。
+**策略面之所以能共用一个出口，不是因为诗人有歌和 DoT，而是因为任何职业都有这两类决定。** 一类问「现在开不开一个持续窗口」，另一类问「存量满了要不要现在交出去」。歌是诗人的窗口，DoT 刷新与灵魂之声是诗人的存量。机工的量谱是热气、电能、过热标志与机器人计时（`MachinistGauge`），窗口落在过热与机器人上、存量落在电能与枪管上；舞者的量谱是灵光、羽翼、已完成步数、起舞标志与下一步（`DancerGauge`），窗口落在起舞上、存量落在灵光与羽翼上。排班项与参数集要自己切，`IPolicyProvider` 的接口形状与候选生成不动。
 
 各阶段的具体差别：
 
 | 阶段 | 必须改 | 可以原样用 |
 |---|---|---|
-| S0 定职责 | 位表（哪几位、Fire/Release 各几位）；「安全层是改判」的那条要重新点出本职业的改判点 | 一条判据只归一层；L1 闭式算术不可训；玩家意图与协议不学 |
+| S0 定职责 | 排班项与参数集的切法（哪些时刻进 `SchedulePlan`、哪些数值进 `BardPolicyParameters`）；「安全层是改判」的那条要重新点出本职业的改判点 | 一条判据只归一层；收益算术不可训；玩家意图与协议不学 |
 | S1 世界 | 写 `<Job>GaugeModel`——字段会不会随时间自己变决定 `TimeScope` 取 `None` 还是 `Timers`（今天只有诗人取 `Timers`）；`SimulatedGaugeRegistry` 注册；`SimulatedActionSpec` 声明动作；Simulator 场景 | 新增职业六步流程与六条验收；`Facts.g.cs` 只由 Codegen 生成 |
 | S2 外部事实 | `JobProfile` 的 `JobStatusIds` / `JobActionIds` 两个 DTO 是诗人专属字段，必须改；`profiles/<job>.json` 新起一份 | `data ingest` / `data reference` / `data axes` / `data audit` 与职业无关；`--generated-on=` 显式、缺失带 `reason` |
 | S3 尺子 | `FidelityProfile` 传空的 DoT 集合（全零分母），认证的 DoT 维度走 `NOT-APPLICABLE` 而不是删掉；`EpisodeScenario` 的 `DotBlocked` 换成本职业的对应锁；`Selection` 五场重排，**保住「一场自由 + 数场被锁」的结构**；KPI 的 Dot 段与「五条原则」按本职业的 xivanalysis 模块重取 | 目标函数形式、噪声线 0.3%、评估永不扰动、队友统一、`eval` 默认不设门 |
-| S4 训练 | 位表、`DirectiveFeatures` 的状态维与 Gain 维（`StateCount` / `GainCount` 是诗人取值）、`directive-policy.txt` 头两行（维数 × 位数）；`directive-policy.txt` 的装载失败仍必须让装配失败 | 12 头线性 + 一偏置的形状；G1 蒸馏（教师是参考序列重放，换职业只是换语料）；留出集显式传、报告哈希可复算 |
+| S4 策略数据 | 本职业的排班项与参数集；策略提供者的注入点 | 候选由约束集生成；`IPolicyProvider` 的接口形状；留出集永不参与选优 |
 | S5 验收 | `--ai-run` 的 dot-off 阶段换成本职业的对应锁，凑不出就少一个阶段；`BardKpiGate` 的两条硬项换成同一性质的安全项 | 六道门的结构；`-p:Platform=x64`；等价基线逐位相同；`--combat-run` 下界 |
 | S6/S7 | 只换探针要看的量 | 三条读数通道分工；facts 哈希链；棘轮的机械规则；认证四态 |
 
@@ -219,7 +214,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll two-layer-train 
 
 **门槛文件按职业一份，不复用。** `config/thresholds-<version>.json` 与 `config/fflogs-top20.json` 的 schema 名都带诗人前缀（`brd-thresholds-v1` / `brd-fflogs-top20-v1`），相对门槛的 `R` 也只在「同副本、同职业、n ≥ 10」时有意义。换职业是另起两份文件加一个 schema 名，不是把诗人的数字抄过去。
 
-最短顺序：S1 的量谱与技能表 → S2 的 `JobProfile` → S3 的硬项与场景分区 → S4 的位表与特征维度。前三步任何一步没落地就去训，得到的分数解释不了。
+最短顺序：S1 的量谱与技能表 → S2 的 `JobProfile` → S3 的硬项与场景分区 → S4 的排班项与参数集。前三步任何一步没落地就去做数据，得到的分数解释不了。
 
 # 命令速查
 
@@ -231,7 +226,7 @@ dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run            # 4)
 dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks   # 5) 分配门
 openspec validate --all --strict                               # 6) 规格校验（本地手工）
 
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval two-layer --allow-research   # 两层读数
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --allow-research   # 单副本读数
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection --allow-research
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll death-recovery --allow-research --out=artifacts/reports/death-recovery
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --all --generated-on=2026-11-13

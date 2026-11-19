@@ -73,8 +73,15 @@ public class BardActionCoverageTests
         Assert.Equal("coverage=<none>", result.DescribeCoverage());
     }
 
-    // 150 秒木桩的验收线：团辅四件不许空转、DoT 不许掉、充能类不许大量空转。
-    // 口径见 `BardActionCoverageCalculator`：可用次数 = 开场层数 + ∫dt/有效复唱（向下取整）。
+    /// <summary>
+    /// 假人战里爆发包与两条 DoT 都得真的交出去：150 秒里每一项至少两次、且没有整段空转。
+    ///
+    /// <para>
+    /// 这一条是"爆发包整段丢失"的底线——2026-11 之前它漏过一次：三件开关与纷乱箭的威力是 0，
+    /// 逐拍收益排序永远选不中它们，150 秒只在起手 plan 里各交了一发，而当时没有任何读数变红。
+    /// 判据读世界真接受的提交（`ActionCoverage`），所以排班表写得再对、交不出去也过不了。
+    /// </para>
+    /// </summary>
     [Fact]
     public void DummyFightKeepsTheBurstPackageAndDots()
     {
@@ -83,23 +90,27 @@ public class BardActionCoverageTests
             new EpisodeOptions(DurationMs: 150_000, CollectKpi: true),
             new EpisodeScenario("coverage-150s", DurationMs: 150_000));
 
-        Assert.True(result.DotUptime >= 0.98, $"dotUptime={result.DotUptime:P1}");
+        Assert.True(result.DotUptime >= 0.98f, $"dot uptime {result.DotUptime:P2}");
 
-        foreach (var action in new[] { "raging-strikes", "battle-voice", "radiant-finale", "barrage" })
-        {
-            var row = result.ActionCoverage.SingleOrDefault(candidate => candidate.Action == action);
-            Assert.True(row.Action == action, $"{action}: missing from the coverage table");
-            Assert.True(row.Casts >= 2, $"{action}: casts={row.Casts}");
-            Assert.True(row.IdleShare <= 0.05, $"{action}: idle={row.IdleShare:P0}");
-        }
+        AssertRow(result, "raging-strikes", minimumCasts: 2, maximumIdle: 0.05);
+        AssertRow(result, "battle-voice", minimumCasts: 2, maximumIdle: 0.05);
+        AssertRow(result, "radiant-finale", minimumCasts: 2, maximumIdle: 0.05);
+        AssertRow(result, "barrage", minimumCasts: 2, maximumIdle: 0.05);
 
-        // 15 秒充能类：碎心箭（3 层，与 AoE 形态共用充能组）与九天连箭各自不许丢超过一成。
-        foreach (var action in new[] { "heartbreak-shot", "empyreal-arrow" })
-        {
-            var row = result.ActionCoverage.SingleOrDefault(candidate => candidate.Action == action);
-            Assert.True(row.Action == action, $"{action}: missing from the coverage table");
-            Assert.True(row.IdleShare <= 0.10, $"{action}: idle={row.IdleShare:P0}");
-        }
+        // 这两件是"没窗也要找机会交"的：充能/复唱允许它们在窗口之间补一发，只要求别整段睡着。
+        AssertRow(result, "heartbreak-shot", minimumCasts: 0, maximumIdle: 0.10);
+        AssertRow(result, "empyreal-arrow", minimumCasts: 0, maximumIdle: 0.10);
+    }
+
+    private static void AssertRow(EpisodeResult result, string action, int minimumCasts, double maximumIdle)
+    {
+        var matches = result.ActionCoverage.Where(candidate => candidate.Action == action).ToList();
+        Assert.True(matches.Count == 1, $"expected one coverage row for {action}; have {result.DescribeCoverage()}");
+        var row = matches[0];
+        Assert.True(row.Casts >= minimumCasts, $"{action}: casts={row.Casts} < {minimumCasts}");
+        Assert.True(
+            row.IdleShare <= maximumIdle,
+            $"{action}: idle={row.IdleShare:P1} > {maximumIdle:P1} (cast {row.Casts} of {row.Opportunities:0.#})");
     }
 
     private static EpisodeResult RunAi()

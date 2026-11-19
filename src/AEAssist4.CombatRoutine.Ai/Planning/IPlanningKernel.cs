@@ -126,8 +126,8 @@ public interface IPlanningKernel
     /// 内核当前生效的约束集；没有约束概念的内核返回 <c>null</c>。
     ///
     /// <para>
-    /// 存在的唯一理由是让**约束版本真的进到状态里**：规划入口（<see cref="PlanOracle.Solve"/>）
-    /// 用它把 <see cref="PlanStateVersions.ConstraintVersion"/> 织进起点状态，
+    /// 存在的唯一理由是让**约束版本真的进到状态里**：规划入口（<see cref="PlanDeadlineSearch.Run"/>）
+    /// 的调用方在起点构造时用它把 <see cref="PlanStateVersions.ConstraintVersion"/> 织进起点状态，
     /// 于是"约束换了"这件事会自动让缓存失效。契约要求这个联结是代码而不是约定，
     /// 而"约定"的实现方式就是提供一个没人调用、于是永远不会生效的 helper。
     /// </para>
@@ -147,7 +147,7 @@ public interface IPlanningKernel
     /// </para>
     /// <para>
     /// 为什么由内核**自报**而不是让每个调用点自己拼：冲突检测是规划入口
-    /// （<see cref="PlanOracle.Solve"/>）内部的一步，调用方没有机会插进去。
+    /// 内部的一步，调用方没有机会插进去。
     /// 契约要求"相互矛盾的要求不得静默放宽"，而"约定调用方记得传 resolver"正是
     /// 一个没人会履行的约定——与 <see cref="ModelHash"/> 同一个理由。
     /// </para>
@@ -162,12 +162,12 @@ public interface IPlanningKernel
     ///
     /// <para>
     /// 默认返回 <see cref="PlanRiskBudget.Unknown"/>，意思是"这个内核给不出生存投影"，
-    /// 于是 <see cref="PlanInfeasibilityReasoning"/> 里那条基于风险预算的
-    /// `SurvivalImpossible` 分支**不参与判定**（未知不等于安全，但也构不成证据）。
+    /// 于是不可行判决里那条基于风险预算的
+    /// <see cref="PlanInfeasibilityKind.SurvivalImpossible"/> 分支**不参与判定**（未知不等于安全，但也构不成证据）。
     /// </para>
     /// <para>
     /// 为什么由内核自报：算它需要"即将到来的伤害"与"可获得的治疗"两份投影，
-    /// 而这两份都是职业/场景知识。规划入口（<see cref="PlanOracle.Solve"/>）拿不到，
+    /// 而这两份都是职业/场景知识。规划入口拿不到，
     /// 所以只能由内核给——与 <see cref="ActionKinds"/>、<see cref="ModelHash"/> 同一个理由。
     /// </para>
     /// <para>
@@ -206,7 +206,7 @@ public interface IPlanningKernel
     /// </para>
     /// <para>
     /// 与 <see cref="Constraints"/>、<see cref="ModelHash"/> 完全同一个模式：**由内核自报、
-    /// 由 <see cref="PlanOracle.Solve"/> 织入**。让每个调用点自己调 `WithNextEnvironment` 是"约定"，
+    /// 由调用方在起点构造时织入**。让每个调用点自己调 `WithNextEnvironment` 是"约定"，
     /// 而按本文件既有理由，约定式实现等于一个永远没人调用的 helper。
     /// </para>
     /// <para>
@@ -240,6 +240,7 @@ public interface IPlanningKernel
     /// <param name="state">要哈希的那个状态；实现可以只读它，不许改它。</param>
     ulong EnvironmentHashAt(in PlannerState state) => EnvironmentHash;
 
+    /// <summary>
     /// 内核当前机制模型的哈希；<c>0</c> 表示这个内核没有模型（玩具机制）。
     ///
     /// <para>

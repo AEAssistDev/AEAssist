@@ -12,7 +12,7 @@
 - 直属 `FactsDotClockTests.cs`：日志事实的 DoT 全局时钟证据。
 - 直属 `AxesConsensusTests.cs`：机器共识轴——可选中状态机、逐秒投票与低置信度、1 秒洞合并、人工轴 ±1000 ms 配对、两跑逐字节相同、`brd-axes-v1` 字段形状。
 - 直属 `PartyBuffsTests.cs`：队友 buff 相位——队友 / 自己 / 未知源归类、缺 `removebuff` 的战斗结束收口、nearest-rank 分位、两跑逐字节相同、`brd-party-buffs-v1` 字段形状。不读真实缓存，不重复轴测试。
-- 直属 `DirectWorldReplayTests.cs`：重放器的**排队重试语义**三条——踩在 GCD 中间记录的一发 oGCD 要等**动画锁**而不是等 GCD 转好（`AnOgcdRecordedInsideAGcdWindowIsNotMadeToWaitForTheGcd`，断言落在 1 600–2 000 ms）、GCD 自己仍要等 GCD 转好（`AGcdRecordedBeforeTheGcdIsUpStillWaits`）、动画锁没有一起放宽（`TheAnimationLockStillBlocksAnOgcdEvenWithTheRelaxedWait`，`QueuedMs > 0` 且不早于 1 600 ms）。变异读数：把等待量改回两条 lane 共用的 `max(剩余 GCD, 复唱)`，前两条同时红。这三条钉的是一条**曾经吃掉 8 个百分点 recall** 的规则，而症状只是"晚了半秒"、在报告里只表现成"没在 100 ms 内对上"。
+- 直属 `DirectWorldReplayTests.cs`：重放器的**排队重试语义**三条——踩在 GCD 中间记录的一发 oGCD 要等**动画锁**而不是等 GCD 转好（`AnOgcdRecordedInsideAGcdWindowIsNotMadeToWaitForTheGcd`，断言落在 1 600–2 000 ms）、GCD 自己仍要等 GCD 转好（`AGcdRecordedBeforeTheGcdIsUpStillWaits`）、动画锁没有一起放宽（`TheAnimationLockStillBlocksAnOgcdEvenWithTheRelaxedWait`，`QueuedMs > 0` 且不早于 1 600 ms）。变异读数：把等待量改回两条 lane 共用的 `max(剩余 GCD, 复唱)`，前两条同时红。这三条钉的是一条**会吃掉 8 个百分点 recall** 的规则，而症状只是"晚了半秒"、在报告里只表现成"没在 100 ms 内对上"。
 - 直属 `AddTargetTests.cs`：小怪落点单目标 DoT 动作（7406/7407/3560）落点测试，不设开关时不挪动，防止为匹配把 add 合并为 boss。
 - 直属 `SecondTargetTests.cs`：第二敌对落点路由精确性（只认 `boss2`），换算表只给第二落点用，不设开关时不挪动，防串目标。
 - 直属 `TargetClassificationTests.cs`：参考序列 target 分类（`FflogsSequenceImporter.ClassifyTarget`）及 null 回退。

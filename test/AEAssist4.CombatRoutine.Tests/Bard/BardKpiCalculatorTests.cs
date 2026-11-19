@@ -1,9 +1,11 @@
 using System.Text.Json;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.BardAI.Trainer;
+using AEAssist4.Simulation;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -231,6 +233,27 @@ public class BardKpiCalculatorTests
     }
 
     [Fact]
+    public void AbcUptimeDropsFramesWithNoSelectableTarget()
+    {
+        // 5 秒 / 51 帧，其中第 10–19 帧（1 秒）场上没有可选中目标：分母只剩 4 秒。
+        // 2 发 GCD ÷ (4000 / 2500) = 1.25；不扣无目标时间会得到 1.0，正是本测试要钉住的旧口径。
+        var frames = FrameRun(51);
+        for (var index = 10; index < 20; index++)
+            frames[index] = frames[index] with { HostileCount = 0 };
+
+        var actions = EmptyActions(51);
+        for (var index = 0; index < 51; index++)
+            SetAction(actions, index, BardAction.BurstShot, recastMs: 2_500f);
+
+        var report = Calculate(Input(
+            Samples(frames, actions), durationMs: 5_000, activeMs: 4_000, gcdSubmissions: 2));
+        var metric = report.Metric("abc-uptime")!.Value;
+        Assert.Equal(BardKpiStatus.Measured, metric.Status);
+        Assert.Equal(1.25, metric.Value!.Value, 6);
+        Assert.Contains("noTargetMs=1000", metric.Detail);
+    }
+
+    [Fact]
     public void DotClipUsesTheRemainingBeforeTheRefresh()
     {
         // 旧剩余 12 秒被刷回满档：裁掉 12 秒；这一场有效时长 60 秒 → 12 s/min。
@@ -434,9 +457,14 @@ public class BardKpiCalculatorTests
             [Calculate(Input(Samples(frames), durationMs: 2_000, trace: trace))], "a1");
 
         Assert.Equal(first, second);
-        Assert.Contains("\"schemaVersion\": 2", first);
+        Assert.Contains("\"schemaVersion\": 4", first);
         Assert.Contains("\"formulaVersion\": \"brd-kpi-v2\"", first);
         Assert.Contains("\"formulaHash\": ", first);
+        // 排班指纹、剖面指纹与被它覆盖的两个容差一起落盘：读数要能自证用的是哪版尺子。
+        Assert.Contains($"\"scheduleHash\": \"{ScheduleFingerprint.ProductionDefault}\"", first);
+        Assert.Contains($"\"profileHash\": \"{ProfileFingerprint.Default}\"", first);
+        Assert.Contains($"\"songCutWeaveLeadMs\": {BardPolicyParameters.Default.SongCutWeaveLeadMs}", first);
+        Assert.Contains($"\"burstStepSkipGraceMs\": {BardPolicyParameters.Default.BurstStepSkipGraceMs}", first);
     }
 
     [Fact]
@@ -457,9 +485,15 @@ public class BardKpiCalculatorTests
 
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             var root = document.RootElement;
-            Assert.Equal(2, root.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(4, root.GetProperty("schemaVersion").GetInt32());
             Assert.Equal("brd-kpi-v2", root.GetProperty("formulaVersion").GetString());
             Assert.Equal(64, root.GetProperty("formulaHash").GetString()!.Length);
+            Assert.Equal(
+                ScheduleFingerprint.ProductionDefault,
+                root.GetProperty("policy").GetProperty("scheduleHash").GetString());
+            Assert.Equal(
+                ProfileFingerprint.Default,
+                root.GetProperty("policy").GetProperty("profileHash").GetString());
 
             var metrics = root.GetProperty("episodes")[0].GetProperty("metrics");
             var foundDotUptime = false;

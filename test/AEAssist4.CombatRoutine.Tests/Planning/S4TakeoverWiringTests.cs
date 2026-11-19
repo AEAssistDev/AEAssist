@@ -86,7 +86,7 @@ public sealed class S4TakeoverWiringTests(ITestOutputHelper output)
             Assert.False(owner == typeof(PlanDeadlineSearch)
                          || owner == typeof(PlanIndependentReplay)
                          || owner == typeof(BardPolicy)
-                         || owner == typeof(BardTwoLayerResolver),
+                         || owner == typeof(BardResolver),
                 $"the online path must not call {owner?.Name}.{call.Name}");
         }
 

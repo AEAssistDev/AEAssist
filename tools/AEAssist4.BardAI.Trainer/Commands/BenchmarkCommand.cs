@@ -321,7 +321,7 @@ internal static class BenchmarkCommand
             ["rows"] = rows.Select((row, index) => BenchmarkRow(row, derivations[index], recordedBasePotencies[index])).ToArray(),
             ["policy"] = new Dictionary<string, object?>
             {
-                ["model"] = options.ModelPath ?? "(embedded)",
+                ["model"] = "(none)",
                 ["durationMs"] = policyDurationMs,
                 ["totalPotency"] = Stats.Round(policy.TotalPotency, 2),
                 ["totalDamageDealt"] = Stats.Round(policy.DamageDealt, 2),

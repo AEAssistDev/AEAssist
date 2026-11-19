@@ -450,36 +450,60 @@ public sealed class PlanConstraintSet
         return false;
     }
     public bool IsProhibited(long atMs, int actionId, PlanActionKind kind, PlanTargetId targetId)
+        => TryFindProhibition(atMs, actionId, kind, targetId, out _);
+
+    /// <summary>
+    /// 与 <see cref="IsProhibited"/> **同一条判据**，但把挡住它的那一条约束交出来。
+    ///
+    /// <para>
+    /// 存在的理由是归因：候选被挡住时，决策面需要说出"是哪一族挡的"（玩家禁用名单 / 时间轴门 /
+    /// 复活 DoT 门 / 外部系统），而只回一个 bool 时这条信息只能靠猜。两份实现会分叉，
+    /// 所以 <see cref="IsProhibited"/> 直接转调这里，判据只有一处。
+    /// </para>
+    /// <para>
+    /// 顺序与 <see cref="IsProhibited"/> 一致：按集合里的存储顺序取**第一条**命中的硬禁令。
+    /// </para>
+    /// </summary>
+    /// <param name="atMs">判定时刻。</param>
+    /// <param name="actionId">动作 id（0 表示"没指定"）。</param>
+    /// <param name="kind">动作种类。</param>
+    /// <param name="targetId">目标身份。</param>
+    /// <param name="prohibition">挡住它的那条约束；没有时为 <c>default</c>。</param>
+    public bool TryFindProhibition(
+        long atMs,
+        int actionId,
+        PlanActionKind kind,
+        PlanTargetId targetId,
+        out PlanConstraint prohibition)
     {
         for (var index = 0; index < Count; index++)
         {
             var constraint = _constraints[index];
             if (!constraint.IsHard || _overridden[index] || !constraint.AppliesAt(atMs))
                 continue;
-            switch (constraint.Kind)
+
+            var prohibited = constraint.Kind switch
             {
-                case PlanConstraintKind.ActionLock:
-                    // 连等待都不许。
-                    return true;
-                case PlanConstraintKind.WindowBan:
-                    // 只禁动作，等待是唯一被放行的选择。
-                    if (kind != PlanActionKind.Wait)
-                        return true;
-                    break;
-                case PlanConstraintKind.CategoryBan when kind != PlanActionKind.Wait
-                    && constraint.Subject == (int)kind:
-                    return true;
-                case PlanConstraintKind.ActionBan when kind != PlanActionKind.Wait
-                    && actionId != 0 && constraint.Subject == actionId:
-                    return true;
-                case PlanConstraintKind.TargetBan when kind != PlanActionKind.Wait
-                    && !targetId.IsNone && constraint.Subject == targetId.LifecycleOrdinal:
-                    return true;
-                default:
-                    break;
-            }
+                // 连等待都不许。
+                PlanConstraintKind.ActionLock => true,
+                // 只禁动作，等待是唯一被放行的选择。
+                PlanConstraintKind.WindowBan => kind != PlanActionKind.Wait,
+                PlanConstraintKind.CategoryBan => kind != PlanActionKind.Wait && constraint.Subject == (int)kind,
+                PlanConstraintKind.ActionBan => kind != PlanActionKind.Wait
+                    && actionId != 0 && constraint.Subject == actionId,
+                PlanConstraintKind.TargetBan => kind != PlanActionKind.Wait
+                    && !targetId.IsNone && constraint.Subject == targetId.LifecycleOrdinal,
+                _ => false,
+            };
+
+            if (!prohibited)
+                continue;
+
+            prohibition = constraint;
+            return true;
         }
 
+        prohibition = default;
         return false;
     }
 

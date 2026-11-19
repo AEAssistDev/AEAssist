@@ -1,20 +1,25 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
+using AEAssist.ACR.BardAI.Policy;
+using AEAssist4.Simulation;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// KPI 报告的确定性 JSON（契约 <c>docs/contracts/brd-kpi-v1.md</c>「JSON 形状」）：
-/// <c>{ schemaVersion: 2, formulaVersion: "brd-kpi-v1", formulaHash, tag, episodes: [...] }</c>，字段名 camelCase。
+/// <c>{ schemaVersion: 4, formulaVersion: "brd-kpi-v2", formulaHash, tag, policy, episodes: [...] }</c>，字段名 camelCase。
 /// 不含墙钟、路径、随机数或 GUID；同一份报告列表重复调用逐位相同。
 /// 字段以契约示例为骨架：窗口行额外带 <c>opening</c>（开场豁免的可追溯性），
 /// 未测清单额外列"没有独立指标行"的变体 / 兜底原因。显示层的取整不写进 JSON。
-/// <c>schemaVersion = 2</c> 起顶层带 <c>formulaHash</c>（参考侧与线上侧比对的就是它）。
+/// <c>schemaVersion = 2</c> 起顶层带 <c>formulaHash</c>（参考侧与线上侧比对的就是它）；
+/// <c>schemaVersion = 3</c> 起再带 <c>policy</c>（排班指纹与两个容差，见 <see cref="ScheduleFingerprint"/>）；
+/// <c>schemaVersion = 4</c> 起 <c>policy</c> 再带 <see cref="ProfileFingerprint"/>（队伍剖面）。
 /// </summary>
 public static class BardKpiJson
 {
-    /// <summary>落盘 schema 版本；加 <c>formulaHash</c> 时从 1 升到 2。</summary>
-    public const int SchemaVersion = 2;
+    /// <summary>落盘 schema 版本；加 <c>formulaHash</c> 时从 1 升到 2，加 <c>policy</c> 时从 2 升到 3，加剖面指纹时从 3 升到 4。</summary>
+    public const int SchemaVersion = 4;
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -52,6 +57,7 @@ public static class BardKpiJson
             FormulaVersion = BardKpiCalculator.FormulaVersion,
             FormulaHash = formulaHash,
             Tag = tag ?? string.Empty,
+            Policy = PolicyDto.Production,
             Episodes = episodes,
         };
         return JsonSerializer.Serialize(root, Options);
@@ -86,7 +92,33 @@ public static class BardKpiJson
 
         public string Tag { get; init; } = string.Empty;
 
+        // 排班面：本报告读数背后的那份排班与两个容差。参考侧与线上侧比读数前先比这一段。
+        public PolicyDto Policy { get; init; } = new();
+
         public IReadOnlyList<EpisodeDto> Episodes { get; init; } = [];
+    }
+
+    /// <summary>
+    /// 尺子面（<c>policy</c> 块）：排班指纹与两个容差取自 <see cref="ScheduleFingerprint"/>，
+    /// 队伍剖面指纹取自 <see cref="ProfileFingerprint"/>；两个容差单列便于对差。
+    /// </summary>
+    private sealed class PolicyDto
+    {
+        public static PolicyDto Production { get; } = new()
+        {
+            ScheduleHash = ScheduleFingerprint.ProductionDefault,
+            ProfileHash = ProfileFingerprint.Default,
+            SongCutWeaveLeadMs = BardPolicyParameters.Default.SongCutWeaveLeadMs,
+            BurstStepSkipGraceMs = BardPolicyParameters.Default.BurstStepSkipGraceMs,
+        };
+
+        public string ScheduleHash { get; init; } = string.Empty;
+
+        public string ProfileHash { get; init; } = string.Empty;
+
+        public long SongCutWeaveLeadMs { get; init; }
+
+        public long BurstStepSkipGraceMs { get; init; }
     }
 
     private sealed class EpisodeDto

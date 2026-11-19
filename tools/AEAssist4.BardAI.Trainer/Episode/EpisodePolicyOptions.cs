@@ -13,9 +13,8 @@ namespace AEAssist4.BardAI.Trainer;
 /// 由 <see cref="BardEpisodeRunner"/> 自己消费。
 ///
 /// <para>
-/// 这里只剩决策开关：歌轴、位策略模型、起手期望与 AoE 覆盖半径。束搜索的深度/束宽/oGCD 每槽/GCD
-/// 分支/开窗时机/强制开窗/候选先验都不在训练器里——两层的选择由 L1 的即时收益与 L2 的十位 Directive 决定，
-/// 没有可以调的搜索宽度。
+/// 这里只剩决策开关：歌轴、起手期望与 AoE 覆盖半径。位策略模型已随两层架构一起删除，
+/// 策略以 <c>IPolicyProvider</c> 从宿主侧注入，训练器不再装载任何模型文件。
 /// </para>
 /// </summary>
 internal static class EpisodePolicyOptions
@@ -25,18 +24,15 @@ internal static class EpisodePolicyOptions
     /// <see cref="EpisodeOptions"/> 里（训练器不碰设置同步），保持包内默认。
     /// </summary>
     /// <param name="episode">推演参数。</param>
-    /// <param name="net">位策略模型；null = 包内嵌入的那一份。</param>
     public static BardPolicyOptions ToPolicyOptions(
-        this EpisodeOptions episode,
-        DirectiveNet? net = null) => new()
+        this EpisodeOptions episode) => new()
     {
         SongPlan = episode.SongPlan,
-        Net = net,
         // `--single-target` 评测：覆盖圆半径归零，覆盖数恒为 1；距离/可选中性/射程不动。
         AoeCoverageRadiusYalms = SingleTargetScope.Enabled ? 0f : BardStateProjector.DefaultAoeCoverageRadiusYalms,
         // 起手期望：从 plan key 推出"双团辅落在第几拍"。口径是**期望不是序列**，
         // 所以这里只搬拍数——`OpenerPlanKey` 仍会交给 `PolicyRotationHost` 去驱动固定序列（离线对照），
-        // 两条路各自独立：序列存在时由 plan 的步骤占位，不存在时由期望门压住团辅直到目标拍。
+        // 两条路各自独立：序列存在时由 plan 的步骤占位，不存在时由起手读出器压住团辅直到目标拍。
         // 显式给了 `TargetBurstGcd` 就用它（训练器搜的就是这一维），否则从 plan key 推。
         OpenerTargetBurstGcd = episode.TargetBurstGcd > 0
             ? episode.TargetBurstGcd
@@ -44,4 +40,3 @@ internal static class EpisodePolicyOptions
         OpenerUsePotion = episode.OpenerUsePotion,
     };
 }
-

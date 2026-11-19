@@ -10,7 +10,7 @@
 
 | 产物 | 路径 | 进 git | 用途 |
 |---|---|---|---|
-| 门槛 JSON（工作副本） | `artifacts/reports/kpi/thresholds-<version>.json`（`--out`） | 否 | 本次生成的证据，gitignored |
+| 门槛 JSON（工作副本） | `artifacts/reports/kpi/thresholds-<version>.json`（`--out`） | 否 | 当次生成的证据，gitignored |
 | 门槛 JSON（镜像） | `config/thresholds-<version>.json`（`--config-out`） | 是 | A7 的 CI 只读；与工作副本**逐字节相同** |
 
 两份文件由同一次调用写同一段文本，所以字节相同不靠事后拷贝。`<version>` 只来自 `--version`（例如 `7.5`），不读墙钟、不猜游戏版本。
