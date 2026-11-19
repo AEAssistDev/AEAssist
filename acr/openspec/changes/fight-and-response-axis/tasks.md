@@ -4,19 +4,21 @@
 
 ## R1 应对轴契约（不碰运行时）
 
-- [ ] R1.1 `src/AEAssist4.CombatRoutine.Contracts/Timeline/BardResponse.cs`：`sealed class BardResponse` + 嵌套值类型（`BardResponseBurstWindow`、`BardResponseSongStep`、`BardResponseBurstHeadStep`、`BardResponseApexHold`、`BardResponseParameters`、`BardResponseSolver`），全部只读属性，构造时复制列表。
-- [ ] R1.2 `BardResponseReader`：严格解析 JSON；`schemaVersion != 1` 报错、未知字段报错、`burstWindows` 越界或重叠报错、`scheduleHash` 必填。
-- [ ] R1.3 `BardResponseHash.Of(TimelineSchedule)`：对 `id + schedule 段` 的规范化 JSON 取 SHA-256 前 16 字节的十六进制，供求解器写入与运行时比对。
-- [ ] R1.4 测试：`BardResponseReaderTests` 五条（好文件、版本错、未知字段、窗口越界、缺哈希）；`BardResponseHashTests` 一条（改长度则哈希变、改顺序不变）。
-- [ ] **做完标志**：`dotnet test acr/AEAssist4.CombatRoutine.Fidelity --filter BardResponse` 全绿；`SchedulePlan` 一行未改。
+- [x] R1.1 `src/AEAssist4.CombatRoutine.Contracts/Timeline/BardResponse.cs`：`sealed class BardResponse` + 值类型 `BardResponseWindow`、`BardResponseSongStep`、`BardResponseBurstHeadStep`、`BardResponseApexHold`、`BardResponseDotBlackout`、`BardResponseParameters`、`BardResponseSolver`，全部只读属性，构造时复制列表。（提交 `e77cd65c`）
+- [x] R1.2 `BardResponseReader`：严格解析 JSON；`schemaVersion != 1` 报错、未知字段报错、窗口越界/重叠/乱序报错、`scheduleHash` 必填、歌名闭集。（`BardResponseReader.cs`）
+- [x] R1.3 `BardResponseHash.Of(TimelineSchedule)`：规范化文本 + SHA-256 前 8 字节（16 字符十六进制）。**只覆盖 `schedule` 段、不含副本 id**——运行时拿到的快照里没有 id，内容相同就该用同一份应对轴，id 只做文件索引。
+- [x] R1.4 测试：`test/AEAssist4.CombatRoutine.Tests/Contracts/BardResponseTests.cs` 七条（好文件解析、未知字段、版本错、窗口重叠、窗口越界、缺哈希、哈希随内容变）；契约面基线 `ContractsSurface.txt` 已重生成（+104 行，纯加法）。
+- [x] **做完标志**：`BardResponseTests` 7/7、`ContractsSurface` 3/3 全绿；`SchedulePlan` 一行未改。
 
 ## R2 运行时接线（行为逐位不变）
 
-- [ ] R2.1 `acr/src/AEAssist.ACR.BardAI/Policy/BardResponseStore.cs`：按 `fightId` 索引，`TryGet(TimelineSchedule, out BardResponse, out BardResponseMissReason)`；`MissReason` = `NoFile / HashMismatch / ParseError`。
-- [ ] R2.2 `BardAiRotationEntry.RefreshTimeline` 走 store：命中则 `ToSchedulePlan(response)`，未命中 `SchedulePlan.Default`；`NoFile` 打信息级、`HashMismatch` 打警告级，各只打一次。
-- [ ] R2.3 训练器 `RoutineHost` / `ScenarioConstants` 的 `SchedulePlan` 来源改成同一个 store 的接口，缺省仍是 `Default`。
-- [ ] R2.4 测试：`ResponseStoreWiringTests` 三条（命中用应对轴、缺文件退回 Default 且行为与旧版逐位相同、哈希不匹配拒绝并告警）。
-- [ ] **做完标志**：三轴 `eval scenario` 结果与 `artifacts/reports/scenario/after-p21.json` 逐位相同（因为此时还没有任何应对轴文件）。
+- [x] R2.1 `acr/src/AEAssist.ACR.BardAI/Policy/BardResponseStore.cs`：按**副本轴内容哈希**索引（不是 id），`TryResolve(TimelineSchedule?, out BardResponse?, out BardResponseMiss)`；`BardResponseMiss` = `None / NoSchedule / NoResponse / HashMismatch / Duplicate`；`FromDirectory` 读 `*.json`，坏文件不抛、记进 `errors`（一份写坏的应对轴不该让包起不来）。
+- [x] R2.1b `acr/src/AEAssist.ACR.BardAI/Policy/BardResponseMapper.cs`：kebab 动作名闭集 → `SchedulePlan` + `BardPolicyParameters`；任一项翻译不了就整份失败（半份应对轴会让歌轴与窗头错位）。不翻译爆发窗口（窗口是 `BardTimeline` 的输入，留给 R5）。
+- [x] R2.1c 测试 `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/BardResponseStoreTests.cs` 六条：按内容命中/改一个窗口即 `HashMismatch`、`NoSchedule`/`NoResponse` 各自原因、同哈希两份互相作废、**应对轴翻出来的排班与 `SchedulePlan.Default` 逐项相同**、未知动作名整份失败、目录加载跳过坏文件并记账。
+- [ ] R2.2 `BardAiRotationEntry.RefreshTimeline` 走 store：命中则 `policy.ReplaceSchedule(...)`，未命中保持出厂；`NoResponse` 信息级、`HashMismatch` 警告级，各只打一次。**阻塞点**：生产侧应对轴目录还没有权威来源（包内路径约定未定），且 R5 之前窗口仍在副本轴上，此时接线只会让"排班来自文件、窗口来自时间轴"两份来源并存。
+- [ ] R2.3 训练器 `RoutineHost` / `ScenarioConstants` 的 `SchedulePlan` 来源改成同一个 store 接口，缺省 `Default`；这是 R3/R4 求解与验证要用的一条路径，先于 R2.2 做。
+- [ ] R2.5 行为不变核验：接入空 store 后三轴 `eval scenario` 与 `artifacts/reports/scenario/after-p21.json` 逐位相同。
+- [ ] **做完标志**：R2.5 逐位相同 + `HashMismatch` 有一条端到端测试。
 
 ## R3 求解器：窗口落位
 

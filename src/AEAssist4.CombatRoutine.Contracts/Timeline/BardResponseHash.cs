@@ -20,15 +20,16 @@ namespace AEAssist4.CombatRoutine.Contracts;
 public static class BardResponseHash
 {
     /// <summary>算一份副本轴的哈希（十六进制小写，16 字符）。</summary>
-    /// <param name="fightId">副本轴 id。</param>
     /// <param name="schedule">副本轴本体。</param>
-    public static string Of(string fightId, TimelineSchedule schedule)
+    /// <remarks>
+    /// 只覆盖 `schedule` 段，不含副本 id：运行时拿到的就是这份快照（`ICombatTimeline.Current` 里没有 id），
+    /// 内容相同就该用同一份应对轴；id 只做文件索引与人读。
+    /// </remarks>
+    public static string Of(TimelineSchedule schedule)
     {
-        ArgumentNullException.ThrowIfNull(fightId);
         ArgumentNullException.ThrowIfNull(schedule);
 
         var builder = new StringBuilder(512);
-        builder.Append("id=").Append(fightId).Append('\n');
         builder.Append("length=").Append(schedule.LengthMs.ToString(CultureInfo.InvariantCulture)).Append('\n');
 
         foreach (var segment in schedule.Segments)

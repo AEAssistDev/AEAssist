@@ -95,9 +95,9 @@ public sealed class BardResponseTests
     public void TheHashTracksTheWholeScheduleAndNotJustItsLength()
     {
         var baseline = Schedule();
-        var hash = BardResponseHash.Of("lindwurm", baseline);
+        var hash = BardResponseHash.Of(baseline);
 
-        Assert.Equal(hash, BardResponseHash.Of("lindwurm", Schedule()));
+        Assert.Equal(hash, BardResponseHash.Of(Schedule()));
         Assert.Equal(16, hash.Length);
 
         var movedSegment = new TimelineSchedule(
@@ -106,8 +106,15 @@ public sealed class BardResponseTests
             [],
             [],
             []);
-        Assert.NotEqual(hash, BardResponseHash.Of("lindwurm", movedSegment));
-        Assert.NotEqual(hash, BardResponseHash.Of("m1s", baseline));
+        Assert.NotEqual(hash, BardResponseHash.Of(movedSegment));
+
+        var longerFight = new TimelineSchedule(
+            384_100,
+            [new TimelineSegment(120_000, 126_000, TimelineWindowFlags.Untargetable)],
+            [new TimelineDotBlacklistEntry(4532)],
+            [new TimelineTarget("boss", 4321, TimelineTargetRole.Focus, 0, null, [])],
+            [new TimelineBurstWindow(5200, 25100, TimelineBurstMode.Allowed)]);
+        Assert.NotEqual(hash, BardResponseHash.Of(longerFight));
     }
 
     private static TimelineSchedule Schedule() => new(
