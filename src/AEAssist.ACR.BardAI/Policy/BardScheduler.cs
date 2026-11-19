@@ -240,6 +240,10 @@ public sealed class BardScheduler
     /// 或者猛者冷却短于门槛（下一发绝峰箭的爆裂箭正好能压进新窗）。两条都不成立就立刻兑现——
     /// 这条规则只描述"什么时候值得等"，不描述"该打什么"，所以它落在排班面而不是候选域或价格里。
     /// </para>
+    /// <para>
+    /// 窗头当拍织不进去时，等待会把兑现点推过可用尾部：排班项可以为这种情况给出更窄的备用门槛，
+    /// 逐项回落（没给备用值的门槛保持原值）。
+    /// </para>
     /// </summary>
     /// <param name="ragingRemainingMs">猛者剩余毫秒；0 = 没开。</param>
     /// <param name="ragingCooldownMs">猛者冷却剩余毫秒；0 = 已就绪。</param>
@@ -250,7 +254,17 @@ public sealed class BardScheduler
         if (_plan.ApexHold is not { } rule || destination.IsEmpty)
             return 0;
 
-        if (ragingRemainingMs < rule.RagingRemainingAtLeastMs && ragingCooldownMs >= rule.RagingCooldownBelowMs)
+        // 窗头当拍织不进去时，宽出来的暂缓会把兑现点推过可用尾部：有备用门槛就用备用门槛
+        // （逐项回落，未给备用值的门槛保持原样）。
+        var remainingThreshold = rule.RagingRemainingAtLeastMs;
+        var cooldownThreshold = rule.RagingCooldownBelowMs;
+        if (_burstHeadDefer == 1)
+        {
+            remainingThreshold = rule.RagingRemainingAtLeastMsWhenHeadUnweavable ?? remainingThreshold;
+            cooldownThreshold = rule.RagingCooldownBelowMsWhenHeadUnweavable ?? cooldownThreshold;
+        }
+
+        if (ragingRemainingMs < remainingThreshold && ragingCooldownMs >= cooldownThreshold)
             return 0;
 
         if (!BardActions.TryFindByCanonicalId(rule.ActionId, out var action))
@@ -366,8 +380,16 @@ public sealed class BardScheduler
 
     // 到期时刻 = 窗头 + (排班偏移 + 本圈整体退让) 个 GCD 槽。退让只在"有时间轴窗、且窗头当拍
     // 容量报零"时发生；无时间轴与读不到容量的路径照排班原偏移走。
+    // 窗头当拍织不进去时，排班项可以给出一个**退让前**的备用槽位：它与退让叠加后落在同一拍，
+    // 不会像 +2 槽那样被再推成 +3 槽而溢出窗尾。
     private long DueAt(in BurstHeadStep item) =>
-        _burstAnchorMs + ((item.GcdOffset + _burstHeadDefer) * GeneratedFacts.GcdSlotMs);
+        _burstAnchorMs + ((OffsetOf(item) + _burstHeadDefer) * GeneratedFacts.GcdSlotMs);
+
+    // 本圈该用排班项的哪个槽位：窗头不可织入且有备用槽位时用备用槽位，否则用原槽位。
+    private int OffsetOf(in BurstHeadStep item) =>
+        _burstHeadDefer == 1 && item.GcdOffsetWhenHeadUnweavable is { } unweavable
+            ? unweavable
+            : item.GcdOffset;
 
     // 排班表里这一件是第几项（按动作 id 找第一项；爆发包里的动作不重复）。
     private int IndexOfStep(uint actionId)
@@ -421,8 +443,9 @@ public sealed class BardScheduler
     /// <para>
     /// **① 排班把首件放在窗头当拍**（<c>BurstHead[0].GcdOffset == 0</c>，表按偏移升序）：只有这种排班
     /// 才声称"第一件就在窗头落地"。首件本来就在 +1 及以后的排班没有这个主张，再往后推只会白丢覆盖，
-    /// 所以这条规则对它们不生效——这也是旧偏移（1/2/2/3）与新偏移（0/1/1/2）能在同一份代码里
-    /// 用配对工具对照的原因：旧偏移那侧压根不触发本规则。
+    /// 所以这条规则只对首件在窗头当拍的排班生效。退让发生时，排班项可以用
+    /// <see cref="BurstHeadStep.GcdOffsetWhenHeadUnweavable"/> 给出退让前就该用的槽位，
+    /// 让叠加后的落点与可织入窗口一致（见 <see cref="OffsetOf"/>）。
     /// </para>
     /// <para>
     /// **② 窗头这一拍织不进去**：先得有窗（<see cref="PlannerState.BurstWindowKnown"/>，无时间轴时
@@ -430,11 +453,12 @@ public sealed class BardScheduler
     /// （<see cref="PlannerState.WeaveCapacityKnown"/> 为真且
     /// <see cref="PlannerState.WeaveSlotsAvailable"/> 为零）。
     /// 窗头落在 GCD 的第二个织入点上时（lindwurm 1 210 ms = GCD 起点 + 1 200），此刻至少有一格，
-    /// 第一件当场落地（实测首件滞后 0 ms）；窗头落在 GCD 尾部时（m1s/m2s 都是 2 010 ms，
-    /// 该 GCD 只剩 500 ms，`fit = 0`），压在窗头的那一件**根本交不出去**，只能等下一个织入点，
+    /// 第一件当场落地（实测首件滞后 0 ms）；窗头落在 GCD 尾部时（m2s 2 000 ms，该 GCD 只剩 500 ms，
+    /// `fit = 0`），压在窗头的那一件**根本交不出去**，只能等下一个织入点，
     /// 于是"前移一槽"并不改变首件相对窗头的滞后（实测两边都是 1 100 ms），收益归零；
     /// 更糟的是整块 20 000 ms 的 buff 窗被一起提前，窗尾不再覆盖到（m2s 第一窗 base 猛者窗
     /// `[5 610,25 610)` 压住轴窗结束，cand `[3 110,23 110)` 尾巴空出 2 500 ms）。
+    /// m1s 的窗头是 1 400 ms（`fit = 1`，还织得进去），不触发这条规则。
     /// </para>
     /// <para>
     /// 读不到容量（时间轴缺席、夹具、离线标签）按"不拦"处理：那正是

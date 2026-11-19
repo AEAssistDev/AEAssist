@@ -58,6 +58,8 @@ internal static class PolicySnapshot
                 writer.WriteStartObject();
                 writer.WriteNumber("action", step.ActionId);
                 writer.WriteNumber("gcdOffset", step.GcdOffset);
+                if (step.GcdOffsetWhenHeadUnweavable is { } unweavableOffset)
+                    writer.WriteNumber("gcdOffsetWhenHeadUnweavable", unweavableOffset);
                 writer.WriteEndObject();
             }
 
@@ -68,6 +70,10 @@ internal static class PolicySnapshot
                 writer.WriteNumber("action", apex.ActionId);
                 writer.WriteNumber("ragingRemainingAtLeastMs", apex.RagingRemainingAtLeastMs);
                 writer.WriteNumber("ragingCooldownBelowMs", apex.RagingCooldownBelowMs);
+                if (apex.RagingRemainingAtLeastMsWhenHeadUnweavable is { } unweavableRemaining)
+                    writer.WriteNumber("ragingRemainingAtLeastMsWhenHeadUnweavable", unweavableRemaining);
+                if (apex.RagingCooldownBelowMsWhenHeadUnweavable is { } unweavableCooldown)
+                    writer.WriteNumber("ragingCooldownBelowMsWhenHeadUnweavable", unweavableCooldown);
                 writer.WriteEndObject();
             }
             else
@@ -178,7 +184,10 @@ internal static class PolicySnapshot
         {
             bursts.Add(new BurstHeadStep(
                 RequireUInt32(item, "action", path),
-                (int)RequireNonNegative(RequireInt64(item, "gcdOffset", path), "gcdOffset", path)));
+                (int)RequireNonNegative(RequireInt64(item, "gcdOffset", path), "gcdOffset", path),
+                OptionalInt64(item, "gcdOffsetWhenHeadUnweavable") is { } unweavableOffset
+                    ? (int)RequireNonNegative(unweavableOffset, "gcdOffsetWhenHeadUnweavable", path)
+                    : null));
         }
 
         var heldHead = new List<BurstHeadHoldStep>();
@@ -202,7 +211,9 @@ internal static class PolicySnapshot
             apex = new ApexHoldStep(
                 RequireUInt32(apexElement, "action", path),
                 RequireInt64(apexElement, "ragingRemainingAtLeastMs", path),
-                RequireInt64(apexElement, "ragingCooldownBelowMs", path));
+                RequireInt64(apexElement, "ragingCooldownBelowMs", path),
+                OptionalInt64(apexElement, "ragingRemainingAtLeastMsWhenHeadUnweavable"),
+                OptionalInt64(apexElement, "ragingCooldownBelowMsWhenHeadUnweavable"));
         }
 
         var parameters = BardPolicyParameters.Default;

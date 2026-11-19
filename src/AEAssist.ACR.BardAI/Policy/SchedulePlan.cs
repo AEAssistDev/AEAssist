@@ -25,6 +25,13 @@ public sealed record SchedulePlan
     /// 是一个 GCD 槽位，晚一拍就越界（实测 lindwurm 3 800 / m1s 5 700）。四件一起挪，
     /// 相对间隔不变，所以上一轮的"光辉等猛者"保序仍然成立。
     /// </para>
+    /// <para>
+    /// 槽位可以按窗头是否织得进去分叉（<see cref="BurstHeadStep.GcdOffsetWhenHeadUnweavable"/> 与
+    /// <see cref="ApexHoldStep.RagingRemainingAtLeastMsWhenHeadUnweavable"/>）：这是排班能力，
+    /// 出厂排班不启用。把双团辅压到第 3 拍（3 槽 + 不可织入时 1 槽）在事件驱动尺子上三集整场为
+    /// +0.124%，但同一候选完全不带条件时是 +0.785% 且每集都更好；条件本身也被 m4s2 单目标窗口
+    /// 否证（未条件化 +0.015%，无损）。绝峰箭暂缓加宽到 16 s / 20 s 的三集整场为负（lindwurm −0.474%）。
+    /// </para>
     ///
     /// <para>
     /// 切点写的是**提前量**：43 秒 = 45 − 2，34 秒 = 45 − 11。三首唱满 120 秒，
@@ -39,9 +46,8 @@ public sealed record SchedulePlan
             new SongAxisStep(114, 2_000),
             new SongAxisStep(116, 11_000)
         ],
-        // 窗头四件按"窗头当拍能就地织进去"给出（0/1/1/2）。窗头落在 GCD 尾部、当拍织不进去时，
-        // `BardScheduler` 会把这一组整体退一个槽再排（变回 1/2/2/3）——那个偏移才是收益为零的场次该用的，
-        // 判据与实测见 `BardScheduler.HeadAnchoredBurstIsUnweavable`。
+        // 窗头四件按"窗头当拍就地落地"给出（0/1/1/2）。备用槽位不启用：条件化在事件驱动尺子上
+        // 不如不条件化（见 summary），默认保持与退让前同一条落点。
         BurstHead =
         [
             new BurstHeadStep(101, 0),
@@ -49,6 +55,8 @@ public sealed record SchedulePlan
             new BurstHeadStep(25785, 1),
             new BurstHeadStep(107, 2)
         ],
+        // 绝峰箭暂缓保持 8 s / 12 s：条件化的备用门槛是可用能力，但"窗头可织入时加宽到 16 s / 20 s"
+        // 在事件驱动尺子上三集合计为负（G2：lindwurm −0.474%），故默认不启用。
         ApexHold = new ApexHoldStep(16_496, 8_000, 12_000),
         // DoT 续期那一发押在窗头未交齐时，快照会早于团辅落地：扣到窗头四件都交出再续。
         BurstHeadHold = [new BurstHeadHoldStep(3_560)]
@@ -108,8 +116,14 @@ public readonly record struct SongAxisStep(uint ActionId, long CutLeadMs);
 /// 偏移写成 GCD 序号而不是毫秒：窗头由时间轴（或歌轴周期起点）给出，序号让同一份排班
 /// 在任何 GCD 速度下都落在同一拍。
 /// </para>
+/// <para>
+/// <see cref="GcdOffsetWhenHeadUnweavable"/> 是**窗头当拍织不进去**时的备用槽位（null = 不区分，
+/// 与只有 <see cref="GcdOffset"/> 时完全一致）。条件由已经存在的窗头退让判定给出
+/// （`BardScheduler.HeadAnchoredBurstIsUnweavable`），这里只回答"条件为真时用哪个槽位"。
+/// 备用槽位与窗头退让叠加，所以它写的是**退让前**的槽位：`(备用槽位 + 1)` 才是最终落点。
+/// </para>
 /// </summary>
-public readonly record struct BurstHeadStep(uint ActionId, int GcdOffset);
+public readonly record struct BurstHeadStep(uint ActionId, int GcdOffset, int? GcdOffsetWhenHeadUnweavable = null);
 
 /// <summary>
 /// 绝峰箭的暂缓条件：猛者剩余至少多少毫秒、或猛者冷却短于多少毫秒时，先不兑现绝峰箭。
@@ -118,8 +132,18 @@ public readonly record struct BurstHeadStep(uint ActionId, int GcdOffset);
 /// 两个门槛都写成**时间**而不是"第几拍"：它们要能跨 GCD 速度与歌曲相位不变，
 /// 而"还有多久窗关"与"还有多久窗开"本来就是这一段唯一稳定的事实。
 /// </para>
+/// <para>
+/// 两个 <c>WhenHeadUnweavable</c> 是**窗头当拍织不进去**时的备用门槛（null = 该门槛不区分）：
+/// 备用门槛与窗头退让叠加，条件同样来自窗头退让判定，不新增投影事实。出厂排班不启用这一档
+/// （三集整场为负，见 <see cref="SchedulePlan.Default"/>）。
+/// </para>
 /// </summary>
-public readonly record struct ApexHoldStep(uint ActionId, long RagingRemainingAtLeastMs, long RagingCooldownBelowMs);
+public readonly record struct ApexHoldStep(
+    uint ActionId,
+    long RagingRemainingAtLeastMs,
+    long RagingCooldownBelowMs,
+    long? RagingRemainingAtLeastMsWhenHeadUnweavable = null,
+    long? RagingCooldownBelowMsWhenHeadUnweavable = null);
 
 /// <summary>
 /// 窗头扣留的一件：动作 id。条件只有"窗头有没有交齐"，所以这里不带门槛数值。
