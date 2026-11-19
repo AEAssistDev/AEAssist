@@ -11,6 +11,8 @@ ACR 包的半边仓库根。自己的解决方案 `AEAssist.ACR.sln`、自己的
 | `src/AEAssist.ACR.BardAI` | 默认诗人包：候选由约束集生成 + `IPolicyProvider`（默认 `GreedyPolicy`）；策略数据在 `Policy/SchedulePlan` 与 `BardPolicyParameters` |
 | `src/AEAssist.ACR.MachinistAI` | 1–100 级 PvE 机工士包：单体与群攻手写循环 |
 | `src/AEAssist4.CombatRoutine.Ai` | 通用规划内核 `Planning/`（纯值）；随包发布，不引用宿主 |
+| `src/AEAssist4.JobPack.Bard` | 诗人职业内容：动作表、量谱模型、规则表、事实（`Generated/Facts.g.cs`）、`WORLD` 行职业段；程序集 `BardAI.jobpack` |
+| `src/AEAssist4.JobPack.Machinist` | 机工职业内容，手写事实；程序集 `MachinistAI.jobpack` |
 | `test/AEAssist4.CombatRoutine.AcrTests` | 诗人/机工场景、Planning、生命周期、UI 接线与 ACR 文档网 |
 | `test/AEAssist4.CombatRoutine.Fidelity` | 事件级保真度、数据管道门禁、Codegen smoke、ACR 边界测试 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 发布门禁的每帧分配基准 |
@@ -24,9 +26,10 @@ ACR 包的半边仓库根。自己的解决方案 `AEAssist.ACR.sln`、自己的
 
 ## 引用与输出
 
-- 包（BardAI、MachinistAI）对宿主 DLL 一律 `Private=false`：运行期由宿主提供同一份 `Contracts` / `JobFacts` / `ImGuiEx`；规划内核与包同目录。
+- 包（BardAI、MachinistAI）对宿主 DLL 一律 `Private=false`：运行期由宿主提供同一份 `Contracts` / `JobPack.Contracts` / `ImGuiEx`；规划内核与入口包同目录。
+- 职业内容包（`AEAssist4.JobPack.*`）只 `Private=false` 引用宿主的 `Contracts` 与 `JobPack.Contracts`，由各自的入口包 `Private=false` 引用；事实（`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs`）住在包内，宿主不再有事实工程。
 - ACR 的可执行工程（Trainer、Fidelity、Benchmarks、AcrTests、Timeline.Validator）把宿主 DLL 复制进自己的输出目录（默认 `Private=true`），否则独立跑不起来。
-- 包输出落点是宿主仓根的 `Output/ACR/<文件夹名>/<文件夹名>.dll`：`Output/ACR/BardAI/BardAI.dll`、`Output/ACR/MachinistAI/MachinistAI.dll`（宿主按文件夹名 + 同名 dll 找入口，两者必须一致）；工具输出在 `Output/Tools/`。
+- 包输出落点是宿主仓根的 `Output/ACR/<文件夹名>/<文件夹名>.dll`：`Output/ACR/BardAI/BardAI.dll`、`Output/ACR/MachinistAI/MachinistAI.dll`（宿主按文件夹名 + 同名 dll 找入口，两者必须一致）；职业内容是同目录的 `<文件夹名>.jobpack.dll`（`Output/ACR/BardAI/BardAI.jobpack.dll`），`JobPackCatalog` 按这个文件名装载；工具输出在 `Output/Tools/`。
 - 宿主夹具（`Profiles/`、`Schedules/`）从 `host-fixtures/` 读，不读宿主源码目录；仓库根以 `AEAssist.ACR.sln` 为标记（`Host/RepositoryRoot.cs`）。
 
 ## 验证

@@ -47,8 +47,11 @@ public sealed class AgentsTypeInventoryTests
     private const string SourceRoot = "src";
 
     /// <summary>扫描面自检：自带文档的目录数低于这个数就是目录结构变了，不是"全都合格"。
-    /// P2-c 把 `src/AEAssist4.CombatRoutine.JobFacts/`（连同它的 `AGENTS.md`）搬进职业包，8 → 7。</summary>
-    private const int MinimumDocumentedDirectories = 7;
+    /// P2-c 把 `src/AEAssist4.CombatRoutine.JobFacts/`（连同它的 `AGENTS.md`）搬进职业包，8 → 7；
+    /// P3 新增 `src/AEAssist4.JobPack.Contracts/` 的 `AGENTS.md` 后回到 8——扫描面只覆盖 `src/`，
+    /// 两个职业包在 `acr/src/` 下，不在这条网里，所以阈值就是 8 而不是最初的 10 以上。降阈值是欠债，
+    /// 补了目录就要把数字跟着抬回来；数字对不上时该做的是补 `AGENTS.md`，不是调小它。</summary>
+    private const int MinimumDocumentedDirectories = 8;
 
     // 顶层类型声明的头。锚在 `^`（第 0 列）是这条判据的全部机关：嵌套类型必然缩进。
     //

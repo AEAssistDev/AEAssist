@@ -2,7 +2,7 @@
 
 契约程序集有没有漏出委托、宿主每帧管线与线程、生命周期、UI 与文档网。诗人/机工场景与 Planner 内核门禁已迁到 `acr/test/AEAssist4.CombatRoutine.AcrTests`；两边共用 `test/AEAssist4.HostTestKit` 的公开夹具。
 
-ProjectReference：Contracts、Core、JobFacts、ImGuiEx、HostTestKit、Simulator、Simulation。宿主源码一律走 `HostTestKit` 公开面，本工程不再靠 Core 的 `InternalsVisibleTo`。
+ProjectReference：Contracts、Core、ImGuiEx、HostTestKit、Simulator、Simulation。宿主源码一律走 `HostTestKit` 公开面，本工程不再靠 Core 的 `InternalsVisibleTo`；职业包 ABI 经 Simulation 与 Core 的引用间接可见，本工程不直接引 `acr/`。
 
 ## 目录（直属子目录）
 
@@ -30,7 +30,7 @@ ProjectReference：Contracts、Core、JobFacts、ImGuiEx、HostTestKit、Simulat
 4. `--no-build` 有两个输出目录（`bin/x64/Release/`、`bin/Release/`）：加 `-p:Platform=x64`，否则读到上一份 DLL。
 5. "作者能读到的事实"两侧都落测试：Contracts 侧钉读不到（`null`/`false`），Core 侧钉真实判决。
 6. Snapshot 测试源必须报不支持的分区，不虚构宿主事实（`TryCopy*` false 且 `count = 0`）；字段取值照原样发布，不把内容上界写成判定。
-7. **跨半边界**：本工程不引用 `acr/` 的任何工程；`JobFactsBoundaryTests` 钉 Core/Simulation 引用 `JobFacts` 而非规划内核、`AEAssist4.sln` 不含 ACR 包。
+7. **跨半边界**：本工程不引用 `acr/` 的任何工程；`JobFactsBoundaryTests` 钉 `AEAssist4.sln` 不含 ACR 包、Core 与 Simulation 的 csproj 不含已删除的 `JobFacts` 工程、`acr/` 下没有对宿主源码工程的引用。
 
 ## 坑
 

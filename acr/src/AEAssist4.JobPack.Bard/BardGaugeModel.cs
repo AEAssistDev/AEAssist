@@ -492,7 +492,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
     /// </list>
     ///
     /// <para>
-    /// 为什么第二条不能塞进静态版：静态版被 `SimulatedGaugeRegistry.TryReadField` 用来对着
+    /// 为什么第二条不能塞进静态版：静态版被 `JobGaugeModel.TryReadField`（世界与条件判定都经它）用来对着
     /// "这一发落下之前的那份载荷"判条件（例如"有诗心才能打完美音调"）。那种判定必须只认载荷，
     /// 否则"未来某一刻才成立的条件"会被当前模型的私有计时器污染。所以静态版对这四个新 id
     /// 一律返回 false（读不到 ≠ 等于 0），私有状态只在实例这条路上出来。
@@ -531,7 +531,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
     /// <summary>
     /// 从一个指定的诗人槽位里读字段。静态版：条件判定要对着"这一发落下之前"那份载荷判，
     /// 它不该为此去改任何模型的当前状态——把载荷当参数收进来，就完全没有"谁改了谁"的问题
-    ///（世界侧的读法见 `SimulatedGaugeRegistry.TryReadField`）。
+    ///（世界侧的读法见 `IJobWorld.TryReadGaugeField`）。
     /// <para>
     /// 只回答载荷里有的字段。 Army's Muse / Army's Ethos 的层数与剩余不在 `BardGauge` 里，
     /// 这里对那四个 id 返回 false（走实例路径才有）；把私有计时器读进条件判定会让

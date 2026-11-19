@@ -51,7 +51,7 @@
 ## 约定
 
 1. 包不读文件、不读时钟、不持有 frame；评测只用回调期帧。
-2. `BardJobFacts` 为职业事实唯一源。
+2. `BardJobFacts`（在 `src/AEAssist4.JobPack.Bard/`）为职业事实唯一源。
 3. 一起改：`BardAction` 序号（append-only）与驱动它的动作事实表。
 4. 设置读错抛 `SettingAccessException`；控件与热键必须在两份 loc 中都有文案。
 5. 命名空间按层：`AEAssist.ACR.BardAI.{Runtime,Policy,Valuation,Decision,Diagnostics}`；职业共用规划在 `AEAssist.ACR.BardAI.Bard`。

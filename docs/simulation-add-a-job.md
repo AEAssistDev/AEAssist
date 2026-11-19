@@ -1,101 +1,156 @@
-# 给模拟器加一个新职业
+# 给一个新职业加职业包
 
-模拟战斗世界（`test/AEAssist4.Simulation/`）不认识任何职业：诗人那套量谱知识全部在
-`BardGaugeModel.cs` 里，世界只通过 `JobGaugeModel` 这个抽象跟它打交道。这份文档是"加一个新职业要动哪些文件"
-的操作清单。
+模拟战斗世界（`test/AEAssist4.Simulation/`）不认识任何职业：动作表、量谱规则、量谱模型、时间口径全在职业包里，
+世界只通过 `IJobWorld` / `JobGaugeModel` 这两个抽象跟职业内容打交道。这份文档是"加一个职业要动哪些文件"的操作清单；
+ABI 的逐成员语义与失败降级见 [contracts/job-pack-v1.md](contracts/job-pack-v1.md)。
 
-先读 `test/AEAssist4.Simulation/AGENTS.md` 的"职业接缝"一节——那里写了世界里还允许存在哪些职业痕迹、
-以及哪两条结构不许破坏。
+先读 `test/AEAssist4.Simulation/AGENTS.md` 的"职业接缝"一节——那里写了世界里还允许存在哪些职业痕迹、以及哪两条结构不许破坏。
 
 ## 0. 先确认你要的是哪一种"加职业"
 
 | 你想要的 | 要做的事 | 动契约吗 |
 |---|---|---|
-| **只是让模拟器能举着某个职业的量谱跑**（它有槽位、但不改它的字段） | 什么都不用做。`SetGauge` 会把它原样存下来（`SimulatedCombatWorld.Gauge.cs` 的 `_unmanagedGauge`），帧照发 | 不需要 |
-| **让某个职业的动作能改它的量谱、条件能读它的字段** | 走下面第 1–5 步 | 不需要（21 个槽位已经在契约里） |
-| **游戏加了新职业、契约里还没有它的槽位** | 先按 `src/AEAssist4.CombatRoutine.Contracts/AGENTS.md` 第 18 条给 `JobGaugePayload` 加**具名 `init` 槽位**，再走第 1–5 步 | **需要**（注意 `CombatFrame` 只剩 48 字节预算，见 `ContractsAbiPhaseOneTests.cs:24`） |
+| **只是让世界举着某个职业的量谱跑**（它有槽位、不改它的字段） | 包已经在了就什么都不用做：`SetGauge` 会把它原样存下来，帧照发 | 不需要 |
+| **让这个职业的动作能改量谱、条件能读它的字段** | 走下面第 1–7 步，写一个职业包 | 不需要（21 个槽位已在契约里） |
+| **游戏加了新职业、契约里还没有它的量谱种类** | 先给 `JobGaugeKind` 与 `JobGaugePayload` 加槽位，再走第 1–7 步 | **需要**（`CombatFrame` 的字节预算见 `test/AEAssist4.CombatRoutine.Tests/Contracts/ContractsAbiPhaseOneTests.cs:24`） |
 
-下面按"第二种"写——那是加职业的常规工作量。
+下面按第二种写——那是加职业的常规工作量。
 
-## 1. 写那个职业的量谱模型
+## 1. 新建包工程
 
-新建 `test/AEAssist4.Simulation/<Job>GaugeModel.cs`，照 `BardGaugeModel.cs` 的形状写一份：
+放在 ACR 半边（职业内容是 ACR 的，不是宿主的）：
 
-必须实现的五个成员（`JobGaugeModel.cs` 里定义的抽象）：
+```text
+acr/src/AEAssist4.JobPack.<Job>/
+    AEAssist4.JobPack.<Job>.csproj
+    <Job>JobPack.cs            IJobPack 的实现
+    <Job>JobWorld.cs           IJobWorld 的实现
+    <Job>JobClient.cs          IJobClient 的实现
+    <Job>ActionTable.cs        动作表（世界数据）
+    <Job>GaugeModel.cs         量谱模型（可变量谱状态）
+    <Job>ProbeTracker.cs       WORLD 行的职业段
+```
 
-| 成员 | 回答什么 | 诗人的例子 |
-|---|---|---|
-| `Kind` | 这个模型管哪个职业 | `JobGaugeKind.Bard` |
-| `SetPayload(in JobGaugePayload)` | 从载荷里剥出本职业的槽位 | `_gauge = payload.Bard` |
-| `GetPayload()` | 把本职业的量谱包回"恰好一个槽位非空"的载荷 | `new(JobGaugeKind.Bard, PayloadSchemaVersion, _gauge)` |
-| `Apply(in SimulatedGaugeEffect)` | 照着效果改量谱（`Set` / `Add`），**并在这里钳位** | 设歌／加灵魂之声／加诗心；钳 100／4 |
-| `TryReadField(field, out value)` | 读一个字段；读不到返回 `false` | 活动歌／灵魂之声／诗心／歌剩余 |
+csproj 里两条属性决定宿主认不认得出它：`AssemblyName` 必须是 `<包目录名>.jobpack`、
+`OutputPath` 必须落到 `$(AcrOutputDir)<包目录名>\`（照 `acr/src/AEAssist4.JobPack.Bard/AEAssist4.JobPack.Bard.csproj:11` 与 `:12`）。
 
-按需覆盖两个：
+引用只有三条，都在 `ProjectReference` 上：`AEAssist4.CombatRoutine.Contracts`、`AEAssist4.JobPack.Contracts`（两条都 `Private="false"`，
+运行期由宿主提供同一份类型身份）与 `AEAssist4.Analyzers`（`OutputItemType="Analyzer"`，让 AEAS 诊断在包上也生效）。
+**不要**引用 Core、不要引用 `test/AEAssist4.Simulation`：宿主与模拟器都不许引用 `acr/`，反过来也一样。
 
-- `TimeScope`：量谱里有**会到期的字段**就报 `GaugeTimeScope.Timers`，同时实现 `AdvanceTime(deltaMs, procScript)`（诗人是歌计时 + 每 3 秒判定）。
-- 静态的 `TryReadFieldOf(槽位, field, out value)`：**如果要支持"按一份指定载荷读字段"**（条件判定要用，
-  见 `SimulatedGaugeRegistry.TryReadField`）。诗人把它实现成静态版，于是"读"完全不碰任何模型实例。
+## 2. 实现 `IJobWorld`
 
-三条硬要求（写错了会有很深的坑）：
+契约在 `src/AEAssist4.JobPack.Contracts/IJobWorld.cs:7`，逐成员语义见 [contracts/job-pack-v1.md](contracts/job-pack-v1.md)。
 
-1. **读数不许窄化**：字段读出来统一是 `int`（`byte` / `long` 在这里转安全），阈值也是 `int`。把超出 int 范围的
-   读数窄化会读成负数，条件判反。
-2. **钳位写在这里，不写在世界里**。上界按**那个职业的官方职业技能表**写（诗人的灵魂之声 0..100、Army's Paeon
-   的诗心上限 4）——那是内容知识，**别照抄别的职业的数**。宿主发布器只查结构、字段读数一律照原样发布
-   （`CombatFramePublisher.RejectGauge`），所以钳错的后果不是"帧被丢掉"，而是"推演里出现真机上不可能出现的
-   读数"；反向的危害同样真实：照抄了一个编错的上界，真机上必然出现的样本在世界里就永远造不出来。
-3. **空槽位静默跳过**：量谱不在时不抛、也不编一个出来（与"这个动作在这个环境下没有量谱后果"同义）。
-
-## 2. 给它的字段起身份
-
-在 `SimulatedGaugeField.cs` 加字段：`SimulatedGaugeFieldId` 枚举加成员，`SimulatedGaugeField` 加一个静态
-属性（`Id` + 显示名）。显示名会出现在动作失败的提示里（`Describe` 渲染"量谱 灵魂之声 不低于 20"这种句子）。
-
-字段是**身份与显示名**，不是形状：它只回答"是哪个字段"，"怎么从载荷里读出来"在第 1 步的模型里。
-
-## 3. 注册它
-
-`SimulatedGaugeRegistry.cs` 两处：
-
-- `CreateFor(JobGaugeKind.X)` 加一个分支 → 那个职业的模型。**每次调用都新建**一份：世界在 `SetGauge`
-  时调它，之后 `Apply` / `AdvanceTime` 改的就是这一份。未注册的职业回 `null`，世界按"空量谱"当中转站。
-- `CreateDefault()` 加一条分支 → 那个职业的"开工量谱"（如果没有初值，让它回 `SetPayload` 一个空载荷）。
-
-**不许返回共用实例**：共用实例会被多个世界互相改对方的量谱，症状是"单跑绿、全量跑红"；两条隔离断言在
-`SimulatedGaugeEffectTests`。
-
-## 4. 声明它的动作与累积规则
-
-在 `SimulatedActionSpec.cs` 里加那个职业的一份技能表与累积规则表（照 `BardDefaults` / `BardGaugeRules` 的形状）。
-
-- **动作的效果用通用工厂说**：`SimulatedGaugeEffect.Set(字段, 值, 时长)` / `SimulatedGaugeEffect.Add(字段, 增量)`。
-  诗人那三个具名写法（`BardGaugeEffects`）是可选的糖，也可以给新职业写一组。
-- **条件用字段说**：`SimulatedSkillCondition.GaugeAtLeast(字段, 阈值)` / `GaugeEquals` / `GaugeNotEquals` /
-  `OwnsStatus(id)`。诗人那两条具名写法（`SongActive()` / `ActiveSongIs(song)`）同样是糖。
-- **不要给世界加词汇**：如果确实需要一个新**操作种类**（不是新字段），才动
-  `SimulatedGaugeEffectKind` 与世界里对应的转发；那种情况同时在 `AGENTS.md` 的"职业接缝"一节补一行说明。
-
-## 5. 场景与驱动（模拟器那一侧，不属于世界）
-
-- `test/AEAssist4.Simulator/DalamudMock/BardScenarioController.cs`：当前只有诗人场景。加新职业时照它的形状
-  加一个控制器（或把场景枚举按职业拆一层），场景只做 setup，不持有会随战斗变化的状态。
-- `test/AEAssist4.Simulator/CombatRunCheck.cs`：`--combat-run` 读的是世界上那三个诗人标量
-  （`ActiveSong` / `SoulVoice` / `Repertoire`）与一套**诗人专属的计数基线**。换职业跑时要换读数与基线，
-  并重新实测那组下界（AI 诗人跑道当前读数是 GCD 49 / oGCD 43 / 动作种 19 / 合计 92；阈值在 `CombatRunCheck.Verify`，它们是跑道的数，不是世界的性质）。
-
-## 6. 验收：怎么知道真的接上了
-
-| 判据 | 怎么验 |
+| 成员 | 一句话 |
 |---|---|
-| 世界代码没被改动 | `git status test/AEAssist4.Simulation/SimulatedCombatWorld*.cs` 应该是空的——**这一条是这份清单的核心**：接缝开对了，加职业不该碰世界 |
-| 零分配没破 | `dotnet test test/AEAssist4.CombatRoutine.Tests -p:Platform=x64 --filter SteadyStatePublishingDoesNotAllocate`（要求精确 0 字节） |
-| 确定性没破 | 同上的 `TheSameLongScriptProducesTheSameFramesAndReadings`（1200 步逐帧全等） |
-| 量谱真在动 | 写一条按 `<Job>GaugeModel` 形状的用例：铺一份量谱 → 提交一个改量谱的动作 → 断言字段读数按声明变了 |
-| 契约没被顶破 | `dotnet test test/AEAssist4.CombatRoutine.Tests -p:Platform=x64 --filter ContractsAbiPhaseOne`（`CombatFrame` 的 1280 字节上限） |
-| 全量 | `dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64`，以及 `--bard-smoke`（诗人场景仍要全绿） |
+| `Actions` / `ActionsForLevel` | 完整动作表 / 按等级过滤后的动作表 |
+| `Potion` | 这个职业吃哪瓶爆发药，没有就 `null` |
+| `Timing` | GCD 毫秒与复唱组、DoT 节拍、默认动画锁 |
+| `GaugeRules` / `DamageModifiers` / `RateModifiers` | 量谱累积规则 / 增伤 / 速率修正 |
+| `PotencyScalings` / `LinearPotencyScalings` / `HitScalings` | 威力按条件改写 / 按属性线性缩放 / 命中段数 |
+| `CreateGaugeModel` | 造一份**新的**可变量谱模型（每个世界一份） |
+| `TryReadGaugeField` | 按字段身份读一份载荷里的读数（宿主钳位诊断会用） |
+| `TryGetActionId` | 目录 key → 游戏动作 id（`--combat-run` 用） |
 
-## 7. 一份实物参考
+三条硬要求：
 
-`BardGaugeModel.cs` 本身就是这份清单的实物：槽位读写、效果、钳位、计时、字段、初值六件事在这一个文件里，
-世界那一侧只剩四个转发与三个兼容读数。照它抄，别照世界抄。
+1. **不许返回共用实例**：`CreateGaugeModel` 每次调用都要新建。共用实例会被多个世界互相改对方的量谱，
+   症状是"单跑绿、全量跑红"；隔离断言在 `acr/test/AEAssist4.CombatRoutine.AcrTests/World/SimulatedGaugeEffectTests.cs`。
+2. **`Timing` 是唯一的职业时间口径**：世界在 setup 时按玩家职业取一次（`test/AEAssist4.Simulation/SimulatedCombatWorld.Timing.cs:24`），
+   之后复唱就绪、DoT 节拍、附加 GCD 校验都读它。不要在世界里再写一份。
+3. **世界数据不带行为**：这张表只描述"这个动作有什么效果"，不写"什么时候该放它"——选招是 ACR 包的事。
+
+## 3. 实现 `IJobClient`
+
+契约在 `src/AEAssist4.JobPack.Contracts/IJobClient.cs:7`，这是真机侧：
+
+- `TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload)`：从一个 `IJobGaugeSource` 的 21 个 typed 原始读数里
+  选槽位、算派生值，拼成载荷。返回 `false` 表示"这一帧读不出量谱"，宿主会落到非包兜底。
+- `GaugeBounds`：字段名 → 合理上界。**钳位的上界按官方职业技能表写**（诗人的灵魂之声 0..100、Army's Paeon 的诗心上限 4）——
+  那是内容知识，别照抄别的职业的数。宿主的钳位诊断只记一条 `GaugeAnomaly` 字段名，不拦帧，所以钳错的后果是
+  "推演里出现真机上不可能出现的读数"，而不是"帧被丢掉"。
+- `CreateProbeTracker`：每个探针一份的跨帧状态。
+- `TryReadTimelineField`：时间轴 `jobGauge` 条件要的字段读数。字段名与 `IJobWorld.TryReadGaugeField` 同口径。
+- `StatsDebugFields`：统计面板要展示的字段。
+
+包只看契约形状，不碰 Dalamud、不读内存：`IJobGaugeSource` 的宿主实现是 `IMemApiJobGauge`
+（`src/AEAssist4/Framework/MemApiInterface/IMemApiJobGauge.cs:14`）。
+
+## 4. 实现 `IJobPack`
+
+`src/AEAssist4.JobPack.Contracts/JobPackContracts.cs:7` 六个成员：`Id`、`Job`、`GaugeKind`、`FactsHash`、`World`、`Client`。
+`Job` 与 `GaugeKind` 是注册表的两个键；`FactsHash` 是事实内容的指纹。包实例是单例，**不许有可变字段**——
+跨帧状态只能放 `JobGaugeModel` 或 `IJobProbeTracker`。
+
+`WORLD` 行的职业段由 tracker 写，格式层是契约里的 `JobProbeLines`（`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:14`）：
+拿 `JobProbeLines.Begin(...)` 起行，再用它的 `Field` / `AppendGauge` / `AppendSongProc` 这些方法拼 token。
+**不要自己拼字符串**：token 表是 `docs/world-probe.md` 里那张，也是训练器与外部脚本的输入格式。
+
+## 5. 事实从哪来
+
+职业事实（动作 id、状态 id、量谱字段表）只有一份来源：
+
+| 职业 | 事实来源 | 写入方式 |
+|---|---|---|
+| 诗人 | `acr/config/` 下的数据经训练器导出成 `facts.json`，再生成代码 | `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json` 后 `dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate`（默认输出 `acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`，见 `tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:12`） |
+| 机工 | 手写常量 + 自己算哈希 | `acr/src/AEAssist4.JobPack.Machinist/MachinistJobFacts.cs`，哈希由 `MachinistJobFacts.ComputeFactsHash()`（`MachinistJobFacts.cs:175`）算 |
+
+生成物里的 `GeneratedFacts.FactsHash`（`acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs:34`）直接喂给 `IJobPack.FactsHash`。
+`--verify` 做逐字节校验，发布门禁里跑的就是它（`artifacts/gate-run.ps1:154`）：生成物与 `facts.json` 不一致就红。
+事实的字段与生成规则见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md)。
+
+## 6. 注册入口
+
+**不需要写注册代码**。宿主启动时扫 ACR 根目录的每个直接子目录，找 `<目录名>.jobpack.dll`（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs:22` 的后缀），
+把里面的 `IJobPack` 实现实例化并注册（`JobPackCatalog.cs:34`）；插件启动时调用一次（`src/AEAssist4/CoreEntry.cs:47`），
+每次 `ReloadAll` 成功后重扫一次。
+
+所以"装不上"只有三种原因，各有自己的告警：
+
+| 现象 | 告警 |
+|---|---|
+| 文件名不对（`BardAI.dll`、`jobpack.dll`） | 没有告警：宿主找不到那个文件名，这个目录被静默跳过 |
+| dll 里没有 `IJobPack` 实现 | `loaded but declares no IJobPack implementation (contract identity mismatch?)` |
+| dll 加载或构造抛异常 | `Failed to load job pack <path>: <类型>: <消息>` |
+
+## 7. 测试要补什么
+
+| 面 | 补什么 | 位置 |
+|---|---|---|
+| 世界对账 | 用包的动作表铺一个世界，跑一段脚本，断言威力/命中/量谱读数 | `acr/test/AEAssist4.CombatRoutine.AcrTests/World/` |
+| 探针行 | 触发一次动作，断言 `WORLD` 行里有本职业的 token | 同上（照 `SimulatedGaugeRuleTests` 的形状） |
+| 时间轴字段 | 一条 `jobGauge` 条件读到本职业字段；读不到时判 `Unknown` | `acr/test/AEAssist4.CombatRoutine.AcrTests/` |
+| 量谱映射 | 真机读数 → 载荷的槽位与派生值 | 宿主 `test/AEAssist4.CombatRoutine.Tests/Contracts/JobGaugeMappingTests.cs` |
+| 事实哈希 | `IJobPack.FactsHash` 等于自己事实算出来的值 | `acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs:110` |
+| 世界不变量 | 两个世界的量谱互不影响 | `acr/test/AEAssist4.CombatRoutine.AcrTests/World/SimulatedGaugeEffectTests.cs` |
+
+宿主的合成包 `test/AEAssist4.HostTestKit/TestJobPack.cs:12` 是最小实现的参考：它还钉着"宿主机制测试不许依赖真实职业"。
+
+## 8. 验证
+
+```powershell
+dotnet build AEAssist4.sln -c Debug -p:Platform=x64
+dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
+dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Debug -p:Platform=x64
+dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64
+dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run
+```
+
+`--ai-run` 那一行是诗人跑道的读数；换了职业包之后它必须还是那一行——它不是"世界性质"，是门禁的基线。
+ACR 侧的发布门禁见 `acr/docs/combat-routine-release-baseline.md`。
+
+## 9. 世界侧仍然成立的四条
+
+包的形状变了，世界的机制没变：
+
+- 世界是**唯一持有可变战斗状态**的地方；时间由虚拟时钟推进，帧按 `ICombatFrameSnapshotSource` 回填。
+- 量谱模型每个世界一份，`Clone` 在 fork 时用；世界不缓存包里的实例。
+- 复唱组、GCD 毫秒、DoT 节拍都从 `IJobWorld.Timing` 来（`test/AEAssist4.Simulation/SimulatedCombatWorld.Timing.cs:24`），
+  盘的默认值是职业中立的那一份，不是诗人的那一份。
+- 钳位在包里，世界只负责"按字段读"（`test/AEAssist4.Simulation/SimulatedCombatWorld.Gauge.cs:92`）。
+
+## 10. 一份实物参考
+
+`acr/src/AEAssist4.JobPack.Bard/` 是这份清单的实物：动作表、量谱规则、量谱模型、探针行、事实生成物、`IJobPack` 的六个成员
+在一个目录里。`acr/src/AEAssist4.JobPack.Machinist/` 是手写事实的对照。照它们抄，别照世界抄。

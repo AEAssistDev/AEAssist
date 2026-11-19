@@ -87,6 +87,9 @@ public sealed partial class SimulatedCombatWorld
     {
         _sourceLost = false;
         _player = SimulatedPlayer.Default;
+        // 时间口径跟着玩家职业走：在此之前 `_player` 已经是默认玩家，所以这一行读到的是诗人包的那份
+        // （没装包时是中立默认）。下面的 `_gcdDurationMs`/`_nextExclusiveRecastGroup` 都读 `_timing`。
+        ResolveJobTiming();
         _currentTarget = new CurrentTargetSnapshot(DefaultTargetObjectId);
         ResetGaugeModel(CreateDefaultGaugeModel());
         _encounter = DefaultEncounter;
@@ -157,11 +160,11 @@ public sealed partial class SimulatedCombatWorld
         PostResurrectionPotency = 0;
         PostResurrectionGcds = 0;
         // 这两个也是声明，跟着一起回到默认值（场景要改就在 Reset 之后的 setup 里改）。
-        _gcdDurationMs = DefaultGcdDurationMs;
+        _gcdDurationMs = (long)_timing.GcdRecastMs;
         _gcdDurationOverrideMs = null;
         _dotSpeedMultiplier = 1.0;
         _potionItemId = 0;
-        _nextExclusiveRecastGroup = SimulatedActionTiming.GcdRecastGroup + 1;
+        _nextExclusiveRecastGroup = (ushort)(_timing.GcdRecastGroup + 1);
         _animationLockMs = 0f;
         _castingActionId = 0;
         _castRemainingMs = 0;
@@ -180,7 +183,12 @@ public sealed partial class SimulatedCombatWorld
         // 报成"刚刚用掉了一个"。
     }
 
-    public void SetPlayer(SimulatedPlayer player) => _player = player;
+    /// <summary>换玩家（职业、等级、属性一起换）。时间口径跟着职业走，所以同时重取一次包的口径。</summary>
+    public void SetPlayer(SimulatedPlayer player)
+    {
+        _player = player;
+        ResolveJobTiming();
+    }
 
     /// <summary>设置玩家等级。等级是世界的既有字段（`SimulatedPlayer.Level`），不新增平行的等级字段——
     /// 否则帧、`IMemApiClient` 与 `IsUnlocked` 会各读一份，那正是这个环境要避免的"同一批事实两个答案"。</summary>
@@ -457,7 +465,7 @@ public sealed partial class SimulatedCombatWorld
         // 开场的读数会停留在 2500 而之后的读数变成 2415——同一个量两个答案。
         _gcdDurationMs = skillSpeed is { } value
             ? (long)SimulatedActionTiming.GcdMsForSkillSpeed(value)
-            : DefaultGcdDurationMs;
+            : (long)_timing.GcdRecastMs;
         // 速度对 DoT 的强度是另一条（镜像）公式：1162 → 1.034。直伤不吃它。
         _dotSpeedMultiplier = skillSpeed is { } dotSpeed
             ? SimulatedCombatStats.DotSpeedMultiplier(dotSpeed)

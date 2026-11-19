@@ -25,14 +25,14 @@ public sealed partial class SimulatedCombatWorld
         if (spec.ActionId == 0)
             throw new ArgumentOutOfRangeException(nameof(spec), "动作规格的 ActionId 不能是 0");
         if (spec.UsesAdditionalGlobalCooldown && (spec.Kind != SimulatedActionKind.Gcd
-            || spec.RecastGroup is null or SimulatedActionTiming.GcdRecastGroup))
+            || spec.RecastGroup is null || spec.RecastGroup == _timing.GcdRecastGroup))
             throw new ArgumentException("附加 GCD 需要战技声明自己的独立复唱组", nameof(spec));
 
-        // 速度只影响"仍使用 2500ms 基准"的 GCD；显式声明了别的复唱值的规格（测试/特殊动作）不动。
+        // 速度只影响"仍使用职业包声明的 GCD 复唱基准"的 GCD；显式声明了别的复唱值的规格（测试/特殊动作）不动。
         // 必须在 Declare 之前 SetSkillSpeed，声明之后改速度不会回头改已经进表的行。
         if (spec.Kind == SimulatedActionKind.Gcd && !spec.UsesAdditionalGlobalCooldown
             && _skillSpeed is { } skillSpeed
-            && spec.RecastMs == SimulatedActionTiming.GcdRecastMs)
+            && spec.RecastMs == _timing.GcdRecastMs)
         {
             spec = spec with { RecastMs = SimulatedActionTiming.GcdMsForSkillSpeed(skillSpeed) };
         }

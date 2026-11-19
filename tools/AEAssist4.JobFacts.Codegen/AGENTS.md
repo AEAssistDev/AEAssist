@@ -1,6 +1,8 @@
 # AEAssist4.JobFacts.Codegen — 构建期生成
 
-把 `facts.json` 生成宿主 `JobFacts` 的 `Facts.g.cs` 并核对哈希的构建期工具。**只认 JSON schema，不引用业务程序集**；schema 变了它该编译失败。`net10.0`、`Platforms=x64`、无 ProjectReference（JSON 走 BCL 的 `System.Text.Json`）、输出 `Output/Tools/JobFacts.Codegen/`。
+把 `facts.json` 生成为诗人职业包的 `Generated/Facts.g.cs` 并核对哈希的构建期工具。**只认 JSON schema，不引用业务程序集**；schema 变了它该编译失败。`net10.0`、`Platforms=x64`、无 ProjectReference（JSON 走 BCL 的 `System.Text.Json`）、输出 `Output/Tools/JobFacts.Codegen/`。
+
+写入目标是 ACR 半边的 `acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`：工具留在宿主侧（它只需要 BCL），产物归职业包。
 
 ## 目录
 
@@ -18,11 +20,11 @@
 ## 命令与退出码
 
 ```powershell
-dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
-dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
+dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
+dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
 ```
 
-- 默认输入 `artifacts/codegen/facts.json`、默认输出 `src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs`。
+- 默认输入 `artifacts/codegen/facts.json`、默认输出 `acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`。
 - 输入不存在 → `nothing to verify`，0；生成物缺失/手改 → 1；未知/重复开关 → 2。
 
 ## 输入
@@ -35,11 +37,11 @@ CI 里 `Codegen verify` 的位置与命令只以 `docs/combat-routine-release-ba
 
 ```powershell
 dotnet build tools/AEAssist4.JobFacts.Codegen
-dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
+dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
 dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~CodegenVerifyTests"
 ```
 
 ## 不做什么
 
-- 不换表：`SimulatedActionSpecs.BardDefaults` 仍是手写源。
+- 不换表：`BardActionTable.BardDefaults`（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:95`）仍是手写源，生成物只是同一份数据的机读投影。
 - 不读世界、不读 `artifacts/` 里的大序列 / 事件：输入只有 JSON。

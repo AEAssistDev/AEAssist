@@ -21,6 +21,11 @@ public static class JobPackCatalog
     // 职业包的固定文件名后缀：`<目录名>` + 它。入口程序集叫 `<目录名>.dll`，不会撞上。
     private const string Suffix = ".jobpack.dll";
 
+    // 上一次装载留下的"文件戳 + 程序集实例"。只用来回答一个问题：文件换了、但运行期给回来的还是
+    // 同一个程序集实例吗？是的话说明新字节没进来（同一个 ALC 里同一身份只装一次），必须让用户知道。
+    private static readonly Dictionary<string, (DateTime Stamp, long Length, Assembly Assembly)> Loaded = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object Gate = new();
+
     /// <summary>
     /// 扫描 <paramref name="acrRoot"/> 的直接子目录，把每个 `<目录名>.jobpack.dll` 里的 `IJobPack` 注册进
     /// `JobPackRegistry`。<paramref name="warn"/> 收到的是给用户看的告警（目录缺失、单个包加载失败），
@@ -48,6 +53,7 @@ public static class JobPackCatalog
             try
             {
                 var assembly = LoadPack(candidate);
+                WarnIfLoadServedStaleBytes(candidate, assembly, warn);
                 var found = 0;
                 foreach (var type in assembly.GetTypes())
                 {
@@ -73,6 +79,46 @@ public static class JobPackCatalog
         }
 
         return registered;
+    }
+
+    /// <summary>
+    /// 重新扫一遍 <paramref name="acrRoot"/> 并注册（热重载用）。扫描规则与
+    /// <see cref="RegisterFromDirectory"/> 完全同一份，这里只把"这是第二遍"的意图写进名字。
+    ///
+    /// 为什么需要单独一个入口：包 dll（`*.jobpack.dll`）与入口 dll（`&lt;目录名&gt;.dll`）是两条装载链，
+    /// `RotationManager.ReloadAll` 只换入口那一条。入口换了新版本、包还是旧的那份时，两边的事实哈希与
+    /// 量谱字段名会对不上，症状是"重载成功了但量谱/诊断行按旧契约解析"。
+    ///
+    /// 不需要先清表：`JobPackRegistry.Register` 是 last-wins，同 `JobId` 的旧包会被新包原地覆盖；
+    /// 先清表反而会留出一段"这个职业没有包"的空窗，那期间发布的帧会按无量谱处理。
+    ///
+    /// **它换不掉已经装过的字节**：同一个 `AssemblyLoadContext` 里同一程序集身份只装一次，第二次
+    /// `LoadFromStream` 返回的是已加载的那个实例（实测同一实例，不抛）。所以重扫能处理的是
+    /// "包目录增删、程序集身份变了（版本号改了）"，换不掉"同名同版本原地重编"。后一种情况会走
+    /// `WarnIfLoadServedStaleBytes` 留一条告警，不静默。
+    /// </summary>
+    public static int Refresh(string acrRoot, Action<string>? warn = null) => RegisterFromDirectory(acrRoot, warn);
+
+    // 文件戳变了、但 ALC 给回来的还是上一次那个程序集实例：说明新字节没进来。
+    // 不在这里抛、也不拦注册（旧包仍然比没有包好），只把"重启才生效"说清楚——静默换成旧字节
+    // 正是这一层最难查的故障：重载看起来成功了，量谱字段却按旧契约解析。
+    private static void WarnIfLoadServedStaleBytes(string path, Assembly assembly, Action<string>? warn)
+    {
+        var info = new FileInfo(path);
+        var current = (info.LastWriteTimeUtc, info.Length);
+        lock (Gate)
+        {
+            if (Loaded.TryGetValue(path, out var previous))
+            {
+                var changed = previous.Stamp != current.LastWriteTimeUtc || previous.Length != current.Length;
+                if (changed && ReferenceEquals(previous.Assembly, assembly))
+                {
+                    warn?.Invoke($"[JobPack] {path} changed on disk but {assembly.GetName().Name} is already loaded in this session; restart to pick up the new bytes");
+                }
+            }
+
+            Loaded[path] = (current.LastWriteTimeUtc, current.Length, assembly);
+        }
     }
 
     // 装载必须发生在 `IJobPack` 所在的 ALC 里，不能写死 `AssemblyLoadContext.Default`：

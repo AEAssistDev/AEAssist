@@ -111,10 +111,10 @@ public sealed partial class SimulatedCombatWorld
     // 不是 `RemainingMs / 3000`。与 `AdvanceStatuses` 同口径：正好落在到期边界的那一跳算（`remaining < offset` 才跳过）。
     private int DotTicksLeft(long remainingMs)
     {
-        var toFirstTick = DotTickIntervalMs - _dotTickPhaseMs;
+        var toFirstTick = _dotTickIntervalMs - _dotTickPhaseMs;
         if (remainingMs < toFirstTick)
             return 0;
-        return (int)((remainingMs - toFirstTick) / DotTickIntervalMs) + 1;
+        return (int)((remainingMs - toFirstTick) / _dotTickIntervalMs) + 1;
     }
 
     /// <summary>

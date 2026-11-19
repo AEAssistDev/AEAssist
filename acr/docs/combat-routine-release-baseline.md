@@ -42,11 +42,11 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite
 
 ## facts 的跨半循环（拆仓时的已知点）
 
-`facts-export` 由 ACR 的 Trainer 产出 `artifacts/codegen/facts.json`，宿主的 `AEAssist4.JobFacts.Codegen` 消费它并写宿主源码 `src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs`。同一份职业事实因此横跨两半：
+`facts-export` 由 ACR 的 Trainer 产出 `artifacts/codegen/facts.json`，宿主的 `AEAssist4.JobFacts.Codegen` 消费它并写回本半边的 `acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`（默认输出，见 `tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:12`）。生成器留在宿主侧、产物在 ACR 侧，同一次门禁里要跨两半：
 
 - 本仓阶段：CI 先跑 Trainer 的 `facts-export`，再跑 `Codegen --verify`，顺序不能反。
 - 拆仓之后：`facts-export` 要么挪进宿主，要么改成「ACR 只读校验已提交的 `facts.json`」，否则两边 CI 会成环。
 
 ## 独立成仓的清单
 
-搬 `acr/` 时需要一起带走的东西：本目录的文档与图、`acr/config/` 四份数据、`acr/openspec/` 两个能力规格、`acr/Directory.Build.props`。单仓里 ACR 用 `ProjectReference` 依赖宿主；抽仓时把这批引用换成宿主编译产物（`Contracts` / `JobFacts` / `ImGuiEx` / `Simulation` / `Simulator` / `HostTestKit` 的 DLL 与夹具），以及 `Output/ACR/` 的安装落点。
+搬 `acr/` 时需要一起带走的东西：本目录的文档与图、`acr/config/` 四份数据、`acr/openspec/` 两个能力规格、`acr/Directory.Build.props`。单仓里 ACR 用 `ProjectReference` 依赖宿主；抽仓时把这批引用换成宿主编译产物（`Contracts` / `JobPack.Contracts` / `ImGuiEx` / `Simulation` / `Simulator` / `HostTestKit` 的 DLL 与夹具），以及 `Output/ACR/` 的安装落点。`JobPack.Bard` 与 `JobPack.Machinist` 两个职业包本就属于本半边，随 `acr/` 一起走。

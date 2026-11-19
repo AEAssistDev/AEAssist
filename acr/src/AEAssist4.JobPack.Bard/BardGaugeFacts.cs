@@ -115,7 +115,7 @@ public static class BardGaugeFacts
 
     // ── 时间口径 ───────────────────────────────────────────────────────────────
     //
-    // 这四个是职业时间事实，手写源就在这里（与 `SimulatedActionSpecs.BardDefaults` 同一个角色：
+    // 这四个是职业时间事实，手写源就在这里（与 `BardActionTable.BardDefaults` 同一个角色：
     // 世界的声明是上游，`facts.json` 与 `Facts.g.cs` 都是它的下游产物）。
     //
     // 为什么不能反过来读 `BardJobFacts` / `GeneratedFacts`：那两个是生成物，

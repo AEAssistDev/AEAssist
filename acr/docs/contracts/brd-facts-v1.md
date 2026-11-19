@@ -1,6 +1,8 @@
-> 回答什么问题 / 读者 / 不回答什么：回答「动作 / 状态 / 量谱事实」的**机读形状**——`facts.json` 的字段、每个字段的出处与证据等级、`factsHash` 的规范 JSON 与 SHA-256 规则，以及它与现有 `BardJobFacts` / `SimulatedActionSpec` 的差异；读者是写 B5 数据管道、生成器与重放工程的人。不回答价格、不回答门槛（见 `brd-thresholds-v1.md`）、不回答机制裁决的执行顺序（见 [mechanics.md](mechanics.md) 与 `ai-acr/evaluation.md`）。
+> 回答什么问题 / 读者 / 不回答什么：回答「动作 / 状态 / 量谱事实」的**机读形状**——`facts.json` 的字段、每个字段的出处与证据等级、`factsHash` 的规范 JSON 与 SHA-256 规则，以及它落地成包内 `BardJobFacts` / `Generated/Facts.g.cs` 之后与动作表的差异；读者是写数据管道、生成器与重放工程的人。不回答价格、不回答门槛（见 `brd-thresholds-v1.md`）、不回答机制裁决的执行顺序（见 [mechanics.md](../../../docs/contracts/mechanics.md) 与 `ai-acr/evaluation.md`）。
 
-> 状态：**B5 已落地（生成 + 对账，不换表）**。`schema = "brd-facts-v1"`、`version = 1`；`facts.json` 由 `facts-export` 生成，`Facts.g.cs` 由 Codegen 生成；`SimulatedActionSpecs.BardDefaults` 仍是手写源，整表替换留给 X3。字段名以本文件为准。
+> 状态：**B5 已落地（生成 + 对账，不换表）**。`schema = "brd-facts-v1"`、`version = 1`；`facts.json` 由 `facts-export` 生成，`Facts.g.cs` 由 Codegen 写进诗人职业包；`BardActionTable` 仍是手写的动作表，整表替换留给 X3。字段名以本文件为准。
+
+> 位置：**本文件在 ACR 半边**。它描述的事实住在 `acr/src/AEAssist4.JobPack.Bard/` 与 `acr/src/AEAssist4.JobPack.Machinist/` 两个职业包里，宿主的 `AEAssist4.CombatRoutine.JobFacts` 工程已经不存在；机读生成器仍在宿主侧（`tools/AEAssist4.JobFacts.Codegen`），所以这是一份跨两半的契约。
 
 # 产物与输入根（B5）
 
@@ -247,7 +249,7 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 
 | | `tableHash`（mechanics） | `factsHash`（本契约） |
 |---|---|---|
-| 算法 | `MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults)` | 本文第 1–4 条 |
+| 算法 | `MechanicsProfileHash.Compute(BardActionTable.BardDefaults)` | 本文第 1–4 条 |
 | 覆盖 | **只覆盖动作表**（不含 `statuses[]` / `gauge`；且未列入 `AppliedStatuses.Proc` 这类字段） | `actions` + `statuses` + `gauge`，含 `proc` / `procPermille` / 量谱效果 |
 | 数字 | 单精度位模式、枚举底层值、可空 `recastGroup` 写 -1 | 单精度位模式、**字符串原样**、可空 `recastGroup` 写 -1 |
 | 键集 / 键序 | 按 `MechanicsProfileHash` 的固定表 | 按本文件表序 |
@@ -279,7 +281,7 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 
 # 与现有代码的对账（B5 要修正 / 故意保留）
 
-| 事实 | `BardJobFacts`（`src/AEAssist4.CombatRoutine.JobFacts/BardJobFacts.cs`） | `SimulatedActionSpec`（`test/AEAssist4.Simulation/SimulatedActionSpec.cs`） | 处置 |
+| 事实 | `BardJobFacts`（`acr/src/AEAssist4.JobPack.Bard/BardJobFacts.cs`） | `SimulatedActionSpec`（`src/AEAssist4.JobPack.Contracts/SimulatedActionSpec.cs`） | 处置 |
 |---|---|---|---|
 | GCD 基础 2 500 ms | `GcdSlotMs` | `GcdRecastMs = BardJobFacts.GcdSlotMs`，另有 `GcdMsForSkillSpeed` | **故意保留**：facts 只存基础复唱；有效复唱由 C 阶段的技能速度模型算，不写成常量 |
 | 歌 45 s / 120 s recast | `SongDurationMs` / `SongCycleMs` | 三首歌用 `BardJobFacts.SongDurationMs` / `SongCycleMs` | **一致**，B5 直接搬 |
@@ -356,19 +358,19 @@ Data 与 Codegen **只读这张表**，不读 `AEAssist4.Simulation` 的枚举�
 
 ## B5 生成物与流程（不换表）
 
-`facts-export [--out=artifacts/codegen/facts.json]` 从 `SimulatedActionSpecs.BardDefaults` 只读导出；
+`facts-export [--out=artifacts/codegen/facts.json]` 从包里的动作表 `BardActionTable.BardDefaults` 只读导出（`acr/tools/AEAssist4.BardAI.Trainer/Facts/FactsExportCommand.cs:105`）；
 `--verify` 与已有 JSON 逐字节比对。Codegen：
 
 ```
-dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
-dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
+dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
+dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
 ```
 
-`Facts.g.cs` 生成 `namespace AEAssist4.CombatRoutine.JobFacts` 的 `GeneratedFacts`：11 个 const（与 `BardJobFacts`
+`--out` 的默认值就是上面那个路径（`tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:12`），所以省略 `--out` 也写进诗人包。`Facts.g.cs` 生成 `namespace AEAssist4.JobPack.Bard` 的 `GeneratedFacts`：11 个 const（与 `BardJobFacts`
 同名同值）、`FactsHash`、`Actions[]` / `Statuses[]` / `Gauge`（中性 record，不引用世界）。生成文件头写
 来源 schema/version 与 `factsHash`；`--verify` 不一致退出 1，没有输入退出 0。
 
-**X3 边界**：B5 只生成与对账，`SimulatedActionSpecs.BardDefaults` 仍是世界手写源；动作表替换不在本轮。
+**X3 边界**：B5 只生成与对账，`BardActionTable` 仍是世界手写源；动作表替换不在本轮。
 
 **B5b gauge 边界（2026-10-26 更正）**：`gauge` 仍出现在 facts JSON / `Facts.g.cs` 里，且**不进 `factsHash`**；
 但它**有消费方**——世界经 `BardJobFacts.DotDurationMs = GeneratedFacts.DotDurationMs` 读 DoT 时长

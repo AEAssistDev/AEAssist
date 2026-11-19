@@ -113,13 +113,23 @@
 | `all` / `any` | `operands`：condition 数组（不能为空） | |
 | `compare` | `fact`、`op`、`value`(int64) | `fact` 取 `SampledAtMs` / `TerritoryId` / `RuntimeSessionId` / `PlayerCurrentHp` / `PlayerMaxHp` |
 | `encounter` | `fact`、`op`、`value` | `fact` 取 `InCombat` / `CombatElapsedMs` / `CountdownRemainingMs` / `TerritoryId` / `ContentId` / `IsPvp` / `IsHighEndDuty` / `IsLevelSynced` |
-| `bardGauge` | `fact`、`op`、`value` | `fact` 取 `ActiveSong` / `SongRemainingMs` / `Repertoire` / `SoulVoice` / `CodaCount`。量谱读不到时整条判断是 `Unknown` |
+| `jobGauge` | `fact`、`op`、`value`(int64) | `fact` 是**字段名字符串**，交给当前职业包的 `IJobClient.TryReadTimelineField` 解释（`TimelineJsonReader.cs:153`、`TimelineConditionEvaluator.cs:225`）。字段名写错、包没注册、帧里没有量谱——整条判断都是 `Unknown` |
+| `bardGauge` | `fact`、`op`、`value` | **冻结的遗留别名**，只服务旧文件：`fact` 取 `ActiveSong` / `SongRemainingMs` / `Repertoire` / `SoulVoice` / `CodaCount`，求值时映射成同名字段、走 `jobGauge` 那条包路径（`TimelineJsonReader.cs:151`、`TimelineConditionEvaluator.cs:203`）。新文件一律写 `jobGauge` |
 | `action` | `actionKey`、`fact`、`op`、`value` | `actionKey` 必须是当前 rotation action catalog 里的键。`fact` 取 `Available` / `Unlocked` / `Usable` / `CooldownRemainingMs` / `Charges` / `ResolvedId` |
 | `sourceStatus` | `statusId`、`targetObjectId`，可选 `sourceObjectId`、`minimumRemainingMs` | 按"谁施加的"过滤时给 `sourceObjectId`；不写就是任意来源。 |
 | `target` | `fact`、`op`、`value`，`EntityExists` 另需 `objectId` | `fact` 取 `CurrentTargetExists` / `EntityExists` / `HostileCount` / `PartyCount`。这三条读的是帧里的小队/实体分区：已发布的帧保证采样连贯，**空集合就是"确实为空"**（按 `0` 比）——来源没采到分区时整帧不发布，时间轴那一帧什么都不求值 |
 | `event` | `eventKind`，可选 `dataId`、`objectId`、`targetObjectId`、`rejected` | 当前帧的事件批里有没有匹配的**单条**事件。批不完整且没匹配上时是 `Unknown`，不是 `False` |
 | `variable` | `name`、`op`、`value`，可选 `valueKind`（默认 `Bool`） | 读**时间轴自己的**变量，名字必须在本文件 `variables` 里声明过 |
 | `fact` | `name`、`op`、`value`，可选 `valueKind`（默认 `Bool`） | 读**当前 rotation 声明过、每帧写入的命名事实**（`Rotation.Facts`） |
+
+### `jobGauge` 的字段名由职业包解释
+
+`jobGauge.fact` 不是宿主枚举，而是一个**字符串字段名**：宿主把当前帧的量谱载荷和这个名字一起交给 `JobPackRegistry.ForGauge(payload.Kind)` 找到的包，由包的 `IJobClient.TryReadTimelineField` 回答（`TimelineConditionEvaluator.cs:221`）。所以：
+
+- **加一个职业不用改宿主**：新包的 `TryReadTimelineField` 认哪些名字，时间轴就能写哪些名字。
+- **名字写错不是"假"**：包不认这个名字、包没注册、帧里没有量谱，一律 `Unknown`（`TimelineConditionEvaluator.cs:223-227`），`wait` 不会因此通过。
+- 诗人包现在认 `ActiveSong` / `SongRemainingMs` / `Repertoire` / `SoulVoice` / `CodaCount`（`acr/src/AEAssist4.JobPack.Bard/BardJobClient.cs:53`），与 `WORLD gauge` 行的列同名；机工包这一面还是过渡桩，所有字段都读不到（`acr/src/AEAssist4.JobPack.Machinist/MachinistJobClient.cs:24`），所以机工的时间轴现在只能用别的条件种类。
+- `bardGauge` 是**冻结的遗留别名**：宿主保留它的类型与解析（旧文件不能因为改名而失效），求值时把枚举映射成上面这五个字段名、走同一条包路径（`TimelineConditionEvaluator.cs:203`）。新写的文件不要用它。
 
 `op` 一律取 `Equal` / `NotEqual` / `Less` / `LessOrEqual` / `Greater` / `GreaterOrEqual`。布尔事实比较时用 `Equal` + `value: 1`（真）或 `0`（假）；`variable`/`fact` 这两种条件的值类型由 `valueKind` 决定，跟实际值的种类对不上时判 `Unknown`（唯一的例外是 `Bool` / `Int64` / `DurationMs` 三者之间按整数比——`true` 当 `1` 用，所以拿 `value: 1` 去等一个 `Bool` 也成立）。
 

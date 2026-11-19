@@ -118,6 +118,10 @@ public sealed class RotationManager : IDisposable
     {
         Directory.CreateDirectory(AcrRootDirectory);
         ReloadAll(Directory.EnumerateDirectories(AcrRootDirectory));
+        // 入口 dll 与包 dll 是两条装载链：只重载入口、不重扫包，就会留下"新入口 + 旧包"的错配
+        // （事实哈希对不上、量谱字段名与 `jobGauge` 字段按旧契约解析）。包扫描失败只告警，
+        // 不改变这一次重载的结果——`ReloadAll` 的语义是"入口全都换新"，包缺席由帧侧降级承担。
+        AEAssist4.Framework.JobPackCatalog.Refresh(AcrRootDirectory, message => CoreLogger.Warning(message));
     }
 
     // 全量重载：全局先断后建。

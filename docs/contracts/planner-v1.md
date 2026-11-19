@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答模型驱动规划器的**机读语义**——时间与时钟、状态、动作、约束与义务、三态结果、收益与标签、样本与产物、随机信息边界、固定团队模板；读者是写内核 / 状态估计 / 执行桥 / 教师 / 训练器的人。不回答在线预算与验收门槛、不回答诗人职业事实的出处（见 [brd-facts-v1.md](brd-facts-v1.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答模型驱动规划器的**机读语义**——时间与时钟、状态、动作、约束与义务、三态结果、收益与标签、样本与产物、随机信息边界、固定团队模板；读者是写内核 / 状态估计 / 执行桥 / 教师 / 训练器的人。不回答在线预算与验收门槛、不回答诗人职业事实的出处（见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md)）。
 
 > 状态：**P0 冻结**。本文件里的类型名与语义是后续所有阶段（P1–P6）的契约；改它们等于改契约，必须同步改共享源码、测试与本节状态行。模型产物、认证、MLP 与训练损失那条链已从代码库下线，文中相关类型名只保留历史语义，不代表当前实现。
 
@@ -17,9 +17,10 @@ acr/src/AEAssist4.CombatRoutine.Ai/        规划内核工程（net10.0，只含
 `PackageAssemblyLoadContext` 对 `AEAssist4` 前缀的 DLL 先复用默认加载上下文里已加载的那份，没加载就从包目录解析——
 生产环境内核与包在同一目录，类型身份仍然唯一。
 
-职业事实**不在本工程**：`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs` 属于宿主的
-`AEAssist4.CombatRoutine.JobFacts`（`src/AEAssist4.CombatRoutine.JobFacts/`），由 Core 引用并随插件发布，ACR 以
-`Private=false` 引用（`ProjectReference` + `Private=false`，抽仓后才拿 DLL）。
+职业事实**不在本工程**：`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs` 随职业内容一起住在 ACR 半边的
+`acr/src/AEAssist4.JobPack.Bard/` 与 `acr/src/AEAssist4.JobPack.Machinist/`（宿主的 `AEAssist4.CombatRoutine.JobFacts`
+工程已删除）。宿主运行期经 `JobPackRegistry` 拿到包，不编译期引用这两个工程；生成器
+`tools/AEAssist4.JobFacts.Codegen` 仍在宿主侧，默认写回包内 `Generated/Facts.g.cs`。
 
 命名空间 `AEAssist4.CombatRoutine.Ai.Planning`（目录不参与命名空间）。职业机制扩展放
 `AEAssist4.CombatRoutine.Ai.Planning.Jobs.<Job>`，一个职业一组文件。

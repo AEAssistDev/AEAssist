@@ -3,7 +3,7 @@
 模拟环境（`test/AEAssist4.Simulation`）里的复唱、动画锁、射程、充能、量谱、状态与目标几何都来自一份手写模型。
 模型与真机不一致时，模拟器会给出真机上不成立的结论，而**这类偏差不会被任何测试自动抓到**（测试全跑在模拟环境里）。
 世界探针把真机上**ACR 实际看到的那一帧**按固定字段写进主日志，模拟器与真机的差异因此可以逐字段比对。
-实现是 `WorldProbe`（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:40`）。
+实现是 `WorldProbe`（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:41`）；行的字段名与格式在契约程序集的 `JobProbeLines`，职业专属段由各职业包的 tracker 填。
 
 ## 怎么开、去哪儿拿
 
@@ -19,7 +19,7 @@
 ## 一次真机实测的流程
 
 1. 构建并部署插件（`dotnet build AEAssist4.sln -c Release` 或 Debug，取决于平时怎么装载）。
-2. 进游戏，打一场**能完整跑 2~3 分钟**的木桩或副本；想覆盖"战斗中切目标 / 出射程 / 断歌"就多打一会儿。
+2. 进游戏，打一场**能完整跑 2~3 分钟**的训练假人或副本；想覆盖"战斗中切目标 / 出射程 / 断歌"就多打一会儿。
 3. 退出或卸载插件（`CoreEntry.Dispose` 会先写 `WORLD stop` 摘要，再关日志，见 `CoreEntry.cs:144`）。
 4. 把 `Output/<Config>/Log/Log-*.log` 交回来，或先跑一遍下面的报表：
 
@@ -73,7 +73,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 | `lock` | 动画锁由非 0 回到 0 | 这一段的 `peak/spanMs` 与首尾 GCD，用来判"这一发有没有把 GCD 推后" |
 | `flags` | 遭遇/门控/区域变化 | `inCombat/boss/mission/deep/pvp/highEnd/lvlSync/weather/between/occupied/countdown` |
 | `status` | 玩家或目标的状态集合变化（含剩余秒数跨秒） | `id:剩余:Param:来源`；来源 `s`=自己、`o`=他人。**`Param` 不是统一的"层数"**：多数可叠状态它是层数，DoT 状态里是每跳威力（真机 1200/1201 显示 40） |
-| `gauge` | 量谱形状变化 | 诗人：歌/上一首/剩余/灵魂之声/诗心/尾声 |
+| `gauge` | 量谱形状变化 | 种类加细节：`gauge=Bard:song=…,last=…,remain=…,soul=…,rep=…,codas=a/b/c`；其余职业只报种类（`gauge=Machinist`），因为一帧的 `JobGaugePayload` 只有一个槽位（`JobProbeLines.cs:90`） |
 | `songProc` | 诗心层数**上升**（一次判定）时 | `songElapsed`（探针第一次看到这首歌到现在）、`checkIndex`（这首歌唱起第几次，切歌归零）、`repBefore/repAfter`、`soulBefore/soulAfter`、`source=ea\|trait\|natural`。用来回答"一首歌 14 还是 15 次判定" |
 | `muse` | GCD 总时长变化（一层加速上/下）、歌或诗心变化时 | `rep`（**当前歌**的诗心）、`museStacks`（当前恒 `-`）、`remainMs`（当前恒 `-`）、`gcdDurationMs`、`sourceSong`、`songRemain`。用它反推加速曲线，**不要**把 `rep` 当 Muse 层数（切歌后诗心归零） |
 | `link` | 量谱变化（歌/诗心/**灵魂之声**改变）时，跟在同一次量谱变化的 `gauge` 之后（中间可能夹 `songProc`/`muse`） | 与变化同帧的 `rep/repDelta/song/songRemain/soul/soulDelta/soulSource`，加上**所有多充能动作**（`charges=键:充能/上限:剩余/总时长`）与当前目标的状态（最多 8 条，超出写 `,...`）。用来把"诗心 +1 → 碎心箭复唱 −7.5s"这类联动对齐到同一时间戳；`soulSource=proc\|gcd\|trait` 用来分辨灵魂之声 +5 跟判定还是跟 GCD |
@@ -91,13 +91,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 | 射程按技能表声明值（默认 25）判 | 游戏 Action 表射程与 `GetActionInRangeOrLoS` 返回码 | `use.range/rangeCheck`、`blocked` |
 | 等级→充能上限是常量 | 真机按等级算的 `chg/max` | `cd`、`use.chg` |
 | 量谱效果/状态时长是手写声明 | 每次变化的真实歌/灵魂之声/诗心与状态剩余 | `gauge`、`status` |
-| 诗心按 DoT 判定给（每 5 跳命中 4 跳的确定性节拍，`BardGaugeModel.cs:43-46`），诗心变化联动碎心箭复唱 −7.5s | 诗心每次变化的时刻、同帧碎心箭充能与目标 DoT 剩余 | `link` |
+| 诗心按歌内的 3 秒判定边界给，每次 80% 的独立伯努利（`BardGaugeModel.cs:369`，概率与间隔在 `BardGaugeFacts.cs:79`、`:90`），诗心变化联动碎心箭复唱 −7.5s | 诗心每次变化的时刻、同帧碎心箭充能与目标 DoT 剩余 | `link` |
 | **贤者的叙事谣的诗心不显示层数**（真机 `rep` 恒 0），它的效果是即时减碎心箭/死亡箭雨复唱 7.5s | 碎心箭 `cd` 相邻采样出现整 7500ms 的额外下降 | `cd`（1s 采样）。**`link` 在这首歌里不触发**——它按量谱变化触发，而 `rep` 没变 |
 | 事件来源只有"序号推进才认" | 认出来的延迟、认不出来的那一发 | `accept.lagMs`、`miss` |
 | 模拟器按 100ms 步长推进 | 真机帧间隔 | `tick.gapMaxMs/gapAvgMs` |
-| 一首歌的判定次数按"全局 3 秒 DoT 节拍 + 4/5 成功"近似，研究资料说 14 次、代码推出 15 次机会 / 12 次成功 | 每首歌实际涨了几次诗心、每次在歌里的第几秒 | `songProc`；数 `checkIndex` 的最大值 |
-| 灵魂之声按每获得一层诗心 +5 记（`BardGaugeModel.cs:79-80`） | 每次灵魂之声变化跟着哪一类事件 | `link.soulDelta` + `soulSource`；`songProc.soulBefore/After` |
-| 军神加护按 4%/层、最多 4 层（`BardGaugeModel.cs:29`、`:389`），Muse 按 1/2/4/12%（`:35`） | 每层对应的 GCD 总时长，以及切歌前的诗心层数（`songProc`/`gauge`） | `muse.gcdDurationMs` + `muse.rep`（反推 `1 − gcd/2500`）；**`museStacks` 读不到**（见下） |
+| 一首歌的判定次数按"歌内每 3 秒一个边界、每次 80% 成功"推（`BardGaugeModel.cs:424` 的边界口径），研究资料说 14 次、代码推出 15 次机会 / 平均 12 次成功 | 每首歌实际涨了几次诗心、每次在歌里的第几秒 | `songProc`；数 `checkIndex` 的最大值 |
+| 灵魂之声按每获得一层诗心 +5 记（`BardGaugeModel.cs:420`，常量在 `BardGaugeFacts.cs:76`） | 每次灵魂之声变化跟着哪一类事件 | `link.soulDelta` + `soulSource`；`songProc.soulBefore/After` |
+| 军神加护按 1/2/3/4 层加速 1%/2%/4%/12%、最多 4 层（曲线在 `BardGaugeFacts.cs:43`，映射在 `BardGaugeModel.cs:33`，上限 `BardGaugeFacts.cs:66`、时长 `:63`） | 每层对应的 GCD 总时长，以及切歌前的诗心层数（`songProc`/`gauge`） | `muse.gcdDurationMs` + `muse.rep`（反推 `1 − gcd/2500`）；**`museStacks` 读不到**（见下） |
 
 ## 读这些数时要注意
 
@@ -129,8 +129,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 
 ## 改字段之前
 
-字段名与格式只有一处定义（`JobProbeLines`，`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:19`；
-宿主 `WorldProbeLines` 与两个职业包的 tracker 都转发到它），行由 `WorldProbe` 攒
-（`Begin` 在 `WorldProbeLines.cs:27`），职业专属行由包自己写（如
-`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs`）。**改 token 名等于改 `tools/probe-report.ps1` 的解析与
-本文件的表**，三处一起改；只改一处的结果是报表安静地少一类数据。
+字段名与格式只有一处定义：契约程序集里的 `JobProbeLines`（`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:14`，前缀在 `:20`）。宿主的 `WorldProbeLines` 只是一层转发（`Begin` 在 `WorldProbeLines.cs:27`），行由 `WorldProbe` 攒；职业专属的那几行由包自己写：
+
+- 诗人：`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:52`
+- 机工：`acr/src/AEAssist4.JobPack.Machinist/MachinistProbeTracker.cs:18`
+
+**改 token 名等于改 `tools/probe-report.ps1` 的解析与本文件的表**，三处一起改；只改一处的结果是报表安静地少一类数据。

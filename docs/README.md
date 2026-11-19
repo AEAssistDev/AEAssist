@@ -25,7 +25,7 @@
 | ↳ `Modules/CombatRoutine/` | [AGENTS.md](../src/AEAssist4/Modules/CombatRoutine/AGENTS.md) |
 | ↳↳ `Scheduling/` | [AGENTS.md](../src/AEAssist4/Modules/CombatRoutine/Scheduling/AGENTS.md) |
 | `src/AEAssist4.CombatRoutine.Contracts/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.Contracts/AGENTS.md) |
-| `src/AEAssist4.CombatRoutine.JobFacts/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.JobFacts/AGENTS.md) |
+| `src/AEAssist4.JobPack.Contracts/` | [AGENTS.md](../src/AEAssist4.JobPack.Contracts/AGENTS.md) |
 | `src/AEAssist4.ImGuiEx/` | [AGENTS.md](../src/AEAssist4.ImGuiEx/AGENTS.md) |
 | `src/AEAssist4.Analyzers/` | [AGENTS.md](../src/AEAssist4.Analyzers/AGENTS.md) |
 | `tools/AEAssist4.JobFacts.Codegen/` | [AGENTS.md](../tools/AEAssist4.JobFacts.Codegen/AGENTS.md) |
@@ -34,6 +34,8 @@
 | `test/AEAssist4.Simulator/` | [AGENTS.md](../test/AEAssist4.Simulator/AGENTS.md) |
 | `test/AEAssist4.CombatRoutine.Tests/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Tests/AGENTS.md) |
 | `test/AEAssist4.HostTestKit/` | `AGENTS.md` |
+| `acr/src/AEAssist4.JobPack.Bard/` | [AGENTS.md](../acr/src/AEAssist4.JobPack.Bard/AGENTS.md) |
+| `acr/src/AEAssist4.JobPack.Machinist/` | [AGENTS.md](../acr/src/AEAssist4.JobPack.Machinist/AGENTS.md) |
 | ACR 半边（`acr/src/`、`acr/test/`、`acr/tools/`） | `acr/AGENTS.md` 与其父级目录表 |
 
 ## 现行参考
@@ -45,18 +47,18 @@
 - [combat-routine-capacity-and-overflow.md](combat-routine-capacity-and-overflow.md) — 固定容量 profile 表。
 - [combat-routine-package-authoring.md](combat-routine-package-authoring.md) — ACR 作者参考（宿主给包的 ABI 与加载协议）。
 - [combat-routine-simulator-fixtures.md](combat-routine-simulator-fixtures.md) — 模拟器的 Bard 场景与替身降级形态。
-- [simulation-add-a-job.md](simulation-add-a-job.md) — 在模拟世界里新增职业的步骤。
+- [simulation-add-a-job.md](simulation-add-a-job.md) — 加一个职业包的步骤：建包工程、实现三个契约、注册路径、事实来源、要补的测试。
 - [world-probe.md](world-probe.md) — 真机世界探针：`WORLD` 日志字段、采集流程与逐字段对照。
-- [field-testing.md](field-testing.md) — 真机木桩测试：装前检查、调试接口自检脚本、开测前清单与测后读数顺序。
+- [field-testing.md](field-testing.md) — 真机训练假人测试：装前检查、调试接口自检脚本、开测前清单与测后读数顺序。
 
 ## 契约
 
 - [contracts/](contracts/) — 宿主与 ACR 共享的机读契约：
+  - [job-pack-v1.md](contracts/job-pack-v1.md) — 职业包 ABI：`IJobPack` / `IJobWorld` / `IJobClient` 的逐成员语义、无状态要求、量谱方向、`WORLD` 行与时间轴条件、加载与降级。
   - [planner-v1.md](contracts/planner-v1.md) — 模型驱动规划器：时间与时钟、状态与置信度、动作与等待、转移与事件、约束与义务、三态结果、收益与标签、样本与产物、随机信息边界、固定团队模板。
   - [mechanics.md](contracts/mechanics.md) — 机制 profile 的 JSON schema、`tableHash` 算法、部署门。
   - [fight-schedule.md](contracts/fight-schedule.md) — boss 轴 JSON 格式与边界规则。
-  - [brd-facts-v1.md](contracts/brd-facts-v1.md) — 职业事实 JSON：动作 / 状态 / 量谱字段、`factsHash` 与 `BardJobFacts` / `SimulatedActionSpec` 的对账。
-  - 训练目标（`objective-v2`）、轨迹（`trajectory-v1`）、观察（`observation-v1`）与诗人专属的 `brd-*` 契约在 ACR 半边的 `acr/docs/contracts/`。
+  - 职业事实（`brd-facts-v1`）住在 ACR 侧：契约是 [acr/docs/contracts/brd-facts-v1.md](../acr/docs/contracts/brd-facts-v1.md)，事实本体在两个职业包里。训练目标（`objective-v2`）、轨迹（`trajectory-v1`）、观察（`observation-v1`）与诗人专属的 `brd-*` 契约也在 `acr/docs/contracts/`。
 
 ## 规范与图
 

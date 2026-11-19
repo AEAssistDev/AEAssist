@@ -41,11 +41,11 @@ public sealed partial class SimulatedCombatWorld
 
     // GCD 的两个读数就是 GCD 复唱组自己的读数（真实适配器也是这么读的：GetRecastTimeForGroup(57) 与
     // GetRecastGroupDetail(57)->Elapsed）。一组还没被碰过时报"_gcdDurationMs / 剩余 0"。
-    public float GetGCDDurationMs() => GroupRecast(SimulatedActionTiming.GcdRecastGroup) is { } state
+    public float GetGCDDurationMs() => GroupRecast(_timing.GcdRecastGroup) is { } state
         ? state.PerChargeMs
         : _gcdDurationMs;
 
-    public float GetRemainingGCDMs() => GroupRecast(SimulatedActionTiming.GcdRecastGroup) is { } state
+    public float GetRemainingGCDMs() => GroupRecast(_timing.GcdRecastGroup) is { } state
         ? MathF.Max(0f, state.ReadyInMs)
         : 0f;
 
@@ -65,7 +65,7 @@ public sealed partial class SimulatedCombatWorld
         if (!TryFindSpec(spellId, out var spec))
             return TimeSpan.Zero;
         if (spec.Kind == SimulatedActionKind.Gcd && !spec.UsesAdditionalGlobalCooldown
-            && GroupRecast(SimulatedActionTiming.GcdRecastGroup) is { } state)
+            && GroupRecast(_timing.GcdRecastGroup) is { } state)
             return TimeSpan.FromMilliseconds(state.PerChargeMs);
         return TimeSpan.FromMilliseconds(PerChargeOf(spec));
     }

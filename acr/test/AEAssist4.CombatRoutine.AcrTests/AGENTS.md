@@ -2,7 +2,7 @@
 
 诗人/机工的端到端场景、Planner 内核语义、包生命周期、UI 接线与 ACR 文档网。宿主对象全部经 `HostTestKit` DLL 访问，不读宿主源码。
 
-ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，只做构建依赖）、`BardAI.Trainer`、`CombatRoutine.Training`、`JobPack.Bard`、`JobPack.Machinist`；宿主 DLL 引用 `Core`、`Simulation`、`Simulator`、`Contracts`、`JobFacts`、`ImGuiEx`、`HostTestKit`。
+ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，只做构建依赖）、`BardAI.Trainer`、`CombatRoutine.Training`、`JobPack.Bard`、`JobPack.Machinist`；宿主 DLL 引用 `Core`、`Simulation`、`Simulator`、`Contracts`、`JobPack.Contracts`、`ImGuiEx`、`HostTestKit`。
 
 ## 目录
 

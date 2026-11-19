@@ -236,7 +236,7 @@ public sealed partial class SimulatedCombatWorld
 
         var readyAt = _clock.ElapsedMs + readyIn;
         Enqueue(WorldEventKind.CooldownReady, readyAt, group);
-        if (group != SimulatedActionTiming.GcdRecastGroup)
+        if (group != _timing.GcdRecastGroup)
             return;
         Enqueue(WorldEventKind.GcdReady, readyAt, group);
         Enqueue(WorldEventKind.InputQueueOpen, readyAt - QueueWindowMs, group);
@@ -281,9 +281,9 @@ public sealed partial class SimulatedCombatWorld
         Enqueue(kind, expiresAt, (int)runtime.InstanceId);
     }
 
-    // 下一次全局 3 秒网格时刻。相位 0 表示刚跳过，下一次要整整 3 秒之后。
+    // 下一次全局 DoT 网格时刻（节拍来自职业包，中立默认 3 秒）。相位 0 表示刚跳过，下一次要整整一拍之后。
     private long NextDotTickAt(long atMs) =>
-        atMs + (_dotTickPhaseMs == 0 ? DotTickIntervalMs : DotTickIntervalMs - _dotTickPhaseMs);
+        atMs + (_dotTickPhaseMs == 0 ? _dotTickIntervalMs : _dotTickIntervalMs - _dotTickPhaseMs);
 
     private int IndexOfStatusInstance(int instanceId)
     {

@@ -12,9 +12,9 @@
 | `src/AEAssist4.Loader` | 实际的 Dalamud 插件，不引用 Core：按类型名 `AEAssist4.CoreEntry` + 签名反射调用 `CoreEntry.Initialize`；`OnResolving` 优先复用已加载的 Dalamud/Lumina/ImGui。 |
 | `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` 配对的裸调用替换）、`Layout/`、`Controls/`、`Safety/`。不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 9 条诊断（`AEAS0001`–`AEAS0009`）+ 3 个 `IIncrementalGenerator`，产出 DI 注册与每帧注册。 |
-| `tools/AEAssist4.JobFacts.Codegen` | 构建期生成：`--verify` 空输入门；只认 JSON，不引用业务程序集。写 `JobFacts` 的 `Generated/Facts.g.cs`。 |
+| `tools/AEAssist4.JobFacts.Codegen` | 构建期生成：`--verify` 空输入门；只认 JSON，不引用业务程序集。默认写 `acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`（`--out` 可改）。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果；不引用 Core。**时间轴的数据面与查询面也在这里**（`Timeline/` 下的 `TimelineSchedule`、`TimelineScheduleReader`、`CombatTimeline`）：宿主与 ACR 包要用同一份类型身份，包看不到 Core。兼容性由共享源码、编译期与 `ContractsSurface.txt` 保证。 |
-| `src/AEAssist4.CombatRoutine.JobFacts` | 职业事实（`BardJobFacts`、`MachinistJobFacts`、`Generated/Facts.g.cs`）：归宿主，随 Core 发布，包 ALC 按 `AEAssist4` 前缀共享同一份。 |
+| `src/AEAssist4.JobPack.Contracts` | 职业包 ABI：`IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource`、世界数据模型、`JobProbeLines`、`JobPackRegistry`。不引用 Core 与 Simulation；兼容性靠共享源码与编译期，没有版本号与快照。 |
 | `test/AEAssist4.Simulation` | 模拟战斗世界：唯一持有可变战斗状态；时间由虚拟时钟推进，帧按 `ICombatFrameSnapshotSource` 回填，动作机制按 `IMemApiAction` 回答。 |
 | `test/AEAssist4.Simulator` | Mock 全部 Dalamud 服务与撞墙的 MemApi 适配器，直接引用 Core；`SimulatorEnvironment.Apply` 按三张表替换帧来源、`IClock` 与 `IMemApiAction`。 |
 | `test/AEAssist4.HostTestKit` | 跨程序集公开的测试面：无头 harness 与夹具，宿主测试直接引用工程，ACR 测试经 `ProjectReference`（抽仓后才拿 DLL）。 |
@@ -23,7 +23,7 @@
 
 ## 项目结构：ACR 半边（`acr/`）
 
-`acr/AGENTS.md` 有完整目录表。要点：`acr/src/` 是诗人与机工两个包和通用规划内核 `AEAssist4.CombatRoutine.Ai`；`acr/test/` 是 AcrTests、Fidelity、Benchmarks；`acr/tools/` 是 Trainer、Training、DataPipeline、Timeline.Validator；数据在 `acr/config/`，文档在 `acr/docs/`，规格在 `acr/openspec/`。
+`acr/AGENTS.md` 有完整目录表。要点：`acr/src/` 是诗人与机工两个入口包、两个职业内容包（`AEAssist4.JobPack.Bard` / `AEAssist4.JobPack.Machinist`，程序集 `BardAI.jobpack` / `MachinistAI.jobpack`）和通用规划内核 `AEAssist4.CombatRoutine.Ai`；`acr/test/` 是 AcrTests、Fidelity、Benchmarks；`acr/tools/` 是 Trainer、Training、DataPipeline、Timeline.Validator；数据在 `acr/config/`，文档在 `acr/docs/`，规格在 `acr/openspec/`。
 
 ## 构建
 
@@ -35,6 +35,7 @@ dotnet build src/AEAssist4            # 仅 Core（类型检查）
 dotnet build acr/AEAssist.ACR.sln     # ACR 半边（必须先有宿主构建）
 dotnet run --project test/AEAssist4.Simulator   # 启动模拟器
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头六阶段验收
+dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs   # 事实生成物一致性（发布门禁里跑）
 ```
 
 发布门禁的自动化版本是 `.github/workflows/gate.yml`。**宿主步骤与取舍只以 `docs/combat-routine-release-baseline.md` 的「CI」一节为准**；ACR 步骤见 `acr/docs/combat-routine-release-baseline.md`，命令与阈值也在那里。
@@ -58,6 +59,7 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头�
 11. 配置经 `IPluginConfiguration` 持久化；配置类与 i18n 文案集中在 `src/AEAssist4/Config/`。
 12. 日志经 `IPluginLog`；Core 内部另有 Serilog `CoreLogger`。
 13. **跨半边界**：`src/`、`test/`、`tools/` 下的宿主工程不引用 `acr/` 的任何工程；ACR 工程用 `ProjectReference` 引用宿主工程、不引用宿主源码；抽仓时整批换成宿主编译产物。宿主不引用 ACR。两侧都有测试钉这条（宿主 `JobFactsBoundaryTests`、ACR `AiSharedBoundaryTests`）。
+14. **职业内容归包**：动作表、量谱模型与钳位上界、职业事实、`WORLD` 行的职业段、时间轴 `jobGauge` 的字段读法都属于职业包（`acr/src/AEAssist4.JobPack.Bard/`、`acr/src/AEAssist4.JobPack.Machinist/`）。宿主与 `test/AEAssist4.Simulation` 不许出现具体职业的数值或分支，只许经 `JobPackRegistry` 查表（宿主侧只留 19 个非包职业的兜底）。加职业的步骤见 `docs/simulation-add-a-job.md`，ABI 见 `docs/contracts/job-pack-v1.md`。
 
 ## 文档与代码地图
 

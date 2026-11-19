@@ -2,7 +2,7 @@
 
 这里是诗人 / 机工士 ACR 包的半边。它与宿主（本仓根目录的 `AEAssist4.sln`）共用同一个仓库，但按可整体抽出的形状组织：自己的解决方案 `AEAssist.ACR.sln`、自己的 `Directory.Build.props`、自己的文档、契约、测试与数据。
 
-**唯一的跨半依赖是宿主工程**：单仓形态下用 `ProjectReference` 引用宿主的 `src/`、`test/`、`tools/` 工程（`Contracts`、`JobFacts`、`ImGuiEx`、`Simulation`、`Simulator`、`HostTestKit`、分析器），包对宿主 DLL 一律 `Private=false`。不读宿主源码，也不把宿主 DLL 复制进包目录；抽仓时整批换成对宿主编译产物的引用。
+**唯一的跨半依赖是宿主工程**：单仓形态下用 `ProjectReference` 引用宿主的 `src/`、`test/`、`tools/` 工程（`Contracts`、`JobPack.Contracts`、`ImGuiEx`、`Simulation`、`Simulator`、`HostTestKit`、分析器），包对宿主 DLL 一律 `Private=false`。不读宿主源码，也不把宿主 DLL 复制进包目录；抽仓时整批换成对宿主编译产物的引用。职业内容（动作表、量谱、事实）在本半边的 `src/AEAssist4.JobPack.*` 两个包里，宿主的 `JobFacts` 工程已删除。
 
 ## 目录
 

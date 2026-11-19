@@ -11,7 +11,7 @@
 | 阶段 | 入口产物 | 出口判据 | 现行出处 |
 |---|---|---|---|
 | S0 定职责 | 一条要新增/修改的判据 | 「判据归属」表里恰好一行、恰好一层 | [decision-path.md](decision-path.md) |
-| S1 世界与事实 | 职业的量谱/动作/状态在模拟世界里成立 | 新增职业六条验收；事实与代码对账 | `simulation-add-a-job.md`、`brd-facts-v1.md` |
+| S1 世界与事实 | 职业的量谱/动作/状态在模拟世界里成立 | 世界对账、探针行与时间轴字段都有测试；事实与代码对账 | [simulation-add-a-job.md](../../../docs/simulation-add-a-job.md)、[brd-facts-v1.md](../contracts/brd-facts-v1.md) |
 | S2 外部事实 | FFLogs v2 缓存 | 数据管道五组断言全绿；清单缺失项带 `reason` | [DataPipeline/AGENTS.md](../../tools/AEAssist4.CombatRoutine.DataPipeline/AGENTS.md) |
 | S3 尺子 | 场景分区 + 目标函数 + 门槛文件 | 同 seed 逐位一致；`Selection` 有可比基线 | [objective-v2.md](../contracts/objective-v2.md)、[evaluation.md](evaluation.md) |
 | S4 训练 | 排班项与标量 | held-out `R` 中位 ≥ 1.0；报告哈希可复算 | [tuning.md](tuning.md) |
@@ -41,13 +41,13 @@
 
 AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，读数才有意义。
 
-- **新增职业**走 `simulation-add-a-job.md` 的六步：量谱模型、`SimulatedGaugeField` 身份、注册、`SimulatedActionSpec` 声明与累积规则、Simulator 侧场景与 `CombatRunCheck`、验收。验收六条是硬项：世界代码零改动、零分配、确定性、量谱在动、契约 ABI 不变、全量测试通过。
-- **职业事实只有一个源**：`BardJobFacts`。机读形态是 `artifacts/codegen/facts.json`，`Generated/Facts.g.cs` 由 Codegen 生成，**不手改**。
+- **新增职业**走 `simulation-add-a-job.md` 的步骤：新建职业包、实现 `IJobWorld`/`IJobClient`/`IJobPack`、事实与探针行、测试。验收硬项：世界对账、探针行、时间轴字段、`--ai-run` 读数不退化、全量测试通过。
+- **职业事实只有一个源**：诗人包里的 `BardJobFacts`。机读形态是 `artifacts/codegen/facts.json`，`Generated/Facts.g.cs` 由 Codegen 写进包，**不手改**。
 - 改动作表或量谱后的固定两步（顺序不能反）：
 
   ```powershell
   dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
-  dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
+  dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
   ```
 
 - `GeneratedFacts.FactsHash` 一变，`test/AEAssist4.Simulation/Profiles/` 下 profile 的 `facts.factsHash` 必须同步，否则每个用 profile 的路径都抛 `ProfileNotCalibratedException`（训练器的 `Profile.RequireDeployable` 把它变成「拒绝启动」而不是静默降级）。
@@ -218,7 +218,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 | 阶段 | 必须改 | 可以原样用 |
 |---|---|---|
 | S0 定职责 | 排班项与参数集的切法（哪些时刻进 `SchedulePlan`、哪些数值进 `BardPolicyParameters`）；「安全层是改判」的那条要重新点出本职业的改判点 | 一条判据只归一层；收益算术不可训；玩家意图与协议不学 |
-| S1 世界 | 写 `<Job>GaugeModel`——字段会不会随时间自己变决定 `TimeScope` 取 `None` 还是 `Timers`（今天只有诗人取 `Timers`）；`SimulatedGaugeRegistry` 注册；`SimulatedActionSpec` 声明动作；Simulator 场景 | 新增职业六步流程与六条验收；`Facts.g.cs` 只由 Codegen 生成 |
+| S1 世界 | 新建职业包：写 `<Job>GaugeModel`——字段会不会随时间自己变决定 `TimeScope` 取 `None` 还是 `Timers`（今天只有诗人取 `Timers`）；实现 `IJobPack`/`IJobWorld`/`IJobClient`，由 `JobPackCatalog` 扫描注册（不再有 `SimulatedGaugeRegistry`）；动作表作 `SimulatedActionSpec` 声明；Simulator 场景 | 世界机制与门禁结构；`Facts.g.cs` 只由 Codegen 生成 |
 | S2 外部事实 | `JobProfile` 的 `JobStatusIds` / `JobActionIds` 两个 DTO 是诗人专属字段，必须改；`profiles/<job>.json` 新起一份 | `data ingest` / `data reference` / `data axes` / `data audit` 与职业无关；`--generated-on=` 显式、缺失带 `reason` |
 | S3 尺子 | `FidelityProfile` 传空的 DoT 集合（全零分母），认证的 DoT 维度走 `NOT-APPLICABLE` 而不是删掉；`EpisodeScenario` 的 `DotBlocked` 换成本职业的对应锁；`Selection` 五场重排，**保住「一场自由 + 数场被锁」的结构**；KPI 的 Dot 段与「五条原则」按本职业的 xivanalysis 模块重取 | 目标函数形式、判定口径（配对 `Δ` + 符号检验）、评估永不扰动、队友统一、`eval` 默认不设门 |
 | S4 策略数据 | 本职业的排班项与参数集；策略提供者的注入点 | 候选由约束集生成；`IPolicyProvider` 的接口形状；留出集永不参与选优 |

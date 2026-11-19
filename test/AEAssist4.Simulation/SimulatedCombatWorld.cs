@@ -146,6 +146,9 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     // 目标身上的 DoT 全局节拍：每 3 秒一次，从这一场开始算，不跟着每条 DoT 的施加时刻走。
     // `_dotTickPhaseMs` 是距上一次全局跳的毫秒数；`Advance` 跨过边界时统一结算所有还在身上的 DoT。
     private long _dotTickPhaseMs;
+    // 职业中立的 DoT 节拍：包没声明（或没装包）时的那一份，也是 `SimulatedCombatWorld.Timing.cs` 的
+    // 回落值。运行期读的是 `_dotTickIntervalMs`；这个常量必须留着且仍是 const——`LearnedFactAlignmentTests`
+    // 用反射读它核诗人日志的 3 秒节拍，它同时是"中立口径"的可执行声明。
     private const long DotTickIntervalMs = SimulatedActionTiming.DefaultDotTickMs;
 
     private uint _territoryId = 1;
