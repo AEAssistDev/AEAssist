@@ -3,9 +3,10 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.HostTestKit;
 
-// 合成职业包：只给 P1/P2 的宿主机制测试用，不是任何一个真实职业，也不注册进 `JobPackRegistry`。
+// 合成职业包：只给宿主机制测试用（Pugilist / Monk），不是任何一个真实职业。
 // 它把 `IJobPack` 的每个读取口都实现成"最小可用"：一个 GCD、一个 oGCD、一张空规则表、一个空量谱模型。
-// 本阶段（P0-b）只要求它能编译；行为语义等宿主机制测试落地时再补。
+// 直接 `JobPackRegistry.Register` 它的测试要归 `JobPackRegistryCollection` 并在收尾 `Clear`——
+// 注册表是进程级的，留着会让后面创建的 `SimulatedCombatWorld` 拿它回答量谱。
 //
 // 注：`JobGaugeKind` 没有 `None` 成员（封闭枚举从 Paladin 起），这里取 Pugilist 对应高级职业的 Monk
 // 作为"本包没有量谱内容"的占位；`IJobClient.TryReadGauge` 永远报 false，所以它不会读出任何量谱。
@@ -55,7 +56,7 @@ public class TestJobWorld : IJobWorld
 
     public IReadOnlyList<SimulatedHitScaling> HitScalings => [];
 
-    public JobGaugeModel CreateGaugeModel() => new TestGaugeModel();
+    public virtual JobGaugeModel CreateGaugeModel() => new TestGaugeModel();
 
     public virtual bool TryReadGaugeField(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value)
     {

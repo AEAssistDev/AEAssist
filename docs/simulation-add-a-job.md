@@ -4,13 +4,14 @@
 世界只通过 `IJobWorld` / `JobGaugeModel` 这两个抽象跟职业内容打交道。这份文档是"加一个职业要动哪些文件"的操作清单；
 ABI 的逐成员语义与失败降级见 [contracts/job-pack-v1.md](contracts/job-pack-v1.md)。
 
-先读 `test/AEAssist4.Simulation/AGENTS.md` 的"职业接缝"一节——那里写了世界里还允许存在哪些职业痕迹、以及哪两条结构不许破坏。
+先读 `test/AEAssist4.Simulation/AGENTS.md` 的「量谱与 proc」与「明确不模拟」两节——那里写了世界在哪一层停下、哪两条结构不许破坏；
+再看 [contracts/job-pack-v1.md](contracts/job-pack-v1.md) 的「已知例外」，那是"宿主与世界里还剩哪些职业痕迹"的完整清单。
 
 ## 0. 先确认你要的是哪一种"加职业"
 
 | 你想要的 | 要做的事 | 动契约吗 |
 |---|---|---|
-| **只是让世界举着某个职业的量谱跑**（它有槽位、不改它的字段） | 包已经在了就什么都不用做：`SetGauge` 会把它原样存下来，帧照发 | 不需要 |
+| **只是让世界举着某个职业的量谱跑**（它有槽位、不改它的字段） | 什么都不用做：`SetGauge` 认得出这个种类（`ForGauge` 命中包）就按包新建一份模型并 `SetPayload`，认不出就原样存下（世界不解释它），帧照发 | 不需要 |
 | **让这个职业的动作能改量谱、条件能读它的字段** | 走下面第 1–7 步，写一个职业包 | 不需要（21 个槽位已在契约里） |
 | **游戏加了新职业、契约里还没有它的量谱种类** | 先给 `JobGaugeKind` 与 `JobGaugePayload` 加槽位，再走第 1–7 步 | **需要**（`CombatFrame` 的字节预算见 `test/AEAssist4.CombatRoutine.Tests/Contracts/ContractsAbiPhaseOneTests.cs:24`） |
 
@@ -108,17 +109,20 @@ tracker 要报职业专属读数就在同一行后面自己追加 `:字段=值`�
 
 ## 6. 注册入口
 
-**不需要写注册代码**。宿主启动时扫 ACR 根目录的每个直接子目录，找 `<目录名>.jobpack.dll`（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs:22` 的后缀），
-把里面的 `IJobPack` 实现实例化并注册（`JobPackCatalog.cs:34`）；插件启动时调用一次（`src/AEAssist4/CoreEntry.cs:47`），
+**不需要写注册代码**。宿主启动时扫 ACR 根目录的每个直接子目录，找 `<目录名>.jobpack.dll`（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs:24` 的后缀），
+把里面的 `IJobPack` 实现实例化并注册（`JobPackCatalog.cs:36`）；插件启动时调用一次（`src/AEAssist4/CoreEntry.cs:47`），
 每次 `ReloadAll` 成功后重扫一次。
 
-所以"装不上"只有三种原因，各有自己的告警：
+所以"装不上"只有四种原因，各有自己的告警（或没有）：
 
 | 现象 | 告警 |
 |---|---|
 | 文件名不对（`BardAI.dll`、`jobpack.dll`） | 没有告警：宿主找不到那个文件名，这个目录被静默跳过 |
 | dll 里没有 `IJobPack` 实现 | `loaded but declares no IJobPack implementation (contract identity mismatch?)` |
+| 包自报的 `GaugeKind` 与 `World.CreateGaugeModel().Kind` 不一致 | `declares gauge=X but its world builds Y models; skipped` |
 | dll 加载或构造抛异常 | `Failed to load job pack <path>: <类型>: <消息>` |
+
+第三条是 P5 新加的门：注册表按 `Job` 与 `GaugeKind` 各写一把键，不自洽的包会把**另一个**职业的量谱回答者换掉，症状极难查——所以装载期就让它缺席。
 
 ## 7. 测试要补什么
 

@@ -183,11 +183,15 @@ public sealed partial class SimulatedCombatWorld
         // 报成"刚刚用掉了一个"。
     }
 
-    /// <summary>换玩家（职业、等级、属性一起换）。时间口径跟着职业走，所以同时重取一次包的口径。</summary>
+    /// <summary>换玩家（职业、等级、属性一起换）。时间口径与量谱都跟着职业走，两者都要重取。</summary>
     public void SetPlayer(SimulatedPlayer player)
     {
         _player = player;
         ResolveJobTiming();
+        // 量谱模型也必须同批换掉：`_gaugeModel` 是"当前量谱归谁"的唯一答案，只换时间口径会留下
+        // "机工玩家 + 诗人量谱"的世界——`CurrentGauge` 报 `Kind=Bard`，无包职业还被旧模型回答字段。
+        // 换成新职业的初始量谱（没注册包就是空模型，字段读不到），与 `Reset` 用同一个默认。
+        ResetGaugeModel(CreateDefaultGaugeModel());
     }
 
     /// <summary>设置玩家等级。等级是世界的既有字段（`SimulatedPlayer.Level`），不新增平行的等级字段——

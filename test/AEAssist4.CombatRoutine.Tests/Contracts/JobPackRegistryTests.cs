@@ -11,8 +11,11 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 这里的包用 `HostTestKit` 的合成实现，只钉注册表与目录扫描这两层，不碰真实职业内容。
 // 归 `JobPackRegistryCollection`：写的是进程级注册表，与 `JobGaugeMappingTests` 的按职业遍历并行会赛跑。
 [Collection(JobPackRegistryCollection.Name)]
-public sealed class JobPackRegistryTests
+public sealed class JobPackRegistryTests : IDisposable
 {
+    // 注册表是进程级的：测完必须复位，否则后面创建的 `SimulatedCombatWorld` 会拿着这里的包回答量谱。
+    public void Dispose() => JobPackRegistry.Clear();
+
     // 合成包：只换身份（Job / GaugeKind / Id），世界与读数面都取 HostTestKit 的最小实现。
     private sealed class SyntheticPack(JobId job, JobGaugeKind kind, string id) : IJobPack
     {

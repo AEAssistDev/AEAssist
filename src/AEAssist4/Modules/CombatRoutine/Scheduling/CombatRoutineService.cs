@@ -80,10 +80,12 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private LogPeriodicGate _heartbeatGate;
     private LogChangeGate _skipGate;
     private LogPeriodicGate _skipRateGate;
-    // 量谱那两路各一对（最低间隔 + 变化门控），键都是枚举的底层整数，理由同下面那条注释。
+    // 量谱那两路各一对（最低间隔 + 变化门控）。丢帧那路的键是枚举的底层整数；越界那路的键是
+    // **字段名**（`GaugeAnomaly` 已经是字符串，不额外分配）——按名字比较，两个不同字段的哈希碰撞
+    // 才不会互相压掉一条警告。
     private LogChangeGate _gaugeDropGate;
     private LogPeriodicGate _gaugeDropRateGate;
-    private LogChangeGate _gaugeAnomalyGate;
+    private LogKeyChangeGate _gaugeAnomalyGate;
     private LogPeriodicGate _gaugeAnomalyRateGate;
     private LogChangeGate _pipelineFaultGate;
     private LogPeriodicGate _pipelineFaultRateGate;
@@ -374,7 +376,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         var anomalies = current.GaugeAnomalies - previous.GaugeAnomalies;
         if (anomalies > 0
             && _gaugeAnomalyRateGate.ShouldLog(monotonicMs, 500)
-            && _gaugeAnomalyGate.ShouldLog(current.GaugeAnomaly?.GetHashCode() ?? 0, monotonicMs, 3_000, out var anomalySuppressed))
+            && _gaugeAnomalyGate.ShouldLog(current.GaugeAnomaly ?? string.Empty, monotonicMs, 3_000, out var anomalySuppressed))
         {
             // 只报不拦：这个读数越界了，但帧已经照原样带出去了——它是"来源结构可能变了"的信号，不是判定。
             CoreLogger.Warning($"ACR gauge anomaly: field={current.GaugeAnomaly} value={current.GaugeAnomalyValue} readings=+{anomalies} total={current.GaugeAnomalies} suppressed={anomalySuppressed}");

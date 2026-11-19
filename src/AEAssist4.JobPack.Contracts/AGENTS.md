@@ -11,7 +11,7 @@
 包的身份与取用：
 
 - `JobPackContracts.cs` — `IJobPack`：`Id`、`Job`、`GaugeKind`、`FactsHash`、`World`、`Client` 六个成员。`Id` 的唯一读者是 `JobPackCatalog` 的成功日志（`loaded <Id> (<文件>)`），供排查"目录里是哪个包"。
-- `JobPackRegistry.cs` — `JobPackRegistry`：静态注册表，`Register` 是 last-wins，`For(JobId)` / `ForGauge(JobGaugeKind)`，`Clear` 只给测试。枚举全部已注册包不是 ABI 的一部分（`All` 没有消费者，已删）：要列包就从磁盘目录或日志走。
+- `JobPackRegistry.cs` — `JobPackRegistry`：静态注册表，`Register` 是 last-wins（按 `Job` 与 `GaugeKind` 各写一把键，所以包自报的 `GaugeKind` 必须与它造的模型一致——`JobPackCatalog.TryRegister` 在装载期拦这条），`For(JobId)` / `ForGauge(JobGaugeKind)`，`Clear` 只给测试。**测试里注册过包就必须收尾 `Clear`**：注册表是进程级的，留着会让同进程后面创建的 `SimulatedCombatWorld` 拿"别人的"量谱模型，绿灯取决于执行顺序。枚举全部已注册包不是 ABI 的一部分（`All` 没有消费者，已删）：要列包就从磁盘目录或日志走。
 
 世界侧：
 

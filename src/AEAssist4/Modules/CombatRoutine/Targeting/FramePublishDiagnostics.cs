@@ -17,6 +17,9 @@ public enum GaugeDropReason : byte
 
 // 读数超出包声明上界的字段名。**只用于报告**：上界由职业包提供（内容知识归包），
 // 编错一个的代价只能是"多一条日志"，绝不允许变成判定——判定编错的代价见 `CombatFramePublisher.RejectGauge`。
+//
+// 字段名就是 `JobGaugeBound.Field` / `SimulatedGaugeFieldId` 的名字（`SoulVoice`、`Repertoire`…），
+// 不再有宿主侧的枚举：职业一多，枚举就会变成"每加一个职业改一次宿主"。
 
 /// <summary>帧发布诊断计数：已发布帧数、各跳过原因、量谱分区的丢弃与离谱读数累计（仅宿主诊断，不上帧、不进 ABI）。</summary>
 public readonly record struct FramePublishDiagnostics(

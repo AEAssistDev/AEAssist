@@ -67,10 +67,9 @@ public static class JobPackCatalog
                         continue;
                     if (Activator.CreateInstance(type) is not IJobPack pack)
                         continue;
-                    JobPackRegistry.Register(pack);
-                    CoreLogger.Info($"[JobPack] loaded {pack.Id} ({Path.GetFileName(candidate)}) job={pack.Job} gauge={pack.GaugeKind}");
-                    registered++;
                     found++;
+                    if (TryRegister(pack, Path.GetFileName(candidate), warn))
+                        registered++;
                 }
 
                 // 装载成功却一个包都没认出来，最常见的成因是契约程序集跨 ALC 出现了两份；
@@ -101,10 +100,35 @@ public static class JobPackCatalog
     ///
     /// **它换不掉已经装过的字节**：同一个 `AssemblyLoadContext` 里同一程序集身份只装一次，第二次
     /// `LoadFromStream` 返回的是已加载的那个实例（实测同一实例，不抛）。所以重扫能处理的是
-    /// "包目录增删、程序集身份变了（版本号改了）"，换不掉"同名同版本原地重编"。后一种情况会走
+    /// "包目录**新增**、程序集身份变了（版本号改了）"，换不掉"同名同版本原地重编"。后一种情况会走
     /// `WarnIfLoadServedStaleBytes` 留一条告警，不静默。
+    ///
+    /// **删掉/改名一个包目录也不会注销**：`JobPackRegistry` 只有 `Clear`（整表清空，只给测试用），
+    /// 没有按 `JobId` 摘除——运行期把某个职业的包抽走会让那个职业的量谱/规则在帧侧突然消失，
+    /// 那不是热重载该做的事。删包等于改部署，要重启。
     /// </summary>
     public static int Refresh(string acrRoot, Action<string>? warn = null) => RegisterFromDirectory(acrRoot, warn);
+
+    // 认出一个包之后唯一的门：量谱种类自洽，然后注册。
+    //
+    // 为什么要在装载期拦：`JobPackRegistry.Register` 按 `Job` 与 `GaugeKind` 各写一把键。包自称诗人、
+    // 造出来的却是僧模型时，"诗人"这把键指向僧量谱，另一个职业的 `ForGauge` 被静默换人回答——症状是
+    // 某个职业突然读不到自己的量谱，排查时完全看不出是哪个包干的。宁可让它缺席并留下一条告警。
+    //
+    // `origin` 只用于告警文案（文件名）。返回是否注册成功。internal 供门禁直接喂合成包。
+    internal static bool TryRegister(IJobPack pack, string origin, Action<string>? warn = null)
+    {
+        var modelKind = pack.World.CreateGaugeModel().Kind;
+        if (modelKind != pack.GaugeKind)
+        {
+            warn?.Invoke($"[JobPack] {origin} declares gauge={pack.GaugeKind} but its world builds {modelKind} models; skipped");
+            return false;
+        }
+
+        JobPackRegistry.Register(pack);
+        CoreLogger.Info($"[JobPack] loaded {pack.Id} ({origin}) job={pack.Job} gauge={pack.GaugeKind}");
+        return true;
+    }
 
     // 文件戳变了、但 ALC 给回来的还是上一次那个程序集实例：说明新字节没进来。
     // 不在这里抛、也不拦注册（旧包仍然比没有包好），只把"重启才生效"说清楚——静默换成旧字节
