@@ -28,7 +28,7 @@
 | `src/AEAssist4.CombatRoutine.JobFacts/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.JobFacts/AGENTS.md) |
 | `src/AEAssist4.ImGuiEx/` | [AGENTS.md](../src/AEAssist4.ImGuiEx/AGENTS.md) |
 | `src/AEAssist4.Analyzers/` | [AGENTS.md](../src/AEAssist4.Analyzers/AGENTS.md) |
-| `src/AEAssist4.BardAI.Codegen/` | [AGENTS.md](../src/AEAssist4.BardAI.Codegen/AGENTS.md) |
+| `tools/AEAssist4.JobFacts.Codegen/` | [AGENTS.md](../tools/AEAssist4.JobFacts.Codegen/AGENTS.md) |
 | `src/AEAssist4.Loader/` | [AGENTS.md](../src/AEAssist4.Loader/AGENTS.md) |
 | `test/AEAssist4.Simulation/` | [AGENTS.md](../test/AEAssist4.Simulation/AGENTS.md) |
 | `test/AEAssist4.Simulator/` | [AGENTS.md](../test/AEAssist4.Simulator/AGENTS.md) |

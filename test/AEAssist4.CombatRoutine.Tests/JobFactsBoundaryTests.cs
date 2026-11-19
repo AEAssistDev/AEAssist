@@ -49,7 +49,7 @@ public sealed class JobFactsBoundaryTests
     [Fact]
     public void TheFactsCodegenWritesTheHostJobFactsSource()
     {
-        var codegen = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "AEAssist4.BardAI.Codegen", "FactsCodegen.cs"));
+        var codegen = File.ReadAllText(Path.Combine(RepositoryRoot(), "tools", "AEAssist4.JobFacts.Codegen", "FactsCodegen.cs"));
         Assert.Contains("src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs", codegen, StringComparison.Ordinal);
     }
 

@@ -102,13 +102,13 @@ jobs:
 
       # B5：先从世界动作表导出 facts.json（只读，不建世界），再逐字节校验提交的 Facts.g.cs。
       # facts-export 由 ACR 的 Trainer 提供，写的是宿主的 JobFacts 源码——目前唯一跨半写路径。
-      # 生成器落点与 -c 无关（csproj 的 OutputPath 是 Output/Tools/BardAI.Codegen/）。
+      # 生成器落点与 -c 无关（csproj 的 OutputPath 是 Output/Tools/JobFacts.Codegen/）。
       - name: Facts export
         shell: powershell
         run: dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
       - name: Codegen verify
         shell: powershell
-        run: dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
+        run: dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
 
       # KPI 门（**只读阶段**）。跑三副本参考集 `--suite=reference`
       # （lindwurm / m1s / m2s，场景名与门槛的 fights[].fight 同名），逐行打印

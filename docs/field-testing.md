@@ -22,7 +22,7 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 
   ```powershell
   dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
-  dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
+  dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
   ```
 
   生成后 `GeneratedFacts.FactsHash` 会变，`test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json` 的 `facts.factsHash` 必须同步，否则每个用 profile 的测试都会抛 `ProfileNotCalibratedException`。

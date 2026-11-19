@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Platforms>x64</Platforms>
-    <OutputPath>$(MSBuildThisFileDirectory)..\..\Output\Tools\BardAI.Codegen\</OutputPath>
+    <OutputPath>$(MSBuildThisFileDirectory)..\..\Output\Tools\JobFacts.Codegen\</OutputPath>
   </PropertyGroup>
 
   <!-- 构建期工具：只认 JSON schema，不引用任何业务程序集。

@@ -30,7 +30,7 @@
 3. **轴与时钟权威**：`data axes` 只读人工轴，不覆盖 `Schedules/`；修改必须由人工复核。
 4. **确定性与无挂钟**：`--generated-on=` 必须显式指定，严禁读取墙钟时间。
 5. **规范缺失表达**：清单中缺失项必须附带具体 `reason`，禁止伪造 0 或默认值。
-6. **无代码生成**：本工程不产出 `*.g.cs`，代码生成归属于 `src/AEAssist4.BardAI.Codegen`。
+6. **无代码生成**：本工程不产出 `*.g.cs`，代码生成归属于 `tools/AEAssist4.JobFacts.Codegen`。
 
 ## 子命令与用法
 
@@ -62,6 +62,6 @@ dotnet Output/Tools/DataPipeline/AEAssist4.CombatRoutine.DataPipeline.dll data r
 ## 验证
 
 ```powershell
-dotnet build tools/AEAssist4.CombatRoutine.DataPipeline
-dotnet test test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~FactsDotClockTests|FullyQualifiedName~AxesConsensusTests|FullyQualifiedName~PartyBuffsTests|FullyQualifiedName~Top20AuditTests|FullyQualifiedName~Top20ScoreTests"
+dotnet build acr/tools/AEAssist4.CombatRoutine.DataPipeline
+dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~FactsDotClockTests|FullyQualifiedName~AxesConsensusTests|FullyQualifiedName~PartyBuffsTests|FullyQualifiedName~Top20AuditTests|FullyQualifiedName~Top20ScoreTests"
 ```

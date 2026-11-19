@@ -12,7 +12,7 @@
 | `src/AEAssist4.Loader` | 实际的 Dalamud 插件，不引用 Core：按类型名 `AEAssist4.CoreEntry` + 签名反射调用 `CoreEntry.Initialize`；`OnResolving` 优先复用已加载的 Dalamud/Lumina/ImGui。 |
 | `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` 配对的裸调用替换）、`Layout/`、`Controls/`、`Safety/`。不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 9 条诊断（`AEAS0001`–`AEAS0009`）+ 3 个 `IIncrementalGenerator`，产出 DI 注册与每帧注册。 |
-| `src/AEAssist4.BardAI.Codegen` | 构建期生成：`--verify` 空输入门；只认 JSON，不引用业务程序集。写 `JobFacts` 的 `Generated/Facts.g.cs`。 |
+| `tools/AEAssist4.JobFacts.Codegen` | 构建期生成：`--verify` 空输入门；只认 JSON，不引用业务程序集。写 `JobFacts` 的 `Generated/Facts.g.cs`。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果；不引用 Core。**时间轴的数据面与查询面也在这里**（`Timeline/` 下的 `TimelineSchedule`、`TimelineScheduleReader`、`CombatTimeline`）：宿主与 ACR 包要用同一份类型身份，包看不到 Core。兼容性由共享源码、编译期与 `ContractsSurface.txt` 保证。 |
 | `src/AEAssist4.CombatRoutine.JobFacts` | 职业事实（`BardJobFacts`、`MachinistJobFacts`、`Generated/Facts.g.cs`）：归宿主，随 Core 发布，包 ALC 按 `AEAssist4` 前缀共享同一份。 |
 | `test/AEAssist4.Simulation` | 模拟战斗世界：唯一持有可变战斗状态；时间由虚拟时钟推进，帧按 `ICombatFrameSnapshotSource` 回填，动作机制按 `IMemApiAction` 回答。 |

@@ -1,4 +1,4 @@
-namespace AEAssist4.BardAI.Codegen;
+namespace AEAssist4.JobFacts.Codegen;
 
 /// <summary>
 /// 入口：从 `facts.json` 生成 `Facts.g.cs`，或逐字节校验已提交的生成物。
@@ -81,7 +81,7 @@ public static class Program
     private static void PrintHelp()
     {
         Console.WriteLine("""
-            AEAssist4.BardAI.Codegen
+            AEAssist4.JobFacts.Codegen
 
               --generate [--in=artifacts/codegen/facts.json] [--out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs]
                                       Generate Facts.g.cs from a brd-facts-v1 JSON.

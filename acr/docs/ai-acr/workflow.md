@@ -47,7 +47,7 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
   ```powershell
   dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
-  dotnet Output/Tools/BardAI.Codegen/AEAssist4.BardAI.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.Ai/Generated/Facts.g.cs
+  dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
   ```
 
 - `GeneratedFacts.FactsHash` 一变，`test/AEAssist4.Simulation/Profiles/` 下 profile 的 `facts.factsHash` 必须同步，否则每个用 profile 的路径都抛 `ProfileNotCalibratedException`（训练器的 `Profile.RequireDeployable` 把它变成「拒绝启动」而不是静默降级）。

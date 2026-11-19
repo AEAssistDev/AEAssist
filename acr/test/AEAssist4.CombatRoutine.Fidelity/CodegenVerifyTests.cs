@@ -1,4 +1,4 @@
-using AEAssist4.BardAI.Codegen;
+using AEAssist4.JobFacts.Codegen;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;

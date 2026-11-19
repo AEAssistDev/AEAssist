@@ -21,7 +21,7 @@
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
-    <ProjectReference Include="..\..\..\src\AEAssist4.BardAI.Codegen\AEAssist4.BardAI.Codegen.csproj" />
+    <ProjectReference Include="..\..\..\tools\AEAssist4.JobFacts.Codegen\AEAssist4.JobFacts.Codegen.csproj" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />

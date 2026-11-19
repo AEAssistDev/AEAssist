@@ -6,7 +6,7 @@
 
 - 直属 `BardJobFacts.cs`：诗人职业事实常量（GCD、歌、DoT、威力）。命名空间 `AEAssist4.CombatRoutine.JobFacts`。
 - 直属 `MachinistJobFacts.cs`：机工动作、资源、范围与计时常量。
-- `Generated/Facts.g.cs`：由 `AEAssist4.BardAI.Codegen` 从 `artifacts/codegen/facts.json` 生成，不手改。
+- `Generated/Facts.g.cs`：由 `AEAssist4.JobFacts.Codegen` 从 `artifacts/codegen/facts.json` 生成，不手改。
 
 ## 消费与装载
 
@@ -26,5 +26,5 @@
 ```powershell
 dotnet build src/AEAssist4.CombatRoutine.JobFacts
 dotnet build AEAssist4.sln -c Debug -p:Platform=x64
-dotnet test test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~AiSharedBoundary"
+dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~AiSharedBoundary"
 ```

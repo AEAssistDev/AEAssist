@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace AEAssist4.BardAI.Codegen;
+namespace AEAssist4.JobFacts.Codegen;
 
 /// <summary>把 `facts.json` 生成 `Facts.g.cs`；只认 JSON，不引用业务/世界程序集。</summary>
 public static class FactsCodegen

@@ -29,7 +29,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 | `src/AEAssist.ACR.BardAI`（`acr/src/`） | ACR 包 DLL | 诗人包：L1 精确收益贪心选候选，时机类判据由 `Policy/` 下的排班数据（`SchedulePlan` + `BardPolicyParameters`）强制交出；只引用宿主工程与规划内核 |
 | `src/AEAssist.ACR.MachinistAI`（`acr/src/`） | ACR 包 DLL | 机工士单体手写基线，只引用宿主工程 |
 | `src/AEAssist4.CombatRoutine.Ai`（`acr/src/`） | 规划内核 DLL | 通用 `Planning/` 纯值内核；随包发布，不引用宿主 |
-| `src/AEAssist4.BardAI.Codegen` | 构建期生成 CLI | 把 `facts.json` 生成为 `Facts.g.cs`；`--verify` 做逐字节校验；只认 JSON，不引用业务程序集 |
+| `tools/AEAssist4.JobFacts.Codegen` | 构建期生成 CLI | 把 `facts.json` 生成为 `Facts.g.cs`；`--verify` 做逐字节校验；只认 JSON，不引用业务程序集 |
 | `test/AEAssist4.Simulation` | 类库 | 模拟战斗世界：模拟环境下唯一持有可变战斗状态的地方 |
 | `test/AEAssist4.Simulator` | WinExe | 离线模拟器：假 Dalamud 服务 + 假游戏数据，读 Simulation 的世界 |
 | `test/AEAssist4.CombatRoutine.Tests` | 测试 | 宿主侧契约、调度、生命周期与文档网（诗人场景在 `acr/test/`） |

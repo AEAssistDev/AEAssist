@@ -42,7 +42,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite
 
 ## facts 的跨半循环（拆仓时的已知点）
 
-`facts-export` 由 ACR 的 Trainer 产出 `artifacts/codegen/facts.json`，宿主的 `AEAssist4.BardAI.Codegen` 消费它并写宿主源码 `src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs`。同一份职业事实因此横跨两半：
+`facts-export` 由 ACR 的 Trainer 产出 `artifacts/codegen/facts.json`，宿主的 `AEAssist4.JobFacts.Codegen` 消费它并写宿主源码 `src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs`。同一份职业事实因此横跨两半：
 
 - 本仓阶段：CI 先跑 Trainer 的 `facts-export`，再跑 `Codegen --verify`，顺序不能反。
 - 拆仓之后：`facts-export` 要么挪进宿主，要么改成「ACR 只读校验已提交的 `facts.json`」，否则两边 CI 会成环。
