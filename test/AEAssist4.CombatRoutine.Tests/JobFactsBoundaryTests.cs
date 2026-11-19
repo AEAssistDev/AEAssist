@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Reflection;
+using System.Runtime.Loader;
+using AEAssist4.CombatRoutine.JobFacts;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -47,6 +50,35 @@ public sealed class JobFactsBoundaryTests
     }
 
     [Fact]
+    public void PackageResolvesJobFactsFromItsOwnColdCoreContext()
+    {
+        var otherFacts = typeof(BardJobFacts).Assembly;
+        using var directory = new TemporaryDirectory();
+        var entryPath = Path.Combine(directory.Path, "TestPackage.dll");
+        File.Copy(typeof(JobFactsBoundaryTests).Assembly.Location, entryPath);
+
+        var coreContext = new IsolatedCoreContext(otherFacts.Location);
+        try
+        {
+            using var stream = File.OpenRead(typeof(PackageAssemblyLoadContext).Assembly.Location);
+            var core = coreContext.LoadFromStream(stream);
+            var sessionType = core.GetType(typeof(PackageSessionKey).FullName!, throwOnError: true)!;
+            var session = sessionType.GetMethod(nameof(PackageSessionKey.Create))!.Invoke(null, ["test"]);
+            var packageType = core.GetType(typeof(PackageAssemblyLoadContext).FullName!, throwOnError: true)!;
+            var package = (AssemblyLoadContext)Activator.CreateInstance(packageType, entryPath, session)!;
+            try
+            {
+                var factsName = otherFacts.GetName();
+                Assert.DoesNotContain(coreContext.Assemblies, assembly => assembly.GetName().Name == factsName.Name);
+                var resolved = package.LoadFromAssemblyName(factsName);
+                Assert.Same(coreContext, AssemblyLoadContext.GetLoadContext(resolved));
+            }
+            finally { package.Unload(); }
+        }
+        finally { coreContext.Unload(); }
+    }
+
+    [Fact]
     public void TheFactsCodegenWritesTheHostJobFactsSource()
     {
         var codegen = File.ReadAllText(Path.Combine(RepositoryRoot(), "tools", "AEAssist4.JobFacts.Codegen", "FactsCodegen.cs"));
@@ -75,5 +107,18 @@ public sealed class JobFactsBoundaryTests
         }
 
         throw new InvalidOperationException("AEAssist4.sln not found above " + AppContext.BaseDirectory);
+    }
+
+    // 模拟独立的 Core 加载上下文，让测试进程的 JobFacts 副本不能替代 Core 的依赖。
+    private sealed class IsolatedCoreContext(string factsPath) : AssemblyLoadContext(isCollectible: true)
+    {
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            if (assemblyName.Name != Path.GetFileNameWithoutExtension(factsPath))
+                return null;
+
+            using var stream = File.OpenRead(factsPath);
+            return LoadFromStream(stream);
+        }
     }
 }
