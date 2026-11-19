@@ -11,15 +11,15 @@
     <OutputPath>$(AcrOutputDir)MachinistAI\</OutputPath>
   </PropertyGroup>
 
-  <!-- 机工只吃宿主发布的职业事实，不装载规划内核；包目录只放自己的 dll。 -->
+  <!-- 机工不装载规划内核；宿主对象与职业事实都不复制进包目录。 -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
-    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj" Private="false" />
   </ItemGroup>
 
-  <!-- 职业包（世界侧数据与量谱模型）：只保证构建顺序先于本包，不参与编译、不复制输出。 -->
+  <!-- 职业事实归职业包：本包编译期直接读 `MachinistJobFacts` / `MachinistActionTable`，
+       但 `MachinistAI.jobpack.dll` 与本包并列发布在同一个包目录，不再复制一份。 -->
   <ItemGroup>
-    <ProjectReference Include="..\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" Private="false" />
   </ItemGroup>
 
   <ItemGroup>

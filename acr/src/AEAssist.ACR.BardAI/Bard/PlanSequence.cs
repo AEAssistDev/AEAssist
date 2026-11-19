@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Ai.Planning;
-using AEAssist4.CombatRoutine.JobFacts;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI.Bard;

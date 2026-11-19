@@ -23,9 +23,6 @@ public sealed class MechanicsProfileManifest
     /// <summary>本代码认识的 schema 版本；不匹配直接拒绝，不做兼容猜测。</summary>
     public const int CurrentSchemaVersion = 3;
 
-    /// <summary>当前生成事实的哈希（测试与 profile 可读的单一出口，避免双程序集类型歧义）。</summary>
-    public const string CurrentFactsHash = BardJobPack.FactsHashValue;
-
     private static readonly HashSet<string> EvidenceKinds = new(StringComparer.Ordinal)
     {
         "probe",
@@ -90,7 +87,12 @@ public sealed class MechanicsProfileManifest
     /// <summary>从磁盘读一份 profile。格式错误、缺证据、哈希格式不对都抛
     /// <see cref="ProfileNotCalibratedException"/>，不返回半份清单；读不到（路径错/无权限）也归成这一类，
     /// 让训练器用同一个出口（退出码 2）报出来。</summary>
-    public static MechanicsProfileManifest Load(string path)
+    /// <param name="path">profile 文件路径。</param>
+    /// <param name="expectedFactsHash">
+    /// 调用方要求这份 profile 对应的职业事实哈希；为 <c>null</c> 时不校验。
+    /// 本类不知道调用方跑的是哪个职业，所以期望值只能由调用方注入。
+    /// </param>
+    public static MechanicsProfileManifest Load(string path, string? expectedFactsHash = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string json;
@@ -104,11 +106,14 @@ public sealed class MechanicsProfileManifest
                 $"Mechanics profile '{path}' could not be read: {exception.Message}", exception);
         }
 
-        return Parse(json, path);
+        return Parse(json, path, expectedFactsHash);
     }
 
     /// <summary>从 JSON 文本读一份 profile；`origin` 只出现在错误信息里（测试用内存文本）。</summary>
-    public static MechanicsProfileManifest Parse(string json, string origin = "<inline>")
+    /// <param name="json">profile 的 JSON 文本。</param>
+    /// <param name="origin">错误信息里代表这份文本的来源。</param>
+    /// <param name="expectedFactsHash">调用方要求的职业事实哈希；为 <c>null</c> 时不校验。</param>
+    public static MechanicsProfileManifest Parse(string json, string origin = "<inline>", string? expectedFactsHash = null)
     {
         ArgumentNullException.ThrowIfNull(json);
 
@@ -146,10 +151,10 @@ public sealed class MechanicsProfileManifest
             if (facts.ValueKind != JsonValueKind.Object)
                 throw new ProfileNotCalibratedException($"Mechanics profile {origin} field 'facts' must be an object.");
             var factsHash = RequiredString(facts, "factsHash", origin).ToLowerInvariant();
-            if (!string.Equals(factsHash, BardJobPack.FactsHashValue, StringComparison.Ordinal))
+            if (expectedFactsHash is not null && !string.Equals(factsHash, expectedFactsHash, StringComparison.Ordinal))
             {
                 throw new ProfileNotCalibratedException(
-                    $"Mechanics profile {origin} factsHash {factsHash} does not match GeneratedFacts.FactsHash {BardJobPack.FactsHashValue}.");
+                    $"Mechanics profile {origin} factsHash {factsHash} does not match the expected facts hash {expectedFactsHash.ToLowerInvariant()}.");
             }
 
             var factActions = RequiredInt(facts, "actions", origin);

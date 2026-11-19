@@ -108,7 +108,7 @@ jobs:
         run: dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
       - name: Codegen verify
         shell: powershell
-        run: dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
+        run: dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
 
       # KPI 门（**只读阶段**）。跑三副本参考集 `--suite=reference`
       # （lindwurm / m1s / m2s，场景名与门槛的 fights[].fight 同名），逐行打印

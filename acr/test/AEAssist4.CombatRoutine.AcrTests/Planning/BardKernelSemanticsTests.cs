@@ -1,6 +1,7 @@
-using AEAssist4.CombatRoutine.JobFacts;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
+using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;

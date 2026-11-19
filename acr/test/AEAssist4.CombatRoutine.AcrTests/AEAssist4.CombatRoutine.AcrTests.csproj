@@ -22,7 +22,6 @@
     <ProjectReference Include="..\..\..\test\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.Simulator\AEAssist4.Simulator.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
-    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.HostTestKit\AEAssist4.HostTestKit.csproj" />
   </ItemGroup>

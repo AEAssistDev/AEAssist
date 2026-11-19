@@ -18,12 +18,12 @@ public class MechanicsProfileManifestTests
     [Fact]
     public void TheProfileIsDeployableAndResolvesEveryMechanicQuestion()
     {
-        var manifest = MechanicsProfileManifest.Load(ProfilePath);
+        var manifest = MechanicsProfileManifest.Load(ProfilePath, BardJobPack.FactsHashValue);
 
         Assert.Equal("brd-research-7x-l100", manifest.Id);
         Assert.Equal(3, manifest.SchemaVersion);
         Assert.Equal(MechanicsProfileManifest.CurrentSchemaVersion, manifest.SchemaVersion);
-        Assert.Equal(MechanicsProfileManifest.CurrentFactsHash, manifest.FactsHash);
+        Assert.Equal(BardJobPack.FactsHashValue, manifest.FactsHash);
         Assert.Equal(40, manifest.FactActions);
         Assert.Equal(15, manifest.FactStatuses);
         Assert.True(manifest.Deployable);
@@ -279,10 +279,13 @@ public class MechanicsProfileManifestTests
     public void AFactsHashMismatchIsRejected()
     {
         var exception = Assert.Throws<ProfileNotCalibratedException>(
-            () => MechanicsProfileManifest.Parse(Json(
-                evidence: Evidence(),
-                unresolved: Unresolved("still-open"),
-                factsHash: new string('a', 64))));
+            () => MechanicsProfileManifest.Parse(
+                Json(
+                    evidence: Evidence(),
+                    unresolved: Unresolved("still-open"),
+                    factsHash: new string('a', 64)),
+                "<inline>",
+                BardJobPack.FactsHashValue));
 
         Assert.Contains("factsHash", exception.Message);
     }
@@ -355,7 +358,7 @@ public class MechanicsProfileManifestTests
     {
         var hash = tableHash ?? new string('0', 64);
         var facts = includeFacts
-            ? $$""", "facts": {"factsHash": "{{factsHash ?? MechanicsProfileManifest.CurrentFactsHash}}", "actions": 40, "statuses": 15}"""
+            ? $$""", "facts": {"factsHash": "{{factsHash ?? BardJobPack.FactsHashValue}}", "actions": 40, "statuses": 15}"""
             : string.Empty;
         return $$"""
             {

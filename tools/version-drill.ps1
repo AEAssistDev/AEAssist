@@ -350,13 +350,13 @@ $codegenStep = New-DrillStep "S2" "Codegen verify（红→生成→绿）+ profi
 $codegenWatch = [Diagnostics.Stopwatch]::StartNew()
 try {
     $factsPath = Join-Path $worktreePath "artifacts/codegen/facts.json"
-    $generatedPath = Join-Path $worktreePath "src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs"
+    $generatedPath = Join-Path $worktreePath "acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs"
     $profilePath = Join-Path $worktreePath "test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json"
 
-    $verifyBefore = Invoke-Dotnet -Arguments @($codegenDll, "--verify", "--in=artifacts/codegen/facts.json", "--out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs") -Directory $worktreePath -LogName "codegen-verify-before"
-    $generate = Invoke-Dotnet -Arguments @($codegenDll, "--generate", "--in=artifacts/codegen/facts.json", "--out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs") -Directory $worktreePath -LogName "codegen-generate"
+    $verifyBefore = Invoke-Dotnet -Arguments @($codegenDll, "--verify", "--in=artifacts/codegen/facts.json", "--out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs") -Directory $worktreePath -LogName "codegen-verify-before"
+    $generate = Invoke-Dotnet -Arguments @($codegenDll, "--generate", "--in=artifacts/codegen/facts.json", "--out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs") -Directory $worktreePath -LogName "codegen-generate"
     if ($generate.ExitCode -ne 0) { throw "Codegen --generate 失败。" }
-    $verifyAfter = Invoke-Dotnet -Arguments @($codegenDll, "--verify", "--in=artifacts/codegen/facts.json", "--out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs") -Directory $worktreePath -LogName "codegen-verify-after"
+    $verifyAfter = Invoke-Dotnet -Arguments @($codegenDll, "--verify", "--in=artifacts/codegen/facts.json", "--out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs") -Directory $worktreePath -LogName "codegen-verify-after"
 
     # 重新编译，让 BardJobFacts / 世界动作表读到新的 Facts.g.cs（DoT 时长 42000）。
     $rebuild2 = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "tools/AEAssist4.BardAI.Trainer"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "codegen-build-after"
@@ -714,9 +714,9 @@ foreach ($step in $script:steps) {
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("4  Codegen（< 1 s，但有两个坑）")
 [void]$sb.AppendLine("   dotnet Output/Tools/BardAI.Trainer/<ver>/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json")
-[void]$sb.AppendLine("   dotnet Output/Tools/JobFacts.Codegen/<ver>/AEAssist4.JobFacts.Codegen.dll --verify  --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs   # 必须先红")
-[void]$sb.AppendLine("   dotnet Output/Tools/JobFacts.Codegen/<ver>/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs")
-[void]$sb.AppendLine("   dotnet Output/Tools/JobFacts.Codegen/<ver>/AEAssist4.JobFacts.Codegen.dll --verify  --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs   # 应变绿")
+[void]$sb.AppendLine("   dotnet Output/Tools/JobFacts.Codegen/<ver>/AEAssist4.JobFacts.Codegen.dll --verify  --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs   # 必须先红")
+[void]$sb.AppendLine("   dotnet Output/Tools/JobFacts.Codegen/<ver>/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs")
+[void]$sb.AppendLine("   dotnet Output/Tools/JobFacts.Codegen/<ver>/AEAssist4.JobFacts.Codegen.dll --verify  --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs   # 应变绿")
 [void]$sb.AppendLine("   # 然后重建；再改 profile 的 factsHash，最后从 profile 门禁错误里读 tableHash 写回。")
 [void]$sb.AppendLine("   缺：--print-hashes（Codegen 不会算 factsHash，tableHash 没有出口）。")
 [void]$sb.AppendLine()

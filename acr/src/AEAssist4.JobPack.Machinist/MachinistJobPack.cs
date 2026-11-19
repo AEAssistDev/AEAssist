@@ -15,8 +15,8 @@ public sealed class MachinistJobPack : IJobPack
     /// <summary>这个包的量谱种类。</summary>
     public JobGaugeKind GaugeKind => JobGaugeKind.Machinist;
 
-    /// <summary>职业事实哈希；机工还没有生成产物，过渡期给空串。</summary>
-    public string FactsHash => string.Empty;
+    /// <summary>职业事实哈希；机工事实是手写的，hash 由 <see cref="MachinistJobFacts.ComputeFactsHash"/> 对字面量算出。</summary>
+    public string FactsHash => MachinistJobFacts.FactsHash;
 
     /// <summary>模拟世界的数据面。</summary>
     public IJobWorld World { get; } = new MachinistJobWorld();

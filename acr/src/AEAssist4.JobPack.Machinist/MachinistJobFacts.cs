@@ -1,8 +1,24 @@
+using System.Globalization;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+
 namespace AEAssist4.JobPack.Machinist;
 
 /// <summary>PvE 机工士的解锁、动作、状态及量谱事实；包与模拟跑道共用。</summary>
 public static class MachinistJobFacts
 {
+    /// <summary>
+    /// 这份手写事实的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以常量提交。
+    ///
+    /// <para>
+    /// 诗人有 `facts.json` → `Generated/Facts.g.cs`，hash 由 codegen 盖在生成物里；机工没有生成物，
+    /// 事实就是本文件的字面量，所以 hash 只能对字面量自己算——改任何一个数，这里必须跟着改，
+    /// Fidelity 的 <c>EveryJobPackExposesAFactsHashMatchingItsOwnFacts</c> 会把分叉钉红。
+    /// </para>
+    /// </summary>
+    public const string FactsHash = "76558d5263937a2e6f091ece6d2178f703190627dfa0ec99977d063a6c472319";
+
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;
     public const uint SplitShot = 2866;
@@ -146,4 +162,29 @@ public static class MachinistJobFacts
     public const long ChargeShotRecastMs = 30_000;
     public const ushort DoubleCheckGroup = 14;
     public const ushort CheckmateGroup = 15;
+
+    /// <summary>
+    /// 对全部公开常量按"字段名=值"逐行（字段名序、LF 分隔）算 SHA-256，返回小写十六进制。
+    ///
+    /// <para>
+    /// 反射是为了"加一个常量就自动进 hash"，不用再维护一张字段清单；<see cref="FactsHash"/>
+    /// 自身不参与计算，否则改它就会改自己的期望值。浮点用 invariant 短格式（`0.75`、`25`），
+    /// 与源文件里写的字面量一致，跨机器稳定。
+    /// </para>
+    /// </summary>
+    public static string ComputeFactsHash()
+    {
+        var fields = typeof(MachinistJobFacts)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(field => field.IsLiteral && !string.Equals(field.Name, nameof(FactsHash), StringComparison.Ordinal))
+            .OrderBy(field => field.Name, StringComparer.Ordinal);
+        var text = new StringBuilder();
+        foreach (var field in fields)
+        {
+            var value = Convert.ToString(field.GetRawConstantValue(), CultureInfo.InvariantCulture);
+            text.Append(field.Name).Append('=').Append(value).Append('\n');
+        }
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+    }
 }

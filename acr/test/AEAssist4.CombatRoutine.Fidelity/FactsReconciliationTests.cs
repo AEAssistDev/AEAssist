@@ -1,19 +1,10 @@
 
-using AEAssist4.CombatRoutine.JobFacts;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
+using AEAssist4.JobPack.Bard;
+using AEAssist4.JobPack.Machinist;
 using AEAssist4.Simulation;
 using Xunit;
-
-using AEAssist4.JobPack.Bard;
-
-// 生成事实表在宿主 JobFacts 程序集里（`GeneratedFacts` 与包里那份同名），显式别名消歧。
-using BardJobFacts = AEAssist4.CombatRoutine.JobFacts.BardJobFacts;
-using GeneratedFacts = AEAssist4.CombatRoutine.JobFacts.GeneratedFacts;
-using GeneratedFactAction = AEAssist4.CombatRoutine.JobFacts.GeneratedFactAction;
-using GeneratedFactAppliedStatus = AEAssist4.CombatRoutine.JobFacts.GeneratedFactAppliedStatus;
-using GeneratedFactCondition = AEAssist4.CombatRoutine.JobFacts.GeneratedFactCondition;
-using GeneratedFactGaugeEffect = AEAssist4.CombatRoutine.JobFacts.GeneratedFactGaugeEffect;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
@@ -101,9 +92,31 @@ public sealed class FactsReconciliationTests
         Assert.Equal(GeneratedFacts.IronJawsBasePotency, BardJobFacts.IronJawsBasePotency);
         Assert.Equal(GeneratedFacts.CausticBiteBasePotency, BardJobFacts.CausticBiteBasePotency);
         Assert.Equal(GeneratedFacts.StormbiteBasePotency, BardJobFacts.StormbiteBasePotency);
-        Assert.Equal(GeneratedFacts.FactsHash, MechanicsProfileManifest.CurrentFactsHash);
+        Assert.Equal(GeneratedFacts.FactsHash, BardJobPack.FactsHashValue);
         Assert.Equal(BardJobFacts.SongDurationMs, GeneratedFacts.Gauge.SongDurationMs);
         Assert.Equal(BardJobFacts.DotDurationMs, GeneratedFacts.Gauge.DotDurationMs);
+    }
+
+    /// <summary>
+    /// 两个包对宿主暴露的 <c>FactsHash</c> 必须非空，且等于各自事实内容算出来的那个值。
+    ///
+    /// <para>
+    /// 诗人是生成物：包的常量直接读 <see cref="GeneratedFacts.FactsHash"/>。
+    /// 机工没有生成物，事实是手写的 <see cref="MachinistJobFacts"/>：hash 由那份字面量自己算，
+    /// 常量与算法若分叉（比如改了数值忘了更新常量）这条就红。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EveryJobPackExposesAFactsHashMatchingItsOwnFacts()
+    {
+        var bard = new BardJobPack();
+        Assert.Equal(GeneratedFacts.FactsHash, bard.FactsHash);
+        Assert.Equal(BardJobPack.FactsHashValue, bard.FactsHash);
+
+        var machinist = new MachinistJobPack();
+        Assert.False(string.IsNullOrWhiteSpace(machinist.FactsHash));
+        Assert.Equal(MachinistJobFacts.FactsHash, machinist.FactsHash);
+        Assert.Equal(MachinistJobFacts.ComputeFactsHash(), machinist.FactsHash);
     }
 
     /// <summary>

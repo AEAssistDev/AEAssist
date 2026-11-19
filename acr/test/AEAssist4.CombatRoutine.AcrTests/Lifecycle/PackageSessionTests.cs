@@ -328,6 +328,13 @@ public sealed class PackageSessionTests
 
                 var target = Path.Combine(destination, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                // 入口程序集由宿主按字节流读（`RotationManager` 不锁文件），但包内其余依赖是
+                // `PackageAssemblyLoadContext.Load` 的 `LoadFromAssemblyPath` 载入的，句柄要等
+                // ALC 回收才释放。同一进程里反复铺同一份包（一个测试类跑上百个用例）时，
+                // 内容没变就没有覆写的必要——照写会撞上 "being used by another process"。
+                if (File.Exists(target) && SameContent(source, target))
+                    continue;
+
                 File.Copy(source, target, true);
             }
         }
@@ -345,6 +352,16 @@ public sealed class PackageSessionTests
             var destination = Path.Combine(acrRootDirectory, folder);
             Directory.CreateDirectory(destination);
             File.Copy(EntryAssemblyPath, Path.Combine(destination, folder + Path.GetExtension(AssemblyName)), true);
+        }
+
+        private static bool SameContent(string left, string right)
+        {
+            var leftInfo = new FileInfo(left);
+            var rightInfo = new FileInfo(right);
+            if (leftInfo.Length != rightInfo.Length)
+                return false;
+
+            return File.ReadAllBytes(left).AsSpan().SequenceEqual(File.ReadAllBytes(right));
         }
 
         private static string FindRepositoryRoot()

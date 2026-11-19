@@ -85,7 +85,7 @@ public static class TrainingWorld
     // profile 只读一次（`Lazy` 保证并发 `Create` 不会各读一份）；`_allowResearch` 由 `Configure`
     // 在启动时写一次、之后只读——`Parallel.For` 里读一个 bool 不需要同步。
     private static readonly Lazy<MechanicsProfileManifest> ProfileLazy =
-        new(() => MechanicsProfileManifest.Load(ProfilePath));
+        new(() => MechanicsProfileManifest.Load(ProfilePath, BardJobPack.FactsHashValue));
 
     private static bool _allowResearch;
 

@@ -12,7 +12,7 @@ using AEAssist4.Simulator;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
-using static AEAssist4.CombatRoutine.JobFacts.MachinistJobFacts;
+using static AEAssist4.JobPack.Machinist.MachinistJobFacts;
 using MemActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;

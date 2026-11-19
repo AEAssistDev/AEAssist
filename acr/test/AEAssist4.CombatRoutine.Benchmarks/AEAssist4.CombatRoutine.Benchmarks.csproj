@@ -40,7 +40,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
-    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.HostTestKit\AEAssist4.HostTestKit.csproj" />
     <!-- `replan high-pressure frames` 这一档量的是**规划器在线重规划**的帧耗时分布（审查 §6.5），
          夹具就是包自己的 `BardPlannerBridge`（第 84 轮的缺陷、R3.2 的计算时钟都长在那条链上）。

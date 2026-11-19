@@ -11,21 +11,21 @@
     <OutputPath>$(AcrOutputDir)BardAI\</OutputPath>
   </PropertyGroup>
 
-  <!-- 宿主对象（Contracts / 职业事实）由宿主发布，包内不复制（Private=false）：
+  <!-- 宿主对象（Contracts）由宿主发布，包内不复制（Private=false）：
        运行期由宿主默认 ALC 提供同一份类型身份。 -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
-    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj" Private="false" />
+  </ItemGroup>
+
+  <!-- 职业事实归职业包：本包编译期直接读 `BardJobFacts` / `BardActionTable`，
+       但 `BardAI.jobpack.dll` 与本包并列发布在同一个包目录，不再复制一份。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj" Private="false" />
   </ItemGroup>
 
   <!-- 规划内核归 ACR：随包一起发布到包目录，宿主不发布它。 -->
   <ItemGroup>
     <ProjectReference Include="..\AEAssist4.CombatRoutine.Ai\AEAssist4.CombatRoutine.Ai.csproj" />
-  </ItemGroup>
-
-  <!-- 职业包（世界侧数据与量谱模型）：只保证构建顺序先于本包，不参与编译、不复制输出。 -->
-  <ItemGroup>
-    <ProjectReference Include="..\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
   <!-- AEAS 分析器：宿主工程里同一个分析器，编译期门禁只在包与内核上生效。 -->

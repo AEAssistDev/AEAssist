@@ -8,8 +8,8 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
 /// 钉住 ACR 侧的引用边界：单仓开发形态下这一半用 <c>ProjectReference</c> 引用宿主工程，
-/// 包里只保留自己与规划内核的程序集拷贝；职业事实归宿主（<c>JobFacts</c>），规划内核（<c>Ai</c>）随包发布。
-/// 宿主那半边的对应断言在宿主的 <c>JobFactsBoundaryTests</c> 里。
+/// 包里只保留自己与规划内核的程序集拷贝；职业事实归职业包（<c>acr/src/AEAssist4.JobPack.*</c>），
+/// 规划内核（<c>Ai</c>）随包发布。宿主那半边的对应断言在宿主的 <c>JobFactsBoundaryTests</c> 里。
 /// </summary>
 public sealed class AiSharedBoundaryTests
 {
@@ -47,7 +47,9 @@ public sealed class AiSharedBoundaryTests
         Assert.DoesNotContain("<Compile Include", bard, StringComparison.Ordinal);
         // 宿主对象走 ProjectReference（单仓形态），且不复制——运行期由宿主默认 ALC 提供同一份类型身份。
         Assert.Contains(@"..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj", bard, StringComparison.Ordinal);
-        Assert.Contains(@"..\..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj", bard, StringComparison.Ordinal);
+        // 职业事实归职业包：事实与包并列发布在同一个 ACR 目录，不复制、也不再引宿主的事实工程。
+        Assert.Contains(@"..\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj", bard, StringComparison.Ordinal);
+        Assert.DoesNotContain("AEAssist4.CombatRoutine.JobFacts", bard, StringComparison.Ordinal);
         Assert.Contains("Private=\"false\"", bard, StringComparison.Ordinal);
 
         var machinist = File.ReadAllText(Path.Combine(root, "src", "AEAssist.ACR.MachinistAI", "AEAssist.ACR.MachinistAI.csproj"));
@@ -55,7 +57,8 @@ public sealed class AiSharedBoundaryTests
         Assert.Contains("$(AcrOutputDir)MachinistAI", machinist, StringComparison.Ordinal);
         Assert.DoesNotContain("<Compile Include", machinist, StringComparison.Ordinal);
         Assert.Contains(@"..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj", machinist, StringComparison.Ordinal);
-        Assert.Contains(@"..\..\..\src\AEAssist4.CombatRoutine.JobFacts\AEAssist4.CombatRoutine.JobFacts.csproj", machinist, StringComparison.Ordinal);
+        Assert.Contains(@"..\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj", machinist, StringComparison.Ordinal);
+        Assert.DoesNotContain("AEAssist4.CombatRoutine.JobFacts", machinist, StringComparison.Ordinal);
         Assert.Contains("Private=\"false\"", machinist, StringComparison.Ordinal);
     }
 

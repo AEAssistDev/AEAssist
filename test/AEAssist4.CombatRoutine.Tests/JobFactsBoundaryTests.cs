@@ -6,35 +6,31 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 钉住宿主侧的引用边界：职业事实（<c>JobFacts</c>）随宿主发布并被包共享，世界不再读它；
-/// 规划内核（<c>Ai</c>）不在宿主树里；宿主工程不引用任何 ACR 源码。
+/// 钉住宿主侧的引用边界：职业事实归职业包（`acr/src/AEAssist4.JobPack.*`），宿主不再持有这份事实、
+/// 也不读它；规划内核（<c>Ai</c>）不在宿主树里；宿主工程不引用任何 ACR 源码。
 /// ACR 那半边的对应断言在 <c>acr/test/AEAssist4.CombatRoutine.Fidelity/AiSharedBoundaryTests.cs</c>。
 /// </summary>
 public sealed class JobFactsBoundaryTests
 {
     [Fact]
-    public void TheHostJobFactsProjectOwnsTheJobFacts()
+    public void TheHostNoLongerOwnsTheJobFacts()
     {
         var root = RepositoryRoot();
-        var directory = Path.Combine(root, "src", "AEAssist4.CombatRoutine.JobFacts");
-        var project = File.ReadAllText(Path.Combine(directory, "AEAssist4.CombatRoutine.JobFacts.csproj"));
-        Assert.DoesNotContain("<Compile Include", project, StringComparison.Ordinal);
-        Assert.DoesNotContain("AEAssist.ACR", project, StringComparison.Ordinal);
 
-        Assert.True(File.Exists(Path.Combine(directory, "BardJobFacts.cs")));
-        Assert.True(File.Exists(Path.Combine(directory, "MachinistJobFacts.cs")));
-        Assert.True(File.Exists(Path.Combine(directory, "Generated", "Facts.g.cs")));
+        // P2-c：事实搬进职业包后，宿主树里不留第二份（否则又会出现两个事实源各改各的）。
+        Assert.False(Directory.Exists(Path.Combine(root, "src", "AEAssist4.CombatRoutine.JobFacts")));
 
-        var facts = File.ReadAllText(Path.Combine(directory, "BardJobFacts.cs"));
-        Assert.Contains("namespace AEAssist4.CombatRoutine.JobFacts;", facts, StringComparison.Ordinal);
+        var solution = File.ReadAllText(Path.Combine(root, "AEAssist4.sln"));
+        Assert.DoesNotContain("AEAssist4.CombatRoutine.JobFacts", solution, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void TheHostTakesJobFactsButNotThePlannerKernel()
+    public void TheHostTakesTheJobPackAbiButNotThePlannerKernel()
     {
         var root = RepositoryRoot();
         var core = File.ReadAllText(Path.Combine(root, "src", "AEAssist4", "AEAssist4.csproj"));
-        Assert.Contains("AEAssist4.CombatRoutine.JobFacts.csproj", core, StringComparison.Ordinal);
+        Assert.Contains("AEAssist4.JobPack.Contracts.csproj", core, StringComparison.Ordinal);
+        Assert.DoesNotContain("AEAssist4.CombatRoutine.JobFacts.csproj", core, StringComparison.Ordinal);
         Assert.DoesNotContain("AEAssist4.CombatRoutine.Ai.csproj", core, StringComparison.Ordinal);
         Assert.DoesNotContain("AEAssist.ACR", core, StringComparison.Ordinal);
 
@@ -50,10 +46,11 @@ public sealed class JobFactsBoundaryTests
     }
 
     [Fact]
-    public void TheFactsCodegenWritesTheHostJobFactsSource()
+    public void TheFactsCodegenWritesTheBardJobPackSource()
     {
         var codegen = File.ReadAllText(Path.Combine(RepositoryRoot(), "tools", "AEAssist4.JobFacts.Codegen", "FactsCodegen.cs"));
-        Assert.Contains("src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs", codegen, StringComparison.Ordinal);
+        Assert.Contains("acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs", codegen, StringComparison.Ordinal);
+        Assert.DoesNotContain("AEAssist4.CombatRoutine.JobFacts", codegen, StringComparison.Ordinal);
     }
 
     // 宿主树（src/、test/、tools/）里任何一个 csproj 都不许把 `acr/` 的工程写成 ProjectReference：
