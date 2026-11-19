@@ -1,6 +1,6 @@
-using AEAssist4.CombatRoutine.Contracts;
+namespace AEAssist4.JobPack;
 
-namespace AEAssist4.Simulation;
+// 职业中立，数据由职业包声明。
 
 // 量谱字段的身份。条件是对着字段说的，不是对着"诗人"说的——这是"加职业不改世界"的那一半。
 //
@@ -8,6 +8,10 @@ namespace AEAssist4.Simulation;
 // 字段怎么从载荷里读出来不在这里，在 `JobGaugeModel.ReadField` —— 那一层才是各职业自己的事。
 public readonly record struct SimulatedGaugeField(SimulatedGaugeFieldId Id, string Name)
 {
+    // 这些 Name 是既有模拟器诊断消息里的显示名（P1 迁出职业内容时换成 i18n key）；
+    // 先在契约里原样保留，避免 P0-a 改动任何失败消息的文本。
+    // AEAS0001 只对字符串字面量禁中文，这里豁免的是这段遗留显示名。
+    #pragma warning disable AEAS0001
     /// <summary>不引用任何量谱字段（`OwnsStatus` 那类条件用）。默认值就是它。</summary>
     public static SimulatedGaugeField None => new(SimulatedGaugeFieldId.None, string.Empty);
 
@@ -57,6 +61,7 @@ public readonly record struct SimulatedGaugeField(SimulatedGaugeFieldId Id, stri
 
     /// <summary>机工士人偶是否在场。</summary>
     public static SimulatedGaugeField RobotActive => new(SimulatedGaugeFieldId.RobotActive, "人偶在场");
+    #pragma warning restore AEAS0001
 }
 
 /// <summary>

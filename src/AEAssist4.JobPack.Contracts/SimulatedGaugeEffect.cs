@@ -1,6 +1,6 @@
-using AEAssist4.CombatRoutine.Contracts;
+namespace AEAssist4.JobPack;
 
-namespace AEAssist4.Simulation;
+// 职业中立，数据由职业包声明。
 
 // 一次量谱变更的声明。
 //

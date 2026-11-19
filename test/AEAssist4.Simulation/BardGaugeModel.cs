@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 
 namespace AEAssist4.Simulation;
 
@@ -564,7 +565,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
     }
 
     /// <summary>复制一份诗人量谱状态（含 DoT 判定的相位、脚本下标、待施加的复唱推进与军神的加护）。</summary>
-    internal override JobGaugeModel Clone() => new BardGaugeModel
+    public override JobGaugeModel Clone() => new BardGaugeModel
     {
         _gauge = _gauge,
         _procTicks = _procTicks,

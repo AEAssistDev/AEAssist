@@ -1,4 +1,6 @@
-namespace AEAssist4.Simulation;
+namespace AEAssist4.JobPack;
+
+// 职业中立，数据由职业包声明。
 
 /// <summary>
 /// 一条量谱累积规则：在某个条件成立的前提下，每提交一个指定类别的动作，量谱按声明的量变一次。

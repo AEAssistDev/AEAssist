@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 // Contracts 里也有一个同名枚举，这里要的是 MemApi 的那个（与 BardScenarioController 的别名口径一致）。
@@ -33,7 +34,7 @@ public sealed partial class SimulatedCombatWorld
             && _skillSpeed is { } skillSpeed
             && spec.RecastMs == SimulatedActionSpecs.GcdRecastMs)
         {
-            spec = spec with { RecastMs = SimulatedActionSpecs.GcdMsForSkillSpeed(skillSpeed) };
+            spec = spec with { RecastMs = SimulatedActionTiming.GcdMsForSkillSpeed(skillSpeed) };
         }
 
         var slot = SpecInsertionSlot(spec.ActionId, out var existing);

@@ -1,3 +1,4 @@
+using AEAssist4.JobPack;
 using static AEAssist4.CombatRoutine.JobFacts.MachinistJobFacts;
 
 namespace AEAssist4.Simulation;

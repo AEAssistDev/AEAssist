@@ -1,4 +1,6 @@
-namespace AEAssist4.Simulation;
+namespace AEAssist4.JobPack;
+
+// 职业中立，数据由职业包声明。
 
 /// <summary>
 /// 一条发动率增益：条件成立时，把暴击率/直击率按给定绝对值加上去（不乘）。

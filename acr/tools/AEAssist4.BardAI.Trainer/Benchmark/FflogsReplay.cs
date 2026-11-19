@@ -1,3 +1,4 @@
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;

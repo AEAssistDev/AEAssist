@@ -1,6 +1,7 @@
 
 using AEAssist4.CombatRoutine.JobFacts;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
 

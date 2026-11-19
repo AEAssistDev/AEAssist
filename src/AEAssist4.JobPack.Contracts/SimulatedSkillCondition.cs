@@ -1,6 +1,6 @@
-using AEAssist4.CombatRoutine.Contracts;
+namespace AEAssist4.JobPack;
 
-namespace AEAssist4.Simulation;
+// 职业中立，数据由职业包声明。
 
 // 条件词汇：以世界自身可判定的事实表达的一条条件。
 //
@@ -89,6 +89,6 @@ public readonly record struct SimulatedSkillCondition(
         GaugeNotEquals(SimulatedGaugeField.ActiveSong, 0);
 
     /// <summary>当前活动歌是某一首。等价于"活动歌字段 = 那一首的数值"。</summary>
-    public static SimulatedSkillCondition ActiveSongIs(BardSong song) =>
+    public static SimulatedSkillCondition ActiveSongIs(int song) =>
         GaugeEquals(SimulatedGaugeField.ActiveSong, (int)song);
 }

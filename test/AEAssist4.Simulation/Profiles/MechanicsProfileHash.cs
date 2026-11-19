@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using AEAssist4.JobPack;
 
 namespace AEAssist4.Simulation;
 

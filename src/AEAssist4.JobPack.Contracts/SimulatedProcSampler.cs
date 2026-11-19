@@ -1,4 +1,6 @@
-namespace AEAssist4.Simulation;
+namespace AEAssist4.JobPack;
+
+// 职业中立，数据由职业包声明。
 
 /// <summary>
 /// 世界侧唯一的随机裁决器：把 <c>(seed, 接缝, 绝对时刻, 同刻序号)</c> 变成一个固定的布尔结果。
@@ -26,7 +28,7 @@ namespace AEAssist4.Simulation;
 /// 后者算法不承诺跨版本稳定。这里只有固定算术。
 /// </para>
 /// </summary>
-internal static class SimulatedProcSampler
+public static class SimulatedProcSampler
 {
     /// <summary>
     /// 没有显式声明 seed 时的世界线。不是"没有随机"：同一个 seed 永远给同一条运气，
@@ -73,7 +75,7 @@ internal static class SimulatedProcSampler
 }
 
 /// <summary>世界里真有一次掷骰的接缝。与共享侧 <c>PlanRandomSource</c> 的数值必须一致。</summary>
-internal enum SimulatedProcSource : byte
+public enum SimulatedProcSource : byte
 {
     /// <summary>没有判定。</summary>
     None = 0,

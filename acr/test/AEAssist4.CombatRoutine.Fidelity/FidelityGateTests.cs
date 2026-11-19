@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AEAssist4.BardAI.Trainer;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
 

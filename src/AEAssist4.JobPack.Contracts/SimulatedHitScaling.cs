@@ -1,4 +1,6 @@
-namespace AEAssist4.Simulation;
+namespace AEAssist4.JobPack;
+
+// 职业中立，数据由职业包声明。
 
 /// <summary>分段次数的一个档：条件成立时这一发打这么多段。档按声明顺序取第一个成立的。</summary>
 public readonly record struct SimulatedHitTier(SimulatedSkillCondition Condition, int Hits);

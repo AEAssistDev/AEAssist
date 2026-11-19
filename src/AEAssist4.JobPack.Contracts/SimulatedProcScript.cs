@@ -1,7 +1,9 @@
 using System.Collections.Frozen;
 using System.Collections.ObjectModel;
 
-namespace AEAssist4.Simulation;
+namespace AEAssist4.JobPack;
+
+// 职业中立，数据由职业包声明。
 
 /// <summary>
 /// 鹰眼这条接缝的证据等级：它回答"这份脚本是怎么来的"，决定世界该信谁。

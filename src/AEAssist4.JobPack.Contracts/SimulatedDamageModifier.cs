@@ -1,4 +1,6 @@
-namespace AEAssist4.Simulation;
+namespace AEAssist4.JobPack;
+
+// 职业中立，数据由职业包声明。
 
 /// <summary>增伤/易伤来源挂在哪一侧：自己身上的 buff 用 <see cref="Player"/>，目标身上的 debuff 用 <see cref="Target"/>。</summary>
 public enum SimulatedDamageSide : byte

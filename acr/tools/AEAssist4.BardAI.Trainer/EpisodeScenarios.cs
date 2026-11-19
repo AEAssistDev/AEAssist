@@ -1,7 +1,8 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;

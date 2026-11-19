@@ -1,6 +1,8 @@
 using AEAssist4.CombatRoutine.Contracts;
 
-namespace AEAssist4.Simulation;
+namespace AEAssist4.JobPack;
+
+// 职业中立，数据由职业包声明。
 
 // 一个职业的全部量谱知识：它的槽位怎么读写、它的效果怎么施加、它的计时怎么走、它的字段怎么读、
 // 它的初值是什么。
@@ -17,7 +19,7 @@ namespace AEAssist4.Simulation;
 //   2. 世界不认识职业：这里不许出现"如果是诗人就……"之外的职业判断；反过来，世界也不许出现
 //      `JobGaugeKind.Bard`、`BardSong`、`SoulVoice` 这些词（`SimulatedCombatWorld.Gauge.cs` 里那三个
 //      标量读数是转发给模型的，不是自己读槽位）。
-internal abstract class JobGaugeModel
+public abstract class JobGaugeModel
 {
     /// <summary>这个模型管哪个职业的量谱。</summary>
     public abstract JobGaugeKind Kind { get; }
@@ -107,11 +109,11 @@ internal abstract class JobGaugeModel
     /// 复制一份模型状态。给 `SimulatedCombatWorld.Fork()` 用：量谱的计时器与节拍计数是各模型的私有字段，
     /// 世界的浅拷贝抄不到它们，只能由模型自己给。
     /// </summary>
-    internal abstract JobGaugeModel Clone();
+    public abstract JobGaugeModel Clone();
 }
 
 /// <summary>一个职业的量谱随时间演化的范围。</summary>
-internal enum GaugeTimeScope : byte
+public enum GaugeTimeScope : byte
 {
     /// <summary>内容不随时间变（没有会到期的字段）。</summary>
     None,

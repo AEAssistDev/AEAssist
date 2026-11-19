@@ -5,6 +5,7 @@ using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using AEAssist.ACR.BardAI.Bard;

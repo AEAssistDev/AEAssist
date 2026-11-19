@@ -4,6 +4,7 @@ using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 // 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;

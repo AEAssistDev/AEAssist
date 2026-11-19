@@ -2,6 +2,7 @@ using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Xunit;
@@ -25,7 +26,7 @@ public class SimulatedSkillTableTests
         Assert.Equal(SimulatedGaugeField.ActiveSong, songActive.Field);
         Assert.Equal(0, songActive.Value);
 
-        var song = SimulatedSkillCondition.ActiveSongIs(BardSong.ArmysPaeon);
+        var song = SimulatedSkillCondition.ActiveSongIs((int)BardSong.ArmysPaeon);
         Assert.Equal(SimulatedConditionKind.GaugeEquals, song.Kind);
         Assert.Equal(SimulatedGaugeField.ActiveSong, song.Field);
         Assert.Equal((int)BardSong.ArmysPaeon, song.Value);
@@ -287,7 +288,7 @@ public class SimulatedSkillTableTests
     {
         var world = new SimulatedCombatWorld();
         world.Declare(SimulatedActionSpec.Ogcd(7404) with { Preconditions = [SimulatedSkillCondition.SongActive()] });
-        world.Declare(SimulatedActionSpec.Ogcd(7409) with { Preconditions = [SimulatedSkillCondition.ActiveSongIs(BardSong.WanderersMinuet)] });
+        world.Declare(SimulatedActionSpec.Ogcd(7409) with { Preconditions = [SimulatedSkillCondition.ActiveSongIs((int)BardSong.WanderersMinuet)] });
         world.Declare(SimulatedActionSpec.Ogcd(16496) with { Preconditions = [SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 20)] });
         // Kind 仍是 Bard，但槽位是 null（宿主拿不到这一份量谱时的形状）。
         world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, null));
@@ -348,7 +349,7 @@ public class SimulatedSkillTableTests
     public void PreconditionFailureNamesItsOperand()
     {
         var world = new SimulatedCombatWorld();
-        world.Declare(SimulatedActionSpec.Ogcd(7404) with { Preconditions = [SimulatedSkillCondition.ActiveSongIs(BardSong.ArmysPaeon)] });
+        world.Declare(SimulatedActionSpec.Ogcd(7404) with { Preconditions = [SimulatedSkillCondition.ActiveSongIs((int)BardSong.ArmysPaeon)] });
         world.Declare(SimulatedActionSpec.Ogcd(7409) with { Preconditions = [SimulatedSkillCondition.OwnsStatus(3861)] });
         world.Declare(SimulatedActionSpec.Ogcd(16496) with { Preconditions = [SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80)] });
         world.SetGauge(NoSong);
@@ -575,13 +576,13 @@ public class SimulatedSkillTableTests
     }
 
     // 满级速度→GCD：2500 是 0 加成（面板 420）的基准；真机 1162 实测 2415ms，公式见
-    // `SimulatedActionSpecs.GcdMsForSkillSpeed`。这条只钉公式，不把某个人的速度写进默认基线。
+    // `SimulatedActionTiming.GcdMsForSkillSpeed`。这条只钉公式，不把某个人的速度写进默认基线。
     [Fact]
     public void SkillSpeedShortensTheGcdAtLevel100()
     {
-        Assert.Equal(2_500f, SimulatedActionSpecs.GcdMsForSkillSpeed(SimulatedActionSpecs.Level100BaseSkillSpeed));
-        Assert.Equal(2_415f, SimulatedActionSpecs.GcdMsForSkillSpeed(1_162));
-        Assert.Equal(1_932f, SimulatedActionSpecs.CastMsForSpellSpeed(2_000f, 1_162));
+        Assert.Equal(2_500f, SimulatedActionTiming.GcdMsForSkillSpeed(SimulatedActionTiming.Level100BaseSkillSpeed));
+        Assert.Equal(2_415f, SimulatedActionTiming.GcdMsForSkillSpeed(1_162));
+        Assert.Equal(1_932f, SimulatedActionTiming.CastMsForSpellSpeed(2_000f, 1_162));
     }
 
     // 前提逐条钉住（对着客户端说明核过的七条）。
@@ -599,7 +600,7 @@ public class SimulatedSkillTableTests
         // Pitch Perfect 有两条前提：Wanderer's Minuet 在唱，且至少 1 层 Repertoire（它消耗全部层数）。
         var pitchPerfect = Spec(7404).Preconditions!;
         Assert.Equal(2, pitchPerfect.Count);
-        Assert.Contains(SimulatedSkillCondition.ActiveSongIs(BardSong.WanderersMinuet), pitchPerfect);
+        Assert.Contains(SimulatedSkillCondition.ActiveSongIs((int)BardSong.WanderersMinuet), pitchPerfect);
         Assert.Contains(SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 1), pitchPerfect);
         AssertGuardedBy(7409, SimulatedSkillCondition.OwnsAnyStatus(3861, 128));   // 鹰眼或纷乱箭
         AssertGuardedBy(16494, SimulatedSkillCondition.OwnsAnyStatus(3861, 128));  // 鹰眼或纷乱箭（与 refulgent-arrow 同一条）

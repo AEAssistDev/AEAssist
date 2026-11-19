@@ -1,4 +1,6 @@
-namespace AEAssist4.Simulation;
+namespace AEAssist4.JobPack;
+
+// 职业中立，数据由职业包声明。
 
 /// <summary>
 /// 线性分段威力：`威力 = PotencyAtBase + PotencyPerPoint × (字段值 − FieldBase)`，字段值低于 `FieldBase`

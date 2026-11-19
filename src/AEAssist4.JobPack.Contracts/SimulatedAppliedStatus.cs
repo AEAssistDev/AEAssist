@@ -1,6 +1,6 @@
-using AEAssist4.CombatRoutine.JobFacts;
+namespace AEAssist4.JobPack;
 
-namespace AEAssist4.Simulation;
+// 职业中立，数据由职业包声明。
 
 // 一条施加的状态挂到谁身上。不是"这个动作打谁"：武器技能打敌人，但它 proc 出来的鹰眼/纷乱箭
 // 是挂在自己身上的。所有状态都挂到解析出来的目标上时，"打敌人的 Burst Shot"会把鹰眼挂到
@@ -45,7 +45,7 @@ public readonly record struct SimulatedAppliedStatus(
     // DoT 每跳威力；0 = 这条状态不跳伤害（纯 buff/debuff）。快照在施加那一刻拍下（锁面板）。
     float Potency = 0,
     // DoT 跳伤害间隔毫秒；只有 `Potency > 0` 时生效。
-    long TickIntervalMs = BardJobFacts.DotTickMs,
+    long TickIntervalMs = SimulatedActionTiming.DefaultDotTickMs,
     // proc 概率的采样率：0 = 这条不参与采样；1000 = 每次必挂；350 = 35%。
     //
     // 真机口径是百分比（鹰眼 35%、诗心 80%）。"每第 N 次"的确定性节拍

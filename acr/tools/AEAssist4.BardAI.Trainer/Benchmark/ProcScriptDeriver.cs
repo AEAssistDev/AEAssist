@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Collections.ObjectModel;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;

@@ -1,4 +1,5 @@
 using AEAssist.ACR.BardAI.Valuation;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using System.Runtime.CompilerServices;
 

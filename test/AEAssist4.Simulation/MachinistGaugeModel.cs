@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.JobFacts;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 
 namespace AEAssist4.Simulation;
 
@@ -110,7 +111,7 @@ internal sealed class MachinistGaugeModel : JobGaugeModel
         }
     }
 
-    internal override JobGaugeModel Clone() => (MachinistGaugeModel)MemberwiseClone();
+    public override JobGaugeModel Clone() => (MachinistGaugeModel)MemberwiseClone();
 
     private static byte GaugeValue(byte current, in SimulatedGaugeEffect effect)
         => (byte)Math.Clamp(effect.Kind == SimulatedGaugeEffectKind.Add ? current + effect.Delta : effect.Value, 0, MachinistJobFacts.GaugeMax);

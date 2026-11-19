@@ -1,4 +1,6 @@
-namespace AEAssist4.Simulation;
+namespace AEAssist4.JobPack;
+
+// 职业中立，数据由职业包声明。
 
 /// <summary>分段威力的一个档：条件成立时用这个威力。档按声明顺序取第一个成立的。</summary>
 public readonly record struct SimulatedPotencyTier(SimulatedSkillCondition Condition, float Potency);

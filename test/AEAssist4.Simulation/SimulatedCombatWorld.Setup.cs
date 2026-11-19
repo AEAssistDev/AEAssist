@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 // Contracts 里也有一个同名枚举，这里要的是 MemApi 的那个（与 BardScenarioController 的别名口径一致）。
@@ -444,7 +445,7 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>
-    /// 按满级技能速度改写 GCD 复唱的基准（见 `SimulatedActionSpecs.GcdMsForSkillSpeed`），
+    /// 按满级技能速度改写 GCD 复唱的基准（见 `SimulatedActionTiming.GcdMsForSkillSpeed`），
     /// 同时改写 DoT 的速度强度（`SimulatedCombatStats.DotSpeedMultiplier`：1162 → 1.034）。
     /// 必须在 `Declare` 之前调用：已经进表的规格不会回头改；null = 恢复 2500ms 基准与 1.0 的 DoT 强度。
     /// 只作用于仍使用 `GcdRecastMs` 的 GCD，显式声明了别的复唱值的动作保持原样。
@@ -455,7 +456,7 @@ public sealed partial class SimulatedCombatWorld
         // 第一发 GCD 还没有复唱组条目时，`GetGCDDurationMs` 读 `_gcdDurationMs`；不一起改，
         // 开场的读数会停留在 2500 而之后的读数变成 2415——同一个量两个答案。
         _gcdDurationMs = skillSpeed is { } value
-            ? (long)SimulatedActionSpecs.GcdMsForSkillSpeed(value)
+            ? (long)SimulatedActionTiming.GcdMsForSkillSpeed(value)
             : DefaultGcdDurationMs;
         // 速度对 DoT 的强度是另一条（镜像）公式：1162 → 1.034。直伤不吃它。
         _dotSpeedMultiplier = skillSpeed is { } dotSpeed
@@ -465,7 +466,7 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>声明"宿主按用户配置解析出的爆发药物品 id"；0 = 用户没配（于是药水条目报不可用）。</summary>
     public void SetSpellSpeed(uint? spellSpeed) =>
         _spellSpeedMultiplier = spellSpeed is { } value
-            ? SimulatedActionSpecs.SpeedScaledMs(1_000f, value) / 1_000f
+            ? SimulatedActionTiming.SpeedScaledMs(1_000f, value) / 1_000f
             : 1f;
 
     public void SetPotionItemId(uint itemId) => _potionItemId = itemId;
