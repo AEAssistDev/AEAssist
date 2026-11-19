@@ -61,12 +61,28 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
 顺序固定：`fflogs-v2-fetch` 拿缓存（唯一联网的一步，点数制配额，缓存命中就不发请求）→ `data ingest` 归一成参考序列 → `data reference` 冻结成 `manifest.json`。复核侧另起一条：`data axes` / `data buffs` / `data facts` 分别复核共识轴、队友 buff 相位与 DoT 全局时钟，`data audit` 冻结清单，`data score` 在清单与结果之上算 ratio of means 与单侧下界。
 
+**凭据是每个人自己的本地文件，不进仓库。** `fflogs-v2-fetch` 的 `--credentials=<path>` 读 `{"clientId": "...", "clientSecret": "..."}`；本仓的本地约定路径是 `config/local/fflogs.json`（`.gitignore` 已忽略 `config/local/`，`git status` 里看不到它）。换机器或新同事必须自己在 <https://www.fflogs.com/api/clients/> 建一个 Web API client（client credentials 流，只有这种能读 buff / damage / gauge 事件），把两项写进该文件；也可以改用环境变量 `FFLOGS_CLIENT_ID` / `FFLOGS_CLIENT_SECRET`（不传 `--credentials` 时只认这两个环境变量）。没有凭据时 `data ingest` / `data reference` / `data axes` / `data audit` / `data score` 与 `eval scenario` 都能照常跑——它们只读已落盘的缓存；只有重新下载（`fflogs-v2-fetch`）需要凭据。
+
 四条读数据时的纪律：
 
 1. **`--generated-on=` 必须显式给**，禁读墙钟；`data axes` 只读人工轴，不覆盖 `Schedules/`。
 2. **缺失必须带具体 `reason`**，不许补 0 或填默认值——伪造的 0 会变成一条看起来通过的读数。
 3. **参考集那一行才决定诗人身份**：缓存记的是下载那次挑的人，可能不是榜上那位，必要时 `--actor=` 覆盖。
 4. **阈值是量出来的，不是定的**：相对门槛取同副本 top-20 的均值 `R`，`n ≥ 10` 才出，单侧只判「不劣于均值」。
+
+## 数据集丢了怎么重建
+
+`artifacts/` 不进 git，所以「参考集没了」是常态，不是事故。重建**必须用原始榜单快照**，不要重新取榜：榜单每天都在变，重取会让你起来的那套基线悄悄漂移。三处现成的快照足够把 20 份原样复原：
+
+1. `artifacts/fflogs-heldout/_work/rankings-<enc>-raw.json`：每行带 `report.code`、`report.fightID`、玩家名与服务器——它就是当初取榜那次的原样；
+2. `artifacts/fflogs-heldout/_work/selection.json` 的 `skipped[]`：`reason: "dev-report"` 的条目就是开发集报告的原名单（连 `pos` 都在）；
+3. `artifacts/fflogs/<set>/reference-sequences.jsonl` 里每一行的 `reportId` / `fightId` / `bardActorId`（只要还剩一份，就有全部身份）。
+
+拿着这三样逐份 `fflogs-v2-fetch --report= --fight= --actor=`，再 `data ingest` → `data reference --min-parses=20` 即可。三条坑：
+
+- **同名诗人要按施法数定夺**：国服同一场里挂同一个角色名的号不止一个（小号、同名朋友）。缓存里 `subType` 是**职业名**（`Bard` / `Summoner` / `Unknown`），`type` 才是 `Player`；训练器已按这两种形状挑人（`FflogsBardActorPicker`），但真出现两个诗人时它会拒绝猜并列出候选——这时用 `events(dataType: Casts)` 数施法，取有输出的那个，再显式 `--actor=`。
+- **`data ingest` 会用缓存里的 meta 时长重写 `durationMs`**：榜单时长与 meta 时长不是同一个数（实测同一批 20 份差约 750 ms/份，整集均值 400551 对 401303）。若要与旧存档逐位可比，必须在 `ingest` **之后**把 `durationMs` 改回榜单时长再 `data reference`；改在 `ingest` 之前会被覆盖掉。
+- **重放提交率必须一起看**：`eval scenario` 每集会打一行 `scenario replay set=… submitted=… dropped=… skipped=… total=… rate=…`。`submitted + dropped + skipped == total` 恒成立，`rate < 90%` 时那一集的 `aiRatio` 不能直接读（objective-v2 §6）。
 
 出口：`FactsDotClockTests` / `AxesConsensusTests` / `PartyBuffsTests` / `Top20AuditTests` / `Top20ScoreTests` 全绿，且清单与计分报告都带 SHA256。
 
@@ -76,7 +92,7 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
 - **目标函数**：`ObjectiveValue = TotalPotency / max(1, ActiveMs) × 120_000`，即每 120 秒的原始总威力；`ActiveMs` 已扣被迫空转；**没有塑形项**。聚合只按场景权重平均，不再二次折算。
 - **场景分区不可混**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（`mix5..8`，**永不参与选优**）、`Death`。`Selection` 的权重是 `2 : 1 : 1 : 1` 加 `lindwurm` 的 `1.5`。
-- **显著性线 0.3%**：它只回答「单集 / 单副本的差是不是真的」，不是「值不值得做」的闸门。同副本重跑恒为 0；0.3% 比 20 副本中位半宽（实测 0.38%–1.66%）还小，只能当效应量下限，不是重复运行噪声。单集读数小于 0.3% 不作结论；三集合计为正、任一集劣化不超 0.3% 的真收益（哪怕几个 bp）就收。按本轮标定，这条守卫在 -101 / -102 上偏保守，可能把真收益和噪声一起挡掉；要让几个 bp 可判，用同批 parse 的逐副本配对差与符号一致性。判决只用三集合计与逐集劣化上界，单副本 / 单集读数只作诊断。
+- **判决口径是逐副本配对 Δ + 符号检验**：同副本重跑恒为 0，单副本 / 单集的 level 差只作诊断；判决看同一批 parse 上两侧逐副本 `Δ = R_cand − R_base` 的中位与符号检验（`--paired`，20 副本起，`k` 为负条数、双侧精确 `p`）。接受 = 三集合计为正且合计符号检验支持、无任一集成立地为负、机制能一句话说清，几个 bp 的真收益也收。**不再有固定 0.3% 的接受 / 拒绝线**：0.3% 低于 20 副本中位半宽（实测 0.38%–1.66%），拿它当「某集劣化」的判决线会把真收益和噪声一起挡掉；它只保留「单集 / 单副本读数不足此值时不单独下结论」的效应量下限用途（见 [tuning.md](tuning.md) 的「0.3 % 实测怎么读」）。
 - **评估永不扰动**：`--perturb` 不是命令行开关，只由训练侧的 `EpisodeOptions.PerturbSeed` 打开；命令行传它退出码 2。
 - **队友统一**：全局 `SimulatedPartySpec.Default`，每 120 秒一个支援窗 ``5s, 25s)`，增伤 ×1.15；没有按副本改写的分支。
 - **KPI 只做审计**：23 条代理 KPI 全部 `judge = none`，只出读数与置信区间。判红只剩两条与代理无关的安全硬项：`control-violations > 0`、`dot-uptime < 0.95`（该场没关 DoT 时）。
@@ -152,7 +168,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 | 2 | 改代码；同时改 `BardAction` 序号与驱动它的动作事实表中的受影响者 | `BardAction` 只追加 |
 | 3 | `artifacts/gate-run.ps1 -Tier quick` | 全绿 |
 | 4 | 改决策面时补 `bard-baseline.ps1 -Diff` | 轨迹逐位相同 |
-| 5 | 需要读数就现取：`eval --suite=selection`、`eval scenario`、`fidelity`、`death-recovery` | 差值先过 0.3% 噪声线才讨论 |
+| 5 | 需要读数就现取：`eval --suite=selection`、`eval scenario --paired`、`fidelity`、`death-recovery` | 判决看逐副本配对 `Δ` 的中位与符号检验，单次 level 差只作诊断 |
 | 6 | 碰了热路径跑 `-Tier full`；发布走 release-baseline 七步 | Benchmark 逐档达标 |
 | 7 | 同一次变更里改受影响的 `AGENTS.md` 与 `docs/` | `DocsNets` 五条绿 |
 
@@ -202,7 +218,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 | S0 定职责 | 排班项与参数集的切法（哪些时刻进 `SchedulePlan`、哪些数值进 `BardPolicyParameters`）；「安全层是改判」的那条要重新点出本职业的改判点 | 一条判据只归一层；收益算术不可训；玩家意图与协议不学 |
 | S1 世界 | 写 `<Job>GaugeModel`——字段会不会随时间自己变决定 `TimeScope` 取 `None` 还是 `Timers`（今天只有诗人取 `Timers`）；`SimulatedGaugeRegistry` 注册；`SimulatedActionSpec` 声明动作；Simulator 场景 | 新增职业六步流程与六条验收；`Facts.g.cs` 只由 Codegen 生成 |
 | S2 外部事实 | `JobProfile` 的 `JobStatusIds` / `JobActionIds` 两个 DTO 是诗人专属字段，必须改；`profiles/<job>.json` 新起一份 | `data ingest` / `data reference` / `data axes` / `data audit` 与职业无关；`--generated-on=` 显式、缺失带 `reason` |
-| S3 尺子 | `FidelityProfile` 传空的 DoT 集合（全零分母），认证的 DoT 维度走 `NOT-APPLICABLE` 而不是删掉；`EpisodeScenario` 的 `DotBlocked` 换成本职业的对应锁；`Selection` 五场重排，**保住「一场自由 + 数场被锁」的结构**；KPI 的 Dot 段与「五条原则」按本职业的 xivanalysis 模块重取 | 目标函数形式、噪声线 0.3%、评估永不扰动、队友统一、`eval` 默认不设门 |
+| S3 尺子 | `FidelityProfile` 传空的 DoT 集合（全零分母），认证的 DoT 维度走 `NOT-APPLICABLE` 而不是删掉；`EpisodeScenario` 的 `DotBlocked` 换成本职业的对应锁；`Selection` 五场重排，**保住「一场自由 + 数场被锁」的结构**；KPI 的 Dot 段与「五条原则」按本职业的 xivanalysis 模块重取 | 目标函数形式、判定口径（配对 `Δ` + 符号检验）、评估永不扰动、队友统一、`eval` 默认不设门 |
 | S4 策略数据 | 本职业的排班项与参数集；策略提供者的注入点 | 候选由约束集生成；`IPolicyProvider` 的接口形状；留出集永不参与选优 |
 | S5 验收 | `--ai-run` 的 dot-off 阶段换成本职业的对应锁，凑不出就少一个阶段；`BardKpiGate` 的两条硬项换成同一性质的安全项 | 六道门的结构；`-p:Platform=x64`；等价基线逐位相同；`--combat-run` 下界 |
 | S6/S7 | 只换探针要看的量 | 三条读数通道分工；facts 哈希链；棘轮的机械规则；认证四态 |
@@ -231,6 +247,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=sel
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll death-recovery --allow-research --out=artifacts/reports/death-recovery
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fidelity --all --generated-on=2026-11-13
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research --suite=reference --thresholds=config/thresholds-7.5.json
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll search run --space=acr/config/search-space.json --generated-on=2026-11-19   # 自己和自己比（见 search.md）
 
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/bard-baseline.ps1 -Tag a0             # 采集等价基线
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/bard-baseline.ps1 -Diff -Against a0    # 对比

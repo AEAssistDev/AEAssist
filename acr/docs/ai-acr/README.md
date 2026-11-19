@@ -20,6 +20,7 @@
 | 改一帧决策、加一条判据 | [decision-path.md](decision-path.md) |
 | 查伤害 / DoT / 歌 / 开窗为什么这样算 | [valuation.md](valuation.md) |
 | 调参数、跑训练、判「是不是杠杆」 | [tuning.md](tuning.md) |
+| 让它自己找更优策略（没有外部参考） | [search.md](search.md) |
 | 改目标模型或接时间轴 | [targets-and-timeline.md](targets-and-timeline.md) |
 | 改死亡 / 复活恢复 | [recovery.md](recovery.md) |
 | 跑等价基线、复现门禁 | [verification.md](verification.md) |
@@ -44,6 +45,7 @@
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
 | [performance.md](performance.md) | 墙钟账、已并行的位置、Debug/Release 差、GPU 为什么不做 | 时间花在哪、怎么让它更快 |
 | [negative-results.md](negative-results.md) | 按主题归并的排除方向清单 | 哪些方向试过、为什么不再试 |
+| [search.md](search.md) | 自主搜索：冠军-挑战者、两道闸、账目与护栏 | 没有外部参考时怎么继续变强、搜出来的收益凭什么信 |
 | [workflow.md](workflow.md) | 开发流程：阶段、入口产物、退出判据、一次改动的循环、无歌无 DoT 职业的对照 | 从定职责到进游戏，按什么顺序做、每步什么算过、换个职业要换什么 |
 
 ## 单一出处

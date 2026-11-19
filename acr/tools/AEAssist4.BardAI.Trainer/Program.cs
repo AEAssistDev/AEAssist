@@ -34,6 +34,10 @@ internal static class Program
         if (mode == "eval" && args.Length > 1 && args[1].Equals("scenario", StringComparison.OrdinalIgnoreCase))
             return Scenario.ScenarioEvalCommand.Run(args);
 
+        // `search run`：自己和自己比的自主探索，参数面同样不在 CliOptions 里。
+        if (string.Equals(mode, "search", StringComparison.Ordinal))
+            return Search.SearchCommand.Run(args);
+
         // `analyze deviation` 的参数面（--set / --max-points / --prefix-ms …）也不在 CliOptions 里。
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("deviation", StringComparison.OrdinalIgnoreCase))
             return Analysis.DeviationCommand.Run(args);

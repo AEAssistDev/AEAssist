@@ -268,6 +268,19 @@ internal static class ScenarioEvalCommand
                 + $"suppressed=untargetable:{summary.Replicas.Sum(replica => replica.SuppressedUntargetable)} "
                 + $"invulnerable:{summary.Replicas.Sum(replica => replica.SuppressedInvulnerable)} "
                 + $"actionLocked:{summary.Replicas.Sum(replica => replica.SuppressedActionLocked)}"));
+            // 参考序列的提交账（objective-v2 §6）：账不闭合或提交率 < 90 % 时 aiRatio 不能直接读。
+            // 这一行是"能不能读这一集的 R"的唯一凭据，所以它恒打印，不藏进 --verbose。
+            var replayReadable = summary.ReferenceSubmissionRate >= ScenarioConstants.ReferenceSubmissionFloor;
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"scenario replay set={summary.Set} submitted={summary.ReplaySubmitted} dropped={summary.ReplayDropped} skipped={summary.ReplaySkipped} total={summary.ReplayTotal} rate={summary.ReferenceSubmissionRate:0.####} reconciled={(summary.ReplayReconciled ? "yes" : "no")} readable={(replayReadable ? "yes" : "no")}"));
+            if (!replayReadable)
+            {
+                Console.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"参考侧重放提交率 {summary.ReferenceSubmissionRate:P1} 低于 {ScenarioConstants.ReferenceSubmissionFloor:P0}："
+                    + $"set={summary.Set} 的 aiRatio 不能直接读（objective-v2 §6）。"));
+            }
             // 决策序列指纹：证明"改造前后逐位相同"用的就是这一列（R 相同可以靠不同序列凑出来）。
             var hashes = summary.Replicas.Select(replica => replica.DecisionHash).Distinct().OrderBy(value => value).ToList();
             Console.WriteLine(string.Create(
@@ -458,6 +471,13 @@ internal static class ScenarioEvalCommand
         var policyWindowPotency = windowMs is null
             ? (double?)null
             : replicas.Sum(replica => replica.PolicyWindowPotency ?? 0d);
+        // 参考侧提交账：四档求和后必须闭合（每个副本的重放都把自己序列的每一行记成一档）。
+        // 提交率用 `total` 作分母：`skipped` 里的那些行（未映射动作、冲刺/道具）本来就不进模拟，
+        // 但它们仍然让"参考这一侧到底被复现了多少"变低，所以不进分母才是自欺。
+        var replaySubmitted = replicas.Sum(replica => replica.ReplaySubmitted);
+        var replayDropped = replicas.Sum(replica => replica.ReplayDropped);
+        var replaySkipped = replicas.Sum(replica => replica.ReplaySkipped);
+        var replayTotal = replicas.Sum(replica => replica.ReplayTotal);
         return new ScenarioSetSummary(
             set,
             replicas.Count,
@@ -493,7 +513,13 @@ internal static class ScenarioEvalCommand
             policyWindowPotency,
             referenceWindowPotency is { } refWindow && policyWindowPotency is { } policyWindow
                 ? refWindow > 0 ? policyWindow / refWindow : double.NaN
-                : null);
+                : null,
+            replaySubmitted,
+            replayDropped,
+            replaySkipped,
+            replayTotal,
+            replayTotal <= 0 ? 0d : (double)replaySubmitted / replayTotal,
+            replaySubmitted + replayDropped + replaySkipped == replayTotal);
     }
 
     // 可空的读数统一按小数格式化：null 打 "-"，与真实的 0 区分开。

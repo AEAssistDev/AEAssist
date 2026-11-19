@@ -228,7 +228,11 @@ public static class ScenarioRunner
                 host.TimelineEventsAtEnd,
                 host.CombatEndEventMs,
                 host.CombatEndMs,
-                host.BurstEdges.Count == 0 ? null : [.. host.BurstEdges]);
+                host.BurstEdges.Count == 0 ? null : [.. host.BurstEdges],
+                reference.ReplaySubmitted,
+                reference.ReplayDropped,
+                reference.ReplaySkipped,
+                reference.ReplayTotal);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)
         {
@@ -303,9 +307,23 @@ public static class ScenarioRunner
         var suppressedUntargetable = 0;
         var suppressedInvulnerable = 0;
         var suppressedActionLocked = 0;
+        // 参考侧提交账（objective-v2 §6）：重放把序列里每一行都变成一个 attempt，
+        // `Accepted` = 世界收下并结算，`Reason == "skipped"` = 这行根本没进世界（未映射动作、
+        // 冲刺/道具这类不进模拟的条目），其余 = 到点了但被世界拒掉（动画锁 / 复唱 / 不可选中）。
+        // 三档相加恒等于 `parse.Actions.Count`，所以账目闭合是可断言的，不是估计。
+        var replaySubmitted = 0;
+        var replayDropped = 0;
+        var replaySkipped = 0;
         for (var index = 0; index < result.Attempts.Count; index++)
         {
             var attempt = result.Attempts[index];
+            if (attempt.Accepted)
+                replaySubmitted++;
+            else if (string.Equals(attempt.Reason, "skipped", StringComparison.Ordinal))
+                replaySkipped++;
+            else
+                replayDropped++;
+
             // 多目标是否真的接上：参考侧落在第二 boss 格上的动作就是"按日志分派"的直接证据
             // （单目标世界里它们全部会被算到主目标头上）。
             if (attempt.Accepted && attempt.TargetObjectId == TrainingWorld.SecondaryTargetObjectId)
@@ -350,7 +368,11 @@ public static class ScenarioRunner
             addDotDamage,
             suppressedUntargetable,
             suppressedInvulnerable,
-            suppressedActionLocked);
+            suppressedActionLocked,
+            replaySubmitted,
+            replayDropped,
+            replaySkipped,
+            result.Attempts.Count);
     }
 
     // 世界的小怪格（9/10/11）判定：DoT 落在这一族格子上才叫"add 上的 DoT 被复现了"。
@@ -387,6 +409,7 @@ public static class ScenarioRunner
 
     // 参考侧重放的读数与证据；学生侧只记自己的读数，但两侧的尺子同源。
     // `WindowPotency` 是参考侧在 [0, windowMs) 上的威力（null = 没请求前缀口径）。
+    // `Replay*` 是参考序列的提交账：`submitted + dropped + skipped == total`，判据见 objective-v2 §6。
     private readonly record struct ReferenceResult(
         double Potency,
         double? WindowPotency,
@@ -397,11 +420,16 @@ public static class ScenarioRunner
         int AddDotDamageEvents,
         int SuppressedUntargetable,
         int SuppressedInvulnerable,
-        int SuppressedActionLocked);
+        int SuppressedActionLocked,
+        int ReplaySubmitted,
+        int ReplayDropped,
+        int ReplaySkipped,
+        int ReplayTotal);
 
     // 不跑参考侧时用的空读数：只保证字段非 null；Ratio/WindowRatio 因为分母为 0 变成 NaN。
+    // 提交账四项全 0：没有重放就没有账，`Replayed == false` 才是它的语义，不给 0/0 编一个 100%。
     private static readonly ReferenceResult EmptyReference =
-        new(0d, null, Array.Empty<ActionTally>(), 0, 0d, 0, 0, 0, 0, 0);
+        new(0d, null, Array.Empty<ActionTally>(), 0, 0d, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
     // DoT 覆盖率：两条 DoT 的威力合计 / (15 威力每秒 × 可计时长)；可计时长扣掉免疫段（与 BardEpisodeRunner 同口径）。
     private static double DotUptime(IReadOnlyList<DiagnosticDamageEvent> damage, long durationMs, long invulnerableMs)

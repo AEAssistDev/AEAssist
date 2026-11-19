@@ -1,0 +1,123 @@
+using System.Globalization;
+
+using AEAssist.ACR.BardAI.Decision;
+
+using AEAssist4.BardAI.Trainer.Scenario;
+
+namespace AEAssist4.BardAI.Trainer.Search;
+
+/// <summary>
+/// 一次配对评估的读数：同一批 parse 上，候选装配相对基准装配的逐副本 Δ 及其摘要。
+///
+/// <para>
+/// 它刻意与 <see cref="PairedScenarioCommand"/> 的 `paired-v1` 报告**共用同一条执行路径**
+/// （<see cref="PairedScenarioCommand.RunOne"/>），而不是自己再写一遍重放：搜索里的每一次接受
+/// 都要能用 `eval scenario --paired` 原样复现，否则"搜出来的收益"只是一次私有口径的数字。
+/// </para>
+/// </summary>
+/// <param name="Set">集名。</param>
+/// <param name="Copies">参与配对的实际副本数。</param>
+/// <param name="RatioDelta">逐副本 ΔRatio 的摘要（中位、符号检验）。</param>
+/// <param name="PotencyDelta">逐副本 ΔPolicyPotency 的摘要。</param>
+/// <param name="DecisionChanges">两侧决策哈希不同的副本数（0 = 这一项没改变任何决策）。</param>
+internal sealed record SearchEval(
+    string Set,
+    int Copies,
+    PairedDelta RatioDelta,
+    PairedDelta PotencyDelta,
+    int DecisionChanges);
+
+/// <summary>
+/// 配对评估器：把"两个装配在同一批副本上各跑一遍"收成一个函数，供搜索循环反复调用。
+///
+/// <para>
+/// 三条守卫：<br/>
+/// ① 每一轮都**重新加载** parse——<c>ScenarioLandscape.Bind</c> 会就地回填落点，
+///    跨轮复用同一个对象等于让第 3 轮跑在第 1 轮改过的形状上；<br/>
+/// ② 同一 parse 的两侧必须给出**逐位相同**的参考侧威力，否则分母被换过，这一轮作废；<br/>
+/// ③ 集与尺子走 `--landscape` 的同一套解析（<see cref="LandscapeSource.Resolve"/>），
+///    不做"搜索用一个尺子、验收用另一个"。
+/// </para>
+/// </summary>
+internal static class PairedEvaluator
+{
+    /// <summary>在同一批副本上分别跑两侧，返回逐副本 Δ。</summary>
+    /// <param name="dataRoot">参考序列数据根（绝对路径）。</param>
+    /// <param name="set">集名。</param>
+    /// <param name="copies">每集取前几个副本。</param>
+    /// <param name="landscape">`--landscape` 的值（auto / 具体轴文件）。</param>
+    /// <param name="baseline">基准装配。</param>
+    /// <param name="candidate">候选装配。</param>
+    /// <param name="profile">约束档。</param>
+    /// <param name="threads">并行度（副本之间）。</param>
+    /// <param name="windowMs">窗口；null = 整场。</param>
+    /// <param name="stepMs">步长；null = 生产口径。</param>
+    public static SearchEval Evaluate(
+        string dataRoot,
+        string set,
+        int copies,
+        string landscape,
+        PolicyAssembly baseline,
+        PolicyAssembly candidate,
+        BardConstraintProfile profile,
+        int threads,
+        long? windowMs = null,
+        int? stepMs = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(set);
+        ArgumentNullException.ThrowIfNull(baseline);
+        ArgumentNullException.ThrowIfNull(candidate);
+
+        var parses = ScenarioEvalCommand.LoadParses(dataRoot, set);
+        if (parses.Count == 0)
+            throw new InvalidDataException($"no parses for set '{set}' under {RepositoryPath.Display(dataRoot)}.");
+
+        var taken = parses.Take(copies).ToList();
+        var source = LandscapeSource.Resolve(set, landscape);
+        var freeScale = ScenarioLandscape.Free();
+
+        var deltas = ReplicaReplay.Run(taken.Count, threads, index =>
+        {
+            var parse = taken[index];
+            var scale = source.Schedule is null
+                ? freeScale
+                : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash);
+
+            var left = PairedScenarioCommand.RunOne(parse, set, scale, baseline, profile, windowMs, stepMs);
+            var right = PairedScenarioCommand.RunOne(parse, set, scale, candidate, profile, windowMs, stepMs);
+
+            if (left.Reading.Error is not null || right.Reading.Error is not null)
+            {
+                throw new InvalidDataException(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"set '{set}' rank {parse.Rank}: a side failed (baseline={left.Reading.Error ?? "ok"} candidate={right.Reading.Error ?? "ok"})."));
+            }
+
+            if (left.Reading.ReferencePotency != right.Reading.ReferencePotency)
+            {
+                throw new InvalidDataException(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"set '{set}' rank {parse.Rank}: the reference side differs between the two runs ({left.Reading.ReferencePotency:0.###} vs {right.Reading.ReferencePotency:0.###}); the pair is not the same fight."));
+            }
+
+            return new DeltaRow(
+                right.Reading.Ratio - left.Reading.Ratio,
+                right.Reading.PolicyPotency - left.Reading.PolicyPotency,
+                string.Equals(
+                    left.Reading.DecisionHash.ToString("X16", CultureInfo.InvariantCulture),
+                    right.Reading.DecisionHash.ToString("X16", CultureInfo.InvariantCulture),
+                    StringComparison.Ordinal));
+        });
+
+        return new SearchEval(
+            set,
+            deltas.Length,
+            PairedDelta.Of(deltas.Select(row => row.DeltaRatio).ToList()),
+            PairedDelta.Of(deltas.Select(row => row.DeltaPotency).ToList()),
+            deltas.Count(row => !row.SameDecision));
+    }
+
+    /// <summary>一个副本的配对差；`SameDecision` 为真表示两侧决策哈希逐位相同。</summary>
+    private readonly record struct DeltaRow(double DeltaRatio, double DeltaPotency, bool SameDecision);
+}

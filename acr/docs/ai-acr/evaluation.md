@@ -169,7 +169,7 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 
 | 代 | 时间模型 | 帧 | 属于这一代的读数 |
 |---|---|---|---|
-| **G1** 100ms 固定步 | 世界只按 `Advance(100)` 前进，每步求值两次 | 每步两条 | `negative-results.md` 里的配对复核（2026-11-18 / 11-19）、`policy-values.md` 的 `BurstHeadHold` 配对读数、`tuning.md` 的 0.3 % 噪声半宽标定 |
+| **G1** 100ms 固定步 | 世界只按 `Advance(100)` 前进，每步求值两次 | 每步两条 | `negative-results.md` 里的配对复核（2026-11-18 / 11-19）、`policy-values.md` 的 `BurstHeadHold` 配对读数、`tuning.md` 的 0.3 % 实测半宽（只作效应量下限，不作判决线） |
 | **G2** 事件停点 + 决策栅格 | `WorldFramePump.RunEventDriven`：事件批 / 提前入队的出手 / 倒计时归零各是一停点，另加一条 100ms 决策栅格 | 每个停点一条 | 当前 `eval scenario --sets=reference,reference-101,reference-102 --copies=20` 的各自中位 `R`、`eval kpi` 的 60 副本读数、`--ai-run` 的六阶段读数 |
 
 - **跨代不可相减**：停点更密、事件时刻更早，两代对同一段战斗积分出的不是同一个量。G1 的中位 / 最小 / 配对 `Δ` 与 G2 的同类量只能当方向参考；要引用 G1 的数就必须写明它属于 G1。

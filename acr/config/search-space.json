@@ -1,0 +1,13 @@
+{
+  "schema": "bard-search-space-v1",
+  "maxRounds": 3,
+  "knobs": [
+    { "knob": "song-cut-lead-first-ms", "values": [1600, 1800, 2000, 2200, 2400] },
+    { "knob": "song-cut-lead-second-ms", "values": [1600, 1800, 2000, 2200, 2400] },
+    { "knob": "song-cut-lead-third-ms", "values": [9000, 10000, 11000, 12000, 13000] },
+    { "knob": "song-cut-weave-lead-ms", "values": [700, 800, 900, 1000] },
+    { "knob": "burst-step-skip-grace-ms", "values": [3000, 4000, 5000, 6000] },
+    { "knob": "apex-raging-remaining-ms", "values": [8000, 12000, 16000, 20000] },
+    { "knob": "apex-raging-cooldown-ms", "values": [8000, 10000, 12000, 16000] }
+  ]
+}

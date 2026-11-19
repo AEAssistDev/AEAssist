@@ -41,6 +41,7 @@ public static class FflogsQueries
                   id
                   name
                   subType
+                  type
                 }
               }
             }

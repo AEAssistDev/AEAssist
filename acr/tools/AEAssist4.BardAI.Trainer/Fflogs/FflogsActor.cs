@@ -20,7 +20,15 @@ public sealed record FflogsActor
     [JsonPropertyName("name")]
     public string? Name { get; init; }
 
-    /// <summary>子类型（`Player` / `NPC` / `Pet` …）。</summary>
+    /// <summary>
+    /// 子类型：**两种站点形状不一样**。国际服的玩家是 `subType = "Player"`、职业放 `gameID`；
+    /// 国服把职业名放进 `subType`（`Bard` / `Summoner` …），`type` 才是 `Player`。
+    /// 认职业时两边都要认，见 `FflogsV2Command.ResolveBardActor`。
+    /// </summary>
     [JsonPropertyName("subType")]
     public string? SubType { get; init; }
+
+    /// <summary>大类型（`Player` / `NPC` / `Pet` …）；国服报告里玩家靠它区分。</summary>
+    [JsonPropertyName("type")]
+    public string? Type { get; init; }
 }

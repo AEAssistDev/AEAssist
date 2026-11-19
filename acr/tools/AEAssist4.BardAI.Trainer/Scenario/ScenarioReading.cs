@@ -97,7 +97,15 @@ public sealed record ScenarioReplicaReading(
     // 来源 Estimated（是轴的总长，不是击杀时刻）；无轴 / 轴没写总长 / 已越过声明终点时为 null。
     long? CombatEndMs = null,
     // 轴驱动时爆发的开/关窗沿（战斗毫秒，最多 8 条）：与轴文件的 burstWindows 起点直接对照。
-    IReadOnlyList<ScenarioBurstEdge>? BurstEdges = null);
+    IReadOnlyList<ScenarioBurstEdge>? BurstEdges = null,
+    // ── 参考序列的提交账（objective-v2 §6）──────────────────────────────
+    // 重放把参考序列的每一行都变成一次尝试：`submitted` 世界收下并结算、`dropped` 到点了被拒
+    // （动画锁 / 复唱 / 不可选中）、`skipped` 这行压根不进世界（未映射动作、冲刺/道具）。
+    // 四项满足 `submitted + dropped + skipped == total`；总提交率 < 90 % 时 aiRatio 不能直接读。
+    int ReplaySubmitted = 0,
+    int ReplayDropped = 0,
+    int ReplaySkipped = 0,
+    int ReplayTotal = 0);
 
 /// <summary>场景闭环单集汇总：R 的中位与 bootstrap 上下界、违规与完成数、目标回退计数，以及本集用的尺子。</summary>
 public sealed record ScenarioSetSummary(
@@ -146,7 +154,17 @@ public sealed record ScenarioSetSummary(
     // 两侧在 [0, WindowMs) 上的总威力（本集各副本求和），以及聚合前缀 R = 策略 / 参考。
     double? ReferenceWindowPotency = null,
     double? PolicyWindowPotency = null,
-    double? WindowRatio = null);
+    double? WindowRatio = null,
+    // ── 参考序列的提交账（本集各副本求和，objective-v2 §6）──────────────
+    // 账目闭合：`submitted + dropped + skipped == total`。`ReferenceSubmissionRate` 是
+    // `submitted / total`（total 为 0 时 0，不编 100%）：低于 0.90 时这一集的 aiRatio 不能直接读，
+    // 只能当"重放没把参考打出来"的证据。`ReplayReconciled` 是这张账的自检。
+    int ReplaySubmitted = 0,
+    int ReplayDropped = 0,
+    int ReplaySkipped = 0,
+    int ReplayTotal = 0,
+    double ReferenceSubmissionRate = 0d,
+    bool ReplayReconciled = true);
 
 /// <summary>按动作（或 DoT）汇总的施放次数与威力：策略 vs 参考。</summary>
 public sealed record ScenarioActionRow(

@@ -1,0 +1,382 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+using AEAssist.ACR.BardAI.Decision;
+
+using AEAssist4.BardAI.Trainer.Scenario;
+
+namespace AEAssist4.BardAI.Trainer.Search;
+
+/// <summary>
+/// `search run`：自己和自己比的自主探索入口。
+///
+/// <para>
+/// 它不读 FFLogs 参考序列的任何读数——参考侧只在同一个世界里重放一遍，用来保证两侧分母相同。
+/// 因此参考数据丢了也照跑：这正是"数据一丢就没有尺子"那个脆弱点的补丁。
+/// </para>
+/// <para>
+/// 用法：
+/// <code>
+/// search run --space=acr/config/search-space.json --generated-on=2026-11-19
+///            [--champion=artifacts/search/champion.json]   # 从上一轮冠军继续，缺省 = 出厂装配
+///            [--fit=reference] [--select=reference-101]    # 拟合 / 确认两集，封存集一律拒绝
+///            [--verify=reference-102]                      # 事后核对：一条循环没读过的轴，只报告不回灌
+///            [--copies=20] [--landscape=auto] [--constraint-profile=all]
+///            [--threads=8] [--budget=200] [--max-rounds=3]
+///            [--log=artifacts/search/champion-log.jsonl] [--champion-out=artifacts/search/champion.json]
+///            [--verbose]
+/// </code>
+/// 退出码：0 跑完（不管有没有接受任何一项）；2 参数错误 / 数据缺失 / 装配读不动。
+/// </para>
+/// </summary>
+internal static class SearchCommand
+{
+    /// <summary>账目默认落点（JSONL，一行一次尝试）。</summary>
+    public const string DefaultLogPath = "artifacts/search/champion-log.jsonl";
+
+    /// <summary>冠军默认落点（`PolicySnapshot` 格式，可直接喂给 `eval scenario --paired`）。</summary>
+    public const string DefaultChampionPath = "artifacts/search/champion.json";
+
+    /// <summary>入口。</summary>
+    /// <param name="args">完整命令行（`search run …`）。</param>
+    public static int Run(string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (args.Length < 2 || !string.Equals(args[1], "run", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine("usage: search run --space=<path> --generated-on=<yyyy-mm-dd> [--champion=<path>] …");
+            return 2;
+        }
+
+        try
+        {
+            var request = Request.Parse(args[2..]);
+            return Execute(request);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or IOException or NotSupportedException)
+        {
+            Console.Error.WriteLine(exception.Message);
+            return 2;
+        }
+    }
+
+    private static int Execute(Request request)
+    {
+        var space = SearchSpace.Load(request.SpacePath);
+        var start = request.ChampionPath is { } championPath
+            ? PolicySnapshot.Load(championPath)
+            : PolicyAssembly.Default;
+
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"search space={RepositoryPath.Display(RepositoryPath.Resolve(request.SpacePath))} "
+            + $"knobs={space.Knobs.Count} maxRounds={space.MaxRounds} fit={request.FitSet} select={request.SelectSet} "
+            + $"copies={request.Copies} budget={request.Budget} threads={request.Threads}"));
+        Console.WriteLine($"search start {start.Describe()}");
+
+        var dataRoot = RepositoryPath.Resolve(ScenarioConstants.DataRoot);
+        var outcome = ChampionLoop.Run(
+            dataRoot,
+            space,
+            start,
+            request.FitSet,
+            request.SelectSet,
+            request.Copies,
+            request.Landscape,
+            request.Profile,
+            request.Threads,
+            request.Budget,
+            line => Console.WriteLine(line));
+
+        // 可选的**事后**核对：用一条循环从未看过的轴读一次冠军对起点的差。
+        // 它只报告、不回灌——看见了负值也不许回去改空间，那等于把这条轴也烧成训练集。
+        var verify = request.VerifySet is { } verifySet
+            ? PairedEvaluator.Evaluate(
+                dataRoot,
+                verifySet,
+                request.Copies,
+                request.Landscape,
+                start,
+                outcome.Champion,
+                request.Profile,
+                request.Threads)
+            : null;
+
+        WriteLog(request, space, start, outcome, verify);
+        var outChampionPath = request.ChampionOutPath ?? DefaultChampionPath;
+        var written = PolicySnapshot.Write(outcome.Champion, outChampionPath);
+
+        if (verify is not null)
+        {
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"search verify set={verify.Set} n={verify.RatioDelta.Count} "
+                + $"median={verify.RatioDelta.Median:P3} p={verify.RatioDelta.SignTestPValue:0.####} "
+                + $"pos={verify.RatioDelta.Positive} neg={verify.RatioDelta.Negative} "
+                + $"decisionChanges={verify.DecisionChanges}"));
+        }
+
+        var accepted = outcome.Trials.Count(trial => trial.Decision == "accepted");
+        var rejected = outcome.Trials.Count(trial => trial.Decision == "rejected");
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"search done accepted={accepted} rejected={rejected} evaluations={outcome.Evaluations} "
+            + $"converged={(outcome.Converged ? "yes" : "no")} championHash={outcome.Champion.Hash}"));
+        foreach (var skipped in outcome.SkippedKnobs)
+            Console.WriteLine($"search skipped-knob {skipped}");
+        Console.WriteLine($"search champion out={RepositoryPath.Display(written)}");
+        Console.WriteLine($"search log out={RepositoryPath.Display(RepositoryPath.Resolve(request.LogPath))}");
+        return 0;
+    }
+
+    /// <summary>
+    /// 写账目：一行一次尝试，末行是汇总。**不带时钟**——`generatedOn` 由命令行给，
+    /// 这样同一份空间与同一批数据跑两次得到逐字节相同的日志（与数据管道的 `--generated-on=` 同一条纪律）。
+    /// </summary>
+    private static void WriteLog(
+        Request request,
+        SearchSpace space,
+        PolicyAssembly start,
+        SearchOutcome outcome,
+        SearchEval? verify)
+    {
+        var path = RepositoryPath.Resolve(request.LogPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+
+        var builder = new StringBuilder();
+        foreach (var trial in outcome.Trials)
+        {
+            builder.Append(JsonSerializer.Serialize(new
+            {
+                kind = "trial",
+                generatedOn = request.GeneratedOn,
+                round = trial.Round,
+                phase = trial.Phase,
+                knob = trial.Knob,
+                value = trial.Value,
+                fitMedian = Number(trial.FitMedian),
+                fitPValue = Number(trial.FitPValue),
+                fitNegative = trial.FitNegative,
+                fitCount = trial.FitCount,
+                selectMedian = Number(trial.SelectMedian),
+                selectPValue = Number(trial.SelectPValue),
+                selectNegative = trial.SelectNegative,
+                decision = trial.Decision,
+                reason = trial.Reason,
+                candidateHash = trial.CandidateHash,
+                championHash = trial.ChampionHash,
+            })).Append('\n');
+        }
+
+        builder.Append(JsonSerializer.Serialize(new
+        {
+            kind = "summary",
+            generatedOn = request.GeneratedOn,
+            schema = SearchSpace.SchemaVersion,
+            space = RepositoryPath.Display(RepositoryPath.Resolve(request.SpacePath)),
+            fitSet = request.FitSet,
+            selectSet = request.SelectSet,
+            copies = request.Copies,
+            landscape = request.Landscape,
+            constraintProfile = request.Profile.ToString(),
+            threads = request.Threads,
+            budget = request.Budget,
+            evaluations = outcome.Evaluations,
+            converged = outcome.Converged,
+            accepted = outcome.Trials.Count(trial => trial.Decision == "accepted"),
+            rejected = outcome.Trials.Count(trial => trial.Decision == "rejected"),
+            startHash = start.Hash,
+            championHash = outcome.Champion.Hash,
+            champion = outcome.ChampionPoint.Describe(),
+            knobs = space.Knobs.Select(range => new
+            {
+                knob = SearchKnobs.Name(range.Knob),
+                values = range.Values,
+            }).ToArray(),
+            skippedKnobs = outcome.SkippedKnobs,
+            verify = verify is null
+                ? null
+                : new
+                {
+                    set = verify.Set,
+                    count = verify.RatioDelta.Count,
+                    median = Number(verify.RatioDelta.Median),
+                    p = Number(verify.RatioDelta.SignTestPValue),
+                    positive = verify.RatioDelta.Positive,
+                    negative = verify.RatioDelta.Negative,
+                    decisionChanges = verify.DecisionChanges,
+                },
+        })).Append('\n');
+
+        File.WriteAllText(path, builder.ToString());
+    }
+
+    /// <summary>NaN 不能进 JSON；写成 null，让"没跑到这一步"与"读数是 0"区分开。</summary>
+    private static double? Number(double? value) =>
+        value is { } number && !double.IsNaN(number) && !double.IsInfinity(number) ? number : null;
+
+    /// <summary>命令行请求。</summary>
+    private sealed record Request(
+        string SpacePath,
+        string GeneratedOn,
+        string? ChampionPath,
+        string FitSet,
+        string SelectSet,
+        int Copies,
+        string Landscape,
+        BardConstraintProfile Profile,
+        int Threads,
+        int Budget,
+        string LogPath,
+        string? ChampionOutPath,
+        string? VerifySet,
+        bool Verbose)
+    {
+        /// <summary>解析；未知开关一律报错（踩过"静默忽略 `--json=`"的坑）。</summary>
+        public static Request Parse(string[] args)
+        {
+            string? space = null;
+            string? generatedOn = null;
+            string? champion = null;
+            string? championOut = null;
+            string? verify = null;
+            var fit = ScenarioConstants.TrainSets[0];
+            var select = ScenarioConstants.TrainSets[1];
+            var copies = 20;
+            var landscape = "auto";
+            var profile = BardConstraintProfile.Default;
+            var threads = 8;
+            var budget = 200;
+            var logPath = DefaultLogPath;
+            var verbose = false;
+
+            foreach (var arg in args)
+            {
+                if (TryValue(arg, "--space", out var spaceValue))
+                    space = spaceValue;
+                else if (TryValue(arg, "--generated-on", out var generatedValue))
+                    generatedOn = generatedValue;
+                else if (TryValue(arg, "--champion", out var championValue))
+                    champion = championValue;
+                else if (TryValue(arg, "--champion-out", out var championOutValue))
+                    championOut = championOutValue;
+                else if (TryValue(arg, "--verify", out var verifyValue))
+                    verify = verifyValue;
+                else if (TryValue(arg, "--fit", out var fitValue))
+                    fit = fitValue;
+                else if (TryValue(arg, "--select", out var selectValue))
+                    select = selectValue;
+                else if (TryValue(arg, "--copies", out var copiesValue))
+                    copies = ParseInt(copiesValue, "--copies");
+                else if (TryValue(arg, "--landscape", out var landscapeValue))
+                    landscape = landscapeValue;
+                else if (TryValue(arg, "--constraint-profile", out var profileValue))
+                {
+                    if (!BardConstraintProfile.TryParse(profileValue, out profile))
+                        throw new ArgumentException($"--constraint-profile '{profileValue}' is not a known profile.");
+                }
+                else if (TryValue(arg, "--threads", out var threadsValue))
+                    threads = ParseInt(threadsValue, "--threads");
+                else if (TryValue(arg, "--budget", out var budgetValue))
+                    budget = ParseInt(budgetValue, "--budget");
+                else if (TryValue(arg, "--log", out var logValue))
+                    logPath = logValue;
+                else if (string.Equals(arg, "--verbose", StringComparison.Ordinal))
+                    verbose = true;
+                else
+                    throw new ArgumentException($"unknown option '{arg}' for 'search run'.");
+            }
+
+            if (string.IsNullOrWhiteSpace(space))
+                throw new ArgumentException("--space=<path> is required.");
+            if (string.IsNullOrWhiteSpace(generatedOn))
+                throw new ArgumentException("--generated-on=<yyyy-mm-dd> is required (no wall clock in the log).");
+            if (copies < 1)
+                throw new ArgumentException("--copies must be at least 1.");
+            if (threads < 1)
+                throw new ArgumentException("--threads must be at least 1.");
+            if (budget < 1)
+                throw new ArgumentException("--budget must be at least 1.");
+            GuardSet(fit, "--fit");
+            GuardSet(select, "--select");
+            if (verify is not null)
+            {
+                GuardVerify(verify);
+                if (string.Equals(verify, fit, StringComparison.Ordinal)
+                    || string.Equals(verify, select, StringComparison.Ordinal))
+                {
+                    throw new ArgumentException(
+                        $"--verify={verify} must be a set the loop did not read (fit={fit}, select={select}).");
+                }
+            }
+
+            return new Request(
+                space, generatedOn, champion, fit, select, copies, landscape, profile, threads, budget,
+                logPath, championOut, verify, verbose);
+        }
+
+        /// <summary>
+        /// 只许开发集。封存集（`reference-102` 与 `heldout-*`）一旦被搜索看过就不再是封存集，
+        /// 所以在这里硬拒，而不是靠人记得。
+        /// </summary>
+        private static void GuardSet(string set, string option)
+        {
+            var heldOut = string.Equals(set, ScenarioConstants.HeldOutSet, StringComparison.Ordinal)
+                || set.StartsWith("heldout", StringComparison.OrdinalIgnoreCase);
+            if (heldOut)
+            {
+                throw new ArgumentException(
+                    $"{option}={set} is a held-out set: the search must never look at it.");
+            }
+
+            if (!ScenarioConstants.TrainSets.Contains(set, StringComparer.Ordinal))
+            {
+                throw new ArgumentException(
+                    $"{option}={set} is not a training set ({string.Join(", ", ScenarioConstants.TrainSets)}).");
+            }
+        }
+
+        /// <summary>
+        /// `--verify` 是事后核对，允许碰开发集里那条"循环没读过"的轴（默认就是 `reference-102`），
+        /// 但封存集（`heldout-*`）仍一律拒绝：那条只能由最终验收整体消费一次。
+        /// </summary>
+        private static void GuardVerify(string set)
+        {
+            if (set.StartsWith("heldout", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    $"--verify={set} is a sealed set: only the final acceptance may look at it.");
+            }
+
+            if (!ScenarioConstants.TrainSets.Contains(set, StringComparer.Ordinal)
+                && !string.Equals(set, ScenarioConstants.HeldOutSet, StringComparison.Ordinal))
+            {
+                throw new ArgumentException(
+                    $"--verify={set} is not a known dev set "
+                    + $"({string.Join(", ", ScenarioConstants.TrainSets)}, {ScenarioConstants.HeldOutSet}).");
+            }
+        }
+
+        private static bool TryValue(string arg, string name, out string value)
+        {
+            var prefix = name + "=";
+            if (!arg.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                value = string.Empty;
+                return false;
+            }
+
+            value = arg[prefix.Length..].Trim();
+            if (value.Length == 0)
+                throw new ArgumentException($"{name} expects a value.");
+
+            return true;
+        }
+
+        private static int ParseInt(string text, string name) =>
+            int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                ? value
+                : throw new ArgumentException($"{name} expects an integer (got '{text}').");
+    }
+}

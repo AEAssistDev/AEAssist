@@ -15,9 +15,6 @@ namespace AEAssist4.BardAI.Trainer;
 /// </summary>
 public static class FflogsV2Command
 {
-    /// <summary>诗人的 `classJob` id（`--actor` 缺省时用它从 actor 表里认人）。</summary>
-    private const int BardJobId = 23;
-
     private const int DefaultMaxRequests = 400;
 
     private static readonly string[] Modes = ["fflogs-v2-fetch", "fflogs-v2-probe", "fflogs-v2-import", "fflogs-v2-script", "fflogs-v2-schedule"];
@@ -300,29 +297,14 @@ public static class FflogsV2Command
     }
 
     // `--actor` 给了就认它（哪怕 gameID 认不出职业：备用 actor id 是合法输入）；
-    // 没给就按 classJob=23 找，找到 0 个或 2 个都把候选人列出来——猜一个会静默分析错人。
-    private static int ResolveBardActor(List<FflogsActor> actors, int? requested)
-    {
-        if (requested is { } explicitId)
-        {
-            return actors.Exists(item => item.Id == explicitId)
-                ? explicitId
-                : throw new ArgumentException($"actor id {explicitId} is not in this report.");
-        }
-
-        var players = actors.FindAll(static item => string.Equals(item.SubType, "Player", StringComparison.Ordinal));
-        var candidates = players.FindAll(item => item.GameId == BardJobId);
-        if (candidates.Count == 1)
-            return (int)candidates[0].Id;
-
-        var listing = new List<string>();
-        foreach (var player in players)
-            listing.Add($"{player.Id}:{player.Name ?? "?"}(job={player.GameId})");
-
-        throw new ArgumentException(
-            $"Cannot pick the bard actor automatically ({candidates.Count} match job {BardJobId}). " +
-            "Pass --actor=<id>. Players: " + string.Join(", ", listing));
-    }
+    // 没给就按"诗人"找，0 个或 2 个都把候选人列出来——猜一个会静默分析错人。
+    //
+    // 两种站点形状都要认（2026-11-19）：国际服 `subType = "Player"` + `gameID = 23`；
+    // 国服 `type = "Player"` + `subType = "Bard"`（职业名）。只认前一种时，国服报告在
+    // 不传 `--actor` 的路径上恒报 `0 match job 23`，把矛盾推给调用方去手工查 actor id。
+    // 判定本身在 `FflogsBardActorPicker`（纯函数、可单测），这里只做转接。
+    private static int ResolveBardActor(List<FflogsActor> actors, int? requested) =>
+        FflogsBardActorPicker.Pick(actors, requested);
 
     private static void WriteUsage()
     {
