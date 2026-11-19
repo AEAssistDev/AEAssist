@@ -148,3 +148,21 @@
 - **判决**：**采纳**，但把它当「期望值的一处改正」而不是「消掉顶掉的修法」。依据：lindwurm 20/20 全正且机制一句话说清（省下的都是「本来要顶掉、改了之后先花 proc」的那几格）；m2s 净持平、无集显著为负。
 - **证据等级**：配对（报告 `artifacts/reports/scenario/baseline-p21.json` 与 `after-p21.json`；KPI `artifacts/reports/kpi/refulgent-cost-ref.json`）。
 
+## 缺口清单里两条的收尾（2026-11-19）
+
+### m1s 的 `empyreal-drift`：旧读数，关掉
+
+- **原判**：M8 时代 m1s 记 `empyreal-drift = 2`（比参考均值 0.45 多两份漂移），列为真缺口。
+- **现读数**（`eval kpi --suite=reference`，三集）：**0 / 0 / 1**，detail 分别是 `casts=26 count=0 maxDriftMs=1700`、`casts=36 count=0 max=1500`、`casts=33 count=1 max=2700`；参考均值 1.15 / 0.45 / 3.05。三集全在门槛内。
+- **判决**：**关闭**。缺口来自旧读数残留，不是现存行为；不为此改动任何代码。
+- **证据等级**：读数（`artifacts/reports/kpi/refulgent-cost-ref.json`）。
+
+### `burst-window-actions`：差额不是分母，缺的是 SV 收入与 60 秒 CD
+
+- **原判**：我方 15 / 19 / 15（窗数 4 / 5 / 5，约 3.0–3.8 / 窗），参考 1.6 / 2.15 / 5.05（`n = 20`）。曾被怀疑是「参考按 20 窗取均值、分母不同」。
+- **核对**：用重建后的参考集重算 20 份逐窗明细（`eval kpi-reference`，逐份落在 `artifacts/fflogs/<set>/kpi-<code>-f<fight>.json` 的 `windows[].actions{}`），三集 `r` 仍是 **1.6 / 2.15 / 5.05**（min 0 / 0 / 1，max 6 / 10 / 12），与 `acr/config/thresholds-7.5.json` 逐位一致。**分母没问题**：参考确实是每窗 0.45–0.5 个短缺，我方是 3.0–3.8 个。
+- **缺在哪些动作**（m2s，5 窗合计，期望 15）：碎心箭 + 死亡箭雨 **10**、apex 2、爆破箭 2、返场余音 3、侧风诱导箭 2、铁颚 5、共鸣箭 5、纷乱箭 5、九天 5。集中在三处：灵魂之声（SV）只够 2 发 apex / 2 发爆破箭、60 秒 CD 的侧风诱导箭、以及英雄之歌节律下的返场余音。
+- **试过的修法（否）**：把绝峰箭暂缓整个关掉（`SchedulePlan.ApexHold = null`）——lindwurm **逐字段完全不变**（该轴根本不触发暂缓）、m1s 中位 **+0.312 %**（12 正 8 负）、m2s 中位 **−0.181 %**（6 正 14 负）。又一例「收益不跨轴」，**已还原**。
+- **为什么不重开**：真正的差额在 SV 收入与 CD 节律上，不是「该不该暂缓」这一格能决定的；把它当缺口去做局部调参只会重复上一条的结局。
+- **证据等级**：读数 + 配对（`artifacts/reports/kpi/reference-summary-restored.json`；`artifacts/reports/scenario/noapexhold.json` 对 `after-p21.json`）。
+
