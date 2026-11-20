@@ -136,29 +136,47 @@ internal static class PolicySnapshot
         if (!File.Exists(target))
             throw new InvalidDataException($"assembly file not found: '{path}'.");
 
+        return Parse(File.ReadAllText(target), path);
+    }
+
+    /// <summary>
+    /// 从一段 JSON 文本读装配。
+    ///
+    /// <para>
+    /// 独立于 <see cref="Load"/> 是为了让"装配被嵌在别人的 JSON 里"也能复用同一个解析器
+    /// （联赛快照的 `policy` 段就是这种形状）；不落盘，也不接受第二种 schema。
+    /// </para>
+    /// </summary>
+    /// <param name="json">JSON 文本。</param>
+    /// <param name="origin">出错信息里的来源名（路径或标签）。</param>
+    public static PolicyAssembly Parse(string json, string origin)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        ArgumentException.ThrowIfNullOrWhiteSpace(origin);
+
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(File.ReadAllText(target));
+            document = JsonDocument.Parse(json);
         }
         catch (JsonException exception)
         {
-            throw new InvalidDataException($"'{path}' is not valid JSON: {exception.Message}");
+            throw new InvalidDataException($"'{origin}' is not valid JSON: {exception.Message}");
         }
 
         using (document)
         {
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException($"'{path}': expected a JSON object at the root.");
+                throw new InvalidDataException($"'{origin}': expected a JSON object at the root.");
 
-            var schema = RequireString(root, "schema", path);
+            var schema = RequireString(root, "schema", origin);
             if (string.Equals(schema, Schema, StringComparison.Ordinal))
-                return FromSnapshot(root, path);
+                return FromSnapshot(root, origin);
             if (string.Equals(schema, ReportSchema, StringComparison.Ordinal))
-                return FromReport(root, path);
+                return FromReport(root, origin);
             throw new InvalidDataException(
-                $"'{path}': unknown schema '{schema}' (expected '{Schema}' or '{ReportSchema}').");
+                $"'{origin}': unknown schema '{schema}' (expected '{Schema}' or '{ReportSchema}').");
         }
     }
 

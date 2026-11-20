@@ -22,6 +22,8 @@ namespace AEAssist4.BardAI.Trainer.Search;
 ///            [--champion=artifacts/search/champion.json]   # 从上一轮冠军继续，缺省 = 出厂装配
 ///            [--fit=reference] [--select=reference-101]    # 拟合 / 确认两集，封存集一律拒绝
 ///            [--verify=reference-102]                      # 事后核对：一条循环没读过的轴，只报告不回灌
+///            [--league=artifacts/self-play/default/league] # 把冠军连同相对起点的读数入册（只增不改）
+///            [--tag=default]                               # 联赛批次标签
 ///            [--copies=20] [--landscape=auto] [--constraint-profile=all]
 ///            [--threads=8] [--budget=200] [--max-rounds=3]
 ///            [--log=artifacts/search/champion-log.jsonl] [--champion-out=artifacts/search/champion.json]
@@ -110,7 +112,29 @@ internal static class SearchCommand
                 request.Threads)
             : null;
 
-        WriteLog(request, space, start, outcome, verify, regret);
+        // 可选的联赛入册：把这一代冠军连同"相对起点"的读数写进只增不改的目录。
+        // 读数在这里重算而不是从 trial 里捡——trial 记的是"那一项改动"，联赛要的是"整代冠军"。
+        LeagueSnapshot? league = null;
+        string? leagueFile = null;
+        if (request.LeaguePath is { } leagueDirectory)
+        {
+            var fitReading = PairedEvaluator.Evaluate(
+                dataRoot, request.FitSet, request.Copies, request.Landscape,
+                start, outcome.Champion, request.Profile, request.Threads);
+            var selectReading = PairedEvaluator.Evaluate(
+                dataRoot, request.SelectSet, request.Copies, request.Landscape,
+                start, outcome.Champion, request.Profile, request.Threads);
+
+            league = LeagueSnapshot.Create(
+                request.GeneratedOn,
+                request.Tag,
+                outcome.Champion,
+                outcome.ChampionPoint,
+                [fitReading, selectReading]);
+            leagueFile = LeagueStore.Append(leagueDirectory, league);
+        }
+
+        WriteLog(request, space, start, outcome, verify, regret, league);
         var outChampionPath = request.ChampionOutPath ?? DefaultChampionPath;
         var written = PolicySnapshot.Write(outcome.Champion, outChampionPath);
 
@@ -133,6 +157,13 @@ internal static class SearchCommand
         foreach (var skipped in outcome.SkippedKnobs)
             Console.WriteLine($"search skipped-knob {skipped}");
         Console.WriteLine($"search champion out={RepositoryPath.Display(written)}");
+        if (league is not null && leagueFile is not null)
+        {
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"search league tag={league.Tag} member={league.Fingerprint} out={RepositoryPath.Display(leagueFile)}"));
+        }
+
         Console.WriteLine($"search log out={RepositoryPath.Display(RepositoryPath.Resolve(request.LogPath))}");
         return 0;
     }
@@ -147,7 +178,8 @@ internal static class SearchCommand
         PolicyAssembly start,
         SearchOutcome outcome,
         SearchEval? verify,
-        RegretProposal? regret = null)
+        RegretProposal? regret = null,
+        LeagueSnapshot? league = null)
     {
         var path = RepositoryPath.Resolve(request.LogPath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -231,6 +263,24 @@ internal static class SearchCommand
                     negative = verify.RatioDelta.Negative,
                     decisionChanges = verify.DecisionChanges,
                 },
+            league = league is null
+                ? null
+                : new
+                {
+                    tag = league.Tag,
+                    fingerprint = league.Fingerprint,
+                    path = RepositoryPath.Display(LeagueStore.FileNameFor(league.Fingerprint)),
+                    readings = league.Readings.Select(row => new
+                    {
+                        set = row.Set,
+                        copies = row.Copies,
+                        medianRatio = Number(row.DeltaRatioMedian),
+                        medianPotency = Number(row.DeltaPotencyMedian),
+                        positive = row.RatioPositive,
+                        negative = row.RatioNegative,
+                        p = Number(row.RatioPValue),
+                    }).ToArray(),
+                },
         })).Append('\n');
 
         File.WriteAllText(path, builder.ToString());
@@ -256,7 +306,9 @@ internal static class SearchCommand
         string? ChampionOutPath,
         string? VerifySet,
         bool Verbose,
-        string? RegretPath = null)
+        string? RegretPath = null,
+        string? LeaguePath = null,
+        string Tag = "default")
     {
         /// <summary>解析；未知开关一律报错（踩过"静默忽略 `--json=`"的坑）。</summary>
         public static Request Parse(string[] args)
@@ -267,6 +319,8 @@ internal static class SearchCommand
             string? championOut = null;
             string? verify = null;
             string? regret = null;
+            string? league = null;
+            var tag = "default";
             var fit = ScenarioConstants.TrainSets[0];
             var select = ScenarioConstants.TrainSets[1];
             var copies = 20;
@@ -291,6 +345,10 @@ internal static class SearchCommand
                     verify = verifyValue;
                 else if (TryValue(arg, "--regret", out var regretValue))
                     regret = regretValue;
+                else if (TryValue(arg, "--league", out var leagueValue))
+                    league = leagueValue;
+                else if (TryValue(arg, "--tag", out var tagValue))
+                    tag = tagValue;
                 else if (TryValue(arg, "--fit", out var fitValue))
                     fit = fitValue;
                 else if (TryValue(arg, "--select", out var selectValue))
@@ -341,7 +399,7 @@ internal static class SearchCommand
 
             return new Request(
                 space, generatedOn, champion, fit, select, copies, landscape, profile, threads, budget,
-                logPath, championOut, verify, verbose, regret);
+                logPath, championOut, verify, verbose, regret, league, tag);
         }
 
         /// <summary>

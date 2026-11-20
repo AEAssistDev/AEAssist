@@ -4,12 +4,17 @@
 
 ## R1 联赛快照
 
-- [ ] 新增 `Search/LeagueSnapshot.cs`：`PolicyAssembly` 指纹、旋钮值、分副本 `ΔPotency` / `ΔDamageDealt`、KPI 摘要、`generatedOn`。
-- [ ] 新增 `Search/LeagueStore.cs`：`Append(snapshot)` / `LoadAll(directory)`，按指纹去重，坏文件报错不吞。
-- [ ] `search run` 冠军换代时写 `artifacts/self-play/<tag>/league/<hash>.json`。
-- [ ] 测试：同输入两次写出的文件逐字节相同；重复追加同一快照不产生第二份。
+- [x] 新增 `Search/LeagueSnapshot.cs`：`PolicyAssembly` 指纹、旋钮值、分副本 `ΔPotency` / `ΔDamageDealt`、KPI 摘要、`generatedOn`。
+  - 落地：`LeagueSnapshot`（schema `self-play-league-v1`）+ `LeagueReading` + `LeagueKnob`；读数记的是**相对起点装配**的配对差（每个成员挂在同一原点，PFSP 算胜率不偏袒先入库者）；`DeltaDamageMedian` 先留 `null`，R3 填。
+- [x] 新增 `Search/LeagueStore.cs`：`Append(snapshot)` / `LoadAll(directory)`，按指纹去重，坏文件报错不吞。
+  - 落地：文件名 = `<指纹>.json`；同指纹同内容幂等、同指纹不同内容报错；`LoadAll` 目录不存在返回空表，坏 JSON 抛 `InvalidDataException` 带文件名。
+- [x] `search run` 冠军换代时写 `artifacts/self-play/<tag>/league/<hash>.json`。
+  - 落地：`search run --league=<dir> --tag=<name>`（缺省不写）；每次运行末把**最终冠军**相对起点在 fit/select 两集上的读数重算一遍再入册（不从 trial 里捡，trial 记的是单项改动），账目汇总多一个 `league` 段。
+- [x] 测试：同输入两次写出的文件逐字节相同；重复追加同一快照不产生第二份。
+  - `acr/test/AEAssist4.CombatRoutine.Fidelity/LeagueStoreTests.cs` 七条（幂等、往返、旋钮顺序、换装配成第二个成员、同指纹不同读数报错、坏文件报错、缺目录为空）。
 
 **做完标志**：一次 `search run` 结束后联赛目录里恰好有一份冠军快照，内容与报告里的冠军指纹一致。
+- 2026-11-20 冒烟：`search run --copies=2 --budget=2 --league=artifacts/self-play/smoke/league --tag=smoke` → 目录一份 `e1b58607…json`，`fingerprint` 与 `search done championHash` 一致；冠军未换代时读数为全 0（冠军 = 起点）。
 
 ## R2 PFSP 采样
 
