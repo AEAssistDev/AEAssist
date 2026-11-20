@@ -72,6 +72,8 @@ HP 外推式：`current × 观测窗口 / (earlier − current)`，中间量用 
 | DoT 黑名单 | 是 | `DotBlacklist[i].DataId` |
 | `TimelineSchedule.BurstWindows` | 是 | 由 `BurstAllowanceAt` 查询；**数据来自应对轴**（`Schedules/responses/<id>.json`，经 `TimelineResponseWindows.Bind` 贴回内存快照），副本轴 schema 3 不再携带它 |
 
+训练器与生产读的是同一份应对轴，只是入口不同：`LandscapeSource.FromFile` 读完两份文件后调 `ResponsePlanSource.Resolve(未贴窗的副本轴, 应对轴 JSON, origin)`——用**贴窗之前**的 `schedule` 段重算哈希（贴窗后的快照哈希必然对不上），命中则取应对轴里的排班与两个容差，落空（没有文件 / `HashMismatch` / 动作名翻不成排班 / 长度不符）落回 `SchedulePlan.Default` + `BardPolicyParameters.Default` 并把 `BardResponseMiss` 带在 `ScenarioLandscape.ResponsePlan` 上。`ScenarioRunner` 里显式传入的 plan/parameters 优先于它，所以求解器逐候选换排班不受影响。测试：`ResponsePlanSourceTests`（`AShippedAxisResolvesItsResponsePlan` / `AStaleResponseFallsBackToTheProductionDefault` / `NoResponseAtAllIsTheProductionDefault`）。
+
 时基：窗口的 t=0 是战斗开始；查询一律走 `BardTimeline.NowMs`，优先 `BardState.TimelineElapsedMs`，没有这条事实才退回 `ElapsedMs`。没有时间轴时是 `BardTimeline.Empty`，开窗只看固定队友相位。
 
 生产接线：`BardAiRotationEntry` 从宿主 `ICombatTimeline` 取当前快照，缺省 `Empty` 并打一条可见日志，两条 lane 每帧检查换轴（`BardAiRotationEntry.RefreshTimeline`）。测试：`AdapterMapsWindowsAndSupportsTheCombinedTimelineClock`、`AdapterMapsTargetsAndDotBlacklistWithoutInventingBinding`、`TimelineClockPrefersCombatElapsedButFallsBackToElapsedWithoutATimeline`、`RotationEntryProjectsTheHostTimelineIntoThePolicy`（`BardTimelineWiringTests`）。

@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer.Scenario;
@@ -19,8 +21,17 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 /// <param name="Schedule">轴本体；`free` 时 null。</param>
 /// <param name="AxisFile">轴文件路径；`free` 时 null。</param>
 /// <param name="Hash">轴文件内容 SHA-256；`free` 时 null。</param>
-internal sealed record LandscapeSource(string Name, FightSchedule? Schedule, string? AxisFile, string? Hash)
+/// <param name="ResponsePlan">这条轴配对解析出的排班；`free` 时出厂默认。</param>
+internal sealed record LandscapeSource(
+    string Name,
+    FightSchedule? Schedule,
+    string? AxisFile,
+    string? Hash,
+    ResponsePlanResolution? ResponsePlan = null)
 {
+    /// <summary>排班解析结果；null（`free` 与手写解析）就是出厂默认。</summary>
+    public ResponsePlanResolution ResolvedPlan => ResponsePlan ?? ResponsePlanResolution.Default;
+
     /// <summary>
     /// 解析 `--landscape`：`free` → 旧口径；`auto` → 按 <c>DefaultFightMap</c> 从集名推 boss id；其余当 boss id。
     /// 映射缺失、文件读不到、文件 id 与名字不符都抛（调用方转成退出码 2），绝不静默退回 free。
@@ -58,23 +69,52 @@ internal sealed record LandscapeSource(string Name, FightSchedule? Schedule, str
         // 直接交给 `JsonDocument.Parse` 会把首个 `{` 判成非法字节。
         if (json.Length > 0 && json[0] == '\uFEFF')
             json = json[1..];
-        var file = FightScheduleFile.Parse(json, path, ReadResponseOrNull(path), FightScheduleFile.ResponsePath(path));
+        var responseJson = ReadResponseOrNull(path);
+        var file = FightScheduleFile.Parse(json, path, responseJson, FightScheduleFile.ResponsePath(path));
         if (expectedId is not null && !string.Equals(file.Id, expectedId, StringComparison.Ordinal))
             throw new InvalidDataException($"fight schedule {path} declares id '{file.Id}', not '{expectedId}'.");
-        return new LandscapeSource(file.Id, file.Schedule, path, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        // 排班来自应对轴（与生产同一条 store 判据）；没有应对轴就是出厂默认。
+        // 传给 store 的必须是副本轴本体：`file.Schedule.Timeline` 已经贴回爆发时段，
+        // 拿它去哈希会恒落 `HashMismatch`。
+        var responsePlan = ResponsePlanSource.Resolve(
+            ReadCopyAxis(json, path), responseJson, FightScheduleFile.ResponsePath(path));
+        return new LandscapeSource(
+            file.Id, file.Schedule, path,
+            Convert.ToHexStringLower(SHA256.HashData(bytes)),
+            responsePlan);
+    }
+
+    // 只取出 `schedule` 段（不含应对轴贴回的爆发时段），用来算内容哈希。
+    internal static TimelineSchedule? ReadCopyAxis(string json, string path)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.TryGetProperty("schedule", out var schedule)
+                ? TimelineScheduleReader.Read(schedule, path)
+                : null;
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"Fight schedule {path} is not valid JSON: {exception.Message}", exception);
+        }
+        catch (FormatException exception)
+        {
+            throw new InvalidDataException($"Fight schedule {path} has an invalid schedule: {exception.Message}", exception);
+        }
     }
 
     /// <summary>
     /// 读轴文件旁的应对轴全文（`Schedules/responses/&lt;id&gt;.json` 或 `acr/config/responses/&lt;id&gt;.json`）；
     /// 没有就返回 null。副本轴 schema 3 不带爆发时段，窗口全部来自这里。
     /// </summary>
-    private static string? ReadResponseOrNull(string axisPath)
+    internal static string? ReadResponseOrNull(string axisPath)
     {
         var sibling = FightScheduleFile.ResponsePath(axisPath);
         if (File.Exists(sibling))
             return File.ReadAllText(sibling);
 
-        var shared = RepositoryPath.Resolve(Path.Combine("acr", "config", "responses", Path.GetFileName(sibling)));
+        var shared = RepositoryPath.Resolve(Path.Combine(ScenarioConstants.SharedResponseDirectory, Path.GetFileName(sibling)));
         return File.Exists(shared) ? File.ReadAllText(shared) : null;
     }
 

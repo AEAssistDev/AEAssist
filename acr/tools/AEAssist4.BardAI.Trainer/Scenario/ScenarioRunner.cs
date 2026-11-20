@@ -120,7 +120,13 @@ public static class ScenarioRunner
             world.SetDotTickPhase(scale.DotPhaseMs);
             world.DeclareProcScript(ProcScriptDeriver.Derive(parse.Actions));
             world.DeclareProcSeed(ScenarioConstants.ProcSeed);
-            var host = new RoutineHost(world, constraintProfile, audit, plan, parameters);
+            // 排班来源与生产同一条 store 判据：应对轴命中用翻出来的那一份，否则出厂默认。
+            // 显式传入的 `plan` 优先（求解器逐候选换排班时走这条），不受轴旁的应对轴影响。
+            var configured = scale.ResponsePlan;
+            var host = new RoutineHost(
+                world, constraintProfile, audit,
+                plan ?? (configured.Applied ? configured.Plan : null),
+                parameters ?? (configured.Applied ? configured.Parameters : null));
             if (policy is not null)
                 host.Policy = policy;
             // 装饰器在宿主就位之后才构造（它要包住宿主自己那份策略），且优先于直接注入的策略：

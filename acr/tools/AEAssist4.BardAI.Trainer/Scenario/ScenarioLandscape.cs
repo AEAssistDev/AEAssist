@@ -46,12 +46,17 @@ public sealed record ScenarioLandscape(
     /// <param name="schedule">轴本体（由命令行按 `DefaultFightMap` / 显式 boss id 读出来）。</param>
     /// <param name="scheduleFile">轴文件路径（报告用；`free` 时 null）。</param>
     /// <param name="scheduleHash">轴文件内容哈希（报告用；`free` 时 null）。</param>
+    /// <param name="responsePlan">
+    /// 这条轴解析出的排班（<see cref="LandscapeSource"/> 从同目录或共享目录的应对轴翻出来）；
+    /// null = 没有应对轴，出厂默认。
+    /// </param>
     public static ScenarioLandscape Bind(
         FflogsReferenceSequence parse,
         string name,
         FightSchedule schedule,
         string? scheduleFile,
-        string? scheduleHash)
+        string? scheduleHash,
+        ResponsePlanResolution? responsePlan = null)
     {
         ArgumentNullException.ThrowIfNull(parse);
         ArgumentNullException.ThrowIfNull(schedule);
@@ -78,8 +83,19 @@ public sealed record ScenarioLandscape(
             log.ActorGameIds, scheduleFile, scheduleHash)
         {
             TimelineTargetsBound = !ReferenceEquals(bound, schedule),
+            ResponsePlan = responsePlan ?? ResponsePlanResolution.Default,
         };
     }
+
+    /// <summary>
+    /// 与这条轴配对解析出的排班（应对轴命中则为翻出来的那一份，否则出厂默认）。
+    ///
+    /// <para>
+    /// 与生产同一条来源：`BardResponseStore` 按副本轴内容哈希查。默认值刻意是"未命中"，
+    /// 于是 `Free()` 与不带轴文件的调用点仍然是出厂排班、逐位不变。
+    /// </para>
+    /// </summary>
+    public ResponsePlanResolution ResponsePlan { get; init; } = ResponsePlanResolution.Default;
 
     /// <summary>
     /// 轴里按 DataId 声明的目标有没有真的绑到这条跑道铺的格子上。

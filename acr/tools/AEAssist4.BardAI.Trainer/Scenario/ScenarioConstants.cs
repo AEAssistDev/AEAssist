@@ -12,6 +12,9 @@ public static class ScenarioConstants
     /// <summary>FFLogs 参考序列的数据根。</summary>
     public const string DataRoot = "artifacts/fflogs";
 
+    /// <summary>共享应对轴目录（相对仓库根）：轴文件旁没有 `responses/` 时从这里找。</summary>
+    public static readonly string SharedResponseDirectory = Path.Combine("acr", "config", "responses");
+
     /// <summary>训练集。</summary>
     public static readonly string[] TrainSets = ["reference", "reference-101"];
 

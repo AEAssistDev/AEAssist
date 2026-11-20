@@ -56,7 +56,12 @@ internal static class SetReplayContext
         if (!string.Equals(file.Id, bossId, StringComparison.Ordinal))
             throw new InvalidDataException($"fight schedule {path} declares id '{file.Id}', not '{bossId}'.");
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        var scale = ScenarioLandscape.Bind(parse, bossId, file.Schedule, path, hash);
+        // 排班与生产同一条来源；这条路径不吃应对轴的窗口（`Parse` 没贴），所以只用它翻排班。
+        var responsePlan = ResponsePlanSource.Resolve(
+            LandscapeSource.ReadCopyAxis(json, path),
+            LandscapeSource.ReadResponseOrNull(path),
+            FightScheduleFile.ResponsePath(path));
+        var scale = ScenarioLandscape.Bind(parse, bossId, file.Schedule, path, hash, responsePlan);
         return new LandscapeResolution(scale, bossId, path, hash);
     }
 

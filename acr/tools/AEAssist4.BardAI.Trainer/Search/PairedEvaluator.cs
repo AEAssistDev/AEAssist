@@ -96,7 +96,7 @@ internal static class PairedEvaluator
             var parse = taken[index];
             var scale = source.Schedule is null
                 ? freeScale
-                : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash);
+                : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash, source.ResponsePlan);
 
             var left = PairedScenarioCommand.RunOne(parse, set, scale, baseline, profile, windowMs, stepMs);
             var right = PairedScenarioCommand.RunOne(parse, set, scale, candidate, profile, windowMs, stepMs);

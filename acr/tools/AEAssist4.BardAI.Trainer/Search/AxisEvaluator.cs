@@ -110,10 +110,10 @@ internal static class AxisEvaluator
         {
             var parse = taken[index];
             var left = PairedScenarioCommand.RunOne(
-                parse, set, ScenarioLandscape.Bind(parse, baseline.Name, baselineSchedule, baseline.AxisFile, baseline.Hash),
+                parse, set, ScenarioLandscape.Bind(parse, baseline.Name, baselineSchedule, baseline.AxisFile, baseline.Hash, baseline.ResponsePlan),
                 assembly, profile, windowMs, stepMs, baselineParty);
             var right = PairedScenarioCommand.RunOne(
-                parse, set, ScenarioLandscape.Bind(parse, candidate.Name, candidateSchedule, candidate.AxisFile, candidate.Hash),
+                parse, set, ScenarioLandscape.Bind(parse, candidate.Name, candidateSchedule, candidate.AxisFile, candidate.Hash, candidate.ResponsePlan),
                 candidateAssembly ?? assembly, profile, windowMs, stepMs, candidateParty);
 
             if (left.Reading.Error is not null || right.Reading.Error is not null)

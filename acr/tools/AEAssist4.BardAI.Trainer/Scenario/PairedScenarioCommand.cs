@@ -128,7 +128,7 @@ internal static class PairedScenarioCommand
                     var parse = taken[index];
                     var scale = source.Schedule is null
                         ? freeScale
-                        : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash);
+                        : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash, source.ResponsePlan);
                     var baseline = RunOne(parse, set, scale, plan.Baseline, profile, windowMs, stepMs);
                     var candidate = RunOne(parse, set, scale, plan.Candidate, profile, windowMs, stepMs);
                     return Compare(set, parse, baseline, candidate);

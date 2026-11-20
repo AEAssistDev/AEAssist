@@ -142,7 +142,7 @@ internal static class ScenarioEvalCommand
                 // 参考相位与多目标落点逐 parse 从它自己的日志推：同一个集的不同副本，DoT 全局时钟的对齐点不同。
                 var scale = source.Schedule is null
                     ? freeScale
-                    : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash);
+                    : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash, source.ResponsePlan);
                 var replicaAudit = new BardDecisionAudit();
                 replicaAudits[index] = replicaAudit;
                 return ScenarioRunner.Run(
