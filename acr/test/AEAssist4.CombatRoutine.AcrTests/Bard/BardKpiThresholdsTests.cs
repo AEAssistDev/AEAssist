@@ -125,7 +125,7 @@ public class BardKpiThresholdsTests
     [Fact]
     public void EveryProxyMetricIsDemotedToDiagnostic()
     {
-        // 23 条代理 KPI 全部降诊断，判红只留安全硬项。
+        // 24 条代理 KPI 全部降诊断，判红只留安全硬项。
         // 这些曾是 metric / per-action 判据，现在一律 none（读数仍保留在 thresholds 里）。
         foreach (var id in new[]
                  {

@@ -53,7 +53,7 @@ internal static class BardThresholdsJudge
         + "the reference replays the static 15 s recast";
 
     /// <summary>
-    /// 指标 → 判定粒度。旧的 23 条代理 KPI **全部降为诊断**（`judge = none`），
+    /// 指标 → 判定粒度。现有 24 条代理 KPI **全部降为诊断**（`judge = none`），
     /// 不再当门槛——判据换成北极星 `TotalPotency / 120s`（`EpisodeResult.ObjectiveValue`）。
     /// 保留读数（`status = measured`、`r` / CI 照出）只做归因报告；判红的只剩
     /// <see cref="BardKpiGate.AddHardRows"/> 里与阈值无关的两条安全硬项

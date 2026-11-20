@@ -284,13 +284,14 @@ public class BardReferenceKpiInputBuilderTests
                 measured.Add(row.Id);
         }
 
-        Assert.Equal(13, measured.Count);
+        Assert.Equal(14, measured.Count);
         Assert.Equal(
             new[]
             {
                 "burst-window-actions", "own-buff-align-share", "buff-covered-gcds", "buff-covered-ogcds",
                 "idle-free", "idle-aligned", "cd-skill-coverage",
                 "empyreal-drift", "first-use-offset", "dot-uptime", "dot-clip-per-min", "dot-snapshot-net", "dot-casts",
+                "action-potency",
             },
             measured);
 
@@ -357,7 +358,7 @@ public class BardReferenceKpiInputBuilderTests
         // 掩码把 8 条指标变成 untested，但不改 id / direction / unit 三元组，所以哈希必须相等。
         // 钉字面量：两份报告都由同一段代码算出，"互比"证明不了任何事；字面量才是跨版本的真断言。
         Assert.Equal(
-            "fb242ff7e92c00c044adb13f4d981b30254f02ca77af54ab58681b8d6cd99d93",
+            "283c8a1d9ffb3139186c63a95543c19409d29a06839730e44d2d8858c4ae454f",
             reference.FormulaHash);
         Assert.Equal(reference.FormulaHash, world.FormulaHash);
     }

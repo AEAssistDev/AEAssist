@@ -66,6 +66,7 @@ public static class BardKpiCalculator
         new("wasted-burst-ms", BardKpiDirection.Lower, "ms", null),
         new("control-violations", BardKpiDirection.Lower, "count", null),
         new("control-blocked-gcds", BardKpiDirection.Lower, "count", ControlBlockedGcdsReason),
+        new("action-potency", BardKpiDirection.Report, "potency", null),
     ];
 
     /// <summary>
@@ -132,6 +133,7 @@ public static class BardKpiCalculator
         BardKpiIdleCalculator.Calculate(input, draft);
         BardKpiDotCalculator.Calculate(input, draft);
         BardKpiDetailCalculator.Calculate(input, draft);
+        BardKpiActionPotencyCalculator.Calculate(input, draft);
         return draft.Build();
     }
 

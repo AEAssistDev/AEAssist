@@ -77,7 +77,7 @@ dotnet Output/Tools/AEAssist4.BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval k
 | `id` | string | 契约指标 id（见 [brd-kpi-v1.md](brd-kpi-v1.md)） |
 | `direction` | string | `higher` / `lower` / `report` |
 | `unit` | string | 契约单位 |
-| `judge` | string | `none`（23 条代理 KPI 全降诊断；见下节） |
+| `judge` | string | `none`（24 条代理 KPI 全降诊断；见下节） |
 | `n` | int | 参与统计的样本数（= 汇总的 measured 数） |
 | `r` | number? | 参考值 `R`（均值，6 位） |
 | `min` / `max` | number? | 取汇总的 6 位值 |
@@ -109,7 +109,7 @@ dotnet Output/Tools/AEAssist4.BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval k
 
 ## 判定粒度（`judge`）
 
-这张表是代码常量（`BardThresholdsJudge`），不从汇总推。23 条代理 KPI 的 `judge` 全为 `none`：
+这张表是代码常量（`BardThresholdsJudge`），不从汇总推。24 条代理 KPI 的 `judge` 全为 `none`：
 训练目标的判据是[每 120 秒的原始总威力](objective-v2.md)，代理指标只做归因诊断，读数（`status` /
 `r` / CI）照出但不判红——其中 `buff-covered-ogcds` 会被低层 PP 的计数刷高、`dot-snapshot-net`
 两侧不同尺子，拿它们当判据会把真实威力提升判成回归。判红只剩两条与 `judge` 无关的安全硬项：

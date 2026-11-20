@@ -17,7 +17,7 @@ public double ObjectiveValue => TotalPotency / (double)Math.Max(1, ActiveMs) * 1
 - `ActiveMs = DurationMs − ForcedIdleMs`：分母是这一场实际能打的时间，时间轴 `untargetable` /
   `ActionLocked` / 死亡段不摊薄这个率。
 - 目标里没有塑形项：`ExpectedDamage` / `PartyBuffDamage` / DoT 覆盖率 / 漏拍仍采集，只进
-  报告与 `train-log.csv` 的诊断列，不进目标。代理指标（KPI 23 条）全部降为诊断，判红只剩
+  报告与 `train-log.csv` 的诊断列，不进目标。代理指标（KPI 24 条）全部降为诊断，判红只剩
   安全硬项。
 
 ### 聚合

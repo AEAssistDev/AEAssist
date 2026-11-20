@@ -7,11 +7,17 @@
 - **`idle-free` / `idle-aligned` / `dot-snapshot-net` 改成按有效分钟归一**（单位 `casts/min`、`potency/min`）。v1 是整场积分：读数与 episode 的有效时长一起涨，长场景天然更差。参考侧的 20 份 parse 时长散在 384–573 秒，同一公式下 `R` 是混合时长的均值；把我们的固定场景与它比，长短差被当成了执行差（m2s 573 s 对参考均值 466–549 s）。归一后 m2s `idle-aligned[armys-paeon]` 从 1.004 降到 0.105（CI 上界 0.1092），与本轮其他长场景读数可比。
 - 归一用**有效时长**（`activeMs`，已扣不可选中段），分母 `activeMs / 60 000`；`activeMs <= 0` 时整条指标 `NotApplicable`，不补 0。
 - `cd-skill-coverage` 不受影响：它的分子（实际施放）与分母（实际施放 + 满层空转）同量纲，继续用未归一的空转积分。
-- 定义变了，`formulaHash` 随之下变（unit 是三元组的一部分）：现为 `fb242ff7e92c00c044adb13f4d981b30254f02ca77af54ab58681b8d6cd99d93`；`config/thresholds-7.5.json` 已按 `brd-kpi-v2` 重生成（`eval kpi-reference` → `eval kpi-thresholds`），旧读数保留为旧版本。
+- 定义变了，`formulaHash` 随之下变（unit 是三元组的一部分）：v2 时为 `fb242ff7e92c00c044adb13f4d981b30254f02ca77af54ab58681b8d6cd99d93`（v2.1 追加 `action-potency` 后现为 `283c8a1d…`，见上节）；`config/thresholds-7.5.json` 已按 `brd-kpi-v2` 重生成（`eval kpi-reference` → `eval kpi-thresholds`），旧读数保留为旧版本。
+
+# v2.1 追加（2026-11-20）
+
+- **新增 `action-potency`**（`report` / `potency`）：执行侧把 trace 里每个成功提交的动作按 `BardActions.Of(action).BasePotency` 累加，逐动作行分列。它补的是「KPI 读数转正、但世界结算威力没涨」时缺的那一问——这一场到底按了多少有效输出，还是只换了结算口径。
+- 指标面变了，`formulaHash` 从 `fb242ff7…` 变为 `283c8a1d9ffb3139186c63a95543c19409d29a06839730e44d2d8858c4ae454f`；`reference-summary.json` 与 `config/thresholds-7.5.json` 已同批按 `brd-kpi-v2` 重生成（2026-11-20）。分母、窗口、加权方式都没动，所以 `formulaVersion` 不升版；只追加一条报告类读数，不改已有算术。
+- **行为不变已核**：重跑 `eval scenario --sets=reference,reference-101,reference-102 --copies=20`，`R` 中位 1.0313307604260062 / 1.087501772913659 / 1.0786600518783054（`PolicyPotency` 1 656 505 / 2 313 530 / 2 134 555），与 `f849d9a9` 后的现行三轴一致——只加观测，执行面逐位不变。`after-p21.json` 是 `f849d9a9` 之前的旧基线，不与本行并排比。
 
 # 一句话
 
-一场 episode 一份 KPI 记录：逐帧采到策略当时看到的事实，再由**同一个计算器**折成五原则读数。记录只做门与审计，**不进训练目标**（`fitness = TotalPotency / max(1, ActiveMs) × 120_000`，见 [objective-v2.md](objective-v2.md)）；23 条代理 KPI 全为 `judge = none`，不判红。
+一场 episode 一份 KPI 记录：逐帧采到策略当时看到的事实，再由**同一个计算器**折成五原则读数 + 一条执行侧审计行。记录只做门与审计，**不进训练目标**（`fitness = TotalPotency / max(1, ActiveMs) × 120_000`，见 [objective-v2.md](objective-v2.md)）；24 条代理 KPI 全为 `judge = none`，不判红。
 
 # 采样面与时机
 
@@ -161,6 +167,18 @@
 
 - **为什么 `control-blocked-gcds` 未测**：它要求同一状态下的反事实（关掉时策略会选什么），采样集里没有第二条决策通道；v1 不虚构 0。
 
+## 审计面：执行侧累积
+
+| id | 方向 | 单位 | 公式 / 分母 | v2 状态 |
+|---|---|---|---|---|
+| `action-potency` | report | potency | trace 里每个**成功提交**的动作按 `BardActions.Of(action).BasePotency` 累加；逐动作行分列各动作的累计值 | measured（只报，不判） |
+
+- **口径**：这是「按出去的动作表基础威力」，不是伤害。不含 DoT 跳伤、自身 / 团队增伤、暴击 / 直击、AoE 溅射；分档动作只按基础档（绝峰箭恒 140，不按灵魂之声线性放大），因此不能拿它当 `TotalPotency` 的替代或分解。
+- **映射**：按 `TryFindByCanonicalId` 把 trace 的动作 id 映到 `BardAction`；表外动作（药水 / 道具）只计入 detail 的 `unknown`，不进总值。两侧 trace 都能映射，所以这一行是跨侧可比的。
+- **累计值随战斗时长增长**：`direction = report`，KPI 门不判；参考集的 `R` 只作读数，不单独比长短。要跨场比就先除以有效分钟（与 `dot-snapshot-net` 同一思路），但本行保留原始累计，便于对明细。
+- **分工**：世界结算侧看 `EpisodeResult.TotalPotency` / `DirectPotency`；这一行看执行量。两行一起读，才能区分「多按了动作」与「同样的动作结算得更多」。
+- **容量**：trace 上限 2048 次提交（`BardEpisodeRunner.TraceCapacity`）；超过后不再记录，本行会低估，与其余依赖 trace 的指标同一边界。
+
 # 参考侧输入（A5）
 
 同一份计算器、同一个 `BardKpiInput` 形状，输入改由**FFLogs v2 事件 + 重放**铺出来：不建世界、不跑 KPI 采样器、不读 `Output/`。命令 `eval kpi-reference`。
@@ -200,7 +218,7 @@
 | `control-violations` | `v2 events have no external-control surface` |
 | `refulgent-proc-waste` | `the v1 overwrote rule counts any non-consuming GCD cast while Hawk's Eye is up, which is not waste; this metric needs a definition fix before it can be thresholded` |
 
-`muse-gcds` 不掩码（本来两侧都 `untested`），但参考侧的未测清单补一句：日志里其实有 Army's Muse（1932），世界侧读不到，单侧读数不能当门槛。合计：23 条指标里 **13 条 measured**（`burst-window-actions` / `own-buff-align-share` / `buff-covered-gcds` / `buff-covered-ogcds` / `idle-free` / `idle-aligned` / `cd-skill-coverage` / `empyreal-drift` / `first-use-offset` / `dot-uptime` / `dot-clip-per-min` / `dot-snapshot-net` / `dot-casts`）、**8 条掩码**（与 v3 相同的 8 条）、`muse-gcds` 与 `control-blocked-gcds` 本来就 untested。掩码只改状态与 detail，**不动 id / direction / unit**，所以两侧的 `formulaHash` 仍然相等（见「产物」）。
+`muse-gcds` 不掩码（本来两侧都 `untested`），但参考侧的未测清单补一句：日志里其实有 Army's Muse（1932），世界侧读不到，单侧读数不能当门槛。合计：24 条指标里 **14 条 measured**（`burst-window-actions` / `own-buff-align-share` / `buff-covered-gcds` / `buff-covered-ogcds` / `idle-free` / `idle-aligned` / `cd-skill-coverage` / `empyreal-drift` / `first-use-offset` / `dot-uptime` / `dot-clip-per-min` / `dot-snapshot-net` / `dot-casts` / `action-potency`）、**8 条掩码**（与 v3 相同的 8 条）、`muse-gcds` 与 `control-blocked-gcds` 本来就 untested。掩码只改状态与 detail，**不动 id / direction / unit**，所以两侧的 `formulaHash` 仍然相等（见「产物」）。
 
 ## 近似（逐字进报告的 `sampling.approximate`）
 
@@ -218,6 +236,7 @@
 - `dot-snapshot-net` 的倍率来自跳伤事件的 `multiplier`（同段恒定），所以它和世界侧是同类量；`drop` 的判定同 [原则 3](#原则-3dot)。
 - `burst-window-actions` 的窗边界已按 cast 的时钟平移（见上节 `burstLag`）；`burst-overlap-gcds` 在参考侧仍被掩码：实测 buff 段 13.5–18.6 s（不是固定 20 s），在 2.49 s GCD 下最长能装 8 发，契约的 `expected=7` 与世界的 17.5 s 有效窗让"跨侧比"变成定义差而不是读数。
 - `abc-uptime` 在参考侧被掩码：用玩家自己的 GCD 间隔反推"有效复唱"是**自指**（稳定 3.4 s 一发的节奏也会读成 1.0，实测 46/46 落在 0.9794–1.0049、17 份 > 1）。控制台行仍打印这个值（诊断用），但它不进 `metrics` 的 measured。
+- `action-potency` **两侧都 measured**：trace 只含映射到 `BardAction` 的 GCD / oGCD 提交，参考侧与线上侧走同一张动作表。参考集的 `R` 只作读数（`direction = report`）；比较执行量时看逐动作行，不要拿累计总值直接比不同时长的副本。
 
 ## 产物
 
@@ -293,7 +312,7 @@
 
 - `metrics[]` 每项必须有 `id / status / value / unit / detail`；`value` 仅当 `status = "measured"` 时非 `null`，`detail` 写这个数的分子分母或未测 / 不适用原因。
 - `formulaHash` 只在顶层：`sha256(formulaVersion + 每个指标的 "\n" + id + "|" + direction + "|" + unit)`（按报告顺序）的小写十六进制；参考侧与线上侧必须相等（见「参考侧输入（A5）」）。
-- `perAction[]` 的 `metric` 指它在 `metrics` 里的父指标（`idle-free` / `idle-aligned` / `first-use-offset` / `resource-waste`）。
+- `perAction[]` 的 `metric` 指它在 `metrics` 里的父指标（`idle-free` / `idle-aligned` / `first-use-offset` / `resource-waste` / `dot-*` / `cd-skill-coverage` / `action-potency`）。
 - `windows[]` 只由爆发类指标产出；没有窗的场次是空数组，不是缺失。
 - 打印表只在**显示层**取整；JSON 保留全精度。
 

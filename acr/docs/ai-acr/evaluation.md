@@ -66,11 +66,11 @@
 | 侧向一致性 | 参考侧与线上侧用**同一个公式**算（见下），所以近似误差同向，比值可比 |
 | 更新时机 | 每次拉新一批 parse 就重算 `R`；`R` 落盘成 JSON，带副本 id、样本数、日期与公式版本 |
 
-**门槛的落盘形状**：`eval kpi-thresholds --summary=<参考侧汇总 v2> --version=7.5 --generated-on=<日期>` 生成 `brd-thresholds-v1`（工作副本 `artifacts/reports/kpi/thresholds-<version>.json`，镜像 `config/thresholds-<version>.json` 进 git）。每行带 `n`、`r`、`min`/`max`、`ci95Low`/`ci95High`、`judge` 与 `status`；`n < 10` 写 `insufficient-samples` 且读数全 null，参考侧掩码 / 两侧都未测 / 不适用 / 只报各有独立状态（`masked` / `untested` / `not-applicable` / `report-only`），从不补 0。**23 条代理 KPI 的 `judge` 全为 `none`**：读数（`r` / CI）照出，但只做归因诊断、不进 A7 判红——训练目标的判据是每 120 秒原始威力。`--against` 只报差异（旧 v2 汇总走两样本 bootstrap，旧 v1 汇总或旧 thresholds 只报点差并标 `no-samples`）。字段与刷新流程见 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)。
+**门槛的落盘形状**：`eval kpi-thresholds --summary=<参考侧汇总 v2> --version=7.5 --generated-on=<日期>` 生成 `brd-thresholds-v1`（工作副本 `artifacts/reports/kpi/thresholds-<version>.json`，镜像 `config/thresholds-<version>.json` 进 git）。每行带 `n`、`r`、`min`/`max`、`ci95Low`/`ci95High`、`judge` 与 `status`；`n < 10` 写 `insufficient-samples` 且读数全 null，参考侧掩码 / 两侧都未测 / 不适用 / 只报各有独立状态（`masked` / `untested` / `not-applicable` / `report-only`），从不补 0。**24 条代理 KPI 的 `judge` 全为 `none`**：读数（`r` / CI）照出，但只做归因诊断、不进 A7 判红——训练目标的判据是每 120 秒原始威力。`--against` 只报差异（旧 v2 汇总走两样本 bootstrap，旧 v1 汇总或旧 thresholds 只报点差并标 `no-samples`）。字段与刷新流程见 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)。
 
-**KPI 门（只读）**：`eval kpi --suite=reference --thresholds=config/thresholds-<version>.json` 把每个场景的 KPI 报告逐行对比门槛（只读、恒退出 0）。scenario 名与 `fights[].fight` 同名才比；`--suite=reference` 是三条实战轴 `lindwurm` / `m1s` / `m2s`（各 `n=20`，也是 `BardThresholdsCalculator.DefaultFightMap` 的三个副本）。**相对门槛行全为 `SKIP`**：23 条代理 KPI 的 `judge = none`、阈值行与报告行 `status ≠ measured` 都跳过。判红只剩两条与 `judge` 无关的安全硬项：`control-violations > 0`、`dot-uptime < 0.95`（该场 `DotBlocked` 时不判 DoT 断档），逐副本各判一行；当前读数 `gate rows=180 pass=6 below-mean=0 regression=0 skip=174`。`--fail-on-regression` 现在只会被安全硬项触发，属于测试该抓的缺陷。规则唯一出处是 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) 的「A7 怎么消费」。
+**KPI 门（只读）**：`eval kpi --suite=reference --thresholds=config/thresholds-<version>.json` 把每个场景的 KPI 报告逐行对比门槛（只读、恒退出 0）。scenario 名与 `fights[].fight` 同名才比；`--suite=reference` 是三条实战轴 `lindwurm` / `m1s` / `m2s`（各 `n=20`，也是 `BardThresholdsCalculator.DefaultFightMap` 的三个副本）。**相对门槛行全为 `SKIP`**：24 条代理 KPI 的 `judge = none`、阈值行与报告行 `status ≠ measured` 都跳过。判红只剩两条与 `judge` 无关的安全硬项：`control-violations > 0`、`dot-uptime < 0.95`（该场 `DotBlocked` 时不判 DoT 断档），逐副本各判一行；当前读数 `gate rows=260 pass=6 below-mean=0 regression=0 skip=254`（`action-potency` 的指标行与逐动作行都按 `judge = none` 跳过）。`--fail-on-regression` 现在只会被安全硬项触发，属于测试该抓的缺陷。规则唯一出处是 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) 的「A7 怎么消费」。
 
-**偏差 ledger**：`eval kpi` 在门之后跑一遍偏差审计，只检查 `judge ≠ none` 的行；23 条代理 KPI 全为 `judge = none`，因此当前 `deviation-audit=ok rows=0`，无需为代理行登记 verdict。数据文件 `config/kpi-deviation-ledger.json`（`brd-kpi-deviation-v1`）与 `--audit-warn` 仍保留，供将来把某行重新设为可判时使用。
+**偏差 ledger**：`eval kpi` 在门之后跑一遍偏差审计，只检查 `judge ≠ none` 的行；24 条代理 KPI 全为 `judge = none`，因此当前 `deviation-audit=ok rows=0`，无需为代理行登记 verdict。数据文件 `config/kpi-deviation-ledger.json`（`brd-kpi-deviation-v1`）与 `--audit-warn` 仍保留，供将来把某行重新设为可判时使用。
 
 **FFLogs 每 120 秒威力**：`config/fflogs-top20.json`（`brd-fflogs-top20-v1`）把三个副本各 20 份 parse 在同一模拟世界里重放（`fflogs-benchmark` 的 `simPriced`）后的 `meanPotency` / `meanDurationMs` / `potencyPer120s` 落盘，供「我们与同副本 top-20 差多少」按威力直接比较，不再使用自建聚合基线。
 
@@ -149,6 +149,7 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 | `refulgent-proc-waste` | **已能测**（线上侧） | 参考侧掩码：v1 的 `overwrote` 把「延迟消费」算成浪费（鹰眼 30 秒内打任何非辉煌箭 GCD 都记一次），真日志上被记 14–31 次、世界侧恒为 2，两侧不可比；修法见 `brd-kpi-v1.md` 的「v1 已知缺陷」 |
 | `aoe-choice`、`resource-waste` | **已能测**（线上侧） | 参考侧掩码：v2 没有目标数 / 量谱字段（`data1..4`）还没解码，cast 时刻的灵魂之声与诗心读不到 |
 | `muse-gcds`、`control-blocked-gcds` | **不能测** | 前者缺 Army's Muse 状态（日志里有 1932，世界侧读不到）；后者要反事实通道 |
+| `action-potency` | **已能测**（两侧；trace 每个成功提交按动作表基础威力累加，逐动作分列） | 审计行，不是伤害：不含 DoT 跳伤 / 增伤 / 暴击 / 直击 / AoE 溅射，分档动作只按基础档（绝峰箭 140）；累计值随时长增长，`judge = none` |
 
 `eval kpi` 的读数由命令现取，不落文档（三个集都是 20/20）。**已有 `R`**：`eval kpi-thresholds` 把参考侧均值、样本数与 95 % bootstrap 区间落成 `brd-thresholds-v1`，镜像进 `config/thresholds-<version>.json` 供 KPI 门的 CI 只读（契约 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)）；**判红在 KPI 门**，在此之前这些数只做审计，不许写进验收结论。
 空转类指标会跳过**本场被控制关掉 / 禁用的动作**（`BlockedActions`）：玩家按不出来的技能不算「本来可以按却没按」，否则 `banned` / `burst-locked` 这类场景会把控制记成操作失误。
@@ -192,7 +193,7 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 
 ```
 fitness = TotalPotency / max(1, ActiveMs) × 120000     // 每 120 秒的原始总威力
-gate    = 安全硬项（control-violations / dot-uptime）逐副本判；其余 23 条代理 KPI 全为诊断（judge = none）
+gate    = 安全硬项（control-violations / dot-uptime）逐副本判；其余 24 条代理 KPI 全为诊断（judge = none）
 ```
 
 北极星只用世界结算的原始威力（与 ACT potency、`fflogs-top20.json` 同口径），不含增伤 / 暴击 / 直击；相对门槛与偏差审计不再拿代理指标判红，详见 [objective-v2.md](../contracts/objective-v2.md) 与 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)。

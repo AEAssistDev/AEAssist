@@ -6,8 +6,8 @@ namespace AEAssist4.BardAI.Trainer;
 /// <summary>
 /// `eval kpi` 的控制台表：每场一条场景头（<c>scenario=… schedule=… duration=…s active=…s frames=… truncated=…</c>），
 /// 然后按 <c>principle 1 burst / 2 idle / 3 dot / 4 detail / 5 control</c> 分段打印指标行
-/// （<c>id value unit status</c> + detail）、逐动作行与爆发窗行，最后是 <c>approximate:</c> 与 <c>untested:</c>
-/// 清单。只在显示层取整（ratio 用百分比），JSON 保留全精度；所有格式化走 <see cref="CultureInfo.InvariantCulture"/>。
+/// （<c>id value unit status</c> + detail）、逐动作行与爆发窗行，最后是 <c>execution audit</c> 的
+/// <c>action-potency</c> 行、<c>approximate:</c> 与 <c>untested:</c> 清单。只在显示层取整（ratio 用百分比），JSON 保留全精度；所有格式化走 <see cref="CultureInfo.InvariantCulture"/>。
 /// </summary>
 internal static class BardKpiTable
 {
@@ -54,6 +54,12 @@ internal static class BardKpiTable
         "control-blocked-gcds",
     ];
 
+    // 审计面：执行侧按动作表基础威力累加，与结算侧 TotalPotency 分开看。
+    private static readonly string[] AuditMetrics =
+    [
+        "action-potency",
+    ];
+
     // 窗内动作的固定打印顺序（与计算器的期望表同序）：开窗豁免后实际值 / 期望值逐项可对。
     private static readonly string[] WindowActionKeys =
     [
@@ -83,6 +89,7 @@ internal static class BardKpiTable
         PrintSection(report, "principle 3 dot", DotMetrics);
         PrintSection(report, "principle 4 detail", DetailMetrics);
         PrintSection(report, "principle 5 control", ControlMetrics);
+        PrintSection(report, "execution audit", AuditMetrics);
         PrintList("approximate", report.Approximate);
         PrintList("untested", report.UntestedReasons);
     }

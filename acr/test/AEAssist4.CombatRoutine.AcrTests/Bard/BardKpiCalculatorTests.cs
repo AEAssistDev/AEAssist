@@ -798,6 +798,38 @@ public class BardKpiCalculatorTests
         report.Validate();
     }
 
+    [Fact]
+    public void ActionPotencyAccumulatesBasePotencyPerSuccessfulCast()
+    {
+        // 执行侧审计：每个提交按动作表的基础威力累加，不归一、不含 DoT 跳伤与增伤。
+        // 分档动作（绝峰箭）只按基础档记 140；映射不到动作表的提交（药水）只计 unknown。
+        var frames = FrameRun(10);
+        var trace = new[]
+        {
+            Cast(BardAction.BurstShot, 0),
+            Cast(BardAction.RefulgentArrow, 2_500),
+            Cast(BardAction.ApexArrow, 5_000),
+            Cast(BardAction.IronJaws, 7_500, isGcd: false),
+            new EpisodeTrace(9_000, 4_553u, false),
+        };
+
+        var report = Calculate(Input(Samples(frames), durationMs: 1_000, trace: trace));
+        var metric = report.Metric("action-potency")!.Value;
+        Assert.Equal(BardKpiStatus.Measured, metric.Status);
+        Assert.Equal(BardKpiDirection.Report, metric.Direction);
+        Assert.Equal("potency", metric.Unit);
+        // 220 + 280 + 140 + 100；unknown 不猜威力。
+        Assert.Equal(740d, metric.Value);
+        Assert.Contains("unknown=1", metric.Detail);
+        Assert.Contains("basis=base-potency", metric.Detail);
+
+        Assert.Equal(220d, PerActionValue(report, "action-potency", "burst-shot"));
+        Assert.Equal(280d, PerActionValue(report, "action-potency", "refulgent-arrow"));
+        Assert.Equal(140d, PerActionValue(report, "action-potency", "apex-arrow"));
+        Assert.Equal(100d, PerActionValue(report, "action-potency", "iron-jaws"));
+        Assert.Equal(740d, report.PerAction.Where(row => row.Metric == "action-potency").Sum(row => row.Value));
+    }
+
     // ── 合成输入 ────────────────────────────────────────────────────────────
 
     private static BardKpiReport Calculate(BardKpiInput input) => BardKpiCalculator.Calculate(input);
