@@ -376,6 +376,9 @@ try {
     if ($profileText -notmatch [regex]::Escape($hashBefore)) { throw "profile 里找不到旧 factsHash $hashBefore。" }
     $profileText = $profileText.Replace($hashBefore, $hashAfter)
     [IO.File]::WriteAllText($profilePath, $profileText)
+    # Trainer 读的是构建时拷到 Output 的夹具副本，改源文件必须同步过去，否则门禁还看见旧哈希。
+    $profileOutput = Join-Path $worktreePath "Output/Tools/BardAI.Trainer/host-fixtures/Profiles/brd-research-7x-l100.json"
+    Copy-Item $profilePath $profileOutput -Force
 
     # tableHash 没有 CLI：让 profile 门禁报出「动作表实际哈希」，再写回。
     $probe = Invoke-Dotnet -Arguments @($trainerDll, "eval", "--suite=selection") -Directory $worktreePath -LogName "tablehash-probe"
@@ -391,6 +394,7 @@ try {
     $profileText = [IO.File]::ReadAllText($profilePath)
     $profileText = [regex]::Replace($profileText, '"tableHash": "[0-9a-f]{64}"', '"tableHash": "' + $tableAfter + '"')
     [IO.File]::WriteAllText($profilePath, $profileText)
+    Copy-Item $profilePath $profileOutput -Force
 
     $codegenWatch.Stop()
     $status = if ($verifyBefore.ExitCode -eq 1 -and $verifyAfter.ExitCode -eq 0) { "pass" } else { "fail" }
