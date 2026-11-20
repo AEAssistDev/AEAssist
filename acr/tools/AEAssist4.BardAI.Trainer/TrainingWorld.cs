@@ -143,7 +143,8 @@ public static class TrainingWorld
         long? gcdDurationMs = null,
         bool secondTarget = false,
         bool addTarget = false,
-        int addSlots = 0)
+        int addSlots = 0,
+        SimulatedPartySpec? party = null)
     {
         // 每次建世界都核：这是训练/评测的唯一入口，profile 漂了必须在这里停，
         // 而不是等读数异常再有人怀疑"机制口径换了"。
@@ -198,7 +199,8 @@ public static class TrainingWorld
         world.SetCurrentTarget(MainTargetObjectId);
         // 队伍抽象：队友 3 倍于自己、每 120 秒的第 5~30 秒翻倍（`SimulatedPartySpec` 说明了为什么
         // 必须有这一层——只算自己时"叠爆发"只值 0.3%）。模拟器那条跑道铺同一份，两边的读数才对得上。
-        world.DeclareParty(SimulatedPartySpec.Default);
+        // `party` 非空时换成调用方声明的相位（`party-follow`：支援窗跟着应对轴的爆发时段走）。
+        world.DeclareParty(party ?? SimulatedPartySpec.Default);
         // 无歌、灵魂之声 0、诗心 0：与 `--combat-run` 相同，覆盖"无歌恢复"那条起手分支。
         world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, default(BardGauge)));
         // 旧跑道才把 GCD 铺成"刚打出去"；pull 跑道让 GCD 组不存在（= 转好），第一拍就能出手。

@@ -197,3 +197,14 @@
 - **判决**：`solve response` 保持**工具**身份，不产出生产用应对轴；树里仍然没有生产 `responses/*.json`（只有随夹具走的 `Schedules/responses/`）。要让它真的解出东西，前提是先把"队友跟着我们爆发"这条世界事实做出来（G3）。
 - **证据等级**：配对 + 读数（`artifacts/reports/solve-r6-{lindwurm,m1s,m2s}.log`）。
 
+## 队友跟着我们爆发（G3 `party-follow`）：世界换代了，读数一位没动（2026-11-20）
+
+**做了什么**：`SimulatedPartySpec` 多一个可选字段 `SupportWindows`（`IReadOnlyList<SimulatedSupportWindow>`，绝对时刻表，非空时周期字段整个不参与支援相位）；`SimulatedCombatWorld.PartySupportActive` 判表；`ProfileFingerprint` 升 `profile-v2`（末段 `support-window-count` + 逐窗起止），因此**全部 `profileHash` 换代**（出厂剖面 `b1bdd216…` → `932750b7…`）；`TrainingWorld.Create` / `ScenarioRunner.Run` / `PairedScenarioCommand.RunOne` / `AxisEvaluator.Evaluate` 都能收一份 `SimulatedPartySpec`；`solve response --party=follow` 让**两侧各自**按自己那条轴的爆发时段铺支援窗（对称，否则 Δ 里会混进"队友相位变了"这一项）。
+
+- **三轴读数：逐位不变**。`eval scenario --sets=reference,reference-101,reference-102 --copies=20` 在 `profile-v2` 下给出 `ReferencePotency` 1 601 160 / 2 094 550 / 1 985 885、`PolicyPotency` 1 632 455 / 2 302 730 / 2 125 265、`Median` 1.0166953487151624 / 1.0776034560486218 / 1.070726553652932 —— 与 `profile-v1` 的 `after-p21.json` **完全一致**，只有 `profileHash` 变了。出厂剖面行为未变这条，是这次换代唯一的"安全声明"。
+- **`--party=follow` 下重跑求解器：试读与 default 逐位相同**。lindwurm `shift=+0` 仍是 **+0.065 %**（p=0.7266、5 正 3 负）、m1s 仍是 **−0.213 %** / **−0.428 %**、`decisionChanges` 都是 8、装配段仍是接受 0（`artifacts/reports/solve-follow-{lindwurm,m1s}.log` 对 `solve-r6-*`）。
+- **为什么一点没动（这条比读数重要）**：`SimulatedPartySpec` 的支援窗只经 `DamageMultiplierFor` 乘进**伤害**，而 fitness 是 `TotalPotency / ActiveMs × 120 000`（原始威力，objective-v2 §6 定的口径，与 ACT potency 同口径）。**威力不看增伤倍率**，所以队友的 +15% 在目标函数里根本不存在；策略也没有任何"队友支援窗"的观测量，`BardState` 不暴露它。于是"队友跟不跟着我们爆发"对搜索是**不可观测的量**——不是世界不够灵活，是尺子把这一项裁掉了。
+- **推论（给下一步定方向）**：要让窗位、团辅对齐这类"队伍侧"决策变成可优化量，只能动尺子——把目标从原始威力换成含队伍贡献的口径（`TotalDamageDealt` 或 rDPS 式），那是**第二代目标函数**（新的门槛、新的基线、封存集重取），不是调参。反过来说：只要尺子还是威力，`burst-window-actions` / `party-align-share` 这类对齐指标就别再当缺口驱动改动。
+- **判决**：`party-follow` 世界与 `profile-v2` **保留**（机制本身正确、可复现、默认行为逐位不变），`--party=follow` 作为工具开关保留；**不据此改策略**。
+- **证据等级**：配对 + 读数（`artifacts/reports/scenario/g3-baseline.json` 对 `after-p21.json`；`artifacts/reports/solve-follow-*.log`）。
+

@@ -84,7 +84,8 @@ public static class ScenarioRunner
         SchedulePlan? plan = null,
         BardPolicyParameters? parameters = null,
         Func<RoutineHost, IPolicyProvider>? policyFactory = null,
-        int? stepMs = null)
+        int? stepMs = null,
+        SimulatedPartySpec? party = null)
     {
         ArgumentNullException.ThrowIfNull(parse);
         // 0 与负数不是"关掉前缀"，是写错了参数：静默退化成整场会让读数看着完全正常。
@@ -112,7 +113,8 @@ public static class ScenarioRunner
                 gcdDurationMs: gcd,
                 secondTarget: scale.SecondTarget,
                 addTarget: scale.AddTarget,
-                addSlots: scale.AddActors.Count);
+                addSlots: scale.AddActors.Count,
+                party: party);
             world.SetSchedule(scale.Schedule);
             world.EnableStatusTimeline();
             world.SetDotTickPhase(scale.DotPhaseMs);

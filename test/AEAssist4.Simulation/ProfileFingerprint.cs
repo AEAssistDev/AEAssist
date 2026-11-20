@@ -5,10 +5,14 @@ using System.Text;
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 队伍剖面指纹：把 <see cref="SimulatedPartySpec"/> 的九个字段按固定顺序拼成规范文本，
-/// 再取 SHA-256（小写十六进制）。读数要回答"这一跑用的是哪把尺子"：
+/// 队伍剖面指纹：把 <see cref="SimulatedPartySpec"/> 的九个字段（外加可选的支援窗表）按固定顺序拼成
+/// 规范文本，再取 SHA-256（小写十六进制）。读数要回答"这一跑用的是哪把尺子"：
 /// 排班指纹（<c>ScheduleFingerprint</c>）管策略那一侧，剖面指纹管队友/支援这一侧。
 /// 任何字段一改就是换了一杆尺子，历史读数不可直接比较（<c>design.md</c> §21.5）。
+///
+/// **协议版本 <c>profile-v2</c>**（2026-11-20，G3 换代）：末段新增
+/// <c>support-window-count</c> 与逐窗的 <c>support-window-start-ms</c> / <c>support-window-end-ms</c>。
+/// 出厂剖面（周期支援窗、表为空）的行为与 G2 逐位相同，但指纹文本变了 —— 已发布读数要按新指纹重新登记。
 ///
 /// 浮点用 <c>"R"</c> + 不变文化：同一个 <see cref="float"/> 的位模式在任何机器上都得到同一串文本；
 /// 字段名与顺序是文本协议的一部分，改名字或改顺序同样算换指纹。
@@ -32,7 +36,7 @@ public static class ProfileFingerprint
     public static string CanonicalText(SimulatedPartySpec spec)
     {
         var text = new StringBuilder(256);
-        text.Append("profile-v1\n");
+        text.Append("profile-v2\n");
         AppendFloat(text, "dps-ratio", spec.DpsRatio);
         AppendFloat(text, "reference-player-dps", spec.ReferencePlayerDps);
         AppendLong(text, "cycle-ms", spec.CycleMs);
@@ -42,6 +46,19 @@ public static class ProfileFingerprint
         AppendLong(text, "support-start-ms", spec.SupportStartMs);
         AppendLong(text, "support-duration-ms", spec.SupportDurationMs);
         AppendFloat(text, "support-factor", spec.SupportFactor);
+        // 非周期支援窗（party-follow）进指纹：同一份 spec 的表顺序即协议的一部分，
+        // 换个顺序就是另一杆尺子（世界按顺序比对，不做合并）。
+        var windows = spec.SupportWindows;
+        AppendLong(text, "support-window-count", windows?.Count ?? 0);
+        if (windows is not null)
+        {
+            for (var index = 0; index < windows.Count; index++)
+            {
+                AppendLong(text, "support-window-start-ms", windows[index].StartMs);
+                AppendLong(text, "support-window-end-ms", windows[index].EndMs);
+            }
+        }
+
         return text.ToString();
     }
 

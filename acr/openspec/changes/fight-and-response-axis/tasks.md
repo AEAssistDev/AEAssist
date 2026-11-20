@@ -53,6 +53,14 @@
 - [x] R5.5 测试：`FightScheduleFileTests`（schema 2/4 拒、副本轴里出现 `burstWindows` 拒、应对轴窗口贴回、指纹对不上整份拒）、`FflogsV2ScheduleDraftTests` 改 schema 3、宿主 `EncounterTimelineLoaderTests` 与模拟器 mock 升 schema 3；全绿：AcrTests 1312 / Fidelity 262 / 宿主 699。
 - [x] **做完标志**：两半 `dotnet build` 0 警告 0 错误；三轴 `eval scenario --copies=20` 与 `after-p21.json` **逐位相同**（`Median` 1.0166953487151624 / 1.0776034560486218 / 1.070726553652932，`PolicyPotency` 1 632 455 / 2 302 730 / 2 125 265，`ReferencePotency` 1 601 160 / 2 094 550 / 1 985 885）。
 
+## G3 队友跟着我们爆发（`party-follow`）
+
+- [x] G3.1 `SimulatedSupportWindow`（绝对时刻表）+ `SimulatedPartySpec.SupportWindows`（可选，非空时周期字段不参与支援相位）；`SimulatedCombatWorld.PartySupportActive` 判表。
+- [x] G3.2 `ProfileFingerprint` 升 `profile-v2`（`support-window-count` + 逐窗起止）⇒ 全部 `profileHash` 换代（出厂 `b1bdd216…` → `932750b7…`）；出厂剖面行为逐位不变（三轴 `ReferencePotency` / `PolicyPotency` / `Median` 与 `after-p21.json` 完全一致）。
+- [x] G3.3 接线：`TrainingWorld.Create(party:)` / `ScenarioRunner.Run(party:)` / `PairedScenarioCommand.RunOne(party:)` / `AxisEvaluator.Evaluate(partyFollowsAxis:)`；`solve response --party=follow`（两侧对称铺自己那条轴的窗，默认 `default` 保持原读数）。
+- [x] G3.4 测试：`SimulatedPartyModelTests.AnAbsoluteSupportWindowTableReplacesTheCycle`（表内开、表外关、周期窗不再生效）、`ProfileFingerprintTests.TheSupportWindowTableChangesTheFingerprint`（换窗/换顺序/换数量都换指纹、文本行名）。
+- [x] G3.5 判决（写进 `acr/docs/ai-acr/negative-results.md`）：`--party=follow` 下求解器的试读与 `default` **逐位相同** —— 支援窗只乘伤害，而 fitness 是原始威力，所以"队友跟不跟着我们爆发"在目标函数里不可观测。**窗位优化到此为止，除非把目标换成含队伍贡献的口径。**
+
 ## R6 验收与记录
 
 - [x] R6.1 三集 20 副本配对：现状 vs 全新应对轴。实际做法是**先跑求解器**（`solve response` 两段）看它能不能解出比现状更好的轴——结果 lindwurm `+0.065 %`（p=0.7266）、m1s `−0.213 %`/`−0.428 %`、装配段零接受、m2s 无 fit 集，**全部 `written=no`**；判据与理由写进 `acr/docs/ai-acr/negative-results.md` 的「应对轴求解器的首轮判决」。结论：现状窗位已对齐，窗位在当前世界（固定周期支援窗）里不是可优化量。

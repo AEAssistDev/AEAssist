@@ -120,7 +120,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll search run `
 | L0 | 坐标下降 + 二阶扰动：旋钮逐个扫、可选的 (i, j) 组合复扫 | 坐标下降已落地（本文）；组合复扫未做 |
 | L1 | regret 驱动提案：`analyze deviation` 的逐点账聚成"哪个旋钮在哪个副本上抖"，只用来**提候选**，不直接接受 | 已落地（`--regret=`，只排顺序） |
 | L2 | 副本专属离线求解（E2）：时间轴知识 → 骨干 + 随机残差，多旋钮联合 | 未做 |
-| 应对轴 | `solve response`：换**世界**而不是换装配，搜爆发窗落在哪（见下一节） | 骨架已落地，被 R3.0 阻塞 |
+| 应对轴 | `solve response`：换**世界**而不是换装配，搜爆发窗落在哪（见下一节） | 两段已落地；窗位判决：在威力尺子下不可优化 |
 
 L1 与 L2 都必须回到同一套闸门：拟合集显著 + 确认集不劣 + 账目可查。换提案器不换判据。
 
@@ -159,6 +159,6 @@ search run --space=acr/config/search-space.json --generated-on=2026-11-19 --regr
 
 **当前读数（2026-11-20，m1s 轴，5 副本/档，`--budget=14`）**：`shift=+0`（周期改成 120 s，轴原本 122.1 s）配对中位 **−0.410%**（2 正 3 负）、`shift=+5000` **−0.850%**（2 正 3 负），两条都被第一道闸拒 → `windows none … keeping the axis windows`；第二段 `accepted=0 evaluations=14 converged=no` → `written=no`。两段都如实报空，没有把负收益写成文件。
 
-**这不是"窗位没得优化"，是这个世界里窗位不由我们选**：队友给玩家的支援窗是**固定周期** `[5 s, 25 s)` every 120 s（`SimulatedPartySpec.Default`），应对轴（与副本轴同目录的 `responses/<id>.json`）里的 `burstWindows` 只影响诗人"知不知道窗在哪"。所以把窗挪开只有一种后果——我们与那条固定窗口错位。要让"队友跟着我们的解法爆发"成立，需要一份**非周期**的支援窗口表；而给 `SimulatedPartySpec` 加字段会改 `ProfileFingerprint` 的九字段规范文本 → 全部 `profileHash` 变 → 所有已发布读数失去可比性。那是一次换代（G3），不是顺手改。
+**为什么挪不动，而且挪动之后还是没动**：队友给玩家的支援窗原本是**固定周期** `[5 s, 25 s)` every 120 s（`SimulatedPartySpec.Default`），应对轴里的 `burstWindows` 只影响诗人"知不知道窗在哪"，所以挪窗只会与那条固定窗口错位。G3 已经把这条世界事实补齐了（`SimulatedPartySpec.SupportWindows` 绝对时刻表 + `profile-v2` 指纹 + `solve response --party=follow`，两侧对称地按各自那条轴铺支援窗），但**读数一位没动**：支援窗只经 `DamageMultiplierFor` 乘进伤害，而 fitness 是原始威力（objective-v2 §6），策略也没有任何"队友支援窗"的观测量。结论写在 `negative-results.md`：**只要尺子还是威力，窗位与团辅对齐就不是可优化量**；要让它变成可优化量，只能把目标换成含队伍贡献的口径（第二代目标函数，要新的门槛与基线）。
 
 在那之前，`solve response` 的用途只有两个且是诚实的：**验证现状窗位已经是对齐的**（候选一旦偏离就掉读数），以及**解出这张副本自己的爆发排班**（第二段）。落地条件与后续步骤见 `openspec/changes/fight-and-response-axis/tasks.md` 的 R3.0 与 R4。

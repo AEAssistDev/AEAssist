@@ -61,7 +61,7 @@ public class ProfileFingerprintTests
         var text = ProfileFingerprint.CanonicalText(SimulatedPartySpec.Default);
         var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
-        Assert.Equal("profile-v1", lines[0]);
+        Assert.Equal("profile-v2", lines[0]);
         Assert.Equal(
             [
                 "dps-ratio 3",
@@ -73,7 +73,44 @@ public class ProfileFingerprintTests
                 "support-start-ms 5000",
                 "support-duration-ms 20000",
                 "support-factor 1.15",
+                "support-window-count 0",
             ],
             lines.Skip(1));
+    }
+
+    // 支援窗表（party-follow）也是尺子的一部分：换窗位、换顺序、换数量都必须换指纹。
+    [Fact]
+    public void TheSupportWindowTableChangesTheFingerprint()
+    {
+        var baseline = ProfileFingerprint.Of(SimulatedPartySpec.Default);
+        var oneWindow = SimulatedPartySpec.Default with
+        {
+            SupportWindows = [new SimulatedSupportWindow(40_000, 55_000)]
+        };
+        var twoWindows = SimulatedPartySpec.Default with
+        {
+            SupportWindows =
+            [
+                new SimulatedSupportWindow(40_000, 55_000),
+                new SimulatedSupportWindow(180_000, 195_000),
+            ]
+        };
+        var reversed = SimulatedPartySpec.Default with
+        {
+            SupportWindows =
+            [
+                new SimulatedSupportWindow(180_000, 195_000),
+                new SimulatedSupportWindow(40_000, 55_000),
+            ]
+        };
+
+        Assert.NotEqual(baseline, ProfileFingerprint.Of(oneWindow));
+        Assert.NotEqual(ProfileFingerprint.Of(oneWindow), ProfileFingerprint.Of(twoWindows));
+        // 顺序是协议的一部分：世界按顺序比对，不做合并。
+        Assert.NotEqual(ProfileFingerprint.Of(twoWindows), ProfileFingerprint.Of(reversed));
+
+        var text = ProfileFingerprint.CanonicalText(twoWindows);
+        Assert.Contains("support-window-count 2\n", text, StringComparison.Ordinal);
+        Assert.Contains("support-window-start-ms 40000\nsupport-window-end-ms 55000\n", text, StringComparison.Ordinal);
     }
 }

@@ -183,7 +183,8 @@ internal static class PairedScenarioCommand
         PolicyAssembly assembly,
         BardConstraintProfile profile,
         long? windowMs,
-        int? stepMs = null)
+        int? stepMs = null,
+        SimulatedPartySpec? party = null)
     {
         PairedHoldPolicy? hold = null;
         Func<RoutineHost, IPolicyProvider>? factory = null;
@@ -205,7 +206,8 @@ internal static class PairedScenarioCommand
             plan: assembly.Plan,
             parameters: assembly.Parameters,
             policyFactory: factory,
-            stepMs: stepMs);
+            stepMs: stepMs,
+            party: party);
         return new ReplicaRun(reading, hold?.Removed ?? 0);
     }
 

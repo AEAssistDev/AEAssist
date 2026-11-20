@@ -286,6 +286,42 @@ public class SimulatedPartyModelTests
             AppliedStatuses = [new SimulatedAppliedStatus(DotStatusId, 45_000, Potency: 20f)]
         };
 
+    // 非周期支援窗（`party-follow`）：窗位由一张绝对时刻表给，周期字段整个不参与。
+    // 这张表就是"队友跟着我们解出来的爆发时段一起开爆发"那条世界事实。
+    [Fact]
+    public void AnAbsoluteSupportWindowTableReplacesTheCycle()
+    {
+        var party = SimulatedPartySpec.Default with
+        {
+            SupportWindows =
+            [
+                new SimulatedSupportWindow(40_000, 55_000),
+                new SimulatedSupportWindow(180_000, 195_000),
+            ]
+        };
+        var world = BuildWith(party);
+
+        world.Advance(39_900);                            // 表里第一段之前
+        Assert.False(world.PartySupportActive);
+
+        world.Advance(100);                               // t = 40.0 秒：表里第一段开
+        Assert.True(world.PartySupportActive);
+        Assert.Equal(1.15f, world.PartySupportMultiplier);
+
+        world.Advance(15_000);                            // t = 55.0 秒：右端开区间，关了
+        Assert.False(world.PartySupportActive);
+
+        // 周期口径下 125 秒本来有窗（每 120 秒的第 5 秒），表里没有 ⇒ 不该开。
+        world.Advance(70_000);                            // t = 125.0 秒
+        Assert.False(world.PartySupportActive);
+
+        world.Advance(55_000);                            // t = 180.0 秒：表里第二段
+        Assert.True(world.PartySupportActive);
+
+        world.Advance(15_000);                            // t = 195.0 秒
+        Assert.False(world.PartySupportActive);
+    }
+
     private static SimulatedCombatWorld Build() => BuildWith(SimulatedPartySpec.Default);
 
     private static SimulatedCombatWorld BuildWith(SimulatedPartySpec party, params SimulatedActionSpec[] specs)

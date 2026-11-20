@@ -47,7 +47,7 @@
 
 ## 队伍与时间轴
 
-- `SimulatedPartySpec`：队友 DPS = `DpsRatio × ReferencePlayerDps`，120 秒周期内 `[5s,30s)` ×2；玩家支援窗口 `[5s,25s)` ×1.15 只乘玩家伤害，不乘队友 ledger、不进威力账。三份 ledger 分开：`PartyDamage`、`PartyBaseDamage`、`PartyBuffDamage`（训练只加增量）。
+- `SimulatedPartySpec`：队友 DPS = `DpsRatio × ReferencePlayerDps`，120 秒周期内 `[5s,30s)` ×2；玩家支援窗口 `[5s,25s)` ×1.15 只乘玩家伤害，不乘队友 ledger、不进威力账。**`SupportWindows`（`IReadOnlyList<SimulatedSupportWindow>`，绝对时刻表）非空时支援窗改按表判**（`party-follow`：队友跟着我们解出来的爆发时段走），周期字段不再参与；表进 `ProfileFingerprint`（`profile-v2`）。三份 ledger 分开：`PartyDamage`、`PartyBaseDamage`、`PartyBuffDamage`（训练只加增量）。
 - `FightSchedule` 四个标志正交：`Untargetable`（提交报目标不可用）、`Invulnerable`（无伤害事件）、`ActionLocked`、`PlayerDead`（清自身状态与量谱，不动复唱；复活只翻回 `IsDead`）。累计 `ForcedIdleMs`（不可选中 + 锁行动 + 死亡）与 `InvulnerableMs`；复活边起 30 秒记 `PostResurrectionPotency`/`PostResurrectionGcds`。
 - `Timeline.Targets` 由世界在 `Advance` 里落地：`spawnMs` 出现、`despawnMs` 消失，`targetable` 空 = 整个存活期可选中、否则只在该区间内，全局 `Untargetable` 压在所有目标之上。目标消失移除其全部状态并清掉当前目标，DoT 在消失点之前跳仍结算、之后不结算。优先按 `dataId` 绑场景已铺实体，找不到才新建（object id 从 `0x40000000` 起）；`WorldTimelineTarget` 是只读投影，不是第二份状态。
 - `Timeline.DotBlacklist` 按 `dataId` 在提交路径拒绝挂 DoT（`TargetResolutionFailed`），不是"靠估值压低"；自身 buff 与纯 debuff 不受影响。同一时刻最多 2 个可选中 `focus`，`SetSchedule` 再校验一次（`TimelineSchedule` 也可由代码直接构造）；两个 focus 对称，不做主/副切换。

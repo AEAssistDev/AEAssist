@@ -41,6 +41,12 @@ namespace AEAssist4.Simulation;
 /// 窗口内玩家自己的伤害倍率（1.15 = +15%）。只经 `SimulatedCombatWorld.DamageMultiplierFor` 乘进
 /// 直伤与 DoT 快照，不乘队友伤害（那是 `PartyDamageMultiplier` 的路径），也不进威力账。
 /// </param>
+/// <param name="SupportWindows">
+/// 可选：把支援窗从"每 <see cref="CycleMs"/> 一次"换成一张**绝对时刻表**（见
+/// <see cref="SimulatedSupportWindow"/>）。非空时 `SupportStartMs` / `SupportDurationMs` / `CycleMs`
+/// 都不再决定支援相位——那是"队友跟着我们解出来的爆发走"（`party-follow`）用的口径。
+/// 表必须按起点升序、互不重叠；世界按给定顺序比对，不做合并。
+/// </param>
 public readonly record struct SimulatedPartySpec(
     // 队友 DPS 相对参考玩家 DPS 的倍数（3 = 三倍）。
     float DpsRatio,
@@ -59,7 +65,9 @@ public readonly record struct SimulatedPartySpec(
     // 支援窗口长度（毫秒）。
     long SupportDurationMs,
     // 支援窗口内玩家自己的伤害倍率（1.15 = +15%）。
-    float SupportFactor)
+    float SupportFactor,
+    // 非周期支援窗表；null / 空 = 走上面那条周期口径。
+    IReadOnlyList<SimulatedSupportWindow>? SupportWindows = null)
 {
     /// <summary>
     /// 默认口径：队友 3 倍于自己，每 120 秒的第 5~30 秒是爆发窗口，

@@ -42,7 +42,7 @@ namespace AEAssist4.BardAI.Trainer.Solver;
 ///                [--fit=reference] [--select=reference-101] [--verify=reference-102]
 ///                [--copies=10] [--threads=8] [--budget=12]
 ///                [--shifts=0,5000,10000,15000] [--cycles=115000,120000,125000]
-///                [--space=acr/config/search-space.json] [--no-solve-assembly]
+///                [--space=acr/config/search-space.json] [--no-solve-assembly] [--party=default|follow]
 ///                [--out=acr/config/responses/m2s.json] [--log=artifacts/search/response-m2s.jsonl]
 /// </code>
 /// 退出码：0 跑完（有没有冠军都算跑完）；2 参数错误 / 数据缺失 / 轴读不动。
@@ -91,7 +91,7 @@ internal static class ResponseSolveCommand
             CultureInfo.InvariantCulture,
             $"solve axis={axisId} file={RepositoryPath.Display(axisPath)} length={schedule.LengthMs}ms "
             + $"windows={schedule.Timeline.BurstWindows.Count} fit={request.FitSet} select={request.SelectSet} "
-            + $"copies={request.Copies} budget={request.Budget} threads={request.Threads}"));
+            + $"copies={request.Copies} budget={request.Budget} threads={request.Threads} party={(request.PartyFollowsAxis ? "follow" : "default")}"));
 
         var plans = WindowPlacer.Candidates(
             schedule.Timeline.BurstWindows,
@@ -120,7 +120,7 @@ internal static class ResponseSolveCommand
 
             var fit = AxisEvaluator.Evaluate(
                 dataRoot, request.FitSet, request.Copies, axisPath, candidatePath, assembly,
-                request.Profile, request.Threads);
+                request.Profile, request.Threads, partyFollowsAxis: request.PartyFollowsAxis);
             // 第一道闸：fit 集上中位为正且符号检验过关。第二道闸在下面单独跑一次 select，只对候选冠军跑，
             // 这样预算不会被"每条候选都双跑一遍"吃掉。
             var passedFit = fit.PotencyDelta.Median > 0 && fit.PotencyDelta.SignTestPValue <= 0.05;
@@ -157,7 +157,7 @@ internal static class ResponseSolveCommand
         {
             select = AxisEvaluator.Evaluate(
                 dataRoot, request.SelectSet, request.Copies, axisPath, best.CandidatePath, assembly,
-                request.Profile, request.Threads);
+                request.Profile, request.Threads, partyFollowsAxis: request.PartyFollowsAxis);
             windowsWon = select.PotencyDelta.Median >= 0 && select.PotencyDelta.Negative <= select.PotencyDelta.Positive;
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
@@ -206,7 +206,7 @@ internal static class ResponseSolveCommand
         {
             verify = AxisEvaluator.Evaluate(
                 dataRoot, verifySet, request.Copies, axisPath, resolvedAxisPath, assembly,
-                request.Profile, request.Threads, candidateAssembly: solvedAssembly);
+                request.Profile, request.Threads, candidateAssembly: solvedAssembly, partyFollowsAxis: request.PartyFollowsAxis);
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"solve verify set={verifySet} median={verify.PotencyDelta.Median / 1000d:+0.000;-0.000}% "
@@ -446,7 +446,8 @@ internal static class ResponseSolveCommand
         string? LogPath,
         BardConstraintProfile Profile,
         string SpacePath,
-        bool SolveAssembly)
+        bool SolveAssembly,
+        bool PartyFollowsAxis)
     {
         private const string DefaultSpacePath = "acr/config/search-space.json";
 
@@ -474,6 +475,7 @@ internal static class ResponseSolveCommand
             var profile = BardConstraintProfile.Default;
             var spacePath = DefaultSpacePath;
             var solveAssembly = true;
+            var partyFollowsAxis = false;
 
             foreach (var arg in args)
             {
@@ -503,6 +505,15 @@ internal static class ResponseSolveCommand
                     outPath = outValue;
                 else if (TryValue(arg, "--log", out var logValue))
                     logPath = logValue;
+                else if (TryValue(arg, "--party", out var partyValue))
+                {
+                    partyFollowsAxis = partyValue switch
+                    {
+                        "follow" => true,
+                        "default" => false,
+                        _ => throw new ArgumentException($"--party expects 'default' or 'follow' (got '{partyValue}')."),
+                    };
+                }
                 else if (TryValue(arg, "--space", out var spaceValue))
                     spacePath = spaceValue;
                 else if (string.Equals(arg, "--solve-assembly", StringComparison.Ordinal))
@@ -544,7 +555,8 @@ internal static class ResponseSolveCommand
 
             return new Request(
                 axis ?? Path.GetFileNameWithoutExtension(axisFile!), axisFile, generatedOn, fit, select, verify,
-                copies, threads, budget, shifts, cycles, outPath, logPath, profile, spacePath, solveAssembly);
+                copies, threads, budget, shifts, cycles, outPath, logPath, profile, spacePath, solveAssembly,
+                partyFollowsAxis);
         }
 
         private static void GuardSet(string set, string option)

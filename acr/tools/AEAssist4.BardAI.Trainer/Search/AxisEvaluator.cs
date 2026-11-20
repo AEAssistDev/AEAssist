@@ -1,8 +1,9 @@
 using System.Globalization;
 
 using AEAssist.ACR.BardAI.Decision;
-
 using AEAssist4.BardAI.Trainer.Scenario;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer.Search;
 
@@ -65,7 +66,8 @@ internal static class AxisEvaluator
         int threads,
         long? windowMs = null,
         int? stepMs = null,
-        PolicyAssembly? candidateAssembly = null)
+        PolicyAssembly? candidateAssembly = null,
+        bool partyFollowsAxis = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(set);
@@ -85,15 +87,20 @@ internal static class AxisEvaluator
         var candidateSchedule = candidate.Schedule
             ?? throw new ArgumentException($"axis '{candidateAxis}' declares no schedule body.");
 
+        // `party-follow`：两侧各自按自己那条轴的爆发时段铺支援窗（队友跟着我们爆发）。
+        // 两侧口径必须对称——只给候选侧换会让 Δ 里混进"队友相位变了"这一项。
+        var baselineParty = partyFollowsAxis ? PartyOf(baselineSchedule.Timeline) : (SimulatedPartySpec?)null;
+        var candidateParty = partyFollowsAxis ? PartyOf(candidateSchedule.Timeline) : (SimulatedPartySpec?)null;
+
         var rows = ReplicaReplay.Run(taken.Count, threads, index =>
         {
             var parse = taken[index];
             var left = PairedScenarioCommand.RunOne(
                 parse, set, ScenarioLandscape.Bind(parse, baseline.Name, baselineSchedule, baseline.AxisFile, baseline.Hash),
-                assembly, profile, windowMs, stepMs);
+                assembly, profile, windowMs, stepMs, baselineParty);
             var right = PairedScenarioCommand.RunOne(
                 parse, set, ScenarioLandscape.Bind(parse, candidate.Name, candidateSchedule, candidate.AxisFile, candidate.Hash),
-                candidateAssembly ?? assembly, profile, windowMs, stepMs);
+                candidateAssembly ?? assembly, profile, windowMs, stepMs, candidateParty);
 
             if (left.Reading.Error is not null || right.Reading.Error is not null)
             {
@@ -121,4 +128,21 @@ internal static class AxisEvaluator
 
     /// <summary>一个副本的配对差；`SameDecision` 为真表示两侧决策哈希逐位相同。</summary>
     private readonly record struct DeltaRow(double DeltaPotency, double DeltaRatio, bool SameDecision);
+
+    /// <summary>
+    /// 按一条轴铺"队友跟着我们爆发"的支援窗：窗位取轴里的爆发时段，另外九个字段沿用出厂剖面。
+    /// 轴里没有爆发时段时退回出厂剖面（周期口径）——空表会让支援窗永不成立，那不是"跟着爆发"而是"没有队友"。
+    /// </summary>
+    private static SimulatedPartySpec PartyOf(TimelineSchedule schedule)
+    {
+        var windows = schedule.BurstWindows;
+        if (windows.Count == 0)
+            return SimulatedPartySpec.Default;
+
+        var table = new SimulatedSupportWindow[windows.Count];
+        for (var index = 0; index < windows.Count; index++)
+            table[index] = new SimulatedSupportWindow(windows[index].StartMs, windows[index].EndMs);
+
+        return SimulatedPartySpec.Default with { SupportWindows = table };
+    }
 }

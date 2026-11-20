@@ -68,7 +68,22 @@ public sealed partial class SimulatedCombatWorld
     {
         get
         {
-            if (!_partyDeclared || _partySpec.CycleMs <= 0)
+            if (!_partyDeclared)
+                return false;
+            // 非周期口径（party-follow）：支援窗由一张绝对时刻表给，周期字段整个不参与。
+            if (_partySpec.SupportWindows is { Count: > 0 } table)
+            {
+                var at = CombatElapsedMs;
+                for (var index = 0; index < table.Count; index++)
+                {
+                    if (at >= table[index].StartMs && at < table[index].EndMs)
+                        return true;
+                }
+
+                return false;
+            }
+
+            if (_partySpec.CycleMs <= 0)
                 return false;
             var cycle = _partySpec.CycleMs;
             var phase = ((CombatElapsedMs % cycle) + cycle) % cycle;
