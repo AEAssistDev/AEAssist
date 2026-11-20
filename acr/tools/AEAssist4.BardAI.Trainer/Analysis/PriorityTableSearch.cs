@@ -1,0 +1,494 @@
+using System.Globalization;
+
+using AEAssist4.BardAI.Trainer.Scenario;
+
+namespace AEAssist4.BardAI.Trainer.Analysis;
+
+/// <summary>一条 dev 副本在某个表下的读数（表为 null 就是贪心基线）。</summary>
+/// <param name="Replica">哪一条副本。</param>
+/// <param name="Reading">回放读数。</param>
+internal sealed record PriorityDevReading(PriorityDevReplica Replica, ScenarioReplicaReading Reading)
+{
+    /// <summary>这条副本的坐标文字。</summary>
+    public string Copy => FormattableString.Invariant($"{Replica.Set}#{Replica.Rank}");
+}
+
+/// <summary>坐标上升的一次提议：换了哪个桶的哪条车道、换前换后、三条 dev 的 Δ 与是否被接受。</summary>
+/// <param name="Round">第几轮。</param>
+/// <param name="Bucket">桶键。</param>
+/// <param name="IsGcd">是否 GCD 车道。</param>
+/// <param name="Before">换前该车道的有序列表（空桶时是"当帧实际选中"的那一条）。</param>
+/// <param name="After">换后该车道的有序列表。</param>
+/// <param name="Deltas">三条 dev 上相对"当前表"的 Δ期望伤害绝对值（按 dev 顺序）。</param>
+/// <param name="DeltasPercent">三条 dev 上相对"当前表"的 Δ期望伤害百分比（按 dev 顺序）。</param>
+/// <param name="ChangedCopies">
+/// 三条 dev 里决策哈希真的变了几条。它是"这条交换到底改了行为没有"的**测量**，
+/// 不是从 Δ 里猜的：Δ 全 0 也可能是决策变了但期望伤害恰好相同。
+/// </param>
+/// <param name="Accepted">是否被接受。</param>
+/// <param name="Reason">接受/拒绝理由（英文短句，报告里按出现次数聚合）。</param>
+internal sealed record PriorityTableStep(
+    int Round,
+    string Bucket,
+    bool IsGcd,
+    IReadOnlyList<uint> Before,
+    IReadOnlyList<uint> After,
+    IReadOnlyList<double> Deltas,
+    IReadOnlyList<double> DeltasPercent,
+    int ChangedCopies,
+    bool Accepted,
+    string Reason)
+{
+    /// <summary>三条 dev 的 Δ 中位（旁证，不再是接受门槛）。</summary>
+    public double MedianPercent => PriorityTableSearch.Median(DeltasPercent);
+
+    /// <summary>三条 dev 的 Δ 合并均值——v2 判据的门槛就落在这个数上。</summary>
+    public double MeanPercent => DeltasPercent.Count == 0 ? double.NaN : DeltasPercent.Average();
+
+    /// <summary>三条 dev 里 Δ 不为 0 的条数（报告里与 <see cref="ChangedCopies"/> 并列）。</summary>
+    public int NonZeroCopies => Deltas.Count(delta => delta != 0d);
+}
+
+/// <summary>一轮的汇总：提议数、接受数、拒绝数、这一轮接受项的增益。</summary>
+/// <param name="Round">轮次。</param>
+/// <param name="Proposals">提议数（含被便宜拒绝的）。</param>
+/// <param name="Accepted">接受数。</param>
+/// <param name="Rejected">拒绝数。</param>
+/// <param name="MedianGainPercent">本轮接受项 Δ中位的中位；没有接受项时是 null。</param>
+/// <param name="MeanGainPercent">本轮接受项 Δ合并均值的中位；没有接受项时是 null。</param>
+internal sealed record PriorityTableRound(
+    int Round,
+    int Proposals,
+    int Accepted,
+    int Rejected,
+    double? MedianGainPercent,
+    double? MeanGainPercent);
+
+/// <summary>学习结果：表 + 每一步的账 + 基线与最终读数 + 预算消耗。</summary>
+/// <param name="Table">学出来的表。</param>
+/// <param name="Steps">全部提议（含被拒），按发生顺序。</param>
+/// <param name="Rounds">每轮汇总。</param>
+/// <param name="Baseline">贪心基线在三条 dev 上的读数（表为 null）。</param>
+/// <param name="Start">起点表在三条 dev 上的读数（空表时与 <paramref name="Baseline"/> 逐位相同）。</param>
+/// <param name="Final">最终表在三条 dev 上的读数。</param>
+/// <param name="Evaluations">实际跑掉的单次重放数（预算口径）。</param>
+/// <param name="Budget">预算上限。</param>
+/// <param name="Truncated">是否因为预算提前停下（剩下的提议没试）。</param>
+/// <param name="LearningStats">最后一轮记录时三条 dev 上表策略的命中账（没有轮次时为空账）。</param>
+/// <param name="GcdDecisions">最后一轮记录到的 GCD 决策数（诊断用）。</param>
+/// <param name="ApexOffered">其中候选域里含绝峰箭的决策数（诊断用：上游把多少绝峰箭报价挡在域外）。</param>
+internal sealed record PriorityTableSearchOutcome(
+    PriorityTable Table,
+    IReadOnlyList<PriorityTableStep> Steps,
+    IReadOnlyList<PriorityTableRound> Rounds,
+    IReadOnlyList<PriorityDevReading> Baseline,
+    IReadOnlyList<PriorityDevReading> Start,
+    IReadOnlyList<PriorityDevReading> Final,
+    int Evaluations,
+    int Budget,
+    bool Truncated,
+    PriorityReplayStats LearningStats,
+    int GcdDecisions,
+    int ApexOffered)
+{
+    /// <summary>接受项。</summary>
+    public IReadOnlyList<PriorityTableStep> Accepted => [.. Steps.Where(step => step.Accepted)];
+
+    /// <summary>拒绝项。</summary>
+    public IReadOnlyList<PriorityTableStep> Rejected => [.. Steps.Where(step => !step.Accepted)];
+
+    /// <summary>Δ 不为 0 的提议数（含被拒）。</summary>
+    public int NonZeroSteps => Steps.Count(step => step.NonZeroCopies > 0);
+
+    /// <summary>真的改变了决策的提议数（决策哈希有变化；含被拒）。</summary>
+    public int DecisionChangingSteps => Steps.Count(step => step.ChangedCopies > 0);
+
+    /// <summary>绝峰箭出现在 GCD 候选域里的比例（0–1；没有 GCD 决策时为 NaN）。</summary>
+    public double ApexOfferRate => GcdDecisions == 0 ? double.NaN : (double)ApexOffered / GcdDecisions;
+}
+
+/// <summary>
+/// 坐标上升学表：每一轮先回放 dev 找出"这一帧落在哪个桶、域里有哪些候选、当前选了谁"，
+/// 再把热点桶里第 2/3 名提到第 1 名，用**完整配对重放**读出 Δ期望伤害。
+///
+/// <para>
+/// **v2 判据**（第 1 版用中位，n=3 时它等价于"至少两条各自涨 &gt; 0.10 %"，会把"三条都不亏、
+/// 一条严格为正"的局部改进整批判死）：三条 dev **逐条 Δ ≥ 0** 且**合并均值 &gt; +0.10 %** 才接受；
+/// 中位照报，但只当旁证。防过拟合由"逐条 ≥ 0"承担（一份赚两份亏直接被拒），
+/// 防噪声由"合并均值"承担（一条小涨抵不过两条不动）。
+/// </para>
+/// <para>
+/// 每条提议都记**决策哈希差分**：三条 dev 里决策哈希真的变了几条（<see cref="PriorityTableStep.ChangedCopies"/>）。
+/// 于是"no behavioural change"这种含糊标签被换成有测量的 "same decisions"——Δ 全 0 且哈希没变才是同一件事。
+/// 接受之后当前读数换成这一次的候选读数，下一提议就在新表上试；这是单调的坐标上升，不吃回头草。
+/// </para>
+/// <para>
+/// 确定性来自四处：dev 顺序是命令行给的、热点排序是"频次降序 → 桶键序数 → 车道"、候选提到前面的次序
+/// 是域内出现次序、热点窗口是热点列表的连续切片而游标只由"这一轮有没有接受"决定。没有随机数、没有墙钟、
+/// 没有并行（学习期 <see cref="PriorityTableEvaluator"/> 串行跑）。
+/// </para>
+/// </summary>
+internal sealed class PriorityTableSearch
+{
+    /// <summary>接受门槛：三条 dev 的 Δ 合并均值必须严格大于它（0.10 %）。</summary>
+    public const double AcceptMeanGainPercent = 0.001d;
+
+    // 绝峰箭（`BardActionTable` 的 16496）：只用它算一个诊断比例——它的报价有多少被上游资格门挡在候选域外。
+    private const uint ApexArrowActionId = 16496;
+
+    private readonly PriorityTableEvaluator _evaluator;
+    private readonly IReadOnlyList<PriorityDevReplica> _dev;
+    private readonly int _budget;
+    private readonly int _maxRounds;
+    private readonly int _hot;
+    private readonly Action<string> _log;
+
+    private int _evaluations;
+    private bool _truncated;
+
+    /// <summary>构造。</summary>
+    /// <param name="evaluator">配对重放器（学习期内部串行调用它）。</param>
+    /// <param name="dev">dev 副本（顺序即报告顺序）。</param>
+    /// <param name="budget">单次重放预算。</param>
+    /// <param name="maxRounds">最多几轮。</param>
+    /// <param name="hot">每轮最多试几个热点。</param>
+    /// <param name="log">逐行日志落点（控制台）。</param>
+    public PriorityTableSearch(
+        PriorityTableEvaluator evaluator,
+        IReadOnlyList<PriorityDevReplica> dev,
+        int budget,
+        int maxRounds,
+        int hot,
+        Action<string> log)
+    {
+        _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
+        _dev = dev ?? throw new ArgumentNullException(nameof(dev));
+        _budget = budget;
+        _maxRounds = maxRounds;
+        _hot = hot;
+        _log = log ?? throw new ArgumentNullException(nameof(log));
+
+        if (_dev.Count == 0)
+            throw new ArgumentException("at least one dev copy is required.", nameof(dev));
+        if (budget < 1)
+            throw new ArgumentException("budget must be at least 1.", nameof(budget));
+        if (maxRounds < 1)
+            throw new ArgumentException("maxRounds must be at least 1.", nameof(maxRounds));
+        if (hot < 1)
+            throw new ArgumentException("hot must be at least 1.", nameof(hot));
+    }
+
+    /// <summary>跑完整个坐标上升。</summary>
+    /// <param name="start">起点表；null = 空表（= 贪心）。给一张已学过的表就从它接着爬（`--resume`）。</param>
+    public PriorityTableSearchOutcome Run(PriorityTable? start = null)
+    {
+        var table = start?.Clone() ?? new PriorityTable();
+
+        // 基线永远是"空表 = 贪心"：报告里的 dev Δ 相对它，与验收期"表 vs 贪心"同一口径。
+        var baseline = new List<PriorityDevReading>(_dev.Count);
+        foreach (var replica in _dev)
+            baseline.Add(new PriorityDevReading(replica, Replay(replica, null)));
+
+        Log("baseline", $"expected=[{string.Join(", ", baseline.Select(row => row.Reading.PolicyExpectedDamage.ToString("0.#", CultureInfo.InvariantCulture)))}]");
+
+        // 起点表自己的读数：空表时与基线逐位相同（不许差一位，差一位就说明空表没退化成贪心）。
+        var current = new List<PriorityDevReading>(_dev.Count);
+        foreach (var replica in _dev)
+            current.Add(new PriorityDevReading(replica, Replay(replica, table)));
+
+        var startReadings = new List<PriorityDevReading>(current);
+        if (table.BucketCount > 0)
+        {
+            for (var index = 0; index < _dev.Count; index++)
+            {
+                var expectedPercent = baseline[index].Reading.PolicyExpectedDamage > 0
+                    ? (current[index].Reading.PolicyExpectedDamage - baseline[index].Reading.PolicyExpectedDamage)
+                      / baseline[index].Reading.PolicyExpectedDamage
+                    : double.NaN;
+                Log("resume", $"copy={current[index].Copy} baseline={baseline[index].Reading.PolicyExpectedDamage:0.#} start={current[index].Reading.PolicyExpectedDamage:0.#} delta={Percent(expectedPercent)}");
+            }
+
+            Log("resume", $"buckets={table.BucketCount} entries={table.EntryCount}");
+        }
+
+        var steps = new List<PriorityTableStep>();
+        var rounds = new List<PriorityTableRound>();
+        var learningStats = PriorityReplayStats.Empty;
+        var gcdDecisions = 0;
+        var apexOffered = 0;
+        // 热点游标：一轮里没接受任何交换，下一轮就从下一个热点开始，而不是把同样的桶再试一遍。
+        var cursor = 0;
+        for (var round = 1; round <= _maxRounds; round++)
+        {
+            if (_truncated || _evaluations >= _budget)
+                break;
+
+            var decisions = new List<PriorityDecision>();
+            var recorded = new List<PriorityDevReading>(_dev.Count);
+            var roundStats = PriorityReplayStats.Empty;
+            foreach (var replica in _dev)
+            {
+                var reading = _evaluator.Replay(replica, table, decisions, out var stats);
+                roundStats += stats;
+                recorded.Add(new PriorityDevReading(replica, reading));
+            }
+
+            _evaluations += _dev.Count;
+            learningStats = roundStats;
+            gcdDecisions = decisions.Count(decision => decision.IsGcd);
+            apexOffered = decisions.Count(decision => decision.IsGcd && decision.Candidates.Contains(ApexArrowActionId));
+
+            // 记录是透传的，读数必须与"不记录时"逐位相同；不同就说明装饰器改变了决策，后面每个 Δ 都不能信。
+            for (var index = 0; index < _dev.Count; index++)
+            {
+                if (recorded[index].Reading.PolicyExpectedDamage != current[index].Reading.PolicyExpectedDamage)
+                {
+                    throw new InvalidOperationException(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"the recording decorator changed {recorded[index].Copy}: "
+                        + $"{current[index].Reading.PolicyExpectedDamage:0.###} -> {recorded[index].Reading.PolicyExpectedDamage:0.###}."));
+                }
+            }
+
+            current = recorded;
+
+            var before = current.Select(row => row.Reading.PolicyExpectedDamage).ToArray();
+            var beforeHashes = current.Select(row => row.Reading.DecisionHash).ToArray();
+            var hot = HotGroups(decisions);
+            var window = hot.Skip(cursor).Take(_hot).ToList();
+            cursor += window.Count;
+            if (window.Count == 0)
+                break;
+
+            var proposals = 0;
+            var accepted = 0;
+            var rejected = 0;
+
+            foreach (var group in window)
+            {
+                foreach (var promoted in group.Promotions)
+                {
+                    if (_evaluations + _dev.Count > _budget)
+                    {
+                        _truncated = true;
+                        break;
+                    }
+
+                    table.TryGet(group.Bucket, group.IsGcd, out var existing);
+                    var laneBefore = new List<uint>();
+                    if (existing.Count > 0)
+                        laneBefore.AddRange(existing);
+                    else if (group.SelectedActionId != 0)
+                        laneBefore.Add(group.SelectedActionId);
+
+                    var currentLeader = group.SelectedActionId;
+                    if (laneBefore.Count > 0 && laneBefore[0] == promoted)
+                        continue;
+
+                    var laneAfter = new List<uint> { promoted };
+                    laneAfter.AddRange(laneBefore.Where(actionId => actionId != promoted));
+                    if (laneAfter.Count == 1 && currentLeader != 0 && currentLeader != promoted)
+                        laneAfter.Add(currentLeader);
+
+                    var candidate = table.Clone();
+                    candidate.Set(group.Bucket, group.IsGcd, laneAfter);
+
+                    var candidateReadings = new List<PriorityDevReading>(_dev.Count);
+                    foreach (var replica in _dev)
+                        candidateReadings.Add(new PriorityDevReading(replica, Replay(replica, candidate)));
+
+                    var deltas = new double[_dev.Count];
+                    var percents = new double[_dev.Count];
+                    var changed = 0;
+                    for (var index = 0; index < _dev.Count; index++)
+                    {
+                        deltas[index] = candidateReadings[index].Reading.PolicyExpectedDamage - before[index];
+                        percents[index] = before[index] > 0 ? deltas[index] / before[index] : double.NaN;
+                        if (candidateReadings[index].Reading.DecisionHash != beforeHashes[index])
+                            changed++;
+                    }
+
+                    var acceptedThis = Judge(deltas, percents, changed, out var reason);
+                    proposals++;
+                    steps.Add(new PriorityTableStep(
+                        round,
+                        group.Bucket.Key,
+                        group.IsGcd,
+                        laneBefore,
+                        laneAfter,
+                        deltas,
+                        percents,
+                        changed,
+                        acceptedThis,
+                        reason));
+
+                    if (acceptedThis)
+                    {
+                        table = candidate;
+                        current = candidateReadings;
+                        before = current.Select(row => row.Reading.PolicyExpectedDamage).ToArray();
+                        beforeHashes = current.Select(row => row.Reading.DecisionHash).ToArray();
+                        accepted++;
+                    }
+                    else
+                    {
+                        rejected++;
+                    }
+                }
+
+                if (_truncated)
+                    break;
+            }
+
+            var roundSteps = steps.Where(step => step.Accepted && step.Round == round).ToList();
+            double? roundMedian = roundSteps.Count > 0 ? Median([.. roundSteps.Select(step => step.MedianPercent)]) : null;
+            double? roundMean = roundSteps.Count > 0 ? Median([.. roundSteps.Select(step => step.MeanPercent)]) : null;
+            rounds.Add(new PriorityTableRound(round, proposals, accepted, rejected, roundMedian, roundMean));
+            Log(
+                "round",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{round}  hot={window.Count}/{hot.Count} proposals={proposals} accepted={accepted} rejected={rejected} "
+                    + $"buckets={table.BucketCount} entries={table.EntryCount} used={_evaluations}/{_budget}"));
+
+            // 有过接受就把游标归零：表变了，之前被拒的桶可能重新值得试；一条都没接受就往下扫，
+            // 免得把同样的热点再试一遍、白烧预算。
+            if (accepted > 0)
+                cursor = 0;
+        }
+
+        return new PriorityTableSearchOutcome(
+            table,
+            steps,
+            rounds,
+            baseline,
+            startReadings,
+            [.. current],
+            _evaluations,
+            _budget,
+            _truncated,
+            learningStats,
+            gcdDecisions,
+            apexOffered);
+    }
+
+    // v2 判据：逐条 Δ ≥ 0，且三条的合并均值 > +0.10 %。理由、拒因与"决策有没有真的变"的测量见类型注释。
+    private static bool Judge(
+        IReadOnlyList<double> deltas,
+        IReadOnlyList<double> percents,
+        int changedCopies,
+        out string reason)
+    {
+        if (deltas.Any(delta => delta < 0d))
+        {
+            reason = "a dev copy loses expected damage";
+            return false;
+        }
+
+        // 决策逐位相同：这是一次"没改行为"的提议，不是"改了但没赚"——两者要分开报。
+        if (changedCopies == 0)
+        {
+            reason = "same decisions";
+            return false;
+        }
+
+        if (deltas.All(delta => delta == 0d))
+        {
+            reason = "decisions changed, expected damage flat";
+            return false;
+        }
+
+        var mean = percents.Average();
+        if (!(mean > AcceptMeanGainPercent))
+        {
+            reason = "mean gain below +0.10 %";
+            return false;
+        }
+
+        reason = "accepted";
+        return true;
+    }
+
+    // 热点：(桶, 车道) 组合按出现次数降序、桶键序数、车道；每个组合给出候选里第 2/3 名。
+    // internal 是为了让测试钉住"同一份决策账 → 同一份提议次序"这条确定性。
+    internal static IReadOnlyList<PriorityHotGroup> HotGroups(IReadOnlyList<PriorityDecision> decisions)
+    {
+        var groups = new Dictionary<string, PriorityHotGroup>(StringComparer.Ordinal);
+        foreach (var decision in decisions)
+        {
+            var key = string.Create(
+                CultureInfo.InvariantCulture,
+                $"{decision.Bucket.Key}|{(decision.IsGcd ? "gcd" : "ogcd")}");
+            if (!groups.TryGetValue(key, out var group))
+            {
+                group = new PriorityHotGroup(decision.Bucket, decision.IsGcd, decision.SelectedActionId);
+                groups[key] = group;
+            }
+
+            group.Count++;
+            group.SelectedActionId = decision.SelectedActionId;
+            foreach (var actionId in decision.Candidates)
+            {
+                if (!group.Candidates.Contains(actionId))
+                    group.Candidates.Add(actionId);
+            }
+        }
+
+        foreach (var group in groups.Values)
+        {
+            // 只试"第 2/3 名提到第 1"：第 1 名已经是答案，第 4 名往后收益太小、也不在题目范围内。
+            for (var index = 1; index < group.Candidates.Count && index <= 2; index++)
+                group.Promotions.Add(group.Candidates[index]);
+        }
+
+        return
+        [
+            .. groups.Values
+                .Where(group => group.Promotions.Count > 0)
+                .OrderByDescending(group => group.Count)
+                .ThenBy(group => group.Bucket.Key, StringComparer.Ordinal)
+                .ThenBy(group => group.IsGcd)
+        ];
+    }
+
+    /// <summary>三条 dev 的 Δ中位（取排序后中间那一条，n=3 即第 2 条）。</summary>
+    public static double Median(IReadOnlyList<double> values)
+    {
+        if (values.Count == 0)
+            return double.NaN;
+
+        var sorted = values.OrderBy(value => value).ToArray();
+        return sorted[sorted.Length / 2];
+    }
+
+    private ScenarioReplicaReading Replay(
+        PriorityDevReplica replica,
+        PriorityTable? table,
+        List<PriorityDecision>? decisions = null)
+    {
+        _evaluations++;
+        return _evaluator.Replay(replica, table, decisions);
+    }
+
+    private static string Percent(double value) =>
+        double.IsNaN(value) ? "n/a" : string.Create(CultureInfo.InvariantCulture, $"{value:+0.0000%;-0.0000%;0.0000%}");
+
+    private void Log(string stage, string detail) =>
+        _log(string.Create(CultureInfo.InvariantCulture, $"table {stage} {detail}"));
+
+    // 一个热点组合的可变累加器。
+    internal sealed class PriorityHotGroup(PriorityBucket bucket, bool isGcd, uint selectedActionId)
+    {
+        public PriorityBucket Bucket { get; } = bucket;
+
+        public bool IsGcd { get; } = isGcd;
+
+        public int Count { get; set; }
+
+        public uint SelectedActionId { get; set; } = selectedActionId;
+
+        public List<uint> Candidates { get; } = [];
+
+        public List<uint> Promotions { get; } = [];
+    }
+}

@@ -37,6 +37,14 @@ internal static class Program
         if (mode == "eval" && args.Length > 1 && args[1].Equals("scenario", StringComparison.OrdinalIgnoreCase))
             return Scenario.ScenarioEvalCommand.Run(args);
 
+        // `search table`：用配对重放当裁判学「状态桶 → 动作优先级」表（只写表与报告，不进生产策略）。
+        if (string.Equals(mode, "search", StringComparison.Ordinal)
+            && args.Length > 1
+            && args[1].Equals("table", StringComparison.OrdinalIgnoreCase))
+        {
+            return Analysis.PriorityTableCommand.Run(args);
+        }
+
         // `search run`：自己和自己比的自主探索，参数面同样不在 CliOptions 里。
         if (string.Equals(mode, "search", StringComparison.Ordinal))
             return Search.SearchCommand.Run(args);
@@ -231,6 +239,15 @@ internal static class Program
                         [--landscape=auto|free|<boss-id>] [--beam=32] [--epoch-ms=0] [--step-ms=0]
                         [--horizon=8] [--rollout-beam=16] [--out=artifacts/analysis/priority-model.md]
                         单副本前瞻模型（期望伤害）+ beam 求解 + 每 GCD 重解回放对拍（只读，不动生产策略）。
+              search table [--dev=reference-101:1,reference:1,reference-102:1] [--budget=300]
+                        [--max-rounds=6] [--hot=12] [--sets=reference,reference-101,reference-102]
+                        [--copies=20] [--landscape=auto|free|<boss-id>] [--constraint-profile=all]
+                        [--threads=8] [--window=<ms>] [--step-ms=0]
+                        [--table=artifacts/analysis/priority-table.json] [--resume]
+                        [--out=artifacts/analysis/priority-table.md] [--run=<label>]
+                        [--hard-set=artifacts/self-play/default/hard-set.json]
+                        用配对重放的期望伤害当裁判，坐标上升学「状态桶 → 动作优先级」表，再跑三轴 20 副本与 G1–G4。
+                        判据 v2：三条 dev 逐条 Δ ≥ 0 且合并均值 > +0.10 % 才接受一条交换；`--table` 同时是 `--resume` 的读入位置。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]

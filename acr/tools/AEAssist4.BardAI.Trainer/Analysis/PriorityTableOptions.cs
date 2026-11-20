@@ -1,0 +1,266 @@
+using System.Globalization;
+
+using AEAssist.ACR.BardAI.Decision;
+
+namespace AEAssist4.BardAI.Trainer.Analysis;
+
+/// <summary>
+/// `search table` 的参数面：用哪几条 dev 副本、多少预算、报告与表落在哪。
+///
+/// <para>
+/// 默认值就是 m00001 给的验收口径：dev 三条各取第 1 条、预算 300 次重放、三条轴各 20 副本验证。
+/// 这些默认值不是调参旋钮——它们决定"同一张表"能不能被第二个人复现，所以都进报告头部。
+/// </para>
+/// <para>
+/// 注意 dev 里包含 `reference-102`：它在 <see cref="ScenarioConstants.HeldOutSet"/> 里登记为封存集，
+/// 但 S3 的协议（m00001）明确要求把三条轴都当 dev 与验收轴。报告必须把这件事写清楚：
+/// 这张表在 `reference-102` 上的读数是**样本内**的，不能再当"封存集证据"用。
+/// </para>
+/// </summary>
+internal sealed class PriorityTableOptions
+{
+    /// <summary>默认报告落盘位置。</summary>
+    public const string DefaultOutputPath = "artifacts/analysis/priority-table.md";
+
+    /// <summary>
+    /// 默认表落盘位置。落在 `artifacts/` 而不是 `acr/config/`：研究命令默认不往配置树里写东西，
+    /// 只有显式给 `--table=acr/config/priority-table.json` 时才往那边落（提案才需要进配置树）。
+    /// </summary>
+    public const string DefaultTablePath = "artifacts/analysis/priority-table.json";
+
+    /// <summary>默认 hard set（G4）；文件不存在就报 skipped。</summary>
+    public const string DefaultHardSetPath = "artifacts/self-play/default/hard-set.json";
+
+    /// <summary>默认 dev 三条（集名:rank）。</summary>
+    public const string DefaultDev = "reference-101:1,reference:1,reference-102:1";
+
+    /// <summary>默认三轴集名。</summary>
+    public const string DefaultSets = "reference,reference-101,reference-102";
+
+    /// <summary>dev 副本的原始写法（进报告头部，便于复核）。</summary>
+    public string Dev { get; set; } = DefaultDev;
+
+    /// <summary>解析后的 dev 副本。</summary>
+    public IReadOnlyList<PriorityDevCopy> DevCopies { get; set; } = ParseDev(DefaultDev);
+
+    /// <summary>预算：计 <see cref="ScenarioRunner"/> 的单次重放（两侧各算一次）。</summary>
+    public int Budget { get; set; } = 300;
+
+    /// <summary>坐标上升最多几轮（默认给到预算先耗尽的轮数，让 300 次重放真的被用满）。</summary>
+    public int MaxRounds { get; set; } = 6;
+
+    /// <summary>每轮最多试几个热点 (桶, 车道)。</summary>
+    public int Hot { get; set; } = 12;
+
+    /// <summary>验收每集取前几个副本。</summary>
+    public int Copies { get; set; } = 20;
+
+    /// <summary>验收三轴集名（逗号分隔）。</summary>
+    public string Sets { get; set; } = DefaultSets;
+
+    /// <summary>轴选择：自由轴 `free` / 自动 `auto` / 具体 bossId。</summary>
+    public string Landscape { get; set; } = "auto";
+
+    /// <summary>约束档。</summary>
+    public BardConstraintProfile Profile { get; set; } = BardConstraintProfile.Default;
+
+    /// <summary>验收时的副本间并行度（学习期固定串行，保证记录顺序确定）。</summary>
+    public int Threads { get; set; } = 8;
+
+    /// <summary>窗口（毫秒）；0 = 整场。</summary>
+    public long WindowMs { get; set; }
+
+    /// <summary>世界推进步长（毫秒）；0 = 生产口径。</summary>
+    public int StepMs { get; set; }
+
+    /// <summary>表落盘位置（同时是 `--resume` 的读取位置）。</summary>
+    public string TablePath { get; set; } = DefaultTablePath;
+
+    /// <summary>
+    /// 从 <see cref="TablePath"/> 已有的表接着爬（坐标上升可跨进程累积）。
+    /// 表不存在 = 空表起步；基线永远还是"空表 = 贪心"，报告里的 dev Δ 不受影响。
+    /// </summary>
+    public bool Resume { get; set; }
+
+    /// <summary>报告头部的运行标签（`--run=`），用来区分同一套参数的多次正本重跑。</summary>
+    public string Run { get; set; } = "priority-table-v2";
+
+    /// <summary>报告落盘位置。</summary>
+    public string OutputPath { get; set; } = DefaultOutputPath;
+
+    /// <summary>hard set 路径（不存在 = G4 skipped）。</summary>
+    public string HardSetPath { get; set; } = DefaultHardSetPath;
+
+    /// <summary>解析命令行（args[0] = `search`，args[1] = `table`）。</summary>
+    /// <param name="args">完整命令行。</param>
+    public static PriorityTableOptions Parse(string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        var options = new PriorityTableOptions();
+        for (var index = 2; index < args.Length; index++)
+        {
+            var argument = args[index];
+            if (!argument.StartsWith("--", StringComparison.Ordinal))
+                throw new ArgumentException($"unexpected argument '{argument}'.");
+
+            var separator = argument.IndexOf('=');
+            var key = separator < 0 ? argument[2..] : argument[2..separator];
+            var inline = separator < 0 ? null : argument[(separator + 1)..];
+            switch (key)
+            {
+                case "dev":
+                    options.Dev = Value(args, ref index, key, inline);
+                    options.DevCopies = ParseDev(options.Dev);
+                    break;
+                case "budget":
+                    options.Budget = Positive(Value(args, ref index, key, inline), key);
+                    break;
+                case "max-rounds":
+                    options.MaxRounds = Positive(Value(args, ref index, key, inline), key);
+                    break;
+                case "hot":
+                    options.Hot = Positive(Value(args, ref index, key, inline), key);
+                    break;
+                case "copies":
+                    options.Copies = Positive(Value(args, ref index, key, inline), key);
+                    break;
+                case "sets":
+                    options.Sets = Value(args, ref index, key, inline);
+                    break;
+                case "landscape":
+                    options.Landscape = Value(args, ref index, key, inline);
+                    break;
+                case "constraint-profile":
+                    var profileText = Value(args, ref index, key, inline);
+                    if (!BardConstraintProfile.TryParse(profileText, out var profile))
+                        throw new ArgumentException($"--constraint-profile '{profileText}' is not a known profile.");
+                    options.Profile = profile;
+                    break;
+                case "threads":
+                    options.Threads = Positive(Value(args, ref index, key, inline), key);
+                    break;
+                case "window":
+                    options.WindowMs = NonNegative64(Value(args, ref index, key, inline), key);
+                    break;
+                case "step-ms":
+                    options.StepMs = NonNegative(Value(args, ref index, key, inline), key);
+                    break;
+                case "table":
+                    options.TablePath = Value(args, ref index, key, inline);
+                    break;
+                case "resume":
+                    options.Resume = inline is null || bool.Parse(inline);
+                    break;
+                case "run":
+                    options.Run = Value(args, ref index, key, inline);
+                    break;
+                case "out":
+                case "md":
+                    options.OutputPath = Value(args, ref index, key, inline);
+                    break;
+                case "hard-set":
+                    options.HardSetPath = Value(args, ref index, key, inline);
+                    break;
+                default:
+                    throw new ArgumentException($"Unknown option '--{key}'.");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(options.Landscape))
+            throw new ArgumentException("--landscape must not be empty.");
+        if (string.IsNullOrWhiteSpace(options.TablePath))
+            throw new ArgumentException("--table must not be empty.");
+        if (string.IsNullOrWhiteSpace(options.OutputPath))
+            throw new ArgumentException("--out must not be empty.");
+        if (string.IsNullOrWhiteSpace(options.Run))
+            throw new ArgumentException("--run must not be empty.");
+        if (Split(options.Sets).Count == 0)
+            throw new ArgumentException("--sets must name at least one set.");
+        return options;
+    }
+
+    /// <summary>把 `--sets` 拆成集名列表（去空、保序）。</summary>
+    public IReadOnlyList<string> SetNames() => Split(Sets);
+
+    /// <summary>只留非 0 的窗口与步长，交给重放。</summary>
+    public long? WindowOrNull => WindowMs > 0 ? WindowMs : null;
+
+    /// <summary>只留非 0 的步长。</summary>
+    public int? StepOrNull => StepMs > 0 ? StepMs : null;
+
+    /// <summary>dev 写法的解析：`set:rank`，逗号分隔；同一 (set, rank) 只能出现一次。</summary>
+    public static IReadOnlyList<PriorityDevCopy> ParseDev(string text)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+
+        var copies = new List<PriorityDevCopy>();
+        foreach (var part in text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var separator = part.IndexOf(':');
+            if (separator <= 0 || separator == part.Length - 1)
+                throw new ArgumentException($"--dev entry '{part}' is not 'set:rank'.");
+
+            var set = part[..separator].Trim();
+            var rankText = part[(separator + 1)..].Trim();
+            if (!int.TryParse(rankText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rank) || rank < 1)
+                throw new ArgumentException($"--dev entry '{part}' needs a positive rank.");
+
+            var copy = new PriorityDevCopy(set, rank);
+            if (copies.Contains(copy))
+                throw new ArgumentException($"--dev repeats '{copy}'.");
+            copies.Add(copy);
+        }
+
+        if (copies.Count == 0)
+            throw new ArgumentException("--dev must name at least one copy.");
+        return copies;
+    }
+
+    private static IReadOnlyList<string> Split(string text)
+    {
+        var names = new List<string>();
+        foreach (var part in text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!names.Contains(part, StringComparer.Ordinal))
+                names.Add(part);
+        }
+
+        return names;
+    }
+
+    private static string Value(string[] args, ref int index, string key, string? inline)
+    {
+        if (inline is not null)
+        {
+            if (inline.Length == 0)
+                throw new ArgumentException($"--{key} expects a value.");
+            return inline;
+        }
+
+        if (index + 1 >= args.Length)
+            throw new ArgumentException($"--{key} requires a value.");
+        return args[++index];
+    }
+
+    private static int Positive(string value, string key)
+    {
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 1)
+            throw new ArgumentException($"--{key} must be a positive integer, got '{value}'.");
+        return parsed;
+    }
+
+    private static int NonNegative(string value, string key)
+    {
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 0)
+            throw new ArgumentException($"--{key} must be a non-negative integer, got '{value}'.");
+        return parsed;
+    }
+
+    private static long NonNegative64(string value, string key)
+    {
+        if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 0)
+            throw new ArgumentException($"--{key} must be a non-negative integer, got '{value}'.");
+        return parsed;
+    }
+}
