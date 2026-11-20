@@ -55,7 +55,7 @@
 | 五条原则、指标定义与门槛 | [evaluation.md](evaluation.md) | `AGENTS.md`、本索引只给链接 |
 | KPI 的指标 id、公式、分母、采样时机与 JSON | [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) | [evaluation.md](evaluation.md) 只写人读定义 |
 | 相对门槛阈值 JSON（`R`、样本下限、bootstrap） | [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) | [evaluation.md](evaluation.md) 只写判定规则，`R` 由 `eval kpi-thresholds` 现取 |
-| 职业事实 JSON（动作 / 状态 / 量谱、`factsHash`） | `brd-facts-v1.md` | 代码对账见契约本身 |
+| 职业事实 JSON（动作 / 状态 / 量谱、`factsHash`） | [brd-facts-v1.md](../contracts/brd-facts-v1.md) | 代码对账见契约本身 |
 | 影子价格 JSON（五个系数、NNLS、`pricesHash`） | 无（当前执行面没有这条链） | — |
 | 续期价值 JSON（44 个特征、拟合值迭代、`utilityHash`） | 无（当前执行面没有这条链） | — |
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |

@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 
 namespace AEAssist4.Simulation;
 
@@ -110,10 +111,10 @@ public sealed partial class SimulatedCombatWorld
     // 不是 `RemainingMs / 3000`。与 `AdvanceStatuses` 同口径：正好落在到期边界的那一跳算（`remaining < offset` 才跳过）。
     private int DotTicksLeft(long remainingMs)
     {
-        var toFirstTick = DotTickIntervalMs - _dotTickPhaseMs;
+        var toFirstTick = _dotTickIntervalMs - _dotTickPhaseMs;
         if (remainingMs < toFirstTick)
             return 0;
-        return (int)((remainingMs - toFirstTick) / DotTickIntervalMs) + 1;
+        return (int)((remainingMs - toFirstTick) / _dotTickIntervalMs) + 1;
     }
 
     /// <summary>
@@ -211,7 +212,7 @@ public sealed partial class SimulatedCombatWorld
             var linear = _linearPotencyScalings[linearIndex];
             if (linear.ActionId != spec.ActionId)
                 continue;
-            if (SimulatedGaugeRegistry.TryReadField(gauge, linear.Field.Id, out var fieldValue)
+            if (TryReadGaugeFieldOf(gauge, linear.Field.Id, out var fieldValue)
                 && fieldValue >= linear.FieldBase)
                 return linear.PotencyAtBase + linear.PotencyPerPoint * (fieldValue - linear.FieldBase);
             break;

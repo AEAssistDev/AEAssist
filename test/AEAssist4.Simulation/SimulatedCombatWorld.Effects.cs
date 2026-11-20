@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 // Contracts 里也有一个同名枚举，这里要的是 MemApi 的那个（与 BardScenarioController 的别名口径一致）。
@@ -36,7 +37,7 @@ public sealed partial class SimulatedCombatWorld
             SimulatedConditionKind.OwnsStatus => OwnsStatus(condition.StatusId),
             SimulatedConditionKind.LacksStatus => !OwnsStatus(condition.StatusId),
             SimulatedConditionKind.OwnsStatusOrGaugeAtLeast => OwnsStatus(condition.StatusId)
-                || SimulatedGaugeRegistry.TryReadField(gauge, condition.Field.Id, out var resource) && resource >= condition.Value,
+                || TryReadGaugeFieldOf(gauge, condition.Field.Id, out var resource) && resource >= condition.Value,
             // 二选一：两条里任意一条在身即可（"鹰眼或纷乱箭"）。两条都按 `OwnsStatus` 的同一份判据
             //（施加者必须是自己），不是另写一种"身上有"。
             SimulatedConditionKind.OwnsAnyStatus =>
@@ -47,11 +48,11 @@ public sealed partial class SimulatedCombatWorld
             // 阈值 `Value` 是 int，字段读数也是 int（模型负责把 byte/long 安全地送过来）——
             // 比较不经过任何窄化，所以不会出现"超出 int 范围的读数被读成负数"那种判反。
             SimulatedConditionKind.GaugeAtLeast =>
-                SimulatedGaugeRegistry.TryReadField(gauge, condition.Field.Id, out var atLeast) && atLeast >= condition.Value,
+                TryReadGaugeFieldOf(gauge, condition.Field.Id, out var atLeast) && atLeast >= condition.Value,
             SimulatedConditionKind.GaugeEquals =>
-                SimulatedGaugeRegistry.TryReadField(gauge, condition.Field.Id, out var equal) && equal == condition.Value,
+                TryReadGaugeFieldOf(gauge, condition.Field.Id, out var equal) && equal == condition.Value,
             SimulatedConditionKind.GaugeNotEquals =>
-                SimulatedGaugeRegistry.TryReadField(gauge, condition.Field.Id, out var notEqual) && notEqual != condition.Value,
+                TryReadGaugeFieldOf(gauge, condition.Field.Id, out var notEqual) && notEqual != condition.Value,
             _ => false,
         };
 
@@ -121,11 +122,8 @@ public sealed partial class SimulatedCombatWorld
         SimulatedConditionKind.LacksStatus => $"身上没有状态 {condition.StatusId}",
         SimulatedConditionKind.OwnsStatusOrGaugeAtLeast => $"身上有状态 {condition.StatusId} 或量谱 {condition.Field.Name} 不低于 {condition.Value}",
         SimulatedConditionKind.GaugeAtLeast => $"量谱 {condition.Field.Name} 不低于 {condition.Value}",
-        // 活动歌那个字段的取值域就是 `BardSong`，报枚举名比报数字可读（"活动歌是 WanderersMinuet"
-        // 比"活动歌等于 3"更像一句话）。这不是世界认识诗人：取值域由字段的身份决定，
-        // 别的职业的字段照这个形状给它自己的取值域加一条格式化即可。
-        SimulatedConditionKind.GaugeEquals when condition.Field.Id == SimulatedGaugeFieldId.ActiveSong =>
-            $"活动歌是 {(BardSong)condition.Value}",
+        // 不在这里强转任何职业枚举：字段名取 `SimulatedGaugeField.Name`（"活动歌""灵魂之声"…），
+        // 数值就是载荷里的整数。职业侧想在日志里看到枚举名，由它自己的格式化负责。
         SimulatedConditionKind.GaugeEquals => $"量谱 {condition.Field.Name} 等于 {condition.Value}",
         SimulatedConditionKind.GaugeNotEquals => $"量谱 {condition.Field.Name} 不等于 {condition.Value}",
         _ => condition.Kind.ToString(),
@@ -277,7 +275,7 @@ public sealed partial class SimulatedCombatWorld
     {
         if (status.StacksFromGauge.Id == SimulatedGaugeFieldId.None)
             return status;
-        var stacks = SimulatedGaugeRegistry.TryReadField(gauge, status.StacksFromGauge.Id, out var value)
+        var stacks = TryReadGaugeFieldOf(gauge, status.StacksFromGauge.Id, out var value)
             ? Math.Clamp(value, 1, byte.MaxValue)
             : 1;
         return status with { Stacks = (byte)stacks };

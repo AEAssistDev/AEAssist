@@ -1,0 +1,60 @@
+# 任务：副本轴 / 应对轴分离
+
+> 每项都写清"做完的标志"。判据口径见 `acr/docs/ai-acr/tuning.md`（配对 Δ + 符号检验，无固定 0.3 % 线）。
+
+## R1 应对轴契约（不碰运行时）
+
+- [x] R1.1 `src/AEAssist4.CombatRoutine.Contracts/Timeline/BardResponse.cs`：`sealed class BardResponse` + 值类型 `BardResponseWindow`、`BardResponseSongStep`、`BardResponseBurstHeadStep`、`BardResponseApexHold`、`BardResponseDotBlackout`、`BardResponseParameters`、`BardResponseSolver`，全部只读属性，构造时复制列表。（提交 `e77cd65c`）
+- [x] R1.2 `BardResponseReader`：严格解析 JSON；`schemaVersion != 1` 报错、未知字段报错、窗口越界/重叠/乱序报错、`scheduleHash` 必填、歌名闭集。（`BardResponseReader.cs`）
+- [x] R1.3 `BardResponseHash.Of(TimelineSchedule)`：规范化文本 + SHA-256 前 8 字节（16 字符十六进制）。**只覆盖 `schedule` 段、不含副本 id**——运行时拿到的快照里没有 id，内容相同就该用同一份应对轴，id 只做文件索引。
+- [x] R1.4 测试：`test/AEAssist4.CombatRoutine.Tests/Contracts/BardResponseTests.cs` 七条（好文件解析、未知字段、版本错、窗口重叠、窗口越界、缺哈希、哈希随内容变）；契约面基线 `ContractsSurface.txt` 已重生成（+104 行，纯加法）。
+- [x] **做完标志**：`BardResponseTests` 7/7、`ContractsSurface` 3/3 全绿；`SchedulePlan` 一行未改。
+
+## R2 运行时接线（行为逐位不变）
+
+- [x] R2.1 `acr/src/AEAssist.ACR.BardAI/Policy/BardResponseStore.cs`：按**副本轴内容哈希**索引（不是 id），`TryResolve(TimelineSchedule?, out BardResponse?, out BardResponseMiss)`；`BardResponseMiss` = `None / NoSchedule / NoResponse / HashMismatch / Duplicate`；`FromDirectory` 读 `*.json`，坏文件不抛、记进 `errors`（一份写坏的应对轴不该让包起不来）。
+- [x] R2.1b `acr/src/AEAssist.ACR.BardAI/Policy/BardResponseMapper.cs`：kebab 动作名闭集 → `SchedulePlan` + `BardPolicyParameters`；任一项翻译不了就整份失败（半份应对轴会让歌轴与窗头错位）。不翻译爆发窗口（窗口是 `BardTimeline` 的输入，留给 R5）。
+- [x] R2.1c 测试 `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/BardResponseStoreTests.cs` 六条：按内容命中/改一个窗口即 `HashMismatch`、`NoSchedule`/`NoResponse` 各自原因、同哈希两份互相作废、**应对轴翻出来的排班与 `SchedulePlan.Default` 逐项相同**、未知动作名整份失败、目录加载跳过坏文件并记账。
+- [ ] R2.2 `BardAiRotationEntry.RefreshTimeline` 走 store：命中则 `policy.ReplaceSchedule(...)`，未命中保持出厂；`NoResponse` 信息级、`HashMismatch` 警告级，各只打一次。**阻塞点**：生产侧应对轴目录还没有权威来源（包内路径约定未定），且 R5 之前窗口仍在副本轴上，此时接线只会让"排班来自文件、窗口来自时间轴"两份来源并存。
+- [ ] R2.3 训练器 `RoutineHost` / `ScenarioConstants` 的 `SchedulePlan` 来源改成同一个 store 接口，缺省 `Default`；这是 R3/R4 求解与验证要用的一条路径，先于 R2.2 做。
+- [ ] R2.5 行为不变核验：接入空 store 后三轴 `eval scenario` 与 `artifacts/reports/scenario/after-p21.json` 逐位相同。
+- [ ] **做完标志**：R2.5 逐位相同 + `HashMismatch` 有一条端到端测试。
+
+## R3 求解器：窗口落位
+
+- [x] R3.1 `acr/tools/AEAssist4.BardAI.Trainer/Solver/WindowPlacer.cs` + `ResponseSolveCommand.cs`：5 s 级偏移 × 若干周期候选，硬约束"整窗落在可打段内、不越过战斗时长、相邻窗不重叠"（`WindowPlacer.IsAttackable` 判四类不可打窗口）。第一条候选恒为轴的原有落位，于是"冠军至少不能比原轴差"是结构性的。
+- [x] R3.2 评分走 `Search/AxisEvaluator.cs`（同一份装配、两份轴、逐副本相减），**目标函数是我方威力** `ΔPolicyPotency`——窗位一挪参考侧威力本来就会变，拿 Ratio 当目标等于让分母跟着候选动。预算与逐条读数写 `artifacts/search/response-<axis>.jsonl`。
+- [x] R3.3 `--party=default|follow` 的**现状**：只实现了 `default`。`follow` 需要一份**非周期**的支援窗口表（`SimulatedPartySpec` 现在是 `CycleMs + SupportStartMs + SupportDurationMs` 的周期模型），而给它加字段会改 `ProfileFingerprint` 的九字段规范文本 → 全部 `profileHash` 变 → 所有已发布读数失去可比性。这属于换代（G3），不能顺手做。
+- [x] R3.4 测试：`acr/test/AEAssist4.CombatRoutine.Fidelity/WindowPlacerTests.cs` 六条（原样落位恒在首位、窗长沿用轴、跨不可打段整条作废、越过时长作废、预算封顶、空轴无候选）→ 6/6。
+- [x] **做完标志（部分）**：`solve response --axis=m1s --fit=reference-101 --select=reference-101 --copies=5 --budget=6 --shifts=0,5000,10000 --cycles=120000` 端到端跑通，逐条读数落在 `artifacts/search/response-m1s.jsonl`。
+- [ ] **R3.0（阻塞项，必须先解）**：`party-follow` 世界。当前世界的支援窗口是**固定周期** `[5 s, 25 s) every 120 s`（`SimulatedPartySpec.Default`），轴的 `burstWindows` 只影响诗人"知不知道窗在哪"，不影响队友给不给增伤。于是把窗挪开只会让我们与那条固定窗口错位——实测 `shift=+0`（周期改成 120 s 而轴是 122.1 s）配对中位 **−0.410%**、`shift=+5000` **−0.850%**，两条都判 reject，`champion=none`。这不是"窗位没得优化"，是"这个世界的窗位不是我们选的"。
+- [ ] **做完标志**：三个开发副本各跑一次，产出三份候选窗口表；报告里能读到"现状窗口 vs 解出的窗口"与配对 Δ。
+
+## R4 求解器：歌轴与窗头（复用 search）
+
+- [ ] R4.1 把 `SearchKnobs` 扩成可挂"应对轴字段"的形式：新增 `SongCutLeadFirst/Second/Third`（已有）、`BurstHeadOffset*`（已有）、`DotPhaseBlacklist` 开关、`ApexHold` 两门槛（已有）。
+- [ ] R4.2 `ChampionLoop` 接受外部给的起点（现状是 `SchedulePlan.Default`），起点评测结果写进日志第一行。
+- [ ] R4.3 `solve response` 串起 R3 + R4：窗口落位 → 坐标下降 → 写 `acr/config/responses/<id>.json`。
+- [ ] **做完标志**：三份应对轴文件进树；`--verify` 报告三轴读数；A3 判据（合计 ≥ 0 且无集成立地为负）给出明确判决，判不采纳就写进 `negative-results.md` 且不留文件。
+
+## R5 副本轴瘦身（schema 3）
+
+- [ ] R5.1 `TimelineSchedule` 删 `BurstWindows`；`TimelineScheduleReader` 支持 schema 3 并对 schema 2 给迁移提示、对"schema 3 里仍有 burstWindows"报错。
+- [ ] R5.2 `test/AEAssist4.Simulation/Schedules/*.json` 三份文件改成 schema 3（`burstWindows` 移到 `acr/config/responses/`）。
+- [ ] R5.3 `BardSongCycle.TryCycleFromBurstWindows` 的入参换成应对轴窗口；`BardTimeline.BurstAllowanceAt` 数据源同步。
+- [ ] R5.4 `acr/tools/AEAssist4.Timeline.Validator` 与 `docs/contracts/fight-schedule.md` 同步；`FflogsV2ScheduleDraft` 不再写 `burstWindows`。
+- [ ] R5.5 测试：`TimelineSchemaTests`（schema 2 报迁移、schema 3 通过、旧字段位置报错）+ `DocsNets` 文档网全绿。
+- [ ] **做完标志**：全仓 `dotnet build AEAssist4.sln` 与 `acr/AEAssist.ACR.sln` 0 警告 0 错误；三轴 `eval scenario` 仍与 `after-p21.json` 逐位相同（迁移不改行为）。
+
+## R6 验收与记录
+
+- [ ] R6.1 三集 20 副本配对：现状 vs 全新应对轴，逐集 Δ + 符号检验；结果写 `acr/docs/ai-acr/negative-results.md`（采纳或否都写）。
+- [ ] R6.2 `acr/docs/ai-acr/targets-and-timeline.md` 与 `acr/docs/ai-acr/README.md` 补"两份轴"的入口说明。
+- [ ] R6.3 封存集一次性验收（若还有未消费的封存集批次）；结论追加到 `artifacts/analysis/heldout-acceptance.md`。
+
+## 顺序与依赖
+
+```
+R1 ──▶ R2 ──▶ R3 ──▶ R4 ──▶ R5 ──▶ R6
+      （R2 后行为必须逐位不变，是后面所有判决的基线）
+```

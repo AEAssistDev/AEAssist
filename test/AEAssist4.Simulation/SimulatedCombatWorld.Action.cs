@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 // Contracts 里也有一个同名枚举，这里要的是 MemApi 的那个（与 BardScenarioController 的别名口径一致）。
@@ -40,11 +41,11 @@ public sealed partial class SimulatedCombatWorld
 
     // GCD 的两个读数就是 GCD 复唱组自己的读数（真实适配器也是这么读的：GetRecastTimeForGroup(57) 与
     // GetRecastGroupDetail(57)->Elapsed）。一组还没被碰过时报"_gcdDurationMs / 剩余 0"。
-    public float GetGCDDurationMs() => GroupRecast(SimulatedActionSpecs.GcdRecastGroup) is { } state
+    public float GetGCDDurationMs() => GroupRecast(_timing.GcdRecastGroup) is { } state
         ? state.PerChargeMs
         : _gcdDurationMs;
 
-    public float GetRemainingGCDMs() => GroupRecast(SimulatedActionSpecs.GcdRecastGroup) is { } state
+    public float GetRemainingGCDMs() => GroupRecast(_timing.GcdRecastGroup) is { } state
         ? MathF.Max(0f, state.ReadyInMs)
         : 0f;
 
@@ -64,7 +65,7 @@ public sealed partial class SimulatedCombatWorld
         if (!TryFindSpec(spellId, out var spec))
             return TimeSpan.Zero;
         if (spec.Kind == SimulatedActionKind.Gcd && !spec.UsesAdditionalGlobalCooldown
-            && GroupRecast(SimulatedActionSpecs.GcdRecastGroup) is { } state)
+            && GroupRecast(_timing.GcdRecastGroup) is { } state)
             return TimeSpan.FromMilliseconds(state.PerChargeMs);
         return TimeSpan.FromMilliseconds(PerChargeOf(spec));
     }

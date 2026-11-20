@@ -1,5 +1,6 @@
 using AEAssist.ACR.BardAI.Bard;
-using AEAssist4.CombatRoutine.JobFacts;
+using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 

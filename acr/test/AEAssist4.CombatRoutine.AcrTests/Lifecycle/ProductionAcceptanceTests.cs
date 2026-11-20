@@ -18,17 +18,18 @@ using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
+using AEAssist4.HostTestKit;
+using AEAssist4.JobPack;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
 // ProductionAcceptance相关测试。
 //
-// 与 `SimulatorBardScenarioTests` 同一个 collection：两者都碰进程级的 `CoreLogger` Dalamud 双写目标
-// ——本类有两条测试把它换成录制替身来断言日志原文，而那条无头 `--combat-run` 会经
-// `CoreEntry.Initialize` → `App.Initialize`（`App.cs:42`）把它换成自己的 `IPluginLog`。
-// 不同 collection 的测试类默认并行（本工程没有 `xunit.runner.json`），撞上就是假红
-// （录制器被换掉 → Warning 断言落空），正是要消灭的东西。同一个 collection 保证两者不并行。
-[Collection("CoreLogger Dalamud sink")]
+// 归 `CoreLoggerSinkCollection`：本类会经 `RotationManager` 的重载链装载职业包、替换进程级的
+// `CoreLogger` Dalamud 双写目标，两件事都会动进程静态。这个集合 `DisableParallelization = true`，
+// 与其余集合串行——并行时曾经把 `ProcScriptDerivationTests` 的重放读数带偏
+//（`JobPackRegistry` 在重放中途被换掉，5349 → 5343）。
+[Collection(CoreLoggerSinkCollection.Name)]
 public sealed class ProductionAcceptanceTests
 {
     // ACR 日志门面（`CombatRoutineHostAbilitiesFacade`）要求容器里必须有 `IClock`——限流的窗口靠它。
@@ -134,6 +135,29 @@ public sealed class ProductionAcceptanceTests
         fixture.Manager.Dispose();
         Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
         Assert.Equal(0, fixture.Manager.Snapshot.LoadedFolderCount);
+    }
+
+    // 单目录重载（UI 的"重载这一个包"按钮）也要重扫职业包：入口 dll 与 `<目录名>.jobpack.dll`
+    // 是两条装载链，只换入口不重扫包，就会留下"新入口 + 旧包"的错配，且入口 ALC 拿不到宿主
+    // 共享表里的那一份包。这里在 fixture 根下铺一个**只有包、没有入口**的目录：入口那一步
+    // 必然 Failed，但包链必须已经把这个职业登记进去。
+    [Fact]
+    public void ReloadingOneFolderAlsoRescansJobPacks()
+    {
+        using var fixture = new RotationManagerFixture();
+        var packDirectory = Path.Combine(fixture.Manager.AcrRootDirectory, "probe");
+        Directory.CreateDirectory(packDirectory);
+        File.Copy(typeof(TestJobPack).Assembly.Location, Path.Combine(packDirectory, "probe.jobpack.dll"));
+        Assert.Null(JobPackRegistry.For(JobId.Pugilist));
+
+        fixture.Manager.Reload("probe");
+
+        var pack = JobPackRegistry.For(JobId.Pugilist);
+        Assert.NotNull(pack);
+        Assert.Equal("test", pack.Id);
+        Assert.Contains(
+            fixture.Manager.Snapshot.Records,
+            record => record.FolderName == "probe" && record.State == RotationLoadState.Failed);
     }
 
     [Fact]

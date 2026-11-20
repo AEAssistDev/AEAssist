@@ -34,7 +34,7 @@
 | `BardOpenerGate` | `Decision/BardOpenerGate.cs` | 起手期望剩下的唯一落点：这一段喝不喝药 |
 | `BardSafetyPolicy` | `Decision/BardSafetyPolicy.cs` | 安全冗余改判（伶牙俐齿），在策略之后覆盖 |
 | `BardDefensiveRules` | `Decision/BardDefensiveRules.cs` | 防御类零威力 oGCD 的硬性触发（血量阈值，不训练） |
-| `BardJobFacts` | 同名（链接进包与模拟世界） | 唯一职业数据表（GCD / 歌 / DoT / 威力），与模拟世界同源 |
+| `BardJobFacts` | 职业包 `AEAssist4.JobPack.Bard` 的 `BardJobFacts.cs` | 唯一职业数据表（GCD / 歌 / DoT / 威力），世界与包同源 |
 | `BardDamageModel` / `BardDotValuation` | 同名 | 动作 → 伤害；DoT 跳数 / 快照 / 刷新 |
 | — | — | 没有可调参数集：收益算术是闭式的，选择规则由 `IPolicyProvider` 提供 |
 | `BardDiagnostics` | 同名 | 诊断；热路径一次 null 判断；`IBardOgcdCommitObserver` 是提交测量接缝 |

@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Diagnostics;
+using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Services;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
@@ -31,6 +32,13 @@ public sealed class DebugRpcEndToEndTests
     [Fact]
     public void TheRealContainerAnswersOverARealSocket()
     {
+        // `CoreLogger` 的级别开关只在 `Initialize` 之后才存在（生产里由 `App.Initialize` 装上）。
+        // 这个端到端测试不跑 `App`，所以要自己装一次：否则 `/loglevel` 在 Release 构建里是空操作，
+        // 而这条测试会依赖"同进程里别的用例先装过日志"这种顺序——独占集合把顺序改掉就会红。
+        var logDirectory = Path.Combine(Path.GetTempPath(), "ae4-rpc-e2e-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(logDirectory);
+        CoreLogger.Initialize(logDirectory);
+
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(new MockDalamudHost(new SimulatedCombatWorld()));
         ServiceRegistrar.Register(services);
@@ -87,6 +95,16 @@ public sealed class DebugRpcEndToEndTests
         finally
         {
             server.Stop();
+            CoreLogger.ResetMinimumLevel();
+            CoreLogger.Shutdown();
+            try
+            {
+                Directory.Delete(logDirectory, recursive: true);
+            }
+            catch (IOException)
+            {
+                // 异步 sink 可能还攥着文件句柄；临时目录留给系统清理即可，不影响断言。
+            }
         }
     }
 

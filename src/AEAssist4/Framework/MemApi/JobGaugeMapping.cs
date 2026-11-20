@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -8,6 +9,9 @@ namespace AEAssist4.Framework.MemApi;
 // 等 Dalamud 接口，在测试工程里构造不出来（本仓的 mock 层在 `ICombatFrameSnapshotSource` 那一层）。
 // 而"按职业分发"恰好是这块里唯一带分支的逻辑，做成只依赖两个接口的静态纯函数之后，
 // 22 条路径就能用假 `IMemApiJobGauge` 全部走一遍。
+//
+// **职业包先回答**：注册了职业包的职业（诗人/机工）由包把 typed 量谱读成载荷；宿主不认这两个职业的量谱形状。
+// 剩下的 19 个分支留在宿主，因为它们的量谱类型是 ABI 的一部分，不需要包也能装。
 //
 // **一帧只装一个职业**：有量谱分区的职业各走一个分支，其余（基础职业、能工采集匠、青魔法师）返回 false。
 // 返回 false 时帧上的量谱缺失，但**帧照发**——量谱只是帧的一项事实，读不到不等于整帧不可信。
@@ -37,6 +41,11 @@ internal static class JobGaugeMapping
 
     private static bool TryBuildCore(JobId job, IMemApiJobGauge source, out JobGaugePayload payload)
     {
+        // 职业包先回答：诗人/机工的读数面归 ACR 目录里的包，宿主不再为它们保留量谱形状的知识。
+        // 没有注册包时这两个职业落到 default（返回 false），帧照发、量谱缺失。
+        if (JobPackRegistry.For(job) is { } pack && pack.Client.TryReadGauge(source, out payload))
+            return true;
+
         switch (job)
         {
             case JobId.Paladin:
@@ -68,12 +77,6 @@ internal static class JobGaugeMapping
                 return true;
             case JobId.Viper:
                 payload = new(JobGaugeKind.Viper, PayloadSchemaVersion, null) { Viper = source.Viper };
-                return true;
-            case JobId.Bard:
-                payload = new(JobGaugeKind.Bard, PayloadSchemaVersion, source.Bard);
-                return true;
-            case JobId.Machinist:
-                payload = new(JobGaugeKind.Machinist, PayloadSchemaVersion, null) { Machinist = source.Machinist };
                 return true;
             case JobId.Dancer:
                 payload = new(JobGaugeKind.Dancer, PayloadSchemaVersion, null) { Dancer = source.Dancer };

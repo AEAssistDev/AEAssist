@@ -117,6 +117,13 @@ public sealed class RotationManager : IDisposable
     public void ReloadAll()
     {
         Directory.CreateDirectory(AcrRootDirectory);
+        // 入口 dll 与包 dll 是两条装载链，且**包必须先就位**：入口 ALC 的 `Load` 靠
+        // `PackageAssemblyLoadContext` 的共享表复用宿主装的那一份包程序集（见
+        // `JobPackCatalog.RegisterFromDirectory`）。顺序反了，入口会在包目录里按路径再装一份、
+        // 锁住 dll，同进程出现两份事实表/量谱模型静态，本次热重载也拿不到新包字节。
+        // 包扫描失败只告警，不改变这一次重载的结果——`ReloadAll` 的语义是"入口全都换新"，
+        // 包缺席由帧侧降级承担。
+        AEAssist4.Framework.JobPackCatalog.Refresh(AcrRootDirectory, message => CoreLogger.Warning(message));
         ReloadAll(Directory.EnumerateDirectories(AcrRootDirectory));
     }
 
@@ -150,6 +157,11 @@ public sealed class RotationManager : IDisposable
     public void Reload(string folderName)
     {
         if (string.IsNullOrWhiteSpace(folderName)) return;
+        // 单目录重载同样走"入口 + 包"两条链：只换入口、不重扫包会留下"新入口 + 旧包"的错配；
+        // 而且入口 ALC 拿不到共享表里的那一份，就会在包目录里按路径再装一份并锁住 dll。
+        // 全根重扫（而不是只扫这个目录）是 `JobPackCatalog` 的既有语义：包按 `JobId` last-wins，
+        // 重扫其余目录只是重复登记同一份字节，不会丢包。
+        AEAssist4.Framework.JobPackCatalog.Refresh(AcrRootDirectory, message => CoreLogger.Warning(message));
         // 关旧之前先把身份记下来：ReloadFolder 第一段就会把 _currentRotation 清空。
         var preferred = _currentRotation?.Identity;
         var loaded = ReloadFolder(Path.Combine(AcrRootDirectory, folderName));
@@ -610,7 +622,9 @@ public sealed class RotationManager : IDisposable
 
     private const int MaxRecords = 200;
     private string ResolveSettingsDirectory(RotationIdentity identity) => Path.Combine(_pluginInterface.GetPluginConfigDirectory(), "CombatRoutine", "Settings", identity.PackageId.Value, identity.RotationId.Value);
-    private static string ResolveAcrRootDirectory(IDalamudPluginInterface pluginInterface) { var directory = pluginInterface.AssemblyLocation.Directory?.FullName ?? Path.GetDirectoryName(typeof(RotationManager).Assembly.Location) ?? AppContext.BaseDirectory; return Path.Combine(Directory.GetParent(directory)?.Parent?.FullName ?? directory, "ACR"); }
+    // 宿主启动时的职业包目录与 `RotationManager` 的 ACR 根同一口径：插件目录往上一级再上一级下的 `ACR`。
+    // 公开它是为了让 Core 的启动链（`CoreEntry`）能装载 `*.jobpack.dll`；装载口径本身没有第二个版本。
+    public static string ResolveAcrRootDirectory(IDalamudPluginInterface pluginInterface) { var directory = pluginInterface.AssemblyLocation.Directory?.FullName ?? Path.GetDirectoryName(typeof(RotationManager).Assembly.Location) ?? AppContext.BaseDirectory; return Path.Combine(Directory.GetParent(directory)?.Parent?.FullName ?? directory, "ACR"); }
     // 内部结构：候选包校验失败的异常载体。
     private sealed class CandidateException(PackageResultReason reason) : Exception { public PackageResultReason Reason { get; } = reason; }
     // 内部结构：一个已加载包会话（assembly 路径 + rotations）。

@@ -7,6 +7,8 @@
 ## 目录
 
 - 直属 `FidelityProfile.cs` — 职业事实：DoT 状态、自动攻击 id、认证 buff 集合。
+- `JobPacks.cs` — 运行期把诗人/机工职业包注册进 `JobPackRegistry`（训练库本身仍不认职业 id）。
+- `Profiles/` — 机制 profile 契约与哈希（`MechanicsProfileManifest` / `MechanicsProfileHash`，从 `AEAssist4.Simulation` 迁入）。
 - `FidelityEvents.cs` — 日志事件与窗口记录（cast / DoT 窗口 / 跳 / 伤害 / 死亡 / buff 区间 / proc 归因）。
 - `FidelityReplayFacts.cs` — 重放共用口径：状态 guid 偏移、滞留队列原因。
 - `FidelityMeasurement.cs` — 日志与世界的事件级对齐（cast / DoT 窗口 / 全局跳 / buff 区间）。
@@ -23,7 +25,7 @@
 - `EpisodeSplit.cs` / `EpisodeTraceRecord.cs` / `EpisodeTraceWriter.cs` / `PairedStats.cs`：episode 分区、JSONL 轨迹记录与配对统计，只依赖 BCL。
 - `RepositoryRoot.cs`：从 `AppContext.BaseDirectory` 向上找 `AEAssist4.sln`，供随源码走的配置与语料定位。
 
-依赖 Core + Contracts + Simulation；**不引用任何 ACR 包**，也不引用 Simulator。
+依赖 Core + Contracts + Simulation；只引用职业包数据面（`AEAssist4.JobPack.*`，供 `JobPacks.RegisterAll` 转发），不引用任何生产者包（`AEAssist.ACR.*`），也不引用 Simulator。
 
 ### 新职业训练器需要自备
 

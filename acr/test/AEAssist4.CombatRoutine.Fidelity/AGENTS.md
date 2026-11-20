@@ -8,7 +8,7 @@
 
 - 直属 `DataBoundaryTests.cs`：两条边界断言——`AEAssist4.CombatRoutine.DataPipeline` 的程序集引用 ⊆ BCL 白名单；csproj 源码无 ProjectReference、`Compile Include` 只指向自己目录。另断言入口类型公开。
 - 直属 `CodegenVerifyTests.cs`：`Codegen --verify` 的空输入 → 0、生成物缺失/手改 → 1。
-- 直属 `FactsReconciliationTests.cs`：`GeneratedFacts` 与 `SimulatedActionSpecs.BardDefaults` 全字段对账、`BardJobFacts` 常量相等。
+- 直属 `FactsReconciliationTests.cs`：`GeneratedFacts` 与 `BardActionTable.BardDefaults` 全字段对账、`BardJobFacts` 常量相等。
 - 直属 `FactsDotClockTests.cs`：日志事实的 DoT 全局时钟证据。
 - 直属 `AxesConsensusTests.cs`：机器共识轴——可选中状态机、逐秒投票与低置信度、1 秒洞合并、人工轴 ±1000 ms 配对、两跑逐字节相同、`brd-axes-v1` 字段形状。
 - 直属 `PartyBuffsTests.cs`：队友 buff 相位——队友 / 自己 / 未知源归类、缺 `removebuff` 的战斗结束收口、nearest-rank 分位、两跑逐字节相同、`brd-party-buffs-v1` 字段形状。不读真实缓存，不重复轴测试。
@@ -36,10 +36,10 @@
 
 - `test/AEAssist4.Simulation`：重放的对象。
 - `tools/AEAssist4.CombatRoutine.DataPipeline`：被边界测试断言的那个程序集。
-- `tools/AEAssist4.JobFacts.Codegen`：只为在进程内调 `Program.Main(["--verify", ...])`；不是数据边界的一部分。
+- `acr/tools/AEAssist4.JobFacts.Codegen`：只为在进程内调 `Program.Main(["--verify", ...])`；不是数据边界的一部分。
 - `tools/AEAssist4.CombatRoutine.Training`：通用保真测量/对齐/认证实现；本工程只放诗人场景与断言。
 - `tools/AEAssist4.BardAI.Trainer`：诗人侧日志读取、重放与报告入口。
-- `src/AEAssist.ACR.BardAI`：诗人包的动作目录与调优先验；职业事实在宿主的 `AEAssist4.CombatRoutine.JobFacts`，世界与包共享同一份类型。
+- `src/AEAssist.ACR.BardAI`：诗人包的动作目录与调优先验；职业事实在 `src/AEAssist4.JobPack.Bard/`，世界与包共享同一份契约类型。
 
 ## 职业 id
 

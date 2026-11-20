@@ -2,13 +2,33 @@ using System.Numerics;
 using System.Reflection;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.HostTestKit;
+using AEAssist4.JobPack;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 职业量谱分发相关测试。
+//
+// 归 `JobPackRegistryCollection`：本类按职业遍历全部量谱种类，读数取决于进程级注册表里有谁；
+// 与 `JobPackCatalogTests`（会把 HostTestKit 里的 `GaugeBoundsJobPack` 注册到 Bard）并行就会赛跑。
+[Collection(JobPackRegistryCollection.Name)]
 public sealed class JobGaugeMappingTests
 {
+    // 诗人/机工的量谱由职业包回答，宿主不再为这两个职业保留分支。宿主测试不引用 `acr/`，
+    // 所以这里注册两个合成包，只把"有包 → 包回答"这条路由钉住；包实现本身在 ACR 侧的测试里。
+    private static readonly IJobPack BardPack = new SourceJobPack(
+        JobId.Bard, JobGaugeKind.Bard,
+        source => new(JobGaugeKind.Bard, JobGaugeMapping.PayloadSchemaVersion, source.Bard));
+    private static readonly IJobPack MachinistPack = new SourceJobPack(
+        JobId.Machinist, JobGaugeKind.Machinist,
+        source => new(JobGaugeKind.Machinist, JobGaugeMapping.PayloadSchemaVersion, null) { Machinist = source.Machinist });
+
+    static JobGaugeMappingTests()
+    {
+        JobPackRegistry.Register(BardPack);
+        JobPackRegistry.Register(MachinistPack);
+    }
     // JobGaugeKind 的成员名与 JobId 的成员名一一对应（青魔是个例外：它有种类名但没有分区）。
     // 用名字对上，是为了让"加了枚举成员忘了加槽位/忘了接分发"必然打挂下面几条测试。
     private static IEnumerable<(JobId Job, JobGaugeKind Kind)> CombatJobs()
@@ -30,7 +50,7 @@ public sealed class JobGaugeMappingTests
 
             // 源接口与载荷的属性同名，所以"装错源属性"能被这条抓住。
             var name = kind.ToString();
-            var expected = typeof(IMemApiJobGauge).GetProperty(name)!.GetValue(source);
+            var expected = typeof(IJobGaugeSource).GetProperty(name)!.GetValue(source);
             Assert.Equal(expected, typeof(JobGaugePayload).GetProperty(name)!.GetValue(payload));
             slotNames.Add(name);
         }
@@ -169,5 +189,38 @@ public sealed class JobGaugeMappingTests
         public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count) { count = 0; return true; }
         public int CopyEvents(long windowStartMs, long windowEndMs, Span<CombatEvent> destination, out EventLoss loss) { loss = new(EventLossKind.Complete, null); return 0; }
         public bool TryReadGauge(out JobGaugePayload value) => JobGaugeMapping.TryBuild(job, gauges, out value);
+    }
+
+    // 只回答量谱的合成包：世界侧借 `TestJobWorld`（空规则表），读数面按构造时给的读法回答。
+    // 它不是任何真实职业，只为把宿主侧"按 `JobPackRegistry` 路由"这条行为钉住。
+    private sealed class SourceJobPack(JobId job, JobGaugeKind kind, Func<IJobGaugeSource, JobGaugePayload> read) : IJobPack
+    {
+        public string Id => $"mapping-test-{job}";
+        public JobId Job => job;
+        public JobGaugeKind GaugeKind => kind;
+        public string FactsHash => string.Empty;
+        public IJobWorld World { get; } = new TestJobWorld();
+        public IJobClient Client { get; } = new SourceJobClient(read);
+    }
+
+    private sealed class SourceJobClient(Func<IJobGaugeSource, JobGaugePayload> read) : IJobClient
+    {
+        public bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload)
+        {
+            payload = read(source);
+            return true;
+        }
+
+        public IReadOnlyList<JobGaugeBound> GaugeBounds => [];
+
+        public IJobProbeTracker CreateProbeTracker() => new TestProbeTracker();
+
+        public bool TryReadTimelineField(in JobGaugePayload gauge, string field, out long value)
+        {
+            value = 0;
+            return false;
+        }
+
+        public IReadOnlyList<JobStatsDebugField> StatsDebugFields => [];
     }
 }

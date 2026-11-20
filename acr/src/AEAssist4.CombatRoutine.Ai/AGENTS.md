@@ -1,6 +1,6 @@
 # AEAssist4.CombatRoutine.Ai — 通用规划内核
 
-独立类库（`net10.0`）：战斗规划内核的唯一源。**归属 ACR 半边**（最终住在 `acr/src/`），随包发布；不引用 Contracts、Core、Dalamud 或 ImGui；唯一的引用是 AEAS 分析器（编译期）。职业事实已独立为宿主工程 `AEAssist4.CombatRoutine.JobFacts`，本工程不再含任何职业常量。
+独立类库（`net10.0`）：战斗规划内核的唯一源。**归属 ACR 半边**（最终住在 `acr/src/`），随包发布；不引用 Contracts、Core、Dalamud 或 ImGui；唯一的引用是 AEAS 分析器（编译期）。职业事实已独立到两个职业包（`AEAssist4.JobPack.Bard` / `AEAssist4.JobPack.Machinist`），本工程不再含任何职业常量。
 
 ## 目录
 
@@ -8,7 +8,7 @@
 
 ## 消费与装载
 
-- 宿主**不引用**本工程：Core 与 Simulation 只吃 `AEAssist4.CombatRoutine.JobFacts`。
+- 宿主**不引用**本工程：Core 与 Simulation 只吃 `AEAssist4.CombatRoutine.Contracts` 与 `AEAssist4.JobPack.Contracts`；职业内容在 ACR 侧的职业包里。
 - `src/AEAssist.ACR.BardAI` 以 `ProjectReference ... Private="false"` 引用：包目录只放 `BardAI.dll`（入口）与 `AEAssist4.CombatRoutine.Ai.dll`（本工程），不得把宿主 DLL 复制进包。程序集名不用短名 `Ai`——包入口是 `<文件夹>.dll`，短名会和名为 `Ai` 的包目录在大小写不敏感的文件系统上撞成同一个文件。
 - `PackageAssemblyLoadContext` 不再登记本程序集为宿主共享；`SharedAssemblyPrefixes` 的 `AEAssist4` 前缀会在宿主已加载同名 dll 时复用，否则从包目录侧解析。
 - ACR 侧测试、Fidelity、Trainer 直接引用本工程；不得再用 `<Compile Include>` 链接源码。

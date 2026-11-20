@@ -1,5 +1,8 @@
 using System.Globalization;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
+
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -261,7 +264,7 @@ public static class FidelityCertificationBuilder
     {
         if (actionId == FidelityLogData.AutoAttackActionId)
             return " (auto attack: the world does not model it)";
-        if (actionId == SimulatedActionSpecs.BardPotionStatusId)
+        if (actionId == BardActionTable.BardPotionStatusId)
             return " (item)";
         return " (not in the action table)";
     }
@@ -277,7 +280,7 @@ public static class FidelityCertificationBuilder
     private static SortedSet<uint> SelfAppliedStatusIds()
     {
         var ids = new SortedSet<uint>();
-        var specs = SimulatedActionSpecs.BardDefaults;
+        var specs = BardActionTable.BardDefaults;
         for (var specIndex = 0; specIndex < specs.Count; specIndex++)
         {
             if (specs[specIndex].AppliedStatuses is not { } statuses)

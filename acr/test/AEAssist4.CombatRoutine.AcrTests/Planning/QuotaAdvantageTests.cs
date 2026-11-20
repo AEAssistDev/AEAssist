@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using AEAssist.ACR.BardAI.Bard;
+using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
 using AEAssist.ACR.BardAI.Decision;
-using AEAssist4.CombatRoutine.JobFacts;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using Xunit;
 

@@ -7,6 +7,8 @@ using AEAssist4.BardAI.Trainer.Scenario;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
@@ -702,7 +704,7 @@ internal sealed class ApexSpikeExperiment
             }).ToList(),
             Copies = 1,
             ProfileId = TrainingWorld.Profile.Id,
-            ProfileHash = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults),
+            ProfileHash = MechanicsProfileHash.Compute(BardActionTable.BardDefaults),
             PrefixMs = _options.PrefixMs,
             AdvanceLimitMs = AdvanceLimit() ?? 0,
             PrefixDefinition = _options.PrefixMs > 0

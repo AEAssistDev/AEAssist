@@ -118,7 +118,45 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll search run `
 | 层 | 内容 | 状态 |
 |---|---|---|
 | L0 | 坐标下降 + 二阶扰动：旋钮逐个扫、可选的 (i, j) 组合复扫 | 坐标下降已落地（本文）；组合复扫未做 |
-| L1 | regret 驱动提案：`analyze deviation` 的逐点账聚成"哪个旋钮在哪个副本上抖"，只用来**提候选**，不直接接受 | 未做 |
+| L1 | regret 驱动提案：`analyze deviation` 的逐点账聚成"哪个旋钮在哪个副本上抖"，只用来**提候选**，不直接接受 | 已落地（`--regret=`，只排顺序） |
 | L2 | 副本专属离线求解（E2）：时间轴知识 → 骨干 + 随机残差，多旋钮联合 | 未做 |
+| 应对轴 | `solve response`：换**世界**而不是换装配，搜爆发窗落在哪（见下一节） | 骨架已落地，被 R3.0 阻塞 |
 
 L1 与 L2 都必须回到同一套闸门：拟合集显著 + 确认集不劣 + 账目可查。换提案器不换判据。
+
+## L1：regret 只排顺序
+
+`analyze deviation` 会把每个决策点"如果换成另一个候选，整场威力差多少"算出来。直觉上这该直接告诉搜索"该动哪个旋钮"——但这条路在本仓已经证伪过一次：逐点上界**不可加**（`dot-refresh` 单点 +2.35%、`burst-gcd` 单点 +2.24%，两条同时采纳反而 −0.94%）。所以 L1 只做一件事：
+
+```powershell
+search run --space=acr/config/search-space.json --generated-on=2026-11-19 --regret=artifacts/reports/analysis/m4-deviation.json
+```
+
+把报告里的逐点后悔值按**动作**归到"哪个旋钮能改它"，按证据强度（正点数 → 最大 Δ）排出一个尝试顺序，本轮坐标下降照这个顺序走。三条硬边界：
+
+| 边界 | 为什么 |
+|---|---|
+| 不否决旋钮：没被点到的照旧排在后面跑 | 报告只覆盖它抽到的那些决策点，没被点到不等于没收益 |
+| 不给候选值：值仍然来自 `search-space.json` | "这一格该换动作"推不出"这个门槛该改成 9000 还是 13000" |
+| 不参与判决：两道闸与 `--verify` 一点不改 | 提案器换来换去都不能换判据 |
+
+映射表（动作 id → 旋钮）在 `Search/RegretProposal.cs`：三首歌 → 三个切点，四个窗头 → 四个槽位，绝峰箭 → 两个门槛。其余动作（爆裂箭、辉煌箭、碎心箭、DoT 三连……）**没有旋钮**，它们在报告里被单独列成 `no-knob:`，意思很明确——那不是搜索能修的，要么改算术（像鹰眼顶掉那样进 `BardExpectedGain`），要么承认它是已知读数。
+
+## 换世界：`solve response`（应对轴求解）
+`search run` 换的是**装配**（歌轴切点、窗头槽位、两个容差），世界不动；`solve response` 换的是**世界**——爆发窗落在哪。两者的判据不能混：
+
+| | `search run` | `solve response` |
+|---|---|---|
+| 变量 | `SchedulePlan` / `BardPolicyParameters` | 轴文件的 `burstWindows` |
+| 拼法 | 用 `PolicyAssembly` 造候选装配 | 用 `AxisFileWriter` 把候选窗写进轴文件副本 |
+| 评估 | `PairedEvaluator`（同一世界、两份装配） | `AxisEvaluator`（同一装配、两份世界） |
+| 目标函数 | 逐副本 `ΔRatio` | 逐副本 `ΔPolicyPotency` |
+| 为什么 | 世界相同，分母相同 | 窗位一挪参考侧威力本来就变，Ratio 的分母跟着候选动 |
+
+**为什么目标换成威力**：objective-v2 的口径是"原始总威力"，而 `R` 是相对参考重放的比例。求应对轴时参考动作还在同一个世界里重放，支援窗一挪它的伤害也变——继续拿 `R` 当目标函数，等于让分母跟着候选走。
+
+**当前读数（2026-11-19，m1s 轴，5 副本/档）**：`shift=+0`（周期改成 120 s，轴原本 122.1 s）配对中位 **−0.410%**（2 正 3 负）、`shift=+5000` **−0.850%**（2 正 3 负），两条都被第一道闸拒，`champion=none`。
+
+**这不是"窗位没得优化"，是这个世界里窗位不由我们选**：队友给玩家的支援窗是**固定周期** `[5 s, 25 s)` every 120 s（`SimulatedPartySpec.Default`），轴的 `burstWindows` 只影响诗人"知不知道窗在哪"。所以把窗挪开只有一种后果——我们与那条固定窗口错位。要让"队友跟着我们的解法爆发"成立，需要一份**非周期**的支援窗口表；而给 `SimulatedPartySpec` 加字段会改 `ProfileFingerprint` 的九字段规范文本 → 全部 `profileHash` 变 → 所有已发布读数失去可比性。那是一次换代（G3），不是顺手改。
+
+在那之前，`solve response` 的用途只有一个且是诚实的：**验证现状窗位已经是对齐的**（候选一旦偏离就掉读数）。落地条件与后续步骤见 `openspec/changes/fight-and-response-axis/tasks.md` 的 R3.0。

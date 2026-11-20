@@ -154,6 +154,15 @@ public sealed record TimelineBardGaugeCondition(
     // 比较目标值。
     long Value) : TimelineCondition;
 
+/// <summary>职业量谱事实条件。`Field` 是不透明字段名，由当前量谱种类对应的职业包解释；载荷缺失或无对应包时是 Unknown。</summary>
+public sealed record TimelineJobGaugeCondition(
+    // 包装与量谱世界约定的字段名（与 `IJobWorld.TryReadGaugeField` 口径一致）。
+    string Field,
+    // 比较运算符。
+    TimelineCompareOperator Operator,
+    // 比较目标值。
+    long Value) : TimelineCondition;
+
 /// <summary>状态存在与剩余时间条件。</summary>
 public sealed record TimelineSourceStatusCondition(
     // 状态 id。

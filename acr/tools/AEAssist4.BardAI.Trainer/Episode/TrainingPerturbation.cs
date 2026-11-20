@@ -2,6 +2,8 @@ using System.Globalization;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -59,7 +61,7 @@ public readonly record struct TrainingPerturbation(
     /// 应用后的 GCD 复唱（毫秒）：训练跑道默认 2500ms 基准 + 本场余量。
     /// 世界只在 `SetGcdDurationMs` 上接收它；不扰动时这条路径根本不走。
     /// </summary>
-    public long GcdDurationMs => (long)SimulatedActionSpecs.GcdRecastMs + GcdSlackMs;
+    public long GcdDurationMs => (long)SimulatedActionTiming.GcdRecastMs + GcdSlackMs;
 
     /// <summary>
     /// 由 `(seed, 场景)` 派生五项偏移。`effectiveSchedule` 是这一场真正会装进世界的时间轴

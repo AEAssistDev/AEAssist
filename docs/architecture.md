@@ -15,7 +15,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 
 ## 工程组成
 
-宿主解决方案 `AEAssist4.sln` 含 12 个工程：`src/` 7 个、`test/` 5 个。ACR 半边是自己的解决方案 `acr/AEAssist.ACR.sln`（10 个工程），单仓形态下用 `ProjectReference` 引用宿主工程，抽仓时换成宿主编译产物，见 `acr/README.md`。
+宿主解决方案 `AEAssist4.sln` 含 12 个工程：`src/` 6 个、`tools/` 1 个、`test/` 5 个。ACR 半边是自己的解决方案 `acr/AEAssist.ACR.sln`（12 个工程：`src/` 5、`tools/` 4、`test/` 3），单仓形态下用 `ProjectReference` 引用宿主工程，抽仓时换成宿主编译产物，见 `acr/README.md`。
 时间轴没有自己的工程：`TimelineSchedule`（纯值）、`TimelineScheduleReader`（解析）与 `CombatTimeline`（通用查询）都住在 Contracts 的 `Timeline/` 里，所以包与宿主本来就共享同一份类型身份。
 
 | 工程 | 产物 | 职责 |
@@ -23,13 +23,15 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 | `src/AEAssist4` | 插件主体 DLL | Core：入口、DI 组合根、`Framework/`（引擎）、`Modules/`（业务模块） |
 | `src/AEAssist4.Loader` | 插件入口 DLL | `IDalamudPlugin` 壳，对 Core 零编译期依赖，纯反射 + 可回收 ALC 加载 Core |
 | `src/AEAssist4.CombatRoutine.Contracts` | 共享契约 DLL | ACR 与宿主之间的稳定 ABI，不依赖任何运行时工程（分析器仅编译期） |
+| `src/AEAssist4.JobPack.Contracts` | 共享契约 DLL | 职业包 ABI：`IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource`、世界数据模型、`JobProbeLines`、`JobPackRegistry`；不引用 Core 与 Simulation |
 | `src/AEAssist4.Analyzers` | 分析器 DLL | 9 条编码诊断 + 3 个源生成器（补 DI 注册与模块启动） |
 | `src/AEAssist4.ImGuiEx` | 类库 | ImGui 安全封装：`Primitives/` 一对一替换裸调用并做 DPI 换算，另有布局、控件与集中颜色；不引用 Core |
-| `src/AEAssist4.CombatRoutine.JobFacts` | 共享职业事实 DLL | `BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs`；随 Core 发布，由包 ALC 共享 |
 | `src/AEAssist.ACR.BardAI`（`acr/src/`） | ACR 包 DLL | 诗人包：L1 精确收益贪心选候选，时机类判据由 `Policy/` 下的排班数据（`SchedulePlan` + `BardPolicyParameters`）强制交出；只引用宿主工程与规划内核 |
 | `src/AEAssist.ACR.MachinistAI`（`acr/src/`） | ACR 包 DLL | 机工士单体手写基线，只引用宿主工程 |
 | `src/AEAssist4.CombatRoutine.Ai`（`acr/src/`） | 规划内核 DLL | 通用 `Planning/` 纯值内核；随包发布，不引用宿主 |
-| `tools/AEAssist4.JobFacts.Codegen` | 构建期生成 CLI | 把 `facts.json` 生成为 `Facts.g.cs`；`--verify` 做逐字节校验；只认 JSON，不引用业务程序集 |
+| `src/AEAssist4.JobPack.Bard`（`acr/src/`） | 职业包 DLL | 诗人的职业内容：动作表、量谱模型、规则表、事实（`Generated/Facts.g.cs`）、`WORLD` 行职业段；程序集 `BardAI.jobpack`，产物与入口同目录 |
+| `src/AEAssist4.JobPack.Machinist`（`acr/src/`） | 职业包 DLL | 机工的职业内容，手写事实；程序集 `MachinistAI.jobpack`，产物与入口同目录 |
+| `acr/tools/AEAssist4.JobFacts.Codegen`（`acr/tools/`） | 构建期生成 CLI | 把 `facts.json` 生成为 `Facts.g.cs`；`--verify` 做逐字节校验；只认 JSON，不引用业务程序集；与 Trainer 的 `facts-export` 同属 ACR 半边 |
 | `test/AEAssist4.Simulation` | 类库 | 模拟战斗世界：模拟环境下唯一持有可变战斗状态的地方 |
 | `test/AEAssist4.Simulator` | WinExe | 离线模拟器：假 Dalamud 服务 + 假游戏数据，读 Simulation 的世界 |
 | `test/AEAssist4.CombatRoutine.Tests` | 测试 | 宿主侧契约、调度、生命周期与文档网（诗人场景在 `acr/test/`） |
@@ -42,15 +44,16 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 | `tools/AEAssist4.CombatRoutine.Training`（`acr/tools/`） | 类库 | 通用训练库：保真测量 / 对齐 / 认证与职业 profile（`FidelityProfile` 注入职业 id），以及 `Host/` 下的职业无关训练宿主（世界帧推进、执行宿主、episode 分区/轨迹/配对统计） |
 | `tools/AEAssist4.Timeline.Validator`（`acr/tools/`） | Exe | 时间轴与 fight schedule 的离线合法性校验 |
 
-`src/AEAssist4.CombatRoutine.JobFacts/` 是宿主侧的独立工程：职业事实（`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs`）。它由 Core 引用并随插件发布。ACR 以 `Private=false` 引用它，运行时由 `PackageAssemblyLoadContext` 委托当前 Core 的加载上下文按需解析。规划内核 `AEAssist4.CombatRoutine.Ai` 不属于宿主，住在 ACR 半边并随诗人包发布。模拟世界与测试引用 JobFacts，不引用规划内核。
+职业内容不再是宿主工程：`src/AEAssist4.JobPack.Contracts/` 只放 ABI（接口、枚举、世界数据模型、`JobPackRegistry`、`JobProbeLines`），事实与动作表住在 ACR 半边的两个职业包里（`acr/src/AEAssist4.JobPack.Bard/`、`acr/src/AEAssist4.JobPack.Machinist/`）。宿主不引用它们：`JobPackCatalog` 在运行期扫 `<ACR 根>/<目录名>/<目录名>.jobpack.dll`，把 `IJobPack` 注册进 `JobPackRegistry`，之后框架层按 `JobId` / `JobGaugeKind` 查表（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs:36`）。契约文件由宿主提供，包以 `Private=false` 引用，类型身份靠共享工程唯一。规划内核 `AEAssist4.CombatRoutine.Ai` 同样住在 ACR 半边并随诗人包发布。模拟世界与测试引用 `JobPack.Contracts`，不引用规划内核，也不引用 `acr/`。逐成员语义见 [contracts/job-pack-v1.md](contracts/job-pack-v1.md)。
 
 `src/AEAssist4.CombatRoutine.Contracts/Timeline/` 里的三件东西共用一个程序集身份：`TimelineSchedule`（纯值）、`TimelineScheduleReader`（解析 schema 2 的 `schedule` 段）与 `CombatTimeline`（窗口 / 目标 / DoT 黑名单 / 爆发窗的通用查询基类）。因为它们就是 Contracts，包与宿主**本来就**共享同一份类型身份，不需要 `PackageAssemblyLoadContext` 里再登记一行；`BardTimeline : CombatTimeline` 只加 `NowMs(BardState)`。格式与校验见 [contracts/fight-schedule.md](contracts/fight-schedule.md)；离线自查用 ACR 半边的 `AEAssist4.Timeline.Validator`。
 
 依赖方向：
 
 - **Loader 不引用 Core**：运行时从 `<插件目录>/AEAssist4/AEAssist4.dll` 以流加载进可回收 `AssemblyLoadContext`；`CoreBridge.OnResolving` 优先复用 Default 上下文已加载的 Dalamud/Lumina/ImGui，保证跨 ALC 类型身份唯一；入口签名只用 Dalamud/BCL 类型。
-- **Core 引用** Contracts（共享 ABI 类型身份）、ImGuiEx（ImGui 安全封装）、Analyzers（编译期）。
-- **ACR 包只引用宿主工程**：`Contracts` / `JobFacts` / `ImGuiEx` 用 `ProjectReference`（`Private=false`，不复制宿主 DLL 进包目录），规划内核随包发布；抽仓时整批换成宿主编译产物。宿主把包当普通 ACR 包从 `Output/ACR/{目录名}/{目录名}.dll` 加载（目录名=入口程序集名，如 `Output/ACR/BardAI/BardAI.dll`）。
+- **Core 引用** Contracts（共享 ABI 类型身份）、JobPack.Contracts（职业包 ABI 与注册表）、ImGuiEx（ImGui 安全封装）、Analyzers（编译期）。
+- **ACR 包只引用宿主工程**：`Contracts` 用 `ProjectReference`（`Private=false`，不复制宿主 DLL 进包目录），规划内核随包发布；抽仓时整批换成宿主编译产物。宿主把包当普通 ACR 包从 `Output/ACR/{目录名}/{目录名}.dll` 加载（目录名=入口程序集名，如 `Output/ACR/BardAI/BardAI.dll`）。
+- **职业包引用宿主契约、不引用宿主实现**：两个 `AEAssist4.JobPack.*` 工程只 `Private=false` 引用 `Contracts` 与 `JobPack.Contracts`，入口工程再 `Private=false` 引用自己的职业包工程（编译期可见，运行期不复制）。宿主与职业包之间没有编译期依赖，只有运行期的 `JobPackRegistry`：`JobPackCatalog` 往表里写，框架层按 `JobId` / `JobGaugeKind` 读。
 - **Simulator 引用 Core**，走下面的离线接入路径。
 - **Simulator 与测试都引用 `AEAssist4.Simulation`**，共用同一个世界。该世界引用 Dalamud 与 Lumina，只为实现 `IGameObject`/`ICharacter`/`IBattleChara`/`IPartyMember` 一族接口；不调用 Dalamud 实现、不读内存。
 
@@ -58,7 +61,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 
 - **顶层**：`App`（静态门面与唯一的每帧入口）、`CoreEntry`（两个 `Initialize` 重载的汇聚点）、`IDalamudHost` / `DalamudServiceHost`（宿主传入的 Dalamud 服务袋）、`Resources/`（随包资源）。
 - **`Config/`**：`Configuration` 与它的 `CombatRoutine` 段、`UpdatePriorities`、i18n 文案（`loc/`）。
-- **`Framework/`**：引擎层，12 个子目录——`Async/`、`Di/`、`Diagnostics/`、`Extension/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`Services/`、`Windows/`。
+- **`Framework/`**：引擎层，13 个子目录——`Async/`、`Di/`、`Diagnostics/`、`Extension/`、`JobPack/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`Services/`、`Windows/`。`JobPack/` 只有 `JobPackCatalog`：目录 → 职业包 → 注册表。
 - **`Modules/`**：业务模块（`Home/`、`CombatRoutine/`、`TargetSelector/`）。目录不参与命名空间。
 - **Framework 不依赖模块命名空间**：边界测试在 `test/AEAssist4.CombatRoutine.Tests/Hosting/FrameworkModuleBoundaryTests.cs`。
 

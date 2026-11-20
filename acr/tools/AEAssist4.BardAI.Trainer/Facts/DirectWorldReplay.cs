@@ -4,8 +4,11 @@ using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
+
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -197,7 +200,7 @@ public static class DirectWorldReplay
     /// </summary>
     internal static bool AppliesDot(uint actionId)
     {
-        var specs = SimulatedActionSpecs.BardDefaults;
+        var specs = BardActionTable.BardDefaults;
         for (var index = 0; index < specs.Count; index++)
         {
             if (specs[index].ActionId != actionId || specs[index].AppliedStatuses is not { } statuses)
@@ -401,7 +404,7 @@ public static class DirectWorldReplay
     {        action = default;
         if (actionId is <= 0 or > uint.MaxValue)
             return false;
-        return SimulatedActionSpecs.TryGetBardActionKey((uint)actionId, out var key)
+        return BardActionTable.TryGetBardActionKey((uint)actionId, out var key)
                && BardActions.TryParseKey(key, out action);
     }
 

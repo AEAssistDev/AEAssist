@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;

@@ -18,26 +18,26 @@
 
 | 事实 | G7.5 | XIV | 本仓落点 |
 | --- | --- | --- | --- |
-| Hawk's Eye **3861** 30s | ✔（Heavy Shot / Burst Shot / Ladonsbite / Caustic / Stormbite / Iron Jaws 各带） | ✔ `STATUSES/root/BRD.ts` `duration: 30000` | `SimulatedActionSpec.cs:317`（`30_000`） |
-| Blast Arrow Ready **2692** 10s | ✔（Apex ≥80） | ✔ | `SimulatedActionSpec.cs:331` |
-| Resonant Arrow Ready **3862** 30s | ✔（Barrage 附带） | ✔ | `SimulatedActionSpec.cs:407` |
-| Radiant Encore Ready **3863** 30s | ✔（Radiant Finale 附带） | ✔ | `SimulatedActionSpec.cs:488` |
-| Barrage **128** 10s | ✔ | ✔ | `SimulatedActionSpec.cs:406` |
-| 三首歌各 45s / Raging Strikes 20s / Battle Voice 20s / Radiant Finale 20s | ✔ | ✔ | `SimulatedActionSpec.cs:396,422,429,437,486` |
+| Hawk's Eye **3861** 30s | ✔（Heavy Shot / Burst Shot / Ladonsbite / Caustic / Stormbite / Iron Jaws 各带） | ✔ `STATUSES/root/BRD.ts` `duration: 30000` | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:110`（`30_000`） |
+| Blast Arrow Ready **2692** 10s | ✔（Apex ≥80） | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:214` |
+| Resonant Arrow Ready **3862** 30s | ✔（Barrage 附带） | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:291` |
+| Radiant Encore Ready **3863** 30s | ✔（Radiant Finale 附带） | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:372` |
+| Barrage **128** 10s | ✔ | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:290` |
+| 三首歌各 45s / Raging Strikes 20s / Battle Voice 20s / Radiant Finale 20s | ✔ | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:280,303,313,321,330,372` |
 | Army's Muse **1932** 10s、Army's Ethos **1933** 30s | ✔（同一段 trait 文字里两条） | ✔（两个 id 都在，`ARMYS_MUSE` / `ARMYS_ETHOS`） | 见 §3 |
 
 ## 2. 威力与复唱
 
 | 事实 | G7.5 | XIV | 本仓 |
 | --- | --- | --- | --- |
-| Caustic Bite 直伤 150 + DoT 20；Stormbite 直伤 100 + DoT 25 | ✔ | XIV 的 `potency` 字段只记 DoT 那一半（20/25），**不是笔误** | `SimulatedActionSpec.cs:267,278`（150/100，DoT 20/25） |
+| Caustic Bite 直伤 150 + DoT 20；Stormbite 直伤 100 + DoT 25 | ✔ | XIV 的 `potency` 字段只记 DoT 那一半（20/25），**不是笔误** | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:148,159`（150/100，DoT 20/25） |
 | Refulgent 280 / Burst 220 / Shadowbite 200（Barrage 300）/ Iron Jaws 100 | ✔ | ✔（Shadowbite 只写 200，Barrage 的 300 在技能说明里） | 同表 |
 | Apex 140（灵魂之声越高越高，上限 700）/ Blast 700 / Resonant 640 | ✔ | ⚠ 见表下"故意不一致" | 同表 |
-| Radiant Encore 700 / 800 / 1100（按尾声种类） | ✔ | ⚠ `[500, 600, 900]` | `SimulatedActionSpec.cs:365` + `BardPotencyScalings` |
+| Radiant Encore 700 / 800 / 1100（按尾声种类） | ✔ | ⚠ `[500, 600, 900]` | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:426-442` + `BardPotencyScalings` |
 | Pitch Perfect 100 / 220 / 360（按诗心层数），复唱 1s | ✔ | ✔ | 同表 |
 | Empyreal 260 / Sidewinder 400 / Bloodletter 130 / Rain of Death 100 / Heartbreak 180 | ✔ | ✔ | 同表 |
 | Bloodletter / Rain of Death / Heartbreak 共用一条复唱、3 充能、15s | ✔ | ✔（`cooldownGroup: 5`, `charges: 3`） | `RecastGroup = 9`（本仓自己的组号） |
-| Radiant Finale 复唱 **110s**（不是 120s） | ✔ | ✔ | `SimulatedActionSpec.cs:479` |
+| Radiant Finale 复唱 **110s**（不是 120s） | ✔ | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:363` |
 
 **故意不一致（别改回去）**：XIV 的 `ACTIONS/root/BRD.ts` 里 Blast 600、Resonant 600、Encore `[500,600,900]`，
 这三个数**比 7.0 的资料还旧**（xiva 的威力字段只用于展示，没人拿它算 DPS，所以不会跟着补丁更新）。
@@ -51,7 +51,7 @@ G7.5 的 `Enhanced Army's Paeon` 一段里写了**两条**出口：
 - 在军神里且身上有诗心，唱 Mage's Ballad / Wanderer's Minuet → **Army's Muse**，10s；
 - 让军神和诗心**自然到期**（没唱那两首）→ **Army's Ethos**，30s；在 Ethos 期间唱那两首 → 照样给 Army's Muse。
 
-落点：`test/AEAssist4.Simulation/BardGaugeModel.cs` 的 `EthosDurationMs`/`GrantMuse`/`AdvanceTime`，
+落点：`acr/src/AEAssist4.JobPack.Bard/BardGaugeModel.cs` 的 `EthosDurationMs`/`GrantMuse`/`AdvanceTime`，
 测试 `SimulatedCombatWorldTests.PaeonExpiringNaturallyBanksArmysEthosForTheNextSongSwitch` 与
 `ArmysEthosExpiresAfterThirtySecondsWithoutASwitch`。
 
@@ -70,7 +70,7 @@ attributeMultiplier = 1000 - floor(130 * (speed - 420) / 2780)
 duration(centisecond) = floor(attributeMultiplier * base / 1000)
 ```
 
-本仓 `test/AEAssist4.Simulation/SimulatedActionSpec.cs:147` 的 `SpeedScaledMs`：
+本仓 `src/AEAssist4.JobPack.Contracts/SimulatedActionTiming.cs:41` 的 `SpeedScaledMs`：
 
 ```
 base * (1000 + ceil(130 * (420 - speed) / 2780)) / 1000   // 向下取整到毫秒
@@ -103,8 +103,10 @@ XIV `data/CONSTANTS.ts:2` `BASE_GCD = 2500`，本仓 `GcdRecastMs = 2500`（420 
   **2026-10-25 owner 裁决（只回答网格）**：一首歌 **14 次**判定，第 45 秒那次没有意义；相位是剩
   42 / 39 / … / 3 秒，即挂在**歌自己的计时器**上，与 DoT 跳时钟无关（`ffxiv-brd-pve.md` §3）。
   B3 已落这条网格；**每拍 roll 数（几条 DoT 各 80 %）** 仍按本节实测口径，未提升为裁决。
-- **军神的速度**：本仓代码是 **4 %/层 + 军神之 Muse 10 秒**（`BardGaugeModel.cs:404-409`）；
-  2026-10-22 实测 **4.03 %/层**（4 层时 GCD 比 = 0.8386，137 个样本，区间 0.8383~0.8390），与代码一致。
+- **军神的速度**：本仓代码按 7.5 的 Army's Muse 曲线，1/2/3/4 层分别是 **1 % / 2 % / 4 % / 12 %** 加速
+  （`BardGaugeModel.cs:473-480` 取 `BardGaugeFacts.MuseSpeedFor`，`:33` 起有曲线注释），Muse 持续 10 秒
+  （`BardGaugeFacts.cs:63`）；不是"每层 4 %"。2026-10-22 实测的 **4.03 %/层**正好落在 4 层读数上
+  （4 层时 GCD 比 = 0.8386，137 个样本，区间 0.8383~0.8390），两者只在这一档可对照。
 - **GCD 上限**：2026-10-22 实测 810 个 GCD 间隔，众数 **2500 ms**、中位 2495 ms（区间 2494~2495），
   与 `GcdRecastMs = 2500`（420 技能速度）一致。
 - **动画锁**：2026-10-22 实测**量不到**（只有提交时刻，最小相邻间隔 530 ms 只是下界）。600 ms 仍然只有

@@ -98,30 +98,32 @@ dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
 
 ## CI
 
-门禁的自动化版本是 `.github/workflows/gate.yml`（GitHub Actions，唯一的 job 名 `gate`）。**本节是 CI 故事的唯一出处**；那份 YAML 顶部的注释与本节的取舍一致。
+门禁的自动化版本是 `.github/workflows/gate.yml`，**两个 job**：`host`（本体骨架，只含宿主自己的构建与测试，不读 ACR 的源码或产物）与 `acr`（职业内容：ACR 构建、事实导出、codegen 校验、KPI、ACR 侧测试、benchmark）。两个 job 一一对应将来的两个仓；单仓形态下 `acr` job 自己先跑一次 `Build host`（ACR 以 `ProjectReference` 依赖宿主工程），抽仓后这一步换成宿主 SDK 产物。**本节是 CI 故事的唯一出处**；那份 YAML 顶部的注释与本节的取舍一致。
 
 **在 CI 里的是上面第 1、2、3、5、7、8、9 条，外加 KPI 只读、Codegen 与规划器的跨层门禁和退出码门禁**，命令**逐字照抄**（要改判定口径就三处一起改：本节、YAML、本地）：
 
-| 门禁第几条 | 步骤名 |
-|---|---|
-| runner 前置检查（`Verify Dalamud dev assemblies`，缺 DLL 就点名路径红） | `Verify Dalamud dev assemblies` |
-| 第 1 条 宿主构建 | `Build host` |
-| 第 2 条 ACR 构建 | `Build ACR` |
-| B5 facts 导出（`facts-export --out=artifacts/codegen/facts.json`） | `Facts export` |
-| Codegen verify（带 `--in` / `--out`，校验提交的 `Facts.g.cs`） | `Codegen verify` |
-| A7 KPI 只读（`eval kpi --suite=reference --thresholds=acr/config/thresholds-7.5.json`） | `KPI read-only` |
-| gate 汇总器（只读，GATE_NO_FAIL=1，读 KPI JSON，硬项写进报告、退出码恒 0） | `Gate summary (read-only)` |
-| 第 3 条 宿主测试（含 `-p:Platform=x64`，全量） | `Test host` |
-| 第 3 条 ACR 测试 | `Test ACR` |
-| 第 8 条 Fidelity 边界与 Codegen smoke | `Fidelity` |
-| ACR 端到端验收（`--ai-run`：倒计时预拉 + 六阶段行为） | `AI run` |
-| 第 5 条 benchmark 阈值 | `Benchmark gate` |
-| 第 7 条 分析器测试 | `Analyzer tests` |
-| 第 9 条 宿主实验配置构建 | `Build experimental configuration` |
+| job | 门禁第几条 | 步骤名 |
+|---|---|---|
+| `host` | runner 前置检查（`Verify Dalamud dev assemblies`，缺 DLL 就点名路径红） | `Verify Dalamud dev assemblies` |
+| `host` | 第 1 条 宿主构建 | `Build host` |
+| `host` | 第 3 条 宿主测试（含 `-p:Platform=x64`，全量） | `Test host` |
+| `host` | 第 7 条 分析器测试 | `Analyzer tests` |
+| `host` | 第 9 条 实验配置构建（宿主） | `Build experimental configuration` |
+| `acr` | runner 前置检查 | `Verify Dalamud dev assemblies` |
+| `acr` | 单仓形态的宿主构建（抽仓后换成宿主 SDK 产物） | `Build host` |
+| `acr` | 第 2 条 ACR 构建 | `Build ACR` |
+| `acr` | B5 facts 导出（`facts-export --out=artifacts/codegen/facts.json`） | `Facts export` |
+| `acr` | Codegen verify（带 `--in` / `--out`，校验提交的 `Facts.g.cs`） | `Codegen verify` |
+| `acr` | A7 KPI 只读（`eval kpi --suite=reference --thresholds=acr/config/thresholds-7.5.json`） | `KPI read-only` |
+| `acr` | gate 汇总器（只读，GATE_NO_FAIL=1，读 KPI JSON，硬项写进报告、退出码恒 0） | `Gate summary (read-only)` |
+| `acr` | 第 3 条 ACR 测试 | `Test ACR` |
+| `acr` | 第 8 条 Fidelity 边界与 Codegen smoke | `Fidelity` |
+| `acr` | ACR 端到端验收（`--ai-run`：倒计时预拉 + 六阶段行为） | `AI run` |
+| `acr` | 第 5 条 benchmark 阈值 | `Benchmark gate` |
 
-各步骤之间 fail-fast：前一条红了后面不跑。**宿主必须先构建**：ACR 对宿主工程的 `ProjectReference` 在编译期就要宿主的产物。**KPI 只读与 Test 互不依赖**：KPI 只依赖两次构建的产物，放在 Test 前可以先看到指标。**Facts export 与 Codegen verify 跟在两次构建之后**（Codegen verify 读 Facts export 写出的 `facts.json`，所以顺序不能反；`facts-export` 由 ACR 的 Trainer 提供、写的是宿主的 `Facts.g.cs`，这是目前唯一跨半的写路径，拆仓后要按 `acr/docs/combat-routine-release-baseline.md` 的处置改）；**Fidelity 紧跟 Test ACR**（独立测试工程）。规划器内核与执行回路没有独立门禁步骤；它们钉的内核语义测试在 `acr/test/AEAssist4.CombatRoutine.AcrTests/Planning/`，跟 ACR 测试同一条命令跑。
+各 job 内 fail-fast：前一条红了后面不跑。**`acr` job 内必须先构建宿主**：ACR 对宿主工程的 `ProjectReference` 在编译期就要宿主的产物（抽仓后换成下载宿主 SDK 产物）。**第 9 条只有 `host` 那条 job 有**：ACR 半边只声明 `Debug;Release`（`acr/Directory.Build.props` 的 `<Configurations>`），`-c Experimental` 在 ACR sln 上是无效配置。**实验配置构建必须排在 `host` job 最后**：宿主落点与 `-c` 无关，但先跑 Experimental 会把 Release 产物覆盖成实验版。**KPI 只读与 Test 互不依赖**：KPI 只依赖构建的产物，放在 Test 前可以先看到指标。**Facts export 与 Codegen verify 跟在 ACR 构建之后**（Codegen verify 读 Facts export 写出的 `facts.json`，所以顺序不能反；两者都在 ACR 半边，写的是 ACR 自己的 `Facts.g.cs`，不再跨半）；**Fidelity 紧跟 Test ACR**（独立测试工程）。规划器内核与执行回路没有独立门禁步骤；它们钉的内核语义测试在 `acr/test/AEAssist4.CombatRoutine.AcrTests/Planning/`，跟 ACR 测试同一条命令跑。
 
-**Codegen verify 与 Fidelity**：`Codegen verify` 跑 `dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs`（OutputPath 与 `-c` 无关，直接用 `Build host` 的产物），校验提交的 `Facts.g.cs` 逐字节等于从 `facts.json` 重新生成的结果。**不带 `--in` / `--out` 的写法不等于 CI 这一步**：它的默认值（`FactsCodegen.cs` 的 `DefaultInput` / `DefaultOutput`）恰好等于上面那组 flag，所以行为一样，但"命令逐字照抄"这条要求写实际命令。`--verify` 遇到空输入时打印 `nothing to verify` 并退出 0。`Fidelity` 跑 `dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64`，断言 `AEAssist4.CombatRoutine.DataPipeline` 的程序集引用 ⊆ BCL 白名单、csproj 无 ProjectReference / 无外部 `Compile Include`、`acr/` 下没有对宿主源码工程的 ProjectReference，并跑 Codegen 的空输入 smoke。
+**Codegen verify 与 Fidelity**：`Codegen verify` 跑 `dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`（OutputPath 与 `-c` 无关，直接用 `Build ACR` 的产物），校验提交的 `Facts.g.cs` 逐字节等于从 `facts.json` 重新生成的结果。工具与输入输出都在 ACR 半边：导出是 ACR Trainer 的 `facts-export`，生成器是 `acr/tools/AEAssist4.JobFacts.Codegen`，宿主不参与这条链。**不带 `--in` / `--out` 的写法不等于 CI 这一步**：它的默认值（`FactsCodegen.cs` 的 `DefaultInput` / `DefaultOutput`）恰好等于上面那组 flag，所以行为一样，但"命令逐字照抄"这条要求写实际命令。`--verify` 遇到空输入时打印 `nothing to verify` 并退出 0。`Fidelity` 跑 `dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64`，断言 `AEAssist4.CombatRoutine.DataPipeline` 的程序集引用 ⊆ BCL 白名单、csproj 无 ProjectReference / 无外部 `Compile Include`、`acr/` 下没有对宿主源码工程的 ProjectReference，并跑 Codegen 的空输入 smoke。
 
 **A7 的 KPI 门只读**：`eval kpi --allow-research --suite=reference --thresholds=acr/config/thresholds-7.5.json --json=artifacts/reports/kpi/ci.json`，汇总行记 `gate rows=… pass=… below-mean=… regression=… skip=… no-reference=… missing=… mode=read-only`，退出码恒 0。训练目标的判据是`每 120 秒的原始总威力`，所以 23 条代理 KPI 全部 `judge = none`（只做归因诊断、不判红），门槛文件里相对门槛行一律 `SKIP`；判红只剩两条与 `judge` 无关的安全硬项：`control-violations > 0`、`dot-uptime < 0.95`（该场没关 DoT 时），逐副本各判一行。**门跑的是 C4 的三副本参考集**：`--suite=reference` 与门槛文件的 `fights[].fight` 同名（`lindwurm` / `m1s` / `m2s`，各 `n=20`），`no-reference=0`；当前读数 `gate rows=180 pass=6 below-mean=0 regression=0 skip=174`（6 pass = 3 副本 × 2 硬项）。**不要改回 `--suite=selection`**：那个套件里只有 `lindwurm` 一场同名，其余是合成场景。**也不要加 `--fail-on-regression`**：代理行已全降诊断，唯一会触发它的是安全硬项，那属于测试该抓的缺陷而非 KPI 门职责。合成场景（`free` / `burst-locked` / `dot-locked` / `banned`）不在 `reference` 套件里。偏差审计（`acr/config/kpi-deviation-ledger.json`）同样跳过所有 `judge = none` 的行。
 
@@ -140,7 +142,7 @@ dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
 
 `TermGlossaryTests` 本来就是硬的；`DocReferenceTests` 的软项（标识符落在标称行 ±15 行内）因 Test 步骤带 `DOC_REFERENCE_SOFT: "1"` 也按硬项判。它红了只有一种解释——**代码改了、文档没改**。
 
-十三个 `run` 步骤（runner 前置检查 / 宿主构建 / ACR 构建 / Facts export / Codegen verify / KPI 只读 / 宿主测试 / ACR 测试 / Fidelity / AI run / benchmark / 分析器测试 / 实验配置构建）都显式写 `shell: powershell`（Windows PowerShell 5.1，不是 `pwsh`）：Actions 在 Windows 上的默认 shell 是 PowerShell 7，自建 Windows 机器上不保证装了它。
+两个 job 里的每个 `run` 步骤都显式写 `shell: powershell`（Windows PowerShell 5.1，不是 `pwsh`）：Actions 在 Windows 上的默认 shell 是 PowerShell 7，自建 Windows 机器上不保证装了它。
 
 **规划器内核的门槛口径**：内核语义（约束冲突政策、三态结果、标签算术、Dot 快照相位）的测试由 `Test ACR` 步骤覆盖——文件在 `acr/test/AEAssist4.CombatRoutine.AcrTests/Planning/`；没有独立的 `Planner` 步骤或 `replan` CLI 退出码门禁。数值门槛（单决策预算、gap 上限、教师差距、风险包络）不参与验收：决策面不搜索，这些量没有对应的执行面。
 
@@ -160,7 +162,7 @@ dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
 1. **`dotnet test` 在这台机器上起不来 testhost。** 各测试工程（`net10.0-windows`、`Microsoft.NET.Test.Sdk` 18.0.1 + `xunit.v3` 3.2.2 + `xunit.runner.visualstudio` 3.1.5）全都在 testhost 启动时崩 `System.ComponentModel.Win32Exception (5): 拒绝访问。`，栈是 `ProcessManager.OpenProcess` → `Process.EnsureWatchingForExit` → `PlatformAbstractions.ProcessHelper.SetExitCallback`——VSTest 要 `OpenProcess` 监视被拉起的进程，本机安全策略拒了这一步。**绕法是绕过 testhost，不是改代码**：直接跑 xunit v3 的 in-process runner，`<工程>/bin/x64/Release/<工程>.exe -automated -noColor`，同一批用例跑得完、exit code 语义相同。需要挑用例时用 `-method- '<全限定名>'`；测试类的命名空间里**没有** `.Scheduling` 段——目录不参与命名空间。
 2. **`%TEMP%`（`C:\Users\<user>\AppData\Local\Temp`）对测试进程不可写。** 症状是 `Directory.CreateDirectory` 抛 `UnauthorizedAccessException: Access to the path '...\AEAssist4.Tests\<guid>' is denied.`，一次红 146 条，而同一身份下 PowerShell 手工建同一路径却成功。跑测试前把 `$env:TEMP` / `$env:TMP` 指到仓内目录（如 `.tmp\ae4test`）即可，146 条全绿。
 
-带这两处绕法的本地串跑脚本是 `artifacts/gate-run.ps1`；**它不替代 CI**，只是让本机能复现同一组判定。它的步骤集合与上表**逐项相同**（十三项：`Build host` / `Build ACR` / `Facts+Codegen` / `KPI read-only` / `Test host` / `Test ACR` / `Fidelity` / `AI run` / `Benchmark gate` / `Analyzer tests`），差别只在**怎么排**：
+带这两处绕法的本地串跑脚本是 `artifacts/gate-run.ps1`；**它不替代 CI**，只是让本机能复现同一组判定。它的步骤集合与上表**逐项相同**（十项：`Build host` / `Build ACR` / `Facts+Codegen` / `KPI read-only` / `Test host` / `Test ACR` / `Fidelity` / `AI run` / `Benchmark gate` / `Analyzer tests`），差别只在**怎么排**。脚本用 `-Subset host|acr|all` 选半边：`host` 只跑宿主三步（构建 / 宿主测试 / 分析器测试），`acr` 跑 ACR 那七步，`all`（默认）串起全部——与 CI 的两个 job 一一对应，拆仓后两条命令各自独立可用。
 
 **串行跑一列，而其中只有 Benchmark 那一步在判数值基线**，其余都是"改了 A 会不会碰坏 B"的免疫检查。把它们排成一列，等于让最慢的一步决定每次改动的反馈周期。脚本因此按依赖关系并行，并分三档：
 

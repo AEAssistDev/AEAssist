@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 // Contracts 里也有一个同名枚举，这里要的是 MemApi 的那个（与 BardScenarioController 的别名口径一致）。
@@ -68,8 +69,9 @@ public sealed partial class SimulatedCombatWorld
 
     // 动作落在哪个复唱组。没声明组的（oGCD/道具）在 `Declare` 里已经被分配了独占组，所以这一跳
     // 实际只为"还没被 `Declare` 装进表里的规格"兜底。三处（读、用掉一层、铺中间态）共用它。
-    private static ushort RecastGroupOf(in SimulatedActionSpec spec) =>
-        spec.RecastGroup ?? SimulatedActionSpecs.GcdRecastGroup;
+    // 公共 GCD 组号来自职业包的时间口径（`IJobWorld.Timing.GcdRecastGroup`），所以是实例方法。
+    private ushort RecastGroupOf(in SimulatedActionSpec spec) =>
+        spec.RecastGroup ?? _timing.GcdRecastGroup;
 
     private RecastState RecastOf(in SimulatedActionSpec spec)
     {
@@ -82,7 +84,7 @@ public sealed partial class SimulatedCombatWorld
 
     private long RecastReadyInMs(in SimulatedActionSpec spec, long main)
         => spec.UsesAdditionalGlobalCooldown
-            ? Math.Max(main, GroupRecast(SimulatedActionSpecs.GcdRecastGroup)?.ReadyInMs ?? 0)
+            ? Math.Max(main, GroupRecast(_timing.GcdRecastGroup)?.ReadyInMs ?? 0)
             : main;
 
     private RecastState? GroupRecast(ushort group) =>
@@ -105,7 +107,7 @@ public sealed partial class SimulatedCombatWorld
         if (spec.UsesAdditionalGlobalCooldown)
         {
             var speed = _gaugeModel?.ActionSpeedMultiplier ?? 1f;
-            UseRecastCharge(SimulatedActionSpecs.GcdRecastGroup, Math.Max(1, (long)(_gcdDurationMs * speed)), 1);
+            UseRecastCharge(_timing.GcdRecastGroup, Math.Max(1, (long)(_gcdDurationMs * speed)), 1);
         }
     }
 

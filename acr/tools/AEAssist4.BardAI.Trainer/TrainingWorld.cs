@@ -4,6 +4,8 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
@@ -78,12 +80,12 @@ public static class TrainingWorld
     private const uint DummyHp = 10_000;
 
     private static readonly Lazy<string> TableHash =
-        new(() => MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults));
+        new(() => MechanicsProfileHash.Compute(BardActionTable.BardDefaults));
 
     // profile 只读一次（`Lazy` 保证并发 `Create` 不会各读一份）；`_allowResearch` 由 `Configure`
     // 在启动时写一次、之后只读——`Parallel.For` 里读一个 bool 不需要同步。
     private static readonly Lazy<MechanicsProfileManifest> ProfileLazy =
-        new(() => MechanicsProfileManifest.Load(ProfilePath));
+        new(() => MechanicsProfileManifest.Load(ProfilePath, BardJobPack.FactsHashValue));
 
     private static bool _allowResearch;
 
@@ -154,18 +156,18 @@ public static class TrainingWorld
         // 保真度：把日志那场的 GCD 喂进世界；默认 null 保持 2500ms。
         if (gcdDurationMs is { } gcd)
             world.SetGcdDurationMs(gcd);
-        // 药水：`SimulatedActionSpecs.BardPotion` 那唯一一份共享 spec（1500ms 动画锁 + 状态 49 的
+        // 药水：`BardActionTable.BardPotion` 那唯一一份共享 spec（1500ms 动画锁 + 状态 49 的
         // ×1.10/30s 增伤 + 270 秒 HQ 复唱），并把"用户配了这瓶药"铺进去——帧上的药水条目声明的
         // CanonicalId 是 0，靠 `SetPotionItemId` 解析出物品 id，解析不出就报 Unavailable
         //（失败形状是"不吃药"而不是"吃错药"）。与 `BardScenarioController` 的两条铺法同一份。
-        world.DeclareRange([.. SimulatedActionSpecs.BardDefaults, SimulatedActionSpecs.BardPotion]);
-        world.SetPotionItemId(SimulatedActionSpecs.BardPotionItemId);
-        world.DeclareGaugeRules([.. SimulatedActionSpecs.BardGaugeRules]);
-        world.DeclareDamageModifiers([.. SimulatedActionSpecs.BardDamageModifiers]);
-        world.DeclareRateModifiers([.. SimulatedActionSpecs.BardRateModifiers]);
-        world.DeclarePotencyScalings([.. SimulatedActionSpecs.BardPotencyScalings]);
-        world.DeclareLinearPotencyScalings([.. SimulatedActionSpecs.BardLinearPotencyScalings]);
-        world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
+        world.DeclareRange([.. BardActionTable.BardDefaults, BardActionTable.BardPotion]);
+        world.SetPotionItemId(BardActionTable.BardPotionItemId);
+        world.DeclareGaugeRules([.. BardActionTable.BardGaugeRules]);
+        world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]);
+        world.DeclareRateModifiers([.. BardActionTable.BardRateModifiers]);
+        world.DeclarePotencyScalings([.. BardActionTable.BardPotencyScalings]);
+        world.DeclareLinearPotencyScalings([.. BardActionTable.BardLinearPotencyScalings]);
+        world.DeclareHitScalings([.. BardActionTable.BardHitScalings]);
         world.SetEncounter(SimulatedCombatWorld.DefaultEncounter);
         world.SetUserTargetObservation(TargetObservationOrigin.User, MainTargetObjectId, CombatEntityCategory.Hostile);
         world.SetEntities(Entities(secondTarget, addTarget, addSlots));
@@ -201,7 +203,7 @@ public static class TrainingWorld
         world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, default(BardGauge)));
         // 旧跑道才把 GCD 铺成"刚打出去"；pull 跑道让 GCD 组不存在（= 转好），第一拍就能出手。
         if (!pullReady)
-            world.PutOnRecast(SimulatedActionSpecs.BardDefaults[0].ActionId, 0);
+            world.PutOnRecast(BardActionTable.BardDefaults[0].ActionId, 0);
         world.ClearSubmissionCounters();
         return world;
     }

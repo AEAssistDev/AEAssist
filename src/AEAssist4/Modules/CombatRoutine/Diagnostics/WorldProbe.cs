@@ -1,10 +1,10 @@
 using System.Text;
-using AEAssist4.CombatRoutine.JobFacts;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.JobPack;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -49,10 +49,6 @@ public sealed class WorldProbe : IWorldProbe
     private const int PendingCapacity = 32;
     private const int SummaryActionCapacity = 24;
     private const int StatusCapacity = 48;
-
-    // 九天连箭。只用于给 `songProc.source` 归因：同帧出现这一发就是 `ea`。
-    // 这个 id 与 `SimulatedActionSpecs.BardDefaults` 里那一条是同一个事实，改技能表时要一起核。
-    private const uint EmpyrealArrowId = 3558;
 
     private readonly Configuration _configuration;
     private readonly IMemApiAction _actions;
@@ -104,33 +100,27 @@ public sealed class WorldProbe : IWorldProbe
     private int _targetStatusPrint;
     private bool _statusSeeded;
 
-    // 量谱变化的形状指纹（歌/灵魂之声/诗心/尾声）。剩余时间每秒都在减，不能参与比较。
+    // 量谱种类行的变化检测：首帧或 `JobGaugeKind` 变化时写一行。这里只管种类，
+    // 职业专属字段由包 tracker 在同一行后追加（诗人见 `BardProbeTracker.EmitGauge`）。
     private bool _gaugeSeeded;
     private JobGaugeKind _lastGaugeKind;
-    private BardSong _lastSong;
-    private BardSong _lastLastSong;
-    private byte _lastSoulVoice;
-    private byte _lastRepertoire;
-    private BardCoda _lastCoda1;
-    private BardCoda _lastCoda2;
-    private BardCoda _lastCoda3;
+    // 本帧包 tracker 是否已经写过 `gauge` 行：写过就不再补种类行，保证诗人输出每帧仍只有一行。
+    private bool _trackerEmittedGauge;
 
-    // 最近一条联动行的时刻（只用于算两次量谱变化之间的 `dt`）。
-    private long _lastLinkMs;
+    // 职业专属探针由包提供。宿主只在"帧/提交/被挡/事件"这四个时刻把当前读数交出去；
+    // 跨帧比较（上一首歌、上一次诗心）的状态在 tracker 实例里，换职业时换实例。
+    //
+    // 这里缓存包引用而不是只缓存 tracker：包重注册（热重载/训练切换）后要能发现实例已过期。
+    private IJobPack? _trackerPack;
+    private IJobProbeTracker? _tracker;
+    private readonly ProbeSink _probeSink;
 
-    // 当前这首歌的起点与判定序号（`songProc` 用）。探针从第一次看到这首歌开始算，不是游戏里的绝对起点；
-    // 切歌时归零。这是探针自己的计数，不是从帧上读的机制事实。
-    private long _songStartedMs;
-    private int _songCheckIndex;
-
-    // 上一帧的 GCD 总时长（`muse` 用）。-1 = 还没读到过。GCD 时长只在速度变化时变，
-    // 所以"变了"就是"有一层加速上/下了"。
-    private long _lastGcdDurationMs = -1;
+    // 当前帧的动画锁读数。`link` 行需要它，但它不在 `CombatFrame` 里，只能在宿主读接口时顺手带下去。
+    private float? _currentAnimationLockMs;
 
     // 最近一次提交的动作，供动画锁段落与 `songProc`/`link` 的来源归因。
     private uint _lastUsedId;
     private string _lastUsedKey = string.Empty;
-    private long _lastUsedAtMs;
     private Contracts.ActionKind _lastUsedKind;
 
     public WorldProbe(Configuration configuration, IMemApiAction actions, IMemApiAura auras)
@@ -138,6 +128,7 @@ public sealed class WorldProbe : IWorldProbe
         _configuration = configuration;
         _actions = actions;
         _auras = auras;
+        _probeSink = new ProbeSink(this);
         _environmentOverride = ParseEnvironmentOverride(Environment.GetEnvironmentVariable("AEASSIST_PROBE"));
     }
 
@@ -193,8 +184,26 @@ public sealed class WorldProbe : IWorldProbe
                 Tally(intent, actualId, frame);
             }
 
-            if (intent.Kind == Contracts.ActionKind.Gcd && frame.Encounter.InCombat == true && ShouldTraceMachinistAoe(frame))
-                EmitMachinistAoe(frame, settings, "use", intent.ActionKey.Value, actualId);
+            // 包只看"这次提交成功与否"；`use` 行本身仍由宿主写，包不重复格式化。
+            if (EnsureTracker(frame) is { } tracker)
+            {
+                tracker.Observe(
+                    new JobProbeContext
+                    {
+                        NowMs = now,
+                        Gauge = frame.JobGauge ?? default,
+                        HasGauge = frame.JobGauge is not null,
+                        Frame = frame,
+                        Trigger = JobProbeTrigger.Use,
+                        Verbose = _configuration.CombatRoutine.VerboseLog,
+                        Settings = settings,
+                        Intent = intent,
+                        ActualId = actualId,
+                        Success = result.Succeeded,
+                        AnimationLockMs = _currentAnimationLockMs,
+                    },
+                    _probeSink);
+            }
         }
         catch (Exception exception)
         {
@@ -229,8 +238,25 @@ public sealed class WorldProbe : IWorldProbe
             AppendActionFacts(builder, actualId, target, frame, rangeCheck, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion);
             Emit(builder);
 
-            if (intent.Kind == Contracts.ActionKind.Gcd && frame.Encounter.InCombat == true && ShouldTraceMachinistAoe(frame))
-                EmitMachinistAoe(frame, settings, "blocked", intent.ActionKey.Value, actualId);
+            if (EnsureTracker(frame) is { } tracker)
+            {
+                tracker.Observe(
+                    new JobProbeContext
+                    {
+                        NowMs = now,
+                        Gauge = frame.JobGauge ?? default,
+                        HasGauge = frame.JobGauge is not null,
+                        Frame = frame,
+                        Trigger = JobProbeTrigger.Blocked,
+                        Verbose = _configuration.CombatRoutine.VerboseLog,
+                        Settings = settings,
+                        Intent = intent,
+                        ActualId = actualId,
+                        Success = false,
+                        AnimationLockMs = _currentAnimationLockMs,
+                    },
+                    _probeSink);
+            }
         }
         catch (Exception exception)
         {
@@ -294,7 +320,8 @@ public sealed class WorldProbe : IWorldProbe
         TrackAnimationLock(frame, now);
         TrackFlags(frame, now);
         TrackStatuses(frame, now);
-        TrackGauge(frame, now);
+        ObserveTrackerFrame(frame, now);
+        EmitGaugeKindLine(frame, now);
         EmitEvents(frame, now, settings);
         ExpirePending(now);
 
@@ -390,6 +417,7 @@ public sealed class WorldProbe : IWorldProbe
 
     private void EmitEvents(in CombatFrame frame, long now, IReadOnlyDictionary<string, SettingValue>? settings)
     {
+        var tracker = EnsureTracker(frame);
         var batch = frame.Events;
         if (batch.Loss.Kind != EventLossKind.Complete)
         {
@@ -427,38 +455,33 @@ public sealed class WorldProbe : IWorldProbe
             WorldProbeLines.AppendGauge(builder, frame.JobGauge);
             Emit(builder);
 
-            // 手动施放没有 ACR 决策帧；用动作序号事件所在的帧单独标记，便于和服务器命中对照。
-            if (combatEvent.ActorObjectId == frame.Player.ObjectId && combatEvent.ErrorCode == ErrorCode.None
-                && combatEvent.Kind is CombatEventKind.RequestAccepted or CombatEventKind.ActionEffect
-                && combatEvent.ActionId is MachinistJobFacts.SpreadShot or MachinistJobFacts.Scattergun
-                    or MachinistJobFacts.AutoCrossbow or MachinistJobFacts.Bioblaster
-                && ShouldTraceMachinistAoe(frame))
-                EmitMachinistAoe(frame, settings, "observed", null, combatEvent.ActionId, combatEvent.SourceSequence);
+            // 动作事件也交给包：机工的群攻复盘行靠"手动施放没有决策帧"时的事件来补。
+            // 过滤条件在包内，宿主不认识任何具体动作 id。
+            if (tracker is not null)
+            {
+                tracker.Observe(
+                    new JobProbeContext
+                    {
+                        NowMs = now,
+                        Gauge = frame.JobGauge ?? default,
+                        HasGauge = frame.JobGauge is not null,
+                        Frame = frame,
+                        Trigger = JobProbeTrigger.Event,
+                        Verbose = _configuration.CombatRoutine.VerboseLog,
+                        Settings = settings,
+                        Event = combatEvent,
+                        AnimationLockMs = _currentAnimationLockMs,
+                    },
+                    _probeSink);
+            }
         }
-    }
-
-    private bool ShouldTraceMachinistAoe(in CombatFrame frame) =>
-        frame.Player.JobId == JobId.Machinist && _configuration.CombatRoutine.VerboseLog;
-
-    private void EmitMachinistAoe(in CombatFrame frame, IReadOnlyDictionary<string, SettingValue>? settings,
-        string source, string? key, uint actualId, ulong? sequence = null)
-    {
-        var builder = WorldProbeLines.Begin(_builder, "mchAoe", frame.Header.SampledAtMs);
-        WorldProbeLines.Field(builder, "source", source);
-        WorldProbeLines.Field(builder, "key", key);
-        WorldProbeLines.Field(builder, "id", actualId);
-        WorldProbeLines.Field(builder, "seq", sequence);
-        var enabled = settings is not null && settings.TryGetValue("aoe", out var setting) && setting.Kind == SettingValueKind.Bool
-            ? setting.Bool : (bool?)null;
-        WorldProbeLines.Field(builder, "aoe", enabled);
-        WorldProbeLines.AppendMachinistAoeFrame(builder, frame);
-        Emit(builder);
     }
 
     private void TrackAnimationLock(in CombatFrame frame, long now)
     {
         if (!TryRead(() => _actions.AnimationLock, out var lockMs))
             return;
+        _currentAnimationLockMs = lockMs;
 
         if (lockMs > 0.5f)
         {
@@ -555,151 +578,90 @@ public sealed class WorldProbe : IWorldProbe
         Emit(builder);
     }
 
-    private void TrackGauge(in CombatFrame frame, long now)
+    // 职业专属量谱行由包 tracker 产出。宿主只负责两件职业无关的事：
+    // 选对包（量谱种类优先、职业兜底）和把当前帧的公共读数交出去。
+    private void ObserveTrackerFrame(in CombatFrame frame, long now)
     {
-        if (frame.JobGauge is not { } payload)
+        _trackerEmittedGauge = false;
+        if (EnsureTracker(frame) is not { } tracker)
             return;
 
-        if (payload.Bard is not { } bard)
-        {
-            if (_gaugeSeeded && payload.Kind == _lastGaugeKind)
-                return;
-            _gaugeSeeded = true;
-            _lastGaugeKind = payload.Kind;
-            var builder = WorldProbeLines.Begin(_builder, "gauge", now);
-            WorldProbeLines.AppendGauge(builder, payload);
-            Emit(builder);
-            return;
-        }
-
-        var songChanged = _gaugeSeeded && bard.ActiveSong != _lastSong;
-        var repertoireChanged = _gaugeSeeded && bard.Repertoire != _lastRepertoire;
-        var soulChanged = _gaugeSeeded && bard.SoulVoice != _lastSoulVoice;
-        var changed = !_gaugeSeeded
-                      || payload.Kind != _lastGaugeKind
-                      || songChanged
-                      || repertoireChanged
-                      || soulChanged
-                      || bard.LastSong != _lastLastSong
-                      || bard.Coda1 != _lastCoda1
-                      || bard.Coda2 != _lastCoda2
-                      || bard.Coda3 != _lastCoda3;
-        var previousRepertoire = _lastRepertoire;
-        var previousSoul = _lastSoulVoice;
-        var previousGcdDuration = _lastGcdDurationMs;
-        var seeded = _gaugeSeeded;
-        _gaugeSeeded = true;
-        _lastGaugeKind = payload.Kind;
-        _lastSong = bard.ActiveSong;
-        _lastLastSong = bard.LastSong;
-        _lastSoulVoice = bard.SoulVoice;
-        _lastRepertoire = bard.Repertoire;
-        _lastCoda1 = bard.Coda1;
-        _lastCoda2 = bard.Coda2;
-        _lastCoda3 = bard.Coda3;
-
-        if (songChanged || !seeded)
-        {
-            _songStartedMs = now;
-            _songCheckIndex = 0;
-        }
-
-        var gcdDuration = frame.ExecutionWindow.GcdDurationMs;
-        var gcdDurationChanged = previousGcdDuration >= 0 && gcdDuration is { } currentDuration && currentDuration != previousGcdDuration;
-        if (gcdDuration is { } duration)
-            _lastGcdDurationMs = duration;
-
-        if (changed)
-        {
-            var gaugeLine = WorldProbeLines.Begin(_builder, "gauge", now);
-            WorldProbeLines.AppendGauge(gaugeLine, payload);
-            Emit(gaugeLine);
-
-            if (repertoireChanged && bard.Repertoire > previousRepertoire && bard.ActiveSong != BardSong.None)
+        tracker.Observe(
+            new JobProbeContext
             {
-                _songCheckIndex++;
-                EmitSongProc(now, bard, previousRepertoire, previousSoul);
-            }
+                NowMs = now,
+                Gauge = frame.JobGauge ?? default,
+                HasGauge = frame.JobGauge is not null,
+                Frame = frame,
+                Trigger = JobProbeTrigger.Frame,
+                Verbose = _configuration.CombatRoutine.VerboseLog,
+                AnimationLockMs = _currentAnimationLockMs,
+            },
+            _probeSink);
+    }
+
+    private IJobProbeTracker? EnsureTracker(in CombatFrame frame)
+    {
+        // 量谱种类是更准的信号：`JobId` 在职业切换瞬间会先变一帧，而量谱已经是新职业的形状。
+        var pack = frame.JobGauge is { } gauge ? JobPackRegistry.ForGauge(gauge.Kind) : null;
+        // 量谱缺失（切职业的那一帧、或该职业不报量谱）时才退回按职业查包；`JobId` 是可空的，
+        // 读不到职业就当作没有包，不猜一个默认职业。
+        if (pack is null && frame.Player.JobId is { } job)
+            pack = JobPackRegistry.For(job);
+        if (pack is null)
+        {
+            _trackerPack = null;
+            _tracker = null;
+            return null;
         }
 
-        // GCD 时长单变（歌/诗心都没变）也是一层加速上/下，必须单独记一行。
-        if (seeded && (songChanged || repertoireChanged || gcdDurationChanged))
-            EmitMuse(now, bard, gcdDuration);
+        // 包重注册（热重载/训练切换）后，旧 tracker 里的跨帧状态属于旧包，必须整只换掉而不是复用。
+        if (!ReferenceEquals(pack, _trackerPack))
+        {
+            _trackerPack = pack;
+            _tracker = pack.Client.CreateProbeTracker();
+        }
 
-        if (changed && seeded && (songChanged || repertoireChanged || soulChanged))
-            EmitLink(frame, now, bard, bard.Repertoire - previousRepertoire, bard.SoulVoice - previousSoul);
+        return _tracker;
     }
 
-    // 一次诗心判定：前后读数 + 同帧动作归因。真机用它回答"一首歌 14 还是 15 次"与"灵魂之声 +5 跟谁走"。
-    private void EmitSongProc(long now, in BardGauge bard, byte previousRepertoire, byte previousSoul)
+    // 职业无关的量谱行：首帧、或量谱种类变化时写一行 `gauge=<Kind>`（无包也写——这是 P2 之前的旧行为，
+    // "其余职业只报种类"那一行不能因为包体系缺席就整体消失）。职业专属字段（诗人的 song/last/…）
+    // 由包 tracker 写；本帧 tracker 已经发过 `gauge` 行时不再补，否则同一帧会出现两行。
+    private void EmitGaugeKindLine(in CombatFrame frame, long now)
     {
-        var usedSinceLastFrame = UsedSinceLastFrame();
-        var builder = WorldProbeLines.Begin(_builder, "songProc", now);
-        WorldProbeLines.AppendSongProc(
-            builder,
-            _songStartedMs == 0 ? 0 : now - _songStartedMs,
-            _songCheckIndex,
-            previousRepertoire,
-            bard.Repertoire,
-            previousSoul,
-            bard.SoulVoice,
-            WorldProbeLines.SongProcSource(
-                usedSinceLastFrame && _lastUsedId == EmpyrealArrowId,
-                usedSinceLastFrame && _lastUsedKind != Contracts.ActionKind.Gcd));
+        if (frame.JobGauge is not { } gauge)
+            return;
+        if (_gaugeSeeded && gauge.Kind == _lastGaugeKind)
+            return;
+
+        _gaugeSeeded = true;
+        _lastGaugeKind = gauge.Kind;
+        if (_trackerEmittedGauge)
+            return;
+
+        var builder = WorldProbeLines.Begin(_builder, "gauge", now);
+        WorldProbeLines.AppendGauge(builder, frame.JobGauge);
         Emit(builder);
     }
 
-    // "自上帧以来有过一次成功提交"——不是"这一帧正好有"：真机上动作与量谱变化常常差一帧
-    // （提交在 `Advance` 之前、量谱在 `Advance` 里变），按严格同帧判会把 GCD 的 +5 全标成 trait。
-    private bool UsedSinceLastFrame() => _lastUsedAtMs > 0 && _lastUsedAtMs >= _lastFrameMs;
-
-    // GCD 时长变化 = 有一层加速上/下了。`museStacks`/`remainMs` 帧上没有，写 `-`；`rep` 是**当前歌**的
-    // 诗心，切歌后 Muse 层数与它无关（见 `WorldProbeLines.AppendMuse`）。
-    private void EmitMuse(long now, in BardGauge bard, long? gcdDurationMs)
+    // tracker 由包实现，但输出仍要落在探针同一个日志 sink 上。channel 留着，供以后按 kind 分流；
+    // 正文本身已经以 `WORLD <kind>` 开头，所以现在只写正文就能保持逐字不变。
+    private sealed class ProbeSink : IJobProbeSink
     {
-        var builder = WorldProbeLines.Begin(_builder, "muse", now);
-        WorldProbeLines.AppendMuse(builder, bard.Repertoire, null, null, gcdDurationMs, bard.ActiveSong.ToString(), bard.SongRemainingMs);
-        Emit(builder);
+        private readonly WorldProbe _owner;
+
+        public ProbeSink(WorldProbe owner) => _owner = owner;
+
+        public void Append(string channel, string line)
+        {
+            if (string.Equals(channel, "gauge", StringComparison.Ordinal))
+                _owner._trackerEmittedGauge = true;
+            _owner.EmitTrackerLine(channel, line);
+        }
     }
 
-    // 联动行：量谱变化那一刻，把同帧的**多充能动作读数**和**目标身上的状态**一起写下来。
-    //
-    // 判读方式：某条多充能动作的 `剩余` 在诗心 +1 的同一帧掉了 7500ms（贤者的叙事谣下的碎心箭），
-    // 而平时间隔的减少量只应等于两次量谱变化之间的 `dt`。`cd` 行也能看到跳变，但它是 1 秒采样，
-    // 无法把跳变与"诗心那一层"对齐到同一时间戳——这一行的存在就是为了让因果关系可见。
-    // 灵魂之声变化也走这一行（`soulDelta`/`soulSource`）：+5 跟判定还是跟 GCD，靠它分辨。
-    private void EmitLink(in CombatFrame frame, long now, in BardGauge bard, int repertoireDelta, int soulDelta)
-    {
-        var builder = WorldProbeLines.Begin(_builder, "link", now);
-        WorldProbeLines.Field(builder, "dt", _lastLinkMs == 0 ? 0 : now - _lastLinkMs);
-        _lastLinkMs = now;
-        WorldProbeLines.Field(builder, "song", bard.ActiveSong.ToString());
-        WorldProbeLines.Field(builder, "songRemain", bard.SongRemainingMs);
-        WorldProbeLines.Field(builder, "rep", bard.Repertoire);
-        WorldProbeLines.Field(builder, "repDelta", repertoireDelta);
-        WorldProbeLines.Field(builder, "soul", bard.SoulVoice);
-        WorldProbeLines.AppendLinkSoul(
-            builder,
-            soulDelta,
-            soulDelta == 0
-                ? "-"
-                : WorldProbeLines.SoulSource(
-                    repertoireDelta > 0,
-                    UsedSinceLastFrame() && _lastUsedKind == Contracts.ActionKind.Gcd));
-        WorldProbeLines.AppendCharges(builder, frame.ActionStates.Span, 4);
-
-        var targetId = frame.CurrentTarget.ObjectId ?? frame.Player.CurrentTargetObjectId ?? 0;
-        if (targetId != 0)
-            WorldProbeLines.AppendStatuses(builder, "target", frame.Statuses.Span, targetId, frame.Player.ObjectId, 8);
-
-        var window = frame.ExecutionWindow;
-        builder.Append(" | gcd=").Append(window.GcdRemainingMs?.ToString(WorldProbeLines.Invariant) ?? "-")
-            .Append('/').Append(window.GcdDurationMs?.ToString(WorldProbeLines.Invariant) ?? "-")
-            .Append(" | lock=").Append(TryRead(() => _actions.AnimationLock, out var animationLock)
-                ? animationLock.ToString("F0", WorldProbeLines.Invariant)
-                : "-");
-        Emit(builder);
-    }
+    private void EmitTrackerLine(string channel, string line) => CoreLogger.Info(line);
 
     private void AccumulateFrameGap(long now)
     {
@@ -809,7 +771,6 @@ public sealed class WorldProbe : IWorldProbe
     {
         _lastUsedId = actualId;
         _lastUsedKey = intent.ActionKey.Value;
-        _lastUsedAtMs = now;
         _lastUsedKind = intent.Kind;
         if (_pending.Count == PendingCapacity)
             _pending.RemoveAt(0);

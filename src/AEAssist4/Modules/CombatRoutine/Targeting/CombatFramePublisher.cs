@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.JobPack;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -65,12 +66,15 @@ public sealed class CombatFramePublisher
     // 已经核对过"来源按声明顺序回填"的 generation。换 generation 后的第一帧核对一次，之后不再付这份钱。
     private long _verifiedGeneration;
     private FramePublishDiagnostics _diagnostics;
+    // 量谱钳位诊断用的职业包查找。默认走 `JobPackRegistry`；测试可以注入，避免全局注册表在并行测试里互相覆盖。
+    private readonly Func<JobGaugeKind, IJobPack?> _gaugePackResolver;
 
-    public CombatFramePublisher(ICombatFrameSnapshotSource source, TargetMemory memory, int entityCapacity = 256, int partyCapacity = 8, int statusCapacity = 512, int eventCapacity = 256, IReadOnlyList<ActionSamplerEntry>? declaredActions = null, int actionStateCapacity = 256, int enemyListCapacity = 64, int blockedTargetCapacity = 16, TargetRejectionMemory? rejections = null)
+    public CombatFramePublisher(ICombatFrameSnapshotSource source, TargetMemory memory, int entityCapacity = 256, int partyCapacity = 8, int statusCapacity = 512, int eventCapacity = 256, IReadOnlyList<ActionSamplerEntry>? declaredActions = null, int actionStateCapacity = 256, int enemyListCapacity = 64, int blockedTargetCapacity = 16, TargetRejectionMemory? rejections = null, Func<JobGaugeKind, IJobPack?>? gaugePackResolver = null)
     {
         _source = source;
         _memory = memory;
         _rejections = rejections;
+        _gaugePackResolver = gaugePackResolver ?? JobPackRegistry.ForGauge;
         _buffers =
         [
             new Buffer(entityCapacity, partyCapacity, statusCapacity, eventCapacity, actionStateCapacity, enemyListCapacity, blockedTargetCapacity),
@@ -321,38 +325,40 @@ public sealed class CombatFramePublisher
         _ => false
     };
 
-    // 诗人诗心的已知内容上界（官方职业技能表 Army's Paeon 词条："Can be stacked up to 4 times"）。
-    // Mage's Ballad / Wanderer's Minuet 期间攒不到 4 是"会被消耗"的内容事实，不是这里的上界。
-    private const int KnownBardRepertoireMax = 4;
-
-    // 诗人灵魂之声的已知内容上界（Apex Arrow 的灵魂之声条 0..100）。
-    private const int KnownBardSoulVoiceMax = 100;
-
+    // 诗人诗心的已知内容上界是 4（官方职业技能表 Army's Paeon 词条："Can be stacked up to 4 times"）；
+    // 灵魂之声是 0..100。这两条是**职业内容知识**，所以上界由诗人包给出，宿主只按字段名读同一份载荷再比较。
+    //
     // 超出已知上界的读数**只记一笔报告，不影响发布**：字段与取值进诊断，由 `CombatRoutineService` 按门控
     // 打一条 Warning。存在理由：若只留下"量谱损坏"这一个词，就没有任何线索指向是哪个字段、值是多少，
     // 只能靠人肉读官方词条加代码才定位。
     //
-    // 一帧里几个字段离谱就算几次；字段身份记"最后查到的那个"（`Repertoire` 先于 `SoulVoice`）。
+    // 一帧里几个字段离谱就算几次；字段身份记"最后查到的那个"（按包给的顺序遍历）。
     private void NoteGaugeAnomalies(in JobGaugePayload value)
     {
-        if (value.Bard is not { } bard)
+        var pack = _gaugePackResolver(value.Kind);
+        if (pack is null)
             return;
 
         var anomalies = 0L;
-        var field = GaugeAnomalyField.None;
-        var reading = 0;
-        if (bard.Repertoire > KnownBardRepertoireMax)
-        {
-            anomalies++;
-            field = GaugeAnomalyField.BardRepertoire;
-            reading = bard.Repertoire;
-        }
+        string? field = null;
+        var lastReading = 0;
 
-        if (bard.SoulVoice > KnownBardSoulVoiceMax)
+        // 按索引走而不是 `foreach`：这是每帧都跑的热路径，`foreach` 走 `IReadOnlyList<T>` 接口时
+        // 数组会给出一个装箱的枚举器（每帧约 32 字节），正好把"发布零分配"那条门禁打红。
+        var bounds = pack.Client.GaugeBounds;
+        for (var index = 0; index < bounds.Count; index++)
         {
+            var bound = bounds[index];
+            // 字段名是包与量谱世界之间的契约（`JobGaugeBound.Field` 与 `SimulatedGaugeFieldId` 同名）；
+            // 解析不了就跳过这一条，而不是把整帧判坏。
+            if (!Enum.TryParse<SimulatedGaugeFieldId>(bound.Field, out var fieldId))
+                continue;
+            if (!pack.World.TryReadGaugeField(value, fieldId, out var reading) || reading <= bound.Max)
+                continue;
+
             anomalies++;
-            field = GaugeAnomalyField.BardSoulVoice;
-            reading = bard.SoulVoice;
+            field = bound.Field;
+            lastReading = reading;
         }
 
         if (anomalies == 0)
@@ -362,7 +368,7 @@ public sealed class CombatFramePublisher
         {
             GaugeAnomalies = _diagnostics.GaugeAnomalies + anomalies,
             GaugeAnomaly = field,
-            GaugeAnomalyValue = reading
+            GaugeAnomalyValue = lastReading
         };
     }
 

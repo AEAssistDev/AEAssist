@@ -14,7 +14,8 @@
 - `Fflogs/` — FFLogs v2 网络通道与草稿；`ReferenceCadence` 是参考 GCD 中位数的唯一来源。
 - `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
 - `Scenario/` — 单副本重放链路：`eval scenario` 报告（schema `scenario-v1`）、`ScenarioRunner` 重放与 ratio、`RoutineHost` 宿主（`IPolicyProvider` 注入点，构造时装 `GreedyPolicy`，策略失败直接不决策），以及这条链专用的常量、确定性随机流、bootstrap 汇总、动作计数与动作 id 映射。配对判决（`eval scenario --paired`，schema `paired-v1`）也在这里：`PolicyAssembly`（排班 + 两容差 + 候选扣留的指纹）、`PolicySnapshot`（快照与 `scenario-v1` 报告都能当基线）、`PairedHoldPolicy`（评估侧装饰器，扣留候选不改生产）、`PairedDelta`（逐副本 Δ + 符号检验）、`PairedScenarioCommand`。
-- `Search/` — 自主搜索（`search run`）：`SearchKnob`/`SearchKnobs`（闭集旋钮与形状范围）、`SearchSpace`（`bard-search-space-v1` 的加载与校验）、`SearchPoint`（读/写单个旋钮，读写必须还原同一装配）、`PairedEvaluator`（复用 `PairedScenarioCommand.RunOne` 的配对评估）、`ChampionLoop`（坐标下降 + 拟合集/确认集两道闸）、`SearchCommand`（命令行、封存集硬拒、`--verify` 事后核对、JSONL 账目）。判据与护栏见 `docs/ai-acr/search.md`：**搜索的接受只是提案，进生产还要过第三轴 + KPI + 机制一句话**。
+- `Search/` — 自主搜索（`search run`）：`SearchKnob`/`SearchKnobs`（闭集旋钮与形状范围）、`SearchSpace`（`bard-search-space-v1` 的加载与校验）、`SearchPoint`（读/写单个旋钮，读写必须还原同一装配）、`PairedEvaluator`（换装配的配对评估）、`AxisEvaluator`（换世界的配对评估）、`ChampionLoop`（坐标下降 + 拟合集/确认集两道闸）、`RegretProposal`（`--regret=`：把 `analyze deviation` 的逐点后悔值按动作归到旋钮，只排尝试顺序）、`SearchCommand`（命令行、封存集硬拒、`--verify` 事后核对、JSONL 账目）。判据与护栏见 `docs/ai-acr/search.md`：**搜索的接受只是提案，进生产还要过第三轴 + KPI + 机制一句话**。
+- `Solver/` — 应对轴求解（`solve response`）：`WindowPlacer`（爆发窗落位的候选生成，硬约束"整窗在可打段内"）、`ResponseSolveCommand`（候选评估、两道闸、写出 `bard-response-v1` 与 JSONL 账目）、`AxisFileWriter`（把候选窗写进轴文件的副本）。当前只解窗位，且受 `party-follow` 世界未落地限制，见 `openspec/changes/fight-and-response-axis/tasks.md` 的 R3.0。
 - 根目录 — `Program`（CLI 分发）、`TrainingWorld`、`BardEpisodeRunner`、`EpisodeScenario(s)`、`HandwrittenBardRotation`、`PolicyRotationHost`、`AoeHandling*` 与 `SingleTargetScope`。
 
 ## 新职业复用边界
@@ -52,7 +53,7 @@
     - 直伤 `SourceId` 记录动作 ID；DoT 记录状态 ID（`1200`/`1201`）；汇总必须保留未配对列表。
     - 自比自控制臂传 `bossActorId: 0`；多目标按 actor 路由至主目标、`boss2` 与小怪槽（三格）。
     - 匹配锚定施法时刻（`DamageAnchorMs = 2000`）；buff 止边综合考量时长与绝对时刻。
-11. **不支持的开关**：`--plans`、`--dot-pricing`、`--policy`、`--verify`、`--regret` 等（`eval` 一侧）传入即退出码 2；唯一例外是 `search run --verify=<set>` 这条事后核对（只报告不回流，见 `docs/ai-acr/search.md`）。负结果与读数详见 `docs/ai-acr/negative-results.md`。
+11. **不支持的开关**：`--plans`、`--dot-pricing`、`--policy`、`--verify`、`--regret` 等（`eval` 一侧）传入即退出码 2；唯一的两处例外是 `search run --verify=<set>`（事后核对，只报告不回流）与 `search run --regret=<path>`（只排尝试顺序），见 `docs/ai-acr/search.md`。负结果与读数详见 `docs/ai-acr/negative-results.md`。
 
 ## 常用命令与关键参数
 

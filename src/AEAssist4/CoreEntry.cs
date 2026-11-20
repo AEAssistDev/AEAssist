@@ -4,6 +4,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using AEAssist4.CombatRoutine;
 using AEAssist4.Config;
+using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Diagnostics;
 using AEAssist4.Framework.Log;
@@ -37,6 +38,20 @@ public class CoreEntry : IDisposable
         moduleManager.Initialize();
 
         App.Initialize(provider, baseDir);
+
+        // 职业包：在第一次发布帧之前扫一遍 ACR 目录。宿主不知道有哪些职业，包由目录里的契约决定；
+        // 没有包也不报错（ACR 目录还没构建时，靠包提供内容的职业只是缺内容）。
+        try
+        {
+            var acrRoot = RotationManager.ResolveAcrRootDirectory(pluginInterface);
+            var packs = JobPackCatalog.RegisterFromDirectory(acrRoot, message => CoreLogger.Warning(message));
+            if (packs > 0)
+                CoreLogger.Info($"Registered {packs} job pack(s) from {acrRoot}");
+        }
+        catch (Exception exception)
+        {
+            CoreLogger.Warning($"Job pack catalog failed: {exception.Message}");
+        }
 
         // 世界探针：摘要要在日志 sink 关掉之前写出去，所以这里先解析出来、`Dispose` 里显式 Flush。
         // 容器自身的 Dispose 发生在 `App.Shutdown()`（关日志）之后，那时再写就静默丢了。

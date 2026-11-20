@@ -1,7 +1,9 @@
-﻿using AEAssist4.Simulation;
+using AEAssist4.Simulation;
 using Xunit;
 // 环境那份技能表侧的动作 id 与 BardAI 包 catalog 声明的 id 是两份独立的声明，这条测试是它们之间唯一的网。
 using BardActions = AEAssist.ACR.BardAI.Valuation.BardActions;
+
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -30,7 +32,7 @@ public class SimulatedActionKeyTableTests
         {
             // 药水：`CanonicalId` 声明成 0（物品 id 由宿主按用户配置解析），key 表里它的值是 null。
             var isPotion = entry.Kind is AEAssist4.CombatRoutine.Contracts.ActionKind.Potion;
-            Assert.True(SimulatedActionSpecs.TryGetBardActionId(entry.Key.Value, out var actionId),
+            Assert.True(BardActionTable.TryGetBardActionId(entry.Key.Value, out var actionId),
                 $"catalog 的 key '{entry.Key.Value}' 不在 key 表里。");
             if (isPotion)
             {
@@ -40,7 +42,7 @@ public class SimulatedActionKeyTableTests
 
             Assert.NotEqual(0u, actionId);
             // 那一行必须真的在表里，且它自己的 id 就是这张表给的那个数。
-            Assert.True(SimulatedActionSpecs.BardDefaults.Any(spec => spec.ActionId == actionId),
+            Assert.True(BardActionTable.BardDefaults.Any(spec => spec.ActionId == actionId),
                 $"key '{entry.Key.Value}' 对到 {actionId}，但表里没有这一行。");
         }
     }
@@ -55,10 +57,10 @@ public class SimulatedActionKeyTableTests
     [Fact]
     public void TheKeyTableCoversEveryCatalogEntry()
     {
-        Assert.True(SimulatedActionSpecs.BardActionKeyCount >= BardActions.Entries.Length,
-            $"key 表只注册了 {SimulatedActionSpecs.BardActionKeyCount} 条，少于 catalog 的 {BardActions.Entries.Length} 条。");
+        Assert.True(BardActionTable.BardActionKeyCount >= BardActions.Entries.Length,
+            $"key 表只注册了 {BardActionTable.BardActionKeyCount} 条，少于 catalog 的 {BardActions.Entries.Length} 条。");
         Assert.All(BardActions.Entries, entry =>
-            Assert.True(SimulatedActionSpecs.TryGetBardActionId(entry.Key.Value, out _),
+            Assert.True(BardActionTable.TryGetBardActionId(entry.Key.Value, out _),
                 $"catalog 的 key '{entry.Key.Value}' 不在 key 表里。"));
     }
 
@@ -68,10 +70,10 @@ public class SimulatedActionKeyTableTests
     [Fact]
     public void UnknownKeysAndIdlessKeysAreDifferentFacts()
     {
-        Assert.False(SimulatedActionSpecs.TryGetBardActionId("no-such-action", out var unknown));
+        Assert.False(BardActionTable.TryGetBardActionId("no-such-action", out var unknown));
         Assert.Equal(0u, unknown);
 
-        Assert.True(SimulatedActionSpecs.TryGetBardActionId("potion", out var potion));
+        Assert.True(BardActionTable.TryGetBardActionId("potion", out var potion));
         Assert.Equal(0u, potion);
     }
 }

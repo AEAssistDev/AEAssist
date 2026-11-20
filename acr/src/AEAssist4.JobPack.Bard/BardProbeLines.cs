@@ -1,0 +1,72 @@
+using System.Text;
+using AEAssist4.JobPack;
+
+namespace AEAssist4.JobPack.Bard;
+
+// 诗人专属的 `WORLD` 行片段：`songProc` / `muse` / `link` 的职业字段在这里拼。
+//
+// P4 之前这些方法住在 ABI 的 `JobProbeLines` 里，等于把诗人的 token 表塞进所有职业共享的契约；
+// 现在 ABI 只留职业中立的原语（`Begin` / `Field` / `AppendGauge` / `AppendStatuses` / `AppendActionState` /
+// `AppendCharges`），诗人这几行的字段名归本包。输出必须与旧实现逐字一致——
+// `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/WorldProbeBardLinesTests.cs` 钉着这几行。
+public static class BardProbeLines
+{
+    // `songProc.source` 的**相关性标签**：自上帧以来用了九天连箭 = `ea`；用了别的**非 GCD** 动作 = `trait`；
+    // 其余 = `natural`。GCD 本身不产生诗心（它只加灵魂之声），所以 GCD 不让这个标签变成 `trait`。
+    // 探针看不到游戏内部"为什么加了一层诗心"，这里只写同帧发生了什么。
+    public static string SongProcSource(bool empyrealArrowSinceLastFrame, bool nonGcdUseSinceLastFrame) =>
+        empyrealArrowSinceLastFrame ? "ea" : nonGcdUseSinceLastFrame ? "trait" : "natural";
+
+    // `link.soulSource`：同帧诗心 +1 = `proc`；同帧有 GCD = `gcd`；其余 = `trait`。
+    // 真机上"灵魂之声 +5 到底跟判定还是跟 GCD"就靠这一列分辨。
+    public static string SoulSource(bool repertoireChanged, bool gcdUseSinceLastFrame) =>
+        repertoireChanged ? "proc" : gcdUseSinceLastFrame ? "gcd" : "trait";
+
+    // 一次诗心判定的前后读数。`checkIndex` 从**这首歌唱起**算 1，切歌归零；`songElapsed` 是探针第一次
+    // 看到这首歌到现在的毫秒数（不是游戏给的剩余，探针算不了真机上的绝对起点）。
+    public static void AppendSongProc(
+        StringBuilder builder,
+        long songElapsedMs,
+        int checkIndex,
+        byte repBefore,
+        byte repAfter,
+        byte soulBefore,
+        byte soulAfter,
+        string source)
+    {
+        JobProbeLines.Field(builder, "songElapsed", songElapsedMs);
+        JobProbeLines.Field(builder, "checkIndex", checkIndex);
+        JobProbeLines.Field(builder, "repBefore", repBefore);
+        JobProbeLines.Field(builder, "repAfter", repAfter);
+        JobProbeLines.Field(builder, "soulBefore", soulBefore);
+        JobProbeLines.Field(builder, "soulAfter", soulAfter);
+        JobProbeLines.Field(builder, "source", source);
+    }
+
+    // 军神加护（Army's Muse）的读数。**`museStacks`/`remainMs` 今天帧上没有**：模拟器把 Muse 层数
+    // 存在 `BardGaugeModel` 内部，切歌那一刻诗心会归零，所以窗口里的 `rep` 不是 Muse 层数。
+    // 两个未知字段写 `-`；`gcdDurationMs` 才是反推加速曲线的那一列，`rep` 是当前歌的诗心。
+    public static void AppendMuse(
+        StringBuilder builder,
+        byte repertoire,
+        long? museStacks,
+        long? remainMs,
+        long? gcdDurationMs,
+        string sourceSong,
+        long songRemainMs)
+    {
+        JobProbeLines.Field(builder, "rep", repertoire);
+        JobProbeLines.Field(builder, "museStacks", museStacks);
+        JobProbeLines.Field(builder, "remainMs", remainMs);
+        JobProbeLines.Field(builder, "gcdDurationMs", gcdDurationMs);
+        JobProbeLines.Field(builder, "sourceSong", sourceSong);
+        JobProbeLines.Field(builder, "songRemain", songRemainMs);
+    }
+
+    // `link` 的灵魂之声增量与来源（见 `SoulSource`）。
+    public static void AppendLinkSoul(StringBuilder builder, int soulDelta, string soulSource)
+    {
+        JobProbeLines.Field(builder, "soulDelta", soulDelta);
+        JobProbeLines.Field(builder, "soulSource", soulSource);
+    }
+}

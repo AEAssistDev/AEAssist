@@ -3,7 +3,7 @@ using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist.ACR.BardAI.Bard;
-using AEAssist4.CombatRoutine.JobFacts;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI;

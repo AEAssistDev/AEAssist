@@ -1,6 +1,7 @@
 using AEAssist4;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using AEAssist4.Framework.Log;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
@@ -94,14 +95,14 @@ public sealed class CombatRunCheck
     //
     // 与上面基线的关系：这条断言比计数基线强。四个计数只回答"一共打了几发"，一发不发、
     // 隔一格发一发，只要总数凑得上它照样绿；而这条逐对回答"每一次都接上了没有"。
-    private const long MaxGcdGapMs = (long)SimulatedActionSpecs.GcdRecastMs + StepMs + 100;
+    private const long MaxGcdGapMs = (long)SimulatedActionTiming.GcdRecastMs + StepMs + 100;
 
     // 有 Repertoire 加速时最短的 GCD：2500ms × (1 − 4×4%) = 2100ms。`--combat-run` 的跑道会唱歌，
     // 诗心最多 4 层，所以间隔下界不能再钉 2500；没有这一条时，合法的 2100ms 会被误判成"复唱没转好"。
     // 从基准推出来，不要写 2100：基准改了（`--skill-speed` 或换版本）而这里没跟着改，断言就会在
     // "明明合法"的间隔上红——那类红看起来像"循环坏了"。
     private const float MaxGaugeSpeedup = 0.84f;
-    private const long MinGcdRecastMs = (long)(SimulatedActionSpecs.GcdRecastMs * MaxGaugeSpeedup);
+    private const long MinGcdRecastMs = (long)(SimulatedActionTiming.GcdRecastMs * MaxGaugeSpeedup);
 
     // 第一发 GCD 最晚可以什么时候来。跑道把 GCD 复唱组铺成"刚打出去"（剩余满格 2500ms），
     // 而 GCD lane 的门是"剩余 ≤ `ActionQueueWindowMs`(500)"才开——所以按构造它最早就是
@@ -109,26 +110,35 @@ public sealed class CombatRunCheck
     // 因此这一条钉的不是"能不能更早"（更早在构造上不可能），而是"没能更晚"：它一旦变大，
     // 就是起手多等了一拍——而那正好是下面那道间隔断言看不见的一种缝（它发生在第一格之前）。
     // 同样从基准推：这一格的时长就是 GCD 基准。
-    private const long MaxFirstGcdMs = (long)SimulatedActionSpecs.GcdRecastMs;
+    private const long MaxFirstGcdMs = (long)SimulatedActionTiming.GcdRecastMs;
 
-    // 伶牙俐齿的动作 id：从世界的 bard key 表取，不在这里再抄一遍数字（抄一遍就有两份真相）。
-    private static readonly uint IronJawsActionId =
-        SimulatedActionSpecs.TryGetBardActionId("iron-jaws", out var ironJawsId) ? ironJawsId : 0u;
+    // 伶牙俐齿的动作 id：从职业包的 key 表取，不在这里再抄一遍数字（抄一遍就有两份真相）。
+    private static uint IronJawsActionId => RequireBardActionId("iron-jaws");
 
-    private static readonly uint CausticBiteActionId =
-        SimulatedActionSpecs.TryGetBardActionId("caustic-bite", out var causticBiteId) ? causticBiteId : 0u;
+    private static uint CausticBiteActionId => RequireBardActionId("caustic-bite");
 
-    private static readonly uint StormbiteActionId =
-        SimulatedActionSpecs.TryGetBardActionId("stormbite", out var stormbiteId) ? stormbiteId : 0u;
+    private static uint StormbiteActionId => RequireBardActionId("stormbite");
 
     // DoT 威力下界：满覆盖约 1800（120 秒 / 3 秒 × 45），实测 1740；掉档一次就掉 20–25。
     private const double DotPotencyFloor = 1_650d;
 
     // 辉煌箭的动作 id 与它的基础威力（100 级口径）。用来把"威力合计"折回段数：
     // 一发 280、被纷乱箭加成的一发是 3×280，所以 威力/280 减去发数就是"白赚的段数"。
-    private static readonly uint RefulgentActionId =
-        SimulatedActionSpecs.TryGetBardActionId("refulgent-arrow", out var refulgentId) ? refulgentId : 0u;
+    private static uint RefulgentActionId => RequireBardActionId("refulgent-arrow");
     private const float RefulgentPotency = 280f;
+
+    // 诗人职业包必须有：`--combat-run` 的读数全部由职业包的动作表与 key 表定义，
+    // 缺包时明确报出该构建哪一半，而不是静默跑一套空表。
+    private static IJobWorld BardWorld() => JobPackRegistry.For(JobId.Bard)?.World
+        ?? throw new InvalidOperationException(
+            "模拟器场景必须装有诗人职业包：Output/ACR/BardAI/BardAI.jobpack.dll 没有注册成功（先构建 ACR 半边，再跑模拟器）。");
+
+    private static uint RequireBardActionId(string key)
+    {
+        if (!BardWorld().TryGetActionId(key, out var actionId))
+            throw new InvalidOperationException($"诗人职业包的 key 表里查不到 '{key}'——动作表与 catalog 对不上。");
+        return actionId.GetValueOrDefault(0u);
+    }
 
     // 逐发轨迹：本场里每一次成功提交（按时间序）。存的是值类型，不装箱。
     private readonly List<TraceEntry> _trace = new(TraceCapacity);
@@ -243,8 +253,13 @@ public sealed class CombatRunCheck
         // 起手先验前置：缺包 / 没选中 rotation / catalog 的 key 与技能表对不上，这三件事都会让整场
         // 推演安静地跑成 0 提交，而那时的失败消息指向的是"世界坏了"。早点把它们分开报。
         RequirePreconditions();
-        _lastSong = _world.ActiveSong;
+        _lastSong = ReadActiveSong();
     }
+
+    // 活动歌读数：世界只提供中立的量谱字段读口，`BardSong` 这层解释留在这一侧——
+    // `SimulatedCombatWorld` 不再有职业专属的 `ActiveSong` 属性。
+    private BardSong ReadActiveSong() =>
+        _world.TryReadGaugeField(SimulatedGaugeFieldId.ActiveSong, out var value) ? (BardSong)value : BardSong.None;
 
 
 
@@ -325,7 +340,7 @@ public sealed class CombatRunCheck
     //
     //   1. rotation 被选中了（缺包时 `Attach` 只写一句 `LastOperation`、不抛）；
     //   2. 它的 catalog 声明了动作，且每一个 key 都在环境那份技能表里找得到
-    //     （key 与 id 是两份独立声明，会对不上——见 `SimulatedActionSpecs.TryGetBardActionId`）；
+    //     （key 与 id 是两份独立声明，会对不上——见 `IJobWorld.TryGetActionId`）；
     //   3. 两条 lane 都有条目（否则"两条 lane 都出过手"从一开始就不可能成立）。
     private void RequirePreconditions()
     {
@@ -338,13 +353,15 @@ public sealed class CombatRunCheck
         var ogcd = 0;
         foreach (var key in keys!)
         {
-            if (!SimulatedActionSpecs.TryGetBardActionId(key, out var actionId))
+            if (!BardWorld().TryGetActionId(key, out var maybeActionId))
             {
                 Require(false,
                     $"catalog 声明的 key '{key}' 在技能表里查不到对应动作——" +
-                    $"`SimulatedActionSpecs.TryGetBardActionId` 那张 key 表漏了这一条。");
+                    $"职业包的 `IJobWorld.TryGetActionId` 那张 key 表漏了这一条。");
                 continue;
             }
+
+            var actionId = maybeActionId.GetValueOrDefault(0u);
 
             // 0 = 这类动作没有固定 id（今天只有药水：它的 catalog 条目 `CanonicalId` 声明成 0，
             // 物品 id 由宿主按插件配置解析）。所以 id 那一步跳过，但它照样要出现在技能表里——
@@ -379,7 +396,7 @@ public sealed class CombatRunCheck
         if (_world.Repertoire > _peakRepertoire)
             _peakRepertoire = _world.Repertoire;
 
-        var song = _world.ActiveSong;
+        var song = ReadActiveSong();
         if (song != _lastSong)
         {
             if (song != BardSong.None)
@@ -607,7 +624,7 @@ public sealed class CombatRunCheck
         Require(_elapsedMs >= RunLengthMs, $"没跑满 {RunLengthMs}ms 模拟时间。{actual}");
         Require(gcdKinds > 0, $"GCD lane 一个动作都没成功提交过。{actual}");
         Require(ogcdKinds > 0, $"oGCD lane 一个动作都没成功提交过。{actual}");
-        Require(_songSwitches >= 1, $"歌一次都没切换过（`ActiveSong` 从未出现第二个非空取值）。{actual}");
+        Require(_songSwitches >= 1, $"歌一次都没切换过（量谱活动歌字段从未出现第二个非空取值）。{actual}");
         Require(_peakSoulVoice >= SoulVoiceThreshold,
             $"灵魂之声从未到过循环读的阈值 {SoulVoiceThreshold}（量谱没被动作推起来？）。{actual}");
         Require(_peakRepertoire > 0, $"诗心从未到过非零。{actual}");
@@ -678,8 +695,8 @@ public sealed class CombatRunCheck
             + $"循环在那一拍上没接住。{Summary}");
         Require(maxIntervalMs <= MaxGcdGapMs,
             $"最长的 GCD 间隔 {maxIntervalMs}ms 超过了 {MaxGcdGapMs}ms。{Summary}");
-        Require(_gcdSubmissionsMs.Count >= RunLengthMs / SimulatedActionSpecs.GcdRecastMs,
-            $"这一场里的 GCD 发数少于无加速时的最小格数（{RunLengthMs / SimulatedActionSpecs.GcdRecastMs} 发）——"
+        Require(_gcdSubmissionsMs.Count >= RunLengthMs / SimulatedActionTiming.GcdRecastMs,
+            $"这一场里的 GCD 发数少于无加速时的最小格数（{RunLengthMs / SimulatedActionTiming.GcdRecastMs} 发）——"
             + $"有整整一格 GCD 从头到尾没被用上。{Summary}");
         Require(_gcdSubmissionsMs.Count > 1 && _gcdSubmissionsMs[0] <= MaxFirstGcdMs,
             $"第一发 GCD 来得太晚（{(_gcdSubmissionsMs.Count > 0 ? _gcdSubmissionsMs[0] : -1)}ms > {MaxFirstGcdMs}ms）——"
@@ -757,7 +774,7 @@ public sealed class CombatRunCheck
             // 跑长报这一场的长度（带时间轴时是 `_runLengthMs`，不是 120 秒的默认值）：
             // 表头报错会让"6000 步的推演"看起来像"1200 步"。
             writer.WriteLine($"# runMs={_runLengthMs} stepMs={StepMs} evaluationsPerStep={EvaluationsPerStep} "
-                + $"gcdRecastMs={SimulatedActionSpecs.GcdRecastMs} maxGcdGapMs={MaxGcdGapMs}");
+                + $"gcdRecastMs={SimulatedActionTiming.GcdRecastMs} maxGcdGapMs={MaxGcdGapMs}");
             writer.WriteLine($"# submissions={_trace.Count} gcds={_gcdSubmissionsMs.Count} gcdGaps={_gcdGaps} "
                 + $"minGcdIntervalMs={(_minGcdIntervalMs == long.MaxValue ? 0 : _minGcdIntervalMs)}");
             writer.WriteLine($"# summary={Summary}");

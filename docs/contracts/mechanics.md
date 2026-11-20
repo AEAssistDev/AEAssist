@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答机制 profile 的**机读形状**——`schemaVersion`、`tableHash` 算法、证据等级（`probe` / `code` / `external` / `owner` / `log`）与部署门；读者是改 profile、补证据、接研究口径的人。不回答世界怎么跑（见 [combat-simulation-dynamics](../../openspec/specs/combat-simulation-dynamics/spec.md) 与 `test/AEAssist4.Simulation/`）、不回答职业事实表（见 [brd-facts-v1.md](brd-facts-v1.md)）、不回答读数（由命令现取）。
+> 回答什么问题 / 读者 / 不回答什么：回答机制 profile 的**机读形状**——`schemaVersion`、`tableHash` 算法、证据等级（`probe` / `code` / `external` / `owner` / `log`）与部署门；读者是改 profile、补证据、接研究口径的人。不回答世界怎么跑（见 [combat-simulation-dynamics](../../openspec/specs/combat-simulation-dynamics/spec.md) 与 `test/AEAssist4.Simulation/`）、不回答职业事实表（见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md)）、不回答读数（由命令现取）。
 
 > 版本：**v3 已实装**。`MechanicsProfileManifest.CurrentSchemaVersion = 3`，profile 必带 `facts` 段（`factsHash` 必须等于 `GeneratedFacts.FactsHash`）；`EvidenceKinds` 含 `probe|code|external|owner|log`；`owner` / `log` 的校验（claim 前缀、`n ≥ 10`、部署门）在 `Load`/`Parse` 里。`owner` 只替代 `probe` 的证明力，**不能替代 B6 的保真度**（日志动作重放逐事件对账）。2026-10-26（B7）起唯一 profile `brd-research-7x-l100` 为 **`deployable=true`**：`unresolved=[]`，证据 6 条 `owner` + 3 条 `log`、0 条 `probe`（本机无真机探针）；B6 是「实测 − 2 pp」的棘轮，读数与残差归因见 `brd-fidelity-v1.md`。
 
@@ -7,15 +7,15 @@
 `test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json` 是**研究口径的机读摘要**：
 它说"这份研究对应哪张技能表、依据是什么、还有哪些机制没确认"。
 
-它**不是运行时真相**：技能表仍然是 `SimulatedActionSpecs.BardDefaults`（`test/AEAssist4.Simulation/SimulatedActionSpec.cs:215`），
+它**不是运行时真相**：技能表仍然是 `BardActionTable.BardDefaults`（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:95`），
 世界照表跑；profile 只引用它、记录证据与未确认项，不改任何机制数值。
 
 ## 类型与文件
 
 | 路径 | 类型 | 作用 |
 |---|---|---|
-| `test/AEAssist4.Simulation/Profiles/MechanicsProfileManifest.cs` | `MechanicsProfileManifest` | `Load`/`Parse` + 校验 + `RequireDeployable` |
-| `test/AEAssist4.Simulation/Profiles/MechanicsProfileHash.cs` | `MechanicsProfileHash` | 对技能表算规范 SHA-256 |
+| `acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileManifest.cs` | `MechanicsProfileManifest` | `Load`/`Parse` + 校验 + `RequireDeployable` |
+| `acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileHash.cs` | `MechanicsProfileHash` | 对技能表算规范 SHA-256 |
 | `test/AEAssist4.Simulation/Profiles/ProfileNotCalibratedException.cs` | `ProfileNotCalibratedException` | 不可部署/哈希不匹配的唯一失败类型 |
 | `test/AEAssist4.Simulation/Profiles/MechanicsEvidence.cs` | `MechanicsEvidence` | 一条依据（`probe`/`code`/`external`/`owner`/`log`） |
 | `test/AEAssist4.Simulation/Profiles/MechanicsUnresolved.cs` | `MechanicsUnresolved` | 一条未确认机制 |
@@ -122,7 +122,7 @@ deployable = (unresolved 为空) ∧ ( ≥1 probe ∨ (≥1 owner ∧ ≥1 log) 
 ## 部署门
 
 ```csharp
-manifest.RequireDeployable(MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults), allowResearch);
+manifest.RequireDeployable(MechanicsProfileHash.Compute(BardActionTable.BardDefaults), allowResearch);
 ```
 
 | 情况 | 结果 |

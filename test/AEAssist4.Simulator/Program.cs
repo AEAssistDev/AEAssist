@@ -1,3 +1,4 @@
+using AEAssist4.Framework;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.Simulator;
@@ -6,6 +7,9 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // 职业数据由包提供：模拟器从 ACR 目录按 `<目录名>.jobpack.dll` 装载，与宿主启动同一口径。
+        // 装载失败只降级成一条告警；真要用到诗人包而它缺席时，场景会明确拒绝运行，不静默换一套内容。
+        JobPackCatalog.RegisterFromDirectory(AcrRootDirectory, message => Console.Error.WriteLine(message));
         var mode = ParseMode(args);
         // `--ai-run` 在构造窗口之前接走：它不开窗口、不碰 OpenGL，没有显示环境的机器也能跑。
         if (mode == SimulatorMode.AiRun)
@@ -80,6 +84,20 @@ static class Program
         // 解析名字之前先注册。加载幂等，多次 `ParseSchedule` 也安全。
         FightSchedules.LoadDirectory(SchedulesDirectory);
         return FightSchedules.Resolve(raw[prefix.Length..]);
+    }
+
+    /// <summary>
+    /// 职业包所在的 ACR 根目录。模拟器产物在 `Output/<Cfg>/Simulator/`，所以往上两级再拼 `ACR`
+    /// （与宿主 `RotationManager.ResolveAcrRootDirectory` 同一口径）。
+    /// </summary>
+    private static string AcrRootDirectory
+    {
+        get
+        {
+            var directory = new DirectoryInfo(AppContext.BaseDirectory);
+            var root = directory.Parent?.Parent;
+            return Path.Combine(root?.FullName ?? directory.FullName, "ACR");
+        }
     }
 
     /// <summary>boss 时间轴目录的源路径（与机制 profile 同法：从仓库源码树读，不依赖输出目录）。</summary>

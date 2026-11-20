@@ -101,6 +101,7 @@ internal static class ChampionLoop
     /// <param name="threads">并行度。</param>
     /// <param name="budget">配对评估次数上限。</param>
     /// <param name="log">进度输出（每接受一项打一行）。</param>
+    /// <param name="priority">L1 提案给的尝试顺序；`null` 表示按空间声明顺序。它只排顺序，不否决旋钮。</param>
     public static SearchOutcome Run(
         string dataRoot,
         SearchSpace space,
@@ -112,12 +113,15 @@ internal static class ChampionLoop
         BardConstraintProfile profile,
         int threads,
         int budget,
-        Action<string> log)
+        Action<string> log,
+        IReadOnlyList<SearchKnob>? priority = null,
+        string? axisFile = null)
     {
         ArgumentNullException.ThrowIfNull(space);
         ArgumentNullException.ThrowIfNull(start);
         ArgumentNullException.ThrowIfNull(log);
 
+        var ranges = RegretProposal.Order(space.Knobs, priority);
         var point = SearchPoint.From(start, space.Knobs.Select(range => range.Knob).ToList(), out var skipped);
         var champion = start;
         var trials = new List<SearchTrial>();
@@ -128,7 +132,7 @@ internal static class ChampionLoop
         {
             var improved = false;
 
-            foreach (var range in space.Knobs)
+            foreach (var range in ranges)
             {
                 if (!point.TryGet(range.Knob, out var current))
                     continue;
@@ -161,7 +165,7 @@ internal static class ChampionLoop
                     }
 
                     var fit = PairedEvaluator.Evaluate(
-                        dataRoot, fitSet, copies, landscape, champion, candidate, profile, threads);
+                        dataRoot, fitSet, copies, landscape, champion, candidate, profile, threads, axisFile: axisFile);
                     evaluations++;
 
                     if (fit.RatioDelta.Count == 0)
@@ -184,7 +188,7 @@ internal static class ChampionLoop
                     }
 
                     var select = PairedEvaluator.Evaluate(
-                        dataRoot, selectSet, copies, landscape, champion, candidate, profile, threads);
+                        dataRoot, selectSet, copies, landscape, champion, candidate, profile, threads, axisFile: axisFile);
                     evaluations++;
 
                     var selectPass = select.RatioDelta.Count > 0

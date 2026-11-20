@@ -85,7 +85,7 @@
 落设计前已核对本仓现状，下列四处是必须处理的差异，详细处置见 [design.md](design.md)：
 
 1. 通用规划契约已冻结（[planner-v1.md](../../../docs/contracts/planner-v1.md) 的状态行），时间、动作、转移、约束、三态结果、收益四量、截断七档均有定义，`output_pause` / `target_unavailable` 可映射到既有的 `PlanConstraintKind` 与 `TimelineWindowFlags`，不另起语义。
-2. 模拟器没有状态快照能力：`test/AEAssist4.Simulation/SimulatedCombatWorld.cs:244` 只导出玩家快照，`test/AEAssist4.Simulation/JobGaugeModel.cs:98` 只克隆量谱；无法 checkpoint / restore / clone 整世界。
+2. 模拟器没有状态快照能力：`test/AEAssist4.Simulation/SimulatedCombatWorld.cs:244` 只导出玩家快照，`src/AEAssist4.JobPack.Contracts/JobGaugeModel.cs:112` 只克隆量谱；无法 checkpoint / restore / clone 整世界。
 3. 训练链路硬编码 `FightSchedule.Free`（`tools/AEAssist4.BardAI.Trainer/Scenario/ScenarioRunner.cs`），从未见过机制窗、add 与第二目标；机制文件驱动的离线求解必须先把轴接进链路。
 4. 模型产物链（MLP、认证、训练损失）已从代码库下线，`planner-v1.md` 只保留历史语义；§10 的「Policy/Value 网络」在当下没有承载物。
 5. 信息边界已定：真机可取完整副本时间轴，离线求解与在线执行的**时间轴知识对等**，只差计算预算。不可知的只剩 proc、crit/DH、真实击杀时刻、阶段偏移与执行延迟。因此在线问题切成「确定性骨干」与「随机残差」两半，推荐形态是离线解骨干、在线选分支（[design.md](design.md) §19.2.1）。

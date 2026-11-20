@@ -1,9 +1,12 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
+
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -31,7 +34,7 @@ public sealed class B3SongProcTests
 
         world.Advance(42_000); // 45.0 s：自然到期，45.0 s 那次不判
         Assert.Equal(14, world.SongProcCount);
-        Assert.Equal(BardSong.None, world.ActiveSong);
+        Assert.Equal(BardSong.None, world.ReadActiveSong());
         Assert.Equal(0, world.Repertoire);
 
         world.Advance(3_000);
@@ -46,7 +49,7 @@ public sealed class B3SongProcTests
         Assert.Equal(14, world.SongProcCount);
 
         Assert.True(Use(world, 3559)); // Wanderer's Minuet
-        Assert.Equal(BardSong.WanderersMinuet, world.ActiveSong);
+        Assert.Equal(BardSong.WanderersMinuet, world.ReadActiveSong());
         Assert.Equal(0, world.SongProcCount);
 
         world.Advance(2_999);
@@ -98,7 +101,7 @@ public sealed class B3SongProcTests
 
         world.Advance(500); // 5.0 s：死亡清歌
         Assert.Equal(0, world.SongProcCount);
-        Assert.Equal(BardSong.None, world.ActiveSong);
+        Assert.Equal(BardSong.None, world.ReadActiveSong());
 
         world.Advance(1_000); // 6.0 s：复活，新歌从这里起算
         SetSong(world, BardSong.WanderersMinuet);
@@ -152,13 +155,13 @@ public sealed class B3SongProcTests
         world.Reset();
         world.SetPlayerLevel(100);
         world.SetCombatStats(SimulatedCombatStats.Level100Base);
-        world.DeclareRange([.. SimulatedActionSpecs.BardDefaults]);
-        world.DeclareGaugeRules([.. SimulatedActionSpecs.BardGaugeRules]);
-        world.DeclareDamageModifiers([.. SimulatedActionSpecs.BardDamageModifiers]);
-        world.DeclareRateModifiers([.. SimulatedActionSpecs.BardRateModifiers]);
-        world.DeclarePotencyScalings([.. SimulatedActionSpecs.BardPotencyScalings]);
-        world.DeclareLinearPotencyScalings([.. SimulatedActionSpecs.BardLinearPotencyScalings]);
-        world.DeclareHitScalings([.. SimulatedActionSpecs.BardHitScalings]);
+        world.DeclareRange([.. BardActionTable.BardDefaults]);
+        world.DeclareGaugeRules([.. BardActionTable.BardGaugeRules]);
+        world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]);
+        world.DeclareRateModifiers([.. BardActionTable.BardRateModifiers]);
+        world.DeclarePotencyScalings([.. BardActionTable.BardPotencyScalings]);
+        world.DeclareLinearPotencyScalings([.. BardActionTable.BardLinearPotencyScalings]);
+        world.DeclareHitScalings([.. BardActionTable.BardHitScalings]);
         world.SetEntities([Dummy(Target)]);
         SetSong(world, song, song == BardSong.None ? 0 : 45_000);
         return world;

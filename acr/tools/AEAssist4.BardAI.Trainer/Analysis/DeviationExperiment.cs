@@ -7,6 +7,8 @@ using AEAssist4.BardAI.Trainer.Scenario;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.Simulation;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
@@ -43,7 +45,7 @@ internal sealed class DeviationExperiment
     {
         var watch = Stopwatch.StartNew();
         var prefixMs = _options.PrefixMs;
-        var profileHash = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+        var profileHash = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
 
         var baselines = new List<BaselineRow>();
         foreach (var set in DistinctSets())

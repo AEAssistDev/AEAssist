@@ -1,6 +1,9 @@
 using System.Globalization;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
+
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -15,12 +18,12 @@ public class MechanicsProfileManifestTests
     [Fact]
     public void TheProfileIsDeployableAndResolvesEveryMechanicQuestion()
     {
-        var manifest = MechanicsProfileManifest.Load(ProfilePath);
+        var manifest = MechanicsProfileManifest.Load(ProfilePath, BardJobPack.FactsHashValue);
 
         Assert.Equal("brd-research-7x-l100", manifest.Id);
         Assert.Equal(3, manifest.SchemaVersion);
         Assert.Equal(MechanicsProfileManifest.CurrentSchemaVersion, manifest.SchemaVersion);
-        Assert.Equal(MechanicsProfileManifest.CurrentFactsHash, manifest.FactsHash);
+        Assert.Equal(BardJobPack.FactsHashValue, manifest.FactsHash);
         Assert.Equal(40, manifest.FactActions);
         Assert.Equal(15, manifest.FactStatuses);
         Assert.True(manifest.Deployable);
@@ -48,17 +51,17 @@ public class MechanicsProfileManifestTests
     {
         var manifest = MechanicsProfileManifest.Load(ProfilePath);
 
-        Assert.Equal(manifest.TableHash, MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults));
+        Assert.Equal(manifest.TableHash, MechanicsProfileHash.Compute(BardActionTable.BardDefaults));
     }
 
     [Fact]
     public void TheHashIsOrderIndependentAndStable()
     {
-        var forward = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
-        var reversed = SimulatedActionSpecs.BardDefaults.Reverse().ToArray();
+        var forward = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
+        var reversed = BardActionTable.BardDefaults.Reverse().ToArray();
 
         Assert.Equal(forward, MechanicsProfileHash.Compute(reversed));
-        Assert.Equal(forward, MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults));
+        Assert.Equal(forward, MechanicsProfileHash.Compute(BardActionTable.BardDefaults));
         Assert.Equal(64, forward.Length);
     }
 
@@ -71,10 +74,10 @@ public class MechanicsProfileManifestTests
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-            var invariant = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+            var invariant = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
 
             CultureInfo.CurrentCulture = new CultureInfo("sv-SE");
-            var swedish = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+            var swedish = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
 
             Assert.Equal(invariant, swedish);
         }
@@ -88,8 +91,8 @@ public class MechanicsProfileManifestTests
     [Fact]
     public void TheHashChangesWhenABehaviourBearingFieldChanges()
     {
-        var baseline = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
-        var source = SimulatedActionSpecs.BardDefaults.ToArray();
+        var baseline = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
+        var source = BardActionTable.BardDefaults.ToArray();
 
         Assert.NotEqual(baseline, MechanicsProfileHash.Compute(
             Mutate(source, 36977, spec => spec with { Potency = 701 })));
@@ -120,7 +123,7 @@ public class MechanicsProfileManifestTests
     [Fact]
     public void AResearchProfileStillNeedsAnExplicitOptIn()
     {
-        var hash = MechanicsProfileHash.Compute(SimulatedActionSpecs.BardDefaults);
+        var hash = MechanicsProfileHash.Compute(BardActionTable.BardDefaults);
         var manifest = MechanicsProfileManifest.Parse(
             Json(evidence: Evidence(), unresolved: Unresolved("still-open"), tableHash: hash));
 
@@ -276,10 +279,13 @@ public class MechanicsProfileManifestTests
     public void AFactsHashMismatchIsRejected()
     {
         var exception = Assert.Throws<ProfileNotCalibratedException>(
-            () => MechanicsProfileManifest.Parse(Json(
-                evidence: Evidence(),
-                unresolved: Unresolved("still-open"),
-                factsHash: new string('a', 64))));
+            () => MechanicsProfileManifest.Parse(
+                Json(
+                    evidence: Evidence(),
+                    unresolved: Unresolved("still-open"),
+                    factsHash: new string('a', 64)),
+                "<inline>",
+                BardJobPack.FactsHashValue));
 
         Assert.Contains("factsHash", exception.Message);
     }
@@ -309,7 +315,7 @@ public class MechanicsProfileManifestTests
     }
 
     private static SimulatedActionSpec Spec(uint actionId) =>
-        Assert.Single(SimulatedActionSpecs.BardDefaults, spec => spec.ActionId == actionId);
+        Assert.Single(BardActionTable.BardDefaults, spec => spec.ActionId == actionId);
 
     private static SimulatedActionSpec[] Mutate(
         SimulatedActionSpec[] source,
@@ -352,7 +358,7 @@ public class MechanicsProfileManifestTests
     {
         var hash = tableHash ?? new string('0', 64);
         var facts = includeFacts
-            ? $$""", "facts": {"factsHash": "{{factsHash ?? MechanicsProfileManifest.CurrentFactsHash}}", "actions": 40, "statuses": 15}"""
+            ? $$""", "facts": {"factsHash": "{{factsHash ?? BardJobPack.FactsHashValue}}", "actions": 40, "statuses": 15}"""
             : string.Empty;
         return $$"""
             {

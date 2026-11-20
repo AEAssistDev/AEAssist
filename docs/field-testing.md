@@ -18,11 +18,11 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 
 - `Output/Release/AEAssist4/AEAssist4/AEAssist4.dll` 是 Core，`Output/Release/AEAssist4/` 下是 Loader。
 - 插件目录里的 `AEAssist4.dll` 修改时间必须晚于最后一次改源码；启动行 `AEAssist4 initialized ... buildUtc:` 就是它的构建时间，`logDir:` 是实际加载目录。**dll 比源码旧时，探针一行都不会有**。
-- 改了 codegen 输入（`test/AEAssist4.Simulation/SimulatedActionSpec.cs`）就得重跑生成，否则 Fidelity 的 `FactsReconciliationTests` 会红（工具输出不带配置段，永远是 `Output/Tools/`）：
+- 改了 codegen 输入（诗人包的动作表 `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`）就得重跑生成，否则 Fidelity 的 `FactsReconciliationTests` 会红（工具输出不带配置段，永远是 `Output/Tools/`）：
 
   ```powershell
   dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
-  dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=src/AEAssist4.CombatRoutine.JobFacts/Generated/Facts.g.cs
+  dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
   ```
 
   生成后 `GeneratedFacts.FactsHash` 会变，`test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json` 的 `facts.factsHash` 必须同步，否则每个用 profile 的测试都会抛 `ProfileNotCalibratedException`。

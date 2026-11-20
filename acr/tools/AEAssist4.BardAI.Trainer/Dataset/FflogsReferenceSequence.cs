@@ -1,12 +1,14 @@
 using System.Text.Json.Serialization;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// `reference-sequences.jsonl` 的一行：归一化后的参考循环（`fflogs-v2-import` 的输出，schema
 /// <see cref="FflogsSequenceImporter.Schema"/>）。一行一个 parse，按 rank 升序。
 ///
-/// `kind` 由 guid 对模拟器技能表（`SimulatedActionSpecs.BardDefaults`）查出：
+/// `kind` 由 guid 对模拟器技能表（`BardActionTable.BardDefaults`）查出：
 /// `gcd`/`ogcd` = 表内真实技能；`item` = 大 guid 道具（爆发药，如 34603667，不在技能表）；
 /// `unknown` = 表内没有的小 guid（如冲刺 3——通用/职能动作不在诗人表里）。
 /// `mapped=false` 的行原样保留，不删：删不删是消费者的决定（模仿学习只取 gcd/ogcd，

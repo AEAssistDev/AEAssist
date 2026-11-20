@@ -423,6 +423,110 @@ struct AEAssist4.CombatRoutine.Contracts.BardGauge
   property System.Byte Repertoire { get; set; }
   property System.Byte SoulVoice { get; set; }
   property System.Int64 SongRemainingMs { get; set; }
+class AEAssist4.CombatRoutine.Contracts.BardResponse
+  ctor(System.Int32 schemaVersion, System.String fightId, System.String scheduleHash, System.Int64 lengthMs, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.BardResponseWindow> burstWindows, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.BardResponseSongStep> songAxis, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.BardResponseBurstHeadStep> burstHead, AEAssist4.CombatRoutine.Contracts.BardResponseApexHold? apexHold, System.Collections.Generic.IReadOnlyList<System.Int32> burstHeadHold, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.BardResponseDotBlackout> dotPhaseBlacklist, AEAssist4.CombatRoutine.Contracts.BardResponseParameters parameters, AEAssist4.CombatRoutine.Contracts.BardResponseSolver solver)
+  property AEAssist4.CombatRoutine.Contracts.BardResponseApexHold? ApexHold { get; }
+  property AEAssist4.CombatRoutine.Contracts.BardResponseParameters Parameters { get; }
+  property AEAssist4.CombatRoutine.Contracts.BardResponseSolver Solver { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.BardResponseBurstHeadStep> BurstHead { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.BardResponseDotBlackout> DotPhaseBlacklist { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.BardResponseSongStep> SongAxis { get; }
+  property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.BardResponseWindow> BurstWindows { get; }
+  property System.Collections.Generic.IReadOnlyList<System.Int32> BurstHeadHold { get; }
+  property System.Int32 SchemaVersion { get; }
+  property System.Int64 LengthMs { get; }
+  property System.String FightId { get; }
+  property System.String ScheduleHash { get; }
+struct AEAssist4.CombatRoutine.Contracts.BardResponseApexHold
+  ctor(System.Int64 RagingRemainingAtLeastMs, System.Int64 RagingCooldownBelowMs, System.Int64? RagingRemainingAtLeastMsWhenHeadUnweavable, System.Int64? RagingCooldownBelowMsWhenHeadUnweavable)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BardResponseApexHold other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.BardResponseApexHold left, AEAssist4.CombatRoutine.Contracts.BardResponseApexHold right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.BardResponseApexHold left, AEAssist4.CombatRoutine.Contracts.BardResponseApexHold right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 RagingRemainingAtLeastMs, out System.Int64 RagingCooldownBelowMs, out System.Int64? RagingRemainingAtLeastMsWhenHeadUnweavable, out System.Int64? RagingCooldownBelowMsWhenHeadUnweavable)
+  property System.Int64 RagingCooldownBelowMs { get; set; }
+  property System.Int64 RagingRemainingAtLeastMs { get; set; }
+  property System.Int64? RagingCooldownBelowMsWhenHeadUnweavable { get; set; }
+  property System.Int64? RagingRemainingAtLeastMsWhenHeadUnweavable { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.BardResponseBurstHeadStep
+  ctor(System.String Action, System.Int32 GcdOffset, System.Int32? GcdOffsetWhenHeadUnweavable)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BardResponseBurstHeadStep other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.BardResponseBurstHeadStep left, AEAssist4.CombatRoutine.Contracts.BardResponseBurstHeadStep right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.BardResponseBurstHeadStep left, AEAssist4.CombatRoutine.Contracts.BardResponseBurstHeadStep right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Action, out System.Int32 GcdOffset, out System.Int32? GcdOffsetWhenHeadUnweavable)
+  property System.Int32 GcdOffset { get; set; }
+  property System.Int32? GcdOffsetWhenHeadUnweavable { get; set; }
+  property System.String Action { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.BardResponseDotBlackout
+  ctor(System.Int64 StartMs, System.Int64 EndMs, System.String Reason)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BardResponseDotBlackout other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.BardResponseDotBlackout left, AEAssist4.CombatRoutine.Contracts.BardResponseDotBlackout right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.BardResponseDotBlackout left, AEAssist4.CombatRoutine.Contracts.BardResponseDotBlackout right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 StartMs, out System.Int64 EndMs, out System.String Reason)
+  property System.Int64 EndMs { get; set; }
+  property System.Int64 StartMs { get; set; }
+  property System.String Reason { get; set; }
+class AEAssist4.CombatRoutine.Contracts.BardResponseHash
+  method System.String Of(AEAssist4.CombatRoutine.Contracts.TimelineSchedule schedule)
+struct AEAssist4.CombatRoutine.Contracts.BardResponseParameters
+  ctor(System.Int32 SongCutWeaveLeadMs, System.Int32 BurstStepSkipGraceMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BardResponseParameters other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.BardResponseParameters left, AEAssist4.CombatRoutine.Contracts.BardResponseParameters right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.BardResponseParameters left, AEAssist4.CombatRoutine.Contracts.BardResponseParameters right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int32 SongCutWeaveLeadMs, out System.Int32 BurstStepSkipGraceMs)
+  property System.Int32 BurstStepSkipGraceMs { get; set; }
+  property System.Int32 SongCutWeaveLeadMs { get; set; }
+class AEAssist4.CombatRoutine.Contracts.BardResponseReader
+  field System.Int32 SchemaVersion
+  method AEAssist4.CombatRoutine.Contracts.BardResponse Read(System.Text.Json.JsonElement root, System.String origin)
+struct AEAssist4.CombatRoutine.Contracts.BardResponseSolver
+  ctor(System.String Name, System.String GeneratedOn, System.Int32 Budget, System.String FitSet, System.String SelectSet, System.String VerifySet)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BardResponseSolver other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.BardResponseSolver left, AEAssist4.CombatRoutine.Contracts.BardResponseSolver right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.BardResponseSolver left, AEAssist4.CombatRoutine.Contracts.BardResponseSolver right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Name, out System.String GeneratedOn, out System.Int32 Budget, out System.String FitSet, out System.String SelectSet, out System.String VerifySet)
+  property System.Int32 Budget { get; set; }
+  property System.String FitSet { get; set; }
+  property System.String GeneratedOn { get; set; }
+  property System.String Name { get; set; }
+  property System.String SelectSet { get; set; }
+  property System.String VerifySet { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.BardResponseSongStep
+  ctor(System.String Song, System.Int32 CutLeadMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BardResponseSongStep other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.BardResponseSongStep left, AEAssist4.CombatRoutine.Contracts.BardResponseSongStep right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.BardResponseSongStep left, AEAssist4.CombatRoutine.Contracts.BardResponseSongStep right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.String Song, out System.Int32 CutLeadMs)
+  property System.Int32 CutLeadMs { get; set; }
+  property System.String Song { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.BardResponseWindow
+  ctor(System.Int64 StartMs, System.Int64 EndMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.BardResponseWindow other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.BardResponseWindow left, AEAssist4.CombatRoutine.Contracts.BardResponseWindow right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.BardResponseWindow left, AEAssist4.CombatRoutine.Contracts.BardResponseWindow right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.Int64 StartMs, out System.Int64 EndMs)
+  property System.Int64 EndMs { get; set; }
+  property System.Int64 StartMs { get; set; }
 enum AEAssist4.CombatRoutine.Contracts.BardSong
   enum None = 0
   enum MagesBallad = 1

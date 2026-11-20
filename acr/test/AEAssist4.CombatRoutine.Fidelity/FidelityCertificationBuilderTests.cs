@@ -1,6 +1,8 @@
 using AEAssist4.BardAI.Trainer;
 using Xunit;
 
+using AEAssist4.JobPack.Bard;
+
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
@@ -14,7 +16,7 @@ public sealed class FidelityCertificationBuilderTests
     private static readonly uint BattleVoice = JobIds.Current.Statuses.BattleVoice;
 
     /// <summary>强化药（49）。它结构上测不到，认证项只写"排除了、日志里几段"，不进分母。</summary>
-    private const uint PotionStatus = AEAssist4.Simulation.SimulatedActionSpecs.BardPotionStatusId;
+    private const uint PotionStatus = BardActionTable.BardPotionStatusId;
 
     [Fact]
     public void TheItemListIsFixedAndOrderedBecauseItIsReadByKey()

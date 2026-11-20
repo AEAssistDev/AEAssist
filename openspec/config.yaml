@@ -7,6 +7,8 @@ context: |
   - Core（`src/AEAssist4/`）是单一程序集，内部分层：顶层入口 → `Framework/`（机制）→ `Modules/`（业务功能）。
     注意 `Framework/` 与 `Modules/` 是同一程序集里的文件夹，不是两个程序集。
   - `src/AEAssist4.CombatRoutine.Contracts/` 是独立 ABI 程序集，零反向依赖，是 ACR 包作者可见的稳定契约，不得引用 Core 实现。
+  - `src/AEAssist4.JobPack.Contracts/` 是第二个独立 ABI 程序集：职业包与宿主共用的职业内容契约（世界数据、量谱模型、诊断行格式、量谱来源）。它同样不引用 Core 与测试工程。
+  - 职业内容（动作表、量谱规则、职业事实、诊断行）住在 ACR 半边的职业包里，宿主运行期经注册表取用，不编译期引用；加一个职业不需要改宿主业务代码。
   - `src/AEAssist4.Loader/` 是可卸载 ALC 的薄加载器，对 Core 零编译期依赖（纯反射）。
   - 游戏数据、状态、方法的访问统一经 `Framework/MemApi/` 的 `IMemApiXxx` 接口与适配器。
   - DI 注册主要由 Roslyn 源生成器产出，覆盖四类：Dalamud 单服务、`[Service]` 标注的服务、`[Module]` 标注的模块、每帧 `IFrameworkUpdate`。

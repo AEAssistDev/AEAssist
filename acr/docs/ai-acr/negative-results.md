@@ -166,3 +166,18 @@
 - **为什么不重开**：真正的差额在 SV 收入与 CD 节律上，不是「该不该暂缓」这一格能决定的；把它当缺口去做局部调参只会重复上一条的结局。
 - **证据等级**：读数 + 配对（`artifacts/reports/kpi/reference-summary-restored.json`；`artifacts/reports/scenario/noapexhold.json` 对 `after-p21.json`）。
 
+## 绝峰箭按槽位上限重排（cap-aware apex）：判不采纳（2026-11-19）
+
+- **目标**：接着上一节，把「满槽就必须兑现、落在哪个窗由相位决定」改掉：窗外只在「攒不满就到窗口」时才兑现，窗内只等够爆裂箭门槛（80 点灵魂之声）再交，槽满一律立刻兑现。
+- **改动**：`BardScheduler.CollectHeldApex` 增 `soulVoice / soulVoiceMax` 两参、三段判据（槽满立刻 / 窗内等 80 / 窗外 `waitLimit = MsToFill + 冷却门槛`）；`MsToFill` 由事实表的 `DotTickMs / (SongProcPerTick × SoulVoicePerRepertoire) = 750 ms/点` 算出，不落魔数；`SoulVoiceBlastThreshold = 80` 与事实表里「施放时槽 ≥80 才授予 2692」同一口径。裁剪链（`BardPruneRules → BardConstraintSource → BardResolver → RoutineHost`）与五个测试同步改。
+- **配对读数（尺子 G2，20 副本/集，`--landscape=auto`）**：
+  - `reference` median **−0.589 %**（8 正 12 负，min −1.037 %、max +0.406 %），`R` 1.01670 → 1.01627。
+  - `reference-101` median **+0.303 %**（16 正 4 负，min −0.206 %、max +1.437 %），`R` 1.07760 → 1.08950。
+  - `reference-102` median **+0.029 %**（10 正 10 负，min −1.319 %、max +0.865 %），`R` 1.07073 → 1.07188。
+  - 60 副本合计 median **+0.0012 %**（34 正 26 负）—— 合计符号检验既没支持也没否定。
+- **KPI 反而变差**：`burst-window-actions` **15 → 17**（lindwurm）、**19 → 22**（m1s）、15 → 15（m2s）；`refulgent-proc-waste` 1 → 2、1 → 2、24 → 24；`dot-snapshot-net` 反而 +2.8 / +7.2（112.35 → 115.19、75.38 → 82.62）。窗内 apex 占比**没有任何改善**（m2s 逐窗与改前逐字相同）。
+- **为什么没用**：灵魂之声在 7.5 是**任何歌都产**（`GrantRepertoire` 对非贤者歌也给 `SoulVoicePerRepertoire`），按事实表 750 ms/点算，一场 466 s 能攒 6 发以上，槽常年在 100 附近 —— 满槽必须兑现这一条把「排班自由度」基本吃掉了；剩下的自由度只够把 1–2 发挪半格，收益被轨迹分叉吃掉。
+- **附带结论（写进结论口径）**：`burst-window-actions` 在三条轴上**与威力排序相反**——我方整场 `R` 1.015 / 1.078 / 1.070（都胜过参考），这条 KPI 却是 15 / 19 / 15 对参考均值 1.6 / 2.15 / 5.05。参考侧 20 份 parse 的碎心箭+死亡箭雨**总量 49.4 发/场**、其中窗内只有 10.4 发（`windows[].actions` 聚合 98 窗得 2.76/窗 ≈ 13.5），我方 65 发、窗内 10 发 —— 即**总量我们更多、窗内占比接近**，差额来自「参考也会漏窗」（m2s 参考自身就缺 5.05/窗）。因此这条读数按**已知读数**处理，不再当缺口驱动改动；对齐率真要提，提高的是这条 KPI 而不是威力。
+- **判决**：**不采纳，已还原**（工作树回到 `4e763dbf` 的这十个文件）。
+- **证据等级**：配对 + 读数（`artifacts/reports/scenario/apexcap.json` 对 `after-p21.json`；`artifacts/reports/kpi/apexcap.json` 对 `refulgent-cost-ref.json`）。
+

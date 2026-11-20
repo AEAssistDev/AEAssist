@@ -1,9 +1,12 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
+
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
@@ -126,10 +129,10 @@ public sealed class LearnedCrnTests
     {
         var specs = new List<SimulatedActionSpec>
         {
-            SimulatedActionSpecs.BardDefaults.Single(spec => spec.ActionId == BurstShotId),
+            BardActionTable.BardDefaults.Single(spec => spec.ActionId == BurstShotId),
         };
         if (castFirst is { } first)
-            specs.Add(SimulatedActionSpecs.BardDefaults.Single(spec => spec.ActionId == first));
+            specs.Add(BardActionTable.BardDefaults.Single(spec => spec.ActionId == first));
 
         var world = new SimulatedCombatWorld();
         world.SetPlayerLevel(100);

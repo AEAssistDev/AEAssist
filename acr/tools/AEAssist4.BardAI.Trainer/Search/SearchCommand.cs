@@ -76,6 +76,12 @@ internal static class SearchCommand
         Console.WriteLine($"search start {start.Describe()}");
 
         var dataRoot = RepositoryPath.Resolve(ScenarioConstants.DataRoot);
+
+        // L1 提案：有就只用来排尝试顺序。它不否决旋钮、不给值，判据仍是两道闸。
+        var regret = request.RegretPath is { } regretPath ? RegretProposal.Load(regretPath) : null;
+        if (regret is not null)
+            Console.WriteLine($"search regret {regret.Describe()}");
+
         var outcome = ChampionLoop.Run(
             dataRoot,
             space,
@@ -87,7 +93,8 @@ internal static class SearchCommand
             request.Profile,
             request.Threads,
             request.Budget,
-            line => Console.WriteLine(line));
+            line => Console.WriteLine(line),
+            regret?.Priority);
 
         // 可选的**事后**核对：用一条循环从未看过的轴读一次冠军对起点的差。
         // 它只报告、不回灌——看见了负值也不许回去改空间，那等于把这条轴也烧成训练集。
@@ -103,7 +110,7 @@ internal static class SearchCommand
                 request.Threads)
             : null;
 
-        WriteLog(request, space, start, outcome, verify);
+        WriteLog(request, space, start, outcome, verify, regret);
         var outChampionPath = request.ChampionOutPath ?? DefaultChampionPath;
         var written = PolicySnapshot.Write(outcome.Champion, outChampionPath);
 
@@ -139,7 +146,8 @@ internal static class SearchCommand
         SearchSpace space,
         PolicyAssembly start,
         SearchOutcome outcome,
-        SearchEval? verify)
+        SearchEval? verify,
+        RegretProposal? regret = null)
     {
         var path = RepositoryPath.Resolve(request.LogPath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -195,6 +203,22 @@ internal static class SearchCommand
                 values = range.Values,
             }).ToArray(),
             skippedKnobs = outcome.SkippedKnobs,
+            regret = regret is null
+                ? null
+                : new
+                {
+                    path = RepositoryPath.Display(RepositoryPath.Resolve(request.RegretPath!)),
+                    schema = regret.Schema,
+                    priority = regret.Hints.Select(hint => new
+                    {
+                        knob = SearchKnobs.Name(hint.Knob),
+                        positive = hint.PositivePoints,
+                        tests = hint.Tests,
+                        maxDeltaPercent = Number(hint.MaxDeltaPercent),
+                        actions = hint.Actions,
+                    }).ToArray(),
+                    unexplained = regret.Unexplained,
+                },
             verify = verify is null
                 ? null
                 : new
@@ -231,7 +255,8 @@ internal static class SearchCommand
         string LogPath,
         string? ChampionOutPath,
         string? VerifySet,
-        bool Verbose)
+        bool Verbose,
+        string? RegretPath = null)
     {
         /// <summary>解析；未知开关一律报错（踩过"静默忽略 `--json=`"的坑）。</summary>
         public static Request Parse(string[] args)
@@ -241,6 +266,7 @@ internal static class SearchCommand
             string? champion = null;
             string? championOut = null;
             string? verify = null;
+            string? regret = null;
             var fit = ScenarioConstants.TrainSets[0];
             var select = ScenarioConstants.TrainSets[1];
             var copies = 20;
@@ -263,6 +289,8 @@ internal static class SearchCommand
                     championOut = championOutValue;
                 else if (TryValue(arg, "--verify", out var verifyValue))
                     verify = verifyValue;
+                else if (TryValue(arg, "--regret", out var regretValue))
+                    regret = regretValue;
                 else if (TryValue(arg, "--fit", out var fitValue))
                     fit = fitValue;
                 else if (TryValue(arg, "--select", out var selectValue))
@@ -313,7 +341,7 @@ internal static class SearchCommand
 
             return new Request(
                 space, generatedOn, champion, fit, select, copies, landscape, profile, threads, budget,
-                logPath, championOut, verify, verbose);
+                logPath, championOut, verify, verbose, regret);
         }
 
         /// <summary>

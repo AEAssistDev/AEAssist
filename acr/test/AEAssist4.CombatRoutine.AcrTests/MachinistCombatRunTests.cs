@@ -5,12 +5,14 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.JobPack;
+using AEAssist4.JobPack.Machinist;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
-using static AEAssist4.CombatRoutine.JobFacts.MachinistJobFacts;
+using static AEAssist4.JobPack.Machinist.MachinistJobFacts;
 using MemActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -616,7 +618,7 @@ public sealed class MachinistCombatRunTests
         var trace = Run(durationMs, enableBurst: true, stepMs: stepMs, prepare: world =>
         {
             world.SetSkillSpeed(skillSpeed);
-            world.DeclareRange(MachinistActionSpecs.ForLevel(MaxLevel));
+            world.DeclareRange(new MachinistJobPack().World.ActionsForLevel(MaxLevel));
         });
         var fillers = trace.Where(x => ComboActions.Contains(x.Id)).Select(x => x.Id).ToArray();
         var combo = new[] { HeatedSplitShot, HeatedSlugShot, HeatedCleanShot };
@@ -1148,7 +1150,7 @@ public sealed class MachinistCombatRunTests
             1, 0, false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "Training Dummy")]);
         if (hasGauge)
             world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null) { Machinist = default(MachinistGauge) });
-        world.DeclareRange(MachinistActionSpecs.ForLevel(level));
+        world.DeclareRange(new MachinistJobPack().World.ActionsForLevel(level));
         world.PutOnRecast(SplitShot, 0);
     }
 

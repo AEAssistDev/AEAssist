@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 // Contracts 里也有一个同名枚举，这里要的是 MemApi 的那个（与 BardScenarioController 的别名口径一致）。
@@ -156,9 +157,9 @@ public sealed partial class SimulatedCombatWorld
     /// </summary>
     public void SetDotTickPhase(long phaseMs)
     {
-        var normalized = phaseMs % DotTickIntervalMs;
+        var normalized = phaseMs % _dotTickIntervalMs;
         if (normalized < 0)
-            normalized += DotTickIntervalMs;
+            normalized += _dotTickIntervalMs;
         _dotTickPhaseMs = normalized;
     }
 
@@ -187,9 +188,9 @@ public sealed partial class SimulatedCombatWorld
             _statuses[index] = status with { RemainingMs = Math.Max(0, remaining - deltaMs) };
         }
 
-        // 全局 3 秒网格的相位照旧推进：`RemainingDotExpectedDamage` 的"还剩几跳"读它，
-        // 而下一跳的时刻是 `现在 + (3000 − 相位)`。相位在事件时刻正好归零。
-        _dotTickPhaseMs = (_dotTickPhaseMs + deltaMs) % DotTickIntervalMs;
+        // 全局 DoT 网格的相位照旧推进：`RemainingDotExpectedDamage` 的"还剩几跳"读它，
+        // 而下一跳的时刻是 `现在 + (节拍 − 相位)`。相位在事件时刻正好归零。
+        _dotTickPhaseMs = (_dotTickPhaseMs + deltaMs) % _dotTickIntervalMs;
     }
 
     // 量谱演化：只认时间，不认动作。"歌生效时每 GCD 攒灵魂之声/诗心"是累积规则（`DeclareGaugeRules`），

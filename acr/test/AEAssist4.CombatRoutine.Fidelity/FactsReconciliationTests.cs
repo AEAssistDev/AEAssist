@@ -1,6 +1,8 @@
 
-using AEAssist4.CombatRoutine.JobFacts;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack;
+using AEAssist4.JobPack.Bard;
+using AEAssist4.JobPack.Machinist;
 using AEAssist4.Simulation;
 using Xunit;
 
@@ -12,7 +14,7 @@ public sealed class FactsReconciliationTests
     [Fact]
     public void GeneratedActionsMatchEveryFieldOfTheHandwrittenTable()
     {
-        var expected = SimulatedActionSpecs.BardDefaults;
+        var expected = BardActionTable.BardDefaults;
         var actual = GeneratedFacts.Actions;
         Assert.Equal(expected.Count, actual.Length);
 
@@ -35,9 +37,9 @@ public sealed class FactsReconciliationTests
             Assert.Equal(left.AnimationLockMs, right.AnimationLockMs);
             Assert.Equal(left.RecastGroup ?? -1, right.RecastGroup);
             Assert.Equal(left.Level, right.Level);
-            Assert.True(SimulatedActionSpecs.TryGetBardActionKey(right.Id, out var expectedKey), $"{where}: key {right.Key}");
+            Assert.True(BardActionTable.TryGetBardActionKey(right.Id, out var expectedKey), $"{where}: key {right.Key}");
             Assert.Equal(expectedKey, right.Key);
-            Assert.True(SimulatedActionSpecs.TryGetBardActionId(right.Key, out var keyedId), $"{where}: key {right.Key}");
+            Assert.True(BardActionTable.TryGetBardActionId(right.Key, out var keyedId), $"{where}: key {right.Key}");
             Assert.Equal(right.Id, keyedId);
 
             Assert.Equal(left.Preconditions?.Count ?? 0, right.Preconditions.Length);
@@ -60,7 +62,7 @@ public sealed class FactsReconciliationTests
     [Fact]
     public void GeneratedStatusesMatchTheAppliedStatusFacts()
     {
-        var expected = SimulatedActionSpecs.BardDefaults
+        var expected = BardActionTable.BardDefaults
             .SelectMany(spec => spec.AppliedStatuses ?? [])
             .GroupBy(status => status.StatusId)
             .Select(group => group.First())
@@ -90,9 +92,31 @@ public sealed class FactsReconciliationTests
         Assert.Equal(GeneratedFacts.IronJawsBasePotency, BardJobFacts.IronJawsBasePotency);
         Assert.Equal(GeneratedFacts.CausticBiteBasePotency, BardJobFacts.CausticBiteBasePotency);
         Assert.Equal(GeneratedFacts.StormbiteBasePotency, BardJobFacts.StormbiteBasePotency);
-        Assert.Equal(GeneratedFacts.FactsHash, MechanicsProfileManifest.CurrentFactsHash);
+        Assert.Equal(GeneratedFacts.FactsHash, BardJobPack.FactsHashValue);
         Assert.Equal(BardJobFacts.SongDurationMs, GeneratedFacts.Gauge.SongDurationMs);
         Assert.Equal(BardJobFacts.DotDurationMs, GeneratedFacts.Gauge.DotDurationMs);
+    }
+
+    /// <summary>
+    /// 两个包对宿主暴露的 <c>FactsHash</c> 必须非空，且等于各自事实内容算出来的那个值。
+    ///
+    /// <para>
+    /// 诗人是生成物：包的常量直接读 <see cref="GeneratedFacts.FactsHash"/>。
+    /// 机工没有生成物，事实是手写的 <see cref="MachinistJobFacts"/>：hash 由那份字面量自己算，
+    /// 常量与算法若分叉（比如改了数值忘了更新常量）这条就红。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void EveryJobPackExposesAFactsHashMatchingItsOwnFacts()
+    {
+        var bard = new BardJobPack();
+        Assert.Equal(GeneratedFacts.FactsHash, bard.FactsHash);
+        Assert.Equal(BardJobPack.FactsHashValue, bard.FactsHash);
+
+        var machinist = new MachinistJobPack();
+        Assert.False(string.IsNullOrWhiteSpace(machinist.FactsHash));
+        Assert.Equal(MachinistJobFacts.FactsHash, machinist.FactsHash);
+        Assert.Equal(MachinistJobFacts.ComputeFactsHash(), machinist.FactsHash);
     }
 
     /// <summary>

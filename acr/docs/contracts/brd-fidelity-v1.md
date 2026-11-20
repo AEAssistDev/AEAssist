@@ -494,7 +494,7 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
   `cast` 晚——新鲜 `applydebuff` 的实测滞后是 **1 241–1 332 ms**（262 对 7406/7407 样本，p50 = 1 292 ms，
   服务器结算节拍，与 `damage` 的 533–1955 ms 同类）；`refreshdebuff` 的滞后更短（失败样例里 623 ms）。
   两者合起来的效果是**世界总比日志早到期**：失败样例里世界 382 149 ms 到期、日志 382 759 ms 才移除，早 610 ms。
-  `Iron Jaws` 的两条 DoT 带 `RefreshOnly: true`（官方词条是"已有的续、没有的不铺"，`SimulatedActionSpec.cs:247`），
+  `Iron Jaws` 的两条 DoT 带 `RefreshOnly: true`（官方词条是"已有的续、没有的不铺"，`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:139`），
   一旦那一发 3560 落在"世界已到期、日志还没到期"的那段缝里，它既不铺也不续——此后整个战斗的
   DoT 都没有了，而重放里没有人补（`Iron Jaws` 是唯一的续法）。实测该形态：`fQrtxmF2LpcKJYPj-f4` 的世界
   DoT 到期于 382 149 ms、日志 `removedebuff` 在 382 759 ms，而日志的 3560 落在 **382 359 ms**——

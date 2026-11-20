@@ -1,8 +1,9 @@
-using AEAssist4.CombatRoutine.JobFacts;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 
 using AEAssist.ACR.BardAI.Bard;
+using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
 using AEAssist.ACR.BardAI.Valuation;
 
 namespace AEAssist.ACR.BardAI.Policy;

@@ -2,7 +2,7 @@
 
 > 行号锚定当前工作树；与代码不一致时以符号名为准。
 
-> 每个取值的依据只有两类：**事实**（时间轴、宿主 `AEAssist4.CombatRoutine.JobFacts` 的 `Generated/Facts.g.cs`、世界常数、动作表）与**从原则推出**（写明哪条原则、哪个式子）。既不是事实也不是推出来的数不许出现在这张表里。
+> 每个取值的依据只有两类：**事实**（时间轴、诗人包里由 Codegen 生成的 `Generated/Facts.g.cs`（`acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`）、世界常数、动作表）与**从原则推出**（写明哪条原则、哪个式子）。既不是事实也不是推出来的数不许出现在这张表里。
 
 # 策略面：排班项与容差
 

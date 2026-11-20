@@ -1,7 +1,7 @@
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist4.CombatRoutine.JobFacts;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
