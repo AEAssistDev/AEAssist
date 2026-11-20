@@ -1,0 +1,64 @@
+# 自对弈策略搜索：任务
+
+> 顺序 R1 → R2 → R3 → R4 → R5 → R6 → R7。R1/R2 与尺子选择无关，可以先做；R3 起依赖 G2 的严格度（design.md §8.1）。
+
+## R1 联赛快照
+
+- [ ] 新增 `Search/LeagueSnapshot.cs`：`PolicyAssembly` 指纹、旋钮值、分副本 `ΔPotency` / `ΔDamageDealt`、KPI 摘要、`generatedOn`。
+- [ ] 新增 `Search/LeagueStore.cs`：`Append(snapshot)` / `LoadAll(directory)`，按指纹去重，坏文件报错不吞。
+- [ ] `search run` 冠军换代时写 `artifacts/self-play/<tag>/league/<hash>.json`。
+- [ ] 测试：同输入两次写出的文件逐字节相同；重复追加同一快照不产生第二份。
+
+**做完标志**：一次 `search run` 结束后联赛目录里恰好有一份冠军快照，内容与报告里的冠军指纹一致。
+
+## R2 PFSP 采样
+
+- [ ] 新增 `Search/PfspSampler.cs`：输入联赛快照与历史对阵矩阵，输出本轮的 k 个对手；权重 `w_i ∝ (1 - winRate_i)^2`，无放回。
+- [ ] 胜率来自 `matches.jsonl`；没有历史时按均匀权重。
+- [ ] 随机源由 tag 派生，不使用墙钟。
+- [ ] 测试：构造 3 个对手、胜率 1.0 / 0.5 / 0.0，抽样 1000 次后最低胜率被选中的频率显著高于最高者；同一 tag 两次抽样序列相同。
+
+**做完标志**：`--league=artifacts/self-play/<tag>` 时每轮打印选中的对手与权重，序列可复现。
+
+## R3 双尺子匹配
+
+- [ ] `PairedEvaluator` 的结果里补 `ΔDamageDealt`（现有 `SearchEval` 只带 `ΔRatio` / `ΔPotency`）。
+- [ ] 新增 `Search/SelfPlayMatch.cs`：challenger 与指定对手在同批副本上配对，输出 G1（威力不劣）与 G2（窗伤害更好）两行判决。
+- [ ] 测试：构造三段人造数据（威力 +、伤害 −；威力持平、伤害 +；两者都 +），断言 G1/G2 的通过/拒绝符合 design.md §3。
+
+**做完标志**：一次候选对冠军的匹配打印两张表，数值与 `eval scenario` 的逐副本读数对得上。
+
+## R4 原则硬门
+
+- [ ] 新增 `Search/PrincipleGate.cs`：读两侧 `BardKpiReport`，比 `resource-waste` / `dot-clip-per-min` / `wasted-burst-ms` / `control-violations`（不劣）与 `burst-covered-gcds` / `burst-window-actions`（不降）。
+- [ ] 判决接入 `SelfPlayMatch`：G3 不过则拒，理由写进账。
+- [ ] 测试：人为构造「威力 +0.2%、浪费 +1」的候选，必须被拒且 `reason` 指出是哪条 KPI。
+
+**做完标志**：A4 的构造用例在测试里成立。
+
+## R5 Critic 困难样本
+
+- [ ] 新增 `Search/HardSetBuilder.cs`：从 `analyze deviation` 的 regret 与逐副本 Δ 排序取前 n 个困难点，写 `hard-set.json`（副本、种子、生成理由、当时读数）。
+- [ ] `SelfPlayMatch` 增加 G4：hard set 上威力不劣。
+- [ ] 测试：给定一份人造 regret 报告，产出的 hard set 覆盖最差点且可复现。
+
+**做完标志**：一轮自对弈里 critic 至少产出一份 hard set，且下一轮候选在它上面被评估。
+
+## R6 预算、报告与开关
+
+- [ ] `search run --self-play=on|off`：off 时行为与现搜索逐位相同（A5）。
+- [ ] `report.md`：联赛曲线（每代冠军的 R 与原则账）、接受项机制一句话、困难样本清单。
+- [ ] 预算按「匹配次数」计，停止条件与 `ChampionLoop.Converged` 同义。
+
+**做完标志**：`--self-play=off` 的三轴与接入前逐位相同；`on` 的报告可读。
+
+## R7 验收
+
+- [ ] A1 可复现：同 tag 两次 `on` 跑出相同联赛序列与账。
+- [ ] A2 不劣：同一预算下自对弈冠军三集合计 ≥ 现搜索冠军，且无任一集成立地为负。
+- [ ] A3 双尺子：至少一条「威力持平、窗伤害更好」的接受项，机制写进决策记录。
+- [ ] A4 原则门：构造用例被拒。
+- [ ] A5 无回归：`off` 三轴逐位相同。
+- [ ] 同批更新 `acr/docs/ai-acr/search.md`（L2 一行与「下一步」表）、`negative-results.md`（若拒绝账里有可复用的负结果）。
+
+**做完标志**：五条验收各有读数或测试，文档同批更新。
