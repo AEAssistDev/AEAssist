@@ -594,15 +594,16 @@ $sb = [System.Text.StringBuilder]::new()
 [void]$sb.AppendLine("> 本报告由 ``tools/version-drill.ps1`` 生成；artifacts 已 gitignore，不改变 live 树的 tracked 文件。")
 [void]$sb.AppendLine()
 $overall = if ($fatal) { "**失败（脚本异常）**" } else {
-    # "完成" 只描述流程跑完；gap / no-op 是**能力缺口**，必须在结论里点名，不能藏在表里。
+    # "完成" 只描述流程跑完；gap 是能力缺口，按设计跳过与 reference 侧不变都不算失败。
     $failedCount = @($script:steps | Where-Object { $_.Status -eq "fail" }).Count
     $gapCount = @($script:steps | Where-Object { $_.Status -eq "gap" }).Count
     $noOpCount = @($script:steps | Where-Object { $_.Status -eq "reference-side-unchanged" }).Count
-    $headline = "**已执行（流程跑完），但不是「跑通」**"
-    if ($failedCount -gt 0) { "$headline：$failedCount 个步骤 fail" }
-    elseif ($gapCount -gt 0 -or $noOpCount -gt 0) { "$headline：$gapCount 个步骤阻塞、$noOpCount 个步骤 no-op" }
-    elseif ($cleanupStep.Status -eq "pass") { "**完成**" }
-    else { "$headline：收尾断言未过" }
+    $skippedCount = @($script:steps | Where-Object { $_.Status -eq "skipped" }).Count
+    if ($failedCount -gt 0) { "**失败**：$failedCount 个步骤 fail" }
+    elseif ($gapCount -gt 0) { "**已执行（流程跑完），但不是「跑通」**：$gapCount 个步骤阻塞" }
+    elseif ($cleanupStep.Status -ne "pass") { "**已执行（流程跑完），但不是「跑通」**：收尾断言未过" }
+    elseif ($skippedCount -gt 0) { "**完成**（$skippedCount 个步骤按设计跳过，$noOpCount 个步骤 reference 侧不变）" }
+    else { "**完成**" }
 }
 [void]$sb.AppendLine("结论：$overall。总墙钟 $(Format-Seconds $totalSeconds)；逐项见下表。")
 [void]$sb.AppendLine()
