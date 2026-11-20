@@ -50,6 +50,10 @@ internal static class AxisEvaluator
     /// <param name="threads">并行度（副本之间）。</param>
     /// <param name="windowMs">窗口；null = 整场。</param>
     /// <param name="stepMs">步长；null = 生产口径。</param>
+    /// <param name="candidateAssembly">
+    /// 候选侧独有的装配；null = 与基准侧同一份。`solve response` 的最后一次复核要同时换轴与换装配
+    /// （窗位 + 爆发排班一起读），而只换轴时留 null。
+    /// </param>
     public static AxisEval Evaluate(
         string dataRoot,
         string set,
@@ -60,7 +64,8 @@ internal static class AxisEvaluator
         BardConstraintProfile profile,
         int threads,
         long? windowMs = null,
-        int? stepMs = null)
+        int? stepMs = null,
+        PolicyAssembly? candidateAssembly = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(set);
@@ -88,7 +93,7 @@ internal static class AxisEvaluator
                 assembly, profile, windowMs, stepMs);
             var right = PairedScenarioCommand.RunOne(
                 parse, set, ScenarioLandscape.Bind(parse, candidate.Name, candidateSchedule, candidate.AxisFile, candidate.Hash),
-                assembly, profile, windowMs, stepMs);
+                candidateAssembly ?? assembly, profile, windowMs, stepMs);
 
             if (left.Reading.Error is not null || right.Reading.Error is not null)
             {

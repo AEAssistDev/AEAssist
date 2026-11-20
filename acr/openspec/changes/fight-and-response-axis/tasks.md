@@ -32,10 +32,15 @@
 
 ## R4 求解器：歌轴与窗头（复用 search）
 
-- [ ] R4.1 把 `SearchKnobs` 扩成可挂"应对轴字段"的形式：新增 `SongCutLeadFirst/Second/Third`（已有）、`BurstHeadOffset*`（已有）、`DotPhaseBlacklist` 开关、`ApexHold` 两门槛（已有）。
-- [ ] R4.2 `ChampionLoop` 接受外部给的起点（现状是 `SchedulePlan.Default`），起点评测结果写进日志第一行。
-- [ ] R4.3 `solve response` 串起 R3 + R4：窗口落位 → 坐标下降 → 写 `acr/config/responses/<id>.json`。
-- [ ] **做完标志**：三份应对轴文件进树；`--verify` 报告三轴读数；A3 判据（合计 ≥ 0 且无集成立地为负）给出明确判决，判不采纳就写进 `negative-results.md` 且不留文件。
+- [x] R4.1 `SearchKnobs` 的现状：歌轴三切点（`SongCutLeadFirst/Second/Third`）、四个窗头槽位（`BurstHeadOffset*`）、绝峰两门槛（`ApexRagingRemainingMs/CooldownMs`）、两个排班容差（`SongCutWeaveLeadMs`/`BurstStepSkipGraceMs`）都能落进应对轴字段。
+  **未开放**：`dotPhaseBlacklist`（应对轴里是窗口表，`search-space.json` 没有对应旋钮；解它等于解 DoT 黑名单区间，属另一类搜索）。
+- [x] R4.2 `ChampionLoop.Run` 的 `start` 参数就是外部起点（`solve response` 传 `PolicyAssembly.Default`，`search run` 传 `--champion` 或出厂）：循环里 `champion = start`，每条 trial 的 Δ 都相对**当时的冠军**，所以日志第一行天然是"相对起点"的第一个读数。
+- [x] R4.3 `solve response` 串起两段：① 窗位（`AxisEvaluator`）→ ② 装配（`PairedEvaluator` 的 `axisFile` 把世界钉在 ①的冠军轴上）。第二段默认开启（`--no-solve-assembly` 可关）；①一条都没过闸时**保留原轴的窗**继续跑 ②，因为这个世界挪窗只会与固定周期的队友增伤错位（R3.0）。写文件的判据是"两段各自成立"：`adopted = 窗位过闸 || 装配有接受项`；`--verify` 读的是**合并后**的"解出的轴 + 解出的装配"对"原轴 + 出厂装配"。
+- [x] R4.4 测试：`acr/test/AEAssist4.CombatRoutine.Fidelity/ResponseSolveOptionTests.cs` 四条（拼错开关被拒、缺 `--generated-on` 被拒、封存集当 fit 被拒、`--no-solve-assembly` 不被当成未知开关）→ 与 `WindowPlacerTests` 六条一起 10/10。
+- [x] **实测（m1s 轴，`--fit=reference-101 --select=reference-101 --copies=5 --threads=8 --budget=14 --shifts=0,5000,10000 --cycles=120000`）**：
+  `solve trial shift=+0` fitMedian **−0.410%**（p=1，2 正 3 负，decisionChanges=5）→ reject；`shift=+5000` **−0.850%**（2 正 3 负）→ reject；`solve windows none … keeping the axis windows`；第二段 `accepted=0 evaluations=14 converged=no hash=e1b58607…`；`written=no`（两段都没有证据）。日志 `artifacts/search/response-m1s.jsonl`，stdout `artifacts/reports/solve-r4-m1s.log`。
+  读法：R3.0 与"排班旋钮已饱和"这两条在同一个轴上同时出现，`solve response` 现在能**如实报空**，而不是把负收益写成文件。
+- [ ] **做完标志（未达）**：三份应对轴文件进树；`--verify` 报告三轴读数；A3 判据给出明确判决。当前卡在 R3.0 与"装配侧没有可采纳项"，所以树里**还没有** `acr/config/responses/*.json`——这是正确状态，不是缺步骤。
 
 ## R5 副本轴瘦身（schema 3）
 

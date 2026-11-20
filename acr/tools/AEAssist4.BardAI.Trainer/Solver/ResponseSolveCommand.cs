@@ -16,17 +16,24 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Solver;
 
 /// <summary>
-/// `solve response`：给一份**只有 Boss/怪物信息的副本轴**，自己试出"爆发窗该落在哪"，写成应对轴。
+/// `solve response`：给一份**只有 Boss/怪物信息的副本轴**，自己试出"爆发窗该落在哪、自己的爆发怎么排"，
+/// 写成应对轴（`bard-response-v1`）。
 ///
 /// <para>
-/// 它换的是世界，不是策略：装配恒为出厂（<see cref="PolicyAssembly.Default"/>），
-/// 每次只把候选轴的 <c>burstWindows</c> 换掉，再用 <see cref="AxisEvaluator"/> 在同一批副本上
-/// 与原轴逐副本相减。判据用**我方威力**（`ΔPolicyPotency` 的中位与符号检验）——
-/// 窗位一挪，参考侧威力本来就会变，拿 Ratio 当目标函数等于让分母跟着候选动。
+/// 两段。第一段换**世界**：装配恒为出厂（<see cref="PolicyAssembly.Default"/>），每次只把候选轴的
+/// <c>burstWindows</c> 换掉，再用 <see cref="AxisEvaluator"/> 在同一批副本上与原轴逐副本相减；
+/// 判据用**我方威力**（<c>ΔPolicyPotency</c> 的中位与符号检验）——窗位一挪，参考侧威力本来就会变，
+/// 拿 Ratio 当目标函数等于让分母跟着候选动。一条窗位都没过闸时保留原轴的窗继续往下走。
 /// </para>
 /// <para>
-/// 三道闸与 `search run` 同源：fit 集上显著为正、select 集上不劣、verify 集只报告不回灌。
-/// 任何一条不过就不写应对轴文件——"搜出来的东西"与"采用的东西"必须分开。
+/// 第二段换**装配**：世界（轴）钉死在第一段的冠军上，用 <see cref="PairedEvaluator"/> 的
+/// <c>axisFile</c> 解"什么时候开自己的爆发"——歌轴切点、窗头槽位、绝峰箭门槛，判据同样两道闸。
+/// 两段各自成立才写文件：`adopted = 窗位过闸 || 装配有接受项`。
+/// </para>
+/// <para>
+/// 三道闸与 `search run` 同源：fit 集上显著为正、select 集上不劣、verify 集只报告不回灌
+/// （verify 读的是**合并后**的"轴 + 装配"对"原轴 + 出厂"）。任何一条不过就不写应对轴文件——
+/// "搜出来的东西"与"采用的东西"必须分开。
 /// </para>
 /// <para>
 /// 用法：
@@ -35,6 +42,7 @@ namespace AEAssist4.BardAI.Trainer.Solver;
 ///                [--fit=reference] [--select=reference-101] [--verify=reference-102]
 ///                [--copies=10] [--threads=8] [--budget=12]
 ///                [--shifts=0,5000,10000,15000] [--cycles=115000,120000,125000]
+///                [--space=acr/config/search-space.json] [--no-solve-assembly]
 ///                [--out=acr/config/responses/m2s.json] [--log=artifacts/search/response-m2s.jsonl]
 /// </code>
 /// 退出码：0 跑完（有没有冠军都算跑完）；2 参数错误 / 数据缺失 / 轴读不动。
@@ -129,50 +137,45 @@ internal static class ResponseSolveCommand
             .OrderByDescending(trial => trial.Fit.PotencyDelta.Median)
             .ThenBy(trial => trial.Plan.Windows[0].StartMs)
             .FirstOrDefault();
+
+        // 一条窗位都没过闸时**保留原轴的窗**、继续往下解装配：这个世界的队友增伤按固定周期给
+        // （见 R3.0），挪窗只可能错位；而"什么时候开自己的爆发"仍然由我们决定。
+        // 保留不是"通过"，所以账目里 champion 仍写 null，写不写文件另由装配那一段的证据决定。
+        var resolvedAxisPath = best?.CandidatePath ?? axisPath;
+        var chosenPlan = best?.Plan ?? new WindowPlan(0, 0, schedule.Timeline.BurstWindows);
         if (best is null)
         {
-            WriteLog(request, axisId, axisPath, trials, null, null, null);
-            Console.WriteLine($"solve done axis={axisId} champion=none trials={trials.Count} (no placement passed the fit gate)");
-            return 0;
-        }
-
-        var select = AxisEvaluator.Evaluate(
-            dataRoot, request.SelectSet, request.Copies, axisPath, best.CandidatePath, assembly,
-            request.Profile, request.Threads);
-        var passedSelect = select.PotencyDelta.Median >= 0 && select.PotencyDelta.Negative <= select.PotencyDelta.Positive;
-        Console.WriteLine(string.Create(
-            CultureInfo.InvariantCulture,
-            $"solve select {best.Plan.Describe()} median={select.PotencyDelta.Median / 1000d:+0.000;-0.000}% "
-            + $"p={select.PotencyDelta.SignTestPValue:0.####} pos={select.PotencyDelta.Positive} neg={select.PotencyDelta.Negative} "
-            + $"gate={(passedSelect ? "select-ok" : "select-reject")}"));
-
-        AxisEval? verify = null;
-        if (request.VerifySet is { } verifySet)
-        {
-            verify = AxisEvaluator.Evaluate(
-                dataRoot, verifySet, request.Copies, axisPath, best.CandidatePath, assembly,
-                request.Profile, request.Threads);
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"solve verify set={verifySet} median={verify.PotencyDelta.Median / 1000d:+0.000;-0.000}% "
-                + $"p={verify.PotencyDelta.SignTestPValue:0.####} pos={verify.PotencyDelta.Positive} neg={verify.PotencyDelta.Negative}"));
+                $"solve windows none axis={axisId} trials={trials.Count} "
+                + $"(no placement passed the fit gate; keeping the axis windows)"));
         }
 
-        string? written = null;
+        AxisEval? select = null;
+        var windowsWon = false;
+        if (best is not null)
+        {
+            select = AxisEvaluator.Evaluate(
+                dataRoot, request.SelectSet, request.Copies, axisPath, best.CandidatePath, assembly,
+                request.Profile, request.Threads);
+            windowsWon = select.PotencyDelta.Median >= 0 && select.PotencyDelta.Negative <= select.PotencyDelta.Positive;
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"solve select {best.Plan.Describe()} median={select.PotencyDelta.Median / 1000d:+0.000;-0.000}% "
+                + $"p={select.PotencyDelta.SignTestPValue:0.####} pos={select.PotencyDelta.Positive} neg={select.PotencyDelta.Negative} "
+                + $"gate={(windowsWon ? "select-ok" : "select-reject")}"));
+        }
 
-        // 第二段（R4）：窗位定了以后，在同一片世界里解"什么时候开自己的爆发"——
-        // 歌轴切点、窗头槽位、绝峰箭门槛。变量落在**装配**上、世界（轴）钉死，
-        // 所以这一段用换装配的配对评估（`PairedEvaluator` 的 `axisFile` 参数），
-        // 而判据仍是那两道闸：fit 显著为正 + select 不劣。
         var solvedAssembly = assembly;
         SearchOutcome? assemblyOutcome = null;
+        var assemblyWon = false;
         if (request.SolveAssembly)
         {
             var space = SearchSpace.Load(request.SpacePath);
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"solve assembly space={RepositoryPath.Display(RepositoryPath.Resolve(request.SpacePath))} "
-                + $"knobs={space.Knobs.Count} axis={RepositoryPath.Display(best.CandidatePath)}"));
+                + $"knobs={space.Knobs.Count} axis={RepositoryPath.Display(resolvedAxisPath)}"));
             assemblyOutcome = ChampionLoop.Run(
                 dataRoot,
                 space,
@@ -186,8 +189,9 @@ internal static class ResponseSolveCommand
                 request.Budget,
                 line => Console.WriteLine(line),
                 null,
-                best.CandidatePath);
+                resolvedAxisPath);
             solvedAssembly = assemblyOutcome.Champion;
+            assemblyWon = assemblyOutcome.Trials.Any(trial => trial.Decision == "accepted");
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"solve assembly done accepted={assemblyOutcome.Trials.Count(trial => trial.Decision == "accepted")} "
@@ -195,17 +199,35 @@ internal static class ResponseSolveCommand
                 + $"hash={solvedAssembly.Hash}"));
         }
 
-        if (passedSelect)
+        // 最后一道读数是**合并后**的：原轴 + 出厂装配 对 解出来的轴 + 解出来的装配。
+        // 它只报告，不回灌——`--verify` 那一集永远不参与选优。
+        AxisEval? verify = null;
+        if (request.VerifySet is { } verifySet)
         {
-            written = WriteResponse(request, axisId, schedule, best.Plan, solvedAssembly);
+            verify = AxisEvaluator.Evaluate(
+                dataRoot, verifySet, request.Copies, axisPath, resolvedAxisPath, assembly,
+                request.Profile, request.Threads, candidateAssembly: solvedAssembly);
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"solve verify set={verifySet} median={verify.PotencyDelta.Median / 1000d:+0.000;-0.000}% "
+                + $"p={verify.PotencyDelta.SignTestPValue:0.####} pos={verify.PotencyDelta.Positive} neg={verify.PotencyDelta.Negative} "
+                + $"ratioMedian={verify.RatioDelta.Median / 1000d:+0.000;-0.000}% decisionChanges={verify.DecisionChanges}"));
+        }
+
+        string? written = null;
+        var adopted = windowsWon || assemblyWon;
+        if (adopted)
+        {
+            written = WriteResponse(request, axisId, schedule, chosenPlan, solvedAssembly);
             Console.WriteLine($"solve response out={RepositoryPath.Display(written)}");
         }
 
         WriteLog(request, axisId, axisPath, trials, best, select, verify, solvedAssembly);
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"solve done axis={axisId} champion={best.Plan.Describe()} written={(written is null ? "no" : "yes")} "
-            + $"trimmed={!passedSelect} trials={trials.Count}"));
+            $"solve done axis={axisId} windows={(windowsWon ? "solved" : "kept")} "
+            + $"assembly={(assemblyWon ? "solved" : "default")} written={(written is null ? "no" : "yes")} "
+            + $"trials={trials.Count}"));
         return 0;
     }
 
@@ -451,7 +473,7 @@ internal static class ResponseSolveCommand
             var cycles = (IReadOnlyList<long>)DefaultCycles;
             var profile = BardConstraintProfile.Default;
             var spacePath = DefaultSpacePath;
-            var solveAssembly = false;
+            var solveAssembly = true;
 
             foreach (var arg in args)
             {
@@ -481,6 +503,12 @@ internal static class ResponseSolveCommand
                     outPath = outValue;
                 else if (TryValue(arg, "--log", out var logValue))
                     logPath = logValue;
+                else if (TryValue(arg, "--space", out var spaceValue))
+                    spacePath = spaceValue;
+                else if (string.Equals(arg, "--solve-assembly", StringComparison.Ordinal))
+                    solveAssembly = true;
+                else if (string.Equals(arg, "--no-solve-assembly", StringComparison.Ordinal))
+                    solveAssembly = false;
                 else if (TryValue(arg, "--constraint-profile", out var profileValue))
                 {
                     if (!BardConstraintProfile.TryParse(profileValue, out profile))
