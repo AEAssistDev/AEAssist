@@ -57,4 +57,39 @@ public sealed class ResponseSolveOptionTests
             Console.SetError(original);
         }
     }
+
+    [Fact]
+    public void TwoGatesOnTheSameSetMustReadDifferentReplicas()
+    {
+        // 副本切分式第二道闸（R3.4）：同一份轴上 fit 与 select 各看几份**不重叠**的副本。
+        // 重叠就等于同一批读数当两道闸用，裁判与运动员是同一人。
+        var original = Console.Error;
+        using var capture = new StringWriter();
+        try
+        {
+            Console.SetError(capture);
+            var code = ResponseSolveCommand.Run(
+            [
+                "solve", "response", "--axis=x", "--generated-on=2026-11-20",
+                "--fit=reference", "--select=reference", "--copies=8",
+                "--fit-offset=0", "--select-offset=4",
+            ]);
+
+            Assert.Equal(2, code);
+            Assert.Contains("overlap", capture.ToString(), StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
+    }
+
+    [Fact]
+    public void ANegativeOffsetIsRejected()
+    {
+        var code = ResponseSolveCommand.Run(
+            ["solve", "response", "--axis=x", "--generated-on=2026-11-20", "--fit-offset=-1"]);
+
+        Assert.Equal(2, code);
+    }
 }

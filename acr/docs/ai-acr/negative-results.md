@@ -236,3 +236,23 @@
 **机制一句话**：一次刷新在"旧 DoT 还活得比一个 GCD 久"时买不到整份 DoT 的差价，只能买到"这一个槽里新旧快照的差价"。
 
 **判决**：采纳。反过来说，**L1 后悔值里 DoT 刷新那一类的正数根因是估值对刷新时机的过度记账，不是策略缺一条规则**——这条与 `own-buff-align` / `idle-aligned` 走的是同一个结论：缺口在算术，不在新增分支。
+
+## 副本切分式第二道闸（R6.4）：闸是干净了，结论没变（2026-11-20）
+
+**为什么要做**：`solve response` 的两道闸原先是"fit 集显著 + select 集不劣"，但每集只带一条轴（`reference`→lindwurm、`reference-101`→m1s），换集就等于换世界，于是实战里 fit 与 select 往往是**同一集、同一批副本**——裁判兼职运动员。R3.4 留下的活就是把这个漏洞补上。
+
+**做法**：`PairedEvaluator.Evaluate` / `AxisEvaluator.Evaluate` 加 `offset`（`parses.Skip(offset).Take(copies)`，副本按 rank 升序，切片确定），`ChampionLoop.Run` 加 `fitOffset` / `selectOffset`，`solve response` 加 `--fit-offset=` / `--select-offset=`。**默认就切分**：不给 `--select` 时 select 集取自 fit 集、偏移 `+copies` —— fit 读第 0..N-1 份，select 读接着的 N 份，两批互不重叠；重叠（或负偏移）直接退出 2。
+
+**实测**（`--copies=8 --threads=8 --budget=14 --shifts=0,5000,10000 --cycles=120000 --no-solve-assembly`，日志 `artifacts/reports/solve-r34-{lindwurm,m1s}.log`）：
+
+| 轴 | fit@偏移 / select@偏移 | 移位 | fit 中位 | p | 正/负 | 闸 |
+|---|---|---|---:|---:|---:|---|
+| lindwurm | `reference@0` / `reference@8` | +0 | **−0.030 %** | 0.7266 | 3 / 5 | reject |
+| m1s | `reference-101@0` / `reference-101@8` | +0 | **+0.025 %** | 1.0000 | 4 / 4 | reject |
+| m1s | 同上 | +5 000 | **−0.493 %** | 0.7266 | 3 / 5 | reject |
+
+两条轴都是 `solve done … windows=kept written=no`。
+
+- **结论**：把裁判与运动员分开之后，窗位依然一条都过不了闸。R6.1 的结论（现状窗位已对齐、窗位在当前世界里不是可优化量）**不是同批评分造成的假阳性**，是同一个结论的第二种算法。
+- **m2s 为什么还是跑不了（这条比读数重要）**：它缺的不是第二道闸，是**数据**——m2s 唯一的数据集 `reference-102` 被封存（`GuardSet` 硬拒），切分只能在已解锁的集上做。要给 m2s 求解，得另取一批 m2s 开发集（或按 `workflow.md` 的重建流程从榜单快照复原），不是改求解器。
+- **证据等级**：配对 + 读数（`artifacts/reports/solve-r34-lindwurm.log`、`artifacts/reports/solve-r34-m1s.log`）。

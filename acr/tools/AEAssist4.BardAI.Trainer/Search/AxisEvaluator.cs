@@ -55,6 +55,11 @@ internal static class AxisEvaluator
     /// 候选侧独有的装配；null = 与基准侧同一份。`solve response` 的最后一次复核要同时换轴与换装配
     /// （窗位 + 爆发排班一起读），而只换轴时留 null。
     /// </param>
+    /// <param name="partyFollowsAxis">两侧各自按自己那条轴铺队友支援窗（G3 `party-follow`）。</param>
+    /// <param name="offset">
+    /// 从第几个副本开始取（升序），跳过之前那些。给"同一份轴拆成 fit / select 两半"用：
+    /// 一道闸看前 N 份、另一道闸看接着的 N 份，两次读数互不重叠。
+    /// </param>
     public static AxisEval Evaluate(
         string dataRoot,
         string set,
@@ -67,19 +72,28 @@ internal static class AxisEvaluator
         long? windowMs = null,
         int? stepMs = null,
         PolicyAssembly? candidateAssembly = null,
-        bool partyFollowsAxis = false)
+        bool partyFollowsAxis = false,
+        int offset = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(set);
         ArgumentException.ThrowIfNullOrWhiteSpace(baselineAxis);
         ArgumentException.ThrowIfNullOrWhiteSpace(candidateAxis);
         ArgumentNullException.ThrowIfNull(assembly);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
 
         var parses = ScenarioEvalCommand.LoadParses(dataRoot, set);
         if (parses.Count == 0)
             throw new InvalidDataException($"no parses for set '{set}' under {RepositoryPath.Display(dataRoot)}.");
 
-        var taken = parses.Take(copies).ToList();
+        var taken = parses.Skip(offset).Take(copies).ToList();
+        if (taken.Count == 0)
+        {
+            throw new InvalidDataException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"set '{set}' has {parses.Count} parses, so offset {offset} leaves nothing to replay."));
+        }
+
         var baseline = LandscapeSource.FromFile(baselineAxis);
         var candidate = LandscapeSource.FromFile(candidateAxis);
         var baselineSchedule = baseline.Schedule

@@ -64,7 +64,8 @@
 ## R6 验收与记录
 
 - [x] R6.1 三集 20 副本配对：现状 vs 全新应对轴。实际做法是**先跑求解器**（`solve response` 两段）看它能不能解出比现状更好的轴——结果 lindwurm `+0.065 %`（p=0.7266）、m1s `−0.213 %`/`−0.428 %`、装配段零接受、m2s 无 fit 集，**全部 `written=no`**；判据与理由写进 `acr/docs/ai-acr/negative-results.md` 的「应对轴求解器的首轮判决」。结论：现状窗位已对齐，窗位在当前世界（固定周期支援窗）里不是可优化量。
-- [ ] R6.2 `acr/docs/ai-acr/targets-and-timeline.md` 与 `acr/docs/ai-acr/README.md` 补"两份轴"的入口说明。
+- [x] R6.2 `acr/docs/ai-acr/targets-and-timeline.md` 与 `acr/docs/ai-acr/README.md` 补"两份轴"的入口说明。
+- [x] R6.4 副本切分式第二道闸（原 R3.4 的实质部分）：`PairedEvaluator.Evaluate(offset:)` / `AxisEvaluator.Evaluate(offset:)` / `ChampionLoop.Run(fitOffset:, selectOffset:)` / `solve response --fit-offset=` `--select-offset=`；**默认就切分**——不给 `--select` 时 select 集取自 fit 集、偏移 `+copies`，即 fit 看 rank 序前 N 份、select 看接着的 N 份，两批读数的副本互不重叠（重叠直接退出 2）。实测（`--copies=8`，两个偏移各自 `8` 份）：lindwurm fit 中位 `−0.030 %`（p=0.7266、3 正 5 负）、m1s `+0.025 %`（p=1、4 正 4 负）/`−0.493 %`（`shift=+5000`），**仍然没有窗位通过 fit 闸** ⇒ 与 R6.1 同结论，且这次不是"裁判兼职运动员"。**m2s 仍然跑不了**：它不是缺第二道闸，是唯一数据集 `reference-102` 被封存（`GuardSet` 硬拒），切分只能在已解锁的集上做——要给它开闸得另取一批 m2s 开发集。
 - [ ] R6.3 封存集一次性验收（若还有未消费的封存集批次）；结论追加到 `artifacts/analysis/heldout-acceptance.md`。
 
 ## 顺序与依赖

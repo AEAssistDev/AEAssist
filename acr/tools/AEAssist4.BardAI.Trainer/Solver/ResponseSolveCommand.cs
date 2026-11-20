@@ -90,7 +90,8 @@ internal static class ResponseSolveCommand
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"solve axis={axisId} file={RepositoryPath.Display(axisPath)} length={schedule.LengthMs}ms "
-            + $"windows={schedule.Timeline.BurstWindows.Count} fit={request.FitSet} select={request.SelectSet} "
+            + $"windows={schedule.Timeline.BurstWindows.Count} fit={request.FitSet}@{request.FitOffset} "
+            + $"select={request.SelectSet}@{request.SelectOffset} "
             + $"copies={request.Copies} budget={request.Budget} threads={request.Threads} party={(request.PartyFollowsAxis ? "follow" : "default")}"));
 
         var plans = WindowPlacer.Candidates(
@@ -120,7 +121,8 @@ internal static class ResponseSolveCommand
 
             var fit = AxisEvaluator.Evaluate(
                 dataRoot, request.FitSet, request.Copies, axisPath, candidatePath, assembly,
-                request.Profile, request.Threads, partyFollowsAxis: request.PartyFollowsAxis);
+                request.Profile, request.Threads, partyFollowsAxis: request.PartyFollowsAxis,
+                offset: request.FitOffset);
             // 第一道闸：fit 集上中位为正且符号检验过关。第二道闸在下面单独跑一次 select，只对候选冠军跑，
             // 这样预算不会被"每条候选都双跑一遍"吃掉。
             var passedFit = fit.PotencyDelta.Median > 0 && fit.PotencyDelta.SignTestPValue <= 0.05;
@@ -157,7 +159,8 @@ internal static class ResponseSolveCommand
         {
             select = AxisEvaluator.Evaluate(
                 dataRoot, request.SelectSet, request.Copies, axisPath, best.CandidatePath, assembly,
-                request.Profile, request.Threads, partyFollowsAxis: request.PartyFollowsAxis);
+                request.Profile, request.Threads, partyFollowsAxis: request.PartyFollowsAxis,
+                offset: request.SelectOffset);
             windowsWon = select.PotencyDelta.Median >= 0 && select.PotencyDelta.Negative <= select.PotencyDelta.Positive;
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
@@ -189,7 +192,9 @@ internal static class ResponseSolveCommand
                 request.Budget,
                 line => Console.WriteLine(line),
                 null,
-                resolvedAxisPath);
+                resolvedAxisPath,
+                request.FitOffset,
+                request.SelectOffset);
             solvedAssembly = assemblyOutcome.Champion;
             assemblyWon = assemblyOutcome.Trials.Any(trial => trial.Decision == "accepted");
             Console.WriteLine(string.Create(
@@ -447,7 +452,9 @@ internal static class ResponseSolveCommand
         BardConstraintProfile Profile,
         string SpacePath,
         bool SolveAssembly,
-        bool PartyFollowsAxis)
+        bool PartyFollowsAxis,
+        int FitOffset,
+        int SelectOffset)
     {
         private const string DefaultSpacePath = "acr/config/search-space.json";
 
@@ -467,6 +474,9 @@ internal static class ResponseSolveCommand
             string? logPath = null;
             var fit = ScenarioConstants.TrainSets[0];
             var select = ScenarioConstants.TrainSets[1];
+            var selectGiven = false;
+            var fitOffset = 0;
+            var selectOffset = -1;
             var copies = 10;
             var threads = 8;
             var budget = 12;
@@ -488,7 +498,14 @@ internal static class ResponseSolveCommand
                 else if (TryValue(arg, "--fit", out var fitValue))
                     fit = fitValue;
                 else if (TryValue(arg, "--select", out var selectValue))
+                {
                     select = selectValue;
+                    selectGiven = true;
+                }
+                else if (TryValue(arg, "--fit-offset", out var fitOffsetValue))
+                    fitOffset = ParseInt(fitOffsetValue, "--fit-offset");
+                else if (TryValue(arg, "--select-offset", out var selectOffsetValue))
+                    selectOffset = ParseInt(selectOffsetValue, "--select-offset");
                 else if (TryValue(arg, "--verify", out var verifyValue))
                     verify = verifyValue;
                 else if (TryValue(arg, "--copies", out var copiesValue))
@@ -541,6 +558,30 @@ internal static class ResponseSolveCommand
                 throw new ArgumentException("--budget must be at least 1.");
             if (shifts.Count == 0 || cycles.Count == 0)
                 throw new ArgumentException("--shifts/--cycles must list at least one value.");
+            if (fitOffset < 0)
+                throw new ArgumentException("--fit-offset must be at least 0.");
+
+            // 没给 --select 时按**副本切分**开第二道闸：fit 看第 0..copies-1 份，select 看接着的 copies 份。
+            // 这是 R3.4 的落点——每集只带一条轴，跨集换轴等于换世界，所以第二道闸只能靠"同一份轴的另外几份副本"。
+            if (!selectGiven)
+            {
+                select = fit;
+                selectOffset = fitOffset + copies;
+            }
+            else if (selectOffset < 0)
+            {
+                selectOffset = 0;
+            }
+
+            if (selectOffset < 0)
+                throw new ArgumentException("--select-offset must be at least 0.");
+            if (string.Equals(select, fit, StringComparison.Ordinal)
+                && fitOffset < selectOffset + copies
+                && selectOffset < fitOffset + copies)
+            {
+                throw new ArgumentException(
+                    $"--fit-offset {fitOffset} and --select-offset {selectOffset} overlap on set '{fit}'; the two gates must read different replicas.");
+            }
 
             GuardSet(fit, "--fit");
             GuardSet(select, "--select");
@@ -556,7 +597,7 @@ internal static class ResponseSolveCommand
             return new Request(
                 axis ?? Path.GetFileNameWithoutExtension(axisFile!), axisFile, generatedOn, fit, select, verify,
                 copies, threads, budget, shifts, cycles, outPath, logPath, profile, spacePath, solveAssembly,
-                partyFollowsAxis);
+                partyFollowsAxis, fitOffset, selectOffset);
         }
 
         private static void GuardSet(string set, string option)

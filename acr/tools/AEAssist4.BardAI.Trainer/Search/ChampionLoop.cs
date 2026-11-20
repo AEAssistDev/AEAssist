@@ -115,7 +115,9 @@ internal static class ChampionLoop
         int budget,
         Action<string> log,
         IReadOnlyList<SearchKnob>? priority = null,
-        string? axisFile = null)
+        string? axisFile = null,
+        int fitOffset = 0,
+        int selectOffset = 0)
     {
         ArgumentNullException.ThrowIfNull(space);
         ArgumentNullException.ThrowIfNull(start);
@@ -164,8 +166,10 @@ internal static class ChampionLoop
                         continue;
                     }
 
+                    // 两份读数互不重叠：一道闸看 fit 切片，另一道闸看接着的 select 切片。
                     var fit = PairedEvaluator.Evaluate(
-                        dataRoot, fitSet, copies, landscape, champion, candidate, profile, threads, axisFile: axisFile);
+                        dataRoot, fitSet, copies, landscape, champion, candidate, profile, threads,
+                        axisFile: axisFile, offset: fitOffset);
                     evaluations++;
 
                     if (fit.RatioDelta.Count == 0)
@@ -188,7 +192,8 @@ internal static class ChampionLoop
                     }
 
                     var select = PairedEvaluator.Evaluate(
-                        dataRoot, selectSet, copies, landscape, champion, candidate, profile, threads, axisFile: axisFile);
+                        dataRoot, selectSet, copies, landscape, champion, candidate, profile, threads,
+                        axisFile: axisFile, offset: selectOffset);
                     evaluations++;
 
                     var selectPass = select.RatioDelta.Count > 0

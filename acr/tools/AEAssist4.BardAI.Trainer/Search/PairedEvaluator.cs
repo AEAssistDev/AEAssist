@@ -53,6 +53,7 @@ internal static class PairedEvaluator
     /// <param name="windowMs">窗口；null = 整场。</param>
     /// <param name="stepMs">步长；null = 生产口径。</param>
     /// <param name="axisFile">把两侧都钉在一条指定的轴上（求应对轴的第二段用）；null = 按 `set` 走 `--landscape`。</param>
+    /// <param name="offset">从第几个副本开始取（升序）；给"同一份轴拆成 fit / select 两半"用。</param>
     public static SearchEval Evaluate(
         string dataRoot,
         string set,
@@ -64,18 +65,27 @@ internal static class PairedEvaluator
         int threads,
         long? windowMs = null,
         int? stepMs = null,
-        string? axisFile = null)
+        string? axisFile = null,
+        int offset = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(set);
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
 
         var parses = ScenarioEvalCommand.LoadParses(dataRoot, set);
         if (parses.Count == 0)
             throw new InvalidDataException($"no parses for set '{set}' under {RepositoryPath.Display(dataRoot)}.");
 
-        var taken = parses.Take(copies).ToList();
+        var taken = parses.Skip(offset).Take(copies).ToList();
+        if (taken.Count == 0)
+        {
+            throw new InvalidDataException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"set '{set}' has {parses.Count} parses, so offset {offset} leaves nothing to replay."));
+        }
+
 
         // 指定了轴文件就两侧都用它：换装配的搜索本来就不该顺带换世界。
         var source = axisFile is null ? LandscapeSource.Resolve(set, landscape) : LandscapeSource.FromFile(axisFile);
