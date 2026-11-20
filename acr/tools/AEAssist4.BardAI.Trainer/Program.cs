@@ -61,6 +61,10 @@ internal static class Program
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("headroom", StringComparison.OrdinalIgnoreCase))
             return Analysis.HeadroomCommand.Run(args);
 
+        // `analyze priority-facts`：纯事实优先级表（只读，不建世界、不过 profile 门）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("priority-facts", StringComparison.OrdinalIgnoreCase))
+            return Analysis.PriorityFactsCommand.Run(args);
+
         // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
             return FflogsV2Command.Run(mode, args);
@@ -217,6 +221,8 @@ internal static class Program
                         [--max-replays=N] [--threads=N] [--no-verify-full]
                         [--table=path] [--out=path] [--md=path]
                         一类的可兑现余量：普查 → 可达状态表 → 影子 → 同时采纳整场重跑（只读）。
+              analyze priority-facts [--out=artifacts/analysis/priority-facts.md]
+                        动作效果账 + 三张声明表：授予/量谱/依赖图、复唱折算率、静态投影（只读）。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]

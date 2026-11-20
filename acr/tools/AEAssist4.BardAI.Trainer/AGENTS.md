@@ -11,6 +11,7 @@
 - `DeathRecovery/` — 死亡恢复矩阵：boss × 死亡时点 × 目标数，评估恢复门禁与报告。
 - `Episode/` — episode 分区、套件、轨迹、配对统计；`EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射成 `BardPolicyOptions`；`TrainingPerturbation` 只服务训练世界，评估路径不构造。
 - `Facts/` — 事件级保真度（`fidelity` 子命令与 runner）。
+- `Analysis/` — 只读研究命令：`analyze deviation`/`apex`/`apex-shadow`/`headroom`，以及 `analyze priority-facts` 的动作效果账（`ActionEffectModel` 从 `GeneratedFacts` + `BardActions` + `BardActionTable` 的声明建「动作 → 授予状态 → 使能动作 → 条件档」依赖图与 facts 缺口清单；`PriorityFactsTable` 只是它在无 buff、无状态时的静态投影，复唱折算率不冒充可达速率、`refreshOnly` 的 DoT 单列；`PriorityFactsCommand` 只打印并写 markdown，不进策略数据）。
 - `Fflogs/` — FFLogs v2 网络通道与草稿；`ReferenceCadence` 是参考 GCD 中位数的唯一来源。
 - `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
 - `Scenario/` — 单副本重放链路：`eval scenario` 报告（schema `scenario-v1`）、`ScenarioRunner` 重放与 ratio、`RoutineHost` 宿主（`IPolicyProvider` 注入点，构造时装 `GreedyPolicy`，策略失败直接不决策），以及这条链专用的常量、确定性随机流、bootstrap 汇总、动作计数与动作 id 映射。配对判决（`eval scenario --paired`，schema `paired-v1`）也在这里：`PolicyAssembly`（排班 + 两容差 + 候选扣留的指纹）、`PolicySnapshot`（快照与 `scenario-v1` 报告都能当基线）、`PairedHoldPolicy`（评估侧装饰器，扣留候选不改生产）、`PairedDelta`（逐副本 Δ + 符号检验）、`PairedScenarioCommand`。
