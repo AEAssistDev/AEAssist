@@ -15,7 +15,7 @@
 - `Kpi/` — 五原则 KPI 采样环与计算器；子目录 `Reference/`（参考侧）、`Thresholds/`（相对门槛）、`Gate/`（只读门禁）。
 - `Scenario/` — 单副本重放链路：`eval scenario` 报告（schema `scenario-v1`）、`ScenarioRunner` 重放与 ratio、`RoutineHost` 宿主（`IPolicyProvider` 注入点，构造时装 `GreedyPolicy`，策略失败直接不决策），以及这条链专用的常量、确定性随机流、bootstrap 汇总、动作计数与动作 id 映射。配对判决（`eval scenario --paired`，schema `paired-v1`）也在这里：`PolicyAssembly`（排班 + 两容差 + 候选扣留的指纹）、`PolicySnapshot`（快照与 `scenario-v1` 报告都能当基线）、`PairedHoldPolicy`（评估侧装饰器，扣留候选不改生产）、`PairedDelta`（逐副本 Δ + 符号检验）、`PairedScenarioCommand`。
 - `Search/` — 自主搜索（`search run`）：`SearchKnob`/`SearchKnobs`（闭集旋钮与形状范围）、`SearchSpace`（`bard-search-space-v1` 的加载与校验）、`SearchPoint`（读/写单个旋钮，读写必须还原同一装配）、`PairedEvaluator`（换装配的配对评估）、`AxisEvaluator`（换世界的配对评估）、`ChampionLoop`（坐标下降 + 拟合集/确认集两道闸）、`RegretProposal`（`--regret=`：把 `analyze deviation` 的逐点后悔值按动作归到旋钮，只排尝试顺序）、`SearchCommand`（命令行、封存集硬拒、`--verify` 事后核对、JSONL 账目）。判据与护栏见 `docs/ai-acr/search.md`：**搜索的接受只是提案，进生产还要过第三轴 + KPI + 机制一句话**。
-- `Solver/` — 应对轴求解（`solve response`）：`WindowPlacer`（爆发窗落位的候选生成，硬约束"整窗在可打段内"）、`ResponseSolveCommand`（候选评估、两道闸、写出 `bard-response-v1` 与 JSONL 账目）、`AxisFileWriter`（把候选窗写进轴文件的副本）。当前只解窗位，且受 `party-follow` 世界未落地限制，见 `openspec/changes/fight-and-response-axis/tasks.md` 的 R3.0。
+- `Solver/` — 应对轴求解（`solve response`）：`WindowPlacer`（爆发窗落位的候选生成，硬约束"整窗在可打段内"）、`ResponseSolveCommand`（候选评估、两道闸、写出 `bard-response-v1` 与 JSONL 账目）、`AxisFileWriter`（把候选窗写进轴文件的副本）。`--party=follow` 世界已落地（G3），但支援窗只乘伤害、fitness 是原始威力，窗位在目标函数里不可观测（G3.5），所以求解器现在如实报 `written=no`；要它写文件得先换含队伍贡献的尺子。判决见 `openspec/changes/fight-and-response-axis/tasks.md` 的 R3.0/R4。
 - 根目录 — `Program`（CLI 分发）、`TrainingWorld`、`BardEpisodeRunner`、`EpisodeScenario(s)`、`HandwrittenBardRotation`、`PolicyRotationHost`、`AoeHandling*` 与 `SingleTargetScope`。
 
 ## 新职业复用边界

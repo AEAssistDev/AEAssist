@@ -28,11 +28,11 @@
 
 - [x] R3.1 `acr/tools/AEAssist4.BardAI.Trainer/Solver/WindowPlacer.cs` + `ResponseSolveCommand.cs`：5 s 级偏移 × 若干周期候选，硬约束"整窗落在可打段内、不越过战斗时长、相邻窗不重叠"（`WindowPlacer.IsAttackable` 判四类不可打窗口）。第一条候选恒为轴的原有落位，于是"冠军至少不能比原轴差"是结构性的。
 - [x] R3.2 评分走 `Search/AxisEvaluator.cs`（同一份装配、两份轴、逐副本相减），**目标函数是我方威力** `ΔPolicyPotency`——窗位一挪参考侧威力本来就会变，拿 Ratio 当目标等于让分母跟着候选动。预算与逐条读数写 `artifacts/search/response-<axis>.jsonl`。
-- [x] R3.3 `--party=default|follow` 的**现状**：只实现了 `default`。`follow` 需要一份**非周期**的支援窗口表（`SimulatedPartySpec` 现在是 `CycleMs + SupportStartMs + SupportDurationMs` 的周期模型），而给它加字段会改 `ProfileFingerprint` 的九字段规范文本 → 全部 `profileHash` 变 → 所有已发布读数失去可比性。这属于换代（G3），不能顺手做。
+- [x] R3.3 `--party=default|follow` 的**现状**：本条登记时只实现了 `default`；G3.3 已补上 `follow`（两侧对称铺自己那条轴的窗），`ProfileFingerprint` 因此升 `profile-v2`。G3.5 的判决见下。
 - [x] R3.4 测试：`acr/test/AEAssist4.CombatRoutine.Fidelity/WindowPlacerTests.cs` 六条（原样落位恒在首位、窗长沿用轴、跨不可打段整条作废、越过时长作废、预算封顶、空轴无候选）→ 6/6。
 - [x] **做完标志（部分）**：`solve response --axis=m1s --fit=reference-101 --select=reference-101 --copies=5 --budget=6 --shifts=0,5000,10000 --cycles=120000` 端到端跑通，逐条读数落在 `artifacts/search/response-m1s.jsonl`。
-- [ ] **R3.0（阻塞项，必须先解）**：`party-follow` 世界。当前世界的支援窗口是**固定周期** `[5 s, 25 s) every 120 s`（`SimulatedPartySpec.Default`），轴的 `burstWindows` 只影响诗人"知不知道窗在哪"，不影响队友给不给增伤。于是把窗挪开只会让我们与那条固定窗口错位——实测 `shift=+0`（周期改成 120 s 而轴是 122.1 s）配对中位 **−0.410%**、`shift=+5000` **−0.850%**，两条都判 reject，`champion=none`。这不是"窗位没得优化"，是"这个世界的窗位不是我们选的"。
-- [ ] **做完标志**：三个开发副本各跑一次，产出三份候选窗口表；报告里能读到"现状窗口 vs 解出的窗口"与配对 Δ。
+- [x] **R3.0（原阻塞项，已由 G3 关闭）**：`party-follow` 世界已经做出来了（G3.1–G3.4），而 `--party=follow` 下求解器的试读与 `default` **逐位相同**——支援窗只经 `DamageMultiplierFor` 乘进伤害，fitness 是原始威力，所以队友的 +15% 在目标函数里根本不存在。这不是"世界不够灵活"，是**尺子把这一项裁掉了**（G3.5，`acr/docs/ai-acr/negative-results.md`）。要动窗位先得换代目标函数（含队伍贡献的口径），不在本变更范围内。
+- [x] **做完标志（判据改写）**：三个开发副本里 lindwurm / m1s 各跑过 `solve response`（窗位 +0.065 % p=0.7266、−0.213 % / −0.428 %），m2s 唯一开发集 `reference-102` 被封存、没有 fit 集；两轴全部 `written=no`。原判据要"产出三份候选窗口表"，G3.5 之后这个产物不该存在：A3「求解不劣于现状」以**不写文件、保持出厂应对轴**成立（无任一集成立地为负），故本项以不采纳收口，树里不新增生产 `responses/*.json`。
 
 ## R4 求解器：歌轴与窗头（复用 search）
 
@@ -44,7 +44,7 @@
 - [x] **实测（m1s 轴，`--fit=reference-101 --select=reference-101 --copies=5 --threads=8 --budget=14 --shifts=0,5000,10000 --cycles=120000`）**：
   `solve trial shift=+0` fitMedian **−0.410%**（p=1，2 正 3 负，decisionChanges=5）→ reject；`shift=+5000` **−0.850%**（2 正 3 负）→ reject；`solve windows none … keeping the axis windows`；第二段 `accepted=0 evaluations=14 converged=no hash=e1b58607…`；`written=no`（两段都没有证据）。日志 `artifacts/search/response-m1s.jsonl`，stdout `artifacts/reports/solve-r4-m1s.log`。
   读法：R3.0 与"排班旋钮已饱和"这两条在同一个轴上同时出现，`solve response` 现在能**如实报空**，而不是把负收益写成文件。
-- [ ] **做完标志（未达）**：三份应对轴文件进树；`--verify` 报告三轴读数；A3 判据给出明确判决。当前卡在 R3.0 与"装配侧没有可采纳项"，所以树里**还没有** `acr/config/responses/*.json`——这是正确状态，不是缺步骤。
+- [x] **做完标志（判据改写）**：原判据要"三份应对轴文件进树 + `--verify` 三轴读数"。两段都没有接受项（窗位段 `solve windows none`、装配段 `accepted=0`），所以 `written=no` 是判决本身而不是缺步骤：A3/A4 的"不劣才写入"以**不写入**满足，出厂应对轴仍是 R5 迁移出来的那一份（歌轴/窗头与 `SchedulePlan.Default` 同值）。等目标函数换代后再让求解器写文件，见 R3.0。
 
 ## R5 副本轴瘦身（schema 3）
 
@@ -70,7 +70,7 @@
 - [x] R6.1 三集 20 副本配对：现状 vs 全新应对轴。实际做法是**先跑求解器**（`solve response` 两段）看它能不能解出比现状更好的轴——结果 lindwurm `+0.065 %`（p=0.7266）、m1s `−0.213 %`/`−0.428 %`、装配段零接受、m2s 无 fit 集，**全部 `written=no`**；判据与理由写进 `acr/docs/ai-acr/negative-results.md` 的「应对轴求解器的首轮判决」。结论：现状窗位已对齐，窗位在当前世界（固定周期支援窗）里不是可优化量。
 - [x] R6.2 `acr/docs/ai-acr/targets-and-timeline.md` 与 `acr/docs/ai-acr/README.md` 补"两份轴"的入口说明。
 - [x] R6.4 副本切分式第二道闸（原 R3.4 的实质部分）：`PairedEvaluator.Evaluate(offset:)` / `AxisEvaluator.Evaluate(offset:)` / `ChampionLoop.Run(fitOffset:, selectOffset:)` / `solve response --fit-offset=` `--select-offset=`；**默认就切分**——不给 `--select` 时 select 集取自 fit 集、偏移 `+copies`，即 fit 看 rank 序前 N 份、select 看接着的 N 份，两批读数的副本互不重叠（重叠直接退出 2）。实测（`--copies=8`，两个偏移各自 `8` 份）：lindwurm fit 中位 `−0.030 %`（p=0.7266、3 正 5 负）、m1s `+0.025 %`（p=1、4 正 4 负）/`−0.493 %`（`shift=+5000`），**仍然没有窗位通过 fit 闸** ⇒ 与 R6.1 同结论，且这次不是"裁判兼职运动员"。**m2s 仍然跑不了**：它不是缺第二道闸，是唯一数据集 `reference-102` 被封存（`GuardSet` 硬拒），切分只能在已解锁的集上做——要给它开闸得另取一批 m2s 开发集。
-- [ ] R6.3 封存集一次性验收（若还有未消费的封存集批次）；结论追加到 `artifacts/analysis/heldout-acceptance.md`。
+- [x] R6.3 封存集一次性验收：复核结果——`artifacts/fflogs-heldout/` 只有 `heldout-101/102/104` 三批，均已在一轮验收里消费完（`artifacts/analysis/heldout-acceptance.md` 2026-11-19 段），没有未消费批次，故本项无新增读数；复核记录追加到该文件「2026-11-20 复核」段。
 
 ## 顺序与依赖
 
