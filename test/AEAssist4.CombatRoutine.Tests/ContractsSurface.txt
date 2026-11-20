@@ -2309,11 +2309,15 @@ struct AEAssist4.CombatRoutine.Contracts.TimelineInterval
   property System.Int64 EndMs { get; set; }
   property System.Int64 StartMs { get; set; }
 class AEAssist4.CombatRoutine.Contracts.TimelineResponseWindows
+  method AEAssist4.CombatRoutine.Contracts.BardResponse Read(System.String json, System.String origin)
+  method AEAssist4.CombatRoutine.Contracts.TimelineSchedule Bind(AEAssist4.CombatRoutine.Contracts.TimelineSchedule schedule, AEAssist4.CombatRoutine.Contracts.BardResponse response, System.String origin)
   method AEAssist4.CombatRoutine.Contracts.TimelineSchedule Bind(AEAssist4.CombatRoutine.Contracts.TimelineSchedule schedule, System.String json, System.String origin)
   method System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow> Of(AEAssist4.CombatRoutine.Contracts.BardResponse response)
 class AEAssist4.CombatRoutine.Contracts.TimelineSchedule
   ctor(System.Int64 lengthMs, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineSegment> segments, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineDotBlacklistEntry> dotBlacklist, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineTarget> targets, System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow> burstWindows)
   method AEAssist4.CombatRoutine.Contracts.TimelineSchedule WithBurstWindows(System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow> burstWindows)
+  method AEAssist4.CombatRoutine.Contracts.TimelineSchedule WithResponse(AEAssist4.CombatRoutine.Contracts.BardResponse response)
+  property AEAssist4.CombatRoutine.Contracts.BardResponse Response { get; }
   property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineBurstWindow> BurstWindows { get; }
   property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineDotBlacklistEntry> DotBlacklist { get; }
   property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineSegment> Segments { get; }

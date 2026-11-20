@@ -1,4 +1,5 @@
 using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -26,6 +27,8 @@ public sealed class BardAiRotationEntry
     private ICombatTimeline? _timelineSource;
     private TimelineSchedule? _timelineSchedule;
     private IGameLogHost? _timelineLog;
+    // 应对轴只在换了轴时应用一次；日志也按轴记，不按帧刷屏。
+    private string? _responseLogKey;
 
     /// <summary>按给定控制状态构造策略（训练器用这个入口，保证与生产同一份实现）。</summary>
     public static BardPolicy CreatePolicy(BardControl? control = null) => BardPolicy.Create(
@@ -118,6 +121,7 @@ public sealed class BardAiRotationEntry
             Constraints = _constraints,
         };
         var policy = BardPolicy.Create(options);
+        ApplyResponse(policy, _timelineSchedule);
         LogTimelineState(_timelineSchedule, initial: true);
         return policy;
     }
@@ -127,6 +131,7 @@ public sealed class BardAiRotationEntry
         policy.Reset();
         // 重新进 rotation 时让下一帧重新投影时间轴：宿主可能已经换了一场/换了一份轴。
         _timelineSchedule = null;
+        _responseLogKey = null;
         policy.ReplaceTimeline(BardTimeline.Empty);
     }
 
@@ -142,7 +147,48 @@ public sealed class BardAiRotationEntry
 
         _timelineSchedule = schedule;
         policy.ReplaceTimeline(BardTimelineAdapter.From(schedule));
+        ApplyResponse(policy, schedule);
         LogTimelineState(schedule, initial: false);
+    }
+
+    // 应对轴随快照一起送达（宿主读文件，包只翻译）：命中则用它的排班与两个容差替换出厂值。
+    // 哈希在这里再验一次——加载方已经按"贴窗之前的副本轴"验过，这里用空窗口还原同一份文本；
+    // 对不上（换了副本轴、版本不同、共享目录混放）就保持出厂，绝不按错的窗/歌轴开打。
+    private void ApplyResponse(BardPolicy policy, TimelineSchedule? schedule)
+    {
+        if (schedule is null)
+            return;
+
+        var response = schedule.Response;
+        var expected = BardResponseHash.Of(schedule.WithBurstWindows([]));
+        var key = response is null ? "none" : $"{response.ScheduleHash}/{response.FightId}";
+        if (string.Equals(key, _responseLogKey, StringComparison.Ordinal))
+            return;
+        _responseLogKey = key;
+
+        if (response is null)
+        {
+            _timelineLog?.Info("Bard AI: timeline has no response axis; policy uses the factory schedule.");
+            return;
+        }
+
+        if (!string.Equals(response.ScheduleHash, expected, StringComparison.Ordinal))
+        {
+            _timelineLog?.Warning(
+                $"Bard AI: response axis {response.FightId} was solved for schedule {response.ScheduleHash}, "
+                + $"but this timeline hashes to {expected}; keeping the factory schedule.");
+            return;
+        }
+
+        if (!BardResponseMapper.TryMap(response, out var plan, out var parameters, out var reason))
+        {
+            _timelineLog?.Warning(
+                $"Bard AI: response axis {response.FightId} could not be translated ({reason}); keeping the factory schedule.");
+            return;
+        }
+
+        policy.ReplaceSchedule(plan, parameters);
+        _timelineLog?.Info($"Bard AI: response axis {response.FightId} applied (schedule {response.ScheduleHash}).");
     }
 
     private void LogTimelineState(TimelineSchedule? schedule, bool initial)

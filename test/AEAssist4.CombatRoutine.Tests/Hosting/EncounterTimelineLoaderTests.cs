@@ -306,6 +306,49 @@ public sealed class EncounterTimelineLoaderTests
         Assert.NotNull(result.Publication!.Schedule);
     }
 
+    [Fact]
+    public void LoadsTheResponseAxisBesideTheSchedule()
+    {
+        // 应对轴与副本轴同目录：窗口贴回快照，本体也随快照送达（包靠它拿排班）。
+        var dir = new TemporaryDirectory();
+        try
+        {
+            var hash = BardResponseHash.Of(new TimelineSchedule(1_000, [], [], [], []));
+            var response =
+                $$"""{"schemaVersion":1,"fightId":"synthetic","scheduleHash":"{{hash}}","lengthMs":1000,"burstWindows":[{"startMs":100,"endMs":900}]}""";
+            Write(dir.Path, "default", "bard.json", """{"schemaVersion":3,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
+            Write(dir.Path, Path.Combine("default", "responses"), "bard.json", response);
+
+            var result = LoadFrom(dir.Path, Path.Combine(dir.Path, "Timelines", "default", "bard.json"));
+
+            Assert.Equal(EncounterTimelineLoadOutcome.Loaded, result.Outcome);
+            var schedule = Assert.IsType<TimelineSchedule>(result.Publication?.Schedule);
+            Assert.Single(schedule.BurstWindows);
+            Assert.Equal(100, schedule.BurstWindows[0].StartMs);
+            Assert.Equal("synthetic", schedule.Response?.FightId);
+            Assert.Equal(hash, schedule.Response?.ScheduleHash);
+        }
+        finally { dir.Dispose(); }
+    }
+
+    [Fact]
+    public void RejectsAResponseAxisSolvedForAnotherSchedule()
+    {
+        var dir = new TemporaryDirectory();
+        try
+        {
+            Write(dir.Path, "default", "bard.json", """{"schemaVersion":3,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
+            Write(dir.Path, Path.Combine("default", "responses"), "bard.json",
+                """{"schemaVersion":1,"fightId":"synthetic","scheduleHash":"0000000000000000","lengthMs":1000,"burstWindows":[]}""");
+
+            var result = LoadFrom(dir.Path, Path.Combine(dir.Path, "Timelines", "default", "bard.json"));
+
+            Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, result.Outcome);
+            Assert.Contains("was solved for schedule", result.Diagnostic);
+        }
+        finally { dir.Dispose(); }
+    }
+
     private static EncounterTimelineLoadResult LoadJson(string json)
     {
         var dir = new TemporaryDirectory();

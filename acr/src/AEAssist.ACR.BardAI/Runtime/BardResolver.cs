@@ -309,6 +309,24 @@ public sealed class BardResolver
         _projectedAtMs = NeverMs;
     }
 
+    /// <summary>
+    /// 换排班表与两个容差（应对轴命中、换轴时用）。下一帧生效：本帧缓存作废，
+    /// 排班进度按新表重算；已交出去的动作不受影响。
+    /// </summary>
+    /// <param name="plan">新的排班表。</param>
+    /// <param name="parameters">新的容差。</param>
+    public void ReplaceSchedule(SchedulePlan plan, BardPolicyParameters parameters)
+    {
+        _scheduler.Replace(plan, parameters);
+        InvalidateFrame();
+    }
+
+    /// <summary>当前排班表（诊断与测试读）。</summary>
+    public SchedulePlan Schedule => _scheduler.Plan;
+
+    /// <summary>当前两个容差（诊断与测试读）。</summary>
+    public BardPolicyParameters Parameters => _scheduler.Parameters;
+
     /// <summary>清空跨帧状态（换场/重开）。</summary>
     public void Reset()
     {

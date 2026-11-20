@@ -59,6 +59,11 @@ Schedules/responses/m1s.json    应对轴（窗口 + 歌轴 + 窗头槽位 + 绝
 `TimelineSchedule`，指纹是 `BardResponseHash.Of(schedule)`（只算副本轴）。指纹对不上整份拒——
 按错的窗开爆发比不爆发更糟；没有应对轴也能跑，只是不认爆发时段。
 
+应对轴本体也留在快照上（`TimelineSchedule.Response`）：宿主读文件、ACR 包不读文件，包靠这份快照
+把歌轴/窗头/绝峰门槛翻成 `SchedulePlan`、把两个容差翻成 `BardPolicyParameters`（`BardResponseMapper`）。
+包侧再验一次指纹时用 `schedule.WithBurstWindows([])` 还原贴窗之前的副本轴；对不上就保持出厂排班并告警一次
+（`BardAiRotationEntry.ApplyResponse`）。
+
 ### `targets[]`
 
 | 字段 | 类型 | 约束 |

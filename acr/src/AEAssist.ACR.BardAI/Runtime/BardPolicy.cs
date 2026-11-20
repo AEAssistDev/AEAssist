@@ -2,6 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ai.Planning;
 
 using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -119,6 +120,21 @@ public sealed class BardPolicy
         // 换场 / 换轴：预案与投影全部作废，两条 lane 下一帧必须重新算。
         _resolver.InvalidateFrame();
     }
+
+    /// <summary>
+    /// 换排班：应对轴命中时用它的歌轴/窗头/暂缓条件与两个容差替换出厂值。
+    /// **下一帧生效**；一帧都没交过时与构造时传入的效果等价。
+    /// </summary>
+    /// <param name="plan">新的排班表。</param>
+    /// <param name="parameters">新的容差。</param>
+    public void ReplaceSchedule(SchedulePlan plan, BardPolicyParameters parameters) =>
+        _resolver.ReplaceSchedule(plan, parameters);
+
+    /// <summary>当前排班表（诊断与测试读）。</summary>
+    public SchedulePlan Schedule => _resolver.Schedule;
+
+    /// <summary>当前两个容差（诊断与测试读）。</summary>
+    public BardPolicyParameters Parameters => _resolver.Parameters;
 
     /// <summary>最近一帧第二层选中的 GCD（没有时为 <see cref="BardAction.BurstShot"/>，看 <see cref="HasGcd"/>）。</summary>
     public BardAction LastGcd => _resolver.LastGcd;

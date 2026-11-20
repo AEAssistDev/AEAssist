@@ -33,8 +33,8 @@ public sealed class BardScheduler
 {
     private const long NeverMs = long.MinValue;
 
-    private readonly SchedulePlan _plan;
-    private readonly BardPolicyParameters _parameters;
+    private SchedulePlan _plan;
+    private BardPolicyParameters _parameters;
 
     // 本帧是否已经观察过；两条车道共用一个值，跟随 `BardResolver.Refresh` 的帧去重。
     private long _observedAtMs = NeverMs;
@@ -68,6 +68,26 @@ public sealed class BardScheduler
 
     /// <summary>歌轴上的曲数（诊断：0 = 歌仍由收益排序决定）。</summary>
     public int SongAxisCount => _plan.SongAxis.Count;
+
+    /// <summary>当前排班表（诊断与测试读；生产只经构造函数与 <see cref="Replace"/> 改）。</summary>
+    public SchedulePlan Plan => _plan;
+
+    /// <summary>当前两个容差（诊断与测试读）。</summary>
+    public BardPolicyParameters Parameters => _parameters;
+
+    /// <summary>
+    /// 换一张排班表与那份标量。换表等于换打法：跨帧进度（轴首曲锚点、窗头交了几件、
+    /// 搁置截止）全部作废，下一帧按新表重新观察；同一张表重复换是幂等的。
+    /// </summary>
+    /// <param name="plan">新的排班表；null = <see cref="SchedulePlan.Empty"/>。</param>
+    /// <param name="parameters">新的容差；null = <see cref="BardPolicyParameters.Default"/>。</param>
+    public void Replace(SchedulePlan plan, BardPolicyParameters parameters)
+    {
+        _plan = plan ?? SchedulePlan.Empty;
+        _parameters = parameters ?? BardPolicyParameters.Default;
+        Reset();
+        AllocateBurst();
+    }
 
     /// <summary>本圈爆发窗头已经交出几件（诊断）。</summary>
     public int BurstStepIndex => _burstFired.Count(static fired => fired);

@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Reflection;
 using AEAssist.ACR.BardAI;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -168,6 +169,52 @@ public sealed class BardTimelineWiringTests
     }
 
     [Fact]
+    public void RotationEntryAppliesTheResponseAxisSchedule()
+    {
+        // 应对轴随快照送达：排班与两个容差来自文件，不是出厂值。
+        var bare = new TimelineSchedule(120_000, [], [], [], []);
+        var response = Response(BardResponseHash.Of(bare), cutLeadMs: 5_000);
+        var schedule = bare
+            .WithBurstWindows([new TimelineBurstWindow(5_000, 25_000, TimelineBurstMode.Allowed)])
+            .WithResponse(response);
+        // 贴窗/换副本不许把应对轴本体丢掉，否则包这边就只剩窗口、拿不到排班。
+        Assert.Same(response, schedule.WithBurstWindows([]).Response);
+
+        var host = new FakeHost(schedule);
+        var entry = new BardAiRotationEntry();
+        var createPolicy = typeof(BardAiRotationEntry).GetMethod(
+            "CreatePolicy", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(createPolicy);
+        var policy = Assert.IsType<BardPolicy>(createPolicy.Invoke(entry, [new BardControl(), host]));
+
+        Assert.Equal(5_000, policy.Schedule.SongAxis[0].CutLeadMs);
+        Assert.Equal(response.Parameters.SongCutWeaveLeadMs, policy.Parameters.SongCutWeaveLeadMs);
+        Assert.Contains(host.Log.Messages, message => message.Contains("response axis", StringComparison.Ordinal)
+            && message.Contains("applied", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RotationEntryKeepsTheFactoryScheduleWhenTheResponseDoesNotMatch()
+    {
+        // 哈希对不上（换了副本轴、版本不同、共享目录混放）：保持出厂，并且只警告一次。
+        var bare = new TimelineSchedule(120_000, [], [], [], []);
+        var stale = Response("0000000000000000", cutLeadMs: 5_000);
+        var schedule = bare
+            .WithBurstWindows([new TimelineBurstWindow(5_000, 25_000, TimelineBurstMode.Allowed)])
+            .WithResponse(stale);
+        var host = new FakeHost(schedule);
+
+        var entry = new BardAiRotationEntry();
+        var createPolicy = typeof(BardAiRotationEntry).GetMethod(
+            "CreatePolicy", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(createPolicy);
+        var policy = Assert.IsType<BardPolicy>(createPolicy.Invoke(entry, [new BardControl(), host]));
+
+        Assert.Same(SchedulePlan.Default, policy.Schedule);
+        Assert.Contains(host.Log.Messages, message => message.Contains("keeping the factory schedule", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void HostProviderExposesTheSameImmutableSnapshot()
     {
         var store = new CombatTimelineService();
@@ -181,6 +228,29 @@ public sealed class BardTimelineWiringTests
         store.Set(null);
         Assert.Null(provider.Current);
     }
+
+    private static BardResponse Response(string hash, int cutLeadMs) => new(
+        1,
+        "synthetic",
+        hash,
+        120_000,
+        [new BardResponseWindow(5_000, 25_000)],
+        [
+            new BardResponseSongStep("wanderers-minuet", cutLeadMs),
+            new BardResponseSongStep("mages-ballad", 2_000),
+            new BardResponseSongStep("armys-paeon", 11_000)
+        ],
+        [
+            new BardResponseBurstHeadStep("raging-strikes", 0, null),
+            new BardResponseBurstHeadStep("battle-voice", 1, null),
+            new BardResponseBurstHeadStep("radiant-finale", 1, null),
+            new BardResponseBurstHeadStep("barrage", 2, null)
+        ],
+        new BardResponseApexHold(8_000, 12_000),
+        [3_560],
+        [],
+        new BardResponseParameters(900, 4_000),
+        new BardResponseSolver("test", "2026-11-20", 0, "reference", "reference", "reference"));
 
     private sealed class FakeHost : ICombatRoutineHostAbilities
     {

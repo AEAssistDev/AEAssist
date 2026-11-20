@@ -18,6 +18,17 @@ public sealed class TimelineSchedule
         IReadOnlyList<TimelineDotBlacklistEntry> dotBlacklist,
         IReadOnlyList<TimelineTarget> targets,
         IReadOnlyList<TimelineBurstWindow> burstWindows)
+        : this(lengthMs, segments, dotBlacklist, targets, burstWindows, null)
+    {
+    }
+
+    private TimelineSchedule(
+        long lengthMs,
+        IReadOnlyList<TimelineSegment> segments,
+        IReadOnlyList<TimelineDotBlacklistEntry> dotBlacklist,
+        IReadOnlyList<TimelineTarget> targets,
+        IReadOnlyList<TimelineBurstWindow> burstWindows,
+        BardResponse? response)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(lengthMs);
         ArgumentNullException.ThrowIfNull(segments);
@@ -30,6 +41,7 @@ public sealed class TimelineSchedule
         DotBlacklist = dotBlacklist.ToArray();
         Targets = targets.ToArray();
         BurstWindows = burstWindows.ToArray();
+        Response = response;
     }
 
     /// <summary>战斗总长（毫秒）。</summary>
@@ -48,6 +60,19 @@ public sealed class TimelineSchedule
     public IReadOnlyList<TimelineBurstWindow> BurstWindows { get; }
 
     /// <summary>
+    /// 加载方读到的应对轴；null = 这份时间轴没有应对轴。
+    ///
+    /// <para>
+    /// 这只是**送达通道**：文件由宿主读（ACR 包不读文件），应对轴里的爆发时段经
+    /// <see cref="WithBurstWindows"/> 贴回快照，排班与两个容差则留在这里，由包翻译成
+    /// `SchedulePlan` / `BardPolicyParameters`。一份应对轴只服务它被解出来的那张副本轴，
+    /// 是否对得上由加载方在贴窗时验过（`TimelineResponseWindows.Bind`）；包侧再验一次时，
+    /// 用 <see cref="WithBurstWindows"/> 传空表还原"贴窗之前"的哈希。
+    /// </para>
+    /// </summary>
+    public BardResponse? Response { get; }
+
+    /// <summary>
     /// 带上爆发时段的副本。
     ///
     /// <para>
@@ -60,6 +85,11 @@ public sealed class TimelineSchedule
     public TimelineSchedule WithBurstWindows(IReadOnlyList<TimelineBurstWindow> burstWindows)
     {
         ArgumentNullException.ThrowIfNull(burstWindows);
-        return new TimelineSchedule(LengthMs, Segments, DotBlacklist, Targets, burstWindows);
+        return new TimelineSchedule(LengthMs, Segments, DotBlacklist, Targets, burstWindows, Response);
     }
+
+    /// <summary>带上应对轴本体的副本（其余字段不变）。</summary>
+    /// <param name="response">加载方读到的应对轴；null 表示这份时间轴没有应对轴。</param>
+    public TimelineSchedule WithResponse(BardResponse? response) =>
+        new(LengthMs, Segments, DotBlacklist, Targets, BurstWindows, response);
 }

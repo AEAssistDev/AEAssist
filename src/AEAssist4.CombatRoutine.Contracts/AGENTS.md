@@ -13,6 +13,7 @@
 - `Geometry/` — `Geometry`、`AoeShapes`（`AoeCircle`/`AoeCone`/`AoeRect`）、`AoeShapeExtensions`、`AoeTargetingQuery`（预过滤目标的衰减与持续伤害增量评分）。角度一律用游戏约定：朝向 `f` 对应 `(sin f, 0, cos f)`，即 `Atan2(d.X, d.Z)`。
 - `Hosting/` — `ICombatRoutineHostAbilities` 能力门面：`Services`（`ICombatRoutineHostServices.Get<T>()`，未注册或类型身份不一致返回 null）、`Commands`、`Ipc`、`Chat`、`Log`；委托 `ChatCommandHandler`、`IpcMessageHandler`。
 - `Timeline/` — 时间轴的数据面与查询面：纯值 `TimelineSchedule`、`TimelineSegment`、`TimelineTarget`、`TimelineBurstWindow`、`TimelineDotBlacklistEntry`、窗口/角色/模式枚举，只读门面 `ICombatTimeline`，解析器 `TimelineScheduleReader`（`schedule` 段 → `TimelineSchedule`，格式错误一律 `FormatException`），以及通用查询基类 `CombatTimeline`（窗口 / 目标表 / DoT 黑名单 / 爆发窗 / 战斗总长；`PlayerDead` 在构造时折算成 `ActionLocked`）。职业包以 `BardTimeline : CombatTimeline` 加自己的查询。**这里不读文件、不读帧、不绑定 live actor**，也不认识 Core 的触发器树。
+  同目录还有应对轴契约：`BardResponse`（窗口/歌轴/窗头/绝峰门槛/两个容差 + 指纹）、`BardResponseReader`、`BardResponseHash`、`TimelineResponseWindows`。加载方读文件后把窗口贴回快照，并把应对轴本体挂在 `TimelineSchedule.Response` 上送进包——**文件由宿主读，包只翻译**。
 - `Timing/` — `ICombatRoutineClock`：宿主提供的亚帧单调时钟（微秒）。只服务"这次搜索还能花多久"这类**帧内预算**，不替代 `Header.SampledAtMs` 当"现在是什么时候"。
 
 本目录直属 `.cs`：
