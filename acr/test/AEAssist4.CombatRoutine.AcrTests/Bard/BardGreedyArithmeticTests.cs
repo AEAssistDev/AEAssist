@@ -24,6 +24,7 @@ public sealed class BardGreedyArithmeticTests
     // 是因为世界与包各自带一份同名类型（CS0433）；值必须与事实表一致，改动由世界侧测试兜底。
     private const long DotDurationMs = 45_000;
     private const long DotTickMs = 3_000;
+    private const long GcdSlotMs = 2_500;
 
     private const int CausticBite = 7406;
     private const uint CausticBiteStatus = 1200;
@@ -68,7 +69,9 @@ public sealed class BardGreedyArithmeticTests
     }
 
     /// <summary>
-    /// 刷新一条还在跑的 DoT：只赚到"新到期 − 旧到期"的额外跳数，并且被覆盖的剩余跳按旧快照结算。
+    /// 刷新一条还在跑的 DoT：被覆盖的剩余跳按旧快照结算，赚到的部分按**边际**算——
+    /// 旧 DoT 活得比一个 GCD 槽更久时，真实的替代是"下一格再刷"，所以这一发只该记
+    /// 一个槽里新旧快照的差价，而不是整整一份 DoT 的差价。
     /// 旧快照倍率更高时净收益为负——刷新不是白送的，这条断言钉住"覆盖有代价"。
     /// </summary>
     [Fact]
@@ -93,8 +96,15 @@ public sealed class BardGreedyArithmeticTests
         var direct = BardRewardModel.DirectRewardOf(state, CausticBite, effectiveAtMs);
         var newTicks = BardRewardModel.CountTicksOver(effectiveAtMs, slot.ExpiresAtMs);
         var oldTicks = BardRewardModel.CountTicksOver(effectiveAtMs, old.ExpiresAtMs);
-        // 旧到期之后那几跳本来会按基准倍率重挂，不算刷新赚到的（反事实基线）。
-        var baseline = ClosedForm(in slot, newTicks - oldTicks) / (slot.DotSnapshot.DamageMultiplierMilli / 1000f);
+
+        // 反事实基线 = "下一格再刷"比"不动作"多出来的那一份：
+        // 旧 DoT 先按旧快照跳到下一格，重拍的 DoT 从那一格起算、到同一个地平线。
+        var deferredAtMs = effectiveAtMs + GcdSlotMs;
+        var noAction = ClosedForm(in old, oldTicks);
+        var deferred = ClosedForm(in old, BardRewardModel.CountTicksOver(effectiveAtMs, deferredAtMs))
+            + ClosedForm(in slot, BardRewardModel.CountTicksOver(deferredAtMs, slot.ExpiresAtMs));
+        var baseline = deferred - noAction;
+
         var expected = ClosedForm(in slot, newTicks) - ClosedForm(in old, oldTicks) - baseline;
         Assert.Equal(expected, gain - direct, Relative(expected));
         Assert.True(gain - direct < 0f, "refreshing at a worse snapshot must cost value, not create it");

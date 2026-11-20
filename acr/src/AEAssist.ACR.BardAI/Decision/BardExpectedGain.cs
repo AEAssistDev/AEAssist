@@ -286,7 +286,7 @@ public static class BardExpectedGain
                     return float.NaN;
 
                 var baseline = IsRefresh(in previous, effectiveAtMs)
-                    ? BaselineValue(in previous, in next, effectiveAtMs, lifeEndMs)
+                    ? RefreshBaseline(in previous, in next, beforeValue, effectiveAtMs, lifeEndMs)
                     : 0f;
                 if (float.IsNaN(baseline))
                     return float.NaN;
@@ -298,6 +298,84 @@ public static class BardExpectedGain
         }
 
         return total;
+    }
+
+    /// <summary>
+    /// 一次**刷新**的反事实基线，按"旧 DoT 还活多久"分成两种情形。
+    ///
+    /// <para>
+    /// **旧 DoT 活得过一个 GCD 槽**：真实的替代不是"从此不再刷"，而是"下一个 GCD 再刷"。
+    /// 两种做法拿到的跳数几乎一样（45 秒窗口只平移了一个槽），差的只是这一个槽里
+    /// 旧快照与新快照的差价，所以净额很小。<b>不这么算就会把"提前一个 GCD 重拍快照"记成
+    /// 赚了整整一份 DoT 的差价</b>——实测 lindwurm 在 17.4 s / 123.9 s / 142.3 s 三处，
+    /// 伶牙俐齿被判成比爆发射击高 79.6，而重放里换成爆发射击反而多 120（正好是
+    /// 220 − 100 的直伤差，说明那一次刷新的 DoT 部分真实价值接近 0）。
+    /// </para>
+    /// <para>
+    /// **旧 DoT 活不过一个槽**：下一个 GCD 已经来不及，替代是"掉光后重铺"，
+    /// 这时才用旧到期基线（<see cref="BaselineValue"/>：旧 DoT 到期后按基准倍率 1.0 重挂）。
+    /// </para>
+    /// </summary>
+    private static float RefreshBaseline(
+        in PlanStatusSlot previous,
+        in PlanStatusSlot next,
+        float noActionValue,
+        long effectiveAtMs,
+        long lifeEndMs)
+    {
+        var slotMs = BardJobFacts.GcdSlotMs;
+        var remainingMs = previous.ExpiresAtMs - effectiveAtMs;
+        if (slotMs <= 0 || remainingMs <= slotMs)
+            return BaselineValue(in previous, in next, effectiveAtMs, lifeEndMs);
+
+        // 反事实：旧 DoT 按旧快照跳到下一格，随后重拍的那一份从那一格起算、同样一份完整时长。
+        var deferredAtMs = effectiveAtMs + slotMs;
+        var oldSide = TicksUpTo(
+            in previous,
+            effectiveAtMs,
+            Math.Min(deferredAtMs, previous.ExpiresAtMs),
+            lifeEndMs);
+        var newSide = TicksUpTo(
+            in next,
+            deferredAtMs,
+            next.ExpiresAtMs,
+            lifeEndMs);
+        if (float.IsNaN(oldSide) || float.IsNaN(newSide))
+            return float.NaN;
+
+        // DotDelta 的形状是 after − before − baseline；这里要的净额是 after − 反事实，
+        // 所以基线取"反事实本身比不动作多出来的那一份"。
+        return oldSide + newSide - noActionValue;
+    }
+
+    /// <summary>
+    /// 一个 DoT 槽位在 <c>[fromMs, toMs]</c> 里、**按它自己锁定的快照**跳出来的伤害。
+    /// 与 <see cref="SlotValue"/> 的区别只有一个：窗口终点可以越过槽位自身的到期时刻
+    /// （反事实里"重拍之后从下一格起算"需要这样读），到期由调用方给的 <paramref name="toMs"/> 决定。
+    /// </summary>
+    private static float TicksUpTo(in PlanStatusSlot slot, long fromMs, long toMs, long lifeEndMs)
+    {
+        if (!slot.IsUsed || !slot.HasKnownExpiry)
+            return 0f;
+        if (!BardRewardModel.TryGetDotPotency(slot.StatusId, out var tickPotency))
+            return 0f;
+        if (slot.DotSnapshot.DamageMultiplierMilli == PlanDotSnapshot.UnknownMilli)
+            return float.NaN;
+
+        var expected = BardRewardModel.ExpectedFactorOf(in slot);
+        if (float.IsNaN(expected))
+            return float.NaN;
+
+        var beginMs = Math.Max(fromMs, slot.DotSnapshot.LockedAtMs);
+        var endMs = Math.Min(toMs, lifeEndMs);
+        if (endMs <= beginMs)
+            return 0f;
+
+        var ticks = BardRewardModel.CountTicksOver(beginMs, endMs);
+        if (ticks <= 0)
+            return 0f;
+
+        return tickPotency * ticks * (slot.DotSnapshot.DamageMultiplierMilli / 1000f) * expected;
     }
 
     /// <summary>
