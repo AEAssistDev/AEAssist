@@ -181,3 +181,19 @@
 - **判决**：**不采纳，已还原**（工作树回到 `4e763dbf` 的这十个文件）。
 - **证据等级**：配对 + 读数（`artifacts/reports/scenario/apexcap.json` 对 `after-p21.json`；`artifacts/reports/kpi/apexcap.json` 对 `refulgent-cost-ref.json`）。
 
+## 应对轴求解器的首轮判决：窗位与装配都没有采纳项（2026-11-20）
+
+`solve response` 两段（窗位候选 → 同一批排班字段的坐标下降）在**现在这个世界**里跑完 shipped 轴，结论是 `written=no`：
+
+| 轴 | fit 集 | 窗位候选（shifts 0/5000/10000 × cycle 120 s） | 装配段 |
+|---|---|---|---|
+| `lindwurm` | `reference`（8 副本） | `shift=+0` 中位 **+0.065 %**、p=0.7266（5 正 3 负）→ 过不了 fit 闸 | 7 旋钮 × 10 次评估，接受 0 |
+| `m1s` | `reference-101`（8 副本） | `shift=+0` **−0.213 %**、`shift=+5000` **−0.428 %**（都是 p=0.7266） | 接受 0 |
+| `m2s` | — | **跑不了**：m2s 唯一的数据集是封存集 `reference-102`，求解器硬拒 | — |
+
+- **窗位为什么挪不动**：队友给玩家的支援窗是**固定周期** `[5 s, 25 s)` / 120 s（`SimulatedPartySpec.Default`），轴的 `burstWindows` 只决定诗人"知不知道窗在哪"。把窗挪开只会与那条固定窗口错位，所以每个偏移都是负的或落在噪声里。这与 R3.0 登记的是同一件事：**窗位在这个世界里不由我们选**。
+- **装配段为什么零接受**：与自主搜索首轮同型——坐标下降在 fit 集上找不到"中位为正且 p ≤ 0.05"的单旋钮改动（首轮全量搜索的 4 条接受项已被第三轴否掉，见上一节）。
+- **m2s 缺数据集是结构问题，不是参数问题**：`--fit` 与 `--select` 必须同集（每集自带一条轴），而 m2s 只有封存集。要给它开第二道闸得靠**副本切分**（把 `reference` 或 `reference-101` 拆 fit/select 两半），那是 R3.4 的活。
+- **判决**：`solve response` 保持**工具**身份，不产出生产用应对轴；树里仍然没有生产 `responses/*.json`（只有随夹具走的 `Schedules/responses/`）。要让它真的解出东西，前提是先把"队友跟着我们爆发"这条世界事实做出来（G3）。
+- **证据等级**：配对 + 读数（`artifacts/reports/solve-r6-{lindwurm,m1s,m2s}.log`）。
+

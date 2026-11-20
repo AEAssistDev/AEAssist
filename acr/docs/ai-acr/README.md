@@ -40,7 +40,7 @@
 | [valuation.md](valuation.md) | 伤害 / DoT / 歌 / 窗的公式、单位、边界 | 这个数怎么来的、单位是什么 |
 | [tuning.md](tuning.md) | 现行没有可训参数集；调参与「是不是杠杆」的判据，安全参数例外 | 哪些数能调、怎么调、什么算过 |
 | [policy-values.md](policy-values.md) | 策略面每个值的含义、事实依据或推导式子、改动影响面 | 这些数为什么是这些数 |
-| [targets-and-timeline.md](targets-and-timeline.md) | 目标模型、寿命估计、黑名单、时间轴消费 | 策略眼里的目标与环境是什么 |
+| [targets-and-timeline.md](targets-and-timeline.md) | 目标模型、寿命估计、黑名单、时间轴消费；**副本轴（Boss 事实）与应对轴（我们的爆发时段）是两份文件** | 策略眼里的目标与环境是什么 |
 | [recovery.md](recovery.md) | 死亡 / 复活状态机与恢复门 | 死了以后怎么回正轨 |
 | [verification.md](verification.md) | 命令、等价基线、门禁、常见失败 | 改完怎么证明没改坏 |
 | [performance.md](performance.md) | 墙钟账、已并行的位置、Debug/Release 差、GPU 为什么不做 | 时间花在哪、怎么让它更快 |

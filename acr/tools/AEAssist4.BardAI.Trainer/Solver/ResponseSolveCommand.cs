@@ -594,12 +594,18 @@ internal static class ResponseSolveCommand
     }
 }
 
-/// <summary>把一份轴文件的 <c>burstWindows</c> 换掉，其余字节语义不动（保留现场证据、目标表、站位）。</summary>
+/// <summary>把一份副本轴的爆发窗换掉：写一对文件（schema 3 的副本轴 + 同目录 <c>responses/</c> 里的应对轴）。</summary>
+/// <remarks>
+/// 副本轴只管 Boss/怪物的事实，窗口是角色行为，住在应对轴里（见 <c>docs/contracts/fight-schedule.md</c>）。
+/// 所以候选轴不是一个文件而是一对：轴文件与源轴逐字节同源（只把 schemaVersion 提到 3、删掉 <c>burstWindows</c>），
+/// 应对轴复制源应对轴的排班字段、只换窗口与新指纹。加载方（<see cref="Scenario.LandscapeSource.FromFile"/>）
+/// 本来就按"同目录 responses/&lt;文件名&gt;.json"贴回，所以这条路径不需要额外接线。
+/// </remarks>
 internal static class AxisFileWriter
 {
-    /// <summary>读 <paramref name="sourcePath"/>、替换爆发窗、写 <paramref name="destinationPath"/>。</summary>
+    /// <summary>读 <paramref name="sourcePath"/> 与它的应对轴，写出候选轴 + 候选应对轴。</summary>
     /// <param name="sourcePath">原轴文件。</param>
-    /// <param name="destinationPath">候选轴文件。</param>
+    /// <param name="destinationPath">候选轴文件（应对轴写到它的 <c>responses/</c> 兄弟目录）。</param>
     /// <param name="windows">新的爆发窗。</param>
     public static void Write(string sourcePath, string destinationPath, IReadOnlyList<TimelineBurstWindow> windows)
     {
@@ -615,6 +621,43 @@ internal static class AxisFileWriter
         var schedule = root["schedule"] as JsonObject
             ?? throw new InvalidDataException($"axis file '{sourcePath}' has no 'schedule' object.");
 
+        // 副本轴：schema 3，且不再携带爆发窗。
+        root["schemaVersion"] = FightScheduleFile.CurrentSchemaVersion;
+        schedule.Remove("burstWindows");
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(destinationPath));
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        File.WriteAllText(destinationPath, root.ToJsonString(IndentedJson));
+
+        // 应对轴：复制源应对轴的排班字段，只换窗口与被绑定的副本轴指纹。
+        var shippedResponsePath = FightScheduleFile.ResponsePath(sourcePath);
+        if (!File.Exists(shippedResponsePath))
+            throw new InvalidDataException(
+                $"axis file '{sourcePath}' has no response axis at '{shippedResponsePath}'; "
+                + "a burst window candidate needs the shipped response to copy its schedule fields from.");
+        var responseText = File.ReadAllText(shippedResponsePath);
+        if (responseText.Length > 0 && responseText[0] == '\uFEFF')
+            responseText = responseText[1..];
+        var response = JsonNode.Parse(responseText) as JsonObject
+            ?? throw new InvalidDataException($"response axis '{shippedResponsePath}' is not a JSON object.");
+
+        var parsed = FightScheduleFile.Parse(File.ReadAllText(destinationPath), destinationPath);
+        response["scheduleHash"] = BardResponseHash.Of(parsed.Schedule.Timeline);
+        response["burstWindows"] = BuildWindows(windows);
+
+        var responsePath = FightScheduleFile.ResponsePath(destinationPath);
+        var responseDirectory = Path.GetDirectoryName(Path.GetFullPath(responsePath));
+        if (!string.IsNullOrEmpty(responseDirectory))
+            Directory.CreateDirectory(responseDirectory);
+        File.WriteAllText(responsePath, response.ToJsonString(IndentedJson));
+    }
+
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+
+    /// <summary>应对轴的窗口只有区间：`mode` 属于副本轴时代，契约里没有这个字段。</summary>
+    private static JsonArray BuildWindows(IReadOnlyList<TimelineBurstWindow> windows)
+    {
         var array = new JsonArray();
         foreach (var window in windows)
         {
@@ -622,11 +665,9 @@ internal static class AxisFileWriter
             {
                 ["startMs"] = window.StartMs,
                 ["endMs"] = window.EndMs,
-                ["mode"] = window.Mode == TimelineBurstMode.Allowed ? "allowed" : "forbidden",
             });
         }
 
-        schedule["burstWindows"] = array;
-        File.WriteAllText(destinationPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        return array;
     }
 }

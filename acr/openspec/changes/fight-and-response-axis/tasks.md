@@ -55,7 +55,7 @@
 
 ## R6 验收与记录
 
-- [ ] R6.1 三集 20 副本配对：现状 vs 全新应对轴，逐集 Δ + 符号检验；结果写 `acr/docs/ai-acr/negative-results.md`（采纳或否都写）。
+- [x] R6.1 三集 20 副本配对：现状 vs 全新应对轴。实际做法是**先跑求解器**（`solve response` 两段）看它能不能解出比现状更好的轴——结果 lindwurm `+0.065 %`（p=0.7266）、m1s `−0.213 %`/`−0.428 %`、装配段零接受、m2s 无 fit 集，**全部 `written=no`**；判据与理由写进 `acr/docs/ai-acr/negative-results.md` 的「应对轴求解器的首轮判决」。结论：现状窗位已对齐，窗位在当前世界（固定周期支援窗）里不是可优化量。
 - [ ] R6.2 `acr/docs/ai-acr/targets-and-timeline.md` 与 `acr/docs/ai-acr/README.md` 补"两份轴"的入口说明。
 - [ ] R6.3 封存集一次性验收（若还有未消费的封存集批次）；结论追加到 `artifacts/analysis/heldout-acceptance.md`。
 
