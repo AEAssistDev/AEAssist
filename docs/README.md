@@ -28,7 +28,6 @@
 | `src/AEAssist4.JobPack.Contracts/` | [AGENTS.md](../src/AEAssist4.JobPack.Contracts/AGENTS.md) |
 | `src/AEAssist4.ImGuiEx/` | [AGENTS.md](../src/AEAssist4.ImGuiEx/AGENTS.md) |
 | `src/AEAssist4.Analyzers/` | [AGENTS.md](../src/AEAssist4.Analyzers/AGENTS.md) |
-| `tools/AEAssist4.JobFacts.Codegen/` | [AGENTS.md](../tools/AEAssist4.JobFacts.Codegen/AGENTS.md) |
 | `src/AEAssist4.Loader/` | [AGENTS.md](../src/AEAssist4.Loader/AGENTS.md) |
 | `test/AEAssist4.Simulation/` | [AGENTS.md](../test/AEAssist4.Simulation/AGENTS.md) |
 | `test/AEAssist4.Simulator/` | [AGENTS.md](../test/AEAssist4.Simulator/AGENTS.md) |
@@ -36,6 +35,7 @@
 | `test/AEAssist4.HostTestKit/` | `AGENTS.md` |
 | `acr/src/AEAssist4.JobPack.Bard/` | [AGENTS.md](../acr/src/AEAssist4.JobPack.Bard/AGENTS.md) |
 | `acr/src/AEAssist4.JobPack.Machinist/` | [AGENTS.md](../acr/src/AEAssist4.JobPack.Machinist/AGENTS.md) |
+| `acr/tools/AEAssist4.JobFacts.Codegen/` | [AGENTS.md](../acr/tools/AEAssist4.JobFacts.Codegen/AGENTS.md) |
 | ACR 半边（`acr/src/`、`acr/test/`、`acr/tools/`） | `acr/AGENTS.md` 与其父级目录表 |
 
 ## 现行参考

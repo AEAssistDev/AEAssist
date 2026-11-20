@@ -100,7 +100,7 @@ tracker 要报职业专属读数就在同一行后面自己追加 `:字段=值`�
 
 | 职业 | 事实来源 | 写入方式 |
 |---|---|---|
-| 诗人 | `acr/config/` 下的数据经训练器导出成 `facts.json`，再生成代码 | `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json` 后 `dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate`（默认输出 `acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`，见 `tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:12`） |
+| 诗人 | `acr/config/` 下的数据经训练器导出成 `facts.json`，再生成代码 | `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json` 后 `dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate`（默认输出 `acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`，见 `acr/tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:18`） |
 | 机工 | 手写常量 + 自己算哈希 | `acr/src/AEAssist4.JobPack.Machinist/MachinistJobFacts.cs`，哈希由 `MachinistJobFacts.ComputeFactsHash()`（`MachinistJobFacts.cs:175`）算 |
 
 生成物里的 `GeneratedFacts.FactsHash`（`acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs:34`）直接喂给 `IJobPack.FactsHash`。

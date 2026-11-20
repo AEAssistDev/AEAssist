@@ -16,7 +16,8 @@ ACR 包的半边仓库根。自己的解决方案 `AEAssist.ACR.sln`、自己的
 | `test/AEAssist4.CombatRoutine.AcrTests` | 诗人/机工场景、Planning、生命周期、UI 接线与 ACR 文档网 |
 | `test/AEAssist4.CombatRoutine.Fidelity` | 事件级保真度、数据管道门禁、Codegen smoke、ACR 边界测试 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 发布门禁的每帧分配基准 |
-| `tools/AEAssist4.BardAI.Trainer` | 离线训练与评估（episode / scenario / KPI / 保真 / 死亡恢复 / FFLogs） |
+| `tools/AEAssist4.BardAI.Trainer` | 离线训练与评估（episode / scenario / KPI / 保真 / 死亡恢复 / FFLogs），含 `facts-export` |
+| `tools/AEAssist4.JobFacts.Codegen` | 构建期生成：`facts.json` → `src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`（`--verify` 逐字节对）；只认 JSON，不引用业务程序集 |
 | `tools/AEAssist4.CombatRoutine.Training` | 通用训练库：保真测量/对齐/认证、职业 profile，以及 `Host/` 训练宿主与仓库根 |
 | `tools/AEAssist4.CombatRoutine.DataPipeline` | 数据管道（纯 BCL）：`axes` / `buffs` / `facts` / `audit` / `score` / `ingest` / `reference` |
 | `tools/AEAssist4.Timeline.Validator` | 时间轴离线校验（只引用宿主 Contracts） |

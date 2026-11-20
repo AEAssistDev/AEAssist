@@ -20,8 +20,8 @@ ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，
 1. 仓库根以 `AEAssist.ACR.sln` 为标记（`RepositoryRoots.Find()`）；`Output/ACR/` 可能在上一级（本仓开发时留在宿主仓根），用 `RepositoryRoots.OutputRoot()` 找。
 2. 宿主的 `InternalsVisibleTo` 不覆盖本工程；需要宿主 internal 类型时先把它公开进 `HostTestKit` 或宿主 SDK，不要在本工程靠 IVT 绕。
 3. ACR 包与 Trainer 的 `InternalsVisibleTo` 指向 `AEAssist4.CombatRoutine.AcrTests`（连同 `Fidelity`）。
-4. `[Collection("CoreLogger Dalamud sink")]` 的类不能并行：`SimulatorBardScenarioTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`WorldProbeBardLinesTests`。碰进程级日志双写指向的类必须进这个 collection。
-5. `[Collection(JobPackLoadingCollection.Name)]`（`Lifecycle/JobPackLoadingCollection.cs`，`DisableParallelization = true`）里的类与世界其它测试**串行**：`ProductionAcceptanceTests`、`PackageSessionTests`。它们经 `JobPackCatalog` 把真包装进进程级 `JobPackRegistry`、还会替换 `CoreLogger` 目标；与并行的重放测试撞上时读数会漂（`ProcScriptDerivationTests` 从 5349 变 5343）。新加"装载职业包"的测试请进这个集合。
+4. `[Collection(CoreLoggerSinkCollection.Name)]`（`Lifecycle/CoreLoggerSinkCollection.cs`，`DisableParallelization = true`）是本工程**唯一**允许动全进程状态的地方，与其余集合并行即出错：换 `CoreLogger` 双写目标的 `SimulatorBardScenarioTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`WorldProbeBardLinesTests`、`MachinistCombatRunTests`，装职业包的 `ProductionAcceptanceTests`、`PackageSessionTests`。两族合成一个集合是因为撞的是同一批进程静态（sink、`JobPackRegistry`、`HostSharedAssemblies`）；分成两个独占集合时它们的先后由调度器决定，仍会互相穿插。曾经的症状：机器重载时 `WorldProbeBardLinesTests` 的 `Assert.Single()` 拿到空集合（日志被并行的类换了 sink），以及 `ProcScriptDerivationTests` 从 5349 漂到 5343（注册表在重放中途被换）。
+5. 新加"换 sink"或"装载职业包"的测试，直接进上面这个集合，不要另建集合。
 6. 模拟器窗口类测试要用 OpenTK 4.9.3（本工程显式 `PackageReference`，不靠传递）。
 
 ## 验证

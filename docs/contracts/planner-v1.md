@@ -19,8 +19,8 @@ acr/src/AEAssist4.CombatRoutine.Ai/        规划内核工程（net10.0，只含
 
 职业事实**不在本工程**：`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs` 随职业内容一起住在 ACR 半边的
 `acr/src/AEAssist4.JobPack.Bard/` 与 `acr/src/AEAssist4.JobPack.Machinist/`（宿主的 `AEAssist4.CombatRoutine.JobFacts`
-工程已删除）。宿主运行期经 `JobPackRegistry` 拿到包，不编译期引用这两个工程；生成器
-`tools/AEAssist4.JobFacts.Codegen` 仍在宿主侧，默认写回包内 `Generated/Facts.g.cs`。
+工程已删除）。宿主运行期经 `JobPackRegistry` 拿到包，不编译期引用这两个工程；导出与生成
+（`acr/tools/AEAssist4.JobFacts.Codegen`）都归 ACR 半边，默认写回包内 `Generated/Facts.g.cs`。
 
 命名空间 `AEAssist4.CombatRoutine.Ai.Planning`（目录不参与命名空间）。职业机制扩展放
 `AEAssist4.CombatRoutine.Ai.Planning.Jobs.<Job>`，一个职业一组文件。

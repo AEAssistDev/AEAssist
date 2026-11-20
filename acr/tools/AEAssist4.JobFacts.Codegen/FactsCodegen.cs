@@ -8,8 +8,64 @@ namespace AEAssist4.JobFacts.Codegen;
 /// <summary>把 `facts.json` 生成 `Facts.g.cs`；只认 JSON，不引用业务/世界程序集。</summary>
 public static class FactsCodegen
 {
-    public const string DefaultInput = "artifacts/codegen/facts.json";
-    public const string DefaultOutput = "acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs";
+    /// <summary>ACR 仓库根标记：默认路径只相对它解析，不认宿主的 `AEAssist4.sln`。</summary>
+    public const string RootMarker = "AEAssist.ACR.sln";
+
+    /// <summary>默认输入 `<artifacts>/codegen/facts.json`（由 Trainer 的 `facts-export` 写出）。</summary>
+    public static string DefaultInput => Path.Combine(ArtifactsRoot, "artifacts", "codegen", "facts.json");
+
+    /// <summary>默认输出 `<acr>/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`。</summary>
+    public static string DefaultOutput => Path.Combine(Root(), "src", "AEAssist4.JobPack.Bard", "Generated", "Facts.g.cs");
+
+    /// <summary>
+    /// 含 `artifacts/` 的根：单仓双根开发时是宿主仓根（ACR 工具与 CI 都把产物写回那里），
+    /// 独立成仓后就是 ACR 根。规则与 `RepositoryRoot.ArtifactParent` 一致，改一处要同改两处。
+    /// </summary>
+    public static string ArtifactsRoot
+    {
+        get
+        {
+            var root = Root();
+            var parent = Path.GetDirectoryName(root);
+            return parent is not null && File.Exists(Path.Combine(parent, "AEAssist4.sln")) ? parent : root;
+        }
+    }
+
+    /// <summary>
+    /// 找 ACR 仓库根：先从程序目录向上找，再从当前目录向上找；都没有就回退当前目录，
+    /// 让后续的"文件不存在"报错带上使用者实际所在的位置。
+    /// </summary>
+    public static string Root()
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        {
+            for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
+            {
+                if (File.Exists(Path.Combine(directory.FullName, RootMarker)))
+                {
+                    return directory.FullName;
+                }
+
+                // 单仓双根的开发形态：宿主 sln 旁有 acr/ 子目录（与 `RepositoryRoot.Find` 同一规则）。
+                var nested = Path.Combine(directory.FullName, "acr", RootMarker);
+                if (File.Exists(nested))
+                {
+                    return Path.GetDirectoryName(nested)!;
+                }
+            }
+        }
+
+        return Directory.GetCurrentDirectory();
+    }
+
+    /// <summary>日志/报错里只给 ACR 仓内相对路径（正斜杠），不在 CI 输出里写死绝对路径。</summary>
+    private static string Display(string path)
+    {
+        var relative = Path.GetRelativePath(Root(), path);
+        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+            ? Path.GetFileName(path)
+            : relative.Replace('\\', '/');
+    }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -21,7 +77,7 @@ public static class FactsCodegen
     {
         if (!File.Exists(input))
         {
-            Console.Error.WriteLine($"facts input not found: {input}");
+            Console.Error.WriteLine($"facts input not found: {Display(input)}");
             return 2;
         }
 
@@ -42,7 +98,7 @@ public static class FactsCodegen
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
         File.WriteAllText(output, source, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        Console.WriteLine($"codegen: {output} actions={facts.Actions.Length} statuses={facts.Statuses.Length} hash={facts.FactsHash}");
+        Console.WriteLine($"codegen: {Display(output)} actions={facts.Actions.Length} statuses={facts.Statuses.Length} hash={facts.FactsHash}");
         return 0;
     }
 
@@ -56,7 +112,7 @@ public static class FactsCodegen
 
         if (!File.Exists(output))
         {
-            Console.Error.WriteLine($"generated file not found: {output}");
+            Console.Error.WriteLine($"generated file not found: {Display(output)}");
             return 1;
         }
 
@@ -77,11 +133,11 @@ public static class FactsCodegen
         if (!string.Equals(expected, actual, StringComparison.Ordinal))
         {
             var line = FirstDifference(expected, actual);
-            Console.Error.WriteLine($"generated file is stale at line {line}: {output}");
+            Console.Error.WriteLine($"generated file is stale at line {line}: {Display(output)}");
             return 1;
         }
 
-        Console.WriteLine($"codegen verify: {output} matches ({facts.FactsHash})");
+        Console.WriteLine($"codegen verify: {Display(output)} matches ({facts.FactsHash})");
         return 0;
     }
 

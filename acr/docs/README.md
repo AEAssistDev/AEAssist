@@ -14,7 +14,7 @@ ACR 半边（`acr/`）的现行参考。宿主文档在仓库根的 `docs/README
 | 查训练目标、轨迹、观察契约 | `contracts/objective-v2.md`、`contracts/trajectory-v1.md`、`contracts/observation-v1.md` |
 | 查诗人技能表与机制交叉核对 | `ffxiv-brd-pve.md`、`ffxiv-mechanics-crosscheck.md` |
 | 加一个职业包、查职业包 ABI | `../../docs/simulation-add-a-job.md`、`../../docs/contracts/job-pack-v1.md` |
-| 查职业事实的 JSON 与哈希 | `contracts/brd-facts-v1.md` |
+| 查职业事实的 JSON 与哈希 | `contracts/brd-facts-v1.md`（导出 `tools/AEAssist4.BardAI.Trainer` 的 `facts-export`，生成 `tools/AEAssist4.JobFacts.Codegen`） |
 | 查性能基线与复现 | `combat-routine-performance.md` |
 | 查行为契约（WHEN/THEN） | `../openspec/specs/combat-routine-ai-bard/`、`../openspec/specs/combat-routine-bard-parity/` |
 

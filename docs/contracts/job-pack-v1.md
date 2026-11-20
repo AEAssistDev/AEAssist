@@ -170,7 +170,7 @@ Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的
 **只加包**的那条路：
 
 1. 新建 `acr/src/AEAssist4.JobPack.<Job>/`，`AssemblyName` 写 `<包目录名>.jobpack`、`OutputPath` 落到 `$(AcrOutputDir)<包目录名>\`（照 `acr/src/AEAssist4.JobPack.Bard/AEAssist4.JobPack.Bard.csproj:11` 与 `:12`）。
-2. 实现 `IJobWorld` / `IJobClient` / `IJobPack`，事实来源用 `facts.json` + `tools/AEAssist4.JobFacts.Codegen`（默认输出路径见 `tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:12`）。
+2. 实现 `IJobWorld` / `IJobClient` / `IJobPack`，事实来源用 `facts.json` + `acr/tools/AEAssist4.JobFacts.Codegen`（默认输出路径见 `acr/tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:18`）。
 3. 有量谱就实现 `JobGaugeModel` 与 `BardProbeTracker` 那一层的 tracker（照 `BardProbeTracker.cs:14`）。
 4. 遍历目录的装载不需要任何注册代码：文件名对了就会被 `JobPackCatalog` 认出来。
 

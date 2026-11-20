@@ -20,6 +20,26 @@ public sealed class AiSharedBoundaryTests
     }
 
     [Fact]
+    public void TheFactsCodegenLivesHereAndWritesTheBardJobPackSource()
+    {
+        var root = RepositoryRoot();
+        // 事实是 ACR 的内容：导出事实的 Trainer 与生成 `Facts.g.cs` 的 Codegen 都在这半边，
+        // 宿主树里不留任何一份（否则就是"宿主替 ACR 生成源码"的老形态）。
+        Assert.False(Directory.Exists(Path.Combine(Path.GetDirectoryName(root)!, "tools", "AEAssist4.JobFacts.Codegen")));
+        Assert.True(File.Exists(Path.Combine(root, "tools", "AEAssist4.JobFacts.Codegen", "FactsCodegen.cs")));
+
+        // 默认路径相对 ACR 根解析，不写死 `acr/` 前缀：独立成仓后同一个默认值仍然成立。
+        var codegen = File.ReadAllText(Path.Combine(root, "tools", "AEAssist4.JobFacts.Codegen", "FactsCodegen.cs"));
+        Assert.Contains("RootMarker = \"AEAssist.ACR.sln\"", codegen, StringComparison.Ordinal);
+        Assert.Contains("\"src\", \"AEAssist4.JobPack.Bard\", \"Generated\", \"Facts.g.cs\"", codegen, StringComparison.Ordinal);
+        Assert.DoesNotContain("acr/src", codegen, StringComparison.Ordinal);
+        Assert.DoesNotContain("AEAssist4.CombatRoutine.JobFacts", codegen, StringComparison.Ordinal);
+
+        var solution = File.ReadAllText(Path.Combine(root, "AEAssist.ACR.sln"));
+        Assert.Contains("AEAssist4.JobFacts.Codegen.csproj", solution, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheAiPlannerProjectIsPlannerOnly()
     {
         var directory = Path.Combine(RepositoryRoot(), "src", "AEAssist4.CombatRoutine.Ai");

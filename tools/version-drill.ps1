@@ -249,7 +249,7 @@ try {
         Add-Note ("事件缓存缺 actor 匹配：{0}（这些 parse 的 DoT/buff 在前后两跑里都被同一规则排除，比较仍同口径）" -f ($missingEvents -join ", "))
     }
 
-    $buildCodegen = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "tools/AEAssist4.JobFacts.Codegen"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "setup-build-codegen"
+    $buildCodegen = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "acr/tools/AEAssist4.JobFacts.Codegen"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "setup-build-codegen"
     if ($buildCodegen.ExitCode -ne 0) { throw "Codegen 构建失败。" }
     $buildTrainer = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "tools/AEAssist4.BardAI.Trainer"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "setup-build-trainer"
     if ($buildTrainer.ExitCode -ne 0) { throw "Trainer 构建失败。" }

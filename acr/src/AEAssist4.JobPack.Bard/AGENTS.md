@@ -19,7 +19,7 @@
 | `BardProbeTracker.cs` | `WORLD` 行的诗人段（`gauge`/`songProc`/`muse`/`link` 等），每个探针一只 |
 | `BardProbeLines.cs` | 诗人专属行的 token（`songProc`/`muse`/`link` 的字段名与 `songProc.source`、`link.soulSource` 标签）；ABI 只留职业中立骨架 |
 | `NoopProbeTracker.cs` | 不需要诗人段时的空 tracker |
-| `Generated/Facts.g.cs` | **生成物，不许手改**：由 `tools/AEAssist4.JobFacts.Codegen` 从 `facts.json` 写出 |
+| `Generated/Facts.g.cs` | **生成物，不许手改**：由 `acr/tools/AEAssist4.JobFacts.Codegen` 从 `facts.json` 写出 |
 
 ## 禁止项
 

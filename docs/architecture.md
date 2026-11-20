@@ -31,7 +31,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 | `src/AEAssist4.CombatRoutine.Ai`（`acr/src/`） | 规划内核 DLL | 通用 `Planning/` 纯值内核；随包发布，不引用宿主 |
 | `src/AEAssist4.JobPack.Bard`（`acr/src/`） | 职业包 DLL | 诗人的职业内容：动作表、量谱模型、规则表、事实（`Generated/Facts.g.cs`）、`WORLD` 行职业段；程序集 `BardAI.jobpack`，产物与入口同目录 |
 | `src/AEAssist4.JobPack.Machinist`（`acr/src/`） | 职业包 DLL | 机工的职业内容，手写事实；程序集 `MachinistAI.jobpack`，产物与入口同目录 |
-| `tools/AEAssist4.JobFacts.Codegen` | 构建期生成 CLI | 把 `facts.json` 生成为 `Facts.g.cs`；`--verify` 做逐字节校验；只认 JSON，不引用业务程序集 |
+| `acr/tools/AEAssist4.JobFacts.Codegen`（`acr/tools/`） | 构建期生成 CLI | 把 `facts.json` 生成为 `Facts.g.cs`；`--verify` 做逐字节校验；只认 JSON，不引用业务程序集；与 Trainer 的 `facts-export` 同属 ACR 半边 |
 | `test/AEAssist4.Simulation` | 类库 | 模拟战斗世界：模拟环境下唯一持有可变战斗状态的地方 |
 | `test/AEAssist4.Simulator` | WinExe | 离线模拟器：假 Dalamud 服务 + 假游戏数据，读 Simulation 的世界 |
 | `test/AEAssist4.CombatRoutine.Tests` | 测试 | 宿主侧契约、调度、生命周期与文档网（诗人场景在 `acr/test/`） |

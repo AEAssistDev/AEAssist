@@ -25,11 +25,11 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // ProductionAcceptance相关测试。
 //
-// 归 `JobPackLoadingCollection`：本类会经 `RotationManager` 的重载链装载职业包、替换进程级的
+// 归 `CoreLoggerSinkCollection`：本类会经 `RotationManager` 的重载链装载职业包、替换进程级的
 // `CoreLogger` Dalamud 双写目标，两件事都会动进程静态。这个集合 `DisableParallelization = true`，
 // 与其余集合串行——并行时曾经把 `ProcScriptDerivationTests` 的重放读数带偏
 //（`JobPackRegistry` 在重放中途被换掉，5349 → 5343）。
-[Collection(JobPackLoadingCollection.Name)]
+[Collection(CoreLoggerSinkCollection.Name)]
 public sealed class ProductionAcceptanceTests
 {
     // ACR 日志门面（`CombatRoutineHostAbilitiesFacade`）要求容器里必须有 `IClock`——限流的窗口靠它。

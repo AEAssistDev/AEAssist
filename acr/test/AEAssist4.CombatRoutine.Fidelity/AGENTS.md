@@ -36,7 +36,7 @@
 
 - `test/AEAssist4.Simulation`：重放的对象。
 - `tools/AEAssist4.CombatRoutine.DataPipeline`：被边界测试断言的那个程序集。
-- `tools/AEAssist4.JobFacts.Codegen`：只为在进程内调 `Program.Main(["--verify", ...])`；不是数据边界的一部分。
+- `acr/tools/AEAssist4.JobFacts.Codegen`：只为在进程内调 `Program.Main(["--verify", ...])`；不是数据边界的一部分。
 - `tools/AEAssist4.CombatRoutine.Training`：通用保真测量/对齐/认证实现；本工程只放诗人场景与断言。
 - `tools/AEAssist4.BardAI.Trainer`：诗人侧日志读取、重放与报告入口。
 - `src/AEAssist.ACR.BardAI`：诗人包的动作目录与调优先验；职业事实在 `src/AEAssist4.JobPack.Bard/`，世界与包共享同一份契约类型。

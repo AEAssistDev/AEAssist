@@ -2,7 +2,7 @@
 
 > 状态：**B5 已落地（生成 + 对账，不换表）**。`schema = "brd-facts-v1"`、`version = 1`；`facts.json` 由 `facts-export` 生成，`Facts.g.cs` 由 Codegen 写进诗人职业包；`BardActionTable` 仍是手写的动作表，整表替换留给 X3。字段名以本文件为准。
 
-> 位置：**本文件在 ACR 半边**。它描述的事实住在 `acr/src/AEAssist4.JobPack.Bard/` 与 `acr/src/AEAssist4.JobPack.Machinist/` 两个职业包里，宿主的 `AEAssist4.CombatRoutine.JobFacts` 工程已经不存在；机读生成器仍在宿主侧（`tools/AEAssist4.JobFacts.Codegen`），所以这是一份跨两半的契约。
+> 位置：**本文件在 ACR 半边**。它描述的事实住在 `acr/src/AEAssist4.JobPack.Bard/` 与 `acr/src/AEAssist4.JobPack.Machinist/` 两个职业包里，宿主的 `AEAssist4.CombatRoutine.JobFacts` 工程已经不存在；导出（Trainer 的 `facts-export`）与机读生成器（`acr/tools/AEAssist4.JobFacts.Codegen`）也在本半边，所以这是一份 ACR 自己闭环的契约，宿主只从包里读运行时形状。
 
 # 产物与输入根（B5）
 
@@ -366,7 +366,7 @@ dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate -
 dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
 ```
 
-`--out` 的默认值就是上面那个路径（`tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:12`），所以省略 `--out` 也写进诗人包。`Facts.g.cs` 生成 `namespace AEAssist4.JobPack.Bard` 的 `GeneratedFacts`：11 个 const（与 `BardJobFacts`
+`--out` 的默认值就是上面那个路径（`acr/tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:18`），所以省略 `--out` 也写进诗人包。`Facts.g.cs` 生成 `namespace AEAssist4.JobPack.Bard` 的 `GeneratedFacts`：11 个 const（与 `BardJobFacts`
 同名同值）、`FactsHash`、`Actions[]` / `Statuses[]` / `Gauge`（中性 record，不引用世界）。生成文件头写
 来源 schema/version 与 `factsHash`；`--verify` 不一致退出 1，没有输入退出 0。
 

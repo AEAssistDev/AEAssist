@@ -83,12 +83,15 @@ public static class Program
         Console.WriteLine("""
             AEAssist4.JobFacts.Codegen
 
-              --generate [--in=artifacts/codegen/facts.json] [--out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs]
+              --generate [--in=<acr>/artifacts/codegen/facts.json] [--out=<acr>/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs]
                                       Generate Facts.g.cs from a brd-facts-v1 JSON.
-              --verify   [--in=artifacts/codegen/facts.json] [--out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs]
+              --verify   [--in=<acr>/artifacts/codegen/facts.json] [--out=<acr>/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs]
                                       Regenerate in memory and compare byte-for-byte.
                                       Missing input -> "nothing to verify", exit 0;
                                       stale/missing generated file -> exit 1.
+
+            Defaults are resolved against the directory holding AEAssist.ACR.sln (this half of the
+            repository), so the tool works from any working directory and travels with acr/.
               --help                  This text.
 
             Boundary: BCL only (System.Text.Json is part of the runtime). No ProjectReference to

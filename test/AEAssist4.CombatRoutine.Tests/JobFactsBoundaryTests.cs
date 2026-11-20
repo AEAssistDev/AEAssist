@@ -46,11 +46,17 @@ public sealed class JobFactsBoundaryTests
     }
 
     [Fact]
-    public void TheFactsCodegenWritesTheBardJobPackSource()
+    public void TheHostNoLongerOwnsTheFactsCodegen()
     {
-        var codegen = File.ReadAllText(Path.Combine(RepositoryRoot(), "tools", "AEAssist4.JobFacts.Codegen", "FactsCodegen.cs"));
-        Assert.Contains("acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs", codegen, StringComparison.Ordinal);
-        Assert.DoesNotContain("AEAssist4.CombatRoutine.JobFacts", codegen, StringComparison.Ordinal);
+        var root = RepositoryRoot();
+        // 事实与它的代码生成都归 ACR：宿主树里不留工具、也不在 sln 里留工程。
+        // 宿主这边只剩"从职业包读事实"的消费者，生成 `Facts.g.cs` 轮不到它。
+        Assert.False(Directory.Exists(Path.Combine(root, "tools", "AEAssist4.JobFacts.Codegen")));
+
+        var solution = File.ReadAllText(Path.Combine(root, "AEAssist4.sln"));
+        Assert.DoesNotContain("AEAssist4.JobFacts.Codegen", solution, StringComparison.Ordinal);
+        // 产物落点仍是根 `Output/Tools/`（宿主运行期不读它，只是门禁按固定路径调用）。
+        Assert.True(File.Exists(Path.Combine(root, "acr", "tools", "AEAssist4.JobFacts.Codegen", "FactsCodegen.cs")));
     }
 
     // 宿主树（src/、test/、tools/）里任何一个 csproj 都不许把 `acr/` 的工程写成 ProjectReference：

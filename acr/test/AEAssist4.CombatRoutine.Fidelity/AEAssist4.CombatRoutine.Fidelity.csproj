@@ -20,7 +20,7 @@
     <ProjectReference Include="..\..\..\test\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
-    <ProjectReference Include="..\..\..\tools\AEAssist4.JobFacts.Codegen\AEAssist4.JobFacts.Codegen.csproj" />
+    <ProjectReference Include="..\..\tools\AEAssist4.JobFacts.Codegen\AEAssist4.JobFacts.Codegen.csproj" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />

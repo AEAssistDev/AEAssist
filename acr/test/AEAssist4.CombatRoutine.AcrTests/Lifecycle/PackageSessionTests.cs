@@ -7,9 +7,9 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // Package 会话、回调注册表、可回收 ALC 与 catalog 冻结行为的测试。
 //
-// 归 `JobPackLoadingCollection`：会经 `JobPackCatalog` 把真包装进进程级 `JobPackRegistry`，
+// 归 `CoreLoggerSinkCollection`：会经 `JobPackCatalog` 把真包装进进程级 `JobPackRegistry`，
 // 与并行的重放测试共用那份静态；串行执行的理由写在集合定义上。
-[Collection(JobPackLoadingCollection.Name)]
+[Collection(CoreLoggerSinkCollection.Name)]
 public sealed class PackageSessionTests
 {
     [Fact]

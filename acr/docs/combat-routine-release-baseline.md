@@ -40,12 +40,17 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite
 
 门禁数据全部在 `acr/config/`：`thresholds-7.5.json`（相对门槛）、`fidelity-thresholds.json`、`kpi-deviation-ledger.json`（逐场账本）与 `fflogs-top20.json`（参考清单的来源）。它们不再住在宿主仓的 `config/`。
 
-## facts 的跨半循环（拆仓时的已知点）
+## CI 里本半边那一条
 
-`facts-export` 由 ACR 的 Trainer 产出 `artifacts/codegen/facts.json`，宿主的 `AEAssist4.JobFacts.Codegen` 消费它并写回本半边的 `acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`（默认输出，见 `tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:12`）。生成器留在宿主侧、产物在 ACR 侧，同一次门禁里要跨两半：
+`.github/workflows/gate.yml` 的 `acr` job 就是本半边的门禁：`Build host`（单仓形态下先编宿主；抽仓后换成宿主 SDK 产物）→ `Build ACR` → `Facts export` → `Codegen verify` → `KPI read-only` → `Test ACR` → `Fidelity` → `AI run` → `Benchmark gate` → `Build experimental configuration`。本机等价物是 `artifacts/gate-run.ps1 -Subset acr`（`-Tier quick|std|full` 仍管测多深）。抽仓时这一整个 job 的步骤跟着 `acr/` 走，宿主那一条 `host` job 不需要任何改动。命令与取舍的权威清单在宿主 `docs/combat-routine-release-baseline.md` 的「CI」一节。
 
-- 本仓阶段：CI 先跑 Trainer 的 `facts-export`，再跑 `Codegen --verify`，顺序不能反。
-- 拆仓之后：`facts-export` 要么挪进宿主，要么改成「ACR 只读校验已提交的 `facts.json`」，否则两边 CI 会成环。
+## facts 的归属（已闭环）
+
+`facts-export` 由 Trainer 产出 `artifacts/codegen/facts.json`，`acr/tools/AEAssist4.JobFacts.Codegen` 消费它并写回 `acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`（默认输出见 `acr/tools/AEAssist4.JobFacts.Codegen/FactsCodegen.cs:18`）。**导出与生成都在本半边**，宿主的 `AEAssist4.sln` 里没有这两个工程，也没有任何步骤写 ACR 源码：
+
+- 门禁顺序：先 `facts-export`，再 `Codegen --verify`，顺序不能反（`--verify` 读前者写出的 JSON）。
+- 拆仓之后：这一对步骤跟着 `acr/` 走，不需要换方向、也不会成环。
+- 默认路径按 `AEAssist.ACR.sln` 定位（`FactsCodegen.Root()`）；单仓形态下 `artifacts/` 落在宿主仓根，独立成仓后落在 ACR 仓根——同一份代码，两种落点。
 
 ## 独立成仓的清单
 

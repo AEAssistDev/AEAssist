@@ -51,7 +51,7 @@ public static class FactsExportCommand
 
     public static int Run(string[] args)
     {
-        var output = DefaultOutput;
+        var output = RepositoryPath.Resolve(DefaultOutput);
         var verify = false;
         for (var index = 0; index < args.Length; index++)
         {
@@ -63,7 +63,7 @@ public static class FactsExportCommand
 
             if (args[index].StartsWith("--out=", StringComparison.Ordinal))
             {
-                output = args[index]["--out=".Length..];
+                output = RepositoryPath.Resolve(args[index]["--out=".Length..]);
                 continue;
             }
 
