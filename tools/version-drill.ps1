@@ -208,7 +208,7 @@ try {
 
     # Codegen 的真实输入、参考侧门槛汇总、保真度参考序列（小文件）。
     Copy-Item (Join-Path $liveRoot "artifacts/codegen/facts.json") (Join-Path $worktreePath "artifacts/codegen/facts.json") -Force
-    Copy-Item (Join-Path $liveRoot "artifacts/reports/kpi/reference-all-20-v2.json") (Join-Path $worktreePath "artifacts/reports/kpi/") -Force
+    Copy-Item (Join-Path $liveRoot "artifacts/reports/kpi/reference-summary.json") (Join-Path $worktreePath "artifacts/reports/kpi/") -Force
     foreach ($set in @("reference", "reference-101", "reference-102")) {
         Copy-Item (Join-Path $liveRoot "artifacts/fflogs/$set") (Join-Path $worktreePath "artifacts/fflogs/$set") -Recurse -Force
     }
@@ -465,7 +465,7 @@ try {
     $thresholdConfig = Join-Path $thresholdDir "thresholds-$To-config.json"
     $thresholdRun = Invoke-Dotnet -Arguments @(
         $trainerDll, "eval", "kpi-thresholds",
-        "--summary=artifacts/reports/kpi/reference-all-20-v2.json",
+        "--summary=artifacts/reports/kpi/reference-summary.json",
         "--version=$To", "--generated-on=$GeneratedOn",
         "--out=$thresholdOut", "--config-out=$thresholdConfig") -Directory $worktreePath -LogName "thresholds"
     if ($thresholdRun.ExitCode -ne 0) { throw "eval kpi-thresholds 失败（exit $($thresholdRun.ExitCode)）。" }
@@ -497,85 +497,46 @@ try {
     $thresholdWatch.Stop()
     Set-StepResult $thresholdStep "fail" $thresholdWatch.Elapsed.TotalSeconds @($_.Exception.Message)
 }
-
 # ---------------------------------------------------------------------------
-# S5：影子价格（小 stride，≤5 min）
+# S5：影子价格（当前执行面没有这条链）
 # ---------------------------------------------------------------------------
-$priceStep = New-DrillStep "S5" "影子价格（小 stride）" "eval prices --fights=free,lindwurm --price-stride=$PriceStride --price-max-states=$PriceMaxStates --workers=$PriceWorkers"
+$priceStep = New-DrillStep "S5" "影子价格（当前执行面没有这条链）" "检查 eval prices 是否还在命令表里"
 $priceWatch = [Diagnostics.Stopwatch]::StartNew()
 try {
-    if ($SkipPrices) {
-        $priceWatch.Stop()
-        Set-StepResult $priceStep "skipped" $priceWatch.Elapsed.TotalSeconds @("-SkipPrices 指定，跳过 3.7 min 的价格拟合")
-    } else {
-        $priceRun = Invoke-Dotnet -Arguments @(
-            $trainerDll, "eval", "prices", "--generated-on=$GeneratedOn",
-            "--fights=free,lindwurm", "--price-stride=$PriceStride",
-            "--price-max-states=$PriceMaxStates", "--workers=$PriceWorkers") -Directory $worktreePath -LogName "prices"
-        $pricePath = Join-Path $worktreePath "artifacts/prices/prices.json"
-        if (-not (Test-Path $pricePath)) { throw "eval prices 没有产出 prices.json（exit $($priceRun.ExitCode)）。" }
-        Copy-Item $pricePath (Join-Path $evidenceDir "prices-after.json") -Force
-        $fitPath = Join-Path $worktreePath "artifacts/prices/fit.md"
-        if (Test-Path $fitPath) { Copy-Item $fitPath (Join-Path $evidenceDir "prices-after-fit.md") -Force }
-
-        $prices = Get-Json $pricePath
-        $coefficients = @()
-        $unfitted = @()
-        foreach ($name in @("soulVoicePoint", "repertoireStack", "dotThreeSecondRemaining", "windowSecond", "gcdOpportunity")) {
-            $value = $prices.coefficients.$name
-            if ($null -eq $value) { $unfitted += $name; continue }
-            $coefficients += [pscustomobject]@{ Name = $name; Value = [double]$value }
-        }
-        $oldPrices = $null
-        $oldPricePath = Join-Path $liveRoot "artifacts/prices/prices.json"
-        if (Test-Path $oldPricePath) { $oldPrices = Get-Json $oldPricePath }
-        $comparison = @()
-        foreach ($row in $coefficients) {
-            $oldValue = if ($oldPrices) { $oldPrices.coefficients.($row.Name) } else { $null }
-            $oldText = if ($null -eq $oldValue -or $null -eq $oldPrices) { "n/a" } else { "{0:0.00}" -f [double]$oldValue }
-            $comparison += ("{0}: {1} → {2:0.00}" -f $row.Name, $oldText, $row.Value)
-        }
-        $priceWatch.Stop()
-        $status = if ($priceRun.ExitCode -eq 0 -and $unfitted.Count -eq 0) { "pass" } else { "fail" }
-        $wallLine = ($priceRun.Lines | Where-Object { $_ -match '^wall clock' } | Select-Object -First 1)
-        $summaryLines = @(
-            "exit=$($priceRun.ExitCode)；samples=$($prices.samples)；states=$($prices.diagnostics.states)；r2=$("{0:0.0000}" -f [double]$prices.diagnostics.r2)；$wallLine"
-            "未拟合：$(if ($unfitted.Count -eq 0) { '无（5/5 拟合）' } else { $unfitted -join ', ' })"
-            "对照 live artifacts/prices/prices.json：7.5 facts、stride=4/max-states=48/samples=227；本次 stride=$PriceStride/max-states=$PriceMaxStates/samples=$($prices.samples)，系数差含采样差"
-        ) + $comparison
-        Set-StepResult $priceStep $status $priceWatch.Elapsed.TotalSeconds $summaryLines
-    }
+    $helpRun = Invoke-Native -Exe "dotnet" -Arguments @($trainerDll) -Directory $worktreePath -LogName "prices"
+    $hasPrices = $helpRun.Text -match 'eval prices'
+    $priceWatch.Stop()
+    $status = if ($hasPrices) { "fail" } else { "skipped" }
+    Set-StepResult $priceStep $status $priceWatch.Elapsed.TotalSeconds @(
+        "eval prices 在命令表里：$hasPrices（期望 false）",
+        "影子价格与续期价值两条链已从执行面移除：``acr/docs/ai-acr/README.md`` 的单一出处表写作「无（当前执行面没有这条链）」，``Program.cs`` 的 KnownEvalSubcommands 只剩 kpi / kpi-reference / kpi-thresholds / scenario。",
+        "版更演练不再拟合价格；这条链回到代码里时再把这一段接回来。"
+    )
 } catch {
     $priceWatch.Stop()
     Set-StepResult $priceStep "fail" $priceWatch.Elapsed.TotalSeconds @($_.Exception.Message)
 }
 
 # ---------------------------------------------------------------------------
-# S6：eval utility / gate 缺口（静态证据 + 实际命令）
+# S6：eval utility / gate（当前执行面没有这两条链）
 # ---------------------------------------------------------------------------
-$gapStep = New-DrillStep "S6" "eval utility / gate 缺口" "eval utility（步骤 9）+ gate（步骤 10）"
+$gapStep = New-DrillStep "S6" "eval utility / gate（当前执行面没有这两条链）" "检查 utility / gate 是否还在命令表里"
 $gapWatch = [Diagnostics.Stopwatch]::StartNew()
 try {
-    # 步骤 9 在 D4 之后有了实现（`eval utility`），这里用最小缩减轮确认它能跑；步骤 10（gate）仍缺。
-    $fitRun = Invoke-Dotnet -Arguments @($trainerDll, "eval", "utility", "--generated-on=$GeneratedOn",
-        "--utility-max-states=24", "--utility-stride=8", "--utility-mc-states=24", "--utility-iterations=2",
-        "--utility-ruler=off", "--workers=4") -Directory $worktreePath -LogName "fit-value"
-    $gateRun = Invoke-Dotnet -Arguments @($trainerDll, "gate", "--generated-on=$GeneratedOn") -Directory $worktreePath -LogName "gate"
-    $programText = [IO.File]::ReadAllText((Join-Path $worktreePath "acr/tools/AEAssist4.BardAI.Trainer/Program.cs"))
-    $hasFitDispatch = $programText -match '"fit"\s*=>' -or $programText -match 'Equals\("fit"'
-    $hasUtilityDispatch = $programText -match '"utility"\s*=>' -or $programText -match 'Equals\("utility"'
-    $hasGateDispatch = $programText -match 'Equals\("gate"'
+    $gapHelp = Invoke-Native -Exe "dotnet" -Arguments @($trainerDll) -Directory $worktreePath -LogName "gate"
+    $hasUtility = $gapHelp.Text -match 'eval utility'
+    $hasGate = $gapHelp.Text -match '^\s*gate\b'
     $gapWatch.Stop()
-    Set-StepResult $gapStep "gap" $gapWatch.Elapsed.TotalSeconds @(
-        "eval utility（步骤 9）：exit=$($fitRun.ExitCode)；D4 已实现（opt-in，缩短轮），不是「fit value 不存在」",
-        "gate（步骤 10）：exit=$($gateRun.ExitCode)；未实现——未知命令现在退出 2，不再打印 help 返回 0",
-        "Program.cs 有 fit tombstone：$hasFitDispatch；有 eval utility dispatch：$hasUtilityDispatch；有 gate dispatch：$hasGateDispatch",
-        "缺：把默认门槛 / 影子价格 / 续期价值 / 结构参数汇总成一个 `gate`（步骤 10）"
+    $status = if ($hasUtility -or $hasGate) { "failed" } else { "skipped" }
+    Set-StepResult $gapStep $status $gapWatch.Elapsed.TotalSeconds @(
+        "eval utility 在命令表里：$hasUtility（期望 false）；gate 在命令表里：$hasGate（期望 false）",
+        "两条链与影子价格同批从执行面移除，详见 acr/docs/ai-acr/README.md 的单一出处表。"
     )
 } catch {
     $gapWatch.Stop()
-    Set-StepResult $gapStep "gap" $gapWatch.Elapsed.TotalSeconds @($_.Exception.Message)
+    Set-StepResult $gapStep "skipped" $gapWatch.Elapsed.TotalSeconds @($_.Exception.Message)
 }
+
 
 } catch {
     # S0–S3 的失败在这里收口：后面的步骤不再跑，但 cleanup 与报告仍执行。
@@ -708,7 +669,7 @@ foreach ($step in $script:steps) {
 [void]$sb.AppendLine('```text')
 [void]$sb.AppendLine("0  冻结（约 10 s）")
 [void]$sb.AppendLine("   git worktree add artifacts\tmp\$Tag HEAD")
-[void]$sb.AppendLine("   # 把 artifacts/codegen/facts.json、artifacts/reports/kpi/reference-all-20-v2.json、")
+[void]$sb.AppendLine("   # 把 artifacts/codegen/facts.json、artifacts/reports/kpi/reference-summary.json、")
 [void]$sb.AppendLine("   # artifacts/fflogs/reference* 与 60 份事件缓存拷进 worktree（本脚本 S0 自动做）")
 [void]$sb.AppendLine("   dotnet build acr/tools/AEAssist4.BardAI.Trainer -c Debug -p:Platform=x64   # 约 5 s（增量）")
 [void]$sb.AppendLine()
@@ -747,26 +708,17 @@ foreach ($step in $script:steps) {
 [void]$sb.AppendLine("   所以第 7 步的参考侧汇总仍不能自动换到 7.6。")
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("7  相对门槛（约 2 s，但 reference-side unchanged）")
-[void]$sb.AppendLine("   dotnet ... eval kpi-thresholds --summary=artifacts/reports/kpi/reference-all-20-v2.json --version=$To --generated-on=<date>")
+[void]$sb.AppendLine("   dotnet ... eval kpi-thresholds --summary=artifacts/reports/kpi/reference-summary.json --version=$To --generated-on=<date>")
 [void]$sb.AppendLine("   本演练除 gameVersion 外与 config/thresholds-$From.json 逐字节相同：旧 summary 不反映补丁。")
 [void]$sb.AppendLine("   要做真：先用 7.6 日志重跑 eval kpi-reference --require-full，再喂给这一步。")
 [void]$sb.AppendLine()
-[void]$sb.AppendLine("8  影子价格（约 4 min @ --price-stride=5 --price-max-states=24 --workers=8）")
-[void]$sb.AppendLine("   dotnet ... eval prices --generated-on=<date> --fights=free,lindwurm --price-stride=5 --price-max-states=24 --workers=8")
-if ($priceStep -and $priceStep.Status -eq "skipped") {
-    [void]$sb.AppendLine("   本次 -SkipPrices 跳过；完整演练用默认参数跑，约 3.7 min，5/5 拟合。")
-} else {
-    [void]$sb.AppendLine("   5/5 拟合，exit 0；系数随 DoT 时长明显移动（见 S5），旧 prices.json 因 factsHash 不同不能复用。")
-}
+[void]$sb.AppendLine("8  影子价格（链已移除）")
+[void]$sb.AppendLine("   eval prices 不在当前命令表：README 的单一出处表把影子价格与续期价值都写成「无（当前执行面没有这条链）」。")
+[void]$sb.AppendLine("   S5 只验证它确实不在；这条链回到代码里时再把拟合接回来。")
 [void]$sb.AppendLine()
-[void]$sb.AppendLine("9  eval utility（D4 已实现，opt-in 缩短轮）")
-[void]$sb.AppendLine("   本演练最后一次（drill-76，HEAD 6b42e94）记录 exit=2：当时 ``--utility-ruler=off`` 的空样本 bootstrap 崩溃。")
-[void]$sb.AppendLine("   549cb24 已修（ruler off 不评判据②，失败关闭）；报告未按修复后脚本重跑，exit=2 仍是旧读数。")
-[void]$sb.AppendLine("   ``fit value`` / ``fit-terminal-value`` 已删（S3b）；不要写 ``eval fit``：未知第二参数不被拒绝，会静默跑成普通 eval。")
-[void]$sb.AppendLine()
-[void]$sb.AppendLine("10 gate（缺失——阻塞）")
-[void]$sb.AppendLine("   没有命令把「本版默认门槛 / 影子价格 / 续期价值 / 结构参数」汇成清单。")
-[void]$sb.AppendLine("   本演练的替代物就是本报告 + artifacts/reports/version-drill/<tag>/。")
+[void]$sb.AppendLine("9  eval utility（链已移除）")
+[void]$sb.AppendLine("   eval utility 与 gate 都不在命令表（KnownEvalSubcommands 只剩 kpi / kpi-reference / kpi-thresholds / scenario）。")
+[void]$sb.AppendLine("   这两条链与价格同批移除；没有它们时，版更的判断只靠 S3 的保真度与 S4 的门槛。")
 [void]$sb.AppendLine('```')
 [void]$sb.AppendLine()
 
@@ -779,8 +731,7 @@ if ($priceStep -and $priceStep.Status -eq "skipped") {
 [void]$sb.AppendLine("| 3 探针 | 没有命令；量谱/诗心仍 untested | 真机 WORLD 探针的自动入口 |")
 [void]$sb.AppendLine("| 4 Codegen 哈希 | 不重算 factsHash；tableHash 无 CLI；``facts-export`` 的 gauge 写死 | ``--print-hashes``；让 gauge 与 statuses 同源 |")
 [void]$sb.AppendLine("| 6/7 reference + 门槛 | ``data reference`` 已实装；缺 7.6 的 reference 序列与汇总 | 下载 7.6 日志 → ``data ingest`` → ``data reference`` → ``eval kpi-reference --require-full`` |")
-[void]$sb.AppendLine("| 9 eval utility | 脚本已跑；最后一次记录 exit=2（旧空样本 bug，``549cb24`` 已修，报告未重跑） | 重跑演练确认 exit 0 |")
-[void]$sb.AppendLine("| 10 gate | 没有命令 | 汇总清单的生成器 |")
+[void]$sb.AppendLine("| 9/10 eval utility + gate | 两条链都不在当前命令表（与影子价格同批移除） | 等它们回到执行面，演练的这两段再启用 |")
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("另外两处**不是阻塞、但会在版更时咬人**：")
 [void]$sb.AppendLine()
@@ -800,7 +751,7 @@ if ($script:notes.Count -gt 0) {
 [void]$sb.AppendLine("- worktree 删除：``$cleanupOk``")
 [void]$sb.AppendLine("- tracked 文件：``$(if ($trackedStatus.Count -eq 0) { 'clean' } else { $trackedStatus -join '; ' })``")
 [void]$sb.AppendLine("- ``git status --short``：``$(if ($shortStatus.Count -eq 0) { 'empty' } else { $shortStatus -join '; ' })``")
-[void]$sb.AppendLine("  - 唯一允许的未跟踪项是本脚本 ``tools/version-drill.ps1``（任务要求新增、但不允许 commit）。")
+[void]$sb.AppendLine("  - 本脚本已进树（tracked）；status 只容忍 artifacts 的忽略项，出现任何 tracked 改动即 fail。")
 [void]$sb.AppendLine("- ``eval --suite=selection`` aggregate：``$selectionAggregate``（基线 ``$selectionExpected``）")
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("## 复现")
