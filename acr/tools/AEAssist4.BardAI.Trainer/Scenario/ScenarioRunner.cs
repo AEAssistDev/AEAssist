@@ -190,6 +190,15 @@ public static class ScenarioRunner
             // 归一威力的分母：扣掉轴里被迫空转（不可选中 / 锁行动 / 死亡）的那几段；免疫段不扣
             // （手是自由的、GCD 也在转，只是白打——与 `FightSchedule.ForcedIdleMs` 的口径一致）。
             var activeMs = Math.Max(1, duration - scale.Schedule.ForcedIdleMs(0, duration));
+            var principle = ScenarioPrinciples.Measure(
+                host.DecisionLog,
+                world.StatusTimeline,
+                scale.Schedule,
+                activeMs,
+                world.InvulnerableMs,
+                monitor.Violations,
+                windowGcds,
+                windowShortfall);
             ScenarioTiming.Since("4.readings", aggregateStamp);
             return new ScenarioReplicaReading(
                 set,
@@ -246,6 +255,8 @@ public static class ScenarioRunner
             {
                 // 世界真正扣出去的伤害：G2「吃爆发」唯一的观测面（威力账看不见队伍窗乘区）。
                 PolicyDamageDealt = world.TotalDamageDealt,
+                // G3 的原则账：同一次重放，不额外采样、不额外跑世界。
+                Principle = principle,
             };
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)

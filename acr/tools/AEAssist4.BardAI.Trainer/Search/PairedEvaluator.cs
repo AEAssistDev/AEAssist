@@ -22,6 +22,8 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <param name="DamageDelta">逐副本 ΔPolicyDamageDealt 的摘要（世界结算伤害，含队伍窗乘区）。</param>
 /// <param name="DecisionChanges">两侧决策哈希不同的副本数（0 = 这一项没改变任何决策）。</param>
 /// <param name="Replicas">逐副本明细（按 rank 升序），账本与终端表都读它。</param>
+/// <param name="ChallengerPrinciples">候选侧六条原则读数在整批副本上的和（G3 的比较面）。</param>
+/// <param name="OpponentPrinciples">对手侧六条原则读数的和。</param>
 internal sealed record SearchEval(
     string Set,
     int Copies,
@@ -29,7 +31,9 @@ internal sealed record SearchEval(
     PairedDelta PotencyDelta,
     PairedDelta DamageDelta,
     int DecisionChanges,
-    IReadOnlyList<ReplicaDelta> Replicas)
+    IReadOnlyList<ReplicaDelta> Replicas,
+    PrincipleReading ChallengerPrinciples,
+    PrincipleReading OpponentPrinciples)
 {
     /// <summary>只要摘要、不要明细的便捷构造（联赛读数、测试）。</summary>
     public SearchEval(
@@ -39,7 +43,16 @@ internal sealed record SearchEval(
         PairedDelta potencyDelta,
         PairedDelta damageDelta,
         int decisionChanges)
-        : this(set, copies, ratioDelta, potencyDelta, damageDelta, decisionChanges, [])
+        : this(
+            set,
+            copies,
+            ratioDelta,
+            potencyDelta,
+            damageDelta,
+            decisionChanges,
+            [],
+            default,
+            default)
     {
     }
 }
@@ -153,8 +166,18 @@ internal static class PairedEvaluator
                 string.Equals(
                     left.Reading.DecisionHash.ToString("X16", CultureInfo.InvariantCulture),
                     right.Reading.DecisionHash.ToString("X16", CultureInfo.InvariantCulture),
-                    StringComparison.Ordinal));
+                    StringComparison.Ordinal),
+                right.Reading.Principle,
+                left.Reading.Principle);
         });
+
+        var challengerPrinciples = default(PrincipleReading);
+        var opponentPrinciples = default(PrincipleReading);
+        foreach (var row in deltas)
+        {
+            challengerPrinciples += row.ChallengerPrinciple;
+            opponentPrinciples += row.OpponentPrinciple;
+        }
 
         return new SearchEval(
             set,
@@ -166,7 +189,9 @@ internal static class PairedEvaluator
             deltas
                 .Select(row => new ReplicaDelta(row.Rank, row.DeltaRatio, row.DeltaPotency, row.DeltaDamage, row.SameDecision))
                 .OrderBy(row => row.Rank)
-                .ToList());
+                .ToList(),
+            challengerPrinciples,
+            opponentPrinciples);
     }
 
     /// <summary>一个副本的配对差；`SameDecision` 为真表示两侧决策哈希逐位相同。</summary>
@@ -175,5 +200,7 @@ internal static class PairedEvaluator
         double DeltaRatio,
         double DeltaPotency,
         double DeltaDamage,
-        bool SameDecision);
+        bool SameDecision,
+        PrincipleReading ChallengerPrinciple,
+        PrincipleReading OpponentPrinciple);
 }

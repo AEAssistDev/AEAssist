@@ -116,7 +116,16 @@ public sealed record ScenarioReplicaReading(
     /// 自对弈的 G2 门读这一项；只加观测，不参与 <c>ObjectiveValue</c>。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 世界真正扣出去的伤害：G2「吃爆发」唯一的观测面（威力账看不见队伍窗乘区）。
+    /// </summary>
     public long PolicyDamageDealt { get; init; }
+
+    /// <summary>
+    /// 这一场的六条原则读数（G3）：与 KPI 同名同向，但量的是同一次重放的账。
+    /// 缺省全 0 = 没接这条账的调用方；门把「全 0 对全 0」当平手（不因缺数据而放行）。
+    /// </summary>
+    public PrincipleReading Principle { get; init; }
 }
 
 /// <summary>场景闭环单集汇总：R 的中位与 bootstrap 上下界、违规与完成数、目标回退计数，以及本集用的尺子。</summary>

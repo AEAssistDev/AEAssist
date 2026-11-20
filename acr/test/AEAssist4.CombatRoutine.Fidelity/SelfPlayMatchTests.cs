@@ -64,6 +64,61 @@ public sealed class SelfPlayMatchTests
         Assert.Equal("opponent", match.Opponent);
     }
 
+    [Fact]
+    public void AWastefulChallengerIsRejectedEvenWhenItHitsHarder()
+    {
+        // 威力与伤害都赢，但多了一次资源浪费：G3 是硬门，不接受「用浪费换读数」。
+        var match = SelfPlayJudge.Decide(
+            "challenger",
+            "opponent",
+            Eval([5, 6, 7], [10, 20, 30]) with
+            {
+                ChallengerPrinciples = new PrincipleReading(ResourceWaste: 1, 0, 0, 0, 0, 0),
+                OpponentPrinciples = new PrincipleReading(ResourceWaste: 0, 0, 0, 0, 0, 0),
+            });
+
+        Assert.True(match.Potency.Passed);
+        Assert.True(match.Damage.Passed);
+        Assert.False(match.Principles.Passed);
+        Assert.False(match.Accepted);
+        Assert.Contains("resource-waste", match.Principles.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LosingBurstCoverageFailsThePrincipleGate()
+    {
+        var match = SelfPlayJudge.Decide(
+            "challenger",
+            "opponent",
+            Eval([0, 0, 0], [10, 20, 30]) with
+            {
+                ChallengerPrinciples = new PrincipleReading(0, 0, 0, 0, BurstCoveredGcds: 3, 0),
+                OpponentPrinciples = new PrincipleReading(0, 0, 0, 0, BurstCoveredGcds: 5, 0),
+            });
+
+        Assert.False(match.Principles.Passed);
+        Assert.Contains("burst-covered-gcds", match.Principles.Detail, StringComparison.Ordinal);
+        Assert.False(match.Accepted);
+    }
+
+    [Fact]
+    public void EqualPrinciplesPassTheGate()
+    {
+        var principles = new PrincipleReading(1, 2.5, 0, 0, 4, 0);
+        var match = SelfPlayJudge.Decide(
+            "challenger",
+            "opponent",
+            Eval([0, 0, 0], [10, 20, 30]) with
+            {
+                ChallengerPrinciples = principles,
+                OpponentPrinciples = principles,
+            });
+
+        Assert.True(match.Principles.Passed);
+        Assert.True(match.Accepted);
+        Assert.Contains("not worse", match.Principles.Detail, StringComparison.Ordinal);
+    }
+
     private static SearchEval Eval(double[] potencyDeltas, double[] damageDeltas) =>
         new(
             "reference",

@@ -56,6 +56,7 @@ internal static class MatchCommand
 
             PrintGate("g1", match.Potency);
             PrintGate("g2", match.Damage);
+            PrintGate("g3", match.Principles);
 
             // 逐副本明细：与 `eval scenario` 的逐副本读数同源（同一条 RunOne 路径），
             // 只是这里两侧都跑策略、参考侧只用来钉住同一个世界。

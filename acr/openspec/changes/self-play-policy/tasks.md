@@ -45,11 +45,18 @@
 
 ## R4 原则硬门
 
-- [ ] 新增 `Search/PrincipleGate.cs`：读两侧 `BardKpiReport`，比 `resource-waste` / `dot-clip-per-min` / `wasted-burst-ms` / `control-violations`（不劣）与 `burst-covered-gcds` / `burst-window-actions`（不降）。
-- [ ] 判决接入 `SelfPlayMatch`：G3 不过则拒，理由写进账。
-- [ ] 测试：人为构造「威力 +0.2%、浪费 +1」的候选，必须被拒且 `reason` 指出是哪条 KPI。
+- [x] 新增 `Search/PrincipleGate.cs`：读两侧原则账，比 `resource-waste` / `dot-clip-per-min` / `wasted-burst-ms` / `control-violations`（不劣）与 `burst-covered-gcds` / `burst-window-actions`（不降）。
+  - 落地：`PrincipleReading`（六条指标，同向同名）+ `ScenarioPrinciples.Measure`（同一次配对重放里量，不采样、不额外跑世界）；`ScenarioReplicaReading.Principle` → `SearchEval.ChallengerPrinciples/OpponentPrinciples`（整批副本求和）→ `PrincipleGate.Judge`。
+  - **口径修正（2026-11-20）**：原计划读两侧 `BardKpiReport`，但 `eval kpi` 只跑合成场景、计时装配钉死在出厂值（`BardEpisodeRunner` 没有接 `--plan`），给候选换排班时两侧报告会逐位相同，门形同虚设。改成读同一次重放的账：`control-violations` / `burst-window-actions` / `burst-covered-gcds` 直接取 `ScenarioReplicaReading` 的同名读数（同一份 monitor 与窗口回放）；`resource-waste` 走 `host.DecisionLog`（绝峰箭灵魂之声 < 80、完美音调诗心 < 2、纷乱箭 10 秒内没有辉煌/影噬/爆破）；`wasted-burst-ms` 走 `DecisionLog` 的爆发开关发数 × `FightSchedule.CoveredMs(Invulnerable, …)`；`dot-clip-per-min` 走 `world.StatusTimeline` 的 DoT 刷新事件（刷新前剩余，单位秒/分钟）。六条全部与 `brd-kpi-v1.md` 同向。
+- [x] 判决接入 `SelfPlayMatch`：G3 不过则拒，理由写进账。
+  - `SelfPlayMatch.Principles`；`Accepted => G1 && G2 && G3`；`search match` 打印 `match gate g3 pass|fail <六条读数与变差项>`。
+- [x] 测试：人为构造「威力 +0.2%、浪费 +1」的候选，必须被拒且 `reason` 指出是哪条 KPI。
+  - `SelfPlayMatchTests` 三条新增：浪费 +1 但威力/伤害都赢仍拒（detail 含 `resource-waste`）、`burst-covered-gcds` 变低拒、两侧相等过。
 
 **做完标志**：A4 的构造用例在测试里成立。
+- 2026-11-20 冒烟（candidate 把绝峰箭 hold 8000→14000，copies=2）：`g1 pass`、`g2 fail damage median=-36`、`g3 pass principles: not worse`、`verdict reject`；g3 行打印 `resourceWaste=68 dotClipPerMin=64.749 wastedBurstMs=0 controlViolations=0 burstCoveredGcds=8 burstWindowShortfall=35`（两侧相同，因为这次候选只挪绝峰箭时机，不动 DoT 与窗内计数）。
+- 口径自检：`eval kpi` 的 `dot-clip-per-min` 在 free 场景是 28.68 s/min（8 次刷新 / 71 700 ms），与本口径同量级；重放里数值更大是因为 m2s 轴每个爆发窗强制重铺 DoT。
+- 行为不变：R4 只加读，三轴重跑仍是 `median=1.0313 / 1.0875 / 1.0787`、`policyPotency=1 656 505 / 2 313 530 / 2 134 555`（与 R3 后逐位相同）；快速门全绿。
 
 ## R5 Critic 困难样本
 

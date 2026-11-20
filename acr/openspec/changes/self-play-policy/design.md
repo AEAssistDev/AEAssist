@@ -34,6 +34,8 @@
 | G1 威力不劣 | 配对 `median ΔPotency ≥ 0`，符号检验不支持「更差」 | 训练目标不换代 |
 | G2 窗伤害更好 | 配对 `median ΔDamageDealt > 0` | 让「吃爆发 / 对齐」可观测；只对候选与**冠军**比，不对联赛成员比 |
 | G3 原则账 | 四条浪费 KPI 不劣、两条爆发覆盖 KPI 不降 | 原则是裁判，不是事后审计 |
+
+G3 的读数取自**同一次配对重放**（`ScenarioReplicaReading.Principle`），不是 `eval kpi` 的合成场景报告：后者的计时装配钉死在出厂值，给候选换排班时两侧会逐位相同，门就失效了。六条指标的名字与方向仍照 `brd-kpi-v1.md`：`control-violations` / `burst-window-actions` / `burst-covered-gcds` 直接复用重放读数，`resource-waste` 与 `wasted-burst-ms` 走宿主决策日志，`dot-clip-per-min` 走世界状态时间轴的 DoT 刷新事件。
 | G4 hard set | hard set 上 G1 不劣 | 防止在困难样本上倒退 |
 
 四条全过才接受。接受后冠军更新、快照入联赛；拒绝也写账（与 `SearchTrial` 同形），保证「这次接受是不是挑出来的」可复核。
@@ -63,7 +65,7 @@
 | `PairedEvaluator` / `AxisEvaluator` | 直接复用配对评估；只需额外回传 `DamageDealt` 与 KPI 行 |
 | `RegretProposal` | critic 的输入：regret 报告 → hard set 候选 |
 | `SearchSpace` | 扩为「旋钮 + 消费者校验」；v1 不改 JSON 形状 |
-| `BardKpiReport` | 原则账直接读 `resource-waste` 等指标，不新造指标 |
+| `PrincipleReading`（同一次配对重放） | 原则账读六条同名同向指标；不新造指标语义 |
 
 ## 7. 预算与停止
 
