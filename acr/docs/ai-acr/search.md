@@ -119,10 +119,28 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll search run `
 |---|---|---|
 | L0 | 坐标下降 + 二阶扰动：旋钮逐个扫、可选的 (i, j) 组合复扫 | 坐标下降已落地（本文）；组合复扫未做 |
 | L1 | regret 驱动提案：`analyze deviation` 的逐点账聚成"哪个旋钮在哪个副本上抖"，只用来**提候选**，不直接接受 | 已落地（`--regret=`，只排顺序） |
-| L2 | 副本专属离线求解（E2）：时间轴知识 → 骨干 + 随机残差，多旋钮联合 | 未做 |
+| L2 | 自对弈联赛（`openspec/changes/self-play-policy/`）：同代冠军互相配对，G1 威力 / G2 严格窗伤害 / G3 原则账 / G4 困难样本 | R1–R6 落地；R7 两臂读数已出，A2/A3 不成立（负结果在案） |
 | 应对轴 | `solve response`：换**世界**而不是换装配，搜爆发窗落在哪（见下一节） | 两段已落地；窗位判决：在威力尺子下不可优化 |
 
 L1 与 L2 都必须回到同一套闸门：拟合集显著 + 确认集不劣 + 账目可查。换提案器不换判据。
+
+## L2：自己和自己对抗
+
+搜索的上限与对手都来自 FFLogs：参考序列既是判据的分子，也是"什么算好"的唯一来源。版本初期那批日志本身未必最优，于是 L2 换对手——同一套世界、同一批副本上，让**自己这一代冠军和上一代祖先**配对：
+
+```powershell
+dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll search run --space=acr/config/search-space.json `
+  --generated-on=2026-11-20 --fit=reference --select=reference-101 --copies=20 `
+  --league=artifacts/self-play/default/league --tag=default `
+  --self-play=on --self-play-matches=3 [--hard-set=artifacts/self-play/default/hard-set.json]
+```
+
+- 对手按 PFSP 抽：`w_i ∝ (1 − 胜率_i)²`，胜率来自 `matches.jsonl`（成员赢 = 候选被拒）。
+- 四道门：G1 威力不劣、G2 **严格**窗伤害更好（`median ΔDamageDealt > 0`）、G3 六条原则账、G4 困难样本逐点不劣。全过才提升；任何一场被拒就回退到起点。
+- 产物在 `artifacts/self-play/<tag>/`：`matches.jsonl`（一行一场）、`report.md`（联赛曲线、接受项、对阵、困难样本）。
+- `--self-play=off`（缺省）不跑这一轮，行为与接入前逐位相同；`on` 需要 `--league`，因为对手就是成员。
+- 注意：G2 是**严格**的，所以"威力涨、伤害跌"的候选会被拒——这是刻意的：fitness 看不见乘区，只看威力就会把爆发从队伍窗里挪出去。
+- 2026-11-20 的 R7 两臂读数（`--budget=40`、`copies=20`）值得记住：两道闸放进来的冠军在三集上是 `+0.588 % / +0.668 % / −0.544 %`（第三集显著为负），自对弈一轮以 G3 拒了它（`dot-clip-per-min` +0.9 s/min、`burst-covered-gcds` −9、`burst-window-actions` +13），冠军回退起点。也就是说 A2「自对弈冠军不劣于搜索冠军」**不成立**，但拒绝的理由是对的：见 [negative-results.md](negative-results.md) 的「自对弈 R7 验收」。
 
 ## L1：regret 只排顺序
 

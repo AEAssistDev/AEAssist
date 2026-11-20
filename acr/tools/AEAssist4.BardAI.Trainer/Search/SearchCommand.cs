@@ -26,6 +26,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 ///            [--tag=default]                               # 联赛批次标签
 ///            [--self-play=on|off]                          # off（缺省）= 现搜索行为逐位不变
 ///            [--self-play-matches=3]                       # 自对弈这一轮最多打几场（预算按场计）
+///            [--self-play-dir=artifacts/self-play/default] # 账本与报告落点，缺省按 tag 推出
 ///            [--hard-set=artifacts/self-play/default/hard-set.json]  # 给了才跑 G4
 ///            [--copies=20] [--landscape=auto] [--constraint-profile=all]
 ///            [--threads=8] [--budget=200] [--max-rounds=3]
@@ -150,7 +151,7 @@ internal static class SearchCommand
             selfPlay = SelfPlayRound.Run(
                 dataRoot,
                 new SelfPlayOptions(
-                    Path.Combine("artifacts", "self-play", request.Tag),
+                    request.SelfPlayDirectory ?? Path.Combine("artifacts", "self-play", request.Tag),
                     request.SelfPlayMatches,
                     request.HardSetPath,
                     null),
@@ -415,7 +416,8 @@ internal static class SearchCommand
         string Tag = "default",
         bool SelfPlay = false,
         string? HardSetPath = null,
-        int SelfPlayMatches = PfspOpponents)
+        int SelfPlayMatches = PfspOpponents,
+        string? SelfPlayDirectory = null)
     {
         /// <summary>解析；未知开关一律报错（踩过"静默忽略 `--json=`"的坑）。</summary>
         public static Request Parse(string[] args)
@@ -439,6 +441,7 @@ internal static class SearchCommand
             var verbose = false;
             var selfPlay = false;
             string? hardSet = null;
+            string? selfPlayDirectory = null;
             var selfPlayMatches = PfspOpponents;
 
             foreach (var arg in args)
@@ -491,6 +494,8 @@ internal static class SearchCommand
                     hardSet = hardSetValue;
                 else if (TryValue(arg, "--self-play-matches", out var matchesValue))
                     selfPlayMatches = ParseInt(matchesValue, "--self-play-matches");
+                else if (TryValue(arg, "--self-play-dir", out var selfPlayDirectoryValue))
+                    selfPlayDirectory = selfPlayDirectoryValue;
                 else if (string.Equals(arg, "--verbose", StringComparison.Ordinal))
                     verbose = true;
                 else
@@ -524,7 +529,8 @@ internal static class SearchCommand
 
             return new Request(
                 space, generatedOn, champion, fit, select, copies, landscape, profile, threads, budget,
-                logPath, championOut, verify, verbose, regret, league, tag, selfPlay, hardSet, selfPlayMatches);
+                logPath, championOut, verify, verbose, regret, league, tag, selfPlay, hardSet, selfPlayMatches,
+                selfPlayDirectory);
         }
 
         /// <summary>
