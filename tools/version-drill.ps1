@@ -251,7 +251,7 @@ try {
 
     $buildCodegen = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "acr/tools/AEAssist4.JobFacts.Codegen"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "setup-build-codegen"
     if ($buildCodegen.ExitCode -ne 0) { throw "Codegen 构建失败。" }
-    $buildTrainer = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "tools/AEAssist4.BardAI.Trainer"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "setup-build-trainer"
+    $buildTrainer = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "acr/tools/AEAssist4.BardAI.Trainer"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "setup-build-trainer"
     if ($buildTrainer.ExitCode -ne 0) { throw "Trainer 构建失败。" }
     if (-not (Test-Path $trainerDll)) { throw "Trainer 产物不存在：$trainerDll" }
 
@@ -266,6 +266,15 @@ try {
     Set-StepResult $setup "fail" $setupWatch.Elapsed.TotalSeconds @($_.Exception.Message)
     throw
 }
+
+# ---------------------------------------------------------------------------
+# S0c：live 树基线读数（S8 复核用；不进报告表）
+# ---------------------------------------------------------------------------
+$liveSelectionBaseline = $null
+$liveBaselineRun = Invoke-Native -Exe "dotnet" -Arguments @($(Join-Path $liveRoot "Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll"), "eval", "--suite=selection") -Directory $liveRoot -LogName "live-selection-before"
+$liveBaselineMatch = [regex]::Match($liveBaselineRun.Text, 'aggregate objective=([0-9.]+)')
+if (-not $liveBaselineMatch.Success) { throw "live 树基线 selection 没有产出 aggregate objective（exit $($liveBaselineRun.ExitCode)）。" }
+$liveSelectionBaseline = $liveBaselineMatch.Groups[1].Value
 
 # ---------------------------------------------------------------------------
 # S0b：补丁前基线保真度（同一个 worktree、同一批事件缓存）
@@ -316,7 +325,7 @@ try {
     [IO.File]::WriteAllText($specPath, $specText.Replace('Potency = 160,', 'Potency = 170,'))
 
     # facts-export 读的是世界动作表；先重建 Trainer 才能把 170 导出来。
-    $rebuild1 = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "tools/AEAssist4.BardAI.Trainer"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "patch-build-export"
+    $rebuild1 = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "acr/tools/AEAssist4.BardAI.Trainer"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "patch-build-export"
     if ($rebuild1.ExitCode -ne 0) { throw "补丁后 Trainer 构建失败（facts-export 前）。" }
     $export = Invoke-Dotnet -Arguments @($trainerDll, "facts-export", "--out=artifacts/codegen/facts.json") -Directory $worktreePath -LogName "patch-facts-export"
     if ($export.ExitCode -ne 0) { throw "facts-export 失败。" }
@@ -359,7 +368,7 @@ try {
     $verifyAfter = Invoke-Dotnet -Arguments @($codegenDll, "--verify", "--in=artifacts/codegen/facts.json", "--out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs") -Directory $worktreePath -LogName "codegen-verify-after"
 
     # 重新编译，让 BardJobFacts / 世界动作表读到新的 Facts.g.cs（DoT 时长 42000）。
-    $rebuild2 = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "tools/AEAssist4.BardAI.Trainer"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "codegen-build-after"
+    $rebuild2 = Invoke-Dotnet -Arguments @("build", (Join-Path $worktreePath "acr/tools/AEAssist4.BardAI.Trainer"), "-c", "Debug", "-p:Platform=x64", "--nologo", "-v:m") -Directory $worktreePath -LogName "codegen-build-after"
     if ($rebuild2.ExitCode -ne 0) { throw "生成后 Trainer 构建失败。" }
 
     # profile 的 factsHash 必须与 GeneratedFacts.FactsHash 相同，否则 profile 连读都读不出。
@@ -548,7 +557,7 @@ try {
         "--utility-max-states=24", "--utility-stride=8", "--utility-mc-states=24", "--utility-iterations=2",
         "--utility-ruler=off", "--workers=4") -Directory $worktreePath -LogName "fit-value"
     $gateRun = Invoke-Dotnet -Arguments @($trainerDll, "gate", "--generated-on=$GeneratedOn") -Directory $worktreePath -LogName "gate"
-    $programText = [IO.File]::ReadAllText((Join-Path $worktreePath "tools/AEAssist4.BardAI.Trainer/Program.cs"))
+    $programText = [IO.File]::ReadAllText((Join-Path $worktreePath "acr/tools/AEAssist4.BardAI.Trainer/Program.cs"))
     $hasFitDispatch = $programText -match '"fit"\s*=>' -or $programText -match 'Equals\("fit"'
     $hasUtilityDispatch = $programText -match '"utility"\s*=>' -or $programText -match 'Equals\("utility"'
     $hasGateDispatch = $programText -match 'Equals\("gate"'
@@ -578,7 +587,7 @@ $cleanupOk = $false
 $trackedStatus = @()
 $shortStatus = @()
 $selectionAggregate = $null
-$selectionExpected = "29092.31"
+$selectionExpected = $liveSelectionBaseline
 try {
     $cleanupOk = Remove-DrillWorktree
     $shortStatus = @(& git -C $liveRoot status --short)
@@ -594,7 +603,7 @@ try {
         "worktree removed=$cleanupOk",
         "tracked status: $(if ($trackedStatus.Count -eq 0) { 'clean' } else { $trackedStatus -join '; ' })",
         "git status --short: $(if ($shortStatus.Count -eq 0) { 'empty' } else { $shortStatus -join '; ' })",
-        "eval --suite=selection aggregate=$selectionAggregate（期望 $selectionExpected）"
+        "eval --suite=selection aggregate=$selectionAggregate（基线 $selectionExpected）"
     )
 } catch {
     $cleanupWatch.Stop()
@@ -697,7 +706,7 @@ foreach ($step in $script:steps) {
 [void]$sb.AppendLine("   git worktree add artifacts\tmp\$Tag HEAD")
 [void]$sb.AppendLine("   # 把 artifacts/codegen/facts.json、artifacts/reports/kpi/reference-all-20-v2.json、")
 [void]$sb.AppendLine("   # artifacts/fflogs/reference* 与 60 份事件缓存拷进 worktree（本脚本 S0 自动做）")
-[void]$sb.AppendLine("   dotnet build tools/AEAssist4.BardAI.Trainer -c Debug -p:Platform=x64   # 约 5 s（增量）")
+[void]$sb.AppendLine("   dotnet build acr/tools/AEAssist4.BardAI.Trainer -c Debug -p:Platform=x64   # 约 5 s（增量）")
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("1  data ingest（已实装，但仍缺下载正文）")
 [void]$sb.AppendLine("   data ingest 把已下载的 v2 缓存归一成 reference-sequences.jsonl（零网络、零凭据），")
@@ -788,7 +797,7 @@ if ($script:notes.Count -gt 0) {
 [void]$sb.AppendLine("- tracked 文件：``$(if ($trackedStatus.Count -eq 0) { 'clean' } else { $trackedStatus -join '; ' })``")
 [void]$sb.AppendLine("- ``git status --short``：``$(if ($shortStatus.Count -eq 0) { 'empty' } else { $shortStatus -join '; ' })``")
 [void]$sb.AppendLine("  - 唯一允许的未跟踪项是本脚本 ``tools/version-drill.ps1``（任务要求新增、但不允许 commit）。")
-[void]$sb.AppendLine("- ``eval --suite=selection`` aggregate：``$selectionAggregate``（期望 ``$selectionExpected``）")
+[void]$sb.AppendLine("- ``eval --suite=selection`` aggregate：``$selectionAggregate``（基线 ``$selectionExpected``）")
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("## 复现")
 [void]$sb.AppendLine()

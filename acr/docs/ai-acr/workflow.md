@@ -156,6 +156,8 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 
 装前与测后各一遍清单（`field-testing.md`）：构建产物的时间戳晚于最后一次改源码、日志第二行起有初始化行与 `buildUtc`、没有 `World probe is not registered`、有 `ACR heartbeat`、`Log/debug-rpc.json` 出现、`tools/debug-rpc-preflight.ps1` 打印 `ALL OK`。测完先看 `/snapshot` 的 `failures`，再看 `verdicts.lastSubmitFailure.code`（想动但没动），最后用 `tools/probe-report.ps1` 与模拟器那份并排对照。
 
+手边没有跑着的宿主时，`tools/debug-rpc-preflight.ps1 -SelfTest` 会临时起一个 `--combat-run` 模拟器当靶子（结束时还原 `%TEMP%\AEAssist4Sim\config.json`），能把发现文件、令牌、四个端点与错误码这一层先验掉；`ALL OK` 只证明端点面自洽，不替代上面那四项木桩。
+
 出口：2–3 分钟木桩覆盖正常循环、断歌、切目标、出射程四类；日志里 `Framework update ... threw` 与 `OnUpdateFrame error` 均为 0。
 
 # S7 版本升级：补丁不是重启，是重算
