@@ -13,10 +13,11 @@ namespace AEAssist4.CombatRoutine.Tests;
 public class FightScheduleFileTests
 {
     // 一份最小合法文件：两段窗口（含组合 window token），证据一条，unresolved 空。
+    // schema 3 起副本轴不带 `burstWindows`——爆发时段住在应对轴里（见下方的贴回测试）。
     private const string MinimalJson = """
         {
           "id": "test-boss",
-          "schemaVersion": 2,
+          "schemaVersion": 3,
           "schedule": {
             "lengthMs": 300000,
             "segments": [
@@ -24,8 +25,7 @@ public class FightScheduleFileTests
               { "startMs": 180000, "endMs": 186000, "window": "action-locked+invulnerable" }
             ],
             "dotBlacklist": [],
-            "targets": [],
-            "burstWindows": []
+            "targets": []
           },
           "evidence": [
             { "kind": "fflogs", "reference": "artifacts/x.json", "claim": "window observed in 20/20 parses" }
@@ -56,12 +56,12 @@ public class FightScheduleFileTests
     }
 
     [Fact]
-    public void TheParserReadsPlayerDeadTargetsBlacklistAndBurstWindows()
+    public void TheParserReadsPlayerDeadTargetsBlacklistAndTheResponseAxisWindows()
     {
         const string json = """
             {
               "id": "target-test",
-              "schemaVersion": 2,
+              "schemaVersion": 3,
               "schedule": {
                 "lengthMs": 300000,
                 "segments": [ { "startMs": 1000, "endMs": 2000, "window": "player-dead" } ],
@@ -71,15 +71,20 @@ public class FightScheduleFileTests
                     "targetable": [[0, 300000]] },
                   { "id": "add", "dataId": 2, "role": "focus", "spawnMs": 10000, "despawnMs": 20000,
                     "targetable": [[10000, 20000]] }
-                ],
-                "burstWindows": [ { "startMs": 0, "endMs": 20000, "mode": "allowed" } ]
+                ]
               },
               "evidence": [ { "kind": "fflogs", "reference": "v2", "claim": "target data" } ],
               "unresolved": []
             }
             """;
 
-        var file = FightScheduleFile.Parse(json);
+        // 副本轴先读一遍：它只有事实，没有爆发时段。
+        var factOnly = FightScheduleFile.Parse(json);
+        Assert.Empty(factOnly.Schedule.Timeline.BurstWindows);
+
+        // 应对轴按这份轴的指纹认领它，然后由加载方贴回快照。
+        var responseJson = ResponseJson("target-test", BardResponseHash.Of(factOnly.Schedule.Timeline), 0, 20000);
+        var file = FightScheduleFile.Parse(json, "<inline>", responseJson, "<response>");
         var timeline = file.Schedule.Timeline;
         Assert.Equal(TimelineWindowFlags.PlayerDead, timeline.Segments[0].Window);
         Assert.Equal(123u, Assert.Single(timeline.DotBlacklist).DataId);
@@ -87,6 +92,11 @@ public class FightScheduleFileTests
         Assert.Equal(TimelineTargetRole.Focus, timeline.Targets[1].Role);
         Assert.Equal(20_000, timeline.Targets[1].DespawnMs);
         Assert.Equal(TimelineBurstMode.Allowed, Assert.Single(timeline.BurstWindows).Mode);
+
+        // 换了轴就必须重解：指纹对不上整份拒，不按错的窗开爆发。
+        var stale = ResponseJson("target-test", "0000000000000000", 0, 20000);
+        var mismatch = Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(json, "<inline>", stale, "<response>"));
+        Assert.Contains("re-run `solve response`", mismatch.ToString(), StringComparison.OrdinalIgnoreCase);
 
         // 3 个 focus 同时存活：解析拒绝。
         var tooManyFocus = JsonNode.Parse(json)!.AsObject();
@@ -128,9 +138,17 @@ public class FightScheduleFileTests
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["id"] = "-test")));
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["id"] = "test--boss")));
 
-        // schemaVersion 必须逐字相等（1/3 都是旧版本）
+        // schemaVersion 必须逐字相等（2 是带 burstWindows 的旧版本，4 还没定义）
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 1)));
-        Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 3)));
+        Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 2)));
+        Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 4)));
+
+        // 副本轴不再接受 burstWindows：它是角色行为，得搬去应对轴。
+        Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json =>
+            json["schedule"]!["burstWindows"] = new JsonArray(new JsonObject
+            {
+                ["startMs"] = 0, ["endMs"] = 20000, ["mode"] = "allowed",
+            }))));
 
         // schedule 必填；lengthMs 必填、>0、且盖住最后一段（后者由 FightSchedule 构造器复核）
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json.Remove("schedule"))));
@@ -265,4 +283,25 @@ public class FightScheduleFileTests
         ["currentDefault"] = "d",
         ["probe"] = "p",
     };
+
+    /// <summary>一份最小应对轴：只声明一段爆发时段与出厂排班，指纹由调用方给。</summary>
+    private static string ResponseJson(string fightId, string scheduleHash, long startMs, long endMs) => $$"""
+        {
+          "schemaVersion": 1,
+          "fightId": "{{fightId}}",
+          "scheduleHash": "{{scheduleHash}}",
+          "lengthMs": 300000,
+          "burstWindows": [ { "startMs": {{startMs}}, "endMs": {{endMs}} } ],
+          "songAxis": [],
+          "burstHead": [],
+          "apexHold": { "ragingRemainingAtLeastMs": 8000, "ragingCooldownBelowMs": 12000 },
+          "burstHeadHold": [],
+          "dotPhaseBlacklist": [],
+          "parameters": { "songCutWeaveLeadMs": 800, "burstStepSkipGraceMs": 5000 },
+          "solver": {
+            "name": "test", "generatedOn": "2026-11-20", "budget": 0,
+            "fitSet": "test", "selectSet": "test", "verifySet": "test"
+          }
+        }
+        """;
 }

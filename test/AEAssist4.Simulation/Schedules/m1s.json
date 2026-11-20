@@ -1,6 +1,6 @@
 {
   "id": "m1s",
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "title": "CN FFLogs encounter 101 (Vamp Fatale, zone 73) bard top-20 reference; no common downtime window",
   "encounter": 101,
   "zone": 73,
@@ -8,14 +8,7 @@
     "lengthMs": 515900,
     "segments": [],
     "dotBlacklist": [],
-    "targets": [],
-    "burstWindows": [
-      { "startMs": 1400, "endMs": 25400, "mode": "allowed" },
-      { "startMs": 123500, "endMs": 149100, "mode": "allowed" },
-      { "startMs": 244300, "endMs": 269300, "mode": "allowed" },
-      { "startMs": 365100, "endMs": 390200, "mode": "allowed" },
-      { "startMs": 485100, "endMs": 513000, "mode": "allowed" }
-    ]
+    "targets": []
   },
   "evidence": [
     {

@@ -211,8 +211,8 @@ public static class FflogsV2ScheduleDraft
             writer.WriteEndArray();
             writer.WriteStartArray("targets");
             writer.WriteEndArray();
-            writer.WriteStartArray("burstWindows");
-            writer.WriteEndArray();
+            // 爆发时段不在副本轴里（schema 3）：草稿只写 Boss 与怪物的事实，
+            // 窗口由 `solve response` 解出来落到应对轴。
             writer.WriteEndObject();
 
             writer.WriteStartArray("evidence");

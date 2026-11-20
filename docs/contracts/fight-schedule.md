@@ -1,4 +1,4 @@
-# boss 时间轴文件契约（schema 2）
+# boss 时间轴文件契约（schema 3）
 
 `test/AEAssist4.Simulation/Schedules/*.json` 是**实战标定的 boss 时间轴**：一个 boss 一份 JSON，
 说"这一场多长、哪几段打不了、目标活多久、哪些单位不能上 DoT、依据是什么、还有什么没确认"。
@@ -10,7 +10,7 @@
 
 | 路径 | 类型 | 作用 |
 |---|---|---|
-| `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineSchedule.cs` | `TimelineSchedule` | 纯值时间轴：长度、全局窗口、DoT 黑名单、目标表、爆发时段 |
+| `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineSchedule.cs` | `TimelineSchedule` | 纯值时间轴：长度、全局窗口、DoT 黑名单、目标表；（内存里也装爆发时段，但那份来自应对轴，不是副本轴文件） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineScheduleReader.cs` | `TimelineScheduleReader` | 解析 `schedule` 段（Core、Simulation 与离线校验器共用） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/CombatTimeline.cs` | `CombatTimeline` | 通用时间轴查询：窗口、目标表、DoT 黑名单、爆发时段；职业包以 `BardTimeline : CombatTimeline` 扩展 |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/ICombatTimeline.cs` | `ICombatTimeline` | ACR 只读门面：`TimelineSchedule? Current` |
@@ -29,7 +29,7 @@
 | 字段 | 类型 | 约束 |
 |---|---|---|
 | `id` | string | 必填，kebab-case `[a-z0-9]+(-[a-z0-9]+)*`；= 文件名（去 `.json`）= `--schedule=` 的键；撞内置预设名拒绝注册 |
-| `schemaVersion` | int | 必须等于 `2`；**不做兼容猜测**，1/3 都拒 |
+| `schemaVersion` | int | 必须等于 `3`；**不做兼容猜测**，1/2/4 都拒（2 是带 `burstWindows` 的旧版本，迁移提示指向应对轴） |
 | `title` | string | 可选，仅人读 |
 | `encounter` / `zone` | int | 可选，FFLogs 元数据 |
 | `patch` | string | 可选，标定时的游戏版本 |
@@ -37,11 +37,27 @@
 | `schedule.segments[]` | object[] | 全局窗口；`startMs ≥ 0`、`endMs > startMs`、`window` 是 `untargetable|invulnerable|action-locked|player-dead` 的 `+` 组合；升序不重叠 |
 | `schedule.dotBlacklist[]` | object[] | 可选；`{ dataId, name? }`，`dataId > 0` 且唯一；这些单位不能被施加 DoT |
 | `schedule.targets[]` | object[] | 可选；目标表。同一时刻最多 2 个 `focus`；`aoe` 可多个 |
-| `schedule.burstWindows[]` | object[] | 可选；`{ startMs, endMs, mode: allowed|forbidden }`；约束 `startMs ≥ 0`、`endMs > startMs`、`endMs ≤ lengthMs`；整窗落位由消费侧（`BardSongCycle.TryCycleFromBurstWindows`、`BardTimeline.BurstAllowanceAt`）判定，不在本契约校验面 |
+| `schedule.burstWindows[]` | — | **schema 3 起不存在**：什么时候开爆发是角色行为，住在应对轴 `responses/<id>.json`（`bard-response-v1`）。副本轴里出现这个键直接报错，不做静默忽略 |
 | `schedule.phases[]` | object[] | 可选；动态阶段图；定义阶段切换触发器与伴随脚本窗口；缺省或空数组时解析为 null（与空图刻意区分） |
 | `layout` | object | 可选；站位表（仅 Simulation 侧，不进 Contracts）：`{ dummyHost?, tracks[] }`。`tracks[]` 每条 `{ targetId, keyframes: [[atMs,x,z], ...] }`，`targetId` 必须是 `schedule.targets` 里声明过的 id，`atMs ≥ 0` 且严格升序，阶梯保持（不插值），早于首帧取首帧；`dummyHost` 指定认领训练木桩（dataId 1）的目标，缺省不认领。缺省时目标保持原点 |
 | `evidence[]` | object[] | **至少一条**；`kind` ∈ `fflogs|code|probe|external`；v2 日志标定是主证据源 |
 | `unresolved[]` | object[] | 必填可为空；每条 `id` 唯一，`question`/`currentDefault`/`probe` 非空 |
+
+### 两份文件：副本轴 + 应对轴
+
+副本轴只管 Boss 与怪物的事实。**什么时候开爆发是角色行为**（取决于歌轴、队伍增益与我们自己的排班），
+住在应对轴里——同一目录的 `responses/<id>.json`（契约 `bard-response-v1`，见
+`src/AEAssist4.CombatRoutine.Contracts/Timeline/BardResponse.cs`）：
+
+```
+Schedules/m1s.json              副本轴（schema 3，无 burstWindows）
+Schedules/responses/m1s.json    应对轴（窗口 + 歌轴 + 窗头槽位 + 绝峰门槛 + 两个容差）
+```
+
+加载方（`FightScheduleFile.Load`、`EncounterTimelineLoader.Load`、训练器的 `LandscapeSource.FromFile`）
+把两份读出来合**一份内存快照**：应对轴里的窗口经 `TimelineResponseWindows.Bind` 贴回
+`TimelineSchedule`，指纹是 `BardResponseHash.Of(schedule)`（只算副本轴）。指纹对不上整份拒——
+按错的窗开爆发比不爆发更糟；没有应对轴也能跑，只是不认爆发时段。
 
 ### `targets[]`
 

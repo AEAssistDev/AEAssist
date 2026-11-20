@@ -46,7 +46,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 
 职业内容不再是宿主工程：`src/AEAssist4.JobPack.Contracts/` 只放 ABI（接口、枚举、世界数据模型、`JobPackRegistry`、`JobProbeLines`），事实与动作表住在 ACR 半边的两个职业包里（`acr/src/AEAssist4.JobPack.Bard/`、`acr/src/AEAssist4.JobPack.Machinist/`）。宿主不引用它们：`JobPackCatalog` 在运行期扫 `<ACR 根>/<目录名>/<目录名>.jobpack.dll`，把 `IJobPack` 注册进 `JobPackRegistry`，之后框架层按 `JobId` / `JobGaugeKind` 查表（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs:36`）。契约文件由宿主提供，包以 `Private=false` 引用，类型身份靠共享工程唯一。规划内核 `AEAssist4.CombatRoutine.Ai` 同样住在 ACR 半边并随诗人包发布。模拟世界与测试引用 `JobPack.Contracts`，不引用规划内核，也不引用 `acr/`。逐成员语义见 [contracts/job-pack-v1.md](contracts/job-pack-v1.md)。
 
-`src/AEAssist4.CombatRoutine.Contracts/Timeline/` 里的三件东西共用一个程序集身份：`TimelineSchedule`（纯值）、`TimelineScheduleReader`（解析 schema 2 的 `schedule` 段）与 `CombatTimeline`（窗口 / 目标 / DoT 黑名单 / 爆发窗的通用查询基类）。因为它们就是 Contracts，包与宿主**本来就**共享同一份类型身份，不需要 `PackageAssemblyLoadContext` 里再登记一行；`BardTimeline : CombatTimeline` 只加 `NowMs(BardState)`。格式与校验见 [contracts/fight-schedule.md](contracts/fight-schedule.md)；离线自查用 ACR 半边的 `AEAssist4.Timeline.Validator`。
+`src/AEAssist4.CombatRoutine.Contracts/Timeline/` 里的三件东西共用一个程序集身份：`TimelineSchedule`（纯值）、`TimelineScheduleReader`（解析 schema 3 的 `schedule` 段）与 `CombatTimeline`（窗口 / 目标 / DoT 黑名单 / 爆发窗的通用查询基类）。因为它们就是 Contracts，包与宿主**本来就**共享同一份类型身份，不需要 `PackageAssemblyLoadContext` 里再登记一行；`BardTimeline : CombatTimeline` 只加 `NowMs(BardState)`。格式与校验见 [contracts/fight-schedule.md](contracts/fight-schedule.md)；离线自查用 ACR 半边的 `AEAssist4.Timeline.Validator`。
 
 依赖方向：
 

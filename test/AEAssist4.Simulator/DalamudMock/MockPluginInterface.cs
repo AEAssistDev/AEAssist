@@ -74,7 +74,7 @@ public class MockPluginInterface : IDalamudPluginInterface
 
     private const string SimTimelineJson = """
         {
-          "schemaVersion": 2,
+          "schemaVersion": 3,
           "acrId": "ai.bard",
           "variables": [],
           "root": {

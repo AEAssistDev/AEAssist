@@ -14,7 +14,7 @@ internal static class TimelineJsonReader
     /// 支持的 schema 版本。v2 起顶层是统一文档：`root`（触发器树）与 `schedule`（环境数据）
     /// 至少一个；旧 schema 3 与 schema 1 直接拒——不做兼容层，两套模型并存才是最大的理解成本。
     /// </summary>
-    public const int SupportedSchemaVersion = 2;
+    public const int SupportedSchemaVersion = 3;
 
     public static TimelinePublication Parse(string json, PackageSessionKey sessionKey)
     {

@@ -255,7 +255,7 @@ public sealed class FightPhaseTests
     private static string Axis(string phases) => $$"""
         {
           "id": "phase-fixture",
-          "schemaVersion": 2,
+          "schemaVersion": 3,
           "title": "phase fixture",
           "schedule": {
             "lengthMs": 300000,

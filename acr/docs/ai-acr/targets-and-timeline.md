@@ -70,7 +70,7 @@ HP 外推式：`current × 观测窗口 / (earlier − current)`，中间量用 
 | 战斗总长 `LengthMs` | 是，转成 `FightEndMs`；≤ 0 时为 null | 估计值 |
 | 目标表 | 是，原样带上 | 绑定 live actor 由观测层做 |
 | DoT 黑名单 | 是 | `DotBlacklist[i].DataId` |
-| `TimelineSchedule.BurstWindows` | 是 | 由 `BurstAllowanceAt` 查询 |
+| `TimelineSchedule.BurstWindows` | 是 | 由 `BurstAllowanceAt` 查询；**数据来自应对轴**（`Schedules/responses/<id>.json`，经 `TimelineResponseWindows.Bind` 贴回内存快照），副本轴 schema 3 不再携带它 |
 
 时基：窗口的 t=0 是战斗开始；查询一律走 `BardTimeline.NowMs`，优先 `BardState.TimelineElapsedMs`，没有这条事实才退回 `ElapsedMs`。没有时间轴时是 `BardTimeline.Empty`，开窗只看固定队友相位。
 

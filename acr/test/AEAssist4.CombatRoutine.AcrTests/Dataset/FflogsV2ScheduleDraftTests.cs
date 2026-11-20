@@ -4,11 +4,11 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>`fflogs-v2-schedule` 的骨架：单份 v2 数据集 → schema 2 草稿；不落对齐产物。</summary>
+/// <summary>`fflogs-v2-schedule` 的骨架：单份 v2 数据集 → schema 3 草稿（副本轴只写事实，不含爆发时段）；不落对齐产物。</summary>
 public class FflogsV2ScheduleDraftTests
 {
     [Fact]
-    public void GeneratesSchema2DraftFromBardCastGaps()
+    public void GeneratesSchema3DraftFromBardCastGaps()
     {
         var dataset = Dataset(damageAtMs: null);
         var outPath = Path.Combine(Temp(), "draft.json");
@@ -16,7 +16,7 @@ public class FflogsV2ScheduleDraftTests
         var file = FflogsV2ScheduleDraft.Generate(dataset, new FflogsV2ScheduleDraft.Options(
             "test-boss", outPath, LengthMs: 20_000));
 
-        Assert.Equal(2, FightScheduleFile.CurrentSchemaVersion);
+        Assert.Equal(3, FightScheduleFile.CurrentSchemaVersion);
         Assert.Equal(20_000, file.LengthMs);
         Assert.Contains(file.Schedule.Segments, segment => segment.StartMs == 1_000 && segment.EndMs == 10_000);
         Assert.Contains(file.Unresolved, entry => entry.Id == "top20-consensus");

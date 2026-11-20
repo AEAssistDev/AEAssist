@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "fightId": "m1s",
+  "scheduleHash": "c64b9d690b58a818",
+  "lengthMs": 515900,
+  "burstWindows": [
+    {
+      "startMs": 1400,
+      "endMs": 25400
+    },
+    {
+      "startMs": 123500,
+      "endMs": 149100
+    },
+    {
+      "startMs": 244300,
+      "endMs": 269300
+    },
+    {
+      "startMs": 365100,
+      "endMs": 390200
+    },
+    {
+      "startMs": 485100,
+      "endMs": 513000
+    }
+  ],
+  "songAxis": [
+    {
+      "song": "wanderers-minuet",
+      "cutLeadMs": 2000
+    },
+    {
+      "song": "mages-ballad",
+      "cutLeadMs": 2000
+    },
+    {
+      "song": "armys-paeon",
+      "cutLeadMs": 11000
+    }
+  ],
+  "burstHead": [
+    {
+      "action": "raging-strikes",
+      "gcdOffset": 0
+    },
+    {
+      "action": "battle-voice",
+      "gcdOffset": 1
+    },
+    {
+      "action": "radiant-finale",
+      "gcdOffset": 1
+    },
+    {
+      "action": "barrage",
+      "gcdOffset": 2
+    }
+  ],
+  "apexHold": {
+    "ragingRemainingAtLeastMs": 8000,
+    "ragingCooldownBelowMs": 12000
+  },
+  "burstHeadHold": [
+    3560
+  ],
+  "dotPhaseBlacklist": [],
+  "parameters": {
+    "songCutWeaveLeadMs": 800,
+    "burstStepSkipGraceMs": 5000
+  },
+  "solver": {
+    "name": "migrated-from-schedule-schema-2",
+    "generatedOn": "2026-11-20",
+    "budget": 0,
+    "fitSet": "fflogs-top20-axis-calibration",
+    "selectSet": "single-axis-fixed",
+    "verifySet": "not-verified"
+  }
+}

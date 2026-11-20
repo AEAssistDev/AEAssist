@@ -48,6 +48,11 @@
       <Link>host-fixtures\Schedules\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- 应对轴与副本轴同一套：窗口住在 responses/ 下，加载方按 `<id>.json` 找它。 -->
+    <Content Include="$(HostFixturesDir)Schedules\responses\*.json">
+      <Link>host-fixtures\Schedules\responses\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
   <ItemGroup>
     <!-- Simulation 的对象层要实现 Dalamud 接口；引用它就要让类型加载找得到那套 DLL（与其它测试工程同口径）。 -->

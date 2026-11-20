@@ -1,6 +1,6 @@
 {
   "id": "lindwurm",
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "title": "CN FFLogs encounter 104 (zone 1327, patch 7.5), calibrated from the bard top-20 aDPS parses",
   "encounter": 104,
   "zone": 1327,
@@ -11,13 +11,7 @@
       { "startMs": 209900, "endMs": 221500, "window": "untargetable" }
     ],
     "dotBlacklist": [],
-    "targets": [],
-    "burstWindows": [
-      { "startMs": 1000, "endMs": 25200, "mode": "allowed" },
-      { "startMs": 122200, "endMs": 146700, "mode": "allowed" },
-      { "startMs": 242400, "endMs": 270300, "mode": "allowed" },
-      { "startMs": 363300, "endMs": 390000, "mode": "allowed" }
-    ]
+    "targets": []
   },
   "evidence": [
     {

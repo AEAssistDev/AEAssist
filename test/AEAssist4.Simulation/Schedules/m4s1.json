@@ -1,33 +1,11 @@
-﻿{
+{
     "id":  "m4s1",
-    "schemaVersion":  2,
+    "schemaVersion":  3,
     "title":  "CN FFLogs zone 73 Lindwurm (104) bard top-10 reference; burst windows = 猛者强击 waves",
     "encounter":  104,
     "zone":  73,
     "schedule":  {
-                     "lengthMs":  399900,
-                     "burstWindows":  [
-                                          {
-                                              "startMs":  3100,
-                                              "endMs":  27600,
-                                              "mode":  "allowed"
-                                          },
-                                          {
-                                              "startMs":  123500,
-                                              "endMs":  148900,
-                                              "mode":  "allowed"
-                                          },
-                                          {
-                                              "startMs":  243600,
-                                              "endMs":  269100,
-                                              "mode":  "allowed"
-                                          },
-                                          {
-                                              "startMs":  364100,
-                                              "endMs":  390600,
-                                              "mode":  "allowed"
-                                          }
-                                      ]
+                     "lengthMs":  399900
                  },
     "evidence":  [
                      {

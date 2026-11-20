@@ -1,8 +1,8 @@
-# 外部时间轴 JSON 格式（schemaVersion 2）
+# 外部时间轴 JSON 格式（schemaVersion 3）
 
 时间轴数据**不在 ACR 包里**，归主工程所有，放在插件配置目录下的 `Timelines/`。这份文档是格式参考——字段名与取值以解析器为准（`src/AEAssist4/Modules/CombatRoutine/Timeline/TimelineJsonReader.cs`），行为语义以 spec 为准（`openspec/specs/combat-routine-trigger-timeline/spec.md`、`combat-routine-encounter-timeline/spec.md`），推进语义以解释器为准（`Timeline/TimelineInterpreter.cs`）。
 
-> **schema 2 是统一文档：`root`（触发器树）与 `schedule`（环境数据）至少一个。** 只有 `schedule` 的文档用一个 0 延迟占位、不派发任何触发器；`schedule` 段的目标/目标寿命/DoT 黑名单/死亡窗口/爆发时段见 `docs/contracts/fight-schedule.md`。旧 schema 3 与 schema 1 直接拒绝，不做兼容分支。
+> **schema 3 是统一文档：`root`（触发器树）与 `schedule`（环境数据）至少一个。** 只有 `schedule` 的文档用一个 0 延迟占位、不派发任何触发器；`schedule` 段的目标/目标寿命/DoT 黑名单/死亡窗口/爆发时段见 `docs/contracts/fight-schedule.md`。旧 schema 2、1 直接拒绝，不做兼容分支（schema 2 的 `schedule.burstWindows` 已搬到应对轴 `responses/<文件名>.json`）。
 
 ## 先搞清楚模型：它是一棵会阻塞的树
 
@@ -80,7 +80,7 @@
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `schemaVersion` | 是 | **必须是 `2`**。写 `1`、写 `3`、或漏写，这个文件都不会被当成候选。 |
+| `schemaVersion` | 是 | **必须是 `3`**。写 `1`、写 `2`、或漏写，这个文件都不会被当成候选。 |
 | `acrId` | 是 | 这份时间轴适用于哪个 rotation id，如 `"ai.bard"`。必填非空白字符串。 |
 | `root` | 条件 | 触发器树的根节点；与 `schedule` 至少一个。只有 `schedule` 时缺省。 |
 | `schedule` | 条件 | 环境数据；与 `root` 至少一个。字段见 `docs/contracts/fight-schedule.md`。 |
@@ -191,7 +191,7 @@
 
 ```jsonc
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "acrId": "ai.bard",
 
   "variables": [
@@ -235,7 +235,7 @@
 
 | 消息 | 含义 |
 |---|---|
-| `... was skipped while listing candidates: <原因>` | 文件连候选都没进去（`schemaVersion` 不是 2、缺 `acrId`、JSON 坏、读不了）。**同一份文件只报一次**。 |
+| `... was skipped while listing candidates: <原因>` | 文件连候选都没进去（`schemaVersion` 不是 3、缺 `acrId`、JSON 坏、读不了）。**同一份文件只报一次**。 |
 | `... failed to load (<结局>): <诊断>` | 进了候选但加载失败：`InvalidJson`（含认不出的 kind、坏的节点形状）或 `InvalidReference`（诊断里带是哪个引用）。 |
 | `... was rejected by the runtime (<原因>): continuing without a timeline.` | 加载没报错，但发布被拒（超容量、结构非法）。宿主当没有时间轴继续跑。 |
 

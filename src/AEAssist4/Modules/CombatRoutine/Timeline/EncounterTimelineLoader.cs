@@ -118,6 +118,30 @@ public sealed class EncounterTimelineLoader
         try { publication = TimelineJsonReader.Parse(json, sessionKey); }
         catch (FormatException ex) { return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: {ex.Message}"); }
 
+        // 副本轴 schema 3 不带爆发时段：同目录 `responses/<文件名>.json` 存在就贴回。
+        // 没有应对轴也能跑（不爆发），有但对不上这张轴则整份拒——按错的窗开爆发比不爆发更糟。
+        if (publication.Schedule is { } schedule)
+        {
+            var responsePath = Path.Combine(
+                Path.GetDirectoryName(filePath) ?? string.Empty,
+                "responses",
+                Path.GetFileNameWithoutExtension(filePath) + ".json");
+            if (File.Exists(responsePath))
+            {
+                try
+                {
+                    publication = publication with
+                    {
+                        Schedule = TimelineResponseWindows.Bind(schedule, File.ReadAllText(responsePath), responsePath),
+                    };
+                }
+                catch (FormatException ex)
+                {
+                    return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Response error: {ex.Message}");
+                }
+            }
+        }
+
         if (!ValidateReferences(publication, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, out var diagnostic))
             return new(EncounterTimelineLoadOutcome.InvalidReference, null, filePath, diagnostic);
 

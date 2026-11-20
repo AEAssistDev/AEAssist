@@ -44,12 +44,14 @@
 
 ## R5 副本轴瘦身（schema 3）
 
-- [ ] R5.1 `TimelineSchedule` 删 `BurstWindows`；`TimelineScheduleReader` 支持 schema 3 并对 schema 2 给迁移提示、对"schema 3 里仍有 burstWindows"报错。
-- [ ] R5.2 `test/AEAssist4.Simulation/Schedules/*.json` 三份文件改成 schema 3（`burstWindows` 移到 `acr/config/responses/`）。
-- [ ] R5.3 `BardSongCycle.TryCycleFromBurstWindows` 的入参换成应对轴窗口；`BardTimeline.BurstAllowanceAt` 数据源同步。
-- [ ] R5.4 `acr/tools/AEAssist4.Timeline.Validator` 与 `docs/contracts/fight-schedule.md` 同步；`FflogsV2ScheduleDraft` 不再写 `burstWindows`。
-- [ ] R5.5 测试：`TimelineSchemaTests`（schema 2 报迁移、schema 3 通过、旧字段位置报错）+ `DocsNets` 文档网全绿。
-- [ ] **做完标志**：全仓 `dotnet build AEAssist4.sln` 与 `acr/AEAssist.ACR.sln` 0 警告 0 错误；三轴 `eval scenario` 仍与 `after-p21.json` 逐位相同（迁移不改行为）。
+- [x] R5.1 **副本轴文件**不再带 `burstWindows`：`TimelineScheduleReader.Read(..., allowBurstWindows)` 默认拒绝该键并给迁移提示；`FightScheduleFile.CurrentSchemaVersion = 3`。
+      **与设计的一处偏差（已定，写在这里备查）**：`TimelineSchedule.BurstWindows` **留在内存快照里**，由加载方 `TimelineResponseWindows.Bind` 从应对轴贴回（新增 `TimelineSchedule.WithBurstWindows`）。
+      理由：包"不读文件"，`CombatTimeline`/`BardTimeline`/`BardStateProjector` 与 `ProfileFingerprint` 全都不用改，三轴读数才能逐位不变；代价是"文件分两档、内存一份"这条约定要写进契约文档。
+- [x] R5.2 六份 shipped 轴（`lindwurm`/`m1s`/`m2s`/`m3s`/`m4s1`/`m4s2`）改成 schema 3，并在同目录 `responses/<id>.json` 落下应对轴（窗口取自迁移前的轴，排班取出厂 `SchedulePlan.Default`，`solver.name = migrated-from-schedule-schema-2`）。产出方式是临时的迁移测试（算 `BardResponseHash.Of` 后写文件，跑完删除）；三份工程（Trainer / Fidelity / AcrTests）的 csproj 补 `responses/*.json` 的复制规则。
+- [x] R5.3 消费面：`FightScheduleFile.Load` / `LandscapeSource.FromFile` / `EncounterTimelineLoader.Load` 都按"同目录 `responses/<文件名>.json`"贴回；`BardSongCycle.TryCycleFromBurstWindows` 与 `BardTimeline.BurstAllowanceAt` 读仍是同一份内存快照，不改签名。
+- [x] R5.4 文档与工具同步：`docs/contracts/fight-schedule.md`（schema 3 + 新增「两份文件」节）、`docs/combat-routine-timeline-format.md`（宿主文档 schema 3）、`docs/architecture.md`、`FflogsV2ScheduleDraft` 不再写 `burstWindows`、`ContractsSurface.txt` 重生成。
+- [x] R5.5 测试：`FightScheduleFileTests`（schema 2/4 拒、副本轴里出现 `burstWindows` 拒、应对轴窗口贴回、指纹对不上整份拒）、`FflogsV2ScheduleDraftTests` 改 schema 3、宿主 `EncounterTimelineLoaderTests` 与模拟器 mock 升 schema 3；全绿：AcrTests 1312 / Fidelity 262 / 宿主 699。
+- [x] **做完标志**：两半 `dotnet build` 0 警告 0 错误；三轴 `eval scenario --copies=20` 与 `after-p21.json` **逐位相同**（`Median` 1.0166953487151624 / 1.0776034560486218 / 1.070726553652932，`PolicyPotency` 1 632 455 / 2 302 730 / 2 125 265，`ReferencePotency` 1 601 160 / 2 094 550 / 1 985 885）。
 
 ## R6 验收与记录
 

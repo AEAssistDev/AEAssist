@@ -46,4 +46,20 @@ public sealed class TimelineSchedule
 
     /// <summary>爆发允许/禁止时段。</summary>
     public IReadOnlyList<TimelineBurstWindow> BurstWindows { get; }
+
+    /// <summary>
+    /// 带上爆发时段的副本。
+    ///
+    /// <para>
+    /// 副本轴（schema 3）**不再携带**爆发时段——那是角色行为，属于应对轴。落盘时它住在
+    /// `acr/config/responses/&lt;fight-id&gt;.json`，由加载方读出来贴回这份快照上，
+    /// 于是"两个文件、一份内存快照"：文件分开，消费方看到的仍是一份完整时间轴。
+    /// </para>
+    /// </summary>
+    /// <param name="burstWindows">应对轴给的爆发时段。</param>
+    public TimelineSchedule WithBurstWindows(IReadOnlyList<TimelineBurstWindow> burstWindows)
+    {
+        ArgumentNullException.ThrowIfNull(burstWindows);
+        return new TimelineSchedule(LengthMs, Segments, DotBlacklist, Targets, burstWindows);
+    }
 }

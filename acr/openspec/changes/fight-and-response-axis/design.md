@@ -42,7 +42,7 @@
 
 ### 2.2 应对轴 `bard-response-v1`
 
-位置：`acr/config/responses/<fight-id>.json`（随包发布，可被既有配置覆盖）。
+位置：**与副本轴同目录的 `responses/<fight-id>.json`**（`Schedules/responses/` 随测试夹具走；生产侧另有 `acr/config/responses/<fight-id>.json` 作回退位置，加载方先找同目录再退这一处）。
 类型放 `src/AEAssist4.CombatRoutine.Contracts/Timeline/BardResponse.cs`（与 `TimelineSchedule` 同一 ABI，宿主与包共享类型身份）。
 
 ```jsonc

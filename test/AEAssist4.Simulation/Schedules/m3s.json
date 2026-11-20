@@ -1,43 +1,11 @@
-﻿{
+{
     "id":  "m3s",
-    "schemaVersion":  2,
+    "schemaVersion":  3,
     "title":  "CN FFLogs zone 73 霸王 (103) bard top-17 reference; burst windows = 猛者强击 waves",
     "encounter":  103,
     "zone":  73,
     "schedule":  {
-                     "lengthMs":  628300,
-                     "burstWindows":  [
-                                          {
-                                              "startMs":  4200,
-                                              "endMs":  29900,
-                                              "mode":  "allowed"
-                                          },
-                                          {
-                                              "startMs":  124600,
-                                              "endMs":  154900,
-                                              "mode":  "allowed"
-                                          },
-                                          {
-                                              "startMs":  245400,
-                                              "endMs":  275300,
-                                              "mode":  "allowed"
-                                          },
-                                          {
-                                              "startMs":  367200,
-                                              "endMs":  395900,
-                                              "mode":  "allowed"
-                                          },
-                                          {
-                                              "startMs":  488400,
-                                              "endMs":  516800,
-                                              "mode":  "allowed"
-                                          },
-                                          {
-                                              "startMs":  608800,
-                                              "endMs":  628300,
-                                              "mode":  "allowed"
-                                          }
-                                      ]
+                     "lengthMs":  628300
                  },
     "evidence":  [
                      {

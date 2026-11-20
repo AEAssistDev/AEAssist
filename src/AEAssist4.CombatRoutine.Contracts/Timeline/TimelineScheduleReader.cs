@@ -11,7 +11,12 @@ public static class TimelineScheduleReader
     /// <summary>解析一个 `schedule` 对象；任何格式问题都抛 <see cref="FormatException"/>。</summary>
     /// <param name="schedule">`schedule` 段的 JSON 元素。</param>
     /// <param name="origin">错误信息里的来源（文件路径或 `&lt;inline&gt;`）。</param>
-    public static TimelineSchedule Read(JsonElement schedule, string origin)
+    /// <param name="allowBurstWindows">
+    /// 是否接受 `burstWindows`。默认不接受：副本轴只管 Boss 与怪物的事实，爆发时段是角色行为，
+    /// 住在应对轴里（`acr/config/responses/&lt;fight-id&gt;.json`），由加载方
+    /// <see cref="TimelineSchedule.WithBurstWindows"/> 贴回快照。
+    /// </param>
+    public static TimelineSchedule Read(JsonElement schedule, string origin, bool allowBurstWindows = false)
     {
         if (schedule.ValueKind != JsonValueKind.Object)
             throw new FormatException($"Timeline schedule {origin} must be a JSON object.");
@@ -21,6 +26,12 @@ public static class TimelineScheduleReader
         EnsureOnlyProperties(schedule, origin,
             "lengthMs", "segments", "dotBlacklist", "targets", "burstWindows", "phases");
 
+        if (!allowBurstWindows && schedule.TryGetProperty("burstWindows", out _))
+            throw new FormatException(
+                $"Timeline schedule {origin} still declares 'burstWindows'. Burst windows are a response, not a fight fact: "
+                + "move them to responses/<fight-id>.json next to this file (or acr/config/responses/<fight-id>.json) "
+                + "and bump schemaVersion to 3.");
+
         var lengthMs = RequiredLong(schedule, "lengthMs", origin);
         if (lengthMs <= 0)
             throw new FormatException($"Timeline schedule {origin} has lengthMs={lengthMs}; it must be positive.");
@@ -28,7 +39,7 @@ public static class TimelineScheduleReader
         var segments = ReadSegments(schedule, origin);
         var dotBlacklist = ReadDotBlacklist(schedule, origin);
         var targets = ReadTargets(schedule, origin);
-        var burstWindows = ReadBurstWindows(schedule, origin);
+        var burstWindows = allowBurstWindows ? ReadBurstWindows(schedule, origin) : [];
 
         if (segments.Count > 0 && segments[^1].EndMs > lengthMs)
             throw new FormatException($"Timeline schedule {origin} declares lengthMs={lengthMs} but a segment ends at {segments[^1].EndMs}ms.");

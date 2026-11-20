@@ -147,7 +147,7 @@ search run --space=acr/config/search-space.json --generated-on=2026-11-19 --regr
 
 | | `search run` | `solve response` |
 |---|---|---|
-| 变量 | `SchedulePlan` / `BardPolicyParameters` | 先轴文件的 `burstWindows`，再同一批排班字段 |
+| 变量 | `SchedulePlan` / `BardPolicyParameters` | 先应对轴的 `burstWindows`（`responses/<id>.json`，不是副本轴），再同一批排班字段 |
 | 拼法 | 用 `PolicyAssembly` 造候选装配 | 用 `AxisFileWriter` 把候选窗写进轴文件副本 |
 | 评估 | `PairedEvaluator`（同一世界、两份装配） | `AxisEvaluator`（同一装配、两份世界）→ `PairedEvaluator(axisFile:)`（同一世界、两份装配） |
 | 目标函数 | 逐副本 `ΔRatio` | 逐副本 `ΔPolicyPotency` |
@@ -159,6 +159,6 @@ search run --space=acr/config/search-space.json --generated-on=2026-11-19 --regr
 
 **当前读数（2026-11-20，m1s 轴，5 副本/档，`--budget=14`）**：`shift=+0`（周期改成 120 s，轴原本 122.1 s）配对中位 **−0.410%**（2 正 3 负）、`shift=+5000` **−0.850%**（2 正 3 负），两条都被第一道闸拒 → `windows none … keeping the axis windows`；第二段 `accepted=0 evaluations=14 converged=no` → `written=no`。两段都如实报空，没有把负收益写成文件。
 
-**这不是"窗位没得优化"，是这个世界里窗位不由我们选**：队友给玩家的支援窗是**固定周期** `[5 s, 25 s)` every 120 s（`SimulatedPartySpec.Default`），轴的 `burstWindows` 只影响诗人"知不知道窗在哪"。所以把窗挪开只有一种后果——我们与那条固定窗口错位。要让"队友跟着我们的解法爆发"成立，需要一份**非周期**的支援窗口表；而给 `SimulatedPartySpec` 加字段会改 `ProfileFingerprint` 的九字段规范文本 → 全部 `profileHash` 变 → 所有已发布读数失去可比性。那是一次换代（G3），不是顺手改。
+**这不是"窗位没得优化"，是这个世界里窗位不由我们选**：队友给玩家的支援窗是**固定周期** `[5 s, 25 s)` every 120 s（`SimulatedPartySpec.Default`），应对轴（与副本轴同目录的 `responses/<id>.json`）里的 `burstWindows` 只影响诗人"知不知道窗在哪"。所以把窗挪开只有一种后果——我们与那条固定窗口错位。要让"队友跟着我们的解法爆发"成立，需要一份**非周期**的支援窗口表；而给 `SimulatedPartySpec` 加字段会改 `ProfileFingerprint` 的九字段规范文本 → 全部 `profileHash` 变 → 所有已发布读数失去可比性。那是一次换代（G3），不是顺手改。
 
 在那之前，`solve response` 的用途只有两个且是诚实的：**验证现状窗位已经是对齐的**（候选一旦偏离就掉读数），以及**解出这张副本自己的爆发排班**（第二段）。落地条件与后续步骤见 `openspec/changes/fight-and-response-axis/tasks.md` 的 R3.0 与 R4。

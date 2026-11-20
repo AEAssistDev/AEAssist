@@ -1,6 +1,6 @@
 {
   "id": "m2s",
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "title": "CN FFLogs encounter 102 (Red Hot and Deep Blue, zone 73) bard top-20 reference; two bosses with independent untargetable phases",
   "encounter": 102,
   "zone": 73,
@@ -42,13 +42,6 @@
           [449500, 573300]
         ]
       }
-    ],
-    "burstWindows": [
-      { "startMs": 2000, "endMs": 25400, "mode": "allowed" },
-      { "startMs": 122600, "endMs": 159500, "mode": "allowed" },
-      { "startMs": 243600, "endMs": 267900, "mode": "allowed" },
-      { "startMs": 390900, "endMs": 418700, "mode": "allowed" },
-      { "startMs": 511800, "endMs": 541500, "mode": "allowed" }
     ]
   },
   "layout": {

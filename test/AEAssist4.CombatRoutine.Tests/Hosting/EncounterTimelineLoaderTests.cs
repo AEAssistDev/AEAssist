@@ -245,7 +245,7 @@ public sealed class EncounterTimelineLoaderTests
     [Fact]
     public void RejectsTimelineWithoutAcrId()
     {
-        var result = LoadJson("""{"schemaVersion":2,"variables":[],"root":{"kind":"action","actions":[{"kind":"plan","name":"start.opener.3g100"}]}}""");
+        var result = LoadJson("""{"schemaVersion":3,"variables":[],"root":{"kind":"action","actions":[{"kind":"plan","name":"start.opener.3g100"}]}}""");
 
         Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, result.Outcome);
         Assert.Contains("acrId", result.Diagnostic);
@@ -264,7 +264,7 @@ public sealed class EncounterTimelineLoaderTests
     [Fact]
     public void RejectsUnknownNodeKind()
     {
-        var result = LoadJson("""{"schemaVersion":2,"acrId":"bard","variables":[],"root":{"kind":"branch","children":[]}}""");
+        var result = LoadJson("""{"schemaVersion":3,"acrId":"bard","variables":[],"root":{"kind":"branch","children":[]}}""");
 
         Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, result.Outcome);
         Assert.Contains("Unknown node kind", result.Diagnostic);
@@ -274,10 +274,10 @@ public sealed class EncounterTimelineLoaderTests
     // 而是 ArgumentException / KeyNotFoundException / InvalidOperationException。这些必须在加载层
     // 被收成 InvalidJson，否则会从 RunFrame 一路炸到框架线程——"文件写坏"不该拖垮职业循环。
     [Theory]
-    [InlineData("{\"schemaVersion\":2,\"acrId\":\"bard\",\"root\":{\"kind\":\"parallel\",\"mode\":\"Bogus\",\"children\":[{\"kind\":\"action\",\"actions\":[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]}]}}")]
-    [InlineData("{\"schemaVersion\":2,\"acrId\":\"bard\",\"root\":{\"kind\":\"loop\",\"children\":[{\"kind\":\"action\",\"actions\":[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]}]}}")]
-    [InlineData("{\"schemaVersion\":2,\"acrId\":\"bard\",\"root\":{\"kind\":\"delay\",\"durationMs\":\"soon\"}}")]
-    [InlineData("{\"schemaVersion\":2,\"acrId\":\"bard\",\"root\":{\"kind\":\"wait\",\"condition\":{\"kind\":\"encounter\",\"fact\":\"Nope\",\"op\":\"Equal\",\"value\":1}}}")]
+    [InlineData("{\"schemaVersion\":3,\"acrId\":\"bard\",\"root\":{\"kind\":\"parallel\",\"mode\":\"Bogus\",\"children\":[{\"kind\":\"action\",\"actions\":[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]}]}}")]
+    [InlineData("{\"schemaVersion\":3,\"acrId\":\"bard\",\"root\":{\"kind\":\"loop\",\"children\":[{\"kind\":\"action\",\"actions\":[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]}]}}")]
+    [InlineData("{\"schemaVersion\":3,\"acrId\":\"bard\",\"root\":{\"kind\":\"delay\",\"durationMs\":\"soon\"}}")]
+    [InlineData("{\"schemaVersion\":3,\"acrId\":\"bard\",\"root\":{\"kind\":\"wait\",\"condition\":{\"kind\":\"encounter\",\"fact\":\"Nope\",\"op\":\"Equal\",\"value\":1}}}")]
     public void RejectsStructurallyMalformedFieldsAsInvalidJson(string json)
     {
         Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, LoadJson(json).Outcome);
@@ -299,7 +299,7 @@ public sealed class EncounterTimelineLoaderTests
     [Fact]
     public void AcceptsScheduleOnlyDocument()
     {
-        var result = LoadJson("""{"schemaVersion":2,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
+        var result = LoadJson("""{"schemaVersion":3,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
 
         Assert.Equal(EncounterTimelineLoadOutcome.Loaded, result.Outcome);
         Assert.NotNull(result.Publication);
@@ -330,7 +330,7 @@ public sealed class EncounterTimelineLoaderTests
     private static string TriggerJson(string actions, string? condition = null, string acrId = "bard", string variables = "[]")
     {
         var wait = condition is null ? string.Empty : "{\"kind\":\"wait\",\"condition\":" + condition + "},";
-        return "{\"schemaVersion\":2,\"acrId\":\"" + acrId + "\",\"variables\":" + variables
+        return "{\"schemaVersion\":3,\"acrId\":\"" + acrId + "\",\"variables\":" + variables
             + ",\"root\":{\"kind\":\"sequence\",\"children\":[" + wait
             + "{\"kind\":\"action\",\"actions\":" + actions + "}]}}";
     }

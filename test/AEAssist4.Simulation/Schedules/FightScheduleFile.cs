@@ -16,8 +16,9 @@ namespace AEAssist4.Simulation;
 /// * `schedule.segments` 可空数组（= 全程可打），每段 `startMs ≥ 0`、`endMs > startMs`、
 ///   `window` 是 `untargetable|invulnerable|action-locked|player-dead` 的 `+` 组合；
 ///   升序/不重叠/`lengthMs ≥` 最后一段由 `TimelineScheduleReader` 与 `FightSchedule` 复核；
-/// * `schedule.dotBlacklist` / `schedule.targets` / `schedule.burstWindows` 可选，校验规则见
+/// * `schedule.dotBlacklist` / `schedule.targets` 可选，校验规则见
 ///   `TimelineScheduleReader`；最多两个同时存活的 `focus` 目标；
+///   爆发时段**不在**这里（schema 3 起：它是角色行为），住在同目录 `responses/&lt;id&gt;.json`；
 /// * `evidence` 必填且至少一条：没有标定证据的轴不配进这个目录（demo 场留在代码里）；
 ///   `kind` ∈ <see cref="EvidenceKinds"/>（比 profile 多一个 `fflogs`：日志标定是本格式的主证据源）；
 /// * `unresolved` 必填（可以为空）：形状与语义同机制 profile 的未确认项——不阻断使用
@@ -26,7 +27,13 @@ namespace AEAssist4.Simulation;
 public sealed class FightScheduleFile
 {
     /// <summary>本构建读写的 schema 版本。</summary>
-    public const int CurrentSchemaVersion = 2;
+    /// <remarks>
+    /// schema 3 把 `burstWindows` 摘出副本轴——"什么时候开爆发"是角色行为，不是 Boss 与怪物的事实。
+    /// 它现在住在应对轴 `acr/config/responses/&lt;fight-id&gt;.json`（契约见 `bard-response-v1`），
+    /// 由 <see cref="Load"/> 读同目录 `responses/` 里的那一份贴回快照：
+    /// 文件分两档，内存里仍是一份完整时间轴。
+    /// </remarks>
+    public const int CurrentSchemaVersion = 3;
 
     /// <summary>合法的证据类别（`fflogs` = 日志标定，其余与机制 profile 同一套词汇）。</summary>
     public static readonly IReadOnlySet<string> EvidenceKinds =
@@ -92,15 +99,34 @@ public sealed class FightScheduleFile
     /// </summary>
     public FightPhaseGraph? Phases { get; }
 
-    /// <summary>从磁盘读一份轴文件；任何格式问题都抛，不返回半份。</summary>
+    /// <summary>
+    /// 从磁盘读一份轴文件。同目录 `responses/&lt;id&gt;.json` 存在就一并贴回爆发时段：
+    /// 副本轴文件只描述 Boss 与怪物，爆发时段来自应对轴，两档一起才是一份完整时间轴。
+    /// </summary>
     public static FightScheduleFile Load(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return Parse(File.ReadAllText(path), path);
+        var responsePath = ResponsePath(path);
+        var responseJson = File.Exists(responsePath) ? File.ReadAllText(responsePath) : null;
+        return Parse(File.ReadAllText(path), path, responseJson, responsePath);
+    }
+
+    /// <summary>轴文件旁的应对轴路径：`&lt;dir&gt;/responses/&lt;id&gt;.json`（`id` = 文件名去 `.json`）。</summary>
+    /// <param name="axisPath">副本轴文件路径。</param>
+    public static string ResponsePath(string axisPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(axisPath);
+        var id = Path.GetFileNameWithoutExtension(axisPath);
+        var directory = Path.GetDirectoryName(Path.GetFullPath(axisPath)) ?? ".";
+        return Path.Combine(directory, "responses", id + ".json");
     }
 
     /// <summary>从 JSON 文本解析；`origin` 只出现在错误信息里（测试用内存文本）。</summary>
-    public static FightScheduleFile Parse(string json, string origin = "<inline>")
+    /// <param name="json">副本轴 JSON 全文（schema 3，不含 `burstWindows`）。</param>
+    /// <param name="origin">错误信息里的来源。</param>
+    /// <param name="responseJson">应对轴 JSON 全文；null = 这份轴没有应对轴，爆发时段为空。</param>
+    /// <param name="responseOrigin">应对轴在错误信息里的来源。</param>
+    public static FightScheduleFile Parse(string json, string origin = "<inline>", string? responseJson = null, string? responseOrigin = null)
     {
         ArgumentNullException.ThrowIfNull(json);
 
@@ -139,6 +165,9 @@ public sealed class FightScheduleFile
             try
             {
                 timeline = TimelineScheduleReader.Read(RequiredProperty(root, "schedule", origin), origin);
+                // 爆发时段不在副本轴里：由应对轴贴回（`BardResponseHash` 已核对是同一张轴）。
+                if (responseJson is not null)
+                    timeline = TimelineResponseWindows.Bind(timeline, responseJson, responseOrigin ?? origin);
             }
             catch (FormatException exception)
             {

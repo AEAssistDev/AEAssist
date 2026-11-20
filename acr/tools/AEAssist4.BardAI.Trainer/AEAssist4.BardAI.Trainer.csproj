@@ -39,6 +39,11 @@
       <Link>host-fixtures\Schedules\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- 应对轴与副本轴同一套：窗口住在 responses/ 下，加载方按 `<id>.json` 找它。 -->
+    <Content Include="$(HostFixturesDir)Schedules\responses\*.json">
+      <Link>host-fixtures\Schedules\responses\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
   <!-- 训练器把战斗世界与生产调度器当普通库用，不初始化 Core/DI；但要用到 Core 里

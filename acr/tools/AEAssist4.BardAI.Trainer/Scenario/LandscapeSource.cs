@@ -58,10 +58,24 @@ internal sealed record LandscapeSource(string Name, FightSchedule? Schedule, str
         // 直接交给 `JsonDocument.Parse` 会把首个 `{` 判成非法字节。
         if (json.Length > 0 && json[0] == '\uFEFF')
             json = json[1..];
-        var file = FightScheduleFile.Parse(json, path);
+        var file = FightScheduleFile.Parse(json, path, ReadResponseOrNull(path), FightScheduleFile.ResponsePath(path));
         if (expectedId is not null && !string.Equals(file.Id, expectedId, StringComparison.Ordinal))
             throw new InvalidDataException($"fight schedule {path} declares id '{file.Id}', not '{expectedId}'.");
         return new LandscapeSource(file.Id, file.Schedule, path, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+    }
+
+    /// <summary>
+    /// 读轴文件旁的应对轴全文（`Schedules/responses/&lt;id&gt;.json` 或 `acr/config/responses/&lt;id&gt;.json`）；
+    /// 没有就返回 null。副本轴 schema 3 不带爆发时段，窗口全部来自这里。
+    /// </summary>
+    private static string? ReadResponseOrNull(string axisPath)
+    {
+        var sibling = FightScheduleFile.ResponsePath(axisPath);
+        if (File.Exists(sibling))
+            return File.ReadAllText(sibling);
+
+        var shared = RepositoryPath.Resolve(Path.Combine("acr", "config", "responses", Path.GetFileName(sibling)));
+        return File.Exists(shared) ? File.ReadAllText(shared) : null;
     }
 
     /// <summary>集名 → boss id；没有映射就抛，不猜。</summary>
