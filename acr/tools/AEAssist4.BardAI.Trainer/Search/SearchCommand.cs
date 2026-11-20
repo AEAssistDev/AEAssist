@@ -40,6 +40,9 @@ internal static class SearchCommand
     /// <summary>冠军默认落点（`PolicySnapshot` 格式，可直接喂给 `eval scenario --paired`）。</summary>
     public const string DefaultChampionPath = "artifacts/search/champion.json";
 
+    /// <summary>一轮自对弈默认挑几个联赛成员当对手。</summary>
+    public const int PfspOpponents = 3;
+
     /// <summary>入口。</summary>
     /// <param name="args">完整命令行（`search run …`）。</param>
     public static int Run(string[] args)
@@ -76,6 +79,33 @@ internal static class SearchCommand
             + $"knobs={space.Knobs.Count} maxRounds={space.MaxRounds} fit={request.FitSet} select={request.SelectSet} "
             + $"copies={request.Copies} budget={request.Budget} threads={request.Threads}"));
         Console.WriteLine($"search start {start.Describe()}");
+
+        // 联赛名册与 PFSP 预览：R3 之前还没有对阵账，胜率一律缺省 0.5、权重均匀；
+        // 先把"下一轮会拿谁当对手"打出来，避免真正开打时才发现抽签口径不对。
+        if (request.LeaguePath is { } leagueDirectory)
+        {
+            var members = LeagueStore.LoadAll(leagueDirectory);
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"search league path={RepositoryPath.Display(RepositoryPath.Resolve(leagueDirectory))} members={members.Count}"));
+
+            if (members.Count > 0)
+            {
+                var rates = new Dictionary<string, double>(StringComparer.Ordinal);
+                var marginal = PfspSampler.Weights(members, rates);
+                var weightOf = new Dictionary<string, double>(StringComparer.Ordinal);
+                for (var i = 0; i < members.Count; i++)
+                    weightOf[members[i].Fingerprint] = marginal[i];
+
+                var picks = PfspSampler.Pick(members, rates, PfspOpponents, new Random(PfspSampler.SeedFor(request.Tag, 1)));
+                foreach (var pick in picks)
+                {
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"search pfsp round=1 opponent={pick.Fingerprint} weight={weightOf[pick.Fingerprint]:0.####}"));
+                }
+            }
+        }
 
         var dataRoot = RepositoryPath.Resolve(ScenarioConstants.DataRoot);
 
@@ -116,7 +146,7 @@ internal static class SearchCommand
         // 读数在这里重算而不是从 trial 里捡——trial 记的是"那一项改动"，联赛要的是"整代冠军"。
         LeagueSnapshot? league = null;
         string? leagueFile = null;
-        if (request.LeaguePath is { } leagueDirectory)
+        if (request.LeaguePath is { } leagueOut)
         {
             var fitReading = PairedEvaluator.Evaluate(
                 dataRoot, request.FitSet, request.Copies, request.Landscape,
@@ -131,7 +161,7 @@ internal static class SearchCommand
                 outcome.Champion,
                 outcome.ChampionPoint,
                 [fitReading, selectReading]);
-            leagueFile = LeagueStore.Append(leagueDirectory, league);
+            leagueFile = LeagueStore.Append(leagueOut, league);
         }
 
         WriteLog(request, space, start, outcome, verify, regret, league);

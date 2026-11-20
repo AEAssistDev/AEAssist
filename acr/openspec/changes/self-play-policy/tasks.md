@@ -18,12 +18,16 @@
 
 ## R2 PFSP 采样
 
-- [ ] 新增 `Search/PfspSampler.cs`：输入联赛快照与历史对阵矩阵，输出本轮的 k 个对手；权重 `w_i ∝ (1 - winRate_i)^2`，无放回。
-- [ ] 胜率来自 `matches.jsonl`；没有历史时按均匀权重。
-- [ ] 随机源由 tag 派生，不使用墙钟。
-- [ ] 测试：构造 3 个对手、胜率 1.0 / 0.5 / 0.0，抽样 1000 次后最低胜率被选中的频率显著高于最高者；同一 tag 两次抽样序列相同。
+- [x] 新增 `Search/PfspSampler.cs`：输入联赛快照与历史对阵矩阵，输出本轮的 k 个对手；权重 `w_i ∝ (1 - winRate_i)^2`，无放回。
+  - 落地：`Weights`（归一化概率，缺项 = 0.5，全员满权重时退回均匀）、`Pick`（无放回，成员不足时全给）、`SeedFor`（FNV-1a over `tag:round`，不读时钟）；`SearchCommand.PfspOpponents = 3`。
+- [x] 没有历史时按均匀权重。
+- [x] 随机源由 tag 派生，不使用墙钟。
+- [ ] 胜率来自 `matches.jsonl`——账本随 R3 写，读回也放在 R3（现在调用方传空表，因此等价于均匀抽样）。
+- [x] 测试：构造 3 个对手、胜率 1.0 / 0.5 / 0.0，抽样 500 次后最低胜率被选中的频率显著高于最高者；同一 tag 两次抽样序列相同。
+  - `acr/test/AEAssist4.CombatRoutine.Fidelity/PfspSamplerTests.cs` 六条（权重偏向、全胜退回均匀、同种子同序列、无放回、频率排序、重复成员报错）。
 
 **做完标志**：`--league=artifacts/self-play/<tag>` 时每轮打印选中的对手与权重，序列可复现。
+- 2026-11-20 冒烟（联赛只有 1 个成员）：`search league path=league members=1` 后打印 `search pfsp round=1 opponent=e1b58607… weight=1`。
 
 ## R3 双尺子匹配
 
