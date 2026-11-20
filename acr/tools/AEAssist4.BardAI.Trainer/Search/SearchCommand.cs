@@ -24,6 +24,9 @@ namespace AEAssist4.BardAI.Trainer.Search;
 ///            [--verify=reference-102]                      # 事后核对：一条循环没读过的轴，只报告不回灌
 ///            [--league=artifacts/self-play/default/league] # 把冠军连同相对起点的读数入册（只增不改）
 ///            [--tag=default]                               # 联赛批次标签
+///            [--self-play=on|off]                          # off（缺省）= 现搜索行为逐位不变
+///            [--self-play-matches=3]                       # 自对弈这一轮最多打几场（预算按场计）
+///            [--hard-set=artifacts/self-play/default/hard-set.json]  # 给了才跑 G4
 ///            [--copies=20] [--landscape=auto] [--constraint-profile=all]
 ///            [--threads=8] [--budget=200] [--max-rounds=3]
 ///            [--log=artifacts/search/champion-log.jsonl] [--champion-out=artifacts/search/champion.json]
@@ -134,6 +137,59 @@ internal static class SearchCommand
             line => Console.WriteLine(line),
             regret?.Priority);
 
+        // 自对弈轮（R6）：只有显式 `--self-play=on` 才跑。off 时下面一个字节都不多写，
+        // 这是 A5「off 与现搜索逐位相同」的落点。
+        SelfPlayRoundResult? selfPlay = null;
+        if (request.SelfPlay)
+        {
+            if (request.LeaguePath is not { } leagueForSelfPlay)
+                throw new ArgumentException("--self-play=on needs --league=<dir>: the opponents are its members.");
+
+            var members = LeagueStore.LoadAll(leagueForSelfPlay);
+            var hardSet = request.HardSetPath is { } hardSetPath ? HardSetStore.Load(hardSetPath) : null;
+            selfPlay = SelfPlayRound.Run(
+                dataRoot,
+                new SelfPlayOptions(
+                    Path.Combine("artifacts", "self-play", request.Tag),
+                    request.SelfPlayMatches,
+                    request.HardSetPath,
+                    null),
+                request.GeneratedOn,
+                request.Tag,
+                outcome.Champion,
+                start,
+                members,
+                hardSet,
+                outcome.Trials,
+                request.SelectSet,
+                request.Copies,
+                request.Landscape,
+                request.Profile,
+                request.Threads);
+
+            if (!selfPlay.Promoted)
+                outcome = outcome with { Champion = start };
+
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"search self-play opponents={selfPlay.Opponents.Count} promoted={(selfPlay.Promoted ? "yes" : "no")} "
+                + $"matches={selfPlay.Matches.Count}"));
+            Console.WriteLine($"search self-play verdict {selfPlay.Reason}");
+            foreach (var match in selfPlay.Matches)
+            {
+                Console.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"search self-play match opponent={match.Opponent[..Math.Min(12, match.Opponent.Length)]} "
+                    + $"g1={(match.Potency.Passed ? "pass" : "fail")} g2={(match.Damage.Passed ? "pass" : "fail")} "
+                    + $"g3={(match.Principles.Passed ? "pass" : "fail")} "
+                    + $"g4={(match.HardSet is null ? "-" : match.HardSet.Passed ? "pass" : "fail")} "
+                    + $"verdict={(match.Accepted ? "accept" : "reject")}"));
+            }
+
+            Console.WriteLine($"search self-play ledger={selfPlay.LedgerPath}");
+            Console.WriteLine($"search self-play report={selfPlay.ReportPath}");
+        }
+
         // 可选的**事后**核对：用一条循环从未看过的轴读一次冠军对起点的差。
         // 它只报告、不回灌——看见了负值也不许回去改空间，那等于把这条轴也烧成训练集。
         var verify = request.VerifySet is { } verifySet
@@ -167,7 +223,19 @@ internal static class SearchCommand
                 outcome.Champion,
                 outcome.ChampionPoint,
                 [fitReading, selectReading]);
-            leagueFile = LeagueStore.Append(leagueOut, league);
+
+            // 同一个指纹可能早就是成员了（搜索没进项、冠军=起点）。这时不重写：
+            // 联赛只增不改，而"读数"会随尺子版本变化（例如 R3 加了 ΔDamage 中位），
+            // 让同一成员因读数演进被拒会把正常重跑卡死。
+            var members = LeagueStore.LoadAll(leagueOut);
+            if (members.Any(member => string.Equals(member.Fingerprint, league.Fingerprint, StringComparison.Ordinal)))
+            {
+                leagueFile = Path.Combine(leagueOut, LeagueStore.FileNameFor(league.Fingerprint));
+            }
+            else
+            {
+                leagueFile = LeagueStore.Append(leagueOut, league);
+            }
         }
 
         WriteLog(request, space, start, outcome, verify, regret, league);
@@ -344,7 +412,10 @@ internal static class SearchCommand
         bool Verbose,
         string? RegretPath = null,
         string? LeaguePath = null,
-        string Tag = "default")
+        string Tag = "default",
+        bool SelfPlay = false,
+        string? HardSetPath = null,
+        int SelfPlayMatches = PfspOpponents)
     {
         /// <summary>解析；未知开关一律报错（踩过"静默忽略 `--json=`"的坑）。</summary>
         public static Request Parse(string[] args)
@@ -366,6 +437,9 @@ internal static class SearchCommand
             var budget = 200;
             var logPath = DefaultLogPath;
             var verbose = false;
+            var selfPlay = false;
+            string? hardSet = null;
+            var selfPlayMatches = PfspOpponents;
 
             foreach (var arg in args)
             {
@@ -404,6 +478,19 @@ internal static class SearchCommand
                     budget = ParseInt(budgetValue, "--budget");
                 else if (TryValue(arg, "--log", out var logValue))
                     logPath = logValue;
+                else if (TryValue(arg, "--self-play", out var selfPlayValue))
+                {
+                    selfPlay = selfPlayValue switch
+                    {
+                        "on" => true,
+                        "off" => false,
+                        _ => throw new ArgumentException($"--self-play expects on|off (got '{selfPlayValue}')."),
+                    };
+                }
+                else if (TryValue(arg, "--hard-set", out var hardSetValue))
+                    hardSet = hardSetValue;
+                else if (TryValue(arg, "--self-play-matches", out var matchesValue))
+                    selfPlayMatches = ParseInt(matchesValue, "--self-play-matches");
                 else if (string.Equals(arg, "--verbose", StringComparison.Ordinal))
                     verbose = true;
                 else
@@ -420,6 +507,8 @@ internal static class SearchCommand
                 throw new ArgumentException("--threads must be at least 1.");
             if (budget < 1)
                 throw new ArgumentException("--budget must be at least 1.");
+            if (selfPlayMatches < 1)
+                throw new ArgumentException("--self-play-matches must be at least 1.");
             GuardSet(fit, "--fit");
             GuardSet(select, "--select");
             if (verify is not null)
@@ -435,7 +524,7 @@ internal static class SearchCommand
 
             return new Request(
                 space, generatedOn, champion, fit, select, copies, landscape, profile, threads, budget,
-                logPath, championOut, verify, verbose, regret, league, tag);
+                logPath, championOut, verify, verbose, regret, league, tag, selfPlay, hardSet, selfPlayMatches);
         }
 
         /// <summary>

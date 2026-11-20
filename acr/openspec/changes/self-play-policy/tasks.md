@@ -77,11 +77,18 @@
 
 ## R6 预算、报告与开关
 
-- [ ] `search run --self-play=on|off`：off 时行为与现搜索逐位相同（A5）。
-- [ ] `report.md`：联赛曲线（每代冠军的 R 与原则账）、接受项机制一句话、困难样本清单。
-- [ ] 预算按「匹配次数」计，停止条件与 `ChampionLoop.Converged` 同义。
+- [x] `search run --self-play=on|off`：off 时行为与现搜索逐位相同（A5）。
+  - 落地：缺省 `off`，新增代码全部包在 `if (request.SelfPlay)` 里；`on` 在 `ChampionLoop` 之后跑一轮 `SelfPlayRound.Run`（PFSP 抽对手 → 逐场 `SelfPlayJudge`），**全部场次接受**才提升，否则回退到起点（`outcome with { Champion = start }`）。`on` 需要 `--league=<dir>`（对手即成员），缺了直接报错。
+- [x] `report.md`：联赛曲线（每代冠军的 R 与原则账）、接受项机制一句话、困难样本清单。
+  - 落地：`SelfPlayReport.Write` 五段——起点/候选/判决、联赛表（逐成员逐集的 ΔR / ΔPotency / ΔDamage）、这一代接受项（`knob=value` + fit/select 中位）、逐场四门表、困难样本（hard set 与逐点 ΔPotency）。同输入两次写出逐字相同；路径统一正斜杠。
+- [x] 预算按「匹配次数」计，停止条件与 `ChampionLoop.Converged` 同义。
+  - 落地：`--self-play-matches=<n>`（缺省 `PfspOpponents`=3）决定这一轮最多打几场，场数即自对弈预算；搜索循环自己的 trial 预算 `--budget` 不变。理由是两级预算单位不同（trial 是坐标下降的评估次数，match 是配对判决），换算成同一口径只能靠估，反而失真。停止条件仍是 loop 的 `Converged`；自对弈只在循环结束后跑一轮，不参与坐标下降。
 
 **做完标志**：`--self-play=off` 的三轴与接入前逐位相同；`on` 的报告可读。
+- 2026-11-20 冒烟（`--self-play=on --self-play-matches=1`，联赛只有起点一个成员）：`promoted=no`、`g1 pass g2 fail g3 pass g4 -`、`verdict reject`，账本两行（两轮）`round=1/2`，报告五段齐全。
+- 账本细节：`matches.jsonl` 一行一场，含四门结果与 detail、`accepted`、`decisionChanges`；PFSP 胜率 = 成员赢（候选被拒）的比例。
+- 联赛幂等口径：冠军指纹已经是成员时 `search run` 跳过入库（只打印现有文件名）。同一指纹的读数会随尺子版本演进（R3 加了 `ΔDamage` 中位），若仍按"同指纹不同内容报错"处理，正常重跑会被卡死；`LeagueStore.Append` 自身的严格性保持不变。
+- 新增测试 `acr/test/AEAssist4.CombatRoutine.Fidelity/MatchLedgerTests.cs` 三条（账本往返 + 胜率、坏行报错带行号、报告同输入逐字相同且带判决语）。
 
 ## R7 验收
 
