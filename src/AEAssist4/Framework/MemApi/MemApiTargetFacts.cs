@@ -21,7 +21,7 @@ internal sealed class MemApiTargetFacts : ITargetFacts
 
     public unsafe bool CanUseActionOn(IGameObject? target, uint actionId)
     {
-        if (target == null) return false;
+        if (target is null || target.Address == 0) return false;
         return ActionManager.CanUseActionOnTarget(actionId, (GameObject*)target.Address);
     }
 

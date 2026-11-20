@@ -84,105 +84,97 @@ internal sealed class MachinistPolicy
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context)
     {
         if (frame.ExecutionWindow.PrePullOpenMs is > 0
-            || !frame.ExecutionWindow.CanSubmitGcd || !TryReadAttackContext(frame, out var level))
+            || !frame.ExecutionWindow.CanSubmitGcd || !TryReadAttackContext(frame, out var attack))
             return ResolverResult.NoDecision;
 
-        var aoeHits = AoeHits(frame, context);
+        var enemies = frame.Entities.Span;
+        var coverage = MeasureCurrentCone(frame, context, attack, enemies);
+        return SelectGcd(frame, attack, coverage, enemies) is { } action
+            ? IntentBuild.Gcd(action.Key) : ResolverResult.NoDecision;
+    }
+
+    // 自动选敌传入宿主已经过滤的候选和覆盖结果，使用下一拍的复唱预测。
+    public ActionCatalogEntry? PreviewGcd(ICombatFrame frame, in EntitySnapshot target,
+        byte level, in MachinistConeCoverage coverage, ReadOnlySpan<EntitySnapshot> enemies)
+    {
+        if (!InWeaponRange(frame, target))
+            return null;
+        return SelectGcd(frame, new(target, level, null), coverage, enemies,
+            Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0));
+    }
+
+    private ActionCatalogEntry? SelectGcd(ICombatFrame frame, in AttackContext attack,
+        in MachinistConeCoverage coverage, ReadOnlySpan<EntitySnapshot> enemies, long? forecastMs = null)
+    {
         if (frame.JobGauge?.Machinist is { IsOverheated: true }
-            && aoeHits >= MachinistJobFacts.AoeMinimumTargets && Ready(frame, MachinistActions.Crossbow)
-            && (!Ready(frame, MachinistActions.HeatShot) || MachinistAoe.PreferCrossbow(frame, level, aoeHits)))
-            return IntentBuild.Gcd(MachinistActions.Crossbow.Key);
+            && PickOverheatGcd(frame, attack, coverage, enemies, forecastMs) is { } heatGcd)
+            return heatGcd;
 
-        // 有热冲击或烈焰弹时优先打完过热；未解锁时继续普通战技。
-        if (frame.JobGauge?.Machinist is { IsOverheated: true } && Ready(frame, MachinistActions.HeatShot))
-            return IntentBuild.Gcd(MachinistActions.HeatShot.Key);
-
-        var anchorReady = Ready(frame, MachinistActions.Anchor);
-        var nextGcdMs = frame.ExecutionWindow.GcdRemainingMs ?? 0;
-        var filler = Filler(frame, nextGcdMs);
-        var refreshCombo = aoeHits < MachinistJobFacts.AoeMinimumTargets
-            && !HasSelfStatus(frame, MachinistJobFacts.Reassembled)
-            && ComboExpiresBy(frame, nextGcdMs + NormalGcdMs(frame));
+        var nextGcdMs = forecastMs ?? frame.ExecutionWindow.GcdRemainingMs ?? 0;
+        var filler = Filler(frame, nextGcdMs, attack.NativeTarget);
+        var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled, forecastMs ?? 0);
+        var remainingMs = FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.FullMetalMachinist) ?? 0;
+        var fullMetal = remainingMs > (forecastMs ?? 0)
+            && ReadyForGcd(frame, MachinistActions.FullMetal, attack.NativeTarget, forecastMs);
         // 全金属预备允许先开空气锚／飞锯的复唱，满层钻头也先消耗；最后一层留作野火第六发。
-        if (Ready(frame, MachinistActions.FullMetal)
-            && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.FullMetalMachinist) is { } remainingMs
-            && remainingMs > 0)
-        {
-            if (aoeHits >= MachinistJobFacts.AoeMinimumTargets || !CanDeferFullMetal(frame.ExecutionWindow, remainingMs))
-                return IntentBuild.Gcd(MachinistActions.FullMetal.Key);
-            if (refreshCombo && Ready(frame, filler))
-                return IntentBuild.Gcd(filler.Key);
-            if (PickTool(frame, level, anchorReady, aoeHits) is { } burstTool
-                && (burstTool != MachinistActions.Drill || HasSelfStatus(frame, MachinistJobFacts.Reassembled)
-                    || FrameQuery.Action(frame, MachinistActions.Drill.Key)?.CurrentCharges >= 2))
-                return IntentBuild.Gcd(burstTool.Key);
-            return IntentBuild.Gcd(MachinistActions.FullMetal.Key);
-        }
+        if (fullMetal && (coverage.IsPack || !CanDeferFullMetal(frame.ExecutionWindow, remainingMs, nextGcdMs)))
+            return MachinistActions.FullMetal;
 
-        if (refreshCombo && Ready(frame, filler))
-            return IntentBuild.Gcd(filler.Key);
+        var fillerReady = ReadyForGcd(frame, filler, attack.NativeTarget, forecastMs);
+        if (!coverage.IsPack && !reassembled && ComboExpiresBy(frame, nextGcdMs + NormalGcdMs(frame)) && fillerReady)
+            return filler;
 
-        if (PickTool(frame, level, anchorReady, aoeHits) is { } tool)
-            return IntentBuild.Gcd(tool.Key);
+        var tool = PickTool(frame, attack, coverage, forecastMs, reassembled);
+        if (fullMetal && (tool is null || (tool == MachinistActions.Drill && !reassembled
+            && FrameQuery.Action(frame, MachinistActions.Drill.Key)?.CurrentCharges is not >= 2)))
+            return MachinistActions.FullMetal;
+        if (tool is not null)
+            return tool;
 
-        if (aoeHits >= MachinistJobFacts.AoeMinimumTargets && Ready(frame, MachinistActions.Spread))
-            return IntentBuild.Gcd(MachinistActions.Spread.Key);
+        if (coverage.IsPack && ReadyForGcd(frame, MachinistActions.Spread, attack.NativeTarget, forecastMs))
+            return MachinistActions.Spread;
 
-        return Ready(frame, filler) ? IntentBuild.Gcd(filler.Key) : ResolverResult.NoDecision;
+        return fillerReady ? filler : null;
+    }
+
+    private static ActionCatalogEntry? PickOverheatGcd(ICombatFrame frame, in AttackContext attack,
+        in MachinistConeCoverage coverage, ReadOnlySpan<EntitySnapshot> enemies, long? forecastMs)
+    {
+        // 开超荷前过热弹还不能按，这时只检查解锁、动作替换、目标和到下一拍的复唱。
+        var heatReady = ReadyForGcd(frame, MachinistActions.HeatShot, attack.NativeTarget, forecastMs);
+        if (coverage.IsPack
+            && ReadyForGcd(frame, MachinistActions.Crossbow, attack.NativeTarget, forecastMs)
+            && (!heatReady || MachinistAoe.PreferCrossbow(frame, attack.Target, enemies, attack.Level, coverage.Hits, attack.NativeTarget)))
+            return MachinistActions.Crossbow;
+        return heatReady ? MachinistActions.HeatShot : null;
     }
 
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context)
     {
         var window = frame.ExecutionWindow;
-        if (window.PrePullOpenMs is > 0
-            || !window.CanSubmitOgcd || window.RemainingWeaveCapacity < 1 || !TryReadAttackContext(frame, out var level))
+        if (window.PrePullOpenMs is > 0 || !TryReadAttackContext(frame, out var attack))
             return ResolverResult.NoDecision;
 
         var burst = context.ReadBool(MachinistSettings.Burst);
-        var aoeHits = AoeHits(frame, context);
+        var nativeTarget = attack.NativeTarget;
         var gauge = frame.JobGauge?.Machinist;
         var overheated = gauge is { IsOverheated: true };
         var freeHeat = HasSelfStatus(frame, MachinistJobFacts.Hypercharged);
         var fullMetal = HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist);
         var canHeat = gauge is { IsOverheated: false } heat && (freeHeat || heat.Heat >= MachinistJobFacts.HeatCost)
             && Ready(frame, MachinistActions.Hypercharge);
-        var target = frame.CurrentTarget.ObjectId!.Value;
+        var target = attack.Target.ObjectId;
         var wildfireUp = (_wildfireTarget == target && _wildfireUntilMs > frame.Header.SampledAtMs)
             || FrameQuery.OwnedStatusRemaining(frame, target, MachinistJobFacts.WildfireStatus) > 0;
         var wildfire = FrameQuery.Action(frame, MachinistActions.Wildfire.Key);
-        var wildfireReady = burst && Ready(wildfire, MachinistActions.Wildfire);
+        var wildfireReady = burst && Ready(wildfire, MachinistActions.Wildfire, nativeTarget);
         var wildfireSoon = wildfire is { Availability: Availability.Available, IsUnlocked: true,
-            ResolvedId: MachinistJobFacts.Wildfire, CooldownRemainingMs: > 0 and <= WildfireHeatReserveMs };
+            ResolvedId: MachinistJobFacts.Wildfire, CooldownRemainingMs: > 0 and <= WildfireHeatReserveMs }
+            && AcceptsTarget(wildfire, nativeTarget);
         // 野火快转好时，付费超荷若会花掉下轮需要的 50 热量，就把它留给野火。
         var reserveHeat = burst && !freeHeat && gauge is { Heat: < 2 * MachinistJobFacts.HeatCost }
             && wildfireSoon;
         var poolForWildfire = burst && !overheated && !wildfireUp && !freeHeat && !fullMetal && wildfireSoon;
-        var nextGcdMs = window.GcdRemainingMs ?? MachinistJobFacts.BaseGcdMs;
-        var hasToolNext = aoeHits >= MachinistJobFacts.AoeMinimumTargets
-            ? PickAoeTool(frame, level, aoeHits, nextGcdMs) is not null
-            : ToolReadyBy(frame, nextGcdMs);
-        // 五发短 GCD 会占满 7.5 秒；从下一发战技开始计算，不能只看当前插槽前的工具状态。
-        var heatDeadlineMs = nextGcdMs + HeatSequenceMs
-            + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
-        var hasToolDuringHeat = Unlocked(frame, MachinistActions.HeatShot)
-            && (aoeHits >= MachinistJobFacts.AoeMinimumTargets
-                ? PickAoeTool(frame, level, aoeHits, heatDeadlineMs) is not null
-                : ToolReadyBy(frame, heatDeadlineMs));
-        // 野火可把一层钻头留作第六发，但不能把空气锚、飞锯和掘地预备压到过热之后。
-        var hasFixedToolDuringHeat = ReadyBy(frame, MachinistActions.Anchor, heatDeadlineMs)
-                && (aoeHits < MachinistJobFacts.AoeMinimumTargets
-                    || FrameQuery.Action(frame, MachinistActions.Anchor.Key)?.ResolvedId == MachinistJobFacts.AirAnchor)
-            || ReadyBy(frame, MachinistActions.ChainSaw, heatDeadlineMs)
-            || HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady) && ReadyBy(frame, MachinistActions.Excavator, heatDeadlineMs);
-        var comboDuringHeat = aoeHits < MachinistJobFacts.AoeMinimumTargets && ComboExpiresBy(frame, heatDeadlineMs);
-        var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled);
-        var first = FrameQuery.Action(frame, MachinistActions.Gauss.Key);
-        var second = FrameQuery.Action(frame, MachinistActions.Ricochet.Key);
-        var usesHeatShot = Unlocked(frame, MachinistActions.HeatShot)
-            && (aoeHits < MachinistJobFacts.AoeMinimumTargets || !MachinistAoe.PreferCrossbow(frame, level, aoeHits));
-        var needsChargeDrain = usesHeatShot && (Ready(first, MachinistActions.Gauss) && first?.CurrentCharges > 1
-            || Ready(second, MachinistActions.Ricochet) && second?.CurrentCharges > 1);
-
         // 野火一经确认，下一格必须接超荷；不能让刚退场的人偶或其他能力技拆开这对插入。
         if (canHeat && wildfireUp)
             return Self(MachinistActions.Hypercharge);
@@ -191,36 +183,60 @@ internal sealed class MachinistPolicy
             return Self(MachinistActions.Barrel);
 
         // 先于野火召唤，给人偶进场时间；平稳段允许电能涨到 100，只有下一发会溢出时才提前花掉。
-        if (gauge is { IsRobotActive: false, Battery: >= MachinistJobFacts.RobotMinimumBattery } robot
-            && Ready(frame, MachinistActions.Robot)
-            && (robot.Battery == MachinistJobFacts.GaugeMax
-                || robot.Battery + NextBatteryGain(frame, nextGcdMs) > MachinistJobFacts.GaugeMax
-                || burst && (freeHeat || fullMetal || wildfireReady || wildfireUp)))
+        var battery = gauge?.Battery ?? 0;
+        var canSummon = gauge is { IsRobotActive: false }
+            && battery >= MachinistJobFacts.RobotMinimumBattery && Ready(frame, MachinistActions.Robot);
+        if (canSummon && (battery == MachinistJobFacts.GaugeMax
+            || burst && (freeHeat || fullMetal || wildfireReady || wildfireUp)))
             return Self(MachinistActions.Robot);
 
-        // 先给野火上状态，再开超荷。留足时间让五次烈焰弹和下一发战技命中同一个目标。
-        var pairsThisGcd = window.RemainingWeaveCapacity >= 2;
-        if (canHeat && wildfireReady && !wildfireUp && !fullMetal && !reassembled && !comboDuringHeat && !hasFixedToolDuringHeat
-            && (pairsThisGcd || window.SecondHalfOpen))
-            return IntentBuild.Ogcd(MachinistActions.Wildfire.Key);
-        if (canHeat && !wildfireReady && !reserveHeat && !fullMetal && !reassembled
-            && !hasToolNext && !hasToolDuringHeat && !comboDuringHeat && !needsChargeDrain)
-            return Self(MachinistActions.Hypercharge);
-
+        var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled);
         var reassemble = FrameQuery.Action(frame, MachinistActions.Reassemble.Key);
         var holdReassemble = poolForWildfire && reassemble is
             { CurrentCharges: 1, MaximumCharges: > 1, NextChargeRemainingMs: { } nextReassembleMs }
             && nextReassembleMs > wildfire?.CooldownRemainingMs;
-        if (burst && !overheated && !reassembled && Ready(reassemble, MachinistActions.Reassemble)
-            && frame.Header.SampledAtMs >= _countdownReassembleHoldUntilMs
-            && (aoeHits < MachinistJobFacts.AoeMinimumTargets || !fullMetal)
-            && !holdReassemble
-            && ReassembleTargetReady(frame, level, nextGcdMs, hasToolNext, aoeHits))
+        var canReassemble = burst && !overheated && !reassembled && Ready(reassemble, MachinistActions.Reassemble)
+            && frame.Header.SampledAtMs >= _countdownReassembleHoldUntilMs && !holdReassemble;
+        var canStartHeat = canHeat && !fullMetal && !reassembled;
+        var pairWithWildfire = canStartHeat && wildfireReady && !wildfireUp
+            && (window.RemainingWeaveCapacity >= 2 || window.SecondHalfOpen);
+        var standaloneHeat = canStartHeat && !wildfireReady && !reserveHeat;
+        var forecastNextGcd = canSummon || canReassemble || standaloneHeat;
+        var enemies = frame.Entities.Span;
+        var coverage = forecastNextGcd || pairWithWildfire
+            ? MeasureCurrentCone(frame, context, attack, enemies) : default;
+        var nextGcdMs = window.GcdRemainingMs ?? MachinistJobFacts.BaseGcdMs;
+        var nextGcd = forecastNextGcd ? SelectGcd(frame, attack, coverage, enemies, nextGcdMs) : null;
+        if (canSummon && battery + BatteryGain(nextGcd) > MachinistJobFacts.GaugeMax)
+            return Self(MachinistActions.Robot);
+
+        // 五发短 GCD 会占满 7.5 秒；从下一发战技开始计算，不能只看当前插槽前的工具状态。
+        var heatDeadlineMs = nextGcdMs + HeatSequenceMs
+            + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
+        var comboDuringHeat = !coverage.IsPack && ComboExpiresBy(frame, heatDeadlineMs);
+        // 野火可把一层钻头留作第六发，但不能把空气锚、飞锯和掘地预备压到过热之后。
+        if (pairWithWildfire && !comboDuringHeat && !FixedToolReadyBy(frame, nativeTarget, coverage.IsPack, heatDeadlineMs))
+            return IntentBuild.Ogcd(MachinistActions.Wildfire.Key);
+
+        var first = FrameQuery.Action(frame, MachinistActions.Gauss.Key);
+        var second = FrameQuery.Action(frame, MachinistActions.Ricochet.Key);
+        var firstReady = Ready(first, MachinistActions.Gauss, nativeTarget);
+        var secondReady = Ready(second, MachinistActions.Ricochet, nativeTarget);
+        if (standaloneHeat && !IsTool(nextGcd) && !comboDuringHeat)
+        {
+            var nextHeatGcd = PickOverheatGcd(frame, attack, coverage, enemies, nextGcdMs);
+            var needsChargeDrain = nextHeatGcd == MachinistActions.HeatShot
+                && (firstReady && first?.CurrentCharges > 1 || secondReady && second?.CurrentCharges > 1);
+            if (!needsChargeDrain && (nextHeatGcd is null || PickTool(frame, attack, coverage, heatDeadlineMs, reassembled: false) is null))
+                return Self(MachinistActions.Hypercharge);
+        }
+
+        if (canReassemble && (!coverage.IsPack || !fullMetal) && ReassembleTargetReady(frame, attack, coverage, nextGcd))
             return Self(MachinistActions.Reassemble);
 
         // 临近野火保留各一层能力技，超过一层仍照常花掉，给自然复唱和过热回转留位置。
-        var firstReady = Ready(first, MachinistActions.Gauss) && (!poolForWildfire || first?.CurrentCharges is not 1);
-        var secondReady = Ready(second, MachinistActions.Ricochet) && (!poolForWildfire || second?.CurrentCharges is not 1);
+        firstReady &= !poolForWildfire || first?.CurrentCharges is not 1;
+        secondReady &= !poolForWildfire || second?.CurrentCharges is not 1;
         if (firstReady && (!secondReady || CompareCharge(first!.Value, second!.Value) >= 0))
             return IntentBuild.Ogcd(MachinistActions.Gauss.Key);
         return secondReady ? IntentBuild.Ogcd(MachinistActions.Ricochet.Key) : ResolverResult.NoDecision;
@@ -235,7 +251,7 @@ internal sealed class MachinistPolicy
     }
 
     public bool CanPreparePull(ICombatFrame frame)
-        => TryReadAttackContext(frame, out _) && Unlocked(frame, MachinistActions.Reassemble)
+        => TryReadAttackContext(frame, out _)
             && frame.JobGauge?.Machinist is not { IsOverheated: true }
             && !HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist);
 
@@ -251,16 +267,16 @@ internal sealed class MachinistPolicy
         _comboUntilMs = 0;
     }
 
-    private ActionCatalogEntry Filler(ICombatFrame frame, long gcdRemainingMs)
+    private ActionCatalogEntry Filler(ICombatFrame frame, long gcdRemainingMs, ulong? nativeTarget)
     {
         var gcdAt = frame.Header.SampledAtMs + Math.Max(0, gcdRemainingMs);
         var combo = gcdAt < _comboUntilMs ? _lastCombo : 0;
         return combo switch
         {
             MachinistJobFacts.SplitShot or MachinistJobFacts.HeatedSplitShot
-                when Unlocked(frame, MachinistActions.Slug) => MachinistActions.Slug,
+                when Unlocked(frame, MachinistActions.Slug, nativeTarget) => MachinistActions.Slug,
             MachinistJobFacts.SlugShot or MachinistJobFacts.HeatedSlugShot
-                when Unlocked(frame, MachinistActions.Clean) => MachinistActions.Clean,
+                when Unlocked(frame, MachinistActions.Clean, nativeTarget) => MachinistActions.Clean,
             _ => MachinistActions.Split,
         };
     }
@@ -272,77 +288,115 @@ internal sealed class MachinistPolicy
     private static long NormalGcdMs(ICombatFrame frame)
         => Math.Max(MachinistJobFacts.BaseGcdMs, frame.ExecutionWindow.GcdDurationMs ?? 0);
 
-    private int NextBatteryGain(ICombatFrame frame, long deadlineMs)
+    private static int BatteryGain(ActionCatalogEntry? action)
+        => action == MachinistActions.Anchor || action == MachinistActions.ChainSaw || action == MachinistActions.Excavator
+            ? MachinistJobFacts.ToolBattery
+            : action == MachinistActions.Clean ? MachinistJobFacts.ComboBattery : 0;
+
+    private static bool IsTool(ActionCatalogEntry? action)
+        => action == MachinistActions.Anchor || action == MachinistActions.ChainSaw || action == MachinistActions.Excavator
+            || action == MachinistActions.Drill || action == MachinistActions.Bioblaster;
+
+    private static bool FixedToolReadyBy(ICombatFrame frame, ulong? nativeTarget, bool aoe, long deadlineMs)
+        => (ReadyBy(frame, MachinistActions.Anchor, deadlineMs, nativeTarget)
+                && (!aoe || FrameQuery.Action(frame, MachinistActions.Anchor.Key)?.ResolvedId == MachinistJobFacts.AirAnchor))
+            || ReadyBy(frame, MachinistActions.ChainSaw, deadlineMs, nativeTarget)
+            || (HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady) && ReadyBy(frame, MachinistActions.Excavator, deadlineMs, nativeTarget));
+
+    // 选招前复用宿主目标准入；另读机工的等级、模式、射程和逐技能目标校验。
+    private static bool TryReadAttackContext(ICombatFrame frame, out AttackContext attack)
     {
-        if (ReadyBy(frame, MachinistActions.Anchor, deadlineMs) || ReadyBy(frame, MachinistActions.ChainSaw, deadlineMs)
-            || HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady) && ReadyBy(frame, MachinistActions.Excavator, deadlineMs))
-            return MachinistJobFacts.ToolBattery;
-        return Filler(frame, deadlineMs) == MachinistActions.Clean ? MachinistJobFacts.ComboBattery : 0;
+        attack = default;
+        if (!TryReadLevel(frame, out var level)
+            || !FrameQuery.TryCurrentEntity(frame, out var target)
+            || TargetSelection.Admit(frame, target.ObjectId) != TargetAdmission.Admitted
+            || !InWeaponRange(frame, target))
+            return false;
+
+        if (target.IsHostile == true)
+        {
+            attack = new(target, level, null);
+            return true;
+        }
+        if (target.Category != CombatEntityCategory.Friendly)
+            return false;
+
+        // 一条原生接受结果可建立攻击上下文；每个候选技能仍须有它自己的结果。
+        foreach (ref readonly var action in frame.ActionStates.Span)
+        {
+            if (action.NativeAcceptedTargetObjectId != target.ObjectId)
+                continue;
+            attack = new(target, level, target.ObjectId);
+            return true;
+        }
+        return false;
     }
 
-    // 宿主已检查职业与玩家可行动状态；选招只需本包支持的等级/模式，以及当前攻击目标的事实。
-    private static bool TryReadAttackContext(ICombatFrame frame, out byte? level)
+    public static bool TryReadLevel(ICombatFrame frame, out byte level)
     {
         var encounter = frame.Encounter;
-        level = encounter.IsLevelSynced == true ? encounter.SyncedLevel : frame.Player.Level;
-        if (level is not (>= MachinistJobFacts.MinLevel and <= MachinistJobFacts.MaxLevel)
-            || encounter.IsPvp == true
-            || !FrameQuery.TryCurrentEntity(frame, out var target)
-            || target is not { IsHostile: true, IsTargetable: true, IsDead: false })
-            return false;
-
-        var player = frame.Player;
-        if (FrameQuery.HitboxDistanceYalms(in player, in target) is > MachinistJobFacts.WeaponRangeYalms)
-            return false;
-
-        return true;
+        level = (encounter.IsLevelSynced == true ? encounter.SyncedLevel : frame.Player.Level) ?? 0;
+        return encounter.IsPvp != true && level is >= MachinistJobFacts.MinLevel and <= MachinistJobFacts.MaxLevel;
     }
 
-    private static bool CanDeferFullMetal(in ExecutionWindow window, long remainingMs)
+    private static bool InWeaponRange(ICombatFrame frame, in EntitySnapshot target)
+        => FrameQuery.HitboxDistanceYalms(frame.Player, target) is not > MachinistJobFacts.WeaponRangeYalms;
+
+    private static bool CanDeferFullMetal(in ExecutionWindow window, long remainingMs, long nextGcdMs)
     {
         // 上一拍可能是烈焰弹的短 GCD；工具技之后仍按常规复唱预留时间。
         var gcdMs = Math.Max(MachinistJobFacts.BaseGcdMs, window.GcdDurationMs ?? 0);
-        return remainingMs > (window.GcdRemainingMs ?? 0) + gcdMs
+        return remainingMs > nextGcdMs + gcdMs
             + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
     }
 
-    private static int AoeHits(ICombatFrame frame, ICallbackContext context)
-        => context.ReadBool(MachinistSettings.Aoe) && Unlocked(frame, MachinistActions.Spread)
-            ? MachinistAoe.ConeHits(frame) : 0;
+    private static MachinistConeCoverage MeasureCurrentCone(ICombatFrame frame, ICallbackContext context,
+        in AttackContext attack, ReadOnlySpan<EntitySnapshot> enemies)
+        => context.ReadBool(MachinistSettings.Aoe) && MachinistAoe.TryAim(frame.Player, attack.Target, out var cone)
+            ? MeasureCone(frame, attack.Target, enemies, cone, attack.NativeTarget) : default;
 
-    private static ActionCatalogEntry? PickTool(ICombatFrame frame, byte? level, bool anchorReady, int aoeHits)
+    public static MachinistConeCoverage MeasureCone(ICombatFrame frame, in EntitySnapshot target,
+        ReadOnlySpan<EntitySnapshot> enemies, in AoeCone cone, ulong? nativeTarget = null)
+        => Unlocked(frame, MachinistActions.Spread)
+            ? MachinistAoe.MeasureCone(frame, target, enemies, cone, Unlocked(frame, MachinistActions.Bioblaster, nativeTarget))
+            : default;
+
+    private static ActionCatalogEntry? PickTool(ICombatFrame frame, in AttackContext attack,
+        in MachinistConeCoverage coverage, long? forecastMs, bool reassembled)
     {
-        if (aoeHits >= MachinistJobFacts.AoeMinimumTargets)
-            return PickAoeTool(frame, level, aoeHits);
+        if (coverage.IsPack)
+            return PickAoeTool(frame, attack, coverage, forecastMs, reassembled);
 
-        var drillReady = Ready(frame, MachinistActions.Drill);
+        var anchorReady = ReadyForGcd(frame, MachinistActions.Anchor, attack.NativeTarget, forecastMs);
+        var drillReady = ReadyForGcd(frame, MachinistActions.Drill, attack.NativeTarget, forecastMs);
         // 空气锚先开启 40 秒复唱并获取电能；未升级的热弹仍排在钻头之后。
-        if (anchorReady && level >= MachinistJobFacts.AirAnchorLevel)
+        if (anchorReady && attack.Level >= MachinistJobFacts.AirAnchorLevel)
             return MachinistActions.Anchor;
-        if (drillReady && (level < MachinistJobFacts.AirAnchorLevel
+        if (drillReady && (attack.Level < MachinistJobFacts.AirAnchorLevel
             || FrameQuery.Action(frame, MachinistActions.Drill.Key)?.CurrentCharges >= 2))
             return MachinistActions.Drill;
         if (anchorReady)
             return MachinistActions.Anchor;
-        if (Ready(frame, MachinistActions.Excavator) && HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady))
+        if (ReadyForGcd(frame, MachinistActions.Excavator, attack.NativeTarget, forecastMs)
+            && HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady, forecastMs ?? 0))
             return MachinistActions.Excavator;
-        if (Ready(frame, MachinistActions.ChainSaw))
+        if (ReadyForGcd(frame, MachinistActions.ChainSaw, attack.NativeTarget, forecastMs))
             return MachinistActions.ChainSaw;
         return drillReady ? MachinistActions.Drill : null;
     }
 
-    private static ActionCatalogEntry? PickAoeTool(ICombatFrame frame, byte? level, int hits, long? deadlineMs = null)
+    private static ActionCatalogEntry? PickAoeTool(ICombatFrame frame, in AttackContext attack,
+        in MachinistConeCoverage coverage, long? forecastMs, bool reassembled)
     {
-        bool Available(ActionCatalogEntry entry) => deadlineMs is { } deadline
-            ? ReadyBy(frame, entry, deadline) : Ready(frame, entry);
+        var nativeTarget = attack.NativeTarget;
+        bool Available(ActionCatalogEntry entry) => ReadyForGcd(frame, entry, nativeTarget, forecastMs);
 
-        if (HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady) && Available(MachinistActions.Excavator))
+        if (HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady, forecastMs ?? 0) && Available(MachinistActions.Excavator))
             return MachinistActions.Excavator;
         if (Available(MachinistActions.ChainSaw))
             return MachinistActions.ChainSaw;
 
-        var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled);
-        if (!reassembled && MachinistAoe.NeedsBioblaster(frame, deadlineMs ?? 0) && Available(MachinistActions.Bioblaster))
+        if (!reassembled && coverage.NeedsBioblaster(forecastMs ?? 0) && Available(MachinistActions.Bioblaster))
             return MachinistActions.Bioblaster;
 
         // 空气锚提供 20 电能并开启下一轮 40 秒复唱，群攻也排在填充之前。
@@ -350,7 +404,7 @@ internal sealed class MachinistPolicy
             && FrameQuery.Action(frame, MachinistActions.Anchor.Key)?.ResolvedId == MachinistJobFacts.AirAnchor)
             return MachinistActions.Anchor;
 
-        var fillerPotency = hits * (level >= MachinistJobFacts.ScattergunLevel
+        var fillerPotency = coverage.Hits * (attack.Level >= MachinistJobFacts.ScattergunLevel
             ? MachinistJobFacts.ScattergunPotency : MachinistJobFacts.SpreadPotency);
         // 毒菌仍在跳时保留共享充能，避免钻头把下一轮毒菌的充能花掉。
         // 已有整备时用其他工具或范围填充消耗，不借用毒菌的共享充能。
@@ -359,57 +413,39 @@ internal sealed class MachinistPolicy
                 ? MachinistActions.Drill : null;
     }
 
-    private bool ReassembleTargetReady(ICombatFrame frame, byte? level, long deadlineMs, bool hasToolNext, int aoeHits)
+    private static bool ReassembleTargetReady(ICombatFrame frame, in AttackContext attack,
+        in MachinistConeCoverage coverage, ActionCatalogEntry? nextGcd)
     {
-        if (aoeHits >= MachinistJobFacts.AoeMinimumTargets)
-        {
-            var nextTool = PickAoeTool(frame, level, aoeHits, deadlineMs);
-            return nextTool != MachinistActions.Bioblaster
-                && (nextTool is not null || ReadyBy(frame, MachinistActions.Spread, deadlineMs));
-        }
-
-        if (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.FullMetalMachinist) is { } remainingMs
-            && remainingMs > 0)
-        {
-            if (!CanDeferFullMetal(frame.ExecutionWindow, remainingMs))
-                return false;
-            var toolBeforeFullMetal = ReadyBy(frame, MachinistActions.Anchor, deadlineMs)
-                || ReadyBy(frame, MachinistActions.ChainSaw, deadlineMs)
-                || HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady) && ReadyBy(frame, MachinistActions.Excavator, deadlineMs)
-                || FrameQuery.Action(frame, MachinistActions.Drill.Key)?.CurrentCharges >= 2;
-            if (!toolBeforeFullMetal)
-                return false;
-        }
-
-        if (level < MachinistJobFacts.AirAnchorLevel && Unlocked(frame, MachinistActions.Drill))
-            return ReadyBy(frame, MachinistActions.Drill, deadlineMs);
-
-        return hasToolNext || level < MachinistJobFacts.AirAnchorLevel
-            && Filler(frame, deadlineMs) == MachinistActions.Clean;
+        if (coverage.IsPack)
+            return nextGcd == MachinistActions.Spread || (IsTool(nextGcd) && nextGcd != MachinistActions.Bioblaster);
+        if (attack.Level < MachinistJobFacts.AirAnchorLevel && Unlocked(frame, MachinistActions.Drill))
+            return nextGcd == MachinistActions.Drill;
+        return IsTool(nextGcd) || (attack.Level < MachinistJobFacts.AirAnchorLevel && nextGcd == MachinistActions.Clean);
     }
 
-    private static bool ToolReadyBy(ICombatFrame frame, long deadlineMs)
-        => ReadyBy(frame, MachinistActions.Drill, deadlineMs)
-        || ReadyBy(frame, MachinistActions.Anchor, deadlineMs)
-        || (HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady) && ReadyBy(frame, MachinistActions.Excavator, deadlineMs))
-        || ReadyBy(frame, MachinistActions.ChainSaw, deadlineMs);
+    private static bool ReadyForGcd(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget, long? forecastMs)
+        => forecastMs is { } at ? ReadyBy(frame, entry, at, nativeTarget) : Ready(frame, entry, nativeTarget);
 
-    private static bool ReadyBy(ICombatFrame frame, ActionCatalogEntry entry, long deadlineMs)
+    private static bool ReadyBy(ICombatFrame frame, ActionCatalogEntry entry, long deadlineMs, ulong? nativeTarget)
         => FrameQuery.Action(frame, entry.Key) is
-            { Availability: Availability.Available, IsUnlocked: true, ResolvedId: { } actual, CooldownRemainingMs: { } wait }
-            && MachinistActions.Accepts(entry, actual) && wait <= deadlineMs;
+            { Availability: Availability.Available, IsUnlocked: true, IsResourceSufficient: not false,
+                ResolvedId: { } actual, CooldownRemainingMs: >= 0 and { } wait } state
+            && MachinistActions.Accepts(entry, actual) && wait <= deadlineMs && AcceptsTarget(state, nativeTarget);
 
-    private static bool Unlocked(ICombatFrame frame, ActionCatalogEntry entry)
+    private static bool Unlocked(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget = null)
         => FrameQuery.Action(frame, entry.Key) is
-            { Availability: Availability.Available, IsUnlocked: true, ResolvedId: { } actual }
-            && MachinistActions.Accepts(entry, actual);
+            { Availability: Availability.Available, IsUnlocked: true, ResolvedId: { } actual } state
+            && MachinistActions.Accepts(entry, actual) && AcceptsTarget(state, nativeTarget);
 
-    private static bool Ready(ICombatFrame frame, ActionCatalogEntry entry)
-        => Ready(FrameQuery.Action(frame, entry.Key), entry);
+    private static bool Ready(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget = null)
+        => Ready(FrameQuery.Action(frame, entry.Key), entry, nativeTarget);
 
-    private static bool Ready(ActionStateSnapshot? state, ActionCatalogEntry entry)
+    private static bool Ready(ActionStateSnapshot? state, ActionCatalogEntry entry, ulong? nativeTarget = null)
         => state is { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } actual }
-            && MachinistActions.Accepts(entry, actual);
+            && MachinistActions.Accepts(entry, actual) && AcceptsTarget(state, nativeTarget);
+
+    private static bool AcceptsTarget(ActionStateSnapshot? state, ulong? nativeTarget)
+        => nativeTarget is null || state?.NativeAcceptedTargetObjectId == nativeTarget;
 
     private static int CompareCharge(in ActionStateSnapshot a, in ActionStateSnapshot b)
     {
@@ -417,9 +453,12 @@ internal sealed class MachinistPolicy
         return charge != 0 ? charge : (b.NextChargeRemainingMs ?? long.MaxValue).CompareTo(a.NextChargeRemainingMs ?? long.MaxValue);
     }
 
-    private static bool HasSelfStatus(ICombatFrame frame, uint status)
-        => FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, status) > 0;
+    private static bool HasSelfStatus(ICombatFrame frame, uint status, long afterMs = 0)
+        => FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, status) > afterMs;
 
     private static ResolverResult Self(ActionCatalogEntry entry)
         => IntentBuild.Ogcd(entry.Key, target: ActionTarget.Self);
+
+    // 当前目标和按技能查询原生准入时使用的实体 ID。
+    private readonly record struct AttackContext(EntitySnapshot Target, byte Level, ulong? NativeTarget);
 }

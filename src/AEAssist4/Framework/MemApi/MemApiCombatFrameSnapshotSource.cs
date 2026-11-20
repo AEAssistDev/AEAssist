@@ -307,6 +307,10 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     {
         count = 0;
         if (!clientState.IsLoggedIn || objectTable.LocalPlayer == null || entries.Length > destination.Length) return false;
+        // 只补查手选的存活战斗 NPC。实体分类仍保留游戏的敌对标记，供自动选敌与群攻统计使用。
+        var fallbackTarget = targetManager.Target is IBattleChara { ObjectKind: ObjectKind.BattleNpc, IsTargetable: true, CurrentHp: > 0 } currentTarget
+            && GetCategory(currentTarget, IsDummy(currentTarget) == true) == CombatEntityCategory.Friendly
+            ? currentTarget : null;
         foreach (var entry in entries)
         {
             // 物品/药水（Kind 2/3）：动作表查不到它们，但它们有两个真事实——背包持有与道具复唱。
@@ -356,17 +360,24 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             var nextCharge = actions.GetNextChargeMs(resolved);
             var maximum = actions.MaxCharges(resolved);
             var current = actions.CurrentCharges(resolved);
+            var unlocked = actions.IsUnlocked(resolved);
             // GCD 的可用性包括能立刻进入原生队列。复唱、充能及 off-cooldown 仍按实况发布。
             var usable = actions.IsReady(resolved)
                 || (entry.Kind == (byte)ContractActionKind.Gcd
                     && entry.TargetCompatibility != (byte)ActionTargetCompatibility.Ground
                     && actions.CanQueueGcd(resolved, remaining));
             destination[count++] = new ActionStateSnapshot(entry.Key, Availability.Available, entry.CanonicalId, resolved,
-                actions.IsUnlocked(resolved), usable, (long)Math.Max(0, duration), (long)Math.Max(0, remaining),
+                unlocked, usable, (long)Math.Max(0, duration), (long)Math.Max(0, remaining),
                 (byte)Math.Clamp(current, 0u, byte.MaxValue), (byte)Math.Clamp(maximum, 0, byte.MaxValue),
                 (long)Math.Max(0, nextCharge), actions.GetCastTimeMs(resolved), (long)Math.Max(0, actions.AnimationLock), actions.RecastGroup(resolved),
                 actions.GetActionRange(resolved), (ActionTargetCompatibility)entry.TargetCompatibility,
-                IsOffCooldown: actions.IsActionOffCooldown(resolved), IsResourceSufficient: actions.IsResourceSufficient(resolved));
+                IsOffCooldown: actions.IsActionOffCooldown(resolved), IsResourceSufficient: actions.IsResourceSufficient(resolved))
+            {
+                NativeAcceptedTargetObjectId = fallbackTarget is { } candidate && unlocked && resolved != 0
+                    && entry.TargetCompatibility == (byte)ActionTargetCompatibility.Hostile
+                    && target.CanUseActionOn(candidate, resolved)
+                    ? candidate.EntityId : null
+            };
         }
         return true;
     }

@@ -42,7 +42,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 | `tools/AEAssist4.CombatRoutine.Training`（`acr/tools/`） | 类库 | 通用训练库：保真测量 / 对齐 / 认证与职业 profile（`FidelityProfile` 注入职业 id），以及 `Host/` 下的职业无关训练宿主（世界帧推进、执行宿主、episode 分区/轨迹/配对统计） |
 | `tools/AEAssist4.Timeline.Validator`（`acr/tools/`） | Exe | 时间轴与 fight schedule 的离线合法性校验 |
 
-`src/AEAssist4.CombatRoutine.JobFacts/` 是宿主侧的独立工程：职业事实（`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs`）。它由 Core 引用并随插件发布；`PackageAssemblyLoadContext` 按 `AEAssist4` 前缀共享宿主已加载的同名 DLL，BardAI 以 `Private=false` 引用它。规划内核 `AEAssist4.CombatRoutine.Ai` 不属于宿主，住在 ACR 半边并随诗人包发布。模拟世界与测试引用 JobFacts，不引用规划内核。
+`src/AEAssist4.CombatRoutine.JobFacts/` 是宿主侧的独立工程：职业事实（`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs`）。它由 Core 引用并随插件发布。ACR 以 `Private=false` 引用它，运行时由 `PackageAssemblyLoadContext` 委托当前 Core 的加载上下文按需解析。规划内核 `AEAssist4.CombatRoutine.Ai` 不属于宿主，住在 ACR 半边并随诗人包发布。模拟世界与测试引用 JobFacts，不引用规划内核。
 
 `src/AEAssist4.CombatRoutine.Contracts/Timeline/` 里的三件东西共用一个程序集身份：`TimelineSchedule`（纯值）、`TimelineScheduleReader`（解析 schema 2 的 `schedule` 段）与 `CombatTimeline`（窗口 / 目标 / DoT 黑名单 / 爆发窗的通用查询基类）。因为它们就是 Contracts，包与宿主**本来就**共享同一份类型身份，不需要 `PackageAssemblyLoadContext` 里再登记一行；`BardTimeline : CombatTimeline` 只加 `NowMs(BardState)`。格式与校验见 [contracts/fight-schedule.md](contracts/fight-schedule.md)；离线自查用 ACR 半边的 `AEAssist4.Timeline.Validator`。
 

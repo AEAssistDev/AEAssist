@@ -43,4 +43,8 @@ public readonly record struct ActionStateSnapshot(
     bool? IsOffCooldown = null,
     // 资源是否够（MP/职业资源等）；null 表示这一项读不到。
     // 与 IsOffCooldown 一起把 IsUsable 拆成"到底为什么不能用"的原因，作者才能决定是等还是换。
-    bool? IsResourceSufficient = null);
+    bool? IsResourceSufficient = null)
+{
+    /// <summary>当前目标缺少敌对标记时，游戏确认此动作接受的目标 ID。未确认时为 null。</summary>
+    public ulong? NativeAcceptedTargetObjectId { get; init; }
+}

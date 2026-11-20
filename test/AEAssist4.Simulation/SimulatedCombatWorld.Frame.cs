@@ -183,12 +183,13 @@ public sealed partial class SimulatedCombatWorld
 
         var recast = RecastOf(spec);
         var readyInMs = RecastReadyInMs(spec, recast.ReadyInMs);
+        var unlocked = IsLevelEnoughFor(spec);
         // 表里有这条规格 → Availability.Available；等级不够只让 `IsUnlocked` 落 false，不改 Availability。
         // 分辨"未声明"与"等级不够"正是靠 Availability 与这一位一起看（前者是 Unavailable、这一位为 null，
         // 后者是 Available + IsUnlocked false），`ActionBlockedBy` 据此分别报 NotDeclared 与 Locked。
         // 等级判定走 `IsLevelEnoughFor(spec)`：spec 就是上面按 `resolved` 查出来的那一条，不再解析一次 id。
         return new ActionStateSnapshot(entry.Key, Availability.Available, entry.CanonicalId, resolved,
-            IsUnlocked: IsLevelEnoughFor(spec),
+            IsUnlocked: unlocked,
             IsUsable: IsReady(resolved),
             // 总时长是单次复唱（多充能技能报的是单层时长），剩余是"还要多久才能按"，
             // 下一层是"再攒一层要多久"——三个事实各答各的，别互相顶替。
@@ -203,7 +204,15 @@ public sealed partial class SimulatedCombatWorld
             RangeYalms: spec.RangeYalms,
             TargetCompatibility: (ActionTargetCompatibility)entry.TargetCompatibility,
             IsOffCooldown: readyInMs <= 0,
-            IsResourceSufficient: _player.CurrentMp >= spec.ResourceCost);
+            IsResourceSufficient: _player.CurrentMp >= spec.ResourceCost)
+        {
+            NativeAcceptedTargetObjectId = entry.TargetCompatibility == (byte)ActionTargetCompatibility.Hostile
+                && unlocked && CurrentTargetObjectId is { } targetId
+                && TryGetEntity(targetId, out var entity)
+                && entity.Snapshot is { Category: CombatEntityCategory.Friendly, IsTargetable: true, IsDead: false }
+                && TryReadActionUsableOnTarget(targetId, resolved, out var accepted) && accepted
+                ? targetId : null
+        };
     }
 
     // 物品/药水条目：动作表里没有它们，它们只有"背包持有 + 道具复唱"两个事实（与真实适配器同一形状）。

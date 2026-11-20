@@ -27,6 +27,36 @@ public sealed class MachinistCombatRunTests
     private static readonly uint[] ComboActions = [SplitShot, SlugShot, CleanShot, HeatedSplitShot, HeatedSlugShot, HeatedCleanShot];
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnUnflaggedCurrentTargetRequiresNativeApprovalForEachAttack(bool accepted)
+    {
+        var trace = Run(2_300, enableBurst: false, enableAoe: false, prepare: world =>
+        {
+            var target = EnemyEntity(DummyId, new(0, 0, 3)).Snapshot with
+            {
+                DataId = 19902,
+                Category = CombatEntityCategory.Friendly,
+                IsHostile = false,
+                IsDummy = false,
+                InCombat = true,
+            };
+            world.SetEntities([PlayerEntity(), new(target, "Mechanic target")]);
+            world.DeclareActionUsableOnTarget(DummyId, AirAnchor, false);
+            world.DeclareActionUsableOnTarget(DummyId, HeatedSplitShot, accepted);
+            world.DeclareActionUsableOnTarget(DummyId, Checkmate, accepted);
+            // 其他实体的原生结果不得用于当前目标。
+            world.DeclareActionUsableOnTarget(DummyId + 1, HeatedSplitShot, true);
+            world.PutOnRecast(SplitShot, BaseGcdMs);
+        });
+
+        if (accepted)
+            Assert.Equal(new[] { HeatedSplitShot, Checkmate }, trace.Select(x => x.Id).Distinct());
+        else
+            Assert.Empty(trace);
+    }
+
+    [Theory]
     [InlineData(true, true, false, SpreadShot, 11UL)]
     [InlineData(true, false, false, SplitShot, 10UL)]
     [InlineData(true, true, true, SplitShot, 10UL)]
@@ -533,6 +563,48 @@ public sealed class MachinistCombatRunTests
         var queen = trace.First(x => x.Id == AutomatonQueen);
         var anchor = trace.First(x => x.Id == AirAnchor);
         Assert.Equal(beforeAnchor, queen.Ms < anchor.Ms);
+    }
+
+    [Fact]
+    public void AReadyAirAnchorDoesNotTriggerQueenBeforeAFullMetalFieldThatTakesPriority()
+    {
+        var trace = Run(12_000, enableBurst: false, prepare: world =>
+        {
+            world.SetEntities(Pack());
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Battery = 90 }
+            });
+            var player = world.Player.ObjectId;
+            world.SetStatuses([new StatusSnapshot(player, FullMetalMachinist, player, 20_000, 1)]);
+            world.PutOnRecast(AirAnchor, AirAnchorRecastMs);
+            world.PutOnRecast(ChainSaw, 0);
+        });
+
+        var firstGcd = trace.First(x => x.Kind == SimulatedActionKind.Gcd);
+        Assert.Equal(FullMetalField, firstGcd.Id);
+        Assert.True(trace.First(x => x.Id == AutomatonQueen).Ms > firstGcd.Ms);
+    }
+
+    [Theory]
+    [InlineData(51, HeatBlast, true)]
+    [InlineData(52, AutoCrossbow, false)]
+    public void ChargeDrainMatchesTheOverheatGcdAtTheAutoCrossbowUnlock(byte level, uint heatGcd, bool drainBeforeHeat)
+    {
+        var trace = Run(15_000, enableBurst: false, level, prepare: world =>
+        {
+            world.SetEntities(Pack(6));
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = HeatCost }
+            });
+            world.PutOnRecast(HotShot, 0);
+        });
+
+        var hypercharge = Array.FindIndex(trace, x => x.Id == Hypercharge);
+        Assert.True(hypercharge >= 0);
+        Assert.Equal(heatGcd, trace.Skip(hypercharge + 1).First(x => x.Kind == SimulatedActionKind.Gcd).Id);
+        Assert.Equal(drainBeforeHeat, trace.Take(hypercharge).Any(x => x.Id is GaussRound or Ricochet));
     }
 
     [Theory]

@@ -75,7 +75,7 @@ RunStep 'Benchmark gate' 'fg-bench.log' {
     dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks
 }
 
-# 7. Experimental configuration build — MUST be last (overwrites the Release ACR package).
+# 7. Verify the host's Experimental configuration.
 RunStep 'build experimental x64' 'fg-build-exp.log' { dotnet build AEAssist4.sln -c Experimental -p:Platform=x64 --nologo -v:q }
 
 Write-Host ''

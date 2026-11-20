@@ -23,17 +23,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="Dalamud">
-      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Dalamud.Bindings.ImGui">
-      <HintPath>$(DalamudDevPath)\Dalamud.Bindings.ImGui.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-
-  <ItemGroup>
     <EmbeddedResource Include="loc\zh-CN.json" WithCulture="false" LogicalName="MachinistAI.loc.zh-CN.json" />
     <EmbeddedResource Include="loc\en.json" WithCulture="false" LogicalName="MachinistAI.loc.en.json" />
   </ItemGroup>

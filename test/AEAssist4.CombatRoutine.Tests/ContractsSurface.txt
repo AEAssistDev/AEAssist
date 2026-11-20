@@ -152,6 +152,7 @@ struct AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot
   property System.UInt16? RecastGroup { get; set; }
   property System.UInt32 CanonicalId { get; set; }
   property System.UInt32? ResolvedId { get; set; }
+  property System.UInt64? NativeAcceptedTargetObjectId { get; set; }
 struct AEAssist4.CombatRoutine.Contracts.ActionTarget
   ctor(AEAssist4.CombatRoutine.Contracts.ActionTargetKind Kind, System.UInt64 Value, System.Numerics.Vector3 Location)
   method AEAssist4.CombatRoutine.Contracts.ActionTarget ForLocation(System.Numerics.Vector3 value)
