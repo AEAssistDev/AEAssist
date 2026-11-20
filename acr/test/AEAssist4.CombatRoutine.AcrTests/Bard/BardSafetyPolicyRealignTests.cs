@@ -55,12 +55,20 @@ public sealed class BardSafetyPolicyRealignTests
         Assert.Equal((BardAction)expected, action);
     }
 
-    /// <summary>窗口刚开的钉相位分支不受影响：三条增伤都在时仍无条件整对重铺。</summary>
+    /// <summary>窗**尾**的钉相位分支：三条增伤都还挂着但只差一个 GCD 槽就关窗时，整对重铺。</summary>
     [Fact]
-    public void TheWindowPinStillForcesIronJaws()
+    public void TheWindowTailStillForcesIronJaws()
     {
-        var state = Frame(causticMs: 20_000, stormMs: 21_000, buffsMs: 19_000);
+        var state = Frame(causticMs: 20_000, stormMs: 21_000, buffsMs: 2_000);
         Assert.True(BardSafetyPolicy.TryGetForcedRefresh(in state, SafetyMs, out var action));
         Assert.Equal(BardAction.IronJaws, action);
+    }
+
+    /// <summary>窗刚开时不再抢这一格：DoT 还有 20 秒，窗开刷新只会把增伤覆盖在本来就有增伤的时间上。</summary>
+    [Fact]
+    public void TheWindowOpeningDoesNotForceIronJaws()
+    {
+        var state = Frame(causticMs: 20_000, stormMs: 21_000, buffsMs: 19_000);
+        Assert.False(BardSafetyPolicy.TryGetForcedRefresh(in state, SafetyMs, out _));
     }
 }

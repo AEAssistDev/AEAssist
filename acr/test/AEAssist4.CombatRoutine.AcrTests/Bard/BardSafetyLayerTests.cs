@@ -111,24 +111,22 @@ public sealed class BardSafetyLayerTests
     }
 
     /// <summary>
-    /// 增伤窗刚开的那一格，安全层**无条件整对重铺**一次，把 DoT 周期钉成"从窗起算的 40 秒"。
+    /// 增伤窗**末尾**的那一格，安全层**无条件整对重铺**一次，把 DoT 周期钉成"从窗尾起算的 45 秒"。
     ///
     /// <para>
-    /// 依据是 KPI 的逐窗表：DoT 周期 42.5 秒、窗周期 120 秒，两者不同相，14 个窗里有 9 个缺伶牙俐齿，
-    /// 而 `burst-window-actions` 每个窗都期望一发。钉住之后每 120 秒的三次重铺必有一次正落在窗开。
+    /// 窗开时刷新只是把增伤覆盖在本来就有增伤的时间上（覆盖完就到期）；放在窗尾，一次刷新买到的
+    /// 45 秒里有一段落在增伤结束之后。判据是"三条增伤里最短的那条只剩一个 GCD 槽"。
     /// 开场窗（60 秒之前）不钉：那时两条 DoT 才挂上几秒，重铺等于白丢 40 秒。
     /// </para>
     /// </summary>
     [Fact]
-    public void TheSafetyLayerPinsTheDotPhaseWhenTheWindowJustOpened()
+    public void TheSafetyLayerPinsTheDotPhaseAtTheWindowTail()
     {
-        // 125 秒：三条增伤刚刚全部挂上（`windowBuffs` 给的是 15 秒剩余，即刚落地 5 秒——
-        // 在 `PinWindowAgeMs` 的 2 秒判据之外），所以这里改给"落地 ≤2 秒"的剩余量。
-        // 判据现在是"三条里最后落地那条挂上多久"，不是标称相位。
+        // 125 秒：三条增伤还都挂着，但只剩 1.5 秒到关窗（`PinWindowAgeMs` = 2 秒），于是钉住续期相位。
         var pinned = NewResolver();
         Resolve(
             pinned,
-            BuildFrame(nowMs: 125_000, song: BardSong.None, causticMs: 20_000, stormMs: 21_000, remainingWeaveCapacity: 2, windowBuffs: true, windowBuffsMs: 19_000),
+            BuildFrame(nowMs: 125_000, song: BardSong.None, causticMs: 20_000, stormMs: 21_000, remainingWeaveCapacity: 2, windowBuffs: true, windowBuffsMs: 1_500),
             PlanActionKind.Gcd,
             ironJawsSafetyMs: 2_000);
         Assert.Equal(BardAction.IronJaws, pinned.LastGcd);

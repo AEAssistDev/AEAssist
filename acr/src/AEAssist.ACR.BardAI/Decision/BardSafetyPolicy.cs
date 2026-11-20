@@ -75,7 +75,9 @@ public static class BardSafetyPolicy
         var low = Math.Min(caustic, storm);
         var threshold = Math.Max(safetyMs, BardDotRefreshGate.RefreshDeadlineMs);
 
-        // 窗开那一刻把续期相位钉进窗里：三条增伤都挂上才算开窗，避免钉在窗前。
+        // 窗**尾**把续期相位钉进窗里：三条增伤都还挂着（说明窗没关）且只差一个 GCD 槽就关窗时刷新，
+        // 让这一条 45 秒的受祝福部分尽量延伸到增伤结束之后。窗开时刷只是把窗本身覆盖掉，
+        // 覆盖完就到期，等于把一次刷新花在本来就有增伤的时间上。
         var pinned = false;
         if (state.NowMs > PinPhaseAfterMs
             && low > 0
@@ -86,8 +88,7 @@ public static class BardSafetyPolicy
             var newest = Math.Max(
                 Math.Max(state.RagingRemainingMs, state.BattleVoiceRemainingMs),
                 state.RadiantFinaleRemainingMs);
-            var windowAge = BardObservation.PartyBuffDurationMs - newest;
-            pinned = windowAge >= 0 && windowAge <= PinWindowAgeMs && low <= PinMaxMs;
+            pinned = newest <= PinWindowAgeMs && low <= PinMaxMs;
         }
 
         var triggered = pinned
