@@ -129,9 +129,10 @@ internal static class SelfPlayJudge
     /// <param name="landscape">`--landscape` 的值。</param>
     /// <param name="challenger">候选装配。</param>
     /// <param name="opponent">对手装配。</param>
-    /// <param name="profile">约束档。</param>
+    /// <param name="profile">基线侧的约束档。</param>
     /// <param name="threads">并行度。</param>
     /// <param name="axisFile">钉死的轴文件；null = 按集走 `--landscape`。</param>
+    /// <param name="candidateProfile">候选侧的约束档；null = 与 <paramref name="profile"/> 相同（既有调用不变）。</param>
     public static IReadOnlyList<HardSetObservation> EvaluateHardSet(
         string dataRoot,
         HardSet hardSet,
@@ -140,7 +141,8 @@ internal static class SelfPlayJudge
         PolicyAssembly opponent,
         BardConstraintProfile profile,
         int threads,
-        string? axisFile = null)
+        string? axisFile = null,
+        BardConstraintProfile? candidateProfile = null)
     {
         ArgumentNullException.ThrowIfNull(hardSet);
 
@@ -157,7 +159,8 @@ internal static class SelfPlayJudge
                 challenger,
                 profile,
                 threads,
-                axisFile: axisFile);
+                axisFile: axisFile,
+                candidateProfile: candidateProfile);
 
             foreach (var replica in eval.Replicas)
                 byRank[(group.Key, replica.Rank)] = replica.DeltaPotency;
@@ -175,8 +178,9 @@ internal static class SelfPlayJudge
     /// <param name="landscape">`--landscape` 的值。</param>
     /// <param name="challenger">候选装配。</param>
     /// <param name="opponent">对手装配。</param>
-    /// <param name="profile">约束档。</param>
+    /// <param name="profile">基线侧的约束档。</param>
     /// <param name="threads">并行度。</param>
+    /// <param name="candidateProfile">候选侧的约束档；null = 与 <paramref name="profile"/> 相同（既有调用不变）。</param>
     public static SelfPlayMatch Evaluate(
         string dataRoot,
         string set,
@@ -185,10 +189,11 @@ internal static class SelfPlayJudge
         PolicyAssembly challenger,
         PolicyAssembly opponent,
         BardConstraintProfile profile,
-        int threads)
+        int threads,
+        BardConstraintProfile? candidateProfile = null)
     {
         var eval = PairedEvaluator.Evaluate(
-            dataRoot, set, copies, landscape, opponent, challenger, profile, threads);
+            dataRoot, set, copies, landscape, opponent, challenger, profile, threads, candidateProfile: candidateProfile);
         return Decide(challenger.Hash, opponent.Hash, eval);
     }
 

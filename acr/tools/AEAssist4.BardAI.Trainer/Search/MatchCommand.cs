@@ -18,7 +18,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <code>
 /// search match --challenger=artifacts/search/champion.json --opponent=artifacts/self-play/default/league/&lt;hash&gt;.json
 ///              --set=reference [--copies=20] [--landscape=auto] [--constraint-profile=all] [--threads=8]
-///              [--hard-set=artifacts/self-play/default/hard-set.json]
+///              [--candidate-profile=&lt;档&gt;] [--hard-set=artifacts/self-play/default/hard-set.json]
 /// </code>
 /// 退出码：0 跑完（不管判接受还是拒绝）；2 参数错误 / 文件读不动 / 数据缺失。
 /// </para>
@@ -46,7 +46,8 @@ internal static class MatchCommand
                 challenger,
                 opponent,
                 request.Profile,
-                request.Threads);
+                request.Threads,
+                request.CandidateProfile);
 
             IReadOnlyList<HardSetObservation>? hardRows = null;
             if (request.HardSetPath is not null)
@@ -59,7 +60,8 @@ internal static class MatchCommand
                     challenger,
                     opponent,
                     request.Profile,
-                    request.Threads);
+                    request.Threads,
+                    candidateProfile: request.CandidateProfile);
                 match = match with { HardSet = SelfPlayJudge.JudgeHardSet(hardRows) };
             }
 
@@ -68,6 +70,7 @@ internal static class MatchCommand
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"match set={match.Eval.Set} n={match.Eval.Copies} landscape={request.Landscape} "
+                + $"profile={request.Profile} candidateProfile={request.CandidateProfile ?? request.Profile} "
                 + $"decisionChanges={match.Eval.DecisionChanges}"));
 
             PrintGate("g1", match.Potency);
@@ -148,7 +151,8 @@ internal static class MatchCommand
         string Landscape,
         BardConstraintProfile Profile,
         int Threads,
-        string? HardSetPath)
+        string? HardSetPath,
+        BardConstraintProfile? CandidateProfile = null)
     {
         public static Request Parse(string[] args)
         {
@@ -159,6 +163,7 @@ internal static class MatchCommand
             var copies = 20;
             var landscape = "auto";
             var profile = BardConstraintProfile.Default;
+            BardConstraintProfile? candidateProfile = null;
             var threads = 8;
 
             foreach (var arg in args)
@@ -178,6 +183,12 @@ internal static class MatchCommand
                     if (!BardConstraintProfile.TryParse(profileValue, out profile))
                         throw new ArgumentException($"--constraint-profile '{profileValue}' is not a known profile.");
                 }
+                else if (TryValue(arg, "--candidate-profile", out var candidateValue))
+                {
+                    if (!BardConstraintProfile.TryParse(candidateValue, out var parsedCandidate))
+                        throw new ArgumentException($"--candidate-profile '{candidateValue}' is not a known profile.");
+                    candidateProfile = parsedCandidate;
+                }
                 else if (TryValue(arg, "--threads", out var threadsValue))
                     threads = ParseInt(threadsValue, "--threads");
                 else if (TryValue(arg, "--hard-set", out var hardSetValue))
@@ -195,7 +206,7 @@ internal static class MatchCommand
             if (threads < 1)
                 throw new ArgumentException("--threads must be at least 1.");
 
-            return new Request(challenger, opponent, set, copies, landscape, profile, threads, hardSet);
+            return new Request(challenger, opponent, set, copies, landscape, profile, threads, hardSet, candidateProfile);
         }
 
         private static bool TryValue(string arg, string name, out string value)

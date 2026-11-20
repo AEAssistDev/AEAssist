@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
+using AEAssist.ACR.BardAI.Decision;
+
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>一张优先级表里的一行：某桶在 GCD 与 oGCD 两条车道上的动作序列（有序、去重）。</summary>
@@ -41,6 +43,17 @@ internal sealed class PriorityTable
     public const int MaxRowLength = 8;
 
     private readonly SortedDictionary<string, PriorityTableRow> _rows = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 这张表是在哪个**候选侧**约束档下学出来的（`all` / `hard+order` / …）。
+    ///
+    /// <para>
+    /// 基线侧永远用生产档，所以只记候选侧这一个值就够；不带这个字段的旧表按 `all` 读回。
+    /// 写进 JSON 是为了让读数自证"这一次是宽域"——不记的话，`hard+order` 学出来的表
+    /// 与 `all` 学出来的表长得一样，事后无法区分。
+    /// </para>
+    /// </summary>
+    public string CandidateProfile { get; set; } = BardConstraintProfile.Default.ToString();
 
     /// <summary>表里出现的桶数（只算真的被写过动作的桶）。</summary>
     public int BucketCount => _rows.Count;
@@ -117,6 +130,7 @@ internal sealed class PriorityTable
     public PriorityTable Clone()
     {
         var clone = new PriorityTable();
+        clone.CandidateProfile = CandidateProfile;
         foreach (var pair in _rows)
         {
             var row = new PriorityTableRow();
@@ -135,6 +149,7 @@ internal sealed class PriorityTable
         builder.Append("{\n");
         builder.Append("  \"kind\": \"").Append(Kind).Append("\",\n");
         builder.Append("  \"version\": ").Append(Version.ToString(CultureInfo.InvariantCulture)).Append(",\n");
+        builder.Append("  \"candidateProfile\": \"").Append(CandidateProfile).Append("\",\n");
 
         if (_rows.Count == 0)
         {
@@ -212,6 +227,17 @@ internal sealed class PriorityTable
                 throw new InvalidDataException($"priority table '{path}' has no 'buckets' array.");
 
             var table = new PriorityTable();
+            if (root.TryGetProperty("candidateProfile", out var candidateProfile))
+            {
+                if (candidateProfile.ValueKind != JsonValueKind.String
+                    || !BardConstraintProfile.TryParse(candidateProfile.GetString(), out var parsedProfile))
+                {
+                    throw new InvalidDataException($"priority table '{path}' has an invalid 'candidateProfile'.");
+                }
+
+                table.CandidateProfile = parsedProfile.ToString();
+            }
+
             foreach (var item in buckets.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object

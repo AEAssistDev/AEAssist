@@ -61,8 +61,20 @@ internal sealed class PriorityTableOptions
     /// <summary>轴选择：自由轴 `free` / 自动 `auto` / 具体 bossId。</summary>
     public string Landscape { get; set; } = "auto";
 
-    /// <summary>约束档。</summary>
+    /// <summary>基线侧（生产贪心）的约束档。</summary>
     public BardConstraintProfile Profile { get; set; } = BardConstraintProfile.Default;
+
+    /// <summary>
+    /// 候选侧（表策略）的约束档；缺省 = <see cref="Profile"/>，两侧同档时行为与加这个开关之前逐位相同。
+    ///
+    /// <para>
+    /// 基线侧**永远**跑生产档：它代表线上那份贪心，换掉它 Δ 就不再是「表相对生产」。
+    /// 候选侧才是被搜索的那一侧——给 `hard+order` 就关掉
+    /// <see cref="BardConstraintProfile.HeuristicPrune"/>，候选域从「启发式裁剪后的域」变成纯合法集，
+    /// 表于是可能选到生产贪心看不到的动作。这条读数必须进报告：同一串交换在不同候选域里含义不同。
+    /// </para>
+    /// </summary>
+    public BardConstraintProfile CandidateProfile { get; set; } = BardConstraintProfile.Default;
 
     /// <summary>验收时的副本间并行度（学习期固定串行，保证记录顺序确定）。</summary>
     public int Threads { get; set; } = 8;
@@ -98,6 +110,9 @@ internal sealed class PriorityTableOptions
         ArgumentNullException.ThrowIfNull(args);
 
         var options = new PriorityTableOptions();
+        // `--candidate-profile` 的缺省依赖 `--constraint-profile` 的值，而两者在命令行上谁先谁后都可能，
+        // 所以这里只记「有没有显式给过」，循环结束后再落缺省。
+        var candidateProfileGiven = false;
         for (var index = 2; index < args.Length; index++)
         {
             var argument = args[index];
@@ -137,6 +152,13 @@ internal sealed class PriorityTableOptions
                         throw new ArgumentException($"--constraint-profile '{profileText}' is not a known profile.");
                     options.Profile = profile;
                     break;
+                case "candidate-profile":
+                    var candidateText = Value(args, ref index, key, inline);
+                    if (!BardConstraintProfile.TryParse(candidateText, out var candidateProfile))
+                        throw new ArgumentException($"--candidate-profile '{candidateText}' is not a known profile.");
+                    options.CandidateProfile = candidateProfile;
+                    candidateProfileGiven = true;
+                    break;
                 case "threads":
                     options.Threads = Positive(Value(args, ref index, key, inline), key);
                     break;
@@ -166,6 +188,10 @@ internal sealed class PriorityTableOptions
                     throw new ArgumentException($"Unknown option '--{key}'.");
             }
         }
+
+        // 候选侧缺省 = 基线侧：不给 `--candidate-profile` 时两侧同档，行为与加这个开关之前逐位相同。
+        if (!candidateProfileGiven)
+            options.CandidateProfile = options.Profile;
 
         if (string.IsNullOrWhiteSpace(options.Landscape))
             throw new ArgumentException("--landscape must not be empty.");

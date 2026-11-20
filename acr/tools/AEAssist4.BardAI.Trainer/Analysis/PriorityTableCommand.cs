@@ -18,7 +18,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <code>
 /// search table [--dev=reference-101:1,reference:1,reference-102:1] [--budget=300] [--max-rounds=3]
 ///              [--hot=12] [--sets=reference,reference-101,reference-102] [--copies=20]
-///              [--landscape=auto|free|&lt;boss-id&gt;] [--constraint-profile=all]
+///              [--landscape=auto|free|&lt;boss-id&gt;] [--constraint-profile=all] [--candidate-profile=&lt;档&gt;]
 ///              [--threads=8] [--window=&lt;ms&gt;] [--step-ms=0]
 ///              [--table=artifacts/analysis/priority-table.json] [--resume]
 ///              [--out=artifacts/analysis/priority-table.md] [--run=&lt;label&gt;]
@@ -26,6 +26,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// </code>
 /// `--table` 是这张表唯一的读写位置：给了 `--resume` 就先读它当起点（坐标上升可跨进程累积），
 /// 不存在的表就是空表起步（= 贪心）。默认落在 `artifacts/`，只有显式指到 `acr/config/` 才写配置树。
+/// `--constraint-profile` 是**基线侧**（生产贪心）的档，`--candidate-profile` 才是表策略的档；
+/// 后者缺省等于前者，给 `hard+order` 就关掉启发式裁剪——候选侧因此看到纯合法集，而不是被裁过的候选域。
 /// 退出码：0 跑完（不管表学没学到东西）；2 参数错误 / 数据缺失 / 回放失败。
 /// </para>
 /// <para>
@@ -76,6 +78,7 @@ internal static class PriorityTableCommand
             dataRoot,
             PolicyAssembly.Default,
             options.Profile,
+            options.CandidateProfile,
             options.WindowOrNull,
             options.StepOrNull);
 
@@ -84,7 +87,8 @@ internal static class PriorityTableCommand
             CultureInfo.InvariantCulture,
             $"table search run={options.Run} dev={string.Join(",", options.DevCopies)} budget={options.Budget} "
             + $"maxRounds={options.MaxRounds} hot={options.Hot} landscape={options.Landscape} "
-            + $"profile={options.Profile} resume={options.Resume.ToString().ToLowerInvariant()}"));
+            + $"profile={options.Profile} candidateProfile={options.CandidateProfile} "
+            + $"resume={options.Resume.ToString().ToLowerInvariant()}"));
 
         var start = LoadStart(options);
         if (start is not null)
@@ -92,6 +96,16 @@ internal static class PriorityTableCommand
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"table resume path={options.TablePath} buckets={start.BucketCount} entries={start.EntryCount}"));
+
+            // 表里记着自己是在哪个候选侧档下学出来的；`--resume` 时若本次没给同一个档，
+            // 读回的入口会在另一次候选域里被继续改写，事后无法从表本身看出串过档。
+            if (!string.Equals(start.CandidateProfile, options.CandidateProfile.ToString(), StringComparison.Ordinal))
+            {
+                Console.Error.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"table warning: resuming a table learned under candidateProfile='{start.CandidateProfile}' "
+                    + $"with '{options.CandidateProfile}'; its entries were scored in a different candidate domain."));
+            }
         }
 
         var watch = Stopwatch.StartNew();
@@ -102,6 +116,10 @@ internal static class PriorityTableCommand
             options.MaxRounds,
             options.Hot,
             line => Console.WriteLine(line)).Run(start);
+
+        // 表里记的是「这张表在哪个候选侧档位下学出来的」：起点若是旧表（或空表）会带着缺省档，
+        // 所以在这里按本次参数覆盖一次——报告与 JSON 才能自证这一次跑的是宽域还是生产档。
+        search.Table.CandidateProfile = options.CandidateProfile.ToString();
 
         for (var index = 0; index < search.Baseline.Count; index++)
         {
@@ -142,8 +160,8 @@ internal static class PriorityTableCommand
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"table set={set} n={readings.Eval.Copies} dRatio={Percent(readings.Eval.RatioDelta.Median)} "
-                + $"dPotency={Percent(readings.Eval.PotencyDelta.Median)} dDamage={Percent(readings.Eval.DamageDelta.Median)} "
-                + $"dExpected={Percent(readings.ExpectedDelta.Median)} decisions={readings.Eval.DecisionChanges} "
+                + $"dPotency={readings.Eval.PotencyDelta.Median:0.#} dDamage={readings.Eval.DamageDelta.Median:0.#} "
+                + $"dExpected={readings.ExpectedDelta.Median:0.#} decisions={readings.Eval.DecisionChanges} "
                 + $"g1={Gate(match.Potency)} g2={damageGate.Status} g3={Gate(match.Principles)}"));
         }
 
@@ -336,7 +354,12 @@ internal static class PriorityTableCommand
             + $"{search.Evaluations}/{search.Budget} replays, truncated={search.Truncated.ToString().ToLowerInvariant()}."));
 
         if (search.Table.BucketCount == 0)
-            notes.Add("The learned table is empty, so the candidate arm is the greedy policy exactly; nothing is proposed.");
+        {
+            notes.Add(search.Table.CandidateProfile == options.Profile.ToString()
+                ? "The learned table is empty, so the candidate arm is the greedy policy exactly; nothing is proposed."
+                : $"The learned table is empty: the candidate arm is the host greedy policy replayed under '{search.Table.CandidateProfile}', "
+                  + "so a non-zero Δ measures the wider candidate domain against the production baseline, with no table entry yet.");
+        }
         else if (!gatesPass || significant.Count > 0 || !(hardSet?.Verdict.Passed ?? true))
             notes.Add("A learned table exists but at least one gate or axis blocks the proposal.");
 

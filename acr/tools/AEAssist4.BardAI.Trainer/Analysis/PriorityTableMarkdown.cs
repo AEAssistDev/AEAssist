@@ -39,8 +39,16 @@ internal static class PriorityTableMarkdown
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
             $"dev `{report.Options.Dev}`，预算 {report.Options.Budget} 次重放（实际 {report.Search.Evaluations} 次），"
-            + $"轴 `{report.Options.Landscape}`，约束档 `{report.Options.Profile}`，"
+            + $"轴 `{report.Options.Landscape}`，约束档 基线 `{report.Options.Profile}` / 候选侧 `{report.Options.CandidateProfile}`，"
             + $"起点 {(report.Options.Resume ? "读已有表" : "空表")}。\n\n"));
+        if (report.Options.CandidateProfile != report.Options.Profile)
+        {
+            text.Append(string.Create(
+                CultureInfo.InvariantCulture,
+                $"**两侧不同档**：基线侧仍走生产贪心（`{report.Options.Profile}` 的启发式裁剪），"
+                + $"候选侧换成 `{report.Options.CandidateProfile}`——差值的来源因此不只是换序，还包括"
+                + $"「生产贪心根本看不到、被 `BardPruneRules` 裁掉的动作」重新进入候选域。\n\n"));
+        }
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
             $"表落 `{report.TablePath}`（SHA-256 `{report.TableHash}`，{report.Search.Table.BucketCount} 桶 / "
@@ -109,7 +117,17 @@ internal static class PriorityTableMarkdown
     {
         var search = report.Search;
         text.Append("## 二、学习过程\n\n");
-        text.Append("基线 = `GreedyPolicy` + 默认排班；起点是空表（空表 = 逐条退回贪心，所以起点与基线逐位相同）。\n");
+        if (report.Options.CandidateProfile == report.Options.Profile)
+        {
+            text.Append("基线 = `GreedyPolicy` + 默认排班；起点是空表（空表 = 逐条退回贪心，所以起点与基线逐位相同）。\n");
+        }
+        else
+        {
+            text.Append(string.Create(
+                CultureInfo.InvariantCulture,
+                $"基线 = `GreedyPolicy` + 默认排班（`{report.Options.Profile}`）；起点是空表，但候选侧在 `{report.Options.CandidateProfile}` 下重放，"
+                + $"空表只表示「逐条退回宿主贪心」，**不**表示起点与基线逐位相同——起点本身已经换了候选域。\n"));
+        }
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
             $"共 {search.Steps.Count} 条提议：{search.Accepted.Count} 接受 / {search.Rejected.Count} 拒绝；"
@@ -378,6 +396,7 @@ internal static class PriorityTableMarkdown
             $"dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll search table --dev={report.Options.Dev} "
             + $"--budget={report.Options.Budget} --max-rounds={report.Options.MaxRounds} --hot={report.Options.Hot} "
             + $"--sets={report.Options.Sets} --copies={report.Options.Copies} --landscape={report.Options.Landscape} "
+            + $"--constraint-profile={report.Options.Profile} --candidate-profile={report.Options.CandidateProfile} "
             + $"--table={report.Options.TablePath} --out={report.Options.OutputPath} --run={report.Options.Run}\n"));
         text.Append("```\n\n");
         text.Append("同一组参数重跑应得到逐字节相同的表（同一个 SHA-256）与除耗时行外相同的本报告。\n");

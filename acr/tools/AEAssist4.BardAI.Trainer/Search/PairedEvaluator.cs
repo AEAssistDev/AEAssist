@@ -92,12 +92,16 @@ internal static class PairedEvaluator
     /// <param name="landscape">`--landscape` 的值（auto / 具体轴文件）。</param>
     /// <param name="baseline">基准装配。</param>
     /// <param name="candidate">候选装配。</param>
-    /// <param name="profile">约束档。</param>
+    /// <param name="profile">基线侧的约束档。</param>
     /// <param name="threads">并行度（副本之间）。</param>
     /// <param name="windowMs">窗口；null = 整场。</param>
     /// <param name="stepMs">步长；null = 生产口径。</param>
     /// <param name="axisFile">把两侧都钉在一条指定的轴上（求应对轴的第二段用）；null = 按 `set` 走 `--landscape`。</param>
     /// <param name="offset">从第几个副本开始取（升序）；给"同一份轴拆成 fit / select 两半"用。</param>
+    /// <param name="candidateProfile">
+    /// 候选侧的约束档；null = 与 <paramref name="profile"/> 相同（自对弈的既有调用一律走这条：
+    /// 两侧同档，Δ 只来自装配）。非 null 时只有候选侧重放换档，基线侧仍是生产档。
+    /// </param>
     public static SearchEval Evaluate(
         string dataRoot,
         string set,
@@ -110,7 +114,8 @@ internal static class PairedEvaluator
         long? windowMs = null,
         int? stepMs = null,
         string? axisFile = null,
-        int offset = 0)
+        int offset = 0,
+        BardConstraintProfile? candidateProfile = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(set);
@@ -130,7 +135,7 @@ internal static class PairedEvaluator
                 $"set '{set}' has {parses.Count} parses, so offset {offset} leaves nothing to replay."));
         }
 
-        return Run(set, taken, landscape, baseline, candidate, profile, threads, windowMs, stepMs, axisFile);
+        return Run(set, taken, landscape, baseline, candidate, profile, candidateProfile, threads, windowMs, stepMs, axisFile);
     }
 
     /// <summary>
@@ -143,11 +148,12 @@ internal static class PairedEvaluator
     /// <param name="landscape">`--landscape` 的值。</param>
     /// <param name="baseline">基准装配。</param>
     /// <param name="candidate">候选装配。</param>
-    /// <param name="profile">约束档。</param>
+    /// <param name="profile">基线侧的约束档。</param>
     /// <param name="threads">并行度。</param>
     /// <param name="windowMs">窗口；null = 整场。</param>
     /// <param name="stepMs">步长；null = 生产口径。</param>
     /// <param name="axisFile">钉死的轴文件；null = 按 `set` 走 `--landscape`。</param>
+    /// <param name="candidateProfile">候选侧的约束档；null = 与 <paramref name="profile"/> 相同。</param>
     public static SearchEval EvaluateRanks(
         string dataRoot,
         string set,
@@ -159,7 +165,8 @@ internal static class PairedEvaluator
         int threads,
         long? windowMs = null,
         int? stepMs = null,
-        string? axisFile = null)
+        string? axisFile = null,
+        BardConstraintProfile? candidateProfile = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(set);
@@ -178,7 +185,7 @@ internal static class PairedEvaluator
                 $"set '{set}' has no parse for rank(s) {string.Join(", ", missing)}; the hard set would silently shrink."));
         }
 
-        return Run(set, taken, landscape, baseline, candidate, profile, threads, windowMs, stepMs, axisFile);
+        return Run(set, taken, landscape, baseline, candidate, profile, candidateProfile, threads, windowMs, stepMs, axisFile);
     }
 
     /// <summary>配对重放的主体：逐副本两侧各跑一遍，收成 <see cref="SearchEval"/>。</summary>
@@ -189,6 +196,7 @@ internal static class PairedEvaluator
         PolicyAssembly baseline,
         PolicyAssembly candidate,
         BardConstraintProfile profile,
+        BardConstraintProfile? candidateProfile,
         int threads,
         long? windowMs,
         int? stepMs,
@@ -206,7 +214,7 @@ internal static class PairedEvaluator
                 : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash, source.ResponsePlan);
 
             var left = PairedScenarioCommand.RunOne(parse, set, scale, baseline, profile, windowMs, stepMs);
-            var right = PairedScenarioCommand.RunOne(parse, set, scale, candidate, profile, windowMs, stepMs);
+            var right = PairedScenarioCommand.RunOne(parse, set, scale, candidate, candidateProfile ?? profile, windowMs, stepMs);
 
             if (left.Reading.Error is not null || right.Reading.Error is not null)
             {

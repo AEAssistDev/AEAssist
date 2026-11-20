@@ -54,29 +54,43 @@ internal sealed class PriorityTableEvaluator
     private readonly string _dataRoot;
     private readonly PolicyAssembly _assembly;
     private readonly BardConstraintProfile _profile;
+    private readonly BardConstraintProfile _candidateProfile;
     private readonly long? _windowMs;
     private readonly int? _stepMs;
+    private readonly Action<RoutineHost>? _inspect;
 
     /// <summary>构造。</summary>
     /// <param name="dataRoot">参考序列数据根（绝对路径）。</param>
     /// <param name="assembly">两侧共用的装配（默认排班 + 默认标量）。</param>
-    /// <param name="profile">约束档。</param>
+    /// <param name="profile">基线侧（生产贪心）的约束档。</param>
+    /// <param name="candidateProfile">候选侧（表策略）的约束档；`hard+order` = 关掉启发式裁剪的纯合法集。</param>
     /// <param name="windowMs">窗口；null = 整场。</param>
     /// <param name="stepMs">步长；null = 生产口径。</param>
+    /// <param name="inspect">每次重放后把宿主交给它（观测宿主实际生效的约束档 / 策略）；null = 不观测，生产路径不传。</param>
     public PriorityTableEvaluator(
         string dataRoot,
         PolicyAssembly assembly,
         BardConstraintProfile profile,
+        BardConstraintProfile candidateProfile,
         long? windowMs = null,
-        int? stepMs = null)
+        int? stepMs = null,
+        Action<RoutineHost>? inspect = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         _dataRoot = dataRoot;
         _assembly = assembly ?? throw new ArgumentNullException(nameof(assembly));
         _profile = profile;
+        _candidateProfile = candidateProfile;
         _windowMs = windowMs;
         _stepMs = stepMs;
+        _inspect = inspect;
     }
+
+    /// <summary>基线侧（生产贪心）的约束档。</summary>
+    public BardConstraintProfile Profile => _profile;
+
+    /// <summary>候选侧（表策略）的约束档。</summary>
+    public BardConstraintProfile CandidateProfile => _candidateProfile;
 
     /// <summary>按坐标把 dev 副本读出来（缺一条都直接失败，不许静默缩小 dev 集）。</summary>
     /// <param name="copies">要哪几条。</param>
@@ -140,7 +154,9 @@ internal sealed class PriorityTableEvaluator
         var scale = source.Schedule is null
             ? ScenarioLandscape.Free()
             : ScenarioLandscape.Bind(replica.Parse, source.Name, source.Schedule, source.AxisFile, source.Hash, source.ResponsePlan);
-        return Run(replica.Parse, replica.Set, scale, table, decisions, out stats);
+        // 表为 null = 基线侧（生产贪心），非 null = 候选侧（表策略）：两侧各用各的约束档。
+        var profile = table is null ? _profile : _candidateProfile;
+        return Run(replica.Parse, replica.Set, scale, table, decisions, profile, out stats);
     }
 
     /// <summary>一个集上的配对读数（表 vs 基线），供验收门复用。</summary>
@@ -204,8 +220,8 @@ internal sealed class PriorityTableEvaluator
                 ? freeScale
                 : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash, source.ResponsePlan);
 
-            var baseline = Run(parse, set, scale, null, null, out _);
-            var candidate = Run(parse, set, scale, table, null, out var stats);
+            var baseline = Run(parse, set, scale, null, null, _profile, out _);
+            var candidate = Run(parse, set, scale, table, null, _candidateProfile, out var stats);
 
             if (baseline.Error is not null || candidate.Error is not null)
             {
@@ -273,6 +289,7 @@ internal sealed class PriorityTableEvaluator
         ScenarioLandscape scale,
         PriorityTable? table,
         List<PriorityDecision>? decisions,
+        BardConstraintProfile constraintProfile,
         out PriorityReplayStats stats)
     {
         var gcd = new PriorityStateLaneStats();
@@ -295,12 +312,13 @@ internal sealed class PriorityTableEvaluator
             parse,
             set,
             landscape: scale,
-            constraintProfile: _profile,
+            constraintProfile: constraintProfile,
             windowMs: _windowMs,
             plan: _assembly.Plan,
             parameters: _assembly.Parameters,
             policyFactory: factory,
-            stepMs: _stepMs);
+            stepMs: _stepMs,
+            inspect: _inspect);
 
         // 表为 null 时策略根本没被装上，两条车道的计数必然是 0：返回 Empty 而不是"看起来有账"。
         stats = table is null
