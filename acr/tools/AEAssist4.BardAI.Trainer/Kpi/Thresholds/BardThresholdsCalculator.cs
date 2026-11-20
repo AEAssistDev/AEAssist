@@ -21,6 +21,8 @@ internal static class BardThresholdsCalculator
             ["reference"] = "lindwurm",
             ["reference-101"] = "m1s",
             ["reference-102"] = "m2s",
+            // m2s 轴上的开发集（榜单 ranks 22–60）：`reference-102` 是留出集，调参只能看这一份。
+            ["reference-102-dev"] = "m2s",
         };
 
     /// <summary>

@@ -589,7 +589,7 @@ internal static class ResponseSolveCommand
             {
                 if (string.Equals(verify, fit, StringComparison.Ordinal) || string.Equals(verify, select, StringComparison.Ordinal))
                     throw new ArgumentException($"--verify={verify} must be a set neither --fit nor --select reads.");
-                if (!ScenarioConstants.TrainSets.Contains(verify, StringComparer.Ordinal)
+                if (!ScenarioConstants.SolvableSets.Contains(verify, StringComparer.Ordinal)
                     && !string.Equals(verify, ScenarioConstants.HeldOutSet, StringComparison.Ordinal))
                     throw new ArgumentException($"--verify={verify} is not a known dev set.");
             }
@@ -608,8 +608,8 @@ internal static class ResponseSolveCommand
                 throw new ArgumentException($"{option}={set} is a held-out set: the solver must never look at it.");
             }
 
-            if (!ScenarioConstants.TrainSets.Contains(set, StringComparer.Ordinal))
-                throw new ArgumentException($"{option}={set} is not a training set ({string.Join(", ", ScenarioConstants.TrainSets)}).");
+            if (!ScenarioConstants.SolvableSets.Contains(set, StringComparer.Ordinal))
+                throw new ArgumentException($"{option}={set} is not a training set ({string.Join(", ", ScenarioConstants.SolvableSets)}).");
         }
 
         private static bool TryValue(string arg, string name, out string value)

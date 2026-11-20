@@ -54,7 +54,10 @@ public class ReferenceSuiteTests
     {
         // 集 → 副本的映射只有 `BardThresholdsCalculator.DefaultFightMap` 一处；套件的三个名字必须与
         // 它的三个值同源，否则门槛换了副本、套件还指着旧名字（KPI 门会退回 no-reference）。
+        // 一个轴可以有多个开发集（m2s 的 `reference-102` 留出 + `reference-102-dev` 可调），
+        // 所以比的是去重后的副本名，不是映射条目数。
         var mapFights = BardThresholdsCalculator.DefaultFightMap.Values
+            .Distinct(StringComparer.Ordinal)
             .OrderBy(fight => fight, StringComparer.Ordinal).ToArray();
         var suiteFights = EpisodeScenarios.ReferenceFightNames
             .OrderBy(fight => fight, StringComparer.Ordinal).ToArray();

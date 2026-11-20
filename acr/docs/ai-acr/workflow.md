@@ -87,6 +87,16 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
 出口：`FactsDotClockTests` / `AxesConsensusTests` / `PartyBuffsTests` / `Top20AuditTests` / `Top20ScoreTests` 全绿，且清单与计分报告都带 SHA256。
 
+### m2s 轴上的开发集（`reference-102-dev`）
+
+`reference-102` 是留出集，任何 fit / select 都不许碰它，于是 m2s 这条轴此前**没有可调集的副本**（`solve response --axis=m2s` 直接报「held-out set」）。补法是另取一批**同轴不同人**的 parse：
+
+- 取 `encounter(id:102)`、`className/specName: Bard`、`metric: dps` 的榜单前 3 页（300 条），**剔除任何已有 `reference-sequences.jsonl` 里出现过的 `report.code`**（开发集与封存集共占用 120 个 code），按榜单名次顺序取前 20 份；
+- 每份按 `subType == "Bard"` 找诗人（国服 `subType` 是职业名），`fflogs-v2-fetch --actor=` 缓存，施法数 < 50 的丢弃换下一名；
+- 写成 `artifacts/fflogs/reference-102-dev/_identity.jsonl`（含 `rank` / `aDPS` / `rDPS`）→ `data ingest` → `data reference --min-parses=20` → 按 `report.code|fightID` 回填 `rank` / `aDPS` / `rDPS`。
+
+这一批落在榜单 **ranks 22–60**，是比 top-20 弱的一批人，所以它的 R **绝对值不可与 `reference-102` 直接比**（实测中位 1.0895 对 1.0787），只在**逐副本配对 Δ** 里有意义。三个轴各自的开发集现在是 `reference` / `reference-101` / `reference-102-dev`（`ScenarioConstants.SolvableSets`），`reference-102` 与 `heldout-*` 仍然是「只许看答案、不许调参」的那一档。
+
 # S3 尺子：先有可比读数，再谈训练
 
 这一阶段的目标是「同一份改动，两次读数能比」。缺了它，训练只会产出无法复算的分数。

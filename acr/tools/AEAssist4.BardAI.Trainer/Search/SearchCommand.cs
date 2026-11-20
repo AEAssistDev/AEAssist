@@ -358,10 +358,10 @@ internal static class SearchCommand
                     $"{option}={set} is a held-out set: the search must never look at it.");
             }
 
-            if (!ScenarioConstants.TrainSets.Contains(set, StringComparer.Ordinal))
+            if (!ScenarioConstants.SolvableSets.Contains(set, StringComparer.Ordinal))
             {
                 throw new ArgumentException(
-                    $"{option}={set} is not a training set ({string.Join(", ", ScenarioConstants.TrainSets)}).");
+                    $"{option}={set} is not a training set ({string.Join(", ", ScenarioConstants.SolvableSets)}).");
             }
         }
 
@@ -377,12 +377,12 @@ internal static class SearchCommand
                     $"--verify={set} is a sealed set: only the final acceptance may look at it.");
             }
 
-            if (!ScenarioConstants.TrainSets.Contains(set, StringComparer.Ordinal)
+            if (!ScenarioConstants.SolvableSets.Contains(set, StringComparer.Ordinal)
                 && !string.Equals(set, ScenarioConstants.HeldOutSet, StringComparison.Ordinal))
             {
                 throw new ArgumentException(
                     $"--verify={set} is not a known dev set "
-                    + $"({string.Join(", ", ScenarioConstants.TrainSets)}, {ScenarioConstants.HeldOutSet}).");
+                    + $"({string.Join(", ", ScenarioConstants.SolvableSets)}, {ScenarioConstants.HeldOutSet}).");
             }
         }
 

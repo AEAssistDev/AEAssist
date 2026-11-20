@@ -15,6 +15,16 @@ public static class ScenarioConstants
     /// <summary>训练集。</summary>
     public static readonly string[] TrainSets = ["reference", "reference-101"];
 
+    /// <summary>
+    /// m2s 轴上的开发集：`reference-102` 是留出集、任何 fit/select 都不许碰，所以 m2s 此前
+    /// 完全没有可调集的副本。这一批取的是榜单 ranks 22–60 里未占用的 20 份（与 top-20 不同一批人，
+    /// 水平更弱，因此 R 的绝对值不可与 `reference-102` 直接比，只用于配对 Δ）。
+    /// </summary>
+    public const string M2sDevSet = "reference-102-dev";
+
+    /// <summary>可以进 fit / select 的集（三个轴各有一份开发集）。</summary>
+    public static readonly string[] SolvableSets = ["reference", "reference-101", M2sDevSet];
+
     /// <summary>留出集，只做验证不参与训练。</summary>
     public const string HeldOutSet = "reference-102";
 
