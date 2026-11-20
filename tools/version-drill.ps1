@@ -7,7 +7,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 ... -SkipPrices     # 只跳过 3.7 分钟的价格拟合
 #
 # 合成补丁（可逆，全在 worktree 内）：
-#   1) test/AEAssist4.Simulation/SimulatedActionSpec.cs 的 heavy-shot 威力 160 → 170；
+#   1) acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs 的 heavy-shot 威力 160 → 170；
 #   2) artifacts/codegen/facts.json 的 gauge.dotDurationMs 45000 → 42000。
 #   1 走 facts-export 重算 factsHash；2 只改 gauge（B5b：gauge 不进 factsHash），
 #   但经 GeneratedFacts → BardJobFacts 真正改变世界里的 DoT 时长。
@@ -304,7 +304,7 @@ try {
 # ---------------------------------------------------------------------------
 # S1：合成补丁 + factsHash 重算
 # ---------------------------------------------------------------------------
-$patchStep = New-DrillStep "S1" "合成补丁 + factsHash 重算（facts-export）" "改 SimulatedActionSpec.cs heavy-shot 160→170；facts-export --out=artifacts/codegen/facts.json；改 gauge.dotDurationMs 45000→42000"
+$patchStep = New-DrillStep "S1" "合成补丁 + factsHash 重算（facts-export）" "改 BardActionTable.cs heavy-shot 160→170；facts-export --out=artifacts/codegen/facts.json；改 gauge.dotDurationMs 45000→42000"
 $patchWatch = [Diagnostics.Stopwatch]::StartNew()
 $hashBefore = $null
 $hashAfter = $null
@@ -312,7 +312,7 @@ $tableBefore = $null
 $tableAfter = $null
 try {
     $factsPath = Join-Path $worktreePath "artifacts/codegen/facts.json"
-    $specPath = Join-Path $worktreePath "test/AEAssist4.Simulation/SimulatedActionSpec.cs"
+    $specPath = Join-Path $worktreePath "acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs"
     $profilePath = Join-Path $worktreePath "test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json"
 
     $hashBefore = (Get-Json $factsPath).factsHash
@@ -321,7 +321,7 @@ try {
 
     $specText = [IO.File]::ReadAllText($specPath)
     $potencyMatches = ([regex]::Matches($specText, 'Potency = 160,')).Count
-    if ($potencyMatches -ne 1) { throw "SimulatedActionSpec.cs 里 'Potency = 160,' 出现 $potencyMatches 次；补丁假设它唯一。" }
+    if ($potencyMatches -ne 1) { throw "BardActionTable.cs 里 'Potency = 160,' 出现 $potencyMatches 次；补丁假设它唯一。" }
     [IO.File]::WriteAllText($specPath, $specText.Replace('Potency = 160,', 'Potency = 170,'))
 
     # facts-export 读的是世界动作表；先重建 Trainer 才能把 170 导出来。
@@ -341,7 +341,7 @@ try {
     $patchWatch.Stop()
     Set-StepResult $patchStep "pass" $patchWatch.Elapsed.TotalSeconds @(
         "真实输入：Codegen 读 artifacts/codegen/facts.json；它的生产者今天是 facts-export（读手写 SimulatedActionSpecs.BardDefaults）。tools/AEAssist4.CombatRoutine.DataPipeline 的 facts 子命令只做 DoT 时钟复核，不是事实源。",
-        "heavy-shot potency 160 → 170（test/AEAssist4.Simulation/SimulatedActionSpec.cs:229）",
+        "heavy-shot potency 160 → 170（acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:109）",
         "gauge.dotDurationMs 45000 → 42000（artifacts/codegen/facts.json:1426）",
         "factsHash $($hashBefore.Substring(0,12))… → $($hashAfter.Substring(0,12))…（只由 potency 驱动；gauge 不进哈希）",
         "tableHash（补丁前，profile）$($tableBefore.Substring(0,12))…；补丁后的值在 S2 通过 profile 门禁读出"
@@ -646,7 +646,7 @@ $overall = if ($fatal) { "**失败（脚本异常）**" } else {
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("| 文件 | 字段 | 旧值 | 新值 |")
 [void]$sb.AppendLine("|---|---|---:|---:|")
-[void]$sb.AppendLine("| ``test/AEAssist4.Simulation/SimulatedActionSpec.cs`` | ``heavy-shot`` (id 97) ``Potency`` | 160 | 170 |")
+[void]$sb.AppendLine("| ``acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`` | ``heavy-shot`` (id 97) ``Potency`` | 160 | 170 |")
 [void]$sb.AppendLine("| ``artifacts/codegen/facts.json`` | ``gauge.dotDurationMs`` | 45000 | 42000 |")
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("哈希：")
