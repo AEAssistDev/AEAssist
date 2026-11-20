@@ -170,7 +170,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
    - **棘轮（保真度）**：读数涨不改阈值；读数跌才按 `阈值 = floor(实测 − 2.0 pp, 0.1%)` 重钉，夹在 `[0.60, 0.99]`。
    - **认证**：`certification` 写死 99 / 95 / 95 / 100，四态 `PASS` / `FAIL` / `UNTESTED` / `NOT-APPLICABLE`；`UNTESTED` 使整场认证不成立，不能当通过。
 4. 外部裁定的版本锚点一起重核：xivanalysis 的 `dawntrail` 分支提交 `f532855e635bdfb4211cec8128d582dadfdc6a75`（2026-09-25）与 [世界机制的外部核对表](../ffxiv-mechanics-crosscheck.md) 是同一棵树。
-5. 想先看「版更第一小时」会发生什么，用 `tools/version-drill.ps1`：在一次性 worktree 里合成补丁（改一条威力、改一个 DoT 时长），走 facts 重算 → 保真度 → 相对门槛 → 出报告，live 树只多出一份 `artifacts/reports/version-drill/<tag>.md`，不碰 tracked 文件。
+5. 想先看「版更第一小时」会发生什么，用 `tools/version-drill.ps1`：在一次性 worktree 里合成补丁（改一条威力、改一个 DoT 时长），走 facts 重算 → 保真度 → 相对门槛 → 出报告，live 树只多出一份 `artifacts/reports/version-drill/<tag>.md`，不碰 tracked 文件。2026-11-20 按当前执行面校准：`eval prices` / `eval utility` / `gate` 三条链已移除，演练的对应两段改成能力探测并按设计跳过，报告结论写「完成」。
 
 出口：facts 哈希链（`facts.json` → `Facts.g.cs` → profile → 报告）自洽；阈值改动只有一条机械理由；认证八项没有 `UNTESTED`。
 
