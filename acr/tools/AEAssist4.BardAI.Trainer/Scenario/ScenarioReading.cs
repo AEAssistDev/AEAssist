@@ -122,6 +122,22 @@ public sealed record ScenarioReplicaReading(
     public long PolicyDamageDealt { get; init; }
 
     /// <summary>
+    /// 策略侧整场的**期望伤害**（世界 <c>TotalExpectedDamage</c>）：评分口径，不是实际伤害。
+    ///
+    /// <para>
+    /// 相位不敏感：世界的暴击/直击是确定性累加器（`SimulatedCombatWorld.Damage.cs:66-75`），
+    /// 换一个动作会让后面所有判定整体错位——实际伤害会因此凭空多出 6~8 %，那是运气搬家，不是变强。
+    /// 期望伤害按（暴击率 × 暴击倍率 + 直击率 × 直击倍率）在每一发上直接算期望，谁先谁后都不改总和，
+    /// 所以它才是「这一串决策值多少」的可比口径。
+    /// </para>
+    /// <para>
+    /// 与 <see cref="PolicyDamageDealt"/> 并列报：前者回答「决策好不好」，后者回答「这一把真的打出去多少」。
+    /// 只加观测，不参与 <c>ObjectiveValue</c>。
+    /// </para>
+    /// </summary>
+    public double PolicyExpectedDamage { get; init; }
+
+    /// <summary>
     /// 这一场的六条原则读数（G3）：与 KPI 同名同向，但量的是同一次重放的账。
     /// 缺省全 0 = 没接这条账的调用方；门把「全 0 对全 0」当平手（不因缺数据而放行）。
     /// </summary>

@@ -65,6 +65,10 @@ internal static class Program
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("priority-facts", StringComparison.OrdinalIgnoreCase))
             return Analysis.PriorityFactsCommand.Run(args);
 
+        // `analyze priority-model`：单副本前瞻模型 + beam 求解 + 回放验证（只读，跑两次真实回放）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("priority-model", StringComparison.OrdinalIgnoreCase))
+            return Analysis.PriorityModelCommand.Run(args);
+
         // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
             return FflogsV2Command.Run(mode, args);
@@ -223,6 +227,10 @@ internal static class Program
                         一类的可兑现余量：普查 → 可达状态表 → 影子 → 同时采纳整场重跑（只读）。
               analyze priority-facts [--out=artifacts/analysis/priority-facts.md]
                         动作效果账 + 三张声明表：授予/量谱/依赖图、复唱折算率、静态投影（只读）。
+              analyze priority-model --allow-research [--set=reference-101] [--rank=1]
+                        [--landscape=auto|free|<boss-id>] [--beam=32] [--epoch-ms=0] [--step-ms=0]
+                        [--horizon=8] [--rollout-beam=16] [--out=artifacts/analysis/priority-model.md]
+                        单副本前瞻模型（期望伤害）+ beam 求解 + 每 GCD 重解回放对拍（只读，不动生产策略）。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]

@@ -255,6 +255,9 @@ public static class ScenarioRunner
             {
                 // 世界真正扣出去的伤害：G2「吃爆发」唯一的观测面（威力账看不见队伍窗乘区）。
                 PolicyDamageDealt = world.TotalDamageDealt,
+                // 期望伤害：相位不敏感的评分口径（见 `ScenarioReplicaReading.PolicyExpectedDamage`）。
+                // 与实际伤害并列报，两者不是同一个问题。
+                PolicyExpectedDamage = world.TotalExpectedDamage,
                 // G3 的原则账：同一次重放，不额外采样、不额外跑世界。
                 Principle = principle,
             };
