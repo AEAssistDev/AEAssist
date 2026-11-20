@@ -242,7 +242,11 @@ public static class ScenarioRunner
                 reference.ReplaySubmitted,
                 reference.ReplayDropped,
                 reference.ReplaySkipped,
-                reference.ReplayTotal);
+                reference.ReplayTotal)
+            {
+                // 世界真正扣出去的伤害：G2「吃爆发」唯一的观测面（威力账看不见队伍窗乘区）。
+                PolicyDamageDealt = world.TotalDamageDealt,
+            };
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)
         {

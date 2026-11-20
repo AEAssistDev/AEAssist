@@ -105,7 +105,19 @@ public sealed record ScenarioReplicaReading(
     int ReplaySubmitted = 0,
     int ReplayDropped = 0,
     int ReplaySkipped = 0,
-    int ReplayTotal = 0);
+    int ReplayTotal = 0)
+{
+    /// <summary>
+    /// 策略侧整场结算伤害：乘完增伤/信念/暴击/直击与队伍支援窗之后的数。
+    ///
+    /// <para>
+    /// 与 <see cref="PolicyPotency"/> 是两个口径：后者是威力账（原则里的「不要浪费」按它算），
+    /// 前者是世界真正扣出去的血（原则里的「吃爆发 / 对齐」只有它看得见）。
+    /// 自对弈的 G2 门读这一项；只加观测，不参与 <c>ObjectiveValue</c>。
+    /// </para>
+    /// </summary>
+    public long PolicyDamageDealt { get; init; }
+}
 
 /// <summary>场景闭环单集汇总：R 的中位与 bootstrap 上下界、违规与完成数、目标回退计数，以及本集用的尺子。</summary>
 public sealed record ScenarioSetSummary(

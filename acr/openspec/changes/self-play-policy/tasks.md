@@ -22,7 +22,7 @@
   - 落地：`Weights`（归一化概率，缺项 = 0.5，全员满权重时退回均匀）、`Pick`（无放回，成员不足时全给）、`SeedFor`（FNV-1a over `tag:round`，不读时钟）；`SearchCommand.PfspOpponents = 3`。
 - [x] 没有历史时按均匀权重。
 - [x] 随机源由 tag 派生，不使用墙钟。
-- [ ] 胜率来自 `matches.jsonl`——账本随 R3 写，读回也放在 R3（现在调用方传空表，因此等价于均匀抽样）。
+- [ ] 胜率来自 `matches.jsonl`——账本改由 R6 写（R3 已产出逐副本 `ReplicaDelta`，落盘与读回归 R6；现在调用方传空表，因此等价于均匀抽样）。
 - [x] 测试：构造 3 个对手、胜率 1.0 / 0.5 / 0.0，抽样 500 次后最低胜率被选中的频率显著高于最高者；同一 tag 两次抽样序列相同。
   - `acr/test/AEAssist4.CombatRoutine.Fidelity/PfspSamplerTests.cs` 六条（权重偏向、全胜退回均匀、同种子同序列、无放回、频率排序、重复成员报错）。
 
@@ -31,11 +31,17 @@
 
 ## R3 双尺子匹配
 
-- [ ] `PairedEvaluator` 的结果里补 `ΔDamageDealt`（现有 `SearchEval` 只带 `ΔRatio` / `ΔPotency`）。
-- [ ] 新增 `Search/SelfPlayMatch.cs`：challenger 与指定对手在同批副本上配对，输出 G1（威力不劣）与 G2（窗伤害更好）两行判决。
-- [ ] 测试：构造三段人造数据（威力 +、伤害 −；威力持平、伤害 +；两者都 +），断言 G1/G2 的通过/拒绝符合 design.md §3。
+- [x] `PairedEvaluator` 的结果里补 `ΔDamageDealt`（现有 `SearchEval` 只带 `ΔRatio` / `ΔPotency`）。
+  - 落地：`ScenarioReplicaReading.PolicyDamageDealt`（init 属性，取 `world.TotalDamageDealt`，含队伍窗乘区）→ `SearchEval.DamageDelta` + `Replicas`（逐副本 `ReplicaDelta`）。威力账与伤害账并列，`ObjectiveValue` 不动。
+- [x] 新增 `Search/SelfPlayMatch.cs`：challenger 与指定对手在同批副本上配对，输出 G1（威力不劣）与 G2（窗伤害更好）两行判决。
+  - 落地：`SelfPlayJudge.Decide/Evaluate`（baseline=对手、candidate=候选）、`GateVerdict`；`search match` 子命令接受装配快照或联赛成员，打印两道门 + 逐副本 `dRatio/dPotency/dDamage/sameDecision` + `verdict`（退出码 0/2）。G1 沿用 `ChampionLoop` 口径（中位 ≥ 0 且非「p ≤ 0.05 且 负向多于正向」），G2 是严格版「中位 > 0」。
+- [x] 测试：构造三段人造数据（威力 +、伤害 −；威力持平、伤害 +；两者都 +），断言 G1/G2 的通过/拒绝符合 design.md §3。
+  - `acr/test/AEAssist4.CombatRoutine.Fidelity/SelfPlayMatchTests.cs` 五条：威力弱必拒、威力涨伤害跌必拒（严格版核心用例）、威力平伤害涨接受、伤害全 0 不算更好、detail 带两个中位与指纹。
 
-**做完标志**：一次候选对冠军的匹配打印两张表，数值与 `eval scenario` 的逐副本读数对得上。
+**做完标志**：一次候选对冠军的匹配打印两道门与逐副本明细，读数与 `eval scenario` 同源（都走 `PairedScenarioCommand.RunOne`，参考侧只用来钉住同一个世界）。
+- 2026-11-20 冒烟 1（同一装配，copies=2）：`g1 pass … median=0` / `g2 fail damage: not more median=0` / `verdict reject`——G2 严格性端到端成立。
+- 2026-11-20 冒烟 2（候选把绝峰箭 `ragingRemainingAtLeastMs` 8000→14000，copies=2）：`decisionChanges=2`、`g1 pass potency: not worse median=0`、`g2 fail damage: not more median=-36 pos=0 neg=2`、两行 `match replica … dDamage=-36 sameDecision=no`——决策变了、威力没变、伤害掉了 36，严格版拒；这正是「威力持平、窗伤害更差」的反例，说明双尺子确实分离出两个口径。
+- 逐副本账进 `matches.jsonl` 归 R6；R3 只到终端表与 `SearchEval.Replicas`。
 
 ## R4 原则硬门
 

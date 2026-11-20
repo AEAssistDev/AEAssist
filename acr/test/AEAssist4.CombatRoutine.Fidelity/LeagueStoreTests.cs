@@ -49,7 +49,7 @@ public sealed class LeagueStoreTests
         Assert.Equal(3, row.Copies);
         Assert.Equal(snapshot.Readings[0].DeltaRatioMedian, row.DeltaRatioMedian, 12);
         Assert.Equal(snapshot.Readings[0].DeltaPotencyMedian, row.DeltaPotencyMedian, 12);
-        Assert.Null(row.DeltaDamageMedian);
+        Assert.Equal(snapshot.Readings[0].DeltaDamageMedian!.Value, row.DeltaDamageMedian!.Value, 12);
     }
 
     [Fact]
@@ -128,6 +128,7 @@ public sealed class LeagueStoreTests
             deltas.Length,
             PairedDelta.Of(deltas),
             PairedDelta.Of(deltas.Select(delta => delta * 100d).ToList()),
+            PairedDelta.Of(deltas.Select(delta => delta * 1000d).ToList()),
             0);
 
     private sealed class TempDirectory : IDisposable

@@ -117,6 +117,6 @@ public sealed class PfspSamplerTests
             Tag,
             assembly,
             point,
-            [new SearchEval("reference", 1, PairedDelta.Of([0.001]), PairedDelta.Of([1d]), 0)]);
+            [new SearchEval("reference", 1, PairedDelta.Of([0.001]), PairedDelta.Of([1d]), PairedDelta.Of([1000d]), 0)]);
     }
 }

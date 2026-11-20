@@ -19,13 +19,43 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <param name="Copies">参与配对的实际副本数。</param>
 /// <param name="RatioDelta">逐副本 ΔRatio 的摘要（中位、符号检验）。</param>
 /// <param name="PotencyDelta">逐副本 ΔPolicyPotency 的摘要。</param>
+/// <param name="DamageDelta">逐副本 ΔPolicyDamageDealt 的摘要（世界结算伤害，含队伍窗乘区）。</param>
 /// <param name="DecisionChanges">两侧决策哈希不同的副本数（0 = 这一项没改变任何决策）。</param>
+/// <param name="Replicas">逐副本明细（按 rank 升序），账本与终端表都读它。</param>
 internal sealed record SearchEval(
     string Set,
     int Copies,
     PairedDelta RatioDelta,
     PairedDelta PotencyDelta,
-    int DecisionChanges);
+    PairedDelta DamageDelta,
+    int DecisionChanges,
+    IReadOnlyList<ReplicaDelta> Replicas)
+{
+    /// <summary>只要摘要、不要明细的便捷构造（联赛读数、测试）。</summary>
+    public SearchEval(
+        string set,
+        int copies,
+        PairedDelta ratioDelta,
+        PairedDelta potencyDelta,
+        PairedDelta damageDelta,
+        int decisionChanges)
+        : this(set, copies, ratioDelta, potencyDelta, damageDelta, decisionChanges, [])
+    {
+    }
+}
+
+/// <summary>一个副本的配对差（候选减对手）。</summary>
+/// <param name="Rank">副本 rank。</param>
+/// <param name="DeltaRatio">ΔR。</param>
+/// <param name="DeltaPotency">Δ威力。</param>
+/// <param name="DeltaDamage">Δ结算伤害。</param>
+/// <param name="SameDecision">两侧决策哈希是否逐位相同。</param>
+internal sealed record ReplicaDelta(
+    int Rank,
+    double DeltaRatio,
+    double DeltaPotency,
+    double DeltaDamage,
+    bool SameDecision);
 
 /// <summary>
 /// 配对评估器：把"两个装配在同一批副本上各跑一遍"收成一个函数，供搜索循环反复调用。
@@ -116,8 +146,10 @@ internal static class PairedEvaluator
             }
 
             return new DeltaRow(
+                parse.Rank,
                 right.Reading.Ratio - left.Reading.Ratio,
                 right.Reading.PolicyPotency - left.Reading.PolicyPotency,
+                right.Reading.PolicyDamageDealt - left.Reading.PolicyDamageDealt,
                 string.Equals(
                     left.Reading.DecisionHash.ToString("X16", CultureInfo.InvariantCulture),
                     right.Reading.DecisionHash.ToString("X16", CultureInfo.InvariantCulture),
@@ -129,9 +161,19 @@ internal static class PairedEvaluator
             deltas.Length,
             PairedDelta.Of(deltas.Select(row => row.DeltaRatio).ToList()),
             PairedDelta.Of(deltas.Select(row => row.DeltaPotency).ToList()),
-            deltas.Count(row => !row.SameDecision));
+            PairedDelta.Of(deltas.Select(row => row.DeltaDamage).ToList()),
+            deltas.Count(row => !row.SameDecision),
+            deltas
+                .Select(row => new ReplicaDelta(row.Rank, row.DeltaRatio, row.DeltaPotency, row.DeltaDamage, row.SameDecision))
+                .OrderBy(row => row.Rank)
+                .ToList());
     }
 
     /// <summary>一个副本的配对差；`SameDecision` 为真表示两侧决策哈希逐位相同。</summary>
-    private readonly record struct DeltaRow(double DeltaRatio, double DeltaPotency, bool SameDecision);
+    private readonly record struct DeltaRow(
+        int Rank,
+        double DeltaRatio,
+        double DeltaPotency,
+        double DeltaDamage,
+        bool SameDecision);
 }

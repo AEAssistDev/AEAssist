@@ -48,9 +48,12 @@ internal static class SearchCommand
     public static int Run(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
+        if (args.Length >= 2 && string.Equals(args[1], "match", StringComparison.OrdinalIgnoreCase))
+            return MatchCommand.Run(args);
         if (args.Length < 2 || !string.Equals(args[1], "run", StringComparison.OrdinalIgnoreCase))
         {
             Console.Error.WriteLine("usage: search run --space=<path> --generated-on=<yyyy-mm-dd> [--champion=<path>] …");
+            Console.Error.WriteLine("       search match --challenger=<path> --opponent=<path> [--set=<name>] …");
             return 2;
         }
 

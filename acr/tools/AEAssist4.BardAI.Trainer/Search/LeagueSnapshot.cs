@@ -23,7 +23,7 @@ internal sealed record LeagueKnob(SearchKnob Knob, long Value);
 /// <param name="RatioNegative">ΔRatio &lt; 0 的副本数。</param>
 /// <param name="RatioPValue">ΔRatio 的精确双侧符号检验 p。</param>
 /// <param name="DeltaPotencyMedian">ΔPolicyPotency 的中位（原始威力）。</param>
-/// <param name="DeltaDamageMedian">ΔDamageDealt 的中位；R1 还没有这条尺子，写 null。</param>
+/// <param name="DeltaDamageMedian">ΔDamageDealt 的中位（世界结算伤害）。</param>
 internal sealed record LeagueReading(
     string Set,
     int Copies,
@@ -49,7 +49,7 @@ internal sealed record LeagueReading(
             eval.RatioDelta.Negative,
             eval.RatioDelta.SignTestPValue,
             eval.PotencyDelta.Median,
-            null);
+            eval.DamageDelta.Median);
     }
 }
 
