@@ -456,7 +456,7 @@ try {
 # ---------------------------------------------------------------------------
 # S4：相对门槛（用旧 reference summary）
 # ---------------------------------------------------------------------------
-$thresholdStep = New-DrillStep "S4" "相对门槛（旧 reference summary）" "eval kpi-thresholds --summary=... --version=$To --generated-on=$GeneratedOn"
+$thresholdStep = New-DrillStep "S4" "相对门槛（现行 reference summary）" "eval kpi-thresholds --summary=... --version=$To --generated-on=$GeneratedOn"
 $thresholdWatch = [Diagnostics.Stopwatch]::StartNew()
 try {
     $thresholdDir = Join-Path $worktreePath "artifacts/tmp/drill-thresholds"
@@ -471,7 +471,7 @@ try {
     if ($thresholdRun.ExitCode -ne 0) { throw "eval kpi-thresholds 失败（exit $($thresholdRun.ExitCode)）。" }
     Copy-Item $thresholdOut (Join-Path $evidenceDir "thresholds-$To.json") -Force
 
-    $oldThresholdPath = Join-Path $liveRoot "config/thresholds-$From.json"
+    $oldThresholdPath = Join-Path $liveRoot "acr/config/thresholds-$From.json"
     $numericEqual = $null
     if (Test-Path $oldThresholdPath) {
         $oldText = [IO.File]::ReadAllText($oldThresholdPath)
@@ -482,11 +482,11 @@ try {
 
     $thresholdWatch.Stop()
     $note = if ($numericEqual -eq $true) {
-        "除 gameVersion 外与 config/thresholds-$From.json 逐字节相同 —— reference-side unchanged — expected"
+        "除 gameVersion 外与 acr/config/thresholds-$From.json 逐字节相同 —— reference-side unchanged — expected"
     } elseif ($numericEqual -eq $false) {
-        "与 config/thresholds-$From.json 不同（reference 汇总变了？）"
+        "与 acr/config/thresholds-$From.json 不同（reference 汇总变了？）"
     } else {
-        "缺少 config/thresholds-$From.json，无法比对"
+        "缺少 acr/config/thresholds-$From.json，无法比对"
     }
     $status = if ($numericEqual -eq $true) { "reference-side-unchanged" } else { "pass" }
     Set-StepResult $thresholdStep $status $thresholdWatch.Elapsed.TotalSeconds @(
@@ -709,7 +709,7 @@ foreach ($step in $script:steps) {
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("7  相对门槛（约 2 s，但 reference-side unchanged）")
 [void]$sb.AppendLine("   dotnet ... eval kpi-thresholds --summary=artifacts/reports/kpi/reference-summary.json --version=$To --generated-on=<date>")
-[void]$sb.AppendLine("   本演练除 gameVersion 外与 config/thresholds-$From.json 逐字节相同：旧 summary 不反映补丁。")
+[void]$sb.AppendLine("   本演练除 gameVersion 外与 acr/config/thresholds-$From.json 逐字节相同：reference 侧数据没变，补丁不反映在门槛里。")
 [void]$sb.AppendLine("   要做真：先用 7.6 日志重跑 eval kpi-reference --require-full，再喂给这一步。")
 [void]$sb.AppendLine()
 [void]$sb.AppendLine("8  影子价格（链已移除）")
