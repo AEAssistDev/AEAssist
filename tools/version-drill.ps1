@@ -1,10 +1,11 @@
 # 版本升级演练（E1）：在一次性 git worktree 里跑「7.5 → 7.6」的改 facts → 重算哈希 →
-# 保真度 → 相对门槛 → 影子价格 → 出「版更第一小时」清单。live 树只新增本脚本与
+# 保真度 → 相对门槛 → 出「版更第一小时」清单。live 树只新增
 # artifacts/reports/version-drill/<tag>.md（artifacts 已 gitignore），不改任何 tracked 文件。
 #
 # 用法：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 -From 7.5 -To 7.6 -Tag drill-76 -Worktree artifacts\tmp\drill-76
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools/version-drill.ps1 ... -SkipPrices     # 只跳过 3.7 分钟的价格拟合
+#
+# 当前执行面没有影子价格 / eval utility / gate 三条链，S5/S6 只做能力探测并按设计跳过。
 #
 # 合成补丁（可逆，全在 worktree 内）：
 #   1) acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs 的 heavy-shot 威力 160 → 170；
@@ -20,11 +21,7 @@ param(
     [string]$To = "7.6",
     [string]$Tag = "drill-76",
     [string]$Worktree = "artifacts\tmp\drill-76",
-    [string]$GeneratedOn = "2026-10-26",
-    [int]$PriceStride = 5,
-    [int]$PriceMaxStates = 24,
-    [int]$PriceWorkers = 8,
-    [switch]$SkipPrices
+    [string]$GeneratedOn = "2026-10-26"
 )
 
 $ErrorActionPreference = "Continue"
