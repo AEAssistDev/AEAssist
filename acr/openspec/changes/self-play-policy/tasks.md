@@ -60,11 +60,20 @@
 
 ## R5 Critic 困难样本
 
-- [ ] 新增 `Search/HardSetBuilder.cs`：从 `analyze deviation` 的 regret 与逐副本 Δ 排序取前 n 个困难点，写 `hard-set.json`（副本、种子、生成理由、当时读数）。
-- [ ] `SelfPlayMatch` 增加 G4：hard set 上威力不劣。
-- [ ] 测试：给定一份人造 regret 报告，产出的 hard set 覆盖最差点且可复现。
+- [x] 新增 `Search/HardSetBuilder.cs`：从 `analyze deviation` 的 regret 排序取前 n 个困难点，写 `hard-set.json`（副本、类别、车道序号、时刻、Δ、动作；带源报告路径与命令行）。
+  - 只收 `ForceApplied` 且非 `ForceMissed`、无 error、Δ 超过报告噪声线的点——按目录兜底命中的 Δ 不算"这一格值多少"。
+  - 排序确定：Δ 降序 → 集名 → rank → 车道 → 序号；同 tag 同报告重跑逐字相同。
+  - `HardSetStore` 负责落盘/读取（schema `self-play-hard-set-v1`），`search hard-set --report=… --generated-on=… [--out=…] [--tag=…] [--max-points=…]` 是入口（只读报告、不重放，秒级）。
+- [x] `SelfPlayMatch` 增加 G4：hard set 上**逐点**威力不劣（`ΔPolicyPotency ≥ 0`，逐点硬门而不是取中位——n ≤ 8，允许一个已知难点退步就等于没有 critic）。
+  - `PairedEvaluator.EvaluateRanks` 只重放 hard set 涉及的 rank；缺任一 rank 直接失败，不许静默缩小 hard set。
+  - `search match --hard-set=<path>` 打印 `match gate g4` 与逐点 `match hard …` 行；不给 hard set 时 G4 缺席，总判决不含它。
+- [x] 测试：`HardSetTests` 6 条（只挑超噪声且真命中的点、顺序稳定且受 `maxPoints` 截断、快照往返、拒异种 schema、一点退步即拒、全不劣才过）。
 
 **做完标志**：一轮自对弈里 critic 至少产出一份 hard set，且下一轮候选在它上面被评估。
+- 2026-11-20 冒烟：
+  - `search hard-set --report=artifacts/reports/analysis/m4-dev-after.json --max-points=4` → 4 点（`reference#1 song-switch/ogcd[0] dPct=1.8023` 最贵，其余 0.9676 / 0.6451 / 0.5632）。该报告是 `m4-deviation-v2`，命令会打一条口径提示（v3 才按 `PolicyWindowPotency` 读前缀威力），挑选只用排序，故照用。
+  - `search match --challenger=…apex14 --opponent=<league member> --set=reference --copies=2 --hard-set=…` → `g1 pass`（主集 `dPotency=0`）、`g2 fail`、`g3 pass`、**`g4 fail hard-set: worse n=4 worst=-320 at=reference-101#1`**，逐点行显示 reference-101#1 的两个 ogcd 点各 −320、reference#1 两点为 0。这正是 critic 的意义：主集威力没动，但已知难点所在的另一集副本掉了 320。
+- 口径备注：hard set 的"逐点不劣"比"整体中位不劣"严，天然会挡掉一部分只在少数副本上换时机的候选；若 R7 发现它把收益也一起挡掉，先调整 hard set 规模与噪声线，再考虑放宽到"最多一个点可小幅退步"。
 
 ## R6 预算、报告与开关
 

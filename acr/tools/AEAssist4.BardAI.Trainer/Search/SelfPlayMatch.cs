@@ -13,7 +13,7 @@ internal sealed record GateVerdict(bool Passed, string Detail);
 
 /// <summary>
 /// 一次自对弈匹配：候选对某个联赛成员，同一批副本上配对，给出 G1（威力不劣）、G2（窗伤害更好）
-/// 与 G3（原则账不劣）三道判决。
+/// 与 G3（原则账不劣）三道判决；给了 hard set 时再加 G4（难点副本上不劣）。
 ///
 /// <para>
 /// 三条门的尺子不同，是刻意的：<br/>
@@ -33,17 +33,25 @@ internal sealed record GateVerdict(bool Passed, string Detail);
 /// <param name="Potency">G1 判决。</param>
 /// <param name="Damage">G2 判决。</param>
 /// <param name="Principles">G3 判决。</param>
+/// <param name="HardSet">G4 判决；没有 hard set 时为 null（不参与总判决）。</param>
 internal sealed record SelfPlayMatch(
     string Challenger,
     string Opponent,
     SearchEval Eval,
     GateVerdict Potency,
     GateVerdict Damage,
-    GateVerdict Principles)
+    GateVerdict Principles,
+    GateVerdict? HardSet = null)
 {
-    /// <summary>三道门全过才算接受。</summary>
-    public bool Accepted => Potency.Passed && Damage.Passed && Principles.Passed;
+    /// <summary>门全过才算接受；给了 hard set 时 G4 也在内。</summary>
+    public bool Accepted =>
+        Potency.Passed && Damage.Passed && Principles.Passed && (HardSet?.Passed ?? true);
 }
+
+/// <summary>hard set 上的一条读数：哪个硬点、候选比对手多/少多少威力。</summary>
+/// <param name="Entry">硬点。</param>
+/// <param name="DeltaPotency">该副本上的 Δ威力（候选 − 对手）。</param>
+internal sealed record HardSetObservation(HardSetEntry Entry, double DeltaPotency);
 
 /// <summary>自对弈的判决器与执行入口。</summary>
 internal static class SelfPlayJudge
@@ -69,6 +77,95 @@ internal static class SelfPlayJudge
             JudgePotency(eval),
             JudgeDamage(eval),
             new GateVerdict(verdict.Passed, verdict.Detail));
+    }
+
+    /// <summary>带 hard set 的判决：G1–G3 之外再加 G4。</summary>
+    /// <param name="challenger">候选指纹。</param>
+    /// <param name="opponent">对手指纹。</param>
+    /// <param name="eval">配对读数。</param>
+    /// <param name="hardSet">hard set 上的逐点读数。</param>
+    public static SelfPlayMatch Decide(
+        string challenger,
+        string opponent,
+        SearchEval eval,
+        IReadOnlyList<HardSetObservation> hardSet)
+    {
+        var match = Decide(challenger, opponent, eval);
+        return match with { HardSet = JudgeHardSet(hardSet) };
+    }
+
+    /// <summary>
+    /// G4：hard set 上逐点不劣。n 很小（≤8），所以用逐点硬门而不是再取中位——
+    /// 允许"在一个已知难点上掉一点、总体赢更多"，hard set 就失去意义了。
+    /// </summary>
+    /// <param name="rows">逐点读数。</param>
+    public static GateVerdict JudgeHardSet(IReadOnlyList<HardSetObservation> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        if (rows.Count == 0)
+            return new GateVerdict(false, "hard-set: empty (no point above the noise line)");
+
+        var worse = rows.Where(row => row.DeltaPotency < 0d).ToList();
+        var worst = rows.MinBy(row => row.DeltaPotency)!;
+        var summary = string.Create(
+            CultureInfo.InvariantCulture,
+            $"hard-set: {(worse.Count == 0 ? "not worse" : "worse")} n={rows.Count} "
+            + $"worst={worst.DeltaPotency:0.###} at={worst.Entry.Set}#{worst.Entry.Rank}");
+
+        if (worse.Count == 0)
+            return new GateVerdict(true, summary);
+
+        var detail = string.Join(
+            " | ",
+            worse.Select(row => string.Create(
+                CultureInfo.InvariantCulture,
+                $"{row.Entry.Set}#{row.Entry.Rank} {row.Entry.Category}/{row.Entry.Lane}[{row.Entry.LaneIndex}] d={row.DeltaPotency:0.###}")));
+        return new GateVerdict(false, $"{summary} {detail}");
+    }
+
+    /// <summary>在 hard set 的每个副本上配对重放，返回逐点读数（不打总判决）。</summary>
+    /// <param name="dataRoot">参考序列数据根（绝对路径）。</param>
+    /// <param name="hardSet">hard set。</param>
+    /// <param name="landscape">`--landscape` 的值。</param>
+    /// <param name="challenger">候选装配。</param>
+    /// <param name="opponent">对手装配。</param>
+    /// <param name="profile">约束档。</param>
+    /// <param name="threads">并行度。</param>
+    /// <param name="axisFile">钉死的轴文件；null = 按集走 `--landscape`。</param>
+    public static IReadOnlyList<HardSetObservation> EvaluateHardSet(
+        string dataRoot,
+        HardSet hardSet,
+        string landscape,
+        PolicyAssembly challenger,
+        PolicyAssembly opponent,
+        BardConstraintProfile profile,
+        int threads,
+        string? axisFile = null)
+    {
+        ArgumentNullException.ThrowIfNull(hardSet);
+
+        var byRank = new Dictionary<(string Set, int Rank), double>();
+        foreach (var group in hardSet.Entries.GroupBy(entry => entry.Set, StringComparer.Ordinal))
+        {
+            var ranks = group.Select(entry => entry.Rank).Distinct().ToList();
+            var eval = PairedEvaluator.EvaluateRanks(
+                dataRoot,
+                group.Key,
+                ranks,
+                landscape,
+                opponent,
+                challenger,
+                profile,
+                threads,
+                axisFile: axisFile);
+
+            foreach (var replica in eval.Replicas)
+                byRank[(group.Key, replica.Rank)] = replica.DeltaPotency;
+        }
+
+        return hardSet.Entries
+            .Select(entry => new HardSetObservation(entry, byRank[(entry.Set, entry.Rank)]))
+            .ToList();
     }
 
     /// <summary>在同一批副本上跑候选与对手，再判决。</summary>

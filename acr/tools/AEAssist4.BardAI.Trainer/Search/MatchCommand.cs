@@ -10,7 +10,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
 /// `search match`：一次显式的自对弈匹配——候选对某个对手，同一批副本上配对，
-/// 打印 G1（威力不劣）与 G2（窗伤害更好）两张表与最终判决。
+/// 打印 G1（威力不劣）、G2（窗伤害更好）与 G3（原则账不劣）；给了 `--hard-set` 时再加 G4。
 ///
 /// <para>
 /// 它不写冠军、不改联赛，只把"这一对到底谁赢"摊开；账本（`matches.jsonl`）由搜索循环在 R6 接上。
@@ -18,6 +18,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <code>
 /// search match --challenger=artifacts/search/champion.json --opponent=artifacts/self-play/default/league/&lt;hash&gt;.json
 ///              --set=reference [--copies=20] [--landscape=auto] [--constraint-profile=all] [--threads=8]
+///              [--hard-set=artifacts/self-play/default/hard-set.json]
 /// </code>
 /// 退出码：0 跑完（不管判接受还是拒绝）；2 参数错误 / 文件读不动 / 数据缺失。
 /// </para>
@@ -47,6 +48,21 @@ internal static class MatchCommand
                 request.Profile,
                 request.Threads);
 
+            IReadOnlyList<HardSetObservation>? hardRows = null;
+            if (request.HardSetPath is not null)
+            {
+                var hardSet = HardSetStore.Load(request.HardSetPath);
+                hardRows = SelfPlayJudge.EvaluateHardSet(
+                    dataRoot,
+                    hardSet,
+                    request.Landscape,
+                    challenger,
+                    opponent,
+                    request.Profile,
+                    request.Threads);
+                match = match with { HardSet = SelfPlayJudge.JudgeHardSet(hardRows) };
+            }
+
             Console.WriteLine($"match challenger={match.Challenger}");
             Console.WriteLine($"match opponent={match.Opponent}");
             Console.WriteLine(string.Create(
@@ -57,6 +73,17 @@ internal static class MatchCommand
             PrintGate("g1", match.Potency);
             PrintGate("g2", match.Damage);
             PrintGate("g3", match.Principles);
+            if (match.HardSet is not null)
+            {
+                PrintGate("g4", match.HardSet);
+                foreach (var row in hardRows!)
+                {
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"match hard {row.Entry.Set}#{row.Entry.Rank} {row.Entry.Category}/{row.Entry.Lane}[{row.Entry.LaneIndex}] "
+                        + $"at={row.Entry.AtMs} dPotency={row.DeltaPotency:0.###}"));
+                }
+            }
 
             // 逐副本明细：与 `eval scenario` 的逐副本读数同源（同一条 RunOne 路径），
             // 只是这里两侧都跑策略、参考侧只用来钉住同一个世界。
@@ -120,12 +147,14 @@ internal static class MatchCommand
         int Copies,
         string Landscape,
         BardConstraintProfile Profile,
-        int Threads)
+        int Threads,
+        string? HardSetPath)
     {
         public static Request Parse(string[] args)
         {
             string? challenger = null;
             string? opponent = null;
+            string? hardSet = null;
             var set = ScenarioConstants.TrainSets[0];
             var copies = 20;
             var landscape = "auto";
@@ -151,6 +180,8 @@ internal static class MatchCommand
                 }
                 else if (TryValue(arg, "--threads", out var threadsValue))
                     threads = ParseInt(threadsValue, "--threads");
+                else if (TryValue(arg, "--hard-set", out var hardSetValue))
+                    hardSet = hardSetValue;
                 else
                     throw new ArgumentException($"unknown option '{arg}' for 'search match'.");
             }
@@ -164,7 +195,7 @@ internal static class MatchCommand
             if (threads < 1)
                 throw new ArgumentException("--threads must be at least 1.");
 
-            return new Request(challenger, opponent, set, copies, landscape, profile, threads);
+            return new Request(challenger, opponent, set, copies, landscape, profile, threads, hardSet);
         }
 
         private static bool TryValue(string arg, string name, out string value)

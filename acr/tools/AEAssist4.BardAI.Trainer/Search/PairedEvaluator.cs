@@ -3,6 +3,7 @@ using System.Globalization;
 using AEAssist.ACR.BardAI.Decision;
 
 using AEAssist4.BardAI.Trainer.Scenario;
+using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer.Search;
 
@@ -129,7 +130,70 @@ internal static class PairedEvaluator
                 $"set '{set}' has {parses.Count} parses, so offset {offset} leaves nothing to replay."));
         }
 
+        return Run(set, taken, landscape, baseline, candidate, profile, threads, windowMs, stepMs, axisFile);
+    }
 
+    /// <summary>
+    /// 只重放指定 rank 的副本（critic hard set 用：一个 hard 点只关心它自己所在的那一场）。
+    /// 缺任何一个 rank 都直接失败——静默少跑等于把 hard 点从门里悄悄删掉。
+    /// </summary>
+    /// <param name="dataRoot">参考序列数据根（绝对路径）。</param>
+    /// <param name="set">集名。</param>
+    /// <param name="ranks">要重放的副本 rank 集合。</param>
+    /// <param name="landscape">`--landscape` 的值。</param>
+    /// <param name="baseline">基准装配。</param>
+    /// <param name="candidate">候选装配。</param>
+    /// <param name="profile">约束档。</param>
+    /// <param name="threads">并行度。</param>
+    /// <param name="windowMs">窗口；null = 整场。</param>
+    /// <param name="stepMs">步长；null = 生产口径。</param>
+    /// <param name="axisFile">钉死的轴文件；null = 按 `set` 走 `--landscape`。</param>
+    public static SearchEval EvaluateRanks(
+        string dataRoot,
+        string set,
+        IReadOnlyCollection<int> ranks,
+        string landscape,
+        PolicyAssembly baseline,
+        PolicyAssembly candidate,
+        BardConstraintProfile profile,
+        int threads,
+        long? windowMs = null,
+        int? stepMs = null,
+        string? axisFile = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(set);
+        ArgumentNullException.ThrowIfNull(ranks);
+        ArgumentNullException.ThrowIfNull(baseline);
+        ArgumentNullException.ThrowIfNull(candidate);
+
+        var parses = ScenarioEvalCommand.LoadParses(dataRoot, set);
+        var wanted = ranks.ToHashSet();
+        var taken = parses.Where(parse => wanted.Contains(parse.Rank)).ToList();
+        var missing = wanted.Where(rank => taken.All(parse => parse.Rank != rank)).ToList();
+        if (missing.Count > 0)
+        {
+            throw new InvalidDataException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"set '{set}' has no parse for rank(s) {string.Join(", ", missing)}; the hard set would silently shrink."));
+        }
+
+        return Run(set, taken, landscape, baseline, candidate, profile, threads, windowMs, stepMs, axisFile);
+    }
+
+    /// <summary>配对重放的主体：逐副本两侧各跑一遍，收成 <see cref="SearchEval"/>。</summary>
+    private static SearchEval Run(
+        string set,
+        IReadOnlyList<FflogsReferenceSequence> taken,
+        string landscape,
+        PolicyAssembly baseline,
+        PolicyAssembly candidate,
+        BardConstraintProfile profile,
+        int threads,
+        long? windowMs,
+        int? stepMs,
+        string? axisFile)
+    {
         // 指定了轴文件就两侧都用它：换装配的搜索本来就不该顺带换世界。
         var source = axisFile is null ? LandscapeSource.Resolve(set, landscape) : LandscapeSource.FromFile(axisFile);
         var freeScale = ScenarioLandscape.Free();
