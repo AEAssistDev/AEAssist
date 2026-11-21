@@ -121,6 +121,8 @@ internal static class PriorityTableCommand
             options.MaxRounds,
             options.Hot,
             options.HotPerTier,
+            options.PromoteDepth,
+            options.HoldMoves,
             options.JudgeDamage,
             line => Console.WriteLine(line)).Run(start);
 
@@ -150,8 +152,10 @@ internal static class PriorityTableCommand
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"table policy gcd accepted={search.LearningStats.Gcd.Accepted} noBucket={search.LearningStats.Gcd.NoBucket} "
-            + $"noCandidate={search.LearningStats.Gcd.NoCandidate} ogcd accepted={search.LearningStats.Ogcd.Accepted} "
-            + $"noBucket={search.LearningStats.Ogcd.NoBucket} noCandidate={search.LearningStats.Ogcd.NoCandidate}"));
+            + $"noCandidate={search.LearningStats.Gcd.NoCandidate} held={search.LearningStats.Gcd.Held} "
+            + $"ogcd accepted={search.LearningStats.Ogcd.Accepted} "
+            + $"noBucket={search.LearningStats.Ogcd.NoBucket} noCandidate={search.LearningStats.Ogcd.NoCandidate} "
+            + $"held={search.LearningStats.Ogcd.Held}"));
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"table apex gcdDecisions={search.GcdDecisions} offered={search.ApexOffered} "

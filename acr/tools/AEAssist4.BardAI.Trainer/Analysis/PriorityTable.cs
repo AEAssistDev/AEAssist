@@ -15,8 +15,14 @@ internal sealed class PriorityTableRow
     /// <summary>oGCD 车道的动作 id 序列（高优先级在前）。</summary>
     public List<uint> Ogcd { get; } = [];
 
-    /// <summary>两条车道都空（这样的行不落盘）。</summary>
-    public bool IsEmpty => Gcd.Count == 0 && Ogcd.Count == 0;
+    /// <summary>GCD 车道显式扣住：这一拍什么都不打（只在安全门允许时由搜索写入）。</summary>
+    public bool GcdHeld { get; set; }
+
+    /// <summary>oGCD 车道显式扣住：这一格 weave 空着，留给下一拍。</summary>
+    public bool OgcdHeld { get; set; }
+
+    /// <summary>两条车道都没有裁决（既没有序列也没有扣住标记；这样的行不落盘）。</summary>
+    public bool IsEmpty => !GcdHeld && !OgcdHeld && Gcd.Count == 0 && Ogcd.Count == 0;
 }
 
 /// <summary>
@@ -74,15 +80,24 @@ internal sealed class PriorityTable
     public IReadOnlyList<string> Keys => [.. _rows.Keys];
 
     /// <summary>取某桶某车道的动作序列；没有这个桶就返回 false。</summary>
-    public bool TryGet(PriorityBucket bucket, bool isGcd, out IReadOnlyList<uint> actions)
+    public bool TryGet(PriorityBucket bucket, bool isGcd, out IReadOnlyList<uint> actions) =>
+        TryGet(bucket, isGcd, out actions, out _);
+
+    /// <summary>
+    /// 取某桶某车道的裁决。桶存在即返回 true；<paramref name="held"/> 为真表示这一车道被**显式扣住**
+    /// （空的序列不是"没有裁决"，而是"这一拍不打"）。
+    /// </summary>
+    public bool TryGet(PriorityBucket bucket, bool isGcd, out IReadOnlyList<uint> actions, out bool held)
     {
         if (_rows.TryGetValue(bucket.Key, out var row))
         {
             actions = isGcd ? row.Gcd : row.Ogcd;
-            return actions.Count > 0;
+            held = isGcd ? row.GcdHeld : row.OgcdHeld;
+            return held || actions.Count > 0;
         }
 
         actions = [];
+        held = false;
         return false;
     }
 
@@ -113,6 +128,11 @@ internal sealed class PriorityTable
         }
 
         var lane = isGcd ? row.Gcd : row.Ogcd;
+        if (isGcd)
+            row.GcdHeld = actions.Count == 0;
+        else
+            row.OgcdHeld = actions.Count == 0;
+
         lane.Clear();
         for (var index = 0; index < actions.Count && lane.Count < MaxRowLength; index++)
         {
@@ -133,7 +153,11 @@ internal sealed class PriorityTable
         clone.CandidateProfile = CandidateProfile;
         foreach (var pair in _rows)
         {
-            var row = new PriorityTableRow();
+            var row = new PriorityTableRow
+            {
+                GcdHeld = pair.Value.GcdHeld,
+                OgcdHeld = pair.Value.OgcdHeld,
+            };
             row.Gcd.AddRange(pair.Value.Gcd);
             row.Ogcd.AddRange(pair.Value.Ogcd);
             clone._rows[pair.Key] = row;
@@ -165,6 +189,7 @@ internal sealed class PriorityTable
                 AppendLane(builder, pair.Value.Gcd);
                 builder.Append(", \"ogcd\": ");
                 AppendLane(builder, pair.Value.Ogcd);
+                AppendHolds(builder, pair.Value);
                 builder.Append(" }");
                 builder.Append(++index < _rows.Count ? ",\n" : "\n");
             }
@@ -260,6 +285,9 @@ internal sealed class PriorityTable
                 var row = new PriorityTableRow();
                 ReadLane(item, "gcd", row.Gcd, path, keyText);
                 ReadLane(item, "ogcd", row.Ogcd, path, keyText);
+                ReadHolds(item, row, path, keyText);
+                if (row.GcdHeld && row.Gcd.Count > 0 || row.OgcdHeld && row.Ogcd.Count > 0)
+                    throw new InvalidDataException($"priority table '{path}' bucket '{keyText}' both holds and lists a lane.");
                 if (row.IsEmpty)
                     throw new InvalidDataException($"priority table '{path}' has an empty bucket '{keyText}'.");
 
@@ -281,6 +309,56 @@ internal sealed class PriorityTable
         }
 
         builder.Append(']');
+    }
+
+    // 扣住标记只在真的有车道被扣住时出现：没有它的表与加这个字段之前的表逐字节相同。
+    private static void AppendHolds(StringBuilder builder, PriorityTableRow row)
+    {
+        if (!row.GcdHeld && !row.OgcdHeld)
+            return;
+
+        builder.Append(", \"hold\": [");
+        var first = true;
+        foreach (var lane in new[] { ("gcd", row.GcdHeld), ("ogcd", row.OgcdHeld) })
+        {
+            if (!lane.Item2)
+                continue;
+
+            if (!first)
+                builder.Append(", ");
+            builder.Append('"').Append(lane.Item1).Append('"');
+            first = false;
+        }
+
+        builder.Append(']');
+    }
+
+    private static void ReadHolds(JsonElement item, PriorityTableRow row, string path, string key)
+    {
+        if (!item.TryGetProperty("hold", out var hold))
+            return;
+
+        if (hold.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException($"priority table '{path}' bucket '{key}' has a non-array 'hold'.");
+
+        foreach (var entry in hold.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException($"priority table '{path}' bucket '{key}' has a non-string 'hold' entry.");
+
+            switch (entry.GetString())
+            {
+                case "gcd":
+                    row.GcdHeld = true;
+                    break;
+                case "ogcd":
+                    row.OgcdHeld = true;
+                    break;
+                default:
+                    throw new InvalidDataException(
+                        $"priority table '{path}' bucket '{key}' has an unknown hold lane '{entry.GetString()}'.");
+            }
+        }
     }
 
     private static void ReadLane(JsonElement item, string name, List<uint> lane, string path, string key)

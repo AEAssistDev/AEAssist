@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 using AEAssist4.BardAI.Trainer.Scenario;
 
@@ -172,6 +172,8 @@ internal sealed class PriorityTableSearch
     private readonly int _maxRounds;
     private readonly int _hot;
     private readonly int _hotPerTier;
+    private readonly int _promoteDepth;
+    private readonly bool _holdMoves;
     private readonly bool _judgeDamage;
     private readonly Action<string> _log;
 
@@ -187,6 +189,8 @@ internal sealed class PriorityTableSearch
     /// <param name="maxRounds">最多几轮。</param>
     /// <param name="hot">每轮最多试几个热点。</param>
     /// <param name="hotPerTier">每轮给每个窗距离档保底几个热点；0 = 关。</param>
+    /// <param name="promoteDepth">换序深度：候选里第 2..(depth+1) 名都可以提到第 1（2 = 以前的行为）。</param>
+    /// <param name="holdMoves">是否生成「扣住」提议（只对 oGCD 车道；GCD 空闲等于少打一拍）。</param>
     /// <param name="judgeDamage">
     /// 判据口径：true = 世界结算伤害（`PolicyDamageDealt`，含队伍支援窗/增伤/暴击/直击）；
     /// false = 确定性期望伤害（`PolicyExpectedDamage`，默认，与历史读数逐位可比）。
@@ -199,6 +203,8 @@ internal sealed class PriorityTableSearch
         int maxRounds,
         int hot,
         int hotPerTier,
+        int promoteDepth,
+        bool holdMoves,
         bool judgeDamage,
         Action<string> log)
     {
@@ -208,6 +214,8 @@ internal sealed class PriorityTableSearch
         _maxRounds = maxRounds;
         _hot = hot;
         _hotPerTier = hotPerTier;
+        _promoteDepth = promoteDepth;
+        _holdMoves = holdMoves;
         _judgeDamage = judgeDamage;
         _log = log ?? throw new ArgumentNullException(nameof(log));
 
@@ -307,7 +315,7 @@ internal sealed class PriorityTableSearch
 
             var before = current.Select(row => Value(row.Reading)).ToArray();
             var beforeHashes = current.Select(row => row.Reading.DecisionHash).ToArray();
-            var hot = HotGroups(decisions);
+            var hot = HotGroups(decisions, _promoteDepth);
             List<PriorityHotGroup> window;
             if (_hotPerTier > 0)
             {
@@ -334,29 +342,45 @@ internal sealed class PriorityTableSearch
 
             foreach (var group in window)
             {
+                table.TryGet(group.Bucket, group.IsGcd, out var existing, out var existingHeld);
+                var laneBefore = new List<uint>();
+                if (existing.Count > 0)
+                    laneBefore.AddRange(existing);
+                else if (!existingHeld && group.SelectedActionId != 0)
+                    laneBefore.Add(group.SelectedActionId);
+
                 foreach (var promoted in group.Promotions)
                 {
-                    if (_evaluations + _dev.Count > _budget)
-                    {
-                        _truncated = true;
-                        break;
-                    }
-
-                    table.TryGet(group.Bucket, group.IsGcd, out var existing);
-                    var laneBefore = new List<uint>();
-                    if (existing.Count > 0)
-                        laneBefore.AddRange(existing);
-                    else if (group.SelectedActionId != 0)
-                        laneBefore.Add(group.SelectedActionId);
-
-                    var currentLeader = group.SelectedActionId;
                     if (laneBefore.Count > 0 && laneBefore[0] == promoted)
                         continue;
 
                     var laneAfter = new List<uint> { promoted };
                     laneAfter.AddRange(laneBefore.Where(actionId => actionId != promoted));
-                    if (laneAfter.Count == 1 && currentLeader != 0 && currentLeader != promoted)
-                        laneAfter.Add(currentLeader);
+                    if (laneAfter.Count == 1 && group.SelectedActionId != 0 && group.SelectedActionId != promoted)
+                        laneAfter.Add(group.SelectedActionId);
+
+                    Propose(laneBefore, laneAfter);
+                    if (_truncated)
+                        break;
+                }
+
+                // 扣住：这一格 weave 空着。只对 oGCD 车道生成——GCD 空闲等于白丢一拍，
+                // 那不是"攒资源"而是"少打"，安全门直接不让它进提议集。
+                if (!_truncated && _holdMoves && !group.IsGcd && !existingHeld && laneBefore.Count > 0)
+                    Propose(laneBefore, []);
+
+                if (_truncated)
+                    break;
+
+                // 局部函数：一次提议的完整流程（建副本、配对重放、判据、记账）。捕获 group/table/before，
+                // 所以把"提议什么"与"怎么判"分开，加 move 种类时只改上面的生成段。
+                void Propose(List<uint> laneBefore, List<uint> laneAfter)
+                {
+                    if (_evaluations + _dev.Count > _budget)
+                    {
+                        _truncated = true;
+                        return;
+                    }
 
                     var candidate = table.Clone();
                     candidate.Set(group.Bucket, group.IsGcd, laneAfter);
@@ -403,9 +427,6 @@ internal sealed class PriorityTableSearch
                         rejected++;
                     }
                 }
-
-                if (_truncated)
-                    break;
             }
 
             var roundSteps = steps.Where(step => step.Accepted && step.Round == round).ToList();
@@ -493,7 +514,7 @@ internal sealed class PriorityTableSearch
 
     // 热点：(桶, 车道) 组合按出现次数降序、桶键序数、车道；每个组合给出候选里第 2/3 名。
     // internal 是为了让测试钉住"同一份决策账 → 同一份提议次序"这条确定性。
-    internal static IReadOnlyList<PriorityHotGroup> HotGroups(IReadOnlyList<PriorityDecision> decisions)
+    internal static IReadOnlyList<PriorityHotGroup> HotGroups(IReadOnlyList<PriorityDecision> decisions, int promoteDepth = 2)
     {
         var groups = new Dictionary<string, PriorityHotGroup>(StringComparer.Ordinal);
         foreach (var decision in decisions)
@@ -519,7 +540,7 @@ internal sealed class PriorityTableSearch
         foreach (var group in groups.Values)
         {
             // 只试"第 2/3 名提到第 1"：第 1 名已经是答案，第 4 名往后收益太小、也不在题目范围内。
-            for (var index = 1; index < group.Candidates.Count && index <= 2; index++)
+            for (var index = 1; index < group.Candidates.Count && index <= promoteDepth; index++)
                 group.Promotions.Add(group.Candidates[index]);
         }
 

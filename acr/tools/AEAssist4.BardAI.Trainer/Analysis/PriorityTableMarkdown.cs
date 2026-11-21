@@ -41,6 +41,7 @@ internal static class PriorityTableMarkdown
             $"dev `{report.Options.Dev}`（`--dev-copies={report.Options.DevCopyCount}`，实际 {report.Options.DevCopies.Count} 条副本），"
             + $"预算 {report.Options.Budget} 次重放（实际 {report.Search.Evaluations} 次），"
             + $"轴 `{report.Options.Landscape}`，约束档 基线 `{report.Options.Profile}` / 候选侧 `{report.Options.CandidateProfile}`，"
+            + $"换序深度 {report.Options.PromoteDepth}，扣住提议 {(report.Options.HoldMoves ? "开" : "关")}，"
             + $"起点 {(report.Options.Resume ? "读已有表" : "空表")}。\n\n"));
         if (report.Options.CandidateProfile != report.Options.Profile)
         {
@@ -116,7 +117,7 @@ internal static class PriorityTableMarkdown
     {
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
-            $"| {gate} | `{set}` | {(verdict.Passed ? "pass" : "fail")} | median={Percent(delta.Median)} "
+            $"| {gate} | `{set}` | {(verdict.Passed ? "pass" : "fail")} | median={Absolute(delta.Median)} "
             + $"pos={delta.Positive} neg={delta.Negative} p={delta.SignTestPValue:0.####} |\n"));
     }
 
@@ -166,14 +167,14 @@ internal static class PriorityTableMarkdown
         text.Append("### 学习期注入账\n\n");
         var stats = report.LearningStats;
         text.Append("最后一轮记录时，表策略两条车道被问到的次数与实际用法（说明这张表真的进了决策路径，不是没人读的文件）。\n\n");
-        text.Append("| 车道 | 命中表 | 桶缺失→退路 | 候选不在表→退路 | 共问 |\n");
-        text.Append("|---|---:|---:|---:|---:|\n");
+        text.Append("| 车道 | 命中表 | 扣住 | 桶缺失→退路 | 候选不在表→退路 | 共问 |\n");
+        text.Append("|---|---:|---:|---:|---:|---:|\n");
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
-            $"| gcd | {stats.Gcd.Accepted} | {stats.Gcd.NoBucket} | {stats.Gcd.NoCandidate} | {stats.Gcd.Accepted + stats.Gcd.NoBucket + stats.Gcd.NoCandidate} |\n"));
+            $"| gcd | {stats.Gcd.Accepted} | {stats.Gcd.Held} | {stats.Gcd.NoBucket} | {stats.Gcd.NoCandidate} | {stats.Gcd.Waits} |\n"));
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
-            $"| ogcd | {stats.Ogcd.Accepted} | {stats.Ogcd.NoBucket} | {stats.Ogcd.NoCandidate} | {stats.Ogcd.Accepted + stats.Ogcd.NoBucket + stats.Ogcd.NoCandidate} |\n"));
+            $"| ogcd | {stats.Ogcd.Accepted} | {stats.Ogcd.Held} | {stats.Ogcd.NoBucket} | {stats.Ogcd.NoCandidate} | {stats.Ogcd.Waits} |\n"));
         text.Append('\n');
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
@@ -423,6 +424,7 @@ internal static class PriorityTableMarkdown
             + $"--sets={report.Options.Sets} --copies={report.Options.Copies} --landscape={report.Options.Landscape} "
             + $"--constraint-profile={report.Options.Profile} --candidate-profile={report.Options.CandidateProfile} "
             + $"--judge={(report.Options.JudgeDamage ? "damage" : "expected")} "
+            + $"--promote-depth={report.Options.PromoteDepth} --moves={(report.Options.HoldMoves ? "promote+hold" : "promote")} "
             + $"--table={report.Options.TablePath} --out={report.Options.OutputPath} --run={report.Options.Run}\n"));
         text.Append("```\n\n");
         text.Append("同一组参数重跑应得到逐字节相同的表（同一个 SHA-256）与除耗时行外相同的本报告。\n");

@@ -194,6 +194,23 @@ public sealed class PriorityTableTests
     }
 
     [Fact]
+    public void ThePromoteDepthAndHoldMovesDefaultToTheHistoricalBehaviour()
+    {
+        var defaults = PriorityTableOptions.Parse(["search", "table"]);
+        Assert.Equal(2, defaults.PromoteDepth);
+        Assert.False(defaults.HoldMoves);
+
+        var wide = PriorityTableOptions.Parse(["search", "table", "--promote-depth=4", "--moves=promote+hold"]);
+        Assert.Equal(4, wide.PromoteDepth);
+        Assert.True(wide.HoldMoves);
+
+        Assert.Throws<ArgumentException>(() =>
+            PriorityTableOptions.Parse(["search", "table", "--promote-depth=0"]));
+        Assert.Throws<ArgumentException>(() =>
+            PriorityTableOptions.Parse(["search", "table", "--moves=everything"]));
+    }
+
+    [Fact]
     public void TheJudgeSwitchDefaultsToExpectedAndOnlyAcceptsTwoNames()
     {
         Assert.False(PriorityTableOptions.Parse(["search", "table"]).JudgeDamage);
@@ -273,6 +290,48 @@ public sealed class PriorityTableTests
         Assert.Equal(801, hitChoice.Action.ActionId);
         Assert.Equal(0, hitFallback.Calls);
         Assert.Equal(1, hitPolicy.Gcd.Accepted);
+    }
+
+    [Fact]
+    public void AHeldLaneMakesThePolicyChooseNothingAndRoundTripsThroughTheFile()
+    {
+        var state = default(PlannerState);
+        var bucket = PriorityBucket.Of(state);
+        var table = new PriorityTable();
+        table.Set(bucket, isGcd: false, []);
+
+        // 桶存在 + 空序列 = 显式扣住，不是"没学过"。
+        Assert.True(table.TryGet(bucket, isGcd: false, out var actions, out var held));
+        Assert.True(held);
+        Assert.Empty(actions);
+
+        var json = table.ToJson();
+        Assert.Contains("\"hold\": [\"ogcd\"]", json, StringComparison.Ordinal);
+
+        var directory = Path.Combine(Path.GetTempPath(), "aeassist4-priority-table", Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "priority-table.json");
+            File.WriteAllText(path, json);
+            var loaded = PriorityTable.Load(path);
+            Assert.True(loaded.TryGet(bucket, isGcd: false, out var loadedActions, out var loadedHeld));
+            Assert.True(loadedHeld);
+            Assert.Empty(loadedActions);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+
+        // 策略侧：扣住 = 明确不决策，既不问退路也不打动作。
+        GreedyCandidate[] candidates = [Candidate(400), Candidate(500)];
+        var fallback = new FirstCandidatePolicy();
+        var policy = new PriorityTablePolicy(table, fallback);
+        Assert.False(policy.TrySelect(state, candidates, PlanActionKind.Ogcd, default, out _));
+        Assert.Equal(1, policy.Ogcd.Held);
+        Assert.Equal(0, fallback.Calls);
     }
 
     [Fact]

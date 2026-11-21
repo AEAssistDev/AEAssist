@@ -80,6 +80,18 @@ internal sealed class PriorityTableOptions
     public int HotPerTier { get; set; }
 
     /// <summary>
+    /// 换序深度：候选里第 2..(depth+1) 名都允许提到第 1 名（默认 2 = 只试第 2/3 名，与之前逐位相同）。
+    /// 深度加大能表达「打填充技而不打某个高权 GCD」（例如暂缓绝峰箭），代价是提议数与预算线性增长。
+    /// </summary>
+    public int PromoteDepth { get; set; } = 2;
+
+    /// <summary>
+    /// 是否生成「扣住」提议：把某个 oGCD 桶的整条车道清空，表示这一格 weave 空着。
+    /// 只对 oGCD 生成——GCD 空闲等于直接少打一拍，不是攒资源。默认关，保持历史读数可比。
+    /// </summary>
+    public bool HoldMoves { get; set; }
+
+    /// <summary>
     /// 学习判据读哪个账：`expected`（默认，`PolicyExpectedDamage`，确定性、与历史逐位可比）
     /// 或 `damage`（`PolicyDamageDealt`，世界结算伤害，含队伍支援窗/增伤/暴击/直击）。
     ///
@@ -181,6 +193,18 @@ internal sealed class PriorityTableOptions
                     break;
                 case "hot-tiers":
                     options.HotPerTier = Positive(Value(args, ref index, key, inline), key);
+                    break;
+                case "promote-depth":
+                    options.PromoteDepth = Positive(Value(args, ref index, key, inline), key);
+                    break;
+                case "moves":
+                    var moves = Value(args, ref index, key, inline);
+                    options.HoldMoves = moves switch
+                    {
+                        "promote" => false,
+                        "promote+hold" => true,
+                        _ => throw new ArgumentException($"--moves '{moves}' must be promote or promote+hold."),
+                    };
                     break;
                 case "judge":
                     var judge = Value(args, ref index, key, inline);

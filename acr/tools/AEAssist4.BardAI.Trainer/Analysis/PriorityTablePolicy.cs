@@ -62,12 +62,21 @@ internal sealed class PriorityTablePolicy : IPolicyProvider
             return _fallback.TrySelect(in state, candidates, lane, in weave, out choice);
 
         var bucket = PriorityBucket.Of(in state);
-        if (!_table.TryGet(bucket, gcdLane, out var actions))
+        if (!_table.TryGet(bucket, gcdLane, out var actions, out var held))
         {
             var unindexed = _fallback.TrySelect(in state, candidates, lane, in weave, out choice);
             if (unindexed)
                 stats.NoBucket++;
             return unindexed;
+        }
+
+        // 显式扣住：这一车道这一拍什么都不打（GCD 车道只有安全门放行时才可能被写进来）。
+        // 返回 false 就是宿主口径的 NoDecision，不会退回贪心——"扣住"与"表里没这条"必须分得开。
+        if (held)
+        {
+            stats.Held++;
+            choice = default;
+            return false;
         }
 
         for (var index = 0; index < actions.Count; index++)
