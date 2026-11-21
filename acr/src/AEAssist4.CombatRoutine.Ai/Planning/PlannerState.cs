@@ -144,6 +144,37 @@ public struct PlannerState
     public long BurstCycleMs;
 
     /// <summary>
+    /// **距下一个爆发窗起点还有多少毫秒**（`0` = 此刻在窗内，`-1` = 无未来窗/没声明）。
+    ///
+    /// <para>
+    /// 语义写死三档，读它之前先看 <see cref="BurstWindowKnown"/>：
+    /// <list type="bullet">
+    /// <item>`0`：此刻**已声明在窗内**（时间轴 `BurstAllowanceAt` 为 true）；</item>
+    /// <item>`&gt;0`：窗外，且距**最近一个未来 `Allowed` 窗起点**的毫秒数；</item>
+    /// <item>`-1`：不可知——投影层在时间轴没声明爆发时段（<see cref="BurstWindowKnown"/> 为假）时写 `-1`，
+    /// 或声明了但**再没有**未来的 `Allowed` 窗可以等。</item>
+    /// </list>
+    /// </para>
+    /// <para>
+    /// **为什么要有它**：窗前一拍（`0 &lt; 距离 ≤ 1 GCD`）与窗内是两种不同的决策处境——前者该攒、
+    /// 后者该放。只有 <see cref="InBurstWindow"/> 这个电平位时，整段"窗前"都被读成"窗外"，
+    /// 研究侧的桶也就分不出"现在扣住"与"现在离窗还很远"。它只服务**研究侧可见量**
+    /// （`PriorityBucket` 的窗距离档）：内核与包不读它做决策，候选域不因它变化；
+    /// 但 <see cref="BurstWindowKnown"/> 为真时它是状态身份的一部分（参与
+    /// `ValueEquals`/`ComputeCheapKey`）。
+    /// </para>
+    /// <para>
+    /// **唯一的写者是投影层**（`BardStateProjector`）：时间轴是外部声明，不在状态里，所以
+    /// <see cref="AdvanceTo"/> 不推它——推进时间不会让它变新鲜，重算由下一次投影完成。
+    /// **默认 0 是"偏向可放"的极性**：没投影的路径 `BurstWindowKnown` 为假（等于"不知道"），
+    /// 距离本来就不参与 `ValueEquals`/`ComputeCheapKey`。投影层保证 `Known == false ⇒ -1`，
+    /// 但 `default(PlannerState)` 的 `0` 只表示"没被投影"——消费前必须先查 `BurstWindowKnown`。
+    /// 万一有读者忘了查，`0` 读到的是"在窗里"（与投影层未声明时的 `?? true` 同向），而不是"离窗还有很远"。
+    /// </para>
+    /// </summary>
+    public long NextBurstInMs;
+
+    /// <summary>
     /// 终局爆发：主目标快死了，攒着的资源要尽快花（见 `BardFinalBurst`）。默认 false，
     /// 离线夹具与内核测试不填就是"不进终局爆发"，逐位不变。
     /// </summary>
@@ -975,6 +1006,10 @@ public struct PlannerState
 
         if (InBurstWindow != other.InBurstWindow || BurstWindowKnown != other.BurstWindowKnown)
             return false;
+        // 窗距离只在**知道**的时候比：`BurstWindowKnown` 为假时它是 -1（或者根本没被投影过的默认 0），
+        // 比它等于拿"没读到的数"判两个状态不同。`ComputeCheapKey` 用同一条件，单向约定仍然成立。
+        if (BurstWindowKnown && NextBurstInMs != other.NextBurstInMs)
+            return false;
         // 起手相位进相等判定：同一个 GCD 剩余、但"起手进行中"与"起手已过期"的候选域不同
         // （双团辅只在目标那拍开），少比这两项会把两种状态合成一个节点。
         if (OpenerPhase != other.OpenerPhase || OpenerTargetBurstGcd != other.OpenerTargetBurstGcd)
@@ -1166,6 +1201,8 @@ public struct PlannerState
         hash = Mix(hash, WeaveCapacityKnown ? 1UL : 0UL);
         hash = Mix(hash, InBurstWindow ? 1UL : 0UL);
         hash = Mix(hash, BurstWindowKnown ? 1UL : 0UL);
+        // 与 `ValueEquals` 同一条件：不知道窗距离时不混进去（否则"未知"会因为默认值不同被判成两个键）。
+        hash = Mix(hash, BurstWindowKnown ? (ulong)NextBurstInMs : 0UL);
         hash = Mix(hash, OpenerPhase);
         hash = Mix(hash, OpenerTargetBurstGcd);
         hash = Mix(hash, (ulong)CastActionId);

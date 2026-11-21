@@ -38,7 +38,7 @@ internal sealed class PlanFrontierHeap
 
     // **节点对象回收池。**
     //
-    // `Slot` 里按值内联了一个 `PlannerState`（实测 6992 字节，见 <see cref="PlanCapacity.StateByteBudget"/>；下文按同一批量取的 7760 记数，结论不变），所以每次 `Push` 都会分配约 7 KB。
+    // `Slot` 里按值内联了一个 `PlannerState`（实测 7024 字节，见 <see cref="PlanCapacity.StateByteBudget"/>；下文按同一批量取的 7760 记数，结论不变），所以每次 `Push` 都会分配约 7 KB。
     // 实测一个节点平均入队 3.3 次 ⇒ 每节点 24.7 KB 垃圾，2000 节点的一帧就是 49 MB——
     // 那不是"分配慢"，而是把 gen0 拖成每一帧多次回收（基准读数 p99 11.5 ms 的绝大部分）。
     //

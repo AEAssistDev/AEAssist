@@ -254,6 +254,14 @@ public sealed class BardStateProjector
         var declaredBurst = observation.Timeline.BurstAllowanceAt(timelineNow);
         state.InBurstWindow = declaredBurst ?? true;
         state.BurstWindowKnown = declaredBurst is not null;
+        // **窗距离**：与上面同一段、同一时刻、同一份窗口表，口径也与 `BurstAllowanceAt` 对齐。
+        // 窗内 = 0；窗外 = 距最近一个未来 `Allowed` 窗起点；没声明（或再没有未来窗）= -1。
+        state.NextBurstInMs = declaredBurst switch
+        {
+            null => -1L,
+            true => 0L,
+            _ => NextAllowedBurstStartInMs(observation.Timeline.BurstWindows, timelineNow),
+        };
 
         // **终局爆发**：主目标快死时开闸，攒着的资源尽快花；判据在 `BardFinalBurst`。
         state.InFinalBurst = facts.InFinalBurst;
@@ -1148,6 +1156,32 @@ public sealed class BardStateProjector
 
     private static void SetGauge(ref PlannerState state, PlanGaugeField field, int value) =>
         state.SetGauge(field, value, PlannerClock.UnknownMs, PlanFactStamp.Applied);
+
+    // 距最近一个**未来** `Allowed` 窗起点还有多少毫秒；没有就是 -1。
+    //
+    // 口径与 `CombatTimeline.BurstAllowanceAt` 对齐：窗区间半开 `[StartMs, EndMs)`——起点那一刻
+    // 已经在窗里（由 `declaredBurst` 判成 0），所以这里只找 `StartMs > nowMs` 的窗；`Forbidden`
+    // 不是"爆发窗起点"，不参与等待。窗内但被 `Forbidden` 压过（allowance 为 false）也走这一支：
+    // 此刻确实不在允许窗里，等待目标仍是下一个 `Allowed` 起点。
+    // internal：单测要逐条钉住半开区间与 `Forbidden` 不参与等待这两条口径，不值得为此跑整场模拟。
+    internal static long NextAllowedBurstStartInMs(IReadOnlyList<TimelineBurstWindow> windows, long nowMs)
+    {
+        var best = -1L;
+        for (var index = 0; index < windows.Count; index++)
+        {
+            var window = windows[index];
+            if (window.Mode != TimelineBurstMode.Allowed)
+                continue;
+            if (window.StartMs <= nowMs)
+                continue;
+
+            var remaining = window.StartMs - nowMs;
+            if (best < 0 || remaining < best)
+                best = remaining;
+        }
+
+        return best;
+    }
 }
 
 

@@ -85,7 +85,8 @@ internal static class PriorityTableCommand
         var dev = evaluator.LoadDev(options.DevCopies, options.Landscape);
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"table search run={options.Run} dev={string.Join(",", options.DevCopies)} budget={options.Budget} "
+            $"table search run={options.Run} dev={string.Join(",", options.DevCopies)} "
+            + $"devCopies={options.DevCopies.Count} budget={options.Budget} "
             + $"maxRounds={options.MaxRounds} hot={options.Hot} landscape={options.Landscape} "
             + $"profile={options.Profile} candidateProfile={options.CandidateProfile} "
             + $"resume={options.Resume.ToString().ToLowerInvariant()}"));
@@ -149,6 +150,16 @@ internal static class PriorityTableCommand
             CultureInfo.InvariantCulture,
             $"table apex gcdDecisions={search.GcdDecisions} offered={search.ApexOffered} "
             + $"rate={Percent(search.ApexOfferRate)}"));
+
+        // 窗距离档的命中分布：决策次数回答"新维度有没有被走到"，表行数回答"有没有真的长出新的桶"。
+        var distanceBuckets = search.DistanceTierBuckets;
+        for (var tier = 0; tier < PriorityBucket.BurstDistanceTierCount; tier++)
+        {
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"table distance tier={tier} label={PriorityBucket.BurstDistanceTierLabel(tier)} "
+                + $"buckets={distanceBuckets[tier]} decisions={search.DistanceTierOccurrences[tier]}"));
+        }
 
         var sets = new List<PriorityTableSetReading>(options.SetNames().Count);
         foreach (var set in options.SetNames())

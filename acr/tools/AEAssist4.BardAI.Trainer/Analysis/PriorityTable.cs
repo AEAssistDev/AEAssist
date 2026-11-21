@@ -98,7 +98,7 @@ internal sealed class PriorityTable
         ArgumentNullException.ThrowIfNull(actions);
         if (!_rows.TryGetValue(bucket.Key, out var row))
         {
-            // 键空间有 27648 个可能值，表只留走过的桶；到顶就**拒绝**而不是悄悄丢掉一行——
+            // 键空间有 138240 个可能值，表只留走过的桶；到顶就**拒绝**而不是悄悄丢掉一行——
             // 静默丢行会让"表里没有这个桶"与"这个桶没学过"变成同一件事。
             if (_rows.Count >= PriorityBucket.MaxBuckets)
             {
@@ -247,6 +247,13 @@ internal sealed class PriorityTable
                 }
 
                 var keyText = key.GetString()!;
+                if (PriorityBucket.BurstDistanceTierOfKey(keyText) >= PriorityBucket.BurstDistanceTierCount)
+                {
+                    throw new InvalidDataException(
+                        $"priority table '{path}' has bucket '{keyText}' without the window-distance dimension; "
+                        + "re-run `search table` to write a table in the current key shape.");
+                }
+
                 if (table._rows.ContainsKey(keyText))
                     throw new InvalidDataException($"priority table '{path}' repeats bucket '{keyText}'.");
 

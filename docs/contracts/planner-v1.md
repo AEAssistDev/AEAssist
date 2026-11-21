@@ -113,6 +113,18 @@ PlanTransitionResult AdvanceTo  (in PlannerState, long toMs,     in PlanRandomOu
 | 每个敌人 | 生命周期身份、HP、可攻击性、距离/范围事实、状态、自身 DoT 快照 |
 | 环境 | 阶段、未来可攻击区间、已知伤害/击退事件、战斗终点估计、固定团队模板相位 |
 | 版本 | 状态版本、约束版本、环境版本、模型版本（缓存键的四个分量） |
+| 爆发窗 | 时间轴有没有声明（`BurstWindowKnown`）、此刻在不在窗内（`InBurstWindow`）、**距下一个窗起点还有多少毫秒**（`NextBurstInMs`）、两窗起点的间隔（`BurstCycleMs`） |
+
+**爆发窗那一组的三态纪律**（`NextBurstInMs`，单位毫秒 `long`）：`0` = 已声明**此刻在窗内**；
+`> 0` = 窗外，值是距**最近一个未来 `Allowed` 窗起点**的毫秒数；`-1` = **不可知**——投影层在时间轴没声明爆发时段
+（`BurstWindowKnown == false`）时写 `-1`，或声明了但再没有未来的 `Allowed` 窗可以等（例如只声明了 `Forbidden`）。
+窗边界是半开的 `[StartMs, EndMs)`，与 `BurstAllowanceAt` 同源；`Forbidden` 窗不是"窗起点"，不参与等待。
+
+投影层保证 `BurstWindowKnown == false ⇒ NextBurstInMs == -1`。但 `default(PlannerState)` 的 `0` 只表示"没被投影"
+（教师、离线标签、内核测试走这条），**消费前必须先查 `BurstWindowKnown`**；这是唯一一处读 `0` 会拿到"在窗里"的地方，
+与投影层未声明时的 `InBurstWindow = true` 同向。行为与加这个字段之前逐位一致：内核与包不读它做决策，
+但 `BurstWindowKnown == true` 时它参与 `ValueEquals`/`ComputeCheapKey`（状态身份的一部分）；
+唯一读它做决策的是 Trainer 的 `PriorityBucket`（窗距离档），候选域与生产决策不因它变化。
 
 每个字段带**来源**与**置信度**：`PlanFactOrigin { Observed, Applied, Inferred }`。跨帧推断只能是
 `Inferred`，且推断值必须能与观测值区分——"满时长冒充未知"是禁止的（`PlanFactConfidence` 里 `Unknown`

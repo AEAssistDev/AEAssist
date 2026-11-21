@@ -43,7 +43,23 @@ internal sealed class PriorityTableOptions
     /// <summary>解析后的 dev 副本。</summary>
     public IReadOnlyList<PriorityDevCopy> DevCopies { get; set; } = ParseDev(DefaultDev);
 
-    /// <summary>预算：计 <see cref="ScenarioRunner"/> 的单次重放（两侧各算一次）。</summary>
+    /// <summary>
+    /// `--dev-copies=<N>`：每条 dev **集**取 rank 1..N（默认 1 = 只用 <see cref="Dev"/> 写的那几条，
+    /// 与加这个开关之前逐位相同）。
+    ///
+    /// <para>
+    /// 为什么需要它：上一轮（A 方案）的教训是"dev 只取单副本，噪声大于效应量"——一条交换在
+    /// 单个副本上 +0.2 % 可能只是这一份日志的相位巧合，表却会把它当真。N 条副本后，判据变成
+    /// "**每一条**副本都 Δ≥0"，单副本的侥幸会被自己的兄弟副本否掉。
+    /// </para>
+    /// <para>
+    /// N &gt; 1 时 `--dev` 里各集后面的 `:rank` 不参与（按定义就是从 1 数到 N）；重复出现的集
+    /// 只展开一次，次序按 `--dev` 里的出现次序。
+    /// </para>
+    /// </summary>
+    public int DevCopyCount { get; set; } = 1;
+
+    /// <summary>预算：计 <see cref="ScenarioRunner"/> 的单次重放（每条候选副本一次；每轮两侧基线另各记一次）。</summary>
     public int Budget { get; set; } = 300;
 
     /// <summary>坐标上升最多几轮（默认给到预算先耗尽的轮数，让 300 次重放真的被用满）。</summary>
@@ -131,6 +147,9 @@ internal sealed class PriorityTableOptions
                 case "budget":
                     options.Budget = Positive(Value(args, ref index, key, inline), key);
                     break;
+                case "dev-copies":
+                    options.DevCopyCount = Positive(Value(args, ref index, key, inline), key);
+                    break;
                 case "max-rounds":
                     options.MaxRounds = Positive(Value(args, ref index, key, inline), key);
                     break;
@@ -193,6 +212,8 @@ internal sealed class PriorityTableOptions
         if (!candidateProfileGiven)
             options.CandidateProfile = options.Profile;
 
+        options.ExpandDevCopies();
+
         if (string.IsNullOrWhiteSpace(options.Landscape))
             throw new ArgumentException("--landscape must not be empty.");
         if (string.IsNullOrWhiteSpace(options.TablePath))
@@ -208,6 +229,32 @@ internal sealed class PriorityTableOptions
 
     /// <summary>把 `--sets` 拆成集名列表（去空、保序）。</summary>
     public IReadOnlyList<string> SetNames() => Split(Sets);
+
+    /// <summary>
+    /// 按 <see cref="DevCopyCount"/> 展开 <see cref="DevCopies"/>。N = 1 时与 <see cref="ParseDev"/>
+    /// 的结果逐条相同（旧行为不变）；N &gt; 1 时每条集取 rank 1..N。
+    /// </summary>
+    public void ExpandDevCopies()
+    {
+        if (DevCopyCount <= 1)
+        {
+            DevCopies = ParseDev(Dev);
+            return;
+        }
+
+        var expanded = new List<PriorityDevCopy>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var copy in ParseDev(Dev))
+        {
+            if (!seen.Add(copy.Set))
+                continue;
+
+            for (var rank = 1; rank <= DevCopyCount; rank++)
+                expanded.Add(new PriorityDevCopy(copy.Set, rank));
+        }
+
+        DevCopies = expanded;
+    }
 
     /// <summary>只留非 0 的窗口与步长，交给重放。</summary>
     public long? WindowOrNull => WindowMs > 0 ? WindowMs : null;

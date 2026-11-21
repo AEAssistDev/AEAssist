@@ -35,10 +35,11 @@ internal static class PriorityTableMarkdown
         text.Append("# 状态桶 → 动作优先级表（模拟器当裁判）\n\n");
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
-            $"运行标签 `{report.Options.Run}`，判据 **v2**：三条 dev **逐条 Δ ≥ 0** 且**合并均值 > +0.10 %** 才接受一条交换（v1 用中位，n=3 时它等价于「至少两条各自涨 >0.10 %」，已弃用）。\n\n"));
+            $"运行标签 `{report.Options.Run}`，判据 **v2**：dev 副本 **逐条 Δ ≥ 0** 且**合并均值 > +0.10 %** 才接受一条交换（v1 用中位，n=3 时它等价于「至少两条各自涨 >0.10 %」，已弃用）。\n\n"));
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
-            $"dev `{report.Options.Dev}`，预算 {report.Options.Budget} 次重放（实际 {report.Search.Evaluations} 次），"
+            $"dev `{report.Options.Dev}`（`--dev-copies={report.Options.DevCopyCount}`，实际 {report.Options.DevCopies.Count} 条副本），"
+            + $"预算 {report.Options.Budget} 次重放（实际 {report.Search.Evaluations} 次），"
             + $"轴 `{report.Options.Landscape}`，约束档 基线 `{report.Options.Profile}` / 候选侧 `{report.Options.CandidateProfile}`，"
             + $"起点 {(report.Options.Resume ? "读已有表" : "空表")}。\n\n"));
         if (report.Options.CandidateProfile != report.Options.Profile)
@@ -266,7 +267,7 @@ internal static class PriorityTableMarkdown
         var table = report.Search.Table;
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
-            $"桶数 {table.BucketCount}、条目数 {table.EntryCount}。桶键写法 `s<歌>-v<灵魂之声档>-r<诗心档>-p<proc>-d<DoT档>-f<自身增伤>-b<爆发窗档>-e<目标数档>-w<weave档>`。\n\n"));
+            $"桶数 {table.BucketCount}、条目数 {table.EntryCount}。桶键写法 `s<歌>-v<灵魂之声档>-r<诗心档>-p<proc>-d<DoT档>-f<自身增伤>-b<爆发窗档>-e<目标数档>-w<weave档>-n<窗距离档>`。\n\n"));
         text.Append("| 维 | 档 |\n");
         text.Append("|---|---|\n");
         text.Append("| 战歌 | 无 / 贤者 / 军神 / 放浪（4） |\n");
@@ -278,9 +279,25 @@ internal static class PriorityTableMarkdown
         text.Append("| 爆发窗 | 时间轴未声明 / 窗外 / 窗内（3） |\n");
         text.Append("| 目标数 | 1 / 2 / ≥3（3） |\n");
         text.Append("| weave 空位 | 0 格 / 1 格 / ≥2 格或宿主没报读数（3） |\n");
+        text.Append("| 窗距离 | 窗内（0）/ 距下一窗起点 ≤1 GCD / ≤3 GCD / >3 GCD / 不可知（5） |\n");
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
-            $"\n键空间 4×4×4×2×4×2×3×3×3 = {PriorityBucket.SpaceSize}；表行数上限 {PriorityBucket.MaxBuckets}，只保留回放里真走过的桶（表里没有的桶逐条退回贪心）。\n\n"));
+            $"\n键空间 4×4×4×2×4×2×3×3×3×5 = {PriorityBucket.SpaceSize}；表行数上限 {PriorityBucket.MaxBuckets}，只保留回放里真走过的桶（表里没有的桶逐条退回贪心）。\n\n"));
+
+        // 新维度的命中分布：决策次数与表行数分开报——前者证明"走到过"，后者证明"真的分开记账了"。
+        var distanceBuckets = report.Search.DistanceTierBuckets;
+        var occurrences = report.Search.DistanceTierOccurrences;
+        text.Append("窗距离档的命中分布（学习期最后一轮）：\n\n");
+        text.Append("| 档 | 表行数 | 决策次数 |\n");
+        text.Append("|---|---:|---:|\n");
+        for (var tier = 0; tier < PriorityBucket.BurstDistanceTierCount; tier++)
+        {
+            text.Append(string.Create(
+                CultureInfo.InvariantCulture,
+                $"| {PriorityBucket.BurstDistanceTierLabel(tier)} | {distanceBuckets[tier]} | {occurrences[tier]} |\n"));
+        }
+
+        text.Append('\n');
         if (table.BucketCount > 0)
         {
             text.Append("学到的桶（前 20）：\n\n");
@@ -302,8 +319,8 @@ internal static class PriorityTableMarkdown
             var expected = reading.Readings.ExpectedDelta;
             text.Append(string.Create(
                 CultureInfo.InvariantCulture,
-                $"| `{reading.Set}` | {eval.Copies} | {Percent(eval.RatioDelta.Median)} | {Percent(eval.PotencyDelta.Median)} | "
-                + $"{Percent(eval.DamageDelta.Median)} | {Percent(expected.Median)} | {eval.DecisionChanges} |\n"));
+                $"| `{reading.Set}` | {eval.Copies} | {Percent(eval.RatioDelta.Median)} | {Absolute(eval.PotencyDelta.Median)} | "
+                + $"{Absolute(eval.DamageDelta.Median)} | {Absolute(expected.Median)} | {eval.DecisionChanges} |\n"));
         }
 
         text.Append("\n### 符号检验\n\n");
@@ -371,12 +388,13 @@ internal static class PriorityTableMarkdown
     {
         text.Append("## 六、局限与读法\n\n");
         text.Append("- 桶里没有「队伍支援窗」：它在世界侧（`SimulatedPartySpec` 的 120 s 周期乘区），");
-        text.Append("`PlannerState` 不暴露任何字段。桶用「自身增伤状态 + 声明爆发窗」两档代替，是最近似的可见代理；");
-        text.Append("free 轴上 `BurstWindowKnown=false`，爆发窗档恒为「未声明」，只有带轴集才带信息。\n");
-        text.Append("- 爆发窗只能记「未声明 / 窗外 / 窗内」三档：`PlannerState` 里没有「下一个窗还有多久」的可算字段");
-        text.Append("（`BurstCycleMs` 是两窗间隔、`TimelineEvents` 只有目标/锁定/阶段/结束），所以「窗前一拍」这一档做不出来。\n");
+        text.Append("`PlannerState` 不暴露任何字段。桶用「自身增伤状态 + 声明爆发窗 + 窗距离」代替，是最近似的可见代理；");
+        text.Append("free 轴上 `BurstWindowKnown=false`，爆发窗档恒为「未声明」、窗距离档恒为「不可知」，只有带轴集才带信息。\n");
+        text.Append("- 窗距离档用的是 `PlannerState.NextBurstInMs`（时间轴投影进状态的「距下一窗起点还有多少毫秒」），");
+        text.Append("边界切在当帧 `GcdDurationMs` 的 1 倍与 3 倍（没有读数时退回 2500 ms）——所以「窗前一拍」在加速装下按真实 GCD 判，");
+        text.Append("不是固定毫秒。它的粒度只到档：同一档里窗前 2.4 s 与 0.1 s 仍然同桶，这一维不解决「最后一毫秒」的取舍。\n");
         text.Append("- 这套桶与 S2 的 `PriorityStateBucket` **不是同一套档位**：S2 用 DoT 10 s/20 s 两刀、没有团辅/目标数/weave 维（106 桶）；");
-        text.Append("S3 按任务书用 DoT 7 s/20 s，并补了增伤、爆发窗、目标数、weave 四维。名字相近不代表可以直接对读。\n");
+        text.Append("S3 按任务书用 DoT 7 s/20 s，并补了增伤、爆发窗、目标数、weave、窗距离五维。名字相近不代表可以直接对读。\n");
         text.Append("- dev 含 `reference-102`：它在 `ScenarioConstants` 里登记为封存集，");
         text.Append("但本轮协议（m00001）指定三条轴既是 dev 又是验收轴，所以本报告里 `reference-102` 的读数是**样本内**的，");
         text.Append("不能再当「封存集证据」。\n");
@@ -387,13 +405,14 @@ internal static class PriorityTableMarkdown
             + "零伤害动作也记、同一动作换个时刻也变。实测一例：把 `7408`（Nature's Minne，0 威力）提到一个贪心选择「什么都不做」的 oGCD 桶首位，"
             + "三条 dev 里共多出 3 发提交、伤害动作的多重集不变，于是提交序列变了而 Δ期望恰好为 0.0000 %。"
             + "「决策变了但没赚」在这一族里的真实含义是「换了提交，但没换到伤害动作的集合」。\n");
-        text.Append("- 表的语义只有次序，没有收益/权重：一条交换被接受，只说明那三条 dev 的期望伤害没降且合并均值过线，");
+        text.Append("- 表的语义只有次序，没有收益/权重：一条交换被接受，只说明 dev 副本的期望伤害没降且合并均值过线，");
         text.Append("不代表这个桶在所有副本上都对。\n\n");
         text.Append("## 七、复现\n\n");
         text.Append("```powershell\n");
         text.Append(string.Create(
             CultureInfo.InvariantCulture,
             $"dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll search table --dev={report.Options.Dev} "
+            + $"--dev-copies={report.Options.DevCopyCount} "
             + $"--budget={report.Options.Budget} --max-rounds={report.Options.MaxRounds} --hot={report.Options.Hot} "
             + $"--sets={report.Options.Sets} --copies={report.Options.Copies} --landscape={report.Options.Landscape} "
             + $"--constraint-profile={report.Options.Profile} --candidate-profile={report.Options.CandidateProfile} "
@@ -408,6 +427,10 @@ internal static class PriorityTableMarkdown
 
     private static string Percent(double value) =>
         double.IsNaN(value) ? "n/a" : string.Create(CultureInfo.InvariantCulture, $"{value:+0.0000%;-0.0000%;0.0000%}");
+
+    // 绝对量（威力/伤害/期望的点数差）不能用百分比格式：0.539 % 的比率差换成功力是几十到几百点。
+    private static string Absolute(double value) =>
+        double.IsNaN(value) ? "n/a" : string.Create(CultureInfo.InvariantCulture, $"{value:+0.#;-0.#;0.#}");
 
     private static string Verdict(GateVerdict verdict) => verdict.Passed ? "pass" : "fail";
 

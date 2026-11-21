@@ -16,7 +16,7 @@ public sealed class PlannerStatePurityTests
     // A new field can land inside existing padding without changing
     // Unsafe.SizeOf (see PlanEnemySlot.cs:56-59), so the byte gate alone cannot
     // prove that no action-id-keyed table was added. Pin the whole field surface.
-    // Snapshot of the 52 public instance fields, sorted with StringComparer.Ordinal.
+    // Snapshot of the 53 public instance fields, sorted with StringComparer.Ordinal.
     private static readonly string[] PinnedFieldNames =
     [
         "ActionUseCount", "ActionUseCounts", "AnimationLockRemainingMs", "AnimationLockUnknown",
@@ -26,8 +26,8 @@ public sealed class PlannerStatePurityTests
         "GaugeSlots", "GcdDurationMs", "GcdRemainingMs", "GcdRemainingUnknown",
         "Hp", "InBurstWindow", "InCountdown", "InFinalBurst", "InFlight",
         "InFlightCount", "IsActionLocked", "IsCombatEnded", "IsDead", "IsImmune",
-        "LastConfirmedSequence", "MaxHp", "MitigationPercent", "Mp", "NowMs",
-        "ObligationCount", "Obligations", "OpenerPhase", "OpenerTargetBurstGcd",
+        "LastConfirmedSequence", "MaxHp", "MitigationPercent", "Mp", "NextBurstInMs",
+        "NowMs", "ObligationCount", "Obligations", "OpenerPhase", "OpenerTargetBurstGcd",
         "Phase", "PhaseNowMs", "RecastGroupCount", "RecastGroups", "Resource",
         "SelfStatusCount", "SelfStatuses", "ShieldPercent", "TimelineEventCount",
         "TimelineEvents", "Versions", "WeaveCapacityKnown", "WeaveSlotsAvailable",
@@ -52,6 +52,10 @@ public sealed class PlannerStatePurityTests
 
         Assert.True(size <= budget,
             $"PlannerState is {size} B; the byte budget is {budget} B");
+
+        // The exact size is pinned so the annotations in PlanCapacity.cs / PlanFrontierHeap.cs
+        // cannot drift silently; update all three together when a field is added.
+        Assert.Equal(7_024, size);
 
         // The comment in PlanCapacity.cs records a 90% headroom line. Keep the
         // state below it so a single new table cannot eat the whole margin.

@@ -239,7 +239,8 @@ internal static class Program
                         [--landscape=auto|free|<boss-id>] [--beam=32] [--epoch-ms=0] [--step-ms=0]
                         [--horizon=8] [--rollout-beam=16] [--out=artifacts/analysis/priority-model.md]
                         单副本前瞻模型（期望伤害）+ beam 求解 + 每 GCD 重解回放对拍（只读，不动生产策略）。
-              search table [--dev=reference-101:1,reference:1,reference-102:1] [--budget=300]
+              search table [--dev=reference-101:1,reference:1,reference-102:1] [--dev-copies=1]
+                        [--budget=300]
                         [--max-rounds=6] [--hot=12] [--sets=reference,reference-101,reference-102]
                         [--copies=20] [--landscape=auto|free|<boss-id>] [--constraint-profile=all]
                         [--threads=8] [--window=<ms>] [--step-ms=0]
@@ -247,7 +248,8 @@ internal static class Program
                         [--out=artifacts/analysis/priority-table.md] [--run=<label>]
                         [--hard-set=artifacts/self-play/default/hard-set.json]
                         用配对重放的期望伤害当裁判，坐标上升学「状态桶 → 动作优先级」表，再跑三轴 20 副本与 G1–G4。
-                        判据 v2：三条 dev 逐条 Δ ≥ 0 且合并均值 > +0.10 % 才接受一条交换；`--table` 同时是 `--resume` 的读入位置。
+                        判据 v2：dev 副本逐条 Δ ≥ 0 且合并均值 > +0.10 % 才接受一条交换（`--dev-copies=5` 时
+                        每条 dev 集取 rank 1..5，共 15 条副本，每条提议重放 15 条，另加每轮两侧基线各 15 条）；`--table` 同时是 `--resume` 的读入位置。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]

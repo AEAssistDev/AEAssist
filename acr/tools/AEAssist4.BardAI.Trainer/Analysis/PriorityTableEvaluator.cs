@@ -136,7 +136,7 @@ internal sealed class PriorityTableEvaluator
 
     /// <summary>
     /// 同上，并抄出这条副本上表策略的命中账（`Accepted`/`NoBucket`/`NoCandidate`）。
-    /// 学习期把三条 dev 的账加起来，报告据此证明"注入真的被问到了"，而不是学了一张没人读的表。
+    /// 学习期把 dev 副本的账加起来，报告据此证明"注入真的被问到了"，而不是学了一张没人读的表。
     /// </summary>
     /// <param name="replica">dev 副本。</param>
     /// <param name="table">表；null = 基线。</param>

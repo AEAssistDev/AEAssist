@@ -22,9 +22,10 @@ public sealed class PriorityTableTests
     public void TheBucketKeyIsStableAndItsTiersSplitAtTheDocumentedBoundaries()
     {
         // 桶键是全表的主键：格式一变，旧表与旧报告就对不上，所以逐字钉住。
+        // `-n` 段是窗距离档，追加在末尾——旧九维键因此仍是新键的前缀。
         Assert.Equal(
-            "s3-v2-r1-p1-d3-f1-b2-e0-w2",
-            new PriorityBucket(BardSong.WanderersMinuet, 2, 1, true, 3, SelfBuff: true, BurstTier: 2, EnemyTier: 0, WeaveTier: 2).Key);
+            "s3-v2-r1-p1-d3-f1-b2-e0-w2-n4",
+            new PriorityBucket(BardSong.WanderersMinuet, 2, 1, true, 3, SelfBuff: true, BurstTier: 2, EnemyTier: 0, WeaveTier: 2, BurstDistanceTier: 4).Key);
 
         // 灵魂之声：0 / 1–39 / 40–79 / 80–100。
         Assert.Equal(0, PriorityBucket.SoulVoiceTierOf(0));
@@ -68,16 +69,30 @@ public sealed class PriorityTableTests
         Assert.Equal(1, PriorityBucket.WeaveTierOf(1, known: true));
         Assert.Equal(2, PriorityBucket.WeaveTierOf(2, known: true));
 
+        // 窗距离：窗内 / ≤1 GCD / ≤3 GCD / >3 GCD / 不可知，边界用当帧 GCD 时长。
+        Assert.Equal(0, PriorityBucket.BurstDistanceTierOf(inBurstWindow: true, known: true, nextBurstInMs: 0, gcdDurationMs: 2_500));
+        Assert.Equal(4, PriorityBucket.BurstDistanceTierOf(inBurstWindow: true, known: false, nextBurstInMs: 0, gcdDurationMs: 2_500));
+        Assert.Equal(1, PriorityBucket.BurstDistanceTierOf(inBurstWindow: false, known: true, nextBurstInMs: 2_500, gcdDurationMs: 2_500));
+        Assert.Equal(2, PriorityBucket.BurstDistanceTierOf(inBurstWindow: false, known: true, nextBurstInMs: 2_501, gcdDurationMs: 2_500));
+        Assert.Equal(2, PriorityBucket.BurstDistanceTierOf(inBurstWindow: false, known: true, nextBurstInMs: 7_500, gcdDurationMs: 2_500));
+        Assert.Equal(3, PriorityBucket.BurstDistanceTierOf(inBurstWindow: false, known: true, nextBurstInMs: 7_501, gcdDurationMs: 2_500));
+        // 加锁装：GCD 2.0 s 时"一拍"就是 2.0 s，不是固定 2.5 s。
+        Assert.Equal(2, PriorityBucket.BurstDistanceTierOf(inBurstWindow: false, known: true, nextBurstInMs: 2_100, gcdDurationMs: 2_000));
+        // 没有 GCD 读数时退回 2500 ms 兜底。
+        Assert.Equal(1, PriorityBucket.BurstDistanceTierOf(inBurstWindow: false, known: true, nextBurstInMs: 2_500, gcdDurationMs: 0));
+        // `-1` 是"等不到窗"（没声明，或声明里再没有未来窗）——与窗内分开。
+        Assert.Equal(4, PriorityBucket.BurstDistanceTierOf(inBurstWindow: false, known: true, nextBurstInMs: -1, gcdDurationMs: 2_500));
+
         // 空状态落到的桶与"再算一次"的键都必须逐字相同。
         var empty = default(PlannerState);
         var bucket = PriorityBucket.Of(empty);
         Assert.Equal(
-            new PriorityBucket(BardSong.None, 0, 0, false, 0, SelfBuff: false, BurstTier: 2, EnemyTier: 0, WeaveTier: 2),
+            new PriorityBucket(BardSong.None, 0, 0, false, 0, SelfBuff: false, BurstTier: 2, EnemyTier: 0, WeaveTier: 2, BurstDistanceTier: 4),
             bucket);
         Assert.Equal(bucket.Key, PriorityBucket.Of(empty).Key);
 
-        // 键空间 27648 大于表行数上限 2000：上限保护的是产物大小，不是"桶维度够不够细"。
-        Assert.Equal(27_648, PriorityBucket.SpaceSize);
+        // 键空间 138240 大于表行数上限 2000：上限保护的是产物大小，不是"桶维度够不够细"。
+        Assert.Equal(138_240, PriorityBucket.SpaceSize);
         Assert.True(PriorityBucket.SpaceSize > PriorityBucket.MaxBuckets);
     }
 
@@ -113,6 +128,7 @@ public sealed class PriorityTableTests
         for (var burst = 0; burst < 3; burst++)
         for (var enemy = 0; enemy < 3; enemy++)
         for (var weave = 0; weave < 3; weave++)
+        for (var distance = 0; distance < PriorityBucket.BurstDistanceTierCount; distance++)
             yield return new PriorityBucket(
                 (BardSong)song,
                 soul,
@@ -122,7 +138,8 @@ public sealed class PriorityTableTests
                 selfBuff == 1,
                 burst,
                 enemy,
-                weave);
+                weave,
+                distance);
     }
 
     [Fact]
@@ -168,12 +185,44 @@ public sealed class PriorityTableTests
     }
 
     [Fact]
+    public void TheTableRejectsKeysFromBeforeTheWindowDistanceDimension()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "aeassist4-priority-table", Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "priority-table.json");
+            File.WriteAllText(path,
+                """
+                {
+                  "kind": "priority-table",
+                  "version": 1,
+                  "buckets": [
+                    {
+                      "key": "s1-v1-r0-p0-d2-f0-b0-e1-w2",
+                      "ogcd": [7408]
+                    }
+                  ]
+                }
+                """);
+
+            var error = Assert.Throws<InvalidDataException>(() => PriorityTable.Load(path));
+            Assert.Contains("window-distance", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void TheInjectedPolicyFallsBackToTheHostGreedyWhenItsBucketHasNoCandidateInTheDomain()
     {
         var state = default(PlannerState);
         var bucket = PriorityBucket.Of(state);
         Assert.Equal(
-            new PriorityBucket(BardSong.None, 0, 0, false, 0, SelfBuff: false, BurstTier: 2, EnemyTier: 0, WeaveTier: 2),
+            new PriorityBucket(BardSong.None, 0, 0, false, 0, SelfBuff: false, BurstTier: 2, EnemyTier: 0, WeaveTier: 2, BurstDistanceTier: 4),
             bucket);
 
         GreedyCandidate[] candidates = [Candidate(800), Candidate(801)];
@@ -245,7 +294,7 @@ public sealed class PriorityTableTests
     }
 
     private static PriorityBucket Bucket(int song) =>
-        new((BardSong)song, 1, 1, false, 2, SelfBuff: true, BurstTier: 1, EnemyTier: 0, WeaveTier: 2);
+        new((BardSong)song, 1, 1, false, 2, SelfBuff: true, BurstTier: 1, EnemyTier: 0, WeaveTier: 2, BurstDistanceTier: 4);
 
     private static GreedyCandidate Candidate(uint actionId) =>
         new(default(BardAction), PlanAction.Of((int)actionId, PlanActionKind.Gcd, PlanTarget.Self), 1f);

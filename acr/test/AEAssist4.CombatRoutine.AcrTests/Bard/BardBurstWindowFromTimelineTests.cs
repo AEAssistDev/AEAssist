@@ -116,6 +116,42 @@ public sealed class BardBurstWindowFromTimelineTests
     }
 
     /// <summary>
+    /// 窗距离（`NextBurstInMs`）在真实投影里也必须是三档，而不是"填了个 0 就算数"。
+    ///
+    /// <para>
+    /// 三条臂各钉一档：允许窗内 ⇒ `0`；整段禁止（声明了但再没有未来允许窗）⇒ `-1`；
+    /// 允许窗在**未来** ⇒ 正值，且等于"起点 − 现在"。最后一条是这一格存在的理由：
+    /// 只有电平位时它读成"窗外"，与"离窗还很远"无法区分。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheDistanceToTheNextWindowIsProjectedAlongsideTheLevelBit()
+    {
+        var inside = Run(
+            DurationMs: 3_000,
+            burstWindows: [new TimelineBurstWindow(0, 600_000, TimelineBurstMode.Allowed)]);
+        var undeclared = Run(DurationMs: 3_000, burstWindows: []);
+        var forbiddenOnly = Run(
+            DurationMs: 15_000,
+            burstWindows: [new TimelineBurstWindow(0, 600_000, TimelineBurstMode.Forbidden)]);
+        var future = Run(
+            DurationMs: 3_000,
+            burstWindows: [new TimelineBurstWindow(10_000, 600_000, TimelineBurstMode.Allowed)]);
+
+        Assert.Equal(0L, inside.View.NextBurstInMs);
+        Assert.Equal(-1L, undeclared.View.NextBurstInMs);
+        // 整段禁止：已知、关窗，但等待目标不存在（没有未来 `Allowed` 窗）。
+        Assert.True(forbiddenOnly.View.BurstWindowKnown);
+        Assert.Equal(-1L, forbiddenOnly.View.NextBurstInMs);
+        // 允许窗在未来：窗外且距离为正，且不超过"起点 − 现在"（`TimelineElapsedMs` 与 `NowMs` 同源时相等）。
+        Assert.True(future.View.BurstWindowKnown);
+        Assert.False(future.View.InBurstWindow);
+        Assert.True(
+            future.View.NextBurstInMs > 0 && future.View.NextBurstInMs <= 10_000L - future.View.NowMs,
+            $"future window distance must be positive and bounded by start-now (got {future.View.NextBurstInMs}, now={future.View.NowMs})");
+    }
+
+    /// <summary>
     /// 时间轴说"这里可以爆发"就必须真的爆发：禁止段内一件开关都不交，允许段开始之后至少交一件。
     ///
     /// <para>
@@ -168,7 +204,7 @@ public sealed class BardBurstWindowFromTimelineTests
 
         return ids;
     }
-    private readonly record struct PlannerView(bool BurstWindowKnown, bool InBurstWindow, long NowMs);
+    private readonly record struct PlannerView(bool BurstWindowKnown, bool InBurstWindow, long NowMs, long NextBurstInMs);
 
     /// <summary>
     /// 跑一场：`BardTimeline` 走生产同一条适配器（`From`），不带时间轴窗口，
@@ -193,7 +229,7 @@ public sealed class BardBurstWindowFromTimelineTests
             new EpisodeScenario("burst-window", Schedule: schedule, DurationMs: DurationMs));
 
         var state = policy.CurrentPlannerState;
-        return new ArmRun(new PlannerView(state.BurstWindowKnown, state.InBurstWindow, state.NowMs), result);
+        return new ArmRun(new PlannerView(state.BurstWindowKnown, state.InBurstWindow, state.NowMs, state.NextBurstInMs), result);
     }
 
     private static BardTimeline TimelineWith(params TimelineBurstWindow[] burstWindows)
