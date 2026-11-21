@@ -61,7 +61,7 @@ public sealed class MachinistCombatRunTests
     [Theory]
     [InlineData(true, true, false, SpreadShot, 11UL)]
     [InlineData(true, false, false, SplitShot, 10UL)]
-    [InlineData(true, true, true, SplitShot, 10UL)]
+    [InlineData(true, true, true, SpreadShot, 11UL)]
     [InlineData(false, true, false, SplitShot, 10UL)]
     public void DutyTargetingFindsTheConePackAndRespectsBothMasterAndAcrOptions(
         bool targeting, bool aoe, bool keep, uint firstGcd, ulong target)
@@ -77,8 +77,10 @@ public sealed class MachinistCombatRunTests
         }, targeting: settings => { settings.Enabled = targeting; settings.KeepCurrentTarget = keep; },
         inspect: world =>
         {
-            Assert.Equal(target, world.CurrentTargetObjectId);
-            Assert.Equal(target, App.Resolve<ICombatRoutineService>().Snapshot.LastFrame.CurrentTarget.ObjectId);
+            var snapshot = App.Resolve<ICombatRoutineService>().Snapshot;
+            Assert.Equal(10UL, world.CurrentTargetObjectId);
+            Assert.Equal(10UL, snapshot.LastFrame.CurrentTarget.ObjectId);
+            Assert.Equal(target, Assert.Single(snapshot.Attempts, x => x.ActualId == firstGcd).TargetObjectId);
         });
         Assert.Equal(firstGcd, trace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
     }
@@ -97,27 +99,61 @@ public sealed class MachinistCombatRunTests
             world.SetStatuses([new StatusSnapshot(player, FullMetalMachinist, player, 20_000, 1)]);
             world.PutOnRecast(SplitShot, BaseGcdMs);
             foreach (var action in new[] { AirAnchor, Drill, ChainSaw }) world.PutOnRecast(action, 0);
-        }, targeting: settings => settings.Enabled = true,
-        onAction: (world, action) => { if (action == FullMetalField) actualTarget = world.CurrentTargetObjectId; });
+        }, targeting: settings => settings.Enabled = true, inspect: world =>
+        {
+            Assert.Equal(10UL, world.CurrentTargetObjectId);
+            actualTarget = Assert.Single(App.Resolve<ICombatRoutineService>().Snapshot.Attempts,
+                x => x.ActualId == FullMetalField).TargetObjectId;
+        });
         Assert.Equal(FullMetalField, trace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
         Assert.Equal(12UL, actualTarget);
     }
 
     [Fact]
-    public void DutyTargetingKeepsTheUpcomingConeTargetWhileTheGcdIsCoolingDown()
+    public void DutyTargetingResortsTheHardTargetAndOutlinesTheSeparateAoeTargetOnSubmission()
     {
-        var trace = Run(3_000, enableBurst: false, level: 18, prepare: world =>
+        var outline = new RecordingTargetOutline();
+        long? submittedAt = null;
+        var trace = Run(4_600, enableBurst: false, level: 18, prepare: world =>
         {
             world.SetHeader(70, 1);
             world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress });
-            world.SetEntities([PlayerEntity(), EnemyEntity(10, new(-6, 0, 0)), EnemyEntity(11, new(0, 0, 8)),
-                EnemyEntity(12, new(3, 0, 9)), EnemyEntity(13, new(-3, 0, 9))]);
+            var initialTarget = EnemyEntity(10, new(-6, 0, 0));
+            var nearest = EnemyEntity(14, new(-4, 0, 0));
+            world.SetEntities([PlayerEntity(), initialTarget with { Snapshot = initialTarget.Snapshot with { CurrentHp = 20_000, MaxHp = 20_000 } },
+                EnemyEntity(11, new(0, 0, 8)), EnemyEntity(12, new(3, 0, 9)), EnemyEntity(13, new(-3, 0, 9)),
+                nearest with { Snapshot = nearest.Snapshot with { CurrentHp = 10_000, MaxHp = 10_000 } }]);
             world.PutOnRecast(HotShot, 0);
-        }, targeting: settings => settings.Enabled = true, onFrame: (world, elapsed) =>
+        }, targeting: settings =>
         {
-            if (elapsed is >= 100 and < 2_400) Assert.Equal(11UL, world.CurrentTargetObjectId);
+            settings.Enabled = true;
+            settings.Priority = TargetSelectorPriority.HighestMaxHp;
+        }, outline: outline, onFrame: (world, elapsed) =>
+        {
+            if (elapsed == 800)
+                App.Resolve<Configuration>().TargetSelector.Priority = TargetSelectorPriority.Nearest;
+            if (elapsed <= 800)
+                Assert.Equal(10UL, world.CurrentTargetObjectId);
+            if (elapsed >= 1_000)
+                Assert.Equal(14UL, world.CurrentTargetObjectId);
+
+            var expected = submittedAt is { } at && world.MonotonicTimeMs < at + 2_500 ? 11UL : (ulong?)null;
+            Assert.Equal(expected, outline.TargetId);
+        }, onAction: (world, action) =>
+        {
+            if (action == SpreadShot)
+            {
+                submittedAt = world.MonotonicTimeMs;
+                Assert.Equal(11UL, outline.TargetId);
+            }
+            else if (action == GaussRound)
+            {
+                var snapshot = App.Resolve<ICombatRoutineService>().Snapshot;
+                Assert.Equal(world.CurrentTargetObjectId, snapshot.Attempts.Last(x => x.ActualId == GaussRound).TargetObjectId);
+            }
         });
         Assert.Equal(SpreadShot, trace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
+        Assert.Null(outline.TargetId);
     }
 
     [Fact]
@@ -133,8 +169,12 @@ public sealed class MachinistCombatRunTests
             world.PutOnRecast(SplitShot, BaseGcdMs);
             world.PutOnRecast(AirAnchor, 0);
             world.PutOnRecast(Drill, 0);
-        }, targeting: settings => settings.Enabled = true,
-        onAction: (world, action) => { if (action == ChainSaw) actualTarget = world.CurrentTargetObjectId; });
+        }, targeting: settings => settings.Enabled = true, inspect: world =>
+        {
+            Assert.Equal(10UL, world.CurrentTargetObjectId);
+            actualTarget = Assert.Single(App.Resolve<ICombatRoutineService>().Snapshot.Attempts,
+                x => x.ActualId == ChainSaw).TargetObjectId;
+        });
         Assert.Equal(ChainSaw, trace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
         Assert.Equal(11UL, actualTarget);
     }
@@ -1053,7 +1093,7 @@ public sealed class MachinistCombatRunTests
         Action<SimulatedCombatWorld>? prepare = null, bool enableAoe = true,
         Action<SimulatedCombatWorld, int>? onFrame = null, Action<SimulatedCombatWorld>? inspect = null,
         RecordingPluginLog? probeLog = null, int stepMs = 100, Action<TargetSelectorSettings>? targeting = null,
-        Action<SimulatedCombatWorld, uint>? onAction = null)
+        Action<SimulatedCombatWorld, uint>? onAction = null, IMemApiTargetOutline? outline = null)
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
@@ -1065,6 +1105,8 @@ public sealed class MachinistCombatRunTests
         {
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (outline is not null)
+                overrides.AddSingleton(outline);
         });
         if (probeLog is not null)
         {
@@ -1078,6 +1120,14 @@ public sealed class MachinistCombatRunTests
         PackageSessionTests.TestPackage.FromMachinist().InstallInto(manager.AcrRootDirectory, PackageFolder);
         manager.ReloadAll();
         Assert.True(manager.SelectRotationByKey(RotationKey));
+        var targetSettings = App.Resolve<Configuration>().TargetSelector;
+        // 模拟器会加载其他用例留下的设置；在第一帧前归零，避免它们改掉本用例的起始目标。
+        targetSettings.Enabled = false;
+        targetSettings.KeepCurrentTarget = false;
+        targetSettings.ExcludeTrainingDummies = false;
+        targetSettings.Priority = TargetSelectorPriority.Nearest;
+        targetSettings.RangeYalms = 30;
+
         var combat = App.Resolve<ICombatRoutineService>();
         combat.IsEnabled = false;
         host.MockFramework.TriggerFrame();
@@ -1086,14 +1136,6 @@ public sealed class MachinistCombatRunTests
         Assert.True(ui.SetControl("aoe", SettingValue.FromBool(enableAoe)));
         ui.PublishFrame();
         Assert.Equal(enableBurst, ui.ContractSettings["burst"].Bool);
-        var targetSettings = App.Resolve<Configuration>().TargetSelector;
-        // `MockPluginInterface` 的配置目录在 TEMP 下跨进程共享，宿主的设置测试会留下
-        // `KeepCurrentTarget = true`；本类的用例一律从"不保留当前目标 + 最近优先"起步。
-        targetSettings.Enabled = false;
-        targetSettings.KeepCurrentTarget = false;
-        targetSettings.ExcludeTrainingDummies = false;
-        targetSettings.Priority = TargetSelectorPriority.Nearest;
-        targetSettings.RangeYalms = 30;
         targeting?.Invoke(targetSettings);
         combat.IsEnabled = true;
 
@@ -1137,6 +1179,14 @@ public sealed class MachinistCombatRunTests
             trace.Add((world.MonotonicTimeMs, actionId, kind));
             onAction?.Invoke(world, actionId);
         }
+    }
+
+    // 捕获宿主交给游戏适配器的目标，以验证描边跟随实际提交并按时撤下。
+    private sealed class RecordingTargetOutline : IMemApiTargetOutline
+    {
+        public Vector2? MarkerPosition => null;
+        public ulong? TargetId { get; private set; }
+        public void Update((ulong ObjectId, uint DataId)? target) => TargetId = target?.ObjectId;
     }
 
     private static void Seed(SimulatedCombatWorld world, byte level = MaxLevel, bool hasGauge = true)

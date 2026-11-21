@@ -17,17 +17,21 @@ public sealed class EnemyTargetRankerTests
         frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
         var provider = new AoeProvider(13);
         var ranker = new EnemyTargetRanker([new Rule(70, 12, 10), new Rule(70, 13, 10), new Rule(70, 14, null)]);
-        Assert.Equal(13UL, ranker.Pick(frame, new(), false, provider, 42)?.ObjectId);
+        Assert.Equal(12UL, ranker.Pick(frame, new(), false, out var advice, provider, 42)?.ObjectId);
+        Assert.Equal(13UL, advice.ObjectId);
         Assert.Equal(new ulong[] { 12, 13 }, provider.CandidateIds);
         Assert.Equal(new ulong[] { 11, 12, 13, 15 }, provider.EnemyIds); // 超出主目标距离的实体仍可用于范围覆盖。
         Assert.Equal(new ulong[] { 14 }, provider.ExcludedIds);
         Assert.Equal(42, provider.Epoch);
         provider.Target = 14;
-        Assert.Equal(12UL, ranker.Pick(frame, new(), false, provider)?.ObjectId);
+        Assert.Equal(12UL, ranker.Pick(frame, new(), false, out advice, provider)?.ObjectId);
+        Assert.False(advice.IsValid);
         provider.Target = 11;
-        Assert.Equal(12UL, ranker.Pick(frame, new(), false, provider)?.ObjectId);
+        Assert.Equal(12UL, ranker.Pick(frame, new(), false, out advice, provider)?.ObjectId);
+        Assert.False(advice.IsValid);
         provider.Target = 999;
-        Assert.Equal(12UL, ranker.Pick(frame, new(), false, provider)?.ObjectId);
+        Assert.Equal(12UL, ranker.Pick(frame, new(), false, out advice, provider)?.ObjectId);
+        Assert.False(advice.IsValid);
     }
 
     [Theory]
@@ -38,24 +42,29 @@ public sealed class EnemyTargetRankerTests
         var frame = Frame([Enemy(11, 1), Enemy(12, 5)], 11, 12);
         frame = frame with { Encounter = frame.Encounter with { InCombat = combat, DutyState = duty } };
         var provider = new AoeProvider(12);
-        Assert.Equal(11UL, new EnemyTargetRanker([]).Pick(frame, new(), false, provider)?.ObjectId);
+        Assert.Equal(11UL, new EnemyTargetRanker([]).Pick(frame, new(), false, out var advice, provider)?.ObjectId);
+        Assert.False(advice.IsValid);
         Assert.Equal(0, provider.Calls);
     }
 
-    [Fact]
-    public void AoeAdviceKeepsItsCurrentBestTargetButManualHoldSkipsTheCallback()
+    [Theory]
+    [InlineData(false, false, 11UL)]
+    [InlineData(false, true, null)]
+    [InlineData(true, false, null)]
+    public void HardTargetRankingAndPreservationApplyIndependentlyOfAoeAdvice(
+        bool keepCurrent, bool preserveCurrent, ulong? expectedHardTarget)
     {
         var frame = Frame([Enemy(11, 1), Enemy(12, 5)], 11, 12);
         frame = frame with { CurrentTarget = new(12), Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
         var provider = new AoeProvider(12);
         var ranker = new EnemyTargetRanker([]);
-        Assert.Null(ranker.Pick(frame, new(), false, provider));
-        Assert.Equal(1, provider.Calls);
-        provider.Target = 11;
-        Assert.Null(ranker.Pick(frame, new(), true, provider));
+        var settings = new TargetSelectorSettings { KeepCurrentTarget = keepCurrent };
+        Assert.Equal(expectedHardTarget, ranker.Pick(frame, settings, preserveCurrent, out var advice, provider)?.ObjectId);
+        Assert.Equal(12UL, advice.ObjectId);
         Assert.Equal(1, provider.Calls);
         provider.Target = 0;
-        Assert.Equal(11UL, ranker.Pick(frame, new(), false, provider)?.ObjectId);
+        Assert.Equal(expectedHardTarget, ranker.Pick(frame, settings, preserveCurrent, out advice, provider)?.ObjectId);
+        Assert.False(advice.IsValid);
     }
 
     [Fact]
@@ -65,7 +74,8 @@ public sealed class EnemyTargetRankerTests
         var frame = Frame(enemies, enemies.Select(e => e.ObjectId).ToArray());
         frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
         var provider = new AoeProvider(12);
-        Assert.Equal(11UL, new EnemyTargetRanker([]).Pick(frame, new(), false, provider)?.ObjectId);
+        Assert.Equal(11UL, new EnemyTargetRanker([]).Pick(frame, new(), false, out var advice, provider)?.ObjectId);
+        Assert.False(advice.IsValid);
         Assert.Equal(0, provider.Calls);
     }
 

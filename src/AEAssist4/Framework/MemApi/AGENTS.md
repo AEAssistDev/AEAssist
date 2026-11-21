@@ -12,7 +12,7 @@
 
 ## 接口层（`MemApiInterface/`）
 
-只有声明、没有实现：16 个 `.cs` 全是接口/枚举/纯值，没有 `unsafe`、没有 FFXIVClientStructs；唯一裸句柄是 `IMemApiTexture.ImGuiHandle` 的 `nint`。接口文件 `IMemApiAction` / `IMemApiAura` / `IMemApiClient` / `IMemApiCombat` / `IMemApiCountdown` / `IMemApiData` / `IMemApiDuty` / `IMemApiIcon` / `IMemApiJobGauge` / `IMemApiTarget` / `IMemApiTexture` / `IMemApiTextures` / `ITargetFacts`，纯值 `PlayerInfo` / `PotionItemInfo` / `ActionTarget`。
+只有声明、没有实现：17 个 `.cs` 全是接口/枚举/纯值，没有 `unsafe`、没有 FFXIVClientStructs；唯一裸句柄是 `IMemApiTexture.ImGuiHandle` 的 `nint`。接口文件 `IMemApiAction` / `IMemApiAura` / `IMemApiClient` / `IMemApiCombat` / `IMemApiCountdown` / `IMemApiData` / `IMemApiDuty` / `IMemApiIcon` / `IMemApiJobGauge` / `IMemApiTarget` / `IMemApiTargetOutline` / `IMemApiTexture` / `IMemApiTextures` / `ITargetFacts`，纯值 `PlayerInfo` / `PotionItemInfo` / `ActionTarget`。
 
 - 接口 `IMemApiXxx`，值类型不加 `MemApi` 前缀；量谱直接返回契约类型，不另开 `<职业>GaugeData`。具体类型不进容器，Simulator 替换的必须是接口。
 - 公开成员写中文 XML 注释，必须说清"读不到"长什么样（null / 默认值 / Unavailable）；纯值里没有就填默认值，不用乐观值伪装可用。
@@ -44,6 +44,7 @@
 ## 敌对列表
 
 - 实体表和用户选中目标共用分类：非小队的战斗 NPC 读取游戏的 `StatusFlags.Hostile`，训练木桩仍单独标成可攻击目标；不能把可选中的宠物、召唤物或助战 NPC 算成敌人。
+- `MemApiTargetOutline` 根据实例 ID 和 DataId 每帧重查原生模型。清理时只撤下同一模型上由它设置的颜色。目标上方的标记位置按这一帧的活动相机投影，传给浮层绘制的是可空的视口坐标。
 - 帧上的敌对列表只从 `UIState.Instance()->Hater` 读（32 槽，每槽只有 `EntityId` 与 `Enmity`）：**没有** `IsTargetable`/距离/血量，所以"这个目标现在能不能打"要回到帧实体分区与 `CheckActionRange` 判。不要用 `AgentHUD` 的 `CurrentTargetId`/`HudPartyMemberEnmity`——那是队友仇恨条 HUD，不是敌方列表。
 - 它是 `ICombatFrameSnapshotSource` 的成员（`SupportsEnemyList` + `TryCopyEnemyList`），不是新开接口：替身要能转发，放新接口就会绕开 `SimulatorEnvironment` 的三张表。
 - 地址读不到/未登录的语义与其它分区一致：不支持报 `Unavailable`，支持但这一帧失败返回 false → 发布器整帧跳过，绝不发一份"敌人数量为零"的可信帧。

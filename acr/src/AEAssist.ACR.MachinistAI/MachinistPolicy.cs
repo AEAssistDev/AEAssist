@@ -84,7 +84,16 @@ internal sealed class MachinistPolicy
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context)
     {
         if (frame.ExecutionWindow.PrePullOpenMs is > 0
-            || !frame.ExecutionWindow.CanSubmitGcd || !TryReadAttackContext(frame, out var attack))
+            || !frame.ExecutionWindow.CanSubmitGcd)
+            return ResolverResult.NoDecision;
+
+        var aoe = frame.AoeTargeting;
+        if (aoe.IsValid && context.ReadBool(MachinistSettings.Aoe)
+            && TargetSelection.Admit(frame, aoe.ObjectId) == TargetAdmission.Admitted
+            && IsAoeDecisionReady(frame, aoe.ActionKey))
+            return IntentBuild.Gcd(aoe.ActionKey, ActionTarget.ForObjectId(aoe.ObjectId));
+
+        if (!TryReadAttackContext(frame, out var attack))
             return ResolverResult.NoDecision;
 
         var enemies = frame.Entities.Span;
@@ -436,6 +445,16 @@ internal sealed class MachinistPolicy
         => FrameQuery.Action(frame, entry.Key) is
             { Availability: Availability.Available, IsUnlocked: true, ResolvedId: { } actual } state
             && MachinistActions.Accepts(entry, actual) && AcceptsTarget(state, nativeTarget);
+
+    // 提交前按当前帧重查动作，预测窗口不会把复唱或资源状态当成已就绪。
+    private static bool IsAoeDecisionReady(ICombatFrame frame, ActionCatalogKey key)
+    {
+        var entries = MachinistActions.Catalog.Entries;
+        for (var i = 0; i < entries.Count; i++)
+            if (entries[i].Key == key)
+                return entries[i].Kind == ActionKind.Gcd && Ready(frame, entries[i]);
+        return false;
+    }
 
     private static bool Ready(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget = null)
         => Ready(FrameQuery.Action(frame, entry.Key), entry, nativeTarget);

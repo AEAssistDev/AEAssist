@@ -18,9 +18,13 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
     private readonly EntitySnapshot[] _excluded = new EntitySnapshot[256];
     private readonly AoeTargetCandidate[] _candidates = new AoeTargetCandidate[256];
 
+    public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent) =>
+        Pick(frame, settings, preserveCurrent, out _);
+
     public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent,
-        IAoeTargetingProvider? aoe = null, long epoch = 0)
+        out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0)
     {
+        aoeDecision = default;
         var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat) == true;
         var enemyList = frame.EnemyList;
         var restrictToList = enemyList.IsAvailable && (inCombat || !enemyList.Entries.IsEmpty);
@@ -40,6 +44,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
         _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules);
         var entities = frame.Entities.Span;
         var current = frame.CurrentTarget.ObjectId ?? 0;
+        var keepCurrent = settings.KeepCurrentTarget && current != 0;
         var bestIndex = -1;
         long bestDutyPriority = 0;
         double bestScore = 0;
@@ -48,7 +53,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
         var enemyCount = 0;
         var excludedCount = 0;
         var candidateCount = 0;
-        var canUseAoe = aoe is not null && frame.Encounter is { InCombat: true, DutyState: DutyState.InProgress };
+        var canUseAoe = aoe is not null && CanScoreAoe(frame);
         long candidateDutyPriority = long.MinValue;
         for (var i = 0; i < entities.Length; i++)
         {
@@ -59,9 +64,13 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
 
             var hostile = entity.Category == CombatEntityCategory.Hostile && entity.IsHostile == true && id != frame.Player.ObjectId;
             var alive = entity.IsDead == false && entity.CurrentHp != 0 && entity.IsTargetable == true;
-            // 保留玩家选中的队友、友方或交互物；手动切换宽限期内也保留有效敌对目标。
-            if (id == current && (!hostile || (preserveCurrent && alive)))
-                return null;
+            if (id == current)
+            {
+                // 保留玩家选中的队友、友方或交互物，也不为它们推送群攻建议。
+                if (!hostile)
+                    return null;
+                keepCurrent |= preserveCurrent && alive;
+            }
 
             if (!hostile || !alive)
                 continue;
@@ -112,10 +121,17 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             if (decision.IsValid)
                 for (var i = 0; i < candidateCount; i++)
                     if (_candidates[i].Entity.ObjectId == decision.ObjectId)
-                        return decision.ObjectId == current ? null : _candidates[i].Entity;
+                    {
+                        aoeDecision = decision;
+                        break;
+                    }
         }
-        return bestIndex >= 0 && entities[bestIndex].ObjectId != current ? entities[bestIndex] : null;
+        // 硬目标继续按用户和副本的优先级排序；群攻建议只供对应技能指定目标。
+        return !keepCurrent && bestIndex >= 0 && entities[bestIndex].ObjectId != current ? entities[bestIndex] : null;
     }
+
+    public static bool CanScoreAoe(in CombatFrame frame) =>
+        frame.Encounter is { InCombat: true, DutyState: DutyState.InProgress } && frame.Player.IsCasting != true;
 
     private static bool TryGetDutyPriority(IDutyTargetRule[]? rules, in CombatFrame frame, in EntitySnapshot entity, out long priority)
     {

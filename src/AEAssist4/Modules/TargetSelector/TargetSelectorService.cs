@@ -24,20 +24,24 @@ internal sealed class TargetSelectorService(
     // 群攻提供者是否在场。它在启用/暂停/停止/计划切换时会变，而"没有提供者"的那一帧
     // 仍然是一次评估——会把 `_nextEvaluationAtMs` 往后推 150ms。提供者刚上线的那一帧
     // 若被这段间隔压掉，首发 GCD 就用旧目标出手（机工 2870/2866 用例）。
-    private bool _hadAoeProvider;
+    private (bool Available, long Epoch) _aoeProvider;
+    private AoeTargetingDecision _aoeDecision;
 
     public bool TrySelectTarget(in CombatFrame frame, out ulong selectedObjectId) =>
-        TrySelectTarget(frame, null, 0, out selectedObjectId);
+        TrySelectTarget(frame, null, 0, out selectedObjectId, out _);
 
-    public bool TrySelectTarget(in CombatFrame frame, IAoeTargetingProvider? aoe, long epoch, out ulong selectedObjectId)
+    public bool TrySelectTarget(in CombatFrame frame, IAoeTargetingProvider? aoe, long epoch, out ulong selectedObjectId,
+        out AoeTargetingDecision aoeDecision)
     {
         selectedObjectId = 0;
+        aoeDecision = default;
         if (configuration.TargetSelector is not { Enabled: true } settings
             || frame.Header.TerritoryId == 0
             || frame.Encounter.IsPvp != false
             || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
         {
             _scope = null;
+            _aoeDecision = default;
             return false;
         }
 
@@ -50,27 +54,42 @@ internal sealed class TargetSelectorService(
             _observedTarget = current;
             _nextEvaluationAtMs = now;
             _preserveCurrentUntilMs = now;
+            _aoeDecision = default;
         }
         else if (current != _observedTarget)
         {
             _observedTarget = current;
             _preserveCurrentUntilMs = current is > 0 ? now + ManualSelectionHoldMs : now;
-        }
-
-        // 提供者可用性变了就当场重评：可选目标面刚变过，上一次（没有群攻建议的）评估不算数。
-        if ((aoe is not null) != _hadAoeProvider)
-        {
-            _hadAoeProvider = aoe is not null;
             _nextEvaluationAtMs = now;
+            _aoeDecision = default;
         }
 
-        // 保留硬目标时不必建立候选索引；目标槽清空后恢复获取。
-        if ((settings.KeepCurrentTarget && current is > 0)
-            || frame.Player.IsCasting == true || now < _nextEvaluationAtMs)
+        var canScoreAoe = aoe is not null && EnemyTargetRanker.CanScoreAoe(frame);
+        var provider = (canScoreAoe, canScoreAoe ? epoch : 0);
+        if (provider != _aoeProvider)
+        {
+            _aoeProvider = provider;
+            _nextEvaluationAtMs = now;
+            _aoeDecision = default;
+        }
+
+        var keep = settings.KeepCurrentTarget && current is > 0;
+        if (frame.Player.IsCasting == true || (keep && !canScoreAoe))
             return false;
 
+        if (now < _nextEvaluationAtMs)
+        {
+            if (_aoeDecision.IsValid && TargetSelection.Admit(frame, _aoeDecision.ObjectId) == TargetAdmission.Admitted)
+                aoeDecision = _aoeDecision;
+            return false;
+        }
+
         _nextEvaluationAtMs = now + EvaluationIntervalMs;
-        if (_ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs, aoe, epoch) is not { } candidate
+        _aoeDecision = default;
+        var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
+            out aoeDecision, canScoreAoe ? aoe : null, epoch);
+        _aoeDecision = aoeDecision;
+        if (ranked is not { } candidate
             || !targets.TrySetHostileTarget(candidate.ObjectId, candidate.DataId, current))
             return false;
 
