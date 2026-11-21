@@ -241,7 +241,7 @@ internal static class Program
                         单副本前瞻模型（期望伤害）+ beam 求解 + 每 GCD 重解回放对拍（只读，不动生产策略）。
               search table [--dev=reference-101:1,reference:1,reference-102:1] [--dev-copies=1]
                         [--budget=300]
-                        [--max-rounds=6] [--hot=12] [--sets=reference,reference-101,reference-102]
+                        [--max-rounds=6] [--hot=12] [--hot-tiers=<n>] [--sets=reference,reference-101,reference-102]
                         [--copies=20] [--landscape=auto|free|<boss-id>] [--constraint-profile=all]
                         [--threads=8] [--window=<ms>] [--step-ms=0]
                         [--table=artifacts/analysis/priority-table.json] [--resume]

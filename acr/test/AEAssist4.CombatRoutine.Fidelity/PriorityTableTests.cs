@@ -185,6 +185,15 @@ public sealed class PriorityTableTests
     }
 
     [Fact]
+    public void TheHotTierQuotaIsParsedAndDefaultsToOff()
+    {
+        Assert.Equal(0, PriorityTableOptions.Parse(["search", "table"]).HotPerTier);
+        Assert.Equal(4, PriorityTableOptions.Parse(["search", "table", "--hot-tiers=4"]).HotPerTier);
+        Assert.Throws<ArgumentException>(() =>
+            PriorityTableOptions.Parse(["search", "table", "--hot-tiers=0"]));
+    }
+
+    [Fact]
     public void TheTableRejectsKeysFromBeforeTheWindowDistanceDimension()
     {
         var directory = Path.Combine(Path.GetTempPath(), "aeassist4-priority-table", Guid.NewGuid().ToString("N"));

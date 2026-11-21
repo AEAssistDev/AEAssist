@@ -116,6 +116,7 @@ internal static class PriorityTableCommand
             options.Budget,
             options.MaxRounds,
             options.Hot,
+            options.HotPerTier,
             line => Console.WriteLine(line)).Run(start);
 
         // 表里记的是「这张表在哪个候选侧档位下学出来的」：起点若是旧表（或空表）会带着缺省档，
@@ -288,7 +289,7 @@ internal static class PriorityTableCommand
                 "fail",
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{eval.DecisionChanges}/{eval.Copies} replicas changed decisions but median Δdamage is {Percent(damage)}."));
+                    $"{eval.DecisionChanges}/{eval.Copies} replicas changed decisions but median Δdamage is {Absolute(damage)}."));
         }
 
         if (expected < 0d)
@@ -297,15 +298,15 @@ internal static class PriorityTableCommand
                 "fail",
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"median Δdamage is {Percent(damage)} but Δexpected is {Percent(expected)}."));
+                    $"median Δdamage is {Absolute(damage)} but Δexpected is {Absolute(expected)}."));
         }
 
         return new PriorityDamageGate(
             "pass",
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"{eval.DecisionChanges}/{eval.Copies} replicas changed decisions, median Δdamage {Percent(damage)}, "
-                + $"Δexpected {Percent(expected)}."));
+                $"{eval.DecisionChanges}/{eval.Copies} replicas changed decisions, median Δdamage {Absolute(damage)}, "
+                + $"Δexpected {Absolute(expected)}."));
     }
 
     // 结论依据：逐条写成可复核的短句，报告与终端共用。
@@ -403,6 +404,10 @@ internal static class PriorityTableCommand
 
     private static string Percent(double value) =>
         double.IsNaN(value) ? "n/a" : string.Create(CultureInfo.InvariantCulture, $"{value:+0.0000%;-0.0000%;0.0000%}");
+
+    // 绝对量（威力/伤害/期望的点数差）：比率差 × 基线会得到几千点，套百分比会印成 +4250 %.
+    private static string Absolute(double value) =>
+        double.IsNaN(value) ? "n/a" : string.Create(CultureInfo.InvariantCulture, $"{value:+0.#;-0.#;0.#}");
 
     private static string Hash(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

@@ -170,10 +170,13 @@ internal sealed class PriorityTableSearch
     private readonly int _budget;
     private readonly int _maxRounds;
     private readonly int _hot;
+    private readonly int _hotPerTier;
     private readonly Action<string> _log;
 
     private int _evaluations;
     private bool _truncated;
+    // 分层热点模式下每档各自的游标（关掉时不用）。
+    private readonly int[] _tierCursors = new int[PriorityBucket.BurstDistanceTierCount];
 
     /// <summary>构造。</summary>
     /// <param name="evaluator">配对重放器（学习期内部串行调用它）。</param>
@@ -181,6 +184,7 @@ internal sealed class PriorityTableSearch
     /// <param name="budget">单次重放预算。</param>
     /// <param name="maxRounds">最多几轮。</param>
     /// <param name="hot">每轮最多试几个热点。</param>
+    /// <param name="hotPerTier">每轮给每个窗距离档保底几个热点；0 = 关。</param>
     /// <param name="log">逐行日志落点（控制台）。</param>
     public PriorityTableSearch(
         PriorityTableEvaluator evaluator,
@@ -188,6 +192,7 @@ internal sealed class PriorityTableSearch
         int budget,
         int maxRounds,
         int hot,
+        int hotPerTier,
         Action<string> log)
     {
         _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
@@ -195,6 +200,7 @@ internal sealed class PriorityTableSearch
         _budget = budget;
         _maxRounds = maxRounds;
         _hot = hot;
+        _hotPerTier = hotPerTier;
         _log = log ?? throw new ArgumentNullException(nameof(log));
 
         if (_dev.Count == 0)
@@ -205,6 +211,8 @@ internal sealed class PriorityTableSearch
             throw new ArgumentException("maxRounds must be at least 1.", nameof(maxRounds));
         if (hot < 1)
             throw new ArgumentException("hot must be at least 1.", nameof(hot));
+        if (hotPerTier < 0)
+            throw new ArgumentException("hotPerTier must not be negative.", nameof(hotPerTier));
     }
 
     /// <summary>跑完整个坐标上升。</summary>
@@ -293,8 +301,23 @@ internal sealed class PriorityTableSearch
             var before = current.Select(row => row.Reading.PolicyExpectedDamage).ToArray();
             var beforeHashes = current.Select(row => row.Reading.DecisionHash).ToArray();
             var hot = HotGroups(decisions);
-            var window = hot.Skip(cursor).Take(_hot).ToList();
-            cursor += window.Count;
+            List<PriorityHotGroup> window;
+            if (_hotPerTier > 0)
+            {
+                window = TierWindow(hot, _hotPerTier, _hot);
+                Log("tiers", string.Join(
+                    ",",
+                    window
+                        .GroupBy(group => PriorityBucket.BurstDistanceTierOfKey(group.Bucket.Key))
+                        .OrderBy(group => group.Key)
+                        .Select(group => $"{PriorityBucket.BurstDistanceTierLabel(group.Key)}={group.Count()}")));
+            }
+            else
+            {
+                window = hot.Skip(cursor).Take(_hot).ToList();
+                cursor += window.Count;
+            }
+
             if (window.Count == 0)
                 break;
 
@@ -392,7 +415,10 @@ internal sealed class PriorityTableSearch
             // 有过接受就把游标归零：表变了，之前被拒的桶可能重新值得试；一条都没接受就往下扫，
             // 免得把同样的热点再试一遍、白烧预算。
             if (accepted > 0)
+            {
                 cursor = 0;
+                Array.Clear(_tierCursors, 0, _tierCursors.Length);
+            }
         }
 
         return new PriorityTableSearchOutcome(
@@ -490,6 +516,54 @@ internal sealed class PriorityTableSearch
                 .ThenBy(group => group.IsGcd)
         ];
     }
+
+    // 分层窗口：每档先各取 perTier 个（各档自己的游标），剩余名额再按全局次序补。
+    // 这样 `gt3gcd` 独占 80 % 决策时，窗前两档仍能进每轮的候选。
+    private List<PriorityHotGroup> TierWindow(IReadOnlyList<PriorityHotGroup> hot, int perTier, int total)
+    {
+        var byTier = new List<PriorityHotGroup>[PriorityBucket.BurstDistanceTierCount];
+        for (var tier = 0; tier < byTier.Length; tier++)
+            byTier[tier] = [];
+
+        foreach (var group in hot)
+        {
+            var tier = PriorityBucket.BurstDistanceTierOfKey(group.Bucket.Key);
+            if (tier >= 0 && tier < byTier.Length)
+                byTier[tier].Add(group);
+        }
+
+        var window = new List<PriorityHotGroup>(total);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var tier = 0; tier < byTier.Length && window.Count < total; tier++)
+        {
+            var taken = 0;
+            while (taken < perTier
+                && _tierCursors[tier] < byTier[tier].Count
+                && window.Count < total)
+            {
+                var group = byTier[tier][_tierCursors[tier]++];
+                if (seen.Add(GroupKey(group)))
+                {
+                    window.Add(group);
+                    taken++;
+                }
+            }
+        }
+
+        foreach (var group in hot)
+        {
+            if (window.Count >= total)
+                break;
+            if (seen.Add(GroupKey(group)))
+                window.Add(group);
+        }
+
+        return window;
+    }
+
+    private static string GroupKey(PriorityHotGroup group) =>
+        string.Create(CultureInfo.InvariantCulture, $"{group.Bucket.Key}|{(group.IsGcd ? "gcd" : "ogcd")}");
+
 
     /// <summary>dev 副本的 Δ中位（取排序后中间那一条；奇数条数时即正中间那条）。</summary>
     public static double Median(IReadOnlyList<double> values)

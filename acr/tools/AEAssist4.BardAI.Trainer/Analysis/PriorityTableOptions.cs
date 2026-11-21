@@ -68,6 +68,17 @@ internal sealed class PriorityTableOptions
     /// <summary>每轮最多试几个热点 (桶, 车道)。</summary>
     public int Hot { get; set; } = 12;
 
+    /// <summary>
+    /// 每轮给每个**窗距离档**保底几个热点；0 = 关（默认，按决策次数全局取前 <see cref="Hot"/> 个）。
+    ///
+    /// <para>
+    /// 关掉时热点按出现次数排序，`gt3gcd` 一档就能占掉 80 % 的决策、把窗前两档挤出窗口——
+    /// 于是「窗前一拍扣住」这类假设根本没进过候选。给了正数就改成每档先各取这么多，
+    /// 剩余名额再按全局次序补，报告里的档命中分布才代表它该代表的东西。
+    /// </para>
+    /// </summary>
+    public int HotPerTier { get; set; }
+
     /// <summary>验收每集取前几个副本。</summary>
     public int Copies { get; set; } = 20;
 
@@ -155,6 +166,9 @@ internal sealed class PriorityTableOptions
                     break;
                 case "hot":
                     options.Hot = Positive(Value(args, ref index, key, inline), key);
+                    break;
+                case "hot-tiers":
+                    options.HotPerTier = Positive(Value(args, ref index, key, inline), key);
                     break;
                 case "copies":
                     options.Copies = Positive(Value(args, ref index, key, inline), key);
