@@ -1,6 +1,6 @@
 # JobPack Bard — 诗人职业内容
 
-诗人这一个职业的全部内容：动作表、量谱模型、量谱规则与效果数据、职业事实、`WORLD` 行的诗人段、真机量谱载荷与钳位上界、时间轴 `jobGauge` 的字段解释。程序集名 `BardAI.jobpack`，产物落 `Output/ACR/BardAI/BardAI.jobpack.dll`，与入口 `BardAI.dll` 同目录不同名——`JobPackCatalog` 按目录名找 `<目录名>.jobpack.dll`，改名或换目录等于让宿主看不到这个包。
+诗人这一个职业的全部内容：动作表、量谱模型、量谱规则与效果数据、职业事实、`WORLD` 行的诗人段、真机量谱载荷与钳位上界、时间轴 `jobGauge` 的字段解释。程序集名 `BardAI.jobpack`，产物落 `Output/<配置>/ACR/BardAI/BardAI.jobpack.dll`，与入口 `BardAI.dll` 同目录不同名——`JobPackCatalog` 按目录名找 `<目录名>.jobpack.dll`，改名或换目录等于让宿主看不到这个包。
 
 入口 `BardJobPack` 由宿主 `Activator.CreateInstance` 造一个单例；本工程**没有任何 DI 注册**，也不要加。
 

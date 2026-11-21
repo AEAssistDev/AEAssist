@@ -6,7 +6,7 @@
 |---|---|---|
 | **现在这个值是多少** / 上一次裁决是什么 | 调试接口（只读 RPC） | 回环 HTTP，发现文件 `Log/debug-rpc.json` |
 | **刚才那几秒发生了什么** | 世界探针（`WORLD` 日志）+ 主日志 | `Log/Log-*.log` |
-| 离线复现同一段战斗 | 模拟器 | `Output/<Config>/Simulator/Log/Log-*.log` |
+| 离线复现同一段战斗 | 模拟器 | `Output/<Config>/Log/Simulator/Log-*.log` |
 
 前两项的字段级说明在 [aeassist-diagnose 技能](../.dsh/skills/aeassist-diagnose/SKILL.md) 与 [world-probe.md](world-probe.md)；本文只讲**装到真机之前该验什么**。
 
@@ -93,7 +93,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/debug-rpc-preflight.ps
 
    # 与模拟器那份并排比：-Compare 是"另一边"，-LogPath 是主侧
    powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
-     -LogPath '<真机日志>' -Compare 'Output\Release\Simulator\Log'
+     -LogPath '<真机日志>' -Compare 'Output\Release\Log\Simulator'
    ```
 
    `-LogPath` 吃文件、目录（取目录下 `Log-*.log`）或通配；字段含义见 [world-probe.md](world-probe.md)。

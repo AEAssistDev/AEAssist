@@ -44,13 +44,15 @@ public static class App
             ? throw new InvalidOperationException("App not initialized. Call App.Initialize() first.")
             : _services.GetRequiredService<T>();
 
-    internal static void Initialize(IServiceProvider services, string baseDirectory)
+    internal static void Initialize(IServiceProvider services, string baseDirectory, string? logDirectory = null)
     {
         _services = services;
 
         BaseDirectory = baseDirectory;
 
-        var logDir = Path.Combine(baseDirectory, "Log");
+        // 开发布局把日志集中到 `Output/<配置>/Log/<角色>/`（宿主与模拟器各一份，避免两个进程写同一份文件）；
+        // 真机布局仍落在插件目录下的 `Log`。具体路径由启动链算好传进来，`App` 不猜自己跑在哪。
+        var logDir = logDirectory ?? Path.Combine(baseDirectory, "Log");
         LogDirectory = logDir;
         CoreLogger.Initialize(logDir);
         CoreLogger.SetDalamudLog(services.GetRequiredService<IPluginLog>());

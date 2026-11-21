@@ -22,7 +22,7 @@ public sealed class BardSmokeCheck
     ///
     /// 为什么必须有：缺包时 `BardScenarioController.Attach` 只把 `LastOperation` 写成一句提示、不抛，
     /// 于是十个场景会退回"当前选中的 rotation"（`<none>`）全部安静跑完——退出码 0、日志干净、
-    /// stdout 与 stderr 都是空的。它就在发布门禁里，而那个绿灯不证明包在（Task 0.5 清空 `Output/ACR/`
+    /// stdout 与 stderr 都是空的。它就在发布门禁里，而那个绿灯不证明包在（Task 0.5 清空 `Output/<配置>/ACR/`
     /// 逐条实测时发现的：另外两条模拟器命令都非零退出并点名缺哪个包，只有它照样 exit 0）。
     ///
     /// "一个都没有"是判据的全部：包加载了几个、有没有 `AEAssist.ACR.BardAI` 不在这里判——那两件事由
@@ -72,7 +72,7 @@ public sealed class BardSmokeCheck
             : string.Join("; ", snapshot.Records.Select(record => $"{record.FolderName}={record.State}/{record.Message}"));
         return $"--bard-smoke: 一个 ACR 包都没有从 '{snapshot.AcrRootDirectory}' 加载到，" +
                "十个 Bard 场景会全部退回当前选中的 rotation（<none>）安静跑完——这条命令的绿灯不证明包在。" +
-               "先把 ACR 包 build 出来（落点是 Output/ACR/BardAI/BardAI.dll）。" +
+               "先把 ACR 包 build 出来（落点是 Output/<配置>/ACR/BardAI/BardAI.dll）。" +
                $"Loaded: {loaded}. Records: {records}";
     }
 }

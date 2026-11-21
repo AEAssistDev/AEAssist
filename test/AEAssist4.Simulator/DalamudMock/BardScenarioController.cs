@@ -63,7 +63,7 @@ public sealed class BardScenarioController
     {
         PotionSpec = BardWorld().Potion
             ?? throw new InvalidOperationException(
-                "诗人职业包没有声明爆发药：模拟器场景必须使用完整的诗人包（Output/ACR/BardAI/BardAI.jobpack.dll）。");
+                "诗人职业包没有声明爆发药：模拟器场景必须使用完整的诗人包（Output/<配置>/ACR/BardAI/BardAI.jobpack.dll）。");
     }
 
     private readonly SimulatedCombatWorld _world = new();
@@ -309,7 +309,7 @@ public sealed class BardScenarioController
     // 而不是静默跑一套空表（那会变成"循环什么都不打、但没人知道为什么"）。
     private static IJobWorld BardWorld() => JobPackRegistry.For(JobId.Bard)?.World
         ?? throw new InvalidOperationException(
-            "模拟器场景必须装有诗人职业包：Output/ACR/BardAI/BardAI.jobpack.dll 没有注册成功（先构建 ACR 半边，再跑模拟器）。");
+            "模拟器场景必须装有诗人职业包：Output/<配置>/ACR/BardAI/BardAI.jobpack.dll 没有注册成功（先构建 ACR 半边，再跑模拟器）。");
 
     // rotation 缺席时保持当前选择不动——某个包没构建不该把别的场景一起搞坏。
     private void ApplyRotationForScenario(BardSimulatorScenario scenario)

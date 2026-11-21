@@ -10,8 +10,10 @@
     <!-- 单仓开发形态：ACR 工程用 ProjectReference 引用宿主工程；拆成独立仓后整批换成对宿主编译产物的引用。 -->
     <!-- 宿主战斗夹具（机制 profile 与 boss 轴）：直接取宿主树里的源文件，构建期复制到输出 host-fixtures/。 -->
     <HostFixturesDir Condition="'$(HostFixturesDir)' == ''">$(RepoRoot)test\AEAssist4.Simulation\</HostFixturesDir>
-    <!-- ACR 包落到仓库根的 Output/ACR/<文件夹名>/<文件夹名>.dll：宿主按文件夹名 + 同名 dll 加载。 -->
-    <AcrOutputDir Condition="'$(AcrOutputDir)' == ''">$(OutputRoot)ACR\</AcrOutputDir>
+    <!-- ACR 包落到仓库根的 Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll：宿主按文件夹名 + 同名 dll 加载。
+         按配置分目录之后，Debug 宿主只认 Debug 的包、Release 宿主只认 Release 的包——少一个配置就少一个包，
+         不会再有"ACR 已按新契约编译、跑的却是旧 Core"那种跨配置错配。 -->
+    <AcrOutputDir Condition="'$(AcrOutputDir)' == ''">$(OutputRoot)$(Configuration)\ACR\</AcrOutputDir>
     <AcrToolsOutputDir Condition="'$(AcrToolsOutputDir)' == ''">$(OutputRoot)Tools\</AcrToolsOutputDir>
   </PropertyGroup>
 

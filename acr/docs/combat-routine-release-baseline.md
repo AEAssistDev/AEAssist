@@ -10,7 +10,8 @@ ACR 的所有工程都只依赖宿主公共面（单仓里是 `ProjectReference`
 # 1) 宿主先构建：它是 ACR ProjectReference 的提供方
 dotnet build AEAssist4.sln -c Release -p:Platform=x64
 
-# 2) ACR 构建：包落点仍是宿主仓根的 Output/ACR/<文件夹名>/<文件夹名>.dll（宿主按文件夹名 + 同名 dll 找入口）
+# 2) ACR 构建：包落点 Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll（宿主按文件夹名 + 同名 dll 找入口；
+#    这里的 -c 必须与第 1 步一致，宿主只认同配置的 ACR 目录）
 dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 ```
 
@@ -54,4 +55,4 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite
 
 ## 独立成仓的清单
 
-搬 `acr/` 时需要一起带走的东西：本目录的文档与图、`acr/config/` 四份数据、`acr/openspec/` 两个能力规格、`acr/Directory.Build.props`。单仓里 ACR 用 `ProjectReference` 依赖宿主；抽仓时把这批引用换成宿主编译产物（`Contracts` / `JobPack.Contracts` / `ImGuiEx` / `Simulation` / `Simulator` / `HostTestKit` 的 DLL 与夹具），以及 `Output/ACR/` 的安装落点。`JobPack.Bard` 与 `JobPack.Machinist` 两个职业包本就属于本半边，随 `acr/` 一起走。
+搬 `acr/` 时需要一起带走的东西：本目录的文档与图、`acr/config/` 四份数据、`acr/openspec/` 两个能力规格、`acr/Directory.Build.props`。单仓里 ACR 用 `ProjectReference` 依赖宿主；抽仓时把这批引用换成宿主编译产物（`Contracts` / `JobPack.Contracts` / `ImGuiEx` / `Simulation` / `Simulator` / `HostTestKit` 的 DLL 与夹具），以及 `Output/<配置>/ACR/` 的安装落点。`JobPack.Bard` 与 `JobPack.Machinist` 两个职业包本就属于本半边，随 `acr/` 一起走。

@@ -11,8 +11,8 @@ src/AEAssist4.JobPack.Contracts/               ABI 工程（net10.0-windows，�
 acr/src/AEAssist4.JobPack.Bard/                诗人职业内容（程序集 BardAI.jobpack）
 acr/src/AEAssist4.JobPack.Machinist/           机工职业内容（程序集 MachinistAI.jobpack）
 
-Output/ACR/BardAI/BardAI.dll                   入口程序集（RotationManager 的装载链）
-Output/ACR/BardAI/BardAI.jobpack.dll           职业内容（JobPackCatalog 的装载链）
+Output/<配置>/ACR/BardAI/BardAI.dll              入口程序集（RotationManager 的装载链）
+Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog 的装载链）
 ```
 
 两条装载链共用"目录名 = 入口程序集名"这条既成事实，靠**文件名后缀**分开：职业包的 dll 必须叫 `<包目录名>.jobpack.dll`（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs:24` 的 `Suffix`），入口仍叫 `<包目录名>.dll`。
@@ -267,4 +267,4 @@ dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run
 ```
 
-`--ai-run` 是端到端那条：它从 `Output/ACR/` 装职业包、用包的世界数据铺模拟环境、按诗人跑道跑六个阶段。读数变化要么是策略变了，要么是包的世界的数字变了，两者都得能解释。
+`--ai-run` 是端到端那条：它从 `Output/<配置>/ACR/` 装职业包、用包的世界数据铺模拟环境、按诗人跑道跑六个阶段。读数变化要么是策略变了，要么是包的世界的数字变了，两者都得能解释。

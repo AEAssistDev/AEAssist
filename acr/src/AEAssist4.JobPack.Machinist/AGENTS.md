@@ -1,6 +1,6 @@
 # JobPack Machinist — 机工职业内容
 
-机工士这一个职业的全部内容：动作表、量谱模型、手写职业事实、`WORLD` 行的群攻复盘段、真机量谱载荷。程序集名 `MachinistAI.jobpack`，产物落 `Output/ACR/MachinistAI/MachinistAI.jobpack.dll`，与入口 `MachinistAI.dll` 同目录不同名——`JobPackCatalog` 按目录名找 `<目录名>.jobpack.dll`。
+机工士这一个职业的全部内容：动作表、量谱模型、手写职业事实、`WORLD` 行的群攻复盘段、真机量谱载荷。程序集名 `MachinistAI.jobpack`，产物落 `Output/<配置>/ACR/MachinistAI/MachinistAI.jobpack.dll`，与入口 `MachinistAI.dll` 同目录不同名——`JobPackCatalog` 按目录名找 `<目录名>.jobpack.dll`。
 
 入口 `MachinistJobPack` 由宿主 `Activator.CreateInstance` 造一个单例；本工程没有 DI 注册。机工没有 codegen 生成物：事实是手写的，`MachinistJobFacts.ComputeFactsHash()` 对 public 常量算 SHA-256，当前哈希 `76558d5263937a2e6f091ece6d2178f703190627dfa0ec99977d063a6c472319`。
 

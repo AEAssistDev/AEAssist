@@ -15,7 +15,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // 注意这里验不到什么：`--combat-run` 起手那条"选中的 rotation 声明了什么"检查（缺包 / 没选中 rotation /
 // 两条 lane 都有条目）在 xUnit 里验不了——测试宿主的 `RotationManager.AcrRootDirectory` 落在测试输出目录，
-// 那里没有 `Output/ACR/`，所以根本没有 rotation 被加载（同一条限制也让
+// 那里没有 `Output/<配置>/ACR/`，所以根本没有 rotation 被加载（同一条限制也让
 // `SimulatorBardScenarioTests` 只敢用 `BardScenarioController` 自己的世界读数）。那一条归模拟器进程：
 // `CombatRunCheck.RequirePreconditions` 会在起手当场抛，退出码非零。
 public class SimulatedActionKeyTableTests

@@ -316,7 +316,7 @@ public sealed class PackageSessionTests
     // 测试专用异常（用于回调抛出场景）。
     private sealed class PackageException : Exception;
 
-    // 测试用 package 定位器：从 Output/ACR/BardAI 定位诗人包程序集。
+    // 测试用 package 定位器：从 Output/<配置>/ACR/BardAI 定位诗人包程序集。
     internal sealed class TestPackage
     {
         private TestPackage(string root, string assemblyName)
@@ -337,7 +337,7 @@ public sealed class PackageSessionTests
 
         private static TestPackage FromBuiltPackage(string folder, string assemblyName)
         {
-            var sourceRoot = Path.Combine(RepositoryRoots.OutputRoot(), "Output", "ACR", folder);
+            var sourceRoot = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder);
             if (!File.Exists(Path.Combine(sourceRoot, assemblyName)))
                 throw new FileNotFoundException($"The built package '{folder}' was not found.", Path.Combine(sourceRoot, assemblyName));
 

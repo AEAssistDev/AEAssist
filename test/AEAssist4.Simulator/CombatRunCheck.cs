@@ -131,7 +131,7 @@ public sealed class CombatRunCheck
     // 缺包时明确报出该构建哪一半，而不是静默跑一套空表。
     private static IJobWorld BardWorld() => JobPackRegistry.For(JobId.Bard)?.World
         ?? throw new InvalidOperationException(
-            "模拟器场景必须装有诗人职业包：Output/ACR/BardAI/BardAI.jobpack.dll 没有注册成功（先构建 ACR 半边，再跑模拟器）。");
+            "模拟器场景必须装有诗人职业包：Output/<配置>/ACR/BardAI/BardAI.jobpack.dll 没有注册成功（先构建 ACR 半边，再跑模拟器）。");
 
     private static uint RequireBardActionId(string key)
     {
@@ -347,7 +347,7 @@ public sealed class CombatRunCheck
         var keys = _scenarios.DeclaredActionKeys();
         Require(keys is { Count: > 0 },
             "没有选中的 rotation，或者它的 catalog 一条动作都没声明——" +
-            "先 build ACR 包到 Output/ACR/BardAI/BardAI.dll。");
+            "先 build ACR 包到 Output/<配置>/ACR/BardAI/BardAI.dll。");
 
         var gcd = 0;
         var ogcd = 0;

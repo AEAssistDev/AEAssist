@@ -9,7 +9,7 @@
 
 - **默认开着**。设置窗口「世界探针」一节可以关（`ConfigWindow.cs:73`），环境变量 `AEASSIST_PROBE=0` 也能整份关掉；
   `AEASSIST_PROBE=1` 优先于配置强制打开。采样间隔与是否输出状态列表在 `Configuration.Probe`（`Config/ProbeSettings.cs`）。
-- 输出就在主日志里：`Output/<Debug|Release>/Log/Log-*.log`，每行以 `WORLD ` 开头。**不另开文件**——排查时用户交回来的
+- 输出就在主日志里：`Output/<Debug|Release>/Log/<AEAssist4|Simulator>/Log-*.log`，每行以 `WORLD ` 开头。**不另开文件**——排查时用户交回来的
   本来就是这份日志，探针不该让它多交一份。
 - 战斗中的量级约每秒 5~6 行（`tick` + `cd` 各 1 行，其余是每次提交/每次动作事件一行）。主日志是异步 sink，
   缓冲区满了会静默丢行；探针按固定节奏限流就是为了不把别的日志挤掉，见 `src/AEAssist4/Framework/AGENTS.md`。
@@ -21,18 +21,18 @@
 1. 构建并部署插件（`dotnet build AEAssist4.sln -c Release` 或 Debug，取决于平时怎么装载）。
 2. 进游戏，打一场**能完整跑 2~3 分钟**的训练假人或副本；想覆盖"战斗中切目标 / 出射程 / 断歌"就多打一会儿。
 3. 退出或卸载插件（`CoreEntry.Dispose` 会先写 `WORLD stop` 摘要，再关日志，见 `CoreEntry.cs:144`）。
-4. 把 `Output/<Config>/Log/Log-*.log` 交回来，或先跑一遍下面的报表：
+4. 把 `Output/<Config>/Log/<AEAssist4|Simulator>/Log-*.log` 交回来，或先跑一遍下面的报表：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
-  -LogPath 'Output/Release/Log/Log-2026101812.log'
+  -LogPath 'Output/Release/Log/AEAssist4/Log-2026101812.log'
 ```
 
 要把真机与模拟器摆在一起看，再传 `-Compare`：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
-  -LogPath 'real.log' -Compare 'Output/Debug/Simulator/Log/Log-2026101812.log'
+  -LogPath 'real.log' -Compare 'Output/Debug/Log/Simulator/Log-2026101812.log'
 ```
 
 模拟器那一份来自 `--combat-run`（同一条 `WorldProbe` 代码跑在模拟战斗世界上），所以字段名与真机逐字相同。

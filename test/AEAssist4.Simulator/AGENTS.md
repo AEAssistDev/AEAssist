@@ -25,7 +25,7 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run
 - `--bard-smoke`：10 个确定性场景各切场景 + 推一格；缺 ACR 包时 `RequireLoadedPackages` 在 `Attach` 后抛。
 - `--combat-smoke`：选中战斗模块、断言面板是真实 ACR 包、重选 rotation 后面板跟上；不模拟鼠标。
 - `--combat-run`：120 秒；断两条 lane 提交过、歌切换、灵魂之声 80、诗心非零、零"不在技能表里"、GCD 无整格空转（间隔 2100–2700ms）。`--schedule=` 改走 `DescribeScheduleRun`：跑长取 `FightSchedules.DurationFor`，只断"间隔不短于最短复唱/时钟没在推演外走"，自愿漏拍只报不断。
-- `--ai-run`：选中 `AEAssist.ACR.BardAI::ai.bard`，五个 120 秒阶段 + 一个倒计时阶段；阈值与 `Bard/AiBardCombatRunTests` 同一组（GCD ≥48、间隔 2100–2700、总威力 ≥20600、伤害 ≥22950、DoT 威力 ≥1500）。不开窗口，必须用 `dotnet <dll>` 跑（WinExe 直接启动拿不到 stdout），读 `Output/ACR/BardAI` 里构建好的包（入口程序集 `BardAI.dll`，文件夹名必须与程序集名一致）。
+- `--ai-run`：选中 `AEAssist.ACR.BardAI::ai.bard`，五个 120 秒阶段 + 一个倒计时阶段；阈值与 `Bard/AiBardCombatRunTests` 同一组（GCD ≥48、间隔 2100–2700、总威力 ≥20600、伤害 ≥22950、DoT 威力 ≥1500）。不开窗口，必须用 `dotnet <dll>` 跑（WinExe 直接启动拿不到 stdout），读 `Output/<配置>/ACR/BardAI` 里构建好的包（入口程序集 `BardAI.dll`，文件夹名必须与程序集名一致）。
 - 一步推几次只有一处定义：`CombatRunCheck.EvaluationsPerStep = 2`（`CombatRunCheck.cs:72`），窗口与无头都走它。
 
 ## 环境面与逐适配器归属
@@ -68,7 +68,7 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run
 - Mock 必须跟着 Dalamud dev DLL 版本走；不许用 `dynamic`/反射/空基类绕过。
 - `--combat-run` 不再钉持久化的 `mode` 设置（那条是手写包的键，随包删除）：AI 包按目标数自己选单体/AoE，跑道本身就是单目标。三处持久化：`Output/`、`%AppData%` 插件配置、`%TEMP%/AEAssist4Sim`。
 - `OnRenderFrame` 的 catch 吞异常（只在 smoke 重抛）：界面空白先看 `OnRenderFrame error`。
-- Bard 场景依赖 `Output/ACR/BardAI/BardAI.dll`：缺包时 `Attach` 只写 `LastOperation`，`--bard-smoke` 的起手前置会当场抛。
+- Bard 场景依赖 `Output/<配置>/ACR/BardAI/BardAI.dll`：缺包时 `Attach` 只写 `LastOperation`，`--bard-smoke` 的起手前置会当场抛。
 - `MockDataManager`/`MockJobGauges`/`MockTextureProvider` 是空壳，走到就抛 `NotImplementedException`。
 - `MemApiAction` 的每帧槽在模拟进程里必抛（`ActionManager.Instance()` 为 null），靠 `Suppression` 挡在链外。
 - `DalamudMock/` 里的中文是游戏数据，不受 AEAS0001；UI 文案仍走 `App.Loc`。

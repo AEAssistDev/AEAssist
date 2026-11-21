@@ -37,7 +37,14 @@ public class CoreEntry : IDisposable
             moduleManager.Register(module);
         moduleManager.Initialize();
 
-        App.Initialize(provider, baseDir);
+        // 日志根：开发布局（`Output/<配置>/<角色>/`）集中到 `Output/<配置>/Log/<角色>/`，宿主与模拟器各一份；
+        // 真机布局（`...\plugin\AEAssist4`）保持插件目录下的 `Log`。角色名就是输出目录名。
+        var parent = Directory.GetParent(baseDir);
+        var logDir = parent is not null && parent.Name is "Debug" or "Release" or "Experimental"
+            ? Path.Combine(parent.FullName, "Log", new DirectoryInfo(baseDir).Name)
+            : Path.Combine(baseDir, "Log");
+
+        App.Initialize(provider, baseDir, logDir);
 
         // 职业包：在第一次发布帧之前扫一遍 ACR 目录。宿主不知道有哪些职业，包由目录里的契约决定；
         // 没有包也不报错（ACR 目录还没构建时，靠包提供内容的职业只是缺内容）。

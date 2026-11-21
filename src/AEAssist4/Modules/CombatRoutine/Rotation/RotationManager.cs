@@ -622,9 +622,21 @@ public sealed class RotationManager : IDisposable
 
     private const int MaxRecords = 200;
     private string ResolveSettingsDirectory(RotationIdentity identity) => Path.Combine(_pluginInterface.GetPluginConfigDirectory(), "CombatRoutine", "Settings", identity.PackageId.Value, identity.RotationId.Value);
-    // 宿主启动时的职业包目录与 `RotationManager` 的 ACR 根同一口径：插件目录往上一级再上一级下的 `ACR`。
+    // 宿主启动时的职业包目录与 `RotationManager` 的 ACR 根同一口径。两种布局分开算：
+    // 开发布局 `Output/<配置>/AEAssist4` 里 ACR 与插件目录同级（`Output/<配置>/ACR`，按配置分）；
+    // 真机布局 `...\plugin\AEAssist4` 里 ACR 在 Dalamud 根（退两级）。按父目录名判布局，
+    // 因为只有开发布局的父目录恰好叫 Debug/Release/Experimental。
     // 公开它是为了让 Core 的启动链（`CoreEntry`）能装载 `*.jobpack.dll`；装载口径本身没有第二个版本。
-    public static string ResolveAcrRootDirectory(IDalamudPluginInterface pluginInterface) { var directory = pluginInterface.AssemblyLocation.Directory?.FullName ?? Path.GetDirectoryName(typeof(RotationManager).Assembly.Location) ?? AppContext.BaseDirectory; return Path.Combine(Directory.GetParent(directory)?.Parent?.FullName ?? directory, "ACR"); }
+    public static string ResolveAcrRootDirectory(IDalamudPluginInterface pluginInterface)
+    {
+        var directory = pluginInterface.AssemblyLocation.Directory?.FullName ?? Path.GetDirectoryName(typeof(RotationManager).Assembly.Location) ?? AppContext.BaseDirectory;
+        var parent = Directory.GetParent(directory);
+        var root = parent is not null && IsBuildConfigurationDirectory(parent.Name)
+            ? parent.FullName
+            : parent?.Parent?.FullName ?? directory;
+        return Path.Combine(root, "ACR");
+    }
+    private static bool IsBuildConfigurationDirectory(string name) => name is "Debug" or "Release" or "Experimental";
     // 内部结构：候选包校验失败的异常载体。
     private sealed class CandidateException(PackageResultReason reason) : Exception { public PackageResultReason Reason { get; } = reason; }
     // 内部结构：一个已加载包会话（assembly 路径 + rotations）。

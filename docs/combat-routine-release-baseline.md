@@ -20,7 +20,7 @@
 dotnet build AEAssist4.sln -c Release -p:Platform=x64
 
 # 2) 再构建 ACR 半边（10 个工程，对宿主全部 ProjectReference）。
-#    ACR 包落点 Output/ACR/<包目录>/（与 -c 无关），模拟器只从那里发现包。
+#    ACR 包落点 Output/<配置>/ACR/<包目录>/：配置必须与第 1 步一致，模拟器/宿主只认同配置的包。
 dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 
 # 3) 两套测试。项目默认使用 x64，命令也显式指定该平台。
@@ -53,7 +53,7 @@ dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
 
 第 1、2、3、5、7、8、9 条在 CI（`.github/workflows/gate.yml`）里；第 4、6 条留在本地手工门禁，原因见「CI」。
 
-**包与宿主的配置要一致**：ACR 落点与 `-c` 无关（`Output/ACR/` 共用），宿主各自在 `Output/Debug/` 与 `Output/Release/`。只重建 Debug、游戏里跑的却是 Release 宿主时，Core 还是旧契约、ACR 已按新契约编译——典型症状是列表里少了某个包（它的 IL 引用了宿主 Contracts 里已不存在的成员，加载期 `InvalidDefinition`），其他界面仍显示旧行为。改过 Contracts/ACR 之后按游戏实际加载的配置重建（当前 dev 配置是 `Output/Release/AEAssist4/AEAssist4.Loader.dll`）。
+**包与宿主的配置要一致**：ACR 落点按配置分（`Output/<配置>/ACR/`），Debug 宿主只认 Debug 的包、Release 宿主只认 Release 的包。只重建 Debug、游戏里跑的却是 Release 宿主时，Release 那份 ACR 还是旧契约、或干脆不存在——典型症状是列表里少了某个包（包目录缺失，或它的 IL 引用了宿主 Contracts 里已不存在的成员，加载期 `InvalidDefinition`），其他界面仍显示旧行为。改过 Contracts/ACR 之后按游戏实际加载的配置重建（当前 dev 配置是 `Output/Release/AEAssist4/AEAssist4.Loader.dll`），把宿主与 ACR 两条构建命令的 `-c` 对齐。
 
 **契约改了要重新加载插件**，不是只点「重载 ACR」：Core 与 Contracts 只在插件加载时装配；只重载 ACR 时旧 Core 仍握着旧契约，新 ACR 会整目录记 `PrepareFailed`。Loader 每次 Core 加载都从磁盘重新读 Contracts（`CoreBridge.cs:137-160`），但运行中的 Loader 不会自我更新，升级后要重启游戏。
 
@@ -67,19 +67,19 @@ dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
 
 **`--combat-run` 的断言目前只有窗口路径**：无头等价测试（原来那一条起真 Core 容器推满 1200 步 × 100ms 的用例）已随决策层空壳化删除——`CombatRunCheck.Verify` 的动作种数与 oGCD 下界是按"爆发开关会被打出来"定的，而本轮之后的决策面不再自发交零威力开关（见 `acr/docs/ai-acr/negative-results.md`）。窗口形式只在能起 OpenGL 时跑，且这一轮不要求通过。
 
-三条模拟器命令**通过时 stdout 与 stderr 都是空的**（判定走退出码），所以还要看日志（`Output/<Config>/Simulator/Log/Log-*.log` 里 `Framework update ... threw` 与 `OnUpdateFrame error` 都应为 0）；失败时把原因写进 stderr 并以非零退出码结束。**`--combat-run` 的每帧异常走渲染那条路**：`update` 相位的触发在这个模式下不推了，生产链的异常由 `OnRenderFrame` 的 catch 接住并（因为它隐含 smoke）重抛，所以日志里要找 `OnRenderFrame error`。
+三条模拟器命令**通过时 stdout 与 stderr 都是空的**（判定走退出码），所以还要看日志（`Output/<Config>/Log/Simulator/Log-*.log` 里 `Framework update ... threw` 与 `OnUpdateFrame error` 都应为 0）；失败时把原因写进 stderr 并以非零退出码结束。**`--combat-run` 的每帧异常走渲染那条路**：`update` 相位的触发在这个模式下不推了，生产链的异常由 `OnRenderFrame` 的 catch 接住并（因为它隐含 smoke）重抛，所以日志里要找 `OnRenderFrame error`。
 
 **三条命令都依赖第 1 步产出的 ACR 包，缺包时三条都非零退出并点名缺什么**：`--combat-smoke` 报 `package 'AEAssist.ACR.BardAI' is not loaded from '<路径>'`（附 `Loaded: <none>` 与加载记录）；`--combat-run` 在 `CombatRunCheck.RequirePreconditions`（`CombatRunCheck.cs:316`）报"先 build ACR 包（`AEAssist.ACR.BardAI`）"；`--bard-smoke` 在 `BardSmokeCheck.RequireLoadedPackages`（`BardSmokeCheck.cs:31`，由 `SimulatorWindow.OnLoad` 在 `Attach` 之后调一次）报同一件事。**判据是加载状态（`RotationManagerSnapshot.LoadedRotations`），不是提交了几个动作**——包在、某个场景本来就无事可做是合法结果。这条前置**只在起手验一次，不进每帧**：全量重载的快照语义是三种（完整旧 / **空** / 完整新，见 `src/AEAssist4/Modules/CombatRoutine/AGENTS.md`），而 `CombatReload` 场景自己会触发一次重载，每帧判会撞上那个合法的"空"窗口并误报缺包。无头钉子：`acr/test/AEAssist4.CombatRoutine.AcrTests/BardSmokeCheckTests.cs`。
 
 还必须运行 production ACR E2E、重复 reload/unload 和弱引用/root-count suite（第 3 条的 `ProductionAcceptanceTests` 与 `PackageSessionTests` 已经覆盖）。可选 Chat、TTS、Dalamud command 或 vnavmesh integration 不能替代任何核心门禁。
 
-发布目录约束（本节是唯一出处，其余文档指向这里）：成品只能是 `Output/ACR/BardAI/BardAI.dll` 这一个目录（文件夹名=入口程序集名；`PackageId` 仍是 `AEAssist.ACR.BardAI`，不进目录名），带自己的必要私有依赖。每个包只能出现在以自己名字命名的那个目录里，不得把包的副本塞进别的 ACR 目录。那个目录不得私带 `AEAssist4.CombatRoutine.Contracts.dll`；Contracts 必须从默认加载上下文共享唯一类型身份。
+发布目录约束（本节是唯一出处，其余文档指向这里）：成品只能是 `Output/<配置>/ACR/BardAI/BardAI.dll` 这一个目录（文件夹名=入口程序集名；`PackageId` 仍是 `AEAssist.ACR.BardAI`，不进目录名），带自己的必要私有依赖。每个包只能出现在以自己名字命名的那个目录里，不得把包的副本塞进别的 ACR 目录。那个目录不得私带 `AEAssist4.CombatRoutine.Contracts.dll`；Contracts 必须从默认加载上下文共享唯一类型身份。
 
 重载是严格 break-before-make：候选失败时撤掉候选产生的全部东西，那一轮该目录就是缺席，不保留旧 publication（两段关闭/读取的顺序见 `src/AEAssist4/Modules/CombatRoutine/AGENTS.md`）。容量超限、声明冲突、Simulator smoke、性能 profile 或回收测试失败均阻止发布。
 
 ## 动画锁实测（2026-10-25，真机木桩）
 
-判据来自 `WORLD lock` 探针：每次 `WORLD use` 之后记一次 `peak`（这一发期间 `ActionManager.AnimationLock` 的最大读数）与 `spanMs`（锁非零的跨度）。样本 `Output/Release/AEAssist4/Log/Log-2026102501.log`，195 秒、347 次提交、20 条动作：
+判据来自 `WORLD lock` 探针：每次 `WORLD use` 之后记一次 `peak`（这一发期间 `ActionManager.AnimationLock` 的最大读数）与 `spanMs`（锁非零的跨度）。样本 `Output/Release/Log/AEAssist4/Log-2026102501.log`，195 秒、347 次提交、20 条动作：
 
 | 动作 | 次数 | peak 中位 | span 中位 |
 |---|---:|---:|---:|
@@ -121,7 +121,7 @@ dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
 | `acr` | ACR 端到端验收（`--ai-run`：倒计时预拉 + 六阶段行为） | `AI run` |
 | `acr` | 第 5 条 benchmark 阈值 | `Benchmark gate` |
 
-各 job 内 fail-fast：前一条红了后面不跑。**`acr` job 内必须先构建宿主**：ACR 对宿主工程的 `ProjectReference` 在编译期就要宿主的产物（抽仓后换成下载宿主 SDK 产物）。**第 9 条只有 `host` 那条 job 有**：ACR 半边只声明 `Debug;Release`（`acr/Directory.Build.props` 的 `<Configurations>`），`-c Experimental` 在 ACR sln 上是无效配置。**实验配置构建必须排在 `host` job 最后**：宿主落点与 `-c` 无关，但先跑 Experimental 会把 Release 产物覆盖成实验版。**KPI 只读与 Test 互不依赖**：KPI 只依赖构建的产物，放在 Test 前可以先看到指标。**Facts export 与 Codegen verify 跟在 ACR 构建之后**（Codegen verify 读 Facts export 写出的 `facts.json`，所以顺序不能反；两者都在 ACR 半边，写的是 ACR 自己的 `Facts.g.cs`，不再跨半）；**Fidelity 紧跟 Test ACR**（独立测试工程）。规划器内核与执行回路没有独立门禁步骤；它们钉的内核语义测试在 `acr/test/AEAssist4.CombatRoutine.AcrTests/Planning/`，跟 ACR 测试同一条命令跑。
+各 job 内 fail-fast：前一条红了后面不跑。**`acr` job 内必须先构建宿主**：ACR 对宿主工程的 `ProjectReference` 在编译期就要宿主的产物（抽仓后换成下载宿主 SDK 产物）。**第 9 条只有 `host` 那条 job 有**：ACR 半边只声明 `Debug;Release`（`acr/Directory.Build.props` 的 `<Configurations>`），`-c Experimental` 在 ACR sln 上是无效配置。**实验配置单独占 `Output/Experimental/`**：宿主三档配置各写各的目录（`Output/Debug|Release|Experimental/`），所以第 9 条不再覆盖 Release 产物，放最后只是为了让失败信号的顺序更好读。**KPI 只读与 Test 互不依赖**：KPI 只依赖构建的产物，放在 Test 前可以先看到指标。**Facts export 与 Codegen verify 跟在 ACR 构建之后**（Codegen verify 读 Facts export 写出的 `facts.json`，所以顺序不能反；两者都在 ACR 半边，写的是 ACR 自己的 `Facts.g.cs`，不再跨半）；**Fidelity 紧跟 Test ACR**（独立测试工程）。规划器内核与执行回路没有独立门禁步骤；它们钉的内核语义测试在 `acr/test/AEAssist4.CombatRoutine.AcrTests/Planning/`，跟 ACR 测试同一条命令跑。
 
 **Codegen verify 与 Fidelity**：`Codegen verify` 跑 `dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs`（OutputPath 与 `-c` 无关，直接用 `Build ACR` 的产物），校验提交的 `Facts.g.cs` 逐字节等于从 `facts.json` 重新生成的结果。工具与输入输出都在 ACR 半边：导出是 ACR Trainer 的 `facts-export`，生成器是 `acr/tools/AEAssist4.JobFacts.Codegen`，宿主不参与这条链。**不带 `--in` / `--out` 的写法不等于 CI 这一步**：它的默认值（`FactsCodegen.cs` 的 `DefaultInput` / `DefaultOutput`）恰好等于上面那组 flag，所以行为一样，但"命令逐字照抄"这条要求写实际命令。`--verify` 遇到空输入时打印 `nothing to verify` 并退出 0。`Fidelity` 跑 `dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64`，断言 `AEAssist4.CombatRoutine.DataPipeline` 的程序集引用 ⊆ BCL 白名单、csproj 无 ProjectReference / 无外部 `Compile Include`、`acr/` 下没有对宿主源码工程的 ProjectReference，并跑 Codegen 的空输入 smoke。
 

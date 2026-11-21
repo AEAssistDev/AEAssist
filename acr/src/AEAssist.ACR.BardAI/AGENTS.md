@@ -1,6 +1,6 @@
 # AEAssist.ACR.BardAI — 候选由约束集生成的诗人包
 
-产物 `Output/ACR/BardAI/BardAI.dll`（文件夹名=入口程序集名，`PackageId` 仍是 `AEAssist.ACR.BardAI`）；`RotationId = "ai.bard"`，100 级。最多 2 个 `focus` 目标（对称、只互相续 DoT），>2 时主目标 + AoE；快死目标不刷，DoT 黑名单按时间轴 `data_id` 屏蔽；支持死亡恢复；不做移动与低等级链。见 [`README`](../../docs/ai-acr/README.md)。
+产物 `Output/<配置>/ACR/BardAI/BardAI.dll`（文件夹名=入口程序集名，`PackageId` 仍是 `AEAssist.ACR.BardAI`）；`RotationId = "ai.bard"`，100 级。最多 2 个 `focus` 目标（对称、只互相续 DoT），>2 时主目标 + AoE；快死目标不刷，DoT 黑名单按时间轴 `data_id` 屏蔽；支持死亡恢复；不做移动与低等级链。见 [`README`](../../docs/ai-acr/README.md)。
 
 决策面只有一个出口：**候选由约束集生成 + 一个策略提供者接口**。`BardResolver` 把当前帧投影成合法候选与精确即时收益，宿主可以用 `IPolicyProvider` 注入显式策略；包内不装载任何模型。开窗与歌轴由 `Policy/` 数据提供（design §8.1、§20）；药水时点不在排班面，由 `BardPotionRule` 的起手期望判。
 

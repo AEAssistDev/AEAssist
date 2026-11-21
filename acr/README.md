@@ -31,7 +31,7 @@ dotnet build AEAssist4.sln -c Debug -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
 ```
 
-ACR 包的输出落点是宿主仓根的 `Output/ACR/<文件夹名>/<文件夹名>.dll`（`Output/ACR/BardAI/BardAI.dll`、`Output/ACR/MachinistAI/MachinistAI.dll`）；宿主按「文件夹名 + 同名 dll」找入口，所以目录名与入口程序集名必须一致。工具输出在 `Output/Tools/`。
+ACR 包的输出落点是宿主仓根的 `Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll`（`Output/<配置>/ACR/BardAI/BardAI.dll`、`Output/<配置>/ACR/MachinistAI/MachinistAI.dll`）；宿主按「文件夹名 + 同名 dll」找入口，所以目录名与入口程序集名必须一致。工具输出在 `Output/Tools/`。
 
 ## 测试与门禁
 

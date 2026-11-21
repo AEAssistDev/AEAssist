@@ -7,6 +7,9 @@
     <OutputPath>$(MSBuildThisFileDirectory)..\..\Output\$(Configuration)\AEAssist4\</OutputPath>
     <DalamudLibPath Condition="$(DALAMUD_HOME) == ''">$(AppData)\XIVLauncherCN\addon\Hooks\dev\</DalamudLibPath>
     <Platforms>x64</Platforms>
+    <!-- DalamudPackager 会把输出目录打成 zip 放在同一目录里。本仓的分发形态是自己拷目录，
+         不需要打包产物；留着它每次构建都会在 Output/&lt;配置&gt;/AEAssist4/ 里多一个 zip。 -->
+    <Use_DalamudPackager>false</Use_DalamudPackager>
   </PropertyGroup>
 
   <!-- AEAS 分析器接入（AEAS0001-0008）：8 条规则全部是 Error，命中即编译失败，没有"先当 warning 放着"的中间态。

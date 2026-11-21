@@ -18,6 +18,8 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 宿主解决方案 `AEAssist4.sln` 含 12 个工程：`src/` 6 个、`tools/` 1 个、`test/` 5 个。ACR 半边是自己的解决方案 `acr/AEAssist.ACR.sln`（12 个工程：`src/` 5、`tools/` 4、`test/` 3），单仓形态下用 `ProjectReference` 引用宿主工程，抽仓时换成宿主编译产物，见 `acr/README.md`。
 时间轴没有自己的工程：`TimelineSchedule`（纯值）、`TimelineScheduleReader`（解析）与 `CombatTimeline`（通用查询）都住在 Contracts 的 `Timeline/` 里，所以包与宿主本来就共享同一份类型身份。
 
+构建产物按配置分层：`Output/<配置>/` 下放 `AEAssist4/`（Loader，Core 在它的 `AEAssist4/` 子目录）、`ACR/`（两个入口包与职业包）、`Simulator/`，日志集中在 `Output/<配置>/Log/<AEAssist4|Simulator>/`；工具与配置无关，固定在 `Output/Tools/`。宿主与 ACR 两条构建命令要用同一个 `-c`，否则宿主找不到同配置的包。
+
 | 工程 | 产物 | 职责 |
 |---|---|---|
 | `src/AEAssist4` | 插件主体 DLL | Core：入口、DI 组合根、`Framework/`（引擎）、`Modules/`（业务模块） |
@@ -52,7 +54,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 
 - **Loader 不引用 Core**：运行时从 `<插件目录>/AEAssist4/AEAssist4.dll` 以流加载进可回收 `AssemblyLoadContext`；`CoreBridge.OnResolving` 优先复用 Default 上下文已加载的 Dalamud/Lumina/ImGui，保证跨 ALC 类型身份唯一；入口签名只用 Dalamud/BCL 类型。
 - **Core 引用** Contracts（共享 ABI 类型身份）、JobPack.Contracts（职业包 ABI 与注册表）、ImGuiEx（ImGui 安全封装）、Analyzers（编译期）。
-- **ACR 包只引用宿主工程**：`Contracts` 用 `ProjectReference`（`Private=false`，不复制宿主 DLL 进包目录），规划内核随包发布；抽仓时整批换成宿主编译产物。宿主把包当普通 ACR 包从 `Output/ACR/{目录名}/{目录名}.dll` 加载（目录名=入口程序集名，如 `Output/ACR/BardAI/BardAI.dll`）。
+- **ACR 包只引用宿主工程**：`Contracts` 用 `ProjectReference`（`Private=false`，不复制宿主 DLL 进包目录），规划内核随包发布；抽仓时整批换成宿主编译产物。宿主把包当普通 ACR 包从 `Output/<配置>/ACR/{目录名}/{目录名}.dll` 加载（目录名=入口程序集名，如 `Output/<配置>/ACR/BardAI/BardAI.dll`）。
 - **职业包引用宿主契约、不引用宿主实现**：两个 `AEAssist4.JobPack.*` 工程只 `Private=false` 引用 `Contracts` 与 `JobPack.Contracts`，入口工程再 `Private=false` 引用自己的职业包工程（编译期可见，运行期不复制）。宿主与职业包之间没有编译期依赖，只有运行期的 `JobPackRegistry`：`JobPackCatalog` 往表里写，框架层按 `JobId` / `JobGaugeKind` 读。
 - **Simulator 引用 Core**，走下面的离线接入路径。
 - **Simulator 与测试都引用 `AEAssist4.Simulation`**，共用同一个世界。该世界引用 Dalamud 与 Lumina，只为实现 `IGameObject`/`ICharacter`/`IBattleChara`/`IPartyMember` 一族接口；不调用 Dalamud 实现、不读内存。
@@ -69,7 +71,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 
 1. **线上**：Dalamud 加载 `AEAssist4.Loader` → `Plugin` 构造注入 17 个 Dalamud 服务 → `CoreBridge.Load()` 流式加载 Core 并反射 `CoreEntry.Initialize` → Core 用 `DalamudServiceHost` 组装 `IDalamudHost` → `ServiceRegistrar.Build(host)`。
 2. **离线**：`AEAssist4.Simulator` 直接引用 Core，先把 `MockDalamudHost` 注册进 `IServiceCollection`，再调 `CoreEntry.Initialize(services, overrides)` → `ServiceRegistrar.Register(services)` + `SimulatorEnvironment.Apply` 按环境面清单替换实现 → `BuildServiceProvider`。Core 不改，跑在有内容的假数据上。
-3. **ACR 包**：宿主不引用 ACR 工程，从 `Output/ACR/{目录名}/{目录名}.dll` 以流读进独立可回收 ALC，校验声明后整目录原子发布。边界、加载与重载协议见 `ACR 架构图` 与 Contracts 的 `AGENTS.md`。
+3. **ACR 包**：宿主不引用 ACR 工程，从 `Output/<配置>/ACR/{目录名}/{目录名}.dll` 以流读进独立可回收 ALC，校验声明后整目录原子发布。边界、加载与重载协议见 `ACR 架构图` 与 Contracts 的 `AGENTS.md`。
 
 ## DI 组合根
 

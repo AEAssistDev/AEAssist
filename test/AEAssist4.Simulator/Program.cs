@@ -87,15 +87,19 @@ static class Program
     }
 
     /// <summary>
-    /// 职业包所在的 ACR 根目录。模拟器产物在 `Output/<Cfg>/Simulator/`，所以往上两级再拼 `ACR`
-    /// （与宿主 `RotationManager.ResolveAcrRootDirectory` 同一口径）。
+    /// 职业包所在的 ACR 根目录。开发布局（`Output/&lt;Cfg&gt;/Simulator/`）里 ACR 与模拟器目录同级
+    /// （`Output/&lt;Cfg&gt;/ACR`，按配置分）；真机布局（`...\plugin\AEAssist4`）里退两级到 Dalamud 根。
+    /// 与宿主 `RotationManager.ResolveAcrRootDirectory` 同一口径。
     /// </summary>
     private static string AcrRootDirectory
     {
         get
         {
             var directory = new DirectoryInfo(AppContext.BaseDirectory);
-            var root = directory.Parent?.Parent;
+            var parent = directory.Parent;
+            var root = parent is not null && parent.Name is "Debug" or "Release" or "Experimental"
+                ? parent
+                : parent?.Parent;
             return Path.Combine(root?.FullName ?? directory.FullName, "ACR");
         }
     }

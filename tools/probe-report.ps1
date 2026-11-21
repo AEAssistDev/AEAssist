@@ -27,7 +27,7 @@
     可选：把摘要另存为 JSON（默认写到第一份日志旁边的 probe-report.json）。
 
 .EXAMPLE
-    pwsh tools/probe-report.ps1 -LogPath 'Output/Release/Log/Log-20261018*.log'
+    pwsh tools/probe-report.ps1 -LogPath 'Output/Release/Log/Simulator/Log-20261018*.log'
 
 .EXAMPLE
     pwsh tools/probe-report.ps1 -LogPath 'real.log' -Compare 'sim.log'

@@ -37,7 +37,7 @@
 - session 先注册进 `PackageInvocationRegistry` 再碰 package 代码；释放闭包里 `context.Unload()` 一定执行，不放进 try 末尾。
 - `_sessions` / `_records` 只整体换（`Interlocked.Exchange` + `Volatile`）；就地增删会让 `Snapshot` 抛 `InvalidOperationException`。
 - 补投走 `OnExitForFailedSelection()`：普通 `OnExit` 被 faulted 短路吃掉；不合并成 `OnExit(bool)`（默认值参数会绕开只重写无参的那份）。
-- 加载期只校验 package id（没有 ABI 版本号、没有版本门禁）；重载入口只有三个：ImGui 按钮、首帧、切职。`AcrRootDirectory` = 程序集目录上两级 + `ACR`。
+- 加载期只校验 package id（没有 ABI 版本号、没有版本门禁）；重载入口只有三个：ImGui 按钮、首帧、切职。`AcrRootDirectory` 按布局算：开发布局（`Output/<配置>/AEAssist4`）取父目录 + `ACR`，真机布局（`...\plugin\AEAssist4`）取上两级 + `ACR`。
 
 ## Timeline：外部 JSON 时间轴
 

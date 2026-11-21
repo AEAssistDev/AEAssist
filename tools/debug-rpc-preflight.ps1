@@ -20,14 +20,17 @@ $script:failures = 0
 
 function Find-Discovery {
     param([string] $explicit)
+    # 日志目录：真机是插件目录下的 Log/，模拟器是 Output/<配置>/Log/Simulator/（开发布局把日志集中了）。
     $candidates = @()
-    if ($explicit) { $candidates += $explicit }
-    $candidates += (Join-Path $env:APPDATA 'XIVLauncherCN\plugin\AEAssist4')
-    $candidates += (Join-Path $PSScriptRoot '..\Output\Debug\Simulator')
-    $candidates += (Join-Path $PSScriptRoot '..\Output\Release\Simulator')
+    if ($explicit) {
+        $candidates += $(if (Test-Path (Join-Path $explicit 'Log')) { Join-Path $explicit 'Log' } else { $explicit })
+    }
+    $candidates += (Join-Path $env:APPDATA 'XIVLauncherCN\plugin\AEAssist4\Log')
+    $candidates += (Join-Path $PSScriptRoot '..\Output\Debug\Log\Simulator')
+    $candidates += (Join-Path $PSScriptRoot '..\Output\Release\Log\Simulator')
     foreach ($dir in $candidates) {
         if (-not $dir) { continue }
-        $file = Join-Path $dir 'Log\debug-rpc.json'
+        $file = Join-Path $dir 'debug-rpc.json'
         if (-not (Test-Path $file)) { continue }
         # 发现文件是宿主写的，正常退出会删掉它；残留的那份来自被强杀的进程（`Stop()` 没跑到），
         # 里面的 url/token 已经无效。按 pid 判死活，死了就当没有——否则脚本会对着一个不存在的端点
@@ -87,7 +90,8 @@ if (-not $discovery -and $SelfTest) {
     $spawned = Start-Process -FilePath 'dotnet' -ArgumentList $simDll, '--combat-run' -PassThru -WindowStyle Hidden
     for ($i = 0; $i -lt 120; $i++) {
         Start-Sleep -Milliseconds 250
-        if (Test-Path (Join-Path $simDir 'Log\debug-rpc.json')) { $discovery = Join-Path $simDir 'Log\debug-rpc.json'; break }
+        $candidate = Join-Path $simDir '..\Log\Simulator\debug-rpc.json'
+        if (Test-Path $candidate) { $discovery = $candidate; break }
     }
 }
 

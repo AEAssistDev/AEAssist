@@ -115,7 +115,7 @@ internal static class AiRunCheck
         Require(manager.SelectRotationByKey(AiRotationKey),
             $"AI rotation '{AiRotationKey}' 没有被加载。已加载的 rotation："
             + string.Join(", ", manager.Snapshot.LoadedRotations.Select(rotation => rotation.Key))
-            + "。先把 `BardAI` 构建到 Output/ACR/BardAI。");
+            + "。先把 `BardAI` 构建到 Output/<配置>/ACR/BardAI。");
         App.Resolve<ICombatRoutineService>().IsEnabled = true;
         // 面板是持久化的；`--bard-smoke` 的 SettingsHotkeyTimeline 会把 `dots.off` 落盘。
         // 无头验收从"爆发 + DoT 都开"起步，否则整场 DoT 威力 0 看起来像策略退化。

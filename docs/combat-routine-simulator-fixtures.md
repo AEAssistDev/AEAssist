@@ -155,7 +155,7 @@ while (!check.ObserveAndAdvance(CombatRunCheck.StepMs)) { }   // 直到跑满 12
 
 失败消息一律带观测到的实际值（歌切换次数、两条 lane 各提交几个、灵魂之声峰值）。推演长度是 **120 秒模拟时间**（实机耗时以秒计）；步长 100ms（GCD 2500ms、插槽窗口亚秒级：更粗会让 weaving 判定失真，更细是在为一个不存在的精度付十倍机时）。
 
-**它验证不到什么**：`--bard-smoke` 每次切场景只推一格时间，跑不出"推进几十个 GCD 周期"那种序列（动作语义结论归 `SimulatedCombatWorldTests` 与 `SimulatorBardScenarioTests`）；`--combat-smoke` 只到"面板画得出来、画的是真实加载的包、切换后当前项跟着变"。`--combat-run` 覆盖"连续时间"这一档，边界是：跑的是**模拟时间不是墙钟**；**不模拟鼠标**；**只覆盖 AI 诗人包这一条循环**。三条命令跑完都该看日志：`Framework update ... threw` 与 `OnUpdateFrame error` 都应为 0（日志在 `Output/<Config>/Simulator/Log/Log-*.log`，`dotnet run` 的 stdout 始终为空）。**`--combat-run` 的每帧异常走渲染那条路**：`update` 相位的触发在这个模式下不推了，异常由 `OnRenderFrame` 的 catch 接住并重抛，所以日志里要找 `OnRenderFrame error`、退出码也非零。
+**它验证不到什么**：`--bard-smoke` 每次切场景只推一格时间，跑不出"推进几十个 GCD 周期"那种序列（动作语义结论归 `SimulatedCombatWorldTests` 与 `SimulatorBardScenarioTests`）；`--combat-smoke` 只到"面板画得出来、画的是真实加载的包、切换后当前项跟着变"。`--combat-run` 覆盖"连续时间"这一档，边界是：跑的是**模拟时间不是墙钟**；**不模拟鼠标**；**只覆盖 AI 诗人包这一条循环**。三条命令跑完都该看日志：`Framework update ... threw` 与 `OnUpdateFrame error` 都应为 0（日志在 `Output/<Config>/Log/Simulator/Log-*.log`，`dotnet run` 的 stdout 始终为空）。**`--combat-run` 的每帧异常走渲染那条路**：`update` 相位的触发在这个模式下不推了，异常由 `OnRenderFrame` 的 catch 接住并重抛，所以日志里要找 `OnRenderFrame error`、退出码也非零。
 
 ## 阈值修订记录
 

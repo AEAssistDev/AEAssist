@@ -26,12 +26,12 @@
 
 ## 构建
 
-全部输出到根目录 `Output\`，落点在各 csproj 的 `<OutputPath>`；`Directory.Build.props` 关闭 TFM/RID 两级子目录，纯库工程不设 `OutputPath`。宿主提供 `Debug`、`Release` 和 `Experimental`，ACR 提供 `Debug` 和 `Release`，两套方案的平台均为 `x64`。
+全部输出到根目录 `Output\`，落点在各 csproj 的 `<OutputPath>`；`Directory.Build.props` 关闭 TFM/RID 两级子目录，纯库工程不设 `OutputPath`。布局按构建配置分层：`Output/<配置>/` 下是 `AEAssist4/`（Loader，Core 在它的 `AEAssist4/` 子目录）、`ACR/`（两个包的落点）、`Simulator/`，日志集中在 `Output/<配置>/Log/<AEAssist4|Simulator>/`；工具在 `Output/Tools/`（与配置无关）。宿主提供 `Debug`、`Release` 和 `Experimental`，ACR 提供 `Debug` 和 `Release`，两套方案的平台均为 `x64`；因此 `Output/Experimental/` 只有宿主与模拟器，没有 `ACR/`（实验配置是宿主侧检查，不是可分发的运行组合）。
 
 ```powershell
 dotnet build AEAssist4.sln            # 宿主完整构建
 dotnet build src/AEAssist4            # 仅 Core（类型检查）
-dotnet build acr/AEAssist.ACR.sln     # ACR 半边（必须先有宿主构建）
+dotnet build acr/AEAssist.ACR.sln     # ACR 半边（必须先有同配置的宿主构建；包落 Output/<配置>/ACR）
 dotnet run --project test/AEAssist4.Simulator   # 启动模拟器
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run   # AI 包无头六阶段验收
 dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs   # 事实生成物一致性（发布门禁里跑）

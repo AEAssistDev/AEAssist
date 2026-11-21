@@ -7,8 +7,8 @@ Dalamud 插件入口，全仓最薄：对 `AEAssist4` **零编译期依赖**，�
 - `Plugin.cs` — `Plugin`：`IDalamudPlugin` 入口，构造注入 17 个 Dalamud 服务（`:13-30`），随即 `Load()`（`:50`）；`Dispose` 只 `Unload()`（`:53-56`）。
 - `CoreBridge.cs` — `CoreBridge`：`EntrySignature` 是 17 个类型（`:18-37`），与构造参数逐位同序（`_services`，`:65`）；`Load` 建可回收 ALC 并反射调用 `Initialize`（`:69-110`）。
 - `AEAssist4.Loader.json` — 插件清单，`Name` 决定 `InternalName`。
-- `AEAssist4.Loader.csproj` — SDK `Dalamud.CN.NET.Sdk`，输出 `Output/{Configuration}/AEAssist4/`，挂 AEAS 分析器。
-- `DalamudPackager.targets` — 只有一个空 `<Project>`：文件存在即让 SDK 跳过默认打包（游戏运行时日志被锁会让打包 `IOException`）。别删，也别往里写 target。
+- `AEAssist4.Loader.csproj` — SDK `Dalamud.CN.NET.Sdk`，输出 `Output/{Configuration}/AEAssist4/`，挂 AEAS 分析器；`<Use_DalamudPackager>false</Use_DalamudPackager>` 关掉 SDK 默认的 zip 打包（分发形态是整目录拷贝，不需要包产物）。
+- `DalamudPackager.targets` — **已删除**：空 targets 的写法随仓库整理一起消失了，现在改用 csproj 里的 `<Use_DalamudPackager>false</Use_DalamudPackager>`。别再把它加回来——两处开关同时存在会让人以为改一处就够。
 - `packages.lock.json` — 锁文件。
 
 ## 反射与 ALC

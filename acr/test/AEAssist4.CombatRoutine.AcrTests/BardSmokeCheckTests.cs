@@ -10,7 +10,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 这条命令以前在这里是无声的：缺包时 `BardScenarioController.Attach` 只写一句 `LastOperation`、不抛，
 // 十个场景于是退回"当前选中的 rotation"（`<none>`）全部安静跑完——退出码 0、stdout 与 stderr 都是空的。
 // 它就在发布门禁里（`docs/combat-routine-release-baseline.md` 第 3 步），而那个绿灯不证明包在：
-// 把 `Output/ACR/` 清空逐条实跑时，另外两条模拟器命令都非零退出并点名缺哪个包，只有它照样 exit 0。
+// 把 `Output/<配置>/ACR/` 清空逐条实跑时，另外两条模拟器命令都非零退出并点名缺哪个包，只有它照样 exit 0。
 //
 // 判据是加载状态，不是动作数。所以这里钉的是"`LoadedRotations` 为空 → 抛"以及它的反面
 // "有包在 → 不抛"：包在、某个场景本来就无事可做是合法结果，正是这条命令要覆盖的形状，
@@ -18,7 +18,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 窗口那条路每帧调的就是它（`SimulatorWindow.OnRenderFrame` 的 `--bard-smoke` 分支）。
 public class BardSmokeCheckTests
 {
-    private const string AcrRoot = @"C:\fake\Output\ACR";
+    private const string AcrRoot = @"C:\fake\Output\Release\ACR";
 
     // 缺包：当场抛，消息照 `CombatSmokeCheck.RequireRotation` 的口径把话说全——点名"什么都没有"、
     // 给出 ACR 根目录、给出下一步要 build 哪个包。只说"没有 rotation"在 CI 里等于要人再读一遍源码。
@@ -35,7 +35,7 @@ public class BardSmokeCheckTests
         Assert.Contains("Loaded: <none>", error.Message, StringComparison.Ordinal);
         Assert.Contains("Records: <none>", error.Message, StringComparison.Ordinal);
         // 下一步：给出落点，指明要 build 的那个包目录与入口程序集。
-        Assert.Contains("Output/ACR/BardAI/BardAI.dll", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Output/<配置>/ACR/BardAI/BardAI.dll", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("MachinistAI", error.Message, StringComparison.Ordinal);
     }
 

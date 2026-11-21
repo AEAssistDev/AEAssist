@@ -61,7 +61,7 @@ public sealed class AiSharedBoundaryTests
     {
         var root = RepositoryRoot();
         var bard = File.ReadAllText(Path.Combine(root, "src", "AEAssist.ACR.BardAI", "AEAssist.ACR.BardAI.csproj"));
-        // 宿主按 `<文件夹名>/<文件夹名>.dll` 加载入口程序集：产物必须是 Output/ACR/BardAI/BardAI.dll。
+        // 宿主按 `<文件夹名>/<文件夹名>.dll` 加载入口程序集：产物必须是 Output/<配置>/ACR/BardAI/BardAI.dll。
         Assert.Contains("<AssemblyName>BardAI</AssemblyName>", bard, StringComparison.Ordinal);
         Assert.Contains("$(AcrOutputDir)BardAI", bard, StringComparison.Ordinal);
         Assert.DoesNotContain("<Compile Include", bard, StringComparison.Ordinal);
