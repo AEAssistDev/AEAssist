@@ -94,7 +94,8 @@ internal sealed record PriorityTableSearchOutcome(
     PriorityReplayStats LearningStats,
     int GcdDecisions,
     int ApexOffered,
-    IReadOnlyList<int> DistanceTierOccurrences)
+    IReadOnlyList<int> DistanceTierOccurrences,
+    string Judge)
 {
     /// <summary>接受项。</summary>
     public IReadOnlyList<PriorityTableStep> Accepted => [.. Steps.Where(step => step.Accepted)];
@@ -171,6 +172,7 @@ internal sealed class PriorityTableSearch
     private readonly int _maxRounds;
     private readonly int _hot;
     private readonly int _hotPerTier;
+    private readonly bool _judgeDamage;
     private readonly Action<string> _log;
 
     private int _evaluations;
@@ -185,6 +187,10 @@ internal sealed class PriorityTableSearch
     /// <param name="maxRounds">最多几轮。</param>
     /// <param name="hot">每轮最多试几个热点。</param>
     /// <param name="hotPerTier">每轮给每个窗距离档保底几个热点；0 = 关。</param>
+    /// <param name="judgeDamage">
+    /// 判据口径：true = 世界结算伤害（`PolicyDamageDealt`，含队伍支援窗/增伤/暴击/直击）；
+    /// false = 确定性期望伤害（`PolicyExpectedDamage`，默认，与历史读数逐位可比）。
+    /// </param>
     /// <param name="log">逐行日志落点（控制台）。</param>
     public PriorityTableSearch(
         PriorityTableEvaluator evaluator,
@@ -193,6 +199,7 @@ internal sealed class PriorityTableSearch
         int maxRounds,
         int hot,
         int hotPerTier,
+        bool judgeDamage,
         Action<string> log)
     {
         _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
@@ -201,6 +208,7 @@ internal sealed class PriorityTableSearch
         _maxRounds = maxRounds;
         _hot = hot;
         _hotPerTier = hotPerTier;
+        _judgeDamage = judgeDamage;
         _log = log ?? throw new ArgumentNullException(nameof(log));
 
         if (_dev.Count == 0)
@@ -226,7 +234,7 @@ internal sealed class PriorityTableSearch
         foreach (var replica in _dev)
             baseline.Add(new PriorityDevReading(replica, Replay(replica, null)));
 
-        Log("baseline", $"expected=[{string.Join(", ", baseline.Select(row => row.Reading.PolicyExpectedDamage.ToString("0.#", CultureInfo.InvariantCulture)))}]");
+        Log("baseline", $"{JudgeLabel()}=[{string.Join(", ", baseline.Select(row => Value(row.Reading).ToString("0.#", CultureInfo.InvariantCulture)))}]");
 
         // 起点表自己的读数：空表时与基线逐位相同（不许差一位，差一位就说明空表没退化成贪心）。
         var current = new List<PriorityDevReading>(_dev.Count);
@@ -238,11 +246,10 @@ internal sealed class PriorityTableSearch
         {
             for (var index = 0; index < _dev.Count; index++)
             {
-                var expectedPercent = baseline[index].Reading.PolicyExpectedDamage > 0
-                    ? (current[index].Reading.PolicyExpectedDamage - baseline[index].Reading.PolicyExpectedDamage)
-                      / baseline[index].Reading.PolicyExpectedDamage
-                    : double.NaN;
-                Log("resume", $"copy={current[index].Copy} baseline={baseline[index].Reading.PolicyExpectedDamage:0.#} start={current[index].Reading.PolicyExpectedDamage:0.#} delta={Percent(expectedPercent)}");
+                var startValue = Value(current[index].Reading);
+                var baseValue = Value(baseline[index].Reading);
+                var resumePercent = baseValue > 0 ? (startValue - baseValue) / baseValue : double.NaN;
+                Log("resume", $"copy={current[index].Copy} baseline={baseValue:0.#} start={startValue:0.#} delta={Percent(resumePercent)}");
             }
 
             Log("resume", $"buckets={table.BucketCount} entries={table.EntryCount}");
@@ -298,7 +305,7 @@ internal sealed class PriorityTableSearch
 
             current = recorded;
 
-            var before = current.Select(row => row.Reading.PolicyExpectedDamage).ToArray();
+            var before = current.Select(row => Value(row.Reading)).ToArray();
             var beforeHashes = current.Select(row => row.Reading.DecisionHash).ToArray();
             var hot = HotGroups(decisions);
             List<PriorityHotGroup> window;
@@ -363,7 +370,7 @@ internal sealed class PriorityTableSearch
                     var changed = 0;
                     for (var index = 0; index < _dev.Count; index++)
                     {
-                        deltas[index] = candidateReadings[index].Reading.PolicyExpectedDamage - before[index];
+                        deltas[index] = Value(candidateReadings[index].Reading) - before[index];
                         percents[index] = before[index] > 0 ? deltas[index] / before[index] : double.NaN;
                         if (candidateReadings[index].Reading.DecisionHash != beforeHashes[index])
                             changed++;
@@ -387,7 +394,7 @@ internal sealed class PriorityTableSearch
                     {
                         table = candidate;
                         current = candidateReadings;
-                        before = current.Select(row => row.Reading.PolicyExpectedDamage).ToArray();
+                        before = current.Select(row => Value(row.Reading)).ToArray();
                         beforeHashes = current.Select(row => row.Reading.DecisionHash).ToArray();
                         accepted++;
                     }
@@ -434,20 +441,29 @@ internal sealed class PriorityTableSearch
             learningStats,
             gcdDecisions,
             apexOffered,
-            distanceOccurrences);
+            distanceOccurrences,
+            _judgeDamage ? "damage" : "expected");
     }
+
+    /// <summary>判据读哪个数：世界结算伤害（含队伍窗）或确定性期望伤害。</summary>
+    private double Value(ScenarioReplicaReading reading) =>
+        _judgeDamage ? reading.PolicyDamageDealt : reading.PolicyExpectedDamage;
+
+    /// <summary>日志里的口径标签。</summary>
+    private string JudgeLabel() => _judgeDamage ? "damage" : "expected";
 
     // v2 判据：全部 dev 副本逐条 Δ ≥ 0，且合并均值（按副本平均）> +0.10 %。
     // 理由、拒因与"决策有没有真的变"的测量见类型注释。
-    private static bool Judge(
+    private bool Judge(
         IReadOnlyList<double> deltas,
         IReadOnlyList<double> percents,
         int changedCopies,
         out string reason)
     {
+        var noun = _judgeDamage ? "damage" : "expected damage";
         if (deltas.Any(delta => delta < 0d))
         {
-            reason = "a dev copy loses expected damage";
+            reason = $"a dev copy loses {noun}";
             return false;
         }
 
@@ -460,7 +476,7 @@ internal sealed class PriorityTableSearch
 
         if (deltas.All(delta => delta == 0d))
         {
-            reason = "decisions changed, expected damage flat";
+            reason = $"decisions changed, {noun} flat";
             return false;
         }
 

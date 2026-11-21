@@ -194,6 +194,16 @@ public sealed class PriorityTableTests
     }
 
     [Fact]
+    public void TheJudgeSwitchDefaultsToExpectedAndOnlyAcceptsTwoNames()
+    {
+        Assert.False(PriorityTableOptions.Parse(["search", "table"]).JudgeDamage);
+        Assert.False(PriorityTableOptions.Parse(["search", "table", "--judge=expected"]).JudgeDamage);
+        Assert.True(PriorityTableOptions.Parse(["search", "table", "--judge=damage"]).JudgeDamage);
+        Assert.Throws<ArgumentException>(() =>
+            PriorityTableOptions.Parse(["search", "table", "--judge=potency"]));
+    }
+
+    [Fact]
     public void TheTableRejectsKeysFromBeforeTheWindowDistanceDimension()
     {
         var directory = Path.Combine(Path.GetTempPath(), "aeassist4-priority-table", Guid.NewGuid().ToString("N"));

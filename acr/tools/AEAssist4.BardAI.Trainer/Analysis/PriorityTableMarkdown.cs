@@ -54,8 +54,14 @@ internal static class PriorityTableMarkdown
             CultureInfo.InvariantCulture,
             $"表落 `{report.TablePath}`（SHA-256 `{report.TableHash}`，{report.Search.Table.BucketCount} 桶 / "
             + $"{report.Search.Table.EntryCount} 条目），耗时 {Elapsed(report.Elapsed)}。\n\n"));
-        text.Append("判据只用**配对重放的期望伤害**（`ScenarioReplicaReading.PolicyExpectedDamage`，确定性）；");
-        text.Append("验收再走三轴 20 副本与 G1–G4。\n\n");
+        var judgeSource = report.Options.JudgeDamage ? "PolicyDamageDealt" : "PolicyExpectedDamage";
+        var judgeNote = report.Options.JudgeDamage
+            ? "世界结算伤害：含队伍支援窗、增伤、暴击/直击；判据换了，生产 `ObjectiveValue` 仍是原始威力，不随之改变"
+            : "确定性期望伤害；生产 `ObjectiveValue` 是原始威力，两者都不含队伍窗";
+        text.Append(string.Create(
+            CultureInfo.InvariantCulture,
+            $"学习判据读 `{judgeSource}`（{judgeNote}）；验收再走三轴 20 副本与 G1–G4。\n\n"));
+        text.Append("判据只用**配对重放**的读数（两侧同集同副本同种子，差值来自策略）；");
 
         AppendVerdict(text, report);
         AppendLearning(text, report);
@@ -416,6 +422,7 @@ internal static class PriorityTableMarkdown
             + $"--budget={report.Options.Budget} --max-rounds={report.Options.MaxRounds} --hot={report.Options.Hot} "
             + $"--sets={report.Options.Sets} --copies={report.Options.Copies} --landscape={report.Options.Landscape} "
             + $"--constraint-profile={report.Options.Profile} --candidate-profile={report.Options.CandidateProfile} "
+            + $"--judge={(report.Options.JudgeDamage ? "damage" : "expected")} "
             + $"--table={report.Options.TablePath} --out={report.Options.OutputPath} --run={report.Options.Run}\n"));
         text.Append("```\n\n");
         text.Append("同一组参数重跑应得到逐字节相同的表（同一个 SHA-256）与除耗时行外相同的本报告。\n");
