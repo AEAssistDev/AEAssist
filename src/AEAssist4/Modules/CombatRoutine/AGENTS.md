@@ -54,7 +54,7 @@
 - 跳帧是整帧的事、回调不执行（玩家非法、拷贝失败、溢出、动作采样失败、generation 变）；事件窗口无条件推进；量谱结构非法只丢分区。事件批永不导致跳帧（翻成 `CombatEventBatch.Loss`）。`OnPublished` 在 callback 之后，callback 抛异常则下帧重发。
 - 切片只在当前 callback 内有效（两台缓冲隔一帧复用）；`ConfigureActions` 按 key 稳定排序，排序即槽位顺序，超容量直接抛。
 - 目标记忆只认用户观测（`Origin == User`、ObjectId 非零、类别可识别）；territory/session 变则三槽全清。`Resolve` 只查当前帧、不改记忆，错误码只用 `TargetMissing` / `TargetUnavailable` / `InvalidTarget`。
-- `RunFrame` 在时间轴和调度器之前调用独立的 `ICombatFrameTargetSelector`；活动 ACR 可经 `IAoeTargetingProvider` 提供只读群攻建议（启用、未暂停或停止、无活动序列时），回调经包 registry 管理。确认切换后更新本帧的两个硬目标字段，并通过 `OnProgrammaticTargetSelected` 同步来源的观察基线。
+- `RunFrame` 在时间轴和调度器之前调用独立的 `ICombatFrameTargetSelector`；活动 ACR 可经 `IAoeTargetingProvider` 提供只读群攻建议（启用、未暂停或停止、无活动序列时），回调经包 registry 管理。建议单独写入 `CombatFrame.AoeTargeting`，供 resolver 绑定技能键和目标；成功提交给非硬目标时经 MemApi 短暂描边。通用排序的硬目标切换确认后更新本帧的两个硬目标字段，并通过 `OnProgrammaticTargetSelected` 同步来源的观察基线。
 - `Targeting/Selection/` 是"这个目标能不能打"的默认法则：`TargetSelection`（法则本体在 Contracts，包与宿主共用同一份）、`HostileTargetAdmission`（把一次意图折成待检 ObjectId，非敌对意图直接放行）、`TargetRejectionMemory`（视线 562 的短窗口记忆，只记 562 不记 566）。
 - 强制点在 `IActionExecutionHost.Freeze`：倒计时只许当前选中目标（不要求敌对分类，队友除外），其余时间只许敌对列表成员或当前目标；只否同一个 ObjectId，绝不重选替代。
 - 不直接调 Dalamud / FFXIVClientStructs。`default(ResolvedActionTarget)` 的 `Kind` 与 `ObjectId` 都是 0；`default(TargetResolution)` 是"失败但 ErrorCode 为 None"，判成败用 `Succeeded`；`TryReadLiveEntity` 默认只扫 256 个实体。

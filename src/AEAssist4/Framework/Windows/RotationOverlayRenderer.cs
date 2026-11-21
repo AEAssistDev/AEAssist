@@ -58,6 +58,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
     private readonly IClock _clock;
     private readonly IMemApiIcon _icons;
     private readonly IMemApiAction _action;
+    private readonly IMemApiTargetOutline? _targetOutline;
     // 边框图与键位角标的皮肤：与面板热键页共用同一个实现，两处画出来才是同一颗东西。
     private readonly HotkeyIconSkin _skin;
 
@@ -74,13 +75,14 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
     private long? _dirtySinceMs;
 
     public RotationOverlayRenderer(IRotationUiService ui, IBindingDispatcher dispatcher, IClock clock, IMemApiIcon icons,
-        IMemApiAction action)
+        IMemApiAction action, IMemApiTargetOutline? targetOutline = null)
     {
         _ui = ui;
         _dispatcher = dispatcher;
         _clock = clock;
         _icons = icons;
         _action = action;
+        _targetOutline = targetOutline;
         _skin = new HotkeyIconSkin(icons);
     }
 
@@ -90,6 +92,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
     // `IUiBuilder.Draw` 的订阅点（`CoreEntry` 里 `+=` / `-=`）。
     public void Draw()
     {
+        if (_targetOutline?.MarkerPosition is { } position)
+            UiWorldMarker.DrawDownTriangle(position);
+
         if (_ui.Current is not { } session)
         {
             // 没有当前 ACR 就什么都不画：浮层是"看着改"的控制面，没有内容时它只是一块

@@ -102,9 +102,7 @@ public sealed class SimulatorEnvironmentTests
             .OrderBy(name => name)
             .ToArray();
 
-        // 数量本身不是判据，但它变了通常意味着有人加了接口——这里顺便把"12 个"这个事实钉在测试里。
-        // 从 14 降到 12：`IMemApiChat` 与 `IMemApiParty` 整体删除了。
-        Assert.Equal(12, adapters.Length);
+        Assert.Equal(13, adapters.Length);
         Assert.Equal(adapters, SimulatorEnvironment.Ledger.Select(e => e.Service.FullName).OrderBy(name => name));
     }
 

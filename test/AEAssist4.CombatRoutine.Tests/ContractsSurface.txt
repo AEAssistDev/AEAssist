@@ -652,6 +652,7 @@ struct AEAssist4.CombatRoutine.Contracts.CombatFrame
   method System.String ToString()
   method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.CombatFrameHeader Header, out AEAssist4.CombatRoutine.Contracts.PlayerSnapshot Player, out AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot CurrentTarget, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot> Party, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.EntitySnapshot> Entities, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.StatusSnapshot> Statuses, out AEAssist4.CombatRoutine.Contracts.JobGaugePayload? JobGauge, out System.ReadOnlyMemory<AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot> ActionStates, out AEAssist4.CombatRoutine.Contracts.EncounterSnapshot Encounter, out AEAssist4.CombatRoutine.Contracts.ExecutionWindow ExecutionWindow, out AEAssist4.CombatRoutine.Contracts.CombatEventBatch Events, out AEAssist4.CombatRoutine.Contracts.ExecutionHistory ExecutionHistory, out AEAssist4.CombatRoutine.Contracts.PriorityRequestHistory PriorityRequestHistory, out AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot TargetMemory, out AEAssist4.CombatRoutine.Contracts.ActionStateIndex ActionIndex, out AEAssist4.CombatRoutine.Contracts.StatusIndex StatusIndex)
   property AEAssist4.CombatRoutine.Contracts.ActionStateIndex ActionIndex { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision AoeTargeting { get; set; }
   property AEAssist4.CombatRoutine.Contracts.CombatEventBatch Events { get; set; }
   property AEAssist4.CombatRoutine.Contracts.CombatFrameHeader Header { get; set; }
   property AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot CurrentTarget { get; set; }
@@ -1116,6 +1117,7 @@ interface AEAssist4.CombatRoutine.Contracts.IChatCommandHost
   method System.Void Unregister(System.String command)
 interface AEAssist4.CombatRoutine.Contracts.ICombatFrame
   property AEAssist4.CombatRoutine.Contracts.ActionStateIndex ActionIndex { get; }
+  property AEAssist4.CombatRoutine.Contracts.AoeTargetingDecision AoeTargeting { get; }
   property AEAssist4.CombatRoutine.Contracts.CombatEventBatch Events { get; }
   property AEAssist4.CombatRoutine.Contracts.CombatFrameHeader Header { get; }
   property AEAssist4.CombatRoutine.Contracts.CurrentTargetSnapshot CurrentTarget { get; }

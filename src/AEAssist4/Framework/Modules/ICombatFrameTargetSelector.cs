@@ -7,7 +7,11 @@ public interface ICombatFrameTargetSelector
 {
     /// <summary>仅在框架线程调用。硬目标已切换且读回确认时返回 true；不得持有帧缓冲。</summary>
     bool TrySelectTarget(in CombatFrame frame, out ulong selectedObjectId);
-    /// <summary>带当前 ACR 的只读群攻评估入口；未提供时使用通用排序。</summary>
-    bool TrySelectTarget(in CombatFrame frame, IAoeTargetingProvider? aoe, long epoch, out ulong selectedObjectId) =>
-        TrySelectTarget(frame, out selectedObjectId);
+    /// <summary>群攻建议独立于硬目标切换结果；未提供回调时仅使用通用排序。</summary>
+    bool TrySelectTarget(in CombatFrame frame, IAoeTargetingProvider? aoe, long epoch, out ulong selectedObjectId,
+        out AoeTargetingDecision aoeDecision)
+    {
+        aoeDecision = default;
+        return TrySelectTarget(frame, out selectedObjectId);
+    }
 }

@@ -13,7 +13,7 @@ ACR 是仓库和发布流程控制的同进程受信任内部 DLL，不是外部
 
 ### 可选的群攻选敌建议
 
-用 `rotation.AoeTargeting((frame, context, targets) => decision)` 接入框架目标选择器。回调按借用的 `targets.Candidates` 比较主目标，`targets.Enemies` 是可计入伤害的敌人，`targets.ExcludedEnemies` 用于排除会碰到受保护或未进战敌人的范围。候选已通过通用检查与最高副本优先级过滤，包不得重新引入其他主目标。只返回 `AoeTargetingDecision`；返回默认值表示继续通用选敌，已有包不声明回调也能加载。
+用 `rotation.AoeTargeting((frame, context, targets) => decision)` 接入框架目标选择器。回调按借用的 `targets.Candidates` 比较主目标，`targets.Enemies` 是可计入伤害的敌人，`targets.ExcludedEnemies` 用于排除会碰到受保护或未进战敌人的范围。候选已通过通用检查与最高副本优先级过滤，包不得重新引入其他主目标。有效的 `AoeTargetingDecision` 通过 `ICombatFrame.AoeTargeting` 回传给循环，用于指定对应技能的主目标。硬目标独立按通用及副本排序选择。
 
 `AoeTargetingQuery.Score` 支持现有圆形、扇形、直线等 `IAoeShape`，并计入主次目标威力及可选的自身 DoT 续时增量；`IsBetter` 按收益、当前目标、用户优先级、实体 ID 稳定决胜。框架只在目标选择器开启、活动 ACR 正常运行的副本战斗中调用，活动序列期间不调用。回调只能读取设置与本帧数据，不提交动作、不推进循环记忆；必要的临时视图必须在出口清空借用引用。调用经过现有包会话的异常隔离与卸载清理。机工的 `MachinistTargeting` 是完整接入示例，用户行为见[目标选择器](target-selector.md)。
 

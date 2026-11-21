@@ -40,6 +40,7 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run
 |---|---|
 | `IMemApiAura` / `IMemApiClient` / `IMemApiTextures` / `IMemApiTexture` | 跑真代码：每处读都是服务接口 + 标量/纯值 |
 | `IMemApiTarget` | 开窄口子后跑真代码：17 个成员 3 处撞墙，由 `ITargetFacts`（`MockTargetFacts`）回答 |
+| `IMemApiTargetOutline` | 模拟对象无模型地址，原生描边适配器直接跳过 |
 | `IMemApiAction` | 整体替换：世界接走接口；24 处 `ActionManager.*` 的每帧槽用 `FrameworkUpdateSuppression` 挡在链外 |
 | `IMemApiData` / `IMemApiIcon` / `IMemApiJobGauge` / `IMemApiDuty` | 整体替换（`MockMemApiData` / `MockMemApiIcon` / `MockMemApiJobGauge` / `MockMemApiDuty`） |
 | `IMemApiCombat` / `IMemApiCountdown` | 撞内存且没有替身 |

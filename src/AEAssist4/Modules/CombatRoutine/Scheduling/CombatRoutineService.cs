@@ -20,6 +20,7 @@ namespace AEAssist4.CombatRoutine;
 public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost
 {
     private const int SnapshotSchemaVersion = 6;
+    private const int AoeOutlineDurationMs = 2_500;
     private const uint SprintId = 3;
     // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖。
     private const long CodePathRequestTtlMs = 3_000;
@@ -35,6 +36,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private readonly CombatFramePublisher _frames;
     private readonly ICombatFrameSnapshotSource _source;
     private readonly ICombatFrameTargetSelector? _targetSelector;
+    private readonly IMemApiTargetOutline? _targetOutline;
+    private ((ulong ObjectId, uint DataId) Target, CombatFrameHeader Scope, long ExpiresAtMs)? _aoeOutline;
     private readonly EncounterTimelineLoader _timelineLoader;
     // ACR 可读的当前时间轴快照。写入只在这里；ACR 经 ICombatTimeline 读到同一份对象。
     private readonly CombatTimelineService? _timelineSnapshot;
@@ -114,7 +117,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         EncounterTimelineLoader timelineLoader,
         CombatTimelineService? timelineSnapshot,
         IWorldProbe probe,
-        ICombatFrameTargetSelector? targetSelector = null)
+        ICombatFrameTargetSelector? targetSelector = null,
+        IMemApiTargetOutline? targetOutline = null)
     {
         _actions = actions;
         _auras = auras;
@@ -123,6 +127,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _pluginInterface = pluginInterface;
         _source = source;
         _targetSelector = targetSelector;
+        _targetOutline = targetOutline;
         _timelineLoader = timelineLoader;
         _timelineSnapshot = timelineSnapshot;
         _probe = probe;
@@ -219,7 +224,10 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             hotkeys.Process(IsEnabled, IsPaused, IsStopped, _auras.IsInCombat(), monotonicMs);
             _processFrameCount++;
             if (!_frames.TryPublish(frame => RunFrame(frame, timeline, dispatcher)))
+            {
                 _hotbarPresses.Reset();
+                ClearAoeOutline();
+            }
             EmitPublishDiagnostics(monotonicMs);
             EmitGaugeDiagnostics(monotonicMs);
             EmitHeartbeat(monotonicMs);
@@ -227,6 +235,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         catch (Exception exception)
         {
             _hotbarPresses.Reset();
+            ClearAoeOutline();
             EmitPipelineFault(exception, monotonicMs);
         }
         finally
@@ -524,6 +533,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             }
         }
         _execution.ExecuteFrame(frame, state, this, _rotation?.Rotation, executionEnabled, IsPaused);
+        RefreshAoeOutline(frame, executionEnabled);
         if (executionEnabled && !IsPaused && !IsStopped)
             _hotbarPresses.Advance(_actions, frame, state);
         else
@@ -556,7 +566,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                     GcdDurationMs = (long)state.GcdDurationMs
                 }
             };
-            if (!selector.TrySelectTarget(targetingFrame, provider, _execution.Epoch, out var objectId))
+            var switched = selector.TrySelectTarget(targetingFrame, provider, _execution.Epoch, out var objectId, out var aoe);
+            frame = frame with { AoeTargeting = aoe };
+            if (!switched)
                 return;
 
             frame = frame with
@@ -572,6 +584,31 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             if (_targetSelectorFaultGate.ShouldLog(frame.Header.SampledAtMs, 5_000))
                 CoreLogger.Warning($"Target selector failed: {exception}");
         }
+    }
+
+    private void RefreshAoeOutline(in CombatFrame frame, bool executionEnabled)
+    {
+        if (_aoeOutline is not { } outline)
+            return;
+
+        if (executionEnabled && !IsPaused && !IsStopped && _configuration.TargetSelector.Enabled
+            && frame.Encounter is { InCombat: true, DutyState: DutyState.InProgress }
+            && frame.Header.RuntimeSessionId == outline.Scope.RuntimeSessionId
+            && frame.Header.TerritoryId == outline.Scope.TerritoryId
+            && frame.Header.SampledAtMs < outline.ExpiresAtMs
+            && frame.CurrentTarget.ObjectId != outline.Target.ObjectId
+            && TargetSelection.Admit(frame, outline.Target.ObjectId) == TargetAdmission.Admitted)
+            _targetOutline?.Update(outline.Target);
+        else
+            ClearAoeOutline();
+    }
+
+    private void ClearAoeOutline()
+    {
+        if (_aoeOutline is null)
+            return;
+        _aoeOutline = null;
+        _targetOutline?.Update(null);
     }
 
     private IReadOnlyDictionary<string, SettingValue>? ProbeRotationSettings => _rotation?.Rotation.SettingsValues;
@@ -849,6 +886,17 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.ActionKind.Item : Framework.MemApi.ActionKind.Action, target);
         if (result.Succeeded && before is not null)
             _hotbarPresses.Track(before, _actions.ReadSkillQueue(), adjusted, target.ObjectId, _execution.LastFrame, state);
+        var frame = _execution.LastFrame;
+        var aoe = frame.AoeTargeting;
+        if (result.Succeeded && aoe.IsValid && intent.ActionKey == aoe.ActionKey
+            && intent.Target.Kind == ActionTargetKind.ObjectId && target.Kind == ResolvedActionTargetKind.ObjectId
+            && target.ObjectId == aoe.ObjectId && target.FrozenDataId is { } dataId)
+        {
+            if (target.ObjectId != frame.CurrentTarget.ObjectId)
+                _aoeOutline = ((target.ObjectId, dataId), frame.Header, state.NowMs + AoeOutlineDurationMs);
+            else
+                ClearAoeOutline();
+        }
         // 探针在 `TryUseAction` 之后读：提交瞬间的"可用性/复唱/射程"读数与动作结果必须在同一行里，
         // 否则事后对不上"这一发是为什么出去的"。`LastFrame` 就是本帧 ACR 看过的那份帧。
         _probe.ObserveUse(intent, actualId, target, result, _execution.LastFrame, ProbeRotationSettings);
@@ -861,6 +909,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
         // rotation 切换是 publication 边界：先去掉旧包状态，才能允许其 session 关闭和 ALC 回收。
         _execution.UnloadPublication();
+        ClearAoeOutline();
         _hotbarPresses.Reset();
         _execution.MarkEntered(false);
         _rotation = rotation;

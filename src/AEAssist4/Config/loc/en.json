@@ -7,7 +7,7 @@
   "target_selector.keep_current_target": "Keep current target while selected",
   "target_selector.priority": "Enemy priority",
   "target_selector.range": "Selection range (yalms)",
-  "target_selector.help": "Applies your enemy priority in and out of combat. During duty combat, supported ACRs optimize the target for AoE damage; Keep current target still takes precedence. Holds your target briefly after a manual switch and never switches during the pull countdown.",
+  "target_selector.help": "Selects enemies using your chosen priority. During duty combat, supported ACRs can aim an AoE action at a separate target, including when Keep current target is enabled. Holds your target briefly after a manual switch and never switches during the pull countdown.",
   "target_selector.nearest": "Nearest",
   "target_selector.highest_max_hp": "Highest maximum HP",
   "target_selector.lowest_max_hp": "Lowest maximum HP",
