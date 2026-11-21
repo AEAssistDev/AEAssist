@@ -1,3 +1,4 @@
+using System.Globalization;
 using AEAssist4.JobPack.Machinist;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -191,13 +192,21 @@ internal sealed class MachinistPolicy
         if (burst && !freeHeat && !fullMetal && Ready(frame, MachinistActions.Barrel))
             return Self(MachinistActions.Barrel);
 
-        // 先于野火召唤，给人偶进场时间；平稳段允许电能涨到 100，只有下一发会溢出时才提前花掉。
         var battery = gauge?.Battery ?? 0;
         var canSummon = gauge is { IsRobotActive: false }
             && battery >= MachinistJobFacts.RobotMinimumBattery && Ready(frame, MachinistActions.Robot);
-        if (canSummon && (battery == MachinistJobFacts.GaugeMax
-            || burst && (freeHeat || fullMetal || wildfireReady || wildfireUp)))
-            return Self(MachinistActions.Robot);
+        var preventBatteryOvercap = false;
+        if (canSummon)
+        {
+            var summonBattery = context.ReadOption(MachinistSettings.RobotBattery);
+            preventBatteryOvercap = summonBattery == MachinistSettings.AutomaticRobotBattery;
+            // 自动模式为爆发预留进场时间；固定档位只看设定电能。
+            var summonNow = preventBatteryOvercap
+                ? battery == MachinistJobFacts.GaugeMax || burst && (freeHeat || fullMetal || wildfireReady || wildfireUp)
+                : battery >= int.Parse(summonBattery, CultureInfo.InvariantCulture);
+            if (summonNow)
+                return Self(MachinistActions.Robot);
+        }
 
         var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled);
         var reassemble = FrameQuery.Action(frame, MachinistActions.Reassemble.Key);
@@ -210,13 +219,13 @@ internal sealed class MachinistPolicy
         var pairWithWildfire = canStartHeat && wildfireReady && !wildfireUp
             && (window.RemainingWeaveCapacity >= 2 || window.SecondHalfOpen);
         var standaloneHeat = canStartHeat && !wildfireReady && !reserveHeat;
-        var forecastNextGcd = canSummon || canReassemble || standaloneHeat;
+        var forecastNextGcd = preventBatteryOvercap || canReassemble || standaloneHeat;
         var enemies = frame.Entities.Span;
         var coverage = forecastNextGcd || pairWithWildfire
             ? MeasureCurrentCone(frame, context, attack, enemies) : default;
         var nextGcdMs = window.GcdRemainingMs ?? MachinistJobFacts.BaseGcdMs;
         var nextGcd = forecastNextGcd ? SelectGcd(frame, attack, coverage, enemies, nextGcdMs) : null;
-        if (canSummon && battery + BatteryGain(nextGcd) > MachinistJobFacts.GaugeMax)
+        if (preventBatteryOvercap && battery + BatteryGain(nextGcd) > MachinistJobFacts.GaugeMax)
             return Self(MachinistActions.Robot);
 
         // 五发短 GCD 会占满 7.5 秒；从下一发战技开始计算，不能只看当前插槽前的工具状态。

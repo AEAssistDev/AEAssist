@@ -8,5 +8,5 @@
 - `MachinistOpener`：倒计时整备与归零首发，取消由宿主 plan 处理，第二次整备留给开怪五秒后的工具技。
 - `MachinistAoe`：当前目标方向的 12 码扇形覆盖、自身毒菌 DoT 的刷新，以及自动弩与单体过热弹回转能力技的收益比较。
 - `MachinistTargeting`：在框架预过滤候选上复用下一发 GCD 预测，扇形命中与毒菌时长的测量结果由选招和评分共用。
-- `MachinistSettings`：启用爆发、启用群攻开关的 schema。
+- `MachinistSettings`：启用爆发、启用群攻和召唤电能的 schema。
 - `loc/`：内嵌的中文和英文控件标签。
