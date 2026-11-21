@@ -128,8 +128,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     {
         var local = _objectTable.LocalPlayer;
         if (local == null) return false;
-        var row = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>()?.GetRow(spellId);
-        return row != null && EffectivePlayerLevel >= row.Value.ClassJobLevel;
+        return _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>() is { } sheet
+            && sheet.TryGetRow(spellId, out var row) && EffectivePlayerLevel >= row.ClassJobLevel;
     }
 
     // 冷却是否转好交给游戏判定：它会算上滑步窗口，拿 Total/Elapsed 自己比会漏掉那一段。

@@ -360,12 +360,13 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             var nextCharge = actions.GetNextChargeMs(resolved);
             var maximum = actions.MaxCharges(resolved);
             var current = actions.CurrentCharges(resolved);
-            var unlocked = actions.IsUnlocked(resolved);
+            // 原生状态可能先报复唱或其他限制，等级同步后仍须按解析出的动作核对等级。
+            var unlocked = actions.IsUnlocked(resolved) && actions.IsLevelEnough(resolved);
             // GCD 的可用性包括能立刻进入原生队列。复唱、充能及 off-cooldown 仍按实况发布。
-            var usable = actions.IsReady(resolved)
+            var usable = unlocked && (actions.IsReady(resolved)
                 || (entry.Kind == (byte)ContractActionKind.Gcd
                     && entry.TargetCompatibility != (byte)ActionTargetCompatibility.Ground
-                    && actions.CanQueueGcd(resolved, remaining));
+                    && actions.CanQueueGcd(resolved, remaining)));
             destination[count++] = new ActionStateSnapshot(entry.Key, Availability.Available, entry.CanonicalId, resolved,
                 unlocked, usable, (long)Math.Max(0, duration), (long)Math.Max(0, remaining),
                 (byte)Math.Clamp(current, 0u, byte.MaxValue), (byte)Math.Clamp(maximum, 0, byte.MaxValue),
