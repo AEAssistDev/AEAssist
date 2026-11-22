@@ -37,9 +37,6 @@ public static class BardConstraintRoleMap
     /// <summary>排班在爆发窗头交齐之前扣住的动作（队长是伶牙俐齿）。</summary>
     public const string ScheduledBurstHeadHoldSource = "ai.bard: scheduled burst head hold (prune constraint)";
 
-    /// <summary>PP 持层 gate 扣住的 Pitch Perfect（诗心还差一层、下一次判定就在这一发里）。</summary>
-    public const string ScheduledPitchPerfectHoldSource = "ai.bard: scheduled pitch perfect hold (prune constraint)";
-
     /// <summary>复活后按歌复唱网格选定第一首，它起唱之前挡住别的歌。</summary>
     public const string RecoverySongGridSource = "ai.bard: recovery song grid (prune constraint)";
 
@@ -64,8 +61,6 @@ public static class BardConstraintRoleMap
             return BardConstraintTag.ScheduledSongSwitch;
         if (string.Equals(source, ScheduledBurstHeadHoldSource, StringComparison.Ordinal))
             return BardConstraintTag.ScheduledBurstHeadHold;
-        if (string.Equals(source, ScheduledPitchPerfectHoldSource, StringComparison.Ordinal))
-            return BardConstraintTag.ScheduledPitchPerfectHold;
         if (string.Equals(source, RecoverySongGridSource, StringComparison.Ordinal))
             return BardConstraintTag.RecoverySongHold;
         if (string.Equals(source, RecoveryCodaHoldSource, StringComparison.Ordinal))
@@ -81,7 +76,6 @@ public static class BardConstraintRoleMap
         BardConstraintTag.RecoveryBurstHold => BardConstraintRole.HeuristicPrune,
         BardConstraintTag.ScheduledSongSwitch => BardConstraintRole.HeuristicPrune,
         BardConstraintTag.ScheduledBurstHeadHold => BardConstraintRole.HeuristicPrune,
-        BardConstraintTag.ScheduledPitchPerfectHold => BardConstraintRole.HeuristicPrune,
         BardConstraintTag.RecoverySongHold => BardConstraintRole.HeuristicPrune,
         BardConstraintTag.RecoveryCodaHold => BardConstraintRole.HeuristicPrune,
         _ => BardConstraintRole.HardFilter,
@@ -110,7 +104,6 @@ public static class BardConstraintRoleMap
         BardConstraintTag.RecoveryBurstHold => RecoveryBurstHoldSource,
         BardConstraintTag.ScheduledSongSwitch => ScheduledSongSwitchSource,
         BardConstraintTag.ScheduledBurstHeadHold => ScheduledBurstHeadHoldSource,
-        BardConstraintTag.ScheduledPitchPerfectHold => ScheduledPitchPerfectHoldSource,
         BardConstraintTag.RecoverySongHold => RecoverySongGridSource,
         BardConstraintTag.RecoveryCodaHold => RecoveryCodaHoldSource,
         _ => null,

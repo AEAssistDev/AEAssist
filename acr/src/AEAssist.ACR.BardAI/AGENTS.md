@@ -25,10 +25,10 @@
 
 默认：动作空间展开 + 约束集过滤 + 可插拔策略 + `SongPlan.Auto`（只服务恢复期）。选择规则由 `IPolicyProvider.TrySelect` 提供（默认 `GreedyPolicy`：依赖偏序 → 软裁少者 → 最大 Gain → 目录序号小者）。
 
-- `BardResolver.ResolveGcd` / `ResolveOgcd`（`BardPolicy` 一行转发）：每帧一次刷新，两条 lane 共享同一份投影状态。每帧顺序：`BardControl.Advance` → 设置同步 → 帧门 → `BardObservation.Refresh` → `BardStateProjector.Project` → `BardConstraintSource.ObservePrune` → 约束重建 → `GreedyCandidates.Collect` → `IPolicyProvider.TrySelect` → `IntentBuild`。
+- `BardResolver.ResolveGcd` / `ResolveOgcd`（`BardPolicy` 一行转发）：每帧一次刷新，两条 lane 共享同一份投影状态。`Refresh` 里是 `BardControl.Advance` → 设置同步 → 帧门 → `BardObservation.Refresh` / DoT 快照写回 → 安全层 → **`BardConstraintSource.ObservePrune` → 约束重建 → `BardConstraintScope` → `BardStateProjector.Project`（投影在最后）**；两条 lane 随后用那份 `_state` 走 `GreedyCandidates.Collect` → `IPolicyProvider.TrySelect` → `IntentBuild`。训练器 `RoutineHost.Project` 的投影在 `ObservePrune` 之前，顺序与生产相反；两处 `ObservePrune` 都只读 `BardObservation.State`、不读投影后的 `PlannerState`，所以这个差异不改变裁剪事实。
 - L1 打分：直伤用 `BardRewardModel.DirectRewardOf`（四张事实表乘积）；DoT 用「刷新的有效跳数 × 新快照倍率 − 被覆盖的剩余跳数 × 旧快照倍率 − 不刷新的反事实基线」；绝峰箭再计灵魂之声存量。奖励乘段数（`HitsOf`）与档位威力（`PotencyOf`），有消费者端断言覆盖。
 - 零威力动作（三件爆发开关、纷乱箭、三首歌）收益算术给不出正值，不走收益排序：`BardScheduler` 按排班项到点强制交出（`BardScheduleArbiter` 查事实表 → 目录 → `kernel.IsLegal`）。
-- 第一槽叠 `kernel.IsLegalIgnoringConstraints`（复唱/射程/前提/织入槽/预拉）+ `BardCandidateGate` 的两道约束门（硬禁令 + 裁剪 ledger）；恢复期爆发开关作为**软裁剪**进 ledger。
+- 第一槽叠 `kernel.IsLegalIgnoringConstraints`（复唱/射程/前提/织入槽/预拉）+ `BardCandidateGate` 的两道约束门（硬禁令 + 裁剪 ledger）；恢复期爆发开关作为**软裁剪**进 ledger。候选域里还有一条默认开启的职业机制 `Decision/PitchPerfectHoldRule`：oGCD 车道上只要「再攒一层还能涨档位、歌不会被切掉、目标可打」就把 `PitchPerfect` 剔出本帧候选（记 `HeuristicPrune`），到顶/歌末/目标不可打必交——这是机制不是可调策略，没有开关。
 - 宿主每帧至多一次动作提交；每 GCD 周期至多 2 发 oGCD（与 `RemainingWeaveCapacity` 取小）。`HasCharge` 读复唱充能；`CanDeferSongCut(long costMs)` = `_songDeferralSpentMs + costMs <= SongCycleSlackMs`——让位预算只能吃到歌轴余量为止；`BardScheduleArbiter.MinWeaveSlotsToYield = 2` 要求本 GCD 至少两格。
 - `BardTimeline` = 机制窗口 + `FightEndMs`，时刻优先 `BardState.TimelineElapsedMs`。爆发窗只读时间轴声明（`BardTimeline.BurstAllowanceAt`）：没有声明时 `InBurstWindow` 为真、`BurstWindowKnown` 为假，没有固定相位判据。
 - 投影：`BardStateProjector.Project`（唯一入口）起点为 `BardPlanningKernel.EmptyUnknown`，字段清单见 [`docs/contracts/brd-projection-v1.md`](../../docs/contracts/brd-projection-v1.md) 与 `BardProjectionMatrix.Rows`。
@@ -41,7 +41,7 @@
 
 ## 策略数据
 
-`BardPolicy.Create` 只收 `BardPolicyOptions`（控制层、约束集、时间轴、`Schedule`、`Parameters`）。可调面是 `SchedulePlan` 的排班项：**团辅落点 `BurstHead` 现为 `101@0 / 118@1 / 25785@1 / 107@3`**（`Policy/SchedulePlan.cs:50-69`）。每件带织入槽 `WeaveSlot`：`BurstHeadStep(uint ActionId, int GcdOffset, int? GcdOffsetWhenHeadUnweavable = null, int WeaveSlot = 0)`（`SchedulePlan.cs:236`），到期时刻 = `_burstAnchorMs + EffectiveOffsetOf(gcd) + WeaveSlot × 600`（`Policy/BardScheduler.cs:791-794`，常量 `:143`，同槽按表序 `:769`）。默认四件全 `0`（`BardSchedulerWeaveSlotTests.TheProductionDefaultSitsInTheFirstSlot` 钉死）。歌轴：`BardSongCycle.DefaultCycleSlackMs = 1500`。`BardPolicyParameters` 只有五个标量——三个执行面容差（`SongCutWeaveLeadMs = 800`、`BurstStepSkipGraceMs = 5_000`、`SongCutRetryMs`）与两个措施面 gate（`PpMinStacksToHold = 0`、`PpProcGuardMs = 0`，默认关），没有消费者的字段不许存在。逐项依据见 [`docs/ai-acr/policy-values.md`](../../docs/ai-acr/policy-values.md)。
+`BardPolicy.Create` 只收 `BardPolicyOptions`（控制层、约束集、时间轴、`Schedule`、`Parameters`）。可调面是 `SchedulePlan` 的排班项：**团辅落点 `BurstHead` 现为 `101@0 / 118@1 / 25785@1 / 107@3`**（`Policy/SchedulePlan.cs:50-69`）。每件带织入槽 `WeaveSlot`：`BurstHeadStep(uint ActionId, int GcdOffset, int? GcdOffsetWhenHeadUnweavable = null, int WeaveSlot = 0)`（`SchedulePlan.cs:236`），到期时刻 = `_burstAnchorMs + EffectiveOffsetOf(gcd) + WeaveSlot × 600`（`Policy/BardScheduler.cs:791-794`，常量 `:143`，同槽按表序 `:769`）。默认四件全 `0`（`BardSchedulerWeaveSlotTests.TheProductionDefaultSitsInTheFirstSlot` 钉死）。歌轴：`BardSongCycle.DefaultCycleSlackMs = 1500`。`BardPolicyParameters` 只有三个执行面容差（`SongCutWeaveLeadMs = 800`、`BurstStepSkipGraceMs = 5_000`、`SongCutRetryMs = 1_000`），没有消费者的字段不许存在。PP 攒层是 `Decision/PitchPerfectHoldRule.cs` 的默认开启机制（在 `Decision/GreedyCandidates.Collect` 剔出 oGCD 候选），不是可调参数、不进 `BardPolicyParameters`。逐项依据见 [`docs/ai-acr/policy-values.md`](../../docs/ai-acr/policy-values.md)，机制与配对判决见 [`docs/ai-acr/negative-results.md`](../../docs/ai-acr/negative-results.md) 的 S4 节。
 
 ## 约定
 

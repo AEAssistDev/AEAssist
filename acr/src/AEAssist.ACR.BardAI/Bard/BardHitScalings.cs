@@ -10,14 +10,15 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// <para>
 /// 世界侧在 <c>SimulatedActionSpecs.BardHitScalings</c> 里声明同一张表
 /// （`test/AEAssist4.Simulation/SimulatedActionSpec.cs`），由
-/// <c>SimulatedCombatWorld.ResolveHits</c> 逐动作取第一档成立的段数。
-/// 奖励模型只读 <see cref="BardActionSpec.Potency"/>，于是"纷乱箭之下的辉煌箭打 3 段"这件事
-/// 在搜索眼里恒等于"打 1 段"。
+/// <c>SimulatedCombatWorld.ResolveHits</c> 逐动作取第一档成立的段数。内核侧由
+/// <c>BardRewardModel.DirectRewardOf</c> 经 <c>HitsOf</c> 消费：
+/// "纷乱箭之下的辉煌箭打 3 段"如实进打分，不再恒等于"打 1 段"。
 /// </para>
 /// <para>
-/// <b>后果是可量化的、而且不是"略差一点"</b>：同一发辉煌箭放在有/无 128 的状态里收益
-/// <c>delta = 0</c>。既然 128 自己 0 威力、辉煌箭在有无 128 时同价，那么"先打纷乱箭再打
-/// 辉煌箭"就永远比"直接打辉煌箭"更差（多占一格 GCD），搜索必然把它排到 DoT 刷新之后。
+/// <b>历史</b>：早期奖励模型只读 <see cref="BardActionSpec.Potency"/>，同一发辉煌箭放在
+/// 有/无 128 的状态里收益 <c>delta = 0</c>，"先打纷乱箭再打辉煌箭"永远排在 DoT 刷新之后。
+/// 段数接进 <c>DirectRewardOf</c> 之后已消除，消费者端有断言覆盖
+/// （见 <c>acr/src/AEAssist.ACR.BardAI/AGENTS.md</c> 的 L1 打分条目）。
 /// </para>
 /// <para>
 /// <b>为什么表在代码里而不是在事实表里</b>：<c>facts.json</c> 今天由

@@ -654,6 +654,8 @@ C 说「换尺子或换表达力」，用户选了「先换尺子、再按 C 收
 
 ## PP 持层 gate（T4.4；2026-11-22，否证）
 
+> **历史记录**：本节描述的是当时那棵树上的两个可调标量 + 裁剪链（`BardPolicyParameters.PpMinStacksToHold` / `PpProcGuardMs` / `BardScheduler.HoldsPitchPerfect` / `BardConstraintTag.ScheduledPitchPerfectHold` / 出厂默认 `0`）。这些符号已在 S4（见下一节）整族删除，生产里不再存在；下面的读数与「否证」结论仍是那一轮实验的如实记录，不按今天的树重算。
+
 - **方向**：完美音调（PP）档位是 1/2/3 层 = 100/220/360 威力，诗心每 3 秒边界 80 % 概率 +1 层（贤者上限 4、其余 3），溢出的层浪费 5 灵魂之声。现行策略多按 1 层交（selection `ppStacks=1:9 2:4 3:1`），想让「持到 3 层再交」把 3 发 100 换成 1 发 360。
 - **做法**：新增**排班面 / 裁剪面的 gate**（不是新的 if 分支族），条件全部数据化：
   - `BardPolicyParameters.PpMinStacksToHold`（默认 `0` = 关，形状范围 `0–4`，「持到几层」，只在 `stacks == 目标 − 1` 时考虑扣）与 `PpProcGuardMs`（默认 `0`，形状范围 `0–3000`）。
@@ -671,9 +673,35 @@ C 说「换尺子或换表达力」，用户选了「先换尺子、再按 C 收
   - `reference-102`（m2s 轴）：median **+0.201 %**（17 正 3 负，`signP = 0.0026`，Δ威力中位 +200）。
   - 三集合计 n = 60：median **+0.194 %**（43 正 16 负 1 零，`signP = 0.0006`，median90 +0.113 %…+0.201 %，mean95 +0.079 %…+0.176 %）、Δ威力中位 +160。
 - **判决：否证，两个默认值都留 `0`（关）。** 加了 `reference` 集之后合计已经显著为正（+0.194 %、`p = 0.0006`），所以**不能再拿「合计 p 不显著」当理由**；否证改挂两条：① 必需数据集 `reference-101` 仍是负的（−0.038 %，7/12，`p = 0.36`）——**收益符号随副本轴翻**，与「双团辅落地拍」那一族同型：最优点随轴移动，不是全局常量；② selection 套餐五格全负（`22622.97` … `22645.13`，−41…−63），即反复短战斗上净亏。机制上扣住换来的是「3 层交」这件事本身成立（`ppStacks` 三项全对），代价落在别处（`lindwurm` 的 DoT 相位、以及 m1s 上 12/20 副本为负），不是纯赚。
-- **P5 收口（2026-11-22）：不重跑，结论不变。** 判据换成加权货币对 PP **没有影响**——完美音调的 100/220/360 威力是**固定威力**，不吃猛者/战斗之声/队伍支援任何一条增伤乘区（倍率只在直伤与 DoT 快照上生效），所以 `PpMinStacksToHold` / `PpProcGuardMs` 的收益结构在两种货币下逐位相同；本轮两项默认值仍留 `0`。
+- **P5 收口（2026-11-22）：不重跑，两项默认值仍留 `0`。** **订正（真机读数复核后）**：这一条最初把「不重跑」写成「判据换成加权货币对 PP 没有影响——PP 的 100/220/360 是固定威力、不吃任何增伤乘区，倍率只在直伤与 DoT 快照上生效」，这句**与代码冲突，作废**。PP 是直伤 oGCD：`BardRewardModel.DirectRewardOf`（`acr/src/AEAssist.ACR.BardAI/Bard/BardRewardModel.cs:288-305`）把档位威力乘 `BardDamageModifiers.ProductAt` / `BardRateModifiers.ExpectedFactorAt` / 队伍支援，`BardExpectedGain.cs:53` 逐字复用；世界侧 `SimulatedCombatWorld.Action.cs:324-328` 每发（含 oGCD）都乘倍率。换加权货币**会**改变「3 层 360 攒到爆发窗交」的相对价值，两种货币下收益结构并不逐位相同。所以「不重跑」只能是本轮**未验证的缺口**，不是「没有影响」的结论；换货币后要复判就得重跑。T4.4 的否证判决不挂在这句上，依据仍是上面两条：selection 五格全负、`reference-101` 为负且收益符号随副本轴翻。
 - **证据等级**：配对（`artifacts/m4c/t44-paired-three-1000.json` 是三集；旧两集在 `artifacts/m4b/t44-paired-both.json`、`t44-paired-101.json`、`t44-paired-102.json`；五格 `artifacts/m4b/p3g600-{free,sel,phase}.txt` … `artifacts/m4b/p3g2400-*.txt`；出厂对照 `artifacts/m4b/base-free.txt`、`artifacts/m4b/base-policy.json`）。
 - **原节号**：T4.4。
+
+## S4：PP 攒层落成默认开启的机制（2026-11-22～23，采纳）
+
+- **指令与形态**：「有些必须要的机制没必要做成一堆开关，直接默认就是开启的就行了」。于是 PP 攒层**不是可调策略数据、没有开关、没有训练器侧显式开关**：新增 `acr/src/AEAssist.ACR.BardAI/Decision/PitchPerfectHoldRule.cs`（`public static bool ShouldHold(in PlannerState state)`），判据在候选生成层看投影后的 `PlannerState`，每个量都从职业事实读，不写魔法数：
+  - 没歌 / 0 层诗心 → 不扣；
+  - `cap = BardMechanics.MaxRepertoireFor(song)`、`next = Min(stacks + 1, cap)`，若 `BardDamageModel.PitchPerfectPotency(next) <= PitchPerfectPotency(stacks)` → **到顶必交**（档位曲线 100/220/360 凸，边际 120 → 140，集中兑现严格更值；军神 cap 4 但 3 层威力已饱和，也必交；贤者 cap 0 恒不存层）；
+  - 歌剩余 ≤ `BardMechanics.SongProcIntervalMs`（3 秒）→ 切歌会清层，先兑现；
+  - 无目标 / 目标不可打 → 兑现不了伤害，不扣；
+  - 其余 → 扣住，把诗心攒到能涨档的那一发再交。
+- **接线位置（唯一）**：`acr/src/AEAssist.ACR.BardAI/Decision/GreedyCandidates.cs:68` 每帧算一次 `holdPitchPerfect = lane is PlanActionKind.Ogcd && PitchPerfectHoldRule.ShouldHold(in state)`，:145-149 在 `NoteOffered` 之后、估值之前把 `BardAction.PitchPerfect` 剔出 oGCD 候选域并记 `BardCandidateRejection.HeuristicPrune`。生产 `Runtime/BardResolver.cs:523` 与训练器 `Scenario/RoutineHost.cs:287` 都走 `GreedyCandidates.Collect` 这一个入口，一处覆盖两宿主；GCD 车道不受影响。删掉的是上一代那两条只在 `stacks == 目标 − 1` 才扣、1 层照交的旋钮——那正是 T4.4 五格全负的形态缺陷。
+- **整族删除**（按 `BardPolicyParameters` 的硬规则「没有消费者的字段不许存在」）：`PpMinStacksToHold` / `PpProcGuardMs` 两标量、`Policy/PitchPerfectHoldFacts.cs`、`BardScheduler.CollectHeldPitchPerfect` / `HoldsPitchPerfect`、`BardPruneRules` 的 `pitchPerfect` 形参与 `ScheduledPitchPerfectHold` 的 `Note` 链、`BardConstraintSource.ObservePrune` 第 5 形参、生产 `BardResolver.cs` 与训练器 `RoutineHost.cs` 的两处实参、`BardConstraintTag.ScheduledPitchPerfectHold = 10`（`RecoverySongHold`/`RecoveryCodaHold` 顺移为 10/11、`Count = 12`）、`BardConstraintRoleMap` 四段、`ScheduleFingerprint` 的 `pp-hold <stacks> <guard>` 条件行、两份旧开关测试文件与 `ScheduleFingerprintTests` 的两条断言。`StrategyGenome` 的 `pp-policy.hold-stacks` 仍留作 `ForPending` 维，只把理由改写成「攒层是默认开启的机制、不是可调旋钮，不在搜索空间」，保持 31 维声明 / 15 维可搜 / 16 维待接线的计数。默认 0 时 `pp-hold` 条件行本就不出现，删它**不改出厂指纹** `f784f2af…`；`ScheduleFingerprintTests` 逐字节钉着这一点。
+- **行为测试**：`acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/PitchPerfectHoldRuleTests.cs`——14 组 `[InlineData]` 逐位钉六条出口（含军神 3 层饱和、歌末 3000/2999/3001 的边界），三个 `[Fact]` 钉「攒层时 PP 被 `HeuristicPrune` 剔出 oGCD 域」「到顶时 PP 回到域里」「GCD 车道不受影响」。
+- **配对实验做法**：`eval scenario --paired` 比较的是策略装配快照、同一二进制里编译期规则对两侧都生效，对照不了「规则开 / 关」（`PairedScenarioCommand.cs:65` 的 `PolicyAssembly.Default`）。故用**两次编译**：on 臂为默认树，off 臂在 `ShouldHold` 首行临时插 `return false;` 重建，两臂同 `BootstrapSeed = 12096591953924`，各跑 `eval scenario --allow-research --sets=reference,reference-101,reference-102 --copies=20 --landscape=auto`，产物 `artifacts/reports/scenario/pp-hold-{on,off}.json`；按 `(Set, Rank)` 对齐 `Sets[].Replicas[]` 的 `Ratio`/`PolicyPotency` 算逐副本 Δ（`artifacts/reports/scenario/pp-hold-paired.ps1`）。`alignmentMismatch = 0`（`DurationMs` / `ReferencePotency` / `Completed` 逐位相同）→ 配对成立。off 臂 `eval --suite=selection` 回到 `25609.14`、`ppStacks` 与 P5.2 出厂读数逐位一致，证明 off 臂就是「关闭规则后的出厂行为」。
+- **逐副本配对读数**（Δ% = `(on.Ratio / off.Ratio − 1) × 100`，双侧精确符号检验）：
+
+  | 集 | n | 中位 Δ% | 中位 Δ威力 | 正/负/零 | signP |
+  |---|---|---|---|---|---|
+  | `reference` | 20 | **+1.0961** | +905 | 20/0/0 | 0.000002 |
+  | `reference-101` | 20 | **+0.5373** | +602.5 | 20/0/0 | 0.000002 |
+  | `reference-102` | 20 | **−0.4522** | −492.5 | 5/15/0 | 0.041389 |
+  | 合计 | 60 | **+0.5442** | +602.5 | 45/15/0 | 0.00013451 |
+
+  `reference` Δ% 分位 `min 0.539 / p25 0.903 / median 1.096 / p75 1.312 / max 1.463`；`reference-101` `0.013 / 0.383 / 0.537 / 0.713 / 0.932`；`reference-102` `−1.173 / −0.939 / −0.452 / 0.229 / 0.656`。on 臂 `pitch-perfect blocked=HeuristicPrune=56715/66663/66078`，off 臂无 `HeuristicPrune`——规则确实在扣、确实关得掉。
+- **判决**：T4.4 否证挂在 `reference-101` 头上（当时 −0.038 %、7/12、`p = 0.359`），本轮它 **20/20 翻正**；`selection` 从 `25609.14` → `25689.56`（**+80.42 / +0.314 %**）、`--ai-run potency 23600 → 23640`、两硬项 KPI 三场全 PASS，都不掉。但原接受判据里的「符号不再随轴翻」**未满足**：`reference-102`（m2s，多目标/转火场）仍 −0.452 %、5/15、`signP = 0.041`，与 T4.4 的「收益符号随副本轴翻」同型。按指令该机制**默认开启、不回退、不复活开关、不按轴调参**；`reference-102` 的退化如实记为下一轮机制问题（轨迹耦合，不是 PP 本身变弱）。`reference-102` 双臂 per-action 总威力差（20 副本合计，on − off）：`pitch-perfect +5040` 达成规则本意，但 `apex-arrow −4445`、`iron-jaws −4400`、`empyreal-arrow −4160`、`ladonsbite −3920`、`shadowbite −3200`、`resonant-arrow −2560`、`heartbreak-shot −2340`、`blast-arrow −2100`、`burst-shot −660`；`caustic-bite +7350`、`stormbite +3200`、`refulgent-arrow +3080`。即攒层改变了 oGCD 槽位与 GCD/DoT/AoE 相位，与 :667「扣住的 PP 让某一拍 GCD 换了动作，DoT 相位跟着动」同机制。**这不是过了接受判据后采纳，是明确指令下采纳并留缺口。**
+- **全量回归（删链后重跑，全部 exit 0、与 on 臂逐位一致）**：`dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64` → 0 警告 0 错误；AcrTests **1378/1378**（新增 `PitchPerfectHoldRuleTests`、删掉两份旧开关测试文件与 `ScheduleFingerprintTests` 的两条 PP 断言）、Fidelity **291/291**、宿主 `CombatRoutine.Tests` **683/683**；`--ai-run` 六阶段全过（`potency=23640 damage=27242 gcd=50 first=2500 dot=1780 party=93916 | burst-off=20710 dot-off=21900 banned=20340 timed=23030`）；`eval --suite=selection --allow-research` `aggregate objective=25689.56`、`floors dotUptime=99.89% songLapse=0ms weaveDenied=0 noteSkipped=0 -> PASS`、`ppStacks` 几乎全 3 层（`free 1:0 2:1 3:6` / `burst-locked 1:0 2:0 3:4` / `dot-locked 1:0 2:0 3:4` / `banned 1:0 2:1 3:2` / `lindwurm 1:0 2:7 3:8`）；`eval kpi --suite=reference --thresholds=acr/config/thresholds-7.5.json --allow-research` `gate rows=260 pass=6 below-mean=0 regression=0 skip=254`、`deviation-audit=ok rows=0`，`resource-waste pitchPerfectLowRepertoire` 从 32/45/40 降到 **0/0/1**。
+- **S6 真机复测清单**（机制已默认开启，复测照做）：见 `acr/docs/ai-acr/workflow.md:162`——装前测后各一遍六项（构建产物时间戳晚于最后一次改源码、初始化行与 `buildUtc`、无 `World probe is not registered`、有 `ACR heartbeat`、`Log/debug-rpc.json` 出现、`tools/debug-rpc-preflight.ps1` 打印 `ALL OK`）；测完先看 `/snapshot` 的 `failures`，再看 `verdicts.lastSubmitFailure.code`；出口 2–3 分钟木桩覆盖正常循环/断歌/切目标/出射程四类，`Framework update ... threw` 与 `OnUpdateFrame error` 均为 0。本轮额外要求 **≥120 秒完整循环**——上一场 `Log-2026112218.log` 只打约 60 秒，连 `PinPhaseAfterMs = 60_000` 起手区都没走完，且 `Log/debug-rpc.json` 发现文件缺失、`candidates=0`（木桩无应对轴），那是**测试不合格**不是策略故障；执行链路本身零故障（`uses=51 accepts=51 misses=0`、0 ERR、GCD 2410–2422 ms 稳定）。
 
 ## 发现器（gene miner）的否证记录（2026-11-22）
 

@@ -1,8 +1,8 @@
 using System.Globalization;
 
-using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Bard;
 
 using AEAssist.ACR.BardAI.Bard;
 using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
@@ -622,61 +622,6 @@ public sealed class BardScheduler
         }
 
         return written;
-    }
-
-    /// <summary>
-    /// PP 持层 gate：诗心**还差一层到档位**、而下一次诗心判定落在这一发 GCD 之内时，扣住 PP。
-    ///
-    /// <para>
-    /// 事实：PP 的威力按层数是 100 / 220 / 360（1 / 2 / 3 层），每层诗心另值 5 点灵魂之声；
-    /// 诗心每 3 000 毫秒判定一次、80% 概率 +1 层，上限 3（Mage's Ballad 4）。2 层时立刻交出
-    /// 等于放弃"再等一次判定就 3 层"的 140 威力差，而这一次判定往往就落在同一个 GCD 里。
-    /// </para>
-    /// <para>
-    /// 判据只有两条时间事实，都写在 <see cref="BardPolicyParameters"/> 里：差一层
-    /// （<see cref="BardPolicyParameters.PpMinStacksToHold"/>）与判定的等待余量
-    /// （<see cref="BardPolicyParameters.PpProcGuardMs"/>）。到顶必交（<c>stacks &gt;= 目标</c>），
-    /// 1 层随缘（再攒一层的期望不值一个 GCD 的延迟）。它落在裁剪面（软禁令），与
-    /// <see cref="CollectHeldApex"/>、<see cref="CollectHeldBurstHead"/> 同一条通道，
-    /// 因此安全层要的那一发照旧会豁免（<c>BardPruneRules.Note</c>），不新增旁路。
-    /// </para>
-    /// </summary>
-    /// <param name="facts">当帧事实：诗心层数、歌剩余、GCD 剩余。</param>
-    /// <param name="destination">写入目标；长度不足时不写。</param>
-    /// <returns>写入的条数（不扣时为 0）。</returns>
-    public int CollectHeldPitchPerfect(in PitchPerfectHoldFacts facts, Span<BardAction> destination)
-    {
-        if (destination.IsEmpty || !HoldsPitchPerfect(in facts))
-            return 0;
-
-        destination[0] = BardAction.PitchPerfect;
-        return 1;
-    }
-
-    /// <summary>PP 该不该扣住（判据的唯一实现；<see cref="CollectHeldPitchPerfect"/> 与测试共用）。</summary>
-    /// <param name="facts">当帧事实：诗心层数、歌剩余、GCD 剩余。</param>
-    public bool HoldsPitchPerfect(in PitchPerfectHoldFacts facts)
-    {
-        var target = _parameters.PpMinStacksToHold;
-
-        // 关（0/1 层目标）、没得交（0 层）、已经到顶（`PpMinStacksToHold` 及以上）都不扣。
-        if (target <= 1 || facts.Stacks <= 0 || facts.Stacks >= target)
-            return false;
-
-        // 只在"差一层到档位"时扣：`PpMinStacksToHold = 3` 就是 2 层那一次。
-        if (facts.Stacks != target - 1)
-            return false;
-
-        // 读不到歌剩余就不猜（`SongRemainingMs` 是观测值，负数只可能是未知）。
-        if (facts.SongRemainingMs <= 0)
-            return false;
-
-        // 下一次诗心判定 = 歌剩余对判定间隔取余（与 `PlanGaugeField.GlobalProcTicks` 同一口径：
-        // 判定按歌的 3 秒网格走、跨歌累计）。余量为 0 = 此刻正在判定点上。
-        var nextProcInMs = facts.SongRemainingMs % BardGaugeFacts.SongProcIntervalMs;
-
-        // GCD 剩余 = 这一发 PP 真正落地的等待；问的是"等得到下一次判定吗"。
-        return nextProcInMs <= facts.GcdRemainingMs + _parameters.PpProcGuardMs;
     }
 
     // 歌分支：正在唱轴上的歌，且本首剩余量到了"提前量 + 织入余量"，就交出下一首（环形）。

@@ -194,9 +194,9 @@ internal sealed class StrategyGenome
         var ppPolicy = new StrategyGene(
             StrategyGeneKind.PpPolicy,
             "pp-policy",
-            "hold-to-N stacks + heart source + overflow margin",
+            "default-on hold-below-cap mechanism + heart source + overflow margin",
             [
-                StrategyGeneDimension.ForPending("pp-policy.hold-stacks", "spend at cap", "consumer landed in T4.4 (BardPolicyParameters.PpMinStacksToHold, default 0 = spend at cap); default off, deliberately outside the search space, see negative-results.md"),
+                StrategyGeneDimension.ForPending("pp-policy.hold-stacks", "hold below cap (default-on)", "no writable knob and none wanted: PP hold is a default-on mechanism in Decision/PitchPerfectHoldRule, not tunable strategy data; BardPolicyParameters.PpMinStacksToHold / PpProcGuardMs were deleted after T4.4 + S4, deliberately outside the search space, see negative-results.md"),
                 StrategyGeneDimension.ForPending("pp-policy.heart-source", "natural", "no consumer: no heart-source selection field; lands with M4 T4.3"),
                 StrategyGeneDimension.ForPending("pp-policy.overflow-margin", "0", "no consumer: no overflow margin field; lands with M4 T4.3"),
             ]);

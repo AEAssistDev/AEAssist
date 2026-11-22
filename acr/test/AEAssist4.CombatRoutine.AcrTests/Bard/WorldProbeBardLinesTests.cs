@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
@@ -10,7 +10,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 诗人校准要的三组 `WORLD` 行（`songProc` / `link` 的灵魂之声增量 / `muse`）。
-// 探针只写帧上已有的事实：`-` 是"读不到"，不是 0；`source` 是自上帧以来的相关性，不是因果。
+// 探针只写帧上已有的事实：`-` 是"读不到"，不是 0；`source` 是提交窗口内的相关性，不是因果。
 // 与 `SimulatorBardScenarioTests` 同一个 collection：都换进程级的 `CoreLogger` Dalamud 双写目标。
 [Collection("CoreLogger Dalamud sink")]
 public class WorldProbeBardLinesTests
@@ -45,11 +45,13 @@ public class WorldProbeBardLinesTests
         Assert.Equal(expected, BardProbeLines.SongProcSource(usedEmpyrealArrow, usedAnything));
 
     [Theory]
-    [InlineData(true, true, "proc")]
-    [InlineData(false, true, "gcd")]
-    [InlineData(false, false, "trait")]
-    public void SoulSourcePrefersProcOverGcd(bool repertoireChanged, bool gcdUsed, string expected) =>
-        Assert.Equal(expected, BardProbeLines.SoulSource(repertoireChanged, gcdUsed));
+    [InlineData(true, true, true, "ea")]
+    [InlineData(true, false, false, "ea")]
+    [InlineData(false, true, true, "proc")]
+    [InlineData(false, false, true, "gcd")]
+    [InlineData(false, false, false, "trait")]
+    public void SoulSourcePrefersEmpyrealArrowThenProcOverGcd(bool empyrealArrow, bool repertoireChanged, bool gcdUsed, string expected) =>
+        Assert.Equal(expected, BardProbeLines.SoulSource(empyrealArrow, repertoireChanged, gcdUsed));
 
     [Fact]
     public void ARepertoireIncreaseEmitsSongProcOnceAndLinksTheSoulDelta()
@@ -75,8 +77,8 @@ public class WorldProbeBardLinesTests
         Assert.Contains("soulSource=proc", link);
     }
 
-    // 归因是"自上帧以来"，不是严格同帧：提交在 `Advance` 之前、量谱在 `Advance` 里变，
-    // 真机上这两件事常常差一帧。这条同时钉住 3558 这个 id 与 GCD/非 GCD 的分类。
+    // 没有中间帧的旧场景：提交与量谱变化落在同一时刻，"自上帧以来"也够用。
+    // 这条同时钉住 3558 这个 id 与 GCD/非 GCD 的分类。
     [Fact]
     public void SongProcSourceUsesTheLastUseSinceThePreviousFrame()
     {
@@ -95,6 +97,88 @@ public class WorldProbeBardLinesTests
         probe.ObserveFrame(Frame(2_000, Gauge(BardSong.ArmysPaeon, repertoire: 1, soul: 0)));
 
         Assert.Contains("source=ea", Assert.Single(log.InfosMatching("WORLD songProc")));
+    }
+
+    // 真机上九天提交与它的诗心差 70–80 ms，中间还夹着若干帧；那些帧会把 `_lastFrameMs` 推过提交时刻，
+    // 用"自上帧以来"会把这一发判丢、又因为 3 秒边界号已经写过而被整行吞掉。
+    // 这条复现那个形状：先写一条同边界的自然判定，再让九天在几帧之后给一层，两行都要在。
+    [Fact]
+    public void SongProcSourceSurvivesFramesBetweenUseAndGaugeChange()
+    {
+        var log = new RecordingPluginLog();
+        CoreLogger.SetDalamudLog(log.Log);
+        var probe = CreateProbe();
+        var target = default(ResolvedActionTarget);
+
+        probe.ObserveFrame(Frame(1_000, Gauge(BardSong.ArmysPaeon, repertoire: 0, soul: 0)));
+        probe.ObserveFrame(Frame(1_100, Gauge(BardSong.ArmysPaeon, repertoire: 1, soul: 5)));
+        probe.ObserveUse(
+            SchedulerScaffold.Intent(3558),
+            3558,
+            target,
+            ActionUseResult.Success,
+            Frame(2_000, Gauge(BardSong.ArmysPaeon, repertoire: 1, soul: 5)));
+        probe.ObserveFrame(Frame(2_030, Gauge(BardSong.ArmysPaeon, repertoire: 1, soul: 5)));
+        probe.ObserveFrame(Frame(2_070, Gauge(BardSong.ArmysPaeon, repertoire: 2, soul: 10)));
+
+        var lines = log.InfosMatching("WORLD songProc");
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("source=natural", lines[0]);
+        Assert.Contains("source=ea", lines[1]);
+        Assert.Contains("checkIndex=2", lines[1]);
+        Assert.Contains("boundaryIndex=5", lines[1]);
+        Assert.Contains("soulSource=ea", log.InfosMatching("WORLD link").Last());
+    }
+
+    // 贤者段九天不存层数，只给 +5 灵魂之声：`songProc` 一行都不该有，但 `link` 要把这 +5 归因到九天，
+    // 不能落到 `trait`。真机日志里这一发曾经只剩 `soulSource=trait`。
+    [Fact]
+    public void EmpyrealArrowInMagesBalladAttributesSoulWithoutARepertoireProc()
+    {
+        var log = new RecordingPluginLog();
+        CoreLogger.SetDalamudLog(log.Log);
+        var probe = CreateProbe();
+        var target = default(ResolvedActionTarget);
+
+        probe.ObserveFrame(Frame(1_000, Gauge(BardSong.MagesBallad, repertoire: 0, soul: 10)));
+        probe.ObserveUse(
+            SchedulerScaffold.Intent(3558),
+            3558,
+            target,
+            ActionUseResult.Success,
+            Frame(1_500, Gauge(BardSong.MagesBallad, repertoire: 0, soul: 10)));
+        probe.ObserveFrame(Frame(1_570, Gauge(BardSong.MagesBallad, repertoire: 0, soul: 15)));
+
+        Assert.Empty(log.InfosMatching("WORLD songProc"));
+        var link = Assert.Single(log.InfosMatching("WORLD link"));
+        Assert.Contains("soulDelta=5", link);
+        Assert.Contains("soulSource=ea", link);
+        Assert.Contains("repDelta=0", link);
+    }
+
+    // 归因窗口过期后的一次自然判定仍要是 `natural`：窗口够宽只够覆盖一次提交的多帧延迟，
+    // 不能把后面的判定也顺手标成九天给的。
+    [Fact]
+    public void AnExpiredEmpyrealArrowDoesNotRelabelALaterNaturalProc()
+    {
+        var log = new RecordingPluginLog();
+        CoreLogger.SetDalamudLog(log.Log);
+        var probe = CreateProbe();
+        var target = default(ResolvedActionTarget);
+
+        probe.ObserveFrame(Frame(1_000, Gauge(BardSong.ArmysPaeon, repertoire: 0, soul: 0)));
+        probe.ObserveUse(
+            SchedulerScaffold.Intent(3558),
+            3558,
+            target,
+            ActionUseResult.Success,
+            Frame(2_000, Gauge(BardSong.ArmysPaeon, repertoire: 0, soul: 0)));
+        // 中间帧推进 `_lastFrameMs`，把"自上帧以来"那一半也关掉，让这一条只测归因窗口过期。
+        probe.ObserveFrame(Frame(2_500, Gauge(BardSong.ArmysPaeon, repertoire: 0, soul: 0)));
+        probe.ObserveFrame(Frame(3_500, Gauge(BardSong.ArmysPaeon, repertoire: 1, soul: 5, remainMs: 29_500)));
+
+        Assert.Contains("source=natural", Assert.Single(log.InfosMatching("WORLD songProc")));
+        Assert.Contains("soulSource=proc", Assert.Single(log.InfosMatching("WORLD link")));
     }
 
     // 相邻两个 3 秒边界的两条读数：边界号不同就是两条，`songElapsed` 取自量谱剩余时间而不是帧时刻。

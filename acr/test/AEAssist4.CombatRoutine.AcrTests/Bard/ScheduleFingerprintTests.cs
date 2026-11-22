@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Policy;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist4.BardAI.Trainer.Scenario;
 using Xunit;
 
@@ -192,19 +192,18 @@ public class ScheduleFingerprintTests
         Assert.Contains("apex 16496 16000 20000 - -\n", text, StringComparison.Ordinal);
     }
 
-    // 两个措施面开关只在打开时各占一行。默认关着时原文必须还是那 13 行（逐字节不变），
+    // 唯一的条件排班行只在打开时占一行。默认关着时原文必须还是那 13 行（逐字节不变），
     // 打开时必须换指纹——否则配对复核会把"换了策略"读成"其实没换"。
     [Fact]
-    public void ConditionalMeasureRowsAppearOnlyWhenEnabled()
+    public void TheConditionalScheduleRowAppearsOnlyWhenEnabled()
     {
         var parameters = BardPolicyParameters.Default;
         var baselineText = ScheduleFingerprint.CanonicalText(SchedulePlan.Default, parameters);
         Assert.DoesNotContain("window-tail-dot ", baselineText, StringComparison.Ordinal);
-        Assert.DoesNotContain("pp-hold ", baselineText, StringComparison.Ordinal);
         Assert.Contains("song-cut-retry 1000\n", baselineText, StringComparison.Ordinal);
         Assert.Equal(13, baselineText.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
 
-        // 默认值下的整串指纹逐字节钉住：两个条件行不出现时，出厂排班的 hash 不许悄悄变。
+        // 默认值下的整串指纹逐字节钉住：条件行不出现时，出厂排班的 hash 不许悄悄变。
         // 当前默认是 `song 116 9500`（歌轴余量 1 500 落在军神段）、窗头 0/1/1/3，
         // 装配 hash 与冠军快照逐字节相同。
         Assert.Equal(
@@ -217,21 +216,5 @@ public class ScheduleFingerprintTests
         Assert.NotEqual(
             ScheduleFingerprint.Of(SchedulePlan.Default, parameters),
             ScheduleFingerprint.Of(tail, parameters));
-
-        var pp = parameters with { PpMinStacksToHold = 3, PpProcGuardMs = 1_200 };
-        Assert.Contains(
-            "pp-hold 3 1200\n",
-            ScheduleFingerprint.CanonicalText(SchedulePlan.Default, pp),
-            StringComparison.Ordinal);
-        Assert.NotEqual(
-            ScheduleFingerprint.Of(SchedulePlan.Default, parameters),
-            ScheduleFingerprint.Of(SchedulePlan.Default, pp));
-
-        // 只开 gate、guard 留 0 也是另一串：形状范围里 0 是合法值，不能与"没开"混同。
-        var noGuard = parameters with { PpMinStacksToHold = 3 };
-        Assert.Contains(
-            "pp-hold 3 0\n",
-            ScheduleFingerprint.CanonicalText(SchedulePlan.Default, noGuard),
-            StringComparison.Ordinal);
     }
 }

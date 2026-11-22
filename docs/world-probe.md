@@ -74,9 +74,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 | `flags` | 遭遇/门控/区域变化 | `inCombat/boss/mission/deep/pvp/highEnd/lvlSync/weather/between/occupied/countdown` |
 | `status` | 玩家或目标的状态集合变化（含剩余秒数跨秒） | `id:剩余:Param:来源`；来源 `s`=自己、`o`=他人。**`Param` 不是统一的"层数"**：多数可叠状态它是层数，DoT 状态里是每跳威力（真机 1200/1201 显示 40） |
 | `gauge` | 量谱形状变化：**首帧**或 `JobGaugeKind` 变了 | 两种写法，看这一职业有没有专属 tracker。① 宿主那一行（所有职业都有，包缺席时也有）：只报种类，`gauge=Machinist`、`gauge=Bard`，因为一帧的 `JobGaugePayload` 只有一个槽位（`JobProbeLines.cs:97`）。② 诗人：同一行由 `BardProbeTracker.EmitGauge` 在种类之后追加细节，`gauge=Bard:song=…,last=…,remain=…,soul=…,rep=…,codas=a/b/c`。同一帧只会有一行：tracker 写了宿主就不再补（`WorldProbe.cs:631` 的 `EmitGaugeKindLine` 先看 `_trackerEmittedGauge`） |
-| `songProc` | 诗心层数**上升**（一次判定）时 | `songElapsed`（与判定同一口径：`45000 − SongRemainingMs`，夹到 `[0, 45000]`）、`boundaryIndex`（`songElapsed / 3000`，即这首歌唱到第几个 3 秒判定窗）、`checkIndex`（这首歌唱起第几次，切歌归零）、`repBefore/repAfter`、`soulBefore/soulAfter`、`source=ea\|trait\|natural`。用来回答"一首歌 14 还是 15 次判定" |
+| `songProc` | 诗心层数**上升**时（3 秒自然判定，或九天连箭直接给的那一层） | `songElapsed`（与判定同一口径：`45000 − SongRemainingMs`，夹到 `[0, 45000]`）、`boundaryIndex`（`songElapsed / 3000`，即这首歌唱到第几个 3 秒判定窗）、`checkIndex`（这首歌唱起第几次，切歌归零）、`repBefore/repAfter`、`soulBefore/soulAfter`、`source=ea\|trait\|natural`。九天给的那层**不占边界号**：同一个 `boundaryIndex` 可以再写一条 `source=ea`，边界抑制只管自然判定。用来回答"一首歌 14 还是 15 次判定"时，`source=ea` 要单独剔掉 |
 | `muse` | GCD 总时长变化（一层加速上/下）、歌或诗心变化时 | `rep`（**当前歌**的诗心）、`museStacks`（当前恒 `-`）、`remainMs`（当前恒 `-`）、`gcdDurationMs`、`sourceSong`、`songRemain`。用它反推加速曲线，**不要**把 `rep` 当 Muse 层数（切歌后诗心归零） |
-| `link` | 量谱变化（歌/诗心/**灵魂之声**改变）时，跟在同一次量谱变化的 `gauge` 之后（中间可能夹 `songProc`/`muse`） | 与变化同帧的 `rep/repDelta/song/songRemain/soul/soulDelta/soulSource`，加上**所有多充能动作**（`charges=键:充能/上限:剩余/总时长`）与当前目标的状态（最多 8 条，超出写 `,...`）。用来把"诗心 +1 → 碎心箭复唱 −7.5s"这类联动对齐到同一时间戳；`soulSource=proc\|gcd\|trait` 用来分辨灵魂之声 +5 跟判定还是跟 GCD |
+| `link` | 量谱变化（歌/诗心/**灵魂之声**改变）时，跟在同一次量谱变化的 `gauge` 之后（中间可能夹 `songProc`/`muse`） | 与变化同帧的 `rep/repDelta/song/songRemain/soul/soulDelta/soulSource`，加上**所有多充能动作**（`charges=键:充能/上限:剩余/总时长`）与当前目标的状态（最多 8 条，超出写 `,...`）。用来把"诗心 +1 → 碎心箭复唱 −7.5s"这类联动对齐到同一时间戳；`soulSource=ea\|proc\|gcd\|trait` 用来分辨灵魂之声 +5 跟九天连箭、判定还是跟 GCD |
 | `events` | 事件批不完整 | `loss`/`reason`/`n`——**少报不是没有事件** |
 | `stop` | 会话结束 | 计数摘要 + 每个动作的 `id/次数/动画锁峰值/GCD剩余范围/总时长/射程/读条` |
 
@@ -92,7 +92,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 | 等级→充能上限是常量 | 真机按等级算的 `chg/max` | `cd`、`use.chg` |
 | 量谱效果/状态时长是手写声明 | 每次变化的真实歌/灵魂之声/诗心与状态剩余 | `gauge`、`status` |
 | 诗心按歌内的 3 秒判定边界给，每次 80% 的独立伯努利（`BardGaugeModel.cs:369`，概率与间隔在 `BardGaugeFacts.cs:79`、`:90`），诗心变化联动碎心箭复唱 −7.5s | 诗心每次变化的时刻、同帧碎心箭充能与目标 DoT 剩余 | `link` |
-| **贤者的叙事谣的诗心不显示层数**（真机 `rep` 恒 0），它的效果是即时减碎心箭/死亡箭雨复唱 7.5s | 碎心箭 `cd` 相邻采样出现整 7500ms 的额外下降 | `cd`（1s 采样）。**`link` 在这首歌里不触发**——它按量谱变化触发，而 `rep` 没变 |
+| **贤者的叙事谣的诗心不显示层数**（真机 `rep` 恒 0），它的效果是即时减碎心箭/死亡箭雨复唱 7.5s，但每次获得诗心仍给 +5 灵魂之声 | 碎心箭 `cd` 相邻采样出现整 7500ms 的额外下降；九天连箭在贤者段那一发只有 `soulDelta=5` / `soulSource=ea`，没有 `songProc` | `cd`（1s 采样）+ `link`（`link` 按量谱变化触发：`rep` 没变但 `soul` 变了照样写） |
 | 事件来源只有"序号推进才认" | 认出来的延迟、认不出来的那一发 | `accept.lagMs`、`miss` |
 | 模拟器按 100ms 步长推进 | 真机帧间隔 | `tick.gapMaxMs/gapAvgMs` |
 | 一首歌的判定次数按"歌内每 3 秒一个边界、每次 80% 成功"推（`BardGaugeModel.cs:424` 的边界口径），研究资料说 14 次、代码推出 15 次机会 / 平均 12 次成功 | 每首歌实际涨了几次诗心、每次在歌里的第几秒 | `songProc`；数 `checkIndex` 的最大值 |
@@ -120,10 +120,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
   边界号看 `boundaryIndex`（`songElapsed / 3000`；`songElapsed` 用 `45000 − SongRemainingMs`，与判定同一口径）。
   探针从第一次看到这首歌开始数，所以中途才开始记录的场次第一首歌会少算。**这几个数是相关性读数，不是机制合同**。
   相隔 123 ms 的两条 `songProc`（`songElapsed=2921` 与 `3044`）看着像同一个边界双记，但按量谱时钟它们是 2 869 与 3 047，分属相邻两个 3 秒窗，rep 也是 0→1→2 各 +1 一次——判双记要按 `boundaryIndex`，不能按墙钟差。
-- **`songProc.source` / `link.soulSource` 是"自上帧以来"的标签，不是严格同帧**：
-  `ea` = 这期间用过九天连箭（3558），`trait` = 这期间用过别的**非 GCD** 动作，`natural` = 其余
-  （包括"只有 GCD"的区间——GCD 只加灵魂之声、不产生诗心）。真机上提交与量谱变化常常差一帧，
-  按严格同帧判会把 GCD 的 +5 全标成 `trait`。探针看不到游戏为什么加层，别把标签当因果。
+- **`songProc.source` / `link.soulSource` 是相关性标签，不是因果，也不是严格同帧**：
+  `ea` = 这次变化落在最近一发九天连箭（3558）提交后的一个采样间隔（1000 ms）内，`trait` = 自上帧以来
+  用过别的**非 GCD** 动作，`natural` / `proc` / `gcd` = 其余。`ea` 单独按"提交时刻 → 变化时刻"的时间差判，
+  不走"自上帧以来"：真机上提交与量谱变化差 70–80 ms，中间还夹着若干帧，`Use` 事件又不推进
+  tracker 的 `_lastFrameMs`，用帧窗口会把这一发判丢、再被 3 秒边界抑制整行吞掉（2026-11-22 真机木桩
+  4 发九天全部如此，`source=ea` 一条没写出）。`link.soulSource=ea` 覆盖贤者段：那里 `rep` 不涨、
+  没有 `songProc`，但 +5 灵魂之声照样要归因。探针看不到游戏为什么加层，别把标签当因果。
 - **`muse.museStacks` 与 `muse.remainMs` 当前恒为 `-`**：帧上没有军神加护的层数与剩余时间
   （模拟器把 Muse 算在量谱模型内部，真机的状态 id 还没确认）。`gcdDurationMs` 才是能反推曲线的
   那一列；`rep` 是**当前歌**的诗心——切歌拿 Muse 的那一刻诗心已经归零，所以它**不是** Muse 层数。
@@ -138,4 +141,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 
 `gauge` 行是**两段拼起来的**，改它要同时看两边：种类那一段归宿主（`WorldProbe.EmitGaugeKindLine`，`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:631`，只写 `gauge=<Kind>`），诗人的字段段归 `BardProbeTracker.EmitGauge`（`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:141`）。契约里的 `JobProbeLines.AppendGauge` 只负责前者——它不认识任何职业字段。
 
-**改 token 名等于改 `tools/probe-report.ps1` 的解析与本文件的表**，三处一起改；只改一处的结果是报表安静地少一类数据。
+**改 token 名等于改 `tools/probe-report.ps1` 的解析与本文件的表**，三处一起改；只改一处的结果是报表安静地少一类数据。增减来源标签的取值（如 `soulSource` 增加 `ea`）不改 token 名，脚本按 `Kind` 通用解析不用动，但本文件的表与逐字断言的测试要同步。

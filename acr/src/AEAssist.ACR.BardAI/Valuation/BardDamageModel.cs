@@ -47,7 +47,10 @@ public static class BardDamageModel
     /// 唯一消费者是 DoT 快照（`BardSessionMemory.ProjectDotSnapshots` 拍快照、
     /// `BardStateProjector.LockDotSnapshot` 把观测到的倍率投影进规划槽位）与 KPI 的
     /// `BardKpiDotSnapshotTracker`——它算的是"这一发 DoT 挂上去时世界锁了什么"，
-    /// **不是**"这一发值多少威力"。
+    /// **不是**"这一发值多少威力"。直伤（含完美音调这类档位 oGCD）的增伤走
+    /// `BardRewardModel.DirectRewardOf` 里的 `BardDamageModifiers.ProductAt` /
+    /// `BardRateModifiers.ExpectedFactorAt` / 队伍支援，与这里不是同一个入口；
+    /// 别把"这个函数只服务 DoT 快照"读成"PP 不吃增伤乘区"。
     /// </para>
     /// </summary>
     /// <param name="state">本帧状态事实（buff 剩余、光明神层数、支援窗口、药水状态）。</param>

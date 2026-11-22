@@ -67,7 +67,7 @@ DoT 那条与 [negative-results.md](negative-results.md)（「靠挑时机买覆
 |---|---|---|
 | 团辅顺序与错位 | 猛者 1.15/20 秒、RF 1.02–1.06、药 1.10/30 秒 | 槽位现为 `101@0 / 118@1 / 25785@1 / 107@3`；`4⁴ × 2⁴ = 4096` 格点（`acr/config/search-space-burst-head.json`，四维 `GcdOffset` × 四维 `WeaveSlot`）在加权尺子上扫完，冠军 +0.30 %，三集 20 副本配对 +0.22 %／+0.02 %／+0.61 %（合计 +0.2225 %、p = 0.0027）⇒ 已采纳为新默认；详见 [negative-results.md](negative-results.md) 的 T4.2 与 P5.2 节 |
 | 窗尾 DoT 快照 | 快照锁 45 秒，窗尾刷 = 45 秒 × 1.15 | 由快照差价判据回答（`RefreshSlotGain`，排班项仍 `null`）：判的是倍率差价，「窗尾」这个位置不再是输入 |
-| PP 持层 | 100/220/360 | 否证：`ppStacks` 上移但 selection 五格全负、`reference-101` 中位 −0.038 %，默认值保持原样 |
+| PP 持层 | 100/220/360（凸：边际 120 → 140） | 旧的两标量 gate 已否证（T4.4：selection 五格全负、`reference-101` −0.038 %）；S4 改成 `Decision/PitchPerfectHoldRule.cs` 的**默认开启机制**（按档位曲线 + 歌剩余 + 目标可打判，接在 `GreedyCandidates.Collect`），删掉整条开关链。三集 20 副本配对 `+1.0961 / +0.5373 / −0.4522 %`（合计 +0.5442 %、`p = 0.00013`）、selection +0.314 %；`reference-102` 仍负，留作下一轮轨迹耦合问题。见 [negative-results.md](negative-results.md) 的 S4 节 |
 | 歌序重排（AP 进爆发窗） | Muse −4%/层；歌 45 秒、复唱 120 秒 | 43/43/34 是当前排班；重排未被搜索覆盖（`songAxis` 是 search 的一维） |
 | 爆发包只包最强 GCD | Encore 1100、Refulgent 700 | 没有「窗内 GCD 排序」层，靠 rollout 计划给出 |
 | weave 让位 | 每 GCD 2 发、槽 1/2/3 | 容量门 `BardResolver.MaxWeavesPerCycle = 2`（`Runtime/BardResolver.cs:83`） |

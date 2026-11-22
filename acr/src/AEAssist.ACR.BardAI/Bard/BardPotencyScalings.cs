@@ -11,27 +11,24 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// 世界侧在 <c>SimulatedActionSpecs.BardPotencyScalings</c> /
 /// <c>BardLinearPotencyScalings</c> 里声明同一张表
 /// （`test/AEAssist4.Simulation/SimulatedActionSpec.cs`），由
-/// <c>SimulatedCombatWorld.ResolvePotency</c> 逐动作取第一档成立的值。奖励模型只读
-/// <see cref="BardActionSpec.Potency"/>，也就是事实表里那个"基础档"。
+/// <c>SimulatedCombatWorld.ResolvePotency</c> 逐动作取第一档成立的值。内核侧由
+/// <c>BardRewardModel.DirectRewardOf</c> 经 <c>PotencyOf</c> 消费：
+/// <see cref="BardActionSpec.Potency"/>（事实表里的基础档）只是**未声明档位的动作**、
+/// 或档位输入读不到时的兜底，不是打分实际用的那个值。
+/// 段数（<see cref="BardHitScalings"/>）、档位、自身增伤、发动率是四件正交的事，
+/// 在 <c>DirectRewardOf</c> 里逐层相乘——分档动作（含 PP 这类 oGCD）同样吃全部增伤乘区。
 /// </para>
 /// <para>
-/// <b>这与 <see cref="BardHitScalings"/> 是同一类缺陷的两个面</b>，但方向相反：那个说的是
-/// "一发打几段"，这个说的是"一段值多少"。两个都要认，少任何一个，搜索都会把整类动作定价错。
-/// </para>
-/// <para>
-/// <b>为什么它比"段数"更危险</b>：段数只在纷乱箭窗口里错（一个有明确边界的 10 秒），
-/// 而档位在**每一发**都错，且错的方向系统性地偏向"攒资源"或"泄资源"其中一边：
+/// <b>历史</b>：早期奖励模型只读基础档，于是绝峰箭满资源被低估 5 倍、完美音调 1 层高估 2.2 倍
+/// 而 3 层低估 1.6 倍、影噬箭 / 百首龙牙箭在纷乱箭下被低估、返场余音的三尾声完全不值钱。
+/// 把这张表接进 <c>DirectRewardOf</c> 之后这些偏差已消除，消费者端有断言覆盖
+/// （见 <c>acr/src/AEAssist.ACR.BardAI/AGENTS.md</c> 的 L1 打分条目）。下面四例只作档位表说明。
 /// </para>
 /// <list type="bullet">
-/// <item><description>绝峰箭（16496）按灵魂之声线性取档 20→140、每点 +7、100→700。
-/// 内核读基础档 140 ⇒ 满资源时**低估 5 倍**，于是"打绝峰箭"永远排在别的 GCD 之后，
-/// 资源一直攒着不用。</description></item>
-/// <item><description>完美音调（7404）按诗心取档 100/220/360。内核读基础档 220 ⇒
-/// 1 层时高估 2.2 倍、3 层时低估 1.6 倍，两头的相对顺序都可能翻过来。</description></item>
-/// <item><description>影噬箭（16494）/ 百首龙牙箭（36974）在纷乱箭下威力变 300 / 220（不是 3 段）。
-/// 内核读基础档 ⇒ 群怪循环里这两发在窗口内的价值被低估。</description></item>
-/// <item><description>返场余音（36977）按 3863 的**层数**取 700/800/1100。内核读基础档 ⇒
-/// "先攒满三种尾声再打"这件事完全不值钱。</description></item>
+/// <item><description>绝峰箭（16496）按灵魂之声线性取档 20→140、每点 +7、100→700。</description></item>
+/// <item><description>完美音调（7404）按诗心取档 100/220/360。</description></item>
+/// <item><description>影噬箭（16494）/ 百首龙牙箭（36974）在纷乱箭下威力变 300 / 220（不是 3 段）。</description></item>
+/// <item><description>返场余音（36977）按 3863 的**层数**取 700/800/1100。</description></item>
 /// </list>
 /// <para>
 /// <b>为什么表在代码里而不是在事实表里</b>：与 <see cref="BardHitScalings"/> 同一个理由——

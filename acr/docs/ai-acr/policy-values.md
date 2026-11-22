@@ -6,19 +6,17 @@
 
 # 策略面：排班项与容差
 
-策略数据只有两处：`src/AEAssist.ACR.BardAI/Policy/SchedulePlan.cs` 的排班项，与同目录 `BardPolicyParameters.cs` 的五个标量（三个执行面容差 + 两个措施面 gate）。生产默认值是 `SchedulePlan.Default` / `BardPolicyParameters.Default`（由 `BardPolicyOptions.Schedule` / `.Parameters` 收下），`BardScheduler` 只读它们。
+策略数据只有两处：`src/AEAssist.ACR.BardAI/Policy/SchedulePlan.cs` 的排班项，与同目录 `BardPolicyParameters.cs` 的三个执行面容差。生产默认值是 `SchedulePlan.Default` / `BardPolicyParameters.Default`（由 `BardPolicyOptions.Schedule` / `.Parameters` 收下），`BardScheduler` 只读它们。**PP 攒层不是策略数据**：`Decision/PitchPerfectHoldRule.cs` 是默认开启、没有开关的职业机制，接在 `Decision/GreedyCandidates.Collect` 上；旧的两项措施面 gate 连同裁剪链已在 S4 删除，见 [negative-results.md](negative-results.md) 的 T4.4 / S4 节。
 
-**五个标量的现行值**（出处都是 `BardPolicyParameters.Default`，逐项依据见下表同名行）：
+**三个容差的现行值**（出处都是 `BardPolicyParameters.Default`，逐项依据见下表同名行）：
 
 | 标量 | 现值 | 类别 | 出处 / 依据行 |
 |---|---|---|---|
 | `SongCutWeaveLeadMs` | `800` | 执行面：切歌织入余量 | `BardPolicyParameters.cs` 注释「实测平台 700–1000 ms」；本表 `SongCutWeaveLeadMs` 行 |
 | `BurstStepSkipGraceMs` | `5000` | 执行面：排班项搁置时长（两个 GCD 格） | 本表 `BurstStepSkipGraceMs` 行；`2 × GcdSlotMs = 5000` |
 | `SongCutRetryMs` | `1000` | 执行面：歌切重问配额（`0–5000`，旧行为 `5000`） | 本表 `SongCutRetryMs` 行；六档实测（`250/500/1000` 同档取最高、`2500` 已越格掉档） |
-| `PpMinStacksToHold` | `0`（关） | 措施面 gate：PP 层数门槛 | 本表同名行；T4.4 五格 + 三集配对否证 |
-| `PpProcGuardMs` | `0`（关） | 措施面 gate：PP proc 保护 | 本表同名行；T4.4 五格 + 三集配对否证 |
 
-歌轴余量 `BardSongCycle.DefaultCycleSlackMs = 1500` **不是**这五个标量之一（它在 `acr/src/AEAssist.ACR.BardAI/Bard/BardSongCycle.cs` 里、由 `SchedulePlan.SongAxisFor` 推三段长度），现值与出处见下表 `歌轴余量` 行；`SongCutWeaveLeadMs` / `BurstStepSkipGraceMs` / `SongCutRetryMs` 三个执行面容差与它共同决定切点余量（`CutLeadMs + SongCutWeaveLeadMs` 对 `120 000 + 1 500` 的差）。
+歌轴余量 `BardSongCycle.DefaultCycleSlackMs = 1500` **不是**这三个容差之一（它在 `acr/src/AEAssist.ACR.BardAI/Bard/BardSongCycle.cs` 里、由 `SchedulePlan.SongAxisFor` 推三段长度），现值与出处见下表 `歌轴余量` 行；`SongCutWeaveLeadMs` / `BurstStepSkipGraceMs` / `SongCutRetryMs` 三个执行面容差与它共同决定切点余量（`CutLeadMs + SongCutWeaveLeadMs` 对 `120 000 + 1 500` 的差）。
 
 | 项 | 现值 | 含义 | 依据 | 若改动会影响 |
 |---|---|---|---|---|
@@ -41,10 +39,10 @@
 | `BurstStepSkipGraceMs` | `5000` | 排班项到期却不合法（复唱没转好 / 起手 plan 刚交过）时搁置多久再试 | **实测**：两个 GCD 格（`2 × GcdSlotMs`）；锚点取歌轴起点与复唱实测最多差 2.2 秒 | 调小 = 整圈丢件（实测每圈少两件开关）；调大 = 晚交，窗头那拍被别的动作占掉 |
 | `SongCutRetryMs` | `1000` | **歌**被判非法（目标歌复唱还没转好）后多久再问一次；只管歌轴，爆发项仍走 `BurstStepSkipGraceMs`。歌分支 = `NoteSkipped` 的非排班项通道：只改 `_songBlockedUntilMs` 与「段」计数，不碰爆发项的搁置计时。形状范围 `0–5000`（`0` = 每帧重问 = 取消搁置，`5000` = 旧行为） | **实测六档**（`2026-11-22`，同一棵树只改默认值，`trace` + `eval --suite=selection` + `eval --suite=phase`）：`0`（每帧重问）free trace 与 `1000` 逐字节相同（`24720`、SHA `0DF45E6E…`）、selection `22686.29`（`noteSkipped=1` PASS）、phase **`24913.09`** 但 `noteSkipped=5` 越过地板 → `FAIL(noteSkipped:phase-lindwurm-2415,phase-lindwurm-2415-party+2000)`，否证；`250`、`500`、`1000` 三档读数完全相同（selection `22686.29` `noteSkipped=1` PASS、phase `24826.27` `noteSkipped=2` PASS）；`2500` 掉到 selection `22532.87`（`noteSkipped=3`，`FAIL(noteSkipped:lindwurm)`）／phase `24787.54`；`5000`（旧行为）selection `22645.14` 且 `songLapse=8600ms` 留 `FAIL(songLapse:lindwurm)`／phase `24893.65`。见 [negative-results.md](negative-results.md) | 取 `1000` 而不是 `5000`：切点按构造压在 120 秒复唱边界上（`43+43+34 = 120`），旧值等于「整条歌轴停两个 GCD 格」，一个不到 2 秒的错过被放大成 5 秒相位偏移。`250/500/1000` 同档，取正数档里最高的一档留网络与帧抖动余量，又不越过一格（`2500` 已越格、掉档）。`0` 不省任何东西（free 与 selection 逐位相同），反而把 phase 的搁置段数从 2 推到 5 撞地板——搁置段数按**段**计，重问得越勤，越容易在歌复唱转好前反复记段 | 歌轴相位：`songLapse`、`recastMargin`、`noteSkipped=song`（按**段**计，不是按重试次数），以及第二圈起的所有窗头落点 |
 | `WindowTailDot` | `null`（关） | 第五类排班项 `WindowTailDotStep(uint ActionId, long TailLeadMs, long RefreshWithinMs)`：窗尾把 DoT 续期那一发**强制**排在团辅窗的尾段，让快照锁进「猛者 × 队伍支援（× 尾声）」的乘积 | **实测六格否证**（`2026-11-22`，`TailLeadMs {1500,2500} × RefreshWithinMs {12000,15000,18000}`）：selection 六格全是 `22655.55`（−30.74）、phase 六格全是 `24796.27`（−30.00），两轴、六格读数全同（free trace 六格同一 SHA `8A17D61F…`／`180 300 B`；`RefreshWithinMs` 三档等价，窗尾那一刻 DoT 剩余总 ≤ 12 000，机制门从不生效；`TailLeadMs` 1 500/2 500 也不改变结果）；配对三集合计 n = 60 median `0.000 %`、`p = 0.66`（`reference` 1/0/19、`reference-101` 20/20 副本决策逐位相同＝一次没触发、`reference-102` −0.050 %、`p = 0.50`）。见 [negative-results.md](negative-results.md)「窗尾 DoT 排班项」 | 启用时写进 `ScheduleFingerprint` 的条件行（`window-tail-dot <id> <lead> <within>`）。「窗尾」读的是**观察到的猛者剩余**（`BardStatusIds.RagingStrikes` ∈ `(0, TailLeadMs]`），不是「锚点 + 窗长」：窗长 20 000 ms 只在 `Generated/Facts.g.cs:143` 的动作事实里，在调度器里再写一遍就是第二份事实。机制门 `RefreshWithinMs` 是「任一目标 DoT 剩余 ≤ 该值」，防的是刚刷完还硬刷（提前续期不增加跳数）。**判`dotSnapshot` 要看 1.40 桶而不是 1.15**：1.40 = `1.15（猛者）× 1.15（队伍支援）× 1.06（光明神三尾声）= 1.4019` 的取整（与 [design.md](../../openspec/changes/archive/2026-11-22-bard-strategy-discovery/design.md) §3 的 M1 附带结论同族：那一档是 `1.15（猛者）× 1.04（两尾声）× 1.15（队伍支援）= 1.3754` → 取整 `138`；1.40 只是尾声取 3 层＝`1.06`）；猛者单吃（1.15）那一桶在无队伍支援的场次才出现。形状范围：`TailLeadMs ∈ (0, 20000]`（窗长上限；`0` 等于窗尾当拍，越过半窗会把续期挤到窗头），`RefreshWithinMs ∈ [0, 18000]`（`0` = 关掉机制门、只按猛者剩余判；实测 ≥ 12 000 时机制门从不生效，因为窗尾那一刻 DoT 剩余总 ≤ 12 000） |
-| `PpMinStacksToHold` | `0`（关） | 完美音调持层 gate 的第一半：持到几层才交。`0` 或 `1` = 关；`3` = 只在 `stacks == 2` 时考虑扣，`stacks >= 3` 必交 | **实测五格否证**（`2026-11-22`，`PpMinStacksToHold = 3 × PpProcGuardMs {600,900,1200,1800,2400}`）：`ppStacks` 从出厂 `1:9 2:4 3:1` 变成 `1:6 2:1 3:3`（3 层 1 → 3、2 层 4 → 1，验收前半条成立），但 selection 五格全负（`22622.97` … `22645.13`，随 guard 单调改善）、phase 五格全正（`24835.45` … `24875.30`）；三集配对（`PpMinStacksToHold = 3`、`PpProcGuardMs = 1200`）：`reference` 中位 +0.197 %（19 正 1 负，`p = 4e-5`）、`reference-102` +0.201 %（17/3，`p = 0.0026`）、`reference-101` **−0.038 %**（7/12/1，`p = 0.36`），三集合计 n = 60 中位 **+0.194 %**（43/16/1，`p = 0.0006`）——合计已显著为正，否证只挂在两条上：必需数据集 `reference-101` 仍为负，且 selection 五格全负（−41…−63）。见 [negative-results.md](negative-results.md)「PP 持层 gate」 | 启用时写进 `ScheduleFingerprint` 的条件行（`pp-hold <stacks> <guard>`）。扣留走**既有裁剪通道**（族 `ScheduledPitchPerfectHold`、`HeuristicPrune` 角色、软 `ActionBan`），与 `BurstHeadHold` / `ApexHold` 同路；安全层豁免照旧。判据在 `BardScheduler.HoldsPitchPerfect`：`stacks == 目标 − 1` 且「距下一次 3 秒诗心判定的倒计时（`SongRemainingMs % 3000`）≤ `GcdRemainingMs + PpProcGuardMs`」才扣 |
-| `PpProcGuardMs` | `0` | 完美音调持层 gate 的第二半：距下一次诗心判定还有多少毫秒时值得等它 | 同上五格：`600` 与 `900` 在 selection 上差 9.85 分，`900` 以上 free 轴逐位相同（150 秒假人只有 15 次 PP），`1200` 起 phase 才明显上扬（`24865.79` → `24875.30`）。形状范围 `0–3000`（= 一个判定间隔）；取 `3000` 等于「永远等下一次判定」，会把 2 层一律扣住，与「3 层必交」冲突，所以上限设在一格 | 完美音调的发出时点与诗心层数分布（`ppStacks=1:次 2:次 3:次`）、`resource-waste` 的诗心桶；**已知缺口**：判据里「下一个 GCD 自带诗心来源（九天连箭 3558 之类）时也持有」这一半没有实现——裁剪发生在 GCD 候选选出之前，判不出来 |
 
-## 三个容差与两个 gate 为什么留在这里而不是并进排班表
+> **PP 攒层不在这张表里**：它曾是 `PpMinStacksToHold` / `PpProcGuardMs` 两项默认关闭的措施面 gate（T4.4 五格 + 三集配对否证，读数留在 [negative-results.md](negative-results.md)「PP 持层 gate」）。S4 起改成 `Decision/PitchPerfectHoldRule.cs` 的**默认开启机制**：判据只读职业事实（档位曲线、`MaxRepertoireFor`、`SongProcIntervalMs`、目标可打），没有可调值、不写进 `ScheduleFingerprint`、不占本表任何一行。
+
+## 三个容差为什么留在这里而不是并进排班表
 
 `SchedulePlan` 描述「什么时候交哪一件」，`BardPolicyParameters` 描述「交不出去时等多久」。前者是策略，后者是执行面的机制容差（织入余量、搁置时长），两者改动的影响面也不同：改排班项动的是**决策**，改容差动的是**落地时刻**。混在一起会让「策略改了」与「网络/后摇变了」在读数上分不开。
 
@@ -96,7 +94,7 @@
 
 指纹只覆盖可调面，不覆盖动作表与收益算术——那两处分别由 `formulaHash`（KPI 公式面）与包版本负责。两跑对不上时，先看 `ScheduleFingerprint.CanonicalText` 或 `ProfileFingerprint.CanonicalText` 的哪一行不同，再看读数。
 
-**已闭合**：`SongCutRetryMs` 现在无条件进 `ScheduleFingerprint`（`song-cut-retry <ms>` 一行，排在 `burst-step-skip-grace` 之后），报告顶层的 `ScheduleHash` 因此能分辨它；出厂指纹随之换成 `fff2b9b9…086f`（旧 `e2e474d4…7097` 是加这一行之前的基线，`ScheduleFingerprintTests` 已改钉新值）。`WindowTailDot`（`window-tail-dot <id> <lead> <within>`）与两个 PP 标量（`pp-hold <stacks> <guard>`，仅 `PpMinStacksToHold > 0` 时出现）仍是**条件行**：默认关闭时不多这一行——配对复核靠指纹判「两侧是否真的换了装配」，不加这些行就会把换过策略读成「其实没换」。
+**已闭合**：`SongCutRetryMs` 现在无条件进 `ScheduleFingerprint`（`song-cut-retry <ms>` 一行，排在 `burst-step-skip-grace` 之后），报告顶层的 `ScheduleHash` 因此能分辨它；出厂指纹随之换成 `fff2b9b9…086f`（旧 `e2e474d4…7097` 是加这一行之前的基线，`ScheduleFingerprintTests` 已改钉新值）。`WindowTailDot`（`window-tail-dot <id> <lead> <within>`）是**唯一剩下的条件行**：默认关闭时不多这一行——配对复核靠指纹判「两侧是否真的换了装配」，不加这一行就会把换过策略读成「其实没换」。PP 攒层的两个标量连同 `pp-hold <stacks> <guard>` 行已在 S4 删除；因为默认 `0` 时那一行本就不出现，删它**不改出厂指纹** `f784f2af…`（`ScheduleFingerprintTests` 逐字节钉着）。
 
 ## 不在策略面里的数
 

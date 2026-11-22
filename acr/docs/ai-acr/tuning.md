@@ -11,11 +11,11 @@
 | `SchedulePlan.SongAxis` | 三首的先后与各自的切歌提前量 | `BardScheduler.TryDue` 到点强制交出下一首；`BlocksSongSwitch` 把其它换歌候选剔出候选域 |
 | `SchedulePlan.BurstHead` | 爆发窗头之后第几个 GCD 交哪件开关（猛者 / 战斗之声 / 光明神 / 纷乱箭） | 同上；窗头取时间轴的 `Allowed` 窗，没有时间轴时退回歌轴周期起点 |
 | `SchedulePlan.ApexHold` | 绝峰箭的暂缓条件（猛者剩余 / 冷却两个时间门槛） | `BardScheduler.CollectHeldApex` 把绝峰箭剔出候选域 |
-| `BardPolicyParameters` | 五个标量：三个执行面容差（切歌织入余量 `SongCutWeaveLeadMs`、排班项搁置时长 `BurstStepSkipGraceMs`、歌切重问配额 `SongCutRetryMs`）与两个措施面 gate（`PpMinStacksToHold`、`PpProcGuardMs`，默认关）；判定条件由收益算术算，不落常数 | `BardScheduler`、`BardPolicyOptions`、`BardConstraintSource` |
+| `BardPolicyParameters` | 三个执行面容差（切歌织入余量 `SongCutWeaveLeadMs`、排班项搁置时长 `BurstStepSkipGraceMs`、歌切重问配额 `SongCutRetryMs`）；判定条件由收益算术算，不落常数。PP 攒层是 `Decision/PitchPerfectHoldRule.cs` 的默认开启机制，不是参数 | `BardScheduler`、`BardPolicyOptions`、`BardConstraintSource` |
 
 逐项取值的依据（事实 / 从哪条原则推出）与改动影响面在 [policy-values.md](policy-values.md)。
 
-判据的原始出处与实测值在 `artifacts/analysis/v1-policy-parameters.md` 与 `artifacts/analysis/gates-rationale.md`（判据的原注释）。参数表只有 2 个排班容差（`BardPolicyParameters`）与 8 个排班项（`SchedulePlan`：3 条歌轴 + 4 件窗头开关 + 1 条绝峰箭暂缓），逐项依据见 [policy-values.md](policy-values.md)：**没有消费者的字段不许存在**。
+判据的原始出处与实测值在 `artifacts/analysis/v1-policy-parameters.md` 与 `artifacts/analysis/gates-rationale.md`（判据的原注释）。参数表只有 3 个执行面容差（`BardPolicyParameters`）与 8 个排班项（`SchedulePlan`：3 条歌轴 + 4 件窗头开关 + 1 条绝峰箭暂缓），逐项依据见 [policy-values.md](policy-values.md)：**没有消费者的字段不许存在**。PP 攒层曾是两项默认关闭的措施面 gate（T4.4 否证），S4 起改成 `Decision/PitchPerfectHoldRule.cs` 的默认开启机制并删掉整条开关链，见 [negative-results.md](negative-results.md) 的 T4.4 / S4 节。
 
 # 现在能跑的评估
 

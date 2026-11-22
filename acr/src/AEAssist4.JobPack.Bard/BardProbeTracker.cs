@@ -13,9 +13,15 @@ namespace AEAssist4.JobPack.Bard;
 // 诗人专属的字段名与来源标签走本包的 `BardProbeLines`——契约里不再有职业字段。
 public sealed class BardProbeTracker : IJobProbeTracker
 {
-    // 九天连箭。只用于给 `songProc.source` 归因：同帧出现这一发就是 `ea`。
-    // 这个 id 与 `BardActionTable` 里那一条是同一个事实，改技能表时要一起核。
+    // 九天连箭。这个 id 与 `BardActionTable` 里那一条是同一个事实，改技能表时要一起核。
     private const uint EmpyrealArrowId = 3558;
+
+    // 一次九天连箭提交到它的诗心/灵魂之声落进量谱之间的归因窗口。
+    // 真机上这两件事差 70–80 ms，中间还夹着若干帧（提交在 `Advance` 之前、量谱在 `Advance` 里变），
+    // 而 `Use` 事件不推进 `_lastFrameMs`，用"自上帧以来"会把 `_lastFrameMs` 一路前推、把这一发判丢。
+    // 窗口取一个探针采样间隔（`WORLD start` 的 `intervalMs`，默认 1000 ms）：足够覆盖多帧延迟，
+    // 又远小于九天的 15 秒复唱，不会串到下一发。
+    private const long EmpyrealArrowAttributionWindowMs = 1_000;
 
     private readonly StringBuilder _builder = new(2048);
 
@@ -42,10 +48,14 @@ public sealed class BardProbeTracker : IJobProbeTracker
     // 所以"变了"就是"有一层加速上/下了"。
     private long _lastGcdDurationMs = -1;
 
-    // 最近一次成功提交，供 `songProc`/`link` 的来源归因。
-    private uint _lastUsedId;
+    // 最近一次成功提交的时刻与车道，供 `songProc.source` 的 `trait` 与 `link.soulSource` 的 `gcd` 归因。
+    // 动作 id 不在其中：九天连箭单独记 `_empyrealArrowAtMs`，其余动作只需要知道"是不是 GCD"。
     private long _lastUsedAtMs;
     private ActionKind _lastUsedKind;
+
+    // 最近一次成功的九天连箭提交时刻，-1 = 还没有。独立于 `_lastUsed*`：那三个字段会被
+    // 之后的任何一次提交覆盖，而九天给的诗心可能隔几帧才落地，靠时间窗口归因而不是靠"谁是最后一次提交"。
+    private long _empyrealArrowAtMs = -1;
 
     // 上一帧的采样时刻。"自上帧以来"的口径靠它，不能取"这一帧正好有"。
     private long _lastFrameMs;
@@ -55,9 +65,13 @@ public sealed class BardProbeTracker : IJobProbeTracker
         switch (context.Trigger)
         {
             case JobProbeTrigger.Use:
-                // 失败提交不进入 `_lastUsed*`：否则诗心归因会把失败的那一发算进去。
+                // 失败提交不进入 `_lastUsed*` / 九天归因：否则诗心归因会把失败的那一发算进去。
                 if (context.Success)
-                    Remember(context.Intent, context.ActualId, context.NowMs);
+                {
+                    Remember(context.Intent, context.NowMs);
+                    if (context.ActualId == EmpyrealArrowId)
+                        _empyrealArrowAtMs = context.NowMs;
+                }
                 return;
             case JobProbeTrigger.Blocked:
             case JobProbeTrigger.Event:
@@ -168,11 +182,12 @@ public sealed class BardProbeTracker : IJobProbeTracker
         var boundary = (int)(songElapsed / BardGaugeFacts.SongProcIntervalMs);
 
         var usedSinceLastFrame = UsedSinceLastFrame();
-        var empyrealArrow = usedSinceLastFrame && _lastUsedId == EmpyrealArrowId;
+        var empyrealArrow = EmpyrealArrowAttribution(now);
         var source = BardProbeLines.SongProcSource(empyrealArrow, usedSinceLastFrame && _lastUsedKind != ActionKind.Gcd);
 
-        // 同一个 3 秒边界只写一条**判定**：探针重看一次同一层诗心时不该再写一行，而同一窗里
-        // 九天连箭直接给的那一层不是判定（它由技能给、可以落在任何时刻），照写不误。
+        // 同一个 3 秒边界只写一条**自然判定**：探针重看一次同一层诗心时不该再写一行。
+        // 九天连箭给的那一层不是判定（它由技能给、可以落在任何时刻），照写不误：归因靠
+        // `Use` 事件的时间窗口，不再靠"自上帧以来"，所以真机上那几发不会因边界号重复被吞掉。
         // 抑制时不动 `_songCheckIndex`：它是"记到第几次"的计数器，不是"看到第几次"。
         if (!empyrealArrow)
         {
@@ -198,7 +213,15 @@ public sealed class BardProbeTracker : IJobProbeTracker
 
     // "自上帧以来有过一次成功提交"——不是"这一帧正好有"：真机上动作与量谱变化常常差一帧
     // （提交在 `Advance` 之前、量谱在 `Advance` 里变），按严格同帧判会把 GCD 的 +5 全标成 trait。
+    // 这一条只管 `trait` / `gcd`；九天连箭走下面那条时间窗口，不受 `_lastFrameMs` 被中间帧推进的影响。
     private bool UsedSinceLastFrame() => _lastUsedAtMs > 0 && _lastUsedAtMs >= _lastFrameMs;
+
+    // 这次量谱变化能否归因到最近一发九天连箭：按"提交时刻 → 变化时刻"的时间差判。
+    // 不清除标志，靠窗口自然过期——一次提交可能同时写出 `songProc` 与 `link` 两行，两处都要用同一个归因。
+    private bool EmpyrealArrowAttribution(long now) =>
+        _empyrealArrowAtMs >= 0
+        && now >= _empyrealArrowAtMs
+        && now - _empyrealArrowAtMs <= EmpyrealArrowAttributionWindowMs;
 
     // GCD 时长变化 = 有一层加速上/下了。`museStacks`/`remainMs` 帧上没有，写 `-`；`rep` 是**当前歌**的
     // 诗心，切歌后 Muse 层数与它无关。
@@ -230,6 +253,7 @@ public sealed class BardProbeTracker : IJobProbeTracker
             soulDelta == 0
                 ? "-"
                 : BardProbeLines.SoulSource(
+                    EmpyrealArrowAttribution(now),
                     repertoireDelta > 0,
                     UsedSinceLastFrame() && _lastUsedKind == ActionKind.Gcd));
         JobProbeLines.AppendCharges(_builder, context.Frame.ActionStates.Span, 4);
@@ -247,9 +271,8 @@ public sealed class BardProbeTracker : IJobProbeTracker
         sink.Append("link", _builder.ToString());
     }
 
-    private void Remember(in ActionIntent intent, uint actualId, long now)
+    private void Remember(in ActionIntent intent, long now)
     {
-        _lastUsedId = actualId;
         _lastUsedAtMs = now;
         _lastUsedKind = intent.Kind;
     }

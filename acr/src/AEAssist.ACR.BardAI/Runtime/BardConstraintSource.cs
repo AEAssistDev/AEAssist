@@ -107,15 +107,11 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     /// <param name="ragingRemainingMs">猛者剩余毫秒（观测层的自 buff 事实）。</param>
     /// <param name="ragingCooldownMs">猛者冷却剩余毫秒（观测层的动作事实）。</param>
     /// <param name="safetyForced">安全层这一拍判出的强制续期动作；裁剪不许盖过它（null = 不强制）。</param>
-    /// <param name="pitchPerfect">
-    /// PP 持层 gate 的当帧事实（诗心层数、歌剩余、GCD 剩余；默认值 = 0 层，不扣）。
-    /// </param>
     public void ObservePrune(
         BardSong song,
         long ragingRemainingMs,
         long ragingCooldownMs,
-        BardAction? safetyForced = null,
-        PitchPerfectHoldFacts pitchPerfect = default)
+        BardAction? safetyForced = null)
     {
         BardPruneRules.Collect(
             _recovery,
@@ -125,8 +121,7 @@ public sealed class BardConstraintSource : IPlanConstraintSource
             ragingCooldownMs,
             _ledger,
             safetyForced,
-            out var exempted,
-            pitchPerfect);
+            out var exempted);
         LastPruneExemptions = exempted;
     }
 

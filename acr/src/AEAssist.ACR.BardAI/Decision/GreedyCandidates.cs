@@ -25,6 +25,12 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// <item><description>群体技能按覆盖数放大收益（<c>PlanEnemySlot.AoeCoverage</c> 是投影层数出来的覆盖数，不是策略参数）。</description></item>
 /// </list>
 /// <para>
+/// <b>一道默认的职业机制</b>：攒层那一发 PP 由 <see cref="PitchPerfectHoldRule"/> 在本帧
+/// 展开之前判一次，扣住时不进域。它是机制（诗心档位是凸的，集中兑现严格更值），不是可调策略，
+/// 也没有开关；判据要投影后的 <see cref="PlannerState"/>，所以只能落在这里而不是裁剪 ledger。
+/// 「谁该被排除」的主答案仍在约束集与裁剪 ledger，这一条是它之外唯一的点名规则。
+/// </para>
+/// <para>
 /// 每一条被拒的候选都记进 <see cref="BardDecisionAudit"/>（给了才记），所以"某个动作一次都没进过域"
 /// 会有确切的计数与原因，而不是只能靠猜。
 /// </para>
@@ -56,6 +62,10 @@ public static class GreedyCandidates
         var written = 0;
         var total = 0;
         var enemyCount = Math.Min(state.EnemyCount, PlanCapacity.Enemies);
+
+        // 攒层判据每帧只算一次：它读的是投影后的整份状态，不随目标或车道里第几条候选变化。
+        // PP 是 oGCD，GCD 车道里本来就没有它，这里顺手把另一条车道的展开也排除掉。
+        var holdPitchPerfect = lane is PlanActionKind.Ogcd && PitchPerfectHoldRule.ShouldHold(in state);
         for (var index = 0; index < BardCatalog.Count; index++)
         {
             var catalog = BardCatalog.At(index);
@@ -80,7 +90,7 @@ public static class GreedyCandidates
                         continue;
 
                     total += Emit(
-                        kernel, in state, in scope, in entry, catalog,
+                        kernel, in state, in scope, in entry, catalog, holdPitchPerfect,
                         PlanTarget.EnemyOf(state.Enemies[enemy].Identity),
                         entry.IsAoe ? CoverageFactor(in state, enemy) : 1,
                         destination, ref written);
@@ -93,7 +103,7 @@ public static class GreedyCandidates
                 // 状态，内核因此只接受 `PlanTarget.Self`），而它们的伤害实际落在"当前目标周围"。
                 // 覆盖数取槽 0（= 当前目标）那一格——那正是这发会落在的位置。
                 total += Emit(
-                    kernel, in state, in scope, in entry, catalog, PlanTarget.Self,
+                    kernel, in state, in scope, in entry, catalog, holdPitchPerfect, PlanTarget.Self,
                     entry.IsAoe ? CurrentTargetCoverage(in state) : 1,
                     destination, ref written);
             }
@@ -110,6 +120,7 @@ public static class GreedyCandidates
         in BardConstraintScope scope,
         in BardCatalogEntry entry,
         BardAction catalog,
+        bool holdPitchPerfect,
         PlanTarget target,
         int coverage,
         Span<GreedyCandidate> destination,
@@ -127,6 +138,15 @@ public static class GreedyCandidates
         }
 
         scope.Audit?.NoteOffered(catalog);
+
+        // 攒层：这一发机制上合法，只是把固定的诗心层数拆成多发低档位交是亏的。
+        // 放在门之后、估值之前，审计里就是一条干净的 HeuristicPrune 拒绝，
+        // 不会出现"先 admitted 再摘掉"那种对不上的计数。
+        if (holdPitchPerfect && catalog == BardAction.PitchPerfect)
+        {
+            scope.Audit?.NoteRejected(catalog, BardCandidateRejection.HeuristicPrune);
+            return 0;
+        }
 
         if (!BardCandidateGate.Allows(in state, in action, in scope, out var rejection, out var tag))
         {

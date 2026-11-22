@@ -811,14 +811,11 @@ public sealed class BardResolver
         // 而观测层已经给出了当帧的歌），紧接着重建约束集把同一批事实镜像成软禁令，两处读同一个答案。
         // 这一段**不能**放进下面的 `if (_constraints is { })`：ledger 是门上裁剪的唯一依据，
         // 没有约束集的宿主也必须有裁剪，否则它会静默地失去一档作用。
-        // PP 持层事实只认观测层的 `BardObservation.State`（训练器 `RoutineHost` 同一处来源），
-        // 不读投影后的 `PlannerState`：事实面要的是同一份原始观测，两处不许各读一份。
         _constraintSource.ObservePrune(
             state.Song,
             state.RagingRemainingMs,
             (long)_observation.View(BardAction.RagingStrikes).CooldownRemainingMs,
-            _forcedRefresh,
-            new PitchPerfectHoldFacts(state.Repertoire, state.SongRemainingMs, state.GcdRemainingMs));
+            _forcedRefresh);
         RecoveryVetoes = _constraintSource.Ledger.CountOf(BardConstraintTag.RecoveryBurstHold);
         SafetyHoldExemptions = _constraintSource.LastPruneExemptions;
 

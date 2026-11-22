@@ -6,7 +6,7 @@ namespace AEAssist.ACR.BardAI.Policy;
 
 /// <summary>
 /// 排班面的**指纹**：把 <see cref="SchedulePlan"/> 的排班项与 <see cref="BardPolicyParameters"/>
-/// 的五个标量（三个执行面容差 + 两个措施面 gate）拼成一行无歧义文本，取 SHA-256（小写十六进制）。
+/// 的三个执行面容差拼成一行无歧义文本，取 SHA-256（小写十六进制）。PP 攒层是默认开启的机制、不是可调面，不进指纹。
 ///
 /// <para>
 /// 报告里带它，是为了回答"这次读数用的是哪一版排班"：排班项改了而读数没变、或读数变了却不知道
@@ -72,23 +72,16 @@ public static class ScheduleFingerprint
 
         builder.Append("song-cut-weave-lead ").Append(parameters.SongCutWeaveLeadMs).Append('\n');
         builder.Append("burst-step-skip-grace ").Append(parameters.BurstStepSkipGraceMs).Append('\n');
-        // 歌切重问的配额无条件出现：它是执行面第五个标量，配对复核必须能分辨它（旧缺口）。
+        // 歌切重问的配额无条件出现：它是执行面最后一个标量，配对复核必须能分辨它（旧缺口）。
         builder.Append("song-cut-retry ").Append(parameters.SongCutRetryMs).Append('\n');
 
-        // 关上（默认）时这两行不出现，出厂指纹与它们出现之前逐字节相同；
+        // 关上（默认）时这一行不出现，出厂指纹与它出现之前逐字节相同；
         // 打开时指纹必须跟着变，否则配对复核会把"换了策略"读成"其实没换"。
         if (plan.WindowTailDot is { } tailDot)
         {
             builder.Append("window-tail-dot ").Append(tailDot.ActionId).Append(' ')
                 .Append(tailDot.TailLeadMs).Append(' ')
                 .Append(tailDot.RefreshWithinMs)
-                .Append('\n');
-        }
-
-        if (parameters.PpMinStacksToHold > 0)
-        {
-            builder.Append("pp-hold ").Append(parameters.PpMinStacksToHold).Append(' ')
-                .Append(parameters.PpProcGuardMs)
                 .Append('\n');
         }
 

@@ -1,7 +1,7 @@
 namespace AEAssist.ACR.BardAI.Policy;
 
 /// <summary>
-/// 策略的**标量面**：只有五个数（三个执行面容差 + 两个措施面 gate），且五个都不是"策略选择"。
+/// 策略的**标量面**：只有三个数（都是执行面容差），且三个都不是"策略选择"。
 ///
 /// <para>
 /// 这张表刻意小。职业事实（歌 45 秒、复唱 120 秒、各技能威力与判定点）归 <c>BardJobFacts</c>，
@@ -65,34 +65,4 @@ public sealed record BardPolicyParameters
     /// </para>
     /// </summary>
     public long SongCutRetryMs { get; init; } = 1_000;
-
-    /// <summary>
-    /// PP 持层的**目标层数**（0 = 关闭；只在 2..4 之间有意义）。
-    ///
-    /// <para>
-    /// 判据读它只为回答"还差一层吗"：<c>stacks == PpMinStacksToHold - 1</c> 时才有扣留这回事，
-    /// 到顶（<c>stacks &gt;= PpMinStacksToHold</c>）必交。0 = 关闭时 PP 仍由逐拍收益排序决定，
-    /// 行为与本字段出现之前逐位相同。
-    /// </para>
-    /// <para>
-    /// 形状范围 0–4；写 1 与写 0 等价（差 0 层没有可攒的东西）。档位依据见
-    /// `acr/docs/ai-acr/policy-values.md` 的同名行。
-    /// </para>
-    /// </summary>
-    public int PpMinStacksToHold { get; init; }
-
-    /// <summary>
-    /// PP 持层的**判定余量**（毫秒）：下一次诗心判定落在「GCD 剩余 + 这个余量」以内才值得等。
-    ///
-    /// <para>
-    /// 两个数分开是因为它们回答两件事：<see cref="PpMinStacksToHold"/> 说"值不值得攒"，
-    /// 这个数说"等得到吗"。余量把观测误差与判定点的抖动吸收掉——判定按歌的 3 秒网格走，
-    /// 而 GCD 剩余是观测到的，两者在边界上会差几十毫秒。
-    /// </para>
-    /// <para>
-    /// 形状范围 0–3000；0 = 只认"判定就落在这一发 GCD 里"，3000 = 覆盖整个判定周期（等于不判）。
-    /// 取值依据见 `acr/docs/ai-acr/policy-values.md` 的同名行。
-    /// </para>
-    /// </summary>
-    public long PpProcGuardMs { get; init; }
 }

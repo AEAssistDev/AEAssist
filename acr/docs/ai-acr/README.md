@@ -64,11 +64,11 @@
 | 开发流程的阶段、顺序与退出判据 | [workflow.md](workflow.md) | 各专题文档只给链接，不重复阶段表 |
 | 基线与门禁命令 | [verification.md](verification.md)、`combat-routine-release-baseline.md` | [workflow.md](workflow.md) 只写「哪一步该跑哪一档」 |
 | 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 只留复核时的那一组配对读数 |
-| 排班项与五个标量的取值依据 | [policy-values.md](policy-values.md) | `AGENTS.md`、`tuning.md` 只给链接 |
+| 排班项与三个容差的取值依据 | [policy-values.md](policy-values.md) | `AGENTS.md`、`tuning.md` 只给链接；PP 攒层是默认开启的机制、不在策略面 |
 | 训练目标函数（每 120 秒的加权威力、`WeightedPotency` 含哪些倍率、v2→v3 为什么不可比） | [objective-v3.md](../contracts/objective-v3.md)（上一代契约 [objective-v2.md](../contracts/objective-v2.md)，读数不可互比） | [workflow.md](workflow.md) 的 S3 只写「这一步该跑哪一档」；[evaluation.md](evaluation.md) 只写人读定义 |
 | 策略基因组的维度与两个优化器的搜索面 | [strategy-discovery.md](strategy-discovery.md)、`acr/config/README.md` | [search.md](search.md) 写判据与闸门，不重复维度表 |
 
-生产侧没有可调参数集，也没有权重文件或模型文件（决策层没有线性策略、没有位策略）。**策略基因组在训练器侧落地**（`Genome/StrategyGenome.cs`：31 维声明、15 维有消费者可搜、16 维待接线），但它是离线搜索维，不参与生产决策——生产包内不装载任何模型。可调面是显式策略数据：`SchedulePlan` 的排班项（歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件、窗头未交齐前扣住的 DoT 续期），加上 `BardPolicyParameters` 的五个标量（三个执行面容差 `SongCutWeaveLeadMs` / `BurstStepSkipGraceMs` / `SongCutRetryMs`，两个措施面 gate `PpMinStacksToHold` / `PpProcGuardMs`），以及一个可选排班项 `WindowTailDot`；逐项取值与依据见 [policy-values.md](policy-values.md)。药水时点不在排班面，由 `BardPotionRule` 的起手期望判。带时间比较的判定条件不落成常数，由收益算术算。排除理由见 [negative-results.md](negative-results.md)。
+生产侧没有可调参数集，也没有权重文件或模型文件（决策层没有线性策略、没有位策略）。**策略基因组在训练器侧落地**（`Genome/StrategyGenome.cs`：31 维声明、15 维有消费者可搜、16 维待接线），但它是离线搜索维，不参与生产决策——生产包内不装载任何模型。可调面是显式策略数据：`SchedulePlan` 的排班项（歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件、窗头未交齐前扣住的 DoT 续期），加上 `BardPolicyParameters` 的三个执行面容差（`SongCutWeaveLeadMs` / `BurstStepSkipGraceMs` / `SongCutRetryMs`），以及一个可选排班项 `WindowTailDot`；逐项取值与依据见 [policy-values.md](policy-values.md)。**PP 攒层不是策略数据**：`Decision/PitchPerfectHoldRule.cs` 是默认开启、没有开关的职业机制，接在 `Decision/GreedyCandidates.Collect` 上；旧的两个措施面 gate 连同裁剪链已删除，见 [negative-results.md](negative-results.md) 的 S4 节。药水时点不在排班面，由 `BardPotionRule` 的起手期望判。带时间比较的判定条件不落成常数，由收益算术算。排除理由见 [negative-results.md](negative-results.md)。
 
 ## 事实形式
 
