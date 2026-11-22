@@ -20,7 +20,7 @@ namespace AEAssist4.OnlineData;
 internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeRecorder recorder, IMemApiData gameData,
     Configuration configuration, IDalamudPluginInterface pluginInterface) : IModule
 {
-    private const string AoeActionsPage = "https://github.com/aeassist-acr/Resource/blob/main/AoeActions.json";
+    private const string ResourcePageRoot = "https://github.com/aeassist-acr/Resource/blob/main/";
     private const int PageSize = 12;
     private IReadOnlySet<uint>? _displayedData;
     private uint[] _orderedIds = [];
@@ -37,26 +37,29 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
     {
         string[] labels =
         [
-            App.Loc("online_data.online_list"), // 在线名单
+            App.Loc("online_data.aoe_actions"), // 群攻技能
+            App.Loc("online_data.tank_death_sentence"), // 坦克死刑
             App.Loc("online_data.recordings") // 本地记录
         ];
-        if (SegmentedTabs.Draw("##online-data-tabs", labels) == 0)
-            DrawOnlineList();
-        else
-            DrawRecordings();
+        switch (SegmentedTabs.Draw("##online-data-tabs", labels))
+        {
+            case 0:
+                DrawOnlineList(OnlineDataCenter.AoeActionsFile, dataCenter.AoeActionsSnapshot);
+                break;
+            case 1:
+                DrawOnlineList(OnlineDataCenter.TankDeathSentenceFile, dataCenter.TankDeathSentenceSnapshot);
+                break;
+            default:
+                DrawRecordings();
+                break;
+        }
     }
 
-    private void DrawOnlineList()
+    private void DrawOnlineList(string fileName, OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot)
     {
-        var snapshot = dataCenter.AoeActionsSnapshot;
-        UiLayout.Row(
-            () => UiText.Label(App.Loc("online_data.aoe_actions")), // 群攻技能
-            () =>
-            {
-                if (ScaledButton.Small("AoeActions.json"))
-                    Util.OpenLink(AoeActionsPage);
-                UiTooltip.ForLast(App.Loc("online_data.open_source")); // 在 GitHub 查看数据源
-            });
+        if (ScaledButton.Small(fileName))
+            Util.OpenLink(ResourcePageRoot + fileName);
+        UiTooltip.ForLast(App.Loc("online_data.open_source")); // 在 GitHub 查看数据源
 
         DrawSyncStatus(snapshot);
         if (snapshot.DownloadedAtUtc is { } downloaded)
