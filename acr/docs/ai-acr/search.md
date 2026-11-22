@@ -16,7 +16,7 @@ FFLogs 参考集是**外部**尺子：它说"你和榜上的人差多少"，但 
 
 ## 不是什么
 
-- **不是全周期求解**。逐旋钮下降找不到"两个旋钮必须一起动"的收益；那属于 L2（`openspec/changes/autonomous-planning-acr/` 的 E2 离线求解），未做。**但"一次只动一个旋钮"已经不是唯一的形状**：`search run --optimizer=discrete` 在结构基因组（8 个团辅维 × 7 个标量）上做离散穷举 / 坐标下降，`--optimizer=cmaes` 对连续维做协方差自适应；两者的搜索面由 space 文件钉住（见 [`acr/config/README.md`](../../config/README.md)）。
+- **不是全周期求解**。逐旋钮下降找不到"两个旋钮必须一起动"的收益；那属于 L2（`openspec/changes/archive/2026-11-22-autonomous-planning-acr/` 的 E2 离线求解），未做。**但"一次只动一个旋钮"已经不是唯一的形状**：`search run --optimizer=discrete` 在结构基因组（8 个团辅维 × 7 个标量）上做离散穷举 / 坐标下降，`--optimizer=cmaes` 对连续维做协方差自适应；两者的搜索面由 space 文件钉住（见 [`acr/config/README.md`](../../config/README.md)）。
 - **不碰逐拍决策**。旋钮只覆盖排班面与标量面（见下表）。逐点后悔值归 `analyze deviation`，而且已经证明**逐点上界不可加**（[negative-results.md](negative-results.md) 的"局部精确解"），所以搜索不去拼那些上界。
 - **不是调参**。搜索的对象是**策略数据**（`SchedulePlan` + `BardPolicyParameters`），不是权重；包内仍然没有可训参数集。
 
@@ -119,7 +119,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll search run `
 |---|---|---|
 | L0 | 坐标下降 + 二阶扰动：旋钮逐个扫、可选的 (i, j) 组合复扫 | 坐标下降已落地（本文）；组合复扫未做。**结构基因组与 `search run --optimizer=discrete\|cmaes` 已落地**：离散维穷举、连续维交给 CMA-ES |
 | L1 | regret 驱动提案：`analyze deviation` 的逐点账聚成"哪个旋钮在哪个副本上抖"，只用来**提候选**，不直接接受 | 已落地（`--regret=`，只排顺序） |
-| L2 | 自对弈联赛（`openspec/changes/self-play-policy/`）：同代冠军互相配对，G1 威力 / G2 严格窗伤害 / G3 原则账 / G4 困难样本 | R1–R6 落地；R7 两臂读数已出，A2/A3 不成立（负结果在案） |
+| L2 | 自对弈联赛（`openspec/changes/archive/2026-11-22-self-play-policy/`）：同代冠军互相配对，G1 威力 / G2 严格窗伤害 / G3 原则账 / G4 困难样本 | R1–R6 落地；R7 两臂读数已出，A2/A3 不成立（负结果在案） |
 | 应对轴 | `solve response`：换**世界**而不是换装配，搜爆发窗落在哪（见下一节） | 两段已落地；窗位判决：在威力尺子下不可优化 |
 
 L1 与 L2 都必须回到同一套闸门：拟合集显著 + 确认集不劣 + 账目可查。换提案器不换判据。

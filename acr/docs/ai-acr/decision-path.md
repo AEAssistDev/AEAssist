@@ -39,7 +39,7 @@
 | — | — | 没有可调参数集：收益算术是闭式的，选择规则由 `IPolicyProvider` 提供 |
 | `BardDiagnostics` | 同名 | 诊断；热路径一次 null 判断；`IBardOgcdCommitObserver` 是提交测量接缝 |
 
-**默认值**：全部是常量，没有外部参数文件。装配入口只有 `BardPolicy.Create`，它只收 `BardPolicyOptions`：训练器经 `EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射过来。V1 的显式策略数据（排班项与标量参数）尚未落地，见 `openspec/changes/autonomous-planning-acr/design.md` §8.1。
+**默认值**：全部是常量，没有外部参数文件。装配入口只有 `BardPolicy.Create`，它只收 `BardPolicyOptions`：训练器经 `EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射过来。V1 的显式策略数据（排班项与标量参数）尚未落地，见 `openspec/changes/archive/2026-11-22-autonomous-planning-acr/design.md` §8.1。
 
 # 判据归属
 

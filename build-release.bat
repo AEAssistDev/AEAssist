@@ -1,0 +1,114 @@
+@echo off
+rem =====================================================================
+rem  build-release.bat - build every AEAssist4 Release artifact in one go
+rem
+rem  Order is fixed: host AEAssist4.sln first, then acr\AEAssist.ACR.sln.
+rem  ACR packages consume the host build output, so the host must be newer.
+rem
+rem  Usage:
+rem    build-release.bat                        incremental build, Release/x64
+rem    build-release.bat clean                  dotnet clean both solutions first
+rem    build-release.bat pause                  keep the window open at the end
+rem    build-release.bat /p:NuGetAudit=false    extra args go to dotnet build
+rem
+rem  Output: Output\Release\ (AEAssist4\, ACR\, Simulator\), tools in
+rem  Output\Tools\ (configuration independent).
+rem
+rem  NOTE: keep this file ASCII-only. cmd.exe parses batch files with the
+rem  OEM code page, so non-ASCII text here breaks the parser on some hosts.
+rem =====================================================================
+setlocal
+cd /d "%~dp0"
+
+set "CONFIG=Release"
+set "PLATFORM=x64"
+set "EXITCODE=0"
+set "DO_CLEAN=0"
+set "EXTRA="
+
+rem Pause is opt-in ("pause" argument) so automation never blocks on stdin.
+set "INTERACTIVE=0"
+
+:parse
+if "%~1"=="" goto run
+if /i "%~1"=="clean" (
+  set "DO_CLEAN=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="pause" (
+  set "INTERACTIVE=1"
+  shift
+  goto parse
+)
+set "EXTRA=%EXTRA% %~1"
+shift
+goto parse
+
+:run
+where dotnet >nul 2>nul
+if errorlevel 1 (
+  echo [ERR] dotnet not found. Install the .NET 10 SDK and put it on PATH.
+  set "EXITCODE=1"
+  goto done
+)
+
+echo ============================================================
+echo  AEAssist4 Release build
+echo    repo   : %CD%
+echo    config : %CONFIG% / %PLATFORM%
+echo    clean  : %DO_CLEAN%
+echo    extra  : %EXTRA%
+echo ============================================================
+
+if "%DO_CLEAN%"=="1" (
+  echo.
+  echo === [clean 1/2] AEAssist4.sln ===
+  dotnet clean AEAssist4.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:q
+  if errorlevel 1 (
+    echo [ERR] host clean failed.
+    set "EXITCODE=1"
+    goto done
+  )
+  echo === [clean 2/2] acr\AEAssist.ACR.sln ===
+  dotnet clean acr\AEAssist.ACR.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:q
+  if errorlevel 1 (
+    echo [ERR] acr clean failed.
+    set "EXITCODE=1"
+    goto done
+  )
+)
+
+echo.
+echo === [1/2] AEAssist4.sln (host: Core / Loader / ImGuiEx / Analyzers / Contracts) ===
+dotnet build AEAssist4.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
+if errorlevel 1 (
+  echo.
+  echo [ERR] host build failed; acr build skipped because it consumes host output.
+  set "EXITCODE=1"
+  goto done
+)
+
+echo.
+echo === [2/2] acr\AEAssist.ACR.sln (ACR: BardAI / MachinistAI / JobPack / planner / tools) ===
+dotnet build acr\AEAssist.ACR.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
+if errorlevel 1 (
+  echo.
+  echo [ERR] acr build failed.
+  set "EXITCODE=1"
+  goto done
+)
+
+echo.
+echo ============================================================
+echo  build finished
+echo    host    Output\%CONFIG%\AEAssist4\  (Loader in place, Core in AEAssist4\AEAssist4\)
+echo    ACR     Output\%CONFIG%\ACR\BardAI\  Output\%CONFIG%\ACR\MachinistAI\
+echo    sim     Output\%CONFIG%\Simulator\
+echo    tools   Output\Tools\
+echo ============================================================
+
+:done
+if not "%EXITCODE%"=="0" echo exit code %EXITCODE%
+if "%INTERACTIVE%"=="1" pause
+endlocal & exit /b %EXITCODE%
