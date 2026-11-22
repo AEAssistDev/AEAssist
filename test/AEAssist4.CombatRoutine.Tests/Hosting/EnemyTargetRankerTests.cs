@@ -34,6 +34,38 @@ public sealed class EnemyTargetRankerTests
         Assert.False(advice.IsValid);
     }
 
+    [Fact]
+    public void VengeanceChangeInvalidatesCachedAoeAdviceDuringTheEvaluationInterval()
+    {
+        var frame = Frame([Enemy(11, 1) with { DataId = 18670 }, Enemy(12, 5) with { DataId = 18671 },
+            Enemy(13, 7) with { DataId = 18672 }], 11, 12, 13);
+        frame = frame with
+        {
+            Header = frame.Header with { TerritoryId = 1311 },
+            Encounter = frame.Encounter with { ContentId = 1063, DutyState = DutyState.InProgress, IsPvp = false },
+            CurrentTarget = new(13),
+            Statuses = new StatusSnapshot[] { new(frame.Player.ObjectId, 4560, null, 180_000, null) }
+        };
+        var configuration = new Configuration { TargetSelector = new() { Enabled = true, KeepCurrentTarget = true } };
+        var selector = new TargetSelectorService(configuration, null!, [new PilgrimsTraverseTargetRule()]);
+        var provider = new AoeProvider(11);
+
+        Assert.False(selector.TrySelectTarget(frame, provider, 1, out _, out var advice));
+        Assert.Equal(11UL, advice.ObjectId);
+        Assert.Equal(new ulong[] { 12 }, provider.ExcludedIds);
+
+        frame = frame with
+        {
+            Header = frame.Header with { SampledAtMs = frame.Header.SampledAtMs + 1 },
+            Statuses = new StatusSnapshot[] { new(frame.Player.ObjectId, 4559, null, 180_000, null) }
+        };
+        provider.Target = 12;
+
+        Assert.False(selector.TrySelectTarget(frame, provider, 1, out _, out advice));
+        Assert.Equal(12UL, advice.ObjectId);
+        Assert.Equal(new ulong[] { 11 }, provider.ExcludedIds);
+    }
+
     [Theory]
     [InlineData(false, DutyState.InProgress)]
     [InlineData(true, DutyState.None)]
@@ -212,6 +244,8 @@ public sealed class EnemyTargetRankerTests
     // 测试规则按敌人种类给出相对优先级。
     private sealed record Rule(uint TerritoryId, uint DataId, int? Result) : IDutyTargetRule
     {
+        public IReadOnlyCollection<uint> TerritoryIds { get; } = [TerritoryId];
+
         public int? GetPriority(in CombatFrame frame, in EntitySnapshot candidate) => candidate.DataId == DataId ? Result : 0;
     }
 

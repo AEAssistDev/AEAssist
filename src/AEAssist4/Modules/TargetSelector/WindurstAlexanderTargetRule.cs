@@ -14,7 +14,7 @@ internal sealed class WindurstAlexanderTargetRule : IDutyTargetRule
     internal const uint AlexanderPerfectDefenseStatusId = 5376;
     internal const uint GordiusPerfectDefenseStatusId = 5377;
 
-    public uint TerritoryId => TerritoryType;
+    public IReadOnlyCollection<uint> TerritoryIds { get; } = [TerritoryType];
 
     public int? GetPriority(in CombatFrame frame, in EntitySnapshot candidate)
     {

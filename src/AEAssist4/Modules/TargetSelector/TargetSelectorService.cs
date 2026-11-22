@@ -77,7 +77,8 @@ internal sealed class TargetSelectorService(
         if (frame.Player.IsCasting == true || (keep && !canScoreAoe))
             return false;
 
-        if (now < _nextEvaluationAtMs)
+        // 副本状态变化可能在节流期内使上一帧的群攻主目标失效。
+        if (now < _nextEvaluationAtMs && (!_aoeDecision.IsValid || _ranker.IsAllowedByDuty(frame, _aoeDecision.ObjectId)))
         {
             if (_aoeDecision.IsValid && TargetSelection.Admit(frame, _aoeDecision.ObjectId) == TargetAdmission.Admitted)
                 aoeDecision = _aoeDecision;
