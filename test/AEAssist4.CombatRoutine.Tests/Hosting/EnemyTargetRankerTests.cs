@@ -66,6 +66,56 @@ public sealed class EnemyTargetRankerTests
         Assert.Equal(new ulong[] { 11 }, provider.ExcludedIds);
     }
 
+    [Fact]
+    public void OnlineInvincibilityExcludesTheBestEnemyFromHardAndAoeTargeting()
+    {
+        var frame = Frame([Enemy(11, 1), Enemy(12, 5), Enemy(13, 7)], 11, 12, 13);
+        frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
+        var provider = new AoeProvider(11);
+        var ranker = new EnemyTargetRanker([]);
+
+        Assert.Equal(12UL, ranker.Pick(frame, new(), false, out var advice, provider,
+            invincibleTargets: new HashSet<ulong> { 11 })?.ObjectId);
+        Assert.False(advice.IsValid);
+        Assert.Equal(new ulong[] { 12, 13 }, provider.CandidateIds);
+        Assert.Equal(new ulong[] { 12, 13 }, provider.EnemyIds);
+        Assert.Equal(new ulong[] { 11 }, provider.ExcludedIds);
+    }
+
+    [Fact]
+    public void OnlineStatusRefreshAndRemovalReevaluateCachedAoeAdviceWithinTheThrottleWindow()
+    {
+        var frame = Frame([Enemy(11, 1), Enemy(12, 5), Enemy(13, 7)], 11, 12, 13);
+        frame = frame with
+        {
+            Encounter = frame.Encounter with { DutyState = DutyState.InProgress, IsPvp = false },
+            CurrentTarget = new(13),
+            Statuses = new StatusSnapshot[] { new(11, 325, null, 0, null) }
+        };
+        IReadOnlySet<uint>? statusIds = null;
+        var configuration = new Configuration { TargetSelector = new() { Enabled = true, KeepCurrentTarget = true } };
+        var selector = new TargetSelectorService(configuration, null!, [], () => statusIds);
+        var provider = new AoeProvider(11);
+
+        Assert.False(selector.TrySelectTarget(frame, provider, 1, out _, out var advice));
+        Assert.Equal(11UL, advice.ObjectId);
+
+        statusIds = new HashSet<uint> { 325 };
+        frame = frame with { Header = frame.Header with { SampledAtMs = frame.Header.SampledAtMs + 1 } };
+        Assert.False(selector.TrySelectTarget(frame, provider, 1, out _, out advice));
+        Assert.False(advice.IsValid);
+        Assert.Equal(new ulong[] { 11 }, provider.ExcludedIds);
+
+        frame = frame with
+        {
+            Header = frame.Header with { SampledAtMs = frame.Header.SampledAtMs + 1 },
+            Statuses = ReadOnlyMemory<StatusSnapshot>.Empty
+        };
+        Assert.False(selector.TrySelectTarget(frame, provider, 1, out _, out advice));
+        Assert.Equal(11UL, advice.ObjectId);
+        Assert.Empty(provider.ExcludedIds);
+    }
+
     [Theory]
     [InlineData(false, DutyState.InProgress)]
     [InlineData(true, DutyState.None)]

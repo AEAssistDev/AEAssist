@@ -214,6 +214,7 @@ public sealed partial class SimulatedCombatWorld
             // "死亡清 buff、不清 CD"：玩家记录翻成死亡（帧与 `IsPlayerDead` 读的是同一条），
             // 状态与量谱归零，复唱表一个字不动。
             _player = _player with { IsDead = true };
+            _comboExpiresAtMs = 0;
             ClearPlayerStatuses();
             ResetGaugeToStart();
         }

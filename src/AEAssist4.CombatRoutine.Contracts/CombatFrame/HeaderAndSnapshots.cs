@@ -68,7 +68,12 @@ public readonly record struct PlayerSnapshot(
     public JobRole? Role { get; init; }
     // 碰撞箱半径（雅尔姆）。
     public float? HitboxRadiusYalms { get; init; }
+    // 游戏当前连击；null 表示读不到，空快照表示当前没有连击。
+    public ComboSnapshot? Combo { get; init; }
 }
+
+/// <summary>当前有效连击的前一段动作 id 与剩余毫秒；没有连击时两个值均为 0。</summary>
+public readonly record struct ComboSnapshot(uint LastActionId, long RemainingMs);
 
 /// <summary>当前目标（玩家的 Target）快照。</summary>
 public readonly record struct CurrentTargetSnapshot(

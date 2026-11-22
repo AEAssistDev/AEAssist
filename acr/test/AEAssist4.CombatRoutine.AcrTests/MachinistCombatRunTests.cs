@@ -977,6 +977,45 @@ public sealed class MachinistCombatRunTests
             trace.Where(x => x.Kind == SimulatedActionKind.Gcd).Take(4).Select(x => x.Id));
     }
 
+    [Theory]
+    [InlineData(CleanShotLevel, SplitShot, SlugShot, false)]
+    [InlineData(CleanShotLevel, SlugShot, CleanShot, false)]
+    [InlineData(HeatedCleanShotLevel, HeatedSplitShot, HeatedSlugShot, false)]
+    [InlineData(HeatedCleanShotLevel, HeatedSlugShot, HeatedCleanShot, false)]
+    [InlineData(CleanShotLevel, SplitShot, SplitShot, true)]
+    public void FollowsManuallyUsedComboActions(byte level, uint manualAction, uint nextAction, bool expiresBeforeNextGcd)
+    {
+        var manualFirst = manualAction is SplitShot or HeatedSplitShot;
+        var usedManually = false;
+        var trace = Run(8_000, enableBurst: false, level: level, enableAoe: false,
+            prepare: world =>
+            {
+                world.PutOnRecast(HotShot, 0);
+                world.PutOnRecast(Drill, 0);
+            },
+            onFrame: (world, _) =>
+            {
+                if (usedManually || (!manualFirst && world.ReadCombo()?.LastActionId is not (SplitShot or HeatedSplitShot)))
+                    return;
+
+                world.Advance((long)world.GetRemainingGCDMs());
+                Assert.True(world.TryUseAction(manualAction, MemActionKind.Action,
+                    ResolvedActionTarget.ForObjectId(DummyId)).Succeeded);
+                if (expiresBeforeNextGcd)
+                {
+                    // 采样时仍有连击，但下一发出手前就会过期。
+                    world.Advance(ComboDurationMs - 200);
+                    world.PutOnRecast(SplitShot, BaseGcdMs - 400);
+                    world.PutOnRecast(HotShot, 0);
+                }
+                usedManually = true;
+            });
+
+        Assert.True(usedManually);
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).Select(x => x.Id);
+        Assert.Equal(new[] { manualAction, nextAction }, gcds.Skip(manualFirst ? 0 : 1).Take(2));
+    }
+
     [Fact]
     public void AoeProbePreservesRejectedEntitiesAndSeparatesTheObservedShotFrame()
     {

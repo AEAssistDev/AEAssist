@@ -21,14 +21,13 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
     Configuration configuration, IDalamudPluginInterface pluginInterface) : IModule
 {
     private const string ResourcePageRoot = "https://github.com/aeassist-acr/Resource/blob/main/";
-    private const int PageSize = 12;
-    private IReadOnlySet<uint>? _displayedData;
-    private uint[] _orderedIds = [];
-    private uint[] _filteredIds = [];
-    private (string Id, string? Name)[] _rows = [];
-    private string _filter = string.Empty;
-    private int _page;
-    private int PageCount => (_filteredIds.Length + PageSize - 1) / PageSize;
+    private readonly OnlineDataListView _aoeActions = new(gameData.GetActionName);
+    private readonly OnlineDataListView _tankActions = new(gameData.GetActionName);
+    private readonly OnlineDataListView _invincibleStatuses = new(gameData.GetStatusName, showStatuses: true);
+    private readonly OnlineDataListView _noCastingStatuses = new(gameData.GetStatusName, showStatuses: true);
+    private readonly OnlineDataListView _recordedActions = new(gameData.GetActionName);
+    private bool _showTankActions;
+    private bool _showNoCastingStatuses;
 
     public ModuleInfo Info { get; } = new("online_data", "module.online_data", ModuleOrder.OnlineData);
     // 在线数据中心
@@ -37,17 +36,17 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
     {
         string[] labels =
         [
-            App.Loc("online_data.aoe_actions"), // 群攻技能
-            App.Loc("online_data.tank_death_sentence"), // 坦克死刑
+            App.Loc("online_data.skills"), // 技能
+            App.Loc("online_data.statuses"), // 状态
             App.Loc("online_data.recordings") // 本地记录
         ];
         switch (SegmentedTabs.Draw("##online-data-tabs", labels))
         {
             case 0:
-                DrawOnlineList(OnlineDataCenter.AoeActionsFile, dataCenter.AoeActionsSnapshot);
+                DrawSkills();
                 break;
             case 1:
-                DrawOnlineList(OnlineDataCenter.TankDeathSentenceFile, dataCenter.TankDeathSentenceSnapshot);
+                DrawStatuses();
                 break;
             default:
                 DrawRecordings();
@@ -55,7 +54,47 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
         }
     }
 
-    private void DrawOnlineList(string fileName, OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot)
+    private void DrawSkills()
+    {
+        var aoeLabel = App.Loc("online_data.aoe_actions"); // 群攻技能
+        var tankLabel = App.Loc("online_data.tank_death_sentence"); // 坦克死刑
+        _showTankActions = DrawSourcePicker("##OnlineSkillSource", aoeLabel, tankLabel, _showTankActions);
+
+        if (_showTankActions)
+            DrawOnlineList(OnlineDataCenter.TankDeathSentenceFile, dataCenter.TankDeathSentenceSnapshot, _tankActions);
+        else
+            DrawOnlineList(OnlineDataCenter.AoeActionsFile, dataCenter.AoeActionsSnapshot, _aoeActions);
+    }
+
+    private void DrawStatuses()
+    {
+        var invincible = App.Loc("online_data.invincible_status"); // 无敌状态
+        var noCasting = App.Loc("online_data.no_casting_status"); // 停手状态
+        _showNoCastingStatuses = DrawSourcePicker("##OnlineStatusSource", invincible, noCasting, _showNoCastingStatuses);
+
+        if (_showNoCastingStatuses)
+            DrawOnlineList(OnlineDataCenter.NoCastingStatusFile, dataCenter.NoCastingStatusSnapshot, _noCastingStatuses);
+        else
+            DrawOnlineList(OnlineDataCenter.InvincibleStatusFile, dataCenter.InvincibleStatusSnapshot, _invincibleStatuses);
+    }
+
+    private static bool DrawSourcePicker(string id, string first, string second, bool useSecond)
+    {
+        UiLayout.Width(160, () =>
+        {
+            using var combo = ImRaii.Combo(id, useSecond ? second : first);
+            if (!combo)
+                return;
+
+            if (UiSelect.Selectable(first, !useSecond))
+                useSecond = false;
+            if (UiSelect.Selectable(second, useSecond))
+                useSecond = true;
+        });
+        return useSecond;
+    }
+
+    private static void DrawOnlineList(string fileName, OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot, OnlineDataListView list)
     {
         if (ScaledButton.Small(fileName))
             Util.OpenLink(ResourcePageRoot + fileName);
@@ -68,7 +107,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
             UiText.Disabled(App.Loc("online_data.checked_at", FormatTime(checkedAt))); // 最近检查 {0}
 
         if (snapshot.Data is { } ids)
-            DrawList(ids);
+            list.Draw(fileName, ids);
     }
 
     private void DrawRecordings()
@@ -95,38 +134,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
         if (ScaledButton.Small(App.Loc("online_data.copy_recorded_ids"))) // 复制记录 ID（JSON）
             ImGui.SetClipboardText(JsonSerializer.Serialize(ids));
 
-        DrawList(ids);
-    }
-
-    private void DrawList(IReadOnlySet<uint> ids)
-    {
-
-        if (!ReferenceEquals(_displayedData, ids))
-        {
-            _displayedData = ids;
-            _orderedIds = [.. ids.Order()];
-            ApplyFilter(resetPage: false);
-        }
-
-        UiLayout.Divider();
-        UiLayout.Row(
-            () => UiLayout.Width(126, () =>
-            {
-                if (UiInput.Text(App.Loc("online_data.search_id") + "##AoeActionId", ref _filter, 10, ImGuiInputTextFlags.CharsDecimal)) // 搜索技能 ID
-                    ApplyFilter(resetPage: true);
-            }),
-            () => UiText.Disabled(App.Loc("online_data.action_count", _filteredIds.Length, _orderedIds.Length))); // 显示 {0} / {1} 条
-
-        if (_filteredIds.Length == 0)
-        {
-            UiText.Disabled(App.Loc("online_data.no_matches")); // 没有匹配的技能 ID
-            return;
-        }
-
-        if (PageCount > 1)
-            DrawPagination();
-
-        DrawActions();
+        _recordedActions.Draw("RecordedAoeActions", ids);
     }
 
     private static void DrawSyncStatus(OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot)
@@ -156,67 +164,6 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
             UiText.Disabled(App.Loc("online_data.waiting")); // 等待首次同步
         }
     }
-
-    private void DrawPagination()
-    {
-        using (ImRaii.Disabled(_page == 0))
-        {
-            if (ScaledButton.Small(App.Loc("online_data.previous_page"))) // 上一页
-                SelectPage(_page - 1);
-        }
-        UiLayout.SameLine(() => UiText.Disabled(App.Loc("online_data.page", _page + 1, PageCount))); // 第 {0} / {1} 页
-        UiLayout.SameLine(() =>
-        {
-            using var disabled = ImRaii.Disabled(_page + 1 >= PageCount);
-            if (ScaledButton.Small(App.Loc("online_data.next_page"))) // 下一页
-                SelectPage(_page + 1);
-        });
-    }
-
-    private void DrawActions()
-    {
-        using var table = ImRaii.Table("##AoeActions", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH);
-        if (!table)
-            return;
-
-        ImGui.TableSetupColumn(App.Loc("online_data.action_id"), ImGuiTableColumnFlags.WidthFixed); // 技能 ID
-        ImGui.TableSetupColumn(App.Loc("online_data.action_name"), ImGuiTableColumnFlags.WidthStretch); // 技能名称
-        ImGui.TableHeadersRow();
-        foreach (var (id, name) in _rows)
-        {
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            UiText.Label(id);
-            ImGui.TableNextColumn();
-            if (string.IsNullOrWhiteSpace(name))
-                UiText.Disabled("–");
-            else
-                UiText.Label(name);
-        }
-    }
-
-    private void ApplyFilter(bool resetPage)
-    {
-        _filteredIds = _filter.Length == 0
-            ? _orderedIds
-            : [.. _orderedIds.Where(id => FormatId(id).StartsWith(_filter, StringComparison.Ordinal))];
-        SelectPage(resetPage ? 0 : _page);
-    }
-
-    private void SelectPage(int page)
-    {
-        _page = Math.Clamp(page, 0, Math.Max(PageCount - 1, 0));
-        var start = _page * PageSize;
-        var count = Math.Min(PageSize, _filteredIds.Length - start);
-        _rows = new (string, string?)[count];
-        for (var i = 0; i < count; i++)
-        {
-            var id = _filteredIds[start + i];
-            _rows[i] = (FormatId(id), gameData.GetActionName(id));
-        }
-    }
-
-    private static string FormatId(uint id) => id.ToString(CultureInfo.InvariantCulture);
 
     private static string FormatTime(DateTimeOffset time) => time.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
 

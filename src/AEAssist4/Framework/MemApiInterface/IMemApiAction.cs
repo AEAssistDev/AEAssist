@@ -1,3 +1,5 @@
+using AEAssist4.CombatRoutine.Contracts;
+
 namespace AEAssist4.Framework.MemApi;
 
 // 动作执行 MemApi 接口及伴生纯值类型（动作类别、失败类别、道具状态、动作序号、使用结果）。
@@ -49,6 +51,9 @@ public interface IMemApiAction
     /// <summary>获取 GCD 剩余时间 (ms)</summary>
     float GetRemainingGCDMs();
 
+    /// <summary>读取游戏的连击动作与剩余时间；读不到为 null，没有连击为空快照。</summary>
+    ComboSnapshot? ReadCombo() => null;
+
     // ── 冷却 ─────────────────────────────────────────────────────────
 
     /// <summary>技能还要多久能用 (ms)；还有充能层时是 0 (多充能技能不是"攒满才算好")</summary>
@@ -87,6 +92,8 @@ public interface IMemApiAction
 
     /// <summary>当前正在咏唱的技能 ID, 0 表示无</summary>
     uint CurrentCastingActionId();
+    /// <summary>为仍匹配的本地玩家撤掉动作队列、取消当前读条并关闭自动攻击。来源不可用时跳过对应步骤。</summary>
+    void SuppressCombatActions(ulong expectedPlayerId) { }
     /// <summary>动作咏唱时长毫秒; 瞬发动作是 0 (真实事实, 不是缺失)</summary>
     long GetCastTimeMs(uint spellId);
 

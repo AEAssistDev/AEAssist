@@ -300,7 +300,7 @@ public sealed class CombatScheduler
         // 最后一插要留出"自身锁 + 延迟 + 余量"，保证 GCD 结束前放得下；预算非法视为不可插。
         // 没有可选中目标（Boss 上天/离场）时**不**特殊性放行：那时连 GCD 都排不出去，
         // 自施动作也一律不交；只有"另一个目标可选中"才算正常战斗，那种情况本来就走通用判据。
-        var weavesThatFit = noGcdCycle ? policyMaximum
+        var weavesThatFit = state.ActionsSuppressed ? 0 : noGcdCycle ? policyMaximum
             : state.WeaveLockBudgetMs <= 0 ? 0
             : Math.Max(0, (int)((state.GcdRemainingMs - state.AnimationLockMs - state.LatencyMs - state.SafetyMarginMs) / state.WeaveLockBudgetMs));
         var usedWeaves = confirmedWeaves + submittedOgcd;
@@ -315,12 +315,12 @@ public sealed class CombatScheduler
         // GCD 转好进入排队窗口（可以放下一个 GCD 了），或者周期号翻页。
         // 发起关闸的那次 plan 激活必须还在进行，否则 plan 结束/被打断后会白白空一个周期。
         var closed = state.GcdRemainingMs > ActionQueueWindowMs && _plan.IsCycleClosed(state.GcdCycle);
-        var canGcd = !_stopped && !closed && !state.IsCasting && !submittedGcd && state.GcdRemainingMs <= ActionQueueWindowMs;
+        var canGcd = !_stopped && !state.ActionsSuppressed && !closed && !state.IsCasting && !submittedGcd && state.GcdRemainingMs <= ActionQueueWindowMs;
         // oGCD 队列事实只看"能不能发"；容量够不够由提交门按具体意图判定（plan 的第三插会放宽到物理上限）。
         // 在途 oGCD 已通过 usedWeaves（confirmedWeaves + submittedOgcd）扣减插槽容量，
         // 不再额外要求 submittedOgcd == 0，避免单发未确认动作阻塞整个 oGCD 通道。
         // 动画锁（AnimationLockMs <= 0）与提交侧校验保证不会在后摇期间出招。
-        var ogcdQueueOpen = !_stopped && !closed && !state.IsCasting && state.AnimationLockMs <= 0;
+        var ogcdQueueOpen = !_stopped && !state.ActionsSuppressed && !closed && !state.IsCasting && state.AnimationLockMs <= 0;
         var canOgcd = ogcdQueueOpen && remainingWeaves > 0;
         // 后半段相位：GCD 后半段开始（如 2.5s GCD 在剩 (2.5-0.5)/2 = 1.0s 时开启）。
         var secondHalfOpen = state.GcdDurationMs > 0
@@ -404,6 +404,7 @@ public sealed class CombatScheduler
     //      窗口未开放是正常等待（静默跳过）；提交失败按错误码终止本帧，不 fallback。
     public ContractExecutionResult ExecuteFrame(CombatFrame frame, ExecutionHostState hostState, IActionExecutionHost host, IRotationCallbackHost? rotation, bool enabled, bool paused)
     {
+        paused |= hostState.ActionsSuppressed;
         LastResult = default;
         _executingFrame = frame.Header.SampledAtMs;
         _submittedThisFrame = false;

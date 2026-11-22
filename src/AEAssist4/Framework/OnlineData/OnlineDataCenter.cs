@@ -13,8 +13,12 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
     private const string RawResourceRoot = "https://raw.githubusercontent.com/aeassist-acr/Resource/main/";
     internal const string AoeActionsFile = "AoeActions.json";
     internal const string TankDeathSentenceFile = "TankDeathSentence.json";
-    private readonly OnlineJsonResource<ImmutableHashSet<uint>> _aoeActions = CreateActionList(pluginInterface, AoeActionsFile);
-    private readonly OnlineJsonResource<ImmutableHashSet<uint>> _tankDeathSentence = CreateActionList(pluginInterface, TankDeathSentenceFile);
+    internal const string InvincibleStatusFile = "InvincibleStatus.json";
+    internal const string NoCastingStatusFile = "NoCastingStatus.json";
+    private readonly OnlineJsonResource<ImmutableHashSet<uint>> _aoeActions = CreateIdList(pluginInterface, AoeActionsFile);
+    private readonly OnlineJsonResource<ImmutableHashSet<uint>> _tankDeathSentence = CreateIdList(pluginInterface, TankDeathSentenceFile);
+    private readonly OnlineJsonResource<ImmutableHashSet<uint>> _invincibleStatus = CreateIdList(pluginInterface, InvincibleStatusFile);
+    private readonly OnlineJsonResource<ImmutableHashSet<uint>> _noCastingStatus = CreateIdList(pluginInterface, NoCastingStatusFile);
     private readonly HttpClient _client = new()
     {
         Timeout = TimeSpan.FromSeconds(10),
@@ -30,8 +34,16 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
     /// <summary>来自在线资源或其有效缓存的坦克死刑动作 ID。尚无有效名单时为 null。</summary>
     public IReadOnlySet<uint>? TankDeathSentence => _tankDeathSentence.Current;
 
+    /// <summary>来自在线资源或其有效缓存的无敌状态 ID。尚无有效名单时为 null。</summary>
+    public IReadOnlySet<uint>? InvincibleStatus => _invincibleStatus.Current;
+
+    /// <summary>要求本地玩家停手的状态 ID。尚无有效在线名单或缓存时为 null。</summary>
+    public IReadOnlySet<uint>? NoCastingStatus => _noCastingStatus.Current;
+
     internal OnlineResourceSnapshot<ImmutableHashSet<uint>> AoeActionsSnapshot => _aoeActions.Snapshot;
     internal OnlineResourceSnapshot<ImmutableHashSet<uint>> TankDeathSentenceSnapshot => _tankDeathSentence.Snapshot;
+    internal OnlineResourceSnapshot<ImmutableHashSet<uint>> InvincibleStatusSnapshot => _invincibleStatus.Snapshot;
+    internal OnlineResourceSnapshot<ImmutableHashSet<uint>> NoCastingStatusSnapshot => _noCastingStatus.Snapshot;
 
     internal void Start()
     {
@@ -41,10 +53,12 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
         var cancellationToken = _shutdown.Token;
         _worker = Task.Run(() => Task.WhenAll(
             _aoeActions.RunAsync(_client, cancellationToken).AsTask(),
-            _tankDeathSentence.RunAsync(_client, cancellationToken).AsTask()));
+            _tankDeathSentence.RunAsync(_client, cancellationToken).AsTask(),
+            _invincibleStatus.RunAsync(_client, cancellationToken).AsTask(),
+            _noCastingStatus.RunAsync(_client, cancellationToken).AsTask()));
     }
 
-    private static OnlineJsonResource<ImmutableHashSet<uint>> CreateActionList(IDalamudPluginInterface pluginInterface, string fileName) =>
+    private static OnlineJsonResource<ImmutableHashSet<uint>> CreateIdList(IDalamudPluginInterface pluginInterface, string fileName) =>
         new(new Uri(RawResourceRoot + fileName), Path.Combine(pluginInterface.GetPluginConfigDirectory(), "OnlineData", fileName),
             static ids => ids.Count > 0 && !ids.Contains(0));
 

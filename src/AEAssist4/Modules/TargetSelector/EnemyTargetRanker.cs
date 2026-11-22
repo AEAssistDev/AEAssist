@@ -23,7 +23,8 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
         Pick(frame, settings, preserveCurrent, out _);
 
     public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent,
-        out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0)
+        out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0,
+        IReadOnlySet<ulong>? invincibleTargets = null)
     {
         aoeDecision = default;
         var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat) == true;
@@ -76,6 +77,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             if (!hostile || !alive)
                 continue;
             if (_blocked.Contains(id)
+                || invincibleTargets?.Contains(id) == true
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
                 || (restrictToList ? !_listed.Contains(id) : inCombat && entity.InCombat != true)
                 || !TryGetDutyPriority(rules, frame, entity, out var dutyPriority))

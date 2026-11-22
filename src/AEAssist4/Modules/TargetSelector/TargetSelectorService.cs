@@ -3,6 +3,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
+using AEAssist4.Framework.OnlineData;
 
 namespace AEAssist4.TargetSelector;
 
@@ -11,12 +12,16 @@ namespace AEAssist4.TargetSelector;
 internal sealed class TargetSelectorService(
     Configuration configuration,
     IMemApiTarget targets,
-    IEnumerable<IDutyTargetRule> dutyRules) : ICombatFrameTargetSelector
+    IEnumerable<IDutyTargetRule> dutyRules,
+    OnlineDataCenter? onlineData = null) : ICombatFrameTargetSelector
 {
     private const long EvaluationIntervalMs = 150;
     private const long ManualSelectionHoldMs = 1_200;
 
     private readonly EnemyTargetRanker _ranker = new(dutyRules);
+    private readonly Func<IReadOnlySet<uint>?>? _invincibleStatus = onlineData is null ? null : () => onlineData.InvincibleStatus;
+    private HashSet<ulong> _invincibleTargets = [];
+    private HashSet<ulong> _nextInvincibleTargets = [];
     private (uint TerritoryId, ulong RuntimeSessionId, ulong PlayerId)? _scope;
     private ulong? _observedTarget;
     private long _nextEvaluationAtMs;
@@ -26,6 +31,10 @@ internal sealed class TargetSelectorService(
     // 若被这段间隔压掉，首发 GCD 就用旧目标出手（机工 2870/2866 用例）。
     private (bool Available, long Epoch) _aoeProvider;
     private AoeTargetingDecision _aoeDecision;
+
+    internal TargetSelectorService(Configuration configuration, IMemApiTarget targets, IEnumerable<IDutyTargetRule> dutyRules,
+        Func<IReadOnlySet<uint>?> invincibleStatus) : this(configuration, targets, dutyRules)
+        => _invincibleStatus = invincibleStatus;
 
     public bool TrySelectTarget(in CombatFrame frame, out ulong selectedObjectId) =>
         TrySelectTarget(frame, null, 0, out selectedObjectId, out _);
@@ -77,8 +86,11 @@ internal sealed class TargetSelectorService(
         if (frame.Player.IsCasting == true || (keep && !canScoreAoe))
             return false;
 
+        // 某个覆盖范围内的单位开始或结束无敌时，上一发的群攻评分也随之失效。
+        var invincibilityChanged = RefreshInvincibleTargets(frame);
         // 副本状态变化可能在节流期内使上一帧的群攻主目标失效。
-        if (now < _nextEvaluationAtMs && (!_aoeDecision.IsValid || _ranker.IsAllowedByDuty(frame, _aoeDecision.ObjectId)))
+        if (!invincibilityChanged && now < _nextEvaluationAtMs
+            && (!_aoeDecision.IsValid || _ranker.IsAllowedByDuty(frame, _aoeDecision.ObjectId)))
         {
             if (_aoeDecision.IsValid && TargetSelection.Admit(frame, _aoeDecision.ObjectId) == TargetAdmission.Admitted)
                 aoeDecision = _aoeDecision;
@@ -88,7 +100,7 @@ internal sealed class TargetSelectorService(
         _nextEvaluationAtMs = now + EvaluationIntervalMs;
         _aoeDecision = default;
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
-            out aoeDecision, canScoreAoe ? aoe : null, epoch);
+            out aoeDecision, canScoreAoe ? aoe : null, epoch, _invincibleTargets);
         _aoeDecision = aoeDecision;
         if (ranked is not { } candidate
             || !targets.TrySetHostileTarget(candidate.ObjectId, candidate.DataId, current))
@@ -96,6 +108,21 @@ internal sealed class TargetSelectorService(
 
         _observedTarget = selectedObjectId = candidate.ObjectId;
         _preserveCurrentUntilMs = now;
+        return true;
+    }
+
+    private bool RefreshInvincibleTargets(in CombatFrame frame)
+    {
+        _nextInvincibleTargets.Clear();
+        if (_invincibleStatus?.Invoke() is { } statusIds)
+            foreach (ref readonly var status in frame.Statuses.Span)
+                if (statusIds.Contains(status.StatusId))
+                    _nextInvincibleTargets.Add(status.TargetObjectId);
+
+        if (_invincibleTargets.SetEquals(_nextInvincibleTargets))
+            return false;
+
+        (_invincibleTargets, _nextInvincibleTargets) = (_nextInvincibleTargets, _invincibleTargets);
         return true;
     }
 }

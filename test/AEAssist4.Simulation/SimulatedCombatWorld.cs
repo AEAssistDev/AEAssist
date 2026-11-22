@@ -166,6 +166,8 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private float _animationLockMs;
     private uint _castingActionId;
     private long _castRemainingMs;
+    private uint _comboActionId;
+    private long _comboExpiresAtMs;
     private long _gcdDurationMs = DefaultGcdDurationMs;
     // 声明的 GCD 有效复唱（`SetGcdDurationMs`）；null = 用各 GCD spec 的常规复唱。
     // 默认值等于 spec 的 GCD 复唱，既有场景读数不变；fidelity 重放用它喂日志那场的 GCD。

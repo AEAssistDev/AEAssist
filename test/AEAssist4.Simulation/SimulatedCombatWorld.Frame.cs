@@ -26,8 +26,14 @@ public sealed partial class SimulatedCombatWorld
         CurrentTargetObjectId = _currentTarget.ObjectId,
         IsCasting = CastingActionId != 0,
         CastActionId = CastingActionId == 0 ? null : CastingActionId,
-        CastRemainingMs = CastRemainingMs
+        CastRemainingMs = CastRemainingMs,
+        Combo = ReadCombo()
     };
+
+    public ComboSnapshot? ReadCombo() => _sourceLost ? null
+        : _comboExpiresAtMs > _clock.ElapsedMs && !_player.IsDead
+            ? new ComboSnapshot(_comboActionId, _comboExpiresAtMs - _clock.ElapsedMs)
+            : default(ComboSnapshot);
 
     public bool TryReadCurrentTarget(out CurrentTargetSnapshot target)
     {

@@ -168,6 +168,8 @@ public sealed partial class SimulatedCombatWorld
         _animationLockMs = 0f;
         _castingActionId = 0;
         _castRemainingMs = 0;
+        _comboActionId = 0;
+        _comboExpiresAtMs = 0;
         // 待投递的动作事件也要清：它是上一场战斗留下的，不清的话下一场的第一帧会把它当成
         // 刚发生的动作报出去（`CopyEvents` 是唯一生产点、`OnPublished` 是唯一清除点，
         // 中间隔一次 `Reset` 时没人清）。这一条属于"同一个 setup 必须给出同一个起点"。
@@ -186,6 +188,8 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>换玩家（职业、等级、属性一起换）。时间口径与量谱都跟着职业走，两者都要重取。</summary>
     public void SetPlayer(SimulatedPlayer player)
     {
+        _comboActionId = 0;
+        _comboExpiresAtMs = 0;
         _player = player;
         ResolveJobTiming();
         // 量谱模型也必须同批换掉：`_gaugeModel` 是"当前量谱归谁"的唯一答案，只换时间口径会留下
@@ -586,6 +590,8 @@ public sealed partial class SimulatedCombatWorld
         {
             var hp = ClampHp(_player.CurrentHp + delta, _player.MaxHp);
             _player = _player with { CurrentHp = hp, IsDead = hp == 0 };
+            if (hp == 0)
+                _comboExpiresAtMs = 0;
             applied = true;
         }
 

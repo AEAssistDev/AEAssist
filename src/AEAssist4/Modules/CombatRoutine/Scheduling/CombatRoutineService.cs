@@ -20,7 +20,7 @@ namespace AEAssist4.CombatRoutine;
 [Service]
 public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost
 {
-    private const int SnapshotSchemaVersion = 6;
+    private const int SnapshotSchemaVersion = 7;
     private const int AoeOutlineDurationMs = 2_500;
     private const uint SprintId = 3;
     // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖。
@@ -28,6 +28,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private const int CodePathRequestPriority = 100;
     private readonly CombatScheduler _execution;
     private readonly EnemyAoeRecorder? _aoeRecorder;
+    private readonly OnlineDataCenter? _onlineData;
     private readonly GcdCycleTracker _gcdCycles = new();
     private HotbarPressSequence _hotbarPresses;
     private readonly IMemApiAction _actions;
@@ -56,6 +57,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private bool _enabled;
     private bool _paused;
     private bool _stopped;
+    private uint? _noCastingStatusId;
     private PackageSessionKey _timelineOwner;
     private uint _lastTerritoryId;
     private TimelinePublication? _activeTimeline;
@@ -132,6 +134,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _source = source;
         _execution = onlineData is null ? new() : new(configuration.CombatRoutine, () => onlineData.AoeActions);
         _aoeRecorder = aoeRecorder;
+        _onlineData = onlineData;
         _targetSelector = targetSelector;
         _targetOutline = targetOutline;
         _timelineLoader = timelineLoader;
@@ -184,7 +187,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             // 用帧时钟，不用 IClock：恢复时这个 nowMs 会被写进 plan 的步骤预算基准
             // （PlanStateMachine.Resume），而那里的其余输入全是 frame.Header.SampledAtMs。
             // 混第二个时钟会让下一次 CheckBoundaries 的 delta 变成跨时基的负数。
-            _execution.SetPaused(value, _execution.LastFrame.Header.SampledAtMs);
+            _execution.SetPaused(value || _noCastingStatusId.HasValue, _execution.LastFrame.Header.SampledAtMs);
             // 注意这里没有提前 return：SetPaused 必须每帧都能被调到（暂停要记起算时刻、
             // 恢复要补回暂停时长），日志只是顺带。
             if (changed)
@@ -211,7 +214,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             CoreLogger.Info($"ACR state: stopped={value}");
         }
     }
-    public CombatRoutineSnapshot Snapshot => new(SnapshotSchemaVersion, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts, _targetSelectionDiagnostics);
+    public CombatRoutineSnapshot Snapshot => new(SnapshotSchemaVersion, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts, _targetSelectionDiagnostics)
+    { NoCastingStatusId = _noCastingStatusId };
     internal void ProcessFrame(CombatRoutineHotkeys hotkeys, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
         if (_updating)
@@ -437,6 +441,21 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             rotation.Ui.PublishFrame();
             rotation.Rotation.SettingsValues = rotation.Ui.ContractSettings;
         }
+        var isDead = _client.IsDead;
+        var betweenAreas = _auras.IsBetweenAreas();
+        // 被游戏状态占住（骑乘/过场/任务事件/潜水/游泳/镶嵌…）时也不许提交：这些状态里游戏要么不执行，
+        // 要么执行之后把我们带到一个不想要的地方去——**骑乘时用动作会下坐骑**。
+        // 旧框架 `SpellHelper.IsPlayerOccupied` 管着同一批状态，判据在 `MemApiAura.IsPlayerOccupied`，
+        // 回归网 `PlayerOccupancyGateTests`。
+        var occupied = _auras.IsPlayerOccupied();
+        var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
+        _noCastingStatusId = executionEnabled && !IsStopped ? FindNoCastingStatus(frame, _onlineData?.NoCastingStatus) : null;
+        var actionsSuppressed = _noCastingStatusId.HasValue;
+        var effectivePaused = IsPaused || actionsSuppressed;
+        _execution.SetPaused(effectivePaused, frame.Header.SampledAtMs);
+        if (actionsSuppressed)
+            _actions.SuppressCombatActions(frame.Player.ObjectId);
+
         var gcdRemainingMs = _actions.GetRemainingGCDMs();
         var gcdDurationMs = _actions.GetGCDDurationMs();
         var state = new ExecutionHostState(
@@ -447,24 +466,17 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             _actions.AnimationLock,
             _actions.CurrentCastingActionId() != 0,
             GcdCycle: _gcdCycles.Advance(frame.Header.SampledAtMs, gcdRemainingMs, gcdDurationMs),
-            AllowTripleWeave: _configuration.CombatRoutine.AllowTripleWeave);
-        var isDead = _client.IsDead;
-        var betweenAreas = _auras.IsBetweenAreas();
-        // 被游戏状态占住（骑乘/过场/任务事件/潜水/游泳/镶嵌…）时也不许提交：这些状态里游戏要么不执行，
-        // 要么执行之后把我们带到一个不想要的地方去——**骑乘时用动作会下坐骑**。
-        // 旧框架 `SpellHelper.IsPlayerOccupied` 管着同一批状态，判据在 `MemApiAura.IsPlayerOccupied`，
-        // 回归网 `PlayerOccupancyGateTests`。
-        var occupied = _auras.IsPlayerOccupied();
-        if (!isDead && !betweenAreas && !occupied && _targetSelector is { } selector)
+            AllowTripleWeave: _configuration.CombatRoutine.AllowTripleWeave)
+        { ActionsSuppressed = actionsSuppressed };
+        if (!isDead && !betweenAreas && !occupied && !actionsSuppressed && _targetSelector is { } selector)
             ApplyTargetSelection(selector, ref frame, state);
-        var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
         // 这个总闸今天完全静默：没启用、玩家死了、过场中、被占住，四种情况在日志里长得一模一样（都是什么都没发生）。
         // 把判决和它的四个输入一起记下来，"为什么整个循环不动"就不用猜了。
         // 门控只吃这四个输入——暂停/停止本身已经有各自的翻转日志，放进位里会重复报。
         var gateBits = (IsEnabled ? 1 : 0) | (isDead ? 2 : 0) | (betweenAreas ? 4 : 0) | (occupied ? 8 : 0);
         if (_executionGate.ShouldLog(gateBits, frame.Header.SampledAtMs, 5_000, out _))
             CoreLogger.Info($"ACR state: executionGate={executionEnabled} enabled={IsEnabled} dead={isDead} betweenAreas={betweenAreas} occupied={occupied} paused={IsPaused} stopped={IsStopped}");
-        timeline.SetPaused(IsPaused || IsStopped || !executionEnabled);
+        timeline.SetPaused(effectivePaused || IsStopped || !executionEnabled);
         if (_rotation is { } active)
         {
             // 换 rotation 时把临时选择丢掉——那是上一个 ACR 的名字，留给下一个没有意义。
@@ -541,9 +553,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 }
             }
         }
-        _execution.ExecuteFrame(frame, state, this, _rotation?.Rotation, executionEnabled, IsPaused);
-        RefreshAoeOutline(frame, executionEnabled);
-        if (executionEnabled && !IsPaused && !IsStopped)
+        _execution.ExecuteFrame(frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
+        RefreshAoeOutline(frame, executionEnabled && !actionsSuppressed);
+        if (executionEnabled && !effectivePaused && !IsStopped)
             _hotbarPresses.Advance(_actions, frame, state);
         else
             _hotbarPresses.Reset();
@@ -559,6 +571,15 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // 后者的 `ExecutionWindow` 还是默认值，GCD/插槽字段会全是 `-`。它自带异常隔离，
         // 不会把异常带出 RunFrame（那会让这一帧被记成跳帧）。
         _probe.ObserveFrame(_execution.LastFrame, ProbeRotationSettings);
+    }
+
+    internal static uint? FindNoCastingStatus(in CombatFrame frame, IReadOnlySet<uint>? statusIds)
+    {
+        if (statusIds is not null)
+            foreach (ref readonly var status in frame.Statuses.Span)
+                if (status.TargetObjectId == frame.Player.ObjectId && statusIds.Contains(status.StatusId))
+                    return status.StatusId;
+        return null;
     }
 
     private void ApplyTargetSelection(ICombatFrameTargetSelector selector, ref CombatFrame frame, ExecutionHostState state)

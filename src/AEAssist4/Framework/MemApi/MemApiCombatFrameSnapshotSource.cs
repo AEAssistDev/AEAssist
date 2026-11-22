@@ -71,7 +71,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                 player.CurrentHp == 0, condition[ConditionFlag.InCombat], player.TargetObject?.EntityId)
             {
                 Role = ToJobRole(player.ClassJob.Value.Role),
-                HitboxRadiusYalms = player.HitboxRadius
+                HitboxRadiusYalms = player.HitboxRadius,
+                Combo = actions.ReadCombo()
             };
     }
 
